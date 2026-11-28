@@ -455,16 +455,27 @@
         <span class="agent-avatar" data-provider="claude" data-icon="claude-logo" aria-hidden="true"></span>
         <span>Claude Code</span>
       </label>
+      <label class="agent-choice">
+        <input type="radio" name="task-provider" value="agy">
+        <span class="agent-avatar" data-provider="agy" data-icon="sparkles" aria-hidden="true"></span>
+        <span>Antigravity</span>
+      </label>
     </fieldset>
     <label for="task-name">작업 이름 <small class="task-name-hint">비워 두면 요청에서 만듭니다</small></label>
     <input id="task-name" maxlength="80" placeholder="예: 로그인 오류 수정">
     <div class="launch-directory task-directory"><span id="task-cwd"></span><button type="button" id="choose-task-cwd">폴더 선택</button></div>
     <label class="task-worktree"><input type="checkbox" id="task-worktree" checked><span>새 브랜치와 worktree에서 작업</span></label>
-    <label class="task-worktree"><input type="checkbox" id="task-compare"><span>Codex와 Claude에 함께 맡겨 결과 비교하기 <small>(각자 worktree에서)</small></span></label>
+    <label class="task-worktree"><input type="checkbox" id="task-compare"><span>여러 에이전트에 함께 맡겨 결과 비교하기 <small>(각자 worktree에서)</small></span></label>
     <fieldset id="task-roles" hidden>
-      <legend>에이전트별 추가 지시</legend>
+      <legend>비교할 에이전트 및 추가 지시</legend>
+      <div class="compare-provider-picks" role="group" aria-label="비교 대상 에이전트">
+        <label><input type="checkbox" id="task-compare-codex" value="codex" checked><span>Codex</span></label>
+        <label><input type="checkbox" id="task-compare-claude" value="claude" checked><span>Claude Code</span></label>
+        <label><input type="checkbox" id="task-compare-agy" value="agy"><span>Antigravity</span></label>
+      </div>
       <label for="task-codex-role">Codex</label><textarea id="task-codex-role" rows="2" maxlength="12000"></textarea>
       <label for="task-claude-role">Claude Code</label><textarea id="task-claude-role" rows="2" maxlength="12000"></textarea>
+      <label for="task-agy-role">Antigravity</label><textarea id="task-agy-role" rows="2" maxlength="12000"></textarea>
     </fieldset>
     <small class="task-worktree-note">agent/&lt;작업&gt; 브랜치를 만들고 &lt;저장소&gt;.worktrees 폴더에서 엽니다. 작업을 끝낼 때 정리할 수 있습니다.</small>
     <p id="task-error" class="dialog-error" role="alert" hidden></p>
@@ -499,6 +510,7 @@
   <form method="dialog">
     <h2 id="handoff-title">작업 이어받기</h2>
     <p id="handoff-context"></p>
+    <label class="handoff-target-row"><span>대상 에이전트</span><select id="handoff-provider" aria-label="이어받을 에이전트"></select></label>
     <textarea id="handoff-text" rows="14" aria-label="대상 에이전트에 전달할 내용" required></textarea>
     <div class="actions"><button value="cancel" class="ghost" formnovalidate>취소</button><button id="handoff-disarm" value="disarm" formnovalidate hidden>예약 취소</button><button id="handoff-prepare" value="prepare" class="primary">새 채팅에 넣기</button><button id="handoff-schedule" value="schedule" class="primary" hidden>성공하면 자동 전송</button></div>
   </form>

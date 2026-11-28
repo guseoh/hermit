@@ -1784,3 +1784,9 @@ dialog .task-worktree input { width: auto; margin: 0; padding: 0; }
 }
 .pr-title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .pr-title-row button { min-height: 26px; padding: 0 8px; font-size: var(--text-xs); }
+
+/* ── Stage C 순차: 3자 비교·이어받기, 오케스트레이션 파이프라인, 라이트 테마 ── */
+.compare-provider-picks { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 8px; }
+.compare-provider-picks label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text); cursor: pointer; }
+.handoff-target-row { display: flex; align-items: center; gap: 8px; margin: 6px 0 8px; font-size: 12px; color: var(--muted); }
+.handoff-target-row select { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; font-size: 12px; }

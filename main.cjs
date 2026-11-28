@@ -6,6 +6,7 @@ const pty = require('node-pty');
 
 const { probe, useProbeCache, serverCommand, codexCommand, claudeAuthStatus } = require('./agent.cjs');
 const ClaudeSession = require('./claude.cjs');
+const adapterRegistry = require('./main/adapters/registry.cjs');
 const claudeHistory = require('./main/claude-history-sync.cjs');
 const attachments = require('./main/attachments.cjs');
 const files = require('./main/files.cjs');
@@ -327,45 +328,28 @@ app.whenReady().then(() => {
     conversations.set(id, null);
     let session;
     try {
+      adapterRegistry.getProviderMeta(provider);
       // A user-chosen CLI path (picked in the terminal launcher) wins; otherwise search PATH.
       const chosen = typeof executable === 'string' && executable ? await probe(shellExe, provider, cwd, executable).catch(() => null) : null;
       const installed = chosen ?? await probe(shellExe, provider, cwd);
-      if (!installed) throw new Error(provider === 'claude' ? 'Claude Code CLI를 찾지 못했습니다.' : 'Codex CLI를 찾지 못했습니다.');
       const emit = event => {
         if (conversations.get(id) === session) window?.webContents.send('chat-event', id, event);
       };
-      if (provider === 'claude') {
-        if (!/\.exe$/i.test(installed.file)) throw new Error('채팅 연동에는 Claude Code 네이티브 Windows 설치가 필요합니다.');
-        const historyFile = claudeHistory.historyPath(path.join(app.getPath('userData'), 'claude-history'), id);
-        const history = await claudeHistory.syncHistory(historyFile, cwd);
-        const loggedIn = await claudeAuthStatus(installed.file, cwd).catch(() => null);
-        if (!conversations.has(id)) throw new Error('The task was closed.');
-        session = new ClaudeSession(installed.file, cwd, historyFile, history, emit);
-        session.loggedIn = loggedIn;
-        conversations.set(id, session);
-        const catalog = loggedIn === true ? await ClaudeSession.probeModels(installed.file, cwd).catch(() => null) : null;
-        if (conversations.get(id) !== session) throw new Error('The task was closed.');
-        return { threadId: session.threadId, turns: [history], loggedIn, catalog };
-      }
-      codexExecutable ??= installed.file;
-      if (!conversations.has(id)) throw new Error('The task was closed.');
-      // 공용 서버에 이 작업의 채널을 연다. 서버가 이미 떠 있으면 thread만 열면 된다.
-      session = await codexHost.open(id, emit);
-      if (!conversations.has(id)) throw new Error('The task was closed.');
-      conversations.set(id, session);
-      const result = threadId
-        ? await session.request('thread/resume', { threadId, cwd, excludeTurns: true })
-        : await session.request('thread/start', { cwd });
-      session.bind(result.thread.id, cwd);
-      const turns = threadId
-        ? (await session.request('thread/turns/list', { threadId: session.threadId, limit: 30, sortDirection: 'desc', itemsView: 'full' })).data.reverse()
-        : [];
-      // The picker lists what this Codex account can use; a failure only hides the picker.
-      const models = await session.request('model/list', {}).then(page => page.data.filter(model => !model.hidden).map(model => ({
-        id: model.model, name: model.displayName || model.model, isDefault: model.isDefault,
-        efforts: model.supportedReasoningEfforts.map(option => option.reasoningEffort), defaultEffort: model.defaultReasoningEffort
-      })), () => []);
-      return { threadId: session.threadId, model: result.model, effort: result.reasoningEffort, models, turns };
+      const connectedAdapter = await adapterRegistry.connectAdapter({
+        provider,
+        id,
+        cwd,
+        threadId,
+        installed,
+        emit,
+        userData: app.getPath('userData'),
+        codexHost,
+        onCodexExecutable: file => { codexExecutable ??= file; },
+        setSession: value => { session = value; conversations.set(id, value); },
+        isAlive: expected => expected ? conversations.get(id) === expected : conversations.has(id)
+      });
+      session = connectedAdapter.session;
+      return connectedAdapter.payload;
     } catch (error) {
       conversations.delete(id);
       session?.close();
@@ -380,26 +364,9 @@ app.whenReady().then(() => {
     const session = connected(id);
     if (session.turnId || session.sending) throw new Error('A turn is already active.');
     const images = attachments.checkedImages(attachmentDirectory(), options?.images);
-    if (session instanceof ClaudeSession) {
-      if (session.loggedIn === false) throw new Error('Claude Code에 먼저 로그인하세요.');
-      return session.send(text, clientUserMessageId, { model, effort, images });
-    }
-    session.sending = true;
-    try {
-      const { turn } = await session.request('turn/start', {
-        threadId: session.threadId, clientUserMessageId,
-        input: [{ type: 'text', text, text_elements: [] }, ...images.map(image => ({ type: 'localImage', path: image.path }))],
-        ...(model ? { model } : {}), ...(effort ? { effort } : {})
-      });
-      if (session.completedTurn !== turn.id) session.turnId = turn.id;
-      return turn.id;
-    } finally { session.sending = false; }
+    return session.sendTurn(text, clientUserMessageId, { model, effort, images });
   });
-  handle('chat-stop', id => {
-    const session = connected(id);
-    if (session instanceof ClaudeSession) return session.stop();
-    if (session.turnId) return session.request('turn/interrupt', { threadId: session.threadId, turnId: session.turnId });
-  });
+  handle('chat-stop', id => connected(id).stopTurn());
   handle('chat-approve', (id, requestId, accept) => connected(id).resolve(requestId, accept));
   handle('chat-close', id => {
     const session = conversations.get(id);

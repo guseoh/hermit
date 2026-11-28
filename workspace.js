@@ -72,7 +72,13 @@ function runtime(task) {
 }
 
 function agentName(task) {
-  return task?.provider === 'claude' ? 'Claude Code' : 'Codex';
+  return { claude: 'Claude Code', agy: 'Antigravity' }[task?.provider] ?? 'Codex';
+}
+function agentShortName(provider) {
+  return { claude: 'Claude', agy: 'Antigravity' }[provider] ?? 'Codex';
+}
+function otherProviders(provider) {
+  return ['codex', 'claude', 'agy'].filter(id => id !== (provider || 'codex'));
 }
 
 function setDrawer(show) {
@@ -176,7 +182,7 @@ function agentMark(provider) {
   mark.className = 'agent-mark';
   mark.dataset.provider = provider === 'claude' ? 'claude' : 'codex';
   mark.setAttribute('aria-hidden', 'true');
-  setPanelIcon(mark, mark.dataset.provider === 'claude' ? 'claude-logo' : 'openai-logo');
+  setPanelIcon(mark, { claude: 'claude-logo', agy: 'sparkles' }[mark.dataset.provider] ?? 'openai-logo');
   return mark;
 }
 
@@ -1566,6 +1572,7 @@ api.onChat((id, { method, params }) => {
   } else if (method === 'turn/plan/updated') {
     state.plan = Array.isArray(params.plan) ? params.plan : null;
   } else if (method === 'turn/completed') {
+    if (params.turn?.threadId && !task.threadId) { task.threadId = params.turn.threadId; persist(); }
     state.turnStartedAt = null;
     const start = state.requestStart;
     state.requestStart = null;
@@ -1614,6 +1621,26 @@ api.onChat((id, { method, params }) => {
     }
   } else if (method === 'approval/cancelled') {
     state.approvals.delete(params.id);
+  } else if (method === 'usage/agy') {
+    if (params.context) {
+      state.context = { used: params.context.used, window: params.context.window || 1000000 };
+      scheduleChat();
+    }
+    if (params.tokens && window.api?.observabilityRecordUsage) {
+      window.api.observabilityRecordUsage({
+        id: params.turnId || ('agy-' + Date.now()),
+        provider: 'agy',
+        model: task.model || state.model || 'gemini-4-neon-medium',
+        project: task.worktree?.root ?? task.cwd,
+        taskName: task.name,
+        inputTokens: params.tokens.input_tokens ?? 0,
+        outputTokens: params.tokens.output_tokens ?? 0,
+        cacheReadTokens: params.tokens.cache_read_input_tokens ?? 0,
+        cacheWriteTokens: params.tokens.cache_creation_input_tokens ?? 0,
+        at: Date.now()
+      }).catch(() => {});
+    }
+    return;
   } else if (method === 'usage/claude') {
     if (params.context) {
       // 창 크기를 못 받으면 모델 이름으로 짐작한다([1m] 모델은 100만, 그 밖은 20만).
@@ -1698,7 +1725,11 @@ async function newTask(provider, folder, panel, prompt) {
   byId('task-worktree').checked = localStorage.getItem(taskWorktreeKey) !== 'off';
   byId('task-compare').checked = false;
   byId('task-roles').hidden = true;
+  if (byId('task-compare-codex')) byId('task-compare-codex').checked = true;
+  if (byId('task-compare-claude')) byId('task-compare-claude').checked = true;
+  if (byId('task-compare-agy')) byId('task-compare-agy').checked = false;
   byId('task-codex-role').value = byId('task-claude-role').value = '';
+  if (byId('task-agy-role')) byId('task-agy-role').value = '';
   byId('task-worktree').disabled = false;
   byId('task-error').hidden = true;
   byId('task-dialog').querySelector('form').elements['task-provider'].value = provider ?? actionTask()?.provider ?? 'codex';
@@ -1753,13 +1784,19 @@ byId('task-dialog').querySelector('form').onsubmit = async event => {
   }
   const name = typed || uniqueTaskName(taskNameFromPrompt(prompt));
   const compare = byId('task-compare').checked;
-  const providers = compare ? ['codex', 'claude'] : [form.elements['task-provider'].value];
+  const pickedCompare = ['codex', 'claude', 'agy'].filter(id => byId('task-compare-' + id)?.checked);
+  if (compare && pickedCompare.length < 2) {
+    byId('task-error').textContent = '비교할 에이전트를 2개 이상 고르세요.';
+    byId('task-error').hidden = false;
+    return;
+  }
+  const providers = compare ? pickedCompare : [form.elements['task-provider'].value];
   const useWorktree = compare || byId('task-worktree').checked;
   if (!compare) localStorage.setItem(taskWorktreeKey, useWorktree ? 'on' : 'off');
   const compareGroup = compare ? crypto.randomUUID() : undefined;
-  const roles = compare ? Object.fromEntries(providers.map(provider => [provider, byId('task-' + provider + '-role').value.trim()])) : {};
+  const roles = compare ? Object.fromEntries(providers.map(provider => [provider, byId('task-' + provider + '-role')?.value.trim() ?? ''])) : {};
   const planned = providers.map(provider => ({ id: crypto.randomUUID(), provider,
-    name: compare ? name + ' · ' + (provider === 'claude' ? 'Claude' : 'Codex') : name, cwd: chosenFolder }));
+    name: compare ? name + ' · ' + agentShortName(provider) : name, cwd: chosenFolder }));
   if (useWorktree) {
     const submit = byId('submit-task');
     const label = submit.textContent;
@@ -2226,9 +2263,26 @@ async function openHandoff(task) {
   const dialog = byId('handoff-dialog');
   if (dialog.open || state.connecting || state.terminalMode) return;
   const turnId = state.activeTurnId;
-  const provider = task.provider === 'claude' ? 'codex' : 'claude';
-  const targetName = agentName({ provider });
-  byId('handoff-context').textContent = `${agentName(task)} → ${targetName} · ${task.cwd}`;
+  const candidates = otherProviders(task.provider);
+  const select = byId('handoff-provider');
+  const defaultTarget = task.handoffSchedule?.targetProvider && candidates.includes(task.handoffSchedule.targetProvider)
+    ? task.handoffSchedule.targetProvider
+    : (task.provider === 'claude' ? 'codex' : 'claude');
+  if (select) {
+    select.replaceChildren(...candidates.map(id => {
+      const opt = document.createElement('option');
+      opt.value = id;
+      opt.textContent = agentName({ provider: id });
+      return opt;
+    }));
+    select.value = defaultTarget;
+  }
+  const selectedProvider = () => select?.value || defaultTarget;
+  const syncContext = () => {
+    byId('handoff-context').textContent = `${agentName(task)} → ${agentName({ provider: selectedProvider() })} · ${task.cwd}`;
+  };
+  if (select) select.onchange = syncContext;
+  syncContext();
   const input = byId('handoff-text');
   const conversation = [...state.items.values()].filter(item => ['userMessage', 'agentMessage', 'plan'].includes(item.type));
   const original = conversation.find(item => item.type === 'userMessage');
@@ -2267,18 +2321,19 @@ async function openHandoff(task) {
         dialog.close();
         return;
       }
-      task.handoffSchedule = { state: 'waiting', turnId, text: input.value };
+      const targetProvider = selectedProvider();
+      task.handoffSchedule = { state: 'waiting', turnId, text: input.value, targetProvider };
       persist();
       dialog.close();
       scheduleChat();
-      status(`${targetName} 이어받기를 예약했습니다. 현재 턴 성공 후 전송합니다.`);
+      status(`${agentName({ provider: targetProvider })} 이어받기를 예약했습니다. 현재 턴 성공 후 전송합니다.`);
       return;
     }
     if (!input.value.trim() || state.busy || state.approvals.size || state.terminalMode) {
       status('원본 작업을 멈춘 뒤 이어받으세요.', 'warn');
       return;
     }
-    const next = createHandoffTask(task, input.value);
+    const next = createHandoffTask(task, input.value, selectedProvider());
     dialog.close();
     chooseTask(next);
     taskChatInput(next)?.focus();
@@ -2287,8 +2342,8 @@ async function openHandoff(task) {
   dialog.showModal();
 }
 
-function createHandoffTask(task, draft) {
-  const provider = task.provider === 'claude' ? 'codex' : 'claude';
+function createHandoffTask(task, draft, targetProvider) {
+  const provider = targetProvider || (task.provider === 'claude' ? 'codex' : 'claude');
   task.handoffGroup ??= task.id;
   const next = { id: crypto.randomUUID(), name: task.name + ' · ' + agentName({ provider }), provider, cwd: task.cwd,
     createdAt: Date.now(), handoffGroup: task.handoffGroup,
@@ -2308,7 +2363,7 @@ async function runScheduledHandoff(task, outcome) {
   const draft = [schedule.text, result && '완료된 턴 결과:\n' + result.slice(0, 8000),
     snapshot?.files?.length && '완료 시점 변경 파일:\n' + snapshot.files.slice(0, 80).map(file => '- ' + file.name).join('\n')]
     .filter(Boolean).join('\n\n');
-  const next = createHandoffTask(task, draft);
+  const next = createHandoffTask(task, draft, schedule.targetProvider);
   schedule.targetId = next.id;
   const source = splitChats.get(task.id);
   const tab = createDockedChat(next);
