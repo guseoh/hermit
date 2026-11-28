@@ -111,5 +111,15 @@ contextBridge.exposeInMainWorld('workbench', {
     ipcRenderer.on('theme-changed', listener);
     return () => ipcRenderer.off('theme-changed', listener);
   },
+  previewCapture: rect => ipcRenderer.invoke('preview-capture', rect),
+  schedulerList: () => ipcRenderer.invoke('scheduler-list'),
+  schedulerSave: job => ipcRenderer.invoke('scheduler-save', job),
+  schedulerDelete: id => ipcRenderer.invoke('scheduler-delete', id),
+  schedulerRun: id => ipcRenderer.invoke('scheduler-run', id),
+  onScheduleRan: callback => {
+    const listener = (_event, result) => callback(result);
+    ipcRenderer.on('schedule-ran', listener);
+    return () => ipcRenderer.off('schedule-ran', listener);
+  },
   stageCReady: true
 });

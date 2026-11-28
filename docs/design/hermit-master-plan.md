@@ -51,6 +51,12 @@ Stage C 결정 및 진행 기록(2026-11-28~29): **Q2는 권장안(`.worktreeinc
 - **Antigravity 2단계 (`AgentAdapter`)** — `main/adapters/registry.cjs`, `main/adapters/antigravity.cjs`: Codex·Claude·Antigravity 공용 세션 규격, `agy --print --input-format stream-json --output-format stream-json` 채팅 어댑터, 3자 선택 비교 및 3방향 이어받기.
 - **멀티 에이전트 오케스트레이션(C2)** — `renderer/orchestration/pipeline.mjs`, `renderer/views/pipeline.mjs`: 다단계 파이프라인(설계→구현→리뷰→검증 프리셋, 실패 재시도·다른 에이전트 폴백). `main/compare-merge.cjs`: 병렬 비교 결과의 파일 단위 선별 병합(Cherry-pick).
 
+Stage D 후속 고도화 기록(2026-11-29): 마스터 플랜의 보류(Later) 및 잔여 UX·디자인 항목을 반영했다.
+- **작업 관리 & 탭 UX(D1)** — `renderer/core/task-meta.mjs`, `renderer/views/task-manager.mjs`: 사이드바 작업 고정(Pin)·아카이브·태그 필터, 작업·탭 우클릭 컨텍스트 메뉴, 닫은 작업의 병합된 worktree 일괄 정리.
+- **프리뷰 스크린샷 첨부(D2)** — `main/ipc/preview-capture.cjs`, `workbench-tools.js`: `localhost` 프리뷰 툴바에서 현재 프리뷰 영역을 PNG로 캡처해 활성 작업 대화에 바로 첨부.
+- **예약·반복 작업(D3)** — `main/scheduler.cjs`, `main/ipc/scheduler.cjs`, `renderer/views/scheduler.mjs`: 트레이 상주 중 주기적으로 PowerShell 점검·테스트 명령을 실행하고 최근 결과를 관리.
+- **디자인 토큰 & 보안 서피스(D4)** — `styles.css`: 잔존 하드코딩 hex를 시맨틱 토큰(`--status-failed`, `--pr-open`, `--pr-merged`, `--diff-new`, `--divider-active`)으로 치환하고 dead 셀렉터 수정, 승인 카드·파괴적 확인 대화상자 고대비 보안 서피스 적용.
+
 > [!IMPORTANT]
 > 본 문서는 **구현 전 방향 합의용 종합 청사진**입니다. 아래 5가지 의사결정 포인트에 대한 의견을 주시면, 확정된 Phase 1부터 구체적인 코드 수정 작업(PR 단위)으로 착수하겠습니다.
 

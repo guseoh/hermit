@@ -364,7 +364,23 @@ function openPreviewPanel(area = workAreaFor(), saved) {
   let address;
   const reload = button('새로 고침', () => { frame.src = address; });
   const external = button('브라우저', () => api.openLocalPreview(address));
-  reload.disabled = external.disabled = true;
+  const capture = button('스크린샷 첨부', async () => {
+    const task = actionTask();
+    if (!task) { toast('첨부할 활성 작업이 없습니다.', { kind: 'warn' }); return; }
+    const rect = frame.getBoundingClientRect();
+    if (rect.width < 4 || rect.height < 4) { toast('프리뷰 화면이 보이지 않습니다.', { kind: 'warn' }); return; }
+    capture.disabled = true;
+    try {
+      const savedImg = await api.previewCapture({ x: rect.x, y: rect.y, width: rect.width, height: rect.height });
+      const state = runtime(task);
+      state.attachments = [...(state.attachments ?? []), { ...savedImg, name: 'preview-' + new Date().toTimeString().slice(0, 8).replace(/:/g, '') + '.png' }];
+      scheduleChat();
+      toast('프리뷰 스크린샷을 대화에 첨부했습니다.', { kind: 'info' });
+    } catch (error) { report(error); }
+    finally { capture.disabled = !address; }
+  });
+  capture.className = 'preview-capture-btn';
+  reload.disabled = external.disabled = capture.disabled = true;
   const feedback = toolElement('p', '', 'tool-error');
   feedback.hidden = true;
   feedback.setAttribute('role', 'status');
@@ -373,7 +389,7 @@ function openPreviewPanel(area = workAreaFor(), saved) {
   frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-same-origin');
   frame.referrerPolicy = 'no-referrer';
   frame.hidden = true;
-  toolbar.append(input, load, reload, external);
+  toolbar.append(input, load, reload, external, capture);
   toolbar.onsubmit = event => {
     event.preventDefault();
     try {
@@ -383,7 +399,7 @@ function openPreviewPanel(area = workAreaFor(), saved) {
       saveChatLayout();
       frame.hidden = false;
       feedback.hidden = true;
-      reload.disabled = external.disabled = false;
+      reload.disabled = external.disabled = capture.disabled = false;
     } catch (error) { toolError(feedback, error); feedback.hidden = false; }
   };
   const pane = area.current?.activePane ?? currentPane();

@@ -49,6 +49,8 @@ function paletteCommands() {
     ['도구', 'Git worktree…', '', 'git worktree branch 브랜치', async () => showWorktrees(reviewCwd() ?? await api.home())],
     ['도구', '실행 프로필…', '', 'run profile script 실행', async () => showRunProfiles(await reviewFolder())],
     ['도구', 'worktree 환경 설정…', '', 'worktree include junction node_modules postCreate 환경 정션 복사', async () => showWorktreeSetup(actionTask()?.worktree?.root ?? reviewCwd() ?? await api.home())],
+    ['도구', '병합된 worktree 일괄 정리…', '', 'worktree cleanup prune merged 일괄 정리', () => window.cleanupMergedWorktrees?.()],
+    ['도구', '예약·반복 작업 관리…', '', 'schedule cron timer recurring 예약 반복 작업', () => window.showSchedulerDialog?.()],
     ['검토', '전역 지식 검색 (대화·명령 출력)…', '', 'knowledge search history chat command 지식 검색 대화 명령 출력', () => showKnowledgeSearch()],
     ['도구', '비용 리포트 · 로컬 포트 현황…', '', 'cost usage ports localhost observability 비용 토큰 포트 미리보기', () => showObservability()],
     ['도구', '실행 중인 localhost 포트 보기…', '', 'localhost ports preview server 포트 미리보기 서버', () => showObservability('ports')],

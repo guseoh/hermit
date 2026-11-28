@@ -60,6 +60,11 @@
   --status-done: #c7a594;
   --diff-added: #81b88b;
   --diff-removed: #c74e39;
+  --diff-new: #73c991;
+  --status-failed: #ef4444;
+  --pr-open: #3fb950;
+  --pr-merged: #ab7df8;
+  --divider-active: #71717a;
   --diff-added-background: color-mix(in srgb, var(--diff-added) 16%, transparent);
   --diff-removed-background: color-mix(in srgb, var(--diff-removed) 18%, transparent);
   --claude: #d97757;
@@ -303,7 +308,7 @@ button.task-pr[data-state=feedback] { color: var(--warning-foreground); backgrou
 .state-glyph[data-state=waiting] .workbench-icon { width: 12px; height: 12px; }
 .state-glyph[data-state=done]::before, .state-glyph[data-state=failed]::before { content: ""; width: 6px; height: 6px; border-radius: 50%; }
 .state-glyph[data-state=done]::before { background: var(--status-done); }
-.state-glyph[data-state=failed]::before { background: #ef4444; }
+.state-glyph[data-state=failed]::before { background: var(--status-failed); }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* ── 5. App shell ─────────────────────────────────────────────────────────── */
@@ -558,7 +563,7 @@ main > .workbench-bar, .terminal-layout-bar { display: none !important; }
 .workspace-divider { position: relative; background: var(--border); touch-action: none; }
 .workspace-split[data-axis=horizontal] > .workspace-divider { cursor: col-resize; }
 .workspace-split[data-axis=vertical] > .workspace-divider { cursor: row-resize; }
-.workspace-divider:hover, .workspace-divider:focus-visible, .workspace-divider:active { background: #71717a; outline: 0; }
+.workspace-divider:hover, .workspace-divider:focus-visible, .workspace-divider:active { background: var(--divider-active); outline: 0; }
 .workspace-panel { position: relative; display: flex; flex-direction: column; overflow: hidden; background: var(--canvas); }
 .workspace-panel > :is(.terminal-tab, .work-document) { position: relative; flex: 1; min-height: 0; min-width: 0; }
 .workspace-panel[data-drop-edge]::after {
@@ -1183,7 +1188,7 @@ body:is(.terminal-maximized, .codex-terminal-mode) #floating-terminal {
 .change-file:hover:not(:disabled) { background: transparent; }
 .change-row:has(.change-file[aria-current=true]) { background: var(--accent); }
 .change-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--foreground); font-size: var(--text-xs); }
-.change-file[data-kind=untracked] .change-name { color: #73c991; }
+.change-file[data-kind=new] .change-name { color: var(--diff-new); }
 .change-folder { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-size: var(--text-2xs); direction: rtl; text-align: left; }
 .change-stat { flex: 0 0 auto; display: flex; gap: 5px; font: var(--text-2xs) var(--mono); color: var(--muted-foreground); }
 .change-stat ins { color: var(--diff-added); text-decoration: none; }
@@ -1318,8 +1323,8 @@ body:is(.terminal-maximized, .codex-terminal-mode) #floating-terminal {
 .github-pr::before { content: ""; position: absolute; left: 10px; top: 14px; width: 8px; height: 8px; border-radius: 50%; background: var(--muted-foreground); }
 .github-pr:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 40%, transparent); }
 .github-pr small { display: block; color: var(--muted-foreground); font-weight: 400; font-size: var(--text-2xs); }
-.github-pr[data-state=OPEN]::before { background: #3fb950; }
-.github-pr[data-state=MERGED]::before { background: #ab7df8; }
+.github-pr[data-state=OPEN]::before { background: var(--pr-open); }
+.github-pr[data-state=MERGED]::before { background: var(--pr-merged); }
 .github-pr[data-state=CLOSED]::before { background: var(--destructive); }
 
 /* Agents overview */
@@ -1376,7 +1381,7 @@ body:is(.terminal-maximized, .codex-terminal-mode) #floating-terminal {
 .command-meta { display: flex; align-items: center; gap: 5px; font: var(--text-2xs)/1.4 var(--font); color: var(--muted-foreground); }
 .command-meta::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--faint-foreground); }
 .result-row[data-status=ok] .command-meta::before { background: var(--success); }
-.result-row[data-status=failed] .command-meta::before { background: #ef4444; }
+.result-row[data-status=failed] .command-meta::before { background: var(--status-failed); }
 .result-row[data-status=failed] .command-meta { color: var(--destructive); }
 .command-preview { grid-column: 1 / -1; margin: 0 6px 6px 32px; min-width: 0; }
 .command-preview summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font: var(--text-2xs) var(--mono); cursor: pointer; padding: 1px 0; }
@@ -1475,7 +1480,7 @@ body:is(.terminal-maximized, .codex-terminal-mode) #floating-terminal {
   box-shadow: var(--shadow-notice); font-size: var(--text-sm); line-height: 1.45; animation: toast-in var(--t-mid) var(--ease);
 }
 .toast::before { content: ""; flex: 0 0 6px; width: 6px; height: 6px; margin-top: 7px; border-radius: 50%; background: var(--muted-foreground); }
-.toast[data-kind=error]::before { background: #ef4444; }
+.toast[data-kind=error]::before { background: var(--status-failed); }
 .toast[data-kind=success]::before { background: var(--success); }
 .toast[data-kind=warn]::before { background: var(--warning); }
 .toast[data-leaving=true] { opacity: 0; transform: translateY(4px); transition: opacity 150ms, transform 150ms; }
@@ -1844,4 +1849,32 @@ dialog .task-worktree input { width: auto; margin: 0; padding: 0; }
   --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.06);
   --shadow-floating: 0 10px 24px rgb(0 0 0 / 0.12), 0 0 0 1px var(--border-strong);
   --shadow-notice: 0 16px 40px -8px rgb(0 0 0 / 0.16), 0 3px 8px rgb(0 0 0 / 0.08);
+}
+
+/* ── Stage D: 작업 필터·태그, 예약 작업, 고대비 보안 서피스 ── */
+.task-filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 8px 6px; }
+.task-filter-chip { border: 1px solid var(--border); background: transparent; color: var(--muted-foreground); border-radius: 999px; padding: 2px 8px; font-size: 11px; cursor: pointer; }
+.task-filter-chip[aria-pressed="true"] { background: var(--accent); color: var(--foreground); border-color: var(--border-strong); }
+.task-tag-filter { margin-left: auto; max-width: 110px; font-size: 11px; background: var(--card); color: var(--foreground); border: 1px solid var(--border); border-radius: 6px; padding: 2px 4px; }
+.task-meta-badges { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; flex-shrink: 0; }
+.task-pin-mark { color: var(--warning); font-size: 11px; }
+.task-tag-chip { font-size: 10px; padding: 0 5px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted-foreground); }
+.scheduler-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; max-height: 260px; overflow: auto; }
+.scheduler-card { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--card); display: flex; flex-direction: column; gap: 4px; }
+.scheduler-card-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; }
+.scheduler-card-actions { display: flex; gap: 6px; margin-top: 4px; }
+.scheduler-form { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
+.scheduler-form-row { display: flex; align-items: center; gap: 6px; }
+.scheduler-form-row input[type=number] { width: 68px; }
+/* 보안·승인 서피스(Orca 규칙 10): 다크·라이트 테마 모두에서 시인성 보장 */
+.approval-card, #confirm-dialog[open], #worktree-close-dialog[open] {
+  border: 1px solid color-mix(in srgb, var(--agent-question) 45%, var(--border-strong));
+  box-shadow: var(--shadow-notice);
+}
+:root[data-theme="light"] {
+  --diff-new: #15803d;
+  --status-failed: #dc2626;
+  --pr-open: #16a34a;
+  --pr-merged: #7c3aed;
+  --divider-active: #737373;
 }
