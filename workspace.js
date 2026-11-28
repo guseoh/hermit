@@ -1886,7 +1886,30 @@ async function openCompare(task) {
   });
   run.disabled = busy || !profiles.length;
   dialog.dataset.group = task.compareGroup;
-  controls.replaceChildren(picker, run, button('검증 상태 새로고침', () => openCompare(task)));
+  const mergeTarget = toolElement('select');
+  mergeTarget.setAttribute('aria-label', '선별 병합 대상 폴더');
+  mergeTarget.append(new Option('원본 저장소 (' + (task.worktree?.root?.split(/[\\/]/).at(-1) || 'root') + ')', task.worktree.root));
+  for (const item of group) mergeTarget.append(new Option(agentName(item) + ' worktree', item.cwd));
+  const mergeSelected = button('선택한 파일 합치기', async () => {
+    const picked = [...columns.querySelectorAll('input[data-compare-pick]:checked')]
+      .map(input => ({ sourceCwd: input.dataset.sourceCwd, file: input.dataset.file }));
+    if (!picked.length) { status('합칠 파일을 먼저 선택하세요.'); return; }
+    const targetCwd = mergeTarget.value;
+    const ok = await confirmAction({
+      title: '선택한 파일 합치기',
+      details: [['대상 폴더', targetCwd], ['선택 파일', picked.length + '개']],
+      note: '선택한 파일들을 대상 폴더로 복사(또는 삭제 반영)합니다.',
+      accept: '합치기'
+    });
+    if (!ok) return;
+    try {
+      const merged = await api.compareMergeFiles(targetCwd, picked);
+      toast(`선별 병합 완료: 복사 ${merged.copied.length}개` + (merged.deleted.length ? ` · 삭제 ${merged.deleted.length}개` : ''), { kind: 'info' });
+      refreshGit();
+    } catch (error) { report(error); }
+  });
+  mergeSelected.id = 'compare-merge-selected';
+  controls.replaceChildren(picker, run, button('검증 상태 새로고침', () => openCompare(task)), mergeTarget, mergeSelected);
   if (!profiles.length) controls.append(button('공통 실행 프로필 설정', () => { dialog.close(); showRunProfiles(task.worktree.root); }));
   columns.replaceChildren(...group.map(item => {
     const column = document.createElement('section');
@@ -1932,7 +1955,17 @@ async function openCompare(task) {
       const list = document.createElement('ul');
       for (const file of changed.slice(0, 40)) {
         const row = document.createElement('li');
-        row.textContent = file.name + (Number.isFinite(file.added) ? '  +' + file.added + ' −' + file.removed : file.kind === 'new' ? '  (새 파일)' : '');
+        const pick = document.createElement('label');
+        pick.className = 'compare-file-pick';
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.dataset.comparePick = '1';
+        box.dataset.sourceCwd = item.cwd;
+        box.dataset.file = file.name;
+        const label = document.createElement('span');
+        label.textContent = file.name + (Number.isFinite(file.added) ? '  +' + file.added + ' −' + file.removed : file.kind === 'new' ? '  (새 파일)' : '');
+        pick.append(box, label);
+        row.append(pick);
         list.append(row);
       }
       files.replaceChildren(summary, list);

@@ -54,6 +54,7 @@ function paletteCommands() {
     ['도구', '실행 중인 localhost 포트 보기…', '', 'localhost ports preview server 포트 미리보기 서버', () => showObservability('ports')],
     ['도구', '현재 터미널 배치 저장', '', 'layout save 배치 저장', saveWorkspaceLayout],
     ['도구', '저장된 터미널 배치 열기…', '', 'layout restore 배치', showWorkspaceLayouts],
+    ['에이전트', '에이전트 파이프라인 실행…', '', 'pipeline orchestration 설계 구현 리뷰 검증 파이프라인', () => showPipelineDialog(actionTask()?.cwd ?? reviewCwd())],
     ['에이전트', '모델 선택', 'Ctrl+Shift+M', 'model 모델', () => openChatPicker('chat-model')],
     ['에이전트', '추론 수준 선택', 'Ctrl+Shift+E', 'effort reasoning 추론', () => openChatPicker('chat-effort')],
     ['에이전트', '작업으로 이동…', 'Ctrl+K', 'task switch 작업 이동', () => openPalette('tasks')],

@@ -1790,3 +1790,18 @@ dialog .task-worktree input { width: auto; margin: 0; padding: 0; }
 .compare-provider-picks label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text); cursor: pointer; }
 .handoff-target-row { display: flex; align-items: center; gap: 8px; margin: 6px 0 8px; font-size: 12px; color: var(--muted); }
 .handoff-target-row select { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; font-size: 12px; }
+
+.compare-file-pick { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.pipeline-steps-config { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+.pipeline-config-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); font-size: 12px; }
+.pipeline-config-row select { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 3px 8px; font-size: 12px; }
+.pipeline-options-row { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin: 8px 0; font-size: 12px; color: var(--muted); }
+.pipeline-options-row label { display: inline-flex; align-items: center; gap: 6px; }
+.pipeline-options-row input[type=number] { width: 52px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; }
+.pipeline-progress { margin-top: 10px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.pipeline-progress-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 12px; }
+.pipeline-badge { padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); font-size: 11px; color: var(--muted); }
+.pipeline-badge[data-status="completed"] { color: var(--ok, var(--text)); border-color: var(--ok, var(--border)); }
+.pipeline-badge[data-status="failed"] { color: var(--danger, var(--text)); border-color: var(--danger, var(--border)); }
+.pipeline-step-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.pipeline-step-row { display: flex; align-items: center; justify-content: space-between; font-size: 12px; }

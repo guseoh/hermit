@@ -103,5 +103,6 @@ contextBridge.exposeInMainWorld('workbench', {
   observabilityUsageReport: options => ipcRenderer.invoke('observability-usage-report', options),
   observabilityPorts: () => ipcRenderer.invoke('observability-ports'),
   // ── Stage C 트랙 2 끝 ──
+  compareMergeFiles: (targetCwd, selections) => ipcRenderer.invoke('compare-merge-files', targetCwd, selections),
   stageCReady: true
 });
