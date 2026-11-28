@@ -34,9 +34,18 @@ async function waitFor(read, label) {
   throw new Error('Timed out waiting for ' + label + '\n' + errors.join('\n'));
 }
 
+// 다른 창에 가려지면 Chromium이 창을 hidden으로 보고 requestAnimationFrame·타이머를 멈춰,
+// rAF로 그리는 화면을 기다리다 시간 초과가 났다(이 PC에서 가끔 시작부터 hidden). 테스트에서만 끈다.
+const keepRendering = [
+  '--disable-renderer-backgrounding',
+  '--disable-background-timer-throttling',
+  '--disable-backgrounding-occluded-windows',
+  '--disable-features=CalculateNativeWinOcclusion'
+];
+
 async function launch() {
   let stderr = '';
-  app = spawn(require('electron'), ['--remote-debugging-port=0', '.'], {
+  app = spawn(require('electron'), [...keepRendering, '--remote-debugging-port=0', '.'], {
     cwd: repo, env: { ...process.env, AGENT_WORKBENCH_PROFILE: profile }, windowsHide: true
   });
   app.stdout.resume();

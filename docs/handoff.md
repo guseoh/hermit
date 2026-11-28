@@ -39,8 +39,8 @@ Hermit은 Codex·Claude Code·Google Antigravity(`agy`)를 한 화면에서 함�
 
 | 검증 | 결과 |
 |---|---|
-| `npm test` (156개) | 통과. `checkpoints.test.cjs`가 이 PC에서 느린 문제는 아래 알려진 문제 참고 |
-| `node test/ui-smoke.cjs` | 통과. 일회용 프로필로 Electron을 띄워 기본 흐름을 확인하고, 끝에서 기능별 시나리오 `test/smoke/*.cjs`를 이름순으로 이어서 돌린다. 새 기능은 이 폴더에 시나리오 파일을 더한다. 릴리스 워크플로에서 빌드 전에 실행된다 |
+| `npm test` (159개) | 통과. 이 PC 전체 병렬 실행에서 가장 느린 테스트가 약 13초(`workbench-compare`), 체크포인트는 약 6초라 테스트별 60초 제한까지 여유가 있다(예전에 보던 48초는 2026-11-29에 재현되지 않았다) |
+| `node test/ui-smoke.cjs` | 통과. 일회용 프로필로 Electron을 띄워 기본 흐름을 확인하고, 끝에서 기능별 시나리오 `test/smoke/*.cjs`를 이름순으로 이어서 돌린다. 창이 가려져도 rAF가 멈추지 않도록 Chromium 백그라운드 억제 플래그를 끄고 띄운다. 새 기능은 이 폴더에 시나리오 파일을 더한다. 릴리스 워크플로에서 빌드 전에 실행된다 |
 | 실제 에이전트 | 격리 프로필에서 확인: Claude 채팅↔TUI 왕복과 대화 복원, Claude Code·Codex·agy TUI의 종료 키 순서, agy 채팅 어댑터 실전 E2E, VS Code CLI 실행 |
 | 실제 확인하지 못한 것 | 이미지 첨부를 실제 Codex·Claude로 전송, 리뷰 노트의 실제 GitHub PR 게시, PR 초안 다시 쓰기, 실제 GitHub squash 병합 감지(모두 가짜 실행기·형식 검증만) |
 | 리소스 | `npm run perf`(`test/perf-probe.cjs`): 일회용 프로필, 작업 2개 복원 기준. 2026-11-29 이 PC에서 준비까지 1.3~1.5초, 렌더러 JS 힙 10MB, Electron 프로세스 4개 합계 작업 집합 약 364MB, 유휴 CPU 0.4~0.9%(코어 1개 기준). Stage A 이전(`b12629b`)과 같은 수준(1.2~1.8초, 350~358MB, 0.7~0.9%)이라 화면 지연 로드는 아직 필요 없다 |
@@ -51,18 +51,17 @@ Hermit은 Codex·Claude Code·Google Antigravity(`agy`)를 한 화면에서 함�
 우선순위 순이다.
 
 1. **실사용 E2E 검증.** 위 "실제 확인하지 못한 것"을 격리 프로필에서 실제 계정으로 확인한다. GitHub 게시와 에이전트 할당량을 쓰므로 사용자 허락과 테스트용 PR이 필요하다.
-2. **`checkpoints.test.cjs` 지연.** 이 PC에서 한 테스트가 약 48초 걸려 전체 실행 시 파일 단위 60초 제한에 걸리는 경우가 있다. CI는 통과한다.
-3. **`workspace.js` 추가 분리.** 여전히 4천 줄이 넘는다. 채팅 피드, 작업 사이드바, Git·커밋 패널을 차례로 모듈로 옮긴다.
-4. **사용량 누계의 범위.** 누계는 이 PC의 Hermit이 관측한 값이다. 계정 전체 기간 사용량은 제공자 API가 없으면 보여 줄 수 없다.
-5. **코드 서명 없음.** 첫 설치 시 SmartScreen 경고가 뜬다(`docs/release.md` 코드 서명 절 참고).
-6. **T3 Code 참고 항목.** 모델 정규화, 사용량 증가분 계산, 에이전트 응답 재생 테스트는 참고만 했고 코드는 가져오지 않았다. 가져오면 MIT 저작권·허가 고지를 유지한다([소스, 커밋 37b316a](https://github.com/pingdotgg/t3code/tree/37b316ac314ebb991c498492b5f1eb036a0eed6c)).
-7. **정리 대상.** 저장소 루트의 `output/pdf/agent-workbench-prd.pdf`는 추적하지 않는 파일이다. 보관할지 정한다.
+2. **`workspace.js` 추가 분리.** 여전히 4천 줄이 넘는다. 채팅 피드, 작업 사이드바, Git·커밋 패널을 차례로 모듈로 옮긴다.
+3. **사용량 누계의 범위.** 누계는 이 PC의 Hermit이 관측한 값이다. 계정 전체 기간 사용량은 제공자 API가 없으면 보여 줄 수 없다.
+4. **코드 서명 없음.** 첫 설치 시 SmartScreen 경고가 뜬다(`docs/release.md` 코드 서명 절 참고).
+5. **T3 Code 참고 항목.** 모델 정규화, 사용량 증가분 계산, 에이전트 응답 재생 테스트는 참고만 했고 코드는 가져오지 않았다. 가져오면 MIT 저작권·허가 고지를 유지한다([소스, 커밋 37b316a](https://github.com/pingdotgg/t3code/tree/37b316ac314ebb991c498492b5f1eb036a0eed6c)).
+6. **정리 대상.** 저장소 루트의 `output/pdf/agent-workbench-prd.pdf`는 추적하지 않는 파일이다. 보관할지 정한다.
 
 ## 작업 방법
 
 - 개발 확인은 설치 없이 `npm start` 후 F5로 한다. 설치 파일은 릴리스로만 만든다.
 - main에 푸시하면 테스트 → Electron 스모크 → 빌드 → `guseoh/hermit-releases` 릴리스가 자동으로 진행된다. 버전은 `0.1.<실행 번호 + 2>`다. `docs/`와 `*.md`만 바꾼 푸시는 배포하지 않는다.
 - 커밋은 기능 단위로 작게 나누고, 한국어 제목과 `Co-Authored-By` 꼬리말을 쓴다.
-- 같은 PC에서 Electron 스모크를 여러 개 동시에 돌리지 않는다(창이 가려지면 결과가 틀어진다). 병렬 작업은 git worktree를 나누되 스모크는 순서대로 돌린다.
+- 같은 PC에서 Electron 스모크를 여러 개 동시에 돌리지 않는다(포커스·입력이 섞인다). 병렬 작업은 git worktree를 나누되 스모크는 순서대로 돌린다.
 - 이 PC의 Git Bash에서는 heredoc·`node -e` 안 문자열의 역슬래시 이스케이프가 풀리는 일이 잦다. 소스 수정은 편집 도구나 파일로 쓴 스크립트로 한다.
 - 설치본을 재시작·교체하기 전에 Hermit에서 에이전트 턴이 진행 중인지 확인한다(현황판 또는 프로세스 CPU 사용).
