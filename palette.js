@@ -60,6 +60,7 @@ function paletteCommands() {
     ['에이전트', '작업으로 이동…', 'Ctrl+K', 'task switch 작업 이동', () => openPalette('tasks')],
     ['설정', '프롬프트 템플릿…', '', 'prompt template 템플릿 프롬프트', () => showPromptTemplates()],
     ['설정', '승인 규칙…', '', 'approval rules allow deny 승인 규칙 허용 거절', () => showApprovalRules()],
+    ['설정', '테마 전환 (어둡게 / 밝게)', '', 'theme light dark system 테마 밝게 어둡게', () => window.hermitTheme?.set(window.hermitTheme.get().resolved === 'dark' ? 'light' : 'dark')],
     ['설정', '채팅 UI 설정…', '', 'settings chat 설정', click('open-chat-settings')],
     ['설정', '절전 방지 설정…', '', 'sleep power 절전', () => byId('sleep-menu').showPopover()],
     ['설정', '리소스 관리자', '', 'memory resource 메모리 리소스', () => byId('resource-menu').showPopover()]

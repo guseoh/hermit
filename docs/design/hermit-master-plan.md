@@ -43,6 +43,14 @@ Stage B 진행 기록(2026-11-29, 로컬 작업 트리): 권장 순서(1 → 2 �
 - **외부 편집기** — `main/editors.cjs`: VS Code·Cursor·Antigravity IDE를 찾아 소스 탭·diff 탭에서 해당 줄로 연다(셸을 거치지 않고 실행 파일과 cli.js를 직접 실행).
 - **Antigravity(agy) 1단계** — 탐지(PATH 또는 `%LOCALAPPDATA%\agy\bin`), 새 탭 메뉴에서 TUI 실행, 종료 감지. 실제 agy 1.5.18에서 시작과 `/exit` 복귀를 확인했다.
 
+Stage C 결정 및 진행 기록(2026-11-28~29): **Q2는 권장안(`.worktreeinclude` 복사 + Windows 정션 선택 공유)**으로 확정했다. 병렬 2트랙(C1·C3·C4·C5)에 이어 순차 단계(Antigravity 2단계 → C2 오케스트레이션 → 라이트·시스템 테마)까지 완료했다.
+- **Worktree 환경 자동화(C1)** — `main/worktree-setup.cjs`, `renderer/views/worktree-setup.mjs`: `.worktreeinclude` 미추적 파일 복사, Windows 디렉터리 정션(`node_modules` 등) 선택 공유, `postCreate` PowerShell 훅, 정리 전 정션 선해제 안전장치.
+- **터미널 & 자동 업데이트(C3)** — GitHub Actions Node 24 업그레이드, 업데이트 준비 배너·종료 시 설치 안내(`main/update-prompt.cjs`, `renderer/views/update-notice.mjs`), `@xterm/addon-webgl` 렌더러(DOM 폴백), PowerShell 7(`pwsh`)·WSL 프로필(`main/shells.cjs`), `localhost:포트` 자동 감지 배너(`renderer/core/port-detect.mjs`, `renderer/views/port-banner.mjs`).
+- **에이전트 설정 허브 & 테마(C4)** — `main/agent-hub.cjs`, `renderer/views/settings-hub.mjs`: 왼쪽 7탭 통합 설정 허브, allowlist 기반 지침·규칙(`CLAUDE.md`, `AGENTS.md`, `.agents/`, Antigravity 설정) 편집, MCP 서버 목록. `main/ipc/theme.cjs`, `renderer/core/theme.mjs`: `:root[data-theme="light"]` 및 `nativeTheme.themeSource`(어둡게·밝게·시스템) 연동.
+- **지식 검색 & 관측성(C5)** — `main/knowledge-index.cjs`, `renderer/views/knowledge-search.mjs`: JSONL 경량 색인 전역 대화·명령 출력 검색. `main/observability.cjs`, `renderer/views/observability.mjs`: 모델 단가 기반 일별·프로젝트별 예상 비용 리포트 및 실행 중인 `localhost` 포트 현황·원클릭 미리보기.
+- **Antigravity 2단계 (`AgentAdapter`)** — `main/adapters/registry.cjs`, `main/adapters/antigravity.cjs`: Codex·Claude·Antigravity 공용 세션 규격, `agy --print --input-format stream-json --output-format stream-json` 채팅 어댑터, 3자 선택 비교 및 3방향 이어받기.
+- **멀티 에이전트 오케스트레이션(C2)** — `renderer/orchestration/pipeline.mjs`, `renderer/views/pipeline.mjs`: 다단계 파이프라인(설계→구현→리뷰→검증 프리셋, 실패 재시도·다른 에이전트 폴백). `main/compare-merge.cjs`: 병렬 비교 결과의 파일 단위 선별 병합(Cherry-pick).
+
 > [!IMPORTANT]
 > 본 문서는 **구현 전 방향 합의용 종합 청사진**입니다. 아래 5가지 의사결정 포인트에 대한 의견을 주시면, 확정된 Phase 1부터 구체적인 코드 수정 작업(PR 단위)으로 착수하겠습니다.
 
