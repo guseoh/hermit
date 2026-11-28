@@ -210,10 +210,13 @@ let updateTimer = null;
 let pendingUpdate = '';
 let idleInstallTimer = null;
 
-// A downloaded update installs itself when nobody is using the app: no agent working or waiting
-// for the user, and the computer idle for 10 minutes. The app restarts on the new version and
-// reopens the last task. Busy agents postpone it; the tray menu and the toast install right away.
-const IDLE_INSTALL_SECONDS = 10 * 60;
+// 받아 둔 업데이트는 Hermit을 10분 동안 쓰지 않으면(진행 중·대기 중인 에이전트 작업도 없을 때) 스스로 설치하고
+// 새 버전으로 다시 시작해 마지막 작업을 연다. 다른 앱을 쓰는 중이어도 Hermit 기준으로 센다(main/update-prompt.cjs).
+// 트레이 메뉴와 업데이트 배너는 바로 설치한다.
+let lastUsedAt = Date.now();
+let lastCheckAt = 0;
+function markUsed() { lastUsedAt = Date.now() - powerMonitor.getSystemIdleTime() * 1000; }
+function windowFocused() { return !!window && !window.isDestroyed() && window.isVisible() && window.isFocused(); }
 function installUpdateNow() {
   if (!updater || !pendingUpdate) return false;
   quitting = true;
@@ -224,9 +227,12 @@ function installUpdateNow() {
 function scheduleIdleInstall() {
   if (idleInstallTimer || !pendingUpdate) return;
   idleInstallTimer = setInterval(() => {
-    if (!autoUpdate || !pendingUpdate) return;
-    if (trayState.working || trayState.waiting) return;
-    if (powerMonitor.getSystemIdleTime() < IDLE_INSTALL_SECONDS) return;
+    const focused = windowFocused();
+    const systemIdle = focused ? powerMonitor.getSystemIdleTime() : 0;
+    // 포커스가 있는 동안 마지막 입력 시각을 기억해 두면, 자리를 비운 채 다른 창이 앞으로 와도 이어서 센다.
+    if (focused) lastUsedAt = Date.now() - systemIdle * 1000;
+    const idleSeconds = updatePrompt.hermitIdleSeconds({ focused, systemIdle, lastUsedAt });
+    if (!updatePrompt.shouldIdleInstall({ enabled: autoUpdate, pending: pendingUpdate, ...trayState, idleSeconds })) return;
     clearInterval(idleInstallTimer);
     idleInstallTimer = null;
     installUpdateNow();
@@ -245,9 +251,18 @@ function startAutoUpdate() {
     scheduleIdleInstall();
   });
   updater.on('error', () => {});
-  const check = () => { if (autoUpdate) updater.checkForUpdates().catch(() => {}); };
-  setTimeout(check, 10000);
-  updateTimer = setInterval(check, 6 * 60 * 60 * 1000);
+  setTimeout(() => checkForUpdate(), 10000);
+  updateTimer = setInterval(checkForUpdate, updatePrompt.CHECK_INTERVAL_MS);
+  powerMonitor.on('resume', checkForUpdate);
+  powerMonitor.on('unlock-screen', checkForUpdate);
+}
+// 정기 확인(1시간) 외에 창 포커스·절전 해제 때도 확인한다(15분에 한 번까지). 이미 받아 둔 버전이 있으면 쉰다.
+function checkForUpdate() {
+  if (!updater || !autoUpdate || pendingUpdate) return;
+  const now = Date.now();
+  if (!updatePrompt.shouldCheck({ lastCheckAt, now })) return;
+  lastCheckAt = now;
+  updater.checkForUpdates().catch(() => {});
 }
 
 app.whenReady().then(() => {
@@ -636,6 +651,10 @@ app.whenReady().then(() => {
     await fs.writeFile(filePath, text, 'utf8');
     return { file: filePath, name: path.basename(filePath), cwd: path.dirname(filePath) };
   });
+  // 유휴 자동 설치는 Hermit을 마지막으로 쓴 때부터 센다. 창으로 돌아오면 업데이트도 확인한다.
+  window.on('focus', () => { markUsed(); checkForUpdate(); });
+  window.on('blur', markUsed);
+  window.on('hide', markUsed);
   // 창 닫기 → 트레이로 숨김(설정이 켜져 있을 때). 처음 한 번은 알림으로 알려 준다.
   // Windows 종료·로그오프·다시 시작 때는 창 닫기를 막지 않는다(막으면 "종료를 막는 앱"이 된다).
   window.on('query-session-end', () => { quitting = systemEnding = true; });

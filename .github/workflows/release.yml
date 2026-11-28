@@ -79,7 +79,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           $subject = git log -1 --format=%s
-          $notes = "Hermit $env:VERSION`n`n변경: $subject`n`n설치한 앱은 자동으로 받아 둔 뒤, 에이전트 작업이 없고 10분간 자리를 비우면 설치하고 다시 시작합니다."
+          $notes = "Hermit $env:VERSION`n`n변경: $subject`n`n설치한 앱은 자동으로 받아 둔 뒤, 에이전트 작업이 없고 Hermit을 10분간 쓰지 않으면 설치하고 다시 시작합니다."
           gh release create "v$env:VERSION" `
             "dist/Hermit-Setup-$env:VERSION.exe" "dist/Hermit-Setup-$env:VERSION.exe.blockmap" dist/latest.yml `
             --repo $env:RELEASES_REPO --target main --title "Hermit $env:VERSION" --notes $notes

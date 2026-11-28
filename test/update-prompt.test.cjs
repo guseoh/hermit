@@ -29,3 +29,33 @@ test('종료 안내는 다시 시작을 기본으로, 창이 있을 때만 취�
   assert.equal(choiceAt(closed, closed.options.cancelId), 'install', '창이 없으면 Esc는 그냥 설치하고 종료');
   assert.equal(choiceAt(closed, 7), 'install');
 });
+
+const { hermitIdleSeconds, shouldIdleInstall, shouldCheck, IDLE_INSTALL_SECONDS, CHECK_INTERVAL_MS, CHECK_MIN_GAP_MS } = require('../main/update-prompt.cjs');
+
+test('Hermit 유휴 시간: 포커스가 있으면 PC 유휴, 없으면 마지막 사용부터', () => {
+  const now = 1_000_000_000;
+  assert.equal(hermitIdleSeconds({ focused: true, systemIdle: 30, lastUsedAt: now - 3_600_000, now }), 30);
+  assert.equal(hermitIdleSeconds({ focused: false, systemIdle: 0, lastUsedAt: now - 700_000, now }), 700, '다른 앱을 쓰는 중이어도 Hermit 기준으로 센다');
+  assert.equal(hermitIdleSeconds({ focused: false, lastUsedAt: now + 5000, now }), 0, '시계가 거꾸로 가도 음수가 아니다');
+  assert.equal(hermitIdleSeconds({ focused: true, systemIdle: 'x' }), 0, '잘못된 값은 0');
+});
+
+test('유휴 자동 설치는 받은 버전이 있고 작업·대기가 없고 10분 지났을 때만', () => {
+  const base = { pending: '0.1.16', idleSeconds: IDLE_INSTALL_SECONDS };
+  assert.equal(shouldIdleInstall(base), true);
+  assert.equal(shouldIdleInstall({ ...base, idleSeconds: IDLE_INSTALL_SECONDS - 1 }), false);
+  assert.equal(shouldIdleInstall({ ...base, working: 1 }), false, '에이전트 작업 중');
+  assert.equal(shouldIdleInstall({ ...base, waiting: 2 }), false, '승인·입력 대기');
+  assert.equal(shouldIdleInstall({ ...base, enabled: false }), false, '자동 업데이트 꺼짐');
+  assert.equal(shouldIdleInstall({ ...base, pending: '' }), false);
+  assert.equal(shouldIdleInstall(), false);
+});
+
+test('업데이트 확인: 처음엔 항상, 그 뒤로는 15분 간격 이상, 정기 주기는 1시간', () => {
+  const now = 50_000_000;
+  assert.equal(shouldCheck({ lastCheckAt: 0, now }), true);
+  assert.equal(shouldCheck({ lastCheckAt: now - CHECK_INTERVAL_MS, now }), true);
+  assert.equal(shouldCheck({ lastCheckAt: now - 60_000, now }), false, '포커스를 자주 바꿔도 몰아서 묻지 않는다');
+  assert.equal(shouldCheck({ lastCheckAt: now - CHECK_MIN_GAP_MS, now }), true);
+  assert.ok(CHECK_INTERVAL_MS <= 60 * 60 * 1000 && CHECK_MIN_GAP_MS < CHECK_INTERVAL_MS);
+});
