@@ -28,7 +28,7 @@ Hermit은 Codex·Claude Code·Google Antigravity(`agy`)를 한 화면에서 함�
 
 ## 구조 메모 (다음 작업자가 알아야 할 것)
 
-- **점진적 모듈 분리**: 기존 전역 스크립트(`renderer.js`, `panels.js`, `workspace.js` 등)는 그대로 두고, 새 기능은 번들러 없는 ES 모듈로 둔다. `renderer/core`(상태 저장·탭 탐색·테마 등), `renderer/chat`(승인 정책·마크다운), `renderer/git`(diff 해석), `renderer/orchestration`, `renderer/ui`(확인 대화상자), `renderer/views`(화면). 모듈은 `window.<이름>`으로 기존 스크립트에 함수를 내보낸다. 순수 로직은 DOM에 의존하지 않게 두고 `node --test`에서 `import()`로 검증한다.
+- **점진적 모듈 분리**: 기존 전역 스크립트(`renderer.js`, `panels.js`, `workspace.js` 등)는 그대로 두고, 새 기능은 번들러 없는 ES 모듈로 둔다. `renderer/core`(상태 저장·탭 탐색·테마 등), `renderer/chat`(승인 정책·마크다운), `renderer/git`(diff 해석, 커밋 상자, 리뷰 노트), `renderer/orchestration`, `renderer/ui`(확인 대화상자), `renderer/views`(화면). 모듈은 `window.<이름>`으로 기존 스크립트에 함수를 내보낸다. 순수 로직은 DOM에 의존하지 않게 두고 `node --test`에서 `import()`로 검증한다. 기존 스크립트에서 구역을 옮길 때는 (1) 그 구역을 다루는 스모크 시나리오를 먼저 더해 통과시키고 (2) 바깥에서 쓰는 이름만 `window`로 내보내며, 바깥이 읽던 `let` 상태는 읽기 함수로 바꾼다(`currentCommitState()`처럼). 모듈은 strict 모드이고 `workspace.js` 바로 뒤에 둔다.
 - **main 쪽**: 도메인 모듈은 `main/*.cjs`, 에이전트 어댑터는 `main/adapters/`. **새 IPC는 `main.cjs`에 넣지 말고 `main/ipc/<이름>.cjs`로 더한다**(이름순으로 자동 등록, `main/ipc/index.cjs` 참고). 렌더러에서 받은 경로는 main에서 다시 작업 폴더 안인지 확인한다(`main/files.cjs`의 `inside` 등).
 - **탭 모델**: 분할 영역(`.workspace-panel`) → `workArea`(`tabs`, `tabOrder`, `current`) → 탭. 채팅 `tab.chatTask`, 셸 `tab.panes`, 노트 `tab.icon === 'note'`, 미리보기 `'web'`, diff `tab.diffEntry`, 소스 `tab.sourceFile`, 현황판 `tab.agentsBoard`. 새 탭 종류는 `saveChatLayout`의 `describeTab`과 `workbench-tools.js`의 `restoreContentTab`에 같이 넣어야 재시작 후 남는다. 아이콘 `'note'`는 Markdown 노트 전용이라 다른 탭에 쓰지 않는다.
 - **승인**: Codex는 `acceptForSession`을 서버가 기억하고, Claude 세션 허용은 Hermit이 작업별로 기억한다. 규칙은 `agent-approval-policy-v1`(전역·프로젝트별, 거부 우선).
@@ -51,7 +51,7 @@ Hermit은 Codex·Claude Code·Google Antigravity(`agy`)를 한 화면에서 함�
 우선순위 순이다.
 
 1. **실사용 E2E 검증.** 위 "실제 확인하지 못한 것"을 격리 프로필에서 실제 계정으로 확인한다. GitHub 게시와 에이전트 할당량을 쓰므로 사용자 허락과 테스트용 PR이 필요하다.
-2. **`workspace.js` 추가 분리.** 여전히 4천 줄이 넘는다. 채팅 피드, 작업 사이드바, Git·커밋 패널을 차례로 모듈로 옮긴다.
+2. **`workspace.js` 추가 분리.** 커밋 상자와 리뷰 노트를 옮겨 4,432줄 → 약 3,900줄이 됐다. 다음 후보는 PR 피드백 감시(약 400줄), 결과 비교, 이미지 첨부, 작업 머리줄 순이고, 채팅 피드·작업 사이드바는 얽힌 상태가 많아 마지막에 한다.
 3. **사용량 누계의 범위.** 누계는 이 PC의 Hermit이 관측한 값이다. 계정 전체 기간 사용량은 제공자 API가 없으면 보여 줄 수 없다.
 4. **코드 서명 없음.** 첫 설치 시 SmartScreen 경고가 뜬다(`docs/release.md` 코드 서명 절 참고).
 5. **T3 Code 참고 항목.** 모델 정규화, 사용량 증가분 계산, 에이전트 응답 재생 테스트는 참고만 했고 코드는 가져오지 않았다. 가져오면 MIT 저작권·허가 고지를 유지한다([소스, 커밋 37b316a](https://github.com/pingdotgg/t3code/tree/37b316ac314ebb991c498492b5f1eb036a0eed6c)).
