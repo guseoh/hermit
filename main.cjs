@@ -54,7 +54,7 @@ function updateSleepBlocker() {
 
 function connected(id) {
   const session = conversations.get(id);
-  if (!session?.threadId || session.closed) throw new Error('에이전트 세션을 연결하세요.');
+  if (!session || session.closed || (session.provider !== 'agy' && !session.threadId)) throw new Error('에이전트 세션을 연결하세요.');
   return session;
 }
 let window;

@@ -18,7 +18,7 @@ test('agy models 출력에서 모델 ID·표시 이름과 추론 수준을 파�
   const sample = [
     'Fetching available models...',
     'gemini-4-neon-high\tGemini 4 Neon (High)',
-    'gemini-4-neon-medium\tGemini 4 Neon (Medium)',
+    'gemini-pro-orchestrator\tOrchestrator (Carbon)',
     'gemini-4-neon-high\tDuplicate',
     'claude-opus-5-5-high\tClaude Opus 5.5 (High)',
     ''
@@ -27,7 +27,8 @@ test('agy models 출력에서 모델 ID·표시 이름과 추론 수준을 파�
   assert.equal(parsed.models.length, 3);
   assert.equal(parsed.models[0].id, 'gemini-4-neon-high');
   assert.equal(parsed.models[0].name, 'Gemini 4 Neon (High)');
-  assert.ok(parsed.models[0].efforts.includes('xhigh'));
+  assert.deepEqual(parsed.models[0].efforts, []);
+  assert.ok(parsed.models[1].efforts.includes('xhigh'));
   assert.equal(parsed.defaultModel.id, 'gemini-4-neon-high');
 });
 
@@ -65,6 +66,22 @@ test('AntigravitySession은 stream-json 이벤트를 공용 이벤트로 정규�
   assert.ok(saved.items.some(item => item.type === 'agentMessage' && item.text === '답변 완료'));
   session.close();
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('AntigravitySession은 agy 1.5+ 네이티브 event(init·step_update·result)를 정규화한다', async () => {
+  const events = [];
+  const session = new AntigravitySession('agy.exe', process.cwd(), null, { sessionId: null, items: [] }, e => events.push(e));
+  session.turn = { id: 't2', text: 'hi', items: [], streamText: '' };
+  session.turnId = 't2';
+  session.receive(null, { event: 'init', conversation_id: 'agy-conv-99' });
+  assert.equal(session.threadId, 'agy-conv-99');
+  session.receive(null, { event: 'step_update', step_update: { conversation_id: 'agy-conv-99', step_index: 1, state: 'ACTIVE', step_type: 'agent_response', text_delta: 'HERMIT_OK' } });
+  session.receive(null, { event: 'result', result: { conversation_id: 'agy-conv-99', status: 'SUCCESS', response: 'HERMIT_OK\n', usage: { input_tokens: 100, output_tokens: 10, cache_read_tokens: 0 } } });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.ok(events.some(e => e.method === 'item/agentMessage/delta' && e.params.delta === 'HERMIT_OK'));
+  assert.ok(events.some(e => e.method === 'usage/agy' && e.params.tokens.input_tokens === 100));
+  assert.ok(events.some(e => e.method === 'turn/completed' && e.params.turn.status === 'completed' && e.params.turn.threadId === 'agy-conv-99'));
+  session.close();
 });
 
 test('AntigravitySession은 도구 승인 요청을 emit하고 resolve로 응답한다', () => {

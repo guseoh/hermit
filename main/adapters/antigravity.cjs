@@ -12,8 +12,10 @@ const { saveHistory } = require('../claude-history-sync.cjs');
 const execFileAsync = promisify(execFile);
 const idleShutdownMs = 15 * 60 * 1000;
 const efforts = ['low', 'medium', 'high', 'xhigh', 'max'];
+const effortSuffixPattern = /-(?:low|medium|high|xhigh|max)$/i;
 
 // `agy models` 출력("id\tDisplay Name")을 Hermit 모델 목록으로 파싱한다.
+// 모델 ID에 이미 추론 수준(-high 등)이 들어 있으면 --effort와 충돌하므로 efforts를 비워 둔다.
 function parseModels(stdout) {
   const models = [];
   const seen = new Set();
@@ -25,7 +27,7 @@ function parseModels(stdout) {
     if (!id || !/^[\w.:\-\[\]]{1,80}$/.test(id) || seen.has(id)) continue;
     seen.add(id);
     const name = parts[1]?.trim() || id;
-    models.push({ id, name, efforts });
+    models.push({ id, name, efforts: effortSuffixPattern.test(id) ? [] : efforts });
   }
   return { models, defaultModel: models[0] ?? null };
 }
@@ -90,21 +92,21 @@ class AntigravitySession {
       result: null
     };
     this.emit({ method: 'turn/started', params: { turn: { id: turnId } } });
-    const options = JSON.stringify([model ?? '', effort ?? '']);
-    if (!this.child || this.options !== options) this.spawn(options, model, effort);
-    else this.writeTurn();
+    this.spawn(model, effort);
     return turnId;
   }
 
-  spawn(options, model, effort) {
+  spawn(model, effort) {
     if (this.child) this.retire(this.child);
-    const args = ['--print', '--input-format', 'stream-json', '--output-format', 'stream-json'];
+    // agy 1.5+는 --print=<prompt> --output-format stream-json 으로 턴을 실행하고,
+    // 다음 턴부터는 --conversation <threadId> 로 같은 대화를 이어 간다.
+    const args = ['--output-format', 'stream-json'];
     if (model) args.push('--model', model);
-    if (effort) args.push('--effort', effort);
+    if (effort && !(model && effortSuffixPattern.test(model))) args.push('--effort', effort);
     if (this.threadId) args.push('--conversation', this.threadId);
-    const child = spawn(this.file, args, { cwd: this.cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    args.push('--print=' + this.turn.text);
+    const child = spawn(this.file, args, { cwd: this.cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     this.child = child;
-    this.options = options;
     child.diagnostic = '';
     createInterface({ input: child.stdout }).on('line', line => {
       let message;
@@ -113,33 +115,24 @@ class AntigravitySession {
       this.receive(child, message);
     });
     child.stderr.on('data', chunk => { child.diagnostic = (child.diagnostic + chunk).slice(-2000); });
-    child.stdin.on('error', error => { child.diagnostic ||= error.message; });
     child.on('error', error => { child.diagnostic ||= error.message; });
     child.on('close', code => {
       if (this.child !== child) return;
       this.child = null;
       if (this.turn) this.finishTurn(code === 0 && this.turn.result ? null : child.diagnostic.trim());
     });
-    this.writeTurn();
-  }
-
-  writeTurn() {
-    if (!this.child || !this.turn || this.turn.written) return;
-    this.turn.written = true;
-    this.write({
-      type: 'user',
-      session_id: this.threadId ?? '',
-      message: { role: 'user', content: [{ type: 'text', text: this.turn.text }] }
-    });
   }
 
   receive(_child, message) {
     if (!message || typeof message !== 'object') return;
-    const convId = message.conversation_id ?? message.session_id;
+    const convId = message.conversation_id
+      ?? message.session_id
+      ?? message.step_update?.conversation_id
+      ?? message.result?.conversation_id;
     if (typeof convId === 'string' && convId && !this.threadId) {
       this.threadId = convId;
     }
-    if (message.type === 'system' && message.subtype === 'init') return;
+    if (message.event === 'init' || (message.type === 'system' && message.subtype === 'init')) return;
     const turn = this.turn;
     if (!turn) return;
 
@@ -152,6 +145,46 @@ class AntigravitySession {
       turn.streamId = undefined;
       turn.streamText = '';
     };
+
+    // ── agy 1.5+ 네이티브 stream-json 이벤트 (event: step_update / result) ──
+    if (message.event === 'step_update' && message.step_update) {
+      const u = message.step_update;
+      if (typeof u.thinking_delta === 'string' && u.thinking_delta) {
+        turn.thinkingId ??= randomUUID();
+        this.emit({ method: 'item/reasoning/textDelta', params: { itemId: turn.thinkingId, delta: u.thinking_delta } });
+      }
+      if (typeof u.text_delta === 'string' && u.text_delta) {
+        turn.streamId ??= randomUUID();
+        turn.streamText += u.text_delta;
+        this.emit({ method: 'item/agentMessage/delta', params: { itemId: turn.streamId, delta: u.text_delta } });
+      }
+      if (u.step_type && u.step_type !== 'user_input' && u.step_type !== 'agent_response' && u.state === 'DONE') {
+        emitItem({ id: 'step-' + (u.step_index ?? randomUUID()), type: 'toolUse', title: u.tool_name || u.step_type, input: u.input ?? {}, output: u.output ?? '' });
+      }
+      if (u.usage) {
+        turn.contextTokens = (u.usage.input_tokens ?? 0) + (u.usage.cache_read_tokens ?? 0) + (u.usage.output_tokens ?? 0);
+      }
+      return;
+    }
+    if (message.event === 'result' && message.result) {
+      const r = message.result;
+      const isError = r.status !== 'SUCCESS' && r.status !== 'OK';
+      turn.result = {
+        is_error: isError,
+        result: r.response ?? '',
+        errors: r.error ? [r.error] : [],
+        usage: r.usage ? {
+          input_tokens: r.usage.input_tokens ?? 0,
+          output_tokens: r.usage.output_tokens ?? 0,
+          cache_read_input_tokens: r.usage.cache_read_tokens ?? 0,
+          cache_creation_input_tokens: 0
+        } : undefined
+      };
+      const finalText = turn.streamText || (!isError && typeof r.response === 'string' ? r.response : '');
+      finishText(finalText.trimEnd());
+      this.finishTurn(null);
+      return;
+    }
 
     if (message.type === 'stream_event' && message.event?.delta?.type === 'thinking_delta') {
       turn.thinkingId ??= randomUUID();
