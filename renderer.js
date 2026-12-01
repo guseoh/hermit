@@ -9,7 +9,7 @@ let active = null;
 let fitFrame = 0;
 const currentPane = () => active?.activePane;
 
-// 터미널 색은 CSS 토큰(--terminal, --text, --terminal-selection)에서 읽는다. 테마가 바뀌면 열린 터미널도 다시 칠한다.
+// 터미널 설정 모듈(renderer/core/terminal-config.mjs)이 없을 때 쓰는 기본 색: CSS 토큰(--terminal, --text, --terminal-selection).
 function terminalThemeFromCss() {
   const palette = getComputedStyle(document.documentElement);
   const foreground = palette.getPropertyValue('--text').trim();
@@ -20,10 +20,6 @@ function terminalThemeFromCss() {
     selectionBackground: palette.getPropertyValue('--terminal-selection').trim()
   };
 }
-document.addEventListener('hermit-theme-change', () => {
-  const theme = terminalThemeFromCss();
-  for (const pane of panes.values()) pane.terminal.options.theme = theme;
-});
 
 // ── 토스트 알림 ─────────────────────────────────────────────────────────
 // 예전 하단 상태 줄(#status) 대신 오른쪽 아래에 잠깐 띄운다. 오류는 더 오래 남고, 마우스를 올리면 사라지지 않는다.
@@ -584,9 +580,12 @@ async function openPane(tab, cwd, launcher, executable, session) {
   section.append(host);
 
   const palette = getComputedStyle(document.documentElement);
+  // 글꼴·색·커서·스크롤백은 터미널 설정을 따른다(window.hermitTerminalConfig). 탭의 프로필 스킴이 있으면 그것을 쓴다.
+  const configured = window.hermitTerminalConfig?.options({ tab }) ?? {
+    scrollback: 20000, fontFamily: palette.getPropertyValue('--terminal-font').trim(), fontSize: 14, theme: terminalThemeFromCss()
+  };
   const terminal = new Terminal({
-    scrollback: 20000, fontFamily: palette.getPropertyValue('--terminal-font').trim(), fontSize: 14,
-    theme: terminalThemeFromCss(),
+    ...configured,
     windowsPty: { backend: 'conpty' },
     // registerDecoration (command chips) is still a proposed API in xterm 6.
     allowProposedApi: true

@@ -74,6 +74,7 @@ contextBridge.exposeInMainWorld('workbench', {
   resize: (...args) => ipcRenderer.invoke('resize', ...args),
   close: id => ipcRenderer.invoke('close-terminal', id),
   copy: text => ipcRenderer.invoke('copy', text),
+  readClipboard: () => ipcRenderer.invoke('clipboard-read'),
   save: text => ipcRenderer.invoke('save', text),
   openMarkdownNote: cwd => ipcRenderer.invoke('open-markdown-note', cwd),
   saveMarkdownNote: (...args) => ipcRenderer.invoke('save-markdown-note', ...args),

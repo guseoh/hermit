@@ -524,6 +524,7 @@ app.whenReady().then(() => {
   handle('resize', (id, cols, rows) => sessions.get(id)?.resize(cols, rows));
   handle('close-terminal', close);
   handle('copy', text => clipboard.writeText(text));
+  handle('clipboard-read', () => clipboard.readText());
   handle('save', async text => {
     const choice = await dialog.showSaveDialog(window, {
       defaultPath: 'powershell-results.txt', filters: [{ name: 'Text', extensions: ['txt'] }]

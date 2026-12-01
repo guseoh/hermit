@@ -648,6 +648,21 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 /* Terminal tabs: one terminal per tab (splits are panels in the tree) */
 .terminal-tab { position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .terminal-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: var(--terminal); }
+.terminal-pane { position: relative; }
+.terminal-pane.bell { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--warning) 70%, transparent); }
+/* 터미널 안 찾기: 오른쪽 위에 뜨는 작은 막대 */
+.terminal-search {
+  position: absolute; top: 6px; right: 14px; z-index: 6; display: flex; align-items: center; gap: 2px; padding: 3px 4px 3px 6px;
+  background: var(--popover); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-floating);
+}
+.terminal-search[hidden] { display: none; }
+.terminal-search input { width: 180px; min-height: 24px; height: 24px; padding: 0 6px; font-size: var(--text-xs); background: var(--surface-subtle); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.terminal-search-count { min-width: 44px; padding: 0 4px; color: var(--muted-foreground); font: var(--text-2xs) var(--mono); text-align: center; }
+.terminal-search button { min-height: 24px; height: 24px; }
+.terminal-search .icon-button { width: 24px; min-width: 24px; padding: 0; }
+.terminal-search .icon-button .workbench-icon { width: 14px; height: 14px; }
+.terminal-search-toggle { width: 26px; min-width: 26px; padding: 0; font: 600 var(--text-2xs) var(--mono); color: var(--muted-foreground); background: transparent; border-color: transparent; box-shadow: none; }
+.terminal-search-toggle[aria-pressed=true] { color: var(--foreground); background: var(--accent); border-color: var(--border-strong); }
 .pane-actions { display: flex; align-items: center; gap: 2px; }
 .pane-actions button { min-height: 22px; height: 22px; padding: 0 6px; font-size: var(--text-2xs); }
 .pane-actions .icon-button { width: 22px; min-width: 22px; padding: 0; }
