@@ -472,18 +472,22 @@ app.whenReady().then(() => {
   // 없으면 --session-id <id>로 새 대화). 에이전트가 끝나도 PowerShell은 남는다(로그인 터미널만 끝낸다).
   handle('spawn', async (id, cwd, cols, rows, launcher = 'shell', executable, session) => {
     if (sessions.has(id)) throw new Error('The terminal is already open.');
-    if (!['shell', 'codex', 'claude', 'agy', 'claude-login', 'pwsh', 'wsl'].includes(launcher)) throw new Error('Unknown terminal launcher.');
+    if (!['shell', 'codex', 'claude', 'agy', 'claude-login', 'pwsh', 'wsl', 'gitbash', 'cmd', 'custom'].includes(launcher)) throw new Error('Unknown terminal launcher.');
     if (session != null) {
       const valid = typeof session === 'object' && typeof session.id === 'string' && agentSessionPattern.test(session.id) &&
         ['claude', 'codex'].includes(launcher);
       if (!valid) throw new Error('유효한 에이전트 대화 ID가 필요합니다.');
     }
-    // 추가 프로필(PowerShell 7·WSL): main/shells.cjs가 찾은 실행 파일만 쓰고, 에이전트 상태 알림은 붙이지 않는다.
+    // 추가 프로필(PowerShell 7·WSL·Git Bash·cmd): main/shells.cjs가 찾은 실행 파일만 쓰고, 에이전트 상태 알림은 붙이지 않는다.
     // executable 자리는 WSL 배포판 이름이다. 기본 셸('shell')은 그대로 Windows PowerShell 5.1이다.
-    if (launcher === 'pwsh' || launcher === 'wsl') {
-      if (session != null) throw new Error('유효한 에이전트 대화 ID가 필요합니다.');
+    if (['pwsh', 'wsl', 'gitbash', 'cmd'].includes(launcher)) {
       const { file, args } = shells.launchSpec(launcher, executable, script('prompt.ps1'), await shells.detectShells());
       return startTerminal(id, file, args, { cwd, cols, rows });
+    }
+    // 사용자 정의 프로필: executable 자리에 { file, args, env }. main/shells.cjs의 customSpec이 확인한 것만 실행한다.
+    if (launcher === 'custom') {
+      const { file, args, env } = shells.customSpec(executable);
+      return startTerminal(id, file, args, { cwd, cols, rows }, env);
     }
     const login = launcher === 'claude-login';
     // 실행 정책이 Restricted/AllSigned여도 앱 스크립트(prompt.ps1)가 막히지 않게 이 프로세스에만 Bypass를 준다.

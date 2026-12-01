@@ -265,10 +265,14 @@ function orderedAreaTabs(area) {
 function tabLabel(tab) { return tab.task?.name ?? tab.name; }
 function tabIcon(tab) {
   const launcher = tab.task?.provider ?? tab.activePane?.launcher;
-  if (['codex', 'claude', 'agy'].includes(launcher)) return agentMark(launcher);
-  const icon = document.createElement('span');
-  icon.className = 'work-tab-icon';
-  setPanelIcon(icon, tab.panes ? 'terminal' : tab.icon ?? 'terminal');
+  const icon = ['codex', 'claude', 'agy'].includes(launcher) ? agentMark(launcher) : document.createElement('span');
+  if (!icon.classList.contains('agent-mark')) {
+    icon.className = 'work-tab-icon';
+    setPanelIcon(icon, tab.panes ? 'terminal' : tab.icon ?? 'terminal');
+  }
+  // 프로필에 탭 색을 정했으면 아이콘 아래에 색 막대를 둔다.
+  const accent = tab.profileId && window.hermitProfiles?.list().find(profile => profile.id === tab.profileId)?.accent;
+  if (accent) { icon.classList.add('has-accent'); icon.style.setProperty('--tab-accent', accent); }
   return icon;
 }
 function tabState(tab) {

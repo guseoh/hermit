@@ -388,6 +388,9 @@ body:not(.collapsed-results-panel) #show-changes, body:not(.collapsed-workspaces
 .work-tab[data-active=true] .work-tab-select { color: var(--foreground); }
 .work-tab .work-tab-select .workbench-icon { width: 14px; height: 14px; }
 .work-tab-icon { display: inline-grid; place-items: center; flex: 0 0 auto; }
+/* 프로필 탭 색: 아이콘 아래 2px 막대 */
+.has-accent { position: relative; }
+.has-accent::after { content: ""; position: absolute; left: -2px; right: -2px; bottom: -4px; height: 2px; border-radius: 1px; background: var(--tab-accent); }
 .work-tab .work-tab-close { flex: 0 0 22px; margin: 0 4px 0 0; align-self: center; height: 20px; border-radius: var(--radius-sm); opacity: 0; }
 .work-tab:hover .work-tab-close, .work-tab[data-active=true] .work-tab-close, .work-tab .work-tab-close:focus-visible { opacity: 1; }
 .work-tab .work-tab-close:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 60%, transparent); }

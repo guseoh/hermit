@@ -178,12 +178,12 @@ async function restoreContentTab(entry, area) {
   } else if (entry.type === 'diff' && typeof entry.cwd === 'string' && typeof entry.name === 'string') {
     tab = await openDiffTab(entry.cwd, { name: entry.name, kind: entry.kind }, area, entry);
   } else if (entry.type === 'shell' && typeof entry.cwd === 'string') {
-    // 셸은 다시 띄우고, 에이전트 CLI 탭은 같은 폴더의 셸로 되살린다(대화는 작업 세션으로 이어 간다).
-    const launcher = ['shell', 'pwsh', 'wsl'].includes(entry.launcher) ? entry.launcher : 'shell';
-    const pane = await openWorkspace(entry.cwd, launcher, undefined, undefined, area, false, created => {
-      if (entry.name) created.name = entry.name;
-      if (entry.profileId) created.profileId = entry.profileId;
-    });
+    // 셸 프로필은 그 프로필로 다시 띄우고, 에이전트 CLI 탭은 같은 폴더의 기본 셸로 되살린다(대화는 작업 세션으로 이어 간다).
+    const profile = entry.profileId && window.hermitProfiles?.list().find(item => item.id === entry.profileId);
+    const pane = profile && !profile.agent
+      ? await openProfileTerminal(entry.cwd, profile.id, area, false)
+      : await openWorkspace(entry.cwd, ['shell', 'pwsh'].includes(entry.launcher) ? entry.launcher : 'shell', undefined, undefined, area, false);
+    if (pane?.tab && entry.name) pane.tab.name = entry.name;
     tab = pane?.tab;
   }
   if (tab && !tab.workArea) attachWorkAreaTab(tab, area, false);

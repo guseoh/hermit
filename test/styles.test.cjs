@@ -6,7 +6,7 @@ const path = require('node:path');
 
 const css = fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8');
 // JS가 실행 중에 요소에 직접 넣는 변수(분할 비율, 드롭 위치, 사이드바 너비 등).
-const runtime = new Set(['--workspaces-custom', '--results-custom', '--panel-ratio',
+const runtime = new Set(['--tab-accent', '--workspaces-custom', '--results-custom', '--panel-ratio',
   '--split-first', '--split-second', '--drop-top', '--drop-left', '--drop-width', '--drop-height', '--depth']);
 
 function block(selector) {

@@ -999,7 +999,7 @@ function describeWorkTab(tab) {
   if (tab.task) return { type: 'session', id: tab.task.id };
   if (tab.panes) {
     const pane = tab.activePane;
-    return pane && pane.launcher !== 'claude-login' ? { type: 'shell', cwd: pane.promptDirectory || pane.cwd, launcher: pane.launcher, name: tab.name } : null;
+    return pane && pane.launcher !== 'claude-login' ? { type: 'shell', cwd: pane.promptDirectory || pane.cwd, launcher: pane.launcher, profileId: tab.profileId, name: tab.name } : null;
   }
   if (tab.icon === 'note') return { type: 'note', id: tab.id, view: tab.host.dataset.view };
   if (tab.icon === 'web') return { type: 'preview', cwd: tab.cwd, address: tab.previewAddress };
@@ -1335,12 +1335,17 @@ async function newShellTab(folder, area = workAreaFor()) {
 }
 
 // 프로필(셸·에이전트 CLI)로 터미널을 연다. 프로필 매니저가 없으면 Windows PowerShell 5.1.
+// 프로필에 시작 폴더가 있으면 그 폴더에서 연다. 탭에는 프로필 id(탭 색·컬러 스킴·배치 저장에 쓴다)와 이름을 붙인다.
 async function openProfileTerminal(cwd, profileId, area, activate = true) {
   const profile = window.hermitProfiles?.resolve(profileId);
   const launcher = profile?.launcher ?? 'shell';
-  const executable = profile?.executable ?? (['codex', 'claude', 'agy'].includes(launcher) ? localStorage.getItem('agent-exe-' + launcher) || undefined : undefined);
-  return openWorkspace(cwd, launcher, undefined, executable, area ?? null, activate, tab => {
-    if (profile) { tab.profileId = profile.id; if (profile.name) tab.name = profile.name; }
+  const executable = profile ? window.hermitProfiles.launchExecutable(profile)
+    : ['codex', 'claude', 'agy'].includes(launcher) ? localStorage.getItem('agent-exe-' + launcher) || undefined : undefined;
+  const count = [...tabs.values()].filter(tab => tab.profileId && tab.profileId === profile?.id).length;
+  return openWorkspace(profile?.cwd || cwd, launcher, undefined, executable, area ?? null, activate, tab => {
+    if (!profile) return;
+    tab.profileId = profile.id;
+    tab.name = profile.name + (count ? ' ' + (count + 1) : '');
   });
 }
 

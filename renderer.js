@@ -527,7 +527,8 @@ function terminalMessage(pane, message) {
 }
 
 function paneTitle(launcher) {
-  return { shell: 'PowerShell', codex: 'Codex', claude: 'Claude', agy: 'Antigravity', 'claude-login': 'Claude 로그인', pwsh: 'PowerShell 7', wsl: 'WSL' }[launcher] ?? launcher;
+  return { shell: 'PowerShell', codex: 'Codex', claude: 'Claude', agy: 'Antigravity', 'claude-login': 'Claude 로그인', pwsh: 'PowerShell 7', wsl: 'WSL',
+    gitbash: 'Git Bash', cmd: '명령 프롬프트', custom: '터미널' }[launcher] ?? launcher;
 }
 
 // 상태 배지는 평소(연결됨)에는 숨기고, 연결 중·작업 중·입력 대기·종료처럼 알아야 할 때만 보인다.
