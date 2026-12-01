@@ -1323,6 +1323,7 @@ function openNewTabMenu(trigger, panel = focusedPanel) {
 tabMenu.addEventListener('toggle', () => tabMenuTrigger?.setAttribute('aria-expanded', String(tabMenu.matches(':popover-open'))));
 async function newDockTerminal(folder) {
   // The floating terminal is task-independent, so new shells start in the home folder (Orca's default).
+  scratchChoosing = false;
   const cwd = folder ?? await api.home();
   setDrawer(true);
   return openProfileTerminal(cwd, undefined, null);
@@ -1370,9 +1371,10 @@ function showPlanner() {
   else return newTask();
 }
 // Orca's floating-terminal empty state: the quick actions that used to live in the corner popover.
-byId('floating-new-note').onclick = () => Promise.resolve().then(() => newNote()).catch(report);
-byId('floating-open-note').onclick = () => Promise.resolve().then(() => showMarkdownNotes()).catch(report);
-byId('floating-preview').onclick = () => Promise.resolve().then(() => openPreviewPanel()).catch(report);
+byId('floating-new-note').onclick = () => { closeScratchChooser(false); Promise.resolve().then(() => newNote()).catch(report); };
+byId('floating-open-note').onclick = () => { closeScratchChooser(false); Promise.resolve().then(() => showMarkdownNotes()).catch(report); };
+byId('floating-preview').onclick = () => { closeScratchChooser(false); Promise.resolve().then(() => openPreviewPanel()).catch(report); };
+renderScratchChooser();
 for (const [id, action, keywords] of [
   ['menu-shell', () => newShellTab(undefined, menuArea()), 'powershell terminal shell 셸 터미널'],
   ['menu-planner', showPlanner, 'markdown note planner 플래너'],

@@ -7,6 +7,7 @@ const tabs = new Map();
 const panes = new Map();
 let active = null;
 let scratchCurrent = null;
+let scratchChoosing = false;
 let cachedHomeDir = '';
 api.home().then(home => { cachedHomeDir = home; }).catch(() => {});
 let fitFrame = 0;
@@ -131,20 +132,26 @@ function renderSidebar() {
   if (floating) floating.dataset.focused = String(Boolean(active && !active.workArea));
   if (scratchCurrent && (!tabs.has(scratchCurrent.id) || scratchCurrent.workArea)) {
     scratchCurrent = dockTabs().at(-1) ?? null;
-    if (scratchCurrent) scratchCurrent.host.hidden = false;
+    if (scratchCurrent && !scratchChoosing) scratchCurrent.host.hidden = false;
   }
-  strip.replaceChildren(...dockTabs().map(tab => {
+  const nodes = dockTabs().map(tab => {
     const chip = document.createElement('div');
     chip.className = 'scratch-tab';
     chip.dataset.terminalTabId = tab.id;
-    chip.dataset.active = String(tab === scratchCurrent);
-    const select = button('', () => { setDrawer(true); selectTab(tab); });
+    const isCurrent = !scratchChoosing && tab === scratchCurrent;
+    chip.dataset.active = String(isCurrent);
+    const select = button('', () => { scratchChoosing = false; setDrawer(true); selectTab(tab); });
     select.setAttribute('role', 'tab');
-    select.setAttribute('aria-selected', String(tab === scratchCurrent));
+    select.setAttribute('aria-selected', String(isCurrent));
     const label = document.createElement('span');
+    label.className = 'scratch-tab-label';
     label.textContent = tab.name;
-    select.append(label);
-    select.title = (tab.activePane?.promptDirectory || tab.activePane?.cwd || '') + ' · 두 번 눌러 이름 변경';
+    const icon = typeof tabIcon === 'function' ? tabIcon(tab) : document.createElement('span');
+    const state = typeof stateGlyph === 'function' && typeof tabState === 'function' ? stateGlyph(tabState(tab)) : null;
+    select.append(icon, label, ...(state ? [state] : []));
+    const where = tab.activePane?.promptDirectory || tab.activePane?.cwd || '';
+    const kind = tab.activePane ? paneTitle(tab.activePane.launcher) : '';
+    select.title = [kind, where].filter(Boolean).join(' · ') + ' · 두 번 눌러 이름 변경';
     select.ondblclick = () => editInline(label, name => renameTab(tab, name));
     select.addEventListener('auxclick', event => { if (event.button === 1) closeTab(tab); });
     const close = button('', () => closeTab(tab));
@@ -153,8 +160,135 @@ function renderSidebar() {
     setPanelIcon(close, 'close');
     chip.append(select, close);
     return chip;
+  });
+  if (scratchChoosing && dockTabs().length > 0) {
+    const chip = document.createElement('div');
+    chip.className = 'scratch-tab';
+    chip.dataset.active = 'true';
+    chip.dataset.placeholder = 'true';
+    const select = button('', () => byId('empty-terminal').querySelector('button')?.focus());
+    select.setAttribute('role', 'tab');
+    select.setAttribute('aria-selected', 'true');
+    const icon = document.createElement('span');
+    icon.className = 'work-tab-icon';
+    if (typeof setPanelIcon === 'function') setPanelIcon(icon, 'plus');
+    const label = document.createElement('span');
+    label.className = 'scratch-tab-label';
+    label.textContent = '새 탭';
+    select.append(icon, label);
+    const close = button('', () => closeScratchChooser(true));
+    close.className = 'icon-button';
+    close.title = close.ariaLabel = '새 탭 취소';
+    if (typeof setPanelIcon === 'function') setPanelIcon(close, 'close');
+    chip.append(select, close);
+    nodes.push(chip);
+  }
+  strip.replaceChildren(...nodes);
+}
+
+function renderScratchChooser() {
+  const title = byId('terminal-start-title');
+  if (title) title.textContent = dockTabs().length ? '새 탭' : '스크래치 터미널 · 작업과 무관한 셸';
+  const shellsHost = byId('scratch-shell-choices');
+  const agentsHost = byId('scratch-agent-choices');
+  if (!shellsHost || !agentsHost) return;
+  const profiles = window.hermitProfiles?.list() ?? [];
+  const defaultId = window.hermitProfiles?.defaultId ?? 'powershell';
+  const shells = profiles.filter(p => !p.agent && p.available !== false);
+  shells.sort((a, b) => (b.id === defaultId) - (a.id === defaultId));
+  if (!shells.length) {
+    const fallback = button('', () => { scratchChoosing = false; return newDockTerminal(); });
+    fallback.id = 'open-workspace-shell';
+    const icon = document.createElement('span');
+    if (typeof setPanelIcon === 'function') setPanelIcon(icon, 'terminal');
+    const name = document.createElement('span');
+    name.textContent = 'PowerShell';
+    const kbd = document.createElement('kbd');
+    kbd.textContent = 'Ctrl+Shift+`';
+    fallback.append(icon, name, kbd);
+    shellsHost.replaceChildren(fallback);
+  } else {
+    shellsHost.replaceChildren(...shells.map((profile, index) => {
+      const item = button('', async () => {
+        scratchChoosing = false;
+        setDrawer(true);
+        return openProfileTerminal(profile.cwd || await api.home(), profile.id, null);
+      });
+      if (index === 0) item.id = 'open-workspace-shell';
+      item.dataset.scratchProfile = profile.id;
+      const icon = document.createElement('span');
+      if (typeof setPanelIcon === 'function') setPanelIcon(icon, profile.icon || 'terminal');
+      const name = document.createElement('span');
+      name.textContent = window.hermitTextUtils ? window.hermitTextUtils.shortProfileName(profile) : profile.name;
+      item.append(icon, name);
+      if (index === 0) {
+        const kbd = document.createElement('kbd');
+        kbd.textContent = 'Ctrl+Shift+`';
+        item.append(kbd);
+      }
+      return item;
+    }));
+  }
+  const agentDefs = [
+    ['claude', 'Claude'],
+    ['codex', 'Codex'],
+    ['agy', 'Antigravity']
+  ];
+  agentsHost.replaceChildren(...agentDefs.map(([provider, label]) => {
+    const item = button('', async () => {
+      scratchChoosing = false;
+      setDrawer(true);
+      const cwd = await api.home();
+      return openWorkspace(cwd, provider, undefined, localStorage.getItem('agent-exe-' + provider) || undefined, null);
+    });
+    item.dataset.scratchAgent = provider;
+    const mark = typeof agentMark === 'function' ? agentMark(provider) : document.createElement('span');
+    const text = document.createElement('span');
+    text.textContent = label;
+    item.append(mark, text);
+    return item;
   }));
 }
+
+function openScratchChooser() {
+  setDrawer(true);
+  scratchChoosing = true;
+  if (scratchCurrent && !scratchCurrent.workArea) scratchCurrent.host.hidden = true;
+  renderScratchChooser();
+  byId('empty-terminal').hidden = false;
+  renderSidebar();
+  byId('empty-terminal').querySelector('button')?.focus();
+}
+
+function closeScratchChooser(focusPrevious = true) {
+  if (!scratchChoosing) return;
+  scratchChoosing = false;
+  if (scratchCurrent && tabs.has(scratchCurrent.id) && !scratchCurrent.workArea) {
+    scratchCurrent.host.hidden = false;
+    byId('empty-terminal').hidden = true;
+    if (focusPrevious) selectTab(scratchCurrent, true);
+    else renderSidebar();
+  } else {
+    byId('empty-terminal').hidden = dockTabs().length > 0;
+    renderSidebar();
+  }
+}
+
+byId('empty-terminal').addEventListener('keydown', event => {
+  if (event.key === 'Escape' && scratchChoosing && dockTabs().length) {
+    event.preventDefault();
+    event.stopPropagation();
+    closeScratchChooser(true);
+    return;
+  }
+  const items = [...byId('empty-terminal').querySelectorAll('button:not([hidden]):not(:disabled)')];
+  const index = items.indexOf(document.activeElement);
+  const next = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: items.length - 1 }[event.key];
+  if (next === undefined || !items.length) return;
+  event.preventDefault();
+  items[(next + items.length) % items.length].focus();
+});
+document.addEventListener('hermit-profiles-change', () => renderScratchChooser());
 
 const resultPinsKey = 'workbench.result-pins';
 let resultPins = [];
@@ -346,11 +480,13 @@ function selectPane(pane, focus = false) {
 
 function selectTab(tab, focus = true) {
   if (tab && !tab.workArea) {
+    scratchChoosing = false;
     if (scratchCurrent && scratchCurrent !== tab) scratchCurrent.host.hidden = true;
     scratchCurrent = tab;
   }
   active = tab ?? null;
-  byId('empty-terminal').hidden = dockTabs().length > 0;
+  byId('empty-terminal').hidden = !scratchChoosing && dockTabs().length > 0;
+  if (!dockTabs().length) renderScratchChooser();
   status(active?.activePane?.message ?? '');
   if (active) {
     if (active.workArea) {
@@ -904,9 +1040,8 @@ function openLaunchDialog(area = workAreaFor()) {
   byId('launch-dialog').showModal();
   checkLauncher();
 }
-// 스크래치의 +: 기본 프로필 셸. 오른쪽 단추는 도구·위치를 고르는 터미널 열기.
-byId('open-terminal').onclick = () => newDockTerminal().catch(report);
-byId('open-terminal').oncontextmenu = event => { event.preventDefault(); openLaunchDialog(); };
+// 스크래치의 +: 새 탭 선택 화면을 연다. 바로 셸이 필요하면 Ctrl+Shift+`.
+byId('open-terminal').onclick = () => openScratchChooser();
 byId('browse-cwd').onclick = async () => {
   try {
     const directory = await api.folder();

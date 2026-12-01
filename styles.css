@@ -638,11 +638,17 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 /* 스크래치 머리줄: 제목 · 셸 칩 · + ··· 상태·복사 · 탭으로 · 닫기 */
 .scratch-title { flex: 0 0 auto; font-size: var(--text-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted-foreground); }
 .scratch-tabs { display: flex; gap: 2px; min-width: 0; overflow: auto hidden; scrollbar-width: none; }
-.scratch-tab { display: flex; align-items: center; flex: 0 1 160px; min-width: 70px; height: 26px; border-radius: var(--radius-sm); }
+.scratch-tab { display: flex; align-items: center; flex: 0 1 170px; min-width: 76px; height: 26px; border-radius: var(--radius-sm); }
 .scratch-tab[data-active=true] { background: var(--accent); }
-.scratch-tab > button:first-child { flex: 1; min-width: 0; min-height: 24px; height: 24px; padding: 0 6px; border: 0; box-shadow: none; background: transparent; font: var(--text-2xs) var(--mono); justify-content: flex-start; }
-.scratch-tab > button:first-child span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#terminal-drawer > header .scratch-tab .icon-button { width: 20px; min-width: 20px; height: 20px; min-height: 20px; opacity: .7; }
+.scratch-tab > button:first-child { flex: 1; min-width: 0; min-height: 24px; height: 24px; padding: 0 4px 0 8px; gap: 6px; border: 0; box-shadow: none; background: transparent; font-size: var(--text-xs); font-weight: 400; justify-content: flex-start; }
+.scratch-tab-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.scratch-tab .work-tab-icon, .scratch-tab .agent-mark { flex: 0 0 auto; width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; }
+.scratch-tab .work-tab-icon .workbench-icon { width: 13px; height: 13px; }
+#terminal-drawer > header .scratch-tab .icon-button { width: 20px; min-width: 20px; height: 20px; min-height: 20px; opacity: 0; transition: opacity .12s; }
+#terminal-drawer > header .scratch-tab:hover .icon-button,
+#terminal-drawer > header .scratch-tab[data-active=true] .icon-button,
+#terminal-drawer > header .scratch-tab:focus-within .icon-button { opacity: .7; }
+#terminal-drawer > header .scratch-tab .icon-button:hover { opacity: 1; }
 #terminal-drawer > header .scratch-tab .icon-button .workbench-icon { width: 12px; height: 12px; }
 .scratch-spacer { flex: 1; }
 .terminal-content { display: flex; flex: 1; min-height: 0; }
@@ -694,15 +700,20 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 .pane-screen { flex: 1; min-height: 0; min-width: 0; padding: 8px 6px 4px 10px; overflow: hidden; }
 .copy-terminal-screen[data-copied=true] { color: var(--success); }
 /* Empty terminal launcher */
-#empty-terminal { display: grid; place-items: center; height: 100%; }
-.terminal-start { display: grid; gap: 2px; width: min(340px, calc(100% - 24px)); }
-.terminal-start-title { margin: 0 0 8px; color: var(--muted-foreground); font-size: var(--text-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+#empty-terminal { display: grid; place-items: center; height: 100%; overflow: auto; padding: 16px; }
+.terminal-start { display: grid; gap: 4px; width: min(360px, calc(100% - 24px)); }
+.terminal-start-title { margin: 0 0 6px; color: var(--muted-foreground); font-size: var(--text-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+.terminal-start-group { display: grid; gap: 2px; }
+.terminal-start-agents { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 2px; }
+.terminal-start-agents button { width: auto; flex: 1 1 100px; }
+.terminal-start-sep { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
 .terminal-start button {
   justify-content: flex-start; gap: 10px; width: 100%; min-height: 34px; padding: 0 10px;
   border: 0; box-shadow: none; background: transparent; color: var(--foreground); font-weight: 400; text-align: left;
 }
 .terminal-start button:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 50%, transparent); }
-.terminal-start button > span:first-child { color: var(--muted-foreground); }
+.terminal-start button > span:first-child { color: var(--muted-foreground); display: inline-flex; align-items: center; }
+.terminal-start button kbd { margin-left: auto; }
 /* Floating terminal */
 #floating-terminal {
   position: fixed; z-index: 30; right: 16px; bottom: calc(var(--status-h) + 48px);
@@ -710,6 +721,7 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
   display: flex; flex-direction: column; overflow: hidden;
   background: var(--terminal); border: 1px solid var(--border-strong); border-radius: var(--radius-xl); box-shadow: var(--shadow-notice);
 }
+#floating-terminal[data-focused=true] { border-color: var(--ring); }
 #floating-terminal[hidden] { display: none !important; }
 #floating-terminal > .terminal-workspace-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 #floating-terminal #terminal-drawer { border-top: 0; min-height: 0; }

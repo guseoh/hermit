@@ -115,7 +115,7 @@
   <header>
     <strong class="scratch-title">스크래치</strong>
     <nav id="scratch-tabs" class="scratch-tabs" role="tablist" aria-label="스크래치 셸"></nav>
-    <button id="open-terminal" class="icon-button" aria-label="새 셸 (오른쪽 단추: 도구·위치 선택)" title="새 셸 (오른쪽 단추: 도구·위치 선택)"></button>
+    <button id="open-terminal" class="icon-button" aria-label="새 탭" title="새 탭"></button>
     <span class="scratch-spacer"></span>
     <span id="dock-pane-actions"></span>
     <button id="expand-terminal" class="icon-button" title="작업 영역의 탭으로 옮기기" aria-label="작업 영역의 탭으로 옮기기"></button>
@@ -123,11 +123,17 @@
   </header>
   <div class="terminal-content">
   <div id="terminals"><div id="empty-terminal"><div class="terminal-start">
-    <p class="terminal-start-title">스크래치 터미널 · 작업과 무관한 셸</p>
-    <button id="open-workspace-shell" type="button"><span aria-hidden="true" data-icon="terminal"></span>새 터미널 <kbd>Ctrl+Shift+`</kbd></button>
-    <button id="floating-new-note" type="button"><span aria-hidden="true" data-icon="note"></span>새 Markdown 노트</button>
-    <button id="floating-open-note" type="button"><span aria-hidden="true" data-icon="folder-open"></span>Markdown 노트 열기</button>
-    <button id="floating-preview" type="button"><span aria-hidden="true" data-icon="web"></span>웹 미리보기</button>
+    <p id="terminal-start-title" class="terminal-start-title">스크래치 터미널 · 작업과 무관한 셸</p>
+    <div id="scratch-shell-choices" class="terminal-start-group">
+      <button id="open-workspace-shell" type="button"><span aria-hidden="true" data-icon="terminal"></span><span>PowerShell</span><kbd>Ctrl+Shift+`</kbd></button>
+    </div>
+    <div id="scratch-agent-choices" class="terminal-start-group terminal-start-agents"></div>
+    <hr class="terminal-start-sep">
+    <div class="terminal-start-group">
+      <button id="floating-new-note" type="button"><span aria-hidden="true" data-icon="note"></span><span>새 Markdown 노트</span></button>
+      <button id="floating-open-note" type="button"><span aria-hidden="true" data-icon="folder-open"></span><span>Markdown 노트 열기</span></button>
+      <button id="floating-preview" type="button"><span aria-hidden="true" data-icon="web"></span><span>웹 미리보기</span></button>
+    </div>
   </div></div></div>
   </div>
   <div id="status" role="status"></div>
