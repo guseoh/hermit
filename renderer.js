@@ -313,7 +313,7 @@ function updateExportButtons() {
   const disabled = !records.some(record => record.selected);
   byId('copy').disabled = disabled;
   byId('save').disabled = disabled;
-  byId('attach-terminal-results').disabled = disabled || !canAttachTerminalResults();
+  byId('attach-terminal-results').disabled = disabled;
   const all = byId('select-all');
   all.disabled = !records.length;
   const count = records.filter(record => record.selected).length;

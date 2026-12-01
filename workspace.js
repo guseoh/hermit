@@ -3445,7 +3445,7 @@ async function openPatch(cwd, entry, row, currentContent) {
         else patch.selected.set(index, choice);
         patch.anchor = index;
         for (const item of patch.order) item.row.setAttribute('aria-pressed', String(patch.selected.has(item.index)));
-        byId('attach-diff').disabled = !actionTask() || !patch.selected.size;
+        byId('attach-diff').disabled = !patch.selected.size;
         byId('add-review-note').disabled = !patch.selected.size;
         placePatchActions(patch, line);
         inspectPatchLine(patch, number, code);
@@ -3467,7 +3467,6 @@ function placePatchActions(patch, row) {
   const bar = byId('patch-float');
   bar.hidden = !patch.selected.size;
   byId('patch-float-count').textContent = patch.selected.size + '줄';
-  byId('patch-float-attach').disabled = !actionTask();
   if (!patch.selected.size || !row) return;
   const area = byId('patch-lines');
   bar.style.top = Math.max(0, row.offsetTop - area.scrollTop + row.offsetHeight + 4) + 'px';
@@ -3531,35 +3530,27 @@ byId('file-history').ontoggle = async () => {
   } finally { patch.loadingHistory = false; }
 };
 
-function appendToDraft(text) {
-  const task = actionTask();
-  const input = task && taskChatInput(task);
-  if (!input) return;
-  input.value += (input.value.trim() ? '\n\n' : '') + text;
-  input.focus();
-  input.setSelectionRange(input.value.length, input.value.length);
-  saveTaskInput(task, input);
-  scheduleChat();
-}
-
-function canAttachTerminalResults() {
-  const task = actionTask();
-  return !!task && !runtime(task).terminalMode &&
-    terminalFolderKey(currentPane()?.cwd) === terminalFolderKey(task.cwd);
-}
-
+// 선택한 명령 결과·diff 줄을 활성 터미널(에이전트 TUI 포함)에 붙여 넣는다. Enter는 보내지 않는다.
 byId('attach-terminal-results').onclick = () => {
-  if (!canAttachTerminalResults()) return;
   const text = selectedText();
   if (!text) return;
-  appendToDraft('터미널 명령 결과\n\n' + text.replace(/\r\n/g, '\n') + '\n\n요청: ');
+  window.ptyBridge.pasteToActiveTerminal('터미널 명령 결과\n\n' + text + '\n\n요청: ', { label: '명령 결과' }).catch(report);
 };
 
+// diff에서 고른 줄의 범위(path:L10-L20)와 내용을 넣는다. 에이전트가 파일을 직접 열어 볼 수 있게 경로를 앞에 둔다.
+function selectedDiffReference(patch) {
+  const lines = [...patch.selected].sort((a, b) => a[0] - b[0]).map(([, line]) => line);
+  const numbers = lines.filter(line => line.side === 'new').map(line => Number(line.line)).filter(Number.isFinite);
+  const range = numbers.length ? ':L' + Math.min(...numbers) + (numbers.length > 1 ? '-L' + Math.max(...numbers) : '') : '';
+  return { range: patch.name + range, excerpt: lines.map(line => line.label).join('\n') };
+}
+
 byId('attach-diff').onclick = () => {
-  if (!actionTask() || !chosenPatch?.selected.size) return;
-  const excerpt = [...chosenPatch.selected].sort((a, b) => a[0] - b[0]).map(([, line]) => line.label).join('\n');
+  if (!chosenPatch?.selected.size) return;
+  const { range, excerpt } = selectedDiffReference(chosenPatch);
   const kind = { staged: '스테이징됨', unstaged: '작업 트리', new: '새 파일', conflict: '충돌' }[chosenPatch.kind];
-  appendToDraft('검토 대상: ' + chosenPatch.name + (kind ? ' (' + kind + ')' : '') + '\n' + excerpt + '\n\n검토 메모: ');
+  window.ptyBridge.pasteToActiveTerminal('검토 대상: ' + range + (kind ? ' (' + kind + ')' : '') + '\n```diff\n' + excerpt + '\n```\n\n검토 메모: ',
+    { label: 'diff 줄 ' + chosenPatch.selected.size + '개' }).catch(report);
 };
 
 // The diff can move into an editor-area tab for a full-width read and back to the side panel.

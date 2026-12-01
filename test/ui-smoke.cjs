@@ -334,7 +334,7 @@ async function run() {
   assert.deepEqual(await pickTemplate('/배포', '/deploy  배포 점검'), ['환경: ', '환경: ']);
   await evaluate('(()=>{localStorage.removeItem(promptTemplatesKey); const input=taskChatInput(tasks[0]); input.value=""; input.dispatchEvent(new Event("input")); input.blur(); return true;})()');
 
-  // 파일 탐색·내용 검색: 트리를 펼쳐 파일을 소스 탭으로 열고, 검색 결과를 누르면 그 줄로 간다. 선택한 줄은 대화에 첨부한다.
+  // 파일 탐색·내용 검색: 트리를 펼쳐 파일을 소스 탭으로 열고, 검색 결과를 누르면 그 줄로 간다. 선택한 줄은 활성 터미널에 붙여 넣는다.
   fs.mkdirSync(path.join(fixtures[0].cwd, 'hermit-src'), { recursive: true });
   fs.writeFileSync(path.join(fixtures[0].cwd, 'hermit-src', 'main.js'), 'function login() { return true; }\nconst token = "abc";\n' + Array(80).fill('// filler').join('\n') + '\nlogin();\n');
   await evaluate('(()=>{chooseTask(tasks[0]); focusWorkspacePanel(primaryChatPanel); openReview("files"); return true;})()');
@@ -353,8 +353,9 @@ async function run() {
   await evaluate('byId("search-results").querySelectorAll(".search-match")[1].click(); 0');
   await waitFor(() => evaluate(sourceTab + '.sourceLine === 83'), 'jump to search match line');
   await shot('source-tab');
-  await evaluate('(()=>{const code=' + sourceTab + '.host.querySelector(".source-code"); const walker=document.createTreeWalker(code, NodeFilter.SHOW_TEXT); let node; while ((node=walker.nextNode()) && !node.textContent.includes("token")); const start=node.textContent.indexOf("token"); const range=document.createRange(); range.setStart(node,start); range.setEnd(node,start+5); getSelection().removeAllRanges(); getSelection().addRange(range); [...' + sourceTab + '.host.querySelectorAll("button")].find(b=>b.textContent.includes("첨부")).click(); return true;})()');
-  assert.equal(await evaluate('taskChatInput(tasks[0]).value'), 'hermit-src/main.js:2\n```js\nconst token = "abc";\n```');
+  await evaluate('(()=>{const code=' + sourceTab + '.host.querySelector(".source-code"); const walker=document.createTreeWalker(code, NodeFilter.SHOW_TEXT); let node; while ((node=walker.nextNode()) && !node.textContent.includes("token")); const start=node.textContent.indexOf("token"); const range=document.createRange(); range.setStart(node,start); range.setEnd(node,start+5); getSelection().removeAllRanges(); getSelection().addRange(range); window.pasted=[]; window.realPaste=window.ptyBridge.pasteToActiveTerminal; window.ptyBridge.pasteToActiveTerminal=async(text,options)=>{pasted.push([text,options.label]); return true;}; [...' + sourceTab + '.host.querySelectorAll("button")].find(b=>b.textContent.includes("터미널에 붙여넣기")).click(); return true;})()');
+  await waitFor(() => evaluate('pasted.length === 1'), 'source lines pasted');
+  assert.deepEqual(await evaluate('(()=>{window.ptyBridge.pasteToActiveTerminal=realPaste; return pasted[0];})()'), ['hermit-src/main.js:L2\n```js\nconst token = "abc";\n```', 'hermit-src/main.js:L2']);
   await evaluate('saveChatLayout(); 0');
   assert.equal(await evaluate('localStorage.getItem(workspaceLayoutKey).includes(\'"type":"source","root"\')'), true);
   await evaluate('(()=>{const tab=' + sourceTab + '; closeDocumentTab(tab); taskChatInput(tasks[0]).value=""; openReview("changes"); return true;})()');

@@ -364,21 +364,18 @@ function openPreviewPanel(area = workAreaFor(), saved) {
   let address;
   const reload = button('새로 고침', () => { frame.src = address; });
   const external = button('브라우저', () => api.openLocalPreview(address));
-  const capture = button('스크린샷 첨부', async () => {
-    const task = actionTask();
-    if (!task) { toast('첨부할 활성 작업이 없습니다.', { kind: 'warn' }); return; }
+  // 스크린샷을 앱 데이터에 PNG로 저장하고, 그 경로를 활성 터미널에 넣는다(Claude Code·Codex는 이미지 경로를 읽는다).
+  const capture = button('스크린샷', async () => {
     const rect = frame.getBoundingClientRect();
-    if (rect.width < 4 || rect.height < 4) { toast('프리뷰 화면이 보이지 않습니다.', { kind: 'warn' }); return; }
+    if (rect.width < 4 || rect.height < 4) { toast('미리보기 화면이 보이지 않습니다.', { kind: 'warn' }); return; }
     capture.disabled = true;
     try {
-      const savedImg = await api.previewCapture({ x: rect.x, y: rect.y, width: rect.width, height: rect.height });
-      const state = runtime(task);
-      state.attachments = [...(state.attachments ?? []), { ...savedImg, name: 'preview-' + new Date().toTimeString().slice(0, 8).replace(/:/g, '') + '.png' }];
-      scheduleChat();
-      toast('프리뷰 스크린샷을 대화에 첨부했습니다.', { kind: 'info' });
+      const saved = await api.previewCapture({ x: rect.x, y: rect.y, width: rect.width, height: rect.height });
+      await window.ptyBridge.pasteToActiveTerminal(window.hermitTextUtils.quotePath(saved.path) + ' ', { label: '미리보기 스크린샷' });
     } catch (error) { report(error); }
     finally { capture.disabled = !address; }
   });
+  capture.title = '미리보기 화면을 PNG로 저장하고 경로를 활성 터미널에 넣습니다';
   capture.className = 'preview-capture-btn';
   reload.disabled = external.disabled = capture.disabled = true;
   const feedback = toolElement('p', '', 'tool-error');
@@ -527,7 +524,7 @@ function buildNoteTab(note) {
   editor.value = note.text;
   editor.addEventListener('keydown', event => {
     if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229 || event.ctrlKey || event.altKey || event.shiftKey) return;
-    const edit = composerAssist.continueList(editor.value, editor.selectionStart, editor.selectionEnd);
+    const edit = window.hermitTextUtils.continueList(editor.value, editor.selectionStart, editor.selectionEnd);
     if (!edit) return;
     event.preventDefault();
     editor.setRangeText(edit.text, edit.start, edit.end, 'end');
@@ -814,7 +811,7 @@ async function quickOpenFile() {
   input.focus();
   const files = await projectFiles(task.cwd);
   const render = () => {
-    const matches = composerAssist.rankFiles(files, input.value, 30);
+    const matches = window.hermitTextUtils.rankFiles(files, input.value, 30);
     list.replaceChildren(...matches.map(name => button(name, () => showSource(task.cwd, name, 1, task, true))));
     if (!matches.length) list.textContent = '일치하는 파일이 없습니다.';
   };
@@ -847,14 +844,13 @@ async function showSource(cwd, name, line, task, fromRoot = false) {
   const first = Math.max(1, Math.min(line, lines.length));
   const start = lines.slice(0, first - 1).reduce((sum, text) => sum + text.length + 1, 0);
   content.append(toolElement('small', cwd + ' · ' + first + '행'), source);
-  if (task) content.append(button('선택한 줄을 ' + task.name + '에 첨부', () => {
-    if (!tasks.includes(task)) return;
+  content.append(button('선택한 줄을 터미널에 붙여넣기', () => {
     const low = source.value.slice(0, source.selectionStart).split('\n').length;
     const end = Math.max(source.selectionStart, source.selectionEnd - 1);
     const high = source.value.slice(0, end).split('\n').length;
     toolsDialog.close();
-    chooseTask(task);
-    appendToDraft(file.name + ':' + low + (high > low ? '-' + high : '') + '\n' + lines.slice(low - 1, high).join('\n'));
+    const reference = file.name + ':L' + low + (high > low ? '-L' + high : '');
+    return window.ptyBridge.pasteToActiveTerminal(reference + '\n```\n' + lines.slice(low - 1, high).join('\n') + '\n```', { label: reference });
   }));
   source.focus();
   source.setSelectionRange(start, start + lines[first - 1].length);

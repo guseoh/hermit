@@ -13,7 +13,9 @@
 <script type="module" src="renderer/core/store.mjs"></script>
 <script type="module" src="renderer/ui/dialogs.mjs"></script>
 <script type="module" src="renderer/chat/approval.mjs"></script>
-<script type="module" src="renderer/chat/markdown.mjs"></script>
+<script type="module" src="renderer/core/markdown.mjs"></script>
+<script type="module" src="renderer/core/text-utils.mjs"></script>
+<script type="module" src="renderer/core/pty-bridge.mjs"></script>
 <script defer src="renderer.js"></script>
 <script defer src="panels.js"></script>
 <script defer src="pr-feedback.js"></script>
@@ -228,7 +230,7 @@
       <div id="review-notes-list"></div>
       <div class="review-notes-actions">
         <span id="review-notes-target"></span>
-        <span><button type="button" id="send-review-notes" class="primary">모두 보내기</button><button type="button" id="publish-review-notes" title="현재 브랜치의 GitHub PR에 줄 코멘트로 올립니다">PR에 올리기</button><button type="button" id="clear-review-notes">모두 지우기</button></span>
+        <span><button type="button" id="send-review-notes" class="primary" title="리뷰 노트를 활성 터미널(에이전트)에 붙여 넣습니다">터미널에 붙여넣기</button><button type="button" id="publish-review-notes" title="현재 브랜치의 GitHub PR에 줄 코멘트로 올립니다">PR에 올리기</button><button type="button" id="clear-review-notes">모두 지우기</button></span>
       </div>
     </details>
     <form id="commit-box" hidden aria-label="커밋과 푸시">
@@ -252,11 +254,11 @@
       <div class="changes-toolbar"><span id="patch-title"></span><button id="reload-patch" type="button" hidden>파일이 변경됨 · 새 diff 보기</button><button id="expand-diff" class="icon-button" title="diff 넓게 보기" aria-label="diff 넓게 보기" aria-pressed="false"></button></div>
       <div class="patch-body">
         <div id="patch-lines" aria-label="diff 줄 선택 (Shift+클릭으로 범위 선택)"></div>
-        <div id="patch-float" class="patch-float" role="toolbar" aria-label="선택한 줄" hidden><span id="patch-float-count"></span><button id="patch-float-attach" type="button">대화에 첨부</button><button id="patch-float-note" type="button">노트</button><button id="patch-float-clear" type="button" class="ghost">해제</button></div>
+        <div id="patch-float" class="patch-float" role="toolbar" aria-label="선택한 줄" hidden><span id="patch-float-count"></span><button id="patch-float-attach" type="button" title="선택한 줄을 활성 터미널에 붙여 넣습니다">터미널에</button><button id="patch-float-note" type="button">노트</button><button id="patch-float-clear" type="button" class="ghost">해제</button></div>
       </div>
       <div id="line-attribution" role="status"></div>
       <details id="file-history"><summary>파일 커밋 이력</summary><div id="file-commits"></div></details>
-      <footer><button id="add-review-note" disabled title="선택한 줄에 리뷰 노트를 답니다">노트 추가</button><button id="attach-diff" disabled>대화에 첨부</button></footer>
+      <footer><button id="add-review-note" disabled title="선택한 줄에 리뷰 노트를 답니다">노트 추가</button><button id="attach-diff" disabled title="선택한 줄을 경로:줄 참조와 함께 활성 터미널에 붙여 넣습니다">터미널에 붙여넣기</button></footer>
     </div>
   </section>
   <section id="planner-view" data-sidebar-content aria-label="작업별 플래너 메모">
@@ -295,7 +297,7 @@
   <footer id="results-actions" data-sidebar-content hidden>
     <span id="selected-count"></span>
     <div class="actions"><button id="copy" disabled>복사</button><button id="save" class="icon-button" aria-label="TXT로 저장" title="TXT로 저장" disabled></button></div>
-    <button id="attach-terminal-results" type="button" disabled>대화에 첨부</button>
+    <button id="attach-terminal-results" type="button" disabled title="선택한 결과를 활성 터미널에 붙여 넣습니다">터미널에 붙여넣기</button>
     <span id="results-feedback" role="status"></span>
   </footer>
 </aside>
