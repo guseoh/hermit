@@ -587,6 +587,11 @@ meter[data-severity=critical]::-webkit-meter-even-less-good-value { background: 
   content: ""; position: absolute; right: 0; top: 0; width: 6px; height: 6px;
   border-radius: var(--radius-full); background: var(--unread);
 }
+/* Results drag paint selection (§3) */
+body.painting-results { user-select: none; }
+.result-row[data-selected=true] { box-shadow: inset 2px 0 0 var(--foreground); background: color-mix(in srgb, var(--accent) 40%, transparent); }
+.results-selection-bar { display: inline-flex; align-items: center; gap: 6px; }
+#clear-selected-results { min-height: 22px; height: 22px; padding: 0 6px; font-size: var(--text-2xs); color: var(--muted-foreground); }
 .system-segments { margin-left: auto; display: flex; align-items: stretch; align-self: stretch; }
 .system-segments button {
   gap: 5px; min-height: 0; height: 100%; padding: 0 10px; border: 0; border-left: 1px solid var(--border); border-radius: 0;

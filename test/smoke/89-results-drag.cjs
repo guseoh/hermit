@@ -1,0 +1,53 @@
+// UI 13단계-5: 터미널 결과 드래그 칠하기 선택·해제(§3)와 지연 미리보기(P3) 스모크 검증.
+module.exports = async ({ evaluate, waitFor, assert }) => {
+  await evaluate(`(() => {
+    const pane = currentPane() ?? [...panes.values()][0];
+    if (!pane) return false;
+    selectTab(pane.tab, false);
+    openReview("results");
+    pane.records = Array.from({ length: 7 }, (_, i) => ({
+      id: "drag-rec-" + i,
+      label: "cmd-" + i,
+      text: "cmd-" + i + "\\noutput-" + i,
+      output: "output-" + i,
+      ok: true,
+      duration: 120,
+      at: Date.now(),
+      selected: false
+    }));
+    renderResults();
+    return true;
+  })()`);
+  await waitFor(() => evaluate('byId("commands").querySelectorAll(".result-row").length === 7'), '7 result rows');
+
+  // P3: 접힌 미리보기는 <pre>가 아직 없다.
+  assert.equal(await evaluate('byId("commands").querySelectorAll(".command-preview pre").length'), 0, 'P3: 펼치기 전에는 <pre>가 없어야 한다');
+
+  const paintDrag = (fromIdx, toIdx) => evaluate(`(() => {
+    const rows = [...byId("commands").querySelectorAll(".result-row")];
+    const startEl = rows[${fromIdx}].querySelector(".command");
+    const r1 = startEl.getBoundingClientRect();
+    const r2 = rows[${toIdx}].querySelector(".command").getBoundingClientRect();
+    const x1 = r1.left + 12, y1 = r1.top + r1.height / 2;
+    const x2 = r2.left + 12, y2 = r2.top + r2.height / 2;
+    startEl.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, buttons: 1, isPrimary: true, pointerId: 1, clientX: x1, clientY: y1 }));
+    window.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, button: 0, buttons: 1, isPrimary: true, pointerId: 1, clientX: x2, clientY: y2 }));
+    window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 0, buttons: 0, isPrimary: true, pointerId: 1, clientX: x2, clientY: y2 }));
+    return true;
+  })()`);
+
+  // 1~3번 행을 한 번 드래그해 칠하기 선택.
+  await paintDrag(1, 3);
+  await waitFor(() => evaluate('byId("commands").querySelectorAll(".result-row[data-selected=true]").length === 3'), '3 rows painted selected');
+  assert.equal(await evaluate('byId("selected-count").textContent'), '3개 선택');
+
+  // 같은 범위를 다시 드래그해 해제.
+  await paintDrag(1, 3);
+  await waitFor(() => evaluate('byId("commands").querySelectorAll(".result-row[data-selected=true]").length === 0'), '3 rows painted unselected');
+
+  // Ctrl+A 전체 선택 → Esc 해제
+  await evaluate('byId("commands").querySelector(".result-row").focus(); byId("commands").dispatchEvent(new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true, cancelable: true })); 0');
+  assert.equal(await evaluate('byId("commands").querySelectorAll(".result-row[data-selected=true]").length'), 7);
+  await evaluate('byId("commands").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); 0');
+  assert.equal(await evaluate('byId("commands").querySelectorAll(".result-row[data-selected=true]").length'), 0);
+};

@@ -328,32 +328,58 @@ function toggleResultPin(pane, record) {
   renderResults();
 }
 
+let exportUpdateFrame = 0;
+function scheduleUpdateExportButtons() {
+  if (exportUpdateFrame) return;
+  exportUpdateFrame = requestAnimationFrame(() => {
+    exportUpdateFrame = 0;
+    updateExportButtons();
+  });
+}
+
 function updateExportButtons() {
   const records = filteredResults();
-  const disabled = !records.some(record => record.selected);
+  const count = records.filter(record => record.selected).length;
+  const disabled = !count;
   byId('copy').disabled = disabled;
   byId('save').disabled = disabled;
   byId('attach-terminal-results').disabled = disabled;
   const all = byId('select-all');
   all.disabled = !records.length;
-  const count = records.filter(record => record.selected).length;
   byId('selected-count').textContent = count + '개 선택';
+  const clearBtn = byId('clear-selected-results');
+  if (clearBtn) clearBtn.hidden = !count;
   byId('results-actions').hidden = !records.length || byId('results-panel').dataset.collapsed === 'true';
   all.textContent = records.length && records.every(record => record.selected)
     ? '선택 해제' : '전체 선택';
 }
 
+function setRowSelected(row, selected) {
+  const record = row.resultRecord;
+  if (!record || record.selected === selected) return;
+  record.selected = selected;
+  row.dataset.selected = String(selected);
+  const box = row.querySelector('input[type=checkbox]');
+  if (box) box.checked = selected;
+  refreshRecordChip(record);
+}
+
 function resultRow(pane, record) {
   const row = document.createElement('div');
   row.className = 'result-row';
+  row.resultRecord = record;
+  row.tabIndex = 0;
   row.dataset.status = record.ok === false ? 'failed' : record.ok ? 'ok' : 'unknown';
+  row.dataset.selected = String(!!record.selected);
   const label = document.createElement('label');
   label.className = 'command';
   const checkbox = document.createElement('input');
   checkbox.type = 'checkbox';
   checkbox.checked = record.selected;
+  checkbox.tabIndex = -1;
   checkbox.onchange = () => {
     record.selected = checkbox.checked;
+    row.dataset.selected = String(record.selected);
     refreshRecordChip(record);
     updateExportButtons();
   };
@@ -387,24 +413,159 @@ function resultRow(pane, record) {
     preview.className = 'command-preview';
     const summary = document.createElement('summary');
     summary.textContent = output.split('\n').find(text => text.trim())?.trim().slice(0, 160) ?? '';
-    const full = document.createElement('pre');
-    const shown = output.split('\n');
-    full.textContent = shown.slice(0, 200).join('\n') + (shown.length > 200 ? '\n… ' + (shown.length - 200) + '줄 더 있음 (복사하면 모두 포함)' : '');
-    if (record.ok === false && record.sourceCwd) {
-      const locations = new Map();
-      for (const line of shown) {
-        const match = line.match(/(?:^|\s|\()((?:[A-Za-z]:[\\/]|\.{1,2}[\\/]|[\w.-]+[\\/])[^<>:"|?*\r\n]*?\.[\w]+|[\w.-]+\.[\w]+):(\d+)(?=[:)\s,]|$)/);
-        if (match) locations.set(match[1] + ':' + match[2], match);
-        if (locations.size >= 20) break;
+    preview.append(summary);
+    // P3: 접힌 미리보기는 펼칠 때만 <pre>와 파일 링크를 만든다.
+    let populated = false;
+    preview.addEventListener('toggle', () => {
+      if (!preview.open || populated) return;
+      populated = true;
+      const shown = output.split('\n');
+      if (record.ok === false && record.sourceCwd) {
+        const locations = new Map();
+        for (const textLine of shown) {
+          const match = textLine.match(/(?:^|\s|\()((?:[A-Za-z]:[\\/]|\.{1,2}[\\/]|[\w.-]+[\\/])[^<>:"|?*\r\n]*?\.[\w]+|[\w.-]+\.[\w]+):(\d+)(?=[:)\s,]|$)/);
+          if (match) locations.set(match[1] + ':' + match[2], match);
+          if (locations.size >= 20) break;
+        }
+        for (const [locLabel, match] of locations) preview.append(button(locLabel, () =>
+          showSource(record.sourceCwd, match[1], Number(match[2]))));
       }
-      for (const [label, match] of locations) preview.append(button(label, () =>
-        showSource(record.sourceCwd, match[1], Number(match[2]))));
-    }
-    preview.append(summary, full);
+      const full = document.createElement('pre');
+      full.textContent = shown.slice(0, 200).join('\n') + (shown.length > 200 ? '\n… ' + (shown.length - 200) + '줄 더 있음 (복사하면 모두 포함)' : '');
+      preview.append(full);
+    });
     row.append(preview);
   }
   return row;
 }
+
+// §3: 결과 목록 드래그 칠하기 선택, Shift+클릭 범위, Ctrl+A / Esc / Space / Shift+↑↓.
+let resultAnchorIndex = -1;
+let suppressResultClick = false;
+const commandsList = byId('commands');
+
+commandsList.addEventListener('click', event => {
+  if (!suppressResultClick) return;
+  suppressResultClick = false;
+  if (event.target.closest('.command')) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+}, true);
+
+commandsList.addEventListener('pointerdown', event => {
+  if (event.button !== 0 || !event.isPrimary) return;
+  if (event.target.closest('.command-preview, .icon-button')) return;
+  const startRow = event.target.closest('.result-row');
+  if (!startRow) return;
+  const rows = [...commandsList.querySelectorAll('.result-row')];
+  const startIndex = rows.indexOf(startRow);
+  if (startIndex < 0) return;
+
+  event.preventDefault();
+  suppressResultClick = true;
+  const targetValue = !startRow.resultRecord.selected;
+
+  if (event.shiftKey && resultAnchorIndex >= 0 && resultAnchorIndex < rows.length) {
+    const low = Math.min(resultAnchorIndex, startIndex);
+    const high = Math.max(resultAnchorIndex, startIndex);
+    for (let i = low; i <= high; i++) setRowSelected(rows[i], targetValue);
+    resultAnchorIndex = startIndex;
+    updateExportButtons();
+    startRow.focus();
+    return;
+  }
+
+  const initial = rows.map(r => !!r.resultRecord.selected);
+  setRowSelected(startRow, targetValue);
+  resultAnchorIndex = startIndex;
+  scheduleUpdateExportButtons();
+  document.body.classList.add('painting-results');
+
+  let scrollTimer = 0;
+  let lastY = event.clientY;
+  const applyToPoint = (clientX, clientY) => {
+    const hit = document.elementFromPoint(clientX, clientY)?.closest?.('.result-row');
+    let endIndex = hit ? rows.indexOf(hit) : -1;
+    if (endIndex < 0) {
+      const rect = commandsList.getBoundingClientRect();
+      if (clientY < rect.top) endIndex = 0;
+      else if (clientY > rect.bottom) endIndex = rows.length - 1;
+      else return;
+    }
+    const low = Math.min(startIndex, endIndex);
+    const high = Math.max(startIndex, endIndex);
+    for (let i = 0; i < rows.length; i++) {
+      setRowSelected(rows[i], i >= low && i <= high ? targetValue : initial[i]);
+    }
+    resultAnchorIndex = endIndex;
+    scheduleUpdateExportButtons();
+  };
+
+  trackPointer(event, next => {
+    lastY = next.clientY;
+    applyToPoint(next.clientX, next.clientY);
+    const rect = commandsList.getBoundingClientRect();
+    const edge = 24;
+    const speed = lastY < rect.top + edge ? -12 : lastY > rect.bottom - edge ? 12 : 0;
+    if (speed && !scrollTimer) {
+      scrollTimer = setInterval(() => {
+        commandsList.scrollTop += speed;
+        applyToPoint(next.clientX, lastY);
+      }, 40);
+    } else if (!speed && scrollTimer) {
+      clearInterval(scrollTimer);
+      scrollTimer = 0;
+    }
+  }, () => {
+    if (scrollTimer) clearInterval(scrollTimer);
+    document.body.classList.remove('painting-results');
+    updateExportButtons();
+    setTimeout(() => { suppressResultClick = false; }, 0);
+  });
+});
+
+commandsList.addEventListener('keydown', event => {
+  const rows = [...commandsList.querySelectorAll('.result-row')];
+  if (!rows.length) return;
+  if (event.ctrlKey && (event.key === 'a' || event.key === 'A')) {
+    event.preventDefault();
+    rows.forEach(row => setRowSelected(row, true));
+    updateExportButtons();
+    return;
+  }
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    rows.forEach(row => setRowSelected(row, false));
+    updateExportButtons();
+    return;
+  }
+  const current = document.activeElement?.closest?.('.result-row');
+  const index = rows.indexOf(current);
+  if (event.key === ' ' && index >= 0) {
+    event.preventDefault();
+    setRowSelected(current, !current.resultRecord.selected);
+    resultAnchorIndex = index;
+    updateExportButtons();
+    return;
+  }
+  if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && index >= 0) {
+    const nextIndex = Math.max(0, Math.min(rows.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)));
+    if (nextIndex === index) return;
+    event.preventDefault();
+    if (event.shiftKey) {
+      const target = !rows[nextIndex].resultRecord.selected;
+      setRowSelected(rows[nextIndex], target);
+      updateExportButtons();
+    }
+    rows[nextIndex].focus();
+  }
+});
+
+byId('clear-selected-results')?.addEventListener('click', () => {
+  for (const row of commandsList.querySelectorAll('.result-row')) setRowSelected(row, false);
+  updateExportButtons();
+});
 
 function renderResults() {
   const list = byId('commands');
