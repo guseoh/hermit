@@ -633,6 +633,7 @@ function showWorkAreaTab(tab, area = tab?.workArea) {
   renderWorkArea(area);
   tab?.onShow?.();
   if (focusedPanel === panel) onWorkspacePanelFocus?.();
+  window.hermitTerminalRenderer?.syncVisibility?.();
   scheduleFit();
   onWorkspaceLayoutChanged?.();
 }

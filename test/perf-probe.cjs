@@ -32,7 +32,7 @@ function procs(rootPid) {
   const target = await waitFor(async () => (await (await fetch('http://127.0.0.1:' + port + '/json/list')).json()).find(e => e.url.endsWith('/index.html')));
   socket = new WebSocket(target.webSocketDebuggerUrl); await once(socket, 'open');
   socket.addEventListener('message', ({ data }) => { const m = JSON.parse(data); pending.get(m.id)?.(m); pending.delete(m.id); });
-  await waitFor(() => evaluate('document.readyState === "complete" && typeof restoringChatLayout === "boolean" && !restoringChatLayout'));
+  await waitFor(() => evaluate('document.readyState === "complete" && (typeof restoringLayout === "boolean" ? !restoringLayout : typeof restoringChatLayout === "boolean" && !restoringChatLayout)'));
   const ready = Date.now() - t0;
   const nav = await evaluate('(() => { const n = performance.getEntriesByType("navigation")[0]; return JSON.stringify({ domContentLoaded: Math.round(n.domContentLoadedEventEnd), load: Math.round(n.loadEventEnd), scripts: document.scripts.length }); })()');
   await sleep(15000);

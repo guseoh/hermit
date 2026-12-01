@@ -659,6 +659,7 @@ function selectTab(tab, focus = true) {
     }
     refreshPaneControls(active);
     scheduleFit();
+    window.hermitTerminalRenderer?.syncVisibility?.();
     if (focus) active.activePane?.terminal.focus();
   }
   renderSidebar();
@@ -716,8 +717,10 @@ function recordCommand(pane, encodedCommand, outcome = {}) {
   } else {
     text = command + (text ? '\n' + text.trimEnd() : '');
   }
+  const maxRecordChars = 65536;
+  const clipRecord = value => value.length > maxRecordChars ? value.slice(0, maxRecordChars) + '\n… (64KB 초과로 잘림)' : value;
   const record = {
-    id: crypto.randomUUID(), text, output, label: label.slice(0, 180), selected: false,
+    id: crypto.randomUUID(), text: clipRecord(text), output: clipRecord(output), label: label.slice(0, 180), selected: false,
     sourceCwd: start.cwd, ok: outcome.ok, duration: outcome.duration, at: Date.now(), marker: start.marker
   };
   pane.records.push(record);
@@ -935,7 +938,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
   const palette = getComputedStyle(document.documentElement);
   // 글꼴·색·커서·스크롤백은 터미널 설정을 따른다(window.hermitTerminalConfig). 탭의 프로필 스킴이 있으면 그것을 쓴다.
   const configured = window.hermitTerminalConfig?.options({ tab }) ?? {
-    scrollback: 20000, fontFamily: palette.getPropertyValue('--terminal-font').trim(), fontSize: 14, theme: terminalThemeFromCss()
+    scrollback: 10000, fontFamily: palette.getPropertyValue('--terminal-font').trim(), fontSize: 14, theme: terminalThemeFromCss()
   };
   const terminal = new Terminal({
     ...configured,

@@ -262,6 +262,26 @@ async function gitShortstat(cwd) {
   return parseShortstat(out);
 }
 
+async function gitBranchCommits(cwd, base = 'main') {
+  const root = await repoRoot(cwd);
+  if (!root) return [];
+  const range = `${base}..HEAD`;
+  const out = await git(root, ['log', range, '-n', '20', '--format=%h\t%ct\t%s']).catch(() =>
+    git(root, ['log', '-n', '10', '--format=%h\t%ct\t%s']).catch(() => '')
+  );
+  return out.split(/\r?\n/).filter(Boolean).map(line => {
+    const [hash, unix, ...rest] = line.split('\t');
+    return { hash, at: (Number(unix) || 0) * 1000, subject: rest.join('\t') };
+  });
+}
+
+async function gitUndoLastCommit(cwd) {
+  const root = await repoRoot(cwd);
+  if (!root) throw new Error('Git 저장소가 아닙니다.');
+  await git(root, ['reset', '--soft', 'HEAD~1']);
+  return { ok: true };
+}
+
 module.exports = context => {
   const { handle } = context;
   handle('git-branches', cwd => gitBranches(cwd));
@@ -276,6 +296,8 @@ module.exports = context => {
   handle('git-stash-drop', (cwd, ref) => gitStashAction(cwd, 'drop', ref));
   handle('git-repo-prs', cwd => gitRepoPrs(cwd));
   handle('git-shortstat', cwd => gitShortstat(cwd));
+  handle('git-branch-commits', (cwd, base) => gitBranchCommits(cwd, base));
+  handle('git-undo-last-commit', cwd => gitUndoLastCommit(cwd));
 };
 
 module.exports.gitBranches = gitBranches;

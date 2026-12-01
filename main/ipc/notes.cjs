@@ -230,28 +230,29 @@ function createNotesService({ userDataDir, trashItem = async p => fs.rm(p, { for
 
 module.exports = context => {
   const { handle, app, shell, dialog, getWindow } = context;
-  const service = createNotesService({
+  let service = null;
+  const getService = () => (service ??= createNotesService({
     userDataDir: app.getPath('userData'),
     trashItem: filePath => shell.trashItem(filePath)
-  });
+  }));
 
-  handle('notes-folder-get', () => service.getFolder());
-  handle('notes-folder-set', folder => service.setFolder(folder));
+  handle('notes-folder-get', () => getService().getFolder());
+  handle('notes-folder-set', folder => getService().setFolder(folder));
   handle('notes-folder-pick', async () => {
     const result = await dialog.showOpenDialog(getWindow(), {
       title: '노트 폴더 선택',
       properties: ['openDirectory', 'createDirectory']
     });
     if (result.canceled || !result.filePaths[0]) return null;
-    return service.setFolder(result.filePaths[0]);
+    return getService().setFolder(result.filePaths[0]);
   });
-  handle('note-list', () => service.listNotes());
-  handle('note-read', filePath => service.readNote(filePath));
-  handle('note-write', payload => service.writeNote(payload));
-  handle('note-rename', payload => service.renameNote(payload));
-  handle('note-trash', filePath => service.trashNote(filePath));
-  handle('note-migrate-drafts', payload => service.migrateDrafts(payload));
-  handle('note-allow-external', filePath => { service.allowExternal(filePath); return true; });
+  handle('note-list', () => getService().listNotes());
+  handle('note-read', filePath => getService().readNote(filePath));
+  handle('note-write', payload => getService().writeNote(payload));
+  handle('note-rename', payload => getService().renameNote(payload));
+  handle('note-trash', filePath => getService().trashNote(filePath));
+  handle('note-migrate-drafts', payload => getService().migrateDrafts(payload));
+  handle('note-allow-external', filePath => { getService().allowExternal(filePath); return true; });
 };
 
 module.exports.createNotesService = createNotesService;
