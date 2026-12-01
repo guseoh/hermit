@@ -35,6 +35,7 @@ const keybindingActions = [
   { id: 'sidebar.projects', group: '일반', label: '프로젝트 사이드바 접기·펼치기', keys: 'Ctrl+B', when: '!terminalFocus', run: () => toggleSidebar('workspaces-panel') },
   { id: 'sidebar.review', group: '일반', label: '작업 검토 패널 접기·펼치기', keys: 'Ctrl+L', when: '!terminalFocus', run: () => toggleSidebar('results-panel') },
   { id: 'review.search', group: '검토', label: '작업 폴더 내용 검색', keys: 'Ctrl+Shift+F', when: '!terminalFocus', run: () => openReview('search') },
+  { id: 'snippet.palette', group: '작업', label: '스니펫 팔레트 (@로 파일 경로)', keys: 'Ctrl+Shift+S', when: 'always', run: () => window.hermitSnippets?.open() },
   { id: 'knowledge.search', group: '검토', label: '명령어·출력 검색', keys: 'Ctrl+Shift+K', when: 'always', run: () => showKnowledgeSearch() },
   { id: 'terminal.previousCommand', group: '터미널', label: '이전 명령으로 스크롤', keys: 'Ctrl+ArrowUp', when: 'shellTerminal', run: () => scrollToCommand(-1) },
   { id: 'terminal.nextCommand', group: '터미널', label: '다음 명령으로 스크롤', keys: 'Ctrl+ArrowDown', when: 'shellTerminal', run: () => scrollToCommand(1) }

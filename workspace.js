@@ -1317,7 +1317,7 @@ async function newDockTerminal(folder) {
   // The floating terminal is task-independent, so new shells start in the home folder (Orca's default).
   const cwd = folder ?? await api.home();
   setDrawer(true);
-  return openWorkspace(cwd);
+  return openProfileTerminal(cwd, undefined, null);
 }
 
 function menuArea() {
@@ -2003,61 +2003,11 @@ function resetTime(seconds) {
   return ' · ' + time.toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' 초기화';
 }
 
+// ── 하단 상태바 사용량 ─────────────────────────────────────────────────
+// Codex: app-server의 남은 한도(5시간·7일). Claude Code: CLI가 남긴 대화 기록(JSONL)을 모은 오늘의 토큰·예상 비용.
 // state: undefined = data arrived, 'missing' = Codex CLI not found, 'failed' = query error.
 let codexLimitDetail = 'Codex 한도를 조회하면 표시됩니다.';
-let codexTokens;
-const usageLedgerKey = 'agent-observed-usage-v1';
-let usageLedger;
-try { usageLedger = JSON.parse(localStorage.getItem(usageLedgerKey) ?? '{}'); } catch { usageLedger = {}; }
-if (!usageLedger || typeof usageLedger !== 'object') usageLedger = {};
-usageLedger.days ??= {};
-usageLedger.codex ??= {};
-usageLedger.claude ??= {};
-
-function usageDay(time = Date.now()) {
-  const date = new Date(time);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-}
-
-function recordUsage(provider, total, cached) {
-  if (!Number.isFinite(total) || total < 0) return;
-  const day = usageLedger.days[usageDay()] ??= {};
-  const bucket = day[provider] ??= { total: 0, cached: 0, samples: 0 };
-  bucket.total += total;
-  bucket.cached += Number.isFinite(cached) ? Math.max(0, cached) : 0;
-  bucket.samples++;
-  const cutoff = usageDay(Date.now() - 35 * 86400000);
-  for (const key of Object.keys(usageLedger.days)) if (key < cutoff) delete usageLedger.days[key];
-  for (const records of [usageLedger.codex, usageLedger.claude]) {
-    for (const [key, entry] of Object.entries(records)) if (entry.day < cutoff) delete records[key];
-  }
-  localStorage.setItem(usageLedgerKey, JSON.stringify(usageLedger));
-  if (byId('agent-usage-dialog').open) renderUsageTotals();
-}
-
-function renderUsageTotals() {
-  const days = Number(byId('usage-period').value);
-  const cutoffDate = new Date();
-  cutoffDate.setDate(cutoffDate.getDate() - days + 1);
-  const entries = Object.entries(usageLedger.days).filter(([day]) => day >= usageDay(cutoffDate));
-  byId('usage-totals').textContent = ['codex', 'claude'].map(provider => {
-    const totals = entries.reduce((sum, [, day]) => {
-      sum.total += day[provider]?.total ?? 0;
-      sum.cached += day[provider]?.cached ?? 0;
-      sum.samples += day[provider]?.samples ?? 0;
-      return sum;
-    }, { total: 0, cached: 0, samples: 0 });
-    const name = agentName({ provider });
-    return !totals.samples ? `${name} · 관측 기록 없음` :
-      `${name} · ${totals.total.toLocaleString('ko-KR')} 토큰 · 캐시 ${totals.cached.toLocaleString('ko-KR')}`;
-  }).join('\n');
-}
-
-function renderCodexUsageDetail() {
-  const tokens = codexTokens && `최근 관측 요청 · ${codexTokens.task} · ${codexTokens.total.toLocaleString('ko-KR')} 토큰` +
-    (Number.isFinite(codexTokens.cached) ? ` · 캐시 ${codexTokens.cached.toLocaleString('ko-KR')}` : '');
-  byId('codex-usage-detail').textContent = [codexLimitDetail, tokens || '아직 받은 요청별 토큰 정보가 없습니다.'].join('\n');
-}
+let claudeUsage = null;
 
 function showCodexUsage(data, state) {
   const bucket = data?.rateLimitsByLimitId?.codex ?? data?.rateLimits;
@@ -2071,11 +2021,11 @@ function showCodexUsage(data, state) {
   // Orca's status bar: what is left in each window and how long until it resets.
   output.textContent = windows.length ? windows.map(entry => remainingLabel(entry.usedPercent, entry.resetsAt)).join(' · ')
     : state === 'missing' ? 'CLI 없음' : state === 'failed' ? '조회 실패' : '한도 정보 없음';
-  output.title = windows.length ? labels.join(' / ') : state === 'missing' ? 'Codex CLI를 찾지 못했습니다.'
+  output.title = windows.length ? 'Codex 남은 한도 · ' + labels.join(' / ') : state === 'missing' ? 'Codex CLI를 찾지 못했습니다.'
     : state === 'failed' ? 'Codex 한도를 조회하지 못했습니다. 새로 고침으로 다시 시도하세요.' : 'Codex가 한도 정보를 보내지 않았습니다.';
   updateUsageMeter('codex-meter', windows[0]?.usedPercent);
   codexLimitDetail = output.title + (windows.length ? '\n갱신 ' + new Date().toLocaleString('ko-KR') : '');
-  renderCodexUsageDetail();
+  byId('codex-usage-detail').textContent = codexLimitDetail;
 }
 
 function untilReset(seconds) {
@@ -2108,44 +2058,52 @@ async function refreshCodexUsage() {
   finally { button.disabled = false; }
 }
 
-let claudeLimit;
-let claudeTokens;
-function updateClaudeUsage({ limit, tokens, turnId }, task) {
-  if (limit) claudeLimit = limit;
-  // Cache reads re-use earlier context and dwarf the new work, so they are reported apart.
-  if (tokens) claudeTokens = {
-    used: (tokens.input_tokens ?? 0) + (tokens.output_tokens ?? 0) + (tokens.cache_creation_input_tokens ?? 0),
-    cached: tokens.cache_read_input_tokens ?? 0,
-    task: task?.name
-  };
-  if (tokens && turnId && task && !usageLedger.claude['turn-' + turnId]) {
-    usageLedger.claude['turn-' + turnId] = { day: usageDay() };
-    recordUsage('claude', claudeTokens.used + claudeTokens.cached, claudeTokens.cached);
-    window.observability?.recordClaudeUsage?.(tokens, turnId, task);
-  }
-  const label = [];
-  if (Number.isFinite(claudeLimit?.utilization)) {
-    label.push(Math.round(claudeLimit.utilization * 100) + '% 사용' + resetTime(claudeLimit.resetsAt));
-  } else if (claudeLimit?.status === 'rejected') {
-    label.push('한도 도달' + resetTime(claudeLimit.resetsAt));
-  } else if (claudeLimit?.status === 'allowed_warning') {
-    label.push('한도 임박' + resetTime(claudeLimit.resetsAt));
-  }
-  if (claudeTokens) label.push('최근 요청 · ' + (claudeTokens.task ? claudeTokens.task + ' · ' : '') + claudeTokens.used.toLocaleString('ko-KR') + ' 토큰' +
-    (claudeTokens.cached ? ' (캐시 재사용 ' + claudeTokens.cached.toLocaleString('ko-KR') + ' 별도)' : ''));
-  byId('claude-usage').textContent = label.length ? (Number.isFinite(claudeLimit?.utilization)
-    ? remainingLabel(claudeLimit.utilization * 100, claudeLimit.resetsAt) : label[0]) : '–';
-  byId('claude-usage').title = label.join(' / ');
-  updateUsageMeter('claude-meter', claudeLimit?.utilization * 100);
-  byId('claude-usage-detail').textContent = (label.join('\n') || '아직 받은 한도 정보가 없습니다.') + '\n갱신 ' + new Date().toLocaleString('ko-KR');
+function compactTokens(value) {
+  if (value >= 1e6) return (value / 1e6).toFixed(value >= 1e7 ? 0 : 1) + 'M';
+  if (value >= 1e3) return Math.round(value / 1e3) + 'k';
+  return String(value);
+}
+const won = value => '$' + value.toFixed(value >= 100 ? 0 : 2);
+
+function claudeUsageLine(label, totals) {
+  return label + ' · 요청 ' + totals.requests.toLocaleString('ko-KR') + '회 · 새 토큰 ' + totals.tokens.toLocaleString('ko-KR') +
+    ' · 캐시 읽기 ' + totals.cacheReadTokens.toLocaleString('ko-KR') + ' · 예상 ' + won(totals.costUsd);
 }
 
-byId('open-agent-usage').onclick = () => { renderUsageTotals(); byId('agent-usage-dialog').showModal(); };
-byId('usage-period').onchange = renderUsageTotals;
+function renderClaudeUsage() {
+  const output = byId('claude-usage');
+  if (!claudeUsage) { output.textContent = '–'; output.title = 'Claude Code 사용 기록을 읽는 중입니다.'; return; }
+  const today = claudeUsage.today;
+  output.textContent = today.requests ? compactTokens(today.tokens) + ' · ' + won(today.costUsd) : '오늘 0';
+  output.title = 'Claude Code 오늘 사용량(이 PC의 CLI 기록 기준, 예상 비용은 공개 단가로 어림)\n' + claudeUsageLine('오늘', today);
+  byId('claude-usage-detail').textContent = [
+    claudeUsageLine('오늘', claudeUsage.today), claudeUsageLine('최근 5시간', claudeUsage.last5h),
+    claudeUsageLine('최근 7일', claudeUsage.last7d), claudeUsageLine('최근 30일', claudeUsage.last30d),
+    claudeUsage.latestAt ? '마지막 응답 ' + new Date(claudeUsage.latestAt).toLocaleString('ko-KR') : '최근 30일 기록이 없습니다.'
+  ].join('\n');
+}
+
+let claudeScanTimer = 0;
+async function refreshClaudeUsage() {
+  try { claudeUsage = await api.claudeUsageScan(); }
+  catch { claudeUsage = null; }
+  renderClaudeUsage();
+
+}
+// Claude 턴이 끝나면(hook) 잠시 뒤 다시 모은다. 그 밖에는 5분마다.
+document.addEventListener('hermit-agent-hook', event => {
+  if (event.detail.pane.launcher !== 'claude' || event.detail.state !== 'done') return;
+  clearTimeout(claudeScanTimer);
+  claudeScanTimer = setTimeout(refreshClaudeUsage, 1500);
+});
+setTimeout(refreshClaudeUsage, 4000);
+setInterval(() => { if (!document.hidden) refreshClaudeUsage(); }, 5 * 60 * 1000);
+
+byId('open-agent-usage').onclick = () => { refreshClaudeUsage(); byId('agent-usage-dialog').showModal(); };
 for (const trigger of document.querySelectorAll('#agent-usage .usage-segment')) trigger.onclick = byId('open-agent-usage').onclick;
 byId('refresh-usage-detail').onclick = refreshCodexUsage;
-renderCodexUsageDetail();
-byId('claude-usage-detail').textContent = 'Claude 응답에서 한도 또는 토큰 정보를 받으면 표시됩니다.';
+byId('codex-usage-detail').textContent = codexLimitDetail;
+byId('claude-usage-detail').textContent = 'Claude Code 사용 기록을 읽는 중입니다.';
 byId('refresh-codex-usage').onclick = refreshCodexUsage;
 setPanelIcon(byId('refresh-codex-usage'), 'refresh');
 setPanelIcon(byId('sleep-icon'), 'power');

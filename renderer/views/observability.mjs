@@ -198,7 +198,7 @@ function showObservability(initialTab = 'all') {
           '프로젝트별 예상 비용',
           report.byProject,
           row => ({ text: projectLabel(row.project), full: row.project }),
-          '기록된 토큰 사용량이 없습니다. 에이전트와 대화를 나누면 자동으로 집계됩니다.'
+          '기록된 토큰 사용량이 없습니다. Claude Code·Codex를 쓰면 자동으로 집계됩니다.'
         ),
         renderBreakdownTable(
           '일별 예상 비용',
@@ -206,7 +206,7 @@ function showObservability(initialTab = 'all') {
           row => ({ text: row.day }),
           '해당 기간에 기록된 사용량이 없습니다.'
         ),
-        toolElement('small', '표준 모델 API 단가(입력·출력·캐시) 기준 추정치이며 실제 구독/청구 금액과 다를 수 있습니다.', 'tool-muted')
+        toolElement('small', '표준 모델 API 단가(입력·출력·캐시) 기준 추정치이며 실제 구독/청구 금액과 다를 수 있습니다. Claude Code는 이 PC의 CLI 기록(최근 30일)을 함께 셉니다.', 'tool-muted')
       );
     } catch (error) {
       if (content.isConnected) {

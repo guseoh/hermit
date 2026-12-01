@@ -632,20 +632,18 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 #terminal-drawer > header button { min-height: 26px; font-size: var(--text-xs); }
 #terminal-drawer > header .icon-button { width: 26px; min-width: 26px; height: 26px; padding: 0; }
 #terminal-drawer > header .icon-button .workbench-icon { width: 15px; height: 15px; }
-.terminal-panel-views { display: flex; align-items: stretch; align-self: stretch; gap: 14px; min-width: 0; white-space: nowrap; }
-.terminal-panel-views strong { display: grid; place-items: center; font-size: var(--text-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--foreground); box-shadow: inset 0 -1px var(--foreground); }#terminal-drawer #tab-title { cursor: text; max-width: 42%; font: 600 var(--text-2xs) var(--mono); }
-#tab-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 스크래치 머리줄: 제목 · 셸 칩 · + ··· 상태·복사 · 탭으로 · 닫기 */
+.scratch-title { flex: 0 0 auto; font-size: var(--text-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted-foreground); }
+.scratch-tabs { display: flex; gap: 2px; min-width: 0; overflow: auto hidden; scrollbar-width: none; }
+.scratch-tab { display: flex; align-items: center; flex: 0 1 160px; min-width: 70px; height: 26px; border-radius: var(--radius-sm); }
+.scratch-tab[data-active=true] { background: var(--accent); }
+.scratch-tab > button:first-child { flex: 1; min-width: 0; min-height: 24px; height: 24px; padding: 0 6px; border: 0; box-shadow: none; background: transparent; font: var(--text-2xs) var(--mono); justify-content: flex-start; }
+.scratch-tab > button:first-child span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#terminal-drawer > header .scratch-tab .icon-button { width: 20px; min-width: 20px; height: 20px; min-height: 20px; opacity: .7; }
+#terminal-drawer > header .scratch-tab .icon-button .workbench-icon { width: 12px; height: 12px; }
+.scratch-spacer { flex: 1; }
 .terminal-content { display: flex; flex: 1; min-height: 0; }
 #terminals { flex: 1; position: relative; min-width: 0; min-height: 0; }
-#workspaces { flex: 0 0 clamp(110px, 18%, 170px); min-width: 0; overflow: auto; padding: 4px; background: var(--sidebar); border-left: 1px solid var(--border); }
-#workspaces:empty { display: none; }
-#workspaces:not(:has(.tab ~ .tab)):not(:has(.group ~ .group)) { display: none; }
-#workspaces .group { margin: 0 0 4px; }
-#workspaces .group header { min-height: 24px; padding: 0 2px 0 6px; gap: 2px; }
-#workspaces .group header strong { min-width: 0; font-size: var(--text-2xs); }
-#workspaces .group header button { flex: 0 0 20px; width: 20px; min-height: 20px; height: 20px; padding: 0; border: 0; box-shadow: none; background: transparent; }
-#workspaces .tab { min-height: 24px; margin: 0; padding: 0 6px; font-size: var(--text-2xs); font-family: var(--mono); border-radius: var(--radius-sm); }
-#workspaces .tab[aria-current=true] { background: var(--accent); }
 #status { display: none !important; }
 
 /* Terminal tabs: one terminal per tab (splits are panels in the tree) */
@@ -860,7 +858,6 @@ body  inset: var(--header-h) var(--results-width) var(--status-h) calc(var(--act
 .checkpoint-restore:hover:not(:disabled) { color: var(--foreground); background: var(--accent); }
 
 /* Split chat panels and narrow widths */@media (max-width: 960px) {  .window-tools { gap: 2px; }  .review-tabs, .changes-toolbar { gap: 2px; padding-inline: 6px; }
-  #workspaces { flex-basis: 76px; }
 }
 
 /* ── 9. Review panel ──────────────────────────────────────────────────────── */
@@ -1215,15 +1212,21 @@ body  inset: var(--header-h) var(--results-width) var(--status-h) calc(var(--act
 #resource-menu .resource-total td { font-weight: 600; border-top-color: var(--border-strong); }
 
 /* Command palette (Orca jump palette) */
-#command-palette {
+:is(#command-palette, #snippet-palette) {
   position: fixed; inset: 64px auto auto 50%; translate: -50% 0; margin: 0; width: min(580px, calc(100vw - 32px)); max-height: min(460px, calc(100vh - 96px));
   display: none; flex-direction: column; padding: 0; color: var(--foreground);
   background: var(--popover); border: 1px solid var(--border-strong); border-radius: var(--radius-xl); box-shadow: var(--shadow-notice); overflow: hidden;
 }
-#command-palette:popover-open { display: flex; }
-#command-palette::backdrop { background: rgb(0 0 0 / 0.3); }
-#command-palette input { width: 100%; min-height: 44px; padding: 0 16px !important; border: 0 !important; border-bottom: 1px solid var(--border) !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; font-size: var(--text-base); outline: 0; }
-#command-palette-list { overflow: auto; padding: 4px 6px 6px; }
+:is(#command-palette, #snippet-palette):popover-open { display: flex; }
+:is(#command-palette, #snippet-palette)::backdrop { background: rgb(0 0 0 / 0.3); }
+:is(#command-palette, #snippet-palette) input { width: 100%; min-height: 44px; padding: 0 16px !important; border: 0 !important; border-bottom: 1px solid var(--border) !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; font-size: var(--text-base); outline: 0; }
+:is(#command-palette-list, #snippet-palette-list) { overflow: auto; padding: 4px 6px 6px; }
+.snippet-palette-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--border); }
+.snippet-palette-footer small { color: var(--muted-foreground); font-size: var(--text-2xs); }
+.snippet-palette-footer button { min-height: 24px; height: 24px; font-size: var(--text-xs); }
+.snippet-editor textarea { font-family: var(--mono); }
+/* 터미널에 파일을 끌어 오는 중 */
+.terminal-pane[data-drop-files] { box-shadow: inset 0 0 0 2px var(--ring); }
 .palette-group { padding: 10px 10px 4px; color: var(--muted-foreground); font-size: var(--text-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
 .palette-item { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 10px; font-size: var(--text-sm); cursor: pointer; border-radius: var(--radius-sm); }
 .palette-item span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -2,6 +2,8 @@
 // xterm의 paste()를 써서 터미널 앱이 bracketed paste를 켰으면 \x1b[200~…\x1b[201~로 감싸 보낸다.
 // 그래서 에이전트 TUI(Claude Code·Codex·agy)는 여러 줄을 한 번에 입력창으로 받고, Enter는 보내지 않는다.
 // 붙여 넣을 터미널이 없으면 클립보드에 복사하고 알린다.
+import { quotePath } from './text-utils.mjs';
+
 
 // 붙여 넣을 대상: 포커스된 패널의 터미널 탭 > 마지막으로 쓴 터미널 > 열린 터미널 중 하나. 끝난 터미널은 건너뛴다.
 export function pickTarget({ focused, recent, all }) {
@@ -50,5 +52,52 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return true;
   }
 
-  window.ptyBridge = { activePane, pasteToActiveTerminal };
+  // 터미널에 파일·폴더를 끌어 놓으면 인용한 경로를, 클립보드 이미지를 붙여 넣으면 PNG로 저장한 경로를 넣는다.
+  // (Claude Code·Codex는 이미지 경로를 받아 그림으로 읽는다.) 글은 그대로 xterm의 붙여넣기에 맡긴다.
+  const imageTypes = /^image\/(png|jpeg|gif|webp)$/;
+  async function pasteImages(pane, files) {
+    const paths = [];
+    for (const file of files) {
+      try {
+        const saved = await api.saveAttachment(new Uint8Array(await file.arrayBuffer()), file.type);
+        paths.push(quotePath(saved.path));
+      } catch (error) { report(error); }
+    }
+    if (paths.length) await pasteToActiveTerminal(paths.join(' ') + ' ', { pane, label: '이미지 ' + paths.length + '개' });
+  }
+
+  function attach(pane) {
+    if (pane.bridgeAttached) return;
+    pane.bridgeAttached = true;
+    const section = pane.section;
+    section.addEventListener('dragover', event => {
+      if (![...(event.dataTransfer?.types ?? [])].includes('Files')) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+      section.dataset.dropFiles = 'true';
+    });
+    section.addEventListener('dragleave', event => { if (!section.contains(event.relatedTarget)) delete section.dataset.dropFiles; });
+    section.addEventListener('drop', event => {
+      delete section.dataset.dropFiles;
+      const files = [...(event.dataTransfer?.files ?? [])];
+      if (!files.length) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const paths = files.map(file => api.pathForFile(file)).filter(Boolean);
+      if (paths.length) pasteToActiveTerminal(paths.map(quotePath).join(' ') + ' ', { pane, label: '경로 ' + paths.length + '개' }).catch(report);
+      else pasteImages(pane, files.filter(file => imageTypes.test(file.type))).catch(report);
+    });
+    // xterm의 textarea에서 paste가 일어나기 전에(capture) 이미지만 가로챈다.
+    section.addEventListener('paste', event => {
+      const items = [...(event.clipboardData?.items ?? [])];
+      if (items.some(item => item.kind === 'string' && item.type === 'text/plain')) return;
+      const images = items.filter(item => item.kind === 'file' && imageTypes.test(item.type)).map(item => item.getAsFile()).filter(Boolean);
+      if (!images.length) return;
+      event.preventDefault();
+      event.stopPropagation();
+      pasteImages(pane, images).catch(report);
+    }, true);
+  }
+
+  window.ptyBridge = { activePane, pasteToActiveTerminal, attach };
 }

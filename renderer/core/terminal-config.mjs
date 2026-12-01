@@ -355,6 +355,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (pane.featuresAttached) return;
     pane.featuresAttached = true;
     applyToPane(pane);
+    window.ptyBridge?.attach(pane);
     pane.terminal.attachCustomKeyEventHandler(event => keyHandler(pane, event));
     pane.terminal.registerLinkProvider(linkProvider(pane));
     pane.terminal.onSelectionChange(() => {

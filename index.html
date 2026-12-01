@@ -44,6 +44,7 @@
 <script type="module" src="renderer/core/theme.mjs"></script>
 <script type="module" src="renderer/views/task-manager.mjs"></script>
 <script type="module" src="renderer/views/scheduler.mjs"></script>
+<script type="module" src="renderer/views/snippet-palette.mjs"></script>
 <script type="module" src="renderer/core/keymap.mjs"></script>
 <script defer src="keybindings.js"></script>
 </head>
@@ -109,15 +110,13 @@
   <section id="floating-terminal" aria-label="스크래치 터미널" hidden></section>
   <section id="terminal-drawer" aria-label="터미널" hidden>
   <header>
-    <div class="terminal-panel-views"><strong id="tab-title">스크래치 터미널</strong><span id="terminal-layout-summary"></span></div>
-    <div class="actions">
-      <span id="dock-pane-actions"></span>
-      <button id="open-terminal" class="icon-button" aria-label="터미널 열기…" title="터미널 열기…"></button>
-      <button id="rename" class="icon-button" aria-label="탭 이름 변경" title="탭 이름 변경" disabled></button>
-      <button id="close" class="icon-button" aria-label="터미널 닫기" title="터미널 닫기" disabled></button>
-      <button id="expand-terminal" class="icon-button" title="작업 영역의 탭으로 옮기기" aria-label="작업 영역의 탭으로 옮기기"></button>
-      <button id="minimize-terminal" class="icon-button" title="닫기 (Ctrl+`)" aria-label="스크래치 터미널 닫기"></button>
-    </div>
+    <strong class="scratch-title">스크래치</strong>
+    <nav id="scratch-tabs" class="scratch-tabs" role="tablist" aria-label="스크래치 셸"></nav>
+    <button id="open-terminal" class="icon-button" aria-label="새 셸 (오른쪽 단추: 도구·위치 선택)" title="새 셸 (오른쪽 단추: 도구·위치 선택)"></button>
+    <span class="scratch-spacer"></span>
+    <span id="dock-pane-actions"></span>
+    <button id="expand-terminal" class="icon-button" title="작업 영역의 탭으로 옮기기" aria-label="작업 영역의 탭으로 옮기기"></button>
+    <button id="minimize-terminal" class="icon-button" title="닫기 (Ctrl+`)" aria-label="스크래치 터미널 닫기"></button>
   </header>
   <div class="terminal-content">
   <div id="terminals"><div id="empty-terminal"><div class="terminal-start">
@@ -127,7 +126,6 @@
     <button id="floating-open-note" type="button"><span aria-hidden="true" data-icon="folder-open"></span>Markdown 노트 열기</button>
     <button id="floating-preview" type="button"><span aria-hidden="true" data-icon="web"></span>웹 미리보기</button>
   </div></div></div>
-    <nav id="workspaces" aria-label="터미널 세션"></nav>
   </div>
   <div id="status" role="status"></div>
 </section>
@@ -226,8 +224,8 @@
   </footer>
 </aside>
 <footer id="agent-usage" aria-label="사용량 및 시스템 상태">
-  <span class="usage-caption">남음</span>
-  <button type="button" class="usage-segment" aria-label="Claude 사용량 상세" aria-haspopup="dialog"><span class="agent-mark" data-provider="claude" data-icon="claude-logo" aria-hidden="true"></span><span class="usage-label">Claude</span><meter id="claude-meter" aria-label="Claude 남은 한도" min="0" max="100" low="15" high="40" optimum="100" hidden></meter><span id="claude-usage" title="Claude 한도는 Claude에 요청을 보내면 표시됩니다">–</span></button>
+  <span class="usage-caption">사용량</span>
+  <button type="button" class="usage-segment" aria-label="Claude 사용량 상세" aria-haspopup="dialog"><span class="agent-mark" data-provider="claude" data-icon="claude-logo" aria-hidden="true"></span><span class="usage-label">Claude</span><span id="claude-usage" title="Claude Code 오늘 사용량">–</span></button>
   <button type="button" class="usage-segment" aria-label="Codex 사용량 상세" aria-haspopup="dialog"><span class="agent-mark" data-provider="codex" data-icon="openai-logo" aria-hidden="true"></span><span class="usage-label">Codex</span><meter id="codex-meter" aria-label="Codex 남은 한도" min="0" max="100" low="15" high="40" optimum="100" hidden></meter><span id="codex-usage" title="새로 고침을 누르면 Codex 한도를 조회합니다">–</span></button>
   
   <button id="refresh-codex-usage" type="button" class="icon-button" title="Codex 사용량 조회" aria-label="Codex 사용량 조회"></button>
@@ -240,8 +238,7 @@
 <dialog id="agent-usage-dialog" aria-labelledby="agent-usage-title">
   <header><strong id="agent-usage-title">에이전트 사용량</strong><form method="dialog"><button>닫기</button></form></header>
   <section><h3>Codex</h3><p id="codex-usage-detail" role="status"></p><button id="refresh-usage-detail" type="button">Codex 한도 새로고침</button></section>
-  <section><h3>Claude Code</h3><p id="claude-usage-detail" role="status"></p></section>
-  <section><h3>이 PC에서 관측한 사용량</h3><label for="usage-period">기간</label> <select id="usage-period"><option value="7">최근 7일</option><option value="30">최근 30일</option></select><p id="usage-totals" role="status"></p></section>
+  <section><h3>Claude Code</h3><p id="claude-usage-detail" role="status"></p><small>이 PC에서 Claude Code CLI가 남긴 대화 기록(~/.claude/projects)을 모은 값입니다. 예상 비용은 공개 단가로 어림한 값으로, 구독 요금제의 실제 청구와 다릅니다.</small></section>
 </dialog>
 
 <dialog id="workbench-tools-dialog" aria-labelledby="workbench-tools-title">
@@ -293,13 +290,6 @@
       </label>
     </fieldset>
     <div class="actions"><button type="submit" class="primary" autofocus>완료</button></div>
-  </form>
-</dialog>
-<dialog id="rename-dialog">
-  <form method="dialog">
-    <label for="new-name">탭 이름</label>
-    <input id="new-name" required autofocus pattern=".*\S.*" maxlength="60">
-    <div class="actions"><button id="cancel-rename" type="button" class="ghost">취소</button><button type="submit" value="ok">저장</button></div>
   </form>
 </dialog>
 

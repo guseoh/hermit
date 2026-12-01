@@ -120,34 +120,30 @@ function trackPointer(event, move, finish) {
   window.addEventListener('blur', () => stop(null), { signal: controller.signal });
 }
 
-// 플로팅 터미널의 셸 목록(작업 영역 탭이 아닌 터미널).
+// 스크래치(플로팅) 터미널 머리줄의 셸 칩. 누르면 그 셸로, 가운데 클릭·×로 닫고, 두 번 누르면 이름을 바꾼다.
 function renderSidebar() {
-  const sidebar = byId('workspaces');
-  sidebar.replaceChildren();
-  const query = byId('project-search').value.trim().toLowerCase();
-  for (const group of groups.values()) {
-    const matching = group.tabs.filter(tab => !tab.workArea && (group.path + ' ' + tab.name).toLowerCase().includes(query));
-    if (!matching.length) continue;
-    const section = document.createElement('section');
-    section.className = 'group';
-    const header = document.createElement('header');
-    const title = document.createElement('strong');
-    title.textContent = group.name;
-    title.title = group.path;
-    const add = button('+', () => openTab(group));
-    add.setAttribute('aria-label', group.name + '에 탭 추가');
-    header.append(title, add);
-    section.append(header);
-    for (const tab of matching) {
-      const item = button(tab.name, () => { if (!tab.workspacePanel) setDrawer(true); selectTab(tab); });
-      item.className = 'tab';
-      item.dataset.terminalTabId = tab.id;
-      item.title = tab.name;
-      item.setAttribute('aria-current', String(tab === active));
-      section.append(item);
-    }
-    sidebar.append(section);
-  }
+  const strip = byId('scratch-tabs');
+  strip.replaceChildren(...dockTabs().map(tab => {
+    const chip = document.createElement('div');
+    chip.className = 'scratch-tab';
+    chip.dataset.terminalTabId = tab.id;
+    chip.dataset.active = String(tab === active);
+    const select = button('', () => { setDrawer(true); selectTab(tab); });
+    select.setAttribute('role', 'tab');
+    select.setAttribute('aria-selected', String(tab === active));
+    const label = document.createElement('span');
+    label.textContent = tab.name;
+    select.append(label);
+    select.title = (tab.activePane?.cwd ?? '') + ' · 두 번 눌러 이름 변경';
+    select.ondblclick = () => editInline(label, name => renameTab(tab, name));
+    select.addEventListener('auxclick', event => { if (event.button === 1) closeTab(tab); });
+    const close = button('', () => closeTab(tab));
+    close.className = 'icon-button';
+    close.title = close.ariaLabel = tab.name + ' 닫기';
+    setPanelIcon(close, 'close');
+    chip.append(select, close);
+    return chip;
+  }));
 }
 
 const resultPinsKey = 'workbench.result-pins';
@@ -321,7 +317,6 @@ function refreshPaneControls(tab) {
 
 function refreshDockSummary() {
   const pane = dockPane();
-  byId('terminal-layout-summary').textContent = pane?.cwd ?? '';
 }
 
 function selectPane(pane, focus = false) {
@@ -341,9 +336,7 @@ function selectPane(pane, focus = false) {
 function selectTab(tab, focus = true) {
   if (active && !active.workspacePanel && active !== tab) active.host.hidden = true;
   active = tab ?? null;
-  byId('tab-title').textContent = dockPane() ? active.name : '플로팅 터미널';
   byId('empty-terminal').hidden = dockTabs().length > 0;
-  byId('rename').disabled = byId('close').disabled = !dockPane();
   status(active?.activePane?.message ?? '');
   if (active) {
     if (active.workArea) {
@@ -780,7 +773,6 @@ api.onExit((id, code) => {
 new ResizeObserver(scheduleFit).observe(byId('terminals'));
 new ResizeObserver(scheduleFit).observe(byId('panel-tree'));
 
-byId('close').onclick = () => { if (dockPane()) closeTab(active); };
 
 // 터미널 열기 대화상자: 도구(셸·에이전트 CLI)와 위치(새 탭·오른쪽·아래), 시작 폴더를 고른다.
 let launcherFile;
@@ -840,7 +832,9 @@ function openLaunchDialog(area = workAreaFor()) {
   byId('launch-dialog').showModal();
   checkLauncher();
 }
-byId('open-terminal').onclick = () => openLaunchDialog();
+// 스크래치의 +: 기본 프로필 셸. 오른쪽 단추는 도구·위치를 고르는 터미널 열기.
+byId('open-terminal').onclick = () => newDockTerminal().catch(report);
+byId('open-terminal').oncontextmenu = event => { event.preventDefault(); openLaunchDialog(); };
 byId('browse-cwd').onclick = async () => {
   try {
     const directory = await api.folder();
@@ -917,7 +911,6 @@ byId('copy-context').onclick = async () => {
 };
 
 
-let renameTarget;
 
 
 function editInline(label, save) {
@@ -962,35 +955,11 @@ function editInline(label, save) {
 function renameTab(tab, name) {
   if (!tabs.has(tab.id)) return;
   tab.name = name;
-  if (active === tab) byId('tab-title').textContent = name;
   if (tab.workArea) renderWorkArea(tab.workArea);
-  const item = byId('workspaces').querySelector('[data-terminal-tab-id="' + tab.id + '"]');
-  if (item) {
-    item.textContent = name;
-    item.title = name;
-  }
+  if (!tab.workArea) renderSidebar();
 }
 
 
-byId('tab-title').ondblclick = () => {
-  const tab = active;
-  if (!tab) return;
-  editInline(byId('tab-title'), name => renameTab(tab, name));
-};
-byId('rename').onclick = () => {
-  renameTarget = active;
-  byId('new-name').value = active.name;
-  byId('rename-dialog').returnValue = '';
-  byId('rename-dialog').showModal();
-  byId('new-name').select();
-};
-byId('cancel-rename').onclick = () => byId('rename-dialog').close('cancel');
-byId('rename-dialog').onclose = () => {
-  const name = byId('new-name').value.trim();
-  if (byId('rename-dialog').returnValue === 'ok' && name && tabs.has(renameTarget.id)) {
-    renameTab(renameTarget, name);
-  }
-};
 function selectedText() {
   return filteredResults().filter(record => record.selected).map(record => record.text).join('\r\n\r\n');
 }

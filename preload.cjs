@@ -1,10 +1,11 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('workbench', {
 
   agentProbe: (...args) => ipcRenderer.invoke('agent-probe', ...args),
   claudeHelp: () => ipcRenderer.invoke('claude-help'),
   codexUsage: () => ipcRenderer.invoke('codex-usage'),
+  claudeUsageScan: () => ipcRenderer.invoke('claude-usage-scan'),
   onCodexRateLimits: callback => ipcRenderer.on('codex-rate-limits', (_, params) => callback(params)),
   taskLegacySession: taskId => ipcRenderer.invoke('task-legacy-session', taskId),
   openInExplorer: directory => ipcRenderer.invoke('open-in-explorer', directory),
@@ -75,6 +76,8 @@ contextBridge.exposeInMainWorld('workbench', {
   close: id => ipcRenderer.invoke('close-terminal', id),
   copy: text => ipcRenderer.invoke('copy', text),
   readClipboard: () => ipcRenderer.invoke('clipboard-read'),
+  // 끌어 놓은 파일의 실제 경로(Electron 32부터 File.path가 없다).
+  pathForFile: file => { try { return webUtils.getPathForFile(file) || ''; } catch { return ''; } },
   save: text => ipcRenderer.invoke('save', text),
   openMarkdownNote: cwd => ipcRenderer.invoke('open-markdown-note', cwd),
   saveMarkdownNote: (...args) => ipcRenderer.invoke('save-markdown-note', ...args),
