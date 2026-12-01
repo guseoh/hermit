@@ -12,75 +12,70 @@
 <script defer src="icons.js"></script>
 <script type="module" src="renderer/core/store.mjs"></script>
 <script type="module" src="renderer/ui/dialogs.mjs"></script>
-<script type="module" src="renderer/chat/approval.mjs"></script>
-<script type="module" src="renderer/chat/markdown.mjs"></script>
+<script type="module" src="renderer/core/markdown.mjs"></script>
+<script type="module" src="renderer/core/text-utils.mjs"></script>
+<script type="module" src="renderer/core/pty-bridge.mjs"></script>
+<script type="module" src="renderer/core/terminal-config.mjs"></script>
+<script type="module" src="renderer/core/profiles.mjs"></script>
 <script defer src="renderer.js"></script>
 <script defer src="panels.js"></script>
 <script defer src="pr-feedback.js"></script>
 <script defer src="review-notes.js"></script>
-<script defer src="composer.js"></script>
 <script defer src="workspace.js"></script>
 <script type="module" src="renderer/git/commit-box.mjs"></script>
 <script type="module" src="renderer/git/review-notes-panel.mjs"></script>
 <script type="module" src="renderer/views/resources.mjs"></script>
 <script type="module" src="renderer/views/agents-board.mjs"></script>
-<script type="module" src="renderer/views/approval-rules.mjs"></script>
-<script type="module" src="renderer/views/prompt-templates.mjs"></script>
 <script type="module" src="renderer/views/files.mjs"></script>
 <script type="module" src="renderer/git/diff.mjs"></script>
 <script type="module" src="renderer/views/diff-tabs.mjs"></script>
 <script defer src="workbench-tools.js"></script>
 <script defer src="palette.js"></script>
 <script type="module" src="renderer/core/tab-nav.mjs"></script>
-<!-- Stage C 트랙 1(터미널·설정) 모듈 -->
 <script type="module" src="renderer/views/update-notice.mjs"></script>
 <script type="module" src="renderer/core/terminal-webgl.mjs"></script>
+<script type="module" src="renderer/core/terminal-addons.mjs"></script>
 <script type="module" src="renderer/views/shell-profiles.mjs"></script>
 <script type="module" src="renderer/views/port-banner.mjs"></script>
 <script type="module" src="renderer/views/settings-hub.mjs"></script>
-<!-- Stage C 트랙 1 끝 -->
-<!-- Stage C 트랙 2(worktree·지식 검색) 모듈 -->
+<script type="module" src="renderer/core/statusbar-config.mjs"></script>
 <script type="module" src="renderer/views/worktree-setup.mjs"></script>
 <script type="module" src="renderer/views/knowledge-search.mjs"></script>
 <script type="module" src="renderer/views/observability.mjs"></script>
-<!-- Stage C 트랙 2 끝 -->
-<script type="module" src="renderer/views/pipeline.mjs"></script>
 <script type="module" src="renderer/core/theme.mjs"></script>
 <script type="module" src="renderer/views/task-manager.mjs"></script>
 <script type="module" src="renderer/views/scheduler.mjs"></script>
+<script type="module" src="renderer/views/snippet-palette.mjs"></script>
+<script type="module" src="renderer/core/keymap.mjs"></script>
 <script defer src="keybindings.js"></script>
 </head>
 <body>
-<div id="window-bar">
+<header id="window-bar">
   <div class="window-project">
     <img src="assets/hermit-small.svg" alt="" width="16" height="16">
     <span>Hermit</span>
-    <button id="window-project-toggle" class="icon-button" type="button" aria-label="프로젝트 사이드바 (Ctrl+B)" title="프로젝트 사이드바 (Ctrl+B)"></button>
+    <button id="window-project-toggle" class="icon-button" type="button" aria-controls="workspaces-panel"></button>
   </div>
-  <nav id="workbench-tabs" aria-label="열린 작업"></nav>
-  <button id="new-task-top" class="icon-button" type="button" aria-label="새 탭" title="새 탭" aria-haspopup="dialog" aria-expanded="false"></button>
-  <div class="window-spacer"></div>
+  <div class="window-center">
+    <button id="window-palette-trigger" type="button" class="window-palette" aria-haspopup="dialog" title="명령 팔레트 (Ctrl+Shift+P)"><span data-icon="search" aria-hidden="true"></span><span class="window-palette-label">명령·작업·파일 검색</span><kbd>Ctrl+Shift+P</kbd></button>
+  </div>
   <div class="icon-actions window-tools">
-    <button id="show-changes" class="icon-button" type="button" title="작업 검토 패널 (Ctrl+L)" aria-label="작업 검토 패널" aria-controls="results-panel"></button>
+    <button id="window-split-right" class="icon-button" type="button" title="오른쪽으로 분할 (Ctrl+Shift+D)" aria-label="오른쪽으로 분할"></button>
+    <button id="window-split-down" class="icon-button" type="button" title="아래로 분할 (Ctrl+Shift+E)" aria-label="아래로 분할"></button>
+    <button id="show-changes" class="icon-button" type="button" aria-controls="results-panel"></button>
   </div>
-</div>
+</header>
 <div id="new-tab-menu" popover="auto" role="dialog" aria-label="새 탭">
-  <input id="new-tab-search" type="search" aria-label="새 탭 동작 검색" placeholder="터미널, Markdown, 에이전트 검색…">
+  <input id="new-tab-search" type="search" aria-label="새 탭 동작 검색" placeholder="셸, 에이전트, Markdown 검색…">
   <div class="tab-menu-group" id="agent-launch-menu" aria-label="에이전트">
-    <div class="menu-agent-row">
-      <button type="button" id="menu-codex"><span class="agent-mark" data-provider="codex" data-icon="openai-logo" aria-hidden="true"></span><span>Codex</span> <span class="menu-arrow"></span></button>
-      <button type="button" id="menu-codex-alt" class="menu-alt"></button>
-    </div>
-    <div class="menu-agent-row">
-      <button type="button" id="menu-claude"><span class="agent-mark" data-provider="claude" data-icon="claude-logo" aria-hidden="true"></span><span>Claude Code</span> <span class="menu-arrow"></span></button>
-      <button type="button" id="menu-claude-alt" class="menu-alt"></button>
-    </div>
-    <div class="menu-agent-row">
-      <button type="button" id="menu-agy" title="Google Antigravity CLI(agy)를 터미널에서 실행합니다"><span class="agent-mark" data-provider="agy" data-icon="sparkles" aria-hidden="true"></span><span>Antigravity</span> <span class="menu-arrow">터미널</span></button>
-    </div>
+    <button type="button" id="menu-codex"><span class="agent-mark" data-provider="codex" data-icon="openai-logo" aria-hidden="true"></span><span>Codex</span></button>
+    <button type="button" id="menu-claude"><span class="agent-mark" data-provider="claude" data-icon="claude-logo" aria-hidden="true"></span><span>Claude Code</span></button>
+    <button type="button" id="menu-agy"><span class="agent-mark" data-provider="agy" data-icon="sparkles" aria-hidden="true"></span><span>Antigravity</span></button>
+  </div>
+  <div class="tab-menu-group" id="shell-launch-menu" aria-label="셸">
+    <button type="button" id="menu-shell"><span aria-hidden="true" data-icon="terminal"></span><span>Windows PowerShell 5.1</span> <kbd>Ctrl+T</kbd></button>
   </div>
   <div class="tab-menu-group">
-    <button type="button" id="menu-shell"><span aria-hidden="true" data-icon="terminal"></span><span>Windows PowerShell 5.1</span> <kbd>Ctrl+T</kbd></button>
     <button type="button" id="menu-note"><span class="note-icon" aria-hidden="true"></span><span>새 Markdown 노트</span></button>
     <button type="button" id="menu-preview"><span class="preview-icon" aria-hidden="true"></span><span>웹 미리보기</span></button>
     <button type="button" id="menu-planner"><span aria-hidden="true" data-icon="list"></span><span>플래너 메모</span></button>
@@ -90,111 +85,50 @@
 </div>
 <aside id="workspaces-panel" aria-label="작업공간">
   <div class="project-search" data-sidebar-content>
-    <span aria-hidden="true" data-icon="search"></span><input id="project-search" type="search" placeholder="검색" aria-label="프로젝트와 작업 검색">
+    <span aria-hidden="true" data-icon="search"></span><input id="project-search" type="search" placeholder="프로젝트·작업 필터" aria-label="프로젝트와 작업 필터">
   </div>
   <nav class="sidebar-nav" data-sidebar-content aria-label="바로가기">
-    <button type="button" id="nav-new-task"><span aria-hidden="true" data-icon="sparkles"></span><span>새 에이전트 작업</span><kbd>Ctrl+N</kbd></button>
-    <button type="button" id="show-agents"><span aria-hidden="true" data-icon="agents"></span><span>에이전트 현황</span></button>
-    <button type="button" id="nav-floating-terminal" aria-controls="floating-terminal" aria-expanded="false"><span aria-hidden="true" data-icon="terminal"></span><span>플로팅 터미널</span><kbd>Ctrl+Alt+A</kbd></button>
+    <button type="button" id="nav-new-task"><span aria-hidden="true" data-icon="sparkles"></span><span>새 작업 세션</span><kbd>Ctrl+N</kbd></button>
+    <button type="button" id="show-agents"><span aria-hidden="true" data-icon="agents"></span><span>세션 현황</span></button>
+    <button type="button" id="nav-floating-terminal" aria-controls="floating-terminal" aria-expanded="false"><span aria-hidden="true" data-icon="terminal"></span><span>스크래치 터미널</span><kbd>Ctrl+`</kbd></button>
+    <button type="button" id="nav-knowledge-search"><span aria-hidden="true" data-icon="search"></span><span>명령어·출력 검색</span><kbd>Ctrl+Shift+K</kbd></button>
+    <button type="button" id="nav-observability"><span aria-hidden="true" data-icon="resource"></span><span>비용·포트 현황</span></button>
   </nav>
-  <header class="sidebar-heading">
-    <button id="toggle-workspaces-panel" class="sidebar-toggle" type="button" aria-controls="workspaces" aria-expanded="true" aria-label="작업공간 접기" title="작업공간 접기">
-      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <rect x="2.5" y="3.5" width="15" height="13" rx="2"></rect>
-        <path d="M7.5 4v12"></path>
-        <path class="sidebar-chevron" d="m14 7.5-2.5 2.5 2.5 2.5"></path>
-      </svg>
-    </button>
-    <strong data-sidebar-content>프로젝트</strong>
-    <button id="add-workspace" class="icon-button" data-sidebar-content type="button" title="프로젝트 폴더 추가" aria-label="프로젝트 폴더 추가" data-icon="folder-plus"></button>
-    <button id="nav-new-task-plus" class="icon-button" data-sidebar-content type="button" title="새 에이전트 작업 (Ctrl+N)" aria-label="새 에이전트 작업" data-icon="plus"></button>
+  <header class="sidebar-heading" data-sidebar-content>
+    <strong>프로젝트</strong>
+    <button id="add-workspace" class="icon-button" type="button" title="프로젝트 폴더 추가" aria-label="프로젝트 폴더 추가" data-icon="folder-plus"></button>
+    <button id="nav-new-task-plus" class="icon-button" type="button" title="새 작업 세션 (Ctrl+N)" aria-label="새 작업 세션" data-icon="plus"></button>
   </header>
   <div id="task-list" data-sidebar-content></div>
   <footer class="sidebar-footer" data-sidebar-content>
-    <button id="open-chat-settings" class="icon-button" type="button" title="설정" aria-label="설정" aria-haspopup="dialog"></button>
+    <button id="open-app-settings" class="icon-button" type="button" title="설정 (Ctrl+,)" aria-label="설정" aria-haspopup="dialog"></button>
     <button id="open-command-palette" class="icon-button" type="button" title="명령 팔레트 (Ctrl+Shift+P)" aria-label="명령 팔레트" aria-haspopup="dialog"></button>
   </footer>
 </aside>
-<main aria-label="작업공간">
-  <header class="workbench-bar">
-    <div class="workbench-title"><strong id="task-title">에이전트 작업공간</strong><span id="task-folder"></span></div>
-  </header>
+<main aria-label="작업 영역">
   <div id="panel-tree">
-  <section class="workspace-panel" id="main-chat-panel">
-  <header class="workspace-panel-bar" draggable="true"><strong id="main-panel-label">대화</strong><span id="main-panel-folder" class="panel-folder"></span><span id="task-branch" class="task-chip" hidden></span><button type="button" id="task-compare-open" class="task-chip task-pr" hidden>결과 비교</button><button type="button" id="task-pr" class="task-chip task-pr" hidden></button><span class="panel-bar-spacer"></span><button type="button" id="task-shell" class="icon-button" data-icon="terminal" title="이 작업 폴더에 PowerShell 열기" aria-label="이 작업 폴더에 PowerShell 열기" hidden></button><div id="task-view-switch" class="segmented" role="group" aria-label="작업 보기" hidden><button type="button" id="view-chat" aria-pressed="true">채팅</button><button type="button" id="view-terminal" aria-pressed="false">터미널</button></div><button type="button" class="icon-button panel-menu-button" aria-label="대화 패널 분할"></button></header>
-  <section id="conversation" aria-label="에이전트 대화">
-    <div id="chat-feed"></div>
-    <details id="chat-plan" class="chat-plan" hidden><summary></summary><ol></ol></details>
-    <div id="approval-list"></div>
-    <form id="composer" hidden>
-      <div id="pr-feedback-banner" hidden>
-        <span id="pr-feedback-text" role="status"></span>
-        <div class="actions">
-          <button type="button" id="pr-feedback-send">에이전트에게 보내기</button>
-          <button type="button" id="pr-feedback-open">PR 열기</button>
-          <button type="button" id="pr-feedback-dismiss">닫기</button>
-        </div>
-      </div>
-      <div id="claude-login-banner" hidden>
-        <span id="claude-login-status" role="status">Claude Code에 로그인해야 합니다.</span>
-        <div class="actions">
-          <button type="button" id="claude-login">Claude 로그인</button>
-          <button type="button" id="claude-login-check">상태 확인</button>
-        </div>
-      </div>
-      <div class="composer-surface">
-      <div id="chat-queue" class="chat-queue" aria-label="보낼 차례를 기다리는 메시지" hidden></div>
-      <div id="composer-attachments" class="composer-attachments" aria-label="첨부한 이미지" hidden></div>
-      <textarea id="chat-input" rows="2" aria-label="Codex에 보낼 요청" placeholder="Codex에 작업을 요청하세요"></textarea>
-      <div id="chat-suggest" class="chat-suggest" role="listbox" aria-label="자동 완성" hidden></div>
-      <details id="chat-markdown"><summary>Markdown 미리보기</summary><div id="chat-preview" class="chat-message"></div></details>
-      <div class="composer-actions">
-        <select id="chat-model" class="chat-picker" aria-label="모델" title="모델" hidden></select>
-        <span id="chat-effort-control" class="chat-effort-control" hidden>
-          <span id="chat-effort-label" aria-hidden="true"></span>
-          <input id="chat-effort" type="range" min="0" step="1" aria-label="추론 수준">
-        </span>
-        <div id="composer-note" role="status"></div>
-        <button type="button" id="handoff-chat" title="다른 에이전트에 작업 이어받기">이어받기</button>
-        <button type="button" id="reconnect-chat" hidden>다시 연결</button>
-        <button type="button" id="stop-chat" hidden><span aria-hidden="true" data-icon="stop"></span>중단</button><button type="button" id="disconnect-chat" title="세션 연결 종료" hidden>연결 종료</button>
-        <button type="submit" id="send-chat" aria-label="보내기" title="보내기" disabled></button>
-      </div>
-      </div>
-      <div id="composer-context" class="composer-context" aria-label="작업 정보"></div>
-    </form>
-  </section>
-  </section>
+    <section class="workspace-panel" id="primary-workspace-panel"></section>
   </div>
   <div id="panel-parking" hidden></div>
-  <section id="floating-terminal" aria-label="플로팅 터미널" hidden></section>
+  <section id="floating-terminal" aria-label="스크래치 터미널" hidden></section>
   <section id="terminal-drawer" aria-label="터미널" hidden>
   <header>
-    <div class="terminal-panel-views"><strong>터미널</strong><button id="show-terminal-results" type="button">명령 결과</button></div>
-    <div class="actions">
-      <button id="open-terminal" class="icon-button" aria-label="터미널 열기" title="터미널 열기"></button>
-      <button id="split-terminal-right" type="button" class="icon-button" title="오른쪽에 PowerShell 분할" aria-label="오른쪽에 PowerShell 분할" disabled></button>
-      <button id="split-terminal-down" type="button" class="icon-button" title="아래에 PowerShell 분할" aria-label="아래에 PowerShell 분할" disabled></button>
-      <button id="rename" class="icon-button" aria-label="탭 이름 변경" title="탭 이름 변경" disabled></button>
-      <button id="close" class="icon-button" aria-label="터미널 탭 닫기" title="터미널 탭 닫기" disabled></button>
-      <button id="expand-terminal" class="icon-button" title="탭으로 열기(최대화)" aria-label="탭으로 열기(최대화)" aria-pressed="false"></button>
-      <button id="minimize-terminal" class="icon-button" title="터미널 접기" aria-label="터미널 접기"></button>
-    </div>
+    <strong class="scratch-title">스크래치</strong>
+    <nav id="scratch-tabs" class="scratch-tabs" role="tablist" aria-label="스크래치 셸"></nav>
+    <button id="open-terminal" class="icon-button" aria-label="새 셸 (오른쪽 단추: 도구·위치 선택)" title="새 셸 (오른쪽 단추: 도구·위치 선택)"></button>
+    <span class="scratch-spacer"></span>
+    <span id="dock-pane-actions"></span>
+    <button id="expand-terminal" class="icon-button" title="작업 영역의 탭으로 옮기기" aria-label="작업 영역의 탭으로 옮기기"></button>
+    <button id="minimize-terminal" class="icon-button" title="닫기 (Ctrl+`)" aria-label="스크래치 터미널 닫기"></button>
   </header>
-  <div class="terminal-layout-bar" aria-label="터미널 분할과 활성 패널">
-    <strong id="tab-title">터미널</strong>
-    <span id="terminal-layout-summary">터미널 패널</span>
-  </div>
   <div class="terminal-content">
   <div id="terminals"><div id="empty-terminal"><div class="terminal-start">
-    <p class="terminal-start-title">플로팅 터미널 · 작업과 무관한 셸</p>
+    <p class="terminal-start-title">스크래치 터미널 · 작업과 무관한 셸</p>
     <button id="open-workspace-shell" type="button"><span aria-hidden="true" data-icon="terminal"></span>새 터미널 <kbd>Ctrl+Shift+`</kbd></button>
     <button id="floating-new-note" type="button"><span aria-hidden="true" data-icon="note"></span>새 Markdown 노트</button>
     <button id="floating-open-note" type="button"><span aria-hidden="true" data-icon="folder-open"></span>Markdown 노트 열기</button>
     <button id="floating-preview" type="button"><span aria-hidden="true" data-icon="web"></span>웹 미리보기</button>
-    <button id="terminal-minimize-empty" type="button"><span aria-hidden="true" data-icon="minus"></span>닫기 <kbd>Ctrl+Alt+A</kbd></button>
   </div></div></div>
-    <nav id="workspaces" aria-label="터미널 세션"></nav>
   </div>
   <div id="status" role="status"></div>
 </section>
@@ -211,24 +145,17 @@
   </nav>  <header class="sidebar-heading">
     <strong id="review-title" data-sidebar-content>변경사항</strong>
     <button id="select-all" data-sidebar-content type="button" disabled>전체 선택</button>
-    <button id="toggle-results-panel" class="sidebar-toggle" type="button" aria-controls="commands results-actions" aria-expanded="true" aria-label="결과 접기" title="결과 접기">
-      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <rect x="2.5" y="3.5" width="15" height="13" rx="2"></rect>
-        <path d="M7.5 4v12"></path>
-        <path class="sidebar-chevron" d="m14 7.5-2.5 2.5 2.5 2.5"></path>
-      </svg>
-    </button>
   </header>
 
   <section id="changes-view" data-sidebar-content>
-    <div class="changes-toolbar"><span id="git-branch"></span><button id="refresh-git" class="icon-button" title="새로 고침" aria-label="새로 고침"></button></div>
+    <div class="changes-toolbar"><span id="git-branch"></span><button id="refresh-git" class="icon-button" title="새로고침" aria-label="새로고침"></button></div>
     <div id="changes-list"></div>
     <details id="review-notes" hidden open>
       <summary><span id="review-notes-count"></span></summary>
       <div id="review-notes-list"></div>
       <div class="review-notes-actions">
         <span id="review-notes-target"></span>
-        <span><button type="button" id="send-review-notes" class="primary">모두 보내기</button><button type="button" id="publish-review-notes" title="현재 브랜치의 GitHub PR에 줄 코멘트로 올립니다">PR에 올리기</button><button type="button" id="clear-review-notes">모두 지우기</button></span>
+        <span><button type="button" id="send-review-notes" class="primary" title="리뷰 노트를 활성 터미널(에이전트)에 붙여 넣습니다">터미널에 붙여넣기</button><button type="button" id="publish-review-notes" title="현재 브랜치의 GitHub PR에 줄 코멘트로 올립니다">PR에 올리기</button><button type="button" id="clear-review-notes">모두 지우기</button></span>
       </div>
     </details>
     <form id="commit-box" hidden aria-label="커밋과 푸시">
@@ -249,14 +176,14 @@
       <p id="commit-status" role="status"></p>
     </form>
     <div id="patch-review" hidden>
-      <div class="changes-toolbar"><span id="patch-title"></span><button id="reload-patch" type="button" hidden>파일이 변경됨 · 새 diff 보기</button><button id="expand-diff" class="icon-button" title="diff 넓게 보기" aria-label="diff 넓게 보기" aria-pressed="false"></button></div>
+      <div class="changes-toolbar"><span id="patch-title"></span><button id="reload-patch" type="button" hidden>파일이 변경됨 · 새 diff 보기</button><button id="expand-diff" class="icon-button" title="편집 영역의 diff 탭으로 크게 보기" aria-label="편집 영역의 diff 탭으로 크게 보기"></button></div>
       <div class="patch-body">
         <div id="patch-lines" aria-label="diff 줄 선택 (Shift+클릭으로 범위 선택)"></div>
-        <div id="patch-float" class="patch-float" role="toolbar" aria-label="선택한 줄" hidden><span id="patch-float-count"></span><button id="patch-float-attach" type="button">대화에 첨부</button><button id="patch-float-note" type="button">노트</button><button id="patch-float-clear" type="button" class="ghost">해제</button></div>
+        <div id="patch-float" class="patch-float" role="toolbar" aria-label="선택한 줄" hidden><span id="patch-float-count"></span><button id="patch-float-attach" type="button" title="선택한 줄을 활성 터미널에 붙여 넣습니다">터미널에</button><button id="patch-float-note" type="button">노트</button><button id="patch-float-clear" type="button" class="ghost">해제</button></div>
       </div>
       <div id="line-attribution" role="status"></div>
       <details id="file-history"><summary>파일 커밋 이력</summary><div id="file-commits"></div></details>
-      <footer><button id="add-review-note" disabled title="선택한 줄에 리뷰 노트를 답니다">노트 추가</button><button id="attach-diff" disabled>대화에 첨부</button></footer>
+      <footer><button id="add-review-note" disabled title="선택한 줄에 리뷰 노트를 답니다">노트 추가</button><button id="attach-diff" disabled title="선택한 줄을 경로:줄 참조와 함께 활성 터미널에 붙여 넣습니다">터미널에 붙여넣기</button></footer>
     </div>
   </section>
   <section id="planner-view" data-sidebar-content aria-label="작업별 플래너 메모">
@@ -295,27 +222,27 @@
   <footer id="results-actions" data-sidebar-content hidden>
     <span id="selected-count"></span>
     <div class="actions"><button id="copy" disabled>복사</button><button id="save" class="icon-button" aria-label="TXT로 저장" title="TXT로 저장" disabled></button></div>
-    <button id="attach-terminal-results" type="button" disabled>대화에 첨부</button>
+    <button id="attach-terminal-results" type="button" disabled title="선택한 결과를 활성 터미널에 붙여 넣습니다">터미널에 붙여넣기</button>
     <span id="results-feedback" role="status"></span>
   </footer>
 </aside>
 <footer id="agent-usage" aria-label="사용량 및 시스템 상태">
-  <span class="usage-caption">남음</span>
-  <button type="button" class="usage-segment" aria-label="Claude 사용량 상세" aria-haspopup="dialog"><span class="agent-mark" data-provider="claude" data-icon="claude-logo" aria-hidden="true"></span><span class="usage-label">Claude</span><meter id="claude-meter" aria-label="Claude 남은 한도" min="0" max="100" low="15" high="40" optimum="100" hidden></meter><span id="claude-usage" title="Claude 한도는 Claude에 요청을 보내면 표시됩니다">–</span></button>
-  <button type="button" class="usage-segment" aria-label="Codex 사용량 상세" aria-haspopup="dialog"><span class="agent-mark" data-provider="codex" data-icon="openai-logo" aria-hidden="true"></span><span class="usage-label">Codex</span><meter id="codex-meter" aria-label="Codex 남은 한도" min="0" max="100" low="15" high="40" optimum="100" hidden></meter><span id="codex-usage" title="새로 고침을 누르면 Codex 한도를 조회합니다">–</span></button>
-  
+  <span class="usage-caption">사용량</span>
+  <button type="button" class="usage-segment" data-statusbar-widget="claude" aria-label="Claude 사용량 상세" aria-haspopup="dialog"><span class="agent-mark" data-provider="claude" data-icon="claude-logo" aria-hidden="true"></span><span class="usage-label">Claude</span><span id="claude-usage" title="Claude Code 오늘 사용량">–</span></button>
+  <button type="button" class="usage-segment" data-statusbar-widget="codex" aria-label="Codex 사용량 상세" aria-haspopup="dialog"><span class="agent-mark" data-provider="codex" data-icon="openai-logo" aria-hidden="true"></span><span class="usage-label">Codex</span><meter id="codex-meter" aria-label="Codex 남은 한도" min="0" max="100" low="15" high="40" optimum="100" hidden></meter><span id="codex-usage" title="새로고침을 누르면 Codex 한도를 조회합니다">–</span></button>
+  <span class="usage-actions" data-statusbar-widget="usage-actions">
   <button id="refresh-codex-usage" type="button" class="icon-button" title="Codex 사용량 조회" aria-label="Codex 사용량 조회"></button>
   <button id="open-agent-usage" type="button" class="icon-button" title="에이전트 사용량 상세" aria-label="에이전트 사용량 상세" aria-haspopup="dialog" data-icon="resource"></button>
+  </span>
   <div class="system-segments">
-    <button id="sleep-button" type="button" popovertarget="sleep-menu"><span id="sleep-icon"></span><span id="sleep-label">절전 허용</span></button>
-    <button id="resource-button" type="button" popovertarget="resource-menu"><span id="resource-icon"></span><span>리소스</span></button>
+    <button id="sleep-button" data-statusbar-widget="sleep" type="button" popovertarget="sleep-menu"><span id="sleep-icon"></span><span id="sleep-label">절전 허용</span></button>
+    <button id="resource-button" data-statusbar-widget="resource" type="button" popovertarget="resource-menu"><span id="resource-icon"></span><span>리소스</span></button>
   </div>
 </footer>
 <dialog id="agent-usage-dialog" aria-labelledby="agent-usage-title">
   <header><strong id="agent-usage-title">에이전트 사용량</strong><form method="dialog"><button>닫기</button></form></header>
   <section><h3>Codex</h3><p id="codex-usage-detail" role="status"></p><button id="refresh-usage-detail" type="button">Codex 한도 새로고침</button></section>
-  <section><h3>Claude Code</h3><p id="claude-usage-detail" role="status"></p></section>
-  <section><h3>이 PC에서 관측한 사용량</h3><label for="usage-period">기간</label> <select id="usage-period"><option value="7">최근 7일</option><option value="30">최근 30일</option></select><p id="usage-totals" role="status"></p></section>
+  <section><h3>Claude Code</h3><p id="claude-usage-detail" role="status"></p><small>이 PC에서 Claude Code CLI가 남긴 대화 기록(~/.claude/projects)을 모은 값입니다. 예상 비용은 공개 단가로 어림한 값으로, 구독 요금제의 실제 청구와 다릅니다.</small></section>
 </dialog>
 
 <dialog id="workbench-tools-dialog" aria-labelledby="workbench-tools-title">
@@ -329,77 +256,44 @@
   <button type="button" data-sleep="off">꺼짐</button>
 </div>
 <div id="resource-menu" popover="auto" class="status-menu">
-  <div class="resource-header"><strong>리소스 관리자</strong><button id="refresh-resources" type="button">새로 고침</button></div>
+  <div class="resource-header"><strong>리소스 관리자</strong><button id="refresh-resources" type="button">새로고침</button></div>
   <div id="resource-summary" role="status"></div>
   <table><thead><tr><th>이름</th><th title="프로세스 전용으로 커밋된 메모리(Private Bytes)">메모리</th></tr></thead><tbody id="resource-rows"></tbody></table>
 </div>
-<dialog id="chat-settings" aria-labelledby="chat-settings-title">
+<dialog id="app-settings" aria-labelledby="app-settings-title">
   <form method="dialog">
-    <h2 id="chat-settings-title">채팅 UI</h2>
-    <fieldset id="chat-launch-modes" class="chat-settings-group">
-      <legend>에이전트별 기본 실행 모드</legend>
-      <p>새 탭 메뉴에서 에이전트를 고르면 이 모드로 엽니다. 채팅은 대화 화면을, 터미널은 PowerShell 5.1에서 <code>codex</code>·<code>claude</code> TUI를 바로 실행합니다.</p>
-      <div class="chat-setting-row" role="group" aria-labelledby="chat-settings-codex">
-        <strong id="chat-settings-codex">Codex</strong>
-        <div class="chat-mode-options">
-          <label><input type="radio" name="codex-mode" value="chat"><span>채팅</span></label>
-          <label><input type="radio" name="codex-mode" value="cli"><span>터미널</span></label>
-        </div>
-      </div>
-      <div class="chat-setting-row" role="group" aria-labelledby="chat-settings-claude">
-        <strong id="chat-settings-claude">Claude Code</strong>
-        <div class="chat-mode-options">
-          <label><input type="radio" name="claude-mode" value="chat"><span>채팅</span></label>
-          <label><input type="radio" name="claude-mode" value="cli"><span>터미널</span></label>
+    <h2 id="app-settings-title">설정</h2>
+    <fieldset class="app-settings-group" id="appearance-settings">
+      <legend>모양</legend>
+      <div class="app-setting-row" role="group" aria-labelledby="theme-setting-label">
+        <span><strong id="theme-setting-label">테마</strong><small>어둡게, 밝게, 또는 Windows 시스템 테마를 따릅니다. 열린 터미널도 바로 바뀝니다.</small></span>
+        <div class="segmented" id="theme-setting">
+          <button type="button" data-theme-choice="dark">어둡게</button>
+          <button type="button" data-theme-choice="light">밝게</button>
+          <button type="button" data-theme-choice="system">시스템</button>
         </div>
       </div>
     </fieldset>
-    <fieldset class="chat-settings-group">
-      <legend>승인</legend>
-      <div class="chat-setting-row">
-        <span><strong>승인 규칙</strong><small>자주 쓰는 명령은 묻지 않고 허용하고, 위험한 명령은 항상 거절합니다. 승인 카드에서는 Y·A·N으로 답합니다.</small></span>
-        <button type="button" id="open-approval-rules">규칙 관리…</button>
-      </div>
-    </fieldset>
-    <fieldset class="chat-settings-group">
+    <fieldset class="app-settings-group">
       <legend>알림과 PR</legend>
-      <label class="chat-setting-row">
-        <span><strong>Windows 알림</strong><small>창을 보고 있지 않을 때 작업 완료·실패, 승인 요청, PR 피드백을 알립니다.</small></span>
+      <label class="app-setting-row">
+        <span><strong>Windows 알림</strong><small>창을 보고 있지 않을 때 에이전트 작업 완료·입력 대기, PR 피드백을 알립니다.</small></span>
         <input name="notifications" type="checkbox" role="switch">
       </label>
-      <label class="chat-setting-row">
+      <label class="app-setting-row">
         <span><strong>자동 업데이트</strong><small>설치한 앱에서 새 버전을 확인해 받아 두고, 다시 시작할 때 설치합니다.</small></span>
         <input name="auto-update" type="checkbox" role="switch">
       </label>
-      <label class="chat-setting-row">
-        <span><strong>창을 닫으면 트레이로</strong><small>창을 닫아도 에이전트 작업을 계속하고, 트레이 아이콘에서 다시 열거나 종료합니다.</small></span>
+      <label class="app-setting-row">
+        <span><strong>창을 닫으면 트레이로</strong><small>창을 닫아도 터미널과 에이전트를 계속 실행하고, 트레이 아이콘에서 다시 열거나 종료합니다.</small></span>
         <input name="close-to-tray" type="checkbox" role="switch">
       </label>
-      <label class="chat-setting-row">
-        <span><strong>PR 피드백 확인</strong><small>열린 작업 브랜치의 PR을 90초마다 확인해 실패한 체크와 새 리뷰를 보여 줍니다.</small></span>
+      <label class="app-setting-row">
+        <span><strong>PR 피드백 확인</strong><small>열린 작업 브랜치의 PR을 90초마다 확인해 실패한 체크와 새 리뷰를 알려 줍니다.</small></span>
         <input name="watch-pull-requests" type="checkbox" role="switch">
       </label>
     </fieldset>
-    <fieldset class="chat-settings-group">
-      <legend>모양</legend>
-      <label class="chat-setting-row">
-        <span><strong>터미널 모양에 맞추기</strong><small>채팅에 터미널의 글꼴과 색상을 사용합니다.</small></span>
-        <input name="match-terminal" type="checkbox" role="switch">
-      </label>
-      <label class="chat-setting-row">
-        <span><strong>채팅 대비</strong><small>채팅 본문과 입력 글자의 밝기를 조절합니다.</small></span>
-        <input name="chat-contrast" type="range" min="70" max="130" value="100">
-        <output id="chat-contrast-value"></output>
-      </label>
-    </fieldset>
     <div class="actions"><button type="submit" class="primary" autofocus>완료</button></div>
-  </form>
-</dialog>
-<dialog id="rename-dialog">
-  <form method="dialog">
-    <label for="new-name">탭 이름</label>
-    <input id="new-name" required autofocus pattern=".*\S.*" maxlength="60">
-    <div class="actions"><button id="cancel-rename" type="button" class="ghost">취소</button><button type="submit" value="ok">저장</button></div>
   </form>
 </dialog>
 
@@ -417,17 +311,18 @@
     <strong>터미널 열기</strong>
     <label for="launch-kind">실행할 도구</label>
     <select id="launch-kind" autofocus>
-      <option value="shell">PowerShell 5.1</option>
+      <option value="shell">Windows PowerShell 5.1</option>
       <option value="codex">Codex CLI</option>
       <option value="claude">Claude Code</option>
+      <option value="agy">Antigravity CLI</option>
     </select>
     <div id="launcher-info" role="status"></div><div class="actions"><button type="button" id="retry-launcher" hidden>다시 확인</button><button type="button" id="browse-launcher" hidden>실행 파일 선택</button><a id="launcher-help" href="https://code.claude.com/docs/en/setup" hidden>설치 안내</a></div><label for="launch-position">위치</label>
     <select id="launch-position">
-      <option value="right" id="launch-right">오른쪽으로 분할</option>
-      <option value="left" id="launch-left">왼쪽으로 분할</option>
-      <option value="up" id="launch-up">위로 분할</option>
-      <option value="down" id="launch-down">아래로 분할</option>
-      <option value="tab">새 탭</option>
+      <option value="tab">현재 패널의 새 탭</option>
+      <option value="right">오른쪽으로 분할</option>
+      <option value="down">아래로 분할</option>
+      <option value="left">왼쪽으로 분할</option>
+      <option value="up">위로 분할</option>
     </select>
     <div class="launch-directory">
       <span id="launch-cwd"></span>
@@ -446,9 +341,9 @@
 </dialog>
 <dialog id="task-dialog">
   <form aria-labelledby="task-dialog-title">
-    <h2 id="task-dialog-title">새 작업</h2>
-    <label for="task-prompt" class="sr-only">첫 요청</label>
-    <textarea id="task-prompt" rows="3" maxlength="12000" placeholder="무엇을 맡길까요? Enter로 시작, Shift+Enter로 줄바꿈" autofocus></textarea>
+    <h2 id="task-dialog-title">새 작업 세션</h2>
+    <label for="task-prompt" class="sr-only">첫 요청(선택)</label>
+    <textarea id="task-prompt" rows="3" maxlength="12000" placeholder="첫 요청(선택) · 적으면 에이전트가 준비되는 대로 터미널에 넣습니다. Enter로 시작, Shift+Enter 줄바꿈" autofocus></textarea>
     <fieldset class="agent-choices">
       <legend>에이전트</legend>
       <label class="agent-choice">
@@ -466,8 +361,13 @@
         <span class="agent-avatar" data-provider="agy" data-icon="sparkles" aria-hidden="true"></span>
         <span>Antigravity</span>
       </label>
+      <label class="agent-choice">
+        <input type="radio" name="task-provider" value="shell">
+        <span class="agent-avatar" data-provider="shell" data-icon="terminal" aria-hidden="true"></span>
+        <span>셸만</span>
+      </label>
     </fieldset>
-    <label for="task-name">작업 이름 <small class="task-name-hint">비워 두면 요청에서 만듭니다</small></label>
+    <label for="task-name">작업 이름 <small class="task-name-hint">비워 두면 첫 요청에서 만듭니다</small></label>
     <input id="task-name" maxlength="80" placeholder="예: 로그인 오류 수정">
     <div class="launch-directory task-directory"><span id="task-cwd"></span><button type="button" id="choose-task-cwd">폴더 선택</button></div>
     <label class="task-worktree"><input type="checkbox" id="task-worktree" checked><span>새 브랜치와 worktree에서 작업</span></label>
@@ -518,7 +418,8 @@
     <p id="handoff-context"></p>
     <label class="handoff-target-row"><span>대상 에이전트</span><select id="handoff-provider" aria-label="이어받을 에이전트"></select></label>
     <textarea id="handoff-text" rows="14" aria-label="대상 에이전트에 전달할 내용" required></textarea>
-    <div class="actions"><button value="cancel" class="ghost" formnovalidate>취소</button><button id="handoff-disarm" value="disarm" formnovalidate hidden>예약 취소</button><button id="handoff-prepare" value="prepare" class="primary">새 채팅에 넣기</button><button id="handoff-schedule" value="schedule" class="primary" hidden>성공하면 자동 전송</button></div>
+    <small class="dialog-hint">새 터미널에서 대상 에이전트가 준비되면 이 내용을 첫 요청으로 붙여 넣습니다. 보내기 전에 터미널에서 고칠 수 있습니다.</small>
+    <div class="actions"><button value="cancel" class="ghost" formnovalidate>취소</button><button id="handoff-prepare" value="prepare" class="primary">새 작업 세션으로 넘기기</button></div>
   </form>
 </dialog>
 <dialog id="worktree-close-dialog" aria-labelledby="worktree-close-title">

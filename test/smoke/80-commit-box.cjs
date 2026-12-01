@@ -7,7 +7,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, fixtures })
   const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();
   fs.writeFileSync(path.join(repo, 'commit-smoke.txt'), 'commit box\n');
   const id = JSON.stringify(fixtures[1].id);
-  await evaluate('(() => { const task = tasks.find(item => item.id === ' + id + '); const tab = splitChats.get(task.id); '
+  await evaluate('(() => { const task = tasks.find(item => item.id === ' + id + '); const tab = sessionTabs.get(task.id); '
     + 'activateWorkAreaTab(tab, false); focusWorkspacePanel(tab.workArea.panel); openReview("changes"); return true; })()');
   await waitFor(() => evaluate('reviewCwd() === ' + JSON.stringify(repo) + ' && !byId("commit-box").hidden'
     + ' && !!byId("changes-list").querySelector(".change-file[data-file=\\"commit-smoke.txt\\"]")'), 'commit box for the repo');

@@ -1,40 +1,25 @@
-// 에이전트 설정 허브(renderer/views/settings-hub.mjs):
-// 기존 #chat-settings 대화상자의 모든 DOM ID와 폼 동작을 유지한 채,
-// 왼쪽 탭 레일(일반 · 에이전트·CLI · 지침·규칙 · MCP · 승인·보안 · 알림·업데이트 · 단축키)로 확장한다.
+// 설정 허브(renderer/views/settings-hub.mjs): #app-settings 대화상자를 7개 탭으로 나눈다.
+//   외관 & 테마 · 터미널 · 셸 & 에이전트 프로필 · 작업공간 & Worktree · 지침 & MCP · 알림 & 업데이트 · 단축키 & 상태바
+// 터미널 설정은 renderer/core/terminal-config.mjs, 프로필은 renderer/core/profiles.mjs, 단축키는 keybindings.js가 저장한다.
+// 바꾸면 바로 반영되고(열린 터미널 포함), 따로 저장 단추가 없다.
+import { schemes, colorKeys, ansiKeys, schemeTheme } from '../core/terminal-schemes.mjs';
 
 const TABS = [
-  { id: 'general', label: '일반' },
-  { id: 'agents', label: '에이전트·CLI' },
-  { id: 'instructions', label: '지침·규칙' },
-  { id: 'mcp', label: 'MCP' },
-  { id: 'security', label: '승인·보안' },
-  { id: 'notifications', label: '알림·업데이트' },
-  { id: 'shortcuts', label: '단축키' }
+  { id: 'appearance', label: '외관 & 테마' },
+  { id: 'terminal', label: '터미널' },
+  { id: 'profiles', label: '셸 & 에이전트 프로필' },
+  { id: 'workspace', label: '작업공간 & Worktree' },
+  { id: 'instructions', label: '지침 & MCP' },
+  { id: 'notifications', label: '알림 & 업데이트' },
+  { id: 'shortcuts', label: '단축키 & 상태바' }
 ];
 
-const SHORTCUT_ROWS = [
-  ['Ctrl+N', '새 에이전트 작업'],
-  ['Ctrl+T', '새 터미널 탭'],
-  ['Ctrl+Shift+P / F1', '명령 팔레트'],
-  ['Ctrl+K', '작업 빠르게 전환'],
-  ['Ctrl+P', '파일 빠르게 열기'],
-  ['Ctrl+Shift+F', '작업 폴더 내용 검색'],
-  ['Ctrl+Shift+Y', '응답 대기 중인 작업으로 이동'],
-  ['Y / A / N', '승인 카드 허용 · 세션 허용 · 거절'],
-  ['Ctrl+Alt+A / Ctrl+`', '플로팅 터미널 열기·접기'],
-  ['Ctrl+Shift+`', '플로팅 터미널에 새 셸'],
-  ['Ctrl+B / Ctrl+L', '프로젝트 · 작업 검토 사이드바 접기·펼치기'],
-  ['Ctrl+Tab / Ctrl+1~9', '열린 작업 탭 전환'],
-  ['Ctrl+Shift+M / E', '모델 · 추론 수준 선택'],
-  ['Ctrl+↑ / ↓', '터미널 이전·다음 명령으로 이동']
-];
-
-const dialog = byId('chat-settings');
+const dialog = byId('app-settings');
 const form = dialog?.querySelector('form');
 
-let activeTab = 'general';
-let navButtons = new Map();
-let panes = new Map();
+let activeTab = 'appearance';
+const navButtons = new Map();
+const panes = new Map();
 let instructionsState = { cwd: null, items: [], selectedPath: null, original: '', loading: false };
 let mcpState = { cwd: null, servers: [], sources: [], loading: false };
 
@@ -52,57 +37,82 @@ function activeWorkspaceCwd() {
     || '';
 }
 
-function buildAgentsExtra() {
+function section(id, title, description, ...actions) {
+  const pane = el('section', 'settings-hub-pane');
+  pane.dataset.settingsPane = id;
+  const header = el('div', 'settings-hub-section-head');
+  const titleWrap = el('div');
+  titleWrap.append(el('h3', '', title));
+  if (description) titleWrap.append(el('p', 'settings-hub-muted', description));
+  header.append(titleWrap, ...actions);
+  pane.append(header);
+  return pane;
+}
+
+function card(title, ...children) {
   const box = el('div', 'settings-hub-card');
-  const head = el('div', 'settings-hub-card-head');
-  head.append(el('strong', '', '감지된 CLI와 터미널 프로필'));
-  const refreshBtn = el('button', 'ghost', '다시 확인');
-  refreshBtn.type = 'button';
-  head.append(refreshBtn);
-  const body = el('div', 'settings-hub-list');
-  body.textContent = '설치된 도구를 확인하는 중…';
-  box.append(head, body);
-
-  async function refresh(force = false) {
-    refreshBtn.disabled = true;
-    body.textContent = '설치된 도구를 확인하는 중…';
-    try {
-      const [status, profiles] = await Promise.all([
-        api.onboardingStatus?.(force).catch(() => null),
-        window.hermitShellProfiles?.refresh(force).catch(() => []) ?? []
-      ]);
-      body.replaceChildren();
-      const rows = [];
-      if (status?.tools) {
-        for (const [id, label] of [['codex', 'Codex CLI'], ['claude', 'Claude Code'], ['git', 'Git'], ['gh', 'GitHub CLI']]) {
-          const info = status.tools[id];
-          if (!info) continue;
-          rows.push({ name: label, ok: Boolean(info.available), detail: info.version || (info.available ? '설치됨' : '설치되지 않음') });
-        }
-      }
-      rows.push({ name: 'Windows PowerShell 5.1', ok: true, detail: '기본 셸' });
-      for (const entry of profiles ?? []) {
-        rows.push({ name: entry.name, ok: true, detail: entry.detail || entry.launcher });
-      }
-      if (!rows.length) {
-        body.append(el('p', 'settings-hub-empty', '감지된 도구 정보를 불러오지 못했습니다.'));
-      } else {
-        for (const item of rows) {
-          const row = el('div', 'settings-hub-row');
-          row.append(el('strong', '', item.name));
-          const meta = el('span', 'settings-hub-badge', item.detail);
-          meta.dataset.state = item.ok ? 'ok' : 'muted';
-          row.append(meta);
-          body.append(row);
-        }
-      }
-    } finally {
-      refreshBtn.disabled = false;
-    }
+  if (title) {
+    const head = el('div', 'settings-hub-card-head');
+    head.append(typeof title === 'string' ? el('strong', '', title) : title);
+    box.append(head);
   }
+  box.append(...children);
+  return box;
+}
 
-  refreshBtn.onclick = () => refresh(true);
-  return { element: box, refresh };
+// 이름·설명 + 오른쪽 조절기 한 줄.
+function row(label, hint, control) {
+  const line = el('label', 'settings-hub-row settings-hub-field');
+  const text = el('span');
+  text.append(el('strong', '', label));
+  if (hint) text.append(el('small', '', hint));
+  line.append(text, control);
+  return line;
+}
+
+function segmented(name, options, value, onChange) {
+  const group = el('div', 'segmented');
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', name);
+  const sync = current => { for (const item of group.children) item.setAttribute('aria-pressed', String(item.dataset.value === current)); };
+  for (const [optionValue, label] of options) {
+    const item = el('button', '', label);
+    item.type = 'button';
+    item.dataset.value = optionValue;
+    item.onclick = () => { sync(optionValue); onChange(optionValue); };
+    group.append(item);
+  }
+  sync(value);
+  group.sync = sync;
+  return group;
+}
+
+function toggle(checked, onChange, label) {
+  const input = el('input');
+  input.type = 'checkbox';
+  input.setAttribute('role', 'switch');
+  input.checked = checked;
+  if (label) input.setAttribute('aria-label', label);
+  input.onchange = () => onChange(input.checked);
+  return input;
+}
+
+function numberInput(value, { min, max, step }, onChange, label) {
+  const input = el('input', 'settings-hub-number');
+  input.type = 'number';
+  Object.assign(input, { min, max, step, value });
+  input.setAttribute('aria-label', label);
+  input.onchange = () => { onChange(Number(input.value)); input.value = window.hermitTerminalConfig.get()[input.dataset.key] ?? input.value; };
+  return input;
+}
+
+function select(options, value, onChange, label) {
+  const input = el('select');
+  for (const [optionValue, text] of options) input.append(new Option(text, optionValue));
+  input.value = value;
+  input.setAttribute('aria-label', label);
+  input.onchange = () => onChange(input.value);
+  return input;
 }
 
 function buildNotificationsExtra() {
@@ -141,7 +151,7 @@ function buildInstructionsPane() {
     el('h3', '', '에이전트 지침·규칙'),
     el('p', 'settings-hub-muted', '프로젝트(CLAUDE.md, AGENTS.md, .agents/)와 전역 지침·설정 파일을 확인하고 편집합니다.')
   );
-  const refreshBtn = el('button', 'ghost', '새로 고침');
+  const refreshBtn = el('button', 'ghost', '새로고침');
   refreshBtn.type = 'button';
   header.append(titleWrap, refreshBtn);
 
@@ -163,6 +173,7 @@ function buildInstructionsPane() {
   textarea.spellcheck = false;
   textarea.disabled = true;
   textarea.placeholder = '왼쪽 목록에서 지침 파일을 선택하면 내용을 확인하고 편집할 수 있습니다.';
+  textarea.setAttribute('aria-label', '지침 파일 내용');
 
   const feedback = el('p', 'settings-hub-feedback');
   feedback.setAttribute('role', 'status');
@@ -180,7 +191,17 @@ function buildInstructionsPane() {
     saveBtn.disabled = !instructionsState.selectedPath || instructionsState.loading || textarea.value === instructionsState.original;
   }
 
+  const dirty = () => !!instructionsState.selectedPath && !textarea.disabled && textarea.value !== instructionsState.original;
+
+  // 저장하지 않은 변경이 있으면 다른 파일로 넘어가기 전에 확인한다.
   async function selectFile(item) {
+    if (item.path !== instructionsState.selectedPath && dirty() && !await confirmAction({
+      title: '저장하지 않은 변경이 있습니다', target: instructionsState.selectedPath,
+      result: '다른 파일을 열면 이 파일에서 고친 내용이 사라집니다.', confirmLabel: '버리고 열기', danger: true
+    })) {
+      for (const btn of fileList.querySelectorAll('button[data-file-path]')) btn.setAttribute('aria-selected', String(btn.dataset.filePath === instructionsState.selectedPath));
+      return;
+    }
     instructionsState.selectedPath = item.path;
     for (const btn of fileList.querySelectorAll('button[data-file-path]')) {
       btn.setAttribute('aria-selected', String(btn.dataset.filePath === item.path));
@@ -289,7 +310,7 @@ function buildInstructionsPane() {
   }
 
   refreshBtn.onclick = refresh;
-  return { element: section, refresh };
+  return { element: section, refresh, dirty };
 }
 
 function buildMcpPane() {
@@ -302,7 +323,7 @@ function buildMcpPane() {
     el('h3', '', 'MCP 서버'),
     el('p', 'settings-hub-muted', '프로젝트 .mcp.json과 Claude·Codex 전역 설정에 등록된 MCP 서버를 한곳에서 확인합니다.')
   );
-  const refreshBtn = el('button', 'ghost', '새로 고침');
+  const refreshBtn = el('button', 'ghost', '새로고침');
   refreshBtn.type = 'button';
   header.append(titleWrap, refreshBtn);
 
@@ -372,132 +393,579 @@ function buildMcpPane() {
   return { element: section, refresh };
 }
 
-function buildShortcutsPane() {
-  const section = el('section', 'settings-hub-pane');
-  section.dataset.settingsPane = 'shortcuts';
+const config = () => window.hermitTerminalConfig.get();
+const update = patch => window.hermitTerminalConfig.update(patch);
+const appTheme = () => document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+const colorLabels = {
+  background: '바탕', foreground: '글자', cursor: '커서', cursorAccent: '커서 안 글자', selectionBackground: '선택 영역',
+  black: '검정', red: '빨강', green: '초록', yellow: '노랑', blue: '파랑', magenta: '자홍', cyan: '청록', white: '흰색',
+  brightBlack: '밝은 검정', brightRed: '밝은 빨강', brightGreen: '밝은 초록', brightYellow: '밝은 노랑',
+  brightBlue: '밝은 파랑', brightMagenta: '밝은 자홍', brightCyan: '밝은 청록', brightWhite: '밝은 흰색'
+};
 
-  const header = el('div', 'settings-hub-section-head');
-  const titleWrap = el('div');
-  titleWrap.append(
-    el('h3', '', '단축키'),
-    el('p', 'settings-hub-muted', '터미널에 포커스가 있을 때 일부 키는 셸·CLI로 전달됩니다.')
+// 컬러 스킴 미리보기: 프롬프트·명령·결과처럼 보이는 몇 줄을 그 스킴의 색으로 그린다.
+function schemePreview(colors) {
+  const preview = el('div', 'scheme-preview');
+  preview.style.background = colors.background;
+  preview.style.color = colors.foreground;
+  const line = (...parts) => {
+    const node = el('div');
+    for (const [text, color] of parts) {
+      const span = el('span', '', text);
+      if (color) span.style.color = colors[color];
+      node.append(span);
+    }
+    return node;
+  };
+  preview.append(
+    line(['~/repo ', 'blue'], ['main ', 'magenta'], ['❯ ', 'green'], ['npm test']),
+    line(['✓ ', 'green'], ['42 passed  '], ['✕ ', 'red'], ['1 failed  '], ['⚠ ', 'yellow'], ['2 skipped', 'brightBlack']),
+    line(['src/app.ts', 'cyan'], [':12:5 '], ['TODO', 'brightYellow'])
   );
-  header.append(titleWrap);
-
-  const list = el('div', 'settings-hub-card');
-  for (const [keys, description] of SHORTCUT_ROWS) {
-    const row = el('div', 'settings-hub-row');
-    row.append(el('span', '', description));
-    row.append(el('kbd', 'settings-hub-kbd', keys));
-    list.append(row);
+  const swatches = el('div', 'scheme-swatches');
+  for (const key of ansiKeys) {
+    const chip = el('span');
+    chip.style.background = colors[key];
+    chip.title = colorLabels[key];
+    swatches.append(chip);
   }
-  section.append(header, list);
-  return { element: section };
+  preview.append(swatches);
+  return preview;
 }
 
-let agentsExtra;
-let notificationsExtra;
-let instructionsPane;
-let mcpPane;
+function buildAppearancePane() {
+  const pane = section('appearance', '외관 & 테마', '앱 테마와 터미널 컬러 스킴. 스킴을 "앱 테마 따르기"로 두면 어둡게·밝게에 맞춰 바뀝니다.');
+  const appearance = byId('appearance-settings');
+  if (appearance) pane.append(appearance);
+  const grid = el('div', 'scheme-grid');
+  grid.setAttribute('role', 'radiogroup');
+  grid.setAttribute('aria-label', '터미널 컬러 스킴');
+  const colorsBox = el('div', 'scheme-colors');
+  const render = () => {
+    const current = config().scheme;
+    grid.replaceChildren(...['auto', ...Object.keys(schemes)].map(id => {
+      const option = el('button', 'scheme-card');
+      option.type = 'button';
+      option.setAttribute('role', 'radio');
+      option.setAttribute('aria-checked', String(id === current));
+      option.append(schemePreview(schemeTheme(id, appTheme())), el('span', 'scheme-name', id === 'auto' ? '앱 테마 따르기' : schemes[id].name));
+      option.onclick = () => { update({ scheme: id }); render(); };
+      return option;
+    }));
+    // 색 하나씩 덮어쓰기: 지금 스킴의 색을 보여 주고, 바꾼 색은 표시한다.
+    const theme = schemeTheme(current, appTheme(), config().overrides);
+    colorsBox.replaceChildren(...colorKeys.map(key => {
+      const label = el('label', 'scheme-color');
+      const input = el('input');
+      input.type = 'color';
+      input.value = theme[key];
+      input.onchange = () => { update({ overrides: { [key]: input.value } }); render(); };
+      label.dataset.changed = String(Object.hasOwn(config().overrides, key));
+      label.append(input, el('span', '', colorLabels[key]));
+      return label;
+    }));
+  };
+  const resetColors = el('button', 'ghost', '바꾼 색 되돌리기');
+  resetColors.type = 'button';
+  resetColors.onclick = () => { update({ overrides: null }); render(); };
+  pane.append(card('터미널 컬러 스킴', grid), card((() => { const head = el('span', 'settings-hub-card-title'); head.append(el('strong', '', '색 직접 고르기 (ANSI 16색)'), resetColors); return head; })(), colorsBox));
+  document.addEventListener('hermit-theme-change', render);
+  return { element: pane, refresh: render };
+}
 
-function selectTab(tabId) {
+function buildTerminalPane() {
+  const reset = el('button', 'ghost', '기본값으로');
+  reset.type = 'button';
+  const pane = section('terminal', '터미널', '바꾸면 열린 모든 터미널에 바로 반영됩니다.', reset);
+  const fonts = el('datalist');
+  fonts.id = 'terminal-font-list';
+  const fontInput = (key, placeholder) => {
+    const input = el('input', 'settings-hub-text');
+    input.setAttribute('list', fonts.id);
+    input.placeholder = placeholder;
+    input.spellcheck = false;
+    input.dataset.key = key;
+    input.onchange = () => update({ [key]: input.value });
+    return input;
+  };
+  const font = fontInput('fontFamily', '기본(MesloLGS Nerd Font, Cascadia Mono…)');
+  font.setAttribute('aria-label', '글꼴');
+  const fallback = fontInput('fallbackFamily', "기본('D2Coding', 'Sarasa Mono K'…)");
+  fallback.setAttribute('aria-label', '한글 폴백 글꼴');
+  const size = numberInput(14, { min: 10, max: 28, step: 1 }, value => update({ fontSize: value }), '글자 크기');
+  size.dataset.key = 'fontSize';
+  const lineHeight = numberInput(1, { min: 1, max: 1.8, step: 0.05 }, value => update({ lineHeight: value }), '줄 간격');
+  lineHeight.dataset.key = 'lineHeight';
+  const letterSpacing = numberInput(0, { min: -1, max: 3, step: 0.5 }, value => update({ letterSpacing: value }), '자간');
+  letterSpacing.dataset.key = 'letterSpacing';
+  const weight = select([['normal', '보통'], ['300', '300'], ['400', '400'], ['500', '500'], ['600', '600'], ['bold', '굵게']], 'normal', value => update({ fontWeight: value }), '글자 굵기');
+  const boldWeight = select([['bold', '굵게'], ['500', '500'], ['600', '600'], ['700', '700'], ['800', '800'], ['normal', '보통']], 'bold', value => update({ fontWeightBold: value }), '굵은 글자 굵기');
+  const cursor = segmented('커서 모양', [['block', '블록'], ['bar', '막대'], ['underline', '밑줄']], 'block', value => update({ cursorStyle: value }));
+  const blink = toggle(true, value => update({ cursorBlink: value }), '커서 깜빡임');
+  const inactive = select([['outline', '테두리'], ['block', '블록'], ['bar', '막대'], ['underline', '밑줄'], ['none', '숨김']], 'outline', value => update({ cursorInactiveStyle: value }), '포커스 없을 때 커서');
+  const padding = segmented('안쪽 여백', [['compact', '컴팩트'], ['normal', '기본'], ['relaxed', '여유']], 'normal', value => update({ padding: value }));
+  const scrollback = numberInput(20000, { min: 5000, max: 100000, step: 1000 }, value => update({ scrollback: value }), '스크롤백 줄 수');
+  scrollback.dataset.key = 'scrollback';
+  const renderer = el('span', 'settings-hub-badge');
+  const webgl = toggle(true, value => { update({ webgl: value }); refresh(); }, 'GPU 가속(WebGL)');
+  const webglControl = el('span', 'settings-hub-inline');
+  webglControl.append(renderer, webgl);
+  const unicode = toggle(true, value => update({ unicode11: value }), 'Unicode 11 글자 폭');
+  const copyOnSelect = toggle(false, value => update({ copyOnSelect: value }), '선택하면 복사');
+  const smartCopy = toggle(true, value => update({ smartCopy: value }), '스마트 Ctrl+C');
+  const ctrlV = toggle(true, value => update({ ctrlVPaste: value }), 'Ctrl+V 붙여넣기');
+  const rightClick = segmented('오른쪽 단추', [['menu', '메뉴'], ['paste', '바로 붙여넣기']], 'menu', value => update({ rightClick: value }));
+  const bell = segmented('벨', [['off', '끔'], ['visual', '화면 깜빡임'], ['notify', 'Windows 알림']], 'visual', value => update({ bell: value }));
+  const linkModifier = toggle(true, value => update({ linkModifier: value }), '링크는 Ctrl+클릭으로 열기');
+  pane.append(fonts,
+    card('글꼴',
+      row('글꼴', '고정폭 글꼴 이름. 비우면 기본 글꼴.', font),
+      row('한글 폴백', '영문 글꼴에 없는 한글을 그릴 글꼴. 고정폭 한글 글꼴(D2Coding 등)이 좋습니다.', fallback),
+      row('크기', 'Ctrl+=·Ctrl+-·Ctrl+0, Ctrl+휠로도 바꿉니다.', size),
+      row('줄 간격', '1.0~1.8', lineHeight),
+      row('자간', '-1~3px', letterSpacing),
+      row('굵기', '보통 글자와 굵은 글자', (() => { const wrap = el('span', 'settings-hub-inline'); wrap.append(weight, boldWeight); return wrap; })())),
+    card('커서와 화면',
+      row('커서 모양', '', cursor),
+      row('커서 깜빡임', '', blink),
+      row('포커스 없을 때 커서', '', inactive),
+      row('안쪽 여백', '', padding),
+      row('스크롤백', '터미널이 기억하는 줄 수(5,000~100,000)', scrollback),
+      row('GPU 가속(WebGL)', '끄면 DOM 렌더러로 그립니다. 그래픽 문제가 있을 때 끄세요.', webglControl),
+      row('Unicode 11 글자 폭', '한글·이모지·상자 글자가 겹치거나 밀리지 않게 합니다.', unicode)),
+    card('복사·붙여넣기와 마우스',
+      row('선택하면 복사', '', copyOnSelect),
+      row('스마트 Ctrl+C', '선택한 글이 있으면 복사, 없으면 중단 신호', smartCopy),
+      row('Ctrl+V로 붙여넣기', '끄면 Ctrl+V가 터미널로 그대로 갑니다(Ctrl+Shift+V는 늘 붙여넣기).', ctrlV),
+      row('오른쪽 단추', '마우스를 쓰는 TUI에서는 그 앱으로 넘깁니다(Shift를 누르면 메뉴).', rightClick),
+      row('링크 열기', '켜면 Ctrl을 누른 채 클릭해야 URL·파일 링크가 열립니다.', linkModifier),
+      row('벨', '', bell)));
+  function refresh() {
+    const value = config();
+    font.value = value.fontFamily;
+    fallback.value = value.fallbackFamily;
+    size.value = value.fontSize;
+    lineHeight.value = value.lineHeight;
+    letterSpacing.value = value.letterSpacing;
+    weight.value = value.fontWeight;
+    boldWeight.value = value.fontWeightBold;
+    cursor.sync(value.cursorStyle);
+    blink.checked = value.cursorBlink;
+    inactive.value = value.cursorInactiveStyle;
+    padding.sync(value.padding);
+    scrollback.value = value.scrollback;
+    webgl.checked = value.webgl;
+    unicode.checked = value.unicode11;
+    copyOnSelect.checked = value.copyOnSelect;
+    smartCopy.checked = value.smartCopy;
+    ctrlV.checked = value.ctrlVPaste;
+    rightClick.sync(value.rightClick);
+    bell.sync(value.bell);
+    linkModifier.checked = value.linkModifier;
+    const state = window.hermitTerminalRenderer?.state;
+    renderer.textContent = !value.webgl ? 'DOM (꺼 둠)' : state === 'ready' ? 'WebGL 사용 가능' : state === 'loading' ? '확인 중' : 'DOM 폴백 · ' + (window.hermitTerminalRenderer?.reason || '사용 불가');
+    renderer.dataset.state = value.webgl && state === 'ready' ? 'ok' : 'muted';
+  }
+  reset.onclick = async () => {
+    if (!await confirmAction({ title: '터미널 설정을 기본값으로 되돌릴까요?', result: '글꼴·색·커서·복사 설정이 모두 기본값으로 돌아갑니다.', confirmLabel: '되돌리기' })) return;
+    window.hermitTerminalConfig.reset();
+    refresh();
+  };
+  // 설치된 고정폭 글꼴 목록(가능하면). 못 읽으면 자주 쓰는 글꼴만 제안한다.
+  let fontsLoaded = false;
+  async function loadFonts() {
+    if (fontsLoaded) return;
+    fontsLoaded = true;
+    const common = ['Cascadia Mono', 'Cascadia Code', 'Consolas', 'JetBrains Mono', 'Fira Code', 'D2Coding', 'MesloLGS Nerd Font', 'Sarasa Mono K', 'Hack', 'Source Code Pro'];
+    let names = [];
+    try { names = [...new Set((await window.queryLocalFonts?.() ?? []).map(entry => entry.family))]; } catch {}
+    const monospace = names.filter(name => /mono|code|consol|d2coding|courier|nerd|hack|terminal|fixed/i.test(name));
+    fonts.replaceChildren(...[...new Set([...common, ...monospace])].sort().map(name => new Option(name)));
+  }
+  return { element: pane, refresh: () => { refresh(); loadFonts(); } };
+}
+
+function buildProfilesPane() {
+  const add = el('button', 'primary', '새 프로필');
+  add.type = 'button';
+  const pane = section('profiles', '셸 & 에이전트 프로필', '+ 단추와 Ctrl+T는 기본 프로필을 엽니다. 사용자 정의 프로필은 이름·시작 폴더·탭 색·컬러 스킴을 따로 정합니다.', add);
+  const list = el('div', 'settings-hub-list');
+  const editor = el('div', 'profile-editor');
+  editor.hidden = true;
+  pane.append(card('프로필', list), editor);
+  const launcherNames = { shell: 'Windows PowerShell 5.1', pwsh: 'PowerShell 7', wsl: 'WSL', gitbash: 'Git Bash', cmd: '명령 프롬프트', custom: '실행 파일 직접 지정', claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' };
+  function render() {
+    const profiles = window.hermitProfiles?.list() ?? [];
+    const defaultId = window.hermitProfiles?.defaultId;
+    list.replaceChildren(...profiles.map(profile => {
+      const line = el('div', 'settings-hub-row profile-row');
+      const text = el('span');
+      const name = el('strong', '', profile.name);
+      if (profile.accent) { name.classList.add('has-accent'); name.style.setProperty('--tab-accent', profile.accent); }
+      text.append(name, el('small', '', [profile.agent ? '에이전트 CLI' : launcherNames[profile.launcher] ?? profile.launcher, profile.detail, profile.option, profile.cwd, profile.scheme && schemes[profile.scheme]?.name,
+        profile.available === false ? '쓸 수 없음(셸을 찾지 못함)' : ''].filter(Boolean).join(' · ')));
+      const actions = el('span', 'settings-hub-inline');
+      if (!profile.agent) {
+        const makeDefault = el('button', profile.id === defaultId ? '' : 'ghost', profile.id === defaultId ? '기본' : '기본으로');
+        makeDefault.type = 'button';
+        makeDefault.disabled = profile.id === defaultId || profile.available === false;
+        makeDefault.setAttribute('aria-pressed', String(profile.id === defaultId));
+        makeDefault.onclick = () => { window.hermitProfiles.setDefault(profile.id); render(); };
+        actions.append(makeDefault);
+      }
+      if (!profile.builtIn) {
+        const edit = el('button', 'ghost', '편집');
+        edit.type = 'button';
+        edit.onclick = () => openEditor(profile);
+        const remove = el('button', 'ghost', '삭제');
+        remove.type = 'button';
+        remove.onclick = async () => {
+          if (!await confirmAction({ title: '프로필을 지울까요?', target: profile.name, confirmLabel: '삭제', danger: true })) return;
+          window.hermitProfiles.remove(profile.id);
+          render();
+        };
+        actions.append(edit, remove);
+      } else {
+        const copy = el('button', 'ghost', '복사해 만들기');
+        copy.type = 'button';
+        copy.onclick = () => openEditor({ name: profile.name + ' (내 설정)', launcher: profile.launcher, option: profile.option });
+        actions.append(copy);
+      }
+      line.append(text, actions);
+      return line;
+    }));
+  }
+  function openEditor(profile = {}) {
+    editor.hidden = false;
+    const fields = {};
+    const field = (label, control, hint) => { fields[label] = control; return row(label, hint, control); };
+    const name = el('input', 'settings-hub-text');
+    name.value = profile.name ?? '';
+    name.maxLength = 60;
+    const detectedWsl = (window.hermitProfiles?.list() ?? []).filter(item => item.launcher === 'wsl' && item.builtIn).map(item => item.option);
+    const launcher = select(Object.entries(launcherNames), profile.launcher ?? 'shell', () => syncVisibility(), '실행할 도구');
+    const option = select(detectedWsl.map(value => [value, value]), profile.option ?? detectedWsl[0] ?? '', () => {}, 'WSL 배포판');
+    const executable = el('input', 'settings-hub-text');
+    executable.value = profile.executable ?? '';
+    executable.placeholder = 'C:\\Program Files\\Nushell\\bin\\nu.exe';
+    const browse = el('button', 'ghost', '찾아보기');
+    browse.type = 'button';
+    browse.onclick = async () => { const file = await api.agentBrowse(); if (file) executable.value = file; };
+    const exeWrap = el('span', 'settings-hub-inline');
+    exeWrap.append(executable, browse);
+    const args = el('textarea', 'settings-hub-text');
+    args.rows = 2;
+    args.value = (profile.args ?? []).join('\n');
+    args.placeholder = '한 줄에 인자 하나';
+    const env = el('textarea', 'settings-hub-text');
+    env.rows = 2;
+    env.value = Object.entries(profile.env ?? {}).map(([key, value]) => key + '=' + value).join('\n');
+    env.placeholder = 'NAME=value (한 줄에 하나)';
+    const cwd = el('input', 'settings-hub-text');
+    cwd.value = profile.cwd ?? '';
+    cwd.placeholder = '비우면 지금 패널의 폴더';
+    const pick = el('button', 'ghost', '폴더 선택');
+    pick.type = 'button';
+    pick.onclick = async () => { const folder = await api.folder(); if (folder) cwd.value = folder; };
+    const cwdWrap = el('span', 'settings-hub-inline');
+    cwdWrap.append(cwd, pick);
+    const accent = el('input');
+    accent.type = 'color';
+    accent.value = profile.accent ?? '#7aa2f7';
+    const useAccent = toggle(!!profile.accent, () => {}, '탭 색 쓰기');
+    const accentWrap = el('span', 'settings-hub-inline');
+    accentWrap.append(useAccent, accent);
+    const scheme = select([['', '터미널 설정 따르기'], ...Object.entries(schemes).map(([id, value]) => [id, value.name])], profile.scheme ?? '', () => {}, '컬러 스킴');
+    const feedback = el('p', 'settings-hub-feedback');
+    feedback.setAttribute('role', 'status');
+    const save = el('button', 'primary', profile.id ? '저장' : '만들기');
+    save.type = 'button';
+    const cancel = el('button', 'ghost', '취소');
+    cancel.type = 'button';
+    cancel.onclick = () => { editor.hidden = true; editor.replaceChildren(); };
+    const rows = {
+      option: field('WSL 배포판', option),
+      executable: field('실행 파일', exeWrap, '에이전트 CLI는 비우면 PATH에서 찾습니다.'),
+      args: field('인자', args),
+      env: field('환경 변수', env)
+    };
+    function syncVisibility() {
+      const value = launcher.value;
+      rows.option.hidden = value !== 'wsl' || !detectedWsl.length;
+      rows.executable.hidden = !['custom', 'claude', 'codex', 'agy'].includes(value);
+      rows.args.hidden = rows.env.hidden = value !== 'custom';
+    }
+    save.onclick = () => {
+      try {
+        window.hermitProfiles.save({
+          id: profile.id, name: name.value, launcher: launcher.value, option: option.value, executable: executable.value,
+          args: args.value.split(/\r?\n/).map(line => line.trim()).filter(Boolean),
+          env: Object.fromEntries(env.value.split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]).filter(([key]) => key)),
+          cwd: cwd.value, accent: useAccent.checked ? accent.value : '', scheme: scheme.value
+        });
+        editor.hidden = true;
+        editor.replaceChildren();
+        render();
+      } catch (error) { feedback.textContent = error.message; feedback.dataset.error = 'true'; }
+    };
+    const actions = el('div', 'actions');
+    actions.append(cancel, save);
+    editor.replaceChildren(card(profile.id ? '프로필 편집' : '새 프로필',
+      field('이름', name), field('실행할 도구', launcher), rows.option, rows.executable, rows.args, rows.env,
+      field('시작 폴더', cwdWrap), field('탭 색', accentWrap), field('컬러 스킴', scheme), feedback, actions));
+    syncVisibility();
+    name.focus();
+  }
+  add.onclick = () => openEditor();
+  window.hermitProfiles?.onChange(render);
+  return { element: pane, refresh: () => { render(); window.hermitProfiles?.refresh(); } };
+}
+
+function buildWorkspacePane() {
+  const pane = section('workspace', '작업공간 & Worktree', '새 작업 세션의 기본값과 저장된 배치, 폴더별 도구.');
+  const worktree = toggle(localStorage.getItem('agent-task-worktree') !== 'off', value => localStorage.setItem('agent-task-worktree', value ? 'on' : 'off'), '새 작업은 worktree에서');
+  const layouts = el('div', 'settings-hub-list');
+  const tools = el('div', 'settings-hub-inline settings-hub-tools');
+  const toolButton = (label, action) => { const item = el('button', '', label); item.type = 'button'; item.onclick = () => { dialog.close(); Promise.resolve().then(action).catch(report); }; return item; };
+  tools.append(
+    toolButton('worktree 환경 설정…', async () => showWorktreeSetup(actionTask()?.worktree?.root ?? reviewCwd() ?? await api.home())),
+    toolButton('실행 프로필…', async () => showRunProfiles(projectDirectory(reviewCwd() ?? await api.home()))),
+    toolButton('Git worktree 목록…', async () => showWorktrees(reviewCwd() ?? await api.home())),
+    toolButton('병합된 worktree 정리…', () => window.cleanupMergedWorktrees?.())
+  );
+  pane.append(card('새 작업 세션', row('새 브랜치와 worktree에서 작업', '끄면 고른 폴더에서 바로 작업합니다(작업 대화상자에서 바꿀 수 있음).', worktree)),
+    card('저장된 터미널 배치', layouts), card('폴더별 도구', tools));
+  function render() {
+    worktree.checked = localStorage.getItem('agent-task-worktree') !== 'off';
+    const saved = loadToolSettings(layoutKey);
+    const keys = Object.keys(saved);
+    layouts.replaceChildren(...(keys.length ? keys.map(key => {
+      const entry = saved[key];
+      const line = el('div', 'settings-hub-row');
+      const text = el('span');
+      text.append(el('strong', '', entry.cwd.split(/[\\/]/).filter(Boolean).at(-1) ?? entry.cwd), el('small', '', entry.cwd + ' · 터미널 ' + layoutSize(entry.tree) + '개'));
+      const actions = el('span', 'settings-hub-inline');
+      const open = el('button', 'ghost', '열기');
+      open.type = 'button';
+      open.onclick = () => { dialog.close(); restoreWorkspaceLayout(entry).catch(report); };
+      const remove = el('button', 'ghost', '삭제');
+      remove.type = 'button';
+      remove.onclick = () => { const next = loadToolSettings(layoutKey); delete next[key]; localStorage.setItem(layoutKey, JSON.stringify(next)); render(); };
+      actions.append(open, remove);
+      line.append(text, actions);
+      return line;
+    }) : [el('p', 'settings-hub-empty', '저장된 배치가 없습니다. 패널 메뉴(…)의 "현재 배치 저장"으로 만들 수 있습니다.')]));
+  }
+  return { element: pane, refresh: render };
+}
+
+function buildShortcutsPane() {
+  const resetAll = el('button', 'ghost', '모두 기본값으로');
+  resetAll.type = 'button';
+  const pane = section('shortcuts', '단축키 & 상태바', '단축키 칸을 누르고 새 키를 누르면 바뀝니다. Backspace는 끄기, Esc는 취소. 터미널 안의 키는 아래 표를 참고하세요.', resetAll);
+  const list = el('div', 'settings-hub-list keymap-list');
+  const notes = el('div', 'settings-hub-list');
+  const widgets = el('div', 'settings-hub-list');
+  pane.append(card('앱 단축키', list), card('터미널 안의 키', notes), card('상태바 위젯', widgets));
+  function render() {
+    const bindings = window.hermitKeybindings?.list() ?? [];
+    const conflicts = window.hermitKeybindings?.conflicts() ?? new Map();
+    const groups = [...new Set(bindings.map(binding => binding.group))];
+    list.replaceChildren();
+    for (const group of groups) {
+      list.append(el('div', 'settings-hub-group-label', group));
+      for (const binding of bindings.filter(item => item.group === group)) {
+        const line = el('div', 'settings-hub-row keymap-row');
+        line.dataset.keymapId = binding.id;
+        const text = el('span');
+        text.append(el('strong', '', binding.label));
+        if (binding.keys && conflicts.has(binding.keys)) {
+          const others = conflicts.get(binding.keys).filter(id => id !== binding.id).map(id => bindings.find(item => item.id === id)?.label);
+          text.append(el('small', 'keymap-conflict', '충돌: ' + others.join(', ')));
+        }
+        const record = el('button', 'settings-hub-kbd keymap-key', binding.keys || '없음');
+        record.type = 'button';
+        record.title = '눌러서 새 키 입력';
+        record.setAttribute('aria-label', binding.label + ' 단축키: ' + (binding.keys || '없음') + '. 눌러서 바꾸기');
+        record.onclick = () => recordKeys(binding, record);
+        const actions = el('span', 'settings-hub-inline');
+        actions.append(record);
+        if (binding.customized) {
+          const reset = el('button', 'ghost', '기본(' + (binding.defaultKeys || '없음') + ')');
+          reset.type = 'button';
+          reset.onclick = () => { window.hermitKeybindings.reset(binding.id); render(); };
+          actions.append(reset);
+        }
+        line.append(text, actions);
+        list.append(line);
+      }
+    }
+    notes.replaceChildren(...(window.hermitKeybindings?.notes ?? []).map(([keys, description]) => {
+      const line = el('div', 'settings-hub-row');
+      line.append(el('span', '', description), el('kbd', 'settings-hub-kbd', keys));
+      return line;
+    }));
+    window.renderStatusbarSettings?.(widgets);
+  }
+  // 키 하나를 받아 적는다. 다른 단축키 리스너는 window.keybindingRecording 동안 쉰다.
+  function recordKeys(binding, button) {
+    button.textContent = '키를 누르세요…';
+    button.dataset.recording = 'true';
+    window.keybindingRecording = true;
+    const finish = () => {
+      window.keybindingRecording = false;
+      document.removeEventListener('keydown', onKey, true);
+      render();
+    };
+    const onKey = event => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === 'Escape') { finish(); return; }
+      if (event.key === 'Backspace' || event.key === 'Delete') { window.hermitKeybindings.set(binding.id, ''); finish(); return; }
+      const keys = window.hermitKeymap.fromEvent(event);
+      if (!keys) return;
+      window.hermitKeybindings.set(binding.id, keys);
+      finish();
+    };
+    document.addEventListener('keydown', onKey, true);
+    button.addEventListener('blur', () => { if (window.keybindingRecording) finish(); }, { once: true });
+  }
+  resetAll.onclick = async () => {
+    if (!await confirmAction({ title: '단축키를 모두 기본값으로 되돌릴까요?', confirmLabel: '되돌리기' })) return;
+    window.hermitKeybindings.reset();
+    render();
+  };
+  document.addEventListener('hermit-keybindings-change', () => { if (activeTab === 'shortcuts') render(); });
+  return { element: pane, refresh: render };
+}
+
+function buildNotificationsPane(notificationsFieldset) {
+  const pane = section('notifications', '알림 & 업데이트', '');
+  if (notificationsFieldset) pane.append(notificationsFieldset);
+  const updates = buildNotificationsExtra();
+  pane.append(updates.element);
+  return { element: pane, refresh: updates.refresh };
+}
+
+function buildInstructionsTab() {
+  const pane = el('section', 'settings-hub-pane');
+  pane.dataset.settingsPane = 'instructions-mcp';
+  const instructions = buildInstructionsPane();
+  const mcp = buildMcpPane();
+  const agents = buildAgentsExtra();
+  pane.append(instructions.element, mcp.element, agents.element);
+  return { element: pane, refresh: () => { instructions.refresh(); mcp.refresh(); agents.refresh(false); }, dirty: instructions.dirty };
+}
+
+function buildAgentsExtra() {
+  const box = el('div', 'settings-hub-card');
+  const head = el('div', 'settings-hub-card-head');
+  head.append(el('strong', '', '에이전트 CLI 상태'));
+  const refreshBtn = el('button', 'ghost', '다시 확인');
+  refreshBtn.type = 'button';
+  head.append(refreshBtn);
+  const body = el('div', 'settings-hub-list');
+  box.append(head, body);
+  async function refresh(force = false) {
+    refreshBtn.disabled = true;
+    body.replaceChildren(el('p', 'settings-hub-empty', '설치된 도구를 확인하는 중…'));
+    try {
+      const status = await api.onboardingStatus(force).catch(() => null);
+      const rows = status ? [
+        ['Claude Code', status.claude.installed, status.claude.installed ? (status.claude.loggedIn === false ? '로그인 필요' : status.claude.version) : '설치되지 않음'],
+        ['Codex CLI', status.codex.installed, status.codex.installed ? status.codex.version : '설치되지 않음'],
+        ['GitHub CLI', status.github.installed && status.github.loggedIn, !status.github.installed ? '설치되지 않음' : status.github.loggedIn ? (status.github.user ?? '로그인됨') : '로그인 필요']
+      ] : [];
+      body.replaceChildren(...(rows.length ? rows.map(([name, ok, detail]) => {
+        const line = el('div', 'settings-hub-row');
+        const badge = el('span', 'settings-hub-badge', detail);
+        badge.dataset.state = ok ? 'ok' : 'muted';
+        line.append(el('strong', '', name), badge);
+        return line;
+      }) : [el('p', 'settings-hub-empty', '도구 상태를 확인하지 못했습니다.')]));
+    } finally { refreshBtn.disabled = false; }
+  }
+  refreshBtn.onclick = () => refresh(true);
+  return { element: box, refresh };
+}
+
+const builders = {};
+const dirtyChecks = [];
+
+function selectTab(tabId, focus = false) {
   if (!TABS.some(tab => tab.id === tabId)) return;
   activeTab = tabId;
   for (const [id, btn] of navButtons) {
     btn.setAttribute('aria-selected', String(id === tabId));
+    btn.tabIndex = id === tabId ? 0 : -1;
   }
-  for (const [id, elements] of panes) {
-    for (const node of elements) node.hidden = id !== tabId;
-  }
-  if (dialog?.open) refreshActiveTab();
+  for (const [id, elements] of panes) for (const node of elements) node.hidden = id !== tabId;
+  if (focus) navButtons.get(tabId)?.focus();
+  if (dialog?.open) builders[tabId]?.refresh?.();
 }
 
-function refreshActiveTab() {
-  if (activeTab === 'agents') agentsExtra?.refresh(false);
-  else if (activeTab === 'instructions') instructionsPane?.refresh();
-  else if (activeTab === 'mcp') mcpPane?.refresh();
-  else if (activeTab === 'notifications') notificationsExtra?.refresh();
-}
+function refreshActiveTab() { builders[activeTab]?.refresh?.(); }
 
 function initSettingsHub() {
   if (!dialog || !form || dialog.classList.contains('settings-hub')) return;
   dialog.classList.add('settings-hub');
-
-  const titleEl = byId('chat-settings-title');
-  if (titleEl) titleEl.textContent = '설정';
-
-  const fieldsets = [...form.querySelectorAll(':scope > fieldset.chat-settings-group')];
-  const launchModes = byId('chat-launch-modes');
-  const approvalFieldset = byId('open-approval-rules')?.closest('fieldset');
   const notificationsFieldset = form.elements['notifications']?.closest('fieldset');
-  const appearanceFieldset = form.elements['match-terminal']?.closest('fieldset');
   const actionsBar = form.querySelector(':scope > .actions');
-
   const shell = el('div', 'settings-hub-shell');
   const nav = el('nav', 'settings-hub-nav');
   nav.setAttribute('role', 'tablist');
   nav.setAttribute('aria-label', '설정 분류');
   nav.setAttribute('aria-orientation', 'vertical');
-
   for (const tab of TABS) {
     const btn = el('button', 'settings-hub-tab', tab.label);
     btn.type = 'button';
     btn.dataset.settingsTab = tab.id;
     btn.setAttribute('role', 'tab');
-    btn.setAttribute('aria-selected', String(tab.id === activeTab));
     btn.onclick = () => selectTab(tab.id);
     navButtons.set(tab.id, btn);
     nav.append(btn);
   }
-
+  // 세로 탭 목록: 위아래 화살표, Home·End로 옮긴다.
+  nav.addEventListener('keydown', event => {
+    const ids = TABS.map(tab => tab.id);
+    const index = ids.indexOf(activeTab);
+    const next = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: ids.length - 1 }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    selectTab(ids[(next + ids.length) % ids.length], true);
+  });
   const body = el('div', 'settings-hub-body');
-  const addToPane = (id, node) => {
-    if (!node) return;
-    if (!panes.has(id)) panes.set(id, []);
-    panes.get(id).push(node);
-    body.append(node);
+  body.setAttribute('role', 'tabpanel');
+  const add = (id, built) => {
+    builders[id] = built;
+    panes.set(id, [built.element]);
+    body.append(built.element);
+    if (built.dirty) dirtyChecks.push(built.dirty);
   };
-
-  // 기존 fieldset들을 각 탭에 배치(DOM ID와 form.elements 참조는 모두 그대로 유지)
-  addToPane('general', appearanceFieldset);
-  addToPane('agents', launchModes);
-  agentsExtra = buildAgentsExtra();
-  addToPane('agents', agentsExtra.element);
-
-  instructionsPane = buildInstructionsPane();
-  addToPane('instructions', instructionsPane.element);
-
-  mcpPane = buildMcpPane();
-  addToPane('mcp', mcpPane.element);
-
-  addToPane('security', approvalFieldset);
-
-  addToPane('notifications', notificationsFieldset);
-  notificationsExtra = buildNotificationsExtra();
-  addToPane('notifications', notificationsExtra.element);
-
-  const shortcutsPane = buildShortcutsPane();
-  addToPane('shortcuts', shortcutsPane.element);
-
-  // 혹시 매칭되지 않은 fieldset이 있다면 general에 보관
-  for (const fs of fieldsets) {
-    if (!body.contains(fs)) addToPane('general', fs);
-  }
-
+  add('appearance', buildAppearancePane());
+  add('terminal', buildTerminalPane());
+  add('profiles', buildProfilesPane());
+  add('workspace', buildWorkspacePane());
+  add('instructions', buildInstructionsTab());
+  add('notifications', buildNotificationsPane(notificationsFieldset));
+  add('shortcuts', buildShortcutsPane());
   shell.append(nav, body);
   if (actionsBar) form.insertBefore(shell, actionsBar);
   else form.append(shell);
-
-  selectTab('general');
-
-  // 대화상자가 열릴 때 현재 탭의 동적 데이터 새로고침
-  new MutationObserver(() => {
-    if (dialog.open) refreshActiveTab();
-  }).observe(dialog, { attributes: true, attributeFilter: ['open'] });
+  selectTab('appearance');
+  // 대화상자가 열릴 때 지금 탭의 내용을 새로 읽는다.
+  new MutationObserver(() => { if (dialog.open) refreshActiveTab(); }).observe(dialog, { attributes: true, attributeFilter: ['open'] });
+  // 저장하지 않은 지침 편집이 있으면 닫기 전에 확인한다.
+  dialog.addEventListener('cancel', async event => {
+    if (!dirtyChecks.some(check => check())) return;
+    event.preventDefault();
+    if (await confirmAction({ title: '저장하지 않은 변경이 있습니다', result: '지침 파일에서 고친 내용이 사라집니다.', confirmLabel: '버리고 닫기', danger: true })) dialog.close();
+  });
 }
 
 initSettingsHub();
 
+window.openTerminalSettings = () => { openAppSettings(); selectTab('terminal'); };
 window.hermitSettingsHub = {
   selectTab,
   refresh: refreshActiveTab,

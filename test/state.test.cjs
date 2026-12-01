@@ -11,10 +11,11 @@ const temporaryFile = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wor
 test('앱 키만 남기고 문자열이 아닌 값은 버린다', () => {
   assert.deepEqual(state.sanitize({
     'agent-workbench-tasks-v1': '[]', 'workbench.result-pins': '{}', 'collapsed-results-panel': 'true',
-    'agent-exe-codex': 'C:\\codex.exe', other: 'x', 'agent-bad key': 'x', 'workbench-number': 1
+    'agent-exe-codex': 'C:\\codex.exe', 'hermit-theme-v1': 'light', 'hermit-task-meta-v1': '{}',
+    other: 'x', 'agent-bad key': 'x', 'workbench-number': 1, 'hermitless': 'x'
   }), {
     'agent-workbench-tasks-v1': '[]', 'workbench.result-pins': '{}', 'collapsed-results-panel': 'true',
-    'agent-exe-codex': 'C:\\codex.exe'
+    'agent-exe-codex': 'C:\\codex.exe', 'hermit-theme-v1': 'light', 'hermit-task-meta-v1': '{}'
   });
   assert.throws(() => state.sanitize(null), /잘못된 상태/);
   assert.throws(() => state.sanitize(['x']), /잘못된 상태/);

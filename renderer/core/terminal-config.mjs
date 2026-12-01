@@ -1,0 +1,409 @@
+// 터미널 설정(hermit-terminal-config-v1)과 터미널 상호작용.
+//  - 설정: 컬러 스킴(앱 테마 따라가기 또는 프리셋) + 색 덮어쓰기, 글꼴(한글 폴백 따로)·크기·줄 간격·자간·굵기,
+//    커서 모양·깜빡임, 안쪽 여백, 스크롤백, WebGL, Unicode 11, 복사·붙여넣기·오른쪽 단추 동작, 벨, 링크 열기 조건.
+//    바꾸면 열린 모든 터미널에 바로 반영하고 상태 파일에 남긴다(window.hermitTerminalConfig).
+//  - 상호작용(window.hermitTerminalFeatures.attach): 터미널 안 찾기(Ctrl+F·Ctrl+Shift+F), URL·file:줄 링크,
+//    스마트 Ctrl+C/Ctrl+V, Ctrl+=/-/0·Ctrl+휠 글자 크기, 선택 시 복사, 오른쪽 단추 메뉴·붙여넣기, 벨.
+// 위쪽의 export 함수는 DOM 없이 node --test로 검사한다.
+import { schemeTheme, colorKeys, colorPattern, schemes } from './terminal-schemes.mjs';
+
+export const configKey = 'hermit-terminal-config-v1';
+export const paddings = { compact: '4px 4px 2px 6px', normal: '8px 6px 4px 10px', relaxed: '14px 12px 8px 16px' };
+export const limits = { fontSize: [10, 28], lineHeight: [1, 1.8], letterSpacing: [-1, 3], scrollback: [5000, 100000] };
+export const defaults = Object.freeze({
+  scheme: 'auto', overrides: {},
+  fontFamily: '', fallbackFamily: '', fontSize: 14, lineHeight: 1, letterSpacing: 0, fontWeight: 'normal', fontWeightBold: 'bold',
+  cursorStyle: 'block', cursorBlink: true, cursorInactiveStyle: 'outline',
+  padding: 'normal', scrollback: 20000, webgl: true, unicode11: true,
+  copyOnSelect: false, rightClick: 'menu', smartCopy: true, ctrlVPaste: true, bell: 'visual', linkModifier: true
+});
+const choices = {
+  cursorStyle: ['block', 'underline', 'bar'],
+  cursorInactiveStyle: ['outline', 'block', 'bar', 'underline', 'none'],
+  padding: Object.keys(paddings),
+  rightClick: ['menu', 'paste'],
+  bell: ['off', 'visual', 'notify'],
+  fontWeight: ['normal', 'bold', '300', '400', '500', '600', '700'],
+  fontWeightBold: ['normal', 'bold', '500', '600', '700', '800']
+};
+
+const clamp = (value, [min, max], fallback, step) => {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return fallback;
+  const bounded = Math.min(max, Math.max(min, number));
+  return step ? Math.round(bounded / step) * step : bounded;
+};
+
+// 글꼴 이름은 CSS font-family 목록 그대로 쓰므로, 이름에 쓰는 글자(문자·숫자·공백·쉼표·따옴표·-·.)만 받는다.
+export function cleanFontList(value) {
+  const text = String(value ?? '').trim().slice(0, 200);
+  return /^[\p{L}\p{N} ,'"._-]*$/u.test(text) ? text : '';
+}
+
+// 저장된 값을 믿지 않고 하나씩 확인한다. 모르는 키는 버리고, 범위 밖 숫자는 가장자리로, 잘못된 선택지는 기본값으로.
+export function normalizeConfig(raw) {
+  const input = raw && typeof raw === 'object' ? raw : {};
+  const config = { ...defaults, overrides: {} };
+  config.scheme = input.scheme === 'auto' || Object.hasOwn(schemes, input.scheme) ? input.scheme : defaults.scheme;
+  for (const key of colorKeys) {
+    const value = input.overrides?.[key];
+    if (typeof value === 'string' && colorPattern.test(value)) config.overrides[key] = value.toLowerCase();
+  }
+  config.fontFamily = cleanFontList(input.fontFamily);
+  config.fallbackFamily = cleanFontList(input.fallbackFamily);
+  config.fontSize = clamp(input.fontSize, limits.fontSize, defaults.fontSize, 1);
+  config.lineHeight = clamp(input.lineHeight, limits.lineHeight, defaults.lineHeight, 0.05);
+  config.letterSpacing = clamp(input.letterSpacing, limits.letterSpacing, defaults.letterSpacing, 0.5);
+  config.scrollback = clamp(input.scrollback, limits.scrollback, defaults.scrollback, 1000);
+  for (const [key, list] of Object.entries(choices)) config[key] = list.includes(String(input[key])) ? String(input[key]) : defaults[key];
+  for (const key of ['cursorBlink', 'webgl', 'unicode11', 'copyOnSelect', 'smartCopy', 'ctrlVPaste', 'linkModifier']) {
+    config[key] = typeof input[key] === 'boolean' ? input[key] : defaults[key];
+  }
+  // 소수 계산 찌꺼기(1.1500000000000001)를 없앤다.
+  config.lineHeight = Number(config.lineHeight.toFixed(2));
+  return config;
+}
+
+// 글꼴 목록: 사용자가 고른 글꼴 → 앱 기본 터미널 글꼴 → 한글 폴백 → monospace. 같은 이름은 한 번만.
+// 영문 글꼴(Cascadia·Meslo 등)에는 한글이 없어서, 한글 글자만 뒤의 폴백 글꼴로 그려진다.
+export const koreanFallback = "'D2Coding', 'Sarasa Mono K', 'NanumGothicCoding'";
+const genericFamilies = new Set(['monospace', 'ui-monospace', 'sans-serif', 'serif']);
+export function fontStack(config, baseFont = "'Cascadia Mono', Consolas, monospace") {
+  const split = list => String(list ?? '').split(',').map(name => name.trim()).filter(Boolean);
+  const base = split(baseFont);
+  const named = base.filter(name => !genericFamilies.has(name.replace(/['"]/g, '').toLowerCase()));
+  const generic = base.filter(name => !named.includes(name));
+  const parts = [...split(config.fontFamily), ...named, ...split(config.fallbackFamily || koreanFallback), ...(generic.length ? generic : ['monospace'])];
+  const seen = new Set();
+  return parts.filter(name => { const key = name.replace(/['"]/g, '').toLowerCase(); if (seen.has(key)) return false; seen.add(key); return true; }).join(', ');
+}
+
+// xterm Terminal 옵션. scheme은 프로필이 정한 스킴(있으면)이 설정보다 앞선다.
+export function terminalOptions(config, { appTheme = 'dark', baseFont, scheme } = {}) {
+  return {
+    fontFamily: fontStack(config, baseFont),
+    fontSize: config.fontSize,
+    lineHeight: config.lineHeight,
+    letterSpacing: config.letterSpacing,
+    fontWeight: config.fontWeight,
+    fontWeightBold: config.fontWeightBold,
+    cursorStyle: config.cursorStyle,
+    cursorBlink: config.cursorBlink,
+    cursorInactiveStyle: config.cursorInactiveStyle,
+    scrollback: config.scrollback,
+    theme: schemeTheme(scheme ?? config.scheme, appTheme, scheme ? {} : config.overrides)
+  };
+}
+
+export function zoomedSize(size, step) {
+  if (step === 0) return defaults.fontSize;
+  return clamp(size + step, limits.fontSize, defaults.fontSize, 1);
+}
+
+// 터미널 한 줄에서 "경로:줄(:칸)" 또는 "경로(줄,칸)"을 찾는다. 줄 번호가 있는 것만 링크로 본다(아무 단어나 링크가 되지 않게).
+// 주소(http://…)는 웹 링크 애드온이 맡으므로 건너뛴다.
+export function findFileLinks(text) {
+  const pattern = /(?<![\w/\\.:-])((?:[A-Za-z]:[\\/]|\.{1,2}[\\/])?(?:[\w.@-]+[\\/])*[\w.@-]*[\w-]\.[A-Za-z0-9]{1,8})(?::(\d+)(?::(\d+))?|\((\d+)(?:,\s?(\d+))?\))/g;
+  const links = [];
+  for (const match of String(text ?? '').matchAll(pattern)) {
+    const before = text.slice(Math.max(0, match.index - 8), match.index);
+    if (/[a-z]+:\/\/\S*$/i.test(before) || /^\w+:\/\//.test(match[0])) continue;
+    const line = Number(match[2] ?? match[4]);
+    const column = Number(match[3] ?? match[5] ?? 1);
+    if (!line) continue;
+    links.push({ start: match.index, end: match.index + match[0].length, path: match[1], line, column });
+  }
+  return links;
+}
+
+// 링크 경로를 터미널 폴더 기준 상대 경로로. 폴더 밖의 절대 경로는 null.
+export function relativeTo(root, target) {
+  const normalize = value => String(value ?? '').replace(/\//g, '\\').replace(/\\+$/, '');
+  const base = normalize(root);
+  const value = normalize(target);
+  if (/^[A-Za-z]:\\/.test(value)) {
+    if (!value.toLowerCase().startsWith(base.toLowerCase() + '\\')) return null;
+    return value.slice(base.length + 1).replace(/\\/g, '/');
+  }
+  const parts = [];
+  for (const part of value.split('\\')) {
+    if (!part || part === '.') continue;
+    if (part === '..') { if (!parts.length) return null; parts.pop(); } else parts.push(part);
+  }
+  return parts.join('/');
+}
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  const listeners = new Set();
+  let config;
+  try { config = normalizeConfig(JSON.parse(localStorage.getItem(configKey) ?? 'null')); }
+  catch { config = normalizeConfig(null); }
+
+  const appTheme = () => document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+  const baseFont = () => getComputedStyle(document.documentElement).getPropertyValue('--terminal-font').trim() || undefined;
+  const paneScheme = pane => window.hermitProfiles?.resolve(pane?.tab?.profileId)?.scheme || undefined;
+  const allPanes = () => typeof panes === 'undefined' ? [] : [...panes.values()];
+
+  function options(pane) {
+    return terminalOptions(config, { appTheme: appTheme(), baseFont: baseFont(), scheme: paneScheme(pane) });
+  }
+
+  function applyToPane(pane) {
+    if (!pane?.terminal) return;
+    const next = options(pane);
+    for (const [key, value] of Object.entries(next)) {
+      if (JSON.stringify(pane.terminal.options[key]) !== JSON.stringify(value)) pane.terminal.options[key] = value;
+    }
+    pane.host.style.padding = paddings[config.padding];
+    pane.section.style.background = next.theme.background;
+    if (config.unicode11 && pane.unicode11 && pane.terminal.unicode.activeVersion !== '11') pane.terminal.unicode.activeVersion = '11';
+    if (!config.unicode11 && pane.terminal.unicode.activeVersion === '11') pane.terminal.unicode.activeVersion = '6';
+    if (config.webgl && pane.renderer !== 'webgl') window.hermitTerminalRenderer?.attach(pane);
+    if (!config.webgl && pane.renderer === 'webgl') window.hermitTerminalRenderer?.detach(pane, '설정에서 끔');
+  }
+
+  function applyAll() {
+    for (const pane of allPanes()) applyToPane(pane);
+    if (typeof scheduleFit === 'function') scheduleFit();
+    for (const listener of listeners) listener(config);
+  }
+
+  function update(patch) {
+    config = normalizeConfig({ ...config, ...patch, overrides: { ...config.overrides, ...(patch?.overrides ?? {}) } });
+    if (patch?.overrides === null) config.overrides = {};
+    localStorage.setItem(configKey, JSON.stringify(config));
+    applyAll();
+    return config;
+  }
+
+  const zoom = step => {
+    update({ fontSize: zoomedSize(config.fontSize, step) });
+    toast('터미널 글자 크기 ' + config.fontSize + 'px', { kind: 'info', timeout: 1200 });
+  };
+
+  window.hermitTerminalConfig = {
+    get: () => config,
+    update,
+    reset: () => update({ ...defaults, overrides: null }),
+    options,
+    applyToPane,
+    applyAll,
+    onChange: listener => { listeners.add(listener); return () => listeners.delete(listener); },
+    zoomIn: () => zoom(1),
+    zoomOut: () => zoom(-1),
+    zoomReset: () => zoom(0)
+  };
+  document.addEventListener('hermit-theme-change', applyAll);
+
+  // ── 터미널 상호작용 ────────────────────────────────────────────────
+  const searchDecorations = {
+    matchBackground: '#7c6a1f', matchBorder: '#b39b30', matchOverviewRuler: '#d4b84a',
+    activeMatchBackground: '#c8711a', activeMatchBorder: '#ffffff', activeMatchColorOverviewRuler: '#ff8c00'
+  };
+
+  function iconButton(icon, label, action) {
+    const element = button('', action);
+    element.type = 'button';
+    element.className = 'icon-button';
+    element.title = element.ariaLabel = label;
+    setPanelIcon(element, icon);
+    return element;
+  }
+
+  function searchBar(pane) {
+    if (pane.searchBar) return pane.searchBar;
+    const bar = document.createElement('div');
+    bar.className = 'terminal-search';
+    bar.setAttribute('role', 'search');
+    bar.hidden = true;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.placeholder = '터미널에서 찾기';
+    input.setAttribute('aria-label', '터미널에서 찾기');
+    input.spellcheck = false;
+    const count = document.createElement('span');
+    count.className = 'terminal-search-count';
+    count.setAttribute('role', 'status');
+    const toggle = (label, title) => {
+      const element = button(label, () => { element.setAttribute('aria-pressed', String(element.getAttribute('aria-pressed') !== 'true')); find(1, true); });
+      element.className = 'terminal-search-toggle';
+      element.title = element.ariaLabel = title;
+      element.setAttribute('aria-pressed', 'false');
+      return element;
+    };
+    const caseToggle = toggle('Aa', '대소문자 구분');
+    const regexToggle = toggle('.*', '정규식');
+    const find = (direction, incremental = false) => {
+      const search = pane.search;
+      if (!search) { count.textContent = '찾기 기능 없음'; return; }
+      const term = input.value;
+      if (!term) { search.clearDecorations(); count.textContent = ''; return; }
+      const optionsFor = { caseSensitive: caseToggle.getAttribute('aria-pressed') === 'true', regex: regexToggle.getAttribute('aria-pressed') === 'true',
+        incremental, decorations: searchDecorations };
+      let found;
+      try { found = direction < 0 ? search.findPrevious(term, optionsFor) : search.findNext(term, optionsFor); }
+      catch { count.textContent = '정규식 오류'; return; }
+      if (!found) count.textContent = '없음';
+    };
+    const close = () => {
+      bar.hidden = true;
+      pane.search?.clearDecorations();
+      pane.terminal.focus();
+    };
+    input.addEventListener('input', () => find(1, true));
+    input.addEventListener('keydown', event => {
+      if (event.key === 'Enter') { event.preventDefault(); find(event.shiftKey ? -1 : 1); }
+      else if (event.key === 'Escape') { event.preventDefault(); close(); }
+    });
+    bar.append(input, count, caseToggle, regexToggle,
+      iconButton('chevron-up', '이전 (Shift+Enter)', () => find(-1)), iconButton('chevron-down', '다음 (Enter)', () => find(1)),
+      iconButton('close', '닫기 (Esc)', close));
+    pane.search?.onDidChangeResults?.(({ resultIndex, resultCount }) => {
+      count.textContent = resultCount ? (resultIndex >= 0 ? resultIndex + 1 : '?') + '/' + resultCount : (input.value ? '없음' : '');
+    });
+    pane.section.append(bar);
+    pane.searchBar = { bar, input, open: () => {
+      bar.hidden = false;
+      const selected = pane.terminal.getSelection();
+      if (selected && !selected.includes('\n')) input.value = selected;
+      input.focus();
+      input.select();
+      if (input.value) find(1, true);
+    }, close };
+    return pane.searchBar;
+  }
+
+  async function pasteClipboard(pane) {
+    const text = await api.readClipboard().catch(() => '');
+    if (text) pane.terminal.paste(text);
+    pane.terminal.focus();
+  }
+
+  async function copySelection(pane) {
+    const text = pane.terminal.getSelection();
+    if (!text) return false;
+    await api.copy(text);
+    return true;
+  }
+
+  function terminalMenu(pane, x, y) {
+    const selected = !!pane.terminal.getSelection();
+    const area = pane.tab.workArea;
+    showContextMenu([
+      ['복사', async () => { await copySelection(pane); pane.terminal.clearSelection(); }, !selected],
+      ['붙여넣기', () => pasteClipboard(pane)],
+      ['모두 선택', () => pane.terminal.selectAll()],
+      ['터미널에서 찾기', () => searchBar(pane).open()],
+      ['화면 지우기', () => { pane.terminal.clear(); pane.terminal.focus(); }],
+      null,
+      area ? ['오른쪽으로 분할', () => newSplitTerminal(area.panel, 'right', pane.cwd)] : null,
+      area ? ['아래로 분할', () => newSplitTerminal(area.panel, 'down', pane.cwd)] : null,
+      null,
+      ['최근 출력 미리보기', () => showRecentContext(pane)],
+      ['명령 결과 보기', () => openReview('results')],
+      ['터미널 설정…', () => window.openTerminalSettings?.()]
+    ], x, y, '터미널');
+  }
+
+  // 터미널이 키를 받기 전에 앱 동작으로 가로챌 키. false를 돌려주면 xterm이 그 키를 터미널로 보내지 않는다.
+  function keyHandler(pane, event) {
+    if (event.type !== 'keydown' || event.isComposing) return true;
+    const plain = event.ctrlKey && !event.altKey && !event.metaKey;
+    const key = event.key.toLowerCase();
+    const agent = pane.agentState === 'started' || ['codex', 'claude', 'agy'].includes(pane.launcher) && pane.agentState !== 'returned';
+    if (plain && event.shiftKey && key === 'f') { searchBar(pane).open(); return false; }
+    if (plain && !event.shiftKey && key === 'f' && !agent) { searchBar(pane).open(); return false; }
+    if (plain && !event.shiftKey && (event.key === '=' || event.key === '+')) { window.hermitTerminalConfig.zoomIn(); return false; }
+    if (plain && !event.shiftKey && event.key === '-') { window.hermitTerminalConfig.zoomOut(); return false; }
+    if (plain && !event.shiftKey && event.key === '0') { window.hermitTerminalConfig.zoomReset(); return false; }
+    if (plain && event.shiftKey && key === 'c') { copySelection(pane); return false; }
+    // Ctrl+V·Ctrl+Shift+V: 브라우저 붙여넣기(paste 이벤트)로 넘겨 xterm이 bracketed paste로 보낸다.
+    if (plain && key === 'v' && (event.shiftKey || config.ctrlVPaste)) return false;
+    // 선택한 글이 있으면 Ctrl+C는 복사, 없으면 그대로 터미널로(중단 신호).
+    if (plain && !event.shiftKey && key === 'c' && config.smartCopy && pane.terminal.hasSelection()) {
+      copySelection(pane).then(() => pane.terminal.clearSelection());
+      return false;
+    }
+    return true;
+  }
+
+  function linkProvider(pane) {
+    return {
+      provideLinks(y, callback) {
+        const line = pane.terminal.buffer.active.getLine(y - 1);
+        if (!line) { callback(undefined); return; }
+        const text = line.translateToString(true);
+        const links = findFileLinks(text).map(link => ({
+          range: { start: { x: link.start + 1, y }, end: { x: link.end, y } },
+          text: text.slice(link.start, link.end),
+          decorations: { pointerCursor: true, underline: true },
+          activate(event) {
+            if (config.linkModifier && !event.ctrlKey) { toast('Ctrl을 누른 채 클릭하면 파일을 엽니다.', { kind: 'info', timeout: 1600 }); return; }
+            const root = pane.promptDirectory || pane.cwd;
+            const relative = relativeTo(root, link.path);
+            if (relative === null) { toast('작업 폴더 밖의 파일입니다: ' + link.path, { kind: 'warn' }); return; }
+            const area = pane.tab.workArea && panelTree.contains(pane.tab.workArea.panel) ? pane.tab.workArea : workAreaFor();
+            openSourceTab(root, relative, link.line, area).catch(report);
+          }
+        }));
+        callback(links.length ? links : undefined);
+      }
+    };
+  }
+
+  async function attach(pane) {
+    if (pane.featuresAttached) return;
+    pane.featuresAttached = true;
+    applyToPane(pane);
+    window.ptyBridge?.attach(pane);
+    pane.terminal.attachCustomKeyEventHandler(event => keyHandler(pane, event));
+    pane.terminal.registerLinkProvider(linkProvider(pane));
+    pane.terminal.onSelectionChange(() => {
+      if (config.copyOnSelect && pane.terminal.hasSelection()) api.copy(pane.terminal.getSelection()).catch(() => {});
+    });
+    pane.terminal.onBell(() => {
+      if (config.bell === 'visual') {
+        pane.section.classList.remove('bell');
+        requestAnimationFrame(() => pane.section.classList.add('bell'));
+        setTimeout(() => pane.section.classList.remove('bell'), 400);
+      } else if (config.bell === 'notify' && (document.hidden || !document.hasFocus())) {
+        api.notify({ title: (pane.tab.task?.name ?? pane.tab.name) + ' · 터미널 벨', body: pane.cwd }).catch(() => {});
+      }
+    });
+    pane.section.addEventListener('contextmenu', event => {
+      // 마우스를 쓰는 TUI(마우스 추적을 켠 앱)에는 오른쪽 단추를 넘긴다. Shift를 누르면 언제나 앱 메뉴.
+      if (pane.terminal.modes.mouseTrackingMode !== 'none' && !event.shiftKey) return;
+      event.preventDefault();
+      if (config.rightClick === 'paste' && !event.shiftKey) {
+        if (pane.terminal.hasSelection()) copySelection(pane).then(() => pane.terminal.clearSelection());
+        else pasteClipboard(pane);
+      } else terminalMenu(pane, event.clientX, event.clientY);
+    });
+    pane.section.addEventListener('wheel', event => {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.deltaY < 0) window.hermitTerminalConfig.zoomIn();
+      else if (event.deltaY > 0) window.hermitTerminalConfig.zoomOut();
+    }, { passive: false, capture: true });
+    const addons = await window.hermitTerminalAddons?.ready.catch(() => null);
+    if (!addons || !panes.has(pane.id)) return;
+    if (addons.unicode11) {
+      try { pane.terminal.loadAddon(new addons.unicode11()); pane.unicode11 = true; } catch {}
+    }
+    if (addons.webLinks) {
+      try {
+        pane.terminal.loadAddon(new addons.webLinks((event, uri) => {
+          if (config.linkModifier && !event.ctrlKey) { toast('Ctrl을 누른 채 클릭하면 링크를 엽니다.', { kind: 'info', timeout: 1600 }); return; }
+          api.openLink(uri).catch(report);
+        }));
+      } catch {}
+    }
+    if (addons.search) {
+      try { pane.search = new addons.search(); pane.terminal.loadAddon(pane.search); } catch { pane.search = null; }
+    }
+    applyToPane(pane);
+  }
+
+  window.hermitTerminalFeatures = { attach, openSearch: pane => searchBar(pane).open(), menu: terminalMenu };
+}

@@ -1,10 +1,10 @@
-// 채팅 마크다운(renderer/chat/markdown.mjs) 테스트: 블록 파서, 인라인 서식, 구문 강조 토큰.
+// 마크다운(renderer/core/markdown.mjs) 테스트: 블록 파서, 인라인 서식, 구문 강조 토큰.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
-const load = () => import(pathToFileURL(path.join(__dirname, '..', 'renderer', 'chat', 'markdown.mjs')).href);
+const load = () => import(pathToFileURL(path.join(__dirname, '..', 'renderer', 'core', 'markdown.mjs')).href);
 
 test('블록을 나누고 블록마다 원문을 남긴다(증분 렌더의 비교 기준)', async () => {
   const { parseBlocks } = await load();

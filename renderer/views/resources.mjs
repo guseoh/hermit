@@ -1,3 +1,12 @@
+// 리소스 메뉴: 앱과 터미널별 메모리. 터미널 줄을 누르면(또는 Enter) 그 터미널로 간다.
+function focusResourcePane(pane) {
+  if (!panes.has(pane.id)) return;
+  byId('resource-menu').hidePopover();
+  if (!pane.tab.workArea) setDrawer(true);
+  selectTab(pane.tab, false);
+  selectPane(pane, true);
+}
+
 async function refreshResources() {
   const summary = byId('resource-summary');
   const refresh = byId('refresh-resources');
@@ -9,12 +18,18 @@ async function refreshResources() {
     const rows = byId('resource-rows');
     rows.replaceChildren();
     const memory = bytes => Number.isFinite(bytes) ? (bytes / 1048576).toFixed(1) + ' MiB' : '—';
-    const add = (name, bytes) => {
+    const add = (name, bytes, pane) => {
       const row = rows.insertRow();
       row.insertCell().textContent = name;
       row.insertCell().textContent = memory(bytes);
+      if (!pane) return;
+      row.className = 'resource-pane';
+      row.tabIndex = 0;
+      row.title = '이 터미널로 이동';
+      row.onclick = () => focusResourcePane(pane);
+      row.onkeydown = event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); focusResourcePane(pane); } };
     };
-    add('Workbench · 프로세스 ' + snapshot.appProcesses + '개', snapshot.appBytes);
+    add('Hermit · 프로세스 ' + snapshot.appProcesses + '개', snapshot.appBytes);
     let total = snapshot.appBytes ?? 0;
     let partial = snapshot.appBytes === null;
     for (const terminal of snapshot.terminals) {
@@ -22,7 +37,7 @@ async function refreshResources() {
       if (!pane) continue;
       if (terminal.bytes === null) partial = true;
       add(pane.tab.name + (pane.tab.panes.length > 1 ? ' · 패널 ' + (pane.tab.panes.indexOf(pane) + 1) : '')
-        + (terminal.count ? ' · 프로세스 ' + terminal.count + '개' : ''), terminal.bytes);
+        + (terminal.count ? ' · 프로세스 ' + terminal.count + '개' : ''), terminal.bytes, pane);
       total += terminal.bytes ?? 0;
     }
     add(partial ? '확인된 합계' : '합계', total);

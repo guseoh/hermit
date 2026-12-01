@@ -13,6 +13,8 @@ function useDom(pane, why) {
 
 function attach(pane) {
   if (!pane?.terminal || pane.webgl || pane.renderer === 'webgl') return pane?.renderer;
+  // 터미널 설정에서 GPU 가속을 끄면 DOM 렌더러로 둔다.
+  if (window.hermitTerminalConfig?.get().webgl === false) { useDom(pane, '설정에서 끔'); return 'dom'; }
   if (state === 'loading') { waiting.add(pane); useDom(pane, '불러오는 중'); return 'dom'; }
   if (state !== 'ready') { useDom(pane, reason); return 'dom'; }
   if (!pane.terminal.element) { useDom(pane, '터미널이 아직 열리지 않음'); return 'dom'; }
@@ -62,8 +64,19 @@ function load() {
 if (typeof panes !== 'undefined') for (const pane of panes.values()) attach(pane);
 load();
 
+// 설정에서 WebGL을 끄면 붙어 있던 애드온을 떼고 DOM 렌더러로 다시 그린다.
+function detach(pane, why = '설정에서 끔') {
+  const addon = pane?.webgl;
+  if (!addon) { if (pane) useDom(pane, why); return; }
+  pane.webgl = null;
+  try { addon.dispose(); } catch {}
+  useDom(pane, why);
+  try { pane.terminal.refresh(0, pane.terminal.rows - 1); } catch {}
+}
+
 window.hermitTerminalRenderer = {
   attach,
+  detach,
   get state() { return state; },
   get reason() { return reason; }
 };

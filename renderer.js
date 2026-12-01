@@ -9,6 +9,18 @@ let active = null;
 let fitFrame = 0;
 const currentPane = () => active?.activePane;
 
+// 터미널 설정 모듈(renderer/core/terminal-config.mjs)이 없을 때 쓰는 기본 색: CSS 토큰(--terminal, --text, --terminal-selection).
+function terminalThemeFromCss() {
+  const palette = getComputedStyle(document.documentElement);
+  const foreground = palette.getPropertyValue('--text').trim();
+  return {
+    background: palette.getPropertyValue('--terminal').trim(),
+    foreground,
+    cursor: foreground,
+    selectionBackground: palette.getPropertyValue('--terminal-selection').trim()
+  };
+}
+
 // ── 토스트 알림 ─────────────────────────────────────────────────────────
 // 예전 하단 상태 줄(#status) 대신 오른쪽 아래에 잠깐 띄운다. 오류는 더 오래 남고, 마우스를 올리면 사라지지 않는다.
 const toastHost = document.createElement('div');
@@ -85,15 +97,6 @@ function button(label, action) {
 }
 
 
-const terminalArea = byId('terminals');
-const dropGuide = document.createElement('div');
-dropGuide.className = 'split-drop-guide';
-dropGuide.setAttribute('aria-hidden', 'true');
-dropGuide.hidden = true;
-terminalArea.append(dropGuide);
-
-
-
 function trackPointer(event, move, finish) {
   const pointerId = event.pointerId;
   const controller = new AbortController();
@@ -117,141 +120,30 @@ function trackPointer(event, move, finish) {
   window.addEventListener('blur', () => stop(null), { signal: controller.signal });
 }
 
-
-function registerTabDrag(element, getPane, moveWithinTab = false) {
-  element.dataset.tabDrag = '';
-  let suppressClick = false;
-
-  element.addEventListener('pointerdown', event => {
-    suppressClick = false;
-    if (event.button !== 0 || !event.isPrimary || active?.expanded) return;
-    const source = getPane();
-    if (!source) return;
-    let moved = false;
-    const resolveDrop = next => {
-      const drop = splitDrop(next);
-      if (!drop || !canSplit(drop.pane, drop.direction)) return null;
-      const move = source.tab !== active || (moveWithinTab && source !== drop.pane);
-      return { ...drop, move };
-    };
-
-    trackPointer(event, next => {
-      if (!moved && Math.hypot(next.clientX - event.clientX, next.clientY - event.clientY) < 7) return;
-      moved = true;
-      showSplitGuide(resolveDrop(next));
-    }, next => {
-      if (!moved) return;
-      suppressClick = true;
-      dropGuide.hidden = true;
-      delete dropGuide.dataset.direction;
-      const drop = next && resolveDrop(next);
-      if (!drop || !panes.has(source.id)) return;
-      if (drop.move) movePane(source, drop.pane, drop.direction);
-      else openPane(active, drop.pane.cwd, 'shell', drop.pane, drop.direction).catch(report);
-    });
-  });
-  element.addEventListener('click', event => {
-    if (!suppressClick) return;
-    suppressClick = false;
-    if (!event.detail) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-  }, true);
-}
-
-const splitDirections = { left: '왼쪽', right: '오른쪽', up: '위쪽', down: '아래쪽' };
-
-function isHorizontalSplit(direction) {
-  return direction === 'left' || direction === 'right';
-}
-
-function canSplit(pane, direction) {
-  if (!pane || pane.tab.expanded) return false;
-  const rect = pane.section.getBoundingClientRect();
-  return isHorizontalSplit(direction) ? rect.width >= 276 : rect.height >= 208;
-}
-
-function splitDrop(event) {
-  const section = document.elementFromPoint(event.clientX, event.clientY)?.closest('.terminal-pane');
-  const pane = panes.get(section?.dataset.paneId);
-  if (!pane || pane.tab !== active) return null;
-  const rect = section.getBoundingClientRect();
-  const x = (event.clientX - rect.left) / rect.width;
-  const y = (event.clientY - rect.top) / rect.height;
-  const distances = { left: x, right: 1 - x, up: y, down: 1 - y };
-  const direction = Object.keys(distances).reduce((best, edge) => distances[edge] < distances[best] ? edge : best);
-  return distances[direction] <= 0.33 ? { pane, direction, rect } : null;
-}
-
-function showSplitGuide(drop) {
-  dropGuide.hidden = false;
-  if (!drop) {
-    delete dropGuide.dataset.direction;
-    dropGuide.textContent = '분할할 패널의 가장자리에 놓기';
-    return;
-  }
-  const { direction, rect, move } = drop;
-  const area = terminalArea.getBoundingClientRect();
-  const width = rect.width * (isHorizontalSplit(direction) ? 0.5 : 1);
-  const height = rect.height * (isHorizontalSplit(direction) ? 1 : 0.5);
-  dropGuide.dataset.direction = direction;
-  dropGuide.style.setProperty('--drop-left', rect.left - area.left + (direction === 'right' ? width : 0) + 'px');
-  dropGuide.style.setProperty('--drop-top', rect.top - area.top + (direction === 'down' ? height : 0) + 'px');
-  dropGuide.style.setProperty('--drop-width', width + 'px');
-  dropGuide.style.setProperty('--drop-height', height + 'px');
-  dropGuide.textContent = splitDirections[direction] + (move ? '으로 패널 이동' : '에 새 PowerShell 열기');
-}
-
-function movePane(pane, anchor, direction) {
-  const origin = pane.tab;
-  const target = anchor.tab;
-  collapseSplit(pane);
-  if (origin !== target) {
-    origin.panes.splice(origin.panes.indexOf(pane), 1);
-    target.panes.push(pane);
-    pane.tab = target;
-    if (!origin.panes.length) removeTab(origin);
-    else if (origin.activePane === pane) origin.activePane = origin.panes[0];
-    if (origin.expanded === pane) origin.expanded = null;
-  }
-  placePane(pane, anchor, direction);
-  selectPane(pane, true);
-  if (origin !== target && origin.panes.length) refreshPaneControls(origin);
-  renderSidebar();
-  scheduleFit();
-}
-
-
+// 스크래치(플로팅) 터미널 머리줄의 셸 칩. 누르면 그 셸로, 가운데 클릭·×로 닫고, 두 번 누르면 이름을 바꾼다.
 function renderSidebar() {
-  const sidebar = byId('workspaces');
-  sidebar.replaceChildren();
-  const query = byId('project-search').value.trim().toLowerCase();
-  const folder = dockFolderKey();
-  for (const group of groups.values()) {
-    if (folder && terminalFolderKey(group.path) !== folder) continue;
-    const matching = group.tabs.filter(tab => !tab.workArea && (group.path + ' ' + tab.name).toLowerCase().includes(query));
-    if (!matching.length) continue;
-    const section = document.createElement('section');
-    section.className = 'group';
-    const header = document.createElement('header');
-    const title = document.createElement('strong');
-    title.textContent = group.name;
-    title.title = group.path;
-    const add = button('+', () => openTab(group));
-    add.setAttribute('aria-label', group.name + '에 탭 추가');
-    header.append(title, add);
-    section.append(header);
-    for (const tab of matching) {
-      const item = button(tab.name, () => { if (!tab.workspacePanel) setDrawer(true); selectTab(tab); });
-      item.className = 'tab';
-      item.dataset.terminalTabId = tab.id;
-      item.title = tab.name + ' · 끌어서 분할';
-      registerTabDrag(item, () => tab === active || tab.panes.length === 1 ? tab.activePane : null);
-      item.setAttribute('aria-current', String(tab === active));
-      section.append(item);
-    }
-    sidebar.append(section);
-  }
+  const strip = byId('scratch-tabs');
+  strip.replaceChildren(...dockTabs().map(tab => {
+    const chip = document.createElement('div');
+    chip.className = 'scratch-tab';
+    chip.dataset.terminalTabId = tab.id;
+    chip.dataset.active = String(tab === active);
+    const select = button('', () => { setDrawer(true); selectTab(tab); });
+    select.setAttribute('role', 'tab');
+    select.setAttribute('aria-selected', String(tab === active));
+    const label = document.createElement('span');
+    label.textContent = tab.name;
+    select.append(label);
+    select.title = (tab.activePane?.cwd ?? '') + ' · 두 번 눌러 이름 변경';
+    select.ondblclick = () => editInline(label, name => renameTab(tab, name));
+    select.addEventListener('auxclick', event => { if (event.button === 1) closeTab(tab); });
+    const close = button('', () => closeTab(tab));
+    close.className = 'icon-button';
+    close.title = close.ariaLabel = tab.name + ' 닫기';
+    setPanelIcon(close, 'close');
+    chip.append(select, close);
+    return chip;
+  }));
 }
 
 const resultPinsKey = 'workbench.result-pins';
@@ -297,7 +189,7 @@ function updateExportButtons() {
   const disabled = !records.some(record => record.selected);
   byId('copy').disabled = disabled;
   byId('save').disabled = disabled;
-  byId('attach-terminal-results').disabled = disabled || !canAttachTerminalResults();
+  byId('attach-terminal-results').disabled = disabled;
   const all = byId('select-all');
   all.disabled = !records.length;
   const count = records.filter(record => record.selected).length;
@@ -409,49 +301,23 @@ function scheduleFit() {
     for (const tab of tabs.values()) {
       if (tab.host.getClientRects().length) tab.panes.forEach(fitPane);
     }
-    refreshSplitActions();
+    refreshDockSummary();
   });
 }
 
+// 터미널 탭의 상태 배지·복사·메뉴는 그 탭이 보이는 탭바 오른쪽에 둔다(플로팅 터미널이면 그 머리줄에).
 function refreshPaneControls(tab) {
-  const multiple = tab.panes.length > 1;
-  const workspaceActions = tab.workArea?.current === tab ? tab.workArea.actions : null;
-  const singlePane = tab.panes[0];
-  if (workspaceActions && singlePane && !multiple && singlePane.actions.parentElement !== workspaceActions) {
-    workspaceActions.replaceChildren(singlePane.actions);
-  } else if (workspaceActions && multiple) workspaceActions.replaceChildren();
-  for (const pane of tab.panes) {
-    pane.section.dataset.active = String(pane === tab.activePane);
-    pane.section.hidden = !!tab.expanded && tab.expanded !== pane;
-    pane.header.hidden = !!workspaceActions && !multiple;
-    if ((!workspaceActions || multiple) && pane.actions.parentElement !== pane.header) {
-      pane.header.append(pane.actions);
-    }
-    pane.expand.hidden = !multiple;
-    pane.expand.textContent = tab.expanded === pane ? '복원' : '확대';
-    pane.expand.setAttribute('aria-pressed', String(tab.expanded === pane));
-    pane.close.hidden = !multiple;
-  }
-  tab.host.dataset.expanded = String(!!tab.expanded);
-  refreshSplitActions();
+  const pane = tab.activePane;
+  if (!pane) return;
+  const host = tab.workArea ? (tab.workArea.current === tab ? tab.workArea.actions : null) : byId('dock-pane-actions');
+  if (host && pane.actions.parentElement !== host) host.replaceChildren(pane.actions);
+  pane.section.dataset.active = 'true';
+  refreshDockSummary();
 }
 
-function refreshSplitActions() {
-  const pane = currentPane();
-  byId('split-terminal-right').disabled = !canSplit(pane, 'right');
-  byId('split-terminal-down').disabled = !canSplit(pane, 'down');
-  byId('terminal-layout-summary').textContent = pane
-    ? (active.panes.length > 1 ? active.panes.length + '개 패널 · ' : '') + pane.cwd
-    : '터미널 패널';
+function refreshDockSummary() {
+  const pane = dockPane();
 }
-
-function splitActiveTerminal(direction) {
-  const pane = currentPane();
-  if (!canSplit(pane, direction)) return;
-  openPane(pane.tab, pane.cwd, 'shell', pane, direction).catch(report);
-}
-byId('split-terminal-right').onclick = () => splitActiveTerminal('right');
-byId('split-terminal-down').onclick = () => splitActiveTerminal('down');
 
 function selectPane(pane, focus = false) {
   const tab = pane.tab;
@@ -468,12 +334,9 @@ function selectPane(pane, focus = false) {
 }
 
 function selectTab(tab, focus = true) {
-  if (active && !active.workspacePanel) active.host.hidden = true;
+  if (active && !active.workspacePanel && active !== tab) active.host.hidden = true;
   active = tab ?? null;
-  byId('tab-title').textContent = active?.name ?? '터미널';
-  const legacyTab = [...tabs.values()].some(item => !item.workArea);
-  byId('empty-terminal').hidden = !!active && (legacyTab || !active.workArea);
-  byId('rename').disabled = byId('close').disabled = !active;
+  byId('empty-terminal').hidden = dockTabs().length > 0;
   status(active?.activePane?.message ?? '');
   if (active) {
     if (active.workArea) {
@@ -487,77 +350,7 @@ function selectTab(tab, focus = true) {
   }
   renderSidebar();
   renderResults();
-  refreshSplitActions();
 }
-
-
-function setSplitRatio(split, ratio) {
-  split.ratio = Math.max(25, Math.min(75, ratio));
-  split.element.style.setProperty('--split-first', split.ratio + 'fr');
-  split.element.style.setProperty('--split-second', (100 - split.ratio) + 'fr');
-  onChatLayoutChanged?.();
-  split.divider.setAttribute('aria-valuenow', Math.round(split.ratio));
-  scheduleFit();
-}
-
-function splitDivider(split) {
-  const divider = document.createElement('div');
-  divider.className = 'split-divider';
-  divider.tabIndex = 0;
-  divider.setAttribute('role', 'separator');
-  divider.setAttribute('aria-label', '터미널 분할 크기');
-  divider.setAttribute('aria-orientation', split.horizontal ? 'vertical' : 'horizontal');
-  divider.title = '끌어서 패널 크기 조절';
-  divider.setAttribute('aria-valuemin', '25');
-  divider.setAttribute('aria-valuemax', '75');
-  divider.setAttribute('aria-valuenow', '50');
-
-  divider.addEventListener('pointerdown', event => {
-    if (event.button !== 0 || !event.isPrimary) return;
-    event.preventDefault();
-    divider.focus();
-    divider.dataset.resizing = '';
-    trackPointer(event, next => {
-      const bounds = split.element.getBoundingClientRect();
-      const offset = split.horizontal ? next.clientX - bounds.left : next.clientY - bounds.top;
-      const length = split.horizontal ? bounds.width : bounds.height;
-      if (length) setSplitRatio(split, offset / length * 100);
-    }, () => { delete divider.dataset.resizing; });
-  });
-
-  divider.addEventListener('keydown', event => {
-    const keys = split.horizontal ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
-    if (!keys.includes(event.key)) return;
-    event.preventDefault();
-    setSplitRatio(split, split.ratio + (event.key === keys[0] ? -5 : 5));
-  });
-  return divider;
-}
-
-function placePane(pane, anchor, direction) {
-  if (!anchor) {
-    pane.tab.host.append(pane.section);
-    return;
-  }
-  const element = document.createElement('div');
-  element.className = 'terminal-split';
-  const split = { element, horizontal: isHorizontalSplit(direction), ratio: 50 };
-  element.terminalSplit = split;
-  element.dataset.axis = split.horizontal ? 'columns' : 'rows';
-  split.divider = splitDivider(split);
-  const before = direction === 'left' || direction === 'up';
-  anchor.section.replaceWith(element);
-  element.append(before ? pane.section : anchor.section, split.divider, before ? anchor.section : pane.section);
-}
-
-function collapseSplit(pane) {
-  const split = pane.section.parentElement;
-  if (!split?.classList.contains('terminal-split')) return null;
-  const sibling = split.firstElementChild === pane.section ? split.lastElementChild : split.firstElementChild;
-  split.replaceWith(sibling);
-  return sibling;
-}
-
 
 function recordCommand(pane, encodedCommand, outcome = {}) {
   const terminal = pane.terminal;
@@ -727,37 +520,35 @@ function terminalMessage(pane, message) {
 }
 
 function paneTitle(launcher) {
-  return { shell: 'PowerShell', codex: 'Codex', claude: 'Claude', agy: 'Antigravity', 'claude-login': 'Claude 로그인', pwsh: 'PowerShell 7', wsl: 'WSL' }[launcher];
+  return { shell: 'PowerShell', codex: 'Codex', claude: 'Claude', agy: 'Antigravity', 'claude-login': 'Claude 로그인', pwsh: 'PowerShell 7', wsl: 'WSL',
+    gitbash: 'Git Bash', cmd: '명령 프롬프트', custom: '터미널' }[launcher] ?? launcher;
 }
 
-async function openPane(tab, cwd, launcher, anchor = null, direction = null, executable, resumeId) {
+// 상태 배지는 평소(연결됨)에는 숨기고, 연결 중·작업 중·입력 대기·종료처럼 알아야 할 때만 보인다.
+function setPaneBadge(pane, text, kind = 'info') {
+  pane.badge.textContent = text ?? '';
+  pane.badge.hidden = !text;
+  pane.badge.dataset.kind = kind;
+}
+
+// 터미널 탭 하나에는 터미널 하나만 둔다. 나란히 보려면 작업 영역을 분할한다(분할은 panels.js 트리 하나).
+// session: 작업 세션의 에이전트 대화({ id }) — Codex는 codex resume, Claude Code는 이어 열기 또는 그 ID로 새 대화.
+async function openPane(tab, cwd, launcher, executable, session) {
   const id = crypto.randomUUID();
   const section = document.createElement('section');
   section.className = 'terminal-pane';
   section.dataset.paneId = id;
   section.setAttribute('aria-label', paneTitle(launcher) + ' 터미널');
-  const header = document.createElement('div');
-  header.className = 'pane-header';
-  const title = document.createElement('strong');
-  title.textContent = cwd.split(/[\\/]/).filter(Boolean).at(-1) ?? cwd;
-  title.title = cwd + ' · 끌어서 분할';
-  registerTabDrag(title, () => pane, true);
   const badge = document.createElement('span');
   badge.className = 'pane-state';
-  badge.textContent = '연결 중';
-  const expand = button('확대', () => {
-    pane.tab.expanded = pane.tab.expanded === pane ? null : pane;
-    selectPane(pane, true);
-    scheduleFit();
-  });
-  const close = button('닫기', () => closePane(pane));
-  close.setAttribute('aria-label', paneTitle(launcher) + ' 패널 닫기');
+  badge.setAttribute('role', 'status');
   const actions = document.createElement('div');
   actions.className = 'pane-actions';
   const context = button('', () => showTerminalCopyMenu(pane, context));
   context.className = 'icon-button';
-  context.title = '터미널 복사 옵션';
+  context.title = '터미널 동작 (복사·검색·지우기)';
   context.setAttribute('aria-label', context.title);
+  context.setAttribute('aria-haspopup', 'menu');
   setPanelIcon(context, 'more');
   const copy = button('', async () => {
     const text = pane.terminal.getSelection() || readTerminalRows(pane.terminal.buffer.active, pane.terminal.buffer.active.viewportY, pane.terminal.rows);
@@ -774,56 +565,39 @@ async function openPane(tab, cwd, launcher, anchor = null, direction = null, exe
   });
   let copyTimer;
   copy.className = 'icon-button copy-terminal-screen';
-  copy.title = '선택 영역 또는 현재 화면 복사 · 메뉴에서 범위 선택';
+  copy.title = '선택 영역 또는 현재 화면 복사';
   copy.setAttribute('aria-label', copy.title);
   setPanelIcon(copy, 'copy');
-  copy.oncontextmenu = event => {
-    event.preventDefault();
-    showTerminalCopyMenu(pane, copy);
-  };
-  copy.onkeydown = event => {
-    if (!event.shiftKey || event.key !== 'F10') return;
-    event.preventDefault();
-    showTerminalCopyMenu(pane, copy);
-  };
-  actions.append(badge, copy, context, expand, close);
-  header.append(title, actions);
+  actions.append(badge, copy, context);
   const host = document.createElement('div');
   host.className = 'pane-screen';
-  section.append(header, host);
+  section.append(host);
 
   const palette = getComputedStyle(document.documentElement);
-  const foreground = palette.getPropertyValue('--text').trim();
+  // 글꼴·색·커서·스크롤백은 터미널 설정을 따른다(window.hermitTerminalConfig). 탭의 프로필 스킴이 있으면 그것을 쓴다.
+  const configured = window.hermitTerminalConfig?.options({ tab }) ?? {
+    scrollback: 20000, fontFamily: palette.getPropertyValue('--terminal-font').trim(), fontSize: 14, theme: terminalThemeFromCss()
+  };
   const terminal = new Terminal({
-    scrollback: 20000, fontFamily: palette.getPropertyValue('--terminal-font').trim(), fontSize: 14,
-    theme: {
-      background: palette.getPropertyValue('--terminal').trim(),
-      foreground,
-      cursor: foreground,
-      selectionBackground: palette.getPropertyValue('--terminal-selection').trim()
-    },
+    ...configured,
     windowsPty: { backend: 'conpty' },
     // registerDecoration (command chips) is still a proposed API in xterm 6.
     allowProposedApi: true
   });
   const fit = new FitAddon.FitAddon();
   terminal.loadAddon(fit);
-  const pane = {
-    id, tab, cwd, launcher, section, host, terminal, fit, expand, close, badge,
-    header, actions, records: [], running: false, resumeId
-  };
+  const pane = { id, tab, cwd, launcher, section, host, terminal, fit, badge, actions, records: [], running: false, session };
   tab.panes.push(pane);
+  tab.activePane = pane;
   panes.set(id, pane);
-  placePane(pane, anchor, direction);
+  tab.host.append(section);
+  setPaneBadge(pane, '연결 중');
   terminal.open(host);
   // WebGL 렌더러(renderer/core/terminal-webgl.mjs). 없거나 실패하면 DOM 렌더러 그대로.
   window.hermitTerminalRenderer?.attach(pane);
+  window.hermitTerminalFeatures?.attach(pane);
 
   section.addEventListener('focusin', () => selectPane(pane));
-  header.addEventListener('click', event => {
-    if (event.target.closest('button')) return;
-    selectPane(pane, true);
-  });
   terminal.parser.registerOscHandler(777, data => {
     const [type, encodedCommand, succeeded, elapsed] = data.split(';');
     if (type === 'workbench-directory') {
@@ -833,12 +607,15 @@ async function openPane(tab, cwd, launcher, anchor = null, direction = null, exe
     }
     if (type === 'workbench-agent') {
       pane.agentState = encodedCommand;
-      pane.badge.textContent = { started: 'CLI 시작됨', returned: 'PowerShell', missing: '실행 실패' }[encodedCommand] ?? '연결됨';
-      // 에이전트 TUI가 끝나고 PowerShell로 돌아왔음을 알린다(작업의 채팅 복귀에 쓴다).
+      if (encodedCommand === 'started') setPaneBadge(pane, launcherName(pane.launcher, true) + ' 실행 중');
+      else if (encodedCommand === 'missing') setPaneBadge(pane, '실행 실패', 'error');
+      else setPaneBadge(pane, null);
+      // 에이전트 TUI가 끝나고 PowerShell로 돌아왔음을 알린다(작업 상태를 비운다).
       if (encodedCommand === 'returned') {
         pane.hookState = undefined;
         document.dispatchEvent(new CustomEvent('workbench-agent-returned', { detail: pane.id }));
       }
+      if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
       return true;
     }
     return type === 'workbench-prompt' && recordCommand(pane, encodedCommand, {
@@ -857,38 +634,40 @@ async function openPane(tab, cwd, launcher, anchor = null, direction = null, exe
   const { cols, rows } = terminal;
   pane.size = { cols, rows };
   try {
-    if (resumeId) await api.spawn(id, cwd, cols, rows, launcher, executable, resumeId);
-    else await api.spawn(id, cwd, cols, rows, launcher, executable);
+    await api.spawn(id, cwd, cols, rows, launcher, executable, session ?? undefined);
     if (!panes.has(id)) {
       await api.close(id);
       return;
     }
     if (!pane.exited) {
       pane.running = true;
-      if (!pane.agentState) badge.textContent = ['shell', 'pwsh', 'wsl'].includes(launcher) ? '연결됨' : 'CLI 시작 중';
+      if (!pane.agentState) setPaneBadge(pane, ['shell', 'pwsh', 'wsl'].includes(launcher) ? null : launcherName(launcher, true) + ' 시작 중');
       if (active === pane.tab) fitPane(pane);
     }
   } catch (error) {
     if (!panes.has(id)) return;
-    badge.textContent = '연결 실패';
+    setPaneBadge(pane, '연결 실패', 'error');
     terminalMessage(pane, error.message);
-    if (resumeId || launcher === 'claude-login') pane.exited = true;
+    pane.exited = true;
   }
-  onChatLayoutChanged?.();
+  if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
+  onWorkspaceLayoutChanged?.();
   return pane;
 }
 
-function openTab(group, cwd = group.path, launcher = 'shell', executable, resumeId, area, activate = true) {
+// setup(tab): 탭바에 붙기 전에 이름·작업을 정한다(작업 세션 탭이 'Claude 1' 같은 이름으로 잠깐 보이지 않게).
+function openTab(group, cwd = group.path, launcher = 'shell', executable, session, area, activate = true, setup) {
   const host = document.createElement('div');
   host.className = 'terminal-tab';
   const tab = { id: crypto.randomUUID(), name: paneTitle(launcher) + ' ' + (++group.count),
-    group, host, panes: [], expanded: null };
+    group, host, panes: [], activePane: null };
   group.tabs.push(tab);
   tabs.set(tab.id, tab);
+  setup?.(tab);
   if (area) attachWorkAreaTab(tab, area, activate);
   else byId('terminals').append(host);
   if (activate) selectTab(tab);
-  return openPane(tab, cwd, launcher, null, null, executable, resumeId);
+  return openPane(tab, cwd, launcher, executable, session);
 }
 
 function terminalFolderKey(path) {
@@ -902,20 +681,16 @@ function findFolderPane(path, dockOnly = false) {
 }
 
 // The floating terminal is global, so it lists every floating shell regardless of the task in front.
-function dockFolderKey() {
-  return null;
-}
-
 function dockTabs() {
-  const key = dockFolderKey();
-  return [...tabs.values()].filter(tab => !tab.workArea && (!key || terminalFolderKey(tab.group.path) === key));
+  return [...tabs.values()].filter(tab => !tab.workArea);
 }
 
 function dockPane() {
   return active && !active.workArea ? active.activePane : null;
 }
 
-function openWorkspace(path, launcher = 'shell', resumeId, executable, area, activate = true) {
+// area를 주면 작업 영역의 탭으로, 아니면 플로팅 터미널에 연다.
+function openWorkspace(path, launcher = 'shell', session, executable, area, activate = true, setup) {
   const key = terminalFolderKey(path);
   let group = groups.get(key);
   if (!group) {
@@ -923,13 +698,14 @@ function openWorkspace(path, launcher = 'shell', resumeId, executable, area, act
     group = { name, path, tabs: [], count: 0 };
     groups.set(key, group);
   }
-  return openTab(group, path, launcher, executable, resumeId, area, activate);
+  return openTab(group, path, launcher, executable, session, area, activate, setup);
 }
 
 function disposePane(pane) {
   panes.delete(pane.id);
   pane.prompt?.marker.dispose();
   pane.records.forEach(disposeRecord);
+  window.hermitPortBanner?.clear(pane);
   pane.terminal.dispose();
   pane.actions.remove();
   pane.section.remove();
@@ -943,12 +719,16 @@ function removeTab(tab) {
   removeWorkAreaTab(tab);
 }
 
-function closeTab(tab) {
-  const conversationPane = tab.panes.find(pane => pane.resumeId && !pane.exited);
-  if (conversationPane) {
-    status(launcherName(conversationPane.launcher) + '에서 /exit를 입력한 뒤 터미널을 닫으세요.');
-    return;
-  }
+// 에이전트가 작업 중이면 확인을 받는다. 대화는 CLI가 세션 파일에 이미 써 두어 다시 열면 이어진다.
+async function closeTab(tab, { confirm = true } = {}) {
+  const working = tab.panes.find(pane => !pane.exited && pane.hookState === 'working');
+  if (confirm && working && !await confirmAction({
+    title: launcherName(working.launcher) + '가 작업 중입니다',
+    target: tab.name + '\n' + working.cwd,
+    result: '터미널을 닫으면 진행 중인 응답이 중단됩니다.',
+    note: '대화 기록은 남아 있어 작업을 다시 열면 이어서 할 수 있습니다.',
+    confirmLabel: '닫기', danger: true
+  })) return false;
   const area = tab.workArea;
   const wasActive = active === tab;
   tab.panes.forEach(disposePane);
@@ -956,43 +736,26 @@ function closeTab(tab) {
   if (wasActive) {
     const current = area?.current;
     if (current && !current.panes) { selectTab(null); activateWorkAreaTab(current); }
-    else selectTab(current ?? (area ? [...tabs.values()].reverse().find(item => item.workArea?.current === item) : dockTabs().at(-1)));
+    else selectTab(current ?? (area ? [...tabs.values()].reverse().find(item => item.workArea?.current === item) : dockTabs().at(-1)) ?? null);
   }
   renderSidebar();
+  return true;
 }
-
 
 // 터미널에서 실행한 에이전트 CLI의 표시 이름.
 function launcherName(launcher, short = false) {
-  return { claude: short ? 'Claude' : 'Claude Code', codex: 'Codex', agy: 'Antigravity' }[launcher] ?? launcher;
+  return { claude: short ? 'Claude' : 'Claude Code', codex: 'Codex', agy: 'Antigravity' }[launcher] ?? paneTitle(launcher);
 }
 
-function closePane(pane) {
-  if (pane.resumeId && !pane.exited) {
-    status(launcherName(pane.launcher) + '에서 /exit를 입력한 뒤 터미널을 닫으세요.');
-    return;
-  }
-  const tab = pane.tab;
-  if (tab.panes.length === 1) {
-    closeTab(tab);
-    return;
-  }
-  const sibling = collapseSplit(pane);
-  tab.panes.splice(tab.panes.indexOf(pane), 1);
-  if (tab.expanded === pane) tab.expanded = null;
-  disposePane(pane);
-  const next = tab.activePane === pane
-    ? tab.panes.find(candidate => sibling?.contains(candidate.section)) ?? tab.panes[0]
-    : tab.activePane;
-  selectPane(next, true);
-  scheduleFit();
+function closePane(pane, options) {
+  return closeTab(pane.tab, options);
 }
-
 
 api.onData((id, data) => {
   const pane = panes.get(id);
   if (!pane) return;
   pane.terminal.write(data);
+  pane.lastOutputAt = Date.now();
   window.hermitPortBanner?.feed(pane, data);
 });
 api.onExit((id, code) => {
@@ -1000,18 +763,18 @@ api.onExit((id, code) => {
   if (!pane) return;
   pane.running = false;
   pane.exited = true;
-  pane.badge.textContent = '종료 ' + code;
+  pane.exitCode = code;
+  setPaneBadge(pane, '종료 ' + code, code ? 'error' : 'info');
   window.hermitPortBanner?.clear(pane);
   terminalMessage(pane, '세션 종료 (' + code + ')');
+  if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
   document.dispatchEvent(new CustomEvent('workbench-terminal-ended', { detail: id }));
 });
 new ResizeObserver(scheduleFit).observe(byId('terminals'));
+new ResizeObserver(scheduleFit).observe(byId('panel-tree'));
 
 
-byId('close').onclick = () => { if (active) closeTab(active); };
-
-
-
+// 터미널 열기 대화상자: 도구(셸·에이전트 CLI)와 위치(새 탭·오른쪽·아래), 시작 폴더를 고른다.
 let launcherFile;
 let launchProbeEpoch = 0;
 async function checkLauncher(explicit, refresh = false) {
@@ -1022,9 +785,10 @@ async function checkLauncher(explicit, refresh = false) {
   const controls = ['retry-launcher', 'browse-launcher', 'launcher-help'].map(byId);
   controls.forEach(control => { control.hidden = true; });
   launcherFile = null;
-  submit.disabled = tool !== 'shell';
-  info.textContent = tool === 'shell' ? '' : '실행 환경 확인 중…';
-  if (tool === 'shell') return;
+  const agent = ['codex', 'claude', 'agy'].includes(tool);
+  submit.disabled = agent;
+  info.textContent = agent ? '실행 환경 확인 중…' : '';
+  if (!agent) return;
   let result;
   try {
     result = await api.agentProbe(tool, launchDirectory, explicit ?? localStorage.getItem('agent-exe-' + tool), refresh);
@@ -1056,24 +820,21 @@ byId('launcher-help').onclick = event => {
   api.claudeHelp().catch(report);
 };
 
-
-let launchTarget;
+let launchArea;
 let launchDirectory;
-let launchAnchor;
-byId('open-terminal').onclick = () => {
-  if (!active) return openWorkspaceShell();
-  launchTarget = active;
-  launchAnchor = currentPane();
-  launchDirectory = currentPane()?.cwd ?? active.group.path;
+function openLaunchDialog(area = workAreaFor()) {
+  launchArea = area;
+  launchDirectory = area.current?.activePane?.cwd ?? area.current?.cwd ?? currentPane()?.cwd;
+  if (!launchDirectory) return api.home().then(home => { launchDirectory = home; openLaunchDialog(area); });
   byId('launch-cwd').textContent = launchDirectory;
   byId('launch-kind').value = 'shell';
-  for (const direction of Object.keys(splitDirections)) {
-    byId('launch-' + direction).disabled = !canSplit(launchAnchor, direction);
-  }
   byId('launch-position').value = 'tab';
   byId('launch-dialog').showModal();
   checkLauncher();
-};
+}
+// 스크래치의 +: 기본 프로필 셸. 오른쪽 단추는 도구·위치를 고르는 터미널 열기.
+byId('open-terminal').onclick = () => newDockTerminal().catch(report);
+byId('open-terminal').oncontextmenu = event => { event.preventDefault(); openLaunchDialog(); };
 byId('browse-cwd').onclick = async () => {
   try {
     const directory = await api.folder();
@@ -1085,22 +846,25 @@ byId('browse-cwd').onclick = async () => {
   } catch (error) { report(error); }
 };
 byId('cancel-launch').onclick = () => byId('launch-dialog').close('cancel');
-byId('launch-dialog').querySelector('form').onsubmit = event => {
+byId('launch-dialog').querySelector('form').onsubmit = async event => {
   event.preventDefault();
-  const target = launchTarget;
   const cwd = launchDirectory;
   const launcher = byId('launch-kind').value;
   const position = byId('launch-position').value;
-  if (launcher !== 'shell' && !launcherFile) return;
-  const executable = launcherFile;
+  if (['codex', 'claude', 'agy'].includes(launcher) && !launcherFile) return;
+  const executable = launcherFile ?? undefined;
   byId('launch-dialog').close();
-  if (!tabs.has(target?.id)) return;
-  if (position === 'tab') {
-    openWorkspace(cwd, launcher, undefined, executable).catch(report);
-  } else if (panes.has(launchAnchor?.id) && launchAnchor.tab === target && canSplit(launchAnchor, position)) {
-    selectTab(target);
-    openPane(target, cwd, launcher, launchAnchor, position, executable).catch(report);
-  }
+  const area = launchArea && panelTree.contains(launchArea.panel) ? launchArea : workAreaFor();
+  try {
+    if (position === 'tab') await openWorkspace(cwd, launcher, undefined, executable, area);
+    else {
+      const pane = await openWorkspace(cwd, launcher, undefined, executable, null, false);
+      if (pane && panes.has(pane.id)) {
+        placeWorkspacePanel(mountTerminalPanel(pane), area.panel, position);
+        selectTab(pane.tab, true);
+      }
+    }
+  } catch (error) { report(error); }
 };
 
 function readTerminalRows(buffer, start, count) {
@@ -1147,7 +911,6 @@ byId('copy-context').onclick = async () => {
 };
 
 
-let renameTarget;
 
 
 function editInline(label, save) {
@@ -1192,35 +955,11 @@ function editInline(label, save) {
 function renameTab(tab, name) {
   if (!tabs.has(tab.id)) return;
   tab.name = name;
-  if (active === tab) byId('tab-title').textContent = name;
   if (tab.workArea) renderWorkArea(tab.workArea);
-  const item = byId('workspaces').querySelector('[data-terminal-tab-id="' + tab.id + '"]');
-  if (item) {
-    item.textContent = name;
-    item.title = name + ' · 끌어서 분할';
-  }
+  if (!tab.workArea) renderSidebar();
 }
 
 
-byId('tab-title').ondblclick = () => {
-  const tab = active;
-  if (!tab) return;
-  editInline(byId('tab-title'), name => renameTab(tab, name));
-};
-byId('rename').onclick = () => {
-  renameTarget = active;
-  byId('new-name').value = active.name;
-  byId('rename-dialog').returnValue = '';
-  byId('rename-dialog').showModal();
-  byId('new-name').select();
-};
-byId('cancel-rename').onclick = () => byId('rename-dialog').close('cancel');
-byId('rename-dialog').onclose = () => {
-  const name = byId('new-name').value.trim();
-  if (byId('rename-dialog').returnValue === 'ok' && name && tabs.has(renameTarget.id)) {
-    renameTab(renameTarget, name);
-  }
-};
 function selectedText() {
   return filteredResults().filter(record => record.selected).map(record => record.text).join('\r\n\r\n');
 }
@@ -1294,18 +1033,22 @@ for (const [id, variable] of [['workspaces-panel', '--workspaces-custom'], ['res
   panel.append(handle);
 }
 
+// 좌우 사이드바 접기: 제목줄의 토글 한 쌍(Ctrl+B·Ctrl+L)이 맡는다. window.toggleSidebar(id)로도 부른다.
+const sidebarToggles = { 'workspaces-panel': 'window-project-toggle', 'results-panel': 'show-changes' };
+const sidebarCollapse = {};
 for (const id of ['workspaces-panel', 'results-panel']) {
   const panel = byId(id);
-  const toggle = byId('toggle-' + id);
+  const toggle = byId(sidebarToggles[id]);
   const key = 'collapsed-' + id;
   const content = panel.querySelectorAll('[data-sidebar-content]');
-  const label = id === 'workspaces-panel' ? '작업공간' : '결과';
+  const label = id === 'workspaces-panel' ? '프로젝트 사이드바' : '작업 검토 패널';
+  const shortcut = id === 'workspaces-panel' ? ' (Ctrl+B)' : ' (Ctrl+L)';
   const setCollapsed = collapsed => {
     panel.dataset.collapsed = String(collapsed);
     for (const element of content) element.hidden = collapsed;
     document.body.classList.toggle(key, collapsed);
     toggle.setAttribute('aria-expanded', String(!collapsed));
-    const description = label + (collapsed ? ' 펼치기' : ' 접기');
+    const description = label + (collapsed ? ' 펼치기' : ' 접기') + shortcut;
     toggle.setAttribute('aria-label', description);
     toggle.title = description;
     scheduleFit();
@@ -1313,9 +1056,9 @@ for (const id of ['workspaces-panel', 'results-panel']) {
   };
   const saved = localStorage.getItem(key);
   setCollapsed(saved === null ? id === 'results-panel' : saved === 'true');
-  toggle.onclick = () => {
-    const collapsed = panel.dataset.collapsed !== 'true';
+  sidebarCollapse[id] = (collapsed = panel.dataset.collapsed !== 'true') => {
     setCollapsed(collapsed);
     localStorage.setItem(key, String(collapsed));
   };
 }
+function toggleSidebar(id, collapsed) { sidebarCollapse[id](collapsed); }

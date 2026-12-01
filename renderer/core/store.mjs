@@ -1,5 +1,5 @@
 const api = window.workbench;
-const stateKeyPattern = /^(?:agent-|workbench[.-]|collapsed-)[\w.:-]{1,200}$/;
+const stateKeyPattern = /^(?:agent-|workbench[.-]|collapsed-|hermit-)[\w.:-]{1,200}$/;
 function stateSnapshot() {
   const values = {};
   for (let index = 0; index < localStorage.length; index++) {

@@ -17,11 +17,13 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
     });
     showKnowledgeSearch('TOKEN_EXPIRED');
   })()`);
-  await waitFor(() => evaluate('byId("knowledge-search-results")?.querySelectorAll(".knowledge-result").length === 2'), 'knowledge search results');
-  await shot('50-knowledge-search');
-  await evaluate('byId("knowledge-search-kind").value = "command"; byId("knowledge-search-kind").dispatchEvent(new Event("change")); 0');
-  await waitFor(() => evaluate('byId("knowledge-search-results")?.querySelectorAll(".knowledge-result").length === 1'), 'knowledge search filtered to command');
+  // 기본은 명령 출력만, '전체'로 바꾸면 예전 대화 기록도 보인다. 찾은 명령은 활성 터미널에서 다시 실행할 수 있다.
+  await waitFor(() => evaluate('byId("knowledge-search-results")?.querySelectorAll(".knowledge-result").length === 1'), 'knowledge search results (commands)');
   assert.match(await evaluate('byId("knowledge-search-results").textContent'), /npm test/);
+  assert.equal(await evaluate('[...byId("knowledge-search-results").querySelectorAll("button")].some(node => node.textContent === "활성 터미널에서 다시 실행")'), true);
+  await shot('50-knowledge-search');
+  await evaluate('byId("knowledge-search-kind").value = "all"; byId("knowledge-search-kind").dispatchEvent(new Event("change")); 0');
+  await waitFor(() => evaluate('byId("knowledge-search-results")?.querySelectorAll(".knowledge-result").length === 2'), 'knowledge search all kinds');
 
   // 2) 관측성: 예상 비용 리포트 & 실행 중인 localhost 포트 탐지
   const server = http.createServer((req, res) => { res.writeHead(200); res.end('ok'); });

@@ -12,6 +12,8 @@ const events = new Map([
   ['claude-prompt', 'working'], ['claude-notification', 'waiting'], ['claude-stop', 'done'], ['codex-turn', 'done']
 ]);
 
+const sessionPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
 function hookCommand(script, event) {
   return 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + script.replace(/\\/g, '/') + '" ' + event;
 }
@@ -54,7 +56,9 @@ function createHookServer({ directory, script, isPane, onEvent }) {
     if (given.length !== expected.length || !timingSafeEqual(given, expected)) return;
     const state = events.get(message.event);
     if (!state || typeof message.pane !== 'string' || !isPane(message.pane)) return;
-    onEvent(message.pane, state, message.event);
+    // Codex 턴 완료 알림에 실린 thread ID(UUID)만 넘긴다. 작업이 나중에 codex resume으로 이어 연다.
+    const session = typeof message.session === 'string' && sessionPattern.test(message.session) ? message.session : undefined;
+    onEvent(message.pane, state, message.event, session);
   }
   server.on('error', () => {});
   server.listen(pipe);

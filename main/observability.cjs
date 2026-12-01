@@ -183,9 +183,11 @@ function createUsageLedger(filePath, { maxRecords = 10000 } = {}) {
     return { ok: true, deduplicated: false, costUsd: rec.costUsd };
   }
 
-  function summarize(options = {}) {
+  // extra: 원장에 쓰지 않고 이번 집계에만 더할 기록(예: Claude Code CLI 대화 기록에서 모은 사용량).
+  function summarize(options = {}, extra = []) {
     load();
-    return summarizeUsage(records, options);
+    const added = extra.map(normalizeUsageRecord).filter(rec => rec && !(rec.id && seenIds.has(rec.id)));
+    return summarizeUsage(added.length ? [...records, ...added] : records, options);
   }
 
   return { record, summarize, compact };

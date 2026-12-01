@@ -41,7 +41,7 @@ test('맞는 토큰·열린 터미널의 상태만 받는다', { skip: !windows 
   assert.equal(result.code, 0);
   assert.equal(result.stdout.trim(), '', 'hook은 아무것도 출력하지 않는다');
   assert.ok(await until(() => received.length === 1));
-  assert.deepEqual(received[0], ['pane-1', 'done', 'claude-stop']);
+  assert.deepEqual(received[0], ['pane-1', 'done', 'claude-stop', undefined]);
 
   await runHook('claude-prompt', { ...server.env('pane-1'), WORKBENCH_HOOK_TOKEN: 'wrong' });
   await runHook('claude-prompt', server.env('pane-closed'));
@@ -54,7 +54,16 @@ test('Codex notify처럼 JSON 인자가 더 붙어도 받는다', { skip: !windo
   received.length = 0;
   await runHook('codex-turn', server.env('pane-1'), ['{"type":"agent-turn-complete","last-assistant-message":"done"}']);
   assert.ok(await until(() => received.length === 1));
-  assert.deepEqual(received[0], ['pane-1', 'done', 'codex-turn']);
+  assert.deepEqual(received[0], ['pane-1', 'done', 'codex-turn', undefined]);
+});
+
+test('Codex notify의 thread-id는 UUID일 때만 작업 세션 ID로 넘긴다', { skip: !windows && 'Windows 전용' }, async () => {
+  received.length = 0;
+  const thread = '0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b';
+  await runHook('codex-turn', server.env('pane-1'), [JSON.stringify({ type: 'agent-turn-complete', 'thread-id': thread })]);
+  await runHook('codex-turn', server.env('pane-1'), [JSON.stringify({ type: 'agent-turn-complete', 'thread-id': '../../evil' })]);
+  assert.ok(await until(() => received.length === 2));
+  assert.deepEqual(received.map(entry => entry[3]), [thread, undefined]);
 });
 
 test('앱 밖(환경 변수 없음)에서 불리면 조용히 끝난다', { skip: !windows && 'Windows 전용' }, async () => {

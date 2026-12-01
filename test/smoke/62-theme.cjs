@@ -14,5 +14,7 @@ module.exports = async ({ evaluate, assert, shot }) => {
   const back = await evaluate('hermitTheme.set("dark")');
   assert.equal(back.resolved, 'dark');
   assert.equal(await evaluate('document.documentElement.dataset.theme'), 'dark');
-  assert.equal(await evaluate('!!document.getElementById("hermit-theme-setting")'), true);
+  // 열린 터미널도 테마 색을 다시 읽는다.
+  assert.equal(await evaluate('[...panes.values()].every(pane => pane.terminal.options.theme.background === getComputedStyle(document.documentElement).getPropertyValue("--terminal").trim())'), true);
+  assert.equal(await evaluate('document.querySelector("[data-theme-choice=dark]").getAttribute("aria-pressed")'), 'true');
 };

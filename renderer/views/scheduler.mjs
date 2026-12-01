@@ -13,12 +13,14 @@ export async function showSchedulerDialog(defaultCwd) {
   nameInput.placeholder = '작업 이름 (예: 정기 단위 테스트)';
   nameInput.required = true;
   nameInput.maxLength = 80;
+  nameInput.setAttribute('aria-label', '작업 이름');
 
   const cmdInput = document.createElement('input');
   cmdInput.id = 'scheduler-command';
   cmdInput.placeholder = 'PowerShell 명령 한 줄 (예: npm test)';
   cmdInput.required = true;
   cmdInput.maxLength = 500;
+  cmdInput.setAttribute('aria-label', 'PowerShell 명령');
 
   const intervalInput = document.createElement('input');
   intervalInput.id = 'scheduler-interval';
@@ -32,6 +34,14 @@ export async function showSchedulerDialog(defaultCwd) {
   cwdInput.id = 'scheduler-cwd';
   cwdInput.value = cwd;
   cwdInput.required = true;
+  cwdInput.setAttribute('aria-label', '실행 폴더');
+  const pickFolder = button('폴더 선택…', async () => {
+    const folder = await api.folder();
+    if (folder) cwdInput.value = folder;
+  });
+  pickFolder.className = 'ghost';
+  const cwdRow = toolElement('div', '', 'scheduler-form-row');
+  cwdRow.append(cwdInput, pickFolder);
 
   const feedback = toolElement('p', '', 'tool-error');
   feedback.hidden = true;
@@ -44,7 +54,7 @@ export async function showSchedulerDialog(defaultCwd) {
 
   const row1 = toolElement('div', '', 'scheduler-form-row');
   row1.append(nameInput, intervalInput, toolElement('small', '분마다'));
-  form.append(row1, cmdInput, cwdInput, feedback, addBtn);
+  form.append(row1, cmdInput, cwdRow, feedback, addBtn);
 
   const render = async () => {
     const jobs = await api.schedulerList();
@@ -56,8 +66,9 @@ export async function showSchedulerDialog(defaultCwd) {
       const card = toolElement('div', '', 'scheduler-card');
       const head = toolElement('div', '', 'scheduler-card-head');
       const title = toolElement('strong', `${job.name} (매 ${job.intervalMinutes}분)`);
-      const badge = toolElement('span', job.running ? '실행 중' : job.lastStatus === 'ok' ? '성공' : job.lastStatus === 'failed' ? '실패' : '대기', 'pipeline-badge');
-      badge.dataset.status = job.lastStatus === 'ok' ? 'completed' : job.lastStatus === 'failed' ? 'failed' : 'pending';
+      const badge = toolElement('span', job.running ? '실행 중' : !job.enabled ? '일시정지' : job.lastStatus === 'ok' ? '성공' : job.lastStatus === 'failed' ? '실패' : '대기', 'pipeline-badge');
+      badge.dataset.status = job.running ? 'running' : job.lastStatus === 'ok' ? 'completed' : job.lastStatus === 'failed' ? 'failed' : 'pending';
+      if (job.lastRunAt) badge.title = '마지막 실행 ' + new Date(job.lastRunAt).toLocaleString('ko-KR');
       head.append(title, badge);
       const meta = toolElement('small', `${job.cwd} · ${job.command}`, 'tool-muted');
       const actions = toolElement('div', '', 'scheduler-card-actions');
@@ -75,6 +86,7 @@ export async function showSchedulerDialog(defaultCwd) {
         await render();
       });
       const del = button('삭제', async () => {
+        if (!await confirmAction({ title: '예약 작업을 지울까요?', target: job.name, details: [job.command], confirmLabel: '삭제', danger: true })) return;
         await api.schedulerDelete(job.id);
         await render();
       });

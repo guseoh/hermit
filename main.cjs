@@ -5,14 +5,12 @@ const fs = require('node:fs/promises');
 const pty = require('node-pty');
 
 const { probe, useProbeCache, serverCommand, codexCommand, claudeAuthStatus } = require('./agent.cjs');
-const ClaudeSession = require('./claude.cjs');
-const adapterRegistry = require('./main/adapters/registry.cjs');
-const claudeHistory = require('./main/claude-history-sync.cjs');
 const attachments = require('./main/attachments.cjs');
 const files = require('./main/files.cjs');
 const reviewNotes = require('./review-notes.js');
 const editors = require('./main/editors.cjs');
 const shells = require('./main/shells.cjs');
+const sessionHelpers = require('./main/ipc/sessions.cjs');
 const attachmentDirectory = () => path.join(app.getPath('userData'), 'attachments');
 const { CodexHost } = require('./codex-host.cjs');
 const changes = require('./changes.cjs');
@@ -36,7 +34,7 @@ async function findAgent(provider, cwd) {
 const state = require('./state.cjs');
 const resourceSnapshot = require('./resources.cjs');
 const sessions = new Map();
-const conversations = new Map();
+const agentSessionPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 let sleepMode = 'off';
 let sleepBlocker;
 
@@ -52,11 +50,6 @@ function updateSleepBlocker() {
   return state;
 }
 
-function connected(id) {
-  const session = conversations.get(id);
-  if (!session || session.closed || (session.provider !== 'agy' && !session.threadId)) throw new Error('에이전트 세션을 연결하세요.');
-  return session;
-}
 let window;
 const shellExe = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 
@@ -127,12 +120,8 @@ const codexHost = new CodexHost({
     if (!installed) throw new Error('Codex CLI를 찾지 못했습니다.');
     return serverCommand(shellExe, installed.file);
   },
-  // 사용량 한도처럼 특정 작업에 속하지 않는 이벤트는 연결된 Codex 작업 하나로 보낸다(렌더러는 작업 ID로 받는다).
-  broadcast: event => {
-    for (const [id, session] of conversations) {
-      if (session && !(session instanceof ClaudeSession)) { window?.webContents.send('chat-event', id, event); break; }
-    }
-  }
+  // 한도 갱신 알림은 하단 상태바로 바로 보낸다.
+  broadcast: event => window?.webContents.send('codex-rate-limits', event.params)
 });
 
 // package.json에 productName("Hermit")을 넣으면 Electron의 데이터 폴더 이름도 바뀐다.
@@ -276,7 +265,7 @@ app.whenReady().then(() => {
       directory: path.join(app.getPath('userData'), 'agent-hooks'),
       script: script('agent-hook.ps1'),
       isPane: id => sessions.has(id),
-      onEvent: (paneId, state, event) => window?.webContents.send('agent-hook', paneId, state, event)
+      onEvent: (paneId, state, event, session) => window?.webContents.send('agent-hook', paneId, state, event, session)
     });
   } catch { agentHooks = null; }
   nativeTheme.themeSource = 'dark';
@@ -284,7 +273,7 @@ app.whenReady().then(() => {
     title: 'Hermit',
     autoHideMenuBar: true,
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#171717', symbolColor: '#acacac', height: 36 },
+    titleBarOverlay: { color: '#171717', symbolColor: '#acacac', height: 34 },
     icon: path.join(__dirname, 'assets', 'hermit.ico'),
     width: 1320, height: 820, minWidth: 800, minHeight: 470, backgroundColor: '#0f0f0f',
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true }
@@ -318,13 +307,6 @@ app.whenReady().then(() => {
 
   handle('agent-probe', (tool, cwd, file, refresh) => probe(shellExe, tool, cwd, file, { refresh: refresh === true }));
   handle('claude-help', () => shell.openExternal('https://code.claude.com/docs/en/setup'));
-  handle('claude-auth-status', async id => {
-    const session = connected(id);
-    if (!(session instanceof ClaudeSession)) throw new Error('Claude 작업을 선택하세요.');
-    session.loggedIn = await claudeAuthStatus(session.file, session.cwd);
-    const catalog = session.loggedIn === true ? await ClaudeSession.probeModels(session.file, session.cwd).catch(() => null) : null;
-    return { loggedIn: session.loggedIn, catalog };
-  });
   handle('agent-browse', async () => {
     const result = await dialog.showOpenDialog(window, {
       properties: ['openFile'], filters: [{ name: 'Agent CLI', extensions: ['exe', 'cmd', 'ps1'] }]
@@ -338,57 +320,7 @@ app.whenReady().then(() => {
     codexExecutable ??= installed.file;
     return codexHost.request('account/rateLimits/read');
   });
-  handle('chat-connect', async ({ id, cwd, threadId, provider = 'codex', executable }) => {
-    if (conversations.has(id)) throw new Error('This task is already connected.');
-    conversations.set(id, null);
-    let session;
-    try {
-      adapterRegistry.getProviderMeta(provider);
-      // A user-chosen CLI path (picked in the terminal launcher) wins; otherwise search PATH.
-      const chosen = typeof executable === 'string' && executable ? await probe(shellExe, provider, cwd, executable).catch(() => null) : null;
-      const installed = chosen ?? await probe(shellExe, provider, cwd);
-      const emit = event => {
-        if (conversations.get(id) === session) window?.webContents.send('chat-event', id, event);
-      };
-      const connectedAdapter = await adapterRegistry.connectAdapter({
-        provider,
-        id,
-        cwd,
-        threadId,
-        installed,
-        emit,
-        userData: app.getPath('userData'),
-        codexHost,
-        onCodexExecutable: file => { codexExecutable ??= file; },
-        setSession: value => { session = value; conversations.set(id, value); },
-        isAlive: expected => expected ? conversations.get(id) === expected : conversations.has(id)
-      });
-      session = connectedAdapter.session;
-      return connectedAdapter.payload;
-    } catch (error) {
-      conversations.delete(id);
-      session?.close();
-      throw error;
-    }
-  });
   handle('attachment-save', (bytes, mime) => attachments.saveAttachment(attachmentDirectory(), bytes, mime));
-  handle('chat-send', async (id, text, clientUserMessageId, options = {}) => {
-    const pick = value => typeof value === 'string' && /^[\w.:\-\[\]]{1,80}$/.test(value) ? value : undefined;
-    const model = pick(options?.model);
-    const effort = pick(options?.effort);
-    const session = connected(id);
-    if (session.turnId || session.sending) throw new Error('A turn is already active.');
-    const images = attachments.checkedImages(attachmentDirectory(), options?.images);
-    return session.sendTurn(text, clientUserMessageId, { model, effort, images });
-  });
-  handle('chat-stop', id => connected(id).stopTurn());
-  handle('chat-approve', (id, requestId, accept) => connected(id).resolve(requestId, accept));
-  handle('chat-close', id => {
-    const session = conversations.get(id);
-    if (session?.turnId || session?.sending || session?.approvals.size) throw new Error('진행 중인 요청을 먼저 종료하세요.');
-    conversations.delete(id);
-    return session?.close();
-  });
   handle('source-file', (cwd, name, fromRoot) => changes.sourceFile(cwd, name, fromRoot));
   handle('files-list', (root, relative) => files.listDirectory(root, relative));
   handle('github-review-target', cwd => changes.reviewTarget(cwd));
@@ -418,8 +350,6 @@ app.whenReady().then(() => {
   handle('git-status', (cwd, selected) => changes.status(cwd, selected));
   handle('git-watch', cwd => gitWatcher.watch(cwd));
   handle('git-list-files', cwd => changes.listFiles(cwd));
-  // 같은 Codex 대화를 터미널 TUI로 넘기기 전에, 공용 서버가 그 작업 폴더의 thread를 놓게 한다.
-  handle('codex-release-folder', cwd => typeof cwd === 'string' && path.isAbsolute(cwd) ? codexHost.releaseFolder(cwd) : 'none');
   // 첫 실행 안내: 에이전트 CLI 설치, Claude 로그인, GitHub CLI 로그인 상태. 확인 결과는 1분 동안 다시 쓴다.
   let onboardingCache = null;
   handle('onboarding-status', async refresh => {
@@ -505,20 +435,8 @@ app.whenReady().then(() => {
     } finally { generatingMessages.delete(context.root); }
   });
   handle('task-worktree-create', (cwd, name, id, start) => changes.createTaskWorktree(cwd, name, id, start));
+  // 작업의 터미널은 렌더러가 먼저 닫는다. 남은 프로세스가 폴더를 잡고 있으면 changes가 알려 준다.
   handle('task-worktree-remove', async (id, directory, branch, force, base) => {
-    const session = conversations.get(id);
-    if (session?.turnId || session?.sending || session?.approvals?.size) throw new Error('진행 중인 요청을 먼저 종료하세요.');
-    if (conversations.has(id)) {
-      conversations.delete(id);
-      const child = session?.child;
-      const exited = child && child.exitCode === null && child.signalCode === null
-        ? new Promise(resolve => { child.once('exit', resolve); setTimeout(resolve, 3000); }) : null;
-      await session?.close();
-      await exited;
-    }
-    // 공용 Codex 서버에 이 폴더의 thread가 남아 있으면 서버를 다시 시작해 폴더 잠금을 푼다.
-    if (typeof directory === 'string') await codexHost.releaseFolder(directory);
-
     return changes.removeWorktree(directory, branch, force, base);
   });
   handle('open-local-preview', address => {
@@ -527,7 +445,7 @@ app.whenReady().then(() => {
         url.username || url.password) throw new Error('로컬 서버 주소를 입력하세요.');
     return shell.openExternal(url.href);
   });
-  // 채팅 마크다운의 링크: http·https만, 자격 증명이 든 주소는 열지 않는다.
+  // 마크다운·터미널 링크: http·https만, 자격 증명이 든 주소는 열지 않는다.
   handle('open-link', address => {
     const url = new URL(address);
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('http·https 링크만 열 수 있습니다.');
@@ -549,21 +467,33 @@ app.whenReady().then(() => {
     const choice = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
     return choice.filePaths[0] ?? null;
   });
-  handle('spawn', async (id, cwd, cols, rows, launcher = 'shell', executable, resumeId) => {
+  // 터미널 실행. launcher: shell(Windows PowerShell 5.1)·pwsh·wsl·codex·claude·agy·claude-login.
+  // session: 작업 세션의 에이전트 대화 — { id } (Codex: codex resume <id>, Claude Code: 기록이 있으면 --resume <id>,
+  // 없으면 --session-id <id>로 새 대화). 에이전트가 끝나도 PowerShell은 남는다(로그인 터미널만 끝낸다).
+  handle('spawn', async (id, cwd, cols, rows, launcher = 'shell', executable, session) => {
     if (sessions.has(id)) throw new Error('The terminal is already open.');
-    if (!['shell', 'codex', 'claude', 'agy', 'claude-login', 'pwsh', 'wsl'].includes(launcher)) throw new Error('Unknown terminal launcher.');
-    // 추가 프로필(PowerShell 7·WSL): main/shells.cjs가 찾은 실행 파일만 쓰고, 에이전트 상태 알림은 붙이지 않는다.
+    if (!['shell', 'codex', 'claude', 'agy', 'claude-login', 'pwsh', 'wsl', 'gitbash', 'cmd', 'custom'].includes(launcher)) throw new Error('Unknown terminal launcher.');
+    if (session != null) {
+      const valid = typeof session === 'object' && typeof session.id === 'string' && agentSessionPattern.test(session.id) &&
+        ['claude', 'codex'].includes(launcher);
+      if (!valid) throw new Error('유효한 에이전트 대화 ID가 필요합니다.');
+    }
+    // 추가 프로필(PowerShell 7·WSL·Git Bash·cmd): main/shells.cjs가 찾은 실행 파일만 쓰고, 에이전트 상태 알림은 붙이지 않는다.
     // executable 자리는 WSL 배포판 이름이다. 기본 셸('shell')은 그대로 Windows PowerShell 5.1이다.
-    if (launcher === 'pwsh' || launcher === 'wsl') {
-      if (resumeId !== undefined) throw new Error('유효한 에이전트 대화 ID가 필요합니다.');
+    if (['pwsh', 'wsl', 'gitbash', 'cmd'].includes(launcher)) {
       const { file, args } = shells.launchSpec(launcher, executable, script('prompt.ps1'), await shells.detectShells());
       return startTerminal(id, file, args, { cwd, cols, rows });
+    }
+    // 사용자 정의 프로필: executable 자리에 { file, args, env }. main/shells.cjs의 customSpec이 확인한 것만 실행한다.
+    if (launcher === 'custom') {
+      const { file, args, env } = shells.customSpec(executable);
+      return startTerminal(id, file, args, { cwd, cols, rows }, env);
     }
     const login = launcher === 'claude-login';
     // 실행 정책이 Restricted/AllSigned여도 앱 스크립트(prompt.ps1)가 막히지 않게 이 프로세스에만 Bypass를 준다.
     // 그룹 정책(MachinePolicy/UserPolicy)으로 정한 정책은 이 옵션보다 우선한다.
     const args = ['-NoLogo', '-ExecutionPolicy', 'Bypass'];
-    if (resumeId === undefined && !login) args.push('-NoExit');
+    if (!login) args.push('-NoExit');
     args.push('-File', script('prompt.ps1'));
     if (launcher !== 'shell') args.push('-WorkbenchStartup', login ? 'claude' : launcher);
     if (login) {
@@ -573,18 +503,10 @@ app.whenReady().then(() => {
     }
     if (launcher !== 'shell' && !login && executable) args.push('-WorkbenchExecutable', executable);
     if (launcher !== 'shell' && !login && agentHooks) args.push('-WorkbenchHookSettings', agentHooks.settingsFile);
-    if (resumeId !== undefined) {
-      if (launcher === 'claude' && resumeId?.taskId) {
-        const file = claudeHistory.historyPath(path.join(app.getPath('userData'), 'claude-history'), resumeId.taskId);
-        const launch = await claudeHistory.prepareTerminal(file, cwd);
-        resumeId = launch.sessionId;
-        if (!launch.resume) args.push('-WorkbenchNewSession');
-      }
-      if (!['codex', 'claude'].includes(launcher) || typeof resumeId !== 'string' ||
-          !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(resumeId)) {
-        throw new Error('유효한 에이전트 대화 ID가 필요합니다.');
-      }
-      args.push('-WorkbenchResumeId', resumeId);
+    if (session != null) {
+      args.push('-WorkbenchResumeId', session.id);
+      // Claude Code는 대화 기록이 있으면 --resume, 없으면 그 ID로 새 대화를 연다(--session-id).
+      if (launcher === 'claude' && !await sessionHelpers.claudeTranscriptExists(cwd, session.id)) args.push('-WorkbenchNewSession');
     }
     return startTerminal(id, shellExe, args, { cwd, cols, rows }, launcher !== 'shell' && !login && agentHooks ? agentHooks.env(id) : {});
   });
@@ -606,6 +528,7 @@ app.whenReady().then(() => {
   handle('resize', (id, cols, rows) => sessions.get(id)?.resize(cols, rows));
   handle('close-terminal', close);
   handle('copy', text => clipboard.writeText(text));
+  handle('clipboard-read', () => clipboard.readText());
   handle('save', async text => {
     const choice = await dialog.showSaveDialog(window, {
       defaultPath: 'powershell-results.txt', filters: [{ name: 'Text', extensions: ['txt'] }]
@@ -688,9 +611,7 @@ app.whenReady().then(() => {
     gitWatcher.stop();
     updateSleepBlocker();
     for (const id of sessions.keys()) close(id);
-    for (const session of conversations.values()) session?.close();
     codexHost.shutdown();
-    conversations.clear();
   });
   // 도메인별 IPC(main/ipc/*.cjs). 새 기능은 main.cjs 대신 여기에 파일을 더한다.
   require('./main/ipc/index.cjs').registerAll({

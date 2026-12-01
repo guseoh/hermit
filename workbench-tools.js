@@ -135,27 +135,18 @@ function projectDirectory(cwd) {
 const layoutKey = 'workbench-terminal-layouts-v1';
 const lastLayoutKey = 'workbench-last-terminal-layout-v1';
 const maxLayoutPanes = 16;
-let restoringLayout = false;
+let restoringLayoutPreset = false;
 
-function sessionLayout(pane, name, selectedPane) {
-  if (!pane?.running || pane.launcher !== 'shell') return null;
-  return { cwd: pane.cwd, name, focused: pane === selectedPane };
+// 저장하는 배치: 분할 트리와 잎마다 그 잎에 보이는 터미널(셸·에이전트 CLI 프로필, 폴더, 이름). 비율도 함께 저장한다.
+function terminalLeaf(tab, selectedPane) {
+  const pane = tab?.activePane;
+  if (!pane?.running || pane.launcher === 'claude-login') return null;
+  return { cwd: pane.promptDirectory || pane.cwd, launcher: pane.launcher, profileId: tab.profileId, name: tab.name, focused: pane === selectedPane };
 }
 
 function layoutBranch(first, last, axis, ratio, resized = true) {
   if (!first || !last) return first ?? last;
   return { first, last, axis, ratio, resized };
-}
-
-function tabLayout(tab, node, selectedPane) {
-  if (!node) return null;
-  if (node.matches('.terminal-split')) {
-    return layoutBranch(tabLayout(tab, node.firstElementChild, selectedPane),
-      tabLayout(tab, node.lastElementChild, selectedPane), node.dataset.axis === 'columns' ? 'horizontal' : 'vertical',
-      parseFloat(node.style.getPropertyValue('--split-first')) || 50);
-  }
-  const pane = tab.panes.find(pane => pane.section === node);
-  return sessionLayout(pane, tab.name, selectedPane);
 }
 
 function workspaceLayout(node, selectedPane) {
@@ -166,13 +157,14 @@ function workspaceLayout(node, selectedPane) {
       parseFloat(node.style.getPropertyValue('--panel-ratio')) || 50, 'resized' in node.dataset);
   }
   const tab = node.terminalTab ?? (node === terminalDock ? active : null);
-  return tab ? tabLayout(tab, tab.host.firstElementChild, selectedPane) : null;
+  return tab && !tab.task ? terminalLeaf(tab, selectedPane) : null;
 }
 
 function layoutSize(node) {
   return !node ? 0 : node.cwd ? 1 : layoutSize(node.first) + layoutSize(node.last);
 }
 
+// 작업 영역 배치(workspace.js)를 복원할 때 쓰는 탭 하나 되살리기.
 async function restoreContentTab(entry, area) {
   let tab;
   if (entry.type === 'note' && Object.hasOwn(notes, entry.id) && !noteTabs.has(entry.id)) {
@@ -183,38 +175,18 @@ async function restoreContentTab(entry, area) {
     tab = openAgentsBoard(area, entry);
   } else if (entry.type === 'source' && typeof entry.root === 'string' && typeof entry.path === 'string') {
     tab = await openSourceTab(entry.root, entry.path, entry.line, area, entry);
-    tab.owner = entry.owner;
   } else if (entry.type === 'diff' && typeof entry.cwd === 'string' && typeof entry.name === 'string') {
     tab = await openDiffTab(entry.cwd, { name: entry.name, kind: entry.kind }, area, entry);
-  } else if (entry.type === 'shell') {
-    const count = layoutSize(entry.tree);
-    if (count < 1 || count > maxLayoutPanes) return;
-    const firstLeaf = node => node.cwd ? node : firstLeaf(node.first);
-    const first = await openWorkspace(firstLeaf(entry.tree).cwd, 'shell', undefined, undefined, area, false);
-    if (!first) return;
-    tab = first.tab;
-    tab.owner = entry.owner;
-    tab.name = entry.name || tab.name;
-    async function restorePanes(node, pane) {
-      if (node.cwd) {
-        if (node.focused) tab.activePane = pane;
-        return;
-      }
-      const horizontal = node.axis === 'horizontal';
-      const sibling = await openPane(tab, firstLeaf(node.last).cwd, 'shell', pane, horizontal ? 'right' : 'down');
-      if (!sibling) return;
-      const element = pane.section.parentElement;
-      setSplitRatio(element.terminalSplit, Number(node.ratio) || 50);
-      await restorePanes(node.first, pane);
-      await restorePanes(node.last, sibling);
-    }
-    await restorePanes(entry.tree, first);
+  } else if (entry.type === 'shell' && typeof entry.cwd === 'string') {
+    // 셸 프로필은 그 프로필로 다시 띄우고, 에이전트 CLI 탭은 같은 폴더의 기본 셸로 되살린다(대화는 작업 세션으로 이어 간다).
+    const profile = entry.profileId && window.hermitProfiles?.list().find(item => item.id === entry.profileId);
+    const pane = profile && !profile.agent
+      ? await openProfileTerminal(entry.cwd, profile.id, area, false)
+      : await openWorkspace(entry.cwd, ['shell', 'pwsh'].includes(entry.launcher) ? entry.launcher : 'shell', undefined, undefined, area, false);
+    if (pane?.tab && entry.name) pane.tab.name = entry.name;
+    tab = pane?.tab;
   }
-  if (tab && !tab.workArea) {
-    tab.owner = entry.owner;
-    attachWorkAreaTab(tab, area, false);
-  }
-  if (tab) tab.owner = entry.owner ?? null;
+  if (tab && !tab.workArea) attachWorkAreaTab(tab, area, false);
   return tab;
 }
 
@@ -222,33 +194,36 @@ async function saveWorkspaceLayout() {
   const pane = focusedPanel.terminalTab?.activePane ?? currentPane();
   const tree = workspaceLayout(panelTree.firstElementChild, pane);
   const count = layoutSize(tree);
-  if (!count || count > maxLayoutPanes) throw new Error(`PowerShell 패널 1~${maxLayoutPanes}개를 배치한 뒤 저장하세요.`);
+  if (!count || count > maxLayoutPanes) throw new Error(`터미널 패널 1~${maxLayoutPanes}개를 배치한 뒤 저장하세요.`);
   const cwd = projectDirectory(reviewCwd() ?? pane?.cwd ?? await api.home());
   const key = terminalFolderKey(cwd);
   const layouts = loadToolSettings(layoutKey);
-  layouts[key] = { cwd, tree };
+  layouts[key] = { cwd, tree, savedAt: Date.now() };
   localStorage.setItem(layoutKey, JSON.stringify(layouts));
   localStorage.setItem(lastLayoutKey, key);
-  status(`${cwd} · PowerShell 패널 ${count}개 배치 저장됨`);
+  status(`${cwd} · 터미널 패널 ${count}개 배치 저장됨`);
 }
 
 async function restoreWorkspaceLayout(entry) {
-  if (restoringLayout) return;
-  restoringLayout = true;
+  if (restoringLayoutPreset) return;
+  restoringLayoutPreset = true;
   try {
-    const anchor = panelTree.contains(focusedPanel) ? focusedPanel : primaryChatPanel;
+    const anchor = workAreaFor().panel;
     let selectedPane;
     let firstPane;
     let failed = 0;
     async function mount(node) {
       if (node.cwd) {
-        const pane = await openWorkspace(node.cwd);
-        if (!pane?.running || !panes.has(pane.id)) {
-          if (pane && panes.has(pane.id)) closeTab(pane.tab);
+        const launcher = node.launcher ?? 'shell';
+        const pane = node.profileId && window.hermitProfiles
+          ? await openProfileTerminal(node.cwd, node.profileId, null, false)
+          : await openWorkspace(node.cwd, launcher, undefined, undefined, null, false);
+        if (!pane || pane.exited || !panes.has(pane.id)) {
+          if (pane && panes.has(pane.id)) await closeTab(pane.tab, { confirm: false });
           failed++;
           return null;
         }
-        renameTab(pane.tab, node.name);
+        if (node.name) renameTab(pane.tab, node.name);
         firstPane ??= pane;
         if (node.focused) selectedPane = pane;
         return mountTerminalPanel(pane);
@@ -266,28 +241,45 @@ async function restoreWorkspaceLayout(entry) {
     if (!count || count > maxLayoutPanes) throw new Error('저장된 패널 배치를 읽을 수 없습니다.');
     const root = await mount(entry.tree);
     if (root) {
-      placeWorkspacePanel(root, panelTree.contains(anchor) ? anchor : primaryChatPanel, 'right');
+      const target = panelTree.contains(anchor) ? anchor : panelTree.querySelector('.workspace-panel');
+      // 빈 패널(시작 화면)이면 그 자리를 배치로 바꾸고, 아니면 오른쪽에 붙인다.
+      if (target?.workArea && !target.workArea.tabs.size && panelTree.querySelectorAll('.workspace-panel').length === 1) target.replaceWith(root);
+      else placeWorkspacePanel(root, target, 'right');
       const pane = selectedPane ?? firstPane;
       focusWorkspacePanel(pane.tab.workspacePanel);
       selectTab(pane.tab, true);
       localStorage.setItem(lastLayoutKey, terminalFolderKey(entry.cwd));
+      saveWorkbenchLayout();
     }
-    status(`PowerShell 패널 ${count - failed}개 복원${failed ? ` · ${failed}개 열기 실패` : ''}`);
-  } finally { restoringLayout = false; }
+    status(`터미널 패널 ${count - failed}개 복원${failed ? ` · ${failed}개 열기 실패` : ''}`);
+  } finally { restoringLayoutPreset = false; }
 }
 
 function showWorkspaceLayouts() {
   const content = toolDialog('저장된 터미널 배치');
-  const layouts = Object.values(loadToolSettings(layoutKey));
-  if (!layouts.length) content.append(toolElement('p', '저장된 배치가 없습니다.', 'tool-muted'));
-  layouts.forEach(entry => {
+  const layouts = loadToolSettings(layoutKey);
+  const keys = Object.keys(layouts);
+  if (!keys.length) content.append(toolElement('p', '저장된 배치가 없습니다. 패널 메뉴(…)의 "현재 배치 저장"으로 만들 수 있습니다.', 'tool-muted'));
+  for (const key of keys) {
+    const entry = layouts[key];
     const row = toolElement('div', '', 'tool-row tool-list-row');
-    row.append(toolElement('span', `${entry.cwd} · ${layoutSize(entry.tree)}개`), button('배치 열기', () => {
+    const text = toolElement('div');
+    text.append(toolElement('strong', entry.cwd.split(/[\\/]/).filter(Boolean).at(-1) ?? entry.cwd),
+      toolElement('div', entry.cwd + ' · 터미널 ' + layoutSize(entry.tree) + '개' + (entry.savedAt ? ' · ' + new Date(entry.savedAt).toLocaleString('ko-KR') : ''), 'tool-muted'));
+    const actions = toolElement('div', '', 'tool-actions');
+    actions.append(button('배치 열기', () => {
       toolsDialog.close();
       return restoreWorkspaceLayout(entry);
+    }), button('삭제', async () => {
+      if (!await confirmAction({ title: '저장된 배치를 지울까요?', target: entry.cwd, confirmLabel: '삭제', danger: true })) return;
+      const next = loadToolSettings(layoutKey);
+      delete next[key];
+      localStorage.setItem(layoutKey, JSON.stringify(next));
+      showWorkspaceLayouts();
     }));
+    row.append(text, actions);
     content.append(row);
-  });
+  }
 }
 
 const runProfilesKey = 'workbench-run-profiles-v1';
@@ -305,6 +297,14 @@ function showRunProfiles(cwd) {
   const feedback = toolElement('p');
   feedback.setAttribute('role', 'status');
   let editing;
+  const cancel = button('편집 취소', () => {
+    editing = undefined;
+    form.reset();
+    save.textContent = '프로필 추가';
+    cancel.hidden = true;
+  });
+  cancel.className = 'ghost';
+  cancel.hidden = true;
   function persist(next) {
     stored[key] = next;
     localStorage.setItem(runProfilesKey, JSON.stringify(stored));
@@ -326,12 +326,18 @@ function showRunProfiles(cwd) {
       name.input.value = profile.name;
       command.input.value = profile.command;
       save.textContent = '프로필 저장';
+      cancel.hidden = false;
       name.input.focus();
-    }), button('삭제', () => persist(profiles.filter(item => item.id !== profile.id))));
+    }), button('삭제', async () => {
+      if (!await confirmAction({ title: '실행 프로필을 지울까요?', target: profile.name, details: [profile.command], confirmLabel: '삭제', danger: true })) return;
+      persist(profiles.filter(item => item.id !== profile.id));
+    }));
     row.append(text, actions);
     content.append(row);
   });
-  form.append(name.field, command.field, save, feedback);
+  const buttons = toolElement('div', '', 'tool-actions');
+  buttons.append(save, cancel);
+  form.append(name.field, command.field, buttons, feedback);
   form.onsubmit = event => {
     event.preventDefault();
     const profile = { id: editing ?? crypto.randomUUID(), name: name.input.value.trim(), command: command.input.value.trim() };
@@ -362,23 +368,20 @@ function openPreviewPanel(area = workAreaFor(), saved) {
   input.required = true;
   const load = toolElement('button', '열기');
   let address;
-  const reload = button('새로 고침', () => { frame.src = address; });
-  const external = button('브라우저', () => api.openLocalPreview(address));
-  const capture = button('스크린샷 첨부', async () => {
-    const task = actionTask();
-    if (!task) { toast('첨부할 활성 작업이 없습니다.', { kind: 'warn' }); return; }
+  const reload = button('새로고침', () => { frame.src = address; });
+  const external = button('외부 브라우저', () => api.openLocalPreview(address));
+  // 스크린샷을 앱 데이터에 PNG로 저장하고, 그 경로를 활성 터미널에 넣는다(Claude Code·Codex는 이미지 경로를 읽는다).
+  const capture = button('스크린샷', async () => {
     const rect = frame.getBoundingClientRect();
-    if (rect.width < 4 || rect.height < 4) { toast('프리뷰 화면이 보이지 않습니다.', { kind: 'warn' }); return; }
+    if (rect.width < 4 || rect.height < 4) { toast('미리보기 화면이 보이지 않습니다.', { kind: 'warn' }); return; }
     capture.disabled = true;
     try {
-      const savedImg = await api.previewCapture({ x: rect.x, y: rect.y, width: rect.width, height: rect.height });
-      const state = runtime(task);
-      state.attachments = [...(state.attachments ?? []), { ...savedImg, name: 'preview-' + new Date().toTimeString().slice(0, 8).replace(/:/g, '') + '.png' }];
-      scheduleChat();
-      toast('프리뷰 스크린샷을 대화에 첨부했습니다.', { kind: 'info' });
+      const saved = await api.previewCapture({ x: rect.x, y: rect.y, width: rect.width, height: rect.height });
+      await window.ptyBridge.pasteToActiveTerminal(window.hermitTextUtils.quotePath(saved.path) + ' ', { label: '미리보기 스크린샷' });
     } catch (error) { report(error); }
     finally { capture.disabled = !address; }
   });
+  capture.title = '미리보기 화면을 PNG로 저장하고 경로를 활성 터미널에 넣습니다';
   capture.className = 'preview-capture-btn';
   reload.disabled = external.disabled = capture.disabled = true;
   const feedback = toolElement('p', '', 'tool-error');
@@ -396,7 +399,7 @@ function openPreviewPanel(area = workAreaFor(), saved) {
       address = parsePreviewAddress(input.value);
       input.value = frame.src = address;
       tab.previewAddress = address;
-      saveChatLayout();
+      saveWorkbenchLayout();
       frame.hidden = false;
       feedback.hidden = true;
       reload.disabled = external.disabled = capture.disabled = false;
@@ -406,6 +409,8 @@ function openPreviewPanel(area = workAreaFor(), saved) {
   if (pane) input.value = recentContext(pane).text.match(/https?:\/\/(?:localhost|127\.0\.0\.1):\d+/i)?.[0] ?? '';
   panel.append(toolbar, feedback, frame);
   const tab = { name: '웹 미리보기', icon: 'web', host: panel, cwd: area.current?.cwd ?? pane?.cwd ?? reviewCwd() };
+  // 포트 배너 등에서 이 미리보기 탭을 다른 주소로 다시 쓴다.
+  tab.navigate = url => { input.value = url; toolbar.requestSubmit(); };
   attachWorkAreaTab(tab, area, !saved);
   if (saved) {
     tab.cwd = saved.cwd;
@@ -527,7 +532,7 @@ function buildNoteTab(note) {
   editor.value = note.text;
   editor.addEventListener('keydown', event => {
     if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229 || event.ctrlKey || event.altKey || event.shiftKey) return;
-    const edit = composerAssist.continueList(editor.value, editor.selectionStart, editor.selectionEnd);
+    const edit = window.hermitTextUtils.continueList(editor.value, editor.selectionStart, editor.selectionEnd);
     if (!edit) return;
     event.preventDefault();
     editor.setRangeText(edit.text, edit.start, edit.end, 'end');
@@ -606,7 +611,7 @@ function buildNoteTab(note) {
   views.setAttribute('aria-label', '노트 보기');
   const setView = async (view, focus = true) => {
     host.dataset.view = view;
-    saveChatLayout();
+    saveWorkbenchLayout();
     for (const choice of views.children) choice.setAttribute('aria-pressed', String(choice.dataset.view === view));
     if (view === 'source') {
       editor.value = tab.text;
@@ -742,7 +747,7 @@ const floatingNotes = (() => {
     if (!tab) return;
     remove(tab, false);
     tab.host.hidden = false;
-    attachWorkAreaTab(tab, workArea(primaryChatPanel));
+    attachWorkAreaTab(tab, workAreaFor());
     activateWorkAreaTab(tab);
   }
   // Drag by the header (not by its buttons); the window stays inside the app.
@@ -769,7 +774,7 @@ async function openMarkdownFile(area) {
   const cached = Object.values(notes).find(note => terminalFolderKey(note.file) === terminalFolderKey(result.file));
   const note = cached && (noteTabs.has(cached.id) || cached.text === result.text)
     ? cached : { id: crypto.randomUUID(), ...result };
-  showNote(note, panelTree.contains(area.panel) ? area : workArea(primaryChatPanel));
+  showNote(note, panelTree.contains(area.panel) ? area : workAreaFor());
 }
 
 function showMarkdownNotes(area = workAreaFor()) {
@@ -783,7 +788,17 @@ function showMarkdownNotes(area = workAreaFor()) {
     const row = toolElement('div', '', 'tool-row tool-list-row');
     const name = toolElement('span', note.name);
     name.title = note.file ?? '로컬 초안';
-    row.append(name, button('열기', () => { toolsDialog.close(); showNote(note, area); }));
+    const actions = toolElement('div', '', 'tool-actions');
+    const remove = button('목록에서 지우기', async () => {
+      if (!await confirmAction({ title: '노트를 목록에서 지울까요?', target: note.name,
+        details: [note.file ? '디스크의 파일(' + note.file + ')은 지우지 않습니다.' : '저장하지 않은 초안이라 내용이 사라집니다.'], confirmLabel: '지우기', danger: !note.file })) return;
+      delete notes[note.id];
+      localStorage.setItem(notesKey, JSON.stringify(notes));
+      showMarkdownNotes(area);
+    });
+    remove.className = 'ghost';
+    actions.append(button('열기', () => { toolsDialog.close(); showNote(note, area); }), remove);
+    row.append(name, actions);
     content.append(row);
   }
 }
@@ -800,22 +815,40 @@ for (const [id, icon, keywords, action] of [
     action(tabMenuArea);
   };
 }
-const startupLayout = loadToolSettings(layoutKey)[localStorage.getItem(lastLayoutKey)];
-if (startupLayout && !localStorage.getItem(workspaceLayoutKey)) restoreWorkspaceLayout(startupLayout).catch(report);
+
+// Ctrl+P: 활성 터미널(없으면 현재 작업)의 저장소에서 파일을 찾아 소스 탭으로 연다.
+const fileLists = new Map();
+function projectFiles(cwd) {
+  const key = terminalFolderKey(cwd);
+  const cached = fileLists.get(key);
+  if (cached && Date.now() - cached.at < 60000) return cached.result;
+  const result = api.gitListFiles(cwd).catch(() => ({ root: null, files: [] }));
+  fileLists.set(key, { at: Date.now(), result });
+  return result;
+}
 
 async function quickOpenFile() {
-  const task = actionTask();
-  if (!task) return status('파일을 확인할 작업을 여세요.');
-  const content = toolDialog('현재 작업의 파일 빠른 열기');
+  const cwd = reviewCwd() ?? actionTask()?.cwd;
+  if (!cwd) return status('파일을 찾을 터미널이나 작업 세션을 여세요.');
+  const area = workAreaFor();
+  const content = toolDialog('파일 빠른 열기');
   const input = toolElement('input');
   input.placeholder = '파일 이름 또는 상대 경로';
+  input.setAttribute('aria-label', '파일 이름 또는 상대 경로');
   const list = toolElement('div');
-  content.append(toolElement('small', task.cwd), input, list);
+  list.setAttribute('role', 'listbox');
+  const where = toolElement('small', cwd);
+  content.append(where, input, list);
   input.focus();
-  const files = await projectFiles(task.cwd);
+  const { root, files } = await projectFiles(cwd);
+  if (!root) { list.textContent = 'Git 저장소가 아닌 폴더입니다. 파일 탐색(검토 패널)을 쓰세요.'; return; }
+  where.textContent = root;
   const render = () => {
-    const matches = composerAssist.rankFiles(files, input.value, 30);
-    list.replaceChildren(...matches.map(name => button(name, () => showSource(task.cwd, name, 1, task, true))));
+    const matches = window.hermitTextUtils.rankFiles(files, input.value, 30);
+    list.replaceChildren(...matches.map(name => button(name, () => {
+      toolsDialog.close();
+      return openSourceTab(root, name, 1, panelTree.contains(area.panel) ? area : workAreaFor());
+    })));
     if (!matches.length) list.textContent = '일치하는 파일이 없습니다.';
   };
   input.oninput = render;
@@ -847,30 +880,27 @@ async function showSource(cwd, name, line, task, fromRoot = false) {
   const first = Math.max(1, Math.min(line, lines.length));
   const start = lines.slice(0, first - 1).reduce((sum, text) => sum + text.length + 1, 0);
   content.append(toolElement('small', cwd + ' · ' + first + '행'), source);
-  if (task) content.append(button('선택한 줄을 ' + task.name + '에 첨부', () => {
-    if (!tasks.includes(task)) return;
+  content.append(button('선택한 줄을 터미널에 붙여넣기', () => {
     const low = source.value.slice(0, source.selectionStart).split('\n').length;
     const end = Math.max(source.selectionStart, source.selectionEnd - 1);
     const high = source.value.slice(0, end).split('\n').length;
     toolsDialog.close();
-    chooseTask(task);
-    appendToDraft(file.name + ':' + low + (high > low ? '-' + high : '') + '\n' + lines.slice(low - 1, high).join('\n'));
+    const reference = file.name + ':L' + low + (high > low ? '-L' + high : '');
+    return window.ptyBridge.pasteToActiveTerminal(reference + '\n```\n' + lines.slice(low - 1, high).join('\n') + '\n```', { label: reference });
   }));
   source.focus();
   source.setSelectionRange(start, start + lines[first - 1].length);
   source.scrollTop = Math.max(0, first - 3) * parseFloat(getComputedStyle(source).lineHeight);
 }
 
+// 입력을 기다리는 작업 세션으로 차례로 이동한다(Ctrl+Shift+Y).
 let lastWaitingTask;
 function focusWaitingTask() {
-  const waiting = tasks.filter(task => !closedTasks.has(task.id) && (runtime(task).approvals.size || runtime(task).authRequired));
-  if (!waiting.length) return status('승인이나 로그인을 기다리는 작업이 없습니다.');
+  const waiting = tasks.filter(task => !closedTasks.has(task.id) && taskState(runtime(task)) === 'waiting');
+  if (!waiting.length) return status('입력을 기다리는 작업이 없습니다.');
   const task = waiting[(waiting.findIndex(item => item.id === lastWaitingTask) + 1) % waiting.length];
   lastWaitingTask = task.id;
-  chooseTask(task);
-  const get = splitChats.get(task.id)?.getChatPart ?? byId;
-  scheduleChat();
-  requestAnimationFrame(() => (get('approval-list').querySelector('button') ?? get('claude-login')).focus());
+  return chooseTask(task);
 }
 
 function showRequestHistory(task) {

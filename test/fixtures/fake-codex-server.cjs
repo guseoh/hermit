@@ -24,7 +24,11 @@ createInterface({ input: process.stdin }).on('line', line => {
   // 진짜 Codex처럼 구독을 끊은 thread는 잠시 뒤 내린다(시험용으로 300ms)
   if (method === 'thread/unsubscribe') { setTimeout(() => loaded.delete(params.threadId), 300); return send({ id, result: { status: 'unsubscribed' } }); }
   if (method === 'thread/loaded/list') return send({ id, result: { data: [...loaded] } });
-  if (method === 'account/rateLimits/read') return send({ id, result: { rateLimits: { primary: { usedPercent: 12 } } } });
+  if (method === 'account/rateLimits/read') {
+    send({ id, result: { rateLimits: { primary: { usedPercent: 12 } } } });
+    return send({ method: 'account/rateLimits/updated', params: { rateLimits: { primary: { usedPercent: 13 } } } });
+  }
+  if (method === 'fake/crash') process.exit(3);
   if (method === 'turn/start') {
     const text = params.input?.[0]?.text ?? '';
     if (text === 'CRASH') process.exit(3);

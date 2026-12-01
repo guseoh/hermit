@@ -5,10 +5,15 @@ param([string]$Event, [Parameter(ValueFromRemainingArguments = $true)]$Rest)
 $pipe = $env:WORKBENCH_HOOK_PIPE
 if (-not $pipe -or -not $Event) { exit 0 }
 try {
+    $message = @{ token = $env:WORKBENCH_HOOK_TOKEN; pane = $env:WORKBENCH_PANE; event = $Event }
+    # Codex notify는 마지막 인자로 JSON을 준다. 그 안의 thread-id를 함께 보내 작업이 나중에 codex resume으로 이어 열게 한다.
+    if ($Event -eq 'codex-turn' -and $Rest) {
+        try { $thread = ($Rest[-1] | ConvertFrom-Json).'thread-id'; if ($thread) { $message.session = [string]$thread } } catch { }
+    }
     $client = New-Object System.IO.Pipes.NamedPipeClientStream('.', $pipe, [System.IO.Pipes.PipeDirection]::Out)
     $client.Connect(1500)
     $writer = New-Object System.IO.StreamWriter($client)
-    $writer.WriteLine((@{ token = $env:WORKBENCH_HOOK_TOKEN; pane = $env:WORKBENCH_PANE; event = $Event } | ConvertTo-Json -Compress))
+    $writer.WriteLine(($message | ConvertTo-Json -Compress))
     $writer.Flush()
     $client.Dispose()
 } catch { }

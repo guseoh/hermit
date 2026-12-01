@@ -45,6 +45,30 @@ function rowFor(root, entry, depth) {
   return row;
 }
 
+tree.addEventListener('keydown', event => {
+  const rows = [...tree.querySelectorAll('.files-row')];
+  const current = document.activeElement?.closest?.('.files-row');
+  const index = rows.indexOf(current);
+  if (index < 0 || event.altKey || event.ctrlKey || event.metaKey) return;
+  const expandedState = current.getAttribute('aria-expanded');
+  const focusPath = path => tree.querySelector('.files-row[data-path="' + CSS.escape(path) + '"]')?.focus();
+  let target;
+  if (event.key === 'ArrowDown') target = rows[index + 1];
+  else if (event.key === 'ArrowUp') target = rows[index - 1];
+  else if (event.key === 'Home') target = rows[0];
+  else if (event.key === 'End') target = rows.at(-1);
+  else if (event.key === 'ArrowRight') {
+    if (expandedState === 'false') { event.preventDefault(); current.click(); return; }
+    if (expandedState === 'true') target = rows[index + 1];
+  } else if (event.key === 'ArrowLeft') {
+    if (expandedState === 'true') { event.preventDefault(); current.click(); return; }
+    const parent = current.dataset.path.split('/').slice(0, -1).join('/');
+    if (parent) { event.preventDefault(); focusPath(parent); return; }
+  } else return;
+  event.preventDefault();
+  target?.focus();
+});
+
 async function renderTree() {
   const token = ++renderToken;
   const root = filesRoot();
@@ -235,18 +259,35 @@ async function openSourceTab(root, path, line, area = workAreaFor(), saved) {
   const lines = file.text.split('\n');
   const info = document.createElement('small');
   info.textContent = lines.length + '줄';
-  const attach = button('선택한 줄을 대화에 첨부', () => {
+  // 고른 줄을 "path:L10-L20" 참조와 코드 블록으로 활성 터미널에 붙여 넣는다(선택이 없으면 참조만 복사).
+  const selectedRange = () => {
     const selection = getSelection();
     const code = host.querySelector('.source-code');
-    if (!selection.rangeCount || !code.contains(selection.anchorNode)) return status('첨부할 줄을 먼저 선택하세요.');
+    if (!selection.rangeCount || !code.contains(selection.anchorNode)) return null;
     const range = selection.getRangeAt(0);
     const first = lineOf(code, range.startContainer, range.startOffset);
     const last = Math.max(first, lineOf(code, range.endContainer, range.endOffset) - (range.toString().endsWith('\n') ? 1 : 0));
+    return { first, last, reference: file.path + ':L' + first + (last > first ? '-L' + last : '') };
+  };
+  const attach = button('터미널에 붙여넣기', () => {
+    const picked = selectedRange();
+    if (!picked) return status('붙여 넣을 줄을 먼저 선택하세요.');
     const fence = '```' + (languageOf(file.path) === 'text' ? '' : languageOf(file.path));
-    appendToDraft(file.path + ':' + first + (last > first ? '-' + last : '') + '\n' + fence + '\n' + lines.slice(first - 1, last).join('\n') + '\n```');
+    return window.ptyBridge.pasteToActiveTerminal(picked.reference + '\n' + fence + '\n' + lines.slice(picked.first - 1, picked.last).join('\n') + '\n```',
+      { label: picked.reference });
   });
+  attach.title = '선택한 줄을 경로:줄 참조와 함께 활성 터미널에 붙여 넣습니다';
+  const copyReference = button('', async () => {
+    const picked = selectedRange();
+    const reference = picked?.reference ?? file.path + ':L' + (tab.sourceLine ?? topLine());
+    await api.copy(reference);
+    toast('복사했습니다 · ' + reference, { kind: 'info', timeout: 2000 });
+  });
+  copyReference.className = 'icon-button';
+  copyReference.title = copyReference.ariaLabel = '경로:줄 복사';
+  setPanelIcon(copyReference, 'copy');
   attach.className = 'ghost';
-  header.append(title, info, editorButton(() => ({ root, path: file.path, line: tab.sourceLine ?? topLine() })), attach);
+  header.append(title, info, editorButton(() => ({ root, path: file.path, line: tab.sourceLine ?? topLine() })), copyReference, attach);
   const scroll = document.createElement('div');
   scroll.className = 'source-scroll';
   // 표시 중인 맨 윗줄: 검색으로 간 줄이 없을 때 편집기에서 여기서부터 연다.

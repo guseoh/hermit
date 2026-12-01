@@ -49,9 +49,9 @@ function renderReviewNotes() {
       list.append(button('재요청 준비', () => setStatus(null)));
     }
   }
-  const task = actionTask();
-  byId('review-notes-target').textContent = task ? '받는 작업: ' + task.name : '받을 에이전트 작업을 여세요';
-  byId('send-review-notes').disabled = !task || reviewNotesSending || !notes.some(note => !note.status);
+  const target = window.ptyBridge?.activePane();
+  byId('review-notes-target').textContent = target ? '붙여 넣을 터미널: ' + target.tab.name : '열린 터미널이 없으면 클립보드에 복사합니다';
+  byId('send-review-notes').disabled = reviewNotesSending || !notes.some(note => !note.status);
   byId('publish-review-notes').disabled = reviewNotesPublishing || !notes.length;
 }
 
@@ -209,27 +209,16 @@ byId('clear-review-notes').onclick = async () => {
 byId('send-review-notes').onclick = async () => {
   const root = notesRoot();
   const notes = notesFor(root).filter(note => !note.status);
-  const task = actionTask();
-  if (!root || !notes.length || !task || reviewNotesSending) return;
-  const state = runtime(task);
-  if (state.busy || state.connecting || state.switching || state.authRequired) {
-    status('에이전트가 작업을 마친 뒤 리뷰 노트를 보내세요.');
-    return;
-  }
+  if (!root || !notes.length || reviewNotesSending) return;
   const message = reviewNotes.composeMessage(notes);
   reviewNotesSending = true;
   renderReviewNotes();
   try {
-    if (task !== selectedTask && !splitChats.has(task.id)) chooseTask(task);
-    const input = taskChatInput(task);
-    if (!input) return;
-    input.value = message;
-    const delivered = await submitChat(task, input);
-    // 보내기에 실패하면 submitChat이 입력창에 글을 되돌려 놓는다. 그때는 노트를 남긴다.
+    // 활성 터미널(에이전트 TUI)에 붙여 넣는다. Enter는 사용자가 확인한 뒤 누른다.
+    const delivered = await window.ptyBridge.pasteToActiveTerminal(message, { label: '리뷰 노트 ' + notes.length + '개' });
     if (delivered) {
       const sent = new Set(notes.map(note => note.id));
       saveReviewNotes(root, notesFor(root).map(note => sent.has(note.id) ? { ...note, status: '확인 대기' } : note));
-      status('리뷰 노트 ' + notes.length + '개를 ' + task.name + '에 보냈습니다.', 'success');
     }
   } finally {
     reviewNotesSending = false;

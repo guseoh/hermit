@@ -1,7 +1,6 @@
-// 에이전트 현황판: 메인 작업 영역의 전체 폭 탭. 작업을 상태별 칸(칸반)으로 나누고,
-// 카드마다 경과 시간·변경 수치·진행 단계를 보여 주며 그 자리에서 승인·거절·중단할 수 있다.
-// 탭은 작업과 무관한 공용 탭이라 어느 작업을 앞에 두어도 보이고, 재시작하면 배치와 함께 복원된다.
-const laneLabels = { working: '작업 중', waiting: '입력·승인 대기', idle: '대기', done: '완료', failed: '실패·중단' };
+// 세션 현황판: 작업 영역의 탭. 작업 세션을 에이전트 hook 상태(작업 중·입력 대기·완료)별 칸으로 나누고,
+// 카드마다 경과 시간·변경 수치를 보여 주며 그 자리에서 터미널로 가거나 중단(Ctrl+C)할 수 있다.
+const laneLabels = { working: '작업 중', waiting: '입력 대기', idle: '대기', done: '완료', failed: '실패·종료' };
 const changeTtl = 15000;
 const changes = new Map(); // cwd → { at, files, added, removed, pending }
 let boardTab = null;
@@ -53,15 +52,14 @@ function changeSummary(task) {
 }
 
 function elapsedText(task, state) {
-  return state.turnStartedAt ? '경과 ' + duration(Date.now() - state.turnStartedAt) : timeAgo(task.activeAt ?? task.createdAt);
+  return state.workingSince ? '경과 ' + duration(Date.now() - state.workingSince) : timeAgo(task.activeAt ?? task.createdAt);
 }
 
 // 카드 내용이 바뀌었는지 가늠하는 열쇠. 같으면 기존 노드를 그대로 둬서 클릭·포커스가 끊기지 않는다.
 function cardKey(task) {
   const state = runtime(task);
-  const plan = Array.isArray(state.plan) ? state.plan.map(entry => entry?.status + entry?.step) : [];
   return JSON.stringify([task.name, task.provider, taskStatus(state), taskState(state), task.worktree?.branch, task === selectedTask,
-    state.turnStartedAt ?? timeAgo(task.activeAt ?? task.createdAt), changeSummary(task), plan, [...state.approvals.keys()], !!state.busy, state.status]);
+    state.workingSince ?? timeAgo(task.activeAt ?? task.createdAt), changeSummary(task), !!state.pane, state.pane?.exited]);
 }
 
 function card(task) {
@@ -74,41 +72,27 @@ function card(task) {
   node.setAttribute('aria-current', String(task === selectedTask));
   const open = button('', () => chooseTask(task));
   open.className = 'agent-board-open';
-  open.title = task.name + ' 작업 열기';
+  open.title = task.name + ' 세션 터미널로 이동';
   open.append(agentMark(task.provider), element('strong', '', task.name));
   const meta = element('p', 'agent-board-meta', [label, task.worktree?.branch ?? '기본 체크아웃'].join(' · '));
-  meta.title = state.authMessage ?? state.status ?? label;
+  meta.title = task.cwd;
   const facts = element('p', 'agent-board-facts');
   const elapsed = element('span', 'agent-board-elapsed');
-  if (state.turnStartedAt) elapsed.dataset.started = state.turnStartedAt;
+  if (state.workingSince) elapsed.dataset.started = state.workingSince;
   elapsed.textContent = elapsedText(task, state);
   const summary = changeSummary(task);
   facts.append(elapsed, ...(summary ? [(elapsed.textContent ? ' · ' : '') + summary] : []));
   node.append(open, meta, facts);
-  const plan = Array.isArray(state.plan) ? state.plan.filter(Boolean) : [];
-  if (plan.length) {
-    const done = plan.filter(entry => entry.status === 'completed').length;
-    const current = plan.find(entry => entry.status === 'inProgress')?.step;
-    const progress = element('div', 'agent-board-progress');
-    const meter = element('progress');
-    meter.max = plan.length;
-    meter.value = done;
-    meter.setAttribute('aria-label', '진행 ' + done + '/' + plan.length);
-    progress.append(meter, element('small', '', done + '/' + plan.length + (current ? ' · ' + current : '')));
-    node.append(progress);
-  }
   const actions = element('div', 'agent-board-actions');
-  for (const request of state.approvals.values()) {
-    const ask = element('p', 'agent-board-approval', request.command ?? request.reason ?? '승인 요청');
-    ask.title = ask.textContent;
-    const approve = button('승인', () => answerApproval(task, request, true).catch(report));
-    approve.className = 'primary';
-    const deny = button('거절', () => answerApproval(task, request, false).catch(report));
-    deny.className = 'ghost';
-    actions.append(ask, approve, deny);
+  const pane = state.pane && panes.has(state.pane.id) ? state.pane : null;
+  if (kind === 'waiting') {
+    const go = button('터미널에서 답하기', () => chooseTask(task));
+    go.className = 'primary';
+    actions.append(go);
   }
-  if (state.busy) {
-    const stop = button('중단', () => stopChat(task).catch(report));
+  if (kind === 'working' && pane?.running) {
+    // 에이전트 TUI는 Ctrl+C로 현재 응답을 멈춘다(세션은 그대로).
+    const stop = button('중단 (Ctrl+C)', () => api.input(pane.id, String.fromCharCode(3)));
     stop.className = 'ghost';
     actions.append(stop);
   }
@@ -180,9 +164,8 @@ function openAgentsBoard(area = workAreaFor(), saved) {
     return boardTab;
   }
   const host = element('section', 'work-document agents-board');
-  host.setAttribute('aria-label', '에이전트 현황');
-  // owner를 null로 두어 어느 작업에서도 보이는 공용 탭으로 만든다.
-  boardTab = { name: '에이전트 현황', icon: 'agents', host, owner: null, agentsBoard: true };
+  host.setAttribute('aria-label', '세션 현황');
+  boardTab = { name: '세션 현황', icon: 'agents', host, agentsBoard: true };
   boardTab.onClose = () => {
     clearInterval(ticker);
     ticker = 0;

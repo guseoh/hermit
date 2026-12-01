@@ -57,11 +57,11 @@ test('작업마다 agent/ 브랜치와 <저장소>.worktrees 폴더를 만든다
   await changes.removeWorktree(nested.path, nested.branch);
 });
 
-test('Workbench가 만든 worktree만 정리한다', async () => {
+test('Hermit이 만든 worktree만 정리한다', async () => {
   const created = await changes.createTaskWorktree(repo, 'guard', id('c'));
-  await assert.rejects(changes.removeWorktree(repo, 'agent/guard-cccccccc'), /Workbench가 만든/);
+  await assert.rejects(changes.removeWorktree(repo, 'agent/guard-cccccccc'), /Hermit이 만든/);
   await assert.rejects(changes.removeWorktree(created.path, 'main'), /올바르지 않습니다/);
-  await assert.rejects(changes.removeWorktree(created.path, 'agent/other-cccccccc'), /Workbench가 만든/);
+  await assert.rejects(changes.removeWorktree(created.path, 'agent/other-cccccccc'), /Hermit이 만든/);
   await assert.rejects(changes.removeWorktree('relative\\x', created.branch), /올바르지 않습니다/);
   await assert.rejects(changes.removeWorktree(created.path, created.branch, 'yes'), /올바르지 않습니다/);
   await changes.removeWorktree(created.path, created.branch);

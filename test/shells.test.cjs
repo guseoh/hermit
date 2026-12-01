@@ -43,12 +43,38 @@ test('실행 사양: pwsh는 prompt.ps1을 Bypass로, WSL은 찾은 배포판만
   assert.throws(() => shells.launchSpec('wsl', 'Ubuntu; rm -rf /', 'x', found), /알 수 없는 WSL/);
   assert.throws(() => shells.launchSpec('pwsh', undefined, 'x', { pwsh: null, wsl: null }), /PowerShell 7/);
   assert.throws(() => shells.launchSpec('wsl', 'Ubuntu', 'x', { pwsh: null, wsl: null }), /WSL/);
-  assert.throws(() => shells.launchSpec('cmd', undefined, 'x', found), /Unknown/);
+  assert.throws(() => shells.launchSpec('cmd', undefined, 'x', found), /명령 프롬프트/);
+  assert.throws(() => shells.launchSpec('fish', undefined, 'x', found), /Unknown/);
   assert.deepEqual(shells.profileEntries(found), [
     { launcher: 'pwsh', name: 'PowerShell 7', detail: '7.7.0' },
     { launcher: 'wsl', name: 'WSL · Ubuntu', detail: 'Ubuntu', option: 'Ubuntu' }
   ]);
   assert.deepEqual(shells.profileEntries({ pwsh: null, wsl: null }), []);
+});
+
+test('Git Bash 후보: PATH의 Git\\cmd 옆 bin, 설치 위치, 사용자 설치 위치. 실행 사양은 로그인 셸', () => {
+  const list = shells.gitBashCandidates({ PATH: 'C:\\Tools\\Git\\cmd;C:\\other', ProgramFiles: 'C:\\Program Files', LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local' });
+  assert.deepEqual(list, [
+    'C:\\Tools\\Git\\bin\\bash.exe',
+    'C:\\Program Files\\Git\\bin\\bash.exe',
+    'C:\\Users\\me\\AppData\\Local\\Programs\\Git\\bin\\bash.exe'
+  ]);
+  const found = { gitbash: { file: 'C:\\Git\\bin\\bash.exe' }, cmd: { file: 'C:\\Windows\\System32\\cmd.exe' } };
+  assert.deepEqual(shells.launchSpec('gitbash', undefined, 'x', found), { file: 'C:\\Git\\bin\\bash.exe', args: ['--login', '-i'] });
+  assert.deepEqual(shells.launchSpec('cmd', undefined, 'x', found), { file: 'C:\\Windows\\System32\\cmd.exe', args: [] });
+  assert.deepEqual(shells.profileEntries(found).map(entry => entry.launcher), ['gitbash', 'cmd']);
+});
+
+test('사용자 정의 프로필: 있는 절대 경로의 실행 파일만, 인자·환경 변수는 개수·글자를 확인한다', () => {
+  const exists = () => true;
+  assert.deepEqual(shells.customSpec({ file: 'C:\\tools\\nu.exe', args: ['--login'], env: { NU_THEME: 'dark' } }, exists),
+    { file: 'C:\\tools\\nu.exe', args: ['--login'], env: { NU_THEME: 'dark' } });
+  assert.throws(() => shells.customSpec({ file: 'nu.exe' }, exists), /실행 파일/, '상대 경로');
+  assert.throws(() => shells.customSpec({ file: 'C:\\tools\\evil.ps1' }, exists), /실행 파일/, '실행 파일 확장자가 아니다');
+  assert.throws(() => shells.customSpec({ file: 'C:\\tools\\nu.exe' }, () => false), /실행 파일/, '없는 파일');
+  assert.throws(() => shells.customSpec({ file: 'C:\\tools\\nu.exe', args: ['a\nb'] }, exists), /인자/);
+  assert.throws(() => shells.customSpec({ file: 'C:\\tools\\nu.exe', args: Array(33).fill('x') }, exists), /인자/);
+  assert.throws(() => shells.customSpec({ file: 'C:\\tools\\nu.exe', env: { 'BAD NAME': 'x' } }, exists), /환경 변수/);
 });
 
 // prompt.ps1을 불러와 명령 하나를 기록한 것처럼 만든 뒤 prompt 출력에 작업 폴더·명령 표시(OSC 777)가 있는지 본다.

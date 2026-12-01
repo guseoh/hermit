@@ -1,35 +1,5 @@
-// Stage C 트랙 2: 전역 대화·명령 출력 검색(지식 색인) UI 및 비차단 색인 훅.
-
-function extractChatItemText(item) {
-  if (!item || typeof item !== 'object') return '';
-  if (typeof item.text === 'string' && item.text.trim()) return item.text.trim();
-  if (typeof item.aggregatedOutput === 'string' && item.aggregatedOutput.trim()) {
-    const cmd = typeof item.command === 'string' ? item.command.trim() : '';
-    return cmd ? cmd + '\n' + item.aggregatedOutput.trim() : item.aggregatedOutput.trim();
-  }
-  if (Array.isArray(item.content)) {
-    return item.content.map(part => typeof part?.text === 'string' ? part.text : '').filter(Boolean).join('\n').trim();
-  }
-  return '';
-}
-
-function indexChatItem(task, item) {
-  if (!api?.knowledgeAppend || !task || !item) return;
-  if (!['userMessage', 'agentMessage', 'commandExecution'].includes(item.type)) return;
-  const text = extractChatItemText(item);
-  if (!text) return;
-  const kind = item.type === 'commandExecution' ? 'command' : 'chat';
-  const role = item.type === 'userMessage' ? 'user' : item.type === 'agentMessage' ? 'assistant' : 'command';
-  const title = item.type === 'commandExecution'
-    ? String(item.command ?? task.name ?? '').split(/\r?\n/, 1)[0].trim()
-    : String(task.name ?? '');
-  const project = task.worktree?.root ?? task.cwd ?? '';
-  const id = `chat:${task.id}:${item.id || role}`;
-  api.knowledgeAppend({
-    id, kind, role, taskId: task.id, taskName: task.name ?? '',
-    provider: task.provider ?? '', project, title, text, at: Date.now()
-  }).catch(() => {});
-}
+// 명령어·출력 검색(Ctrl+Shift+K): 터미널에서 실행한 명령과 그 출력을 모두 색인해 찾고, 찾은 명령을 활성 터미널에서 다시 실행한다.
+// 색인은 셸 통합(OSC 777)이 명령 하나를 기록할 때마다 비차단으로 더한다. 예전 채팅 기록도 색인에 남아 있으면 "대화"로 보인다.
 
 function indexCommand(pane, record) {
   if (!api?.knowledgeAppend || !record) return;
@@ -87,7 +57,7 @@ function basename(filePath) {
 }
 
 function showKnowledgeSearch(initialQuery = '') {
-  const content = toolDialog('전역 지식 검색');
+  const content = toolDialog('명령어·출력 검색');
   content.classList.add('knowledge-search-view');
 
   const controls = toolElement('form', '', 'knowledge-search-controls');
@@ -95,7 +65,7 @@ function showKnowledgeSearch(initialQuery = '') {
   const input = toolElement('input');
   input.id = 'knowledge-search-input';
   input.type = 'search';
-  input.placeholder = '과거 대화와 터미널 명령 출력 검색…';
+  input.placeholder = '터미널 명령과 출력 검색…';
   input.setAttribute('aria-label', '지식 검색어');
   input.spellcheck = false;
   input.maxLength = 300;
@@ -104,7 +74,7 @@ function showKnowledgeSearch(initialQuery = '') {
   const kindSelect = toolElement('select');
   kindSelect.id = 'knowledge-search-kind';
   kindSelect.setAttribute('aria-label', '종류 필터');
-  for (const [value, label] of [['all', '전체'], ['chat', '대화'], ['command', '명령 출력']]) {
+  for (const [value, label] of [['command', '명령 출력'], ['all', '전체'], ['chat', '예전 대화']]) {
     const option = toolElement('option', label);
     option.value = value;
     kindSelect.append(option);
@@ -130,11 +100,8 @@ function showKnowledgeSearch(initialQuery = '') {
 
   let epoch = 0;
   let timer = null;
-  let projectsPopulated = false;
-
+  // 프로젝트 목록은 검색할 때마다 새로 채운다(그사이 색인된 새 프로젝트도 보인다). 고른 값은 그대로 둔다.
   function populateProjects(projects) {
-    if (projectsPopulated) return;
-    projectsPopulated = true;
     const current = projectSelect.value;
     projectSelect.replaceChildren();
     const allOpt = toolElement('option', '전체 프로젝트');
@@ -146,7 +113,7 @@ function showKnowledgeSearch(initialQuery = '') {
       opt.title = proj;
       projectSelect.append(opt);
     }
-    projectSelect.value = current;
+    projectSelect.value = [...projectSelect.options].some(option => option.value === current) ? current : '';
   }
 
   async function runSearch() {
@@ -170,7 +137,7 @@ function showKnowledgeSearch(initialQuery = '') {
         const empty = toolElement('p',
           data.stats?.total
             ? '일치하는 대화나 명령 출력이 없습니다.'
-            : '아직 색인된 기록이 없습니다. 에이전트와 대화를 주고받거나 터미널에서 명령을 실행하면 자동으로 기록됩니다.',
+            : '아직 색인된 기록이 없습니다. PowerShell 터미널에서 명령을 실행하면 자동으로 기록됩니다.',
           'tool-muted knowledge-search-empty');
         results.append(empty);
         return;
@@ -206,13 +173,24 @@ function showKnowledgeSearch(initialQuery = '') {
             jumpBtn.className = 'ghost';
             actions.append(jumpBtn);
           }
-        } else if (item.kind === 'command' && item.project) {
-          const termBtn = button('폴더에서 터미널 열기', () => {
-            toolsDialog.close();
-            return newShellTab(item.project);
-          });
-          termBtn.className = 'ghost';
-          actions.append(termBtn);
+        } else if (item.kind === 'command') {
+          const command = String(item.title || '').trim();
+          if (command) {
+            const rerun = button('활성 터미널에서 다시 실행', () => {
+              toolsDialog.close();
+              return window.ptyBridge.pasteToActiveTerminal(command, { submit: true, label: command });
+            });
+            rerun.className = 'primary';
+            actions.append(rerun);
+          }
+          if (item.project) {
+            const termBtn = button('그 폴더에서 새 터미널', () => {
+              toolsDialog.close();
+              return newShellTab(item.project);
+            });
+            termBtn.className = 'ghost';
+            actions.append(termBtn);
+          }
         }
 
         card.append(head, snippet, actions);
@@ -241,21 +219,7 @@ function showKnowledgeSearch(initialQuery = '') {
   input.focus();
 }
 
-// 사이드바 바로가기에 지식 검색 버튼 추가(index.html 본문 충돌 방지).
-const sidebarNav = document.querySelector('#workspaces-panel .sidebar-nav');
-if (sidebarNav && !byId('nav-knowledge-search')) {
-  const navBtn = document.createElement('button');
-  navBtn.type = 'button';
-  navBtn.id = 'nav-knowledge-search';
-  const icon = document.createElement('span');
-  icon.setAttribute('aria-hidden', 'true');
-  setPanelIcon(icon, 'search');
-  const label = document.createElement('span');
-  label.textContent = '지식 검색';
-  navBtn.append(icon, label);
-  navBtn.onclick = () => showKnowledgeSearch();
-  sidebarNav.append(navBtn);
-}
+byId('nav-knowledge-search').onclick = () => showKnowledgeSearch();
 
 window.showKnowledgeSearch = showKnowledgeSearch;
-window.knowledgeSearch = { indexChatItem, indexCommand, show: showKnowledgeSearch };
+window.knowledgeSearch = { indexCommand, show: showKnowledgeSearch };

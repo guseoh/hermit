@@ -78,7 +78,7 @@ function decorateTaskList() {
         if (entry.pinned) {
           const pin = document.createElement('span');
           pin.className = 'task-pin-mark';
-          pin.textContent = '★';
+          setPanelIcon(pin, 'pin');
           pin.title = '고정된 작업';
           badgeHost.append(pin);
         }
@@ -91,6 +91,14 @@ function decorateTaskList() {
       } else if (badgeHost) {
         badgeHost.remove();
       }
+    }
+    // 고정한 작업을 같은 묶음(프로젝트·닫은 작업) 안에서 맨 위로 올린다. 순서가 이미 맞으면 건드리지 않는다.
+    for (const parent of new Set(rows.map(row => row.parentElement))) {
+      const own = [...parent.children].filter(el => el.dataset.taskRow);
+      const sorted = [...own.filter(r => r.dataset.pinned === 'true'), ...own.filter(r => r.dataset.pinned !== 'true')];
+      if (sorted.every((row, i) => row === own[i])) continue;
+      const anchor = own.at(-1).nextSibling;
+      for (const row of sorted) parent.insertBefore(row, anchor);
     }
   } finally {
     observer?.observe(taskList, { childList: true, subtree: true });
@@ -105,27 +113,7 @@ if (taskList) {
 syncTagOptions();
 decorateTaskList();
 
-// ── 작업 카드 우클릭 메뉴 ──────────────────────────────────────
-const contextMenu = document.createElement('div');
-contextMenu.id = 'task-meta-menu';
-contextMenu.className = 'status-menu task-context-menu';
-contextMenu.popover = 'auto';
-document.body.append(contextMenu);
-
-function showContextMenu(x, y, items) {
-  contextMenu.replaceChildren(...items.map(([label, fn]) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.textContent = label;
-    b.onclick = () => { contextMenu.hidePopover(); Promise.resolve().then(fn).catch(report); };
-    return b;
-  }));
-  contextMenu.style.left = Math.min(x, innerWidth - 220) + 'px';
-  contextMenu.style.top = Math.min(y, innerHeight - (items.length * 36 + 24)) + 'px';
-  contextMenu.showPopover();
-  contextMenu.querySelector('button')?.focus();
-}
-
+// ── 작업 카드 우클릭 메뉴(공용 메뉴 showContextMenu는 panels.js) ─────────────────
 function editTagsDialog(taskId) {
   const entry = getTaskMeta(meta, taskId);
   const content = toolDialog('작업 태그 편집');
@@ -154,42 +142,29 @@ taskList?.addEventListener('contextmenu', event => {
   const row = event.target.closest?.('[data-task-row]');
   if (!row) return;
   const taskId = row.dataset.taskRow;
+  const task = tasks.find(item => item.id === taskId);
+  if (!task) return;
   const entry = getTaskMeta(meta, taskId);
+  const state = runtime(task);
+  const closed = closedTasks.has(taskId);
   event.preventDefault();
-  showContextMenu(event.clientX, event.clientY, [
+  showContextMenu([
+    [closed ? '다시 열기' : '세션으로 이동', () => chooseTask(task)],
+    closed ? null : ['에이전트 다시 열기', () => reopenTaskSession(task)],
+    ['다른 에이전트로 이어받기…', () => openHandoff(task)],
+    task.compareGroup ? ['결과 비교…', () => openCompare(task)] : null,
+    state.pullRequest ? ['PR #' + state.pullRequest.number + ' 열기', () => api.githubOpen(state.pullRequest.repository, state.pullRequest.number)] : null,
+    state.prFeedback ? ['PR 피드백을 터미널에 붙여넣기', () => sendPullRequestFeedback(task)] : null,
+    null,
     [entry.pinned ? '고정 해제' : '상단에 고정', () => { meta = togglePin(meta, taskId); persistMeta(); }],
     ['태그 편집…', () => editTagsDialog(taskId)],
-    [entry.archived ? '아카이브에서 복원' : '아카이브', () => { meta = toggleArchive(meta, taskId); persistMeta(); }]
-  ]);
-});
-
-// ── 탭 우클릭 컨텍스트 메뉴 ────────────────────────────────────
-document.addEventListener('contextmenu', event => {
-  const tabEl = event.target.closest?.('.work-tab');
-  if (!tabEl) return;
-  const area = tabEl.closest('.workspace-panel')?.workArea;
-  const tab = area?.tabs?.find(t => t.element === tabEl);
-  if (!tab) return;
-  event.preventDefault();
-  const folder = tab.cwd ?? tab.sourceFile?.root ?? tab.diffFile?.root ?? actionTask()?.cwd;
-  const items = [];
-  if (typeof splitPanel === 'function' && area?.panel) {
-    items.push(['오른쪽으로 패널 분할', () => splitPanel(area.panel, 'horizontal')]);
-  }
-  if (area?.tabs?.length > 1) {
-    items.push(['다른 탭 모두 닫기', () => {
-      for (const other of [...area.tabs]) {
-        if (other !== tab && typeof closeDocumentTab === 'function') closeDocumentTab(other);
-      }
-    }]);
-  }
-  if (folder) {
-    items.push(['폴더 경로 복사', () => api.copy(folder).then(() => toast('경로를 복사했습니다.', { kind: 'info' }))]);
-  }
-  if (tab.sourceFile && api.editorOpen) {
-    items.push(['외부 편집기에서 열기', () => api.editorOpen(null, tab.sourceFile.root, tab.sourceFile.path, tab.sourceLine ?? 1, false)]);
-  }
-  if (items.length) showContextMenu(event.clientX, event.clientY, items);
+    [entry.archived ? '아카이브에서 복원' : '아카이브', () => { meta = toggleArchive(meta, taskId); persistMeta(); }],
+    null,
+    ['폴더 경로 복사', async () => { await api.copy(task.cwd); toast('경로를 복사했습니다.', { kind: 'info', timeout: 2000 }); }],
+    ['탐색기에서 열기', () => api.openInExplorer(task.cwd)],
+    null,
+    closed ? ['목록에서 지우기…', () => forgetTask(task)] : ['작업 닫기…', () => requestCloseTask(task)]
+  ], event.clientX, event.clientY, task.name);
 });
 
 // ── 병합된 worktree 일괄 정리 ──────────────────────────────────
@@ -203,7 +178,7 @@ export async function cleanupMergedWorktrees() {
     title: '병합된 worktree 일괄 정리',
     details: [['대상 작업', candidates.length + '개']],
     note: '커밋하지 않은 변경이 없거나 병합된 닫은 작업의 worktree만 안전하게 정리합니다. 변경이 남은 worktree는 건너뜁니다.',
-    accept: '정리 시작'
+    confirmLabel: '정리 시작'
   });
   if (!ok) return { cleaned: 0, skipped: candidates.length };
 

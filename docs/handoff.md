@@ -1,6 +1,6 @@
 # 인수인계: Hermit (0.1.15)
 
-2026-11-29 기준이다. 다음 작업자는 이 문서, `docs/design/hermit-master-plan.md`(Stage A~D 결정과 진행 기록), `docs/STYLEGUIDE.md`(디자인 규칙), `docs/release.md`(빌드·배포)를 먼저 읽는다. 0.1.7 이전의 개선 내역은 `docs/history.md`와 이 문서의 git 이력에 있다.
+2026-12-01 기준이다(아래 "UI 개편" 절은 `feat/ui` 브랜치, PR #6). 다음 작업자는 이 문서, `docs/design/hermit-master-plan.md`(Stage A~D 결정과 진행 기록), `docs/STYLEGUIDE.md`(디자인 규칙), `docs/release.md`(빌드·배포)를 먼저 읽는다. 0.1.7 이전의 개선 내역은 `docs/history.md`와 이 문서의 git 이력에 있다.
 
 ## 현재 상태
 
@@ -26,11 +26,26 @@ Hermit은 Codex·Claude Code·Google Antigravity(`agy`)를 한 화면에서 함�
 | C | worktree 자동화(`.worktreeinclude`, 정션, postCreate), 터미널(WebGL, PowerShell 7·WSL, 포트 감지)·업데이트 표시, 설정 허브·라이트/시스템 테마, 지식 검색·비용·포트 현황, AgentAdapter와 agy 채팅, 다단계 오케스트레이션 |
 | D | 작업 고정·아카이브·태그, 프리뷰 스크린샷 첨부, 예약 작업, 디자인 토큰·보안 서피스 정비 |
 
+## UI 개편 (feat/ui, PR #6, 2026-11-30~12-01)
+
+UI/UX 개선안(`hermit_ui_redesign_analysis.md`, `implementation_plan.md`)을 12단계로 한 PR에 반영했다. 채팅 UI를 없애고 에이전트는 모두 터미널(TUI) 세션으로 돌린다.
+
+| 단계 | 핵심 |
+|---|---|
+| 1~3 | P0 결함, 디자인 토큰·라이트 테마 하나로 정리(`test/styles.test.cjs`), `renderer/core`의 `markdown.mjs`·`text-utils.mjs`·`pty-bridge.mjs`(패널 → 활성 터미널 bracketed paste) |
+| 4~6 | 채팅 제거와 세션 모델(Claude `--session-id`/`--resume`, Codex `resume <thread>`), 단일 분할 트리와 균일한 32px 탭 바, 죽은 CSS 208개 제거와 재발 방지 테스트 |
+| 7~10 | xterm 애드온(검색·링크·유니코드), 색 구성 10종·터미널 설정·키맵 레지스트리, 셸 프로필(PowerShell·pwsh·WSL·Git Bash·cmd·사용자 지정), 설정 허브 7탭 |
+| 11 | 터미널 파일 드롭·이미지 붙여넣기, 스니펫 팔레트(Ctrl+Shift+S, `@`파일), Claude Code CLI 사용량(`main/claude-usage-scanner.cjs`, `~/.claude/projects` JSONL 증분 집계), 스크래치 터미널 머리줄 칩, 명령어·출력 검색과 "활성 터미널에서 다시 실행" |
+| 12 | 상태바 위젯 켜고 끄기(`renderer/core/statusbar-config.mjs`, 상태바 우클릭), 리소스 줄 → 터미널 이동, diff 크게 보기는 diff 탭으로(hunk 이동 F7/Shift+F7), 노트·실행 프로필·예약 작업 삭제 확인, worktree 공유 폴더 선택, 포트 배너 +N 메뉴·미리보기 탭 재사용·주소 복사, 관측성 탭·포트 프로세스 끝내기(`kill-port-process`), 팔레트 최근 명령, 용어 통일(새로고침·외부 브라우저·Hermit), 트리·메뉴 방향키, 사이드바 바로가기 정적 마크업, 프로젝트 접기 시 재렌더 없음, 안 쓰는 아이콘 정리 |
+
+- 저장 키는 `/^(?:agent-|workbench[.-]|collapsed-|hermit-)/`에 맞아야 `workbench-state.json`에 남는다. 새 키: `hermit-terminal-config-v1`, `hermit-profiles-v1`, `hermit-keybindings-v1`, `hermit-snippets-v1`, `hermit-statusbar-v1`, `hermit-palette-recent-v1`, 배치 `agent-workspace-layout-v3`(v2는 읽을 때 올린다).
+- Claude 사용량은 이 PC의 CLI 기록만 센다. 스모크는 `CLAUDE_CONFIG_DIR`을 빈 폴더로 줘서 실제 기록을 읽지 않는다.
+
 ## 구조 메모 (다음 작업자가 알아야 할 것)
 
 - **점진적 모듈 분리**: 기존 전역 스크립트(`renderer.js`, `panels.js`, `workspace.js` 등)는 그대로 두고, 새 기능은 번들러 없는 ES 모듈로 둔다. `renderer/core`(상태 저장·탭 탐색·테마 등), `renderer/chat`(승인 정책·마크다운), `renderer/git`(diff 해석, 커밋 상자, 리뷰 노트), `renderer/orchestration`, `renderer/ui`(확인 대화상자), `renderer/views`(화면). 모듈은 `window.<이름>`으로 기존 스크립트에 함수를 내보낸다. 순수 로직은 DOM에 의존하지 않게 두고 `node --test`에서 `import()`로 검증한다. 기존 스크립트에서 구역을 옮길 때는 (1) 그 구역을 다루는 스모크 시나리오를 먼저 더해 통과시키고 (2) 바깥에서 쓰는 이름만 `window`로 내보내며, 바깥이 읽던 `let` 상태는 읽기 함수로 바꾼다(`currentCommitState()`처럼). 모듈은 strict 모드이고 `workspace.js` 바로 뒤에 둔다.
 - **main 쪽**: 도메인 모듈은 `main/*.cjs`, 에이전트 어댑터는 `main/adapters/`. **새 IPC는 `main.cjs`에 넣지 말고 `main/ipc/<이름>.cjs`로 더한다**(이름순으로 자동 등록, `main/ipc/index.cjs` 참고). 렌더러에서 받은 경로는 main에서 다시 작업 폴더 안인지 확인한다(`main/files.cjs`의 `inside` 등).
-- **탭 모델**: 분할 영역(`.workspace-panel`) → `workArea`(`tabs`, `tabOrder`, `current`) → 탭. 채팅 `tab.chatTask`, 셸 `tab.panes`, 노트 `tab.icon === 'note'`, 미리보기 `'web'`, diff `tab.diffEntry`, 소스 `tab.sourceFile`, 현황판 `tab.agentsBoard`. 새 탭 종류는 `saveChatLayout`의 `describeTab`과 `workbench-tools.js`의 `restoreContentTab`에 같이 넣어야 재시작 후 남는다. 아이콘 `'note'`는 Markdown 노트 전용이라 다른 탭에 쓰지 않는다.
+- **탭 모델**: 분할 영역(`.workspace-panel`) → `workArea`(`tabs`, `tabOrder`, `current`) → 탭. 작업 세션·셸 `tab.panes`(작업은 `tab.task`), 노트 `tab.icon === 'note'`, 미리보기 `'web'`, diff `tab.diffEntry`, 소스 `tab.sourceFile`, 현황판 `tab.agentsBoard`. 새 탭 종류는 `workspace.js`의 `describeWorkTab`과 `workbench-tools.js`의 `restoreContentTab`에 같이 넣어야 재시작 후 남는다. 아이콘 `'note'`는 Markdown 노트 전용이라 다른 탭에 쓰지 않는다.
 - **승인**: Codex는 `acceptForSession`을 서버가 기억하고, Claude 세션 허용은 Hermit이 작업별로 기억한다. 규칙은 `agent-approval-policy-v1`(전역·프로젝트별, 거부 우선).
 - **화면 갱신**: `scheduleChat()`은 requestAnimationFrame으로 묶어 그린다. **사용자가 누른 동작의 결과는 `renderChat()`처럼 바로 그린다.** 창이 가려지면 rAF가 멈춰, 스모크 테스트에서 시간 초과로 드러난 적이 있다.
 - **Claude 모델**: 고정 별칭 목록을 쓰지 않는다. CLI 초기화 응답의 값을 그대로 보내야 `[1m]` 같은 옵션이 보존된다.
@@ -39,7 +54,7 @@ Hermit은 Codex·Claude Code·Google Antigravity(`agy`)를 한 화면에서 함�
 
 | 검증 | 결과 |
 |---|---|
-| `npm test` (159개) | 통과. 이 PC 전체 병렬 실행에서 가장 느린 테스트가 약 13초(`workbench-compare`), 체크포인트는 약 6초라 테스트별 60초 제한까지 여유가 있다(예전에 보던 48초는 2026-11-29에 재현되지 않았다) |
+| `npm test` (166개) | 통과(feat/ui 기준). `agent-probe` 테스트가 부하가 클 때 한 번 시간에 걸렸다가 다시 돌리면 통과했다. 이 PC 전체 병렬 실행에서 가장 느린 테스트가 약 13초(`workbench-compare`), 체크포인트는 약 6초라 테스트별 60초 제한까지 여유가 있다(예전에 보던 48초는 2026-11-29에 재현되지 않았다) |
 | `node test/ui-smoke.cjs` | 통과. 일회용 프로필로 Electron을 띄워 기본 흐름을 확인하고, 끝에서 기능별 시나리오 `test/smoke/*.cjs`를 이름순으로 이어서 돌린다. 창이 가려져도 rAF가 멈추지 않도록 Chromium 백그라운드 억제 플래그를 끄고 띄운다. 새 기능은 이 폴더에 시나리오 파일을 더한다. 릴리스 워크플로에서 빌드 전에 실행된다 |
 | 실제 에이전트 | 격리 프로필에서 확인: Claude 채팅↔TUI 왕복과 대화 복원, Claude Code·Codex·agy TUI의 종료 키 순서, agy 채팅 어댑터 실전 E2E, VS Code CLI 실행 |
 | 실제 확인하지 못한 것 | 이미지 첨부를 실제 Codex·Claude로 전송, 리뷰 노트의 실제 GitHub PR 게시, PR 초안 다시 쓰기, 실제 GitHub squash 병합 감지(모두 가짜 실행기·형식 검증만) |
@@ -52,7 +67,7 @@ Hermit은 Codex·Claude Code·Google Antigravity(`agy`)를 한 화면에서 함�
 
 1. **실사용 E2E 검증.** 위 "실제 확인하지 못한 것"을 격리 프로필에서 실제 계정으로 확인한다. GitHub 게시와 에이전트 할당량을 쓰므로 사용자 허락과 테스트용 PR이 필요하다.
 2. **`workspace.js` 추가 분리.** 커밋 상자와 리뷰 노트를 옮겨 4,432줄 → 약 3,900줄이 됐다. 다음 후보는 PR 피드백 감시(약 400줄), 결과 비교, 이미지 첨부, 작업 머리줄 순이고, 채팅 피드·작업 사이드바는 얽힌 상태가 많아 마지막에 한다.
-3. **사용량 누계의 범위.** 누계는 이 PC의 Hermit이 관측한 값이다. 계정 전체 기간 사용량은 제공자 API가 없으면 보여 줄 수 없다.
+3. **사용량 누계의 범위.** Claude는 이 PC의 CLI 기록(최근 30일), Codex는 app-server가 알려 주는 남은 한도다. 계정 전체 기간 사용량은 제공자 API가 없으면 보여 줄 수 없다.
 4. **코드 서명 없음.** 첫 설치 시 SmartScreen 경고가 뜬다(`docs/release.md` 코드 서명 절 참고).
 5. **T3 Code 참고 항목.** 모델 정규화, 사용량 증가분 계산, 에이전트 응답 재생 테스트는 참고만 했고 코드는 가져오지 않았다. 가져오면 MIT 저작권·허가 고지를 유지한다([소스, 커밋 37b316a](https://github.com/pingdotgg/t3code/tree/37b316ac314ebb991c498492b5f1eb036a0eed6c)).
 6. **정리 대상.** 저장소 루트의 `output/pdf/agent-workbench-prd.pdf`는 추적하지 않는 파일이다. 보관할지 정한다.

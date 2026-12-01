@@ -1,72 +1,114 @@
-// One table for every app-level shortcut. The listener runs in the capture phase on window, so it
-// sees keys before xterm's textarea does, and each binding states when a focused terminal keeps the
-// key instead (the same idea as t3 code's `when: "!terminalFocus"` and Orca's terminal/app context).
+// 앱 단축키 한 곳(단일 소스). 실행도, 설정의 단축키 표도, 사용자 재지정도 이 목록 하나를 쓴다.
+// 리스너는 window의 capture 단계에서 돌아 xterm보다 먼저 키를 보고, 각 단축키는 터미널에 포커스가 있을 때
+// 그 키를 터미널에 넘길지(when)를 정한다(t3 code의 `when: "!terminalFocus"`, Orca의 터미널/앱 문맥과 같은 생각).
 //
 // when:
-//   'always'            - fires even while typing in a terminal
-//   '!agentTerminal'    - a terminal running the Claude/Codex CLI keeps the key (they use it)
-//   '!terminalFocus'    - any focused terminal keeps the key (shell editing keys such as Ctrl+L, Ctrl+K)
-//   'shellTerminal'     - only while a plain PowerShell terminal (no CLI agent) has focus
-//   'approval'          - the task in front waits for approval and focus is not in a text field or terminal
-const keybindings = [
-  { keys: 'Ctrl+T', when: '!agentTerminal', run: () => newTabFromShortcut() },
-  { keys: 'Ctrl+N', when: '!agentTerminal', run: () => newTask() },
-  { keys: 'Ctrl+Shift+P', when: 'always', run: () => openPalette() },
-  { keys: 'F1', when: 'always', run: () => openPalette() },
-  { keys: 'Ctrl+K', when: '!terminalFocus', run: () => openPalette('tasks') },
-  { keys: 'Ctrl+Shift+Y', when: 'always', run: () => focusWaitingTask() },
-  { keys: 'Y', when: 'approval', run: () => answerFirstApproval('accept') },
-  { keys: 'A', when: 'approval', run: () => answerFirstApproval('session') },
-  { keys: 'N', when: 'approval', run: () => answerFirstApproval('decline') },
-  { keys: 'Ctrl+P', when: '!terminalFocus', run: () => quickOpenFile() },
-  { keys: 'Ctrl+Tab', when: 'always', run: () => cycleWorkTab(1) },
-  { keys: 'Ctrl+Shift+Tab', when: 'always', run: () => cycleWorkTab(-1) },
-  ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(number => ({ keys: 'Ctrl+' + number, when: 'always', run: () => jumpToWorkTab(number) })),
-  { keys: 'Ctrl+Alt+A', when: 'always', run: () => toggleTerminalPanel() },
-  { keys: 'Ctrl+`', when: 'always', run: () => toggleTerminalPanel() },
-  { keys: 'Ctrl+Shift+`', when: 'always', run: () => newDockTerminal() },
-  { keys: 'Ctrl+B', when: '!terminalFocus', run: () => byId('toggle-workspaces-panel').click() },
-  { keys: 'Ctrl+L', when: '!terminalFocus', run: () => byId('toggle-results-panel').click() },
-  { keys: 'Ctrl+Shift+M', when: '!terminalFocus', run: () => openChatPicker('chat-model') },
-  { keys: 'Ctrl+Shift+E', when: '!terminalFocus', run: () => openChatPicker('chat-effort') },
-  { keys: 'Ctrl+Shift+F', when: '!terminalFocus', run: () => openReview('search') },
-  { keys: 'Ctrl+ArrowUp', when: 'shellTerminal', run: () => scrollToCommand(-1) },
-  { keys: 'Ctrl+ArrowDown', when: 'shellTerminal', run: () => scrollToCommand(1) }
+//   'always'            - 터미널에 입력 중이어도 동작
+//   '!agentTerminal'    - Claude·Codex·Antigravity CLI가 도는 터미널은 키를 그대로 받는다(그 CLI가 쓴다)
+//   '!terminalFocus'    - 포커스된 터미널이 키를 받는다(Ctrl+L·Ctrl+W 같은 셸 편집 키)
+//   'shellTerminal'     - 에이전트가 없는 셸 터미널에 포커스가 있을 때만
+// 재지정은 renderer/core/keymap.mjs가 hermit-keybindings-v1에서 읽어 덮어쓴다(빈 값이면 끔).
+const keybindingActions = [
+  { id: 'tab.newTerminal', group: '탭·패널', label: '새 터미널 탭', keys: 'Ctrl+T', when: '!agentTerminal', run: () => newTabFromShortcut() },
+  { id: 'task.new', group: '작업', label: '새 작업 세션', keys: 'Ctrl+N', when: '!agentTerminal', run: () => newTask() },
+  { id: 'palette.open', group: '일반', label: '명령 팔레트', keys: 'Ctrl+Shift+P', when: 'always', run: () => openPalette() },
+  { id: 'palette.openF1', group: '일반', label: '명령 팔레트 (F1)', keys: 'F1', when: 'always', run: () => openPalette() },
+  { id: 'task.switch', group: '작업', label: '작업으로 이동', keys: 'Ctrl+K', when: '!terminalFocus', run: () => openPalette('tasks') },
+  { id: 'task.nextWaiting', group: '작업', label: '입력 대기 중인 작업으로', keys: 'Ctrl+Shift+Y', when: 'always', run: () => focusWaitingTask() },
+  // 셸은 Ctrl+W를 단어 지우기로 쓰므로, 터미널 안에서는 Ctrl+Shift+W로 탭을 닫는다(Windows Terminal과 같다).
+  { id: 'tab.close', group: '탭·패널', label: '현재 탭 닫기', keys: 'Ctrl+W', when: '!terminalFocus', run: () => closeCurrentWorkTab() },
+  { id: 'tab.closeInTerminal', group: '탭·패널', label: '현재 탭 닫기 (터미널 안)', keys: 'Ctrl+Shift+W', when: 'always', run: () => closeCurrentWorkTab() },
+  { id: 'panel.splitRight', group: '탭·패널', label: '오른쪽으로 분할', keys: 'Ctrl+Shift+D', when: 'always', run: () => splitArea(workAreaFor(), 'right') },
+  { id: 'panel.splitDown', group: '탭·패널', label: '아래로 분할', keys: 'Ctrl+Shift+E', when: 'always', run: () => splitArea(workAreaFor(), 'down') },
+  { id: 'settings.open', group: '일반', label: '설정', keys: 'Ctrl+,', when: 'always', run: () => openAppSettings() },
+  { id: 'file.quickOpen', group: '검토', label: '파일 빠른 열기', keys: 'Ctrl+P', when: '!terminalFocus', run: () => quickOpenFile() },
+  // 터미널 글자 크기(터미널 안에서는 terminal-config.mjs가 같은 키를 받는다)
+  { id: 'terminal.zoomIn', group: '터미널', label: '글자 크게', keys: 'Ctrl+=', when: '!terminalFocus', run: () => window.hermitTerminalConfig?.zoomIn() },
+  { id: 'terminal.zoomOut', group: '터미널', label: '글자 작게', keys: 'Ctrl+-', when: '!terminalFocus', run: () => window.hermitTerminalConfig?.zoomOut() },
+  { id: 'terminal.zoomReset', group: '터미널', label: '글자 크기 기본', keys: 'Ctrl+0', when: '!terminalFocus', run: () => window.hermitTerminalConfig?.zoomReset() },
+  { id: 'tab.next', group: '탭·패널', label: '최근 탭으로 (MRU)', keys: 'Ctrl+Tab', when: 'always', run: () => cycleWorkTab(1) },
+  { id: 'tab.previous', group: '탭·패널', label: '최근 탭으로 (거꾸로)', keys: 'Ctrl+Shift+Tab', when: 'always', run: () => cycleWorkTab(-1) },
+  ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(number => ({ id: 'tab.jump' + number, group: '탭·패널', label: number === 9 ? '마지막 탭' : number + '번째 탭',
+    keys: 'Ctrl+' + number, when: 'always', run: () => jumpToWorkTab(number) })),
+  { id: 'scratch.toggle', group: '터미널', label: '스크래치 터미널 열기·닫기', keys: 'Ctrl+`', when: 'always', run: () => toggleTerminalPanel() },
+  { id: 'scratch.newShell', group: '터미널', label: '스크래치 터미널에 새 셸', keys: 'Ctrl+Shift+`', when: 'always', run: () => newDockTerminal() },
+  { id: 'sidebar.projects', group: '일반', label: '프로젝트 사이드바 접기·펼치기', keys: 'Ctrl+B', when: '!terminalFocus', run: () => toggleSidebar('workspaces-panel') },
+  { id: 'sidebar.review', group: '일반', label: '작업 검토 패널 접기·펼치기', keys: 'Ctrl+L', when: '!terminalFocus', run: () => toggleSidebar('results-panel') },
+  { id: 'review.search', group: '검토', label: '작업 폴더 내용 검색', keys: 'Ctrl+Shift+F', when: '!terminalFocus', run: () => openReview('search') },
+  { id: 'snippet.palette', group: '작업', label: '스니펫 팔레트 (@로 파일 경로)', keys: 'Ctrl+Shift+S', when: 'always', run: () => window.hermitSnippets?.open() },
+  { id: 'knowledge.search', group: '검토', label: '명령어·출력 검색', keys: 'Ctrl+Shift+K', when: 'always', run: () => showKnowledgeSearch() },
+  { id: 'terminal.previousCommand', group: '터미널', label: '이전 명령으로 스크롤', keys: 'Ctrl+ArrowUp', when: 'shellTerminal', run: () => scrollToCommand(-1) },
+  { id: 'terminal.nextCommand', group: '터미널', label: '다음 명령으로 스크롤', keys: 'Ctrl+ArrowDown', when: 'shellTerminal', run: () => scrollToCommand(1) }
 ];
 
-const keyCodes = { '`': 'Backquote', F1: 'F1' };
-function parseKeys(keys) {
-  const parts = keys.split('+');
-  const key = parts.pop();
-  return {
-    ctrl: parts.includes('Ctrl'), shift: parts.includes('Shift'), alt: parts.includes('Alt'),
-    code: keyCodes[key] ?? (/^\d$/.test(key) ? 'Digit' + key : key.length === 1 ? 'Key' + key.toUpperCase() : key)
-  };
-}
-for (const binding of keybindings) binding.match = parseKeys(binding.keys);
+// 터미널 안에서 키를 받는 동작(설정의 단축키 표에 함께 보이지만 재지정하지 않는다).
+const terminalKeyNotes = [
+  ['Ctrl+F / Ctrl+Shift+F', '터미널에서 찾기 (에이전트 CLI 안에서는 Ctrl+Shift+F)'],
+  ['Ctrl+C', '선택한 글이 있으면 복사, 없으면 중단 신호'],
+  ['Ctrl+V / Ctrl+Shift+V', '붙여넣기'],
+  ['Ctrl+= / Ctrl+- / Ctrl+0', '터미널 글자 크기'],
+  ['Ctrl+휠', '터미널 글자 크기']
+];
 
-function openChatPicker(id) {
-  const task = typeof actionTask === 'function' ? actionTask() : null;
-  const get = task && splitChats.has(task.id) ? splitChats.get(task.id).getChatPart : byId;
-  const select = get(id);
-  if (!select || select.hidden || select.disabled) return;
-  select.focus();
-  try { select.showPicker(); } catch { /* focus alone still lets arrow keys change it */ }
+let keybindings = [];
+function loadKeybindings() {
+  const overrides = window.hermitKeymap?.loadOverrides(localStorage) ?? {};
+  keybindings = window.hermitKeymap ? window.hermitKeymap.resolveBindings(keybindingActions, overrides)
+    : keybindingActions.map(action => ({ ...action, match: null }));
+  return keybindings;
+}
+loadKeybindings();
+
+function saveKeybinding(id, keys) {
+  const overrides = window.hermitKeymap.loadOverrides(localStorage);
+  const action = keybindingActions.find(entry => entry.id === id);
+  if (!action) return;
+  const value = keys === null ? null : window.hermitKeymap.canonical(keys);
+  if (value === null || value === window.hermitKeymap.canonical(action.keys)) delete overrides[id];
+  else overrides[id] = value;
+  localStorage.setItem(window.hermitKeymap.storageKey, JSON.stringify(overrides));
+  loadKeybindings();
+  document.dispatchEvent(new CustomEvent('hermit-keybindings-change'));
+}
+
+window.hermitKeybindings = {
+  list: () => keybindings,
+  notes: terminalKeyNotes,
+  set: saveKeybinding,
+  reset: id => id ? saveKeybinding(id, null) : (localStorage.removeItem(window.hermitKeymap.storageKey), loadKeybindings(), document.dispatchEvent(new CustomEvent('hermit-keybindings-change'))),
+  conflicts: () => window.hermitKeymap.conflicts(keybindings),
+  keysFor: id => keybindings.find(binding => binding.id === id)?.keys ?? ''
+};
+
+// Ctrl+W: 포커스된 패널의 지금 탭을 닫는다(작업 세션이면 작업 닫기 흐름).
+function closeCurrentWorkTab() {
+  const tab = focusedPanel === terminalDock ? dockPane()?.tab : workAreaFor().current;
+  if (!tab) return;
+  if (tab.workArea) return closeWorkAreaItem(tab);
+  return closeTab(tab);
+}
+
+// 에이전트 CLI가 실제로 도는 터미널인지: 시작 신호를 받았거나, 에이전트로 띄웠고 아직 PowerShell로 돌아오지 않았다.
+function isAgentTerminal(pane) {
+  if (!pane) return false;
+  if (pane.agentState === 'started') return true;
+  if (pane.agentState === 'returned' || pane.agentState === 'missing') return false;
+  return pane.launcher !== 'shell' && pane.launcher !== 'pwsh';
 }
 
 window.addEventListener('keydown', event => {
   // Never steal keys mid-composition (Korean IME), and leave modal dialogs alone.
   if (event.isComposing || event.keyCode === 229 || event.metaKey || document.querySelector('dialog[open]')) return;
-  const binding = keybindings.find(({ match }) => match.code === event.code && match.ctrl === event.ctrlKey &&
+  if (window.keybindingRecording) return;
+  const binding = keybindings.find(({ match }) => match && match.code === event.code && match.ctrl === event.ctrlKey &&
     match.shift === event.shiftKey && match.alt === event.altKey);
   if (!binding) return;
   const pane = panes.get(document.activeElement?.closest?.('.terminal-pane')?.dataset.paneId);
   if (pane && binding.when === '!terminalFocus') return;
   // PowerShell 7도 5.1과 같은 셸 통합이 있어 셸로 본다. WSL·에이전트 TUI는 키를 그대로 터미널에 넘긴다.
-  const agentTerminal = pane && ((pane.launcher !== 'shell' && pane.launcher !== 'pwsh') || pane.agentState === 'started');
+  const agentTerminal = isAgentTerminal(pane);
   if (agentTerminal && binding.when === '!agentTerminal') return;
   if (binding.when === 'shellTerminal' && (!pane || agentTerminal)) return;
-  if (binding.when === 'approval' && !approvalKeysActive()) return;
   event.preventDefault();
   event.stopPropagation();
   Promise.resolve().then(binding.run).catch(report);
