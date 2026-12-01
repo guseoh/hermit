@@ -563,6 +563,20 @@ function recordCommand(pane, encodedCommand, outcome = {}) {
   decorateRecord(pane, record);
   if (pane.records.length > 50) disposeRecord(pane.records.shift());
   window.knowledgeSearch?.indexCommand?.(pane, record);
+  // N1: 셸 명령이 기준 시간(기본 30초) 이상 걸리고 창/탭을 보고 있지 않으면 알림을 보낸다(에이전트 TUI 제외).
+  if (!isAgentLauncher(pane.launcher) && pane.agentState !== 'started' && Number.isFinite(record.duration)) {
+    let pref = { enabled: true, thresholdSec: 30 };
+    try { pref = { ...pref, ...JSON.parse(localStorage.getItem('hermit-long-cmd-v1') ?? '{}') }; } catch {}
+    if (pref.enabled && record.duration >= (Number(pref.thresholdSec) || 30) * 1000) {
+      const notLooking = document.hidden || !document.hasFocus() || currentPane() !== pane;
+      if (notLooking) {
+        api.notify?.({
+          title: `${record.label.slice(0, 80)} · ${record.ok === false ? '실패' : '완료'} · ${formatDuration(record.duration)}`,
+          body: pane.promptDirectory || pane.cwd || ''
+        }).catch(() => {});
+      }
+    }
+  }
   if (currentPane() === pane) renderResults();
   return true;
 }

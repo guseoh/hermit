@@ -9,8 +9,17 @@ const path = require('node:path');
 const { randomBytes, timingSafeEqual } = require('node:crypto');
 
 const events = new Map([
-  ['claude-prompt', 'working'], ['claude-notification', 'waiting'], ['claude-stop', 'done'], ['codex-turn', 'done']
+  ['claude-prompt', 'working'], ['claude-notification', 'waiting'], ['claude-stop', 'done'], ['codex-turn', 'done'],
+  ['agy-start', 'working'], ['agy-stop', 'done'], ['agy-error', 'failed'], ['agy-quota', 'failed']
 ]);
+
+function agyHooksBundle(script) {
+  const hook = event => [{ type: 'command', command: hookCommand(script, event), timeout: 10 }];
+  return {
+    PreInvocation: hook('agy-start'),
+    Stop: hook('agy-stop')
+  };
+}
 
 const sessionPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -69,4 +78,4 @@ function createHookServer({ directory, script, isPane, onEvent }) {
   };
 }
 
-module.exports = { createHookServer, claudeSettings, hookCommand, events };
+module.exports = { createHookServer, claudeSettings, agyHooksBundle, hookCommand, events };

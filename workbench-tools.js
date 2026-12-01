@@ -898,12 +898,15 @@ async function showSource(cwd, name, line, task, fromRoot = false) {
   source.scrollTop = Math.max(0, first - 3) * parseFloat(getComputedStyle(source).lineHeight);
 }
 
-// 입력을 기다리는 작업 세션으로 차례로 이동한다(Ctrl+Shift+Y).
+// 입력을 기다리는 작업 → 확인 안 한 완료 작업 순서로 이동한다(Ctrl+Shift+Y, A2).
 let lastWaitingTask;
 function focusWaitingTask() {
-  const waiting = tasks.filter(task => !closedTasks.has(task.id) && taskState(runtime(task)) === 'waiting');
-  if (!waiting.length) return status('입력을 기다리는 작업이 없습니다.');
-  const task = waiting[(waiting.findIndex(item => item.id === lastWaitingTask) + 1) % waiting.length];
+  const open = tasks.filter(task => !closedTasks.has(task.id));
+  const waiting = open.filter(task => taskState(runtime(task)) === 'waiting');
+  const unread = open.filter(task => taskState(runtime(task)) !== 'waiting' && runtime(task).unreadDone);
+  const pool = [...waiting, ...unread];
+  if (!pool.length) return status('입력을 기다리거나 확인하지 않은 작업이 없습니다.');
+  const task = pool[(pool.findIndex(item => item.id === lastWaitingTask) + 1) % pool.length];
   lastWaitingTask = task.id;
   return chooseTask(task);
 }

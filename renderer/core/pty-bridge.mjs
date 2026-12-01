@@ -20,15 +20,22 @@ export function pasteText(text) {
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   let recent = null;
+  let lastSent = null;
   document.addEventListener('focusin', event => {
     const id = event.target?.closest?.('.terminal-pane')?.dataset.paneId;
     const pane = id && typeof panes !== 'undefined' ? panes.get(id) : null;
     if (pane) recent = pane;
   });
 
+  function listTargets() {
+    if (typeof panes === 'undefined') return [];
+    return [...panes.values()].filter(pane => pane && pane.running && !pane.exited);
+  }
+
   function activePane() {
     const focused = typeof focusedPanel !== 'undefined' ? focusedPanel?.terminalTab?.activePane : null;
-    return pickTarget({ focused, recent: recent && panes.has(recent.id) ? recent : null, all: panes.values() });
+    const preferred = lastSent && panes.has(lastSent.id) && lastSent.running && !lastSent.exited ? lastSent : null;
+    return pickTarget({ focused, recent: recent && panes.has(recent.id) ? recent : preferred, all: panes.values() });
   }
 
   // options.label: 알림에 쓸 이름("diff 줄" 등). options.submit: 붙여 넣은 뒤 Enter까지 보낼지(기본 아니오).
@@ -41,6 +48,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       toast('열린 터미널이 없어 클립보드에 복사했습니다 · ' + label, { kind: 'warn' });
       return false;
     }
+    lastSent = target;
     target.terminal.paste(value);
     if (submit) setTimeout(() => api.input(target.id, '\r').catch(() => {}), 120);
     if (focus) {
@@ -50,6 +58,31 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     toast(target.tab.name + ' 터미널에 붙여 넣었습니다 · ' + label + (submit ? '' : ' (Enter로 보내기)'), { kind: 'info', timeout: 2500 });
     return true;
+  }
+
+  // A5: 보낼 곳 고르기 — 열린 에이전트·셸 터미널 목록에서 대상을 골라 붙여 넣는다.
+  function openTargetMenu(trigger, getText, options = {}) {
+    const targets = listTargets();
+    if (!targets.length) {
+      window.toast?.('열린 터미널이 없습니다', { kind: 'warn' });
+      return;
+    }
+    const sorted = [...targets].sort((a, b) => {
+      const aAgent = ['claude', 'codex', 'agy'].includes(a.launcher) ? 0 : 1;
+      const bAgent = ['claude', 'codex', 'agy'].includes(b.launcher) ? 0 : 1;
+      return aAgent - bAgent;
+    });
+    const entries = sorted.map(pane => {
+      const kind = typeof launcherName === 'function' ? launcherName(pane.launcher, true) : pane.launcher;
+      const state = pane.hookState === 'working' ? ' · 작업 중' : pane.hookState === 'waiting' ? ' · 입력 대기' : '';
+      const mark = pane === lastSent ? '✓ ' : '';
+      return [`${mark}${pane.tab.name} (${kind}${state})`, async () => {
+        const text = typeof getText === 'function' ? getText() : getText;
+        await pasteToActiveTerminal(text, { ...options, pane });
+      }];
+    });
+    const rect = trigger.getBoundingClientRect();
+    window.showContextMenu?.(entries, rect.left, rect.top - 4, '보낼 터미널 선택');
   }
 
   // 터미널에 파일·폴더를 끌어 놓으면 인용한 경로를, 클립보드 이미지를 붙여 넣으면 PNG로 저장한 경로를 넣는다.
@@ -99,5 +132,20 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }, true);
   }
 
-  window.ptyBridge = { activePane, pasteToActiveTerminal, attach };
+  // A5: 붙여넣기 버튼에서 오른쪽 클릭으로 보낼 터미널 대상을 고를 수 있다.
+  for (const [id, getPayload, label] of [
+    ['attach-terminal-results', () => window.selectedText?.() ?? '', '터미널 결과'],
+    ['attach-diff', () => window.chosenPatch ? [...window.chosenPatch.selected.values()].map(item => item.label).join('\n') : '', 'diff 줄']
+  ]) {
+    const btn = document.getElementById(id);
+    if (!btn) continue;
+    btn.title = (btn.title || '') + ' (오른쪽 클릭: 보낼 터미널 선택)';
+    btn.addEventListener('contextmenu', event => {
+      if (btn.disabled) return;
+      event.preventDefault();
+      openTargetMenu(btn, getPayload, { label });
+    });
+  }
+
+  window.ptyBridge = { activePane, listTargets, openTargetMenu, pasteToActiveTerminal, attach };
 }

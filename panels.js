@@ -314,7 +314,10 @@ function tabElement(item, area) {
   const meta = [kind, where].filter(Boolean).join(' · ');
   select.title = tabLabel(item) + (meta ? '\n' + meta : '') + '\n가운데 클릭으로 닫기 · 두 번 클릭으로 이름 변경 · 끌어서 이동·분할';
   select.append(tabIcon(item), label, stateGlyph(tabState(item)));
-  if (item.task) tab.dataset.taskId = item.task.id;
+  if (item.task) {
+    tab.dataset.taskId = item.task.id;
+    if (typeof runtimes !== 'undefined' && runtimes.has(item.task.id) && runtime(item.task).unreadDone) tab.dataset.unread = 'true';
+  }
   select.ondblclick = event => { event.stopPropagation(); renameWorkTab(item, label); };
   select.addEventListener('auxclick', event => { if (event.button === 1) { event.preventDefault(); closeWorkAreaItem(item); } });
   select.addEventListener('mousedown', event => { if (event.button === 1) event.preventDefault(); });
@@ -413,10 +416,15 @@ async function reopenClosedTabs(snapshots) {
 window.reopenLastClosedTab = () => reopenClosedTabs();
 
 // 모든 종류의 탭을 같은 규칙으로 닫는다: 작업 세션은 작업 닫기(worktree 확인), 터미널은 셸 종료, 나머지는 문서 탭.
-function closeWorkAreaItem(item) {
-  if (item.task) return requestCloseTask(item.task);
-  if (item.panes) return closeTab(item);
-  return closeDocumentTab(item);
+// N2: 닫은 탭은 Ctrl+Shift+T 스택에 기록한다.
+async function closeWorkAreaItem(item) {
+  const snap = snapshotClosedTab(item);
+  let closed = true;
+  if (item.task) { await requestCloseTask(item.task); closed = !sessionTabs.has(item.task.id); }
+  else if (item.panes) closed = await closeTab(item);
+  else closeDocumentTab(item);
+  if (closed && snap) recordClosedTabs([snap]);
+  return closed;
 }
 
 // 여러 탭을 한 번에 닫는다: 요약 확인 1번 → worktree 정리 없이 순서대로 닫기 → "다시 열기" 토스트.

@@ -115,10 +115,32 @@ function scheduleTrayState() {
   trayTimer = setTimeout(() => {
     trayTimer = 0;
     const states = tasks.map(task => runtimes.has(task.id) ? taskState(runtime(task)) : 'idle');
-    const value = { working: states.filter(state => state === 'working').length, waiting: states.filter(state => state === 'waiting').length };
+    const unread = tasks.filter(task => runtimes.has(task.id) && runtime(task).unreadDone).length;
+    const value = { working: states.filter(state => state === 'working').length, waiting: states.filter(state => state === 'waiting').length + unread };
     const key = JSON.stringify(value);
     if (key !== lastTray) { lastTray = key; api.setTrayState(value).catch(() => {}); }
   }, 300);
+}
+
+function markTaskSeen(task) {
+  if (!task || !runtimes.has(task.id)) return;
+  const state = runtime(task);
+  if (!state.unreadDone) return;
+  state.unreadDone = false;
+  clearTimeout(state.seenTimer);
+  state.seenTimer = 0;
+  updateTaskStatus(task);
+}
+
+function scheduleMarkTaskSeen(task) {
+  if (!task || !runtimes.has(task.id)) return;
+  const state = runtime(task);
+  if (!state.unreadDone || state.seenTimer) return;
+  state.seenTimer = setTimeout(() => {
+    state.seenTimer = 0;
+    const tab = sessionTabs.get(task.id);
+    if (!document.hidden && tab?.workArea?.current === tab) markTaskSeen(task);
+  }, 1000);
 }
 
 function updateTaskStatus(task) {
@@ -135,8 +157,13 @@ function updateTaskStatus(task) {
   }
   const tab = sessionTabs.get(task.id);
   if (tab?.workArea) renderWorkArea(tab.workArea);
-  const row = byId('task-list').querySelector('[data-task-row="' + CSS.escape(task.id) + '"] .state-glyph');
-  row?.replaceWith(stateGlyph(kind));
+  const taskRow = byId('task-list').querySelector('[data-task-row="' + CSS.escape(task.id) + '"]');
+  if (taskRow) {
+    taskRow.dataset.unread = String(!!state.unreadDone);
+    const glyph = taskRow.querySelector('.state-glyph');
+    glyph?.replaceWith(stateGlyph(kind));
+    if (state.lastDiffSummary) taskRow.title = (taskRow.title.split('\n')[0] || task.name) + '\n마지막 턴: ' + state.lastDiffSummary;
+  }
   window.scheduleAgentsBoard?.();
 }
 
@@ -502,12 +529,12 @@ function actionTask() {
 }
 
 // ── 터미널 에이전트(TUI) 상태: Claude hooks·Codex notify가 앱 파이프로 보낸 상태 ─────────
-const hookLabels = { working: '작업 중', waiting: '입력 대기', done: '완료' };
+const hookLabels = { working: '작업 중', waiting: '입력 대기', done: '완료', failed: '실패' };
 api.onAgentHook((paneId, hookState, event, session) => {
   const pane = panes.get(paneId);
   if (!pane) return;
   pane.hookState = hookState;
-  setPaneBadge(pane, launcherName(pane.launcher, true) + ' · ' + hookLabels[hookState], hookState === 'waiting' ? 'attention' : 'info');
+  setPaneBadge(pane, launcherName(pane.launcher, true) + ' · ' + (hookLabels[hookState] ?? hookState), hookState === 'waiting' ? 'attention' : hookState === 'failed' ? 'error' : 'info');
   const task = pane.tab.task;
   const label = (task?.name ?? pane.tab?.name ?? '터미널') + ' · ' + launcherName(pane.launcher);
   if (task) {
@@ -516,13 +543,33 @@ api.onAgentHook((paneId, hookState, event, session) => {
     task.activeAt = Date.now();
     persist();
     const state = runtime(task);
-    if (hookState === 'working') state.workingSince ??= Date.now();
-    else state.workingSince = undefined;
+    if (hookState === 'working') {
+      state.workingSince ??= Date.now();
+      state.unreadDone = false;
+    } else {
+      state.workingSince = undefined;
+    }
     state.tuiState = hookState;
+    // A2: 완료·실패 시 현재 보고 있지 않으면 확인 안 한 완료 표시.
+    if (hookState === 'done' || hookState === 'failed') {
+      const visible = !document.hidden && pane.tab.workArea?.current === pane.tab && focusedPanel === pane.tab.workArea?.panel;
+      if (!visible) state.unreadDone = true;
+    }
     updateTaskStatus(task);
   } else if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
-  if (hookState === 'done') {
-    notifyTask(task ?? { name: label }, '작업 완료', '에이전트가 답을 마쳤습니다.');
+  if (hookState === 'done' || hookState === 'failed') {
+    // A7: 턴 끝 변경 요약(git diff --shortstat 1회)을 알림·툴팁에 붙인다.
+    api.gitShortstat(pane.cwd).then(stat => {
+      const summary = stat?.summary || '';
+      if (task && summary) {
+        runtime(task).lastDiffSummary = summary;
+        updateTaskStatus(task);
+      }
+      const body = summary ? `${hookState === 'failed' ? '실패' : '완료'} · ${summary}` : (hookState === 'failed' ? '에이전트가 오류로 멈췄습니다.' : '에이전트가 답을 마쳤습니다.');
+      notifyTask(task ?? { name: label }, hookState === 'failed' ? '작업 실패' : '작업 완료', body);
+    }).catch(() => {
+      notifyTask(task ?? { name: label }, hookState === 'failed' ? '작업 실패' : '작업 완료', '에이전트가 답을 마쳤습니다.');
+    });
     if (terminalFolderKey(reviewCwd()) === terminalFolderKey(pane.cwd)) refreshGit(!chosenPatch?.selected.size);
   }
   if (hookState === 'waiting') notifyTask(task ?? { name: label }, '입력 대기', '에이전트가 승인이나 입력을 기다립니다.');
@@ -594,19 +641,46 @@ async function checkPullRequestFeedback(task, lookup = api.githubPrFeedback) {
   });
 }
 
+// G3: 저장소당 gh pr list 1회로 열린 PR·CI·리뷰 상태를 모으고, headRefOid나 CI가 바뀐 작업만 상세 피드백을 조회한다.
 async function watchPullRequests() {
   if (document.hidden || prWatchRunning || !appPreferences.watchPullRequests) return;
   prWatchRunning = true;
   try {
-    const requests = new Map();
-    function lookup(cwd) {
+    const repoCache = new Map();
+    const feedbackCache = new Map();
+    const getRepoPrs = cwd => {
+      const rootKey = terminalFolderKey(projectDirectory(cwd));
+      if (!repoCache.has(rootKey)) repoCache.set(rootKey, api.gitRepoPrs(cwd).catch(() => ({ repository: null, pulls: [] })));
+      return repoCache.get(rootKey);
+    };
+    const lookupFeedback = cwd => {
       const key = terminalFolderKey(cwd);
-      if (!requests.has(key)) requests.set(key, api.githubPrFeedback(cwd));
-      return requests.get(key);
-    }
+      if (!feedbackCache.has(key)) feedbackCache.set(key, api.githubPrFeedback(cwd));
+      return feedbackCache.get(key);
+    };
     for (const task of tasks.filter(item => openTasks.has(item.id) && item.cwd)) {
       if (document.hidden || !appPreferences.watchPullRequests) break;
-      await checkPullRequestFeedback(task, lookup);
+      const state = runtime(task);
+      const repoData = await getRepoPrs(task.cwd);
+      const branch = task.worktree?.branch;
+      const matched = branch ? (repoData?.pulls ?? []).find(pr => pr.headRefName === branch) : null;
+      if (matched) {
+        const prevSig = state.prSig;
+        const nextSig = `${matched.number}:${matched.headRefOid}:${matched.ciState}:${matched.reviewDecision}`;
+        state.pullRequest = {
+          number: matched.number, title: matched.title, repository: repoData.repository,
+          ciState: matched.ciState, reviewDecision: matched.reviewDecision, isDraft: matched.isDraft, url: matched.url
+        };
+        state.prSig = nextSig;
+        updateTaskStatus(task);
+        if (prevSig !== nextSig) await checkPullRequestFeedback(task, lookupFeedback);
+      } else if (!branch) {
+        await checkPullRequestFeedback(task, lookupFeedback);
+      } else if (state.pullRequest) {
+        state.pullRequest = null;
+        state.prSig = '';
+        updateTaskStatus(task);
+      }
     }
   } finally { prWatchRunning = false; }
 }
@@ -1851,14 +1925,18 @@ setInterval(() => {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshGit(); });
 onWorkspacePanelFocus = () => {
   const task = focusedPanel.workArea?.current?.task;
-  if (task && task !== selectedTask) {
-    selectTaskFocus(task);
-    tasksSidebar();
+  if (task) {
+    scheduleMarkTaskSeen(task);
+    if (task !== selectedTask) {
+      selectTaskFocus(task);
+      tasksSidebar();
+    }
   }
   renderPlanner();
   if (reviewCwd() !== gitReviewCwd) resetGit();
   updateExportButtons();
   window.filesRootMaybeChanged?.();
+  window.hermitGitStatusbar?.refresh();
 };
 
 // ── 빈 패널의 시작 화면: 터미널 퍼스트 빠른 실행 + 최근 작업 + (첫 실행이거나 문제가 있으면) 환경 점검 ──────────
