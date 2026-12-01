@@ -18,6 +18,8 @@ const keybindingActions = [
   // 셸은 Ctrl+W를 단어 지우기로 쓰므로, 터미널 안에서는 Ctrl+Shift+W로 탭을 닫는다(Windows Terminal과 같다).
   { id: 'tab.close', group: '탭·패널', label: '현재 탭 닫기', keys: 'Ctrl+W', when: '!terminalFocus', run: () => closeCurrentWorkTab() },
   { id: 'tab.closeInTerminal', group: '탭·패널', label: '현재 탭 닫기 (터미널 안)', keys: 'Ctrl+Shift+W', when: 'always', run: () => closeCurrentWorkTab() },
+  { id: 'tab.closeOthers', group: '탭·패널', label: '다른 탭 닫기', keys: '', when: 'always', run: () => { const area = workAreaFor(); return closeWorkAreaItems(orderedAreaTabs(area).filter(item => item !== area.current)); } },
+  { id: 'tab.closeAll', group: '탭·패널', label: '이 패널의 탭 모두 닫기', keys: '', when: 'always', run: () => closeWorkAreaItems(orderedAreaTabs(workAreaFor())) },
   { id: 'panel.splitRight', group: '탭·패널', label: '오른쪽으로 분할', keys: 'Ctrl+Shift+D', when: 'always', run: () => splitArea(workAreaFor(), 'right') },
   { id: 'panel.splitDown', group: '탭·패널', label: '아래로 분할', keys: 'Ctrl+Shift+E', when: 'always', run: () => splitArea(workAreaFor(), 'down') },
   { id: 'settings.open', group: '일반', label: '설정', keys: 'Ctrl+,', when: 'always', run: () => openAppSettings() },

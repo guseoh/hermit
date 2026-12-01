@@ -713,9 +713,6 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 #floating-terminal[hidden] { display: none !important; }
 #floating-terminal > .terminal-workspace-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 #floating-terminal #terminal-drawer { border-top: 0; min-height: 0; }
-body  inset: var(--header-h) var(--results-width) var(--status-h) calc(var(--activity-width) + var(--workspaces-width));
-  width: auto; height: auto; min-width: 0; min-height: 0; border-radius: 0; box-shadow: none; border-width: 0 1px;
-}
 
 /* Notes and documents */
 .work-document { display: flex; flex-direction: column; background: var(--editor-surface); }

@@ -183,7 +183,7 @@ async function restoreContentTab(entry, area) {
     const pane = profile && !profile.agent
       ? await openProfileTerminal(entry.cwd, profile.id, area, false)
       : await openWorkspace(entry.cwd, ['shell', 'pwsh'].includes(entry.launcher) ? entry.launcher : 'shell', undefined, undefined, area, false);
-    if (pane?.tab && entry.name) pane.tab.name = entry.name;
+    if (pane?.tab && entry.customName) renameTab(pane.tab, entry.customName);
     tab = pane?.tab;
   }
   if (tab && !tab.workArea) attachWorkAreaTab(tab, area, false);
@@ -459,6 +459,12 @@ function showTerminalCopyMenu(pane, trigger) {
     selectPane(pane);
     openReview('results');
   }));
+  if (!pane.tab.workArea) {
+    terminalCopyMenu.append(document.createElement('hr'), button('스크래치 셸 모두 닫기', () => {
+      terminalCopyMenu.hidePopover();
+      return closeWorkAreaItems(dockTabs());
+    }));
+  }
   const rect = trigger.getBoundingClientRect();
   terminalCopyMenu.style.left = Math.max(4, Math.min(rect.left, innerWidth - 250)) + 'px';
   terminalCopyMenu.style.top = Math.min(rect.bottom + 3, Math.max(4, innerHeight - 180)) + 'px';
@@ -551,8 +557,7 @@ function buildNoteTab(note) {
   const changed = text => {
     tab.text = text;
     if (!tab.file) {
-      const title = text.split(/\r?\n/).find(line => line.trim())?.replace(/^\s*#+\s*/, '').trim().slice(0, 50);
-      const name = title || '제목 없는 노트';
+      const name = window.hermitTextUtils.extractNoteTitle(text);
       if (name !== tab.name) { tab.name = name; renamed(); }
     }
     try { rememberNote(tab); feedback.textContent = '초안 자동 저장됨'; }

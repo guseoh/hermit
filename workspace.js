@@ -1002,7 +1002,7 @@ function describeWorkTab(tab) {
   if (tab.task) return { type: 'session', id: tab.task.id };
   if (tab.panes) {
     const pane = tab.activePane;
-    return pane && pane.launcher !== 'claude-login' ? { type: 'shell', cwd: pane.promptDirectory || pane.cwd, launcher: pane.launcher, profileId: tab.profileId, name: tab.name } : null;
+    return pane && pane.launcher !== 'claude-login' ? { type: 'shell', cwd: pane.promptDirectory || pane.cwd, launcher: pane.launcher, profileId: tab.profileId, ...(tab.customName ? { customName: tab.customName } : {}) } : null;
   }
   if (tab.icon === 'note') return { type: 'note', id: tab.id, view: tab.host.dataset.view };
   if (tab.icon === 'web') return { type: 'preview', cwd: tab.cwd, address: tab.previewAddress };
@@ -1246,7 +1246,12 @@ byId('expand-terminal').onclick = () => {
   if (!tab) { newShellTab().catch(report); return; }
   const area = workAreaFor();
   attachWorkAreaTab(tab, area);
+  if (!tab.customName && !tab.task && tab.baseName && window.hermitTextUtils) {
+    tab.name = window.hermitTextUtils.uniqueTabTitle(tab.baseName, siblingTabNames(tab));
+    renderWorkArea(area);
+  }
   activateWorkAreaTab(tab);
+  byId('empty-terminal').hidden = dockTabs().length > 0;
   renderSidebar();
 };
 byId('minimize-terminal').onclick = () => setDrawer(false);
@@ -1344,11 +1349,9 @@ async function openProfileTerminal(cwd, profileId, area, activate = true) {
   const launcher = profile?.launcher ?? 'shell';
   const executable = profile ? window.hermitProfiles.launchExecutable(profile)
     : ['codex', 'claude', 'agy'].includes(launcher) ? localStorage.getItem('agent-exe-' + launcher) || undefined : undefined;
-  const count = [...tabs.values()].filter(tab => tab.profileId && tab.profileId === profile?.id).length;
   return openWorkspace(profile?.cwd || cwd, launcher, undefined, executable, area ?? null, activate, tab => {
     if (!profile) return;
     tab.profileId = profile.id;
-    tab.name = profile.name + (count ? ' ' + (count + 1) : '');
   });
 }
 

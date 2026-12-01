@@ -6,6 +6,9 @@ const groups = new Map();
 const tabs = new Map();
 const panes = new Map();
 let active = null;
+let scratchCurrent = null;
+let cachedHomeDir = '';
+api.home().then(home => { cachedHomeDir = home; }).catch(() => {});
 let fitFrame = 0;
 const currentPane = () => active?.activePane;
 
@@ -68,6 +71,7 @@ function toast(message, { kind = 'info', timeout, action } = {}) {
     act.type = 'button';
     act.className = 'toast-action';
     act.textContent = action.label;
+    if (action.title) act.title = action.title;
     act.onclick = () => { dismiss(); Promise.resolve().then(action.run).catch(report); };
     node.append(act);
   }
@@ -123,18 +127,24 @@ function trackPointer(event, move, finish) {
 // 스크래치(플로팅) 터미널 머리줄의 셸 칩. 누르면 그 셸로, 가운데 클릭·×로 닫고, 두 번 누르면 이름을 바꾼다.
 function renderSidebar() {
   const strip = byId('scratch-tabs');
+  const floating = byId('floating-terminal');
+  if (floating) floating.dataset.focused = String(Boolean(active && !active.workArea));
+  if (scratchCurrent && (!tabs.has(scratchCurrent.id) || scratchCurrent.workArea)) {
+    scratchCurrent = dockTabs().at(-1) ?? null;
+    if (scratchCurrent) scratchCurrent.host.hidden = false;
+  }
   strip.replaceChildren(...dockTabs().map(tab => {
     const chip = document.createElement('div');
     chip.className = 'scratch-tab';
     chip.dataset.terminalTabId = tab.id;
-    chip.dataset.active = String(tab === active);
+    chip.dataset.active = String(tab === scratchCurrent);
     const select = button('', () => { setDrawer(true); selectTab(tab); });
     select.setAttribute('role', 'tab');
-    select.setAttribute('aria-selected', String(tab === active));
+    select.setAttribute('aria-selected', String(tab === scratchCurrent));
     const label = document.createElement('span');
     label.textContent = tab.name;
     select.append(label);
-    select.title = (tab.activePane?.cwd ?? '') + ' · 두 번 눌러 이름 변경';
+    select.title = (tab.activePane?.promptDirectory || tab.activePane?.cwd || '') + ' · 두 번 눌러 이름 변경';
     select.ondblclick = () => editInline(label, name => renameTab(tab, name));
     select.addEventListener('auxclick', event => { if (event.button === 1) closeTab(tab); });
     const close = button('', () => closeTab(tab));
@@ -323,7 +333,8 @@ function selectPane(pane, focus = false) {
   const tab = pane.tab;
   const changed = tab.activePane !== pane;
   tab.activePane = pane;
-  if (tab.workArea && (active !== tab || tab.workArea.current !== tab)) selectTab(tab, false);
+  const needsSelect = active !== tab || (tab.workArea ? tab.workArea.current !== tab : scratchCurrent !== tab);
+  if (needsSelect) selectTab(tab, false);
   if (active !== tab) return;
   refreshPaneControls(tab);
   if (changed) {
@@ -334,7 +345,10 @@ function selectPane(pane, focus = false) {
 }
 
 function selectTab(tab, focus = true) {
-  if (active && !active.workspacePanel && active !== tab) active.host.hidden = true;
+  if (tab && !tab.workArea) {
+    if (scratchCurrent && scratchCurrent !== tab) scratchCurrent.host.hidden = true;
+    scratchCurrent = tab;
+  }
   active = tab ?? null;
   byId('empty-terminal').hidden = dockTabs().length > 0;
   status(active?.activePane?.message ?? '');
@@ -342,8 +356,10 @@ function selectTab(tab, focus = true) {
     if (active.workArea) {
       showWorkAreaTab(active);
       if (focus) focusWorkspacePanel(active.workArea.panel);
+    } else {
+      active.host.hidden = false;
+      if (focus) focusWorkspacePanel(terminalDock);
     }
-    active.host.hidden = false;
     refreshPaneControls(active);
     scheduleFit();
     if (focus) active.activePane?.terminal.focus();
@@ -521,7 +537,39 @@ function terminalMessage(pane, message) {
 
 function paneTitle(launcher) {
   return { shell: 'PowerShell', codex: 'Codex', claude: 'Claude', agy: 'Antigravity', 'claude-login': 'Claude 로그인', pwsh: 'PowerShell 7', wsl: 'WSL',
-    gitbash: 'Git Bash', cmd: '명령 프롬프트', custom: '터미널' }[launcher] ?? launcher;
+    gitbash: 'Git Bash', cmd: 'cmd', custom: '터미널' }[launcher] ?? launcher;
+}
+
+function isShellLauncher(launcher) {
+  return ['shell', 'pwsh', 'wsl', 'gitbash', 'cmd', 'custom'].includes(launcher);
+}
+function isAgentLauncher(launcher) {
+  return ['claude', 'codex', 'agy'].includes(launcher);
+}
+function siblingTabNames(tab) {
+  const peers = tab.workArea ? [...tab.workArea.tabs] : dockTabs();
+  return peers.filter(other => other !== tab && other.name).map(other => other.task?.name ?? other.name);
+}
+function computeTabBaseName(tab, cwd, launcher) {
+  if (tab.customName) return tab.customName;
+  if (tab.task) return tab.task.name;
+  const profile = tab.profileId && window.hermitProfiles?.list().find(item => item.id === tab.profileId);
+  if (profile && !profile.builtIn) return profile.name;
+  if (tab.terminalTitle && isAgentLauncher(launcher)) return tab.terminalTitle;
+  if (isShellLauncher(launcher) && cwd) {
+    const folder = window.hermitTextUtils?.folderBaseName(cwd, cachedHomeDir);
+    if (folder) return folder;
+  }
+  return window.hermitTextUtils?.shortProfileName(profile, paneTitle(launcher)) || paneTitle(launcher);
+}
+function refreshTabTitle(tab, cwd, launcher) {
+  if (!tab || tab.task || tab.customName) return;
+  const base = computeTabBaseName(tab, cwd, launcher);
+  if (base === tab.baseName && tab.name) return;
+  tab.baseName = base;
+  tab.name = window.hermitTextUtils ? window.hermitTextUtils.uniqueTabTitle(base, siblingTabNames(tab)) : base;
+  if (tab.workArea) renderWorkArea(tab.workArea);
+  else renderSidebar();
 }
 
 // 상태 배지는 평소(연결됨)에는 숨기고, 연결 중·작업 중·입력 대기·종료처럼 알아야 할 때만 보인다.
@@ -598,11 +646,19 @@ async function openPane(tab, cwd, launcher, executable, session) {
   window.hermitTerminalFeatures?.attach(pane);
 
   section.addEventListener('focusin', () => selectPane(pane));
+  terminal.onTitleChange(title => {
+    if (!isAgentLauncher(pane.launcher) || pane.tab.task || pane.tab.customName) return;
+    const clean = String(title ?? '').replace(/[\r\n\t]+/g, ' ').trim();
+    if (!clean || /^(?:Administrator:\s*)?(?:Windows\s+PowerShell|Select\s+|[A-Za-z]:\\)/i.test(clean)) return;
+    pane.tab.terminalTitle = clean.slice(0, 48);
+    refreshTabTitle(pane.tab, pane.cwd, pane.launcher);
+  });
   terminal.parser.registerOscHandler(777, data => {
     const [type, encodedCommand, succeeded, elapsed] = data.split(';');
     if (type === 'workbench-directory') {
       try { pane.promptDirectory = new TextDecoder().decode(Uint8Array.from(atob(encodedCommand), c => c.charCodeAt(0))); }
       catch { pane.promptDirectory = ''; }
+      if (pane.promptDirectory && isShellLauncher(pane.launcher)) refreshTabTitle(pane.tab, pane.promptDirectory, pane.launcher);
       return true;
     }
     if (type === 'workbench-agent') {
@@ -659,13 +715,21 @@ async function openPane(tab, cwd, launcher, executable, session) {
 function openTab(group, cwd = group.path, launcher = 'shell', executable, session, area, activate = true, setup) {
   const host = document.createElement('div');
   host.className = 'terminal-tab';
-  const tab = { id: crypto.randomUUID(), name: paneTitle(launcher) + ' ' + (++group.count),
-    group, host, panes: [], activePane: null };
+  const tab = { id: crypto.randomUUID(), name: '', group, host, panes: [], activePane: null };
   group.tabs.push(tab);
   tabs.set(tab.id, tab);
   setup?.(tab);
+  if (!tab.task && !tab.customName) {
+    const base = computeTabBaseName(tab, cwd, launcher);
+    tab.baseName = base;
+    const peers = area ? [...area.tabs].filter(other => other !== tab && other.name).map(other => other.task?.name ?? other.name) : siblingTabNames(tab);
+    tab.name = window.hermitTextUtils ? window.hermitTextUtils.uniqueTabTitle(base, peers) : base;
+  }
   if (area) attachWorkAreaTab(tab, area, activate);
-  else byId('terminals').append(host);
+  else {
+    if (!activate) host.hidden = true;
+    byId('terminals').append(host);
+  }
   if (activate) selectTab(tab);
   return openPane(tab, cwd, launcher, executable, session);
 }
@@ -686,6 +750,7 @@ function dockTabs() {
 }
 
 function dockPane() {
+  if (scratchCurrent && tabs.has(scratchCurrent.id) && !scratchCurrent.workArea) return scratchCurrent.activePane;
   return active && !active.workArea ? active.activePane : null;
 }
 
@@ -695,7 +760,7 @@ function openWorkspace(path, launcher = 'shell', session, executable, area, acti
   let group = groups.get(key);
   if (!group) {
     const name = path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
-    group = { name, path, tabs: [], count: 0 };
+    group = { name, path, tabs: [] };
     groups.set(key, group);
   }
   return openTab(group, path, launcher, executable, session, area, activate, setup);
@@ -731,12 +796,19 @@ async function closeTab(tab, { confirm = true } = {}) {
   })) return false;
   const area = tab.workArea;
   const wasActive = active === tab;
+  const wasScratchCurrent = scratchCurrent === tab;
   tab.panes.forEach(disposePane);
   removeTab(tab);
+  if (wasScratchCurrent) {
+    scratchCurrent = dockTabs().at(-1) ?? null;
+    if (scratchCurrent) scratchCurrent.host.hidden = false;
+  }
   if (wasActive) {
     const current = area?.current;
     if (current && !current.panes) { selectTab(null); activateWorkAreaTab(current); }
-    else selectTab(current ?? (area ? [...tabs.values()].reverse().find(item => item.workArea?.current === item) : dockTabs().at(-1)) ?? null);
+    else selectTab(current ?? (area ? [...tabs.values()].reverse().find(item => item.workArea?.current === item) : scratchCurrent) ?? null);
+  } else {
+    byId('empty-terminal').hidden = dockTabs().length > 0;
   }
   renderSidebar();
   return true;
@@ -954,9 +1026,12 @@ function editInline(label, save) {
 
 function renameTab(tab, name) {
   if (!tabs.has(tab.id)) return;
+  tab.customName = name;
+  tab.baseName = name;
   tab.name = name;
   if (tab.workArea) renderWorkArea(tab.workArea);
   if (!tab.workArea) renderSidebar();
+  onWorkspaceLayoutChanged?.();
 }
 
 

@@ -36,6 +36,8 @@ function paletteCommands() {
     ['패널', '오른쪽으로 분할', 'Ctrl+Shift+D', 'split right vertical 분할 오른쪽', () => splitArea(workAreaFor(), 'right')],
     ['패널', '아래로 분할', 'Ctrl+Shift+E', 'split down horizontal 분할 아래', () => splitArea(workAreaFor(), 'down')],
     ['패널', '현재 탭 닫기', 'Ctrl+W', 'close tab 닫기 탭', () => closeCurrentWorkTab()],
+    ['패널', '다른 탭 닫기', '', 'close others tab 다른 탭 닫기', () => { const area = workAreaFor(); return closeWorkAreaItems(orderedAreaTabs(area).filter(item => item !== area.current)); }],
+    ['패널', '이 패널의 탭 모두 닫기', '', 'close all tabs 모두 닫기', () => closeWorkAreaItems(orderedAreaTabs(workAreaFor()))],
     ['패널', '이 패널 최대화/복원', '', 'maximize panel zoom 최대화', () => toggleMaximizedPanel(workAreaFor().panel)],
     ['보기', '프로젝트 사이드바 표시/숨기기', 'Ctrl+B', 'sidebar project toggle 사이드바', () => toggleSidebar('workspaces-panel')],
     ['보기', '작업 검토 패널 표시/숨기기', 'Ctrl+L', 'review panel toggle 검토', () => toggleSidebar('results-panel')],
