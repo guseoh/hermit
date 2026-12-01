@@ -1416,6 +1416,51 @@ dialog .task-worktree input { width: auto; margin: 0; padding: 0; }
 .settings-hub-mono { font: var(--text-xs)/1.4 var(--mono); color: var(--muted-foreground); overflow-wrap: anywhere; }
 .settings-hub-sources { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-xl); overflow: hidden; }
 .settings-hub-kbd { padding: 2px 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--muted); font: var(--text-2xs) var(--mono); color: var(--foreground); }
+/* 설정 허브: 한 줄 설정(이름·설명 + 조절기), 입력칸 */
+.settings-hub-field { cursor: default; }
+/* 한 줄 설정: 이름·설명은 남는 폭을 쓰고, 조절기는 제 크기만 쓴다(대화상자 label의 grid·폭 규칙을 덮어쓴다). */
+#app-settings .settings-hub-field { display: flex; flex-direction: row; align-items: center; justify-content: space-between; }
+#app-settings .settings-hub-field > span:first-child { flex: 1 1 auto; }
+#app-settings .settings-hub-field > :last-child { flex: 0 0 auto; width: auto; max-width: 60%; }
+#app-settings .settings-hub-field > input.settings-hub-text, #app-settings .settings-hub-field > textarea.settings-hub-text { width: 320px; }
+#app-settings .settings-hub-number { width: 96px; }
+#app-settings .settings-hub-field > select { width: 200px; }
+#app-settings .scheme-color { display: flex; flex-direction: row; }
+#app-settings .scheme-color input, #app-settings input[type=color] { flex: 0 0 32px; width: 32px; height: 24px; padding: 2px; }
+#app-settings .settings-hub-field .settings-hub-inline { flex-wrap: nowrap; }
+#app-settings .settings-hub-inline input.settings-hub-text { width: 240px; }
+.settings-hub-field > span:first-child { min-width: 0; }
+.settings-hub-field small { margin-top: 2px; }
+.settings-hub-text { width: min(320px, 100%); min-height: 30px; padding: 4px 8px; font-size: var(--text-xs); background: var(--surface-subtle); border: 1px solid var(--input); border-radius: var(--radius-sm); }
+textarea.settings-hub-text { font-family: var(--mono); resize: vertical; }
+.settings-hub-number { width: 96px; min-height: 30px; padding: 4px 8px; font-size: var(--text-xs); background: var(--surface-subtle); border: 1px solid var(--input); border-radius: var(--radius-sm); }
+.settings-hub-row select { min-height: 30px; padding: 0 6px; font-size: var(--text-xs); background: var(--surface-subtle); border: 1px solid var(--input); border-radius: var(--radius-sm); }
+.settings-hub-inline { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.settings-hub-inline button { min-height: 28px; height: 28px; padding: 0 10px; font-size: var(--text-xs); }
+.settings-hub-card-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
+.settings-hub-card-title button { min-height: 26px; height: 26px; padding: 0 10px; font-size: var(--text-xs); }
+.settings-hub-tools { justify-content: flex-start; padding: 12px 16px; }
+.settings-hub-card .actions { justify-content: flex-end; padding: 10px 16px; }
+.settings-hub-card > .settings-hub-feedback { padding: 0 16px; }
+.settings-hub-pane fieldset.app-settings-group { margin: 0; }
+/* 컬러 스킴 카드와 미리보기 */
+.scheme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 10px; padding: 12px; }
+.scheme-card { display: flex; flex-direction: column; align-items: stretch; gap: 6px; height: auto; min-height: 0; padding: 6px; text-align: left; white-space: normal; background: transparent; border: 1px solid var(--border); }
+.scheme-card[aria-checked=true] { border-color: var(--foreground); box-shadow: 0 0 0 1px var(--foreground); }
+.scheme-name { font-size: var(--text-xs); font-weight: 500; }
+.scheme-preview { display: flex; flex-direction: column; gap: 2px; padding: 8px; border-radius: var(--radius-sm); font: 10px/1.4 var(--mono); overflow: hidden; white-space: nowrap; }
+.scheme-swatches { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; margin-top: 4px; }
+.scheme-swatches span { height: 6px; border-radius: 1px; }
+.scheme-colors { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 12px; padding: 12px 16px; }
+.scheme-color { display: flex; align-items: center; gap: 8px; font-size: var(--text-xs); color: var(--muted-foreground); }
+.scheme-color[data-changed=true] { color: var(--foreground); font-weight: 600; }
+.scheme-color input { width: 28px; height: 22px; padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: transparent; }
+/* 프로필 목록·편집기와 단축키 기록 */
+.profile-row strong.has-accent::after { bottom: -3px; }
+.profile-editor[hidden] { display: none; }
+.keymap-key { min-width: 96px; cursor: pointer; text-align: center; }
+.keymap-key[data-recording=true] { color: var(--foreground); border-color: var(--ring); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ring) 40%, transparent); }
+.keymap-conflict { color: var(--destructive) !important; }
 
 /* Workbench tools dialog */
 #workbench-tools-dialog { width: min(690px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 0; }

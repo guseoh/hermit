@@ -28,5 +28,24 @@ module.exports = async ({ evaluate, waitFor, assert, shot }) => {
   await evaluate('hermitSettingsHub.selectTab("shortcuts"); 0');
   assert.ok(await evaluate('document.querySelectorAll("#app-settings [data-settings-pane=shortcuts] .settings-hub-row").length >= 10'));
 
+  // 7개 탭과 세로 탭 목록의 방향키 이동.
+  assert.deepEqual(await evaluate('hermitSettingsHub.tabs'), ['appearance', 'terminal', 'profiles', 'workspace', 'instructions', 'notifications', 'shortcuts']);
+  await evaluate('hermitSettingsHub.selectTab("appearance", true); document.querySelector(".settings-hub-nav").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); 0');
+  assert.equal(await evaluate('hermitSettingsHub.currentTab()'), 'terminal');
+
+  // 터미널 탭에서 바꾼 값은 열린 터미널에 바로 반영되고 저장된다.
+  await evaluate('(() => { const input = document.querySelector("#app-settings [data-settings-pane=terminal] input[aria-label=\'글자 크기\']"); input.value = 17; input.dispatchEvent(new Event("change")); return true; })()');
+  assert.equal(await evaluate('[...panes.values()].every(pane => pane.terminal.options.fontSize === 17)'), true);
+  assert.equal(JSON.parse(await evaluate('localStorage.getItem("hermit-terminal-config-v1")')).fontSize, 17);
+  await evaluate('hermitTerminalConfig.update({ fontSize: 14 }); 0');
+
+  // 단축키 재지정: 칸을 누르고 키를 누르면 바뀌고, 기본값으로 되돌린다.
+  await evaluate('hermitSettingsHub.selectTab("shortcuts"); document.querySelector("[data-keymap-id=\'panel.splitRight\'] .keymap-key").click(); 0');
+  await evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyR", key: "R", ctrlKey: true, altKey: true, bubbles: true })); 0');
+  assert.equal(await evaluate('hermitKeybindings.keysFor("panel.splitRight")'), 'Ctrl+Alt+R');
+  assert.equal(await evaluate('JSON.parse(localStorage.getItem("hermit-keybindings-v1"))["panel.splitRight"]'), 'Ctrl+Alt+R');
+  await evaluate('hermitKeybindings.reset("panel.splitRight"); 0');
+  assert.equal(await evaluate('hermitKeybindings.keysFor("panel.splitRight")'), 'Ctrl+Shift+D');
+
   await evaluate('byId("app-settings").close(); 0');
 };
