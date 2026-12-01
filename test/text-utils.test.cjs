@@ -43,3 +43,16 @@ test('붙여 넣을 터미널: 포커스 > 최근 > 열린 것 중 마지막, �
   assert.equal(pickTarget({ all: [ended] }), null);
   assert.equal(pasteText('줄1\r\n줄2\n\n'), '줄1\n줄2', '끝 줄바꿈을 없애 Enter로 보내지지 않게 한다');
 });
+
+test('xterm 애드온 경로는 설치된 UMD 파일을 가리키고, 클래스는 window.<이름>.<이름>에서 꺼낸다', async () => {
+  const fs = require('node:fs');
+  const { addonScripts, addonClass } = await load('terminal-addons.mjs');
+  for (const { src, global } of Object.values(addonScripts)) {
+    assert.ok(fs.existsSync(path.join(__dirname, '..', src)), src);
+    const scope = {};
+    require('node:vm').runInNewContext(fs.readFileSync(path.join(__dirname, '..', src), 'utf8'), Object.assign(scope, { self: scope, window: scope, queueMicrotask, setTimeout, clearTimeout }));
+    assert.equal(typeof addonClass(scope, global), 'function', global);
+  }
+  assert.equal(addonClass({}, 'SearchAddon'), null);
+  assert.equal(addonClass({ SearchAddon: {} }, 'SearchAddon'), null);
+});
