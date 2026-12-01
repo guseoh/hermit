@@ -965,6 +965,7 @@ api.onData((id, data) => {
   pane.terminal.write(data);
   pane.lastOutputAt = Date.now();
   window.hermitPortBanner?.feed(pane, data);
+  if (pane.launcher === 'agy') window.hermitAgentUsage?.feedAgyOutput(pane, data);
 });
 api.onExit((id, code) => {
   const pane = panes.get(id);

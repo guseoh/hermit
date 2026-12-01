@@ -1975,116 +1975,7 @@ function renderWelcome(area, { refresh = false, checklist = false } = {}) {
 }
 window.renderWelcome = renderWelcome;
 
-function resetTime(seconds) {
-  if (!Number.isFinite(seconds) || seconds <= 0) return '';
-  const time = new Date(seconds * 1000);
-  if (Number.isNaN(time.getTime())) return '';
-  return ' · ' + time.toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' 초기화';
-}
-
-// ── 하단 상태바 사용량 ─────────────────────────────────────────────────
-// Codex: app-server의 남은 한도(5시간·7일). Claude Code: CLI가 남긴 대화 기록(JSONL)을 모은 오늘의 토큰·예상 비용.
-// state: undefined = data arrived, 'missing' = Codex CLI not found, 'failed' = query error.
-let codexLimitDetail = 'Codex 한도를 조회하면 표시됩니다.';
-let claudeUsage = null;
-
-function showCodexUsage(data, state) {
-  const bucket = data?.rateLimitsByLimitId?.codex ?? data?.rateLimits;
-  const windows = [bucket?.primary, bucket?.secondary].filter(window => Number.isFinite(window?.usedPercent));
-  const labels = windows.map(window => {
-    const hours = window.windowDurationMins / 60;
-    return (hours === 168 ? '7일 ' : Number.isFinite(hours) ? hours + '시간 ' : '') +
-      Math.round(window.usedPercent) + '% 사용' + resetTime(window.resetsAt);
-  });
-  const output = byId('codex-usage');
-  // Orca's status bar: what is left in each window and how long until it resets.
-  output.textContent = windows.length ? windows.map(entry => remainingLabel(entry.usedPercent, entry.resetsAt)).join(' · ')
-    : state === 'missing' ? 'CLI 없음' : state === 'failed' ? '조회 실패' : '한도 정보 없음';
-  output.title = windows.length ? 'Codex 남은 한도 · ' + labels.join(' / ') : state === 'missing' ? 'Codex CLI를 찾지 못했습니다.'
-    : state === 'failed' ? 'Codex 한도를 조회하지 못했습니다. 새로고침으로 다시 시도하세요.' : 'Codex가 한도 정보를 보내지 않았습니다.';
-  updateUsageMeter('codex-meter', windows[0]?.usedPercent);
-  codexLimitDetail = output.title + (windows.length ? '\n갱신 ' + new Date().toLocaleString('ko-KR') : '');
-  byId('codex-usage-detail').textContent = codexLimitDetail;
-}
-
-function untilReset(seconds) {
-  if (!Number.isFinite(seconds)) return '';
-  const minutes = Math.max(0, Math.round((seconds * 1000 - Date.now()) / 60000));
-  if (minutes >= 1440) return Math.floor(minutes / 1440) + 'd ' + Math.floor(minutes % 1440 / 60) + 'h';
-  if (minutes >= 60) return Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm';
-  return minutes + 'm';
-}
-
-function remainingLabel(usedPercent, resetsAt) {
-  return [Math.max(0, Math.round(100 - usedPercent)) + '%', untilReset(resetsAt)].filter(Boolean).join(' ');
-}
-
-// The meter shows what is left (full = plenty), like Orca.
-function updateUsageMeter(id, usedPercent) {
-  const meter = byId(id);
-  meter.hidden = !Number.isFinite(usedPercent);
-  if (!meter.hidden) meter.value = Math.min(100, Math.max(0, 100 - usedPercent));
-}
-
-async function refreshCodexUsage() {
-  const button = byId('refresh-codex-usage');
-  if (button.disabled) return;
-  button.disabled = true;
-  try {
-    const data = await api.codexUsage();
-    showCodexUsage(data, data === null ? 'missing' : undefined);
-  } catch { showCodexUsage(null, 'failed'); }
-  finally { button.disabled = false; }
-}
-
-function compactTokens(value) {
-  if (value >= 1e6) return (value / 1e6).toFixed(value >= 1e7 ? 0 : 1) + 'M';
-  if (value >= 1e3) return Math.round(value / 1e3) + 'k';
-  return String(value);
-}
-const won = value => '$' + value.toFixed(value >= 100 ? 0 : 2);
-
-function claudeUsageLine(label, totals) {
-  return label + ' · 요청 ' + totals.requests.toLocaleString('ko-KR') + '회 · 새 토큰 ' + totals.tokens.toLocaleString('ko-KR') +
-    ' · 캐시 읽기 ' + totals.cacheReadTokens.toLocaleString('ko-KR') + ' · 예상 ' + won(totals.costUsd);
-}
-
-function renderClaudeUsage() {
-  const output = byId('claude-usage');
-  if (!claudeUsage) { output.textContent = '–'; output.title = 'Claude Code 사용 기록을 읽는 중입니다.'; return; }
-  const today = claudeUsage.today;
-  output.textContent = today.requests ? compactTokens(today.tokens) + ' · ' + won(today.costUsd) : '오늘 0';
-  output.title = 'Claude Code 오늘 사용량(이 PC의 CLI 기록 기준, 예상 비용은 공개 단가로 어림)\n' + claudeUsageLine('오늘', today);
-  byId('claude-usage-detail').textContent = [
-    claudeUsageLine('오늘', claudeUsage.today), claudeUsageLine('최근 5시간', claudeUsage.last5h),
-    claudeUsageLine('최근 7일', claudeUsage.last7d), claudeUsageLine('최근 30일', claudeUsage.last30d),
-    claudeUsage.latestAt ? '마지막 응답 ' + new Date(claudeUsage.latestAt).toLocaleString('ko-KR') : '최근 30일 기록이 없습니다.'
-  ].join('\n');
-}
-
-let claudeScanTimer = 0;
-async function refreshClaudeUsage() {
-  try { claudeUsage = await api.claudeUsageScan(); }
-  catch { claudeUsage = null; }
-  renderClaudeUsage();
-
-}
-// Claude 턴이 끝나면(hook) 잠시 뒤 다시 모은다. 그 밖에는 5분마다.
-document.addEventListener('hermit-agent-hook', event => {
-  if (event.detail.pane.launcher !== 'claude' || event.detail.state !== 'done') return;
-  clearTimeout(claudeScanTimer);
-  claudeScanTimer = setTimeout(refreshClaudeUsage, 1500);
-});
-setTimeout(refreshClaudeUsage, 4000);
-setInterval(() => { if (!document.hidden) refreshClaudeUsage(); }, 5 * 60 * 1000);
-
-byId('open-agent-usage').onclick = () => { refreshClaudeUsage(); byId('agent-usage-dialog').showModal(); };
-for (const trigger of document.querySelectorAll('#agent-usage .usage-segment')) trigger.onclick = byId('open-agent-usage').onclick;
-byId('refresh-usage-detail').onclick = refreshCodexUsage;
-byId('codex-usage-detail').textContent = codexLimitDetail;
-byId('claude-usage-detail').textContent = 'Claude Code 사용 기록을 읽는 중입니다.';
-byId('refresh-codex-usage').onclick = refreshCodexUsage;
-setPanelIcon(byId('refresh-codex-usage'), 'refresh');
+// 하단 상태바 사용량은 renderer/views/agent-usage.mjs에서 맡는다.
 setPanelIcon(byId('sleep-icon'), 'power');
 setPanelIcon(byId('resource-icon'), 'resource');
 
@@ -2112,11 +2003,6 @@ for (const option of byId('sleep-menu').querySelectorAll('[data-sleep]')) {
 }
 const sleepPreference = localStorage.getItem('workbench-sleep-mode');
 setSleepMode(['always', 'terminal'].includes(sleepPreference) ? sleepPreference : 'off').catch(report);
-
-// Codex 남은 한도: 시작하고 잠시 뒤 한 번, 그 뒤로 창이 보일 때 15분마다 조회한다. 갱신 알림도 받는다.
-api.onCodexRateLimits(params => showCodexUsage(params));
-setTimeout(() => { if (!document.hidden) refreshCodexUsage(); }, 15000);
-setInterval(() => { if (!document.hidden) refreshCodexUsage(); }, 15 * 60 * 1000);
 
 tasksSidebar();
 document.addEventListener('DOMContentLoaded', () => restoreWorkbenchLayout().catch(report).finally(() => {

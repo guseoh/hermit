@@ -25,6 +25,7 @@
 <script type="module" src="renderer/git/commit-box.mjs"></script>
 <script type="module" src="renderer/git/review-notes-panel.mjs"></script>
 <script type="module" src="renderer/views/resources.mjs"></script>
+<script type="module" src="renderer/views/agent-usage.mjs"></script>
 <script type="module" src="renderer/views/agents-board.mjs"></script>
 <script type="module" src="renderer/views/files.mjs"></script>
 <script type="module" src="renderer/git/diff.mjs"></script>
@@ -233,23 +234,15 @@
   </footer>
 </aside>
 <footer id="agent-usage" aria-label="사용량 및 시스템 상태">
-  <span class="usage-caption">사용량</span>
-  <button type="button" class="usage-segment" data-statusbar-widget="claude" aria-label="Claude 사용량 상세" aria-haspopup="dialog"><span class="agent-mark" data-provider="claude" data-icon="claude-logo" aria-hidden="true"></span><span class="usage-label">Claude</span><span id="claude-usage" title="Claude Code 오늘 사용량">–</span></button>
-  <button type="button" class="usage-segment" data-statusbar-widget="codex" aria-label="Codex 사용량 상세" aria-haspopup="dialog"><span class="agent-mark" data-provider="codex" data-icon="openai-logo" aria-hidden="true"></span><span class="usage-label">Codex</span><meter id="codex-meter" aria-label="Codex 남은 한도" min="0" max="100" low="15" high="40" optimum="100" hidden></meter><span id="codex-usage" title="새로고침을 누르면 Codex 한도를 조회합니다">–</span></button>
-  <span class="usage-actions" data-statusbar-widget="usage-actions">
-  <button id="refresh-codex-usage" type="button" class="icon-button" title="Codex 사용량 조회" aria-label="Codex 사용량 조회"></button>
-  <button id="open-agent-usage" type="button" class="icon-button" title="에이전트 사용량 상세" aria-label="에이전트 사용량 상세" aria-haspopup="dialog" data-icon="resource"></button>
-  </span>
+  <button type="button" class="usage-segment" data-statusbar-widget="claude" aria-label="Claude 사용량" aria-haspopup="dialog"><span class="agent-mark" data-provider="claude" data-icon="claude-logo" aria-hidden="true"></span><meter aria-label="Claude 한도" min="0" max="100" hidden></meter><span class="usage-pct">–</span></button>
+  <button type="button" class="usage-segment" data-statusbar-widget="codex" aria-label="Codex 사용량" aria-haspopup="dialog"><span class="agent-mark" data-provider="codex" data-icon="openai-logo" aria-hidden="true"></span><meter aria-label="Codex 한도" min="0" max="100" hidden></meter><span class="usage-pct">–</span></button>
+  <button type="button" class="usage-segment" data-statusbar-widget="agy" aria-label="Antigravity 상태" aria-haspopup="dialog" hidden><span class="agent-mark" data-provider="agy" data-icon="sparkles" aria-hidden="true"></span><span class="usage-pct">–</span></button>
   <div class="system-segments">
     <button id="sleep-button" data-statusbar-widget="sleep" type="button" popovertarget="sleep-menu"><span id="sleep-icon"></span><span id="sleep-label">절전 허용</span></button>
     <button id="resource-button" data-statusbar-widget="resource" type="button" popovertarget="resource-menu"><span id="resource-icon"></span><span>리소스</span></button>
   </div>
 </footer>
-<dialog id="agent-usage-dialog" aria-labelledby="agent-usage-title">
-  <header><strong id="agent-usage-title">에이전트 사용량</strong><form method="dialog"><button>닫기</button></form></header>
-  <section><h3>Codex</h3><p id="codex-usage-detail" role="status"></p><button id="refresh-usage-detail" type="button">Codex 한도 새로고침</button></section>
-  <section><h3>Claude Code</h3><p id="claude-usage-detail" role="status"></p><small>이 PC에서 Claude Code CLI가 남긴 대화 기록(~/.claude/projects)을 모은 값입니다. 예상 비용은 공개 단가로 어림한 값으로, 구독 요금제의 실제 청구와 다릅니다.</small></section>
-</dialog>
+<div id="agent-usage-popover" popover="auto" class="usage-popover" role="dialog" aria-label="에이전트 사용량"></div>
 
 <dialog id="workbench-tools-dialog" aria-labelledby="workbench-tools-title">
   <header><strong id="workbench-tools-title"></strong><form method="dialog"><button aria-label="닫기">닫기</button></form></header>
