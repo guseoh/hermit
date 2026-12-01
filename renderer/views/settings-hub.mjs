@@ -747,7 +747,15 @@ function buildWorkspacePane() {
   notesFolderActions.append(notesFolderPick, notesFolderOpen);
   notesFolderRow.append(notesFolderText, notesFolderActions);
 
-  pane.append(card('새 작업 세션', row('새 브랜치와 worktree에서 작업', '끄면 고른 폴더에서 바로 작업합니다(작업 대화상자에서 바꿀 수 있음).', worktree)),
+  const autoArchiveSelect = select(
+    [['3', '3일'], ['7', '7일 (기본)'], ['14', '14일'], ['30', '30일'], ['0', '끄기']],
+    String(window.hermitTaskMeta?.getAutoArchiveDays?.() ?? 7),
+    val => window.hermitTaskMeta?.setAutoArchiveDays?.(Number(val)),
+    '닫은 작업 자동 아카이브'
+  );
+  pane.append(card('새 작업 세션',
+    row('새 브랜치와 worktree에서 작업', '끄면 고른 폴더에서 바로 작업합니다(작업 대화상자에서 바꿀 수 있음).', worktree),
+    row('닫은 작업 자동 아카이브', '고정하지 않은 닫은 작업을 지정한 기간 뒤 아카이브로 옮깁니다.', autoArchiveSelect)),
     card('Markdown 노트', notesFolderRow),
     card('저장된 터미널 배치', layouts), card('폴더별 도구', tools));
   function render() {

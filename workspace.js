@@ -225,6 +225,8 @@ function taskStatus(state) {
   return '';
 }
 
+const expandedDormantProjects = new Set();
+
 function tasksSidebar() {
   const list = byId('task-list');
   list.replaceChildren();
@@ -283,64 +285,114 @@ function tasksSidebar() {
     header.append(name, shell, add);
     header.oncontextmenu = event => { event.preventDefault(); showProjectMenu(key, folder, projectName.textContent, event.clientX, event.clientY); };
     group.append(header);
-    const closed = document.createElement('details');
-    closed.className = 'closed-project-tasks';
-    for (const task of matching) {
+
+    const openList = matching.filter(t => !closedTasks.has(t.id));
+    const dormantList = matching
+      .filter(t => closedTasks.has(t.id))
+      .sort((a, b) => (b.closedAt ?? b.activeAt ?? b.createdAt ?? 0) - (a.closedAt ?? a.activeAt ?? a.createdAt ?? 0));
+
+    const buildRow = (task, dormant) => {
+      const state = runtime(task);
       const item = button('', () => chooseTask(task));
       item.className = 'tab task-tab';
-      item.title = agentName(task) + ' · ' + (task.worktree ? task.worktree.branch + ' · ' : '') + task.cwd;
-      item.setAttribute('aria-current', String(task === selectedTask));
-      // Two-line card (Orca): agent, name and age on top; branch (or folder) and live state below.
+      item.title = dormant
+        ? task.name + ' 다시 열기 · ' + task.cwd
+        : agentName(task) + ' · ' + (task.worktree ? task.worktree.branch + ' · ' : '') + task.cwd + (state.lastDiffSummary ? '\n마지막 턴: ' + state.lastDiffSummary : '');
+      item.setAttribute('aria-current', String(!dormant && task === selectedTask));
+
       const title = document.createElement('span');
       title.className = 'task-tab-name';
       title.textContent = task.name;
       const age = document.createElement('span');
       age.className = 'task-tab-age';
-      age.textContent = timeAgo(task.activeAt ?? task.createdAt);
+      age.textContent = timeAgo(dormant ? (task.closedAt ?? task.activeAt ?? task.createdAt) : (task.activeAt ?? task.createdAt));
       const top = document.createElement('span');
       top.className = 'task-tab-line';
-      top.append(agentMark(task.provider), title, age);
-      const whereIcon = document.createElement('span');
-      setPanelIcon(whereIcon, task.worktree ? 'branch' : 'home');
-      const where = document.createElement('span');
-      where.className = 'task-tab-where';
-      // The project row already names the folder; a task without a worktree works in the main checkout.
-      where.textContent = task.worktree?.branch ?? '기본 체크아웃';
+      top.append(agentMark(task.provider), title);
+      if (!dormant) top.append(stateGlyph(taskState(state)));
+      top.append(age);
+      item.append(top);
+
+      // §4.2 + G3: worktree 브랜치·PR/CI·상태가 있을 때만 메타 줄을 그린다('기본 체크아웃' 제거).
+      const pr = state.pullRequest;
       const badge = document.createElement('span');
       badge.className = 'task-tab-status';
-      const meta = document.createElement('span');
-      meta.className = 'task-tab-meta';
-      meta.append(whereIcon, where, stateGlyph(taskState(runtime(task))), badge);
-      item.append(top, meta);
+      const hasMeta = !!(task.worktree || pr || (!dormant && taskStatus(state)));
+      if (hasMeta) {
+        const meta = document.createElement('span');
+        meta.className = 'task-tab-meta';
+        if (task.worktree) {
+          const whereIcon = document.createElement('span');
+          setPanelIcon(whereIcon, 'branch');
+          const where = document.createElement('span');
+          where.className = 'task-tab-where';
+          where.textContent = task.worktree.branch;
+          meta.append(whereIcon, where);
+        }
+        if (pr) {
+          const prEl = document.createElement('span');
+          prEl.className = 'task-pr-badge';
+          const ciGlyph = pr.ciState === 'fail' ? ' ✗' : pr.ciState === 'pass' ? ' ✓' : pr.ciState === 'pending' ? ' ◌' : '';
+          const rev = pr.reviewDecision === 'CHANGES_REQUESTED' ? ' 수정 요청' : pr.reviewDecision === 'APPROVED' ? ' 승인됨' : '';
+          prEl.textContent = '#' + pr.number + ciGlyph + rev;
+          if (pr.ciState === 'fail') prEl.dataset.severity = 'critical';
+          else if (pr.reviewDecision === 'CHANGES_REQUESTED') prEl.dataset.severity = 'warn';
+          prEl.title = pr.title || ('PR #' + pr.number);
+          meta.append(prEl);
+        }
+        if (!dormant) meta.append(badge);
+        item.append(meta);
+      }
       taskStatusLabels.set(task.id, badge);
-      updateTaskStatus(task);
+      if (!dormant) updateTaskStatus(task);
+
       const row = document.createElement('div');
       row.className = 'project-task-row';
       row.dataset.taskRow = task.id;
+      if (dormant) row.dataset.dormant = 'true';
+      if (state.unreadDone) row.dataset.unread = 'true';
       row.append(item);
-      if (closedTasks.has(task.id)) {
-        item.title = task.name + ' 다시 열기 · ' + task.cwd;
-        const remove = button('', () => forgetTask(task));
-        remove.className = 'icon-button task-close';
-        remove.title = remove.ariaLabel = task.name + ' 목록에서 지우기';
-        setPanelIcon(remove, 'close');
-        row.append(remove);
-        closed.append(row);
+      if (dormant) {
+        const actions = document.createElement('div');
+        actions.className = 'task-dormant-actions';
+        const reopen = button('', () => chooseTask(task));
+        reopen.className = 'icon-button';
+        reopen.title = reopen.ariaLabel = task.name + ' 다시 열기';
+        setPanelIcon(reopen, 'undo-2');
+        const more = button('', () => {
+          const rect = more.getBoundingClientRect();
+          showContextMenu([
+            ['다시 열기', () => chooseTask(task)],
+            ['아카이브', () => window.hermitTaskMeta?.toggleArchive(task.id)],
+            ['목록에서 지우기…', () => forgetTask(task)]
+          ], rect.right - 150, rect.bottom + 2, task.name);
+        });
+        more.className = 'icon-button';
+        more.title = more.ariaLabel = task.name + ' 더 보기';
+        setPanelIcon(more, 'more');
+        actions.append(reopen, more);
+        row.append(actions);
       } else {
         const close = button('', () => requestCloseTask(task));
         close.className = 'icon-button task-close';
         close.title = close.ariaLabel = task.name + ' 닫기';
         setPanelIcon(close, 'close');
         row.append(close);
-        group.append(row);
       }
-    }
-    if (closed.childElementCount) {
-      const summary = document.createElement('summary');
-      summary.textContent = `닫은 작업 (${closed.childElementCount})`;
-      closed.prepend(summary);
-      closed.open = !!query;
-      group.append(closed);
+      return row;
+    };
+
+    for (const task of openList) group.append(buildRow(task, false));
+    const showAllDormant = !!query || expandedDormantProjects.has(key);
+    const visibleDormant = showAllDormant ? dormantList : dormantList.slice(0, 3);
+    for (const task of visibleDormant) group.append(buildRow(task, true));
+    if (!showAllDormant && dormantList.length > 3) {
+      const moreLink = button(`이전 작업 ${dormantList.length - 3}개`, () => {
+        expandedDormantProjects.add(key);
+        tasksSidebar();
+      });
+      moreLink.className = 'dormant-more-link';
+      group.append(moreLink);
     }
     list.append(group);
   }
@@ -350,6 +402,8 @@ function tasksSidebar() {
     empty.textContent = '“' + query + '”와 맞는 프로젝트·작업이 없습니다.';
     list.append(empty);
   }
+  // P1: MutationObserver 대신 tasksSidebar 끝에서 1회만 장식한다.
+  window.decorateTaskList?.();
 }
 
 // 프로젝트 우클릭 메뉴: 목록에서 빼기는 여기로 옮겨 실수로 누르지 않게 했다.
@@ -1276,6 +1330,8 @@ async function closeWorkTab(task, { confirm = true } = {}) {
   state.tuiState = undefined;
   openTasks.delete(task.id);
   closedTasks.add(task.id);
+  task.closedAt = Date.now();
+  persist();
   saveOpenTasks();
   if (localStorage.getItem('agent-last-task') === task.id) localStorage.removeItem('agent-last-task');
   if (selectedTask === task) selectedTask = actionTask();

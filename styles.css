@@ -692,10 +692,22 @@ body.painting-results { user-select: none; }
 .project-task-row:hover .task-close, .task-close:focus-visible { opacity: 1; }
 .project-task-row:hover .task-tab-age { visibility: hidden; }
 .task-close .workbench-icon { width: 13px; height: 13px; }
-.closed-project-tasks { margin-left: 8px; }
-.closed-project-tasks summary { padding: 4px 8px; cursor: pointer; color: var(--muted-foreground); font-size: var(--text-2xs); border-radius: var(--radius-sm); }
-.closed-project-tasks summary:hover { color: var(--foreground); }
-.closed-project-tasks .task-tab-name { color: var(--muted-foreground); }
+/* Dormant (closed) task rows (§4.2) */
+.project-task-row[data-dormant=true] .task-tab-name { color: var(--muted-foreground); }
+.project-task-row[data-dormant=true] .agent-mark { opacity: .5; }
+.task-dormant-actions { position: absolute; top: 5px; right: 5px; display: inline-flex; gap: 2px; opacity: 0; background: var(--sidebar); border-radius: var(--radius-sm); }
+.project-task-row:hover .task-dormant-actions, .task-dormant-actions:focus-within { opacity: 1; }
+.task-dormant-actions .icon-button { width: 22px; min-width: 22px; height: 22px; min-height: 22px; padding: 0; }
+.task-dormant-actions .icon-button .workbench-icon { width: 12px; height: 12px; }
+.dormant-more-link {
+  display: block; width: auto; margin: 2px 0 4px 20px; padding: 2px 6px; min-height: 22px;
+  border: 0; box-shadow: none; background: transparent; color: var(--muted-foreground);
+  font-size: var(--text-2xs); font-weight: 400; text-align: left;
+}
+.dormant-more-link:hover { color: var(--foreground); background: transparent; text-decoration: underline; }
+.task-pr-badge { font-family: var(--mono); font-size: var(--text-3xs); color: var(--muted-foreground); margin-left: 4px; }
+.task-pr-badge[data-severity=critical] { color: var(--destructive); }
+.task-pr-badge[data-severity=warn] { color: var(--warning); }
 
 /* Footer: settings and the command palette */
 .sidebar-footer { display: flex; align-items: center; gap: 2px; min-height: 40px; padding: 0 8px; flex-shrink: 0; border-top: 1px solid var(--border); }
