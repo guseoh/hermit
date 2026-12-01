@@ -78,7 +78,7 @@ function decorateTaskList() {
         if (entry.pinned) {
           const pin = document.createElement('span');
           pin.className = 'task-pin-mark';
-          pin.textContent = '★';
+          setPanelIcon(pin, 'pin');
           pin.title = '고정된 작업';
           badgeHost.append(pin);
         }
@@ -91,6 +91,14 @@ function decorateTaskList() {
       } else if (badgeHost) {
         badgeHost.remove();
       }
+    }
+    // 고정한 작업을 같은 묶음(프로젝트·닫은 작업) 안에서 맨 위로 올린다. 순서가 이미 맞으면 건드리지 않는다.
+    for (const parent of new Set(rows.map(row => row.parentElement))) {
+      const own = [...parent.children].filter(el => el.dataset.taskRow);
+      const sorted = [...own.filter(r => r.dataset.pinned === 'true'), ...own.filter(r => r.dataset.pinned !== 'true')];
+      if (sorted.every((row, i) => row === own[i])) continue;
+      const anchor = own.at(-1).nextSibling;
+      for (const row of sorted) parent.insertBefore(row, anchor);
     }
   } finally {
     observer?.observe(taskList, { childList: true, subtree: true });
@@ -203,7 +211,7 @@ export async function cleanupMergedWorktrees() {
     title: '병합된 worktree 일괄 정리',
     details: [['대상 작업', candidates.length + '개']],
     note: '커밋하지 않은 변경이 없거나 병합된 닫은 작업의 worktree만 안전하게 정리합니다. 변경이 남은 worktree는 건너뜁니다.',
-    accept: '정리 시작'
+    confirmLabel: '정리 시작'
   });
   if (!ok) return { cleaned: 0, skipped: candidates.length };
 

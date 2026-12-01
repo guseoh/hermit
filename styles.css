@@ -1854,10 +1854,14 @@ dialog .task-worktree input { width: auto; margin: 0; padding: 0; }
 /* ── Stage D: 작업 필터·태그, 예약 작업, 고대비 보안 서피스 ── */
 .task-filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 8px 6px; }
 .task-filter-chip { border: 1px solid var(--border); background: transparent; color: var(--muted-foreground); border-radius: 999px; padding: 2px 8px; font-size: 11px; cursor: pointer; }
+.task-filter-chip:hover { color: var(--foreground); border-color: var(--border-strong); }
 .task-filter-chip[aria-pressed="true"] { background: var(--accent); color: var(--foreground); border-color: var(--border-strong); }
+/* .status-menu의 하단 고정(inset)을 풀어야 left/top 좌표만으로 커서 옆에 뜬다. */
+.task-context-menu { inset: auto; }
 .task-tag-filter { margin-left: auto; max-width: 110px; font-size: 11px; background: var(--card); color: var(--foreground); border: 1px solid var(--border); border-radius: 6px; padding: 2px 4px; }
 .task-meta-badges { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; flex-shrink: 0; }
-.task-pin-mark { color: var(--warning); font-size: 11px; }
+.task-pin-mark { display: inline-flex; color: var(--warning); }
+.task-pin-mark svg { width: 12px; height: 12px; }
 .task-tag-chip { font-size: 10px; padding: 0 5px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted-foreground); }
 .scheduler-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; max-height: 260px; overflow: auto; }
 .scheduler-card { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--card); display: flex; flex-direction: column; gap: 4px; }

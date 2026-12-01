@@ -5,7 +5,7 @@ const path = require('node:path');
 
 const version = 1;
 const maxBytes = 8 * 1024 * 1024;
-const keyPattern = /^(?:agent-|workbench[.-]|collapsed-)[\w.:-]{1,200}$/;
+const keyPattern = /^(?:agent-|workbench[.-]|collapsed-|hermit-)[\w.:-]{1,200}$/;
 
 function sanitize(values) {
   if (!values || typeof values !== 'object' || Array.isArray(values)) throw new Error('잘못된 상태 형식입니다.');

@@ -180,7 +180,7 @@ function stateGlyph(kind) {
 function agentMark(provider) {
   const mark = document.createElement('span');
   mark.className = 'agent-mark';
-  mark.dataset.provider = provider === 'claude' ? 'claude' : 'codex';
+  mark.dataset.provider = provider === 'claude' || provider === 'agy' ? provider : 'codex';
   mark.setAttribute('aria-hidden', 'true');
   setPanelIcon(mark, { claude: 'claude-logo', agy: 'sparkles' }[mark.dataset.provider] ?? 'openai-logo');
   return mark;
@@ -1899,7 +1899,7 @@ async function openCompare(task) {
       title: '선택한 파일 합치기',
       details: [['대상 폴더', targetCwd], ['선택 파일', picked.length + '개']],
       note: '선택한 파일들을 대상 폴더로 복사(또는 삭제 반영)합니다.',
-      accept: '합치기'
+      confirmLabel: '합치기'
     });
     if (!ok) return;
     try {
@@ -3655,7 +3655,7 @@ function renderEmptyTask(refresh = false, checklist = false) {
   const start = button('새 작업', () => openNewTabMenu());
   start.className = 'primary';
   actions.append(start, button('폴더 열기', () => byId('add-workspace').click()), button('PowerShell 열기', () => newShellTab()));
-  const recheck = button('다시 확인', () => renderEmptyTask(true));
+  const recheck = button('다시 확인', () => renderEmptyTask(true, true));
   recheck.className = 'ghost onboarding-recheck';
   card.append(title, lead, list, actions, recheck);
   feed.replaceChildren(card);
@@ -3672,7 +3672,6 @@ function renderEmptyTask(refresh = false, checklist = false) {
       row('GitHub CLI', !status.github.installed ? 'off' : status.github.loggedIn ? 'ok' : 'todo',
         !status.github.installed ? '선택: 설치하면 PR 만들기와 PR 피드백을 쓸 수 있습니다' : status.github.loggedIn ? (status.github.user ? status.github.user + ' 로그인됨' : '로그인됨') : '터미널에서 gh auth login으로 로그인하세요')
     );
-    if (!status.codex.installed && !status.claude.installed) start.disabled = true;
   }, () => { if (epoch === renderEmptyTask.epoch) list.replaceChildren(row('에이전트 CLI', 'todo', '상태를 확인하지 못했습니다')); });
 }
 

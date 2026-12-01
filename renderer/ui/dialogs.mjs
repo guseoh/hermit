@@ -1,5 +1,6 @@
 // 공용 확인 대화상자. window.confirm 대신 앱 스타일로 대상·결과를 보여 주고 Esc로 취소한다.
 // 사용: if (!await confirmAction({ title, target, result, confirmLabel, danger })) return;
+// 대상·결과 외의 항목은 details: [[이름, 값], ...]로 넘긴다(target·result 뒤에 이어 붙는다).
 const dialog = document.getElementById('confirm-dialog');
 const title = document.getElementById('confirm-title');
 const rows = document.getElementById('confirm-details');
@@ -14,11 +15,11 @@ function settle(value) {
   resolve?.(value);
 }
 
-function confirmAction({ title: heading, target, result, note: detail, confirmLabel = '계속', danger = false }) {
+function confirmAction({ title: heading, target, result, details = [], note: detail, confirmLabel = '계속', danger = false }) {
   if (pending) settle(false);
   title.textContent = heading;
   rows.replaceChildren();
-  for (const [label, value] of [['대상', target], ['결과', result]]) {
+  for (const [label, value] of [['대상', target], ['결과', result], ...details]) {
     if (!value) continue;
     const term = document.createElement('dt');
     term.textContent = label;
