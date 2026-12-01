@@ -30,7 +30,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, profile }) 
   assert.deepEqual(Object.values(saved), [{ share: true, dirs: ['node_modules'], postCreate: 'Set-Content -Path hermit-postcreate.txt -Value ok' }]);
 
   // 2) 작업 런처 요약: 이 저장소에 적용될 내용을 한 줄로. (앞 시나리오가 worktree 기본값을 껐을 수 있어 초기화한다.)
-  await evaluate('localStorage.removeItem(taskWorktreeKey); connectTask = async () => {}; whenSettled = async () => {}; newTask("codex", ' + R + ', undefined, ""); 0');
+  await evaluate('localStorage.removeItem(taskWorktreeKey); newTask("codex", ' + R + ', undefined, ""); 0');
   await waitFor(() => evaluate('!byId("task-worktree-setup").hidden'), 'launcher summary');
   const summary = await evaluate('byId("task-worktree-setup").textContent');
   assert.match(summary, /\.worktreeinclude 파일 1개 복사/);
@@ -49,11 +49,13 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, profile }) 
   await waitFor(() => fs.existsSync(path.join(created.path, 'hermit-postcreate.txt')), 'postCreate command ran in the new worktree');
   assert.equal(await evaluate('[...tabs.values()].some(tab => tab.name === "postCreate · smoke worktree setup")'), true);
 
-  // 4) 정리: 터미널을 닫고 강제 정리해도 원본 node_modules는 남는다.
-  await evaluate('[...tabs.values()].filter(tab => tab.name === "postCreate · smoke worktree setup").forEach(closeTab); 0');
+  // 4) 정리: 작업 세션과 터미널을 닫고 강제 정리해도 원본 node_modules는 남는다.
+  await evaluate('(async () => { for (const tab of [...tabs.values()].filter(tab => tab.name === "postCreate · smoke worktree setup")) await closeTab(tab, { confirm: false }); '
+    + 'await closeWorkTab(tasks.find(item => item.name === "smoke worktree setup"), { confirm: false }); return true; })()');
+  await new Promise(resolve => setTimeout(resolve, 800));
   const result = JSON.parse(await evaluate('(async () => { const task = tasks.find(item => item.name === "smoke worktree setup"); '
     + 'const value = await api.taskWorktreeRemove(task.id, task.worktree.path, task.worktree.branch, true, task.worktree.base); '
-    + 'closeWorkTab(task); tasks = tasks.filter(item => item !== task); closedTasks.delete(task.id); runtimes.delete(task.id); '
+    + 'tasks = tasks.filter(item => item !== task); closedTasks.delete(task.id); runtimes.delete(task.id); '
     + 'persist(); tasksSidebar(); return JSON.stringify(value); })()'));
   assert.equal(result.removed, true);
   assert.ok(!fs.existsSync(created.path), 'worktree 폴더가 지워진다');

@@ -5,7 +5,7 @@ module.exports = async ({ evaluate, waitFor, assert }) => {
   await evaluate('newTask("agy", tasks[0]?.cwd, undefined, ""); 0');
   await waitFor(() => evaluate('byId("task-dialog").open === true'), 'task dialog opened for agy');
   const providers = await evaluate('[...byId("task-dialog").querySelectorAll("input[name=task-provider]")].map(el => el.value)');
-  assert.deepEqual(providers, ['codex', 'claude', 'agy']);
+  assert.deepEqual(providers, ['codex', 'claude', 'agy', 'shell']);
   assert.equal(await evaluate('byId("task-dialog").querySelector("form").elements["task-provider"].value'), 'agy');
   await evaluate('byId("task-compare").checked = true; byId("task-compare").dispatchEvent(new Event("change")); 0');
   assert.equal(await evaluate('byId("task-roles").hidden'), false);

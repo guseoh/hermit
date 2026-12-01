@@ -153,7 +153,7 @@ async function prepare(created) {
   }
 }
 
-// 작업을 연 뒤: 결과 알림, postCreate 명령을 그 worktree의 PowerShell 탭에서 실행(채팅 탭은 앞에 둔다).
+// 작업을 연 뒤: 결과 알림, postCreate 명령을 그 worktree의 PowerShell 탭에서 실행(작업 세션 탭은 앞에 둔다).
 async function afterCreate(planned) {
   for (const entry of planned) {
     const setup = entry.setup;
@@ -162,7 +162,7 @@ async function afterCreate(planned) {
     if (summary) toast(entry.name + ' · ' + summary, { kind: setup.error ? 'warn' : 'info' });
     if (!setup.postCreate) continue;
     try {
-      const area = workArea(primaryChatPanel);
+      const area = workAreaFor();
       const pane = await openWorkspace(entry.worktree.path, 'shell', undefined, undefined, area, false);
       if (!pane?.running) throw new Error('PowerShell을 시작하지 못했습니다.');
       renameTab(pane.tab, 'postCreate · ' + entry.name);

@@ -8,7 +8,7 @@ function currentArea() {
 
 // 탭 줄에 보이는 순서 그대로의 탭 목록.
 function orderedTabs(area) {
-  return [...area.strip.children].map(row => row.workspaceTab).filter(tab => tab && area.tabs.has(tab) && tabVisible(tab));
+  return [...area.strip.children].map(row => row.workspaceTab).filter(tab => tab && area.tabs.has(tab));
 }
 
 function recordRecentTab(area, tab) {

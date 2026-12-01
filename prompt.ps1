@@ -58,17 +58,16 @@ if ($WorkbenchStartup) {
             & $launcher auth login
             exit $LASTEXITCODE
         }
+        # 작업 세션: Codex는 codex resume <id>, Claude Code는 --resume <id>(이어 열기) 또는 --session-id <id>(새 대화에 ID 지정).
+        # 에이전트가 끝나도 PowerShell은 남겨 같은 worktree에서 계속 쓸 수 있게 하고, 돌아왔다고 앱에 알린다.
         if ($WorkbenchResumeId) {
-            # Codex: codex resume <id>, Claude Code: claude --resume <id>
             if ($WorkbenchStartup -eq 'claude' -and $WorkbenchNewSession) { & $launcher @agentArgs --session-id $WorkbenchResumeId }
             elseif ($WorkbenchStartup -eq 'claude') { & $launcher @agentArgs --resume $WorkbenchResumeId } else { & $launcher @agentArgs resume $WorkbenchResumeId }
-            exit $LASTEXITCODE
-        }
-        & $launcher @agentArgs
+        } else { & $launcher @agentArgs }
         Write-Host "$([char]27)]777;workbench-agent;returned$([char]7)" -NoNewline
     } else {
         Write-Host "$([char]27)]777;workbench-agent;missing$([char]7)" -NoNewline
         Write-Warning "$WorkbenchStartup was not found in this PowerShell session."
-        if ($WorkbenchResumeId -or $WorkbenchLogin) { exit 1 }
+        if ($WorkbenchLogin) { exit 1 }
     }
 }

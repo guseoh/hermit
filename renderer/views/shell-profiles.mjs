@@ -8,7 +8,7 @@ function profileFolder(area) {
 
 async function openProfile(entry, area) {
   const target = area && panelTree.contains(area.panel) ? area
-    : tabMenuArea && panelTree.contains(tabMenuArea.panel) ? tabMenuArea : workArea(primaryChatPanel);
+    : menuArea();
   const cwd = await profileFolder(target);
   return openWorkspace(cwd, entry.launcher, undefined, entry.option, target);
 }

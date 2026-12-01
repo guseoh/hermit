@@ -1,35 +1,35 @@
 // 에이전트 설정 허브(renderer/views/settings-hub.mjs):
-// 기존 #chat-settings 대화상자의 모든 DOM ID와 폼 동작을 유지한 채,
-// 왼쪽 탭 레일(일반 · 에이전트·CLI · 지침·규칙 · MCP · 승인·보안 · 알림·업데이트 · 단축키)로 확장한다.
+// #app-settings 대화상자의 DOM ID와 폼 동작을 유지한 채,
+// 왼쪽 탭 레일(일반 · 에이전트·CLI · 지침·규칙 · MCP · 알림·업데이트 · 단축키)로 확장한다.
 
 const TABS = [
   { id: 'general', label: '일반' },
   { id: 'agents', label: '에이전트·CLI' },
   { id: 'instructions', label: '지침·규칙' },
   { id: 'mcp', label: 'MCP' },
-  { id: 'security', label: '승인·보안' },
   { id: 'notifications', label: '알림·업데이트' },
   { id: 'shortcuts', label: '단축키' }
 ];
 
 const SHORTCUT_ROWS = [
-  ['Ctrl+N', '새 에이전트 작업'],
+  ['Ctrl+N', '새 작업 세션'],
   ['Ctrl+T', '새 터미널 탭'],
+  ['Ctrl+W / Ctrl+Shift+W', '현재 탭 닫기 (터미널 안에서는 Ctrl+Shift+W)'],
+  ['Ctrl+Shift+D / E', '오른쪽 · 아래로 분할'],
   ['Ctrl+Shift+P / F1', '명령 팔레트'],
+  ['Ctrl+,', '설정'],
   ['Ctrl+K', '작업 빠르게 전환'],
   ['Ctrl+P', '파일 빠르게 열기'],
   ['Ctrl+Shift+F', '작업 폴더 내용 검색'],
-  ['Ctrl+Shift+Y', '응답 대기 중인 작업으로 이동'],
-  ['Y / A / N', '승인 카드 허용 · 세션 허용 · 거절'],
-  ['Ctrl+Alt+A / Ctrl+`', '플로팅 터미널 열기·접기'],
-  ['Ctrl+Shift+`', '플로팅 터미널에 새 셸'],
+  ['Ctrl+Shift+Y', '입력 대기 중인 작업으로 이동'],
+  ['Ctrl+`', '스크래치 터미널 열기·닫기'],
+  ['Ctrl+Shift+`', '스크래치 터미널에 새 셸'],
   ['Ctrl+B / Ctrl+L', '프로젝트 · 작업 검토 사이드바 접기·펼치기'],
-  ['Ctrl+Tab / Ctrl+1~9', '열린 작업 탭 전환'],
-  ['Ctrl+Shift+M / E', '모델 · 추론 수준 선택'],
+  ['Ctrl+Tab / Ctrl+1~9', '열린 탭 전환'],
   ['Ctrl+↑ / ↓', '터미널 이전·다음 명령으로 이동']
 ];
 
-const dialog = byId('chat-settings');
+const dialog = byId('app-settings');
 const form = dialog?.querySelector('form');
 
 let activeTab = 'general';
@@ -423,14 +423,12 @@ function initSettingsHub() {
   if (!dialog || !form || dialog.classList.contains('settings-hub')) return;
   dialog.classList.add('settings-hub');
 
-  const titleEl = byId('chat-settings-title');
+  const titleEl = byId('app-settings-title');
   if (titleEl) titleEl.textContent = '설정';
 
-  const fieldsets = [...form.querySelectorAll(':scope > fieldset.chat-settings-group')];
-  const launchModes = byId('chat-launch-modes');
-  const approvalFieldset = byId('open-approval-rules')?.closest('fieldset');
+  const fieldsets = [...form.querySelectorAll(':scope > fieldset.app-settings-group')];
   const notificationsFieldset = form.elements['notifications']?.closest('fieldset');
-  const appearanceFieldset = form.elements['match-terminal']?.closest('fieldset');
+  const appearanceFieldset = byId('appearance-settings');
   const actionsBar = form.querySelector(':scope > .actions');
 
   const shell = el('div', 'settings-hub-shell');
@@ -460,7 +458,6 @@ function initSettingsHub() {
 
   // 기존 fieldset들을 각 탭에 배치(DOM ID와 form.elements 참조는 모두 그대로 유지)
   addToPane('general', appearanceFieldset);
-  addToPane('agents', launchModes);
   agentsExtra = buildAgentsExtra();
   addToPane('agents', agentsExtra.element);
 
@@ -470,7 +467,6 @@ function initSettingsHub() {
   mcpPane = buildMcpPane();
   addToPane('mcp', mcpPane.element);
 
-  addToPane('security', approvalFieldset);
 
   addToPane('notifications', notificationsFieldset);
   notificationsExtra = buildNotificationsExtra();

@@ -40,7 +40,7 @@ function renderBanner(pane, state) {
     banner.className = 'pane-port-banner';
     banner.setAttribute('role', 'region');
     banner.setAttribute('aria-label', '감지된 로컬 서버');
-    pane.header.after(banner);
+    pane.host.before(banner);
     state.banner = banner;
     scheduleFit();
   }
