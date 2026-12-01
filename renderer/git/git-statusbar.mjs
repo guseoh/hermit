@@ -1,0 +1,382 @@
+// 상태바 Git 칩 + 브랜치 메뉴(G1) + 동기화 메뉴(G2).
+// workspace.js를 키우지 않고 독립 ES 모듈로 둔다.
+const AUTO_FETCH_MS = 10 * 60 * 1000;
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  const api = window.workbench;
+  const bar = document.getElementById('agent-usage');
+  const chip = document.createElement('div');
+  chip.id = 'git-status-chip';
+  chip.className = 'git-status-chip';
+  chip.hidden = true;
+
+  const branchBtn = document.createElement('button');
+  branchBtn.type = 'button';
+  branchBtn.className = 'git-chip-btn git-chip-branch';
+  branchBtn.setAttribute('aria-haspopup', 'dialog');
+  const branchIcon = document.createElement('span');
+  branchIcon.className = 'git-chip-icon';
+  if (typeof window.setPanelIcon === 'function') window.setPanelIcon(branchIcon, 'branch');
+  const branchLabel = document.createElement('span');
+  branchLabel.className = 'git-chip-label';
+  branchBtn.append(branchIcon, branchLabel);
+
+  const syncBtn = document.createElement('button');
+  syncBtn.type = 'button';
+  syncBtn.className = 'git-chip-btn git-chip-sync';
+  syncBtn.setAttribute('aria-haspopup', 'dialog');
+  syncBtn.title = '원격 동기화 (가져오기 · 푸시 · 원격 확인)';
+
+  const dirtyBtn = document.createElement('button');
+  dirtyBtn.type = 'button';
+  dirtyBtn.className = 'git-chip-btn git-chip-dirty';
+  dirtyBtn.title = '변경사항 패널 열기';
+  dirtyBtn.onclick = () => window.openReview?.('changes');
+
+  chip.append(branchBtn, syncBtn, dirtyBtn);
+  bar?.prepend(chip);
+
+  const branchPopover = document.createElement('div');
+  branchPopover.id = 'git-branch-popover';
+  branchPopover.className = 'git-popover';
+  branchPopover.popover = 'auto';
+  branchPopover.setAttribute('role', 'dialog');
+  branchPopover.setAttribute('aria-label', 'Git 브랜치');
+  document.body.append(branchPopover);
+
+  const syncPopover = document.createElement('div');
+  syncPopover.id = 'git-sync-popover';
+  syncPopover.className = 'git-popover git-sync-popover';
+  syncPopover.popover = 'auto';
+  syncPopover.setAttribute('role', 'dialog');
+  syncPopover.setAttribute('aria-label', 'Git 동기화');
+  document.body.append(syncPopover);
+
+  let currentCwd = null;
+  let info = null;
+  let lastFetchAt = 0;
+  let busy = false;
+  let pendingDirtyTarget = null;
+
+  function activeCwd() {
+    return window.reviewCwd?.() ?? window.actionTask?.()?.cwd ?? window.currentPane?.()?.cwd ?? null;
+  }
+
+  function formatAgo(at) {
+    if (!at) return '';
+    const min = Math.max(0, Math.round((Date.now() - at) / 60000));
+    if (min < 1) return '방금 전';
+    if (min < 60) return `${min}분 전`;
+    return `${Math.floor(min / 60)}시간 전`;
+  }
+
+  function renderChip() {
+    if (!info?.root) {
+      chip.hidden = true;
+      return;
+    }
+    chip.hidden = false;
+    if (info.inProgress) {
+      branchBtn.dataset.severity = 'critical';
+      branchLabel.textContent = `${info.inProgress} 중${info.conflictCount ? ` · 충돌 ${info.conflictCount}` : ''}`;
+      branchBtn.title = `${info.inProgress} 진행 중 — 클릭해 변경 패널에서 확인`;
+    } else if (info.detached) {
+      branchBtn.dataset.severity = 'warn';
+      branchLabel.textContent = `${info.current} (분리됨)`;
+      branchBtn.title = '분리된 HEAD · 브랜치 메뉴 (Ctrl+Shift+B)';
+    } else {
+      delete branchBtn.dataset.severity;
+      branchLabel.textContent = info.current || 'HEAD';
+      branchBtn.title = `브랜치: ${info.current} · 전환/생성 (Ctrl+Shift+B)` + (lastFetchAt ? ` · 원격 확인 ${formatAgo(lastFetchAt)}` : '');
+    }
+
+    const syncParts = [];
+    if (info.ahead) syncParts.push(`↑${info.ahead}`);
+    if (info.behind) syncParts.push(`↓${info.behind}`);
+    syncBtn.textContent = syncParts.length ? syncParts.join(' ') : (info.hasUpstream ? '⇅' : '게시 안 됨');
+    syncBtn.hidden = !!info.inProgress;
+
+    dirtyBtn.hidden = !info.dirtyCount;
+    dirtyBtn.textContent = info.conflictCount ? `⚠${info.conflictCount}` : `●${info.dirtyCount}`;
+    if (info.conflictCount) dirtyBtn.dataset.severity = 'critical';
+    else delete dirtyBtn.dataset.severity;
+  }
+
+  function placePopover(pop, anchor) {
+    pop.style.left = '0px';
+    pop.style.top = '0px';
+    pop.showPopover();
+    const rect = anchor.getBoundingClientRect();
+    const size = pop.getBoundingClientRect();
+    pop.style.left = Math.max(8, Math.min(rect.left, innerWidth - size.width - 8)) + 'px';
+    pop.style.top = Math.max(8, rect.top - size.height - 6) + 'px';
+  }
+
+  async function doCheckout(options) {
+    if (!currentCwd || busy) return;
+    if (info?.dirtyCount > 0 && !options.forceDirty) {
+      pendingDirtyTarget = options;
+      renderBranchPopover();
+      return;
+    }
+    busy = true;
+    try {
+      if (options.stashFirst) {
+        await api.gitStashPush(currentCwd, { message: `브랜치 전환 전 자동 보관 (${info.current})`, includeUntracked: true });
+      }
+      await api.gitCheckout(currentCwd, options);
+      pendingDirtyTarget = null;
+      branchPopover.hidePopover();
+      await refresh(true);
+      window.refreshGit?.(true);
+      const label = options.create ? `새 브랜치 ${options.branch}로 전환했습니다` : `${options.branch ?? options.trackRemote}로 전환했습니다`;
+      window.toast?.(label, { kind: 'info', timeout: 3000 });
+    } catch (error) {
+      window.report?.(error);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function doFetch(quiet = false) {
+    if (!currentCwd || busy) return;
+    busy = true;
+    try {
+      await api.gitFetch(currentCwd);
+      lastFetchAt = Date.now();
+      await refresh(true);
+      if (!quiet) window.toast?.('원격 확인을 완료했습니다', { kind: 'info', timeout: 2500 });
+    } catch (error) {
+      if (!quiet) window.report?.(error);
+    } finally {
+      busy = false;
+      if (branchPopover.matches(':popover-open')) renderBranchPopover();
+      if (syncPopover.matches(':popover-open')) renderSyncPopover();
+    }
+  }
+
+  function renderBranchPopover(query = '') {
+    branchPopover.replaceChildren();
+    if (!info?.root) return;
+
+    const input = document.createElement('input');
+    input.type = 'search';
+    input.className = 'git-pop-search';
+    input.placeholder = '브랜치 찾기 또는 새 이름';
+    input.setAttribute('aria-label', '브랜치 찾기 또는 새 이름');
+    input.value = query;
+    branchPopover.append(input);
+
+    if (pendingDirtyTarget) {
+      const warn = document.createElement('div');
+      warn.className = 'git-pop-inline-confirm';
+      const p = document.createElement('p');
+      p.textContent = `변경 ${info.dirtyCount}개가 있습니다.`;
+      const btns = document.createElement('div');
+      btns.className = 'git-pop-inline-actions';
+      const stashGo = document.createElement('button');
+      stashGo.type = 'button';
+      stashGo.className = 'primary';
+      stashGo.textContent = '잠시 보관하고 전환';
+      stashGo.onclick = () => doCheckout({ ...pendingDirtyTarget, forceDirty: true, stashFirst: true });
+      const bringGo = document.createElement('button');
+      bringGo.type = 'button';
+      bringGo.textContent = '가져가서 전환';
+      bringGo.onclick = () => doCheckout({ ...pendingDirtyTarget, forceDirty: true });
+      const cancel = document.createElement('button');
+      cancel.type = 'button';
+      cancel.className = 'ghost';
+      cancel.textContent = '취소';
+      cancel.onclick = () => { pendingDirtyTarget = null; renderBranchPopover(input.value); };
+      btns.append(stashGo, bringGo, cancel);
+      warn.append(p, btns);
+      branchPopover.append(warn);
+    }
+
+    const list = document.createElement('div');
+    list.className = 'git-pop-list';
+    branchPopover.append(list);
+
+    const fill = needle => {
+      list.replaceChildren();
+      const q = needle.trim().toLowerCase();
+      const locals = (info.local ?? []).filter(b => !q || b.name.toLowerCase().includes(q));
+      const remotes = (info.remote ?? []).filter(b => !q || b.name.toLowerCase().includes(q));
+
+      for (const b of locals.slice(0, 18)) {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'git-pop-item';
+        const otherWt = b.worktreePath && !b.current;
+        if (otherWt) row.classList.add('is-muted');
+        const mark = document.createElement('span');
+        mark.className = 'git-pop-check';
+        mark.textContent = b.current ? '✓' : '';
+        const name = document.createElement('span');
+        name.className = 'git-pop-name';
+        name.textContent = b.name;
+        const meta = document.createElement('span');
+        meta.className = 'git-pop-meta';
+        meta.textContent = b.current
+          ? [info.ahead && `↑${info.ahead}`, info.behind && `↓${info.behind}`].filter(Boolean).join(' ')
+          : otherWt ? 'worktree' : (b.name === info.baseBranch ? '기준' : '');
+        row.append(mark, name, meta);
+        row.disabled = b.current || otherWt;
+        row.onclick = () => doCheckout({ branch: b.name });
+        list.append(row);
+      }
+
+      if (remotes.length && (q || locals.length < 8)) {
+        const sep = document.createElement('div');
+        sep.className = 'git-pop-heading';
+        sep.textContent = `원격 브랜치 (${remotes.length})`;
+        list.append(sep);
+        for (const r of remotes.slice(0, 12)) {
+          const row = document.createElement('button');
+          row.type = 'button';
+          row.className = 'git-pop-item';
+          row.innerHTML = `<span class="git-pop-check"></span><span class="git-pop-name"></span><span class="git-pop-meta">원격</span>`;
+          row.querySelector('.git-pop-name').textContent = r.name;
+          row.onclick = () => doCheckout({ trackRemote: r.name });
+          list.append(row);
+        }
+      }
+
+      const trimmed = needle.trim();
+      const exact = (info.local ?? []).some(b => b.name === trimmed);
+      if (trimmed && !exact) {
+        const createRow = document.createElement('button');
+        createRow.type = 'button';
+        createRow.className = 'git-pop-item git-pop-create';
+        createRow.textContent = `＋ "${trimmed}" 새 브랜치 만들기 (${info.baseBranch}에서)`;
+        createRow.onclick = () => doCheckout({ branch: trimmed, create: true, startPoint: info.baseBranch });
+        list.append(createRow);
+      }
+
+      const foot = document.createElement('div');
+      foot.className = 'git-pop-footer';
+      const fetchRow = document.createElement('button');
+      fetchRow.type = 'button';
+      fetchRow.className = 'git-pop-item';
+      fetchRow.textContent = '원격 확인' + (lastFetchAt ? ` · ${formatAgo(lastFetchAt)}` : '');
+      fetchRow.onclick = () => doFetch(false);
+      foot.append(fetchRow);
+      list.append(foot);
+    };
+
+    input.oninput = () => fill(input.value);
+    input.onkeydown = event => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        list.querySelector('button:not(:disabled)')?.click();
+      }
+    };
+    fill(query);
+    requestAnimationFrame(() => input.focus());
+  }
+
+  function renderSyncPopover() {
+    syncPopover.replaceChildren();
+    if (!info?.root) return;
+
+    const addAction = (label, meta, run, disabled = false) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'git-pop-item';
+      btn.disabled = disabled || busy;
+      const a = document.createElement('span');
+      a.className = 'git-pop-name';
+      a.textContent = label;
+      const b = document.createElement('span');
+      b.className = 'git-pop-meta';
+      b.textContent = meta;
+      btn.append(a, b);
+      btn.onclick = run;
+      syncPopover.append(btn);
+    };
+
+    addAction('가져오기 (fast-forward)', info.behind ? `↓${info.behind}` : '', async () => {
+      syncPopover.hidePopover();
+      const res = await api.gitPullFf(currentCwd).catch(error => { window.report?.(error); return null; });
+      if (!res) return;
+      if (res.diverged) {
+        window.toast?.(res.error, { kind: 'warn', timeout: 6000 });
+      } else {
+        await refresh(true);
+        window.refreshGit?.(true);
+        window.toast?.('원격 변경을 가져왔습니다', { kind: 'info', timeout: 3000 });
+      }
+    }, !info.hasUpstream);
+
+    addAction('푸시', info.ahead ? `↑${info.ahead}` : (info.hasUpstream ? '' : '게시'), async () => {
+      syncPopover.hidePopover();
+      const ok = await window.confirmAction?.({
+        title: `${info.current} 브랜치를 푸시할까요?`,
+        target: `${info.current} → origin/${info.current}`,
+        result: info.ahead ? `로컬 커밋 ${info.ahead}개를 원격 저장소에 올립니다.` : '원격 저장소에 브랜치를 게시합니다.',
+        confirmLabel: '푸시'
+      });
+      if (!ok) return;
+      try {
+        await api.gitPush(currentCwd);
+        await refresh(true);
+        window.refreshGit?.(true);
+        window.toast?.('원격 저장소에 푸시했습니다', { kind: 'info', timeout: 3000 });
+      } catch (error) { window.report?.(error); }
+    });
+
+    addAction('원격 확인', lastFetchAt ? formatAgo(lastFetchAt) : '', () => {
+      syncPopover.hidePopover();
+      return doFetch(false);
+    });
+  }
+
+  branchBtn.onclick = () => {
+    if (info?.inProgress) { window.openReview?.('changes'); return; }
+    if (branchPopover.matches(':popover-open')) { branchPopover.hidePopover(); return; }
+    pendingDirtyTarget = null;
+    renderBranchPopover();
+    placePopover(branchPopover, branchBtn);
+  };
+
+  syncBtn.onclick = () => {
+    if (syncPopover.matches(':popover-open')) { syncPopover.hidePopover(); return; }
+    renderSyncPopover();
+    placePopover(syncPopover, syncBtn);
+  };
+
+  async function refresh(force = false) {
+    const cwd = activeCwd();
+    if (!cwd) { info = null; currentCwd = null; renderChip(); return; }
+    if (!force && cwd === currentCwd && info) return;
+    currentCwd = cwd;
+    try {
+      const next = await api.gitBranches(cwd);
+      if (cwd !== activeCwd()) return;
+      info = next;
+      renderChip();
+    } catch {
+      info = null;
+      renderChip();
+    }
+  }
+
+  api.onGitChanged?.(() => refresh(true));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(true); });
+  setInterval(() => { if (!document.hidden) refresh(true); }, 8000);
+  // 10분마다 자동 원격 확인(창이 보일 때, 현재 저장소 하나만)
+  setInterval(() => {
+    if (!document.hidden && currentCwd && info?.root && Date.now() - lastFetchAt >= AUTO_FETCH_MS) {
+      doFetch(true);
+    }
+  }, 60 * 1000);
+
+  setTimeout(() => refresh(true), 1200);
+
+  window.hermitGitStatusbar = {
+    refresh,
+    openBranchMenu: () => branchBtn.click(),
+    openSyncMenu: () => syncBtn.click(),
+    get current() { return info; }
+  };
+}

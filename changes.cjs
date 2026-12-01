@@ -740,6 +740,6 @@ async function verifyProfile(shell, cwd, command, expected) {
   });
 }
 
-module.exports = { mergedPullRequestFor, reviewTarget, publishReview, sourceFile, treeReport, verifyProfile, repositoryPaths, listFiles, status, diff, pullRequests, pullDetails, fileHistory, lineBlame, commitDetails, worktrees, createWorktree,
+module.exports = { git, gh, githubRepository, mergedPullRequestFor, reviewTarget, publishReview, sourceFile, treeReport, verifyProfile, repositoryPaths, listFiles, status, diff, pullRequests, pullDetails, fileHistory, lineBlame, commitDetails, worktrees, createWorktree,
   createTaskWorktree, removeWorktree, stage, unstage, stageAll, commit, push,
   pullRequestDraft, createPullRequest, commitContext, pullRequestContext, pullRequestFeedback, failedCheckLog, normalizeCheck };

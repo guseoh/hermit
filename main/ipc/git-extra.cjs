@@ -1,0 +1,289 @@
+// Git 1차 기능 IPC: 브랜치 조회·전환(G1), 원격 확인·가져오기(G2), 저장소당 1회 PR 목록(G3),
+// 변경 버리기(자동 체크포인트 백업)·잠시 보관(G4), 턴 끝 변경 요약(A7).
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const changes = require('../../changes.cjs');
+const checkpoints = require('../../checkpoints.cjs');
+
+const { git, gh, githubRepository } = changes;
+const STASH_REF = /^stash@\{\d+\}$/;
+const DISCARD_TASK_ID = '00000000-0000-0000-0000-000000000001';
+
+async function repoRoot(cwd) {
+  if (!cwd) return null;
+  try {
+    return (await git(cwd, ['rev-parse', '--show-toplevel'])).trim();
+  } catch {
+    return null;
+  }
+}
+
+async function detectInProgress(root) {
+  try {
+    const gitDirRaw = (await git(root, ['rev-parse', '--git-dir'])).trim();
+    const gitDir = path.isAbsolute(gitDirRaw) ? gitDirRaw : path.resolve(root, gitDirRaw);
+    for (const [marker, kind] of [['rebase-merge', 'rebase'], ['rebase-apply', 'rebase'], ['MERGE_HEAD', 'merge']]) {
+      try { await fs.access(path.join(gitDir, marker)); return kind; } catch {}
+    }
+  } catch {}
+  return null;
+}
+
+async function gitBranches(cwd) {
+  const root = await repoRoot(cwd);
+  if (!root) return { root: null };
+
+  const [statusOut, refsOut, inProgress] = await Promise.all([
+    git(root, ['status', '--porcelain=v2', '--branch']).catch(() => ''),
+    git(root, ['for-each-ref', '--sort=-committerdate', '--format=%(refname)\t%(refname:short)\t%(HEAD)\t%(committerdate:unix)\t%(worktreepath)', 'refs/heads', 'refs/remotes/origin']).catch(() => ''),
+    detectInProgress(root)
+  ]);
+
+  let current = '';
+  let headSha = '';
+  let ahead = 0;
+  let behind = 0;
+  let dirtyCount = 0;
+  let conflictCount = 0;
+  let hasUpstream = false;
+
+  for (const line of statusOut.split(/\r?\n/)) {
+    if (line.startsWith('# branch.oid ')) headSha = line.slice(13).trim();
+    else if (line.startsWith('# branch.head ')) current = line.slice(14).trim();
+    else if (line.startsWith('# branch.upstream ')) hasUpstream = true;
+    else if (line.startsWith('# branch.ab ')) {
+      const m = /\+(\d+)\s+-(\d+)/.exec(line);
+      if (m) { ahead = Number(m[1]); behind = Number(m[2]); }
+    } else if (line.startsWith('u ')) { conflictCount++; dirtyCount++; }
+    else if (/^[12?] /.test(line)) dirtyCount++;
+  }
+
+  const detached = current === '(detached)';
+  const local = [];
+  const remote = [];
+  for (const line of refsOut.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const [full, short, head, unix, wtPath] = line.split('\t');
+    if (full.startsWith('refs/heads/')) {
+      local.push({
+        name: short,
+        current: head === '*',
+        committerDate: Number(unix) || 0,
+        worktreePath: wtPath || ''
+      });
+    } else if (full.startsWith('refs/remotes/origin/') && short !== 'origin/HEAD' && short !== 'origin') {
+      remote.push({ name: short, shortName: short.replace(/^origin\//, '') });
+    }
+  }
+
+  const baseBranch = local.find(b => b.name === 'main')?.name ?? local.find(b => b.name === 'master')?.name ?? local[0]?.name ?? 'main';
+  return {
+    root,
+    current: detached ? headSha.slice(0, 7) : current,
+    detached,
+    headSha,
+    hasUpstream,
+    baseBranch,
+    ahead,
+    behind,
+    dirtyCount,
+    conflictCount,
+    inProgress,
+    local,
+    remote
+  };
+}
+
+async function validateBranchName(cwd, branch) {
+  const name = String(branch ?? '').trim();
+  if (!name || name.startsWith('-')) throw new Error('유효하지 않은 브랜치 이름입니다.');
+  try {
+    await git(cwd, ['check-ref-format', '--branch', name]);
+  } catch {
+    throw new Error('유효하지 않은 브랜치 이름입니다: ' + name);
+  }
+  return name;
+}
+
+async function gitCheckout(cwd, { branch, create = false, startPoint, trackRemote } = {}) {
+  const root = await repoRoot(cwd);
+  if (!root) throw new Error('Git 저장소가 아닙니다.');
+  if (trackRemote) {
+    const remote = String(trackRemote).trim();
+    if (!/^origin\/[^\s~^:?*[\]\\]+$/.test(remote)) throw new Error('잘못된 원격 브랜치입니다.');
+    await git(root, ['checkout', '--track', remote]);
+    return { ok: true };
+  }
+  const name = await validateBranchName(root, branch);
+  if (create) {
+    const args = ['checkout', '-b', name];
+    if (startPoint) args.push(String(startPoint).trim());
+    await git(root, args);
+  } else {
+    await git(root, ['checkout', name]);
+  }
+  return { ok: true, branch: name };
+}
+
+async function gitFetch(cwd) {
+  const root = await repoRoot(cwd);
+  if (!root) throw new Error('Git 저장소가 아닙니다.');
+  await git(root, ['fetch', '--prune'], 30000);
+  return { ok: true, at: Date.now() };
+}
+
+async function gitPullFf(cwd) {
+  const root = await repoRoot(cwd);
+  if (!root) throw new Error('Git 저장소가 아닙니다.');
+  try {
+    const out = await git(root, ['pull', '--ff-only'], 30000);
+    return { ok: true, diverged: false, output: out.trim() };
+  } catch (error) {
+    const msg = String(error.stderr || error.message || '');
+    if (/Not possible to fast-forward|diverging|Need to specify how to reconcile/i.test(msg)) {
+      return { ok: false, diverged: true, error: '원격 브랜치와 갈라져 fast-forward로 가져올 수 없습니다.' };
+    }
+    throw new Error(msg.trim() || '가져오기에 실패했습니다.');
+  }
+}
+
+async function gitDiscard(cwd, file, kind) {
+  const root = await repoRoot(cwd);
+  if (!root) throw new Error('Git 저장소가 아닙니다.');
+  const rel = String(file ?? '').replace(/\\/g, '/').trim();
+  if (!rel || path.isAbsolute(rel) || rel.split('/').includes('..') || rel === '.git' || rel.startsWith('.git/')) {
+    throw new Error('허용되지 않은 파일 경로입니다.');
+  }
+  const full = path.resolve(root, rel);
+  const relCheck = path.relative(root, full);
+  if (relCheck.startsWith('..') || path.isAbsolute(relCheck)) throw new Error('저장소 밖 파일입니다.');
+
+  // 버리기 전 자동 백업(checkpoints.cjs)으로 10초 되돌리기 토스트를 지원한다.
+  let backupRef = null;
+  try {
+    const snap = await checkpoints.createCheckpoint(root, DISCARD_TASK_ID, rel);
+    backupRef = snap?.ref ?? null;
+  } catch {}
+
+  if (kind === 'new') {
+    await fs.rm(full, { recursive: true, force: true });
+  } else {
+    await git(root, ['restore', '--worktree', '--', rel]);
+  }
+  return { ok: true, backupRef, backupTaskId: DISCARD_TASK_ID, root };
+}
+
+async function gitStashList(cwd) {
+  const root = await repoRoot(cwd);
+  if (!root) return [];
+  const out = await git(root, ['stash', 'list', '--format=%gd\t%ct\t%s']).catch(() => '');
+  return out.split(/\r?\n/).filter(Boolean).map(line => {
+    const [ref, unix, ...rest] = line.split('\t');
+    return { ref, at: (Number(unix) || 0) * 1000, message: rest.join('\t') };
+  });
+}
+
+async function gitStashPush(cwd, { message = '', includeUntracked = true } = {}) {
+  const root = await repoRoot(cwd);
+  if (!root) throw new Error('Git 저장소가 아닙니다.');
+  const args = ['stash', 'push'];
+  if (includeUntracked) args.push('-u');
+  const msg = String(message ?? '').trim().slice(0, 200);
+  if (msg) args.push('-m', msg);
+  const out = (await git(root, args)).trim();
+  return { ok: true, output: out, empty: /No local changes to save/i.test(out) };
+}
+
+async function gitStashAction(cwd, action, ref) {
+  const root = await repoRoot(cwd);
+  if (!root) throw new Error('Git 저장소가 아닙니다.');
+  if (!['pop', 'apply', 'drop'].includes(action)) throw new Error('알 수 없는 stash 동작입니다.');
+  if (!STASH_REF.test(String(ref ?? ''))) throw new Error('잘못된 stash 참조입니다.');
+  await git(root, ['stash', action, ref]);
+  return { ok: true };
+}
+
+function summarizeRollup(rollup) {
+  const items = Array.isArray(rollup) ? rollup : [];
+  if (!items.length) return 'none';
+  let pending = false;
+  for (const item of items) {
+    const state = String(item.conclusion ?? item.state ?? item.status ?? '').toUpperCase();
+    if (['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE'].includes(state)) return 'fail';
+    if (['PENDING', 'IN_PROGRESS', 'QUEUED', 'EXPECTED', 'WAITING'].includes(state)) pending = true;
+  }
+  return pending ? 'pending' : 'pass';
+}
+
+async function gitRepoPrs(cwd) {
+  const repository = await githubRepository(cwd);
+  if (!repository) return { repository: null, pulls: [] };
+  try {
+    const raw = await gh(cwd, repository, [
+      'pr', 'list', '--state', 'open', '--limit', '50', '--json',
+      'number,title,headRefName,headRefOid,reviewDecision,statusCheckRollup,isDraft,url'
+    ]);
+    const list = JSON.parse(raw || '[]');
+    return {
+      repository,
+      pulls: list.map(pr => ({
+        number: pr.number,
+        title: pr.title,
+        headRefName: pr.headRefName,
+        headRefOid: pr.headRefOid,
+        reviewDecision: pr.reviewDecision || '',
+        ciState: summarizeRollup(pr.statusCheckRollup),
+        isDraft: !!pr.isDraft,
+        url: pr.url
+      }))
+    };
+  } catch (error) {
+    return { repository, pulls: [], error: error.code === 'ENOENT' ? 'gh 없음' : 'PR 조회 실패' };
+  }
+}
+
+function parseShortstat(text) {
+  const files = Number(/(\d+)\s+files?\s+changed/.exec(text)?.[1] ?? 0);
+  const insertions = Number(/(\d+)\s+insertions?\(\+\)/.exec(text)?.[1] ?? 0);
+  const deletions = Number(/(\d+)\s+deletions?\(-\)/.exec(text)?.[1] ?? 0);
+  if (!files) return { files: 0, insertions: 0, deletions: 0, summary: '' };
+  const parts = [`파일 ${files}개`];
+  if (insertions) parts.push(`+${insertions}`);
+  if (deletions) parts.push(`−${deletions}`);
+  return { files, insertions, deletions, summary: parts.join(' ') };
+}
+
+async function gitShortstat(cwd) {
+  const root = await repoRoot(cwd);
+  if (!root) return { files: 0, insertions: 0, deletions: 0, summary: '' };
+  const out = await git(root, ['diff', 'HEAD', '--shortstat']).catch(() =>
+    git(root, ['diff', '--shortstat']).catch(() => '')
+  );
+  return parseShortstat(out);
+}
+
+module.exports = context => {
+  const { handle } = context;
+  handle('git-branches', cwd => gitBranches(cwd));
+  handle('git-checkout', (cwd, options) => gitCheckout(cwd, options));
+  handle('git-fetch', cwd => gitFetch(cwd));
+  handle('git-pull-ff', cwd => gitPullFf(cwd));
+  handle('git-discard', (cwd, file, kind) => gitDiscard(cwd, file, kind));
+  handle('git-stash-list', cwd => gitStashList(cwd));
+  handle('git-stash-push', (cwd, options) => gitStashPush(cwd, options));
+  handle('git-stash-pop', (cwd, ref) => gitStashAction(cwd, 'pop', ref));
+  handle('git-stash-apply', (cwd, ref) => gitStashAction(cwd, 'apply', ref));
+  handle('git-stash-drop', (cwd, ref) => gitStashAction(cwd, 'drop', ref));
+  handle('git-repo-prs', cwd => gitRepoPrs(cwd));
+  handle('git-shortstat', cwd => gitShortstat(cwd));
+};
+
+module.exports.gitBranches = gitBranches;
+module.exports.gitCheckout = gitCheckout;
+module.exports.gitDiscard = gitDiscard;
+module.exports.gitStashList = gitStashList;
+module.exports.gitStashPush = gitStashPush;
+module.exports.gitStashAction = gitStashAction;
+module.exports.gitShortstat = gitShortstat;
+module.exports.parseShortstat = parseShortstat;
+module.exports.summarizeRollup = summarizeRollup;
