@@ -26,8 +26,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   const applyDOM = (source, resolved) => {
     document.documentElement.dataset.themeSource = source;
+    const changed = document.documentElement.dataset.theme !== resolved;
     document.documentElement.dataset.theme = resolved;
     syncRadios(source);
+    // 열려 있는 터미널처럼 CSS 변수를 한 번만 읽는 곳이 새 색을 다시 읽게 한다.
+    if (changed) document.dispatchEvent(new CustomEvent('hermit-theme-change', { detail: { source, resolved } }));
   };
 
   const setTheme = async source => {
