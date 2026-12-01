@@ -1,0 +1,80 @@
+// 터미널 입력·스크롤바: Shift+Enter가 \r(제출)로 나가지 않고, 스크롤백이 있으면 스크롤바가 사라지지 않는다.
+module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => {
+  // 보이는 터미널 하나를 골라 테스트용 핸들로 잡는다.
+  const found = await evaluate(`(() => {
+    const pane = [...panes.values()].find(p => p.terminal && p.section.offsetParent && p.running);
+    if (!pane) return false;
+    window.__inputProbe = { pane, sent: [] };
+    pane.terminal.onData(data => window.__inputProbe.sent.push(data));
+    return true;
+  })()`);
+  assert.ok(found, 'visible running terminal');
+
+  // 스크롤바: 줄을 넘치게 쓰고, xterm이 스크롤바를 감추는 시간(약 1초)이 지나도 보인다.
+  await evaluate(`(() => { const t = window.__inputProbe.pane.terminal; for (let i = 0; i < 200; i++) t.write('scroll probe ' + i + '\\r\\n'); return true; })()`);
+  await waitFor(() => evaluate('window.__inputProbe.pane.section.dataset.scrollable === "true"'), 'scrollable flag');
+  await sleep(1600);
+  const bar = await evaluate(`(() => {
+    const el = window.__inputProbe.pane.terminal.element.querySelector('.xterm-scrollable-element > .scrollbar.vertical');
+    const slider = el?.querySelector('.slider');
+    return { opacity: el && getComputedStyle(el).opacity, cls: el?.className, slider: slider && getComputedStyle(slider).backgroundColor };
+  })()`);
+  assert.equal(bar.opacity, '1', 'scrollbar stays visible: ' + JSON.stringify(bar));
+  assert.match(bar.slider, /rgba\(\d+, \d+, \d+, 0\.3\)/);
+  await shot('92-terminal-scrollbar');
+
+  // Shift+Enter (실제 키 입력): 프롬프트가 아니면(TUI로 간주) ESC CR, 어느 경우에도 \r 하나만 나가지 않는다.
+  const pressShiftEnter = async () => {
+    await evaluate('window.__inputProbe.sent.length = 0; window.__inputProbe.pane.terminal.focus(); true');
+    const base = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, modifiers: 8 };
+    await command('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
+    await command('Input.dispatchKeyEvent', { type: 'char', text: '\r', unmodifiedText: '\r', ...base });
+    await command('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+    await sleep(150);
+    // 포커스 보고([I·[O)는 ConPTY가 켠 focus 모드 때문에 섞여 나온다. 키 입력만 본다.
+    return evaluate('window.__inputProbe.sent.filter(data => data !== "\x1b[I" && data !== "\x1b[O")');
+  };
+
+  await evaluate('window.__inputProbe.pane.atPrompt = false; true');
+  assert.deepEqual(await pressShiftEnter(), ['\x1b\r']);
+
+  // PowerShell 프롬프트: PSReadLine이 줄 추가로 받는 진짜 Shift+Enter(win32-input-mode).
+  await evaluate('window.__inputProbe.pane.atPrompt = true; true');
+  assert.deepEqual(await pressShiftEnter(), ['\x1b[13;28;13;1;16;1_\x1b[13;28;13;0;16;1_']);
+  // PSReadLine에 남은 여러 줄 입력을 지운다(Esc = RevertLine).
+  await evaluate('window.__inputProbe.pane.terminal.input("\\x1b", true); true');
+
+  // PowerShell에서 직접 친 에이전트(prompt.ps1이 started;claude → returned를 보낸다): 도는 동안 Ctrl+T는 CLI로 간다.
+  await evaluate(`(() => {
+    const pane = window.__inputProbe.pane;
+    window.__inputProbe.saved = { launcher: pane.launcher, agentState: pane.agentState, agentName: pane.agentName };
+    pane.launcher = 'shell';
+    pane.agentState = undefined;
+    pane.atPrompt = true;
+    return true;
+  })()`);
+  const tabCount = () => evaluate('document.querySelectorAll(".workspace-tab, [role=tab]").length');
+  const pressCtrlT = async () => {
+    await evaluate('window.__inputProbe.sent.length = 0; window.__inputProbe.pane.terminal.focus(); true');
+    const base = { key: 't', code: 'KeyT', windowsVirtualKeyCode: 84, nativeVirtualKeyCode: 84, modifiers: 2 };
+    await command('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
+    await command('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+    await sleep(300);
+    return evaluate('window.__inputProbe.sent.filter(data => data !== "\\x1b[I" && data !== "\\x1b[O")');
+  };
+  await evaluate('new Promise(resolve => window.__inputProbe.pane.terminal.write("\\x1b]777;workbench-agent;started;claude\\x07", resolve)).then(() => true)');
+  const started = await evaluate(`(() => {
+    const pane = window.__inputProbe.pane;
+    return { agent: window.hermitTerminalConfig.isAgentTerminal(pane), name: pane.agentName, atPrompt: pane.atPrompt, badge: pane.badge.textContent };
+  })()`);
+  assert.deepEqual(started, { agent: true, name: 'claude', atPrompt: false, badge: 'Claude 실행 중' });
+  const before = await tabCount();
+  assert.deepEqual(await pressCtrlT(), ['\x14'], 'Ctrl+T goes to the CLI');
+  assert.equal(await tabCount(), before, 'no new tab while the agent runs');
+  assert.deepEqual(await pressShiftEnter(), ['\x1b\r']);
+
+  await evaluate('new Promise(resolve => window.__inputProbe.pane.terminal.write("\\x1b]777;workbench-agent;returned\\x07", resolve)).then(() => true)');
+  assert.equal(await evaluate('window.hermitTerminalConfig.isAgentTerminal(window.__inputProbe.pane)'), false);
+
+  await evaluate(`(() => { const { pane, saved } = window.__inputProbe; Object.assign(pane, saved); delete window.__inputProbe; return true; })()`);
+};

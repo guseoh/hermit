@@ -29,7 +29,31 @@ function global:prompt {
     $global:WorkbenchLastHistoryId = if ($historyEntry) { $historyEntry.Id } else { 0 }
     $directory = if ((Get-Location).Provider.Name -eq 'FileSystem') { (Get-Location).ProviderPath } else { '' }
     $cwdMarker = "$([char]27)]777;workbench-directory;" + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($directory)) + [char]7
-    $cwdMarker + $marker + [char]7 + ($rendered -join '')
+    # 직접 친 에이전트 CLI가 끝나 프롬프트로 돌아왔다(아래 PreCommandLookupAction이 started를 알렸다).
+    $returnedMarker = ''
+    if ($global:WorkbenchManualAgent) {
+        $global:WorkbenchManualAgent = $null
+        $returnedMarker = "$([char]27)]777;workbench-agent;returned$([char]7)"
+    }
+    $returnedMarker + $cwdMarker + $marker + [char]7 + ($rendered -join '')
+}
+
+# 프롬프트에서 claude·codex·agy를 직접 쳐도 앱에 알린다. 앱은 그동안 단축키(Ctrl+T·Ctrl+N·Ctrl+F 등)를
+# 가로채지 않고 CLI에 넘기며, Shift+Enter를 줄바꿈으로 보낸다. 사용자가 친 명령(CommandOrigin Runspace)만 보고,
+# 다른 PreCommandLookupAction이 이미 있으면 이어서 부른다.
+$global:WorkbenchManualAgent = $null
+$global:WorkbenchPreviousLookup = $ExecutionContext.InvokeCommand.PreCommandLookupAction
+$ExecutionContext.InvokeCommand.PreCommandLookupAction = {
+    param($CommandName, $LookupArgs)
+    if (-not $global:WorkbenchManualAgent -and $LookupArgs.CommandOrigin -eq 'Runspace') {
+        $base = ''
+        try { $base = [IO.Path]::GetFileNameWithoutExtension($CommandName).ToLowerInvariant() } catch {}
+        if ($base -eq 'claude' -or $base -eq 'codex' -or $base -eq 'agy') {
+            $global:WorkbenchManualAgent = $base
+            [Console]::Write("$([char]27)]777;workbench-agent;started;$base$([char]7)")
+        }
+    }
+    if ($global:WorkbenchPreviousLookup) { & $global:WorkbenchPreviousLookup $CommandName $LookupArgs }
 }
 
 

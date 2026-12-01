@@ -91,8 +91,63 @@ export function terminalOptions(config, { appTheme = 'dark', baseFont, scheme } 
     cursorBlink: config.cursorBlink,
     cursorInactiveStyle: config.cursorInactiveStyle,
     scrollback: config.scrollback,
-    theme: schemeTheme(scheme ?? config.scheme, appTheme, scheme ? {} : config.overrides)
+    theme: withScrollbarColors(schemeTheme(scheme ?? config.scheme, appTheme, scheme ? {} : config.overrides))
   };
+}
+
+// Shift+Enter로 보낼 입력. xterm은 Shift+Enter도 Enter와 똑같이 \r로 보내서 에이전트 CLI가 바로 제출했다.
+// ConPTY는 받은 입력을 콘솔 키 이벤트로 바꾸는데(직접 확인):
+//   ESC CR → Alt+Enter: Claude Code·Codex 같은 TUI는 줄바꿈으로 받는다(Claude Code /terminal-setup이 쓰는 값).
+//   win32-input-mode(ConPTY가 시작할 때 ?9001h로 요청하는 형식) → 진짜 Shift+Enter: PSReadLine은 AddLine(줄 추가).
+//     Node로 도는 Claude Code는 Shift를 잃고 Enter로 받아 제출하므로 PowerShell 프롬프트에서만 쓴다.
+// 앱 단축키를 가로채지 않고 키를 터미널 앱에 그대로 넘길 터미널인지(단일 정의: keybindings.js도 이것을 쓴다).
+//  - 에이전트 CLI가 도는 중: 앱이 띄운 에이전트이거나, PowerShell에서 직접 친 claude·codex·agy(prompt.ps1이 started를 알린다).
+//  - 셸 통합이 없는 셸(WSL·cmd·Git Bash·사용자 프로필): Ctrl+F·Ctrl+T 같은 키를 그 셸이 쓴다.
+//  - PowerShell(shell·pwsh)이 프롬프트에 있을 때, 또는 에이전트가 끝나 돌아왔거나(returned) 실행 파일이 없을 때(missing)는 아니다.
+export function isAgentTerminal(pane) {
+  if (!pane) return false;
+  if (pane.agentState === 'started') return true;
+  if (pane.agentState === 'returned' || pane.agentState === 'missing') return false;
+  return pane.launcher !== 'shell' && pane.launcher !== 'pwsh';
+}
+
+// 지금 돌고 있는 에이전트 이름(claude·codex·agy). 직접 친 에이전트는 started와 함께 온 이름, 아니면 실행기.
+export function runningAgent(pane) {
+  if (!pane || pane.agentState === 'returned' || pane.agentState === 'missing') return null;
+  if (pane.agentState === 'started' && pane.agentName) return pane.agentName;
+  return ['claude', 'codex', 'agy'].includes(pane.launcher) ? pane.launcher : null;
+}
+
+export const shiftEnterTui = '\x1b\r';
+export const shiftEnterShell = '\x1b[13;28;13;1;16;1_\x1b[13;28;13;0;16;1_';
+export function shiftEnterSequence(pane) {
+  return pane?.atPrompt && pane.agentState !== 'started' ? shiftEnterShell : shiftEnterTui;
+}
+
+// '#rgb'·'#rrggbb'·'rgb(…)'에 투명도를 준다. 모르는 형식이면 null(xterm 기본값을 쓴다).
+export function withAlpha(color, alpha) {
+  const value = String(color ?? '').trim();
+  let rgb = null;
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(value);
+  if (hex) {
+    const digits = hex[1].length === 3 ? [...hex[1]].map(ch => ch + ch).join('') : hex[1];
+    rgb = [0, 2, 4].map(index => parseInt(digits.slice(index, index + 2), 16));
+  } else {
+    const fn = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/i.exec(value);
+    if (fn) rgb = fn.slice(1, 4).map(Number);
+  }
+  return rgb ? `rgba(${rgb.join(', ')}, ${alpha})` : null;
+}
+
+// 스크롤바 막대: xterm 기본(글자색 20%)은 어두운 배경에서 거의 보이지 않아 조금 진하게 한다. 스킴이 정했으면 그대로.
+function withScrollbarColors(theme) {
+  const next = { ...theme };
+  for (const [key, alpha] of [['scrollbarSliderBackground', 0.3], ['scrollbarSliderHoverBackground', 0.5], ['scrollbarSliderActiveBackground', 0.6]]) {
+    if (next[key]) continue;
+    const color = withAlpha(next.foreground, alpha);
+    if (color) next[key] = color;
+  }
+  return next;
 }
 
 export function zoomedSize(size, step) {
@@ -191,7 +246,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     onChange: listener => { listeners.add(listener); return () => listeners.delete(listener); },
     zoomIn: () => zoom(1),
     zoomOut: () => zoom(-1),
-    zoomReset: () => zoom(0)
+    zoomReset: () => zoom(0),
+    isAgentTerminal,
+    runningAgent
   };
   document.addEventListener('hermit-theme-change', applyAll);
 
@@ -307,10 +364,23 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   // 터미널이 키를 받기 전에 앱 동작으로 가로챌 키. false를 돌려주면 xterm이 그 키를 터미널로 보내지 않는다.
   function keyHandler(pane, event) {
+    // Shift+Enter → 줄바꿈(shiftEnterSequence 설명 참고). keydown에서 기본 동작을 막아 keypress의 \r도 나가지 않게 한다.
+    if (event.key === 'Enter' && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
+      if (event.type !== 'keydown') return false;
+      event.preventDefault();
+      const send = () => pane.terminal.input(shiftEnterSequence(pane), true);
+      if (!event.isComposing) send();
+      else {
+        // 한글 조합 중이면 xterm이 조합한 글자를 먼저 보낸 뒤(compositionend 다음 틱) 줄바꿈을 보낸다.
+        const at = Date.now();
+        pane.terminal.textarea?.addEventListener('compositionend', () => setTimeout(() => { if (Date.now() - at < 1500) send(); }, 0), { once: true });
+      }
+      return false;
+    }
     if (event.type !== 'keydown' || event.isComposing) return true;
     const plain = event.ctrlKey && !event.altKey && !event.metaKey;
     const key = event.key.toLowerCase();
-    const agent = pane.agentState === 'started' || ['codex', 'claude', 'agy'].includes(pane.launcher) && pane.agentState !== 'returned';
+    const agent = isAgentTerminal(pane);
     if (plain && event.shiftKey && key === 'f') { searchBar(pane).open(); return false; }
     if (plain && !event.shiftKey && key === 'f' && !agent) { searchBar(pane).open(); return false; }
     if (plain && !event.shiftKey && (event.key === '=' || event.key === '+')) { window.hermitTerminalConfig.zoomIn(); return false; }
@@ -357,6 +427,20 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     applyToPane(pane);
     window.ptyBridge?.attach(pane);
     pane.terminal.attachCustomKeyEventHandler(event => keyHandler(pane, event));
+    // xterm 6 스크롤바는 스크롤하는 순간·마우스를 올렸을 때만 보였다가 사라진다.
+    // 올려 볼 줄이 있으면(일반 화면 + 스크롤백) data-scrollable로 알려 CSS가 늘 보이게 한다.
+    let scrollFrame = 0;
+    const syncScrollable = () => {
+      scrollFrame = 0;
+      const buffer = pane.terminal.buffer.active;
+      const value = String(buffer.type === 'normal' && buffer.baseY > 0);
+      if (pane.section.dataset.scrollable !== value) pane.section.dataset.scrollable = value;
+    };
+    const queueScrollable = () => { if (!scrollFrame) scrollFrame = requestAnimationFrame(syncScrollable); };
+    pane.terminal.onScroll(queueScrollable);
+    pane.terminal.onWriteParsed(queueScrollable);
+    pane.terminal.buffer.onBufferChange(queueScrollable);
+    queueScrollable();
     pane.terminal.registerLinkProvider(linkProvider(pane));
     pane.terminal.onSelectionChange(() => {
       if (config.copyOnSelect && pane.terminal.hasSelection()) api.copy(pane.terminal.getSelection()).catch(() => {});
