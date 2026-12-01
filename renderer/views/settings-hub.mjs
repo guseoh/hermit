@@ -733,10 +733,28 @@ function buildWorkspacePane() {
     toolButton('Git worktree 목록…', async () => showWorktrees(reviewCwd() ?? await api.home())),
     toolButton('병합된 worktree 정리…', () => window.cleanupMergedWorktrees?.())
   );
+  const notesFolderPath = el('small', '', '');
+  const notesFolderPick = el('button', 'ghost', '폴더 선택');
+  notesFolderPick.type = 'button';
+  notesFolderPick.onclick = async () => { if (await window.hermitNotes?.chooseFolder()) render(); };
+  const notesFolderOpen = el('button', 'ghost', '탐색기에서 열기');
+  notesFolderOpen.type = 'button';
+  notesFolderOpen.onclick = () => { const f = window.hermitNotes?.getFolder(); if (f) api.openInExplorer(f); };
+  const notesFolderRow = el('div', 'settings-hub-row');
+  const notesFolderText = el('span');
+  notesFolderText.append(el('strong', '', '노트 폴더'), notesFolderPath);
+  const notesFolderActions = el('span', 'settings-hub-inline');
+  notesFolderActions.append(notesFolderPick, notesFolderOpen);
+  notesFolderRow.append(notesFolderText, notesFolderActions);
+
   pane.append(card('새 작업 세션', row('새 브랜치와 worktree에서 작업', '끄면 고른 폴더에서 바로 작업합니다(작업 대화상자에서 바꿀 수 있음).', worktree)),
+    card('Markdown 노트', notesFolderRow),
     card('저장된 터미널 배치', layouts), card('폴더별 도구', tools));
   function render() {
     worktree.checked = localStorage.getItem('agent-task-worktree') !== 'off';
+    const nf = window.hermitNotes?.getFolder() || '';
+    notesFolderPath.textContent = nf || '미지정 (임시 폴더에 저장됩니다)';
+    notesFolderOpen.hidden = !nf;
     const saved = loadToolSettings(layoutKey);
     const keys = Object.keys(saved);
     layouts.replaceChildren(...(keys.length ? keys.map(key => {

@@ -1078,7 +1078,7 @@ function describeWorkTab(tab) {
     const pane = tab.activePane;
     return pane && pane.launcher !== 'claude-login' ? { type: 'shell', cwd: pane.promptDirectory || pane.cwd, launcher: pane.launcher, profileId: tab.profileId, ...(tab.customName ? { customName: tab.customName } : {}) } : null;
   }
-  if (tab.icon === 'note') return { type: 'note', id: tab.id, view: tab.host.dataset.view };
+  if (tab.icon === 'note') return { type: 'note', id: tab.id, file: tab.file, ...(tab.file ? {} : { name: tab.name, text: tab.text }), view: tab.host.dataset.view };
   if (tab.icon === 'web') return { type: 'preview', cwd: tab.cwd, address: tab.previewAddress };
   if (tab.agentsBoard) return { type: 'agents' };
   if (tab.sourceFile) return { type: 'source', root: tab.sourceFile.root, path: tab.sourceFile.path, line: tab.sourceLine };
