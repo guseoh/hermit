@@ -977,7 +977,12 @@ async function openPane(tab, cwd, launcher, executable, session) {
     }
     if (type === 'workbench-agent') {
       pane.agentState = encodedCommand;
-      if (encodedCommand === 'started') setPaneBadge(pane, launcherName(pane.launcher, true) + ' 실행 중');
+      // started 뒤의 세 번째 값: PowerShell에서 직접 친 에이전트 이름(prompt.ps1의 PreCommandLookupAction).
+      if (encodedCommand === 'started') {
+        pane.atPrompt = false;
+        pane.agentName = isAgentLauncher(succeeded) ? succeeded : (isAgentLauncher(pane.launcher) ? pane.launcher : null);
+      }
+      if (encodedCommand === 'started') setPaneBadge(pane, launcherName(pane.agentName ?? pane.launcher, true) + ' 실행 중');
       else if (encodedCommand === 'missing') setPaneBadge(pane, '실행 실패', 'error');
       else setPaneBadge(pane, null);
       // 에이전트 TUI가 끝나고 PowerShell로 돌아왔음을 알린다(작업 상태를 비운다).
@@ -988,12 +993,16 @@ async function openPane(tab, cwd, launcher, executable, session) {
       if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
       return true;
     }
+    // 프롬프트가 그려졌다 = PSReadLine이 입력을 기다린다. Enter를 보내면(아래 onData) 명령이 돌기 시작한 것으로 본다.
+    // Shift+Enter가 PSReadLine 줄 추가와 TUI 줄바꿈 중 무엇을 보낼지 이 값으로 고른다(terminal-config.mjs).
+    if (type === 'workbench-prompt') pane.atPrompt = true;
     return type === 'workbench-prompt' && recordCommand(pane, encodedCommand, {
       ok: succeeded === undefined ? undefined : succeeded === '1',
       duration: Number.isFinite(Number(elapsed)) && elapsed !== undefined ? Number(elapsed) : undefined
     });
   });
   terminal.onData(data => {
+    if (pane.atPrompt && data.includes('\r')) pane.atPrompt = false;
     if (pane.running) api.input(pane.id, data).catch(report);
     if (pane.launcher === 'codex') document.dispatchEvent(new CustomEvent('workbench-terminal-input', { detail: { id: pane.id, data } }));
   });
@@ -1143,7 +1152,7 @@ api.onData((id, data) => {
   pane.terminal.write(data);
   pane.lastOutputAt = Date.now();
   window.hermitPortBanner?.feed(pane, data);
-  if (pane.launcher === 'agy') window.hermitAgentUsage?.feedAgyOutput(pane, data);
+  if ((window.hermitTerminalConfig?.runningAgent(pane) ?? pane.launcher) === 'agy') window.hermitAgentUsage?.feedAgyOutput(pane, data);
 });
 api.onExit((id, code) => {
   const pane = panes.get(id);

@@ -66,6 +66,48 @@ test('xterm 옵션: 프로필 스킴이 있으면 설정 스킴과 덮어쓴 색
   assert.equal(terminalOptions(config, { scheme: 'gruvbox-dark' }).theme.background, '#282828');
 });
 
+test('스크롤바 막대 색은 글자색에 투명도를 준 값(스킴이 정한 값이 없을 때)', async () => {
+  const { terminalOptions, normalizeConfig, withAlpha } = await load('terminal-config.mjs');
+  assert.equal(withAlpha('#f0f0f0', 0.3), 'rgba(240, 240, 240, 0.3)');
+  assert.equal(withAlpha('#abc', 0.5), 'rgba(170, 187, 204, 0.5)');
+  assert.equal(withAlpha('rgb(1, 2, 3)', 0.6), 'rgba(1, 2, 3, 0.6)');
+  assert.equal(withAlpha('var(--x)', 0.3), null);
+  const theme = terminalOptions(normalizeConfig({ scheme: 'dracula' }), { appTheme: 'dark' }).theme;
+  assert.equal(theme.scrollbarSliderBackground, withAlpha(theme.foreground, 0.3));
+  assert.equal(theme.scrollbarSliderHoverBackground, withAlpha(theme.foreground, 0.5));
+});
+
+test('Shift+Enter: PowerShell 프롬프트에서는 진짜 Shift+Enter(win32-input-mode), 그 밖(에이전트 TUI)에서는 ESC CR', async () => {
+  const { shiftEnterSequence, shiftEnterShell, shiftEnterTui } = await load('terminal-config.mjs');
+  assert.equal(shiftEnterTui, '\x1b\r');
+  assert.equal(shiftEnterShell, '\x1b[13;28;13;1;16;1_\x1b[13;28;13;0;16;1_');
+  assert.equal(shiftEnterSequence({ atPrompt: true }), shiftEnterShell);
+  assert.equal(shiftEnterSequence({ atPrompt: false }), shiftEnterTui);
+  assert.equal(shiftEnterSequence({ atPrompt: true, agentState: 'started' }), shiftEnterTui);
+  assert.equal(shiftEnterSequence(undefined), shiftEnterTui);
+});
+
+test('키를 터미널 앱에 넘길 터미널(isAgentTerminal)과 지금 도는 에이전트(runningAgent)', async () => {
+  const { isAgentTerminal, runningAgent } = await load('terminal-config.mjs');
+  // PowerShell 셸: 프롬프트에서는 앱 단축키, 직접 친 에이전트가 도는 동안에는 CLI에 넘긴다.
+  assert.equal(isAgentTerminal({ launcher: 'shell' }), false);
+  assert.equal(isAgentTerminal({ launcher: 'pwsh', agentState: 'started', agentName: 'claude' }), true);
+  assert.equal(isAgentTerminal({ launcher: 'shell', agentState: 'returned' }), false);
+  // 앱이 띄운 에이전트: 시작 전·중에는 CLI, 끝나 돌아왔거나 실행 파일이 없으면 셸.
+  assert.equal(isAgentTerminal({ launcher: 'claude' }), true);
+  assert.equal(isAgentTerminal({ launcher: 'codex', agentState: 'missing' }), false);
+  assert.equal(isAgentTerminal({ launcher: 'codex', agentState: 'returned' }), false);
+  // 셸 통합이 없는 셸(WSL 등)은 키를 그 셸이 쓴다.
+  assert.equal(isAgentTerminal({ launcher: 'wsl' }), true);
+  assert.equal(isAgentTerminal(null), false);
+
+  assert.equal(runningAgent({ launcher: 'shell', agentState: 'started', agentName: 'agy' }), 'agy');
+  assert.equal(runningAgent({ launcher: 'agy' }), 'agy');
+  assert.equal(runningAgent({ launcher: 'agy', agentState: 'returned' }), null);
+  assert.equal(runningAgent({ launcher: 'shell' }), null);
+  assert.equal(runningAgent({ launcher: 'wsl' }), null);
+});
+
 test('글자 크기 줌은 10~28 안에서, 0은 기본 크기', async () => {
   const { zoomedSize } = await load('terminal-config.mjs');
   assert.deepEqual([zoomedSize(14, 1), zoomedSize(28, 1), zoomedSize(10, -1), zoomedSize(20, 0)], [15, 28, 10, 14]);

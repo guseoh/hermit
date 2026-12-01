@@ -52,8 +52,8 @@ test('styles.css의 클래스·ID 선택자는 모두 앱 코드 어딘가에서
     }
   })(root);
   const code = sources.join('\n');
-  // 코드가 이름을 이어 붙여 만드는 클래스(collapsed-<패널>, tok-<종류>)와 xterm이 만드는 클래스.
-  const generated = /^(collapsed-|tok-|xterm-)/;
+  // 코드가 이름을 이어 붙여 만드는 클래스(collapsed-<패널>, tok-<종류>)와 xterm이 만드는 클래스(스크롤바 포함).
+  const generated = /^(collapsed-|tok-|xterm-|invisible$|slider$)/;
   const names = new Set();
   for (const block of css.replace(/\/\*[\s\S]*?\*\//g, '').split('}')) {
     for (const match of block.split('{')[0].matchAll(/[.#](-?[_a-zA-Z][\w-]*)/g)) names.add(match[1]);

@@ -20,6 +20,21 @@ test('더 빠듯한 창 선택, 남음/사용 퍼센트 계산, 경고 임계치
   assert.equal(formatResetRelative(1000 + 3 * 3600 + 14 * 60, 1000 * 1000, true), '3h');
 });
 
+test('조회 경과 시간과 초기화 시각 표기', async () => {
+  const { formatAgo, formatResetClock } = await load();
+  const now = new Date(2026, 11, 1, 10, 0).getTime();
+  assert.equal(formatAgo(0, now), '');
+  assert.equal(formatAgo(now - 20 * 1000, now), '방금');
+  assert.equal(formatAgo(now - 5 * 60000, now), '5분 전');
+  assert.equal(formatAgo(now - 3 * 3600000, now), '3시간 전');
+  const sameDay = new Date(2026, 11, 1, 15, 20).getTime() / 1000;
+  const otherDay = new Date(2026, 11, 4, 15, 20).getTime() / 1000;
+  assert.match(formatResetClock(sameDay, now), /3:20/);
+  assert.doesNotMatch(formatResetClock(sameDay, now), /12\./);
+  assert.match(formatResetClock(otherDay, now), /12\. 4\./);
+  assert.equal(formatResetClock(0, now), '');
+});
+
 test('agy 한도 소진 문구 감지', async () => {
   const { detectAgyQuotaExhausted } = await load();
   assert.equal(detectAgyQuotaExhausted('normal output'), null);

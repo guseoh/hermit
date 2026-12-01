@@ -1,4 +1,4 @@
-// UI 13단계-3: 에이전트 사용량 상태바·팝오버(§1) 스모크 검증.
+// UI 13단계-3: 에이전트 사용량 상태바·팝오버(§1) 스모크 검증. 세그먼트마다 그 에이전트 탭이 열린다.
 module.exports = async ({ evaluate, waitFor, shot, assert }) => {
   const nowSec = Math.floor(Date.now() / 1000);
   await evaluate(`window.hermitAgentUsage.setDataForTest({
@@ -17,12 +17,48 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
   assert.equal(segs.codex, '5%');
   assert.equal(segs.codexSev, 'critical');
 
-  // 팝오버 열기 → 상세/간략, 남음/사용 전환, 세부 보기, Esc 닫기.
+  // 상태바에 가장 빠듯한 창과 초기화까지 남은 시간이 함께 보인다(Claude: 주간, Codex: 5h).
+  assert.match(await evaluate('document.querySelector("#agent-usage [data-statusbar-widget=claude] .usage-win").textContent'), /^주간 · \d+d$/);
+  assert.match(await evaluate('document.querySelector("#agent-usage [data-statusbar-widget=codex] .usage-win").textContent'), /^5h · \d+h$/);
+
+  const activeView = () => evaluate('byId("agent-usage-popover").querySelector(".usage-tab[aria-pressed=true]")?.dataset.view');
+  const detailProvider = () => evaluate('byId("agent-usage-popover").querySelector(".usage-detail-body")?.dataset.provider ?? null');
+
+  // Claude 세그먼트 → Claude 탭이 열린다.
   await evaluate('document.querySelector("#agent-usage [data-statusbar-widget=claude]").click(); 0');
   await waitFor(() => evaluate('byId("agent-usage-popover").matches(":popover-open")'), 'usage popover open');
+  assert.equal(await activeView(), 'claude');
+  assert.equal(await detailProvider(), 'claude');
+  assert.equal(await evaluate('document.querySelector("#agent-usage [data-statusbar-widget=claude]").getAttribute("aria-expanded")'), 'true');
+  assert.equal(await evaluate('byId("agent-usage-popover").querySelectorAll(".usage-window").length'), 2);
+  assert.ok(await evaluate('byId("agent-usage-popover").textContent.includes("Pro")'));
+  await shot('87-agent-usage-claude');
+
+  // 같은 세그먼트를 다시 누르면 닫힌다.
+  await evaluate('document.querySelector("#agent-usage [data-statusbar-widget=claude]").click(); 0');
+  assert.equal(await evaluate('byId("agent-usage-popover").matches(":popover-open")'), false);
+
+  // Codex 세그먼트 → Codex 탭(이전과 달리 같은 화면이 아니다).
+  await evaluate('document.querySelector("#agent-usage [data-statusbar-widget=codex]").click(); 0');
+  await waitFor(() => evaluate('byId("agent-usage-popover").matches(":popover-open")'), 'usage popover open (codex)');
+  assert.equal(await activeView(), 'codex');
+  assert.equal(await detailProvider(), 'codex');
+  assert.equal(await evaluate('byId("agent-usage-popover").querySelector(".usage-window[data-severity=critical] .usage-window-pct")?.textContent'), '5%');
+  await shot('87-agent-usage-codex');
+
+  // 열린 상태에서 Claude 세그먼트를 누르면 닫히지 않고 Claude 탭으로 바뀐다.
+  await evaluate('document.querySelector("#agent-usage [data-statusbar-widget=claude]").click(); 0');
+  assert.equal(await evaluate('byId("agent-usage-popover").matches(":popover-open")'), true);
+  assert.equal(await detailProvider(), 'claude');
+
+  // '전체' 탭 → 모든 에이전트 목록, 줄을 누르면 그 에이전트 탭으로 간다.
+  await evaluate('byId("agent-usage-popover").querySelector(".usage-tab[data-view=all]").click(); 0');
   assert.ok(await evaluate('byId("agent-usage-popover").textContent.includes("Codex · Plus")'));
   assert.ok(await evaluate('byId("agent-usage-popover").textContent.includes("Claude · Pro")'));
-  await shot('87-agent-usage-popover');
+  assert.equal(await evaluate('byId("agent-usage-popover").querySelectorAll(".usage-row").length'), 3);
+  await shot('87-agent-usage-all');
+  await evaluate('byId("agent-usage-popover").querySelector(".usage-row[data-provider=codex]").click(); 0');
+  assert.equal(await detailProvider(), 'codex');
 
   // 남음 → 사용 전환
   await evaluate('byId("agent-usage-popover").querySelector(".usage-mode-btn").click(); 0');
@@ -31,10 +67,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
   await evaluate('byId("agent-usage-popover").querySelector(".usage-mode-btn").click(); 0');
   assert.equal(await evaluate('document.querySelector("#agent-usage [data-statusbar-widget=codex] .usage-pct").textContent'), '5%');
 
-  // 간략 전환
-  await evaluate('[...byId("agent-usage-popover").querySelectorAll(".usage-layout-toggle button")][1].click(); 0');
-  assert.equal(await evaluate('byId("agent-usage-popover").querySelectorAll(".usage-row.is-compact").length'), 3);
-  await evaluate('[...byId("agent-usage-popover").querySelectorAll(".usage-layout-toggle button")][0].click(); 0');
+  await evaluate('byId("agent-usage-popover").querySelector(".usage-tab[data-view=claude]").click(); 0');
 
   // 토큰 만료 상태 표시(오류 대화상자 없이 한 줄 이유)
   await evaluate(`window.hermitAgentUsage.setDataForTest({

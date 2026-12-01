@@ -32,6 +32,21 @@ test('Windows PowerShell 5.1 파서에서 구문 오류가 없다', { skip: !win
   assert.equal(output.trim(), '', output);
 });
 
+test('프롬프트에서 직접 친 에이전트 CLI를 started;<이름>으로 알리고, 프롬프트로 돌아오면 returned를 보낸다', { skip: !windows && 'Windows PowerShell 5.1이 없습니다' }, () => {
+  // 실제 CLI 대신 같은 이름의 함수를 둔다. Get-Date 같은 다른 명령은 알리지 않는다.
+  const command = '. .\\prompt.ps1; function claude { "fake" }; Get-Date | Out-Null; claude | Out-Null; claude | Out-Null; ' +
+    '[Console]::Write("|PROMPT|"); [Console]::Write((prompt)); [Console]::Write("|AGAIN|"); [Console]::Write((prompt))';
+  const output = execFileSync(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', command], {
+    cwd: root, encoding: 'utf8', windowsHide: true
+  });
+  const [before, rest] = output.split('|PROMPT|');
+  const [first, second] = rest.split('|AGAIN|');
+  // 한 번 시작한 동안에는 다시 알리지 않는다(두 번째 claude는 같은 실행 중으로 본다).
+  assert.deepEqual(before.match(/\x1b\]777;workbench-agent;[^\x07]*\x07/g), ['\x1b]777;workbench-agent;started;claude\x07']);
+  assert.ok(first.startsWith('\x1b]777;workbench-agent;returned\x07'), JSON.stringify(first));
+  assert.doesNotMatch(second, /workbench-agent/);
+});
+
 test('앱이 스크립트를 실행하는 PowerShell에는 -ExecutionPolicy Bypass가 붙는다', () => {
   const read = file => fs.readFileSync(path.join(root, file), 'utf8');
   // 터미널: 인자 배열을 만든 뒤 -File prompt.ps1을 붙인다.

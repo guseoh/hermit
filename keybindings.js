@@ -93,12 +93,10 @@ function closeCurrentWorkTab() {
   return closeTab(tab);
 }
 
-// 에이전트 CLI가 실제로 도는 터미널인지: 시작 신호를 받았거나, 에이전트로 띄웠고 아직 PowerShell로 돌아오지 않았다.
+// 키를 터미널 앱에 넘길 터미널인지는 renderer/core/terminal-config.mjs의 isAgentTerminal 하나로 정한다
+// (터미널 안 Ctrl+F 처리도 같은 정의를 쓴다). 모듈이 아직 없으면 앱 단축키를 그대로 쓴다.
 function isAgentTerminal(pane) {
-  if (!pane) return false;
-  if (pane.agentState === 'started') return true;
-  if (pane.agentState === 'returned' || pane.agentState === 'missing') return false;
-  return pane.launcher !== 'shell' && pane.launcher !== 'pwsh';
+  return window.hermitTerminalConfig?.isAgentTerminal(pane) ?? false;
 }
 
 window.addEventListener('keydown', event => {
