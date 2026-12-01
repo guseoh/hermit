@@ -309,10 +309,15 @@ function tabElement(item, area) {
   const label = document.createElement('span');
   label.className = 'work-tab-label';
   label.textContent = tabLabel(item);
-  const where = item.task?.worktree?.branch ?? item.activePane?.cwd ?? item.cwd;
-  select.title = tabLabel(item) + (where ? '\n' + where : '') + '\n가운데 클릭으로 닫기 · 두 번 클릭으로 이름 변경 · 끌어서 이동·분할';
+  const where = item.task?.worktree?.branch ?? item.activePane?.promptDirectory ?? item.activePane?.cwd ?? item.cwd;
+  const kind = item.task ? agentName(item.task) : item.activePane ? paneTitle(item.activePane.launcher) : '';
+  const meta = [kind, where].filter(Boolean).join(' · ');
+  select.title = tabLabel(item) + (meta ? '\n' + meta : '') + '\n가운데 클릭으로 닫기 · 두 번 클릭으로 이름 변경 · 끌어서 이동·분할';
   select.append(tabIcon(item), label, stateGlyph(tabState(item)));
-  if (item.task) tab.dataset.taskId = item.task.id;
+  if (item.task) {
+    tab.dataset.taskId = item.task.id;
+    if (typeof runtimes !== 'undefined' && runtimes.has(item.task.id) && runtime(item.task).unreadDone) tab.dataset.unread = 'true';
+  }
   select.ondblclick = event => { event.stopPropagation(); renameWorkTab(item, label); };
   select.addEventListener('auxclick', event => { if (event.button === 1) { event.preventDefault(); closeWorkAreaItem(item); } });
   select.addEventListener('mousedown', event => { if (event.button === 1) event.preventDefault(); });
@@ -349,11 +354,134 @@ function tabListKeys(area, event) {
   target.click();
 }
 
+// 닫은 탭 다시 열기(일괄 닫기 토스트 · Ctrl+Shift+T 공용 스택).
+const closedTabStack = [];
+const maxClosedTabGroups = 20;
+
+function snapshotClosedTab(item) {
+  const area = item.workArea;
+  if (item.task) return { type: 'session', id: item.task.id, area };
+  if (item.panes) {
+    const pane = item.activePane;
+    if (!pane || pane.launcher === 'claude-login') return null;
+    return {
+      type: 'shell',
+      cwd: pane.promptDirectory || pane.cwd,
+      launcher: pane.launcher,
+      profileId: item.profileId,
+      customName: item.customName,
+      scratch: !area,
+      area
+    };
+  }
+  const saved = typeof describeWorkTab === 'function' ? describeWorkTab(item) : null;
+  return saved ? { ...saved, area } : null;
+}
+
+function recordClosedTabs(snapshots) {
+  const list = snapshots.filter(Boolean);
+  if (!list.length) return;
+  closedTabStack.push(list);
+  if (closedTabStack.length > maxClosedTabGroups) closedTabStack.shift();
+}
+
+async function reopenClosedTabs(snapshots) {
+  const list = Array.isArray(snapshots) ? snapshots : closedTabStack.pop();
+  if (!list?.length) { status('다시 열 닫은 탭이 없습니다.'); return; }
+  const index = closedTabStack.indexOf(list);
+  if (index >= 0) closedTabStack.splice(index, 1);
+  let reopened = 0;
+  for (const entry of list) {
+    try {
+      const targetArea = entry.area && panelTree.contains(entry.area.panel) ? entry.area : workAreaFor();
+      if (entry.type === 'session') {
+        const task = tasks.find(candidate => candidate.id === entry.id);
+        if (task) { await openTaskSession(task, { area: targetArea }); reopened++; }
+      } else if (entry.type === 'shell') {
+        const dest = entry.scratch ? null : targetArea;
+        if (entry.scratch) setDrawer(true);
+        const pane = entry.profileId && window.hermitProfiles
+          ? await openProfileTerminal(entry.cwd, entry.profileId, dest, true)
+          : await openWorkspace(entry.cwd, entry.launcher || 'shell', undefined, undefined, dest, true);
+        if (pane?.tab && entry.customName) renameTab(pane.tab, entry.customName);
+        if (pane) reopened++;
+      } else if (typeof restoreContentTab === 'function') {
+        const tab = await restoreContentTab(entry, targetArea);
+        if (tab) { activateWorkAreaTab(tab); reopened++; }
+      }
+    } catch (error) { report(error); }
+  }
+  if (reopened) renderSidebar();
+}
+window.reopenLastClosedTab = () => reopenClosedTabs();
+
 // 모든 종류의 탭을 같은 규칙으로 닫는다: 작업 세션은 작업 닫기(worktree 확인), 터미널은 셸 종료, 나머지는 문서 탭.
-function closeWorkAreaItem(item) {
-  if (item.task) return requestCloseTask(item.task);
-  if (item.panes) return closeTab(item);
-  return closeDocumentTab(item);
+// N2: 닫은 탭은 Ctrl+Shift+T 스택에 기록한다.
+async function closeWorkAreaItem(item) {
+  const snap = snapshotClosedTab(item);
+  let closed = true;
+  if (item.task) { await requestCloseTask(item.task); closed = !sessionTabs.has(item.task.id); }
+  else if (item.panes) closed = await closeTab(item);
+  else closeDocumentTab(item);
+  if (closed && snap) recordClosedTabs([snap]);
+  return closed;
+}
+
+// 여러 탭을 한 번에 닫는다: 요약 확인 1번 → worktree 정리 없이 순서대로 닫기 → "다시 열기" 토스트.
+async function closeWorkAreaItems(items) {
+  const list = [...new Set(items ?? [])].filter(item => item && (item.workArea || (item.panes && tabs.has(item.id))));
+  if (!list.length) return;
+  const working = list.filter(item => item.panes?.some(pane => !pane.exited && pane.hookState === 'working'));
+  const taskItems = list.filter(item => item.task);
+  const unsaved = list.filter(item => item.dirty);
+  let targets = list;
+  if (working.length || taskItems.length || unsaved.length) {
+    const details = [];
+    if (working.length) {
+      const names = working.map(item => {
+        const pane = item.panes.find(p => !p.exited && p.hookState === 'working');
+        return launcherName(pane?.launcher ?? 'claude', true) + ' — ' + tabLabel(item);
+      }).join(', ');
+      details.push(['작업 중', `에이전트 ${working.length}개의 응답이 중단됩니다: ${names}`]);
+    }
+    if (taskItems.length) {
+      details.push(['작업 세션', `${taskItems.length}개는 '닫은 작업'으로 남습니다(worktree는 그대로).`]);
+    }
+    if (unsaved.length) {
+      details.push(['미저장 문서', `${unsaved.length}개의 저장하지 않은 변경이 있습니다.`]);
+    }
+    const decision = await confirmAction({
+      title: `탭 ${list.length}개를 닫을까요?`,
+      details,
+      confirmLabel: '모두 닫기',
+      secondaryLabel: working.length > 0 && working.length < list.length ? '작업 중인 탭은 남기기' : undefined,
+      danger: working.length > 0
+    });
+    if (!decision) return;
+    if (decision === 'secondary') {
+      const keep = new Set(working);
+      targets = list.filter(item => !keep.has(item));
+    }
+  }
+  const closed = [];
+  for (const item of targets) {
+    const snap = snapshotClosedTab(item);
+    let ok = false;
+    if (item.task) ok = await closeWorkTab(item.task, { confirm: false });
+    else if (item.panes) ok = await closeTab(item, { confirm: false });
+    else { closeDocumentTab(item); ok = true; }
+    if (ok && snap) closed.push(snap);
+  }
+  if (!closed.length) return;
+  recordClosedTabs(closed);
+  toast(`탭 ${closed.length}개를 닫았습니다`, {
+    timeout: 10000,
+    action: {
+      label: '다시 열기',
+      title: '셸 화면 내용은 복원되지 않습니다',
+      run: () => reopenClosedTabs(closed)
+    }
+  });
 }
 
 function renameWorkTab(item, label) {
@@ -392,8 +520,10 @@ function showTabMenu(item, x, y) {
     ['아래로 분할해 옮기기', () => moveWorkAreaTab(item, area.panel, 'down'), ordered.length < 2],
     null,
     ['닫기', () => closeWorkAreaItem(item)],
-    ['다른 탭 닫기', () => ordered.filter(other => other !== item).forEach(closeWorkAreaItem), ordered.length < 2],
-    ['오른쪽 탭 닫기', () => ordered.slice(ordered.indexOf(item) + 1).forEach(closeWorkAreaItem), ordered.at(-1) === item],
+    ['다른 탭 닫기', () => closeWorkAreaItems(ordered.filter(other => other !== item)), ordered.length < 2],
+    ['왼쪽 탭 닫기', () => closeWorkAreaItems(ordered.slice(0, ordered.indexOf(item))), ordered.indexOf(item) <= 0],
+    ['오른쪽 탭 닫기', () => closeWorkAreaItems(ordered.slice(ordered.indexOf(item) + 1)), ordered.at(-1) === item],
+    ['모두 닫기', () => closeWorkAreaItems(ordered), !ordered.length],
     null,
     folder ? ['폴더 경로 복사', async () => { await api.copy(folder); toast('경로를 복사했습니다.', { kind: 'info', timeout: 2000 }); }] : null,
     folder ? ['탐색기에서 열기', () => api.openInExplorer(folder)] : null
@@ -467,6 +597,9 @@ function showWorkspacePanelMenu(panel, trigger) {
     ['새 웹 미리보기 탭', () => openPreviewPanel(area)],
     [document.body.classList.contains('panel-maximized') && panel.dataset.maximized ? '패널 최대화 해제' : '이 패널 최대화', () => toggleMaximizedPanel(panel), leaves().length < 2],
     null,
+    ['이 패널의 탭 모두 닫기', () => closeWorkAreaItems(orderedAreaTabs(area)), !area.tabs.size],
+    leaves().length > 1 ? ['모든 패널의 탭 모두 닫기', () => closeWorkAreaItems(leaves().flatMap(leaf => orderedAreaTabs(workArea(leaf))))] : null,
+    null,
     ['현재 배치 저장', () => saveWorkspaceLayout()],
     ['저장된 배치 열기…', () => showWorkspaceLayouts()]);
   const rect = trigger.getBoundingClientRect();
@@ -500,6 +633,7 @@ function showWorkAreaTab(tab, area = tab?.workArea) {
   renderWorkArea(area);
   tab?.onShow?.();
   if (focusedPanel === panel) onWorkspacePanelFocus?.();
+  window.hermitTerminalRenderer?.syncVisibility?.();
   scheduleFit();
   onWorkspaceLayoutChanged?.();
 }

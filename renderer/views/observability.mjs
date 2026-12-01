@@ -227,19 +227,8 @@ function showObservability(initialTab = 'all') {
   loadPorts();
 }
 
-// 사이드바 바로가기와 사용량 대화상자에서 연다.
+// 사이드바 바로가기와 사용량 팝오버에서 연다.
 byId('nav-observability').onclick = () => showObservability();
-
-const usageDialog = byId('agent-usage-dialog');
-if (usageDialog && !byId('open-observability-from-usage')) {
-  const openBtn = button('비용 리포트 · 로컬 포트 보기…', () => {
-    usageDialog.close();
-    showObservability();
-  });
-  openBtn.id = 'open-observability-from-usage';
-  openBtn.type = 'button';
-  usageDialog.querySelector('section:last-of-type')?.append(openBtn);
-}
 
 window.showObservability = showObservability;
 window.observability = { show: showObservability };

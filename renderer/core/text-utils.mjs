@@ -53,4 +53,66 @@ export function quotePath(path) {
   return /[\s'"&()[\]{};,`$]/.test(value) ? '"' + value.replace(/"/g, '""') + '"' : value;
 }
 
-if (typeof window !== 'undefined') window.hermitTextUtils = { rankFiles, continueList, fileToken, quotePath };
+// Markdown 노트 첫 비어 있지 않은 줄에서 서식 기호를 걷어 내 제목을 만든다.
+export function extractNoteTitle(text, maxLength = 50) {
+  const first = String(text ?? '').split(/\r?\n/).find(line => line.trim());
+  if (!first) return '제목 없는 노트';
+  let line = first.trim();
+  let previous;
+  do {
+    previous = line;
+    line = line
+      .replace(/^>+\s*/, '')
+      .replace(/^#+\s*/, '')
+      .replace(/^(?:[-*+]|\d+[.)])\s+/, '')
+      .replace(/^\[[ xX]\]\s*/, '')
+      .trim();
+  } while (line !== previous);
+  line = line
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/~~([^~]+)~~/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/(^|\s)[*_]([^*_]+)[*_](?=\s|$|[.,!?;:])/g, '$1$2')
+    .replace(/[*~`]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLength)
+    .trim();
+  return line || '제목 없는 노트';
+}
+
+// 프로필의 짧은 이름: shortName 우선, 없으면 'Windows '와 소수 버전을 뗀다.
+export function shortProfileName(profile, fallback = '') {
+  if (profile?.shortName) return profile.shortName;
+  const raw = String(profile?.name ?? fallback ?? '').trim();
+  if (!raw) return '터미널';
+  return raw.replace(/^Windows\s+/i, '').replace(/\s+\d+\.\d+$/, '').trim() || raw;
+}
+
+// 셸 탭 제목용 폴더 이름: 홈 폴더면 '~', 그 외에는 마지막 경로 이름.
+export function folderBaseName(cwd, homeDir = '') {
+  const clean = value => String(value ?? '').trim().replace(/\//g, '\\').replace(/\\+$/, '');
+  const dir = clean(cwd);
+  if (!dir) return '';
+  const home = clean(homeDir);
+  if (home && dir.toLowerCase() === home.toLowerCase()) return '~';
+  const segment = dir.split('\\').filter(Boolean).at(-1);
+  return segment || dir;
+}
+
+// 같은 탭바에서 이름이 겹칠 때만 가장 작은 빈 번호를 붙인다(예: 'Claude', 'Claude 2').
+export function uniqueTabTitle(base, existingNames = []) {
+  const label = String(base ?? '').trim() || '터미널';
+  const taken = new Set(existingNames);
+  if (!taken.has(label)) return label;
+  let number = 2;
+  while (taken.has(label + ' ' + number)) number++;
+  return label + ' ' + number;
+}
+
+if (typeof window !== 'undefined') {
+  window.hermitTextUtils = { rankFiles, continueList, fileToken, quotePath, extractNoteTitle, shortProfileName, folderBaseName, uniqueTabTitle };
+}

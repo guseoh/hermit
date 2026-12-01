@@ -23,7 +23,9 @@ const actions = {
   taskList: chain => chain.toggleTaskList(),
   blockquote: chain => chain.toggleBlockquote(),
   codeBlock: chain => chain.toggleCodeBlock(),
-  rule: chain => chain.setHorizontalRule()
+  rule: chain => chain.setHorizontalRule(),
+  undo: chain => chain.undo(),
+  redo: chain => chain.redo()
 };
 const activeChecks = {
   paragraph: editor => editor.isActive('paragraph'),

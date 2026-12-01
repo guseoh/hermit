@@ -74,9 +74,21 @@ function detach(pane, why = '설정에서 끔') {
   try { pane.terminal.refresh(0, pane.terminal.rows - 1); } catch {}
 }
 
+// P4: 숨은 탭의 WebGL 컨텍스트는 떼고, 보이는 탭만 붙인다(컨텍스트 16개 한도 초과 방지).
+function syncVisibility() {
+  if (typeof panes === 'undefined' || state !== 'ready') return;
+  if (window.hermitTerminalConfig?.get().webgl === false) return;
+  for (const pane of panes.values()) {
+    const visible = !pane.tab?.host?.hidden && pane.host?.getClientRects?.().length > 0;
+    if (visible && !pane.webgl) attach(pane);
+    else if (!visible && pane.webgl) detach(pane, '숨은 탭 절약');
+  }
+}
+
 window.hermitTerminalRenderer = {
   attach,
   detach,
+  syncVisibility,
   get state() { return state; },
   get reason() { return reason; }
 };

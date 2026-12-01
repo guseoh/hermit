@@ -14,7 +14,7 @@ export const defaults = Object.freeze({
   scheme: 'auto', overrides: {},
   fontFamily: '', fallbackFamily: '', fontSize: 14, lineHeight: 1, letterSpacing: 0, fontWeight: 'normal', fontWeightBold: 'bold',
   cursorStyle: 'block', cursorBlink: true, cursorInactiveStyle: 'outline',
-  padding: 'normal', scrollback: 20000, webgl: true, unicode11: true,
+  padding: 'normal', scrollback: 10000, webgl: true, unicode11: true,
   copyOnSelect: false, rightClick: 'menu', smartCopy: true, ctrlVPaste: true, bell: 'visual', linkModifier: true
 });
 const choices = {

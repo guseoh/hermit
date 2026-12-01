@@ -112,6 +112,7 @@ function notify({ title, body, taskId } = {}) {
 }
 
 let codexExecutable = null;
+const codexRateLimitListeners = new Set();
 const codexHost = new CodexHost({
   home: require('node:os').homedir(),
   clientInfo: { name: 'powershell_workbench', title: 'Hermit', version: app.getVersion() },
@@ -121,7 +122,10 @@ const codexHost = new CodexHost({
     return serverCommand(shellExe, installed.file);
   },
   // 한도 갱신 알림은 하단 상태바로 바로 보낸다.
-  broadcast: event => window?.webContents.send('codex-rate-limits', event.params)
+  broadcast: event => {
+    window?.webContents.send('codex-rate-limits', event.params);
+    for (const listener of codexRateLimitListeners) listener(event.params);
+  }
 });
 
 // package.json에 productName("Hermit")을 넣으면 Electron의 데이터 폴더 이름도 바뀐다.
@@ -615,7 +619,8 @@ app.whenReady().then(() => {
   });
   // 도메인별 IPC(main/ipc/*.cjs). 새 기능은 main.cjs 대신 여기에 파일을 더한다.
   require('./main/ipc/index.cjs').registerAll({
-    handle, app, shell, dialog, shellExe, changes, files, probe,
+    handle, app, shell, dialog, shellExe, changes, files, probe, codexHost,
+    onCodexRateLimits: listener => codexRateLimitListeners.add(listener),
     getWindow: () => window,
     send: (channel, ...args) => window?.webContents.send(channel, ...args)
   });

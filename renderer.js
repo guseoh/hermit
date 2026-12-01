@@ -6,6 +6,10 @@ const groups = new Map();
 const tabs = new Map();
 const panes = new Map();
 let active = null;
+let scratchCurrent = null;
+let scratchChoosing = false;
+let cachedHomeDir = '';
+api.home().then(home => { cachedHomeDir = home; }).catch(() => {});
 let fitFrame = 0;
 const currentPane = () => active?.activePane;
 
@@ -68,6 +72,7 @@ function toast(message, { kind = 'info', timeout, action } = {}) {
     act.type = 'button';
     act.className = 'toast-action';
     act.textContent = action.label;
+    if (action.title) act.title = action.title;
     act.onclick = () => { dismiss(); Promise.resolve().then(action.run).catch(report); };
     node.append(act);
   }
@@ -123,18 +128,30 @@ function trackPointer(event, move, finish) {
 // 스크래치(플로팅) 터미널 머리줄의 셸 칩. 누르면 그 셸로, 가운데 클릭·×로 닫고, 두 번 누르면 이름을 바꾼다.
 function renderSidebar() {
   const strip = byId('scratch-tabs');
-  strip.replaceChildren(...dockTabs().map(tab => {
+  const floating = byId('floating-terminal');
+  if (floating) floating.dataset.focused = String(Boolean(active && !active.workArea));
+  if (scratchCurrent && (!tabs.has(scratchCurrent.id) || scratchCurrent.workArea)) {
+    scratchCurrent = dockTabs().at(-1) ?? null;
+    if (scratchCurrent && !scratchChoosing) scratchCurrent.host.hidden = false;
+  }
+  const nodes = dockTabs().map(tab => {
     const chip = document.createElement('div');
     chip.className = 'scratch-tab';
     chip.dataset.terminalTabId = tab.id;
-    chip.dataset.active = String(tab === active);
-    const select = button('', () => { setDrawer(true); selectTab(tab); });
+    const isCurrent = !scratchChoosing && tab === scratchCurrent;
+    chip.dataset.active = String(isCurrent);
+    const select = button('', () => { scratchChoosing = false; setDrawer(true); selectTab(tab); });
     select.setAttribute('role', 'tab');
-    select.setAttribute('aria-selected', String(tab === active));
+    select.setAttribute('aria-selected', String(isCurrent));
     const label = document.createElement('span');
+    label.className = 'scratch-tab-label';
     label.textContent = tab.name;
-    select.append(label);
-    select.title = (tab.activePane?.cwd ?? '') + ' · 두 번 눌러 이름 변경';
+    const icon = typeof tabIcon === 'function' ? tabIcon(tab) : document.createElement('span');
+    const state = typeof stateGlyph === 'function' && typeof tabState === 'function' ? stateGlyph(tabState(tab)) : null;
+    select.append(icon, label, ...(state ? [state] : []));
+    const where = tab.activePane?.promptDirectory || tab.activePane?.cwd || '';
+    const kind = tab.activePane ? paneTitle(tab.activePane.launcher) : '';
+    select.title = [kind, where].filter(Boolean).join(' · ') + ' · 두 번 눌러 이름 변경';
     select.ondblclick = () => editInline(label, name => renameTab(tab, name));
     select.addEventListener('auxclick', event => { if (event.button === 1) closeTab(tab); });
     const close = button('', () => closeTab(tab));
@@ -143,8 +160,135 @@ function renderSidebar() {
     setPanelIcon(close, 'close');
     chip.append(select, close);
     return chip;
+  });
+  if (scratchChoosing && dockTabs().length > 0) {
+    const chip = document.createElement('div');
+    chip.className = 'scratch-tab';
+    chip.dataset.active = 'true';
+    chip.dataset.placeholder = 'true';
+    const select = button('', () => byId('empty-terminal').querySelector('button')?.focus());
+    select.setAttribute('role', 'tab');
+    select.setAttribute('aria-selected', 'true');
+    const icon = document.createElement('span');
+    icon.className = 'work-tab-icon';
+    if (typeof setPanelIcon === 'function') setPanelIcon(icon, 'plus');
+    const label = document.createElement('span');
+    label.className = 'scratch-tab-label';
+    label.textContent = '새 탭';
+    select.append(icon, label);
+    const close = button('', () => closeScratchChooser(true));
+    close.className = 'icon-button';
+    close.title = close.ariaLabel = '새 탭 취소';
+    if (typeof setPanelIcon === 'function') setPanelIcon(close, 'close');
+    chip.append(select, close);
+    nodes.push(chip);
+  }
+  strip.replaceChildren(...nodes);
+}
+
+function renderScratchChooser() {
+  const title = byId('terminal-start-title');
+  if (title) title.textContent = dockTabs().length ? '새 탭' : '스크래치 터미널 · 작업과 무관한 셸';
+  const shellsHost = byId('scratch-shell-choices');
+  const agentsHost = byId('scratch-agent-choices');
+  if (!shellsHost || !agentsHost) return;
+  const profiles = window.hermitProfiles?.list() ?? [];
+  const defaultId = window.hermitProfiles?.defaultId ?? 'powershell';
+  const shells = profiles.filter(p => !p.agent && p.available !== false);
+  shells.sort((a, b) => (b.id === defaultId) - (a.id === defaultId));
+  if (!shells.length) {
+    const fallback = button('', () => { scratchChoosing = false; return newDockTerminal(); });
+    fallback.id = 'open-workspace-shell';
+    const icon = document.createElement('span');
+    if (typeof setPanelIcon === 'function') setPanelIcon(icon, 'terminal');
+    const name = document.createElement('span');
+    name.textContent = 'PowerShell';
+    const kbd = document.createElement('kbd');
+    kbd.textContent = 'Ctrl+Shift+`';
+    fallback.append(icon, name, kbd);
+    shellsHost.replaceChildren(fallback);
+  } else {
+    shellsHost.replaceChildren(...shells.map((profile, index) => {
+      const item = button('', async () => {
+        scratchChoosing = false;
+        setDrawer(true);
+        return openProfileTerminal(profile.cwd || await api.home(), profile.id, null);
+      });
+      if (index === 0) item.id = 'open-workspace-shell';
+      item.dataset.scratchProfile = profile.id;
+      const icon = document.createElement('span');
+      if (typeof setPanelIcon === 'function') setPanelIcon(icon, profile.icon || 'terminal');
+      const name = document.createElement('span');
+      name.textContent = window.hermitTextUtils ? window.hermitTextUtils.shortProfileName(profile) : profile.name;
+      item.append(icon, name);
+      if (index === 0) {
+        const kbd = document.createElement('kbd');
+        kbd.textContent = 'Ctrl+Shift+`';
+        item.append(kbd);
+      }
+      return item;
+    }));
+  }
+  const agentDefs = [
+    ['claude', 'Claude'],
+    ['codex', 'Codex'],
+    ['agy', 'Antigravity']
+  ];
+  agentsHost.replaceChildren(...agentDefs.map(([provider, label]) => {
+    const item = button('', async () => {
+      scratchChoosing = false;
+      setDrawer(true);
+      const cwd = await api.home();
+      return openWorkspace(cwd, provider, undefined, localStorage.getItem('agent-exe-' + provider) || undefined, null);
+    });
+    item.dataset.scratchAgent = provider;
+    const mark = typeof agentMark === 'function' ? agentMark(provider) : document.createElement('span');
+    const text = document.createElement('span');
+    text.textContent = label;
+    item.append(mark, text);
+    return item;
   }));
 }
+
+function openScratchChooser() {
+  setDrawer(true);
+  scratchChoosing = true;
+  if (scratchCurrent && !scratchCurrent.workArea) scratchCurrent.host.hidden = true;
+  renderScratchChooser();
+  byId('empty-terminal').hidden = false;
+  renderSidebar();
+  byId('empty-terminal').querySelector('button')?.focus();
+}
+
+function closeScratchChooser(focusPrevious = true) {
+  if (!scratchChoosing) return;
+  scratchChoosing = false;
+  if (scratchCurrent && tabs.has(scratchCurrent.id) && !scratchCurrent.workArea) {
+    scratchCurrent.host.hidden = false;
+    byId('empty-terminal').hidden = true;
+    if (focusPrevious) selectTab(scratchCurrent, true);
+    else renderSidebar();
+  } else {
+    byId('empty-terminal').hidden = dockTabs().length > 0;
+    renderSidebar();
+  }
+}
+
+byId('empty-terminal').addEventListener('keydown', event => {
+  if (event.key === 'Escape' && scratchChoosing && dockTabs().length) {
+    event.preventDefault();
+    event.stopPropagation();
+    closeScratchChooser(true);
+    return;
+  }
+  const items = [...byId('empty-terminal').querySelectorAll('button:not([hidden]):not(:disabled)')];
+  const index = items.indexOf(document.activeElement);
+  const next = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: items.length - 1 }[event.key];
+  if (next === undefined || !items.length) return;
+  event.preventDefault();
+  items[(next + items.length) % items.length].focus();
+});
+document.addEventListener('hermit-profiles-change', () => renderScratchChooser());
 
 const resultPinsKey = 'workbench.result-pins';
 let resultPins = [];
@@ -184,32 +328,58 @@ function toggleResultPin(pane, record) {
   renderResults();
 }
 
+let exportUpdateFrame = 0;
+function scheduleUpdateExportButtons() {
+  if (exportUpdateFrame) return;
+  exportUpdateFrame = requestAnimationFrame(() => {
+    exportUpdateFrame = 0;
+    updateExportButtons();
+  });
+}
+
 function updateExportButtons() {
   const records = filteredResults();
-  const disabled = !records.some(record => record.selected);
+  const count = records.filter(record => record.selected).length;
+  const disabled = !count;
   byId('copy').disabled = disabled;
   byId('save').disabled = disabled;
   byId('attach-terminal-results').disabled = disabled;
   const all = byId('select-all');
   all.disabled = !records.length;
-  const count = records.filter(record => record.selected).length;
   byId('selected-count').textContent = count + '개 선택';
+  const clearBtn = byId('clear-selected-results');
+  if (clearBtn) clearBtn.hidden = !count;
   byId('results-actions').hidden = !records.length || byId('results-panel').dataset.collapsed === 'true';
   all.textContent = records.length && records.every(record => record.selected)
     ? '선택 해제' : '전체 선택';
 }
 
+function setRowSelected(row, selected) {
+  const record = row.resultRecord;
+  if (!record || record.selected === selected) return;
+  record.selected = selected;
+  row.dataset.selected = String(selected);
+  const box = row.querySelector('input[type=checkbox]');
+  if (box) box.checked = selected;
+  refreshRecordChip(record);
+}
+
 function resultRow(pane, record) {
   const row = document.createElement('div');
   row.className = 'result-row';
+  row.resultRecord = record;
+  row.tabIndex = 0;
   row.dataset.status = record.ok === false ? 'failed' : record.ok ? 'ok' : 'unknown';
+  row.dataset.selected = String(!!record.selected);
   const label = document.createElement('label');
   label.className = 'command';
   const checkbox = document.createElement('input');
   checkbox.type = 'checkbox';
   checkbox.checked = record.selected;
+  checkbox.tabIndex = -1;
   checkbox.onchange = () => {
     record.selected = checkbox.checked;
+    row.dataset.selected = String(record.selected);
     refreshRecordChip(record);
     updateExportButtons();
   };
@@ -243,24 +413,159 @@ function resultRow(pane, record) {
     preview.className = 'command-preview';
     const summary = document.createElement('summary');
     summary.textContent = output.split('\n').find(text => text.trim())?.trim().slice(0, 160) ?? '';
-    const full = document.createElement('pre');
-    const shown = output.split('\n');
-    full.textContent = shown.slice(0, 200).join('\n') + (shown.length > 200 ? '\n… ' + (shown.length - 200) + '줄 더 있음 (복사하면 모두 포함)' : '');
-    if (record.ok === false && record.sourceCwd) {
-      const locations = new Map();
-      for (const line of shown) {
-        const match = line.match(/(?:^|\s|\()((?:[A-Za-z]:[\\/]|\.{1,2}[\\/]|[\w.-]+[\\/])[^<>:"|?*\r\n]*?\.[\w]+|[\w.-]+\.[\w]+):(\d+)(?=[:)\s,]|$)/);
-        if (match) locations.set(match[1] + ':' + match[2], match);
-        if (locations.size >= 20) break;
+    preview.append(summary);
+    // P3: 접힌 미리보기는 펼칠 때만 <pre>와 파일 링크를 만든다.
+    let populated = false;
+    preview.addEventListener('toggle', () => {
+      if (!preview.open || populated) return;
+      populated = true;
+      const shown = output.split('\n');
+      if (record.ok === false && record.sourceCwd) {
+        const locations = new Map();
+        for (const textLine of shown) {
+          const match = textLine.match(/(?:^|\s|\()((?:[A-Za-z]:[\\/]|\.{1,2}[\\/]|[\w.-]+[\\/])[^<>:"|?*\r\n]*?\.[\w]+|[\w.-]+\.[\w]+):(\d+)(?=[:)\s,]|$)/);
+          if (match) locations.set(match[1] + ':' + match[2], match);
+          if (locations.size >= 20) break;
+        }
+        for (const [locLabel, match] of locations) preview.append(button(locLabel, () =>
+          showSource(record.sourceCwd, match[1], Number(match[2]))));
       }
-      for (const [label, match] of locations) preview.append(button(label, () =>
-        showSource(record.sourceCwd, match[1], Number(match[2]))));
-    }
-    preview.append(summary, full);
+      const full = document.createElement('pre');
+      full.textContent = shown.slice(0, 200).join('\n') + (shown.length > 200 ? '\n… ' + (shown.length - 200) + '줄 더 있음 (복사하면 모두 포함)' : '');
+      preview.append(full);
+    });
     row.append(preview);
   }
   return row;
 }
+
+// §3: 결과 목록 드래그 칠하기 선택, Shift+클릭 범위, Ctrl+A / Esc / Space / Shift+↑↓.
+let resultAnchorIndex = -1;
+let suppressResultClick = false;
+const commandsList = byId('commands');
+
+commandsList.addEventListener('click', event => {
+  if (!suppressResultClick) return;
+  suppressResultClick = false;
+  if (event.target.closest('.command')) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+}, true);
+
+commandsList.addEventListener('pointerdown', event => {
+  if (event.button !== 0 || !event.isPrimary) return;
+  if (event.target.closest('.command-preview, .icon-button')) return;
+  const startRow = event.target.closest('.result-row');
+  if (!startRow) return;
+  const rows = [...commandsList.querySelectorAll('.result-row')];
+  const startIndex = rows.indexOf(startRow);
+  if (startIndex < 0) return;
+
+  event.preventDefault();
+  suppressResultClick = true;
+  const targetValue = !startRow.resultRecord.selected;
+
+  if (event.shiftKey && resultAnchorIndex >= 0 && resultAnchorIndex < rows.length) {
+    const low = Math.min(resultAnchorIndex, startIndex);
+    const high = Math.max(resultAnchorIndex, startIndex);
+    for (let i = low; i <= high; i++) setRowSelected(rows[i], targetValue);
+    resultAnchorIndex = startIndex;
+    updateExportButtons();
+    startRow.focus();
+    return;
+  }
+
+  const initial = rows.map(r => !!r.resultRecord.selected);
+  setRowSelected(startRow, targetValue);
+  resultAnchorIndex = startIndex;
+  scheduleUpdateExportButtons();
+  document.body.classList.add('painting-results');
+
+  let scrollTimer = 0;
+  let lastY = event.clientY;
+  const applyToPoint = (clientX, clientY) => {
+    const hit = document.elementFromPoint(clientX, clientY)?.closest?.('.result-row');
+    let endIndex = hit ? rows.indexOf(hit) : -1;
+    if (endIndex < 0) {
+      const rect = commandsList.getBoundingClientRect();
+      if (clientY < rect.top) endIndex = 0;
+      else if (clientY > rect.bottom) endIndex = rows.length - 1;
+      else return;
+    }
+    const low = Math.min(startIndex, endIndex);
+    const high = Math.max(startIndex, endIndex);
+    for (let i = 0; i < rows.length; i++) {
+      setRowSelected(rows[i], i >= low && i <= high ? targetValue : initial[i]);
+    }
+    resultAnchorIndex = endIndex;
+    scheduleUpdateExportButtons();
+  };
+
+  trackPointer(event, next => {
+    lastY = next.clientY;
+    applyToPoint(next.clientX, next.clientY);
+    const rect = commandsList.getBoundingClientRect();
+    const edge = 24;
+    const speed = lastY < rect.top + edge ? -12 : lastY > rect.bottom - edge ? 12 : 0;
+    if (speed && !scrollTimer) {
+      scrollTimer = setInterval(() => {
+        commandsList.scrollTop += speed;
+        applyToPoint(next.clientX, lastY);
+      }, 40);
+    } else if (!speed && scrollTimer) {
+      clearInterval(scrollTimer);
+      scrollTimer = 0;
+    }
+  }, () => {
+    if (scrollTimer) clearInterval(scrollTimer);
+    document.body.classList.remove('painting-results');
+    updateExportButtons();
+    setTimeout(() => { suppressResultClick = false; }, 0);
+  });
+});
+
+commandsList.addEventListener('keydown', event => {
+  const rows = [...commandsList.querySelectorAll('.result-row')];
+  if (!rows.length) return;
+  if (event.ctrlKey && (event.key === 'a' || event.key === 'A')) {
+    event.preventDefault();
+    rows.forEach(row => setRowSelected(row, true));
+    updateExportButtons();
+    return;
+  }
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    rows.forEach(row => setRowSelected(row, false));
+    updateExportButtons();
+    return;
+  }
+  const current = document.activeElement?.closest?.('.result-row');
+  const index = rows.indexOf(current);
+  if (event.key === ' ' && index >= 0) {
+    event.preventDefault();
+    setRowSelected(current, !current.resultRecord.selected);
+    resultAnchorIndex = index;
+    updateExportButtons();
+    return;
+  }
+  if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && index >= 0) {
+    const nextIndex = Math.max(0, Math.min(rows.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)));
+    if (nextIndex === index) return;
+    event.preventDefault();
+    if (event.shiftKey) {
+      const target = !rows[nextIndex].resultRecord.selected;
+      setRowSelected(rows[nextIndex], target);
+      updateExportButtons();
+    }
+    rows[nextIndex].focus();
+  }
+});
+
+byId('clear-selected-results')?.addEventListener('click', () => {
+  for (const row of commandsList.querySelectorAll('.result-row')) setRowSelected(row, false);
+  updateExportButtons();
+});
 
 function renderResults() {
   const list = byId('commands');
@@ -323,7 +628,8 @@ function selectPane(pane, focus = false) {
   const tab = pane.tab;
   const changed = tab.activePane !== pane;
   tab.activePane = pane;
-  if (tab.workArea && (active !== tab || tab.workArea.current !== tab)) selectTab(tab, false);
+  const needsSelect = active !== tab || (tab.workArea ? tab.workArea.current !== tab : scratchCurrent !== tab);
+  if (needsSelect) selectTab(tab, false);
   if (active !== tab) return;
   refreshPaneControls(tab);
   if (changed) {
@@ -334,18 +640,26 @@ function selectPane(pane, focus = false) {
 }
 
 function selectTab(tab, focus = true) {
-  if (active && !active.workspacePanel && active !== tab) active.host.hidden = true;
+  if (tab && !tab.workArea) {
+    scratchChoosing = false;
+    if (scratchCurrent && scratchCurrent !== tab) scratchCurrent.host.hidden = true;
+    scratchCurrent = tab;
+  }
   active = tab ?? null;
-  byId('empty-terminal').hidden = dockTabs().length > 0;
+  byId('empty-terminal').hidden = !scratchChoosing && dockTabs().length > 0;
+  if (!dockTabs().length) renderScratchChooser();
   status(active?.activePane?.message ?? '');
   if (active) {
     if (active.workArea) {
       showWorkAreaTab(active);
       if (focus) focusWorkspacePanel(active.workArea.panel);
+    } else {
+      active.host.hidden = false;
+      if (focus) focusWorkspacePanel(terminalDock);
     }
-    active.host.hidden = false;
     refreshPaneControls(active);
     scheduleFit();
+    window.hermitTerminalRenderer?.syncVisibility?.();
     if (focus) active.activePane?.terminal.focus();
   }
   renderSidebar();
@@ -403,14 +717,30 @@ function recordCommand(pane, encodedCommand, outcome = {}) {
   } else {
     text = command + (text ? '\n' + text.trimEnd() : '');
   }
+  const maxRecordChars = 65536;
+  const clipRecord = value => value.length > maxRecordChars ? value.slice(0, maxRecordChars) + '\n… (64KB 초과로 잘림)' : value;
   const record = {
-    id: crypto.randomUUID(), text, output, label: label.slice(0, 180), selected: false,
+    id: crypto.randomUUID(), text: clipRecord(text), output: clipRecord(output), label: label.slice(0, 180), selected: false,
     sourceCwd: start.cwd, ok: outcome.ok, duration: outcome.duration, at: Date.now(), marker: start.marker
   };
   pane.records.push(record);
   decorateRecord(pane, record);
   if (pane.records.length > 50) disposeRecord(pane.records.shift());
   window.knowledgeSearch?.indexCommand?.(pane, record);
+  // N1: 셸 명령이 기준 시간(기본 30초) 이상 걸리고 창/탭을 보고 있지 않으면 알림을 보낸다(에이전트 TUI 제외).
+  if (!isAgentLauncher(pane.launcher) && pane.agentState !== 'started' && Number.isFinite(record.duration)) {
+    let pref = { enabled: true, thresholdSec: 30 };
+    try { pref = { ...pref, ...JSON.parse(localStorage.getItem('hermit-long-cmd-v1') ?? '{}') }; } catch {}
+    if (pref.enabled && record.duration >= (Number(pref.thresholdSec) || 30) * 1000) {
+      const notLooking = document.hidden || !document.hasFocus() || currentPane() !== pane;
+      if (notLooking) {
+        api.notify?.({
+          title: `${record.label.slice(0, 80)} · ${record.ok === false ? '실패' : '완료'} · ${formatDuration(record.duration)}`,
+          body: pane.promptDirectory || pane.cwd || ''
+        }).catch(() => {});
+      }
+    }
+  }
   if (currentPane() === pane) renderResults();
   return true;
 }
@@ -521,7 +851,39 @@ function terminalMessage(pane, message) {
 
 function paneTitle(launcher) {
   return { shell: 'PowerShell', codex: 'Codex', claude: 'Claude', agy: 'Antigravity', 'claude-login': 'Claude 로그인', pwsh: 'PowerShell 7', wsl: 'WSL',
-    gitbash: 'Git Bash', cmd: '명령 프롬프트', custom: '터미널' }[launcher] ?? launcher;
+    gitbash: 'Git Bash', cmd: 'cmd', custom: '터미널' }[launcher] ?? launcher;
+}
+
+function isShellLauncher(launcher) {
+  return ['shell', 'pwsh', 'wsl', 'gitbash', 'cmd', 'custom'].includes(launcher);
+}
+function isAgentLauncher(launcher) {
+  return ['claude', 'codex', 'agy'].includes(launcher);
+}
+function siblingTabNames(tab) {
+  const peers = tab.workArea ? [...tab.workArea.tabs] : dockTabs();
+  return peers.filter(other => other !== tab && other.name).map(other => other.task?.name ?? other.name);
+}
+function computeTabBaseName(tab, cwd, launcher) {
+  if (tab.customName) return tab.customName;
+  if (tab.task) return tab.task.name;
+  const profile = tab.profileId && window.hermitProfiles?.list().find(item => item.id === tab.profileId);
+  if (profile && !profile.builtIn) return profile.name;
+  if (tab.terminalTitle && isAgentLauncher(launcher)) return tab.terminalTitle;
+  if (isShellLauncher(launcher) && cwd) {
+    const folder = window.hermitTextUtils?.folderBaseName(cwd, cachedHomeDir);
+    if (folder) return folder;
+  }
+  return window.hermitTextUtils?.shortProfileName(profile, paneTitle(launcher)) || paneTitle(launcher);
+}
+function refreshTabTitle(tab, cwd, launcher) {
+  if (!tab || tab.task || tab.customName) return;
+  const base = computeTabBaseName(tab, cwd, launcher);
+  if (base === tab.baseName && tab.name) return;
+  tab.baseName = base;
+  tab.name = window.hermitTextUtils ? window.hermitTextUtils.uniqueTabTitle(base, siblingTabNames(tab)) : base;
+  if (tab.workArea) renderWorkArea(tab.workArea);
+  else renderSidebar();
 }
 
 // 상태 배지는 평소(연결됨)에는 숨기고, 연결 중·작업 중·입력 대기·종료처럼 알아야 할 때만 보인다.
@@ -576,7 +938,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
   const palette = getComputedStyle(document.documentElement);
   // 글꼴·색·커서·스크롤백은 터미널 설정을 따른다(window.hermitTerminalConfig). 탭의 프로필 스킴이 있으면 그것을 쓴다.
   const configured = window.hermitTerminalConfig?.options({ tab }) ?? {
-    scrollback: 20000, fontFamily: palette.getPropertyValue('--terminal-font').trim(), fontSize: 14, theme: terminalThemeFromCss()
+    scrollback: 10000, fontFamily: palette.getPropertyValue('--terminal-font').trim(), fontSize: 14, theme: terminalThemeFromCss()
   };
   const terminal = new Terminal({
     ...configured,
@@ -598,11 +960,19 @@ async function openPane(tab, cwd, launcher, executable, session) {
   window.hermitTerminalFeatures?.attach(pane);
 
   section.addEventListener('focusin', () => selectPane(pane));
+  terminal.onTitleChange(title => {
+    if (!isAgentLauncher(pane.launcher) || pane.tab.task || pane.tab.customName) return;
+    const clean = String(title ?? '').replace(/[\r\n\t]+/g, ' ').trim();
+    if (!clean || /^(?:Administrator:\s*)?(?:Windows\s+PowerShell|Select\s+|[A-Za-z]:\\)/i.test(clean)) return;
+    pane.tab.terminalTitle = clean.slice(0, 48);
+    refreshTabTitle(pane.tab, pane.cwd, pane.launcher);
+  });
   terminal.parser.registerOscHandler(777, data => {
     const [type, encodedCommand, succeeded, elapsed] = data.split(';');
     if (type === 'workbench-directory') {
       try { pane.promptDirectory = new TextDecoder().decode(Uint8Array.from(atob(encodedCommand), c => c.charCodeAt(0))); }
       catch { pane.promptDirectory = ''; }
+      if (pane.promptDirectory && isShellLauncher(pane.launcher)) refreshTabTitle(pane.tab, pane.promptDirectory, pane.launcher);
       return true;
     }
     if (type === 'workbench-agent') {
@@ -659,13 +1029,21 @@ async function openPane(tab, cwd, launcher, executable, session) {
 function openTab(group, cwd = group.path, launcher = 'shell', executable, session, area, activate = true, setup) {
   const host = document.createElement('div');
   host.className = 'terminal-tab';
-  const tab = { id: crypto.randomUUID(), name: paneTitle(launcher) + ' ' + (++group.count),
-    group, host, panes: [], activePane: null };
+  const tab = { id: crypto.randomUUID(), name: '', group, host, panes: [], activePane: null };
   group.tabs.push(tab);
   tabs.set(tab.id, tab);
   setup?.(tab);
+  if (!tab.task && !tab.customName) {
+    const base = computeTabBaseName(tab, cwd, launcher);
+    tab.baseName = base;
+    const peers = area ? [...area.tabs].filter(other => other !== tab && other.name).map(other => other.task?.name ?? other.name) : siblingTabNames(tab);
+    tab.name = window.hermitTextUtils ? window.hermitTextUtils.uniqueTabTitle(base, peers) : base;
+  }
   if (area) attachWorkAreaTab(tab, area, activate);
-  else byId('terminals').append(host);
+  else {
+    if (!activate) host.hidden = true;
+    byId('terminals').append(host);
+  }
   if (activate) selectTab(tab);
   return openPane(tab, cwd, launcher, executable, session);
 }
@@ -686,6 +1064,7 @@ function dockTabs() {
 }
 
 function dockPane() {
+  if (scratchCurrent && tabs.has(scratchCurrent.id) && !scratchCurrent.workArea) return scratchCurrent.activePane;
   return active && !active.workArea ? active.activePane : null;
 }
 
@@ -695,7 +1074,7 @@ function openWorkspace(path, launcher = 'shell', session, executable, area, acti
   let group = groups.get(key);
   if (!group) {
     const name = path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
-    group = { name, path, tabs: [], count: 0 };
+    group = { name, path, tabs: [] };
     groups.set(key, group);
   }
   return openTab(group, path, launcher, executable, session, area, activate, setup);
@@ -731,12 +1110,19 @@ async function closeTab(tab, { confirm = true } = {}) {
   })) return false;
   const area = tab.workArea;
   const wasActive = active === tab;
+  const wasScratchCurrent = scratchCurrent === tab;
   tab.panes.forEach(disposePane);
   removeTab(tab);
+  if (wasScratchCurrent) {
+    scratchCurrent = dockTabs().at(-1) ?? null;
+    if (scratchCurrent) scratchCurrent.host.hidden = false;
+  }
   if (wasActive) {
     const current = area?.current;
     if (current && !current.panes) { selectTab(null); activateWorkAreaTab(current); }
-    else selectTab(current ?? (area ? [...tabs.values()].reverse().find(item => item.workArea?.current === item) : dockTabs().at(-1)) ?? null);
+    else selectTab(current ?? (area ? [...tabs.values()].reverse().find(item => item.workArea?.current === item) : scratchCurrent) ?? null);
+  } else {
+    byId('empty-terminal').hidden = dockTabs().length > 0;
   }
   renderSidebar();
   return true;
@@ -757,6 +1143,7 @@ api.onData((id, data) => {
   pane.terminal.write(data);
   pane.lastOutputAt = Date.now();
   window.hermitPortBanner?.feed(pane, data);
+  if (pane.launcher === 'agy') window.hermitAgentUsage?.feedAgyOutput(pane, data);
 });
 api.onExit((id, code) => {
   const pane = panes.get(id);
@@ -832,9 +1219,8 @@ function openLaunchDialog(area = workAreaFor()) {
   byId('launch-dialog').showModal();
   checkLauncher();
 }
-// 스크래치의 +: 기본 프로필 셸. 오른쪽 단추는 도구·위치를 고르는 터미널 열기.
-byId('open-terminal').onclick = () => newDockTerminal().catch(report);
-byId('open-terminal').oncontextmenu = event => { event.preventDefault(); openLaunchDialog(); };
+// 스크래치의 +: 새 탭 선택 화면을 연다. 바로 셸이 필요하면 Ctrl+Shift+`.
+byId('open-terminal').onclick = () => openScratchChooser();
 byId('browse-cwd').onclick = async () => {
   try {
     const directory = await api.folder();
@@ -954,9 +1340,12 @@ function editInline(label, save) {
 
 function renameTab(tab, name) {
   if (!tabs.has(tab.id)) return;
+  tab.customName = name;
+  tab.baseName = name;
   tab.name = name;
   if (tab.workArea) renderWorkArea(tab.workArea);
   if (!tab.workArea) renderSidebar();
+  onWorkspaceLayoutChanged?.();
 }
 
 

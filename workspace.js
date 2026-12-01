@@ -115,10 +115,32 @@ function scheduleTrayState() {
   trayTimer = setTimeout(() => {
     trayTimer = 0;
     const states = tasks.map(task => runtimes.has(task.id) ? taskState(runtime(task)) : 'idle');
-    const value = { working: states.filter(state => state === 'working').length, waiting: states.filter(state => state === 'waiting').length };
+    const unread = tasks.filter(task => runtimes.has(task.id) && runtime(task).unreadDone).length;
+    const value = { working: states.filter(state => state === 'working').length, waiting: states.filter(state => state === 'waiting').length + unread };
     const key = JSON.stringify(value);
     if (key !== lastTray) { lastTray = key; api.setTrayState(value).catch(() => {}); }
   }, 300);
+}
+
+function markTaskSeen(task) {
+  if (!task || !runtimes.has(task.id)) return;
+  const state = runtime(task);
+  if (!state.unreadDone) return;
+  state.unreadDone = false;
+  clearTimeout(state.seenTimer);
+  state.seenTimer = 0;
+  updateTaskStatus(task);
+}
+
+function scheduleMarkTaskSeen(task) {
+  if (!task || !runtimes.has(task.id)) return;
+  const state = runtime(task);
+  if (!state.unreadDone || state.seenTimer) return;
+  state.seenTimer = setTimeout(() => {
+    state.seenTimer = 0;
+    const tab = sessionTabs.get(task.id);
+    if (!document.hidden && tab?.workArea?.current === tab) markTaskSeen(task);
+  }, 1000);
 }
 
 function updateTaskStatus(task) {
@@ -135,8 +157,13 @@ function updateTaskStatus(task) {
   }
   const tab = sessionTabs.get(task.id);
   if (tab?.workArea) renderWorkArea(tab.workArea);
-  const row = byId('task-list').querySelector('[data-task-row="' + CSS.escape(task.id) + '"] .state-glyph');
-  row?.replaceWith(stateGlyph(kind));
+  const taskRow = byId('task-list').querySelector('[data-task-row="' + CSS.escape(task.id) + '"]');
+  if (taskRow) {
+    taskRow.dataset.unread = String(!!state.unreadDone);
+    const glyph = taskRow.querySelector('.state-glyph');
+    glyph?.replaceWith(stateGlyph(kind));
+    if (state.lastDiffSummary) taskRow.title = (taskRow.title.split('\n')[0] || task.name) + '\n마지막 턴: ' + state.lastDiffSummary;
+  }
   window.scheduleAgentsBoard?.();
 }
 
@@ -198,6 +225,8 @@ function taskStatus(state) {
   return '';
 }
 
+const expandedDormantProjects = new Set();
+
 function tasksSidebar() {
   const list = byId('task-list');
   list.replaceChildren();
@@ -256,64 +285,114 @@ function tasksSidebar() {
     header.append(name, shell, add);
     header.oncontextmenu = event => { event.preventDefault(); showProjectMenu(key, folder, projectName.textContent, event.clientX, event.clientY); };
     group.append(header);
-    const closed = document.createElement('details');
-    closed.className = 'closed-project-tasks';
-    for (const task of matching) {
+
+    const openList = matching.filter(t => !closedTasks.has(t.id));
+    const dormantList = matching
+      .filter(t => closedTasks.has(t.id))
+      .sort((a, b) => (b.closedAt ?? b.activeAt ?? b.createdAt ?? 0) - (a.closedAt ?? a.activeAt ?? a.createdAt ?? 0));
+
+    const buildRow = (task, dormant) => {
+      const state = runtime(task);
       const item = button('', () => chooseTask(task));
       item.className = 'tab task-tab';
-      item.title = agentName(task) + ' · ' + (task.worktree ? task.worktree.branch + ' · ' : '') + task.cwd;
-      item.setAttribute('aria-current', String(task === selectedTask));
-      // Two-line card (Orca): agent, name and age on top; branch (or folder) and live state below.
+      item.title = dormant
+        ? task.name + ' 다시 열기 · ' + task.cwd
+        : agentName(task) + ' · ' + (task.worktree ? task.worktree.branch + ' · ' : '') + task.cwd + (state.lastDiffSummary ? '\n마지막 턴: ' + state.lastDiffSummary : '');
+      item.setAttribute('aria-current', String(!dormant && task === selectedTask));
+
       const title = document.createElement('span');
       title.className = 'task-tab-name';
       title.textContent = task.name;
       const age = document.createElement('span');
       age.className = 'task-tab-age';
-      age.textContent = timeAgo(task.activeAt ?? task.createdAt);
+      age.textContent = timeAgo(dormant ? (task.closedAt ?? task.activeAt ?? task.createdAt) : (task.activeAt ?? task.createdAt));
       const top = document.createElement('span');
       top.className = 'task-tab-line';
-      top.append(agentMark(task.provider), title, age);
-      const whereIcon = document.createElement('span');
-      setPanelIcon(whereIcon, task.worktree ? 'branch' : 'home');
-      const where = document.createElement('span');
-      where.className = 'task-tab-where';
-      // The project row already names the folder; a task without a worktree works in the main checkout.
-      where.textContent = task.worktree?.branch ?? '기본 체크아웃';
+      top.append(agentMark(task.provider), title);
+      if (!dormant) top.append(stateGlyph(taskState(state)));
+      top.append(age);
+      item.append(top);
+
+      // §4.2 + G3: worktree 브랜치·PR/CI·상태가 있을 때만 메타 줄을 그린다('기본 체크아웃' 제거).
+      const pr = state.pullRequest;
       const badge = document.createElement('span');
       badge.className = 'task-tab-status';
-      const meta = document.createElement('span');
-      meta.className = 'task-tab-meta';
-      meta.append(whereIcon, where, stateGlyph(taskState(runtime(task))), badge);
-      item.append(top, meta);
+      const hasMeta = !!(task.worktree || pr || (!dormant && taskStatus(state)));
+      if (hasMeta) {
+        const meta = document.createElement('span');
+        meta.className = 'task-tab-meta';
+        if (task.worktree) {
+          const whereIcon = document.createElement('span');
+          setPanelIcon(whereIcon, 'branch');
+          const where = document.createElement('span');
+          where.className = 'task-tab-where';
+          where.textContent = task.worktree.branch;
+          meta.append(whereIcon, where);
+        }
+        if (pr) {
+          const prEl = document.createElement('span');
+          prEl.className = 'task-pr-badge';
+          const ciGlyph = pr.ciState === 'fail' ? ' ✗' : pr.ciState === 'pass' ? ' ✓' : pr.ciState === 'pending' ? ' ◌' : '';
+          const rev = pr.reviewDecision === 'CHANGES_REQUESTED' ? ' 수정 요청' : pr.reviewDecision === 'APPROVED' ? ' 승인됨' : '';
+          prEl.textContent = '#' + pr.number + ciGlyph + rev;
+          if (pr.ciState === 'fail') prEl.dataset.severity = 'critical';
+          else if (pr.reviewDecision === 'CHANGES_REQUESTED') prEl.dataset.severity = 'warn';
+          prEl.title = pr.title || ('PR #' + pr.number);
+          meta.append(prEl);
+        }
+        if (!dormant) meta.append(badge);
+        item.append(meta);
+      }
       taskStatusLabels.set(task.id, badge);
-      updateTaskStatus(task);
+      if (!dormant) updateTaskStatus(task);
+
       const row = document.createElement('div');
       row.className = 'project-task-row';
       row.dataset.taskRow = task.id;
+      if (dormant) row.dataset.dormant = 'true';
+      if (state.unreadDone) row.dataset.unread = 'true';
       row.append(item);
-      if (closedTasks.has(task.id)) {
-        item.title = task.name + ' 다시 열기 · ' + task.cwd;
-        const remove = button('', () => forgetTask(task));
-        remove.className = 'icon-button task-close';
-        remove.title = remove.ariaLabel = task.name + ' 목록에서 지우기';
-        setPanelIcon(remove, 'close');
-        row.append(remove);
-        closed.append(row);
+      if (dormant) {
+        const actions = document.createElement('div');
+        actions.className = 'task-dormant-actions';
+        const reopen = button('', () => chooseTask(task));
+        reopen.className = 'icon-button';
+        reopen.title = reopen.ariaLabel = task.name + ' 다시 열기';
+        setPanelIcon(reopen, 'undo-2');
+        const more = button('', () => {
+          const rect = more.getBoundingClientRect();
+          showContextMenu([
+            ['다시 열기', () => chooseTask(task)],
+            ['아카이브', () => window.hermitTaskMeta?.toggleArchive(task.id)],
+            ['목록에서 지우기…', () => forgetTask(task)]
+          ], rect.right - 150, rect.bottom + 2, task.name);
+        });
+        more.className = 'icon-button';
+        more.title = more.ariaLabel = task.name + ' 더 보기';
+        setPanelIcon(more, 'more');
+        actions.append(reopen, more);
+        row.append(actions);
       } else {
         const close = button('', () => requestCloseTask(task));
         close.className = 'icon-button task-close';
         close.title = close.ariaLabel = task.name + ' 닫기';
         setPanelIcon(close, 'close');
         row.append(close);
-        group.append(row);
       }
-    }
-    if (closed.childElementCount) {
-      const summary = document.createElement('summary');
-      summary.textContent = `닫은 작업 (${closed.childElementCount})`;
-      closed.prepend(summary);
-      closed.open = !!query;
-      group.append(closed);
+      return row;
+    };
+
+    for (const task of openList) group.append(buildRow(task, false));
+    const showAllDormant = !!query || expandedDormantProjects.has(key);
+    const visibleDormant = showAllDormant ? dormantList : dormantList.slice(0, 3);
+    for (const task of visibleDormant) group.append(buildRow(task, true));
+    if (!showAllDormant && dormantList.length > 3) {
+      const moreLink = button(`이전 작업 ${dormantList.length - 3}개`, () => {
+        expandedDormantProjects.add(key);
+        tasksSidebar();
+      });
+      moreLink.className = 'dormant-more-link';
+      group.append(moreLink);
     }
     list.append(group);
   }
@@ -323,6 +402,8 @@ function tasksSidebar() {
     empty.textContent = '“' + query + '”와 맞는 프로젝트·작업이 없습니다.';
     list.append(empty);
   }
+  // P1: MutationObserver 대신 tasksSidebar 끝에서 1회만 장식한다.
+  window.decorateTaskList?.();
 }
 
 // 프로젝트 우클릭 메뉴: 목록에서 빼기는 여기로 옮겨 실수로 누르지 않게 했다.
@@ -502,12 +583,12 @@ function actionTask() {
 }
 
 // ── 터미널 에이전트(TUI) 상태: Claude hooks·Codex notify가 앱 파이프로 보낸 상태 ─────────
-const hookLabels = { working: '작업 중', waiting: '입력 대기', done: '완료' };
+const hookLabels = { working: '작업 중', waiting: '입력 대기', done: '완료', failed: '실패' };
 api.onAgentHook((paneId, hookState, event, session) => {
   const pane = panes.get(paneId);
   if (!pane) return;
   pane.hookState = hookState;
-  setPaneBadge(pane, launcherName(pane.launcher, true) + ' · ' + hookLabels[hookState], hookState === 'waiting' ? 'attention' : 'info');
+  setPaneBadge(pane, launcherName(pane.launcher, true) + ' · ' + (hookLabels[hookState] ?? hookState), hookState === 'waiting' ? 'attention' : hookState === 'failed' ? 'error' : 'info');
   const task = pane.tab.task;
   const label = (task?.name ?? pane.tab?.name ?? '터미널') + ' · ' + launcherName(pane.launcher);
   if (task) {
@@ -516,13 +597,33 @@ api.onAgentHook((paneId, hookState, event, session) => {
     task.activeAt = Date.now();
     persist();
     const state = runtime(task);
-    if (hookState === 'working') state.workingSince ??= Date.now();
-    else state.workingSince = undefined;
+    if (hookState === 'working') {
+      state.workingSince ??= Date.now();
+      state.unreadDone = false;
+    } else {
+      state.workingSince = undefined;
+    }
     state.tuiState = hookState;
+    // A2: 완료·실패 시 현재 보고 있지 않으면 확인 안 한 완료 표시.
+    if (hookState === 'done' || hookState === 'failed') {
+      const visible = !document.hidden && pane.tab.workArea?.current === pane.tab && focusedPanel === pane.tab.workArea?.panel;
+      if (!visible) state.unreadDone = true;
+    }
     updateTaskStatus(task);
   } else if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
-  if (hookState === 'done') {
-    notifyTask(task ?? { name: label }, '작업 완료', '에이전트가 답을 마쳤습니다.');
+  if (hookState === 'done' || hookState === 'failed') {
+    // A7: 턴 끝 변경 요약(git diff --shortstat 1회)을 알림·툴팁에 붙인다.
+    api.gitShortstat(pane.cwd).then(stat => {
+      const summary = stat?.summary || '';
+      if (task && summary) {
+        runtime(task).lastDiffSummary = summary;
+        updateTaskStatus(task);
+      }
+      const body = summary ? `${hookState === 'failed' ? '실패' : '완료'} · ${summary}` : (hookState === 'failed' ? '에이전트가 오류로 멈췄습니다.' : '에이전트가 답을 마쳤습니다.');
+      notifyTask(task ?? { name: label }, hookState === 'failed' ? '작업 실패' : '작업 완료', body);
+    }).catch(() => {
+      notifyTask(task ?? { name: label }, hookState === 'failed' ? '작업 실패' : '작업 완료', '에이전트가 답을 마쳤습니다.');
+    });
     if (terminalFolderKey(reviewCwd()) === terminalFolderKey(pane.cwd)) refreshGit(!chosenPatch?.selected.size);
   }
   if (hookState === 'waiting') notifyTask(task ?? { name: label }, '입력 대기', '에이전트가 승인이나 입력을 기다립니다.');
@@ -594,19 +695,46 @@ async function checkPullRequestFeedback(task, lookup = api.githubPrFeedback) {
   });
 }
 
+// G3: 저장소당 gh pr list 1회로 열린 PR·CI·리뷰 상태를 모으고, headRefOid나 CI가 바뀐 작업만 상세 피드백을 조회한다.
 async function watchPullRequests() {
   if (document.hidden || prWatchRunning || !appPreferences.watchPullRequests) return;
   prWatchRunning = true;
   try {
-    const requests = new Map();
-    function lookup(cwd) {
+    const repoCache = new Map();
+    const feedbackCache = new Map();
+    const getRepoPrs = cwd => {
+      const rootKey = terminalFolderKey(projectDirectory(cwd));
+      if (!repoCache.has(rootKey)) repoCache.set(rootKey, api.gitRepoPrs(cwd).catch(() => ({ repository: null, pulls: [] })));
+      return repoCache.get(rootKey);
+    };
+    const lookupFeedback = cwd => {
       const key = terminalFolderKey(cwd);
-      if (!requests.has(key)) requests.set(key, api.githubPrFeedback(cwd));
-      return requests.get(key);
-    }
+      if (!feedbackCache.has(key)) feedbackCache.set(key, api.githubPrFeedback(cwd));
+      return feedbackCache.get(key);
+    };
     for (const task of tasks.filter(item => openTasks.has(item.id) && item.cwd)) {
       if (document.hidden || !appPreferences.watchPullRequests) break;
-      await checkPullRequestFeedback(task, lookup);
+      const state = runtime(task);
+      const repoData = await getRepoPrs(task.cwd);
+      const branch = task.worktree?.branch;
+      const matched = branch ? (repoData?.pulls ?? []).find(pr => pr.headRefName === branch) : null;
+      if (matched) {
+        const prevSig = state.prSig;
+        const nextSig = `${matched.number}:${matched.headRefOid}:${matched.ciState}:${matched.reviewDecision}`;
+        state.pullRequest = {
+          number: matched.number, title: matched.title, repository: repoData.repository,
+          ciState: matched.ciState, reviewDecision: matched.reviewDecision, isDraft: matched.isDraft, url: matched.url
+        };
+        state.prSig = nextSig;
+        updateTaskStatus(task);
+        if (prevSig !== nextSig) await checkPullRequestFeedback(task, lookupFeedback);
+      } else if (!branch) {
+        await checkPullRequestFeedback(task, lookupFeedback);
+      } else if (state.pullRequest) {
+        state.pullRequest = null;
+        state.prSig = '';
+        updateTaskStatus(task);
+      }
     }
   } finally { prWatchRunning = false; }
 }
@@ -1002,9 +1130,9 @@ function describeWorkTab(tab) {
   if (tab.task) return { type: 'session', id: tab.task.id };
   if (tab.panes) {
     const pane = tab.activePane;
-    return pane && pane.launcher !== 'claude-login' ? { type: 'shell', cwd: pane.promptDirectory || pane.cwd, launcher: pane.launcher, profileId: tab.profileId, name: tab.name } : null;
+    return pane && pane.launcher !== 'claude-login' ? { type: 'shell', cwd: pane.promptDirectory || pane.cwd, launcher: pane.launcher, profileId: tab.profileId, ...(tab.customName ? { customName: tab.customName } : {}) } : null;
   }
-  if (tab.icon === 'note') return { type: 'note', id: tab.id, view: tab.host.dataset.view };
+  if (tab.icon === 'note') return { type: 'note', id: tab.id, file: tab.file, ...(tab.file ? {} : { name: tab.name, text: tab.text }), view: tab.host.dataset.view };
   if (tab.icon === 'web') return { type: 'preview', cwd: tab.cwd, address: tab.previewAddress };
   if (tab.agentsBoard) return { type: 'agents' };
   if (tab.sourceFile) return { type: 'source', root: tab.sourceFile.root, path: tab.sourceFile.path, line: tab.sourceLine };
@@ -1202,6 +1330,8 @@ async function closeWorkTab(task, { confirm = true } = {}) {
   state.tuiState = undefined;
   openTasks.delete(task.id);
   closedTasks.add(task.id);
+  task.closedAt = Date.now();
+  persist();
   saveOpenTasks();
   if (localStorage.getItem('agent-last-task') === task.id) localStorage.removeItem('agent-last-task');
   if (selectedTask === task) selectedTask = actionTask();
@@ -1246,7 +1376,12 @@ byId('expand-terminal').onclick = () => {
   if (!tab) { newShellTab().catch(report); return; }
   const area = workAreaFor();
   attachWorkAreaTab(tab, area);
+  if (!tab.customName && !tab.task && tab.baseName && window.hermitTextUtils) {
+    tab.name = window.hermitTextUtils.uniqueTabTitle(tab.baseName, siblingTabNames(tab));
+    renderWorkArea(area);
+  }
   activateWorkAreaTab(tab);
+  byId('empty-terminal').hidden = dockTabs().length > 0;
   renderSidebar();
 };
 byId('minimize-terminal').onclick = () => setDrawer(false);
@@ -1318,6 +1453,7 @@ function openNewTabMenu(trigger, panel = focusedPanel) {
 tabMenu.addEventListener('toggle', () => tabMenuTrigger?.setAttribute('aria-expanded', String(tabMenu.matches(':popover-open'))));
 async function newDockTerminal(folder) {
   // The floating terminal is task-independent, so new shells start in the home folder (Orca's default).
+  scratchChoosing = false;
   const cwd = folder ?? await api.home();
   setDrawer(true);
   return openProfileTerminal(cwd, undefined, null);
@@ -1344,11 +1480,9 @@ async function openProfileTerminal(cwd, profileId, area, activate = true) {
   const launcher = profile?.launcher ?? 'shell';
   const executable = profile ? window.hermitProfiles.launchExecutable(profile)
     : ['codex', 'claude', 'agy'].includes(launcher) ? localStorage.getItem('agent-exe-' + launcher) || undefined : undefined;
-  const count = [...tabs.values()].filter(tab => tab.profileId && tab.profileId === profile?.id).length;
   return openWorkspace(profile?.cwd || cwd, launcher, undefined, executable, area ?? null, activate, tab => {
     if (!profile) return;
     tab.profileId = profile.id;
-    tab.name = profile.name + (count ? ' ' + (count + 1) : '');
   });
 }
 
@@ -1367,9 +1501,10 @@ function showPlanner() {
   else return newTask();
 }
 // Orca's floating-terminal empty state: the quick actions that used to live in the corner popover.
-byId('floating-new-note').onclick = () => Promise.resolve().then(() => newNote()).catch(report);
-byId('floating-open-note').onclick = () => Promise.resolve().then(() => showMarkdownNotes()).catch(report);
-byId('floating-preview').onclick = () => Promise.resolve().then(() => openPreviewPanel()).catch(report);
+byId('floating-new-note').onclick = () => { closeScratchChooser(false); Promise.resolve().then(() => newNote()).catch(report); };
+byId('floating-open-note').onclick = () => { closeScratchChooser(false); Promise.resolve().then(() => showMarkdownNotes()).catch(report); };
+byId('floating-preview').onclick = () => { closeScratchChooser(false); Promise.resolve().then(() => openPreviewPanel()).catch(report); };
+renderScratchChooser();
 for (const [id, action, keywords] of [
   ['menu-shell', () => newShellTab(undefined, menuArea()), 'powershell terminal shell 셸 터미널'],
   ['menu-planner', showPlanner, 'markdown note planner 플래너'],
@@ -1846,14 +1981,18 @@ setInterval(() => {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshGit(); });
 onWorkspacePanelFocus = () => {
   const task = focusedPanel.workArea?.current?.task;
-  if (task && task !== selectedTask) {
-    selectTaskFocus(task);
-    tasksSidebar();
+  if (task) {
+    scheduleMarkTaskSeen(task);
+    if (task !== selectedTask) {
+      selectTaskFocus(task);
+      tasksSidebar();
+    }
   }
   renderPlanner();
   if (reviewCwd() !== gitReviewCwd) resetGit();
   updateExportButtons();
   window.filesRootMaybeChanged?.();
+  window.hermitGitStatusbar?.refresh();
 };
 
 // ── 빈 패널의 시작 화면: 터미널 퍼스트 빠른 실행 + 최근 작업 + (첫 실행이거나 문제가 있으면) 환경 점검 ──────────
@@ -1970,116 +2109,7 @@ function renderWelcome(area, { refresh = false, checklist = false } = {}) {
 }
 window.renderWelcome = renderWelcome;
 
-function resetTime(seconds) {
-  if (!Number.isFinite(seconds) || seconds <= 0) return '';
-  const time = new Date(seconds * 1000);
-  if (Number.isNaN(time.getTime())) return '';
-  return ' · ' + time.toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' 초기화';
-}
-
-// ── 하단 상태바 사용량 ─────────────────────────────────────────────────
-// Codex: app-server의 남은 한도(5시간·7일). Claude Code: CLI가 남긴 대화 기록(JSONL)을 모은 오늘의 토큰·예상 비용.
-// state: undefined = data arrived, 'missing' = Codex CLI not found, 'failed' = query error.
-let codexLimitDetail = 'Codex 한도를 조회하면 표시됩니다.';
-let claudeUsage = null;
-
-function showCodexUsage(data, state) {
-  const bucket = data?.rateLimitsByLimitId?.codex ?? data?.rateLimits;
-  const windows = [bucket?.primary, bucket?.secondary].filter(window => Number.isFinite(window?.usedPercent));
-  const labels = windows.map(window => {
-    const hours = window.windowDurationMins / 60;
-    return (hours === 168 ? '7일 ' : Number.isFinite(hours) ? hours + '시간 ' : '') +
-      Math.round(window.usedPercent) + '% 사용' + resetTime(window.resetsAt);
-  });
-  const output = byId('codex-usage');
-  // Orca's status bar: what is left in each window and how long until it resets.
-  output.textContent = windows.length ? windows.map(entry => remainingLabel(entry.usedPercent, entry.resetsAt)).join(' · ')
-    : state === 'missing' ? 'CLI 없음' : state === 'failed' ? '조회 실패' : '한도 정보 없음';
-  output.title = windows.length ? 'Codex 남은 한도 · ' + labels.join(' / ') : state === 'missing' ? 'Codex CLI를 찾지 못했습니다.'
-    : state === 'failed' ? 'Codex 한도를 조회하지 못했습니다. 새로고침으로 다시 시도하세요.' : 'Codex가 한도 정보를 보내지 않았습니다.';
-  updateUsageMeter('codex-meter', windows[0]?.usedPercent);
-  codexLimitDetail = output.title + (windows.length ? '\n갱신 ' + new Date().toLocaleString('ko-KR') : '');
-  byId('codex-usage-detail').textContent = codexLimitDetail;
-}
-
-function untilReset(seconds) {
-  if (!Number.isFinite(seconds)) return '';
-  const minutes = Math.max(0, Math.round((seconds * 1000 - Date.now()) / 60000));
-  if (minutes >= 1440) return Math.floor(minutes / 1440) + 'd ' + Math.floor(minutes % 1440 / 60) + 'h';
-  if (minutes >= 60) return Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm';
-  return minutes + 'm';
-}
-
-function remainingLabel(usedPercent, resetsAt) {
-  return [Math.max(0, Math.round(100 - usedPercent)) + '%', untilReset(resetsAt)].filter(Boolean).join(' ');
-}
-
-// The meter shows what is left (full = plenty), like Orca.
-function updateUsageMeter(id, usedPercent) {
-  const meter = byId(id);
-  meter.hidden = !Number.isFinite(usedPercent);
-  if (!meter.hidden) meter.value = Math.min(100, Math.max(0, 100 - usedPercent));
-}
-
-async function refreshCodexUsage() {
-  const button = byId('refresh-codex-usage');
-  if (button.disabled) return;
-  button.disabled = true;
-  try {
-    const data = await api.codexUsage();
-    showCodexUsage(data, data === null ? 'missing' : undefined);
-  } catch { showCodexUsage(null, 'failed'); }
-  finally { button.disabled = false; }
-}
-
-function compactTokens(value) {
-  if (value >= 1e6) return (value / 1e6).toFixed(value >= 1e7 ? 0 : 1) + 'M';
-  if (value >= 1e3) return Math.round(value / 1e3) + 'k';
-  return String(value);
-}
-const won = value => '$' + value.toFixed(value >= 100 ? 0 : 2);
-
-function claudeUsageLine(label, totals) {
-  return label + ' · 요청 ' + totals.requests.toLocaleString('ko-KR') + '회 · 새 토큰 ' + totals.tokens.toLocaleString('ko-KR') +
-    ' · 캐시 읽기 ' + totals.cacheReadTokens.toLocaleString('ko-KR') + ' · 예상 ' + won(totals.costUsd);
-}
-
-function renderClaudeUsage() {
-  const output = byId('claude-usage');
-  if (!claudeUsage) { output.textContent = '–'; output.title = 'Claude Code 사용 기록을 읽는 중입니다.'; return; }
-  const today = claudeUsage.today;
-  output.textContent = today.requests ? compactTokens(today.tokens) + ' · ' + won(today.costUsd) : '오늘 0';
-  output.title = 'Claude Code 오늘 사용량(이 PC의 CLI 기록 기준, 예상 비용은 공개 단가로 어림)\n' + claudeUsageLine('오늘', today);
-  byId('claude-usage-detail').textContent = [
-    claudeUsageLine('오늘', claudeUsage.today), claudeUsageLine('최근 5시간', claudeUsage.last5h),
-    claudeUsageLine('최근 7일', claudeUsage.last7d), claudeUsageLine('최근 30일', claudeUsage.last30d),
-    claudeUsage.latestAt ? '마지막 응답 ' + new Date(claudeUsage.latestAt).toLocaleString('ko-KR') : '최근 30일 기록이 없습니다.'
-  ].join('\n');
-}
-
-let claudeScanTimer = 0;
-async function refreshClaudeUsage() {
-  try { claudeUsage = await api.claudeUsageScan(); }
-  catch { claudeUsage = null; }
-  renderClaudeUsage();
-
-}
-// Claude 턴이 끝나면(hook) 잠시 뒤 다시 모은다. 그 밖에는 5분마다.
-document.addEventListener('hermit-agent-hook', event => {
-  if (event.detail.pane.launcher !== 'claude' || event.detail.state !== 'done') return;
-  clearTimeout(claudeScanTimer);
-  claudeScanTimer = setTimeout(refreshClaudeUsage, 1500);
-});
-setTimeout(refreshClaudeUsage, 4000);
-setInterval(() => { if (!document.hidden) refreshClaudeUsage(); }, 5 * 60 * 1000);
-
-byId('open-agent-usage').onclick = () => { refreshClaudeUsage(); byId('agent-usage-dialog').showModal(); };
-for (const trigger of document.querySelectorAll('#agent-usage .usage-segment')) trigger.onclick = byId('open-agent-usage').onclick;
-byId('refresh-usage-detail').onclick = refreshCodexUsage;
-byId('codex-usage-detail').textContent = codexLimitDetail;
-byId('claude-usage-detail').textContent = 'Claude Code 사용 기록을 읽는 중입니다.';
-byId('refresh-codex-usage').onclick = refreshCodexUsage;
-setPanelIcon(byId('refresh-codex-usage'), 'refresh');
+// 하단 상태바 사용량은 renderer/views/agent-usage.mjs에서 맡는다.
 setPanelIcon(byId('sleep-icon'), 'power');
 setPanelIcon(byId('resource-icon'), 'resource');
 
@@ -2107,11 +2137,6 @@ for (const option of byId('sleep-menu').querySelectorAll('[data-sleep]')) {
 }
 const sleepPreference = localStorage.getItem('workbench-sleep-mode');
 setSleepMode(['always', 'terminal'].includes(sleepPreference) ? sleepPreference : 'off').catch(report);
-
-// Codex 남은 한도: 시작하고 잠시 뒤 한 번, 그 뒤로 창이 보일 때 15분마다 조회한다. 갱신 알림도 받는다.
-api.onCodexRateLimits(params => showCodexUsage(params));
-setTimeout(() => { if (!document.hidden) refreshCodexUsage(); }, 15000);
-setInterval(() => { if (!document.hidden) refreshCodexUsage(); }, 15 * 60 * 1000);
 
 tasksSidebar();
 document.addEventListener('DOMContentLoaded', () => restoreWorkbenchLayout().catch(report).finally(() => {

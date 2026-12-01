@@ -54,64 +54,95 @@ function syncTagOptions() {
   else activeTag = '';
 }
 
-let observer = null;
+const autoArchiveDaysKey = 'hermit-auto-archive-days-v1';
+function getAutoArchiveDays() {
+  const raw = localStorage.getItem(autoArchiveDaysKey);
+  if (raw === null) return 7;
+  const n = Number(raw);
+  return [0, 3, 7, 14, 30].includes(n) ? n : 7;
+}
+function setAutoArchiveDays(days) {
+  const value = [0, 3, 7, 14, 30].includes(Number(days)) ? Number(days) : 7;
+  localStorage.setItem(autoArchiveDaysKey, String(value));
+  autoArchiveOldClosedTasks();
+}
 
+function autoArchiveOldClosedTasks(now = Date.now()) {
+  const days = getAutoArchiveDays();
+  if (!days || typeof tasks === 'undefined' || typeof closedTasks === 'undefined') return 0;
+  const cutoff = days * 24 * 60 * 60 * 1000;
+  let changed = 0;
+  for (const task of tasks) {
+    if (!closedTasks.has(task.id)) continue;
+    const entry = getTaskMeta(meta, task.id);
+    if (entry.pinned || entry.archived) continue;
+    const closedAt = task.closedAt ?? task.activeAt ?? task.createdAt ?? 0;
+    if (closedAt > 0 && now - closedAt >= cutoff) {
+      meta = toggleArchive(meta, task.id);
+      changed++;
+    }
+  }
+  if (changed) persistMeta();
+  return changed;
+}
+
+// P1: MutationObserver를 없애고 tasksSidebar() 끝에서 window.decorateTaskList()로 1회 호출한다.
 function decorateTaskList() {
   if (!taskList) return;
-  observer?.disconnect();
-  try {
-    const rows = [...taskList.querySelectorAll('[data-task-row]')];
-    for (const row of rows) {
-      const id = row.dataset.taskRow;
-      const entry = getTaskMeta(meta, id);
-      row.dataset.pinned = String(entry.pinned);
-      row.dataset.archived = String(entry.archived);
-      row.hidden = !matchesFilter(entry, { view: activeView, tag: activeTag });
-      let badgeHost = row.querySelector('.task-meta-badges');
-      if (entry.pinned || entry.tags.length) {
-        if (!badgeHost) {
-          badgeHost = document.createElement('span');
-          badgeHost.className = 'task-meta-badges';
-          row.append(badgeHost);
-        }
-        badgeHost.replaceChildren();
-        if (entry.pinned) {
-          const pin = document.createElement('span');
-          pin.className = 'task-pin-mark';
-          setPanelIcon(pin, 'pin');
-          pin.title = '고정된 작업';
-          badgeHost.append(pin);
-        }
-        for (const tag of entry.tags.slice(0, 3)) {
-          const chip = document.createElement('span');
-          chip.className = 'task-tag-chip';
-          chip.textContent = '#' + tag;
-          badgeHost.append(chip);
-        }
-      } else if (badgeHost) {
-        badgeHost.remove();
+  const rows = [...taskList.querySelectorAll('[data-task-row]')];
+  for (const row of rows) {
+    const id = row.dataset.taskRow;
+    const entry = getTaskMeta(meta, id);
+    row.dataset.pinned = String(entry.pinned);
+    row.dataset.archived = String(entry.archived);
+    row.hidden = !matchesFilter(entry, { view: activeView, tag: activeTag });
+    let badgeHost = row.querySelector('.task-meta-badges');
+    if (entry.pinned || entry.tags.length) {
+      if (!badgeHost) {
+        badgeHost = document.createElement('span');
+        badgeHost.className = 'task-meta-badges';
+        row.append(badgeHost);
       }
+      badgeHost.replaceChildren();
+      if (entry.pinned) {
+        const pin = document.createElement('span');
+        pin.className = 'task-pin-mark';
+        setPanelIcon(pin, 'pin');
+        pin.title = '고정된 작업';
+        badgeHost.append(pin);
+      }
+      for (const tag of entry.tags.slice(0, 3)) {
+        const chip = document.createElement('span');
+        chip.className = 'task-tag-chip';
+        chip.textContent = '#' + tag;
+        badgeHost.append(chip);
+      }
+    } else if (badgeHost) {
+      badgeHost.remove();
     }
-    // 고정한 작업을 같은 묶음(프로젝트·닫은 작업) 안에서 맨 위로 올린다. 순서가 이미 맞으면 건드리지 않는다.
-    for (const parent of new Set(rows.map(row => row.parentElement))) {
-      const own = [...parent.children].filter(el => el.dataset.taskRow);
-      const sorted = [...own.filter(r => r.dataset.pinned === 'true'), ...own.filter(r => r.dataset.pinned !== 'true')];
-      if (sorted.every((row, i) => row === own[i])) continue;
-      const anchor = own.at(-1).nextSibling;
-      for (const row of sorted) parent.insertBefore(row, anchor);
-    }
-  } finally {
-    observer?.observe(taskList, { childList: true, subtree: true });
+  }
+  // 고정한 작업을 같은 묶음 안에서 맨 위로 올린다(열린 작업 / 휴면 작업 순서는 유지).
+  for (const parent of new Set(rows.map(row => row.parentElement))) {
+    const own = [...parent.children].filter(el => el.dataset.taskRow);
+    const openRows = own.filter(r => r.dataset.dormant !== 'true');
+    const dormantRows = own.filter(r => r.dataset.dormant === 'true');
+    const sorted = [
+      ...openRows.filter(r => r.dataset.pinned === 'true'),
+      ...openRows.filter(r => r.dataset.pinned !== 'true'),
+      ...dormantRows.filter(r => r.dataset.pinned === 'true'),
+      ...dormantRows.filter(r => r.dataset.pinned !== 'true')
+    ];
+    if (sorted.every((row, i) => row === own[i])) continue;
+    const anchor = own.at(-1).nextSibling;
+    for (const row of sorted) parent.insertBefore(row, anchor);
   }
 }
 
-// tasksSidebar()가 DOM을 다시 그릴 때마다 메타 장식을 유지한다.
-if (taskList) {
-  observer = new MutationObserver(() => decorateTaskList());
-  observer.observe(taskList, { childList: true, subtree: true });
-}
+window.decorateTaskList = decorateTaskList;
 syncTagOptions();
+autoArchiveOldClosedTasks();
 decorateTaskList();
+setInterval(() => autoArchiveOldClosedTasks(), 24 * 60 * 60 * 1000);
 
 // ── 작업 카드 우클릭 메뉴(공용 메뉴 showContextMenu는 panels.js) ─────────────────
 function editTagsDialog(taskId) {
@@ -219,5 +250,8 @@ window.hermitTaskMeta = {
     for (const [k, el] of Object.entries(viewButtons)) el.setAttribute('aria-pressed', String(k === view));
     decorateTaskList();
   },
+  getAutoArchiveDays,
+  setAutoArchiveDays,
+  autoArchiveOldClosedTasks,
   cleanupMergedWorktrees
 };

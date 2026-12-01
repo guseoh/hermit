@@ -2,9 +2,9 @@
 // 설정은 hermit-statusbar-v1({ hidden: [id…] })에 저장하고, 상태바 오른쪽 단추 메뉴와 설정 > 단축키 & 상태바에서 바꾼다.
 export const storageKey = 'hermit-statusbar-v1';
 export const widgets = [
-  { id: 'claude', label: 'Claude Code 사용량' },
-  { id: 'codex', label: 'Codex 남은 한도' },
-  { id: 'usage-actions', label: '사용량 새로고침·상세 단추' },
+  { id: 'claude', label: 'Claude 한도' },
+  { id: 'codex', label: 'Codex 한도' },
+  { id: 'agy', label: 'Antigravity 상태' },
   { id: 'sleep', label: '절전 방지' },
   { id: 'resource', label: '리소스' }
 ];
@@ -21,9 +21,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   function apply() {
     for (const node of document.querySelectorAll('[data-statusbar-widget]')) node.hidden = hidden.includes(node.dataset.statusbarWidget);
-    // 사용량 위젯이 모두 꺼지면 '사용량' 머리글도 숨긴다.
-    const caption = document.querySelector('#agent-usage .usage-caption');
-    if (caption) caption.hidden = ['claude', 'codex'].every(id => hidden.includes(id));
   }
 
   function setVisible(id, visible) {

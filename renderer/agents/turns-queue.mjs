@@ -1,0 +1,205 @@
+// 에이전트 2차 기능: 턴 체크포인트·되돌리기(A3), 후속 요청 대기열 "끝나면 보내기"(A4), 다른 에이전트 검토 맡기기(A6).
+export const queueStorageKey = 'hermit-agent-queue-v1';
+
+export function loadQueueStore(storage) {
+  try {
+    const raw = JSON.parse(storage?.getItem(queueStorageKey) ?? '{}');
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    return Object.fromEntries(
+      Object.entries(raw)
+        .filter(([, list]) => Array.isArray(list))
+        .map(([id, list]) => [id, list.filter(x => typeof x === 'string' && x.trim()).slice(0, 20)])
+        .filter(([, list]) => list.length > 0)
+    );
+  } catch { return {}; }
+}
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  const api = window.workbench;
+  let queues = loadQueueStore(localStorage);
+  const turnsByTask = new Map(); // taskId -> [{ ref, at, label, summary }]
+
+  function saveQueues() {
+    localStorage.setItem(queueStorageKey, JSON.stringify(queues));
+  }
+
+  function getQueue(taskId) {
+    return queues[taskId] ?? [];
+  }
+
+  function enqueuePrompt(taskId, prompt) {
+    const text = String(prompt ?? '').trim();
+    if (!taskId || !text) return;
+    queues[taskId] = [...getQueue(taskId), text].slice(0, 20);
+    saveQueues();
+  }
+
+  function dequeuePrompt(taskId) {
+    const list = getQueue(taskId);
+    if (!list.length) return null;
+    const [head, ...rest] = list;
+    if (rest.length) queues[taskId] = rest;
+    else delete queues[taskId];
+    saveQueues();
+    return head;
+  }
+
+  // A3: 작업 시작(working) 훅 시 자동으로 작업 폴더 스냅숏 생성(최근 20턴 보관).
+  async function recordTurnCheckpoint(task) {
+    if (!task?.id || !task?.cwd) return;
+    try {
+      const snap = await api.checkpointCreate(task.cwd, task.id, '턴 시작');
+      if (!snap?.ref) return;
+      const list = turnsByTask.get(task.id) ?? [];
+      list.push({ ref: snap.ref, at: Date.now(), label: `턴 ${list.length + 1}` });
+      if (list.length > 20) list.shift();
+      turnsByTask.set(task.id, list);
+    } catch {}
+  }
+
+  document.addEventListener('hermit-agent-hook', event => {
+    const { pane, state, task } = event.detail ?? {};
+    if (!task) return;
+    if (state === 'working') {
+      recordTurnCheckpoint(task);
+      return;
+    }
+    if (state === 'done') {
+      // A4: 대기열에 후속 요청이 있으면 1개씩 붙여넣고 Enter 전송(원칙 4의 유일한 명시적 예외).
+      const nextPrompt = dequeuePrompt(task.id);
+      if (nextPrompt && pane?.running && !pane.exited) {
+        setTimeout(() => {
+          window.ptyBridge?.pasteToActiveTerminal(nextPrompt, { pane, label: '대기열 후속 요청', submit: true, focus: false });
+        }, 400);
+      }
+      return;
+    }
+    if ((state === 'waiting' || state === 'failed') && getQueue(task.id).length) {
+      window.toast?.(`${task.name} · 에이전트가 ${state === 'waiting' ? '입력 대기' : '실패'} 상태라 대기열(${getQueue(task.id).length}개)을 일시 정지했습니다.`, { kind: 'warn', timeout: 6000 });
+    }
+  });
+
+  function showTurnHistory(task = window.actionTask?.()) {
+    if (!task) { window.status?.('작업 세션을 먼저 선택하세요.'); return; }
+    const content = window.toolDialog?.('턴 기록 · ' + task.name);
+    if (!content) return;
+    const list = [...(turnsByTask.get(task.id) ?? [])].reverse();
+    if (!list.length) {
+      const p = document.createElement('p');
+      p.className = 'tool-muted';
+      p.textContent = '기록된 턴 체크포인트가 아직 없습니다. 에이전트가 턴을 시작할 때 자동으로 스냅숏을 남깁니다.';
+      content.append(p);
+      return;
+    }
+    for (const entry of list) {
+      const row = document.createElement('div');
+      row.className = 'tool-row tool-list-row';
+      const info = document.createElement('span');
+      info.textContent = `${entry.label} · ${new Date(entry.at).toLocaleTimeString('ko-KR')}`;
+      const revert = document.createElement('button');
+      revert.type = 'button';
+      revert.textContent = '이 턴 전으로';
+      revert.onclick = async () => {
+        const ok = await window.confirmAction?.({
+          title: `${entry.label} 이전 상태로 되돌릴까요?`,
+          target: task.cwd,
+          result: '이 턴 이후 수정·추가된 파일이 이전 스냅숏으로 복원됩니다(복원 전 상태도 백업됩니다).',
+          confirmLabel: '되돌리기',
+          danger: true
+        });
+        if (!ok) return;
+        try {
+          await api.checkpointRestore(task.cwd, task.id, entry.ref);
+          window.toolsDialog?.close();
+          window.refreshGit?.(true);
+          window.toast?.(`${entry.label} 이전 상태로 복원했습니다.`, { kind: 'info', timeout: 4000 });
+        } catch (error) { window.report?.(error); }
+      };
+      row.append(info, revert);
+      content.append(row);
+    }
+  }
+
+  function showQueueDialog(task = window.actionTask?.()) {
+    if (!task) { window.status?.('작업 세션을 먼저 선택하세요.'); return; }
+    const content = window.toolDialog?.('끝나면 보내기 (대기열) · ' + task.name);
+    if (!content) return;
+    const note = document.createElement('p');
+    note.className = 'tool-muted';
+    note.textContent = '에이전트가 현재 턴을 완료하면 아래 요청을 순서대로 하나씩 자동 전송합니다. 입력 대기·실패 시 멈춥니다.';
+    const form = document.createElement('form');
+    form.className = 'tool-form';
+    const textarea = document.createElement('textarea');
+    textarea.rows = 3;
+    textarea.placeholder = '다음에 보낼 요청을 입력하세요…';
+    const addBtn = document.createElement('button');
+    addBtn.type = 'submit';
+    addBtn.className = 'primary';
+    addBtn.textContent = '대기열에 추가';
+    form.append(textarea, addBtn);
+    form.onsubmit = event => {
+      event.preventDefault();
+      if (!textarea.value.trim()) return;
+      enqueuePrompt(task.id, textarea.value.trim());
+      showQueueDialog(task);
+    };
+    content.append(note, form);
+    const list = getQueue(task.id);
+    list.forEach((item, index) => {
+      const row = document.createElement('div');
+      row.className = 'tool-row tool-list-row';
+      const span = document.createElement('span');
+      span.textContent = `${index + 1}. ${item.slice(0, 120)}`;
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'ghost';
+      del.textContent = '취소';
+      del.onclick = () => {
+        queues[task.id] = getQueue(task.id).filter((_, i) => i !== index);
+        if (!queues[task.id].length) delete queues[task.id];
+        saveQueues();
+        showQueueDialog(task);
+      };
+      row.append(span, del);
+      content.append(row);
+    });
+    textarea.focus();
+  }
+
+  // A6: 다른 에이전트에게 검토 맡기기 — 같은 worktree에서 새 에이전트 탭을 열고 리뷰 프롬프트를 붙여 둔다(Enter 금지).
+  function showCrossReviewDialog(task = window.actionTask?.()) {
+    if (!task) { window.status?.('검토할 작업 세션을 먼저 선택하세요.'); return; }
+    const content = window.toolDialog?.('다른 에이전트에게 검토 맡기기 · ' + task.name);
+    if (!content) return;
+    const base = task.worktree?.base || 'main';
+    const prompt = `이 브랜치의 변경(git diff origin/${base}...HEAD)을 리뷰해 주세요. 코드는 고치지 말고 정확성 문제·누락된 경계 조건·테스트 공백을 심각한 순서로 파일:줄과 함께 정리해 주세요.`;
+    const info = document.createElement('p');
+    info.className = 'tool-muted';
+    info.textContent = `같은 폴더(${task.cwd})에서 선택한 에이전트를 열고 리뷰 요청을 붙여 넣습니다(Enter는 직접 누릅니다).`;
+    const actions = document.createElement('div');
+    actions.className = 'tool-actions';
+    for (const [provider, label] of [['claude', 'Claude'], ['codex', 'Codex'], ['agy', 'Antigravity']]) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = label + '로 검토';
+      btn.onclick = async () => {
+        window.toolsDialog?.close();
+        try {
+          const pane = await window.openWorkspace?.(task.cwd, provider, undefined, localStorage.getItem('agent-exe-' + provider) || undefined, window.workAreaFor?.());
+          if (pane) setTimeout(() => window.ptyBridge?.pasteToActiveTerminal(prompt, { pane, label: '리뷰 요청', submit: false }), 1500);
+        } catch (error) { window.report?.(error); }
+      };
+      actions.append(btn);
+    }
+    content.append(info, actions);
+  }
+
+  window.hermitAgentTurns = {
+    showTurnHistory,
+    showQueueDialog,
+    showCrossReviewDialog,
+    getQueue,
+    enqueuePrompt,
+    recordTurnCheckpoint
+  };
+}

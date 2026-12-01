@@ -56,3 +56,27 @@ test('xterm 애드온 경로는 설치된 UMD 파일을 가리키고, 클래스�
   assert.equal(addonClass({}, 'SearchAddon'), null);
   assert.equal(addonClass({ SearchAddon: {} }, 'SearchAddon'), null);
 });
+
+test('Markdown 노트 제목 추출: 목록·체크박스·인용·링크·인라인 서식을 걷어 낸다', async () => {
+  const { extractNoteTitle } = await load('text-utils.mjs');
+  assert.equal(extractNoteTitle('# 회의 메모\n본문'), '회의 메모');
+  assert.equal(extractNoteTitle('- 할 일 하나'), '할 일 하나');
+  assert.equal(extractNoteTitle('> - [ ] **중요** [문서](https://example.com) `코드`'), '중요 문서 코드');
+  assert.equal(extractNoteTitle('1. 첫째 항목'), '첫째 항목');
+  assert.equal(extractNoteTitle('\n\n   \n* _기울임_ ~~취소~~'), '기울임 취소');
+  assert.equal(extractNoteTitle('my_var_name 테스트'), 'my_var_name 테스트');
+  assert.equal(extractNoteTitle('   \n#   \n'), '제목 없는 노트');
+});
+
+test('탭 이름 계산: 짧은 이름, 폴더 이름(~), 겹칠 때만 가장 작은 빈 번호', async () => {
+  const { shortProfileName, folderBaseName, uniqueTabTitle } = await load('text-utils.mjs');
+  assert.equal(shortProfileName({ name: 'Windows PowerShell 5.1', shortName: 'PowerShell' }), 'PowerShell');
+  assert.equal(shortProfileName({ name: 'Windows PowerShell 5.1' }), 'PowerShell');
+  assert.equal(shortProfileName({ name: 'PowerShell 7' }), 'PowerShell 7');
+  assert.equal(folderBaseName('C:\\Users\\guseo', 'C:\\Users\\guseo'), '~');
+  assert.equal(folderBaseName('C:\\Users\\guseo\\IdeaProjects\\Hermit\\', 'C:\\Users\\guseo'), 'Hermit');
+  assert.equal(uniqueTabTitle('Claude', []), 'Claude');
+  assert.equal(uniqueTabTitle('Claude', ['Claude']), 'Claude 2');
+  assert.equal(uniqueTabTitle('Claude', ['Claude', 'Claude 3']), 'Claude 2');
+  assert.equal(uniqueTabTitle('Claude', ['Claude', 'Claude 2', 'Claude 3']), 'Claude 4');
+});

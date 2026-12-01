@@ -167,7 +167,14 @@ function layoutSize(node) {
 // 작업 영역 배치(workspace.js)를 복원할 때 쓰는 탭 하나 되살리기.
 async function restoreContentTab(entry, area) {
   let tab;
-  if (entry.type === 'note' && Object.hasOwn(notes, entry.id) && !noteTabs.has(entry.id)) {
+  if (entry.type === 'note' && entry.file && !noteTabs.has(entry.id)) {
+    try {
+      const loaded = await api.noteRead(entry.file);
+      tab = buildNoteTab({ id: entry.id, ...loaded, view: entry.view });
+    } catch {}
+  } else if (entry.type === 'note' && typeof entry.text === 'string' && !noteTabs.has(entry.id)) {
+    tab = buildNoteTab({ id: entry.id, name: entry.name || '제목 없는 노트', text: entry.text, view: entry.view });
+  } else if (entry.type === 'note' && Object.hasOwn(notes, entry.id) && !noteTabs.has(entry.id)) {
     tab = buildNoteTab({ ...notes[entry.id], view: entry.view });
   } else if (entry.type === 'preview') {
     tab = openPreviewPanel(area, entry);
@@ -183,7 +190,7 @@ async function restoreContentTab(entry, area) {
     const pane = profile && !profile.agent
       ? await openProfileTerminal(entry.cwd, profile.id, area, false)
       : await openWorkspace(entry.cwd, ['shell', 'pwsh'].includes(entry.launcher) ? entry.launcher : 'shell', undefined, undefined, area, false);
-    if (pane?.tab && entry.name) pane.tab.name = entry.name;
+    if (pane?.tab && entry.customName) renameTab(pane.tab, entry.customName);
     tab = pane?.tab;
   }
   if (tab && !tab.workArea) attachWorkAreaTab(tab, area, false);
@@ -459,6 +466,12 @@ function showTerminalCopyMenu(pane, trigger) {
     selectPane(pane);
     openReview('results');
   }));
+  if (!pane.tab.workArea) {
+    terminalCopyMenu.append(document.createElement('hr'), button('스크래치 셸 모두 닫기', () => {
+      terminalCopyMenu.hidePopover();
+      return closeWorkAreaItems(dockTabs());
+    }));
+  }
   const rect = trigger.getBoundingClientRect();
   terminalCopyMenu.style.left = Math.max(4, Math.min(rect.left, innerWidth - 250)) + 'px';
   terminalCopyMenu.style.top = Math.min(rect.bottom + 3, Math.max(4, innerHeight - 180)) + 'px';
@@ -467,13 +480,68 @@ function showTerminalCopyMenu(pane, trigger) {
 }
 
 const notesKey = 'workbench-markdown-notes-v1';
+const notesFolderKey = 'workbench.notes-folder';
+const notesRecentKey = 'workbench.notes-recent-v1';
+const floatingNotesRectKey = 'hermit-floating-notes-rect-v1';
 const notes = loadToolSettings(notesKey);
 const noteTabs = new Map();
+let cachedNotesFolder = localStorage.getItem(notesFolderKey) || '';
+
+api.notesFolderGet?.().then(info => {
+  if (info?.folder) {
+    cachedNotesFolder = info.folder;
+    localStorage.setItem(notesFolderKey, info.folder);
+  }
+}).catch(() => {});
+
+function loadRecentExternalNotes() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(notesRecentKey) ?? '[]');
+    return Array.isArray(raw) ? raw.filter(item => item && typeof item.file === 'string').slice(0, 15) : [];
+  } catch { return []; }
+}
+
+function rememberExternalNote(file, name) {
+  if (!file) return;
+  if (cachedNotesFolder && file.toLowerCase().startsWith(cachedNotesFolder.toLowerCase())) return;
+  const list = loadRecentExternalNotes().filter(item => item.file.toLowerCase() !== file.toLowerCase());
+  list.unshift({ file, name: name || file.split(/[\\/]/).at(-1).replace(/\.md$/i, ''), at: Date.now() });
+  localStorage.setItem(notesRecentKey, JSON.stringify(list.slice(0, 15)));
+}
+
+async function applyNotesFolder(folder) {
+  if (!folder) return null;
+  const res = await api.notesFolderSet(folder);
+  if (!res?.folder) return null;
+  cachedNotesFolder = res.folder;
+  localStorage.setItem(notesFolderKey, res.folder);
+  // 기존 localStorage 초안과 pending 노트를 모두 선택한 노트 폴더로 옮긴다.
+  const legacyList = Object.values(notes);
+  for (const item of legacyList) if (item.file) rememberExternalNote(item.file, item.name);
+  const migrated = await api.noteMigrateDrafts({ folder: res.folder, drafts: legacyList }).catch(() => ({ moved: 0 }));
+  for (const key of Object.keys(notes)) delete notes[key];
+  localStorage.removeItem(notesKey);
+  if (migrated.moved > 0) toast(`기존 노트 ${migrated.moved}개를 노트 폴더로 옮겼습니다.`, { kind: 'info', timeout: 4000 });
+  document.dispatchEvent(new CustomEvent('hermit-notes-folder-change', { detail: res.folder }));
+  return res.folder;
+}
+
+async function chooseNotesFolder() {
+  const picked = await api.notesFolderPick();
+  if (!picked?.folder) return null;
+  return applyNotesFolder(picked.folder);
+}
+
+window.hermitNotes = {
+  getFolder: () => cachedNotesFolder,
+  setFolder: applyNotesFolder,
+  chooseFolder: chooseNotesFolder,
+  listNotes: () => api.noteList()
+};
 
 function rememberNote(note) {
-  const { id, name, text, file, cwd } = note;
-  notes[id] = { id, name, text, file, cwd };
-  localStorage.setItem(notesKey, JSON.stringify(notes));
+  // 레거시 호환: 파일로 저장되기 전에는 메모리에만 유지하고, 키 입력마다 전체 JSON.stringify 하지 않는다.
+  if (note.file) rememberExternalNote(note.file, note.name);
 }
 
 function closeDocumentTab(tab) {
@@ -484,7 +552,7 @@ function closeDocumentTab(tab) {
     if (!tab.workArea) return;
   }
   if (tab.icon === 'note') {
-    rememberNote(tab);
+    tab.flushSave?.();
     noteTabs.delete(tab.id);
   }
   const area = tab.workArea;
@@ -507,29 +575,36 @@ function loadRichEditor() {
   return richEditorLoad;
 }
 
-// Toolbar of the rich mode, in Orca's order: block type, inline marks, lists, blocks, link.
+// 도구 막대(한 줄): 블록 드롭다운 | B I S <> | 목록 3종 | 인용·코드블록·구분선·링크 | 실행 취소·다시 실행
 const noteToolbar = [
-  ['paragraph', '본문', '¶'], ['h1', '제목 1', 'H1'], ['h2', '제목 2', 'H2'], ['h3', '제목 3', 'H3'], null,
-  ['bold', '굵게 (Ctrl+B)', 'B'], ['italic', '기울임 (Ctrl+I)', 'I'], ['strike', '취소선', 'S'], ['code', '인라인 코드', '`'], null,
-  ['bulletList', '글머리 목록', 'list'], ['orderedList', '번호 목록', '1.'], ['taskList', '할 일 목록', 'check'], null,
-  ['blockquote', '인용', '❝'], ['codeBlock', '코드 블록', '{ }'], ['link', '링크', 'link']
+  ['bold', '굵게 (Ctrl+B)', 'B'], ['italic', '기울임 (Ctrl+I)', 'I'], ['strike', '취소선', 'S'], ['code', '인라인 코드', 'icon:code'], null,
+  ['bulletList', '글머리 목록', 'icon:list-bullet'], ['orderedList', '번호 목록', 'icon:list-ordered'], ['taskList', '할 일 목록', 'icon:list-checks'], null,
+  ['blockquote', '인용', 'icon:quote'], ['codeBlock', '코드 블록', 'icon:square-code'], ['rule', '구분선', 'icon:minus'], ['link', '링크', 'icon:link'], null,
+  ['undo', '실행 취소 (Ctrl+Z)', 'icon:undo-2'], ['redo', '다시 실행 (Ctrl+Y)', 'icon:redo-2']
 ];
 
-// Builds a note editor (host element + actions). Where it lives — a main tab or the floating
-// note window — is decided by the caller; tab.onRename keeps whichever header in sync.
-// Two modes like Orca: "서식" edits rendered Markdown in place (WYSIWYG), "원본" edits the Markdown text.
 function buildNoteTab(note) {
   const host = toolElement('section', '', 'work-document note-workspace');
   const toolbar = toolElement('div', '', 'note-toolbar');
   toolbar.setAttribute('role', 'toolbar');
-  toolbar.setAttribute('aria-label', '서식');
+  toolbar.setAttribute('aria-label', '노트 도구');
+  const richTools = toolElement('div', '', 'note-rich-tools');
+
+  // 블록 수준 드롭다운(본문 · 제목 1 · 제목 2 · 제목 3)
+  const blockSelect = toolElement('select', '', 'note-block-select');
+  blockSelect.setAttribute('aria-label', '제목 수준');
+  for (const [val, label] of [['paragraph', '본문'], ['h1', '제목 1'], ['h2', '제목 2'], ['h3', '제목 3']]) {
+    blockSelect.append(new Option(label, val));
+  }
+  richTools.append(blockSelect);
+
   const fields = toolElement('div', '', 'note-fields');
   const rich = toolElement('div', '', 'note-rich');
   const editor = toolElement('textarea', '', 'note-source');
   editor.setAttribute('aria-label', 'Markdown 원본');
   editor.placeholder = 'Markdown으로 메모를 작성하세요…';
   editor.spellcheck = false;
-  editor.value = note.text;
+  editor.value = note.text ?? '';
   editor.addEventListener('keydown', event => {
     if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229 || event.ctrlKey || event.altKey || event.shiftKey) return;
     const edit = window.hermitTextUtils.continueList(editor.value, editor.selectionStart, editor.selectionEnd);
@@ -539,30 +614,126 @@ function buildNoteTab(note) {
     editor.dispatchEvent(new Event('input', { bubbles: true }));
   });
   fields.append(rich, editor);
-  const feedback = toolElement('p', '', 'note-feedback');
+
+  // 상태 줄(왼쪽: 경로·저장 상태 또는 폴더 선택 안내 / 충돌 배너, 오른쪽: 글자 수)
+  const statusBar = toolElement('footer', '', 'note-statusbar');
+  const feedback = toolElement('span', '', 'note-status-text');
   feedback.setAttribute('role', 'status');
-  host.append(toolbar, fields, feedback);
-  const tab = { ...note, host, icon: 'note' };
+  const chars = toolElement('span', '', 'note-status-chars');
+  statusBar.append(feedback, chars);
+
+  host.append(toolbar, fields, statusBar);
+  const tab = { ...note, text: note.text ?? '', dirty: false, mtimeMs: note.mtimeMs ?? null, savedAt: null, host, icon: 'note' };
   let richEditor = null;
+  let saveTimer = 0;
+
   const renamed = () => {
     if (tab.workArea) renderWorkArea(tab.workArea);
     tab.onRename?.();
   };
+
+  function updateStatusBar() {
+    chars.textContent = tab.text.length.toLocaleString('ko-KR') + '자';
+    if (tab.conflict) {
+      feedback.replaceChildren(document.createTextNode('파일이 바깥에서 바뀌었습니다 · '));
+      const reload = button('다시 불러오기', async () => {
+        const fresh = await api.noteRead(tab.file);
+        tab.text = fresh.text;
+        tab.mtimeMs = fresh.mtimeMs;
+        tab.dirty = false;
+        tab.conflict = null;
+        editor.value = tab.text;
+        richEditor?.setMarkdown(tab.text);
+        renamed();
+        updateStatusBar();
+      });
+      reload.className = 'ghost';
+      const overwrite = button('내 내용으로 덮어쓰기', () => flushSave(true));
+      overwrite.className = 'ghost';
+      feedback.append(reload, overwrite);
+      return;
+    }
+    if (!cachedNotesFolder && !tab.file) {
+      feedback.replaceChildren(document.createTextNode('노트 폴더를 정하면 파일로 저장됩니다 · '));
+      const pick = button('폴더 선택', async () => {
+        if (await chooseNotesFolder()) updateStatusBar();
+      });
+      pick.className = 'ghost';
+      feedback.append(pick);
+      return;
+    }
+    if (tab.dirty) {
+      feedback.textContent = (tab.file || '새 노트') + ' · 저장 대기 중…';
+      feedback.title = tab.file || '';
+      return;
+    }
+    if (tab.file) {
+      const ago = tab.savedAt ? ' · 저장됨 ' + (Date.now() - tab.savedAt < 5000 ? '방금 전' : Math.round((Date.now() - tab.savedAt) / 1000) + '초 전') : '';
+      feedback.textContent = tab.file + ago;
+      feedback.title = tab.file;
+    } else {
+      feedback.textContent = cachedNotesFolder ? '노트 폴더에 자동 저장됩니다' : '';
+    }
+  }
+
+  async function flushSave(force = false) {
+    clearTimeout(saveTimer);
+    saveTimer = 0;
+    if (!tab.file && !tab.text.trim()) return;
+    try {
+      const res = await api.noteWrite({
+        file: tab.file || undefined,
+        suggestedTitle: tab.name,
+        text: tab.text,
+        expectedMtimeMs: tab.mtimeMs ?? undefined,
+        force
+      });
+      if (res.conflict) {
+        tab.conflict = res;
+        updateStatusBar();
+        return;
+      }
+      tab.conflict = null;
+      tab.file = res.file;
+      if (res.created && res.name) tab.name = res.name;
+      tab.mtimeMs = res.mtimeMs;
+      tab.dirty = false;
+      tab.savedAt = Date.now();
+      rememberExternalNote(tab.file, tab.name);
+      renamed();
+      updateStatusBar();
+    } catch (error) {
+      feedback.textContent = error.message;
+    }
+  }
+  tab.flushSave = flushSave;
+
   const changed = text => {
     tab.text = text;
     if (!tab.file) {
-      const title = text.split(/\r?\n/).find(line => line.trim())?.replace(/^\s*#+\s*/, '').trim().slice(0, 50);
-      const name = title || '제목 없는 노트';
-      if (name !== tab.name) { tab.name = name; renamed(); }
+      const name = window.hermitTextUtils.extractNoteTitle(text);
+      if (name !== tab.name) { tab.name = name; }
     }
-    try { rememberNote(tab); feedback.textContent = '초안 자동 저장됨'; }
-    catch { feedback.textContent = '초안을 저장하지 못했습니다. 파일로 저장을 사용하세요.'; }
+    tab.dirty = true;
+    renamed();
+    updateStatusBar();
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => flushSave(false), 1000);
   };
   editor.oninput = () => changed(editor.value);
 
+  host.addEventListener('keydown', event => {
+    if (event.ctrlKey && !event.shiftKey && !event.altKey && (event.key === 's' || event.key === 'S')) {
+      event.preventDefault();
+      flushSave(false);
+    }
+  });
+
+  blockSelect.onchange = () => { richEditor?.run(blockSelect.value); };
+
   const toolButtons = [];
   for (const entry of noteToolbar) {
-    if (!entry) { toolbar.append(toolElement('span', '', 'note-toolbar-sep')); continue; }
+    if (!entry) { richTools.append(toolElement('span', '', 'note-toolbar-sep')); continue; }
     const [name, label, glyph] = entry;
     const item = button('', () => {
       if (!richEditor) return;
@@ -576,11 +747,71 @@ function buildNoteTab(note) {
     item.className = 'note-tool';
     item.title = item.ariaLabel = label;
     item.dataset.tool = name;
-    if (['list', 'check', 'link'].includes(glyph)) setPanelIcon(item, { list: 'list', check: 'check', link: 'external' }[glyph]);
+    if (glyph.startsWith('icon:')) setPanelIcon(item, glyph.slice(5));
     else item.textContent = glyph;
     toolButtons.push(item);
-    toolbar.append(item);
+    richTools.append(item);
   }
+
+  // 서식 | 원본 + ⋯ 메뉴를 같은 도구 줄 오른쪽에 배치
+  const toolbarRight = toolElement('div', '', 'note-toolbar-right');
+  const views = toolElement('div', '', 'segmented note-views');
+  views.setAttribute('role', 'group');
+  views.setAttribute('aria-label', '노트 보기');
+
+  const moreBtn = button('', () => {
+    const rect = moreBtn.getBoundingClientRect();
+    showContextMenu([
+      ['이름 바꾸기…', async () => {
+        if (!tab.file) { await flushSave(false); if (!tab.file) return; }
+        const labelEl = document.querySelector('.floating-notes .work-tab[data-active=true] .work-tab-label')
+          ?? tab.workArea?.strip.querySelector('.work-tab[data-active=true] .work-tab-label');
+        if (labelEl) {
+          editInline(labelEl, async next => {
+            const res = await api.noteRename({ file: tab.file, newTitle: next });
+            tab.file = res.file; tab.name = res.name; tab.mtimeMs = res.mtimeMs;
+            renamed(); updateStatusBar();
+          });
+        }
+      }],
+      ['다른 이름으로 저장…', async () => {
+        const result = await api.saveMarkdownNote(tab.text, tab.file, tab.cwd);
+        if (!result) return;
+        await api.noteAllowExternal(result.file);
+        Object.assign(tab, result, { dirty: false, savedAt: Date.now() });
+        rememberExternalNote(tab.file, tab.name);
+        renamed(); updateStatusBar();
+      }],
+      null,
+      tab.file ? ['폴더에서 보기', () => api.openInExplorer(tab.file.replace(/[\\/][^\\/]+$/, ''))] : null,
+      tab.file ? ['경로 복사', async () => { await api.copy(tab.file); toast('노트 경로를 복사했습니다.', { timeout: 2000 }); }] : null,
+      ['내용 복사', async () => { await api.copy(tab.text); toast('노트 내용을 복사했습니다.', { timeout: 2000 }); }],
+      ['작업 터미널에 붙여넣기', () => window.ptyBridge.pasteToActiveTerminal(tab.text, { label: tab.name })],
+      null,
+      tab.file ? ['노트 삭제 (휴지통)', async () => {
+        const ok = await confirmAction({
+          title: '노트를 휴지통으로 보낼까요?',
+          target: tab.name + '\n' + tab.file,
+          result: '파일을 Windows 휴지통으로 이동합니다.',
+          confirmLabel: '휴지통으로',
+          danger: true
+        });
+        if (!ok) return;
+        await api.noteTrash(tab.file);
+        tab.dirty = false;
+        tab.file = null;
+        if (tab.workArea) closeDocumentTab(tab);
+        else floatingNotes.close(tab);
+      }] : null
+    ], rect.right - 200, rect.bottom + 4, '노트 동작');
+  });
+  moreBtn.className = 'icon-button';
+  moreBtn.title = moreBtn.ariaLabel = '노트 메뉴';
+  setPanelIcon(moreBtn, 'more');
+
+  toolbarRight.append(views, moreBtn);
+  toolbar.append(richTools, toolbarRight);
+
   // Inline link editor (Electron has no prompt()): Enter applies, Esc cancels, empty removes the link.
   const linkRow = toolElement('form', '', 'note-link-row');
   linkRow.hidden = true;
@@ -601,14 +832,14 @@ function buildNoteTab(note) {
   };
   linkInput.onkeydown = event => { if (event.key === 'Escape') { event.stopPropagation(); linkCancel.click(); } };
   toolbar.after(linkRow);
+
   const syncToolbar = () => {
     for (const item of toolButtons) item.setAttribute('aria-pressed', String(!!richEditor?.isActive(item.dataset.tool)));
+    if (richEditor) {
+      blockSelect.value = richEditor.isActive('h1') ? 'h1' : richEditor.isActive('h2') ? 'h2' : richEditor.isActive('h3') ? 'h3' : 'paragraph';
+    }
   };
 
-  // 서식 | 원본
-  const views = toolElement('div', '', 'segmented note-views');
-  views.setAttribute('role', 'group');
-  views.setAttribute('aria-label', '노트 보기');
   const setView = async (view, focus = true) => {
     host.dataset.view = view;
     saveWorkbenchLayout();
@@ -619,9 +850,9 @@ function buildNoteTab(note) {
       return;
     }
     try {
-      const api = await loadRichEditor();
+      const apiEditor = await loadRichEditor();
       if (!richEditor) {
-        richEditor = api.create({ element: rich, markdown: tab.text, placeholder: '메모를 작성하세요. # 제목, - 목록, **굵게**를 쓰면 바로 서식이 적용됩니다.',
+        richEditor = apiEditor.create({ element: rich, markdown: tab.text, placeholder: '메모를 작성하세요. # 제목, - 목록, **굵게**를 쓰면 바로 서식이 적용됩니다.',
           onChange: changed, onSelection: syncToolbar });
       } else richEditor.setMarkdown(tab.text);
       syncToolbar();
@@ -638,32 +869,23 @@ function buildNoteTab(note) {
   }
   tab.setView = setView;
   tab.focusEditor = () => (host.dataset.view === 'source' ? editor.focus() : richEditor?.focus());
-  const save = button('파일로 저장', async () => {
-    save.disabled = true;
-    try {
-      const result = await api.saveMarkdownNote(tab.text, tab.file, tab.cwd);
-      if (!result) return;
-      Object.assign(tab, result);
-      rememberNote(tab);
-      renamed();
-      feedback.textContent = result.file;
-      feedback.title = result.file;
-    } catch (error) { feedback.textContent = error.message; }
-    finally { save.disabled = false; }
-  });
-  tab.actions = [views, save];
+  tab.actions = [];
   setView(note.view ?? 'rich', false);
-  if (tab.file) feedback.textContent = feedback.title = tab.file;
-  rememberNote(tab);
+  updateStatusBar();
+  document.addEventListener('hermit-notes-folder-change', updateStatusBar);
   noteTabs.set(tab.id, tab);
   return tab;
 }
 function showNote(note, area) {
-  const existing = noteTabs.get(note.id);
+  const existing = noteTabs.get(note.id) ?? [...noteTabs.values()].find(t => note.file && t.file && terminalFolderKey(t.file) === terminalFolderKey(note.file));
   if (existing) { revealNote(existing); return; }
   const tab = buildNoteTab(note);
-  attachWorkAreaTab(tab, area);
-  activateWorkAreaTab(tab);
+  if (area) {
+    attachWorkAreaTab(tab, area);
+    activateWorkAreaTab(tab);
+  } else {
+    floatingNotes.show(tab);
+  }
 }
 
 function revealNote(tab) {
@@ -676,6 +898,27 @@ const floatingNotes = (() => {
   const panel = toolElement('section', '', 'floating-notes');
   panel.hidden = true;
   panel.setAttribute('aria-label', 'Markdown 노트 창');
+  try {
+    const rect = JSON.parse(localStorage.getItem(floatingNotesRectKey) ?? 'null');
+    if (rect && rect.width >= 320 && rect.height >= 220) {
+      panel.style.width = rect.width + 'px';
+      panel.style.height = rect.height + 'px';
+      if (Number.isFinite(rect.left) && Number.isFinite(rect.top)) {
+        panel.style.left = Math.min(Math.max(0, rect.left), innerWidth - 120) + 'px';
+        panel.style.top = Math.min(Math.max(0, rect.top), innerHeight - 60) + 'px';
+        panel.style.right = panel.style.bottom = 'auto';
+      }
+    }
+  } catch {}
+  const saveRect = () => {
+    if (panel.hidden) return;
+    const r = panel.getBoundingClientRect();
+    if (r.width >= 320 && r.height >= 220) {
+      localStorage.setItem(floatingNotesRectKey, JSON.stringify({ left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) }));
+    }
+  };
+  new ResizeObserver(saveRect).observe(panel);
+
   const header = toolElement('header', '', 'floating-notes-bar');
   const strip = toolElement('nav', '', 'floating-notes-tabs');
   strip.setAttribute('aria-label', '떠 있는 노트');
@@ -690,13 +933,12 @@ const floatingNotes = (() => {
   setPanelIcon(maximize, 'expand');
   const minimize = button('', () => { panel.hidden = true; });
   minimize.className = 'icon-button';
-  minimize.title = minimize.ariaLabel = '노트 창 숨기기';
+  minimize.title = minimize.ariaLabel = '노트 창 숨기기 (노트는 닫히지 않습니다)';
   setPanelIcon(minimize, 'minus');
   tools.append(maximize, minimize);
   header.append(strip, add, tools);
   const body = toolElement('div', '', 'floating-notes-body');
-  const actions = toolElement('div', '', 'floating-notes-actions');
-  panel.append(header, actions, body);
+  panel.append(header, body);
   document.body.append(panel);
   const open = [];
   let current = null;
@@ -706,10 +948,15 @@ const floatingNotes = (() => {
       const item = toolElement('div', '', 'work-tab');
       item.dataset.active = String(tab === current);
       const select = button('', () => show(tab));
-      const icon = toolElement('span');
+      const icon = toolElement('span', '', 'work-tab-icon');
       setPanelIcon(icon, 'note');
       const label = toolElement('span', tab.name, 'work-tab-label');
       select.append(icon, label);
+      if (tab.dirty) {
+        const dot = toolElement('span', '●', 'note-dirty-dot');
+        dot.title = '저장되지 않은 변경';
+        select.append(dot);
+      }
       select.title = tab.file ?? tab.name;
       const close = button('', () => remove(tab, true));
       close.ariaLabel = tab.name + ' 닫기';
@@ -717,7 +964,6 @@ const floatingNotes = (() => {
       item.append(select, close);
       return item;
     }));
-    actions.replaceChildren(...(current?.actions ?? []));
     panel.hidden = !current;
   }
   function show(tab) {
@@ -737,7 +983,7 @@ const floatingNotes = (() => {
     open.splice(index, 1);
     tab.onRename = null;
     tab.host.remove();
-    if (closing) { rememberNote(tab); noteTabs.delete(tab.id); }
+    if (closing) { tab.flushSave?.(); noteTabs.delete(tab.id); }
     if (current === tab) current = open[Math.min(index, open.length - 1)] ?? null;
     if (current) current.host.hidden = false;
     render();
@@ -750,7 +996,6 @@ const floatingNotes = (() => {
     attachWorkAreaTab(tab, workAreaFor());
     activateWorkAreaTab(tab);
   }
-  // Drag by the header (not by its buttons); the window stays inside the app.
   header.addEventListener('pointerdown', event => {
     if (event.button !== 0 || event.target.closest('button')) return;
     const rect = panel.getBoundingClientRect();
@@ -760,9 +1005,9 @@ const floatingNotes = (() => {
       panel.style.left = Math.min(Math.max(0, next.clientX - dx), innerWidth - 120) + 'px';
       panel.style.top = Math.min(Math.max(0, next.clientY - dy), innerHeight - 60) + 'px';
       panel.style.right = panel.style.bottom = 'auto';
-    }, () => {});
+    }, saveRect);
   });
-  return { show, panel };
+  return { show, close: tab => remove(tab, true), panel };
 })();
 
 function newNote() {
@@ -771,36 +1016,95 @@ function newNote() {
 async function openMarkdownFile(area) {
   const result = await api.openMarkdownNote(reviewCwd());
   if (!result) return;
-  const cached = Object.values(notes).find(note => terminalFolderKey(note.file) === terminalFolderKey(result.file));
-  const note = cached && (noteTabs.has(cached.id) || cached.text === result.text)
-    ? cached : { id: crypto.randomUUID(), ...result };
-  showNote(note, panelTree.contains(area.panel) ? area : workAreaFor());
+  await api.noteAllowExternal(result.file);
+  rememberExternalNote(result.file, result.name);
+  showNote({ id: crypto.randomUUID(), ...result }, panelTree.contains(area?.panel) ? area : workAreaFor());
 }
 
-function showMarkdownNotes(area = workAreaFor()) {
-  const content = toolDialog('Markdown 노트 열기');
-  const choose = button('Markdown 파일 선택…', async () => {
-    toolsDialog.close();
-    await openMarkdownFile(area);
+async function showMarkdownNotes(area = workAreaFor()) {
+  const content = toolDialog('Markdown 노트');
+  const topBar = toolElement('div', '', 'tool-actions');
+  const createBtn = button('새 노트', () => { toolsDialog.close(); newNote(); });
+  createBtn.className = 'primary';
+  const openBtn = button('파일 열기…', async () => { toolsDialog.close(); await openMarkdownFile(area); });
+  const folderBtn = button(cachedNotesFolder ? '노트 폴더 변경…' : '노트 폴더 선택…', async () => {
+    if (await chooseNotesFolder()) showMarkdownNotes(area);
   });
-  content.append(choose);
-  for (const note of Object.values(notes).reverse()) {
-    const row = toolElement('div', '', 'tool-row tool-list-row');
-    const name = toolElement('span', note.name);
-    name.title = note.file ?? '로컬 초안';
-    const actions = toolElement('div', '', 'tool-actions');
-    const remove = button('목록에서 지우기', async () => {
-      if (!await confirmAction({ title: '노트를 목록에서 지울까요?', target: note.name,
-        details: [note.file ? '디스크의 파일(' + note.file + ')은 지우지 않습니다.' : '저장하지 않은 초안이라 내용이 사라집니다.'], confirmLabel: '지우기', danger: !note.file })) return;
-      delete notes[note.id];
-      localStorage.setItem(notesKey, JSON.stringify(notes));
-      showMarkdownNotes(area);
-    });
-    remove.className = 'ghost';
-    actions.append(button('열기', () => { toolsDialog.close(); showNote(note, area); }), remove);
-    row.append(name, actions);
-    content.append(row);
-  }
+  folderBtn.className = 'ghost';
+  topBar.append(createBtn, openBtn, folderBtn);
+
+  const search = toolElement('input', '', 'note-list-search');
+  search.type = 'search';
+  search.placeholder = '노트 제목·내용 검색…';
+  search.setAttribute('aria-label', '노트 검색');
+
+  const listWrap = toolElement('div', '', 'note-list-wrap');
+  content.append(topBar, search, listWrap);
+
+  const data = await api.noteList().catch(() => ({ folder: '', notes: [] }));
+  const recentExt = loadRecentExternalNotes();
+
+  const renderList = () => {
+    const q = search.value.trim().toLowerCase();
+    listWrap.replaceChildren();
+    const filtered = (data.notes ?? []).filter(n => !q || n.name.toLowerCase().includes(q) || n.firstLine.toLowerCase().includes(q));
+    if (!filtered.length && !recentExt.length) {
+      listWrap.append(toolElement('p', '저장된 노트가 없습니다. "새 노트"로 시작하세요.', 'tool-muted'));
+      return;
+    }
+    for (const item of filtered) {
+      const row = toolElement('div', '', 'tool-row note-list-row');
+      const main = button('', async () => {
+        toolsDialog.close();
+        const loaded = await api.noteRead(item.file);
+        showNote({ id: crypto.randomUUID(), ...loaded }, area);
+      });
+      main.className = 'note-list-main';
+      const title = toolElement('strong', item.name);
+      const preview = toolElement('span', item.firstLine || '(비어 있음)', 'note-list-preview');
+      const time = toolElement('span', new Date(item.mtimeMs).toLocaleDateString('ko-KR'), 'note-list-time');
+      main.append(title, preview, time);
+      const more = button('', () => {
+        const rect = more.getBoundingClientRect();
+        showContextMenu([
+          ['탐색기에서 보기', () => api.openInExplorer(item.file.replace(/[\\/][^\\/]+$/, ''))],
+          ['휴지통으로 보내기', async () => {
+            const ok = await confirmAction({ title: '노트를 휴지통으로 보낼까요?', target: item.name, confirmLabel: '휴지통으로', danger: true });
+            if (!ok) return;
+            await api.noteTrash(item.file);
+            showMarkdownNotes(area);
+          }]
+        ], rect.right - 160, rect.bottom + 2, item.name);
+      });
+      more.className = 'icon-button';
+      more.title = more.ariaLabel = '노트 동작';
+      setPanelIcon(more, 'more');
+      row.append(main, more);
+      listWrap.append(row);
+    }
+    const extFiltered = recentExt.filter(n => !q || n.name.toLowerCase().includes(q) || n.file.toLowerCase().includes(q));
+    if (extFiltered.length) {
+      listWrap.append(toolElement('div', '최근 연 파일', 'palette-group'));
+      for (const ext of extFiltered) {
+        const row = toolElement('div', '', 'tool-row note-list-row');
+        const main = button('', async () => {
+          toolsDialog.close();
+          try {
+            await api.noteAllowExternal(ext.file);
+            const loaded = await api.noteRead(ext.file);
+            showNote({ id: crypto.randomUUID(), ...loaded }, area);
+          } catch (error) { report(error); }
+        });
+        main.className = 'note-list-main';
+        main.append(toolElement('strong', ext.name), toolElement('span', ext.file, 'note-list-preview'));
+        row.append(main);
+        listWrap.append(row);
+      }
+    }
+  };
+  search.oninput = renderList;
+  renderList();
+  search.focus();
 }
 
 for (const [id, icon, keywords, action] of [
@@ -893,12 +1197,15 @@ async function showSource(cwd, name, line, task, fromRoot = false) {
   source.scrollTop = Math.max(0, first - 3) * parseFloat(getComputedStyle(source).lineHeight);
 }
 
-// 입력을 기다리는 작업 세션으로 차례로 이동한다(Ctrl+Shift+Y).
+// 입력을 기다리는 작업 → 확인 안 한 완료 작업 순서로 이동한다(Ctrl+Shift+Y, A2).
 let lastWaitingTask;
 function focusWaitingTask() {
-  const waiting = tasks.filter(task => !closedTasks.has(task.id) && taskState(runtime(task)) === 'waiting');
-  if (!waiting.length) return status('입력을 기다리는 작업이 없습니다.');
-  const task = waiting[(waiting.findIndex(item => item.id === lastWaitingTask) + 1) % waiting.length];
+  const open = tasks.filter(task => !closedTasks.has(task.id));
+  const waiting = open.filter(task => taskState(runtime(task)) === 'waiting');
+  const unread = open.filter(task => taskState(runtime(task)) !== 'waiting' && runtime(task).unreadDone);
+  const pool = [...waiting, ...unread];
+  if (!pool.length) return status('입력을 기다리거나 확인하지 않은 작업이 없습니다.');
+  const task = pool[(pool.findIndex(item => item.id === lastWaitingTask) + 1) % pool.length];
   lastWaitingTask = task.id;
   return chooseTask(task);
 }

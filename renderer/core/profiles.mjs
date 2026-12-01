@@ -12,17 +12,17 @@ const colorPattern = /^#[0-9a-f]{6}$/i;
 
 // main/shells.cjs가 찾은 셸(profileEntries)로 내장 프로필 목록을 만든다.
 export function builtInProfiles(detected = []) {
-  const list = [{ id: 'powershell', name: 'Windows PowerShell 5.1', launcher: 'shell', builtIn: true, icon: 'terminal' }];
+  const list = [{ id: 'powershell', name: 'Windows PowerShell 5.1', shortName: 'PowerShell', launcher: 'shell', builtIn: true, icon: 'terminal' }];
   for (const entry of detected) {
-    if (entry.launcher === 'pwsh') list.push({ id: 'pwsh', name: 'PowerShell 7', detail: entry.detail, launcher: 'pwsh', builtIn: true, icon: 'terminal' });
-    if (entry.launcher === 'wsl') list.push({ id: 'wsl:' + entry.option, name: entry.name, detail: entry.detail, launcher: 'wsl', option: entry.option, builtIn: true, icon: 'terminal' });
-    if (entry.launcher === 'gitbash') list.push({ id: 'gitbash', name: 'Git Bash', detail: entry.detail, launcher: 'gitbash', builtIn: true, icon: 'terminal' });
-    if (entry.launcher === 'cmd') list.push({ id: 'cmd', name: '명령 프롬프트', detail: entry.detail, launcher: 'cmd', builtIn: true, icon: 'terminal' });
+    if (entry.launcher === 'pwsh') list.push({ id: 'pwsh', name: 'PowerShell 7', shortName: 'PowerShell 7', detail: entry.detail, launcher: 'pwsh', builtIn: true, icon: 'terminal' });
+    if (entry.launcher === 'wsl') list.push({ id: 'wsl:' + entry.option, name: entry.name, shortName: entry.option || 'WSL', detail: entry.detail, launcher: 'wsl', option: entry.option, builtIn: true, icon: 'terminal' });
+    if (entry.launcher === 'gitbash') list.push({ id: 'gitbash', name: 'Git Bash', shortName: 'Git Bash', detail: entry.detail, launcher: 'gitbash', builtIn: true, icon: 'terminal' });
+    if (entry.launcher === 'cmd') list.push({ id: 'cmd', name: '명령 프롬프트', shortName: 'cmd', detail: entry.detail, launcher: 'cmd', builtIn: true, icon: 'terminal' });
   }
   list.push(
-    { id: 'claude', name: 'Claude Code', launcher: 'claude', builtIn: true, agent: true },
-    { id: 'codex', name: 'Codex', launcher: 'codex', builtIn: true, agent: true },
-    { id: 'agy', name: 'Antigravity', launcher: 'agy', builtIn: true, agent: true }
+    { id: 'claude', name: 'Claude Code', shortName: 'Claude', launcher: 'claude', builtIn: true, agent: true },
+    { id: 'codex', name: 'Codex', shortName: 'Codex', launcher: 'codex', builtIn: true, agent: true },
+    { id: 'agy', name: 'Antigravity', shortName: 'Antigravity', launcher: 'agy', builtIn: true, agent: true }
   );
   return list;
 }
