@@ -20,77 +20,6 @@ function projectLabel(projectPath) {
   return parts[parts.length - 1] || projectPath;
 }
 
-// Codex / Claude 토큰 이벤트를 관측성 원장으로 비차단 기록
-const codexSeen = new Map();
-function recordCodexUsage(params, task) {
-  if (!api?.observabilityRecordUsage || !task) return;
-  const thread = params?.threadId ?? runtime(task)?.threadId;
-  const totals = params?.tokenUsage?.total;
-  const recent = params?.tokenUsage?.last;
-  if (!thread || !Number.isFinite(totals?.totalTokens)) return;
-
-  const totalInput = Number(totals.inputTokens);
-  const totalOutput = Number(totals.outputTokens);
-  const totalCached = Number(totals.cachedInputTokens) || 0;
-  const hasSplit = Number.isFinite(totalInput) && Number.isFinite(totalOutput);
-
-  const prev = codexSeen.get(thread);
-  const increasing = prev && totals.totalTokens >= prev.total;
-  codexSeen.set(thread, {
-    total: totals.totalTokens,
-    input: hasSplit ? totalInput : Math.max(0, totals.totalTokens - totalCached),
-    output: hasSplit ? totalOutput : 0,
-    cached: totalCached
-  });
-
-  let inputTokens = 0;
-  let outputTokens = 0;
-  let cacheReadTokens = 0;
-  if (increasing) {
-    const cur = codexSeen.get(thread);
-    inputTokens = Math.max(0, cur.input - prev.input);
-    outputTokens = Math.max(0, cur.output - prev.output);
-    cacheReadTokens = Math.max(0, cur.cached - prev.cached);
-  } else if (recent) {
-    const rCached = Number(recent.cachedInputTokens) || 0;
-    inputTokens = Number.isFinite(recent.inputTokens) ? Math.max(0, recent.inputTokens - rCached) : Math.max(0, (Number(recent.totalTokens) || 0) - rCached);
-    outputTokens = Number.isFinite(recent.outputTokens) ? Math.max(0, recent.outputTokens) : 0;
-    cacheReadTokens = rCached;
-  }
-  if (inputTokens + outputTokens + cacheReadTokens === 0) return;
-
-  api.observabilityRecordUsage({
-    id: `codex:${thread}:${totals.totalTokens}`,
-    provider: 'codex',
-    model: task.model || runtime(task)?.model || '',
-    project: task.worktree?.root ?? task.cwd ?? '',
-    taskId: task.id,
-    taskName: task.name ?? '',
-    inputTokens,
-    outputTokens,
-    cacheReadTokens,
-    cacheWriteTokens: 0,
-    at: Date.now()
-  }).catch(() => {});
-}
-
-function recordClaudeUsage(tokens, turnId, task) {
-  if (!api?.observabilityRecordUsage || !tokens || !turnId || !task) return;
-  api.observabilityRecordUsage({
-    id: `claude:${turnId}`,
-    provider: 'claude',
-    model: task.model || runtime(task)?.model || '',
-    project: task.worktree?.root ?? task.cwd ?? '',
-    taskId: task.id,
-    taskName: task.name ?? '',
-    inputTokens: Number(tokens.input_tokens) || 0,
-    outputTokens: Number(tokens.output_tokens) || 0,
-    cacheReadTokens: Number(tokens.cache_read_input_tokens) || 0,
-    cacheWriteTokens: Number(tokens.cache_creation_input_tokens) || 0,
-    at: Date.now()
-  }).catch(() => {});
-}
-
 function renderSummaryCards(container, report) {
   const totals = report.totals ?? {};
   const totalTokens = (totals.inputTokens ?? 0) + (totals.outputTokens ?? 0) + (totals.cacheReadTokens ?? 0) + (totals.cacheWriteTokens ?? 0);
@@ -119,6 +48,7 @@ function renderBreakdownTable(title, rows, labelFn, emptyText) {
     section.append(toolElement('p', emptyText, 'tool-muted'));
     return section;
   }
+  const scroller = toolElement('div', '', 'obs-table-scroll');
   const table = toolElement('table', '', 'obs-table');
   const thead = document.createElement('thead');
   const headRow = thead.insertRow();
@@ -143,7 +73,8 @@ function renderBreakdownTable(title, rows, labelFn, emptyText) {
     costCell.textContent = formatUsd(row.costUsd);
   }
   table.append(thead, tbody);
-  section.append(table);
+  scroller.append(table);
+  section.append(scroller);
   return section;
 }
 
@@ -175,7 +106,7 @@ function showObservability(initialTab = 'all') {
   const portsSection = toolElement('section', '', 'obs-section');
   const portsHead = toolElement('div', '', 'obs-section-head');
   portsHead.append(toolElement('h3', '실행 중인 localhost 포트'));
-  const refreshPortsBtn = button('새로 고침', () => loadPorts());
+  const refreshPortsBtn = button('새로고침', () => loadPorts());
   refreshPortsBtn.id = 'obs-refresh-ports';
   portsHead.append(refreshPortsBtn);
 
@@ -184,8 +115,28 @@ function showObservability(initialTab = 'all') {
   portsBody.append(toolElement('p', '로컬 포트를 확인하는 중…', 'tool-muted'));
   portsSection.append(portsHead, portsBody);
 
-  if (initialTab === 'ports') content.append(portsSection, costSection);
-  else content.append(costSection, portsSection);
+  // 비용과 포트를 탭으로 나눠 한 번에 하나만 보인다.
+  const tabs = toolElement('div', '', 'segmented obs-tabs');
+  tabs.setAttribute('role', 'tablist');
+  tabs.setAttribute('aria-label', '관측성 보기');
+  const sections = { costs: costSection, ports: portsSection };
+  const tabButtons = {};
+  function showSection(id) {
+    for (const [key, node] of Object.entries(sections)) {
+      node.hidden = key !== id;
+      tabButtons[key].setAttribute('aria-selected', String(key === id));
+      tabButtons[key].setAttribute('aria-pressed', String(key === id));
+    }
+  }
+  for (const [id, label] of [['costs', '예상 비용'], ['ports', 'localhost 포트']]) {
+    const tab = button(label, () => showSection(id));
+    tab.setAttribute('role', 'tab');
+    tab.id = 'obs-tab-' + id;
+    tabButtons[id] = tab;
+    tabs.append(tab);
+  }
+  content.append(tabs, costSection, portsSection);
+  showSection(initialTab === 'ports' ? 'ports' : 'costs');
 
   async function loadCosts() {
     try {
@@ -241,9 +192,19 @@ function showObservability(initialTab = 'all') {
           toolsDialog.close();
           openPreviewPanel(workAreaFor(), { address: entry.url, cwd: reviewCwd() });
         });
-        const openBtn = button('브라우저', () => api.openLocalPreview(entry.url));
+        const openBtn = button('외부 브라우저', () => api.openLocalPreview(entry.url));
         openBtn.className = 'ghost';
-        actions.append(previewBtn, openBtn);
+        const killBtn = button('프로세스 끝내기', async () => {
+          if (!await confirmAction({ title: '이 포트의 프로세스를 끝낼까요?', target: ':' + entry.port + ' · ' + (entry.processName || 'PID ' + entry.pid),
+            details: ['PID ' + entry.pid + '와 그 자식 프로세스를 강제로 끝냅니다. 저장하지 않은 작업은 사라집니다.'], confirmLabel: '끝내기', danger: true })) return;
+          try {
+            await api.killPortProcess(entry.port, entry.pid);
+            status(':' + entry.port + ' 프로세스를 끝냈습니다.');
+          } catch (error) { report(error); }
+          await loadPorts();
+        });
+        killBtn.className = 'ghost danger';
+        actions.append(previewBtn, openBtn, killBtn);
 
         row.append(info, actions);
         list.append(row);
@@ -266,21 +227,8 @@ function showObservability(initialTab = 'all') {
   loadPorts();
 }
 
-// 사이드바 바로가기 & 사용량 대화상자에 진입점 추가(index.html 본문 충돌 방지).
-const sidebarNav = document.querySelector('#workspaces-panel .sidebar-nav');
-if (sidebarNav && !byId('nav-observability')) {
-  const navBtn = document.createElement('button');
-  navBtn.type = 'button';
-  navBtn.id = 'nav-observability';
-  const icon = document.createElement('span');
-  icon.setAttribute('aria-hidden', 'true');
-  setPanelIcon(icon, 'resource');
-  const label = document.createElement('span');
-  label.textContent = '비용·포트 현황';
-  navBtn.append(icon, label);
-  navBtn.onclick = () => showObservability();
-  sidebarNav.append(navBtn);
-}
+// 사이드바 바로가기와 사용량 대화상자에서 연다.
+byId('nav-observability').onclick = () => showObservability();
 
 const usageDialog = byId('agent-usage-dialog');
 if (usageDialog && !byId('open-observability-from-usage')) {
@@ -294,4 +242,4 @@ if (usageDialog && !byId('open-observability-from-usage')) {
 }
 
 window.showObservability = showObservability;
-window.observability = { recordCodexUsage, recordClaudeUsage, show: showObservability };
+window.observability = { show: showObservability };

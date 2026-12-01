@@ -86,6 +86,19 @@ function paletteCommands() {
 
 let paletteItems = [];
 let paletteIndex = 0;
+// 최근에 실행한 명령(작업 이동 제외) 8개를 기억해, 검색어가 없을 때 '최근' 묶음으로 맨 위에 보인다.
+const paletteRecentKey = 'hermit-palette-recent-v1';
+function paletteRecent() {
+  try {
+    const list = JSON.parse(localStorage.getItem(paletteRecentKey) ?? '[]');
+    return Array.isArray(list) ? list.filter(item => typeof item === 'string').slice(0, 8) : [];
+  } catch { return []; }
+}
+function rememberPaletteCommand(command) {
+  if (command.taskId || !command.label) return;
+  const key = command.group + '\u0000' + command.label;
+  localStorage.setItem(paletteRecentKey, JSON.stringify([key, ...paletteRecent().filter(item => item !== key)].slice(0, 8)));
+}
 
 function renderPalette() {
   const terms = paletteInput.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -96,6 +109,12 @@ function renderPalette() {
   if (paletteMode === 'tasks' && !paletteInput.value.trim() && priorTaskId && !closedTasks.has(priorTaskId)) {
     const previousIndex = paletteItems.findIndex(command => command.taskId === priorTaskId);
     if (previousIndex > 0) paletteItems.unshift(...paletteItems.splice(previousIndex, 1));
+  }
+  if (paletteMode === 'all' && !terms.length) {
+    const byKey = new Map(paletteItems.filter(command => !command.taskId).map(command => [command.group + '\u0000' + command.label, command]));
+    const recent = paletteRecent().map(key => byKey.get(key)).filter(Boolean)
+      .map(command => ({ ...command, group: '최근', recentOf: command }));
+    paletteItems.unshift(...recent);
   }
   paletteIndex = Math.min(paletteIndex, Math.max(0, paletteItems.length - 1));
   paletteList.replaceChildren();
@@ -144,6 +163,7 @@ function runPaletteCommand(index) {
   const command = paletteItems[index];
   if (!command) return;
   palette.hidePopover();
+  rememberPaletteCommand(command.recentOf ?? command);
   Promise.resolve().then(command.run).catch(report);
 }
 

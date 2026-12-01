@@ -218,17 +218,20 @@ function tasksSidebar() {
     shown++;
     const group = document.createElement('section');
     group.className = 'group project-group';
+    group.dataset.folded = String(!query && foldedProjects.has(key));
     const header = document.createElement('div');
     header.className = 'project-heading';
     const folded = !query && foldedProjects.has(key);
     const projectName = document.createElement('span');
     projectName.className = 'project-name';
     projectName.textContent = folder.split(/[\\/]/).filter(Boolean).at(-1) ?? folder;
+    // 접기·펼치기는 목록을 다시 그리지 않고 이 묶음의 data-folded만 바꾼다(포커스·스크롤 유지).
     const name = button('', () => {
       if (foldedProjects.has(key)) foldedProjects.delete(key);
       else foldedProjects.add(key);
-      tasksSidebar();
-      list.querySelector('[data-project-key="' + CSS.escape(key) + '"] .project-toggle')?.focus();
+      const nowFolded = !byId('project-search').value.trim() && foldedProjects.has(key);
+      group.dataset.folded = String(nowFolded);
+      name.setAttribute('aria-expanded', String(!nowFolded));
     });
     name.className = 'project-toggle';
     const chevron = document.createElement('span');
@@ -255,7 +258,7 @@ function tasksSidebar() {
     group.append(header);
     const closed = document.createElement('details');
     closed.className = 'closed-project-tasks';
-    for (const task of folded ? [] : matching) {
+    for (const task of matching) {
       const item = button('', () => chooseTask(task));
       item.className = 'tab task-tab';
       item.title = agentName(task) + ' · ' + (task.worktree ? task.worktree.branch + ' · ' : '') + task.cwd;
@@ -1660,12 +1663,6 @@ async function openPatch(cwd, entry, row, currentContent) {
   byId('add-review-note').disabled = true;
   for (const file of byId('changes-list').querySelectorAll('.change-file')) file.setAttribute('aria-current', String(file === row));
   byId('patch-title').textContent = entry.name + ' · ' + ({ staged: '스테이징됨', unstaged: '작업 트리', new: '새 파일', conflict: '충돌' }[entry.kind] ?? '');
-  if (diffEditorTab) {
-    diffEditorTab.name = 'diff · ' + entry.name.split('/').at(-1);
-    diffEditorTab.diffEntry = { cwd, name: entry.name, kind: entry.kind };
-    renderWorkArea(diffEditorTab.workArea);
-    saveWorkbenchLayout();
-  }
   let content;
   try { content = currentContent ?? await api.gitDiff(cwd, entry.name, entry.kind); patch.content = content; }
   catch (error) { if (chosenPatch === patch) area.textContent = error.message; return; }
@@ -1832,33 +1829,10 @@ byId('attach-diff').onclick = () => {
     { label: 'diff 줄 ' + chosenPatch.selected.size + '개' }).catch(report);
 };
 
-// The diff can move into an editor-area tab for a full-width read and back to the side panel.
-let diffEditorTab = null;
-function setDiffInEditor(open) {
-  const review = byId('patch-review');
-  const toggle = byId('expand-diff');
-  if (open && !diffEditorTab) {
-    const host = document.createElement('section');
-    host.className = 'work-document diff-document';
-    host.append(review);
-    diffEditorTab = {
-      diffEntry: chosenPatch && { cwd: chosenPatch.cwd, name: chosenPatch.name, kind: chosenPatch.kind },
-      name: 'diff · ' + (chosenPatch?.name.split('/').at(-1) ?? '변경사항'), icon: 'branch', host, cwd: reviewCwd(),
-      onClose: () => setDiffInEditor(false)
-    };
-    attachWorkAreaTab(diffEditorTab, workAreaFor());
-    activateWorkAreaTab(diffEditorTab);
-  } else if (!open && diffEditorTab) {
-    const tab = diffEditorTab;
-    diffEditorTab = null;
-    byId('changes-view').append(review);
-    if (tab.workArea) closeDocumentTab(tab);
-  }
-  document.body.classList.toggle('diff-in-editor', !!diffEditorTab);
-  toggle.setAttribute('aria-pressed', String(!!diffEditorTab));
-  toggle.title = toggle.ariaLabel = diffEditorTab ? 'diff를 검토 패널로 되돌리기' : '편집 영역에서 diff 크게 보기';
-}
-byId('expand-diff').onclick = () => setDiffInEditor(!diffEditorTab);
+// diff 크게 보기: 선택한 파일의 diff를 편집 영역의 diff 탭(한 줄·좌우, hunk 이동)으로 연다. 검토 패널은 그대로 둔다.
+byId('expand-diff').onclick = () => {
+  if (chosenPatch) window.openDiffTab(chosenPatch.cwd, { name: chosenPatch.name, kind: chosenPatch.kind }).catch(report);
+};
 byId('refresh-git').onclick = () => refreshGit(true);
 // 감시 중이면 30초마다(놓친 변경 대비), 감시할 수 없으면 5초마다 확인한다. 창이 안 보이면 건너뛴다.
 let gitPollAt = 0;
@@ -2022,7 +1996,7 @@ function showCodexUsage(data, state) {
   output.textContent = windows.length ? windows.map(entry => remainingLabel(entry.usedPercent, entry.resetsAt)).join(' · ')
     : state === 'missing' ? 'CLI 없음' : state === 'failed' ? '조회 실패' : '한도 정보 없음';
   output.title = windows.length ? 'Codex 남은 한도 · ' + labels.join(' / ') : state === 'missing' ? 'Codex CLI를 찾지 못했습니다.'
-    : state === 'failed' ? 'Codex 한도를 조회하지 못했습니다. 새로 고침으로 다시 시도하세요.' : 'Codex가 한도 정보를 보내지 않았습니다.';
+    : state === 'failed' ? 'Codex 한도를 조회하지 못했습니다. 새로고침으로 다시 시도하세요.' : 'Codex가 한도 정보를 보내지 않았습니다.';
   updateUsageMeter('codex-meter', windows[0]?.usedPercent);
   codexLimitDetail = output.title + (windows.length ? '\n갱신 ' + new Date().toLocaleString('ko-KR') : '');
   byId('codex-usage-detail').textContent = codexLimitDetail;

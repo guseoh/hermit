@@ -7,7 +7,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, fixtures })
   await evaluate('(() => { const tab = sessionTabs.get(' + JSON.stringify(fixtures[1].id) + '); if (tab?.workArea) { activateWorkAreaTab(tab, false); focusWorkspacePanel(tab.workArea.panel); } openReview("changes"); refreshGit(true); return true; })()');
   await waitFor(() => evaluate('reviewCwd() === ' + JSON.stringify(repo) + ' && !!byId("changes-list").querySelector(' + file + ')'), 'changed file listed');
   // 앞 시나리오가 연 터미널이 포커스를 가져가 검토 폴더가 바뀌면 diff 열기가 취소될 수 있어, 이 작업 패널에 포커스를 두고 연다.
-  // 파일 감시가 보낸 새로 고침이 diff를 여는 중에 겹치면 선택이 풀릴 수 있어, 열릴 때까지 몇 번 다시 누른다.
+  // 파일 감시가 보낸 새로고침이 diff를 여는 중에 겹치면 선택이 풀릴 수 있어, 열릴 때까지 몇 번 다시 누른다.
   const patchReady = 'chosenPatch?.name === "commit-smoke.txt" && chosenPatch.order.length >= 2';
   for (let attempt = 0; attempt < 3 && !await evaluate(patchReady); attempt++) {
     await evaluate('byId("changes-list").querySelector(' + file + ')?.click(); 0');

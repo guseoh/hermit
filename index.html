@@ -38,6 +38,7 @@
 <script type="module" src="renderer/views/shell-profiles.mjs"></script>
 <script type="module" src="renderer/views/port-banner.mjs"></script>
 <script type="module" src="renderer/views/settings-hub.mjs"></script>
+<script type="module" src="renderer/core/statusbar-config.mjs"></script>
 <script type="module" src="renderer/views/worktree-setup.mjs"></script>
 <script type="module" src="renderer/views/knowledge-search.mjs"></script>
 <script type="module" src="renderer/views/observability.mjs"></script>
@@ -90,6 +91,8 @@
     <button type="button" id="nav-new-task"><span aria-hidden="true" data-icon="sparkles"></span><span>새 작업 세션</span><kbd>Ctrl+N</kbd></button>
     <button type="button" id="show-agents"><span aria-hidden="true" data-icon="agents"></span><span>세션 현황</span></button>
     <button type="button" id="nav-floating-terminal" aria-controls="floating-terminal" aria-expanded="false"><span aria-hidden="true" data-icon="terminal"></span><span>스크래치 터미널</span><kbd>Ctrl+`</kbd></button>
+    <button type="button" id="nav-knowledge-search"><span aria-hidden="true" data-icon="search"></span><span>명령어·출력 검색</span><kbd>Ctrl+Shift+K</kbd></button>
+    <button type="button" id="nav-observability"><span aria-hidden="true" data-icon="resource"></span><span>비용·포트 현황</span></button>
   </nav>
   <header class="sidebar-heading" data-sidebar-content>
     <strong>프로젝트</strong>
@@ -145,7 +148,7 @@
   </header>
 
   <section id="changes-view" data-sidebar-content>
-    <div class="changes-toolbar"><span id="git-branch"></span><button id="refresh-git" class="icon-button" title="새로 고침" aria-label="새로 고침"></button></div>
+    <div class="changes-toolbar"><span id="git-branch"></span><button id="refresh-git" class="icon-button" title="새로고침" aria-label="새로고침"></button></div>
     <div id="changes-list"></div>
     <details id="review-notes" hidden open>
       <summary><span id="review-notes-count"></span></summary>
@@ -173,7 +176,7 @@
       <p id="commit-status" role="status"></p>
     </form>
     <div id="patch-review" hidden>
-      <div class="changes-toolbar"><span id="patch-title"></span><button id="reload-patch" type="button" hidden>파일이 변경됨 · 새 diff 보기</button><button id="expand-diff" class="icon-button" title="diff 넓게 보기" aria-label="diff 넓게 보기" aria-pressed="false"></button></div>
+      <div class="changes-toolbar"><span id="patch-title"></span><button id="reload-patch" type="button" hidden>파일이 변경됨 · 새 diff 보기</button><button id="expand-diff" class="icon-button" title="편집 영역의 diff 탭으로 크게 보기" aria-label="편집 영역의 diff 탭으로 크게 보기"></button></div>
       <div class="patch-body">
         <div id="patch-lines" aria-label="diff 줄 선택 (Shift+클릭으로 범위 선택)"></div>
         <div id="patch-float" class="patch-float" role="toolbar" aria-label="선택한 줄" hidden><span id="patch-float-count"></span><button id="patch-float-attach" type="button" title="선택한 줄을 활성 터미널에 붙여 넣습니다">터미널에</button><button id="patch-float-note" type="button">노트</button><button id="patch-float-clear" type="button" class="ghost">해제</button></div>
@@ -225,14 +228,15 @@
 </aside>
 <footer id="agent-usage" aria-label="사용량 및 시스템 상태">
   <span class="usage-caption">사용량</span>
-  <button type="button" class="usage-segment" aria-label="Claude 사용량 상세" aria-haspopup="dialog"><span class="agent-mark" data-provider="claude" data-icon="claude-logo" aria-hidden="true"></span><span class="usage-label">Claude</span><span id="claude-usage" title="Claude Code 오늘 사용량">–</span></button>
-  <button type="button" class="usage-segment" aria-label="Codex 사용량 상세" aria-haspopup="dialog"><span class="agent-mark" data-provider="codex" data-icon="openai-logo" aria-hidden="true"></span><span class="usage-label">Codex</span><meter id="codex-meter" aria-label="Codex 남은 한도" min="0" max="100" low="15" high="40" optimum="100" hidden></meter><span id="codex-usage" title="새로 고침을 누르면 Codex 한도를 조회합니다">–</span></button>
-  
+  <button type="button" class="usage-segment" data-statusbar-widget="claude" aria-label="Claude 사용량 상세" aria-haspopup="dialog"><span class="agent-mark" data-provider="claude" data-icon="claude-logo" aria-hidden="true"></span><span class="usage-label">Claude</span><span id="claude-usage" title="Claude Code 오늘 사용량">–</span></button>
+  <button type="button" class="usage-segment" data-statusbar-widget="codex" aria-label="Codex 사용량 상세" aria-haspopup="dialog"><span class="agent-mark" data-provider="codex" data-icon="openai-logo" aria-hidden="true"></span><span class="usage-label">Codex</span><meter id="codex-meter" aria-label="Codex 남은 한도" min="0" max="100" low="15" high="40" optimum="100" hidden></meter><span id="codex-usage" title="새로고침을 누르면 Codex 한도를 조회합니다">–</span></button>
+  <span class="usage-actions" data-statusbar-widget="usage-actions">
   <button id="refresh-codex-usage" type="button" class="icon-button" title="Codex 사용량 조회" aria-label="Codex 사용량 조회"></button>
   <button id="open-agent-usage" type="button" class="icon-button" title="에이전트 사용량 상세" aria-label="에이전트 사용량 상세" aria-haspopup="dialog" data-icon="resource"></button>
+  </span>
   <div class="system-segments">
-    <button id="sleep-button" type="button" popovertarget="sleep-menu"><span id="sleep-icon"></span><span id="sleep-label">절전 허용</span></button>
-    <button id="resource-button" type="button" popovertarget="resource-menu"><span id="resource-icon"></span><span>리소스</span></button>
+    <button id="sleep-button" data-statusbar-widget="sleep" type="button" popovertarget="sleep-menu"><span id="sleep-icon"></span><span id="sleep-label">절전 허용</span></button>
+    <button id="resource-button" data-statusbar-widget="resource" type="button" popovertarget="resource-menu"><span id="resource-icon"></span><span>리소스</span></button>
   </div>
 </footer>
 <dialog id="agent-usage-dialog" aria-labelledby="agent-usage-title">
@@ -252,7 +256,7 @@
   <button type="button" data-sleep="off">꺼짐</button>
 </div>
 <div id="resource-menu" popover="auto" class="status-menu">
-  <div class="resource-header"><strong>리소스 관리자</strong><button id="refresh-resources" type="button">새로 고침</button></div>
+  <div class="resource-header"><strong>리소스 관리자</strong><button id="refresh-resources" type="button">새로고침</button></div>
   <div id="resource-summary" role="status"></div>
   <table><thead><tr><th>이름</th><th title="프로세스 전용으로 커밋된 메모리(Private Bytes)">메모리</th></tr></thead><tbody id="resource-rows"></tbody></table>
 </div>

@@ -68,7 +68,23 @@ function renderForm(content, state, found) {
   dirs.placeholder = 'node_modules\napps/web/node_modules';
   dirs.value = config.dirs.join('\n');
   dirsField.append(toolElement('span', '공유할 폴더(저장소 기준 상대 경로, 한 줄에 하나, 최대 10개)'), dirs);
-  share.append(toggle, dirsField, toolElement('small', 'Git이 무시하는 폴더만 연결합니다. 정리할 때는 링크만 해제하고 원본 폴더는 지우지 않습니다. '
+  // 폴더 선택: 저장소 안의 폴더를 고르면 상대 경로를 한 줄 더한다.
+  const pickFeedback = toolElement('small', '', 'tool-error');
+  pickFeedback.hidden = true;
+  const pick = button('폴더 선택…', async () => {
+    pickFeedback.hidden = true;
+    const chosen = await api.folder();
+    if (!chosen) return;
+    const root = found.root.replace(/[\\/]+$/, '');
+    const inside = chosen.toLowerCase().startsWith(root.toLowerCase() + '\\') || chosen.toLowerCase().startsWith(root.toLowerCase() + '/');
+    if (!inside) { pickFeedback.textContent = '저장소(' + root + ') 안의 폴더를 고르세요.'; pickFeedback.hidden = false; return; }
+    const relative = chosen.slice(root.length + 1).replace(/\\/g, '/');
+    const lines = dirs.value.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    if (!lines.includes(relative)) dirs.value = [...lines, relative].join('\n');
+    enabled.checked = true;
+  });
+  pick.className = 'ghost';
+  share.append(toggle, dirsField, pick, pickFeedback, toolElement('small', 'Git이 무시하는 폴더만 연결합니다. 정리할 때는 링크만 해제하고 원본 폴더는 지우지 않습니다. '
     + '공유하면 한 worktree의 설치·삭제가 원본과 다른 worktree에도 바로 반영됩니다.'));
 
   const hook = toolElement('fieldset', '', 'worktree-setup-section');

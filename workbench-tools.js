@@ -297,6 +297,14 @@ function showRunProfiles(cwd) {
   const feedback = toolElement('p');
   feedback.setAttribute('role', 'status');
   let editing;
+  const cancel = button('편집 취소', () => {
+    editing = undefined;
+    form.reset();
+    save.textContent = '프로필 추가';
+    cancel.hidden = true;
+  });
+  cancel.className = 'ghost';
+  cancel.hidden = true;
   function persist(next) {
     stored[key] = next;
     localStorage.setItem(runProfilesKey, JSON.stringify(stored));
@@ -318,12 +326,18 @@ function showRunProfiles(cwd) {
       name.input.value = profile.name;
       command.input.value = profile.command;
       save.textContent = '프로필 저장';
+      cancel.hidden = false;
       name.input.focus();
-    }), button('삭제', () => persist(profiles.filter(item => item.id !== profile.id))));
+    }), button('삭제', async () => {
+      if (!await confirmAction({ title: '실행 프로필을 지울까요?', target: profile.name, details: [profile.command], confirmLabel: '삭제', danger: true })) return;
+      persist(profiles.filter(item => item.id !== profile.id));
+    }));
     row.append(text, actions);
     content.append(row);
   });
-  form.append(name.field, command.field, save, feedback);
+  const buttons = toolElement('div', '', 'tool-actions');
+  buttons.append(save, cancel);
+  form.append(name.field, command.field, buttons, feedback);
   form.onsubmit = event => {
     event.preventDefault();
     const profile = { id: editing ?? crypto.randomUUID(), name: name.input.value.trim(), command: command.input.value.trim() };
@@ -354,8 +368,8 @@ function openPreviewPanel(area = workAreaFor(), saved) {
   input.required = true;
   const load = toolElement('button', '열기');
   let address;
-  const reload = button('새로 고침', () => { frame.src = address; });
-  const external = button('브라우저', () => api.openLocalPreview(address));
+  const reload = button('새로고침', () => { frame.src = address; });
+  const external = button('외부 브라우저', () => api.openLocalPreview(address));
   // 스크린샷을 앱 데이터에 PNG로 저장하고, 그 경로를 활성 터미널에 넣는다(Claude Code·Codex는 이미지 경로를 읽는다).
   const capture = button('스크린샷', async () => {
     const rect = frame.getBoundingClientRect();
@@ -395,6 +409,8 @@ function openPreviewPanel(area = workAreaFor(), saved) {
   if (pane) input.value = recentContext(pane).text.match(/https?:\/\/(?:localhost|127\.0\.0\.1):\d+/i)?.[0] ?? '';
   panel.append(toolbar, feedback, frame);
   const tab = { name: '웹 미리보기', icon: 'web', host: panel, cwd: area.current?.cwd ?? pane?.cwd ?? reviewCwd() };
+  // 포트 배너 등에서 이 미리보기 탭을 다른 주소로 다시 쓴다.
+  tab.navigate = url => { input.value = url; toolbar.requestSubmit(); };
   attachWorkAreaTab(tab, area, !saved);
   if (saved) {
     tab.cwd = saved.cwd;
@@ -772,7 +788,17 @@ function showMarkdownNotes(area = workAreaFor()) {
     const row = toolElement('div', '', 'tool-row tool-list-row');
     const name = toolElement('span', note.name);
     name.title = note.file ?? '로컬 초안';
-    row.append(name, button('열기', () => { toolsDialog.close(); showNote(note, area); }));
+    const actions = toolElement('div', '', 'tool-actions');
+    const remove = button('목록에서 지우기', async () => {
+      if (!await confirmAction({ title: '노트를 목록에서 지울까요?', target: note.name,
+        details: [note.file ? '디스크의 파일(' + note.file + ')은 지우지 않습니다.' : '저장하지 않은 초안이라 내용이 사라집니다.'], confirmLabel: '지우기', danger: !note.file })) return;
+      delete notes[note.id];
+      localStorage.setItem(notesKey, JSON.stringify(notes));
+      showMarkdownNotes(area);
+    });
+    remove.className = 'ghost';
+    actions.append(button('열기', () => { toolsDialog.close(); showNote(note, area); }), remove);
+    row.append(name, actions);
     content.append(row);
   }
 }

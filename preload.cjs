@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('workbench', {
   claudeHelp: () => ipcRenderer.invoke('claude-help'),
   codexUsage: () => ipcRenderer.invoke('codex-usage'),
   claudeUsageScan: () => ipcRenderer.invoke('claude-usage-scan'),
+  killPortProcess: (port, pid) => ipcRenderer.invoke('kill-port-process', port, pid),
   onCodexRateLimits: callback => ipcRenderer.on('codex-rate-limits', (_, params) => callback(params)),
   taskLegacySession: taskId => ipcRenderer.invoke('task-legacy-session', taskId),
   openInExplorer: directory => ipcRenderer.invoke('open-in-explorer', directory),

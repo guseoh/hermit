@@ -151,7 +151,7 @@ function buildInstructionsPane() {
     el('h3', '', '에이전트 지침·규칙'),
     el('p', 'settings-hub-muted', '프로젝트(CLAUDE.md, AGENTS.md, .agents/)와 전역 지침·설정 파일을 확인하고 편집합니다.')
   );
-  const refreshBtn = el('button', 'ghost', '새로 고침');
+  const refreshBtn = el('button', 'ghost', '새로고침');
   refreshBtn.type = 'button';
   header.append(titleWrap, refreshBtn);
 
@@ -323,7 +323,7 @@ function buildMcpPane() {
     el('h3', '', 'MCP 서버'),
     el('p', 'settings-hub-muted', '프로젝트 .mcp.json과 Claude·Codex 전역 설정에 등록된 MCP 서버를 한곳에서 확인합니다.')
   );
-  const refreshBtn = el('button', 'ghost', '새로 고침');
+  const refreshBtn = el('button', 'ghost', '새로고침');
   refreshBtn.type = 'button';
   header.append(titleWrap, refreshBtn);
 

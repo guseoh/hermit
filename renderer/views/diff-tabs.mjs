@@ -129,13 +129,39 @@ async function openDiffTab(cwd, entry, area = workAreaFor(), saved) {
     toggle.dataset.diffMode = value;
     modes.append(toggle);
   }
+  // 이전·다음 hunk: 지금 보이는 위치를 기준으로 위·아래 hunk 머리줄로 스크롤한다.
+  const jump = direction => {
+    const hunks = [...body.querySelectorAll('.diff-line.hunk')];
+    if (!hunks.length) return;
+    const top = body.scrollTop + 4;
+    const target = direction > 0 ? hunks.find(node => node.offsetTop > top) : hunks.findLast(node => node.offsetTop < top - 8);
+    (target ?? (direction > 0 ? hunks.at(-1) : hunks[0])).scrollIntoView({ block: 'start' });
+    const index = hunks.indexOf(target ?? (direction > 0 ? hunks.at(-1) : hunks[0]));
+    position.textContent = (index + 1) + ' / ' + hunks.length;
+  };
+  const previous = button('', () => jump(-1));
+  previous.className = 'icon-button';
+  previous.title = previous.ariaLabel = '이전 변경 묶음 (Shift+F7)';
+  setPanelIcon(previous, 'chevron-up');
+  const next = button('', () => jump(1));
+  next.className = 'icon-button';
+  next.title = next.ariaLabel = '다음 변경 묶음 (F7)';
+  setPanelIcon(next, 'chevron-down');
+  const position = document.createElement('small');
+  position.className = 'diff-hunk-position';
+  position.setAttribute('aria-live', 'polite');
   const refresh = button('', () => loadDiff(tab));
   refresh.className = 'icon-button';
-  refresh.title = refresh.ariaLabel = 'diff 새로 고침';
+  refresh.title = refresh.ariaLabel = 'diff 새로고침';
   setPanelIcon(refresh, 'refresh');
-  header.append(title, kind, modes, editorButton(() => ({ root: cwd, path: entry.name, gitRoot: true })), refresh);
   const body = document.createElement('div');
   body.className = 'diff-tab-body';
+  body.tabIndex = 0;
+  header.append(title, kind, modes, previous, position, next, editorButton(() => ({ root: cwd, path: entry.name, gitRoot: true })), refresh);
+  host.addEventListener('keydown', event => {
+    if (event.key === 'F7') { event.preventDefault(); jump(event.shiftKey ? -1 : 1); }
+    else if (event.altKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) { event.preventDefault(); jump(event.key === 'ArrowDown' ? 1 : -1); }
+  });
   host.append(header, body);
   const tab = { name: 'diff · ' + entry.name.split('/').at(-1), icon: 'branch', host, cwd, diffEntry: { cwd, name: entry.name, kind: entry.kind } };
   tab.onClose = () => diffTabs.delete(key);

@@ -434,7 +434,11 @@ function showContextMenu(entries, x, y, label = '메뉴') {
   contextMenu.style.top = (y + rect.height + 4 > innerHeight ? Math.max(4, y - rect.height) : y) + 'px';
   contextMenu.querySelector('button:not(:disabled)')?.focus();
 }
-contextMenu.addEventListener('keydown', event => menuKeys(contextMenu, event));
+// 열린 메뉴 팝오버 안에서는 ↑↓·Home·End로 항목을 옮겨 다닌다(입력칸이 있는 팔레트는 제외).
+document.addEventListener('keydown', event => {
+  const menu = event.target.closest?.('[popover]');
+  if (menu?.matches('[role=menu], #panel-menu, .status-menu') && !event.target.matches('input, textarea, select')) menuKeys(menu, event);
+});
 
 // role=menu 팝오버의 방향키 이동.
 function menuKeys(menu, event) {

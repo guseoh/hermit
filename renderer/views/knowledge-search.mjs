@@ -219,23 +219,7 @@ function showKnowledgeSearch(initialQuery = '') {
   input.focus();
 }
 
-// 사이드바 바로가기에 명령어·출력 검색 버튼을 더한다.
-const sidebarNav = document.querySelector('#workspaces-panel .sidebar-nav');
-if (sidebarNav && !byId('nav-knowledge-search')) {
-  const navBtn = document.createElement('button');
-  navBtn.type = 'button';
-  navBtn.id = 'nav-knowledge-search';
-  const icon = document.createElement('span');
-  icon.setAttribute('aria-hidden', 'true');
-  setPanelIcon(icon, 'search');
-  const label = document.createElement('span');
-  label.textContent = '명령어·출력 검색';
-  const key = document.createElement('kbd');
-  key.textContent = 'Ctrl+Shift+K';
-  navBtn.append(icon, label, key);
-  navBtn.onclick = () => showKnowledgeSearch();
-  sidebarNav.append(navBtn);
-}
+byId('nav-knowledge-search').onclick = () => showKnowledgeSearch();
 
 window.showKnowledgeSearch = showKnowledgeSearch;
 window.knowledgeSearch = { indexCommand, show: showKnowledgeSearch };

@@ -156,7 +156,7 @@ async function removeWorktree(directory, branch, force = false, base) {
   const target = path.resolve(directory);
   const container = path.dirname(target);
   if (!container.toLowerCase().endsWith('.worktrees') || path.basename(target) !== branch.slice('agent/'.length)) {
-    throw new Error('Workbench가 만든 worktree만 정리할 수 있습니다.');
+    throw new Error('Hermit이 만든 worktree만 정리할 수 있습니다.');
   }
   const root = path.join(path.dirname(container), path.basename(container).slice(0, -'.worktrees'.length));
   const list = await worktrees(root);
@@ -339,7 +339,7 @@ async function chooseEntries(cwd, names, kinds, withRenameSource) {
   const chosen = new Set();
   for (const name of names) {
     const entries = snapshot.files.filter(file => file.name === name && kinds.includes(file.kind));
-    if (!entries.length) throw new Error('변경 목록이 바뀌었습니다. 목록을 새로 고침하세요.');
+    if (!entries.length) throw new Error('변경 목록이 바뀌었습니다. 목록을 새로고침하세요.');
     for (const entry of entries) { chosen.add(entry.name); if (withRenameSource && entry.from) chosen.add(entry.from); }
   }
   return { root: snapshot.root, paths: [...chosen] };
@@ -523,7 +523,7 @@ function gitHead(cwd, args, maxChars) {
 async function diff(cwd, name, kind) {
   const { root, files } = await status(cwd);
   const entry = files.find(item => item.name === name && item.kind === kind);
-  if (!entry) throw new Error('변경 목록이 바뀌었습니다. 목록을 새로 고침하세요.');
+  if (!entry) throw new Error('변경 목록이 바뀌었습니다. 목록을 새로고침하세요.');
   return diffEntry(root, entry);
 }
 

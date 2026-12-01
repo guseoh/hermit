@@ -45,6 +45,30 @@ function rowFor(root, entry, depth) {
   return row;
 }
 
+tree.addEventListener('keydown', event => {
+  const rows = [...tree.querySelectorAll('.files-row')];
+  const current = document.activeElement?.closest?.('.files-row');
+  const index = rows.indexOf(current);
+  if (index < 0 || event.altKey || event.ctrlKey || event.metaKey) return;
+  const expandedState = current.getAttribute('aria-expanded');
+  const focusPath = path => tree.querySelector('.files-row[data-path="' + CSS.escape(path) + '"]')?.focus();
+  let target;
+  if (event.key === 'ArrowDown') target = rows[index + 1];
+  else if (event.key === 'ArrowUp') target = rows[index - 1];
+  else if (event.key === 'Home') target = rows[0];
+  else if (event.key === 'End') target = rows.at(-1);
+  else if (event.key === 'ArrowRight') {
+    if (expandedState === 'false') { event.preventDefault(); current.click(); return; }
+    if (expandedState === 'true') target = rows[index + 1];
+  } else if (event.key === 'ArrowLeft') {
+    if (expandedState === 'true') { event.preventDefault(); current.click(); return; }
+    const parent = current.dataset.path.split('/').slice(0, -1).join('/');
+    if (parent) { event.preventDefault(); focusPath(parent); return; }
+  } else return;
+  event.preventDefault();
+  target?.focus();
+});
+
 async function renderTree() {
   const token = ++renderToken;
   const root = filesRoot();
