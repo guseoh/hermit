@@ -441,8 +441,15 @@ function buildAppearancePane() {
   grid.setAttribute('role', 'radiogroup');
   grid.setAttribute('aria-label', '터미널 컬러 스킴');
   const colorsBox = el('div', 'scheme-colors');
+  const palette = el('details', 'settings-hub-card scheme-picker');
+  const summary = el('summary', 'settings-hub-card-head');
+  const schemeName = el('span', 'settings-hub-muted');
+  summary.append(el('strong', '', '터미널 색상표'), schemeName);
+  palette.append(summary);
+  dialog.addEventListener('close', () => { palette.open = false; });
   const render = () => {
     const current = config().scheme;
+    schemeName.textContent = schemes[current]?.name ?? '앱 테마 따르기';
     grid.replaceChildren(...['auto', ...Object.keys(schemes)].map(id => {
       const option = el('button', 'scheme-card');
       option.type = 'button';
@@ -468,7 +475,10 @@ function buildAppearancePane() {
   const resetColors = el('button', 'ghost', '바꾼 색 되돌리기');
   resetColors.type = 'button';
   resetColors.onclick = () => { update({ overrides: null }); render(); };
-  pane.append(card('터미널 컬러 스킴', grid), card((() => { const head = el('span', 'settings-hub-card-title'); head.append(el('strong', '', '색 직접 고르기 (ANSI 16색)'), resetColors); return head; })(), colorsBox));
+  const colorsHead = el('div', 'settings-hub-card-head');
+  colorsHead.append(el('strong', '', '색 직접 고르기 (ANSI 16색)'), resetColors);
+  palette.append(grid, colorsHead, colorsBox);
+  pane.append(palette);
   document.addEventListener('hermit-theme-change', render);
   return { element: pane, refresh: render };
 }
@@ -900,6 +910,7 @@ function buildAgentsExtra() {
       const rows = status ? [
         ['Claude Code', status.claude.installed, status.claude.installed ? (status.claude.loggedIn === false ? '로그인 필요' : status.claude.version) : '설치되지 않음'],
         ['Codex CLI', status.codex.installed, status.codex.installed ? status.codex.version : '설치되지 않음'],
+        ['Antigravity (agy)', Boolean(status.agy?.installed), status.agy?.installed ? (status.agy.version || '설치됨') : '설치되지 않음'],
         ['GitHub CLI', status.github.installed && status.github.loggedIn, !status.github.installed ? '설치되지 않음' : status.github.loggedIn ? (status.github.user ?? '로그인됨') : '로그인 필요']
       ] : [];
       body.replaceChildren(...(rows.length ? rows.map(([name, ok, detail]) => {
@@ -923,9 +934,12 @@ function selectTab(tabId, focus = false) {
   activeTab = tabId;
   for (const [id, btn] of navButtons) {
     btn.setAttribute('aria-selected', String(id === tabId));
+    btn.autofocus = id === tabId;
     btn.tabIndex = id === tabId ? 0 : -1;
   }
   for (const [id, elements] of panes) for (const node of elements) node.hidden = id !== tabId;
+  const scrollBody = dialog.querySelector('.settings-hub-body');
+  if (scrollBody) scrollBody.scrollTop = 0;
   if (focus) navButtons.get(tabId)?.focus();
   if (dialog?.open) builders[tabId]?.refresh?.();
 }
@@ -980,7 +994,12 @@ function initSettingsHub() {
   else form.append(shell);
   selectTab('appearance');
   // 대화상자가 열릴 때 지금 탭의 내용을 새로 읽는다.
-  new MutationObserver(() => { if (dialog.open) refreshActiveTab(); }).observe(dialog, { attributes: true, attributeFilter: ['open'] });
+  new MutationObserver(() => {
+    if (!dialog.open) return;
+    navButtons.get(activeTab)?.focus({ preventScroll: true });
+    body.scrollTop = 0;
+    refreshActiveTab();
+  }).observe(dialog, { attributes: true, attributeFilter: ['open'] });
   // 저장하지 않은 지침 편집이 있으면 닫기 전에 확인한다.
   dialog.addEventListener('cancel', async event => {
     if (!dirtyChecks.some(check => check())) return;

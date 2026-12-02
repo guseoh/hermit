@@ -15,6 +15,7 @@ function indexCommand(pane, record) {
     provider: 'shell',
     project,
     title: String(record.label ?? '').trim(),
+    command: String(record.command ?? '').trim(),
     text,
     at: record.at ?? Date.now()
   }).catch(() => {});
@@ -174,14 +175,42 @@ function showKnowledgeSearch(initialQuery = '') {
             actions.append(jumpBtn);
           }
         } else if (item.kind === 'command') {
-          const command = String(item.title || '').trim();
-          if (command) {
-            const rerun = button('활성 터미널에서 다시 실행', () => {
+          const rawCommand = String(item.command || '').trim();
+          const fallbackTitle = String(item.title || '').trim();
+          const insertText = rawCommand || fallbackTitle;
+          if (rawCommand) {
+            const rerun = button('활성 터미널에서 다시 실행', async () => {
+              const target = window.ptyBridge.activePane?.();
+              if (!target) {
+                toolsDialog.close();
+                return window.ptyBridge.pasteToActiveTerminal(rawCommand, { submit: false, label: fallbackTitle || rawCommand.slice(0, 60) });
+              }
+              const targetCwd = target.promptDirectory || target.cwd || '';
+              const sameFolder = !item.project || targetCwd.toLowerCase() === item.project.toLowerCase();
+              const targetDesc = `대상 터미널: ${target.tab?.name || '현재 터미널'} (${targetCwd || '알 수 없음'})`;
+              const folderWarn = sameFolder ? '' : `\n기록 폴더(${item.project})와 다른 폴더에서 실행됩니다.`;
+              const preview = rawCommand.length > 600 ? rawCommand.slice(0, 600) + '\n…' : rawCommand;
+              const ok = await confirmAction({
+                title: '기록한 명령을 다시 실행할까요?',
+                result: `${targetDesc}${folderWarn}\n\n${preview}`,
+                confirmLabel: '실행',
+                cancelLabel: '취소'
+              });
+              if (!ok) return;
               toolsDialog.close();
-              return window.ptyBridge.pasteToActiveTerminal(command, { submit: true, label: command });
+              return window.ptyBridge.pasteToActiveTerminal(rawCommand, { pane: target, submit: true, label: fallbackTitle || rawCommand.slice(0, 60) });
             });
             rerun.className = 'primary';
             actions.append(rerun);
+          }
+          if (insertText) {
+            const pasteBtn = button('입력창에 넣기', () => {
+              toolsDialog.close();
+              return window.ptyBridge.pasteToActiveTerminal(insertText, { submit: false, label: fallbackTitle || insertText.slice(0, 60) });
+            });
+            pasteBtn.className = rawCommand ? 'ghost' : 'primary';
+            if (!rawCommand) pasteBtn.title = '원문이 없는 과거 기록입니다. 입력창에 넣어 확인한 뒤 실행하세요.';
+            actions.append(pasteBtn);
           }
           if (item.project) {
             const termBtn = button('그 폴더에서 새 터미널', () => {

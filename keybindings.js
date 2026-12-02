@@ -48,6 +48,7 @@ const keybindingActions = [
 
 // 터미널 안에서 키를 받는 동작(설정의 단축키 표에 함께 보이지만 재지정하지 않는다).
 const terminalKeyNotes = [
+  ['Esc', '터미널에서 선택한 텍스트 해제'],
   ['Ctrl+F / Ctrl+Shift+F', '터미널에서 찾기 (에이전트 CLI 안에서는 Ctrl+Shift+F)'],
   ['Ctrl+C', '선택한 글이 있으면 복사, 없으면 중단 신호'],
   ['Ctrl+V / Ctrl+Shift+V', '붙여넣기'],

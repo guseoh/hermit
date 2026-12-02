@@ -22,8 +22,9 @@ function normalizeRecord(input, { maxTextLength = DEFAULT_MAX_TEXT_LENGTH } = {}
   const kind = VALID_KINDS.has(input.kind) ? input.kind : null;
   if (!kind) return null;
   const title = clampString(input.title, DEFAULT_MAX_TITLE_LENGTH);
+  const command = clampString(input.command, maxTextLength);
   const text = clampString(input.text, maxTextLength);
-  if (!title && !text) return null;
+  if (!title && !command && !text) return null;
   const role = VALID_ROLES.has(input.role) ? input.role : (kind === 'command' ? 'command' : '');
   const project = clampString(input.project, 512);
   const taskId = clampString(input.taskId, 128);
@@ -32,7 +33,9 @@ function normalizeRecord(input, { maxTextLength = DEFAULT_MAX_TEXT_LENGTH } = {}
   const at = Number.isFinite(input.at) && input.at > 0 ? Math.floor(input.at) : Date.now();
   const rawId = clampString(input.id, 180);
   const id = rawId || (kind + ':' + crypto.createHash('sha1').update(`${project}\0${taskId}\0${title}\0${text.slice(0, 512)}`).digest('hex').slice(0, 16));
-  return { id, kind, role, taskId, taskName, provider, project, title, text, at };
+  const record = { id, kind, role, taskId, taskName, provider, project, title, text, at };
+  if (command) record.command = command;
+  return record;
 }
 
 function tokenizeQuery(query) {
@@ -157,7 +160,7 @@ function createKnowledgeIndex(filePath, options = {}) {
         if (recProj !== projectFilter && !recProj.startsWith(projectFilter + '\\') && !recProj.startsWith(projectFilter + '/')) continue;
       }
       const titleLower = record.title.toLowerCase();
-      const haystack = (record.title + '\n' + record.text + '\n' + record.taskName + '\n' + record.project).toLowerCase();
+      const haystack = (record.title + '\n' + (record.command || '') + '\n' + record.text + '\n' + record.taskName + '\n' + record.project).toLowerCase();
       if (terms.length && !terms.every(term => haystack.includes(term))) continue;
 
       let score = 0;

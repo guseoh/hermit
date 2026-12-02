@@ -720,7 +720,7 @@ function recordCommand(pane, encodedCommand, outcome = {}) {
   const maxRecordChars = 65536;
   const clipRecord = value => value.length > maxRecordChars ? value.slice(0, maxRecordChars) + '\n… (64KB 초과로 잘림)' : value;
   const record = {
-    id: crypto.randomUUID(), text: clipRecord(text), output: clipRecord(output), label: label.slice(0, 180), selected: false,
+    id: crypto.randomUUID(), text: clipRecord(text), output: clipRecord(output), label: label.slice(0, 180), command: clipRecord(command), selected: false,
     sourceCwd: start.cwd, ok: outcome.ok, duration: outcome.duration, at: Date.now(), marker: start.marker
   };
   pane.records.push(record);

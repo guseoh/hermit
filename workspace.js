@@ -524,16 +524,49 @@ function createSessionPlaceholder(task, area) {
 }
 
 // 에이전트 TUI가 뜨고 출력이 잠시 멈추면(입력을 받을 준비) 첫 요청을 붙여 넣고 Enter를 보낸다. 셸 작업은 붙여 넣기만 한다.
+// 30초 안에 준비 신호가 확인되지 않으면 임의로 전송하지 않고 대기 배너와 '지금 보내기'를 표시한다.
 function deliverInitialPrompt(pane, text, task) {
   if (!pane || !text) return;
   const submit = pane.launcher !== 'shell';
+  const label = '첫 요청' + (task ? ' · ' + task.name : '');
   const started = Date.now();
-  const check = () => {
+  let banner = null;
+
+  const clearBanner = () => {
+    banner?.remove();
+    banner = null;
+  };
+
+  const sendNow = (focus = false) => {
+    clearBanner();
     if (!panes.has(pane.id) || pane.exited) return;
+    window.ptyBridge.pasteToActiveTerminal(text, { pane, submit, focus, label }).catch(report);
+  };
+
+  const showPendingBanner = () => {
+    if (banner || !pane.section || !panes.has(pane.id) || pane.exited) return;
+    banner = document.createElement('div');
+    banner.className = 'pending-prompt-banner';
+    banner.setAttribute('role', 'status');
+    const msg = document.createElement('span');
+    msg.className = 'pending-prompt-text';
+    msg.textContent = '에이전트 입력 대기 중 · 준비되면 지금 보내기를 누르세요';
+    msg.title = text.length > 300 ? text.slice(0, 300) + '…' : text;
+    const sendBtn = button('지금 보내기', () => sendNow(true));
+    sendBtn.className = 'primary';
+    const cancelBtn = button('취소', clearBanner);
+    cancelBtn.className = 'ghost';
+    banner.append(msg, sendBtn, cancelBtn);
+    pane.section.append(banner);
+  };
+
+  const check = () => {
+    if (!panes.has(pane.id) || pane.exited) { clearBanner(); return; }
     const quiet = pane.lastOutputAt && Date.now() - pane.lastOutputAt > 1200;
     const ready = !submit || (pane.agentState === 'started' && quiet && Date.now() - started > 2500);
-    if (!ready && Date.now() - started < 30000) { setTimeout(check, 300); return; }
-    window.ptyBridge.pasteToActiveTerminal(text, { pane, submit, focus: false, label: '첫 요청' + (task ? ' · ' + task.name : '') }).catch(report);
+    if (ready) { sendNow(false); return; }
+    if (Date.now() - started < 30000) { setTimeout(check, 300); return; }
+    showPendingBanner();
   };
   setTimeout(check, 500);
 }
@@ -1286,16 +1319,21 @@ async function requestCloseTask(task) {
   finishingTasks.add(task.id);
   try {
     const count = worktreePanes(task).length;
+    const gitState = await api.gitStatus(task.worktree.path).catch(() => null);
+    const dirtyCount = Array.isArray(gitState?.files) ? gitState.files.length : 0;
     const note = 'worktree 폴더를 지우고, 브랜치는 ' + (task.worktree.base || '기준 브랜치') + '에 병합된 경우에만 지웁니다. 푸시만 했거나 병합되지 않은 브랜치는 남겨 둡니다.' +
       (count ? '\n이 폴더에서 열린 터미널 ' + count + '개(작업 세션 포함)도 닫습니다.' : '');
-    const choice = await askWorktreeClose(task, note, null, 'worktree 정리 후 종료');
+    const dirtyWarning = dirtyCount > 0
+      ? '커밋하지 않은 변경 ' + dirtyCount + '개가 있습니다. 계속하면 이 변경은 사라집니다.'
+      : null;
+    const choice = await askWorktreeClose(task, note, dirtyWarning, dirtyCount > 0 ? '변경을 버리고 정리' : 'worktree 정리 후 종료');
     if (choice === 'keep') return closeWorkTab(task);
     if (choice !== 'remove') return;
     const session = sessionTabs.get(task.id);
     if (session?.panes && !await closeTab(session)) return;
     for (const pane of worktreePanes(task)) await closePane(pane, { confirm: false });
     await new Promise(resolve => setTimeout(resolve, 600));
-    let result = await api.taskWorktreeRemove(task.id, task.worktree.path, task.worktree.branch, false, task.worktree.base);
+    let result = await api.taskWorktreeRemove(task.id, task.worktree.path, task.worktree.branch, dirtyCount > 0, task.worktree.base);
     if (result.dirty) {
       const again = await askWorktreeClose(task, '변경을 커밋하거나 다른 곳에 옮긴 뒤 정리하는 것이 안전합니다.',
         '커밋하지 않은 변경 ' + result.dirty + '개가 있습니다. 계속하면 이 변경은 사라집니다.', '변경을 버리고 정리');
@@ -1414,6 +1452,7 @@ function filterTabMenu() {
 }
 tabSearch.oninput = filterTabMenu;
 tabSearch.onkeydown = event => {
+  if (event.isComposing || event.keyCode === 229) return;
   if (event.key !== 'Enter' && event.key !== 'ArrowDown') return;
   event.preventDefault();
   // 검색어와 실제로 맞는 항목을 먼저, 없으면 첫 에이전트(검색어를 첫 요청으로)

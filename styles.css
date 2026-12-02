@@ -365,14 +365,15 @@ body:not(.collapsed-results-panel) #show-changes, body:not(.collapsed-workspaces
 }
 
 /* Tabs */
+.work-tab, .scratch-tab { width: 280px; flex: 0 1 auto; }
 .work-tab {
-  position: relative; display: flex; flex: 0 1 200px; min-width: 80px; max-width: 240px; height: 100%;
+  position: relative; display: flex; min-width: 80px; height: 100%;
   background: transparent; border-right: 1px solid var(--border);
 }
 .work-tab[data-active=true] { background: var(--canvas); }
 .work-tab[data-active=true]::after { content: ""; position: absolute; inset: auto 0 -1px; height: 1px; background: var(--canvas); }
 .workspace-panel[data-focused=true] .work-tab[data-active=true]::before {
-  content: ""; position: absolute; inset: 0 0 auto; height: 1px; background: var(--foreground); opacity: .55;
+  content: ""; position: absolute; inset: 0 0 auto; height: 2px; background: var(--foreground); opacity: .85;
 }
 .work-tab button {
   min-height: 0; height: 100%; padding: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent;
@@ -398,7 +399,6 @@ body:not(.collapsed-results-panel) #show-changes, body:not(.collapsed-workspaces
 .work-tab:has(.state-glyph[data-state=waiting]) .work-tab-label { color: var(--agent-question-text); }
 /* 좁은 패널: 활성 탭이 아니면 닫기 단추를 숨겨 이름 자리를 남긴다(마우스를 올리면 보인다). */
 @container (max-width: 420px) {
-  .work-tab { flex-basis: 140px; }
   .work-tab:not([data-active=true]):not(:hover) .work-tab-close { display: none; }
 }
 body.dragging-tab, body.dragging-tab * { cursor: grabbing !important; }
@@ -545,6 +545,8 @@ meter[data-severity=critical]::-webkit-meter-even-less-good-value { background: 
   color: var(--muted-foreground); font-size: var(--text-3xs); font-weight: 500;
 }
 .usage-detail-updated { margin-right: 2px; color: var(--muted-foreground); font-size: var(--text-2xs); white-space: nowrap; }
+.usage-group { display: grid; gap: 6px; }
+.usage-group-title { color: var(--muted-foreground); font-size: var(--text-2xs); font-weight: 600; letter-spacing: .01em; padding-left: 2px; }
 .usage-window { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: color-mix(in srgb, var(--accent) 25%, transparent); }
 .usage-window-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .usage-window-label { color: var(--muted-foreground); font-size: var(--text-xs); }
@@ -795,7 +797,7 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 /* 스크래치 머리줄: 제목 · 셸 칩 · + ··· 상태·복사 · 탭으로 · 닫기 */
 .scratch-title { flex: 0 0 auto; font-size: var(--text-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted-foreground); }
 .scratch-tabs { display: flex; gap: 2px; min-width: 0; overflow: auto hidden; scrollbar-width: none; }
-.scratch-tab { display: flex; align-items: center; flex: 0 1 170px; min-width: 76px; height: 26px; border-radius: var(--radius-sm); }
+.scratch-tab { display: flex; align-items: center; min-width: 76px; height: 26px; border-radius: var(--radius-sm); }
 .scratch-tab[data-active=true] { background: var(--accent); }
 .scratch-tab > button:first-child { flex: 1; min-width: 0; min-height: 24px; height: 24px; padding: 0 4px 0 8px; gap: 6px; border: 0; box-shadow: none; background: transparent; font-size: var(--text-xs); font-weight: 400; justify-content: flex-start; }
 .scratch-tab-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
@@ -830,6 +832,14 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 .terminal-search .icon-button .workbench-icon { width: 14px; height: 14px; }
 .terminal-search-toggle { width: 26px; min-width: 26px; padding: 0; font: 600 var(--text-2xs) var(--mono); color: var(--muted-foreground); background: transparent; border-color: transparent; box-shadow: none; }
 .terminal-search-toggle[aria-pressed=true] { color: var(--foreground); background: var(--accent); border-color: var(--border-strong); }
+.pending-prompt-banner {
+  position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 6;
+  display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+  background: var(--popover); border: 1px solid var(--border-strong); border-radius: var(--radius-md);
+  box-shadow: var(--shadow-floating); font-size: var(--text-xs);
+}
+.pending-prompt-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--foreground); }
+.pending-prompt-banner button { min-height: 26px; padding: 0 10px; font-size: var(--text-xs); }
 .pane-actions { display: flex; align-items: center; gap: 2px; }
 .pane-actions button { min-height: 22px; height: 22px; padding: 0 6px; font-size: var(--text-2xs); }
 .pane-actions .icon-button { width: 22px; min-width: 22px; padding: 0; }
@@ -974,7 +984,7 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 .floating-notes-bar { display: flex; align-items: stretch; min-height: 38px; padding-right: 4px; background: var(--card); border-bottom: 1px solid var(--border); cursor: grab; }
 .floating-notes-bar:active { cursor: grabbing; }
 .floating-notes-tabs { display: flex; min-width: 0; overflow: auto hidden; scrollbar-width: none; }
-.floating-notes-tabs .work-tab { flex: 0 1 200px; min-width: 110px; gap: 6px; padding-right: 4px; }
+.floating-notes-tabs .work-tab { min-width: 110px; gap: 6px; padding-right: 4px; }
 .floating-notes-tabs .work-tab .workbench-icon { width: 14px; height: 14px; }
 .floating-notes-bar > .icon-button, .floating-notes-tools .icon-button { align-self: center; width: 26px; min-width: 26px; height: 26px; min-height: 26px; padding: 0; }
 .floating-notes-bar > .icon-button { margin-left: 4px; }
@@ -1299,8 +1309,11 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 #handoff-context { overflow-wrap: anywhere; color: var(--muted-foreground); }
 #handoff-text { width: 100%; min-height: 180px; resize: vertical; }
 /* Agents board: full-width main tab (kanban by state) */
-.agents-board { overflow: auto; }
+.agents-board { overflow: auto; container-type: inline-size; }
 .agent-board { display: grid; grid-template-columns: repeat(5, minmax(180px, 1fr)); gap: 12px; align-items: start; min-width: min-content; padding: 16px; }
+@container (max-width: 720px) {
+  .agent-board { grid-template-columns: 1fr; min-width: 0; }
+}
 .agent-board-lane { min-width: 0; display: grid; gap: 8px; }
 .agent-board-lane h3 { display: flex; align-items: center; gap: 6px; margin: 0 2px; font-size: var(--text-xs); font-weight: 600; color: var(--muted-foreground); }
 .agent-board-lane h3::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--muted-foreground); }
@@ -1549,10 +1562,10 @@ dialog .task-worktree input { width: auto; margin: 0; padding: 0; }
 .app-setting-row small { display: block; margin-top: 2px; color: var(--muted-foreground); font-size: 12.5px; line-height: 1.35; font-weight: 400; }
 #app-settings input[type=range] { width: clamp(65px, 14vw, 130px); margin: 0; }
 /* Settings Hub (left-tabbed upgrade of #app-settings) */
-#app-settings.settings-hub { width: min(880px, calc(100vw - 32px)); max-height: calc(100vh - 40px); padding: 20px 24px; }
-#app-settings.settings-hub form { display: flex; flex-direction: column; gap: 16px; min-height: min(560px, calc(100vh - 100px)); }
+#app-settings.settings-hub { width: min(880px, calc(100vw - 32px)); height: min(640px, calc(100vh - 40px)); padding: 20px 24px; overflow: hidden; }
+#app-settings.settings-hub form { display: flex; flex-direction: column; gap: 16px; height: 100%; }
 .settings-hub-shell { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 20px; flex: 1; min-height: 0; }
-.settings-hub-nav { display: flex; flex-direction: column; gap: 2px; padding-right: 12px; border-right: 1px solid var(--border); }
+.settings-hub-nav { display: flex; flex-direction: column; gap: 2px; padding-right: 12px; border-right: 1px solid var(--border); overflow-y: auto; }
 .settings-hub-tab {
   justify-content: flex-start; min-height: 32px; padding: 0 10px; border: 0; box-shadow: none;
   background: transparent; color: var(--muted-foreground); font-size: var(--text-sm); font-weight: 400; border-radius: var(--radius-sm);
@@ -1627,14 +1640,15 @@ textarea.settings-hub-text { font-family: var(--mono); resize: vertical; }
 .settings-hub-row select { min-height: 30px; padding: 0 6px; font-size: var(--text-xs); background: var(--surface-subtle); border: 1px solid var(--input); border-radius: var(--radius-sm); }
 .settings-hub-inline { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .settings-hub-inline button { min-height: 28px; height: 28px; padding: 0 10px; font-size: var(--text-xs); }
-.settings-hub-card-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
-.settings-hub-card-title button { min-height: 26px; height: 26px; padding: 0 10px; font-size: var(--text-xs); }
 .settings-hub-tools { justify-content: flex-start; padding: 12px 16px; }
 .settings-hub-card .actions { justify-content: flex-end; padding: 10px 16px; }
 .settings-hub-card > .settings-hub-feedback { padding: 0 16px; }
 .settings-hub-pane fieldset.app-settings-group { margin: 0; }
 /* 컬러 스킴 카드와 미리보기 */
 .scheme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 10px; padding: 12px; }
+.scheme-picker > summary { display: list-item; cursor: pointer; }
+.scheme-picker > summary .settings-hub-muted { margin-left: 8px; }
+.scheme-picker:not([open]) > summary { border-bottom: 0; }
 .scheme-card { display: flex; flex-direction: column; align-items: stretch; gap: 6px; height: auto; min-height: 0; padding: 6px; text-align: left; white-space: normal; background: transparent; border: 1px solid var(--border); }
 .scheme-card[aria-checked=true] { border-color: var(--foreground); box-shadow: 0 0 0 1px var(--foreground); }
 .scheme-name { font-size: var(--text-xs); font-weight: 500; }

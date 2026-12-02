@@ -244,9 +244,10 @@ function workAreaFor(panel = focusedPanel) {
   return workArea(leaves()[0]);
 }
 
-// 탭바의 분할 버튼: 지금 탭과 같은 폴더(작업 세션이면 그 worktree)의 새 셸을 옆에 연다.
+// 탭바의 분할 버튼: 지금 탭의 현재 폴더(프롬프트 경로 우선, 작업 세션이면 그 worktree)의 새 셸을 옆에 연다.
 function splitArea(area, direction) {
-  const cwd = area.current?.activePane?.cwd ?? area.current?.cwd ?? area.current?.task?.cwd;
+  const pane = area.current?.activePane;
+  const cwd = pane?.promptDirectory || pane?.cwd || area.current?.cwd || area.current?.task?.cwd;
   return newSplitTerminal(area.panel, direction, cwd);
 }
 
@@ -341,7 +342,7 @@ function tabElement(item, area) {
   return tab;
 }
 
-// 탭 목록의 방향키 이동(WAI-ARIA tablist): 좌우로 옮기고 Home/End로 처음·끝.
+// 탭 목록의 방향키 이동(WAI-ARIA tablist): 방향키로 탭 제목을 훑고, Enter·Space로 활성화해 본문에 들어간다.
 function tabListKeys(area, event) {
   const tabs = [...area.strip.querySelectorAll('[role=tab]')];
   const index = tabs.indexOf(document.activeElement);
@@ -351,7 +352,6 @@ function tabListKeys(area, event) {
   event.preventDefault();
   const target = tabs[(next + tabs.length) % tabs.length];
   target.focus();
-  target.click();
 }
 
 // 닫은 탭 다시 열기(일괄 닫기 토스트 · Ctrl+Shift+T 공용 스택).
@@ -422,7 +422,7 @@ async function closeWorkAreaItem(item) {
   let closed = true;
   if (item.task) { await requestCloseTask(item.task); closed = !sessionTabs.has(item.task.id); }
   else if (item.panes) closed = await closeTab(item);
-  else closeDocumentTab(item);
+  else closed = await closeDocumentTab(item);
   if (closed && snap) recordClosedTabs([snap]);
   return closed;
 }
@@ -469,7 +469,7 @@ async function closeWorkAreaItems(items) {
     let ok = false;
     if (item.task) ok = await closeWorkTab(item.task, { confirm: false });
     else if (item.panes) ok = await closeTab(item, { confirm: false });
-    else { closeDocumentTab(item); ok = true; }
+    else ok = await closeDocumentTab(item);
     if (ok && snap) closed.push(snap);
   }
   if (!closed.length) return;

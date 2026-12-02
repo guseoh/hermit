@@ -1,6 +1,7 @@
 // 에이전트 한도 통합 IPC: agent-limits-get, agent-limits-refresh, agent-limits-updated.
-// Codex(app-server account/rateLimits/read + planType), Claude(main/claude-limits.cjs), agy(미지원·소진 감지는 렌더러).
+// Codex(app-server account/rateLimits/read + planType), Claude(main/claude-limits.cjs), agy(main/agy-limits.cjs).
 const { createClaudeLimitsFetcher } = require('../claude-limits.cjs');
+const { createAgyLimitsFetcher } = require('../agy-limits.cjs');
 
 function formatCodexPlan(planType) {
   const raw = String(planType ?? '').trim().toLowerCase();
@@ -38,10 +39,11 @@ function normalizeCodexLimits(data, installed = true, now = Date.now()) {
 module.exports = context => {
   const { handle, app, shellExe, probe, send, codexHost, onCodexRateLimits } = context;
   const claudeFetcher = createClaudeLimitsFetcher();
+  const agyFetcher = createAgyLimitsFetcher();
   const state = {
     codex: { provider: 'codex', installed: true, plan: null, session: null, weekly: null, status: 'unsupported', reason: '조회 대기 중', updatedAt: 0 },
     claude: { provider: 'claude', installed: true, plan: null, session: null, weekly: null, status: 'unsupported', reason: '조회 대기 중', updatedAt: 0 },
-    agy: { provider: 'agy', installed: false, plan: null, session: null, weekly: null, status: 'unsupported', reason: '한도 정보 없음', updatedAt: 0 }
+    agy: { provider: 'agy', installed: false, plan: null, session: null, weekly: null, groups: null, status: 'unsupported', reason: '조회 대기 중', updatedAt: 0 }
   };
 
   onCodexRateLimits?.(params => {
@@ -89,18 +91,33 @@ module.exports = context => {
       tasks.push((async () => {
         try {
           const installed = await probe(shellExe, 'agy', home);
+          if (!installed?.file) {
+            state.agy = {
+              provider: 'agy',
+              installed: false,
+              plan: null,
+              session: null,
+              weekly: null,
+              groups: null,
+              status: 'missing',
+              reason: 'CLI 없음',
+              updatedAt: Date.now()
+            };
+            return;
+          }
+          state.agy = await agyFetcher.fetchLimits({ executable: installed.file, cwd: home });
+        } catch {
           state.agy = {
             provider: 'agy',
-            installed: !!installed,
-            plan: null,
+            installed: true,
+            plan: state.agy.plan,
             session: null,
             weekly: null,
-            status: installed ? 'unsupported' : 'missing',
-            reason: installed ? '한도 정보 없음' : 'CLI 없음',
+            groups: null,
+            status: 'failed',
+            reason: '조회 실패',
             updatedAt: Date.now()
           };
-        } catch {
-          state.agy = { provider: 'agy', installed: false, plan: null, session: null, weekly: null, status: 'missing', reason: 'CLI 없음', updatedAt: Date.now() };
         }
       })());
     }

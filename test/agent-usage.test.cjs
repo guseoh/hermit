@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { normalizeCodexLimits } = require('../main/ipc/agent-limits.cjs');
+const { parseAgyUsagePayload, createAgyLimitsFetcher } = require('../main/agy-limits.cjs');
 
 const load = () => import(pathToFileURL(path.join(__dirname, '..', 'renderer', 'views', 'agent-usage.mjs')).href);
 
@@ -54,4 +55,58 @@ test('Codex rateLimits 응답에서 planType과 5h·주간 창을 정규화한�
   assert.equal(res.plan, 'Plus');
   assert.equal(res.session.usedPercent, 95);
   assert.equal(res.weekly.usedPercent, 50);
+});
+
+test('agy /usage JSON 응답을 모델 그룹과 대표 5h·주간 한도로 정규화한다', () => {
+  const sample = JSON.stringify({
+    conversation_id: '',
+    status: 'SUCCESS',
+    command: {
+      name: 'usage',
+      data: {
+        groups: [
+          {
+            name: 'Gemini Models',
+            description: 'Gemini 4',
+            buckets: [
+              { id: 'gemini-weekly', window: 'weekly', remaining_fraction: 0.8, reset_time: '2026-12-08T07:05:43Z' },
+              { id: 'gemini-5h', window: '5h', remaining_fraction: 0.985, reset_time: '2026-12-02T08:37:56Z' }
+            ]
+          },
+          {
+            name: 'Claude and GPT models',
+            description: '3P',
+            buckets: [
+              { id: '3p-weekly', window: 'weekly', remaining_fraction: 1, reset_time: '1970-01-01T00:00:00Z' },
+              { id: '3p-5h', window: '5h', remaining_fraction: 0.6, reset_time: '2026-12-02T09:00:00Z' }
+            ]
+          }
+        ]
+      }
+    }
+  });
+  const res = parseAgyUsagePayload(sample, 1700000000000);
+  assert.equal(res.status, 'ok');
+  assert.equal(res.groups.length, 2);
+  assert.equal(Math.round(res.groups[0].weekly.usedPercent), 20);
+  assert.equal(res.groups[1].weekly.resetsAt, null);
+  assert.equal(Math.round(res.session.usedPercent), 40);
+  assert.equal(Math.round(res.weekly.usedPercent), 20);
+});
+
+test('createAgyLimitsFetcher는 중복 호출을 합치고 인증 오류를 구분한다', async () => {
+  let calls = 0;
+  const fetcher = createAgyLimitsFetcher({
+    execFileImpl(_exe, _args, _opts, cb) {
+      calls += 1;
+      setTimeout(() => cb(Object.assign(new Error('not logged in'), { stderr: 'UNAUTHENTICATED' }), '', 'UNAUTHENTICATED'), 10);
+    }
+  });
+  const [a, b] = await Promise.all([
+    fetcher.fetchLimits({ executable: 'agy.exe', cwd: '.' }),
+    fetcher.fetchLimits({ executable: 'agy.exe', cwd: '.' })
+  ]);
+  assert.equal(calls, 1);
+  assert.equal(a.status, 'signed-out');
+  assert.equal(b.status, 'signed-out');
 });
