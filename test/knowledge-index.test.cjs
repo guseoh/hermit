@@ -108,3 +108,22 @@ test('크기/건수 상한 초과 시 자동 압축(compaction)으로 최신 항
   assert.equal(res.items[0].id, 'cmd:10');
   assert.equal(res.items[4].id, 'cmd:6');
 });
+
+test('명령 기록은 잘린 표시 제목과 실행 원문(command)을 별도로 저장·검색한다', t => {
+  const file = tempFile(t);
+  const idx = createKnowledgeIndex(file);
+  const fullCommand = 'echo "line1"\necho "line2 --flag-secret-token"';
+  idx.append({
+    id: 'cmd:multi',
+    kind: 'command',
+    project: 'C:\\repo',
+    title: 'echo "line1"',
+    command: fullCommand,
+    text: 'line1\nline2',
+    at: 5000
+  });
+  const res = idx.search({ query: 'flag-secret-token', kind: 'command' });
+  assert.equal(res.total, 1);
+  assert.equal(res.items[0].title, 'echo "line1"');
+  assert.equal(res.items[0].command, fullCommand);
+});

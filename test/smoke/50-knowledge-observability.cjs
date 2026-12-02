@@ -12,7 +12,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
     });
     await api.knowledgeAppend({
       id: 'smoke-cmd-1', kind: 'command', role: 'command', taskId: '', taskName: 'PowerShell',
-      provider: 'shell', project: 'C:\\\\Projects\\\\hermit-demo', title: 'npm test',
+      provider: 'shell', project: 'C:\\\\Projects\\\\hermit-demo', title: 'npm test', command: 'npm test',
       text: 'npm test\\nPASS all 12 tests including TOKEN_EXPIRED retry', at: Date.now() - 1000
     });
     showKnowledgeSearch('TOKEN_EXPIRED');
@@ -21,6 +21,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
   await waitFor(() => evaluate('byId("knowledge-search-results")?.querySelectorAll(".knowledge-result").length === 1'), 'knowledge search results (commands)');
   assert.match(await evaluate('byId("knowledge-search-results").textContent'), /npm test/);
   assert.equal(await evaluate('[...byId("knowledge-search-results").querySelectorAll("button")].some(node => node.textContent === "활성 터미널에서 다시 실행")'), true);
+  assert.equal(await evaluate('[...byId("knowledge-search-results").querySelectorAll("button")].some(node => node.textContent === "입력창에 넣기")'), true);
   await shot('50-knowledge-search');
   await evaluate('byId("knowledge-search-kind").value = "all"; byId("knowledge-search-kind").dispatchEvent(new Event("change")); 0');
   await waitFor(() => evaluate('byId("knowledge-search-results")?.querySelectorAll(".knowledge-result").length === 2'), 'knowledge search all kinds');

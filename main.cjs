@@ -359,7 +359,7 @@ app.whenReady().then(() => {
   handle('onboarding-status', async refresh => {
     if (onboardingCache && !refresh && Date.now() - onboardingCache.at < 60000) return onboardingCache.value;
     const home = app.getPath('home');
-    const [codex, claude] = await Promise.all(['codex', 'claude'].map(tool => probe(shellExe, tool, home, undefined, { refresh: refresh === true }).catch(() => null)));
+    const [codex, claude, agy] = await Promise.all(['codex', 'claude', 'agy'].map(tool => probe(shellExe, tool, home, undefined, { refresh: refresh === true }).catch(() => null)));
     const claudeLogin = claude ? await claudeAuthStatus(claude.file, home).catch(() => null) : null;
     const github = await new Promise(resolve => {
       require('node:child_process').execFile('gh', ['auth', 'status', '--hostname', 'github.com'], { windowsHide: true, timeout: 15000 },
@@ -369,6 +369,7 @@ app.whenReady().then(() => {
     const value = {
       codex: codex ? { installed: true, version: codex.version } : { installed: false },
       claude: claude ? { installed: true, version: claude.version, loggedIn: claudeLogin } : { installed: false },
+      agy: agy ? { installed: true, version: agy.version } : { installed: false },
       github
     };
     onboardingCache = { at: Date.now(), value };

@@ -544,21 +544,27 @@ function rememberNote(note) {
   if (note.file) rememberExternalNote(note.file, note.name);
 }
 
-function closeDocumentTab(tab) {
+async function closeDocumentTab(tab) {
+  if (tab.icon === 'note') {
+    const saved = await tab.flushSave?.();
+    if (saved && saved.ok === false) {
+      if (tab.workArea && panelTree.contains(tab.workArea.panel)) activateWorkAreaTab(tab);
+      toast(saved.conflict ? '노트 파일 충돌이 있어 탭을 닫지 않았습니다.' : '노트 저장에 실패해 탭을 닫지 않았습니다.', { kind: 'warn' });
+      return false;
+    }
+    noteTabs.delete(tab.id);
+  }
   if (tab.onClose) {
     const onClose = tab.onClose;
     tab.onClose = null;
     onClose();
-    if (!tab.workArea) return;
-  }
-  if (tab.icon === 'note') {
-    tab.flushSave?.();
-    noteTabs.delete(tab.id);
+    if (!tab.workArea) return true;
   }
   const area = tab.workArea;
   const wasCurrent = area.current === tab;
   removeWorkAreaTab(tab);
   if (wasCurrent && area.current && panelTree.contains(area.panel)) activateWorkAreaTab(area.current);
+  return true;
 }
 
 // The rich editor (TipTap, vendor/rich-editor.js) is ~440KB, so it loads the first time a note opens.
@@ -642,6 +648,7 @@ function buildNoteTab(note) {
         tab.mtimeMs = fresh.mtimeMs;
         tab.dirty = false;
         tab.conflict = null;
+        tab.saveError = null;
         editor.value = tab.text;
         richEditor?.setMarkdown(tab.text);
         renamed();
@@ -650,7 +657,38 @@ function buildNoteTab(note) {
       reload.className = 'ghost';
       const overwrite = button('내 내용으로 덮어쓰기', () => flushSave(true));
       overwrite.className = 'ghost';
-      feedback.append(reload, overwrite);
+      const saveCopy = button('다른 이름으로 저장', async () => {
+        try {
+          const res = await api.noteWrite({
+            suggestedTitle: (tab.name || '노트') + ' (복사본)',
+            text: tab.text,
+            force: true
+          });
+          tab.conflict = null;
+          tab.saveError = null;
+          tab.file = res.file;
+          if (res.name) tab.name = res.name;
+          tab.mtimeMs = res.mtimeMs;
+          tab.dirty = false;
+          tab.savedAt = Date.now();
+          rememberExternalNote(tab.file, tab.name);
+          renamed();
+          updateStatusBar();
+          toast('새 파일로 저장했습니다: ' + tab.name, { kind: 'info' });
+        } catch (error) {
+          tab.saveError = error.message;
+          updateStatusBar();
+        }
+      });
+      saveCopy.className = 'ghost';
+      feedback.append(reload, overwrite, saveCopy);
+      return;
+    }
+    if (tab.saveError) {
+      feedback.replaceChildren(document.createTextNode('저장 실패: ' + tab.saveError + ' · '));
+      const retry = button('다시 시도', () => flushSave(false));
+      retry.className = 'ghost';
+      feedback.append(retry);
       return;
     }
     if (!cachedNotesFolder && !tab.file) {
@@ -679,7 +717,7 @@ function buildNoteTab(note) {
   async function flushSave(force = false) {
     clearTimeout(saveTimer);
     saveTimer = 0;
-    if (!tab.file && !tab.text.trim()) return;
+    if (!tab.file && !tab.text.trim()) return { ok: true };
     try {
       const res = await api.noteWrite({
         file: tab.file || undefined,
@@ -690,10 +728,12 @@ function buildNoteTab(note) {
       });
       if (res.conflict) {
         tab.conflict = res;
+        tab.saveError = null;
         updateStatusBar();
-        return;
+        return { ok: false, conflict: true };
       }
       tab.conflict = null;
+      tab.saveError = null;
       tab.file = res.file;
       if (res.created && res.name) tab.name = res.name;
       tab.mtimeMs = res.mtimeMs;
@@ -702,8 +742,11 @@ function buildNoteTab(note) {
       rememberExternalNote(tab.file, tab.name);
       renamed();
       updateStatusBar();
+      return { ok: true };
     } catch (error) {
-      feedback.textContent = error.message;
+      tab.saveError = error.message || '저장에 실패했습니다.';
+      updateStatusBar();
+      return { ok: false, error };
     }
   }
   tab.flushSave = flushSave;

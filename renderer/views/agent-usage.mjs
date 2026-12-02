@@ -117,6 +117,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   function effectiveEntry(provider) {
     const base = data[provider] ?? { provider, installed: false, status: 'missing', reason: 'CLI 없음' };
     if (provider === 'agy' && agyExhausted) {
+      if (base.status === 'ok' && (base.updatedAt || 0) > agyExhausted.at) return base;
       return {
         ...base,
         installed: true,
@@ -237,7 +238,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     refreshBtn.disabled = loading;
     refreshBtn.dataset.spinning = String(loading);
     if (typeof window.setPanelIcon === 'function') window.setPanelIcon(refreshBtn, 'refresh');
-    refreshBtn.onclick = () => refresh(view === 'all' || view === 'agy' ? undefined : { providers: [view] });
+    refreshBtn.onclick = () => refresh(view === 'all' ? undefined : { providers: [view] });
 
     // 탭 아래 한 줄: 왼쪽은 지금 보는 대상(에이전트·플랜), 오른쪽은 조회 시각과 남음/사용·새로고침.
     const sub = el('div', 'usage-pop-subhead');
@@ -272,7 +273,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     accountBtn.onclick = () => {
       popover.hidePopover();
       window.openAppSettings?.();
-      window.hermitSettingsHub?.selectTab('agents', true);
+      window.hermitSettingsHub?.selectTab('instructions', true);
     };
     foot.append(reportBtn, accountBtn);
 
@@ -320,11 +321,29 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     } else {
       const reason = el('span', 'usage-row-reason');
       if (entry.status === 'exhausted' || entry.status === 'stale-token') reason.dataset.severity = entry.status === 'exhausted' ? 'critical' : 'warn';
-      reason.textContent = provider === 'agy' && entry.status !== 'exhausted' && entry.installed ? '최근 소진 없음' : (entry.reason || '한도 정보 없음');
+      reason.textContent = provider === 'agy' && entry.status === 'unsupported' && entry.installed ? '최근 소진 없음' : (entry.reason || '한도 정보 없음');
       bars.append(reason);
     }
     row.append(bars);
     return row;
+  }
+
+  function renderWindowCard(meta, label, win) {
+    const sev = limitSeverity(win.usedPercent);
+    const pct = displayPercent(win.usedPercent, prefs.mode);
+    const card = el('section', 'usage-window');
+    card.dataset.severity = sev;
+    const line = el('div', 'usage-window-head');
+    const value = el('span', 'usage-window-value');
+    value.append(el('strong', 'usage-window-pct', pct + '%'), el('span', 'usage-window-suffix', modeSuffix()));
+    line.append(el('span', 'usage-window-label', label), value);
+    const relative = formatResetRelative(win.resetsAt);
+    const meter = makeMeter(win.usedPercent, `${meta.name} ${label} ${pct}% ${modeSuffix()}${relative ? ', ' + relative : ''}`);
+    const clock = formatResetClock(win.resetsAt);
+    const resetText = [relative, clock].filter(Boolean).join(' · ') || (win.usedPercent === 0 ? '미사용' : '초기화 시각 정보 없음');
+    const reset = el('div', 'usage-window-reset', resetText);
+    card.append(line, meter, reset);
+    return card;
   }
 
   // 에이전트 탭: 큰 숫자 + 전체 너비 막대 + 초기화 시각(상대/절대), 아래에 부가 정보.
@@ -334,29 +353,28 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const body = el('div', 'usage-detail-body');
     body.dataset.provider = provider;
 
-    if (entry.status === 'ok' && (entry.session || entry.weekly)) {
+    if (entry.status === 'ok' && Array.isArray(entry.groups) && entry.groups.length) {
+      for (const group of entry.groups) {
+        const groupBox = el('div', 'usage-group');
+        const heading = el('div', 'usage-group-title', group.name);
+        if (group.description) heading.title = group.description;
+        groupBox.append(heading);
+        for (const [label, win] of [['5시간 한도', group.session], ['주간 한도', group.weekly]]) {
+          if (!win) continue;
+          groupBox.append(renderWindowCard(meta, label, win));
+        }
+        body.append(groupBox);
+      }
+    } else if (entry.status === 'ok' && (entry.session || entry.weekly)) {
       for (const [label, win] of [['5시간 한도', entry.session], ['주간 한도', entry.weekly]]) {
         if (!win) continue;
-        const sev = limitSeverity(win.usedPercent);
-        const pct = displayPercent(win.usedPercent, prefs.mode);
-        const card = el('section', 'usage-window');
-        card.dataset.severity = sev;
-        const line = el('div', 'usage-window-head');
-        const value = el('span', 'usage-window-value');
-        value.append(el('strong', 'usage-window-pct', pct + '%'), el('span', 'usage-window-suffix', modeSuffix()));
-        line.append(el('span', 'usage-window-label', label), value);
-        const relative = formatResetRelative(win.resetsAt);
-        const meter = makeMeter(win.usedPercent, `${meta.name} ${label} ${pct}% ${modeSuffix()}${relative ? ', ' + relative : ''}`);
-        const clock = formatResetClock(win.resetsAt);
-        const reset = el('div', 'usage-window-reset', [relative, clock].filter(Boolean).join(' · ') || '초기화 시각 정보 없음');
-        card.append(line, meter, reset);
-        body.append(card);
+        body.append(renderWindowCard(meta, label, win));
       }
     } else {
       const state = el('div', 'usage-detail-state');
       if (entry.status === 'exhausted') state.dataset.severity = 'critical';
       else if (entry.status === 'stale-token') state.dataset.severity = 'warn';
-      state.textContent = provider === 'agy' && entry.status !== 'exhausted' && entry.installed ? '최근 소진 없음' : (entry.reason || '한도 정보 없음');
+      state.textContent = provider === 'agy' && entry.status === 'unsupported' && entry.installed ? '최근 소진 없음' : (entry.reason || '한도 정보 없음');
       body.append(state);
     }
 
@@ -373,8 +391,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (entry.updatedAt) addRow('마지막 조회', new Date(entry.updatedAt).toLocaleTimeString('ko-KR'));
     if (extra.childElementCount) body.append(extra);
 
-    if (provider === 'agy') {
-      body.append(el('p', 'usage-detail-note', 'agy는 한도 조회 수단을 공개하지 않아 소진 여부만 표시합니다.'));
+    if (provider === 'agy' && entry.status === 'unsupported') {
+      body.append(el('p', 'usage-detail-note', 'agy CLI에서 한도 정보를 가져오지 못해 소진 여부만 표시합니다.'));
     }
     return body;
   }

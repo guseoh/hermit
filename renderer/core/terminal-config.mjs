@@ -309,6 +309,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     };
     input.addEventListener('input', () => find(1, true));
     input.addEventListener('keydown', event => {
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key === 'Enter') { event.preventDefault(); find(event.shiftKey ? -1 : 1); }
       else if (event.key === 'Escape') { event.preventDefault(); close(); }
     });
@@ -353,8 +354,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       ['터미널에서 찾기', () => searchBar(pane).open()],
       ['화면 지우기', () => { pane.terminal.clear(); pane.terminal.focus(); }],
       null,
-      area ? ['오른쪽으로 분할', () => newSplitTerminal(area.panel, 'right', pane.cwd)] : null,
-      area ? ['아래로 분할', () => newSplitTerminal(area.panel, 'down', pane.cwd)] : null,
+      area ? ['오른쪽으로 분할', () => newSplitTerminal(area.panel, 'right', pane.promptDirectory || pane.cwd)] : null,
+      area ? ['아래로 분할', () => newSplitTerminal(area.panel, 'down', pane.promptDirectory || pane.cwd)] : null,
       null,
       ['최근 출력 미리보기', () => showRecentContext(pane)],
       ['명령 결과 보기', () => openReview('results')],
@@ -377,7 +378,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
       return false;
     }
-    if (event.type !== 'keydown' || event.isComposing) return true;
+    if (event.type !== 'keydown' || event.isComposing || event.keyCode === 229) return true;
+    if (event.key === 'Escape' && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey && pane.terminal.hasSelection()) {
+      event.preventDefault();
+      event.stopPropagation();
+      pane.terminal.clearSelection();
+      return false;
+    }
     const plain = event.ctrlKey && !event.altKey && !event.metaKey;
     const key = event.key.toLowerCase();
     const agent = isAgentTerminal(pane);
