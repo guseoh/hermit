@@ -282,6 +282,7 @@ function tabState(tab) {
   if (!pane) return 'idle';
   if (pane.hookState === 'working') return 'working';
   if (pane.hookState === 'waiting') return 'waiting';
+  if (pane.hookState === 'failed') return 'failed';
   if (pane.exited && pane.exitCode) return 'failed';
   return 'idle';
 }

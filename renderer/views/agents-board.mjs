@@ -141,7 +141,8 @@ function renderAgentsBoard() {
   }
   for (const [id, entry] of cards) if (!seen.has(id)) { entry.node.remove(); cards.delete(id); }
   // 실행 중인 작업이 있으면 경과 시간 글자만 1초마다 고치고, 없으면 멈춘다.
-  const running = live.some(task => runtime(task).turnStartedAt);
+  // 경과 시간 글자(card의 data-started)와 같은 값을 본다.
+  const running = live.some(task => runtime(task).workingSince);
   if (running && !ticker) ticker = setInterval(tickElapsed, 1000);
   else if (!running && ticker) { clearInterval(ticker); ticker = 0; }
 }
