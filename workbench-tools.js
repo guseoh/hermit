@@ -674,38 +674,19 @@ function buildNoteTab(note) {
       reload.className = 'ghost';
       const overwrite = button('내 내용으로 덮어쓰기', () => flushSave(true));
       overwrite.className = 'ghost';
-      const saveCopy = button('다른 이름으로 저장', async () => {
-        try {
-          const res = await api.noteWrite({
-            suggestedTitle: (tab.name || '노트') + ' (복사본)',
-            text: tab.text,
-            force: true
-          });
-          tab.conflict = null;
-          tab.saveError = null;
-          tab.file = res.file;
-          if (res.name) tab.name = res.name;
-          tab.mtimeMs = res.mtimeMs;
-          tab.dirty = false;
-          tab.savedAt = Date.now();
-          rememberExternalNote(tab.file, tab.name);
-          renamed();
-          updateStatusBar();
-          toast('새 파일로 저장했습니다: ' + tab.name, { kind: 'info' });
-        } catch (error) {
-          tab.saveError = error.message;
-          updateStatusBar();
-        }
-      });
+      const saveCopy = button('다른 이름으로 저장', saveAsCopy);
       saveCopy.className = 'ghost';
       feedback.append(reload, overwrite, saveCopy);
       return;
     }
     if (tab.saveError) {
+      // 저장에 실패해도 편집 내용은 그대로다. 다시 시도하거나 노트 폴더에 사본으로 저장한다.
       feedback.replaceChildren(document.createTextNode('저장 실패: ' + tab.saveError + ' · '));
       const retry = button('다시 시도', () => flushSave(false));
       retry.className = 'ghost';
-      feedback.append(retry);
+      const saveCopy = button('다른 이름으로 저장', saveAsCopy);
+      saveCopy.className = 'ghost';
+      feedback.append(retry, saveCopy);
       return;
     }
     if (!cachedNotesFolder && !tab.file) {
@@ -718,7 +699,7 @@ function buildNoteTab(note) {
       return;
     }
     if (tab.dirty) {
-      feedback.textContent = (tab.file || '새 노트') + ' · 저장 대기 중…';
+      feedback.textContent = (tab.file || '새 노트') + (saving ? ' · 저장 중…' : ' · 저장 대기 중…');
       feedback.title = tab.file || '';
       return;
     }
@@ -731,17 +712,51 @@ function buildNoteTab(note) {
     }
   }
 
+  async function saveAsCopy() {
+    try {
+      const res = await api.noteWrite({
+        suggestedTitle: (tab.name || '노트') + ' (복사본)',
+        text: tab.text,
+        force: true
+      });
+      tab.conflict = null;
+      tab.saveError = null;
+      tab.file = res.file;
+      if (res.name) tab.name = res.name;
+      tab.mtimeMs = res.mtimeMs;
+      tab.dirty = false;
+      tab.savedAt = Date.now();
+      rememberExternalNote(tab.file, tab.name);
+      renamed();
+      updateStatusBar();
+      toast('새 파일로 저장했습니다: ' + tab.name, { kind: 'info' });
+    } catch (error) {
+      tab.saveError = error.message;
+      updateStatusBar();
+    }
+  }
+
+  // 저장은 한 번에 하나씩 한다. 자동 저장 중에 닫기·이동이 저장을 부르면 앞 저장이 끝난 뒤(새 수정 시각으로) 이어서 쓴다.
+  // 동시에 쓰면 뒤 저장이 앞 저장의 수정 시각을 몰라 자기 자신과 충돌했다.
+  let saving = null;
   async function flushSave(force = false) {
     clearTimeout(saveTimer);
     saveTimer = 0;
+    while (saving) await saving.catch(() => {});
+    saving = writeNote(force);
+    updateStatusBar();
+    try { return await saving; } finally { saving = null; updateStatusBar(); }
+  }
+  async function writeNote(force) {
     // 휴지통으로 보낸 노트는 다시 쓰지 않는다(닫을 때 저장이 새 파일로 되살리지 않게).
     if (tab.discarded) return { ok: true };
     if (!tab.file && !tab.text.trim()) return { ok: true };
+    const text = tab.text;
     try {
       const res = await api.noteWrite({
         file: tab.file || undefined,
         suggestedTitle: tab.name,
-        text: tab.text,
+        text,
         expectedMtimeMs: tab.mtimeMs ?? undefined,
         force
       });
@@ -756,7 +771,8 @@ function buildNoteTab(note) {
       tab.file = res.file;
       if (res.created && res.name) tab.name = res.name;
       tab.mtimeMs = res.mtimeMs;
-      tab.dirty = false;
+      // 저장하는 동안 더 고쳤으면 아직 저장할 것이 남았다(자동 저장 타이머가 이어서 쓴다).
+      tab.dirty = tab.text !== text;
       tab.savedAt = Date.now();
       rememberExternalNote(tab.file, tab.name);
       renamed();
@@ -918,6 +934,13 @@ function buildNoteTab(note) {
         richEditor = apiEditor.create({ element: rich, markdown: tab.text, placeholder: '메모를 작성하세요. # 제목, - 목록, **굵게**를 쓰면 바로 서식이 적용됩니다.',
           onChange: changed, onSelection: syncToolbar });
       } else richEditor.setMarkdown(tab.text);
+      // 서식 편집기가 못 담는 구문(표 등)이 있으면 고치는 순간 그 내용이 파일에서 사라진다. 원본으로 연다.
+      if (!window.hermitTextUtils.markdownKeepsText(tab.text, richEditor.getMarkdown())) {
+        toast('서식 보기에서 지원하지 않는 내용(표 등)이 있어 원본으로 엽니다.', { kind: 'info' });
+        host.dataset.richBlocked = 'true';
+        return setView('source', focus);
+      }
+      delete host.dataset.richBlocked;
       syncToolbar();
       if (focus) richEditor.focus();
     } catch (error) {
@@ -1085,8 +1108,14 @@ const floatingNotes = (() => {
   return { show, close: closeNote, panel };
 })();
 
-function newNote() {
-  floatingNotes.show(buildNoteTab({ id: crypto.randomUUID(), name: '제목 없는 노트', text: '', cwd: reviewCwd() }));
+// 새 노트: 작업 영역(새 탭 메뉴)에서 부르면 그 영역의 탭으로, 아니면(스크래치·명령 팔레트의 빠른 메모) 플로팅 창으로 연다.
+function newNote(area) {
+  const tab = buildNoteTab({ id: crypto.randomUUID(), name: '제목 없는 노트', text: '', cwd: reviewCwd() });
+  if (area?.panel && panelTree.contains(area.panel)) {
+    attachWorkAreaTab(tab, area);
+    activateWorkAreaTab(tab);
+  } else floatingNotes.show(tab);
+  return tab;
 }
 async function openMarkdownFile(area) {
   const result = await api.openMarkdownNote(reviewCwd());

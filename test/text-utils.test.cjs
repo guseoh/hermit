@@ -80,3 +80,10 @@ test('탭 이름 계산: 짧은 이름, 폴더 이름(~), 겹칠 때만 가장 �
   assert.equal(uniqueTabTitle('Claude', ['Claude', 'Claude 3']), 'Claude 2');
   assert.equal(uniqueTabTitle('Claude', ['Claude', 'Claude 2', 'Claude 3']), 'Claude 4');
 });
+
+test('서식 편집기를 거친 Markdown이 원문 글자를 모두 담았는지 본다(표가 빠지면 false)', async () => {
+  const { markdownKeepsText } = await load('text-utils.mjs');
+  assert.equal(markdownKeepsText('* 하나\n* __둘__\n', '- 하나\n- **둘**\n'), true, '쓰는 방식만 바뀐 것은 괜찮다');
+  assert.equal(markdownKeepsText('# 제목\n\n| 열 | 값 |\n| --- | --- |\n| 가 | 1 |\n', '# 제목\n'), false, '표가 빠졌다');
+  assert.equal(markdownKeepsText('', ''), true);
+});
