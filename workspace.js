@@ -267,15 +267,19 @@ const runStatusText = { working: '작업 중', waiting: '입력 대기', done: '
 function taskProjectFolder(task) {
   return task.worktree?.root ?? task.handoffRoot ?? task.cwd;
 }
+// 셸이 알린 폴더(run.cwd)는 8.3 짧은 이름처럼 프로젝트 폴더와 다른 모양일 수 있어, 패널을 연 폴더로도 찾아본다.
 function runProjectFolder(run, folders) {
-  const cwd = run.cwd ?? panes.get(run.paneId)?.cwd ?? '';
-  const key = projectKey(cwd);
-  let best = null;
-  for (const folder of folders) {
-    const candidate = projectKey(folder);
-    if ((key === candidate || key.startsWith(candidate + '\\')) && (!best || candidate.length > projectKey(best).length)) best = folder;
+  const places = [run.cwd, panes.get(run.paneId)?.cwd].filter(Boolean);
+  for (const place of places) {
+    const key = projectKey(place);
+    let best = null;
+    for (const folder of folders) {
+      const candidate = projectKey(folder);
+      if ((key === candidate || key.startsWith(candidate + '\\')) && (!best || candidate.length > projectKey(best).length)) best = folder;
+    }
+    if (best) return best;
   }
-  return best ?? cwd;
+  return places[0] ?? '';
 }
 function runTask(run) {
   return panes.get(run.paneId)?.tab.task ?? null;
