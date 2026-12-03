@@ -51,6 +51,9 @@ function rememberTaskFocus(task) {
 let chosenFolder;
 let pendingArea;
 let chosenPatch;
+// 변경 목록: 마지막으로 가운데 diff 탭으로 연 파일(목록의 선택 표시), 접은 묶음.
+let openedChange;
+const collapsedChangeGroups = new Set();
 let gitEpoch = 0;
 let gitReviewCwd;
 let githubEpoch = 0;
@@ -2124,13 +2127,26 @@ async function refreshGit(force = false) {
       for (const [kind, title] of [['conflict', '충돌'], ['staged', '스테이징됨'], ['unstaged', '작업 트리 변경'], ['new', '새 파일']]) {
         const entries = snapshot.files.filter(entry => entry.kind === kind);
         if (!entries.length) continue;
-        const heading = document.createElement('div');
+        // 묶음 머리줄을 누르면 접고 편다(작업을 바꿔도 접은 상태는 유지).
+        const collapsed = collapsedChangeGroups.has(kind);
+        const heading = button(title + ' ' + entries.length, () => {
+          if (collapsedChangeGroups.has(kind)) collapsedChangeGroups.delete(kind); else collapsedChangeGroups.add(kind);
+          // 조회가 진행 중이어도 다음 조회가 다시 그리게 한다.
+          lastSnapshot = undefined;
+          refreshGit(true);
+        });
         heading.className = 'change-group';
         heading.dataset.kind = kind;
-        heading.textContent = title + ' ' + entries.length;
+        heading.setAttribute('aria-expanded', String(!collapsed));
         list.append(heading);
+        if (collapsed) continue;
         for (const entry of entries) {
-          const row = button('', () => openPatch(cwd, entry, row));
+          // 파일을 누르면 가운데 diff 탭으로 연다. 목록의 스크롤과 선택은 그대로 둔다.
+          const row = button('', () => {
+            openedChange = { name: entry.name, kind: entry.kind };
+            for (const file of byId('changes-list').querySelectorAll('.change-file')) file.setAttribute('aria-current', String(file === row));
+            openDiffTab(cwd, entry).catch(report);
+          });
           row.className = 'change-file';
           row.dataset.kind = kind;
           row.dataset.file = entry.name;
@@ -2142,6 +2158,11 @@ async function refreshGit(force = false) {
           const folder = document.createElement('span');
           folder.className = 'change-folder';
           folder.textContent = slash > 0 ? entry.name.slice(0, slash) : '';
+          // Git 상태 글자(M·A·D·R·??·U)를 고정폭 열로.
+          const code = document.createElement('span');
+          code.className = 'change-code';
+          code.textContent = kind === 'new' ? '??' : kind === 'conflict' ? 'U' : entry.code ?? 'M';
+          code.setAttribute('aria-hidden', 'true');
           const stat = document.createElement('span');
           stat.className = 'change-stat';
           if (Number.isFinite(entry.added)) {
@@ -2151,21 +2172,23 @@ async function refreshGit(force = false) {
             removed.textContent = '−' + entry.removed;
             stat.append(added, removed);
           } else if (entry.added === null) stat.textContent = '바이너리';
-          row.append(name, folder, stat);
-          row.setAttribute('aria-current', String(chosenPatch?.name === entry.name && chosenPatch?.kind === entry.kind));
+          row.append(code, name, folder, stat);
+          const current = chosenPatch ?? openedChange;
+          row.setAttribute('aria-current', String(current?.name === entry.name && current?.kind === entry.kind));
           const staged = kind === 'staged';
           const toggle = button(staged ? '−' : '+', () => runGitAction(cwd,
             () => staged ? api.gitUnstage(cwd, [entry.name]) : api.gitStage(cwd, [entry.name])));
           toggle.className = 'stage-toggle';
         setPanelIcon(toggle, staged ? 'minus' : 'plus');
           toggle.title = toggle.ariaLabel = entry.name + (staged ? ' 스테이지 취소' : ' 스테이지');
-          const tabButton = button('', () => openDiffTab(cwd, entry).catch(report));
-          tabButton.className = 'stage-toggle diff-open-tab';
-          setPanelIcon(tabButton, 'expand');
-          tabButton.title = tabButton.ariaLabel = entry.name + ' diff를 새 탭에서 보기';
+          // 보조 동작: 오른쪽 미리보기(줄 선택·리뷰 노트·파일 이력).
+          const previewButton = button('', () => openPatch(cwd, entry, row));
+          previewButton.className = 'stage-toggle diff-preview';
+          setPanelIcon(previewButton, 'panel-right');
+          previewButton.title = previewButton.ariaLabel = entry.name + ' 줄 선택·리뷰 노트 (오른쪽 미리보기)';
           const line = document.createElement('div');
           line.className = 'change-row';
-          line.append(row, tabButton, toggle);
+          line.append(row, previewButton, toggle);
           list.append(line);
         }
       }

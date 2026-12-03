@@ -144,6 +144,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     header.replaceChildren(top, actions, facts);
   }
 
+  // 검토 패널 폭이 넉넉하면 보기 단추에 짧은 이름을 붙인다.
+  const panel = document.getElementById('results-panel');
+  if (panel && typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => { panel.dataset.wide = String(panel.getBoundingClientRect().width >= 480); }).observe(panel);
+  }
+
   let frame = 0;
   const schedule = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => { if (actionTask() !== shownTask || !header.contains(document.activeElement)) render(); }); };
   document.addEventListener('focusin', schedule);

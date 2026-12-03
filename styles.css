@@ -1156,6 +1156,9 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
   color: var(--muted-foreground); border-radius: var(--radius-sm);
 }
 .review-tabs button .workbench-icon { width: 16px; height: 16px; }
+/* 폭이 충분하면 아이콘 옆에 짧은 이름을 보인다(좁으면 아이콘과 title·제목줄로 이름을 읽는다). */
+#results-panel[data-wide=true] .review-tabs button { display: inline-flex; align-items: center; gap: 5px; width: auto; padding: 0 8px; }
+#results-panel[data-wide=true] .review-tabs .sr-only { position: static; width: auto; height: auto; overflow: visible; clip-path: none; font-size: var(--text-2xs); }
 .review-tabs button:hover:not(:disabled) { color: var(--foreground); background: color-mix(in srgb, var(--accent) 50%, transparent); }
 .review-tabs [aria-pressed=true] { color: var(--foreground); }
 .review-tabs [aria-pressed=true]::after { content: ""; position: absolute; left: 6px; right: 6px; bottom: -4px; height: 2px; border-radius: 1px; background: var(--foreground); }
@@ -1240,8 +1243,14 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 #changes-view:not(:has(#patch-review:not([hidden]))) #changes-list { max-height: none; flex: 1 1 auto; }
 #changes-view:has(#patch-review:not([hidden])) #changes-list { max-height: 30%; }
 #changes-view #patch-review:not([hidden]) { min-height: 260px; flex: 1 1 260px; }
-.change-group { padding: 10px 6px 4px; color: var(--muted-foreground); font-size: var(--text-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+.change-group { display: flex; justify-content: flex-start; gap: 4px; text-align: left; width: 100%; min-height: 0; height: auto; border: 0; box-shadow: none; background: transparent; border-radius: var(--radius-sm); padding: 10px 6px 4px; color: var(--muted-foreground); font-size: var(--text-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
 .change-group[data-kind=conflict] { color: var(--destructive); }
+.change-group:hover:not(:disabled) { background: transparent; color: var(--foreground); }
+.change-group::before { content: '▾'; width: 12px; flex: 0 0 12px; }
+.change-group[aria-expanded=false]::before { content: '▸'; }
+.change-code { flex: 0 0 2.5ch; color: var(--muted-foreground); font-family: var(--mono); font-size: var(--text-2xs); text-align: left; }
+.change-file[data-kind=new] .change-code { color: var(--diff-new); }
+.change-file[data-kind=conflict] .change-code { color: var(--destructive); }
 .change-row { display: flex; align-items: center; min-width: 0; border-radius: var(--radius-sm); }
 .change-row:hover { background: color-mix(in srgb, var(--accent) 40%, transparent); }
 .change-file {
