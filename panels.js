@@ -214,6 +214,10 @@ function workArea(panel) {
     iconButton('split', '오른쪽으로 분할 (Ctrl+Shift+D)', () => splitArea(area, 'right')),
     iconButton('down', '아래로 분할 (Ctrl+Shift+E)', () => splitArea(area, 'down'))
   );
+  // 열린 탭 검색(03.1): 좁아서 숨은 탭도 여기서 찾는다.
+  const findTab = iconButton('search', '열린 탭 검색 (Ctrl+Shift+A)', () => { focusWorkspacePanel(panel); openPalette('tabs'); });
+  findTab.classList.add('pane-find-tab');
+  tools.prepend(findTab);
   const menu = iconButton('more', '패널 메뉴', () => showWorkspacePanelMenu(panel, menu));
   menu.setAttribute('aria-haspopup', 'menu');
   tools.append(menu);

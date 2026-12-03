@@ -1535,17 +1535,29 @@ async function closeWorkTab(task, { confirm = true } = {}) {
 
 // ── 스크래치(플로팅) 터미널 ─────────────────────────────────────────────
 // Orca's chord: open the floating terminal, focus it if it is open elsewhere, close it if focused.
+// 스크래치 열기·숨기기(Ctrl+`, 계획 03.2). 숨겨도 PTY와 출력은 그대로다.
+//  - 스크래치에 포커스가 있으면 숨기고 작업 영역의 지금 탭으로 포커스를 돌려준다.
+//  - 열려 있지만 포커스가 없으면 마지막 셸로 포커스를 옮긴다.
+//  - 스크래치가 하나도 없으면 선택 화면 없이 기본 셸을 연다(지금 작업의 worktree → 작업 영역의 폴더 → 홈).
 async function toggleTerminalPanel() {
   const panel = byId('floating-terminal');
   if (!panel.hidden) {
-    if (panel.contains(document.activeElement)) { setDrawer(false); return; }
+    if (panel.contains(document.activeElement)) { setDrawer(false); returnToWorkArea(); return; }
     const pane = dockPane() ?? dockTabs().at(-1)?.activePane;
     if (pane) { selectTab(pane.tab, true); return; }
   }
-  setDrawer(true);
   const tab = active && !active.workArea ? active : dockTabs().at(-1);
-  if (tab) { selectTab(tab); return; }
-  byId('open-workspace-shell').focus();
+  if (tab) { setDrawer(true); selectTab(tab); return; }
+  await newDockTerminal(scratchFolder());
+}
+function scratchFolder() {
+  return actionTask()?.cwd || areaFolder(workAreaFor()) || undefined;
+}
+function returnToWorkArea() {
+  const area = workAreaFor();
+  const tab = area?.current;
+  if (tab && tabs.has(tab.id)) selectTab(tab, true);
+  else if (area?.panel) focusWorkspacePanel(area.panel);
 }
 async function openWorkspaceShell(createNew = false) {
   try {
@@ -1566,7 +1578,14 @@ byId('expand-terminal').onclick = () => {
   setDrawer(false);
   if (!tab) { newShellTab().catch(report); return; }
   const area = workAreaFor();
+  // 같은 PTY·스크롤백을 그대로 옮긴다. 셸의 지금 폴더가 작업 영역의 폴더와 다르면 알리기만 하고 cd를 대신 치지 않는다.
+  const target = areaFolder(area);
+  const shellFolder = tab.activePane?.promptDirectory || tab.activePane?.cwd;
   attachWorkAreaTab(tab, area);
+  const same = (a, b) => a.replace(/[\\/]+$/, '').toLowerCase() === b.replace(/[\\/]+$/, '').toLowerCase();
+  if (target && shellFolder && !same(target, shellFolder)) {
+    toast('옮긴 셸은 ' + shellFolder + '에 있습니다. 작업 영역 폴더(' + target + ')로 이동하지 않았습니다.', { kind: 'info' });
+  }
   if (!tab.customName && !tab.task && tab.baseName && window.hermitTextUtils) {
     tab.name = window.hermitTextUtils.uniqueTabTitle(tab.baseName, siblingTabNames(tab));
     renderWorkArea(area);

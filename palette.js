@@ -35,6 +35,7 @@ function paletteCommands() {
     ['열기', '파일 빠른 열기', 'Ctrl+P', 'file open 소스 파일 검색', quickOpenFile],
     ['패널', '오른쪽으로 분할', 'Ctrl+Shift+D', 'split right vertical 분할 오른쪽', () => splitArea(workAreaFor(), 'right')],
     ['패널', '아래로 분할', 'Ctrl+Shift+E', 'split down horizontal 분할 아래', () => splitArea(workAreaFor(), 'down')],
+    ['패널', '열린 탭 검색…', 'Ctrl+Shift+A', 'open tabs search switch 열린 탭 검색 이동', () => openPalette('tabs')],
     ['패널', '현재 탭 닫기', 'Ctrl+W', 'close tab 닫기 탭', () => closeCurrentWorkTab()],
     ['패널', '다른 탭 닫기', '', 'close others tab 다른 탭 닫기', () => { const area = workAreaFor(); return closeWorkAreaItems(orderedAreaTabs(area).filter(item => item !== area.current)); }],
     ['패널', '이 패널의 탭 모두 닫기', '', 'close all tabs 모두 닫기', () => closeWorkAreaItems(orderedAreaTabs(workAreaFor()))],
@@ -42,7 +43,7 @@ function paletteCommands() {
     ['패널', '이 패널 최대화/복원', '', 'maximize panel zoom 최대화', () => toggleMaximizedPanel(workAreaFor().panel)],
     ['보기', '프로젝트 사이드바 표시/숨기기', 'Ctrl+B', 'sidebar project toggle 사이드바', () => toggleSidebar('workspaces-panel')],
     ['보기', '작업 검토 패널 표시/숨기기', 'Ctrl+L', 'review panel toggle 검토', () => toggleSidebar('results-panel')],
-    ['보기', '스크래치 터미널 열기/닫기', 'Ctrl+`', 'terminal floating scratch toggle 터미널 플로팅 스크래치', () => toggleTerminalPanel()],
+    ['보기', '스크래치 터미널 열기/닫기', 'Ctrl+`', 'terminal floating scratch toggle 터미널 플로팅 스크래치', () => toggleTerminalPanel().catch(report)],
     ['보기', '스크래치 터미널을 탭으로 옮기기', '', 'terminal maximize tab dock 탭 도킹', click('expand-terminal')],
     ['에이전트', '다음 입력 대기 작업으로', 'Ctrl+Shift+Y', 'waiting input 입력 대기', focusWaitingTask],
     ['에이전트', '스니펫 팔레트…', 'Ctrl+Shift+S', 'snippet template prompt 스니펫 템플릿 요청 파일', () => window.hermitSnippets?.open()],
@@ -104,14 +105,48 @@ function paletteRecent() {
   } catch { return []; }
 }
 function rememberPaletteCommand(command) {
-  if (command.taskId || !command.label) return;
+  if (command.taskId || !command.label || command.group === '열린 탭') return;
   const key = command.group + '\u0000' + command.label;
   localStorage.setItem(paletteRecentKey, JSON.stringify([key, ...paletteRecent().filter(item => item !== key)].slice(0, 8)));
 }
 
+// 열린 탭 검색(계획 03.1): 작업 영역의 모든 탭(터미널·노트·파일·미리보기·보드)과 스크래치 셸을 한 목록에서 찾는다.
+// 제목·유형·프로젝트·브랜치·경로로 찾고, 둘째 줄에 위치(패널·스크래치)와 경로를 보인다.
+function openTabKind(tab) {
+  if (tab.task) return '작업';
+  if (tab.panes) return tab.activePane && ['codex', 'claude', 'agy'].includes(tab.activePane.launcher) ? '에이전트 CLI' : '터미널';
+  if (tab.agentsBoard) return '보드';
+  return { note: '노트', files: '파일', web: '미리보기' }[tab.icon] ?? '탭';
+}
+function openTabCommands() {
+  const items = [];
+  leaves().forEach((panel, index) => {
+    const area = panel.workArea;
+    if (!area) return;
+    for (const tab of orderedAreaTabs(area)) items.push({ tab, place: leaves().length > 1 ? '패널 ' + (index + 1) : '작업 영역' });
+  });
+  for (const tab of dockTabs()) items.push({ tab, place: '스크래치' });
+  return items.map(({ tab, place }) => {
+    const pane = tab.activePane;
+    const folder = pane?.promptDirectory || pane?.cwd || tab.task?.cwd || tab.cwd || tab.sourceFile?.path || tab.path || '';
+    const kind = openTabKind(tab);
+    const project = tab.task?.worktree?.root ?? tab.task?.handoffRoot ?? '';
+    const label = tab.task?.name ?? tab.name ?? kind;
+    return {
+      group: '열린 탭', label, keys: '', detail: [kind, place, folder].filter(Boolean).join(' · '),
+      words: [kind, place, folder, project, tab.task?.worktree?.branch ?? tab.task?.branch ?? ''].join(' '),
+      run: () => {
+        if (tab.workArea) activateWorkAreaTab(tab);
+        else { setDrawer(true); selectTab(tab, true); }
+      }
+    };
+  });
+}
+
 function renderPalette() {
   const terms = paletteInput.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  paletteItems = paletteCommands().filter(command => paletteMode !== 'tasks' || command.group === '작업으로 이동').filter(command => {
+  const source = paletteMode === 'tabs' ? openTabCommands() : paletteCommands();
+  paletteItems = source.filter(command => paletteMode !== 'tasks' || command.group === '작업으로 이동').filter(command => {
     const haystack = (command.group + ' ' + command.label + ' ' + command.words).toLowerCase();
     return terms.every(term => haystack.includes(term));
   });
@@ -161,7 +196,7 @@ function renderPalette() {
   if (!paletteItems.length) {
     const empty = document.createElement('p');
     empty.className = 'palette-empty';
-    empty.textContent = '일치하는 명령이 없습니다.';
+    empty.textContent = paletteMode === 'tabs' ? '일치하는 탭이 없습니다.' : '일치하는 명령이 없습니다.';
     paletteList.append(empty);
   }
   paletteInput.setAttribute('aria-activedescendant', paletteItems.length ? 'palette-item-' + paletteIndex : '');
@@ -177,11 +212,15 @@ function runPaletteCommand(index) {
 }
 
 // mode 'tasks' (Ctrl+K) lists only tasks to jump to, like Orca's worktree switcher.
+// mode 'tabs': 열린 탭 검색. 취소(Esc)하면 열기 전 포커스로 돌아간다.
 let paletteMode = 'all';
+let paletteReturnFocus = null;
 function openPalette(mode = 'all') {
   if (palette.matches(':popover-open') && paletteMode === mode) { palette.hidePopover(); return; }
   paletteMode = mode;
-  paletteInput.placeholder = mode === 'tasks' ? '이동할 작업 이름 입력' : '명령 또는 작업 이름 입력';
+  if (!palette.matches(':popover-open')) paletteReturnFocus = document.activeElement;
+  paletteInput.placeholder = { tasks: '이동할 작업 이름 입력', tabs: '열린 탭 검색 (제목·종류·프로젝트·브랜치·경로)' }[mode] ?? '명령 또는 작업 이름 입력';
+  paletteInput.setAttribute('aria-label', mode === 'tabs' ? '열린 탭 검색' : '명령 검색');
   paletteInput.value = '';
   paletteIndex = 0;
   renderPalette();
@@ -203,6 +242,7 @@ paletteInput.onkeydown = event => {
   } else if (event.key === 'Escape') {
     event.preventDefault();
     palette.hidePopover();
+    if (paletteReturnFocus?.isConnected) paletteReturnFocus.focus();
   }
 };
 // 목록의 스크롤바나 빈 곳을 눌러도 입력창 포커스를 잃지 않게 한다(눌렀다고 팔레트가 닫히지 않게).
