@@ -5,7 +5,8 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => 
     const pane = [...panes.values()].find(p => p.terminal && p.section.offsetParent && p.running);
     if (!pane) return false;
     window.__inputProbe = { pane, sent: [] };
-    pane.terminal.onData(data => window.__inputProbe.sent.push(data));
+    // 끝날 때 떼어 낸다. 남겨 두면 뒤 시나리오의 터미널 입력(포커스 알림 등)에서 지운 핸들을 읽다 오류가 난다.
+    window.__inputProbe.listener = pane.terminal.onData(data => window.__inputProbe.sent.push(data));
     return true;
   })()`);
   assert.ok(found, 'visible running terminal');
@@ -76,5 +77,5 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => 
   await evaluate('new Promise(resolve => window.__inputProbe.pane.terminal.write("\\x1b]777;workbench-agent;returned\\x07", resolve)).then(() => true)');
   assert.equal(await evaluate('window.hermitTerminalConfig.isAgentTerminal(window.__inputProbe.pane)'), false);
 
-  await evaluate(`(() => { const { pane, saved } = window.__inputProbe; Object.assign(pane, saved); delete window.__inputProbe; return true; })()`);
+  await evaluate(`(() => { const { pane, saved, listener } = window.__inputProbe; listener.dispose(); Object.assign(pane, saved); delete window.__inputProbe; return true; })()`);
 };

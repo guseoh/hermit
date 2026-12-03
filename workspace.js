@@ -172,6 +172,8 @@ function taskState(state) {
   if (state.tuiState === 'waiting') return 'waiting';
   if (state.tuiState === 'working') return 'working';
   if (state.tuiState === 'done') return 'done';
+  // agy 훅(agy-error·agy-quota)이 알린 실패. 프로세스가 끝나지 않아도 실패로 보인다.
+  if (state.tuiState === 'failed') return 'failed';
   if (state.pane?.exited && state.pane.exitCode) return 'failed';
   return 'idle';
 }
@@ -218,7 +220,7 @@ function timeAgo(time) {
 }
 
 function taskStatus(state) {
-  const hook = { working: '작업 중', waiting: '입력 대기', done: '완료' }[state.tuiState];
+  const hook = { working: '작업 중', waiting: '입력 대기', done: '완료', failed: '실패' }[state.tuiState];
   if (hook) return hook;
   if (state.prFeedback) return 'PR 피드백';
   if (state.pane?.exited) return '종료됨';

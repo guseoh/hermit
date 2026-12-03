@@ -551,14 +551,24 @@ function rememberNote(note) {
   if (note.file) rememberExternalNote(note.file, note.name);
 }
 
+// 노트를 닫기 전에 마지막 내용을 저장한다. 저장에 실패하거나 파일 충돌이 있으면 닫지 않는다(작업 탭·플로팅 공통).
+// reveal(): 닫지 않을 때 그 노트를 다시 보여 줄 방법.
+async function saveNoteBeforeClose(tab, reveal) {
+  const saved = await tab.flushSave?.();
+  if (saved && saved.ok === false) {
+    reveal();
+    toast(saved.conflict ? '노트 파일 충돌이 있어 닫지 않았습니다.' : '노트 저장에 실패해 닫지 않았습니다.', { kind: 'warn' });
+    return false;
+  }
+  return true;
+}
+
 async function closeDocumentTab(tab) {
   if (tab.icon === 'note') {
-    const saved = await tab.flushSave?.();
-    if (saved && saved.ok === false) {
+    const closable = await saveNoteBeforeClose(tab, () => {
       if (tab.workArea && panelTree.contains(tab.workArea.panel)) activateWorkAreaTab(tab);
-      toast(saved.conflict ? '노트 파일 충돌이 있어 탭을 닫지 않았습니다.' : '노트 저장에 실패해 탭을 닫지 않았습니다.', { kind: 'warn' });
-      return false;
-    }
+    });
+    if (!closable) return false;
     noteTabs.delete(tab.id);
   }
   if (tab.onClose) {
@@ -724,6 +734,8 @@ function buildNoteTab(note) {
   async function flushSave(force = false) {
     clearTimeout(saveTimer);
     saveTimer = 0;
+    // 휴지통으로 보낸 노트는 다시 쓰지 않는다(닫을 때 저장이 새 파일로 되살리지 않게).
+    if (tab.discarded) return { ok: true };
     if (!tab.file && !tab.text.trim()) return { ok: true };
     try {
       const res = await api.noteWrite({
@@ -848,6 +860,7 @@ function buildNoteTab(note) {
         });
         if (!ok) return;
         await api.noteTrash(tab.file);
+        tab.discarded = true;
         tab.dirty = false;
         tab.file = null;
         if (tab.workArea) closeDocumentTab(tab);
@@ -1008,7 +1021,7 @@ const floatingNotes = (() => {
         select.append(dot);
       }
       select.title = tab.file ?? tab.name;
-      const close = button('', () => remove(tab, true));
+      const close = button('', () => closeNote(tab));
       close.ariaLabel = tab.name + ' 닫기';
       setPanelIcon(close, 'close');
       item.append(select, close);
@@ -1027,21 +1040,33 @@ const floatingNotes = (() => {
     render();
     tab.focusEditor?.();
   }
-  function remove(tab, closing) {
+  function remove(tab) {
     const index = open.indexOf(tab);
     if (index < 0) return;
     open.splice(index, 1);
     tab.onRename = null;
     tab.host.remove();
-    if (closing) { tab.flushSave?.(); noteTabs.delete(tab.id); }
     if (current === tab) current = open[Math.min(index, open.length - 1)] ?? null;
     if (current) current.host.hidden = false;
     render();
   }
+  // 저장을 마친 뒤에 화면에서 뺀다. 저장 중 닫기를 다시 눌러도 한 번만 처리한다.
+  async function closeNote(tab) {
+    if (!open.includes(tab)) return true;
+    if (tab.closing) return tab.closing;
+    tab.closing = saveNoteBeforeClose(tab, () => { if (open.includes(tab)) show(tab); }).then(closable => {
+      if (closable) {
+        remove(tab);
+        noteTabs.delete(tab.id);
+      }
+      return closable;
+    }).finally(() => { tab.closing = null; });
+    return tab.closing;
+  }
   function dock() {
     const tab = current;
     if (!tab) return;
-    remove(tab, false);
+    remove(tab);
     tab.host.hidden = false;
     attachWorkAreaTab(tab, workAreaFor());
     activateWorkAreaTab(tab);
@@ -1057,7 +1082,7 @@ const floatingNotes = (() => {
       panel.style.right = panel.style.bottom = 'auto';
     }, saveRect);
   });
-  return { show, close: tab => remove(tab, true), panel };
+  return { show, close: closeNote, panel };
 })();
 
 function newNote() {
