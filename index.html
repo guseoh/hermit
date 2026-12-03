@@ -28,6 +28,8 @@
 <script type="module" src="renderer/git/changes-extra.mjs"></script>
 <script type="module" src="renderer/git/commit-secrets.mjs"></script>
 <script type="module" src="renderer/agents/turns-queue.mjs"></script>
+<script type="module" src="renderer/agents/quota-watch.mjs"></script>
+<script type="module" src="renderer/agents/orchestrator.mjs"></script>
 <script type="module" src="renderer/views/resources.mjs"></script>
 <script type="module" src="renderer/views/agent-usage.mjs"></script>
 <script type="module" src="renderer/views/agents-board.mjs"></script>
@@ -421,7 +423,8 @@
     <p id="handoff-context"></p>
     <label class="handoff-target-row"><span>대상 에이전트</span><select id="handoff-provider" aria-label="이어받을 에이전트"></select></label>
     <textarea id="handoff-text" rows="14" aria-label="대상 에이전트에 전달할 내용" required></textarea>
-    <small class="dialog-hint">새 터미널에서 대상 에이전트가 준비되면 이 내용을 첫 요청으로 붙여 넣습니다. 보내기 전에 터미널에서 고칠 수 있습니다.</small>
+    <label id="handoff-queue-wrap" class="handoff-queue-option" hidden><input type="checkbox" id="handoff-migrate-queue" checked><span id="handoff-queue-label"></span></label>
+    <small class="dialog-hint">새 터미널에서 대상 에이전트가 준비되면 이 내용을 첫 요청으로 붙여 넣습니다. 기존 탭은 그대로 유지됩니다.</small>
     <div class="actions"><button value="cancel" class="ghost" formnovalidate>취소</button><button id="handoff-prepare" value="prepare" class="primary">새 작업 세션으로 넘기기</button></div>
   </form>
 </dialog>

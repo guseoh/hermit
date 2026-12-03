@@ -507,6 +507,8 @@ function showTabMenu(item, x, y) {
   const ordered = orderedAreaTabs(area);
   const folder = tabFolder(item);
   const pane = item.activePane;
+  const runningAgent = pane ? (window.hermitTerminalConfig?.runningAgent?.(pane) ?? pane.launcher) : null;
+  const canHandoff = Boolean(item.task || (runningAgent && ['claude', 'codex', 'agy'].includes(runningAgent)));
   const entries = [
     ['이름 변경', () => {
       const label = area.strip.querySelector('.work-tab[data-active] .work-tab-label');
@@ -514,6 +516,7 @@ function showTabMenu(item, x, y) {
       renameWorkTab(item, row?.querySelector('.work-tab-label') ?? label);
     }],
     item.task && pane?.exited ? ['에이전트 다시 열기', () => reopenTaskSession(item.task)] : null,
+    canHandoff ? ['다른 에이전트로 이어하기…', () => window.openHandoff?.(item.task ?? pane, { pane })] : null,
     folder ? ['같은 폴더에서 새 터미널', () => newShellTab(folder, area)] : null,
     null,
     ['오른쪽으로 분할해 옮기기', () => moveWorkAreaTab(item, area.panel, 'right'), ordered.length < 2],
@@ -594,6 +597,7 @@ function showWorkspacePanelMenu(panel, trigger) {
     for (const profile of profiles.slice(0, 8)) entries.push([profile.name + ' · 오른쪽에 열기', () => newSplitTerminal(panel, 'right', cwd, profile.id)]);
   }
   entries.push(null,
+    ['다단계 파이프라인 시작…', () => window.hermitOrchestrator?.showPipelineDialog(cwd)],
     ['새 웹 미리보기 탭', () => openPreviewPanel(area)],
     [document.body.classList.contains('panel-maximized') && panel.dataset.maximized ? '패널 최대화 해제' : '이 패널 최대화', () => toggleMaximizedPanel(panel), leaves().length < 2],
     null,

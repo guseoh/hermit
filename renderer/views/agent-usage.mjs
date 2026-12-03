@@ -4,6 +4,8 @@
 export const prefsStorageKey = 'hermit-usage-prefs-v1';
 
 const AGY_QUOTA_PATTERN = /(?:Individual quota reached|exhausted your quota|RESOURCE_EXHAUSTED|quota exceeded|quota_exceeded)/i;
+const AGY_EXHAUSTED_TTL_MS = 15 * 60 * 1000;
+const CODE_OR_TEST_LINE_RE = /(?:^\s*(?:const|let|var|export|return|\/\/|\*|\+|-)\b.*\/.*\/|detect(?:AgyQuotaExhausted|QuotaLimit)\s*\(|assert\.)/;
 const PROVIDER_META = {
   claude: { name: 'Claude', icon: 'claude-logo' },
   codex: { name: 'Codex', icon: 'openai-logo' },
@@ -70,8 +72,9 @@ export function formatAgo(atMs, nowMs = Date.now()) {
 export function detectAgyQuotaExhausted(text) {
   if (typeof text !== 'string' || !text) return null;
   const clean = text.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '');
-  if (!AGY_QUOTA_PATTERN.test(clean)) return null;
-  const modelMatch = clean.match(/(?:on\s+model|model|on)\s+([a-z0-9._-]{3,40})/i);
+  const matchedLine = clean.split(/\r?\n/).find(line => line.trim() && !CODE_OR_TEST_LINE_RE.test(line) && AGY_QUOTA_PATTERN.test(line));
+  if (!matchedLine) return null;
+  const modelMatch = matchedLine.match(/(?:on\s+model|model|on)\s+([a-z0-9._-]{3,40})/i);
   return { detected: true, model: modelMatch?.[1] ?? null };
 }
 
@@ -117,7 +120,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   function effectiveEntry(provider) {
     const base = data[provider] ?? { provider, installed: false, status: 'missing', reason: 'CLI 없음' };
     if (provider === 'agy' && agyExhausted) {
-      if (base.status === 'ok' && (base.updatedAt || 0) > agyExhausted.at) return base;
+      if (Date.now() - agyExhausted.at > AGY_EXHAUSTED_TTL_MS) {
+        agyExhausted = null;
+        return base;
+      }
+      if (base.status === 'ok' && (base.updatedAt || 0) >= agyExhausted.at) {
+        agyExhausted = null;
+        return base;
+      }
       return {
         ...base,
         installed: true,
@@ -238,7 +248,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     refreshBtn.disabled = loading;
     refreshBtn.dataset.spinning = String(loading);
     if (typeof window.setPanelIcon === 'function') window.setPanelIcon(refreshBtn, 'refresh');
-    refreshBtn.onclick = () => refresh(view === 'all' ? undefined : { providers: [view] });
+    refreshBtn.onclick = () => refresh(view === 'all' ? { manual: true } : { providers: [view], manual: true });
 
     // 탭 아래 한 줄: 왼쪽은 지금 보는 대상(에이전트·플랜), 오른쪽은 조회 시각과 남음/사용·새로고침.
     const sub = el('div', 'usage-pop-subhead');
@@ -448,10 +458,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   async function refresh(options) {
     if (loading) return data;
     loading = true;
+    const refreshingAgy = !options?.providers || options.providers.includes('agy');
+    if (refreshingAgy && options?.manual) agyExhausted = null;
     rerenderOpen();
     try {
       const next = await api.agentLimitsRefresh(options);
-      if (next) data = { ...data, ...next };
+      if (next) {
+        data = { ...data, ...next };
+        if (next.agy?.status === 'ok') agyExhausted = null;
+      }
       await refreshClaudeLocal();
     } catch {}
     finally {
