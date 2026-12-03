@@ -1188,7 +1188,7 @@ async function openCompare(task) {
         let result;
         try { result = await api.verifyProfile(item.cwd, profile.command); }
         catch (error) { result = { result: '판정 불가', output: ipcMessage(error) }; }
-        item.verification = { ...result, profile: profile.name, command: profile.command };
+        item.verification = { ...result, profile: profile.name, command: profile.command, at: Date.now() };
       }));
       persist();
     } finally {
@@ -2401,6 +2401,7 @@ onWorkspacePanelFocus = () => {
   updateExportButtons();
   window.filesRootMaybeChanged?.();
   window.hermitGitStatusbar?.refresh();
+  window.hermitReviewHeader?.render();
 };
 
 // ── 빈 패널의 시작 화면: 터미널 퍼스트 빠른 실행 + 최근 작업 + (첫 실행이거나 문제가 있으면) 환경 점검 ──────────

@@ -770,6 +770,8 @@ function buildNoteTab(note) {
       tab.saveError = null;
       tab.file = res.file;
       if (res.created && res.name) tab.name = res.name;
+      // 작업 머리줄의 '새 노트'로 만든 노트는 처음 저장할 때 그 작업에 연결한다.
+      if (tab.taskId) { window.hermitReviewHeader?.linkNote(tab.taskId, tab.file, tab.name); tab.taskId = null; }
       tab.mtimeMs = res.mtimeMs;
       // 저장하는 동안 더 고쳤으면 아직 저장할 것이 남았다(자동 저장 타이머가 이어서 쓴다).
       tab.dirty = tab.text !== text;

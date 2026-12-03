@@ -573,6 +573,21 @@ meter[data-severity=critical]::-webkit-meter-even-less-good-value { background: 
 .usage-detail-row { display: flex; justify-content: space-between; gap: 12px; font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .usage-detail-row > span:first-child { color: var(--muted-foreground); }
 .usage-detail-note { margin: 0; color: var(--muted-foreground); font-size: var(--text-2xs); line-height: 1.5; }
+/* 검토 패널 작업 머리줄(07.1) */
+.review-task-header { display: grid; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.review-task-header[hidden] { display: none; }
+.review-task-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.review-task-top .agent-mark .workbench-icon { width: 14px; height: 14px; }
+.review-task-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); }
+.review-task-branch { margin-left: auto; flex-shrink: 1; min-width: 0; overflow: hidden; white-space: nowrap; color: var(--muted-foreground); font-family: var(--mono); font-size: var(--text-2xs); }
+.review-task-actions { display: flex; flex-wrap: wrap; gap: 2px; }
+.review-task-action {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 22px; height: 22px; padding: 0 6px; border: 0; box-shadow: none;
+  background: transparent; color: var(--muted-foreground); font-size: var(--text-2xs); border-radius: var(--radius-sm);
+}
+.review-task-action:hover:not(:disabled) { background: var(--accent); color: var(--foreground); }
+.review-task-action .workbench-icon { width: 13px; height: 13px; }
+.review-task-facts { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 0; color: var(--muted-foreground); font-size: var(--text-2xs); }
 /* Git status bar chip and popovers (G1, G2) */
 .git-status-chip { display: inline-flex; align-items: center; gap: 2px; padding-right: 8px; margin-right: 4px; border-right: 1px solid var(--border); }
 .git-status-chip[hidden] { display: none !important; }
