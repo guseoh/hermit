@@ -361,6 +361,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       area ? ['아래로 분할', () => newSplitTerminal(area.panel, 'down', pane.promptDirectory || pane.cwd)] : null,
       null,
       ['최근 출력 미리보기', () => showRecentContext(pane)],
+      ['채팅으로 보내기', () => window.hermitChat?.sendPane(pane)],
       ['명령 결과 보기', () => openReview('results')],
       ['터미널 설정…', () => window.openTerminalSettings?.()]
     ], x, y, '터미널');

@@ -770,6 +770,8 @@ function buildNoteTab(note) {
       tab.saveError = null;
       tab.file = res.file;
       if (res.created && res.name) tab.name = res.name;
+      // 작업 머리줄의 '새 노트'로 만든 노트는 처음 저장할 때 그 작업에 연결한다.
+      if (tab.taskId) { window.hermitReviewHeader?.linkNote(tab.taskId, tab.file, tab.name); tab.taskId = null; }
       tab.mtimeMs = res.mtimeMs;
       // 저장하는 동안 더 고쳤으면 아직 저장할 것이 남았다(자동 저장 타이머가 이어서 쓴다).
       tab.dirty = tab.text !== text;
@@ -865,6 +867,8 @@ function buildNoteTab(note) {
       tab.file ? ['경로 복사', async () => { await api.copy(tab.file); toast('노트 경로를 복사했습니다.', { timeout: 2000 }); }] : null,
       ['내용 복사', async () => { await api.copy(tab.text); toast('노트 내용을 복사했습니다.', { timeout: 2000 }); }],
       ['작업 터미널에 붙여넣기', () => window.ptyBridge.pasteToActiveTerminal(tab.text, { label: tab.name })],
+      ['채팅으로 보내기', () => window.hermitChat?.sendNote(tab)],
+      ['채팅 답을 여기에 붙이기', () => { if (tab.workArea) activateWorkAreaTab(tab); return window.hermitChat?.importToNote(tab); }],
       null,
       tab.file ? ['노트 삭제 (휴지통)', async () => {
         const ok = await confirmAction({

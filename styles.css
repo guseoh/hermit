@@ -472,10 +472,20 @@ header, footer { display: flex; align-items: center; justify-content: space-betw
 }
 #agent-usage .usage-segment:hover, #agent-usage .usage-segment[aria-expanded=true] { background: var(--accent); }
 #agent-usage .usage-segment .usage-pct { font-weight: 600; min-width: 3ch; }
-#agent-usage .usage-segment .usage-win { color: var(--muted-foreground); font-size: var(--text-2xs); }
+#agent-usage .usage-segment .usage-win { color: var(--muted-foreground); font-size: var(--text-2xs); font-family: var(--mono); }
+#agent-usage .usage-segment .usage-pct { font-family: var(--mono); }
+#agent-usage .usage-segment .usage-name { color: var(--muted-foreground); font-size: var(--text-2xs); }
+#agent-usage .usage-segment[data-active=true] .usage-name { color: var(--foreground); font-weight: 600; }
+/* 지금 터미널의 에이전트가 있을 때만 나머지를 한 단계 낮춘다(평상시 반복 강조 없음). */
+#agent-usage:has(.usage-segment[data-active=true]) .usage-segment:not([data-active=true]):not(.usage-more) { color: var(--muted-foreground); }
+#agent-usage .usage-segment[data-collapsed] { display: none; }
+#agent-usage .usage-more { color: var(--muted-foreground); font-size: var(--text-2xs); }
+#agent-usage .usage-more[hidden] { display: none; }
+#agent-usage[data-squeeze] .usage-name, #agent-usage[data-squeeze] .usage-win, #agent-usage[data-squeeze] meter { display: none; }
+#agent-usage[data-squeeze=tight] #resource-button > span:not(#resource-icon),
+#agent-usage[data-squeeze=tight] #sleep-button:not([data-active=true]) #sleep-label { display: none; }
 #agent-usage .usage-segment[data-severity=warn] .usage-pct { color: var(--warning); }
 #agent-usage .usage-segment[data-severity=critical] .usage-pct { color: var(--destructive); }
-#git-workflow-step { margin: 0 0 4px; }
 .usage-segment .agent-mark .workbench-icon { width: 15px; height: 15px; }
 .usage-segment meter { width: 56px; height: 6px; }
 .usage-bar-unit meter { width: 48px; height: 5px; }
@@ -563,6 +573,21 @@ meter[data-severity=critical]::-webkit-meter-even-less-good-value { background: 
 .usage-detail-row { display: flex; justify-content: space-between; gap: 12px; font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .usage-detail-row > span:first-child { color: var(--muted-foreground); }
 .usage-detail-note { margin: 0; color: var(--muted-foreground); font-size: var(--text-2xs); line-height: 1.5; }
+/* 검토 패널 작업 머리줄(07.1) */
+.review-task-header { display: grid; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.review-task-header[hidden] { display: none; }
+.review-task-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.review-task-top .agent-mark .workbench-icon { width: 14px; height: 14px; }
+.review-task-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); }
+.review-task-branch { margin-left: auto; flex-shrink: 1; min-width: 0; overflow: hidden; white-space: nowrap; color: var(--muted-foreground); font-family: var(--mono); font-size: var(--text-2xs); }
+.review-task-actions { display: flex; flex-wrap: wrap; gap: 2px; }
+.review-task-action {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 22px; height: 22px; padding: 0 6px; border: 0; box-shadow: none;
+  background: transparent; color: var(--muted-foreground); font-size: var(--text-2xs); border-radius: var(--radius-sm);
+}
+.review-task-action:hover:not(:disabled) { background: var(--accent); color: var(--foreground); }
+.review-task-action .workbench-icon { width: 13px; height: 13px; }
+.review-task-facts { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 0; color: var(--muted-foreground); font-size: var(--text-2xs); }
 /* Git status bar chip and popovers (G1, G2) */
 .git-status-chip { display: inline-flex; align-items: center; gap: 2px; padding-right: 8px; margin-right: 4px; border-right: 1px solid var(--border); }
 .git-status-chip[hidden] { display: none !important; }
@@ -575,7 +600,7 @@ meter[data-severity=critical]::-webkit-meter-even-less-good-value { background: 
 .git-chip-btn[data-severity=critical] { color: var(--destructive); }
 .git-chip-icon { display: inline-flex; color: var(--muted-foreground); }
 .git-chip-icon .workbench-icon { width: 12px; height: 12px; }
-.git-chip-label { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.git-chip-label { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .git-popover {
   position: fixed; inset: auto; margin: 0; width: min(320px, calc(100vw - 16px)); padding: 8px;
   background: var(--popover); color: var(--foreground); border: 1px solid var(--border-strong);
@@ -899,6 +924,14 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 .pane-quota-actions button { min-height: 22px; height: 22px; padding: 0 8px; font-size: var(--text-2xs); border-radius: var(--radius-sm); }
 .pane-quota-actions .icon-button { width: 22px; min-width: 22px; padding: 0; }
 .pane-quota-actions .icon-button .workbench-icon { width: 12px; height: 12px; }
+.handoff-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 2px 12px; margin: 0 0 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.handoff-items[hidden] { display: none; }
+.handoff-items legend { padding: 0 4px; color: var(--muted-foreground); font-size: var(--text-2xs); }
+.handoff-item { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-xs); }
+.handoff-item small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-size: var(--text-2xs); }
+.handoff-item:has(input:disabled) { color: var(--muted-foreground); }
+.handoff-rebuild { justify-self: start; margin: 0 0 6px; }
+.handoff-rebuild[hidden] { display: none; }
 .handoff-queue-option { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: var(--text-xs); color: var(--muted-foreground); }
 .pane-pipeline-banner {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
@@ -1131,6 +1164,9 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
   color: var(--muted-foreground); border-radius: var(--radius-sm);
 }
 .review-tabs button .workbench-icon { width: 16px; height: 16px; }
+/* 폭이 충분하면 아이콘 옆에 짧은 이름을 보인다(좁으면 아이콘과 title·제목줄로 이름을 읽는다). */
+#results-panel[data-wide=true] .review-tabs button { display: inline-flex; align-items: center; gap: 5px; width: auto; padding: 0 8px; }
+#results-panel[data-wide=true] .review-tabs .sr-only { position: static; width: auto; height: auto; overflow: visible; clip-path: none; font-size: var(--text-2xs); }
 .review-tabs button:hover:not(:disabled) { color: var(--foreground); background: color-mix(in srgb, var(--accent) 50%, transparent); }
 .review-tabs [aria-pressed=true] { color: var(--foreground); }
 .review-tabs [aria-pressed=true]::after { content: ""; position: absolute; left: 6px; right: 6px; bottom: -4px; height: 2px; border-radius: 1px; background: var(--foreground); }
@@ -1215,8 +1251,14 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 #changes-view:not(:has(#patch-review:not([hidden]))) #changes-list { max-height: none; flex: 1 1 auto; }
 #changes-view:has(#patch-review:not([hidden])) #changes-list { max-height: 30%; }
 #changes-view #patch-review:not([hidden]) { min-height: 260px; flex: 1 1 260px; }
-.change-group { padding: 10px 6px 4px; color: var(--muted-foreground); font-size: var(--text-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+.change-group { display: flex; justify-content: flex-start; gap: 4px; text-align: left; width: 100%; min-height: 0; height: auto; border: 0; box-shadow: none; background: transparent; border-radius: var(--radius-sm); padding: 10px 6px 4px; color: var(--muted-foreground); font-size: var(--text-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
 .change-group[data-kind=conflict] { color: var(--destructive); }
+.change-group:hover:not(:disabled) { background: transparent; color: var(--foreground); }
+.change-group::before { content: '▾'; width: 12px; flex: 0 0 12px; }
+.change-group[aria-expanded=false]::before { content: '▸'; }
+.change-code { flex: 0 0 2.5ch; color: var(--muted-foreground); font-family: var(--mono); font-size: var(--text-2xs); text-align: left; }
+.change-file[data-kind=new] .change-code { color: var(--diff-new); }
+.change-file[data-kind=conflict] .change-code { color: var(--destructive); }
 .change-row { display: flex; align-items: center; min-width: 0; border-radius: var(--radius-sm); }
 .change-row:hover { background: color-mix(in srgb, var(--accent) 40%, transparent); }
 .change-file {
@@ -1296,7 +1338,6 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 .commit-sync { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; overflow: hidden; color: var(--muted-foreground); font-size: var(--text-2xs); white-space: nowrap; }
 .commit-sync > span { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
 .commit-sync .workbench-icon { width: 12px; height: 12px; }
-.commit-sync-branch { overflow: hidden; text-overflow: ellipsis; color: var(--foreground); font-weight: 500; }
 .commit-sync-warn { color: var(--warning-foreground); }
 #stage-all { width: 24px; min-width: 24px; height: 24px; min-height: 24px; padding: 0; }
 #stage-all .workbench-icon { width: 14px; height: 14px; }

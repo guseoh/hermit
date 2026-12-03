@@ -10,7 +10,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, fixtures })
   // 파일 감시가 보낸 새로고침이 diff를 여는 중에 겹치면 선택이 풀릴 수 있어, 열릴 때까지 몇 번 다시 누른다.
   const patchReady = 'chosenPatch?.name === "commit-smoke.txt" && chosenPatch.order.length >= 2';
   for (let attempt = 0; attempt < 3 && !await evaluate(patchReady); attempt++) {
-    await evaluate('byId("changes-list").querySelector(' + file + ')?.click(); 0');
+    await evaluate('byId("changes-list").querySelector(' + file + ')?.closest(".change-row").querySelector(".diff-preview").click(); 0');
     for (let wait = 0; wait < 15 && !await evaluate(patchReady); wait++) await new Promise(resolve => setTimeout(resolve, 200));
   }
   await waitFor(() => evaluate(patchReady), 'patch rows').catch(async error => {

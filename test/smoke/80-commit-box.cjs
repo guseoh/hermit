@@ -12,20 +12,32 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, fixtures })
   await waitFor(() => evaluate('reviewCwd() === ' + JSON.stringify(repo) + ' && !byId("commit-box").hidden'
     + ' && !!byId("changes-list").querySelector(".change-file[data-file=\\"commit-smoke.txt\\"]")'), 'commit box for the repo');
 
-  // 스테이지한 것이 없으면 커밋할 수 없고(주 버튼은 원격 없는 브랜치라 "브랜치 게시"), 단계는 "변경 검토"다.
-  assert.deepEqual(await evaluate('[byId("stage-all").disabled, byId("commit-button").disabled, byId("commit-primary").dataset.action, byId("git-workflow-step").textContent]'),
-    [false, true, 'push', '현재 단계 · 1. 변경 검토']);
-  await evaluate('byId("stage-all").click(); 0');
-  await waitFor(() => evaluate('byId("commit-status").textContent === "모든 변경을 스테이지했습니다." && byId("git-workflow-step").textContent.endsWith("2. 커밋")'), 'staged');
+  // 스테이지 0: 주 단추는 `스테이지 0 · 모두 스테이지`, 메시지 칸은 접혀 있고 '현재 단계' 문구나 되풀이한 브랜치 이름이 없다.
+  assert.deepEqual(await evaluate('[byId("commit-button").disabled, byId("commit-primary").dataset.action, byId("commit-primary-label").textContent, byId("commit-compose").hidden]'),
+    [true, 'stage', '스테이지 0 · 모두 스테이지', true]);
+  assert.equal(await evaluate('!!byId("git-workflow-step") || !!byId("commit-sync").querySelector(".commit-sync-branch")'), false);
+  await evaluate('byId("commit-primary").click(); 0');
+  await waitFor(() => evaluate('byId("commit-status").textContent === "모든 변경을 스테이지했습니다." && byId("commit-primary").dataset.action === "compose"'), 'staged');
   assert.match(git('diff', '--cached', '--name-only'), /commit-smoke\.txt/);
-  assert.deepEqual(await evaluate('[byId("commit-primary").dataset.action, byId("commit-primary").disabled]'), ['commit', true], '메시지가 없으면 커밋 버튼은 꺼져 있다');
+  assert.match(await evaluate('byId("commit-primary-label").textContent'), /^스테이지 \d+ · 커밋 메시지 작성$/);
 
+  // 누르면 메시지 칸이 펼쳐지고, 메시지가 없으면 커밋 단추는 꺼져 있다.
+  await evaluate('byId("commit-primary").click(); 0');
+  assert.deepEqual(await evaluate('[byId("commit-compose").hidden, document.activeElement === byId("commit-message"), byId("commit-primary").dataset.action, byId("commit-primary").disabled]'),
+    [false, true, 'commit', true]);
   await evaluate('byId("commit-message").value = "smoke: commit box"; byId("commit-message").dispatchEvent(new Event("input")); 0');
   assert.deepEqual(await evaluate('[byId("commit-primary").disabled, byId("commit-primary").dataset.action]'), [false, 'commit']);
+
+  // 접었다 다시 펼쳐도 초안은 그대로다.
+  await evaluate('byId("commit-compose-toggle").click(); 0');
+  assert.deepEqual(await evaluate('[byId("commit-compose").hidden, byId("commit-primary").dataset.action, byId("commit-compose-toggle").hidden]'), [true, 'compose', false]);
+  await evaluate('byId("commit-compose-toggle").click(); 0');
+  assert.deepEqual(await evaluate('[byId("commit-compose").hidden, byId("commit-message").value]'), [false, 'smoke: commit box']);
   await shot('80-commit-box');
   await evaluate('byId("commit-primary").click(); 0');
   await waitFor(() => evaluate('byId("commit-status").textContent.startsWith("커밋했습니다:")'), 'committed');
   assert.equal(git('log', '-1', '--format=%s'), 'smoke: commit box');
   assert.equal(await evaluate('byId("commit-message").value'), '', '커밋하면 메시지 칸을 비운다');
+  assert.equal(await evaluate('byId("commit-compose").hidden'), true, '커밋하면 메시지 칸을 접는다');
   assert.equal(git('status', '--porcelain', '--', 'commit-smoke.txt'), '');
 };

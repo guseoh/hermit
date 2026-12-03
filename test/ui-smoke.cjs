@@ -268,7 +268,7 @@ async function run() {
   fs.writeFileSync(path.join(fixtures[1].cwd, 'calc.js'), 'const a = 10;\nconst b = 20;\nconst c = 3;\nconst d = 4;\nconsole.log(a + b + c + d);\n');
   await evaluate('(()=>{const tab=sessionTabs.get(tasks[1].id); activateWorkAreaTab(tab,false); focusWorkspacePanel(tab.workArea.panel); openReview("changes"); return true;})()');
   await waitFor(() => evaluate('reviewCwd() === ' + JSON.stringify(fixtures[1].cwd) + ' && !!byId("changes-list").querySelector(".change-file[data-file=\\"calc.js\\"]")'), 'changes list');
-  await evaluate('byId("changes-list").querySelector(".change-file[data-file=\\"calc.js\\"]").click(); 0');
+  await evaluate('byId("changes-list").querySelector(".change-file[data-file=\\"calc.js\\"]").closest(".change-row").querySelector(".diff-preview").click(); 0');
   await waitFor(() => evaluate('chosenPatch?.order?.length >= 6'), 'patch rows');
   await evaluate('(()=>{const order=chosenPatch.order; order[0].row.click(); order[3].row.dispatchEvent(new MouseEvent("click",{bubbles:true,shiftKey:true})); return true;})()');
   assert.deepEqual(await evaluate('[chosenPatch.selected.size, byId("patch-float").hidden, byId("patch-float-count").textContent]'), [4, false, '4줄']);
@@ -277,7 +277,7 @@ async function run() {
   assert.match(await evaluate('(()=>{window.ptyBridge.pasteToActiveTerminal=realPaste; return pasted[0][0];})()'), /^검토 대상: calc\.js:L1-L2 \(작업 트리\)\n```diff\n/);
   await evaluate('byId("patch-float-clear").click(); 0');
   assert.deepEqual(await evaluate('[chosenPatch.selected.size, byId("patch-float").hidden]'), [0, true]);
-  await evaluate('byId("changes-list").querySelector(".change-file[data-file=\\"calc.js\\"]").closest(".change-row").querySelector(".diff-open-tab").click(); 0');
+  await evaluate('byId("changes-list").querySelector(".change-file[data-file=\\"calc.js\\"]").click(); 0');
   await waitFor(() => evaluate('!!document.querySelector(".diff-tab .diff-line.add")'), 'diff tab opened');
   const diffTab = 'document.querySelector(".diff-tab")';
   assert.deepEqual(await evaluate('(()=>{const host=' + diffTab + '; return [host.querySelectorAll(".diff-line.add").length, host.querySelectorAll(".diff-line.remove").length, host.querySelector(".diff-line.add .tok-keyword")?.textContent];})()'), [4, 3, 'const']);
@@ -354,7 +354,7 @@ async function run() {
   for (const name of (fs.existsSync(scenarios) ? fs.readdirSync(scenarios) : []).filter(file => file.endsWith('.cjs')).sort()) {
     await require(path.join(scenarios, name))({ evaluate, command, waitFor, sleep, shot, assert, fs, path, fixtures, profile, errors });
   }
-  assert.deepEqual(errors, []);
+  assert.deepEqual(errors, [], JSON.stringify(errors, null, 1));
   console.log('Hermit Electron smoke passed');
   await stop();
 }

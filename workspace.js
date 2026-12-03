@@ -51,6 +51,9 @@ function rememberTaskFocus(task) {
 let chosenFolder;
 let pendingArea;
 let chosenPatch;
+// 변경 목록: 마지막으로 가운데 diff 탭으로 연 파일(목록의 선택 표시), 접은 묶음.
+let openedChange;
+const collapsedChangeGroups = new Set();
 let gitEpoch = 0;
 let gitReviewCwd;
 let githubEpoch = 0;
@@ -1188,7 +1191,7 @@ async function openCompare(task) {
         let result;
         try { result = await api.verifyProfile(item.cwd, profile.command); }
         catch (error) { result = { result: '판정 불가', output: ipcMessage(error) }; }
-        item.verification = { ...result, profile: profile.name, command: profile.command };
+        item.verification = { ...result, profile: profile.name, command: profile.command, at: Date.now() };
       }));
       persist();
     } finally {
@@ -1349,8 +1352,35 @@ function resolveHandoffSource(source, explicitPane) {
   return null;
 }
 
+// 이어받기 맥락 재료: 세션 기록·Git·검증·메모·연결한 노트·최근 출력·대기열. 고르기(07.5)는 이 값을 걸러 만든다.
+async function collectHandoffInputs(resolved, { reason = 'manual', resetText = '' } = {}) {
+  const { task, pane, provider, cwd, name } = resolved;
+  const recent = pane && panes.has(pane.id) ? recentContext(pane).text : '';
+  const queuedPrompts = task ? (window.hermitAgentTurns?.getQueue?.(task.id) ?? []) : [];
+  let notesError = '';
+  const notes = (await Promise.all((task?.noteRefs ?? []).slice(0, 5).map(ref => api.noteRead(ref.file)
+    .then(note => ({ name: note.name, text: note.text }))
+    .catch(() => { notesError = '연결한 노트를 읽지 못했습니다(옮겼거나 지웠을 수 있습니다)'; return null; })))).filter(Boolean);
+  const [context, snapshot] = await Promise.all([
+    api.handoffContext?.({
+      cwd,
+      provider,
+      sessionId: task?.sessionId ?? '',
+      threadId: task?.threadId ?? '',
+      baseBranch: task?.worktree?.base ?? ''
+    }).catch(() => null),
+    api.gitStatus(cwd).catch(() => null)
+  ]);
+  return {
+    taskName: name, fromProvider: provider, cwd, reason, resetText, context,
+    comparePrompt: task?.comparePrompt ?? '', planner: task?.planner ?? '', verification: task?.verification ?? null,
+    gitSnapshot: snapshot, recentTerminal: recent, queuedPrompts, notes, notesError
+  };
+}
+
 async function buildHandoffPromptForSource(resolved, { reason = 'manual', resetText = '' } = {}) {
   const { task, pane, provider, cwd, name } = resolved;
+  if (window.hermitQuotaWatch?.formatHandoffPrompt) return window.hermitQuotaWatch.formatHandoffPrompt(await collectHandoffInputs(resolved, { reason, resetText }));
   const recent = pane && panes.has(pane.id) ? recentContext(pane).text : '';
   const queuedPrompts = task ? (window.hermitAgentTurns?.getQueue?.(task.id) ?? []) : [];
   const [context, snapshot] = await Promise.all([
@@ -1407,11 +1437,30 @@ function executeHandoff(resolved, provider, promptText, { migrateQueue = true } 
   };
   tasks.push(next);
   persist();
+  let moved = [];
   if (migrateQueue && task) {
-    const moved = window.hermitAgentTurns?.takeQueue?.(task.id) ?? [];
+    moved = window.hermitAgentTurns?.takeQueue?.(task.id) ?? [];
     if (moved.length) window.hermitAgentTurns?.setQueue?.(next.id, moved);
   }
-  return openTaskSession(next, { area, prompt: promptText });
+  // 대상이 열리지 않으면 새 작업을 지우고 대기열을 원래 실행으로 되돌린다(원래 작업·그룹·검증 기록은 건드리지 않았다).
+  const restore = error => {
+    if (moved.length) {
+      // setQueue는 뒤에 붙이므로, 새 작업에서 꺼낸 뒤 원래 작업에 그 사이 쌓인 것과 함께 원래 순서로 다시 넣는다.
+      const turns = window.hermitAgentTurns;
+      turns?.takeQueue?.(next.id);
+      const since = turns?.takeQueue?.(task.id) ?? [];
+      turns?.setQueue?.(task.id, [...moved, ...since]);
+    }
+    const index = tasks.indexOf(next);
+    if (index >= 0) tasks.splice(index, 1);
+    openTasks.delete(next.id);
+    saveOpenTasks();
+    persist();
+    tasksSidebar();
+    toast('이어받기를 열지 못해 원래 실행과 대기열을 그대로 두었습니다' + (error ? ' · ' + ipcMessage(error) : '.'), { kind: 'warn', timeout: 8000 });
+    return null;
+  };
+  return openTaskSession(next, { area, prompt: promptText }).then(tab => tab ?? restore(), restore);
 }
 
 async function handoffToProvider(source, provider, { reason = 'quota', resetText = '', migrateQueue = true, pane } = {}) {
@@ -1469,6 +1518,24 @@ async function openHandoff(source, { reason = 'manual', resetText = '', pane } =
 
   const input = byId('handoff-text');
   input.value = '세션 기록과 Git 변경 맥락을 수집하는 중…';
+  // 옮길 맥락 고르기: 항목을 켜고 끄면 내용을 다시 만든다. 직접 고친 뒤에는 덮어쓰지 않고 '다시 만들기'를 보인다.
+  const itemsBox = byId('handoff-items');
+  const rebuild = byId('handoff-rebuild');
+  let inputs = null;
+  let edited = false;
+  const selected = () => new Set([...itemsBox.querySelectorAll('input[type=checkbox]:checked')].map(box => box.value));
+  const compose = () => {
+    if (!inputs) return;
+    const quota = window.hermitQuotaWatch;
+    input.value = quota.formatHandoffPrompt(quota.selectHandoffInputs(inputs, selected()));
+    edited = false;
+    rebuild.hidden = true;
+  };
+  input.oninput = () => { edited = true; };
+  rebuild.onclick = compose;
+  itemsBox.replaceChildren();
+  itemsBox.hidden = true;
+  rebuild.hidden = true;
   dialog.querySelector('form').onsubmit = event => {
     if (event.submitter?.value !== 'prepare') return;
     event.preventDefault();
@@ -1480,9 +1547,32 @@ async function openHandoff(source, { reason = 'manual', resetText = '', pane } =
   };
   dialog.showModal();
 
-  const prompt = await buildHandoffPromptForSource(resolved, { reason, resetText });
+  if (!window.hermitQuotaWatch?.handoffItems) {
+    const prompt = await buildHandoffPromptForSource(resolved, { reason, resetText });
+    if (dialog.open) input.value = prompt;
+    return;
+  }
+  inputs = await collectHandoffInputs(resolved, { reason, resetText });
   if (!dialog.open) return;
-  input.value = prompt;
+  itemsBox.replaceChildren(...window.hermitQuotaWatch.handoffItems(inputs).map(item => {
+    const row = document.createElement('label');
+    row.className = 'handoff-item';
+    row.dataset.item = item.id;
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.value = item.id;
+    box.checked = item.available;
+    box.disabled = !item.available;
+    box.onchange = () => { if (edited) rebuild.hidden = false; else compose(); };
+    const text = document.createElement('span');
+    text.textContent = item.label;
+    const note = document.createElement('small');
+    note.textContent = item.available ? item.detail : item.reason;
+    row.append(box, text, note);
+    return row;
+  }));
+  itemsBox.hidden = false;
+  compose();
 }
 window.openHandoff = openHandoff;
 window.handoffToProvider = handoffToProvider;
@@ -2018,6 +2108,7 @@ function resetGit() {
   gitReviewCwd = reviewCwd();
   gitEpoch++;
   chosenPatch = undefined;
+  openedChange = undefined;
   lastSnapshot = undefined;
   byId('patch-review').hidden = true;
   byId('changes-list').replaceChildren();
@@ -2124,13 +2215,26 @@ async function refreshGit(force = false) {
       for (const [kind, title] of [['conflict', '충돌'], ['staged', '스테이징됨'], ['unstaged', '작업 트리 변경'], ['new', '새 파일']]) {
         const entries = snapshot.files.filter(entry => entry.kind === kind);
         if (!entries.length) continue;
-        const heading = document.createElement('div');
+        // 묶음 머리줄을 누르면 접고 편다(작업을 바꿔도 접은 상태는 유지).
+        const collapsed = collapsedChangeGroups.has(kind);
+        const heading = button(title + ' ' + entries.length, () => {
+          if (collapsedChangeGroups.has(kind)) collapsedChangeGroups.delete(kind); else collapsedChangeGroups.add(kind);
+          // 조회가 진행 중이어도 다음 조회가 다시 그리게 한다.
+          lastSnapshot = undefined;
+          refreshGit(true);
+        });
         heading.className = 'change-group';
         heading.dataset.kind = kind;
-        heading.textContent = title + ' ' + entries.length;
+        heading.setAttribute('aria-expanded', String(!collapsed));
         list.append(heading);
+        if (collapsed) continue;
         for (const entry of entries) {
-          const row = button('', () => openPatch(cwd, entry, row));
+          // 파일을 누르면 가운데 diff 탭으로 연다. 목록의 스크롤과 선택은 그대로 둔다.
+          const row = button('', () => {
+            openedChange = { name: entry.name, kind: entry.kind };
+            for (const file of byId('changes-list').querySelectorAll('.change-file')) file.setAttribute('aria-current', String(file === row));
+            openDiffTab(cwd, entry).catch(report);
+          });
           row.className = 'change-file';
           row.dataset.kind = kind;
           row.dataset.file = entry.name;
@@ -2142,6 +2246,11 @@ async function refreshGit(force = false) {
           const folder = document.createElement('span');
           folder.className = 'change-folder';
           folder.textContent = slash > 0 ? entry.name.slice(0, slash) : '';
+          // Git 상태 글자(M·A·D·R·??·U)를 고정폭 열로.
+          const code = document.createElement('span');
+          code.className = 'change-code';
+          code.textContent = kind === 'new' ? '??' : kind === 'conflict' ? 'U' : entry.code ?? 'M';
+          code.setAttribute('aria-hidden', 'true');
           const stat = document.createElement('span');
           stat.className = 'change-stat';
           if (Number.isFinite(entry.added)) {
@@ -2151,21 +2260,23 @@ async function refreshGit(force = false) {
             removed.textContent = '−' + entry.removed;
             stat.append(added, removed);
           } else if (entry.added === null) stat.textContent = '바이너리';
-          row.append(name, folder, stat);
-          row.setAttribute('aria-current', String(chosenPatch?.name === entry.name && chosenPatch?.kind === entry.kind));
+          row.append(code, name, folder, stat);
+          const current = chosenPatch ?? openedChange;
+          row.setAttribute('aria-current', String(current?.name === entry.name && current?.kind === entry.kind));
           const staged = kind === 'staged';
           const toggle = button(staged ? '−' : '+', () => runGitAction(cwd,
             () => staged ? api.gitUnstage(cwd, [entry.name]) : api.gitStage(cwd, [entry.name])));
           toggle.className = 'stage-toggle';
         setPanelIcon(toggle, staged ? 'minus' : 'plus');
           toggle.title = toggle.ariaLabel = entry.name + (staged ? ' 스테이지 취소' : ' 스테이지');
-          const tabButton = button('', () => openDiffTab(cwd, entry).catch(report));
-          tabButton.className = 'stage-toggle diff-open-tab';
-          setPanelIcon(tabButton, 'expand');
-          tabButton.title = tabButton.ariaLabel = entry.name + ' diff를 새 탭에서 보기';
+          // 보조 동작: 오른쪽 미리보기(줄 선택·리뷰 노트·파일 이력).
+          const previewButton = button('', () => openPatch(cwd, entry, row));
+          previewButton.className = 'stage-toggle diff-preview';
+          setPanelIcon(previewButton, 'panel-right');
+          previewButton.title = previewButton.ariaLabel = entry.name + ' 줄 선택·리뷰 노트 (오른쪽 미리보기)';
           const line = document.createElement('div');
           line.className = 'change-row';
-          line.append(row, tabButton, toggle);
+          line.append(row, previewButton, toggle);
           list.append(line);
         }
       }
@@ -2401,6 +2512,7 @@ onWorkspacePanelFocus = () => {
   updateExportButtons();
   window.filesRootMaybeChanged?.();
   window.hermitGitStatusbar?.refresh();
+  window.hermitReviewHeader?.render();
 };
 
 // ── 빈 패널의 시작 화면: 터미널 퍼스트 빠른 실행 + 최근 작업 + (첫 실행이거나 문제가 있으면) 환경 점검 ──────────
@@ -2526,6 +2638,7 @@ function showSleepState(state) {
   label.textContent = state.mode === 'off' ? '절전 허용'
     : state.active ? '절전 방지 중' : '터미널 대기';
   byId('sleep-button').dataset.active = String(state.active);
+  byId('sleep-button').setAttribute('aria-label', '컴퓨터 절전 방지: ' + label.textContent);
   for (const option of byId('sleep-menu').querySelectorAll('[data-sleep]')) {
     option.setAttribute('aria-pressed', String(option.dataset.sleep === state.mode));
   }

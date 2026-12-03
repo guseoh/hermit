@@ -1,0 +1,50 @@
+// Task 07.5: 이어받기 맥락 고르기 — 항목(없는 것은 이유와 함께 꺼짐), 항목을 끄면 내용에서 빠지고, 직접 고친 내용은 덮어쓰지 않는다.
+// 대상이 열리지 않으면 새 작업을 지우고 대기열을 원래 작업으로 되돌린다.
+module.exports = async ({ evaluate, waitFor, assert, fs, path, fixtures }) => {
+  const repo = fixtures[1].cwd;
+  fs.writeFileSync(path.join(repo, 'handoff-smoke.txt'), 'handoff\n');
+  const task = 'tasks.find(t => t.id === ' + JSON.stringify(fixtures[1].id) + ')';
+  const item = id => `byId("handoff-items").querySelector('[data-item="${id}"]')`;
+  try {
+    await evaluate(`(() => { const t = ${task}; t.verification = { profile: "npm test", result: "실패", at: Date.now() }; persist(); openHandoff(t); return true; })()`);
+    await waitFor(() => evaluate('!byId("handoff-items").hidden && byId("handoff-items").querySelectorAll(".handoff-item").length === 8'), 'handoff items');
+    assert.equal(await evaluate(item('verification') + '.querySelector("input").checked'), true);
+    assert.equal(await evaluate(item('verification') + '.querySelector("small").textContent'), 'npm test · 실패');
+    assert.deepEqual(await evaluate(`[${item('notes')}.querySelector("input").disabled, ${item('notes')}.querySelector("small").textContent]`), [true, '연결한 노트가 없습니다']);
+    assert.match(await evaluate('byId("handoff-text").value'), /handoff-smoke\.txt/);
+    assert.match(await evaluate('byId("handoff-text").value'), /## 기록된 검증/);
+
+    // Git 변경 요약을 끄면 내용에서 빠진다.
+    await evaluate(`(() => { const box = ${item('git')}.querySelector("input"); box.checked = false; box.dispatchEvent(new Event("change")); return true; })()`);
+    assert.doesNotMatch(await evaluate('byId("handoff-text").value'), /handoff-smoke\.txt/);
+
+    // 직접 고친 뒤 항목을 바꾸면 덮어쓰지 않고 '다시 만들기'를 보인다.
+    await evaluate('(() => { const input = byId("handoff-text"); input.value += "\\n직접 덧붙임"; input.dispatchEvent(new Event("input")); return true; })()');
+    await evaluate(`(() => { const box = ${item('verification')}.querySelector("input"); box.checked = false; box.dispatchEvent(new Event("change")); return true; })()`);
+    assert.match(await evaluate('byId("handoff-text").value'), /직접 덧붙임/);
+    assert.equal(await evaluate('byId("handoff-rebuild").hidden'), false);
+    await evaluate('byId("handoff-rebuild").click(); 0');
+    assert.doesNotMatch(await evaluate('byId("handoff-text").value'), /직접 덧붙임|## 기록된 검증/);
+    await evaluate('byId("handoff-dialog").close(); 0');
+
+    // 대상이 열리지 않으면: 새 작업은 남지 않고 대기열은 원래 작업으로 돌아온다.
+    const before = await evaluate('tasks.length');
+    const result = await evaluate(`(async () => {
+      const t = ${task}; const turns = window.hermitAgentTurns;
+      turns.takeQueue(t.id); turns.setQueue(t.id, ["후속 1", "후속 2"]);
+      window.realOpenTaskSession = openTaskSession;
+      openTaskSession = async () => { throw new Error("열기 실패(스모크)"); };
+      try { return await executeHandoff(resolveHandoffSource(t), "codex", "이어서", { migrateQueue: true }); }
+      finally { openTaskSession = window.realOpenTaskSession; }
+    })()`);
+    assert.equal(result, null);
+    assert.equal(await evaluate('tasks.length'), before, '새 작업이 남지 않는다');
+    assert.deepEqual(await evaluate(`window.hermitAgentTurns.getQueue(${task}.id)`), ['후속 1', '후속 2']);
+    assert.ok(await evaluate('[...byId("toasts").querySelectorAll(".toast")].some(node => node.textContent.includes("원래 실행과 대기열을 그대로 두었습니다"))'));
+  } finally {
+    await evaluate(`(() => { const t = ${task}; delete t.verification; window.hermitAgentTurns.takeQueue(t.id); persist();
+      if (window.realOpenTaskSession) { openTaskSession = window.realOpenTaskSession; delete window.realOpenTaskSession; }
+      if (byId("handoff-dialog").open) byId("handoff-dialog").close(); return true; })()`).catch(() => {});
+    fs.rmSync(path.join(repo, 'handoff-smoke.txt'), { force: true });
+  }
+};

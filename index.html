@@ -15,6 +15,7 @@
 <script type="module" src="renderer/core/markdown.mjs"></script>
 <script type="module" src="renderer/core/text-utils.mjs"></script>
 <script type="module" src="renderer/core/pty-bridge.mjs"></script>
+<script type="module" src="renderer/core/chat-bridge.mjs"></script>
 <script type="module" src="renderer/core/terminal-config.mjs"></script>
 <script type="module" src="renderer/core/profiles.mjs"></script>
 <script defer src="renderer.js"></script>
@@ -32,6 +33,7 @@
 <script type="module" src="renderer/agents/orchestrator.mjs"></script>
 <script type="module" src="renderer/views/resources.mjs"></script>
 <script type="module" src="renderer/views/agent-usage.mjs"></script>
+<script type="module" src="renderer/views/review-header.mjs"></script>
 <script type="module" src="renderer/views/agents-board.mjs"></script>
 <script type="module" src="renderer/views/files.mjs"></script>
 <script type="module" src="renderer/git/diff.mjs"></script>
@@ -149,10 +151,10 @@
 <div id="panel-menu" popover="auto" aria-label="패널 배치"></div>
 <aside id="results-panel" class="results" data-review="changes" aria-label="명령 결과">
   <nav class="review-tabs" data-sidebar-content aria-label="검토 도구">
-    <button id="review-changes" type="button" aria-pressed="true" title="변경사항"><span data-icon="branch" aria-hidden="true"></span><span class="sr-only">변경사항</span></button>
-    <button id="review-results" type="button" aria-pressed="false" title="터미널 결과"><span data-icon="terminal" aria-hidden="true"></span><span class="sr-only">터미널 결과</span></button>
+    <button id="review-changes" type="button" aria-pressed="true" title="변경사항"><span data-icon="branch" aria-hidden="true"></span><span class="sr-only">변경</span></button>
+    <button id="review-results" type="button" aria-pressed="false" title="터미널 결과"><span data-icon="terminal" aria-hidden="true"></span><span class="sr-only">결과</span></button>
     <button id="review-planner" type="button" aria-pressed="false" title="플래너"><span data-icon="list" aria-hidden="true"></span><span class="sr-only">플래너</span></button>
-    <button id="review-github" type="button" aria-pressed="false" title="GitHub Pull Requests"><span data-icon="pull-request" aria-hidden="true"></span><span class="sr-only">GitHub</span></button>
+    <button id="review-github" type="button" aria-pressed="false" title="GitHub Pull Requests"><span data-icon="pull-request" aria-hidden="true"></span><span class="sr-only">PR</span></button>
     <button id="review-files" type="button" aria-pressed="false" title="파일"><span data-icon="files" aria-hidden="true"></span><span class="sr-only">파일</span></button>
     <button id="review-search" type="button" aria-pressed="false" title="내용 검색 (Ctrl+Shift+F)"><span data-icon="search" aria-hidden="true"></span><span class="sr-only">검색</span></button>
   </nav>  <header class="sidebar-heading">
@@ -172,12 +174,11 @@
       </div>
     </details>
     <form id="commit-box" hidden aria-label="커밋과 푸시">
-      <p id="git-workflow-step" class="commit-sync" aria-live="polite"></p>
       <div class="commit-head">
         <span id="commit-sync" class="commit-sync"></span>
-        <button type="button" id="stage-all" class="icon-button" title="변경을 모두 스테이지" aria-label="변경을 모두 스테이지" data-icon="plus-square"></button>
+        <button type="button" id="commit-compose-toggle" class="icon-button" aria-controls="commit-compose" aria-expanded="false" hidden></button>
       </div>
-      <div class="commit-field">
+      <div id="commit-compose" class="commit-field" hidden>
         <textarea id="commit-message" rows="3" maxlength="20000" spellcheck="false" placeholder="커밋 메시지 (Ctrl+Enter)" aria-label="커밋 메시지"></textarea>
         <button type="button" id="ai-commit-message" class="commit-ai" title="스테이지한 변경으로 에이전트가 커밋 메시지를 씁니다" aria-label="AI로 커밋 메시지 쓰기" data-icon="sparkles"></button>
       </div>
@@ -185,7 +186,7 @@
         <button type="button" id="commit-primary" class="commit-split-main"><span class="commit-primary-icon" aria-hidden="true"></span><span id="commit-primary-label">커밋</span></button>
         <button type="button" id="commit-more" class="commit-split-more" title="커밋·푸시·PR 동작" aria-label="커밋·푸시·PR 동작" aria-haspopup="menu" data-icon="chevron-down"></button>
       </div>
-      <div hidden><button type="submit" id="commit-button">커밋</button><button type="button" id="push-button">푸시</button><button type="button" id="pr-button">PR 만들기</button></div>
+      <div hidden><button type="button" id="stage-all">변경을 모두 스테이지</button><button type="submit" id="commit-button">커밋</button><button type="button" id="push-button">푸시</button><button type="button" id="pr-button">PR 만들기</button></div>
       <p id="commit-status" role="status"></p>
     </form>
     <div id="patch-review" hidden>
@@ -422,6 +423,8 @@
     <h2 id="handoff-title">작업 이어받기</h2>
     <p id="handoff-context"></p>
     <label class="handoff-target-row"><span>대상 에이전트</span><select id="handoff-provider" aria-label="이어받을 에이전트"></select></label>
+    <fieldset id="handoff-items" class="handoff-items" hidden><legend>옮길 맥락</legend></fieldset>
+    <button type="button" id="handoff-rebuild" class="ghost handoff-rebuild" hidden>고른 항목으로 다시 만들기</button>
     <textarea id="handoff-text" rows="14" aria-label="대상 에이전트에 전달할 내용" required></textarea>
     <label id="handoff-queue-wrap" class="handoff-queue-option" hidden><input type="checkbox" id="handoff-migrate-queue" checked><span id="handoff-queue-label"></span></label>
     <small class="dialog-hint">새 터미널에서 대상 에이전트가 준비되면 이 내용을 첫 요청으로 붙여 넣습니다. 기존 탭은 그대로 유지됩니다.</small>

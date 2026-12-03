@@ -118,7 +118,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       btn.title = btn.ariaLabel = `${file} 변경 버리기 (자동 백업)`;
       if (typeof window.setPanelIcon === 'function') window.setPanelIcon(btn, 'refresh');
       btn.onclick = () => discardFile(cwd, file, kind);
-      const tabBtn = line.querySelector('.diff-open-tab');
+      const tabBtn = line.querySelector('.diff-preview');
       if (tabBtn) tabBtn.before(btn);
       else line.append(btn);
     }
