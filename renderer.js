@@ -857,6 +857,19 @@ function paneTitle(launcher) {
 function isShellLauncher(launcher) {
   return ['shell', 'pwsh', 'wsl', 'gitbash', 'cmd', 'custom'].includes(launcher);
 }
+// prompt.ps1의 에이전트 마커를 실행 기록(main/runs.cjs)에 알린다.
+//  started;<이름>;<실행 ID> · returned;<종료 코드> · missing. 로그인처럼 에이전트 이름이 없는 시작은 실행으로 세지 않는다.
+function reportRunMarker(pane, state, value, runId) {
+  let input = null;
+  if (state === 'started' && pane.agentName) {
+    input = { kind: 'run-start', agent: pane.agentName, runId: runId || undefined, cwd: pane.promptDirectory || pane.cwd, taskId: pane.tab.task?.id };
+  } else if (state === 'returned') {
+    const code = value === undefined || value === '' ? undefined : Number(value);
+    input = { kind: 'run-end', exitCode: Number.isInteger(code) ? code : undefined };
+  } else if (state === 'missing') input = { kind: 'run-missing' };
+  if (input) api.runReport({ ...input, paneId: pane.id }).catch(() => {});
+}
+
 function isAgentLauncher(launcher) {
   return ['claude', 'codex', 'agy'].includes(launcher);
 }
@@ -982,6 +995,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
         pane.atPrompt = false;
         pane.agentName = isAgentLauncher(succeeded) ? succeeded : (isAgentLauncher(pane.launcher) ? pane.launcher : null);
       }
+      reportRunMarker(pane, encodedCommand, succeeded, elapsed);
       if (encodedCommand === 'started') setPaneBadge(pane, launcherName(pane.agentName ?? pane.launcher, true) + ' 실행 중');
       else if (encodedCommand === 'missing') setPaneBadge(pane, '실행 실패', 'error');
       else setPaneBadge(pane, null);

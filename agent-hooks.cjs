@@ -2,7 +2,8 @@
 //  - 앱 시작 때 이름 있는 파이프를 열고, 앱이 띄운 에이전트 터미널에만 파이프 이름·일회용 토큰·터미널 ID를 환경 변수로 준다.
 //  - Claude Code는 --settings로 hooks(UserPromptSubmit·Notification·Stop)를, Codex는 -c notify=[...]를 넣는다.
 //    둘 다 작업 폴더의 설정 파일은 건드리지 않는다.
-//  - hook은 agent-hook.ps1을 실행해 {token, pane, event} 한 줄을 보낸다. 토큰과 터미널 ID가 맞을 때만 받는다.
+//  - hook은 agent-hook.ps1을 실행해 {token, pane, event, run?, session?} 한 줄을 보낸다. 토큰과 터미널 ID가 맞을 때만 받는다.
+//    run은 prompt.ps1이 실행마다 정한 실행 ID(HERMIT_RUN_ID), session은 에이전트의 대화 ID다.
 const net = require('node:net');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -32,7 +33,7 @@ function claudeSettings(script) {
   return { hooks: { UserPromptSubmit: hook('claude-prompt'), Notification: hook('claude-notification'), Stop: hook('claude-stop') } };
 }
 
-// isPane(id): 지금 열려 있는 터미널인지, onEvent(paneId, state, event): 받은 상태를 넘길 곳
+// isPane(id): 지금 열려 있는 터미널인지, onEvent(paneId, state, event, session, run): 받은 상태를 넘길 곳
 function createHookServer({ directory, script, isPane, onEvent }) {
   const token = randomBytes(24).toString('hex');
   const name = 'agent-workbench-' + process.pid + '-' + randomBytes(6).toString('hex');
@@ -65,9 +66,10 @@ function createHookServer({ directory, script, isPane, onEvent }) {
     if (given.length !== expected.length || !timingSafeEqual(given, expected)) return;
     const state = events.get(message.event);
     if (!state || typeof message.pane !== 'string' || !isPane(message.pane)) return;
-    // Codex 턴 완료 알림에 실린 thread ID(UUID)만 넘긴다. 작업이 나중에 codex resume으로 이어 연다.
+    // 대화 ID(Codex thread ID, Claude session_id)와 실행 ID는 UUID일 때만 넘긴다.
     const session = typeof message.session === 'string' && sessionPattern.test(message.session) ? message.session : undefined;
-    onEvent(message.pane, state, message.event, session);
+    const run = typeof message.run === 'string' && sessionPattern.test(message.run) ? message.run : undefined;
+    onEvent(message.pane, state, message.event, session, run);
   }
   server.on('error', () => {});
   server.listen(pipe);

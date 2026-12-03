@@ -129,6 +129,7 @@ function markTaskSeen(task) {
   state.unreadDone = false;
   clearTimeout(state.seenTimer);
   state.seenTimer = 0;
+  if (state.pane?.runId) api.runSeen(state.pane.runId).catch(() => {});
   updateTaskStatus(task);
 }
 
@@ -618,32 +619,45 @@ function actionTask() {
   return owner(focusedPanel) ?? owner(lastFocusedPanel) ?? selectedTask;
 }
 
-// ── 터미널 에이전트(TUI) 상태: Claude hooks·Codex notify가 앱 파이프로 보낸 상태 ─────────
+// ── 터미널 에이전트(TUI) 상태 ─────────────────────────────────────────
+// 훅(Claude hooks·Codex notify·agy)과 터미널 마커는 main의 실행 기록(main/runs.cjs)이 받아 정상화한다.
+// 여기서는 그 결과(run-update)를 패널 배지와 작업 상태(runtime)에 옮겨 적고, 알림을 띄운다.
 const hookLabels = { working: '작업 중', waiting: '입력 대기', done: '완료', failed: '실패' };
-api.onAgentHook((paneId, hookState, event, session) => {
-  const pane = panes.get(paneId);
+api.onRunUpdate((run, change) => {
+  const pane = panes.get(run.paneId);
   if (!pane) return;
-  pane.hookState = hookState;
-  setPaneBadge(pane, launcherName(pane.launcher, true) + ' · ' + (hookLabels[hookState] ?? hookState), hookState === 'waiting' ? 'attention' : hookState === 'failed' ? 'error' : 'info');
+  pane.runId = run.id;
   const task = pane.tab.task;
-  const label = (task?.name ?? pane.tab?.name ?? '터미널') + ' · ' + launcherName(pane.launcher);
+  if (run.status === 'ended') {
+    pane.hookState = undefined;
+    if (task) {
+      runtime(task).tuiState = undefined;
+      runtime(task).workingSince = undefined;
+      updateTaskStatus(task);
+    } else if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
+    return;
+  }
+  const hookState = hookLabels[run.status] ? run.status : null;
+  // 실행만 시작됐거나(턴 신호 없음) 같은 상태가 다시 온 것이면 바꿀 것이 없다.
+  if (!hookState || !change?.changed) return;
+  pane.hookState = hookState;
+  setPaneBadge(pane, launcherName(run.agent, true) + ' · ' + hookLabels[hookState], hookState === 'waiting' ? 'attention' : hookState === 'failed' ? 'error' : 'info');
+  const label = (task?.name ?? pane.tab?.name ?? '터미널') + ' · ' + launcherName(run.agent);
   if (task) {
     // Codex는 첫 턴이 끝날 때 thread ID를 알려 준다. 다음에 이 작업을 열면 codex resume으로 이어 간다.
-    if (session && pane.launcher === 'codex' && task.threadId !== session) task.threadId = session;
+    if (run.session && run.agent === 'codex' && pane.launcher === 'codex' && task.threadId !== run.session) task.threadId = run.session;
     task.activeAt = Date.now();
     persist();
     const state = runtime(task);
-    if (hookState === 'working') {
-      state.workingSince ??= Date.now();
-      state.unreadDone = false;
-    } else {
-      state.workingSince = undefined;
-    }
+    // 경과 시간은 같은 턴의 시작 시각(입력 대기 동안에도 유지).
+    state.workingSince = run.turnStartedAt ?? undefined;
+    if (hookState === 'working') state.unreadDone = false;
     state.tuiState = hookState;
-    // A2: 완료·실패 시 현재 보고 있지 않으면 확인 안 한 완료 표시.
+    // A2: 완료·실패 시 현재 보고 있지 않으면 확인 안 한 완료 표시. 보고 있으면 바로 확인 처리.
     if (hookState === 'done' || hookState === 'failed') {
       const visible = !document.hidden && pane.tab.workArea?.current === pane.tab && focusedPanel === pane.tab.workArea?.panel;
-      if (!visible) state.unreadDone = true;
+      if (visible) api.runSeen(run.id).catch(() => {});
+      else state.unreadDone = true;
     }
     updateTaskStatus(task);
   } else if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
@@ -663,28 +677,14 @@ api.onAgentHook((paneId, hookState, event, session) => {
     if (terminalFolderKey(reviewCwd()) === terminalFolderKey(pane.cwd)) refreshGit(!chosenPatch?.selected.size);
   }
   if (hookState === 'waiting') notifyTask(task ?? { name: label }, '입력 대기', '에이전트가 승인이나 입력을 기다립니다.');
-  document.dispatchEvent(new CustomEvent('hermit-agent-hook', { detail: { pane, state: hookState, event, task } }));
+  document.dispatchEvent(new CustomEvent('hermit-agent-hook', { detail: { pane, state: hookState, event: change.event, task, run } }));
 });
-// Codex는 턴 완료만 알려 주므로, 그 터미널에서 Enter를 누르면 작업 중으로 본다.
+// Codex는 턴 완료만 알려 주므로, 그 터미널에서 Enter를 누르면 턴이 시작된 것으로 실행 기록에 알린다.
 document.addEventListener('workbench-terminal-input', event => {
   const pane = panes.get(event.detail?.id);
   if (!pane || pane.launcher !== 'codex' || pane.agentState !== 'started' || !/\r/.test(event.detail.data)) return;
-  pane.hookState = 'working';
-  setPaneBadge(pane, 'Codex · 작업 중');
-  const task = pane.tab.task;
-  if (task) { const state = runtime(task); state.tuiState = 'working'; state.workingSince ??= Date.now(); updateTaskStatus(task); }
-  else if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
+  api.runReport({ kind: 'turn-start', paneId: pane.id }).catch(() => {});
 });
-for (const name of ['workbench-agent-returned', 'workbench-terminal-ended']) {
-  document.addEventListener(name, event => {
-    const pane = panes.get(event.detail);
-    const task = pane?.tab.task;
-    if (!task) return;
-    runtime(task).tuiState = undefined;
-    runtime(task).workingSince = undefined;
-    updateTaskStatus(task);
-  });
-}
 
 // ── Windows 알림 ─────────────────────────────────────────────────────
 // 메인 프로세스가 창이 포커스되지 않았을 때만 띄운다.

@@ -41,7 +41,7 @@ test('맞는 토큰·열린 터미널의 상태만 받는다', { skip: !windows 
   assert.equal(result.code, 0);
   assert.equal(result.stdout.trim(), '', 'hook은 아무것도 출력하지 않는다');
   assert.ok(await until(() => received.length === 1));
-  assert.deepEqual(received[0], ['pane-1', 'done', 'claude-stop', undefined]);
+  assert.deepEqual(received[0], ['pane-1', 'done', 'claude-stop', undefined, undefined]);
 
   await runHook('claude-prompt', { ...server.env('pane-1'), WORKBENCH_HOOK_TOKEN: 'wrong' });
   await runHook('claude-prompt', server.env('pane-closed'));
@@ -54,7 +54,7 @@ test('Codex notify처럼 JSON 인자가 더 붙어도 받는다', { skip: !windo
   received.length = 0;
   await runHook('codex-turn', server.env('pane-1'), ['{"type":"agent-turn-complete","last-assistant-message":"done"}']);
   assert.ok(await until(() => received.length === 1));
-  assert.deepEqual(received[0], ['pane-1', 'done', 'codex-turn', undefined]);
+  assert.deepEqual(received[0], ['pane-1', 'done', 'codex-turn', undefined, undefined]);
 });
 
 test('Codex notify의 thread-id는 UUID일 때만 작업 세션 ID로 넘긴다', { skip: !windows && 'Windows 전용' }, async () => {
@@ -72,4 +72,32 @@ test('앱 밖(환경 변수 없음)에서 불리면 조용히 끝난다', { skip
   const result = await new Promise(resolve => execFile(powershell, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, 'claude-stop'],
     { env, windowsHide: true }, (error, stdout) => resolve({ code: error?.code ?? 0, stdout })));
   assert.deepEqual(result, { code: 0, stdout: '' });
+});
+
+test('실행 ID(HERMIT_RUN_ID)는 UUID일 때만 넘긴다', { skip: !windows && 'Windows 전용' }, async () => {
+  received.length = 0;
+  const run = '7f3c2a10-5b6d-4e8f-9a0b-1c2d3e4f5a6b';
+  await runHook('claude-prompt', { ...server.env('pane-1'), HERMIT_RUN_ID: run });
+  await runHook('claude-prompt', { ...server.env('pane-1'), HERMIT_RUN_ID: 'not-a-run' });
+  assert.ok(await until(() => received.length === 2));
+  assert.deepEqual(received.map(entry => entry[4]).sort(), [run, undefined].sort());
+});
+
+test('Claude hook의 stdin JSON에서 session_id를 읽고, stdin이 닫히지 않아도 막히지 않는다', { skip: !windows && 'Windows 전용' }, async () => {
+  received.length = 0;
+  const session = '5d8e7a6b-1c2d-4e3f-8a9b-0c1d2e3f4a5b';
+  const piped = execFile(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, 'claude-stop'],
+    { env: { ...process.env, ...server.env('pane-1') }, windowsHide: true, timeout: 20000 });
+  piped.stdin.end(JSON.stringify({ session_id: session, hook_event_name: 'Stop' }));
+  assert.ok(await until(() => received.length === 1, 8000));
+  assert.equal(received[0][3], session);
+
+  // stdin을 열어 둔 채로: 500ms 뒤 session 없이 보낸다.
+  const started = Date.now();
+  const open = execFile(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, 'claude-stop'],
+    { env: { ...process.env, ...server.env('pane-1') }, windowsHide: true, timeout: 20000 });
+  assert.ok(await until(() => received.length === 2, 8000));
+  assert.equal(received[1][3], undefined);
+  assert.ok(Date.now() - started < 8000);
+  open.stdin.end();
 });

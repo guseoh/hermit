@@ -34,16 +34,25 @@ test('Windows PowerShell 5.1 파서에서 구문 오류가 없다', { skip: !win
 
 test('프롬프트에서 직접 친 에이전트 CLI를 started;<이름>으로 알리고, 프롬프트로 돌아오면 returned를 보낸다', { skip: !windows && 'Windows PowerShell 5.1이 없습니다' }, () => {
   // 실제 CLI 대신 같은 이름의 함수를 둔다. Get-Date 같은 다른 명령은 알리지 않는다.
-  const command = '. .\\prompt.ps1; function claude { "fake" }; Get-Date | Out-Null; claude | Out-Null; claude | Out-Null; ' +
-    '[Console]::Write("|PROMPT|"); [Console]::Write((prompt)); [Console]::Write("|AGAIN|"); [Console]::Write((prompt))';
+  const command = '. .\\prompt.ps1; function claude { "fake:$env:HERMIT_RUN_ID" }; Get-Date | Out-Null; $seen = claude; claude | Out-Null; ' +
+    '[Console]::Write("|SEEN|$seen|PROMPT|"); [Console]::Write((prompt)); [Console]::Write("|ENV|$env:HERMIT_RUN_ID|AGAIN|"); [Console]::Write((prompt))';
   const output = execFileSync(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', command], {
     cwd: root, encoding: 'utf8', windowsHide: true
   });
-  const [before, rest] = output.split('|PROMPT|');
-  const [first, second] = rest.split('|AGAIN|');
-  // 한 번 시작한 동안에는 다시 알리지 않는다(두 번째 claude는 같은 실행 중으로 본다).
-  assert.deepEqual(before.match(/\x1b\]777;workbench-agent;[^\x07]*\x07/g), ['\x1b]777;workbench-agent;started;claude\x07']);
-  assert.ok(first.startsWith('\x1b]777;workbench-agent;returned\x07'), JSON.stringify(first));
+  const [head, rest] = output.split('|PROMPT|');
+  const [before, seen] = head.split('|SEEN|');
+  const [first, afterFirst] = rest.split('|ENV|');
+  const [environment, second] = afterFirst.split('|AGAIN|');
+  // 한 번 시작한 동안에는 다시 알리지 않는다(두 번째 claude는 같은 실행 중으로 본다). 시작 마커에 실행 ID가 실린다.
+  const markers = before.match(/\x1b\]777;workbench-agent;[^\x07]*\x07/g);
+  assert.equal(markers.length, 1);
+  const [, runId] = markers[0].match(/^\x1b\]777;workbench-agent;started;claude;([0-9a-f-]{36})\x07$/) ?? [];
+  assert.ok(runId, JSON.stringify(markers[0]));
+  // CLI는 같은 실행 ID를 HERMIT_RUN_ID로 받는다(훅이 그대로 돌려준다).
+  assert.equal(seen, 'fake:' + runId);
+  // 프롬프트로 돌아오면 returned;<종료 코드>를 보내고 실행 ID를 지운다.
+  assert.match(first, /^\x1b\]777;workbench-agent;returned;[^\x07]*\x07/, JSON.stringify(first));
+  assert.equal(environment, '');
   assert.doesNotMatch(second, /workbench-agent/);
 });
 

@@ -17,7 +17,14 @@ const changes = require('./changes.cjs');
 const commitMessage = require('./commit-message.cjs');
 const checkpoints = require('./checkpoints.cjs');
 const { createHookServer } = require('./agent-hooks.cjs');
+const { createRunStore } = require('./main/runs.cjs');
 let agentHooks = null;
+// 실행 기록(main/runs.cjs). 훅·터미널 마커의 이벤트를 여기서 정상화하고, 렌더러에는 run-update로 결과만 보낸다.
+let runs = null;
+// 훅이 알린 상태 → 실행 이벤트 종류
+const hookKinds = { working: 'turn-start', waiting: 'turn-wait', done: 'turn-done', failed: 'turn-fail' };
+// 렌더러가 터미널 마커로 알릴 수 있는 이벤트(턴 시작은 Codex 입력 추정용)
+const rendererRunKinds = new Set(['run-start', 'run-end', 'run-missing', 'turn-start']);
 const { createGitWatcher } = require('./git-watch.cjs');
 const gitWatcher = createGitWatcher(changes.repositoryPaths, root => window?.webContents.send('git-changed', root));
 const generatingMessages = new Set();
@@ -80,6 +87,7 @@ function close(id) {
   if (!session) return;
   sessions.delete(id);
   updateSleepBlocker();
+  runs?.endPane(id);
   session.kill();
 }
 
@@ -263,13 +271,20 @@ app.whenReady().then(() => {
   createTray();
   useProbeCache(path.join(app.getPath('userData'), 'agents.json'));
   setTimeout(() => attachments.pruneAttachments(attachmentDirectory()), 30000);
-  // 터미널 에이전트(TUI) 상태 알림을 받는 파이프. 받은 상태는 렌더러로 보낸다.
+  runs = createRunStore({
+    file: path.join(app.getPath('userData'), 'runs', 'runs.json'),
+    onChange: (run, change) => window?.webContents.send('run-update', run, change)
+  });
+  try { runs.load(); } catch {}
+  // 터미널 에이전트(TUI) 상태 알림을 받는 파이프. 받은 상태는 실행 기록에 반영한다.
   try {
     agentHooks = createHookServer({
       directory: path.join(app.getPath('userData'), 'agent-hooks'),
       script: script('agent-hook.ps1'),
       isPane: id => sessions.has(id),
-      onEvent: (paneId, state, event, session) => window?.webContents.send('agent-hook', paneId, state, event, session)
+      onEvent: (paneId, state, event, session, run) => runs.report({
+        kind: hookKinds[state], paneId, runId: run, session, event, source: 'hook', agent: String(event).split('-')[0]
+      })
     });
   } catch { agentHooks = null; }
   nativeTheme.themeSource = 'dark';
@@ -526,10 +541,19 @@ app.whenReady().then(() => {
       if (sessions.get(id) !== session) return;
       sessions.delete(id);
       updateSleepBlocker();
+      runs?.endPane(id, exitCode);
       window?.webContents.send('terminal-exit', id, exitCode);
     });
   }
   handle('input', (id, value) => sessions.get(id)?.write(value));
+  // 터미널 마커(에이전트 시작·복귀·실행 실패)와 Codex 입력 추정. 열린 터미널의 것만 받는다.
+  handle('run-report', input => {
+    if (!input || typeof input !== 'object' || !rendererRunKinds.has(input.kind) || !sessions.has(input.paneId)) return null;
+    const { kind, paneId, runId, agent, cwd, taskId, exitCode } = input;
+    return runs?.report({ kind, paneId, runId, agent, cwd, taskId, exitCode, source: 'pty' }) ?? null;
+  });
+  handle('run-seen', runId => runs?.seen(runId) ?? false);
+  handle('runs-list', () => runs?.list() ?? []);
   handle('resize', (id, cols, rows) => sessions.get(id)?.resize(cols, rows));
   handle('close-terminal', close);
   handle('copy', text => clipboard.writeText(text));
@@ -629,4 +653,4 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => app.quit());
-app.on('quit', () => { tray?.destroy(); tray = null; clearInterval(updateTimer); });
+app.on('quit', () => { tray?.destroy(); tray = null; clearInterval(updateTimer); try { runs?.dispose(); } catch {} });

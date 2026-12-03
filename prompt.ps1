@@ -30,15 +30,18 @@ function global:prompt {
     $directory = if ((Get-Location).Provider.Name -eq 'FileSystem') { (Get-Location).ProviderPath } else { '' }
     $cwdMarker = "$([char]27)]777;workbench-directory;" + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($directory)) + [char]7
     # 직접 친 에이전트 CLI가 끝나 프롬프트로 돌아왔다(아래 PreCommandLookupAction이 started를 알렸다).
+    # 끝난 실행의 ID는 지운다(다음 CLI의 훅이 지난 실행 ID를 싣지 않게). 종료 코드를 함께 알린다.
     $returnedMarker = ''
     if ($global:WorkbenchManualAgent) {
         $global:WorkbenchManualAgent = $null
-        $returnedMarker = "$([char]27)]777;workbench-agent;returned$([char]7)"
+        Remove-Item Env:HERMIT_RUN_ID -ErrorAction SilentlyContinue
+        $returnedMarker = "$([char]27)]777;workbench-agent;returned;$LASTEXITCODE$([char]7)"
     }
     $returnedMarker + $cwdMarker + $marker + [char]7 + ($rendered -join '')
 }
 
-# 프롬프트에서 claude·codex·agy를 직접 쳐도 앱에 알린다. 앱은 그동안 단축키(Ctrl+T·Ctrl+N·Ctrl+F 등)를
+# 프롬프트에서 claude·codex·agy를 직접 쳐도 앱에 알린다. 실행마다 실행 ID를 정해 마커와 HERMIT_RUN_ID에 싣는다
+# (에이전트 훅이 이 값을 그대로 돌려줘, 같은 터미널에서 이어 실행한 CLI를 구별한다). 앱은 그동안 단축키(Ctrl+T·Ctrl+N·Ctrl+F 등)를
 # 가로채지 않고 CLI에 넘기며, Shift+Enter를 줄바꿈으로 보낸다. 사용자가 친 명령(CommandOrigin Runspace)만 보고,
 # 다른 PreCommandLookupAction이 이미 있으면 이어서 부른다.
 $global:WorkbenchManualAgent = $null
@@ -50,7 +53,8 @@ $ExecutionContext.InvokeCommand.PreCommandLookupAction = {
         try { $base = [IO.Path]::GetFileNameWithoutExtension($CommandName).ToLowerInvariant() } catch {}
         if ($base -eq 'claude' -or $base -eq 'codex' -or $base -eq 'agy') {
             $global:WorkbenchManualAgent = $base
-            [Console]::Write("$([char]27)]777;workbench-agent;started;$base$([char]7)")
+            $env:HERMIT_RUN_ID = [guid]::NewGuid().ToString()
+            [Console]::Write("$([char]27)]777;workbench-agent;started;$base;$env:HERMIT_RUN_ID$([char]7)")
         }
     }
     if ($global:WorkbenchPreviousLookup) { & $global:WorkbenchPreviousLookup $CommandName $LookupArgs }
@@ -77,18 +81,22 @@ if ($WorkbenchStartup) {
                 }
             }
         }
-        Write-Host "$([char]27)]777;workbench-agent;started$([char]7)" -NoNewline
         if ($WorkbenchLogin) {
+            Write-Host "$([char]27)]777;workbench-agent;started$([char]7)" -NoNewline
             & $launcher auth login
             exit $LASTEXITCODE
         }
+        $env:HERMIT_RUN_ID = [guid]::NewGuid().ToString()
+        Write-Host "$([char]27)]777;workbench-agent;started;$WorkbenchStartup;$env:HERMIT_RUN_ID$([char]7)" -NoNewline
         # 작업 세션: Codex는 codex resume <id>, Claude Code는 --resume <id>(이어 열기) 또는 --session-id <id>(새 대화에 ID 지정).
         # 에이전트가 끝나도 PowerShell은 남겨 같은 worktree에서 계속 쓸 수 있게 하고, 돌아왔다고 앱에 알린다.
         if ($WorkbenchResumeId) {
             if ($WorkbenchStartup -eq 'claude' -and $WorkbenchNewSession) { & $launcher @agentArgs --session-id $WorkbenchResumeId }
             elseif ($WorkbenchStartup -eq 'claude') { & $launcher @agentArgs --resume $WorkbenchResumeId } else { & $launcher @agentArgs resume $WorkbenchResumeId }
         } else { & $launcher @agentArgs }
-        Write-Host "$([char]27)]777;workbench-agent;returned$([char]7)" -NoNewline
+        $agentExit = $LASTEXITCODE
+        Remove-Item Env:HERMIT_RUN_ID -ErrorAction SilentlyContinue
+        Write-Host "$([char]27)]777;workbench-agent;returned;$agentExit$([char]7)" -NoNewline
     } else {
         Write-Host "$([char]27)]777;workbench-agent;missing$([char]7)" -NoNewline
         Write-Warning "$WorkbenchStartup was not found in this PowerShell session."
