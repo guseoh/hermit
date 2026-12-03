@@ -113,6 +113,13 @@ export function uniqueTabTitle(base, existingNames = []) {
   return label + ' ' + number;
 }
 
+// 서식 편집기를 거친 Markdown이 원문의 글자(문자·숫자)를 모두 담았는지. 목록 기호·강조 표시처럼 쓰는 방식만 바뀐 것은 괜찮고,
+// 표처럼 편집기가 못 담아 내용이 빠지면 false. 글자를 순서대로 비교한다.
+export function markdownKeepsText(original, converted) {
+  const letters = text => String(text ?? '').normalize('NFC').match(/[\p{L}\p{N}]/gu)?.join('') ?? '';
+  return letters(original) === letters(converted);
+}
+
 if (typeof window !== 'undefined') {
-  window.hermitTextUtils = { rankFiles, continueList, fileToken, quotePath, extractNoteTitle, shortProfileName, folderBaseName, uniqueTabTitle };
+  window.hermitTextUtils = { rankFiles, continueList, fileToken, quotePath, extractNoteTitle, shortProfileName, folderBaseName, uniqueTabTitle, markdownKeepsText };
 }

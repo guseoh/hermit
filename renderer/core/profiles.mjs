@@ -47,6 +47,8 @@ export function normalizeProfile(raw) {
     profile.args = Array.isArray(raw.args) ? raw.args.filter(arg => typeof arg === 'string' && arg.length <= 500 && !/[\0\r\n]/.test(arg)).slice(0, 32) : [];
     const env = raw.env && typeof raw.env === 'object' && !Array.isArray(raw.env) ? raw.env : {};
     profile.env = Object.fromEntries(Object.entries(env).filter(([key, value]) => /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(key) && typeof value === 'string' && value.length <= 2000).slice(0, 50));
+    // 에이전트 CLI처럼 실행 기록(사이드바 실행 표시)에 올린다. 상태 신호는 없고 실행·종료만 보인다.
+    if (raw.track === true) profile.track = true;
   }
   const cwd = text(raw.cwd, 400);
   if (cwd && /^[A-Za-z]:[\\/]/.test(cwd)) profile.cwd = cwd;
@@ -85,7 +87,11 @@ export function resolveProfile(list, id, defaultId) {
 export function launchExecutable(profile) {
   if (!profile) return undefined;
   if (profile.launcher === 'wsl') return profile.option;
-  if (profile.launcher === 'custom') return { file: profile.executable, args: profile.args ?? [], env: profile.env ?? {} };
+  if (profile.launcher === 'custom') {
+    const spec = { file: profile.executable, args: profile.args ?? [], env: profile.env ?? {} };
+    if (profile.track) Object.assign(spec, { track: true, label: profile.name });
+    return spec;
+  }
   return profile.executable || undefined;
 }
 

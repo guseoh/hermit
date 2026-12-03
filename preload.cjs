@@ -1,6 +1,8 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('workbench', {
+  // Windows 빌드 번호(10.0.26300 → 26300). xterm이 ConPTY 버전에 맞는 줄바꿈·reflow를 고르는 데 쓴다.
+  windowsBuild: Number(String(process.getSystemVersion?.() ?? '').split('.')[2]) || undefined,
 
   agentProbe: (...args) => ipcRenderer.invoke('agent-probe', ...args),
   claudeHelp: () => ipcRenderer.invoke('claude-help'),
@@ -77,7 +79,10 @@ contextBridge.exposeInMainWorld('workbench', {
   installUpdate: () => ipcRenderer.invoke('update-install'),
   onUpdateReady: callback => ipcRenderer.on('update-ready', (_, version) => callback(version)),
   notify: notification => ipcRenderer.invoke('notify', notification),
-  onAgentHook: callback => ipcRenderer.on('agent-hook', (_, paneId, state, event, session) => callback(paneId, state, event, session)),
+  runReport: input => ipcRenderer.invoke('run-report', input),
+  runSeen: runId => ipcRenderer.invoke('run-seen', runId),
+  runsList: () => ipcRenderer.invoke('runs-list'),
+  onRunUpdate: callback => ipcRenderer.on('run-update', (_, run, change) => callback(run, change)),
   onNotificationOpen: callback => ipcRenderer.on('notification-open', (_, taskId) => callback(taskId)),
   githubPrFeedback: cwd => ipcRenderer.invoke('github-pr-feedback', cwd),
   githubCheckLog: (cwd, detailsUrl) => ipcRenderer.invoke('github-check-log', cwd, detailsUrl),

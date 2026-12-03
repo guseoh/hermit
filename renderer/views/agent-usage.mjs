@@ -501,7 +501,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   let hookTimer = 0;
   document.addEventListener('hermit-agent-hook', event => {
-    if (event.detail?.pane?.launcher !== 'claude' || event.detail?.state !== 'done') return;
+    if ((event.detail?.run?.agent ?? event.detail?.pane?.launcher) !== 'claude' || event.detail?.state !== 'done') return;
     clearTimeout(hookTimer);
     hookTimer = setTimeout(() => refresh({ providers: ['claude'] }), 1500);
   });

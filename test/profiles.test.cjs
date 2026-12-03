@@ -29,6 +29,8 @@ test('사용자 정의 프로필 확인: id 형식, 이름, 실행 파일, 인�
     { id: 'custom-a', name: 'Nu', launcher: 'custom', executable: 'C:\\nu.exe', args: ['--x'], env: { A: '1' }, cwd: 'C:\\work', accent: '#abcdef', scheme: 'dracula' });
   assert.deepEqual(normalizeProfile({ id: 'custom-b', name: 'Ubuntu dev', launcher: 'wsl', option: 'Ubuntu', accent: 'red', scheme: 'none', cwd: 'relative' }),
     { id: 'custom-b', name: 'Ubuntu dev', launcher: 'wsl', option: 'Ubuntu' });
+  assert.equal(normalizeProfile({ id: 'custom-c', name: 'Aider', launcher: 'custom', executable: 'C:\aider.exe', track: true }).track, true);
+  assert.equal(normalizeProfile({ id: 'custom-d', name: 'W', launcher: 'wsl', track: true }).track, undefined, '실행 기록 표시는 사용자 정의 실행만');
 });
 
 test('프로필 고르기: 없는 id·쓸 수 없는 프로필·에이전트 기본값은 5.1로', async () => {
@@ -50,4 +52,7 @@ test('spawn에 넘길 실행 정보', async () => {
   assert.deepEqual(launchExecutable({ launcher: 'custom', executable: 'C:\\nu.exe', args: ['-l'] }), { file: 'C:\\nu.exe', args: ['-l'], env: {} });
   assert.equal(launchExecutable({ launcher: 'claude', executable: 'C:\\claude.exe' }), 'C:\\claude.exe');
   assert.equal(launchExecutable({ launcher: 'shell' }), undefined);
+  // 실행 기록에 올리는 사용자 정의 CLI는 표시 이름(프로필 이름)을 함께 넘긴다.
+  assert.deepEqual(launchExecutable({ launcher: 'custom', name: 'Aider', executable: 'C:\aider.exe', track: true }),
+    { file: 'C:\aider.exe', args: [], env: {}, track: true, label: 'Aider' });
 });

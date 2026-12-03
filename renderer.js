@@ -588,12 +588,24 @@ function renderResults() {
 }
 
 
+// 화면 맞춤(xterm fit)은 곧바로 하고, PTY 크기 변경은 마지막 변경 뒤 잠시 기다려 한 번만 보낸다(계획 03.3 S1).
+// 분할선·사이드바를 끄는 동안 PTY 크기가 초당 수십 번 바뀌면 ConPTY와 에이전트 TUI가 화면을 매번 다시 그려
+// 스크롤백에 같은 화면이 쌓이고, 위로 올려 보던 위치가 밀렸다.
+const ptyResizeDelay = 150;
 function fitPane(pane) {
   if (!pane.host.clientWidth || !pane.host.clientHeight) return;
   pane.fit.fit();
+  if (!pane.running) return;
+  clearTimeout(pane.resizeTimer);
+  pane.resizeTimer = setTimeout(() => sendPtyResize(pane), ptyResizeDelay);
+}
+
+function sendPtyResize(pane) {
+  pane.resizeTimer = 0;
   const { cols, rows } = pane.terminal;
-  if (!pane.running || (pane.size?.cols === cols && pane.size?.rows === rows)) return;
+  if (!pane.running || !panes.has(pane.id) || (pane.size?.cols === cols && pane.size?.rows === rows)) return;
   pane.size = { cols, rows };
+  pane.ptyResizes = (pane.ptyResizes ?? 0) + 1;
   api.resize(pane.id, cols, rows).catch(error => {
     if (panes.has(pane.id) && pane.running) report(error);
   });
@@ -857,6 +869,19 @@ function paneTitle(launcher) {
 function isShellLauncher(launcher) {
   return ['shell', 'pwsh', 'wsl', 'gitbash', 'cmd', 'custom'].includes(launcher);
 }
+// prompt.ps1의 에이전트 마커를 실행 기록(main/runs.cjs)에 알린다.
+//  started;<이름>;<실행 ID> · returned;<종료 코드> · missing. 로그인처럼 에이전트 이름이 없는 시작은 실행으로 세지 않는다.
+function reportRunMarker(pane, state, value, runId) {
+  let input = null;
+  if (state === 'started' && pane.agentName) {
+    input = { kind: 'run-start', agent: pane.agentName, runId: runId || undefined, cwd: pane.promptDirectory || pane.cwd, taskId: pane.tab.task?.id };
+  } else if (state === 'returned') {
+    const code = value === undefined || value === '' ? undefined : Number(value);
+    input = { kind: 'run-end', exitCode: Number.isInteger(code) ? code : undefined };
+  } else if (state === 'missing') input = { kind: 'run-missing' };
+  if (input) api.runReport({ ...input, paneId: pane.id }).catch(() => {});
+}
+
 function isAgentLauncher(launcher) {
   return ['claude', 'codex', 'agy'].includes(launcher);
 }
@@ -942,7 +967,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
   };
   const terminal = new Terminal({
     ...configured,
-    windowsPty: { backend: 'conpty' },
+    windowsPty: { backend: 'conpty', ...(api.windowsBuild ? { buildNumber: api.windowsBuild } : {}) },
     // registerDecoration (command chips) is still a proposed API in xterm 6.
     allowProposedApi: true
   });
@@ -982,6 +1007,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
         pane.atPrompt = false;
         pane.agentName = isAgentLauncher(succeeded) ? succeeded : (isAgentLauncher(pane.launcher) ? pane.launcher : null);
       }
+      reportRunMarker(pane, encodedCommand, succeeded, elapsed);
       if (encodedCommand === 'started') setPaneBadge(pane, launcherName(pane.agentName ?? pane.launcher, true) + ' 실행 중');
       else if (encodedCommand === 'missing') setPaneBadge(pane, '실행 실패', 'error');
       else setPaneBadge(pane, null);
@@ -1020,6 +1046,10 @@ async function openPane(tab, cwd, launcher, executable, session) {
     }
     if (!pane.exited) {
       pane.running = true;
+      // 실행 기록에 올리는 사용자 정의 CLI: 시작을 알린다(끝은 PTY 종료로 main이 닫는다).
+      if (launcher === 'custom' && executable?.track) {
+        api.runReport({ kind: 'run-start', paneId: id, agent: 'custom', label: executable.label, cwd, taskId: pane.tab.task?.id }).catch(() => {});
+      }
       if (!pane.agentState) setPaneBadge(pane, ['shell', 'pwsh', 'wsl'].includes(launcher) ? null : launcherName(launcher, true) + ' 시작 중');
       if (active === pane.tab) fitPane(pane);
     }

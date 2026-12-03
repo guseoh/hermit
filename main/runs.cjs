@@ -1,0 +1,263 @@
+// 실행 기록 저장소(main 프로세스). 에이전트 CLI를 시작할 때마다 실행 하나를 만들고, 훅·터미널 마커에서 온
+// 이벤트를 한 곳에서 정상화해 상태를 바꾼다. 목록·탭·보드는 이 결과(run-update)만 읽는다.
+//  - 같은 실행에서 다시 온 이벤트는 상태가 같으면 바꾸지 않는다(중복 알림 없음).
+//  - 끝난 실행에 늦게 온 이벤트는 버린다(새 실행을 바꾸지 않는다).
+//  - 앱을 다시 켜면 이전 세션의 Hermit 터미널 실행은 끝난 것으로, 외부 셸 실행은 상태 미확인으로 읽는다.
+// 설계: docs/design/terminal-workspace-implementation-plan.md의 D1~D3, 01.1~01.3
+const fs = require('node:fs');
+const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+
+const version = 1;
+const idPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const agents = new Set(['claude', 'codex', 'agy', 'custom']);
+const sources = new Set(['pty', 'shell', 'hook']);
+const kinds = new Set(['run-start', 'run-end', 'run-missing', 'turn-start', 'turn-wait', 'turn-done', 'turn-fail']);
+const turnStatus = { 'turn-start': 'working', 'turn-wait': 'waiting', 'turn-done': 'done', 'turn-fail': 'failed' };
+const active = status => status !== 'ended';
+// 같은 패널에서 이 시간 안에 같은 에이전트로 다시 온 시작 신호는 같은 실행으로 본다.
+const restartGraceMs = 5000;
+// 완료·실패가 이 시간 안에 다시 오면 같은 알림의 중복으로 본다. 더 늦게 오면 다음 턴의 결과다
+// (Codex는 턴 완료만 알려 주므로 작업 중 신호 없이 완료가 이어서 온다).
+const duplicateMs = 2000;
+const limits = { perTask: 20, taskless: 7 * 24 * 60 * 60 * 1000, total: 500 };
+
+function clean(value, max = 260) {
+  return typeof value === 'string' && value && value.length <= max && !/[\x00-\x1f]/.test(value) ? value : undefined;
+}
+
+function createRunStore({ file, now = Date.now, newId = randomUUID, onChange = () => {}, saveDelay = 500 } = {}) {
+  const runs = new Map();
+  let saveTimer = null;
+
+  function snapshot(run) {
+    return { ...run };
+  }
+
+  function emit(run, change) {
+    schedule();
+    try { onChange(snapshot(run), change); } catch {}
+  }
+
+  function activeForPane(paneId) {
+    let found = null;
+    for (const run of runs.values()) {
+      if (run.paneId === paneId && active(run.status) && (!found || run.startedAt >= found.startedAt)) found = run;
+    }
+    return found;
+  }
+
+  function end(run, { at, exitCode, reason }) {
+    if (!active(run.status)) return null;
+    const from = run.status;
+    run.status = 'ended';
+    run.endedAt = at;
+    run.turnStartedAt = null;
+    run.lastEventAt = at;
+    if (Number.isInteger(exitCode)) run.exitCode = exitCode;
+    run.endReason = reason;
+    return { from, to: 'ended' };
+  }
+
+  function start(input, at) {
+    const paneId = clean(input.paneId, 120);
+    const agent = agents.has(input.agent) ? input.agent : 'custom';
+    const runId = idPattern.test(input.runId ?? '') ? input.runId.toLowerCase() : null;
+    const known = runId && runs.get(runId);
+    if (known) {
+      // 같은 실행 ID로 다시 온 시작 신호: 빠진 정보만 채운다.
+      known.taskId ??= clean(input.taskId, 120);
+      known.cwd ??= clean(input.cwd);
+      return active(known.status) ? { run: known, change: null } : null;
+    }
+    const current = paneId ? activeForPane(paneId) : null;
+    if (current) {
+      if (!runId && current.agent === agent && current.status === 'running' && at - current.startedAt < restartGraceMs) {
+        return { run: current, change: null };
+      }
+      const ended = end(current, { at, reason: 'replaced' });
+      if (ended) emit(current, { kind: 'run-end', ...ended, changed: true });
+    }
+    const run = {
+      id: runId ?? newId(),
+      source: sources.has(input.source) ? input.source : 'pty',
+      paneId: paneId ?? null,
+      taskId: clean(input.taskId, 120) ?? null,
+      agent,
+      // 사용자 정의 CLI의 표시 이름(프로필 이름이나 실행 파일 이름)
+      label: clean(input.label, 60) ?? null,
+      cwd: clean(input.cwd) ?? null,
+      status: 'running',
+      startedAt: at,
+      endedAt: null,
+      turnStartedAt: null,
+      lastEventAt: at,
+      hook: false,
+      lastEvent: null,
+      session: null,
+      unseen: false,
+      exitCode: null,
+      endReason: null
+    };
+    if (Number.isInteger(input.shellPid)) run.shellPid = input.shellPid;
+    if (Number.isFinite(input.shellStartedAt)) run.shellStartedAt = input.shellStartedAt;
+    runs.set(run.id, run);
+    return { run, change: { from: null, to: 'running' } };
+  }
+
+  // 이벤트가 가리키는 실행: 실행 ID가 있으면 그것(모르는 ID면 없음), 없으면 그 패널에서 지금 돌고 있는 실행.
+  function resolve(input) {
+    const runId = idPattern.test(input.runId ?? '') ? input.runId.toLowerCase() : null;
+    if (runId) return runs.get(runId) ?? null;
+    const paneId = clean(input.paneId, 120);
+    return paneId ? activeForPane(paneId) : null;
+  }
+
+  // 이벤트 하나를 반영한다. 돌려주는 값: { run, change } 또는 null(버린 이벤트).
+  // change: { kind, from, to, changed, event } — changed가 false면 상태는 그대로다(중복).
+  function report(input = {}) {
+    const kind = input.kind;
+    if (!kinds.has(kind)) return null;
+    const at = Number.isFinite(input.at) ? input.at : now();
+    const event = clean(input.event, 60);
+    if (kind === 'run-start') {
+      const started = start(input, at);
+      if (!started) return null;
+      const change = started.change ? { kind, ...started.change, changed: true, event } : { kind, from: started.run.status, to: started.run.status, changed: false, event };
+      if (change.changed) emit(started.run, change);
+      return { run: snapshot(started.run), change };
+    }
+    let run = resolve(input);
+    if (!run && turnStatus[kind] && clean(input.paneId, 120)) {
+      // 시작 신호보다 훅이 먼저 왔다(또는 감지하지 못한 실행): 그 패널에 실행을 새로 연다.
+      run = start(input, at)?.run;
+      if (run) emit(run, { kind: 'run-start', from: null, to: 'running', changed: true, event });
+    }
+    if (!run || !active(run.status)) return null;
+    if (kind === 'run-end' || kind === 'run-missing') {
+      const ended = end(run, { at, exitCode: input.exitCode, reason: kind === 'run-missing' ? 'missing' : 'exited' });
+      const change = { kind, ...ended, changed: true, event };
+      emit(run, change);
+      return { run: snapshot(run), change };
+    }
+    const to = turnStatus[kind];
+    const from = run.status;
+    const previousAt = run.lastEventAt;
+    const previousEvent = run.lastEvent;
+    if (event) run.lastEvent = event;
+    const session = clean(input.session, 80);
+    if (session && idPattern.test(session)) run.session = session;
+    run.lastEventAt = at;
+    if (input.source === 'hook') run.hook = true;
+    // 완료·실패 뒤에 온 입력 대기는 유휴 알림이다(Claude Notification). 결과 상태를 덮지 않는다.
+    if (to === 'waiting' && (from === 'done' || from === 'failed')) return { run: snapshot(run), change: { kind, from, to: from, changed: false, event } };
+    // 같은 상태라도 늦게 온 완료·실패(다음 턴)나 다른 이벤트(agy-error 뒤 agy-quota)는 새 변화로 본다.
+    const nextResult = from === to && (to === 'done' || to === 'failed') && (at - previousAt >= duplicateMs || (!!event && event !== previousEvent));
+    if (from === to && !nextResult) {
+      schedule();
+      return { run: snapshot(run), change: { kind, from, to, changed: false, event } };
+    }
+    run.status = to;
+    if (to === 'working') {
+      run.turnStartedAt = at;
+      run.unseen = false;
+    } else if (to === 'waiting') {
+      run.turnStartedAt ??= at;
+    } else {
+      run.turnStartedAt = null;
+      run.unseen = true;
+    }
+    const change = { kind, from, to, changed: true, event };
+    emit(run, change);
+    return { run: snapshot(run), change };
+  }
+
+  // 패널(PTY)이 끝났다: 그 패널의 실행을 끝낸다.
+  function endPane(paneId, exitCode) {
+    const run = activeForPane(paneId);
+    if (!run) return null;
+    const ended = end(run, { at: now(), exitCode, reason: 'pane-exited' });
+    const change = { kind: 'run-end', ...ended, changed: true };
+    emit(run, change);
+    return { run: snapshot(run), change };
+  }
+
+  // 사용자가 결과를 봤다(확인 필요에서 뺀다).
+  function seen(runId) {
+    const run = runs.get(runId);
+    if (!run || !run.unseen) return false;
+    run.unseen = false;
+    schedule();
+    return true;
+  }
+
+  function prune(at = now()) {
+    const ended = [...runs.values()].filter(run => !active(run.status)).sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0));
+    const perTask = new Map();
+    for (const run of ended) {
+      if (run.taskId) {
+        const count = (perTask.get(run.taskId) ?? 0) + 1;
+        perTask.set(run.taskId, count);
+        if (count > limits.perTask) runs.delete(run.id);
+      } else if (at - (run.endedAt ?? 0) > limits.taskless) runs.delete(run.id);
+    }
+    if (runs.size > limits.total) {
+      const oldest = [...runs.values()].filter(run => !active(run.status)).sort((a, b) => (a.endedAt ?? 0) - (b.endedAt ?? 0));
+      for (const run of oldest.slice(0, runs.size - limits.total)) runs.delete(run.id);
+    }
+  }
+
+  function schedule() {
+    if (!file || saveTimer) return;
+    saveTimer = setTimeout(() => { saveTimer = null; save(); }, saveDelay);
+    saveTimer.unref?.();
+  }
+
+  function save() {
+    if (!file) return;
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    prune();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const temporary = file + '.' + process.pid + '.tmp';
+    fs.writeFileSync(temporary, JSON.stringify({ version, runs: [...runs.values()] }));
+    fs.renameSync(temporary, file);
+  }
+
+  // 이전 세션의 기록을 읽는다. Hermit 터미널은 앱과 함께 끝났고, 외부 셸 실행은 살아 있을 수 있어 상태 미확인이다.
+  function load() {
+    if (!file) return 0;
+    let data;
+    try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return 0; }
+    if (data?.version !== version || !Array.isArray(data.runs)) return 0;
+    const at = now();
+    for (const run of data.runs) {
+      if (!run || !idPattern.test(run.id ?? '') || typeof run.status !== 'string') continue;
+      if (active(run.status)) {
+        if (run.source === 'shell') {
+          run.status = 'unknown';
+          run.turnStartedAt = null;
+        } else {
+          run.status = 'ended';
+          run.endedAt = at;
+          run.turnStartedAt = null;
+          run.endReason = 'app-restart';
+        }
+      }
+      run.paneId = null;
+      runs.set(run.id, run);
+    }
+    prune(at);
+    return runs.size;
+  }
+
+  return {
+    report, endPane, seen, load, save, prune,
+    get: id => (runs.has(id) ? snapshot(runs.get(id)) : null),
+    list: () => [...runs.values()].map(snapshot),
+    activeForPane: paneId => { const run = activeForPane(paneId); return run ? snapshot(run) : null; },
+    dispose: () => { if (saveTimer) save(); }
+  };
+}
+
+module.exports = { createRunStore, kinds, limits };

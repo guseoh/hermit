@@ -103,7 +103,7 @@ function card(task) {
 function renderAgentsBoard() {
   if (!boardOpen()) return;
   const host = boardTab.host;
-  const live = tasks.filter(task => openTasks.has(task.id) || ['working', 'waiting'].includes(taskState(runtime(task))));
+  const live = tasks.filter(task => openTasks.has(task.id) || ['working', 'waiting', 'running'].includes(taskState(runtime(task))));
   live.sort((first, second) => (second.activeAt ?? second.createdAt ?? 0) - (first.activeAt ?? first.createdAt ?? 0));
   let board = host.querySelector(':scope > .agent-board');
   if (!board) {
@@ -121,7 +121,8 @@ function renderAgentsBoard() {
   for (const [kind, label] of Object.entries(laneLabels)) {
     const lane = board.querySelector('[data-agent-lane="' + kind + '"]');
     const list = lane.lastElementChild;
-    const items = live.filter(task => taskState(runtime(task)) === kind);
+    // 턴 신호 없이 실행 중인 CLI('running')는 작업 중 칸에 둔다.
+    const items = live.filter(task => { const state = taskState(runtime(task)); return (state === 'running' ? 'working' : state) === kind; });
     lane.firstElementChild.textContent = label + ' ' + items.length;
     const nodes = items.map(task => {
       seen.add(task.id);
