@@ -15,7 +15,10 @@ export const defaults = Object.freeze({
   fontFamily: '', fallbackFamily: '', fontSize: 14, lineHeight: 1, letterSpacing: 0, fontWeight: 'normal', fontWeightBold: 'bold',
   cursorStyle: 'block', cursorBlink: true, cursorInactiveStyle: 'outline',
   padding: 'normal', scrollback: 10000, webgl: true, unicode11: true,
-  copyOnSelect: false, rightClick: 'menu', smartCopy: true, ctrlVPaste: true, bell: 'visual', linkModifier: true
+  copyOnSelect: false, rightClick: 'menu', smartCopy: true, ctrlVPaste: true, bell: 'visual', linkModifier: true,
+  // altScrollArrows: 대체 화면(전체 화면 TUI)에서 마우스를 쓰지 않는 앱이면 휠을 위·아래 화살표로 보낸다(xterm 기본).
+  // keepScrollback: 앱이 보낸 스크롤백 지우기(CSI 3 J)를 무시한다(실험). 계획 03.3 S3·S4.
+  altScrollArrows: true, keepScrollback: false
 });
 const choices = {
   cursorStyle: ['block', 'underline', 'bar'],
@@ -56,7 +59,7 @@ export function normalizeConfig(raw) {
   config.letterSpacing = clamp(input.letterSpacing, limits.letterSpacing, defaults.letterSpacing, 0.5);
   config.scrollback = clamp(input.scrollback, limits.scrollback, defaults.scrollback, 1000);
   for (const [key, list] of Object.entries(choices)) config[key] = list.includes(String(input[key])) ? String(input[key]) : defaults[key];
-  for (const key of ['cursorBlink', 'webgl', 'unicode11', 'copyOnSelect', 'smartCopy', 'ctrlVPaste', 'linkModifier']) {
+  for (const key of ['cursorBlink', 'webgl', 'unicode11', 'copyOnSelect', 'smartCopy', 'ctrlVPaste', 'linkModifier', 'altScrollArrows', 'keepScrollback']) {
     config[key] = typeof input[key] === 'boolean' ? input[key] : defaults[key];
   }
   // 소수 계산 찌꺼기(1.1500000000000001)를 없앤다.
@@ -437,17 +440,38 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     // xterm 6 스크롤바는 스크롤하는 순간·마우스를 올렸을 때만 보였다가 사라진다.
     // 올려 볼 줄이 있으면(일반 화면 + 스크롤백) data-scrollable로 알려 CSS가 늘 보이게 한다.
     let scrollFrame = 0;
+    // 위로 올려 읽는 중에 새 출력이 오면 아래쪽에 '새 출력 · 맨 아래로'를 띄운다(계획 03.3 S5). 맨 아래로 오면 숨긴다.
+    const newOutput = document.createElement('button');
+    newOutput.type = 'button';
+    newOutput.className = 'terminal-new-output';
+    newOutput.textContent = '새 출력 · 맨 아래로';
+    newOutput.hidden = true;
+    newOutput.onclick = () => { pane.terminal.scrollToBottom(); pane.terminal.focus(); };
+    pane.section.append(newOutput);
+    const scrolledUp = () => { const buffer = pane.terminal.buffer.active; return buffer.viewportY < buffer.baseY; };
+    let writeSeen = false;
     const syncScrollable = () => {
       scrollFrame = 0;
       const buffer = pane.terminal.buffer.active;
       const value = String(buffer.type === 'normal' && buffer.baseY > 0);
       if (pane.section.dataset.scrollable !== value) pane.section.dataset.scrollable = value;
+      const up = scrolledUp();
+      if (!up) newOutput.hidden = true;
+      else if (writeSeen) newOutput.hidden = false;
+      writeSeen = false;
     };
     const queueScrollable = () => { if (!scrollFrame) scrollFrame = requestAnimationFrame(syncScrollable); };
     pane.terminal.onScroll(queueScrollable);
-    pane.terminal.onWriteParsed(queueScrollable);
+    pane.terminal.onWriteParsed(() => { if (scrolledUp()) writeSeen = true; queueScrollable(); });
     pane.terminal.buffer.onBufferChange(queueScrollable);
     queueScrollable();
+    // 대체 화면에서 휠을 화살표 키로 바꾸지 않게 할 수 있다(입력창이 위 화살표를 이전 프롬프트로 쓰는 TUI).
+    pane.terminal.attachCustomWheelEventHandler(event => {
+      if (event.ctrlKey) return false;
+      return config.altScrollArrows || pane.terminal.buffer.active.type !== 'alternate' || pane.terminal.modes.mouseTrackingMode !== 'none';
+    });
+    // 스크롤백 보존(실험): 앱이 보낸 CSI 3 J(스크롤백 지우기)만 삼킨다. 화면 지우기(CSI 2 J)는 그대로.
+    pane.terminal.parser.registerCsiHandler({ final: 'J' }, params => config.keepScrollback && params.length === 1 && params[0] === 3);
     pane.terminal.registerLinkProvider(linkProvider(pane));
     pane.terminal.onSelectionChange(() => {
       if (config.copyOnSelect && pane.terminal.hasSelection()) api.copy(pane.terminal.getSelection()).catch(() => {});

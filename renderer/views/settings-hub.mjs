@@ -527,6 +527,8 @@ function buildTerminalPane() {
   const rightClick = segmented('오른쪽 단추', [['menu', '메뉴'], ['paste', '바로 붙여넣기']], 'menu', value => update({ rightClick: value }));
   const bell = segmented('벨', [['off', '끔'], ['visual', '화면 깜빡임'], ['notify', 'Windows 알림']], 'visual', value => update({ bell: value }));
   const linkModifier = toggle(true, value => update({ linkModifier: value }), '링크는 Ctrl+클릭으로 열기');
+  const altScroll = toggle(true, value => update({ altScrollArrows: value }), '전체 화면 앱에서 휠을 화살표 키로 보내기');
+  const keepScrollback = toggle(false, value => update({ keepScrollback: value }), '스크롤백 보존');
   pane.append(fonts,
     card('글꼴',
       row('글꼴', '고정폭 글꼴 이름. 비우면 기본 글꼴.', font),
@@ -542,7 +544,9 @@ function buildTerminalPane() {
       row('안쪽 여백', '', padding),
       row('스크롤백', '터미널이 기억하는 줄 수(5,000~100,000)', scrollback),
       row('GPU 가속(WebGL)', '끄면 DOM 렌더러로 그립니다. 그래픽 문제가 있을 때 끄세요.', webglControl),
-      row('Unicode 11 글자 폭', '한글·이모지·상자 글자가 겹치거나 밀리지 않게 합니다.', unicode)),
+      row('Unicode 11 글자 폭', '한글·이모지·상자 글자가 겹치거나 밀리지 않게 합니다.', unicode),
+      row('전체 화면 앱에서 휠', '켜면 마우스를 쓰지 않는 전체 화면 앱에 휠을 위·아래 화살표로 보냅니다. 휠을 굴릴 때 입력창 내용이 바뀌면 끄세요.', altScroll),
+      row('스크롤백 보존 (실험)', '앱이 스크롤백 지우기를 보내도 무시합니다. 위로 올려 읽던 내용이 사라질 때 켜 보세요.', keepScrollback)),
     card('복사·붙여넣기와 마우스',
       row('선택하면 복사', '', copyOnSelect),
       row('스마트 Ctrl+C', '선택한 글이 있으면 복사, 없으면 중단 신호', smartCopy),
@@ -572,6 +576,8 @@ function buildTerminalPane() {
     rightClick.sync(value.rightClick);
     bell.sync(value.bell);
     linkModifier.checked = value.linkModifier;
+    altScroll.checked = value.altScrollArrows;
+    keepScrollback.checked = value.keepScrollback;
     const state = window.hermitTerminalRenderer?.state;
     renderer.textContent = !value.webgl ? 'DOM (꺼 둠)' : state === 'ready' ? 'WebGL 사용 가능' : state === 'loading' ? '확인 중' : 'DOM 폴백 · ' + (window.hermitTerminalRenderer?.reason || '사용 불가');
     renderer.dataset.state = value.webgl && state === 'ready' ? 'ok' : 'muted';

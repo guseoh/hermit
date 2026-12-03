@@ -588,12 +588,24 @@ function renderResults() {
 }
 
 
+// 화면 맞춤(xterm fit)은 곧바로 하고, PTY 크기 변경은 마지막 변경 뒤 잠시 기다려 한 번만 보낸다(계획 03.3 S1).
+// 분할선·사이드바를 끄는 동안 PTY 크기가 초당 수십 번 바뀌면 ConPTY와 에이전트 TUI가 화면을 매번 다시 그려
+// 스크롤백에 같은 화면이 쌓이고, 위로 올려 보던 위치가 밀렸다.
+const ptyResizeDelay = 150;
 function fitPane(pane) {
   if (!pane.host.clientWidth || !pane.host.clientHeight) return;
   pane.fit.fit();
+  if (!pane.running) return;
+  clearTimeout(pane.resizeTimer);
+  pane.resizeTimer = setTimeout(() => sendPtyResize(pane), ptyResizeDelay);
+}
+
+function sendPtyResize(pane) {
+  pane.resizeTimer = 0;
   const { cols, rows } = pane.terminal;
-  if (!pane.running || (pane.size?.cols === cols && pane.size?.rows === rows)) return;
+  if (!pane.running || !panes.has(pane.id) || (pane.size?.cols === cols && pane.size?.rows === rows)) return;
   pane.size = { cols, rows };
+  pane.ptyResizes = (pane.ptyResizes ?? 0) + 1;
   api.resize(pane.id, cols, rows).catch(error => {
     if (panes.has(pane.id) && pane.running) report(error);
   });
@@ -955,7 +967,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
   };
   const terminal = new Terminal({
     ...configured,
-    windowsPty: { backend: 'conpty' },
+    windowsPty: { backend: 'conpty', ...(api.windowsBuild ? { buildNumber: api.windowsBuild } : {}) },
     // registerDecoration (command chips) is still a proposed API in xterm 6.
     allowProposedApi: true
   });

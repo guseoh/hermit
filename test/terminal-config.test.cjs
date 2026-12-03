@@ -47,6 +47,8 @@ test('설정 정규화: 모르는 키는 버리고, 숫자는 범위 안으로, 
   assert.equal(config.fontFamily, 'JetBrains Mono, "D2Coding"');
   assert.equal(config.fallbackFamily, '', 'CSS를 깨는 글자가 든 글꼴 이름은 버린다');
   assert.equal('evil' in config, false);
+  assert.deepEqual([config.altScrollArrows, config.keepScrollback], [true, false], '스크롤 설정 기본값');
+  assert.deepEqual([normalizeConfig({ altScrollArrows: false, keepScrollback: true }).altScrollArrows, normalizeConfig({ keepScrollback: true }).keepScrollback], [false, true]);
 });
 
 test('글꼴 목록은 사용자 글꼴 → 기본 글꼴 → 한글 폴백 → monospace 순서이고 같은 이름은 한 번만', async () => {
