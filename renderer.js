@@ -1094,6 +1094,7 @@ function disposePane(pane) {
   pane.prompt?.marker.dispose();
   pane.records.forEach(disposeRecord);
   window.hermitPortBanner?.clear(pane);
+  window.hermitQuotaWatch?.clear(pane);
   pane.terminal.dispose();
   pane.actions.remove();
   pane.section.remove();
@@ -1152,6 +1153,7 @@ api.onData((id, data) => {
   pane.terminal.write(data);
   pane.lastOutputAt = Date.now();
   window.hermitPortBanner?.feed(pane, data);
+  window.hermitQuotaWatch?.feed(pane, data);
   if ((window.hermitTerminalConfig?.runningAgent(pane) ?? pane.launcher) === 'agy') window.hermitAgentUsage?.feedAgyOutput(pane, data);
 });
 api.onExit((id, code) => {

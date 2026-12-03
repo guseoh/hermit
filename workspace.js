@@ -1110,49 +1110,199 @@ async function openCompare(task) {
   dialog.verifyTimer = setTimeout(refreshVerdicts, 30000);
 }
 
-// ── 이어받기: 지금 작업의 맥락(변경 파일·터미널 최근 출력·플래너 메모)을 다른 에이전트의 새 작업 세션에 넘긴다 ─────
-async function openHandoff(task = actionTask()) {
-  if (!task) { status('이어받을 작업 세션을 여세요.'); return; }
-  const dialog = byId('handoff-dialog');
-  if (dialog.open) return;
-  const candidates = otherProviders(task.provider);
-  const select = byId('handoff-provider');
-  select.replaceChildren(...candidates.map(id => new Option(agentName({ provider: id }), id)));
-  select.value = task.provider === 'claude' ? 'codex' : 'claude';
-  const syncContext = () => { byId('handoff-context').textContent = `${agentName(task)} → ${agentName({ provider: select.value })} · ${task.cwd}`; };
-  select.onchange = syncContext;
-  syncContext();
-  const input = byId('handoff-text');
-  const pane = runtime(task).pane;
+// ── 이어받기: 지금 작업(또는 일반 에이전트 터미널 탭)의 맥락(세션 JSONL·Git 변경·터미널 최근 출력·플래너 메모·대기열)을 다른 에이전트의 새 작업 세션에 넘긴다 ─────
+function resolveHandoffSource(source, explicitPane) {
+  const isAgent = value => ['claude', 'codex', 'agy'].includes(value);
+  const paneProvider = pane => {
+    const running = window.hermitTerminalConfig?.runningAgent?.(pane) ?? pane?.launcher;
+    return isAgent(running) ? running : null;
+  };
+  if (source && typeof source === 'object' && 'terminal' in source) {
+    const task = source.tab?.task ?? null;
+    const provider = task?.provider ?? paneProvider(source) ?? 'claude';
+    return {
+      task,
+      pane: source,
+      provider,
+      cwd: task?.cwd ?? source.promptDirectory ?? source.cwd,
+      name: task?.name ?? source.tab?.name ?? (source.cwd?.split(/[\\/]/).filter(Boolean).at(-1) || '작업'),
+      area: source.tab?.workArea ?? workAreaFor()
+    };
+  }
+  const task = source && typeof source === 'object' && 'id' in source ? source : null;
+  if (task) {
+    const pane = explicitPane ?? (runtime(task).pane && panes.has(runtime(task).pane.id) ? runtime(task).pane : null);
+    return {
+      task,
+      pane,
+      provider: task.provider || paneProvider(pane) || 'codex',
+      cwd: task.cwd,
+      name: task.name,
+      area: pane?.tab?.workArea ?? sessionTabs.get(task.id)?.workArea ?? workAreaFor()
+    };
+  }
+  const focusedTab = focusedPanel?.workArea?.current ?? lastFocusedPanel?.workArea?.current;
+  if (focusedTab?.task) return resolveHandoffSource(focusedTab.task, explicitPane);
+  if (focusedTab?.activePane && paneProvider(focusedTab.activePane)) return resolveHandoffSource(focusedTab.activePane);
+  const fallbackTask = actionTask();
+  if (fallbackTask) return resolveHandoffSource(fallbackTask, explicitPane);
+  return null;
+}
+
+async function buildHandoffPromptForSource(resolved, { reason = 'manual', resetText = '' } = {}) {
+  const { task, pane, provider, cwd, name } = resolved;
   const recent = pane && panes.has(pane.id) ? recentContext(pane).text : '';
-  const snapshot = await api.gitStatus(task.cwd).catch(() => null);
-  if (dialog.open || !tasks.includes(task)) return;
-  input.value = [
-    `같은 작업 폴더에서 "${task.name}" 작업을 이어서 진행하세요. 현재 변경 사항을 검토한 뒤 남은 작업을 수행하세요.`,
-    `작업 폴더: ${task.cwd}`,
+  const queuedPrompts = task ? (window.hermitAgentTurns?.getQueue?.(task.id) ?? []) : [];
+  const [context, snapshot] = await Promise.all([
+    api.handoffContext?.({
+      cwd,
+      provider,
+      sessionId: task?.sessionId ?? '',
+      threadId: task?.threadId ?? '',
+      baseBranch: task?.worktree?.base ?? ''
+    }).catch(() => null),
+    api.gitStatus(cwd).catch(() => null)
+  ]);
+
+  if (window.hermitQuotaWatch?.formatHandoffPrompt) {
+    return window.hermitQuotaWatch.formatHandoffPrompt({
+      taskName: name,
+      fromProvider: provider,
+      cwd,
+      reason,
+      resetText,
+      context,
+      comparePrompt: task?.comparePrompt ?? '',
+      planner: task?.planner ?? '',
+      verification: task?.verification ?? null,
+      gitSnapshot: snapshot,
+      recentTerminal: recent,
+      queuedPrompts
+    });
+  }
+  return [
+    `같은 작업 폴더에서 "${name}" 작업을 이어서 진행하세요. 현재 변경 사항을 검토한 뒤 남은 작업을 수행하세요.`,
+    `작업 폴더: ${cwd}`,
     snapshot?.branch && `브랜치: ${snapshot.branch}`,
-    task.comparePrompt && `원래 요청:\n${task.comparePrompt.slice(0, 4000)}`,
+    task?.comparePrompt && `원래 요청:\n${task.comparePrompt.slice(0, 4000)}`,
     snapshot?.files?.length && '현재 변경 파일:\n' + snapshot.files.slice(0, 80).map(file => '- ' + file.name).join('\n'),
-    task.verification && `기록된 검증: ${task.verification.profile ?? ''} ${task.verification.result ?? ''}`,
-    task.planner && `작업 메모 및 남은 일:\n${task.planner.slice(0, 3000)}`,
+    task?.verification && `기록된 검증: ${task.verification.profile ?? ''} ${task.verification.result ?? ''}`,
+    task?.planner && `작업 메모 및 남은 일:\n${task.planner.slice(0, 3000)}`,
     recent && `이전 에이전트 터미널의 최근 출력:\n${recent.slice(-6000)}`
   ].filter(Boolean).join('\n\n');
+}
+
+function executeHandoff(resolved, provider, promptText, { migrateQueue = true } = {}) {
+  const { task, cwd, name, area } = resolved;
+  const groupId = task ? (task.handoffGroup ??= task.id) : crypto.randomUUID();
+  const next = {
+    id: crypto.randomUUID(),
+    name: name + ' · ' + agentShortName(provider),
+    provider,
+    cwd,
+    createdAt: Date.now(),
+    handoffGroup: groupId,
+    handoffRoot: task?.worktree?.root ?? task?.handoffRoot ?? cwd,
+    ...(provider === 'claude' ? { sessionId: crypto.randomUUID() } : {})
+  };
+  tasks.push(next);
+  persist();
+  if (migrateQueue && task) {
+    const moved = window.hermitAgentTurns?.takeQueue?.(task.id) ?? [];
+    if (moved.length) window.hermitAgentTurns?.setQueue?.(next.id, moved);
+  }
+  return openTaskSession(next, { area, prompt: promptText });
+}
+
+async function handoffToProvider(source, provider, { reason = 'quota', resetText = '', migrateQueue = true, pane } = {}) {
+  const resolved = resolveHandoffSource(source, pane);
+  if (!resolved) { status('이어받을 에이전트 세션을 찾지 못했습니다.'); return null; }
+  try {
+    toast(`${agentShortName(provider)}로 이어받기 맥락을 준비하는 중…`, { kind: 'info', timeout: 2500 });
+    const prompt = await buildHandoffPromptForSource(resolved, { reason, resetText });
+    return await executeHandoff(resolved, provider, prompt, { migrateQueue });
+  } catch (error) {
+    report(error);
+    return null;
+  }
+}
+
+async function openHandoff(source, { reason = 'manual', resetText = '', pane } = {}) {
+  const resolved = resolveHandoffSource(source, pane);
+  if (!resolved) { status('이어받을 에이전트 세션이나 터미널을 먼저 선택하세요.'); return; }
+  const dialog = byId('handoff-dialog');
+  if (dialog.open) return;
+
+  const usage = window.hermitAgentUsage?.state ?? {};
+  const prefs = window.hermitQuotaWatch?.getPrefs?.() ?? {};
+  const ranked = window.hermitQuotaWatch?.pickFallbackProvider?.(resolved.provider, {
+    fallbackOrder: prefs.fallbackOrder,
+    usageData: usage.data,
+    agyExhausted: usage.agyExhausted
+  });
+  const candidates = ranked?.candidates?.length
+    ? ranked.candidates
+    : otherProviders(resolved.provider).map(id => ({ id, label: agentName({ provider: id }), remaining: null, exhausted: false }));
+
+  const select = byId('handoff-provider');
+  select.replaceChildren(...candidates.map(cand => {
+    const suffix = cand.exhausted ? ' (한도 소진)' : cand.remaining !== null ? ` (잔여 ${cand.remaining}%)` : '';
+    return new Option(agentName({ provider: cand.id }) + suffix, cand.id);
+  }));
+  select.value = ranked?.recommended || (resolved.provider === 'claude' ? 'codex' : 'claude');
+
+  const syncContext = () => {
+    byId('handoff-context').textContent = `${agentName({ provider: resolved.provider })} → ${agentName({ provider: select.value })} · ${resolved.cwd}`;
+  };
+  select.onchange = syncContext;
+  syncContext();
+
+  const queueWrap = byId('handoff-queue-wrap');
+  const queueCheck = byId('handoff-migrate-queue');
+  const queueLabel = byId('handoff-queue-label');
+  const queuedCount = resolved.task ? (window.hermitAgentTurns?.getQueue?.(resolved.task.id)?.length ?? 0) : 0;
+  if (queueWrap && queueCheck && queueLabel) {
+    queueWrap.hidden = queuedCount === 0;
+    queueCheck.checked = queuedCount > 0;
+    queueLabel.textContent = `대기 중인 후속 요청 ${queuedCount}건도 새 에이전트로 옮기기`;
+  }
+
+  const input = byId('handoff-text');
+  input.value = '세션 기록과 Git 변경 맥락을 수집하는 중…';
   dialog.querySelector('form').onsubmit = event => {
     if (event.submitter?.value !== 'prepare') return;
     event.preventDefault();
     if (!input.value.trim()) return;
     const provider = select.value;
-    task.handoffGroup ??= task.id;
-    const next = { id: crypto.randomUUID(), name: task.name + ' · ' + agentShortName(provider), provider, cwd: task.cwd,
-      createdAt: Date.now(), handoffGroup: task.handoffGroup, handoffRoot: task.worktree?.root ?? task.handoffRoot ?? task.cwd,
-      ...(provider === 'claude' ? { sessionId: crypto.randomUUID() } : {}) };
-    tasks.push(next);
-    persist();
+    const migrateQueue = Boolean(queueCheck?.checked && queuedCount > 0);
     dialog.close();
-    openTaskSession(next, { prompt: input.value }).catch(report);
+    executeHandoff(resolved, provider, input.value, { migrateQueue }).catch(report);
   };
   dialog.showModal();
+
+  const prompt = await buildHandoffPromptForSource(resolved, { reason, resetText });
+  if (!dialog.open) return;
+  input.value = prompt;
 }
+window.openHandoff = openHandoff;
+window.handoffToProvider = handoffToProvider;
+window.findTaskById = id => tasks.find(item => item.id === id) ?? null;
+window.createPipelineTaskSession = async ({ name, provider, cwd, handoffGroup, area, prompt }) => {
+  const next = {
+    id: crypto.randomUUID(),
+    name,
+    provider,
+    cwd,
+    createdAt: Date.now(),
+    handoffGroup,
+    handoffRoot: cwd,
+    ...(provider === 'claude' ? { sessionId: crypto.randomUUID() } : {})
+  };
+  tasks.push(next);
+  persist();
+  const tab = await openTaskSession(next, { area: area ?? workAreaFor(), prompt });
+  return { task: next, tab };
+};
 
 // ── 작업 영역 배치 저장·복원 ──────────────────────────────────────────────
 // 분할 트리와 잎마다의 탭(작업 세션·셸·노트·미리보기·소스·diff·현황판)을 저장한다. 작업 세션은 다시 열 때 실행한다.

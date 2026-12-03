@@ -2,7 +2,8 @@
 // `agy --print "/usage" --output-format json`은 토큰을 소모하지 않고 구조화된 JSON을 돌려준다.
 const { execFile } = require('node:child_process');
 
-const TIMEOUT_MS = 20000;
+// agy CLI는 language server 부팅을 포함해 20~35초 걸릴 수 있으므로 여유 있는 타임아웃을 둔다.
+const TIMEOUT_MS = 45000;
 const MAX_BUFFER = 2 * 1024 * 1024;
 const AUTH_ERROR_PATTERN = /(?:unauthenticated|not logged in|sign in|login required|authenticate)/i;
 

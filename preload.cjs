@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('workbench', {
   killPortProcess: (port, pid) => ipcRenderer.invoke('kill-port-process', port, pid),
   onCodexRateLimits: callback => ipcRenderer.on('codex-rate-limits', (_, params) => callback(params)),
   taskLegacySession: taskId => ipcRenderer.invoke('task-legacy-session', taskId),
+  handoffContext: options => ipcRenderer.invoke('handoff-context', options),
   openInExplorer: directory => ipcRenderer.invoke('open-in-explorer', directory),
   resources: () => ipcRenderer.invoke('resource-snapshot'),
   sleepMode: mode => ipcRenderer.invoke('sleep-mode', mode),

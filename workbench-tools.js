@@ -466,6 +466,13 @@ function showTerminalCopyMenu(pane, trigger) {
     selectPane(pane);
     openReview('results');
   }));
+  const runningAgent = window.hermitTerminalConfig?.runningAgent?.(pane) ?? pane.launcher;
+  if (pane.tab?.task || ['claude', 'codex', 'agy'].includes(runningAgent)) {
+    terminalCopyMenu.append(document.createElement('hr'), button('다른 에이전트로 이어하기…', () => {
+      terminalCopyMenu.hidePopover();
+      window.openHandoff?.(pane.tab?.task ?? pane, { pane });
+    }));
+  }
   if (!pane.tab.workArea) {
     terminalCopyMenu.append(document.createElement('hr'), button('스크래치 셸 모두 닫기', () => {
       terminalCopyMenu.hidePopover();

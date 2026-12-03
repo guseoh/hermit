@@ -888,9 +888,69 @@ function buildInstructionsTab() {
   pane.dataset.settingsPane = 'instructions-mcp';
   const instructions = buildInstructionsPane();
   const mcp = buildMcpPane();
+  const handoff = buildHandoffPrefsCard();
   const agents = buildAgentsExtra();
-  pane.append(instructions.element, mcp.element, agents.element);
-  return { element: pane, refresh: () => { instructions.refresh(); mcp.refresh(); agents.refresh(false); }, dirty: instructions.dirty };
+  pane.append(instructions.element, mcp.element, handoff.element, agents.element);
+  return { element: pane, refresh: () => { instructions.refresh(); mcp.refresh(); handoff.refresh(); agents.refresh(false); }, dirty: instructions.dirty };
+}
+
+function buildHandoffPrefsCard() {
+  const box = el('div', 'settings-hub-card');
+  const head = el('div', 'settings-hub-card-head');
+  head.append(el('strong', '', '한도 소진 시 에이전트 이어받기'));
+  const body = el('div', 'settings-hub-list');
+
+  const autoWrap = document.createElement('label');
+  autoWrap.className = 'settings-hub-row';
+  const autoInput = document.createElement('input');
+  autoInput.type = 'checkbox';
+  autoInput.id = 'handoff-auto-switch';
+  autoWrap.append(autoInput, el('span', '', '사용량 한도 도달 시 여유 있는 다음 에이전트로 자동 전환'));
+
+  const delayRow = el('div', 'settings-hub-row');
+  const delaySelect = document.createElement('select');
+  delaySelect.id = 'handoff-auto-delay';
+  for (const [sec, label] of [[5, '5초'], [8, '8초 (기본)'], [15, '15초']]) delaySelect.append(new Option(label, String(sec)));
+  delayRow.append(el('span', '', '자동 전환 카운트다운'), delaySelect);
+
+  const orderRow = el('div', 'settings-hub-row');
+  const orderSelect = document.createElement('select');
+  orderSelect.id = 'handoff-fallback-order';
+  const presets = [
+    ['claude,codex,agy', 'Claude → Codex → Antigravity'],
+    ['codex,claude,agy', 'Codex → Claude → Antigravity'],
+    ['agy,claude,codex', 'Antigravity → Claude → Codex']
+  ];
+  for (const [val, label] of presets) orderSelect.append(new Option(label, val));
+  orderRow.append(el('span', '', '대체 에이전트 우선순위'), orderSelect);
+
+  const note = el('p', 'settings-hub-muted', '자동 전환이 꺼져 있어도 한도 도달 시 터미널 상단에 1클릭 전환 배너가 표시됩니다. 전환 후 기존 탭은 그대로 유지됩니다.');
+
+  function persist() {
+    window.hermitQuotaWatch?.savePrefs?.({
+      autoSwitch: autoInput.checked,
+      delaySec: Number(delaySelect.value) || 8,
+      fallbackOrder: orderSelect.value.split(',')
+    });
+    delaySelect.disabled = !autoInput.checked;
+  }
+  autoInput.onchange = persist;
+  delaySelect.onchange = persist;
+  orderSelect.onchange = persist;
+
+  function refresh() {
+    const p = window.hermitQuotaWatch?.getPrefs?.() ?? { autoSwitch: false, delaySec: 8, fallbackOrder: ['claude', 'codex', 'agy'] };
+    autoInput.checked = Boolean(p.autoSwitch);
+    delaySelect.value = [5, 8, 15].includes(p.delaySec) ? String(p.delaySec) : '8';
+    delaySelect.disabled = !autoInput.checked;
+    const key = (p.fallbackOrder ?? []).join(',');
+    orderSelect.value = presets.some(([v]) => v === key) ? key : 'claude,codex,agy';
+  }
+
+  body.append(autoWrap, delayRow, orderRow, note);
+  box.append(head, body);
+  refresh();
+  return { element: box, refresh };
 }
 
 function buildAgentsExtra() {

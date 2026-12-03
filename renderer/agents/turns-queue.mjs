@@ -194,11 +194,28 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     content.append(info, actions);
   }
 
+  function takeQueue(taskId) {
+    const list = getQueue(taskId);
+    if (!list.length) return [];
+    delete queues[taskId];
+    saveQueues();
+    return [...list];
+  }
+
+  function setQueue(taskId, items) {
+    const clean = (Array.isArray(items) ? items : []).map(x => String(x ?? '').trim()).filter(Boolean).slice(0, 20);
+    if (!taskId || !clean.length) return;
+    queues[taskId] = [...getQueue(taskId), ...clean].slice(0, 20);
+    saveQueues();
+  }
+
   window.hermitAgentTurns = {
     showTurnHistory,
     showQueueDialog,
     showCrossReviewDialog,
     getQueue,
+    takeQueue,
+    setQueue,
     enqueuePrompt,
     recordTurnCheckpoint
   };
