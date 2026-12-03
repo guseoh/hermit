@@ -173,12 +173,11 @@
       </div>
     </details>
     <form id="commit-box" hidden aria-label="커밋과 푸시">
-      <p id="git-workflow-step" class="commit-sync" aria-live="polite"></p>
       <div class="commit-head">
         <span id="commit-sync" class="commit-sync"></span>
-        <button type="button" id="stage-all" class="icon-button" title="변경을 모두 스테이지" aria-label="변경을 모두 스테이지" data-icon="plus-square"></button>
+        <button type="button" id="commit-compose-toggle" class="icon-button" aria-controls="commit-compose" aria-expanded="false" hidden></button>
       </div>
-      <div class="commit-field">
+      <div id="commit-compose" class="commit-field" hidden>
         <textarea id="commit-message" rows="3" maxlength="20000" spellcheck="false" placeholder="커밋 메시지 (Ctrl+Enter)" aria-label="커밋 메시지"></textarea>
         <button type="button" id="ai-commit-message" class="commit-ai" title="스테이지한 변경으로 에이전트가 커밋 메시지를 씁니다" aria-label="AI로 커밋 메시지 쓰기" data-icon="sparkles"></button>
       </div>
@@ -186,7 +185,7 @@
         <button type="button" id="commit-primary" class="commit-split-main"><span class="commit-primary-icon" aria-hidden="true"></span><span id="commit-primary-label">커밋</span></button>
         <button type="button" id="commit-more" class="commit-split-more" title="커밋·푸시·PR 동작" aria-label="커밋·푸시·PR 동작" aria-haspopup="menu" data-icon="chevron-down"></button>
       </div>
-      <div hidden><button type="submit" id="commit-button">커밋</button><button type="button" id="push-button">푸시</button><button type="button" id="pr-button">PR 만들기</button></div>
+      <div hidden><button type="button" id="stage-all">변경을 모두 스테이지</button><button type="submit" id="commit-button">커밋</button><button type="button" id="push-button">푸시</button><button type="button" id="pr-button">PR 만들기</button></div>
       <p id="commit-status" role="status"></p>
     </form>
     <div id="patch-review" hidden>

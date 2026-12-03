@@ -486,7 +486,6 @@ header, footer { display: flex; align-items: center; justify-content: space-betw
 #agent-usage[data-squeeze=tight] #sleep-button:not([data-active=true]) #sleep-label { display: none; }
 #agent-usage .usage-segment[data-severity=warn] .usage-pct { color: var(--warning); }
 #agent-usage .usage-segment[data-severity=critical] .usage-pct { color: var(--destructive); }
-#git-workflow-step { margin: 0 0 4px; }
 .usage-segment .agent-mark .workbench-icon { width: 15px; height: 15px; }
 .usage-segment meter { width: 56px; height: 6px; }
 .usage-bar-unit meter { width: 48px; height: 5px; }

@@ -2,6 +2,8 @@
 // workspace.js에서 옮겼다. 기존 전역 스크립트의 함수(byId, api, refreshGit, confirmAction 등)를 그대로 쓰고,
 // 바깥에서 부르는 함수만 window로 내보낸다. 상태(commitState)는 이 모듈 안에만 두고 읽기 함수로 알려 준다.
 const commitDrafts = new Map();
+// 커밋 메시지 칸을 펼친 저장소. 요청할 때만 펼치고, 접었다 열거나 작업을 바꿔도 초안(commitDrafts)은 남는다.
+const composeOpen = new Set();
 let commitState = null;
 let commitBusy = false;
 
@@ -15,9 +17,13 @@ function updateCommitButtons() {
   const staged = snapshot?.files.some(file => file.kind === 'staged');
   const unstaged = snapshot?.files.some(file => file.kind !== 'staged');
   const branch = snapshot?.branch && snapshot.branch !== '(detached)';
-  const step = !branch ? '브랜치 확인' : staged || unstaged ? (staged ? '2. 커밋' : '1. 변경 검토')
-    : !snapshot.upstream || snapshot.ahead ? '3. 푸시' : '4. PR';
-  byId('git-workflow-step').textContent = '현재 단계 · ' + step;
+  const open = !!commitState && composeOpen.has(commitState.cwd);
+  byId('commit-compose').hidden = !open;
+  const toggle = byId('commit-compose-toggle');
+  toggle.hidden = !open && !staged && !byId('commit-message').value.trim();
+  toggle.setAttribute('aria-expanded', String(open));
+  toggle.title = toggle.ariaLabel = open ? '커밋 메시지 접기' : '커밋 메시지 펼치기';
+  setPanelIcon(toggle, open ? 'chevron-down' : 'chevron-up');
   byId('stage-all').disabled = commitBusy || !unstaged;
   byId('ai-commit-message').disabled = commitBusy || !staged;
   byId('commit-button').disabled = commitBusy || !staged || !byId('commit-message').value.trim();
@@ -35,18 +41,42 @@ function updateCommitButtons() {
   byId('commit-more').disabled = commitBusy;
 }
 
+// 이 저장소에 연결된 PR(작업의 PR 확인 결과). 확인되지 않았으면 null.
+function linkedPullRequest() {
+  const task = window.actionTask?.();
+  if (!task || !commitState) return null;
+  const same = (a, b) => String(a ?? '').replace(/[\\/]+$/, '').toLowerCase() === String(b ?? '').replace(/[\\/]+$/, '').toLowerCase();
+  return same(task.cwd, commitState.cwd) ? window.runtime?.(task)?.pullRequest ?? null : null;
+}
+
+// 주 단추 하나: 스테이지 0이면 모두 스테이지 → 스테이지가 있으면 메시지 작성·커밋 → 게시·푸시 → PR 열기·만들기.
+// 앞 동작이 우선이면 뒤 동작은 ▾ 메뉴에서 연다.
 function commitPrimaryAction() {
   const snapshot = commitState?.snapshot;
-  const staged = snapshot?.files.some(file => file.kind === 'staged');
+  const stagedCount = snapshot?.files.filter(file => file.kind === 'staged').length ?? 0;
+  const unstagedCount = snapshot?.files.filter(file => file.kind !== 'staged').length ?? 0;
   const message = byId('commit-message').value.trim();
-  if (staged || !snapshot) return { kind: 'commit', label: '커밋', icon: 'check', disabled: byId('commit-button').disabled,
-    title: !staged ? '스테이지한 변경이 없습니다' : !message ? '커밋 메시지를 입력하세요' : '스테이지한 변경을 커밋 (Ctrl+Enter)' };
+  if (stagedCount && !composeOpen.has(commitState.cwd)) return { kind: 'compose', label: '스테이지 ' + stagedCount + ' · 커밋 메시지 작성', icon: 'chevron-up',
+    disabled: commitBusy, title: '커밋 메시지 칸을 펼칩니다' };
+  if (stagedCount || !snapshot) return { kind: 'commit', label: '커밋', icon: 'check', disabled: byId('commit-button').disabled,
+    title: !stagedCount ? '스테이지한 변경이 없습니다' : !message ? '커밋 메시지를 입력하세요' : '스테이지한 변경을 커밋 (Ctrl+Enter)' };
+  if (unstagedCount) return { kind: 'stage', label: '스테이지 0 · 모두 스테이지', icon: 'plus-square', disabled: byId('stage-all').disabled,
+    title: '변경 ' + unstagedCount + '개를 모두 스테이지합니다' };
   if (!byId('push-button').disabled) return snapshot.upstream
     ? { kind: 'push', label: '푸시 ' + snapshot.ahead, icon: 'arrow-up', disabled: false, title: snapshot.branch + ' → ' + snapshot.upstream }
     : { kind: 'push', label: '브랜치 게시', icon: 'upload', disabled: false, title: snapshot.branch + '을 원격에 올립니다' };
+  const pr = linkedPullRequest();
+  if (pr && !commitBusy) return { kind: 'pr-open', label: 'PR #' + pr.number + ' 열기', icon: 'pull-request', disabled: false, title: pr.title ?? '' };
   if (!byId('pr-button').disabled) return { kind: 'pr', label: 'PR 만들기', icon: 'pull-request', disabled: false, title: 'GitHub Pull Request 만들기' };
-  return { kind: 'commit', label: '커밋', icon: 'check', disabled: true,
-    title: snapshot.files.length ? '먼저 변경을 스테이지하세요' : '커밋할 변경이 없습니다' };
+  return { kind: 'commit', label: '커밋', icon: 'check', disabled: true, title: '커밋할 변경이 없습니다' };
+}
+
+function setCompose(open, focus = false) {
+  const cwd = commitState?.cwd;
+  if (!cwd) return;
+  if (open) composeOpen.add(cwd); else composeOpen.delete(cwd);
+  updateCommitButtons();
+  if (open && focus) byId('commit-message').focus();
 }
 
 // The commit menu (▾): every git action, each with its icon and whether it can run now.
@@ -58,16 +88,18 @@ document.body.append(commitMenu);
 function showCommitMenu(trigger) {
   const pushable = !byId('push-button').disabled;
   const entries = [
+    ['chevron-up', composeOpen.has(commitState?.cwd) ? '커밋 메시지 접기' : '커밋 메시지 작성', !commitState, () => setCompose(!composeOpen.has(commitState.cwd), true)],
     ['check', '커밋', byId('commit-button').disabled, () => commitNow()],
     ['upload', '커밋 후 푸시', byId('commit-button').disabled, () => commitNow(true)],
     null,
     ['arrow-up', commitState?.snapshot.upstream ? '푸시' : '브랜치 게시', !pushable, () => byId('push-button').click()],
+    linkedPullRequest() ? ['pull-request', 'PR #' + linkedPullRequest().number + ' 열기', false, () => openLinkedPullRequest()] : undefined,
     ['pull-request', 'PR 만들기', byId('pr-button').disabled, () => byId('pr-button').click()],
     null,
     ['plus-square', '변경을 모두 스테이지', byId('stage-all').disabled, () => byId('stage-all').click()],
-    ['sparkles', 'AI로 커밋 메시지 쓰기', byId('ai-commit-message').disabled, () => byId('ai-commit-message').click()]
+    ['sparkles', 'AI로 커밋 메시지 쓰기', byId('ai-commit-message').disabled, () => { setCompose(true); byId('ai-commit-message').click(); }]
   ];
-  commitMenu.replaceChildren(...entries.map(entry => {
+  commitMenu.replaceChildren(...entries.filter(entry => entry !== undefined).map(entry => {
     if (!entry) return document.createElement('hr');
     const [icon, label, disabled, run] = entry;
     const item = button('', () => { commitMenu.hidePopover(); run(); });
@@ -110,14 +142,14 @@ function renderCommitBox(cwd, snapshot) {
     span.append(mark, document.createTextNode(text));
     return span;
   };
+  // 브랜치 이름은 변경 머리줄과 상태바에 있으므로 여기서는 되풀이하지 않는다(분리된 HEAD만 경고).
   const detached = !snapshot.branch || snapshot.branch === '(detached)';
   const remote = detached ? piece('alert', 'detached', 'commit-sync-warn')
     : !snapshot.upstream ? piece('cloud-off', '원격 없음')
     : snapshot.ahead || snapshot.behind
       ? piece(snapshot.ahead ? 'arrow-up' : 'arrow-down', [snapshot.ahead ? '↑' + snapshot.ahead : '', snapshot.behind ? '↓' + snapshot.behind : ''].filter(Boolean).join(' '))
       : piece('cloud-check', '최신');
-  byId('commit-sync').replaceChildren(piece('branch', detached ? 'HEAD' : snapshot.branch, 'commit-sync-branch'), remote,
-    piece('check', '스테이지 ' + staged));
+  byId('commit-sync').replaceChildren(remote, piece('check', '스테이지 ' + staged));
   byId('commit-sync').title = (snapshot.upstream ? snapshot.branch + ' → ' + snapshot.upstream : snapshot.branch) + ' · ' + sync;
   updateCommitButtons();
 }
@@ -176,6 +208,7 @@ async function commitNow(thenPush = false) {
   await runGitAction(cwd, () => api.gitCommit(cwd, message), result => {
     committed = true;
     commitDrafts.delete(cwd);
+    composeOpen.delete(cwd);
     if (commitState?.cwd === cwd) byId('commit-message').value = '';
     setCommitStatus('커밋했습니다: ' + result.hash + ' ' + result.subject);
   }, '커밋');
@@ -189,8 +222,16 @@ byId('commit-primary').onclick = () => {
   const kind = byId('commit-primary').dataset.action;
   if (kind === 'push') byId('push-button').click();
   else if (kind === 'pr') byId('pr-button').click();
+  else if (kind === 'pr-open') openLinkedPullRequest();
+  else if (kind === 'stage') byId('stage-all').click();
+  else if (kind === 'compose') setCompose(true, true);
   else commitNow();
 };
+byId('commit-compose-toggle').onclick = () => setCompose(!composeOpen.has(commitState?.cwd), true);
+function openLinkedPullRequest() {
+  const pr = linkedPullRequest();
+  if (pr) api.githubOpen(pr.repository, pr.number).catch(report);
+}
 byId('commit-more').onclick = event => showCommitMenu(event.currentTarget);
 byId('push-button').onclick = async () => {
   const cwd = commitState?.cwd;
