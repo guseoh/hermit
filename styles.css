@@ -1306,7 +1306,6 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 .commit-sync { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; overflow: hidden; color: var(--muted-foreground); font-size: var(--text-2xs); white-space: nowrap; }
 .commit-sync > span { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
 .commit-sync .workbench-icon { width: 12px; height: 12px; }
-.commit-sync-branch { overflow: hidden; text-overflow: ellipsis; color: var(--foreground); font-weight: 500; }
 .commit-sync-warn { color: var(--warning-foreground); }
 #stage-all { width: 24px; min-width: 24px; height: 24px; min-height: 24px; padding: 0; }
 #stage-all .workbench-icon { width: 14px; height: 14px; }
