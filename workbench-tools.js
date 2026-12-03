@@ -865,6 +865,8 @@ function buildNoteTab(note) {
       tab.file ? ['경로 복사', async () => { await api.copy(tab.file); toast('노트 경로를 복사했습니다.', { timeout: 2000 }); }] : null,
       ['내용 복사', async () => { await api.copy(tab.text); toast('노트 내용을 복사했습니다.', { timeout: 2000 }); }],
       ['작업 터미널에 붙여넣기', () => window.ptyBridge.pasteToActiveTerminal(tab.text, { label: tab.name })],
+      ['채팅으로 보내기', () => window.hermitChat?.sendNote(tab)],
+      ['채팅 답을 여기에 붙이기', () => { if (tab.workArea) activateWorkAreaTab(tab); return window.hermitChat?.importToNote(tab); }],
       null,
       tab.file ? ['노트 삭제 (휴지통)', async () => {
         const ok = await confirmAction({

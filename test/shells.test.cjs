@@ -1,5 +1,7 @@
 // 추가 터미널 프로필(main/shells.cjs)과, prompt.ps1이 Windows PowerShell 5.1과 PowerShell 7 모두에서 같은 표시를 내는지.
 const { test } = require('node:test');
+// Hermit 터미널 안에서 테스트를 돌려도 바깥 실행 ID·훅 설정이 새어 들지 않게 한다.
+for (const name of Object.keys(process.env)) if (/^(HERMIT_|WORKBENCH_)/i.test(name)) delete process.env[name];
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -81,7 +83,7 @@ test('사용자 정의 프로필: 있는 절대 경로의 실행 파일만, 인�
 const windowsPowerShell = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 const pwsh = process.platform === 'win32' ? shells.pwshCandidates().find(file => shells.present(file)) : undefined;
 const promptCheck = '. $env:WORKBENCH_PROMPT; $null = prompt; ' +
-  "Add-History -ErrorAction SilentlyContinue -InputObject ([pscustomobject]@{ CommandLine = 'echo hi'; ExecutionStatus = 'Completed'; " +
+  "Add-History -ErrorAction Ignore -InputObject ([pscustomobject]@{ CommandLine = 'echo hi'; ExecutionStatus = 'Completed'; " +
   'StartExecutionTime = (Get-Date).AddMilliseconds(-250); EndExecutionTime = (Get-Date) }); ' +
   'if (-not $?) { $global:WorkbenchLastHistoryId = 0; $null = Get-Location }; ' +
   '$text = prompt; $last = (Get-History -Count 1).CommandLine; ' +

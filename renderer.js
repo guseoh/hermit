@@ -812,6 +812,7 @@ function showRecordMenu(pane, record, anchor) {
   const items = [
     ['출력 복사', async () => { await api.copy(record.output ?? ''); terminalMessage(pane, '명령 출력을 복사했습니다.'); }, !record.output],
     ['명령과 출력 복사', async () => { await api.copy(record.text); terminalMessage(pane, '명령과 출력을 복사했습니다.'); }, false],
+    ['채팅으로 보내기', () => window.hermitChat?.sendRecord(pane, record), !window.hermitChat],
     ['다시 실행', () => { api.input(pane.id, record.label + String.fromCharCode(13)).catch(report); pane.terminal.focus(); }, !canRerun(pane)],
     [record.selected ? '복사 대상에서 빼기' : '복사 대상으로 선택', () => {
       record.selected = !record.selected;

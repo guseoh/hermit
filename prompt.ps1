@@ -40,6 +40,13 @@ function global:prompt {
     # Capturing $? in a parameter default leaves it intact for the user's own prompt,
     # which may colour itself by the last command's success.
     param($WorkbenchSucceeded = $?)
+    # 호스트가 prompt를 찾을 때 아래 PreCommandLookupAction이 먼저 돌아 $?가 True로 바뀐다. 그 액션이 찾기 직전에 잡아 둔 값을 쓴다.
+    if ($null -ne $global:WorkbenchPromptSucceeded) {
+        $WorkbenchSucceeded = $global:WorkbenchPromptSucceeded
+        $global:WorkbenchPromptSucceeded = $null
+    }
+    # 중단 오류(-ErrorAction Stop·throw)는 $?로 드러나지 않을 때가 있다. 지난 프롬프트 뒤에 새 오류가 쌓였으면 실패로 본다.
+    if ($Error.Count -gt 0 -and -not [object]::ReferenceEquals($Error[0], $global:WorkbenchErrorMark)) { $WorkbenchSucceeded = $false }
     $rendered = & $global:WorkbenchOriginalPrompt
     $historyEntry = Get-History -Count 1
     $marker = "$([char]27)]777;workbench-prompt"
@@ -60,12 +67,14 @@ function global:prompt {
     $returnedMarker = ''
     if ($global:WorkbenchManualAgent) {
         $global:WorkbenchManualAgent = $null
-        Remove-Item Env:HERMIT_RUN_ID -ErrorAction SilentlyContinue
+        Remove-Item Env:HERMIT_RUN_ID -ErrorAction Ignore
         $ran = 0
         try { $ran = ($historyEntry.EndExecutionTime - $historyEntry.StartExecutionTime).TotalMilliseconds } catch {}
         $agentState = if (-not $WorkbenchSucceeded -and $ran -lt 2000) { 'missing' } else { "returned;$LASTEXITCODE" }
         $returnedMarker = "$([char]27)]777;workbench-agent;$agentState$([char]7)"
     }
+    # 사용자 프롬프트가 만든 오류까지 지난 것으로 표시한다.
+    $global:WorkbenchErrorMark = if ($Error.Count -gt 0) { $Error[0] } else { $null }
     $returnedMarker + $cwdMarker + $marker + [char]7 + ($rendered -join '')
 }
 
@@ -75,8 +84,11 @@ function global:prompt {
 # 다른 PreCommandLookupAction이 이미 있으면 이어서 부른다.
 $global:WorkbenchManualAgent = $null
 $global:WorkbenchPreviousLookup = $ExecutionContext.InvokeCommand.PreCommandLookupAction
+$global:WorkbenchPromptSucceeded = $null
 $ExecutionContext.InvokeCommand.PreCommandLookupAction = {
-    param($CommandName, $LookupArgs)
+    # $?는 이 액션이 실행되면 True로 바뀐다. 매개변수 기본값으로 실행 전 값을 잡아, prompt를 찾을 때 넘겨 준다.
+    param($CommandName, $LookupArgs, $WorkbenchLastSucceeded = $?)
+    if ($CommandName -eq 'prompt') { $global:WorkbenchPromptSucceeded = $WorkbenchLastSucceeded }
     if (-not $global:WorkbenchManualAgent -and $LookupArgs.CommandOrigin -eq 'Runspace') {
         $base = ''
         try { $base = [IO.Path]::GetFileNameWithoutExtension($CommandName).ToLowerInvariant() } catch {}
@@ -91,7 +103,7 @@ $ExecutionContext.InvokeCommand.PreCommandLookupAction = {
 
 
 if ($WorkbenchStartup) {
-    $launcher = if ($WorkbenchExecutable) { Get-Command -Name $WorkbenchExecutable -ErrorAction SilentlyContinue } else { Get-Command -Name $WorkbenchStartup -ErrorAction SilentlyContinue }
+    $launcher = if ($WorkbenchExecutable) { Get-Command -Name $WorkbenchExecutable -ErrorAction Ignore } else { Get-Command -Name $WorkbenchStartup -ErrorAction Ignore }
     if (!$launcher -and $WorkbenchStartup -eq 'agy' -and $env:LOCALAPPDATA) {
         $candidate = Join-Path $env:LOCALAPPDATA 'agy\bin\agy.exe'
         if (Test-Path -LiteralPath $candidate -PathType Leaf) { $launcher = Get-Command $candidate }
@@ -113,7 +125,7 @@ if ($WorkbenchStartup) {
             elseif ($WorkbenchStartup -eq 'claude') { & $launcher @agentArgs --resume $WorkbenchResumeId } else { & $launcher @agentArgs resume $WorkbenchResumeId }
         } else { & $launcher @agentArgs }
         $agentExit = $LASTEXITCODE
-        Remove-Item Env:HERMIT_RUN_ID -ErrorAction SilentlyContinue
+        Remove-Item Env:HERMIT_RUN_ID -ErrorAction Ignore
         Write-Host "$([char]27)]777;workbench-agent;returned;$agentExit$([char]7)" -NoNewline
     } else {
         Write-Host "$([char]27)]777;workbench-agent;missing$([char]7)" -NoNewline
@@ -128,8 +140,8 @@ if ($WorkbenchStartup) {
 $global:WorkbenchAgentCommands = @{}
 if ($env:WORKBENCH_HOOK_PIPE) {
     foreach ($name in 'claude', 'codex') {
-        if (Get-Command $name -CommandType Function, Alias -ErrorAction SilentlyContinue) { continue }
-        $target = Get-Command $name -CommandType Application, ExternalScript -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (Get-Command $name -CommandType Function, Alias -ErrorAction Ignore) { continue }
+        $target = Get-Command $name -CommandType Application, ExternalScript -ErrorAction Ignore | Select-Object -First 1
         if (-not $target) { continue }
         $global:WorkbenchAgentCommands[$name] = $target.Source
         Set-Item -Path "Function:global:$name" -Value {
@@ -140,3 +152,6 @@ if ($env:WORKBENCH_HOOK_PIPE) {
         }
     }
 }
+
+# 셸 통합을 읽는 동안 생긴 오류는 첫 명령의 실패로 세지 않는다.
+$global:WorkbenchErrorMark = if ($Error.Count -gt 0) { $Error[0] } else { $null }

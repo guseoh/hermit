@@ -20,6 +20,7 @@ const keybindingActions = [
   { id: 'tab.closeInTerminal', group: '탭·패널', label: '현재 탭 닫기 (터미널 안)', keys: 'Ctrl+Shift+W', when: 'always', run: () => closeCurrentWorkTab() },
   { id: 'tab.closeOthers', group: '탭·패널', label: '다른 탭 닫기', keys: '', when: 'always', run: () => { const area = workAreaFor(); return closeWorkAreaItems(orderedAreaTabs(area).filter(item => item !== area.current)); } },
   { id: 'tab.closeAll', group: '탭·패널', label: '이 패널의 탭 모두 닫기', keys: '', when: 'always', run: () => closeWorkAreaItems(orderedAreaTabs(workAreaFor())) },
+  { id: 'chat.send', group: '채팅', label: '채팅으로 보내기 (지금 터미널·노트·diff)', keys: 'Ctrl+Shift+M', when: 'always', run: () => window.hermitChat?.sendCurrent() },
   { id: 'tab.search', group: '탭·패널', label: '열린 탭 검색', keys: 'Ctrl+Shift+A', when: 'always', run: () => openPalette('tabs') },
   { id: 'tab.reopen', group: '탭·패널', label: '닫은 탭 다시 열기', keys: 'Ctrl+Shift+T', when: 'always', run: () => window.reopenLastClosedTab?.() },
   { id: 'panel.splitRight', group: '탭·패널', label: '오른쪽으로 분할', keys: 'Ctrl+Shift+D', when: 'always', run: () => splitArea(workAreaFor(), 'right') },

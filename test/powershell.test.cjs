@@ -1,6 +1,8 @@
 // PowerShell 스크립트 검사. Windows PowerShell 5.1은 BOM이 없는 UTF-8 파일의 한글을 잘못 읽으므로 BOM을 확인하고,
 // 5.1 파서로 구문 오류가 없는지 확인한다.
 const { test } = require('node:test');
+// Hermit 터미널 안에서 테스트를 돌려도 바깥 실행 ID·훅 설정이 새어 들지 않게 한다.
+for (const name of Object.keys(process.env)) if (/^(HERMIT_|WORKBENCH_)/i.test(name)) delete process.env[name];
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
