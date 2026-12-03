@@ -192,8 +192,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     });
   }
   async function importToTerminal() {
+    // 코드 블록 메뉴가 포커스를 가져가기 전에, 사용자가 있던 터미널을 붙일 곳으로 잡아 둔다.
+    const focused = [...panes.values()].find(pane => pane.section?.contains(document.activeElement) && pane.running);
     const code = await pickFromClipboard('터미널에 붙일 코드 블록');
-    if (code) await window.ptyBridge.pasteToActiveTerminal(code, { label: '채팅 답' });
+    if (code) await window.ptyBridge.pasteToActiveTerminal(code, { label: '채팅 답', ...(focused ? { pane: focused } : {}) });
   }
   async function importToNote(target) {
     const text = await pickFromClipboard('노트에 붙일 코드 블록');
@@ -236,8 +238,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   // 창으로 돌아왔을 때 클립보드에 새 채팅 주소가 있으면 지금 작업에 연결할지 묻는다(같은 주소는 한 번만).
   let offered = sessionStorage.getItem('hermit-chat-offered') ?? '';
   window.addEventListener('focus', async () => {
-    if (!settings.detectLinks) return;
-    const task = actionTask();
+    // 이 모듈은 workspace.js보다 먼저 실행되므로, 시작 중에 온 focus에서는 아직 작업 함수가 없을 수 있다.
+    if (!settings.detectLinks || typeof window.actionTask !== 'function') return;
+    const task = window.actionTask();
     if (!task) return;
     let text = '';
     try { text = String(await api.readClipboard() ?? '').trim(); } catch { return; }

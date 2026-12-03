@@ -106,7 +106,8 @@ export function formatHandoffPrompt({
   verification = null,
   gitSnapshot = null,
   recentTerminal = '',
-  queuedPrompts = []
+  queuedPrompts = [],
+  notes = []
 } = {}) {
   const fromLabel = PROVIDER_LABELS[fromProvider] ?? fromProvider ?? '이전 에이전트';
   const titlePart = taskName ? `"${taskName}" ` : '';
@@ -139,11 +140,68 @@ export function formatHandoffPrompt({
     editedFiles.length && !statusFiles.length && `## 이전 에이전트가 수정한 파일\n${editedFiles.map(f => '- ' + f).join('\n')}`,
     verification && `## 기록된 검증\n${verification.profile ?? ''} ${verification.result ?? ''}`.trim(),
     planner && `## 작업 메모(플래너)\n${String(planner).slice(0, 2500)}`,
+    ...(Array.isArray(notes) ? notes : []).filter(note => note?.text?.trim()).slice(0, 5)
+      .map(note => `## 노트 · ${note.name}\n${String(note.text).trim().slice(0, 3000)}`),
     Array.isArray(queuedPrompts) && queuedPrompts.length && `## 대기 중이던 후속 요청\n${queuedPrompts.map((q, i) => `${i + 1}. ${q}`).join('\n')}`,
     trimmedRecent && `## 이전 에이전트 터미널 최근 출력\n${trimmedRecent}`
   ];
 
   return sections.filter(Boolean).join('\n\n');
+}
+
+// 이어받기 화면에서 고를 맥락 항목(계획 07.5). 없는 항목은 이유와 함께 끈다.
+export const handoffItemDefs = [
+  ['goal', '원래 요청'], ['session', '진행 요약'], ['planner', '작업 메모'], ['notes', '노트'],
+  ['verification', '최근 검증'], ['git', 'Git 변경 요약'], ['terminal', '최근 출력'], ['queue', '대기열']
+];
+
+export function handoffItems(inputs = {}) {
+  const context = inputs.context ?? null;
+  const users = (context?.recentUserMessages ?? []).filter(Boolean);
+  const files = inputs.gitSnapshot?.files?.length ?? context?.git?.statusFiles?.length ?? 0;
+  const commits = context?.git?.commits?.length ?? 0;
+  const notes = (inputs.notes ?? []).filter(note => note?.text?.trim());
+  const queue = inputs.queuedPrompts?.length ?? 0;
+  const reasons = {
+    goal: (inputs.comparePrompt || context?.initialGoal || '').trim() ? '' : '세션 기록에서 원래 요청을 찾지 못했습니다',
+    session: users.length || (context?.lastAssistantSummary ?? '').trim() ? '' : !context || context.source === 'none' ? '세션 기록을 찾지 못했습니다' : '진행 요약이 없습니다',
+    planner: String(inputs.planner ?? '').trim() ? '' : '작업 메모가 없습니다',
+    notes: notes.length ? '' : inputs.notesError || '연결한 노트가 없습니다',
+    verification: inputs.verification ? '' : '검증 기록이 없습니다',
+    git: files || commits ? '' : inputs.gitSnapshot?.root || context?.git?.branch ? '변경·커밋이 없습니다' : 'Git 저장소가 아니거나 읽지 못했습니다',
+    terminal: String(inputs.recentTerminal ?? '').trim() ? '' : '열린 터미널의 출력이 없습니다',
+    queue: queue ? '' : '대기 중인 요청이 없습니다'
+  };
+  const details = {
+    session: users.length ? '지시 ' + users.length + '개' : '',
+    notes: notes.length + '개',
+    verification: inputs.verification ? [inputs.verification.profile, inputs.verification.result].filter(Boolean).join(' · ') : '',
+    git: [files ? '파일 ' + files + '개' : '', commits ? '커밋 ' + commits + '개' : ''].filter(Boolean).join(' · '),
+    queue: queue + '건'
+  };
+  return handoffItemDefs.map(([id, label]) => ({ id, label, available: !reasons[id], reason: reasons[id], detail: reasons[id] ? '' : details[id] ?? '' }));
+}
+
+// 고르지 않은 항목을 비운 입력. 브랜치 이름은 기본 정보로 남긴다.
+export function selectHandoffInputs(inputs = {}, selected = new Set(handoffItemDefs.map(([id]) => id))) {
+  const on = id => selected.has(id);
+  const context = inputs.context ? { ...inputs.context } : null;
+  if (context) {
+    if (!on('goal')) context.initialGoal = '';
+    if (!on('session')) Object.assign(context, { recentUserMessages: [], lastAssistantSummary: '', editedFiles: [] });
+    if (!on('git') && context.git) context.git = { branch: context.git.branch };
+  }
+  return {
+    ...inputs,
+    context,
+    comparePrompt: on('goal') ? inputs.comparePrompt ?? '' : '',
+    planner: on('planner') ? inputs.planner ?? '' : '',
+    notes: on('notes') ? inputs.notes ?? [] : [],
+    verification: on('verification') ? inputs.verification ?? null : null,
+    gitSnapshot: on('git') ? inputs.gitSnapshot ?? null : (inputs.gitSnapshot?.branch ? { branch: inputs.gitSnapshot.branch } : null),
+    recentTerminal: on('terminal') ? inputs.recentTerminal ?? '' : '',
+    queuedPrompts: on('queue') ? inputs.queuedPrompts ?? [] : []
+  };
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
@@ -369,6 +427,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     detectQuotaLimit,
     pickFallbackProvider,
     formatHandoffPrompt,
+    handoffItems,
+    selectHandoffInputs,
     triggerForTest: triggerQuotaHit
   };
 }

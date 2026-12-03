@@ -247,3 +247,32 @@ test('orchestrator: 승인 게이트, 자동 진행, 실패·한도 폴백 상�
   assert.equal(run.status, 'completed');
 });
 
+
+test('이어받기 맥락 고르기: 없는 항목은 이유와 함께 끄고, 고르지 않은 항목은 내용에서 빠진다', async () => {
+  const { handoffItems, selectHandoffInputs, formatHandoffPrompt } = await loadQuotaWatch();
+  const inputs = {
+    taskName: '세션 정리', fromProvider: 'claude', cwd: 'C:/csforge',
+    context: { source: 'claude-jsonl', initialGoal: '세션 만료 처리', recentUserMessages: ['테스트도 고쳐 줘'], lastAssistantSummary: '절반 완료', editedFiles: [],
+      git: { branch: 'fix/session', commits: ['abc 세션'], statusFiles: [] } },
+    gitSnapshot: { root: 'C:/csforge', branch: 'fix/session', files: [{ name: 'src/session.js' }] },
+    verification: { profile: 'npm test', result: '실패' },
+    notes: [{ name: '설계 메모', text: '토큰 갱신은 서버에서' }],
+    recentTerminal: '', queuedPrompts: [], planner: ''
+  };
+  const items = Object.fromEntries(handoffItems(inputs).map(item => [item.id, item]));
+  assert.equal(items.goal.available, true);
+  assert.equal(items.notes.detail, '1개');
+  assert.equal(items.git.detail, '파일 1개 · 커밋 1개');
+  assert.deepEqual([items.terminal.available, items.terminal.reason], [false, '열린 터미널의 출력이 없습니다']);
+  assert.deepEqual([items.queue.available, items.planner.available], [false, false]);
+  assert.equal(handoffItems({ notes: [], notesError: '연결한 노트를 읽지 못했습니다' }).find(item => item.id === 'notes').reason, '연결한 노트를 읽지 못했습니다');
+
+  const all = formatHandoffPrompt(selectHandoffInputs(inputs));
+  assert.match(all, /## 노트 · 설계 메모\n토큰 갱신은 서버에서/);
+  assert.match(all, /## 현재 미커밋 변경 파일\n- src\/session\.js/);
+  const some = formatHandoffPrompt(selectHandoffInputs(inputs, new Set(['goal', 'verification'])));
+  assert.match(some, /## 초기 목표\n세션 만료 처리/);
+  assert.match(some, /## 기록된 검증\nnpm test 실패/);
+  assert.match(some, /브랜치: fix\/session/, '브랜치는 기본 정보로 남는다');
+  assert.doesNotMatch(some, /설계 메모|src\/session\.js|최근 커밋|테스트도 고쳐 줘|절반 완료/);
+});

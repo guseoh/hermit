@@ -423,6 +423,8 @@
     <h2 id="handoff-title">작업 이어받기</h2>
     <p id="handoff-context"></p>
     <label class="handoff-target-row"><span>대상 에이전트</span><select id="handoff-provider" aria-label="이어받을 에이전트"></select></label>
+    <fieldset id="handoff-items" class="handoff-items" hidden><legend>옮길 맥락</legend></fieldset>
+    <button type="button" id="handoff-rebuild" class="ghost handoff-rebuild" hidden>고른 항목으로 다시 만들기</button>
     <textarea id="handoff-text" rows="14" aria-label="대상 에이전트에 전달할 내용" required></textarea>
     <label id="handoff-queue-wrap" class="handoff-queue-option" hidden><input type="checkbox" id="handoff-migrate-queue" checked><span id="handoff-queue-label"></span></label>
     <small class="dialog-hint">새 터미널에서 대상 에이전트가 준비되면 이 내용을 첫 요청으로 붙여 넣습니다. 기존 탭은 그대로 유지됩니다.</small>
