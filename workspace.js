@@ -172,7 +172,8 @@ function taskState(state) {
   if (state.tuiState === 'waiting') return 'waiting';
   if (state.tuiState === 'working') return 'working';
   if (state.tuiState === 'done') return 'done';
-  // agy 훅(agy-error·agy-quota)이 알린 실패. 프로세스가 끝나지 않아도 실패로 보인다.
+  // 훅이 알린 실패(agent-hooks.cjs의 agy-error·agy-quota). 기본 agy 훅 묶음에는 아직 등록되지 않았지만,
+  // 이 이벤트가 오면 프로세스가 끝나지 않아도 실패로 보인다.
   if (state.tuiState === 'failed') return 'failed';
   if (state.pane?.exited && state.pane.exitCode) return 'failed';
   return 'idle';
