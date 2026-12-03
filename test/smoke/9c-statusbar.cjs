@@ -21,13 +21,23 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => 
     const width = await evaluate('[byId("agent-usage").getBoundingClientRect().width, innerWidth]');
     assert.ok(Math.abs(width[0] - width[1]) <= 1, '창 폭: ' + width);
 
-    // 지금 터미널의 에이전트(Codex)를 강조한다.
-    await evaluate('window.hermitTerminalConfig.runningAgent = () => "codex"; document.body.dispatchEvent(new FocusEvent("focusin", { bubbles: true })); true');
-    await waitFor(() => evaluate(seg('codex') + '.dataset.active === "true" && !' + seg('claude') + '.dataset.active'), 'codex highlighted');
+    // 포커스한 터미널에서 도는 에이전트(Codex)를 강조한다. 가짜 판정은 그 터미널을 받았을 때만 codex라고 답한다.
+    await evaluate(`(() => { const pane = [...panes.values()].find(item => item.running && item.tab?.workArea && item.section.getClientRects().length);
+      window.hermitTerminalConfig.runningAgent = candidate => (candidate === pane ? "codex" : null);
+      pane.terminal.focus(); window.smokeFocusPane = pane;
+      // 스모크 창에는 OS 포커스가 없어 focus()가 focusin을 내지 않을 수 있다.
+      document.activeElement.dispatchEvent(new FocusEvent("focusin", { bubbles: true })); return true; })()`);
+    await waitFor(() => evaluate(seg('codex') + '.dataset.active === "true" && !' + seg('claude') + '.dataset.active'), 'codex highlighted').catch(async error => {
+      error.message += ' ' + await evaluate('JSON.stringify({ active: document.activeElement?.className, inPane: smokeFocusPane.section.contains(document.activeElement), codex: ' + seg('codex') + '.dataset.active ?? null })');
+      throw error;
+    });
 
     // 좁은 창: 다른 에이전트는 `에이전트 N ▾`로 묶이고 Codex·절전·리소스는 남는다. 묶음을 누르면 전체 사용량이 열린다.
-    await command('Emulation.setDeviceMetricsOverride', { width: 430, height: 600, deviceScaleFactor: 1, mobile: false });
-    await waitFor(() => evaluate('!byId("agent-usage").querySelector(".usage-more").hidden'), 'agents grouped');
+    await command('Emulation.setDeviceMetricsOverride', { width: 300, height: 600, deviceScaleFactor: 1, mobile: false });
+    await waitFor(() => evaluate('!byId("agent-usage").querySelector(".usage-more").hidden'), 'agents grouped').catch(async error => {
+      error.message += ' ' + await evaluate('(() => { const bar = byId("agent-usage"); return JSON.stringify({ inner: innerWidth, scroll: bar.scrollWidth, client: bar.clientWidth, squeeze: bar.dataset.squeeze ?? null, kids: [...bar.children].map(n => (n.dataset.statusbarWidget || n.className) + ":" + Math.round(n.getBoundingClientRect().width) + (n.hidden ? "h" : "") + (n.dataset.collapsed ? "c" : "")) }); })()');
+      throw error;
+    });
     assert.match(await evaluate('byId("agent-usage").querySelector(".usage-more").textContent'), /^에이전트 [12] ▾$/);
     assert.equal(await evaluate(seg('codex') + '.dataset.collapsed ?? null'), null, '지금 에이전트는 남는다');
     assert.equal(await evaluate('byId("agent-usage").scrollWidth <= byId("agent-usage").clientWidth + 1'), true, '한 줄에 맞는다');

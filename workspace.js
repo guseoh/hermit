@@ -2108,6 +2108,7 @@ function resetGit() {
   gitReviewCwd = reviewCwd();
   gitEpoch++;
   chosenPatch = undefined;
+  openedChange = undefined;
   lastSnapshot = undefined;
   byId('patch-review').hidden = true;
   byId('changes-list').replaceChildren();

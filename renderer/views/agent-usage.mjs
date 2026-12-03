@@ -155,7 +155,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   // 지금 터미널(또는 고른 작업)의 에이전트. 상태바에서 이 에이전트만 밝게 보이고, 좁을 때 마지막까지 남는다.
   function activeAgent() {
-    const pane = window.currentPane?.();
+    // currentPane·panes는 renderer.js의 최상위 const라 window 속성이 아니다(모듈에서 이름으로 읽는다).
+    // 포커스가 있는 터미널(스크래치 포함)을 먼저, 없으면 지금 탭의 터미널.
+    const all = typeof panes !== 'undefined' ? [...panes.values()] : [];
+    const pane = all.find(item => item.section?.contains(document.activeElement))
+      ?? (typeof currentPane === 'function' ? currentPane() : null);
     const running = window.hermitTerminalConfig?.runningAgent(pane);
     if (PROVIDERS.includes(running)) return running;
     const provider = window.actionTask?.()?.provider;
