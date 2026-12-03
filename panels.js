@@ -288,6 +288,7 @@ function tabState(tab) {
   if (pane.hookState === 'waiting') return 'waiting';
   if (pane.hookState === 'failed') return 'failed';
   if (pane.exited && pane.exitCode) return 'failed';
+  if (pane.runId && liveRuns.get(pane.runId)?.status === 'running') return 'running';
   return 'idle';
 }
 

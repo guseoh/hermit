@@ -27,6 +27,8 @@ const removedProjectsKey = 'agent-removed-projects';
 let removedProjects;
 try { removedProjects = new Set(JSON.parse(localStorage.getItem(removedProjectsKey) ?? '[]')); }
 catch { removedProjects = new Set(); }
+// 지금 도는 실행(main 실행 기록의 run-update). 왼쪽 목록·작업 상태가 함께 읽는다. 끝난 실행은 뺀다.
+const liveRuns = new Map();
 const projectKey = folder => folder.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
 const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -129,8 +131,25 @@ function markTaskSeen(task) {
   state.unreadDone = false;
   clearTimeout(state.seenTimer);
   state.seenTimer = 0;
-  if (state.pane?.runId) api.runSeen(state.pane.runId).catch(() => {});
+  if (state.pane?.runId) seeRun(state.pane.runId);
   updateTaskStatus(task);
+}
+
+// 실행의 결과를 봤다: main 기록과 왼쪽 목록의 복사본을 함께 바꾼다.
+function seeRun(runId) {
+  const run = liveRuns.get(runId);
+  api.runSeen(runId).catch(() => {});
+  if (run?.unseen) { run.unseen = false; scheduleSidebarRuns(); }
+}
+let sidebarRunsTimer = 0;
+function scheduleSidebarRuns() {
+  if (sidebarRunsTimer) return;
+  sidebarRunsTimer = setTimeout(() => { sidebarRunsTimer = 0; tasksSidebar(); }, 150);
+}
+function trackRun(run) {
+  if (run.status === 'ended' || !run.paneId || !panes.has(run.paneId)) liveRuns.delete(run.id);
+  else liveRuns.set(run.id, run);
+  scheduleSidebarRuns();
 }
 
 function scheduleMarkTaskSeen(task) {
@@ -155,6 +174,9 @@ function updateTaskStatus(task) {
     badge.hidden = !label;
     badge.dataset.attention = String(kind === 'waiting');
     badge.dataset.state = kind;
+    // 상태 줄은 브랜치·PR이 없어도 상태 글자가 생기면 보인다(목록을 다시 그리지 않아도).
+    const meta = badge.parentElement;
+    if (meta) meta.hidden = !label && !meta.querySelector('.task-tab-where, .task-pr-badge');
   }
   const tab = sessionTabs.get(task.id);
   if (tab?.workArea) renderWorkArea(tab.workArea);
@@ -177,9 +199,11 @@ function taskState(state) {
   // 이 이벤트가 오면 프로세스가 끝나지 않아도 실패로 보인다.
   if (state.tuiState === 'failed') return 'failed';
   if (state.pane?.exited && state.pane.exitCode) return 'failed';
+  // 턴 신호가 없는 CLI(훅 없는 agy·사용자 정의 CLI)는 실행 중으로만 보인다.
+  if (state.pane?.runId && liveRuns.get(state.pane.runId)?.status === 'running') return 'running';
   return 'idle';
 }
-const stateTitles = { working: '작업 중', waiting: '입력 대기', done: '완료', failed: '실패', idle: '' };
+const stateTitles = { working: '작업 중', waiting: '입력 대기', done: '완료', failed: '실패', running: 'CLI 실행 중', idle: '' };
 
 // Orca's state indicators in a fixed 12px box: a spinner while working, a question mark when the agent
 // needs you, and a 6px dot for done/failed. CSS draws the spinner and dots; only "waiting" needs an icon.
@@ -226,28 +250,110 @@ function taskStatus(state) {
   if (hook) return hook;
   if (state.prFeedback) return 'PR 피드백';
   if (state.pane?.exited) return '종료됨';
+  if (state.pane?.runId && liveRuns.get(state.pane.runId)?.status === 'running') return 'CLI 실행 중';
   return '';
 }
 
 const expandedDormantProjects = new Set();
+let attentionExpanded = false;
+
+// 실행 행 상태 기호: 턴 신호가 없는 CLI는 'running'(● CLI 실행 중), 상태 미확인은 표시하지 않는다.
+function runGlyphState(run) {
+  return ['working', 'waiting', 'done', 'failed', 'running'].includes(run.status) ? run.status : 'idle';
+}
+const runStatusText = { working: '작업 중', waiting: '입력 대기', done: '완료', failed: '실패', running: 'CLI 실행 중', unknown: '상태 미확인' };
+
+// 실행이 속한 프로젝트: 작업이면 그 작업의 프로젝트, 아니면 실행 폴더를 품는 가장 깊은 프로젝트 폴더(없으면 실행 폴더 자체).
+function taskProjectFolder(task) {
+  return task.worktree?.root ?? task.handoffRoot ?? task.cwd;
+}
+function runProjectFolder(run, folders) {
+  const cwd = run.cwd ?? panes.get(run.paneId)?.cwd ?? '';
+  const key = projectKey(cwd);
+  let best = null;
+  for (const folder of folders) {
+    const candidate = projectKey(folder);
+    if ((key === candidate || key.startsWith(candidate + '\\')) && (!best || candidate.length > projectKey(best).length)) best = folder;
+  }
+  return best ?? cwd;
+}
+function runTask(run) {
+  return panes.get(run.paneId)?.tab.task ?? null;
+}
+function runName(run) {
+  return runTask(run)?.name ?? run.label ?? '셸';
+}
+
+// 실행의 터미널로 간다(작업 영역 탭이든 스크래치든). 결과를 본 것으로 표시한다.
+function goToRun(run) {
+  const pane = panes.get(run.paneId);
+  if (!pane) { toast('이 실행의 터미널이 이미 닫혔습니다.', { kind: 'warn' }); return; }
+  if (pane.tab.workArea) activateWorkAreaTab(pane.tab);
+  else { setDrawer(true); selectTab(pane.tab, true); }
+  selectPane(pane, true);
+  const task = pane.tab.task;
+  if (task) markTaskSeen(task);
+  seeRun(run.id);
+}
 
 function tasksSidebar() {
   const list = byId('task-list');
+  // 다시 그려도 키보드로 보던 행에 포커스를 남긴다(작업 행은 작업 ID, 실행 행은 실행 ID).
+  const focusedRow = document.activeElement?.closest?.('#task-list [data-task-row], #task-list [data-run-row]');
+  const focusKey = focusedRow ? (focusedRow.dataset.taskRow ? 'task:' + focusedRow.dataset.taskRow : 'run:' + focusedRow.dataset.runRow) : null;
   list.replaceChildren();
   taskStatusLabels.clear();
-  const projects = new Map([...projectFolders].map(folder => [projectKey(folder), { folder, entries: [] }]));
+  const projects = new Map([...projectFolders].map(folder => [projectKey(folder), { folder, entries: [], runs: [] }]));
   const query = byId('project-search').value.trim().toLowerCase();
   for (const task of tasks) {
-    const folder = task.worktree?.root ?? task.handoffRoot ?? task.cwd;
+    const folder = taskProjectFolder(task);
     const key = projectKey(folder);
-    if (!projects.has(key)) projects.set(key, { folder, entries: [] });
+    if (!projects.has(key)) projects.set(key, { folder, entries: [], runs: [] });
     projects.get(key).entries.push(task);
   }
+  // 지금 도는 실행(작업이든 셸이든). 작업의 실행은 그 작업 행이 보여 주고, 셸 실행은 실행 행으로 보인다.
+  const live = [...liveRuns.values()].filter(run => panes.has(run.paneId));
+  const knownFolders = [...projects.values()].map(project => project.folder);
+  for (const run of live) {
+    const task = runTask(run);
+    const folder = task ? taskProjectFolder(task) : runProjectFolder(run, knownFolders);
+    const key = projectKey(folder);
+    if (!projects.has(key)) projects.set(key, { folder, entries: [], runs: [] });
+    projects.get(key).runs.push(run);
+  }
+  const projectNameOf = folder => folder.split(/[\\/]/).filter(Boolean).at(-1) ?? folder;
+
+  // 확인 필요: 입력 대기 → 실패 → 확인하지 않은 완료, 같은 묶음은 최근 신호 순. 최대 5행.
+  const rank = { waiting: 0, failed: 1, done: 2 };
+  const attention = live.filter(run => run.status === 'waiting' || ((run.status === 'failed' || run.status === 'done') && run.unseen))
+    .sort((a, b) => rank[a.status] - rank[b.status] || (b.lastEventAt ?? 0) - (a.lastEventAt ?? 0));
+  if (attention.length) {
+    const section = document.createElement('section');
+    section.className = 'group attention-group';
+    section.setAttribute('aria-label', '확인 필요');
+    const heading = document.createElement('div');
+    heading.className = 'attention-heading';
+    heading.textContent = '확인 필요 ' + attention.length;
+    section.append(heading);
+    const visible = attentionExpanded ? attention : attention.slice(0, 5);
+    for (const run of visible) {
+      const folder = runTask(run) ? taskProjectFolder(runTask(run)) : runProjectFolder(run, knownFolders);
+      section.append(buildRunRow(run, projectNameOf(folder)));
+    }
+    if (attention.length > visible.length) {
+      const more = button(attention.length - visible.length + '개 더', () => { attentionExpanded = true; tasksSidebar(); });
+      more.className = 'dormant-more-link';
+      section.append(more);
+    }
+    list.append(section);
+  }
+
   let shown = 0;
-  for (const [key, { folder, entries }] of projects) {
+  for (const [key, { folder, entries, runs }] of projects) {
     if (removedProjects.has(key)) continue;
-    const matching = entries.filter(task => (folder + ' ' + task.name + ' ' + agentName(task) + ' ' + (task.worktree?.branch ?? '')).toLowerCase().includes(query));
-    if (!matching.length && !folder.toLowerCase().includes(query)) continue;
+    const matching = entries.filter(task => (folder + ' ' + task.name + ' ' + agentName(task) + ' ' + (task.worktree?.branch ?? '') + ' ' + (runtime(task).pullRequest?.number ?? '')).toLowerCase().includes(query));
+    const shellRuns = runs.filter(run => !runTask(run) && (folder + ' ' + runName(run) + ' ' + run.agent + ' ' + (run.cwd ?? '')).toLowerCase().includes(query));
+    if (!matching.length && !shellRuns.length && !folder.toLowerCase().includes(query)) continue;
     shown++;
     const group = document.createElement('section');
     group.className = 'group project-group';
@@ -257,7 +363,7 @@ function tasksSidebar() {
     const folded = !query && foldedProjects.has(key);
     const projectName = document.createElement('span');
     projectName.className = 'project-name';
-    projectName.textContent = folder.split(/[\\/]/).filter(Boolean).at(-1) ?? folder;
+    projectName.textContent = projectNameOf(folder);
     // 접기·펼치기는 목록을 다시 그리지 않고 이 묶음의 data-folded만 바꾼다(포커스·스크롤 유지).
     const name = button('', () => {
       if (foldedProjects.has(key)) foldedProjects.delete(key);
@@ -275,6 +381,15 @@ function tasksSidebar() {
     tile.textContent = [...projectName.textContent][0]?.toUpperCase() ?? '?';
     tile.ariaHidden = 'true';
     name.append(chevron, tile, projectName);
+    // 접혀 있어도 읽히게 머리줄에 실행 수와 입력 대기 수를 붙인다.
+    if (runs.length) {
+      const waiting = runs.filter(run => run.status === 'waiting').length;
+      const count = document.createElement('span');
+      count.className = 'project-run-count';
+      count.dataset.waiting = String(waiting > 0);
+      count.textContent = '실행 ' + runs.length + (waiting ? ' · 대기 ' + waiting : '');
+      name.append(count);
+    }
     name.title = folder;
     name.setAttribute('aria-expanded', String(!folded));
     const shell = button('', () => newShellTab(folder).catch(report));
@@ -290,7 +405,11 @@ function tasksSidebar() {
     header.oncontextmenu = event => { event.preventDefault(); showProjectMenu(key, folder, projectName.textContent, event.clientX, event.clientY); };
     group.append(header);
 
+    // 실행 중인 행(작업이든 셸이든)을 먼저, 그 아래 실행이 없는 열린 작업.
+    const running = new Set(runs.map(runTask).filter(Boolean));
     const openList = matching.filter(t => !closedTasks.has(t.id));
+    const openRunning = openList.filter(task => running.has(task));
+    const openIdle = openList.filter(task => !running.has(task));
     const dormantList = matching
       .filter(t => closedTasks.has(t.id))
       .sort((a, b) => (b.closedAt ?? b.activeAt ?? b.createdAt ?? 0) - (a.closedAt ?? a.activeAt ?? a.createdAt ?? 0));
@@ -310,6 +429,7 @@ function tasksSidebar() {
       const age = document.createElement('span');
       age.className = 'task-tab-age';
       age.textContent = timeAgo(dormant ? (task.closedAt ?? task.activeAt ?? task.createdAt) : (task.activeAt ?? task.createdAt));
+      age.title = dormant ? '닫은 시각' : '마지막 활동';
       const top = document.createElement('span');
       top.className = 'task-tab-line';
       top.append(agentMark(task.provider), title);
@@ -317,12 +437,11 @@ function tasksSidebar() {
       top.append(age);
       item.append(top);
 
-      // §4.2 + G3: worktree 브랜치·PR/CI·상태가 있을 때만 메타 줄을 그린다('기본 체크아웃' 제거).
+      // §4.2 + G3: worktree 브랜치·PR/CI·상태 줄. 열린 작업은 상태 글자가 나중에 생길 수 있어 늘 만들고, 비었으면 숨긴다.
       const pr = state.pullRequest;
       const badge = document.createElement('span');
       badge.className = 'task-tab-status';
-      const hasMeta = !!(task.worktree || pr || (!dormant && taskStatus(state)));
-      if (hasMeta) {
+      if (task.worktree || pr || !dormant) {
         const meta = document.createElement('span');
         meta.className = 'task-tab-meta';
         if (task.worktree) {
@@ -345,6 +464,7 @@ function tasksSidebar() {
           meta.append(prEl);
         }
         if (!dormant) meta.append(badge);
+        meta.hidden = !task.worktree && !pr && !(!dormant && taskStatus(state));
         item.append(meta);
       }
       taskStatusLabels.set(task.id, badge);
@@ -386,17 +506,26 @@ function tasksSidebar() {
       return row;
     };
 
-    for (const task of openList) group.append(buildRow(task, false));
-    const showAllDormant = !!query || expandedDormantProjects.has(key);
-    const visibleDormant = showAllDormant ? dormantList : dormantList.slice(0, 3);
-    for (const task of visibleDormant) group.append(buildRow(task, true));
-    if (!showAllDormant && dormantList.length > 3) {
-      const moreLink = button(`이전 작업 ${dormantList.length - 3}개`, () => {
-        expandedDormantProjects.add(key);
-        tasksSidebar();
+    for (const task of openRunning) group.append(buildRow(task, false));
+    for (const run of shellRuns) group.append(buildRunRow(run));
+    for (const task of openIdle) group.append(buildRow(task, false));
+    // 닫은 작업은 '닫은 작업 N'으로 접어 둔다(검색 중에는 펼친다).
+    if (dormantList.length) {
+      const expanded = !!query || expandedDormantProjects.has(key);
+      const toggle = button('닫은 작업 ' + dormantList.length, () => {
+        if (expandedDormantProjects.has(key)) expandedDormantProjects.delete(key);
+        else expandedDormantProjects.add(key);
+        const open = expandedDormantProjects.has(key);
+        dormantBox.hidden = !open;
+        toggle.setAttribute('aria-expanded', String(open));
       });
-      moreLink.className = 'dormant-more-link';
-      group.append(moreLink);
+      toggle.className = 'dormant-more-link dormant-toggle';
+      toggle.setAttribute('aria-expanded', String(expanded));
+      const dormantBox = document.createElement('div');
+      dormantBox.className = 'dormant-list';
+      dormantBox.hidden = !expanded;
+      for (const task of dormantList) dormantBox.append(buildRow(task, true));
+      group.append(toggle, dormantBox);
     }
     list.append(group);
   }
@@ -406,8 +535,63 @@ function tasksSidebar() {
     empty.textContent = '“' + query + '”와 맞는 프로젝트·작업이 없습니다.';
     list.append(empty);
   }
+  if (focusKey) {
+    const [kind, id] = [focusKey.slice(0, focusKey.indexOf(':')), focusKey.slice(focusKey.indexOf(':') + 1)];
+    list.querySelector('[data-' + kind + '-row="' + CSS.escape(id) + '"] button')?.focus({ preventScroll: true });
+  }
   // P1: MutationObserver 대신 tasksSidebar 끝에서 1회만 장식한다.
   window.decorateTaskList?.();
+}
+
+// 실행 행: 상태 · 이름(작업명, 없으면 '셸') · 에이전트 · 경과 시간 / 폴더 · 상태. project가 있으면(확인 필요) 프로젝트 이름을 붙인다.
+function buildRunRow(run, project) {
+  const kind = runGlyphState(run);
+  const task = runTask(run);
+  const item = button('', () => goToRun(run));
+  item.className = 'tab task-tab run-tab';
+  const since = run.turnStartedAt ?? run.startedAt;
+  const elapsed = run.status === 'done' || run.status === 'failed' ? run.lastEventAt : since;
+  item.title = runName(run) + ' · ' + launcherName(run.agent === 'custom' ? 'shell' : run.agent) + '\n' + (run.cwd ?? '') +
+    '\n' + (run.turnStartedAt ? '이번 턴 시작 ' : run.status === 'done' || run.status === 'failed' ? '마지막 신호 ' : '실행 시작 ') + new Date(elapsed).toLocaleTimeString('ko-KR');
+  const title = document.createElement('span');
+  title.className = 'task-tab-name';
+  title.textContent = runName(run);
+  const age = document.createElement('span');
+  age.className = 'task-tab-age';
+  age.textContent = timeAgo(elapsed);
+  const top = document.createElement('span');
+  top.className = 'task-tab-line';
+  top.append(agentMark(run.agent === 'custom' ? 'shell' : task?.provider ?? run.agent), title, stateGlyph(kind), age);
+  const meta = document.createElement('span');
+  meta.className = 'task-tab-meta';
+  const where = document.createElement('span');
+  where.className = 'task-tab-where';
+  where.textContent = project ?? (run.cwd ? run.cwd.split(/[\\/]/).filter(Boolean).at(-1) : '');
+  const status = document.createElement('span');
+  status.className = 'task-tab-status';
+  status.dataset.state = kind;
+  status.dataset.attention = String(kind === 'waiting');
+  status.textContent = runStatusText[run.status] ?? '';
+  meta.append(where, status);
+  item.append(top, meta);
+  const row = document.createElement('div');
+  row.className = 'project-task-row run-row';
+  row.dataset.runRow = run.id;
+  if (run.unseen && (run.status === 'done' || run.status === 'failed')) row.dataset.unread = 'true';
+  // 더 보기: 이동·확인 처리·경로. 승인이나 명령을 대신 실행하는 동작은 두지 않는다.
+  const more = button('', () => {
+    const rect = more.getBoundingClientRect();
+    showContextMenu([
+      ['터미널로 이동', () => goToRun(run)],
+      run.unseen ? ['확인함으로 표시', () => { if (task) markTaskSeen(task); seeRun(run.id); }] : null,
+      run.cwd ? ['폴더 경로 복사', async () => { await api.copy(run.cwd); toast('경로를 복사했습니다.', { kind: 'info', timeout: 2000 }); }] : null
+    ], rect.right - 160, rect.bottom + 2, runName(run));
+  });
+  more.className = 'icon-button task-close';
+  more.title = more.ariaLabel = runName(run) + ' 더 보기';
+  setPanelIcon(more, 'more');
+  row.append(item, more);
+  return row;
 }
 
 // 프로젝트 우클릭 메뉴: 목록에서 빼기는 여기로 옮겨 실수로 누르지 않게 했다.
@@ -624,6 +808,7 @@ function actionTask() {
 // 여기서는 그 결과(run-update)를 패널 배지와 작업 상태(runtime)에 옮겨 적고, 알림을 띄운다.
 const hookLabels = { working: '작업 중', waiting: '입력 대기', done: '완료', failed: '실패' };
 api.onRunUpdate((run, change) => {
+  trackRun(run);
   const pane = panes.get(run.paneId);
   if (!pane) return;
   pane.runId = run.id;
@@ -636,6 +821,10 @@ api.onRunUpdate((run, change) => {
       updateTaskStatus(task);
     } else if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
     return;
+  }
+  if (run.status === 'running' && change?.changed) {
+    if (task) updateTaskStatus(task);
+    else if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
   }
   const hookState = hookLabels[run.status] ? run.status : null;
   // 실행만 시작됐거나(턴 신호 없음) 같은 상태가 다시 온 것이면 바꿀 것이 없다.
@@ -656,11 +845,15 @@ api.onRunUpdate((run, change) => {
     // A2: 완료·실패 시 현재 보고 있지 않으면 확인 안 한 완료 표시. 보고 있으면 바로 확인 처리.
     if (hookState === 'done' || hookState === 'failed') {
       const visible = !document.hidden && pane.tab.workArea?.current === pane.tab && focusedPanel === pane.tab.workArea?.panel;
-      if (visible) api.runSeen(run.id).catch(() => {});
+      if (visible) seeRun(run.id);
       else state.unreadDone = true;
     }
     updateTaskStatus(task);
-  } else if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
+  } else {
+    if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
+    // 셸 실행: 지금 보고 있는 터미널에서 끝났으면 바로 확인 처리.
+    if ((hookState === 'done' || hookState === 'failed') && !document.hidden && active === pane.tab && pane.tab.activePane === pane) seeRun(run.id);
+  }
   if (hookState === 'done' || hookState === 'failed') {
     // A7: 턴 끝 변경 요약(git diff --shortstat 1회)을 알림·툴팁에 붙인다.
     api.gitShortstat(pane.cwd).then(stat => {
