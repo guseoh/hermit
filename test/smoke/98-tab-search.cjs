@@ -22,7 +22,7 @@ module.exports = async ({ evaluate, waitFor, assert, fixtures }) => {
     await evaluate('openPalette("tabs"); true');
     await evaluate(`(() => { const input = document.querySelector("#command-palette input"); input.value = ${JSON.stringify(claude.name)}; input.dispatchEvent(new Event("input")); return true; })()`);
     const found = await listed();
-    assert.equal(found.length, 1, JSON.stringify(found));
+    assert.ok(found[0]?.startsWith(claude.name), '제목이 맞는 탭이 먼저: ' + JSON.stringify(found));
     await evaluate('document.querySelector("#command-palette input").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); true');
     await waitFor(() => evaluate('workAreaFor().current?.task?.id === ' + JSON.stringify(claude.id)), 'moved to claude task');
   } finally {

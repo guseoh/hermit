@@ -150,6 +150,11 @@ function renderPalette() {
     const haystack = (command.group + ' ' + command.label + ' ' + command.words).toLowerCase();
     return terms.every(term => haystack.includes(term));
   });
+  // 열린 탭 검색은 제목이 맞는 탭을 경로·종류만 맞는 탭보다 앞에 둔다.
+  if (paletteMode === 'tabs' && terms.length) {
+    const titled = command => terms.every(term => command.label.toLowerCase().includes(term));
+    paletteItems = [...paletteItems.filter(titled), ...paletteItems.filter(command => !titled(command))];
+  }
   if (paletteMode === 'tasks' && !paletteInput.value.trim() && priorTaskId && !closedTasks.has(priorTaskId)) {
     const previousIndex = paletteItems.findIndex(command => command.taskId === priorTaskId);
     if (previousIndex > 0) paletteItems.unshift(...paletteItems.splice(previousIndex, 1));
