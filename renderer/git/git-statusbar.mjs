@@ -70,6 +70,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return `${Math.floor(min / 60)}시간 전`;
   }
 
+  // 긴 브랜치 이름은 앞(종류)과 끝(주제)을 남기고 가운데를 줄인다. 전체 이름은 title과 브랜치 메뉴에서 읽는다.
+  function middle(text, max = 34) {
+    const value = String(text ?? '');
+    if (value.length <= max) return value;
+    const head = Math.ceil((max - 1) / 2);
+    return value.slice(0, head) + '…' + value.slice(value.length - (max - 1 - head));
+  }
+
   function renderChip() {
     if (!info?.root) {
       chip.hidden = true;
@@ -82,11 +90,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       branchBtn.title = `${info.inProgress} 진행 중 — 클릭해 변경 패널에서 확인`;
     } else if (info.detached) {
       branchBtn.dataset.severity = 'warn';
-      branchLabel.textContent = `${info.current} (분리됨)`;
+      branchLabel.textContent = `${middle(info.current, 24)} (분리됨)`;
       branchBtn.title = '분리된 HEAD · 브랜치 메뉴 (Ctrl+Shift+B)';
     } else {
       delete branchBtn.dataset.severity;
-      branchLabel.textContent = info.current || 'HEAD';
+      branchLabel.textContent = middle(info.current || 'HEAD');
       branchBtn.title = `브랜치: ${info.current} · 전환/생성 (Ctrl+Shift+B)` + (lastFetchAt ? ` · 원격 확인 ${formatAgo(lastFetchAt)}` : '');
     }
 
@@ -349,6 +357,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const cwd = activeCwd();
     if (!cwd) { info = null; currentCwd = null; renderChip(); return; }
     if (!force && cwd === currentCwd && info) return;
+    // 다른 폴더로 옮겼으면 조회가 끝날 때까지 이전 작업의 브랜치를 지금 값처럼 보이지 않는다.
+    if (cwd !== currentCwd) { info = null; renderChip(); }
     currentCwd = cwd;
     try {
       const next = await api.gitBranches(cwd);
@@ -362,6 +372,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   api.onGitChanged?.(() => refresh(true));
+  // 포커스한 터미널이 다른 폴더면 그 폴더의 Git 정보로 바꾼다(같은 폴더면 조회하지 않는다).
+  let focusTimer = 0;
+  document.addEventListener('focusin', () => { clearTimeout(focusTimer); focusTimer = setTimeout(() => refresh(), 150); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(true); });
   setInterval(() => { if (!document.hidden) refresh(true); }, 8000);
   // 10분마다 자동 원격 확인(창이 보일 때, 현재 저장소 하나만)

@@ -2526,6 +2526,7 @@ function showSleepState(state) {
   label.textContent = state.mode === 'off' ? '절전 허용'
     : state.active ? '절전 방지 중' : '터미널 대기';
   byId('sleep-button').dataset.active = String(state.active);
+  byId('sleep-button').setAttribute('aria-label', '컴퓨터 절전 방지: ' + label.textContent);
   for (const option of byId('sleep-menu').querySelectorAll('[data-sleep]')) {
     option.setAttribute('aria-pressed', String(option.dataset.sleep === state.mode));
   }

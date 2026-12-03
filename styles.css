@@ -472,7 +472,18 @@ header, footer { display: flex; align-items: center; justify-content: space-betw
 }
 #agent-usage .usage-segment:hover, #agent-usage .usage-segment[aria-expanded=true] { background: var(--accent); }
 #agent-usage .usage-segment .usage-pct { font-weight: 600; min-width: 3ch; }
-#agent-usage .usage-segment .usage-win { color: var(--muted-foreground); font-size: var(--text-2xs); }
+#agent-usage .usage-segment .usage-win { color: var(--muted-foreground); font-size: var(--text-2xs); font-family: var(--mono); }
+#agent-usage .usage-segment .usage-pct { font-family: var(--mono); }
+#agent-usage .usage-segment .usage-name { color: var(--muted-foreground); font-size: var(--text-2xs); }
+#agent-usage .usage-segment[data-active=true] .usage-name { color: var(--foreground); font-weight: 600; }
+/* 지금 터미널의 에이전트가 있을 때만 나머지를 한 단계 낮춘다(평상시 반복 강조 없음). */
+#agent-usage:has(.usage-segment[data-active=true]) .usage-segment:not([data-active=true]):not(.usage-more) { color: var(--muted-foreground); }
+#agent-usage .usage-segment[data-collapsed] { display: none; }
+#agent-usage .usage-more { color: var(--muted-foreground); font-size: var(--text-2xs); }
+#agent-usage .usage-more[hidden] { display: none; }
+#agent-usage[data-squeeze] .usage-name, #agent-usage[data-squeeze] .usage-win, #agent-usage[data-squeeze] meter { display: none; }
+#agent-usage[data-squeeze=tight] #resource-button > span:not(#resource-icon),
+#agent-usage[data-squeeze=tight] #sleep-button:not([data-active=true]) #sleep-label { display: none; }
 #agent-usage .usage-segment[data-severity=warn] .usage-pct { color: var(--warning); }
 #agent-usage .usage-segment[data-severity=critical] .usage-pct { color: var(--destructive); }
 #git-workflow-step { margin: 0 0 4px; }
@@ -575,7 +586,7 @@ meter[data-severity=critical]::-webkit-meter-even-less-good-value { background: 
 .git-chip-btn[data-severity=critical] { color: var(--destructive); }
 .git-chip-icon { display: inline-flex; color: var(--muted-foreground); }
 .git-chip-icon .workbench-icon { width: 12px; height: 12px; }
-.git-chip-label { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.git-chip-label { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .git-popover {
   position: fixed; inset: auto; margin: 0; width: min(320px, calc(100vw - 16px)); padding: 8px;
   background: var(--popover); color: var(--foreground); border: 1px solid var(--border-strong);

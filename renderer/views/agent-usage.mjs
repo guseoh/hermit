@@ -153,7 +153,55 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return meter;
   }
 
+  // 지금 터미널(또는 고른 작업)의 에이전트. 상태바에서 이 에이전트만 밝게 보이고, 좁을 때 마지막까지 남는다.
+  function activeAgent() {
+    const pane = window.currentPane?.();
+    const running = window.hermitTerminalConfig?.runningAgent(pane);
+    if (PROVIDERS.includes(running)) return running;
+    const provider = window.actionTask?.()?.provider;
+    return PROVIDERS.includes(provider) ? provider : null;
+  }
+
+  // 공간이 모자라면 ① 이름·시간을 숨기고 ② 지금 에이전트가 아닌 것을 `에이전트 N ▾`로 묶고 ③ 시스템 라벨을 줄인다.
+  // 사용자 숨김(hidden)과 별개로 data-collapsed를 쓰므로, 창이 커지면 설정한 위젯이 제자리로 돌아온다.
+  const bar = document.getElementById('agent-usage');
+  const more = document.createElement('button');
+  more.type = 'button';
+  more.className = 'usage-segment usage-more';
+  more.hidden = true;
+  more.setAttribute('aria-haspopup', 'dialog');
+  more.onclick = () => openPopover(more, 'all');
+  bar?.querySelector('.system-segments')?.before(more);
+  const overflowing = () => bar.scrollWidth > bar.clientWidth + 1;
+  function fitBar() {
+    if (!bar) return;
+    delete bar.dataset.squeeze;
+    for (const seg of bar.querySelectorAll('.usage-segment[data-collapsed]')) delete seg.dataset.collapsed;
+    more.hidden = true;
+    if (!overflowing()) return;
+    bar.dataset.squeeze = 'compact';
+    const active = activeAgent();
+    const shown = ['agy', 'codex', 'claude'].map(id => bar.querySelector(`.usage-segment[data-statusbar-widget="${id}"]`))
+      .filter(seg => seg && !seg.hidden);
+    const collapsed = [];
+    for (const seg of shown) {
+      if (!overflowing()) break;
+      if (seg.dataset.statusbarWidget === active) continue;
+      seg.dataset.collapsed = 'true';
+      collapsed.push(PROVIDER_META[seg.dataset.statusbarWidget].name);
+      more.hidden = false;
+      more.textContent = '에이전트 ' + collapsed.length + ' ▾';
+      more.title = '접힌 에이전트: ' + collapsed.join(', ') + '\n클릭해서 자세히 보기';
+      more.setAttribute('aria-label', '접힌 에이전트 ' + collapsed.length + '개: ' + collapsed.join(', '));
+    }
+    if (overflowing()) bar.dataset.squeeze = 'tight';
+  }
+  let fitFrame = 0;
+  const scheduleFit = () => { cancelAnimationFrame(fitFrame); fitFrame = requestAnimationFrame(fitBar); };
+  if (bar && typeof ResizeObserver === 'function') new ResizeObserver(scheduleFit).observe(bar);
+
   function renderStatusBar() {
+    const active = activeAgent();
     for (const provider of PROVIDERS) {
       const seg = document.querySelector(`#agent-usage .usage-segment[data-statusbar-widget="${provider}"]`);
       if (!seg) continue;
@@ -169,6 +217,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         win = el('span', 'usage-win');
         seg.append(win);
       }
+      let name = seg.querySelector('.usage-name');
+      if (!name) {
+        name = el('span', 'usage-name', provider === 'agy' ? 'agy' : meta.name);
+        seg.querySelector('.agent-mark')?.after(name);
+      }
+      if (provider === active) seg.dataset.active = 'true';
+      else delete seg.dataset.active;
       const tight = entry.status === 'ok' ? tightestWindow(entry) : null;
       if (tight && meter) {
         const pct = displayPercent(tight.usedPercent, prefs.mode);
@@ -197,13 +252,22 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           seg.dataset.severity = 'critical';
           text.textContent = '소진';
         } else {
+          // 확인된 0%와 구별해, 조회하지 못한 값은 —로 둔다.
           delete seg.dataset.severity;
-          text.textContent = '–';
+          text.textContent = '—';
         }
-        seg.title = meta.name + (entry.reason ? ' · ' + entry.reason : '') + '\n클릭해서 자세히 보기';
+        seg.title = meta.name + (entry.reason ? ' · ' + entry.reason : ' · 사용량 미조회') + '\n클릭해서 자세히 보기';
       }
+      seg.setAttribute('aria-label', meta.name + ' ' + (text.textContent === '—' ? '사용량 미조회' : text.textContent + (win.hidden ? '' : ' ' + win.textContent)) + (provider === active ? ' · 지금 터미널' : ''));
     }
+    scheduleFit();
   }
+
+  // 포커스한 터미널·작업이 바뀌거나 실행이 시작·끝나면 강조할 에이전트를 다시 고른다.
+  let activeFrame = 0;
+  const scheduleActive = () => { cancelAnimationFrame(activeFrame); activeFrame = requestAnimationFrame(renderStatusBar); };
+  document.addEventListener('focusin', scheduleActive);
+  api.onRunUpdate?.(scheduleActive);
 
   function renderPopover() {
     if (!popover) return;
