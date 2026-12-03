@@ -671,6 +671,7 @@ function buildProfilesPane() {
     env.rows = 2;
     env.value = Object.entries(profile.env ?? {}).map(([key, value]) => key + '=' + value).join('\n');
     env.placeholder = 'NAME=value (한 줄에 하나)';
+    const track = toggle(!!profile.track, () => {}, '실행 기록에 올리기');
     const cwd = el('input', 'settings-hub-text');
     cwd.value = profile.cwd ?? '';
     cwd.placeholder = '비우면 지금 패널의 폴더';
@@ -697,13 +698,14 @@ function buildProfilesPane() {
       option: field('WSL 배포판', option),
       executable: field('실행 파일', exeWrap, '에이전트 CLI는 비우면 PATH에서 찾습니다.'),
       args: field('인자', args),
-      env: field('환경 변수', env)
+      env: field('환경 변수', env),
+      track: field('실행 기록에 올리기', track, '에이전트 CLI처럼 사이드바에 실행 중·끝남을 보입니다(작업 상태 신호는 없습니다).')
     };
     function syncVisibility() {
       const value = launcher.value;
       rows.option.hidden = value !== 'wsl' || !detectedWsl.length;
       rows.executable.hidden = !['custom', 'claude', 'codex', 'agy'].includes(value);
-      rows.args.hidden = rows.env.hidden = value !== 'custom';
+      rows.args.hidden = rows.env.hidden = rows.track.hidden = value !== 'custom';
     }
     save.onclick = () => {
       try {
@@ -711,7 +713,7 @@ function buildProfilesPane() {
           id: profile.id, name: name.value, launcher: launcher.value, option: option.value, executable: executable.value,
           args: args.value.split(/\r?\n/).map(line => line.trim()).filter(Boolean),
           env: Object.fromEntries(env.value.split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]).filter(([key]) => key)),
-          cwd: cwd.value, accent: useAccent.checked ? accent.value : '', scheme: scheme.value
+          track: track.checked, cwd: cwd.value, accent: useAccent.checked ? accent.value : '', scheme: scheme.value
         });
         editor.hidden = true;
         editor.replaceChildren();
@@ -721,7 +723,7 @@ function buildProfilesPane() {
     const actions = el('div', 'actions');
     actions.append(cancel, save);
     editor.replaceChildren(card(profile.id ? '프로필 편집' : '새 프로필',
-      field('이름', name), field('실행할 도구', launcher), rows.option, rows.executable, rows.args, rows.env,
+      field('이름', name), field('실행할 도구', launcher), rows.option, rows.executable, rows.args, rows.env, rows.track,
       field('시작 폴더', cwdWrap), field('탭 색', accentWrap), field('컬러 스킴', scheme), feedback, actions));
     syncVisibility();
     name.focus();

@@ -10,6 +10,31 @@ Remove-Variable utf8
 
 $global:WorkbenchOriginalPrompt = $Function:prompt
 $global:WorkbenchLastHistoryId = $null
+$global:WorkbenchHookSettings = $WorkbenchHookSettings
+$global:WorkbenchScriptRoot = $PSScriptRoot
+# 이 하위 명령에는 --settings를 붙이지 않는다(대화 세션이 아니다).
+$global:WorkbenchClaudeCommands = @('config', 'mcp', 'migrate-installer', 'setup-token', 'doctor', 'update', 'install', 'plugin', 'auth', 'agents')
+
+# 에이전트 CLI에 붙일 상태 알림 인자. 앱이 훅 파이프를 준 터미널에서만, 사용자가 같은 설정을 직접 넘기지 않았을 때만 붙인다.
+# Claude Code: --settings로 hooks, Codex: -c notify=[...]. 작업 폴더·사용자 설정 파일은 건드리지 않는다.
+# 큰따옴표는 5.1이 외부 명령에 넘길 때 깨지므로 TOML 작은따옴표를 쓴다.
+function global:WorkbenchHookArgs([string]$Agent, [object[]]$Arguments = @()) {
+    if (-not $env:WORKBENCH_HOOK_PIPE) { return }
+    $text = @($Arguments | ForEach-Object { [string]$_ })
+    if ($Agent -eq 'claude') {
+        if (-not $global:WorkbenchHookSettings) { return }
+        if ($text | Where-Object { $_ -eq '--settings' -or $_ -like '--settings=*' }) { return }
+        if ($text.Count -and $global:WorkbenchClaudeCommands -contains $text[0]) { return }
+        return @('--settings', $global:WorkbenchHookSettings)
+    }
+    if ($Agent -eq 'codex') {
+        if ($text | Where-Object { $_ -match '^notify\s*=' }) { return }
+        $hook = (Join-Path $global:WorkbenchScriptRoot 'agent-hook.ps1') -replace '\\', '/'
+        # TOML 작은따옴표 문자열은 작은따옴표를 담을 수 없다. 경로에 있으면 상태 알림 없이 실행한다.
+        if ($hook -match "'") { return }
+        return @('-c', "notify=['powershell.exe','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File','$hook','codex-turn']")
+    }
+}
 
 function global:prompt {
     # Capturing $? in a parameter default leaves it intact for the user's own prompt,
@@ -31,11 +56,15 @@ function global:prompt {
     $cwdMarker = "$([char]27)]777;workbench-directory;" + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($directory)) + [char]7
     # 직접 친 에이전트 CLI가 끝나 프롬프트로 돌아왔다(아래 PreCommandLookupAction이 started를 알렸다).
     # 끝난 실행의 ID는 지운다(다음 CLI의 훅이 지난 실행 ID를 싣지 않게). 종료 코드를 함께 알린다.
+    # 2초 안에 실패로 끝났으면(CLI가 없거나 바로 오류) 실행 실패(missing)로 알린다.
     $returnedMarker = ''
     if ($global:WorkbenchManualAgent) {
         $global:WorkbenchManualAgent = $null
         Remove-Item Env:HERMIT_RUN_ID -ErrorAction SilentlyContinue
-        $returnedMarker = "$([char]27)]777;workbench-agent;returned;$LASTEXITCODE$([char]7)"
+        $ran = 0
+        try { $ran = ($historyEntry.EndExecutionTime - $historyEntry.StartExecutionTime).TotalMilliseconds } catch {}
+        $agentState = if (-not $WorkbenchSucceeded -and $ran -lt 2000) { 'missing' } else { "returned;$LASTEXITCODE" }
+        $returnedMarker = "$([char]27)]777;workbench-agent;$agentState$([char]7)"
     }
     $returnedMarker + $cwdMarker + $marker + [char]7 + ($rendered -join '')
 }
@@ -68,19 +97,8 @@ if ($WorkbenchStartup) {
         if (Test-Path -LiteralPath $candidate -PathType Leaf) { $launcher = Get-Command $candidate }
     }
     if ($launcher) {
-        # 앱이 띄운 에이전트 터미널이면 상태 알림을 붙인다(작업 폴더의 설정 파일은 건드리지 않는다).
-        # Claude Code: --settings로 hooks, Codex: -c notify=[...]. 큰따옴표는 5.1이 외부 명령에 넘길 때 깨지므로 TOML 작은따옴표를 쓴다.
-        $agentArgs = @()
-        if ($env:WORKBENCH_HOOK_PIPE -and -not $WorkbenchLogin) {
-            if ($WorkbenchStartup -eq 'claude' -and $WorkbenchHookSettings) { $agentArgs = @('--settings', $WorkbenchHookSettings) }
-            if ($WorkbenchStartup -eq 'codex') {
-                $hook = (Join-Path $PSScriptRoot 'agent-hook.ps1') -replace '\\', '/'
-                # TOML 작은따옴표 문자열은 작은따옴표를 담을 수 없다. 경로에 있으면 상태 알림 없이 실행한다.
-                if ($hook -notmatch "'") {
-                    $agentArgs = @('-c', "notify=['powershell.exe','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File','$hook','codex-turn']")
-                }
-            }
-        }
+        # 앱이 띄운 에이전트 터미널이면 상태 알림을 붙인다(WorkbenchHookArgs).
+        $agentArgs = if ($WorkbenchLogin) { @() } else { @(WorkbenchHookArgs $WorkbenchStartup) }
         if ($WorkbenchLogin) {
             Write-Host "$([char]27)]777;workbench-agent;started$([char]7)" -NoNewline
             & $launcher auth login
@@ -101,5 +119,24 @@ if ($WorkbenchStartup) {
         Write-Host "$([char]27)]777;workbench-agent;missing$([char]7)" -NoNewline
         Write-Warning "$WorkbenchStartup was not found in this PowerShell session."
         if ($WorkbenchLogin) { exit 1 }
+    }
+}
+
+# 프롬프트에서 직접 친 claude·codex에도 상태 알림을 붙이는 래퍼(앱이 훅 파이프를 준 터미널에서만).
+# 사용자가 같은 이름의 함수·별칭을 이미 만들었으면 건드리지 않는다. 앱이 띄운 CLI(위)가 끝난 뒤에 만들어 두 번 붙지 않게 한다.
+# 파이프 입력이 있을 때만 넘긴다(없는데 넘기면 CLI의 stdin이 리디렉션돼 대화형 화면이 뜨지 않는다).
+$global:WorkbenchAgentCommands = @{}
+if ($env:WORKBENCH_HOOK_PIPE) {
+    foreach ($name in 'claude', 'codex') {
+        if (Get-Command $name -CommandType Function, Alias -ErrorAction SilentlyContinue) { continue }
+        $target = Get-Command $name -CommandType Application, ExternalScript -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $target) { continue }
+        $global:WorkbenchAgentCommands[$name] = $target.Source
+        Set-Item -Path "Function:global:$name" -Value {
+            $agent = $MyInvocation.MyCommand.Name
+            $hookArgs = @(WorkbenchHookArgs $agent $args)
+            if ($MyInvocation.ExpectingInput) { $input | & $global:WorkbenchAgentCommands[$agent] @hookArgs @args }
+            else { & $global:WorkbenchAgentCommands[$agent] @hookArgs @args }
+        }
     }
 }

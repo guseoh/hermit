@@ -69,3 +69,47 @@ test('앱이 스크립트를 실행하는 PowerShell에는 -ExecutionPolicy Bypa
     assert.match(before, /'-ExecutionPolicy', 'Bypass',\s*$/, before.trim());
   }
 });
+
+// 가짜 claude·codex(.cmd)를 둔 폴더만 PATH에 두고 prompt.ps1을 읽는다. 각 CLI는 받은 인자를 출력한다.
+function withFakeAgents(body, env = {}) {
+  const os = require('node:os');
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-fake-agents-'));
+  for (const name of ['claude', 'codex']) fs.writeFileSync(path.join(bin, name + '.cmd'), '@echo ' + name + ' ARGS:%*\r\n');
+  // agy는 곧바로 실패하는 CLI다.
+  fs.writeFileSync(path.join(bin, 'agy.cmd'), '@exit /b 1\r\n');
+  const command = '$env:PATH = $env:FAKE_BIN + ";" + $env:SystemRoot + "\\System32"; ' + body;
+  try {
+    return execFileSync(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', command], {
+      cwd: root, encoding: 'utf8', windowsHide: true, env: { ...process.env, FAKE_BIN: bin, ...env }
+    });
+  } finally { fs.rmSync(bin, { recursive: true, force: true }); }
+}
+
+test('앱 셸에서 직접 친 claude·codex에 상태 알림 인자를 붙인다', { skip: !windows && 'Windows PowerShell 5.1이 없습니다' }, () => {
+  const output = withFakeAgents(". .\\prompt.ps1 -WorkbenchHookSettings 'C:\\hooks\\claude-hooks.json'; " +
+    'claude --resume abc; claude mcp list; claude --settings mine.json; codex resume t1; codex -c "notify=[]"; "piped" | claude -p',
+  { WORKBENCH_HOOK_PIPE: 'test-pipe' });
+  // 시작 마커(OSC 777)는 걷어 내고 CLI가 받은 인자만 본다.
+  const lines = output.replace(/\x1b\][^\x07]*\x07/g, '').split(/\r?\n/).filter(line => /ARGS:/.test(line));
+  assert.equal(lines[0], 'claude ARGS:--settings C:\\hooks\\claude-hooks.json --resume abc');
+  assert.equal(lines[1], 'claude ARGS:mcp list', '하위 명령에는 붙이지 않는다');
+  assert.equal(lines[2], 'claude ARGS:--settings mine.json', '사용자가 넘긴 설정을 덮지 않는다');
+  assert.match(lines[3], /^codex ARGS:-c notify=\['powershell\.exe',.*agent-hook\.ps1','codex-turn'\] resume t1$/);
+  assert.equal(lines[4], 'codex ARGS:-c notify=[]', '사용자가 넘긴 notify를 덮지 않는다');
+  assert.equal(lines[5], 'claude ARGS:--settings C:\\hooks\\claude-hooks.json -p', '파이프 입력도 그대로 넘긴다');
+});
+
+test('훅 파이프가 없거나 같은 이름의 사용자 함수가 있으면 래퍼를 만들지 않는다', { skip: !windows && 'Windows PowerShell 5.1이 없습니다' }, () => {
+  const plain = withFakeAgents(". .\\prompt.ps1 -WorkbenchHookSettings 'C:\\h.json'; claude --resume abc", { WORKBENCH_HOOK_PIPE: '' });
+  assert.match(plain, /claude ARGS:--resume abc/);
+  const mine = withFakeAgents("function claude { 'mine ' + ($args -join ' ') }; . .\\prompt.ps1 -WorkbenchHookSettings 'C:\\h.json'; claude --resume abc",
+    { WORKBENCH_HOOK_PIPE: 'test-pipe' });
+  assert.match(mine, /mine --resume abc/);
+});
+
+test('직접 친 에이전트 CLI가 곧바로 실패하면 missing을 알린다', { skip: !windows && 'Windows PowerShell 5.1이 없습니다' }, () => {
+  // 실제 셸처럼 명령 바로 다음에 prompt를 부른다($?가 그 명령의 결과다).
+  const output = withFakeAgents('. .\\prompt.ps1; agy; $rendered = prompt; [Console]::Write("|PROMPT|" + $rendered)');
+  const after = output.split('|PROMPT|')[1];
+  assert.ok(after.startsWith('\x1b]777;workbench-agent;missing\x07'), JSON.stringify(after.slice(0, 60)));
+});

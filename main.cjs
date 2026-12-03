@@ -498,13 +498,16 @@ app.whenReady().then(() => {
         ['claude', 'codex'].includes(launcher);
       if (!valid) throw new Error('유효한 에이전트 대화 ID가 필요합니다.');
     }
-    // 추가 프로필(PowerShell 7·WSL·Git Bash·cmd): main/shells.cjs가 찾은 실행 파일만 쓰고, 에이전트 상태 알림은 붙이지 않는다.
+    // 추가 프로필(PowerShell 7·WSL·Git Bash·cmd): main/shells.cjs가 찾은 실행 파일만 쓴다.
     // executable 자리는 WSL 배포판 이름이다. 기본 셸('shell')은 그대로 Windows PowerShell 5.1이다.
+    // PowerShell 7은 prompt.ps1을 쓰므로, 직접 친 에이전트 CLI에 상태 알림을 붙이도록 훅 정보를 준다.
     if (['pwsh', 'wsl', 'gitbash', 'cmd'].includes(launcher)) {
       const { file, args } = shells.launchSpec(launcher, executable, script('prompt.ps1'), await shells.detectShells());
-      return startTerminal(id, file, args, { cwd, cols, rows });
+      if (launcher === 'pwsh' && agentHooks) args.push('-WorkbenchHookSettings', agentHooks.settingsFile);
+      return startTerminal(id, file, args, { cwd, cols, rows }, launcher === 'pwsh' && agentHooks ? agentHooks.env(id) : {});
     }
     // 사용자 정의 프로필: executable 자리에 { file, args, env }. main/shells.cjs의 customSpec이 확인한 것만 실행한다.
+    // '실행 기록에 올리기'를 켠 프로필은 렌더러가 run-start를 알리고, PTY가 끝나면 endPane이 실행을 끝낸다.
     if (launcher === 'custom') {
       const { file, args, env } = shells.customSpec(executable);
       return startTerminal(id, file, args, { cwd, cols, rows }, env);
@@ -522,13 +525,14 @@ app.whenReady().then(() => {
       args.push('-WorkbenchExecutable', installed.file, '-WorkbenchLogin');
     }
     if (launcher !== 'shell' && !login && executable) args.push('-WorkbenchExecutable', executable);
-    if (launcher !== 'shell' && !login && agentHooks) args.push('-WorkbenchHookSettings', agentHooks.settingsFile);
+    // 셸 터미널도 훅 정보를 받는다: prompt.ps1이 직접 친 claude·codex에 상태 알림을 붙인다(Task 02).
+    if (!login && agentHooks) args.push('-WorkbenchHookSettings', agentHooks.settingsFile);
     if (session != null) {
       args.push('-WorkbenchResumeId', session.id);
       // Claude Code는 대화 기록이 있으면 --resume, 없으면 그 ID로 새 대화를 연다(--session-id).
       if (launcher === 'claude' && !await sessionHelpers.claudeTranscriptExists(cwd, session.id)) args.push('-WorkbenchNewSession');
     }
-    return startTerminal(id, shellExe, args, { cwd, cols, rows }, launcher !== 'shell' && !login && agentHooks ? agentHooks.env(id) : {});
+    return startTerminal(id, shellExe, args, { cwd, cols, rows }, !login && agentHooks ? agentHooks.env(id) : {});
   });
   function startTerminal(id, file, args, { cwd, cols, rows }, extraEnv = {}) {
     const term = 'xterm-256color';
@@ -549,8 +553,8 @@ app.whenReady().then(() => {
   // 터미널 마커(에이전트 시작·복귀·실행 실패)와 Codex 입력 추정. 열린 터미널의 것만 받는다.
   handle('run-report', input => {
     if (!input || typeof input !== 'object' || !rendererRunKinds.has(input.kind) || !sessions.has(input.paneId)) return null;
-    const { kind, paneId, runId, agent, cwd, taskId, exitCode } = input;
-    return runs?.report({ kind, paneId, runId, agent, cwd, taskId, exitCode, source: 'pty' }) ?? null;
+    const { kind, paneId, runId, agent, label, cwd, taskId, exitCode } = input;
+    return runs?.report({ kind, paneId, runId, agent, label, cwd, taskId, exitCode, source: 'pty' }) ?? null;
   });
   handle('run-seen', runId => runs?.seen(runId) ?? false);
   handle('runs-list', () => runs?.list() ?? []);

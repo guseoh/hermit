@@ -1034,6 +1034,10 @@ async function openPane(tab, cwd, launcher, executable, session) {
     }
     if (!pane.exited) {
       pane.running = true;
+      // 실행 기록에 올리는 사용자 정의 CLI: 시작을 알린다(끝은 PTY 종료로 main이 닫는다).
+      if (launcher === 'custom' && executable?.track) {
+        api.runReport({ kind: 'run-start', paneId: id, agent: 'custom', label: executable.label, cwd, taskId: pane.tab.task?.id }).catch(() => {});
+      }
       if (!pane.agentState) setPaneBadge(pane, ['shell', 'pwsh', 'wsl'].includes(launcher) ? null : launcherName(launcher, true) + ' 시작 중');
       if (active === pane.tab) fitPane(pane);
     }

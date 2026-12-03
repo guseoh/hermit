@@ -84,6 +84,8 @@ function createRunStore({ file, now = Date.now, newId = randomUUID, onChange = (
       paneId: paneId ?? null,
       taskId: clean(input.taskId, 120) ?? null,
       agent,
+      // 사용자 정의 CLI의 표시 이름(프로필 이름이나 실행 파일 이름)
+      label: clean(input.label, 60) ?? null,
       cwd: clean(input.cwd) ?? null,
       status: 'running',
       startedAt: at,
