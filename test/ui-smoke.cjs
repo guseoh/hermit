@@ -7,7 +7,8 @@ const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { setTimeout: sleep } = require('node:timers/promises');
 
-const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-ui-'));
+// CI의 임시 폴더는 짧은 이름(RUNNER~1)이라 셸이 알려 주는 긴 경로와 다르다. 실제 경로로 맞춘다.
+const profile = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-ui-')));
 const repo = path.resolve(__dirname, '..');
 const stateFile = path.join(profile, 'workbench-state.json');
 const fixtures = [
