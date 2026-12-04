@@ -571,6 +571,7 @@ function renderHistory() {
 function tasksSidebar() {
   scheduleTrayState();
   refreshTabGlyphs();
+  window.scheduleAgentsBoard?.();
   const history = terminalView === 'history';
   byId('terminal-view').hidden = history;
   byId('history-panel').hidden = !history;

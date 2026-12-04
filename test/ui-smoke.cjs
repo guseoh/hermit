@@ -193,7 +193,7 @@ async function run() {
   await evaluate('focusWorkspacePanel(shellTab.workArea.panel); byId("show-agents").click(); 0');
   assert.deepEqual(await evaluate('[workAreaFor().current?.agentsBoard, document.querySelectorAll(".agent-board-lane").length]'), [true, 5]);
   await evaluate('(()=>{const state=runtime(tasks[1]); state.tuiState="waiting"; updateTaskStatus(tasks[1]); renderAgentsBoard(); return true;})()');
-  const waitingCard = '[data-agent-lane=\\"waiting\\"] [data-agent-card=\\"' + fixtures[1].id + '\\"]';
+  const waitingCard = '[data-agent-lane=\\"waiting\\"] [data-task-id=\\"' + fixtures[1].id + '\\"]';
   assert.equal(await evaluate('[...document.querySelectorAll("' + waitingCard + ' .agent-board-actions button")].map(node=>node.textContent).join()'), '터미널에서 답하기');
   assert.equal(await evaluate('document.querySelector(".work-tab[data-task-id=\\"' + fixtures[1].id + '\\"] .state-glyph").dataset.state'), 'waiting');
   await shot('agents-board');
