@@ -94,7 +94,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       entries.push(null,
         ...notes.slice(0, 6).map(ref => ['노트 · ' + ref.name, () => openNoteRef(ref)]),
         ['새 노트', () => newTaskNote(task)],
-        ['작업 메모', () => { openReview('planner'); byId('planner-input').focus(); }],
+        ['작업 메모', () => openTaskMemo(task).catch(report)],
         null,
         [verifying === task.id ? '검증 중…' : '검증 실행', () => verifyMenu(task, header.querySelector('.review-header-more')), verifying === task.id],
         [task.chatLinks?.length ? '채팅 열기' : '채팅 열기·보내기', () => window.hermitChat?.openTaskChat(task)]);

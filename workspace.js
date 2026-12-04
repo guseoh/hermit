@@ -1291,7 +1291,7 @@ async function collectHandoffInputs(resolved, { reason = 'manual', resetText = '
   ]);
   return {
     taskName: name, fromProvider: provider, cwd, reason, resetText, context,
-    comparePrompt: task?.comparePrompt ?? '', planner: task?.planner ?? '', verification: task?.verification ?? null,
+    comparePrompt: task?.comparePrompt ?? '', planner: legacyPlanner(task), verification: task?.verification ?? null,
     gitSnapshot: snapshot, recentTerminal: recent, queuedPrompts, notes, notesError
   };
 }
@@ -1321,7 +1321,7 @@ async function buildHandoffPromptForSource(resolved, { reason = 'manual', resetT
       resetText,
       context,
       comparePrompt: task?.comparePrompt ?? '',
-      planner: task?.planner ?? '',
+      planner: legacyPlanner(task),
       verification: task?.verification ?? null,
       gitSnapshot: snapshot,
       recentTerminal: recent,
@@ -1335,7 +1335,7 @@ async function buildHandoffPromptForSource(resolved, { reason = 'manual', resetT
     task?.comparePrompt && `원래 요청:\n${task.comparePrompt.slice(0, 4000)}`,
     snapshot?.files?.length && '현재 변경 파일:\n' + snapshot.files.slice(0, 80).map(file => '- ' + file.name).join('\n'),
     task?.verification && `기록된 검증: ${task.verification.profile ?? ''} ${task.verification.result ?? ''}`,
-    task?.planner && `작업 메모 및 남은 일:\n${task.planner.slice(0, 3000)}`,
+    legacyPlanner(task) && `작업 메모 및 남은 일:\n${legacyPlanner(task).slice(0, 3000)}`,
     recent && `이전 에이전트 터미널의 최근 출력:\n${recent.slice(-6000)}`
   ].filter(Boolean).join('\n\n');
 }
@@ -1898,10 +1898,44 @@ async function launchAgentFromMenu(provider) {
   return openWorkspace(cwd, provider, undefined, localStorage.getItem('agent-exe-' + provider) || undefined, area);
 }
 
-function showPlanner() {
-  openReview('planner');
-  if (actionTask()) byId('planner-input').focus();
+// 작업 메모는 노트다(설계 §3.6). 작업마다 메모 노트 하나(task.memoNote)를 두고 연결한 노트(noteRefs)에도 넣는다.
+// 옛 플래너 값(task.planner)은 노트 폴더가 정해져 있을 때 처음 한 번 '<작업 이름> 메모.md'로 내보낸다.
+// 폴더가 없으면 값을 그대로 두고(옛 화면에서 계속 고친다) 폴더를 고르면 내보낸다. 옛 값은 지우지 않는다(되돌릴 길).
+const memoTitle = task => (task.name || '작업') + ' 메모';
+async function linkMemo(task, text) {
+  const saved = await api.noteWrite({ suggestedTitle: memoTitle(task), text });
+  task.memoNote = saved.file;
+  if (window.hermitReviewHeader) window.hermitReviewHeader.linkNote(task.id, saved.file, saved.name);
+  else persist();
+  return saved;
 }
+async function exportPlanner(task) {
+  if (!task?.planner?.trim() || task.memoNote || !window.hermitNotes?.getFolder()) return false;
+  await linkMemo(task, task.planner);
+  return true;
+}
+async function exportPlanners() {
+  let moved = 0;
+  for (const task of tasks) if (await exportPlanner(task).catch(() => false)) moved++;
+  if (moved) toast(`작업 메모 ${moved}개를 노트 폴더로 옮겼습니다.`, { kind: 'info', timeout: 4000 });
+  return moved;
+}
+// 이어받기에 넣을 옛 플래너 값: 메모 노트로 옮겼으면 연결한 노트로 들어가므로 비운다.
+function legacyPlanner(task) { return task?.memoNote ? '' : task?.planner ?? ''; }
+
+async function openTaskMemo(task = actionTask()) {
+  if (!task) { toast('작업 세션을 열면 그 작업의 메모를 적을 수 있습니다.', { kind: 'info', timeout: 3000 }); return; }
+  await exportPlanner(task).catch(report);
+  // 노트 폴더가 없고 옛 값이 있으면 옛 화면에서 이어 쓴다(폴더를 고르면 옮긴다).
+  if (!task.memoNote && task.planner?.trim()) { openReview('planner'); byId('planner-input').focus(); return; }
+  if (task.memoNote && !(await api.noteRead(task.memoNote).then(() => true, () => false))) task.memoNote = '';
+  if (!task.memoNote) await linkMemo(task, '# ' + memoTitle(task) + '\n\n');
+  const name = task.memoNote.split(/[\\/]/).at(-1).replace(/\.md$/i, '');
+  showNote({ id: crypto.randomUUID(), file: task.memoNote, name, text: '' }, workAreaFor());
+}
+function showPlanner() { return openTaskMemo(); }
+document.addEventListener('hermit-notes-folder-change', () => { exportPlanners().catch(report); });
+setTimeout(() => { exportPlanners().catch(report); }, 3000);
 // Orca's floating-terminal empty state: the quick actions that used to live in the corner popover.
 byId('floating-new-note').onclick = () => { closeScratchChooser(false); Promise.resolve().then(() => newNote()).catch(report); };
 byId('floating-open-note').onclick = () => { closeScratchChooser(false); Promise.resolve().then(() => showMarkdownNotes()).catch(report); };
