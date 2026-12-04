@@ -275,6 +275,10 @@ app.whenReady().then(() => {
   createTray();
   useProbeCache(path.join(app.getPath('userData'), 'agents.json'));
   setTimeout(() => attachments.pruneAttachments(attachmentDirectory()), 30000);
+  // 지운 기능(명령어 검색·예약 작업·비용 원장)이 남긴 파일. 더는 읽지 않으므로 지운다(없으면 아무것도 하지 않는다).
+  for (const name of ['knowledge-index.jsonl', 'schedules.json', 'usage-ledger.jsonl']) {
+    fs.rm(path.join(app.getPath('userData'), name), { force: true }).catch(() => {});
+  }
   runs = createRunStore({
     file: path.join(app.getPath('userData'), 'runs', 'runs.json'),
     onChange: (run, change) => window?.webContents.send('run-update', run, change)

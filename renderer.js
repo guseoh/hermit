@@ -1487,7 +1487,7 @@ for (const [id, variable] of [['workspaces-panel', '--workspaces-custom'], ['res
   panel.append(handle);
 }
 
-// 좌우 사이드바 접기: 제목줄의 토글 한 쌍(Ctrl+B·Ctrl+L)이 맡는다. window.toggleSidebar(id)로도 부른다.
+// 좌우 사이드바 접기: 제목줄의 토글 한 쌍(Alt+1·Alt+2, 터미널 안에서도 앱이 받는다)이 맡는다. window.toggleSidebar(id)로도 부른다.
 const sidebarToggles = { 'workspaces-panel': 'window-project-toggle', 'results-panel': 'show-changes' };
 const sidebarCollapse = {};
 for (const id of ['workspaces-panel', 'results-panel']) {
@@ -1495,8 +1495,8 @@ for (const id of ['workspaces-panel', 'results-panel']) {
   const toggle = byId(sidebarToggles[id]);
   const key = 'collapsed-' + id;
   const content = panel.querySelectorAll('[data-sidebar-content]');
-  const label = id === 'workspaces-panel' ? '프로젝트 사이드바' : '작업 검토 패널';
-  const shortcut = id === 'workspaces-panel' ? ' (Ctrl+B)' : ' (Ctrl+L)';
+  const label = id === 'workspaces-panel' ? '왼쪽 패널' : '오른쪽 패널';
+  const shortcut = id === 'workspaces-panel' ? ' (Alt+1)' : ' (Alt+2)';
   const setCollapsed = collapsed => {
     panel.dataset.collapsed = String(collapsed);
     for (const element of content) element.hidden = collapsed;

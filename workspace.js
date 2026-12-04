@@ -2,6 +2,8 @@
 // (Codex·Claude Code·Antigravity) 또는 셸을 실행한다. 채팅 UI는 없고, 모든 에이전트는 터미널(TUI)에서 쓴다.
 // 대화를 이어 갈 수 있게 Claude는 작업마다 세션 ID(task.sessionId)를, Codex는 thread ID(task.threadId)를 기억한다.
 const taskKey = 'agent-workbench-tasks-v1';
+// 지운 새 작업 세션의 worktree 기본값
+localStorage.removeItem('agent-task-worktree');
 let tasks;
 try { tasks = JSON.parse(localStorage.getItem(taskKey) ?? '[]'); } catch { tasks = []; }
 if (!Array.isArray(tasks)) tasks = [];
