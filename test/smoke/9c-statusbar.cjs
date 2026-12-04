@@ -1,8 +1,8 @@
-// Task 07.4: 창 전체 하단 상태바 — 양쪽 패널을 접어도 창 폭 그대로, 확인된 0%와 미조회(—) 구별,
-// 지금 터미널 에이전트 강조, 좁은 창에서 `에이전트 N ▾`로 묶고 다시 넓히면 복원, 사용자 숨김 설정 유지.
+// 창 전체 하단 상태바 — 양쪽 패널을 접어도 창 폭 그대로, 확인된 0%와 미조회(—) 구별,
+// 지금 터미널 에이전트 강조, 좁은 창에서 주간을 숨기고 지금 에이전트만 남기며 다시 넓히면 복원, 사용자 숨김 설정 유지.
 module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => {
   const nowSec = Math.floor(Date.now() / 1000);
-  const seg = id => `document.querySelector("#agent-usage [data-statusbar-widget=${id}]")`;
+  const seg = id => `byId("usage-button").querySelector(".usage-agent[data-provider=${id}]")`;
   const original = await evaluate('window.hermitTerminalConfig.runningAgent.toString()');
   try {
     await evaluate(`window.hermitAgentUsage.setDataForTest({
@@ -12,7 +12,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => 
     }); true`);
     assert.equal(await evaluate(seg('claude') + '.querySelector(".usage-pct").textContent'), '0%', '확인된 0%는 그대로');
     assert.equal(await evaluate(seg('codex') + '.querySelector(".usage-pct").textContent'), '—', '미조회는 —');
-    assert.match(await evaluate(seg('codex') + '.getAttribute("aria-label")'), /Codex 사용량 미조회/);
+    assert.match(await evaluate('byId("usage-button").getAttribute("aria-label")'), /Codex 조회 실패/);
     assert.equal(await evaluate(seg('claude') + '.querySelector(".usage-name").textContent'), 'Claude');
 
     // 양쪽 패널을 접어도 상태바는 창 전체 폭이다.
@@ -32,29 +32,28 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => 
       throw error;
     });
 
-    // 좁은 창: 다른 에이전트는 `에이전트 N ▾`로 묶이고 Codex·절전·리소스는 남는다. 묶음을 누르면 전체 사용량이 열린다.
+    // 좁은 창: 주간을 숨기고, 그래도 모자라면 지금 에이전트(Codex)만 남긴다. 절전·리소스도 남는다. 단추를 누르면 전체 사용량이 열린다.
     await command('Emulation.setDeviceMetricsOverride', { width: 300, height: 600, deviceScaleFactor: 1, mobile: false });
-    await waitFor(() => evaluate('!byId("agent-usage").querySelector(".usage-more").hidden'), 'agents grouped').catch(async error => {
-      error.message += ' ' + await evaluate('(() => { const bar = byId("agent-usage"); return JSON.stringify({ inner: innerWidth, scroll: bar.scrollWidth, client: bar.clientWidth, squeeze: bar.dataset.squeeze ?? null, kids: [...bar.children].map(n => (n.dataset.statusbarWidget || n.className) + ":" + Math.round(n.getBoundingClientRect().width) + (n.hidden ? "h" : "") + (n.dataset.collapsed ? "c" : "")) }); })()');
+    const shownParts = '[...byId("usage-button").querySelectorAll(".usage-agent")].filter(n => getComputedStyle(n).display !== "none").map(n => n.dataset.provider)';
+    await waitFor(() => evaluate('["others", "tight"].includes(byId("agent-usage").dataset.squeeze) && JSON.stringify(' + shownParts + ') === JSON.stringify(["codex"])'), 'only the active agent').catch(async error => {
+      error.message += ' ' + await evaluate('(() => { const bar = byId("agent-usage"); return JSON.stringify({ inner: innerWidth, scroll: bar.scrollWidth, client: bar.clientWidth, squeeze: bar.dataset.squeeze ?? null, shown: ' + shownParts + ', kids: [...bar.children].map(n => (n.dataset.statusbarWidget || n.className) + ":" + Math.round(n.getBoundingClientRect().width) + (n.hidden ? "h" : "")) }); })()');
       throw error;
     });
-    assert.match(await evaluate('byId("agent-usage").querySelector(".usage-more").textContent'), /^에이전트 [12] ▾$/);
-    assert.equal(await evaluate(seg('codex') + '.dataset.collapsed ?? null'), null, '지금 에이전트는 남는다');
-    assert.equal(await evaluate('byId("agent-usage").scrollWidth <= byId("agent-usage").clientWidth + 1'), true, '한 줄에 맞는다');
+    assert.equal(await evaluate('byId("agent-usage").scrollWidth <= byId("agent-usage").clientWidth + 1'), true, '한 줄에 맞는다 ' +
+      await evaluate('(() => { const bar = byId("agent-usage"); return JSON.stringify({ scroll: bar.scrollWidth, client: bar.clientWidth, squeeze: bar.dataset.squeeze ?? null, kids: [...bar.children].map(n => (n.id || n.className) + ":" + Math.round(n.getBoundingClientRect().width) + (n.hidden ? "h" : "")) }); })()'));
     assert.equal(await evaluate('getComputedStyle(byId("sleep-button")).display !== "none" && getComputedStyle(byId("resource-button")).display !== "none"'), true);
     await shot('9c-statusbar-narrow');
-    await evaluate('byId("agent-usage").querySelector(".usage-more").click(); 0');
-    await waitFor(() => evaluate('byId("agent-usage-popover").matches(":popover-open")'), 'grouped popover');
+    await evaluate('byId("usage-button").click(); 0');
+    await waitFor(() => evaluate('byId("agent-usage-popover").matches(":popover-open")'), 'usage popover');
     assert.equal(await evaluate('byId("agent-usage-popover").querySelector(".usage-tab[aria-pressed=true]")?.dataset.view'), 'all');
     await evaluate('byId("agent-usage-popover").hidePopover(); 0');
 
     // 사용자가 숨긴 위젯은 좁힘·복원과 별개로 숨김을 유지하고, 넓히면 나머지는 제자리로 돌아온다.
     await evaluate('window.hermitStatusbar.setVisible("agy", false); true');
     await command('Emulation.clearDeviceMetricsOverride', {});
-    await waitFor(() => evaluate('byId("agent-usage").querySelector(".usage-more").hidden && !byId("agent-usage").querySelector("[data-collapsed]")'), 'restored when wide');
-    assert.equal(await evaluate(seg('agy') + '.hidden'), true);
-    assert.equal(await evaluate(seg('claude') + '.hidden'), false);
-    assert.equal(await evaluate('byId("agent-usage").dataset.squeeze ?? null'), null);
+    await waitFor(() => evaluate('!byId("agent-usage").dataset.squeeze'), 'restored when wide');
+    assert.equal(await evaluate(seg('agy')), null, '숨긴 에이전트는 단추에 없다');
+    assert.equal(await evaluate('getComputedStyle(' + seg('claude') + ').display !== "none"'), true);
   } finally {
     await command('Emulation.clearDeviceMetricsOverride', {}).catch(() => {});
     await evaluate(`window.hermitTerminalConfig.runningAgent = (${original}); window.hermitStatusbar.setVisible("agy", true);

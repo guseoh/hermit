@@ -469,23 +469,6 @@ header, footer { display: flex; align-items: center; justify-content: space-betw
   background: transparent; color: var(--foreground); font-size: var(--text-xs); border-radius: var(--radius-sm); cursor: pointer;
 }
 #agent-usage .usage-segment:hover, #agent-usage .usage-segment[aria-expanded=true] { background: var(--accent); }
-#agent-usage .usage-segment .usage-pct { font-weight: 600; min-width: 3ch; }
-#agent-usage .usage-segment .usage-win { color: var(--muted-foreground); font-size: var(--text-2xs); font-family: var(--mono); }
-#agent-usage .usage-segment .usage-pct { font-family: var(--mono); }
-#agent-usage .usage-segment .usage-name { color: var(--muted-foreground); font-size: var(--text-2xs); }
-#agent-usage .usage-segment[data-active=true] .usage-name { color: var(--foreground); font-weight: 600; }
-/* 지금 터미널의 에이전트가 있을 때만 나머지를 한 단계 낮춘다(평상시 반복 강조 없음). */
-#agent-usage:has(.usage-segment[data-active=true]) .usage-segment:not([data-active=true]):not(.usage-more) { color: var(--muted-foreground); }
-#agent-usage .usage-segment[data-collapsed] { display: none; }
-#agent-usage .usage-more { color: var(--muted-foreground); font-size: var(--text-2xs); }
-#agent-usage .usage-more[hidden] { display: none; }
-#agent-usage[data-squeeze] .usage-name, #agent-usage[data-squeeze] .usage-win, #agent-usage[data-squeeze] meter { display: none; }
-#agent-usage[data-squeeze=tight] #resource-button > span:not(#resource-icon),
-#agent-usage[data-squeeze=tight] #sleep-button:not([data-active=true]) #sleep-label { display: none; }
-#agent-usage .usage-segment[data-severity=warn] .usage-pct { color: var(--warning); }
-#agent-usage .usage-segment[data-severity=critical] .usage-pct { color: var(--destructive); }
-.usage-segment .agent-mark .workbench-icon { width: 15px; height: 15px; }
-.usage-segment meter { width: 56px; height: 6px; }
 .usage-bar-unit meter { width: 48px; height: 5px; }
 .usage-window meter { width: 100%; height: 8px; }
 .usage-segment meter::-webkit-meter-bar, .usage-bar-unit meter::-webkit-meter-bar, .usage-window meter::-webkit-meter-bar { background: color-mix(in srgb, var(--muted-foreground) 22%, transparent); border: 0; border-radius: var(--radius-full); height: 100%; }

@@ -2,9 +2,9 @@
 // 설정은 hermit-statusbar-v1({ hidden: [id…] })에 저장하고, 상태바 오른쪽 단추 메뉴와 설정 > 단축키 & 상태바에서 바꾼다.
 export const storageKey = 'hermit-statusbar-v1';
 export const widgets = [
-  { id: 'claude', label: 'Claude 한도' },
-  { id: 'codex', label: 'Codex 한도' },
-  { id: 'agy', label: 'Antigravity 상태' },
+  { id: 'claude', label: 'Claude 사용량' },
+  { id: 'codex', label: 'Codex 사용량' },
+  { id: 'agy', label: 'agy 사용량' },
   { id: 'sleep', label: '절전 방지' },
   { id: 'resource', label: '리소스' }
 ];
