@@ -73,8 +73,10 @@ export function distinguish(items) {
   const counts = new Map();
   const key = item => (item.project ?? '') + '\u0000' + (item.agent ?? 'shell');
   for (const item of items) counts.set(key(item), (counts.get(key(item)) ?? 0) + 1);
-  // 이름이 프로젝트 이름과 같으면 둘째 줄과 겹치므로 붙이지 않는다.
-  return items.map(item => ({ ...item, suffix: counts.get(key(item)) > 1 && item.name && item.name !== item.project ? item.name : '' }));
+  // 이름이 프로젝트 이름과 같으면 둘째 줄과 겹치므로 위치(패널 N·스크래치)를 붙인다.
+  // 좁은 패널에서 둘째 줄 끝(위치)이 잘려도 첫 줄에서 구별된다.
+  const label = item => item.name && item.name !== item.project ? item.name : (item.location ?? '');
+  return items.map(item => ({ ...item, suffix: counts.get(key(item)) > 1 ? label(item) : '' }));
 }
 
 // 둘째 줄: 프로젝트 · 브랜치 · 위치. 브랜치가 프로젝트 이름과 같거나(깃이 아닌 폴더) 없으면 뺀다.

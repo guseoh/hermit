@@ -8,7 +8,7 @@ module.exports = async ({ evaluate, waitFor, assert, fixtures, path, shot }) => 
   await waitFor(() => evaluate('!!' + pane + '?.running && ' + pane + '.atPrompt === true'), 'scratch shell at prompt');
   const write = text => evaluate(`new Promise(resolve => ${pane}.terminal.write(${JSON.stringify(text)}, resolve)).then(() => true)`);
   const row = 'byId("terminal-rows").querySelector("[data-terminal-row=" + JSON.stringify(' + pane + '.id) + "]")';
-  const rowText = () => evaluate('(() => { const r = ' + row + '; return r && [r.dataset.state, r.querySelector(".terminal-agent").textContent, r.querySelector(".terminal-status").textContent, r.querySelector(".terminal-row-meta").textContent.endsWith("스크래치")]; })()');
+  const rowText = () => evaluate('(() => { const r = ' + row + '; return r && [r.dataset.state, r.querySelector(".terminal-agent").textContent.split(" · ")[0], r.querySelector(".terminal-status").textContent, r.querySelector(".terminal-row-meta").textContent.endsWith("스크래치")]; })()');
   const projectKey = JSON.stringify(fixtures[0].cwd.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase());
   const counts = `byId("project-rows").querySelector('[data-project-key="' + CSS.escape(${projectKey}) + '"] .project-row-counts')?.textContent ?? ""`;
   const same = expected => async () => JSON.stringify(await rowText()) === JSON.stringify(expected);

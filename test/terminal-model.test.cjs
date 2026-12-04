@@ -50,16 +50,17 @@ test('포커스 중 순서 고정: 이전 순서를 지키고 새 줄은 끝에'
   assert.deepEqual(keepOrder(items, null).map(item => item.id), ['a', 'b', 'c']);
 });
 
-test('둘째 줄과 구별 이름: 같은 프로젝트·에이전트가 둘이면 이름을 붙이고, 브랜치가 프로젝트 이름과 같으면 뺀다', async () => {
+test('둘째 줄과 구별 이름: 같은 프로젝트·에이전트가 둘이면 이름(없으면 위치)을 붙이고, 브랜치가 프로젝트 이름과 같으면 뺀다', async () => {
   const { distinguish, secondLine } = await load();
   const rows = distinguish([
     { project: 'csforge', agent: 'claude', name: '로그인 수정' },
-    { project: 'csforge', agent: 'claude', name: '' },
+    { project: 'csforge', agent: 'claude', name: '', location: '패널 2' },
     { project: 'csforge', agent: 'shell', name: 'x' },
-    { project: 'p', agent: 'shell', name: 'p' },
+    { project: 'p', agent: 'shell', name: 'p', location: '패널 1' },
     { project: 'p', agent: 'shell', name: 'q' }
   ]);
-  assert.deepEqual(rows.map(row => row.suffix), ['로그인 수정', '', '', '', 'q']);
+  // 쓸 만한 이름이 없으면(빈 이름·프로젝트와 같은 이름) 위치로 구별한다.
+  assert.deepEqual(rows.map(row => row.suffix), ['로그인 수정', '패널 2', '', '패널 1', 'q']);
   assert.equal(secondLine({ project: 'csforge', branch: 'dev', location: '패널 2' }), 'csforge · dev · 패널 2');
   assert.equal(secondLine({ project: 'csforge', branch: 'csforge', location: '스크래치' }), 'csforge · 스크래치');
 });
