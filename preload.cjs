@@ -123,6 +123,11 @@ contextBridge.exposeInMainWorld('workbench', {
   onExit: callback => ipcRenderer.on('terminal-exit', (_, id, value) => callback(id, value)),
   // ── Stage C 트랙 1(터미널·설정) ── 이 아래에만 더한다.
   updateState: () => ipcRenderer.invoke('update-state'),
+  updateInfo: () => ipcRenderer.invoke('update-info'),
+  checkForUpdate: () => ipcRenderer.invoke('update-check'),
+  markUpdateNotesSeen: version => ipcRenderer.invoke('update-notes-seen', version),
+  onUpdateStateChanged: callback => ipcRenderer.on('update-state-changed', (_, info) => callback(info)),
+  setUpdateTestState: payload => ipcRenderer.invoke('update-test-state', payload),
   shellProfiles: refresh => ipcRenderer.invoke('shell-profiles', refresh === true),
   agentHubInstructions: cwd => ipcRenderer.invoke('agent-hub-instructions', cwd),
   agentHubRead: (cwd, filePath) => ipcRenderer.invoke('agent-hub-read', cwd, filePath),

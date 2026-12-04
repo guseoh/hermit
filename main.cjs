@@ -185,6 +185,23 @@ function createTray() {
 }
 // 받아 둔 업데이트가 있으면 종료 전에 설치를 알리고 다시 시작할지 묻는다(main/update-prompt.cjs).
 const updatePrompt = require('./main/update-prompt.cjs');
+const updateNotesStore = require('./main/update-notes-store.cjs');
+const updateNotesFile = () => path.join(app.getPath('userData'), 'update-notes.json');
+function updateInfoSnapshot() {
+  return {
+    currentVersion: app.getVersion(),
+    packaged: app.isPackaged,
+    pendingVersion: updatePrompt.state.version,
+    pendingNotes: updatePrompt.state.notes,
+    lastCheckAt: updatePrompt.state.lastCheckAt,
+    checkStatus: updatePrompt.state.checkStatus,
+    checkMessage: updatePrompt.state.checkMessage,
+    whatsNew: updatePrompt.state.whatsNew
+  };
+}
+function notifyUpdateState() {
+  window?.webContents.send('update-state-changed', updateInfoSnapshot());
+}
 let updateQuitDecided = false;
 let systemEnding = false;
 app.on('before-quit', event => {
@@ -243,37 +260,110 @@ function scheduleIdleInstall() {
     installUpdateNow();
   }, 60 * 1000);
 }
-function startAutoUpdate() {
-  if (!app.isPackaged || !autoUpdate || updater) return;
-  try { ({ autoUpdater: updater } = require('electron-updater')); } catch { return; }
+function initUpdater() {
+  if (!app.isPackaged || updater) return !!updater;
+  try { ({ autoUpdater: updater } = require('electron-updater')); } catch { return false; }
   updater.autoDownload = true;
   updater.autoInstallOnAppQuit = true;
+  updater.on('update-available', info => {
+    const ver = String(info?.version ?? '');
+    updatePrompt.state.checkStatus = 'available';
+    updatePrompt.state.checkMessage = (ver ? 'v' + ver + ' ' : '') + '새 업데이트를 내려받는 중입니다.';
+    notifyUpdateState();
+  });
+  updater.on('update-not-available', () => {
+    updatePrompt.state.checkStatus = 'up-to-date';
+    updatePrompt.state.checkMessage = '최신 버전을 사용 중입니다.';
+    notifyUpdateState();
+  });
   updater.on('update-downloaded', info => {
     pendingUpdate = String(info?.version ?? '');
+    const notes = updatePrompt.normalizeReleaseNotes(info?.releaseNotes);
     updatePrompt.state.version = pendingUpdate;
+    updatePrompt.state.notes = notes;
+    updatePrompt.state.checkStatus = 'downloaded';
+    updatePrompt.state.checkMessage = (pendingUpdate ? 'v' + pendingUpdate + ' ' : '') + '업데이트가 준비되었습니다.';
+    if (pendingUpdate) {
+      updateNotesStore.writeUpdateNotes(updateNotesFile(), { version: pendingUpdate, notes, shown: false });
+    }
     window?.webContents.send('update-ready', pendingUpdate);
+    notifyUpdateState();
     updateTray();
     scheduleIdleInstall();
   });
-  updater.on('error', () => {});
+  updater.on('error', error => {
+    updatePrompt.state.checkStatus = 'error';
+    updatePrompt.state.checkMessage = updatePrompt.formatCheckError(error);
+    notifyUpdateState();
+  });
+  return true;
+}
+function startAutoUpdate() {
+  if (!app.isPackaged || !autoUpdate || updateTimer) return;
+  if (!initUpdater()) return;
   setTimeout(() => checkForUpdate(), 10000);
   updateTimer = setInterval(checkForUpdate, updatePrompt.CHECK_INTERVAL_MS);
   powerMonitor.on('resume', checkForUpdate);
   powerMonitor.on('unlock-screen', checkForUpdate);
 }
 // 정기 확인(1시간) 외에 창 포커스·절전 해제 때도 확인한다(15분에 한 번까지). 이미 받아 둔 버전이 있으면 쉰다.
-function checkForUpdate() {
-  if (!updater || !autoUpdate || pendingUpdate) return;
+// 수동 확인(manual: true)은 15분 제한을 우회하고 확인 결과를 상태에 기록한다.
+async function checkForUpdate({ manual = false } = {}) {
+  if (!app.isPackaged) {
+    if (manual) {
+      updatePrompt.state.checkStatus = 'disabled';
+      updatePrompt.state.checkMessage = '개발 실행 모드에서는 업데이트를 확인할 수 없습니다.';
+      notifyUpdateState();
+    }
+    return updateInfoSnapshot();
+  }
+  if (pendingUpdate) {
+    if (manual) {
+      lastCheckAt = Date.now();
+      updatePrompt.state.lastCheckAt = lastCheckAt;
+      updatePrompt.state.checkStatus = 'downloaded';
+      updatePrompt.state.checkMessage = 'v' + pendingUpdate + ' 업데이트가 이미 준비되어 있습니다.';
+      notifyUpdateState();
+    }
+    return updateInfoSnapshot();
+  }
+  if (!manual && (!updater || !autoUpdate)) return updateInfoSnapshot();
+  if (manual && !updater && !initUpdater()) {
+    updatePrompt.state.checkStatus = 'error';
+    updatePrompt.state.checkMessage = '업데이트 모듈을 불러오지 못했습니다.';
+    notifyUpdateState();
+    return updateInfoSnapshot();
+  }
   const now = Date.now();
-  if (!updatePrompt.shouldCheck({ lastCheckAt, now })) return;
+  if (!updatePrompt.shouldCheck({ lastCheckAt, now, manual })) return updateInfoSnapshot();
   lastCheckAt = now;
-  updater.checkForUpdates().catch(() => {});
+  updatePrompt.state.lastCheckAt = now;
+  updatePrompt.state.checkStatus = 'checking';
+  updatePrompt.state.checkMessage = '업데이트를 확인하는 중…';
+  notifyUpdateState();
+  try {
+    await updater.checkForUpdates();
+    if (updatePrompt.state.checkStatus === 'checking') {
+      updatePrompt.state.checkStatus = 'up-to-date';
+      updatePrompt.state.checkMessage = '최신 버전을 사용 중입니다.';
+      notifyUpdateState();
+    }
+  } catch (error) {
+    updatePrompt.state.checkStatus = 'error';
+    updatePrompt.state.checkMessage = updatePrompt.formatCheckError(error);
+    notifyUpdateState();
+  }
+  return updateInfoSnapshot();
 }
 
 app.whenReady().then(() => {
   if (!singleInstance) return;
   createTray();
   useProbeCache(path.join(app.getPath('userData'), 'agents.json'));
+  const savedUpdateNotes = updateNotesStore.readUpdateNotes(updateNotesFile());
+  if (updatePrompt.shouldShowWhatsNew({ currentVersion: app.getVersion(), record: savedUpdateNotes })) {
+    updatePrompt.state.whatsNew = { version: savedUpdateNotes.version, notes: savedUpdateNotes.notes };
+  }
   setTimeout(() => attachments.pruneAttachments(attachmentDirectory()), 30000);
   // 지운 기능(명령어 검색·예약 작업·비용 원장)이 남긴 파일. 더는 읽지 않으므로 지운다(없으면 아무것도 하지 않는다).
   for (const name of ['knowledge-index.jsonl', 'schedules.json', 'usage-ledger.jsonl']) {
@@ -666,6 +756,7 @@ app.whenReady().then(() => {
   // 도메인별 IPC(main/ipc/*.cjs). 새 기능은 main.cjs 대신 여기에 파일을 더한다.
   require('./main/ipc/index.cjs').registerAll({
     handle, app, shell, dialog, shellExe, changes, files, probe, codexHost,
+    updateNotesFile, checkForUpdate,
     onCodexRateLimits: listener => codexRateLimitListeners.add(listener),
     getWindow: () => window,
     send: (channel, ...args) => window?.webContents.send(channel, ...args)

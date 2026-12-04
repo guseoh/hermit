@@ -115,26 +115,215 @@ function select(options, value, onChange, label) {
   return input;
 }
 
+function formatUpdateCheckTime(atMs) {
+  if (!Number.isFinite(atMs) || atMs <= 0) return '아직 확인하지 않음';
+  const at = new Date(atMs);
+  const now = new Date();
+  const sameDay = at.toDateString() === now.toDateString();
+  const time = at.toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' });
+  if (sameDay) return '오늘 ' + time;
+  return at.toLocaleDateString('ko-KR', { year: 'numeric', month: 'numeric', day: 'numeric' }) + ' ' + time;
+}
+
+function previewUpdateNotes(text) {
+  if (typeof text !== 'string' || !text.trim()) return { preview: '', truncated: false };
+  const lines = text.split('\n');
+  let truncated = false;
+  let sliced = text;
+  if (lines.length > 4) {
+    sliced = lines.slice(0, 4).join('\n');
+    truncated = true;
+  }
+  if (sliced.length > 240) {
+    sliced = sliced.slice(0, 239).trimEnd() + '…';
+    truncated = true;
+  } else if (truncated && !sliced.endsWith('…')) {
+    sliced = sliced.trimEnd() + '…';
+  }
+  return { preview: sliced, truncated };
+}
+
 function buildNotificationsExtra() {
-  const box = el('div', 'settings-hub-card');
+  const box = el('div', 'settings-hub-card update-status-card');
+  box.id = 'settings-update-card';
   const head = el('div', 'settings-hub-card-head');
   head.append(el('strong', '', '앱 업데이트 상태'));
-  const statusEl = el('p', 'settings-hub-muted', '확인 중…');
-  box.append(head, statusEl);
+  const actions = el('div', 'update-status-actions');
+  const checkBtn = el('button', 'ghost update-check-btn', '지금 확인');
+  checkBtn.type = 'button';
+  actions.append(checkBtn);
+  head.append(actions);
+
+  const metaList = el('div', 'update-meta-list');
+  const versionRow = el('div', 'update-meta-row');
+  const versionValue = el('span', 'update-meta-value');
+  versionRow.append(el('span', 'update-meta-label', '현재 버전'), versionValue);
+
+  const checkedRow = el('div', 'update-meta-row');
+  const checkedValue = el('span', 'update-meta-value', '아직 확인하지 않음');
+  checkedRow.append(el('span', 'update-meta-label', '마지막 확인'), checkedValue);
+
+  const pendingRow = el('div', 'update-meta-row');
+  pendingRow.hidden = true;
+  const pendingValue = el('span', 'update-meta-value');
+  pendingRow.append(el('span', 'update-meta-label', '새 버전'), pendingValue);
+
+  metaList.append(versionRow, checkedRow, pendingRow);
+
+  const statusEl = el('p', 'update-status-message', '확인 중…');
+  statusEl.setAttribute('role', 'status');
+
+  const notesBox = el('div', 'update-notes-box');
+  notesBox.hidden = true;
+  const notesHead = el('div', 'update-notes-head');
+  const notesTitle = el('span', '', '패치 내역');
+  notesHead.append(notesTitle);
+  const notesBody = el('div', 'update-notes-body');
+  const notesToggle = el('button', 'ghost update-notes-toggle', '전체 보기');
+  notesToggle.type = 'button';
+  notesToggle.hidden = true;
+  notesBox.append(notesHead, notesBody, notesToggle);
+
+  box.append(head, metaList, statusEl, notesBox);
+
+  let latestInfo = null;
+  let notesExpanded = false;
+  let checking = false;
+
+  function renderNotes(version, rawNotes) {
+    const text = typeof rawNotes === 'string' ? rawNotes.trim() : '';
+    if (!text) {
+      notesBox.hidden = true;
+      notesBody.textContent = '';
+      notesToggle.hidden = true;
+      return;
+    }
+    notesBox.hidden = false;
+    notesTitle.textContent = version ? `v${version} 패치 내역` : '패치 내역';
+    const { preview, truncated } = previewUpdateNotes(text);
+    if (!truncated) {
+      notesBody.textContent = text;
+      notesToggle.hidden = true;
+    } else {
+      notesBody.textContent = notesExpanded ? text : preview;
+      notesToggle.hidden = false;
+      notesToggle.textContent = notesExpanded ? '접기' : '전체 보기';
+      notesToggle.setAttribute('aria-expanded', String(notesExpanded));
+    }
+  }
+
+  function render(info) {
+    latestInfo = info;
+    if (!info) {
+      versionValue.textContent = '알 수 없음';
+      checkedValue.textContent = '아직 확인하지 않음';
+      pendingRow.hidden = true;
+      statusEl.textContent = '업데이트 상태를 확인할 수 없습니다.';
+      statusEl.dataset.state = 'error';
+      checkBtn.disabled = true;
+      notesBox.hidden = true;
+      return;
+    }
+
+    // 현재 버전
+    versionValue.replaceChildren();
+    versionValue.append(el('span', 'settings-hub-mono', info.currentVersion ? 'v' + info.currentVersion : '알 수 없음'));
+    if (!info.packaged) {
+      const devBadge = el('span', 'settings-hub-badge', '개발 실행');
+      devBadge.dataset.state = 'muted';
+      versionValue.append(devBadge);
+    }
+
+    // 마지막 확인 시각
+    checkedValue.textContent = formatUpdateCheckTime(info.lastCheckAt);
+
+    // 수동 확인 버튼: 개발 실행에서는 비활성화
+    const isBusy = checking || info.checkStatus === 'checking';
+    checkBtn.disabled = !info.packaged || isBusy;
+    checkBtn.textContent = isBusy ? '확인 중…' : '지금 확인';
+    checkBtn.title = !info.packaged ? '개발 실행 모드에서는 업데이트를 확인할 수 없습니다.' : '지금 바로 새 버전을 확인합니다';
+
+    // 받아 둔 새 버전
+    if (info.pendingVersion) {
+      pendingRow.hidden = false;
+      pendingValue.replaceChildren();
+      const verBadge = el('span', 'settings-hub-badge', 'v' + info.pendingVersion);
+      verBadge.dataset.state = 'ok';
+      const restartBtn = el('button', 'primary', '지금 다시 시작');
+      restartBtn.type = 'button';
+      restartBtn.onclick = () => {
+        api.installUpdate?.().then(started => {
+          if (!started) status('설치할 업데이트가 없습니다. 설치한 앱에서만 업데이트를 받습니다.', 'warn');
+        }).catch(report);
+      };
+      pendingValue.append(verBadge, restartBtn);
+    } else {
+      pendingRow.hidden = true;
+      pendingValue.replaceChildren();
+    }
+
+    // 상태 문구
+    if (info.pendingVersion) {
+      statusEl.textContent = `v${info.pendingVersion} 업데이트가 준비되어 있습니다. 앱을 다시 시작하면 설치됩니다.`;
+      statusEl.dataset.state = 'ready';
+    } else if (!info.packaged) {
+      statusEl.textContent = info.checkMessage || '개발 실행 모드입니다. 설치 버전에서 자동 업데이트가 동작합니다.';
+      statusEl.dataset.state = 'muted';
+    } else if (info.checkStatus === 'error') {
+      statusEl.textContent = info.checkMessage || '업데이트를 확인하지 못했습니다.';
+      statusEl.dataset.state = 'error';
+    } else if (info.checkStatus === 'available' || info.checkStatus === 'checking') {
+      statusEl.textContent = info.checkMessage || '업데이트를 확인하는 중…';
+      statusEl.dataset.state = 'info';
+    } else if (info.checkStatus === 'up-to-date') {
+      statusEl.textContent = info.checkMessage || '최신 버전을 사용 중입니다.';
+      statusEl.dataset.state = 'info';
+    } else {
+      statusEl.textContent = '최신 버전을 사용 중입니다.';
+      statusEl.dataset.state = 'muted';
+    }
+
+    // 패치 내역(텍스트 전용, 길면 접기)
+    renderNotes(info.pendingVersion, info.pendingNotes);
+  }
+
+  notesToggle.onclick = () => {
+    notesExpanded = !notesExpanded;
+    if (latestInfo) renderNotes(latestInfo.pendingVersion, latestInfo.pendingNotes);
+  };
+
+  checkBtn.onclick = async () => {
+    if (checking || checkBtn.disabled) return;
+    checking = true;
+    checkBtn.disabled = true;
+    checkBtn.textContent = '확인 중…';
+    statusEl.textContent = '업데이트를 확인하는 중…';
+    statusEl.dataset.state = 'info';
+    try {
+      const info = await api.checkForUpdate?.();
+      checking = false;
+      render(info ?? await api.updateInfo?.());
+    } catch (error) {
+      checking = false;
+      statusEl.textContent = '확인 실패: ' + (error?.message || String(error));
+      statusEl.dataset.state = 'error';
+      if (latestInfo) checkBtn.disabled = !latestInfo.packaged;
+      checkBtn.textContent = '지금 확인';
+    }
+  };
+
+  api.onUpdateStateChanged?.(info => {
+    if (info && info.checkStatus !== 'checking') checking = false;
+    render(info);
+  });
 
   async function refresh() {
+    notesExpanded = false;
     try {
-      const info = await api.updateState?.();
-      if (!info) { statusEl.textContent = '업데이트 상태를 확인할 수 없습니다.'; return; }
-      if (info.version) {
-        statusEl.textContent = `v${info.version} 업데이트가 준비되어 있습니다. 앱을 다시 시작하면 설치됩니다.`;
-      } else if (!info.packaged) {
-        statusEl.textContent = '개발 실행 모드입니다. 설치 버전에서 자동 업데이트가 동작합니다.';
-      } else {
-        statusEl.textContent = '최신 버전을 사용 중입니다.';
-      }
+      const info = await api.updateInfo?.();
+      render(info);
     } catch {
-      statusEl.textContent = '업데이트 상태를 확인할 수 없습니다.';
+      render(null);
     }
   }
 

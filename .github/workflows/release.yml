@@ -18,6 +18,7 @@ concurrency:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   release:
@@ -27,6 +28,8 @@ jobs:
       RELEASES_REPO: guseoh/hermit-releases
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - name: Check the releases token
         shell: pwsh
@@ -76,10 +79,16 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          SOURCE_GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          $subject = git log -1 --format=%s
-          $notes = "Hermit $env:VERSION`n`n변경: $subject`n`n설치한 앱은 자동으로 받아 둔 뒤, 에이전트 작업이 없고 Hermit을 10분간 쓰지 않으면 설치하고 다시 시작합니다."
+          $notesFile = "dist/release-notes.md"
+          node scripts/release-notes.cjs --version "$env:VERSION" --out $notesFile
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $notesFile)) {
+            $subject = git log -1 --format=%s
+            "Hermit $env:VERSION`n`n변경: $subject`n`n설치한 앱은 자동으로 받아 둔 뒤, 에이전트 작업이 없고 Hermit을 10분간 쓰지 않으면 설치하고 다시 시작합니다." | Set-Content -Path $notesFile -Encoding UTF8
+          }
           gh release create "v$env:VERSION" `
             "dist/Hermit-Setup-$env:VERSION.exe" "dist/Hermit-Setup-$env:VERSION.exe.blockmap" dist/latest.yml `
-            --repo $env:RELEASES_REPO --target main --title "Hermit $env:VERSION" --notes $notes
+            --repo $env:RELEASES_REPO --target main --title "Hermit $env:VERSION" --notes-file $notesFile
