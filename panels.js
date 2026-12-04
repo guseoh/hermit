@@ -673,6 +673,7 @@ function applyLayoutPreset(id) {
     const from = tab.workArea;
     from.tabs.delete(tab);
     from.tabOrder = from.tabOrder.filter(item => item !== tab);
+    if (from.recent) from.recent = from.recent.filter(item => item !== tab);
     if (from.current === tab) { from.current = null; from.actions.replaceChildren(); from.panel.terminalTab = null; }
     attachWorkAreaTab(tab, target, false);
   });
@@ -744,6 +745,8 @@ function removeWorkAreaTab(tab) {
   if (!area) return;
   area.tabs.delete(tab);
   area.tabOrder = area.tabOrder.filter(item => item !== tab);
+  // 최근 탭 목록(Ctrl+Tab)에서도 뺀다. 남겨 두면 닫은 터미널(xterm·캔버스)이 GC되지 않는다.
+  if (area.recent) area.recent = area.recent.filter(item => item !== tab);
   tab.workArea = tab.workspacePanel = null;
   tab.host.remove();
   if (!area.tabs.size && detachWorkspacePanel(area.panel)) {

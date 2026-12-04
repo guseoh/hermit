@@ -19,12 +19,13 @@ export function pasteText(text) {
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-  let recent = null;
-  let lastSent = null;
+  // 터미널 객체 대신 ID를 기억한다(닫은 터미널을 붙잡지 않게).
+  let recentId = null;
+  let lastSentId = null;
   document.addEventListener('focusin', event => {
     const id = event.target?.closest?.('.terminal-pane')?.dataset.paneId;
     const pane = id && typeof panes !== 'undefined' ? panes.get(id) : null;
-    if (pane) recent = pane;
+    if (pane) recentId = pane.id;
   });
 
   function listTargets() {
@@ -34,8 +35,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   function activePane() {
     const focused = typeof focusedPanel !== 'undefined' ? focusedPanel?.terminalTab?.activePane : null;
-    const preferred = lastSent && panes.has(lastSent.id) && lastSent.running && !lastSent.exited ? lastSent : null;
-    return pickTarget({ focused, recent: recent && panes.has(recent.id) ? recent : preferred, all: panes.values() });
+    const lastSent = lastSentId ? panes.get(lastSentId) : null;
+    const preferred = lastSent && lastSent.running && !lastSent.exited ? lastSent : null;
+    const recent = recentId ? panes.get(recentId) : null;
+    return pickTarget({ focused, recent: recent ?? preferred, all: panes.values() });
   }
 
   // options.label: 알림에 쓸 이름("diff 줄" 등). options.submit: 붙여 넣은 뒤 Enter까지 보낼지(기본 아니오).
@@ -48,7 +51,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       toast('열린 터미널이 없어 클립보드에 복사했습니다 · ' + label, { kind: 'warn' });
       return false;
     }
-    lastSent = target;
+    lastSentId = target.id;
     target.terminal.paste(value);
     if (submit) setTimeout(() => api.input(target.id, '\r').catch(() => {}), 120);
     if (focus) {
@@ -75,7 +78,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const entries = sorted.map(pane => {
       const kind = typeof launcherName === 'function' ? launcherName(pane.launcher, true) : pane.launcher;
       const state = pane.hookState === 'working' ? ' · 작업 중' : pane.hookState === 'waiting' ? ' · 입력 대기' : '';
-      const mark = pane === lastSent ? '✓ ' : '';
+      const mark = pane.id === lastSentId ? '✓ ' : '';
       return [`${mark}${pane.tab.name} (${kind}${state})`, async () => {
         const text = typeof getText === 'function' ? getText() : getText;
         await pasteToActiveTerminal(text, { ...options, pane });

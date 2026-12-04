@@ -1168,6 +1168,7 @@ function disposePane(pane) {
   pane.records.forEach(disposeRecord);
   window.hermitPortBanner?.clear(pane);
   window.hermitQuotaWatch?.clear(pane);
+  window.hermitTerminalRenderer?.release?.(pane);
   pane.terminal.dispose();
   pane.actions.remove();
   pane.section.remove();
