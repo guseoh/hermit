@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="node_modules/@xterm/xterm/css/xterm.css">
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="renderer/styles/terminal-list.css">
+<link rel="stylesheet" href="renderer/styles/review-panel.css">
 <script defer src="node_modules/@xterm/xterm/lib/xterm.js"></script>
 <script defer src="node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
 <script defer src="icons.js"></script>
@@ -36,6 +37,7 @@
 <script type="module" src="renderer/views/resources.mjs"></script>
 <script type="module" src="renderer/views/agent-usage.mjs"></script>
 <script type="module" src="renderer/views/review-header.mjs"></script>
+<script type="module" src="renderer/views/review-panel.mjs"></script>
 <script type="module" src="renderer/views/agents-board.mjs"></script>
 <script type="module" src="renderer/views/files.mjs"></script>
 <script type="module" src="renderer/git/diff.mjs"></script>
@@ -158,19 +160,14 @@
 </section>
 </main>
 <div id="panel-menu" popover="auto" aria-label="패널 배치"></div>
-<aside id="results-panel" class="results" data-review="changes" aria-label="명령 결과">
+<aside id="results-panel" class="results" data-review="results" aria-label="명령 결과">
   <nav class="review-tabs" data-sidebar-content aria-label="검토 도구">
-    <button id="review-changes" type="button" aria-pressed="true" title="변경사항"><span data-icon="branch" aria-hidden="true"></span><span class="sr-only">변경</span></button>
-    <button id="review-results" type="button" aria-pressed="false" title="터미널 결과"><span data-icon="terminal" aria-hidden="true"></span><span class="sr-only">결과</span></button>
-    <button id="review-planner" type="button" aria-pressed="false" title="플래너"><span data-icon="list" aria-hidden="true"></span><span class="sr-only">플래너</span></button>
-    <button id="review-github" type="button" aria-pressed="false" title="GitHub Pull Requests"><span data-icon="pull-request" aria-hidden="true"></span><span class="sr-only">PR</span></button>
-    <button id="review-files" type="button" aria-pressed="false" title="파일"><span data-icon="files" aria-hidden="true"></span><span class="sr-only">파일</span></button>
-    <button id="review-search" type="button" aria-pressed="false" title="내용 검색 (Ctrl+Shift+F)"><span data-icon="search" aria-hidden="true"></span><span class="sr-only">검색</span></button>
-  </nav>  <header class="sidebar-heading">
-    <strong id="review-title" data-sidebar-content>변경사항</strong>
-    <button id="select-all" data-sidebar-content type="button" disabled>전체 선택</button>
-  </header>
-
+    <button id="review-results" type="button" aria-pressed="true" title="이 터미널의 명령 결과">결과<span class="review-tab-count" id="review-results-count"></span></button>
+    <button id="review-changes" type="button" aria-pressed="false" title="변경사항">변경<span class="review-tab-count" id="review-changes-count"></span></button>
+    <button id="review-files" type="button" aria-pressed="false" title="파일">파일</button>
+    <button id="review-search" type="button" aria-pressed="false" title="내용 검색 (Ctrl+Shift+F)">검색</button>
+    <button id="review-github" type="button" aria-pressed="false" title="GitHub Pull Requests">PR</button>
+  </nav>
   <section id="changes-view" data-sidebar-content>
     <div class="changes-toolbar"><span id="git-branch"></span><button id="refresh-git" class="icon-button" title="새로고침" aria-label="새로고침"></button></div>
     <div id="changes-list"></div>
@@ -238,12 +235,12 @@
     <div id="github-pulls" aria-live="polite"></div>
   </section>
   <div id="results-filter" data-sidebar-content>
-    <input id="results-search" type="search" placeholder="명령 및 출력 검색" aria-label="명령 및 출력 검색">
-    <select id="results-scope" aria-label="명령 결과 범위"><option value="all">전체</option><option value="pinned">고정</option><option value="session">현재 터미널</option></select>
+    <input id="results-search" type="search" placeholder="찾기…" aria-label="명령 및 출력 검색">
+    <select id="results-scope" aria-label="명령 결과 범위"><option value="session">현재 터미널</option><option value="all">전체</option><option value="pinned">고정</option></select>
   </div>
   <div id="commands" data-sidebar-content></div>
   <footer id="results-actions" data-sidebar-content hidden>
-    <span class="results-selection-bar"><span id="selected-count"></span><button id="clear-selected-results" type="button" class="ghost" hidden>선택 해제</button></span>
+    <span class="results-selection-bar"><span id="selected-count"></span><button id="select-all" type="button" title="Ctrl+A">전체 선택</button><button id="clear-selected-results" type="button" class="ghost" hidden>선택 해제</button></span>
     <div class="actions"><button id="copy" disabled>복사</button><button id="save" class="icon-button" aria-label="TXT로 저장" title="TXT로 저장" disabled></button></div>
     <button id="attach-terminal-results" type="button" disabled title="선택한 결과를 활성 터미널에 붙여 넣습니다">터미널에 붙여넣기</button>
     <span id="results-feedback" role="status"></span>

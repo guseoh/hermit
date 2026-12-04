@@ -1,5 +1,5 @@
 // Task 07.2: 검토 패널 변경 보기 — 다른 폴더의 같은 이름 파일(REPORT.md 두 개)을 상위 경로로 구별하고,
-// 누르면 가운데 diff 탭에 그 파일이 열리며 목록 선택이 남는다. 상태 글자 열, 묶음 접기, 넓을 때 보기 이름.
+// 누르면 가운데 diff 탭에 그 파일이 열리며 목록 선택이 남는다. 상태 글자 열, 묶음 접기, `변경` 탭의 개수.
 module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, fixtures }) => {
   const repo = fixtures[1].cwd;
   const files = ['docs/a/REPORT.md', 'docs/b/REPORT.md'];
@@ -30,10 +30,14 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, fixtures })
     await waitFor(() => evaluate(heading + '?.getAttribute("aria-expanded") === "true" && !!' + row(files[0])), 'group expanded');
     assert.equal(await evaluate(row(files[1]) + '.getAttribute("aria-current")'), 'true', '다시 그려도 선택이 남는다');
 
-    // 넓은 검토 패널: 보기 단추에 짧은 이름이 보인다.
-    await evaluate('document.body.style.setProperty("--results-custom", "520px"); byId("results-panel").dataset.wide = "true"; true');
-    assert.deepEqual(await evaluate('[...document.querySelectorAll(".review-tabs .sr-only")].map(node => getComputedStyle(node).position + ":" + node.textContent)'),
-      ['static:변경', 'static:결과', 'static:플래너', 'static:PR', 'static:파일', 'static:검색']);
+    // 글자 탭 `변경`에 파일 수가 붙고, 도구 줄은 브랜치 없이 개수만 보인다(브랜치는 머리줄에 있다).
+    // (앞 시나리오가 같은 저장소에 파일을 남길 수 있어 개수는 2 이상, 탭과 도구 줄이 같은지 본다.)
+    const [tabCount, toolbar] = await evaluate('[byId("review-changes-count").textContent, byId("git-branch").textContent]');
+    assert.ok(Number(tabCount) >= 2, tabCount);
+    assert.match(toolbar, new RegExp('^파일 ' + tabCount + '( |$)'));
+    // 좁은 패널에서도 탭 글자를 줄이지 않는다(넘치면 가로로 넘긴다).
+    assert.deepEqual(await evaluate('[...document.querySelectorAll(".review-tabs button")].map(b => b.scrollWidth <= b.clientWidth + 1)'), [true, true, true, true, true]);
+    await evaluate('document.body.style.setProperty("--results-custom", "520px"); true');
     await shot('9e-review-views');
   } finally {
     await evaluate(savedWidth ? 'document.body.style.setProperty("--results-custom", ' + JSON.stringify(savedWidth) + '); true' : 'document.body.style.removeProperty("--results-custom"); true').catch(() => {});

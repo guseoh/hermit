@@ -349,9 +349,10 @@ function updateExportButtons() {
   byId('selected-count').textContent = count + '개 선택';
   const clearBtn = byId('clear-selected-results');
   if (clearBtn) clearBtn.hidden = !count;
-  byId('results-actions').hidden = !records.length || byId('results-panel').dataset.collapsed === 'true';
-  all.textContent = records.length && records.every(record => record.selected)
-    ? '선택 해제' : '전체 선택';
+  // 선택 막대는 고른 것이 있을 때만 나타난다(설계 §3.6). 전체 선택은 막대 안과 Ctrl+A.
+  byId('results-actions').hidden = !count || byId('results-panel').dataset.collapsed === 'true';
+  all.hidden = records.every(record => record.selected);
+  byId('review-results-count').textContent = currentPane()?.records.length ? String(currentPane().records.length) : '';
 }
 
 function setRowSelected(row, selected) {
@@ -576,9 +577,24 @@ function renderResults() {
   const records = filteredResults();
   if (!records.length) {
     const empty = document.createElement('p');
-    empty.className = 'empty';
-    empty.textContent = !pane ? '터미널을 열어 명령을 실행하세요.' : availableResults().length ? '검색 조건에 맞는 결과가 없습니다.' : '명령이 끝나면 여기에 표시됩니다.';
+    empty.className = 'empty results-empty';
+    const searching = byId('results-search').value.trim() || byId('results-scope').value === 'pinned';
+    empty.textContent = !pane ? '터미널을 열어 명령을 실행하세요.' : searching ? '조건에 맞는 결과가 없습니다.'
+      : '이 터미널에서 명령이 끝나면 여기에 쌓입니다. PowerShell 프롬프트에서 친 명령만 기록됩니다.';
     list.append(empty);
+    // 결과가 있는 다른 터미널로 가는 길(가장 최근 것).
+    const other = pane && !searching ? [...panes.values()].filter(item => item !== pane && item.records?.length)
+      .sort((a, b) => (b.records.at(-1).at ?? 0) - (a.records.at(-1).at ?? 0))[0] : null;
+    if (other) {
+      const name = other.tab?.task?.name ?? other.tab?.name ?? '다른 터미널';
+      const link = button(name + '의 결과 ' + other.records.length + '개 보기', () => {
+        if (other.tab.workArea) activateWorkAreaTab(other.tab);
+        else { setDrawer(true); selectTab(other.tab, true); }
+        selectPane(other, true);
+      });
+      link.className = 'link-button results-other';
+      list.append(link);
+    }
   } else {
     // Oldest first, matching the order selected results are copied in.
     for (const record of records) list.append(resultRow(pane, record));

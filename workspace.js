@@ -94,10 +94,12 @@ function setDrawer(show) {
 
 function setReview(mode) {
   byId('results-panel').dataset.review = mode;
-  byId('review-title').textContent = { changes: '변경사항', results: '터미널 결과', planner: '플래너', github: 'GitHub', files: '파일', search: '내용 검색' }[mode] ?? '';
-  for (const name of ['changes', 'results', 'planner', 'github', 'files', 'search']) {
+  // 글자 탭(결과·변경·파일·검색·PR). 작업 메모(planner)는 탭이 아니라 머리줄 ⋯ 메뉴에서 연다.
+  for (const name of ['results', 'changes', 'files', 'search', 'github']) {
     byId('review-' + name).setAttribute('aria-pressed', String(mode === name));
   }
+  if (mode !== 'planner') localStorage.setItem('hermit-review-tab', mode);
+  if (mode === 'results') renderResults();
   if (mode === 'files') window.refreshFilesView?.();
   if (mode === 'search') requestAnimationFrame(() => byId('search-query').focus());
   if (mode === 'changes') refreshGit();
@@ -589,6 +591,8 @@ function tasksSidebar() {
   if (focusedRow) rowsHost.querySelector('[data-terminal-row="' + CSS.escape(focusedRow.dataset.terminalRow) + '"] .terminal-row-main')?.focus({ preventScroll: true });
   byId('terminal-count').textContent = '터미널 ' + all.length;
   renderProjects(all);
+  // 오른쪽 머리줄도 같은 상태를 보인다.
+  window.hermitReviewHeader?.schedule();
 }
 window.scheduleTerminalList = () => scheduleSidebarRuns();
 
@@ -1953,22 +1957,21 @@ applyAppPreferences();
 byId('show-changes').onclick = () => {
   const panel = byId('results-panel');
   if (panel.dataset.collapsed === 'false') toggleSidebar('results-panel', true);
-  else openReview(panel.dataset.review || 'changes');
+  else openReview(panel.dataset.review || 'results');
 };
 byId('review-changes').onclick = () => setReview('changes');
 byId('review-results').onclick = () => setReview('results');
-byId('review-planner').onclick = () => setReview('planner');
 byId('review-github').onclick = () => setReview('github');
 byId('review-files').onclick = () => setReview('files');
 byId('review-search').onclick = () => setReview('search');
+// 시작 탭: 마지막으로 연 탭, 처음이면 결과(설계 §3.6). 여기서는 표시만 맞추고 불러오기는 탭을 열 때 한다.
+{
+  const saved = localStorage.getItem('hermit-review-tab');
+  const mode = ['results', 'changes', 'files', 'search', 'github'].includes(saved) ? saved : 'results';
+  byId('results-panel').dataset.review = mode;
+  for (const name of ['results', 'changes', 'files', 'search', 'github']) byId('review-' + name).setAttribute('aria-pressed', String(mode === name));
+}
 byId('show-agents').onclick = () => openAgentsBoard();
-setInterval(() => {
-  for (const row of byId('task-list').querySelectorAll('[data-task-row]')) {
-    const task = tasks.find(entry => entry.id === row.dataset.taskRow);
-    const age = row.querySelector('.task-tab-age');
-    if (task && age) age.textContent = timeAgo(task.activeAt ?? task.createdAt);
-  }
-}, 60000);
 byId('nav-new-terminal').onclick = () => openLaunchDialog();
 byId('nav-floating-terminal').onclick = () => toggleTerminalPanel().catch(report);
 byId('refresh-github').onclick = refreshGitHub;
@@ -2004,6 +2007,7 @@ function resetGit() {
   byId('patch-review').hidden = true;
   byId('changes-list').replaceChildren();
   byId('git-branch').textContent = '';
+  byId('review-changes-count').textContent = '';
   byId('commit-box').hidden = true;
   refreshGit();
   if (byId('results-panel').dataset.review === 'github') refreshGitHub();
@@ -2093,8 +2097,10 @@ async function refreshGit(force = false) {
     if (!force && key === lastSnapshot) return;
     lastSnapshot = key;
     const fileCount = new Set(snapshot.files.map(file => file.name)).size;
-    byId('git-branch').textContent = snapshot.root ? (snapshot.branch ?? '') + ' · 파일 ' + fileCount + '개' +
-      (snapshot.files.length > fileCount ? ' · 변경 ' + snapshot.files.length + '건' : '') : '작업 폴더';
+    // 브랜치는 머리줄에 있으므로 여기는 개수만. 탭에도 파일 수를 붙인다.
+    byId('git-branch').textContent = snapshot.root ? '파일 ' + fileCount +
+      (snapshot.files.length > fileCount ? ' · 변경 ' + snapshot.files.length + '건' : '') : 'Git 저장소가 아님';
+    byId('review-changes-count').textContent = snapshot.root && fileCount ? String(fileCount) : '';
     renderCommitBox(cwd, snapshot);
     renderReviewNotes();
     if (!snapshot.root) { noteChanges('Git 저장소가 아닙니다.'); return; }
