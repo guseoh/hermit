@@ -58,3 +58,19 @@
 .text-toggles { display: flex; flex-wrap: nowrap; gap: 0; overflow-x: auto; scrollbar-width: none; }
 .text-toggles::-webkit-scrollbar { display: none; }
 .text-toggles .text-toggle { flex-shrink: 0; font-size: var(--text-2xs); }
+
+/* 결과 행 한 줄: ✓ 0  npm test            14:02  3.2s. 체크 상자 대신 행 강조로 선택을 보인다. */
+#commands .result-row { border-radius: 0; }
+#commands .result-row + .result-row { margin-top: 0; border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+#commands .command { padding: 4px 4px 4px 10px; }
+#commands .command input[type=checkbox] { position: absolute; opacity: 0; pointer-events: none; width: 1px; height: 1px; }
+#commands .command-body { flex: 1; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: baseline; gap: 8px; flex-direction: row; }
+.command-exit { min-width: 3ch; font: var(--text-2xs)/1.45 var(--mono); color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.result-row[data-status=ok] .command-exit { color: var(--muted-foreground); }
+.result-row[data-status=failed] .command-exit, .result-row[data-status=failed] .command-line { color: var(--status-failed); }
+#commands .command-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.command-time, .command-duration { font: var(--text-2xs)/1.45 var(--mono); color: var(--muted-foreground); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.command-duration:empty { display: none; }
+#commands .result-row > .icon-button { margin-top: 2px; opacity: 0; }
+#commands .result-row:hover > .icon-button, #commands .result-row > .icon-button:focus-visible, #commands .result-row > .icon-button[aria-pressed=true] { opacity: 1; }
+#commands .command-preview { margin: 0 6px 4px 46px; }

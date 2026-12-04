@@ -384,22 +384,28 @@ function resultRow(pane, record) {
     refreshRecordChip(record);
     updateExportButtons();
   };
+  // 한 줄(설계 §3.6): 종료 기호·코드 · 명령 · 끝난 시각 · 걸린 시간(고정폭). 출력은 아래 접힌 미리보기.
   const body = document.createElement('span');
   body.className = 'command-body';
+  const exit = document.createElement('span');
+  exit.className = 'command-exit';
+  const code = Number.isFinite(record.exitCode) ? record.exitCode : record.ok ? 0 : null;
+  exit.textContent = (record.ok === false ? '✗' : record.ok ? '✓' : '·') + (code === null ? '' : ' ' + code);
+  exit.title = record.ok === false ? '실패' + (code === null ? '' : ' · 종료 코드 ' + code) : record.ok ? '성공' : '결과 모름';
   const line = document.createElement('span');
   line.className = 'command-line';
   line.textContent = record.label;
+  line.title = record.command ?? record.label;
   const output = (record.output ?? '').replace(/\s+$/, '');
   const lineCount = output ? output.split('\n').length : 0;
-  const meta = document.createElement('span');
-  meta.className = 'command-meta';
-  meta.textContent = [
-    record.ok === false ? '실패' : record.ok ? '성공' : '',
-    formatDuration(record.duration),
-    lineCount ? lineCount + '줄' : '출력 없음',
-    record.at ? new Date(record.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }) : ''
-  ].filter(Boolean).join(' · ');
-  body.append(line, meta);
+  const when = document.createElement('span');
+  when.className = 'command-time';
+  when.textContent = record.at ? new Date(record.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false }) : '';
+  const took = document.createElement('span');
+  took.className = 'command-duration';
+  took.textContent = record.duration >= 1000 ? formatDuration(record.duration) : '';
+  took.title = formatDuration(record.duration) + (lineCount ? ' · 출력 ' + lineCount + '줄' : ' · 출력 없음');
+  body.append(exit, line, when, took);
   label.append(checkbox, body);
   const pinned = resultPins.some(pin => pin.id === record.id);
   const pin = button('', () => toggleResultPin(pane, record));
@@ -773,7 +779,7 @@ function recordCommand(pane, encodedCommand, outcome = {}) {
   const clipRecord = value => value.length > maxRecordChars ? value.slice(0, maxRecordChars) + '\n… (64KB 초과로 잘림)' : value;
   const record = {
     id: crypto.randomUUID(), text: clipRecord(text), output: clipRecord(output), label: label.slice(0, 180), command: clipRecord(command), selected: false,
-    sourceCwd: start.cwd, ok: outcome.ok, duration: outcome.duration, at: Date.now(), marker: start.marker
+    sourceCwd: start.cwd, ok: outcome.ok, duration: outcome.duration, exitCode: outcome.exitCode, at: Date.now(), marker: start.marker
   };
   pane.records.push(record);
   decorateRecord(pane, record);
@@ -1036,7 +1042,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
     refreshTabTitle(pane.tab, pane.cwd, pane.launcher);
   });
   terminal.parser.registerOscHandler(777, data => {
-    const [type, encodedCommand, succeeded, elapsed] = data.split(';');
+    const [type, encodedCommand, succeeded, elapsed, exitCode] = data.split(';');
     if (type === 'workbench-directory') {
       try { pane.promptDirectory = new TextDecoder().decode(Uint8Array.from(atob(encodedCommand), c => c.charCodeAt(0))); }
       catch { pane.promptDirectory = ''; }
@@ -1070,7 +1076,9 @@ async function openPane(tab, cwd, launcher, executable, session) {
     }
     return type === 'workbench-prompt' && recordCommand(pane, encodedCommand, {
       ok: succeeded === undefined ? undefined : succeeded === '1',
-      duration: Number.isFinite(Number(elapsed)) && elapsed !== undefined ? Number(elapsed) : undefined
+      duration: Number.isFinite(Number(elapsed)) && elapsed !== undefined ? Number(elapsed) : undefined,
+      // 네이티브 명령의 종료 코드(prompt.ps1이 바뀌었을 때만 보낸다). 없으면 성공 0으로 본다.
+      exitCode: /^-?\d+$/.test(exitCode ?? '') ? Number(exitCode) : undefined
     });
   });
   terminal.onData(data => {

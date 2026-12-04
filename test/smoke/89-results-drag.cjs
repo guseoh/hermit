@@ -1,5 +1,5 @@
 // UI 13단계-5: 터미널 결과 드래그 칠하기 선택·해제(§3)와 지연 미리보기(P3) 스모크 검증.
-module.exports = async ({ evaluate, waitFor, assert }) => {
+module.exports = async ({ evaluate, waitFor, assert, shot }) => {
   await evaluate(`(() => {
     const pane = currentPane() ?? [...panes.values()][0];
     if (!pane) return false;
@@ -10,8 +10,9 @@ module.exports = async ({ evaluate, waitFor, assert }) => {
       label: "cmd-" + i,
       text: "cmd-" + i + "\\noutput-" + i,
       output: "output-" + i,
-      ok: true,
-      duration: 120,
+      ok: i !== 6,
+      exitCode: i === 6 ? 2 : undefined,
+      duration: i === 5 ? 3200 : 120,
       at: Date.now(),
       selected: false
     }));
@@ -19,6 +20,19 @@ module.exports = async ({ evaluate, waitFor, assert }) => {
     return true;
   })()`);
   await waitFor(() => evaluate('byId("commands").querySelectorAll(".result-row").length === 7'), '7 result rows');
+
+  // 결과 행은 한 줄: 종료 기호·코드 · 명령 · 시각 · 걸린 시간(1초 넘을 때만).
+  const cells = i => evaluate('[...byId("commands").querySelectorAll(".result-row")[' + i + '].querySelectorAll(".command-body > span")].map(n => n.className + "=" + n.textContent.replace(/[0-9]{2}:[0-9]{2}/, "HH:MM"))');
+  assert.deepEqual(await cells(0), ['command-exit=✓ 0', 'command-line=cmd-0', 'command-time=HH:MM', 'command-duration=']);
+  assert.deepEqual(await cells(5), ['command-exit=✓ 0', 'command-line=cmd-5', 'command-time=HH:MM', 'command-duration=3.2s']);
+  assert.deepEqual(await cells(6), ['command-exit=✗ 2', 'command-line=cmd-6', 'command-time=HH:MM', 'command-duration=']);
+  const lineHeights = await evaluate('[...byId("commands").querySelectorAll(".command-body")].map(n => Math.round(n.getBoundingClientRect().height))');
+  assert.ok(lineHeights.every(h => h <= 22), '한 줄 높이: ' + lineHeights);
+  // 두 개를 고르면 아래 선택 막대가 나타난다(스크린샷용). 다음 확인 전에 풀어 둔다.
+  const pick = on => evaluate('(() => { const pane = currentPane() ?? [...panes.values()][0]; pane.records.forEach((r, i) => { r.selected = ' + on + ' && (i === 1 || i === 2); }); renderResults(); return !byId("results-actions").hidden; })()');
+  assert.equal(await pick(true), true, '고르면 선택 막대');
+  await shot('89-results-rows');
+  assert.equal(await pick(false), false, '안 고르면 막대 없음');
 
   // P3: 접힌 미리보기는 <pre>가 아직 없다.
   assert.equal(await evaluate('byId("commands").querySelectorAll(".command-preview pre").length'), 0, 'P3: 펼치기 전에는 <pre>가 없어야 한다');

@@ -88,8 +88,8 @@ const promptCheck = '. $env:WORKBENCH_PROMPT; $null = prompt; ' +
   'if (-not $?) { $global:WorkbenchLastHistoryId = 0; $null = Get-Location }; ' +
   '$text = prompt; $last = (Get-History -Count 1).CommandLine; ' +
   '[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($text)) + \' \' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($last))';
-function promptOutput(exe) {
-  const encoded = execFileSync(exe, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', promptCheck], {
+function promptOutput(exe, script = promptCheck) {
+  const encoded = execFileSync(exe, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], {
     encoding: 'utf8', windowsHide: true, timeout: 30000,
     env: { ...process.env, WORKBENCH_PROMPT: path.join(__dirname, '..', 'prompt.ps1') }
   }).trim().split(' ');
@@ -109,5 +109,12 @@ for (const [label, exe] of [['Windows PowerShell 5.1', windowsPowerShell], ['Pow
     assert.equal(marker[2], '1');
     if (lastCommand === 'echo hi') assert.ok(Number(marker[3]) >= 200, '실행 시간(ms)');
     assert.match(output, /PS .*> ?$/, '원래 프롬프트가 뒤에 붙는다');
+  });
+  test('prompt.ps1 종료 코드: 네이티브 명령이 $LASTEXITCODE를 바꿨을 때만 붙인다: ' + label, { skip: !(exe && process.platform === 'win32' && (exe === pwsh || fs.existsSync(exe))) && label + '이 없습니다' }, () => {
+    // 첫 prompt 뒤에 네이티브 명령이 종료 코드 3으로 끝난 것처럼 만든다.
+    const [output] = promptOutput(exe, promptCheck.replace('$text = prompt;', '$global:LASTEXITCODE = 3; $text = prompt;'));
+    const marker = /\x1b\]777;workbench-prompt;[A-Za-z0-9+/=]+;[01];\d+;(-?\d+)\x07/.exec(output);
+    assert.ok(marker, JSON.stringify(output));
+    assert.equal(marker[1], '3');
   });
 }
