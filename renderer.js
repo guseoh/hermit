@@ -932,7 +932,7 @@ function reportRunMarker(pane, state, value, runId) {
 }
 
 function isAgentLauncher(launcher) {
-  return ['claude', 'codex', 'agy'].includes(launcher);
+  return hermitAgents.isAgent(launcher);
 }
 function siblingTabNames(tab) {
   const peers = tab.workArea ? [...tab.workArea.tabs] : dockTabs();
@@ -1214,7 +1214,7 @@ async function closeTab(tab, { confirm = true } = {}) {
 
 // 터미널에서 실행한 에이전트 CLI의 표시 이름.
 function launcherName(launcher, short = false) {
-  return { claude: short ? 'Claude' : 'Claude Code', codex: 'Codex', agy: 'Antigravity' }[launcher] ?? paneTitle(launcher);
+  return (short ? hermitAgents.short(launcher) : hermitAgents.name(launcher)) || paneTitle(launcher);
 }
 
 function closePane(pane, options) {
@@ -1223,8 +1223,9 @@ function closePane(pane, options) {
 
 api.onData((id, data) => {
   const pane = panes.get(id);
-  if (!pane) return;
-  pane.terminal.write(data);
+  // xterm이 다 쓴 뒤 main에 알린다(PTY 흐름 제어, main/pty-pump.cjs). 닫힌 터미널 몫은 바로 갚는다.
+  if (!pane) { api.ptyAck?.(id, data.length); return; }
+  pane.terminal.write(data, () => api.ptyAck?.(id, data.length));
   pane.lastOutputAt = Date.now();
   window.hermitPortBanner?.feed(pane, data);
   window.hermitQuotaWatch?.feed(pane, data);
@@ -1257,7 +1258,7 @@ async function checkLauncher(explicit, refresh = false) {
   const controls = ['retry-launcher', 'browse-launcher', 'launcher-help'].map(byId);
   controls.forEach(control => { control.hidden = true; });
   launcherFile = null;
-  const agent = ['codex', 'claude', 'agy'].includes(tool);
+  const agent = hermitAgents.isAgent(tool);
   submit.disabled = agent;
   info.textContent = agent ? '실행 환경 확인 중…' : '';
   if (!agent) return;
@@ -1330,7 +1331,7 @@ byId('launch-dialog').querySelector('form').onsubmit = async event => {
   const cwd = launchDirectory;
   const launcher = byId('launch-kind').value;
   const position = byId('launch-position').value;
-  if (['codex', 'claude', 'agy'].includes(launcher) && !launcherFile) return;
+  if (hermitAgents.isAgent(launcher) && !launcherFile) return;
   const executable = launcherFile ?? undefined;
   const area = launchArea && panelTree.contains(launchArea.panel) ? launchArea : workAreaFor();
   if (byId('launch-worktree').checked) {
@@ -1340,7 +1341,7 @@ byId('launch-dialog').querySelector('form').onsubmit = async event => {
     submit.disabled = true;
     byId('launch-error').hidden = true;
     try {
-      if (executable && ['codex', 'claude', 'agy'].includes(launcher)) localStorage.setItem('agent-exe-' + launcher, executable);
+      if (executable && hermitAgents.isAgent(launcher)) localStorage.setItem('agent-exe-' + launcher, executable);
       await openWorktreeTerminal({ folder: cwd, launcher, area, position });
       byId('launch-dialog').close();
     } catch (error) {

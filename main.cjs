@@ -41,6 +41,9 @@ async function findAgent(provider, cwd) {
 const state = require('./state.cjs');
 const resourceSnapshot = require('./resources.cjs');
 const sessions = new Map();
+// PTY 출력 펌프(main/pty-pump.cjs): 묶어 보내기와 흐름 제어. HERMIT_PTY_PUMP=0이면 예전처럼 조각마다 보낸다(비교용).
+const ptyPump = process.env.HERMIT_PTY_PUMP === '0' ? null
+  : require('./main/pty-pump.cjs').createPtyPump({ send: (id, data) => window?.webContents.send('terminal-data', id, data) });
 const agentSessionPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 let sleepMode = 'off';
 let sleepBlocker;
@@ -86,6 +89,7 @@ function close(id) {
   const session = sessions.get(id);
   if (!session) return;
   sessions.delete(id);
+  ptyPump?.detach(id);
   updateSleepBlocker();
   runs?.endPane(id);
   session.kill();
@@ -406,6 +410,8 @@ app.whenReady().then(() => {
   }
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', event => event.preventDefault());
+  // 렌더러를 다시 불러오면(F5) ack가 끊기므로 멈춘 PTY를 모두 다시 흐르게 한다.
+  window.webContents.on('did-start-loading', () => ptyPump?.reset());
   // Electron's hidden default menu turns Ctrl+R into "reload", which steals PowerShell's history search.
   // No app menu at all; the development run (npm start) reloads with F5 / Ctrl+Shift+R and opens DevTools
   // with Ctrl+Shift+I, keys the terminal does not use. The installed app has neither.
@@ -647,9 +653,13 @@ app.whenReady().then(() => {
     const session = pty.spawn(file, args, { cwd, cols, rows, name: term, env });
     sessions.set(id, session);
     updateSleepBlocker();
-    session.onData(data => window?.webContents.send('terminal-data', id, data));
+    if (ptyPump) {
+      ptyPump.attach(id, session);
+      session.onData(data => ptyPump.data(id, data));
+    } else session.onData(data => window?.webContents.send('terminal-data', id, data));
     session.onExit(({ exitCode }) => {
       if (sessions.get(id) !== session) return;
+      ptyPump?.detach(id);   // 남은 출력을 종료 알림보다 먼저 보낸다
       sessions.delete(id);
       updateSleepBlocker();
       runs?.endPane(id, exitCode);
@@ -657,6 +667,8 @@ app.whenReady().then(() => {
     });
   }
   handle('input', (id, value) => sessions.get(id)?.write(value));
+  // 렌더러가 xterm에 다 쓴 양(흐름 제어). 응답이 필요 없으므로 send로 받는다.
+  ipcMain.on('pty-ack', (event, id, count) => { if (trusted(event)) ptyPump?.ack(id, count); });
   // 터미널 마커(에이전트 시작·복귀·실행 실패)와 Codex 입력 추정. 열린 터미널의 것만 받는다.
   handle('run-report', input => {
     if (!input || typeof input !== 'object' || !rendererRunKinds.has(input.kind) || !sessions.has(input.paneId)) return null;

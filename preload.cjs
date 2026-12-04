@@ -100,6 +100,7 @@ contextBridge.exposeInMainWorld('workbench', {
   folder: () => ipcRenderer.invoke('folder'),
   spawn: (...args) => ipcRenderer.invoke('spawn', ...args),
   input: (id, value) => ipcRenderer.invoke('input', id, value),
+  ptyAck: (id, count) => ipcRenderer.send('pty-ack', id, count),
   resize: (...args) => ipcRenderer.invoke('resize', ...args),
   close: id => ipcRenderer.invoke('close-terminal', id),
   copy: text => ipcRenderer.invoke('copy', text),
