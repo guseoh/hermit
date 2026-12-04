@@ -71,3 +71,22 @@ test('프로젝트 요약과 짧은 시간', async () => {
     [{ project: 'a', folder: '', total: 2, counts: { waiting: 1 } }, { project: 'b', folder: '', total: 1, counts: { working: 1 } }]);
   assert.deepEqual([shortAge(0, 30000), shortAge(0, 5 * 60000), shortAge(0, 3 * 3600000)], ['방금', '5m', '3h']);
 });
+
+test('터미널 목록 설정: 기본값·정리, 일반 셸 거르기, 둘째 줄 칸', async () => {
+  const { normalizeListPrefs, filterTerminals, secondLine, listDefaults } = await load();
+  assert.deepEqual(normalizeListPrefs(null), { showShells: true, hideIdleShells: false, fields: ['project', 'branch', 'location'], wideOneLine: false });
+  assert.deepEqual(normalizeListPrefs({ showShells: false, fields: ['location', 'bogus', 'project'], wideOneLine: 1 }).fields, ['project', 'location'], '알려진 칸만, 정해진 순서');
+  const items = [
+    { id: 'a', agent: 'claude', state: 'idle' },
+    { id: 'b', agent: 'shell', state: 'idle' },
+    { id: 'c', agent: 'shell', state: 'failed' },
+    { id: 'd', agent: 'shell', state: 'running' }
+  ];
+  const ids = prefs => filterTerminals(items, normalizeListPrefs(prefs)).map(item => item.id);
+  assert.deepEqual(filterTerminals(items, listDefaults).map(item => item.id), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(ids({ hideIdleShells: true }), ['a', 'c', 'd'], '유휴 셸만 숨긴다');
+  assert.deepEqual(ids({ showShells: false }), ['a', 'c', 'd'], '셸을 숨겨도 알릴 것이 있는 셸은 남긴다');
+  const item = { project: 'csforge', branch: 'dev', location: '패널 1' };
+  assert.equal(secondLine(item, ['project', 'location']), 'csforge · 패널 1');
+  assert.equal(secondLine(item, []), '');
+});

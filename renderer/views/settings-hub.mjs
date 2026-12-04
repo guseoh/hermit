@@ -932,7 +932,7 @@ function buildProfilesPane() {
 }
 
 function buildWorkspacePane() {
-  const pane = section('workspace', '작업공간 & Worktree', '닫은 작업, 노트, 외부 채팅, 저장된 배치, 폴더별 도구.');
+  const pane = section('workspace', '작업공간 & Worktree', '터미널 목록, 닫은 작업, 노트, 외부 채팅, 저장된 배치, 폴더별 도구.');
   const layouts = el('div', 'settings-hub-list');
   const tools = el('div', 'settings-hub-inline settings-hub-tools');
   const toolButton = (label, action) => { const item = el('button', '', label); item.type = 'button'; item.onclick = () => { dialog.close(); Promise.resolve().then(action).catch(report); }; return item; };
@@ -974,6 +974,36 @@ function buildWorkspacePane() {
     value => { window.hermitChat?.update({ target: value }); customUrl.disabled = value !== 'custom'; }, '채팅 서비스');
   const chatOpen = toggle(chat.openAfterCopy, value => window.hermitChat?.update({ openAfterCopy: value }), '복사하면 채팅 열기');
   const chatDetect = toggle(chat.detectLinks, value => window.hermitChat?.update({ detectLinks: value }), '채팅 주소 연결 묻기');
+  // 터미널 목록(왼쪽 패널, 설계 §3.2)
+  const listPrefs = window.hermitTerminalModel?.listPrefs;
+  const listNow = () => listPrefs?.get() ?? { showShells: true, hideIdleShells: false, fields: ['project', 'branch', 'location'], wideOneLine: false };
+  const showShells = toggle(listNow().showShells, value => { listPrefs?.update({ showShells: value }); hideIdle.disabled = !value; }, '일반 셸 보이기');
+  const hideIdle = toggle(listNow().hideIdleShells, value => listPrefs?.update({ hideIdleShells: value }), '유휴 셸 숨기기');
+  hideIdle.disabled = !listNow().showShells;
+  const fieldBoxes = el('span', 'settings-hub-inline');
+  fieldBoxes.setAttribute('role', 'group');
+  fieldBoxes.setAttribute('aria-label', '둘째 줄 칸');
+  for (const [field, label] of [['project', '프로젝트'], ['branch', '브랜치'], ['location', '위치']]) {
+    const box = el('label', 'settings-hub-check');
+    const input = el('input');
+    input.type = 'checkbox';
+    input.dataset.field = field;
+    input.checked = listNow().fields.includes(field);
+    input.onchange = () => listPrefs?.update({ fields: [...fieldBoxes.querySelectorAll('input:checked')].map(node => node.dataset.field) });
+    box.append(input, el('span', '', label));
+    fieldBoxes.append(box);
+  }
+  // 체크 상자가 여럿이라 <label> 줄(row)로 감싸지 않는다(글자를 누르면 첫 상자가 바뀐다).
+  const fieldsRow = el('div', 'settings-hub-row settings-hub-field');
+  const fieldsText = el('span');
+  fieldsText.append(el('strong', '', '둘째 줄'), el('small', '', '터미널 줄 아래에 보일 칸'));
+  fieldsRow.append(fieldsText, fieldBoxes);
+  const wideOneLine = toggle(listNow().wideOneLine, value => listPrefs?.update({ wideOneLine: value }), '넓을 때 한 줄');
+  pane.append(card('터미널 목록',
+    row('일반 셸 보이기', '끄면 에이전트 터미널만 보입니다. 실패·실행 중인 셸은 그래도 보입니다.', showShells),
+    row('유휴 셸 숨기기', '할 일이 없는 셸 줄을 숨깁니다.', hideIdle),
+    fieldsRow,
+    row('넓을 때 한 줄', '왼쪽 패널이 420px 이상이면 둘째 줄을 첫 줄 뒤에 붙입니다.', wideOneLine)));
   pane.append(card('닫은 작업',
     row('닫은 작업 자동 아카이브', '고정하지 않은 닫은 작업을 지정한 기간 뒤 아카이브로 옮깁니다.', autoArchiveSelect)),
     card('Markdown 노트', notesFolderRow),

@@ -79,12 +79,36 @@ export function distinguish(items) {
   return items.map(item => ({ ...item, suffix: counts.get(key(item)) > 1 ? label(item) : '' }));
 }
 
-// 둘째 줄: 프로젝트 · 브랜치 · 위치. 브랜치가 프로젝트 이름과 같거나(깃이 아닌 폴더) 없으면 뺀다.
-export function secondLine(item) {
-  const parts = [item.project];
-  if (item.branch && item.branch !== item.project) parts.push(item.branch);
-  parts.push(item.location);
+// 둘째 줄: 프로젝트 · 브랜치 · 위치(설정에서 고른 칸만). 브랜치가 프로젝트 이름과 같거나(깃이 아닌 폴더) 없으면 뺀다.
+export const lineFields = ['project', 'branch', 'location'];
+export function secondLine(item, fields = lineFields) {
+  const parts = [];
+  if (fields.includes('project')) parts.push(item.project);
+  if (fields.includes('branch') && item.branch && item.branch !== item.project) parts.push(item.branch);
+  if (fields.includes('location')) parts.push(item.location);
   return parts.filter(Boolean).join(' · ');
+}
+
+// 설정 > 작업공간의 '터미널 목록'(설계 §3.2): 일반 셸 보이기(기본 켬), 유휴 셸 숨기기, 둘째 줄 칸, 넓을 때 한 줄.
+export const listPrefsKey = 'hermit-terminal-list-v1';
+export const listDefaults = Object.freeze({ showShells: true, hideIdleShells: false, fields: lineFields, wideOneLine: false });
+export function normalizeListPrefs(raw) {
+  const value = raw && typeof raw === 'object' ? raw : {};
+  const fields = Array.isArray(value.fields) ? lineFields.filter(field => value.fields.includes(field)) : lineFields;
+  return {
+    showShells: value.showShells !== false,
+    hideIdleShells: value.hideIdleShells === true,
+    fields,
+    wideOneLine: value.wideOneLine === true
+  };
+}
+// 일반 셸 줄을 거른다. 실패·완료(안 봄)·실행 중인 셸은 알릴 것이 있으므로 '일반 셸 숨김'에서도 남긴다.
+export function filterTerminals(items, prefs = listDefaults) {
+  return items.filter(item => {
+    if (item.agent !== 'shell') return true;
+    if (!prefs.showShells) return ['failed', 'done', 'running', 'waiting'].includes(item.state);
+    return !(prefs.hideIdleShells && item.state === 'idle');
+  });
 }
 
 // 프로젝트 영역: 프로젝트마다 상태별 개수(유휴 제외).
@@ -113,5 +137,18 @@ export function shortAge(time, now = Date.now()) {
 
 
 if (typeof window !== 'undefined') {
-  window.hermitTerminalModel = { stateOrder, stateLabels, classify, sortTerminals, keepOrder, distinguish, secondLine, projectSummary, shortAge, agentLabel };
+  let prefs;
+  try { prefs = normalizeListPrefs(JSON.parse(localStorage.getItem(listPrefsKey) ?? '{}')); } catch { prefs = normalizeListPrefs({}); }
+  const listeners = new Set();
+  const listPrefs = {
+    get: () => prefs,
+    update(patch) {
+      prefs = normalizeListPrefs({ ...prefs, ...patch });
+      localStorage.setItem(listPrefsKey, JSON.stringify(prefs));
+      for (const listener of listeners) listener(prefs);
+      return prefs;
+    },
+    onChange: listener => listeners.add(listener)
+  };
+  window.hermitTerminalModel = { stateOrder, stateLabels, classify, sortTerminals, keepOrder, distinguish, secondLine, projectSummary, shortAge, agentLabel, filterTerminals, listPrefs };
 }

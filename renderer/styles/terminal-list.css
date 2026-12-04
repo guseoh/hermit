@@ -85,3 +85,14 @@
 
 /* 기록: 필터 칩(task-manager.mjs) 아래 닫은 작업 */
 #history-filter-host .task-filter-bar { padding: 4px 2px 6px; }
+
+/* 넓을 때 한 줄(설정): 둘째 줄을 첫 줄 뒤에 붙인다. */
+#terminal-rows[data-one-line=true] .terminal-row-main { flex-direction: row; align-items: baseline; gap: 10px; min-height: 30px; }
+#terminal-rows[data-one-line=true] .terminal-row-line { flex: 0 1 auto; min-width: 0; }
+#terminal-rows[data-one-line=true] .terminal-status { flex: 0 1 auto; }
+#terminal-rows[data-one-line=true] .terminal-row-meta { flex: 1 1 0; padding-left: 0; }
+#terminal-rows[data-one-line=true] .terminal-row-meta:empty { display: none; }
+.terminal-row-meta:empty { display: none; }
+
+/* 설정 > 작업공간 > 터미널 목록: 둘째 줄 칸 체크 상자 */
+.settings-hub-check { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-xs); cursor: pointer; }

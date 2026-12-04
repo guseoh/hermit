@@ -1581,6 +1581,8 @@ dialog .task-worktree input { width: auto; margin: 0; padding: 0; }
 #app-settings .settings-hub-field { display: flex; flex-direction: row; align-items: center; justify-content: space-between; }
 #app-settings .settings-hub-field > span:first-child { flex: 1 1 auto; }
 #app-settings .settings-hub-field > :last-child { flex: 0 0 auto; width: auto; max-width: 60%; }
+/* 스위치는 appearance: none이라 width: auto면 폭이 0이 된다(설정의 스위치가 보이지 않던 문제). */
+#app-settings .settings-hub-field > input[type=checkbox][role=switch] { width: 32px; }
 #app-settings .settings-hub-field > input.settings-hub-text, #app-settings .settings-hub-field > textarea.settings-hub-text { width: 320px; }
 #app-settings .settings-hub-number { width: 96px; }
 #app-settings .settings-hub-field > select { width: 200px; }

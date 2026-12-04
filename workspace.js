@@ -430,7 +430,7 @@ function terminalRow(item) {
   line.append(glyph, agent, status, age);
   const meta = document.createElement('span');
   meta.className = 'terminal-row-meta';
-  meta.textContent = model.secondLine(item);
+  meta.textContent = model.secondLine(item, model.listPrefs.get().fields);
   main.append(line, meta);
   main.title = [item.name, item.cwd, item.task?.worktree ? 'worktree · ' + item.task.worktree.branch : ''].filter(Boolean).join('\n');
   main.setAttribute('aria-label', [model.stateLabels[item.state], model.agentLabel(item.agent), item.text, model.secondLine(item)].filter(Boolean).join(', '));
@@ -573,7 +573,8 @@ function tasksSidebar() {
   const rowsHost = byId('terminal-rows');
   const query = byId('project-search').value.trim().toLowerCase();
   const all = terminalItems();
-  let items = all.filter(item => !projectFilter || projectKey(item.projectFolder || '') === projectFilter);
+  // 설정 '터미널 목록'의 일반 셸 거르기. 머리줄 개수(터미널 N)는 거르기 전 전체다.
+  let items = model.filterTerminals(all, model.listPrefs.get()).filter(item => !projectFilter || projectKey(item.projectFolder || '') === projectFilter);
   if (query) items = items.filter(item => [model.agentLabel(item.agent), item.text, item.name, item.project, item.branch, item.location, item.cwd]
     .join(' ').toLowerCase().includes(query));
   let ordered = model.sortTerminals(items);
@@ -595,6 +596,14 @@ function tasksSidebar() {
   window.hermitReviewHeader?.schedule();
 }
 window.scheduleTerminalList = () => scheduleSidebarRuns();
+window.hermitTerminalModel?.listPrefs.onChange(() => { applyTerminalListWidth(); tasksSidebar(); });
+// 넓을 때 한 줄: 왼쪽 패널이 넉넉하면(420px 이상) 둘째 줄을 첫 줄 뒤에 붙인다(설정에서 켤 때만).
+function applyTerminalListWidth() {
+  const rows = byId('terminal-rows');
+  const wide = byId('workspaces-panel').getBoundingClientRect().width >= 420;
+  rows.dataset.oneLine = String(!!window.hermitTerminalModel?.listPrefs.get().wideOneLine && wide);
+}
+if (typeof ResizeObserver === 'function') new ResizeObserver(applyTerminalListWidth).observe(byId('workspaces-panel'));
 
 byId('show-history').onclick = () => { terminalView = terminalView === 'history' ? 'terminals' : 'history'; tasksSidebar(); };
 byId('project-section-toggle').onclick = () => {
