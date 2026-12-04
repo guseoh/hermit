@@ -180,6 +180,8 @@ async function restoreContentTab(entry, area) {
     tab = openPreviewPanel(area, entry);
   } else if (entry.type === 'agents') {
     tab = openAgentsBoard(area, entry);
+  } else if (entry.type === 'orchestration') {
+    tab = window.openOrchestration?.({ area, saved: entry });
   } else if (entry.type === 'source' && typeof entry.root === 'string' && typeof entry.path === 'string') {
     tab = await openSourceTab(entry.root, entry.path, entry.line, area, entry);
   } else if (entry.type === 'diff' && typeof entry.cwd === 'string' && typeof entry.name === 'string') {
@@ -427,63 +429,29 @@ function openPreviewPanel(area = workAreaFor(), saved) {
   return tab;
 }
 
-const terminalCopyMenu = toolElement('div', '', 'status-menu terminal-copy-menu');
-terminalCopyMenu.popover = 'auto';
-document.body.append(terminalCopyMenu);
+// 터미널 동작(복사·지우기·결과·이어받기): 작업 영역에서는 탭 줄의 ⋯(패널 메뉴) 위쪽에, 스크래치에서는 그 탭 줄의 ⋯에 나온다.
+function terminalMenuEntries(pane) {
+  const buffer = pane.terminal.buffer.active;
+  const copyEntry = (label, text) => [label, async () => { await api.copy(text); terminalMessage(pane, `${label} 완료`); }, !text?.trim()];
+  const runningAgent = window.hermitTerminalConfig?.runningAgent?.(pane) ?? pane.launcher;
+  return [
+    copyEntry('선택 영역 복사', pane.terminal.getSelection()),
+    copyEntry('현재 화면 복사', readTerminalRows(buffer, buffer.viewportY, pane.terminal.rows)),
+    copyEntry('마지막 명령의 출력 복사', pane.records.at(-1)?.output),
+    ['전체 선택', () => { pane.terminal.selectAll(); pane.terminal.focus(); }],
+    ['현재 터미널 출력 지우기', () => { pane.terminal.clearSelection(); pane.terminal.write('\x1b[2J\x1b[3J\x1b[H'); pane.terminal.focus(); }],
+    ['최근 화면 미리보기', () => showRecentContext(pane)],
+    ['명령 결과 보기', () => { selectTab(pane.tab, false); selectPane(pane); openReview('results'); }],
+    pane.tab?.task || hermitAgents.isAgent(runningAgent) ? null : undefined,
+    pane.tab?.task || hermitAgents.isAgent(runningAgent) ? ['다른 에이전트로 이어하기…', () => window.openHandoff?.(pane.tab?.task ?? pane, { pane })] : undefined
+  ];
+}
 
 function showTerminalCopyMenu(pane, trigger) {
-  if (terminalCopyMenu.matches(':popover-open')) terminalCopyMenu.hidePopover();
-  const buffer = pane.terminal.buffer.active;
-  terminalCopyMenu.replaceChildren();
-  for (const [label, text] of [
-    ['선택 영역 복사', pane.terminal.getSelection()],
-    ['현재 화면 복사', readTerminalRows(buffer, buffer.viewportY, pane.terminal.rows)],
-    ['마지막 명령의 출력 복사', pane.records.at(-1)?.output]
-  ]) {
-    const item = button(label, async () => {
-      terminalCopyMenu.hidePopover();
-      await api.copy(text);
-      terminalMessage(pane, `${label} 완료`);
-    });
-    item.disabled = !text?.trim();
-    terminalCopyMenu.append(item);
-  }
-  terminalCopyMenu.append(button('전체 선택', () => {
-    terminalCopyMenu.hidePopover();
-    pane.terminal.selectAll();
-    pane.terminal.focus();
-  }), button('현재 터미널 출력 지우기', () => {
-    terminalCopyMenu.hidePopover();
-    pane.terminal.clearSelection();
-    pane.terminal.write('\x1b[2J\x1b[3J\x1b[H');
-    pane.terminal.focus();
-  }), button('최근 화면 미리보기', () => {
-    terminalCopyMenu.hidePopover();
-    showRecentContext(pane);
-  }), button('명령 결과 보기', () => {
-    terminalCopyMenu.hidePopover();
-    selectTab(pane.tab, false);
-    selectPane(pane);
-    openReview('results');
-  }));
-  const runningAgent = window.hermitTerminalConfig?.runningAgent?.(pane) ?? pane.launcher;
-  if (pane.tab?.task || ['claude', 'codex', 'agy'].includes(runningAgent)) {
-    terminalCopyMenu.append(document.createElement('hr'), button('다른 에이전트로 이어하기…', () => {
-      terminalCopyMenu.hidePopover();
-      window.openHandoff?.(pane.tab?.task ?? pane, { pane });
-    }));
-  }
-  if (!pane.tab.workArea) {
-    terminalCopyMenu.append(document.createElement('hr'), button('스크래치 셸 모두 닫기', () => {
-      terminalCopyMenu.hidePopover();
-      return closeWorkAreaItems(dockTabs());
-    }));
-  }
+  const entries = terminalMenuEntries(pane);
+  if (!pane.tab.workArea) entries.push(null, ['스크래치 셸 모두 닫기', () => closeWorkAreaItems(dockTabs())]);
   const rect = trigger.getBoundingClientRect();
-  terminalCopyMenu.style.left = Math.max(4, Math.min(rect.left, innerWidth - 250)) + 'px';
-  terminalCopyMenu.style.top = Math.min(rect.bottom + 3, Math.max(4, innerHeight - 180)) + 'px';
-  terminalCopyMenu.showPopover();
-  terminalCopyMenu.querySelector('button:not(:disabled)')?.focus();
+  showContextMenu(entries, rect.right - 240, rect.bottom + 3, '터미널 메뉴');
 }
 
 const notesKey = 'workbench-markdown-notes-v1';

@@ -115,26 +115,215 @@ function select(options, value, onChange, label) {
   return input;
 }
 
+function formatUpdateCheckTime(atMs) {
+  if (!Number.isFinite(atMs) || atMs <= 0) return '아직 확인하지 않음';
+  const at = new Date(atMs);
+  const now = new Date();
+  const sameDay = at.toDateString() === now.toDateString();
+  const time = at.toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' });
+  if (sameDay) return '오늘 ' + time;
+  return at.toLocaleDateString('ko-KR', { year: 'numeric', month: 'numeric', day: 'numeric' }) + ' ' + time;
+}
+
+function previewUpdateNotes(text) {
+  if (typeof text !== 'string' || !text.trim()) return { preview: '', truncated: false };
+  const lines = text.split('\n');
+  let truncated = false;
+  let sliced = text;
+  if (lines.length > 4) {
+    sliced = lines.slice(0, 4).join('\n');
+    truncated = true;
+  }
+  if (sliced.length > 240) {
+    sliced = sliced.slice(0, 239).trimEnd() + '…';
+    truncated = true;
+  } else if (truncated && !sliced.endsWith('…')) {
+    sliced = sliced.trimEnd() + '…';
+  }
+  return { preview: sliced, truncated };
+}
+
 function buildNotificationsExtra() {
-  const box = el('div', 'settings-hub-card');
+  const box = el('div', 'settings-hub-card update-status-card');
+  box.id = 'settings-update-card';
   const head = el('div', 'settings-hub-card-head');
   head.append(el('strong', '', '앱 업데이트 상태'));
-  const statusEl = el('p', 'settings-hub-muted', '확인 중…');
-  box.append(head, statusEl);
+  const actions = el('div', 'update-status-actions');
+  const checkBtn = el('button', 'ghost update-check-btn', '지금 확인');
+  checkBtn.type = 'button';
+  actions.append(checkBtn);
+  head.append(actions);
+
+  const metaList = el('div', 'update-meta-list');
+  const versionRow = el('div', 'update-meta-row');
+  const versionValue = el('span', 'update-meta-value');
+  versionRow.append(el('span', 'update-meta-label', '현재 버전'), versionValue);
+
+  const checkedRow = el('div', 'update-meta-row');
+  const checkedValue = el('span', 'update-meta-value', '아직 확인하지 않음');
+  checkedRow.append(el('span', 'update-meta-label', '마지막 확인'), checkedValue);
+
+  const pendingRow = el('div', 'update-meta-row');
+  pendingRow.hidden = true;
+  const pendingValue = el('span', 'update-meta-value');
+  pendingRow.append(el('span', 'update-meta-label', '새 버전'), pendingValue);
+
+  metaList.append(versionRow, checkedRow, pendingRow);
+
+  const statusEl = el('p', 'update-status-message', '확인 중…');
+  statusEl.setAttribute('role', 'status');
+
+  const notesBox = el('div', 'update-notes-box');
+  notesBox.hidden = true;
+  const notesHead = el('div', 'update-notes-head');
+  const notesTitle = el('span', '', '패치 내역');
+  notesHead.append(notesTitle);
+  const notesBody = el('div', 'update-notes-body');
+  const notesToggle = el('button', 'ghost update-notes-toggle', '전체 보기');
+  notesToggle.type = 'button';
+  notesToggle.hidden = true;
+  notesBox.append(notesHead, notesBody, notesToggle);
+
+  box.append(head, metaList, statusEl, notesBox);
+
+  let latestInfo = null;
+  let notesExpanded = false;
+  let checking = false;
+
+  function renderNotes(version, rawNotes) {
+    const text = typeof rawNotes === 'string' ? rawNotes.trim() : '';
+    if (!text) {
+      notesBox.hidden = true;
+      notesBody.textContent = '';
+      notesToggle.hidden = true;
+      return;
+    }
+    notesBox.hidden = false;
+    notesTitle.textContent = version ? `v${version} 패치 내역` : '패치 내역';
+    const { preview, truncated } = previewUpdateNotes(text);
+    if (!truncated) {
+      notesBody.textContent = text;
+      notesToggle.hidden = true;
+    } else {
+      notesBody.textContent = notesExpanded ? text : preview;
+      notesToggle.hidden = false;
+      notesToggle.textContent = notesExpanded ? '접기' : '전체 보기';
+      notesToggle.setAttribute('aria-expanded', String(notesExpanded));
+    }
+  }
+
+  function render(info) {
+    latestInfo = info;
+    if (!info) {
+      versionValue.textContent = '알 수 없음';
+      checkedValue.textContent = '아직 확인하지 않음';
+      pendingRow.hidden = true;
+      statusEl.textContent = '업데이트 상태를 확인할 수 없습니다.';
+      statusEl.dataset.state = 'error';
+      checkBtn.disabled = true;
+      notesBox.hidden = true;
+      return;
+    }
+
+    // 현재 버전
+    versionValue.replaceChildren();
+    versionValue.append(el('span', 'settings-hub-mono', info.currentVersion ? 'v' + info.currentVersion : '알 수 없음'));
+    if (!info.packaged) {
+      const devBadge = el('span', 'settings-hub-badge', '개발 실행');
+      devBadge.dataset.state = 'muted';
+      versionValue.append(devBadge);
+    }
+
+    // 마지막 확인 시각
+    checkedValue.textContent = formatUpdateCheckTime(info.lastCheckAt);
+
+    // 수동 확인 버튼: 개발 실행에서는 비활성화
+    const isBusy = checking || info.checkStatus === 'checking';
+    checkBtn.disabled = !info.packaged || isBusy;
+    checkBtn.textContent = isBusy ? '확인 중…' : '지금 확인';
+    checkBtn.title = !info.packaged ? '개발 실행 모드에서는 업데이트를 확인할 수 없습니다.' : '지금 바로 새 버전을 확인합니다';
+
+    // 받아 둔 새 버전
+    if (info.pendingVersion) {
+      pendingRow.hidden = false;
+      pendingValue.replaceChildren();
+      const verBadge = el('span', 'settings-hub-badge', 'v' + info.pendingVersion);
+      verBadge.dataset.state = 'ok';
+      const restartBtn = el('button', 'primary', '지금 다시 시작');
+      restartBtn.type = 'button';
+      restartBtn.onclick = () => {
+        api.installUpdate?.().then(started => {
+          if (!started) status('설치할 업데이트가 없습니다. 설치한 앱에서만 업데이트를 받습니다.', 'warn');
+        }).catch(report);
+      };
+      pendingValue.append(verBadge, restartBtn);
+    } else {
+      pendingRow.hidden = true;
+      pendingValue.replaceChildren();
+    }
+
+    // 상태 문구
+    if (info.pendingVersion) {
+      statusEl.textContent = `v${info.pendingVersion} 업데이트가 준비되어 있습니다. 앱을 다시 시작하면 설치됩니다.`;
+      statusEl.dataset.state = 'ready';
+    } else if (!info.packaged) {
+      statusEl.textContent = info.checkMessage || '개발 실행 모드입니다. 설치 버전에서 자동 업데이트가 동작합니다.';
+      statusEl.dataset.state = 'muted';
+    } else if (info.checkStatus === 'error') {
+      statusEl.textContent = info.checkMessage || '업데이트를 확인하지 못했습니다.';
+      statusEl.dataset.state = 'error';
+    } else if (info.checkStatus === 'available' || info.checkStatus === 'checking') {
+      statusEl.textContent = info.checkMessage || '업데이트를 확인하는 중…';
+      statusEl.dataset.state = 'info';
+    } else if (info.checkStatus === 'up-to-date') {
+      statusEl.textContent = info.checkMessage || '최신 버전을 사용 중입니다.';
+      statusEl.dataset.state = 'info';
+    } else {
+      statusEl.textContent = '최신 버전을 사용 중입니다.';
+      statusEl.dataset.state = 'muted';
+    }
+
+    // 패치 내역(텍스트 전용, 길면 접기)
+    renderNotes(info.pendingVersion, info.pendingNotes);
+  }
+
+  notesToggle.onclick = () => {
+    notesExpanded = !notesExpanded;
+    if (latestInfo) renderNotes(latestInfo.pendingVersion, latestInfo.pendingNotes);
+  };
+
+  checkBtn.onclick = async () => {
+    if (checking || checkBtn.disabled) return;
+    checking = true;
+    checkBtn.disabled = true;
+    checkBtn.textContent = '확인 중…';
+    statusEl.textContent = '업데이트를 확인하는 중…';
+    statusEl.dataset.state = 'info';
+    try {
+      const info = await api.checkForUpdate?.();
+      checking = false;
+      render(info ?? await api.updateInfo?.());
+    } catch (error) {
+      checking = false;
+      statusEl.textContent = '확인 실패: ' + (error?.message || String(error));
+      statusEl.dataset.state = 'error';
+      if (latestInfo) checkBtn.disabled = !latestInfo.packaged;
+      checkBtn.textContent = '지금 확인';
+    }
+  };
+
+  api.onUpdateStateChanged?.(info => {
+    if (info && info.checkStatus !== 'checking') checking = false;
+    render(info);
+  });
 
   async function refresh() {
+    notesExpanded = false;
     try {
-      const info = await api.updateState?.();
-      if (!info) { statusEl.textContent = '업데이트 상태를 확인할 수 없습니다.'; return; }
-      if (info.version) {
-        statusEl.textContent = `v${info.version} 업데이트가 준비되어 있습니다. 앱을 다시 시작하면 설치됩니다.`;
-      } else if (!info.packaged) {
-        statusEl.textContent = '개발 실행 모드입니다. 설치 버전에서 자동 업데이트가 동작합니다.';
-      } else {
-        statusEl.textContent = '최신 버전을 사용 중입니다.';
-      }
+      const info = await api.updateInfo?.();
+      render(info);
     } catch {
-      statusEl.textContent = '업데이트 상태를 확인할 수 없습니다.';
+      render(null);
     }
   }
 
@@ -516,6 +705,7 @@ function buildTerminalPane() {
   const padding = segmented('안쪽 여백', [['compact', '컴팩트'], ['normal', '기본'], ['relaxed', '여유']], 'normal', value => update({ padding: value }));
   const scrollback = numberInput(20000, { min: 5000, max: 100000, step: 1000 }, value => update({ scrollback: value }), '스크롤백 줄 수');
   scrollback.dataset.key = 'scrollback';
+  const scrollbar = segmented('스크롤바', [['thin', '얇게'], ['normal', '보통']], 'thin', value => update({ scrollbar: value }));
   const renderer = el('span', 'settings-hub-badge');
   const webgl = toggle(true, value => { update({ webgl: value }); refresh(); }, 'GPU 가속(WebGL)');
   const webglControl = el('span', 'settings-hub-inline');
@@ -543,6 +733,7 @@ function buildTerminalPane() {
       row('포커스 없을 때 커서', '', inactive),
       row('안쪽 여백', '', padding),
       row('스크롤백', '터미널이 기억하는 줄 수(5,000~100,000)', scrollback),
+      row('스크롤바', '얇게는 6px이고, 마우스를 올리면 넓어집니다.', scrollbar),
       row('GPU 가속(WebGL)', '끄면 DOM 렌더러로 그립니다. 그래픽 문제가 있을 때 끄세요.', webglControl),
       row('Unicode 11 글자 폭', '한글·이모지·상자 글자가 겹치거나 밀리지 않게 합니다.', unicode),
       row('전체 화면 앱에서 휠', '켜면 마우스를 쓰지 않는 전체 화면 앱에 휠을 위·아래 화살표로 보냅니다. 휠을 굴릴 때 입력창 내용이 바뀌면 끄세요.', altScroll),
@@ -568,6 +759,7 @@ function buildTerminalPane() {
     inactive.value = value.cursorInactiveStyle;
     padding.sync(value.padding);
     scrollback.value = value.scrollback;
+    scrollbar.sync(value.scrollbar);
     webgl.checked = value.webgl;
     unicode.checked = value.unicode11;
     copyOnSelect.checked = value.copyOnSelect;
@@ -740,8 +932,7 @@ function buildProfilesPane() {
 }
 
 function buildWorkspacePane() {
-  const pane = section('workspace', '작업공간 & Worktree', '새 작업 세션의 기본값과 저장된 배치, 폴더별 도구.');
-  const worktree = toggle(localStorage.getItem('agent-task-worktree') !== 'off', value => localStorage.setItem('agent-task-worktree', value ? 'on' : 'off'), '새 작업은 worktree에서');
+  const pane = section('workspace', '작업공간 & Worktree', '터미널 목록, 닫은 작업, 노트, 외부 채팅, 저장된 배치, 폴더별 도구.');
   const layouts = el('div', 'settings-hub-list');
   const tools = el('div', 'settings-hub-inline settings-hub-tools');
   const toolButton = (label, action) => { const item = el('button', '', label); item.type = 'button'; item.onclick = () => { dialog.close(); Promise.resolve().then(action).catch(report); }; return item; };
@@ -783,8 +974,59 @@ function buildWorkspacePane() {
     value => { window.hermitChat?.update({ target: value }); customUrl.disabled = value !== 'custom'; }, '채팅 서비스');
   const chatOpen = toggle(chat.openAfterCopy, value => window.hermitChat?.update({ openAfterCopy: value }), '복사하면 채팅 열기');
   const chatDetect = toggle(chat.detectLinks, value => window.hermitChat?.update({ detectLinks: value }), '채팅 주소 연결 묻기');
-  pane.append(card('새 작업 세션',
-    row('새 브랜치와 worktree에서 작업', '끄면 고른 폴더에서 바로 작업합니다(작업 대화상자에서 바꿀 수 있음).', worktree),
+  // 터미널 목록(왼쪽 패널, 설계 §3.2)
+  const listPrefs = window.hermitTerminalModel?.listPrefs;
+  const listNow = () => listPrefs?.get() ?? { showShells: true, hideIdleShells: false, fields: ['project', 'branch', 'location'], wideOneLine: false };
+  const showShells = toggle(listNow().showShells, value => { listPrefs?.update({ showShells: value }); hideIdle.disabled = !value; }, '일반 셸 보이기');
+  const hideIdle = toggle(listNow().hideIdleShells, value => listPrefs?.update({ hideIdleShells: value }), '유휴 셸 숨기기');
+  hideIdle.disabled = !listNow().showShells;
+  const fieldBoxes = el('span', 'settings-hub-inline');
+  fieldBoxes.setAttribute('role', 'group');
+  fieldBoxes.setAttribute('aria-label', '둘째 줄 칸');
+  for (const [field, label] of [['project', '프로젝트'], ['branch', '브랜치'], ['location', '위치']]) {
+    const box = el('label', 'settings-hub-check');
+    const input = el('input');
+    input.type = 'checkbox';
+    input.dataset.field = field;
+    input.checked = listNow().fields.includes(field);
+    input.onchange = () => listPrefs?.update({ fields: [...fieldBoxes.querySelectorAll('input:checked')].map(node => node.dataset.field) });
+    box.append(input, el('span', '', label));
+    fieldBoxes.append(box);
+  }
+  // 체크 상자가 여럿이라 <label> 줄(row)로 감싸지 않는다(글자를 누르면 첫 상자가 바뀐다).
+  const fieldsRow = el('div', 'settings-hub-row settings-hub-field');
+  const fieldsText = el('span');
+  fieldsText.append(el('strong', '', '둘째 줄'), el('small', '', '터미널 줄 아래에 보일 칸'));
+  fieldsRow.append(fieldsText, fieldBoxes);
+  const wideOneLine = toggle(listNow().wideOneLine, value => listPrefs?.update({ wideOneLine: value }), '넓을 때 한 줄');
+  pane.append(card('터미널 목록',
+    row('일반 셸 보이기', '끄면 에이전트 터미널만 보입니다. 실패·실행 중인 셸은 그래도 보입니다.', showShells),
+    row('유휴 셸 숨기기', '할 일이 없는 셸 줄을 숨깁니다.', hideIdle),
+    fieldsRow,
+    row('넓을 때 한 줄', '왼쪽 패널이 420px 이상이면 둘째 줄을 첫 줄 뒤에 붙입니다.', wideOneLine)));
+  // 외부 PowerShell 연결(설계 §3.7, 6단계): hermit status는 늘 읽을 수 있고, 입력·닫기 같은 제어는 여기서 켤 때만.
+  const profileLine = el('code', 'settings-hub-code', '확인하는 중…');
+  const copyProfile = el('button', 'ghost', '복사');
+  copyProfile.type = 'button';
+  copyProfile.disabled = true;
+  api.statusInfo?.().then(info => {
+    profileLine.textContent = '. "' + info.profile + '"';
+    copyProfile.disabled = false;
+    copyProfile.onclick = () => api.copy(profileLine.textContent).then(() => toast('$PROFILE에 넣을 줄을 복사했습니다.', { kind: 'info', timeout: 2500 })).catch(report);
+  }).catch(() => { profileLine.textContent = '상태 파이프를 열지 못했습니다.'; });
+  const profileRow = el('div', 'settings-hub-row settings-hub-field');
+  const profileText = el('span');
+  profileText.append(el('strong', '', '$PROFILE에 넣을 줄'),
+    el('small', '', '외부 PowerShell에서 hermit status [-Watch]를 쓰고, 직접 친 claude·codex·agy가 실행 기록에 외부 셸 실행으로 올라갑니다. Hermit 터미널에는 이미 있습니다.'));
+  const profileValue = el('span', 'settings-hub-inline');
+  profileValue.append(profileLine, copyProfile);
+  profileRow.append(profileText, profileValue);
+  const externalControl = toggle(window.hermitStatusControl?.get() ?? false, value => window.hermitStatusControl?.set(value), '외부 제어 허용');
+  pane.append(card('외부 PowerShell 연결',
+    profileRow,
+    row('외부 제어 허용', 'hermit send·hermit close로 터미널에 입력을 보내거나 닫습니다. 끄면 상태 읽기만 됩니다(기본).', externalControl),
+    el('p', 'settings-hub-empty', 'Zellij(0.44 이상, Windows 지원)를 쓰면 hermit zellij가 왼쪽에 상태 목록을 둔 배치를 만듭니다(실험).')));
+  pane.append(card('닫은 작업',
     row('닫은 작업 자동 아카이브', '고정하지 않은 닫은 작업을 지정한 기간 뒤 아카이브로 옮깁니다.', autoArchiveSelect)),
     card('Markdown 노트', notesFolderRow),
     card('외부 채팅',
@@ -794,7 +1036,6 @@ function buildWorkspacePane() {
       row('채팅 주소 연결 묻기', '창으로 돌아왔을 때 클립보드에 채팅 대화 주소가 있으면 지금 작업에 연결할지 묻습니다.', chatDetect)),
     card('저장된 터미널 배치', layouts), card('폴더별 도구', tools));
   function render() {
-    worktree.checked = localStorage.getItem('agent-task-worktree') !== 'off';
     const nf = window.hermitNotes?.getFolder() || '';
     notesFolderPath.textContent = nf || '미지정 (임시 폴더에 저장됩니다)';
     notesFolderOpen.hidden = !nf;

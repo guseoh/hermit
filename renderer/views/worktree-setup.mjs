@@ -129,23 +129,24 @@ function renderForm(content, state, found) {
   enabled.focus();
 }
 
-// ── 작업 런처 요약 ──────────────────────────────────────────────
+// ── 터미널 열기의 worktree 요약 ──────────────────────────────────────────────
 const launcherNote = toolElement('div', '', 'task-worktree-setup');
 launcherNote.id = 'task-worktree-setup';
 const launcherText = toolElement('small');
-const launcherEdit = button('환경 설정…', () => showWorktreeSetup(chosenFolder));
+const launcherEdit = button('환경 설정…', () => showWorktreeSetup(launchDirectory));
 launcherEdit.className = 'ghost';
 launcherEdit.type = 'button';
 launcherNote.append(launcherText, launcherEdit);
 launcherNote.hidden = true;
-byId('task-dialog').querySelector('.task-worktree-note')?.after(launcherNote);
+byId('launch-worktree-note').after(launcherNote);
 
 let launcherEpoch = 0;
 async function refreshLauncher() {
   const epoch = ++launcherEpoch;
-  const folder = chosenFolder;
-  const dialog = byId('task-dialog');
-  if (!dialog.open || !folder || !(byId('task-worktree').checked || byId('task-compare').checked)) { launcherNote.hidden = true; return; }
+  // launchDirectory는 renderer.js의 최상위 let이라 이름으로 읽는다.
+  const folder = launchDirectory;
+  const dialog = byId('launch-dialog');
+  if (!dialog.open || !folder || !byId('launch-worktree').checked) { launcherNote.hidden = true; return; }
   const found = await preview(folder);
   if (epoch !== launcherEpoch) return;
   if (!found.repository) { launcherNote.hidden = true; return; }
@@ -154,9 +155,9 @@ async function refreshLauncher() {
   launcherNote.dataset.empty = String(!summary);
   launcherNote.hidden = false;
 }
-new MutationObserver(() => refreshLauncher().catch(() => {})).observe(byId('task-dialog'), { attributes: true, attributeFilter: ['open'] });
-new MutationObserver(() => refreshLauncher().catch(() => {})).observe(byId('task-cwd'), { childList: true, characterData: true, subtree: true });
-for (const id of ['task-worktree', 'task-compare']) byId(id).addEventListener('change', () => refreshLauncher().catch(() => {}));
+new MutationObserver(() => refreshLauncher().catch(() => {})).observe(byId('launch-dialog'), { attributes: true, attributeFilter: ['open'] });
+new MutationObserver(() => refreshLauncher().catch(() => {})).observe(byId('launch-cwd'), { childList: true, characterData: true, subtree: true });
+byId('launch-worktree').addEventListener('change', () => refreshLauncher().catch(() => {}));
 
 // ── 생성 직후 연결 ──────────────────────────────────────────────
 // worktree를 만든 직후(에이전트를 연결하기 전) 파일 복사·정션 연결. 실패해도 작업 생성은 계속한다.
@@ -190,22 +191,6 @@ async function afterCreate(planned) {
   }
 }
 
-// 프로젝트 행 우클릭 메뉴: worktree 환경 설정…
-const projectMenu = toolElement('div', '', 'status-menu project-context-menu');
-projectMenu.popover = 'auto';
-projectMenu.id = 'project-context-menu';
-document.body.append(projectMenu);
-byId('task-list').addEventListener('contextmenu', event => {
-  const heading = event.target.closest?.('.project-heading');
-  const folder = heading?.querySelector('button[title]')?.title;
-  if (!folder) return;
-  event.preventDefault();
-  projectMenu.replaceChildren(button('worktree 환경 설정…', () => { projectMenu.hidePopover(); showWorktreeSetup(folder); }));
-  projectMenu.style.left = Math.min(event.clientX, innerWidth - 240) + 'px';
-  projectMenu.style.top = Math.min(event.clientY, innerHeight - 60) + 'px';
-  projectMenu.showPopover();
-  projectMenu.querySelector('button')?.focus();
-});
 
 window.worktreeSetup = { prepare, afterCreate, refreshLauncher };
 window.showWorktreeSetup = showWorktreeSetup;

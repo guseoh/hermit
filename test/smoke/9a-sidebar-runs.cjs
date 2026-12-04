@@ -1,5 +1,5 @@
-// Task 05: 왼쪽 목록의 실행 표시 — 스크래치 셸에서 직접 친 에이전트가 프로젝트 아래 실행 행으로 보이고,
-// 머리줄에 실행·대기 수가 붙으며, 입력 대기는 '확인 필요'에 올라 클릭하면 그 터미널로 간다.
+// 2단계 터미널 목록: 스크래치 셸도 한 줄이고, 셸에서 직접 친 에이전트는 그 줄의 상태로 보인다.
+// 입력 대기는 맨 위로 오고 프로젝트 줄에 개수가 붙으며, 줄을 누르면 그 터미널로 간다.
 module.exports = async ({ evaluate, waitFor, assert, fixtures, path, shot }) => {
   const runId = '7d6c5b4a-3f2e-4d1c-8b0a-9f8e7d6c5b4a';
   const hook = path.join(__dirname, '..', '..', 'agent-hook.ps1').replace(/'/g, "''");
@@ -7,34 +7,39 @@ module.exports = async ({ evaluate, waitFor, assert, fixtures, path, shot }) => 
   const pane = 'dockTabs()[0]?.activePane';
   await waitFor(() => evaluate('!!' + pane + '?.running && ' + pane + '.atPrompt === true'), 'scratch shell at prompt');
   const write = text => evaluate(`new Promise(resolve => ${pane}.terminal.write(${JSON.stringify(text)}, resolve)).then(() => true)`);
-  const runRow = '#task-list .project-group [data-run-row="' + runId + '"]';
-  const attentionRow = '#task-list .attention-group [data-run-row="' + runId + '"]';
+  const row = 'byId("terminal-rows").querySelector("[data-terminal-row=" + JSON.stringify(' + pane + '.id) + "]")';
+  const rowText = () => evaluate('(() => { const r = ' + row + '; return r && [r.dataset.state, r.querySelector(".terminal-agent").textContent.split(" · ")[0], r.querySelector(".terminal-status").textContent, r.querySelector(".terminal-row-meta").textContent.endsWith("스크래치")]; })()');
   const projectKey = JSON.stringify(fixtures[0].cwd.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase());
-  const count = `byId("task-list").querySelector('[data-project-key="' + CSS.escape(${projectKey}) + '"] .project-run-count')?.textContent ?? ""`;
+  const counts = `byId("project-rows").querySelector('[data-project-key="' + CSS.escape(${projectKey}) + '"] .project-row-counts')?.textContent ?? ""`;
+  const same = expected => async () => JSON.stringify(await rowText()) === JSON.stringify(expected);
   try {
-    await write('\x1b]777;workbench-agent;started;claude;' + runId + '\x07');
-    await waitFor(() => evaluate('!!document.querySelector(' + JSON.stringify(runRow) + ')'), 'run row in project');
-    assert.equal(await evaluate('document.querySelector(' + JSON.stringify(runRow) + ' + " .task-tab-name").textContent'), '셸');
-    assert.equal(await evaluate(count), '실행 1');
+    // 스크래치 셸도 한 줄이다(위치 '스크래치').
+    await waitFor(same(['idle', '셸', '유휴', true]), 'scratch shell row');
 
-    // 입력 대기 → 확인 필요 + 머리줄 대기 수
+    // 셸에서 직접 친 에이전트: 턴 신호 전에는 실행 중.
+    await write('\x1b]777;workbench-agent;started;claude;' + runId + '\x07');
+    await waitFor(same(['running', 'claude', 'CLI 실행 중', true]), 'agent row running');
+
+    // 입력 대기 → 맨 위, 기호 ?, 프로젝트 줄에 개수
     await evaluate(`api.input(${pane}.id, "$env:HERMIT_RUN_ID='${runId}'; & '${hook.replace(/\\/g, '\\\\')}' claude-notification\\r").then(() => true)`);
-    await waitFor(() => evaluate('!!document.querySelector(' + JSON.stringify(attentionRow) + ')'), 'attention row');
-    assert.equal(await evaluate(count), '실행 1 · 대기 1');
+    await waitFor(async () => (await rowText())?.[0] === 'waiting', 'waiting row');
+    assert.equal(await evaluate(row + '.querySelector(".terminal-glyph").textContent'), '?');
+    assert.equal(await evaluate('byId("terminal-rows").querySelector("[data-terminal-row]") === ' + row), true, '입력 대기가 맨 위');
+    assert.match(await evaluate(counts), /\? 1/);
     await shot('9a-sidebar-runs');
 
-    // 목록을 다시 그려도 보던 행의 포커스가 남는다.
-    await evaluate('document.querySelector(' + JSON.stringify(runRow) + ' + " button").focus(); tasksSidebar(); true');
-    assert.equal(await evaluate('document.activeElement?.closest("[data-run-row]")?.dataset.runRow'), runId);
+    // 목록을 다시 그려도 보던 줄의 포커스가 남는다.
+    await evaluate(row + '.querySelector(".terminal-row-main").focus(); tasksSidebar(); true');
+    assert.equal(await evaluate('document.activeElement?.closest("[data-terminal-row]")?.dataset.terminalRow === ' + pane + '.id'), true);
 
-    // 확인 필요 행을 누르면 그 터미널(스크래치)로 간다.
-    await evaluate('setDrawer(false); document.querySelector(' + JSON.stringify(attentionRow) + ' + " button").click(); true');
-    await waitFor(() => evaluate('!byId("floating-terminal").hidden && dockPane() === ' + pane), 'moved to run terminal');
+    // 줄을 누르면 그 터미널(스크래치)로 간다.
+    await evaluate('setDrawer(false); ' + row + '.querySelector(".terminal-row-main").click(); true');
+    await waitFor(() => evaluate('!byId("floating-terminal").hidden && dockPane() === ' + pane), 'moved to the terminal');
 
-    // 실행이 끝나면 행과 확인 필요가 사라진다.
+    // 에이전트가 끝나면 셸 줄로 돌아간다.
     await write('\x1b]777;workbench-agent;returned;0\x07');
-    await waitFor(() => evaluate('!document.querySelector(' + JSON.stringify(runRow) + ') && !document.querySelector(".attention-group")'), 'run rows removed');
-    assert.equal(await evaluate(count), '');
+    await waitFor(async () => (await rowText())?.[1] === '셸', 'back to shell row');
+    assert.doesNotMatch(await evaluate(counts), /\?/);
   } finally {
     await evaluate(`api.input(${pane}.id, "Remove-Item Env:HERMIT_RUN_ID -ErrorAction SilentlyContinue\\r").catch(() => {}); closeWorkAreaItems(dockTabs()).then(() => { setDrawer(false); return true; })`);
     await waitFor(() => evaluate('dockTabs().length === 0'), 'scratch cleaned');

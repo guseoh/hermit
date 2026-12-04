@@ -1,4 +1,5 @@
 const { killProcessTree } = require('./process-tree.cjs');
+const agents = require('./agents.js');
 const { spawn, execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { createInterface } = require('node:readline');
@@ -43,7 +44,7 @@ async function fileStamp(file) {
 }
 
 async function probe(shell, tool, cwd, executable, { refresh = false } = {}) {
-  if (!['codex', 'claude', 'agy'].includes(tool)) throw new Error('Unknown agent.');
+  if (!agents.isAgent(tool)) throw new Error('Unknown agent.');
   const key = tool + '|' + (executable ? path.resolve(executable).toLowerCase() : '');
   if (probeCacheFile && !refresh) {
     const hit = (await loadProbeCache())[key];

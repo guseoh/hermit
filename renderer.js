@@ -349,9 +349,10 @@ function updateExportButtons() {
   byId('selected-count').textContent = count + '개 선택';
   const clearBtn = byId('clear-selected-results');
   if (clearBtn) clearBtn.hidden = !count;
-  byId('results-actions').hidden = !records.length || byId('results-panel').dataset.collapsed === 'true';
-  all.textContent = records.length && records.every(record => record.selected)
-    ? '선택 해제' : '전체 선택';
+  // 선택 막대는 고른 것이 있을 때만 나타난다(설계 §3.6). 전체 선택은 막대 안과 Ctrl+A.
+  byId('results-actions').hidden = !count || byId('results-panel').dataset.collapsed === 'true';
+  all.hidden = records.every(record => record.selected);
+  byId('review-results-count').textContent = currentPane()?.records.length ? String(currentPane().records.length) : '';
 }
 
 function setRowSelected(row, selected) {
@@ -383,22 +384,28 @@ function resultRow(pane, record) {
     refreshRecordChip(record);
     updateExportButtons();
   };
+  // 한 줄(설계 §3.6): 종료 기호·코드 · 명령 · 끝난 시각 · 걸린 시간(고정폭). 출력은 아래 접힌 미리보기.
   const body = document.createElement('span');
   body.className = 'command-body';
+  const exit = document.createElement('span');
+  exit.className = 'command-exit';
+  const code = Number.isFinite(record.exitCode) ? record.exitCode : record.ok ? 0 : null;
+  exit.textContent = (record.ok === false ? '✗' : record.ok ? '✓' : '·') + (code === null ? '' : ' ' + code);
+  exit.title = record.ok === false ? '실패' + (code === null ? '' : ' · 종료 코드 ' + code) : record.ok ? '성공' : '결과 모름';
   const line = document.createElement('span');
   line.className = 'command-line';
   line.textContent = record.label;
+  line.title = record.command ?? record.label;
   const output = (record.output ?? '').replace(/\s+$/, '');
   const lineCount = output ? output.split('\n').length : 0;
-  const meta = document.createElement('span');
-  meta.className = 'command-meta';
-  meta.textContent = [
-    record.ok === false ? '실패' : record.ok ? '성공' : '',
-    formatDuration(record.duration),
-    lineCount ? lineCount + '줄' : '출력 없음',
-    record.at ? new Date(record.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }) : ''
-  ].filter(Boolean).join(' · ');
-  body.append(line, meta);
+  const when = document.createElement('span');
+  when.className = 'command-time';
+  when.textContent = record.at ? new Date(record.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false }) : '';
+  const took = document.createElement('span');
+  took.className = 'command-duration';
+  took.textContent = record.duration >= 1000 ? formatDuration(record.duration) : '';
+  took.title = formatDuration(record.duration) + (lineCount ? ' · 출력 ' + lineCount + '줄' : ' · 출력 없음');
+  body.append(exit, line, when, took);
   label.append(checkbox, body);
   const pinned = resultPins.some(pin => pin.id === record.id);
   const pin = button('', () => toggleResultPin(pane, record));
@@ -576,9 +583,24 @@ function renderResults() {
   const records = filteredResults();
   if (!records.length) {
     const empty = document.createElement('p');
-    empty.className = 'empty';
-    empty.textContent = !pane ? '터미널을 열어 명령을 실행하세요.' : availableResults().length ? '검색 조건에 맞는 결과가 없습니다.' : '명령이 끝나면 여기에 표시됩니다.';
+    empty.className = 'empty results-empty';
+    const searching = byId('results-search').value.trim() || byId('results-scope').value === 'pinned';
+    empty.textContent = !pane ? '터미널을 열어 명령을 실행하세요.' : searching ? '조건에 맞는 결과가 없습니다.'
+      : '이 터미널에서 명령이 끝나면 여기에 쌓입니다. PowerShell 프롬프트에서 친 명령만 기록됩니다.';
     list.append(empty);
+    // 결과가 있는 다른 터미널로 가는 길(가장 최근 것).
+    const other = pane && !searching ? [...panes.values()].filter(item => item !== pane && item.records?.length)
+      .sort((a, b) => (b.records.at(-1).at ?? 0) - (a.records.at(-1).at ?? 0))[0] : null;
+    if (other) {
+      const name = other.tab?.task?.name ?? other.tab?.name ?? '다른 터미널';
+      const link = button(name + '의 결과 ' + other.records.length + '개 보기', () => {
+        if (other.tab.workArea) activateWorkAreaTab(other.tab);
+        else { setDrawer(true); selectTab(other.tab, true); }
+        selectPane(other, true);
+      });
+      link.className = 'link-button results-other';
+      list.append(link);
+    }
   } else {
     // Oldest first, matching the order selected results are copied in.
     for (const record of records) list.append(resultRow(pane, record));
@@ -636,6 +658,29 @@ function refreshDockSummary() {
   const pane = dockPane();
 }
 
+// 지금 사용자가 보고 있는 터미널인가(창이 보이고, 그 탭이 앞에 있고, 창에 포커스가 있다).
+function paneInView(pane) {
+  return !document.hidden && document.hasFocus() && currentPane() === pane;
+}
+// 프롬프트 뒤에 친 명령(프롬프트 표시부터 커서까지). 여러 줄로 감긴 입력도 한 줄로 잇는다.
+function typedCommand(pane) {
+  const buffer = pane.terminal.buffer.active;
+  const start = pane.prompt?.marker?.line;
+  const end = buffer.baseY + buffer.cursorY;
+  if (!Number.isInteger(start) || start < 0 || end < start || end - start > 20) return '';
+  let text = '';
+  for (let row = start; row <= end; row++) {
+    const line = buffer.getLine(row);
+    if (!line) break;
+    text += line.translateToString(true, row === start ? pane.prompt.column : 0);
+  }
+  return text.trim().slice(0, 80);
+}
+// 터미널을 보면 확인하지 않은 결과를 본 것으로 한다.
+function markPaneSeen(pane) {
+  if (pane?.lastResult && !pane.lastResult.seen) { pane.lastResult.seen = true; window.scheduleTerminalList?.(); }
+}
+
 function selectPane(pane, focus = false) {
   const tab = pane.tab;
   const changed = tab.activePane !== pane;
@@ -643,6 +688,7 @@ function selectPane(pane, focus = false) {
   const needsSelect = active !== tab || (tab.workArea ? tab.workArea.current !== tab : scratchCurrent !== tab);
   if (needsSelect) selectTab(tab, false);
   if (active !== tab) return;
+  markPaneSeen(pane);
   refreshPaneControls(tab);
   if (changed) {
     status(pane.message ?? '');
@@ -733,12 +779,14 @@ function recordCommand(pane, encodedCommand, outcome = {}) {
   const clipRecord = value => value.length > maxRecordChars ? value.slice(0, maxRecordChars) + '\n… (64KB 초과로 잘림)' : value;
   const record = {
     id: crypto.randomUUID(), text: clipRecord(text), output: clipRecord(output), label: label.slice(0, 180), command: clipRecord(command), selected: false,
-    sourceCwd: start.cwd, ok: outcome.ok, duration: outcome.duration, at: Date.now(), marker: start.marker
+    sourceCwd: start.cwd, ok: outcome.ok, duration: outcome.duration, exitCode: outcome.exitCode, at: Date.now(), marker: start.marker
   };
   pane.records.push(record);
   decorateRecord(pane, record);
+  // 터미널 모델의 "결과" 축: 마지막으로 끝난 명령. 지금 보고 있는 터미널이면 바로 본 것으로 둔다.
+  pane.lastResult = { ok: record.ok, at: record.at, duration: record.duration, command: record.label.slice(0, 80), seen: paneInView(pane) };
+  window.scheduleTerminalList?.();
   if (pane.records.length > 50) disposeRecord(pane.records.shift());
-  window.knowledgeSearch?.indexCommand?.(pane, record);
   // N1: 셸 명령이 기준 시간(기본 30초) 이상 걸리고 창/탭을 보고 있지 않으면 알림을 보낸다(에이전트 TUI 제외).
   if (!isAgentLauncher(pane.launcher) && pane.agentState !== 'started' && Number.isFinite(record.duration)) {
     let pref = { enabled: true, thresholdSec: 30 };
@@ -884,7 +932,7 @@ function reportRunMarker(pane, state, value, runId) {
 }
 
 function isAgentLauncher(launcher) {
-  return ['claude', 'codex', 'agy'].includes(launcher);
+  return hermitAgents.isAgent(launcher);
 }
 function siblingTabNames(tab) {
   const peers = tab.workArea ? [...tab.workArea.tabs] : dockTabs();
@@ -934,29 +982,13 @@ async function openPane(tab, cwd, launcher, executable, session) {
   actions.className = 'pane-actions';
   const context = button('', () => showTerminalCopyMenu(pane, context));
   context.className = 'icon-button';
-  context.title = '터미널 동작 (복사·검색·지우기)';
+  context.title = '터미널 메뉴 (복사·지우기·결과)';
   context.setAttribute('aria-label', context.title);
   context.setAttribute('aria-haspopup', 'menu');
   setPanelIcon(context, 'more');
-  const copy = button('', async () => {
-    const text = pane.terminal.getSelection() || readTerminalRows(pane.terminal.buffer.active, pane.terminal.buffer.active.viewportY, pane.terminal.rows);
-    if (!text.trim()) { terminalMessage(pane, '복사할 터미널 출력이 없습니다.'); return; }
-    await api.copy(text);
-    terminalMessage(pane, '터미널 출력을 복사했습니다.');
-    copy.dataset.copied = 'true';
-    setPanelIcon(copy, 'check');
-    clearTimeout(copyTimer);
-    copyTimer = setTimeout(() => {
-      delete copy.dataset.copied;
-      setPanelIcon(copy, 'copy');
-    }, 1500);
-  });
-  let copyTimer;
-  copy.className = 'icon-button copy-terminal-screen';
-  copy.title = '선택 영역 또는 현재 화면 복사';
-  copy.setAttribute('aria-label', copy.title);
-  setPanelIcon(copy, 'copy');
-  actions.append(badge, copy, context);
+  // 작업 영역에서는 ⋯을 숨기고 탭 줄의 ⋯(패널 메뉴)가 터미널 동작까지 맡는다. 스크래치에서만 보인다.
+  context.classList.add('pane-terminal-menu');
+  actions.append(badge, context);
   const host = document.createElement('div');
   host.className = 'pane-screen';
   section.append(host);
@@ -994,7 +1026,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
     refreshTabTitle(pane.tab, pane.cwd, pane.launcher);
   });
   terminal.parser.registerOscHandler(777, data => {
-    const [type, encodedCommand, succeeded, elapsed] = data.split(';');
+    const [type, encodedCommand, succeeded, elapsed, exitCode] = data.split(';');
     if (type === 'workbench-directory') {
       try { pane.promptDirectory = new TextDecoder().decode(Uint8Array.from(atob(encodedCommand), c => c.charCodeAt(0))); }
       catch { pane.promptDirectory = ''; }
@@ -1022,14 +1054,24 @@ async function openPane(tab, cwd, launcher, executable, session) {
     }
     // 프롬프트가 그려졌다 = PSReadLine이 입력을 기다린다. Enter를 보내면(아래 onData) 명령이 돌기 시작한 것으로 본다.
     // Shift+Enter가 PSReadLine 줄 추가와 TUI 줄바꿈 중 무엇을 보낼지 이 값으로 고른다(terminal-config.mjs).
-    if (type === 'workbench-prompt') pane.atPrompt = true;
+    if (type === 'workbench-prompt') {
+      pane.atPrompt = true;
+      if (pane.commandRunning) { pane.commandRunning = null; window.scheduleTerminalList?.(); }
+    }
     return type === 'workbench-prompt' && recordCommand(pane, encodedCommand, {
       ok: succeeded === undefined ? undefined : succeeded === '1',
-      duration: Number.isFinite(Number(elapsed)) && elapsed !== undefined ? Number(elapsed) : undefined
+      duration: Number.isFinite(Number(elapsed)) && elapsed !== undefined ? Number(elapsed) : undefined,
+      // 네이티브 명령의 종료 코드(prompt.ps1이 바뀌었을 때만 보낸다). 없으면 성공 0으로 본다.
+      exitCode: /^-?\d+$/.test(exitCode ?? '') ? Number(exitCode) : undefined
     });
   });
   terminal.onData(data => {
-    if (pane.atPrompt && data.includes('\r')) pane.atPrompt = false;
+    if (pane.atPrompt && data.includes('\r')) {
+      pane.atPrompt = false;
+      // 터미널 모델의 "프로세스" 축: 프롬프트에서 Enter를 눌렀다 = 이 명령이 돌기 시작했다(끝나면 workbench-prompt가 지운다).
+      pane.commandRunning = { text: typedCommand(pane), at: Date.now() };
+      window.scheduleTerminalList?.();
+    }
     if (pane.running) api.input(pane.id, data).catch(report);
     if (pane.launcher === 'codex') document.dispatchEvent(new CustomEvent('workbench-terminal-input', { detail: { id: pane.id, data } }));
   });
@@ -1126,6 +1168,7 @@ function disposePane(pane) {
   pane.records.forEach(disposeRecord);
   window.hermitPortBanner?.clear(pane);
   window.hermitQuotaWatch?.clear(pane);
+  window.hermitTerminalRenderer?.release?.(pane);
   pane.terminal.dispose();
   pane.actions.remove();
   pane.section.remove();
@@ -1171,7 +1214,7 @@ async function closeTab(tab, { confirm = true } = {}) {
 
 // 터미널에서 실행한 에이전트 CLI의 표시 이름.
 function launcherName(launcher, short = false) {
-  return { claude: short ? 'Claude' : 'Claude Code', codex: 'Codex', agy: 'Antigravity' }[launcher] ?? paneTitle(launcher);
+  return (short ? hermitAgents.short(launcher) : hermitAgents.name(launcher)) || paneTitle(launcher);
 }
 
 function closePane(pane, options) {
@@ -1180,8 +1223,9 @@ function closePane(pane, options) {
 
 api.onData((id, data) => {
   const pane = panes.get(id);
-  if (!pane) return;
-  pane.terminal.write(data);
+  // xterm이 다 쓴 뒤 main에 알린다(PTY 흐름 제어, main/pty-pump.cjs). 닫힌 터미널 몫은 바로 갚는다.
+  if (!pane) { api.ptyAck?.(id, data.length); return; }
+  pane.terminal.write(data, () => api.ptyAck?.(id, data.length));
   pane.lastOutputAt = Date.now();
   window.hermitPortBanner?.feed(pane, data);
   window.hermitQuotaWatch?.feed(pane, data);
@@ -1214,7 +1258,7 @@ async function checkLauncher(explicit, refresh = false) {
   const controls = ['retry-launcher', 'browse-launcher', 'launcher-help'].map(byId);
   controls.forEach(control => { control.hidden = true; });
   launcherFile = null;
-  const agent = ['codex', 'claude', 'agy'].includes(tool);
+  const agent = hermitAgents.isAgent(tool);
   submit.disabled = agent;
   info.textContent = agent ? '실행 환경 확인 중…' : '';
   if (!agent) return;
@@ -1251,16 +1295,24 @@ byId('launcher-help').onclick = event => {
 
 let launchArea;
 let launchDirectory;
-function openLaunchDialog(area = workAreaFor()) {
+// 터미널 열기: 도구(셸·에이전트), 위치, 폴더, 그리고 새 worktree에서 열지 고른다. folder를 주면 그 폴더로 시작한다.
+function openLaunchDialog(area = workAreaFor(), folder, { worktree = false } = {}) {
   launchArea = area;
-  launchDirectory = area.current?.activePane?.cwd ?? area.current?.cwd ?? currentPane()?.cwd;
-  if (!launchDirectory) return api.home().then(home => { launchDirectory = home; openLaunchDialog(area); });
+  launchDirectory = folder ?? area.current?.activePane?.cwd ?? area.current?.cwd ?? currentPane()?.cwd;
+  if (!launchDirectory) return api.home().then(home => openLaunchDialog(area, home, { worktree }));
   byId('launch-cwd').textContent = launchDirectory;
   byId('launch-kind').value = 'shell';
   byId('launch-position').value = 'tab';
+  byId('launch-worktree').checked = worktree;
+  byId('launch-worktree-note').hidden = !worktree;
+  byId('launch-error').hidden = true;
   byId('launch-dialog').showModal();
   checkLauncher();
 }
+byId('launch-worktree').onchange = () => {
+  byId('launch-worktree-note').hidden = !byId('launch-worktree').checked;
+  byId('launch-error').hidden = true;
+};
 // 스크래치의 +: 새 탭 선택 화면을 연다. 바로 셸이 필요하면 Ctrl+Shift+`.
 byId('open-terminal').onclick = () => openScratchChooser();
 byId('browse-cwd').onclick = async () => {
@@ -1279,10 +1331,26 @@ byId('launch-dialog').querySelector('form').onsubmit = async event => {
   const cwd = launchDirectory;
   const launcher = byId('launch-kind').value;
   const position = byId('launch-position').value;
-  if (['codex', 'claude', 'agy'].includes(launcher) && !launcherFile) return;
+  if (hermitAgents.isAgent(launcher) && !launcherFile) return;
   const executable = launcherFile ?? undefined;
-  byId('launch-dialog').close();
   const area = launchArea && panelTree.contains(launchArea.panel) ? launchArea : workAreaFor();
+  if (byId('launch-worktree').checked) {
+    // worktree를 만드는 동안 화면을 열어 두고, 실패하면 이유를 보인다(Git 저장소가 아니면 만들 수 없다).
+    const submit = byId('launch-dialog').querySelector('button[type=submit]');
+    if (submit.disabled) return;
+    submit.disabled = true;
+    byId('launch-error').hidden = true;
+    try {
+      if (executable && hermitAgents.isAgent(launcher)) localStorage.setItem('agent-exe-' + launcher, executable);
+      await openWorktreeTerminal({ folder: cwd, launcher, area, position });
+      byId('launch-dialog').close();
+    } catch (error) {
+      byId('launch-error').textContent = ipcMessage(error) + ' 체크를 끄면 선택한 폴더에서 바로 엽니다.';
+      byId('launch-error').hidden = false;
+    } finally { submit.disabled = false; }
+    return;
+  }
+  byId('launch-dialog').close();
   try {
     if (position === 'tab') await openWorkspace(cwd, launcher, undefined, executable, area);
     else {
@@ -1464,7 +1532,7 @@ for (const [id, variable] of [['workspaces-panel', '--workspaces-custom'], ['res
   panel.append(handle);
 }
 
-// 좌우 사이드바 접기: 제목줄의 토글 한 쌍(Ctrl+B·Ctrl+L)이 맡는다. window.toggleSidebar(id)로도 부른다.
+// 좌우 사이드바 접기: 제목줄의 토글 한 쌍(Alt+1·Alt+2, 터미널 안에서도 앱이 받는다)이 맡는다. window.toggleSidebar(id)로도 부른다.
 const sidebarToggles = { 'workspaces-panel': 'window-project-toggle', 'results-panel': 'show-changes' };
 const sidebarCollapse = {};
 for (const id of ['workspaces-panel', 'results-panel']) {
@@ -1472,8 +1540,8 @@ for (const id of ['workspaces-panel', 'results-panel']) {
   const toggle = byId(sidebarToggles[id]);
   const key = 'collapsed-' + id;
   const content = panel.querySelectorAll('[data-sidebar-content]');
-  const label = id === 'workspaces-panel' ? '프로젝트 사이드바' : '작업 검토 패널';
-  const shortcut = id === 'workspaces-panel' ? ' (Ctrl+B)' : ' (Ctrl+L)';
+  const label = id === 'workspaces-panel' ? '왼쪽 패널' : '오른쪽 패널';
+  const shortcut = id === 'workspaces-panel' ? ' (Alt+1)' : ' (Alt+2)';
   const setCollapsed = collapsed => {
     panel.dataset.collapsed = String(collapsed);
     for (const element of content) element.hidden = collapsed;

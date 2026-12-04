@@ -1,4 +1,5 @@
-// Stage D1: 작업 고정(Pin)·아카이브·태그 필터, 병합된 worktree 일괄 정리, 탭 우클릭 메뉴.
+// Stage D1: 작업 고정(Pin)·아카이브·태그 필터, 병합된 worktree 일괄 정리, 작업 메뉴.
+// 2단계부터 필터와 닫은 작업 목록은 왼쪽 패널의 `기록` 보기(#history-panel)에 있다. 터미널 줄 메뉴는 taskMenuItems를 쓴다.
 import {
   loadTaskMeta, saveTaskMeta, getTaskMeta, togglePin, toggleArchive,
   setTaskTags, collectAllTags, matchesFilter
@@ -42,8 +43,8 @@ tagSelect.hidden = true;
 tagSelect.onchange = () => { activeTag = tagSelect.value; decorateTaskList(); };
 filterBar.append(tagSelect);
 
-const taskList = byId('task-list');
-taskList?.parentElement?.insertBefore(filterBar, taskList);
+const taskList = byId('history-list');
+byId('history-filter-host')?.append(filterBar);
 
 function syncTagOptions() {
   const tags = collectAllTags(meta);
@@ -169,17 +170,13 @@ function editTagsDialog(taskId) {
   input.focus();
 }
 
-taskList?.addEventListener('contextmenu', event => {
-  const row = event.target.closest?.('[data-task-row]');
-  if (!row) return;
-  const taskId = row.dataset.taskRow;
-  const task = tasks.find(item => item.id === taskId);
-  if (!task) return;
+// 작업 하나의 메뉴 항목(기록의 닫은 작업 줄, 왼쪽 터미널 줄이 함께 쓴다).
+function taskMenuItems(task) {
+  const taskId = task.id;
   const entry = getTaskMeta(meta, taskId);
   const state = runtime(task);
   const closed = closedTasks.has(taskId);
-  event.preventDefault();
-  showContextMenu([
+  return [
     [closed ? '다시 열기' : '세션으로 이동', () => chooseTask(task)],
     closed ? null : ['에이전트 다시 열기', () => reopenTaskSession(task)],
     ['다른 에이전트로 이어받기…', () => openHandoff(task)],
@@ -198,7 +195,15 @@ taskList?.addEventListener('contextmenu', event => {
     ['탐색기에서 열기', () => api.openInExplorer(task.cwd)],
     null,
     closed ? ['목록에서 지우기…', () => forgetTask(task)] : ['작업 닫기…', () => requestCloseTask(task)]
-  ], event.clientX, event.clientY, task.name);
+  ];
+}
+
+taskList?.addEventListener('contextmenu', event => {
+  const row = event.target.closest?.('[data-task-row]');
+  const task = row && tasks.find(item => item.id === row.dataset.taskRow);
+  if (!task) return;
+  event.preventDefault();
+  showContextMenu(taskMenuItems(task), event.clientX, event.clientY, task.name);
 });
 
 // ── 병합된 worktree 일괄 정리 ──────────────────────────────────
@@ -243,6 +248,7 @@ export async function cleanupMergedWorktrees() {
 
 window.cleanupMergedWorktrees = cleanupMergedWorktrees;
 window.hermitTaskMeta = {
+  taskMenuItems,
   get: taskId => getTaskMeta(meta, taskId),
   togglePin: taskId => { meta = togglePin(meta, taskId); persistMeta(); },
   toggleArchive: taskId => { meta = toggleArchive(meta, taskId); persistMeta(); },

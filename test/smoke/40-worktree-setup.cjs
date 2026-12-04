@@ -1,4 +1,4 @@
-// Stage C 트랙 2: worktree 환경 자동화. 설정 화면 → 작업 런처 요약 → worktree 생성 시 .worktreeinclude 복사·
+// Stage C 트랙 2: worktree 환경 자동화. 설정 화면 → 터미널 열기의 worktree 요약 → worktree 생성 시 .worktreeinclude 복사·
 // node_modules 정션·postCreate 실행 → 정리 후에도 원본 node_modules가 남는지 확인한다.
 const { execFileSync } = require('node:child_process');
 
@@ -29,8 +29,8 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, profile }) 
   const saved = JSON.parse(await evaluate('localStorage.getItem("agent-worktree-setup-v1")'));
   assert.deepEqual(Object.values(saved), [{ share: true, dirs: ['node_modules'], postCreate: 'Set-Content -Path hermit-postcreate.txt -Value ok' }]);
 
-  // 2) 작업 런처 요약: 이 저장소에 적용될 내용을 한 줄로. (앞 시나리오가 worktree 기본값을 껐을 수 있어 초기화한다.)
-  await evaluate('localStorage.removeItem(taskWorktreeKey); newTask("codex", ' + R + ', undefined, ""); 0');
+  // 2) 터미널 열기의 worktree 요약: 이 저장소에 적용될 내용을 한 줄로.
+  await evaluate('openLaunchDialog(workAreaFor(), ' + R + ', { worktree: true }); 0');
   await waitFor(() => evaluate('!byId("task-worktree-setup").hidden'), 'launcher summary');
   const summary = await evaluate('byId("task-worktree-setup").textContent');
   assert.match(summary, /\.worktreeinclude 파일 1개 복사/);
@@ -38,22 +38,25 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, profile }) 
   assert.match(summary, /만든 뒤 실행: Set-Content/);
   await shot('40-task-launcher-setup');
   // worktree를 끄면 요약을 숨긴다.
-  await evaluate('byId("task-worktree").checked = false; byId("task-worktree").dispatchEvent(new Event("change")); 0');
+  await evaluate('byId("launch-worktree").checked = false; byId("launch-worktree").dispatchEvent(new Event("change")); 0');
   await waitFor(() => evaluate('byId("task-worktree-setup").hidden'), 'summary hidden without worktree');
-  await evaluate('byId("task-worktree").checked = true; byId("task-worktree").dispatchEvent(new Event("change")); byId("task-name").value = "smoke worktree setup"; byId("task-dialog").querySelector("form").requestSubmit(); 0');
-  const created = await waitFor(() => evaluate('JSON.stringify(tasks.find(task => task.name === "smoke worktree setup" && task.worktree)?.worktree ?? "")').then(value => value && value !== '""' && JSON.parse(value)), 'worktree task');
+  await evaluate('byId("launch-worktree").checked = true; byId("launch-worktree").dispatchEvent(new Event("change")); byId("launch-kind").value = "shell"; byId("launch-dialog").querySelector("form").requestSubmit(); 0');
+  const found = await waitFor(() => evaluate('JSON.stringify(tasks.find(task => task.worktree && task.name.startsWith("wt-smoke · ")) ?? "")').then(value => value && value !== '""' && JSON.parse(value)), 'worktree task');
+  await waitFor(() => evaluate('!byId("launch-dialog").open'), 'launch dialog closes after the worktree is created');
+  const created = found.worktree;
+  const N = JSON.stringify(found.name);
 
   // 3) 파일 복사·정션·postCreate
   assert.equal(fs.readFileSync(path.join(created.path, '.env'), 'utf8'), 'SMOKE=1\n');
   assert.ok(fs.lstatSync(path.join(created.path, 'node_modules')).isSymbolicLink(), 'node_modules는 정션');
   await waitFor(() => fs.existsSync(path.join(created.path, 'hermit-postcreate.txt')), 'postCreate command ran in the new worktree');
-  assert.equal(await evaluate('[...tabs.values()].some(tab => tab.name === "postCreate · smoke worktree setup")'), true);
+  assert.equal(await evaluate('[...tabs.values()].some(tab => tab.name === "postCreate · " + ' + N + ')'), true);
 
   // 4) 정리: 작업 세션과 터미널을 닫고 강제 정리해도 원본 node_modules는 남는다.
-  await evaluate('(async () => { for (const tab of [...tabs.values()].filter(tab => tab.name === "postCreate · smoke worktree setup")) await closeTab(tab, { confirm: false }); '
-    + 'await closeWorkTab(tasks.find(item => item.name === "smoke worktree setup"), { confirm: false }); return true; })()');
+  await evaluate('(async () => { for (const tab of [...tabs.values()].filter(tab => tab.name === "postCreate · " + ' + N + ')) await closeTab(tab, { confirm: false }); '
+    + 'await closeWorkTab(tasks.find(item => item.name === ' + N + '), { confirm: false }); return true; })()');
   await new Promise(resolve => setTimeout(resolve, 800));
-  const result = JSON.parse(await evaluate('(async () => { const task = tasks.find(item => item.name === "smoke worktree setup"); '
+  const result = JSON.parse(await evaluate('(async () => { const task = tasks.find(item => item.name === ' + N + '); '
     + 'const value = await api.taskWorktreeRemove(task.id, task.worktree.path, task.worktree.branch, true, task.worktree.base); '
     + 'tasks = tasks.filter(item => item !== task); closedTasks.delete(task.id); runtimes.delete(task.id); '
     + 'persist(); tasksSidebar(); return JSON.stringify(value); })()'));

@@ -166,104 +166,98 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return PROVIDERS.includes(provider) ? provider : null;
   }
 
-  // 공간이 모자라면 ① 이름·시간을 숨기고 ② 지금 에이전트가 아닌 것을 `에이전트 N ▾`로 묶고 ③ 시스템 라벨을 줄인다.
-  // 사용자 숨김(hidden)과 별개로 data-collapsed를 쓰므로, 창이 커지면 설정한 위젯이 제자리로 돌아온다.
+  // 사용량 단추 하나(설계 §6): `Claude 5h 42% · 주 18%  Codex 5h 79% · 주 61%  agy …`.
+  // 공간이 모자라면 ① 주간을 숨기고(5h만) ② 지금 에이전트만 남기고 ③ 시스템 라벨을 줄인다.
+  // 에이전트별 숨김(설정의 상태바 위젯)은 단추 안의 그 에이전트 칸에만 적용한다.
   const bar = document.getElementById('agent-usage');
-  const more = document.createElement('button');
-  more.type = 'button';
-  more.className = 'usage-segment usage-more';
-  more.hidden = true;
-  more.setAttribute('aria-haspopup', 'dialog');
-  more.onclick = () => openPopover(more, 'all');
-  bar?.querySelector('.system-segments')?.before(more);
+  const usageButton = document.getElementById('usage-button');
   const overflowing = () => bar.scrollWidth > bar.clientWidth + 1;
+  const squeezeLevels = ['week', 'others', 'tight'];
   function fitBar() {
     if (!bar) return;
     delete bar.dataset.squeeze;
-    for (const seg of bar.querySelectorAll('.usage-segment[data-collapsed]')) delete seg.dataset.collapsed;
-    more.hidden = true;
-    if (!overflowing()) return;
-    bar.dataset.squeeze = 'compact';
-    const active = activeAgent();
-    const shown = ['agy', 'codex', 'claude'].map(id => bar.querySelector(`.usage-segment[data-statusbar-widget="${id}"]`))
-      .filter(seg => seg && !seg.hidden);
-    const collapsed = [];
-    for (const seg of shown) {
-      if (!overflowing()) break;
-      if (seg.dataset.statusbarWidget === active) continue;
-      seg.dataset.collapsed = 'true';
-      collapsed.push(PROVIDER_META[seg.dataset.statusbarWidget].name);
-      more.hidden = false;
-      more.textContent = '에이전트 ' + collapsed.length + ' ▾';
-      more.title = '접힌 에이전트: ' + collapsed.join(', ') + '\n클릭해서 자세히 보기';
-      more.setAttribute('aria-label', '접힌 에이전트 ' + collapsed.length + '개: ' + collapsed.join(', '));
+    for (const level of squeezeLevels) {
+      if (!overflowing()) return;
+      bar.dataset.squeeze = level;
     }
-    if (overflowing()) bar.dataset.squeeze = 'tight';
   }
   let fitFrame = 0;
   const scheduleFit = () => { cancelAnimationFrame(fitFrame); fitFrame = requestAnimationFrame(fitBar); };
   if (bar && typeof ResizeObserver === 'function') new ResizeObserver(scheduleFit).observe(bar);
+  // 다른 모듈이 상태바 내용을 바꿔도(Git 칩 등) 다시 맞춘다. bar 자신의 data-squeeze는 보지 않는다(되먹임 방지).
+  if (bar && typeof MutationObserver === 'function') new MutationObserver(scheduleFit).observe(bar, { subtree: true, childList: true, characterData: true, attributeFilter: ['hidden'] });
 
-  function renderStatusBar() {
-    const active = activeAgent();
-    for (const provider of PROVIDERS) {
-      const seg = document.querySelector(`#agent-usage .usage-segment[data-statusbar-widget="${provider}"]`);
-      if (!seg) continue;
-      const meta = PROVIDER_META[provider];
-      const entry = effectiveEntry(provider);
-      const hiddenByUser = window.hermitStatusbar && !window.hermitStatusbar.isVisible(provider);
-      seg.hidden = hiddenByUser || entry.installed === false;
-      seg.setAttribute('aria-expanded', String(popover?.matches(':popover-open') && view === provider));
-      const meter = seg.querySelector('meter');
-      const text = seg.querySelector('.usage-pct');
-      let win = seg.querySelector('.usage-win');
-      if (!win) {
-        win = el('span', 'usage-win');
-        seg.append(win);
-      }
-      let name = seg.querySelector('.usage-name');
-      if (!name) {
-        name = el('span', 'usage-name', provider === 'agy' ? 'agy' : meta.name);
-        seg.querySelector('.agent-mark')?.after(name);
-      }
-      if (provider === active) seg.dataset.active = 'true';
-      else delete seg.dataset.active;
-      const tight = entry.status === 'ok' ? tightestWindow(entry) : null;
-      if (tight && meter) {
-        const pct = displayPercent(tight.usedPercent, prefs.mode);
-        const sev = limitSeverity(tight.usedPercent);
-        meter.hidden = false;
-        meter.value = pct;
-        meter.dataset.severity = sev;
-        seg.dataset.severity = sev;
-        text.textContent = pct + '%';
-        // 어느 창이 가장 빠듯한지와 초기화까지 남은 시간을 함께 보여 준다(예: "주간 · 4d").
-        const label = tight === entry.session ? '5h' : '주간';
-        const reset = formatResetRelative(tight.resetsAt, Date.now(), true);
-        win.textContent = reset ? `${label} · ${reset}` : label;
-        win.hidden = false;
-        const parts = [];
-        if (entry.session) parts.push('5시간 ' + displayPercent(entry.session.usedPercent, prefs.mode) + '%');
-        if (entry.weekly) parts.push('주간 ' + displayPercent(entry.weekly.usedPercent, prefs.mode) + '%');
-        const resetLong = formatResetRelative(tight.resetsAt);
-        const head = meta.name + (entry.plan ? ' · ' + entry.plan : '');
-        seg.title = head + ' — ' + parts.join(' · ') + ' ' + modeSuffix() + (resetLong ? ' · ' + resetLong : '') + '\n클릭해서 자세히 보기';
-      } else {
-        if (meter) meter.hidden = true;
-        win.hidden = true;
-        win.textContent = '';
-        if (entry.status === 'exhausted') {
-          seg.dataset.severity = 'critical';
-          text.textContent = '소진';
-        } else {
-          // 확인된 0%와 구별해, 조회하지 못한 값은 —로 둔다.
-          delete seg.dataset.severity;
-          text.textContent = '—';
-        }
-        seg.title = meta.name + (entry.reason ? ' · ' + entry.reason : ' · 사용량 미조회') + '\n클릭해서 자세히 보기';
-      }
-      seg.setAttribute('aria-label', meta.name + ' ' + (text.textContent === '—' ? '사용량 미조회' : text.textContent + (win.hidden ? '' : ' ' + win.textContent)) + (provider === active ? ' · 지금 터미널' : ''));
+  // 한 창(5시간·주간)의 글자와 심각도. 조회한 값이 없으면 —(확인된 0%와 다르다).
+  function windowText(win) {
+    if (!win || !Number.isFinite(win.usedPercent)) return { text: '—', severity: '' };
+    return { text: displayPercent(win.usedPercent, prefs.mode) + '%', severity: limitSeverity(win.usedPercent) };
+  }
+
+  function agentPart(provider, active) {
+    const meta = PROVIDER_META[provider];
+    const entry = effectiveEntry(provider);
+    const part = el('span', 'usage-agent');
+    part.dataset.provider = provider;
+    if (provider === active) part.dataset.active = 'true';
+    const mark = el('span', 'agent-mark');
+    mark.dataset.provider = provider;
+    mark.setAttribute('aria-hidden', 'true');
+    setPanelIcon(mark, provider === 'claude' ? 'claude-logo' : provider === 'codex' ? 'openai-logo' : 'sparkles');
+    part.append(mark, el('span', 'usage-name', provider === 'agy' ? 'agy' : meta.name));
+    let summary;
+    if (entry.status === 'ok') {
+      const session = windowText(entry.session);
+      const weekly = windowText(entry.weekly);
+      const five = el('span', 'usage-5h');
+      five.append(el('span', 'usage-label', '5h '), el('span', 'usage-pct', session.text));
+      if (session.severity) five.dataset.severity = session.severity;
+      const week = el('span', 'usage-week');
+      week.append(el('span', 'usage-label', '· 주 '), el('span', 'usage-pct', weekly.text));
+      if (weekly.severity) week.dataset.severity = weekly.severity;
+      part.append(five, week);
+      const tight = tightestWindow(entry);
+      if (tight) part.dataset.severity = limitSeverity(tight.usedPercent);
+      summary = '5시간 ' + session.text + ' · 주간 ' + weekly.text + ' ' + modeSuffix();
+    } else if (entry.status === 'exhausted') {
+      const value = el('span', 'usage-pct', '소진');
+      part.dataset.severity = 'critical';
+      part.append(value);
+      summary = entry.reason || '한도 소진';
+    } else {
+      part.append(el('span', 'usage-pct', '—'));
+      summary = entry.reason || '사용량 미조회';
     }
+    part.dataset.summary = meta.name + ' ' + summary;
+    return part;
+  }
+
+  // 상태바 설정 모듈(statusbar-config.mjs)은 이 모듈보다 늦게 실행되므로, 처음 있을 때 한 번 연결한다.
+  let watchingStatusbar = false;
+  function renderStatusBar() {
+    if (!usageButton) return;
+    if (!watchingStatusbar && window.hermitStatusbar) {
+      watchingStatusbar = true;
+      window.hermitStatusbar.onChange(renderStatusBar);
+    }
+    const active = activeAgent();
+    const shown = PROVIDERS.filter(provider => {
+      const hiddenByUser = window.hermitStatusbar && !window.hermitStatusbar.isVisible(provider);
+      return !hiddenByUser && effectiveEntry(provider).installed !== false;
+    });
+    // 지금 에이전트가 없으면 가장 빠듯한 에이전트를 좁을 때 남긴다.
+    const keep = shown.includes(active) ? active : shown.slice().sort((a, b) =>
+      (tightestWindow(effectiveEntry(b))?.usedPercent ?? -1) - (tightestWindow(effectiveEntry(a))?.usedPercent ?? -1))[0];
+    const parts = shown.map(provider => {
+      const part = agentPart(provider, active);
+      if (provider === keep) part.dataset.keep = 'true';
+      return part;
+    });
+    usageButton.replaceChildren(...parts);
+    usageButton.hidden = !parts.length;
+    usageButton.setAttribute('aria-expanded', String(!!popover?.matches(':popover-open')));
+    const lines = parts.map(part => part.dataset.summary + (part.dataset.active ? ' · 지금 터미널' : ''));
+    usageButton.title = lines.join('\n') + '\n클릭해서 세 에이전트 사용량 자세히 보기';
+    usageButton.setAttribute('aria-label', '에이전트 사용량: ' + lines.join(', '));
     scheduleFit();
   }
 
@@ -341,10 +335,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const body = view === 'all' ? buildOverview(providers) : buildProviderDetail(view);
 
     const foot = el('footer', 'usage-pop-footer');
-    const reportBtn = el('button', 'usage-pop-link');
-    reportBtn.type = 'button';
-    reportBtn.innerHTML = '<span>사용량 세부 정보 및 기록</span><span aria-hidden="true">›</span>';
-    reportBtn.onclick = () => { popover.hidePopover(); window.showObservability?.(); };
     const accountBtn = el('button', 'usage-pop-link');
     accountBtn.type = 'button';
     accountBtn.innerHTML = '<span>계정 관리…</span><span aria-hidden="true">›</span>';
@@ -353,7 +343,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       window.openAppSettings?.();
       window.hermitSettingsHub?.selectTab('instructions', true);
     };
-    foot.append(reportBtn, accountBtn);
+    foot.append(accountBtn);
 
     popover.append(head, sub, body, foot);
   }
@@ -555,9 +545,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     rerenderOpen();
   }
 
-  for (const seg of document.querySelectorAll('#agent-usage .usage-segment')) {
-    seg.onclick = () => openPopover(seg);
-  }
+  // 단추를 누르면 세 에이전트를 한 화면(전체)으로 연다. 에이전트별 상세는 그 안의 탭에서.
+  if (usageButton) usageButton.onclick = () => openPopover(usageButton, 'all');
 
   api.onAgentLimitsUpdated?.(next => {
     if (next) data = { ...data, ...next };
@@ -565,7 +554,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     rerenderOpen();
   });
 
-  window.hermitStatusbar?.onChange(renderStatusBar);
+  document.addEventListener('DOMContentLoaded', () => renderStatusBar(), { once: true });
 
   let hookTimer = 0;
   document.addEventListener('hermit-agent-hook', event => {

@@ -14,7 +14,6 @@ contextBridge.exposeInMainWorld('workbench', {
   agyHooksStatus: () => ipcRenderer.invoke('agy-hooks-status'),
   agyHooksInstall: () => ipcRenderer.invoke('agy-hooks-install'),
   agyHooksRemove: () => ipcRenderer.invoke('agy-hooks-remove'),
-  killPortProcess: (port, pid) => ipcRenderer.invoke('kill-port-process', port, pid),
   onCodexRateLimits: callback => ipcRenderer.on('codex-rate-limits', (_, params) => callback(params)),
   taskLegacySession: taskId => ipcRenderer.invoke('task-legacy-session', taskId),
   handoffContext: options => ipcRenderer.invoke('handoff-context', options),
@@ -36,6 +35,7 @@ contextBridge.exposeInMainWorld('workbench', {
   verifyProfile: (...args) => ipcRenderer.invoke('verify-profile', ...args),
   gitStatus: (cwd, selected) => ipcRenderer.invoke('git-status', cwd, selected),
   gitWatch: cwd => ipcRenderer.invoke('git-watch', cwd),
+  gitHead: cwd => ipcRenderer.invoke('git-head', cwd),
   gitListFiles: cwd => ipcRenderer.invoke('git-list-files', cwd),
   onboardingStatus: refresh => ipcRenderer.invoke('onboarding-status', refresh === true),
   checkpointCreate: (cwd, taskId, label) => ipcRenderer.invoke('checkpoint-create', cwd, taskId, label),
@@ -81,6 +81,13 @@ contextBridge.exposeInMainWorld('workbench', {
   notify: notification => ipcRenderer.invoke('notify', notification),
   runReport: input => ipcRenderer.invoke('run-report', input),
   runSeen: runId => ipcRenderer.invoke('run-seen', runId),
+  pipelineSave: run => ipcRenderer.invoke('pipeline-save', run),
+  statusSnapshot: view => ipcRenderer.send('status-snapshot', view),
+  statusControl: enabled => ipcRenderer.invoke('status-control', enabled),
+  statusInfo: () => ipcRenderer.invoke('status-info'),
+  onExternalClose: callback => ipcRenderer.on('external-close', (_, id) => callback(id)),
+  pipelineList: () => ipcRenderer.invoke('pipeline-list'),
+  pipelineRemove: id => ipcRenderer.invoke('pipeline-remove', id),
   runsList: () => ipcRenderer.invoke('runs-list'),
   onRunUpdate: callback => ipcRenderer.on('run-update', (_, run, change) => callback(run, change)),
   onNotificationOpen: callback => ipcRenderer.on('notification-open', (_, taskId) => callback(taskId)),
@@ -100,6 +107,7 @@ contextBridge.exposeInMainWorld('workbench', {
   folder: () => ipcRenderer.invoke('folder'),
   spawn: (...args) => ipcRenderer.invoke('spawn', ...args),
   input: (id, value) => ipcRenderer.invoke('input', id, value),
+  ptyAck: (id, count) => ipcRenderer.send('pty-ack', id, count),
   resize: (...args) => ipcRenderer.invoke('resize', ...args),
   close: id => ipcRenderer.invoke('close-terminal', id),
   copy: text => ipcRenderer.invoke('copy', text),
@@ -123,22 +131,20 @@ contextBridge.exposeInMainWorld('workbench', {
   onExit: callback => ipcRenderer.on('terminal-exit', (_, id, value) => callback(id, value)),
   // ── Stage C 트랙 1(터미널·설정) ── 이 아래에만 더한다.
   updateState: () => ipcRenderer.invoke('update-state'),
+  updateInfo: () => ipcRenderer.invoke('update-info'),
+  checkForUpdate: () => ipcRenderer.invoke('update-check'),
+  markUpdateNotesSeen: version => ipcRenderer.invoke('update-notes-seen', version),
+  onUpdateStateChanged: callback => ipcRenderer.on('update-state-changed', (_, info) => callback(info)),
+  setUpdateTestState: payload => ipcRenderer.invoke('update-test-state', payload),
   shellProfiles: refresh => ipcRenderer.invoke('shell-profiles', refresh === true),
   agentHubInstructions: cwd => ipcRenderer.invoke('agent-hub-instructions', cwd),
   agentHubRead: (cwd, filePath) => ipcRenderer.invoke('agent-hub-read', cwd, filePath),
   agentHubWrite: (cwd, filePath, content) => ipcRenderer.invoke('agent-hub-write', cwd, filePath, content),
   agentHubMcp: cwd => ipcRenderer.invoke('agent-hub-mcp', cwd),
   // ── Stage C 트랙 1 끝 ──
-  // ── Stage C 트랙 2(worktree·지식 검색) ── 이 아래에만 더한다.
+  // ── Stage C 트랙 2(worktree) ──
   worktreeSetupPreview: cwd => ipcRenderer.invoke('worktree-setup-preview', cwd),
   worktreeSetupApply: (cwd, directory, options) => ipcRenderer.invoke('worktree-setup-apply', cwd, directory, options),
-  knowledgeAppend: record => ipcRenderer.invoke('knowledge-append', record),
-  knowledgeSearch: options => ipcRenderer.invoke('knowledge-search', options),
-  knowledgeStats: () => ipcRenderer.invoke('knowledge-stats'),
-  knowledgeClear: () => ipcRenderer.invoke('knowledge-clear'),
-  observabilityRecordUsage: entry => ipcRenderer.invoke('observability-usage-record', entry),
-  observabilityUsageReport: options => ipcRenderer.invoke('observability-usage-report', options),
-  observabilityPorts: () => ipcRenderer.invoke('observability-ports'),
   // ── Stage C 트랙 2 끝 ──
   compareMergeFiles: (targetCwd, selections) => ipcRenderer.invoke('compare-merge-files', targetCwd, selections),
   themeGet: () => ipcRenderer.invoke('theme-get'),
@@ -149,14 +155,5 @@ contextBridge.exposeInMainWorld('workbench', {
     return () => ipcRenderer.off('theme-changed', listener);
   },
   previewCapture: rect => ipcRenderer.invoke('preview-capture', rect),
-  schedulerList: () => ipcRenderer.invoke('scheduler-list'),
-  schedulerSave: job => ipcRenderer.invoke('scheduler-save', job),
-  schedulerDelete: id => ipcRenderer.invoke('scheduler-delete', id),
-  schedulerRun: id => ipcRenderer.invoke('scheduler-run', id),
-  onScheduleRan: callback => {
-    const listener = (_event, result) => callback(result);
-    ipcRenderer.on('schedule-ran', listener);
-    return () => ipcRenderer.off('schedule-ran', listener);
-  },
   stageCReady: true
 });

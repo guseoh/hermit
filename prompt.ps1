@@ -12,6 +12,8 @@ $global:WorkbenchOriginalPrompt = $Function:prompt
 $global:WorkbenchLastHistoryId = $null
 $global:WorkbenchHookSettings = $WorkbenchHookSettings
 $global:WorkbenchScriptRoot = $PSScriptRoot
+# hermit status 등(hermit.ps1). 이 터미널은 HERMIT_STATUS_FILE로 이 앱의 상태 파이프를 찾는다.
+function global:hermit { & (Join-Path $global:WorkbenchScriptRoot 'hermit.ps1') @args }
 # 이 하위 명령에는 --settings를 붙이지 않는다(대화 세션이 아니다).
 $global:WorkbenchClaudeCommands = @('config', 'mcp', 'migrate-installer', 'setup-token', 'doctor', 'update', 'install', 'plugin', 'auth', 'agents')
 
@@ -47,6 +49,10 @@ function global:prompt {
     }
     # 중단 오류(-ErrorAction Stop·throw)는 $?로 드러나지 않을 때가 있다. 지난 프롬프트 뒤에 새 오류가 쌓였으면 실패로 본다.
     if ($Error.Count -gt 0 -and -not [object]::ReferenceEquals($Error[0], $global:WorkbenchErrorMark)) { $WorkbenchSucceeded = $false }
+    # 네이티브 명령의 종료 코드. 원래 프롬프트(git 등)가 바꾸기 전에 잡고, 지난 프롬프트 뒤에 바뀌었을 때만 알린다
+    # (cmdlet은 $LASTEXITCODE를 바꾸지 않으므로, 바뀌지 않았으면 이번 명령의 코드가 아니다).
+    $WorkbenchExitCode = $global:LASTEXITCODE
+    $WorkbenchExitChanged = $null -ne $WorkbenchExitCode -and $WorkbenchExitCode -ne $global:WorkbenchExitMark
     $rendered = & $global:WorkbenchOriginalPrompt
     $historyEntry = Get-History -Count 1
     $marker = "$([char]27)]777;workbench-prompt"
@@ -57,7 +63,10 @@ function global:prompt {
         $elapsed = 0
         try { $elapsed = [int][Math]::Round(($historyEntry.EndExecutionTime - $historyEntry.StartExecutionTime).TotalMilliseconds) } catch {}
         $marker += ';' + $(if ($WorkbenchSucceeded) { '1' } else { '0' }) + ';' + $elapsed
+        if ($WorkbenchExitChanged) { $marker += ';' + [int]$WorkbenchExitCode }
     }
+    # 원래 프롬프트가 남긴 값까지 기준으로 삼는다(다음 명령이 바꿨는지 비교).
+    $global:WorkbenchExitMark = $global:LASTEXITCODE
     $global:WorkbenchLastHistoryId = if ($historyEntry) { $historyEntry.Id } else { 0 }
     $directory = if ((Get-Location).Provider.Name -eq 'FileSystem') { (Get-Location).ProviderPath } else { '' }
     $cwdMarker = "$([char]27)]777;workbench-directory;" + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($directory)) + [char]7

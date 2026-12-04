@@ -1,0 +1,154 @@
+// 터미널 모델: 왼쪽 목록·탭·검토 패널 머리줄·세션 현황이 같은 규칙으로 터미널 하나의 상태를 읽는다(설계 §3.1·§14).
+// 네 축을 따로 받는다.
+//   프로세스: exited·exitCode·commandRunning(셸에서 지금 도는 명령)
+//   에이전트: agent·tui(훅이 알린 working/waiting/done/failed)·runStatus(실행 기록: running 등)
+//   주의:     unseen(확인하지 않은 완료·실패)
+//   결과:     lastResult(셸에서 마지막으로 끝난 명령 { ok, at, duration, seen })
+// 이 파일은 DOM 없이 node --test로 검사한다. 앱에서는 window.hermitTerminalModel로 쓴다.
+
+// 정렬 순서: 입력 대기 → 실패 → 완료(안 봄) → 작업 중 → 실행 중 → 유휴(사용자 결정: 유휴 셸은 맨 아래).
+export const stateOrder = ['waiting', 'failed', 'done', 'working', 'running', 'idle'];
+export const stateLabels = { waiting: '입력 대기', failed: '실패', done: '완료', working: '작업 중', running: '실행 중', idle: '유휴' };
+// 셸에서 이만큼 넘게 돈 명령이 보지 않는 사이 끝나면 완료(안 봄)로 알린다. 짧은 명령까지 알리면 목록이 늘 흔들린다.
+export const longCommandMs = 10000;
+
+const agentNames = { shell: '셸', codex: 'codex', claude: 'claude', agy: 'agy', custom: 'CLI' };
+export function agentLabel(agent) { return agentNames[agent] ?? String(agent || '셸'); }
+
+// 터미널 하나의 표시 상태와 글자, 시간 기준.
+export function classify(entry = {}) {
+  const agent = entry.agent || 'shell';
+  const isShell = agent === 'shell';
+  const result = entry.lastResult;
+  const resultUnseen = !!(result && !result.seen);
+  let state = 'idle';
+  let text = '';
+  if (entry.tui === 'waiting') state = 'waiting';
+  else if (entry.tui === 'failed' || (entry.exited && entry.exitCode)) state = 'failed';
+  else if (isShell && !entry.commandRunning && resultUnseen && result.ok === false) state = 'failed';
+  else if (entry.tui === 'done' && entry.unseen) state = 'done';
+  else if (isShell && !entry.commandRunning && resultUnseen && result.ok !== false && (result.duration ?? 0) >= longCommandMs) state = 'done';
+  else if (entry.tui === 'working') state = 'working';
+  else if (entry.commandRunning || (!isShell && entry.runStatus === 'running' && !entry.tui)) state = 'running';
+
+  if (state === 'failed') {
+    if (entry.exited && entry.exitCode) text = '종료 코드 ' + entry.exitCode;
+    else if (isShell && result && result.ok === false) text = '명령 실패' + (result.command ? ' · ' + result.command : '');
+    else text = stateLabels.failed;
+  } else if (state === 'running') text = entry.commandRunning?.text || (isShell ? '명령 실행 중' : 'CLI 실행 중');
+  else if (state === 'done' && isShell) text = '완료' + (result?.command ? ' · ' + result.command : '');
+  else if (state === 'idle' && entry.exited) text = '종료됨';
+  else text = stateLabels[state];
+
+  // 시간: 도는 중이면 시작부터 경과, 아니면 마지막 활동부터.
+  const elapsed = state === 'working' || state === 'running' || state === 'waiting';
+  const since = elapsed
+    ? (entry.commandRunning?.at ?? entry.turnStartedAt ?? entry.startedAt ?? entry.lastActivityAt ?? null)
+    : (entry.lastActivityAt ?? result?.at ?? entry.startedAt ?? null);
+  return { state, text, since, timeKind: elapsed ? 'elapsed' : 'activity' };
+}
+
+// 상태 순, 같은 상태는 최근 신호 순. 같으면 원래 순서(패널 순)를 지킨다.
+export function sortTerminals(items) {
+  const rank = state => { const index = stateOrder.indexOf(state); return index < 0 ? stateOrder.length : index; };
+  return items
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => rank(a.item.state) - rank(b.item.state)
+      || (b.item.signalAt ?? 0) - (a.item.signalAt ?? 0)
+      || a.index - b.index)
+    .map(({ item }) => item);
+}
+
+// 목록에 포커스가 있는 동안은 눈앞에서 줄이 뛰지 않게 이전 순서를 지킨다. 새로 생긴 줄은 끝에, 사라진 줄은 뺀다.
+export function keepOrder(items, previousIds) {
+  if (!previousIds?.length) return items;
+  const byId = new Map(items.map(item => [item.id, item]));
+  const kept = previousIds.filter(id => byId.has(id)).map(id => byId.get(id));
+  const seen = new Set(kept.map(item => item.id));
+  return [...kept, ...items.filter(item => !seen.has(item.id))];
+}
+
+// 같은 프로젝트에 같은 에이전트가 둘 이상이면 구별할 이름(작업 이름, 없으면 탭 이름)을 붙인다.
+export function distinguish(items) {
+  const counts = new Map();
+  const key = item => (item.project ?? '') + '\u0000' + (item.agent ?? 'shell');
+  for (const item of items) counts.set(key(item), (counts.get(key(item)) ?? 0) + 1);
+  // 이름이 프로젝트 이름과 같으면 둘째 줄과 겹치므로 위치(패널 N·스크래치)를 붙인다.
+  // 좁은 패널에서 둘째 줄 끝(위치)이 잘려도 첫 줄에서 구별된다.
+  const label = item => item.name && item.name !== item.project ? item.name : (item.location ?? '');
+  return items.map(item => ({ ...item, suffix: counts.get(key(item)) > 1 ? label(item) : '' }));
+}
+
+// 둘째 줄: 프로젝트 · 브랜치 · 위치(설정에서 고른 칸만). 브랜치가 프로젝트 이름과 같거나(깃이 아닌 폴더) 없으면 뺀다.
+export const lineFields = ['project', 'branch', 'location'];
+export function secondLine(item, fields = lineFields) {
+  const parts = [];
+  if (fields.includes('project')) parts.push(item.project);
+  if (fields.includes('branch') && item.branch && item.branch !== item.project) parts.push(item.branch);
+  if (fields.includes('location')) parts.push(item.location);
+  return parts.filter(Boolean).join(' · ');
+}
+
+// 설정 > 작업공간의 '터미널 목록'(설계 §3.2): 일반 셸 보이기(기본 켬), 유휴 셸 숨기기, 둘째 줄 칸, 넓을 때 한 줄.
+export const listPrefsKey = 'hermit-terminal-list-v1';
+export const listDefaults = Object.freeze({ showShells: true, hideIdleShells: false, fields: lineFields, wideOneLine: false });
+export function normalizeListPrefs(raw) {
+  const value = raw && typeof raw === 'object' ? raw : {};
+  const fields = Array.isArray(value.fields) ? lineFields.filter(field => value.fields.includes(field)) : lineFields;
+  return {
+    showShells: value.showShells !== false,
+    hideIdleShells: value.hideIdleShells === true,
+    fields,
+    wideOneLine: value.wideOneLine === true
+  };
+}
+// 일반 셸 줄을 거른다. 실패·완료(안 봄)·실행 중인 셸은 알릴 것이 있으므로 '일반 셸 숨김'에서도 남긴다.
+export function filterTerminals(items, prefs = listDefaults) {
+  return items.filter(item => {
+    if (item.agent !== 'shell') return true;
+    if (!prefs.showShells) return ['failed', 'done', 'running', 'waiting'].includes(item.state);
+    return !(prefs.hideIdleShells && item.state === 'idle');
+  });
+}
+
+// 프로젝트 영역: 프로젝트마다 상태별 개수(유휴 제외).
+export function projectSummary(items) {
+  const projects = new Map();
+  for (const item of items) {
+    const name = item.project || '';
+    if (!projects.has(name)) projects.set(name, { project: name, folder: item.projectFolder ?? '', total: 0, counts: {} });
+    const entry = projects.get(name);
+    entry.total++;
+    if (item.state !== 'idle') entry.counts[item.state] = (entry.counts[item.state] ?? 0) + 1;
+  }
+  return [...projects.values()];
+}
+
+// 짧은 시간: 방금, 5m, 3h, 2d, 6w.
+export function shortAge(time, now = Date.now()) {
+  if (!Number.isFinite(time)) return '';
+  const minutes = Math.max(0, Math.floor((now - time) / 60000));
+  if (minutes < 1) return '방금';
+  if (minutes < 60) return minutes + 'm';
+  if (minutes < 60 * 24) return Math.floor(minutes / 60) + 'h';
+  if (minutes < 60 * 24 * 14) return Math.floor(minutes / 1440) + 'd';
+  return Math.floor(minutes / 10080) + 'w';
+}
+
+
+if (typeof window !== 'undefined') {
+  let prefs;
+  try { prefs = normalizeListPrefs(JSON.parse(localStorage.getItem(listPrefsKey) ?? '{}')); } catch { prefs = normalizeListPrefs({}); }
+  const listeners = new Set();
+  const listPrefs = {
+    get: () => prefs,
+    update(patch) {
+      prefs = normalizeListPrefs({ ...prefs, ...patch });
+      localStorage.setItem(listPrefsKey, JSON.stringify(prefs));
+      for (const listener of listeners) listener(prefs);
+      return prefs;
+    },
+    onChange: listener => listeners.add(listener)
+  };
+  window.hermitTerminalModel = { stateOrder, stateLabels, classify, sortTerminals, keepOrder, distinguish, secondLine, projectSummary, shortAge, agentLabel, filterTerminals, listPrefs };
+}

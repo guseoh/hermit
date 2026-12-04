@@ -1,12 +1,19 @@
-// 세션 현황판: 작업 영역의 탭. 작업 세션을 에이전트 hook 상태(작업 중·입력 대기·완료)별 칸으로 나누고,
-// 카드마다 경과 시간·변경 수치를 보여 주며 그 자리에서 터미널로 가거나 중단(Ctrl+C)할 수 있다.
-const laneLabels = { working: '작업 중', waiting: '입력 대기', idle: '대기', done: '완료', failed: '실패·종료' };
+// 세션 현황판(설계 §3.5): 작업 영역의 탭. 카드 하나 = 터미널 하나(왼쪽 목록과 같은 터미널 모델·같은 거르기 설정).
+// 칸은 모델 상태 순(입력 대기 → 실패 → 완료 → 작업 중 → 유휴). 카드를 누르면 그 터미널로 간다.
+// 카드 아래에는 터미널의 마지막 몇 줄을 글자로만 보인다(새 xterm을 만들지 않는다).
+// 미리보기 비용 제한: 화면에 보이는 카드만, 마지막 몇 줄만, 1초에 한 번까지 읽고, 현황판이 가려지면(다른 탭·창 숨김) 읽지 않는다.
+const lanes = [
+  ['waiting', '입력 대기'], ['failed', '실패·종료'], ['done', '완료'], ['working', '작업 중'], ['idle', '유휴']
+];
+const previewLines = 4;
 const changeTtl = 15000;
 const changes = new Map(); // cwd → { at, files, added, removed, pending }
 let boardTab = null;
 let frame = 0;
 let ticker = 0;
-const cards = new Map(); // task id → { key, node }
+const cards = new Map(); // item id → { key, node }
+const visibleCards = new Set();
+let observer = null;
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -18,6 +25,9 @@ function element(tag, className, text) {
 function boardOpen() {
   return !!boardTab?.workArea && panelTree.contains(boardTab.host);
 }
+function boardVisible() {
+  return boardOpen() && !document.hidden && !boardTab.host.hidden && boardTab.workArea.current === boardTab;
+}
 
 function duration(ms) {
   const seconds = Math.max(0, Math.floor(ms / 1000));
@@ -27,13 +37,30 @@ function duration(ms) {
   return Math.floor(minutes / 60) + '시간 ' + (minutes % 60) + '분';
 }
 
-// 작업 폴더의 변경 수치. 같은 폴더는 한 번만, 15초 안에는 다시 묻지 않는다.
-function changeSummary(task) {
-  const cached = changes.get(task.cwd);
-  if (!cached || (!cached.pending && Date.now() - cached.at > changeTtl)) {
+// git status는 저장소 하나에 0.1~0.2초 걸리는 별도 프로세스다. 폴더가 많아도 한 번에 둘까지만 돌린다.
+const statusLimit = 2;
+let statusRunning = 0;
+const statusQueue = [];
+function queueStatus(run) {
+  statusQueue.push(run);
+  pumpStatus();
+}
+function pumpStatus() {
+  while (statusRunning < statusLimit && statusQueue.length) {
+    statusRunning++;
+    statusQueue.shift()().finally(() => { statusRunning--; pumpStatus(); });
+  }
+}
+
+// 작업 폴더의 변경 수치(에이전트 카드만). 같은 폴더는 한 번만, 15초 안에는 다시 묻지 않는다.
+// 현황판이 열려 있어도 가려져 있으면 새로 묻지 않는다(다시 보일 때 onShow가 다시 그린다).
+function changeSummary(cwd) {
+  if (!cwd) return '';
+  const cached = changes.get(cwd);
+  if (boardVisible() && (!cached || (!cached.pending && Date.now() - cached.at > changeTtl))) {
     const entry = { at: Date.now(), pending: true, files: cached?.files, added: cached?.added, removed: cached?.removed };
-    changes.set(task.cwd, entry);
-    api.gitStatus(task.cwd).then(snapshot => {
+    changes.set(cwd, entry);
+    queueStatus(() => api.gitStatus(cwd).then(snapshot => {
       const files = snapshot.files ?? [];
       Object.assign(entry, {
         files: new Set(files.map(file => file.name)).size,
@@ -44,55 +71,89 @@ function changeSummary(task) {
       entry.pending = false;
       entry.at = Date.now();
       scheduleAgentsBoard();
-    });
+    }));
   }
-  const entry = changes.get(task.cwd);
-  if (!Number.isFinite(entry.files)) return '';
+  const entry = changes.get(cwd);
+  if (!Number.isFinite(entry?.files)) return '';
   return entry.files ? '파일 ' + entry.files + '개 · +' + entry.added + ' −' + entry.removed : '변경 없음';
 }
 
-function elapsedText(task, state) {
-  return state.workingSince ? '경과 ' + duration(Date.now() - state.workingSince) : timeAgo(task.activeAt ?? task.createdAt);
+function timeText(item) {
+  if (!Number.isFinite(item.since)) return '';
+  return item.timeKind === 'elapsed' ? '경과 ' + duration(Date.now() - item.since) : window.hermitTerminalModel.shortAge(item.since);
 }
 
-// 카드 내용이 바뀌었는지 가늠하는 열쇠. 같으면 기존 노드를 그대로 둬서 클릭·포커스가 끊기지 않는다.
-function cardKey(task) {
-  const state = runtime(task);
-  return JSON.stringify([task.name, task.provider, taskStatus(state), taskState(state), task.worktree?.branch, task === selectedTask,
-    state.workingSince ?? timeAgo(task.activeAt ?? task.createdAt), changeSummary(task), !!state.pane, state.pane?.exited]);
+// 터미널의 마지막 몇 줄(끝의 빈 줄은 뺀다). 버퍼에서 글자만 읽는다.
+function tailText(pane, count = previewLines) {
+  const buffer = pane?.terminal?.buffer?.active;
+  if (!buffer) return '';
+  const lines = [];
+  for (let row = buffer.length - 1; row >= 0 && lines.length < count + 40; row--) {
+    const text = buffer.getLine(row)?.translateToString(true) ?? '';
+    if (!lines.length && !text.trim()) continue;
+    lines.unshift(text.length > 160 ? text.slice(0, 160) + '…' : text);
+    if (lines.length >= count) break;
+  }
+  return lines.join('\n');
 }
 
-function card(task) {
-  const state = runtime(task);
-  const kind = taskState(state);
-  const label = taskStatus(state) || '대기';
+const laneOf = state => state === 'running' ? 'working' : state;
+// 파이프라인 단계 터미널이면 그 실행(카드에 단계·상태와 승인 단추를 붙인다, 설계 §3.5).
+const pipelineOf = item => (item.task && window.hermitOrchestrator?.runForTask(item.task.id)) || null;
+
+function cardKey(item) {
+  return JSON.stringify([item.agent, item.suffix, item.state, item.text, item.project, item.branch, item.location, item.timeKind === 'elapsed' ? item.since : timeText(item),
+    item.agent !== 'shell' ? changeSummary(item.cwd) : '', item.pane?.running, item.pane && currentPane() === item.pane,
+    pipelineOf(item)?.run.status, pipelineOf(item)?.run.currentIndex]);
+}
+
+function card(item) {
+  const model = window.hermitTerminalModel;
   const node = element('article', 'agent-board-card');
-  node.dataset.agentCard = task.id;
-  node.dataset.state = kind;
-  node.setAttribute('aria-current', String(task === selectedTask));
-  const open = button('', () => chooseTask(task));
+  node.dataset.agentCard = item.id;
+  node.dataset.state = item.state;
+  if (item.task) node.dataset.taskId = item.task.id;
+  node.setAttribute('aria-current', String(!!item.pane && currentPane() === item.pane));
+  const open = button('', () => goToTerminal(item));
   open.className = 'agent-board-open';
-  open.title = task.name + ' 세션 터미널로 이동';
-  open.append(agentMark(task.provider), element('strong', '', task.name));
-  const meta = element('p', 'agent-board-meta', [label, task.worktree?.branch ?? '기본 체크아웃'].join(' · '));
-  meta.title = task.cwd;
+  open.title = '이 터미널로 이동';
+  const mark = globalThis.hermitAgents.isAgent(item.agent) ? agentMark(item.agent) : element('span', 'terminal-glyph', '›');
+  open.append(mark, element('strong', '', model.agentLabel(item.agent) + (item.suffix ? ' · ' + item.suffix : '')));
+  const meta = element('p', 'agent-board-meta', model.secondLine(item));
+  meta.title = item.cwd;
   const facts = element('p', 'agent-board-facts');
-  const elapsed = element('span', 'agent-board-elapsed');
-  if (state.workingSince) elapsed.dataset.started = state.workingSince;
-  elapsed.textContent = elapsedText(task, state);
-  const summary = changeSummary(task);
-  facts.append(elapsed, ...(summary ? [(elapsed.textContent ? ' · ' : '') + summary] : []));
+  const elapsed = element('span', 'agent-board-elapsed', timeText(item));
+  if (item.timeKind === 'elapsed' && Number.isFinite(item.since)) elapsed.dataset.started = item.since;
+  const summary = item.agent !== 'shell' ? changeSummary(item.cwd) : '';
+  facts.append(element('span', 'agent-board-status', item.text), ...(elapsed.textContent ? [' · ', elapsed] : []), ...(summary ? [' · ' + summary] : []));
   node.append(open, meta, facts);
+  if (item.pane) {
+    const preview = element('pre', 'agent-board-preview');
+    preview.dataset.paneId = item.pane.id;
+    preview.setAttribute('aria-label', '마지막 출력');
+    node.append(preview);
+  }
   const actions = element('div', 'agent-board-actions');
-  const pane = state.pane && panes.has(state.pane.id) ? state.pane : null;
-  if (kind === 'waiting') {
-    const go = button('터미널에서 답하기', () => chooseTask(task));
+  const pipeline = pipelineOf(item);
+  if (pipeline) {
+    const { run, stepIndex } = pipeline;
+    const line = element('p', 'agent-board-pipeline', '파이프라인 ' + (stepIndex + 1) + '/' + run.steps.length + ' 단계 · ' + window.hermitOrchestrator.statusText(run));
+    line.dataset.status = run.status;
+    node.append(line);
+    // 이 카드가 지금 단계(또는 바로 앞 단계)일 때만 승인·고르기·다시 실행을 둔다.
+    if (stepIndex === run.currentIndex || stepIndex === run.currentIndex - 1) {
+      const primary = window.hermitOrchestrator.runActions(run.id).find(button => button.classList?.contains('primary'));
+      if (primary && ['awaiting_gate', 'awaiting_choice', 'interrupted', 'failed'].includes(run.status)) actions.append(primary);
+    }
+  }
+  if (item.state === 'waiting') {
+    const go = button('터미널에서 답하기', () => goToTerminal(item));
     go.className = 'primary';
     actions.append(go);
   }
-  if (kind === 'working' && pane?.running) {
+  if (item.state === 'working' && item.pane?.running) {
     // 에이전트 TUI는 Ctrl+C로 현재 응답을 멈춘다(세션은 그대로).
-    const stop = button('중단 (Ctrl+C)', () => api.input(pane.id, String.fromCharCode(3)));
+    const stop = button('중단 (Ctrl+C)', () => api.input(item.pane.id, String.fromCharCode(3)));
     stop.className = 'ghost';
     actions.append(stop);
   }
@@ -100,15 +161,18 @@ function card(task) {
   return node;
 }
 
+document.addEventListener('hermit-pipeline-change', () => scheduleAgentsBoard());
+
 function renderAgentsBoard() {
   if (!boardOpen()) return;
+  const model = window.hermitTerminalModel;
+  if (!model) return;
   const host = boardTab.host;
-  const live = tasks.filter(task => openTasks.has(task.id) || ['working', 'waiting', 'running'].includes(taskState(runtime(task))));
-  live.sort((first, second) => (second.activeAt ?? second.createdAt ?? 0) - (first.activeAt ?? first.createdAt ?? 0));
+  const items = model.sortTerminals(model.filterTerminals(terminalItems(), model.listPrefs.get()));
   let board = host.querySelector(':scope > .agent-board');
   if (!board) {
     board = element('div', 'agent-board');
-    for (const [kind, label] of Object.entries(laneLabels)) {
+    for (const [kind, label] of lanes) {
       const lane = element('section', 'agent-board-lane');
       lane.dataset.agentLane = kind;
       lane.setAttribute('aria-label', label);
@@ -118,21 +182,21 @@ function renderAgentsBoard() {
     host.replaceChildren(board);
   }
   const seen = new Set();
-  for (const [kind, label] of Object.entries(laneLabels)) {
+  for (const [kind, label] of lanes) {
     const lane = board.querySelector('[data-agent-lane="' + kind + '"]');
     const list = lane.lastElementChild;
-    // 턴 신호 없이 실행 중인 CLI('running')는 작업 중 칸에 둔다.
-    const items = live.filter(task => { const state = taskState(runtime(task)); return (state === 'running' ? 'working' : state) === kind; });
-    lane.firstElementChild.textContent = label + ' ' + items.length;
-    const nodes = items.map(task => {
-      seen.add(task.id);
-      const key = cardKey(task);
-      let entry = cards.get(task.id);
+    const laneItems = items.filter(item => laneOf(item.state) === kind);
+    lane.firstElementChild.textContent = label + ' ' + laneItems.length;
+    const nodes = laneItems.map(item => {
+      seen.add(item.id);
+      const key = cardKey(item);
+      let entry = cards.get(item.id);
       if (!entry || entry.key !== key) {
-        const next = card(task);
-        entry?.node.replaceWith(next);
+        const next = card(item);
+        if (entry) { observer?.unobserve(entry.node); visibleCards.delete(entry.node); entry.node.replaceWith(next); }
         entry = { key, node: next };
-        cards.set(task.id, entry);
+        cards.set(item.id, entry);
+        observer?.observe(next);
       }
       return entry.node;
     });
@@ -140,19 +204,33 @@ function renderAgentsBoard() {
     // 순서가 같으면 노드를 옮기지 않는다.
     if (nodes.some((node, index) => list.children[index] !== node) || list.children.length !== nodes.length) list.replaceChildren(...nodes);
   }
-  for (const [id, entry] of cards) if (!seen.has(id)) { entry.node.remove(); cards.delete(id); }
-  // 실행 중인 작업이 있으면 경과 시간 글자만 1초마다 고치고, 없으면 멈춘다.
-  // 경과 시간 글자(card의 data-started)와 같은 값을 본다.
-  const running = live.some(task => runtime(task).workingSince);
-  if (running && !ticker) ticker = setInterval(tickElapsed, 1000);
-  else if (!running && ticker) { clearInterval(ticker); ticker = 0; }
+  for (const [id, entry] of cards) if (!seen.has(id)) { observer?.unobserve(entry.node); visibleCards.delete(entry.node); entry.node.remove(); cards.delete(id); }
+  refreshPreviews(true);
 }
 
-function tickElapsed() {
-  if (!boardOpen() || document.hidden) return;
+// 보이는 카드의 미리보기만 고친다. force가 아니면 1초 틱에서만 부른다.
+let lastPreviewAt = 0;
+function refreshPreviews(force = false) {
+  if (!boardVisible()) return;
+  const now = Date.now();
+  if (!force && now - lastPreviewAt < 900) return;
+  lastPreviewAt = now;
+  for (const node of visibleCards) {
+    const preview = node.querySelector('.agent-board-preview');
+    const pane = preview && panes.get(preview.dataset.paneId);
+    if (!pane) continue;
+    const text = tailText(pane);
+    if (preview.textContent !== text) preview.textContent = text;
+    preview.hidden = !text;
+  }
+}
+
+function tick() {
+  if (!boardVisible()) return;
   for (const node of boardTab.host.querySelectorAll('.agent-board-elapsed[data-started]')) {
     node.textContent = '경과 ' + duration(Date.now() - Number(node.dataset.started));
   }
+  refreshPreviews();
 }
 
 function scheduleAgentsBoard() {
@@ -168,11 +246,24 @@ function openAgentsBoard(area = workAreaFor(), saved) {
   const host = element('section', 'work-document agents-board');
   host.setAttribute('aria-label', '세션 현황');
   boardTab = { name: '세션 현황', icon: 'agents', host, agentsBoard: true };
+  observer = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) visibleCards.add(entry.target);
+      else visibleCards.delete(entry.target);
+    }
+    refreshPreviews(true);
+  });
+  // 현황판을 다시 앞에 놓으면 바로 새로 읽는다.
+  boardTab.onShow = () => { renderAgentsBoard(); };
   boardTab.onClose = () => {
     clearInterval(ticker);
     ticker = 0;
+    observer?.disconnect();
+    observer = null;
+    visibleCards.clear();
     cards.clear();
   };
+  ticker = setInterval(tick, 1000);
   attachWorkAreaTab(boardTab, area, !saved);
   renderAgentsBoard();
   if (!saved) activateWorkAreaTab(boardTab);

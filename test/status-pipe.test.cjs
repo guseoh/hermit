@@ -1,0 +1,106 @@
+// 상태 파이프: 토큰 인증, 읽기와 제어 권한 구분, 외부 실행 등록과 같은 셸 pid 중복 방지, 셸이 사라진 실행 정리.
+// 실제 이름 있는 파이프에 PowerShell(hermit.ps1)로 묻는 것까지 본다.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const net = require('node:net');
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
+const execFileAsync = promisify(execFile);
+const { createRunStore } = require('../main/runs.cjs');
+const { createStatusServer } = require('../main/status-pipe.cjs');
+
+function setup({ control = false, alive = () => true } = {}) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-status-'));
+  const runs = createRunStore({});
+  const inputs = [];
+  const closed = [];
+  let enabled = control;
+  const server = createStatusServer({
+    folder, runs, isAlive: pid => alive(pid),
+    snapshot: () => ({ terminals: [{ id: 'pane-1', agent: 'Claude', state: 'waiting', text: '입력 대기', project: 'demo', branch: 'main', since: Date.now() - 90000 }], pipelines: [] }),
+    control: { enabled: () => enabled, isPane: id => id === 'pane-1', input: (id, text) => inputs.push([id, text]), close: id => closed.push(id) }
+  });
+  return { folder, runs, server, inputs, closed, setControl: value => { enabled = value; } };
+}
+
+const ask = (server, message) => new Promise((resolve, reject) => {
+  const socket = net.connect(server.pipe);
+  let data = '';
+  socket.setEncoding('utf8');
+  socket.on('data', chunk => { data += chunk; });
+  socket.on('end', () => resolve(JSON.parse(data)));
+  socket.on('error', reject);
+  socket.end(JSON.stringify(message) + '\n');
+});
+
+test('토큰이 틀리면 거절, 맞으면 목록을 읽는다. 연결 파일에는 파이프 이름과 토큰이 있다', async () => {
+  const { server, folder } = setup();
+  try {
+    const connection = JSON.parse(fs.readFileSync(server.file, 'utf8'));
+    assert.equal(connection.pipe, server.name);
+    assert.equal(connection.token.length, 48);
+    assert.deepEqual(await ask(server, { token: 'x', op: 'status' }), { ok: false, error: 'unauthorized' });
+    const status = await ask(server, { token: server.token, op: 'status' });
+    assert.equal(status.ok, true);
+    assert.equal(status.terminals[0].text, '입력 대기');
+    assert.equal(status.control, false);
+  } finally { server.close(); fs.rmSync(folder, { recursive: true, force: true }); }
+});
+
+test('제어(입력·닫기)는 설정에서 켰을 때만, 열린 터미널에만', async () => {
+  const { server, folder, inputs, closed, setControl } = setup();
+  try {
+    assert.equal((await ask(server, { token: server.token, op: 'input', pane: 'pane-1', text: 'hi' })).error, 'control-disabled');
+    setControl(true);
+    assert.equal((await ask(server, { token: server.token, op: 'input', pane: 'nope', text: 'hi' })).error, 'unknown-pane');
+    assert.equal((await ask(server, { token: server.token, op: 'input', pane: 'pane-1', text: 'hi\r' })).ok, true);
+    assert.equal((await ask(server, { token: server.token, op: 'close', pane: 'pane-1' })).ok, true);
+    assert.deepEqual(inputs, [['pane-1', 'hi\r']]);
+    assert.deepEqual(closed, ['pane-1']);
+  } finally { server.close(); fs.rmSync(folder, { recursive: true, force: true }); }
+});
+
+test('외부 실행: 실행 ID·셸 pid로 등록, 같은 pid는 다시 등록하지 않고, 셸이 사라지면 끝낸다', async () => {
+  let shellAlive = true;
+  const { server, folder, runs } = setup({ alive: () => shellAlive });
+  try {
+    const runId = '11111111-2222-3333-4444-555555555555';
+    const first = await ask(server, { token: server.token, op: 'run-start', runId, agent: 'claude', cwd: 'C:\\repo', shellPid: 4242 });
+    assert.deepEqual(first, { ok: true, runId, duplicate: false });
+    assert.equal(runs.get(runId).source, 'shell');
+    const again = await ask(server, { token: server.token, op: 'run-start', runId: '99999999-2222-3333-4444-555555555555', agent: 'codex', shellPid: 4242 });
+    assert.deepEqual(again, { ok: true, runId, duplicate: true });
+    assert.equal((await ask(server, { token: server.token, op: 'status' })).external.length, 1);
+    shellAlive = false;
+    assert.equal((await ask(server, { token: server.token, op: 'status' })).external.length, 0, '셸이 사라진 실행은 끝낸다');
+    assert.equal(runs.get(runId).status, 'ended');
+    // 앱 터미널의 실행은 외부에서 끝낼 수 없다.
+    runs.report({ kind: 'run-start', paneId: 'pane-1', agent: 'claude', runId: 'aaaaaaaa-2222-3333-4444-555555555555' });
+    assert.equal((await ask(server, { token: server.token, op: 'run-end', runId: 'aaaaaaaa-2222-3333-4444-555555555555' })).error, 'unknown-run');
+  } finally { server.close(); fs.rmSync(folder, { recursive: true, force: true }); }
+});
+
+test('hermit.ps1: status를 글로, -Json으로, 앱이 없으면 꺼짐 안내', { timeout: 90000 }, async () => {
+  const { server, folder, setControl, inputs } = setup();
+  const script = path.join(__dirname, '..', 'hermit.ps1');
+  // 파이프 서버가 이 프로세스에 있으므로 PowerShell은 비동기로 돌린다(동기로 돌리면 서버가 답하지 못한다).
+  const run = async (args, env = {}) => (await execFileAsync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
+    '[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); & "' + script + '" ' + args + ' *>&1 | Out-String -Width 200'],
+  { encoding: 'utf8', env: { ...process.env, HERMIT_STATUS_FILE: server.file, ...env } }).catch(error => error)).stdout; // 거절은 종료 코드 1
+  try {
+    const text = await run('status');
+    assert.match(text, /Hermit · 터미널 1/);
+    assert.match(text, /\? Claude {2}입력 대기 {2}1m/);
+    assert.match(text, /demo · main {3}\[pane-1\]/);
+    const json = JSON.parse(await run('status -Json'));
+    assert.equal(json.terminals[0].id, 'pane-1');
+    assert.match(await run('send pane-1 hello'), /외부 제어가 꺼져 있습니다/);
+    setControl(true);
+    await run('send pane-1 hello world');
+    assert.deepEqual(inputs, [['pane-1', 'hello world\r']], '켠 뒤에는 글과 Enter를 보낸다');
+    assert.match(await run('status', { HERMIT_STATUS_FILE: path.join(folder, 'missing.json') }), /실행 중이 아니거나/);
+  } finally { server.close(); fs.rmSync(folder, { recursive: true, force: true }); }
+});

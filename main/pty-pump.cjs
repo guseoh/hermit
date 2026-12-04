@@ -1,0 +1,78 @@
+// PTY 출력 펌프(설계 §14 4단계 '쓰기 펌프'):
+//  - 묶어 보내기: PTY 조각마다 IPC를 보내지 않고 짧게(delay ms) 모아 한 번에 보낸다. 모인 양이 maxBatch를 넘으면 바로 보낸다.
+//  - 흐름 제어: 렌더러는 xterm이 다 그린 양을 ack로 알린다. 아직 그리지 못한 양이 high를 넘으면 PTY를 멈추고(pause),
+//    low 아래로 내려오면 다시 흐르게 한다(resume). 출력 폭주 때 렌더러 쓰기 대기와 메모리가 끝없이 쌓이지 않는다.
+//  - 막힘 방지: 멈춘 뒤 stallMs 동안 ack가 없으면(렌더러를 다시 불러왔거나 ack를 잃음) 그리지 못한 양을 잊고 다시 흐르게 한다.
+// 시간·전송은 주입받아 node --test로 검사한다.
+function createPtyPump({
+  send, delay = 8, maxBatch = 64 * 1024, high = 512 * 1024, low = 128 * 1024, stallMs = 2000,
+  setTimer = setTimeout, clearTimer = clearTimeout
+}) {
+  const states = new Map();
+
+  function attach(id, session) {
+    states.set(id, { session, chunks: [], size: 0, timer: null, pending: 0, paused: false, watchdog: null, pauses: 0 });
+  }
+
+  function data(id, text) {
+    const state = states.get(id);
+    if (!state) return;
+    state.chunks.push(text);
+    state.size += text.length;
+    if (state.size >= maxBatch) flush(id);
+    else if (!state.timer) state.timer = setTimer(() => flush(id), delay);
+  }
+
+  function flush(id) {
+    const state = states.get(id);
+    if (!state) return;
+    if (state.timer) { clearTimer(state.timer); state.timer = null; }
+    if (!state.size) return;
+    const text = state.chunks.length === 1 ? state.chunks[0] : state.chunks.join('');
+    state.chunks = [];
+    state.size = 0;
+    state.pending += text.length;
+    send(id, text);
+    if (!state.paused && state.pending > high) pause(state);
+  }
+
+  function pause(state) {
+    try { state.session.pause(); } catch {}
+    state.paused = true;
+    state.pauses++;
+    state.watchdog = setTimer(() => { state.watchdog = null; state.pending = 0; resume(state); }, stallMs);
+  }
+
+  function resume(state) {
+    if (state.watchdog) { clearTimer(state.watchdog); state.watchdog = null; }
+    if (!state.paused) return;
+    state.paused = false;
+    try { state.session.resume(); } catch {}
+  }
+
+  // 렌더러가 다 그린 양.
+  function ack(id, count) {
+    const state = states.get(id);
+    if (!state || !Number.isFinite(count) || count <= 0) return;
+    state.pending = Math.max(0, state.pending - count);
+    if (state.paused && state.pending < low) resume(state);
+  }
+
+  // 끝날 때: 남은 출력을 먼저 보내고(종료 알림보다 앞서게) 잊는다.
+  function detach(id) {
+    const state = states.get(id);
+    if (!state) return;
+    flush(id);
+    if (state.watchdog) clearTimer(state.watchdog);
+    states.delete(id);
+  }
+
+  // 렌더러를 다시 불러오면 ack가 끊기므로 모두 다시 흐르게 한다.
+  function reset() {
+    for (const state of states.values()) { state.pending = 0; resume(state); }
+  }
+
+  return { attach, data, flush, ack, detach, reset, state: id => states.get(id) };
+}
+
+module.exports = { createPtyPump };

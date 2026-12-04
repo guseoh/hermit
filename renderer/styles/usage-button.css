@@ -1,0 +1,21 @@
+/* 하단 상태바의 사용량 단추 하나(설계 §6). 에이전트 칸 = 표시 · 이름 · 5h N% · 주 N%.
+   좁으면 bar의 data-squeeze가 단계별로 줄인다: week(주간 숨김) → others(지금 에이전트만) → tight(시스템 라벨도). */
+#agent-usage .usage-all { gap: 12px; }
+#agent-usage .usage-all[hidden] { display: none; }
+.usage-agent { display: inline-flex; align-items: center; gap: 5px; min-width: 0; color: var(--muted-foreground); }
+.usage-agent .agent-mark .workbench-icon { width: 14px; height: 14px; }
+.usage-agent .usage-name { font-size: var(--text-2xs); }
+.usage-agent .usage-pct { font-family: var(--mono); font-weight: 600; color: var(--foreground); }
+.usage-agent .usage-label { font-family: var(--mono); font-size: var(--text-2xs); color: var(--muted-foreground); }
+.usage-agent [data-severity=warn] .usage-pct { color: var(--warning); }
+.usage-agent [data-severity=critical] .usage-pct, .usage-agent[data-severity=critical] > .usage-pct { color: var(--destructive); }
+/* 지금 터미널의 에이전트를 밝게(다른 에이전트는 흐리게) */
+#agent-usage .usage-all:has(.usage-agent[data-active=true]) .usage-agent:not([data-active=true]) { opacity: .6; }
+.usage-agent[data-active=true] .usage-name { color: var(--foreground); font-weight: 600; }
+#agent-usage[data-squeeze] .usage-week { display: none; }
+#agent-usage:is([data-squeeze=others], [data-squeeze=tight]) .usage-agent:not([data-keep=true]) { display: none; }
+#agent-usage[data-squeeze=tight] #resource-button > span:not(#resource-icon),
+#agent-usage[data-squeeze=tight] #sleep-button:not([data-active=true]) #sleep-label { display: none; }
+/* 가장 좁을 때는 Git 칩도 줄인다: 동기화 글자(게시 안 됨 등)를 숨기고 브랜치 이름을 자른다. */
+#agent-usage[data-squeeze=tight] .git-chip-sync { display: none; }
+#agent-usage[data-squeeze=tight] .git-chip-label { display: inline-block; max-width: 72px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }

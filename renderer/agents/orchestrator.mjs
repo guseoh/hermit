@@ -1,9 +1,30 @@
-// TUI 기반 다단계 에이전트 오케스트레이션 파이프라인 v2.
-// Hook(done/failed) + 세션 기록(handoff-context) + Git 상태를 연결해
-// 설계 → 구현 → 리뷰 → 검증 등 다단계 작업을 반자동(승인 게이트) 또는 자동 진행하며,
-// 한도 소진·실패 시 다른 에이전트로 폴백한다.
-// 순수 상태 머신 함수는 DOM에 의존하지 않아 Node 단위 테스트에서 직접 검증한다.
-import { PROVIDERS, pickFallbackProvider } from './quota-watch.mjs';
+// 다단계 에이전트 오케스트레이션 파이프라인(설계 §7, §14 5단계).
+// 단계 종류:
+//  - agent: 에이전트 하나가 새 터미널에서 지시를 받는다. 끝나면 훅(done/failed)으로 다음으로 간다.
+//  - verify: 에이전트 대신 프로젝트 실행 프로필(테스트 명령)을 돌려 통과·실패로 판정한다.
+//    실패하면 실패 출력을 붙여 앞의 agent 단계로 되돌린다(자동 재시도는 검증 실패에만, 기본 1회). 그 밖의 실패는 멈추고 묻는다.
+//  - parallel: 같은 목표를 두 에이전트가 각자 worktree에서 맡고, 끝나면 비교 화면에서 골라 계속한다.
+// 실행은 main(runs\pipelines\)에 저장해 앱을 다시 켜도 단계·게이트를 복원한다. 단계 사이 인계는 구조화 계약(handoff-contract.mjs).
+// 순수 함수는 DOM에 의존하지 않아 node 단위 시험에서 직접 검증한다.
+import { PROVIDERS, pickFallbackProvider, providerRemainingPercent } from './quota-watch.mjs';
+import { buildContract, formatContract, contractRequest } from './handoff-contract.mjs';
+
+export const STEP_KINDS = ['agent', 'verify', 'parallel'];
+const RUN_STATUSES = ['pending', 'running', 'awaiting_gate', 'awaiting_choice', 'interrupted', 'completed', 'failed', 'aborted'];
+const STEP_STATUSES = ['pending', 'running', 'choosing', 'completed', 'failed', 'skipped'];
+export const FINISHED = ['completed', 'failed', 'aborted'];
+
+// 재사용 역할 템플릿(단계 하나의 틀). 사용자가 만든 역할은 같은 저장소(presetStoreKey)의 roles에 더한다.
+export const ROLE_TEMPLATES = [
+  { id: 'design', title: '설계', kind: 'agent', provider: 'agy', instruction: '코드를 수정하지 말고 목표를 달성하기 위한 변경 계획, 수정 대상 파일, 주의할 엣지 케이스를 간결하게 설계하세요.' },
+  { id: 'implement', title: '구현', kind: 'agent', provider: 'claude', instruction: '목표를 달성하도록 코드를 구현하고 필요한 단위 테스트를 추가·실행하세요.' },
+  { id: 'review', title: '리뷰·보완', kind: 'agent', provider: 'codex', instruction: '앞선 구현의 git diff와 테스트를 검토해 버그·경계 조건 누락·회귀 위험을 찾고, 필요한 보완을 직접 적용한 뒤 테스트로 검증하세요.' },
+  { id: 'verify', title: '검증', kind: 'verify', instruction: '' },
+  { id: 'parallel-implement', title: '병렬 구현', kind: 'parallel', providers: ['claude', 'codex'], instruction: '목표를 구현하고 테스트를 추가·실행하세요. 다른 에이전트도 다른 worktree에서 같은 목표를 맡고 있으니, 이 worktree 안에서만 작업하세요.' }
+];
+
+const role = id => ROLE_TEMPLATES.find(item => item.id === id);
+const fromRole = (id, extra = {}) => { const { id: _, ...rest } = role(id); return { id, ...rest, ...extra }; };
 
 export const PIPELINE_PRESETS = [
   {
@@ -11,8 +32,8 @@ export const PIPELINE_PRESETS = [
     name: '구현 → 다른 에이전트 리뷰',
     description: '한 에이전트가 구현하고 다른 에이전트가 같은 폴더에서 변경 사항을 검토·보완합니다.',
     steps: [
-      { id: 'implement', title: '구현', provider: 'claude', instruction: '목표를 달성하도록 코드를 구현하고 필요한 단위 테스트를 추가·실행하세요. 완료 시 변경 요약과 남은 확인 사항을 정리하세요.' },
-      { id: 'review', title: '리뷰·보완', provider: 'codex', instruction: '앞선 구현의 git diff와 테스트를 검토해 버그·경계 조건 누락·회귀 위험을 찾고, 필요한 보완을 직접 적용한 뒤 테스트로 검증하세요.' }
+      fromRole('implement', { instruction: '목표를 달성하도록 코드를 구현하고 필요한 단위 테스트를 추가·실행하세요. 완료 시 변경 요약과 남은 확인 사항을 정리하세요.' }),
+      fromRole('review')
     ]
   },
   {
@@ -20,92 +41,209 @@ export const PIPELINE_PRESETS = [
     name: '설계 → 구현 → 리뷰',
     description: '설계 계획을 먼저 세운 뒤 구현과 교차 리뷰까지 순서대로 진행합니다.',
     steps: [
-      { id: 'design', title: '설계', provider: 'agy', instruction: '코드를 수정하지 말고 목표를 달성하기 위한 변경 계획, 수정 대상 파일, 주의할 엣지 케이스를 간결하게 설계하세요.' },
-      { id: 'implement', title: '구현', provider: 'claude', instruction: '앞선 설계를 바탕으로 코드를 구현하고 단위 테스트를 작성·실행하세요.' },
-      { id: 'review', title: '리뷰', provider: 'codex', instruction: '현재 변경 사항과 테스트를 검토해 결함·누락을 보완하고 최종 검증 결과를 요약하세요.' }
+      fromRole('design'),
+      fromRole('implement', { instruction: '앞선 설계를 바탕으로 코드를 구현하고 단위 테스트를 작성·실행하세요.' }),
+      fromRole('review', { title: '리뷰', instruction: '현재 변경 사항과 테스트를 검토해 결함·누락을 보완하고 최종 검증 결과를 요약하세요.' })
     ]
   },
   {
     id: 'implement-review-verify',
     name: '구현 → 리뷰 → 테스트 검증',
-    description: '구현, 교차 리뷰, 최종 빌드·테스트 검증을 3단계로 나눕니다.',
+    description: '구현과 교차 리뷰 뒤 실행 프로필(테스트 명령)로 검증합니다. 실패하면 출력을 붙여 리뷰 단계로 한 번 되돌립니다.',
     steps: [
-      { id: 'implement', title: '구현', provider: 'claude', instruction: '목표 기능을 구현하고 관련 테스트를 작성하세요.' },
-      { id: 'review', title: '리뷰', provider: 'codex', instruction: '현재 변경 사항을 비판적으로 검토해 결함이나 누락된 경계 조건을 수정하세요.' },
-      { id: 'verify', title: '검증', provider: 'agy', instruction: '관련 테스트와 빌드를 실행해 모든 검증이 통과하는지 확인하고 최종 결과를 요약하세요.' }
+      fromRole('implement', { instruction: '목표 기능을 구현하고 관련 테스트를 작성하세요.' }),
+      fromRole('review', { title: '리뷰', instruction: '현재 변경 사항을 비판적으로 검토해 결함이나 누락된 경계 조건을 수정하세요.' }),
+      fromRole('verify')
     ]
+  },
+  {
+    id: 'parallel-compare-verify',
+    name: '병렬 구현(두 worktree) → 비교 → 검증',
+    description: '같은 목표를 두 에이전트가 각자 worktree에서 구현하고, 비교 화면에서 고른 뒤 테스트로 검증합니다.',
+    steps: [fromRole('parallel-implement'), fromRole('verify')]
   }
 ];
 
-const PROVIDER_LABELS = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity' };
+const label = id => globalThis.hermitAgents?.short?.(id) || { claude: 'Claude', codex: 'Codex', agy: 'Antigravity' }[id] || id;
+const text = (value, max = 4000) => String(value ?? '').slice(0, max);
+const tail = (value, max = 4000) => { const s = String(value ?? ''); return s.length > max ? '…' + s.slice(-max) : s; };
+
+// 단계 틀(프리셋·역할)을 실행용 단계로. 실행 상태 칸은 비운다.
+export function normalizeStep(step = {}, index = 0) {
+  const kind = STEP_KINDS.includes(step.kind) ? step.kind : 'agent';
+  const provider = PROVIDERS.includes(step.provider) ? step.provider : 'claude';
+  const providers = [...new Set((Array.isArray(step.providers) ? step.providers : []).filter(p => PROVIDERS.includes(p)))];
+  while (kind === 'parallel' && providers.length < 2) providers.push(PROVIDERS.find(p => !providers.includes(p)));
+  return {
+    id: String(step.id || 'step-' + (index + 1)).slice(0, 60),
+    title: text(step.title || (kind === 'verify' ? '검증' : '단계 ' + (index + 1)), 60),
+    kind,
+    provider,
+    ...(kind === 'parallel' ? { providers: providers.slice(0, 2) } : {}),
+    instruction: text(step.instruction, 4000),
+    gate: typeof step.gate === 'boolean' ? step.gate : null,
+    ...(kind === 'verify' ? { command: text(step.command, 500), profileName: text(step.profileName, 80) } : {})
+  };
+}
+
+function freshStep(step, index) {
+  const base = normalizeStep(step, index);
+  return {
+    ...base,
+    status: 'pending', // pending | running | choosing(병렬: 고르는 중) | completed | failed | skipped
+    taskId: null,
+    triedProviders: [],
+    attempts: 0,
+    summary: '',
+    contract: null,
+    output: '',
+    error: '',
+    ...(base.kind === 'parallel' ? { lanes: base.providers.map(provider => ({ provider, taskId: null, status: 'pending', cwd: '' })) } : {})
+  };
+}
 
 export function createPipelineRun({
-  presetId = PIPELINE_PRESETS[0].id,
+  presetId,
+  presetName,
   goal = '',
   cwd = '',
   steps,
   autoAdvance = false,
   allowFallback = true,
-  fallbackOrder = PROVIDERS
+  fallbackOrder = PROVIDERS,
+  maxRetries = 1,
+  now = Date.now()
 } = {}) {
-  const preset = PIPELINE_PRESETS.find(item => item.id === presetId) ?? PIPELINE_PRESETS[0];
-  const sourceSteps = Array.isArray(steps) && steps.length ? steps : preset.steps;
+  const custom = Array.isArray(steps) && steps.length;
+  // 단계를 직접 주면 프리셋 이름을 지어내지 않는다(presetId를 같이 준 경우만 그 이름).
+  const preset = PIPELINE_PRESETS.find(item => item.id === presetId) ?? (custom ? null : PIPELINE_PRESETS[0]);
+  const sourceSteps = custom ? steps : preset.steps;
   const order = [...new Set([...(Array.isArray(fallbackOrder) ? fallbackOrder : PROVIDERS), ...PROVIDERS])]
     .filter(p => PROVIDERS.includes(p));
-  const id = 'pipe-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
+  const id = 'pipe-' + now + '-' + Math.random().toString(36).slice(2, 7);
   return {
+    version: 2,
     id,
     handoffGroup: id,
-    presetId: preset.id,
-    presetName: preset.name,
-    goal: String(goal ?? '').trim(),
+    presetId: preset?.id ?? String(presetId ?? 'custom'),
+    presetName: text(presetName ?? preset?.name ?? '사용자 파이프라인', 80),
+    goal: String(goal ?? '').trim().slice(0, 8000),
     cwd: String(cwd ?? '').trim(),
     autoAdvance: autoAdvance === true,
     allowFallback: allowFallback !== false,
     fallbackOrder: order,
-    status: 'pending', // pending | running | awaiting_gate | completed | failed | aborted
+    maxRetries: Math.max(0, Math.min(3, Number.isInteger(maxRetries) ? maxRetries : 1)),
+    retries: 0,
+    retry: null, // { stepIndex, fromIndex, command, output, attempt }
+    status: 'pending', // RUN_STATUSES
     currentIndex: 0,
-    steps: sourceSteps.map((step, index) => ({
-      id: step.id || 'step-' + (index + 1),
-      title: String(step.title || ('단계 ' + (index + 1))),
-      provider: PROVIDERS.includes(step.provider) ? step.provider : 'claude',
-      instruction: String(step.instruction ?? ''),
-      status: 'pending', // pending | running | completed | failed | skipped
-      taskId: null,
-      triedProviders: [],
-      summary: '',
-      error: ''
-    }))
+    createdAt: now,
+    updatedAt: now,
+    steps: sourceSteps.map(freshStep)
   };
 }
 
-export function buildPipelineStepPrompt(run, stepIndex, previousContext = null) {
+// 저장했던 실행을 다시 읽는다(모양이 틀리면 null). 실행 상태 칸은 그대로 둔다.
+export function normalizeSavedRun(raw) {
+  if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string' || !/^pipe-/.test(raw.id) || !Array.isArray(raw.steps) || !raw.steps.length) return null;
+  const steps = raw.steps.slice(0, 12).map((step, index) => {
+    const fresh = freshStep(step, index);
+    const lanes = fresh.lanes && Array.isArray(step.lanes)
+      ? fresh.lanes.map((lane, i) => ({ ...lane, taskId: typeof step.lanes[i]?.taskId === 'string' ? step.lanes[i].taskId : null,
+        status: ['pending', 'running', 'done', 'failed'].includes(step.lanes[i]?.status) ? step.lanes[i].status : 'pending', cwd: text(step.lanes[i]?.cwd, 400) }))
+      : fresh.lanes;
+    return {
+      ...fresh,
+      status: STEP_STATUSES.includes(step.status) ? step.status : 'pending',
+      taskId: typeof step.taskId === 'string' ? step.taskId : null,
+      triedProviders: Array.isArray(step.triedProviders) ? step.triedProviders.filter(p => PROVIDERS.includes(p)) : [],
+      attempts: Number.isInteger(step.attempts) ? step.attempts : 0,
+      summary: text(step.summary, 6000),
+      contract: step.contract && typeof step.contract === 'object' ? step.contract : null,
+      output: text(step.output, 6000),
+      error: text(step.error, 1000),
+      ...(lanes ? { lanes } : {})
+    };
+  });
+  const currentIndex = Math.min(Math.max(0, Number(raw.currentIndex) || 0), steps.length - 1);
+  return {
+    version: 2,
+    id: raw.id,
+    handoffGroup: typeof raw.handoffGroup === 'string' ? raw.handoffGroup : raw.id,
+    presetId: text(raw.presetId, 80),
+    presetName: text(raw.presetName, 80),
+    goal: text(raw.goal, 8000),
+    cwd: text(raw.cwd, 400),
+    autoAdvance: raw.autoAdvance === true,
+    allowFallback: raw.allowFallback !== false,
+    fallbackOrder: Array.isArray(raw.fallbackOrder) ? raw.fallbackOrder.filter(p => PROVIDERS.includes(p)) : [...PROVIDERS],
+    maxRetries: Number.isInteger(raw.maxRetries) ? Math.max(0, Math.min(3, raw.maxRetries)) : 1,
+    retries: Number.isInteger(raw.retries) ? raw.retries : 0,
+    retry: raw.retry && typeof raw.retry === 'object' ? raw.retry : null,
+    status: RUN_STATUSES.includes(raw.status) ? raw.status : 'interrupted',
+    currentIndex,
+    createdAt: Number(raw.createdAt) || Date.now(),
+    updatedAt: Number(raw.updatedAt) || Date.now(),
+    steps
+  };
+}
+
+// 앞의 인계 칸을 쓸 단계: 바로 앞에서부터 거슬러 결과가 있는 단계.
+function previousStepWithResult(run, stepIndex) {
+  for (let index = stepIndex - 1; index >= 0; index--) {
+    const step = run.steps[index];
+    if (step.contract?.structured || step.summary) return step;
+  }
+  return null;
+}
+
+// options.lane: 병렬 단계에서 이 에이전트가 맡은 worktree(작업 폴더는 그 worktree다).
+export function buildPipelineStepPrompt(run, stepIndex, previousContext = null, { lane = null } = {}) {
   const step = run?.steps?.[stepIndex];
   if (!step) return '';
   const prevStep = stepIndex > 0 ? run.steps[stepIndex - 1] : null;
-  const prevSummary = (previousContext?.lastAssistantSummary || prevStep?.summary || '').trim().slice(0, 3500);
+  const withResult = previousStepWithResult(run, stepIndex) ?? prevStep;
+  const contract = withResult?.contract?.structured ? withResult.contract.fields : null;
+  const prevSummary = contract ? '' : (previousContext?.lastAssistantSummary || withResult?.summary || '').trim().slice(0, 3500);
   const branch = previousContext?.git?.branch || '';
   const shortstat = previousContext?.git?.shortstat || '';
   const commits = Array.isArray(previousContext?.git?.commits) ? previousContext.git.commits.slice(0, 10) : [];
   const statusFiles = Array.isArray(previousContext?.git?.statusFiles) ? previousContext.git.statusFiles.slice(0, 50) : [];
+  const retry = run.retry && run.retry.stepIndex === stepIndex ? run.retry : null;
 
   const parts = [
     `[다단계 오케스트레이션 · 단계 ${stepIndex + 1}/${run.steps.length}: ${step.title}]`,
-    run.cwd && `작업 폴더: ${run.cwd}`,
-    branch && `브랜치: ${branch}${shortstat ? ` (${shortstat})` : ''}`,
+    lane ? '이 단계는 두 에이전트가 각자 다른 worktree에서 같은 목표를 맡습니다. 지금 폴더(이 worktree) 안에서만 작업하세요.' : run.cwd && `작업 폴더: ${run.cwd}`,
+    branch && !lane && `브랜치: ${branch}${shortstat ? ` (${shortstat})` : ''}`,
     run.goal && `## 전체 목표\n${run.goal.slice(0, 2000)}`,
     step.instruction && `## 이번 단계 지시\n${step.instruction}`,
-    prevSummary && `## 이전 단계(${prevStep?.title ?? '이전'}) 결과 요약\n${prevSummary}`,
+    retry && `## 검증 실패 — 고쳐 주세요 (재시도 ${retry.attempt}/${run.maxRetries})\n검증 명령: ${retry.command}\n\`\`\`\n${tail(retry.output, 3000)}\n\`\`\``,
+    contract && `## 이전 단계(${withResult.title}) 인계\n${formatContract(contract, { heading: '###' })}`,
+    prevSummary && `## 이전 단계(${withResult?.title ?? '이전'}) 결과 요약\n${prevSummary}`,
     commits.length && `## 최근 커밋\n${commits.map(c => '- ' + c).join('\n')}`,
-    statusFiles.length && `## 현재 변경 파일\n${statusFiles.map(f => '- ' + f).join('\n')}`
+    statusFiles.length && !contract?.changed && `## 현재 변경 파일\n${statusFiles.map(f => '- ' + f).join('\n')}`,
+    contractRequest()
   ];
   return parts.filter(Boolean).join('\n\n');
 }
 
-// outcome: { ok: boolean, summary?: string, error?: string, usageData?, agyExhausted? }
-// 반환: { action: 'next' | 'gate' | 'fallback' | 'done' | 'failed', stepIndex, provider?, error? }
+function nextOrGate(run) {
+  if (run.currentIndex + 1 >= run.steps.length) {
+    run.status = 'completed';
+    return { action: 'done', stepIndex: run.currentIndex };
+  }
+  run.currentIndex += 1;
+  const nextStep = run.steps[run.currentIndex];
+  nextStep.status = 'pending';
+  const gated = nextStep.gate ?? !run.autoAdvance;
+  run.status = gated ? 'awaiting_gate' : 'running';
+  return { action: gated ? 'gate' : 'next', stepIndex: run.currentIndex, provider: nextStep.provider };
+}
+
+// outcome: { ok, summary?, contract?, error?, verdict?('통과'|'실패'|'판정 불가'), output?, usageData?, agyExhausted? }
+// 반환: { action: 'next' | 'gate' | 'retry' | 'fallback' | 'done' | 'failed', stepIndex, provider?, error? }
 export function advancePipelineStep(run, outcome = {}) {
-  if (!run || ['completed', 'failed', 'aborted'].includes(run.status)) {
+  if (!run || FINISHED.includes(run.status)) {
     return { action: run?.status === 'completed' ? 'done' : 'failed', stepIndex: run?.currentIndex ?? 0 };
   }
   const step = run.steps[run.currentIndex];
@@ -113,28 +251,41 @@ export function advancePipelineStep(run, outcome = {}) {
     run.status = 'completed';
     return { action: 'done', stepIndex: run.currentIndex };
   }
-  if (!step.triedProviders.includes(step.provider)) step.triedProviders.push(step.provider);
+  if (step.kind === 'agent' && !step.triedProviders.includes(step.provider)) step.triedProviders.push(step.provider);
 
   if (outcome.ok) {
     step.status = 'completed';
-    step.summary = String(outcome.summary ?? '').trim();
+    step.summary = String(outcome.summary ?? '').trim().slice(0, 6000);
+    step.contract = outcome.contract ?? null;
+    step.output = text(outcome.output, 6000);
     step.error = '';
-    if (run.currentIndex + 1 >= run.steps.length) {
-      run.status = 'completed';
-      return { action: 'done', stepIndex: run.currentIndex };
-    }
-    run.currentIndex += 1;
-    const nextStep = run.steps[run.currentIndex];
-    if (run.autoAdvance) {
-      run.status = 'running';
-      return { action: 'next', stepIndex: run.currentIndex, provider: nextStep.provider };
-    }
-    run.status = 'awaiting_gate';
-    return { action: 'gate', stepIndex: run.currentIndex, provider: nextStep.provider };
+    // 재시도로 되돌아온 단계가 끝나면 실패 출력은 다 쓴 것이다.
+    if (run.retry && run.retry.stepIndex === run.currentIndex) run.retry = null;
+    return nextOrGate(run);
   }
 
-  step.error = String(outcome.error ?? '단계 실행에 실패했습니다.');
-  if (run.allowFallback) {
+  step.error = String(outcome.error ?? '단계 실행에 실패했습니다.').slice(0, 1000);
+  step.output = text(outcome.output, 6000);
+
+  if (step.kind === 'verify') {
+    // 자동 재시도는 '실패'(테스트가 졌다)에만. '판정 불가'(명령 오류·시간 초과)는 멈추고 묻는다.
+    let target = -1;
+    for (let index = run.currentIndex - 1; index >= 0; index--) if (run.steps[index].kind === 'agent') { target = index; break; }
+    if (outcome.verdict === '실패' && target >= 0 && run.retries < run.maxRetries) {
+      run.retries += 1;
+      run.retry = { stepIndex: target, fromIndex: run.currentIndex, command: step.command, output: tail(outcome.output, 4000), attempt: run.retries };
+      step.status = 'pending';
+      for (let index = target; index < run.currentIndex; index++) run.steps[index].status = 'pending';
+      run.currentIndex = target;
+      run.status = 'running';
+      return { action: 'retry', stepIndex: target, provider: run.steps[target].provider };
+    }
+    step.status = 'failed';
+    run.status = 'failed';
+    return { action: 'failed', stepIndex: run.currentIndex, error: step.error };
+  }
+
+  if (step.kind === 'agent' && run.allowFallback) {
     const remainingOrder = run.fallbackOrder.filter(p => !step.triedProviders.includes(p));
     if (remainingOrder.length) {
       const { recommended, hasAvailable } = pickFallbackProvider(step.provider, {
@@ -159,6 +310,46 @@ export function advancePipelineStep(run, outcome = {}) {
   return { action: 'failed', stepIndex: run.currentIndex, error: step.error };
 }
 
+// 병렬 단계의 한 갈래가 끝났다. 모두 끝나면 하나라도 성공했는지에 따라 고르기 또는 실패.
+// 반환: { allDone, anyOk }
+export function settleParallelLane(run, stepIndex, laneIndex, ok) {
+  const step = run.steps[stepIndex];
+  const lane = step?.lanes?.[laneIndex];
+  if (!lane || lane.status !== 'running') return { allDone: false, anyOk: false, ignored: true };
+  lane.status = ok ? 'done' : 'failed';
+  const allDone = step.lanes.every(item => item.status === 'done' || item.status === 'failed');
+  const anyOk = step.lanes.some(item => item.status === 'done');
+  if (allDone && anyOk && run.currentIndex === stepIndex) {
+    step.status = 'choosing';
+    run.status = 'awaiting_choice';
+  }
+  return { allDone, anyOk };
+}
+
+// 실패·중단(앱 재시작으로 끊김) 뒤 현재 단계를 다시 돌릴 수 있게 되돌린다.
+export function resetCurrentStep(run) {
+  const step = run?.steps?.[run.currentIndex];
+  if (!step || run.status === 'completed') return false;
+  step.status = 'pending';
+  step.error = '';
+  if (step.lanes) for (const lane of step.lanes) { lane.status = 'pending'; lane.taskId = null; lane.cwd = ''; }
+  run.status = 'awaiting_gate';
+  return true;
+}
+
+// 한도 인지(설계 §7.2): agent 단계를 시작하기 전에 남은 사용량(5시간·주간 중 적은 쪽)이 reserve% 이하인 에이전트는
+// 대체 순서에서 여유 있는 에이전트로 바꾼다. 사용량을 모르면(조회 전·미설치) 바꾸지 않는다. 대체를 끈 실행은 그대로.
+export function providerForStart(run, step, { usageData = null, agyExhausted = null, reserve = 10 } = {}) {
+  const current = step?.provider;
+  const remaining = providerRemainingPercent(current, usageData, agyExhausted);
+  if (step?.kind !== 'agent' || !run?.allowFallback || remaining === null || remaining > reserve) return { provider: current, switched: false, remaining };
+  for (const candidate of run.fallbackOrder.filter(p => p !== current)) {
+    const left = providerRemainingPercent(candidate, usageData, agyExhausted);
+    if (left !== null && left > reserve) return { provider: candidate, switched: true, remaining, from: current, left };
+  }
+  return { provider: current, switched: false, remaining };
+}
+
 export function pipelineProgress(run) {
   const total = run?.steps?.length ?? 0;
   const done = (run?.steps ?? []).filter(s => s.status === 'completed').length;
@@ -166,16 +357,174 @@ export function pipelineProgress(run) {
   return { done, total, current, status: run?.status ?? 'pending' };
 }
 
+// 사람이 읽는 상태(왼쪽 목록 묶음 머리줄·현황판·탭).
+export function pipelineStatusText(run) {
+  const { done, total, current } = pipelineProgress(run);
+  const word = {
+    pending: '준비', running: current ? current.title + ' 진행 중' : '진행 중', awaiting_gate: '승인 대기', awaiting_choice: '결과 고르기',
+    interrupted: '끊김(재개·다시 실행)', completed: '완료', failed: '실패', aborted: '중단됨'
+  }[run?.status] ?? '';
+  return `${Math.min(done + (run?.status === 'completed' ? 0 : 1), total)}/${total} · ${word}`;
+}
+
+// ── 사용자 프리셋·역할(설계 §7.2 '사용자 프리셋', 5단계 '재사용 역할 템플릿') ──
+// localStorage(상태 파일로 함께 저장) { version, presets: [{ id, name, description, scope: 'global'|<프로젝트 키>, steps }], roles: [...] }
+export const presetStoreKey = 'hermit-pipeline-presets-v1';
+const templateStep = (step, index) => {
+  const { id, title, kind, provider, providers, instruction, gate, profileName } = normalizeStep(step, index);
+  return { id, title, kind, provider, ...(providers ? { providers } : {}), instruction, gate, ...(kind === 'verify' ? { profileName } : {}) };
+};
+
+export function normalizePresetStore(raw) {
+  const source = raw && typeof raw === 'object' ? raw : {};
+  const presets = (Array.isArray(source.presets) ? source.presets : []).filter(p => p && Array.isArray(p.steps) && p.steps.length).slice(0, 50)
+    .map(p => ({
+      id: /^user-[\w-]{1,40}$/.test(p.id) ? p.id : 'user-' + Math.random().toString(36).slice(2, 10),
+      name: text(p.name || '내 파이프라인', 80),
+      description: text(p.description, 300),
+      scope: typeof p.scope === 'string' && p.scope ? p.scope.slice(0, 400) : 'global',
+      steps: p.steps.slice(0, 12).map(templateStep)
+    }));
+  const roles = (Array.isArray(source.roles) ? source.roles : []).filter(r => r && typeof r === 'object').slice(0, 50)
+    .map((r, index) => ({ ...templateStep(r, index), id: /^role-[\w-]{1,40}$/.test(r.id) ? r.id : 'role-' + Math.random().toString(36).slice(2, 10) }));
+  return { version: 1, presets, roles };
+}
+
+// 이 프로젝트에서 고를 수 있는 프리셋: 기본 + 전역 + 이 프로젝트 것.
+export function presetsFor(store, projectKey = '') {
+  const own = normalizePresetStore(store).presets.filter(p => p.scope === 'global' || (projectKey && p.scope === projectKey));
+  return [...PIPELINE_PRESETS.map(p => ({ ...p, builtin: true, scope: 'builtin' })), ...own];
+}
+
+export function rolesFor(store) {
+  return [...ROLE_TEMPLATES.map(r => ({ ...r, builtin: true })), ...normalizePresetStore(store).roles];
+}
+
+export function upsertPreset(store, preset) {
+  const next = normalizePresetStore(store);
+  const [clean] = normalizePresetStore({ presets: [preset] }).presets;
+  if (!clean) return next;
+  const index = next.presets.findIndex(p => p.id === clean.id);
+  if (index >= 0) next.presets[index] = clean; else next.presets.push(clean);
+  return next;
+}
+
+export function removePreset(store, id) {
+  const next = normalizePresetStore(store);
+  next.presets = next.presets.filter(p => p.id !== id);
+  return next;
+}
+
+export function upsertRole(store, roleValue) {
+  const next = normalizePresetStore(store);
+  const [clean] = normalizePresetStore({ roles: [roleValue] }).roles;
+  if (!clean) return next;
+  const index = next.roles.findIndex(r => r.id === clean.id);
+  if (index >= 0) next.roles[index] = clean; else next.roles.push(clean);
+  return next;
+}
+
+// ── 병렬 단계 전 환경 충돌 점검(5단계 'Worktree별 테스트 환경 충돌') ──
+// setup: 이 저장소의 worktree 설정 { share, dirs, postCreate }, profiles: 실행 프로필 [{ name, command }]
+export function parallelEnvironmentWarnings({ setup = {}, profiles = [] } = {}) {
+  const warnings = [];
+  const dirs = Array.isArray(setup.dirs) ? setup.dirs : [];
+  if (setup.share && dirs.length) {
+    warnings.push(`공유 폴더(${dirs.join(', ')})는 정션이라, 한 worktree에서 설치·빌드하면 원본과 다른 worktree도 함께 바뀝니다.`);
+    if (/\b(?:npm|pnpm|yarn|bun)\s+(?:i|install|ci|add)\b|\bpip\s+install\b/i.test(setup.postCreate ?? '')) {
+      warnings.push(`만든 뒤 명령(${setup.postCreate})이 공유 폴더에 설치합니다. 두 worktree가 동시에 돌면 서로 덮어씁니다.`);
+    }
+  }
+  const ports = new Map();
+  for (const profile of Array.isArray(profiles) ? profiles : []) {
+    const match = /(?:--port[ =]|(?:^|\s)-p\s+|\bPORT\s*=\s*|localhost:|127\.0\.0\.1:)(\d{2,5})\b/i.exec(profile?.command ?? '');
+    if (match) ports.set(profile.name || profile.command, match[1]);
+  }
+  for (const [name, port] of ports) warnings.push(`실행 프로필 '${name}'이 포트 ${port}를 고정해 두 worktree에서 동시에 띄우면 충돌합니다.`);
+  return warnings;
+}
+
+export { buildContract };
+
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const api = window.workbench;
-  const activeRuns = new Map(); // runId -> { run, area, banners: Map<pane, HTMLElement>, timer: number }
-  const taskToRun = new Map(); // taskId -> { runId, stepIndex }
+  const records = new Map(); // runId -> { run, banners: Map<pane, HTMLElement>, timer, countdownLabel, launching }
+  const taskToRun = new Map(); // taskId -> { runId, stepIndex, lane? }
+  const shortGoal = run => run.goal.split(/\r?\n/, 1)[0].slice(0, 28) || run.presetName;
+
+  function notify(record, { save = true } = {}) {
+    record.run.updatedAt = Date.now();
+    if (save) api.pipelineSave?.(record.run).catch(error => console.warn('pipeline save', error));
+    renderRunBanners(record);
+    document.dispatchEvent(new CustomEvent('hermit-pipeline-change', { detail: { runId: record.run.id } }));
+    window.scheduleSidebarRuns?.();
+    window.scheduleAgentsBoard?.();
+  }
+
+  function indexTasks(record) {
+    record.run.steps.forEach((step, stepIndex) => {
+      if (step.taskId) taskToRun.set(step.taskId, { runId: record.run.id, stepIndex });
+      step.lanes?.forEach((lane, laneIndex) => { if (lane.taskId) taskToRun.set(lane.taskId, { runId: record.run.id, stepIndex, lane: laneIndex }); });
+    });
+  }
 
   function stopAutoTimer(record) {
     if (record?.timer) {
       clearInterval(record.timer);
       record.timer = 0;
     }
+  }
+
+  function makeButton(textValue, className, onclick) {
+    const node = document.createElement('button');
+    node.type = 'button';
+    node.className = className;
+    node.textContent = textValue;
+    node.onclick = onclick;
+    return node;
+  }
+
+  // 실행 상태에 맞는 동작 단추(배너·오케스트레이션 탭·현황판이 같이 쓴다).
+  function runActions(record) {
+    const { run } = record;
+    const actions = [];
+    const step = run.steps[run.currentIndex];
+    if (run.status === 'awaiting_gate' && step) {
+      actions.push(makeButton(`다음: ${step.title}${step.kind === 'agent' ? '(' + label(step.provider) + ')' : ''} 시작`, 'primary', () => approve(run.id)));
+    } else if (run.status === 'awaiting_choice') {
+      actions.push(makeButton('비교 화면 열기', 'ghost', () => openChoice(run.id)));
+      actions.push(makeButton('고른 결과로 계속', 'primary', () => choose(run.id)));
+    } else if (run.status === 'interrupted') {
+      if (step?.kind === 'agent' && step.taskId) actions.push(makeButton('재개(같은 세션)', 'primary', () => resume(run.id)));
+      actions.push(makeButton('이 단계 다시 실행', step?.kind === 'agent' && step.taskId ? 'ghost' : 'primary', () => rerun(run.id)));
+    } else if (run.status === 'failed') {
+      actions.push(makeButton('이 단계 다시 실행', 'primary', () => rerun(run.id)));
+    } else if (run.status === 'running' && record.countdownLabel) {
+      const countdown = document.createElement('span');
+      countdown.className = 'pane-pipeline-countdown';
+      countdown.textContent = record.countdownLabel;
+      actions.push(countdown, makeButton('일시정지', 'ghost', () => {
+        stopAutoTimer(record);
+        record.countdownLabel = '';
+        run.status = 'awaiting_gate';
+        notify(record);
+      }));
+    } else if (run.status === 'running' && step?.kind === 'agent') {
+      actions.push(makeButton(run.currentIndex + 1 < run.steps.length ? '다음 단계로' : '완료 처리', 'ghost', () => handleStepCompletion(record, { ok: true }).catch(window.report)));
+    }
+    if (!FINISHED.includes(run.status)) actions.push(makeButton('중단', 'ghost', () => abortRun(run.id)));
+    return actions;
+  }
+
+  function stepChip(run, step, index) {
+    const chip = document.createElement('span');
+    chip.className = 'pane-pipeline-chip';
+    chip.dataset.state = step.status;
+    const mark = step.status === 'completed' ? '✓' : step.status === 'failed' ? '✕' : index === run.currentIndex && !FINISHED.includes(run.status) ? '●' : '○';
+    const who = step.kind === 'verify' ? (step.profileName || '테스트') : step.kind === 'parallel' ? step.providers.map(label).join('·') : label(step.provider);
+    chip.textContent = `${mark} ${index + 1}.${step.title}(${who})`;
+    if (step.error) chip.title = step.error;
+    return chip;
   }
 
   function renderRunBanners(record) {
@@ -189,85 +538,20 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       banner.replaceChildren();
       const stepsWrap = document.createElement('div');
       stepsWrap.className = 'pane-pipeline-steps';
-      run.steps.forEach((step, index) => {
-        const chip = document.createElement('span');
-        chip.className = 'pane-pipeline-chip';
-        chip.dataset.state = step.status;
-        const mark = step.status === 'completed' ? '✓' : step.status === 'failed' ? '✕' : index === run.currentIndex && run.status !== 'completed' ? '●' : '○';
-        chip.textContent = `${mark} ${index + 1}.${step.title}(${PROVIDER_LABELS[step.provider] ?? step.provider})`;
-        stepsWrap.append(chip);
-      });
-
+      run.steps.forEach((step, index) => stepsWrap.append(stepChip(run, step, index)));
       const actions = document.createElement('div');
       actions.className = 'pane-pipeline-actions';
-
-      if (run.status === 'awaiting_gate') {
-        const next = run.steps[run.currentIndex];
-        const go = document.createElement('button');
-        go.type = 'button';
-        go.className = 'primary';
-        go.textContent = `다음: ${next.title}(${PROVIDER_LABELS[next.provider] ?? next.provider}) 시작`;
-        go.onclick = () => launchCurrentStep(record);
-        actions.append(go);
-      } else if (run.status === 'running') {
-        if (record.countdownLabel) {
-          const cd = document.createElement('span');
-          cd.className = 'pane-pipeline-countdown';
-          cd.textContent = record.countdownLabel;
-          const pause = document.createElement('button');
-          pause.type = 'button';
-          pause.className = 'ghost';
-          pause.textContent = '일시정지';
-          pause.onclick = () => {
-            stopAutoTimer(record);
-            record.countdownLabel = '';
-            run.status = 'awaiting_gate';
-            renderRunBanners(record);
-          };
-          actions.append(cd, pause);
-        } else {
-          const nextBtn = document.createElement('button');
-          nextBtn.type = 'button';
-          nextBtn.className = 'ghost';
-          nextBtn.textContent = run.currentIndex + 1 < run.steps.length ? '다음 단계로' : '완료 처리';
-          nextBtn.onclick = () => handleStepCompletion(record, { ok: true });
-          actions.append(nextBtn);
-        }
-      } else if (run.status === 'completed') {
-        const done = document.createElement('span');
-        done.className = 'pane-pipeline-status';
-        done.textContent = '파이프라인 완료';
-        actions.append(done);
-      } else if (run.status === 'failed' || run.status === 'aborted') {
-        const err = document.createElement('span');
-        err.className = 'pane-pipeline-status';
-        err.textContent = run.status === 'aborted' ? '중단됨' : '실패';
-        actions.append(err);
-      }
-
-      if (run.status === 'running' || run.status === 'awaiting_gate') {
-        const abortBtn = document.createElement('button');
-        abortBtn.type = 'button';
-        abortBtn.className = 'ghost';
-        abortBtn.textContent = '중단';
-        abortBtn.onclick = () => abortRun(run.id);
-        actions.append(abortBtn);
-      } else {
-        const closeBtn = document.createElement('button');
-        closeBtn.type = 'button';
-        closeBtn.className = 'icon-button';
+      const state = document.createElement('span');
+      state.className = 'pane-pipeline-status';
+      state.textContent = pipelineStatusText(run);
+      actions.append(state, ...runActions(record));
+      if (FINISHED.includes(run.status)) {
+        const closeBtn = makeButton('', 'icon-button', () => { banner.remove(); banners.delete(pane); window.scheduleFit?.(); });
         closeBtn.title = '배너 닫기';
         closeBtn.setAttribute('aria-label', '배너 닫기');
-        if (typeof window.setPanelIcon === 'function') window.setPanelIcon(closeBtn, 'close');
-        else closeBtn.textContent = '×';
-        closeBtn.onclick = () => {
-          banner.remove();
-          banners.delete(pane);
-          window.scheduleFit?.();
-        };
+        if (typeof window.setPanelIcon === 'function') window.setPanelIcon(closeBtn, 'close'); else closeBtn.textContent = '×';
         actions.append(closeBtn);
       }
-
       banner.append(stepsWrap, actions);
     }
   }
@@ -286,271 +570,410 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     renderRunBanners(record);
   }
 
-  async function collectPrevContext(record) {
-    const { run } = record;
-    const prev = run.currentIndex > 0 ? run.steps[run.currentIndex - 1] : null;
-    if (!prev) {
-      return api.handoffContext?.({ cwd: run.cwd, provider: '' }).catch(() => null);
-    }
-    const prevTask = window.findTaskById?.(prev.taskId) ?? null;
+  async function contextFor(run, step) {
+    const task = step?.taskId ? window.findTaskById?.(step.taskId) : null;
     return api.handoffContext?.({
-      cwd: run.cwd,
-      provider: prev.provider,
-      sessionId: prevTask?.sessionId ?? '',
-      threadId: prevTask?.threadId ?? '',
-      baseBranch: prevTask?.worktree?.base ?? ''
+      cwd: task?.cwd || run.cwd,
+      provider: step?.kind === 'agent' ? step.provider : '',
+      sessionId: task?.sessionId ?? '',
+      threadId: task?.threadId ?? '',
+      baseBranch: task?.worktree?.base ?? ''
     }).catch(() => null);
   }
 
-  async function launchCurrentStep(record, overrideContext = null) {
-    stopAutoTimer(record);
-    record.countdownLabel = '';
+  async function collectPrevContext(record) {
     const { run } = record;
-    const step = run.steps[run.currentIndex];
-    if (!step) return null;
-    run.status = 'running';
-    step.status = 'running';
-    renderRunBanners(record);
-
-    const context = overrideContext ?? await collectPrevContext(record);
-    const prompt = buildPipelineStepPrompt(run, run.currentIndex, context);
-    const shortGoal = run.goal.split(/\r?\n/, 1)[0].slice(0, 28) || run.presetName;
-    const name = `${shortGoal} · ${run.currentIndex + 1}.${step.title}`;
-
-    const launched = await window.createPipelineTaskSession?.({
-      name,
-      provider: step.provider,
-      cwd: run.cwd,
-      handoffGroup: run.handoffGroup,
-      area: record.area,
-      prompt
-    });
-    if (!launched?.task) {
-      run.status = 'failed';
-      step.status = 'failed';
-      renderRunBanners(record);
-      return null;
+    for (let index = run.currentIndex - 1; index >= 0; index--) {
+      const step = run.steps[index];
+      if (step.kind === 'agent') return contextFor(run, step);
     }
-    step.taskId = launched.task.id;
-    taskToRun.set(launched.task.id, { runId: run.id, stepIndex: run.currentIndex });
-    const pane = launched.tab?.activePane;
-    if (pane) attachBanner(record, pane);
-    else renderRunBanners(record);
-    return launched;
+    return api.handoffContext?.({ cwd: run.cwd, provider: '' }).catch(() => null);
   }
 
-  async function handleStepCompletion(record, { ok, error = '', quotaExhausted = false } = {}) {
+  // 지금 단계를 시작한다. 중복 방지: 시작 중이거나, 이 단계 터미널에서 에이전트가 턴을 돌고 있으면 다시 시작하지 않는다.
+  async function launchCurrentStep(record, overrideContext = null) {
+    const { run } = record;
+    const step = run.steps[run.currentIndex];
+    if (!step || record.launching) return null;
+    const info = step.taskId ? window.taskSessionInfo?.(step.taskId) : null;
+    if (info?.busy) {
+      window.toast?.(`'${step.title}' 단계 터미널이 아직 작업 중입니다. 끝난 뒤 다시 시도하세요.`, { kind: 'warn', timeout: 5000 });
+      if (info.tab) window.activateWorkAreaTab?.(info.tab);
+      return null;
+    }
+    record.launching = true;
+    stopAutoTimer(record);
+    record.countdownLabel = '';
+    try {
+      run.status = 'running';
+      step.status = 'running';
+      step.error = '';
+      step.attempts += 1;
+      notify(record);
+      if (step.kind === 'verify') { runVerifyStep(record).catch(window.report); return null; }
+      const context = overrideContext ?? await collectPrevContext(record);
+      if (step.kind === 'parallel') return await launchParallel(record, context);
+
+      // 재시도: 같은 에이전트 터미널이 살아 있으면 그 세션에 이어서 보낸다(맥락 유지).
+      const reuse = run.retry?.stepIndex === run.currentIndex && info?.alive && step.triedProviders.at(-1) === step.provider;
+      if (!reuse) {
+        const usage = window.hermitAgentUsage?.state ?? {};
+        const pick = providerForStart(run, step, { usageData: usage.data, agyExhausted: usage.agyExhausted });
+        if (pick.switched) {
+          window.toast?.(`${label(pick.from)} 사용량이 ${pick.remaining}%만 남아 '${step.title}' 단계를 ${label(pick.provider)}(남은 ${pick.left}%)로 시작합니다.`, { kind: 'warn', timeout: 7000 });
+          step.provider = pick.provider;
+          notify(record);
+        }
+      }
+      const prompt = buildPipelineStepPrompt(run, run.currentIndex, context);
+      const launched = reuse
+        ? await window.resumeTaskSession?.(step.taskId, { prompt, area: record.area })
+        : await window.createPipelineTaskSession?.({
+          name: `${shortGoal(run)} · ${run.currentIndex + 1}.${step.title}`,
+          provider: step.provider,
+          cwd: run.cwd,
+          handoffGroup: run.handoffGroup,
+          pipelineId: run.id,
+          area: record.area,
+          prompt
+        });
+      if (!launched?.task) throw new Error('단계 터미널을 열지 못했습니다.');
+      step.taskId = launched.task.id;
+      taskToRun.set(launched.task.id, { runId: run.id, stepIndex: run.currentIndex });
+      const pane = launched.tab?.activePane;
+      if (pane) attachBanner(record, pane);
+      notify(record);
+      return launched;
+    } catch (error) {
+      step.status = 'failed';
+      step.error = String(error?.message ?? error);
+      run.status = 'failed';
+      notify(record);
+      window.toast?.(`파이프라인 단계를 시작하지 못했습니다: ${step.error}`, { kind: 'error', timeout: 6000 });
+      return null;
+    } finally {
+      record.launching = false;
+    }
+  }
+
+  async function runVerifyStep(record) {
+    const { run } = record;
+    const step = run.steps[run.currentIndex];
+    const index = run.currentIndex;
+    if (!step.command) {
+      await handleStepCompletion(record, { ok: false, verdict: '판정 불가', error: '검증 명령(실행 프로필)이 없습니다. 실행 프로필을 추가한 뒤 다시 실행하세요.' });
+      return;
+    }
+    let result;
+    try { result = await api.verifyProfile(run.cwd, step.command); }
+    catch (error) { result = { result: '판정 불가', output: window.ipcMessage?.(error) ?? String(error?.message ?? error) }; }
+    // 그 사이 중단·다시 실행되었으면 버린다.
+    if (run.currentIndex !== index || run.status !== 'running' || step.status !== 'running') return;
+    const seconds = Number.isFinite(result.duration) ? ' (' + (result.duration / 1000).toFixed(1) + '초)' : '';
+    const name = step.profileName || step.command;
+    await handleStepCompletion(record, {
+      ok: result.result === '통과',
+      verdict: result.result,
+      output: result.output,
+      summary: `${name}: ${result.result}${seconds}`,
+      error: result.result === '통과' ? '' : `${name}: ${result.result}`
+    });
+  }
+
+  async function launchParallel(record, context) {
+    const { run } = record;
+    const step = run.steps[run.currentIndex];
+    const stepIndex = run.currentIndex;
+    const warnings = environmentWarnings(run.cwd);
+    if (warnings.length) window.toast?.('병렬 단계 주의: ' + warnings.join(' '), { kind: 'warn', timeout: 9000 });
+    const compareGroup = run.id + ':' + stepIndex;
+    let first = null;
+    for (const [laneIndex, lane] of step.lanes.entries()) {
+      if (lane.status === 'running' || lane.status === 'done') continue;
+      const prompt = buildPipelineStepPrompt(run, stepIndex, context, { lane });
+      const launched = await window.createPipelineTaskSession?.({
+        name: `${shortGoal(run)} · ${stepIndex + 1}.${step.title} · ${label(lane.provider)}`,
+        provider: lane.provider,
+        cwd: run.cwd,
+        handoffGroup: run.handoffGroup,
+        pipelineId: run.id,
+        area: record.area,
+        prompt,
+        worktree: true,
+        compareGroup,
+        comparePrompt: run.goal,
+        activate: laneIndex === 0
+      });
+      if (!launched?.task) throw new Error(label(lane.provider) + ' worktree를 만들지 못했습니다.');
+      lane.taskId = launched.task.id;
+      lane.cwd = launched.task.cwd;
+      lane.status = 'running';
+      taskToRun.set(lane.taskId, { runId: run.id, stepIndex, lane: laneIndex });
+      if (launched.tab?.activePane) attachBanner(record, launched.tab.activePane);
+      first ??= launched;
+      notify(record);
+    }
+    return first;
+  }
+
+  function environmentWarnings(cwd) {
+    try {
+      // projectKey 등은 클래식 스크립트의 전역 선언이다(모듈에서도 이름으로 보인다).
+      /* global projectKey, loadToolSettings, terminalFolderKey */
+      const key = typeof projectKey === 'function' ? projectKey(cwd) : cwd;
+      const setupAll = JSON.parse(localStorage.getItem('agent-worktree-setup-v1') || '{}');
+      const profiles = (typeof loadToolSettings === 'function' ? loadToolSettings('workbench-run-profiles-v1') : {})[terminalFolderKey(cwd)] ?? [];
+      return parallelEnvironmentWarnings({ setup: setupAll[key] ?? {}, profiles });
+    } catch { return []; }
+  }
+
+  async function handleStepCompletion(record, outcome = {}) {
     const { run } = record;
     if (run.status !== 'running') return;
     const step = run.steps[run.currentIndex];
-    const prevTask = step?.taskId ? window.findTaskById?.(step.taskId) : null;
-    const context = await api.handoffContext?.({
-      cwd: run.cwd,
-      provider: step?.provider ?? '',
-      sessionId: prevTask?.sessionId ?? '',
-      threadId: prevTask?.threadId ?? ''
-    }).catch(() => null);
-
+    let context = null;
+    if (step?.kind === 'agent') {
+      context = await contextFor(run, step);
+      const contract = buildContract({ answer: context?.lastAssistantSummary ?? '', files: context?.git?.statusFiles ?? [] });
+      outcome = { summary: context?.lastAssistantSummary ?? '', contract, ...outcome };
+    }
     const usage = window.hermitAgentUsage?.state ?? {};
-    const decision = advancePipelineStep(run, {
-      ok,
-      summary: context?.lastAssistantSummary ?? '',
-      error,
-      quotaExhausted,
-      usageData: usage.data,
-      agyExhausted: usage.agyExhausted
-    });
+    const decision = advancePipelineStep(run, { usageData: usage.data, agyExhausted: usage.agyExhausted, ...outcome });
+    notify(record);
 
     if (decision.action === 'done') {
-      renderRunBanners(record);
-      window.toast?.(`파이프라인 완료: ${run.presetName}`, { kind: 'info', timeout: 5000 });
+      window.toast?.(`파이프라인 완료: ${shortGoal(run)}`, { kind: 'info', timeout: 5000 });
       return;
     }
     if (decision.action === 'gate') {
-      renderRunBanners(record);
       const next = run.steps[decision.stepIndex];
-      window.toast?.(`단계 완료 · 다음 단계(${next.title} · ${PROVIDER_LABELS[next.provider] ?? next.provider}) 실행 준비됨`, { kind: 'info', timeout: 5000 });
+      window.toast?.(`단계 완료 · 다음 단계(${next.title}) 승인 대기`, { kind: 'info', timeout: 5000, action: { label: '시작', run: () => approve(run.id) } });
+      return;
+    }
+    if (decision.action === 'retry') {
+      const target = run.steps[decision.stepIndex];
+      window.toast?.(`검증 실패 → '${target.title}' 단계로 되돌려 고칩니다 (재시도 ${run.retries}/${run.maxRetries})`, { kind: 'warn', timeout: 6000 });
+      await launchCurrentStep(record);
       return;
     }
     if (decision.action === 'next') {
       const next = run.steps[decision.stepIndex];
       let left = 5;
-      record.countdownLabel = `${left}초 후 ${next.title}(${PROVIDER_LABELS[next.provider] ?? next.provider}) 자동 시작`;
+      const labelText = () => `${left}초 후 ${next.title} 자동 시작`;
+      record.countdownLabel = labelText();
       renderRunBanners(record);
       record.timer = setInterval(() => {
         left -= 1;
         if (left > 0) {
-          record.countdownLabel = `${left}초 후 ${next.title}(${PROVIDER_LABELS[next.provider] ?? next.provider}) 자동 시작`;
+          record.countdownLabel = labelText();
           renderRunBanners(record);
           return;
         }
         stopAutoTimer(record);
         record.countdownLabel = '';
-        launchCurrentStep(record, context).catch(window.report);
+        launchCurrentStep(record, next.kind === 'agent' ? context : null).catch(window.report);
       }, 1000);
       return;
     }
     if (decision.action === 'fallback') {
-      window.toast?.(`폴백: ${PROVIDER_LABELS[decision.provider] ?? decision.provider}로 현재 단계를 이어갑니다.`, { kind: 'warn', timeout: 5000 });
-      await launchCurrentStep(record, context);
+      window.toast?.(`폴백: ${label(decision.provider)}로 현재 단계를 이어갑니다.`, { kind: 'warn', timeout: 5000 });
+      await launchCurrentStep(record, await collectPrevContext(record));
       return;
     }
-    renderRunBanners(record);
-    window.toast?.(`파이프라인 실패: ${decision.error || '단계를 완료하지 못했습니다.'}`, { kind: 'error', timeout: 6000 });
+    window.toast?.(`파이프라인 멈춤: ${decision.error || '단계를 완료하지 못했습니다.'}`, { kind: 'error', timeout: 7000, action: { label: '오케스트레이션', run: () => window.openOrchestration?.() } });
+  }
+
+  function recordOf(runId) {
+    return records.get(runId) ?? null;
+  }
+
+  function approve(runId) {
+    const record = recordOf(runId);
+    if (!record || record.run.status !== 'awaiting_gate') return;
+    launchCurrentStep(record).catch(window.report);
   }
 
   function abortRun(runId) {
-    const record = activeRuns.get(runId);
+    const record = recordOf(runId);
     if (!record) return;
     stopAutoTimer(record);
     record.countdownLabel = '';
     record.run.status = 'aborted';
-    renderRunBanners(record);
+    notify(record);
   }
 
-  async function startRun(options) {
+  function rerun(runId) {
+    const record = recordOf(runId);
+    if (!record || !['failed', 'interrupted', 'aborted'].includes(record.run.status)) return;
+    resetCurrentStep(record.run);
+    launchCurrentStep(record).catch(window.report);
+  }
+
+  // 끊긴 agent 단계: 같은 작업 세션을 다시 연다(에이전트가 세션을 이어서 시작). 끝나면 훅이 다음으로 넘긴다.
+  async function resume(runId) {
+    const record = recordOf(runId);
+    const step = record?.run.steps[record.run.currentIndex];
+    if (!record || record.run.status !== 'interrupted' || !step?.taskId) return;
+    const opened = await window.resumeTaskSession?.(step.taskId, { area: record.area });
+    if (!opened?.tab) { window.toast?.('단계 터미널을 다시 열지 못했습니다. 다시 실행하세요.', { kind: 'warn' }); return; }
+    record.run.status = 'running';
+    step.status = 'running';
+    if (opened.tab.activePane) attachBanner(record, opened.tab.activePane);
+    notify(record);
+  }
+
+  function openChoice(runId) {
+    const record = recordOf(runId);
+    const step = record?.run.steps[record.run.currentIndex];
+    const lane = step?.lanes?.find(item => item.status === 'done' && item.taskId);
+    if (lane) window.openCompareForTask?.(lane.taskId);
+  }
+
+  function choose(runId) {
+    const record = recordOf(runId);
+    if (!record || record.run.status !== 'awaiting_choice') return;
+    const step = record.run.steps[record.run.currentIndex];
+    record.run.status = 'running';
+    const finished = step.lanes.filter(lane => lane.status === 'done').map(lane => label(lane.provider));
+    handleStepCompletion(record, { ok: true, summary: `병렬 단계(${finished.join(', ')})의 결과를 비교 화면에서 골라 ${record.run.cwd}에 반영했습니다.` }).catch(window.report);
+  }
+
+  function newRecord(run, area) {
+    const record = { run, area: area ?? window.workAreaFor?.(), banners: new Map(), timer: 0, countdownLabel: '', launching: false };
+    records.set(run.id, record);
+    indexTasks(record);
+    return record;
+  }
+
+  async function startRun(options = {}) {
     const prefs = window.hermitQuotaWatch?.getPrefs?.() ?? {};
+    // 같은 폴더에서 진행 중인 파이프라인이 있으면 새로 시작하지 않는다(같은 파일을 두 실행이 고치지 않게).
+    const key = value => String(value ?? '').replace(/[\\/]+$/, '').toLowerCase();
+    const clash = [...records.values()].find(r => !FINISHED.includes(r.run.status) && key(r.run.cwd) === key(options.cwd));
+    if (clash) {
+      window.toast?.(`이 폴더에서 '${shortGoal(clash.run)}' 파이프라인이 진행 중입니다. 끝내거나 중단한 뒤 시작하세요.`,
+        { kind: 'warn', timeout: 7000, action: { label: '오케스트레이션', run: () => window.openOrchestration?.() } });
+      return null;
+    }
     const run = createPipelineRun({ fallbackOrder: prefs.fallbackOrder, ...options });
-    const record = { run, area: options?.area ?? window.workAreaFor?.(), banners: new Map(), timer: 0, countdownLabel: '' };
-    activeRuns.set(run.id, record);
+    const record = newRecord(run, options.area);
     await launchCurrentStep(record);
     return run;
   }
+
+  // 앱을 다시 켜면: 저장한 실행을 읽고, 진행 중이던 단계의 터미널이 다시 열렸는지 본다(배치 복원 뒤).
+  async function restoreRuns() {
+    const saved = await api.pipelineList?.().catch(() => []) ?? [];
+    for (const raw of saved) {
+      const run = normalizeSavedRun(raw);
+      if (!run || records.has(run.id)) continue;
+      const record = newRecord(run);
+      if (FINISHED.includes(run.status)) continue;
+      const step = run.steps[run.currentIndex];
+      let changed = false;
+      if (run.status === 'running' || run.status === 'pending') {
+        if (step?.status === 'pending') { run.status = 'awaiting_gate'; changed = true; } // 자동 시작을 세던 중
+        else if (step?.kind === 'agent') {
+          const info = step.taskId ? window.taskSessionInfo?.(step.taskId) : null;
+          if (info?.open && info.pane) attachBanner(record, info.pane);
+          else { run.status = 'interrupted'; changed = true; }
+        } else if (step?.kind === 'parallel') {
+          const open = step.lanes.filter(lane => lane.status === 'running').every(lane => window.taskSessionInfo?.(lane.taskId)?.open);
+          if (!open) { run.status = 'interrupted'; changed = true; }
+        } else { run.status = 'interrupted'; changed = true; } // 검증 명령은 앱과 함께 끝났다
+      }
+      notify(record, { save: changed });
+    }
+  }
+  if (window.hermitLayoutRestored) restoreRuns().catch(window.report);
+  else document.addEventListener('hermit-layout-restored', () => restoreRuns().catch(window.report), { once: true });
 
   document.addEventListener('hermit-agent-hook', event => {
     const { task, state, event: hookEvent } = event.detail ?? {};
     if (!task?.id) return;
     const ref = taskToRun.get(task.id);
     if (!ref) return;
-    const record = activeRuns.get(ref.runId);
-    if (!record || record.run.currentIndex !== ref.stepIndex || record.run.status !== 'running') return;
-    if (state === 'done') {
-      handleStepCompletion(record, { ok: true }).catch(window.report);
-    } else if (state === 'failed' || hookEvent === 'agy-quota') {
-      handleStepCompletion(record, { ok: false, error: hookEvent === 'agy-quota' ? '한도 소진' : '에이전트 실행 실패', quotaExhausted: hookEvent === 'agy-quota' }).catch(window.report);
+    const record = records.get(ref.runId);
+    if (!record || record.run.currentIndex !== ref.stepIndex) return;
+    const ok = state === 'done';
+    const failed = state === 'failed' || hookEvent === 'agy-quota';
+    if (!ok && !failed) return;
+    // 끊긴 것으로 읽었던 단계가 다시 열려 끝났다면 이어서 처리한다.
+    if (record.run.status === 'interrupted') record.run.status = 'running';
+    if (ref.lane !== undefined) {
+      const settled = settleParallelLane(record.run, ref.stepIndex, ref.lane, ok);
+      if (settled.ignored) return;
+      if (settled.allDone && !settled.anyOk) {
+        handleStepCompletion(record, { ok: false, error: '병렬 단계의 두 에이전트가 모두 실패했습니다.' }).catch(window.report);
+        return;
+      }
+      notify(record);
+      if (settled.allDone) {
+        window.toast?.('병렬 단계 완료 · 비교 화면에서 결과를 고르세요', { kind: 'info', timeout: 7000, action: { label: '비교 열기', run: () => openChoice(record.run.id) } });
+      }
+      return;
     }
+    if (record.run.status !== 'running') return;
+    if (ok) handleStepCompletion(record, { ok: true }).catch(window.report);
+    else handleStepCompletion(record, { ok: false, error: hookEvent === 'agy-quota' ? '한도 소진' : '에이전트 실행 실패' }).catch(window.report);
   });
 
   function onQuotaHit(task, hit) {
     if (!task?.id) return false;
     const ref = taskToRun.get(task.id);
-    if (!ref) return false;
-    const record = activeRuns.get(ref.runId);
+    if (!ref || ref.lane !== undefined) return false;
+    const record = records.get(ref.runId);
     if (!record || record.run.currentIndex !== ref.stepIndex || record.run.status !== 'running' || !record.run.allowFallback) return false;
-    handleStepCompletion(record, { ok: false, error: `${hit.provider} 한도 소진`, quotaExhausted: true }).catch(window.report);
+    handleStepCompletion(record, { ok: false, error: `${hit.provider} 한도 소진` }).catch(window.report);
     return true;
   }
 
-  function showPipelineDialog(defaultCwd) {
-    const cwd = defaultCwd || window.reviewCwd?.() || window.actionTask?.()?.cwd || '';
-    const content = window.toolDialog?.('다단계 오케스트레이션 파이프라인');
-    if (!content) return;
-
-    const form = document.createElement('form');
-    form.className = 'tool-form pipeline-form';
-
-    const presetRow = document.createElement('label');
-    presetRow.append(document.createTextNode('프리셋'));
-    const presetSelect = document.createElement('select');
-    for (const p of PIPELINE_PRESETS) presetSelect.append(new Option(p.name, p.id));
-    presetRow.append(presetSelect);
-
-    const desc = document.createElement('p');
-    desc.className = 'tool-muted';
-
-    const cwdRow = document.createElement('label');
-    cwdRow.append(document.createTextNode('작업 폴더'));
-    const cwdInput = document.createElement('input');
-    cwdInput.value = cwd;
-    cwdInput.required = true;
-    cwdInput.placeholder = '예: C:\\Users\\...\\project';
-    cwdRow.append(cwdInput);
-
-    const goalRow = document.createElement('label');
-    goalRow.append(document.createTextNode('전체 목표'));
-    const goalInput = document.createElement('textarea');
-    goalInput.rows = 4;
-    goalInput.required = true;
-    goalInput.placeholder = '예: 로그인 API 리팩터링 및 단위 테스트 보강';
-    goalRow.append(goalInput);
-
-    const stepsBox = document.createElement('div');
-    stepsBox.className = 'pipeline-step-editors';
-    let stepSelects = [];
-
-    function renderStepEditors() {
-      const preset = PIPELINE_PRESETS.find(p => p.id === presetSelect.value) ?? PIPELINE_PRESETS[0];
-      desc.textContent = preset.description;
-      stepsBox.replaceChildren();
-      stepSelects = preset.steps.map((step, idx) => {
-        const row = document.createElement('div');
-        row.className = 'tool-row tool-list-row';
-        const label = document.createElement('span');
-        label.textContent = `${idx + 1}. ${step.title}`;
-        const sel = document.createElement('select');
-        for (const id of PROVIDERS) sel.append(new Option(PROVIDER_LABELS[id], id));
-        sel.value = step.provider;
-        row.append(label, sel);
-        stepsBox.append(row);
-        return { ...step, select: sel };
-      });
-    }
-    presetSelect.onchange = renderStepEditors;
-    renderStepEditors();
-
-    const autoWrap = document.createElement('label');
-    autoWrap.className = 'handoff-queue-option';
-    const autoCheck = document.createElement('input');
-    autoCheck.type = 'checkbox';
-    autoWrap.append(autoCheck, document.createTextNode('단계 완료 시 5초 후 다음 단계 자동 시작 (끄면 단계마다 승인 후 진행)'));
-
-    const fbWrap = document.createElement('label');
-    fbWrap.className = 'handoff-queue-option';
-    const fbCheck = document.createElement('input');
-    fbCheck.type = 'checkbox';
-    fbCheck.checked = true;
-    fbWrap.append(fbCheck, document.createTextNode('한도 소진·실패 시 다른 에이전트로 자동 폴백'));
-
-    const actions = document.createElement('div');
-    actions.className = 'actions';
-    const cancel = document.createElement('button');
-    cancel.type = 'button';
-    cancel.className = 'ghost';
-    cancel.textContent = '취소';
-    cancel.onclick = () => window.toolsDialog?.close();
-    const startBtn = document.createElement('button');
-    startBtn.type = 'submit';
-    startBtn.className = 'primary';
-    startBtn.textContent = '파이프라인 시작';
-    actions.append(cancel, startBtn);
-
-    form.append(presetRow, desc, cwdRow, goalRow, stepsBox, autoWrap, fbWrap, actions);
-    form.onsubmit = event => {
-      event.preventDefault();
-      const goal = goalInput.value.trim();
-      const targetCwd = cwdInput.value.trim();
-      if (!goal || !targetCwd) return;
-      const customSteps = stepSelects.map(({ select, ...rest }) => ({ ...rest, provider: select.value }));
-      window.toolsDialog?.close();
-      startRun({
-        presetId: presetSelect.value,
-        goal,
-        cwd: targetCwd,
-        steps: customSteps,
-        autoAdvance: autoCheck.checked,
-        allowFallback: fbCheck.checked
-      }).catch(window.report);
-    };
-
-    content.append(form);
-    goalInput.focus();
+  function removeRun(runId) {
+    const record = recordOf(runId);
+    if (!record || !FINISHED.includes(record.run.status)) return;
+    for (const banner of record.banners.values()) banner.remove();
+    records.delete(runId);
+    for (const [taskId, ref] of taskToRun) if (ref.runId === runId) taskToRun.delete(taskId);
+    api.pipelineRemove?.(runId).catch(() => {});
+    document.dispatchEvent(new CustomEvent('hermit-pipeline-change', { detail: { runId } }));
   }
 
+  // 터미널이 어느 파이프라인 단계인가(왼쪽 목록 묶음·현황판).
+  function runForTask(taskId) {
+    const ref = taskToRun.get(taskId);
+    const record = ref && records.get(ref.runId);
+    return record ? { run: record.run, stepIndex: ref.stepIndex, lane: ref.lane } : null;
+  }
+
+  // 프리셋 저장소(localStorage).
+  const presetStore = {
+    get: () => normalizePresetStore(JSON.parse(localStorage.getItem(presetStoreKey) || '{}')),
+    set: value => localStorage.setItem(presetStoreKey, JSON.stringify(normalizePresetStore(value)))
+  };
+
   window.hermitOrchestrator = {
-    showPipelineDialog,
     startRun,
     abortRun,
+    approve,
+    rerun,
+    resume,
+    choose,
+    openChoice,
+    removeRun,
     onQuotaHit,
-    getRuns: () => [...activeRuns.values()].map(r => r.run)
+    runForTask,
+    runActions: runId => { const record = recordOf(runId); return record ? runActions(record) : []; },
+    stepChip,
+    statusText: pipelineStatusText,
+    environmentWarnings,
+    presetStore,
+    presetsFor: projectKey => presetsFor(presetStore.get(), projectKey),
+    rolesFor: () => rolesFor(presetStore.get()),
+    upsertPreset: preset => presetStore.set(upsertPreset(presetStore.get(), preset)),
+    removePreset: id => presetStore.set(removePreset(presetStore.get(), id)),
+    upsertRole: value => presetStore.set(upsertRole(presetStore.get(), value)),
+    restore: restoreRuns,
+    showPipelineDialog: cwd => window.openOrchestration?.({ compose: true, cwd }),
+    getRuns: () => [...records.values()].map(r => r.run).sort((a, b) => b.updatedAt - a.updatedAt)
   };
 }

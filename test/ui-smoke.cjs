@@ -29,10 +29,14 @@ let socket;
 let serial = 0;
 const errors = [];
 
-async function waitFor(read, label) {
-  for (let attempt = 0; attempt < 135; attempt++) {
+// 시간으로 기다린다(시도 횟수가 아니라). 부하가 큰 PC에서 셸 시작·토스트가 늦어도 45초까지는 기다린다.
+// 시나리오가 더 길게 주면 그만큼(짧게 준 값은 45초로 올린다).
+async function waitFor(read, label, ms = 0) {
+  const deadline = Date.now() + Math.max(ms, 45000);
+  for (;;) {
     const value = await read();
     if (value) return value;
+    if (Date.now() >= deadline) break;
     await sleep(200);
   }
   throw new Error('Timed out waiting for ' + label + '\n' + errors.join('\n'));
@@ -105,7 +109,10 @@ async function shot(name) {
   const folder = process.env.HERMIT_SMOKE_SHOTS;
   if (!folder) return;
   await sleep(250);
-  const { data } = await command('Page.captureScreenshot', { format: 'png' });
+  // 스크린샷은 눈으로 보는 용도다. 찍지 못해도 시험을 실패시키지 않는다.
+  let data;
+  try { ({ data } = await command('Page.captureScreenshot', { format: 'png' })); }
+  catch (error) { console.warn('screenshot skipped: ' + name + ' (' + String(error.message).split('\n')[0] + ')'); return; }
   fs.mkdirSync(folder, { recursive: true });
   fs.writeFileSync(path.join(folder, name + '.png'), Buffer.from(data, 'base64'));
 }
@@ -166,7 +173,7 @@ async function run() {
   // 탭 우클릭 메뉴(모든 탭 공통)와 가운데 클릭 닫기.
   await evaluate('(()=>{const tab=workAreaFor().current; showTabMenu(tab, 200, 120); return true;})()');
   assert.deepEqual(await evaluate('[...document.querySelector(".context-menu").querySelectorAll("button")].map(node=>node.textContent)'),
-    ['이름 변경', '같은 폴더에서 새 터미널', '오른쪽으로 분할해 옮기기', '아래로 분할해 옮기기', '닫기', '다른 탭 닫기', '왼쪽 탭 닫기', '오른쪽 탭 닫기', '모두 닫기', '폴더 경로 복사', '탐색기에서 열기']);
+    ['이름 변경', '같은 폴더에서 새 터미널', '오른쪽으로 분할해 옮기기', '아래로 분할해 옮기기', '스크래치로 내리기', '닫기', '다른 탭 닫기', '왼쪽 탭 닫기', '오른쪽 탭 닫기', '모두 닫기', '폴더 경로 복사', '탐색기에서 열기']);
   await evaluate('document.querySelector(".context-menu").hidePopover(); 0');
   await evaluate('(()=>{const row=[...document.querySelectorAll(".work-tab")].find(node=>node.workspaceTab===workAreaFor().current); row.querySelector(".work-tab-select").dispatchEvent(new MouseEvent("auxclick",{button:1,bubbles:true})); return true;})()');
   await waitFor(() => evaluate('document.querySelectorAll("#panel-tree .workspace-panel").length === 2'), 'middle click closes the tab and its empty panel');
@@ -180,6 +187,8 @@ async function run() {
   const enter = () => command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
   await enter();
   await waitFor(() => evaluate('noteFixture.host.querySelectorAll(".tiptap li").length === 2'), 'continued rich bullet');
+  // 두 번째 Enter 전에 커서를 빈 둘째 항목에 다시 둔다(그 사이 포커스가 다른 곳으로 가면 Enter가 엉뚱한 곳에 간다).
+  await evaluate('(()=>{const editor=noteFixture.host.querySelector(".tiptap"); const p=[...editor.querySelectorAll("li p")].at(-1); editor.focus(); const r=document.createRange(); r.selectNodeContents(p); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r);})()');
   await enter();
   await waitFor(() => evaluate('noteFixture.host.querySelectorAll(".tiptap li").length === 1'), 'exit empty rich bullet');
   await evaluate('noteFixture.setView("source",false)');
@@ -193,7 +202,7 @@ async function run() {
   await evaluate('focusWorkspacePanel(shellTab.workArea.panel); byId("show-agents").click(); 0');
   assert.deepEqual(await evaluate('[workAreaFor().current?.agentsBoard, document.querySelectorAll(".agent-board-lane").length]'), [true, 5]);
   await evaluate('(()=>{const state=runtime(tasks[1]); state.tuiState="waiting"; updateTaskStatus(tasks[1]); renderAgentsBoard(); return true;})()');
-  const waitingCard = '[data-agent-lane=\\"waiting\\"] [data-agent-card=\\"' + fixtures[1].id + '\\"]';
+  const waitingCard = '[data-agent-lane=\\"waiting\\"] [data-task-id=\\"' + fixtures[1].id + '\\"]';
   assert.equal(await evaluate('[...document.querySelectorAll("' + waitingCard + ' .agent-board-actions button")].map(node=>node.textContent).join()'), '터미널에서 답하기');
   assert.equal(await evaluate('document.querySelector(".work-tab[data-task-id=\\"' + fixtures[1].id + '\\"] .state-glyph").dataset.state'), 'waiting');
   await shot('agents-board');
@@ -289,30 +298,25 @@ async function run() {
   assert.equal(await evaluate('localStorage.getItem(workspaceLayoutKey).includes(\'"type":"diff","cwd"\')'), true);
   await evaluate('(()=>{localStorage.removeItem("workbench.diff-mode"); const tab=[...document.querySelectorAll("#panel-tree .workspace-panel")].flatMap(panel=>[...panel.workArea.tabs]).find(item=>item.host?.classList.contains("diff-tab")); if (tab) closeDocumentTab(tab); return true;})()');
 
-  // 작업 런처: Ctrl+N → 요청 입력 → Enter 한 번으로 이름 생성·작업 생성·세션 터미널에 첫 요청 붙여넣기.
+  // 작업 이름: 첫 요청에서 이름을 만든다(이어받기·채팅 연결이 쓴다).
   assert.equal(await evaluate('taskNameFromPrompt("## `로그인` 오류를   고쳐 줘\\n자세한 내용")'), '로그인 오류를 고쳐 줘');
   assert.equal(await evaluate('taskNameFromPrompt("/plan " + "가나다라마 ".repeat(10))'), Array(6).fill('가나다라마').join(' ') + '…');
-  await evaluate('window.pasted=[]; window.realPaste=window.ptyBridge.pasteToActiveTerminal; window.ptyBridge.pasteToActiveTerminal=async(text,options)=>{pasted.push([text,options.pane?.launcher,options.submit]); return true;}; document.activeElement?.blur(); 0');
-  const key = (key, code, keyCode, modifiers = 0) => command('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: keyCode, modifiers });
-  await key('n', 'KeyN', 78, 2);
-  await waitFor(() => evaluate('byId("task-dialog").open && document.activeElement.id === "task-prompt"'), 'launcher opened with Ctrl+N');
-  assert.deepEqual(await evaluate('[...byId("task-dialog").querySelectorAll("input[name=task-provider]")].map(el => el.value)'), ['codex', 'claude', 'agy', 'shell']);
-  await evaluate('byId("task-prompt").value="로그인 오류를 고쳐 줘"; updateTaskNamePreview(); 0');
+
+  // 터미널 열기: 왼쪽 패널의 +가 도구·위치·폴더·worktree를 고르는 화면을 연다(새 작업 세션 대화상자는 없앴다).
+  assert.equal(await evaluate('!!byId("task-dialog") || !!byId("nav-new-task")'), false);
+  await evaluate('byId("nav-new-terminal").click(); 0');
+  await waitFor(() => evaluate('byId("launch-dialog").open'), 'launch dialog opened from the sidebar +');
+  assert.deepEqual(await evaluate('[[...byId("launch-kind").options].map(o => o.value), byId("launch-worktree").checked, byId("launch-worktree-note").hidden]'),
+    [['shell', 'codex', 'claude', 'agy'], false, true]);
+  await evaluate('byId("launch-worktree").checked = true; byId("launch-worktree").dispatchEvent(new Event("change")); 0');
+  assert.equal(await evaluate('byId("launch-worktree-note").hidden'), false);
   await shot('launcher');
-  await evaluate('byId("task-worktree").checked=false; byId("task-dialog").querySelector("form").elements["task-provider"].value="shell"; byId("task-prompt").value=""; 0');
-  await command('Input.insertText', { text: '런처 첫 요청' });
-  await key('Enter', 'Enter', 13, 8);
-  assert.equal(await evaluate('byId("task-dialog").open'), true, 'Shift+Enter keeps the launcher open');
-  await command('Input.insertText', { text: '\n둘째 줄' });
-  assert.equal(await evaluate('byId("task-name").placeholder'), '런처 첫 요청');
-  const before = await evaluate('tasks.length');
-  await key('Enter', 'Enter', 13);
-  await waitFor(() => evaluate('pasted.length === 1'), 'first request pasted into the session terminal');
-  assert.equal(await evaluate('byId("task-dialog").open'), false);
-  assert.equal(await evaluate('tasks.length'), before + 1);
-  assert.deepEqual(await evaluate('[tasks.at(-1).name, tasks.at(-1).provider, selectedTask === tasks.at(-1), sessionTabs.get(tasks.at(-1).id)?.activePane?.launcher, pasted[0]]'),
-    ['런처 첫 요청', 'shell', true, 'shell', ['런처 첫 요청\n둘째 줄', 'shell', false]]);
-  await evaluate('window.ptyBridge.pasteToActiveTerminal=realPaste; 0');
+  // worktree 없이 열기: 셸을 현재 패널의 새 탭으로 연다(이 탭이 앞에 남아 뒤 시나리오가 쓴다).
+  await evaluate('byId("launch-worktree").checked = false; byId("launch-worktree").dispatchEvent(new Event("change")); byId("launch-kind").value = "shell"; byId("launch-position").value = "tab"; 0');
+  const panesBefore = await evaluate('panes.size');
+  await evaluate('byId("launch-dialog").querySelector("form").requestSubmit(); 0');
+  await waitFor(() => evaluate('!byId("launch-dialog").open && panes.size === ' + panesBefore + ' + 1'), 'shell opened from the launch dialog');
+  assert.deepEqual(await evaluate('[currentPane()?.launcher, !!currentPane()?.tab?.task]'), ['shell', false]);
 
   // 작업 탭을 닫으면 작업은 "닫은 작업"으로 남고, 다시 고르면 같은 세션 ID로 연다.
   await evaluate('closeWorkTab(tasks[1], { confirm: false }).then(() => true)');
@@ -351,7 +355,9 @@ async function run() {
   await evaluate('byId("workbench-tools-dialog").close(); 0');
   // 기능별 시나리오(test/smoke/*.cjs): 이름순으로 같은 앱에서 이어서 돈다. 새 기능은 이 파일 대신 시나리오 파일을 더한다.
   const scenarios = path.join(__dirname, 'smoke');
-  for (const name of (fs.existsSync(scenarios) ? fs.readdirSync(scenarios) : []).filter(file => file.endsWith('.cjs')).sort()) {
+  for (const name of (fs.existsSync(scenarios) ? fs.readdirSync(scenarios) : []).filter(file => file.endsWith('.cjs'))
+    // HERMIT_SMOKE_ONLY=9d,9a: 이름이 그 접두어로 시작하는 시나리오만(본 흐름은 늘 돈다).
+    .filter(file => !process.env.HERMIT_SMOKE_ONLY || process.env.HERMIT_SMOKE_ONLY.split(',').some(prefix => file.startsWith(prefix.trim()))).sort()) {
     await require(path.join(scenarios, name))({ evaluate, command, waitFor, sleep, shot, assert, fs, path, fixtures, profile, errors });
   }
   assert.deepEqual(errors, [], JSON.stringify(errors, null, 1));

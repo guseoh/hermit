@@ -6,6 +6,14 @@ let state = 'loading';   // loading → ready | unavailable
 let reason = '';
 const waiting = new Set();
 
+// 애드온을 버릴 때 WebGL 문맥도 바로 놓는다. addon.dispose()는 캔버스만 떼고 문맥을 GC에 맡겨서,
+// 탭을 열고 닫거나 숨은 탭을 떼었다 붙이기를 반복하면 GPU 메모리가 쌓였다(기준선: 20회에 +290 MB).
+function disposeAddon(addon) {
+  const gl = addon?._renderer?._gl;
+  try { addon?.dispose(); } catch {}
+  try { gl?.getExtension('WEBGL_lose_context')?.loseContext(); } catch {}
+}
+
 function useDom(pane, why) {
   pane.renderer = 'dom';
   pane.rendererReason = why;
@@ -23,7 +31,7 @@ function attach(pane) {
     addon = new globalThis.WebglAddon.WebglAddon();
     pane.terminal.loadAddon(addon);
   } catch (error) {
-    try { addon?.dispose(); } catch {}
+    disposeAddon(addon);
     useDom(pane, 'WebGL을 시작하지 못함: ' + (error?.message ?? error));
     return 'dom';
   }
@@ -34,7 +42,7 @@ function attach(pane) {
     // 컨텍스트를 잃으면 애드온을 버린다. xterm이 DOM 렌더러로 다시 그린다.
     if (pane.webgl !== addon) return;
     pane.webgl = null;
-    try { addon.dispose(); } catch {}
+    disposeAddon(addon);
     useDom(pane, 'WebGL 컨텍스트를 잃음');
     try { pane.terminal.refresh(0, pane.terminal.rows - 1); } catch {}
   });
@@ -69,9 +77,17 @@ function detach(pane, why = '설정에서 끔') {
   const addon = pane?.webgl;
   if (!addon) { if (pane) useDom(pane, why); return; }
   pane.webgl = null;
-  try { addon.dispose(); } catch {}
+  disposeAddon(addon);
   useDom(pane, why);
   try { pane.terminal.refresh(0, pane.terminal.rows - 1); } catch {}
+}
+
+// 터미널을 닫기 직전(terminal.dispose 전): 다시 그리지 않고 문맥만 놓는다.
+function release(pane) {
+  const addon = pane?.webgl;
+  if (!addon) return;
+  pane.webgl = null;
+  disposeAddon(addon);
 }
 
 // P4: 숨은 탭의 WebGL 컨텍스트는 떼고, 보이는 탭만 붙인다(컨텍스트 16개 한도 초과 방지).
@@ -88,6 +104,7 @@ function syncVisibility() {
 window.hermitTerminalRenderer = {
   attach,
   detach,
+  release,
   syncVisibility,
   get state() { return state; },
   get reason() { return reason; }

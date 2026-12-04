@@ -10,7 +10,6 @@
 // 재지정은 renderer/core/keymap.mjs가 hermit-keybindings-v1에서 읽어 덮어쓴다(빈 값이면 끔).
 const keybindingActions = [
   { id: 'tab.newTerminal', group: '탭·패널', label: '새 터미널 탭', keys: 'Ctrl+T', when: '!agentTerminal', run: () => newTabFromShortcut() },
-  { id: 'task.new', group: '작업', label: '새 작업 세션', keys: 'Ctrl+N', when: '!agentTerminal', run: () => newTask() },
   { id: 'palette.open', group: '일반', label: '명령 팔레트', keys: 'Ctrl+Shift+P', when: 'always', run: () => openPalette() },
   { id: 'palette.openF1', group: '일반', label: '명령 팔레트 (F1)', keys: 'F1', when: 'always', run: () => openPalette() },
   { id: 'task.switch', group: '작업', label: '작업으로 이동', keys: 'Ctrl+K', when: '!terminalFocus', run: () => openPalette('tasks') },
@@ -37,13 +36,12 @@ const keybindingActions = [
     keys: 'Ctrl+' + number, when: 'always', run: () => jumpToWorkTab(number) })),
   { id: 'scratch.toggle', group: '터미널', label: '스크래치 터미널 열기·닫기', keys: 'Ctrl+`', when: 'always', run: () => toggleTerminalPanel().catch(report) },
   { id: 'scratch.newShell', group: '터미널', label: '스크래치 터미널에 새 셸', keys: 'Ctrl+Shift+`', when: 'always', run: () => newDockTerminal() },
-  { id: 'sidebar.projects', group: '일반', label: '프로젝트 사이드바 접기·펼치기', keys: 'Ctrl+B', when: '!terminalFocus', run: () => toggleSidebar('workspaces-panel') },
-  { id: 'sidebar.review', group: '일반', label: '작업 검토 패널 접기·펼치기', keys: 'Ctrl+L', when: '!terminalFocus', run: () => toggleSidebar('results-panel') },
+  { id: 'sidebar.projects', group: '일반', label: '왼쪽 패널 접기·펼치기', keys: 'Alt+1', when: 'always', run: () => toggleSidebar('workspaces-panel') },
+  { id: 'sidebar.review', group: '일반', label: '오른쪽 패널 접기·펼치기', keys: 'Alt+2', when: 'always', run: () => toggleSidebar('results-panel') },
   { id: 'review.search', group: '검토', label: '작업 폴더 내용 검색', keys: 'Ctrl+Shift+F', when: '!terminalFocus', run: () => openReview('search') },
   { id: 'git.branches', group: '검토', label: 'Git 브랜치 메뉴', keys: 'Ctrl+Shift+B', when: 'always', run: () => window.hermitGitStatusbar?.openBranchMenu() },
   { id: 'git.changes', group: '검토', label: 'Git 변경사항 탭', keys: 'Ctrl+Shift+G', when: '!terminalFocus', run: () => openReview('changes') },
   { id: 'snippet.palette', group: '작업', label: '스니펫 팔레트 (@로 파일 경로)', keys: 'Ctrl+Shift+S', when: 'always', run: () => window.hermitSnippets?.open() },
-  { id: 'knowledge.search', group: '검토', label: '명령어·출력 검색', keys: 'Ctrl+Shift+K', when: 'always', run: () => showKnowledgeSearch() },
   { id: 'terminal.previousCommand', group: '터미널', label: '이전 명령으로 스크롤', keys: 'Ctrl+ArrowUp', when: 'shellTerminal', run: () => scrollToCommand(-1) },
   { id: 'terminal.nextCommand', group: '터미널', label: '다음 명령으로 스크롤', keys: 'Ctrl+ArrowDown', when: 'shellTerminal', run: () => scrollToCommand(1) }
 ];

@@ -1,0 +1,165 @@
+﻿# hermit 명령(설계 §3.7, §14 6단계): 앱 밖 PowerShell에서도 Hermit 왼쪽 목록과 같은 터미널 상태를 본다.
+#   hermit status [-Watch] [-Interval 2] [-Json]   읽기만 한다(늘 허용).
+#   hermit send <터미널 ID> <글>                  터미널에 입력 보내기(설정 > 작업공간 '외부 제어 허용'을 켰을 때만).
+#   hermit close <터미널 ID>                      터미널 닫기(같은 조건).
+#   hermit zellij                                 왼쪽에 hermit status -Watch를 둔 Zellij 배치를 만들고 실행 명령을 알려 준다(실험).
+# 연결: 앱이 사용자 데이터 폴더에 적은 status\connection.json(파이프 이름·앱을 켤 때마다 바뀌는 토큰)을 읽어 이름 있는 파이프로 묻는다.
+# 앱 터미널 안에서는 HERMIT_STATUS_FILE이 그 파일을 가리킨다. 네트워크는 쓰지 않는다.
+param(
+    [Parameter(Position = 0)][string]$Command = 'status',
+    [Parameter(Position = 1)][string]$Target,
+    [Parameter(Position = 2, ValueFromRemainingArguments = $true)][string[]]$Rest,
+    [switch]$Watch,
+    [switch]$Json,
+    [double]$Interval = 2
+)
+
+function Get-HermitConnection {
+    $file = if ($env:HERMIT_STATUS_FILE) { $env:HERMIT_STATUS_FILE } else { Join-Path $env:APPDATA 'powershell-workbench\status\connection.json' }
+    if (-not (Test-Path -LiteralPath $file)) { return $null }
+    try { return Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return $null }
+}
+
+# 요청 한 줄을 보내고 응답 한 줄을 받는다. 앱이 꺼져 있으면 $null.
+function Invoke-HermitPipe([hashtable]$Request) {
+    $connection = Get-HermitConnection
+    if (-not $connection) { return $null }
+    $Request.token = $connection.token
+    $client = $null
+    try {
+        $client = New-Object System.IO.Pipes.NamedPipeClientStream('.', $connection.pipe, [System.IO.Pipes.PipeDirection]::InOut)
+        $client.Connect(1500)
+        $utf8 = New-Object System.Text.UTF8Encoding $false
+        $writer = New-Object System.IO.StreamWriter($client, $utf8)
+        $writer.WriteLine(($Request | ConvertTo-Json -Compress -Depth 4))
+        $writer.Flush()
+        $reader = New-Object System.IO.StreamReader($client, $utf8)
+        # 파이프 읽기는 시간 제한이 없으므로 비동기로 읽고 3초까지만 기다린다(앱이 멈춰 있어도 명령이 끝나게).
+        $pending = $reader.ReadLineAsync()
+        if (-not $pending.Wait(3000)) { return $null }
+        $line = $pending.Result
+        if (-not $line) { return $null }
+        return $line | ConvertFrom-Json
+    } catch { return $null }
+    finally { if ($client) { $client.Dispose() } }
+}
+
+function Format-HermitAge($Since) {
+    if (-not $Since) { return '' }
+    $seconds = [math]::Max(0, [int](([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - [double]$Since) / 1000))
+    if ($seconds -lt 60) { return "${seconds}s" }
+    if ($seconds -lt 3600) { return ([int][math]::Floor($seconds / 60)).ToString() + 'm' }
+    if ($seconds -lt 86400) { return ([int][math]::Floor($seconds / 3600)).ToString() + 'h' }
+    return ([int][math]::Floor($seconds / 86400)).ToString() + 'd'
+}
+
+# 상태 기호는 어느 콘솔 글꼴에서도 보이게 ASCII로: 입력 대기 ? · 실패 x · 완료 + · 작업 중·실행 중 * · 유휴 -
+$glyphs = @{ waiting = '?'; failed = 'x'; done = '+'; working = '*'; running = '*'; idle = '-' }
+$colors = @{ waiting = 'Yellow'; failed = 'Red'; done = 'Green'; working = 'White'; running = 'White'; idle = 'DarkGray' }
+
+# 색을 섞은 한 줄. 출력을 파이프·파일로 넘기면(색이 필요 없다) 한 문자열로 써서 줄이 쪼개지지 않게 한다.
+function Write-HermitLine([object[]]$Parts) {
+    if ([Console]::IsOutputRedirected) { Write-Host (($Parts | ForEach-Object { $_[0] }) -join ''); return }
+    foreach ($part in $Parts) { Write-Host $part[0] -ForegroundColor $part[1] -NoNewline }
+    Write-Host ''
+}
+
+function Show-HermitStatus($Result) {
+    $terminals = @($Result.terminals)
+    Write-Host ("Hermit · 터미널 {0}" -f $terminals.Count) -ForegroundColor Gray
+    foreach ($item in $terminals) {
+        $glyph = $glyphs[[string]$item.state]; if (-not $glyph) { $glyph = '-' }
+        $color = $colors[[string]$item.state]; if (-not $color) { $color = 'Gray' }
+        $mark = if ($item.current) { '>' } else { ' ' }
+        $age = Format-HermitAge $item.since
+        $parts = @(@(("{0}{1} " -f $mark, $glyph), $color), @([string]$item.agent, 'Gray'), @(("  {0}" -f $item.text), $color))
+        if ($age) { $parts += , @(("  {0}" -f $age), 'DarkGray') }
+        Write-HermitLine $parts
+        $meta = @($item.project, $item.branch, $item.location) | Where-Object { $_ }
+        if ($item.pipeline) { $meta += "파이프라인 $($item.pipeline)" }
+        # ID는 앞 8자만 보인다(좁은 창에서 줄이 꺾이지 않게). send·close는 겹치지 않는 앞부분을 받는다.
+        $short = ([string]$item.id).Substring(0, [math]::Min(8, ([string]$item.id).Length))
+        Write-Host ("    {0}   [{1}]" -f ($meta -join ' · '), $short) -ForegroundColor DarkGray
+    }
+    $pipelines = @($Result.pipelines)
+    if ($pipelines.Count) {
+        Write-Host ''
+        Write-Host '파이프라인' -ForegroundColor Gray
+        foreach ($run in $pipelines) { Write-Host ("  {0}  {1}" -f $run.text, $run.goal) }
+    }
+    $external = @($Result.external)
+    if ($external.Count) {
+        Write-Host ''
+        Write-Host '외부 셸 실행' -ForegroundColor Gray
+        foreach ($run in $external) { Write-Host ("  {0}  {1}  pid {2}  {3}" -f $run.agent, $run.status, $run.shellPid, $run.cwd) }
+    }
+}
+
+function Write-HermitOffline {
+    Write-Host 'Hermit이 실행 중이 아니거나 연결 파일을 찾지 못했습니다.' -ForegroundColor DarkGray
+}
+
+switch ($Command) {
+    'status' {
+        do {
+            $result = Invoke-HermitPipe @{ op = 'status' }
+            if ($Json) {
+                if ($result) { $result | ConvertTo-Json -Depth 6 } else { '{"ok":false,"error":"offline"}' }
+            } else {
+                if ($Watch) { Clear-Host }
+                if ($result -and $result.ok) { Show-HermitStatus $result } else { Write-HermitOffline }
+                if ($Watch) { Write-Host ("`n{0:HH:mm:ss} · {1}초마다 · Ctrl+C로 끝" -f (Get-Date), $Interval) -ForegroundColor DarkGray }
+            }
+            if ($Watch) { Start-Sleep -Milliseconds ([int]([math]::Max(0.5, $Interval) * 1000)) }
+        } while ($Watch)
+    }
+    { $_ -in 'send', 'close' } {
+        if (-not $Target) { Write-Host "사용: hermit $Command <터미널 ID>$(if ($Command -eq 'send') { ' <글>' })" -ForegroundColor Yellow; exit 2 }
+        # 앞부분만 준 ID는 지금 목록에서 하나로 정해질 때만 쓴다.
+        $listed = Invoke-HermitPipe @{ op = 'status' }
+        if ($listed -and $listed.ok) {
+            $found = @($listed.terminals | Where-Object { ([string]$_.id).StartsWith($Target, [StringComparison]::OrdinalIgnoreCase) })
+            if ($found.Count -eq 1) { $Target = [string]$found[0].id }
+            elseif ($found.Count -gt 1) { Write-Host "'$Target'로 시작하는 터미널이 여럿입니다. 더 길게 적으세요." -ForegroundColor Yellow; exit 1 }
+        }
+        $request = @{ op = $(if ($Command -eq 'send') { 'input' } else { 'close' }); pane = $Target }
+        if ($Command -eq 'send') { $request.text = (($Rest -join ' ') + "`r") }
+        $result = Invoke-HermitPipe $request
+        if (-not $result) { Write-HermitOffline; exit 1 }
+        if (-not $result.ok) {
+            $why = @{ 'control-disabled' = '외부 제어가 꺼져 있습니다(Hermit 설정 > 작업공간 > 외부 PowerShell 연결에서 켭니다).'; 'unknown-pane' = '그 ID의 터미널이 없습니다(hermit status로 ID를 확인하세요).' }[[string]$result.error]
+            Write-Host $(if ($why) { $why } else { $result.error }) -ForegroundColor Yellow
+            exit 1
+        }
+    }
+    '__pipe' {
+        # hermit-profile.ps1이 쓰는 내부 명령: JSON 요청 하나를 보내고 응답 객체를 돌려준다.
+        $request = @{}
+        ($Target | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $request[$_.Name] = $_.Value }
+        return (Invoke-HermitPipe $request)
+    }
+    'zellij' {
+        # Zellij 0.44부터 Windows에서 바로 돈다. 왼쪽 30%에 hermit status -Watch, 오른쪽에 셸을 둔다(실험).
+        $folder = Join-Path $env:APPDATA 'powershell-workbench\status'
+        New-Item -ItemType Directory -Force -Path $folder | Out-Null
+        $layout = Join-Path $folder 'zellij-hermit.kdl'
+        $self = $PSCommandPath.Replace('\', '\\')
+        @"
+layout {
+    pane split_direction="vertical" {
+        pane size="30%" name="Hermit" command="powershell.exe" {
+            args "-NoLogo" "-NoProfile" "-ExecutionPolicy" "Bypass" "-File" "$self" "status" "-Watch"
+        }
+        pane focus=true
+    }
+}
+"@ | Set-Content -LiteralPath $layout -Encoding UTF8
+        Write-Host "Zellij 배치를 만들었습니다: $layout"
+        Write-Host "실행: zellij --layout `"$layout`""
+        if (-not (Get-Command zellij -ErrorAction SilentlyContinue)) { Write-Host 'zellij를 찾지 못했습니다(0.44 이상을 설치하세요: winget install zellij 등).' -ForegroundColor DarkGray }
+    }
+    default {
+        Write-Host '사용: hermit status [-Watch] [-Json] · hermit send <ID> <글> · hermit close <ID> · hermit zellij' -ForegroundColor Yellow
+        exit 2
+    }
+}

@@ -19,6 +19,10 @@ const checkpoints = require('./checkpoints.cjs');
 const { createHookServer } = require('./agent-hooks.cjs');
 const { createRunStore } = require('./main/runs.cjs');
 let agentHooks = null;
+// 앱 밖 `hermit` 명령의 상태 파이프(main/status-pipe.cjs)와 렌더러가 보낸 목록·제어 허용 설정.
+let statusServer = null;
+let statusView = null;
+let statusControl = false;
 // 실행 기록(main/runs.cjs). 훅·터미널 마커의 이벤트를 여기서 정상화하고, 렌더러에는 run-update로 결과만 보낸다.
 let runs = null;
 // 훅이 알린 상태 → 실행 이벤트 종류
@@ -41,6 +45,9 @@ async function findAgent(provider, cwd) {
 const state = require('./state.cjs');
 const resourceSnapshot = require('./resources.cjs');
 const sessions = new Map();
+// PTY 출력 펌프(main/pty-pump.cjs): 묶어 보내기와 흐름 제어. HERMIT_PTY_PUMP=0이면 예전처럼 조각마다 보낸다(비교용).
+const ptyPump = process.env.HERMIT_PTY_PUMP === '0' ? null
+  : require('./main/pty-pump.cjs').createPtyPump({ send: (id, data) => window?.webContents.send('terminal-data', id, data) });
 const agentSessionPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 let sleepMode = 'off';
 let sleepBlocker;
@@ -86,6 +93,7 @@ function close(id) {
   const session = sessions.get(id);
   if (!session) return;
   sessions.delete(id);
+  ptyPump?.detach(id);
   updateSleepBlocker();
   runs?.endPane(id);
   session.kill();
@@ -185,6 +193,23 @@ function createTray() {
 }
 // 받아 둔 업데이트가 있으면 종료 전에 설치를 알리고 다시 시작할지 묻는다(main/update-prompt.cjs).
 const updatePrompt = require('./main/update-prompt.cjs');
+const updateNotesStore = require('./main/update-notes-store.cjs');
+const updateNotesFile = () => path.join(app.getPath('userData'), 'update-notes.json');
+function updateInfoSnapshot() {
+  return {
+    currentVersion: app.getVersion(),
+    packaged: app.isPackaged,
+    pendingVersion: updatePrompt.state.version,
+    pendingNotes: updatePrompt.state.notes,
+    lastCheckAt: updatePrompt.state.lastCheckAt,
+    checkStatus: updatePrompt.state.checkStatus,
+    checkMessage: updatePrompt.state.checkMessage,
+    whatsNew: updatePrompt.state.whatsNew
+  };
+}
+function notifyUpdateState() {
+  window?.webContents.send('update-state-changed', updateInfoSnapshot());
+}
 let updateQuitDecided = false;
 let systemEnding = false;
 app.on('before-quit', event => {
@@ -243,38 +268,115 @@ function scheduleIdleInstall() {
     installUpdateNow();
   }, 60 * 1000);
 }
-function startAutoUpdate() {
-  if (!app.isPackaged || !autoUpdate || updater) return;
-  try { ({ autoUpdater: updater } = require('electron-updater')); } catch { return; }
+function initUpdater() {
+  if (!app.isPackaged || updater) return !!updater;
+  try { ({ autoUpdater: updater } = require('electron-updater')); } catch { return false; }
   updater.autoDownload = true;
   updater.autoInstallOnAppQuit = true;
+  updater.on('update-available', info => {
+    const ver = String(info?.version ?? '');
+    updatePrompt.state.checkStatus = 'available';
+    updatePrompt.state.checkMessage = (ver ? 'v' + ver + ' ' : '') + '새 업데이트를 내려받는 중입니다.';
+    notifyUpdateState();
+  });
+  updater.on('update-not-available', () => {
+    updatePrompt.state.checkStatus = 'up-to-date';
+    updatePrompt.state.checkMessage = '최신 버전을 사용 중입니다.';
+    notifyUpdateState();
+  });
   updater.on('update-downloaded', info => {
     pendingUpdate = String(info?.version ?? '');
+    const notes = updatePrompt.normalizeReleaseNotes(info?.releaseNotes);
     updatePrompt.state.version = pendingUpdate;
+    updatePrompt.state.notes = notes;
+    updatePrompt.state.checkStatus = 'downloaded';
+    updatePrompt.state.checkMessage = (pendingUpdate ? 'v' + pendingUpdate + ' ' : '') + '업데이트가 준비되었습니다.';
+    if (pendingUpdate) {
+      updateNotesStore.writeUpdateNotes(updateNotesFile(), { version: pendingUpdate, notes, shown: false });
+    }
     window?.webContents.send('update-ready', pendingUpdate);
+    notifyUpdateState();
     updateTray();
     scheduleIdleInstall();
   });
-  updater.on('error', () => {});
+  updater.on('error', error => {
+    updatePrompt.state.checkStatus = 'error';
+    updatePrompt.state.checkMessage = updatePrompt.formatCheckError(error);
+    notifyUpdateState();
+  });
+  return true;
+}
+function startAutoUpdate() {
+  if (!app.isPackaged || !autoUpdate || updateTimer) return;
+  if (!initUpdater()) return;
   setTimeout(() => checkForUpdate(), 10000);
   updateTimer = setInterval(checkForUpdate, updatePrompt.CHECK_INTERVAL_MS);
   powerMonitor.on('resume', checkForUpdate);
   powerMonitor.on('unlock-screen', checkForUpdate);
 }
 // 정기 확인(1시간) 외에 창 포커스·절전 해제 때도 확인한다(15분에 한 번까지). 이미 받아 둔 버전이 있으면 쉰다.
-function checkForUpdate() {
-  if (!updater || !autoUpdate || pendingUpdate) return;
+// 수동 확인(manual: true)은 15분 제한을 우회하고 확인 결과를 상태에 기록한다.
+async function checkForUpdate({ manual = false } = {}) {
+  if (!app.isPackaged) {
+    if (manual) {
+      updatePrompt.state.checkStatus = 'disabled';
+      updatePrompt.state.checkMessage = '개발 실행 모드에서는 업데이트를 확인할 수 없습니다.';
+      notifyUpdateState();
+    }
+    return updateInfoSnapshot();
+  }
+  if (pendingUpdate) {
+    if (manual) {
+      lastCheckAt = Date.now();
+      updatePrompt.state.lastCheckAt = lastCheckAt;
+      updatePrompt.state.checkStatus = 'downloaded';
+      updatePrompt.state.checkMessage = 'v' + pendingUpdate + ' 업데이트가 이미 준비되어 있습니다.';
+      notifyUpdateState();
+    }
+    return updateInfoSnapshot();
+  }
+  if (!manual && (!updater || !autoUpdate)) return updateInfoSnapshot();
+  if (manual && !updater && !initUpdater()) {
+    updatePrompt.state.checkStatus = 'error';
+    updatePrompt.state.checkMessage = '업데이트 모듈을 불러오지 못했습니다.';
+    notifyUpdateState();
+    return updateInfoSnapshot();
+  }
   const now = Date.now();
-  if (!updatePrompt.shouldCheck({ lastCheckAt, now })) return;
+  if (!updatePrompt.shouldCheck({ lastCheckAt, now, manual })) return updateInfoSnapshot();
   lastCheckAt = now;
-  updater.checkForUpdates().catch(() => {});
+  updatePrompt.state.lastCheckAt = now;
+  updatePrompt.state.checkStatus = 'checking';
+  updatePrompt.state.checkMessage = '업데이트를 확인하는 중…';
+  notifyUpdateState();
+  try {
+    await updater.checkForUpdates();
+    if (updatePrompt.state.checkStatus === 'checking') {
+      updatePrompt.state.checkStatus = 'up-to-date';
+      updatePrompt.state.checkMessage = '최신 버전을 사용 중입니다.';
+      notifyUpdateState();
+    }
+  } catch (error) {
+    updatePrompt.state.checkStatus = 'error';
+    updatePrompt.state.checkMessage = updatePrompt.formatCheckError(error);
+    notifyUpdateState();
+  }
+  return updateInfoSnapshot();
 }
 
 app.whenReady().then(() => {
   if (!singleInstance) return;
   createTray();
   useProbeCache(path.join(app.getPath('userData'), 'agents.json'));
+  const savedUpdateNotes = updateNotesStore.readUpdateNotes(updateNotesFile());
+  if (updatePrompt.shouldShowWhatsNew({ currentVersion: app.getVersion(), record: savedUpdateNotes })) {
+    updatePrompt.state.whatsNew = { version: savedUpdateNotes.version, notes: savedUpdateNotes.notes };
+  }
   setTimeout(() => attachments.pruneAttachments(attachmentDirectory()), 30000);
+  // 지운 기능(명령어 검색·예약 작업·비용 원장)이 남긴 파일. 더는 읽지 않으므로 지운다(없으면 아무것도 하지 않는다).
+  for (const name of ['knowledge-index.jsonl', 'schedules.json', 'usage-ledger.jsonl']) {
+    fs.rm(path.join(app.getPath('userData'), name), { force: true }).catch(() => {});
+  }
   runs = createRunStore({
     file: path.join(app.getPath('userData'), 'runs', 'runs.json'),
     onChange: (run, change) => window?.webContents.send('run-update', run, change)
@@ -291,6 +393,20 @@ app.whenReady().then(() => {
       })
     });
   } catch { agentHooks = null; }
+  try {
+    statusServer = require('./main/status-pipe.cjs').createStatusServer({
+      folder: path.join(app.getPath('userData'), 'status'),
+      runs,
+      snapshot: () => statusView,
+      control: {
+        enabled: () => statusControl,
+        isPane: id => sessions.has(id),
+        input: (id, text) => sessions.get(id)?.write(text),
+        // 닫기는 렌더러가 탭과 함께 정리하게 한다(확인 없이).
+        close: id => window?.webContents.send('external-close', id)
+      }
+    });
+  } catch { statusServer = null; }
   nativeTheme.themeSource = 'dark';
   window = new BrowserWindow({
     title: 'Hermit',
@@ -312,6 +428,8 @@ app.whenReady().then(() => {
   }
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', event => event.preventDefault());
+  // 렌더러를 다시 불러오면(F5) ack가 끊기므로 멈춘 PTY를 모두 다시 흐르게 한다.
+  window.webContents.on('did-start-loading', () => ptyPump?.reset());
   // Electron's hidden default menu turns Ctrl+R into "reload", which steals PowerShell's history search.
   // No app menu at all; the development run (npm start) reloads with F5 / Ctrl+Shift+R and opens DevTools
   // with Ctrl+Shift+I, keys the terminal does not use. The installed app has neither.
@@ -549,13 +667,18 @@ app.whenReady().then(() => {
   });
   function startTerminal(id, file, args, { cwd, cols, rows }, extraEnv = {}) {
     const term = 'xterm-256color';
-    const env = { ...process.env, TERM: term, COLORTERM: 'truecolor', ...extraEnv };
+    // HERMIT_STATUS_FILE: 앱 터미널 안의 hermit 명령이 이 앱(개발 실행이면 그 데이터 폴더)의 상태 파이프를 찾게 한다.
+    const env = { ...process.env, TERM: term, COLORTERM: 'truecolor', ...(statusServer ? { HERMIT_STATUS_FILE: statusServer.file } : {}), ...extraEnv };
     const session = pty.spawn(file, args, { cwd, cols, rows, name: term, env });
     sessions.set(id, session);
     updateSleepBlocker();
-    session.onData(data => window?.webContents.send('terminal-data', id, data));
+    if (ptyPump) {
+      ptyPump.attach(id, session);
+      session.onData(data => ptyPump.data(id, data));
+    } else session.onData(data => window?.webContents.send('terminal-data', id, data));
     session.onExit(({ exitCode }) => {
       if (sessions.get(id) !== session) return;
+      ptyPump?.detach(id);   // 남은 출력을 종료 알림보다 먼저 보낸다
       sessions.delete(id);
       updateSleepBlocker();
       runs?.endPane(id, exitCode);
@@ -563,6 +686,8 @@ app.whenReady().then(() => {
     });
   }
   handle('input', (id, value) => sessions.get(id)?.write(value));
+  // 렌더러가 xterm에 다 쓴 양(흐름 제어). 응답이 필요 없으므로 send로 받는다.
+  ipcMain.on('pty-ack', (event, id, count) => { if (trusted(event)) ptyPump?.ack(id, count); });
   // 터미널 마커(에이전트 시작·복귀·실행 실패)와 Codex 입력 추정. 열린 터미널의 것만 받는다.
   handle('run-report', input => {
     if (!input || typeof input !== 'object' || !rendererRunKinds.has(input.kind) || !sessions.has(input.paneId)) return null;
@@ -570,6 +695,19 @@ app.whenReady().then(() => {
     return runs?.report({ kind, paneId, runId, agent, label, cwd, taskId, exitCode, source: 'pty' }) ?? null;
   });
   handle('run-seen', runId => runs?.seen(runId) ?? false);
+  // 렌더러가 왼쪽 목록과 같은 터미널 목록을 보낸다(hermit status가 읽는다). 응답이 필요 없어 send로 받는다.
+  ipcMain.on('status-snapshot', (event, view) => {
+    if (!trusted(event) || !view || typeof view !== 'object') return;
+    const size = JSON.stringify(view).length;
+    if (size < 512 * 1024) statusView = view;
+  });
+  handle('status-control', enabled => { statusControl = enabled === true; return statusControl; });
+  handle('status-info', () => ({ file: statusServer?.file ?? null, script: script('hermit.ps1'), profile: script('hermit-profile.ps1') }));
+  // 파이프라인 실행 저장(main/pipelines.cjs): 앱을 다시 켜도 단계·게이트를 복원한다.
+  const pipelines = require('./main/pipelines.cjs').createPipelineStore({ folder: path.join(app.getPath('userData'), 'runs', 'pipelines') });
+  handle('pipeline-save', run => pipelines.save(run));
+  handle('pipeline-list', () => pipelines.list());
+  handle('pipeline-remove', id => pipelines.remove(id));
   handle('runs-list', () => runs?.list() ?? []);
   handle('resize', (id, cols, rows) => sessions.get(id)?.resize(cols, rows));
   handle('close-terminal', close);
@@ -655,6 +793,7 @@ app.whenReady().then(() => {
   window.on('closed', () => {
     window = null;
     gitWatcher.stop();
+    statusServer?.close();
     updateSleepBlocker();
     for (const id of sessions.keys()) close(id);
     codexHost.shutdown();
@@ -662,6 +801,7 @@ app.whenReady().then(() => {
   // 도메인별 IPC(main/ipc/*.cjs). 새 기능은 main.cjs 대신 여기에 파일을 더한다.
   require('./main/ipc/index.cjs').registerAll({
     handle, app, shell, dialog, shellExe, changes, files, probe, codexHost,
+    updateNotesFile, checkForUpdate,
     onCodexRateLimits: listener => codexRateLimitListeners.add(listener),
     getWindow: () => window,
     send: (channel, ...args) => window?.webContents.send(channel, ...args)

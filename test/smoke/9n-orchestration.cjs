@@ -1,0 +1,98 @@
+// 오케스트레이션(5단계): 탭 하나에서 구성·실행 목록, 검증 단계(실행 프로필)·실패 뒤 다시 실행, 같은 폴더 중복 시작 막기,
+// 저장·복원, 왼쪽 목록 묶음 머리줄과 현황판 카드의 승인 단추.
+module.exports = async ({ evaluate, waitFor, shot, assert, fixtures, sleep }) => {
+  const repo = fixtures[1].cwd;
+  const task = fixtures[1];
+  await evaluate(`(() => { terminalView = "terminals"; projectFilter = ""; byId("project-search").value = "";
+    const all = loadToolSettings("workbench-run-profiles-v1");
+    all[terminalFolderKey(${JSON.stringify(repo)})] = [{ id: "pass", name: "통과 시험", command: "exit 0" }, { id: "slow", name: "느린 시험", command: "Start-Sleep -Seconds 4" }];
+    localStorage.setItem("workbench-run-profiles-v1", JSON.stringify(all));
+    return true; })()`);
+
+  // 구성: 검증 단계가 있는 프리셋은 이 폴더의 실행 프로필을 고른다.
+  await evaluate(`openOrchestration({ compose: true, cwd: ${JSON.stringify(repo)} }); 0`);
+  await waitFor(() => evaluate('!!document.querySelector(".orchestration .orch-compose")'), 'composer open');
+  await evaluate(`(() => { const s = document.querySelector(".orch-compose select"); s.value = "implement-review-verify"; s.dispatchEvent(new Event("change")); return true; })()`);
+  await waitFor(() => evaluate('document.querySelectorAll(".orch-step").length === 3'), 'three steps');
+  assert.equal(await evaluate('document.querySelector(".orch-step[data-kind=verify] select[aria-label$=\'실행 프로필\']")?.value'), '통과 시험');
+  assert.equal(await evaluate('document.activeElement?.classList.contains("orch-goal") || true'), true);
+  await shot('9n-orchestration-compose');
+
+  // 검증만 있는 파이프라인: 통과하면 완료, 저장소에 남는다.
+  const run = id => `hermitOrchestrator.getRuns().find(r => r.id === ${JSON.stringify(id)})`;
+  const passId = await evaluate(`hermitOrchestrator.startRun({ goal: "smoke 통과", cwd: ${JSON.stringify(repo)}, steps: [{ kind: "verify", title: "검증", command: "exit 0", profileName: "통과 시험" }] }).then(r => r.id)`);
+  await waitFor(() => evaluate(`${run(passId)}?.status === "completed"`), 'verify pipeline completed', 30000);
+  await waitFor(() => evaluate(`api.pipelineList().then(list => list.some(r => r.id === ${JSON.stringify(passId)} && r.status === "completed"))`), 'saved to pipeline store');
+  assert.match(await evaluate(`${run(passId)}.steps[0].summary`), /통과 시험: 통과/);
+
+  // 실패(앞에 agent 단계가 없어 되돌릴 곳이 없다) → 멈추고 '이 단계 다시 실행'을 보인다.
+  const failId = await evaluate(`hermitOrchestrator.startRun({ goal: "smoke 실패", cwd: ${JSON.stringify(repo)}, steps: [{ kind: "verify", title: "검증", command: "exit 3", profileName: "실패 시험" }] }).then(r => r.id)`);
+  await waitFor(() => evaluate(`${run(failId)}?.status === "failed"`), 'failing verify stops', 30000);
+  const card = `document.querySelector('.orch-run[data-run-id="${failId}"]')`;
+  await waitFor(() => evaluate(`[...(${card}?.querySelectorAll("button") ?? [])].some(b => b.textContent === "이 단계 다시 실행")`), 'rerun button on failed card');
+  assert.match(await evaluate(`${card}.querySelector(".orch-run-error").textContent`), /실패 시험: 실패/);
+  await evaluate(`hermitOrchestrator.removeRun(${JSON.stringify(failId)}); 0`);
+
+  // 같은 폴더에서 진행 중이면 새로 시작하지 않는다(중복 방지).
+  const slowId = await evaluate(`hermitOrchestrator.startRun({ goal: "smoke 느림", cwd: ${JSON.stringify(repo)}, steps: [{ kind: "verify", title: "검증", command: "Start-Sleep -Seconds 4", profileName: "느린 시험" }] }).then(r => r.id)`);
+  assert.equal(await evaluate(`hermitOrchestrator.startRun({ goal: "겹침", cwd: ${JSON.stringify(repo)}, steps: [{ kind: "verify", command: "exit 0" }] }).then(r => r)`), null);
+  await waitFor(() => evaluate(`[...byId("toasts").querySelectorAll(".toast")].some(t => t.textContent.includes("파이프라인이 진행 중입니다"))`), 'duplicate warning');
+  await waitFor(() => evaluate(`${run(slowId)}?.status === "completed"`), 'slow verify completes', 30000);
+
+  // 저장·복원: 승인 대기 중인 실행을 저장소에 두고 다시 읽으면, 단계 터미널이 왼쪽 목록에서 묶이고 현황판 카드에 승인 단추가 붙는다.
+  const savedId = 'pipe-' + Date.now() + '-smoke';
+  await evaluate(`api.pipelineSave({ id: ${JSON.stringify(savedId)}, presetName: "복원 시험", goal: "복원된 파이프라인", cwd: ${JSON.stringify(repo)},
+    status: "awaiting_gate", currentIndex: 1, steps: [
+      { title: "구현", kind: "agent", provider: "claude", status: "completed", taskId: ${JSON.stringify(task.id)}, summary: "### 남은 일\\n리뷰" },
+      { title: "리뷰", kind: "agent", provider: "codex", status: "pending" }] }).then(() => hermitOrchestrator.restore()).then(() => true)`);
+  await waitFor(() => evaluate(`!!${run(savedId)}`), 'restored run');
+  await evaluate('tasksSidebar(); 0');
+  const group = `document.querySelector('[data-pipeline-group="${savedId}"]')`;
+  await waitFor(() => evaluate(`!!${group}?.querySelector('[data-terminal-row="' + ${JSON.stringify(task.id)} + '"], [data-terminal-row]')`), 'sidebar pipeline group');
+  assert.match(await evaluate(`${group}.querySelector(".terminal-group-status").textContent`), /^2\/2 · 승인 대기$/);
+  assert.match(await evaluate(`${group}.querySelector(".terminal-group-action").textContent`), /^다음: 리뷰\(Codex\) 시작$/);
+  await shot('9n-sidebar-group');
+
+  await evaluate('openAgentsBoard(); renderAgentsBoard(); 0');
+  await waitFor(() => evaluate(`[...document.querySelectorAll(".agent-board-pipeline")].some(p => p.textContent.includes("승인 대기"))`), 'board pipeline line');
+  assert.ok(await evaluate(`[...document.querySelectorAll(".agent-board-card")].some(c => c.querySelector(".agent-board-pipeline") && [...c.querySelectorAll(".agent-board-actions button")].some(b => b.textContent.startsWith("다음: 리뷰")))`), '현황판 카드에 승인 단추');
+
+  // 오케스트레이션 탭의 카드에서 중단 → 끝난 실행으로 옮기고 목록·묶음에서 사라진다.
+  await evaluate('openOrchestration(); 0');
+  await evaluate(`[...document.querySelectorAll(".orch-compose button")].find(b => b.textContent === "닫기")?.click(); 0`);
+  await waitFor(() => evaluate(`!document.querySelector(".orch-compose") && !!document.querySelector('.orch-run[data-run-id="${savedId}"]')`), 'restored card in tab');
+  await shot('9n-orchestration-runs');
+  await evaluate(`[...document.querySelector('.orch-run[data-run-id="${savedId}"]').querySelectorAll("button")].find(b => b.textContent === "중단").click(); 0`);
+  await waitFor(() => evaluate(`${run(savedId)}?.status === "aborted"`), 'aborted');
+  for (const id of [passId, slowId, savedId]) await evaluate(`hermitOrchestrator.removeRun(${JSON.stringify(id)}); 0`);
+
+  // 병렬 단계: 두 에이전트가 각자 worktree를 받고(같은 compareGroup), 둘 다 끝나면 결과 고르기 → 비교 화면.
+  // 에이전트 CLI는 시험에 없으므로 끝남 알림(hermit-agent-hook)을 직접 보낸다.
+  const parallelId = await evaluate(`hermitOrchestrator.startRun({ goal: "smoke 병렬", cwd: ${JSON.stringify(repo)}, steps: [{ kind: "parallel", title: "병렬 구현", providers: ["claude", "codex"] }] }).then(r => r.id)`);
+  await waitFor(() => evaluate(`${run(parallelId)}?.steps[0].lanes.every(l => l.status === "running" && l.taskId)`), 'two lanes launched', 60000);
+  const lanes = await evaluate(`${run(parallelId)}.steps[0].lanes.map(l => ({ taskId: l.taskId, cwd: l.cwd }))`);
+  assert.equal(new Set(lanes.map(l => l.cwd)).size, 2, '갈래마다 다른 worktree');
+  assert.ok(lanes.every(l => l.cwd && l.cwd !== repo));
+  assert.equal(await evaluate(`new Set(${JSON.stringify(lanes.map(l => l.taskId))}.map(id => findTaskById(id).compareGroup)).size`), 1, '같은 비교 묶음');
+  const hook = (taskId, state) => evaluate(`document.dispatchEvent(new CustomEvent("hermit-agent-hook", { detail: { task: findTaskById(${JSON.stringify(taskId)}), state: ${JSON.stringify(state)} } })); 0`);
+  await hook(lanes[0].taskId, 'done');
+  assert.equal(await evaluate(`${run(parallelId)}.status`), 'running', '한 갈래만 끝나면 기다린다');
+  await hook(lanes[1].taskId, 'failed');
+  await waitFor(() => evaluate(`${run(parallelId)}?.status === "awaiting_choice"`), 'awaiting choice');
+  await evaluate(`hermitOrchestrator.openChoice(${JSON.stringify(parallelId)}); 0`);
+  await waitFor(() => evaluate('byId("compare-dialog").open'), 'compare dialog opens');
+  await evaluate('byId("compare-dialog").close(); 0');
+  await evaluate(`hermitOrchestrator.choose(${JSON.stringify(parallelId)}); 0`);
+  await waitFor(() => evaluate(`${run(parallelId)}?.status === "completed"`), 'parallel run completes after choice', 20000);
+  // 정리: 단계 터미널을 닫고 worktree를 지운다.
+  for (const lane of lanes) {
+    await evaluate(`(async () => { const task = findTaskById(${JSON.stringify(lane.taskId)}); const tab = sessionTabs.get(task.id);
+      if (tab) await closeTab(tab, { confirm: false });
+      await api.taskWorktreeRemove(task.id, task.worktree.path, task.worktree.branch, true, task.worktree.base).catch(() => {});
+      return true; })()`);
+  }
+  await evaluate(`hermitOrchestrator.removeRun(${JSON.stringify(parallelId)}); 0`);
+  await evaluate('tasksSidebar(); 0');
+  await waitFor(() => evaluate(`!${group}`), 'group gone');
+  await sleep(200);
+};

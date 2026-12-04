@@ -9,7 +9,7 @@ module.exports = async ({ evaluate, waitFor, assert, fixtures }) => {
     updateTaskStatus(task);
     return true;
   })()`);
-  const card = 'document.querySelector(".agent-board [data-agent-card=" + JSON.stringify(' + id + ') + "]")';
+  const card = 'document.querySelector(".agent-board [data-task-id=" + JSON.stringify(' + id + ') + "]")';
 
   await evaluate('(() => { openAgentsBoard(); return true; })()');
   try {
@@ -24,11 +24,12 @@ module.exports = async ({ evaluate, waitFor, assert, fixtures }) => {
     await setState('{ tuiState: "failed", workingSince: undefined }');
     assert.equal(await evaluate('taskState(runtime(' + task + '))'), 'failed');
     await waitFor(() => evaluate(card + '?.closest("[data-agent-lane]")?.dataset.agentLane === "failed"'), 'failed card');
-    const row = 'byId("task-list").querySelector("[data-task-row=" + JSON.stringify(' + id + ') + "]")';
-    assert.equal(await evaluate(row + '.querySelector(".state-glyph").dataset.state'), 'failed');
-    // 상태 글자 줄은 목록을 다시 그릴 때 생긴다(행 단위 갱신은 Task 05에서 바꾼다).
+    // 왼쪽 터미널 목록: 그 터미널 줄의 기호·글자가 실패이고, 실패는 맨 위(입력 대기가 없을 때)로 올라온다.
     await evaluate('(() => { tasksSidebar(); return true; })()');
-    assert.equal(await evaluate(row + '.querySelector(".task-tab-status")?.textContent ?? ""'), '실패');
+    const rowId = await evaluate('terminalItems().find(item => item.task?.id === ' + id + ')?.id');
+    const row = 'byId("terminal-rows").querySelector("[data-terminal-row=" + JSON.stringify(' + JSON.stringify(rowId) + ') + "]")';
+    assert.deepEqual(await evaluate('[' + row + '.dataset.state, ' + row + '.querySelector(".terminal-glyph").textContent, ' + row + '.querySelector(".terminal-status").textContent]'), ['failed', '✗', '실패']);
+    assert.equal(await evaluate('byId("terminal-rows").querySelector("[data-terminal-row]").dataset.terminalRow'), rowId, '실패가 목록 맨 위');
   } finally {
     await setState('{ tuiState: undefined, workingSince: undefined }');
     await evaluate(`(() => {

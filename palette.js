@@ -25,7 +25,6 @@ const reviewFolder = async () => projectDirectory(reviewCwd() ?? await api.home(
 function paletteCommands() {
   const commands = [
     ['새로 만들기', '새 터미널 탭', 'Ctrl+T', 'powershell terminal shell 터미널 탭 셸', () => newShellTab()],
-    ['새로 만들기', '새 작업 세션…', 'Ctrl+N', 'task agent session codex claude agy worktree 작업 세션 에이전트', () => newTask()],
     ['새로 만들기', '터미널 열기 (도구·위치 선택)…', '', 'terminal launch codex claude agy 터미널 열기', () => openLaunchDialog()],
     ['새로 만들기', '스크래치 터미널에 새 셸', 'Ctrl+Shift+`', 'powershell terminal floating scratch 터미널 플로팅 스크래치', () => newDockTerminal()],
     ['새로 만들기', '새 Markdown 노트', '', 'markdown note 노트 메모', () => newNote()],
@@ -45,9 +44,12 @@ function paletteCommands() {
     ['패널', '다른 탭 닫기', '', 'close others tab 다른 탭 닫기', () => { const area = workAreaFor(); return closeWorkAreaItems(orderedAreaTabs(area).filter(item => item !== area.current)); }],
     ['패널', '이 패널의 탭 모두 닫기', '', 'close all tabs 모두 닫기', () => closeWorkAreaItems(orderedAreaTabs(workAreaFor()))],
     ['패널', '닫은 탭 다시 열기', 'Ctrl+Shift+T', 'reopen closed tab undo 닫은 탭 다시 열기', () => window.reopenLastClosedTab?.()],
-    ['패널', '이 패널 최대화/복원', '', 'maximize panel zoom 최대화', () => toggleMaximizedPanel(workAreaFor().panel)],
-    ['보기', '프로젝트 사이드바 표시/숨기기', 'Ctrl+B', 'sidebar project toggle 사이드바', () => toggleSidebar('workspaces-panel')],
-    ['보기', '작업 검토 패널 표시/숨기기', 'Ctrl+L', 'review panel toggle 검토', () => toggleSidebar('results-panel')],
+    ['패널', '집중 모드: 이 패널 최대화/복원', '', 'maximize panel zoom focus 최대화 집중', () => toggleMaximizedPanel(workAreaFor().panel)],
+    ['패널', '배치: 2열', '', 'layout preset columns 배치 프리셋 2열', () => applyLayoutPreset('columns')],
+    ['패널', '배치: 2×2', '', 'layout preset grid 배치 프리셋 2x2 격자', () => applyLayoutPreset('grid')],
+    ['패널', '배치: 왼쪽 큰 1 + 오른쪽 2', '', 'layout preset main side 배치 프리셋 왼쪽 큰', () => applyLayoutPreset('main-side')],
+    ['보기', '왼쪽 패널 표시/숨기기', 'Alt+1', 'sidebar left panel toggle 사이드바 왼쪽', () => toggleSidebar('workspaces-panel')],
+    ['보기', '오른쪽 패널 표시/숨기기', 'Alt+2', 'review right panel toggle 검토 오른쪽', () => toggleSidebar('results-panel')],
     ['보기', '스크래치 터미널 열기/닫기', 'Ctrl+`', 'terminal floating scratch toggle 터미널 플로팅 스크래치', () => toggleTerminalPanel().catch(report)],
     ['보기', '스크래치 터미널을 탭으로 옮기기', '', 'terminal maximize tab dock 탭 도킹', click('expand-terminal')],
     ['에이전트', '다음 입력 대기 작업으로', 'Ctrl+Shift+Y', 'waiting input 입력 대기', focusWaitingTask],
@@ -58,7 +60,8 @@ function paletteCommands() {
     ['에이전트', '턴 기록 · 이 턴 되돌리기…', '', 'checkpoint turn revert undo 턴 기록 되돌리기', () => window.hermitAgentTurns?.showTurnHistory()],
     ['에이전트', '끝나면 보내기 (후속 요청 대기열)…', '', 'queue followup 대기열 끝나면 보내기', () => window.hermitAgentTurns?.showQueueDialog()],
     ['에이전트', '다른 에이전트에게 검토 맡기기…', '', 'review cross agent 검토 리뷰', () => window.hermitAgentTurns?.showCrossReviewDialog()],
-    ['에이전트', '다단계 오케스트레이션 파이프라인…', '', 'pipeline orchestrate multi agent workflow 파이프라인 오케스트레이션', () => window.hermitOrchestrator?.showPipelineDialog()],
+    ['에이전트', '다단계 오케스트레이션 파이프라인…', '', 'pipeline orchestrate multi agent workflow 파이프라인 오케스트레이션', () => window.openOrchestration?.({ compose: true })],
+    ['에이전트', '오케스트레이션 열기', '', 'orchestration pipeline runs 오케스트레이션 파이프라인 실행 목록', () => window.openOrchestration?.()],
     ['에이전트', '작업으로 이동…', 'Ctrl+K', 'task switch 작업 이동', () => openPalette('tasks')],
     ['에이전트', '현재 작업 세션 다시 열기', '', 'restart reopen agent session 다시 열기 재시작', () => actionTask() && reopenTaskSession(actionTask())],
     ['검토', '요청별 변경·검증 이력', '', 'history diff 검증 이력', () => showRequestHistory(actionTask())],
@@ -69,17 +72,13 @@ function paletteCommands() {
     ['검토', 'Git: 브랜치 전환·만들기', 'Ctrl+Shift+B', 'git branch checkout switch 브랜치', () => window.hermitGitStatusbar?.openBranchMenu()],
     ['검토', 'Git: 동기화 (원격 확인·가져오기·푸시)', '', 'git fetch pull push sync 동기화 원격 확인 가져오기 푸시', () => window.hermitGitStatusbar?.openSyncMenu()],
     ['검토', '터미널 명령 결과 보기', '', 'results command output 결과 복사', () => openReview('results')],
-    ['검토', '플래너 열기', '', 'planner 플래너 메모', () => showPlanner()],
+    ['검토', '작업 메모 열기', '', 'planner memo 플래너 작업 메모 노트', () => showPlanner()],
     ['검토', 'GitHub Pull Request 보기', '', 'github pr pull request', () => openReview('github')],
     ['검토', '세션 현황 보기', '', 'agents sessions status 에이전트 세션 현황', () => openAgentsBoard()],
     ['도구', 'Git worktree…', '', 'git worktree branch 브랜치', async () => showWorktrees(reviewCwd() ?? await api.home())],
     ['도구', '실행 프로필…', '', 'run profile script 실행', async () => showRunProfiles(await reviewFolder())],
     ['도구', 'worktree 환경 설정…', '', 'worktree include junction node_modules postCreate 환경 정션 복사', async () => showWorktreeSetup(actionTask()?.worktree?.root ?? reviewCwd() ?? await api.home())],
     ['도구', '병합된 worktree 일괄 정리…', '', 'worktree cleanup prune merged 일괄 정리', () => window.cleanupMergedWorktrees?.()],
-    ['도구', '예약·반복 작업 관리…', '', 'schedule cron timer recurring 예약 반복 작업', () => window.showSchedulerDialog?.()],
-    ['도구', '명령어·출력 검색…', 'Ctrl+Shift+K', 'knowledge search history command output 명령 출력 검색', () => showKnowledgeSearch()],
-    ['도구', '비용 리포트…', '', 'cost usage observability 비용 토큰 사용량', () => showObservability()],
-    ['도구', '실행 중인 localhost 포트 보기…', '', 'localhost ports preview server 포트 미리보기 서버', () => showObservability('ports')],
     ['도구', '현재 터미널 배치 저장', '', 'layout save 배치 저장', saveWorkspaceLayout],
     ['도구', '저장된 터미널 배치 열기…', '', 'layout restore 배치', showWorkspaceLayouts],
     ['설정', '설정…', 'Ctrl+,', 'settings preferences 설정', () => openAppSettings()],
@@ -119,7 +118,7 @@ function rememberPaletteCommand(command) {
 // 제목·유형·프로젝트·브랜치·경로로 찾고, 둘째 줄에 위치(패널·스크래치)와 경로를 보인다.
 function openTabKind(tab) {
   if (tab.task) return '작업';
-  if (tab.panes) return tab.activePane && ['codex', 'claude', 'agy'].includes(tab.activePane.launcher) ? '에이전트 CLI' : '터미널';
+  if (tab.panes) return tab.activePane && hermitAgents.isAgent(tab.activePane.launcher) ? '에이전트 CLI' : '터미널';
   if (tab.agentsBoard) return '보드';
   return { note: '노트', files: '파일', web: '미리보기' }[tab.icon] ?? '탭';
 }
