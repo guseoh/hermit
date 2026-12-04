@@ -360,9 +360,6 @@ body:not(.collapsed-results-panel) #show-changes, body:not(.collapsed-workspaces
 .pane-tab-actions button:not(.icon-button) { min-height: 24px; height: 24px; padding: 0 8px; font-size: var(--text-2xs); }
 .workspace-panel:not([data-focused=true]) .pane-bar-actions { opacity: .55; }
 .workspace-panel:not([data-focused=true]) .pane-bar-actions:hover, .workspace-panel:not([data-focused=true]) .pane-bar-actions:focus-within { opacity: 1; }
-@container (max-width: 360px) {
-  .pane-bar-actions > .icon-button:not(:last-child) { display: none; }
-}
 
 /* Tabs */
 .work-tab, .scratch-tab { width: 280px; flex: 0 1 auto; }
@@ -838,7 +835,6 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 .pipeline-form { display: grid; gap: 8px; }
 .pipeline-step-editors { display: grid; gap: 4px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); }
 .pane-screen { flex: 1; min-height: 0; min-width: 0; padding: 8px 6px 4px 10px; overflow: hidden; }
-.copy-terminal-screen[data-copied=true] { color: var(--success); }
 /* Empty terminal launcher */
 #empty-terminal { display: grid; place-items: center; height: 100%; overflow: auto; padding: 16px; }
 .terminal-start { display: grid; gap: 4px; width: min(360px, calc(100% - 24px)); }
@@ -1344,20 +1340,19 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 /* ── 10. Menus and overlays ───────────────────────────────────────────────── */
 [popover] { color: var(--foreground); }
 /* Shared menu surface: popover color, floating shadow, 4px inset, rows with 6px radius */
-#new-tab-menu, #panel-menu, .status-menu, .record-menu, .terminal-copy-menu {
+#new-tab-menu, #panel-menu, .status-menu, .record-menu {
   margin: 0; padding: 4px; background: var(--popover); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-floating);
 }
 #new-tab-menu { position: fixed; inset: auto; width: min(320px, calc(100vw - 8px)); padding: 6px; }
 #new-tab-search { width: 100%; min-height: 32px; padding: 0 8px !important; background: transparent !important; border: 0 !important; box-shadow: none !important; font-size: var(--text-sm); }
 .tab-menu-group { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 4px; }
-.tab-menu-group button, #panel-menu button, .status-menu button:not(.resource-header button), .record-menu button, .terminal-copy-menu button {
+.tab-menu-group button, #panel-menu button, .status-menu button:not(.resource-header button), .record-menu button {
   display: flex; justify-content: flex-start; gap: 8px; width: 100%; min-height: 32px; padding: 0 8px;
   border: 0; box-shadow: none; background: transparent; border-radius: var(--radius-sm);
   color: var(--foreground); font-size: var(--text-sm); font-weight: 400; text-align: left;
 }
 .tab-menu-group button:hover:not(:disabled), .tab-menu-group button:focus-visible,
-#panel-menu button:hover:not(:disabled), .status-menu button:hover:not(:disabled), .record-menu button:hover:not(:disabled), .record-menu button:focus-visible,
-.terminal-copy-menu button:hover:not(:disabled) {
+#panel-menu button:hover:not(:disabled), .status-menu button:hover:not(:disabled), .record-menu button:hover:not(:disabled), .record-menu button:focus-visible {
   background: var(--accent); box-shadow: none;
 }
 .tab-menu-group button > span:first-child, .terminal-start button > span:first-child { display: inline-grid; place-items: center; flex: 0 0 18px; color: var(--muted-foreground); }
@@ -1410,7 +1405,6 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 .palette-item[aria-selected=true] { background: var(--accent); }
 .palette-empty { margin: 12px; color: var(--muted-foreground); font-size: var(--text-xs); }
 
-.terminal-copy-menu { inset: auto; width: min(240px, calc(100vw - 12px)); }
 .record-menu { width: min(260px, calc(100vw - 12px)); }
 .record-menu strong { display: block; padding: 4px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--text-2xs) var(--mono); color: var(--muted-foreground); }
 .record-menu button { min-height: 30px; font-size: var(--text-xs); }
@@ -1799,3 +1793,19 @@ textarea.settings-hub-text { font-family: var(--mono); resize: vertical; }
 .terminal-pane[data-scrollbar=thin] .xterm .xterm-scrollable-element > .scrollbar.vertical { transition: width var(--t-fast); }
 .terminal-pane[data-scrollbar=thin] .xterm .xterm-scrollable-element > .scrollbar.vertical:is(:hover, .active),
 .terminal-pane[data-scrollbar=thin] .xterm .xterm-scrollable-element > .scrollbar.vertical:is(:hover, .active) > .slider { width: 10px !important; }
+
+/* 탭 줄은 + 와 ⋯ 하나(설계 §3.3): 작업 영역에서는 터미널의 ⋯을 숨기고 패널 메뉴가 터미널 동작까지 맡는다. 스크래치 탭 줄에서는 보인다. */
+.pane-tab-actions .pane-terminal-menu { display: none; }
+
+/* 스크래치 창(설계 §3.4): 떠 있는 창은 모서리로 크기를 바꾸고 머리줄로 옮긴다. 아래쪽 패널 모드는 작업 영역 아래에 붙는다. */
+#floating-terminal[data-mode=float] { resize: both; }
+#floating-terminal[data-mode=float] #terminal-drawer > header { cursor: grab; }
+#floating-terminal[data-mode=float] #terminal-drawer > header:active { cursor: grabbing; }
+#floating-terminal[data-mode=bottom] {
+  position: relative; inset: auto; z-index: auto; flex: 0 0 auto; width: auto; min-width: 0; min-height: 140px;
+  border: 0; border-top: 1px solid var(--border-strong); border-radius: 0; box-shadow: none;
+}
+#floating-terminal[data-mode=bottom][data-focused=true] { border-top-color: var(--ring); }
+.scratch-resize { position: absolute; z-index: 2; top: -3px; left: 0; right: 0; height: 6px; cursor: row-resize; }
+.scratch-resize[hidden] { display: none; }
+.scratch-resize:hover, .scratch-resize:focus-visible { background: color-mix(in srgb, var(--ring) 45%, transparent); outline: none; }

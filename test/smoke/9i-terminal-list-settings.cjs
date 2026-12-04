@@ -5,8 +5,11 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
   const control = label => `[...${pane}.querySelectorAll("input[role=switch]")].find(n => n.getAttribute("aria-label") === ${JSON.stringify(label)})`;
   const flip = label => evaluate(`(() => { const n = ${control(label)}; n.click(); return n.checked; })()`);
   const rows = 'byId("terminal-rows").querySelectorAll("[data-terminal-row]")';
-  const shellIdle = `terminalItems().filter(i => i.agent === "shell" && i.state === "idle").length`;
+  // 보이는 줄 가운데 유휴 셸(앞선 시나리오가 프로젝트 거르기를 남겨 두어도 맞게).
+  const shellIdle = `(() => { const byId2 = new Map(terminalItems().map(i => [i.id, i])); return [...byId("terminal-rows").querySelectorAll("[data-terminal-row]")].filter(r => { const i = byId2.get(r.dataset.terminalRow); return i && i.agent === "shell" && i.state === "idle"; }).length; })()`;
   try {
+    // 앞선 시나리오가 기록 보기·프로젝트 거르기를 남겨 두었어도 터미널 목록에서 시작한다.
+    await evaluate('terminalView = "terminals"; projectFilter = ""; byId("project-search").value = ""; tasksSidebar(); 0');
     await evaluate('openAppSettings(); hermitSettingsHub.selectTab("workspace"); 0');
     await waitFor(() => evaluate('!!' + control('유휴 셸 숨기기')), 'terminal list card');
     await shot('9i-terminal-list-settings');

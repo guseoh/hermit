@@ -336,33 +336,8 @@ function terminalItems() {
   if (!model) return [];
   const items = [];
   for (const pane of panes.values()) {
-    const tab = pane.tab;
-    if (!tab) continue;
-    const task = tab.task ?? null;
-    const state = task ? runtime(task) : null;
-    const run = pane.runId ? liveRuns.get(pane.runId) : null;
-    const cwd = pane.promptDirectory || pane.cwd || task?.cwd || '';
-    const head = gitHeadFor(cwd);
-    const projectFolder = task ? taskProjectFolder(task) : folderProject(cwd, head);
-    const raw = {
-      id: pane.id, pane, tab, task, cwd,
-      agent: paneAgent(pane),
-      tui: task ? state.tuiState : pane.hookState,
-      runStatus: run?.status,
-      unseen: task ? !!state.unreadDone : !!run?.unseen,
-      exited: !!pane.exited, exitCode: pane.exitCode,
-      commandRunning: pane.commandRunning ?? null,
-      lastResult: pane.lastResult ?? null,
-      turnStartedAt: run?.turnStartedAt ?? null,
-      startedAt: run?.startedAt ?? null,
-      lastActivityAt: Math.max(run?.lastEventAt ?? 0, pane.lastResult?.at ?? 0, task?.activeAt ?? 0) || null,
-      project: projectNameOf(projectFolder), projectFolder,
-      branch: task?.worktree?.branch ?? head?.branch ?? '',
-      location: terminalLocation(tab),
-      name: task?.name ?? tab.name ?? ''
-    };
-    const view = model.classify(raw);
-    items.push({ ...raw, ...view, signalAt: run?.lastEventAt ?? pane.commandRunning?.at ?? pane.lastResult?.at ?? 0 });
+    const item = paneItem(pane);
+    if (item) items.push(item);
   }
   for (const [taskId, tab] of sessionTabs) {
     if (tab.activePane || tab.panes?.length || !tab.workArea) continue;
@@ -377,6 +352,38 @@ function terminalItems() {
     });
   }
   return model.distinguish(items);
+}
+
+// 터미널 하나를 모델 값으로(왼쪽 목록·탭 기호·세션 현황이 같은 상태를 읽는다).
+function paneItem(pane) {
+  const model = window.hermitTerminalModel;
+  const tab = pane?.tab;
+  if (!model || !tab) return null;
+  const task = tab.task ?? null;
+  const state = task ? runtime(task) : null;
+  const run = pane.runId ? liveRuns.get(pane.runId) : null;
+  const cwd = pane.promptDirectory || pane.cwd || task?.cwd || '';
+  const head = gitHeadFor(cwd);
+  const projectFolder = task ? taskProjectFolder(task) : folderProject(cwd, head);
+  const raw = {
+    id: pane.id, pane, tab, task, cwd,
+    agent: paneAgent(pane),
+    tui: task ? state.tuiState : pane.hookState,
+    runStatus: run?.status,
+    unseen: task ? !!state.unreadDone : !!run?.unseen,
+    exited: !!pane.exited, exitCode: pane.exitCode,
+    commandRunning: pane.commandRunning ?? null,
+    lastResult: pane.lastResult ?? null,
+    turnStartedAt: run?.turnStartedAt ?? null,
+    startedAt: run?.startedAt ?? null,
+    lastActivityAt: Math.max(run?.lastEventAt ?? 0, pane.lastResult?.at ?? 0, task?.activeAt ?? 0) || null,
+    project: projectNameOf(projectFolder), projectFolder,
+    branch: task?.worktree?.branch ?? head?.branch ?? '',
+    location: terminalLocation(tab),
+    name: task?.name ?? tab.name ?? ''
+  };
+  const view = model.classify(raw);
+  return { ...raw, ...view, signalAt: run?.lastEventAt ?? pane.commandRunning?.at ?? pane.lastResult?.at ?? 0 };
 }
 
 // 목록에서 고르기: 그 터미널의 패널·탭을 앞으로, 터미널에 포커스. 확인하지 않은 완료·실패는 본 것으로.
@@ -563,6 +570,7 @@ function renderHistory() {
 
 function tasksSidebar() {
   scheduleTrayState();
+  refreshTabGlyphs();
   const history = terminalView === 'history';
   byId('terminal-view').hidden = history;
   byId('history-panel').hidden = !history;

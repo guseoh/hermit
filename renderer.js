@@ -982,29 +982,13 @@ async function openPane(tab, cwd, launcher, executable, session) {
   actions.className = 'pane-actions';
   const context = button('', () => showTerminalCopyMenu(pane, context));
   context.className = 'icon-button';
-  context.title = '터미널 동작 (복사·검색·지우기)';
+  context.title = '터미널 메뉴 (복사·지우기·결과)';
   context.setAttribute('aria-label', context.title);
   context.setAttribute('aria-haspopup', 'menu');
   setPanelIcon(context, 'more');
-  const copy = button('', async () => {
-    const text = pane.terminal.getSelection() || readTerminalRows(pane.terminal.buffer.active, pane.terminal.buffer.active.viewportY, pane.terminal.rows);
-    if (!text.trim()) { terminalMessage(pane, '복사할 터미널 출력이 없습니다.'); return; }
-    await api.copy(text);
-    terminalMessage(pane, '터미널 출력을 복사했습니다.');
-    copy.dataset.copied = 'true';
-    setPanelIcon(copy, 'check');
-    clearTimeout(copyTimer);
-    copyTimer = setTimeout(() => {
-      delete copy.dataset.copied;
-      setPanelIcon(copy, 'copy');
-    }, 1500);
-  });
-  let copyTimer;
-  copy.className = 'icon-button copy-terminal-screen';
-  copy.title = '선택 영역 또는 현재 화면 복사';
-  copy.setAttribute('aria-label', copy.title);
-  setPanelIcon(copy, 'copy');
-  actions.append(badge, copy, context);
+  // 작업 영역에서는 ⋯을 숨기고 탭 줄의 ⋯(패널 메뉴)가 터미널 동작까지 맡는다. 스크래치에서만 보인다.
+  context.classList.add('pane-terminal-menu');
+  actions.append(badge, context);
   const host = document.createElement('div');
   host.className = 'pane-screen';
   section.append(host);

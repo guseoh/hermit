@@ -166,7 +166,7 @@ async function run() {
   // 탭 우클릭 메뉴(모든 탭 공통)와 가운데 클릭 닫기.
   await evaluate('(()=>{const tab=workAreaFor().current; showTabMenu(tab, 200, 120); return true;})()');
   assert.deepEqual(await evaluate('[...document.querySelector(".context-menu").querySelectorAll("button")].map(node=>node.textContent)'),
-    ['이름 변경', '같은 폴더에서 새 터미널', '오른쪽으로 분할해 옮기기', '아래로 분할해 옮기기', '닫기', '다른 탭 닫기', '왼쪽 탭 닫기', '오른쪽 탭 닫기', '모두 닫기', '폴더 경로 복사', '탐색기에서 열기']);
+    ['이름 변경', '같은 폴더에서 새 터미널', '오른쪽으로 분할해 옮기기', '아래로 분할해 옮기기', '스크래치로 내리기', '닫기', '다른 탭 닫기', '왼쪽 탭 닫기', '오른쪽 탭 닫기', '모두 닫기', '폴더 경로 복사', '탐색기에서 열기']);
   await evaluate('document.querySelector(".context-menu").hidePopover(); 0');
   await evaluate('(()=>{const row=[...document.querySelectorAll(".work-tab")].find(node=>node.workspaceTab===workAreaFor().current); row.querySelector(".work-tab-select").dispatchEvent(new MouseEvent("auxclick",{button:1,bubbles:true})); return true;})()');
   await waitFor(() => evaluate('document.querySelectorAll("#panel-tree .workspace-panel").length === 2'), 'middle click closes the tab and its empty panel');
