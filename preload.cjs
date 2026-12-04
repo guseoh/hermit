@@ -14,7 +14,6 @@ contextBridge.exposeInMainWorld('workbench', {
   agyHooksStatus: () => ipcRenderer.invoke('agy-hooks-status'),
   agyHooksInstall: () => ipcRenderer.invoke('agy-hooks-install'),
   agyHooksRemove: () => ipcRenderer.invoke('agy-hooks-remove'),
-  killPortProcess: (port, pid) => ipcRenderer.invoke('kill-port-process', port, pid),
   onCodexRateLimits: callback => ipcRenderer.on('codex-rate-limits', (_, params) => callback(params)),
   taskLegacySession: taskId => ipcRenderer.invoke('task-legacy-session', taskId),
   handoffContext: options => ipcRenderer.invoke('handoff-context', options),
@@ -129,16 +128,9 @@ contextBridge.exposeInMainWorld('workbench', {
   agentHubWrite: (cwd, filePath, content) => ipcRenderer.invoke('agent-hub-write', cwd, filePath, content),
   agentHubMcp: cwd => ipcRenderer.invoke('agent-hub-mcp', cwd),
   // ── Stage C 트랙 1 끝 ──
-  // ── Stage C 트랙 2(worktree·지식 검색) ── 이 아래에만 더한다.
+  // ── Stage C 트랙 2(worktree) ──
   worktreeSetupPreview: cwd => ipcRenderer.invoke('worktree-setup-preview', cwd),
   worktreeSetupApply: (cwd, directory, options) => ipcRenderer.invoke('worktree-setup-apply', cwd, directory, options),
-  knowledgeAppend: record => ipcRenderer.invoke('knowledge-append', record),
-  knowledgeSearch: options => ipcRenderer.invoke('knowledge-search', options),
-  knowledgeStats: () => ipcRenderer.invoke('knowledge-stats'),
-  knowledgeClear: () => ipcRenderer.invoke('knowledge-clear'),
-  observabilityRecordUsage: entry => ipcRenderer.invoke('observability-usage-record', entry),
-  observabilityUsageReport: options => ipcRenderer.invoke('observability-usage-report', options),
-  observabilityPorts: () => ipcRenderer.invoke('observability-ports'),
   // ── Stage C 트랙 2 끝 ──
   compareMergeFiles: (targetCwd, selections) => ipcRenderer.invoke('compare-merge-files', targetCwd, selections),
   themeGet: () => ipcRenderer.invoke('theme-get'),
@@ -149,14 +141,5 @@ contextBridge.exposeInMainWorld('workbench', {
     return () => ipcRenderer.off('theme-changed', listener);
   },
   previewCapture: rect => ipcRenderer.invoke('preview-capture', rect),
-  schedulerList: () => ipcRenderer.invoke('scheduler-list'),
-  schedulerSave: job => ipcRenderer.invoke('scheduler-save', job),
-  schedulerDelete: id => ipcRenderer.invoke('scheduler-delete', id),
-  schedulerRun: id => ipcRenderer.invoke('scheduler-run', id),
-  onScheduleRan: callback => {
-    const listener = (_event, result) => callback(result);
-    ipcRenderer.on('schedule-ran', listener);
-    return () => ipcRenderer.off('schedule-ran', listener);
-  },
   stageCReady: true
 });

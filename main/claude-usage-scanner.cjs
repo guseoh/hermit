@@ -2,11 +2,11 @@
 // 채팅을 없앤 뒤로 Claude는 터미널(TUI)에서만 돌아서, 사용량은 이 기록 파일이 유일한 출처다.
 //  - 최근 30일 안에 바뀐 파일만 읽는다. 파일마다 { size, offset, entries }를 기억해 다음에는 늘어난 끝부분만 읽는다.
 //  - 같은 응답이 블록마다 여러 줄로 기록되므로 message.id(없으면 requestId·uuid)로 한 번만 센다.
-//  - 비용은 main/observability.cjs의 estimateCost(모델별 단가)로 어림한다(실제 청구액과 다를 수 있다).
+//  - 비용은 main/pricing.cjs의 estimateCost(모델별 단가)로 어림한다(실제 청구액과 다를 수 있다).
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { estimateCost } = require('./observability.cjs');
+const { estimateCost } = require('./pricing.cjs');
 
 const dayMs = 86400000;
 
@@ -129,23 +129,7 @@ function createClaudeUsageScanner({ directory = projectsDirectory(), maxAgeDays 
     return running;
   }
 
-  // 관측성 원장 형식의 기록(같은 응답은 한 번만). 마지막 scan() 결과 기준.
-  function records() {
-    const seen = new Set();
-    const list = [];
-    for (const { entries } of files.values()) {
-      for (const entry of entries) {
-        if (entry.id) {
-          if (seen.has(entry.id)) continue;
-          seen.add(entry.id);
-        }
-        list.push({ ...entry, id: entry.id ? 'claude-cli:' + entry.id : '', provider: 'claude' });
-      }
-    }
-    return list;
-  }
-
-  return { scan, records, files };
+  return { scan, files };
 }
 
 module.exports = { createClaudeUsageScanner, usageFromLine, summarize, projectsDirectory };

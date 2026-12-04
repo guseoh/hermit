@@ -2,7 +2,6 @@
 // (Codex·Claude Code·Antigravity) 또는 셸을 실행한다. 채팅 UI는 없고, 모든 에이전트는 터미널(TUI)에서 쓴다.
 // 대화를 이어 갈 수 있게 Claude는 작업마다 세션 ID(task.sessionId)를, Codex는 thread ID(task.threadId)를 기억한다.
 const taskKey = 'agent-workbench-tasks-v1';
-const taskWorktreeKey = 'agent-task-worktree';
 let tasks;
 try { tasks = JSON.parse(localStorage.getItem(taskKey) ?? '[]'); } catch { tasks = []; }
 if (!Array.isArray(tasks)) tasks = [];
@@ -48,8 +47,6 @@ function rememberTaskFocus(task) {
   priorTaskId = latestTaskId;
   latestTaskId = task.id;
 }
-let chosenFolder;
-let pendingArea;
 let chosenPatch;
 // 변경 목록: 마지막으로 가운데 diff 탭으로 연 파일(목록의 선택 표시), 접은 묶음.
 let openedChange;
@@ -78,6 +75,8 @@ function runtime(task) {
 function agentName(task) {
   return { claude: 'Claude Code', agy: 'Antigravity', shell: '셸', codex: 'Codex' }[task?.provider] ?? 'Codex';
 }
+// 폴더 경로의 마지막 이름(프로젝트 이름으로 쓴다).
+function projectNameOf(folder) { return folder.split(/[\\/]/).filter(Boolean).at(-1) ?? folder; }
 function agentShortName(provider) {
   return { claude: 'Claude', agy: 'Antigravity', shell: '셸' }[provider] ?? 'Codex';
 }
@@ -328,7 +327,6 @@ function tasksSidebar() {
     if (!projects.has(key)) projects.set(key, { folder, entries: [], runs: [] });
     projects.get(key).runs.push(run);
   }
-  const projectNameOf = folder => folder.split(/[\\/]/).filter(Boolean).at(-1) ?? folder;
 
   // 확인 필요: 입력 대기 → 실패 → 확인하지 않은 완료, 같은 묶음은 최근 신호 순. 최대 5행.
   const rank = { waiting: 0, failed: 1, done: 2 };
@@ -403,7 +401,7 @@ function tasksSidebar() {
     shell.className = 'icon-button';
     setPanelIcon(shell, 'terminal');
     shell.title = shell.ariaLabel = '이 폴더에서 터미널 열기';
-    const add = button('', () => newTask(undefined, folder).catch(report));
+    const add = button('', () => openLaunchDialog(workAreaFor(), folder));
     add.className = 'icon-button';
     setPanelIcon(add, 'plus');
     add.title = add.ariaLabel = '이 폴더에서 새 작업 세션 (Ctrl+N)';
@@ -604,7 +602,7 @@ function buildRunRow(run, project) {
 // 프로젝트 우클릭 메뉴: 목록에서 빼기는 여기로 옮겨 실수로 누르지 않게 했다.
 function showProjectMenu(key, folder, name, x, y) {
   showContextMenu([
-    ['새 작업 세션…', () => newTask(undefined, folder)],
+    ['새 worktree에서 터미널 열기…', () => openLaunchDialog(workAreaFor(), folder, { worktree: true })],
     ['터미널 열기', () => newShellTab(folder)],
     null,
     ['worktree 환경 설정…', () => showWorktreeSetup(folder)],
@@ -1004,7 +1002,7 @@ async function sendPullRequestFeedback(task) {
   } finally { state.prFeedbackSending = false; }
 }
 
-// ── 새 작업 세션(Ctrl+N) ───────────────────────────────────────────────
+// ── 작업 이름 ───────────────────────────────────────────────
 // 요청 첫 줄에서 작업 이름을 만든다. 마크다운 기호·명령 접두사를 걷어 내고 40자 안에서 단어 경계로 자른다.
 function taskNameFromPrompt(text) {
   const line = String(text ?? '').split('\n').map(item => item.trim()).find(Boolean) ?? '';
@@ -1023,37 +1021,34 @@ function uniqueTaskName(name) {
   return name + ' ' + index;
 }
 
-function updateTaskNamePreview() {
-  byId('task-name').placeholder = taskNameFromPrompt(byId('task-prompt').value) || '예: 로그인 오류 수정';
+// 새 worktree에서 터미널 열기(터미널 열기 화면의 선택). 고른 폴더의 저장소에 agent/<이름> 브랜치와 worktree를 만들고,
+// 그 정보를 붙인 터미널을 연다(작업 정보는 터미널에 붙는다. 닫을 때 worktree를 정리할 수 있다).
+async function openWorktreeTerminal({ folder, launcher, area = workAreaFor(), position = 'tab' }) {
+  const provider = ['codex', 'claude', 'agy'].includes(launcher) ? launcher : 'shell';
+  const id = crypto.randomUUID();
+  const name = uniqueTaskName(projectNameOf(folder) + ' · ' + (provider === 'shell' ? '셸' : agentShortName(provider)));
+  const created = await api.taskWorktreeCreate(folder, name, id);
+  const worktree = { root: created.root, path: created.path, branch: created.branch, base: created.base, head: created.head };
+  const entry = { id, name, provider, cwd: created.path, worktree };
+  // .worktreeinclude 복사·정션 공유(renderer/views/worktree-setup.mjs)
+  if (window.worktreeSetup) entry.setup = await window.worktreeSetup.prepare(created);
+  const task = { id, name, cwd: created.path, provider, createdAt: Date.now(), worktree,
+    ...(provider === 'claude' ? { sessionId: crypto.randomUUID() } : {}) };
+  setProjectRemoved(projectKey(worktree.root), false);
+  tasks.push(task);
+  persist();
+  let target = area && panelTree.contains(area.panel) ? area : workAreaFor();
+  if (position !== 'tab') {
+    const leaf = document.createElement('section');
+    placeWorkspacePanel(leaf, target.panel, position);
+    target = workArea(leaf);
+  }
+  await openTaskSession(task, { area: target });
+  tasksSidebar();
+  window.worktreeSetup?.afterCreate([entry]).catch(report);
+  return task;
 }
 
-async function newTask(provider, folder, area, prompt) {
-  const current = actionTask();
-  chosenFolder = folder ?? current?.worktree?.root ?? current?.cwd ?? currentPane()?.cwd ?? await api.home();
-  pendingArea = area;
-  byId('task-cwd').textContent = chosenFolder;
-  byId('task-prompt').value = typeof prompt === 'string' ? prompt.trim() : '';
-  byId('task-name').value = '';
-  updateTaskNamePreview();
-  byId('task-worktree').checked = localStorage.getItem(taskWorktreeKey) !== 'off';
-  byId('task-compare').checked = false;
-  byId('task-roles').hidden = true;
-  byId('task-compare-codex').checked = byId('task-compare-claude').checked = true;
-  byId('task-compare-agy').checked = false;
-  byId('task-codex-role').value = byId('task-claude-role').value = byId('task-agy-role').value = '';
-  byId('task-worktree').disabled = false;
-  byId('task-error').hidden = true;
-  byId('task-dialog').querySelector('form').elements['task-provider'].value = provider ?? localStorage.getItem('agent-last-provider') ?? current?.provider ?? 'claude';
-  byId('task-dialog').showModal();
-  byId('task-prompt').focus();
-}
-byId('task-prompt').oninput = () => { updateTaskNamePreview(); byId('task-error').hidden = true; };
-// Enter로 바로 시작, Shift+Enter는 줄바꿈. 한글 조합 중인 Enter는 무시한다.
-byId('task-prompt').addEventListener('keydown', event => {
-  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
-  event.preventDefault();
-  byId('task-dialog').querySelector('form').requestSubmit();
-});
 byId('add-workspace').onclick = async () => {
   try {
     const folder = await api.folder();
@@ -1068,104 +1063,6 @@ byId('add-workspace').onclick = async () => {
   } catch (error) { report(error); }
 };
 byId('project-search').oninput = () => { tasksSidebar(); renderSidebar(); };
-byId('choose-task-cwd').onclick = async () => {
-  const folder = await api.folder();
-  if (folder) { chosenFolder = folder; byId('task-cwd').textContent = folder; }
-};
-byId('cancel-task').onclick = () => byId('task-dialog').close();
-byId('task-compare').onchange = () => {
-  const compare = byId('task-compare').checked;
-  if (compare) byId('task-worktree').checked = true;
-  byId('task-roles').hidden = !compare;
-  byId('task-worktree').disabled = compare;
-};
-
-// 새 작업 만들기. 비교를 켜면 고른 에이전트마다 각자의 worktree로 작업을 하나씩 만들어 나란히 열고 같은 첫 요청을 보낸다.
-byId('task-dialog').querySelector('form').onsubmit = async event => {
-  event.preventDefault();
-  const form = event.currentTarget;
-  if (byId('submit-task').disabled) return;
-  const prompt = byId('task-prompt').value.trim() || null;
-  const typed = byId('task-name').value.trim();
-  const compare = byId('task-compare').checked;
-  const pickedCompare = ['codex', 'claude', 'agy'].filter(id => byId('task-compare-' + id)?.checked);
-  if (compare && pickedCompare.length < 2) {
-    byId('task-error').textContent = '비교할 에이전트를 2개 이상 고르세요.';
-    byId('task-error').hidden = false;
-    return;
-  }
-  const chosenProvider = form.elements['task-provider'].value;
-  const providers = compare ? pickedCompare : [chosenProvider];
-  const name = typed || uniqueTaskName(taskNameFromPrompt(prompt) || agentShortName(providers[0]) + ' 작업');
-  const useWorktree = compare || byId('task-worktree').checked;
-  if (!compare) {
-    localStorage.setItem(taskWorktreeKey, useWorktree ? 'on' : 'off');
-    localStorage.setItem('agent-last-provider', chosenProvider);
-  }
-  const compareGroup = compare ? crypto.randomUUID() : undefined;
-  const roles = compare ? Object.fromEntries(providers.map(provider => [provider, byId('task-' + provider + '-role')?.value.trim() ?? ''])) : {};
-  const planned = providers.map(provider => ({ id: crypto.randomUUID(), provider,
-    name: compare ? name + ' · ' + agentShortName(provider) : name, cwd: chosenFolder }));
-  if (useWorktree) {
-    const submit = byId('submit-task');
-    const label = submit.innerHTML;
-    submit.disabled = true;
-    submit.textContent = 'worktree 만드는 중…';
-    byId('task-error').hidden = true;
-    try {
-      for (const entry of planned) {
-        const created = await api.taskWorktreeCreate(chosenFolder, entry.name, entry.id, compare ? planned[0].worktree?.head : undefined);
-        entry.worktree = { root: created.root, path: created.path, branch: created.branch, base: created.base, head: created.head };
-        entry.cwd = created.path;
-        // .worktreeinclude 복사·정션 공유(renderer/views/worktree-setup.mjs)
-        if (window.worktreeSetup) entry.setup = await window.worktreeSetup.prepare(created);
-      }
-    } catch (error) {
-      for (const entry of planned.filter(item => item.worktree)) {
-        api.taskWorktreeRemove(entry.id, entry.worktree.path, entry.worktree.branch, false, entry.worktree.base).catch(() => {});
-      }
-      byId('task-error').textContent = ipcMessage(error) + (compare ? '\n비교는 Git 저장소에서만 할 수 있습니다.' : '\n체크를 끄면 선택한 폴더에서 바로 작업합니다.');
-      byId('task-error').hidden = false;
-      return;
-    } finally {
-      submit.disabled = false;
-      submit.innerHTML = label;
-    }
-    if (!byId('task-dialog').open) {
-      for (const entry of planned) api.taskWorktreeRemove(entry.id, entry.worktree.path, entry.worktree.branch, false, entry.worktree.base).catch(report);
-      return;
-    }
-  }
-  const created = planned.map(entry => ({ id: entry.id, name: entry.name, cwd: entry.cwd, provider: entry.provider, createdAt: Date.now(),
-    ...(entry.provider === 'claude' ? { sessionId: crypto.randomUUID() } : {}),
-    ...(entry.worktree ? { worktree: entry.worktree } : {}), ...(compareGroup ? { compareGroup, comparePrompt: prompt ?? '', compareRole: roles[entry.provider] } : {}) }));
-  for (const task of created) setProjectRemoved(projectKey(task.worktree?.root ?? task.cwd), false);
-  tasks.push(...created);
-  persist();
-  byId('task-dialog').close();
-  const area = pendingArea && panelTree.contains(pendingArea.panel) ? pendingArea : workAreaFor();
-  pendingArea = null;
-  // 비교 작업은 첫 작업 옆으로 나란히 분할해 연다.
-  let anchor = null;
-  for (const task of created) {
-    const request = [prompt, task.compareRole].filter(Boolean).join('\n\n');
-    try {
-      if (!anchor) {
-        const tab = await openTaskSession(task, { area, prompt: request });
-        anchor = tab?.workArea?.panel;
-      } else {
-        const leaf = document.createElement('section');
-        placeWorkspacePanel(leaf, anchor, 'right');
-        const tab = await openTaskSession(task, { area: workArea(leaf), prompt: request });
-        anchor = tab?.workArea?.panel ?? anchor;
-      }
-    } catch (error) { report(error); }
-  }
-  tasksSidebar();
-  // 결과 알림과 postCreate 명령 실행
-  if (useWorktree) window.worktreeSetup?.afterCreate(planned).catch(report);
-};
-
 // ── 결과 비교: 같은 요청을 받은 여러 에이전트 작업의 변경을 나란히 본다 ──────────
 const comparing = new Set();
 async function openCompare(task) {
@@ -1894,29 +1791,18 @@ function filterTabMenu() {
     const entries = [...group.querySelectorAll('button')];
     for (const entry of entries) {
       entry.hidden = !(entry.textContent + ' ' + (entry.dataset.search ?? '')).toLowerCase().includes(query);
-      entry.dataset.forced = '';
       if (!entry.hidden) matches++;
-    }
-    // 검색어가 다른 항목과 맞지 않으면, 그 글을 첫 요청으로 작업 세션을 시작할 수 있게 에이전트 항목은 남긴다.
-    if (group.id === 'agent-launch-menu' && query) {
-      for (const entry of entries) if (entry.hidden) { entry.hidden = false; entry.dataset.forced = 'true'; }
     }
     group.hidden = entries.every(entry => entry.hidden);
   }
-  const typed = tabSearch.value.trim();
-  const hint = byId('new-tab-prompt-hint');
-  hint.hidden = !typed;
-  hint.textContent = typed ? '에이전트를 고르면 “' + (typed.length > 40 ? typed.slice(0, 40) + '…' : typed) + '”를 첫 요청으로 새 작업 세션을 엽니다.' : '';
-  byId('new-tab-no-results').hidden = matches > 0 || !!typed;
+  byId('new-tab-no-results').hidden = matches > 0;
 }
 tabSearch.oninput = filterTabMenu;
 tabSearch.onkeydown = event => {
   if (event.isComposing || event.keyCode === 229) return;
   if (event.key !== 'Enter' && event.key !== 'ArrowDown') return;
   event.preventDefault();
-  // 검색어와 실제로 맞는 항목을 먼저, 없으면 첫 에이전트(검색어를 첫 요청으로)
-  const first = tabMenu.querySelector('.tab-menu-group:not([hidden]) button:not([hidden]):not([data-forced=true])') ??
-    tabMenu.querySelector('.tab-menu-group:not([hidden]) button:not([hidden])');
+  const first = tabMenu.querySelector('.tab-menu-group:not([hidden]) button:not([hidden])');
   if (event.key === 'Enter') first?.click();
   else first?.focus();
 };
@@ -1984,11 +1870,9 @@ async function openProfileTerminal(cwd, profileId, area, activate = true) {
   });
 }
 
-// 새 탭 메뉴의 에이전트: 검색창에 글이 있으면 그 글을 첫 요청으로 새 작업 세션을, 없으면 이 폴더에서 에이전트 CLI를 바로 연다.
+// 새 탭 메뉴의 에이전트: 이 폴더에서 에이전트 CLI를 바로 연다.
 async function launchAgentFromMenu(provider) {
   const area = menuArea();
-  const typed = tabSearch.value.trim();
-  if (typed) return newTask(provider, undefined, area, typed);
   const cwd = areaFolder(area) ?? actionTask()?.cwd ?? currentPane()?.cwd ?? await api.home();
   return openWorkspace(cwd, provider, undefined, localStorage.getItem('agent-exe-' + provider) || undefined, area);
 }
@@ -1996,7 +1880,6 @@ async function launchAgentFromMenu(provider) {
 function showPlanner() {
   openReview('planner');
   if (actionTask()) byId('planner-input').focus();
-  else return newTask();
 }
 // Orca's floating-terminal empty state: the quick actions that used to live in the corner popover.
 byId('floating-new-note').onclick = () => { closeScratchChooser(false); Promise.resolve().then(() => newNote()).catch(report); };
@@ -2078,7 +1961,7 @@ setInterval(() => {
     if (task && age) age.textContent = timeAgo(task.activeAt ?? task.createdAt);
   }
 }, 60000);
-byId('nav-new-task').onclick = byId('nav-new-task-plus').onclick = () => newTask().catch(report);
+byId('nav-new-terminal').onclick = () => openLaunchDialog();
 byId('nav-floating-terminal').onclick = () => toggleTerminalPanel().catch(report);
 byId('refresh-github').onclick = refreshGitHub;
 byId('github-state').onchange = byId('github-scope').onchange = refreshGitHub;
@@ -2546,8 +2429,8 @@ function renderWelcome(area, { refresh = false, checklist = false } = {}) {
   const actions = document.createElement('div');
   actions.className = 'welcome-actions';
   actions.append(
-    quickAction('sparkles', '새 작업 세션', 'Ctrl+N · worktree + 에이전트', () => newTask(undefined, undefined, area), true),
-    quickAction('terminal', '터미널 열기', 'Ctrl+T · 기본 셸', () => newShellTab(undefined, area)),
+    quickAction('terminal', '터미널 열기', '도구·위치·worktree 선택', () => openLaunchDialog(area), true),
+    quickAction('terminal', '셸 바로 열기', 'Ctrl+T · 기본 셸', () => newShellTab(undefined, area)),
     quickAction('folder-plus', '프로젝트 폴더 추가', '사이드바에 고정', () => byId('add-workspace').click())
   );
   for (const provider of ['claude', 'codex', 'agy']) {

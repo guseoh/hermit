@@ -61,22 +61,3 @@ test('폴더를 훑어 최근 파일만 읽고, 늘어난 끝부분만 다시 �
   assert.equal((await scanner.scan(now)).today.requests, 1, '파일이 줄면 처음부터 다시 읽는다');
   assert.deepEqual((await createClaudeUsageScanner({ directory: path.join(root, 'missing') }).scan(now)).today.requests, 0, '폴더가 없어도 실패하지 않는다');
 });
-
-test('비용 리포트: 원장 집계에 CLI 기록을 더하고, 같은 id는 한 번만 센다', async () => {
-  const { createUsageLedger } = require('../main/observability.cjs');
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-claude-report-'));
-  fs.mkdirSync(path.join(root, 'p'));
-  const usage = { input_tokens: 100, output_tokens: 50 };
-  fs.writeFileSync(path.join(root, 'p', 's.jsonl'), line('a', Date.now() - 60000, usage) + line('a', Date.now() - 60000, usage) + line('b', Date.now() - 30000, usage));
-  const scanner = createClaudeUsageScanner({ directory: root });
-  await scanner.scan();
-  const records = scanner.records();
-  assert.equal(records.length, 2);
-  assert.equal(records[0].provider, 'claude');
-  const ledger = createUsageLedger(null);
-  ledger.record({ id: 'codex:1', provider: 'codex', inputTokens: 10, outputTokens: 1, at: Date.now() });
-  const report = ledger.summarize({ days: 7 }, records);
-  assert.equal(report.totals.samples, 3);
-  assert.equal(report.byProvider.claude.samples, 2);
-  assert.equal(ledger.summarize({ days: 7 }).totals.samples, 1, '더한 기록은 원장에 남지 않는다');
-});

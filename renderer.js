@@ -738,7 +738,6 @@ function recordCommand(pane, encodedCommand, outcome = {}) {
   pane.records.push(record);
   decorateRecord(pane, record);
   if (pane.records.length > 50) disposeRecord(pane.records.shift());
-  window.knowledgeSearch?.indexCommand?.(pane, record);
   // N1: 셸 명령이 기준 시간(기본 30초) 이상 걸리고 창/탭을 보고 있지 않으면 알림을 보낸다(에이전트 TUI 제외).
   if (!isAgentLauncher(pane.launcher) && pane.agentState !== 'started' && Number.isFinite(record.duration)) {
     let pref = { enabled: true, thresholdSec: 30 };
@@ -1251,16 +1250,24 @@ byId('launcher-help').onclick = event => {
 
 let launchArea;
 let launchDirectory;
-function openLaunchDialog(area = workAreaFor()) {
+// 터미널 열기: 도구(셸·에이전트), 위치, 폴더, 그리고 새 worktree에서 열지 고른다. folder를 주면 그 폴더로 시작한다.
+function openLaunchDialog(area = workAreaFor(), folder, { worktree = false } = {}) {
   launchArea = area;
-  launchDirectory = area.current?.activePane?.cwd ?? area.current?.cwd ?? currentPane()?.cwd;
-  if (!launchDirectory) return api.home().then(home => { launchDirectory = home; openLaunchDialog(area); });
+  launchDirectory = folder ?? area.current?.activePane?.cwd ?? area.current?.cwd ?? currentPane()?.cwd;
+  if (!launchDirectory) return api.home().then(home => openLaunchDialog(area, home, { worktree }));
   byId('launch-cwd').textContent = launchDirectory;
   byId('launch-kind').value = 'shell';
   byId('launch-position').value = 'tab';
+  byId('launch-worktree').checked = worktree;
+  byId('launch-worktree-note').hidden = !worktree;
+  byId('launch-error').hidden = true;
   byId('launch-dialog').showModal();
   checkLauncher();
 }
+byId('launch-worktree').onchange = () => {
+  byId('launch-worktree-note').hidden = !byId('launch-worktree').checked;
+  byId('launch-error').hidden = true;
+};
 // 스크래치의 +: 새 탭 선택 화면을 연다. 바로 셸이 필요하면 Ctrl+Shift+`.
 byId('open-terminal').onclick = () => openScratchChooser();
 byId('browse-cwd').onclick = async () => {
@@ -1281,8 +1288,24 @@ byId('launch-dialog').querySelector('form').onsubmit = async event => {
   const position = byId('launch-position').value;
   if (['codex', 'claude', 'agy'].includes(launcher) && !launcherFile) return;
   const executable = launcherFile ?? undefined;
-  byId('launch-dialog').close();
   const area = launchArea && panelTree.contains(launchArea.panel) ? launchArea : workAreaFor();
+  if (byId('launch-worktree').checked) {
+    // worktree를 만드는 동안 화면을 열어 두고, 실패하면 이유를 보인다(Git 저장소가 아니면 만들 수 없다).
+    const submit = byId('launch-dialog').querySelector('button[type=submit]');
+    if (submit.disabled) return;
+    submit.disabled = true;
+    byId('launch-error').hidden = true;
+    try {
+      if (executable && ['codex', 'claude', 'agy'].includes(launcher)) localStorage.setItem('agent-exe-' + launcher, executable);
+      await openWorktreeTerminal({ folder: cwd, launcher, area, position });
+      byId('launch-dialog').close();
+    } catch (error) {
+      byId('launch-error').textContent = ipcMessage(error) + ' 체크를 끄면 선택한 폴더에서 바로 엽니다.';
+      byId('launch-error').hidden = false;
+    } finally { submit.disabled = false; }
+    return;
+  }
+  byId('launch-dialog').close();
   try {
     if (position === 'tab') await openWorkspace(cwd, launcher, undefined, executable, area);
     else {

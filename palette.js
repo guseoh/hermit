@@ -25,7 +25,6 @@ const reviewFolder = async () => projectDirectory(reviewCwd() ?? await api.home(
 function paletteCommands() {
   const commands = [
     ['새로 만들기', '새 터미널 탭', 'Ctrl+T', 'powershell terminal shell 터미널 탭 셸', () => newShellTab()],
-    ['새로 만들기', '새 작업 세션…', 'Ctrl+N', 'task agent session codex claude agy worktree 작업 세션 에이전트', () => newTask()],
     ['새로 만들기', '터미널 열기 (도구·위치 선택)…', '', 'terminal launch codex claude agy 터미널 열기', () => openLaunchDialog()],
     ['새로 만들기', '스크래치 터미널에 새 셸', 'Ctrl+Shift+`', 'powershell terminal floating scratch 터미널 플로팅 스크래치', () => newDockTerminal()],
     ['새로 만들기', '새 Markdown 노트', '', 'markdown note 노트 메모', () => newNote()],
@@ -76,10 +75,6 @@ function paletteCommands() {
     ['도구', '실행 프로필…', '', 'run profile script 실행', async () => showRunProfiles(await reviewFolder())],
     ['도구', 'worktree 환경 설정…', '', 'worktree include junction node_modules postCreate 환경 정션 복사', async () => showWorktreeSetup(actionTask()?.worktree?.root ?? reviewCwd() ?? await api.home())],
     ['도구', '병합된 worktree 일괄 정리…', '', 'worktree cleanup prune merged 일괄 정리', () => window.cleanupMergedWorktrees?.()],
-    ['도구', '예약·반복 작업 관리…', '', 'schedule cron timer recurring 예약 반복 작업', () => window.showSchedulerDialog?.()],
-    ['도구', '명령어·출력 검색…', 'Ctrl+Shift+K', 'knowledge search history command output 명령 출력 검색', () => showKnowledgeSearch()],
-    ['도구', '비용 리포트…', '', 'cost usage observability 비용 토큰 사용량', () => showObservability()],
-    ['도구', '실행 중인 localhost 포트 보기…', '', 'localhost ports preview server 포트 미리보기 서버', () => showObservability('ports')],
     ['도구', '현재 터미널 배치 저장', '', 'layout save 배치 저장', saveWorkspaceLayout],
     ['도구', '저장된 터미널 배치 열기…', '', 'layout restore 배치', showWorkspaceLayouts],
     ['설정', '설정…', 'Ctrl+,', 'settings preferences 설정', () => openAppSettings()],

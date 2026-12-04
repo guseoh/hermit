@@ -49,11 +49,8 @@
 <script type="module" src="renderer/views/settings-hub.mjs"></script>
 <script type="module" src="renderer/core/statusbar-config.mjs"></script>
 <script type="module" src="renderer/views/worktree-setup.mjs"></script>
-<script type="module" src="renderer/views/knowledge-search.mjs"></script>
-<script type="module" src="renderer/views/observability.mjs"></script>
 <script type="module" src="renderer/core/theme.mjs"></script>
 <script type="module" src="renderer/views/task-manager.mjs"></script>
-<script type="module" src="renderer/views/scheduler.mjs"></script>
 <script type="module" src="renderer/views/snippet-palette.mjs"></script>
 <script type="module" src="renderer/core/keymap.mjs"></script>
 <script defer src="keybindings.js"></script>
@@ -89,7 +86,7 @@
     <button type="button" id="menu-preview"><span class="preview-icon" aria-hidden="true"></span><span>웹 미리보기</span></button>
     <button type="button" id="menu-planner"><span aria-hidden="true" data-icon="list"></span><span>플래너 메모</span></button>
   </div>
-  <p id="new-tab-prompt-hint" hidden></p>
+
   <p id="new-tab-no-results" hidden>일치하는 동작이 없습니다.</p>
 </div>
 <aside id="workspaces-panel" aria-label="작업공간">
@@ -97,16 +94,13 @@
     <span aria-hidden="true" data-icon="search"></span><input id="project-search" type="search" placeholder="프로젝트·작업 필터" aria-label="프로젝트와 작업 필터">
   </div>
   <nav class="sidebar-nav" data-sidebar-content aria-label="바로가기">
-    <button type="button" id="nav-new-task"><span aria-hidden="true" data-icon="sparkles"></span><span>새 작업 세션</span><kbd>Ctrl+N</kbd></button>
     <button type="button" id="show-agents"><span aria-hidden="true" data-icon="agents"></span><span>세션 현황</span></button>
     <button type="button" id="nav-floating-terminal" aria-controls="floating-terminal" aria-expanded="false"><span aria-hidden="true" data-icon="terminal"></span><span>스크래치 터미널</span><kbd>Ctrl+`</kbd></button>
-    <button type="button" id="nav-knowledge-search"><span aria-hidden="true" data-icon="search"></span><span>명령어·출력 검색</span><kbd>Ctrl+Shift+K</kbd></button>
-    <button type="button" id="nav-observability"><span aria-hidden="true" data-icon="resource"></span><span>비용·포트 현황</span></button>
   </nav>
   <header class="sidebar-heading" data-sidebar-content>
     <strong>프로젝트</strong>
     <button id="add-workspace" class="icon-button" type="button" title="프로젝트 폴더 추가" aria-label="프로젝트 폴더 추가" data-icon="folder-plus"></button>
-    <button id="nav-new-task-plus" class="icon-button" type="button" title="새 작업 세션 (Ctrl+N)" aria-label="새 작업 세션" data-icon="plus"></button>
+    <button id="nav-new-terminal" class="icon-button" type="button" title="터미널 열기 (도구·위치·worktree)" aria-label="터미널 열기" data-icon="plus"></button>
   </header>
   <div id="task-list" data-sidebar-content></div>
   <footer class="sidebar-footer" data-sidebar-content>
@@ -334,6 +328,9 @@
       <span id="launch-cwd"></span>
       <button id="browse-cwd" type="button">폴더 선택</button>
     </div>
+    <label class="task-worktree"><input type="checkbox" id="launch-worktree"><span>새 브랜치와 worktree에서 열기</span></label>
+    <small class="task-worktree-note" id="launch-worktree-note" hidden>agent/&lt;이름&gt; 브랜치를 만들고 &lt;저장소&gt;.worktrees 폴더에서 엽니다. 터미널을 닫을 때 정리할 수 있습니다.</small>
+    <p id="launch-error" class="dialog-error" role="alert" hidden></p>
     <div class="actions"><button id="cancel-launch" type="button" class="ghost">취소</button><button type="submit" value="open" class="primary">열기</button></div>
   </form>
 </dialog>
@@ -343,55 +340,6 @@
     <span id="context-note"></span>
     <textarea id="context-text" spellcheck="false" rows="15"></textarea>
     <div class="actions"><button type="submit" class="ghost">닫기</button><button id="copy-context" type="button">미리보기 복사</button></div>
-  </form>
-</dialog>
-<dialog id="task-dialog">
-  <form aria-labelledby="task-dialog-title">
-    <h2 id="task-dialog-title">새 작업 세션</h2>
-    <label for="task-prompt" class="sr-only">첫 요청(선택)</label>
-    <textarea id="task-prompt" rows="3" maxlength="12000" placeholder="첫 요청(선택) · 적으면 에이전트가 준비되는 대로 터미널에 넣습니다. Enter로 시작, Shift+Enter 줄바꿈" autofocus></textarea>
-    <fieldset class="agent-choices">
-      <legend>에이전트</legend>
-      <label class="agent-choice">
-        <input type="radio" name="task-provider" value="codex" checked>
-        <span class="agent-avatar" data-provider="codex" data-icon="openai-logo" aria-hidden="true"></span>
-        <span>Codex</span>
-      </label>
-      <label class="agent-choice">
-        <input type="radio" name="task-provider" value="claude">
-        <span class="agent-avatar" data-provider="claude" data-icon="claude-logo" aria-hidden="true"></span>
-        <span>Claude Code</span>
-      </label>
-      <label class="agent-choice">
-        <input type="radio" name="task-provider" value="agy">
-        <span class="agent-avatar" data-provider="agy" data-icon="sparkles" aria-hidden="true"></span>
-        <span>Antigravity</span>
-      </label>
-      <label class="agent-choice">
-        <input type="radio" name="task-provider" value="shell">
-        <span class="agent-avatar" data-provider="shell" data-icon="terminal" aria-hidden="true"></span>
-        <span>셸만</span>
-      </label>
-    </fieldset>
-    <label for="task-name">작업 이름 <small class="task-name-hint">비워 두면 첫 요청에서 만듭니다</small></label>
-    <input id="task-name" maxlength="80" placeholder="예: 로그인 오류 수정">
-    <div class="launch-directory task-directory"><span id="task-cwd"></span><button type="button" id="choose-task-cwd">폴더 선택</button></div>
-    <label class="task-worktree"><input type="checkbox" id="task-worktree" checked><span>새 브랜치와 worktree에서 작업</span></label>
-    <label class="task-worktree"><input type="checkbox" id="task-compare"><span>여러 에이전트에 함께 맡겨 결과 비교하기 <small>(각자 worktree에서)</small></span></label>
-    <fieldset id="task-roles" hidden>
-      <legend>비교할 에이전트 및 추가 지시</legend>
-      <div class="compare-provider-picks" role="group" aria-label="비교 대상 에이전트">
-        <label><input type="checkbox" id="task-compare-codex" value="codex" checked><span>Codex</span></label>
-        <label><input type="checkbox" id="task-compare-claude" value="claude" checked><span>Claude Code</span></label>
-        <label><input type="checkbox" id="task-compare-agy" value="agy"><span>Antigravity</span></label>
-      </div>
-      <label for="task-codex-role">Codex</label><textarea id="task-codex-role" rows="2" maxlength="12000"></textarea>
-      <label for="task-claude-role">Claude Code</label><textarea id="task-claude-role" rows="2" maxlength="12000"></textarea>
-      <label for="task-agy-role">Antigravity</label><textarea id="task-agy-role" rows="2" maxlength="12000"></textarea>
-    </fieldset>
-    <small class="task-worktree-note">agent/&lt;작업&gt; 브랜치를 만들고 &lt;저장소&gt;.worktrees 폴더에서 엽니다. 작업을 끝낼 때 정리할 수 있습니다.</small>
-    <p id="task-error" class="dialog-error" role="alert" hidden></p>
-    <div class="actions"><button type="button" id="cancel-task" class="ghost">취소</button><button type="submit" id="submit-task" class="primary">시작 <kbd>Enter</kbd></button></div>
   </form>
 </dialog>
 <dialog id="pr-dialog" aria-labelledby="pr-dialog-title">

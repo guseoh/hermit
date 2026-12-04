@@ -1493,7 +1493,7 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 }
 .tab-menu-group button > span:first-child, .terminal-start button > span:first-child { display: inline-grid; place-items: center; flex: 0 0 18px; color: var(--muted-foreground); }
 .tab-menu-group button .workbench-icon { width: 16px; height: 16px; }
-.tab-menu-group .agent-mark .workbench-icon { width: 16px; height: 16px; }#new-tab-no-results, #new-tab-prompt-hint { margin: 8px; color: var(--muted-foreground); font-size: var(--text-xs); }
+.tab-menu-group .agent-mark .workbench-icon { width: 16px; height: 16px; }#new-tab-no-results { margin: 8px; color: var(--muted-foreground); font-size: var(--text-xs); }
 
 #panel-menu { position: fixed; inset: auto; width: min(268px, calc(100vw - 8px)); max-height: min(400px, 75vh); overflow: auto; }
 #panel-menu button { min-height: 30px; font-size: var(--text-xs); }
@@ -1594,34 +1594,16 @@ dialog .actions button { min-height: 32px; }
 /* Rename / launch / context */
 #context-dialog { width: min(720px, calc(100vw - 32px)); }
 #context-text { resize: vertical; min-height: 120px; font-family: var(--mono) !important; font-size: var(--text-xs) !important; }
-#context-note, #launch-cwd, #task-cwd, #launcher-info { color: var(--muted-foreground); font-size: var(--text-xs); overflow-wrap: anywhere; }
+#context-note, #launch-cwd, #launcher-info { color: var(--muted-foreground); font-size: var(--text-xs); overflow-wrap: anywhere; }
 .launch-directory { display: flex; align-items: center; gap: 10px; }
 #launch-cwd { flex: 1; min-width: 0; font-family: var(--mono); }
 .launch-directory button { flex-shrink: 0; min-height: 28px; font-size: var(--text-xs); }
 
-/* New task */
-#task-dialog { width: min(460px, calc(100vw - 32px)); }
-#task-dialog form { gap: 12px; }
-.agent-choices { border: 0; padding: 0; margin: 0 0 4px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.agent-choices legend { margin-bottom: 8px; padding: 0; color: var(--muted-foreground); font-size: var(--text-xs); font-weight: 500; }
-.agent-choice {
-  position: relative; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 12px; cursor: pointer;
-  border: 1px solid var(--input); border-radius: var(--radius-lg); background: var(--surface-faint); transition: border-color var(--t-fast), background-color var(--t-fast);
-}
-.agent-choice:hover { background: var(--surface-raised); }
-.agent-choice:has(:checked) { border-color: var(--foreground); background: var(--surface-raised); }
-.agent-choice:has(:focus-visible) { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent); }
-.agent-choice input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.agent-avatar { display: grid; place-items: center; flex: 0 0 30px; height: 30px; border-radius: var(--radius-md); background: var(--muted); color: var(--foreground); }
-.agent-avatar[data-provider=claude] { color: var(--claude); background: color-mix(in srgb, var(--claude) 14%, transparent); }
-.agent-avatar .workbench-icon { width: 16px; height: 16px; }
-.task-directory { margin: 0; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); justify-content: space-between; }
+/* 터미널 열기의 worktree 선택 */
 .task-worktree { display: flex; align-items: center; gap: 8px; font-weight: 400 !important; cursor: pointer; }
 dialog .task-worktree input { width: auto; margin: 0; padding: 0; }
 .task-worktree small { color: var(--muted-foreground); font-weight: 400; }
 .task-worktree-note { color: var(--muted-foreground); font-size: var(--text-xs); margin-top: -4px; }
-#task-prompt { min-height: 72px; max-height: 220px; resize: vertical; font-size: var(--text-base); line-height: 1.5; }
-.task-name-hint { margin-left: 6px; color: var(--muted-foreground); font-weight: 400; }
 .task-first-prompt {
   margin: 0; padding: 8px 12px; font-size: var(--text-xs); color: var(--muted-foreground); background: var(--muted); border-radius: var(--radius-md);
   white-space: pre-wrap; overflow-wrap: anywhere; max-height: 96px; overflow: auto;
@@ -1814,46 +1796,6 @@ textarea.settings-hub-text { font-family: var(--mono); resize: vertical; }
 #project-context-menu { inset: auto; width: 220px; }
 #project-context-menu button { width: 100%; justify-content: flex-start; min-height: 30px; font-size: var(--text-xs); border: 0; box-shadow: none; background: transparent; }
 #project-context-menu button:hover { background: var(--accent); }
-/* 전역 지식 검색 */
-.knowledge-search-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; align-items: center; }
-.knowledge-search-controls input { min-height: 32px; font-size: var(--text-sm); }
-.knowledge-search-controls select { min-height: 32px; font-size: var(--text-xs); max-width: 160px; }
-.knowledge-search-results { display: grid; gap: 8px; max-height: 52vh; overflow: auto; }
-.knowledge-result { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); }
-.knowledge-result-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.knowledge-badge { flex-shrink: 0; padding: 1px 6px; border-radius: var(--radius-full); border: 1px solid var(--border-strong); background: var(--muted); color: var(--muted-foreground); font-size: var(--text-3xs); font-weight: 600; }
-.knowledge-badge[data-kind=command] { font-family: var(--mono); }
-.knowledge-result-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: 500; }
-.knowledge-result-meta { flex-shrink: 0; color: var(--muted-foreground); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; }
-.knowledge-result-snippet { color: var(--muted-foreground); font-size: var(--text-xs); line-height: 1.5; overflow-wrap: anywhere; }
-.knowledge-result-snippet mark { background: color-mix(in srgb, var(--ring) 25%, transparent); color: var(--foreground); border-radius: 2px; padding: 0 2px; }
-.knowledge-result-actions { justify-content: flex-end; }
-.knowledge-search-empty { padding: 20px 8px; text-align: center; }
-/* 관측성: 예상 비용 리포트 · localhost 포트 현황 */
-.observability-view { gap: 14px; }
-.obs-section { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); }
-.obs-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.obs-section-head h3 { margin: 0; font-size: var(--text-sm); font-weight: 600; color: var(--foreground); }
-.obs-section-head select, .obs-section-head button { min-height: 28px; font-size: var(--text-xs); }
-.obs-cost-body, .obs-ports-body { display: grid; gap: 10px; }
-.obs-summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.obs-metric-card { display: grid; gap: 2px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--background); }
-.obs-metric-label { font-size: var(--text-2xs); font-weight: 600; color: var(--muted-foreground); }
-.obs-metric-value { font-size: var(--text-base); font-weight: 600; color: var(--foreground); font-variant-numeric: tabular-nums; }
-.obs-metric-sub { font-size: var(--text-2xs); color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
-.obs-subsection { display: grid; gap: 6px; }
-.obs-subtitle { margin: 0; font-size: var(--text-2xs); font-weight: 600; color: var(--muted-foreground); letter-spacing: 0.05em; }
-.obs-table-scroll { overflow-x: auto; max-width: 100%; }
-.obs-tabs { justify-self: start; }
-.obs-table { width: 100%; border-collapse: collapse; font-size: var(--text-xs); }
-.obs-table th, .obs-table td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; }
-.obs-table th { font-size: var(--text-2xs); font-weight: 600; color: var(--muted-foreground); }
-.obs-table .obs-num { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.obs-port-list { display: grid; gap: 6px; max-height: 30vh; overflow: auto; }
-.obs-port-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--background); }
-.obs-port-info { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex-wrap: wrap; }
-.obs-port-number { font-family: var(--mono); font-size: var(--text-sm); font-variant-numeric: tabular-nums; color: var(--foreground); }
-/* Stage C 트랙 2 끝 */
 
 /* ── 12. Misc screens ─────────────────────────────────────────────────────── */
 .inline-title { min-width: 0; width: min(240px, 100%); min-height: 24px !important; padding: 2px 8px !important; font-size: var(--text-xs) !important; border-color: var(--ring) !important; }
@@ -1894,16 +1836,10 @@ textarea.settings-hub-text { font-family: var(--mono); resize: vertical; }
 .pr-title-row button { min-height: 26px; padding: 0 8px; font-size: var(--text-xs); }
 
 /* ── Stage C 순차: 3자 비교·이어받기, 오케스트레이션 파이프라인, 라이트 테마 ── */
-.compare-provider-picks { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 8px; }
-.compare-provider-picks label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text); cursor: pointer; }
 .handoff-target-row { display: flex; align-items: center; gap: 8px; margin: 6px 0 8px; font-size: 12px; color: var(--muted-foreground); }
 .handoff-target-row select { background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; font-size: 12px; }
 
 .compare-file-pick { display: flex; align-items: center; gap: 6px; cursor: pointer; }
-.pipeline-badge { padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); font-size: var(--text-2xs); color: var(--muted-foreground); white-space: nowrap; }
-.pipeline-badge[data-status="running"] { color: var(--ring); border-color: var(--ring); }
-.pipeline-badge[data-status="completed"] { color: var(--success); border-color: var(--success); }
-.pipeline-badge[data-status="failed"] { color: var(--destructive); border-color: var(--destructive); }
 /* ── 라이트 테마 토큰 (:root[data-theme="light"]) ── */
 :root[data-theme="light"] {
   color-scheme: light;
@@ -1983,13 +1919,6 @@ textarea.settings-hub-text { font-family: var(--mono); resize: vertical; }
 .task-pin-mark { display: inline-flex; color: var(--warning); }
 .task-pin-mark svg { width: 12px; height: 12px; }
 .task-tag-chip { font-size: 10px; padding: 0 5px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted-foreground); }
-.scheduler-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; max-height: 260px; overflow: auto; }
-.scheduler-card { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--card); display: flex; flex-direction: column; gap: 4px; }
-.scheduler-card-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; }
-.scheduler-card-actions { display: flex; gap: 6px; margin-top: 4px; }
-.scheduler-form { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
-.scheduler-form-row { display: flex; align-items: center; gap: 6px; }
-.scheduler-form-row input[type=number] { width: 68px; }
 /* 보안·승인 서피스(Orca 규칙 10): 다크·라이트 테마 모두에서 시인성 보장 */
 #confirm-dialog[open], #worktree-close-dialog[open] {
   border: 1px solid color-mix(in srgb, var(--agent-question) 45%, var(--border-strong));

@@ -740,8 +740,7 @@ function buildProfilesPane() {
 }
 
 function buildWorkspacePane() {
-  const pane = section('workspace', '작업공간 & Worktree', '새 작업 세션의 기본값과 저장된 배치, 폴더별 도구.');
-  const worktree = toggle(localStorage.getItem('agent-task-worktree') !== 'off', value => localStorage.setItem('agent-task-worktree', value ? 'on' : 'off'), '새 작업은 worktree에서');
+  const pane = section('workspace', '작업공간 & Worktree', '닫은 작업, 노트, 외부 채팅, 저장된 배치, 폴더별 도구.');
   const layouts = el('div', 'settings-hub-list');
   const tools = el('div', 'settings-hub-inline settings-hub-tools');
   const toolButton = (label, action) => { const item = el('button', '', label); item.type = 'button'; item.onclick = () => { dialog.close(); Promise.resolve().then(action).catch(report); }; return item; };
@@ -783,8 +782,7 @@ function buildWorkspacePane() {
     value => { window.hermitChat?.update({ target: value }); customUrl.disabled = value !== 'custom'; }, '채팅 서비스');
   const chatOpen = toggle(chat.openAfterCopy, value => window.hermitChat?.update({ openAfterCopy: value }), '복사하면 채팅 열기');
   const chatDetect = toggle(chat.detectLinks, value => window.hermitChat?.update({ detectLinks: value }), '채팅 주소 연결 묻기');
-  pane.append(card('새 작업 세션',
-    row('새 브랜치와 worktree에서 작업', '끄면 고른 폴더에서 바로 작업합니다(작업 대화상자에서 바꿀 수 있음).', worktree),
+  pane.append(card('닫은 작업',
     row('닫은 작업 자동 아카이브', '고정하지 않은 닫은 작업을 지정한 기간 뒤 아카이브로 옮깁니다.', autoArchiveSelect)),
     card('Markdown 노트', notesFolderRow),
     card('외부 채팅',
@@ -794,7 +792,6 @@ function buildWorkspacePane() {
       row('채팅 주소 연결 묻기', '창으로 돌아왔을 때 클립보드에 채팅 대화 주소가 있으면 지금 작업에 연결할지 묻습니다.', chatDetect)),
     card('저장된 터미널 배치', layouts), card('폴더별 도구', tools));
   function render() {
-    worktree.checked = localStorage.getItem('agent-task-worktree') !== 'off';
     const nf = window.hermitNotes?.getFolder() || '';
     notesFolderPath.textContent = nf || '미지정 (임시 폴더에 저장됩니다)';
     notesFolderOpen.hidden = !nf;

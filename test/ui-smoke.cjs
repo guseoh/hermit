@@ -289,30 +289,25 @@ async function run() {
   assert.equal(await evaluate('localStorage.getItem(workspaceLayoutKey).includes(\'"type":"diff","cwd"\')'), true);
   await evaluate('(()=>{localStorage.removeItem("workbench.diff-mode"); const tab=[...document.querySelectorAll("#panel-tree .workspace-panel")].flatMap(panel=>[...panel.workArea.tabs]).find(item=>item.host?.classList.contains("diff-tab")); if (tab) closeDocumentTab(tab); return true;})()');
 
-  // 작업 런처: Ctrl+N → 요청 입력 → Enter 한 번으로 이름 생성·작업 생성·세션 터미널에 첫 요청 붙여넣기.
+  // 작업 이름: 첫 요청에서 이름을 만든다(이어받기·채팅 연결이 쓴다).
   assert.equal(await evaluate('taskNameFromPrompt("## `로그인` 오류를   고쳐 줘\\n자세한 내용")'), '로그인 오류를 고쳐 줘');
   assert.equal(await evaluate('taskNameFromPrompt("/plan " + "가나다라마 ".repeat(10))'), Array(6).fill('가나다라마').join(' ') + '…');
-  await evaluate('window.pasted=[]; window.realPaste=window.ptyBridge.pasteToActiveTerminal; window.ptyBridge.pasteToActiveTerminal=async(text,options)=>{pasted.push([text,options.pane?.launcher,options.submit]); return true;}; document.activeElement?.blur(); 0');
-  const key = (key, code, keyCode, modifiers = 0) => command('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: keyCode, modifiers });
-  await key('n', 'KeyN', 78, 2);
-  await waitFor(() => evaluate('byId("task-dialog").open && document.activeElement.id === "task-prompt"'), 'launcher opened with Ctrl+N');
-  assert.deepEqual(await evaluate('[...byId("task-dialog").querySelectorAll("input[name=task-provider]")].map(el => el.value)'), ['codex', 'claude', 'agy', 'shell']);
-  await evaluate('byId("task-prompt").value="로그인 오류를 고쳐 줘"; updateTaskNamePreview(); 0');
+
+  // 터미널 열기: 왼쪽 패널의 +가 도구·위치·폴더·worktree를 고르는 화면을 연다(새 작업 세션 대화상자는 없앴다).
+  assert.equal(await evaluate('!!byId("task-dialog") || !!byId("nav-new-task")'), false);
+  await evaluate('byId("nav-new-terminal").click(); 0');
+  await waitFor(() => evaluate('byId("launch-dialog").open'), 'launch dialog opened from the sidebar +');
+  assert.deepEqual(await evaluate('[[...byId("launch-kind").options].map(o => o.value), byId("launch-worktree").checked, byId("launch-worktree-note").hidden]'),
+    [['shell', 'codex', 'claude', 'agy'], false, true]);
+  await evaluate('byId("launch-worktree").checked = true; byId("launch-worktree").dispatchEvent(new Event("change")); 0');
+  assert.equal(await evaluate('byId("launch-worktree-note").hidden'), false);
   await shot('launcher');
-  await evaluate('byId("task-worktree").checked=false; byId("task-dialog").querySelector("form").elements["task-provider"].value="shell"; byId("task-prompt").value=""; 0');
-  await command('Input.insertText', { text: '런처 첫 요청' });
-  await key('Enter', 'Enter', 13, 8);
-  assert.equal(await evaluate('byId("task-dialog").open'), true, 'Shift+Enter keeps the launcher open');
-  await command('Input.insertText', { text: '\n둘째 줄' });
-  assert.equal(await evaluate('byId("task-name").placeholder'), '런처 첫 요청');
-  const before = await evaluate('tasks.length');
-  await key('Enter', 'Enter', 13);
-  await waitFor(() => evaluate('pasted.length === 1'), 'first request pasted into the session terminal');
-  assert.equal(await evaluate('byId("task-dialog").open'), false);
-  assert.equal(await evaluate('tasks.length'), before + 1);
-  assert.deepEqual(await evaluate('[tasks.at(-1).name, tasks.at(-1).provider, selectedTask === tasks.at(-1), sessionTabs.get(tasks.at(-1).id)?.activePane?.launcher, pasted[0]]'),
-    ['런처 첫 요청', 'shell', true, 'shell', ['런처 첫 요청\n둘째 줄', 'shell', false]]);
-  await evaluate('window.ptyBridge.pasteToActiveTerminal=realPaste; 0');
+  // worktree 없이 열기: 셸을 현재 패널의 새 탭으로 연다(이 탭이 앞에 남아 뒤 시나리오가 쓴다).
+  await evaluate('byId("launch-worktree").checked = false; byId("launch-worktree").dispatchEvent(new Event("change")); byId("launch-kind").value = "shell"; byId("launch-position").value = "tab"; 0');
+  const panesBefore = await evaluate('panes.size');
+  await evaluate('byId("launch-dialog").querySelector("form").requestSubmit(); 0');
+  await waitFor(() => evaluate('!byId("launch-dialog").open && panes.size === ' + panesBefore + ' + 1'), 'shell opened from the launch dialog');
+  assert.deepEqual(await evaluate('[currentPane()?.launcher, !!currentPane()?.tab?.task]'), ['shell', false]);
 
   // 작업 탭을 닫으면 작업은 "닫은 작업"으로 남고, 다시 고르면 같은 세션 ID로 연다.
   await evaluate('closeWorkTab(tasks[1], { confirm: false }).then(() => true)');

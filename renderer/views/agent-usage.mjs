@@ -341,10 +341,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const body = view === 'all' ? buildOverview(providers) : buildProviderDetail(view);
 
     const foot = el('footer', 'usage-pop-footer');
-    const reportBtn = el('button', 'usage-pop-link');
-    reportBtn.type = 'button';
-    reportBtn.innerHTML = '<span>사용량 세부 정보 및 기록</span><span aria-hidden="true">›</span>';
-    reportBtn.onclick = () => { popover.hidePopover(); window.showObservability?.(); };
     const accountBtn = el('button', 'usage-pop-link');
     accountBtn.type = 'button';
     accountBtn.innerHTML = '<span>계정 관리…</span><span aria-hidden="true">›</span>';
@@ -353,7 +349,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       window.openAppSettings?.();
       window.hermitSettingsHub?.selectTab('instructions', true);
     };
-    foot.append(reportBtn, accountBtn);
+    foot.append(accountBtn);
 
     popover.append(head, sub, body, foot);
   }
