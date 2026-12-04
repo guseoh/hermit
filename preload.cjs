@@ -35,6 +35,7 @@ contextBridge.exposeInMainWorld('workbench', {
   verifyProfile: (...args) => ipcRenderer.invoke('verify-profile', ...args),
   gitStatus: (cwd, selected) => ipcRenderer.invoke('git-status', cwd, selected),
   gitWatch: cwd => ipcRenderer.invoke('git-watch', cwd),
+  gitHead: cwd => ipcRenderer.invoke('git-head', cwd),
   gitListFiles: cwd => ipcRenderer.invoke('git-list-files', cwd),
   onboardingStatus: refresh => ipcRenderer.invoke('onboarding-status', refresh === true),
   checkpointCreate: (cwd, taskId, label) => ipcRenderer.invoke('checkpoint-create', cwd, taskId, label),

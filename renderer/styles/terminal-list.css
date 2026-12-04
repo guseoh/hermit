@@ -1,0 +1,87 @@
+/* 왼쪽 패널: 터미널 목록(설계 §3.2). 한 줄 = 열린 터미널 하나, 상태 순.
+   터미널 스타일: 평평한 두 줄 행, 고정폭 메타, 얇은 구분선, 지금 터미널은 왼쪽 2px 선. 상태 색은 상태 토큰만 쓴다. */
+.terminal-list-heading { gap: 2px !important; }
+.terminal-list-heading strong { flex: 1; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.text-toggle {
+  min-height: 24px; height: 24px; padding: 0 6px; border: 0; box-shadow: none; background: transparent;
+  color: var(--muted-foreground); font-size: var(--text-xs); font-weight: 500;
+}
+.text-toggle:hover:not(:disabled) { color: var(--foreground); background: transparent; }
+.text-toggle[aria-pressed=true] { color: var(--foreground); text-decoration: underline; text-underline-offset: 4px; }
+.text-toggle:focus-visible { outline: 1px solid var(--ring); }
+
+#terminal-view, #history-panel { display: flex; flex-direction: column; min-height: 0; }
+#terminal-view[hidden], #history-panel[hidden] { display: none; }
+
+.terminal-row { position: relative; display: flex; align-items: stretch; min-width: 0; border-left: 2px solid transparent; }
+.terminal-row:hover { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+.terminal-row[data-current=true] { background: color-mix(in srgb, var(--foreground) 6%, var(--sidebar)); border-left-color: var(--foreground); }
+.terminal-row-main {
+  display: flex; flex: 1 1 0; flex-direction: column; align-items: stretch; gap: 2px; min-width: 0; min-height: 40px;
+  margin: 0; padding: 5px 8px 5px 6px; border: 0; border-radius: 0; box-shadow: none; background: transparent;
+  text-align: left; font-weight: 400; white-space: normal;
+}
+.terminal-row-main:hover:not(:disabled) { background: transparent; }
+.terminal-row-main:focus-visible { outline: 1px solid var(--ring); outline-offset: -1px; }
+.terminal-row-line { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.terminal-glyph {
+  flex: 0 0 12px; width: 12px; text-align: center; font-family: var(--mono); font-size: var(--text-sm); line-height: 1;
+  color: var(--muted-foreground);
+}
+.terminal-glyph[data-state=waiting] { color: var(--agent-question); font-weight: 700; }
+.terminal-glyph[data-state=failed] { color: var(--status-failed); }
+.terminal-glyph[data-state=done] { color: var(--status-done); }
+.terminal-glyph[data-state=working] { color: var(--foreground); }
+.terminal-glyph[data-state=running] { color: var(--foreground); }
+.terminal-agent { flex-shrink: 0; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--foreground); font-size: var(--text-sm); font-weight: 500; }
+.terminal-status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-size: var(--text-xs); }
+.terminal-row[data-state=waiting] .terminal-status { color: var(--agent-question-text); }
+.terminal-row[data-state=failed] .terminal-status { color: var(--status-failed); }
+.terminal-row[data-state=idle] .terminal-agent { color: var(--muted-foreground); font-weight: 400; }
+.terminal-age { flex-shrink: 0; color: var(--muted-foreground); font-family: var(--mono); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; }
+.terminal-row-meta {
+  padding-left: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--muted-foreground); font-family: var(--mono); font-size: var(--text-2xs);
+}
+.terminal-row-more {
+  position: absolute; top: 5px; right: 4px; width: 22px; min-width: 22px; height: 22px; min-height: 22px; padding: 0;
+  opacity: 0; background: var(--sidebar);
+}
+.terminal-row:hover .terminal-row-more, .terminal-row-more:focus-visible { opacity: 1; }
+.terminal-row:hover .terminal-age { visibility: hidden; }
+.terminal-row-more .workbench-icon { width: 13px; height: 13px; }
+.history-row .terminal-row-line .agent-mark { opacity: .6; }
+.history-row .terminal-row-line .agent-mark .workbench-icon { width: 13px; height: 13px; }
+.history-row .terminal-agent { flex: 1; max-width: none; }
+
+/* 프로젝트 영역: 한 줄 = 프로젝트, 상태별 개수. 누르면 위 목록을 거른다. */
+#project-section { margin-top: 6px; padding-top: 4px; border-top: 1px solid var(--border); }
+#project-section[hidden] { display: none; }
+.project-section-heading { display: flex; align-items: center; gap: 2px; min-height: 28px; }
+.project-section-toggle {
+  flex: 1; justify-content: flex-start; gap: 4px; min-height: 26px; height: 26px; padding: 0 4px; border: 0; box-shadow: none; background: transparent;
+  color: var(--muted-foreground); font-size: var(--text-xs); font-weight: 600;
+}
+.project-section-toggle:hover:not(:disabled) { color: var(--foreground); background: transparent; }
+.project-section-toggle .workbench-icon { width: 13px; height: 13px; transition: transform var(--t-fast) var(--ease); }
+.project-section-toggle[aria-expanded=true] .workbench-icon { transform: rotate(90deg); }
+.project-section-heading .icon-button { width: 24px; min-width: 24px; height: 24px; min-height: 24px; padding: 0; }
+.project-section-heading .icon-button .workbench-icon { width: 14px; height: 14px; }
+#project-rows[hidden] { display: none; }
+.project-row { position: relative; display: flex; align-items: center; min-width: 0; border-left: 2px solid transparent; }
+.project-row:hover { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+.project-row[data-active=true] { border-left-color: var(--foreground); background: color-mix(in srgb, var(--foreground) 6%, var(--sidebar)); }
+.project-row-main {
+  display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; min-height: 28px; height: 28px; padding: 0 8px 0 18px;
+  border: 0; border-radius: 0; box-shadow: none; background: transparent; font-weight: 400; text-align: left;
+}
+.project-row-main:hover:not(:disabled) { background: transparent; }
+.project-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--foreground); font-size: var(--text-xs); }
+.project-row-counts { flex-shrink: 0; color: var(--muted-foreground); font-family: var(--mono); font-size: var(--text-2xs); }
+.project-row-more { position: absolute; right: 4px; width: 22px; min-width: 22px; height: 22px; min-height: 22px; padding: 0; opacity: 0; background: var(--sidebar); }
+.project-row:hover .project-row-more, .project-row-more:focus-visible { opacity: 1; }
+.project-row:hover .project-row-counts { visibility: hidden; }
+.project-row-more .workbench-icon { width: 13px; height: 13px; }
+
+/* 기록: 필터 칩(task-manager.mjs) 아래 닫은 작업 */
+#history-filter-host .task-filter-bar { padding: 4px 2px 6px; }

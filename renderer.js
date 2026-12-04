@@ -636,6 +636,29 @@ function refreshDockSummary() {
   const pane = dockPane();
 }
 
+// 지금 사용자가 보고 있는 터미널인가(창이 보이고, 그 탭이 앞에 있고, 창에 포커스가 있다).
+function paneInView(pane) {
+  return !document.hidden && document.hasFocus() && currentPane() === pane;
+}
+// 프롬프트 뒤에 친 명령(프롬프트 표시부터 커서까지). 여러 줄로 감긴 입력도 한 줄로 잇는다.
+function typedCommand(pane) {
+  const buffer = pane.terminal.buffer.active;
+  const start = pane.prompt?.marker?.line;
+  const end = buffer.baseY + buffer.cursorY;
+  if (!Number.isInteger(start) || start < 0 || end < start || end - start > 20) return '';
+  let text = '';
+  for (let row = start; row <= end; row++) {
+    const line = buffer.getLine(row);
+    if (!line) break;
+    text += line.translateToString(true, row === start ? pane.prompt.column : 0);
+  }
+  return text.trim().slice(0, 80);
+}
+// 터미널을 보면 확인하지 않은 결과를 본 것으로 한다.
+function markPaneSeen(pane) {
+  if (pane?.lastResult && !pane.lastResult.seen) { pane.lastResult.seen = true; window.scheduleTerminalList?.(); }
+}
+
 function selectPane(pane, focus = false) {
   const tab = pane.tab;
   const changed = tab.activePane !== pane;
@@ -643,6 +666,7 @@ function selectPane(pane, focus = false) {
   const needsSelect = active !== tab || (tab.workArea ? tab.workArea.current !== tab : scratchCurrent !== tab);
   if (needsSelect) selectTab(tab, false);
   if (active !== tab) return;
+  markPaneSeen(pane);
   refreshPaneControls(tab);
   if (changed) {
     status(pane.message ?? '');
@@ -737,6 +761,9 @@ function recordCommand(pane, encodedCommand, outcome = {}) {
   };
   pane.records.push(record);
   decorateRecord(pane, record);
+  // 터미널 모델의 "결과" 축: 마지막으로 끝난 명령. 지금 보고 있는 터미널이면 바로 본 것으로 둔다.
+  pane.lastResult = { ok: record.ok, at: record.at, duration: record.duration, command: record.label.slice(0, 80), seen: paneInView(pane) };
+  window.scheduleTerminalList?.();
   if (pane.records.length > 50) disposeRecord(pane.records.shift());
   // N1: 셸 명령이 기준 시간(기본 30초) 이상 걸리고 창/탭을 보고 있지 않으면 알림을 보낸다(에이전트 TUI 제외).
   if (!isAgentLauncher(pane.launcher) && pane.agentState !== 'started' && Number.isFinite(record.duration)) {
@@ -1021,14 +1048,22 @@ async function openPane(tab, cwd, launcher, executable, session) {
     }
     // 프롬프트가 그려졌다 = PSReadLine이 입력을 기다린다. Enter를 보내면(아래 onData) 명령이 돌기 시작한 것으로 본다.
     // Shift+Enter가 PSReadLine 줄 추가와 TUI 줄바꿈 중 무엇을 보낼지 이 값으로 고른다(terminal-config.mjs).
-    if (type === 'workbench-prompt') pane.atPrompt = true;
+    if (type === 'workbench-prompt') {
+      pane.atPrompt = true;
+      if (pane.commandRunning) { pane.commandRunning = null; window.scheduleTerminalList?.(); }
+    }
     return type === 'workbench-prompt' && recordCommand(pane, encodedCommand, {
       ok: succeeded === undefined ? undefined : succeeded === '1',
       duration: Number.isFinite(Number(elapsed)) && elapsed !== undefined ? Number(elapsed) : undefined
     });
   });
   terminal.onData(data => {
-    if (pane.atPrompt && data.includes('\r')) pane.atPrompt = false;
+    if (pane.atPrompt && data.includes('\r')) {
+      pane.atPrompt = false;
+      // 터미널 모델의 "프로세스" 축: 프롬프트에서 Enter를 눌렀다 = 이 명령이 돌기 시작했다(끝나면 workbench-prompt가 지운다).
+      pane.commandRunning = { text: typedCommand(pane), at: Date.now() };
+      window.scheduleTerminalList?.();
+    }
     if (pane.running) api.input(pane.id, data).catch(report);
     if (pane.launcher === 'codex') document.dispatchEvent(new CustomEvent('workbench-terminal-input', { detail: { id: pane.id, data } }));
   });

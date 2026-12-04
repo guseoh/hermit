@@ -7,10 +7,12 @@
 <title>Hermit</title>
 <link rel="stylesheet" href="node_modules/@xterm/xterm/css/xterm.css">
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="renderer/styles/terminal-list.css">
 <script defer src="node_modules/@xterm/xterm/lib/xterm.js"></script>
 <script defer src="node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
 <script defer src="icons.js"></script>
 <script type="module" src="renderer/core/store.mjs"></script>
+<script type="module" src="renderer/core/terminal-model.mjs"></script>
 <script type="module" src="renderer/ui/dialogs.mjs"></script>
 <script type="module" src="renderer/core/markdown.mjs"></script>
 <script type="module" src="renderer/core/text-utils.mjs"></script>
@@ -91,18 +93,31 @@
 </div>
 <aside id="workspaces-panel" aria-label="작업공간">
   <div class="project-search" data-sidebar-content>
-    <span aria-hidden="true" data-icon="search"></span><input id="project-search" type="search" placeholder="프로젝트·작업 필터" aria-label="프로젝트와 작업 필터">
+    <span aria-hidden="true" data-icon="search"></span><input id="project-search" type="search" placeholder="터미널·프로젝트 검색" aria-label="터미널과 프로젝트 검색">
   </div>
-  <nav class="sidebar-nav" data-sidebar-content aria-label="바로가기">
-    <button type="button" id="show-agents"><span aria-hidden="true" data-icon="agents"></span><span>세션 현황</span></button>
-    <button type="button" id="nav-floating-terminal" aria-controls="floating-terminal" aria-expanded="false"><span aria-hidden="true" data-icon="terminal"></span><span>스크래치 터미널</span><kbd>Ctrl+`</kbd></button>
-  </nav>
-  <header class="sidebar-heading" data-sidebar-content>
-    <strong>프로젝트</strong>
-    <button id="add-workspace" class="icon-button" type="button" title="프로젝트 폴더 추가" aria-label="프로젝트 폴더 추가" data-icon="folder-plus"></button>
+  <header class="sidebar-heading terminal-list-heading" data-sidebar-content>
+    <strong id="terminal-count">터미널</strong>
+    <button type="button" id="show-agents" class="icon-button" title="세션 현황" aria-label="세션 현황" data-icon="agents"></button>
+    <button type="button" id="nav-floating-terminal" class="icon-button" title="스크래치 터미널 (Ctrl+`)" aria-label="스크래치 터미널" aria-controls="floating-terminal" aria-expanded="false" data-icon="terminal"></button>
+    <button type="button" id="show-history" class="text-toggle" aria-pressed="false" title="닫은 작업·고정·아카이브">기록</button>
     <button id="nav-new-terminal" class="icon-button" type="button" title="터미널 열기 (도구·위치·worktree)" aria-label="터미널 열기" data-icon="plus"></button>
   </header>
-  <div id="task-list" data-sidebar-content></div>
+  <div id="task-list" data-sidebar-content>
+    <div id="terminal-view">
+      <div id="terminal-rows" role="list" aria-label="열린 터미널"></div>
+      <section id="project-section" aria-label="프로젝트">
+        <div class="project-section-heading">
+          <button type="button" id="project-section-toggle" class="project-section-toggle" aria-expanded="true"><span data-icon="chevron" aria-hidden="true"></span><span>프로젝트</span></button>
+          <button id="add-workspace" class="icon-button" type="button" title="프로젝트 폴더 추가" aria-label="프로젝트 폴더 추가" data-icon="folder-plus"></button>
+        </div>
+        <div id="project-rows"></div>
+      </section>
+    </div>
+    <div id="history-panel" hidden>
+      <div id="history-filter-host"></div>
+      <div id="history-list"></div>
+    </div>
+  </div>
   <footer class="sidebar-footer" data-sidebar-content>
     <button id="open-app-settings" class="icon-button" type="button" title="설정 (Ctrl+,)" aria-label="설정" aria-haspopup="dialog"></button>
     <button id="open-command-palette" class="icon-button" type="button" title="명령 팔레트 (Ctrl+Shift+P)" aria-label="명령 팔레트" aria-haspopup="dialog"></button>

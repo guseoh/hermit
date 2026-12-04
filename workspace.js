@@ -10,7 +10,6 @@ if (!Array.isArray(tasks)) tasks = [];
 // 예전 채팅 작업의 필드(items·approvals·queue·draft·handoffSchedule 등)는 읽지 않고 그대로 둔다(지우지 않는다).
 tasks = tasks.filter(task => task && typeof task.id === 'string' && typeof task.cwd === 'string');
 const runtimes = new Map();
-const taskStatusLabels = new Map();
 const openTasksKey = 'agent-open-tasks';
 let openTasks;
 try { openTasks = new Set(JSON.parse(localStorage.getItem(openTasksKey) ?? '[]')); }
@@ -169,28 +168,10 @@ function scheduleMarkTaskSeen(task) {
 
 function updateTaskStatus(task) {
   scheduleTrayState();
-  const state = runtime(task);
-  const badge = taskStatusLabels.get(task.id);
-  const label = taskStatus(state);
-  const kind = taskState(state);
-  if (badge) {
-    badge.textContent = label;
-    badge.hidden = !label;
-    badge.dataset.attention = String(kind === 'waiting');
-    badge.dataset.state = kind;
-    // 상태 줄은 브랜치·PR이 없어도 상태 글자가 생기면 보인다(목록을 다시 그리지 않아도).
-    const meta = badge.parentElement;
-    if (meta) meta.hidden = !label && !meta.querySelector('.task-tab-where, .task-pr-badge');
-  }
   const tab = sessionTabs.get(task.id);
   if (tab?.workArea) renderWorkArea(tab.workArea);
-  const taskRow = byId('task-list').querySelector('[data-task-row="' + CSS.escape(task.id) + '"]');
-  if (taskRow) {
-    taskRow.dataset.unread = String(!!state.unreadDone);
-    const glyph = taskRow.querySelector('.state-glyph');
-    glyph?.replaceWith(stateGlyph(kind));
-    if (state.lastDiffSummary) taskRow.title = (taskRow.title.split('\n')[0] || task.name) + '\n마지막 턴: ' + state.lastDiffSummary;
-  }
+  // 왼쪽 터미널 목록은 터미널 모델로 다시 그린다(같은 순간에 여러 번 와도 한 번).
+  scheduleSidebarRuns();
   window.scheduleAgentsBoard?.();
 }
 
@@ -258,15 +239,6 @@ function taskStatus(state) {
   return '';
 }
 
-const expandedDormantProjects = new Set();
-let attentionExpanded = false;
-
-// 실행 행 상태 기호: 턴 신호가 없는 CLI는 'running'(● CLI 실행 중), 상태 미확인은 표시하지 않는다.
-function runGlyphState(run) {
-  return ['working', 'waiting', 'done', 'failed', 'running'].includes(run.status) ? run.status : 'idle';
-}
-const runStatusText = { working: '작업 중', waiting: '입력 대기', done: '완료', failed: '실패', running: 'CLI 실행 중', unknown: '상태 미확인' };
-
 // 실행이 속한 프로젝트: 작업이면 그 작업의 프로젝트, 아니면 실행 폴더를 품는 가장 깊은 프로젝트 폴더(없으면 실행 폴더 자체).
 function taskProjectFolder(task) {
   return task.worktree?.root ?? task.handoffRoot ?? task.cwd;
@@ -296,310 +268,344 @@ function runName(run) {
 function goToRun(run) {
   const pane = panes.get(run.paneId);
   if (!pane) { toast('이 실행의 터미널이 이미 닫혔습니다.', { kind: 'warn' }); return; }
-  if (pane.tab.workArea) activateWorkAreaTab(pane.tab);
-  else { setDrawer(true); selectTab(pane.tab, true); }
-  selectPane(pane, true);
-  const task = pane.tab.task;
-  if (task) markTaskSeen(task);
-  seeRun(run.id);
+  goToTerminal({ pane, tab: pane.tab, task: pane.tab.task ?? null });
 }
 
-function tasksSidebar() {
-  const list = byId('task-list');
-  // 다시 그려도 키보드로 보던 행에 포커스를 남긴다(작업 행은 작업 ID, 실행 행은 실행 ID).
-  const focusedRow = document.activeElement?.closest?.('#task-list [data-task-row], #task-list [data-run-row]');
-  const focusKey = focusedRow ? (focusedRow.dataset.taskRow ? 'task:' + focusedRow.dataset.taskRow : 'run:' + focusedRow.dataset.runRow) : null;
-  list.replaceChildren();
-  taskStatusLabels.clear();
-  const projects = new Map([...projectFolders].map(folder => [projectKey(folder), { folder, entries: [], runs: [] }]));
-  const query = byId('project-search').value.trim().toLowerCase();
-  for (const task of tasks) {
-    const folder = taskProjectFolder(task);
-    const key = projectKey(folder);
-    if (!projects.has(key)) projects.set(key, { folder, entries: [], runs: [] });
-    projects.get(key).entries.push(task);
+// ── 터미널 목록(왼쪽 패널, 설계 §3.1·§3.2) ─────────────────────────────────
+// 한 줄 = 지금 열린 터미널(패널) 하나. 상태 규칙은 renderer/core/terminal-model.mjs 하나를 쓴다.
+// 작업(task)은 터미널에 붙는 정보다. 닫은 작업은 `기록` 보기에 있다.
+
+// 터미널 폴더의 저장소 뿌리·브랜치(.git/HEAD만 읽는다). 15초 동안 다시 쓰고, 바뀌면 목록을 다시 그린다.
+const gitHeads = new Map();
+function gitHeadFor(cwd) {
+  if (!cwd) return null;
+  const key = projectKey(cwd);
+  let cached = gitHeads.get(key);
+  if (!cached || (!cached.pending && Date.now() - cached.at > 15000)) {
+    const entry = { value: cached?.value ?? null, at: Date.now(), pending: true };
+    gitHeads.set(key, entry);
+    api.gitHead(cwd).then(value => {
+      const changed = JSON.stringify(value ?? null) !== JSON.stringify(entry.value);
+      entry.value = value ?? null;
+      entry.pending = false;
+      entry.at = Date.now();
+      if (changed) scheduleSidebarRuns();
+    }).catch(() => { entry.pending = false; });
+    cached = entry;
   }
-  // 지금 도는 실행(작업이든 셸이든). 작업의 실행은 그 작업 행이 보여 주고, 셸 실행은 실행 행으로 보인다.
-  const live = [...liveRuns.values()].filter(run => panes.has(run.paneId));
-  const knownFolders = [...projects.values()].map(project => project.folder);
-  for (const run of live) {
-    const task = runTask(run);
-    const folder = task ? taskProjectFolder(task) : runProjectFolder(run, knownFolders);
-    const key = projectKey(folder);
-    if (!projects.has(key)) projects.set(key, { folder, entries: [], runs: [] });
-    projects.get(key).runs.push(run);
+  return cached.value;
+}
+api.onGitChanged?.(root => {
+  const key = projectKey(String(root ?? ''));
+  for (const [cwd, entry] of gitHeads) if (cwd === key || cwd.startsWith(key + '\\')) entry.at = 0;
+  scheduleSidebarRuns();
+});
+
+// 터미널 폴더의 프로젝트: 등록한 프로젝트 폴더 중 가장 깊은 것 → 저장소 뿌리 → 그 폴더.
+function folderProject(cwd, head) {
+  const key = projectKey(cwd);
+  let best = null;
+  for (const folder of projectFolders) {
+    const candidate = projectKey(folder);
+    if ((key === candidate || key.startsWith(candidate + '\\')) && (!best || candidate.length > projectKey(best).length)) best = folder;
   }
+  return best ?? head?.root ?? cwd;
+}
 
-  // 확인 필요: 입력 대기 → 실패 → 확인하지 않은 완료, 같은 묶음은 최근 신호 순. 최대 5행.
-  const rank = { waiting: 0, failed: 1, done: 2 };
-  const attention = live.filter(run => run.status === 'waiting' || ((run.status === 'failed' || run.status === 'done') && run.unseen))
-    .sort((a, b) => rank[a.status] - rank[b.status] || (b.lastEventAt ?? 0) - (a.lastEventAt ?? 0));
-  if (attention.length) {
-    const section = document.createElement('section');
-    section.className = 'group attention-group';
-    section.setAttribute('aria-label', '확인 필요');
-    const heading = document.createElement('div');
-    heading.className = 'attention-heading';
-    heading.textContent = '확인 필요 ' + attention.length;
-    section.append(heading);
-    const visible = attentionExpanded ? attention : attention.slice(0, 5);
-    for (const run of visible) {
-      const folder = runTask(run) ? taskProjectFolder(runTask(run)) : runProjectFolder(run, knownFolders);
-      section.append(buildRunRow(run, projectNameOf(folder)));
-    }
-    if (attention.length > visible.length) {
-      const more = button(attention.length - visible.length + '개 더', () => { attentionExpanded = true; tasksSidebar(); });
-      more.className = 'dormant-more-link';
-      section.append(more);
-    }
-    list.append(section);
-  }
+// 위치: 작업 영역의 몇 번째 패널인지, 스크래치인지.
+function terminalLocation(tab) {
+  if (!tab?.workArea) return '스크래치';
+  const index = [...panelTree.querySelectorAll('.workspace-panel')].indexOf(tab.workArea.panel);
+  return index >= 0 ? '패널 ' + (index + 1) : '숨긴 패널';
+}
 
-  let shown = 0;
-  for (const [key, { folder, entries, runs }] of projects) {
-    if (removedProjects.has(key)) continue;
-    const matching = entries.filter(task => (folder + ' ' + task.name + ' ' + agentName(task) + ' ' + (task.worktree?.branch ?? '') + ' ' + (runtime(task).pullRequest?.number ?? '')).toLowerCase().includes(query));
-    const shellRuns = runs.filter(run => !runTask(run) && (folder + ' ' + runName(run) + ' ' + run.agent + ' ' + (run.cwd ?? '')).toLowerCase().includes(query));
-    if (!matching.length && !shellRuns.length && !folder.toLowerCase().includes(query)) continue;
-    shown++;
-    const group = document.createElement('section');
-    group.className = 'group project-group';
-    group.dataset.folded = String(!query && foldedProjects.has(key));
-    const header = document.createElement('div');
-    header.className = 'project-heading';
-    const folded = !query && foldedProjects.has(key);
-    const projectName = document.createElement('span');
-    projectName.className = 'project-name';
-    projectName.textContent = projectNameOf(folder);
-    // 접기·펼치기는 목록을 다시 그리지 않고 이 묶음의 data-folded만 바꾼다(포커스·스크롤 유지).
-    const name = button('', () => {
-      if (foldedProjects.has(key)) foldedProjects.delete(key);
-      else foldedProjects.add(key);
-      const nowFolded = !byId('project-search').value.trim() && foldedProjects.has(key);
-      group.dataset.folded = String(nowFolded);
-      name.setAttribute('aria-expanded', String(!nowFolded));
-    });
-    name.className = 'project-toggle';
-    const chevron = document.createElement('span');
-    chevron.className = 'project-chevron';
-    setPanelIcon(chevron, 'chevron');
-    const tile = document.createElement('span');
-    tile.className = 'project-avatar';
-    tile.textContent = [...projectName.textContent][0]?.toUpperCase() ?? '?';
-    tile.ariaHidden = 'true';
-    name.append(chevron, tile, projectName);
-    // 접혀 있어도 읽히게 머리줄에 실행 수와 입력 대기 수를 붙인다.
-    if (runs.length) {
-      const waiting = runs.filter(run => run.status === 'waiting').length;
-      const count = document.createElement('span');
-      count.className = 'project-run-count';
-      count.dataset.waiting = String(waiting > 0);
-      count.textContent = '실행 ' + runs.length + (waiting ? ' · 대기 ' + waiting : '');
-      name.append(count);
-    }
-    name.title = folder;
-    name.setAttribute('aria-expanded', String(!folded));
-    const shell = button('', () => newShellTab(folder).catch(report));
-    shell.className = 'icon-button';
-    setPanelIcon(shell, 'terminal');
-    shell.title = shell.ariaLabel = '이 폴더에서 터미널 열기';
-    const add = button('', () => openLaunchDialog(workAreaFor(), folder));
-    add.className = 'icon-button';
-    setPanelIcon(add, 'plus');
-    add.title = add.ariaLabel = '이 폴더에서 새 작업 세션 (Ctrl+N)';
-    header.dataset.projectKey = key;
-    header.append(name, shell, add);
-    header.oncontextmenu = event => { event.preventDefault(); showProjectMenu(key, folder, projectName.textContent, event.clientX, event.clientY); };
-    group.append(header);
+// 지금 이 터미널에서 도는 에이전트. 직접 친 CLI(prompt.ps1의 started)가 앞서고, 끝났으면 셸이다.
+function paneAgent(pane) {
+  if (pane.agentState === 'started') return pane.agentName ?? (isAgentLauncher(pane.launcher) ? pane.launcher : 'custom');
+  if (pane.agentState === 'returned' || pane.agentState === 'missing') return 'shell';
+  if (['codex', 'claude', 'agy'].includes(pane.launcher)) return pane.launcher;
+  if (pane.launcher === 'custom' && pane.runId && liveRuns.has(pane.runId)) return 'custom';
+  return 'shell';
+}
 
-    // 실행 중인 행(작업이든 셸이든)을 먼저, 그 아래 실행이 없는 열린 작업.
-    const running = new Set(runs.map(runTask).filter(Boolean));
-    const openList = matching.filter(t => !closedTasks.has(t.id));
-    const openRunning = openList.filter(task => running.has(task));
-    const openIdle = openList.filter(task => !running.has(task));
-    const dormantList = matching
-      .filter(t => closedTasks.has(t.id))
-      .sort((a, b) => (b.closedAt ?? b.activeAt ?? b.createdAt ?? 0) - (a.closedAt ?? a.activeAt ?? a.createdAt ?? 0));
-
-    const buildRow = (task, dormant) => {
-      const state = runtime(task);
-      const item = button('', () => chooseTask(task));
-      item.className = 'tab task-tab';
-      item.title = dormant
-        ? task.name + ' 다시 열기 · ' + task.cwd
-        : agentName(task) + ' · ' + (task.worktree ? task.worktree.branch + ' · ' : '') + task.cwd + (state.lastDiffSummary ? '\n마지막 턴: ' + state.lastDiffSummary : '');
-      item.setAttribute('aria-current', String(!dormant && task === selectedTask));
-
-      const title = document.createElement('span');
-      title.className = 'task-tab-name';
-      title.textContent = task.name;
-      const age = document.createElement('span');
-      age.className = 'task-tab-age';
-      age.textContent = timeAgo(dormant ? (task.closedAt ?? task.activeAt ?? task.createdAt) : (task.activeAt ?? task.createdAt));
-      age.title = dormant ? '닫은 시각' : '마지막 활동';
-      const top = document.createElement('span');
-      top.className = 'task-tab-line';
-      top.append(agentMark(task.provider), title);
-      if (!dormant) top.append(stateGlyph(taskState(state)));
-      top.append(age);
-      item.append(top);
-
-      // §4.2 + G3: worktree 브랜치·PR/CI·상태 줄. 열린 작업은 상태 글자가 나중에 생길 수 있어 늘 만들고, 비었으면 숨긴다.
-      const pr = state.pullRequest;
-      const badge = document.createElement('span');
-      badge.className = 'task-tab-status';
-      if (task.worktree || pr || !dormant) {
-        const meta = document.createElement('span');
-        meta.className = 'task-tab-meta';
-        if (task.worktree) {
-          const whereIcon = document.createElement('span');
-          setPanelIcon(whereIcon, 'branch');
-          const where = document.createElement('span');
-          where.className = 'task-tab-where';
-          where.textContent = task.worktree.branch;
-          meta.append(whereIcon, where);
-        }
-        if (pr) {
-          const prEl = document.createElement('span');
-          prEl.className = 'task-pr-badge';
-          const ciGlyph = pr.ciState === 'fail' ? ' ✗' : pr.ciState === 'pass' ? ' ✓' : pr.ciState === 'pending' ? ' ◌' : '';
-          const rev = pr.reviewDecision === 'CHANGES_REQUESTED' ? ' 수정 요청' : pr.reviewDecision === 'APPROVED' ? ' 승인됨' : '';
-          prEl.textContent = '#' + pr.number + ciGlyph + rev;
-          if (pr.ciState === 'fail') prEl.dataset.severity = 'critical';
-          else if (pr.reviewDecision === 'CHANGES_REQUESTED') prEl.dataset.severity = 'warn';
-          prEl.title = pr.title || ('PR #' + pr.number);
-          meta.append(prEl);
-        }
-        if (!dormant) meta.append(badge);
-        meta.hidden = !task.worktree && !pr && !(!dormant && taskStatus(state));
-        item.append(meta);
-      }
-      taskStatusLabels.set(task.id, badge);
-      if (!dormant) updateTaskStatus(task);
-
-      const row = document.createElement('div');
-      row.className = 'project-task-row';
-      row.dataset.taskRow = task.id;
-      if (dormant) row.dataset.dormant = 'true';
-      if (state.unreadDone) row.dataset.unread = 'true';
-      row.append(item);
-      if (dormant) {
-        const actions = document.createElement('div');
-        actions.className = 'task-dormant-actions';
-        const reopen = button('', () => chooseTask(task));
-        reopen.className = 'icon-button';
-        reopen.title = reopen.ariaLabel = task.name + ' 다시 열기';
-        setPanelIcon(reopen, 'undo-2');
-        const more = button('', () => {
-          const rect = more.getBoundingClientRect();
-          showContextMenu([
-            ['다시 열기', () => chooseTask(task)],
-            ['아카이브', () => window.hermitTaskMeta?.toggleArchive(task.id)],
-            ['목록에서 지우기…', () => forgetTask(task)]
-          ], rect.right - 150, rect.bottom + 2, task.name);
-        });
-        more.className = 'icon-button';
-        more.title = more.ariaLabel = task.name + ' 더 보기';
-        setPanelIcon(more, 'more');
-        actions.append(reopen, more);
-        row.append(actions);
-      } else {
-        const close = button('', () => requestCloseTask(task));
-        close.className = 'icon-button task-close';
-        close.title = close.ariaLabel = task.name + ' 닫기';
-        setPanelIcon(close, 'close');
-        row.append(close);
-      }
-      return row;
+// 열린 터미널 전부를 모델 값으로. 아직 시작하지 않은 작업 탭(배치 복원 뒤 처음 볼 때 연다)도 한 줄로 넣는다.
+function terminalItems() {
+  const model = window.hermitTerminalModel;
+  if (!model) return [];
+  const items = [];
+  for (const pane of panes.values()) {
+    const tab = pane.tab;
+    if (!tab) continue;
+    const task = tab.task ?? null;
+    const state = task ? runtime(task) : null;
+    const run = pane.runId ? liveRuns.get(pane.runId) : null;
+    const cwd = pane.promptDirectory || pane.cwd || task?.cwd || '';
+    const head = gitHeadFor(cwd);
+    const projectFolder = task ? taskProjectFolder(task) : folderProject(cwd, head);
+    const raw = {
+      id: pane.id, pane, tab, task, cwd,
+      agent: paneAgent(pane),
+      tui: task ? state.tuiState : pane.hookState,
+      runStatus: run?.status,
+      unseen: task ? !!state.unreadDone : !!run?.unseen,
+      exited: !!pane.exited, exitCode: pane.exitCode,
+      commandRunning: pane.commandRunning ?? null,
+      lastResult: pane.lastResult ?? null,
+      turnStartedAt: run?.turnStartedAt ?? null,
+      startedAt: run?.startedAt ?? null,
+      lastActivityAt: Math.max(run?.lastEventAt ?? 0, pane.lastResult?.at ?? 0, task?.activeAt ?? 0) || null,
+      project: projectNameOf(projectFolder), projectFolder,
+      branch: task?.worktree?.branch ?? head?.branch ?? '',
+      location: terminalLocation(tab),
+      name: task?.name ?? tab.name ?? ''
     };
-
-    for (const task of openRunning) group.append(buildRow(task, false));
-    for (const run of shellRuns) group.append(buildRunRow(run));
-    for (const task of openIdle) group.append(buildRow(task, false));
-    // 닫은 작업은 '닫은 작업 N'으로 접어 둔다(검색 중에는 펼친다).
-    if (dormantList.length) {
-      const expanded = !!query || expandedDormantProjects.has(key);
-      const toggle = button('닫은 작업 ' + dormantList.length, () => {
-        if (expandedDormantProjects.has(key)) expandedDormantProjects.delete(key);
-        else expandedDormantProjects.add(key);
-        const open = expandedDormantProjects.has(key);
-        dormantBox.hidden = !open;
-        toggle.setAttribute('aria-expanded', String(open));
-      });
-      toggle.className = 'dormant-more-link dormant-toggle';
-      toggle.setAttribute('aria-expanded', String(expanded));
-      const dormantBox = document.createElement('div');
-      dormantBox.className = 'dormant-list';
-      dormantBox.hidden = !expanded;
-      for (const task of dormantList) dormantBox.append(buildRow(task, true));
-      group.append(toggle, dormantBox);
-    }
-    list.append(group);
+    const view = model.classify(raw);
+    items.push({ ...raw, ...view, signalAt: run?.lastEventAt ?? pane.commandRunning?.at ?? pane.lastResult?.at ?? 0 });
   }
-  if (!shown && query) {
+  for (const [taskId, tab] of sessionTabs) {
+    if (tab.activePane || tab.panes?.length || !tab.workArea) continue;
+    const task = tab.task ?? tasks.find(item => item.id === taskId);
+    if (!task) continue;
+    const projectFolder = taskProjectFolder(task);
+    items.push({
+      id: 'task:' + task.id, pane: null, tab, task, cwd: task.cwd, agent: task.provider || 'shell',
+      project: projectNameOf(projectFolder), projectFolder, branch: task.worktree?.branch ?? '',
+      location: terminalLocation(tab), name: task.name,
+      state: 'idle', text: '열지 않음', since: task.activeAt ?? task.createdAt ?? null, timeKind: 'activity', signalAt: 0
+    });
+  }
+  return model.distinguish(items);
+}
+
+// 목록에서 고르기: 그 터미널의 패널·탭을 앞으로, 터미널에 포커스. 확인하지 않은 완료·실패는 본 것으로.
+function goToTerminal(item) {
+  const { pane, tab, task } = item;
+  if (!pane) {
+    if (tab?.workArea) activateWorkAreaTab(tab);
+    return;
+  }
+  if (tab.workArea) activateWorkAreaTab(tab);
+  else { setDrawer(true); selectTab(tab, true); }
+  selectPane(pane, true);
+  if (task) markTaskSeen(task);
+  if (pane.runId && liveRuns.get(pane.runId)?.unseen) seeRun(pane.runId);
+  markPaneSeen(pane);
+}
+
+const terminalGlyphs = { waiting: '?', failed: '✗', done: '✓', working: '◐', running: '●', idle: '·' };
+let terminalView = 'terminals';
+let projectFilter = '';
+let lastTerminalOrder = null;
+let projectSectionOpen = localStorage.getItem('hermit-project-section') !== 'closed';
+
+function terminalRow(item) {
+  const model = window.hermitTerminalModel;
+  const row = document.createElement('div');
+  row.className = 'terminal-row';
+  row.setAttribute('role', 'listitem');
+  row.dataset.terminalRow = item.id;
+  row.dataset.state = item.state;
+  if (item.pane && currentPane() === item.pane) row.dataset.current = 'true';
+  const main = button('', () => goToTerminal(item));
+  main.className = 'terminal-row-main';
+  const glyph = document.createElement('span');
+  glyph.className = 'terminal-glyph';
+  glyph.dataset.state = item.state;
+  glyph.textContent = terminalGlyphs[item.state] ?? '·';
+  glyph.setAttribute('aria-hidden', 'true');
+  const agent = document.createElement('span');
+  agent.className = 'terminal-agent';
+  agent.textContent = model.agentLabel(item.agent) + (item.suffix ? ' · ' + item.suffix : '');
+  const status = document.createElement('span');
+  status.className = 'terminal-status';
+  status.textContent = item.text;
+  const age = document.createElement('span');
+  age.className = 'terminal-age';
+  age.textContent = model.shortAge(item.since);
+  age.title = item.since ? (item.timeKind === 'elapsed' ? '시작 ' : '마지막 활동 ') + new Date(item.since).toLocaleTimeString('ko-KR') : '';
+  const line = document.createElement('span');
+  line.className = 'terminal-row-line';
+  line.append(glyph, agent, status, age);
+  const meta = document.createElement('span');
+  meta.className = 'terminal-row-meta';
+  meta.textContent = model.secondLine(item);
+  main.append(line, meta);
+  main.title = [item.name, item.cwd, item.task?.worktree ? 'worktree · ' + item.task.worktree.branch : ''].filter(Boolean).join('\n');
+  main.setAttribute('aria-label', [model.stateLabels[item.state], model.agentLabel(item.agent), item.text, model.secondLine(item)].filter(Boolean).join(', '));
+  const more = button('', () => {
+    const rect = more.getBoundingClientRect();
+    showTerminalMenu(item, rect.right - 180, rect.bottom + 2, agent);
+  });
+  more.className = 'icon-button terminal-row-more';
+  more.title = more.ariaLabel = '더 보기';
+  setPanelIcon(more, 'more');
+  row.oncontextmenu = event => { event.preventDefault(); showTerminalMenu(item, event.clientX, event.clientY, agent); };
+  row.append(main, more);
+  return row;
+}
+
+// 줄 메뉴: 이동·이름·이어받기·경로·닫기. 작업이 붙은 터미널은 작업 메뉴(고정·태그·채팅·PR 등)를 함께 보인다.
+function showTerminalMenu(item, x, y, labelElement) {
+  const { pane, tab, task } = item;
+  const close = () => task ? requestCloseTask(task) : closeTab(tab);
+  const own = [
+    ['이 터미널로 이동', () => goToTerminal(item)],
+    ['이름 바꾸기', () => editInline(labelElement, name => task ? renameTask(task, name) : renameTab(tab, name))],
+    pane && !task ? ['다른 에이전트로 이어받기…', () => openHandoff(pane)] : null,
+    item.cwd ? ['폴더 경로 복사', async () => { await api.copy(item.cwd); toast('경로를 복사했습니다.', { kind: 'info', timeout: 2000 }); }] : null,
+    null,
+    ['터미널 닫기', close]
+  ];
+  const taskItems = task ? (window.hermitTaskMeta?.taskMenuItems(task) ?? []) : [];
+  showContextMenu(task ? [own[0], own[1], null, ...taskItems] : own, x, y, item.name || window.hermitTerminalModel?.agentLabel(item.agent) || '터미널');
+}
+
+function renderProjects(items) {
+  const host = byId('project-rows');
+  const model = window.hermitTerminalModel;
+  const summary = new Map(model.projectSummary(items).map(entry => [projectKey(entry.folder || entry.project), entry]));
+  // 등록한 프로젝트는 터미널이 없어도 보인다(폴더에서 터미널 열기·메뉴).
+  for (const folder of projectFolders) {
+    const key = projectKey(folder);
+    if (removedProjects.has(key)) continue;
+    if (!summary.has(key)) summary.set(key, { project: projectNameOf(folder), folder, total: 0, counts: {} });
+  }
+  host.replaceChildren();
+  for (const [key, entry] of summary) {
+    if (!entry.folder) continue;
+    const row = document.createElement('div');
+    row.className = 'project-row';
+    row.dataset.projectKey = key;
+    row.dataset.active = String(projectFilter === key);
+    const main = button('', () => {
+      projectFilter = projectFilter === key ? '' : key;
+      tasksSidebar();
+    });
+    main.className = 'project-row-main';
+    main.title = entry.folder + (projectFilter === key ? '\n다시 누르면 거르기를 풉니다.' : '\n누르면 이 프로젝트의 터미널만 보입니다.');
+    main.setAttribute('aria-pressed', String(projectFilter === key));
+    const name = document.createElement('span');
+    name.className = 'project-row-name';
+    name.textContent = entry.project;
+    const counts = document.createElement('span');
+    counts.className = 'project-row-counts';
+    counts.textContent = model.stateOrder.filter(state => entry.counts[state])
+      .map(state => terminalGlyphs[state] + ' ' + entry.counts[state]).join(' · ');
+    main.append(name, counts);
+    const more = button('', () => {
+      const rect = more.getBoundingClientRect();
+      showProjectMenu(key, entry.folder, entry.project, rect.right - 200, rect.bottom + 2);
+    });
+    more.className = 'icon-button project-row-more';
+    more.title = more.ariaLabel = entry.project + ' 메뉴';
+    setPanelIcon(more, 'more');
+    row.oncontextmenu = event => { event.preventDefault(); showProjectMenu(key, entry.folder, entry.project, event.clientX, event.clientY); };
+    row.append(main, more);
+    host.append(row);
+  }
+  byId('project-section').hidden = !host.children.length;
+  byId('project-section').dataset.open = String(projectSectionOpen);
+  byId('project-section-toggle').setAttribute('aria-expanded', String(projectSectionOpen));
+  host.hidden = !projectSectionOpen;
+}
+
+// 기록: 닫은 작업(고정·아카이브·태그 필터는 task-manager.mjs가 #history-panel에 붙인다).
+function renderHistory() {
+  const list = byId('history-list');
+  const query = byId('project-search').value.trim().toLowerCase();
+  list.replaceChildren();
+  const closed = tasks.filter(task => closedTasks.has(task.id))
+    .filter(task => (task.name + ' ' + agentName(task) + ' ' + taskProjectFolder(task) + ' ' + (task.worktree?.branch ?? '')).toLowerCase().includes(query))
+    .sort((a, b) => (b.closedAt ?? b.activeAt ?? b.createdAt ?? 0) - (a.closedAt ?? a.activeAt ?? a.createdAt ?? 0));
+  for (const task of closed) {
+    const row = document.createElement('div');
+    row.className = 'terminal-row history-row';
+    row.dataset.taskRow = task.id;
+    row.dataset.dormant = 'true';
+    // 다시 열면 터미널 목록으로 돌아간다(연 터미널이 거기 보인다).
+    const main = button('', () => { terminalView = 'terminals'; chooseTask(task); });
+    main.className = 'terminal-row-main';
+    main.title = task.name + ' 다시 열기 · ' + task.cwd;
+    const agent = document.createElement('span');
+    agent.className = 'terminal-agent';
+    agent.textContent = task.name;
+    const age = document.createElement('span');
+    age.className = 'terminal-age';
+    age.textContent = timeAgo(task.closedAt ?? task.activeAt ?? task.createdAt);
+    age.title = '닫은 시각';
+    const line = document.createElement('span');
+    line.className = 'terminal-row-line';
+    line.append(agentMark(task.provider), agent, age);
+    const meta = document.createElement('span');
+    meta.className = 'terminal-row-meta';
+    meta.textContent = [projectNameOf(taskProjectFolder(task)), task.worktree?.branch, agentShortName(task.provider)].filter(Boolean).join(' · ');
+    main.append(line, meta);
+    const more = button('', () => {
+      const rect = more.getBoundingClientRect();
+      showContextMenu(window.hermitTaskMeta?.taskMenuItems(task) ?? [['다시 열기', () => chooseTask(task)]], rect.right - 180, rect.bottom + 2, task.name);
+    });
+    more.className = 'icon-button terminal-row-more';
+    more.title = more.ariaLabel = task.name + ' 더 보기';
+    setPanelIcon(more, 'more');
+    row.append(main, more);
+    list.append(row);
+  }
+  if (!closed.length) {
     const empty = document.createElement('p');
     empty.className = 'empty sidebar-empty';
-    empty.textContent = '“' + query + '”와 맞는 프로젝트·작업이 없습니다.';
+    empty.textContent = query ? '“' + query + '”와 맞는 닫은 작업이 없습니다.' : '닫은 작업이 없습니다. 작업이 붙은 터미널을 닫으면 여기에 남고, 다시 열면 같은 대화로 이어 갑니다.';
     list.append(empty);
   }
-  if (focusKey) {
-    const [kind, id] = [focusKey.slice(0, focusKey.indexOf(':')), focusKey.slice(focusKey.indexOf(':') + 1)];
-    list.querySelector('[data-' + kind + '-row="' + CSS.escape(id) + '"] button')?.focus({ preventScroll: true });
-  }
-  // P1: MutationObserver 대신 tasksSidebar 끝에서 1회만 장식한다.
   window.decorateTaskList?.();
 }
 
-// 실행 행: 상태 · 이름(작업명, 없으면 '셸') · 에이전트 · 경과 시간 / 폴더 · 상태. project가 있으면(확인 필요) 프로젝트 이름을 붙인다.
-function buildRunRow(run, project) {
-  const kind = runGlyphState(run);
-  const task = runTask(run);
-  const item = button('', () => goToRun(run));
-  item.className = 'tab task-tab run-tab';
-  const since = run.turnStartedAt ?? run.startedAt;
-  const elapsed = run.status === 'done' || run.status === 'failed' ? run.lastEventAt : since;
-  item.title = runName(run) + ' · ' + launcherName(run.agent === 'custom' ? 'shell' : run.agent) + '\n' + (run.cwd ?? '') +
-    '\n' + (run.turnStartedAt ? '이번 턴 시작 ' : run.status === 'done' || run.status === 'failed' ? '마지막 신호 ' : '실행 시작 ') + new Date(elapsed).toLocaleTimeString('ko-KR');
-  const title = document.createElement('span');
-  title.className = 'task-tab-name';
-  title.textContent = runName(run);
-  const age = document.createElement('span');
-  age.className = 'task-tab-age';
-  age.textContent = timeAgo(elapsed);
-  const top = document.createElement('span');
-  top.className = 'task-tab-line';
-  top.append(agentMark(run.agent === 'custom' ? 'shell' : task?.provider ?? run.agent), title, stateGlyph(kind), age);
-  const meta = document.createElement('span');
-  meta.className = 'task-tab-meta';
-  const where = document.createElement('span');
-  where.className = 'task-tab-where';
-  where.textContent = project ?? (run.cwd ? run.cwd.split(/[\\/]/).filter(Boolean).at(-1) : '');
-  const status = document.createElement('span');
-  status.className = 'task-tab-status';
-  status.dataset.state = kind;
-  status.dataset.attention = String(kind === 'waiting');
-  status.textContent = runStatusText[run.status] ?? '';
-  meta.append(where, status);
-  item.append(top, meta);
-  const row = document.createElement('div');
-  row.className = 'project-task-row run-row';
-  row.dataset.runRow = run.id;
-  if (run.unseen && (run.status === 'done' || run.status === 'failed')) row.dataset.unread = 'true';
-  // 더 보기: 이동·확인 처리·경로. 승인이나 명령을 대신 실행하는 동작은 두지 않는다.
-  const more = button('', () => {
-    const rect = more.getBoundingClientRect();
-    showContextMenu([
-      ['터미널로 이동', () => goToRun(run)],
-      run.unseen ? ['확인함으로 표시', () => { if (task) markTaskSeen(task); seeRun(run.id); }] : null,
-      run.cwd ? ['폴더 경로 복사', async () => { await api.copy(run.cwd); toast('경로를 복사했습니다.', { kind: 'info', timeout: 2000 }); }] : null
-    ], rect.right - 160, rect.bottom + 2, runName(run));
-  });
-  more.className = 'icon-button task-close';
-  more.title = more.ariaLabel = runName(run) + ' 더 보기';
-  setPanelIcon(more, 'more');
-  row.append(item, more);
-  return row;
+function tasksSidebar() {
+  scheduleTrayState();
+  const history = terminalView === 'history';
+  byId('terminal-view').hidden = history;
+  byId('history-panel').hidden = !history;
+  byId('show-history').setAttribute('aria-pressed', String(history));
+  if (history) { renderHistory(); return; }
+  const model = window.hermitTerminalModel;
+  if (!model) return;
+  const rowsHost = byId('terminal-rows');
+  const query = byId('project-search').value.trim().toLowerCase();
+  const all = terminalItems();
+  let items = all.filter(item => !projectFilter || projectKey(item.projectFolder || '') === projectFilter);
+  if (query) items = items.filter(item => [model.agentLabel(item.agent), item.text, item.name, item.project, item.branch, item.location, item.cwd]
+    .join(' ').toLowerCase().includes(query));
+  let ordered = model.sortTerminals(items);
+  // 목록에 포커스가 있으면 순서를 지킨다(눈앞에서 줄이 뛰지 않게). 포커스가 나가면 다시 정렬한다.
+  const focusedRow = document.activeElement?.closest?.('#terminal-rows [data-terminal-row]');
+  if (focusedRow && lastTerminalOrder) ordered = model.keepOrder(ordered, lastTerminalOrder);
+  lastTerminalOrder = ordered.map(item => item.id);
+  rowsHost.replaceChildren(...ordered.map(terminalRow));
+  if (!ordered.length) {
+    const empty = document.createElement('p');
+    empty.className = 'empty sidebar-empty';
+    empty.textContent = query || projectFilter ? '맞는 터미널이 없습니다.' : '열린 터미널이 없습니다. + 로 터미널을 엽니다.';
+    rowsHost.append(empty);
+  }
+  if (focusedRow) rowsHost.querySelector('[data-terminal-row="' + CSS.escape(focusedRow.dataset.terminalRow) + '"] .terminal-row-main')?.focus({ preventScroll: true });
+  byId('terminal-count').textContent = '터미널 ' + all.length;
+  renderProjects(all);
 }
+window.scheduleTerminalList = () => scheduleSidebarRuns();
+
+byId('show-history').onclick = () => { terminalView = terminalView === 'history' ? 'terminals' : 'history'; tasksSidebar(); };
+byId('project-section-toggle').onclick = () => {
+  projectSectionOpen = !projectSectionOpen;
+  localStorage.setItem('hermit-project-section', projectSectionOpen ? 'open' : 'closed');
+  tasksSidebar();
+};
+// 포커스가 목록을 떠나면 미뤄 둔 정렬을 적용한다.
+byId('terminal-rows').addEventListener('focusout', event => {
+  if (!byId('terminal-rows').contains(event.relatedTarget)) { lastTerminalOrder = null; scheduleSidebarRuns(); }
+});
+// 시간 글자(5m, 2h)를 새로 쓴다. 창이 가려져 있으면 쉰다.
+setInterval(() => { if (!document.hidden) scheduleSidebarRuns(); }, 30000);
+// 창으로 돌아오면 지금 보이는 터미널의 결과를 본 것으로 한다.
+window.addEventListener('focus', () => { const pane = currentPane(); if (pane) markPaneSeen(pane); });
 
 // 프로젝트 우클릭 메뉴: 목록에서 빼기는 여기로 옮겨 실수로 누르지 않게 했다.
 function showProjectMenu(key, folder, name, x, y) {

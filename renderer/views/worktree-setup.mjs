@@ -191,22 +191,6 @@ async function afterCreate(planned) {
   }
 }
 
-// 프로젝트 행 우클릭 메뉴: worktree 환경 설정…
-const projectMenu = toolElement('div', '', 'status-menu project-context-menu');
-projectMenu.popover = 'auto';
-projectMenu.id = 'project-context-menu';
-document.body.append(projectMenu);
-byId('task-list').addEventListener('contextmenu', event => {
-  const heading = event.target.closest?.('.project-heading');
-  const folder = heading?.querySelector('button[title]')?.title;
-  if (!folder) return;
-  event.preventDefault();
-  projectMenu.replaceChildren(button('worktree 환경 설정…', () => { projectMenu.hidePopover(); showWorktreeSetup(folder); }));
-  projectMenu.style.left = Math.min(event.clientX, innerWidth - 240) + 'px';
-  projectMenu.style.top = Math.min(event.clientY, innerHeight - 60) + 'px';
-  projectMenu.showPopover();
-  projectMenu.querySelector('button')?.focus();
-});
 
 window.worktreeSetup = { prepare, afterCreate, refreshLauncher };
 window.showWorktreeSetup = showWorktreeSetup;
