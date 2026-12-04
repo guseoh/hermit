@@ -93,8 +93,10 @@ test('formatHandoffPrompt: 한도 사유·세션 요약·Git·대기열을 구�
   });
   assert.match(text, /Claude.*사용량 한도/);
   assert.match(text, /9:20pm/);
-  assert.match(text, /## 초기 목표/);
-  assert.match(text, /## 이전 에이전트 진행 요약 및 남은 일/);
+  assert.match(text, /## 목표/);
+  assert.match(text, /## 남은 일\n- T17 결과·자기채점/, '요약의 "남은 일:" 칸을 읽어 계약 칸으로 옮긴다');
+  assert.match(formatHandoffPrompt({ context: { lastAssistantSummary: '절반 했다' } }), /## 남은 일\n\(이전 에이전트의 마지막 진행 요약\)\n절반 했다/);
+  assert.match(text, /## 끝낼 때/, '새 에이전트도 인계 칸을 남기게 한다');
   assert.match(text, /T17 결과·자기채점/);
   assert.match(text, /## 대기 중이던 후속 요청/);
   assert.match(text, /테스트 실행 후 PR 초안 작성/);
@@ -269,10 +271,10 @@ test('이어받기 맥락 고르기: 없는 항목은 이유와 함께 끄고, �
 
   const all = formatHandoffPrompt(selectHandoffInputs(inputs));
   assert.match(all, /## 노트 · 설계 메모\n토큰 갱신은 서버에서/);
-  assert.match(all, /## 현재 미커밋 변경 파일\n- src\/session\.js/);
+  assert.match(all, /## 바꾼 파일\n- src\/session\.js/);
   const some = formatHandoffPrompt(selectHandoffInputs(inputs, new Set(['goal', 'verification'])));
-  assert.match(some, /## 초기 목표\n세션 만료 처리/);
-  assert.match(some, /## 기록된 검증\nnpm test 실패/);
+  assert.match(some, /## 목표\n세션 만료 처리/);
+  assert.match(some, /## 검증 결과\nnpm test 실패/);
   assert.match(some, /브랜치: fix\/session/, '브랜치는 기본 정보로 남는다');
   assert.doesNotMatch(some, /설계 메모|src\/session\.js|최근 커밋|테스트도 고쳐 줘|절반 완료/);
 });

@@ -1,5 +1,6 @@
 // 한도 소진(Usage Limit) 감지 · 인라인 전환 배너 · 자동 폴백 · 구조화 핸드오프 프롬프트 빌더.
 // 순수 함수(detectQuotaLimit, pickFallbackProvider, formatHandoffPrompt, normalizePrefs)는 DOM 없이 단위 테스트 가능.
+import { parseContract, hasContract, contractRequest } from './handoff-contract.mjs';
 export const handoffPrefsKey = 'hermit-handoff-prefs-v1';
 export const PROVIDERS = ['claude', 'codex', 'agy'];
 export const DEFAULT_PREFS = {
@@ -128,22 +129,32 @@ export function formatHandoffPrompt({
   const tailBudget = lastSummary ? 2200 : 5000;
   const trimmedRecent = String(recentTerminal ?? '').trim().slice(-tailBudget);
 
+  // 구조화 인계 계약(handoff-contract.mjs) 순서: 목표 · 바꾼 파일 · 검증 결과 · 남은 일 · 주의. 그 뒤에 참고 자료.
+  // 이전 에이전트가 답 끝에 인계 칸을 남겼으면 그 칸을 쓰고, 없으면 진행 요약 전체를 '남은 일'에 둔다.
+  const left = parseContract(lastSummary);
+  const structured = hasContract(left);
+  const changed = statusFiles.length ? statusFiles.join('\n')
+    : editedFiles.length ? editedFiles.map(f => '- ' + f).join('\n') : (left.changed ?? '');
+  const verified = verification ? `${verification.profile ?? ''} ${verification.result ?? ''}`.trim() : (left.verification ?? '');
+  const goalText = [initialGoal, recentUsers.length && `최근 사용자 지시:\n${recentUsers.map((m, i) => `${i + 1}. ${m}`).join('\n')}`]
+    .filter(Boolean).join('\n\n') || (left.goal ?? '');
+
   const sections = [
     intro,
     cwd && `작업 폴더: ${cwd}`,
     branch && `브랜치: ${branch}${shortstat ? ` (${shortstat})` : ''}`,
-    initialGoal && `## 초기 목표\n${initialGoal}`,
-    recentUsers.length && `## 최근 사용자 지시\n${recentUsers.map((m, i) => `${i + 1}. ${m}`).join('\n')}`,
-    lastSummary && `## 이전 에이전트 진행 요약 및 남은 일\n${lastSummary}`,
+    goalText && `## 목표\n${goalText}`,
+    changed && `## 바꾼 파일\n${changed}`,
+    verified && `## 검증 결과\n${verified}`,
+    structured ? left.remaining && `## 남은 일\n${left.remaining}` : lastSummary && `## 남은 일\n(이전 에이전트의 마지막 진행 요약)\n${lastSummary}`,
+    structured && left.cautions && `## 주의\n${left.cautions}`,
     commits.length && `## 최근 커밋\n${commits.map(c => '- ' + c).join('\n')}`,
-    statusFiles.length && `## 현재 미커밋 변경 파일\n${statusFiles.join('\n')}`,
-    editedFiles.length && !statusFiles.length && `## 이전 에이전트가 수정한 파일\n${editedFiles.map(f => '- ' + f).join('\n')}`,
-    verification && `## 기록된 검증\n${verification.profile ?? ''} ${verification.result ?? ''}`.trim(),
     planner && `## 작업 메모(플래너)\n${String(planner).slice(0, 2500)}`,
     ...(Array.isArray(notes) ? notes : []).filter(note => note?.text?.trim()).slice(0, 5)
       .map(note => `## 노트 · ${note.name}\n${String(note.text).trim().slice(0, 3000)}`),
     Array.isArray(queuedPrompts) && queuedPrompts.length && `## 대기 중이던 후속 요청\n${queuedPrompts.map((q, i) => `${i + 1}. ${q}`).join('\n')}`,
-    trimmedRecent && `## 이전 에이전트 터미널 최근 출력\n${trimmedRecent}`
+    trimmedRecent && `## 이전 에이전트 터미널 최근 출력\n${trimmedRecent}`,
+    contractRequest()
   ];
 
   return sections.filter(Boolean).join('\n\n');

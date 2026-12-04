@@ -12,7 +12,7 @@ module.exports = async ({ evaluate, waitFor, assert, fs, path, fixtures }) => {
     assert.equal(await evaluate(item('verification') + '.querySelector("small").textContent'), 'npm test · 실패');
     assert.deepEqual(await evaluate(`[${item('notes')}.querySelector("input").disabled, ${item('notes')}.querySelector("small").textContent]`), [true, '연결한 노트가 없습니다']);
     assert.match(await evaluate('byId("handoff-text").value'), /handoff-smoke\.txt/);
-    assert.match(await evaluate('byId("handoff-text").value'), /## 기록된 검증/);
+    assert.match(await evaluate('byId("handoff-text").value'), /^## 검증 결과$/m);
 
     // Git 변경 요약을 끄면 내용에서 빠진다.
     await evaluate(`(() => { const box = ${item('git')}.querySelector("input"); box.checked = false; box.dispatchEvent(new Event("change")); return true; })()`);
@@ -24,7 +24,7 @@ module.exports = async ({ evaluate, waitFor, assert, fs, path, fixtures }) => {
     assert.match(await evaluate('byId("handoff-text").value'), /직접 덧붙임/);
     assert.equal(await evaluate('byId("handoff-rebuild").hidden'), false);
     await evaluate('byId("handoff-rebuild").click(); 0');
-    assert.doesNotMatch(await evaluate('byId("handoff-text").value'), /직접 덧붙임|## 기록된 검증/);
+    assert.doesNotMatch(await evaluate('byId("handoff-text").value'), /직접 덧붙임|^## 검증 결과$/m);
     await evaluate('byId("handoff-dialog").close(); 0');
 
     // 대상이 열리지 않으면: 새 작업은 남지 않고 대기열은 원래 작업으로 돌아온다.
