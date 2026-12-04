@@ -37,14 +37,30 @@ function duration(ms) {
   return Math.floor(minutes / 60) + '시간 ' + (minutes % 60) + '분';
 }
 
+// git status는 저장소 하나에 0.1~0.2초 걸리는 별도 프로세스다. 폴더가 많아도 한 번에 둘까지만 돌린다.
+const statusLimit = 2;
+let statusRunning = 0;
+const statusQueue = [];
+function queueStatus(run) {
+  statusQueue.push(run);
+  pumpStatus();
+}
+function pumpStatus() {
+  while (statusRunning < statusLimit && statusQueue.length) {
+    statusRunning++;
+    statusQueue.shift()().finally(() => { statusRunning--; pumpStatus(); });
+  }
+}
+
 // 작업 폴더의 변경 수치(에이전트 카드만). 같은 폴더는 한 번만, 15초 안에는 다시 묻지 않는다.
+// 현황판이 열려 있어도 가려져 있으면 새로 묻지 않는다(다시 보일 때 onShow가 다시 그린다).
 function changeSummary(cwd) {
   if (!cwd) return '';
   const cached = changes.get(cwd);
-  if (!cached || (!cached.pending && Date.now() - cached.at > changeTtl)) {
+  if (boardVisible() && (!cached || (!cached.pending && Date.now() - cached.at > changeTtl))) {
     const entry = { at: Date.now(), pending: true, files: cached?.files, added: cached?.added, removed: cached?.removed };
     changes.set(cwd, entry);
-    api.gitStatus(cwd).then(snapshot => {
+    queueStatus(() => api.gitStatus(cwd).then(snapshot => {
       const files = snapshot.files ?? [];
       Object.assign(entry, {
         files: new Set(files.map(file => file.name)).size,
@@ -55,10 +71,10 @@ function changeSummary(cwd) {
       entry.pending = false;
       entry.at = Date.now();
       scheduleAgentsBoard();
-    });
+    }));
   }
   const entry = changes.get(cwd);
-  if (!Number.isFinite(entry.files)) return '';
+  if (!Number.isFinite(entry?.files)) return '';
   return entry.files ? '파일 ' + entry.files + '개 · +' + entry.added + ' −' + entry.removed : '변경 없음';
 }
 
