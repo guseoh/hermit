@@ -1,6 +1,7 @@
 // 에이전트 한도 통합 IPC: agent-limits-get, agent-limits-refresh, agent-limits-updated.
 // Codex(app-server account/rateLimits/read + planType), Claude(main/claude-limits.cjs), agy(main/agy-limits.cjs).
 const { createClaudeLimitsFetcher } = require('../claude-limits.cjs');
+const agents = require('../../agents.js');
 const { createAgyLimitsFetcher } = require('../agy-limits.cjs');
 
 function formatCodexPlan(planType) {
@@ -51,7 +52,7 @@ module.exports = context => {
     send('agent-limits-updated', { ...state });
   });
 
-  async function refresh({ providers = ['codex', 'claude', 'agy'] } = {}) {
+  async function refresh({ providers = agents.ids } = {}) {
     const home = app.getPath('home');
     const tasks = [];
 

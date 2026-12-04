@@ -440,8 +440,8 @@ function terminalMenuEntries(pane) {
     ['현재 터미널 출력 지우기', () => { pane.terminal.clearSelection(); pane.terminal.write('\x1b[2J\x1b[3J\x1b[H'); pane.terminal.focus(); }],
     ['최근 화면 미리보기', () => showRecentContext(pane)],
     ['명령 결과 보기', () => { selectTab(pane.tab, false); selectPane(pane); openReview('results'); }],
-    pane.tab?.task || ['claude', 'codex', 'agy'].includes(runningAgent) ? null : undefined,
-    pane.tab?.task || ['claude', 'codex', 'agy'].includes(runningAgent) ? ['다른 에이전트로 이어하기…', () => window.openHandoff?.(pane.tab?.task ?? pane, { pane })] : undefined
+    pane.tab?.task || hermitAgents.isAgent(runningAgent) ? null : undefined,
+    pane.tab?.task || hermitAgents.isAgent(runningAgent) ? ['다른 에이전트로 이어하기…', () => window.openHandoff?.(pane.tab?.task ?? pane, { pane })] : undefined
   ];
 }
 

@@ -3,6 +3,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+// 렌더러는 agents.js를 <script>로 읽어 globalThis.hermitAgents를 둔다. 시험에서도 같은 정의를 쓴다.
+require('../agents.js');
 
 const load = name => import(pathToFileURL(path.join(__dirname, '..', 'renderer', 'core', name)).href);
 

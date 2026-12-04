@@ -263,7 +263,7 @@ function orderedAreaTabs(area) {
 function tabLabel(tab) { return tab.task?.name ?? tab.name; }
 function tabIcon(tab) {
   const launcher = tab.task?.provider ?? tab.activePane?.launcher;
-  const icon = ['codex', 'claude', 'agy'].includes(launcher) ? agentMark(launcher) : document.createElement('span');
+  const icon = hermitAgents.isAgent(launcher) ? agentMark(launcher) : document.createElement('span');
   if (!icon.classList.contains('agent-mark')) {
     icon.className = 'work-tab-icon';
     setPanelIcon(icon, tab.panes ? 'terminal' : tab.icon ?? 'terminal');
@@ -519,7 +519,7 @@ function showTabMenu(item, x, y) {
   const folder = tabFolder(item);
   const pane = item.activePane;
   const runningAgent = pane ? (window.hermitTerminalConfig?.runningAgent?.(pane) ?? pane.launcher) : null;
-  const canHandoff = Boolean(item.task || (runningAgent && ['claude', 'codex', 'agy'].includes(runningAgent)));
+  const canHandoff = Boolean(item.task || (runningAgent && hermitAgents.isAgent(runningAgent)));
   const entries = [
     ['이름 변경', () => {
       const label = area.strip.querySelector('.work-tab[data-active] .work-tab-label');

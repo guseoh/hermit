@@ -117,7 +117,7 @@ function rememberPaletteCommand(command) {
 // 제목·유형·프로젝트·브랜치·경로로 찾고, 둘째 줄에 위치(패널·스크래치)와 경로를 보인다.
 function openTabKind(tab) {
   if (tab.task) return '작업';
-  if (tab.panes) return tab.activePane && ['codex', 'claude', 'agy'].includes(tab.activePane.launcher) ? '에이전트 CLI' : '터미널';
+  if (tab.panes) return tab.activePane && hermitAgents.isAgent(tab.activePane.launcher) ? '에이전트 CLI' : '터미널';
   if (tab.agentsBoard) return '보드';
   return { note: '노트', files: '파일', web: '미리보기' }[tab.icon] ?? '탭';
 }

@@ -123,7 +123,7 @@ export function isAgentTerminal(pane) {
 export function runningAgent(pane) {
   if (!pane || pane.agentState === 'returned' || pane.agentState === 'missing') return null;
   if (pane.agentState === 'started' && pane.agentName) return pane.agentName;
-  return ['claude', 'codex', 'agy'].includes(pane.launcher) ? pane.launcher : null;
+  return globalThis.hermitAgents.isAgent(pane.launcher) ? pane.launcher : null;
 }
 
 export const shiftEnterTui = '\x1b\r';

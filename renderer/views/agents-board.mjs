@@ -98,7 +98,7 @@ function card(item) {
   const open = button('', () => goToTerminal(item));
   open.className = 'agent-board-open';
   open.title = '이 터미널로 이동';
-  const mark = ['codex', 'claude', 'agy'].includes(item.agent) ? agentMark(item.agent) : element('span', 'terminal-glyph', '›');
+  const mark = globalThis.hermitAgents.isAgent(item.agent) ? agentMark(item.agent) : element('span', 'terminal-glyph', '›');
   open.append(mark, element('strong', '', model.agentLabel(item.agent) + (item.suffix ? ' · ' + item.suffix : '')));
   const meta = element('p', 'agent-board-meta', model.secondLine(item));
   meta.title = item.cwd;

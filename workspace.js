@@ -74,12 +74,12 @@ function runtime(task) {
 }
 
 function agentName(task) {
-  return { claude: 'Claude Code', agy: 'Antigravity', shell: '셸', codex: 'Codex' }[task?.provider] ?? 'Codex';
+  return task?.provider === 'shell' ? '셸' : hermitAgents.name(task?.provider) || 'Codex';
 }
 // 폴더 경로의 마지막 이름(프로젝트 이름으로 쓴다).
 function projectNameOf(folder) { return folder.split(/[\\/]/).filter(Boolean).at(-1) ?? folder; }
 function agentShortName(provider) {
-  return { claude: 'Claude', agy: 'Antigravity', shell: '셸' }[provider] ?? 'Codex';
+  return provider === 'shell' ? '셸' : hermitAgents.short(provider) || 'Codex';
 }
 function otherProviders(provider) {
   return ['codex', 'claude', 'agy'].filter(id => id !== (provider || 'codex'));
@@ -325,7 +325,7 @@ function terminalLocation(tab) {
 function paneAgent(pane) {
   if (pane.agentState === 'started') return pane.agentName ?? (isAgentLauncher(pane.launcher) ? pane.launcher : 'custom');
   if (pane.agentState === 'returned' || pane.agentState === 'missing') return 'shell';
-  if (['codex', 'claude', 'agy'].includes(pane.launcher)) return pane.launcher;
+  if (hermitAgents.isAgent(pane.launcher)) return pane.launcher;
   if (pane.launcher === 'custom' && pane.runId && liveRuns.has(pane.runId)) return 'custom';
   return 'shell';
 }
@@ -670,7 +670,7 @@ async function forgetTask(task) {
 
 // ── 작업 세션(터미널) ──────────────────────────────────────────────────────
 function sessionLauncher(task) {
-  return ['codex', 'claude', 'agy'].includes(task.provider) ? task.provider : 'shell';
+  return hermitAgents.isAgent(task.provider) ? task.provider : 'shell';
 }
 
 // 에이전트 대화를 이어 갈 ID. Claude는 작업마다 세션 ID를 정해 두고(채팅 시절 작업은 그때의 세션 ID),
@@ -1054,7 +1054,7 @@ function uniqueTaskName(name) {
 // 새 worktree에서 터미널 열기(터미널 열기 화면의 선택). 고른 폴더의 저장소에 agent/<이름> 브랜치와 worktree를 만들고,
 // 그 정보를 붙인 터미널을 연다(작업 정보는 터미널에 붙는다. 닫을 때 worktree를 정리할 수 있다).
 async function openWorktreeTerminal({ folder, launcher, area = workAreaFor(), position = 'tab' }) {
-  const provider = ['codex', 'claude', 'agy'].includes(launcher) ? launcher : 'shell';
+  const provider = hermitAgents.isAgent(launcher) ? launcher : 'shell';
   const id = crypto.randomUUID();
   const name = uniqueTaskName(projectNameOf(folder) + ' · ' + (provider === 'shell' ? '셸' : agentShortName(provider)));
   const created = await api.taskWorktreeCreate(folder, name, id);
@@ -1242,7 +1242,7 @@ async function openCompare(task) {
 
 // ── 이어받기: 지금 작업(또는 일반 에이전트 터미널 탭)의 맥락(세션 JSONL·Git 변경·터미널 최근 출력·플래너 메모·대기열)을 다른 에이전트의 새 작업 세션에 넘긴다 ─────
 function resolveHandoffSource(source, explicitPane) {
-  const isAgent = value => ['claude', 'codex', 'agy'].includes(value);
+  const isAgent = value => hermitAgents.isAgent(value);
   const paneProvider = pane => {
     const running = window.hermitTerminalConfig?.runningAgent?.(pane) ?? pane?.launcher;
     return isAgent(running) ? running : null;
@@ -1893,7 +1893,7 @@ async function openProfileTerminal(cwd, profileId, area, activate = true) {
   const profile = window.hermitProfiles?.resolve(profileId);
   const launcher = profile?.launcher ?? 'shell';
   const executable = profile ? window.hermitProfiles.launchExecutable(profile)
-    : ['codex', 'claude', 'agy'].includes(launcher) ? localStorage.getItem('agent-exe-' + launcher) || undefined : undefined;
+    : hermitAgents.isAgent(launcher) ? localStorage.getItem('agent-exe-' + launcher) || undefined : undefined;
   return openWorkspace(profile?.cwd || cwd, launcher, undefined, executable, area ?? null, activate, tab => {
     if (!profile) return;
     tab.profileId = profile.id;
@@ -2499,7 +2499,7 @@ function renderWelcome(area, { refresh = false, checklist = false } = {}) {
     quickAction('terminal', '셸 바로 열기', 'Ctrl+T · 기본 셸', () => newShellTab(undefined, area)),
     quickAction('folder-plus', '프로젝트 폴더 추가', '사이드바에 고정', () => byId('add-workspace').click())
   );
-  for (const provider of ['claude', 'codex', 'agy']) {
+  for (const provider of hermitAgents.ids) {
     actions.append(quickAction(agentMark(provider), agentName({ provider }), '이 패널에서 CLI 바로 열기', async () => {
       const cwd = actionTask()?.cwd ?? currentPane()?.cwd ?? await api.home();
       return openWorkspace(cwd, provider, undefined, localStorage.getItem('agent-exe-' + provider) || undefined, area);

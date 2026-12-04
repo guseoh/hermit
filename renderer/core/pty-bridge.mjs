@@ -71,8 +71,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       return;
     }
     const sorted = [...targets].sort((a, b) => {
-      const aAgent = ['claude', 'codex', 'agy'].includes(a.launcher) ? 0 : 1;
-      const bAgent = ['claude', 'codex', 'agy'].includes(b.launcher) ? 0 : 1;
+      const aAgent = globalThis.hermitAgents.isAgent(a.launcher) ? 0 : 1;
+      const bAgent = globalThis.hermitAgents.isAgent(b.launcher) ? 0 : 1;
       return aAgent - bAgent;
     });
     const entries = sorted.map(pane => {
