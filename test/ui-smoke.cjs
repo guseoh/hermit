@@ -29,10 +29,14 @@ let socket;
 let serial = 0;
 const errors = [];
 
-async function waitFor(read, label) {
-  for (let attempt = 0; attempt < 135; attempt++) {
+// 시간으로 기다린다(시도 횟수가 아니라). 부하가 큰 PC에서 셸 시작·토스트가 늦어도 45초까지는 기다린다.
+// 시나리오가 더 길게 주면 그만큼(짧게 준 값은 45초로 올린다).
+async function waitFor(read, label, ms = 0) {
+  const deadline = Date.now() + Math.max(ms, 45000);
+  for (;;) {
     const value = await read();
     if (value) return value;
+    if (Date.now() >= deadline) break;
     await sleep(200);
   }
   throw new Error('Timed out waiting for ' + label + '\n' + errors.join('\n'));
@@ -105,7 +109,10 @@ async function shot(name) {
   const folder = process.env.HERMIT_SMOKE_SHOTS;
   if (!folder) return;
   await sleep(250);
-  const { data } = await command('Page.captureScreenshot', { format: 'png' });
+  // 스크린샷은 눈으로 보는 용도다. 찍지 못해도 시험을 실패시키지 않는다.
+  let data;
+  try { ({ data } = await command('Page.captureScreenshot', { format: 'png' })); }
+  catch (error) { console.warn('screenshot skipped: ' + name + ' (' + String(error.message).split('\n')[0] + ')'); return; }
   fs.mkdirSync(folder, { recursive: true });
   fs.writeFileSync(path.join(folder, name + '.png'), Buffer.from(data, 'base64'));
 }
@@ -180,6 +187,8 @@ async function run() {
   const enter = () => command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
   await enter();
   await waitFor(() => evaluate('noteFixture.host.querySelectorAll(".tiptap li").length === 2'), 'continued rich bullet');
+  // 두 번째 Enter 전에 커서를 빈 둘째 항목에 다시 둔다(그 사이 포커스가 다른 곳으로 가면 Enter가 엉뚱한 곳에 간다).
+  await evaluate('(()=>{const editor=noteFixture.host.querySelector(".tiptap"); const p=[...editor.querySelectorAll("li p")].at(-1); editor.focus(); const r=document.createRange(); r.selectNodeContents(p); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r);})()');
   await enter();
   await waitFor(() => evaluate('noteFixture.host.querySelectorAll(".tiptap li").length === 1'), 'exit empty rich bullet');
   await evaluate('noteFixture.setView("source",false)');
