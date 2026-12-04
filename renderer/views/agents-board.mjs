@@ -98,10 +98,13 @@ function tailText(pane, count = previewLines) {
 }
 
 const laneOf = state => state === 'running' ? 'working' : state;
+// 파이프라인 단계 터미널이면 그 실행(카드에 단계·상태와 승인 단추를 붙인다, 설계 §3.5).
+const pipelineOf = item => (item.task && window.hermitOrchestrator?.runForTask(item.task.id)) || null;
 
 function cardKey(item) {
   return JSON.stringify([item.agent, item.suffix, item.state, item.text, item.project, item.branch, item.location, item.timeKind === 'elapsed' ? item.since : timeText(item),
-    item.agent !== 'shell' ? changeSummary(item.cwd) : '', item.pane?.running, item.pane && currentPane() === item.pane]);
+    item.agent !== 'shell' ? changeSummary(item.cwd) : '', item.pane?.running, item.pane && currentPane() === item.pane,
+    pipelineOf(item)?.run.status, pipelineOf(item)?.run.currentIndex]);
 }
 
 function card(item) {
@@ -131,6 +134,18 @@ function card(item) {
     node.append(preview);
   }
   const actions = element('div', 'agent-board-actions');
+  const pipeline = pipelineOf(item);
+  if (pipeline) {
+    const { run, stepIndex } = pipeline;
+    const line = element('p', 'agent-board-pipeline', '파이프라인 ' + (stepIndex + 1) + '/' + run.steps.length + ' 단계 · ' + window.hermitOrchestrator.statusText(run));
+    line.dataset.status = run.status;
+    node.append(line);
+    // 이 카드가 지금 단계(또는 바로 앞 단계)일 때만 승인·고르기·다시 실행을 둔다.
+    if (stepIndex === run.currentIndex || stepIndex === run.currentIndex - 1) {
+      const primary = window.hermitOrchestrator.runActions(run.id).find(button => button.classList?.contains('primary'));
+      if (primary && ['awaiting_gate', 'awaiting_choice', 'interrupted', 'failed'].includes(run.status)) actions.append(primary);
+    }
+  }
   if (item.state === 'waiting') {
     const go = button('터미널에서 답하기', () => goToTerminal(item));
     go.className = 'primary';
@@ -145,6 +160,8 @@ function card(item) {
   if (actions.childElementCount) node.append(actions);
   return node;
 }
+
+document.addEventListener('hermit-pipeline-change', () => scheduleAgentsBoard());
 
 function renderAgentsBoard() {
   if (!boardOpen()) return;

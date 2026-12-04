@@ -96,3 +96,21 @@
 
 /* 설정 > 작업공간 > 터미널 목록: 둘째 줄 칸 체크 상자 */
 .settings-hub-check { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-xs); cursor: pointer; }
+
+/* 파이프라인 묶음(workspace.js groupPipelineRows): 머리줄 + 단계 터미널. 묶음 안 행은 살짝 들인다. */
+.terminal-group { border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.terminal-group + .terminal-group { border-top: 0; }
+.terminal-group-head { display: flex; align-items: center; min-width: 0; padding: 2px 6px 0 8px; }
+.terminal-group-sub { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0 6px 4px 8px; }
+.terminal-group-title {
+  display: flex; flex: 1 1 0; align-items: baseline; justify-content: flex-start; gap: 6px; min-width: 0; min-height: 24px; padding: 0;
+  border: 0; box-shadow: none; background: transparent; text-align: left; font-weight: 500;
+  color: var(--muted-foreground); font-size: var(--text-xs);
+}
+.terminal-group-title:hover:not(:disabled) { background: transparent; color: var(--foreground); }
+.terminal-group-title > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.terminal-group-status { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-family: var(--mono); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; }
+.terminal-group[data-status=awaiting_gate] .terminal-group-status, .terminal-group[data-status=awaiting_choice] .terminal-group-status { color: var(--agent-question-text); }
+.terminal-group[data-status=failed] .terminal-group-status, .terminal-group[data-status=interrupted] .terminal-group-status { color: var(--status-failed); }
+.terminal-group-action { flex: none; margin-left: auto; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 22px; height: 22px; padding: 0 8px; font-size: var(--text-2xs); }
+.terminal-group .terminal-row { padding-left: 8px; }

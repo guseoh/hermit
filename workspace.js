@@ -591,7 +591,7 @@ function tasksSidebar() {
   const focusedRow = document.activeElement?.closest?.('#terminal-rows [data-terminal-row]');
   if (focusedRow && lastTerminalOrder) ordered = model.keepOrder(ordered, lastTerminalOrder);
   lastTerminalOrder = ordered.map(item => item.id);
-  rowsHost.replaceChildren(...ordered.map(terminalRow));
+  rowsHost.replaceChildren(...groupPipelineRows(ordered));
   if (!ordered.length) {
     const empty = document.createElement('p');
     empty.className = 'empty sidebar-empty';
@@ -605,6 +605,56 @@ function tasksSidebar() {
   window.hermitReviewHeader?.schedule();
 }
 window.scheduleTerminalList = () => scheduleSidebarRuns();
+// 파이프라인 단계 터미널은 묶음 머리줄(파이프라인 · 2/3 · 승인 대기) 아래 단계 순으로 모은다(설계 §7.2 '표시').
+// 묶음은 그 파이프라인의 첫 터미널이 정렬된 자리에 둔다. 승인·고르기가 필요하면 머리줄에 단추를 둔다.
+function groupPipelineRows(ordered) {
+  const orchestrator = window.hermitOrchestrator;
+  if (!orchestrator) return ordered.map(terminalRow);
+  const groups = new Map();
+  for (const item of ordered) {
+    const found = item.task && orchestrator.runForTask(item.task.id);
+    if (!found) continue;
+    if (!groups.has(found.run.id)) groups.set(found.run.id, { run: found.run, items: [] });
+    groups.get(found.run.id).items.push({ item, order: found.stepIndex * 10 + (found.lane ?? 0) });
+  }
+  const placed = new Set();
+  const nodes = [];
+  for (const item of ordered) {
+    const found = item.task && orchestrator.runForTask(item.task.id);
+    if (!found) { nodes.push(terminalRow(item)); continue; }
+    if (placed.has(found.run.id)) continue;
+    placed.add(found.run.id);
+    const group = groups.get(found.run.id);
+    const box = document.createElement('div');
+    box.className = 'terminal-group';
+    box.dataset.pipelineGroup = group.run.id;
+    box.dataset.status = group.run.status;
+    const head = document.createElement('div');
+    head.className = 'terminal-group-head';
+    const open = button('', () => window.openOrchestration?.());
+    open.className = 'terminal-group-title';
+    open.title = '오케스트레이션에서 보기';
+    const name = document.createElement('span');
+    name.textContent = '파이프라인 · ' + (group.run.goal.split(/\r?\n/, 1)[0].slice(0, 30) || group.run.presetName);
+    const state = document.createElement('span');
+    state.className = 'terminal-group-status';
+    state.textContent = orchestrator.statusText(group.run);
+    open.append(name);
+    head.append(open);
+    // 둘째 줄: 진행 상태와 승인·고르기 단추(좁은 왼쪽 패널에서도 이름을 가리지 않게).
+    const sub = document.createElement('div');
+    sub.className = 'terminal-group-sub';
+    sub.append(state);
+    if (['awaiting_gate', 'awaiting_choice'].includes(group.run.status)) {
+      const primary = orchestrator.runActions(group.run.id).find(node => node.classList?.contains('primary'));
+      if (primary) { primary.className = 'terminal-group-action'; sub.append(primary); }
+    }
+    box.append(head, sub, ...group.items.sort((a, b) => a.order - b.order).map(entry => terminalRow(entry.item)));
+    nodes.push(box);
+  }
+  return nodes;
+}
+document.addEventListener('hermit-pipeline-change', () => scheduleSidebarRuns());
 window.hermitTerminalModel?.listPrefs.onChange(() => { applyTerminalListWidth(); tasksSidebar(); });
 // 넓을 때 한 줄: 왼쪽 패널이 넉넉하면(420px 이상) 둘째 줄을 첫 줄 뒤에 붙인다(설정에서 켤 때만).
 function applyTerminalListWidth() {
@@ -1504,21 +1554,61 @@ async function openHandoff(source, { reason = 'manual', resetText = '', pane } =
 window.openHandoff = openHandoff;
 window.handoffToProvider = handoffToProvider;
 window.findTaskById = id => tasks.find(item => item.id === id) ?? null;
-window.createPipelineTaskSession = async ({ name, provider, cwd, handoffGroup, area, prompt }) => {
+// 파이프라인 단계 터미널(renderer/agents/orchestrator.mjs). worktree면 저장소에 agent/<이름> 브랜치와 worktree를 따로 만들고
+// 같은 compareGroup으로 묶어 끝난 뒤 비교 화면에서 고른다(병렬 단계).
+window.createPipelineTaskSession = async ({ name, provider, cwd, handoffGroup, pipelineId, area, prompt, worktree = false, compareGroup, comparePrompt, activate = true }) => {
+  const id = crypto.randomUUID();
+  const taskName = uniqueTaskName(name);
+  let folder = cwd;
+  let tree = null;
+  let setup = null;
+  if (worktree) {
+    const created = await api.taskWorktreeCreate(cwd, taskName, id);
+    tree = { root: created.root, path: created.path, branch: created.branch, base: created.base, head: created.head };
+    folder = created.path;
+    if (window.worktreeSetup) setup = await window.worktreeSetup.prepare(created);
+  }
   const next = {
-    id: crypto.randomUUID(),
-    name,
+    id,
+    name: taskName,
     provider,
-    cwd,
+    cwd: folder,
     createdAt: Date.now(),
     handoffGroup,
     handoffRoot: cwd,
+    ...(pipelineId ? { pipelineId } : {}),
+    ...(tree ? { worktree: tree } : {}),
+    ...(compareGroup ? { compareGroup, comparePrompt: comparePrompt ?? '' } : {}),
     ...(provider === 'claude' ? { sessionId: crypto.randomUUID() } : {})
   };
   tasks.push(next);
   persist();
-  const tab = await openTaskSession(next, { area: area ?? workAreaFor(), prompt });
+  const tab = await openTaskSession(next, { area: area && panelTree.contains(area.panel) ? area : workAreaFor(), prompt, activate });
+  tasksSidebar();
+  if (setup) window.worktreeSetup?.afterCreate([{ id, name: taskName, worktree: tree, setup }]).catch(report);
   return { task: next, tab };
+};
+// 파이프라인이 단계 터미널을 확인할 때: 열려 있는가, 에이전트가 살아 있는가, 지금 턴을 도는가(중복 실행 방지).
+window.taskSessionInfo = taskId => {
+  const task = tasks.find(item => item.id === taskId) ?? null;
+  if (!task) return null;
+  const tab = sessionTabs.get(taskId);
+  const open = !!(tab?.workArea && !tab.placeholder && panelTree.contains(tab.workArea.panel));
+  const pane = open ? tab.activePane ?? null : null;
+  const run = pane?.runId ? liveRuns.get(pane.runId) : null;
+  const alive = !!(pane && !pane.exited && run && run.status !== 'ended');
+  return { task, tab: open ? tab : null, pane, open, alive, busy: alive && run.status === 'working' };
+};
+// 이미 있는 단계 터미널에 다시 지시를 보낸다(검증 실패 뒤 재시도). 닫혀 있으면 다시 연다(세션 이어서).
+window.resumeTaskSession = async (taskId, { prompt, area, activate = true } = {}) => {
+  const task = tasks.find(item => item.id === taskId);
+  if (!task) return null;
+  const tab = await openTaskSession(task, { area, prompt, activate });
+  return { task, tab };
+};
+window.openCompareForTask = taskId => {
+  const task = tasks.find(item => item.id === taskId);
+  if (task?.compareGroup) openCompare(task).catch(report);
 };
 
 // ── 작업 영역 배치 저장·복원 ──────────────────────────────────────────────
@@ -1535,6 +1625,7 @@ function describeWorkTab(tab) {
   if (tab.icon === 'note') return { type: 'note', id: tab.id, file: tab.file, ...(tab.file ? {} : { name: tab.name, text: tab.text }), view: tab.host.dataset.view };
   if (tab.icon === 'web') return { type: 'preview', cwd: tab.cwd, address: tab.previewAddress };
   if (tab.agentsBoard) return { type: 'agents' };
+  if (tab.orchestration) return { type: 'orchestration' };
   if (tab.sourceFile) return { type: 'source', root: tab.sourceFile.root, path: tab.sourceFile.path, line: tab.sourceLine };
   if (tab.diffEntry) return { type: 'diff', ...tab.diffEntry };
   return null;
@@ -2615,4 +2706,7 @@ document.addEventListener('DOMContentLoaded', () => restoreWorkbenchLayout().cat
   renderPlanner();
   resetGit();
   for (const leaf of panelTree.querySelectorAll('.workspace-panel')) if (!leaf.workArea.tabs.size) renderWelcome(leaf.workArea);
+  // 배치(작업 세션 탭)를 다 연 뒤: 파이프라인 복원은 이 신호를 기다려 단계 터미널이 열렸는지 본다.
+  window.hermitLayoutRestored = true;
+  document.dispatchEvent(new Event('hermit-layout-restored'));
 }), { once: true });

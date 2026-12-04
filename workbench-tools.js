@@ -180,6 +180,8 @@ async function restoreContentTab(entry, area) {
     tab = openPreviewPanel(area, entry);
   } else if (entry.type === 'agents') {
     tab = openAgentsBoard(area, entry);
+  } else if (entry.type === 'orchestration') {
+    tab = window.openOrchestration?.({ area, saved: entry });
   } else if (entry.type === 'source' && typeof entry.root === 'string' && typeof entry.path === 'string') {
     tab = await openSourceTab(entry.root, entry.path, entry.line, area, entry);
   } else if (entry.type === 'diff' && typeof entry.cwd === 'string' && typeof entry.name === 'string') {

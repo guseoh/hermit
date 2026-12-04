@@ -676,6 +676,11 @@ app.whenReady().then(() => {
     return runs?.report({ kind, paneId, runId, agent, label, cwd, taskId, exitCode, source: 'pty' }) ?? null;
   });
   handle('run-seen', runId => runs?.seen(runId) ?? false);
+  // 파이프라인 실행 저장(main/pipelines.cjs): 앱을 다시 켜도 단계·게이트를 복원한다.
+  const pipelines = require('./main/pipelines.cjs').createPipelineStore({ folder: path.join(app.getPath('userData'), 'runs', 'pipelines') });
+  handle('pipeline-save', run => pipelines.save(run));
+  handle('pipeline-list', () => pipelines.list());
+  handle('pipeline-remove', id => pipelines.remove(id));
   handle('runs-list', () => runs?.list() ?? []);
   handle('resize', (id, cols, rows) => sessions.get(id)?.resize(cols, rows));
   handle('close-terminal', close);
