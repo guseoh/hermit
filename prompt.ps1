@@ -12,6 +12,8 @@ $global:WorkbenchOriginalPrompt = $Function:prompt
 $global:WorkbenchLastHistoryId = $null
 $global:WorkbenchHookSettings = $WorkbenchHookSettings
 $global:WorkbenchScriptRoot = $PSScriptRoot
+# hermit status 등(hermit.ps1). 이 터미널은 HERMIT_STATUS_FILE로 이 앱의 상태 파이프를 찾는다.
+function global:hermit { & (Join-Path $global:WorkbenchScriptRoot 'hermit.ps1') @args }
 # 이 하위 명령에는 --settings를 붙이지 않는다(대화 세션이 아니다).
 $global:WorkbenchClaudeCommands = @('config', 'mcp', 'migrate-installer', 'setup-token', 'doctor', 'update', 'install', 'plugin', 'auth', 'agents')
 

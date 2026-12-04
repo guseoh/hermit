@@ -1870,3 +1870,4 @@ textarea.settings-hub-text { font-family: var(--mono); resize: vertical; }
 .agent-board-pipeline { margin: 0; color: var(--muted-foreground); font-size: var(--text-xs); }
 .agent-board-pipeline[data-status=awaiting_gate], .agent-board-pipeline[data-status=awaiting_choice] { color: var(--agent-question-text); }
 .agent-board-pipeline[data-status=failed], .agent-board-pipeline[data-status=interrupted] { color: var(--status-failed); }
+#app-settings .settings-hub-code { min-width: 0; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 6px; font: var(--text-2xs)/1.6 var(--mono); background: var(--background); border: 1px solid var(--border); border-radius: var(--radius-sm); }

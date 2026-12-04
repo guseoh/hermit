@@ -601,10 +601,48 @@ function tasksSidebar() {
   if (focusedRow) rowsHost.querySelector('[data-terminal-row="' + CSS.escape(focusedRow.dataset.terminalRow) + '"] .terminal-row-main')?.focus({ preventScroll: true });
   byId('terminal-count').textContent = '터미널 ' + all.length;
   renderProjects(all);
+  pushStatusSnapshot(model.sortTerminals(model.filterTerminals(all, model.listPrefs.get())));
   // 오른쪽 머리줄도 같은 상태를 보인다.
   window.hermitReviewHeader?.schedule();
 }
 window.scheduleTerminalList = () => scheduleSidebarRuns();
+// 앱 밖 `hermit status`(main/status-pipe.cjs)가 읽을 목록: 왼쪽 목록과 같은 항목·순서(목록 설정의 거르기까지, 검색·프로젝트 거르기는 빼고).
+// 바뀔 때마다 보내되 0.5초에 한 번까지.
+let statusSnapshotTimer = 0;
+let statusSnapshotItems = [];
+function pushStatusSnapshot(items) {
+  statusSnapshotItems = items;
+  if (statusSnapshotTimer) return;
+  statusSnapshotTimer = setTimeout(() => {
+    statusSnapshotTimer = 0;
+    const model = window.hermitTerminalModel;
+    const current = currentPane();
+    const orchestrator = window.hermitOrchestrator;
+    const terminals = statusSnapshotItems.slice(0, 200).map(item => {
+      const found = item.task && orchestrator?.runForTask(item.task.id);
+      return {
+        id: item.id, agent: model.agentLabel(item.agent), state: item.state, text: item.text, name: item.name,
+        project: item.project, branch: item.branch, location: item.location, cwd: item.cwd,
+        since: Number.isFinite(item.since) ? item.since : null, timeKind: item.timeKind ?? null,
+        current: !!item.pane && item.pane === current,
+        pipeline: found ? (found.stepIndex + 1) + '/' + found.run.steps.length : null
+      };
+    });
+    const pipelines = (orchestrator?.getRuns() ?? []).filter(run => !['completed', 'aborted'].includes(run.status)).slice(0, 20)
+      .map(run => ({ id: run.id, goal: run.goal.split(/\r?\n/, 1)[0].slice(0, 80), status: run.status, text: orchestrator.statusText(run), cwd: run.cwd }));
+    api.statusSnapshot?.({ at: Date.now(), terminals, pipelines });
+  }, 500);
+}
+document.addEventListener('hermit-pipeline-change', () => pushStatusSnapshot(statusSnapshotItems));
+// 외부 `hermit close`(제어 허용을 켠 경우만 main이 보낸다): 확인 없이 그 터미널을 닫는다.
+api.onExternalClose?.(id => { const pane = panes.get(id); if (pane) closePane(pane, { confirm: false }).catch(report); });
+// 외부 제어 허용(설정 > 작업공간 '외부 PowerShell 연결'). 기본 꺼짐.
+const statusControlKey = 'hermit-status-control-v1';
+api.statusControl?.(localStorage.getItem(statusControlKey) === 'on').catch(() => {});
+window.hermitStatusControl = {
+  get: () => localStorage.getItem(statusControlKey) === 'on',
+  set: enabled => { localStorage.setItem(statusControlKey, enabled ? 'on' : 'off'); return api.statusControl?.(enabled); }
+};
 // 파이프라인 단계 터미널은 묶음 머리줄(파이프라인 · 2/3 · 승인 대기) 아래 단계 순으로 모은다(설계 §7.2 '표시').
 // 묶음은 그 파이프라인의 첫 터미널이 정렬된 자리에 둔다. 승인·고르기가 필요하면 머리줄에 단추를 둔다.
 function groupPipelineRows(ordered) {

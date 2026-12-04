@@ -1004,6 +1004,28 @@ function buildWorkspacePane() {
     row('유휴 셸 숨기기', '할 일이 없는 셸 줄을 숨깁니다.', hideIdle),
     fieldsRow,
     row('넓을 때 한 줄', '왼쪽 패널이 420px 이상이면 둘째 줄을 첫 줄 뒤에 붙입니다.', wideOneLine)));
+  // 외부 PowerShell 연결(설계 §3.7, 6단계): hermit status는 늘 읽을 수 있고, 입력·닫기 같은 제어는 여기서 켤 때만.
+  const profileLine = el('code', 'settings-hub-code', '확인하는 중…');
+  const copyProfile = el('button', 'ghost', '복사');
+  copyProfile.type = 'button';
+  copyProfile.disabled = true;
+  api.statusInfo?.().then(info => {
+    profileLine.textContent = '. "' + info.profile + '"';
+    copyProfile.disabled = false;
+    copyProfile.onclick = () => api.copy(profileLine.textContent).then(() => toast('$PROFILE에 넣을 줄을 복사했습니다.', { kind: 'info', timeout: 2500 })).catch(report);
+  }).catch(() => { profileLine.textContent = '상태 파이프를 열지 못했습니다.'; });
+  const profileRow = el('div', 'settings-hub-row settings-hub-field');
+  const profileText = el('span');
+  profileText.append(el('strong', '', '$PROFILE에 넣을 줄'),
+    el('small', '', '외부 PowerShell에서 hermit status [-Watch]를 쓰고, 직접 친 claude·codex·agy가 실행 기록에 외부 셸 실행으로 올라갑니다. Hermit 터미널에는 이미 있습니다.'));
+  const profileValue = el('span', 'settings-hub-inline');
+  profileValue.append(profileLine, copyProfile);
+  profileRow.append(profileText, profileValue);
+  const externalControl = toggle(window.hermitStatusControl?.get() ?? false, value => window.hermitStatusControl?.set(value), '외부 제어 허용');
+  pane.append(card('외부 PowerShell 연결',
+    profileRow,
+    row('외부 제어 허용', 'hermit send·hermit close로 터미널에 입력을 보내거나 닫습니다. 끄면 상태 읽기만 됩니다(기본).', externalControl),
+    el('p', 'settings-hub-empty', 'Zellij(0.44 이상, Windows 지원)를 쓰면 hermit zellij가 왼쪽에 상태 목록을 둔 배치를 만듭니다(실험).')));
   pane.append(card('닫은 작업',
     row('닫은 작업 자동 아카이브', '고정하지 않은 닫은 작업을 지정한 기간 뒤 아카이브로 옮깁니다.', autoArchiveSelect)),
     card('Markdown 노트', notesFolderRow),

@@ -19,6 +19,10 @@ const checkpoints = require('./checkpoints.cjs');
 const { createHookServer } = require('./agent-hooks.cjs');
 const { createRunStore } = require('./main/runs.cjs');
 let agentHooks = null;
+// 앱 밖 `hermit` 명령의 상태 파이프(main/status-pipe.cjs)와 렌더러가 보낸 목록·제어 허용 설정.
+let statusServer = null;
+let statusView = null;
+let statusControl = false;
 // 실행 기록(main/runs.cjs). 훅·터미널 마커의 이벤트를 여기서 정상화하고, 렌더러에는 run-update로 결과만 보낸다.
 let runs = null;
 // 훅이 알린 상태 → 실행 이벤트 종류
@@ -389,6 +393,20 @@ app.whenReady().then(() => {
       })
     });
   } catch { agentHooks = null; }
+  try {
+    statusServer = require('./main/status-pipe.cjs').createStatusServer({
+      folder: path.join(app.getPath('userData'), 'status'),
+      runs,
+      snapshot: () => statusView,
+      control: {
+        enabled: () => statusControl,
+        isPane: id => sessions.has(id),
+        input: (id, text) => sessions.get(id)?.write(text),
+        // 닫기는 렌더러가 탭과 함께 정리하게 한다(확인 없이).
+        close: id => window?.webContents.send('external-close', id)
+      }
+    });
+  } catch { statusServer = null; }
   nativeTheme.themeSource = 'dark';
   window = new BrowserWindow({
     title: 'Hermit',
@@ -649,7 +667,8 @@ app.whenReady().then(() => {
   });
   function startTerminal(id, file, args, { cwd, cols, rows }, extraEnv = {}) {
     const term = 'xterm-256color';
-    const env = { ...process.env, TERM: term, COLORTERM: 'truecolor', ...extraEnv };
+    // HERMIT_STATUS_FILE: 앱 터미널 안의 hermit 명령이 이 앱(개발 실행이면 그 데이터 폴더)의 상태 파이프를 찾게 한다.
+    const env = { ...process.env, TERM: term, COLORTERM: 'truecolor', ...(statusServer ? { HERMIT_STATUS_FILE: statusServer.file } : {}), ...extraEnv };
     const session = pty.spawn(file, args, { cwd, cols, rows, name: term, env });
     sessions.set(id, session);
     updateSleepBlocker();
@@ -676,6 +695,14 @@ app.whenReady().then(() => {
     return runs?.report({ kind, paneId, runId, agent, label, cwd, taskId, exitCode, source: 'pty' }) ?? null;
   });
   handle('run-seen', runId => runs?.seen(runId) ?? false);
+  // 렌더러가 왼쪽 목록과 같은 터미널 목록을 보낸다(hermit status가 읽는다). 응답이 필요 없어 send로 받는다.
+  ipcMain.on('status-snapshot', (event, view) => {
+    if (!trusted(event) || !view || typeof view !== 'object') return;
+    const size = JSON.stringify(view).length;
+    if (size < 512 * 1024) statusView = view;
+  });
+  handle('status-control', enabled => { statusControl = enabled === true; return statusControl; });
+  handle('status-info', () => ({ file: statusServer?.file ?? null, script: script('hermit.ps1'), profile: script('hermit-profile.ps1') }));
   // 파이프라인 실행 저장(main/pipelines.cjs): 앱을 다시 켜도 단계·게이트를 복원한다.
   const pipelines = require('./main/pipelines.cjs').createPipelineStore({ folder: path.join(app.getPath('userData'), 'runs', 'pipelines') });
   handle('pipeline-save', run => pipelines.save(run));
@@ -766,6 +793,7 @@ app.whenReady().then(() => {
   window.on('closed', () => {
     window = null;
     gitWatcher.stop();
+    statusServer?.close();
     updateSleepBlocker();
     for (const id of sessions.keys()) close(id);
     codexHost.shutdown();
