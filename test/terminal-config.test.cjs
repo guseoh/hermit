@@ -68,6 +68,14 @@ test('xterm 옵션: 프로필 스킴이 있으면 설정 스킴과 덮어쓴 색
   assert.equal(terminalOptions(config, { scheme: 'gruvbox-dark' }).theme.background, '#282828');
 });
 
+test('스크롤바 폭: 기본은 얇게(6px), 보통은 xterm 기본 14px, 모르는 값은 얇게. 눈금 테두리는 배경색', async () => {
+  const { terminalOptions, normalizeConfig } = await load('terminal-config.mjs');
+  const width = value => terminalOptions(normalizeConfig(value === undefined ? {} : { scrollbar: value })).overviewRuler.width;
+  assert.deepEqual([width(undefined), width('thin'), width('normal'), width('wide')], [6, 6, 14, 6]);
+  const theme = terminalOptions(normalizeConfig({})).theme;
+  assert.equal(theme.overviewRulerBorder, theme.background);
+});
+
 test('스크롤바 막대 색은 글자색에 투명도를 준 값(스킴이 정한 값이 없을 때)', async () => {
   const { terminalOptions, normalizeConfig, withAlpha } = await load('terminal-config.mjs');
   assert.equal(withAlpha('#f0f0f0', 0.3), 'rgba(240, 240, 240, 0.3)');

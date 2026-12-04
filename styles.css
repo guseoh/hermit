@@ -1927,3 +1927,7 @@ textarea.settings-hub-text { font-family: var(--mono); resize: vertical; }
 /* 터미널 스크롤바: xterm 6은 스크롤하는 순간·hover에만 보여 준다. 올려 볼 줄이 있으면 늘 보이게 한다(terminal-config.mjs의 data-scrollable). */
 .terminal-pane[data-scrollable=true] .xterm .xterm-scrollable-element > .scrollbar.vertical.invisible { opacity: 1; pointer-events: auto; }
 .terminal-pane .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider { border-radius: var(--radius-full); }
+/* 얇은 스크롤바(6px, terminal-config.mjs의 scrollbarWidths): 마우스를 올리거나 끄는 동안은 10px로 넓혀 잡기 쉽게 한다. 글자 위로 겹쳐 그린다. */
+.terminal-pane[data-scrollbar=thin] .xterm .xterm-scrollable-element > .scrollbar.vertical { transition: width var(--t-fast); }
+.terminal-pane[data-scrollbar=thin] .xterm .xterm-scrollable-element > .scrollbar.vertical:is(:hover, .active),
+.terminal-pane[data-scrollbar=thin] .xterm .xterm-scrollable-element > .scrollbar.vertical:is(:hover, .active) > .slider { width: 10px !important; }

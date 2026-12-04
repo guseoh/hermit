@@ -9,6 +9,8 @@ import { schemeTheme, colorKeys, colorPattern, schemes } from './terminal-scheme
 
 export const configKey = 'hermit-terminal-config-v1';
 export const paddings = { compact: '4px 4px 2px 6px', normal: '8px 6px 4px 10px', relaxed: '14px 12px 8px 16px' };
+// 세로 스크롤바 폭(px). xterm 6은 overviewRuler.width를 스크롤바 폭으로 쓴다(없으면 14). 얇게는 마우스를 올리면 CSS로 넓힌다.
+export const scrollbarWidths = { thin: 6, normal: 14 };
 export const limits = { fontSize: [10, 28], lineHeight: [1, 1.8], letterSpacing: [-1, 3], scrollback: [5000, 100000] };
 export const defaults = Object.freeze({
   scheme: 'auto', overrides: {},
@@ -18,7 +20,8 @@ export const defaults = Object.freeze({
   copyOnSelect: false, rightClick: 'menu', smartCopy: true, ctrlVPaste: true, bell: 'visual', linkModifier: true,
   // altScrollArrows: 대체 화면(전체 화면 TUI)에서 마우스를 쓰지 않는 앱이면 휠을 위·아래 화살표로 보낸다(xterm 기본).
   // keepScrollback: 앱이 보낸 스크롤백 지우기(CSI 3 J)를 무시한다(실험). 계획 03.3 S3·S4.
-  altScrollArrows: true, keepScrollback: false
+  altScrollArrows: true, keepScrollback: false,
+  scrollbar: 'thin'
 });
 const choices = {
   cursorStyle: ['block', 'underline', 'bar'],
@@ -27,7 +30,8 @@ const choices = {
   rightClick: ['menu', 'paste'],
   bell: ['off', 'visual', 'notify'],
   fontWeight: ['normal', 'bold', '300', '400', '500', '600', '700'],
-  fontWeightBold: ['normal', 'bold', '500', '600', '700', '800']
+  fontWeightBold: ['normal', 'bold', '500', '600', '700', '800'],
+  scrollbar: Object.keys(scrollbarWidths)
 };
 
 const clamp = (value, [min, max], fallback, step) => {
@@ -94,6 +98,7 @@ export function terminalOptions(config, { appTheme = 'dark', baseFont, scheme } 
     cursorBlink: config.cursorBlink,
     cursorInactiveStyle: config.cursorInactiveStyle,
     scrollback: config.scrollback,
+    overviewRuler: { width: scrollbarWidths[config.scrollbar] ?? scrollbarWidths.thin },
     theme: withScrollbarColors(schemeTheme(scheme ?? config.scheme, appTheme, scheme ? {} : config.overrides))
   };
 }
@@ -150,6 +155,9 @@ function withScrollbarColors(theme) {
     const color = withAlpha(next.foreground, alpha);
     if (color) next[key] = color;
   }
+  // overviewRuler를 켜면 스크롤바 자리에 눈금 캔버스가 생기고, 왼쪽에 테두리 1px(기본은 글자색)를 그린다.
+  // xterm은 'transparent'를 색으로 읽지 못해 글자색으로 되돌리므로, 배경색으로 칠해 보이지 않게 한다.
+  if (next.background) next.overviewRulerBorder ??= next.background;
   return next;
 }
 
@@ -213,6 +221,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (JSON.stringify(pane.terminal.options[key]) !== JSON.stringify(value)) pane.terminal.options[key] = value;
     }
     pane.host.style.padding = paddings[config.padding];
+    pane.section.dataset.scrollbar = config.scrollbar;
     pane.section.style.background = next.theme.background;
     if (config.unicode11 && pane.unicode11 && pane.terminal.unicode.activeVersion !== '11') pane.terminal.unicode.activeVersion = '11';
     if (!config.unicode11 && pane.terminal.unicode.activeVersion === '11') pane.terminal.unicode.activeVersion = '6';

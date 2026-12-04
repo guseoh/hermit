@@ -22,6 +22,19 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => 
   })()`);
   assert.equal(bar.opacity, '1', 'scrollbar stays visible: ' + JSON.stringify(bar));
   assert.match(bar.slider, /rgba\(\d+, \d+, \d+, 0\.3\)/);
+  // 얇은 스크롤바: 6px, 마우스를 올리면 10px(styles.css). 터미널 오른쪽 끝에 붙어 있다.
+  const geometry = () => evaluate(`(() => {
+    const el = window.__inputProbe.pane.terminal.element.querySelector('.xterm-scrollable-element > .scrollbar.vertical');
+    const box = el.getBoundingClientRect(), host = el.parentElement.getBoundingClientRect();
+    return { width: Math.round(box.width), slider: Math.round(el.querySelector('.slider').getBoundingClientRect().width), right: Math.round(host.right - box.right), scrollbar: window.__inputProbe.pane.section.dataset.scrollbar };
+  })()`);
+  assert.deepEqual(await geometry(), { width: 6, slider: 6, right: 0, scrollbar: 'thin' });
+  const barBox = await evaluate(`(() => { const r = window.__inputProbe.pane.terminal.element.querySelector('.xterm-scrollable-element > .scrollbar.vertical').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  await command('Input.dispatchMouseEvent', { type: 'mouseMoved', x: barBox.x, y: barBox.y });
+  await sleep(250);
+  assert.deepEqual(await geometry(), { width: 10, slider: 10, right: 0, scrollbar: 'thin' });
+  await shot('92-terminal-scrollbar-hover');
+  await command('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 });
   await shot('92-terminal-scrollbar');
 
   // Shift+Enter (실제 키 입력): 프롬프트가 아니면(TUI로 간주) ESC CR, 어느 경우에도 \r 하나만 나가지 않는다.

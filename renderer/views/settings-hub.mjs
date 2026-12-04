@@ -516,6 +516,7 @@ function buildTerminalPane() {
   const padding = segmented('안쪽 여백', [['compact', '컴팩트'], ['normal', '기본'], ['relaxed', '여유']], 'normal', value => update({ padding: value }));
   const scrollback = numberInput(20000, { min: 5000, max: 100000, step: 1000 }, value => update({ scrollback: value }), '스크롤백 줄 수');
   scrollback.dataset.key = 'scrollback';
+  const scrollbar = segmented('스크롤바', [['thin', '얇게'], ['normal', '보통']], 'thin', value => update({ scrollbar: value }));
   const renderer = el('span', 'settings-hub-badge');
   const webgl = toggle(true, value => { update({ webgl: value }); refresh(); }, 'GPU 가속(WebGL)');
   const webglControl = el('span', 'settings-hub-inline');
@@ -543,6 +544,7 @@ function buildTerminalPane() {
       row('포커스 없을 때 커서', '', inactive),
       row('안쪽 여백', '', padding),
       row('스크롤백', '터미널이 기억하는 줄 수(5,000~100,000)', scrollback),
+      row('스크롤바', '얇게는 6px이고, 마우스를 올리면 넓어집니다.', scrollbar),
       row('GPU 가속(WebGL)', '끄면 DOM 렌더러로 그립니다. 그래픽 문제가 있을 때 끄세요.', webglControl),
       row('Unicode 11 글자 폭', '한글·이모지·상자 글자가 겹치거나 밀리지 않게 합니다.', unicode),
       row('전체 화면 앱에서 휠', '켜면 마우스를 쓰지 않는 전체 화면 앱에 휠을 위·아래 화살표로 보냅니다. 휠을 굴릴 때 입력창 내용이 바뀌면 끄세요.', altScroll),
@@ -568,6 +570,7 @@ function buildTerminalPane() {
     inactive.value = value.cursorInactiveStyle;
     padding.sync(value.padding);
     scrollback.value = value.scrollback;
+    scrollbar.sync(value.scrollbar);
     webgl.checked = value.webgl;
     unicode.checked = value.unicode11;
     copyOnSelect.checked = value.copyOnSelect;
