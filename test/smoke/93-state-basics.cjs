@@ -9,7 +9,7 @@ module.exports = async ({ evaluate, waitFor, assert, fixtures }) => {
     updateTaskStatus(task);
     return true;
   })()`);
-  const card = 'document.querySelector(".agent-board [data-agent-card=" + JSON.stringify(' + id + ') + "]")';
+  const card = 'document.querySelector(".agent-board [data-task-id=" + JSON.stringify(' + id + ') + "]")';
 
   await evaluate('(() => { openAgentsBoard(); return true; })()');
   try {

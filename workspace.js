@@ -374,7 +374,7 @@ function paneItem(pane) {
     exited: !!pane.exited, exitCode: pane.exitCode,
     commandRunning: pane.commandRunning ?? null,
     lastResult: pane.lastResult ?? null,
-    turnStartedAt: run?.turnStartedAt ?? null,
+    turnStartedAt: run?.turnStartedAt ?? state?.workingSince ?? null,
     startedAt: run?.startedAt ?? null,
     lastActivityAt: Math.max(run?.lastEventAt ?? 0, pane.lastResult?.at ?? 0, task?.activeAt ?? 0) || null,
     project: projectNameOf(projectFolder), projectFolder,

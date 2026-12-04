@@ -1822,7 +1822,7 @@ textarea.settings-hub-text { font-family: var(--mono); resize: vertical; }
 .agent-board-preview {
   margin: 4px 0 0; padding: 6px 8px; max-height: calc(4 * 1.45em + 12px); overflow: hidden;
   background: var(--terminal); border: 1px solid var(--border); border-radius: var(--radius-sm);
-  color: var(--muted-foreground); font: var(--text-2xs)/1.45 var(--mono); white-space: pre; text-overflow: ellipsis;
+  color: var(--muted-foreground); font: var(--text-2xs)/1.45 var(--terminal-font, var(--mono)); white-space: pre; text-overflow: ellipsis;
 }
 .agent-board-preview[hidden] { display: none; }
 .agent-board-card[data-state=waiting] .agent-board-preview { color: var(--foreground); }
