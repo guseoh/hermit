@@ -92,7 +92,11 @@ function close(id) {
 }
 
 // Windows 알림(토스트)은 앱 사용자 모델 ID가 있어야 개발 실행(electron.exe)에서도 뜬다.
-if (process.platform === 'win32') app.setAppUserModelId('com.guseoh.agent-workbench');
+// 개발 실행은 다른 ID를 쓴다. 같은 ID면 작업 표시줄이 설치본과 개발 실행을 한 앱으로 묶어, 고정한 Hermit이
+// Electron 아이콘·이름으로 바뀌고 누르면 앱 경로 없는 electron.exe(기본 Electron 창)가 뜬다.
+// 설치본 ID는 package.json의 appId와 같아야 하므로 바꾸지 않는다.
+const appUserModelId = app.isPackaged ? 'com.guseoh.agent-workbench' : 'com.guseoh.agent-workbench.dev';
+if (process.platform === 'win32') app.setAppUserModelId(appUserModelId);
 
 // 창이 포커스되어 있지 않을 때만 알림을 띄운다. 누르면 창을 앞으로 가져오고 해당 작업을 연다.
 const notifications = new Set();
@@ -297,6 +301,15 @@ app.whenReady().then(() => {
     width: 1320, height: 820, minWidth: 800, minHeight: 470, backgroundColor: '#0f0f0f',
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true }
   });
+  // 개발 실행 창을 작업 표시줄에 고정하거나 다시 열 때도 앱 경로를 넘겨 Hermit으로 뜨게 한다(기본 Electron 창 대신).
+  if (process.platform === 'win32' && !app.isPackaged) {
+    window.setAppDetails({
+      appId: appUserModelId,
+      appIconPath: path.join(__dirname, 'assets', 'hermit.ico'),
+      relaunchCommand: `"${process.execPath}" "${app.getAppPath()}"`,
+      relaunchDisplayName: 'Hermit (개발)'
+    });
+  }
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', event => event.preventDefault());
   // Electron's hidden default menu turns Ctrl+R into "reload", which steals PowerShell's history search.
