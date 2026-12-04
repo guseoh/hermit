@@ -60,7 +60,7 @@ export function detectQuotaLimit(provider, text) {
   return null;
 }
 
-function providerRemainingPercent(provider, usageData, agyExhausted) {
+export function providerRemainingPercent(provider, usageData, agyExhausted) {
   if (provider === 'agy' && agyExhausted?.at && Date.now() - agyExhausted.at < 30 * 60 * 1000) {
     return 0;
   }

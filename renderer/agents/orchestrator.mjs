@@ -6,7 +6,7 @@
 //  - parallel: 같은 목표를 두 에이전트가 각자 worktree에서 맡고, 끝나면 비교 화면에서 골라 계속한다.
 // 실행은 main(runs\pipelines\)에 저장해 앱을 다시 켜도 단계·게이트를 복원한다. 단계 사이 인계는 구조화 계약(handoff-contract.mjs).
 // 순수 함수는 DOM에 의존하지 않아 node 단위 시험에서 직접 검증한다.
-import { PROVIDERS, pickFallbackProvider } from './quota-watch.mjs';
+import { PROVIDERS, pickFallbackProvider, providerRemainingPercent } from './quota-watch.mjs';
 import { buildContract, formatContract, contractRequest } from './handoff-contract.mjs';
 
 export const STEP_KINDS = ['agent', 'verify', 'parallel'];
@@ -337,6 +337,19 @@ export function resetCurrentStep(run) {
   return true;
 }
 
+// 한도 인지(설계 §7.2): agent 단계를 시작하기 전에 남은 사용량(5시간·주간 중 적은 쪽)이 reserve% 이하인 에이전트는
+// 대체 순서에서 여유 있는 에이전트로 바꾼다. 사용량을 모르면(조회 전·미설치) 바꾸지 않는다. 대체를 끈 실행은 그대로.
+export function providerForStart(run, step, { usageData = null, agyExhausted = null, reserve = 10 } = {}) {
+  const current = step?.provider;
+  const remaining = providerRemainingPercent(current, usageData, agyExhausted);
+  if (step?.kind !== 'agent' || !run?.allowFallback || remaining === null || remaining > reserve) return { provider: current, switched: false, remaining };
+  for (const candidate of run.fallbackOrder.filter(p => p !== current)) {
+    const left = providerRemainingPercent(candidate, usageData, agyExhausted);
+    if (left !== null && left > reserve) return { provider: candidate, switched: true, remaining, from: current, left };
+  }
+  return { provider: current, switched: false, remaining };
+}
+
 export function pipelineProgress(run) {
   const total = run?.steps?.length ?? 0;
   const done = (run?.steps ?? []).filter(s => s.status === 'completed').length;
@@ -601,9 +614,18 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const context = overrideContext ?? await collectPrevContext(record);
       if (step.kind === 'parallel') return await launchParallel(record, context);
 
-      const prompt = buildPipelineStepPrompt(run, run.currentIndex, context);
       // 재시도: 같은 에이전트 터미널이 살아 있으면 그 세션에 이어서 보낸다(맥락 유지).
       const reuse = run.retry?.stepIndex === run.currentIndex && info?.alive && step.triedProviders.at(-1) === step.provider;
+      if (!reuse) {
+        const usage = window.hermitAgentUsage?.state ?? {};
+        const pick = providerForStart(run, step, { usageData: usage.data, agyExhausted: usage.agyExhausted });
+        if (pick.switched) {
+          window.toast?.(`${label(pick.from)} 사용량이 ${pick.remaining}%만 남아 '${step.title}' 단계를 ${label(pick.provider)}(남은 ${pick.left}%)로 시작합니다.`, { kind: 'warn', timeout: 7000 });
+          step.provider = pick.provider;
+          notify(record);
+        }
+      }
+      const prompt = buildPipelineStepPrompt(run, run.currentIndex, context);
       const launched = reuse
         ? await window.resumeTaskSession?.(step.taskId, { prompt, area: record.area })
         : await window.createPipelineTaskSession?.({

@@ -160,3 +160,15 @@ test('실행 저장소: 저장·목록·삭제, 끝난 실행은 최근 것만 �
     assert.equal((await store.list()).length, 1);
   } finally { fs.rmSync(folder, { recursive: true, force: true }); }
 });
+
+test('한도 인지: 남은 사용량이 10% 이하면 대체 순서에서 여유 있는 에이전트로 시작한다', async () => {
+  const { createPipelineRun, providerForStart } = await load('orchestrator.mjs');
+  const run = createPipelineRun({ steps: [{ title: '구현', provider: 'claude' }], fallbackOrder: ['claude', 'codex', 'agy'] });
+  const step = run.steps[0];
+  const usageData = { claude: { session: { usedPercent: 95 } }, codex: { session: { usedPercent: 92 } }, agy: { session: { usedPercent: 40 }, weekly: { usedPercent: 50 } } };
+  assert.deepEqual(providerForStart(run, step, { usageData }), { provider: 'agy', switched: true, remaining: 5, from: 'claude', left: 50 });
+  assert.equal(providerForStart(run, step, { usageData: { claude: { session: { usedPercent: 50 } } } }).switched, false);
+  assert.equal(providerForStart(run, step, { usageData: null }).switched, false, '사용량을 모르면 그대로');
+  run.allowFallback = false;
+  assert.equal(providerForStart(run, step, { usageData }).provider, 'claude', '대체를 끈 실행은 그대로');
+});
