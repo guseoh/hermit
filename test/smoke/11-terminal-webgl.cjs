@@ -16,6 +16,9 @@ module.exports = async ({ evaluate, waitFor, assert }) => {
   await waitFor(() => evaluate(`(()=>{const b=panes.get(${JSON.stringify(id)}).terminal.buffer.active; for (let i=0;i<b.length;i++) if (b.getLine(i)?.translateToString(true).includes('hermit-renderer-check')) return true; return false;})()`), 'terminal output in buffer');
   if (pane.renderer === 'webgl') {
     assert.ok(pane.canvases > 0, 'WebGL renderer draws on a canvas');
+    // 닫을 때 문맥을 놓으려면 애드온 내부의 _renderer._gl이 있어야 한다(애드온을 올려 경로가 바뀌면 여기서 걸린다).
+    assert.equal(await evaluate(`(()=>{const gl=hermitTerminalRenderer.contextOf(panes.get(${JSON.stringify(id)}).webgl); return !!gl && typeof gl.getExtension === 'function';})()`), true, 'addon-webgl internal _renderer._gl is reachable');
+    assert.equal(await evaluate('hermitTerminalRenderer.contextPathMissing'), false);
     await evaluate(`(()=>{const p=panes.get(${JSON.stringify(id)}); for (const c of p.host.querySelectorAll('canvas')) { const gl=c.getContext('webgl2'); gl?.getExtension('WEBGL_lose_context')?.loseContext(); } return 0;})()`);
     await waitFor(() => evaluate(`panes.get(${JSON.stringify(id)}).renderer === 'dom'`), 'DOM fallback after context loss');
     assert.equal(await evaluate(`panes.get(${JSON.stringify(id)}).webgl`), null);
