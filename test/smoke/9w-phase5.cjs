@@ -73,6 +73,8 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fs, path, prof
 
   // 5) 에이전트 간 메시지: Codex 작업 → Claude 작업 터미널에 붙여 넣음 → 받은 턴 시작·끝(실행 기록) → 답장 가능, 답이 없으면 보내지 않음.
   const [from, to] = fixtures;
+  // 진짜 Claude처럼 받는 터미널이 bracketed paste 모드를 켠 상태로 둔다(여러 줄 붙여넣기는 이 모드를 기다린다).
+  await evaluate(`new Promise(r => sessionTabs.get(${JSON.stringify(to.id)}).activePane.terminal.write('\x1b[?2004h', () => r(true)))`);
   const message = await evaluate(`window.hermitMessages.send(findTaskById(${JSON.stringify(from.id)}), findTaskById(${JSON.stringify(to.id)}), '스모크 질문: 응답 형식?', { expectReply: true }).then(m => m && { id: m.id, deliveryId: m.deliveryId })`);
   assert.ok(message?.deliveryId, '전달 기록이 남는다');
   const paneId = await evaluate(`sessionTabs.get(${JSON.stringify(to.id)})?.activePane?.id`);

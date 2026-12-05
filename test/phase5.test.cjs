@@ -158,3 +158,30 @@ test('에이전트 간 메시지: 붙여 넣는 글, 답장 글, 받은 턴이 �
   assert.deepEqual(forTask([asked, fyi, lost], 'A').map(item => item.id), ['m2', 'm1']);
   assert.equal(trim([1, 2, 3], 2).join(), '2,3');
 });
+
+test('Codex 0.174 세션 기록: output_text 답, task_complete 마지막 답, 4KB 넘는 첫 줄의 cwd로 세션 찾기', async () => {
+  const { parseCodexJsonlText, findCodexTranscript, collectHandoffContext } = require('../main/handoff-context.cjs');
+  const cwd = 'C:\work\demo';
+  const thread = '01a245f7-ca9d-7d23-a4f5-5e866fc99724';
+  const lines = [
+    { type: 'session_meta', payload: { id: thread, cwd, base_instructions: 'x'.repeat(9000) } },
+    { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '첫 요청' }] } },
+    { type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '답 하나' }] } },
+    { type: 'event_msg', payload: { type: 'task_complete', last_agent_message: '답 하나' } }
+  ].map(line => JSON.stringify(line)).join('\n');
+  const parsed = parseCodexJsonlText('', lines, false);
+  assert.equal(parsed.lastAssistantSummary, '답 하나', '같은 답이 두 번 기록돼도 한 번');
+  assert.equal(parsed.initialGoal, '첫 요청');
+  assert.equal(parseCodexJsonlText('', JSON.stringify({ type: 'event_msg', payload: { type: 'task_complete', last_agent_message: '끝 답' } }), false).lastAssistantSummary, '끝 답');
+
+  const home = temp();
+  const dir = path.join(home, 'sessions', '2026', '12', '05');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `rollout-2026-12-05T20-29-57-${thread}.jsonl`);
+  fs.writeFileSync(file, lines + '\n');
+  assert.equal(await findCodexTranscript(cwd, '', home), file, '첫 줄이 4KB를 넘어도 cwd로 찾는다');
+  assert.equal(await findCodexTranscript('C:\other', '', home), null);
+  const context = await collectHandoffContext({ cwd, provider: 'codex', threadId: thread, codexHomeDir: home });
+  assert.equal(context.lastAssistantSummary, '답 하나');
+  fs.rmSync(home, { recursive: true, force: true });
+});

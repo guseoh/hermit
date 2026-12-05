@@ -64,7 +64,8 @@ function extractTextFromContent(content) {
   for (const block of content) {
     if (!block) continue;
     if (typeof block === 'string' && block.trim()) parts.push(block.trim());
-    else if (block.type === 'text' && typeof block.text === 'string' && block.text.trim()) {
+    // Claude는 text, Codex(0.174~)는 output_text·input_text 블록이다.
+    else if (['text', 'output_text', 'input_text'].includes(block.type) && typeof block.text === 'string' && block.text.trim()) {
       parts.push(block.text.trim());
     }
   }
@@ -218,11 +219,12 @@ async function findCodexTranscript(cwd, threadId, codexHome) {
     const fh = await fs.open(file.path, 'r').catch(() => null);
     if (!fh) continue;
     try {
-      const buf = Buffer.alloc(4096);
-      const { bytesRead } = await fh.read(buf, 0, 4096, 0);
+      // 첫 줄(session_meta)은 기본 지침을 담아 수십 KB일 수 있다(0.174~). 줄 전체를 JSON으로 풀지 않고 앞부분에서 cwd만 찾는다.
+      const buf = Buffer.alloc(16384);
+      const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
       const firstLine = buf.subarray(0, bytesRead).toString('utf8').split('\n')[0];
-      const meta = JSON.parse(firstLine);
-      const recCwd = meta?.payload?.cwd || meta?.cwd;
+      const found = /"cwd"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(firstLine);
+      const recCwd = found ? JSON.parse(found[1]) : null;
       if (normalizePathKey(recCwd) === targetCwd) return file.path;
     } catch {} finally {
       await fh.close();
@@ -234,6 +236,8 @@ async function findCodexTranscript(cwd, threadId, codexHome) {
 function parseCodexJsonlText(headText, tailText, split) {
   const userMessages = [];
   const assistantMessages = [];
+  // 같은 답이 agent_message·response_item·task_complete로 여러 번 기록되므로 바로 앞과 같으면 한 번만 센다.
+  const pushAssistant = text => { if (assistantMessages.at(-1) !== text) assistantMessages.push(text); };
   let initialGoal = '';
 
   function inspectLine(line, collectAll) {
@@ -249,7 +253,12 @@ function parseCodexJsonlText(headText, tailText, split) {
       return;
     }
     if (rec?.type === 'event_msg' && payload?.type === 'agent_message' && typeof payload.message === 'string') {
-      if (collectAll && payload.message.trim()) assistantMessages.push(payload.message.trim());
+      if (collectAll && payload.message.trim()) pushAssistant(payload.message.trim());
+      return;
+    }
+    // 0.174~: 턴 끝(task_complete)에 그 턴의 마지막 답이 함께 온다.
+    if (rec?.type === 'event_msg' && payload?.type === 'task_complete' && typeof payload.last_agent_message === 'string') {
+      if (collectAll && payload.last_agent_message.trim()) pushAssistant(payload.last_agent_message.trim());
       return;
     }
     if (rec?.type === 'response_item' && payload?.type === 'message') {
@@ -259,7 +268,7 @@ function parseCodexJsonlText(headText, tailText, split) {
         if (!initialGoal) initialGoal = clip(text, 1500);
         if (collectAll) userMessages.push(clip(text, 600));
       } else if (payload.role === 'assistant' && collectAll) {
-        assistantMessages.push(text);
+        pushAssistant(text);
       }
     }
   }
