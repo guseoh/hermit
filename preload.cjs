@@ -149,6 +149,7 @@ contextBridge.exposeInMainWorld('workbench', {
   // ── Stage C 트랙 2 끝 ──
   compareMergeFiles: (targetCwd, selections) => ipcRenderer.invoke('compare-merge-files', targetCwd, selections),
   folderKey: folder => ipcRenderer.invoke('folder-key', folder),
+  workEvidence: cwd => ipcRenderer.invoke('work-evidence', cwd),
   themeGet: () => ipcRenderer.invoke('theme-get'),
   themeSet: source => ipcRenderer.invoke('theme-set', source),
   onThemeChanged: callback => {
