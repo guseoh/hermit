@@ -805,7 +805,17 @@ function recordCommand(pane, encodedCommand, outcome = {}) {
   }
 
   const lines = text.trimEnd().split('\n');
-  const entered = lines.findIndex(line => line.trimEnd().endsWith(label));
+  let entered = lines.findIndex(line => line.trimEnd().endsWith(label));
+  // 명령 줄이 터미널 폭에 꼭 맞으면 ConPTY가 줄바꿈 없이 출력을 잇고 xterm은 다음 행을 이어진 줄(isWrapped)로 본다.
+  // 그러면 한 줄에 '프롬프트> 명령 출력'이 붙으므로 명령 바로 뒤에서 나눈다.
+  if (entered < 0) {
+    const joined = lines.findIndex(line => line.includes(label + ' ') || line.includes(label + '\t'));
+    if (joined >= 0) {
+      const cut = lines[joined].indexOf(label) + label.length;
+      lines.splice(joined, 1, lines[joined].slice(0, cut), lines[joined].slice(cut).trimStart());
+      entered = joined;
+    }
+  }
   const output = entered >= 0 ? lines.slice(entered + 1).join('\n').trimEnd() : text.trimEnd();
   if (entered >= 0) {
     lines[entered] = label;
