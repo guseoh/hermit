@@ -23,6 +23,7 @@ let agentHooks = null;
 let statusServer = null;
 let statusView = null;
 let statusControl = false;
+let statusControlAgents = false;
 // 실행 기록(main/runs.cjs). 훅·터미널 마커의 이벤트를 여기서 정상화하고, 렌더러에는 run-update로 결과만 보낸다.
 let runs = null;
 // 훅이 알린 상태 → 실행 이벤트 종류
@@ -403,6 +404,9 @@ app.whenReady().then(() => {
       control: {
         enabled: () => statusControl,
         isPane: id => sessions.has(id),
+        // 에이전트를 띄운 터미널이거나, 셸에서 에이전트가 도는 중인 터미널(훅·마커로 실행 기록이 열려 있음).
+        isAgentPane: id => sessions.get(id)?.hermitAgent === true || !!runs?.activeForPane(id),
+        agentsAllowed: () => statusControlAgents,
         input: (id, text) => sessions.get(id)?.write(text),
         // 닫기는 렌더러가 탭과 함께 정리하게 한다(확인 없이).
         close: id => window?.webContents.send('external-close', id)
@@ -665,7 +669,9 @@ app.whenReady().then(() => {
       // Claude Code는 대화 기록이 있으면 --resume, 없으면 그 ID로 새 대화를 연다(--session-id).
       if (launcher === 'claude' && !await sessionHelpers.claudeTranscriptExists(cwd, session.id)) args.push('-WorkbenchNewSession');
     }
-    return startTerminal(id, shellExe, args, { cwd, cols, rows }, !login && agentHooks ? agentHooks.env(id) : {});
+    startTerminal(id, shellExe, args, { cwd, cols, rows }, !login && agentHooks ? agentHooks.env(id) : {});
+    // 에이전트를 띄운 터미널: 외부 제어는 따로 허용해야 받는다(main/status-pipe.cjs). 표시는 세션과 함께 사라진다.
+    if (launcher !== 'shell') { const started = sessions.get(id); if (started) started.hermitAgent = true; }
   });
   function startTerminal(id, file, args, { cwd, cols, rows }, extraEnv = {}) {
     const term = 'xterm-256color';
@@ -703,7 +709,13 @@ app.whenReady().then(() => {
     const size = JSON.stringify(view).length;
     if (size < 512 * 1024) statusView = view;
   });
-  handle('status-control', enabled => { statusControl = enabled === true; return statusControl; });
+  // { enabled, agents }: 외부 제어 허용, 에이전트 터미널까지 허용. 예전 렌더러는 true/false만 보낸다.
+  handle('status-control', value => {
+    const options = value && typeof value === 'object' ? value : { enabled: value };
+    statusControl = options.enabled === true;
+    statusControlAgents = options.agents === true;
+    return { enabled: statusControl, agents: statusControlAgents };
+  });
   handle('status-info', () => ({ file: statusServer?.file ?? null, script: script('hermit.ps1'), profile: script('hermit-profile.ps1') }));
   // 파이프라인 실행 저장(main/pipelines.cjs): 앱을 다시 켜도 단계·게이트를 복원한다.
   const pipelines = require('./main/pipelines.cjs').createPipelineStore({ folder: path.join(app.getPath('userData'), 'runs', 'pipelines') });

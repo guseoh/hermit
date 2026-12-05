@@ -644,11 +644,26 @@ document.addEventListener('hermit-pipeline-change', () => pushStatusSnapshot(sta
 // 외부 `hermit close`(제어 허용을 켠 경우만 main이 보낸다): 확인 없이 그 터미널을 닫는다.
 api.onExternalClose?.(id => { const pane = panes.get(id); if (pane) closePane(pane, { confirm: false }).catch(report); });
 // 외부 제어 허용(설정 > 작업공간 '외부 PowerShell 연결'). 기본 꺼짐.
+// 에이전트 터미널(에이전트를 띄운 터미널, 셸에서 에이전트가 도는 동안의 터미널)은 따로 켜야 제어를 받는다(기본 꺼짐).
+// 앱 안의 에이전트도 같은 사용자로 돌아 토큰 파일을 읽을 수 있으므로, 다른 에이전트의 승인 화면에 입력하지 못하게 한다.
 const statusControlKey = 'hermit-status-control-v1';
-api.statusControl?.(localStorage.getItem(statusControlKey) === 'on').catch(() => {});
+const statusControlAgentsKey = 'hermit-status-control-agents-v1';
+const syncStatusControl = () => api.statusControl?.({
+  enabled: localStorage.getItem(statusControlKey) === 'on',
+  agents: localStorage.getItem(statusControlAgentsKey) === 'on'
+});
+syncStatusControl()?.catch(() => {});
 window.hermitStatusControl = {
   get: () => localStorage.getItem(statusControlKey) === 'on',
-  set: enabled => { localStorage.setItem(statusControlKey, enabled ? 'on' : 'off'); return api.statusControl?.(enabled); }
+  set: enabled => { localStorage.setItem(statusControlKey, enabled ? 'on' : 'off'); return syncStatusControl(); },
+  getAgents: () => localStorage.getItem(statusControlAgentsKey) === 'on',
+  setAgents: enabled => { localStorage.setItem(statusControlAgentsKey, enabled ? 'on' : 'off'); return syncStatusControl(); }
+};
+// 인계 첫 요청: 'submit'(준비되면 보내기, 기본) 또는 'paste'(붙여 넣기만). 파이프라인 단계는 자동화라 늘 보낸다.
+const initialPromptKey = 'hermit-initial-prompt-v1';
+window.hermitInitialPrompt = {
+  get: () => localStorage.getItem(initialPromptKey) === 'paste' ? 'paste' : 'submit',
+  set: mode => localStorage.setItem(initialPromptKey, mode === 'paste' ? 'paste' : 'submit')
 };
 // 파이프라인 단계 터미널은 묶음 머리줄(파이프라인 · 2/3 · 승인 대기) 아래 단계 순으로 모은다(설계 §7.2 '표시').
 // 묶음은 그 파이프라인의 첫 터미널이 정렬된 자리에 둔다. 승인·고르기가 필요하면 머리줄에 단추를 둔다.
@@ -783,12 +798,12 @@ async function sessionSpec(task) {
   return { launcher, session: undefined };
 }
 
-// 작업 세션 탭을 연다(이미 있으면 그 탭으로). prompt가 있으면 에이전트가 준비되면 붙여 넣고 보낸다.
-async function openTaskSession(task, { area, activate = true, prompt } = {}) {
+// 작업 세션 탭을 연다(이미 있으면 그 탭으로). prompt가 있으면 에이전트가 준비되면 붙여 넣고, submit이면 보낸다.
+async function openTaskSession(task, { area, activate = true, prompt, submit = true } = {}) {
   const existing = sessionTabs.get(task.id);
   if (existing?.workArea && !existing.placeholder) {
     if (activate) activateWorkAreaTab(existing);
-    if (prompt) deliverInitialPrompt(existing.activePane, prompt, task);
+    if (prompt) deliverInitialPrompt(existing.activePane, prompt, task, { submit });
     return existing;
   }
   const target = area && panelTree.contains(area.panel) ? area
@@ -819,7 +834,7 @@ async function openTaskSession(task, { area, activate = true, prompt } = {}) {
   persist();
   tasksSidebar();
   updateTaskStatus(task);
-  if (prompt) deliverInitialPrompt(pane, prompt, task);
+  if (prompt) deliverInitialPrompt(pane, prompt, task, { submit });
   return pane.tab;
 }
 
@@ -842,10 +857,12 @@ function createSessionPlaceholder(task, area) {
 }
 
 // 에이전트 TUI가 뜨고 출력이 잠시 멈추면(입력을 받을 준비) 첫 요청을 붙여 넣고 Enter를 보낸다. 셸 작업은 붙여 넣기만 한다.
+// submit: false(인계 첫 요청을 '붙여 넣기만'으로 둔 경우)면 붙여 넣고 그 터미널로 초점을 옮긴 뒤 사용자가 보낸다.
 // 30초 안에 준비 신호가 확인되지 않으면 임의로 전송하지 않고 대기 배너와 '지금 보내기'를 표시한다.
-function deliverInitialPrompt(pane, text, task) {
+function deliverInitialPrompt(pane, text, task, { submit: autoSubmit = true } = {}) {
   if (!pane || !text) return;
-  const submit = pane.launcher !== 'shell';
+  const agent = pane.launcher !== 'shell';
+  const submit = agent && autoSubmit;
   const label = '첫 요청' + (task ? ' · ' + task.name : '');
   const started = Date.now();
   let banner = null;
@@ -858,7 +875,10 @@ function deliverInitialPrompt(pane, text, task) {
   const sendNow = (focus = false) => {
     clearBanner();
     if (!panes.has(pane.id) || pane.exited) return;
-    window.ptyBridge.pasteToActiveTerminal(text, { pane, submit, focus, label }).catch(report);
+    const manual = agent && !submit;
+    window.ptyBridge.pasteToActiveTerminal(text, { pane, submit, focus: focus || manual, label }).then(() => {
+      if (manual) toast(label + '을 붙여 넣었습니다. 확인한 뒤 Enter로 보내세요.', { kind: 'info', timeout: 6000 });
+    }).catch(report);
   };
 
   const showPendingBanner = () => {
@@ -868,9 +888,9 @@ function deliverInitialPrompt(pane, text, task) {
     banner.setAttribute('role', 'status');
     const msg = document.createElement('span');
     msg.className = 'pending-prompt-text';
-    msg.textContent = '에이전트 입력 대기 중 · 준비되면 지금 보내기를 누르세요';
+    msg.textContent = submit ? '에이전트 입력 대기 중 · 준비되면 지금 보내기를 누르세요' : '에이전트 입력 대기 중 · 준비되면 붙여 넣기를 누르세요';
     msg.title = text.length > 300 ? text.slice(0, 300) + '…' : text;
-    const sendBtn = button('지금 보내기', () => sendNow(true));
+    const sendBtn = button(submit ? '지금 보내기' : '붙여 넣기', () => sendNow(true));
     sendBtn.className = 'primary';
     const cancelBtn = button('취소', clearBanner);
     cancelBtn.className = 'ghost';
@@ -881,7 +901,7 @@ function deliverInitialPrompt(pane, text, task) {
   const check = () => {
     if (!panes.has(pane.id) || pane.exited) { clearBanner(); return; }
     const quiet = pane.lastOutputAt && Date.now() - pane.lastOutputAt > 1200;
-    const ready = !submit || (pane.agentState === 'started' && quiet && Date.now() - started > 2500);
+    const ready = !agent || (pane.agentState === 'started' && quiet && Date.now() - started > 2500);
     if (ready) { sendNow(false); return; }
     if (Date.now() - started < 30000) { setTimeout(check, 300); return; }
     showPendingBanner();
@@ -1484,7 +1504,7 @@ function executeHandoff(resolved, provider, promptText, { migrateQueue = true } 
     toast('이어받기를 열지 못해 원래 실행과 대기열을 그대로 두었습니다' + (error ? ' · ' + ipcMessage(error) : '.'), { kind: 'warn', timeout: 8000 });
     return null;
   };
-  return openTaskSession(next, { area, prompt: promptText }).then(tab => tab ?? restore(), restore);
+  return openTaskSession(next, { area, prompt: promptText, submit: window.hermitInitialPrompt.get() === 'submit' }).then(tab => tab ?? restore(), restore);
 }
 
 async function handoffToProvider(source, provider, { reason = 'quota', resetText = '', migrateQueue = true, pane } = {}) {
