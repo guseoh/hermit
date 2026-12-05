@@ -177,6 +177,11 @@ async function afterCreate(planned) {
     if (!setup || !entry.worktree) continue;
     const summary = resultSummary(setup);
     if (summary) toast(entry.name + ' · ' + summary, { kind: setup.error ? 'warn' : 'info' });
+    // 준비 단계 점검(Phase 3): 정션 lockfile 불일치, 원본에만 있는 .env 같은 문제를 바로 알린다.
+    api.worktreeReadiness(entry.worktree.path).then(ready => {
+      const warnings = (ready?.stages ?? []).filter(stage => stage.state === 'warn');
+      if (warnings.length) toast(entry.name + ' · 준비 확인 필요: ' + warnings.map(stage => stage.label + '(' + stage.detail + ')').join(', '), { kind: 'warn', timeout: 10000 });
+    }, () => {});
     if (!setup.postCreate) continue;
     try {
       const area = workAreaFor();

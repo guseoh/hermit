@@ -74,3 +74,10 @@
 #commands .result-row > .icon-button { margin-top: 2px; opacity: 0; }
 #commands .result-row:hover > .icon-button, #commands .result-row > .icon-button:focus-visible, #commands .result-row > .icon-button[aria-pressed=true] { opacity: 1; }
 #commands .command-preview { margin: 0 6px 4px 46px; }
+/* 검증 줄: 실패는 붉게, 검증한 뒤 코드가 바뀌었으면(이전 코드) 경고색 */
+#results-panel .review-task-verification[data-result="실패"] { color: var(--destructive); }
+#results-panel .review-task-verification[data-stale=true] { color: var(--warning-foreground); }
+/* worktree 준비 단계(브랜치·Worktree·정션·환경) */
+.review-task-stages { display: flex; flex-wrap: wrap; gap: 2px 8px; margin: 0; padding-left: 18px; font-size: var(--text-2xs); color: var(--muted-foreground); }
+.review-stage[data-state=ok] { color: var(--diff-added); }
+.review-stage[data-state=warn] { color: var(--warning-foreground); }

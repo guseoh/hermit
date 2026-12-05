@@ -185,7 +185,7 @@ async function restoreContentTab(entry, area) {
   } else if (entry.type === 'source' && typeof entry.root === 'string' && typeof entry.path === 'string') {
     tab = await openSourceTab(entry.root, entry.path, entry.line, area, entry);
   } else if (entry.type === 'diff' && typeof entry.cwd === 'string' && typeof entry.name === 'string') {
-    tab = await openDiffTab(entry.cwd, { name: entry.name, kind: entry.kind }, area, entry);
+    tab = await openDiffTab(entry.cwd, { name: entry.name, kind: entry.kind, base: entry.base }, area, entry);
   } else if (entry.type === 'shell' && typeof entry.cwd === 'string') {
     // 셸 프로필은 그 프로필로 다시 띄우고, 에이전트 CLI 탭은 같은 폴더의 기본 셸로 되살린다(대화는 작업 세션으로 이어 간다).
     const profile = entry.profileId && window.hermitProfiles?.list().find(item => item.id === entry.profileId);
