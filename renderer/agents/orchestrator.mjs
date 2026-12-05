@@ -87,16 +87,96 @@ export function noteAppliedMerge(run, { copied = [], deleted = [], at = Date.now
   return true;
 }
 // 고르기를 끝낼 때의 요약: 합친 기록이 있으면 파일을 적고, 없으면 반영했다고 쓰지 않는다.
-export function choiceSummary(run) {
+// changed: 병렬 단계 시작 때와 지금 작업 폴더의 작업 트리 지문이 다른가(true·false, 모르면 null). 후보 기준 커밋이 다르면 적는다.
+export function choiceSummary(run, { changed = null } = {}) {
   const step = run.steps[run.currentIndex];
   const finished = (step.lanes ?? []).filter(lane => lane.status === 'done').map(lane => label(lane.provider)).join(', ');
   const applied = step.applied;
+  const bases = [...new Set((step.lanes ?? []).filter(lane => lane.status === 'done' && lane.base).map(lane => lane.base))];
+  const baseNote = bases.length > 1
+    ? ' 후보의 기준 커밋이 서로 다릅니다(' + step.lanes.filter(lane => lane.base).map(lane => `${label(lane.provider)} ${lane.base.slice(0, 7)}`).join(', ') + ').'
+    : '';
+  const folderNote = changed === true ? ' 작업 폴더의 파일이 병렬 단계 시작 때와 달라진 것을 확인했습니다.'
+    : changed === false ? ' 작업 폴더의 파일은 병렬 단계 시작 때와 같습니다.' : '';
   if (applied?.count) {
     const names = [...applied.copied, ...applied.deleted.map(file => file + '(삭제)')];
     const shown = names.slice(-12).join(', ');
-    return `병렬 단계(${finished})의 결과 중 파일 ${applied.count}개를 비교 화면에서 ${run.cwd}에 합쳤습니다: ${shown}${applied.count > 12 ? ' 외' : ''}`;
+    return `병렬 단계(${finished})의 결과 중 파일 ${applied.count}개를 비교 화면에서 ${run.cwd}에 합쳤습니다: ${shown}${applied.count > 12 ? ' 외' : ''}.${folderNote}${baseNote}`;
   }
-  return `병렬 단계(${finished})의 결과를 비교 화면에서 ${run.cwd}에 합친 기록이 없습니다. 사용자가 확인하고 다음 단계로 넘겼습니다(실제 반영은 git 상태로 확인하세요).`;
+  if (changed === true) return `병렬 단계(${finished})의 결과를 비교 화면에서 합친 기록은 없지만 ${run.cwd}의 파일이 병렬 단계 시작 때와 달라졌습니다(다른 방법으로 반영한 것으로 봅니다).${baseNote}`;
+  return `병렬 단계(${finished})의 결과를 비교 화면에서 ${run.cwd}에 합친 기록이 없습니다. 사용자가 확인하고 다음 단계로 넘겼습니다(실제 반영은 git 상태로 확인하세요).${folderNote}${baseNote}`;
+}
+
+// 작업 근거(인계 근거·검증 유효성): main/ipc/work-evidence.cjs가 돌려주는 { head, branch, tree, at }.
+// tree는 작업 폴더 전체(추적·새 파일, .gitignore 제외)의 지문이다. 같으면 파일 내용이 같다.
+const shaPattern = /^[0-9a-f]{40,64}$/i;
+export function normalizeEvidence(raw) {
+  if (!raw || typeof raw !== 'object' || !shaPattern.test(raw.tree ?? '')) return null;
+  return {
+    head: shaPattern.test(raw.head ?? '') ? raw.head.toLowerCase() : null,
+    branch: text(raw.branch, 200),
+    tree: raw.tree.toLowerCase(),
+    at: Number.isFinite(raw.at) ? raw.at : 0
+  };
+}
+export function formatEvidence(evidence) {
+  if (!evidence) return '';
+  const time = evidence.at ? new Date(evidence.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }) : '';
+  return [evidence.branch && '브랜치 ' + evidence.branch, evidence.head ? 'HEAD ' + evidence.head.slice(0, 7) : 'HEAD 없음',
+    '작업 트리 ' + evidence.tree.slice(0, 7), time].filter(Boolean).join(' · ');
+}
+// 검증 뒤 작업 트리가 바뀌었으면 그 검증은 '이전 상태의 검증'이다. 새로 이전 상태가 된 검증 단계를 돌려준다.
+export function markStaleVerifications(run, current) {
+  const now = normalizeEvidence(current);
+  if (!now) return [];
+  const fresh = [];
+  for (const step of run.steps) {
+    if (step.kind !== 'verify' || !step.evidence?.tree) continue;
+    const was = step.evidence.stale === true;
+    step.evidence.stale = step.evidence.tree !== now.tree;
+    if (step.evidence.stale && !was) fresh.push(step);
+  }
+  return fresh;
+}
+// 시도 기록(재시도와 이전 실행의 관계): 시작·끝의 작업 트리 지문을 남겨, 그 시도가 파일을 바꿨는지 본다. 최근 10개.
+export function noteAttemptStart(step, { provider = '', evidence = null, at = Date.now() } = {}) {
+  const entry = { attempt: step.attempts, provider: text(provider, 20), startedAt: at, endedAt: 0, before: normalizeEvidence(evidence)?.tree ?? null, after: null, result: '' };
+  step.history = [...(Array.isArray(step.history) ? step.history : []), entry].slice(-10);
+  return entry;
+}
+export function noteAttemptEnd(step, { result = '', evidence = null, at = Date.now() } = {}) {
+  const entry = Array.isArray(step.history) ? step.history.at(-1) : null;
+  if (!entry || entry.result) return null;
+  entry.result = text(result, 20) || 'ended';
+  entry.endedAt = at;
+  entry.after = normalizeEvidence(evidence)?.tree ?? null;
+  return entry;
+}
+// 그 시도에서 작업 폴더 파일이 바뀌었는가(true·false, 지문이 없으면 null).
+export const attemptChanged = entry => (entry?.before && entry?.after ? entry.before !== entry.after : null);
+function normalizeHistory(list) {
+  if (!Array.isArray(list)) return [];
+  return list.slice(-10).filter(item => item && typeof item === 'object').map(item => ({
+    attempt: Number.isInteger(item.attempt) ? item.attempt : 0,
+    provider: text(item.provider, 20),
+    startedAt: Number.isFinite(item.startedAt) ? item.startedAt : 0,
+    endedAt: Number.isFinite(item.endedAt) ? item.endedAt : 0,
+    before: shaPattern.test(item.before ?? '') ? item.before : null,
+    after: shaPattern.test(item.after ?? '') ? item.after : null,
+    result: text(item.result, 20)
+  }));
+}
+function normalizeVerifyEvidence(raw) {
+  const base = normalizeEvidence(raw);
+  if (!base) return null;
+  return {
+    ...base,
+    command: text(raw.command, 500),
+    verdict: ['통과', '실패', '판정 불가'].includes(raw.verdict) ? raw.verdict : '판정 불가',
+    duration: Number.isFinite(raw.duration) ? raw.duration : 0,
+    changedDuringRun: raw.changedDuringRun === true,
+    stale: raw.stale === true
+  };
 }
 
 // 단계 틀(프리셋·역할)을 실행용 단계로. 실행 상태 칸은 비운다.
@@ -125,6 +205,7 @@ function freshStep(step, index) {
     taskId: null,
     triedProviders: [],
     attempts: 0,
+    history: [],
     summary: '',
     contract: null,
     output: '',
@@ -181,6 +262,7 @@ export function normalizeSavedRun(raw) {
     const fresh = freshStep(step, index);
     const lanes = fresh.lanes && Array.isArray(step.lanes)
       ? fresh.lanes.map((lane, i) => ({ ...lane, taskId: typeof step.lanes[i]?.taskId === 'string' ? step.lanes[i].taskId : null,
+        ...(shaPattern.test(step.lanes[i]?.base ?? '') ? { base: step.lanes[i].base } : {}),
         status: ['pending', 'running', 'done', 'failed'].includes(step.lanes[i]?.status) ? step.lanes[i].status : 'pending', cwd: text(step.lanes[i]?.cwd, 400) }))
       : fresh.lanes;
     return {
@@ -194,7 +276,10 @@ export function normalizeSavedRun(raw) {
       output: text(step.output, 6000),
       error: text(step.error, 1000),
       ...(lanes ? { lanes } : {}),
-      ...(lanes && step.applied && typeof step.applied === 'object' ? { applied: normalizeApplied(step.applied) } : {})
+      ...(lanes && step.applied && typeof step.applied === 'object' ? { applied: normalizeApplied(step.applied) } : {}),
+      ...(lanes && normalizeEvidence(step.baseEvidence) ? { baseEvidence: normalizeEvidence(step.baseEvidence) } : {}),
+      ...(fresh.kind === 'verify' && normalizeVerifyEvidence(step.evidence) ? { evidence: normalizeVerifyEvidence(step.evidence) } : {}),
+      history: normalizeHistory(step.history)
     };
   });
   const currentIndex = Math.min(Math.max(0, Number(raw.currentIndex) || 0), steps.length - 1);
@@ -249,7 +334,7 @@ export function buildPipelineStepPrompt(run, stepIndex, previousContext = null, 
     branch && !lane && `브랜치: ${branch}${shortstat ? ` (${shortstat})` : ''}`,
     run.goal && `## 전체 목표\n${run.goal.slice(0, 2000)}`,
     step.instruction && `## 이번 단계 지시\n${step.instruction}`,
-    retry && `## 검증 실패 — 고쳐 주세요 (재시도 ${retry.attempt}/${run.maxRetries})\n검증 명령: ${retry.command}\n\`\`\`\n${tail(retry.output, 3000)}\n\`\`\``,
+    retry && `## 검증 실패 — 고쳐 주세요 (재시도 ${retry.attempt}/${run.maxRetries})\n검증 명령: ${retry.command}${retry.evidence ? `\n검증한 상태: ${retry.evidence}` : ''}\n\`\`\`\n${tail(retry.output, 3000)}\n\`\`\``,
     contract && `## 이전 단계(${withResult.title}) 인계\n${formatContract(contract, { heading: '###' })}`,
     prevSummary && `## 이전 단계(${withResult?.title ?? '이전'}) 결과 요약\n${prevSummary}`,
     commits.length && `## 최근 커밋\n${commits.map(c => '- ' + c).join('\n')}`,
@@ -305,7 +390,8 @@ export function advancePipelineStep(run, outcome = {}) {
     for (let index = run.currentIndex - 1; index >= 0; index--) if (run.steps[index].kind === 'agent') { target = index; break; }
     if (outcome.verdict === '실패' && target >= 0 && run.retries < run.maxRetries) {
       run.retries += 1;
-      run.retry = { stepIndex: target, fromIndex: run.currentIndex, command: step.command, output: tail(outcome.output, 4000), attempt: run.retries };
+      run.retry = { stepIndex: target, fromIndex: run.currentIndex, command: step.command, output: tail(outcome.output, 4000), attempt: run.retries,
+        evidence: step.evidence ? formatEvidence(step.evidence) : '' };
       step.status = 'pending';
       for (let index = target; index < run.currentIndex; index++) run.steps[index].status = 'pending';
       run.currentIndex = target;
@@ -487,6 +573,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   // 폴더 비교 키(main/ipc/folder-key.cjs). main을 못 부르면 문자열로만 맞춘다.
   const plainKey = value => String(value ?? '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
   const keyOf = value => (api.folderKey ? api.folderKey(String(value ?? '')).catch(() => plainKey(value)) : Promise.resolve(plainKey(value)));
+  // 작업 폴더의 근거(HEAD·작업 트리 지문). Git 폴더가 아니거나 실패하면 null(근거 없이 진행하고 그렇게 적는다).
+  const evidenceOf = cwd => (api.workEvidence ? api.workEvidence(String(cwd ?? '')).then(normalizeEvidence, () => null) : Promise.resolve(null));
 
   // 저장 실패는 콘솔에만 남기지 않고 알린다(실행마다 한 번, 다시 저장되면 풀린다). 저장하지 못하면 앱을 다시 켰을 때
   // 이 실행을 복원하지 못한다.
@@ -561,7 +649,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     } else if (run.status === 'running' && step?.kind === 'agent') {
       actions.push(makeButton(run.currentIndex + 1 < run.steps.length ? '다음 단계로' : '완료 처리', 'ghost', () => handleStepCompletion(record, { ok: true }).catch(window.report)));
     }
-    if (!FINISHED.includes(run.status)) actions.push(makeButton('중단', 'ghost', () => abortRun(run.id)));
+    // 단계 중단(이 단계만 멈추고 재개·다시 실행할 수 있게)과 전체 중단(파이프라인 끝, 확인 후)을 나눈다.
+    if (run.status === 'running' && step) actions.push(makeButton('이 단계 중단', 'ghost', () => stopStep(run.id)));
+    if (!FINISHED.includes(run.status)) actions.push(makeButton('전체 중단', 'ghost', () => confirmAbort(run.id).catch(window.report)));
     return actions;
   }
 
@@ -571,8 +661,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     chip.dataset.state = step.status;
     const mark = step.status === 'completed' ? '✓' : step.status === 'failed' ? '✕' : index === run.currentIndex && !FINISHED.includes(run.status) ? '●' : '○';
     const who = step.kind === 'verify' ? (step.profileName || '테스트') : step.kind === 'parallel' ? step.providers.map(label).join('·') : label(step.provider);
-    chip.textContent = `${mark} ${index + 1}.${step.title}(${who})`;
-    if (step.error) chip.title = step.error;
+    const stale = step.kind === 'verify' && step.evidence?.stale;
+    chip.textContent = `${mark} ${index + 1}.${step.title}(${who})${stale ? ' · 이전 상태' : ''}`;
+    if (stale) chip.dataset.stale = 'true';
+    const tips = [step.error,
+      step.evidence && `검증 근거: ${formatEvidence(step.evidence)}${step.evidence.changedDuringRun ? ' · 실행 중 파일이 바뀜' : ''}${stale ? '\n이 검증 뒤 파일이 바뀌어 지금 상태의 근거가 아닙니다.' : ''}`,
+      step.history?.length > 1 && `시도 ${step.history.length}회: ` + step.history.map(item => `${item.attempt}회(${label(item.provider)}, ${item.result || '진행 중'}${attemptChanged(item) === false ? ', 파일 변화 없음' : ''})`).join(' → ')
+    ].filter(Boolean);
+    if (tips.length) chip.title = tips.join('\n');
     return chip;
   }
 
@@ -658,6 +754,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       step.status = 'running';
       step.error = '';
       step.attempts += 1;
+      if (step.kind === 'agent') noteAttemptStart(step, { provider: step.provider, evidence: await evidenceOf(run.cwd) });
       notify(record);
       if (step.kind === 'verify') { runVerifyStep(record).catch(window.report); return null; }
       const context = overrideContext ?? await collectPrevContext(record);
@@ -713,18 +810,26 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       await handleStepCompletion(record, { ok: false, verdict: '판정 불가', error: '검증 명령(실행 프로필)이 없습니다. 실행 프로필을 추가한 뒤 다시 실행하세요.' });
       return;
     }
+    // 검증 근거: 실행 직전 상태(HEAD·작업 트리 지문)를 남기고, 실행 중 파일이 바뀌었는지도 본다.
+    const before = await evidenceOf(run.cwd);
     let result;
     try { result = await api.verifyProfile(run.cwd, step.command); }
     catch (error) { result = { result: '판정 불가', output: window.ipcMessage?.(error) ?? String(error?.message ?? error) }; }
     // 그 사이 중단·다시 실행되었으면 버린다.
     if (run.currentIndex !== index || run.status !== 'running' || step.status !== 'running') return;
+    const after = await evidenceOf(run.cwd);
     const seconds = Number.isFinite(result.duration) ? ' (' + (result.duration / 1000).toFixed(1) + '초)' : '';
     const name = step.profileName || step.command;
+    step.evidence = before ? normalizeVerifyEvidence({
+      ...before, command: step.command, verdict: result.result, duration: result.duration,
+      changedDuringRun: !!(after && after.tree !== before.tree)
+    }) : null;
+    const proof = step.evidence ? ` · ${formatEvidence(step.evidence)}${step.evidence.changedDuringRun ? ' · 실행 중 파일이 바뀜' : ''}` : ' · 검증 근거를 남기지 못함(Git 폴더가 아님)';
     await handleStepCompletion(record, {
       ok: result.result === '통과',
       verdict: result.result,
       output: result.output,
-      summary: `${name}: ${result.result}${seconds}`,
+      summary: `${name}: ${result.result}${seconds}${proof}`,
       error: result.result === '통과' ? '' : `${name}: ${result.result}`
     });
   }
@@ -736,6 +841,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const warnings = environmentWarnings(run.cwd);
     if (warnings.length) window.toast?.('병렬 단계 주의: ' + warnings.join(' '), { kind: 'warn', timeout: 9000 });
     const compareGroup = run.id + ':' + stepIndex;
+    // 병렬 단계 시작 때 작업 폴더 상태: 고르기를 끝낼 때 실제로 반영됐는지(파일이 바뀌었는지) 비교한다.
+    if (!step.baseEvidence) step.baseEvidence = await evidenceOf(run.cwd);
     let first = null;
     for (const [laneIndex, lane] of step.lanes.entries()) {
       if (lane.status === 'running' || lane.status === 'done') continue;
@@ -756,6 +863,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (!launched?.task) throw new Error(label(lane.provider) + ' worktree를 만들지 못했습니다.');
       lane.taskId = launched.task.id;
       lane.cwd = launched.task.cwd;
+      if (shaPattern.test(launched.task.worktree?.head ?? '')) lane.base = launched.task.worktree.head;
       lane.status = 'running';
       taskToRun.set(lane.taskId, { runId: run.id, stepIndex, lane: laneIndex });
       if (launched.tab?.activePane) attachBanner(record, launched.tab.activePane);
@@ -781,17 +889,28 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (run.status !== 'running') return;
     const step = run.steps[run.currentIndex];
     let context = null;
+    let attempt = null;
     if (step?.kind === 'agent') {
       context = await contextFor(run, step);
       const contract = buildContract({ answer: context?.lastAssistantSummary ?? '', files: context?.git?.statusFiles ?? [] });
       outcome = { summary: context?.lastAssistantSummary ?? '', contract, ...outcome };
+      attempt = noteAttemptEnd(step, { result: outcome.ok ? 'ok' : 'failed', evidence: await evidenceOf(run.cwd) });
+      // 재시도한 시도가 파일을 하나도 바꾸지 않았으면 적어 둔다(같은 검증이 다시 질 가능성이 크다).
+      if (outcome.ok && run.retry?.stepIndex === run.currentIndex && attemptChanged(attempt) === false) {
+        outcome = { ...outcome, summary: (outcome.summary ? outcome.summary + '\n' : '') + '(이번 재시도에서 작업 폴더의 파일이 바뀌지 않았습니다)' };
+        window.toast?.(`'${step.title}' 재시도에서 파일이 바뀌지 않았습니다. 검증이 다시 실패할 수 있습니다.`, { kind: 'warn', timeout: 7000 });
+      }
     }
     const usage = window.hermitAgentUsage?.state ?? {};
     const decision = advancePipelineStep(run, { usageData: usage.data, agyExhausted: usage.agyExhausted, ...outcome });
     notify(record);
 
     if (decision.action === 'done') {
-      window.toast?.(`파이프라인 완료: ${shortGoal(run)}`, { kind: 'info', timeout: 5000 });
+      // 검증 뒤에 파일이 바뀌었으면(마지막 단계가 에이전트였거나 사용자가 고침) 그 검증은 지금 상태의 근거가 아니다.
+      const stale = markStaleVerifications(run, await evidenceOf(run.cwd));
+      if (stale.length) notify(record);
+      window.toast?.(`파이프라인 완료: ${shortGoal(run)}` + (stale.length ? ` · 검증(${stale.map(item => item.title).join(', ')}) 뒤에 파일이 바뀌어 지금 상태는 검증되지 않았습니다` : ''),
+        { kind: stale.length ? 'warn' : 'info', timeout: stale.length ? 9000 : 5000 });
       return;
     }
     if (decision.action === 'gate') {
@@ -851,6 +970,41 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     notify(record);
   }
 
+  // 전체 중단은 되돌리기 어렵다(다시 실행만 가능): 확인한 뒤 끝낸다. 단계 터미널은 닫지 않는다.
+  async function confirmAbort(runId) {
+    const record = recordOf(runId);
+    if (!record || FINISHED.includes(record.run.status)) return false;
+    const step = record.run.steps[record.run.currentIndex];
+    const ok = await window.confirmAction?.({
+      title: '파이프라인 전체 중단',
+      details: [['파이프라인', shortGoal(record.run)], ['현재 단계', step ? `${record.run.currentIndex + 1}. ${step.title}` : '-']],
+      note: '남은 단계를 진행하지 않습니다. 단계 터미널은 그대로 두며, 에이전트 작업을 멈추려면 그 터미널에서 직접 멈추세요. 이 단계만 멈추려면 "이 단계 중단"을 쓰세요.',
+      confirmLabel: '전체 중단'
+    });
+    if (ok !== true) return false;
+    abortRun(runId);
+    return true;
+  }
+
+  // 이 단계만 멈춘다: 끊김 상태로 두어 재개(같은 세션)·다시 실행을 고를 수 있다. 늦게 온 완료 신호는 무시된다
+  // (handleStepCompletion은 진행 중일 때만 받는다). 진행 중이던 검증 명령의 결과도 버린다.
+  function stopStep(runId) {
+    const record = recordOf(runId);
+    if (!record || record.run.status !== 'running') return false;
+    const step = record.run.steps[record.run.currentIndex];
+    stopAutoTimer(record);
+    record.countdownLabel = '';
+    if (step) {
+      step.status = 'pending';
+      step.error = '사용자가 이 단계를 중단했습니다.';
+      if (step.kind === 'agent') noteAttemptEnd(step, { result: 'stopped' });
+    }
+    record.run.status = 'interrupted';
+    notify(record);
+    window.toast?.(`'${step?.title ?? '단계'}' 단계를 중단했습니다. 단계 터미널은 그대로 두었습니다(에이전트 작업은 그 터미널에서 멈추세요).`, { kind: 'info', timeout: 6000 });
+    return true;
+  }
+
   function rerun(runId) {
     const record = recordOf(runId);
     if (!record || !['failed', 'interrupted', 'aborted'].includes(record.run.status)) return;
@@ -884,18 +1038,28 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const record = recordOf(runId);
     if (!record || record.run.status !== 'awaiting_choice') return;
     const step = record.run.steps[record.run.currentIndex];
-    if (!step.applied?.count) {
+    // 실제 반영 확인: 병렬 단계 시작 때와 지금 작업 폴더의 지문을 비교한다(모르면 null).
+    const now = await evidenceOf(record.run.cwd);
+    const changed = step.baseEvidence && now ? step.baseEvidence.tree !== now.tree : null;
+    const ask = !step.applied?.count && changed !== true
+      ? { title: '합친 결과 없이 계속', merged: '없음',
+        note: '비교 화면의 "선택한 파일 합치기"로 고른 결과를 이 폴더에 합치지 않았고, 폴더의 파일도 병렬 단계 시작 때와 같습니다(확인하지 못했을 수도 있음). 다른 방법으로 반영했으면 계속하세요. 다음 단계는 지금 폴더 상태에서 시작합니다.' }
+      : step.applied?.count && changed === false
+        ? { title: '반영 결과를 확인하지 못함', merged: step.applied.count + '개',
+          note: '비교 화면에서 파일을 합친 기록은 있지만 작업 폴더의 내용이 병렬 단계 시작 때와 같습니다(같은 내용이었거나 되돌렸을 수 있음). 확인한 뒤 계속하세요.' }
+        : null;
+    if (ask) {
       const ok = await window.confirmAction?.({
-        title: '합친 결과 없이 계속',
-        details: [['작업 폴더', record.run.cwd], ['비교 화면에서 합친 파일', '없음']],
-        note: '비교 화면의 "선택한 파일 합치기"로 고른 결과를 이 폴더에 합치지 않았습니다. 다른 방법으로 반영했으면 계속하세요. 다음 단계는 지금 폴더 상태에서 시작합니다.',
+        title: ask.title,
+        details: [['작업 폴더', record.run.cwd], ['비교 화면에서 합친 파일', ask.merged], ['작업 폴더 변화', changed === null ? '확인하지 못함' : changed ? '있음' : '없음']],
+        note: ask.note,
         confirmLabel: '그래도 계속'
       });
       if (ok !== true) return;
       if (record.run.status !== 'awaiting_choice') return;
     }
     record.run.status = 'running';
-    handleStepCompletion(record, { ok: true, summary: choiceSummary(record.run) }).catch(window.report);
+    handleStepCompletion(record, { ok: true, summary: choiceSummary(record.run, { changed }) }).catch(window.report);
   }
 
   // 비교 화면에서 선택한 파일을 합치면(workspace.js) 고르기를 기다리는 같은 폴더의 실행에 적는다.
@@ -1036,6 +1200,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   window.hermitOrchestrator = {
     startRun,
     abortRun,
+    confirmAbort,
+    stopStep,
     approve,
     rerun,
     resume,

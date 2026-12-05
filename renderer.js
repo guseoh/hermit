@@ -1227,6 +1227,7 @@ api.onData((id, data) => {
   if (!pane) { api.ptyAck?.(id, data.length); return; }
   pane.terminal.write(data, () => api.ptyAck?.(id, data.length));
   pane.lastOutputAt = Date.now();
+  pane.outputCount = (pane.outputCount ?? 0) + 1;   // 붙여 넣은 뒤 출력이 왔는지(pty-bridge 자동 제출 확인)
   window.hermitPortBanner?.feed(pane, data);
   window.hermitQuotaWatch?.feed(pane, data);
   if ((window.hermitTerminalConfig?.runningAgent(pane) ?? pane.launcher) === 'agy') window.hermitAgentUsage?.feedAgyOutput(pane, data);

@@ -1,6 +1,6 @@
 // 오케스트레이션(5단계): 탭 하나에서 구성·실행 목록, 검증 단계(실행 프로필)·실패 뒤 다시 실행, 같은 폴더 중복 시작 막기,
 // 저장·복원, 왼쪽 목록 묶음 머리줄과 현황판 카드의 승인 단추.
-module.exports = async ({ evaluate, waitFor, shot, assert, fixtures, sleep }) => {
+module.exports = async ({ evaluate, waitFor, shot, assert, fixtures, sleep, fs, path }) => {
   const repo = fixtures[1].cwd;
   const task = fixtures[1];
   await evaluate(`(() => { terminalView = "terminals"; projectFilter = ""; byId("project-search").value = "";
@@ -24,6 +24,9 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fixtures, sleep }) =>
   await waitFor(() => evaluate(`${run(passId)}?.status === "completed"`), 'verify pipeline completed', 30000);
   await waitFor(() => evaluate(`api.pipelineList().then(list => list.some(r => r.id === ${JSON.stringify(passId)} && r.status === "completed"))`), 'saved to pipeline store');
   assert.match(await evaluate(`${run(passId)}.steps[0].summary`), /통과 시험: 통과/);
+  // 검증 근거: 검증한 상태(HEAD·작업 트리 지문)를 요약과 단계 기록에 남긴다.
+  assert.match(await evaluate(`${run(passId)}.steps[0].summary`), /HEAD [0-9a-f]{7} · 작업 트리 [0-9a-f]{7}/);
+  assert.match(await evaluate(`${run(passId)}.steps[0].evidence?.tree ?? ""`), /^[0-9a-f]{40}$/);
 
   // 실패(앞에 agent 단계가 없어 되돌릴 곳이 없다) → 멈추고 '이 단계 다시 실행'을 보인다.
   const failId = await evaluate(`hermitOrchestrator.startRun({ goal: "smoke 실패", cwd: ${JSON.stringify(repo)}, steps: [{ kind: "verify", title: "검증", command: "exit 3", profileName: "실패 시험" }] }).then(r => r.id)`);
@@ -38,6 +41,16 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fixtures, sleep }) =>
   assert.equal(await evaluate(`hermitOrchestrator.startRun({ goal: "겹침", cwd: ${JSON.stringify(repo)}, steps: [{ kind: "verify", command: "exit 0" }] }).then(r => r)`), null);
   await waitFor(() => evaluate(`[...byId("toasts").querySelectorAll(".toast")].some(t => t.textContent.includes("파이프라인이 진행 중입니다"))`), 'duplicate warning');
   await waitFor(() => evaluate(`${run(slowId)}?.status === "completed"`), 'slow verify completes', 30000);
+
+  // 이 단계 중단: 끊김으로 두고(재개·다시 실행), 늦게 끝난 검증 결과는 버린다.
+  const stopId = await evaluate(`hermitOrchestrator.startRun({ goal: "smoke 단계 중단", cwd: ${JSON.stringify(repo)}, steps: [{ kind: "verify", title: "검증", command: "Start-Sleep -Seconds 3", profileName: "느린 시험" }] }).then(r => r.id)`);
+  await waitFor(() => evaluate(`${run(stopId)}?.status === "running"`), 'stop run running');
+  assert.equal(await evaluate(`hermitOrchestrator.stopStep(${JSON.stringify(stopId)})`), true);
+  assert.equal(await evaluate(`${run(stopId)}.status`), 'interrupted');
+  await sleep(4500);
+  assert.equal(await evaluate(`${run(stopId)}.status`), 'interrupted', '늦게 끝난 검증은 결과를 바꾸지 않는다');
+  assert.match(await evaluate(`${run(stopId)}.steps[0].error`), /중단했습니다/);
+  await evaluate(`hermitOrchestrator.abortRun(${JSON.stringify(stopId)}); hermitOrchestrator.removeRun(${JSON.stringify(stopId)}); 0`);
 
   // 저장·복원: 승인 대기 중인 실행을 저장소에 두고 다시 읽으면, 단계 터미널이 왼쪽 목록에서 묶이고 현황판 카드에 승인 단추가 붙는다.
   const savedId = 'pipe-' + Date.now() + '-smoke';
@@ -62,7 +75,16 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fixtures, sleep }) =>
   await evaluate(`[...document.querySelectorAll(".orch-compose button")].find(b => b.textContent === "닫기")?.click(); 0`);
   await waitFor(() => evaluate(`!document.querySelector(".orch-compose") && !!document.querySelector('.orch-run[data-run-id="${savedId}"]')`), 'restored card in tab');
   await shot('9n-orchestration-runs');
-  await evaluate(`[...document.querySelector('.orch-run[data-run-id="${savedId}"]').querySelectorAll("button")].find(b => b.textContent === "중단").click(); 0`);
+  // 전체 중단은 확인을 거친다: 취소하면 그대로, 확인하면 끝낸다.
+  const abortButton = `[...document.querySelector('.orch-run[data-run-id="${savedId}"]').querySelectorAll("button")].find(b => b.textContent === "전체 중단")`;
+  await evaluate(`${abortButton}.click(); 0`);
+  await waitFor(() => evaluate('byId("confirm-dialog").open && byId("confirm-title").textContent === "파이프라인 전체 중단"'), 'abort confirm');
+  await evaluate('byId("confirm-cancel").click(); 0');
+  await waitFor(() => evaluate('!byId("confirm-dialog").open'), 'abort confirm closed');
+  assert.equal(await evaluate(`${run(savedId)}.status`), 'awaiting_gate', '취소하면 그대로');
+  await evaluate(`${abortButton}.click(); 0`);
+  await waitFor(() => evaluate('byId("confirm-dialog").open'), 'abort confirm again');
+  await evaluate('byId("confirm-accept").click(); 0');
   await waitFor(() => evaluate(`${run(savedId)}?.status === "aborted"`), 'aborted');
   for (const id of [passId, slowId, savedId]) await evaluate(`hermitOrchestrator.removeRun(${JSON.stringify(id)}); 0`);
 
@@ -91,9 +113,14 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fixtures, sleep }) =>
   // 선별 병합 결과가 오면(비교 화면의 "선택한 파일 합치기") 그 파일이 단계 기록과 요약에 남고, 묻지 않고 진행한다.
   await evaluate(`document.dispatchEvent(new CustomEvent('hermit-compare-merged', { detail: { targetCwd: ${JSON.stringify(repo.toUpperCase() + '\\')}, copied: ['src/pick.js'], deleted: [], at: Date.now() } })); 0`);
   await waitFor(() => evaluate(`${run(parallelId)}.steps[0].applied?.count === 1`), 'merge noted on step (same folder, different spelling)');
+  // 실제 반영: 작업 폴더의 파일이 병렬 단계 시작 때와 달라졌는지 지문으로 확인한다(합친 파일을 실제로 둔다).
+  fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'src', 'pick.js'), '// picked\n');
   await evaluate(`hermitOrchestrator.choose(${JSON.stringify(parallelId)}); 0`);
   await waitFor(() => evaluate(`${run(parallelId)}?.status === "completed"`), 'parallel run completes after choice', 20000);
   assert.match(await evaluate(`${run(parallelId)}.steps[0].summary`), /파일 1개를 비교 화면에서 .*합쳤습니다: src\/pick\.js/);
+  assert.match(await evaluate(`${run(parallelId)}.steps[0].summary`), /달라진 것을 확인했습니다/);
+  fs.rmSync(path.join(repo, 'src', 'pick.js'), { force: true });
   // 정리: 단계 터미널을 닫고 worktree를 지운다.
   for (const lane of lanes) {
     await evaluate(`(async () => { const task = findTaskById(${JSON.stringify(lane.taskId)}); const tab = sessionTabs.get(task.id);

@@ -1193,8 +1193,8 @@ function buildHandoffPrefsCard() {
   orderRow.append(el('span', '', '대체 에이전트 우선순위'), orderSelect);
 
   const promptRow = el('div', 'settings-hub-row');
-  const promptSelect = select([['submit', '준비되면 보내기 (기본)'], ['paste', '붙여 넣기만']],
-    window.hermitInitialPrompt?.get?.() ?? 'submit', value => window.hermitInitialPrompt?.set?.(value), '이어받은 첫 요청');
+  const promptSelect = select([['paste', '붙여 넣기만 (기본)'], ['submit', '준비되면 보내기']],
+    window.hermitInitialPrompt?.get?.() ?? 'paste', value => window.hermitInitialPrompt?.set?.(value), '이어받은 첫 요청');
   promptSelect.id = 'handoff-initial-prompt';
   promptRow.append(el('span', '', '이어받은 에이전트의 첫 요청 (붙여 넣기만: 확인한 뒤 직접 Enter, 파이프라인 단계는 늘 보냄)'), promptSelect);
 
@@ -1219,7 +1219,7 @@ function buildHandoffPrefsCard() {
     delaySelect.disabled = !autoInput.checked;
     const key = (p.fallbackOrder ?? []).join(',');
     orderSelect.value = presets.some(([v]) => v === key) ? key : 'claude,codex,agy';
-    promptSelect.value = window.hermitInitialPrompt?.get?.() ?? 'submit';
+    promptSelect.value = window.hermitInitialPrompt?.get?.() ?? 'paste';
   }
 
   body.append(autoWrap, delayRow, orderRow, promptRow, note);

@@ -227,3 +227,58 @@ test('한도 인지: 남은 사용량이 10% 이하면 대체 순서에서 여�
   run.allowFallback = false;
   assert.equal(providerForStart(run, step, { usageData }).provider, 'claude', '대체를 끈 실행은 그대로');
 });
+
+test('작업 근거: 검증 뒤 작업 트리가 바뀌면 이전 상태의 검증으로 표시하고, 재시도 지시에 검증한 상태를 적는다', async () => {
+  const { createPipelineRun, advancePipelineStep, buildPipelineStepPrompt, normalizeEvidence, formatEvidence, markStaleVerifications, normalizeSavedRun } = await load('orchestrator.mjs');
+  const a = 'a'.repeat(40);
+  const b = 'b'.repeat(40);
+  assert.equal(normalizeEvidence({ tree: 'nope' }), null);
+  const ev = normalizeEvidence({ head: 'C'.repeat(40), branch: 'feat/x', tree: a, at: 0 });
+  assert.equal(ev.head, 'c'.repeat(40));
+  assert.equal(formatEvidence(ev), '브랜치 feat/x · HEAD ccccccc · 작업 트리 aaaaaaa');
+
+  const run = createPipelineRun({ presetId: 'implement-review-verify', goal: 'x', cwd: 'C:\\repo', autoAdvance: true });
+  run.status = 'running';
+  run.currentIndex = 2;
+  run.steps[2].command = 'npm test';
+  run.steps[2].evidence = { ...ev, command: 'npm test', verdict: '실패', duration: 1000, changedDuringRun: false, stale: false };
+  assert.equal(advancePipelineStep(run, { ok: false, verdict: '실패', output: '# fail 1', error: 'npm test: 실패' }).action, 'retry');
+  assert.match(buildPipelineStepPrompt(run, run.currentIndex), /검증한 상태: 브랜치 feat\/x · HEAD ccccccc · 작업 트리 aaaaaaa/);
+
+  assert.deepEqual(markStaleVerifications(run, { tree: a }).length, 0, '같은 작업 트리면 그대로');
+  assert.equal(markStaleVerifications(run, { tree: b }).length, 1, '바뀌면 이전 상태');
+  assert.equal(run.steps[2].evidence.stale, true);
+  assert.equal(markStaleVerifications(run, { tree: b }).length, 0, '이미 표시한 것은 다시 알리지 않는다');
+  const restored = normalizeSavedRun(JSON.parse(JSON.stringify(run)));
+  assert.equal(restored.steps[2].evidence.stale, true, '저장했다 읽어도 남는다');
+  assert.equal(restored.steps[2].evidence.tree, a);
+});
+
+test('시도 기록: 시작·끝 작업 트리로 그 시도가 파일을 바꿨는지 보고, 저장·복원에도 남는다', async () => {
+  const { createPipelineRun, noteAttemptStart, noteAttemptEnd, attemptChanged, normalizeSavedRun } = await load('orchestrator.mjs');
+  const run = createPipelineRun({ presetId: 'implement-review-verify', goal: 'x', cwd: 'C:\\repo' });
+  const step = run.steps[0];
+  step.attempts = 1;
+  noteAttemptStart(step, { provider: 'claude', evidence: { tree: 'a'.repeat(40) }, at: 1 });
+  const first = noteAttemptEnd(step, { result: 'ok', evidence: { tree: 'b'.repeat(40) }, at: 2 });
+  assert.equal(attemptChanged(first), true);
+  assert.equal(noteAttemptEnd(step, { result: 'ok' }), null, '끝난 시도는 다시 끝내지 않는다');
+  step.attempts = 2;
+  noteAttemptStart(step, { provider: 'codex', evidence: { tree: 'b'.repeat(40) }, at: 3 });
+  assert.equal(attemptChanged(noteAttemptEnd(step, { result: 'ok', evidence: { tree: 'b'.repeat(40) }, at: 4 })), false, '파일 변화 없음');
+  assert.equal(attemptChanged({ before: null, after: 'b'.repeat(40) }), null, '근거가 없으면 모른다');
+  const restored = normalizeSavedRun(JSON.parse(JSON.stringify(run)));
+  assert.deepEqual(restored.steps[0].history.map(item => [item.attempt, item.provider, item.result]), [[1, 'claude', 'ok'], [2, 'codex', 'ok']]);
+});
+
+test('병렬 고르기 요약: 작업 폴더 변화와 후보 기준 커밋 차이를 적는다', async () => {
+  const { createPipelineRun, settleParallelLane, choiceSummary } = await load('orchestrator.mjs');
+  const run = createPipelineRun({ presetId: 'parallel-compare-verify', goal: 'x', cwd: 'C:\\repo' });
+  run.status = 'running';
+  run.steps[0].lanes.forEach((lane, i) => { lane.status = 'running'; lane.base = (i ? 'e' : 'd').repeat(40); });
+  settleParallelLane(run, 0, 0, true);
+  settleParallelLane(run, 0, 1, true);
+  assert.match(choiceSummary(run, { changed: true }), /합친 기록은 없지만 C:\\repo의 파일이 병렬 단계 시작 때와 달라졌습니다/);
+  assert.match(choiceSummary(run, { changed: false }), /합친 기록이 없습니다.*파일은 병렬 단계 시작 때와 같습니다/);
+  assert.match(choiceSummary(run), /기준 커밋이 서로 다릅니다\(Claude ddddddd, Codex eeeeeee\)/);
+});

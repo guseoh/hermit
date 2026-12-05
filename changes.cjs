@@ -163,6 +163,7 @@ async function removeWorktree(directory, branch, force = false, base) {
   if (!list[0]?.path || !samePath(list[0].path, root)) throw new Error('원래 저장소를 찾지 못했습니다.');
   const entry = list.slice(1).find(item => item.path && samePath(item.path, target));
   let removed = false;
+  let backup = null;
   const inUse = 'worktree 폴더를 사용 중입니다. 그 폴더의 터미널·편집기를 닫고 다시 시도하세요.';
   // 방금 닫은 터미널·에이전트 프로세스가 끝날 때까지 잠깐 잠길 수 있어 몇 번 다시 시도한다.
   const removeLeftover = async () => {
@@ -188,6 +189,8 @@ async function removeWorktree(directory, branch, force = false, base) {
       const dirty = worktreeSetup.withoutLinks((await git(target, ['status', '--porcelain', '-z', '--untracked-files=normal']))
         .split('\0').filter(Boolean), links).length;
       if (dirty && !force) return { dirty };
+      // 변경을 버리고 정리: 지우기 전에 작업 폴더 전체를 백업 ref로 남긴다(실패하면 지우지 않는다).
+      if (dirty) backup = (await require('./checkpoints.cjs').backupWorktree(target, branch.slice('agent/'.length))).ref;
     }
     // git worktree remove는 정션을 따라 들어가 원본 내용까지 지운다. 링크만 먼저 떼고, 실패하면 되돌린다.
     const { detached } = await worktreeSetup.detachOuterLinks(target);
@@ -229,7 +232,7 @@ async function removeWorktree(directory, branch, force = false, base) {
     }
     if (merged) branchDeleted = await git(root, ['branch', '-D', '--', branch]).then(() => true, () => false);
   }
-  return { removed, branchDeleted, branchKept: exists && !branchDeleted, branch, mergedPullRequest };
+  return { removed, branchDeleted, branchKept: exists && !branchDeleted, branch, mergedPullRequest, backup };
 }
 
 // 이 브랜치로 병합된 GitHub PR 중 head 커밋이 로컬 브랜치 끝과 같은 것. gh가 없거나 로그인 전이면 null.

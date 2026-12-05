@@ -39,7 +39,8 @@ contextBridge.exposeInMainWorld('workbench', {
   gitListFiles: cwd => ipcRenderer.invoke('git-list-files', cwd),
   onboardingStatus: refresh => ipcRenderer.invoke('onboarding-status', refresh === true),
   checkpointCreate: (cwd, taskId, label) => ipcRenderer.invoke('checkpoint-create', cwd, taskId, label),
-  checkpointRestore: (cwd, taskId, ref) => ipcRenderer.invoke('checkpoint-restore', cwd, taskId, ref),
+  checkpointRestore: (cwd, taskId, ref, expected) => ipcRenderer.invoke('checkpoint-restore', cwd, taskId, ref, expected),
+  checkpointPreview: (cwd, taskId, ref) => ipcRenderer.invoke('checkpoint-preview', cwd, taskId, ref),
   checkpointClear: (cwd, taskId) => ipcRenderer.invoke('checkpoint-clear', cwd, taskId),
   onGitChanged: callback => ipcRenderer.on('git-changed', (_, root) => callback(root)),
   gitDiff: (...args) => ipcRenderer.invoke('git-diff', ...args),
@@ -149,6 +150,7 @@ contextBridge.exposeInMainWorld('workbench', {
   // ── Stage C 트랙 2 끝 ──
   compareMergeFiles: (targetCwd, selections) => ipcRenderer.invoke('compare-merge-files', targetCwd, selections),
   folderKey: folder => ipcRenderer.invoke('folder-key', folder),
+  workEvidence: cwd => ipcRenderer.invoke('work-evidence', cwd),
   themeGet: () => ipcRenderer.invoke('theme-get'),
   themeSet: source => ipcRenderer.invoke('theme-set', source),
   onThemeChanged: callback => {

@@ -18,6 +18,23 @@ export function pasteText(text) {
   return String(text ?? '').replace(/\r\n/g, '\n').replace(/\s+$/, '');
 }
 
+// 자동 제출(FN-01): 붙여 넣은 뒤 고정 지연으로 Enter를 보내지 않는다. 붙여 넣은 다음 터미널 출력(입력창 다시 그리기·에코)이
+// 오고 quietMs 동안 멈추면 들어갔다고 보고 Enter를 보낸다. 대상이 바뀌었거나 한글 조합 중이거나 timeoutMs 안에 확인되지
+// 않으면 보내지 않고 사용자에게 맡긴다(불확실한 전송은 다시 보내지 않는다).
+// state: { pastedAt, now, outputAfterPaste(붙여 넣은 뒤 출력이 왔는가), lastOutputAt, composing, sameTarget, timeoutMs, quietMs }
+export function submitDecision({ pastedAt, now, outputAfterPaste, lastOutputAt = 0, composing = false, sameTarget = true, timeoutMs = 4000, quietMs = 250 }) {
+  if (!sameTarget) return 'manual';
+  const late = now - pastedAt > timeoutMs;
+  if (composing) return late ? 'manual' : 'wait';
+  if (outputAfterPaste && now - lastOutputAt >= quietMs) return 'submit';
+  return late ? 'manual' : 'wait';
+}
+
+// 긴 글일수록 TUI가 받아 그리는 데 오래 걸린다. 3초 + 2,000자마다 0.5초, 최대 10초.
+export function submitTimeout(length) {
+  return Math.min(10000, 3000 + Math.ceil(Math.max(0, length) / 2000) * 500);
+}
+
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   // 터미널 객체 대신 ID를 기억한다(닫은 터미널을 붙잡지 않게).
   let recentId = null;
@@ -41,8 +58,39 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return pickTarget({ focused, recent: recent ?? preferred, all: panes.values() });
   }
 
+  // 대상 확인(F04): 지금 열려 있는 그 터미널 객체이고 실행 중인지. 닫히고 같은 ID로 다시 열린 터미널에 보내지 않는다.
+  const live = target => !!target && typeof panes !== 'undefined' && panes.get(target.id) === target && target.running && !target.exited;
+  const composing = target => target.composing === true;
+
+  // 붙여 넣은 글이 들어간 것을 확인한 뒤에만 Enter를 보낸다(submitDecision). 결과는 'submit' 또는 'manual'.
+  function confirmSubmit(target, value, label) {
+    const pastedAt = Date.now();
+    const outputBefore = target.outputCount ?? 0;
+    const timeoutMs = submitTimeout(value.length);
+    return new Promise(resolve => {
+      const step = () => {
+        const decision = submitDecision({
+          pastedAt, now: Date.now(), timeoutMs,
+          outputAfterPaste: (target.outputCount ?? 0) > outputBefore,
+          lastOutputAt: target.lastOutputAt ?? 0,
+          composing: composing(target),
+          sameTarget: live(target)
+        });
+        if (decision === 'wait') { setTimeout(step, 100); return; }
+        if (decision === 'submit') api.input(target.id, '\r').catch(() => {});
+        else if (live(target)) toast(target.tab.name + ' 터미널에 붙여 넣었지만 들어간 것을 확인하지 못해 보내지 않았습니다 · ' + label + ' (확인한 뒤 Enter)', { kind: 'warn', timeout: 8000 });
+        const result = { paneId: target.id, result: decision, at: Date.now() };
+        window.ptyBridge.lastSubmit = result;
+        resolve(decision);
+      };
+      setTimeout(step, 100);
+    });
+  }
+
   // options.label: 알림에 쓸 이름("diff 줄" 등). options.submit: 붙여 넣은 뒤 Enter까지 보낼지(기본 아니오).
-  async function pasteToActiveTerminal(text, { label = '내용', focus = true, submit = false, pane } = {}) {
+  // 붙여 넣었으면 true. submit이면 들어간 것을 확인한 뒤 Enter를 보내고, 확인하지 못하면 보내지 않고 알린다
+  // (options.onSubmit(결과)로 'submit'·'manual'을 받는다).
+  async function pasteToActiveTerminal(text, { label = '내용', focus = true, submit = false, pane, onSubmit } = {}) {
     const value = pasteText(text);
     if (!value) return false;
     const target = pane ?? activePane();
@@ -51,9 +99,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       toast('열린 터미널이 없어 클립보드에 복사했습니다 · ' + label, { kind: 'warn' });
       return false;
     }
+    if (!live(target)) {
+      await api.copy(value);
+      toast('보낼 터미널이 닫혔거나 끝나 클립보드에 복사했습니다 · ' + label, { kind: 'warn' });
+      return false;
+    }
     lastSentId = target.id;
     target.terminal.paste(value);
-    if (submit) setTimeout(() => api.input(target.id, '\r').catch(() => {}), 120);
+    if (submit) confirmSubmit(target, value, label).then(result => onSubmit?.(result), () => onSubmit?.('manual'));
     if (focus) {
       if (target.tab?.workArea) activateWorkAreaTab(target.tab);
       else selectTab(target.tab, false);
@@ -106,6 +159,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (pane.bridgeAttached) return;
     pane.bridgeAttached = true;
     const section = pane.section;
+    // 한글 조합 중에는 자동 제출하지 않는다(조합 중 Enter는 글자를 확정하거나 잘못 보낸다).
+    const textarea = pane.terminal?.textarea;
+    textarea?.addEventListener('compositionstart', () => { pane.composing = true; });
+    textarea?.addEventListener('compositionend', () => { pane.composing = false; });
+    textarea?.addEventListener('blur', () => { pane.composing = false; });
     section.addEventListener('dragover', event => {
       if (![...(event.dataTransfer?.types ?? [])].includes('Files')) return;
       event.preventDefault();

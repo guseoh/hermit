@@ -528,7 +528,9 @@ app.whenReady().then(() => {
     return value;
   });
   handle('checkpoint-create', (cwd, taskId, label) => checkpoints.createCheckpoint(cwd, taskId, typeof label === 'string' ? label : ''));
-  handle('checkpoint-restore', (cwd, taskId, ref) => checkpoints.restoreCheckpoint(cwd, taskId, ref));
+  // expected: 미리 보기(checkpoint-preview)의 작업 트리 지문. 그 뒤 파일이 바뀌었으면 되돌리지 않는다.
+  handle('checkpoint-restore', (cwd, taskId, ref, expected) => checkpoints.restoreCheckpoint(cwd, taskId, ref, expected));
+  handle('checkpoint-preview', (cwd, taskId, ref) => checkpoints.previewCheckpoint(cwd, taskId, ref));
   handle('checkpoint-clear', (cwd, taskId) => checkpoints.clearCheckpoints(cwd, taskId));
   handle('git-diff', (cwd, name, kind) => changes.diff(cwd, name, kind));
   handle('github-pulls', (...args) => changes.pullRequests(...args));

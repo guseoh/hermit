@@ -101,3 +101,45 @@ test('worktree 안에서도 체크포인트를 만들고 되돌리며, 작업을
   assert.equal(git('for-each-ref', 'refs/workbench/checkpoints/' + taskInTree + '/').trim(), '');
   await assert.rejects(checkpoints.clearCheckpoints(repo, 'bad'), /작업 ID/);
 });
+
+test('복원 미리 보기: 다시 쓸 파일·지울 파일을 쓰지 않고 보여 주고, 미리 본 뒤 파일이 바뀌면 되돌리지 않는다', async () => {
+  const checkpoint = await checkpoints.createCheckpoint(repo, taskId, '미리 보기 시험');
+  write('a.txt', 'changed\n');
+  write('new.txt', 'new\n');
+  const plan = await checkpoints.previewCheckpoint(repo, taskId, checkpoint.ref);
+  assert.deepEqual([plan.restore, plan.remove], [['a.txt'], ['new.txt']]);
+  assert.equal(read('a.txt'), 'changed\n', '미리 보기는 파일을 쓰지 않는다');
+  write('a.txt', 'changed again\n');
+  const refsBefore = git('for-each-ref', 'refs/workbench/checkpoints/').trim().split('\n').length;
+  await assert.rejects(checkpoints.restoreCheckpoint(repo, taskId, checkpoint.ref, plan.tree), /미리 본 뒤/);
+  assert.equal(read('a.txt'), 'changed again\n', '바뀐 뒤에는 아무것도 쓰지 않는다');
+  assert.equal(git('for-each-ref', 'refs/workbench/checkpoints/').trim().split('\n').length, refsBefore, '쓰지 않은 백업은 남기지 않는다');
+  const fresh = await checkpoints.previewCheckpoint(repo, taskId, checkpoint.ref);
+  const result = await checkpoints.restoreCheckpoint(repo, taskId, checkpoint.ref, fresh.tree);
+  assert.equal(read('a.txt'), git('show', checkpoint.ref + ':a.txt'), '체크포인트 내용으로 돌아간다');
+  assert.equal(fs.existsSync(path.join(repo, 'new.txt')), false);
+  assert.ok(result.backup, '되돌리기 전 상태를 백업한다');
+  await checkpoints.restoreCheckpoint(repo, taskId, result.backup);
+  assert.equal(read('a.txt'), 'changed again\n', '백업으로 다시 되돌린다');
+  assert.equal(read('new.txt'), 'new\n');
+  fs.rmSync(path.join(repo, 'new.txt'));
+  git('checkout', '--', 'a.txt');
+});
+
+test('버리고 정리할 worktree는 작업 폴더 전체를 discarded ref로 남긴다', async () => {
+  const tree = path.join(base, 'wt-backup');
+  git('worktree', 'add', '-q', '-b', 'agent/backup-0123abcd', tree);
+  try {
+    fs.writeFileSync(path.join(tree, 'a.txt'), 'dirty\n');
+    fs.writeFileSync(path.join(tree, 'untracked.txt'), 'u\n');
+    await assert.rejects(checkpoints.backupWorktree(tree, 'Bad Name'), /올바르지 않습니다/);
+    const backup = await checkpoints.backupWorktree(tree, 'backup-0123abcd');
+    assert.match(backup.ref, /^refs\/workbench\/discarded\/backup-0123abcd\/\d+$/);
+    assert.equal(git('show', backup.ref + ':a.txt'), 'dirty\n');
+    assert.equal(git('show', backup.ref + ':untracked.txt'), 'u\n');
+    assert.equal(execFileSync('git', ['-C', tree, 'status', '--porcelain'], { encoding: 'utf8' }).split('\n').filter(Boolean).length, 2, '그 worktree의 인덱스는 그대로');
+  } finally {
+    git('worktree', 'remove', '--force', tree);
+    git('branch', '-D', 'agent/backup-0123abcd');
+  }
+});
