@@ -1,15 +1,15 @@
-# 인수인계: Hermit (0.1.15)
+# 인수인계: Hermit (0.1.30)
 
-2026-12-01 기준이다(아래 "UI 개편" 절은 `feat/ui` 브랜치, PR #6). 다음 작업자는 이 문서, `docs/design/hermit-master-plan.md`(Stage A~D 결정과 진행 기록), `docs/STYLEGUIDE.md`(디자인 규칙), `docs/release.md`(빌드·배포)를 먼저 읽는다. 0.1.7 이전의 개선 내역은 `docs/history.md`와 이 문서의 git 이력에 있다.
+2026-12-05 기준이다. 12-04 이후의 변경은 아래 "개편과 후속(PR #17~)" 절에 있고, 그 앞 절("UI 개편" 등)은 당시 기준 그대로 둔다. 다음 작업자는 이 문서, `docs/design/hermit-master-plan.md`(Stage A~D 결정과 진행 기록), `docs/STYLEGUIDE.md`(디자인 규칙), `docs/release.md`(빌드·배포)를 먼저 읽는다. 0.1.7 이전의 개선 내역은 `docs/history.md`와 이 문서의 git 이력에 있다.
 
 ## 현재 상태
 
 | 항목 | 값 |
 |---|---|
-| 배포 버전 | **0.1.15** ([릴리스](https://github.com/guseoh/hermit-releases/releases/tag/v0.1.15)) |
-| 기준 커밋 | `5e668cc` Antigravity(agy 1.5+) 실전 E2E 수정 |
-| 설치 위치 | `C:\Users\guseo\IdeaProjects\Hermit` (앱 설치 폴더, 소스 아님) |
-| 소스 저장소 | `C:\Users\guseo\IdeaProjects\powershell-workbench` → `guseoh/hermit`(비공개). 릴리스는 공개 `guseoh/hermit-releases` |
+| 배포 버전 | **0.1.30** ([릴리스](https://github.com/guseoh/hermit-releases/releases/tag/v0.1.30)) |
+| 기준 커밋 | `95f18a9` PR #19 병합(유휴 자동 업데이트 판정) |
+| 설치 위치 | `%LOCALAPPDATA%\Programs\Hermit` (사용자 단위 NSIS 설치, 소스 아님) |
+| 소스 저장소 | `C:\Users\guseo\IdeaProjects\powershell-workbench` → `guseoh/hermit`(비공개, 옛 이름 `powershell-workbench` 주소는 GitHub가 넘겨 준다). 릴리스는 공개 `guseoh/hermit-releases` |
 | 앱 데이터 | `%APPDATA%\powershell-workbench` (`workbench-state.json`, `claude-history/`, `attachments/` 등). 경로와 appId(`com.guseoh.agent-workbench`), `asar: false`는 바꾸지 않는다 |
 | 커밋 작성자 | `guseoh <81723538+guseoh@users.noreply.github.com>` (다른 이메일 사용 금지) |
 
@@ -41,6 +41,20 @@ UI/UX 개선안(`hermit_ui_redesign_analysis.md`, `implementation_plan.md`)을 1
 - 저장 키는 `/^(?:agent-|workbench[.-]|collapsed-|hermit-)/`에 맞아야 `workbench-state.json`에 남는다. 새 키: `hermit-terminal-config-v1`, `hermit-profiles-v1`, `hermit-keybindings-v1`, `hermit-snippets-v1`, `hermit-statusbar-v1`, `hermit-palette-recent-v1`, 배치 `agent-workspace-layout-v3`(v2는 읽을 때 올린다).
 - Claude 사용량은 이 PC의 CLI 기록만 센다. 스모크는 `CLAUDE_CONFIG_DIR`을 빈 폴더로 줘서 실제 기록을 읽지 않는다.
 
+## 개편과 후속 (PR #17~, 2026-12-04~05)
+
+| PR | 핵심 |
+|---|---|
+| #17 | 개편 1~6단계: 왼쪽 패널 = 열린 터미널 목록(`renderer/core/terminal-model.mjs`), WebGL 문맥 해제·PTY 출력 펌프(`main/pty-pump.cjs`), 오케스트레이션 한 화면·저장·복원(`renderer/agents/orchestrator.mjs`, `main/pipelines.cjs`), 앱 밖 `hermit` 명령과 상태 파이프(`main/status-pipe.cjs`) |
+| #18 | CI 스모크의 8.3 짧은 경로 문제 |
+| #19 | 유휴 자동 업데이트가 작업 세션만 세던 문제: 열린 터미널 전체·셸 명령·진행 중인 파이프라인(`busy`)과 main 실행 기록으로 판정 |
+| #20 | 「Hermit ADE 종합 재분석 V2」를 코드와 대조해 나온 결함: 종료 우선 상태 판정, 프로젝트를 폴더로 묶기, 늦은 ACK, WebGL 내부 경로 감지, 대기열 요청 유실, 병렬 결과 반영 근거, 파이프라인 저장·복원 실패 알림, 검증 출력 끝 보존, 폴더 경로 정규화(`main/ipc/folder-key.cjs`) |
+
+- 코드 주석의 `설계 §N`(§3.x, §7.2, §14 등)과 `main/runs.cjs`가 가리키는 `docs/design/terminal-workspace-implementation-plan.md`는 **저장소에 없다**(PR #17의 설계 문서가 커밋되지 않음). 원본을 찾으면 그 이름으로 넣는다. 그 전까지 절 번호는 PR #17 본문의 단계 구분으로 읽는다.
+- 정책이 걸려 아직 고치지 않은 것:
+  1. 인계·파이프라인 첫 요청을 지금처럼 자동 제출할지, 붙여 넣기만 하고 사용자가 보낼지. `workspace.js`의 `deliverInitialPrompt`는 출력이 1.2초 멈추면 준비로 보고 Enter까지 보낸다.
+  2. 외부 제어를 켰을 때 앱 안의 에이전트도 토큰 파일(`status\connection.json`)을 읽어 다른 터미널에 입력·닫기를 보낼 수 있다. Windows에서는 `mode: 0o600`이 효과가 없다. 에이전트 터미널을 빼거나 터미널별로 허용할지 정해야 한다.
+
 ## 구조 메모 (다음 작업자가 알아야 할 것)
 
 - **점진적 모듈 분리**: 기존 전역 스크립트(`renderer.js`, `panels.js`, `workspace.js` 등)는 그대로 두고, 새 기능은 번들러 없는 ES 모듈로 둔다. `renderer/core`(상태 저장·탭 탐색·테마 등), `renderer/chat`(승인 정책·마크다운), `renderer/git`(diff 해석, 커밋 상자, 리뷰 노트), `renderer/orchestration`, `renderer/ui`(확인 대화상자), `renderer/views`(화면). 모듈은 `window.<이름>`으로 기존 스크립트에 함수를 내보낸다. 순수 로직은 DOM에 의존하지 않게 두고 `node --test`에서 `import()`로 검증한다. 기존 스크립트에서 구역을 옮길 때는 (1) 그 구역을 다루는 스모크 시나리오를 먼저 더해 통과시키고 (2) 바깥에서 쓰는 이름만 `window`로 내보내며, 바깥이 읽던 `let` 상태는 읽기 함수로 바꾼다(`currentCommitState()`처럼). 모듈은 strict 모드이고 `workspace.js` 바로 뒤에 둔다.
@@ -54,7 +68,7 @@ UI/UX 개선안(`hermit_ui_redesign_analysis.md`, `implementation_plan.md`)을 1
 
 | 검증 | 결과 |
 |---|---|
-| `npm test` (166개) | 통과(feat/ui 기준). `agent-probe` 테스트가 부하가 클 때 한 번 시간에 걸렸다가 다시 돌리면 통과했다. 이 PC 전체 병렬 실행에서 가장 느린 테스트가 약 13초(`workbench-compare`), 체크포인트는 약 6초라 테스트별 60초 제한까지 여유가 있다(예전에 보던 48초는 2026-11-29에 재현되지 않았다) |
+| `npm test` (266개) | 통과(2026-12-05, #20 브랜치 기준). `agent-probe` 테스트가 부하가 클 때 한 번 시간에 걸렸다가 다시 돌리면 통과했다. 이 PC 전체 병렬 실행에서 가장 느린 테스트가 약 13초(`workbench-compare`), 체크포인트는 약 6초라 테스트별 60초 제한까지 여유가 있다(예전에 보던 48초는 2026-11-29에 재현되지 않았다) |
 | `node test/ui-smoke.cjs` | 통과. 일회용 프로필로 Electron을 띄워 기본 흐름을 확인하고, 끝에서 기능별 시나리오 `test/smoke/*.cjs`를 이름순으로 이어서 돌린다. 창이 가려져도 rAF가 멈추지 않도록 Chromium 백그라운드 억제 플래그를 끄고 띄운다. 새 기능은 이 폴더에 시나리오 파일을 더한다. 릴리스 워크플로에서 빌드 전에 실행된다 |
 | 실제 에이전트 | 격리 프로필에서 확인: Claude 채팅↔TUI 왕복과 대화 복원, Claude Code·Codex·agy TUI의 종료 키 순서, agy 채팅 어댑터 실전 E2E, VS Code CLI 실행 |
 | 실제 확인하지 못한 것 | 이미지 첨부를 실제 Codex·Claude로 전송, 리뷰 노트의 실제 GitHub PR 게시, PR 초안 다시 쓰기, 실제 GitHub squash 병합 감지(모두 가짜 실행기·형식 검증만) |

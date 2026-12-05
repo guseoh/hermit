@@ -8,8 +8,22 @@ const waiting = new Set();
 
 // 애드온을 버릴 때 WebGL 문맥도 바로 놓는다. addon.dispose()는 캔버스만 떼고 문맥을 GC에 맡겨서,
 // 탭을 열고 닫거나 숨은 탭을 떼었다 붙이기를 반복하면 GPU 메모리가 쌓였다(기준선: 20회에 +290 MB).
+// 문맥은 애드온 내부 속성(_renderer._gl)에서 꺼낸다. 공개 API가 없어서다. 버전은 package.json에 고정했지만,
+// 애드온을 올렸을 때 이 경로가 바뀌면 문맥을 놓지 못해도 조용히 지나가므로 한 번 경고하고 상태에 남긴다
+// (스모크 11-terminal-webgl이 이 값을 확인한다).
+let contextPathMissing = false;
+function contextOf(addon) {
+  const renderer = addon?._renderer;
+  if (!renderer) return null;   // 아직 그리기 전이면 렌더러가 없을 수 있다
+  const gl = renderer._gl;
+  if (!gl && !contextPathMissing) {
+    contextPathMissing = true;
+    console.warn('[hermit] @xterm/addon-webgl의 _renderer._gl을 찾지 못했습니다. 터미널을 닫아도 WebGL 문맥을 바로 놓지 못합니다.');
+  }
+  return gl ?? null;
+}
 function disposeAddon(addon) {
-  const gl = addon?._renderer?._gl;
+  const gl = contextOf(addon);
   try { addon?.dispose(); } catch {}
   try { gl?.getExtension('WEBGL_lose_context')?.loseContext(); } catch {}
 }
@@ -106,6 +120,8 @@ window.hermitTerminalRenderer = {
   detach,
   release,
   syncVisibility,
+  contextOf,
+  get contextPathMissing() { return contextPathMissing; },
   get state() { return state; },
   get reason() { return reason; }
 };

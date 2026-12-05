@@ -161,6 +161,61 @@ test('실행 저장소: 저장·목록·삭제, 끝난 실행은 최근 것만 �
   } finally { fs.rmSync(folder, { recursive: true, force: true }); }
 });
 
+test('실행 저장소: 읽지 못한 기록은 .broken으로 옮기고 problems()로 한 번 알린다', async () => {
+  const { createPipelineStore } = require('../main/pipelines.cjs');
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-pipes-broken-'));
+  try {
+    const store = createPipelineStore({ folder });
+    await store.save({ id: 'pipe-170000000001-abcde', status: 'running', steps: [{ title: 'a' }] });
+    fs.writeFileSync(path.join(folder, 'pipe-170000000002-abcde.json'), '{ 깨진 json');
+    fs.writeFileSync(path.join(folder, 'pipe-170000000003-abcde.json'), JSON.stringify({ version: 1, run: { id: 'other', steps: [] } }));
+    const runs = await store.list();
+    assert.deepEqual(runs.map(run => run.id), ['pipe-170000000001-abcde']);
+    assert.deepEqual(store.problems().sort(), ['pipe-170000000002-abcde.json', 'pipe-170000000003-abcde.json']);
+    assert.deepEqual(store.problems(), [], '한 번 알리면 비운다');
+    assert.ok(fs.existsSync(path.join(folder, 'pipe-170000000002-abcde.json.broken')), '지우지 않고 옮겨 둔다');
+    await store.list();
+    assert.deepEqual(store.problems(), [], '옮긴 파일은 다시 읽지 않는다');
+  } finally { fs.rmSync(folder, { recursive: true, force: true }); }
+});
+
+test('병렬 고르기: 비교 화면에서 합친 기록이 있을 때만 반영했다고 요약하고, 저장·복원에도 남는다', async () => {
+  const { createPipelineRun, settleParallelLane, noteAppliedMerge, choiceSummary, normalizeSavedRun } = await load('orchestrator.mjs');
+  const run = createPipelineRun({ presetId: 'parallel-compare-verify', goal: '검색 개선', cwd: 'C:\\repo' });
+  run.status = 'running';
+  run.steps[0].status = 'running';
+  run.steps[0].lanes.forEach(lane => { lane.status = 'running'; });
+  assert.equal(noteAppliedMerge(run, { copied: ['a.js'] }), false, '고르기 전에는 적지 않는다');
+  settleParallelLane(run, 0, 0, true);
+  settleParallelLane(run, 0, 1, true);
+  assert.equal(run.status, 'awaiting_choice');
+  assert.match(choiceSummary(run), /합친 기록이 없습니다/);
+  assert.doesNotMatch(choiceSummary(run), /반영했습니다/);
+  assert.equal(noteAppliedMerge(run, { copied: [], deleted: [] }), false, '빈 병합은 적지 않는다');
+  assert.equal(noteAppliedMerge(run, { copied: ['src/a.js', 'src/b.js'], deleted: ['old.js'] }), true);
+  assert.equal(noteAppliedMerge(run, { copied: ['src/c.js'] }), true);
+  assert.equal(run.steps[0].applied.count, 4);
+  assert.match(choiceSummary(run), /파일 4개를 비교 화면에서 C:\\repo에 합쳤습니다: src\/a\.js, src\/b\.js, src\/c\.js, old\.js\(삭제\)/);
+  const restored = normalizeSavedRun(JSON.parse(JSON.stringify(run)));
+  assert.equal(restored.steps[0].applied.count, 4, '저장했다 읽어도 합친 기록이 남는다');
+});
+
+test('검증 단계 출력은 끝(실패 요약)을 남기고, 다른 단계는 앞부분을 남긴다', async () => {
+  const { createPipelineRun, advancePipelineStep } = await load('orchestrator.mjs');
+  const run = createPipelineRun({ presetId: 'implement-review-verify', goal: 'x', cwd: 'C:\\repo' });
+  run.status = 'running';
+  run.currentIndex = 2;
+  run.maxRetries = 0;
+  const long = 'x'.repeat(7000) + '\n# fail 3';
+  advancePipelineStep(run, { ok: false, verdict: '실패', output: long, error: 'npm test: 실패' });
+  assert.ok(run.steps[2].output.endsWith('# fail 3'), '검증 출력의 마지막 줄이 남는다');
+  assert.ok(run.steps[2].output.length <= 6001);
+  const other = createPipelineRun({ presetId: 'implement-review-verify', goal: 'x', cwd: 'C:\\repo' });
+  other.status = 'running';
+  advancePipelineStep(other, { ok: true, output: 'HEAD' + 'y'.repeat(7000) });
+  assert.ok(other.steps[0].output.startsWith('HEAD'));
+});
+
 test('한도 인지: 남은 사용량이 10% 이하면 대체 순서에서 여유 있는 에이전트로 시작한다', async () => {
   const { createPipelineRun, providerForStart } = await load('orchestrator.mjs');
   const run = createPipelineRun({ steps: [{ title: '구현', provider: 'claude' }], fallbackOrder: ['claude', 'codex', 'agy'] });

@@ -1,0 +1,34 @@
+// 후속 요청 대기열(turns-queue.mjs): 에이전트 턴이 끝났을 때 터미널이 닫혀 있으면 요청을 지우지 않고 남기고,
+// 살아 있으면 붙여 넣은 뒤에만 대기열에서 뺀다. 예전에는 먼저 꺼낸 뒤 터미널을 확인해 보내지 못한 요청이 사라졌다.
+module.exports = async ({ evaluate, waitFor, assert }) => {
+  const taskId = 'smoke-queue-task';
+  const fire = paneExpr => evaluate(`(() => {
+    document.dispatchEvent(new CustomEvent('hermit-agent-hook', { detail: { pane: ${paneExpr}, state: 'done', task: { id: ${JSON.stringify(taskId)}, name: '대기열 시험' } } }));
+    return true;
+  })()`);
+  const queue = () => evaluate(`hermitAgentTurns.getQueue(${JSON.stringify(taskId)})`);
+
+  try {
+    await evaluate(`(() => { hermitAgentTurns.enqueuePrompt(${JSON.stringify(taskId)}, '첫 후속 요청'); hermitAgentTurns.enqueuePrompt(${JSON.stringify(taskId)}, '둘째 요청'); return true; })()`);
+    assert.deepEqual(await queue(), ['첫 후속 요청', '둘째 요청']);
+
+    // 끝난 터미널: 보내지 않고 남긴다.
+    await fire('{ id: "smoke-gone", running: false, exited: true }');
+    await new Promise(resolve => setTimeout(resolve, 700));
+    assert.deepEqual(await queue(), ['첫 후속 요청', '둘째 요청'], '닫힌 터미널이면 대기열을 지우지 않는다');
+
+    // 살아 있는 터미널(붙여넣기만 기록하는 가짜): 맨 앞 하나를 보내고 그것만 뺀다.
+    await evaluate(`(() => {
+      window.__queuePasted = [];
+      window.__queuePane = { id: 'smoke-live', running: true, exited: false, tab: { name: '가짜' }, terminal: { paste: text => window.__queuePasted.push(text), focus() {} } };
+      return true;
+    })()`);
+    await fire('window.__queuePane');
+    await fire('window.__queuePane');   // 같은 완료 신호가 겹쳐도 한 번만 보낸다
+    await waitFor(async () => (await queue()).length === 1, 'head sent and removed');
+    assert.deepEqual(await evaluate('window.__queuePasted'), ['첫 후속 요청']);
+    assert.deepEqual(await queue(), ['둘째 요청']);
+  } finally {
+    await evaluate(`(() => { hermitAgentTurns.setQueue?.(${JSON.stringify(taskId)}, []); delete window.__queuePane; delete window.__queuePasted; return true; })()`);
+  }
+};

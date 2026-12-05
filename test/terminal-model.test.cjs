@@ -17,6 +17,30 @@ test('상태: 에이전트 훅 신호가 프로세스·결과보다 앞서고, �
   assert.equal(classify({ agent: 'codex', exited: true, exitCode: 0 }).text, '종료됨');
 });
 
+test('상태: 끝난 프로세스에 남은 훅 신호(입력 대기·작업 중)는 종료에 진다', async () => {
+  const { classify } = await load();
+  assert.equal(classify({ agent: 'claude', tui: 'waiting', exited: true, exitCode: 1 }).state, 'failed', '실패 종료를 입력 대기로 가리지 않는다');
+  assert.deepEqual([classify({ agent: 'claude', tui: 'waiting', exited: true, exitCode: 0 }).state, classify({ agent: 'claude', tui: 'waiting', exited: true, exitCode: 0 }).text], ['idle', '종료됨']);
+  assert.equal(classify({ agent: 'codex', tui: 'working', exited: true, exitCode: 0 }).state, 'idle');
+  assert.equal(classify({ agent: 'claude', tui: 'done', unseen: true, exited: true, exitCode: 0 }).state, 'done', '확인 안 한 완료는 남긴다');
+  assert.equal(classify({ agent: 'claude', tui: 'failed', exited: true, exitCode: 0 }).state, 'failed');
+});
+
+test('프로젝트: 같은 이름이라도 폴더가 다르면 따로 묶고, 이름은 상위 폴더로 구분한다', async () => {
+  const { projectSummary, projectLabels } = await load();
+  const items = [
+    { project: 'hermit', projectFolder: 'C:\\code\\hermit', state: 'working' },
+    { project: 'hermit', projectFolder: 'c:/code/hermit/', state: 'idle' },
+    { project: 'hermit', projectFolder: 'D:\\work\\hermit', state: 'failed' }
+  ];
+  const summary = projectSummary(items);
+  assert.equal(summary.length, 2, '대소문자·구분자가 달라도 같은 폴더는 하나');
+  assert.deepEqual(summary.map(entry => [entry.total, entry.counts]), [[2, { working: 1 }], [1, { failed: 1 }]]);
+  assert.deepEqual(projectLabels(summary), ['hermit · code', 'hermit · work']);
+  assert.deepEqual(projectLabels([{ project: 'a', folder: 'C:\\x\\a' }, { project: 'b', folder: 'C:\\x\\b' }]), ['a', 'b'], '겹치지 않으면 그대로');
+  assert.deepEqual(projectLabels([{ project: 'a', folder: 'C:\\x\\a' }, { project: 'a', folder: 'D:\\x\\a' }]), ['C:\\x\\a', 'D:\\x\\a'], '상위 폴더까지 같으면 전체 경로');
+});
+
 test('셸: 도는 명령은 실행 중, 보지 않은 실패는 실패, 오래 걸린 성공만 완료(안 봄)', async () => {
   const { classify } = await load();
   assert.deepEqual(classify({ agent: 'shell', commandRunning: { text: 'npm run dev', at: 5 } }), { state: 'running', text: 'npm run dev', since: 5, timeKind: 'elapsed' });

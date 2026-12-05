@@ -82,8 +82,18 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fixtures, sleep }) =>
   await evaluate(`hermitOrchestrator.openChoice(${JSON.stringify(parallelId)}); 0`);
   await waitFor(() => evaluate('byId("compare-dialog").open'), 'compare dialog opens');
   await evaluate('byId("compare-dialog").close(); 0');
+  // 비교 화면에서 합친 기록이 없으면 '반영했다'고 쓰지 않고 먼저 묻는다. 취소하면 고르기 대기에 머문다.
+  await evaluate(`hermitOrchestrator.choose(${JSON.stringify(parallelId)}); 0`);
+  await waitFor(() => evaluate('byId("confirm-dialog").open && byId("confirm-title").textContent.includes("합친 결과 없이")'), 'confirm without merge');
+  await evaluate('byId("confirm-cancel").click(); 0');
+  await waitFor(() => evaluate('!byId("confirm-dialog").open'), 'confirm closed');
+  assert.equal(await evaluate(`${run(parallelId)}.status`), 'awaiting_choice', '취소하면 그대로 기다린다');
+  // 선별 병합 결과가 오면(비교 화면의 "선택한 파일 합치기") 그 파일이 단계 기록과 요약에 남고, 묻지 않고 진행한다.
+  await evaluate(`document.dispatchEvent(new CustomEvent('hermit-compare-merged', { detail: { targetCwd: ${JSON.stringify(repo.toUpperCase() + '\\')}, copied: ['src/pick.js'], deleted: [], at: Date.now() } })); 0`);
+  await waitFor(() => evaluate(`${run(parallelId)}.steps[0].applied?.count === 1`), 'merge noted on step (same folder, different spelling)');
   await evaluate(`hermitOrchestrator.choose(${JSON.stringify(parallelId)}); 0`);
   await waitFor(() => evaluate(`${run(parallelId)}?.status === "completed"`), 'parallel run completes after choice', 20000);
+  assert.match(await evaluate(`${run(parallelId)}.steps[0].summary`), /파일 1개를 비교 화면에서 .*합쳤습니다: src\/pick\.js/);
   // 정리: 단계 터미널을 닫고 worktree를 지운다.
   for (const lane of lanes) {
     await evaluate(`(async () => { const task = findTaskById(${JSON.stringify(lane.taskId)}); const tab = sessionTabs.get(task.id);

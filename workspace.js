@@ -181,8 +181,11 @@ function updateTaskStatus(task) {
 
 // One glyph vocabulary everywhere (Orca's state indicators): working, waiting on you, done, failed.
 function taskState(state) {
-  if (state.tuiState === 'waiting') return 'waiting';
-  if (state.tuiState === 'working') return 'working';
+  // 끝난 프로세스는 늦게 남은 훅 신호보다 종료가 앞선다(terminal-model.mjs의 classify와 같은 순서).
+  if (state.pane?.exited && state.pane.exitCode) return 'failed';
+  const live = !state.pane?.exited;
+  if (live && state.tuiState === 'waiting') return 'waiting';
+  if (live && state.tuiState === 'working') return 'working';
   if (state.tuiState === 'done') return 'done';
   // 훅이 알린 실패(agent-hooks.cjs의 agy-error·agy-quota). 기본 agy 훅 묶음에는 아직 등록되지 않았지만,
   // 이 이벤트가 오면 프로세스가 끝나지 않아도 실패로 보인다.
@@ -482,8 +485,10 @@ function renderProjects(items) {
     if (!summary.has(key)) summary.set(key, { project: projectNameOf(folder), folder, total: 0, counts: {} });
   }
   host.replaceChildren();
-  for (const [key, entry] of summary) {
-    if (!entry.folder) continue;
+  // 같은 이름의 저장소가 여럿이면 상위 폴더로 구분해 보인다.
+  const shown = [...summary].filter(([, entry]) => entry.folder);
+  const labels = model.projectLabels(shown.map(([, entry]) => entry));
+  for (const [index, [key, entry]] of shown.entries()) {
     const row = document.createElement('div');
     row.className = 'project-row';
     row.dataset.projectKey = key;
@@ -497,7 +502,7 @@ function renderProjects(items) {
     main.setAttribute('aria-pressed', String(projectFilter === key));
     const name = document.createElement('span');
     name.className = 'project-row-name';
-    name.textContent = entry.project;
+    name.textContent = labels[index];
     const counts = document.createElement('span');
     counts.className = 'project-row-counts';
     counts.textContent = model.stateOrder.filter(state => entry.counts[state])
@@ -1237,6 +1242,8 @@ async function openCompare(task) {
     try {
       const merged = await api.compareMergeFiles(targetCwd, picked);
       toast(`선별 병합 완료: 복사 ${merged.copied.length}개` + (merged.deleted.length ? ` · 삭제 ${merged.deleted.length}개` : ''), { kind: 'info' });
+      // 병렬 단계의 고르기를 기다리는 파이프라인이 이 기록을 반영 근거로 쓴다(orchestrator.mjs).
+      document.dispatchEvent(new CustomEvent('hermit-compare-merged', { detail: { targetCwd, copied: merged.copied, deleted: merged.deleted, at: Date.now() } }));
       refreshGit();
     } catch (error) { report(error); }
   });

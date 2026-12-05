@@ -1,6 +1,8 @@
 // 파이프라인 실행 저장소(설계 §7.2 '저장'): 실행 하나 = runs\pipelines\<id>.json 파일 하나.
 // 렌더러가 단계 상태가 바뀔 때마다 통째로 저장하고, 앱을 다시 켜면 목록을 읽어 단계·게이트를 복원한다.
 // 끝난 실행은 최근 keep개만 남긴다. 내용은 렌더러가 만든 것이라 모양·크기만 확인한다.
+// 읽지 못한 파일(깨진 JSON·모양이 다름)은 <이름>.broken으로 옮겨 다시 읽지 않게 하고, problems()로 알린다
+// (예전에는 조용히 건너뛰어, 진행 중이던 실행이 사라져도 알 수 없었다).
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
@@ -34,17 +36,32 @@ function createPipelineStore({ folder, keep = 30 }) {
     return true;
   }
 
+  let broken = [];
   async function list() {
     const names = await fs.readdir(folder).catch(() => []);
     const runs = [];
     for (const name of names) {
       if (!name.endsWith('.json') || !idPattern.test(name.slice(0, -5))) continue;
-      try {
-        const data = JSON.parse(await fs.readFile(path.join(folder, name), 'utf8'));
-        if (data?.run?.id === name.slice(0, -5) && Array.isArray(data.run.steps)) runs.push({ ...data.run, savedAt: data.savedAt });
-      } catch {}
+      const file = path.join(folder, name);
+      let data = null;
+      try { data = JSON.parse(await fs.readFile(file, 'utf8')); } catch {}
+      if (data?.run?.id === name.slice(0, -5) && Array.isArray(data.run.steps)) {
+        runs.push({ ...data.run, savedAt: data.savedAt });
+        continue;
+      }
+      // 쓰는 중인 파일은 건드리지 않는다(임시 파일에 쓰고 이름을 바꾸므로 보통은 없다).
+      if (writing.has(file)) continue;
+      await fs.rename(file, file + '.broken').catch(() => {});
+      if (!broken.includes(name)) broken.push(name);
     }
     return runs.sort((a, b) => (b.savedAt ?? 0) - (a.savedAt ?? 0));
+  }
+
+  // 지금까지 읽지 못해 .broken으로 옮긴 파일 이름(읽으면 비운다).
+  function problems() {
+    const names = broken;
+    broken = [];
+    return names;
   }
 
   async function remove(id) {
@@ -58,7 +75,7 @@ function createPipelineStore({ folder, keep = 30 }) {
     for (const run of done.slice(keep)) await remove(run.id);
   }
 
-  return { save, list, remove, prune };
+  return { save, list, remove, prune, problems };
 }
 
 module.exports = { createPipelineStore, idPattern };
