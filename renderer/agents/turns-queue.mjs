@@ -94,6 +94,59 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
   });
 
+  // 이 폴더(또는 그 아래)에서 아직 도는 터미널: 되돌리는 동안 파일을 쓰고 있을 수 있다.
+  function livePanesIn(cwd) {
+    if (typeof panes === 'undefined' || typeof terminalFolderKey !== 'function') return [];
+    const key = terminalFolderKey(cwd);
+    return [...panes.values()].filter(pane => {
+      const paneKey = terminalFolderKey(pane.cwd);
+      return !pane.exited && (paneKey === key || !!paneKey?.startsWith(key + '\\'));
+    });
+  }
+
+  // 턴 체크포인트로 되돌리기(체크포인트 복원 P0): 바뀔 파일과 이 폴더에서 도는 터미널을 먼저 보여 주고,
+  // 미리 본 뒤 파일이 바뀌었으면 되돌리지 않는다. 되돌린 뒤에는 직전 백업으로 돌아갈 수 있다.
+  async function revertTurn(task, entry) {
+    const plan = await api.checkpointPreview(task.cwd, task.id, entry.ref);
+    if (!plan.restoreCount && !plan.removeCount) {
+      window.toast?.('작업 폴더가 이미 그 턴 전 상태와 같습니다.', { kind: 'info', timeout: 4000 });
+      return false;
+    }
+    const sample = (list, count) => list.slice(0, 6).join(', ') + (count > 6 ? ` 외 ${count - 6}개` : '');
+    const live = livePanesIn(task.cwd);
+    const busy = live.filter(pane => pane.hookState === 'working' || globalThis.hermitAgents?.isAgent?.(pane.launcher));
+    const details = [
+      ['다시 쓸 파일', plan.restoreCount ? `${plan.restoreCount}개 · ${sample(plan.restore, plan.restoreCount)}` : '없음'],
+      ['지울 파일(그 뒤 새로 생김)', plan.removeCount ? `${plan.removeCount}개 · ${sample(plan.remove, plan.removeCount)}` : '없음'],
+      ...(live.length ? [['이 폴더의 터미널', `${live.length}개` + (busy.length ? ` (에이전트 ${busy.length}개 포함)` : '')]] : [])
+    ];
+    const ok = await window.confirmAction?.({
+      title: `${entry.label} 이전 상태로 되돌릴까요?`,
+      target: task.cwd,
+      details,
+      note: (busy.length ? '이 폴더에서 에이전트가 실행 중입니다. 작업이 끝났는지 확인하세요. ' : '') +
+        '되돌리기 전 상태를 백업하므로 바로 다시 되돌릴 수 있습니다. 미리 본 뒤 파일이 바뀌면 되돌리지 않습니다.',
+      confirmLabel: '되돌리기',
+      danger: true
+    });
+    if (ok !== true) return false;
+    let result;
+    try { result = await api.checkpointRestore(task.cwd, task.id, entry.ref, plan.tree); }
+    catch (error) {
+      const message = window.ipcMessage?.(error) ?? String(error?.message ?? error);
+      if (/미리 본 뒤/.test(message)) { window.toast?.(message, { kind: 'warn', timeout: 8000 }); return false; }
+      throw error;
+    }
+    window.toolsDialog?.close();
+    window.refreshGit?.(true);
+    window.toast?.(`${entry.label} 이전 상태로 복원했습니다(다시 쓴 파일 ${result.restored}개, 지운 파일 ${result.deleted}개).`, {
+      kind: 'info', timeout: 10000,
+      action: result.backup ? { label: '직전 상태로', run: () => api.checkpointRestore(task.cwd, task.id, result.backup)
+        .then(() => { window.refreshGit?.(true); window.toast?.('되돌리기 전 상태로 돌아갔습니다.', { kind: 'info', timeout: 4000 }); }, window.report) } : undefined
+    });
+    return true;
+  }
+
   function showTurnHistory(task = window.actionTask?.()) {
     if (!task) { window.status?.('작업 세션을 먼저 선택하세요.'); return; }
     const content = window.toolDialog?.('턴 기록 · ' + task.name);
@@ -114,22 +167,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const revert = document.createElement('button');
       revert.type = 'button';
       revert.textContent = '이 턴 전으로';
-      revert.onclick = async () => {
-        const ok = await window.confirmAction?.({
-          title: `${entry.label} 이전 상태로 되돌릴까요?`,
-          target: task.cwd,
-          result: '이 턴 이후 수정·추가된 파일이 이전 스냅숏으로 복원됩니다(복원 전 상태도 백업됩니다).',
-          confirmLabel: '되돌리기',
-          danger: true
-        });
-        if (!ok) return;
-        try {
-          await api.checkpointRestore(task.cwd, task.id, entry.ref);
-          window.toolsDialog?.close();
-          window.refreshGit?.(true);
-          window.toast?.(`${entry.label} 이전 상태로 복원했습니다.`, { kind: 'info', timeout: 4000 });
-        } catch (error) { window.report?.(error); }
-      };
+      revert.onclick = () => revertTurn(task, entry).catch(error => window.report?.(error));
       row.append(info, revert);
       content.append(row);
     }
@@ -226,6 +264,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   window.hermitAgentTurns = {
     showTurnHistory,
+    revertTurn,
     showQueueDialog,
     showCrossReviewDialog,
     getQueue,

@@ -76,6 +76,9 @@ test('커밋하지 않은 변경이 있으면 force 없이는 지우지 않는�
   assert.equal(result.removed, true);
   assert.equal(result.branchDeleted, true, '커밋이 없는 브랜치는 병합된 것으로 보고 지운다');
   assert.ok(!fs.existsSync(created.path));
+  // 버린 변경은 원래 저장소의 백업 ref에 남는다.
+  assert.match(result.backup, /^refs\/workbench\/discarded\//);
+  assert.equal(git(repo, 'show', result.backup + ':new.txt'), 'x');
 });
 
 test('병합되지 않은 브랜치는 남긴다', async () => {

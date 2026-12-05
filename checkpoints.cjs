@@ -80,19 +80,45 @@ function validRef(taskId, ref) {
     new RegExp('^refs/workbench/checkpoints/' + taskId.toLowerCase() + '/\\d{13}-[0-9a-f]{4}$').test(ref);
 }
 
-async function restoreCheckpoint(cwd, taskId, ref) {
-  if (!validRef(taskId, ref)) throw new Error('잘못된 체크포인트입니다.');
-  const root = await repositoryRoot(cwd);
-  if (!root) throw new Error('Git 저장소가 아닙니다.');
-  let target;
-  try { target = (await git(root, ['rev-parse', '--verify', ref + '^{tree}'], { timeout: 10000 })).trim(); }
-  catch { throw new Error('체크포인트를 찾지 못했습니다.'); }
-  const backup = await createCheckpoint(root, taskId, '되돌리기 전');
-  // target → 지금: A(지금 새로 생김)는 지우고, 그 밖(M·D·T)은 target 내용으로 다시 쓴다.
-  const changes = (await git(root, ['diff-tree', '-r', '-z', '--no-renames', '--name-status', target, backup.tree])).split('\0').filter(Boolean);
+// target(체크포인트) → current(지금): A(지금 새로 생김)는 지울 파일, 그 밖(M·D·T)은 체크포인트 내용으로 다시 쓸 파일.
+async function restorePlan(root, target, current) {
+  const changes = (await git(root, ['diff-tree', '-r', '-z', '--no-renames', '--name-status', target, current])).split('\0').filter(Boolean);
   const added = [];
   const restore = [];
   for (let index = 0; index < changes.length; index += 2) (changes[index] === 'A' ? added : restore).push(changes[index + 1]);
+  return { added, restore };
+}
+
+async function checkpointTree(root, ref) {
+  try { return (await git(root, ['rev-parse', '--verify', ref + '^{tree}'], { timeout: 10000 })).trim(); }
+  catch { throw new Error('체크포인트를 찾지 못했습니다.'); }
+}
+
+// 복원 미리 보기(쓰지 않음): 다시 쓸 파일·지울 파일과 지금 작업 트리 지문. 복원할 때 이 지문을 expected로 넘기면
+// 미리 본 뒤 파일이 바뀐 경우 멈춘다.
+async function previewCheckpoint(cwd, taskId, ref) {
+  if (!validRef(taskId, ref)) throw new Error('잘못된 체크포인트입니다.');
+  const root = await repositoryRoot(cwd);
+  if (!root) throw new Error('Git 저장소가 아닙니다.');
+  const target = await checkpointTree(root, ref);
+  const { tree } = await snapshotTree(root);
+  const { added, restore } = await restorePlan(root, target, tree);
+  return { root, tree, restore: restore.slice(0, 200), remove: added.slice(0, 200), restoreCount: restore.length, removeCount: added.length };
+}
+
+async function restoreCheckpoint(cwd, taskId, ref, expected) {
+  if (!validRef(taskId, ref)) throw new Error('잘못된 체크포인트입니다.');
+  if (expected !== undefined && expected !== null && !/^[0-9a-f]{40,64}$/.test(expected)) throw new Error('잘못된 확인 값입니다.');
+  const root = await repositoryRoot(cwd);
+  if (!root) throw new Error('Git 저장소가 아닙니다.');
+  const target = await checkpointTree(root, ref);
+  const backup = await createCheckpoint(root, taskId, '되돌리기 전');
+  // 미리 본 뒤 파일이 바뀌었으면(에이전트가 아직 쓰는 중 등) 아무것도 쓰지 않고 멈춘다. 방금 만든 백업은 지운다.
+  if (expected && backup.tree !== expected) {
+    await git(root, ['update-ref', '-d', backup.ref]).catch(() => {});
+    throw Object.assign(new Error('미리 본 뒤 작업 폴더의 파일이 바뀌어 되돌리지 않았습니다. 다시 확인하세요.'), { code: 'CHANGED_SINCE_PREVIEW' });
+  }
+  const { added, restore } = await restorePlan(root, target, backup.tree);
   const inside = file => {
     const full = path.resolve(root, file);
     const relative = path.relative(root, full);
@@ -131,4 +157,17 @@ async function clearCheckpoints(cwd, taskId) {
   return refs.length;
 }
 
-module.exports = { createCheckpoint, restoreCheckpoint, clearCheckpoints, snapshotTree, validRef, keepPerTask };
+// worktree를 '변경을 버리고 정리'하기 직전: 그 worktree의 작업 폴더 전체를 저장소의 refs/workbench/discarded/<이름>/<시각>에
+// 커밋으로 남긴다(작업 체크포인트를 지워도 남는다). worktree는 원래 저장소와 객체를 같이 쓰므로 폴더를 지워도 되살릴 수 있다.
+async function backupWorktree(worktree, name) {
+  if (typeof worktree !== 'string' || !path.isAbsolute(worktree) || typeof name !== 'string' || !/^[a-z0-9-]{1,80}$/.test(name)) {
+    throw new Error('백업할 worktree 정보가 올바르지 않습니다.');
+  }
+  const { tree, hasHead } = await snapshotTree(worktree);
+  const commit = (await git(worktree, ['commit-tree', tree, ...(hasHead ? ['-p', 'HEAD'] : []), '-m', 'workbench discarded worktree: ' + name], { env: identity })).trim();
+  const ref = 'refs/workbench/discarded/' + name + '/' + Date.now();
+  await git(worktree, ['update-ref', ref, commit]);
+  return { ref, commit, tree };
+}
+
+module.exports = { createCheckpoint, previewCheckpoint, restoreCheckpoint, backupWorktree, clearCheckpoints, snapshotTree, validRef, keepPerTask };

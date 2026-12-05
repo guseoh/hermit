@@ -1878,6 +1878,8 @@ async function requestCloseTask(task) {
       ? 'worktree를 정리했습니다. ' + task.worktree.branch + ' 브랜치는 ' + (task.worktree.base || '기준 브랜치') + '에 병합되지 않아 남겨 두었습니다.'
       : 'worktree와 ' + task.worktree.branch + ' 브랜치를 정리했습니다.'
         + (result.mergedPullRequest ? ' (PR #' + result.mergedPullRequest.number + '로 병합됨)' : ''), 'success');
+    // 버린 변경은 원래 저장소의 백업 ref에 남는다(git checkout <ref> -- . 등으로 되살릴 수 있다).
+    if (result.backup) toast('버린 변경을 백업해 두었습니다: ' + result.backup, { kind: 'info', timeout: 12000, action: { label: 'ref 복사', run: () => api.copy(result.backup) } });
   } catch (error) {
     status(ipcMessage(error), 'error');
   } finally { finishingTasks.delete(task.id); }
