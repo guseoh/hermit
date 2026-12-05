@@ -14,10 +14,17 @@ export function loadQueueStore(storage) {
   } catch { return {}; }
 }
 
+// 보낸 요청만 대기열에서 뺀다. 보내는 사이 사용자가 목록을 고쳤으면(맨 앞이 다르면) 아무것도 빼지 않는다.
+export function removeHead(list, expected) {
+  const items = Array.isArray(list) ? list : [];
+  return items.length && items[0] === expected ? items.slice(1) : items;
+}
+
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const api = window.workbench;
   let queues = loadQueueStore(localStorage);
   const turnsByTask = new Map(); // taskId -> [{ ref, at, label, summary }]
+  const sending = new Set();     // 대기열 요청을 보내는 중인 작업(같은 완료 신호가 겹쳐 두 번 보내지 않게)
 
   function saveQueues() {
     localStorage.setItem(queueStorageKey, JSON.stringify(queues));
@@ -32,16 +39,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (!taskId || !text) return;
     queues[taskId] = [...getQueue(taskId), text].slice(0, 20);
     saveQueues();
-  }
-
-  function dequeuePrompt(taskId) {
-    const list = getQueue(taskId);
-    if (!list.length) return null;
-    const [head, ...rest] = list;
-    if (rest.length) queues[taskId] = rest;
-    else delete queues[taskId];
-    saveQueues();
-    return head;
   }
 
   // A3: 작업 시작(working) 훅 시 자동으로 작업 폴더 스냅숏 생성(최근 20턴 보관).
@@ -66,12 +63,30 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     if (state === 'done') {
       // A4: 대기열에 후속 요청이 있으면 1개씩 붙여넣고 Enter 전송(원칙 4의 유일한 명시적 예외).
-      const nextPrompt = dequeuePrompt(task.id);
-      if (nextPrompt && pane?.running && !pane.exited) {
-        setTimeout(() => {
-          window.ptyBridge?.pasteToActiveTerminal(nextPrompt, { pane, label: '대기열 후속 요청', submit: true, focus: false });
-        }, 400);
-      }
+      // 실제로 붙여 넣은 뒤에만 대기열에서 뺀다. 터미널이 없거나 끝났으면 요청을 남겨 두고 알린다
+      // (예전에는 먼저 꺼낸 뒤 터미널을 확인해, 보내지 못한 요청이 사라졌다).
+      if (!getQueue(task.id).length || sending.has(task.id)) return;
+      const usable = () => !!(pane?.running && !pane.exited);
+      const keep = () => window.toast?.(`${task.name} · 터미널이 닫혀 대기열(${getQueue(task.id).length}개)을 보내지 않고 남겨 두었습니다.`, { kind: 'warn', timeout: 6000 });
+      if (!usable()) { keep(); return; }
+      sending.add(task.id);
+      setTimeout(async () => {
+        try {
+          if (!usable()) { keep(); return; }
+          const nextPrompt = getQueue(task.id)[0];
+          if (!nextPrompt) return;
+          const sent = await window.ptyBridge?.pasteToActiveTerminal(nextPrompt, { pane, label: '대기열 후속 요청', submit: true, focus: false });
+          if (!sent) { keep(); return; }
+          const rest = removeHead(getQueue(task.id), nextPrompt);
+          if (rest.length) queues[task.id] = rest;
+          else delete queues[task.id];
+          saveQueues();
+        } catch (error) {
+          window.report?.(error);
+        } finally {
+          sending.delete(task.id);
+        }
+      }, 400);
       return;
     }
     if ((state === 'waiting' || state === 'failed') && getQueue(task.id).length) {
