@@ -2,7 +2,9 @@
 //  - 묶어 보내기: PTY 조각마다 IPC를 보내지 않고 짧게(delay ms) 모아 한 번에 보낸다. 모인 양이 maxBatch를 넘으면 바로 보낸다.
 //  - 흐름 제어: 렌더러는 xterm이 다 그린 양을 ack로 알린다. 아직 그리지 못한 양이 high를 넘으면 PTY를 멈추고(pause),
 //    low 아래로 내려오면 다시 흐르게 한다(resume). 출력 폭주 때 렌더러 쓰기 대기와 메모리가 끝없이 쌓이지 않는다.
-//  - 막힘 방지: 멈춘 뒤 stallMs 동안 ack가 없으면(렌더러를 다시 불러왔거나 ack를 잃음) 그리지 못한 양을 잊고 다시 흐르게 한다.
+//  - 막힘 방지: 멈춘 뒤 stallMs 동안 ack가 없으면(렌더러가 바쁘거나 ack를 잃음) 그리지 못한 양을 잊고 다시 흐르게 한다.
+//    잊은 양은 따로 적어 둔다(forgiven). ack는 보낸 순서대로 오므로, 그 뒤에 늦게 온 ack는 잊은 양부터 갚는다.
+//    그러지 않으면 늦은 ack가 새로 보낸 양을 깎아 미처리량이 실제보다 작아지고, 흐름 제어가 한동안 멈추지 않는다.
 // 시간·전송은 주입받아 node --test로 검사한다.
 function createPtyPump({
   send, delay = 8, maxBatch = 64 * 1024, high = 512 * 1024, low = 128 * 1024, stallMs = 2000,
@@ -11,7 +13,7 @@ function createPtyPump({
   const states = new Map();
 
   function attach(id, session) {
-    states.set(id, { session, chunks: [], size: 0, timer: null, pending: 0, paused: false, watchdog: null, pauses: 0 });
+    states.set(id, { session, chunks: [], size: 0, timer: null, pending: 0, forgiven: 0, paused: false, watchdog: null, pauses: 0 });
   }
 
   function data(id, text) {
@@ -40,7 +42,7 @@ function createPtyPump({
     try { state.session.pause(); } catch {}
     state.paused = true;
     state.pauses++;
-    state.watchdog = setTimer(() => { state.watchdog = null; state.pending = 0; resume(state); }, stallMs);
+    state.watchdog = setTimer(() => { state.watchdog = null; state.forgiven += state.pending; state.pending = 0; resume(state); }, stallMs);
   }
 
   function resume(state) {
@@ -54,7 +56,9 @@ function createPtyPump({
   function ack(id, count) {
     const state = states.get(id);
     if (!state || !Number.isFinite(count) || count <= 0) return;
-    state.pending = Math.max(0, state.pending - count);
+    const late = Math.min(state.forgiven, count);
+    state.forgiven -= late;
+    state.pending = Math.max(0, state.pending - (count - late));
     if (state.paused && state.pending < low) resume(state);
   }
 
@@ -69,7 +73,7 @@ function createPtyPump({
 
   // 렌더러를 다시 불러오면 ack가 끊기므로 모두 다시 흐르게 한다.
   function reset() {
-    for (const state of states.values()) { state.pending = 0; resume(state); }
+    for (const state of states.values()) { state.pending = 0; state.forgiven = 0; resume(state); }
   }
 
   return { attach, data, flush, ack, detach, reset, state: id => states.get(id) };

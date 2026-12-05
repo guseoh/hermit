@@ -56,6 +56,26 @@ test('멈춘 뒤 ack가 오지 않으면 stallMs 뒤에 다시 흐른다', () =>
   assert.equal(pump.state('a').pending, 0, '잃은 ack는 잊는다');
 });
 
+test('막힘 방지로 잊은 뒤 늦게 온 ack는 잊은 양부터 갚고, 새 미처리량을 깎지 않는다', () => {
+  const { pump, session, fire } = harness({ maxBatch: 1, high: 10, low: 4, stallMs: 2000 });
+  pump.data('a', 'x'.repeat(12));          // 미처리 12 > high → 멈춤
+  fire(2000);                              // ack 없음 → 12를 잊고 다시 흐름
+  pump.data('a', 'y'.repeat(8));           // 새 미처리 8
+  pump.ack('a', 12);                       // 옛 12의 늦은 ack
+  assert.equal(pump.state('a').pending, 8, '새로 보낸 양은 그대로 남는다');
+  assert.equal(pump.state('a').forgiven, 0);
+  pump.data('a', 'z'.repeat(9));           // 실제 미처리 17 > high
+  assert.equal(pump.state('a').paused, true, '흐름 제어가 다시 멈춘다');
+  assert.equal(session.paused, 2);
+  // 늦은 ack가 잊은 양보다 크면 남는 몫만 새 미처리량에서 뺀다.
+  pump.reset();
+  pump.data('a', 'q'.repeat(12));
+  fire(2000);
+  pump.data('a', 'r'.repeat(5));
+  pump.ack('a', 15);
+  assert.equal(pump.state('a').pending, 2);
+});
+
 test('끝날 때 남은 출력을 먼저 보내고 잊는다. reset은 모두 다시 흐르게 한다', () => {
   const { pump, sent, session } = harness({ delay: 8 });
   pump.data('a', 'tail');
