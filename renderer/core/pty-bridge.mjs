@@ -19,20 +19,35 @@ export function pasteText(text) {
 }
 
 // 자동 제출(FN-01): 붙여 넣은 뒤 고정 지연으로 Enter를 보내지 않는다. 붙여 넣은 다음 터미널 출력(입력창 다시 그리기·에코)이
-// 오고 quietMs 동안 멈추면 들어갔다고 보고 Enter를 보낸다. 대상이 바뀌었거나 한글 조합 중이거나 timeoutMs 안에 확인되지
-// 않으면 보내지 않고 사용자에게 맡긴다(불확실한 전송은 다시 보내지 않는다).
-// state: { pastedAt, now, outputAfterPaste(붙여 넣은 뒤 출력이 왔는가), lastOutputAt, composing, sameTarget, timeoutMs, quietMs }
-export function submitDecision({ pastedAt, now, outputAfterPaste, lastOutputAt = 0, composing = false, sameTarget = true, timeoutMs = 4000, quietMs = 250 }) {
+// 오고, 화면에 붙여 넣은 글이 다 들어간 표시(shown)가 새로 보이고, quietMs 동안 멈추면 들어갔다고 보고 Enter를 보낸다.
+// 대상이 바뀌었거나 한글 조합 중이거나 timeoutMs 안에 확인되지 않으면 보내지 않고 사용자에게 맡긴다(불확실한 전송은 다시 보내지 않는다).
+// 출력만으로는 모자라다: Codex(Windows)는 붙여 넣은 글을 한 글자씩 받으며 첫 글자만 바로 그리고 다 받은 뒤에야
+// [Pasted Content N chars]로 묶는다(4,000자에 약 3.5초). 그 사이 Enter는 제출되지 않고 사라진다(2026-12-05 실제 확인).
+// state: { pastedAt, now, outputAfterPaste(붙여 넣은 뒤 출력이 왔는가), shown, lastOutputAt, composing, sameTarget, timeoutMs, quietMs }
+export function submitDecision({ pastedAt, now, outputAfterPaste, shown = true, lastOutputAt = 0, composing = false, sameTarget = true, timeoutMs = 4000, quietMs = 250 }) {
   if (!sameTarget) return 'manual';
   const late = now - pastedAt > timeoutMs;
   if (composing) return late ? 'manual' : 'wait';
-  if (outputAfterPaste && now - lastOutputAt >= quietMs) return 'submit';
+  if (outputAfterPaste && shown && now - lastOutputAt >= quietMs) return 'submit';
   return late ? 'manual' : 'wait';
 }
 
-// 긴 글일수록 TUI가 받아 그리는 데 오래 걸린다. 3초 + 2,000자마다 0.5초, 최대 10초.
+// 긴 글일수록 TUI가 받아 그리는 데 오래 걸린다(Codex는 1,000자에 약 0.9초). 3초 + 1,000자마다 1초, 최대 30초.
 export function submitTimeout(length) {
-  return Math.min(10000, 3000 + Math.ceil(Math.max(0, length) / 2000) * 500);
+  return Math.min(30000, 3000 + Math.ceil(Math.max(0, length) / 1000) * 1000);
+}
+
+// 다 들어갔는지 보는 표지: 글 끝 8자(공백·상자 테두리를 뺀 것)와 TUI의 붙여 넣기 자리표시([Pasted text …]·[Pasted Content …]).
+// 화면 글에서 이 표지가 몇 번 보이는지 센다. 붙여 넣기 전보다 많아지면 다 들어간 것으로 본다(같은 글이 이미 화면에 있어도 헷갈리지 않게).
+const frame = /[\s│┃|]+/g;
+export function pasteMarker(text) {
+  return String(text ?? '').replace(frame, '').slice(-8);
+}
+export function countPasteMarks(screenText, marker) {
+  const flat = String(screenText ?? '').replace(frame, '');
+  let count = (flat.match(/\[Pasted/gi) ?? []).length;
+  if (marker) for (let at = flat.indexOf(marker); at >= 0; at = flat.indexOf(marker, at + marker.length)) count += 1;
+  return count;
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
@@ -62,16 +77,30 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const live = target => !!target && typeof panes !== 'undefined' && panes.get(target.id) === target && target.running && !target.exited;
   const composing = target => target.composing === true;
 
+  // 지금 보이는 화면(뷰포트)의 글. 입력창은 늘 뷰포트 안에 있다.
+  function viewportText(target) {
+    const buffer = target.terminal?.buffer?.active;
+    if (!buffer) return '';
+    const rows = target.terminal.rows ?? 0;
+    const lines = [];
+    for (let row = buffer.viewportY; row < buffer.viewportY + rows; row += 1) lines.push(buffer.getLine(row)?.translateToString(true) ?? '');
+    return lines.join('\n');
+  }
+  const marksNow = (target, marker) => { try { return countPasteMarks(viewportText(target), marker); } catch { return 0; } };
+
   // 붙여 넣은 글이 들어간 것을 확인한 뒤에만 Enter를 보낸다(submitDecision). 결과는 'submit' 또는 'manual'.
-  function confirmSubmit(target, value, label) {
+  // marksBefore: 붙여 넣기 전 화면의 표지 수(pasteToActiveTerminal이 붙여 넣기 직전에 센다).
+  function confirmSubmit(target, value, label, marksBefore) {
     const pastedAt = Date.now();
     const outputBefore = target.outputCount ?? 0;
     const timeoutMs = submitTimeout(value.length);
+    const marker = pasteMarker(value);
     return new Promise(resolve => {
       const step = () => {
         const decision = submitDecision({
           pastedAt, now: Date.now(), timeoutMs,
           outputAfterPaste: (target.outputCount ?? 0) > outputBefore,
+          shown: marksNow(target, marker) > marksBefore,
           lastOutputAt: target.lastOutputAt ?? 0,
           composing: composing(target),
           sameTarget: live(target)
@@ -105,8 +134,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       return false;
     }
     lastSentId = target.id;
+    const marksBefore = submit ? marksNow(target, pasteMarker(value)) : 0;
     target.terminal.paste(value);
-    if (submit) confirmSubmit(target, value, label).then(result => onSubmit?.(result), () => onSubmit?.('manual'));
+    if (submit) confirmSubmit(target, value, label, marksBefore).then(result => onSubmit?.(result), () => onSubmit?.('manual'));
     if (focus) {
       if (target.tab?.workArea) activateWorkAreaTab(target.tab);
       else selectTab(target.tab, false);
