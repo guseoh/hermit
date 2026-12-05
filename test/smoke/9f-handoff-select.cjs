@@ -52,11 +52,11 @@ module.exports = async ({ evaluate, waitFor, assert, fs, path, fixtures }) => {
       finally { openTaskSession = window.realOpenTaskSession; delete window.realOpenTaskSession; }
       return seen;
     })()`);
-    assert.equal(await evaluate('window.hermitInitialPrompt.get()'), 'submit', '기본은 보내기');
+    assert.equal(await evaluate('window.hermitInitialPrompt.get()'), 'paste', '기본은 붙여 넣기만');
     assert.equal(await submitFor('paste'), false);
     assert.equal(await submitFor('submit'), true);
   } finally {
-    await evaluate(`(() => { const t = ${task}; delete t.verification; window.hermitAgentTurns.takeQueue(t.id); persist(); window.hermitInitialPrompt?.set("submit");
+    await evaluate(`(() => { const t = ${task}; delete t.verification; window.hermitAgentTurns.takeQueue(t.id); persist(); localStorage.removeItem("hermit-initial-prompt-v1");
       if (window.realOpenTaskSession) { openTaskSession = window.realOpenTaskSession; delete window.realOpenTaskSession; }
       if (byId("handoff-dialog").open) byId("handoff-dialog").close(); return true; })()`).catch(() => {});
     fs.rmSync(path.join(repo, 'handoff-smoke.txt'), { force: true });

@@ -17,10 +17,14 @@ module.exports = async ({ evaluate, waitFor, assert }) => {
     await new Promise(resolve => setTimeout(resolve, 700));
     assert.deepEqual(await queue(), ['첫 후속 요청', '둘째 요청'], '닫힌 터미널이면 대기열을 지우지 않는다');
 
-    // 살아 있는 터미널(붙여넣기만 기록하는 가짜): 맨 앞 하나를 보내고 그것만 뺀다.
+    // 살아 있는 터미널(실제 셸 터미널, 붙여넣기는 기록만 하고 PTY로 보내지 않는다): 맨 앞 하나를 보내고 그것만 뺀다.
+    // pty-bridge는 열린 터미널 목록에 있는 그 객체에만 보내므로(F04) 가짜 객체가 아니라 실제 터미널을 쓴다.
     await evaluate(`(() => {
       window.__queuePasted = [];
-      window.__queuePane = { id: 'smoke-live', running: true, exited: false, tab: { name: '가짜' }, terminal: { paste: text => window.__queuePasted.push(text), focus() {} } };
+      const pane = [...panes.values()].find(p => p.tab.workArea && !p.tab.task && !isAgentLauncher(p.launcher) && !p.exited && p.running);
+      window.__queuePane = pane;
+      window.__queuePaste = pane.terminal.paste;
+      pane.terminal.paste = text => window.__queuePasted.push(text);
       return true;
     })()`);
     await fire('window.__queuePane');
@@ -29,6 +33,6 @@ module.exports = async ({ evaluate, waitFor, assert }) => {
     assert.deepEqual(await evaluate('window.__queuePasted'), ['첫 후속 요청']);
     assert.deepEqual(await queue(), ['둘째 요청']);
   } finally {
-    await evaluate(`(() => { hermitAgentTurns.setQueue?.(${JSON.stringify(taskId)}, []); delete window.__queuePane; delete window.__queuePasted; return true; })()`);
+    await evaluate(`(() => { hermitAgentTurns.setQueue?.(${JSON.stringify(taskId)}, []); if (window.__queuePane && window.__queuePaste) window.__queuePane.terminal.paste = window.__queuePaste; delete window.__queuePane; delete window.__queuePaste; delete window.__queuePasted; return true; })()`);
   }
 };

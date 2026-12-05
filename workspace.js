@@ -659,11 +659,12 @@ window.hermitStatusControl = {
   getAgents: () => localStorage.getItem(statusControlAgentsKey) === 'on',
   setAgents: enabled => { localStorage.setItem(statusControlAgentsKey, enabled ? 'on' : 'off'); return syncStatusControl(); }
 };
-// 인계 첫 요청: 'submit'(준비되면 보내기, 기본) 또는 'paste'(붙여 넣기만). 파이프라인 단계는 자동화라 늘 보낸다.
+// 인계 첫 요청: 'paste'(붙여 넣기만, 기본 — 사용자가 확인하고 Enter) 또는 'submit'(준비되면 보내기).
+// 파이프라인 단계는 사용자가 시작한 자동화라 설정과 무관하게 보낸다(들어간 것을 확인할 때만, pty-bridge).
 const initialPromptKey = 'hermit-initial-prompt-v1';
 window.hermitInitialPrompt = {
-  get: () => localStorage.getItem(initialPromptKey) === 'paste' ? 'paste' : 'submit',
-  set: mode => localStorage.setItem(initialPromptKey, mode === 'paste' ? 'paste' : 'submit')
+  get: () => localStorage.getItem(initialPromptKey) === 'submit' ? 'submit' : 'paste',
+  set: mode => localStorage.setItem(initialPromptKey, mode === 'submit' ? 'submit' : 'paste')
 };
 // 파이프라인 단계 터미널은 묶음 머리줄(파이프라인 · 2/3 · 승인 대기) 아래 단계 순으로 모은다(설계 §7.2 '표시').
 // 묶음은 그 파이프라인의 첫 터미널이 정렬된 자리에 둔다. 승인·고르기가 필요하면 머리줄에 단추를 둔다.
