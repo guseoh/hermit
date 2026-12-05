@@ -25,6 +25,20 @@ export function displayPercent(usedPercent, mode = 'remaining') {
   return mode === 'used' ? Math.round(clamped) : Math.max(0, Math.round(100 - clamped));
 }
 
+// 한도 의미(Phase 4, UI-U02·U03·U06): 값의 출처와 신선도. 공식 한도 조회 값과 이 PC의 로컬 기록·소진 감지를 같은 값처럼 보이지 않게 한다.
+export const limitSources = {
+  codex: 'Codex app-server 한도 조회(공식 값)',
+  claude: 'Claude 계정 한도 조회(OAuth, 공식 값) — 로컬 토큰 기록은 별도 참고값',
+  agy: 'agy /usage 조회(모델 그룹 중 가장 빠듯한 값), 조회되지 않으면 터미널 소진 감지만'
+};
+export const staleAfterMs = 15 * 60 * 1000;
+// 마지막 조회가 얼마 전인지와 오래됐는지. 조회한 적 없으면 null.
+export function freshness(updatedAt, now = Date.now()) {
+  if (!Number.isFinite(updatedAt) || updatedAt <= 0) return null;
+  const minutes = Math.max(0, Math.round((now - updatedAt) / 60000));
+  return { stale: now - updatedAt > staleAfterMs, text: minutes < 1 ? '방금 조회' : minutes < 60 ? minutes + '분 전 조회' : Math.floor(minutes / 60) + '시간 전 조회' };
+}
+
 export function limitSeverity(usedPercent) {
   if (!Number.isFinite(usedPercent)) return 'normal';
   const remaining = Math.max(0, 100 - usedPercent);
@@ -218,6 +232,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const tight = tightestWindow(entry);
       if (tight) part.dataset.severity = limitSeverity(tight.usedPercent);
       summary = '5시간 ' + session.text + ' · 주간 ' + weekly.text + ' ' + modeSuffix();
+      // 오래된 조회 값은 흐리게 하고 언제 값인지 알린다(지금 값처럼 보이지 않게).
+      const fresh = freshness(entry.updatedAt);
+      if (fresh) summary += ' · ' + fresh.text;
+      if (fresh?.stale) part.dataset.stale = 'true';
     } else if (entry.status === 'exhausted') {
       const value = el('span', 'usage-pct', '소진');
       part.dataset.severity = 'critical';
@@ -454,9 +472,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     };
     if (provider === 'claude' && claudeLocal?.today) {
       const today = claudeLocal.today;
-      addRow('오늘 로컬 토큰', today.requests ? `${compactTokens(today.tokens)} · ${formatUsd(today.costUsd)} (${today.requests}회)` : '기록 없음');
+      addRow('오늘 로컬 토큰(이 PC 기록, 한도와 별개)', today.requests ? `${compactTokens(today.tokens)} · ${formatUsd(today.costUsd)} (${today.requests}회)` : '기록 없음');
     }
-    if (entry.updatedAt) addRow('마지막 조회', new Date(entry.updatedAt).toLocaleTimeString('ko-KR'));
+    if (entry.updatedAt) {
+      const fresh = freshness(entry.updatedAt);
+      addRow('마지막 조회', new Date(entry.updatedAt).toLocaleTimeString('ko-KR') + (fresh?.stale ? ' · 오래된 값' : ''));
+    }
+    addRow('표시 방향', prefs.mode === 'remaining' ? '남은 비율(모든 에이전트 같음)' : '사용한 비율(모든 에이전트 같음)');
+    addRow('출처', limitSources[provider]);
     if (extra.childElementCount) body.append(extra);
 
     if (provider === 'agy' && entry.status === 'unsupported') {

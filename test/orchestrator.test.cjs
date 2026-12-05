@@ -282,3 +282,24 @@ test('병렬 고르기 요약: 작업 폴더 변화와 후보 기준 커밋 차�
   assert.match(choiceSummary(run, { changed: false }), /합친 기록이 없습니다.*파일은 병렬 단계 시작 때와 같습니다/);
   assert.match(choiceSummary(run), /기준 커밋이 서로 다릅니다\(Claude ddddddd, Codex eeeeeee\)/);
 });
+
+test('실행 타임라인(Phase 4): 상태가 바뀐 것만 사건으로 남기고, 단계 걸린 시간과 시작부터 지난 시간을 센다', async () => {
+  const { stateOf, noteEvents, timelineRows, normalizeEvents } = await import(require('node:url').pathToFileURL(require('node:path').join(__dirname, '..', 'renderer', 'agents', 'orchestrator.mjs')).href);
+  const run = { status: 'running', currentIndex: 0, createdAt: 0, steps: [
+    { title: '구현', kind: 'agent', provider: 'codex', status: 'running', attempts: 1 },
+    { title: '검증', kind: 'verify', profileName: 'npm test', status: 'pending', attempts: 0 }] };
+  let last = { status: 'pending', steps: [] };
+  noteEvents(run, last, 1000); last = stateOf(run);
+  assert.deepEqual(run.events.map(event => event.text), ['1.구현 시작(codex)', '파이프라인 시작']);
+  assert.equal(noteEvents(run, last, 1500).length, 0, '바뀐 것이 없으면 남기지 않는다');
+  run.steps[0].status = 'completed'; run.steps[1].status = 'running'; run.currentIndex = 1;
+  noteEvents(run, last, 61000); last = stateOf(run);
+  run.steps[1].status = 'failed'; run.steps[1].error = '검증 실패: exit 1\n자세한 출력'; run.status = 'failed';
+  noteEvents(run, last, 91000);
+  const rows = timelineRows(run);
+  assert.deepEqual(rows.map(row => [row.text, row.offset, row.duration]), [
+    ['1.구현 시작(codex)', 0, null], ['파이프라인 시작', 0, null],
+    ['1.구현 완료', 60000, 60000], ['2.검증 시작(npm test)', 60000, null],
+    ['2.검증 실패 · 검증 실패: exit 1', 90000, 30000], ['파이프라인 실패', 90000, null]]);
+  assert.equal(normalizeEvents([{ at: 'x' }, { at: 1, text: 'ok', step: 'a' }]).length, 1, '모양이 틀린 사건은 버린다');
+});

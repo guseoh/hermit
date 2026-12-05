@@ -22,7 +22,9 @@ function alive(pid) {
 }
 
 // runs: main/runs.cjs의 저장소, snapshot(): 렌더러가 보낸 터미널 목록,
-// control: { enabled(), isPane(id), isAgentPane(id), agentsAllowed(), input(id, text), close(id) }
+// control: { enabled(), isPane(id), isAgentPane(id), agentsAllowed(), paneRule(id) → 'allow'|'deny'|null, input(id, text), close(id) }
+// 터미널별 규칙(Phase 4, F19): 사용자가 터미널 메뉴에서 '허용'한 터미널은 에이전트 터미널이어도 받고, '차단'한 터미널은 늘 거절한다.
+// 파이프라인 조회(OR-13·F18): status와 같은 읽기 권한으로 'pipeline' 한 건의 단계·최근 사건을 돌려준다(제어는 없다).
 function createStatusServer({ folder, runs, snapshot, control, isAlive = alive, now = Date.now }) {
   const token = randomBytes(24).toString('hex');
   const name = 'hermit-status-' + process.pid + '-' + randomBytes(6).toString('hex');
@@ -50,7 +52,18 @@ function createStatusServer({ folder, runs, snapshot, control, isAlive = alive, 
       case 'status': {
         sweep();
         const view = snapshot() ?? {};
-        return { ok: true, at: now(), terminals: view.terminals ?? [], pipelines: view.pipelines ?? [], external: externalRuns(), control: control.enabled() };
+        // 목록에는 단계·사건을 빼고 요약만(상세는 'pipeline').
+        const pipelines = (view.pipelines ?? []).map(({ steps, events, ...rest }) => rest);
+        return { ok: true, at: now(), terminals: view.terminals ?? [], pipelines, external: externalRuns(), control: control.enabled() };
+      }
+      case 'pipeline': {
+        const id = String(message.id ?? '');
+        if (!id || id.length > 80) return { ok: false, error: 'invalid' };
+        const list = (snapshot() ?? {}).pipelines ?? [];
+        const found = list.filter(item => String(item.id).toLowerCase().startsWith(id.toLowerCase()));
+        if (found.length > 1 && !found.some(item => item.id === id)) return { ok: false, error: 'ambiguous' };
+        const pipeline = found.find(item => item.id === id) ?? found[0];
+        return pipeline ? { ok: true, at: now(), pipeline } : { ok: false, error: 'unknown-pipeline' };
       }
       case 'run-start': {
         if (!agents.has(message.agent) || !Number.isInteger(message.shellPid) || message.shellPid <= 0) return { ok: false, error: 'invalid' };
@@ -76,7 +89,9 @@ function createStatusServer({ folder, runs, snapshot, control, isAlive = alive, 
       case 'close': {
         if (!control.enabled()) return { ok: false, error: 'control-disabled' };
         if (typeof message.pane !== 'string' || !control.isPane(message.pane)) return { ok: false, error: 'unknown-pane' };
-        if (!control.agentsAllowed?.() && control.isAgentPane?.(message.pane) !== false) return { ok: false, error: 'agent-pane' };
+        const rule = control.paneRule?.(message.pane) ?? null;
+        if (rule === 'deny') return { ok: false, error: 'pane-denied' };
+        if (rule !== 'allow' && !control.agentsAllowed?.() && control.isAgentPane?.(message.pane) !== false) return { ok: false, error: 'agent-pane' };
         if (message.op === 'close') { control.close(message.pane); return { ok: true }; }
         if (typeof message.text !== 'string' || !message.text || message.text.length > 8000) return { ok: false, error: 'invalid' };
         control.input(message.pane, message.text);

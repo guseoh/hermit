@@ -443,8 +443,18 @@ function terminalMenuEntries(pane) {
     ['최근 화면 미리보기', () => showRecentContext(pane)],
     ['명령 결과 보기', () => { selectTab(pane.tab, false); selectPane(pane); openReview('results'); }],
     pane.tab?.task || hermitAgents.isAgent(runningAgent) ? null : undefined,
-    pane.tab?.task || hermitAgents.isAgent(runningAgent) ? ['다른 에이전트로 이어하기…', () => window.openHandoff?.(pane.tab?.task ?? pane, { pane })] : undefined
+    pane.tab?.task || hermitAgents.isAgent(runningAgent) ? ['다른 에이전트로 이어하기…', () => window.openHandoff?.(pane.tab?.task ?? pane, { pane })] : undefined,
+    ...externalControlEntries(pane)
   ];
+}
+
+// 터미널별 외부 제어(Phase 4): 외부 제어를 켰을 때만 보인다. 허용 = 에이전트 터미널이어도 hermit send·close를 받음, 차단 = 늘 거절.
+function externalControlEntries(pane) {
+  const control = window.hermitStatusControl;
+  if (!control?.get()) return [];
+  const rule = control.paneRule(pane.id);
+  const set = (value, message) => [(value === rule ? '✓ ' : '') + message, () => control.setPaneRule(pane.id, value)?.then(() => terminalMessage(pane, '외부 제어: ' + message), report)];
+  return [null, set(null, '외부 제어 기본 설정 따르기'), set('allow', '이 터미널 외부 제어 허용'), set('deny', '이 터미널 외부 제어 차단')];
 }
 
 function showTerminalCopyMenu(pane, trigger) {

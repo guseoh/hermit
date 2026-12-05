@@ -132,3 +132,46 @@ test('에이전트 터미널은 따로 허용해야 입력·닫기를 받는다.
     assert.equal((await ask(plain, { token: plain.token, op: 'input', pane: 'x', text: 'y' })).error, 'agent-pane');
   } finally { plain.close(); fs.rmSync(bare, { recursive: true, force: true }); }
 });
+
+test('Phase 4: 터미널별 규칙(허용은 에이전트 터미널도, 차단은 늘 거절)과 파이프라인 읽기 조회(hermit pipeline)', { timeout: 90000 }, async () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-status-'));
+  const rules = new Map();
+  const inputs = [];
+  const pipeline = { id: 'pipe-abc123', goal: '리뷰 흐름', status: 'running', text: '2/3 · 검증 진행 중', cwd: 'C:\repo',
+    steps: [{ index: 1, title: '구현', kind: 'agent', status: 'completed', who: 'codex', attempts: 1, error: '' },
+      { index: 2, title: '검증', kind: 'verify', status: 'failed', who: 'npm test', attempts: 2, error: 'exit 1' }],
+    events: [{ at: Date.UTC(2026, 11, 5, 3, 0, 0), text: '1.구현 시작(codex)' }] };
+  const server = createStatusServer({
+    folder, runs: createRunStore({}),
+    snapshot: () => ({ terminals: [], pipelines: [pipeline, { ...pipeline, id: 'pipe-abd999', steps: [], events: [] }] }),
+    control: { enabled: () => true, isPane: () => true, isAgentPane: id => id.startsWith('agent'), agentsAllowed: () => false,
+      paneRule: id => rules.get(id) ?? null, input: (id, text) => inputs.push([id, text]), close: () => {} }
+  });
+  try {
+    assert.equal((await ask(server, { token: server.token, op: 'input', pane: 'agent-1', text: 'y' })).error, 'agent-pane');
+    rules.set('agent-1', 'allow');
+    assert.equal((await ask(server, { token: server.token, op: 'input', pane: 'agent-1', text: 'y' })).ok, true, '이 터미널만 허용');
+    rules.set('shell-1', 'deny');
+    assert.equal((await ask(server, { token: server.token, op: 'input', pane: 'shell-1', text: 'ls' })).error, 'pane-denied');
+    assert.deepEqual(inputs, [['agent-1', 'y']]);
+
+    const status = await ask(server, { token: server.token, op: 'status' });
+    assert.equal(status.pipelines[0].steps, undefined, '목록에는 단계·사건을 싣지 않는다');
+    assert.equal((await ask(server, { token: server.token, op: 'pipeline', id: 'pipe-ab' })).error, 'ambiguous');
+    assert.equal((await ask(server, { token: server.token, op: 'pipeline', id: 'pipe-zz' })).error, 'unknown-pipeline');
+    const found = await ask(server, { token: server.token, op: 'pipeline', id: 'pipe-abc' });
+    assert.equal(found.pipeline.steps[1].error, 'exit 1');
+    assert.equal((await ask({ pipe: server.pipe }, { token: 'wrong', op: 'pipeline', id: 'pipe-abc' })).error, 'unauthorized');
+
+    const script = path.join(__dirname, '..', 'hermit.ps1');
+    const run = async args => (await execFileAsync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
+      '[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); & "' + script + '" ' + args + ' *>&1 | Out-String -Width 200'],
+    { encoding: 'utf8', env: { ...process.env, HERMIT_STATUS_FILE: server.file } }).catch(error => error)).stdout;
+    const text = await run('pipeline pipe-abc');
+    assert.match(text, /2\/3 · 검증 진행 중 {2}리뷰 흐름/);
+    assert.match(text, /x 2\. 검증 \(npm test\) failed · 시도 2회/);
+    assert.match(text, /1\.구현 시작\(codex\)/);
+    assert.match(await run('pipelines'), /pipe-abc123 {2}2\/3/);
+    assert.match(await run('pipeline pipe-ab'), /여럿입니다/);
+  } finally { server.close(); fs.rmSync(folder, { recursive: true, force: true }); }
+});

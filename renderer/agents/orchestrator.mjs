@@ -301,6 +301,7 @@ export function normalizeSavedRun(raw) {
     currentIndex,
     createdAt: Number(raw.createdAt) || Date.now(),
     updatedAt: Number(raw.updatedAt) || Date.now(),
+    events: normalizeEvents(raw.events),
     steps
   };
 }
@@ -476,6 +477,65 @@ export function pipelineProgress(run) {
 }
 
 // 사람이 읽는 상태(왼쪽 목록 묶음 머리줄·현황판·탭).
+// ── 실행 타임라인(Phase 4, OR-14·F20) ─────────────────────────────
+// 알릴 때마다 직전 상태(실행 상태·단계 상태)와 비교해 바뀐 것을 run.events에 남긴다(최근 80개). 단계 코드 곳곳에
+// 기록 호출을 넣지 않아도 시작·완료·실패·승인 대기·고르기·끊김·중단이 같은 모양으로 남는다.
+const maxEvents = 80;
+export function stateOf(run) {
+  return { status: run?.status ?? '', steps: (run?.steps ?? []).map(step => step.status) };
+}
+
+export function diffEvents(previous, run, at = Date.now()) {
+  if (!run) return [];
+  const events = [];
+  const steps = run.steps ?? [];
+  steps.forEach((step, index) => {
+    const before = previous?.steps?.[index] ?? 'pending';
+    if (before === step.status) return;
+    const who = step.kind === 'verify' ? (step.profileName || '테스트') : step.kind === 'parallel' ? (step.providers ?? []).join('·') : (step.provider ?? '');
+    const name = `${index + 1}.${step.title}`;
+    const line = {
+      running: `${name} 시작(${who})${step.attempts > 1 ? ` · ${step.attempts}회째` : ''}`,
+      choosing: `${name} 결과 고르기`,
+      completed: `${name} 완료` + (step.kind === 'verify' && step.evidence ? ` · ${formatEvidence(step.evidence)}` : ''),
+      failed: `${name} 실패` + (step.error ? ` · ${step.error.split(/\r?\n/, 1)[0].slice(0, 120)}` : ''),
+      skipped: `${name} 건너뜀`,
+      pending: `${name} 대기로 되돌림`
+    }[step.status];
+    if (line) events.push({ at, step: index, kind: step.status, text: line });
+  });
+  if (previous && previous.status !== run.status) {
+    const line = { awaiting_gate: '승인 대기', awaiting_choice: '결과 고르기 대기', interrupted: '끊김(재개·다시 실행 가능)', completed: '파이프라인 완료',
+      failed: '파이프라인 실패', aborted: '전체 중단', running: previous.status === 'pending' ? '파이프라인 시작' : '진행 재개' }[run.status];
+    if (line) events.push({ at, step: run.currentIndex ?? null, kind: 'run-' + run.status, text: line });
+  }
+  return events;
+}
+
+export function noteEvents(run, previous, at = Date.now()) {
+  const events = diffEvents(previous, run, at);
+  if (events.length) run.events = [...(Array.isArray(run.events) ? run.events : []), ...events].slice(-maxEvents);
+  return events;
+}
+
+export function normalizeEvents(list) {
+  return (Array.isArray(list) ? list : []).filter(item => item && Number.isFinite(item.at) && typeof item.text === 'string').slice(-maxEvents)
+    .map(item => ({ at: item.at, step: Number.isInteger(item.step) ? item.step : null, kind: text(item.kind, 30), text: text(item.text, 300) }));
+}
+
+// 타임라인 줄: 시각 · 지난 시간(시작부터) · 내용. 단계 걸린 시간은 시작~끝 사건으로 센다.
+export function timelineRows(run) {
+  const events = normalizeEvents(run?.events);
+  const start = events[0]?.at ?? run?.createdAt ?? 0;
+  const startedAt = new Map();
+  return events.map(event => {
+    let duration = null;
+    if (event.kind === 'running' && event.step !== null) startedAt.set(event.step, event.at);
+    if (['completed', 'failed', 'choosing'].includes(event.kind) && startedAt.has(event.step)) duration = event.at - startedAt.get(event.step);
+    return { ...event, offset: event.at - start, duration };
+  });
+}
+
 export function pipelineStatusText(run) {
   const { done, total, current } = pipelineProgress(run);
   const word = {
@@ -591,6 +651,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   function notify(record, { save: persist = true } = {}) {
     record.run.updatedAt = Date.now();
+    // 타임라인: 직전 알림 뒤 바뀐 실행·단계 상태를 사건으로 남긴다.
+    noteEvents(record.run, record.lastState, record.run.updatedAt);
+    record.lastState = stateOf(record.run);
     if (persist) save(record);
     renderRunBanners(record);
     document.dispatchEvent(new CustomEvent('hermit-pipeline-change', { detail: { runId: record.run.id } }));
@@ -1076,7 +1139,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   });
 
   function newRecord(run, area) {
-    const record = { run, area: area ?? window.workAreaFor?.(), banners: new Map(), timer: 0, countdownLabel: '', launching: false };
+    const record = { run, area: area ?? window.workAreaFor?.(), banners: new Map(), timer: 0, countdownLabel: '', launching: false, lastState: stateOf(run) };
     records.set(run.id, record);
     indexTasks(record);
     return record;
@@ -1098,6 +1161,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     const run = createPipelineRun({ fallbackOrder: prefs.fallbackOrder, ...options });
     const record = newRecord(run, options.area);
+    record.lastState = { status: 'pending', steps: [] };
     await launchCurrentStep(record);
     return run;
   }
@@ -1213,6 +1277,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     runActions: runId => { const record = recordOf(runId); return record ? runActions(record) : []; },
     stepChip,
     statusText: pipelineStatusText,
+    timeline: timelineRows,
     environmentWarnings,
     presetStore,
     presetsFor: projectKey => presetsFor(presetStore.get(), projectKey),

@@ -237,6 +237,30 @@ function composer() {
 }
 
 // ── 실행 목록 ───────────────────────────────────────────────
+// 실행 타임라인(Phase 4): 단계 시작·완료·실패·승인 대기·고르기·끊김·중단을 시각·시작부터 지난 시간·걸린 시간과 함께.
+const openTimelines = new Set();
+function clock(ms) {
+  const seconds = Math.round(ms / 1000);
+  return seconds < 60 ? seconds + '초' : seconds < 3600 ? Math.floor(seconds / 60) + '분 ' + (seconds % 60) + '초' : Math.floor(seconds / 3600) + '시간 ' + Math.floor((seconds % 3600) / 60) + '분';
+}
+function timeline(run) {
+  const rows = orchestrator().timeline?.(run) ?? [];
+  if (!rows.length) return null;
+  const details = el('details', 'orch-timeline');
+  details.open = openTimelines.has(run.id);
+  details.ontoggle = () => { if (details.open) openTimelines.add(run.id); else openTimelines.delete(run.id); };
+  details.append(el('summary', '', '타임라인 ' + rows.length));
+  const list = el('ol', 'orch-timeline-list');
+  for (const row of rows) {
+    const item = el('li', 'orch-timeline-row');
+    item.dataset.kind = row.kind;
+    const time = new Date(row.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    item.append(el('time', '', time), el('span', 'orch-timeline-offset', '+' + clock(row.offset)), el('span', 'orch-timeline-text', row.text + (row.duration !== null ? ' · ' + clock(row.duration) : '')));
+    list.append(item);
+  }
+  details.append(list);
+  return [details];
+}
 function runCard(run) {
   const card = el('article', 'orch-run');
   card.dataset.runId = run.id;
@@ -256,7 +280,7 @@ function runCard(run) {
     forget.className = 'ghost';
     actions.append(forget);
   }
-  card.append(head, meta, steps, ...(detail ? [detail] : []), ...(output ? [output] : []), actions);
+  card.append(head, meta, steps, ...(detail ? [detail] : []), ...(output ? [output] : []), ...(timeline(run) ?? []), actions);
   return card;
 }
 

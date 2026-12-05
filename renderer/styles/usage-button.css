@@ -19,3 +19,5 @@
 /* 가장 좁을 때는 Git 칩도 줄인다: 동기화 글자(게시 안 됨 등)를 숨기고 브랜치 이름을 자른다. */
 #agent-usage[data-squeeze=tight] .git-chip-sync { display: none; }
 #agent-usage[data-squeeze=tight] .git-chip-label { display: inline-block; max-width: 72px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+/* 오래된 조회 값(15분 넘음): 지금 값처럼 보이지 않게 흐리게 */
+.usage-agent[data-stale=true] .usage-pct { opacity: 0.55; font-style: italic; }

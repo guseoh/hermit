@@ -1343,6 +1343,12 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 .orch-run-status { margin-left: auto; flex: none; color: var(--muted-foreground); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .orch-run-meta, .orch-run-error { margin: 0; color: var(--muted-foreground); font-size: var(--text-xs); overflow-wrap: anywhere; }
 .orch-run-error { color: var(--destructive); }
+.orch-timeline summary { cursor: pointer; color: var(--muted-foreground); font-size: var(--text-2xs); }
+.orch-timeline-list { display: grid; gap: 2px; margin: 4px 0 0; padding: 0; list-style: none; font: var(--text-2xs)/1.5 var(--mono); }
+.orch-timeline-row { display: grid; grid-template-columns: auto auto 1fr; gap: 8px; color: var(--muted-foreground); }
+.orch-timeline-text { color: var(--foreground); overflow-wrap: anywhere; }
+.orch-timeline-row[data-kind=failed] .orch-timeline-text, .orch-timeline-row[data-kind=run-failed] .orch-timeline-text { color: var(--destructive); }
+.orch-timeline-row[data-kind=completed] .orch-timeline-text, .orch-timeline-row[data-kind=run-completed] .orch-timeline-text { color: var(--diff-added); }
 .orch-run-output { margin: 0; max-height: 160px; overflow: auto; padding: 6px 8px; font: var(--text-2xs)/1.45 var(--terminal-font, var(--mono)); background: var(--background); border: 1px solid var(--border); border-radius: var(--radius-md); white-space: pre-wrap; }
 .orch-run .pane-pipeline-steps { font-size: var(--text-2xs); }
 .orch-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

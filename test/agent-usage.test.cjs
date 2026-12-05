@@ -110,3 +110,15 @@ test('createAgyLimitsFetcher는 중복 호출을 합치고 인증 오류를 구�
   assert.equal(a.status, 'signed-out');
   assert.equal(b.status, 'signed-out');
 });
+
+test('한도 의미(Phase 4): 출처는 에이전트마다 적고, 15분 넘은 조회 값은 오래된 값으로 표시', async () => {
+  const { freshness, limitSources, staleAfterMs } = await load();
+  const now = Date.UTC(2026, 11, 5, 12);
+  assert.equal(freshness(0, now), null, '조회한 적 없음');
+  assert.deepEqual(freshness(now - 20000, now), { stale: false, text: '방금 조회' });
+  assert.deepEqual(freshness(now - 5 * 60000, now), { stale: false, text: '5분 전 조회' });
+  assert.deepEqual(freshness(now - staleAfterMs - 60000, now), { stale: true, text: '16분 전 조회' });
+  assert.deepEqual(freshness(now - 2 * 3600000, now), { stale: true, text: '2시간 전 조회' });
+  for (const provider of ['claude', 'codex', 'agy']) assert.ok(limitSources[provider]);
+  assert.match(limitSources.claude, /로컬 토큰 기록은 별도/);
+});
