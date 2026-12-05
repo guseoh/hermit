@@ -164,7 +164,7 @@ app.on('second-instance', () => showWindow());
 let tray = null;
 let quitting = false;
 let closeToTray = true;
-let trayState = { working: 0, waiting: 0 };
+let trayState = { working: 0, waiting: 0, busy: 0 };
 let trayHintShown = false;
 function showWindow() {
   if (!window) return;
@@ -240,7 +240,7 @@ let updateTimer = null;
 let pendingUpdate = '';
 let idleInstallTimer = null;
 
-// 받아 둔 업데이트는 Hermit을 10분 동안 쓰지 않으면(진행 중·대기 중인 에이전트 작업도 없을 때) 스스로 설치하고
+// 받아 둔 업데이트는 Hermit을 10분 동안 쓰지 않으면(진행 중·대기 중인 에이전트 작업, 실행 중인 셸 명령, 끝나지 않은 파이프라인도 없을 때) 스스로 설치하고
 // 새 버전으로 다시 시작해 마지막 작업을 연다. 다른 앱을 쓰는 중이어도 Hermit 기준으로 센다(main/update-prompt.cjs).
 // 트레이 메뉴와 업데이트 배너는 바로 설치한다.
 let lastUsedAt = Date.now();
@@ -262,7 +262,9 @@ function scheduleIdleInstall() {
     // 포커스가 있는 동안 마지막 입력 시각을 기억해 두면, 자리를 비운 채 다른 창이 앞으로 와도 이어서 센다.
     if (focused) lastUsedAt = Date.now() - systemIdle * 1000;
     const idleSeconds = updatePrompt.hermitIdleSeconds({ focused, systemIdle, lastUsedAt });
-    if (!updatePrompt.shouldIdleInstall({ enabled: autoUpdate, pending: pendingUpdate, ...trayState, idleSeconds })) return;
+    // 렌더러가 보낸 개수(열린 터미널 전체·파이프라인)에 main의 실행 기록을 더해 본다.
+    const turns = updatePrompt.activeTurnRuns(runs?.list() ?? []);
+    if (!updatePrompt.shouldIdleInstall({ enabled: autoUpdate, pending: pendingUpdate, ...trayState, working: trayState.working + turns, idleSeconds })) return;
     clearInterval(idleInstallTimer);
     idleInstallTimer = null;
     installUpdateNow();
@@ -784,7 +786,7 @@ app.whenReady().then(() => {
   });
   handle('tray-state', state => {
     const count = value => Number.isInteger(value) && value >= 0 && value < 1000 ? value : 0;
-    trayState = { working: count(state?.working), waiting: count(state?.waiting) };
+    trayState = { working: count(state?.working), waiting: count(state?.waiting), busy: count(state?.busy) };
     updateTray();
   });
   handle('close-to-tray', enabled => { closeToTray = enabled === true; });

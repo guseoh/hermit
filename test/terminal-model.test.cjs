@@ -90,3 +90,24 @@ test('터미널 목록 설정: 기본값·정리, 일반 셸 거르기, 둘째 �
   assert.equal(secondLine(item, ['project', 'location']), 'csforge · 패널 1');
   assert.equal(secondLine(item, []), '');
 });
+
+test('트레이·유휴 업데이트 개수: 작업 세션이 아닌 터미널과 파이프라인도 센다', async () => {
+  const { activityCounts, classify } = await load();
+  // 프로필로 연 에이전트(작업 없음)가 턴을 도는 중: 예전에는 작업 세션만 세서 0이었다.
+  const profileAgent = { agent: 'claude', ...classify({ agent: 'claude', tui: 'working' }) };
+  const shellCommand = { agent: 'shell', ...classify({ agent: 'shell', commandRunning: { text: 'npm run build', at: 1 } }) };
+  const hooklessCli = { agent: 'custom', ...classify({ agent: 'custom', runStatus: 'running' }) };
+  const unseenAgentDone = { agent: 'codex', ...classify({ agent: 'codex', tui: 'done', unseen: true }) };
+  const unseenShellDone = { agent: 'shell', state: 'done' };
+  const idleShell = { agent: 'shell', ...classify({ agent: 'shell' }) };
+  assert.deepEqual(activityCounts([profileAgent]), { working: 1, waiting: 0, busy: 0 });
+  assert.deepEqual(activityCounts([shellCommand, hooklessCli]), { working: 0, waiting: 0, busy: 2 }, '셸 명령·턴 신호 없는 CLI');
+  assert.deepEqual(activityCounts([unseenAgentDone, unseenShellDone, idleShell]), { working: 0, waiting: 1, busy: 0 }, '확인 안 한 에이전트 완료만 대기로');
+  // 예전 작업 세션 계산처럼 확인 안 한 에이전트 실패도 대기로 센다(본 실패는 세지 않는다).
+  const failedAgent = { agent: 'claude', ...classify({ agent: 'claude', tui: 'failed' }) };
+  assert.deepEqual(activityCounts([{ ...failedAgent, unseen: true }, failedAgent]), { working: 0, waiting: 1, busy: 0 }, '확인 안 한 에이전트 실패');
+  const pipelines = [{ status: 'running' }, { status: 'awaiting_choice' }, { status: 'pending' }, { status: 'completed' }, { status: 'failed' }, { status: 'aborted' }];
+  assert.deepEqual(activityCounts([], pipelines), { working: 0, waiting: 0, busy: 3 }, '끝나지 않은 파이프라인');
+  assert.deepEqual(activityCounts(), { working: 0, waiting: 0, busy: 0 });
+  assert.deepEqual(activityCounts([null], [null]), { working: 0, waiting: 0, busy: 0 });
+});

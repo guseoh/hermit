@@ -124,6 +124,22 @@ export function projectSummary(items) {
   return [...projects.values()];
 }
 
+// 트레이와 유휴 자동 업데이트가 읽는 개수. 작업 세션만이 아니라 열린 터미널 전체(프로필로 연 에이전트·일반 셸)를 센다.
+//  working: 에이전트 턴이 도는 터미널. waiting: 승인·입력 대기와 아직 확인하지 않은 에이전트 완료·실패.
+//  busy: 앱을 다시 시작하면 끊기는 일. 셸에서 도는 명령, 턴 신호 없이 실행 중인 CLI, 끝나지 않은 파이프라인.
+const finishedPipelines = new Set(['completed', 'failed', 'aborted']);
+export function activityCounts(items = [], pipelines = []) {
+  let working = 0, waiting = 0, busy = 0;
+  for (const item of items ?? []) {
+    const unseenAgentEnd = item?.agent !== 'shell' && (item?.state === 'done' || (item?.state === 'failed' && item?.unseen));
+    if (item?.state === 'working') working++;
+    else if (item?.state === 'waiting' || unseenAgentEnd) waiting++;
+    else if (item?.state === 'running') busy++;
+  }
+  for (const run of pipelines ?? []) if (run && !finishedPipelines.has(run.status)) busy++;
+  return { working, waiting, busy };
+}
+
 // 짧은 시간: 방금, 5m, 3h, 2d, 6w.
 export function shortAge(time, now = Date.now()) {
   if (!Number.isFinite(time)) return '';
@@ -150,5 +166,5 @@ if (typeof window !== 'undefined') {
     },
     onChange: listener => listeners.add(listener)
   };
-  window.hermitTerminalModel = { stateOrder, stateLabels, classify, sortTerminals, keepOrder, distinguish, secondLine, projectSummary, shortAge, agentLabel, filterTerminals, listPrefs };
+  window.hermitTerminalModel = { stateOrder, stateLabels, classify, sortTerminals, keepOrder, distinguish, secondLine, projectSummary, shortAge, agentLabel, filterTerminals, activityCounts, listPrefs };
 }

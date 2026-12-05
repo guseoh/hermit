@@ -31,7 +31,7 @@ test('종료 안내는 다시 시작을 기본으로, 창이 있을 때만 취�
 });
 
 const {
-  hermitIdleSeconds, shouldIdleInstall, shouldCheck, IDLE_INSTALL_SECONDS, CHECK_INTERVAL_MS, CHECK_MIN_GAP_MS,
+  hermitIdleSeconds, shouldIdleInstall, activeTurnRuns, shouldCheck, IDLE_INSTALL_SECONDS, CHECK_INTERVAL_MS, CHECK_MIN_GAP_MS,
   normalizeReleaseNotes, previewReleaseNotes, shouldShowWhatsNew, formatCheckError, MAX_NOTES_LENGTH
 } = require('../main/update-prompt.cjs');
 const fs = require('node:fs');
@@ -53,9 +53,25 @@ test('유휴 자동 설치는 받은 버전이 있고 작업·대기가 없고 1
   assert.equal(shouldIdleInstall({ ...base, idleSeconds: IDLE_INSTALL_SECONDS - 1 }), false);
   assert.equal(shouldIdleInstall({ ...base, working: 1 }), false, '에이전트 작업 중');
   assert.equal(shouldIdleInstall({ ...base, waiting: 2 }), false, '승인·입력 대기');
+  assert.equal(shouldIdleInstall({ ...base, busy: 1 }), false, '셸 명령·CLI 실행·진행 중인 파이프라인');
   assert.equal(shouldIdleInstall({ ...base, enabled: false }), false, '자동 업데이트 꺼짐');
   assert.equal(shouldIdleInstall({ ...base, pending: '' }), false);
   assert.equal(shouldIdleInstall(), false);
+});
+
+test('main 실행 기록: Hermit 터미널에서 턴이 돌거나 기다리는 실행만 센다', () => {
+  const runs = [
+    { paneId: 'p1', source: 'pty', status: 'working' },
+    { paneId: 'p2', source: 'hook', status: 'waiting' },
+    { paneId: 'p3', source: 'pty', status: 'done' },
+    { paneId: 'p4', source: 'pty', status: 'ended' },
+    { paneId: null, source: 'pty', status: 'working' },
+    { paneId: 'x', source: 'shell', status: 'working' }
+  ];
+  assert.equal(activeTurnRuns(runs), 2, '완료·끝남, 터미널 없는 실행, 앱 밖 셸 실행은 빼고 센다');
+  assert.equal(activeTurnRuns([]), 0);
+  assert.equal(activeTurnRuns(null), 0);
+  assert.equal(activeTurnRuns([null, {}]), 0);
 });
 
 test('업데이트 확인: 처음엔 항상, 그 뒤로는 15분 간격 이상, 수동 확인은 15분 제한 우회', () => {
