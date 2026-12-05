@@ -1242,6 +1242,8 @@ async function openCompare(task) {
     try {
       const merged = await api.compareMergeFiles(targetCwd, picked);
       toast(`선별 병합 완료: 복사 ${merged.copied.length}개` + (merged.deleted.length ? ` · 삭제 ${merged.deleted.length}개` : ''), { kind: 'info' });
+      // 병렬 단계의 고르기를 기다리는 파이프라인이 이 기록을 반영 근거로 쓴다(orchestrator.mjs).
+      document.dispatchEvent(new CustomEvent('hermit-compare-merged', { detail: { targetCwd, copied: merged.copied, deleted: merged.deleted, at: Date.now() } }));
       refreshGit();
     } catch (error) { report(error); }
   });

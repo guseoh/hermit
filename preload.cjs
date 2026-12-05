@@ -87,6 +87,7 @@ contextBridge.exposeInMainWorld('workbench', {
   statusInfo: () => ipcRenderer.invoke('status-info'),
   onExternalClose: callback => ipcRenderer.on('external-close', (_, id) => callback(id)),
   pipelineList: () => ipcRenderer.invoke('pipeline-list'),
+  pipelineProblems: () => ipcRenderer.invoke('pipeline-problems'),
   pipelineRemove: id => ipcRenderer.invoke('pipeline-remove', id),
   runsList: () => ipcRenderer.invoke('runs-list'),
   onRunUpdate: callback => ipcRenderer.on('run-update', (_, run, change) => callback(run, change)),
@@ -147,6 +148,7 @@ contextBridge.exposeInMainWorld('workbench', {
   worktreeSetupApply: (cwd, directory, options) => ipcRenderer.invoke('worktree-setup-apply', cwd, directory, options),
   // ── Stage C 트랙 2 끝 ──
   compareMergeFiles: (targetCwd, selections) => ipcRenderer.invoke('compare-merge-files', targetCwd, selections),
+  folderKey: folder => ipcRenderer.invoke('folder-key', folder),
   themeGet: () => ipcRenderer.invoke('theme-get'),
   themeSet: source => ipcRenderer.invoke('theme-set', source),
   onThemeChanged: callback => {

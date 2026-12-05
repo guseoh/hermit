@@ -67,6 +67,37 @@ export const PIPELINE_PRESETS = [
 const label = id => globalThis.hermitAgents?.short?.(id) || { claude: 'Claude', codex: 'Codex', agy: 'Antigravity' }[id] || id;
 const text = (value, max = 4000) => String(value ?? '').slice(0, max);
 const tail = (value, max = 4000) => { const s = String(value ?? ''); return s.length > max ? '…' + s.slice(-max) : s; };
+// 검증 출력은 끝(실패 요약·종료 코드)이 중요하다. changes.cjs의 verifyProfile도 마지막 8000자를 남긴다. 그 밖의 출력은 앞부분.
+const keepOutput = (step, value) => (step?.kind === 'verify' ? tail(value, 6000) : text(value, 6000));
+
+// 병렬 단계에서 비교 화면으로 실제로 합친 파일(선별 병합 결과). 고르기를 끝낼 때 이 기록을 근거로 요약한다.
+function normalizeApplied(raw = {}) {
+  const files = list => (Array.isArray(list) ? list.filter(item => typeof item === 'string').map(item => item.slice(0, 260)).slice(-50) : []);
+  const count = Number.isInteger(raw.count) && raw.count >= 0 ? raw.count : 0;
+  return { copied: files(raw.copied), deleted: files(raw.deleted), count, at: Number.isFinite(raw.at) ? raw.at : 0 };
+}
+export function noteAppliedMerge(run, { copied = [], deleted = [], at = Date.now() } = {}) {
+  if (!run || run.status !== 'awaiting_choice') return false;
+  const step = run.steps?.[run.currentIndex];
+  if (!step || step.kind !== 'parallel') return false;
+  const prev = normalizeApplied(step.applied);
+  const added = (Array.isArray(copied) ? copied.length : 0) + (Array.isArray(deleted) ? deleted.length : 0);
+  if (!added) return false;
+  step.applied = normalizeApplied({ copied: [...prev.copied, ...copied], deleted: [...prev.deleted, ...deleted], count: prev.count + added, at });
+  return true;
+}
+// 고르기를 끝낼 때의 요약: 합친 기록이 있으면 파일을 적고, 없으면 반영했다고 쓰지 않는다.
+export function choiceSummary(run) {
+  const step = run.steps[run.currentIndex];
+  const finished = (step.lanes ?? []).filter(lane => lane.status === 'done').map(lane => label(lane.provider)).join(', ');
+  const applied = step.applied;
+  if (applied?.count) {
+    const names = [...applied.copied, ...applied.deleted.map(file => file + '(삭제)')];
+    const shown = names.slice(-12).join(', ');
+    return `병렬 단계(${finished})의 결과 중 파일 ${applied.count}개를 비교 화면에서 ${run.cwd}에 합쳤습니다: ${shown}${applied.count > 12 ? ' 외' : ''}`;
+  }
+  return `병렬 단계(${finished})의 결과를 비교 화면에서 ${run.cwd}에 합친 기록이 없습니다. 사용자가 확인하고 다음 단계로 넘겼습니다(실제 반영은 git 상태로 확인하세요).`;
+}
 
 // 단계 틀(프리셋·역할)을 실행용 단계로. 실행 상태 칸은 비운다.
 export function normalizeStep(step = {}, index = 0) {
@@ -162,7 +193,8 @@ export function normalizeSavedRun(raw) {
       contract: step.contract && typeof step.contract === 'object' ? step.contract : null,
       output: text(step.output, 6000),
       error: text(step.error, 1000),
-      ...(lanes ? { lanes } : {})
+      ...(lanes ? { lanes } : {}),
+      ...(lanes && step.applied && typeof step.applied === 'object' ? { applied: normalizeApplied(step.applied) } : {})
     };
   });
   const currentIndex = Math.min(Math.max(0, Number(raw.currentIndex) || 0), steps.length - 1);
@@ -257,7 +289,7 @@ export function advancePipelineStep(run, outcome = {}) {
     step.status = 'completed';
     step.summary = String(outcome.summary ?? '').trim().slice(0, 6000);
     step.contract = outcome.contract ?? null;
-    step.output = text(outcome.output, 6000);
+    step.output = keepOutput(step, outcome.output);
     step.error = '';
     // 재시도로 되돌아온 단계가 끝나면 실패 출력은 다 쓴 것이다.
     if (run.retry && run.retry.stepIndex === run.currentIndex) run.retry = null;
@@ -265,7 +297,7 @@ export function advancePipelineStep(run, outcome = {}) {
   }
 
   step.error = String(outcome.error ?? '단계 실행에 실패했습니다.').slice(0, 1000);
-  step.output = text(outcome.output, 6000);
+  step.output = keepOutput(step, outcome.output);
 
   if (step.kind === 'verify') {
     // 자동 재시도는 '실패'(테스트가 졌다)에만. '판정 불가'(명령 오류·시간 초과)는 멈추고 묻는다.
@@ -452,9 +484,26 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const taskToRun = new Map(); // taskId -> { runId, stepIndex, lane? }
   const shortGoal = run => run.goal.split(/\r?\n/, 1)[0].slice(0, 28) || run.presetName;
 
-  function notify(record, { save = true } = {}) {
+  // 폴더 비교 키(main/ipc/folder-key.cjs). main을 못 부르면 문자열로만 맞춘다.
+  const plainKey = value => String(value ?? '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
+  const keyOf = value => (api.folderKey ? api.folderKey(String(value ?? '')).catch(() => plainKey(value)) : Promise.resolve(plainKey(value)));
+
+  // 저장 실패는 콘솔에만 남기지 않고 알린다(실행마다 한 번, 다시 저장되면 풀린다). 저장하지 못하면 앱을 다시 켰을 때
+  // 이 실행을 복원하지 못한다.
+  function save(record) {
+    api.pipelineSave?.(record.run).then(() => {
+      if (record.saveFailed) { record.saveFailed = false; window.toast?.(`'${shortGoal(record.run)}' 파이프라인 상태를 다시 저장했습니다.`, { kind: 'info', timeout: 3000 }); }
+    }, error => {
+      console.warn('pipeline save', error);
+      if (record.saveFailed) return;
+      record.saveFailed = true;
+      window.toast?.(`'${shortGoal(record.run)}' 파이프라인 상태를 저장하지 못했습니다: ${window.ipcMessage?.(error) ?? error?.message ?? error}. 앱을 다시 켜면 이 실행을 복원하지 못할 수 있습니다.`, { kind: 'error', timeout: 9000 });
+    });
+  }
+
+  function notify(record, { save: persist = true } = {}) {
     record.run.updatedAt = Date.now();
-    if (save) api.pipelineSave?.(record.run).catch(error => console.warn('pipeline save', error));
+    if (persist) save(record);
     renderRunBanners(record);
     document.dispatchEvent(new CustomEvent('hermit-pipeline-change', { detail: { runId: record.run.id } }));
     window.scheduleSidebarRuns?.();
@@ -829,14 +878,38 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (lane) window.openCompareForTask?.(lane.taskId);
   }
 
-  function choose(runId) {
+  // 고른 결과로 계속: 비교 화면에서 합친 기록(step.applied)이 없으면 한 번 묻는다. 요약은 실제 기록대로 쓴다
+  // (예전에는 아무것도 합치지 않아도 '반영했습니다'로 적고 다음 단계로 넘어갔다).
+  async function choose(runId) {
     const record = recordOf(runId);
     if (!record || record.run.status !== 'awaiting_choice') return;
     const step = record.run.steps[record.run.currentIndex];
+    if (!step.applied?.count) {
+      const ok = await window.confirmAction?.({
+        title: '합친 결과 없이 계속',
+        details: [['작업 폴더', record.run.cwd], ['비교 화면에서 합친 파일', '없음']],
+        note: '비교 화면의 "선택한 파일 합치기"로 고른 결과를 이 폴더에 합치지 않았습니다. 다른 방법으로 반영했으면 계속하세요. 다음 단계는 지금 폴더 상태에서 시작합니다.',
+        confirmLabel: '그래도 계속'
+      });
+      if (ok !== true) return;
+      if (record.run.status !== 'awaiting_choice') return;
+    }
     record.run.status = 'running';
-    const finished = step.lanes.filter(lane => lane.status === 'done').map(lane => label(lane.provider));
-    handleStepCompletion(record, { ok: true, summary: `병렬 단계(${finished.join(', ')})의 결과를 비교 화면에서 골라 ${record.run.cwd}에 반영했습니다.` }).catch(window.report);
+    handleStepCompletion(record, { ok: true, summary: choiceSummary(record.run) }).catch(window.report);
   }
+
+  // 비교 화면에서 선택한 파일을 합치면(workspace.js) 고르기를 기다리는 같은 폴더의 실행에 적는다.
+  document.addEventListener('hermit-compare-merged', event => {
+    const detail = event.detail ?? {};
+    (async () => {
+      const target = await keyOf(detail.targetCwd);
+      for (const record of records.values()) {
+        if (record.run.status !== 'awaiting_choice') continue;
+        if (await keyOf(record.run.cwd) !== target) continue;
+        if (noteAppliedMerge(record.run, detail)) notify(record);
+      }
+    })().catch(window.report);
+  });
 
   function newRecord(run, area) {
     const record = { run, area: area ?? window.workAreaFor?.(), banners: new Map(), timer: 0, countdownLabel: '', launching: false };
@@ -848,8 +921,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   async function startRun(options = {}) {
     const prefs = window.hermitQuotaWatch?.getPrefs?.() ?? {};
     // 같은 폴더에서 진행 중인 파이프라인이 있으면 새로 시작하지 않는다(같은 파일을 두 실행이 고치지 않게).
-    const key = value => String(value ?? '').replace(/[\\/]+$/, '').toLowerCase();
-    const clash = [...records.values()].find(r => !FINISHED.includes(r.run.status) && key(r.run.cwd) === key(options.cwd));
+    // 정션·8.3 짧은 이름·대소문자로 같은 폴더를 다른 폴더로 보지 않도록 main에서 실제 경로로 맞춘 키를 비교한다.
+    const target = await keyOf(options.cwd);
+    let clash = null;
+    for (const r of records.values()) {
+      if (!FINISHED.includes(r.run.status) && await keyOf(r.run.cwd) === target) { clash = r; break; }
+    }
     if (clash) {
       window.toast?.(`이 폴더에서 '${shortGoal(clash.run)}' 파이프라인이 진행 중입니다. 끝내거나 중단한 뒤 시작하세요.`,
         { kind: 'warn', timeout: 7000, action: { label: '오케스트레이션', run: () => window.openOrchestration?.() } });
@@ -863,7 +940,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   // 앱을 다시 켜면: 저장한 실행을 읽고, 진행 중이던 단계의 터미널이 다시 열렸는지 본다(배치 복원 뒤).
   async function restoreRuns() {
-    const saved = await api.pipelineList?.().catch(() => []) ?? [];
+    let saved = [];
+    try { saved = await api.pipelineList?.() ?? []; }
+    catch (error) { window.toast?.('저장한 파이프라인 목록을 읽지 못했습니다: ' + (window.ipcMessage?.(error) ?? error?.message ?? error), { kind: 'error', timeout: 9000 }); }
+    // 읽지 못한 기록 파일(깨진 JSON 등)은 main이 .broken으로 옮겨 둔다. 조용히 사라지지 않게 알린다.
+    const broken = await api.pipelineProblems?.().catch(() => []) ?? [];
+    if (broken.length) window.toast?.(`파이프라인 기록 ${broken.length}개를 읽지 못해 복원하지 않았습니다(${broken.slice(0, 2).join(', ')}${broken.length > 2 ? ' 외' : ''}). 파일은 .broken으로 남겨 두었습니다.`, { kind: 'warn', timeout: 9000 });
     for (const raw of saved) {
       const run = normalizeSavedRun(raw);
       if (!run || records.has(run.id)) continue;

@@ -709,6 +709,7 @@ app.whenReady().then(() => {
   const pipelines = require('./main/pipelines.cjs').createPipelineStore({ folder: path.join(app.getPath('userData'), 'runs', 'pipelines') });
   handle('pipeline-save', run => pipelines.save(run));
   handle('pipeline-list', () => pipelines.list());
+  handle('pipeline-problems', () => pipelines.problems());
   handle('pipeline-remove', id => pipelines.remove(id));
   handle('runs-list', () => runs?.list() ?? []);
   handle('resize', (id, cols, rows) => sessions.get(id)?.resize(cols, rows));
