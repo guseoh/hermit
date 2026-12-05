@@ -1,4 +1,4 @@
-# 인수인계: Hermit (0.1.31)
+# 인수인계: Hermit (0.1.32)
 
 2026-12-05 기준이다. 12-04 이후의 변경은 아래 "개편과 후속(PR #17~)" 절에 있고, 그 앞 절("UI 개편" 등)은 당시 기준 그대로 둔다. 다음 작업자는 이 문서, `docs/design/hermit-master-plan.md`(Stage A~D 결정과 진행 기록), `docs/STYLEGUIDE.md`(디자인 규칙), `docs/release.md`(빌드·배포)를 먼저 읽는다. 0.1.7 이전의 개선 내역은 `docs/history.md`와 이 문서의 git 이력에 있다.
 
@@ -6,8 +6,8 @@
 
 | 항목 | 값 |
 |---|---|
-| 배포 버전 | **0.1.31** ([릴리스](https://github.com/guseoh/hermit-releases/releases/tag/v0.1.31)) |
-| 기준 커밋 | `8bc46ee` PR #20 병합(재분석 V2 후속) |
+| 배포 버전 | **0.1.32** ([릴리스](https://github.com/guseoh/hermit-releases/releases/tag/v0.1.32)) |
+| 기준 커밋 | `d46303e` PR #21 병합(외부 제어 에이전트 터미널 분리, 이어받은 첫 요청 설정) |
 | 설치 위치 | `%LOCALAPPDATA%\Programs\Hermit` (사용자 단위 NSIS 설치, 소스 아님) |
 | 소스 저장소 | `C:\Users\guseo\IdeaProjects\powershell-workbench` → `guseoh/hermit`(비공개, 옛 이름 `powershell-workbench` 주소는 GitHub가 넘겨 준다). 릴리스는 공개 `guseoh/hermit-releases` |
 | 앱 데이터 | `%APPDATA%\powershell-workbench` (`workbench-state.json`, `claude-history/`, `attachments/` 등). 경로와 appId(`com.guseoh.agent-workbench`), `asar: false`는 바꾸지 않는다 |
@@ -69,7 +69,7 @@ UI/UX 개선안(`hermit_ui_redesign_analysis.md`, `implementation_plan.md`)을 1
 
 | 검증 | 결과 |
 |---|---|
-| `npm test` (267개) | 통과(2026-12-05, #21 브랜치 기준). `agent-probe` 테스트가 부하가 클 때 한 번 시간에 걸렸다가 다시 돌리면 통과했다. 이 PC 전체 병렬 실행에서 가장 느린 테스트가 약 13초(`workbench-compare`), 체크포인트는 약 6초라 테스트별 60초 제한까지 여유가 있다(예전에 보던 48초는 2026-11-29에 재현되지 않았다) |
+| `npm test` (267개) | 통과(2026-12-05, `d46303e`와 같은 #21 브랜치 기준). 전체 Electron 스모크도 같은 날 통과. `agent-probe` 테스트가 부하가 클 때 한 번 시간에 걸렸다가 다시 돌리면 통과했다. 이 PC 전체 병렬 실행에서 가장 느린 테스트가 약 13초(`workbench-compare`), 체크포인트는 약 6초라 테스트별 60초 제한까지 여유가 있다(예전에 보던 48초는 2026-11-29에 재현되지 않았다) |
 | `node test/ui-smoke.cjs` | 통과. 일회용 프로필로 Electron을 띄워 기본 흐름을 확인하고, 끝에서 기능별 시나리오 `test/smoke/*.cjs`를 이름순으로 이어서 돌린다. 창이 가려져도 rAF가 멈추지 않도록 Chromium 백그라운드 억제 플래그를 끄고 띄운다. 새 기능은 이 폴더에 시나리오 파일을 더한다. 릴리스 워크플로에서 빌드 전에 실행된다 |
 | 실제 에이전트 | 격리 프로필에서 확인: Claude 채팅↔TUI 왕복과 대화 복원, Claude Code·Codex·agy TUI의 종료 키 순서, agy 채팅 어댑터 실전 E2E, VS Code CLI 실행 |
 | 실제 확인하지 못한 것 | 이미지 첨부를 실제 Codex·Claude로 전송, 리뷰 노트의 실제 GitHub PR 게시, PR 초안 다시 쓰기, 실제 GitHub squash 병합 감지(모두 가짜 실행기·형식 검증만) |
@@ -81,11 +81,11 @@ UI/UX 개선안(`hermit_ui_redesign_analysis.md`, `implementation_plan.md`)을 1
 우선순위 순이다.
 
 1. **실사용 E2E 검증.** 위 "실제 확인하지 못한 것"을 격리 프로필에서 실제 계정으로 확인한다. GitHub 게시와 에이전트 할당량을 쓰므로 사용자 허락과 테스트용 PR이 필요하다.
-2. **`workspace.js` 추가 분리.** 커밋 상자와 리뷰 노트를 옮겨 4,432줄 → 약 3,900줄이 됐다. 다음 후보는 PR 피드백 감시(약 400줄), 결과 비교, 이미지 첨부, 작업 머리줄 순이고, 채팅 피드·작업 사이드바는 얽힌 상태가 많아 마지막에 한다.
+2. **`workspace.js` 추가 분리.** 커밋 상자와 리뷰 노트를 옮긴 뒤 채팅 제거·개편을 거쳐 지금 2,779줄이다(2026-12-05). 남은 후보는 PR 피드백 감시(약 400줄), 결과 비교, 이미지 첨부, 작업 머리줄 순이고, 채팅 피드·작업 사이드바는 얽힌 상태가 많아 마지막에 한다.
 3. **사용량 누계의 범위.** Claude는 이 PC의 CLI 기록(최근 30일), Codex는 app-server가 알려 주는 남은 한도다. 계정 전체 기간 사용량은 제공자 API가 없으면 보여 줄 수 없다.
 4. **코드 서명 없음.** 첫 설치 시 SmartScreen 경고가 뜬다(`docs/release.md` 코드 서명 절 참고).
 5. **T3 Code 참고 항목.** 모델 정규화, 사용량 증가분 계산, 에이전트 응답 재생 테스트는 참고만 했고 코드는 가져오지 않았다. 가져오면 MIT 저작권·허가 고지를 유지한다([소스, 커밋 37b316a](https://github.com/pingdotgg/t3code/tree/37b316ac314ebb991c498492b5f1eb036a0eed6c)).
-6. **정리 대상.** 저장소 루트의 `output/pdf/agent-workbench-prd.pdf`는 추적하지 않는 파일이다. 보관할지 정한다.
+6. **#21 정책의 실제 사용 확인.** 외부 제어의 에이전트 터미널 거절과 '붙여 넣기만' 첫 요청은 단위 시험과 스모크(9o·9f, 가짜 실행 기록·가짜 인계)로만 확인했다. 실제 설치본에서 Claude·Codex 터미널에 `hermit send`가 거절되는지, 한도 이어받기에서 붙여 넣기만 동작이 자연스러운지 본다.
 
 ## 작업 방법
 
@@ -94,4 +94,6 @@ UI/UX 개선안(`hermit_ui_redesign_analysis.md`, `implementation_plan.md`)을 1
 - 커밋은 기능 단위로 작게 나누고, 한국어 제목과 `Co-Authored-By` 꼬리말을 쓴다.
 - 같은 PC에서 Electron 스모크를 여러 개 동시에 돌리지 않는다(포커스·입력이 섞인다). 병렬 작업은 git worktree를 나누되 스모크는 순서대로 돌린다.
 - 이 PC의 Git Bash에서는 heredoc·`node -e` 안 문자열의 역슬래시 이스케이프가 풀리는 일이 잦다. 소스 수정은 편집 도구나 파일로 쓴 스크립트로 한다.
+- 이 PC 설치본 교체: `gh release download v<버전> --repo guseoh/hermit-releases`로 `Hermit-Setup-<버전>.exe`와 `latest.yml`을 받아 sha512(base64)가 같은지 확인한 뒤 `/S /currentuser`로 조용히 설치한다. 실행 중인 Hermit은 닫혀 열린 터미널이 끝나므로 사용자에게 먼저 알린다.
+- 원격 주소는 아직 옛 이름(`guseoh/powershell-workbench`)이고 GitHub가 `guseoh/hermit`으로 넘겨 준다. `main`은 브랜치이자 폴더 이름이라 git 명령에서는 `refs/heads/main`처럼 적는다.
 - 설치본을 재시작·교체하기 전에 Hermit에서 에이전트 턴이 진행 중인지 확인한다(현황판 또는 프로세스 CPU 사용).
