@@ -109,6 +109,7 @@
     <button type="button" id="show-history" class="text-toggle" aria-pressed="false" title="닫은 작업·고정·아카이브">기록</button>
     <button id="nav-new-terminal" class="icon-button" type="button" title="터미널 열기 (도구·위치·worktree)" aria-label="터미널 열기" data-icon="plus"></button>
   </header>
+  <div id="terminal-state-filter" role="toolbar" aria-label="터미널 상태 거르기" data-sidebar-content></div>
   <div id="task-list" data-sidebar-content>
     <div id="terminal-view">
       <div id="terminal-rows" role="list" aria-label="열린 터미널"></div>
@@ -208,7 +209,7 @@
       </div>
       <div id="line-attribution" role="status"></div>
       <details id="file-history"><summary>파일 커밋 이력</summary><div id="file-commits"></div></details>
-      <footer><button id="add-review-note" disabled title="선택한 줄에 리뷰 노트를 답니다">노트 추가</button><button id="attach-diff" disabled title="선택한 줄을 경로:줄 참조와 함께 활성 터미널에 붙여 넣습니다">터미널에 붙여넣기</button></footer>
+      <footer><button id="add-review-note" disabled title="선택한 줄에 리뷰 노트를 답니다">노트 추가</button><button id="attach-diff" disabled title="선택한 줄을 경로:줄 참조와 함께 활성 터미널에 붙여 넣습니다" data-paste-target>터미널에 붙여넣기<span class="paste-target"></span></button></footer>
     </div>
   </section>
   <section id="planner-view" data-sidebar-content aria-label="작업별 플래너 메모">
@@ -241,13 +242,13 @@
   </section>
   <div id="results-filter" data-sidebar-content>
     <input id="results-search" type="search" placeholder="찾기…" aria-label="명령 및 출력 검색">
-    <select id="results-scope" aria-label="명령 결과 범위"><option value="session">현재 터미널</option><option value="all">전체</option><option value="pinned">고정</option></select>
+    <select id="results-scope" aria-label="명령 결과 범위"><option value="session">현재 터미널</option><option value="all">전체</option><option value="failed">실패</option><option value="pinned">고정</option></select>
   </div>
   <div id="commands" data-sidebar-content></div>
   <footer id="results-actions" data-sidebar-content hidden>
     <span class="results-selection-bar"><span id="selected-count"></span><button id="select-all" type="button" title="Ctrl+A">전체 선택</button><button id="clear-selected-results" type="button" class="ghost" hidden>선택 해제</button></span>
     <div class="actions"><button id="copy" disabled>복사</button><button id="save" class="icon-button" aria-label="TXT로 저장" title="TXT로 저장" disabled></button></div>
-    <button id="attach-terminal-results" type="button" disabled title="선택한 결과를 활성 터미널에 붙여 넣습니다">터미널에 붙여넣기</button>
+    <button id="attach-terminal-results" type="button" disabled title="선택한 결과를 활성 터미널에 붙여 넣습니다" data-paste-target>터미널에 붙여넣기<span class="paste-target"></span></button>
     <span id="results-feedback" role="status"></span>
   </footer>
 </aside>

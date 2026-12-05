@@ -23,6 +23,9 @@ module.exports = async ({ evaluate, waitFor, assert, fixtures }) => {
     await type('\u0003');
     await waitFor(() => evaluate(pane + '.atPrompt === true && !' + pane + '.commandRunning'), 'command interrupted');
     await waitFor(async () => (await sent()).busy === 0, 'busy cleared after command');
+    // 끊은 명령은 '확인하지 않은 실패'로 남을 수 있다(창에 포커스가 없으면 보지 않은 것으로 둔다). 그러면 아래 턴 상태보다
+    // 실패가 앞서 working이 0으로 나와 시험이 간헐적으로 실패했다. 사용자가 본 것으로 두고 턴 상태만 본다.
+    await evaluate(`(() => { const p = panes.get(${paneId}); if (p.lastResult) p.lastResult.seen = true; return true; })()`);
 
     // 작업이 붙지 않은 터미널의 에이전트 턴: working. 승인·입력 대기: waiting.
     await evaluate(`(() => { const p = panes.get(${paneId}); p.hookState = 'working'; window.scheduleTerminalList(); return true; })()`);

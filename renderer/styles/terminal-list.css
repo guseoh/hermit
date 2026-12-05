@@ -114,3 +114,20 @@
 .terminal-group[data-status=failed] .terminal-group-status, .terminal-group[data-status=interrupted] .terminal-group-status { color: var(--status-failed); }
 .terminal-group-action { flex: none; margin-left: auto; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 22px; height: 22px; padding: 0 8px; font-size: var(--text-2xs); }
 .terminal-group .terminal-row { padding-left: 8px; }
+
+/* 상태 거르기(재분석 V2 UI-L03): 전체·주의·실패·작업 중 + 다음 실패·대기로. 개수 0인 칩은 흐리게. */
+#terminal-state-filter { display: flex; align-items: center; gap: 1px; padding: 0 6px 4px; min-width: 0; flex-wrap: nowrap; overflow: hidden; }
+#terminal-state-filter .state-chip {
+  display: inline-flex; align-items: center; gap: 3px; min-height: 22px; height: 22px; min-width: 0; flex: 0 1 auto; padding: 0 6px; border: 1px solid transparent;
+  white-space: nowrap; overflow: hidden;
+  border-radius: 999px; box-shadow: none; background: transparent; color: var(--muted-foreground); font-size: var(--text-xs); font-weight: 500;
+}
+#terminal-state-filter .state-chip:hover:not(:disabled) { color: var(--foreground); background: var(--surface-hover); }
+#terminal-state-filter .state-chip[aria-pressed=true] { color: var(--foreground); border-color: var(--border-strong, var(--border)); background: var(--surface-subtle, transparent); }
+#terminal-state-filter .state-chip[data-empty=true]:not([aria-pressed=true]) { opacity: .55; }
+#terminal-state-filter .state-chip:focus-visible { outline: 1px solid var(--ring); outline-offset: 1px; }
+#terminal-state-filter .state-chip-count { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+#terminal-state-filter .state-chip[data-filter=failed]:not([data-empty=true]) .state-chip-count { color: var(--status-failed); }
+#terminal-state-filter .state-chip[data-filter=attention]:not([data-empty=true]) .state-chip-count { color: var(--agent-question-text); }
+#terminal-state-filter .state-next { flex: 0 0 auto; margin-left: auto; width: 22px; min-width: 22px; height: 22px; min-height: 22px; padding: 0; }
+#terminal-state-filter .state-next .workbench-icon { width: 13px; height: 13px; }

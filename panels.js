@@ -658,26 +658,94 @@ function presetTree(id, slots) {
   if (id === 'grid') return join(true, join(false, a, c), b);
   return join(true, a, join(false, b, c));
 }
+// 탭 하나를 다른 패널로 옮긴다(DOM만, PTY는 그대로).
+function moveTabToArea(tab, target) {
+  if (tab.workArea === target) return;
+  const from = tab.workArea;
+  from.tabs.delete(tab);
+  from.tabOrder = from.tabOrder.filter(item => item !== tab);
+  if (from.recent) from.recent = from.recent.filter(item => item !== tab);
+  if (from.current === tab) { from.current = null; from.actions.replaceChildren(); from.panel.terminalTab = null; }
+  attachWorkAreaTab(tab, target, false);
+}
+
+// 배치 되돌리기(재분석 V2 "배치 Undo"): 프리셋을 적용하기 전의 분할 모양·비율·패널별 탭 순서·앞 탭·포커스 패널을 기억한다.
+// 탭 객체를 그대로 기억하므로 되돌려도 터미널을 새로 열지 않는다. 그 사이 닫은 탭은 빼고, 새로 연 탭은 포커스 패널에 둔다.
+let lastLayoutSnapshot = null;
+function captureLayout() {
+  const walk = node => node?.classList?.contains('workspace-split')
+    ? { axis: node.dataset.axis, ratio: node.style.getPropertyValue('--panel-ratio'), resized: node.dataset.resized,
+      first: walk(node.firstElementChild), last: walk(node.lastElementChild) }
+    : node?.workArea ? { panel: node, tabs: orderedAreaTabs(node.workArea), current: node.workArea.current } : null;
+  const root = walk(panelTree.firstElementChild);
+  return root ? { root, focused: workAreaFor().panel, at: Date.now() } : null;
+}
+function restoreLayoutSnapshot(snapshot = lastLayoutSnapshot) {
+  if (!snapshot?.root) return false;
+  const open = new Set(allWorkAreaTabs());
+  const panels = [];
+  const collect = node => { if (!node) return; if (node.panel) panels.push(node); else { collect(node.first); collect(node.last); } };
+  collect(snapshot.root);
+  const placed = new Set();
+  for (const node of panels) {
+    const area = node.panel.workArea;
+    for (const tab of node.tabs) if (open.has(tab)) { moveTabToArea(tab, area); placed.add(tab); }
+  }
+  const home = (panels.find(node => node.panel === snapshot.focused) ?? panels[0]).panel.workArea;
+  for (const tab of open) if (!placed.has(tab)) moveTabToArea(tab, home);
+  for (const node of panels) {
+    const area = node.panel.workArea;
+    area.tabOrder = [...node.tabs.filter(tab => area.tabs.has(tab)), ...area.tabOrder.filter(tab => !node.tabs.includes(tab))];
+  }
+  const build = node => {
+    if (!node) return null;
+    if (node.panel) return node.panel.workArea.tabs.size ? node.panel : null;
+    const first = build(node.first);
+    const last = build(node.last);
+    if (!first || !last) return first ?? last;
+    const { split, divider } = createWorkspaceSplit(node.axis === 'horizontal');
+    split.append(first, divider, last);
+    if (node.resized) split.dataset.resized = node.resized;
+    if (node.ratio) setWorkspaceRatio(split, parseFloat(node.ratio));
+    return split;
+  };
+  const tree = build(snapshot.root);
+  if (!tree) return false;
+  for (const leaf of leaves()) delete leaf.dataset.maximized;
+  document.body.classList.remove('panel-maximized');
+  panelTree.replaceChildren(tree);
+  for (const node of panels) {
+    const area = node.panel.workArea;
+    if (!panelTree.contains(node.panel)) continue;
+    const want = area.tabs.has(node.current) ? node.current : orderedAreaTabs(area)[0];
+    if (want && area.current !== want) showWorkAreaTab(want, area);
+    else renderWorkArea(area);
+  }
+  const focusPanel = panelTree.contains(snapshot.focused) ? snapshot.focused : panelTree.querySelector('.workspace-panel');
+  if (focusPanel?.workArea?.current) activateWorkAreaTab(focusPanel.workArea.current); else focusWorkspacePanel(focusPanel);
+  if (snapshot === lastLayoutSnapshot) lastLayoutSnapshot = null;
+  window.hermitTerminalRenderer?.syncVisibility?.();
+  scheduleFit();
+  onWorkspaceLayoutChanged?.();
+  return true;
+}
+window.undoLayout = () => {
+  if (!lastLayoutSnapshot) { toast('되돌릴 배치가 없습니다.', { kind: 'info', timeout: 2500 }); return false; }
+  return restoreLayoutSnapshot(lastLayoutSnapshot);
+};
+
 function applyLayoutPreset(id) {
   const preset = layoutPresets[id];
   const tabs = allWorkAreaTabs();
   if (!preset || !tabs.length) return false;
+  const snapshot = captureLayout();
   const count = Math.min(preset.slots, tabs.length);
   const focusedTab = workAreaFor().current;
   const fronts = new Set(leaves().map(leaf => leaf.workArea?.current).filter(Boolean));
   // 칸: 있는 잎을 앞에서부터 다시 쓰고 모자라면 새로 만든다.
   const slots = leaves().slice(0, count);
   while (slots.length < count) { const leaf = document.createElement('section'); workArea(leaf); slots.push(leaf); }
-  tabs.forEach((tab, index) => {
-    const target = slots[Math.floor(index * count / tabs.length)].workArea;
-    if (tab.workArea === target) return;
-    const from = tab.workArea;
-    from.tabs.delete(tab);
-    from.tabOrder = from.tabOrder.filter(item => item !== tab);
-    if (from.recent) from.recent = from.recent.filter(item => item !== tab);
-    if (from.current === tab) { from.current = null; from.actions.replaceChildren(); from.panel.terminalTab = null; }
-    attachWorkAreaTab(tab, target, false);
-  });
+  tabs.forEach((tab, index) => moveTabToArea(tab, slots[Math.floor(index * count / tabs.length)].workArea));
   for (const leaf of leaves()) delete leaf.dataset.maximized;
   document.body.classList.remove('panel-maximized');
   panelTree.replaceChildren(presetTree(id, slots));
@@ -695,6 +763,9 @@ function applyLayoutPreset(id) {
   window.hermitTerminalRenderer?.syncVisibility?.();
   scheduleFit();
   onWorkspaceLayoutChanged?.();
+  lastLayoutSnapshot = snapshot;
+  toast('배치를 ' + preset.label + '(으)로 바꿨습니다.', { kind: 'info', timeout: 8000,
+    action: snapshot ? { label: '되돌리기', run: () => window.undoLayout() } : undefined });
   return true;
 }
 

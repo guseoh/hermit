@@ -58,7 +58,30 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const id = event.target?.closest?.('.terminal-pane')?.dataset.paneId;
     const pane = id && typeof panes !== 'undefined' ? panes.get(id) : null;
     if (pane) recentId = pane.id;
+    refreshTargetLabels();
   });
+  // 단추에 마우스를 올리면 대상 이름을 다시 맞춘다(그 사이 터미널을 닫았을 수 있다).
+  document.addEventListener('pointerover', event => { if (event.target?.closest?.('[data-paste-target]')) refreshTargetLabels(); });
+
+  // 보낼 대상 표시(UI-R07): 붙여넣기 단추에 지금 붙여 넣을 터미널 이름을 보인다. 누르기 전에 어디로 가는지 안다.
+  function targetName(pane) {
+    if (!pane) return '';
+    const kind = typeof launcherName === 'function' ? launcherName(pane.launcher, true) : '';
+    const name = pane.tab?.task?.name ?? pane.tab?.name ?? '터미널';
+    return kind && !name.includes(kind) ? name + ' · ' + kind : name;
+  }
+  function refreshTargetLabels() {
+    if (typeof panes === 'undefined') return;
+    const pane = activePane();
+    const name = targetName(pane);
+    for (const node of document.querySelectorAll('[data-paste-target]')) {
+      const slot = node.querySelector('.paste-target');
+      if (slot) slot.textContent = name ? ' → ' + name : '';
+      node.dataset.targetPane = pane?.id ?? '';
+      node.dataset.baseTitle ??= node.title;
+      node.title = node.dataset.baseTitle + '\n' + (name ? '붙여 넣을 곳: ' + name : '열린 터미널이 없어 클립보드에 복사합니다');
+    }
+  }
 
   function listTargets() {
     if (typeof panes === 'undefined') return [];
@@ -134,6 +157,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       return false;
     }
     lastSentId = target.id;
+    refreshTargetLabels();
     const marksBefore = submit ? marksNow(target, pasteMarker(value)) : 0;
     target.terminal.paste(value);
     if (submit) confirmSubmit(target, value, label, marksBefore).then(result => onSubmit?.(result), () => onSubmit?.('manual'));
@@ -238,5 +262,5 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     });
   }
 
-  window.ptyBridge = { activePane, listTargets, openTargetMenu, pasteToActiveTerminal, attach };
+  window.ptyBridge = { activePane, listTargets, openTargetMenu, pasteToActiveTerminal, attach, targetName, refreshTargetLabels };
 }

@@ -1871,3 +1871,15 @@ textarea.settings-hub-text { font-family: var(--mono); resize: vertical; }
 .agent-board-pipeline[data-status=awaiting_gate], .agent-board-pipeline[data-status=awaiting_choice] { color: var(--agent-question-text); }
 .agent-board-pipeline[data-status=failed], .agent-board-pipeline[data-status=interrupted] { color: var(--status-failed); }
 #app-settings .settings-hub-code { min-width: 0; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 6px; font: var(--text-2xs)/1.6 var(--mono); background: var(--background); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+
+/* 활성 강조 일치(재분석 V2 UI-L04·T02·T10): 분할돼 있으면 지금 패널에 목록 줄·탭과 같은 색의 테두리. */
+.workspace-split .workspace-panel[data-focused=true]::after {
+  content: ""; position: absolute; inset: 0; z-index: 6; pointer-events: none;
+  border: 1px solid color-mix(in srgb, var(--foreground) 45%, transparent);
+}
+/* 결과 줄 복사(UI-R01): 명령·출력·전체. 마우스를 올리거나 줄에 포커스가 있을 때 보인다. */
+.result-row { grid-template-columns: minmax(0, 1fr) auto auto; }
+.result-row > .result-copy { opacity: 0; }
+.result-row:hover > .result-copy, .result-row:focus-within > .result-copy, .result-row > .result-copy[aria-expanded=true] { opacity: 1; }
+/* 보낼 대상 표시(UI-R07): 붙여넣기 단추 안의 대상 이름. 길면 자른다. */
+[data-paste-target] .paste-target { display: inline-block; max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; font-weight: 400; opacity: .8; }
