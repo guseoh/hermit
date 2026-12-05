@@ -7,7 +7,7 @@ const maxEntries = 200;
 
 export const deliveryStates = ['sent', 'accepted', 'done', 'failed'];
 export const stateLabels = { sent: '전달됨', accepted: '확인됨', done: '실행됨', failed: '실행 실패' };
-export const kindLabels = { handoff: '인계', delegate: '위임', return: '결과 반환', verify: '검증 실패', feedback: 'PR 피드백', notes: '리뷰 노트' };
+export const kindLabels = { handoff: '인계', delegate: '위임', return: '결과 반환', verify: '검증 실패', feedback: 'PR 피드백', notes: '리뷰 노트', message: '메시지', reply: '답장' };
 
 export function createDelivery({ id, kind, label = '', fromTaskId = null, toTaskId = null, toPaneId = null, agent = '', at = Date.now() }) {
   return { id: id ?? (globalThis.crypto?.randomUUID?.() ?? String(at)), kind: kindLabels[kind] ? kind : 'handoff', label: String(label).slice(0, 120),

@@ -84,6 +84,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         tree: result.tree ?? evidence?.tree };
       freshness.set(task.id, { tree: task.verification.tree, at: Date.now() });
       persist();
+      // 리뷰 산출물(Phase 5): 검증 로그를 그때의 코드 상태와 함께 남긴다.
+      window.hermitArtifacts?.saveVerification(task, task.verification);
       const failed = result.result === '실패';
       toast(profile.name + ' · ' + result.result, { kind: result.result === '통과' ? 'info' : 'warn', timeout: failed ? 8000 : 4000,
         ...(failed ? { action: { label: '에이전트에 보내기', run: () => sendVerificationFailure(task) } } : {}) });
@@ -203,6 +205,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       entries.push(null, ['다른 에이전트에 위임…', () => window.hermitDelegate?.open(task)]);
       if (task.delegateOf) entries.push([task.delegateReturnedAt ? '결과를 원래 작업에 다시 전달' : '결과를 원래 작업에 전달', () => window.hermitDelegate?.returnResult(task).catch(report)]);
       if (window.hermitDeliveries?.forTask(task.id).length) entries.push(['전달 기록', () => showDeliveries(task)]);
+      // 에이전트 간 메시지(messages.mjs)와 리뷰 산출물(artifacts.mjs), Phase 5.
+      entries.push(['다른 작업에 메시지…', () => window.hermitMessages?.open(task)]);
+      const waiting = window.hermitMessages?.replyable(task.id) ?? [];
+      if (waiting.length) entries.push(['받은 메시지에 답장 (' + waiting.length + ')', () => window.hermitMessages?.reply(task).catch(report)]);
+      if (window.hermitMessages?.forTask(task.id).length) entries.push(['메시지 기록', () => window.hermitMessages?.show(task)]);
+      entries.push(['리뷰 산출물', () => window.hermitArtifacts?.open(task).catch(report)]);
     } else {
       entries.push(null, ['새 노트', () => newNote(workAreaFor())]);
     }

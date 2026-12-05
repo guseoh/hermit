@@ -1028,6 +1028,35 @@ function buildWorkspacePane() {
     row('외부 제어 허용', 'hermit send·hermit close로 터미널에 입력을 보내거나 닫습니다. 끄면 상태 읽기만 됩니다(기본).', externalControl),
     row('에이전트 터미널도 허용', '켜면 에이전트가 도는 터미널에도 입력·닫기를 받습니다. 앱 안의 에이전트도 연결 파일을 읽을 수 있어, 켜 두면 한 에이전트가 다른 에이전트의 승인 화면에 입력할 수 있습니다(기본 꺼짐).', externalAgents),
     el('p', 'settings-hub-empty', 'Zellij(0.44 이상, Windows 지원)를 쓰면 hermit zellij가 왼쪽에 상태 목록을 둔 배치를 만듭니다(실험).')));
+  // 프리셋 공유(Phase 5, F21): 파이프라인 프리셋·역할, 저장된 배치, 터미널 프로필을 JSON 파일로 내보내고 가져온다.
+  const shareBox = el('div', 'settings-hub-inline preset-share');
+  const shareChecks = [['pipelines', '파이프라인 프리셋·역할'], ['layouts', '터미널 배치'], ['profiles', '터미널 프로필(환경 변수 제외)']].map(([key, label]) => {
+    const box = el('input');
+    box.type = 'checkbox';
+    box.checked = true;
+    box.dataset.include = key;
+    const wrap = el('label', 'settings-hub-check');
+    wrap.append(box, document.createTextNode(' ' + label));
+    shareBox.append(wrap);
+    return box;
+  });
+  const shareExport = el('button', 'ghost', '내보내기…');
+  shareExport.type = 'button';
+  shareExport.onclick = () => {
+    const include = Object.fromEntries(shareChecks.map(box => [box.dataset.include, box.checked]));
+    if (!Object.values(include).some(Boolean)) { toast('내보낼 항목을 하나 이상 고르세요.', { kind: 'warn' }); return; }
+    window.hermitPresetShare?.exportBundle(include).catch(report);
+  };
+  const shareImport = el('button', 'ghost', '가져오기…');
+  shareImport.type = 'button';
+  shareImport.onclick = () => window.hermitPresetShare?.importBundle().then(result => { if (result?.applied) render(); }).catch(report);
+  const shareActions = el('span', 'settings-hub-inline');
+  shareActions.append(shareExport, shareImport);
+  // row()는 <label>이라 안에 체크박스·단추를 여럿 두면 글을 눌러도 첫 체크박스가 바뀐다. 여기서는 div로 둔다.
+  const plainRow = (...args) => { const line = row(...args); const div = el('div', line.className); div.append(...line.childNodes); return div; };
+  const shareCard = card('프리셋 공유',
+    plainRow('담을 항목', '다른 PC나 팀원과 나눌 묶음(JSON)입니다. 배치의 폴더 경로는 그대로 담깁니다.', shareBox),
+    plainRow('파일', '가져오면 같은 ID·같은 폴더의 항목은 가져온 것으로 바뀝니다. 가져오기 전에 개수와 실행 파일을 보여 줍니다.', shareActions));
   pane.append(card('닫은 작업',
     row('닫은 작업 자동 아카이브', '고정하지 않은 닫은 작업을 지정한 기간 뒤 아카이브로 옮깁니다.', autoArchiveSelect)),
     card('Markdown 노트', notesFolderRow),
@@ -1036,7 +1065,7 @@ function buildWorkspacePane() {
       row('사용자 지정 주소', '사용자 지정을 고르면 이 주소를 엽니다.', customUrl),
       row('복사하면 바로 열기', '끄면 알림의 단추로 엽니다.', chatOpen),
       row('채팅 주소 연결 묻기', '창으로 돌아왔을 때 클립보드에 채팅 대화 주소가 있으면 지금 작업에 연결할지 묻습니다.', chatDetect)),
-    card('저장된 터미널 배치', layouts), card('폴더별 도구', tools));
+    card('저장된 터미널 배치', layouts), shareCard, card('폴더별 도구', tools));
   function render() {
     const nf = window.hermitNotes?.getFolder() || '';
     notesFolderPath.textContent = nf || '미지정 (임시 폴더에 저장됩니다)';
@@ -1228,33 +1257,83 @@ function buildHandoffPrefsCard() {
   return { element: box, refresh };
 }
 
+// CLI 진단(Phase 5): 이번 실행에서 에이전트별로 실행을 몇 번 열었고 상태 알림(Hook)을 몇 번 받았는지 센다(앱 시작부터).
+const agentActivity = {};
+const seenRuns = new Set();
+const activityOf = id => agentActivity[id] ??= { runs: 0, hooks: 0, lastHookAt: 0 };
+document.addEventListener('hermit-agent-hook', event => {
+  const provider = String(event.detail?.event ?? '').split('-')[0];
+  if (!window.hermitAgents?.isAgent(provider)) return;
+  const entry = activityOf(provider);
+  entry.hooks++;
+  entry.lastHookAt = Date.now();
+});
+api.onRunUpdate?.(run => {
+  if (!run?.id || seenRuns.has(run.id) || !window.hermitAgents?.isAgent(run.agent)) return;
+  seenRuns.add(run.id);
+  activityOf(run.agent).runs++;
+});
+window.hermitAgentActivity = () => JSON.parse(JSON.stringify(agentActivity));
+
+// 진단에 넘길 실행 파일: 사용자 에이전트 프로필의 실행 파일과 터미널 열기에서 직접 고른 에이전트 실행 파일.
+function diagnoseProfiles() {
+  const list = (window.hermitProfiles?.list() ?? []).filter(profile => !profile.builtIn && window.hermitAgents?.isAgent(profile.launcher) && profile.executable)
+    .map(profile => ({ name: profile.name, launcher: profile.launcher, executable: profile.executable }));
+  for (const id of window.hermitAgents?.ids ?? []) {
+    const file = localStorage.getItem('agent-exe-' + id);
+    if (file) list.push({ name: '직접 고른 실행 파일', launcher: id, executable: file });
+  }
+  return list;
+}
+
 function buildAgentsExtra() {
-  const box = el('div', 'settings-hub-card');
+  const box = el('div', 'settings-hub-card agent-diagnose');
   const head = el('div', 'settings-hub-card-head');
-  head.append(el('strong', '', '에이전트 CLI 상태'));
+  head.append(el('strong', '', '에이전트 CLI 진단'));
   const refreshBtn = el('button', 'ghost', '다시 확인');
   refreshBtn.type = 'button';
   head.append(refreshBtn);
   const body = el('div', 'settings-hub-list');
   box.append(head, body);
+  const ago = at => { const minutes = Math.round((Date.now() - at) / 60000); return minutes < 1 ? '방금' : minutes < 60 ? minutes + '분 전' : Math.floor(minutes / 60) + '시간 전'; };
+  function agentRow(row) {
+    const line = el('details', 'settings-hub-row agent-diagnose-row');
+    line.dataset.agent = row.id;
+    line.dataset.verdict = row.verdict.state;
+    const summary = el('summary');
+    const badge = el('span', 'settings-hub-badge', row.verdict.label + (row.installed && row.version ? ' · ' + row.version : ''));
+    badge.dataset.state = row.verdict.state === 'ok' ? 'ok' : row.verdict.state === 'missing' ? 'muted' : 'warn';
+    summary.append(el('strong', '', row.name), badge);
+    const facts = el('dl', 'agent-diagnose-facts');
+    const fact = (label, value) => { facts.append(el('dt', '', label), el('dd', '', value)); };
+    if (row.verdict.detail) fact('판정', row.verdict.detail);
+    fact('실행 파일', row.installed ? `${row.file} (${row.source})` : '찾지 못함');
+    for (const profile of row.profiles) fact('프로필 · ' + profile.name, profile.ok ? `${profile.file} · ${profile.version}` : profile.file + ' · 실행 안 됨');
+    fact('로그인', (row.auth ? row.auth.detail + ' · ' : '') + '확인 방법: ' + row.methods.auth);
+    const hook = row.hook;
+    fact('상태 알림(Hook)', row.methods.hook + ` · 이번 실행 ${hook.runs}번 실행, 알림 ${hook.received}번` + (hook.lastAt ? ' (마지막 ' + ago(hook.lastAt) + ')' : ''));
+    fact('대화 재개', row.methods.resume);
+    line.append(summary, facts);
+    return line;
+  }
   async function refresh(force = false) {
     refreshBtn.disabled = true;
     body.replaceChildren(el('p', 'settings-hub-empty', '설치된 도구를 확인하는 중…'));
     try {
-      const status = await api.onboardingStatus(force).catch(() => null);
-      const rows = status ? [
-        ['Claude Code', status.claude.installed, status.claude.installed ? (status.claude.loggedIn === false ? '로그인 필요' : status.claude.version) : '설치되지 않음'],
-        ['Codex CLI', status.codex.installed, status.codex.installed ? status.codex.version : '설치되지 않음'],
-        ['Antigravity (agy)', Boolean(status.agy?.installed), status.agy?.installed ? (status.agy.version || '설치됨') : '설치되지 않음'],
-        ['GitHub CLI', status.github.installed && status.github.loggedIn, !status.github.installed ? '설치되지 않음' : status.github.loggedIn ? (status.github.user ?? '로그인됨') : '로그인 필요']
-      ] : [];
-      body.replaceChildren(...(rows.length ? rows.map(([name, ok, detail]) => {
+      const [report, status] = await Promise.all([
+        api.agentDiagnose({ refresh: force, profiles: diagnoseProfiles(), activity: window.hermitAgentActivity() }).catch(() => null),
+        api.onboardingStatus(force).catch(() => null)
+      ]);
+      const rows = (report?.rows ?? []).map(agentRow);
+      if (status?.github) {
         const line = el('div', 'settings-hub-row');
-        const badge = el('span', 'settings-hub-badge', detail);
-        badge.dataset.state = ok ? 'ok' : 'muted';
-        line.append(el('strong', '', name), badge);
-        return line;
-      }) : [el('p', 'settings-hub-empty', '도구 상태를 확인하지 못했습니다.')]));
+        const badge = el('span', 'settings-hub-badge', !status.github.installed ? '설치되지 않음' : status.github.loggedIn ? (status.github.user ?? '로그인됨') : '로그인 필요');
+        badge.dataset.state = status.github.installed && status.github.loggedIn ? 'ok' : 'muted';
+        line.append(el('strong', '', 'GitHub CLI'), badge);
+        rows.push(line);
+      }
+      body.replaceChildren(...(rows.length ? rows : [el('p', 'settings-hub-empty', '도구 상태를 확인하지 못했습니다.')]));
+      if (rows.length) body.append(el('p', 'settings-hub-empty', '줄을 누르면 실행 파일 위치·로그인 확인 방법·상태 알림 연결·대화 재개 방식을 봅니다. 일반 셸은 에이전트 없이 실행됩니다.'));
     } finally { refreshBtn.disabled = false; }
   }
   refreshBtn.onclick = () => refresh(true);

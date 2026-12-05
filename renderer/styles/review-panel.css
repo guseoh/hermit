@@ -93,3 +93,25 @@
 .delegate-form label { display: grid; gap: 4px; font-size: var(--text-xs); }
 .delegate-form textarea { resize: vertical; font: var(--text-xs) var(--mono); }
 .delegate-form button[type=submit] { justify-self: end; }
+/* 에이전트 간 메시지(messages.mjs) */
+.message-form form { display: grid; gap: 8px; }
+.message-form label { display: grid; gap: 4px; font-size: var(--text-xs); }
+.message-form label.message-expect { display: flex; align-items: center; gap: 6px; }
+.message-form textarea { resize: vertical; font: var(--text-xs) var(--mono); }
+.message-form button[type=submit] { justify-self: end; }
+.message-list { display: grid; gap: 10px; margin: 8px 0 0; padding-left: 20px; }
+.message-row { display: grid; gap: 4px; }
+.message-row[data-kind=reply] strong { color: var(--diff-added); }
+.message-text { margin: 0; max-height: 160px; overflow: auto; padding: 6px 8px; border-radius: var(--radius-md); background: var(--muted); font: var(--text-2xs)/1.5 var(--mono); white-space: pre-wrap; }
+/* 리뷰 산출물(artifacts.mjs): 코드 상태별 묶음, 로그·캡처 보기, 수정 전후 */
+.artifact-group { margin-top: 8px; border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 4px 8px; }
+.artifact-group > summary { cursor: pointer; font-size: var(--text-xs); padding: 4px 0; font-variant-numeric: tabular-nums; }
+.artifact-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; font-size: var(--text-xs); border-top: 1px solid var(--border); }
+.artifact-row [data-result="실패"] { color: var(--destructive); }
+.artifact-row [data-result="통과"] { color: var(--diff-added); }
+.artifact-slot:empty { display: none; }
+.artifact-log { max-height: 320px; overflow: auto; margin: 4px 0 8px; padding: 8px; border-radius: var(--radius-md); background: var(--muted); font: var(--text-2xs)/1.5 var(--mono); white-space: pre-wrap; }
+.artifact-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin: 4px 0 8px; }
+.artifact-pair figure { margin: 0; display: grid; gap: 4px; }
+.artifact-pair img { width: 100%; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.artifact-pair figcaption { font: var(--text-2xs) var(--mono); color: var(--muted-foreground); }

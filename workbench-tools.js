@@ -386,6 +386,9 @@ function openPreviewPanel(area = workAreaFor(), saved) {
     capture.disabled = true;
     try {
       const saved = await api.previewCapture({ x: rect.x, y: rect.y, width: rect.width, height: rect.height });
+      // 리뷰 산출물(Phase 5): 고른 작업이 있으면 그 작업의 캡처로도 남긴다(코드 상태와 함께, 수정 전후 비교용).
+      const task = typeof actionTask === 'function' ? actionTask() : null;
+      if (task) window.hermitArtifacts?.saveCapture(task, saved.path, address);
       await window.ptyBridge.pasteToActiveTerminal(window.hermitTextUtils.quotePath(saved.path) + ' ', { label: '미리보기 스크린샷' });
     } catch (error) { report(error); }
     finally { capture.disabled = !address; }
