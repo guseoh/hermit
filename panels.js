@@ -645,18 +645,29 @@ function showWorkspacePanelMenu(panel, trigger) {
 // 탭의 DOM(host)만 옮기므로 터미널·PTY는 그대로다(새로 열지 않는다). 탭이 칸보다 적으면 칸을 줄인다.
 const layoutPresets = {
   columns: { label: '2열', slots: 2 },
+  rows: { label: '2행', slots: 2 },
+  three: { label: '3열', slots: 3 },
   grid: { label: '2×2', slots: 4 },
-  'main-side': { label: '왼쪽 큰 1 + 오른쪽 2', slots: 3 }
+  grid6: { label: '3×2', slots: 6 },
+  'main-side': { label: '왼쪽 큰 1 + 오른쪽 2', slots: 3 },
+  'main-side3': { label: '왼쪽 큰 1 + 오른쪽 3', slots: 4 }
 };
 function allWorkAreaTabs() { return leaves().flatMap(leaf => leaf.workArea ? orderedAreaTabs(leaf.workArea) : []); }
+// 칸이 프리셋보다 적으면(탭이 모자람) 같은 모양을 줄여서 쓴다. 비율은 balanceWorkspaceSplits가 고르게 맞춘다.
+// grid·grid6: 위 줄을 먼저 채우고 아래 줄은 그 열 아래에 둔다(2×2에 탭 3개면 왼쪽 열만 위아래).
 function presetTree(id, slots) {
   const join = (horizontal, a, b) => { const { split, divider } = createWorkspaceSplit(horizontal); split.append(a, divider, b); return split; };
-  const [a, b, c, d] = slots;
-  if (slots.length === 1) return a;
-  if (slots.length === 2) return join(true, a, b);
-  if (id === 'grid' && slots.length === 4) return join(true, join(false, a, c), join(false, b, d));
-  if (id === 'grid') return join(true, join(false, a, c), b);
-  return join(true, a, join(false, b, c));
+  const line = (horizontal, items) => items.length === 1 ? items[0] : join(horizontal, items[0], line(horizontal, items.slice(1)));
+  if (slots.length === 1) return slots[0];
+  if (id === 'rows') return line(false, slots);
+  if (slots.length === 2 || id === 'columns' || id === 'three') return line(true, slots);
+  if (id === 'grid' || id === 'grid6') {
+    const width = Math.ceil(slots.length / 2);
+    const top = slots.slice(0, width);
+    const bottom = slots.slice(width);
+    return line(true, top.map((cell, index) => bottom[index] ? join(false, cell, bottom[index]) : cell));
+  }
+  return join(true, slots[0], line(false, slots.slice(1)));
 }
 // 탭 하나를 다른 패널로 옮긴다(DOM만, PTY는 그대로).
 function moveTabToArea(tab, target) {

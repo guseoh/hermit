@@ -1611,6 +1611,16 @@ dialog .task-worktree input { width: auto; margin: 0; padding: 0; }
   background: var(--muted); color: var(--muted-foreground);
 }
 .settings-hub-badge[data-state=ok] { background: color-mix(in srgb, var(--success) 14%, transparent); color: var(--success); }
+.settings-hub-badge[data-state=warn] { background: color-mix(in srgb, var(--warning) 16%, transparent); color: var(--warning-foreground); }
+/* CLI 진단(Phase 5): 줄을 펼치면 실행 파일·로그인·Hook·재개 */
+.agent-diagnose-row { display: block; }
+.agent-diagnose-row > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; list-style: none; }
+.agent-diagnose-row > summary::-webkit-details-marker { display: none; }
+.agent-diagnose-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 12px; margin: 8px 0 2px; font-size: var(--text-2xs); }
+.agent-diagnose-facts dt { color: var(--muted-foreground); }
+.agent-diagnose-facts dd { margin: 0; overflow-wrap: anywhere; }
+.preset-share { flex-wrap: wrap; gap: 4px 12px; }
+.settings-hub-check { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-xs); }
 .settings-hub-badge[data-state=error] { background: color-mix(in srgb, var(--destructive) 14%, transparent); color: var(--destructive); }
 .settings-hub-empty { margin: 0; padding: 14px 16px; color: var(--muted-foreground); font-size: var(--text-xs); line-height: 1.5; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-xl); }
 .settings-hub-split { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 12px; min-height: 320px; }
