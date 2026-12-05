@@ -81,3 +81,15 @@
 .review-task-stages { display: flex; flex-wrap: wrap; gap: 2px 8px; margin: 0; padding-left: 18px; font-size: var(--text-2xs); color: var(--muted-foreground); }
 .review-stage[data-state=ok] { color: var(--diff-added); }
 .review-stage[data-state=warn] { color: var(--warning-foreground); }
+/* 전달 확인(deliveries.mjs)·위임(delegate.mjs) */
+#results-panel .review-task-delivery[data-state=done] { color: var(--diff-added); }
+#results-panel .review-task-delivery[data-state=failed] { color: var(--destructive); }
+.delivery-list { display: grid; gap: 6px; margin: 8px 0 0; padding-left: 20px; }
+.delivery-row { display: grid; gap: 2px; }
+.delivery-row small { color: var(--muted-foreground); font: var(--text-2xs) var(--mono); }
+.delivery-row[data-state=done] strong { color: var(--diff-added); }
+.delivery-row[data-state=failed] strong { color: var(--destructive); }
+.delegate-form form { display: grid; gap: 8px; }
+.delegate-form label { display: grid; gap: 4px; font-size: var(--text-xs); }
+.delegate-form textarea { resize: vertical; font: var(--text-xs) var(--mono); }
+.delegate-form button[type=submit] { justify-self: end; }

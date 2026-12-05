@@ -24,6 +24,8 @@ let statusServer = null;
 let statusView = null;
 let statusControl = false;
 let statusControlAgents = false;
+// 터미널별 외부 제어 규칙(렌더러의 터미널 메뉴): 터미널 ID → 'allow' | 'deny'.
+let statusPaneRules = new Map();
 // 실행 기록(main/runs.cjs). 훅·터미널 마커의 이벤트를 여기서 정상화하고, 렌더러에는 run-update로 결과만 보낸다.
 let runs = null;
 // 훅이 알린 상태 → 실행 이벤트 종류
@@ -407,6 +409,7 @@ app.whenReady().then(() => {
         // 에이전트를 띄운 터미널이거나, 셸에서 에이전트가 도는 중인 터미널(훅·마커로 실행 기록이 열려 있음).
         isAgentPane: id => sessions.get(id)?.hermitAgent === true || !!runs?.activeForPane(id),
         agentsAllowed: () => statusControlAgents,
+        paneRule: id => statusPaneRules.get(id) ?? null,
         input: (id, text) => sessions.get(id)?.write(text),
         // 닫기는 렌더러가 탭과 함께 정리하게 한다(확인 없이).
         close: id => window?.webContents.send('external-close', id)
@@ -716,7 +719,9 @@ app.whenReady().then(() => {
     const options = value && typeof value === 'object' ? value : { enabled: value };
     statusControl = options.enabled === true;
     statusControlAgents = options.agents === true;
-    return { enabled: statusControl, agents: statusControlAgents };
+    const rules = options.panes && typeof options.panes === 'object' ? Object.entries(options.panes) : [];
+    statusPaneRules = new Map(rules.filter(([id, rule]) => typeof id === 'string' && id.length <= 120 && ['allow', 'deny'].includes(rule)).slice(0, 500));
+    return { enabled: statusControl, agents: statusControlAgents, panes: statusPaneRules.size };
   });
   handle('status-info', () => ({ file: statusServer?.file ?? null, script: script('hermit.ps1'), profile: script('hermit-profile.ps1') }));
   // 파이프라인 실행 저장(main/pipelines.cjs): 앱을 다시 켜도 단계·게이트를 복원한다.

@@ -1,0 +1,94 @@
+// Phase 4 전달 확인(OR-03·F12): 에이전트에게 보낸 것(인계·위임·결과 반환·검증 실패·PR 피드백)이
+// 전달됨(붙여 넣음) → 확인됨(대상 에이전트가 그 뒤 턴을 시작) → 실행됨(그 턴이 끝남)까지 갔는지 기록한다.
+// 붙여 넣기만 하는 인계는 사용자가 Enter를 쳐야 확인됨이 된다. 화면 글을 읽어 추측하지 않고 실행 기록(run-update)만 쓴다.
+// 저장: hermit-deliveries-v1(최근 200건). 대상은 작업 ID(재시작 뒤에도 같다)와 터미널 ID(그 실행 동안만).
+const storageKey = 'hermit-deliveries-v1';
+const maxEntries = 200;
+
+export const deliveryStates = ['sent', 'accepted', 'done', 'failed'];
+export const stateLabels = { sent: '전달됨', accepted: '확인됨', done: '실행됨', failed: '실행 실패' };
+export const kindLabels = { handoff: '인계', delegate: '위임', return: '결과 반환', verify: '검증 실패', feedback: 'PR 피드백', notes: '리뷰 노트' };
+
+export function createDelivery({ id, kind, label = '', fromTaskId = null, toTaskId = null, toPaneId = null, agent = '', at = Date.now() }) {
+  return { id: id ?? (globalThis.crypto?.randomUUID?.() ?? String(at)), kind: kindLabels[kind] ? kind : 'handoff', label: String(label).slice(0, 120),
+    fromTaskId, toTaskId, toPaneId, agent: String(agent ?? '').slice(0, 20), state: 'sent', at, acceptedAt: 0, doneAt: 0 };
+}
+
+// 실행 기록 하나를 이 전달에 비춰 본다. 전달 뒤에 시작한 턴만 센다(그 전의 턴은 이 글을 받은 것이 아니다).
+// run: { status, turnStartedAt, paneId }, taskId: 그 터미널의 작업. 바뀌면 새 객체, 아니면 같은 객체.
+export function advance(delivery, run, taskId, now = Date.now()) {
+  if (!delivery || delivery.state === 'done' || delivery.state === 'failed') return delivery;
+  const matches = (delivery.toPaneId && run.paneId === delivery.toPaneId) || (delivery.toTaskId && taskId === delivery.toTaskId);
+  if (!matches) return delivery;
+  if (run.status === 'working' || run.status === 'waiting') {
+    if (delivery.state === 'accepted') return delivery;
+    // 턴 시작 시각(main/runs.cjs)이 전달 뒤여야 한다. 1초 여유는 붙여 넣기와 기록 사이의 순서 차이.
+    const turnStart = Number.isFinite(run.turnStartedAt) ? run.turnStartedAt : null;
+    if (turnStart === null || turnStart < delivery.at - 1000) return delivery;
+    return { ...delivery, state: 'accepted', acceptedAt: turnStart };
+  }
+  // 끝남은 확인됨(전달 뒤 시작한 턴을 본 것)에서만 센다. 끝난 실행에는 시작 시각이 남지 않는다.
+  if ((run.status === 'done' || run.status === 'failed') && delivery.state === 'accepted') {
+    return { ...delivery, state: run.status === 'done' ? 'done' : 'failed', doneAt: now };
+  }
+  return delivery;
+}
+
+export function describe(delivery, now = Date.now()) {
+  const ago = at => {
+    const minutes = Math.max(0, Math.round((now - at) / 60000));
+    return minutes < 1 ? '방금' : minutes < 60 ? minutes + '분 전' : minutes < 1440 ? Math.floor(minutes / 60) + '시간 전' : Math.floor(minutes / 1440) + '일 전';
+  };
+  const when = delivery.doneAt || delivery.acceptedAt || delivery.at;
+  return [kindLabels[delivery.kind], delivery.label, stateLabels[delivery.state], ago(when)].filter(Boolean).join(' · ');
+}
+
+// 작업과 관련된 전달(받은 것·보낸 것), 최근 것이 앞.
+export function forTask(list, taskId) {
+  return list.filter(item => item.toTaskId === taskId || item.fromTaskId === taskId).sort((a, b) => b.at - a.at);
+}
+
+export function trim(list, limit = maxEntries) {
+  return list.length > limit ? list.slice(list.length - limit) : list;
+}
+
+if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem(storageKey)) ?? []; } catch { list = []; }
+  if (!Array.isArray(list)) list = [];
+  // 터미널 ID는 그 실행 동안만 뜻이 있다. 재시작 뒤에는 작업 ID로만 맞춘다.
+  list = list.map(item => ({ ...item, toPaneId: null }));
+  const save = () => { try { localStorage.setItem(storageKey, JSON.stringify(list)); } catch { /* 저장 공간 부족: 기록만 잃는다 */ } };
+  const changed = () => {
+    save();
+    document.dispatchEvent(new CustomEvent('hermit-deliveries-change'));
+    window.hermitReviewHeader?.schedule?.();
+  };
+
+  api.onRunUpdate?.(run => {
+    if (!run?.paneId) return;
+    const pane = typeof panes !== 'undefined' ? panes.get(run.paneId) : null;
+    const taskId = pane?.tab?.task?.id ?? null;
+    let dirty = false;
+    list = list.map(item => {
+      const next = advance(item, run, taskId);
+      if (next !== item) dirty = true;
+      return next;
+    });
+    if (dirty) changed();
+  });
+
+  window.hermitDeliveries = {
+    // pane: 붙여 넣은 터미널(있으면), task: 받는 작업, from: 보낸 작업.
+    record({ kind, label, pane, task, from, agent } = {}) {
+      const entry = createDelivery({ kind, label, toTaskId: task?.id ?? pane?.tab?.task?.id ?? null, toPaneId: pane?.id ?? null,
+        fromTaskId: from?.id ?? null, agent: agent ?? task?.provider ?? pane?.launcher ?? '' });
+      list = trim([...list, entry]);
+      changed();
+      return entry;
+    },
+    list: () => list.slice(),
+    forTask: taskId => forTask(list, taskId),
+    describe
+  };
+}

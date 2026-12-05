@@ -116,7 +116,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const tab = await openTaskSession(task);
     const pane = tab?.activePane;
     if (!pane) { toast('작업 에이전트 터미널을 열지 못했습니다.', { kind: 'warn' }); return; }
-    await window.ptyBridge.pasteToActiveTerminal(verificationFailureMessage(task.verification), { pane, label: '검증 실패 · ' + (task.verification.profile ?? '') });
+    const delivered = await window.ptyBridge.pasteToActiveTerminal(verificationFailureMessage(task.verification), { pane, label: '검증 실패 · ' + (task.verification.profile ?? '') });
+    if (delivered) window.hermitDeliveries?.record({ kind: 'verify', label: task.verification.profile ?? '', pane, task });
   }
 
   // worktree 준비 상태(Phase 3): 브랜치·Worktree·정션·환경 단계. 작업마다 30초 동안 기억한다.
@@ -145,6 +146,22 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (profiles.length === 1) { runVerification(task, profiles[0]); return; }
     const rect = anchor.getBoundingClientRect();
     showContextMenu(profiles.map(profile => [profile.name, () => runVerification(task, profile)]), rect.left, rect.bottom + 2, '검증 프로필');
+  }
+
+  // 전달 기록: 이 작업이 받거나 보낸 전달과 단계(전달됨·확인됨·실행됨) 시각.
+  function showDeliveries(task) {
+    const content = toolDialog('전달 기록 · ' + task.name);
+    const list = el('ol', 'delivery-list');
+    const time = at => at ? new Date(at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—';
+    for (const item of window.hermitDeliveries.forTask(task.id)) {
+      const other = window.findTaskById(item.fromTaskId === task.id ? item.toTaskId : item.fromTaskId);
+      const row = el('li', 'delivery-row');
+      row.dataset.state = item.state;
+      row.append(el('strong', '', (item.fromTaskId === task.id ? '보냄 → ' : '받음 ← ') + (other?.name ?? '이 작업') + ' · ' + window.hermitDeliveries.describe(item)),
+        el('small', '', '전달됨 ' + time(item.at) + ' · 확인됨 ' + time(item.acceptedAt) + ' · 실행됨 ' + time(item.doneAt)));
+      list.append(row);
+    }
+    content.append(el('p', 'tool-muted', '확인됨 = 받은 에이전트가 전달 뒤 턴을 시작함, 실행됨 = 그 턴이 끝남. 붙여 넣기만 한 경우 Enter를 쳐야 확인됨이 됩니다.'), list);
   }
 
   function goPullRequest(task) {
@@ -182,6 +199,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         [task.chatLinks?.length ? '채팅 열기' : '채팅 열기·보내기', () => window.hermitChat?.openTaskChat(task)]);
       const pr = runtime(task).pullRequest;
       if (pr) entries.push(['PR #' + pr.number + ' 열기', () => goPullRequest(task)]);
+      // 동적 위임(delegate.mjs): 맡기기, 위임받은 작업이면 결과 돌려주기. 전달 기록(deliveries.mjs).
+      entries.push(null, ['다른 에이전트에 위임…', () => window.hermitDelegate?.open(task)]);
+      if (task.delegateOf) entries.push([task.delegateReturnedAt ? '결과를 원래 작업에 다시 전달' : '결과를 원래 작업에 전달', () => window.hermitDelegate?.returnResult(task).catch(report)]);
+      if (window.hermitDeliveries?.forTask(task.id).length) entries.push(['전달 기록', () => showDeliveries(task)]);
     } else {
       entries.push(null, ['새 노트', () => newNote(workAreaFor())]);
     }
@@ -228,7 +249,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     // 같은 worktree에서 여러 작업이 돌면 변경을 특정 에이전트 것으로 돌리지 않는다.
     const sharing = task ? tasks.filter(other => other !== task && !closedTasks.has(other.id) && sameFolder(other.cwd, task.cwd)).length : 0;
     if (sharing) facts.append(el('span', 'review-task-shared', '이 worktree의 변경 · 작업 ' + (sharing + 1) + '개'));
-    if (facts.childElementCount) parts.push(facts);
+    // 전달 확인(deliveries.mjs): 이 작업이 받거나 보낸 가장 최근 전달.
+    const latest = task ? window.hermitDeliveries?.forTask(task.id)[0] : null;
+    if (latest) {
+      const line = el('span', 'review-task-delivery', (latest.fromTaskId === task.id ? '보냄 · ' : '받음 · ') + window.hermitDeliveries.describe(latest));
+      line.dataset.state = latest.state;
+      line.title = '전달됨 → 확인됨(그 뒤 턴 시작) → 실행됨(턴 끝)';
+      facts.append(line);
+    }
+    if (facts.childElementCount && !parts.includes(facts)) parts.push(facts);
     const ready = worktreeStages(task);
     if (ready?.isWorktree) {
       const row = el('p', 'review-task-stages');

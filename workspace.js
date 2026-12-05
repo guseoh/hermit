@@ -742,8 +742,16 @@ function pushStatusSnapshot(items) {
         pipeline: found ? (found.stepIndex + 1) + '/' + found.run.steps.length : null
       };
     });
-    const pipelines = (orchestrator?.getRuns() ?? []).filter(run => !['completed', 'aborted'].includes(run.status)).slice(0, 20)
-      .map(run => ({ id: run.id, goal: run.goal.split(/\r?\n/, 1)[0].slice(0, 80), status: run.status, text: orchestrator.statusText(run), cwd: run.cwd }));
+    // 진행 중인 것 전부(최대 20)와 최근에 끝난 것 5개. 단계·최근 사건은 `hermit pipeline <ID>`(읽기 전용)만 보인다.
+    const runs = orchestrator?.getRuns() ?? [];
+    const finished = run => ['completed', 'aborted', 'failed'].includes(run.status);
+    const pipelines = [...runs.filter(run => !finished(run)).slice(0, 20), ...runs.filter(finished).slice(0, 5)]
+      .map(run => ({ id: run.id, goal: run.goal.split(/\r?\n/, 1)[0].slice(0, 80), status: run.status, text: orchestrator.statusText(run), cwd: run.cwd,
+        updatedAt: run.updatedAt,
+        steps: run.steps.map((step, index) => ({ index: index + 1, title: step.title, kind: step.kind, status: step.status,
+          who: step.kind === 'verify' ? (step.profileName || '테스트') : step.kind === 'parallel' ? (step.providers ?? []).join('·') : step.provider,
+          attempts: step.attempts ?? 0, error: (step.error ?? '').split(/\r?\n/, 1)[0].slice(0, 200) })),
+        events: (orchestrator.timeline?.(run) ?? []).slice(-15).map(row => ({ at: row.at, text: row.text })) }));
     api.statusSnapshot?.({ at: Date.now(), terminals, pipelines });
   }, 500);
 }
@@ -755,16 +763,24 @@ api.onExternalClose?.(id => { const pane = panes.get(id); if (pane) closePane(pa
 // 앱 안의 에이전트도 같은 사용자로 돌아 토큰 파일을 읽을 수 있으므로, 다른 에이전트의 승인 화면에 입력하지 못하게 한다.
 const statusControlKey = 'hermit-status-control-v1';
 const statusControlAgentsKey = 'hermit-status-control-agents-v1';
+// 터미널별 규칙(Phase 4): 터미널 메뉴에서 이 터미널만 허용·차단. 터미널 ID는 그 실행 동안만이라 저장하지 않는다.
+const statusPaneRules = new Map();
 const syncStatusControl = () => api.statusControl?.({
   enabled: localStorage.getItem(statusControlKey) === 'on',
-  agents: localStorage.getItem(statusControlAgentsKey) === 'on'
+  agents: localStorage.getItem(statusControlAgentsKey) === 'on',
+  panes: Object.fromEntries([...statusPaneRules].filter(([id]) => panes.has(id)))
 });
 syncStatusControl()?.catch(() => {});
 window.hermitStatusControl = {
   get: () => localStorage.getItem(statusControlKey) === 'on',
   set: enabled => { localStorage.setItem(statusControlKey, enabled ? 'on' : 'off'); return syncStatusControl(); },
   getAgents: () => localStorage.getItem(statusControlAgentsKey) === 'on',
-  setAgents: enabled => { localStorage.setItem(statusControlAgentsKey, enabled ? 'on' : 'off'); return syncStatusControl(); }
+  setAgents: enabled => { localStorage.setItem(statusControlAgentsKey, enabled ? 'on' : 'off'); return syncStatusControl(); },
+  paneRule: id => statusPaneRules.get(id) ?? null,
+  setPaneRule: (id, rule) => {
+    if (rule === 'allow' || rule === 'deny') statusPaneRules.set(id, rule); else statusPaneRules.delete(id);
+    return syncStatusControl();
+  }
 };
 // 인계 첫 요청: 'paste'(붙여 넣기만, 기본 — 사용자가 확인하고 Enter) 또는 'submit'(준비되면 보내기).
 // 파이프라인 단계는 사용자가 시작한 자동화라 설정과 무관하게 보낸다(들어간 것을 확인할 때만, pty-bridge).
@@ -1243,6 +1259,7 @@ async function sendPullRequestFeedback(task) {
     const tab = await openTaskSession(task);
     const delivered = tab?.activePane && await window.ptyBridge.pasteToActiveTerminal(message, { pane: tab.activePane, label: 'PR #' + pending.feedback.number + ' 피드백' });
     if (!delivered) return;
+    window.hermitDeliveries?.record({ kind: 'feedback', label: 'PR #' + pending.feedback.number, pane: tab.activePane, task });
     if (state.prFeedback === pending) state.prFeedback = null;
     const { head, number, repository } = pending.feedback;
     const { failedChecks, reviews, comments, reviewComments } = pending.items;
@@ -1316,171 +1333,7 @@ byId('add-workspace').onclick = async () => {
   } catch (error) { report(error); }
 };
 byId('project-search').oninput = () => { tasksSidebar(); renderSidebar(); };
-// ── 결과 비교: 같은 요청을 받은 여러 에이전트 작업의 변경을 나란히 본다 ──────────
-const comparing = new Set();
-async function openCompare(task) {
-  const group = tasks.filter(item => item.compareGroup && item.compareGroup === task.compareGroup);
-  if (group.length < 2) { status('비교할 작업이 하나만 남았습니다.'); return; }
-  const dialog = byId('compare-dialog');
-  byId('compare-prompt').textContent = task.comparePrompt ? '요청: ' + task.comparePrompt : '요청을 보낸 뒤 결과를 비교할 수 있습니다.';
-  const columns = byId('compare-columns');
-  const controls = byId('compare-tests');
-  const profiles = loadToolSettings(runProfilesKey)[terminalFolderKey(task.worktree.root)] ?? [];
-  const picker = toolElement('select');
-  picker.setAttribute('aria-label', '공통 검증 프로필');
-  for (const profile of profiles) picker.append(new Option(profile.name, profile.id));
-  const busy = comparing.has(task.compareGroup);
-  const run = button(busy ? '검증 중…' : '모든 작업에서 실행', async () => {
-    const profile = profiles.find(entry => entry.id === picker.value);
-    if (!profile || comparing.has(task.compareGroup)) return;
-    comparing.add(task.compareGroup);
-    run.disabled = true;
-    run.textContent = '검증 중…';
-    try {
-      await Promise.all(group.map(async item => {
-        const evidence = await api.workEvidence(item.cwd).catch(() => null);
-        let result;
-        try { result = await api.verifyProfile(item.cwd, profile.command); }
-        catch (error) { result = { result: '판정 불가', output: ipcMessage(error) }; }
-        // 검증 근거(review-header.mjs와 같은 모양): 실행 ID·worktree·HEAD·작업 트리.
-        item.verification = { ...result, profile: profile.name, command: profile.command, at: Date.now(),
-          runId: crypto.randomUUID().slice(0, 8), worktree: item.cwd, head: evidence?.head ?? null, branch: evidence?.branch ?? '', tree: result.tree ?? evidence?.tree };
-      }));
-      persist();
-    } finally {
-      comparing.delete(task.compareGroup);
-      if (dialog.open && dialog.dataset.group === task.compareGroup) openCompare(task).catch(report);
-    }
-  });
-  run.disabled = busy || !profiles.length;
-  dialog.dataset.group = task.compareGroup;
-  const mergeTarget = toolElement('select');
-  mergeTarget.setAttribute('aria-label', '선별 병합 대상 폴더');
-  mergeTarget.append(new Option('원본 저장소 (' + (task.worktree?.root?.split(/[\\/]/).at(-1) || 'root') + ')', task.worktree.root));
-  for (const item of group) mergeTarget.append(new Option(agentName(item) + ' worktree', item.cwd));
-  const mergeSelected = button('선택한 파일 합치기', async () => {
-    const picked = [...columns.querySelectorAll('input[data-compare-pick]:checked')]
-      .map(input => ({ sourceCwd: input.dataset.sourceCwd, file: input.dataset.file }));
-    if (!picked.length) { status('합칠 파일을 먼저 선택하세요.'); return; }
-    const targetCwd = mergeTarget.value;
-    const ok = await confirmAction({
-      title: '선택한 파일 합치기',
-      details: [['대상 폴더', targetCwd], ['선택 파일', picked.length + '개']],
-      note: '선택한 파일들을 대상 폴더로 복사(또는 삭제 반영)합니다.',
-      confirmLabel: '합치기'
-    });
-    if (!ok) return;
-    try {
-      const merged = await api.compareMergeFiles(targetCwd, picked);
-      toast(`선별 병합 완료: 복사 ${merged.copied.length}개` + (merged.deleted.length ? ` · 삭제 ${merged.deleted.length}개` : ''), { kind: 'info' });
-      // 병렬 단계의 고르기를 기다리는 파이프라인이 이 기록을 반영 근거로 쓴다(orchestrator.mjs).
-      document.dispatchEvent(new CustomEvent('hermit-compare-merged', { detail: { targetCwd, copied: merged.copied, deleted: merged.deleted, at: Date.now() } }));
-      refreshGit();
-    } catch (error) { report(error); }
-  });
-  mergeSelected.id = 'compare-merge-selected';
-  controls.replaceChildren(picker, run, button('검증 상태 새로고침', () => openCompare(task)), mergeTarget, mergeSelected);
-  if (!profiles.length) controls.append(button('공통 실행 프로필 설정', () => { dialog.close(); showRunProfiles(task.worktree.root); }));
-  // 같은 조건 비교인지: 후보마다 시작(기준) 커밋이 같아야 diff·검증을 나란히 볼 수 있다.
-  const bases = new Set(group.map(item => item.worktree?.head).filter(Boolean));
-  const baseNote = byId('compare-base-note') ?? toolElement('p', '', 'compare-base-note');
-  baseNote.id = 'compare-base-note';
-  baseNote.dataset.warn = String(bases.size > 1);
-  baseNote.textContent = bases.size > 1 ? '후보의 기준 커밋이 서로 다릅니다(' + [...bases].map(value => value.slice(0, 8)).join(', ') + ') — 같은 조건의 비교가 아닙니다.'
-    : bases.size ? '모든 후보의 기준 커밋 ' + [...bases][0].slice(0, 8) : '기준 커밋 기록 없음';
-  controls.after(baseNote);
-  const shownFiles = 40;
-  columns.replaceChildren(...group.map(item => {
-    const column = document.createElement('section');
-    column.className = 'compare-column';
-    const head = document.createElement('header');
-    const title = document.createElement('strong');
-    title.textContent = agentName(item);
-    const state = document.createElement('small');
-    state.textContent = taskStatus(runtime(item)) || '대기';
-    const baseLabel = document.createElement('small');
-    baseLabel.className = 'compare-base';
-    baseLabel.textContent = item.worktree?.head ? '기준 ' + item.worktree.head.slice(0, 8) : '기준 없음';
-    baseLabel.title = [item.worktree?.branch, item.cwd].filter(Boolean).join('\n');
-    if (bases.size > 1) baseLabel.dataset.warn = 'true';
-    head.append(title, state, baseLabel);
-    const files = document.createElement('div');
-    files.className = 'compare-files';
-    files.textContent = '변경을 확인하는 중…';
-    const actions = document.createElement('div');
-    actions.className = 'compare-actions';
-    const open = button('이 작업 열기', () => { dialog.close(); chooseTask(item); });
-    const keep = button('이 결과 남기기', async () => {
-      dialog.close();
-      for (const other of group.filter(entry => entry !== item)) await requestCloseTask(other);
-      chooseTask(item);
-    });
-    keep.className = 'primary';
-    actions.append(open, keep);
-    column.append(head, files, actions);
-    const verification = toolElement('details');
-    const result = item.verification;
-    const verdict = toolElement('summary', result ? result.profile + ' · ' + result.result +
-      (Number.isFinite(result.duration) ? ' · ' + (result.duration / 1000).toFixed(1) + '초' : '') : '검증 전');
-    verdict.className = 'verification-result';
-    verdict.dataset.label = verdict.textContent;
-    verification.append(verdict);
-    if (result) verification.append(toolElement('code', result.command), toolElement('pre', result.output));
-    column.insertBefore(verification, actions);
-    const base = item.worktree.head;
-    (base ? api.treeReport(item.cwd, base, true) : api.gitStatus(item.cwd)).then(snapshot => {
-      if (result?.tree && snapshot.tree && result.tree !== snapshot.tree) verdict.append(' · 변경 후 재실행 필요');
-      const changed = snapshot.files ?? [];
-      const added = changed.reduce((sum, file) => sum + (file.added ?? 0), 0);
-      const removed = changed.reduce((sum, file) => sum + (file.removed ?? 0), 0);
-      const summary = document.createElement('p');
-      summary.className = 'compare-summary';
-      summary.textContent = changed.length ? '파일 ' + new Set(changed.map(file => file.name)).size + '개 · +' + added + ' −' + removed : '아직 바뀐 파일이 없습니다.';
-      const list = document.createElement('ul');
-      for (const file of changed.slice(0, shownFiles)) {
-        const row = document.createElement('li');
-        const pick = document.createElement('label');
-        pick.className = 'compare-file-pick';
-        const box = document.createElement('input');
-        box.type = 'checkbox';
-        box.dataset.comparePick = '1';
-        box.dataset.sourceCwd = item.cwd;
-        box.dataset.file = file.name;
-        const label = document.createElement('span');
-        label.textContent = file.name + (Number.isFinite(file.added) ? '  +' + file.added + ' −' + file.removed : file.kind === 'new' ? '  (새 파일)' : '');
-        pick.append(box, label);
-        row.append(pick);
-        list.append(row);
-      }
-      files.replaceChildren(summary, list);
-      if (changed.length > shownFiles) files.append(toolElement('p', '+' + (changed.length - shownFiles) + '개 파일 더 있음 (diff에서 확인)', 'tool-muted'));
-      if (base) {
-        const diff = toolElement('details');
-        diff.append(toolElement('summary', '기준 ' + base.slice(0, 8) + ' 대비 diff'), toolElement('pre', snapshot.diff));
-        files.append(diff);
-      } else files.prepend(toolElement('small', '시작 커밋 기록 없음 · 미커밋 변경'));
-    }, () => { files.textContent = '변경을 읽지 못했습니다.'; });
-    return column;
-  }));
-  if (!dialog.open) dialog.showModal();
-  clearTimeout(dialog.verifyTimer);
-  const refreshVerdicts = async () => {
-    if (!dialog.open || dialog.dataset.group !== task.compareGroup) return;
-    await Promise.all(group.map(async (item, index) => {
-      const saved = item.verification;
-      const summary = columns.children[index]?.querySelector('.verification-result');
-      if (!saved?.tree || !summary) return;
-      try {
-        const { tree } = await api.treeReport(item.cwd);
-        if (summary.isConnected) summary.textContent = summary.dataset.label + (tree === saved.tree ? '' : ' · 변경 후 재실행 필요');
-      } catch { if (summary.isConnected) summary.textContent = summary.dataset.label + ' · 현재 상태 확인 불가'; }
-    }));
-    if (dialog.open && columns.firstChild === firstColumn) dialog.verifyTimer = setTimeout(refreshVerdicts, 30000);
-  };
-  const firstColumn = columns.firstChild;
-  dialog.verifyTimer = setTimeout(refreshVerdicts, 30000);
-}
-
+// ── 결과 비교: renderer/views/compare.mjs로 옮겼다(Phase 4 대형 모듈 분리). openCompare는 window에 있다. ──
 // ── 이어받기: 지금 작업(또는 일반 에이전트 터미널 탭)의 맥락(세션 JSONL·Git 변경·터미널 최근 출력·플래너 메모·대기열)을 다른 에이전트의 새 작업 세션에 넘긴다 ─────
 function resolveHandoffSource(source, explicitPane) {
   const isAgent = value => hermitAgents.isAgent(value);
@@ -1628,7 +1481,12 @@ function executeHandoff(resolved, provider, promptText, { migrateQueue = true } 
     toast('이어받기를 열지 못해 원래 실행과 대기열을 그대로 두었습니다' + (error ? ' · ' + ipcMessage(error) : '.'), { kind: 'warn', timeout: 8000 });
     return null;
   };
-  return openTaskSession(next, { area, prompt: promptText, submit: window.hermitInitialPrompt.get() === 'submit' }).then(tab => tab ?? restore(), restore);
+  return openTaskSession(next, { area, prompt: promptText, submit: window.hermitInitialPrompt.get() === 'submit' }).then(tab => {
+    if (!tab) return restore();
+    // 전달 확인(renderer/agents/deliveries.mjs): 새 에이전트가 그 뒤 턴을 시작하면 확인됨, 끝나면 실행됨.
+    window.hermitDeliveries?.record({ kind: 'handoff', label: agentShortName(provider), pane: tab.activePane, task: next, from: task });
+    return tab;
+  }, restore);
 }
 
 async function handoffToProvider(source, provider, { reason = 'quota', resetText = '', migrateQueue = true, pane } = {}) {
@@ -1747,7 +1605,7 @@ window.handoffToProvider = handoffToProvider;
 window.findTaskById = id => tasks.find(item => item.id === id) ?? null;
 // 파이프라인 단계 터미널(renderer/agents/orchestrator.mjs). worktree면 저장소에 agent/<이름> 브랜치와 worktree를 따로 만들고
 // 같은 compareGroup으로 묶어 끝난 뒤 비교 화면에서 고른다(병렬 단계).
-window.createPipelineTaskSession = async ({ name, provider, cwd, handoffGroup, pipelineId, area, prompt, worktree = false, compareGroup, comparePrompt, activate = true }) => {
+window.createPipelineTaskSession = async ({ name, provider, cwd, handoffGroup, pipelineId, area, prompt, worktree = false, compareGroup, comparePrompt, activate = true, submit = true }) => {
   const id = crypto.randomUUID();
   const taskName = uniqueTaskName(name);
   let folder = cwd;
@@ -1774,7 +1632,8 @@ window.createPipelineTaskSession = async ({ name, provider, cwd, handoffGroup, p
   };
   tasks.push(next);
   persist();
-  const tab = await openTaskSession(next, { area: area && panelTree.contains(area.panel) ? area : workAreaFor(), prompt, activate });
+  // submit: 파이프라인 단계는 보낸다(기본). 위임(delegate.mjs)은 '첫 요청' 설정을 따른다.
+  const tab = await openTaskSession(next, { area: area && panelTree.contains(area.panel) ? area : workAreaFor(), prompt, activate, submit });
   tasksSidebar();
   if (setup) window.worktreeSetup?.afterCreate([{ id, name: taskName, worktree: tree, setup }]).catch(report);
   return { task: next, tab };

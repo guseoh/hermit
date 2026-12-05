@@ -2,7 +2,9 @@
 //  1) churn: 셸 탭을 N번(기본 50) 열고 닫는다. 남은 터미널·WebGL 캔버스·셸 프로세스, GC 뒤 렌더러 힙 증가.
 //  2) concurrency: 셸 4개가 동시에 번호 붙은 줄을 쏟는 동안 다른 셸의 입력 응답 시간을 재고, 모든 줄이 렌더러에 왔는지 센다.
 //  3) crash: 셸을 연 채 main 프로세스만 강제로 끝내고, 셸·conhost 프로세스가 남는지 본다(Windows 자식 프로세스 잔류).
-// 사용: npm run perf:regression [-- --cycles 100] [--lines 20000] [--only churn,concurrency,crash]
+//  4) multibyte(Phase 4, PF-06): 셸 2개가 동시에 한글·이모지(서로게이트 쌍)·ANSI 색이 섞인 번호 줄을 쏟는다. 출력 펌프는 문자열 길이로
+//     자르므로 청크 경계에서 글자가 깨지거나(�) 줄이 빠지지 않았는지, 줄 내용이 보낸 것과 정확히 같은지 본다.
+// 사용: npm run perf:regression [-- --cycles 100] [--lines 20000] [--only churn,concurrency,crash,multibyte]
 // 다른 Electron 스모크·측정과 동시에 돌리지 않는다(창 가림·CPU 경합으로 값이 틀어진다).
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { spawn, execFileSync } = require('node:child_process');
@@ -13,8 +15,8 @@ const args = process.argv.slice(2);
 const option = (name, fallback) => { const i = args.indexOf('--' + name); return i >= 0 ? args[i + 1] : fallback; };
 const cycles = Number(option('cycles', 50));
 const lines = Number(option('lines', 20000));
-const only = new Set(String(option('only', 'churn,concurrency,crash')).split(','));
-const limits = { heapGrowthMB: 25, leftoverPanes: 0, leftoverCanvases: 0, leftoverShells: 0, maxInputLatencyMs: 2000, lostLines: 0, crashLeftovers: 0 };
+const only = new Set(String(option('only', 'churn,concurrency,crash,multibyte')).split(','));
+const limits = { heapGrowthMB: 25, leftoverPanes: 0, leftoverCanvases: 0, leftoverShells: 0, maxInputLatencyMs: 2000, lostLines: 0, crashLeftovers: 0, corruptedLines: 0 };
 const repo = path.join(__dirname, '..');
 
 function processes() {
@@ -124,6 +126,40 @@ async function concurrency() {
   } finally { await h.cleanup(); }
 }
 
+async function multibyte() {
+  const h = await launch();
+  const count = Math.min(lines, 8000);
+  try {
+    await sleep(5000);
+    const shells = [await h.openShell(), await h.openShell()];
+    await h.waitFor(() => h.evaluate(`${JSON.stringify(shells)}.every(id => panes.get(id)?.prompt)`), 30000);
+    // 줄마다 "M<번호>Z 한글… 😀🚀 빨강 끝". ANSI 색(ESC[31m … ESC[0m)은 지우고 비교한다.
+    await h.evaluate(`(() => { window.__mb = {}; for (const id of ${JSON.stringify(shells)}) {
+      const pane = panes.get(id); const state = window.__mb[id] = { ok: new Set(), bad: 0, samples: [] }; let rest = '';
+      const write = pane.terminal.write.bind(pane.terminal);
+      // ConPTY는 공백을 커서 전진(ESC[nC)으로 보내기도 하므로 공백으로 되돌리고, 나머지 CSI·OSC(창 제목) 제어열은 지운다.
+      pane.terminal.write = (data, cb) => { const text = rest + String(data).replace(/\\x1b\\[(\\d*)C/g, (_, n) => ' '.repeat(Number(n || 1)))
+          .replace(/\\x1b\\][^\\x07\\x1b]*(?:\\x07|\\x1b\\\\)/g, '').replace(/\\x1b\\[[0-9;?]*[A-Za-z]/g, '');
+        const parts = text.split(/\\r?\\n/); rest = parts.pop();
+        for (const line of parts) { const m = /M(\\d+)Z (.*)$/.exec(line.trimEnd()); if (!m) continue;
+          if (m[2] === '한글 가나다라마바사 😀🚀 빨강 끝') state.ok.add(m[1]); else { state.bad++; if (state.samples.length < 3) state.samples.push(line.slice(0, 80)); } }
+        return write(data, cb); }; } return true; })()`);
+    // PowerShell 5.1 문자열 안에 이모지를 직접 쓰지 않고 코드 포인트로 만든다(스크립트 파일 인코딩과 무관하게).
+    const script = `$e=[char]27; $s=[char]::ConvertFromUtf32(0x1F600)+[char]::ConvertFromUtf32(0x1F680); $b=[Text.StringBuilder]::new(); ` +
+      `1..${count} | % { [void]$b.AppendLine("M$($_)Z 한글 가나다라마바사 $s $e[31m빨강$e[0m 끝") }; [Console]::Write($b.ToString()); 'mb-done'`;
+    for (const id of shells) await h.evaluate(`api.input(${JSON.stringify(id)}, ${JSON.stringify(script + '\r')}).then(() => true)`);
+    const started = Date.now();
+    while (Date.now() - started < 60000) {
+      if (await h.evaluate(`${JSON.stringify(shells)}.every(id => window.__mb[id].ok.size + window.__mb[id].bad >= ${count})`)) break;
+      await sleep(500);
+    }
+    await sleep(1500);
+    const states = await h.evaluate(`${JSON.stringify(shells)}.map(id => ({ ok: window.__mb[id].ok.size, bad: window.__mb[id].bad, samples: window.__mb[id].samples }))`);
+    return { shells: shells.length, linesEach: count, received: states.map(state => state.ok), corruptedLines: states.reduce((sum, state) => sum + state.bad, 0),
+      lostLines: states.reduce((sum, state) => sum + Math.max(0, count - state.ok - state.bad), 0), samples: states.flatMap(state => state.samples) };
+  } finally { await h.cleanup(); }
+}
+
 async function crash() {
   const h = await launch();
   try {
@@ -147,6 +183,7 @@ async function crash() {
   if (only.has('churn')) { results.scenes.churn = await churn(); for (const key of ['heapGrowthMB', 'leftoverPanes', 'leftoverCanvases', 'leftoverShells']) check('churn', key); }
   if (only.has('concurrency')) { results.scenes.concurrency = await concurrency(); for (const key of ['lostLines', 'maxInputLatencyMs']) check('concurrency', key); }
   if (only.has('crash')) { results.scenes.crash = await crash(); check('crash', 'crashLeftovers'); }
+  if (only.has('multibyte')) { results.scenes.multibyte = await multibyte(); for (const key of ['corruptedLines', 'lostLines']) check('multibyte', key); }
   console.log(JSON.stringify(results, null, 1));
   process.exit(results.failures.length ? 1 : 0);
 })().catch(error => { console.error(error); process.exit(1); });

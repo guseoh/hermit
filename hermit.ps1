@@ -2,6 +2,8 @@
 #   hermit status [-Watch] [-Interval 2] [-Json]   읽기만 한다(늘 허용).
 #   hermit send <터미널 ID> <글>                  터미널에 입력 보내기(설정 > 작업공간 '외부 제어 허용'을 켰을 때만).
 #   hermit close <터미널 ID>                      터미널 닫기(같은 조건).
+#   hermit pipelines [-Json]                      진행 중·최근 파이프라인 목록(읽기만).
+#   hermit pipeline <ID 앞부분> [-Json]           파이프라인 한 건의 단계·최근 사건(읽기만).
 #   hermit zellij                                 왼쪽에 hermit status -Watch를 둔 Zellij 배치를 만들고 실행 명령을 알려 준다(실험).
 # 연결: 앱이 사용자 데이터 폴더에 적은 status\connection.json(파이프 이름·앱을 켤 때마다 바뀌는 토큰)을 읽어 이름 있는 파이프로 묻는다.
 # 앱 터미널 안에서는 HERMIT_STATUS_FILE이 그 파일을 가리킨다. 네트워크는 쓰지 않는다.
@@ -85,7 +87,7 @@ function Show-HermitStatus($Result) {
     if ($pipelines.Count) {
         Write-Host ''
         Write-Host '파이프라인' -ForegroundColor Gray
-        foreach ($run in $pipelines) { Write-Host ("  {0}  {1}" -f $run.text, $run.goal) }
+        foreach ($run in $pipelines) { Write-Host ("  {0}  {1}   [{2}]" -f $run.text, $run.goal, $run.id) }
     }
     $external = @($Result.external)
     if ($external.Count) {
@@ -127,9 +129,45 @@ switch ($Command) {
         $result = Invoke-HermitPipe $request
         if (-not $result) { Write-HermitOffline; exit 1 }
         if (-not $result.ok) {
-            $why = @{ 'control-disabled' = '외부 제어가 꺼져 있습니다(Hermit 설정 > 작업공간 > 외부 PowerShell 연결에서 켭니다).'; 'unknown-pane' = '그 ID의 터미널이 없습니다(hermit status로 ID를 확인하세요).'; 'agent-pane' = '에이전트 터미널은 따로 허용해야 제어할 수 있습니다(Hermit 설정 > 작업공간 > 외부 PowerShell 연결 > 에이전트 터미널도 허용).' }[[string]$result.error]
+            $why = @{ 'control-disabled' = '외부 제어가 꺼져 있습니다(Hermit 설정 > 작업공간 > 외부 PowerShell 연결에서 켭니다).'; 'unknown-pane' = '그 ID의 터미널이 없습니다(hermit status로 ID를 확인하세요).'; 'agent-pane' = '에이전트 터미널은 따로 허용해야 제어할 수 있습니다(Hermit 설정 > 작업공간 > 외부 PowerShell 연결 > 에이전트 터미널도 허용, 또는 그 터미널 메뉴의 "이 터미널 외부 제어 허용").'; 'pane-denied' = '이 터미널은 외부 제어를 차단했습니다(Hermit의 터미널 메뉴에서 바꿉니다).' }[[string]$result.error]
             Write-Host $(if ($why) { $why } else { $result.error }) -ForegroundColor Yellow
             exit 1
+        }
+    }
+    'pipelines' {
+        $result = Invoke-HermitPipe @{ op = 'status' }
+        if (-not $result -or -not $result.ok) { if ($Json) { '{"ok":false,"error":"offline"}' } else { Write-HermitOffline }; exit 1 }
+        if ($Json) { @($result.pipelines) | ConvertTo-Json -Depth 4; return }
+        $list = @($result.pipelines)
+        if (-not $list.Count) { Write-Host '파이프라인이 없습니다.' -ForegroundColor DarkGray; return }
+        foreach ($run in $list) { Write-Host ("{0}  {1}  {2}" -f $run.id, $run.text, $run.goal) }
+    }
+    'pipeline' {
+        if (-not $Target) { Write-Host '사용: hermit pipeline <ID 앞부분> [-Json]' -ForegroundColor Yellow; exit 2 }
+        $result = Invoke-HermitPipe @{ op = 'pipeline'; id = $Target }
+        if (-not $result) { Write-HermitOffline; exit 1 }
+        if (-not $result.ok) {
+            $why = @{ 'unknown-pipeline' = '그 ID의 파이프라인이 없습니다(hermit pipelines로 확인하세요).'; 'ambiguous' = "'$Target'로 시작하는 파이프라인이 여럿입니다. 더 길게 적으세요." }[[string]$result.error]
+            Write-Host $(if ($why) { $why } else { $result.error }) -ForegroundColor Yellow
+            exit 1
+        }
+        if ($Json) { $result.pipeline | ConvertTo-Json -Depth 5; return }
+        $run = $result.pipeline
+        Write-Host ("{0}  {1}" -f $run.text, $run.goal) -ForegroundColor Gray
+        Write-Host ("  {0}   [{1}]" -f $run.cwd, $run.id) -ForegroundColor DarkGray
+        $marks = @{ completed = '+'; failed = 'x'; running = '*'; choosing = '?'; pending = '-'; skipped = '-' }
+        foreach ($step in @($run.steps)) {
+            $mark = $marks[[string]$step.status]; if (-not $mark) { $mark = '-' }
+            $line = "  {0} {1}. {2} ({3}) {4}" -f $mark, $step.index, $step.title, $step.who, $step.status
+            if ($step.attempts -gt 1) { $line += " · 시도 $($step.attempts)회" }
+            Write-Host $line
+            if ($step.error) { Write-Host ("      {0}" -f $step.error) -ForegroundColor DarkYellow }
+        }
+        $events = @($run.events)
+        if ($events.Count) {
+            Write-Host ''
+            Write-Host '최근 사건' -ForegroundColor Gray
+            foreach ($event in $events) { Write-Host ("  {0:HH:mm:ss}  {1}" -f [DateTimeOffset]::FromUnixTimeMilliseconds([long]$event.at).LocalDateTime, $event.text) }
         }
     }
     '__pipe' {
@@ -159,7 +197,7 @@ layout {
         if (-not (Get-Command zellij -ErrorAction SilentlyContinue)) { Write-Host 'zellij를 찾지 못했습니다(0.44 이상을 설치하세요: winget install zellij 등).' -ForegroundColor DarkGray }
     }
     default {
-        Write-Host '사용: hermit status [-Watch] [-Json] · hermit send <ID> <글> · hermit close <ID> · hermit zellij' -ForegroundColor Yellow
+        Write-Host '사용: hermit status [-Watch] [-Json] · hermit pipelines · hermit pipeline <ID> · hermit send <ID> <글> · hermit close <ID> · hermit zellij' -ForegroundColor Yellow
         exit 2
     }
 }
