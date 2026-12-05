@@ -151,6 +151,9 @@ contextBridge.exposeInMainWorld('workbench', {
   compareMergeFiles: (targetCwd, selections) => ipcRenderer.invoke('compare-merge-files', targetCwd, selections),
   folderKey: folder => ipcRenderer.invoke('folder-key', folder),
   workEvidence: cwd => ipcRenderer.invoke('work-evidence', cwd),
+  reviewScope: (cwd, options) => ipcRenderer.invoke('review-scope', cwd, options),
+  reviewDiff: (cwd, base, name) => ipcRenderer.invoke('review-diff', cwd, base, name),
+  worktreeReadiness: cwd => ipcRenderer.invoke('worktree-readiness', cwd),
   themeGet: () => ipcRenderer.invoke('theme-get'),
   themeSet: source => ipcRenderer.invoke('theme-set', source),
   onThemeChanged: callback => {

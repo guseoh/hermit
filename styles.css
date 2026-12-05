@@ -1151,6 +1151,25 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 .change-row:hover .stage-toggle, .stage-toggle:focus-visible { opacity: 1; }
 .stage-toggle:hover:not(:disabled) { color: var(--foreground); background: var(--accent); }
 .stage-toggle .workbench-icon { width: 13px; height: 13px; }
+/* 검토 범위(review-scope.mjs): 범위 전환·진행·기준 정보, 파일별 검토 표시 */
+.review-scope-bar { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 6px 0 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.review-scope-bar .segmented { margin: 0; flex: 0 0 auto; }
+.review-scope-bar .segmented button { padding: 0 8px; }
+#review-progress { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted-foreground); font-size: var(--text-2xs); }
+.review-pending-only { flex: 0 0 auto; min-height: 22px; padding: 0 8px; font-size: var(--text-2xs); border: 0; box-shadow: none; background: transparent; color: var(--muted-foreground); }
+.review-pending-only[aria-pressed=true] { background: var(--accent); color: var(--foreground); }
+.review-scope-info { display: flex; gap: 8px; min-width: 0; padding: 3px 12px; overflow: hidden; white-space: nowrap; color: var(--muted-foreground); font: var(--text-2xs) var(--mono); border-bottom: 1px solid var(--border); }
+.review-scope-info:empty { display: none; }
+.review-scope-info[data-error=true] { color: var(--destructive); font-family: inherit; }
+.review-scope-info span { flex: 0 0 auto; }
+.review-scope-info .review-scope-folder { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: right; }
+.review-scope-heading { cursor: default; text-transform: none; }
+.review-scope-heading::before { content: ''; }
+.review-mark[aria-pressed=true] { opacity: 1; color: var(--diff-added); }
+.change-row[data-review=stale] .review-mark { opacity: 1; color: var(--warning-foreground); }
+.change-row[data-review=stale] .change-name::after { content: ' · 다시'; color: var(--warning-foreground); font-size: var(--text-2xs); }
+.change-row[data-review=reviewed] .change-name { color: var(--muted-foreground); }
+#changes-list[data-pending-only=true] .change-row[data-review=reviewed] { display: none; }
 
 /* Diff */
 .patch-body { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 140px; }
@@ -1529,6 +1548,9 @@ dialog .task-worktree input { width: auto; margin: 0; padding: 0; }
 .compare-column { display: grid; grid-template-rows: auto 1fr auto; gap: 8px; min-height: 260px; padding: 14px; background: var(--card); border: 1px solid var(--border-strong); border-radius: var(--radius-xl); }
 .compare-column header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .compare-column header small { color: var(--muted-foreground); font-size: var(--text-2xs); }
+.compare-column header .compare-base { margin-left: auto; font-family: var(--mono); }
+.compare-base-note { margin: 0; color: var(--muted-foreground); font-size: var(--text-2xs); }
+.compare-column header .compare-base[data-warn=true], .compare-base-note[data-warn=true] { color: var(--warning-foreground); }
 .compare-files { overflow: auto; max-height: 320px; font-size: var(--text-xs); }
 .compare-files ul { margin: 6px 0 0; padding-left: 16px; font-family: var(--mono); font-size: var(--text-2xs); color: var(--muted-foreground); }
 .compare-summary { margin: 0; font-weight: 600; }

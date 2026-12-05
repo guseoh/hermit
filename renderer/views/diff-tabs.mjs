@@ -1,7 +1,8 @@
 // diff 탭: 변경 파일마다 메인 작업 영역에 따로 여는 읽기 전용 diff. Unified와 좌우(Side-by-Side)를 전환한다.
 // 검토 패널의 diff(줄 선택·노트)와 별개로 여러 파일을 나란히 열어 둘 수 있고, 재시작하면 배치와 함께 복원된다.
 const modeKey = 'workbench.diff-mode';
-const kindLabels = { staged: '스테이징됨', unstaged: '작업 트리', new: '새 파일', conflict: '충돌' };
+// kind 'base': 기준 커밋(entry.base) → 지금 작업 트리(검토 범위 '기준 브랜치 대비').
+const kindLabels = { staged: '스테이징됨', unstaged: '작업 트리', new: '새 파일', conflict: '충돌', base: '기준 대비' };
 const diffTabs = new Map(); // cwd|kind|name → tab
 
 function languageFor(name) {
@@ -94,14 +95,15 @@ function renderDiff(tab) {
 }
 
 async function loadDiff(tab) {
-  const { cwd, name, kind } = tab.diffEntry;
-  try { tab.diffContent = await api.gitDiff(cwd, name, kind); }
+  const { cwd, name, kind, base } = tab.diffEntry;
+  try { tab.diffContent = kind === 'base' ? await api.reviewDiff(cwd, base, name) : await api.gitDiff(cwd, name, kind); }
   catch (error) { tab.diffContent = ipcMessage(error); }
   if (tab.workArea) renderDiff(tab);
 }
 
 async function openDiffTab(cwd, entry, area = workAreaFor(), saved) {
-  const key = cwd + '|' + entry.kind + '|' + entry.name;
+  if (entry.kind === 'base' && typeof entry.base !== 'string') throw new Error('기준 커밋이 없습니다.');
+  const key = cwd + '|' + entry.kind + (entry.kind === 'base' ? ':' + entry.base : '') + '|' + entry.name;
   const existing = diffTabs.get(key);
   if (existing?.workArea) {
     if (!saved) activateWorkAreaTab(existing);
@@ -116,7 +118,7 @@ async function openDiffTab(cwd, entry, area = workAreaFor(), saved) {
   title.textContent = entry.name;
   title.title = cwd + ' · ' + entry.name;
   const kind = document.createElement('small');
-  kind.textContent = kindLabels[entry.kind] ?? '';
+  kind.textContent = (kindLabels[entry.kind] ?? '') + (entry.kind === 'base' ? ' ' + entry.base.slice(0, 8) : '');
   const modes = document.createElement('div');
   modes.className = 'segmented';
   modes.setAttribute('role', 'group');
@@ -163,7 +165,7 @@ async function openDiffTab(cwd, entry, area = workAreaFor(), saved) {
     else if (event.altKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) { event.preventDefault(); jump(event.key === 'ArrowDown' ? 1 : -1); }
   });
   host.append(header, body);
-  const tab = { name: 'diff · ' + entry.name.split('/').at(-1), icon: 'branch', host, cwd, diffEntry: { cwd, name: entry.name, kind: entry.kind } };
+  const tab = { name: 'diff · ' + entry.name.split('/').at(-1), icon: 'branch', host, cwd, diffEntry: { cwd, name: entry.name, kind: entry.kind, ...(entry.kind === 'base' ? { base: entry.base } : {}) } };
   tab.onClose = () => diffTabs.delete(key);
   diffTabs.set(key, tab);
   attachWorkAreaTab(tab, area, !saved);

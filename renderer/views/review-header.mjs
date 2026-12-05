@@ -3,14 +3,39 @@
 // 전역 스크립트(workspace.js·workbench-tools.js)의 함수(actionTask, runtime, chooseTask, openReview, newNote 등)를 쓴다.
 
 // 검증 결과 한 줄. 기록이 없으면 '검증 기록 없음'.
-export function verificationLine(verification, now = Date.now()) {
+// stale: 검증한 뒤 작업 트리가 바뀌었으면 true(결과가 지금 코드의 근거가 아니다).
+export function verificationLine(verification, now = Date.now(), stale = false) {
   if (!verification) return '검증 기록 없음';
   const parts = [verification.profile, verification.result].filter(Boolean);
   if (Number.isFinite(verification.at)) {
     const minutes = Math.max(0, Math.round((now - verification.at) / 60000));
     parts.push(minutes < 1 ? '방금' : minutes < 60 ? minutes + '분 전' : minutes < 1440 ? Math.floor(minutes / 60) + '시간 전' : Math.floor(minutes / 1440) + '일 전');
   }
+  if (stale) parts.push('이전 코드 — 다시 실행 필요');
   return '검증 · ' + (parts.join(' · ') || '결과 없음');
+}
+
+// 검증 근거(Phase 3): 어느 worktree·HEAD·작업 트리에서 무엇을 돌렸고 언제 어떻게 끝났는지. 툴팁·보내기에 쓴다.
+export function verificationEvidence(verification) {
+  if (!verification) return '';
+  const short = value => value ? String(value).slice(0, 8) : '없음';
+  return [
+    verification.runId && '실행 ' + verification.runId,
+    verification.worktree && 'worktree ' + verification.worktree,
+    verification.branch !== undefined && '브랜치 ' + (verification.branch || '분리된 HEAD'),
+    verification.head !== undefined && 'HEAD ' + short(verification.head),
+    verification.tree && '작업 트리 ' + short(verification.tree),
+    verification.command && '명령 ' + verification.command,
+    verification.result && '결과 ' + verification.result + (Number.isFinite(verification.duration) ? ' (' + Math.round(verification.duration / 1000) + '초)' : ''),
+    Number.isFinite(verification.at) && '시각 ' + new Date(verification.at).toLocaleString()
+  ].filter(Boolean).join('\n');
+}
+
+// 실패한 검증을 에이전트에게 보낼 글: 근거와 출력 끝부분.
+export function verificationFailureMessage(verification, maxOutput = 4000) {
+  const output = String(verification?.output ?? '').trim();
+  const tail = output.length > maxOutput ? '…\n' + output.slice(-maxOutput) : output;
+  return '검증이 실패했습니다. 원인을 찾아 고쳐 주세요.\n\n' + verificationEvidence(verification) + '\n\n```\n' + (tail || '(출력 없음)') + '\n```\n';
 }
 
 // 작업에 연결한 노트 목록에 더한다(같은 파일은 한 번, 최근 것이 앞, 최대 20개).
@@ -50,17 +75,70 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     verifying = task.id;
     render();
     try {
+      const evidence = await api.workEvidence(task.cwd).catch(() => null);
       let result;
       try { result = await api.verifyProfile(task.cwd, profile.command); }
       catch (error) { result = { result: '판정 불가', output: ipcMessage(error) }; }
-      task.verification = { ...result, profile: profile.name, command: profile.command, at: Date.now() };
+      task.verification = { ...result, profile: profile.name, command: profile.command, at: Date.now(),
+        runId: crypto.randomUUID().slice(0, 8), worktree: task.cwd, head: evidence?.head ?? null, branch: evidence?.branch ?? '',
+        tree: result.tree ?? evidence?.tree };
+      freshness.set(task.id, { tree: task.verification.tree, at: Date.now() });
       persist();
-      toast(profile.name + ' · ' + result.result, { kind: result.result === '통과' ? 'info' : 'warn', timeout: 4000 });
+      const failed = result.result === '실패';
+      toast(profile.name + ' · ' + result.result, { kind: result.result === '통과' ? 'info' : 'warn', timeout: failed ? 8000 : 4000,
+        ...(failed ? { action: { label: '에이전트에 보내기', run: () => sendVerificationFailure(task) } } : {}) });
     } finally {
       verifying = null;
       render();
     }
   }
+  // 검증 유효성: 기록한 작업 트리 지문과 지금 지문을 비교한다(10초마다 한 번만 묻는다).
+  const freshness = new Map(); // task.id → { tree, at }
+  function verificationStale(task) {
+    const verification = task.verification;
+    if (!verification?.tree) return false;
+    const known = freshness.get(task.id);
+    if (!known || Date.now() - known.at > 10000) {
+      freshness.set(task.id, { tree: known?.tree, at: Date.now() });
+      api.workEvidence(task.cwd).then(evidence => {
+        if (!evidence?.tree) return;
+        const changed = evidence.tree !== freshness.get(task.id)?.tree;
+        freshness.set(task.id, { tree: evidence.tree, at: Date.now() });
+        if (changed) schedule();
+      }, () => {});
+    }
+    const now = freshness.get(task.id)?.tree;
+    return !!now && now !== verification.tree;
+  }
+
+  async function sendVerificationFailure(task) {
+    if (!task.verification) return;
+    const tab = await openTaskSession(task);
+    const pane = tab?.activePane;
+    if (!pane) { toast('작업 에이전트 터미널을 열지 못했습니다.', { kind: 'warn' }); return; }
+    await window.ptyBridge.pasteToActiveTerminal(verificationFailureMessage(task.verification), { pane, label: '검증 실패 · ' + (task.verification.profile ?? '') });
+  }
+
+  // worktree 준비 상태(Phase 3): 브랜치·Worktree·정션·환경 단계. 작업마다 30초 동안 기억한다.
+  const readiness = new Map(); // task.id → { at, value, pending }
+  function worktreeStages(task, force = false) {
+    if (!task?.worktree) return null;
+    const known = readiness.get(task.id);
+    if (force || !known || (!known.pending && Date.now() - known.at > 30000)) {
+      readiness.set(task.id, { ...known, pending: true, at: Date.now() });
+      api.worktreeReadiness(task.cwd).then(value => {
+        readiness.set(task.id, { value, at: Date.now(), pending: false });
+        schedule();
+      }, () => readiness.set(task.id, { ...readiness.get(task.id), pending: false }));
+    }
+    return readiness.get(task.id)?.value ?? null;
+  }
+
+  // 같은 worktree 검증 셀:에이전트와 같은 폴더에서 PowerShell을 연다(작업에 붙은 탭이 아닌 별도 터미널).
+  function openVerifyShell(task) {
+    openWorkspace(task.cwd, 'shell', undefined, undefined, workAreaFor());
+  }
+
   function verifyMenu(task, anchor) {
     const profiles = loadToolSettings(runProfilesKey)[terminalFolderKey(task.worktree?.root ?? task.cwd)] ?? [];
     if (!profiles.length) { toast('이 폴더의 실행 프로필이 없습니다. 실행 프로필에 테스트 명령을 추가하세요.', { kind: 'warn' }); return; }
@@ -97,6 +175,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         ['작업 메모', () => openTaskMemo(task).catch(report)],
         null,
         [verifying === task.id ? '검증 중…' : '검증 실행', () => verifyMenu(task, header.querySelector('.review-header-more')), verifying === task.id],
+        ['같은 worktree에서 PowerShell 열기', () => openVerifyShell(task)],
+        ...(task.worktree ? [['worktree 준비 상태 다시 확인', () => worktreeStages(task, true)]] : []),
+        ...(task.verification?.result === '실패' ? [['검증 실패를 에이전트에 보내기', () => sendVerificationFailure(task).catch(report)]] : []),
+        ...(task.verification ? [['검증 근거 복사', async () => { await api.copy(verificationEvidence(task.verification)); toast('검증 근거를 복사했습니다.', { kind: 'info', timeout: 2000 }); }]] : []),
         [task.chatLinks?.length ? '채팅 열기' : '채팅 열기·보내기', () => window.hermitChat?.openTaskChat(task)]);
       const pr = runtime(task).pullRequest;
       if (pr) entries.push(['PR #' + pr.number + ' 열기', () => goPullRequest(task)]);
@@ -135,11 +217,31 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     top.append(glyph, name, where, more);
     const parts = [top];
     const facts = el('p', 'review-task-facts');
-    if (task?.verification) facts.append(el('span', 'review-task-verification', verificationLine(task.verification)));
+    if (task?.verification) {
+      const stale = verificationStale(task);
+      const line = el('span', 'review-task-verification', verificationLine(task.verification, Date.now(), stale));
+      line.title = verificationEvidence(task.verification);
+      line.dataset.result = task.verification.result ?? '';
+      if (stale) line.dataset.stale = 'true';
+      facts.append(line);
+    }
     // 같은 worktree에서 여러 작업이 돌면 변경을 특정 에이전트 것으로 돌리지 않는다.
     const sharing = task ? tasks.filter(other => other !== task && !closedTasks.has(other.id) && sameFolder(other.cwd, task.cwd)).length : 0;
     if (sharing) facts.append(el('span', 'review-task-shared', '이 worktree의 변경 · 작업 ' + (sharing + 1) + '개'));
     if (facts.childElementCount) parts.push(facts);
+    const ready = worktreeStages(task);
+    if (ready?.isWorktree) {
+      const row = el('p', 'review-task-stages');
+      row.setAttribute('aria-label', 'worktree 준비 상태');
+      for (const stage of ready.stages) {
+        const chip = el('span', 'review-stage', ({ ok: '✓ ', warn: '! ', none: '· ' }[stage.state] ?? '') + stage.label);
+        chip.dataset.state = stage.state;
+        chip.dataset.stage = stage.id;
+        chip.title = stage.label + ': ' + stage.detail;
+        row.append(chip);
+      }
+      parts.push(row);
+    }
     header.replaceChildren(...parts);
   }
 
@@ -152,6 +254,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   window.hermitReviewHeader = {
     render,
     schedule,
+    sendVerificationFailure,
+    verificationStale,
+    worktreeStages,
     // 노트를 처음 저장하면 만든 작업에 연결한다.
     linkNote(taskId, file, name) {
       const task = tasks.find(item => item.id === taskId);

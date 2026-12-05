@@ -1338,10 +1338,13 @@ async function openCompare(task) {
     run.textContent = '검증 중…';
     try {
       await Promise.all(group.map(async item => {
+        const evidence = await api.workEvidence(item.cwd).catch(() => null);
         let result;
         try { result = await api.verifyProfile(item.cwd, profile.command); }
         catch (error) { result = { result: '판정 불가', output: ipcMessage(error) }; }
-        item.verification = { ...result, profile: profile.name, command: profile.command, at: Date.now() };
+        // 검증 근거(review-header.mjs와 같은 모양): 실행 ID·worktree·HEAD·작업 트리.
+        item.verification = { ...result, profile: profile.name, command: profile.command, at: Date.now(),
+          runId: crypto.randomUUID().slice(0, 8), worktree: item.cwd, head: evidence?.head ?? null, branch: evidence?.branch ?? '', tree: result.tree ?? evidence?.tree };
       }));
       persist();
     } finally {
@@ -1378,6 +1381,14 @@ async function openCompare(task) {
   mergeSelected.id = 'compare-merge-selected';
   controls.replaceChildren(picker, run, button('검증 상태 새로고침', () => openCompare(task)), mergeTarget, mergeSelected);
   if (!profiles.length) controls.append(button('공통 실행 프로필 설정', () => { dialog.close(); showRunProfiles(task.worktree.root); }));
+  // 같은 조건 비교인지: 후보마다 시작(기준) 커밋이 같아야 diff·검증을 나란히 볼 수 있다.
+  const bases = new Set(group.map(item => item.worktree?.head).filter(Boolean));
+  const baseNote = byId('compare-base-note') ?? toolElement('p', '', 'compare-base-note');
+  baseNote.id = 'compare-base-note';
+  baseNote.dataset.warn = String(bases.size > 1);
+  baseNote.textContent = bases.size > 1 ? '후보의 기준 커밋이 서로 다릅니다(' + [...bases].map(value => value.slice(0, 8)).join(', ') + ') — 같은 조건의 비교가 아닙니다.'
+    : bases.size ? '모든 후보의 기준 커밋 ' + [...bases][0].slice(0, 8) : '기준 커밋 기록 없음';
+  controls.after(baseNote);
   const shownFiles = 40;
   columns.replaceChildren(...group.map(item => {
     const column = document.createElement('section');
@@ -1387,7 +1398,12 @@ async function openCompare(task) {
     title.textContent = agentName(item);
     const state = document.createElement('small');
     state.textContent = taskStatus(runtime(item)) || '대기';
-    head.append(title, state);
+    const baseLabel = document.createElement('small');
+    baseLabel.className = 'compare-base';
+    baseLabel.textContent = item.worktree?.head ? '기준 ' + item.worktree.head.slice(0, 8) : '기준 없음';
+    baseLabel.title = [item.worktree?.branch, item.cwd].filter(Boolean).join('\n');
+    if (bases.size > 1) baseLabel.dataset.warn = 'true';
+    head.append(title, state, baseLabel);
     const files = document.createElement('div');
     files.className = 'compare-files';
     files.textContent = '변경을 확인하는 중…';
@@ -2414,7 +2430,8 @@ async function refreshGit(force = false) {
       if (content !== visible.content && preserve) byId('reload-patch').hidden = false;
       else if (entry && content !== visible.content && !force) await openPatch(cwd, entry, byId('changes-list').querySelector('[aria-current=true]'), content);
     }
-    if (!force && key === lastSnapshot) return;
+    // 검토 범위(review-scope.mjs): 바뀐 것이 없어도 파일 내용이 다시 바뀌었을 수 있어 지문은 늘 다시 받는다.
+    if (!force && key === lastSnapshot) { window.hermitReviewScope?.refresh(cwd); return; }
     lastSnapshot = key;
     const fileCount = new Set(snapshot.files.map(file => file.name)).size;
     // 브랜치는 머리줄에 있으므로 여기는 개수만. 탭에도 파일 수를 붙인다.
@@ -2424,6 +2441,8 @@ async function refreshGit(force = false) {
     renderCommitBox(cwd, snapshot);
     renderReviewNotes();
     if (!snapshot.root) { noteChanges('Git 저장소가 아닙니다.'); return; }
+    // '기준 대비' 범위는 review-scope.mjs가 목록을 그린다(커밋한 변경도 포함하므로 git status와 다르다).
+    if (window.hermitReviewScope?.scope() === 'branch') { window.hermitReviewScope.refresh(cwd); return; }
     if (!snapshot.files.length) noteChanges('변경된 파일이 없습니다.');
     else {
       const list = byId('changes-list');
@@ -2503,6 +2522,7 @@ async function refreshGit(force = false) {
       byId('patch-review').hidden = true;
     }
     if (force && chosenPatch && !preserve && chosenPatch === visible) await openPatch(cwd, chosenPatch, byId('changes-list').querySelector('[aria-current=true]'), content);
+    window.hermitReviewScope?.refresh(cwd);
   } catch (error) {
     if (epoch === gitEpoch && cwd === reviewCwd()) noteChanges(error.message);
   } finally {
