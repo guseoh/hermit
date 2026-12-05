@@ -1022,9 +1022,11 @@ function buildWorkspacePane() {
   profileValue.append(profileLine, copyProfile);
   profileRow.append(profileText, profileValue);
   const externalControl = toggle(window.hermitStatusControl?.get() ?? false, value => window.hermitStatusControl?.set(value), '외부 제어 허용');
+  const externalAgents = toggle(window.hermitStatusControl?.getAgents?.() ?? false, value => window.hermitStatusControl?.setAgents?.(value), '에이전트 터미널도 허용');
   pane.append(card('외부 PowerShell 연결',
     profileRow,
     row('외부 제어 허용', 'hermit send·hermit close로 터미널에 입력을 보내거나 닫습니다. 끄면 상태 읽기만 됩니다(기본).', externalControl),
+    row('에이전트 터미널도 허용', '켜면 에이전트가 도는 터미널에도 입력·닫기를 받습니다. 앱 안의 에이전트도 연결 파일을 읽을 수 있어, 켜 두면 한 에이전트가 다른 에이전트의 승인 화면에 입력할 수 있습니다(기본 꺼짐).', externalAgents),
     el('p', 'settings-hub-empty', 'Zellij(0.44 이상, Windows 지원)를 쓰면 hermit zellij가 왼쪽에 상태 목록을 둔 배치를 만듭니다(실험).')));
   pane.append(card('닫은 작업',
     row('닫은 작업 자동 아카이브', '고정하지 않은 닫은 작업을 지정한 기간 뒤 아카이브로 옮깁니다.', autoArchiveSelect)),
@@ -1190,6 +1192,12 @@ function buildHandoffPrefsCard() {
   for (const [val, label] of presets) orderSelect.append(new Option(label, val));
   orderRow.append(el('span', '', '대체 에이전트 우선순위'), orderSelect);
 
+  const promptRow = el('div', 'settings-hub-row');
+  const promptSelect = select([['submit', '준비되면 보내기 (기본)'], ['paste', '붙여 넣기만']],
+    window.hermitInitialPrompt?.get?.() ?? 'submit', value => window.hermitInitialPrompt?.set?.(value), '이어받은 첫 요청');
+  promptSelect.id = 'handoff-initial-prompt';
+  promptRow.append(el('span', '', '이어받은 에이전트의 첫 요청 (붙여 넣기만: 확인한 뒤 직접 Enter, 파이프라인 단계는 늘 보냄)'), promptSelect);
+
   const note = el('p', 'settings-hub-muted', '자동 전환이 꺼져 있어도 한도 도달 시 터미널 상단에 1클릭 전환 배너가 표시됩니다. 전환 후 기존 탭은 그대로 유지됩니다.');
 
   function persist() {
@@ -1211,9 +1219,10 @@ function buildHandoffPrefsCard() {
     delaySelect.disabled = !autoInput.checked;
     const key = (p.fallbackOrder ?? []).join(',');
     orderSelect.value = presets.some(([v]) => v === key) ? key : 'claude,codex,agy';
+    promptSelect.value = window.hermitInitialPrompt?.get?.() ?? 'submit';
   }
 
-  body.append(autoWrap, delayRow, orderRow, note);
+  body.append(autoWrap, delayRow, orderRow, promptRow, note);
   box.append(head, body);
   refresh();
   return { element: box, refresh };

@@ -127,7 +127,7 @@ switch ($Command) {
         $result = Invoke-HermitPipe $request
         if (-not $result) { Write-HermitOffline; exit 1 }
         if (-not $result.ok) {
-            $why = @{ 'control-disabled' = '외부 제어가 꺼져 있습니다(Hermit 설정 > 작업공간 > 외부 PowerShell 연결에서 켭니다).'; 'unknown-pane' = '그 ID의 터미널이 없습니다(hermit status로 ID를 확인하세요).' }[[string]$result.error]
+            $why = @{ 'control-disabled' = '외부 제어가 꺼져 있습니다(Hermit 설정 > 작업공간 > 외부 PowerShell 연결에서 켭니다).'; 'unknown-pane' = '그 ID의 터미널이 없습니다(hermit status로 ID를 확인하세요).'; 'agent-pane' = '에이전트 터미널은 따로 허용해야 제어할 수 있습니다(Hermit 설정 > 작업공간 > 외부 PowerShell 연결 > 에이전트 터미널도 허용).' }[[string]$result.error]
             Write-Host $(if ($why) { $why } else { $result.error }) -ForegroundColor Yellow
             exit 1
         }

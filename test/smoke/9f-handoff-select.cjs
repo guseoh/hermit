@@ -41,8 +41,22 @@ module.exports = async ({ evaluate, waitFor, assert, fs, path, fixtures }) => {
     assert.equal(await evaluate('tasks.length'), before, '새 작업이 남지 않는다');
     assert.deepEqual(await evaluate(`window.hermitAgentTurns.getQueue(${task}.id)`), ['후속 1', '후속 2']);
     assert.ok(await evaluate('[...byId("toasts").querySelectorAll(".toast")].some(node => node.textContent.includes("원래 실행과 대기열을 그대로 두었습니다"))'));
+
+    // 이어받은 첫 요청: 기본은 준비되면 보내기, '붙여 넣기만'이면 보내지 않고 붙여 넣는다(파이프라인 단계는 설정과 무관).
+    const submitFor = mode => evaluate(`(async () => {
+      const t = ${task}; let seen = null;
+      window.hermitInitialPrompt.set(${JSON.stringify(mode)});
+      window.realOpenTaskSession = openTaskSession;
+      openTaskSession = async (next, options) => { seen = options.submit; return null; };
+      try { await executeHandoff(resolveHandoffSource(t), "codex", "이어서", { migrateQueue: false }); }
+      finally { openTaskSession = window.realOpenTaskSession; delete window.realOpenTaskSession; }
+      return seen;
+    })()`);
+    assert.equal(await evaluate('window.hermitInitialPrompt.get()'), 'submit', '기본은 보내기');
+    assert.equal(await submitFor('paste'), false);
+    assert.equal(await submitFor('submit'), true);
   } finally {
-    await evaluate(`(() => { const t = ${task}; delete t.verification; window.hermitAgentTurns.takeQueue(t.id); persist();
+    await evaluate(`(() => { const t = ${task}; delete t.verification; window.hermitAgentTurns.takeQueue(t.id); persist(); window.hermitInitialPrompt?.set("submit");
       if (window.realOpenTaskSession) { openTaskSession = window.realOpenTaskSession; delete window.realOpenTaskSession; }
       if (byId("handoff-dialog").open) byId("handoff-dialog").close(); return true; })()`).catch(() => {});
     fs.rmSync(path.join(repo, 'handoff-smoke.txt'), { force: true });

@@ -51,12 +51,22 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, sleep }) =>
   await evaluate('window.hermitStatusControl.set(true)');
   await send();
   await waitFor(() => evaluate(has('sent-by-hermit-cli')), 'hermit send reaches terminal', 15000);
+  // 에이전트가 도는 터미널(실행 기록이 열린 터미널)은 '에이전트 터미널도 허용'을 켜야 받는다.
+  const run = await evaluate(`api.runReport({ kind: "run-start", paneId: ${JSON.stringify(shellPane)}, agent: "claude" }).then(result => result?.run?.id ?? null)`);
+  assert.ok(run, '셸 터미널에 에이전트 실행을 연다');
+  try {
+    assert.match((await send()).stdout, /에이전트 터미널은 따로 허용해야/);
+    assert.equal(await evaluate('window.hermitStatusControl.getAgents()'), false, '기본 꺼짐');
+  } finally {
+    await evaluate(`api.runReport({ kind: "run-end", paneId: ${JSON.stringify(shellPane)}, runId: ${JSON.stringify(run)} }).then(() => true)`);
+  }
   await evaluate('window.hermitStatusControl.set(false)');
 
   // 설정 카드: $PROFILE 줄과 외부 제어 스위치.
   await evaluate("openAppSettings(); hermitSettingsHub.selectTab(\"workspace\"); 0");
   await waitFor(() => evaluate(`[...document.querySelectorAll("#app-settings .settings-hub-code")].some(c => c.textContent.includes("hermit-profile.ps1"))`), 'settings card shows profile line');
   assert.equal(await evaluate('document.querySelector("#app-settings input[aria-label=\'외부 제어 허용\']").checked'), false);
+  assert.equal(await evaluate('document.querySelector("#app-settings input[aria-label=\'에이전트 터미널도 허용\']").checked'), false);
   await shot('9o-settings-card');
   await evaluate('byId("app-settings").close(); 0');
   await sleep(100);

@@ -12,18 +12,23 @@ const execFileAsync = promisify(execFile);
 const { createRunStore } = require('../main/runs.cjs');
 const { createStatusServer } = require('../main/status-pipe.cjs');
 
-function setup({ control = false, alive = () => true } = {}) {
+function setup({ control = false, alive = () => true, agentPanes = [] } = {}) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-status-'));
   const runs = createRunStore({});
   const inputs = [];
   const closed = [];
   let enabled = control;
+  let agentsAllowed = false;
+  const agentSet = new Set(agentPanes);
   const server = createStatusServer({
     folder, runs, isAlive: pid => alive(pid),
     snapshot: () => ({ terminals: [{ id: 'pane-1', agent: 'Claude', state: 'waiting', text: '입력 대기', project: 'demo', branch: 'main', since: Date.now() - 90000 }], pipelines: [] }),
-    control: { enabled: () => enabled, isPane: id => id === 'pane-1', input: (id, text) => inputs.push([id, text]), close: id => closed.push(id) }
+    control: {
+      enabled: () => enabled, isPane: id => id === 'pane-1' || agentSet.has(id), isAgentPane: id => agentSet.has(id), agentsAllowed: () => agentsAllowed,
+      input: (id, text) => inputs.push([id, text]), close: id => closed.push(id)
+    }
   });
-  return { folder, runs, server, inputs, closed, setControl: value => { enabled = value; } };
+  return { folder, runs, server, inputs, closed, setControl: value => { enabled = value; }, setAgents: value => { agentsAllowed = value; } };
 }
 
 const ask = (server, message) => new Promise((resolve, reject) => {
@@ -103,4 +108,27 @@ test('hermit.ps1: status를 글로, -Json으로, 앱이 없으면 꺼짐 안내'
     assert.deepEqual(inputs, [['pane-1', 'hello world\r']], '켠 뒤에는 글과 Enter를 보낸다');
     assert.match(await run('status', { HERMIT_STATUS_FILE: path.join(folder, 'missing.json') }), /실행 중이 아니거나/);
   } finally { server.close(); fs.rmSync(folder, { recursive: true, force: true }); }
+});
+
+test('에이전트 터미널은 따로 허용해야 입력·닫기를 받는다. 판정 함수가 없으면 막는다', async () => {
+  const { server, folder, inputs, closed, setControl, setAgents } = setup({ agentPanes: ['agent-1'] });
+  try {
+    setControl(true);
+    assert.equal((await ask(server, { token: server.token, op: 'input', pane: 'agent-1', text: 'y\r' })).error, 'agent-pane');
+    assert.equal((await ask(server, { token: server.token, op: 'close', pane: 'agent-1' })).error, 'agent-pane');
+    assert.equal((await ask(server, { token: server.token, op: 'input', pane: 'pane-1', text: 'ls\r' })).ok, true, '셸 터미널은 그대로');
+    setAgents(true);
+    assert.equal((await ask(server, { token: server.token, op: 'input', pane: 'agent-1', text: 'y\r' })).ok, true);
+    assert.deepEqual(inputs, [['pane-1', 'ls\r'], ['agent-1', 'y\r']]);
+    assert.deepEqual(closed, []);
+  } finally { server.close(); fs.rmSync(folder, { recursive: true, force: true }); }
+
+  const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-status-'));
+  const plain = createStatusServer({
+    folder: bare, runs: createRunStore({}), snapshot: () => ({}),
+    control: { enabled: () => true, isPane: () => true, input: () => assert.fail('보내면 안 된다'), close: () => assert.fail('닫으면 안 된다') }
+  });
+  try {
+    assert.equal((await ask(plain, { token: plain.token, op: 'input', pane: 'x', text: 'y' })).error, 'agent-pane');
+  } finally { plain.close(); fs.rmSync(bare, { recursive: true, force: true }); }
 });

@@ -2,7 +2,9 @@
 //  - 인증·범위: 사용자 데이터 폴더(status\connection.json)에 파이프 이름과 앱을 켤 때마다 바뀌는 토큰을 적는다.
 //    이 파일을 읽을 수 있는 사용자 프로세스만 말할 수 있다. 이름 있는 파이프(로컬)만 쓰고 네트워크 포트는 열지 않는다.
 //  - 권한 구분: status(읽기)와 외부 실행 알림(run-start·run-end)은 늘 받는다. 터미널 제어(input·close)는 설정에서
-//    켰을 때만 받는다(기본 꺼짐).
+//    켰을 때만 받는다(기본 꺼짐). 에이전트 터미널은 그와 별도로 '에이전트 터미널도 허용'을 켜야 받는다(기본 꺼짐):
+//    앱 안의 에이전트도 같은 사용자로 돌아 토큰 파일을 읽을 수 있고(Windows에서는 mode 0o600이 효과가 없다),
+//    그러면 다른 에이전트의 승인 화면에 입력하거나 그 터미널을 닫을 수 있기 때문이다.
 //  - 외부 실행 식별: 실행 ID(HERMIT_RUN_ID)와 셸 pid로 등록한다. 같은 셸 pid에서 아직 끝나지 않은 실행이 있으면 다시 등록하지
 //    않고 그 실행 ID를 돌려준다. 셸이 사라진 외부 실행은 읽을 때 끝낸다.
 // 한 연결 = 요청 한 줄(JSON) → 응답 한 줄(JSON).
@@ -19,7 +21,8 @@ function alive(pid) {
   try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; }
 }
 
-// runs: main/runs.cjs의 저장소, snapshot(): 렌더러가 보낸 터미널 목록, control: { enabled(), isPane(id), input(id, text), close(id) }
+// runs: main/runs.cjs의 저장소, snapshot(): 렌더러가 보낸 터미널 목록,
+// control: { enabled(), isPane(id), isAgentPane(id), agentsAllowed(), input(id, text), close(id) }
 function createStatusServer({ folder, runs, snapshot, control, isAlive = alive, now = Date.now }) {
   const token = randomBytes(24).toString('hex');
   const name = 'hermit-status-' + process.pid + '-' + randomBytes(6).toString('hex');
@@ -73,6 +76,7 @@ function createStatusServer({ folder, runs, snapshot, control, isAlive = alive, 
       case 'close': {
         if (!control.enabled()) return { ok: false, error: 'control-disabled' };
         if (typeof message.pane !== 'string' || !control.isPane(message.pane)) return { ok: false, error: 'unknown-pane' };
+        if (!control.agentsAllowed?.() && control.isAgentPane?.(message.pane) !== false) return { ok: false, error: 'agent-pane' };
         if (message.op === 'close') { control.close(message.pane); return { ok: true }; }
         if (typeof message.text !== 'string' || !message.text || message.text.length > 8000) return { ok: false, error: 'invalid' };
         control.input(message.pane, message.text);
