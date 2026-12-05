@@ -23,12 +23,15 @@ export function classify(entry = {}) {
   const resultUnseen = !!(result && !result.seen);
   let state = 'idle';
   let text = '';
-  if (entry.tui === 'waiting') state = 'waiting';
-  else if (entry.tui === 'failed' || (entry.exited && entry.exitCode)) state = 'failed';
+  // 프로세스가 끝났으면 늦게 남은 훅 신호(입력 대기·작업 중)보다 종료가 앞선다(끝난 터미널은 기다리지도 일하지도 않는다).
+  const live = !entry.exited;
+  if (entry.exited && entry.exitCode) state = 'failed';
+  else if (live && entry.tui === 'waiting') state = 'waiting';
+  else if (entry.tui === 'failed') state = 'failed';
   else if (isShell && !entry.commandRunning && resultUnseen && result.ok === false) state = 'failed';
   else if (entry.tui === 'done' && entry.unseen) state = 'done';
   else if (isShell && !entry.commandRunning && resultUnseen && result.ok !== false && (result.duration ?? 0) >= longCommandMs) state = 'done';
-  else if (entry.tui === 'working') state = 'working';
+  else if (live && entry.tui === 'working') state = 'working';
   else if (entry.commandRunning || (!isShell && entry.runStatus === 'running' && !entry.tui)) state = 'running';
 
   if (state === 'failed') {
@@ -112,16 +115,35 @@ export function filterTerminals(items, prefs = listDefaults) {
 }
 
 // 프로젝트 영역: 프로젝트마다 상태별 개수(유휴 제외).
+// 묶는 기준은 폴더 경로다(대소문자·구분자·끝 구분자 무시). 이름만으로 묶으면 다른 위치의 같은 이름 저장소가 합쳐진다.
+// 폴더를 모르는 항목만 이름으로 묶는다.
+export function folderKey(folder) {
+  return String(folder ?? '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
+}
 export function projectSummary(items) {
   const projects = new Map();
   for (const item of items) {
     const name = item.project || '';
-    if (!projects.has(name)) projects.set(name, { project: name, folder: item.projectFolder ?? '', total: 0, counts: {} });
-    const entry = projects.get(name);
+    const folder = item.projectFolder ?? '';
+    const key = folder ? 'folder:' + folderKey(folder) : 'name:' + name;
+    if (!projects.has(key)) projects.set(key, { project: name, folder, total: 0, counts: {} });
+    const entry = projects.get(key);
     entry.total++;
     if (item.state !== 'idle') entry.counts[item.state] = (entry.counts[item.state] ?? 0) + 1;
   }
   return [...projects.values()];
+}
+
+// 이름이 같은 프로젝트가 여럿이면 상위 폴더 이름을 붙여 구분한다(hermit · IdeaProjects, hermit · work).
+// 상위 폴더 이름까지 같으면 전체 경로를 쓴다.
+export function projectLabels(entries) {
+  const parentOf = folder => String(folder ?? '').split(/[\\/]/).filter(Boolean).slice(-2, -1)[0] ?? '';
+  const byName = new Map();
+  for (const entry of entries) byName.set(entry.project, (byName.get(entry.project) ?? 0) + 1);
+  const labels = entries.map(entry => (byName.get(entry.project) > 1 && entry.folder ? entry.project + ' · ' + parentOf(entry.folder) : entry.project));
+  const byLabel = new Map();
+  for (const label of labels) byLabel.set(label, (byLabel.get(label) ?? 0) + 1);
+  return labels.map((label, index) => (byLabel.get(label) > 1 && entries[index].folder ? entries[index].folder : label));
 }
 
 // 트레이와 유휴 자동 업데이트가 읽는 개수. 작업 세션만이 아니라 열린 터미널 전체(프로필로 연 에이전트·일반 셸)를 센다.
@@ -166,5 +188,5 @@ if (typeof window !== 'undefined') {
     },
     onChange: listener => listeners.add(listener)
   };
-  window.hermitTerminalModel = { stateOrder, stateLabels, classify, sortTerminals, keepOrder, distinguish, secondLine, projectSummary, shortAge, agentLabel, filterTerminals, activityCounts, listPrefs };
+  window.hermitTerminalModel = { stateOrder, stateLabels, classify, sortTerminals, keepOrder, distinguish, secondLine, projectSummary, projectLabels, folderKey, shortAge, agentLabel, filterTerminals, activityCounts, listPrefs };
 }
