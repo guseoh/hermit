@@ -575,6 +575,107 @@ function renderHistory() {
   window.decorateTaskList?.();
 }
 
+// 상태 거르기(UI-L03). 앱을 다시 켜도 고른 것을 지킨다.
+const terminalStateFilterKey = 'hermit-terminal-state-filter-v1';
+// 모델 모듈은 이 스크립트 뒤에 읽히므로 값 확인은 그릴 때 한다.
+let terminalStateFilter = localStorage.getItem(terminalStateFilterKey) || 'all';
+function setTerminalStateFilter(id) {
+  terminalStateFilter = window.hermitTerminalModel?.normalizeStateFilter(id) ?? 'all';
+  localStorage.setItem(terminalStateFilterKey, terminalStateFilter);
+  tasksSidebar();
+}
+function renderStateFilter(counts) {
+  const host = byId('terminal-state-filter');
+  const model = window.hermitTerminalModel;
+  if (!host || !model) return;
+  terminalStateFilter = model.normalizeStateFilter(terminalStateFilter);
+  if (!host.children.length) {
+    for (const filter of model.stateFilters) {
+      const chip = button('', () => setTerminalStateFilter(terminalStateFilter === filter.id && filter.id !== 'all' ? 'all' : filter.id));
+      chip.className = 'state-chip';
+      chip.dataset.filter = filter.id;
+      const name = document.createElement('span');
+      name.textContent = filter.label;
+      const count = document.createElement('span');
+      count.className = 'state-chip-count';
+      chip.append(name, count);
+      host.append(chip);
+    }
+    const next = button('', () => focusNextAttention(1));
+    next.className = 'icon-button state-next';
+    setPanelIcon(next, 'arrow-down');
+    host.append(next);
+  }
+  for (const chip of host.querySelectorAll('.state-chip')) {
+    const id = chip.dataset.filter;
+    const label = model.stateFilters.find(filter => filter.id === id)?.label ?? id;
+    chip.setAttribute('aria-pressed', String(id === terminalStateFilter));
+    chip.querySelector('.state-chip-count').textContent = counts[id] ? String(counts[id]) : '';
+    chip.dataset.empty = String(!counts[id]);
+    chip.title = label + ' 터미널 ' + (counts[id] ?? 0) + '개' + (id === 'attention' ? ' (입력 대기·실패·확인하지 않은 완료)' : '');
+    chip.setAttribute('aria-label', chip.title);
+  }
+  const next = host.querySelector('.state-next');
+  const keys = window.hermitKeybindings?.keysFor?.('terminal.nextAttention');
+  next.title = next.ariaLabel = '다음 실패·입력 대기 터미널로' + (keys ? ' (' + keys + ')' : '');
+  next.disabled = !counts.attention;
+}
+
+// 목록 부분 갱신(UI-L01): 줄(터미널·파이프라인 묶음)마다 새로 만든 것과 화면에 있는 것이 같으면 화면의 것을 그대로 둔다.
+// 바뀐 줄만 갈아 끼우고 순서가 다른 줄만 옮기므로, 포커스·스크롤·호버가 갱신 때마다 흔들리지 않는다.
+const sidebarStats = window.hermitSidebarStats = { renders: 0, built: 0, reused: 0 };
+function sidebarRowKey(node) {
+  return node.dataset?.terminalRow ? 'row:' + node.dataset.terminalRow
+    : node.dataset?.pipelineGroup ? 'group:' + node.dataset.pipelineGroup
+      : 'node:' + node.className;
+}
+function syncSidebarRows(host, nodes) {
+  sidebarStats.renders++;
+  const previous = new Map([...host.children].map(child => [sidebarRowKey(child), child]));
+  const next = nodes.map(node => {
+    const old = previous.get(sidebarRowKey(node));
+    if (old && old.isEqualNode(node)) { sidebarStats.reused++; return old; }
+    sidebarStats.built++;
+    return node;
+  });
+  next.forEach((node, index) => { if (host.children[index] !== node) host.insertBefore(node, host.children[index] ?? null); });
+  while (host.children.length > next.length) host.lastElementChild.remove();
+}
+
+// 목록 키보드 이동(UI-L05): 위·아래·Home·End로 줄 사이를 옮기고 Enter·Space로 연다(줄은 단추다).
+byId('terminal-rows').addEventListener('keydown', event => {
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) || event.altKey || event.ctrlKey) return;
+  const rows = [...byId('terminal-rows').querySelectorAll('.terminal-row-main')].filter(node => node.offsetParent);
+  if (!rows.length) return;
+  const at = rows.indexOf(document.activeElement);
+  const target = event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1
+    : Math.max(0, Math.min(rows.length - 1, at + (event.key === 'ArrowDown' ? 1 : -1)));
+  event.preventDefault();
+  rows[target].focus();
+  rows[target].scrollIntoView({ block: 'nearest' });
+});
+
+// 다음 실패·입력 대기 터미널로(분할·탭 어디에 있든). 상태 거르기와 검색은 보지 않는다(가려진 터미널도 찾는다).
+function focusNextAttention(direction = 1) {
+  const model = window.hermitTerminalModel;
+  if (!model) return null;
+  const items = model.sortTerminals(model.filterTerminals(terminalItems(), model.listPrefs.get()));
+  const current = currentPane();
+  const target = model.nextAttention(items, current?.id ?? null, direction);
+  if (!target) { toast('실패하거나 입력을 기다리는 터미널이 없습니다.', { kind: 'info', timeout: 2500 }); return null; }
+  goToTerminal(target);
+  return target.id;
+}
+window.focusNextAttention = focusNextAttention;
+
+// 읽음 동기화: 터미널을 실제로 보면(패널 선택·탭 전환·창 포커스) 목록·탭 기호·현황판·상태바가 같은 순간에 '봄'으로 바뀐다.
+// 예전에는 목록에서 고를 때만 작업·실행 기록의 '확인하지 않은 완료'를 지웠다.
+window.hermitSeePane = pane => {
+  if (!pane || document.hidden) return;
+  if (pane.tab?.task) markTaskSeen(pane.tab.task);
+  if (pane.runId && liveRuns.get(pane.runId)?.unseen) seeRun(pane.runId);
+};
+
 function tasksSidebar() {
   scheduleTrayState();
   refreshTabGlyphs();
@@ -593,19 +694,25 @@ function tasksSidebar() {
   let items = model.filterTerminals(all, model.listPrefs.get()).filter(item => !projectFilter || projectKey(item.projectFolder || '') === projectFilter);
   if (query) items = items.filter(item => [model.agentLabel(item.agent), item.text, item.name, item.project, item.branch, item.location, item.cwd]
     .join(' ').toLowerCase().includes(query));
+  // 상태 거르기(전체·주의·실패·작업 중): 개수는 검색·프로젝트 거르기까지 한 뒤의 목록 기준.
+  renderStateFilter(model.stateFilterCounts(items));
+  items = model.filterByState(items, terminalStateFilter);
   let ordered = model.sortTerminals(items);
   // 목록에 포커스가 있으면 순서를 지킨다(눈앞에서 줄이 뛰지 않게). 포커스가 나가면 다시 정렬한다.
   const focusedRow = document.activeElement?.closest?.('#terminal-rows [data-terminal-row]');
   if (focusedRow && lastTerminalOrder) ordered = model.keepOrder(ordered, lastTerminalOrder);
   lastTerminalOrder = ordered.map(item => item.id);
-  rowsHost.replaceChildren(...groupPipelineRows(ordered));
+  const nodes = groupPipelineRows(ordered);
   if (!ordered.length) {
     const empty = document.createElement('p');
     empty.className = 'empty sidebar-empty';
-    empty.textContent = query || projectFilter ? '맞는 터미널이 없습니다.' : '열린 터미널이 없습니다. + 로 터미널을 엽니다.';
-    rowsHost.append(empty);
+    const filterLabel = model.stateFilters.find(filter => filter.id === terminalStateFilter)?.label;
+    empty.textContent = terminalStateFilter !== 'all' ? '‘' + filterLabel + '’에 맞는 터미널이 없습니다.'
+      : query || projectFilter ? '맞는 터미널이 없습니다.' : '열린 터미널이 없습니다. + 로 터미널을 엽니다.';
+    nodes.push(empty);
   }
-  if (focusedRow) rowsHost.querySelector('[data-terminal-row="' + CSS.escape(focusedRow.dataset.terminalRow) + '"] .terminal-row-main')?.focus({ preventScroll: true });
+  syncSidebarRows(rowsHost, nodes);
+  if (focusedRow && !rowsHost.contains(focusedRow)) rowsHost.querySelector('[data-terminal-row="' + CSS.escape(focusedRow.dataset.terminalRow) + '"] .terminal-row-main')?.focus({ preventScroll: true });
   byId('terminal-count').textContent = '터미널 ' + all.length;
   renderProjects(all);
   pushStatusSnapshot(model.sortTerminals(model.filterTerminals(all, model.listPrefs.get())));

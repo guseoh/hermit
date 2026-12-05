@@ -310,6 +310,7 @@ function filteredResults() {
   const query = byId('results-search').value.trim().toLowerCase();
   const records = scope === 'session' ? currentPane()?.records ?? [] : availableResults();
   return records.filter(record => (scope !== 'pinned' || resultPins.some(pin => pin.id === record.id)) &&
+    (scope !== 'failed' || record.ok === false) &&
     (!query || record.text.toLowerCase().includes(query) || record.label.toLowerCase().includes(query)));
 }
 
@@ -344,6 +345,7 @@ function updateExportButtons() {
   byId('copy').disabled = disabled;
   byId('save').disabled = disabled;
   byId('attach-terminal-results').disabled = disabled;
+  window.ptyBridge?.refreshTargetLabels?.();
   const all = byId('select-all');
   all.disabled = !records.length;
   byId('selected-count').textContent = count + '개 선택';
@@ -363,6 +365,31 @@ function setRowSelected(row, selected) {
   const box = row.querySelector('input[type=checkbox]');
   if (box) box.checked = selected;
   refreshRecordChip(record);
+}
+
+// 결과 복사 글. 출력은 ANSI 제어열·끝 공백을 지운다.
+const ansiPattern = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]/g;
+function resultCopyText(record, kind) {
+  const command = record.command ?? record.label ?? '';
+  const output = String(record.output ?? '').replace(ansiPattern, '').replace(/[ \t]+$/gm, '').replace(/\s+$/, '');
+  if (kind === 'command') return command;
+  if (kind === 'output') return output;
+  const code = Number.isFinite(record.exitCode) ? record.exitCode : record.ok ? 0 : null;
+  const status = record.ok === false ? '실패' + (code === null ? '' : ' (종료 코드 ' + code + ')') : record.ok ? '성공' : '결과 모름';
+  const when = record.at ? new Date(record.at).toLocaleString('ko-KR', { hour12: false }) : '';
+  const meta = [status, when, record.duration >= 1000 ? formatDuration(record.duration) : '', record.sourceCwd ?? ''].filter(Boolean).join(' · ');
+  return '```powershell\n' + command + '\n```\n' + meta + (output ? '\n\n```text\n' + output + '\n```' : '\n\n(출력 없음)');
+}
+function resultCopyItems(record) {
+  const copyAs = (kind, done) => async () => {
+    try { await api.copy(resultCopyText(record, kind)); byId('results-feedback').textContent = done; toast(done, { kind: 'info', timeout: 2000 }); }
+    catch (error) { report(error); }
+  };
+  return [
+    ['명령 복사', copyAs('command', '명령을 복사했습니다.')],
+    ['출력 복사', copyAs('output', '출력을 복사했습니다.'), !String(record.output ?? '').trim()],
+    ['전체 복사 (명령·상태·출력)', copyAs('all', '명령·상태·출력을 복사했습니다.')]
+  ];
 }
 
 function resultRow(pane, record) {
@@ -414,7 +441,16 @@ function resultRow(pane, record) {
   pin.setAttribute('aria-label', pin.title);
   pin.setAttribute('aria-pressed', String(pinned));
   setPanelIcon(pin, 'pin');
-  row.append(label, pin);
+  // 결과 하나 복사(UI-R01·R05): 명령만, 출력만(제어 문자 없이), 전체(명령·상태·출력을 Markdown 블록으로).
+  const copy = button('', () => {
+    const rect = copy.getBoundingClientRect();
+    showContextMenu(resultCopyItems(record), rect.right - 200, rect.bottom + 2, '결과 복사');
+  });
+  copy.className = 'icon-button result-copy';
+  copy.title = '복사 (명령·출력·전체)';
+  copy.setAttribute('aria-label', record.label + ' 복사');
+  setPanelIcon(copy, 'copy');
+  row.append(label, copy, pin);
   if (output) {
     const preview = document.createElement('details');
     preview.className = 'command-preview';
@@ -584,7 +620,7 @@ function renderResults() {
   if (!records.length) {
     const empty = document.createElement('p');
     empty.className = 'empty results-empty';
-    const searching = byId('results-search').value.trim() || byId('results-scope').value === 'pinned';
+    const searching = byId('results-search').value.trim() || ['pinned', 'failed'].includes(byId('results-scope').value);
     empty.textContent = !pane ? '터미널을 열어 명령을 실행하세요.' : searching ? '조건에 맞는 결과가 없습니다.'
       : '이 터미널에서 명령이 끝나면 여기에 쌓입니다. PowerShell 프롬프트에서 친 명령만 기록됩니다.';
     list.append(empty);
@@ -679,6 +715,8 @@ function typedCommand(pane) {
 // 터미널을 보면 확인하지 않은 결과를 본 것으로 한다.
 function markPaneSeen(pane) {
   if (pane?.lastResult && !pane.lastResult.seen) { pane.lastResult.seen = true; window.scheduleTerminalList?.(); }
+  // 작업·실행 기록의 '확인하지 않은 완료'도 같이 지운다(목록·탭·현황판이 같은 순간에 바뀐다).
+  window.hermitSeePane?.(pane);
 }
 
 function selectPane(pane, focus = false) {

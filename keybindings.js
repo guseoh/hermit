@@ -14,6 +14,8 @@ const keybindingActions = [
   { id: 'palette.openF1', group: '일반', label: '명령 팔레트 (F1)', keys: 'F1', when: 'always', run: () => openPalette() },
   { id: 'task.switch', group: '작업', label: '작업으로 이동', keys: 'Ctrl+K', when: '!terminalFocus', run: () => openPalette('tasks') },
   { id: 'task.nextWaiting', group: '작업', label: '입력 대기 중인 작업으로', keys: 'Ctrl+Shift+Y', when: 'always', run: () => focusWaitingTask() },
+  { id: 'terminal.nextAttention', group: '터미널', label: '다음 실패·입력 대기 터미널로', keys: 'Ctrl+Shift+J', when: 'always', run: () => window.focusNextAttention?.(1) },
+  { id: 'terminal.previousAttention', group: '터미널', label: '이전 실패·입력 대기 터미널로', keys: 'Ctrl+Alt+Shift+J', when: 'always', run: () => window.focusNextAttention?.(-1) },
   // 셸은 Ctrl+W를 단어 지우기로 쓰므로, 터미널 안에서는 Ctrl+Shift+W로 탭을 닫는다(Windows Terminal과 같다).
   { id: 'tab.close', group: '탭·패널', label: '현재 탭 닫기', keys: 'Ctrl+W', when: '!terminalFocus', run: () => closeCurrentWorkTab() },
   { id: 'tab.closeInTerminal', group: '탭·패널', label: '현재 탭 닫기 (터미널 안)', keys: 'Ctrl+Shift+W', when: 'always', run: () => closeCurrentWorkTab() },

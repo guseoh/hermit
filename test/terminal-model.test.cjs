@@ -135,3 +135,32 @@ test('트레이·유휴 업데이트 개수: 작업 세션이 아닌 터미널�
   assert.deepEqual(activityCounts(), { working: 0, waiting: 0, busy: 0 });
   assert.deepEqual(activityCounts([null], [null]), { working: 0, waiting: 0, busy: 0 });
 });
+
+test('상태 거르기: 전체·주의(대기·실패·안 본 완료)·실패·작업 중과 개수', async () => {
+  const { filterByState, stateFilterCounts, normalizeStateFilter } = await load();
+  const items = [{ id: 'a', state: 'waiting' }, { id: 'b', state: 'failed' }, { id: 'c', state: 'done' }, { id: 'd', state: 'working' }, { id: 'e', state: 'running' }, { id: 'f', state: 'idle' }];
+  assert.deepEqual(filterByState(items, 'attention').map(item => item.id), ['a', 'b', 'c']);
+  assert.deepEqual(filterByState(items, 'failed').map(item => item.id), ['b']);
+  assert.deepEqual(filterByState(items, 'working').map(item => item.id), ['d', 'e']);
+  assert.equal(filterByState(items, 'all').length, 6);
+  assert.equal(filterByState(items, '모름').length, 6, '모르는 값은 전체');
+  assert.deepEqual(stateFilterCounts(items), { all: 6, attention: 3, failed: 1, working: 2 });
+  assert.equal(normalizeStateFilter('failed'), 'failed');
+  assert.equal(normalizeStateFilter('<script>'), 'all');
+  assert.deepEqual(stateFilterCounts(null), { all: 0, attention: 0, failed: 0, working: 0 });
+});
+
+test('다음 주의 터미널: 실패 → 대기 → 안 본 완료 순으로 돌고, 거꾸로도 간다', async () => {
+  const { nextAttention } = await load();
+  const items = [{ id: 'w', state: 'waiting' }, { id: 'f1', state: 'failed' }, { id: 'i', state: 'idle' }, { id: 'd', state: 'done' }, { id: 'f2', state: 'failed' }];
+  assert.equal(nextAttention(items, null).id, 'f1', '지금 터미널이 주의 대상이 아니면 첫 실패');
+  assert.equal(nextAttention(items, 'i').id, 'f1');
+  assert.equal(nextAttention(items, 'f1').id, 'f2');
+  assert.equal(nextAttention(items, 'f2').id, 'w');
+  assert.equal(nextAttention(items, 'w').id, 'd');
+  assert.equal(nextAttention(items, 'd').id, 'f1', '끝에서 처음으로');
+  assert.equal(nextAttention(items, 'f1', -1).id, 'd', '거꾸로');
+  assert.equal(nextAttention(items, null, -1).id, 'd');
+  assert.equal(nextAttention([{ id: 'x', state: 'idle' }], null), null);
+  assert.equal(nextAttention(null, null), null);
+});
