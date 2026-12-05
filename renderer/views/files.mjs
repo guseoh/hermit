@@ -29,7 +29,8 @@ function rowFor(root, entry, depth) {
   const open = entry.dir && expanded.get(root)?.has(entry.path);
   if (entry.dir) row.setAttribute('aria-expanded', String(!!open));
   const icon = document.createElement('span');
-  setPanelIcon(icon, entry.dir ? (open ? 'folder-open' : 'folder') : 'files');
+  if (window.hermitIconPack) window.hermitIconPack.renderFileIcon(icon, entry.name, entry.dir, open);
+  else setPanelIcon(icon, entry.dir ? (open ? 'folder-open' : 'folder') : 'files');
   const name = document.createElement('span');
   name.className = 'files-name';
   name.textContent = entry.name;

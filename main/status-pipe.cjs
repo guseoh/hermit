@@ -85,6 +85,52 @@ function createStatusServer({ folder, runs, snapshot, control, isAlive = alive, 
         runs.report({ kind: 'run-end', runId: run.id, exitCode: Number.isInteger(message.exitCode) ? message.exitCode : undefined });
         return { ok: true };
       }
+      case 'spaces': {
+        sweep();
+        const terms = (snapshot() ?? {}).terminals ?? [];
+        const byProject = new Map();
+        for (const t of terms) {
+          const name = t.project || '기타';
+          if (!byProject.has(name)) byProject.set(name, { project: name, total: 0, counts: {}, terminals: [] });
+          const g = byProject.get(name);
+          g.total++;
+          if (t.state && t.state !== 'idle') g.counts[t.state] = (g.counts[t.state] ?? 0) + 1;
+          g.terminals.push({ id: t.id, agent: t.agent, state: t.state, branch: t.branch });
+        }
+        return { ok: true, at: now(), spaces: [...byProject.values()] };
+      }
+      case 'spawn':
+      case 'focus':
+      case 'layout': {
+        if (!control.enabled()) return { ok: false, error: 'control-disabled' };
+        if (message.op === 'layout') {
+          const mode = String(message.mode ?? '');
+          if (!['mux', 'board', 'mission', 'review'].includes(mode)) return { ok: false, error: 'invalid' };
+          control.layout?.(mode);
+          return { ok: true, mode };
+        }
+        if (message.op === 'focus') {
+          if (typeof message.pane !== 'string' || !control.isPane(message.pane)) return { ok: false, error: 'unknown-pane' };
+          control.focus?.(message.pane);
+          return { ok: true };
+        }
+        const launcher = String(message.launcher ?? 'shell');
+        if (!['shell', 'pwsh', 'claude', 'codex', 'agy'].includes(launcher)) return { ok: false, error: 'invalid' };
+        const split = ['tab', 'right', 'down'].includes(message.split) ? message.split : 'tab';
+        const cwd = typeof message.cwd === 'string' && message.cwd.length <= 400 ? message.cwd : '';
+        control.spawn?.({ launcher, split, cwd, worktree: message.worktree === true });
+        return { ok: true };
+      }
+      case 'tail': {
+        if (!control.enabled()) return { ok: false, error: 'control-disabled' };
+        if (typeof message.pane !== 'string' || !control.isPane(message.pane)) return { ok: false, error: 'unknown-pane' };
+        const rule = control.paneRule?.(message.pane) ?? null;
+        if (rule === 'deny') return { ok: false, error: 'pane-denied' };
+        if (rule !== 'allow' && !control.agentsAllowed?.() && control.isAgentPane?.(message.pane) !== false) return { ok: false, error: 'agent-pane' };
+        const lines = Math.max(1, Math.min(200, Number(message.lines) || 25));
+        const text = control.tail?.(message.pane, lines) ?? '';
+        return { ok: true, pane: message.pane, text };
+      }
       case 'input':
       case 'close': {
         if (!control.enabled()) return { ok: false, error: 'control-disabled' };

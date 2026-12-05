@@ -8,9 +8,9 @@ require('../agents.js');
 
 const load = name => import(pathToFileURL(path.join(__dirname, '..', 'renderer', 'core', name)).href);
 
-test('컬러 스킴 10종은 바탕·글자·커서·선택과 ANSI 16색을 모두 #rrggbb로 갖는다', async () => {
+test('컬러 스킴 20종은 바탕·글자·커서·선택과 ANSI 16색을 모두 #rrggbb로 갖는다', async () => {
   const { schemes, colorKeys, colorPattern } = await load('terminal-schemes.mjs');
-  assert.equal(Object.keys(schemes).length, 10);
+  assert.equal(Object.keys(schemes).length, 20);
   for (const [id, scheme] of Object.entries(schemes)) {
     assert.ok(scheme.name, id);
     assert.deepEqual(Object.keys(scheme.colors).sort(), [...colorKeys].sort(), id);

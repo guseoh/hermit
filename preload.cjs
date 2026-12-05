@@ -87,6 +87,7 @@ contextBridge.exposeInMainWorld('workbench', {
   statusControl: enabled => ipcRenderer.invoke('status-control', enabled),
   statusInfo: () => ipcRenderer.invoke('status-info'),
   onExternalClose: callback => ipcRenderer.on('external-close', (_, id) => callback(id)),
+  onExternalAction: callback => ipcRenderer.on('external-action', (_, payload) => callback(payload)),
   pipelineList: () => ipcRenderer.invoke('pipeline-list'),
   pipelineProblems: () => ipcRenderer.invoke('pipeline-problems'),
   pipelineRemove: id => ipcRenderer.invoke('pipeline-remove', id),
@@ -165,6 +166,8 @@ contextBridge.exposeInMainWorld('workbench', {
   presetImport: () => ipcRenderer.invoke('preset-import'),
   themeGet: () => ipcRenderer.invoke('theme-get'),
   themeSet: source => ipcRenderer.invoke('theme-set', source),
+  windowChromeSet: payload => ipcRenderer.invoke('window-chrome-set', payload),
+  setPromptTheme: theme => ipcRenderer.invoke('prompt-theme-set', theme),
   onThemeChanged: callback => {
     const listener = (_event, state) => callback(state);
     ipcRenderer.on('theme-changed', listener);

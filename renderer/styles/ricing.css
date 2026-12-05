@@ -1,0 +1,196 @@
+/* Hermit Terminal-Native Ricing & Tiling Multiplexer Styles (Phase 1~5)
+   Herdr · Ghostty · Hyprland 감성: 고정폭 크롬, 미세 모서리, 패인 간격·테두리·디밍,
+   Nerd Font / ASCII 글리프, 상태줄 스킨 4종, 스킴↔앱 크롬 동기화. */
+
+:root {
+  --nerd-font: 'Symbols Nerd Font Mono', 'MesloLGS Nerd Font Mono', 'MesloLGS Nerd Font', 'CaskaydiaMono Nerd Font Mono', 'JetBrainsMono Nerd Font Mono', var(--terminal-font);
+  --font: 'MesloLGS Nerd Font Mono', 'Cascadia Mono', 'D2Coding', 'Pretendard Variable', Consolas, monospace;
+  --radius: 3px;
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --radius-xl: 4px;
+  --header-h: 30px;
+  --tabbar-h: 24px;
+  --status-h: 22px;
+  --pane-gap: 4px;
+  --inactive-dim: 0.10;
+  --terminal-opacity: 1;
+}
+
+/* ── 엠블럼 & Nerd Font / ASCII 아이콘 ─────────────────────────────── */
+.window-emblem {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+}
+.window-emblem svg { width: 16px; height: 16px; display: block; }
+
+.tui-glyph {
+  font-family: var(--nerd-font);
+  font-size: 13px;
+  line-height: 1;
+  display: inline-grid;
+  place-items: center;
+  min-width: 14px;
+  font-style: normal;
+  font-weight: 400;
+}
+.tui-glyph[data-glyph]::before {
+  content: attr(data-glyph);
+}
+.tui-glyph-ascii {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: -0.04em;
+  font-weight: 600;
+}
+.file-devicon {
+  font-size: 12px;
+  min-width: 15px;
+  opacity: 0.92;
+}
+
+/* ── 타일링 패인 간격 · 테두리 스타일 · 비활성 디밍 ─────────────────── */
+#panel-tree {
+  padding: var(--pane-gap);
+  gap: var(--pane-gap);
+  background: var(--background);
+}
+.workspace-split {
+  gap: 0;
+}
+.workspace-panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+}
+.workspace-panel[data-focused="true"] {
+  border-color: var(--pane-border-active);
+}
+.workspace-panel:not([data-focused="true"]) .terminal-pane {
+  opacity: calc(1 - var(--inactive-dim));
+}
+.workspace-panel .terminal-pane {
+  transition: opacity var(--t-fast) var(--ease);
+}
+.terminal-pane .xterm-viewport,
+.terminal-pane .xterm-screen {
+  opacity: var(--terminal-opacity);
+}
+
+/* 테두리 스타일 4종: line(기본), box(완전 직각), rounded(둥근 TUI), glow(활성 광채) */
+:root[data-border-style="box"] .workspace-panel,
+:root[data-border-style="box"] button,
+:root[data-border-style="box"] input,
+:root[data-border-style="box"] dialog,
+:root[data-border-style="box"] [popover] {
+  border-radius: 0 !important;
+}
+:root[data-border-style="rounded"] .workspace-panel {
+  border-radius: 6px;
+}
+:root[data-border-style="glow"] .workspace-panel[data-focused="true"] {
+  border-color: var(--pane-border-active);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--pane-border-active) 55%, transparent),
+              0 0 14px -4px color-mix(in srgb, var(--pane-border-active) 45%, transparent);
+}
+
+/* Windows 11 Mica / Acrylic 투명 재질 연동 */
+:root[data-window-material="mica"] body,
+:root[data-window-material="acrylic"] body {
+  background: color-mix(in srgb, var(--background) 82%, transparent);
+}
+:root[data-window-material="mica"] aside,
+:root[data-window-material="acrylic"] aside,
+:root[data-window-material="mica"] #window-bar,
+:root[data-window-material="acrylic"] #window-bar,
+:root[data-window-material="mica"] #agent-usage,
+:root[data-window-material="acrylic"] #agent-usage {
+  background: color-mix(in srgb, var(--sidebar) 78%, transparent);
+}
+
+/* ── 상태줄 스킨 4종 (pipe · powerline · bracket · capsule) ─────────── */
+#agent-usage {
+  font-family: var(--mono);
+  font-size: 11px;
+  gap: 0 6px;
+  padding: 0 0 0 6px;
+}
+.status-mode-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 16px;
+  padding: 0 6px;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--primary-foreground);
+  background: var(--pane-border-active);
+  border-radius: var(--radius-sm);
+  flex: 0 0 auto;
+  cursor: pointer;
+  border: 0;
+  min-height: 16px;
+  box-shadow: none;
+}
+.status-mode-badge[data-mode="prefix"] {
+  background: var(--agent-question);
+  color: #111;
+}
+.status-mode-badge[data-mode="resize"] {
+  background: var(--warning);
+  color: #111;
+}
+:root[data-statusbar-style="powerline"] .status-mode-badge {
+  border-radius: 0;
+  padding: 0 10px 0 8px;
+  clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 50%, calc(100% - 6px) 100%, 0 100%);
+}
+:root[data-statusbar-style="bracket"] .status-mode-badge {
+  background: transparent;
+  color: var(--pane-border-active);
+  padding: 0 2px;
+}
+:root[data-statusbar-style="bracket"] .status-mode-badge::before { content: "["; }
+:root[data-statusbar-style="bracket"] .status-mode-badge::after { content: "]"; }
+:root[data-statusbar-style="capsule"] .status-mode-badge {
+  border-radius: 999px;
+  padding: 0 8px;
+}
+
+.status-cmd-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  min-height: 18px;
+  padding: 0 6px;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-family: var(--mono);
+  font-size: 11px;
+  border-radius: var(--radius-sm);
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.status-cmd-chip:hover { background: var(--accent); color: var(--foreground); }
+.status-cmd-chip[data-ok="false"] { color: var(--status-failed); }
+.status-cmd-chip[data-ok="true"] { color: var(--success); }
+
+/* ── 평면 터미널 칩 & 버튼 밀도 조정 ──────────────────────────────── */
+#terminal-state-filter .state-chip {
+  border-radius: var(--radius-sm);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea {
+  box-shadow: none;
+}

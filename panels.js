@@ -18,8 +18,8 @@ let onWorkspacePanelFocus;
 let onWorkspaceLayoutChanged;
 const panelDirections = { right: '오른쪽', down: '아래', left: '왼쪽', up: '위' };
 
-// Icons come from icons.js (Lucide). One look everywhere: 24px grid, stroke 2, sized by CSS (16px default).
-function setPanelIcon(element, name) {
+// Icons come from icons.js (Lucide) or hermitIconPack (Nerd Font / ASCII).
+function setPanelIconSvg(element, name) {
   const nodes = iconNodes[name];
   if (!element || !nodes) return;
   const ns = 'http://www.w3.org/2000/svg';
@@ -35,6 +35,13 @@ function setPanelIcon(element, name) {
   }
   element.replaceChildren(icon);
 }
+window.setPanelIconSvg = setPanelIconSvg;
+function setPanelIcon(element, name) {
+  if (!element || !name) return;
+  if (window.hermitIconPack) window.hermitIconPack.applyPackToElement(element, name, setPanelIconSvg);
+  else setPanelIconSvg(element, name);
+}
+window.setPanelIcon = setPanelIcon;
 for (const [id, name] of Object.entries({
   'window-project-toggle': 'project', 'show-changes': 'panel-right', 'open-terminal': 'plus',
   'open-app-settings': 'settings', 'window-split-right': 'split', 'window-split-down': 'down',
@@ -191,6 +198,10 @@ function workArea(panel) {
   const area = { panel, tabs: new Set(), current: null, tabOrder: [] };
   const bar = document.createElement('header');
   bar.className = 'pane-tabbar';
+  const indexBadge = document.createElement('span');
+  indexBadge.className = 'pane-index-badge';
+  indexBadge.setAttribute('aria-hidden', 'true');
+  area.indexBadge = indexBadge;
   area.strip = document.createElement('nav');
   area.strip.className = 'pane-tabs';
   area.strip.setAttribute('role', 'tablist');
@@ -211,10 +222,14 @@ function workArea(panel) {
   // 탭 줄 오른쪽은 ⋯ 하나(설계 §3.3): 터미널 동작·분할·탭 검색·배치 프리셋·최대화·배치 저장을 이 메뉴와 단축키로 연다.
   const tools = document.createElement('div');
   tools.className = 'pane-bar-actions';
+  const zoomBadge = document.createElement('span');
+  zoomBadge.className = 'pane-zoom-badge';
+  zoomBadge.textContent = 'Z';
+  zoomBadge.title = '패인 최대화 중 (Ctrl+B z로 복원)';
   const menu = iconButton('more', '메뉴 (분할·배치·터미널 동작)', () => showWorkspacePanelMenu(panel, menu));
   menu.setAttribute('aria-haspopup', 'menu');
-  tools.append(menu);
-  bar.append(area.strip, addGroup, spacer, area.actions, tools);
+  tools.append(zoomBadge, menu);
+  bar.append(indexBadge, area.strip, addGroup, spacer, area.actions, tools);
   area.empty = document.createElement('div');
   area.empty.className = 'pane-empty';
   panel.prepend(bar);
@@ -227,7 +242,12 @@ function workArea(panel) {
     strip.scrollLeft += event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? strip.clientWidth : 1);
   }, { passive: false });
   area.strip.addEventListener('keydown', event => tabListKeys(area, event));
-  bar.addEventListener('dblclick', event => { if (event.target === bar || event.target === spacer) newShellTab(undefined, area).catch(report); });
+  bar.addEventListener('dblclick', event => {
+    if (event.target === bar || event.target === spacer) {
+      if (leaves().length > 1) toggleMaximizedPanel(panel);
+      else newShellTab(undefined, area).catch(report);
+    }
+  });
   panel.addEventListener('focusin', () => focusWorkspacePanel(panel));
   panel.addEventListener('pointerdown', () => focusWorkspacePanel(panel));
   panel.workArea = area;
@@ -266,7 +286,17 @@ function tabIcon(tab) {
   const icon = hermitAgents.isAgent(launcher) ? agentMark(launcher) : document.createElement('span');
   if (!icon.classList.contains('agent-mark')) {
     icon.className = 'work-tab-icon';
-    setPanelIcon(icon, tab.panes ? 'terminal' : tab.icon ?? 'terminal');
+    if (tab.panes && launcher && window.hermitIconPack && window.hermitIconPack.getPack() !== 'sharp-svg') {
+      const info = window.hermitIconPack.launcherIcon(launcher, window.hermitIconPack.getPack());
+      const glyph = document.createElement('span');
+      glyph.className = window.hermitIconPack.getPack() === 'ascii' ? 'tui-glyph tui-glyph-ascii' : 'tui-glyph';
+      glyph.setAttribute('aria-hidden', 'true');
+      glyph.dataset.glyph = info.glyph;
+      if (info.color) glyph.style.color = info.color;
+      icon.replaceChildren(glyph);
+    } else {
+      setPanelIcon(icon, tab.panes ? 'terminal' : tab.icon ?? 'terminal');
+    }
   }
   // 프로필에 탭 색을 정했으면 아이콘 아래에 색 막대를 둔다.
   const accent = tab.profileId && window.hermitProfiles?.list().find(profile => profile.id === tab.profileId)?.accent;
@@ -301,10 +331,16 @@ function renderWorkArea(area) {
   const ordered = orderedAreaTabs(area);
   area.tabOrder = ordered;
   area.strip.replaceChildren(...ordered.map(item => tabElement(item, area)));
+  const allLeaves = leaves();
   area.panel.dataset.empty = String(!area.tabs.size);
+  area.panel.dataset.singleTab = String(allLeaves.length > 1 && ordered.length <= 1);
+  allLeaves.forEach((leaf, idx) => {
+    if (leaf.workArea?.indexBadge) leaf.workArea.indexBadge.textContent = allLeaves.length > 1 ? '#' + (idx + 1) : '';
+  });
   area.empty.hidden = !!area.tabs.size;
   if (!area.tabs.size) window.renderWelcome?.(area);
   revealActiveWorkTab(area.strip);
+  window.hermitTopBar?.schedule?.();
 }
 
 function tabElement(item, area) {

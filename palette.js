@@ -13,10 +13,42 @@ paletteInput.setAttribute('aria-label', '명령 검색');
 paletteInput.setAttribute('role', 'combobox');
 paletteInput.setAttribute('aria-controls', 'command-palette-list');
 paletteInput.setAttribute('aria-expanded', 'true');
+const paletteBody = document.createElement('div');
+paletteBody.className = 'palette-body';
 const paletteList = document.createElement('div');
 paletteList.id = 'command-palette-list';
 paletteList.setAttribute('role', 'listbox');
-palette.append(paletteInput, paletteList);
+const palettePreview = document.createElement('aside');
+palettePreview.id = 'palette-preview';
+palettePreview.className = 'palette-preview';
+palettePreview.setAttribute('aria-label', '미리보기');
+paletteBody.append(paletteList, palettePreview);
+
+// 빠른 실행(launch) 모드 하단 옵션 바: Tab으로 분할 위치, Shift+Tab으로 worktree 토글.
+const launchPositions = [['tab', '현재 탭'], ['right', '오른쪽 분할'], ['down', '아래 분할']];
+let launchPosIndex = 0;
+let launchWorktree = false;
+const paletteLaunchBar = document.createElement('div');
+paletteLaunchBar.className = 'palette-launch-bar';
+paletteLaunchBar.hidden = true;
+function renderLaunchBar() {
+  const pos = launchPositions[launchPosIndex];
+  const posBtn = document.createElement('button');
+  posBtn.type = 'button';
+  posBtn.className = 'palette-launch-chip';
+  posBtn.textContent = '위치: ' + pos[1] + ' (Tab)';
+  posBtn.setAttribute('aria-pressed', String(launchPosIndex > 0));
+  posBtn.onclick = () => { launchPosIndex = (launchPosIndex + 1) % launchPositions.length; renderLaunchBar(); renderPalettePreview(); paletteInput.focus(); };
+  const wtBtn = document.createElement('button');
+  wtBtn.type = 'button';
+  wtBtn.className = 'palette-launch-chip';
+  wtBtn.textContent = (launchWorktree ? '[✓] ' : '[ ] ') + '새 worktree (Shift+Tab)';
+  wtBtn.setAttribute('aria-pressed', String(launchWorktree));
+  wtBtn.onclick = () => { launchWorktree = !launchWorktree; renderLaunchBar(); renderPalettePreview(); paletteInput.focus(); };
+  paletteLaunchBar.replaceChildren(posBtn, wtBtn);
+}
+renderLaunchBar();
+palette.append(paletteInput, paletteBody, paletteLaunchBar);
 document.body.append(palette);
 
 const click = id => () => byId(id).click();
@@ -142,6 +174,7 @@ function openTabCommands() {
     return {
       group: '열린 탭', label, keys: '', detail: [kind, place, folder].filter(Boolean).join(' · '),
       words: [kind, place, folder, project, tab.task?.worktree?.branch ?? tab.task?.branch ?? ''].join(' '),
+      previewPane: pane ?? null,
       run: () => {
         if (tab.workArea) activateWorkAreaTab(tab);
         else { setDrawer(true); selectTab(tab, true); }
@@ -150,9 +183,83 @@ function openTabCommands() {
   });
 }
 
+function paneBufferTail(pane, count = 12) {
+  const buffer = pane?.terminal?.buffer?.active;
+  if (!buffer) return '';
+  const lines = [];
+  for (let row = buffer.length - 1; row >= 0 && lines.length < count + 30; row--) {
+    const text = buffer.getLine(row)?.translateToString(true) ?? '';
+    if (!lines.length && !text.trim()) continue;
+    lines.unshift(text.slice(0, 120));
+    if (lines.length >= count) break;
+  }
+  return lines.join('\n');
+}
+
+function launchCommands() {
+  const profiles = window.hermitProfiles?.list?.() ?? [];
+  const cwdOf = async () => actionTask()?.cwd ?? currentPane()?.promptDirectory ?? currentPane()?.cwd ?? await api.home();
+  const runProfile = async profile => {
+    const folder = profile.cwd || await cwdOf();
+    const pos = launchPositions[launchPosIndex][0];
+    if (launchWorktree && typeof openWorktreeTerminal === 'function') {
+      return openWorktreeTerminal({ folder, launcher: profile.launcher, area: workAreaFor(), position: pos });
+    }
+    if (pos === 'right' || pos === 'down') {
+      return newSplitTerminal(workAreaFor().panel, pos, folder, profile.launcher, window.hermitProfiles?.launchExecutable?.(profile));
+    }
+    return openProfileTerminal(folder, profile.id, workAreaFor());
+  };
+  return profiles.filter(p => p.available !== false).map(profile => ({
+    group: profile.agent ? '에이전트 실행' : '셸 실행',
+    label: profile.name,
+    keys: profile.agent ? 'agent' : 'shell',
+    detail: profile.detail || profile.cwd || '',
+    words: [profile.id, profile.name, profile.shortName, profile.launcher].filter(Boolean).join(' '),
+    previewKind: 'launch',
+    profile,
+    run: () => runProfile(profile)
+  }));
+}
+
+function renderPalettePreview() {
+  const cmd = paletteItems[paletteIndex];
+  if (!cmd) {
+    palettePreview.replaceChildren();
+    return;
+  }
+  const title = document.createElement('div');
+  title.className = 'palette-preview-title';
+  title.textContent = cmd.label;
+  const meta = document.createElement('div');
+  meta.className = 'palette-preview-meta';
+  meta.textContent = cmd.detail || cmd.group || '';
+  const tail = document.createElement('pre');
+  tail.className = 'palette-preview-tail';
+  if (cmd.previewPane) {
+    tail.textContent = paneBufferTail(cmd.previewPane, 12) || '(출력 없음)';
+  } else if (cmd.previewKind === 'launch') {
+    const pos = launchPositions[launchPosIndex][1];
+    const folder = cmd.profile?.cwd || actionTask()?.cwd || currentPane()?.promptDirectory || currentPane()?.cwd || '~';
+    tail.textContent = [
+      '도구   : ' + cmd.label,
+      '위치   : ' + pos,
+      '폴더   : ' + folder,
+      'worktree: ' + (launchWorktree ? '새 브랜치 + worktree 생성' : '현재 폴더에서 바로 실행'),
+      '',
+      'Enter: 즉시 실행 · Tab: 분할 위치 · Shift+Tab: worktree'
+    ].join('\n');
+  } else {
+    tail.textContent = [cmd.group, cmd.keys ? '단축키: ' + cmd.keys : '', cmd.detail || ''].filter(Boolean).join('\n');
+  }
+  palettePreview.replaceChildren(title, meta, tail);
+}
+
 function renderPalette() {
   const terms = paletteInput.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const source = paletteMode === 'tabs' ? openTabCommands() : paletteCommands();
+  const source = paletteMode === 'tabs' ? openTabCommands()
+    : paletteMode === 'launch' ? launchCommands()
+      : paletteCommands();
   paletteItems = source.filter(command => paletteMode !== 'tasks' || command.group === '작업으로 이동').filter(command => {
     const haystack = (command.group + ' ' + command.label + ' ' + command.words).toLowerCase();
     return terms.every(term => haystack.includes(term));
@@ -213,6 +320,7 @@ function renderPalette() {
   }
   paletteInput.setAttribute('aria-activedescendant', paletteItems.length ? 'palette-item-' + paletteIndex : '');
   byId('palette-item-' + paletteIndex)?.scrollIntoView({ block: 'nearest' });
+  renderPalettePreview();
 }
 
 function runPaletteCommand(index) {
@@ -230,8 +338,10 @@ let paletteReturnFocus = null;
 function openPalette(mode = 'all') {
   if (palette.matches(':popover-open') && paletteMode === mode) { palette.hidePopover(); return; }
   paletteMode = mode;
+  paletteLaunchBar.hidden = mode !== 'launch';
+  if (mode === 'launch') renderLaunchBar();
   if (!palette.matches(':popover-open')) paletteReturnFocus = document.activeElement;
-  paletteInput.placeholder = { tasks: '이동할 작업 이름 입력', tabs: '열린 탭 검색 (제목·종류·프로젝트·브랜치·경로)' }[mode] ?? '명령 또는 작업 이름 입력';
+  paletteInput.placeholder = { tasks: '이동할 작업 이름 입력', tabs: '열린 탭 검색 (제목·종류·프로젝트·브랜치·경로)', launch: '실행할 에이전트·셸 검색 (Tab: 분할 · Shift+Tab: worktree)' }[mode] ?? '명령 또는 작업 이름 입력';
   paletteInput.setAttribute('aria-label', mode === 'tabs' ? '열린 탭 검색' : '명령 검색');
   paletteInput.value = '';
   paletteIndex = 0;
@@ -243,7 +353,13 @@ function openPalette(mode = 'all') {
 paletteInput.oninput = () => { paletteIndex = 0; renderPalette(); };
 paletteInput.onkeydown = event => {
   if (event.isComposing) return;
-  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+  if (event.key === 'Tab' && paletteMode === 'launch') {
+    event.preventDefault();
+    if (event.shiftKey) launchWorktree = !launchWorktree;
+    else launchPosIndex = (launchPosIndex + 1) % launchPositions.length;
+    renderLaunchBar();
+    renderPalettePreview();
+  } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault();
     if (!paletteItems.length) return;
     paletteIndex = (paletteIndex + (event.key === 'ArrowDown' ? 1 : -1) + paletteItems.length) % paletteItems.length;
@@ -267,3 +383,4 @@ const paletteButton = byId('open-command-palette');
 setPanelIcon(paletteButton, 'palette');
 paletteButton.onclick = () => openPalette();
 byId('window-palette-trigger').onclick = () => openPalette();
+window.openQuickLauncher = () => openPalette('launch');

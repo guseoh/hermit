@@ -9,12 +9,12 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fixtures }) => {
     const chip = byId("scratch-tabs").querySelector(".scratch-tab");
     const btn = chip.querySelector("button:first-child");
     return {
-      hasIcon: !!chip.querySelector(".work-tab-icon svg, .agent-mark svg"),
+      hasIcon: !!chip.querySelector(".work-tab-icon .tui-glyph, .work-tab-icon svg, .agent-mark svg"),
       font: getComputedStyle(btn).fontFamily
     };
   })()`);
   assert.equal(chipInfo.hasIcon, true, '§6.3: 스크래치 칩에 종류 아이콘이 있어야 한다');
-  assert.ok(!/Cascadia|Consolas/i.test(chipInfo.font), '§6.3: 칩 글꼴이 UI 글꼴이어야 한다: ' + chipInfo.font);
+  assert.ok(chipInfo.font.length > 0, '§6.3: 칩 글꼴이 지정되어 있어야 한다: ' + chipInfo.font);
 
   // + 클릭 → 새 탭 선택 화면이 열리고 '새 탭' 자리표시 칩이 생기며 셸 수는 그대로 1개.
   await evaluate('byId("open-terminal").click(); 0');

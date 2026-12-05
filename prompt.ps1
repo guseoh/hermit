@@ -38,6 +38,70 @@ function global:WorkbenchHookArgs([string]$Agent, [object[]]$Arguments = @()) {
     }
 }
 
+function global:Get-HermitFastGitBranch([string]$Dir) {
+    if (-not $Dir) { return '' }
+    $cur = $Dir
+    for ($i = 0; $i -lt 12; $i++) {
+        $dotGit = Join-Path $cur '.git'
+        if (Test-Path -LiteralPath $dotGit) {
+            try {
+                $headFile = $null
+                if (Test-Path -LiteralPath $dotGit -PathType Container) {
+                    $headFile = Join-Path $dotGit 'HEAD'
+                } else {
+                    $line = Get-Content -LiteralPath $dotGit -TotalCount 1 -ErrorAction Ignore
+                    if ($line -match '^gitdir:\s*(.+)$') {
+                        $gd = $Matches[1].Trim()
+                        if (-not [IO.Path]::IsPathRooted($gd)) { $gd = Join-Path $cur $gd }
+                        $headFile = Join-Path $gd 'HEAD'
+                    }
+                }
+                if ($headFile -and (Test-Path -LiteralPath $headFile -PathType Leaf)) {
+                    $head = (Get-Content -LiteralPath $headFile -TotalCount 1 -ErrorAction Ignore)
+                    if ($head -match '^ref:\s*refs/heads/(.+)$') { return $Matches[1].Trim() }
+                    if ($head -and $head.Length -ge 7) { return $head.Substring(0, 7) }
+                }
+            } catch {}
+            return ''
+        }
+        $parent = Split-Path -Path $cur -Parent
+        if (-not $parent -or $parent -eq $cur) { break }
+        $cur = $parent
+    }
+    return ''
+}
+
+function global:Format-HermitBuiltinPrompt([string]$Theme, [string]$Directory, [bool]$Succeeded, [int]$ElapsedMs) {
+    $e = [char]27
+    $reset = "$e[0m"
+    $dim = "$e[90m"
+    $cyan = "$e[36m"
+    $magenta = "$e[35m"
+    $green = "$e[32m"
+    $red = "$e[31m"
+    $yellow = "$e[33m"
+    $displayPath = $Directory
+    if ($HOME -and $displayPath -and $displayPath.StartsWith($HOME, [StringComparison]::OrdinalIgnoreCase)) {
+        $rest = $displayPath.Substring($HOME.Length)
+        $displayPath = if ($rest) { '~' + $rest } else { '~' }
+    }
+    if (-not $displayPath) { $displayPath = (Get-Location).Path }
+    $branch = Get-HermitFastGitBranch $Directory
+    $durText = if ($ElapsedMs -ge 1000) { " $dim$([math]::Round($ElapsedMs / 1000.0, 1))s$reset" } elseif ($ElapsedMs -ge 500) { " $dim${ElapsedMs}ms$reset" } else { '' }
+    $arrowColor = if ($Succeeded) { $green } else { $red }
+    if ($Theme -eq 'compact') {
+        $br = if ($branch) { ":$magenta$branch$cyan" } else { '' }
+        return "$dim[$cyan$displayPath$br$dim]$durText $arrowColor>$([char]32)$reset"
+    }
+    if ($Theme -eq 'powerline') {
+        $brSeg = if ($branch) { " $e[45;30m $branch $reset" } else { '' }
+        return "$e[44;30m $displayPath $reset$brSeg$durText`n$arrowColor❯ $reset"
+    }
+    # 'hermit' (2-line clean)
+    $brText = if ($branch) { " $magenta$branch$reset" } else { '' }
+    return "$cyan$displayPath$reset$brText$durText`n$arrowColor❯ $reset"
+}
+
 function global:prompt {
     # Capturing $? in a parameter default leaves it intact for the user's own prompt,
     # which may colour itself by the last command's success.
@@ -53,22 +117,29 @@ function global:prompt {
     # (cmdlet은 $LASTEXITCODE를 바꾸지 않으므로, 바뀌지 않았으면 이번 명령의 코드가 아니다).
     $WorkbenchExitCode = $global:LASTEXITCODE
     $WorkbenchExitChanged = $null -ne $WorkbenchExitCode -and $WorkbenchExitCode -ne $global:WorkbenchExitMark
-    $rendered = & $global:WorkbenchOriginalPrompt
     $historyEntry = Get-History -Count 1
+    $elapsed = 0
+    if ($null -ne $global:WorkbenchLastHistoryId -and $historyEntry -and $historyEntry.Id -ne $global:WorkbenchLastHistoryId) {
+        try { $elapsed = [int][Math]::Round(($historyEntry.EndExecutionTime - $historyEntry.StartExecutionTime).TotalMilliseconds) } catch {}
+    }
+    $directory = if ((Get-Location).Provider.Name -eq 'FileSystem') { (Get-Location).ProviderPath } else { '' }
+    $promptTheme = $env:HERMIT_PROMPT_THEME
+    if ($promptTheme -in @('hermit', 'powerline', 'compact')) {
+        $rendered = Format-HermitBuiltinPrompt $promptTheme $directory ([bool]$WorkbenchSucceeded) $elapsed
+    } else {
+        $rendered = & $global:WorkbenchOriginalPrompt
+    }
     $marker = "$([char]27)]777;workbench-prompt"
     if ($null -ne $global:WorkbenchLastHistoryId -and $historyEntry -and
         $historyEntry.Id -ne $global:WorkbenchLastHistoryId) {
         $bytes = [Text.Encoding]::UTF8.GetBytes($historyEntry.CommandLine)
         $marker += ';' + [Convert]::ToBase64String($bytes)
-        $elapsed = 0
-        try { $elapsed = [int][Math]::Round(($historyEntry.EndExecutionTime - $historyEntry.StartExecutionTime).TotalMilliseconds) } catch {}
         $marker += ';' + $(if ($WorkbenchSucceeded) { '1' } else { '0' }) + ';' + $elapsed
         if ($WorkbenchExitChanged) { $marker += ';' + [int]$WorkbenchExitCode }
     }
     # 원래 프롬프트가 남긴 값까지 기준으로 삼는다(다음 명령이 바꿨는지 비교).
     $global:WorkbenchExitMark = $global:LASTEXITCODE
     $global:WorkbenchLastHistoryId = if ($historyEntry) { $historyEntry.Id } else { 0 }
-    $directory = if ((Get-Location).Provider.Name -eq 'FileSystem') { (Get-Location).ProviderPath } else { '' }
     $cwdMarker = "$([char]27)]777;workbench-directory;" + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($directory)) + [char]7
     # 직접 친 에이전트 CLI가 끝나 프롬프트로 돌아왔다(아래 PreCommandLookupAction이 started를 알렸다).
     # 끝난 실행의 ID는 지운다(다음 CLI의 훅이 지난 실행 ID를 싣지 않게). 종료 코드를 함께 알린다.

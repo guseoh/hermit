@@ -11,11 +11,17 @@
 <link rel="stylesheet" href="renderer/styles/review-panel.css">
 <link rel="stylesheet" href="renderer/styles/update.css">
 <link rel="stylesheet" href="renderer/styles/usage-button.css">
+<link rel="stylesheet" href="renderer/styles/ricing.css">
+<link rel="stylesheet" href="renderer/styles/top-bar.css">
+<link rel="stylesheet" href="renderer/styles/fuzzy-picker.css">
 <script defer src="node_modules/@xterm/xterm/lib/xterm.js"></script>
 <script defer src="node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
 <script defer src="icons.js"></script>
 <script defer src="agents.js"></script>
+<script type="module" src="renderer/core/emblems.mjs"></script>
+<script type="module" src="renderer/core/icon-pack.mjs"></script>
 <script type="module" src="renderer/core/store.mjs"></script>
+<script type="module" src="renderer/core/space-meta.mjs"></script>
 <script type="module" src="renderer/core/terminal-model.mjs"></script>
 <script type="module" src="renderer/ui/dialogs.mjs"></script>
 <script type="module" src="renderer/core/markdown.mjs"></script>
@@ -65,21 +71,33 @@
 <script type="module" src="renderer/core/statusbar-config.mjs"></script>
 <script type="module" src="renderer/views/worktree-setup.mjs"></script>
 <script type="module" src="renderer/core/theme.mjs"></script>
+<script type="module" src="renderer/core/ricing.mjs"></script>
 <script type="module" src="renderer/views/task-manager.mjs"></script>
 <script type="module" src="renderer/views/snippet-palette.mjs"></script>
 <script type="module" src="renderer/core/keymap.mjs"></script>
 <script type="module" src="renderer/views/scratch-window.mjs"></script>
+<script type="module" src="renderer/views/top-bar.mjs"></script>
+<script type="module" src="renderer/views/welcome-tui.mjs"></script>
+<script type="module" src="renderer/core/prefix-keys.mjs"></script>
+<script type="module" src="renderer/views/layout-modes.mjs"></script>
 <script defer src="keybindings.js"></script>
 </head>
 <body>
 <header id="window-bar">
   <div class="window-project">
-    <img src="assets/hermit-small.svg" alt="" width="16" height="16">
+    <span class="window-emblem" aria-hidden="true"></span>
     <span>Hermit</span>
     <button id="window-project-toggle" class="icon-button" type="button" aria-controls="workspaces-panel"></button>
   </div>
   <div class="window-center">
-    <button id="window-palette-trigger" type="button" class="window-palette" aria-haspopup="dialog" title="명령 팔레트 (Ctrl+Shift+P)"><span data-icon="search" aria-hidden="true"></span><span class="window-palette-label">명령·작업·파일 검색</span><kbd>Ctrl+Shift+P</kbd></button>
+    <nav id="layout-mode-bar" class="layout-mode-bar" aria-label="레이아웃 모드">
+      <button type="button" class="layout-mode-btn" data-layout-mode="mux" aria-pressed="true" title="터미널 멀티플렉서 (Ctrl+B l)">1:mux</button>
+      <button type="button" class="layout-mode-btn" data-layout-mode="board" aria-pressed="false" title="에이전트 현황판">2:board</button>
+      <button type="button" class="layout-mode-btn" data-layout-mode="mission" aria-pressed="false" title="관제 그리드">3:mission</button>
+      <button type="button" class="layout-mode-btn" data-layout-mode="review" aria-pressed="false" title="코드 리뷰 모드">4:review</button>
+    </nav>
+    <nav id="window-tabs" class="window-tabs" aria-label="열린 세션"></nav>
+    <button id="window-palette-trigger" type="button" class="window-palette" aria-haspopup="dialog" title="통합 검색 · Go To (Ctrl+B g / Ctrl+Shift+P)"><span data-icon="search" aria-hidden="true"></span><span class="window-palette-label">Go To</span><kbd>^B g</kbd></button>
   </div>
   <div class="icon-actions window-tools">
     <button id="window-split-right" class="icon-button" type="button" title="오른쪽으로 분할 (Ctrl+Shift+D)" aria-label="오른쪽으로 분할"></button>
@@ -106,11 +124,13 @@
   <p id="new-tab-no-results" hidden>일치하는 동작이 없습니다.</p>
 </div>
 <aside id="workspaces-panel" aria-label="작업공간">
+  <div id="compact-rail" aria-label="작업공간 축약 레일"></div>
   <div class="project-search" data-sidebar-content>
     <span aria-hidden="true" data-icon="search"></span><input id="project-search" type="search" placeholder="터미널·프로젝트 검색" aria-label="터미널과 프로젝트 검색">
   </div>
   <header class="sidebar-heading terminal-list-heading" data-sidebar-content>
     <strong id="terminal-count">터미널</strong>
+    <button type="button" id="toggle-space-view" class="text-toggle" aria-pressed="true" title="Space 트리 / 긴급도 목록 전환">Spaces</button>
     <button type="button" id="show-agents" class="icon-button" title="세션 현황" aria-label="세션 현황" data-icon="agents"></button>
     <button type="button" id="nav-floating-terminal" class="icon-button" title="스크래치 터미널 (Ctrl+`)" aria-label="스크래치 터미널" aria-controls="floating-terminal" aria-expanded="false" data-icon="terminal"></button>
     <button type="button" id="show-history" class="text-toggle" aria-pressed="false" title="닫은 작업·고정·아카이브">기록</button>
@@ -260,6 +280,8 @@
   </footer>
 </aside>
 <footer id="agent-usage" aria-label="사용량 및 시스템 상태">
+  <button type="button" id="status-mode-badge" class="status-mode-badge" data-mode="normal" title="리더 키 안내 (Ctrl+B ?)">NORMAL · ^B</button>
+  <button type="button" id="status-cmd-chip" class="status-cmd-chip" hidden title="최근 명령 결과 보기 (Ctrl+B o)"></button>
   <button type="button" id="usage-button" class="usage-segment usage-all" data-statusbar-widget="usage" aria-haspopup="dialog" aria-expanded="false" aria-label="에이전트 사용량"></button>
   <div class="system-segments">
     <button id="sleep-button" data-statusbar-widget="sleep" type="button" popovertarget="sleep-menu"><span id="sleep-icon"></span><span id="sleep-label">절전 허용</span></button>

@@ -760,6 +760,7 @@ function selectTab(tab, focus = true) {
   }
   renderSidebar();
   renderResults();
+  window.hermitTopBar?.schedule?.();
 }
 
 function recordCommand(pane, encodedCommand, outcome = {}) {
@@ -850,6 +851,7 @@ function recordCommand(pane, encodedCommand, outcome = {}) {
     }
   }
   if (currentPane() === pane) renderResults();
+  window.hermitTopBar?.schedule?.();
   return true;
 }
 
@@ -1058,6 +1060,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
   tab.panes.push(pane);
   tab.activePane = pane;
   panes.set(id, pane);
+  window.scheduleTerminalList?.();
   tab.host.append(section);
   setPaneBadge(pane, '연결 중');
   terminal.open(host);
@@ -1152,6 +1155,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
   }
   if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
   onWorkspaceLayoutChanged?.();
+  window.scheduleTerminalList?.();
   return pane;
 }
 
@@ -1257,6 +1261,7 @@ async function closeTab(tab, { confirm = true } = {}) {
     byId('empty-terminal').hidden = dockTabs().length > 0;
   }
   renderSidebar();
+  window.scheduleTerminalList?.();
   return true;
 }
 
@@ -1290,6 +1295,7 @@ api.onExit((id, code) => {
   window.hermitPortBanner?.clear(pane);
   terminalMessage(pane, '세션 종료 (' + code + ')');
   if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
+  window.scheduleTerminalList?.();
   document.dispatchEvent(new CustomEvent('workbench-terminal-ended', { detail: id }));
 });
 new ResizeObserver(scheduleFit).observe(byId('terminals'));

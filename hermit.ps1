@@ -13,7 +13,11 @@ param(
     [Parameter(Position = 2, ValueFromRemainingArguments = $true)][string[]]$Rest,
     [switch]$Watch,
     [switch]$Json,
-    [double]$Interval = 2
+    [double]$Interval = 2,
+    [string]$Split = 'tab',
+    [string]$Cwd = '',
+    [switch]$Worktree,
+    [int]$Lines = 25
 )
 
 function Get-HermitConnection {
@@ -169,6 +173,40 @@ switch ($Command) {
             Write-Host '최근 사건' -ForegroundColor Gray
             foreach ($event in $events) { Write-Host ("  {0:HH:mm:ss}  {1}" -f [DateTimeOffset]::FromUnixTimeMilliseconds([long]$event.at).LocalDateTime, $event.text) }
         }
+    }
+    'spaces' {
+        $result = Invoke-HermitPipe @{ op = 'spaces' }
+        if (-not $result -or -not $result.ok) { if ($Json) { '{"ok":false,"error":"offline"}' } else { Write-HermitOffline }; exit 1 }
+        if ($Json) { @($result.spaces) | ConvertTo-Json -Depth 5; return }
+        foreach ($sp in @($result.spaces)) {
+            Write-Host ("{0}  ({1})" -f $sp.project, $sp.total) -ForegroundColor Cyan
+            foreach ($t in @($sp.terminals)) { Write-Host ("  {0}  {1}  [{2}]" -f $t.state, $t.agent, ([string]$t.id).Substring(0, [math]::Min(8, ([string]$t.id).Length))) -ForegroundColor Gray }
+        }
+    }
+    'spawn' {
+        $launcher = if ($Target) { $Target } else { 'shell' }
+        $result = Invoke-HermitPipe @{ op = 'spawn'; launcher = $launcher; split = $Split; cwd = $Cwd; worktree = [bool]$Worktree }
+        if (-not $result) { Write-HermitOffline; exit 1 }
+        if (-not $result.ok) { Write-Host $result.error -ForegroundColor Yellow; exit 1 }
+    }
+    'focus' {
+        if (-not $Target) { Write-Host '사용: hermit focus <터미널 ID>' -ForegroundColor Yellow; exit 2 }
+        $result = Invoke-HermitPipe @{ op = 'focus'; pane = $Target }
+        if (-not $result) { Write-HermitOffline; exit 1 }
+        if (-not $result.ok) { Write-Host $result.error -ForegroundColor Yellow; exit 1 }
+    }
+    'tail' {
+        if (-not $Target) { Write-Host '사용: hermit tail <터미널 ID> [-Lines 25]' -ForegroundColor Yellow; exit 2 }
+        $result = Invoke-HermitPipe @{ op = 'tail'; pane = $Target; lines = $Lines }
+        if (-not $result) { Write-HermitOffline; exit 1 }
+        if (-not $result.ok) { Write-Host $result.error -ForegroundColor Yellow; exit 1 }
+        Write-Host $result.text
+    }
+    'layout' {
+        if (-not $Target) { Write-Host '사용: hermit layout <mux|board|mission|review>' -ForegroundColor Yellow; exit 2 }
+        $result = Invoke-HermitPipe @{ op = 'layout'; mode = $Target }
+        if (-not $result) { Write-HermitOffline; exit 1 }
+        if (-not $result.ok) { Write-Host $result.error -ForegroundColor Yellow; exit 1 }
     }
     '__pipe' {
         # hermit-profile.ps1이 쓰는 내부 명령: JSON 요청 하나를 보내고 응답 객체를 돌려준다.

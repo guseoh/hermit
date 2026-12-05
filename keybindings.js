@@ -40,6 +40,7 @@ const keybindingActions = [
   { id: 'scratch.newShell', group: '터미널', label: '스크래치 터미널에 새 셸', keys: 'Ctrl+Shift+`', when: 'always', run: () => newDockTerminal() },
   { id: 'sidebar.projects', group: '일반', label: '왼쪽 패널 접기·펼치기', keys: 'Alt+1', when: 'always', run: () => toggleSidebar('workspaces-panel') },
   { id: 'sidebar.review', group: '일반', label: '오른쪽 패널 접기·펼치기', keys: 'Alt+2', when: 'always', run: () => toggleSidebar('results-panel') },
+  { id: 'layout.cycleMode', group: '보기', label: '레이아웃 모드 전환 (Mux/Board/Mission/Review)', keys: 'Ctrl+Shift+L', when: 'always', run: () => window.hermitLayoutModes?.cycle() },
   { id: 'review.search', group: '검토', label: '작업 폴더 내용 검색', keys: 'Ctrl+Shift+F', when: '!terminalFocus', run: () => openReview('search') },
   { id: 'git.branches', group: '검토', label: 'Git 브랜치 메뉴', keys: 'Ctrl+Shift+B', when: 'always', run: () => window.hermitGitStatusbar?.openBranchMenu() },
   { id: 'git.changes', group: '검토', label: 'Git 변경사항 탭', keys: 'Ctrl+Shift+G', when: '!terminalFocus', run: () => openReview('changes') },

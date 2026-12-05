@@ -44,6 +44,7 @@
   --accent: #3a3a3a;                /* hover and current-row fill (gray, not a color) */
   --border: rgb(255 255 255 / 0.08);
   --border-strong: rgb(255 255 255 / 0.12);
+  --pane-border-active: #4ade80;
   --input: rgb(255 255 255 / 0.15);
   --ring: #737373;
   --destructive: #ff6568;
@@ -1802,6 +1803,7 @@ textarea.settings-hub-text { font-family: var(--mono); resize: vertical; }
   --accent: #e5e5e5;
   --border: rgb(0 0 0 / 0.10);
   --border-strong: rgb(0 0 0 / 0.16);
+  --pane-border-active: #0451a5;
   --input: rgb(0 0 0 / 0.18);
   --ring: #525252;
   --destructive: #dc2626;

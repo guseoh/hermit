@@ -668,6 +668,86 @@ function buildAppearancePane() {
   colorsHead.append(el('strong', '', '색 직접 고르기 (ANSI 16색)'), resetColors);
   palette.append(grid, colorsHead, colorsBox);
   pane.append(palette);
+
+  // ── Phase 5: 터미널 꾸미기(Ricing Studio) 카드 ─────────────────────────
+  if (window.hermitRicing) {
+    const ricing = () => window.hermitRicing.get();
+    const setR = patch => window.hermitRicing.update(patch);
+    const syncChrome = toggle(ricing().syncChrome, v => setR({ syncChrome: v }), '터미널 스킴에 앱 크롬 색 동기화');
+    const emblemSel = select([
+      ['pixel-crab', '픽셀 소라게 (>_)'],
+      ['phosphor-green', '포스퍼 그린 CRT'],
+      ['amber-crt', '앰버 CRT'],
+      ['cyber-cyan', '사이버 시안'],
+      ['minimal-prompt', '미니멀 >_']
+    ], ricing().emblem, v => setR({ emblem: v }), '앱 엠블럼');
+    const iconPackSeg = segmented('아이콘 팩', [['nerd', 'Nerd Font'], ['sharp-svg', '샤프 SVG'], ['ascii', 'ASCII']], ricing().iconPack, v => setR({ iconPack: v }));
+    const gapSeg = segmented('패인 간격', [['0', '0px'], ['4', '4px'], ['8', '8px']], String(ricing().paneGap), v => setR({ paneGap: Number(v) }));
+    const borderSeg = segmented('패인 테두리', [['line', '실선'], ['box', '직각'], ['rounded', '둥근'], ['glow', '광채']], ricing().borderStyle, v => setR({ borderStyle: v }));
+    const dimInput = numberInput(ricing().inactiveDim, { min: 0, max: 25, step: 5 }, v => setR({ inactiveDim: v }), '비활성 패인 디밍(%)');
+    const matSeg = segmented('창 재질', [['none', '기본'], ['mica', 'Mica'], ['acrylic', 'Acrylic']], ricing().windowMaterial, v => setR({ windowMaterial: v }));
+    const opacityInput = numberInput(ricing().terminalOpacity, { min: 80, max: 100, step: 5 }, v => setR({ terminalOpacity: v }), '터미널 불투명도(%)');
+    const statusSeg = segmented('상태줄 스킨', [['pipe', '파이프'], ['powerline', 'Powerline'], ['bracket', '브래킷'], ['capsule', '캡슐']], ricing().statusbarStyle, v => setR({ statusbarStyle: v }));
+    const promptSel = select([
+      ['hermit', 'Hermit 2줄 클린'],
+      ['powerline', 'Powerline 배지'],
+      ['compact', '컴팩트 1줄'],
+      ['profile', '내 PowerShell $PROFILE 유지']
+    ], ricing().promptTheme, v => setR({ promptTheme: v }), '내장 프롬프트 테마');
+    const bannerSel = select([
+      ['crab', '소라게 ASCII 아트'],
+      ['hermit-block', 'HERMIT 블록 로고'],
+      ['minimal', '미니멀 한 줄'],
+      ['custom', '직접 입력']
+    ], ricing().bannerPreset, v => { setR({ bannerPreset: v }); for (const leaf of leaves()) if (!leaf.workArea.tabs.size) window.renderWelcome?.(leaf.workArea); }, '시작 화면 배너');
+    const prefixSel = select([
+      ['Ctrl+B', 'Ctrl+B (Herdr · tmux 표준)'],
+      ['Alt+Space', 'Alt+Space'],
+      ['Ctrl+Space', 'Ctrl+Space'],
+      ['Ctrl+A', 'Ctrl+A'],
+      ['', '사용 안 함']
+    ], window.hermitPrefix?.get?.().key ?? 'Ctrl+B', v => window.hermitPrefix?.update?.({ key: v, enabled: !!v }), '리더(Prefix) 키');
+
+    const resetRicing = el('button', 'ghost', '꾸미기 기본값');
+    resetRicing.type = 'button';
+    resetRicing.onclick = () => { window.hermitRicing.reset(); syncRicingControls(); };
+    const ricingCard = card(el('span', '', '터미널 꾸미기 & 아이콘 (Ricing Studio)'),
+      row('스킴 ↔ 앱 크롬 동기화', '선택한 터미널 컬러 스킴으로 사이드바·상단바·패인 테두리 색을 맞춥니다.', syncChrome),
+      row('타이틀바 엠블럼', '왼쪽 상단 시그니처 아이콘 스타일.', emblemSel),
+      row('UI 아이콘 팩', 'Nerd Font 글리프, 직선 SVG, 또는 순수 ASCII 기호.', iconPackSeg),
+      row('패인 간격 (Pane Gaps)', '분할된 터미널 패인 사이의 여백.', gapSeg),
+      row('패인 테두리 스타일', '활성 패인 강조 및 모서리 조형.', borderSeg),
+      row('비활성 패인 디밍 (%)', '포커스되지 않은 패인의 명도를 살짝 낮춥니다 (0~25%).', dimInput),
+      row('Windows 11 창 재질', 'Mica 또는 Acrylic 반투명 배경 효과.', matSeg),
+      row('터미널 불투명도 (%)', '터미널 화면 불투명도 (80~100%).', opacityInput),
+      row('하단 상태줄 스킨', '모드 배지와 상태줄 구분 스타일.', statusSeg),
+      row('내장 PowerShell 프롬프트', '새로 여는 PowerShell 5.1/7에 적용되는 프롬프트 테마.', promptSel),
+      row('시작 화면 ASCII 배너', '빈 패널에 표시되는 터미널 아트 배너.', bannerSel),
+      row('리더(Prefix) 키', '에이전트 CLI와 충돌 없이 패인·탭을 제어하는 2타 리더 키.', prefixSel)
+    );
+    ricingCard.querySelector('.settings-hub-card-head')?.append(resetRicing);
+    pane.append(ricingCard);
+
+    function syncRicingControls() {
+      const r = ricing();
+      syncChrome.checked = r.syncChrome;
+      emblemSel.value = r.emblem;
+      iconPackSeg.sync(r.iconPack);
+      gapSeg.sync(String(r.paneGap));
+      borderSeg.sync(r.borderStyle);
+      dimInput.value = r.inactiveDim;
+      matSeg.sync(r.windowMaterial);
+      opacityInput.value = r.terminalOpacity;
+      statusSeg.sync(r.statusbarStyle);
+      promptSel.value = r.promptTheme;
+      bannerSel.value = r.bannerPreset;
+      if (window.hermitPrefix) prefixSel.value = window.hermitPrefix.get().key;
+    }
+    const origRender = render;
+    document.addEventListener('hermit-theme-change', origRender);
+    return { element: pane, refresh: () => { origRender(); syncRicingControls(); } };
+  }
+
   document.addEventListener('hermit-theme-change', render);
   return { element: pane, refresh: render };
 }

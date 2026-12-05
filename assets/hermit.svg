@@ -1,7 +1,33 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
-  <!-- Hermit: a hermit crab's spiral shell (the shell) with a terminal cursor. Large sizes (48px and up). -->
-  <rect x="8" y="8" width="240" height="240" rx="56" fill="#161616" stroke="#303030" stroke-width="4"/>
-  <path d="M110 122 A12 12 0 0 1 134 122 A24 24 0 0 1 86 122 A36 36 0 0 1 158 122 A48 48 0 0 1 62 122"
-        fill="none" stroke="#f2f2f2" stroke-width="16" stroke-linecap="round"/>
-  <path d="M172 170 H194" stroke="#f2f2f2" stroke-width="16" stroke-linecap="round"/>
+  <!-- Hermit: Pixel-art hermit crab inside a terminal shell (>_). Large sizes (40px+). -->
+  <rect x="8" y="8" width="240" height="240" rx="44" fill="#12141a" stroke="#2a3040" stroke-width="6"/>
+  <g shape-rendering="crispEdges">
+    <!-- Spiral shell body (16px grid) -->
+    <rect x="64" y="40" width="96" height="16" fill="#d8dee9"/>
+    <rect x="48" y="56" width="128" height="16" fill="#e5e9f0"/>
+    <rect x="32" y="72" width="160" height="80" fill="#232836"/>
+    <rect x="32" y="72" width="16" height="80" fill="#d8dee9"/>
+    <rect x="176" y="72" width="16" height="64" fill="#cbd5e1"/>
+    <rect x="48" y="152" width="112" height="16" fill="#94a3b8"/>
+    <!-- Shell ridge highlight -->
+    <rect x="64" y="56" width="64" height="16" fill="#ffffff"/>
+    <!-- Terminal prompt ( >_ ) inside the shell -->
+    <rect x="64" y="88" width="16" height="16" fill="#4ade80"/>
+    <rect x="80" y="104" width="16" height="16" fill="#4ade80"/>
+    <rect x="64" y="120" width="16" height="16" fill="#4ade80"/>
+    <rect x="112" y="120" width="48" height="16" fill="#4ade80"/>
+    <!-- Hermit crab body, eyes, and claws peeking out bottom-right -->
+    <rect x="144" y="152" width="48" height="32" fill="#f97316"/>
+    <rect x="192" y="136" width="32" height="32" fill="#fb923c"/>
+    <rect x="208" y="120" width="16" height="16" fill="#f97316"/>
+    <!-- Eyes -->
+    <rect x="152" y="140" width="12" height="12" fill="#ffffff"/>
+    <rect x="156" y="144" width="6" height="6" fill="#111318"/>
+    <rect x="172" y="140" width="12" height="12" fill="#ffffff"/>
+    <rect x="176" y="144" width="6" height="6" fill="#111318"/>
+    <!-- Legs -->
+    <rect x="128" y="184" width="16" height="24" fill="#ea580c"/>
+    <rect x="160" y="184" width="16" height="24" fill="#ea580c"/>
+    <rect x="192" y="184" width="16" height="24" fill="#ea580c"/>
+  </g>
 </svg>

@@ -1,0 +1,106 @@
+// Phase 2: TUI 스타일 ASCII 아트 시작 화면(프리셋 3종 + 커스텀 배너 + 단일 키 런처).
+export const asciiBanners = {
+  crab: [
+    '    ▄▄▄▄▄▄▄▄',
+    '  ▄█  >_    █▄     H E R M I T',
+    '  █  ░░░░░   █▄▄   terminal-native agent multiplexer',
+    '   ▀▄▄▄▄▄▄▄█▀● ●█  Ctrl+B ?  keybindings · Ctrl+B c  launch',
+    '          ▀█▄▀▄▀'
+  ].join('\n'),
+  'hermit-block': [
+    '█ █ █▀▀ █▀█ █▀▄▀█ █ ▀█▀',
+    '█▀█ ██▄ █▀▄ █ ▀ █ █  █   [agent multiplexer]'
+  ].join('\n'),
+  minimal: '>_ hermit  ·  terminal-native agent workspace'
+};
+
+export function resolveBanner(preset, customText = '') {
+  if (preset === 'custom' && String(customText || '').trim()) return String(customText);
+  return asciiBanners[preset] ?? asciiBanners.crab;
+}
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  function renderWelcomeTui(area, { refresh = false } = {}) {
+    if (!area?.empty || area.tabs.size) return;
+    const ricing = window.hermitRicing?.get?.() ?? { bannerPreset: 'crab', customBanner: '' };
+    const card = document.createElement('section');
+    card.className = 'welcome-tui';
+
+    const pre = document.createElement('pre');
+    pre.className = 'welcome-ascii';
+    pre.textContent = resolveBanner(ricing.bannerPreset, ricing.customBanner);
+
+    const sub = document.createElement('p');
+    sub.className = 'welcome-tui-sub';
+    sub.textContent = '빈 화면에서 아래 키를 누르거나 클릭해 바로 시작하세요.';
+
+    const keys = document.createElement('div');
+    keys.className = 'welcome-key-list';
+    const launchAgent = async provider => {
+      const cwd = actionTask()?.cwd ?? currentPane()?.cwd ?? await api.home();
+      return openWorkspace(cwd, provider, undefined, localStorage.getItem('agent-exe-' + provider) || undefined, area);
+    };
+    const items = [
+      ['s', 'PowerShell 열기', 'Ctrl+T', () => newShellTab(undefined, area)],
+      ['c', 'Claude Code', 'agent', () => launchAgent('claude')],
+      ['x', 'Codex CLI', 'agent', () => launchAgent('codex')],
+      ['a', 'Antigravity', 'agent', () => launchAgent('agy')],
+      ['t', '터미널 상세 열기…', 'worktree', () => openLaunchDialog(area)],
+      ['o', '프로젝트 폴더 추가', 'space', () => byId('add-workspace').click()]
+    ];
+    for (const [key, label, hint, run] of items) {
+      const btn = button('', run);
+      btn.className = 'welcome-key-btn';
+      btn.dataset.welcomeKey = key;
+      const cap = document.createElement('span');
+      cap.className = 'welcome-key-cap';
+      cap.textContent = key;
+      const txt = document.createElement('span');
+      txt.textContent = label;
+      const h = document.createElement('span');
+      h.className = 'welcome-key-hint';
+      h.textContent = hint;
+      btn.append(cap, txt, h);
+      keys.append(btn);
+    }
+
+    const cliLine = document.createElement('div');
+    cliLine.className = 'welcome-cli-line';
+    cliLine.textContent = 'CLI 환경 확인 중…';
+    card.append(pre, sub, keys, cliLine);
+    area.empty.replaceChildren(card);
+
+    const epoch = renderWelcomeTui.epoch = (renderWelcomeTui.epoch ?? 0) + 1;
+    api.onboardingStatus(refresh).then(status => {
+      if (epoch !== renderWelcomeTui.epoch || !card.isConnected) return;
+      const chip = (name, ok, detail) => {
+        const span = document.createElement('span');
+        span.className = 'welcome-cli-item';
+        span.dataset.state = ok ? 'ok' : 'todo';
+        span.textContent = (ok ? '✓ ' : '! ') + name + (detail ? ' ' + detail : '');
+        return span;
+      };
+      cliLine.replaceChildren(
+        chip('claude', status.claude.installed && status.claude.loggedIn !== false, status.claude.installed ? (status.claude.loggedIn === false ? '로그인 필요' : '') : '미설치'),
+        chip('codex', status.codex.installed, status.codex.installed ? '' : '미설치'),
+        chip('gh', status.github.installed && status.github.loggedIn, status.github.installed ? (status.github.loggedIn ? status.github.user || '' : '로그인 필요') : '미설치')
+      );
+    }, () => { if (epoch === renderWelcomeTui.epoch) cliLine.textContent = ''; });
+  }
+
+  // 빈 화면 단일 키 런처
+  window.addEventListener('keydown', event => {
+    if (event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
+    if (document.querySelector('dialog[open], [popover]:popover-open')) return;
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable) return;
+    const area = typeof workAreaFor === 'function' ? workAreaFor() : null;
+    if (!area || area.tabs.size) return;
+    const btn = area.empty?.querySelector('.welcome-key-btn[data-welcome-key="' + CSS.escape(event.key.toLowerCase()) + '"]');
+    if (!btn) return;
+    event.preventDefault();
+    btn.click();
+  });
+
+  window.hermitWelcomeTui = { asciiBanners, resolveBanner, render: renderWelcomeTui };
+}

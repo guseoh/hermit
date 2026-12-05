@@ -10,6 +10,7 @@ const files = require('./main/files.cjs');
 const reviewNotes = require('./review-notes.js');
 const editors = require('./main/editors.cjs');
 const shells = require('./main/shells.cjs');
+const windowChrome = require('./main/ipc/window-chrome.cjs');
 const sessionHelpers = require('./main/ipc/sessions.cjs');
 const attachmentDirectory = () => path.join(app.getPath('userData'), 'attachments');
 const { CodexHost } = require('./codex-host.cjs');
@@ -412,7 +413,10 @@ app.whenReady().then(() => {
         paneRule: id => statusPaneRules.get(id) ?? null,
         input: (id, text) => sessions.get(id)?.write(text),
         // 닫기는 렌더러가 탭과 함께 정리하게 한다(확인 없이).
-        close: id => window?.webContents.send('external-close', id)
+        close: id => window?.webContents.send('external-close', id),
+        spawn: spec => window?.webContents.send('external-action', { op: 'spawn', ...spec }),
+        focus: id => window?.webContents.send('external-action', { op: 'focus', pane: id }),
+        layout: mode => window?.webContents.send('external-action', { op: 'layout', mode })
       }
     });
   } catch { statusServer = null; }
@@ -421,9 +425,9 @@ app.whenReady().then(() => {
     title: 'Hermit',
     autoHideMenuBar: true,
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#171717', symbolColor: '#acacac', height: 34 },
+    titleBarOverlay: { color: '#14161b', symbolColor: '#9aa4b2', height: 30 },
     icon: path.join(__dirname, 'assets', 'hermit.ico'),
-    width: 1320, height: 820, minWidth: 800, minHeight: 470, backgroundColor: '#0f0f0f',
+    width: 1320, height: 820, minWidth: 800, minHeight: 470, backgroundColor: '#101216',
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true }
   });
   // 개발 실행 창을 작업 표시줄에 고정하거나 다시 열 때도 앱 경로를 넘겨 Hermit으로 뜨게 한다(기본 Electron 창 대신).
@@ -681,7 +685,8 @@ app.whenReady().then(() => {
   function startTerminal(id, file, args, { cwd, cols, rows }, extraEnv = {}) {
     const term = 'xterm-256color';
     // HERMIT_STATUS_FILE: 앱 터미널 안의 hermit 명령이 이 앱(개발 실행이면 그 데이터 폴더)의 상태 파이프를 찾게 한다.
-    const env = { ...process.env, TERM: term, COLORTERM: 'truecolor', ...(statusServer ? { HERMIT_STATUS_FILE: statusServer.file } : {}), ...extraEnv };
+    const promptTheme = windowChrome.getPromptTheme?.() || 'hermit';
+    const env = { ...process.env, TERM: term, COLORTERM: 'truecolor', HERMIT_PROMPT_THEME: promptTheme, ...(statusServer ? { HERMIT_STATUS_FILE: statusServer.file } : {}), ...extraEnv };
     const session = pty.spawn(file, args, { cwd, cols, rows, name: term, env });
     sessions.set(id, session);
     updateSleepBlocker();

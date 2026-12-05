@@ -240,6 +240,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (patch?.overrides === null) config.overrides = {};
     localStorage.setItem(configKey, JSON.stringify(config));
     applyAll();
+    document.dispatchEvent(new CustomEvent('hermit-terminal-config-change', { detail: config }));
     return config;
   }
 

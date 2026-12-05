@@ -626,8 +626,9 @@ function renderStateFilter(counts) {
 const sidebarStats = window.hermitSidebarStats = { renders: 0, built: 0, reused: 0 };
 function sidebarRowKey(node) {
   return node.dataset?.terminalRow ? 'row:' + node.dataset.terminalRow
-    : node.dataset?.pipelineGroup ? 'group:' + node.dataset.pipelineGroup
-      : 'node:' + node.className;
+    : node.dataset?.spaceHead ? 'space:' + node.dataset.spaceHead
+      : node.dataset?.pipelineGroup ? 'group:' + node.dataset.pipelineGroup
+        : 'node:' + node.className;
 }
 function syncSidebarRows(host, nodes) {
   sidebarStats.renders++;
@@ -702,7 +703,16 @@ function tasksSidebar() {
   const focusedRow = document.activeElement?.closest?.('#terminal-rows [data-terminal-row]');
   if (focusedRow && lastTerminalOrder) ordered = model.keepOrder(ordered, lastTerminalOrder);
   lastTerminalOrder = ordered.map(item => item.id);
-  const nodes = groupPipelineRows(ordered);
+  const spaceApi = window.hermitSpaceMeta;
+  const viewMode = spaceApi?.getMode?.().view ?? 'spaces';
+  const toggleBtn = byId('toggle-space-view');
+  if (toggleBtn) {
+    toggleBtn.setAttribute('aria-pressed', String(viewMode === 'spaces'));
+    toggleBtn.textContent = viewMode === 'spaces' ? 'Spaces' : '긴급순';
+  }
+  const nodes = (viewMode === 'spaces' && spaceApi && ordered.length && !projectFilter && terminalStateFilter === 'all' && !query)
+    ? buildSpaceTreeNodes(ordered)
+    : groupPipelineRows(ordered);
   if (!ordered.length) {
     const empty = document.createElement('p');
     empty.className = 'empty sidebar-empty';
@@ -715,10 +725,162 @@ function tasksSidebar() {
   if (focusedRow && !rowsHost.contains(focusedRow)) rowsHost.querySelector('[data-terminal-row="' + CSS.escape(focusedRow.dataset.terminalRow) + '"] .terminal-row-main')?.focus({ preventScroll: true });
   byId('terminal-count').textContent = '터미널 ' + all.length;
   renderProjects(all);
+  renderCompactRail(all);
   pushStatusSnapshot(model.sortTerminals(model.filterTerminals(all, model.listPrefs.get())));
   // 오른쪽 머리줄도 같은 상태를 보인다.
   window.hermitReviewHeader?.schedule();
 }
+
+function buildSpaceTreeNodes(ordered) {
+  const spaceApi = window.hermitSpaceMeta;
+  const model = window.hermitTerminalModel;
+  const pack = window.hermitIconPack?.getPack?.() ?? 'nerd';
+  const groups = spaceApi.groupBySpace(ordered);
+  const out = [];
+  for (const group of groups) {
+    const metaKey = group.folder ? projectKey(group.folder) : group.key;
+    const custom = spaceApi.get(metaKey);
+    const head = document.createElement('div');
+    head.className = 'space-group-head';
+    head.dataset.spaceHead = metaKey;
+    const btn = button('', () => {
+      projectFilter = projectFilter === metaKey ? '' : metaKey;
+      tasksSidebar();
+    });
+    btn.className = 'space-group-btn';
+    btn.title = (group.folder || group.project) + '\n클릭해 이 Space만 거르기 · 우클릭해 아이콘·색상 꾸미기';
+    const ic = document.createElement('span');
+    ic.className = 'space-group-icon';
+    ic.textContent = spaceApi.resolveSpaceIcon(custom, pack);
+    if (custom?.color) ic.style.color = custom.color;
+    const nm = document.createElement('span');
+    nm.className = 'space-group-name';
+    nm.textContent = group.project;
+    if (custom?.color) nm.style.color = custom.color;
+    btn.append(ic, nm);
+    const rollup = document.createElement('span');
+    rollup.className = 'space-group-rollup';
+    rollup.textContent = model.stateOrder.filter(st => group.counts[st]).map(st => terminalGlyphs[st] + group.counts[st]).join(' ');
+    head.append(btn, rollup);
+    head.oncontextmenu = event => {
+      event.preventDefault();
+      if (group.folder) showProjectMenu(metaKey, group.folder, group.project, event.clientX, event.clientY);
+    };
+    out.push(head);
+    for (const node of groupPipelineRows(group.items)) {
+      if (node.classList?.contains('terminal-row')) node.dataset.inSpace = 'true';
+      out.push(node);
+    }
+  }
+  return out;
+}
+
+function renderCompactRail(allItems) {
+  const rail = byId('compact-rail');
+  const spaceApi = window.hermitSpaceMeta;
+  if (!rail || !spaceApi) return;
+  const pack = window.hermitIconPack?.getPack?.() ?? 'nerd';
+  const groups = spaceApi.groupBySpace(allItems);
+  const current = currentPane();
+  const nodes = groups.map(group => {
+    const metaKey = group.folder ? projectKey(group.folder) : group.key;
+    const custom = spaceApi.get(metaKey);
+    const btn = button('', () => {
+      const first = group.items[0];
+      if (first) goToTerminal(first);
+    });
+    btn.className = 'compact-rail-btn';
+    btn.textContent = spaceApi.resolveSpaceIcon(custom, pack);
+    if (custom?.color) btn.style.color = custom.color;
+    btn.dataset.active = String(group.items.some(it => it.pane && it.pane === current));
+    btn.title = group.project + ' (' + group.items.length + ')';
+    const topState = group.items[0]?.state;
+    if (topState && topState !== 'idle') {
+      const dot = document.createElement('span');
+      dot.className = 'compact-rail-dot';
+      dot.dataset.state = topState;
+      btn.append(dot);
+    }
+    return btn;
+  });
+  const addBtn = button('+', () => {
+    if (typeof window.openQuickLauncher === 'function') window.openQuickLauncher();
+    else openLaunchDialog();
+  });
+  addBtn.className = 'compact-rail-btn';
+  addBtn.title = '새 터미널 열기';
+  nodes.push(addBtn);
+  rail.replaceChildren(...nodes);
+}
+
+function openSpaceCustomizer(key, name) {
+  const spaceApi = window.hermitSpaceMeta;
+  if (!spaceApi) return;
+  const content = toolDialog('Space 꾸미기 · ' + name);
+  const cur = spaceApi.get(key) ?? { icon: 'folder', color: '' };
+  const iconGrid = document.createElement('div');
+  iconGrid.className = 'space-picker-grid';
+  const renderIcons = () => {
+    const current = spaceApi.get(key)?.icon || 'folder';
+    iconGrid.replaceChildren(...spaceApi.spaceIcons.map(entry => {
+      const btn = button(entry.glyph, () => { spaceApi.set(key, { icon: entry.id }); renderIcons(); tasksSidebar(); });
+      btn.className = 'space-picker-cell';
+      btn.title = entry.label;
+      btn.setAttribute('aria-pressed', String(current === entry.id));
+      return btn;
+    }));
+  };
+  const colorRow = document.createElement('div');
+  colorRow.className = 'space-color-row';
+  const renderColors = () => {
+    const current = spaceApi.get(key)?.color || '';
+    colorRow.replaceChildren(...spaceApi.spaceColors.map(hex => {
+      const btn = button(hex ? '' : '×', () => { spaceApi.set(key, { color: hex }); renderColors(); tasksSidebar(); });
+      btn.className = 'space-color-dot';
+      btn.title = hex || '기본 색';
+      if (hex) btn.style.background = hex;
+      btn.setAttribute('aria-pressed', String(current === hex));
+      return btn;
+    }));
+  };
+  renderIcons();
+  renderColors();
+  const h1 = document.createElement('p');
+  h1.className = 'tool-muted';
+  h1.textContent = '아이콘';
+  const h2 = document.createElement('p');
+  h2.className = 'tool-muted';
+  h2.textContent = '배지 색상';
+  content.append(h1, iconGrid, h2, colorRow);
+}
+
+byId('toggle-space-view')?.addEventListener('click', () => {
+  const spaceApi = window.hermitSpaceMeta;
+  if (!spaceApi) return;
+  const next = spaceApi.getMode().view === 'spaces' ? 'priority' : 'spaces';
+  spaceApi.setMode({ view: next });
+  tasksSidebar();
+});
+
+function cycleSidebarRail() {
+  const panel = byId('workspaces-panel');
+  const collapsed = panel.dataset.collapsed === 'true';
+  const compact = document.body.classList.contains('compact-workspaces-panel');
+  if (!collapsed && !compact) {
+    document.body.classList.add('compact-workspaces-panel');
+    window.hermitSpaceMeta?.setMode({ rail: 'compact' });
+    scheduleFit();
+  } else if (compact) {
+    document.body.classList.remove('compact-workspaces-panel');
+    toggleSidebar('workspaces-panel', true);
+    window.hermitSpaceMeta?.setMode({ rail: 'hidden' });
+  } else {
+    document.body.classList.remove('compact-workspaces-panel');
+    toggleSidebar('workspaces-panel', false);
+    window.hermitSpaceMeta?.setMode({ rail: 'expanded' });
+  }
+}
+window.cycleSidebarRail = cycleSidebarRail;
 window.scheduleTerminalList = () => scheduleSidebarRuns();
 // 앱 밖 `hermit status`(main/status-pipe.cjs)가 읽을 목록: 왼쪽 목록과 같은 항목·순서(목록 설정의 거르기까지, 검색·프로젝트 거르기는 빼고).
 // 바뀔 때마다 보내되 0.5초에 한 번까지.
@@ -758,6 +920,22 @@ function pushStatusSnapshot(items) {
 document.addEventListener('hermit-pipeline-change', () => pushStatusSnapshot(statusSnapshotItems));
 // 외부 `hermit close`(제어 허용을 켠 경우만 main이 보낸다): 확인 없이 그 터미널을 닫는다.
 api.onExternalClose?.(id => { const pane = panes.get(id); if (pane) closePane(pane, { confirm: false }).catch(report); });
+api.onExternalAction?.(action => {
+  if (!action || typeof action !== 'object') return;
+  if (action.op === 'layout') window.hermitLayoutModes?.set(action.mode);
+  else if (action.op === 'focus') {
+    const pane = panes.get(action.pane);
+    if (pane) {
+      if (pane.tab.workArea) activateWorkAreaTab(pane.tab);
+      selectPane(pane, true);
+    }
+  } else if (action.op === 'spawn') {
+    const cwd = action.cwd || currentPane()?.cwd || actionTask()?.cwd;
+    if (action.worktree && cwd) openWorktreeTerminal({ folder: cwd, launcher: action.launcher || 'shell', position: action.split || 'tab' }).catch(report);
+    else if (action.split === 'right' || action.split === 'down') newSplitTerminal(workAreaFor().panel, action.split, cwd, action.launcher || 'shell').catch(report);
+    else openWorkspace(cwd, action.launcher || 'shell', undefined, undefined, workAreaFor()).catch(report);
+  }
+});
 // 외부 제어 허용(설정 > 작업공간 '외부 PowerShell 연결'). 기본 꺼짐.
 // 에이전트 터미널(에이전트를 띄운 터미널, 셸에서 에이전트가 도는 동안의 터미널)은 따로 켜야 제어를 받는다(기본 꺼짐).
 // 앱 안의 에이전트도 같은 사용자로 돌아 토큰 파일을 읽을 수 있으므로, 다른 에이전트의 승인 화면에 입력하지 못하게 한다.
@@ -871,6 +1049,7 @@ function showProjectMenu(key, folder, name, x, y) {
     null,
     ['worktree 환경 설정…', () => showWorktreeSetup(folder)],
     ['실행 프로필…', () => showRunProfiles(folder)],
+    ['아이콘·색상 꾸미기…', () => openSpaceCustomizer(key, name)],
     null,
     ['폴더 경로 복사', async () => { await api.copy(folder); toast('경로를 복사했습니다.', { kind: 'info', timeout: 2000 }); }],
     ['탐색기에서 열기', () => api.openInExplorer(folder)],
@@ -2604,9 +2783,9 @@ onWorkspacePanelFocus = () => {
     scheduleMarkTaskSeen(task);
     if (task !== selectedTask) {
       selectTaskFocus(task);
-      tasksSidebar();
     }
   }
+  tasksSidebar();
   renderPlanner();
   if (reviewCwd() !== gitReviewCwd) resetGit();
   updateExportButtons();
@@ -2636,6 +2815,10 @@ function quickAction(icon, label, hint, action, primary = false) {
 
 function renderWelcome(area, { refresh = false, checklist = false } = {}) {
   if (!area?.empty || area.tabs.size) return;
+  if (window.hermitWelcomeTui && !checklist) {
+    window.hermitWelcomeTui.render(area, { refresh });
+    return;
+  }
   const card = document.createElement('section');
   card.className = 'welcome';
   const title = document.createElement('h2');
@@ -2766,6 +2949,7 @@ document.addEventListener('DOMContentLoaded', () => restoreWorkbenchLayout().cat
   renderPlanner();
   resetGit();
   for (const leaf of panelTree.querySelectorAll('.workspace-panel')) if (!leaf.workArea.tabs.size) renderWelcome(leaf.workArea);
+  tasksSidebar();
   // 배치(작업 세션 탭)를 다 연 뒤: 파이프라인 복원은 이 신호를 기다려 단계 터미널이 열렸는지 본다.
   window.hermitLayoutRestored = true;
   document.dispatchEvent(new Event('hermit-layout-restored'));

@@ -1,7 +1,23 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
-  <!-- Hermit, small sizes (16-32px): full-bleed tile, one turn less, thicker strokes so it stays legible. -->
-  <rect width="256" height="256" rx="56" fill="#161616"/>
-  <path d="M104 128 A16 16 0 0 1 136 128 A32 32 0 0 1 72 128 A48 48 0 0 1 168 128"
-        fill="none" stroke="#f2f2f2" stroke-width="26" stroke-linecap="round"/>
-  <path d="M178 176 H206" stroke="#f2f2f2" stroke-width="26" stroke-linecap="round"/>
+  <!-- Hermit small (16-32px): full-bleed crisp pixel crab + terminal prompt (>_) -->
+  <rect width="256" height="256" rx="44" fill="#12141a"/>
+  <g shape-rendering="crispEdges">
+    <rect x="48" y="32" width="128" height="24" fill="#e5e9f0"/>
+    <rect x="24" y="56" width="176" height="104" fill="#232836"/>
+    <rect x="24" y="56" width="24" height="104" fill="#e5e9f0"/>
+    <rect x="176" y="56" width="24" height="80" fill="#cbd5e1"/>
+    <rect x="48" y="160" width="112" height="24" fill="#94a3b8"/>
+    <!-- >_ prompt -->
+    <rect x="64" y="76" width="24" height="24" fill="#4ade80"/>
+    <rect x="88" y="100" width="24" height="24" fill="#4ade80"/>
+    <rect x="64" y="124" width="24" height="24" fill="#4ade80"/>
+    <rect x="120" y="124" width="44" height="20" fill="#4ade80"/>
+    <!-- Crab claw & body -->
+    <rect x="144" y="160" width="64" height="44" fill="#f97316"/>
+    <rect x="196" y="124" width="36" height="44" fill="#fb923c"/>
+    <rect x="152" y="140" width="20" height="20" fill="#ffffff"/>
+    <rect x="160" y="148" width="8" height="8" fill="#12141a"/>
+    <rect x="132" y="204" width="24" height="24" fill="#ea580c"/>
+    <rect x="180" y="204" width="24" height="24" fill="#ea580c"/>
+  </g>
 </svg>
