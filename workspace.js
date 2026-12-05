@@ -1000,8 +1000,8 @@ function deliverInitialPrompt(pane, text, task, { submit: autoSubmit = true } = 
     clearBanner();
     if (!panes.has(pane.id) || pane.exited) return;
     const manual = agent && !submit;
-    window.ptyBridge.pasteToActiveTerminal(text, { pane, submit, focus: focus || manual, label }).then(() => {
-      if (manual) toast(label + '을 붙여 넣었습니다. 확인한 뒤 Enter로 보내세요.', { kind: 'info', timeout: 6000 });
+    window.ptyBridge.pasteToActiveTerminal(text, { pane, submit, focus: focus || manual, label }).then(pasted => {
+      if (manual && pasted) toast(label + '을 붙여 넣었습니다. 확인한 뒤 Enter로 보내세요.', { kind: 'info', timeout: 6000 });
     }).catch(report);
   };
 
@@ -1025,7 +1025,9 @@ function deliverInitialPrompt(pane, text, task, { submit: autoSubmit = true } = 
   const check = () => {
     if (!panes.has(pane.id) || pane.exited) { clearBanner(); return; }
     const quiet = pane.lastOutputAt && Date.now() - pane.lastOutputAt > 1200;
-    const ready = !agent || (pane.agentState === 'started' && quiet && Date.now() - started > 2500);
+    // 여러 줄 요청은 Claude·Codex가 bracketed paste 모드를 켠 뒤에 보낸다(켜기 전엔 줄바꿈이 Enter로 들어가 앞부분만 보내진다).
+    const pasteReady = !/[\r\n]/.test(text) || !['claude', 'codex'].includes(pane.launcher) || pane.terminal?.modes?.bracketedPasteMode;
+    const ready = !agent || (pane.agentState === 'started' && quiet && pasteReady && Date.now() - started > 2500);
     if (ready) { sendNow(false); return; }
     if (Date.now() - started < 30000) { setTimeout(check, 300); return; }
     showPendingBanner();
@@ -1147,9 +1149,11 @@ api.onRunUpdate((run, change) => {
   document.dispatchEvent(new CustomEvent('hermit-agent-hook', { detail: { pane, state: hookState, event: change.event, task, run } }));
 });
 // Codex는 턴 완료만 알려 주므로, 그 터미널에서 Enter를 누르면 턴이 시작된 것으로 실행 기록에 알린다.
+// Enter 키 하나('\r')만 센다. 붙여 넣은 글(여러 줄이면 '\r'이 들어 있다)은 제출이 아니다: 세면 사용자가 보내기 전에
+// 턴이 시작된 것으로 기록되고, 전달 확인이 '확인됨'으로 잘못 넘어간다(2026-12-05 실제 확인).
 document.addEventListener('workbench-terminal-input', event => {
   const pane = panes.get(event.detail?.id);
-  if (!pane || pane.launcher !== 'codex' || pane.agentState !== 'started' || !/\r/.test(event.detail.data)) return;
+  if (!pane || pane.launcher !== 'codex' || pane.agentState !== 'started' || event.detail.data !== '\r') return;
   api.runReport({ kind: 'turn-start', paneId: pane.id }).catch(() => {});
 });
 

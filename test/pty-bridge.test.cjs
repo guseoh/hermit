@@ -60,3 +60,12 @@ test('다 들어간 표지: 글 끝 8자나 [Pasted …] 자리표시가 붙여 
   // 같은 글이 이미 화면에 있으면(앞서 보낸 요청) 그만큼을 빼고 비교하도록 개수를 센다.
   assert.equal(countPasteMarks('요청: 한 단어만 답하세요.\n> 요청: 한 단어만 답하세요.', marker), 2);
 });
+
+test('여러 줄 글을 Claude·Codex에 붙여 넣을 때만 bracketed paste 모드를 기다린다', async () => {
+  const { needsBracketedPaste } = await load();
+  assert.equal(needsBracketedPaste('codex', '맥락\n요청'), true);
+  assert.equal(needsBracketedPaste('claude', '맥락\r요청'), true);
+  assert.equal(needsBracketedPaste('codex', '한 줄 요청'), false, '한 줄은 줄바꿈이 없어 기다리지 않는다');
+  assert.equal(needsBracketedPaste('shell', '여러\n줄'), false, '셸은 줄바꿈을 명령으로 받는 것이 정상');
+  assert.equal(needsBracketedPaste('agy', '여러\n줄'), false);
+});

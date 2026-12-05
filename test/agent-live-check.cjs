@@ -4,7 +4,8 @@
 // 글로만 답하게 한다(에이전트의 권한 확인 창은 사람이 답해야 한다). 파일 변경은 스크립트가 만들고 지운다.
 // 장면: submit(긴 첫 요청 자동 제출), paste(이어받기 첫 요청은 붙여 넣기만), control(외부 제어가 에이전트 터미널 거절),
 //       pipeline(실제 Claude 단계 → 검증 근거·시도 기록), stop(이 단계 중단·전체 중단), revert(되돌리기 미리보기·변경 감지)
-// 사용: npm run agent:live [-- --agents claude,codex,agy] [--scenes submit,paste,control,pipeline,stop,revert]
+//       collab(메시지 → 확인됨·실행됨 → 답장, Codex 위임 → 결과 반환; Phase 4·5)
+// 사용: npm run agent:live [-- --agents claude,codex,agy] [--scenes submit,paste,control,collab,pipeline,stop,revert]
 // 결과는 콘솔과 일회용 폴더의 live-results.json. 실패가 있으면 종료 코드 1.
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), net = require('node:net');
 const { spawn, execFileSync } = require('node:child_process');
@@ -15,7 +16,7 @@ const args = process.argv.slice(2);
 const option = (name, fallback) => { const i = args.indexOf('--' + name); return i >= 0 ? args[i + 1] : fallback; };
 const repo = path.join(__dirname, '..');
 const providers = String(option('agents', 'claude,codex,agy')).split(',');
-const scenes = new Set(String(option('scenes', 'submit,paste,control,pipeline,stop,revert')).split(','));
+const scenes = new Set(String(option('scenes', 'submit,paste,control,collab,pipeline,stop,revert')).split(','));
 const output = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-live-results-'));
 const results = [];
 const note = (name, ok, detail = {}) => { results.push({ name, ok, ...detail }); console.log((ok ? '통과 ' : '실패 ') + name + ' ' + JSON.stringify(detail).slice(0, 600)); };
@@ -106,6 +107,52 @@ async function main() {
         }
         await closeTask(id); await acceptConfirms(1500);
       }
+    }
+
+    // 4) 협업(Phase 4·5): Claude 작업 → Codex 작업에 메시지(붙여 넣기 → 사용자 Enter) → 전달 확인 확인됨·실행됨 → 답장이 Claude 쪽에 붙음,
+    //    Claude 작업 → Codex 위임 → 실행됨 → 결과 반환. 사용자 Enter는 xterm 입력(terminal.input)으로 흉내 낸다(Codex 턴 시작은 이 Enter로 기록된다).
+    //    답 낱말은 요청 글에 그대로 없게 조합시킨다(화면에 요청만 보여도 통과하지 않게).
+    if (scenes.has('collab')) {
+      const delivery = id => evaluate(`window.hermitDeliveries.list().find(d => d.id === ${JSON.stringify(id)})?.state ?? null`);
+      const enter = taskId => evaluate(`(() => { const p = ${paneOf(taskId)}; if (!p) return false; p.terminal.input('\\r', true); return true; })()`);
+      const ready = (word, digit) => `파일을 읽거나 고치지 말고 도구도 쓰지 말고, 영어 대문자 ${word}와 OK 사이에 숫자 ${digit}을 넣어 하이픈으로 이은 한 단어만 답하세요.`;
+      const source = await open('claude', '실확인 협업 원래', ready('SRC', 1)); opened.push(source);
+      const target = await open('codex', '실확인 협업 받는 쪽', ready('DST', 2)); opened.push(target);
+      const bothReady = await waitFor(async () => (await screen(source, 200)).includes('SRC-1-OK') && (await screen(target, 200)).includes('DST-2-OK'), 240000, 1000);
+      // 메시지 → 답장
+      const message = bothReady ? await evaluate(`window.hermitMessages.send(findTaskById(${JSON.stringify(source)}), findTaskById(${JSON.stringify(target)}), ${JSON.stringify(ready('MSG', 7))}, { expectReply: true }).then(m => m && { id: m.id, deliveryId: m.deliveryId })`) : null;
+      await sleep(3000);
+      const notSentYet = message ? await delivery(message.deliveryId) : null;
+      if (message) await enter(target);
+      const accepted = message ? await waitFor(async () => ['accepted', 'done'].includes(await delivery(message.deliveryId)), 60000, 500) : null;
+      const done = message ? await waitFor(async () => (await delivery(message.deliveryId)) === 'done', 240000, 1000) : null;
+      const answered = done ? (await screen(target, 200)).includes('MSG-7-OK') : false;
+      await sleep(2000);
+      const replied = done ? await evaluate(`window.hermitMessages.reply(findTaskById(${JSON.stringify(target)}))`) : false;
+      const pastedBack = replied ? await waitFor(async () => { const text = await screen(source, 200); return text.includes('Hermit 답장') || text.includes('Pasted'); }, 15000, 500) : null;
+      note('협업: 메시지 붙여 넣기 → 사용자 Enter → 확인됨·실행됨 → 답장을 원래 작업에 붙여 넣음', !!bothReady && notSentYet === 'sent' && !!accepted && !!done && answered && replied === true && !!pastedBack,
+        { bothReady: !!bothReady, notSentYet, accepted: !!accepted, done: !!done, answered, replied, pastedBack: !!pastedBack, ...(done ? {} : { screen: await tail(target) }) });
+      // 붙여 넣은 답장은 보내지 않고 지운다(Claude 입력 칸).
+      await evaluate(`(() => { const p = ${paneOf(source)}; if (p) api.input(p.id, '\\u001b\\u001b'); return true; })()`);
+      // 위임 → 결과 반환
+      if (bothReady) {
+        await sleep(2000);
+        const created = await evaluate(`window.hermitDelegate.start(findTaskById(${JSON.stringify(source)}), 'codex', { goal: ${JSON.stringify(ready('DEL', 3) + ' 인계 형식 칸은 아주 짧게 채우세요.')} }).then(r => r?.task?.id ?? null)`);
+        if (created) opened.push(created);
+        const deliveryId = created ? await evaluate(`window.hermitDeliveries.list().find(d => d.kind === 'delegate' && d.toTaskId === ${JSON.stringify(created)})?.id ?? null`) : null;
+        const pasted = created ? await waitFor(async () => { const text = await screen(created, 200); return text.includes('위임받은 작업') || text.includes('Pasted'); }, 120000, 1000) : null;
+        const submitMode = await evaluate('window.hermitInitialPrompt?.get() ?? null');
+        if (pasted && submitMode !== 'submit') { await sleep(2000); await enter(created); }
+        const delegated = deliveryId ? await waitFor(async () => (await delivery(deliveryId)) === 'done', 300000, 1000) : null;
+        const answeredDel = delegated ? (await screen(created, 300)).includes('DEL-3-OK') : false;
+        await sleep(2000);
+        const returned = delegated ? await evaluate(`window.hermitDelegate.returnResult(findTaskById(${JSON.stringify(created)}))`) : false;
+        const back = returned ? await waitFor(async () => { const text = await screen(source, 200); return text.includes('위임 결과') || text.includes('Pasted'); }, 15000, 500) : null;
+        note('협업: Codex에 위임 → 실행됨 → 결과를 원래 작업에 반환', !!created && !!pasted && !!delegated && answeredDel && returned === true && !!back,
+          { created: !!created, pasted: !!pasted, submitMode, delegated: !!delegated, answeredDel, returned, back: !!back, ...(delegated ? {} : { screen: created ? await tail(created) : '' }) });
+        await evaluate(`(() => { const p = ${paneOf(source)}; if (p) api.input(p.id, '\\u001b\\u001b'); return true; })()`);
+      }
+      for (const id of [source, target]) { await closeTask(id); await acceptConfirms(1500); }
     }
 
     // 4) 파이프라인: 실제 Claude 단계 → 검증 단계, 검증 근거와 시도 기록.

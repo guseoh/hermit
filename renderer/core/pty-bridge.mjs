@@ -39,6 +39,12 @@ export function submitTimeout(length) {
 
 // 다 들어갔는지 보는 표지: 글 끝 8자(공백·상자 테두리를 뺀 것)와 TUI의 붙여 넣기 자리표시([Pasted text …]·[Pasted Content …]).
 // 화면 글에서 이 표지가 몇 번 보이는지 센다. 붙여 넣기 전보다 많아지면 다 들어간 것으로 본다(같은 글이 이미 화면에 있어도 헷갈리지 않게).
+// 여러 줄 글을 Claude·Codex에 붙여 넣을 때는 bracketed paste 모드가 켜져 있어야 한다. 켜지기 전(막 시작해 TUI가
+// 아직 모드를 켜지 않은 때)에 붙여 넣으면 줄바꿈이 Enter로 들어가 앞부분만 보내진다(2026-12-05 Codex 0.174 실제 확인).
+export function needsBracketedPaste(launcher, text) {
+  return (launcher === 'claude' || launcher === 'codex') && /[\r\n]/.test(String(text ?? ''));
+}
+
 const frame = /[\s│┃|]+/g;
 export function pasteMarker(text) {
   return String(text ?? '').replace(frame, '').slice(-8);
@@ -129,7 +135,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           sameTarget: live(target)
         });
         if (decision === 'wait') { setTimeout(step, 100); return; }
-        if (decision === 'submit') api.input(target.id, '\r').catch(() => {});
+        if (decision === 'submit') {
+          api.input(target.id, '\r').catch(() => {});
+          // 사람이 친 Enter와 같게 알린다(Codex는 턴 시작 훅이 없어 이 Enter로 실행 기록에 턴 시작을 남긴다).
+          document.dispatchEvent(new CustomEvent('workbench-terminal-input', { detail: { id: target.id, data: '\r' } }));
+        }
         else if (live(target)) toast(target.tab.name + ' 터미널에 붙여 넣었지만 들어간 것을 확인하지 못해 보내지 않았습니다 · ' + label + ' (확인한 뒤 Enter)', { kind: 'warn', timeout: 8000 });
         const result = { paneId: target.id, result: decision, at: Date.now() };
         window.ptyBridge.lastSubmit = result;
@@ -137,6 +147,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       };
       setTimeout(step, 100);
     });
+  }
+
+  // bracketed paste 모드가 켜질 때까지 잠깐(기본 5초) 기다린다. 켜졌으면 true.
+  async function bracketedReady(target, timeoutMs = 5000) {
+    const start = Date.now();
+    while (live(target)) {
+      if (target.terminal?.modes?.bracketedPasteMode) return true;
+      if (Date.now() - start >= timeoutMs) return false;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    return false;
   }
 
   // options.label: 알림에 쓸 이름("diff 줄" 등). options.submit: 붙여 넣은 뒤 Enter까지 보낼지(기본 아니오).
@@ -154,6 +175,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (!live(target)) {
       await api.copy(value);
       toast('보낼 터미널이 닫혔거나 끝나 클립보드에 복사했습니다 · ' + label, { kind: 'warn' });
+      return false;
+    }
+    if (needsBracketedPaste(target.launcher, value) && !(await bracketedReady(target))) {
+      await api.copy(value);
+      if (live(target)) toast(target.tab.name + ' 터미널이 여러 줄 붙여넣기를 받을 준비가 되지 않아 클립보드에 복사했습니다 · ' + label + ' (준비되면 붙여 넣으세요)', { kind: 'warn', timeout: 8000 });
+      onSubmit?.('manual');
       return false;
     }
     lastSentId = target.id;
