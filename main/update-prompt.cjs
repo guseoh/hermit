@@ -50,8 +50,16 @@ function hermitIdleSeconds({ focused, systemIdle = 0, lastUsedAt = 0, now = Date
   return Math.max(0, Math.floor((now - (Number(lastUsedAt) || 0)) / 1000));
 }
 
-function shouldIdleInstall({ enabled = true, pending, working = 0, waiting = 0, idleSeconds = 0 } = {}) {
-  return !!(enabled && typeof pending === 'string' && pending && !working && !waiting && idleSeconds >= IDLE_INSTALL_SECONDS);
+// working·waiting: 에이전트 턴과 승인·입력 대기, busy: 다시 시작하면 끊기는 일(셸 명령·턴 신호 없는 CLI·진행 중인 파이프라인).
+function shouldIdleInstall({ enabled = true, pending, working = 0, waiting = 0, busy = 0, idleSeconds = 0 } = {}) {
+  return !!(enabled && typeof pending === 'string' && pending && !working && !waiting && !busy && idleSeconds >= IDLE_INSTALL_SECONDS);
+}
+
+// main의 실행 기록(main/runs.cjs)으로 한 번 더 막는다: Hermit 터미널(paneId 있음)에서 턴이 돌거나 승인·입력을 기다리는 실행 수.
+// 렌더러가 보낸 개수가 늦거나 빠져도 이 값이 있으면 설치하지 않는다. 앱 밖 셸의 실행(source 'shell')은 다시 시작해도 끊기지 않는다.
+function activeTurnRuns(list = []) {
+  if (!Array.isArray(list)) return 0;
+  return list.filter(run => run && run.paneId && run.source !== 'shell' && (run.status === 'working' || run.status === 'waiting')).length;
 }
 
 // 정기 확인(1시간)이든 포커스·절전 해제 같은 계기든, 마지막 확인에서 15분은 지났을 때만 다시 묻는다.
@@ -213,7 +221,7 @@ const state = {
 
 module.exports = {
   askOnQuit, quitDialog, choiceAt, state,
-  hermitIdleSeconds, shouldIdleInstall, shouldCheck, IDLE_INSTALL_SECONDS, CHECK_INTERVAL_MS, CHECK_MIN_GAP_MS,
+  hermitIdleSeconds, shouldIdleInstall, activeTurnRuns, shouldCheck, IDLE_INSTALL_SECONDS, CHECK_INTERVAL_MS, CHECK_MIN_GAP_MS,
   MAX_NOTES_LENGTH, PREVIEW_MAX_LINES, PREVIEW_MAX_CHARS,
   stripHtmlToText, normalizeReleaseNotes, previewReleaseNotes,
   shouldShowWhatsNew, createUpdateNotesRecord, formatCheckError

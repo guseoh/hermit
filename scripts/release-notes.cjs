@@ -7,7 +7,7 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const FOOTER_NOTE = '설치한 앱은 자동으로 받아 둔 뒤, 에이전트 작업이 없고 Hermit을 10분간 쓰지 않으면 설치하고 다시 시작합니다.';
+const FOOTER_NOTE = '설치한 앱은 자동으로 받아 둔 뒤, 에이전트 작업·실행 중인 명령·진행 중인 파이프라인이 없고 Hermit을 10분간 쓰지 않으면 설치하고 다시 시작합니다.';
 const SINCE_MARKER_RE = /<!--\s*hermit-since:\s*([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.+-]+Z?)\s*-->/i;
 const SUMMARY_STOP_HEADING_RE = /^#{1,6}\s*(?:test(?:\s+plan)?|testing|verification|checklist|screenshots?|how to test|테스트|검증|확인|체크리스트|스크린샷)\b/i;
 const SUMMARY_WRAPPER_HEADING_RE = /^#{1,6}\s*(?:summary|overview|changes?|what'?s changed|요약|개요|변경\s*내용|변경\s*사항)\s*$/i;

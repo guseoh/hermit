@@ -114,16 +114,18 @@ function openReview(mode) {
   setReview(mode);
 }
 
-// 트레이 툴팁·메뉴에 보여 줄 작업 수(작업 중·입력 대기). 상태가 바뀔 때 잠깐 모아서 보낸다.
+// 트레이 툴팁·메뉴에 보여 줄 작업 수(작업 중·입력 대기)와, 유휴 자동 업데이트를 미룰 일(busy). 상태가 바뀔 때 잠깐 모아서 보낸다.
+// 작업 세션만 세면 프로필로 연 에이전트·셸 명령·파이프라인이 빠져, 그것들이 도는 중에도 업데이트가 앱을 다시 시작할 수 있었다.
+// 그래서 왼쪽 목록과 같은 터미널 모델(열린 터미널 전체)로 센다(terminal-model.mjs의 activityCounts).
 let trayTimer = 0;
 let lastTray = '';
 function scheduleTrayState() {
   if (trayTimer) return;
   trayTimer = setTimeout(() => {
     trayTimer = 0;
-    const states = tasks.map(task => runtimes.has(task.id) ? taskState(runtime(task)) : 'idle');
-    const unread = tasks.filter(task => runtimes.has(task.id) && runtime(task).unreadDone).length;
-    const value = { working: states.filter(state => state === 'working').length, waiting: states.filter(state => state === 'waiting').length + unread };
+    const model = window.hermitTerminalModel;
+    if (!model?.activityCounts) return;
+    const value = model.activityCounts(terminalItems(), window.hermitOrchestrator?.getRuns?.() ?? []);
     const key = JSON.stringify(value);
     if (key !== lastTray) { lastTray = key; api.setTrayState(value).catch(() => {}); }
   }, 300);
