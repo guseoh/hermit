@@ -131,8 +131,63 @@ body.compact-workspaces-panel .window-project > span:not(.window-emblem) { displ
   height: 18px;
   margin: 0 3px 0 0;
 }
-.work-tab[data-dragging="true"] {
+.work-tab[data-dragging="true"],
+.terminal-row[data-dragging="true"] {
   opacity: 0.4;
+}
+/* 탭 드래그 중 webview/iframe이 포인터를 삼키지 못하게 차단 */
+body.dragging-tab webview,
+body.dragging-tab iframe {
+  pointer-events: none !important;
+}
+/* 전용 분할·병합 드롭 오버레이(포커스 ::after 테두리보다 위 z-index:40) */
+.pane-drop-overlay {
+  position: fixed;
+  z-index: 40;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--pane-border-active);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--pane-border-active) 18%, transparent);
+  transition: left 60ms ease, top 60ms ease, width 60ms ease, height 60ms ease;
+}
+.pane-drop-overlay[hidden] { display: none; }
+.pane-drop-overlay[data-kind="merge"] {
+  border-style: dashed;
+  background: color-mix(in srgb, var(--pane-border-active) 12%, transparent);
+}
+.pane-drop-label {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--popover) 94%, transparent);
+  border: 1px solid var(--border-strong);
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: var(--shadow-floating);
+}
+.tab-drag-ghost {
+  position: fixed;
+  z-index: 50;
+  pointer-events: none;
+  max-width: 240px;
+  padding: 4px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--popover);
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: var(--shadow-floating);
+}
+.tab-drag-ghost[hidden] { display: none; }
+.tab-drag-ghost[data-blocked="true"] {
+  color: var(--muted-foreground);
+  border-color: var(--border);
 }
 /* 탭 드래그 삽입 위치 표시선(좌/우 2px) — 활성 탭 규칙보다 높은 우선순위 유지 */
 .work-tab[data-drop-side="before"]::before,

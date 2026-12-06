@@ -1,13 +1,10 @@
-// 상태 파이프(설계 §3.7, §14 6단계): 앱 밖 PowerShell의 `hermit` 명령이 앱에 묻고 알리는 곳.
-//  - 인증·범위: 사용자 데이터 폴더(status\connection.json)에 파이프 이름과 앱을 켤 때마다 바뀌는 토큰을 적는다.
-//    이 파일을 읽을 수 있는 사용자 프로세스만 말할 수 있다. 이름 있는 파이프(로컬)만 쓰고 네트워크 포트는 열지 않는다.
-//  - 권한 구분: status(읽기)와 외부 실행 알림(run-start·run-end)은 늘 받는다. 터미널 제어(input·close)는 설정에서
-//    켰을 때만 받는다(기본 꺼짐). 에이전트 터미널은 그와 별도로 '에이전트 터미널도 허용'을 켜야 받는다(기본 꺼짐):
-//    앱 안의 에이전트도 같은 사용자로 돌아 토큰 파일을 읽을 수 있고(Windows에서는 mode 0o600이 효과가 없다),
-//    그러면 다른 에이전트의 승인 화면에 입력하거나 그 터미널을 닫을 수 있기 때문이다.
-//  - 외부 실행 식별: 실행 ID(HERMIT_RUN_ID)와 셸 pid로 등록한다. 같은 셸 pid에서 아직 끝나지 않은 실행이 있으면 다시 등록하지
-//    않고 그 실행 ID를 돌려준다. 셸이 사라진 외부 실행은 읽을 때 끝낸다.
-// 한 연결 = 요청 한 줄(JSON) → 응답 한 줄(JSON).
+// 상태 파이프(설계 §3.7, §14 6단계, M1 에이전트 오케스트레이션 확장):
+// 앱 안·밖 PowerShell의 `hermit` 명령이 앱에 묻고·대기하고·제어하는 로컬 이름 있는 파이프 서버.
+//  - 인증·범위: 사용자 데이터 폴더(status\connection.json)에 파이프 이름과 앱 실행마다 바뀌는 토큰을 적는다.
+//  - 권한 구분: status·spaces·pipeline·resolve·wait(읽기/이벤트 대기)와 외부 실행 알림(run-start·run-end)은 늘 받는다.
+//    터미널 제어(input·prompt·send-keys·agent-start·rename·close·spawn·focus·layout·tail)는 설정에서 켰을 때만 받는다.
+//    에이전트 터미널은 별도로 '에이전트 터미널도 허용' 또는 개별 터미널 '허용' 규칙이 있어야 제어를 받는다.
+//  - 이벤트 기반 wait: sleep 폴링 없이 snapshot 갱신 시 notify()로 즉시 깨워 응답한다.
 const net = require('node:net');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -15,22 +12,91 @@ const { randomBytes, timingSafeEqual } = require('node:crypto');
 
 const idPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const agents = new Set(['claude', 'codex', 'agy']);
-const maxLine = 16 * 1024;
+const validStates = new Set(['waiting', 'failed', 'done', 'working', 'running', 'idle']);
+const maxLine = 64 * 1024;
+const ansiPattern = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]/g;
 
 function alive(pid) {
   try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; }
 }
 
-// runs: main/runs.cjs의 저장소, snapshot(): 렌더러가 보낸 터미널 목록,
-// control: { enabled(), isPane(id), isAgentPane(id), agentsAllowed(), paneRule(id) → 'allow'|'deny'|null, input(id, text), close(id) }
-// 터미널별 규칙(Phase 4, F19): 사용자가 터미널 메뉴에서 '허용'한 터미널은 에이전트 터미널이어도 받고, '차단'한 터미널은 늘 거절한다.
-// 파이프라인 조회(OR-13·F18): status와 같은 읽기 권한으로 'pipeline' 한 건의 단계·최근 사건을 돌려준다(제어는 없다).
-function createStatusServer({ folder, runs, snapshot, control, isAlive = alive, now = Date.now }) {
+function stripAnsi(text) {
+  return String(text ?? '').replace(ansiPattern, '');
+}
+
+const keyMap = Object.freeze({
+  esc: '\x1b', escape: '\x1b',
+  enter: '\r', return: '\r', cr: '\r',
+  tab: '\t', 'shift+tab': '\x1b[Z', btab: '\x1b[Z',
+  up: '\x1b[A', down: '\x1b[B', right: '\x1b[C', left: '\x1b[D',
+  home: '\x1b[H', end: '\x1b[F',
+  backspace: '\x7f', bs: '\x7f', delete: '\x1b[3~', del: '\x1b[3~',
+  space: ' ',
+  'ctrl+c': '\x03', 'ctrl+d': '\x04', 'ctrl+l': '\x0c', 'ctrl+u': '\x15', 'ctrl+z': '\x1a', 'ctrl+a': '\x01', 'ctrl+e': '\x05', 'ctrl+w': '\x17'
+});
+
+function resolveKeySequence(key) {
+  const raw = String(key ?? '');
+  if (!raw) return null;
+  const lower = raw.trim().toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(keyMap, lower)) return keyMap[lower];
+  if (raw.length === 1) return raw;
+  return null;
+}
+
+// 대상 식별자(정확한 ID, ID 앞부분, 정확한 탭/작업 이름, "Space:agent", 유일한 Space 이름)를 터미널 하나로 해석한다.
+function resolveTerminalTarget(terminals, query) {
+  const list = Array.isArray(terminals) ? terminals : [];
+  const raw = String(query ?? '').trim();
+  if (!raw) return { pane: null, error: 'unknown-pane' };
+  const lower = raw.toLowerCase();
+
+  // 1) 정확한 ID
+  const exactId = list.find(t => String(t.id ?? '').toLowerCase() === lower);
+  if (exactId) return { pane: exactId, error: null };
+
+  // 2) ID 앞부분
+  const prefixIds = list.filter(t => String(t.id ?? '').toLowerCase().startsWith(lower));
+  if (prefixIds.length === 1) return { pane: prefixIds[0], error: null };
+  if (prefixIds.length > 1) return { pane: null, error: 'ambiguous' };
+
+  // 3) 정확한 이름(별칭/작업명/탭명)
+  const exactName = list.filter(t => String(t.name ?? '').trim().toLowerCase() === lower);
+  if (exactName.length === 1) return { pane: exactName[0], error: null };
+  if (exactName.length > 1) return { pane: null, error: 'ambiguous' };
+
+  // 4) Space:agent 형식 (예: api:claude, hermit:codex, web:shell)
+  const colon = lower.indexOf(':');
+  if (colon > 0 && colon < lower.length - 1) {
+    const spacePart = lower.slice(0, colon).trim();
+    const agentPart = lower.slice(colon + 1).trim();
+    const matched = list.filter(t => {
+      const proj = String(t.project ?? '').trim().toLowerCase();
+      const agId = String(t.agentId ?? '').trim().toLowerCase();
+      const agLabel = String(t.agent ?? '').trim().toLowerCase();
+      const projMatch = proj === spacePart || proj.includes(spacePart);
+      const agMatch = agId === agentPart || agLabel === agentPart || (agentPart === 'shell' && (agId === 'shell' || agLabel === '셸'));
+      return projMatch && agMatch;
+    });
+    if (matched.length === 1) return { pane: matched[0], error: null };
+    if (matched.length > 1) return { pane: null, error: 'ambiguous' };
+  }
+
+  // 5) 유일한 Space(프로젝트) 이름
+  const byProject = list.filter(t => String(t.project ?? '').trim().toLowerCase() === lower);
+  if (byProject.length === 1) return { pane: byProject[0], error: null };
+  if (byProject.length > 1) return { pane: null, error: 'ambiguous' };
+
+  return { pane: null, error: 'unknown-pane' };
+}
+
+function createStatusServer({ folder, runs, snapshot, control, isAlive = alive, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
   const token = randomBytes(24).toString('hex');
   const name = 'hermit-status-' + process.pid + '-' + randomBytes(6).toString('hex');
   const pipe = '\\\\.\\pipe\\' + name;
   const file = path.join(folder, 'connection.json');
   const expected = Buffer.from(token);
+  const waiters = new Set();
 
   // 셸이 사라진 외부 실행을 끝낸다(앱이 꺼져 있는 동안 끝난 셸, 창을 닫아 run-end를 못 보낸 셸).
   function sweep() {
@@ -45,16 +111,88 @@ function createStatusServer({ folder, runs, snapshot, control, isAlive = alive, 
       .map(run => ({ id: run.id, agent: run.agent, status: run.status, cwd: run.cwd, startedAt: run.startedAt, shellPid: run.shellPid }));
   }
 
-  function answer(message) {
+  function resolvePaneId(message) {
+    const raw = message.pane ?? message.target ?? '';
+    if (typeof raw !== 'string' || !raw.trim()) return { id: null, error: 'unknown-pane' };
+    if (control.isPane(raw)) return { id: raw, error: null };
+    const terms = (snapshot() ?? {}).terminals ?? [];
+    const { pane, error } = resolveTerminalTarget(terms, raw);
+    if (pane && control.isPane(pane.id)) return { id: pane.id, error: null };
+    return { id: null, error: error || 'unknown-pane' };
+  }
+
+  function checkPaneControl(paneId) {
+    if (!control.enabled()) return 'control-disabled';
+    if (!paneId || !control.isPane(paneId)) return 'unknown-pane';
+    const rule = control.paneRule?.(paneId) ?? null;
+    if (rule === 'deny') return 'pane-denied';
+    if (rule !== 'allow' && !control.agentsAllowed?.() && control.isAgentPane?.(paneId) !== false) return 'agent-pane';
+    return null;
+  }
+
+  function evaluateWait(spec) {
+    const terms = (snapshot() ?? {}).terminals ?? [];
+    const resolved = [];
+    for (const q of spec.targets) {
+      const { pane, error } = resolveTerminalTarget(terms, q);
+      if (!pane) return { done: true, result: { ok: false, error: error || 'unknown-pane', target: q } };
+      resolved.push(pane);
+    }
+    const hits = resolved.filter(t => spec.until.has(t.state));
+    const satisfied = spec.mode === 'all' ? hits.length === resolved.length : hits.length > 0;
+    if (!satisfied) return { done: false, resolved };
+    return {
+      done: true,
+      result: {
+        ok: true,
+        timedOut: false,
+        waitedMs: Math.max(0, now() - spec.startedAt),
+        matched: hits.map(t => ({ id: t.id, name: t.name, project: t.project, agent: t.agent, state: t.state, text: t.text }))
+      }
+    };
+  }
+
+  function notify() {
+    if (!waiters.size) return;
+    for (const waiter of [...waiters]) {
+      const check = evaluateWait(waiter.spec);
+      if (check.done) {
+        waiters.delete(waiter);
+        clearTimer(waiter.timer);
+        waiter.finish(check.result);
+      }
+    }
+  }
+
+  function answer(message, { onAsync } = {}) {
     const given = Buffer.from(String(message?.token ?? ''));
     if (given.length !== expected.length || !timingSafeEqual(given, expected)) return { ok: false, error: 'unauthorized' };
     switch (message.op) {
       case 'status': {
         sweep();
         const view = snapshot() ?? {};
-        // 목록에는 단계·사건을 빼고 요약만(상세는 'pipeline').
         const pipelines = (view.pipelines ?? []).map(({ steps, events, ...rest }) => rest);
         return { ok: true, at: now(), terminals: view.terminals ?? [], pipelines, external: externalRuns(), control: control.enabled() };
+      }
+      case 'resolve': {
+        const terms = (snapshot() ?? {}).terminals ?? [];
+        const { pane, error } = resolveTerminalTarget(terms, message.target ?? message.pane);
+        return pane ? { ok: true, terminal: pane } : { ok: false, error: error || 'unknown-pane' };
+      }
+      case 'wait': {
+        const rawTargets = Array.isArray(message.targets) ? message.targets : (message.target || message.pane ? [message.target ?? message.pane] : []);
+        const targets = rawTargets.map(t => String(t ?? '').trim()).filter(Boolean);
+        if (!targets.length) return { ok: false, error: 'invalid' };
+        const rawUntil = Array.isArray(message.until) ? message.until : (typeof message.until === 'string' ? message.until.split(',') : ['done', 'idle', 'waiting', 'failed']);
+        const until = new Set(rawUntil.map(s => String(s ?? '').trim().toLowerCase()).filter(s => validStates.has(s)));
+        if (!until.size) return { ok: false, error: 'invalid' };
+        const mode = message.mode === 'all' ? 'all' : 'any';
+        const timeoutMs = Math.max(100, Math.min(300000, Number(message.timeoutMs) || 60000));
+        const spec = { targets, until, mode, timeoutMs, startedAt: now() };
+        const immediate = evaluateWait(spec);
+        if (immediate.done || !onAsync) return immediate.done ? immediate.result : { ok: true, timedOut: true, waitedMs: 0, matched: [] };
+        onAsync(spec);
+        return null;
       }
       case 'pipeline': {
         const id = String(message.id ?? '');
@@ -80,7 +218,6 @@ function createStatusServer({ folder, runs, snapshot, control, isAlive = alive, 
       }
       case 'run-end': {
         const run = idPattern.test(message.runId ?? '') ? runs.get(message.runId.toLowerCase()) : null;
-        // 외부 셸이 등록한 실행만 외부에서 끝낼 수 있다(앱 터미널의 실행은 건드리지 않는다).
         if (!run || run.source !== 'shell') return { ok: false, error: 'unknown-run' };
         runs.report({ kind: 'run-end', runId: run.id, exitCode: Number.isInteger(message.exitCode) ? message.exitCode : undefined });
         return { ok: true };
@@ -95,7 +232,7 @@ function createStatusServer({ folder, runs, snapshot, control, isAlive = alive, 
           const g = byProject.get(name);
           g.total++;
           if (t.state && t.state !== 'idle') g.counts[t.state] = (g.counts[t.state] ?? 0) + 1;
-          g.terminals.push({ id: t.id, agent: t.agent, state: t.state, branch: t.branch });
+          g.terminals.push({ id: t.id, name: t.name, agent: t.agent, agentId: t.agentId, state: t.state, branch: t.branch });
         }
         return { ok: true, at: now(), spaces: [...byProject.values()] };
       }
@@ -110,9 +247,10 @@ function createStatusServer({ folder, runs, snapshot, control, isAlive = alive, 
           return { ok: true, mode };
         }
         if (message.op === 'focus') {
-          if (typeof message.pane !== 'string' || !control.isPane(message.pane)) return { ok: false, error: 'unknown-pane' };
-          control.focus?.(message.pane);
-          return { ok: true };
+          const { id, error } = resolvePaneId(message);
+          if (!id) return { ok: false, error };
+          control.focus?.(id);
+          return { ok: true, pane: id };
         }
         const launcher = String(message.launcher ?? 'shell');
         if (!['shell', 'pwsh', 'claude', 'codex', 'agy'].includes(launcher)) return { ok: false, error: 'invalid' };
@@ -122,54 +260,154 @@ function createStatusServer({ folder, runs, snapshot, control, isAlive = alive, 
         return { ok: true };
       }
       case 'tail': {
-        if (!control.enabled()) return { ok: false, error: 'control-disabled' };
-        if (typeof message.pane !== 'string' || !control.isPane(message.pane)) return { ok: false, error: 'unknown-pane' };
-        const rule = control.paneRule?.(message.pane) ?? null;
-        if (rule === 'deny') return { ok: false, error: 'pane-denied' };
-        if (rule !== 'allow' && !control.agentsAllowed?.() && control.isAgentPane?.(message.pane) !== false) return { ok: false, error: 'agent-pane' };
-        const lines = Math.max(1, Math.min(200, Number(message.lines) || 25));
-        const text = control.tail?.(message.pane, lines) ?? '';
-        return { ok: true, pane: message.pane, text };
+        const { id, error: resErr } = resolvePaneId(message);
+        if (!id) return { ok: false, error: resErr };
+        const err = checkPaneControl(id);
+        if (err) return { ok: false, error: err };
+        const lines = Math.max(1, Math.min(300, Number(message.lines) || 25));
+        let text = control.tail?.(id, lines) ?? '';
+        if (message.clean === true) text = stripAnsi(text);
+        return { ok: true, pane: id, text };
+      }
+      case 'rename': {
+        const { id, error: resErr } = resolvePaneId(message);
+        if (!id) return { ok: false, error: resErr };
+        const err = checkPaneControl(id);
+        if (err) return { ok: false, error: err };
+        const nextName = String(message.name ?? '').trim().slice(0, 80);
+        if (!nextName) return { ok: false, error: 'invalid' };
+        control.rename?.(id, nextName);
+        return { ok: true, pane: id, name: nextName };
+      }
+      case 'prompt': {
+        const { id, error: resErr } = resolvePaneId(message);
+        if (!id) return { ok: false, error: resErr };
+        const err = checkPaneControl(id);
+        if (err) return { ok: false, error: err };
+        const text = typeof message.text === 'string' ? message.text : '';
+        if (!text || text.length > 32000) return { ok: false, error: 'invalid' };
+        const bracketed = message.bracketed !== false;
+        const submit = message.submit !== false;
+        const payload = bracketed ? '\x1b[200~' + text + '\x1b[201~' : text;
+        control.input(id, payload);
+        if (submit) {
+          const delay = Math.max(0, Math.min(500, Number.isFinite(Number(message.submitDelayMs)) ? Number(message.submitDelayMs) : 60));
+          if (delay === 0) control.input(id, '\r');
+          else setTimer(() => { if (control.isPane(id)) control.input(id, '\r'); }, delay);
+        }
+        return { ok: true, pane: id, bracketed, submitted: submit };
+      }
+      case 'send-keys': {
+        const { id, error: resErr } = resolvePaneId(message);
+        if (!id) return { ok: false, error: resErr };
+        const err = checkPaneControl(id);
+        if (err) return { ok: false, error: err };
+        const rawKeys = Array.isArray(message.keys) ? message.keys : (typeof message.keys === 'string' ? message.keys.split(/\s+/).filter(Boolean) : []);
+        if (!rawKeys.length || rawKeys.length > 32) return { ok: false, error: 'invalid' };
+        const seqs = [];
+        for (const k of rawKeys) {
+          const seq = resolveKeySequence(k);
+          if (seq === null) return { ok: false, error: 'unknown-key', key: k };
+          seqs.push(seq);
+        }
+        control.input(id, seqs.join(''));
+        return { ok: true, pane: id, count: seqs.length };
+      }
+      case 'agent-start': {
+        const { id, error: resErr } = resolvePaneId(message);
+        if (!id) return { ok: false, error: resErr };
+        const err = checkPaneControl(id);
+        if (err) return { ok: false, error: err };
+        const agent = String(message.agent ?? '').trim().toLowerCase();
+        if (!agents.has(agent)) return { ok: false, error: 'invalid' };
+        const extra = typeof message.args === 'string' ? message.args.trim().slice(0, 400) : '';
+        if (/[\r\n]/.test(extra)) return { ok: false, error: 'invalid' };
+        control.input(id, (extra ? `${agent} ${extra}` : agent) + '\r');
+        return { ok: true, pane: id, agent };
       }
       case 'input':
       case 'close': {
-        if (!control.enabled()) return { ok: false, error: 'control-disabled' };
-        if (typeof message.pane !== 'string' || !control.isPane(message.pane)) return { ok: false, error: 'unknown-pane' };
-        const rule = control.paneRule?.(message.pane) ?? null;
-        if (rule === 'deny') return { ok: false, error: 'pane-denied' };
-        if (rule !== 'allow' && !control.agentsAllowed?.() && control.isAgentPane?.(message.pane) !== false) return { ok: false, error: 'agent-pane' };
-        if (message.op === 'close') { control.close(message.pane); return { ok: true }; }
+        const { id, error: resErr } = resolvePaneId(message);
+        if (!id) return { ok: false, error: resErr };
+        const err = checkPaneControl(id);
+        if (err) return { ok: false, error: err };
+        if (message.op === 'close') { control.close(id); return { ok: true, pane: id }; }
         if (typeof message.text !== 'string' || !message.text || message.text.length > 8000) return { ok: false, error: 'invalid' };
-        control.input(message.pane, message.text);
-        return { ok: true };
+        control.input(id, message.text);
+        return { ok: true, pane: id };
       }
       default:
         return { ok: false, error: 'unknown-op' };
     }
   }
 
-  const server = net.createServer(socket => {
+  // allowHalfOpen: true — 클라이언트가 요청을 보내고 쓰기 쪽을 닫아도(socket.end) 비동기 wait 응답을 보낼 때까지 소켓을 열어 둔다.
+  const server = net.createServer({ allowHalfOpen: true }, socket => {
     let buffer = '';
     let done = false;
+    let activeWaiter = null;
     socket.setEncoding('utf8');
-    socket.setTimeout(3000, () => socket.destroy());
-    const reply = line => {
+    socket.setTimeout(3000, () => { if (!activeWaiter) socket.destroy(); });
+
+    const sendResult = result => {
       if (done) return;
       done = true;
-      let message = null;
-      try { message = JSON.parse(line.replace(/^﻿/, '')); } catch {}
-      let result;
-      try { result = message ? answer(message) : { ok: false, error: 'invalid' }; }
-      catch (error) { result = { ok: false, error: String(error?.message ?? error) }; }
-      socket.end(JSON.stringify(result) + '\n');
+      try { socket.end(JSON.stringify(result) + '\n'); } catch {}
     };
+
+    const reply = line => {
+      if (done || activeWaiter) return;
+      let message = null;
+      try { message = JSON.parse(line.replace(/^\ufeff/, '')); } catch {}
+      if (!message) { sendResult({ ok: false, error: 'invalid' }); return; }
+      let result;
+      try {
+        result = answer(message, {
+          onAsync: spec => {
+            socket.setTimeout(spec.timeoutMs + 5000, () => socket.destroy());
+            activeWaiter = {
+              spec,
+              finish: payload => { activeWaiter = null; sendResult(payload); },
+              timer: setTimer(() => {
+                if (!activeWaiter) return;
+                waiters.delete(activeWaiter);
+                const w = activeWaiter;
+                activeWaiter = null;
+                const terms = (snapshot() ?? {}).terminals ?? [];
+                const states = spec.targets.map(q => {
+                  const found = resolveTerminalTarget(terms, q).pane;
+                  return found ? { id: found.id, name: found.name, state: found.state } : { target: q, state: 'missing' };
+                });
+                sendResult({ ok: true, timedOut: true, waitedMs: Math.max(0, now() - w.spec.startedAt), matched: [], states });
+              }, spec.timeoutMs)
+            };
+            waiters.add(activeWaiter);
+          }
+        });
+      } catch (error) {
+        result = { ok: false, error: String(error?.message ?? error) };
+      }
+      if (result !== null) sendResult(result);
+    };
+
     socket.on('data', chunk => {
       buffer += chunk;
       if (buffer.length > maxLine) { socket.destroy(); return; }
       const newline = buffer.indexOf('\n');
       if (newline >= 0) reply(buffer.slice(0, newline).trim());
     });
-    socket.on('end', () => { if (!done && buffer.trim()) reply(buffer.trim()); });
+    socket.on('end', () => {
+      if (done || activeWaiter) return;
+      if (buffer.trim()) reply(buffer.trim());
+      else socket.end();
+    });
+    socket.on('close', () => {
+      if (activeWaiter) {
+        waiters.delete(activeWaiter);
+        clearTimer(activeWaiter.timer);
+        activeWaiter = null;
+      }
+    });
     socket.on('error', () => {});
   });
   server.on('error', () => {});
@@ -178,13 +416,17 @@ function createStatusServer({ folder, runs, snapshot, control, isAlive = alive, 
   fs.writeFileSync(file, JSON.stringify({ version: 1, pipe: name, token, pid: process.pid, startedAt: now() }), { mode: 0o600 });
 
   return {
-    pipe, name, token, file, answer, sweep,
+    pipe, name, token, file, answer, sweep, notify,
     close() {
+      for (const waiter of [...waiters]) {
+        clearTimer(waiter.timer);
+        waiter.finish({ ok: false, error: 'server-closed' });
+      }
+      waiters.clear();
       server.close();
-      // 다른 Hermit이 같은 파일을 새로 썼으면 지우지 않는다.
       try { if (JSON.parse(fs.readFileSync(file, 'utf8')).token === token) fs.rmSync(file, { force: true }); } catch {}
     }
   };
 }
 
-module.exports = { createStatusServer, alive };
+module.exports = { createStatusServer, alive, resolveTerminalTarget, resolveKeySequence, stripAnsi };

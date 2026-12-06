@@ -151,6 +151,9 @@ contextBridge.exposeInMainWorld('workbench', {
   agentHubRead: (cwd, filePath) => ipcRenderer.invoke('agent-hub-read', cwd, filePath),
   agentHubWrite: (cwd, filePath, content) => ipcRenderer.invoke('agent-hub-write', cwd, filePath, content),
   agentHubMcp: cwd => ipcRenderer.invoke('agent-hub-mcp', cwd),
+  agentSkillStatus: () => ipcRenderer.invoke('agent-skill-status'),
+  agentSkillInstall: ids => ipcRenderer.invoke('agent-skill-install', ids),
+  agentSkillUninstall: ids => ipcRenderer.invoke('agent-skill-uninstall', ids),
   // ── Stage C 트랙 1 끝 ──
   // ── Stage C 트랙 2(worktree) ──
   worktreeSetupPreview: cwd => ipcRenderer.invoke('worktree-setup-preview', cwd),

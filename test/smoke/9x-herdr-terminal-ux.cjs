@@ -12,7 +12,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
   await waitFor(() => evaluate('panes.size > ' + beforeCount), 'new shell pane opened');
   await waitFor(() => evaluate('new RegExp("^(?:Spaces · |터미널 )" + terminalItems().length + "$").test(byId("terminal-count").textContent)'), 'sidebar count synced immediately');
 
-  // 2) 탭 순서 키보드 이동(reorderWorkTab) 및 단일 탭에서도 + 버튼 표시 확인
+  // 2) 탭 순서 키보드 이동(reorderWorkTab) 및 단일 탭에서도 + 버튼 표시 확인 + 실제 포인터 드래그 분할/병합
   await evaluate('newShellTab().then(() => true)');
   await waitFor(() => evaluate('orderedAreaTabs(workAreaFor()).length >= 2'), 'at least two tabs in active pane');
   const beforeOrder = await evaluate('orderedAreaTabs(workAreaFor()).map(t => t.id ?? t.name)');
@@ -21,6 +21,43 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
   assert.notDeepEqual(afterOrder, beforeOrder, 'reorderWorkTab moves active tab left');
   await evaluate('reorderWorkTab(1); true');
   assert.ok(await evaluate('workAreaFor().panel.querySelector(".pane-add-group").getBoundingClientRect().width > 0'), '+ button stays visible');
+
+  // 실제 포인터 드래그로 탭을 오른쪽 가장자리로 끌어 분할하고, 다시 중앙에 끌어 병합 복구
+  const leavesBeforeDrag = await evaluate('leaves().length');
+  const splitOverlayShown = await evaluate(`(() => {
+    const area = workAreaFor();
+    const tabEl = area.strip.querySelector('.work-tab');
+    const panelRect = area.panel.getBoundingClientRect();
+    const tabRect = tabEl.getBoundingClientRect();
+    const sx = Math.round(tabRect.left + tabRect.width / 2), sy = Math.round(tabRect.top + tabRect.height / 2);
+    const tx = Math.round(panelRect.right - 24), ty = Math.round(panelRect.top + panelRect.height / 2);
+    tabEl.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, buttons: 1, isPrimary: true, pointerId: 11, clientX: sx, clientY: sy }));
+    window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, cancelable: true, button: 0, buttons: 1, isPrimary: true, pointerId: 11, clientX: tx, clientY: ty }));
+    const overlay = document.querySelector('.pane-drop-overlay');
+    const shown = overlay && !overlay.hidden && overlay.textContent.includes('오른쪽');
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, button: 0, buttons: 0, isPrimary: true, pointerId: 11, clientX: tx, clientY: ty }));
+    return Boolean(shown);
+  })()`);
+  assert.equal(splitOverlayShown, true, '탭 드래그 시 전용 분할 오버레이 표시');
+  await waitFor(() => evaluate('leaves().length === ' + (leavesBeforeDrag + 1)), 'tab dragged to split right');
+  // 분할된 새 패널(workAreaFor().panel, 탭 1개)의 탭을 다른 패널 중앙으로 끌어 병합 복구
+  const mergeOverlayShown = await evaluate(`(() => {
+    const src = workAreaFor().panel;
+    const dst = leaves().find(l => l !== src);
+    const tabEl = src.querySelector('.work-tab');
+    const tabRect = tabEl.getBoundingClientRect();
+    const dstRect = dst.getBoundingClientRect();
+    const sx = Math.round(tabRect.left + tabRect.width / 2), sy = Math.round(tabRect.top + tabRect.height / 2);
+    const tx = Math.round(dstRect.left + dstRect.width / 2), ty = Math.round(dstRect.top + dstRect.height / 2 + 20);
+    tabEl.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, buttons: 1, isPrimary: true, pointerId: 12, clientX: sx, clientY: sy }));
+    window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, cancelable: true, button: 0, buttons: 1, isPrimary: true, pointerId: 12, clientX: tx, clientY: ty }));
+    const overlay = document.querySelector('.pane-drop-overlay');
+    const shown = overlay && !overlay.hidden && overlay.dataset.kind === 'merge';
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, button: 0, buttons: 0, isPrimary: true, pointerId: 12, clientX: tx, clientY: ty }));
+    return Boolean(shown);
+  })()`);
+  assert.equal(mergeOverlayShown, true, '다른 패널 중앙 드래그 시 병합 오버레이 표시');
+  await waitFor(() => evaluate('leaves().length === ' + leavesBeforeDrag), 'tab dragged to center merges back');
 
   // 3) 우측 36px 상시 도크 레일 + 1클릭 접기/펼치기 + Warp 원클릭 결과 복사 카드
   const railWidth = await evaluate('Math.round(byId("right-dock-rail").getBoundingClientRect().width)');
@@ -32,9 +69,15 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
   assert.equal(await evaluate('byId("results-panel").dataset.collapsed'), 'false');
   assert.equal(await evaluate('byId("results-panel").dataset.review'), 'results');
 
+  await evaluate(`(() => {
+    const shell = [...panes.values()].filter(p => p.running && p.launcher === 'shell' && p.tab?.workArea).at(-1);
+    if (shell) { activateWorkAreaTab(shell.tab); selectPane(shell, true); }
+    return true;
+  })()`);
+  await waitFor(() => evaluate('Boolean(currentPane()?.running && currentPane()?.atPrompt)'), 'shell pane ready at prompt');
   const marker = 'warp-copy-' + Date.now();
-  await evaluate(`(() => { const p = currentPane(); api.input(p.id, "Write-Output ${marker}\\r"); return true; })()`);
-  await waitFor(() => evaluate(`currentPane()?.records?.some(r => (r.output ?? "").includes("${marker}"))`), 'warp copy command recorded', 20000);
+  await evaluate(`(() => { const p = currentPane(); api.input(p.id, 'Write-Output ("' + ${JSON.stringify(marker)} + ':" + $env:HERMIT_ENV)\\r'); return true; })()`);
+  await waitFor(() => evaluate(`currentPane()?.records?.some(r => (r.output ?? "").includes("${marker}:1"))`), 'warp copy command & HERMIT_ENV=1 recorded', 25000);
   await evaluate('renderResults(); true');
   const quickBtn = '[...document.querySelectorAll("#commands .result-row")].at(-1)?.querySelector("[data-quick-copy=output]")';
   assert.equal(await evaluate('!!(' + quickBtn + ') && !(' + quickBtn + ').disabled'), true, '원클릭 출력 복사 버튼 활성화');

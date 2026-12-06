@@ -574,6 +574,7 @@ function terminalRow(item) {
   setPanelIcon(more, 'more');
   row.oncontextmenu = event => { event.preventDefault(); showTerminalMenu(item, event.clientX, event.clientY, agent); };
   row.append(main, closeBtn, more);
+  if (item.tab?.workArea) window.registerSidebarTerminalDrag?.(row, item.tab);
   return row;
 }
 
@@ -1147,7 +1148,7 @@ function pushStatusSnapshot(items) {
     const terminals = statusSnapshotItems.slice(0, 200).map(item => {
       const found = item.task && orchestrator?.runForTask(item.task.id);
       return {
-        id: item.id, agent: model.agentLabel(item.agent), state: item.state, text: item.text, name: item.name,
+        id: item.id, agent: model.agentLabel(item.agent), agentId: item.agent, state: item.state, text: item.text, name: item.name,
         project: item.project, branch: item.branch, location: item.location, cwd: item.cwd,
         since: Number.isFinite(item.since) ? item.since : null, timeKind: item.timeKind ?? null,
         current: !!item.pane && item.pane === current,
@@ -1165,7 +1166,7 @@ function pushStatusSnapshot(items) {
           attempts: step.attempts ?? 0, error: (step.error ?? '').split(/\r?\n/, 1)[0].slice(0, 200) })),
         events: (orchestrator.timeline?.(run) ?? []).slice(-15).map(row => ({ at: row.at, text: row.text })) }));
     api.statusSnapshot?.({ at: Date.now(), terminals, pipelines });
-  }, 500);
+  }, 150);
 }
 document.addEventListener('hermit-pipeline-change', () => pushStatusSnapshot(statusSnapshotItems));
 // 외부 `hermit close`(제어 허용을 켠 경우만 main이 보낸다): 확인 없이 그 터미널을 닫는다.
@@ -1178,6 +1179,12 @@ api.onExternalAction?.(action => {
     if (pane) {
       if (pane.tab.workArea) activateWorkAreaTab(pane.tab);
       selectPane(pane, true);
+    }
+  } else if (action.op === 'rename') {
+    const pane = panes.get(action.pane);
+    if (pane && action.name) {
+      if (pane.tab?.task) renameTask(pane.tab.task, action.name);
+      else if (pane.tab) renameTab(pane.tab, action.name);
     }
   } else if (action.op === 'spawn') {
     const cwd = action.cwd || currentPane()?.cwd || actionTask()?.cwd;

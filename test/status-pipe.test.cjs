@@ -36,9 +36,13 @@ const ask = (server, message) => new Promise((resolve, reject) => {
   let data = '';
   socket.setEncoding('utf8');
   socket.on('data', chunk => { data += chunk; });
-  socket.on('end', () => resolve(JSON.parse(data)));
+  socket.on('end', () => {
+    try { resolve(JSON.parse(data)); }
+    catch (err) { reject(new Error(err.message + ' (raw=' + JSON.stringify(data) + ')')); }
+  });
   socket.on('error', reject);
-  socket.end(JSON.stringify(message) + '\n');
+  // Windows 이름 있는 파이프는 half-close를 지원하지 않으므로 write로 보내고 서버가 응답 후 닫기를 기다린다(hermit.ps1과 동일).
+  socket.write(JSON.stringify(message) + '\n');
 });
 
 test('토큰이 틀리면 거절, 맞으면 목록을 읽는다. 연결 파일에는 파이프 이름과 토큰이 있다', async () => {
@@ -174,4 +178,84 @@ test('Phase 4: 터미널별 규칙(허용은 에이전트 터미널도, 차단�
     assert.match(await run('pipelines'), /pipe-abc123 {2}2\/3/);
     assert.match(await run('pipeline pipe-ab'), /여럿입니다/);
   } finally { server.close(); fs.rmSync(folder, { recursive: true, force: true }); }
+});
+
+test('M1: 이름/별칭 대상 해석, bracketed paste prompt, send-keys, 이벤트 기반 wait', async () => {
+  const { resolveTerminalTarget, resolveKeySequence, stripAnsi } = require('../main/status-pipe.cjs');
+  const sample = [
+    { id: '1111aaaa', name: 'backend-api', project: 'api', agent: 'Claude', agentId: 'claude', state: 'working' },
+    { id: '2222bbbb', name: 'web-ui', project: 'web', agent: 'Codex', agentId: 'codex', state: 'idle' }
+  ];
+  assert.equal(resolveTerminalTarget(sample, 'backend-api').pane.id, '1111aaaa');
+  assert.equal(resolveTerminalTarget(sample, 'api:claude').pane.id, '1111aaaa');
+  assert.equal(resolveTerminalTarget(sample, 'web').pane.id, '2222bbbb');
+  assert.equal(resolveKeySequence('esc'), '\x1b');
+  assert.equal(resolveKeySequence('shift+tab'), '\x1b[Z');
+  assert.equal(resolveKeySequence('ctrl+c'), '\x03');
+  assert.equal(stripAnsi('\x1b[32mOK\x1b[0m line'), 'OK line');
+
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-m1-'));
+  let terms = sample.map(t => ({ ...t }));
+  const inputs = [];
+  const renames = [];
+  const server = createStatusServer({
+    folder,
+    runs: createRunStore({}),
+    snapshot: () => ({ terminals: terms }),
+    control: {
+      enabled: () => true,
+      isPane: id => terms.some(t => t.id === id),
+      isAgentPane: () => false,
+      agentsAllowed: () => true,
+      input: (id, text) => inputs.push([id, text]),
+      rename: (id, name) => renames.push([id, name]),
+      tail: () => '\x1b[31mERROR\x1b[0m\nline2',
+      close: () => {}
+    }
+  });
+  try {
+    // 1) 이미 조건 충족된 wait는 0ms 즉시 반환
+    const immediate = await ask(server, { token: server.token, op: 'wait', target: 'web:codex', until: ['idle'], timeoutMs: 2000 });
+    assert.equal(immediate.ok, true);
+    assert.equal(immediate.timedOut, false);
+    assert.equal(immediate.matched[0].id, '2222bbbb');
+
+    // 2) 비동기 상태 전이 시 notify()로 즉시 깨어남
+    const pendingWait = ask(server, { token: server.token, op: 'wait', target: 'api:claude', until: ['done'], timeoutMs: 5000 });
+    setTimeout(() => {
+      terms = terms.map(t => t.id === '1111aaaa' ? { ...t, state: 'done' } : t);
+      server.notify();
+    }, 60);
+    const woken = await pendingWait;
+    assert.equal(woken.ok, true);
+    assert.equal(woken.timedOut, false);
+    assert.equal(woken.matched[0].state, 'done');
+
+    // 3) 타임아웃
+    const timed = await ask(server, { token: server.token, op: 'wait', target: 'api:claude', until: ['failed'], timeoutMs: 120 });
+    assert.equal(timed.ok, true);
+    assert.equal(timed.timedOut, true);
+
+    // 4) bracketed paste prompt, send-keys, rename, clean tail
+    const pr = await ask(server, { token: server.token, op: 'prompt', target: 'api:claude', text: 'line1\nline2', submitDelayMs: 0 });
+    assert.equal(pr.ok, true);
+    assert.equal(inputs[0][0], '1111aaaa');
+    assert.equal(inputs[0][1], '\x1b[200~line1\nline2\x1b[201~');
+    assert.equal(inputs[1][1], '\r');
+
+    const sk = await ask(server, { token: server.token, op: 'send-keys', target: 'web-ui', keys: ['esc', 'ctrl+c'] });
+    assert.equal(sk.ok, true);
+    assert.equal(inputs[2][1], '\x1b\x03');
+
+    const rn = await ask(server, { token: server.token, op: 'rename', target: 'web-ui', name: 'frontend' });
+    assert.equal(rn.ok, true);
+    assert.deepEqual(renames, [['2222bbbb', 'frontend']]);
+
+    const tl = await ask(server, { token: server.token, op: 'tail', target: 'api:claude', clean: true });
+    assert.equal(tl.ok, true);
+    assert.equal(tl.text, 'ERROR\nline2');
+  } finally {
+    server.close();
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
 });

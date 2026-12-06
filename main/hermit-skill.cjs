@@ -1,0 +1,98 @@
+// 공식 Hermit 에이전트 오케스트레이션 Skill(hermit-orchestrator/SKILL.md) 생성 및 Claude·Codex·Antigravity 원클릭 설치.
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const SKILL_NAME = 'hermit-orchestrator';
+const SKILL_VERSION = '1.0.0';
+
+function skillMarkdown() {
+  return `---
+name: ${SKILL_NAME}
+description: Orchestrate sibling terminals and AI agents inside Hermit using event-driven hermit agent commands. Use only when HERMIT_ENV=1 is set.
+---
+<!-- hermit-skill-version: ${SKILL_VERSION} -->
+
+# Hermit Agent Orchestrator
+
+Use the local \`hermit\` PowerShell CLI to inspect, prompt, and await sibling panes inside the current Hermit workspace without \`sleep\` polling.
+
+## Mandatory Safety Guard (Check First)
+1. Before running any control command, verify \`$env:HERMIT_ENV -eq '1'\`.
+   - If \`HERMIT_ENV\` is missing or not \`1\`, STOP immediately and inform the user: "Not running inside a Hermit-managed terminal."
+   - Never pass \`-External\` unless the user explicitly asks to control Hermit from an outside shell.
+2. Never send prompts, keys, or close commands to your own pane (\`$env:HERMIT_PANE_ID\`).
+
+## Discovery (Always Read-Only)
+- List spaces and panes: \`hermit spaces -Json\`
+- Full status snapshot: \`hermit status -Json\`
+- Target format: exact pane ID, unique ID prefix, tab/task alias, \`Space:agent\` (e.g. \`api:claude\`, \`web:codex\`), or unique Space name.
+
+## Agent Control & Event-Driven Wait (Zero \`sleep\` Polling)
+- Start an agent in an existing shell pane:
+  \`hermit agent start <target> <claude|codex|agy> -WaitReady\`
+- Send a multi-line prompt safely (bracketed paste + Enter) and wait until done:
+  \`hermit agent prompt <target> "<prompt>" -Wait done,waiting,failed -Timeout 180 -Json\`
+  (For long prompts, write to a file and pass \`-File <path>\`.)
+- Wait for one or multiple panes (event-driven, instant wakeup on state transition):
+  \`hermit agent wait api:claude,web:codex -Until done,waiting,failed -Timeout 180 -Json\`
+  (Add \`-All\` to wait until every listed pane matches.)
+- Send special keys (e.g., approve/interrupt):
+  \`hermit agent send-keys <target> esc\` or \`hermit agent send-keys <target> y enter\`
+- Read clean recent output (ANSI stripped):
+  \`hermit agent read <target> -Lines 80 -Clean\`
+- Assign a memorable alias to a pane:
+  \`hermit agent rename <target> <alias>\`
+`;
+}
+
+function skillTargets(home = os.homedir()) {
+  return [
+    { id: 'claude', label: 'Claude Code', file: path.join(home, '.claude', 'skills', SKILL_NAME, 'SKILL.md') },
+    { id: 'codex', label: 'Codex', file: path.join(home, '.codex', 'skills', SKILL_NAME, 'SKILL.md') },
+    { id: 'agy', label: 'Antigravity (agy)', file: path.join(home, '.agents', 'skills', SKILL_NAME, 'SKILL.md') }
+  ];
+}
+
+function skillStatus(home = os.homedir()) {
+  const expected = skillMarkdown();
+  return skillTargets(home).map(target => {
+    let installed = false;
+    let upToDate = false;
+    try {
+      if (fs.existsSync(target.file)) {
+        installed = true;
+        upToDate = fs.readFileSync(target.file, 'utf8') === expected;
+      }
+    } catch {}
+    return { ...target, installed, upToDate };
+  });
+}
+
+function installSkill(ids, home = os.homedir()) {
+  const wanted = Array.isArray(ids) && ids.length ? new Set(ids) : null;
+  const content = skillMarkdown();
+  const results = [];
+  for (const target of skillTargets(home)) {
+    if (wanted && !wanted.has(target.id)) continue;
+    fs.mkdirSync(path.dirname(target.file), { recursive: true });
+    fs.writeFileSync(target.file, content, 'utf8');
+    results.push({ id: target.id, file: target.file, installed: true });
+  }
+  return { ok: true, results, status: skillStatus(home) };
+}
+
+function uninstallSkill(ids, home = os.homedir()) {
+  const wanted = Array.isArray(ids) && ids.length ? new Set(ids) : null;
+  for (const target of skillTargets(home)) {
+    if (wanted && !wanted.has(target.id)) continue;
+    try {
+      if (fs.existsSync(target.file)) fs.rmSync(target.file, { force: true });
+      const dir = path.dirname(target.file);
+      if (fs.existsSync(dir) && fs.readdirSync(dir).length === 0) fs.rmdirSync(dir);
+    } catch {}
+  }
+  return { ok: true, status: skillStatus(home) };
+}
+
+module.exports = { SKILL_NAME, SKILL_VERSION, skillMarkdown, skillTargets, skillStatus, installSkill, uninstallSkill };

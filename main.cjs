@@ -49,6 +49,19 @@ async function findAgent(provider, cwd) {
 const state = require('./state.cjs');
 const resourceSnapshot = require('./resources.cjs');
 const sessions = new Map();
+const sessionTails = new Map();
+const MAX_TAIL_CHARS = 24 * 1024;
+function appendSessionTail(id, chunk) {
+  if (!chunk) return;
+  let next = (sessionTails.get(id) ?? '') + chunk;
+  if (next.length > MAX_TAIL_CHARS) next = next.slice(-MAX_TAIL_CHARS);
+  sessionTails.set(id, next);
+}
+function readSessionTail(id, lines = 25) {
+  const raw = sessionTails.get(id) ?? '';
+  if (!raw) return '';
+  return raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n').slice(-Math.max(1, lines)).join('\n');
+}
 // PTY 출력 펌프(main/pty-pump.cjs): 묶어 보내기와 흐름 제어. HERMIT_PTY_PUMP=0이면 예전처럼 조각마다 보낸다(비교용).
 const ptyPump = process.env.HERMIT_PTY_PUMP === '0' ? null
   : require('./main/pty-pump.cjs').createPtyPump({
@@ -101,6 +114,7 @@ function close(id) {
   const session = sessions.get(id);
   if (!session) return;
   sessions.delete(id);
+  sessionTails.delete(id);
   ptyPump?.detach(id);
   updateSleepBlocker();
   runs?.endPane(id);
@@ -420,6 +434,8 @@ app.whenReady().then(() => {
         close: id => window?.webContents.send('external-close', id),
         spawn: spec => window?.webContents.send('external-action', { op: 'spawn', ...spec }),
         focus: id => window?.webContents.send('external-action', { op: 'focus', pane: id }),
+        rename: (id, name) => window?.webContents.send('external-action', { op: 'rename', pane: id, name }),
+        tail: (id, lines) => readSessionTail(id, lines),
         layout: mode => window?.webContents.send('external-action', { op: 'layout', mode })
       }
     });
@@ -688,20 +704,34 @@ app.whenReady().then(() => {
   });
   function startTerminal(id, file, args, { cwd, cols, rows }, extraEnv = {}) {
     const term = 'xterm-256color';
+    // HERMIT_ENV=1 / HERMIT_PANE_ID / HERMIT_SPACE: 관리 터미널 표식 및 자기 자신 식별(세션 오조작 방지).
     // HERMIT_STATUS_FILE: 앱 터미널 안의 hermit 명령이 이 앱(개발 실행이면 그 데이터 폴더)의 상태 파이프를 찾게 한다.
     const promptTheme = windowChrome.getPromptTheme?.() || 'hermit';
-    const env = { ...process.env, TERM: term, COLORTERM: 'truecolor', HERMIT_PROMPT_THEME: promptTheme, ...(statusServer ? { HERMIT_STATUS_FILE: statusServer.file } : {}), ...extraEnv };
+    const spaceName = cwd ? path.basename(cwd.replace(/[\\/]+$/, '')) : '';
+    const env = {
+      ...process.env,
+      TERM: term,
+      COLORTERM: 'truecolor',
+      HERMIT_ENV: '1',
+      HERMIT_PANE_ID: id,
+      ...(spaceName ? { HERMIT_SPACE: spaceName } : {}),
+      HERMIT_PROMPT_THEME: promptTheme,
+      ...(statusServer ? { HERMIT_STATUS_FILE: statusServer.file } : {}),
+      ...extraEnv
+    };
     const session = pty.spawn(file, args, { cwd, cols, rows, name: term, env });
     sessions.set(id, session);
+    sessionTails.set(id, '');
     updateSleepBlocker();
     if (ptyPump) {
       ptyPump.attach(id, session);
-      session.onData(data => ptyPump.data(id, data));
-    } else session.onData(data => window?.webContents.send('terminal-data', id, data));
+      session.onData(data => { appendSessionTail(id, data); ptyPump.data(id, data); });
+    } else session.onData(data => { appendSessionTail(id, data); window?.webContents.send('terminal-data', id, data); });
     session.onExit(({ exitCode }) => {
       if (sessions.get(id) !== session) return;
       ptyPump?.detach(id);   // 남은 출력을 종료 알림보다 먼저 보낸다
       sessions.delete(id);
+      sessionTails.delete(id);
       updateSleepBlocker();
       runs?.endPane(id, exitCode);
       window?.webContents.send('terminal-exit', id, exitCode);
@@ -726,7 +756,10 @@ app.whenReady().then(() => {
   ipcMain.on('status-snapshot', (event, view) => {
     if (!trusted(event) || !view || typeof view !== 'object') return;
     const size = JSON.stringify(view).length;
-    if (size < 512 * 1024) statusView = view;
+    if (size < 512 * 1024) {
+      statusView = view;
+      statusServer?.notify?.();
+    }
   });
   // { enabled, agents }: 외부 제어 허용, 에이전트 터미널까지 허용. 예전 렌더러는 true/false만 보낸다.
   handle('status-control', value => {

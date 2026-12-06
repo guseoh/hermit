@@ -5,8 +5,14 @@
 #   hermit pipelines [-Json]                      진행 중·최근 파이프라인 목록(읽기만).
 #   hermit pipeline <ID 앞부분> [-Json]           파이프라인 한 건의 단계·최근 사건(읽기만).
 #   hermit zellij                                 왼쪽에 hermit status -Watch를 둔 Zellij 배치를 만들고 실행 명령을 알려 준다(실험).
+#   hermit agent start <대상> <claude|codex|agy> [-WaitReady]     기존 셸 패인에서 에이전트 시작
+#   hermit agent prompt <대상> <글> [-File f] [-Wait done]        bracketed paste로 안전 프롬프트 전송(+대기)
+#   hermit agent send-keys <대상> <esc|enter|up|ctrl+c...>        특수 키 시퀀스 전송
+#   hermit agent wait <대상[,대상2]> [-Until done,idle] [-All]    sleep 폴링 없이 상태 전이 이벤트 즉시 대기
+#   hermit agent read <대상> [-Lines 60] [-Clean]                 최근 출력 읽기(-Clean: ANSI 제거)
+#   hermit agent rename <대상> <새이름>                           패인 별칭 지정(이름 기반 호출용)
 # 연결: 앱이 사용자 데이터 폴더에 적은 status\connection.json(파이프 이름·앱을 켤 때마다 바뀌는 토큰)을 읽어 이름 있는 파이프로 묻는다.
-# 앱 터미널 안에서는 HERMIT_STATUS_FILE이 그 파일을 가리킨다. 네트워크는 쓰지 않는다.
+# 앱 터미널 안에서는 HERMIT_ENV=1, HERMIT_PANE_ID, HERMIT_STATUS_FILE이 자동 주입된다. 네트워크는 쓰지 않는다.
 param(
     [Parameter(Position = 0)][string]$Command = 'status',
     [Parameter(Position = 1)][string]$Target,
@@ -17,7 +23,18 @@ param(
     [string]$Split = 'tab',
     [string]$Cwd = '',
     [switch]$Worktree,
-    [int]$Lines = 25
+    [int]$Lines = 25,
+    [string]$Until = 'done,idle,waiting,failed',
+    [string]$Wait = '',
+    [int]$Timeout = 120,
+    [switch]$All,
+    [switch]$Clean,
+    [string]$File = '',
+    [switch]$NoBracketed,
+    [switch]$NoSubmit,
+    [switch]$WaitReady,
+    [switch]$External,
+    [switch]$AllowSelf
 )
 
 function Get-HermitConnection {
@@ -27,7 +44,7 @@ function Get-HermitConnection {
 }
 
 # 요청 한 줄을 보내고 응답 한 줄을 받는다. 앱이 꺼져 있으면 $null.
-function Invoke-HermitPipe([hashtable]$Request) {
+function Invoke-HermitPipe([hashtable]$Request, [int]$ReadTimeoutMs = 3500) {
     $connection = Get-HermitConnection
     if (-not $connection) { return $null }
     $Request.token = $connection.token
@@ -37,17 +54,42 @@ function Invoke-HermitPipe([hashtable]$Request) {
         $client.Connect(1500)
         $utf8 = New-Object System.Text.UTF8Encoding $false
         $writer = New-Object System.IO.StreamWriter($client, $utf8)
-        $writer.WriteLine(($Request | ConvertTo-Json -Compress -Depth 4))
+        $writer.WriteLine(($Request | ConvertTo-Json -Compress -Depth 5))
         $writer.Flush()
         $reader = New-Object System.IO.StreamReader($client, $utf8)
-        # 파이프 읽기는 시간 제한이 없으므로 비동기로 읽고 3초까지만 기다린다(앱이 멈춰 있어도 명령이 끝나게).
         $pending = $reader.ReadLineAsync()
-        if (-not $pending.Wait(3000)) { return $null }
+        if (-not $pending.Wait([math]::Max(1000, $ReadTimeoutMs))) { return $null }
         $line = $pending.Result
         if (-not $line) { return $null }
         return $line | ConvertFrom-Json
     } catch { return $null }
     finally { if ($client) { $client.Dispose() } }
+}
+
+function Write-HermitPipeError([string]$Err) {
+    $why = @{
+        'control-disabled' = '외부 제어가 꺼져 있습니다(Hermit 설정 > 작업공간 > 외부 PowerShell 연결에서 켭니다).'
+        'unknown-pane'     = '대상을 찾지 못했습니다(hermit status 또는 hermit spaces로 ID·이름을 확인하세요).'
+        'ambiguous'        = '일치하는 터미널이 여럿입니다. 더 구체적인 이름이나 "Space:agent" 형식으로 지정하세요.'
+        'agent-pane'       = '에이전트 터미널은 따로 허용해야 제어할 수 있습니다(설정 > 작업공간 > 에이전트 터미널도 허용, 또는 해당 터미널 메뉴의 "이 터미널 외부 제어 허용").'
+        'pane-denied'      = '이 터미널은 외부 제어를 차단했습니다(Hermit의 터미널 메뉴에서 바꿉니다).'
+        'unknown-key'      = '지원하지 않는 키 이름입니다(예: esc, enter, tab, shift+tab, up, down, ctrl+c, y, n).'
+    }[$Err]
+    Write-Host $(if ($why) { $why } else { $Err }) -ForegroundColor Yellow
+}
+
+function Assert-HermitSessionGuard([string]$TargetQuery) {
+    if (-not $External -and $env:HERMIT_ENV -ne '1') {
+        Write-Host 'HERMIT_ENV=1이 설정되지 않은 외부 셸입니다. 다른 세션을 실수로 조작하지 않도록 차단했습니다(의도적 외부 호출은 -External 추가).' -ForegroundColor Yellow
+        exit 3
+    }
+    if (-not $AllowSelf -and $env:HERMIT_PANE_ID -and $TargetQuery) {
+        $resolved = Invoke-HermitPipe @{ op = 'resolve'; target = $TargetQuery }
+        if ($resolved -and $resolved.ok -and $resolved.terminal.id -eq $env:HERMIT_PANE_ID) {
+            Write-Host '자기 자신(HERMIT_PANE_ID)에게는 제어 명령을 보낼 수 없습니다(필요 시 -AllowSelf 지정).' -ForegroundColor Yellow
+            exit 3
+        }
+    }
 }
 
 function Format-HermitAge($Since) {
@@ -195,11 +237,126 @@ switch ($Command) {
         if (-not $result) { Write-HermitOffline; exit 1 }
         if (-not $result.ok) { Write-Host $result.error -ForegroundColor Yellow; exit 1 }
     }
+    'agent' {
+        $sub = if ($Target) { $Target.ToLowerInvariant() } else { '' }
+        $agentTarget = if ($Rest -and $Rest.Count -ge 1) { [string]$Rest[0] } else { '' }
+        $agentRest = if ($Rest -and $Rest.Count -ge 2) { @($Rest[1..($Rest.Count - 1)]) } else { @() }
+        switch ($sub) {
+            'start' {
+                $agentKind = if ($agentRest.Count -ge 1) { [string]$agentRest[0] } else { '' }
+                if (-not $agentTarget -or -not $agentKind) {
+                    Write-Host '사용: hermit agent start <대상> <claude|codex|agy> [인자...] [-WaitReady]' -ForegroundColor Yellow
+                    exit 2
+                }
+                Assert-HermitSessionGuard $agentTarget
+                $extraArgs = if ($agentRest.Count -ge 2) { ($agentRest[1..($agentRest.Count - 1)] -join ' ') } else { '' }
+                $result = Invoke-HermitPipe @{ op = 'agent-start'; target = $agentTarget; agent = $agentKind; args = $extraArgs }
+                if (-not $result) { Write-HermitOffline; exit 1 }
+                if (-not $result.ok) { Write-HermitPipeError ([string]$result.error); exit 1 }
+                if ($WaitReady) {
+                    $timeoutMs = [math]::Max(1000, [math]::Min(300000, $Timeout * 1000))
+                    $w = Invoke-HermitPipe @{ op = 'wait'; targets = @([string]$result.pane); until = @('idle', 'waiting', 'working', 'running'); timeoutMs = $timeoutMs } ($timeoutMs + 5000)
+                    if ($Json) { $w | ConvertTo-Json -Depth 5; return }
+                    if ($w -and $w.timedOut) { Write-Host '준비 대기 시간 초과' -ForegroundColor Yellow; exit 124 }
+                } elseif ($Json) { $result | ConvertTo-Json -Depth 4 }
+            }
+            'prompt' {
+                $promptText = if ($File) {
+                    if (-not (Test-Path -LiteralPath $File)) { Write-Host "파일을 찾지 못했습니다: $File" -ForegroundColor Yellow; exit 2 }
+                    Get-Content -LiteralPath $File -Raw -Encoding UTF8
+                } else {
+                    ($agentRest -join ' ')
+                }
+                if (-not $agentTarget -or -not $promptText) {
+                    Write-Host '사용: hermit agent prompt <대상> <프롬프트> [-File 경로] [-Wait done,idle] [-Timeout 120]' -ForegroundColor Yellow
+                    exit 2
+                }
+                Assert-HermitSessionGuard $agentTarget
+                $result = Invoke-HermitPipe @{
+                    op = 'prompt'; target = $agentTarget; text = $promptText
+                    bracketed = (-not $NoBracketed); submit = (-not $NoSubmit)
+                }
+                if (-not $result) { Write-HermitOffline; exit 1 }
+                if (-not $result.ok) { Write-HermitPipeError ([string]$result.error); exit 1 }
+                if ($Wait) {
+                    $untilList = @($Wait.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+                    $timeoutMs = [math]::Max(1000, [math]::Min(300000, $Timeout * 1000))
+                    # 전송 직후 working 전환이 반영될 짧은 틈(250ms) 뒤에 이벤트 대기 진입
+                    Start-Sleep -Milliseconds 250
+                    $w = Invoke-HermitPipe @{ op = 'wait'; targets = @([string]$result.pane); until = $untilList; timeoutMs = $timeoutMs } ($timeoutMs + 5000)
+                    if (-not $w) { Write-HermitOffline; exit 1 }
+                    if ($Json) { $w | ConvertTo-Json -Depth 5; if ($w.timedOut) { exit 124 }; return }
+                    if ($w.timedOut) { Write-Host "대기 시간 초과 (${Timeout}s)" -ForegroundColor Yellow; exit 124 }
+                    foreach ($m in @($w.matched)) { Write-Host ("[{0}] {1} ({2}ms)" -f $m.state, $m.name, $w.waitedMs) -ForegroundColor Green }
+                } elseif ($Json) {
+                    $result | ConvertTo-Json -Depth 4
+                }
+            }
+            'send-keys' {
+                if (-not $agentTarget -or -not $agentRest.Count) {
+                    Write-Host '사용: hermit agent send-keys <대상> <esc|enter|up|down|tab|shift+tab|ctrl+c|y|n...>' -ForegroundColor Yellow
+                    exit 2
+                }
+                Assert-HermitSessionGuard $agentTarget
+                $result = Invoke-HermitPipe @{ op = 'send-keys'; target = $agentTarget; keys = $agentRest }
+                if (-not $result) { Write-HermitOffline; exit 1 }
+                if (-not $result.ok) { Write-HermitPipeError ([string]$result.error); exit 1 }
+                if ($Json) { $result | ConvertTo-Json -Depth 4 }
+            }
+            'wait' {
+                if (-not $agentTarget) {
+                    Write-Host '사용: hermit agent wait <대상[,대상2]> [-Until done,idle,waiting,failed] [-All] [-Timeout 120]' -ForegroundColor Yellow
+                    exit 2
+                }
+                $targets = @($agentTarget.Split(',') + $agentRest | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+                $untilList = @($Until.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+                $timeoutMs = [math]::Max(1000, [math]::Min(300000, $Timeout * 1000))
+                $mode = if ($All) { 'all' } else { 'any' }
+                $result = Invoke-HermitPipe @{ op = 'wait'; targets = $targets; until = $untilList; mode = $mode; timeoutMs = $timeoutMs } ($timeoutMs + 5000)
+                if (-not $result) { Write-HermitOffline; exit 1 }
+                if (-not $result.ok) { Write-HermitPipeError ([string]$result.error); exit 1 }
+                if ($Json) { $result | ConvertTo-Json -Depth 5; if ($result.timedOut) { exit 124 }; return }
+                if ($result.timedOut) { Write-Host "대기 시간 초과 (${Timeout}s)" -ForegroundColor Yellow; exit 124 }
+                foreach ($m in @($result.matched)) {
+                    Write-Host ("{0}  {1}  {2}  ({3}ms)" -f $m.state, $m.agent, $m.name, $result.waitedMs) -ForegroundColor Green
+                }
+            }
+            'read' {
+                if (-not $agentTarget) {
+                    Write-Host '사용: hermit agent read <대상> [-Lines 60] [-Clean] [-Json]' -ForegroundColor Yellow
+                    exit 2
+                }
+                $lineCount = if ($PSBoundParameters.ContainsKey('Lines')) { $Lines } else { 60 }
+                $result = Invoke-HermitPipe @{ op = 'tail'; target = $agentTarget; lines = $lineCount; clean = [bool]$Clean }
+                if (-not $result) { Write-HermitOffline; exit 1 }
+                if (-not $result.ok) { Write-HermitPipeError ([string]$result.error); exit 1 }
+                if ($Json) { $result | ConvertTo-Json -Depth 4; return }
+                Write-Host $result.text
+            }
+            'rename' {
+                $newName = ($agentRest -join ' ').Trim()
+                if (-not $agentTarget -or -not $newName) {
+                    Write-Host '사용: hermit agent rename <대상> <새이름>' -ForegroundColor Yellow
+                    exit 2
+                }
+                Assert-HermitSessionGuard $agentTarget
+                $result = Invoke-HermitPipe @{ op = 'rename'; target = $agentTarget; name = $newName }
+                if (-not $result) { Write-HermitOffline; exit 1 }
+                if (-not $result.ok) { Write-HermitPipeError ([string]$result.error); exit 1 }
+                if ($Json) { $result | ConvertTo-Json -Depth 4 }
+            }
+            default {
+                Write-Host '사용: hermit agent <start|prompt|send-keys|wait|read|rename> <대상> ...' -ForegroundColor Yellow
+                exit 2
+            }
+        }
+    }
     'tail' {
-        if (-not $Target) { Write-Host '사용: hermit tail <터미널 ID> [-Lines 25]' -ForegroundColor Yellow; exit 2 }
-        $result = Invoke-HermitPipe @{ op = 'tail'; pane = $Target; lines = $Lines }
+        if (-not $Target) { Write-Host '사용: hermit tail <터미널 ID|이름> [-Lines 25] [-Clean]' -ForegroundColor Yellow; exit 2 }
+        $result = Invoke-HermitPipe @{ op = 'tail'; target = $Target; lines = $Lines; clean = [bool]$Clean }
         if (-not $result) { Write-HermitOffline; exit 1 }
-        if (-not $result.ok) { Write-Host $result.error -ForegroundColor Yellow; exit 1 }
+        if (-not $result.ok) { Write-HermitPipeError ([string]$result.error); exit 1 }
+        if ($Json) { $result | ConvertTo-Json -Depth 4; return }
         Write-Host $result.text
     }
     'layout' {
@@ -235,7 +392,7 @@ layout {
         if (-not (Get-Command zellij -ErrorAction SilentlyContinue)) { Write-Host 'zellij를 찾지 못했습니다(0.44 이상을 설치하세요: winget install zellij 등).' -ForegroundColor DarkGray }
     }
     default {
-        Write-Host '사용: hermit status [-Watch] [-Json] · hermit pipelines · hermit pipeline <ID> · hermit send <ID> <글> · hermit close <ID> · hermit zellij' -ForegroundColor Yellow
+        Write-Host '사용: hermit status [-Watch] [-Json] · hermit spaces · hermit agent <start|prompt|send-keys|wait|read|rename> · hermit pipelines · hermit send <대상> <글> · hermit close <대상>' -ForegroundColor Yellow
         exit 2
     }
 }
