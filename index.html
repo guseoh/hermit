@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="renderer/styles/usage-button.css">
 <link rel="stylesheet" href="renderer/styles/ricing.css">
 <link rel="stylesheet" href="renderer/styles/top-bar.css">
+<link rel="stylesheet" href="renderer/styles/dock-rail.css">
 <link rel="stylesheet" href="renderer/styles/fuzzy-picker.css">
 <script defer src="node_modules/@xterm/xterm/lib/xterm.js"></script>
 <script defer src="node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
@@ -26,6 +27,8 @@
 <script type="module" src="renderer/ui/dialogs.mjs"></script>
 <script type="module" src="renderer/core/markdown.mjs"></script>
 <script type="module" src="renderer/core/text-utils.mjs"></script>
+<script type="module" src="renderer/core/result-utils.mjs"></script>
+<script type="module" src="renderer/core/output-watcher.mjs"></script>
 <script type="module" src="renderer/core/pty-bridge.mjs"></script>
 <script type="module" src="renderer/core/chat-bridge.mjs"></script>
 <script type="module" src="renderer/core/terminal-config.mjs"></script>
@@ -77,6 +80,8 @@
 <script type="module" src="renderer/core/keymap.mjs"></script>
 <script type="module" src="renderer/views/scratch-window.mjs"></script>
 <script type="module" src="renderer/views/top-bar.mjs"></script>
+<script type="module" src="renderer/views/dock-rail.mjs"></script>
+<script type="module" src="renderer/views/zoom-control.mjs"></script>
 <script type="module" src="renderer/views/welcome-tui.mjs"></script>
 <script type="module" src="renderer/core/prefix-keys.mjs"></script>
 <script type="module" src="renderer/views/layout-modes.mjs"></script>
@@ -90,14 +95,7 @@
     <button id="window-project-toggle" class="icon-button" type="button" aria-controls="workspaces-panel"></button>
   </div>
   <div class="window-center">
-    <nav id="layout-mode-bar" class="layout-mode-bar" aria-label="레이아웃 모드">
-      <button type="button" class="layout-mode-btn" data-layout-mode="mux" aria-pressed="true" title="터미널 멀티플렉서 (Ctrl+B l)">1:mux</button>
-      <button type="button" class="layout-mode-btn" data-layout-mode="board" aria-pressed="false" title="에이전트 현황판">2:board</button>
-      <button type="button" class="layout-mode-btn" data-layout-mode="mission" aria-pressed="false" title="관제 그리드">3:mission</button>
-      <button type="button" class="layout-mode-btn" data-layout-mode="review" aria-pressed="false" title="코드 리뷰 모드">4:review</button>
-    </nav>
-    <nav id="window-tabs" class="window-tabs" aria-label="열린 세션"></nav>
-    <button id="window-palette-trigger" type="button" class="window-palette" aria-haspopup="dialog" title="통합 검색 · Go To (Ctrl+B g / Ctrl+Shift+P)"><span data-icon="search" aria-hidden="true"></span><span class="window-palette-label">Go To</span><kbd>^B g</kbd></button>
+    <button id="window-palette-trigger" type="button" class="window-palette" aria-haspopup="dialog" title="명령·탭·파일 검색 (Ctrl+Shift+P / Ctrl+B g)"><span data-icon="search" aria-hidden="true"></span><span class="window-palette-label">명령 · 탭 · 파일 검색</span><kbd>Ctrl+Shift+P</kbd></button>
   </div>
   <div class="icon-actions window-tools">
     <button id="window-split-right" class="icon-button" type="button" title="오른쪽으로 분할 (Ctrl+Shift+D)" aria-label="오른쪽으로 분할"></button>
@@ -126,27 +124,25 @@
 <aside id="workspaces-panel" aria-label="작업공간">
   <div id="compact-rail" aria-label="작업공간 축약 레일"></div>
   <div class="project-search" data-sidebar-content>
-    <span aria-hidden="true" data-icon="search"></span><input id="project-search" type="search" placeholder="터미널·프로젝트 검색" aria-label="터미널과 프로젝트 검색">
+    <span aria-hidden="true" data-icon="search"></span><input id="project-search" type="search" placeholder="검색…" aria-label="터미널과 프로젝트 검색">
   </div>
-  <header class="sidebar-heading terminal-list-heading" data-sidebar-content>
-    <strong id="terminal-count">터미널</strong>
-    <button type="button" id="toggle-space-view" class="text-toggle" aria-pressed="true" title="Space 트리 / 긴급도 목록 전환">Spaces</button>
-    <button type="button" id="show-agents" class="icon-button" title="세션 현황" aria-label="세션 현황" data-icon="agents"></button>
-    <button type="button" id="nav-floating-terminal" class="icon-button" title="스크래치 터미널 (Ctrl+`)" aria-label="스크래치 터미널" aria-controls="floating-terminal" aria-expanded="false" data-icon="terminal"></button>
-    <button type="button" id="show-history" class="text-toggle" aria-pressed="false" title="닫은 작업·고정·아카이브">기록</button>
-    <button id="nav-new-terminal" class="icon-button" type="button" title="터미널 열기 (도구·위치·worktree)" aria-label="터미널 열기" data-icon="plus"></button>
-  </header>
-  <div id="terminal-state-filter" role="toolbar" aria-label="터미널 상태 거르기" data-sidebar-content></div>
   <div id="task-list" data-sidebar-content>
     <div id="terminal-view">
-      <div id="terminal-rows" role="list" aria-label="열린 터미널"></div>
-      <section id="project-section" aria-label="프로젝트">
+      <section id="project-section" aria-label="Spaces">
         <div class="project-section-heading">
-          <button type="button" id="project-section-toggle" class="project-section-toggle" aria-expanded="true"><span data-icon="chevron" aria-hidden="true"></span><span>프로젝트</span></button>
+          <button type="button" id="project-section-toggle" class="project-section-toggle" aria-expanded="true"><span data-icon="chevron" aria-hidden="true"></span><span>Spaces</span></button>
           <button id="add-workspace" class="icon-button" type="button" title="프로젝트 폴더 추가" aria-label="프로젝트 폴더 추가" data-icon="folder-plus"></button>
         </div>
         <div id="project-rows"></div>
+        <div id="space-run-bar" class="space-run-bar" hidden aria-label="빠른 실행 프로필"></div>
       </section>
+      <header class="sidebar-heading terminal-list-heading">
+        <strong id="terminal-count">터미널</strong>
+        <button type="button" id="toggle-space-view" class="text-toggle" aria-pressed="false" title="프로젝트별 묶기 전환">grouped</button>
+        <button id="nav-new-terminal" class="icon-button" type="button" title="터미널 열기 (도구·위치·worktree)" aria-label="터미널 열기" data-icon="plus"></button>
+      </header>
+      <div id="terminal-state-filter" role="toolbar" aria-label="터미널 상태 거르기"></div>
+      <div id="terminal-rows" role="list" aria-label="열린 터미널"></div>
     </div>
     <div id="history-panel" hidden>
       <div id="history-filter-host"></div>
@@ -154,8 +150,15 @@
     </div>
   </div>
   <footer class="sidebar-footer" data-sidebar-content>
-    <button id="open-app-settings" class="icon-button" type="button" title="설정 (Ctrl+,)" aria-label="설정" aria-haspopup="dialog"></button>
-    <button id="open-command-palette" class="icon-button" type="button" title="명령 팔레트 (Ctrl+Shift+P)" aria-label="명령 팔레트" aria-haspopup="dialog"></button>
+    <div class="sidebar-footer-group">
+      <button type="button" id="show-agents" class="icon-button" title="세션 현황판" aria-label="세션 현황" data-icon="agents"></button>
+      <button type="button" id="nav-floating-terminal" class="icon-button" title="스크래치 터미널 (Ctrl+`)" aria-label="스크래치 터미널" aria-controls="floating-terminal" aria-expanded="false" data-icon="terminal"></button>
+      <button type="button" id="show-history" class="text-toggle" aria-pressed="false" title="닫은 작업·고정·아카이브">기록</button>
+    </div>
+    <div class="sidebar-footer-group">
+      <button id="open-app-settings" class="icon-button" type="button" title="설정 (Ctrl+,)" aria-label="설정" aria-haspopup="dialog"></button>
+      <button id="open-command-palette" class="icon-button" type="button" title="명령 팔레트 (Ctrl+Shift+P)" aria-label="명령 팔레트" aria-haspopup="dialog"></button>
+    </div>
   </footer>
 </aside>
 <main aria-label="작업 영역">
@@ -270,17 +273,20 @@
   <div id="results-filter" data-sidebar-content>
     <input id="results-search" type="search" placeholder="찾기…" aria-label="명령 및 출력 검색">
     <select id="results-scope" aria-label="명령 결과 범위"><option value="session">현재 터미널</option><option value="all">전체</option><option value="failed">실패</option><option value="pinned">고정</option></select>
+    <button id="clear-results" type="button" class="ghost" hidden title="현재 터미널의 명령 결과 모두 지우기">비우기</button>
   </div>
   <div id="commands" data-sidebar-content></div>
   <footer id="results-actions" data-sidebar-content hidden>
     <span class="results-selection-bar"><span id="selected-count"></span><button id="select-all" type="button" title="Ctrl+A">전체 선택</button><button id="clear-selected-results" type="button" class="ghost" hidden>선택 해제</button></span>
-    <div class="actions"><button id="copy" disabled>복사</button><button id="save" class="icon-button" aria-label="TXT로 저장" title="TXT로 저장" disabled></button></div>
+    <div class="actions"><button id="compare-results" type="button" class="ghost" hidden title="선택한 2개 명령의 출력 차이를 비교합니다">2개 비교</button><button id="copy" disabled>복사</button><button id="save" class="icon-button" aria-label="TXT로 저장" title="TXT로 저장" disabled></button></div>
     <button id="attach-terminal-results" type="button" disabled title="선택한 결과를 활성 터미널에 붙여 넣습니다" data-paste-target>터미널에 붙여넣기<span class="paste-target"></span></button>
     <span id="results-feedback" role="status"></span>
   </footer>
 </aside>
+<aside id="right-dock-rail" class="right-dock-rail" aria-label="도구 도크"></aside>
 <footer id="agent-usage" aria-label="사용량 및 시스템 상태">
-  <button type="button" id="status-mode-badge" class="status-mode-badge" data-mode="normal" title="리더 키 안내 (Ctrl+B ?)">NORMAL · ^B</button>
+  <button type="button" id="status-mode-badge" class="status-mode-badge" data-mode="normal" title="리더 키 안내 (Ctrl+B ?)">^B</button>
+  <button type="button" id="status-broadcast-badge" class="status-broadcast-badge" hidden title="멀티 패인 동시 입력 중 · 클릭하거나 Ctrl+B B로 해제">BROADCAST</button>
   <button type="button" id="status-cmd-chip" class="status-cmd-chip" hidden title="최근 명령 결과 보기 (Ctrl+B o)"></button>
   <button type="button" id="usage-button" class="usage-segment usage-all" data-statusbar-widget="usage" aria-haspopup="dialog" aria-expanded="false" aria-label="에이전트 사용량"></button>
   <div class="system-segments">

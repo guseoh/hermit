@@ -164,7 +164,7 @@ async function run() {
   const [from, edge] = await evaluate('(() => {const tab = document.querySelector(".work-tab[data-task-id=\\"' + fixtures[1].id + '\\"] .work-tab-select").getBoundingClientRect();const panel = sessionTabs.get(tasks[1].id).workArea.panel.getBoundingClientRect();return [[tab.left+tab.width/2, tab.top+tab.height/2],[panel.right-10,panel.top+panel.height/2]]})()');
   await drag(from, edge);
   await waitFor(() => evaluate('document.querySelectorAll("#panel-tree .workspace-panel").length === 2'), 'dragged task tab into a split');
-  assert.deepEqual(await evaluate('(()=>{const bars=[...document.querySelectorAll("#panel-tree .pane-tabbar")].map(bar=>bar.getBoundingClientRect()); return [bars.length, new Set(bars.map(rect=>Math.round(rect.top))).size, new Set(bars.map(rect=>Math.round(rect.height))).size, Math.round(bars[0].height)];})()'), [2, 1, 1, 24]);
+  assert.deepEqual(await evaluate('(()=>{const bars=[...document.querySelectorAll("#panel-tree .pane-tabbar")].map(bar=>bar.getBoundingClientRect()); return [bars.length, new Set(bars.map(rect=>Math.round(rect.top))).size, new Set(bars.map(rect=>Math.round(rect.height))).size, Math.round(bars[0].height)];})()'), [2, 1, 1, 32]);
   await shot('split-tabbars');
   assert.equal(await evaluate('reviewCwd()'), fixtures[1].cwd);
   // 아래로 분할한 패널도 같은 높이의 탭바를 갖는다.

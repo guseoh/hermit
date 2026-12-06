@@ -681,7 +681,10 @@ function buildAppearancePane() {
       ['cyber-cyan', '사이버 시안'],
       ['minimal-prompt', '미니멀 >_']
     ], ricing().emblem, v => setR({ emblem: v }), '앱 엠블럼');
-    const iconPackSeg = segmented('아이콘 팩', [['nerd', 'Nerd Font'], ['sharp-svg', '샤프 SVG'], ['ascii', 'ASCII']], ricing().iconPack, v => setR({ iconPack: v }));
+    const iconPackSeg = segmented('아이콘 팩', [['sharp-svg', '샤프 SVG'], ['nerd', 'Nerd Font'], ['ascii', 'ASCII']], ricing().iconPack, v => setR({ iconPack: v }));
+    const chromeFontSeg = segmented('UI 크롬 글꼴', [['sans', '산세리프'], ['mono', '고정폭']], ricing().chromeFont, v => setR({ chromeFont: v }));
+    const uiZoomSeg = segmented('앱 UI 배율', [['85', '85%'], ['90', '90%'], ['100', '100%'], ['110', '110%'], ['125', '125%']], String(ricing().uiZoom), v => setR({ uiZoom: Number(v) }));
+    const uiDensitySeg = segmented('UI 밀도', [['compact', '컴팩트'], ['normal', '기본'], ['relaxed', '여유']], ricing().uiDensity, v => setR({ uiDensity: v }));
     const gapSeg = segmented('패인 간격', [['0', '0px'], ['4', '4px'], ['8', '8px']], String(ricing().paneGap), v => setR({ paneGap: Number(v) }));
     const borderSeg = segmented('패인 테두리', [['line', '실선'], ['box', '직각'], ['rounded', '둥근'], ['glow', '광채']], ricing().borderStyle, v => setR({ borderStyle: v }));
     const dimInput = numberInput(ricing().inactiveDim, { min: 0, max: 25, step: 5 }, v => setR({ inactiveDim: v }), '비활성 패인 디밍(%)');
@@ -714,7 +717,10 @@ function buildAppearancePane() {
     const ricingCard = card(el('span', '', '터미널 꾸미기 & 아이콘 (Ricing Studio)'),
       row('스킴 ↔ 앱 크롬 동기화', '선택한 터미널 컬러 스킴으로 사이드바·상단바·패인 테두리 색을 맞춥니다.', syncChrome),
       row('타이틀바 엠블럼', '왼쪽 상단 시그니처 아이콘 스타일.', emblemSel),
-      row('UI 아이콘 팩', 'Nerd Font 글리프, 직선 SVG, 또는 순수 ASCII 기호.', iconPackSeg),
+      row('UI 아이콘 팩', '깨짐 없는 직선 벡터 SVG(기본), Nerd Font 글리프, 또는 순수 ASCII 기호.', iconPackSeg),
+      row('UI 크롬 글꼴', '사이드바·탭·버튼 글꼴을 깔끔한 산세리프 또는 터미널 고정폭으로 전환합니다.', chromeFontSeg),
+      row('앱 UI 전체 배율', '사이드바·패널·탭 전체 크기를 조절합니다 (85%~125%).', uiZoomSeg),
+      row('UI 밀도', '목록 행 높이와 여백 밀도를 조절합니다.', uiDensitySeg),
       row('패인 간격 (Pane Gaps)', '분할된 터미널 패인 사이의 여백.', gapSeg),
       row('패인 테두리 스타일', '활성 패인 강조 및 모서리 조형.', borderSeg),
       row('비활성 패인 디밍 (%)', '포커스되지 않은 패인의 명도를 살짝 낮춥니다 (0~25%).', dimInput),
@@ -733,6 +739,9 @@ function buildAppearancePane() {
       syncChrome.checked = r.syncChrome;
       emblemSel.value = r.emblem;
       iconPackSeg.sync(r.iconPack);
+      chromeFontSeg.sync(r.chromeFont);
+      uiZoomSeg.sync(String(r.uiZoom));
+      uiDensitySeg.sync(r.uiDensity);
       gapSeg.sync(String(r.paneGap));
       borderSeg.sync(r.borderStyle);
       dimInput.value = r.inactiveDim;
@@ -771,8 +780,27 @@ function buildTerminalPane() {
   font.setAttribute('aria-label', '글꼴');
   const fallback = fontInput('fallbackFamily', "기본('D2Coding', 'Sarasa Mono K'…)");
   fallback.setAttribute('aria-label', '한글 폴백 글꼴');
-  const size = numberInput(14, { min: 10, max: 28, step: 1 }, value => update({ fontSize: value }), '글자 크기');
+  const sizeWrap = el('span', 'settings-hub-inline');
+  const sizeMinus = el('button', 'ghost', '−');
+  sizeMinus.type = 'button';
+  sizeMinus.setAttribute('aria-label', '글자 크기 줄이기');
+  const sizeRange = el('input');
+  sizeRange.type = 'range';
+  sizeRange.min = '10';
+  sizeRange.max = '28';
+  sizeRange.step = '1';
+  sizeRange.value = '14';
+  sizeRange.setAttribute('aria-label', '글자 크기 슬라이더');
+  const size = numberInput(14, { min: 10, max: 28, step: 1 }, value => { update({ fontSize: value }); sizeRange.value = String(config().fontSize); }, '글자 크기');
   size.dataset.key = 'fontSize';
+  const sizePlus = el('button', 'ghost', '+');
+  sizePlus.type = 'button';
+  sizePlus.setAttribute('aria-label', '글자 크기 키우기');
+  sizeMinus.onclick = () => { window.hermitTerminalConfig.zoomOut(); refresh(); };
+  sizePlus.onclick = () => { window.hermitTerminalConfig.zoomIn(); refresh(); };
+  sizeRange.oninput = () => { update({ fontSize: Number(sizeRange.value) }); size.value = String(config().fontSize); };
+  sizeWrap.append(sizeMinus, sizeRange, size, sizePlus);
+  const autoCompactSplit = toggle(false, value => update({ autoCompactSplit: value }), '2분할 이상 시 자동 -1px 축소');
   const lineHeight = numberInput(1, { min: 1, max: 1.8, step: 0.05 }, value => update({ lineHeight: value }), '줄 간격');
   lineHeight.dataset.key = 'lineHeight';
   const letterSpacing = numberInput(0, { min: -1, max: 3, step: 0.5 }, value => update({ letterSpacing: value }), '자간');
@@ -803,7 +831,8 @@ function buildTerminalPane() {
     card('글꼴',
       row('글꼴', '고정폭 글꼴 이름. 비우면 기본 글꼴.', font),
       row('한글 폴백', '영문 글꼴에 없는 한글을 그릴 글꼴. 고정폭 한글 글꼴(D2Coding 등)이 좋습니다.', fallback),
-      row('크기', 'Ctrl+=·Ctrl+-·Ctrl+0, Ctrl+휠로도 바꿉니다.', size),
+      row('크기', '상태바 Aa 칩, Ctrl+=·Ctrl+-·Ctrl+0, Ctrl+휠, 패인 개별(Ctrl+Alt+-/=)로도 바꿉니다.', sizeWrap),
+      row('분할 시 자동 글자 축소', '2개 이상 패인을 분할하면 자동으로 -1px 축소해 줄바꿈을 줄입니다.', autoCompactSplit),
       row('줄 간격', '1.0~1.8', lineHeight),
       row('자간', '-1~3px', letterSpacing),
       row('굵기', '보통 글자와 굵은 글자', (() => { const wrap = el('span', 'settings-hub-inline'); wrap.append(weight, boldWeight); return wrap; })())),
@@ -830,6 +859,8 @@ function buildTerminalPane() {
     font.value = value.fontFamily;
     fallback.value = value.fallbackFamily;
     size.value = value.fontSize;
+    sizeRange.value = String(value.fontSize);
+    autoCompactSplit.checked = Boolean(value.autoCompactSplit);
     lineHeight.value = value.lineHeight;
     letterSpacing.value = value.letterSpacing;
     weight.value = value.fontWeight;
@@ -1450,12 +1481,22 @@ function initSettingsHub() {
   nav.setAttribute('role', 'tablist');
   nav.setAttribute('aria-label', '설정 분류');
   nav.setAttribute('aria-orientation', 'vertical');
+  const searchInput = el('input', 'settings-hub-search');
+  searchInput.id = 'settings-hub-search';
+  searchInput.type = 'search';
+  searchInput.placeholder = '설정 검색…';
+  searchInput.setAttribute('aria-label', '설정 검색');
+  nav.append(searchInput);
+
   for (const tab of TABS) {
     const btn = el('button', 'settings-hub-tab', tab.label);
     btn.type = 'button';
     btn.dataset.settingsTab = tab.id;
     btn.setAttribute('role', 'tab');
-    btn.onclick = () => selectTab(tab.id);
+    btn.onclick = () => {
+      if (searchInput.value) { searchInput.value = ''; applySettingsSearch(''); }
+      selectTab(tab.id);
+    };
     navButtons.set(tab.id, btn);
     nav.append(btn);
   }
@@ -1484,12 +1525,100 @@ function initSettingsHub() {
   add('notifications', buildNotificationsPane(notificationsFieldset));
   add('shortcuts', buildShortcutsPane());
   shell.append(nav, body);
-  if (actionsBar) form.insertBefore(shell, actionsBar);
-  else form.append(shell);
+
+  function applySettingsSearch(raw) {
+    const q = String(raw ?? '').trim().toLowerCase();
+    for (const [id, elements] of panes) {
+      for (const paneEl of elements) {
+        const rows = paneEl.querySelectorAll('.settings-hub-row, .app-setting-row');
+        const cards = paneEl.querySelectorAll('.settings-hub-card, fieldset');
+        if (!q) {
+          for (const r of rows) r.hidden = false;
+          for (const c of cards) c.hidden = false;
+          paneEl.hidden = id !== activeTab;
+          continue;
+        }
+        let anyInPane = false;
+        for (const r of rows) {
+          const hit = (r.textContent ?? '').toLowerCase().includes(q);
+          r.hidden = !hit;
+          if (hit) anyInPane = true;
+        }
+        for (const c of cards) {
+          const cardRows = [...c.querySelectorAll('.settings-hub-row, .app-setting-row')];
+          if (!cardRows.length) c.hidden = !(c.textContent ?? '').toLowerCase().includes(q);
+          else c.hidden = !cardRows.some(r => !r.hidden);
+          if (!c.hidden) anyInPane = true;
+        }
+        paneEl.hidden = !anyInPane;
+      }
+    }
+  }
+  searchInput.addEventListener('input', () => applySettingsSearch(searchInput.value));
+
+  // 화이트리스트 설정 JSON 내보내기 / 가져오기 (백업·기기 간 동기화)
+  const backupKeys = [
+    'hermit-terminal-config-v1', 'hermit-ricing-v1', 'hermit-prefix-v1', 'hermit-keybindings-v1',
+    'hermit-snippets-v1', 'hermit-space-meta-v1', 'hermit-terminal-list-v1', 'hermit-profiles-v1', 'hermit-watchers-v1'
+  ];
+  const exportBtn = el('button', 'ghost settings-backup-btn', '설정 내보내기');
+  exportBtn.type = 'button';
+  exportBtn.title = '터미널·라이싱·단축키·스니펫 설정을 JSON으로 복사합니다';
+  exportBtn.onclick = async () => {
+    const payload = { version: 1, exportedAt: new Date().toISOString(), values: {} };
+    for (const key of backupKeys) {
+      const val = localStorage.getItem(key);
+      if (val !== null) payload.values[key] = val;
+    }
+    try {
+      await api.copy(JSON.stringify(payload, null, 2));
+      toast('설정 JSON을 클립보드에 복사했습니다.', { kind: 'info', timeout: 2200 });
+    } catch (error) { report(error); }
+  };
+  const importBtn = el('button', 'ghost settings-backup-btn', '설정 가져오기…');
+  importBtn.type = 'button';
+  importBtn.onclick = () => {
+    const content = toolDialog('설정 JSON 가져오기');
+    const note = el('p', 'tool-muted', '내보낸 Hermit 설정 JSON을 붙여 넣고 적용을 누르세요.');
+    const area = el('textarea', 'settings-hub-text');
+    area.rows = 10;
+    area.spellcheck = false;
+    area.placeholder = '{ "version": 1, "values": { ... } }';
+    const applyBtn = el('button', 'primary', '가져오기 적용');
+    applyBtn.type = 'button';
+    applyBtn.onclick = () => {
+      try {
+        const parsed = JSON.parse(area.value);
+        const values = parsed?.values && typeof parsed.values === 'object' ? parsed.values : null;
+        if (!values) throw new Error('올바른 Hermit 설정 JSON 형식이 아닙니다.');
+        let applied = 0;
+        for (const key of backupKeys) {
+          if (typeof values[key] === 'string') {
+            localStorage.setItem(key, values[key]);
+            applied++;
+          }
+        }
+        if (!applied) throw new Error('적용할 수 있는 설정 항목이 없습니다.');
+        window.hermitRicing?.apply?.();
+        window.hermitTerminalConfig?.applyAll?.();
+        refreshActiveTab();
+        byId('workbench-tools-dialog')?.close();
+        toast(applied + '개 설정 항목을 복원했습니다. (일부 항목은 재시작 시 완전 반영)', { kind: 'info', timeout: 3000 });
+      } catch (error) {
+        toast('설정 가져오기 실패: ' + (error.message || error), { kind: 'warn', timeout: 3000 });
+      }
+    };
+    content.append(note, area, applyBtn);
+  };
+  if (actionsBar) {
+    actionsBar.prepend(exportBtn, importBtn);
+    form.insertBefore(shell, actionsBar);
+  } else form.append(shell);
   selectTab('appearance');
   // 대화상자가 열릴 때 지금 탭의 내용을 새로 읽는다.
   new MutationObserver(() => {
     if (!dialog.open) return;
+    if (searchInput.value) { searchInput.value = ''; applySettingsSearch(''); }
     navButtons.get(activeTab)?.focus({ preventScroll: true });
     body.scrollTop = 0;
     refreshActiveTab();

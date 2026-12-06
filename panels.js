@@ -82,6 +82,8 @@ function detachWorkspacePanel(panel) {
     focusWorkspacePanel(visible ?? leaves()[0]);
   }
   balanceWorkspaceSplits();
+  if (window.hermitTerminalConfig?.get?.().autoCompactSplit) window.hermitTerminalConfig.applyAll();
+  window.hermitZoomControl?.sync?.();
   scheduleFit();
   return true;
 }
@@ -141,6 +143,15 @@ function createWorkspaceSplit(horizontal) {
     onWorkspaceLayoutChanged?.();
     scheduleFit();
   };
+  divider.oncontextmenu = event => {
+    event.preventDefault();
+    showContextMenu([
+      ['50 : 50 균등 분할', () => { delete split.dataset.resized; balanceWorkspaceSplits(); onWorkspaceLayoutChanged?.(); scheduleFit(); }],
+      ['65 : 35 주 작업 강조', () => resize(65)],
+      ['70 : 30 넓게 보기', () => resize(70)],
+      ['35 : 65 보조 넓게', () => resize(35)]
+    ], event.clientX, event.clientY, '분할 비율');
+  };
   divider.onkeydown = event => {
     const step = horizontal ? { ArrowLeft: -5, ArrowRight: 5 } : { ArrowUp: -5, ArrowDown: 5 };
     if (!step[event.key]) return;
@@ -159,6 +170,8 @@ function placeWorkspacePanel(panel, anchor, direction) {
   else split.append(anchor, divider, panel);
   balanceWorkspaceSplits();
   focusWorkspacePanel(panel);
+  if (window.hermitTerminalConfig?.get?.().autoCompactSplit) window.hermitTerminalConfig.applyAll();
+  window.hermitZoomControl?.sync?.();
   scheduleFit();
   onWorkspaceLayoutChanged?.();
 }
@@ -225,7 +238,9 @@ function workArea(panel) {
   const zoomBadge = document.createElement('span');
   zoomBadge.className = 'pane-zoom-badge';
   zoomBadge.textContent = 'Z';
-  zoomBadge.title = '패인 최대화 중 (Ctrl+B z로 복원)';
+  zoomBadge.title = '패인 최대화 중 · 클릭하거나 Ctrl+B z로 복원';
+  zoomBadge.style.cursor = 'pointer';
+  zoomBadge.onclick = () => toggleMaximizedPanel(panel);
   const menu = iconButton('more', '메뉴 (분할·배치·터미널 동작)', () => showWorkspacePanelMenu(panel, menu));
   menu.setAttribute('aria-haspopup', 'menu');
   tools.append(zoomBadge, menu);
@@ -681,6 +696,7 @@ function showWorkspacePanelMenu(panel, trigger) {
 // 탭의 DOM(host)만 옮기므로 터미널·PTY는 그대로다(새로 열지 않는다). 탭이 칸보다 적으면 칸을 줄인다.
 const layoutPresets = {
   columns: { label: '2열', slots: 2 },
+  'focus-side': { label: '주 작업 + 보조 (65:35)', slots: 2, ratio: 65 },
   rows: { label: '2행', slots: 2 },
   three: { label: '3열', slots: 3 },
   grid: { label: '2×2', slots: 4 },
@@ -696,7 +712,7 @@ function presetTree(id, slots) {
   const line = (horizontal, items) => items.length === 1 ? items[0] : join(horizontal, items[0], line(horizontal, items.slice(1)));
   if (slots.length === 1) return slots[0];
   if (id === 'rows') return line(false, slots);
-  if (slots.length === 2 || id === 'columns' || id === 'three') return line(true, slots);
+  if (slots.length === 2 || id === 'columns' || id === 'focus-side' || id === 'three') return line(true, slots);
   if (id === 'grid' || id === 'grid6') {
     const width = Math.ceil(slots.length / 2);
     const top = slots.slice(0, width);
@@ -805,6 +821,12 @@ function applyLayoutPreset(id) {
     else renderWorkArea(area);
   }
   balanceWorkspaceSplits();
+  if (preset.ratio && panelTree.firstElementChild?.classList?.contains('workspace-split')) {
+    panelTree.firstElementChild.dataset.resized = 'true';
+    setWorkspaceRatio(panelTree.firstElementChild, preset.ratio);
+  }
+  if (window.hermitTerminalConfig?.get?.().autoCompactSplit) window.hermitTerminalConfig.applyAll();
+  window.hermitZoomControl?.sync?.();
   const focusLeaf = focusedTab?.workArea?.panel ?? slots[0];
   if (focusedTab?.workArea) activateWorkAreaTab(focusedTab); else focusWorkspacePanel(focusLeaf);
   window.hermitTerminalRenderer?.syncVisibility?.();
@@ -922,21 +944,34 @@ function moveWorkAreaTab(tab, target, direction, before) {
   onWorkspaceLayoutChanged?.();
 }
 
-// 탭을 끌어 같은 탭바 안에서 순서를 바꾸거나, 다른 탭바로 옮기거나, 패널 가장자리에 놓아 분할한다.
+// 탭을 끌어 같은 탭바 안에서 순서를 바꾸거나, 다른 탭바(빈 공간 포함)로 병합하거나, 패널 가장자리에 놓아 분할한다.
 function registerWorkAreaDrag(element, tab) {
   let dragged = false;
-  let guide;
+  let guide = null;
+  let dropRow = null;
+  let dropBar = null;
+  const clearVisuals = () => {
+    if (guide) { delete guide.dataset.dropEdge; guide = null; }
+    if (dropRow) { delete dropRow.dataset.dropSide; dropRow = null; }
+    if (dropBar) { delete dropBar.dataset.dropAppend; dropBar = null; }
+  };
   element.addEventListener('pointerdown', event => {
     dragged = false;
     if (event.button !== 0 || !event.isPrimary) return;
+    const sourceRow = element.closest('.work-tab');
     function findDrop(next) {
       const node = document.elementFromPoint(next.clientX, next.clientY);
-      const strip = node?.closest('.pane-tabs');
-      if (strip?.workArea) {
+      const bar = node?.closest('.pane-tabbar');
+      const barPanel = bar?.closest('#panel-tree .workspace-panel');
+      if (bar && barPanel?.workArea) {
         const row = node.closest('.work-tab');
-        const before = row && next.clientX < row.getBoundingClientRect().left + row.offsetWidth / 2
-          ? row.workspaceTab : row?.nextElementSibling?.workspaceTab;
-        return { target: strip.workArea.panel, before: before ?? null };
+        if (row && row.workspaceTab) {
+          const isLeft = next.clientX < row.getBoundingClientRect().left + row.offsetWidth / 2;
+          const before = isLeft ? row.workspaceTab : row.nextElementSibling?.workspaceTab;
+          return { target: barPanel, before: before ?? null, row, side: isLeft ? 'before' : 'after' };
+        }
+        // 탭바의 빈 공간(spacer)·+ 버튼 위에 놓으면 그 패널의 맨 끝에 병합한다.
+        return { target: barPanel, before: null, appendBar: bar };
       }
       const target = node?.closest('#panel-tree .workspace-panel');
       if (!target || (target === tab.workArea?.panel && tab.workArea.tabs.size === 1)) return null;
@@ -951,14 +986,23 @@ function registerWorkAreaDrag(element, tab) {
       if (!dragged && Math.hypot(next.clientX - event.clientX, next.clientY - event.clientY) < 7) return;
       dragged = true;
       document.body.classList.add('dragging-tab');
-      if (guide) delete guide.dataset.dropEdge;
+      if (sourceRow) sourceRow.dataset.dragging = 'true';
+      clearVisuals();
       const drop = findDrop(next);
-      guide = drop?.target;
-      if (guide && drop.direction) guide.dataset.dropEdge = drop.direction;
+      if (drop?.direction) {
+        guide = drop.target;
+        guide.dataset.dropEdge = drop.direction;
+      } else if (drop?.row && drop.row !== sourceRow) {
+        dropRow = drop.row;
+        dropRow.dataset.dropSide = drop.side;
+      } else if (drop?.appendBar && drop.target !== tab.workArea?.panel) {
+        dropBar = drop.appendBar;
+        dropBar.dataset.dropAppend = 'true';
+      }
     }, next => {
       document.body.classList.remove('dragging-tab');
-      if (guide) delete guide.dataset.dropEdge;
-      guide = null;
+      if (sourceRow) delete sourceRow.dataset.dragging;
+      clearVisuals();
       if (!dragged || !next || !tab.workArea) return;
       const drop = findDrop(next);
       if (drop) moveWorkAreaTab(tab, drop.target, drop.direction, drop.before ?? (drop.direction ? undefined : null));

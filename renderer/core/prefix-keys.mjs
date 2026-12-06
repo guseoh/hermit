@@ -77,6 +77,7 @@ export const prefixHelpRows = [
   ['n / p', '다음 / 이전 탭'],
   ['a', '다음 주의·실패 터미널'],
   ['b', '사이드바 (펼침·레일·숨김)'],
+  ['B', '멀티 패인 동시 입력(Broadcast) 토글'],
   ['m', '레이아웃 모드 전환'],
   ['d / o', 'Diff / 명령 결과 Peek'],
   ['`', '스크래치 터미널 토글'],
@@ -125,7 +126,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const shortKey = config.key ? config.key.replace('Ctrl+', '^').replace('Alt+', 'A-') : 'OFF';
     badge.textContent = mode === 'prefix' ? 'PREFIX ' + shortKey
       : mode === 'resize' ? 'RESIZE (h/j/k/l · Esc)'
-        : 'NORMAL · ' + shortKey;
+        : shortKey;
   }
 
   function setMode(next, showHud = false) {
@@ -203,7 +204,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (k === 'n' || k === 'N') { cycleWorkTab(1); return true; }
     if (k === 'p' || k === 'P') { cycleWorkTab(-1); return true; }
     if (k === 'a' || k === 'A') { window.focusNextAttention?.(1); return true; }
-    if (k === 'b' || k === 'B') { window.cycleSidebarRail?.(); return true; }
+    if (k === 'b') { window.cycleSidebarRail?.(); return true; }
+    if (k === 'B') { window.hermitBroadcast?.toggle?.(); return true; }
     if (k === 'm' || k === 'M') { window.hermitLayoutModes?.cycle?.(); return true; }
     if (k === 'd' || k === 'D') { openReview('changes'); return true; }
     if (k === 'o' || k === 'O') { openReview('results'); return true; }

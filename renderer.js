@@ -351,10 +351,15 @@ function updateExportButtons() {
   byId('selected-count').textContent = count + '개 선택';
   const clearBtn = byId('clear-selected-results');
   if (clearBtn) clearBtn.hidden = !count;
+  const compareBtn = byId('compare-results');
+  if (compareBtn) compareBtn.hidden = count !== 2;
+  const clearAllBtn = byId('clear-results');
+  if (clearAllBtn) clearAllBtn.hidden = !(currentPane()?.records?.length);
   // 선택 막대는 고른 것이 있을 때만 나타난다(설계 §3.6). 전체 선택은 막대 안과 Ctrl+A.
   byId('results-actions').hidden = !count || byId('results-panel').dataset.collapsed === 'true';
   all.hidden = records.every(record => record.selected);
   byId('review-results-count').textContent = currentPane()?.records.length ? String(currentPane().records.length) : '';
+  window.hermitDockRail?.sync?.();
 }
 
 function setRowSelected(row, selected) {
@@ -450,7 +455,28 @@ function resultRow(pane, record) {
   copy.title = '복사 (명령·출력·전체)';
   copy.setAttribute('aria-label', record.label + ' 복사');
   setPanelIcon(copy, 'copy');
-  row.append(label, copy, pin);
+  const del = button('', () => {
+    const owner = pane ?? currentPane();
+    if (owner?.records) {
+      const idx = owner.records.indexOf(record);
+      if (idx >= 0) {
+        disposeRecord(record);
+        owner.records.splice(idx, 1);
+      }
+    }
+    resultPins = resultPins.filter(pin => pin.id !== record.id);
+    localStorage.setItem(resultPinsKey, JSON.stringify(resultPins.map(pin => ({ ...pin, selected: false }))));
+    renderResults();
+    window.hermitTopBar?.schedule?.();
+  });
+  del.className = 'icon-button result-delete';
+  del.title = del.ariaLabel = '이 결과 지우기';
+  setPanelIconSvg(del, 'close');
+
+  const head = document.createElement('div');
+  head.className = 'result-row-head';
+  head.append(label, copy, pin, del);
+  row.append(head);
   if (output) {
     const preview = document.createElement('details');
     preview.className = 'command-preview';
@@ -479,6 +505,92 @@ function resultRow(pane, record) {
     });
     row.append(preview);
   }
+  // Warp식 1클릭 동작 바: 메뉴를 열지 않고도 출력 복사·전체 복사·터미널 붙여넣기·재실행을 즉시 수행한다.
+  const quick = document.createElement('div');
+  quick.className = 'result-quick-actions';
+  const flashCopied = (btn, originalText) => {
+    btn.dataset.copied = 'true';
+    btn.textContent = '복사됨 ✓';
+    setTimeout(() => {
+      delete btn.dataset.copied;
+      btn.textContent = originalText;
+    }, 1100);
+  };
+  const hasOutput = Boolean(String(record.output ?? '').trim());
+  const copyOutBtn = button('출력 복사', async () => {
+    try {
+      await api.copy(resultCopyText(record, 'output'));
+      byId('results-feedback').textContent = '출력을 복사했습니다.';
+      flashCopied(copyOutBtn, '출력 복사');
+      toast('출력을 복사했습니다.', { kind: 'info', timeout: 1800 });
+    } catch (error) { report(error); }
+  });
+  copyOutBtn.className = 'result-quick-btn primary-copy';
+  copyOutBtn.dataset.quickCopy = 'output';
+  copyOutBtn.disabled = !hasOutput;
+  copyOutBtn.title = hasOutput ? 'ANSI 제어 문자를 제거한 출력만 즉시 복사' : '복사할 출력이 없습니다';
+
+  const copyAllBtn = button('전체', async () => {
+    try {
+      await api.copy(resultCopyText(record, 'all'));
+      byId('results-feedback').textContent = '명령·상태·출력을 복사했습니다.';
+      flashCopied(copyAllBtn, '전체');
+      toast('명령·상태·출력을 복사했습니다.', { kind: 'info', timeout: 1800 });
+    } catch (error) { report(error); }
+  });
+  copyAllBtn.className = 'result-quick-btn';
+  copyAllBtn.dataset.quickCopy = 'all';
+  copyAllBtn.title = '명령·상태·출력을 Markdown 블록으로 복사';
+
+  const pasteBtn = button('터미널에', async () => {
+    const text = resultCopyText(record, hasOutput ? 'output' : 'all');
+    if (window.ptyBridge?.pasteToActiveTerminal) {
+      await window.ptyBridge.pasteToActiveTerminal(text, { label: record.label });
+    } else {
+      const target = currentPane();
+      if (target?.running) await api.input(target.id, text);
+    }
+  });
+  pasteBtn.className = 'result-quick-btn';
+  pasteBtn.dataset.quickPaste = 'true';
+  pasteBtn.title = '이 명령 결과를 활성 터미널(에이전트)에 바로 붙여넣기';
+
+  const rerunBtn = button('↻', async () => {
+    const cmd = record.command ?? record.label;
+    const target = pane?.running ? pane : currentPane();
+    if (!cmd || !target?.running) {
+      toast('실행할 수 있는 터미널이 없습니다.', { kind: 'warn', timeout: 2000 });
+      return;
+    }
+    try {
+      await api.input(target.id, cmd + '\r');
+      target.terminal?.focus?.();
+    } catch (error) { report(error); }
+  });
+  rerunBtn.className = 'result-quick-btn rerun-btn';
+  rerunBtn.dataset.quickRerun = 'true';
+  rerunBtn.title = '이 명령 다시 실행';
+  rerunBtn.setAttribute('aria-label', record.label + ' 다시 실행');
+
+  quick.append(copyOutBtn, copyAllBtn);
+  if (record.ok === false && hasOutput && window.hermitResultUtils?.extractErrorSummary) {
+    const errBtn = button('에러 요약', async () => {
+      try {
+        const clean = resultCopyText(record, 'output');
+        const summary = window.hermitResultUtils.extractErrorSummary(clean);
+        await api.copy(summary || clean);
+        byId('results-feedback').textContent = '에러 핵심 구간을 복사했습니다.';
+        flashCopied(errBtn, '에러 요약');
+        toast('에러 핵심 구간을 복사했습니다.', { kind: 'info', timeout: 1800 });
+      } catch (error) { report(error); }
+    });
+    errBtn.className = 'result-quick-btn error-copy';
+    errBtn.dataset.quickCopy = 'error';
+    errBtn.title = '실패 줄과 스택트레이스 핵심 구간만 발췌해 복사';
+    quick.append(errBtn);
+  }
+  quick.append(pasteBtn, rerunBtn);
+  row.append(quick);
   return row;
 }
 
@@ -498,7 +610,7 @@ commandsList.addEventListener('click', event => {
 
 commandsList.addEventListener('pointerdown', event => {
   if (event.button !== 0 || !event.isPrimary) return;
-  if (event.target.closest('.command-preview, .icon-button')) return;
+  if (event.target.closest('.command-preview, .icon-button, .result-quick-actions')) return;
   const startRow = event.target.closest('.result-row');
   if (!startRow) return;
   const rows = [...commandsList.querySelectorAll('.result-row')];
@@ -1123,7 +1235,16 @@ async function openPane(tab, cwd, launcher, executable, session) {
       pane.commandRunning = { text: typedCommand(pane), at: Date.now() };
       window.scheduleTerminalList?.();
     }
-    if (pane.running) api.input(pane.id, data).catch(report);
+    if (pane.running) {
+      api.input(pane.id, data).catch(report);
+      // Broadcast Input 활성 시 다른 열린 분할 패인에도 동일 키 입력 전파
+      if (broadcastActive && pane.tab?.workArea && typeof leaves === 'function') {
+        for (const leaf of leaves()) {
+          const other = leaf.workArea?.current?.activePane;
+          if (other && other !== pane && other.running) api.input(other.id, data).catch(() => {});
+        }
+      }
+    }
     if (pane.launcher === 'codex') document.dispatchEvent(new CustomEvent('workbench-terminal-input', { detail: { id: pane.id, data } }));
   });
 
@@ -1282,6 +1403,7 @@ api.onData((id, data) => {
   pane.lastOutputAt = Date.now();
   pane.outputCount = (pane.outputCount ?? 0) + 1;   // 붙여 넣은 뒤 출력이 왔는지(pty-bridge 자동 제출 확인)
   window.hermitPortBanner?.feed(pane, data);
+  window.hermitOutputWatcher?.feed(pane, data);
   window.hermitQuotaWatch?.feed(pane, data);
   if ((window.hermitTerminalConfig?.runningAgent(pane) ?? pane.launcher) === 'agy') window.hermitAgentUsage?.feedAgyOutput(pane, data);
 });
@@ -1538,6 +1660,35 @@ byId('save').onclick = async () => {
     if (await api.save(selectedText())) byId('results-feedback').textContent = '결과를 저장했습니다.';
   } catch (error) { report(error); }
 };
+byId('clear-results')?.addEventListener('click', () => {
+  const pane = currentPane();
+  if (!pane?.records?.length) return;
+  for (const record of pane.records) disposeRecord(record);
+  pane.records = [];
+  renderResults();
+  window.hermitTopBar?.schedule?.();
+  toast('현재 터미널의 명령 결과를 비웠습니다.', { kind: 'info', timeout: 1800 });
+});
+byId('compare-results')?.addEventListener('click', () => {
+  const picked = filteredResults().filter(r => r.selected);
+  if (picked.length !== 2 || !window.hermitResultUtils?.simpleLineDiff) return;
+  const [first, second] = picked;
+  const diffRows = window.hermitResultUtils.simpleLineDiff(resultCopyText(first, 'output'), resultCopyText(second, 'output'));
+  const content = toolDialog('명령 결과 비교');
+  const meta = document.createElement('p');
+  meta.className = 'tool-muted';
+  meta.textContent = '이전: ' + first.label + '  →  이후: ' + second.label;
+  const box = document.createElement('div');
+  box.className = 'result-diff-view';
+  for (const row of diffRows) {
+    const line = document.createElement('div');
+    line.className = 'result-diff-line';
+    line.dataset.kind = row.kind;
+    line.textContent = (row.kind === 'add' ? '+ ' : row.kind === 'del' ? '- ' : '  ') + row.text;
+    box.append(line);
+  }
+  content.append(meta, box);
+});
 
 // Drag the inner edge of either sidebar to resize it; double-click restores the default width.
 for (const [id, variable] of [['workspaces-panel', '--workspaces-custom'], ['results-panel', '--results-custom']]) {
@@ -1609,10 +1760,27 @@ for (const id of ['workspaces-panel', 'results-panel']) {
     if (id === 'results-panel') updateExportButtons();
   };
   const saved = localStorage.getItem(key);
-  setCollapsed(saved === null ? id === 'results-panel' : saved === 'true');
+  setCollapsed(saved === null ? false : saved === 'true');
   sidebarCollapse[id] = (collapsed = panel.dataset.collapsed !== 'true') => {
     setCollapsed(collapsed);
     localStorage.setItem(key, String(collapsed));
   };
 }
 function toggleSidebar(id, collapsed) { sidebarCollapse[id](collapsed); }
+
+// Phase C: 멀티 패인 동시 입력(Broadcast Input) 제어
+let broadcastActive = false;
+function setBroadcastInput(next) {
+  broadcastActive = Boolean(next);
+  document.body.classList.toggle('broadcast-input', broadcastActive);
+  const badge = byId('status-broadcast-badge');
+  if (badge) {
+    badge.hidden = !broadcastActive;
+    const count = typeof leaves === 'function' ? leaves().filter(l => l.workArea?.current?.activePane?.running).length : 0;
+    badge.textContent = 'BROADCAST · ' + Math.max(1, count) + '패인';
+  }
+  toast(broadcastActive ? '동시 입력(Broadcast) 켜짐 — 모든 분할 패인에 입력됩니다.' : '동시 입력(Broadcast)을 껐습니다.', { kind: broadcastActive ? 'warn' : 'info', timeout: 2200 });
+  return broadcastActive;
+}
+byId('status-broadcast-badge')?.addEventListener('click', () => setBroadcastInput(false));
+window.hermitBroadcast = { isActive: () => broadcastActive, set: setBroadcastInput, toggle: () => setBroadcastInput(!broadcastActive) };

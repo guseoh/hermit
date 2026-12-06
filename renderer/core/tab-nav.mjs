@@ -55,7 +55,33 @@ function jumpToWorkTab(number) {
   if (tab) activateWorkAreaTab(tab);
 }
 
+// Ctrl+PageUp/PageDown: 현재 패널의 탭을 좌/우 순서대로 이동.
+function stepWorkTab(delta = 1) {
+  const area = currentArea();
+  const ordered = orderedTabs(area);
+  if (ordered.length < 2) return;
+  const idx = Math.max(0, ordered.indexOf(area.current));
+  const next = ordered[(idx + delta + ordered.length) % ordered.length];
+  if (next) activateWorkAreaTab(next);
+}
+
+// Ctrl+Shift+PageUp/PageDown: 현재 탭의 순서를 좌/우로 한 칸 옮긴다.
+function reorderWorkTab(delta = 1) {
+  const area = currentArea();
+  const ordered = orderedTabs(area);
+  const idx = ordered.indexOf(area.current);
+  if (idx < 0 || ordered.length < 2) return;
+  const targetIdx = idx + delta;
+  if (targetIdx < 0 || targetIdx >= ordered.length) return;
+  const next = [...ordered];
+  const [moved] = next.splice(idx, 1);
+  next.splice(targetIdx, 0, moved);
+  area.tabOrder = next;
+  if (typeof renderWorkArea === 'function') renderWorkArea(area);
+  if (typeof saveWorkbenchLayout === 'function') saveWorkbenchLayout();
+}
+
 addEventListener('keyup', event => { if (event.key === 'Control') commitCycle(); }, true);
 addEventListener('blur', commitCycle);
 
-Object.assign(window, { recordRecentTab, cycleWorkTab, jumpToWorkTab, commitWorkTabCycle: commitCycle });
+Object.assign(window, { recordRecentTab, cycleWorkTab, jumpToWorkTab, stepWorkTab, reorderWorkTab, commitWorkTabCycle: commitCycle });

@@ -201,10 +201,21 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   // 다른 모듈이 상태바 내용을 바꿔도(Git 칩 등) 다시 맞춘다. bar 자신의 data-squeeze는 보지 않는다(되먹임 방지).
   if (bar && typeof MutationObserver === 'function') new MutationObserver(scheduleFit).observe(bar, { subtree: true, childList: true, characterData: true, attributeFilter: ['hidden'] });
 
-  // 한 창(5시간·주간)의 글자와 심각도. 조회한 값이 없으면 —(확인된 0%와 다르다).
+  // 한 창(5시간·주간)의 글자·숫자·심각도. 조회한 값이 없으면 —(확인된 0%와 다르다).
   function windowText(win) {
-    if (!win || !Number.isFinite(win.usedPercent)) return { text: '—', severity: '' };
-    return { text: displayPercent(win.usedPercent, prefs.mode) + '%', severity: limitSeverity(win.usedPercent) };
+    if (!win || !Number.isFinite(win.usedPercent)) return { text: '—', pct: null, severity: '' };
+    const pct = displayPercent(win.usedPercent, prefs.mode);
+    return { text: pct + '%', pct, severity: limitSeverity(win.usedPercent) };
+  }
+
+  function miniBar(pct, severity) {
+    const track = el('span', 'usage-mini-bar');
+    track.setAttribute('aria-hidden', 'true');
+    if (severity) track.dataset.severity = severity;
+    const fill = el('span', 'usage-mini-fill');
+    fill.style.width = Math.max(0, Math.min(100, pct ?? 0)) + '%';
+    track.append(fill);
+    return track;
   }
 
   function agentPart(provider, active) {
@@ -223,10 +234,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const session = windowText(entry.session);
       const weekly = windowText(entry.weekly);
       const five = el('span', 'usage-5h');
-      five.append(el('span', 'usage-label', '5h '), el('span', 'usage-pct', session.text));
+      five.append(el('span', 'usage-label', '5h'));
+      if (session.pct !== null) five.append(miniBar(session.pct, session.severity));
+      five.append(el('span', 'usage-pct', session.text));
       if (session.severity) five.dataset.severity = session.severity;
       const week = el('span', 'usage-week');
-      week.append(el('span', 'usage-label', '· 주 '), el('span', 'usage-pct', weekly.text));
+      week.append(el('span', 'usage-label', '주'));
+      if (weekly.pct !== null) week.append(miniBar(weekly.pct, weekly.severity));
+      week.append(el('span', 'usage-pct', weekly.text));
       if (weekly.severity) week.dataset.severity = weekly.severity;
       part.append(five, week);
       const tight = tightestWindow(entry);

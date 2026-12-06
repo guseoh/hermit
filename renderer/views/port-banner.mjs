@@ -144,6 +144,7 @@ function feed(pane, chunk) {
   if (fresh.length) {
     state.selected = null; // 새 주소가 뜨면 그것을 보여 준다.
     renderBanner(pane, state);
+    window.scheduleTerminalList?.();
   }
   return fresh;
 }
@@ -155,6 +156,7 @@ function dismiss(pane, key) {
   if (key) state.detector.dismiss(key);
   else for (const entry of state.detector.list()) state.detector.dismiss(entry.key);
   renderBanner(pane, state);
+  window.scheduleTerminalList?.();
 }
 
 function clear(pane) {
@@ -167,11 +169,20 @@ function clear(pane) {
     state.banner = null;
     scheduleFit();
   }
+  window.scheduleTerminalList?.();
+}
+
+function listForPane(pane) {
+  if (!pane) return [];
+  const state = stateByPane.get(pane);
+  return state ? state.detector.list() : [];
 }
 
 window.hermitPortBanner = {
   feed,
   dismiss,
   clear,
+  listForPane,
+  openPreview: openInPreview,
   detect: detectLocalUrls
 };

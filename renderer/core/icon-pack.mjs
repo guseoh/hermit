@@ -1,6 +1,6 @@
-// 멀티 아이콘 팩(Phase 1): Nerd Font 글리프(기본) · 샤프 직선 SVG · 순수 ASCII 전환 + 셸·에이전트·파일 확장자 Devicon.
+// 멀티 아이콘 팩: 샤프 직선 SVG(기본, 깨짐 없음) · Nerd Font 글리프 · 순수 ASCII 전환 + 셸·에이전트·파일 확장자 Devicon.
 // 순수 로직은 DOM 없이 node --test로 검증한다.
-export const iconPacks = ['nerd', 'sharp-svg', 'ascii'];
+export const iconPacks = ['sharp-svg', 'nerd', 'ascii'];
 
 export const nerdIcons = {
   project: '\ueb9e',
@@ -144,23 +144,23 @@ const extIcons = {
 };
 
 export function normalizeIconPack(pack) {
-  return iconPacks.includes(pack) ? pack : 'nerd';
+  return iconPacks.includes(pack) ? pack : 'sharp-svg';
 }
 
-export function iconGlyph(name, pack = 'nerd') {
+export function iconGlyph(name, pack = 'sharp-svg') {
   const mode = normalizeIconPack(pack);
   if (mode === 'ascii') return asciiIcons[name] ?? '·';
   if (mode === 'nerd') return nerdIcons[name] ?? null;
   return null;
 }
 
-export function launcherIcon(launcher, pack = 'nerd') {
+export function launcherIcon(launcher, pack = 'sharp-svg') {
   const mode = normalizeIconPack(pack);
   const entry = launcherGlyphs[launcher] ?? launcherGlyphs.custom;
   return { glyph: mode === 'ascii' ? entry.ascii : entry.nerd, color: entry.color };
 }
 
-export function fileIconFor(filename, isDir = false, isOpen = false, pack = 'nerd') {
+export function fileIconFor(filename, isDir = false, isOpen = false, pack = 'sharp-svg') {
   const mode = normalizeIconPack(pack);
   const lower = String(filename ?? '').toLowerCase();
   if (isDir) {
@@ -177,7 +177,7 @@ export function fileIconFor(filename, isDir = false, isOpen = false, pack = 'ner
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-  let currentPack = 'nerd';
+  let currentPack = 'sharp-svg';
 
   function applyPackToElement(element, name, svgFallback) {
     if (!element || !name) return;

@@ -1,21 +1,33 @@
-/* Hermit Terminal-Native Ricing & Tiling Multiplexer Styles (Phase 1~5)
-   Herdr · Ghostty · Hyprland 감성: 고정폭 크롬, 미세 모서리, 패인 간격·테두리·디밍,
-   Nerd Font / ASCII 글리프, 상태줄 스킨 4종, 스킴↔앱 크롬 동기화. */
+/* Hermit Terminal-Native Ricing & Herdr/Ghostty Calm Tiling Styles
+   차분한 옵시디언·라벤더 기조, 샤프 1.75px 벡터 SVG, 패인 간격·테두리·비활성 디밍,
+   선택형 고정폭 크롬(chromeFont), 상태줄 스킨 4종, 스킴↔앱 크롬 동기화. */
 
 :root {
   --nerd-font: 'Symbols Nerd Font Mono', 'MesloLGS Nerd Font Mono', 'MesloLGS Nerd Font', 'CaskaydiaMono Nerd Font Mono', 'JetBrainsMono Nerd Font Mono', var(--terminal-font);
-  --font: 'MesloLGS Nerd Font Mono', 'Cascadia Mono', 'D2Coding', 'Pretendard Variable', Consolas, monospace;
-  --radius: 3px;
-  --radius-sm: 2px;
-  --radius-md: 3px;
-  --radius-lg: 4px;
-  --radius-xl: 4px;
-  --header-h: 30px;
-  --tabbar-h: 24px;
-  --status-h: 22px;
+  --radius: 6px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
+  --header-h: 34px;
+  --tabbar-h: 32px;
+  --status-h: 24px;
   --pane-gap: 4px;
-  --inactive-dim: 0.10;
+  --inactive-dim: 0.08;
   --terminal-opacity: 1;
+}
+:root[data-chrome-font="mono"] {
+  --font: 'Cascadia Mono', 'MesloLGS Nerd Font Mono', 'D2Coding', 'Pretendard Variable', Consolas, monospace;
+}
+:root[data-ui-density="compact"] {
+  --row-h: 24px;
+}
+:root[data-ui-density="compact"] .terminal-row-main { min-height: 32px; padding: 3px 8px; }
+:root[data-ui-density="compact"] .project-row-main { min-height: 30px; padding: 3px 8px; }
+:root[data-ui-density="relaxed"] .terminal-row-main { min-height: 44px; padding: 7px 10px; }
+:root[data-ui-density="relaxed"] .project-row-main { min-height: 42px; padding: 7px 10px; }
+.workbench-icon {
+  stroke-width: 1.75;
 }
 
 /* ── 엠블럼 & Nerd Font / ASCII 아이콘 ─────────────────────────────── */
@@ -65,10 +77,11 @@
 .workspace-panel {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
+  overflow: hidden;
   transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
 }
 .workspace-panel[data-focused="true"] {
-  border-color: var(--pane-border-active);
+  border-color: color-mix(in srgb, var(--pane-border-active) 52%, var(--border-strong));
 }
 .workspace-panel:not([data-focused="true"]) .terminal-pane {
   opacity: calc(1 - var(--inactive-dim));
@@ -123,28 +136,55 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 16px;
-  padding: 0 6px;
+  height: 17px;
+  padding: 0 5px;
   font-family: var(--mono);
   font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  color: var(--primary-foreground);
-  background: var(--pane-border-active);
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  color: var(--faint-foreground);
+  background: transparent;
   border-radius: var(--radius-sm);
   flex: 0 0 auto;
   cursor: pointer;
-  border: 0;
-  min-height: 16px;
+  border: 1px solid transparent;
+  min-height: 17px;
   box-shadow: none;
 }
+.status-mode-badge:hover {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+}
 .status-mode-badge[data-mode="prefix"] {
+  padding: 0 7px;
+  font-weight: 700;
   background: var(--agent-question);
   color: #111;
 }
 .status-mode-badge[data-mode="resize"] {
+  padding: 0 7px;
+  font-weight: 700;
   background: var(--warning);
   color: #111;
+}
+.status-broadcast-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 17px;
+  min-height: 17px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--agent-question);
+  color: #111;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+body.broadcast-input .workspace-panel {
+  border-color: color-mix(in srgb, var(--agent-question) 65%, var(--border));
 }
 :root[data-statusbar-style="powerline"] .status-mode-badge {
   border-radius: 0;
@@ -193,4 +233,115 @@
 }
 button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea {
   box-shadow: none;
+}
+
+/* ── 상태바 Aa 퀵 줌 칩 & 미니 팝오버 ──────────────────────────────── */
+.zoom-control-chip {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted-foreground);
+  padding: 0 6px !important;
+}
+.zoom-control-chip[data-overridden="true"] {
+  color: var(--foreground);
+}
+#agent-usage:is([data-squeeze=others], [data-squeeze=tight]) #zoom-control-button {
+  display: none;
+}
+.zoom-control-popover {
+  width: 268px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.zoom-pop-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.zoom-pop-section:first-of-type { border-top: 0; padding-top: 2px; }
+.zoom-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.zoom-pop-val {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--foreground);
+  font-weight: 600;
+}
+.zoom-pop-stepper, .zoom-pop-inline {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.zoom-pop-stepper input[type=range] {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--foreground);
+}
+.zoom-step-btn, .zoom-mini-btn, .zoom-seg-btn {
+  min-height: 22px;
+  height: 22px;
+  padding: 0 7px;
+  font-size: 11px;
+  font-family: var(--mono);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted-foreground);
+  width: auto !important;
+  justify-content: center !important;
+}
+.zoom-step-btn:hover:not(:disabled), .zoom-mini-btn:hover:not(:disabled), .zoom-seg-btn:hover:not(:disabled) {
+  color: var(--foreground);
+  background: var(--accent);
+}
+.zoom-pop-seg {
+  display: flex;
+  gap: 3px;
+}
+.zoom-seg-btn { flex: 1; padding: 0 4px; }
+.zoom-seg-btn[aria-pressed="true"] {
+  color: var(--foreground);
+  background: var(--secondary);
+  border-color: var(--border-strong);
+  font-weight: 600;
+}
+.zoom-pop-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  margin-top: 2px;
+}
+
+/* 설정 허브 검색창 & 백업 버튼 */
+.settings-hub-search {
+  width: 100%;
+  min-height: 28px;
+  height: 28px;
+  margin-bottom: 6px;
+  padding: 0 8px;
+  font-size: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--canvas);
+  color: var(--foreground);
+}
+.settings-backup-btn {
+  margin-right: auto;
+  font-size: 12px;
+}
+.settings-backup-btn + .settings-backup-btn {
+  margin-right: auto;
+  margin-left: 4px;
 }

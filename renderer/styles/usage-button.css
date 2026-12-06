@@ -1,12 +1,33 @@
-/* 하단 상태바의 사용량 단추 하나(설계 §6). 에이전트 칸 = 표시 · 이름 · 5h N% · 주 N%.
-   좁으면 bar의 data-squeeze가 단계별로 줄인다: week(주간 숨김) → others(지금 에이전트만) → tight(시스템 라벨도). */
+/* 하단 상태바의 사용량 단추 하나(설계 §6). 에이전트 칸 = 표시 · 이름 · 5h [막대] N% · 주 [막대] N%.
+   좁으면 bar의 data-squeeze가 단계별로 줄인다: week(주간 숨김) → others(지금 에이전트만) → tight(막대·시스템 라벨도). */
 #agent-usage .usage-all { gap: 12px; }
 #agent-usage .usage-all[hidden] { display: none; }
-.usage-agent { display: inline-flex; align-items: center; gap: 5px; min-width: 0; color: var(--muted-foreground); }
-.usage-agent .agent-mark .workbench-icon { width: 14px; height: 14px; }
+.usage-agent { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted-foreground); }
+.usage-agent .agent-mark .workbench-icon { width: 13px; height: 13px; }
 .usage-agent .usage-name { font-size: var(--text-2xs); }
-.usage-agent .usage-pct { font-family: var(--mono); font-weight: 600; color: var(--foreground); }
-.usage-agent .usage-label { font-family: var(--mono); font-size: var(--text-2xs); color: var(--muted-foreground); }
+.usage-5h, .usage-week { display: inline-flex; align-items: center; gap: 4px; }
+.usage-agent .usage-pct { font-family: var(--mono); font-size: var(--text-2xs); font-weight: 600; color: var(--foreground); font-variant-numeric: tabular-nums; }
+.usage-agent .usage-label { font-family: var(--mono); font-size: 10px; color: var(--faint-foreground); }
+.usage-mini-bar {
+  display: inline-flex;
+  align-items: center;
+  width: 28px;
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--foreground) 14%, transparent);
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+.usage-week .usage-mini-bar { width: 22px; }
+.usage-mini-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--foreground) 68%, transparent);
+  transition: width 180ms ease;
+}
+.usage-mini-bar[data-severity=warn] .usage-mini-fill { background: var(--warning); }
+.usage-mini-bar[data-severity=critical] .usage-mini-fill { background: var(--destructive); }
 .usage-agent [data-severity=warn] .usage-pct { color: var(--warning); }
 .usage-agent [data-severity=critical] .usage-pct, .usage-agent[data-severity=critical] > .usage-pct { color: var(--destructive); }
 /* 지금 터미널의 에이전트를 밝게(다른 에이전트는 흐리게) */
@@ -14,10 +35,13 @@
 .usage-agent[data-active=true] .usage-name { color: var(--foreground); font-weight: 600; }
 #agent-usage[data-squeeze] .usage-week { display: none; }
 #agent-usage:is([data-squeeze=others], [data-squeeze=tight]) .usage-agent:not([data-keep=true]) { display: none; }
+#agent-usage[data-squeeze=tight] .usage-mini-bar { display: none; }
 #agent-usage[data-squeeze=tight] #resource-button > span:not(#resource-icon),
 #agent-usage[data-squeeze=tight] #sleep-button:not([data-active=true]) #sleep-label { display: none; }
 /* 가장 좁을 때는 Git 칩도 줄인다: 동기화 글자(게시 안 됨 등)를 숨기고 브랜치 이름을 자른다. */
 #agent-usage[data-squeeze=tight] .git-chip-sync { display: none; }
 #agent-usage[data-squeeze=tight] .git-chip-label { display: inline-block; max-width: 72px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 /* 오래된 조회 값(15분 넘음): 지금 값처럼 보이지 않게 흐리게 */
-.usage-agent[data-stale=true] .usage-pct { opacity: 0.55; font-style: italic; }
+.usage-agent[data-stale=true] .usage-pct,
+.usage-agent[data-stale=true] .usage-mini-bar { opacity: 0.55; }
+.usage-agent[data-stale=true] .usage-pct { font-style: italic; }

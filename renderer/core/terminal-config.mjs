@@ -20,7 +20,7 @@ export const defaults = Object.freeze({
   copyOnSelect: false, rightClick: 'menu', smartCopy: true, ctrlVPaste: true, bell: 'visual', linkModifier: true,
   // altScrollArrows: 대체 화면(전체 화면 TUI)에서 마우스를 쓰지 않는 앱이면 휠을 위·아래 화살표로 보낸다(xterm 기본).
   // keepScrollback: 앱이 보낸 스크롤백 지우기(CSI 3 J)를 무시한다(실험). 계획 03.3 S3·S4.
-  altScrollArrows: true, keepScrollback: false,
+  altScrollArrows: true, keepScrollback: false, autoCompactSplit: false,
   scrollbar: 'thin'
 });
 const choices = {
@@ -63,7 +63,7 @@ export function normalizeConfig(raw) {
   config.letterSpacing = clamp(input.letterSpacing, limits.letterSpacing, defaults.letterSpacing, 0.5);
   config.scrollback = clamp(input.scrollback, limits.scrollback, defaults.scrollback, 1000);
   for (const [key, list] of Object.entries(choices)) config[key] = list.includes(String(input[key])) ? String(input[key]) : defaults[key];
-  for (const key of ['cursorBlink', 'webgl', 'unicode11', 'copyOnSelect', 'smartCopy', 'ctrlVPaste', 'linkModifier', 'altScrollArrows', 'keepScrollback']) {
+  for (const key of ['cursorBlink', 'webgl', 'unicode11', 'copyOnSelect', 'smartCopy', 'ctrlVPaste', 'linkModifier', 'altScrollArrows', 'keepScrollback', 'autoCompactSplit']) {
     config[key] = typeof input[key] === 'boolean' ? input[key] : defaults[key];
   }
   // 소수 계산 찌꺼기(1.1500000000000001)를 없앤다.
@@ -85,11 +85,18 @@ export function fontStack(config, baseFont = "'Cascadia Mono', Consolas, monospa
   return parts.filter(name => { const key = name.replace(/['"]/g, '').toLowerCase(); if (seen.has(key)) return false; seen.add(key); return true; }).join(', ');
 }
 
+// 패인별 독립 글자 크기(fontSizeOverride)와 다중 분할 시 자동 축소(autoCompactSplit)를 반영한 실효 글자 크기.
+export function effectiveFontSize(config, { override, splitCount = 1 } = {}) {
+  if (Number.isFinite(override)) return clamp(override, limits.fontSize, config.fontSize, 1);
+  if (config.autoCompactSplit && splitCount >= 2) return Math.max(limits.fontSize[0], config.fontSize - 1);
+  return config.fontSize;
+}
+
 // xterm Terminal 옵션. scheme은 프로필이 정한 스킴(있으면)이 설정보다 앞선다.
-export function terminalOptions(config, { appTheme = 'dark', baseFont, scheme } = {}) {
+export function terminalOptions(config, { appTheme = 'dark', baseFont, scheme, fontSizeOverride, splitCount = 1 } = {}) {
   return {
     fontFamily: fontStack(config, baseFont),
-    fontSize: config.fontSize,
+    fontSize: effectiveFontSize(config, { override: fontSizeOverride, splitCount }),
     lineHeight: config.lineHeight,
     letterSpacing: config.letterSpacing,
     fontWeight: config.fontWeight,
@@ -211,7 +218,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const allPanes = () => typeof panes === 'undefined' ? [] : [...panes.values()];
 
   function options(pane) {
-    return terminalOptions(config, { appTheme: appTheme(), baseFont: baseFont(), scheme: paneScheme(pane) });
+    const splitCount = typeof leaves === 'function' ? leaves().length : 1;
+    return terminalOptions(config, {
+      appTheme: appTheme(),
+      baseFont: baseFont(),
+      scheme: paneScheme(pane),
+      fontSizeOverride: pane?.fontSizeOverride,
+      splitCount
+    });
   }
 
   function applyToPane(pane) {
@@ -249,17 +263,39 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     toast('터미널 글자 크기 ' + config.fontSize + 'px', { kind: 'info', timeout: 1200 });
   };
 
+  function zoomPane(pane, step) {
+    const target = pane ?? (typeof currentPane === 'function' ? currentPane() : null);
+    if (!target) return;
+    if (step === 0) {
+      delete target.fontSizeOverride;
+      applyToPane(target);
+      if (typeof scheduleFit === 'function') scheduleFit();
+      document.dispatchEvent(new CustomEvent('hermit-terminal-config-change', { detail: config }));
+      toast('이 패인 글자 크기: 전역(' + config.fontSize + 'px)', { kind: 'info', timeout: 1200 });
+      return;
+    }
+    const splitCount = typeof leaves === 'function' ? leaves().length : 1;
+    const base = effectiveFontSize(config, { override: target.fontSizeOverride, splitCount });
+    target.fontSizeOverride = zoomedSize(base, step);
+    applyToPane(target);
+    if (typeof scheduleFit === 'function') scheduleFit();
+    document.dispatchEvent(new CustomEvent('hermit-terminal-config-change', { detail: config }));
+    toast('이 패인 글자 크기 ' + target.fontSizeOverride + 'px', { kind: 'info', timeout: 1200 });
+  }
+
   window.hermitTerminalConfig = {
     get: () => config,
     update,
     reset: () => update({ ...defaults, overrides: null }),
     options,
+    effectiveFontSize,
     applyToPane,
     applyAll,
     onChange: listener => { listeners.add(listener); return () => listeners.delete(listener); },
     zoomIn: () => zoom(1),
     zoomOut: () => zoom(-1),
     zoomReset: () => zoom(0),
+    zoomPane,
     isAgentTerminal,
     runningAgent
   };
@@ -370,9 +406,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       area ? ['오른쪽으로 분할', () => newSplitTerminal(area.panel, 'right', pane.promptDirectory || pane.cwd)] : null,
       area ? ['아래로 분할', () => newSplitTerminal(area.panel, 'down', pane.promptDirectory || pane.cwd)] : null,
       null,
+      ['글자 크게 (Ctrl+=)', () => window.hermitTerminalConfig.zoomIn()],
+      ['글자 작게 (Ctrl+-)', () => window.hermitTerminalConfig.zoomOut()],
+      ['이 패인만 글자 작게 (Ctrl+Alt+-)', () => window.hermitTerminalConfig.zoomPane(pane, -1)],
+      pane.fontSizeOverride ? ['이 패인 글자 크기 복원', () => window.hermitTerminalConfig.zoomPane(pane, 0)] : null,
+      null,
       ['최근 출력 미리보기', () => showRecentContext(pane)],
       ['채팅으로 보내기', () => window.hermitChat?.sendPane(pane)],
       ['명령 결과 보기', () => openReview('results')],
+      pane.cwd ? ['탐색기에서 열기', () => api.openInExplorer(pane.promptDirectory || pane.cwd)] : null,
       ['터미널 설정…', () => window.openTerminalSettings?.()]
     ], x, y, '터미널');
   }
@@ -404,9 +446,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const agent = isAgentTerminal(pane);
     if (plain && event.shiftKey && key === 'f') { searchBar(pane).open(); return false; }
     if (plain && !event.shiftKey && key === 'f' && !agent) { searchBar(pane).open(); return false; }
-    if (plain && !event.shiftKey && (event.key === '=' || event.key === '+')) { window.hermitTerminalConfig.zoomIn(); return false; }
-    if (plain && !event.shiftKey && event.key === '-') { window.hermitTerminalConfig.zoomOut(); return false; }
-    if (plain && !event.shiftKey && event.key === '0') { window.hermitTerminalConfig.zoomReset(); return false; }
+    if (plain && (event.key === '=' || event.key === '+' || event.code === 'NumpadAdd')) { window.hermitTerminalConfig.zoomIn(); return false; }
+    if (plain && (event.key === '-' || event.key === '_' || event.code === 'NumpadSubtract')) { window.hermitTerminalConfig.zoomOut(); return false; }
+    if (plain && !event.shiftKey && (event.key === '0' || event.code === 'Numpad0')) { window.hermitTerminalConfig.zoomReset(); return false; }
+    // Ctrl+Alt+(=/-/0): 현재 패인만 독립 글자 크기 조절
+    if (event.ctrlKey && event.altKey && !event.metaKey) {
+      if (event.key === '=' || event.key === '+' || event.code === 'NumpadAdd') { window.hermitTerminalConfig.zoomPane(pane, 1); return false; }
+      if (event.key === '-' || event.key === '_' || event.code === 'NumpadSubtract') { window.hermitTerminalConfig.zoomPane(pane, -1); return false; }
+      if (event.key === '0' || event.code === 'Numpad0') { window.hermitTerminalConfig.zoomPane(pane, 0); return false; }
+    }
     if (plain && event.shiftKey && key === 'c') { copySelection(pane); return false; }
     // Ctrl+V·Ctrl+Shift+V: 브라우저 붙여넣기(paste 이벤트)로 넘겨 xterm이 bracketed paste로 보낸다.
     if (plain && key === 'v' && (event.shiftKey || config.ctrlVPaste)) return false;

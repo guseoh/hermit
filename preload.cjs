@@ -1,8 +1,14 @@
-const { contextBridge, ipcRenderer, webUtils } = require('electron');
+const { contextBridge, ipcRenderer, webFrame, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('workbench', {
   // Windows 빌드 번호(10.0.26300 → 26300). xterm이 ConPTY 버전에 맞는 줄바꿈·reflow를 고르는 데 쓴다.
   windowsBuild: Number(String(process.getSystemVersion?.() ?? '').split('.')[2]) || undefined,
+  setUiZoom: factor => {
+    const clamped = Math.max(0.85, Math.min(1.25, Number(factor) || 1));
+    webFrame.setZoomFactor(clamped);
+    return clamped;
+  },
+  getUiZoom: () => webFrame.getZoomFactor(),
 
   agentProbe: (...args) => ipcRenderer.invoke('agent-probe', ...args),
   claudeHelp: () => ipcRenderer.invoke('claude-help'),

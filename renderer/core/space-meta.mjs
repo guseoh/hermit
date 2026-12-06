@@ -4,20 +4,20 @@ export const storageKey = 'hermit-space-meta-v1';
 export const sidebarModeKey = 'hermit-sidebar-mode-v1';
 
 export const spaceIcons = [
-  { id: 'folder', glyph: '\uf07b', ascii: 'd/', label: '폴더' },
-  { id: 'terminal', glyph: '\uf489', ascii: '>_', label: '터미널' },
-  { id: 'code', glyph: '\uf121', ascii: '<>', label: '코드' },
-  { id: 'git', glyph: '\ue725', ascii: 'br', label: 'Git' },
-  { id: 'rocket', glyph: '\uf135', ascii: 'rk', label: '서비스' },
-  { id: 'bolt', glyph: '\uf0e7', ascii: '!!', label: '빠른 작업' },
-  { id: 'db', glyph: '\uf1c0', ascii: 'db', label: 'DB' },
-  { id: 'cloud', glyph: '\uf0c2', ascii: 'cl', label: '클라우드' },
-  { id: 'web', glyph: '\uf0ac', ascii: 'wb', label: '웹' },
-  { id: 'gear', glyph: '\uf013', ascii: 'cf', label: '도구' },
-  { id: 'book', glyph: '\uf02d', ascii: 'dc', label: '문서' },
-  { id: 'bug', glyph: '\uf188', ascii: 'bg', label: '디버그' },
-  { id: 'star', glyph: '\uf005', ascii: '**', label: '핵심' },
-  { id: 'home', glyph: '\uf015', ascii: '~~', label: '홈' }
+  { id: 'folder', svg: 'folder', glyph: '\uf07b', ascii: 'd/', label: '폴더' },
+  { id: 'terminal', svg: 'terminal', glyph: '\uf489', ascii: '>_', label: '터미널' },
+  { id: 'code', svg: 'code', glyph: '\uf121', ascii: '<>', label: '코드' },
+  { id: 'git', svg: 'branch', glyph: '\ue725', ascii: 'br', label: 'Git' },
+  { id: 'rocket', svg: 'sparkles', glyph: '\uf135', ascii: 'rk', label: '서비스' },
+  { id: 'bolt', svg: 'power', glyph: '\uf0e7', ascii: '!!', label: '빠른 작업' },
+  { id: 'db', svg: 'list', glyph: '\uf1c0', ascii: 'db', label: 'DB' },
+  { id: 'cloud', svg: 'web', glyph: '\uf0c2', ascii: 'cl', label: '클라우드' },
+  { id: 'web', svg: 'web', glyph: '\uf0ac', ascii: 'wb', label: '웹' },
+  { id: 'gear', svg: 'settings', glyph: '\uf013', ascii: 'cf', label: '도구' },
+  { id: 'book', svg: 'note', glyph: '\uf02d', ascii: 'dc', label: '문서' },
+  { id: 'bug', svg: 'alert', glyph: '\uf188', ascii: 'bg', label: '디버그' },
+  { id: 'star', svg: 'sparkles', glyph: '\uf005', ascii: '**', label: '핵심' },
+  { id: 'home', svg: 'home', glyph: '\uf015', ascii: '~~', label: '홈' }
 ];
 
 export const spaceColors = [
@@ -38,7 +38,14 @@ export function normalizeSpaceMeta(raw) {
     if (!key || typeof val !== 'object' || !val) continue;
     const icon = typeof val.icon === 'string' && val.icon.length <= 16 ? val.icon : '';
     const color = typeof val.color === 'string' && colorPattern.test(val.color) ? val.color.toLowerCase() : '';
-    if (icon || color) out[key] = { icon, color };
+    const pinned = val.pinned === true;
+    if (icon || color || pinned) {
+      const entry = {};
+      if (icon) entry.icon = icon;
+      if (color) entry.color = color;
+      if (pinned) entry.pinned = true;
+      out[key] = entry;
+    }
   }
   return out;
 }
@@ -46,7 +53,7 @@ export function normalizeSpaceMeta(raw) {
 export function normalizeSidebarMode(raw) {
   const value = raw && typeof raw === 'object' ? raw : {};
   return {
-    view: value.view === 'priority' ? 'priority' : 'spaces',
+    view: value.view === 'spaces' ? 'spaces' : 'priority',
     rail: ['expanded', 'compact', 'hidden'].includes(value.rail) ? value.rail : 'expanded'
   };
 }
@@ -70,10 +77,14 @@ export function groupBySpace(items = []) {
   return [...map.values()].sort((a, b) => a.topRank - b.topRank || a.project.localeCompare(b.project, 'ko'));
 }
 
-export function resolveSpaceIcon(metaEntry, pack = 'nerd') {
+export function resolveSpaceIcon(metaEntry, pack = 'sharp-svg') {
   const id = metaEntry?.icon || 'folder';
   const preset = spaceIcons.find(s => s.id === id);
-  if (preset) return pack === 'ascii' ? preset.ascii : preset.glyph;
+  if (preset) {
+    if (pack === 'ascii') return preset.ascii;
+    if (pack === 'nerd') return preset.glyph;
+    return preset.svg || 'folder';
+  }
   return id;
 }
 

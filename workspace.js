@@ -412,6 +412,52 @@ let projectFilter = '';
 let lastTerminalOrder = null;
 let projectSectionOpen = localStorage.getItem('hermit-project-section') !== 'closed';
 
+let singleProjectView = false;
+
+// 왼쪽 패널 상태 전용 벡터 SVG(스피너·대기 펄스·실패 X·완료 체크·유휴 링)
+function statusIconSvg(state) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.classList.add('status-svg', 'status-svg-' + (state || 'idle'));
+  const add = (tag, attrs) => {
+    const el = document.createElementNS(ns, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    svg.append(el);
+  };
+  if (state === 'working' || state === 'running') {
+    add('circle', { cx: '8', cy: '8', r: '5.5', stroke: 'currentColor', 'stroke-opacity': '0.25', 'stroke-width': '1.8', fill: 'none' });
+    add('path', { d: 'M8 2.5A5.5 5.5 0 0 1 13.5 8', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', fill: 'none' });
+  } else if (state === 'waiting') {
+    add('circle', { cx: '8', cy: '8', r: '6', stroke: 'currentColor', 'stroke-width': '1.6', fill: 'currentColor', 'fill-opacity': '0.16' });
+    add('path', { d: 'M6.4 6.2a1.7 1.7 0 1 1 2.5 1.5c-.6.35-.9.75-.9 1.4', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', fill: 'none' });
+    add('circle', { cx: '8', cy: '11.4', r: '0.85', fill: 'currentColor' });
+  } else if (state === 'failed') {
+    add('circle', { cx: '8', cy: '8', r: '6', stroke: 'currentColor', 'stroke-width': '1.6', fill: 'currentColor', 'fill-opacity': '0.14' });
+    add('path', { d: 'M5.7 5.7l4.6 4.6M10.3 5.7l-4.6 4.6', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round' });
+  } else if (state === 'done') {
+    add('circle', { cx: '8', cy: '8', r: '6', stroke: 'currentColor', 'stroke-width': '1.6', fill: 'currentColor', 'fill-opacity': '0.14' });
+    add('path', { d: 'M5.3 8.1l1.9 1.9 3.6-3.8', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', fill: 'none' });
+  } else {
+    add('circle', { cx: '8', cy: '8', r: '3.6', stroke: 'currentColor', 'stroke-width': '1.5', fill: 'none' });
+  }
+  return svg;
+}
+
+function toolIconFor(agent) {
+  const wrap = document.createElement('span');
+  wrap.className = 'terminal-tool-icon';
+  wrap.dataset.agent = agent || 'shell';
+  wrap.setAttribute('aria-hidden', 'true');
+  const iconName = agent === 'claude' ? 'claude-logo'
+    : agent === 'codex' ? 'openai-logo'
+      : agent === 'agy' ? 'sparkles'
+        : agent === 'custom' ? 'code' : 'terminal';
+  setPanelIconSvg(wrap, iconName);
+  return wrap;
+}
+
 function terminalRow(item) {
   const model = window.hermitTerminalModel;
   const row = document.createElement('div');
@@ -422,30 +468,92 @@ function terminalRow(item) {
   if (item.pane && currentPane() === item.pane) row.dataset.current = 'true';
   const main = button('', () => goToTerminal(item));
   main.className = 'terminal-row-main';
+
+  const rawFields = model.listPrefs.get().fields;
+  const showLocation = rawFields.includes('location');
+  const paneMatch = /^패널 (\d+)$/.exec(item.location ?? '');
+  const paneBadgeText = showLocation && paneMatch && leaves().length > 1 ? '#' + paneMatch[1] : '';
+  const suffixIsLocation = item.suffix && item.suffix === item.location;
+
+  const toolIcon = toolIconFor(item.agent);
   const glyph = document.createElement('span');
   glyph.className = 'terminal-glyph';
   glyph.dataset.state = item.state;
-  glyph.textContent = terminalGlyphs[item.state] ?? '·';
   glyph.setAttribute('aria-hidden', 'true');
+  glyph.title = model.stateLabels[item.state] ?? '';
+  const glyphText = document.createElement('span');
+  glyphText.className = 'terminal-glyph-sr';
+  glyphText.textContent = terminalGlyphs[item.state] ?? '·';
+  glyph.append(statusIconSvg(item.state), glyphText);
+
   const agent = document.createElement('span');
   agent.className = 'terminal-agent';
-  agent.textContent = model.agentLabel(item.agent) + (item.suffix ? ' · ' + item.suffix : '');
+  agent.textContent = model.agentLabel(item.agent) + (item.suffix && !suffixIsLocation ? ' · ' + item.suffix : '');
+
   const status = document.createElement('span');
   status.className = 'terminal-status';
   status.textContent = item.text;
+
   const age = document.createElement('span');
   age.className = 'terminal-age';
   age.textContent = model.shortAge(item.since);
   age.title = item.since ? (item.timeKind === 'elapsed' ? '시작 ' : '마지막 활동 ') + new Date(item.since).toLocaleTimeString('ko-KR') : '';
+
   const line = document.createElement('span');
   line.className = 'terminal-row-line';
-  line.append(glyph, agent, status, age);
+  line.append(toolIcon, agent, status, glyph);
+  if (paneBadgeText) {
+    const badge = document.createElement('span');
+    badge.className = 'terminal-pane-badge';
+    badge.textContent = paneBadgeText;
+    badge.title = item.location;
+    line.append(badge);
+  }
+  line.append(age);
+
+  const metaLine = document.createElement('span');
+  metaLine.className = 'terminal-row-sub';
   const meta = document.createElement('span');
   meta.className = 'terminal-row-meta';
-  meta.textContent = model.secondLine(item, model.listPrefs.get().fields);
-  main.append(line, meta);
+  // 위쪽 Spaces 또는 그룹 헤더에 프로젝트명이 이미 보이면 중복 프로젝트명을 생략하고, #N 배지가 이미 있으면 위치 텍스트 중복도 생략.
+  let fields = singleProjectView ? rawFields.filter(f => f !== 'project') : [...rawFields];
+  if (paneBadgeText) fields = fields.filter(f => f !== 'location');
+  const baseMeta = model.secondLine(item, fields);
+  const lastCmd = item.state === 'idle' && item.pane?.lastResult?.command
+    ? ((item.pane.lastResult.ok === false ? '✗ ' : '✓ ') + item.pane.lastResult.command.slice(0, 26))
+    : '';
+  meta.textContent = [lastCmd, baseMeta].filter(Boolean).join(' · ');
+  metaLine.append(meta);
+
+  // 감지된 로컬 서버가 있으면 클릭 가능한 :포트 배지 표시
+  const ports = item.pane ? (window.hermitPortBanner?.listForPane?.(item.pane) ?? []) : [];
+  if (ports.length) {
+    const latestPort = ports.at(-1);
+    const portMatch = /:(\d+)/.exec(latestPort.url);
+    const portChip = document.createElement('button');
+    portChip.type = 'button';
+    portChip.className = 'terminal-port-chip';
+    portChip.textContent = portMatch ? ':' + portMatch[1] : 'web';
+    portChip.title = latestPort.url + '\n클릭해 웹 미리보기로 열기';
+    portChip.onclick = event => {
+      event.stopPropagation();
+      window.hermitPortBanner?.openPreview?.(item.pane, latestPort);
+    };
+    metaLine.append(portChip);
+  }
+
+  main.append(line, metaLine);
   main.title = [item.name, item.cwd, item.task?.worktree ? 'worktree · ' + item.task.worktree.branch : ''].filter(Boolean).join('\n');
   main.setAttribute('aria-label', [model.stateLabels[item.state], model.agentLabel(item.agent), item.text, model.secondLine(item)].filter(Boolean).join(', '));
+
+  const closeBtn = button('', () => {
+    if (item.task) requestCloseTask(item.task);
+    else if (item.tab) closeTab(item.tab);
+  });
+  closeBtn.className = 'icon-button terminal-row-close';
+  closeBtn.title = closeBtn.ariaLabel = '터미널 닫기';
+  setPanelIconSvg(closeBtn, 'close');
+
   const more = button('', () => {
     const rect = more.getBoundingClientRect();
     showTerminalMenu(item, rect.right - 180, rect.bottom + 2, agent);
@@ -454,7 +562,7 @@ function terminalRow(item) {
   more.title = more.ariaLabel = '더 보기';
   setPanelIcon(more, 'more');
   row.oncontextmenu = event => { event.preventDefault(); showTerminalMenu(item, event.clientX, event.clientY, agent); };
-  row.append(main, more);
+  row.append(main, closeBtn, more);
   return row;
 }
 
@@ -477,6 +585,7 @@ function showTerminalMenu(item, x, y, labelElement) {
 function renderProjects(items) {
   const host = byId('project-rows');
   const model = window.hermitTerminalModel;
+  const spaceApi = window.hermitSpaceMeta;
   const summary = new Map(model.projectSummary(items).map(entry => [projectKey(entry.folder || entry.project), entry]));
   // 등록한 프로젝트는 터미널이 없어도 보인다(폴더에서 터미널 열기·메뉴).
   for (const folder of projectFolders) {
@@ -485,21 +594,35 @@ function renderProjects(items) {
     if (!summary.has(key)) summary.set(key, { project: projectNameOf(folder), folder, total: 0, counts: {} });
   }
   host.replaceChildren();
-  // 같은 이름의 저장소가 여럿이면 상위 폴더로 구분해 보인다.
-  const shown = [...summary].filter(([, entry]) => entry.folder);
+  // 같은 이름의 저장소가 여럿이면 상위 폴더로 구분해 보인다. 상단 고정(pinned)된 Space를 먼저 배치한다.
+  const shown = [...summary].filter(([, entry]) => entry.folder)
+    .sort(([ka], [kb]) => Number(Boolean(spaceApi?.get?.(kb)?.pinned)) - Number(Boolean(spaceApi?.get?.(ka)?.pinned)));
   const labels = model.projectLabels(shown.map(([, entry]) => entry));
   for (const [index, [key, entry]] of shown.entries()) {
+    const custom = spaceApi?.get?.(key);
+    const head = gitHeadFor(entry.folder);
+    const topState = model.stateOrder.find(state => entry.counts[state]) ?? 'idle';
     const row = document.createElement('div');
     row.className = 'project-row';
     row.dataset.projectKey = key;
+    row.dataset.state = topState;
     row.dataset.active = String(projectFilter === key);
+    if (custom?.pinned) row.dataset.pinned = 'true';
     const main = button('', () => {
       projectFilter = projectFilter === key ? '' : key;
       tasksSidebar();
     });
     main.className = 'project-row-main';
-    main.title = entry.folder + (projectFilter === key ? '\n다시 누르면 거르기를 풉니다.' : '\n누르면 이 프로젝트의 터미널만 보입니다.');
+    main.title = entry.folder + (head?.branch ? '\n브랜치: ' + head.branch : '') +
+      (projectFilter === key ? '\n다시 누르면 거르기를 풉니다.' : '\n누르면 이 프로젝트의 터미널만 보입니다.');
     main.setAttribute('aria-pressed', String(projectFilter === key));
+
+    const topLine = document.createElement('span');
+    topLine.className = 'project-row-top';
+    const dot = document.createElement('span');
+    dot.className = 'space-status-dot';
+    dot.dataset.state = topState;
+    if (custom?.color) dot.style.setProperty('--space-dot-color', custom.color);
     const name = document.createElement('span');
     name.className = 'project-row-name';
     name.textContent = labels[index];
@@ -507,7 +630,18 @@ function renderProjects(items) {
     counts.className = 'project-row-counts';
     counts.textContent = model.stateOrder.filter(state => entry.counts[state])
       .map(state => terminalGlyphs[state] + ' ' + entry.counts[state]).join(' · ');
-    main.append(name, counts);
+    topLine.append(dot, name, counts);
+
+    const subLine = document.createElement('span');
+    subLine.className = 'project-row-branch';
+    subLine.textContent = head?.branch || (entry.total ? '세션 ' + entry.total : '');
+    main.append(topLine, subLine);
+
+    const spawn = button('', () => newShellTab(entry.folder, workAreaFor()));
+    spawn.className = 'icon-button project-row-spawn';
+    spawn.title = spawn.ariaLabel = entry.project + '에서 새 터미널 열기';
+    setPanelIcon(spawn, 'plus');
+
     const more = button('', () => {
       const rect = more.getBoundingClientRect();
       showProjectMenu(key, entry.folder, entry.project, rect.right - 200, rect.bottom + 2);
@@ -516,13 +650,44 @@ function renderProjects(items) {
     more.title = more.ariaLabel = entry.project + ' 메뉴';
     setPanelIcon(more, 'more');
     row.oncontextmenu = event => { event.preventDefault(); showProjectMenu(key, entry.folder, entry.project, event.clientX, event.clientY); };
-    row.append(main, more);
+    row.append(main, spawn, more);
     host.append(row);
   }
   byId('project-section').hidden = !host.children.length;
   byId('project-section').dataset.open = String(projectSectionOpen);
   byId('project-section-toggle').setAttribute('aria-expanded', String(projectSectionOpen));
   host.hidden = !projectSectionOpen;
+  renderSpaceRunBar(shown);
+}
+
+// Phase C: 활성 프로젝트에 저장된 실행 프로필이 있으면 Spaces 아래 1클릭 실행 칩(▶ test 등) 표시.
+function renderSpaceRunBar(shown) {
+  const bar = byId('space-run-bar');
+  if (!bar || typeof loadToolSettings !== 'function' || typeof runProfilesKey === 'undefined') return;
+  const activeCwd = currentPane()?.promptDirectory || currentPane()?.cwd || shown[0]?.[1]?.folder || '';
+  const key = activeCwd && typeof terminalFolderKey === 'function' ? terminalFolderKey(activeCwd) : '';
+  const profiles = (key ? loadToolSettings(runProfilesKey)[key] : null) ?? [];
+  if (!profiles.length || !projectSectionOpen) {
+    bar.hidden = true;
+    bar.replaceChildren();
+    return;
+  }
+  bar.hidden = false;
+  bar.replaceChildren(...profiles.slice(0, 6).map(prof => {
+    const chip = button('▶ ' + prof.name, async () => {
+      const target = currentPane();
+      if (target?.running && !window.hermitTerminalConfig?.isAgentTerminal?.(target)) {
+        await api.input(target.id, prof.command + '\r').catch(report);
+        target.terminal?.focus?.();
+      } else {
+        const pane = await newShellTab(activeCwd, workAreaFor());
+        if (pane?.running) setTimeout(() => api.input(pane.id, prof.command + '\r').catch(() => {}), 500);
+      }
+    });
+    chip.className = 'space-run-chip';
+    chip.title = prof.command + '\n클릭해 즉시 실행';
+    return chip;
+  }));
 }
 
 // 기록: 닫은 작업(고정·아카이브·태그 필터는 task-manager.mjs가 #history-panel에 붙인다).
@@ -704,12 +869,14 @@ function tasksSidebar() {
   if (focusedRow && lastTerminalOrder) ordered = model.keepOrder(ordered, lastTerminalOrder);
   lastTerminalOrder = ordered.map(item => item.id);
   const spaceApi = window.hermitSpaceMeta;
-  const viewMode = spaceApi?.getMode?.().view ?? 'spaces';
+  const viewMode = spaceApi?.getMode?.().view ?? 'priority';
   const toggleBtn = byId('toggle-space-view');
   if (toggleBtn) {
     toggleBtn.setAttribute('aria-pressed', String(viewMode === 'spaces'));
-    toggleBtn.textContent = viewMode === 'spaces' ? 'Spaces' : '긴급순';
+    toggleBtn.textContent = 'grouped';
   }
+  const distinctProjects = new Set(ordered.map(item => projectKey(item.projectFolder || item.project || ''))).size;
+  singleProjectView = Boolean(projectFilter || viewMode === 'spaces' || distinctProjects <= 1);
   const nodes = (viewMode === 'spaces' && spaceApi && ordered.length && !projectFilter && terminalStateFilter === 'all' && !query)
     ? buildSpaceTreeNodes(ordered)
     : groupPipelineRows(ordered);
@@ -734,7 +901,7 @@ function tasksSidebar() {
 function buildSpaceTreeNodes(ordered) {
   const spaceApi = window.hermitSpaceMeta;
   const model = window.hermitTerminalModel;
-  const pack = window.hermitIconPack?.getPack?.() ?? 'nerd';
+  const pack = window.hermitIconPack?.getPack?.() ?? 'sharp-svg';
   const groups = spaceApi.groupBySpace(ordered);
   const out = [];
   for (const group of groups) {
@@ -751,7 +918,8 @@ function buildSpaceTreeNodes(ordered) {
     btn.title = (group.folder || group.project) + '\n클릭해 이 Space만 거르기 · 우클릭해 아이콘·색상 꾸미기';
     const ic = document.createElement('span');
     ic.className = 'space-group-icon';
-    ic.textContent = spaceApi.resolveSpaceIcon(custom, pack);
+    if (pack === 'sharp-svg') setPanelIconSvg(ic, spaceApi.resolveSpaceIcon(custom, 'sharp-svg'));
+    else ic.textContent = spaceApi.resolveSpaceIcon(custom, pack);
     if (custom?.color) ic.style.color = custom.color;
     const nm = document.createElement('span');
     nm.className = 'space-group-name';
@@ -779,7 +947,7 @@ function renderCompactRail(allItems) {
   const rail = byId('compact-rail');
   const spaceApi = window.hermitSpaceMeta;
   if (!rail || !spaceApi) return;
-  const pack = window.hermitIconPack?.getPack?.() ?? 'nerd';
+  const pack = window.hermitIconPack?.getPack?.() ?? 'sharp-svg';
   const groups = spaceApi.groupBySpace(allItems);
   const current = currentPane();
   const nodes = groups.map(group => {
@@ -790,7 +958,8 @@ function renderCompactRail(allItems) {
       if (first) goToTerminal(first);
     });
     btn.className = 'compact-rail-btn';
-    btn.textContent = spaceApi.resolveSpaceIcon(custom, pack);
+    if (pack === 'sharp-svg') setPanelIconSvg(btn, spaceApi.resolveSpaceIcon(custom, 'sharp-svg'));
+    else btn.textContent = spaceApi.resolveSpaceIcon(custom, pack);
     if (custom?.color) btn.style.color = custom.color;
     btn.dataset.active = String(group.items.some(it => it.pane && it.pane === current));
     btn.title = group.project + ' (' + group.items.length + ')';
@@ -803,11 +972,12 @@ function renderCompactRail(allItems) {
     }
     return btn;
   });
-  const addBtn = button('+', () => {
+  const addBtn = button('', () => {
     if (typeof window.openQuickLauncher === 'function') window.openQuickLauncher();
     else openLaunchDialog();
   });
   addBtn.className = 'compact-rail-btn';
+  setPanelIcon(addBtn, 'plus');
   addBtn.title = '새 터미널 열기';
   nodes.push(addBtn);
   rail.replaceChildren(...nodes);
@@ -816,14 +986,16 @@ function renderCompactRail(allItems) {
 function openSpaceCustomizer(key, name) {
   const spaceApi = window.hermitSpaceMeta;
   if (!spaceApi) return;
+  const pack = window.hermitIconPack?.getPack?.() ?? 'sharp-svg';
   const content = toolDialog('Space 꾸미기 · ' + name);
-  const cur = spaceApi.get(key) ?? { icon: 'folder', color: '' };
   const iconGrid = document.createElement('div');
   iconGrid.className = 'space-picker-grid';
   const renderIcons = () => {
     const current = spaceApi.get(key)?.icon || 'folder';
     iconGrid.replaceChildren(...spaceApi.spaceIcons.map(entry => {
-      const btn = button(entry.glyph, () => { spaceApi.set(key, { icon: entry.id }); renderIcons(); tasksSidebar(); });
+      const btn = button('', () => { spaceApi.set(key, { icon: entry.id }); renderIcons(); tasksSidebar(); });
+      if (pack === 'sharp-svg') setPanelIconSvg(btn, entry.svg || 'folder');
+      else btn.textContent = pack === 'ascii' ? entry.ascii : entry.glyph;
       btn.className = 'space-picker-cell';
       btn.title = entry.label;
       btn.setAttribute('aria-pressed', String(current === entry.id));
@@ -1041,15 +1213,21 @@ setInterval(() => { if (!document.hidden) scheduleSidebarRuns(); }, 30000);
 // 창으로 돌아오면 지금 보이는 터미널의 결과를 본 것으로 한다.
 window.addEventListener('focus', () => { const pane = currentPane(); if (pane) markPaneSeen(pane); });
 
-// 프로젝트 우클릭 메뉴: 목록에서 빼기는 여기로 옮겨 실수로 누르지 않게 했다.
+// 프로젝트 우클릭 메뉴: 상단 고정·에이전트/셸 빠른 실행·worktree·꾸미기·제거.
 function showProjectMenu(key, folder, name, x, y) {
+  const spaceApi = window.hermitSpaceMeta;
+  const isPinned = Boolean(spaceApi?.get?.(key)?.pinned);
+  const openAgent = provider => openWorkspace(folder, provider, undefined, localStorage.getItem('agent-exe-' + provider) || undefined, workAreaFor());
   showContextMenu([
+    ['터미널 열기 (PowerShell)', () => newShellTab(folder)],
+    ['Claude Code 열기', () => openAgent('claude')],
+    ['Codex CLI 열기', () => openAgent('codex')],
     ['새 worktree에서 터미널 열기…', () => openLaunchDialog(workAreaFor(), folder, { worktree: true })],
-    ['터미널 열기', () => newShellTab(folder)],
     null,
+    [isPinned ? '상단 고정 해제' : '상단에 고정', () => { spaceApi?.set(key, { pinned: !isPinned }); tasksSidebar(); }],
+    ['아이콘·색상 꾸미기…', () => openSpaceCustomizer(key, name)],
     ['worktree 환경 설정…', () => showWorktreeSetup(folder)],
     ['실행 프로필…', () => showRunProfiles(folder)],
-    ['아이콘·색상 꾸미기…', () => openSpaceCustomizer(key, name)],
     null,
     ['폴더 경로 복사', async () => { await api.copy(folder); toast('경로를 복사했습니다.', { kind: 'info', timeout: 2000 }); }],
     ['탐색기에서 열기', () => api.openInExplorer(folder)],

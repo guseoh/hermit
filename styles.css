@@ -44,7 +44,7 @@
   --accent: #3a3a3a;                /* hover and current-row fill (gray, not a color) */
   --border: rgb(255 255 255 / 0.08);
   --border-strong: rgb(255 255 255 / 0.12);
-  --pane-border-active: #4ade80;
+  --pane-border-active: #d4d4d8;
   --input: rgb(255 255 255 / 0.15);
   --ring: #737373;
   --destructive: #ff6568;

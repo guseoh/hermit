@@ -22,6 +22,6 @@ test('space-meta.groupBySpace는 프로젝트별 패인을 묶고 긴급 상태 
   assert.deepEqual(normalizeSpaceMeta({ k1: { icon: 'rocket', color: '#4ADE80' }, bad: { color: 'red' } }), {
     k1: { icon: 'rocket', color: '#4ade80' }
   });
-  assert.deepEqual(normalizeSidebarMode({ view: 'priority', rail: 'compact' }), { view: 'priority', rail: 'compact' });
-  assert.deepEqual(normalizeSidebarMode({ view: 'bad', rail: 'bad' }), { view: 'spaces', rail: 'expanded' });
+  assert.deepEqual(normalizeSidebarMode({ view: 'spaces', rail: 'compact' }), { view: 'spaces', rail: 'compact' });
+  assert.deepEqual(normalizeSidebarMode({ view: 'bad', rail: 'bad' }), { view: 'priority', rail: 'expanded' });
 });

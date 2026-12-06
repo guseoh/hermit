@@ -51,7 +51,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     if (current === 'mux') {
       document.body.classList.remove('diff-wide');
-      if (byId('results-panel')?.dataset.collapsed === 'false') toggleSidebar('results-panel', true);
       const area = workAreaFor?.();
       if (area?.current?.agentsBoard) {
         const termTab = orderedAreaTabs(area).find(t => t.panes);
@@ -62,7 +61,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (typeof openAgentsBoard === 'function') openAgentsBoard();
     } else if (current === 'mission') {
       document.body.classList.remove('diff-wide');
-      if (byId('results-panel')?.dataset.collapsed === 'false') toggleSidebar('results-panel', true);
       if (typeof allWorkAreaTabs === 'function' && allWorkAreaTabs().length >= 2 && leaves().length < 2) {
         applyLayoutPreset?.('grid');
       }

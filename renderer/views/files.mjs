@@ -43,6 +43,23 @@ function rowFor(root, entry, depth) {
     if (!set.delete(entry.path)) set.add(entry.path);
     renderTree().catch(report);
   };
+  row.oncontextmenu = async event => {
+    event.preventDefault();
+    const absPath = root.replace(/[\\/]+$/, '') + '\\' + entry.path.replace(/\//g, '\\');
+    const dirPath = entry.dir ? absPath : absPath.replace(/[\\/][^\\/]+$/, '');
+    const editors = !entry.dir ? await api.editorsList?.().catch(() => []) : [];
+    const primaryEditor = Array.isArray(editors) ? editors.find(ed => ed.available !== false) : null;
+    showContextMenu([
+      ['@경로 활성 터미널에 넣기', () => window.ptyBridge?.pasteToActiveTerminal?.('@' + entry.path + ' ', { label: entry.name })],
+      null,
+      ['상대 경로 복사', async () => { await api.copy(entry.path); toast('상대 경로를 복사했습니다.', { kind: 'info', timeout: 1800 }); }],
+      ['전체 경로 복사', async () => { await api.copy(absPath); toast('전체 경로를 복사했습니다.', { kind: 'info', timeout: 1800 }); }],
+      null,
+      ['이 폴더에서 새 터미널', () => newShellTab(dirPath, workAreaFor())],
+      ['탐색기에서 열기', () => api.openInExplorer(dirPath)],
+      primaryEditor ? [primaryEditor.name + '(으)로 열기', () => api.editorOpen(primaryEditor.id, root, entry.path, 1)] : null
+    ], event.clientX, event.clientY, entry.name);
+  };
   return row;
 }
 

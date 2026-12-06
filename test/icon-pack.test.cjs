@@ -7,9 +7,9 @@ async function load(rel) {
   return import(pathToFileURL(path.join(__dirname, '..', rel)).href);
 }
 
-test('icon-pack은 nerd·sharp-svg·ascii 팩과 셸·파일 확장자 Devicon을 매핑한다', async () => {
+test('icon-pack은 sharp-svg(기본)·nerd·ascii 팩과 셸·파일 확장자 Devicon을 매핑한다', async () => {
   const { normalizeIconPack, iconGlyph, launcherIcon, fileIconFor } = await load('renderer/core/icon-pack.mjs');
-  assert.equal(normalizeIconPack('unknown'), 'nerd');
+  assert.equal(normalizeIconPack('unknown'), 'sharp-svg');
   assert.equal(normalizeIconPack('ascii'), 'ascii');
   assert.ok(iconGlyph('terminal', 'nerd'));
   assert.equal(iconGlyph('terminal', 'ascii'), '>_');

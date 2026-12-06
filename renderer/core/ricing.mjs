@@ -9,6 +9,9 @@ import { emblemIds, emblemSvg } from './emblems.mjs';
 export const storageKey = 'hermit-ricing-v1';
 
 export const borderStyles = ['line', 'box', 'rounded', 'glow'];
+export const chromeFonts = ['sans', 'mono'];
+export const uiZooms = [85, 90, 95, 100, 105, 110, 125];
+export const uiDensities = ['compact', 'normal', 'relaxed'];
 export const windowMaterials = ['none', 'mica', 'acrylic'];
 export const statusbarStyles = ['pipe', 'powerline', 'bracket', 'capsule'];
 export const promptThemes = ['hermit', 'powerline', 'compact', 'profile'];
@@ -17,11 +20,14 @@ export const paneGaps = [0, 4, 8];
 
 export const defaults = Object.freeze({
   syncChrome: true,
-  iconPack: 'nerd',
+  iconPack: 'sharp-svg',
+  chromeFont: 'sans',
+  uiZoom: 100,
+  uiDensity: 'normal',
   emblem: 'pixel-crab',
   paneGap: 4,
   borderStyle: 'line',
-  inactiveDim: 10,
+  inactiveDim: 8,
   windowMaterial: 'none',
   terminalOpacity: 100,
   statusbarStyle: 'pipe',
@@ -58,9 +64,13 @@ export function normalizeRicing(raw) {
   const gap = Number(input.paneGap);
   const dim = Number(input.inactiveDim);
   const opacity = Number(input.terminalOpacity);
+  const zoom = Number(input.uiZoom);
   return {
     syncChrome: typeof input.syncChrome === 'boolean' ? input.syncChrome : defaults.syncChrome,
     iconPack: normalizeIconPack(input.iconPack ?? defaults.iconPack),
+    chromeFont: chromeFonts.includes(input.chromeFont) ? input.chromeFont : defaults.chromeFont,
+    uiZoom: uiZooms.includes(zoom) ? zoom : defaults.uiZoom,
+    uiDensity: uiDensities.includes(input.uiDensity) ? input.uiDensity : defaults.uiDensity,
     emblem: emblemIds.includes(input.emblem) ? input.emblem : defaults.emblem,
     paneGap: paneGaps.includes(gap) ? gap : defaults.paneGap,
     borderStyle: borderStyles.includes(input.borderStyle) ? input.borderStyle : defaults.borderStyle,
@@ -76,21 +86,22 @@ export function normalizeRicing(raw) {
 
 // 터미널 스킴 색상으로부터 앱 크롬(사이드바·상단바·패인 경계·상태줄·포커스 강조) CSS 변수를 자동 파생한다.
 export function deriveChromeTokens(schemeColors, dark = true) {
-  const bg = schemeColors?.background || (dark ? '#14161b' : '#fafafa');
-  const fg = schemeColors?.foreground || (dark ? '#e6ebf2' : '#171717');
-  const accentHue = schemeColors?.cursor || schemeColors?.cyan || schemeColors?.blue || (dark ? '#4ade80' : '#0451a5');
+  const bg = schemeColors?.background || (dark ? '#111113' : '#fafafa');
+  const fg = schemeColors?.foreground || (dark ? '#ececef' : '#171717');
+  const accentHue = schemeColors?.cursor || schemeColors?.blue || (dark ? '#d4d4d8' : '#0451a5');
   const floor = dark ? '#000000' : '#ffffff';
-  const sidebar = mixHex(bg, floor, dark ? 0.22 : 0.04);
-  const card = mixHex(bg, floor, dark ? 0.14 : 0.06);
+  const sidebar = mixHex(bg, floor, dark ? 0.24 : 0.03);
+  const card = mixHex(bg, floor, dark ? 0.14 : 0.05);
   const canvas = dark ? bg : (bg.toLowerCase() === '#fafafa' ? '#ffffff' : bg);
-  const popover = mixHex(bg, fg, dark ? 0.08 : 0.03);
-  const secondary = mixHex(bg, fg, dark ? 0.11 : 0.08);
-  const accent = mixHex(bg, fg, dark ? 0.16 : 0.12);
-  const mutedFg = mixHex(fg, bg, 0.34);
-  const faintFg = mixHex(fg, bg, 0.54);
-  const border = mixHex(bg, fg, dark ? 0.13 : 0.14);
-  const borderStrong = mixHex(bg, fg, dark ? 0.22 : 0.24);
-  const activeBorder = mixHex(accentHue, fg, 0.15);
+  const popover = mixHex(bg, fg, dark ? 0.06 : 0.03);
+  const secondary = mixHex(bg, fg, dark ? 0.08 : 0.07);
+  const accent = mixHex(bg, fg, dark ? 0.13 : 0.11);
+  const mutedFg = mixHex(fg, bg, 0.38);
+  const faintFg = mixHex(fg, bg, 0.56);
+  const border = mixHex(bg, fg, dark ? 0.10 : 0.13);
+  const borderStrong = mixHex(bg, fg, dark ? 0.18 : 0.22);
+  // 순수 다크·스킴 조화 활성 강조: 과한 색조 없이 포커스만 선명하게 구분한다.
+  const activeBorder = mixHex(accentHue, borderStrong, dark ? 0.28 : 0.12);
   return {
     '--background': sidebar,
     '--foreground': fg,
@@ -130,12 +141,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   function apply() {
     const root = document.documentElement;
     root.dataset.borderStyle = config.borderStyle;
+    root.dataset.chromeFont = config.chromeFont;
+    root.dataset.uiDensity = config.uiDensity;
     root.dataset.statusbarStyle = config.statusbarStyle;
     root.dataset.windowMaterial = config.windowMaterial;
     root.dataset.syncChrome = String(config.syncChrome);
     root.style.setProperty('--pane-gap', config.paneGap + 'px');
     root.style.setProperty('--inactive-dim', (config.inactiveDim / 100).toFixed(2));
     root.style.setProperty('--terminal-opacity', (config.terminalOpacity / 100).toFixed(2));
+    window.workbench?.setUiZoom?.(config.uiZoom / 100);
 
     const appTheme = root.dataset.theme === 'light' ? 'light' : 'dark';
     const termCfg = window.hermitTerminalConfig?.get?.();
@@ -191,6 +205,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     storageKey,
     defaults,
     borderStyles,
+    chromeFonts,
+    uiZooms,
+    uiDensities,
     windowMaterials,
     statusbarStyles,
     promptThemes,
