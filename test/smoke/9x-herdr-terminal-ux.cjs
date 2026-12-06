@@ -76,8 +76,8 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
   await evaluate('hermitBroadcast.set(false); true');
 
   await evaluate('openAppSettings(); true');
-  await evaluate('byId("settings-hub-search").value = "스크롤백"; byId("settings-hub-search").dispatchEvent(new Event("input")); true');
-  assert.ok(await evaluate('!document.querySelector("[data-settings-pane=terminal]").hidden'), '설정 검색이 터미널 탭 항목을 노출');
+  await evaluate('byId("settings-hub-search").value = "글자 크기"; byId("settings-hub-search").dispatchEvent(new Event("input")); true');
+  assert.ok(await evaluate('!document.querySelector("[data-settings-pane=terminal]").hidden'), '설정 복합어 검색(글자 크기)이 터미널 탭 항목을 노출');
   await evaluate('byId("app-settings").close(); true');
 
   // 8) 4종 레이아웃 모드 전환 (mux 전환 시에도 사용자가 연 결과 패널을 강제로 접지 않음)

@@ -1527,12 +1527,12 @@ function initSettingsHub() {
   shell.append(nav, body);
 
   function applySettingsSearch(raw) {
-    const q = String(raw ?? '').trim().toLowerCase();
+    const tokens = String(raw ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean);
     for (const [id, elements] of panes) {
       for (const paneEl of elements) {
         const rows = paneEl.querySelectorAll('.settings-hub-row, .app-setting-row');
         const cards = paneEl.querySelectorAll('.settings-hub-card, fieldset');
-        if (!q) {
+        if (!tokens.length) {
           for (const r of rows) r.hidden = false;
           for (const c of cards) c.hidden = false;
           paneEl.hidden = id !== activeTab;
@@ -1540,14 +1540,19 @@ function initSettingsHub() {
         }
         let anyInPane = false;
         for (const r of rows) {
-          const hit = (r.textContent ?? '').toLowerCase().includes(q);
+          const cardHead = r.closest('.settings-hub-card, fieldset')?.querySelector('.settings-hub-card-head, legend')?.textContent ?? '';
+          const ariaLabels = [...r.querySelectorAll('[aria-label]')].map(n => n.getAttribute('aria-label')).join(' ');
+          const haystack = ((r.textContent ?? '') + ' ' + cardHead + ' ' + ariaLabels).toLowerCase();
+          const hit = tokens.every(tok => haystack.includes(tok));
           r.hidden = !hit;
           if (hit) anyInPane = true;
         }
         for (const c of cards) {
           const cardRows = [...c.querySelectorAll('.settings-hub-row, .app-setting-row')];
-          if (!cardRows.length) c.hidden = !(c.textContent ?? '').toLowerCase().includes(q);
-          else c.hidden = !cardRows.some(r => !r.hidden);
+          if (!cardRows.length) {
+            const text = (c.textContent ?? '').toLowerCase();
+            c.hidden = !tokens.every(tok => text.includes(tok));
+          } else c.hidden = !cardRows.some(r => !r.hidden);
           if (!c.hidden) anyInPane = true;
         }
         paneEl.hidden = !anyInPane;

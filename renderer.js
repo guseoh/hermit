@@ -1673,11 +1673,29 @@ byId('compare-results')?.addEventListener('click', () => {
   const picked = filteredResults().filter(r => r.selected);
   if (picked.length !== 2 || !window.hermitResultUtils?.simpleLineDiff) return;
   const [first, second] = picked;
-  const diffRows = window.hermitResultUtils.simpleLineDiff(resultCopyText(first, 'output'), resultCopyText(second, 'output'));
+  const beforeOut = resultCopyText(first, 'output');
+  const afterOut = resultCopyText(second, 'output');
   const content = toolDialog('명령 결과 비교');
   const meta = document.createElement('p');
   meta.className = 'tool-muted';
   meta.textContent = '이전: ' + first.label + '  →  이후: ' + second.label;
+  if (!beforeOut && !afterOut) {
+    const empty = document.createElement('p');
+    empty.className = 'tool-muted';
+    empty.textContent = '두 명령 모두 비교할 출력이 없습니다.';
+    content.append(meta, empty);
+    return;
+  }
+  const diffRows = window.hermitResultUtils.simpleLineDiff(beforeOut, afterOut);
+  const hasChanges = diffRows.some(r => r.kind !== 'same');
+  if (!hasChanges) {
+    const sameNote = document.createElement('p');
+    sameNote.className = 'tool-muted';
+    sameNote.textContent = '두 명령의 출력이 동일합니다 (차이 없음).';
+    content.append(meta, sameNote);
+  } else {
+    content.append(meta);
+  }
   const box = document.createElement('div');
   box.className = 'result-diff-view';
   for (const row of diffRows) {
@@ -1687,7 +1705,7 @@ byId('compare-results')?.addEventListener('click', () => {
     line.textContent = (row.kind === 'add' ? '+ ' : row.kind === 'del' ? '- ' : '  ') + row.text;
     box.append(line);
   }
-  content.append(meta, box);
+  content.append(box);
 });
 
 // Drag the inner edge of either sidebar to resize it; double-click restores the default width.
