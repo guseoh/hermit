@@ -379,7 +379,7 @@ function paneItem(pane) {
   const raw = {
     id: pane.id, pane, tab, task, cwd,
     agent: paneAgent(pane),
-    tui: task ? state.tuiState : pane.hookState,
+    tui: (task ? state.tuiState : pane.hookState) ?? pane.detectedState,
     runStatus: run?.status,
     unseen: task ? !!state.unreadDone : !!run?.unseen,
     exited: !!pane.exited, exitCode: pane.exitCode,
@@ -909,8 +909,10 @@ function tasksSidebar() {
   renderProjects(all);
   renderCompactRail(all);
   pushStatusSnapshot(model.sortTerminals(model.filterTerminals(all, model.listPrefs.get())));
-  // 오른쪽 머리줄도 같은 상태를 보인다.
+  // 오른쪽 머리줄·글로벌 승인 바·컴포저 큐도 같은 상태를 본다.
   window.hermitReviewHeader?.schedule();
+  window.hermitApprovalDock?.sync?.();
+  window.hermitComposerDock?.onStateChange?.();
 }
 
 function buildSpaceTreeNodes(ordered, { filtering = false } = {}) {

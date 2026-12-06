@@ -1365,6 +1365,7 @@ function disposePane(pane) {
   pane.prompt?.marker.dispose();
   pane.records.forEach(disposeRecord);
   window.hermitPortBanner?.clear(pane);
+  window.hermitAgentDetector?.clear(pane);
   window.hermitQuotaWatch?.clear(pane);
   window.hermitTerminalRenderer?.release?.(pane);
   pane.terminal.dispose();
@@ -1434,6 +1435,7 @@ function flushOutputFeeds() {
       window.hermitPortBanner?.feed(pane, text);
       window.hermitOutputWatcher?.feed(pane, text);
       window.hermitQuotaWatch?.feed(pane, text);
+      window.hermitAgentDetector?.feed(pane, text);
       if ((window.hermitTerminalConfig?.runningAgent(pane) ?? pane.launcher) === 'agy') window.hermitAgentUsage?.feedAgyOutput(pane, text);
     } catch (error) { console.error(error); }
   }
@@ -1463,6 +1465,7 @@ api.onExit((id, code) => {
   pane.exitCode = code;
   setPaneBadge(pane, '종료 ' + code, code ? 'error' : 'info');
   window.hermitPortBanner?.clear(pane);
+  window.hermitAgentDetector?.clear(pane);
   terminalMessage(pane, '세션 종료 (' + code + ')');
   if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
   window.scheduleTerminalList?.();

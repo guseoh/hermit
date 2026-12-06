@@ -141,6 +141,21 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
   assert.ok(await evaluate('!document.querySelector("[data-settings-pane=terminal]").hidden'), '설정 복합어 검색(글자 크기)이 터미널 탭 항목을 노출');
   await evaluate('byId("app-settings").close(); true');
 
+  // 7b) M2: 스마트 컴포저 열기·/프리셋 자동완성·대기열 적재 + 글로벌 승인 바 표시
+  await evaluate('hermitComposerDock.setOpen(true); true');
+  assert.equal(await evaluate('hermitComposerDock.isOpen() && !byId("composer-dock").hidden'), true, '스마트 컴포저 열림');
+  await evaluate('byId("composer-input").value = "/rev"; byId("composer-input").selectionStart = byId("composer-input").selectionEnd = 4; byId("composer-input").dispatchEvent(new Event("input")); true');
+  await waitFor(() => evaluate('!document.querySelector(".composer-suggest").hidden && document.querySelectorAll(".composer-suggest-item").length >= 1'), 'composer slash preset popup');
+  await evaluate('hermitComposerDock.queue.enqueue(currentPane().id, { text: "queued-step-1" }); hermitComposerDock.sync(); true');
+  assert.ok(await evaluate('!document.querySelector(".composer-queue-bar").hidden && document.querySelector(".composer-queue-bar").textContent.includes("대기열 1")'), '컴포저 프롬프트 대기열 표시');
+  await evaluate('hermitComposerDock.queue.clear(currentPane().id); hermitComposerDock.setOpen(false); true');
+
+  // Detection Manifest 기반 글로벌 승인 바 표시 및 해제 확인
+  await evaluate('currentPane().detectedState = "waiting"; currentPane().detectedSummary = "Allow running npm test? (y/n)"; hermitApprovalDock.sync(); true');
+  assert.ok(await evaluate('!byId("approval-dock").hidden && byId("approval-dock").textContent.includes("Allow running npm test?")'), '글로벌 원클릭 승인 바 표시');
+  await evaluate('currentPane().detectedState = undefined; currentPane().detectedSummary = ""; hermitApprovalDock.sync(); true');
+  assert.equal(await evaluate('byId("approval-dock").hidden'), true, 'waiting 해제 시 승인 바 자동 숨김');
+
   // 8) 4종 레이아웃 모드 전환 (mux 전환 시에도 사용자가 연 결과 패널을 강제로 접지 않음)
   for (const mode of ['board', 'mission', 'review', 'mux']) {
     await evaluate('hermitLayoutModes.set(' + JSON.stringify(mode) + '); true');
