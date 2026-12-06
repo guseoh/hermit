@@ -22,7 +22,8 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
     // 유휴 셸 숨기기
     assert.equal(await flip('유휴 셸 숨기기'), true);
     await waitFor(async () => (await evaluate(rows + '.length')) === before - idle, 'idle shells hidden');
-    assert.equal(await evaluate('byId("terminal-count").textContent'), '터미널 ' + await evaluate('terminalItems().length'), '머리줄 개수는 거르기 전 전체');
+    const totalCount = await evaluate('terminalItems().length');
+    assert.match(await evaluate('byId("terminal-count").textContent'), new RegExp('^(?:Spaces · |터미널 )' + totalCount + '$'), '머리줄 개수는 거르기 전 전체');
     await flip('유휴 셸 숨기기');
     await waitFor(async () => (await evaluate(rows + '.length')) === before, 'idle shells back');
 

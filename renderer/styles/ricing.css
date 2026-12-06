@@ -248,13 +248,39 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
 #agent-usage:is([data-squeeze=others], [data-squeeze=tight]) #zoom-control-button {
   display: none;
 }
+/* display는 열렸을 때만 준다. 무조건 display:flex를 주면 [popover]:not(:popover-open){display:none}을 덮어써 닫혀도 화면에 남는다. */
 .zoom-control-popover {
-  width: 268px;
+  width: min(300px, calc(100vw - 16px));
+  box-sizing: border-box;
   padding: 8px 10px;
-  display: flex;
   flex-direction: column;
   gap: 8px;
 }
+.zoom-control-popover:popover-open { display: flex; }
+.zoom-pop-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.zoom-pop-title strong { padding: 2px 0 !important; }
+#zoom-control-popover .zoom-pop-close {
+  width: 22px !important;
+  min-width: 22px;
+  height: 22px;
+  min-height: 22px;
+  padding: 0;
+  border: 0;
+  justify-content: center !important;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  line-height: 1;
+}
+#zoom-control-popover .zoom-pop-close:hover { color: var(--foreground); background: var(--accent); }
+.zoom-pop-seg { display: flex; gap: 4px; min-width: 0; }
+#zoom-control-popover .zoom-pop-seg .zoom-seg-btn { flex: 1 1 0; min-width: 0; padding: 0 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zoom-pop-head { min-width: 0; }
+.zoom-pop-head > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .zoom-pop-section {
   display: flex;
   flex-direction: column;

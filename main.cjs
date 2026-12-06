@@ -51,7 +51,11 @@ const resourceSnapshot = require('./resources.cjs');
 const sessions = new Map();
 // PTY 출력 펌프(main/pty-pump.cjs): 묶어 보내기와 흐름 제어. HERMIT_PTY_PUMP=0이면 예전처럼 조각마다 보낸다(비교용).
 const ptyPump = process.env.HERMIT_PTY_PUMP === '0' ? null
-  : require('./main/pty-pump.cjs').createPtyPump({ send: (id, data) => window?.webContents.send('terminal-data', id, data) });
+  : require('./main/pty-pump.cjs').createPtyPump({
+    // 키 에코처럼 조용하다 온 작은 출력은 기다리지 않고 바로 보낸다(HERMIT_PTY_LEADING=0이면 예전처럼 모두 묶는다).
+    leadingBytes: process.env.HERMIT_PTY_LEADING === '0' ? 0 : 1024,
+    send: (id, data) => window?.webContents.send('terminal-data', id, data)
+  });
 const agentSessionPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 let sleepMode = 'off';
 let sleepBlocker;
@@ -704,6 +708,11 @@ app.whenReady().then(() => {
     });
   }
   handle('input', (id, value) => sessions.get(id)?.write(value));
+  // 키 입력은 응답을 기다리지 않는 단방향 전송(타건마다 invoke 왕복을 나르지 않는다). 순서는 한 채널 안에서 지켜진다.
+  ipcMain.on('terminal-input', (event, id, value) => {
+    if (!trusted(event) || typeof id !== 'string' || typeof value !== 'string') return;
+    try { sessions.get(id)?.write(value); } catch {}
+  });
   // 렌더러가 xterm에 다 쓴 양(흐름 제어). 응답이 필요 없으므로 send로 받는다.
   ipcMain.on('pty-ack', (event, id, count) => { if (trusted(event)) ptyPump?.ack(id, count); });
   // 터미널 마커(에이전트 시작·복귀·실행 실패)와 Codex 입력 추정. 열린 터미널의 것만 받는다.

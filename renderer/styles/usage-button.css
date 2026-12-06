@@ -1,6 +1,10 @@
 /* 하단 상태바의 사용량 단추 하나(설계 §6). 에이전트 칸 = 표시 · 이름 · 5h [막대] N% · 주 [막대] N%.
    좁으면 bar의 data-squeeze가 단계별로 줄인다: week(주간 숨김) → others(지금 에이전트만) → tight(막대·시스템 라벨도). */
 #agent-usage .usage-all { gap: 12px; }
+/* 클릭 대상은 언제나 단추 자체: 자식(아이콘·막대·%)이 갱신되어도 click이 사라지지 않는다. 상태바 높이 전체를 누를 수 있다. */
+#usage-button * { pointer-events: none; }
+#agent-usage #usage-button { align-self: stretch; height: auto; min-height: 20px; margin: 1px 0; padding: 0 10px; }
+#agent-usage #usage-button:active { background: color-mix(in srgb, var(--accent) 80%, var(--foreground) 8%); }
 #agent-usage .usage-all[hidden] { display: none; }
 .usage-agent { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted-foreground); }
 .usage-agent .agent-mark .workbench-icon { width: 13px; height: 13px; }

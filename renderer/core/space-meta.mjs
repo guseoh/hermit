@@ -53,7 +53,7 @@ export function normalizeSpaceMeta(raw) {
 export function normalizeSidebarMode(raw) {
   const value = raw && typeof raw === 'object' ? raw : {};
   return {
-    view: value.view === 'spaces' ? 'spaces' : 'priority',
+    view: value.view === 'priority' ? 'priority' : 'spaces',
     rail: ['expanded', 'compact', 'hidden'].includes(value.rail) ? value.rail : 'expanded'
   };
 }

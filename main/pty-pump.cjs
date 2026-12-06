@@ -6,21 +6,27 @@
 //    잊은 양은 따로 적어 둔다(forgiven). ack는 보낸 순서대로 오므로, 그 뒤에 늦게 온 ack는 잊은 양부터 갚는다.
 //    그러지 않으면 늦은 ack가 새로 보낸 양을 깎아 미처리량이 실제보다 작아지고, 흐름 제어가 한동안 멈추지 않는다.
 // 시간·전송은 주입받아 node --test로 검사한다.
+//  - 앞선 보내기(leadingBytes>0일 때): 한동안(quietMs) 조용하다 온 작은 조각(키 에코·짧은 응답)은 기다리지 않고 바로 보낸다.
+//    Windows 타이머 해상도(약 15.6ms) 때문에 8ms 묶음이 타건마다 8~16ms 에코 지연이 됐다. 뒤따라 쏟아지는 출력은 그대로 묶는다.
 function createPtyPump({
   send, delay = 8, maxBatch = 64 * 1024, high = 512 * 1024, low = 128 * 1024, stallMs = 2000,
+  leadingBytes = 0, quietMs = 16, now = Date.now,
   setTimer = setTimeout, clearTimer = clearTimeout
 }) {
   const states = new Map();
 
   function attach(id, session) {
-    states.set(id, { session, chunks: [], size: 0, timer: null, pending: 0, forgiven: 0, paused: false, watchdog: null, pauses: 0 });
+    states.set(id, { session, chunks: [], size: 0, timer: null, pending: 0, forgiven: 0, paused: false, watchdog: null, pauses: 0, lastSent: -Infinity, immediate: 0 });
   }
 
   function data(id, text) {
     const state = states.get(id);
     if (!state) return;
+    const quiet = leadingBytes > 0 && !state.timer && !state.size && !state.paused &&
+      text.length <= leadingBytes && now() - state.lastSent >= quietMs;
     state.chunks.push(text);
     state.size += text.length;
+    if (quiet) { state.immediate++; flush(id); return; }
     if (state.size >= maxBatch) flush(id);
     else if (!state.timer) state.timer = setTimer(() => flush(id), delay);
   }
@@ -34,6 +40,7 @@ function createPtyPump({
     state.chunks = [];
     state.size = 0;
     state.pending += text.length;
+    state.lastSent = now();
     send(id, text);
     if (!state.paused && state.pending > high) pause(state);
   }

@@ -90,3 +90,20 @@ test('끝날 때 남은 출력을 먼저 보내고 잊는다. reset은 모두 �
   assert.equal(other.session.resumed, 1);
   assert.equal(session.paused, 0);
 });
+
+test('유휴 상태에서 온 작은 출력(leadingBytes)은 기다리지 않고 즉시 보내고, 연속 출력은 묶는다', () => {
+  let clock = 1000;
+  const { pump, sent, fire } = harness({ delay: 8, maxBatch: 100, leadingBytes: 256, quietMs: 16, now: () => clock });
+  pump.data('a', 's');
+  assert.deepEqual(sent, [['a', 's']], '첫 키 에코는 타이머 없이 즉시 전송');
+  clock += 4;
+  pump.data('a', '2');
+  pump.data('a', '3');
+  assert.equal(sent.length, 1, '16ms 안의 연속 출력은 배치 대기');
+  fire(8);
+  assert.deepEqual(sent.at(-1), ['a', '23']);
+  clock += 20;
+  pump.data('a', 'x');
+  assert.deepEqual(sent.at(-1), ['a', 'x'], '다시 16ms 이상 조용하면 즉시 전송');
+});
+

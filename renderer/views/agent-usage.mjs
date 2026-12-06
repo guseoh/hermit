@@ -285,7 +285,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (provider === keep) part.dataset.keep = 'true';
       return part;
     });
-    usageButton.replaceChildren(...parts);
+    // 내용이 같으면 DOM을 갈아끼우지 않는다: 누르는 도중(focusin → rAF 갱신) 자식이 바뀌면 click이 사라졌다.
+    const current = [...usageButton.children];
+    const same = current.length === parts.length && parts.every((part, index) => current[index].isEqualNode(part));
+    if (!same) usageButton.replaceChildren(...parts);
     usageButton.hidden = !parts.length;
     usageButton.setAttribute('aria-expanded', String(!!popover?.matches(':popover-open')));
     const lines = parts.map(part => part.dataset.summary + (part.dataset.active ? ' · 지금 터미널' : ''));
@@ -584,7 +587,29 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   // 단추를 누르면 세 에이전트를 한 화면(전체)으로 연다. 에이전트별 상세는 그 안의 탭에서.
-  if (usageButton) usageButton.onclick = () => openPopover(usageButton, 'all');
+  // 누르기 시작(pointerdown) 시점의 열림 상태로 토글을 확정한다. 바깥 클릭 닫힘(light dismiss)이 click보다 먼저 와도,
+  // 오래 눌러도(300ms 넘게) 열려 있던 것은 닫고 닫혀 있던 것은 연다.
+  let pressWasOpen = false;
+  let pressAt = 0;
+  if (usageButton) {
+    usageButton.addEventListener('pointerdown', event => {
+      if (event.button !== 0) return;
+      pressWasOpen = !!popover?.matches(':popover-open');
+      pressAt = Date.now();
+    }, true);
+    usageButton.onclick = () => {
+      const wasOpen = pressAt && Date.now() - pressAt < 5000 ? pressWasOpen : !!popover?.matches(':popover-open');
+      pressAt = 0;
+      if (wasOpen) {
+        if (popover?.matches(':popover-open')) popover.hidePopover();
+        closedAnchor = null;
+        renderStatusBar();
+        return;
+      }
+      closedAnchor = null;
+      openPopover(usageButton, 'all');
+    };
+  }
 
   api.onAgentLimitsUpdated?.(next => {
     if (next) data = { ...data, ...next };

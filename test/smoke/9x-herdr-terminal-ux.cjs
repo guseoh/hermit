@@ -10,7 +10,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
   const beforeCount = await evaluate('panes.size');
   await evaluate('newShellTab().then(() => true)');
   await waitFor(() => evaluate('panes.size > ' + beforeCount), 'new shell pane opened');
-  await waitFor(() => evaluate('byId("terminal-count").textContent === "터미널 " + terminalItems().length'), 'sidebar count synced immediately');
+  await waitFor(() => evaluate('new RegExp("^(?:Spaces · |터미널 )" + terminalItems().length + "$").test(byId("terminal-count").textContent)'), 'sidebar count synced immediately');
 
   // 2) 탭 순서 키보드 이동(reorderWorkTab) 및 단일 탭에서도 + 버튼 표시 확인
   await evaluate('newShellTab().then(() => true)');
@@ -63,9 +63,27 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
   assert.equal(await evaluate('byId("command-palette").matches(":popover-open") && !!byId("palette-preview").textContent.trim()'), true);
   await evaluate('byId("command-palette").hidePopover(); true');
 
-  // 7) 왼쪽 패널 SVG 상태·도구 아이콘 + 상태바 Aa 퀵 줌 + 패인 개별 줌 + Broadcast 토글 + 설정 검색
+  // 7) 왼쪽 패널 Spaces 트리 + SVG 상태·도구 아이콘 + 상태바 Aa 퀵 줌(열림/닫힘·잘림 없음) + 전역 Esc 결과 선택 해제 + Broadcast + 설정 검색
+  assert.ok(await evaluate('!!document.querySelector("#terminal-rows .space-group-head") && !!document.querySelector("#terminal-rows .terminal-row[data-in-space=true]")'), 'Spaces 프로젝트 → 하위 터미널 트리 렌더링');
+  await evaluate('document.querySelector("#terminal-rows .space-group-btn").click(); true');
+  assert.equal(await evaluate('document.querySelector("#terminal-rows .space-group-head")?.dataset.folded'), 'true', 'Space 클릭으로 접힘');
+  await evaluate('document.querySelector("#terminal-rows .space-group-btn").click(); true');
+  assert.equal(await evaluate('document.querySelector("#terminal-rows .space-group-head")?.dataset.folded'), 'false', 'Space 재클릭으로 펼침');
+
   assert.ok(await evaluate('!!document.querySelector("#terminal-rows .terminal-tool-icon svg") && !!document.querySelector("#terminal-rows .terminal-glyph svg.status-svg")'), '왼쪽 패널 도구+상태 SVG 아이콘 렌더링');
   assert.ok(await evaluate('byId("zoom-control-button")?.textContent.startsWith("Aa ")'), '상태바 Aa 퀵 줌 칩 표시');
+  assert.equal(await evaluate('getComputedStyle(byId("zoom-control-popover")).display'), 'none', 'Aa 팝오버 닫힘 시 display:none');
+  await evaluate('byId("zoom-control-button").click(); true');
+  assert.ok(await evaluate('byId("zoom-control-popover").matches(":popover-open") && byId("zoom-control-popover").getBoundingClientRect().right <= innerWidth + 1'), 'Aa 팝오버 열림 및 우측 잘림 없음');
+  await evaluate('byId("zoom-control-popover").querySelector(".zoom-pop-close").click(); true');
+  assert.equal(await evaluate('byId("zoom-control-popover").matches(":popover-open") || getComputedStyle(byId("zoom-control-popover")).display !== "none"'), false, 'Aa 팝오버 X 버튼으로 닫힘');
+
+  // 결과 선택 후 포커스가 복사 버튼에 있어도 전역 Esc로 선택 해제
+  await evaluate('openReview("results"); renderResults(); const row = document.querySelector("#commands .result-row"); if (row) { row.querySelector("input[type=checkbox]").click(); byId("copy").focus(); } true');
+  assert.ok(await evaluate('filteredResults().some(r => r.selected)'), '결과 선택됨');
+  await evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); true');
+  assert.equal(await evaluate('filteredResults().some(r => r.selected)'), false, '복사 버튼 포커스 상태에서 Esc로 전체 선택 해제');
+
   await evaluate('hermitTerminalConfig.zoomPane(currentPane(), -1); true');
   assert.equal(await evaluate('byId("zoom-control-button")?.dataset.overridden'), 'true', '패인 개별 글자 크기 표시');
   await evaluate('hermitTerminalConfig.zoomPane(currentPane(), 0); true');

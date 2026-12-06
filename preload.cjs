@@ -115,7 +115,8 @@ contextBridge.exposeInMainWorld('workbench', {
   home: () => ipcRenderer.invoke('home'),
   folder: () => ipcRenderer.invoke('folder'),
   spawn: (...args) => ipcRenderer.invoke('spawn', ...args),
-  input: (id, value) => ipcRenderer.invoke('input', id, value),
+  // 키 입력·붙여넣기: 단방향 send(같은 채널이라 순서가 지켜진다). 기존 호출부 호환을 위해 Promise를 돌려준다.
+  input: (id, value) => { ipcRenderer.send('terminal-input', id, value); return Promise.resolve(); },
   ptyAck: (id, count) => ipcRenderer.send('pty-ack', id, count),
   resize: (...args) => ipcRenderer.invoke('resize', ...args),
   close: id => ipcRenderer.invoke('close-terminal', id),

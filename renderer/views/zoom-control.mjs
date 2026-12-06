@@ -60,7 +60,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       };
 
       pop.replaceChildren();
-      pop.append(mk('strong', '', '터미널 글자 & 화면 배율'));
+      const titleRow = mk('div', 'zoom-pop-title');
+      const closeBtn = mk('button', 'zoom-pop-close', '×');
+      closeBtn.type = 'button';
+      closeBtn.title = '닫기 (Esc)';
+      closeBtn.setAttribute('aria-label', '글자 크기 창 닫기');
+      closeBtn.onclick = () => pop.hidePopover();
+      titleRow.append(mk('strong', '', '터미널 글자 & 화면 배율'), closeBtn);
+      pop.append(titleRow);
 
       // 1) 전역 터미널 글자 크기: [-] 슬라이더 [+] [기본]
       const gRow = mk('div', 'zoom-pop-section');

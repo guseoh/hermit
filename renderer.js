@@ -722,6 +722,31 @@ byId('clear-selected-results')?.addEventListener('click', () => {
   updateExportButtons();
 });
 
+// 결과 선택 해제 Esc(어디에 포커스가 있든): 복사 버튼을 누른 뒤에는 포커스가 #commands 밖에 있어 위 목록 Esc가 돌지 않았다.
+// 터미널 안 Esc(PSReadLine 줄 지우기·에이전트 중단)와 열린 대화상자·팝오버·입력칸의 Esc는 가로채지 않는다.
+function clearSelectedResults() {
+  let cleared = 0;
+  for (const row of commandsList.querySelectorAll('.result-row')) {
+    if (row.resultRecord?.selected) { setRowSelected(row, false); cleared++; }
+  }
+  for (const record of filteredResults()) {
+    if (record.selected) { record.selected = false; refreshRecordChip(record); cleared++; }
+  }
+  if (cleared) updateExportButtons();
+  return cleared;
+}
+window.clearSelectedResults = clearSelectedResults;
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+  const active = document.activeElement;
+  if (active?.closest?.('.terminal-pane, .xterm')) return;
+  if (active?.matches?.('input:not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable="true"]')) return;
+  if (document.querySelector('dialog[open], :popover-open')) return;
+  if (!filteredResults().some(record => record.selected)) return;
+  event.preventDefault();
+  clearSelectedResults();
+});
+
 function renderResults() {
   const list = byId('commands');
   const stickToBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
@@ -1395,6 +1420,32 @@ function closePane(pane, options) {
   return closeTab(pane.tab, options);
 }
 
+// 출력 감지기(포트 배너·패턴 워처·한도 감지·agy 소진)는 xterm 쓰기 핫패스에서 떼어 짧게 모아 한 번에 돈다.
+// 키 에코 한 글자마다 정규식 검사를 동기로 돌리지 않는다. 모은 글이 넘치면 최근 128KB만 본다.
+const outputFeedQueue = new Map();
+let outputFeedTimer = 0;
+function flushOutputFeeds() {
+  outputFeedTimer = 0;
+  const entries = [...outputFeedQueue];
+  outputFeedQueue.clear();
+  for (const [pane, text] of entries) {
+    if (!panes.has(pane.id)) continue;
+    try {
+      window.hermitPortBanner?.feed(pane, text);
+      window.hermitOutputWatcher?.feed(pane, text);
+      window.hermitQuotaWatch?.feed(pane, text);
+      if ((window.hermitTerminalConfig?.runningAgent(pane) ?? pane.launcher) === 'agy') window.hermitAgentUsage?.feedAgyOutput(pane, text);
+    } catch (error) { console.error(error); }
+  }
+}
+function queueOutputFeed(pane, data) {
+  const previous = outputFeedQueue.get(pane);
+  let next = previous ? previous + data : data;
+  if (next.length > 131072) next = next.slice(-131072);
+  outputFeedQueue.set(pane, next);
+  if (!outputFeedTimer) outputFeedTimer = setTimeout(flushOutputFeeds, 40);
+}
+
 api.onData((id, data) => {
   const pane = panes.get(id);
   // xterm이 다 쓴 뒤 main에 알린다(PTY 흐름 제어, main/pty-pump.cjs). 닫힌 터미널 몫은 바로 갚는다.
@@ -1402,10 +1453,7 @@ api.onData((id, data) => {
   pane.terminal.write(data, () => api.ptyAck?.(id, data.length));
   pane.lastOutputAt = Date.now();
   pane.outputCount = (pane.outputCount ?? 0) + 1;   // 붙여 넣은 뒤 출력이 왔는지(pty-bridge 자동 제출 확인)
-  window.hermitPortBanner?.feed(pane, data);
-  window.hermitOutputWatcher?.feed(pane, data);
-  window.hermitQuotaWatch?.feed(pane, data);
-  if ((window.hermitTerminalConfig?.runningAgent(pane) ?? pane.launcher) === 'agy') window.hermitAgentUsage?.feedAgyOutput(pane, data);
+  queueOutputFeed(pane, data);
 });
 api.onExit((id, code) => {
   const pane = panes.get(id);
@@ -1652,7 +1700,8 @@ byId('select-all').onclick = () => {
 byId('copy').onclick = async () => {
   try {
     await api.copy(selectedText());
-    byId('results-feedback').textContent = '클립보드에 복사했습니다.';
+    byId('results-feedback').textContent = '클립보드에 복사했습니다. Esc로 선택을 해제합니다.';
+    toast('선택한 결과를 복사했습니다 (Esc로 선택 해제)', { kind: 'info', timeout: 2200 });
   } catch (error) { report(error); }
 };
 byId('save').onclick = async () => {
