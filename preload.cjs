@@ -161,6 +161,8 @@ contextBridge.exposeInMainWorld('workbench', {
   // ── Stage C 트랙 2(worktree) ──
   worktreeSetupPreview: cwd => ipcRenderer.invoke('worktree-setup-preview', cwd),
   worktreeSetupApply: (cwd, directory, options) => ipcRenderer.invoke('worktree-setup-apply', cwd, directory, options),
+  worktreeHooksRead: cwd => ipcRenderer.invoke('worktree-hooks-read', cwd),
+  worktreeHooksPreRemove: (cwd, directory) => ipcRenderer.invoke('worktree-hooks-preremove', cwd, directory),
   // ── Stage C 트랙 2 끝 ──
   compareMergeFiles: (targetCwd, selections) => ipcRenderer.invoke('compare-merge-files', targetCwd, selections),
   folderKey: folder => ipcRenderer.invoke('folder-key', folder),

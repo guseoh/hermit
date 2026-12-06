@@ -569,6 +569,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       try {
         pane.terminal.loadAddon(new addons.webLinks((event, uri) => {
           if (config.linkModifier && !event.ctrlKey) { toast('Ctrl을 누른 채 클릭하면 링크를 엽니다.', { kind: 'info', timeout: 1600 }); return; }
+          // M4: localhost / 127.0.0.1 링크는 Shift 없이 Ctrl+클릭 시 오른쪽 분할 내장 미리보기로 바로 연다.
+          if (!event.shiftKey && /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/i.test(uri) && window.hermitPortBanner?.openPreviewSplit) {
+            window.hermitPortBanner.openPreviewSplit(pane, uri, 'right');
+            return;
+          }
           api.openLink(uri).catch(report);
         }));
       } catch {}

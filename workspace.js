@@ -1182,6 +1182,10 @@ api.onExternalAction?.(action => {
       if (pane.tab.workArea) activateWorkAreaTab(pane.tab);
       selectPane(pane, true);
     }
+  } else if (action.op === 'focus-direction') {
+    window.hermitPrefix?.focusDirection?.(action.direction);
+  } else if (action.op === 'browser') {
+    window.hermitPortBanner?.openPreviewSplit?.(currentPane(), action.url, action.split || 'right');
   } else if (action.op === 'rename') {
     const pane = panes.get(action.pane);
     if (pane && action.name) {

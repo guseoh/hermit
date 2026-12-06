@@ -34,7 +34,8 @@ param(
     [switch]$NoSubmit,
     [switch]$WaitReady,
     [switch]$External,
-    [switch]$AllowSelf
+    [switch]$AllowSelf,
+    [string]$Direction = ''
 )
 
 function Get-HermitConnection {
@@ -232,10 +233,26 @@ switch ($Command) {
         if (-not $result.ok) { Write-Host $result.error -ForegroundColor Yellow; exit 1 }
     }
     'focus' {
-        if (-not $Target) { Write-Host '사용: hermit focus <터미널 ID>' -ForegroundColor Yellow; exit 2 }
-        $result = Invoke-HermitPipe @{ op = 'focus'; pane = $Target }
+        if ($Direction) {
+            $result = Invoke-HermitPipe @{ op = 'focus-direction'; direction = $Direction }
+            if (-not $result) { Write-HermitOffline; exit 1 }
+            if (-not $result.ok) { Write-HermitPipeError ([string]$result.error); exit 1 }
+            return
+        }
+        if (-not $Target) { Write-Host '사용: hermit focus <터미널 ID|이름> 또는 hermit focus -Direction <left|right|up|down>' -ForegroundColor Yellow; exit 2 }
+        $result = Invoke-HermitPipe @{ op = 'focus'; target = $Target }
         if (-not $result) { Write-HermitOffline; exit 1 }
-        if (-not $result.ok) { Write-Host $result.error -ForegroundColor Yellow; exit 1 }
+        if (-not $result.ok) { Write-HermitPipeError ([string]$result.error); exit 1 }
+    }
+    'browser' {
+        $sub = if ($Target) { $Target.ToLowerInvariant() } else { '' }
+        $url = if ($sub -eq 'open' -and $Rest.Count -ge 1) { [string]$Rest[0] } elseif ($Target -match '^https?://') { $Target } else { '' }
+        if (-not $url) { Write-Host '사용: hermit browser open <http(s)://...> [-Split right|down|tab]' -ForegroundColor Yellow; exit 2 }
+        $splitDir = if ($PSBoundParameters.ContainsKey('Split')) { $Split } else { 'right' }
+        $result = Invoke-HermitPipe @{ op = 'browser'; url = $url; split = $splitDir }
+        if (-not $result) { Write-HermitOffline; exit 1 }
+        if (-not $result.ok) { Write-HermitPipeError ([string]$result.error); exit 1 }
+        if ($Json) { $result | ConvertTo-Json -Depth 4 }
     }
     'agent' {
         $sub = if ($Target) { $Target.ToLowerInvariant() } else { '' }

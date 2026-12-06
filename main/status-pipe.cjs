@@ -238,6 +238,8 @@ function createStatusServer({ folder, runs, snapshot, control, isAlive = alive, 
       }
       case 'spawn':
       case 'focus':
+      case 'focus-direction':
+      case 'browser':
       case 'layout': {
         if (!control.enabled()) return { ok: false, error: 'control-disabled' };
         if (message.op === 'layout') {
@@ -245,6 +247,19 @@ function createStatusServer({ folder, runs, snapshot, control, isAlive = alive, 
           if (!['mux', 'board', 'mission', 'review'].includes(mode)) return { ok: false, error: 'invalid' };
           control.layout?.(mode);
           return { ok: true, mode };
+        }
+        if (message.op === 'focus-direction') {
+          const direction = String(message.direction ?? '').toLowerCase();
+          if (!['left', 'right', 'up', 'down'].includes(direction)) return { ok: false, error: 'invalid' };
+          control.focusDirection?.(direction);
+          return { ok: true, direction };
+        }
+        if (message.op === 'browser') {
+          const url = String(message.url ?? '').trim();
+          if (!/^https?:\/\/\S+$/i.test(url) || url.length > 2000) return { ok: false, error: 'invalid' };
+          const split = ['right', 'down', 'tab'].includes(message.split) ? message.split : 'right';
+          control.browser?.({ url, split });
+          return { ok: true, url, split };
         }
         if (message.op === 'focus') {
           const { id, error } = resolvePaneId(message);

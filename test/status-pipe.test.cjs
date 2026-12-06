@@ -209,6 +209,8 @@ test('M1: 이름/별칭 대상 해석, bracketed paste prompt, send-keys, 이벤
       agentsAllowed: () => true,
       input: (id, text) => inputs.push([id, text]),
       rename: (id, name) => renames.push([id, name]),
+      focusDirection: dir => inputs.push(['focus-dir', dir]),
+      browser: spec => inputs.push(['browser', spec.url, spec.split]),
       tail: () => '\x1b[31mERROR\x1b[0m\nline2',
       close: () => {}
     }
@@ -254,6 +256,15 @@ test('M1: 이름/별칭 대상 해석, bracketed paste prompt, send-keys, 이벤
     const tl = await ask(server, { token: server.token, op: 'tail', target: 'api:claude', clean: true });
     assert.equal(tl.ok, true);
     assert.equal(tl.text, 'ERROR\nline2');
+
+    // 5) M4: focus-direction & browser open
+    const fd = await ask(server, { token: server.token, op: 'focus-direction', direction: 'right' });
+    assert.equal(fd.ok, true);
+    const br = await ask(server, { token: server.token, op: 'browser', url: 'http://localhost:5173', split: 'right' });
+    assert.equal(br.ok, true);
+    const badBr = await ask(server, { token: server.token, op: 'browser', url: 'file:///C:/secret', split: 'right' });
+    assert.equal(badBr.ok, false);
+    assert.deepEqual(inputs.slice(-2), [['focus-dir', 'right'], ['browser', 'http://localhost:5173', 'right']]);
   } finally {
     server.close();
     fs.rmSync(folder, { recursive: true, force: true });
