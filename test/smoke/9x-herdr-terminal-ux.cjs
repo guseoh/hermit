@@ -12,7 +12,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
   await waitFor(() => evaluate('panes.size > ' + beforeCount), 'new shell pane opened');
   await waitFor(() => evaluate('new RegExp("^(?:Spaces · |터미널 )" + terminalItems().length + "$").test(byId("terminal-count").textContent)'), 'sidebar count synced immediately');
 
-  // 2) 탭 순서 키보드 이동(reorderWorkTab) 및 단일 탭에서도 + 버튼 표시 확인
+  // 2) 탭 순서 키보드 이동(reorderWorkTab) 및 단일 탭에서도 + 버튼 표시 확인 + 실제 포인터 드래그 분할/병합
   await evaluate('newShellTab().then(() => true)');
   await waitFor(() => evaluate('orderedAreaTabs(workAreaFor()).length >= 2'), 'at least two tabs in active pane');
   const beforeOrder = await evaluate('orderedAreaTabs(workAreaFor()).map(t => t.id ?? t.name)');
@@ -21,6 +21,43 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
   assert.notDeepEqual(afterOrder, beforeOrder, 'reorderWorkTab moves active tab left');
   await evaluate('reorderWorkTab(1); true');
   assert.ok(await evaluate('workAreaFor().panel.querySelector(".pane-add-group").getBoundingClientRect().width > 0'), '+ button stays visible');
+
+  // 실제 포인터 드래그로 탭을 오른쪽 가장자리로 끌어 분할하고, 다시 중앙에 끌어 병합 복구
+  const leavesBeforeDrag = await evaluate('leaves().length');
+  const splitOverlayShown = await evaluate(`(() => {
+    const area = workAreaFor();
+    const tabEl = area.strip.querySelector('.work-tab');
+    const panelRect = area.panel.getBoundingClientRect();
+    const tabRect = tabEl.getBoundingClientRect();
+    const sx = Math.round(tabRect.left + tabRect.width / 2), sy = Math.round(tabRect.top + tabRect.height / 2);
+    const tx = Math.round(panelRect.right - 24), ty = Math.round(panelRect.top + panelRect.height / 2);
+    tabEl.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, buttons: 1, isPrimary: true, pointerId: 11, clientX: sx, clientY: sy }));
+    window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, cancelable: true, button: 0, buttons: 1, isPrimary: true, pointerId: 11, clientX: tx, clientY: ty }));
+    const overlay = document.querySelector('.pane-drop-overlay');
+    const shown = overlay && !overlay.hidden && overlay.textContent.includes('오른쪽');
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, button: 0, buttons: 0, isPrimary: true, pointerId: 11, clientX: tx, clientY: ty }));
+    return Boolean(shown);
+  })()`);
+  assert.equal(splitOverlayShown, true, '탭 드래그 시 전용 분할 오버레이 표시');
+  await waitFor(() => evaluate('leaves().length === ' + (leavesBeforeDrag + 1)), 'tab dragged to split right');
+  // 분할된 새 패널(workAreaFor().panel, 탭 1개)의 탭을 다른 패널 중앙으로 끌어 병합 복구
+  const mergeOverlayShown = await evaluate(`(() => {
+    const src = workAreaFor().panel;
+    const dst = leaves().find(l => l !== src);
+    const tabEl = src.querySelector('.work-tab');
+    const tabRect = tabEl.getBoundingClientRect();
+    const dstRect = dst.getBoundingClientRect();
+    const sx = Math.round(tabRect.left + tabRect.width / 2), sy = Math.round(tabRect.top + tabRect.height / 2);
+    const tx = Math.round(dstRect.left + dstRect.width / 2), ty = Math.round(dstRect.top + dstRect.height / 2 + 20);
+    tabEl.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, buttons: 1, isPrimary: true, pointerId: 12, clientX: sx, clientY: sy }));
+    window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, cancelable: true, button: 0, buttons: 1, isPrimary: true, pointerId: 12, clientX: tx, clientY: ty }));
+    const overlay = document.querySelector('.pane-drop-overlay');
+    const shown = overlay && !overlay.hidden && overlay.dataset.kind === 'merge';
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, button: 0, buttons: 0, isPrimary: true, pointerId: 12, clientX: tx, clientY: ty }));
+    return Boolean(shown);
+  })()`);
+  assert.equal(mergeOverlayShown, true, '다른 패널 중앙 드래그 시 병합 오버레이 표시');
+  await waitFor(() => evaluate('leaves().length === ' + leavesBeforeDrag), 'tab dragged to center merges back');
 
   // 3) 우측 36px 상시 도크 레일 + 1클릭 접기/펼치기 + Warp 원클릭 결과 복사 카드
   const railWidth = await evaluate('Math.round(byId("right-dock-rail").getBoundingClientRect().width)');
@@ -32,9 +69,16 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
   assert.equal(await evaluate('byId("results-panel").dataset.collapsed'), 'false');
   assert.equal(await evaluate('byId("results-panel").dataset.review'), 'results');
 
+  await evaluate(`(() => {
+    const shell = [...panes.values()].filter(p => p.running && p.launcher === 'shell' && p.tab?.workArea).at(-1);
+    if (shell) { activateWorkAreaTab(shell.tab); selectPane(shell, true); }
+    return true;
+  })()`);
+  await waitFor(() => evaluate('Boolean(currentPane()?.running && currentPane()?.atPrompt)'), 'shell pane ready at prompt');
+  await new Promise(r => setTimeout(r, 250));
   const marker = 'warp-copy-' + Date.now();
-  await evaluate(`(() => { const p = currentPane(); api.input(p.id, "Write-Output ${marker}\\r"); return true; })()`);
-  await waitFor(() => evaluate(`currentPane()?.records?.some(r => (r.output ?? "").includes("${marker}"))`), 'warp copy command recorded', 20000);
+  await evaluate(`(() => { const p = currentPane(); api.input(p.id, 'Write-Output ("' + ${JSON.stringify(marker)} + ':" + $env:HERMIT_ENV)\\r'); return true; })()`);
+  await waitFor(() => evaluate(`currentPane()?.records?.some(r => (r.output ?? "").includes("${marker}:1"))`), 'warp copy command & HERMIT_ENV=1 recorded', 25000);
   await evaluate('renderResults(); true');
   const quickBtn = '[...document.querySelectorAll("#commands .result-row")].at(-1)?.querySelector("[data-quick-copy=output]")';
   assert.equal(await evaluate('!!(' + quickBtn + ') && !(' + quickBtn + ').disabled'), true, '원클릭 출력 복사 버튼 활성화');
@@ -97,6 +141,39 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
   await evaluate('byId("settings-hub-search").value = "글자 크기"; byId("settings-hub-search").dispatchEvent(new Event("input")); true');
   assert.ok(await evaluate('!document.querySelector("[data-settings-pane=terminal]").hidden'), '설정 복합어 검색(글자 크기)이 터미널 탭 항목을 노출');
   await evaluate('byId("app-settings").close(); true');
+
+  // 7b) M2: 스마트 컴포저 열기·/프리셋 자동완성·대기열 적재 + 글로벌 승인 바 표시
+  await evaluate('hermitComposerDock.setOpen(true); true');
+  assert.equal(await evaluate('hermitComposerDock.isOpen() && !byId("composer-dock").hidden'), true, '스마트 컴포저 열림');
+  await evaluate('byId("composer-input").value = "/rev"; byId("composer-input").selectionStart = byId("composer-input").selectionEnd = 4; byId("composer-input").dispatchEvent(new Event("input")); true');
+  await waitFor(() => evaluate('!document.querySelector(".composer-suggest").hidden && document.querySelectorAll(".composer-suggest-item").length >= 1'), 'composer slash preset popup');
+  await evaluate('hermitComposerDock.queue.enqueue(currentPane().id, { text: "queued-step-1" }); hermitComposerDock.sync(); true');
+  assert.ok(await evaluate('!document.querySelector(".composer-queue-bar").hidden && document.querySelector(".composer-queue-bar").textContent.includes("대기열 1")'), '컴포저 프롬프트 대기열 표시');
+  await evaluate('hermitComposerDock.queue.clear(currentPane().id); hermitComposerDock.setOpen(false); true');
+
+  // Detection Manifest 기반 글로벌 승인 바 표시 및 해제 확인
+  await evaluate('currentPane().detectedState = "waiting"; currentPane().detectedSummary = "Allow running npm test? (y/n)"; hermitApprovalDock.sync(); true');
+  assert.ok(await evaluate('!byId("approval-dock").hidden && byId("approval-dock").textContent.includes("Allow running npm test?")'), '글로벌 원클릭 승인 바 표시');
+  await evaluate('currentPane().detectedState = undefined; currentPane().detectedSummary = ""; hermitApprovalDock.sync(); true');
+  assert.equal(await evaluate('byId("approval-dock").hidden'), true, 'waiting 해제 시 승인 바 자동 숨김');
+
+  // 7c) M3: Orca 스타일 네이티브 채팅 UI 탭 생성 + 마크다운·도구 호출 렌더링 + [터미널로 전환] 버튼 확인
+  await evaluate(`(() => {
+    const ctl = openAgentChatTab({ provider: 'claude', cwd: currentPane()?.cwd });
+    window.__m3Chat = ctl;
+    const turn = { id: 't-smoke', userText: '코드 설명해 줘', attachments: [], checkpoint: null, assistantText: '', tools: [], status: 'streaming', startedAt: Date.now(), durationMs: 0 };
+    ctl.turns.push(turn);
+    ctl.renderTurnDom(turn);
+    ctl.onEvent({ type: 'session', sessionId: '11111111-2222-3333-4444-555555555555' });
+    turn.tools.push({ id: 'tu1', name: 'Read', input: 'renderer.js', output: 'ok', done: true, isError: false });
+    turn.assistantText = '### 요약\\n\\n\`\`\`js\\nconsole.log("hermit");\\n\`\`\`';
+    turn.status = 'done';
+    turn.durationMs = 800;
+    ctl.renderTurnDom(turn);
+    return true;
+  })()`);
+  assert.ok(await evaluate('!!document.querySelector(".agent-chat-tab .chat-code-block") && document.querySelector(".agent-chat-tab .chat-tools-details summary")?.textContent.includes("Read") && document.querySelector(".agent-chat-tab .chat-session-pill")?.textContent.includes("11111111")'), '네이티브 채팅 UI 마크다운 코드블록·도구 타임라인·세션 배지 렌더링');
+  await evaluate('if (window.__m3Chat?.tab) removeWorkAreaTab(window.__m3Chat.tab); delete window.__m3Chat; true');
 
   // 8) 4종 레이아웃 모드 전환 (mux 전환 시에도 사용자가 연 결과 패널을 강제로 접지 않음)
   for (const mode of ['board', 'mission', 'review', 'mux']) {

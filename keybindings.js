@@ -49,6 +49,7 @@ const keybindingActions = [
   { id: 'git.branches', group: '검토', label: 'Git 브랜치 메뉴', keys: 'Ctrl+Shift+B', when: 'always', run: () => window.hermitGitStatusbar?.openBranchMenu() },
   { id: 'git.changes', group: '검토', label: 'Git 변경사항 탭', keys: 'Ctrl+Shift+G', when: '!terminalFocus', run: () => openReview('changes') },
   { id: 'snippet.palette', group: '작업', label: '스니펫 팔레트 (@로 파일 경로)', keys: 'Ctrl+Shift+S', when: 'always', run: () => window.hermitSnippets?.open() },
+  { id: 'composer.toggle', group: '작업', label: '스마트 컴포저 열기·닫기', keys: 'Ctrl+Shift+Space', when: 'always', run: () => window.hermitComposerDock?.toggle?.() },
   { id: 'terminal.previousCommand', group: '터미널', label: '이전 명령으로 스크롤', keys: 'Ctrl+ArrowUp', when: 'shellTerminal', run: () => scrollToCommand(-1) },
   { id: 'terminal.nextCommand', group: '터미널', label: '다음 명령으로 스크롤', keys: 'Ctrl+ArrowDown', when: 'shellTerminal', run: () => scrollToCommand(1) }
 ];

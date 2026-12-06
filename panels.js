@@ -394,13 +394,13 @@ function tabElement(item, area) {
       showTabMenu(item, rect.left, rect.bottom);
     }
   };
-  registerWorkAreaDrag(select, item);
   const close = button('', () => closeWorkAreaItem(item));
   close.className = 'work-tab-close';
   close.tabIndex = -1;
   close.title = close.ariaLabel = tabLabel(item) + ' 닫기';
   setPanelIcon(close, 'close');
   tab.append(select, close);
+  registerWorkAreaDrag(tab, item);
   return tab;
 }
 
@@ -571,7 +571,14 @@ function showTabMenu(item, x, y) {
   const pane = item.activePane;
   const runningAgent = pane ? (window.hermitTerminalConfig?.runningAgent?.(pane) ?? pane.launcher) : null;
   const canHandoff = Boolean(item.task || (runningAgent && hermitAgents.isAgent(runningAgent)));
+  const canSwitchChat = (runningAgent === 'claude' || runningAgent === 'codex') && typeof window.openAgentChatTab === 'function';
   const entries = [
+    ...(canSwitchChat ? [['채팅 UI로 전환 (같은 세션)', () => window.openAgentChatTab({
+      provider: runningAgent,
+      cwd: folder,
+      sessionId: item.task?.sessionId ?? item.task?.threadId ?? null,
+      area
+    })], null] : []),
     ['이름 변경', () => {
       const label = area.strip.querySelector('.work-tab[data-active] .work-tab-label');
       const row = [...area.strip.children].find(node => node.workspaceTab === item);
@@ -944,54 +951,120 @@ function moveWorkAreaTab(tab, target, direction, before) {
   onWorkspaceLayoutChanged?.();
 }
 
-// 탭을 끌어 같은 탭바 안에서 순서를 바꾸거나, 다른 탭바(빈 공간 포함)로 병합하거나, 패널 가장자리에 놓아 분할한다.
-function registerWorkAreaDrag(element, tab) {
+// 전용 드롭 프리뷰 오버레이 & 플로팅 고스트 칩(포커스 ::after 테두리와 충돌하지 않도록 별도 fixed 레이어 사용).
+const paneDropOverlay = document.createElement('div');
+paneDropOverlay.className = 'pane-drop-overlay';
+paneDropOverlay.hidden = true;
+const paneDropLabel = document.createElement('span');
+paneDropLabel.className = 'pane-drop-label';
+paneDropOverlay.append(paneDropLabel);
+document.body.append(paneDropOverlay);
+
+const tabDragGhost = document.createElement('div');
+tabDragGhost.className = 'tab-drag-ghost';
+tabDragGhost.hidden = true;
+document.body.append(tabDragGhost);
+
+function panelBodyRect(panel) {
+  const rect = panel.getBoundingClientRect();
+  const bar = panel.querySelector(':scope > .pane-tabbar');
+  const barH = bar ? bar.getBoundingClientRect().height : 0;
+  return { left: rect.left, top: rect.top + barH, width: rect.width, height: Math.max(0, rect.height - barH) };
+}
+
+function showDropOverlay(box) {
+  if (!box) { paneDropOverlay.hidden = true; return; }
+  paneDropOverlay.hidden = false;
+  paneDropOverlay.dataset.kind = box.kind || 'split';
+  paneDropOverlay.style.left = Math.round(box.left) + 'px';
+  paneDropOverlay.style.top = Math.round(box.top) + 'px';
+  paneDropOverlay.style.width = Math.round(box.width) + 'px';
+  paneDropOverlay.style.height = Math.round(box.height) + 'px';
+  paneDropLabel.textContent = box.label || '';
+}
+
+function resolveTabDrop(tab, next, { allowTabBar = true } = {}) {
+  const node = document.elementFromPoint(next.clientX, next.clientY);
+  if (allowTabBar) {
+    const bar = node?.closest?.('.pane-tabbar');
+    const barPanel = bar?.closest?.('#panel-tree .workspace-panel');
+    if (bar && barPanel?.workArea) {
+      const row = node.closest('.work-tab');
+      if (row && row.workspaceTab) {
+        const isLeft = next.clientX < row.getBoundingClientRect().left + row.offsetWidth / 2;
+        const before = isLeft ? row.workspaceTab : row.nextElementSibling?.workspaceTab;
+        return { kind: 'tabbar', target: barPanel, before: before ?? null, row, side: isLeft ? 'before' : 'after' };
+      }
+      return { kind: 'tabbar', target: barPanel, before: null, appendBar: bar };
+    }
+  }
+  const target = node?.closest?.('#panel-tree .workspace-panel');
+  if (!target?.workArea) return null;
+  const samePanel = target === tab.workArea?.panel;
+  const sourceTabCount = tab.workArea?.tabs?.size ?? 2;
+  const bodyRect = panelBodyRect(target);
+  const helper = window.hermitTabDrag;
+  const zone = helper?.computePanelDropZone
+    ? helper.computePanelDropZone(bodyRect, { x: next.clientX, y: next.clientY }, { samePanel, sourceTabCount })
+    : (samePanel && sourceTabCount <= 1 ? { kind: 'blocked', reason: 'single-tab' } : { kind: 'split', direction: dropEdge(target, next) });
+  if (!zone) return null;
+  if (zone.kind === 'blocked') return { kind: 'blocked', reason: zone.reason, target };
+  const overlay = helper?.overlayRectForDrop ? helper.overlayRectForDrop(bodyRect, zone) : null;
+  if (zone.kind === 'merge') return { kind: 'merge', target, before: null, overlay };
+  return { kind: 'split', target, direction: zone.direction, overlay };
+}
+
+// 탭(또는 왼쪽 Spaces 트리 터미널 행)을 끌어 같은 탭바 안에서 순서를 바꾸거나, 다른 패널에 병합하거나, 본문 4방향 가장자리에 놓아 분할한다.
+function registerTabDragSource(element, getTab, { isSidebar = false } = {}) {
   let dragged = false;
-  let guide = null;
   let dropRow = null;
   let dropBar = null;
   const clearVisuals = () => {
-    if (guide) { delete guide.dataset.dropEdge; guide = null; }
+    paneDropOverlay.hidden = true;
     if (dropRow) { delete dropRow.dataset.dropSide; dropRow = null; }
     if (dropBar) { delete dropBar.dataset.dropAppend; dropBar = null; }
   };
   element.addEventListener('pointerdown', event => {
     dragged = false;
     if (event.button !== 0 || !event.isPrimary) return;
-    const sourceRow = element.closest('.work-tab');
-    function findDrop(next) {
-      const node = document.elementFromPoint(next.clientX, next.clientY);
-      const bar = node?.closest('.pane-tabbar');
-      const barPanel = bar?.closest('#panel-tree .workspace-panel');
-      if (bar && barPanel?.workArea) {
-        const row = node.closest('.work-tab');
-        if (row && row.workspaceTab) {
-          const isLeft = next.clientX < row.getBoundingClientRect().left + row.offsetWidth / 2;
-          const before = isLeft ? row.workspaceTab : row.nextElementSibling?.workspaceTab;
-          return { target: barPanel, before: before ?? null, row, side: isLeft ? 'before' : 'after' };
-        }
-        // 탭바의 빈 공간(spacer)·+ 버튼 위에 놓으면 그 패널의 맨 끝에 병합한다.
-        return { target: barPanel, before: null, appendBar: bar };
-      }
-      const target = node?.closest('#panel-tree .workspace-panel');
-      if (!target || (target === tab.workArea?.panel && tab.workArea.tabs.size === 1)) return null;
-      const rect = target.getBoundingClientRect();
-      const direction = dropEdge(target, next);
-      const x = (next.clientX - rect.left) / rect.width;
-      const y = (next.clientY - rect.top) / rect.height;
-      if ({ left: x, right: 1 - x, up: y, down: 1 - y }[direction] > 0.3) return null;
-      return { target, direction };
-    }
-    trackPointer(event, next => {
-      if (!dragged && Math.hypot(next.clientX - event.clientX, next.clientY - event.clientY) < 7) return;
-      dragged = true;
-      document.body.classList.add('dragging-tab');
-      if (sourceRow) sourceRow.dataset.dragging = 'true';
+    if (event.target?.closest?.('.work-tab-close, .terminal-row-close, .terminal-row-more, .terminal-port-chip')) return;
+    const tab = getTab();
+    if (!tab?.workArea) return;
+    const sourceRow = isSidebar ? element.closest('.terminal-row') : element.closest('.work-tab');
+    let cancelled = false;
+    const onEsc = keyEvent => {
+      if (keyEvent.key !== 'Escape') return;
+      cancelled = true;
+      keyEvent.preventDefault();
+      keyEvent.stopPropagation();
+      document.body.classList.remove('dragging-tab');
+      tabDragGhost.hidden = true;
+      if (sourceRow) delete sourceRow.dataset.dragging;
       clearVisuals();
-      const drop = findDrop(next);
-      if (drop?.direction) {
-        guide = drop.target;
-        guide.dataset.dropEdge = drop.direction;
+    };
+    window.addEventListener('keydown', onEsc, true);
+    trackPointer(event, next => {
+      if (cancelled) return;
+      if (!dragged && Math.hypot(next.clientX - event.clientX, next.clientY - event.clientY) < 7) return;
+      if (!dragged) {
+        dragged = true;
+        document.body.classList.add('dragging-tab');
+        if (sourceRow) sourceRow.dataset.dragging = 'true';
+        tabDragGhost.hidden = false;
+      }
+      tabDragGhost.style.left = Math.min(window.innerWidth - 180, next.clientX + 14) + 'px';
+      tabDragGhost.style.top = Math.min(window.innerHeight - 36, next.clientY + 12) + 'px';
+      clearVisuals();
+      const drop = resolveTabDrop(tab, next);
+      if (drop?.kind === 'blocked') {
+        tabDragGhost.textContent = tabLabel(tab) + ' · 탭 2개 이상일 때 분할';
+        tabDragGhost.dataset.blocked = 'true';
+        return;
+      }
+      delete tabDragGhost.dataset.blocked;
+      tabDragGhost.textContent = tabLabel(tab) + (drop?.overlay?.label ? ' · ' + drop.overlay.label : '');
+      if (drop?.overlay) {
+        showDropOverlay(drop.overlay);
       } else if (drop?.row && drop.row !== sourceRow) {
         dropRow = drop.row;
         dropRow.dataset.dropSide = drop.side;
@@ -1000,19 +1073,36 @@ function registerWorkAreaDrag(element, tab) {
         dropBar.dataset.dropAppend = 'true';
       }
     }, next => {
+      window.removeEventListener('keydown', onEsc, true);
       document.body.classList.remove('dragging-tab');
+      tabDragGhost.hidden = true;
+      delete tabDragGhost.dataset.blocked;
       if (sourceRow) delete sourceRow.dataset.dragging;
       clearVisuals();
-      if (!dragged || !next || !tab.workArea) return;
-      const drop = findDrop(next);
-      if (drop) moveWorkAreaTab(tab, drop.target, drop.direction, drop.before ?? (drop.direction ? undefined : null));
+      if (cancelled || !dragged || !next || !tab.workArea) return;
+      const drop = resolveTabDrop(tab, next);
+      if (!drop || drop.kind === 'blocked') return;
+      if (drop.kind === 'split') moveWorkAreaTab(tab, drop.target, drop.direction, undefined);
+      else if (drop.kind === 'merge') moveWorkAreaTab(tab, drop.target, undefined, null);
+      else if (drop.kind === 'tabbar') moveWorkAreaTab(tab, drop.target, undefined, drop.before ?? null);
     });
   });
   element.addEventListener('click', event => {
-    if (dragged && event.detail) event.stopImmediatePropagation();
+    if (dragged && event.detail) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
     dragged = false;
   }, true);
 }
+
+function registerWorkAreaDrag(element, tab) {
+  registerTabDragSource(element, () => tab, { isSidebar: false });
+}
+window.registerSidebarTerminalDrag = (element, tab) => {
+  if (!element || !tab) return;
+  registerTabDragSource(element, () => tab, { isSidebar: true });
+};
 
 workArea(primaryPanel);
 

@@ -1134,10 +1134,39 @@ function buildWorkspacePane() {
   profileRow.append(profileText, profileValue);
   const externalControl = toggle(window.hermitStatusControl?.get() ?? false, value => window.hermitStatusControl?.set(value), '외부 제어 허용');
   const externalAgents = toggle(window.hermitStatusControl?.getAgents?.() ?? false, value => window.hermitStatusControl?.setAgents?.(value), '에이전트 터미널도 허용');
+  const skillSummary = el('span', 'settings-hub-muted', '확인 중…');
+  const installSkillBtn = el('button', 'ghost', 'Skill 설치');
+  installSkillBtn.type = 'button';
+  const removeSkillBtn = el('button', 'ghost', '제거');
+  removeSkillBtn.type = 'button';
+  const renderSkillStatus = list => {
+    if (!Array.isArray(list)) { skillSummary.textContent = '지원되지 않음'; return; }
+    const done = list.filter(item => item.installed).map(item => item.label);
+    skillSummary.textContent = done.length ? '설치됨: ' + done.join(', ') : '미설치';
+    removeSkillBtn.hidden = !done.length;
+  };
+  api.agentSkillStatus?.().then(renderSkillStatus).catch(() => { skillSummary.textContent = '조회 실패'; });
+  installSkillBtn.onclick = async () => {
+    try {
+      const res = await api.agentSkillInstall?.();
+      renderSkillStatus(res?.status);
+      toast('hermit-orchestrator Skill을 Claude·Codex·agy 경로에 설치했습니다.', { kind: 'info', timeout: 2600 });
+    } catch (error) { report(error); }
+  };
+  removeSkillBtn.onclick = async () => {
+    try {
+      const res = await api.agentSkillUninstall?.();
+      renderSkillStatus(res?.status);
+      toast('hermit-orchestrator Skill을 제거했습니다.', { kind: 'info', timeout: 2200 });
+    } catch (error) { report(error); }
+  };
+  const skillControls = el('span', 'settings-hub-inline');
+  skillControls.append(skillSummary, installSkillBtn, removeSkillBtn);
   pane.append(card('외부 PowerShell 연결',
     profileRow,
-    row('외부 제어 허용', 'hermit send·hermit close로 터미널에 입력을 보내거나 닫습니다. 끄면 상태 읽기만 됩니다(기본).', externalControl),
+    row('외부 제어 허용', 'hermit agent·send·close로 터미널에 입력을 보내거나 닫습니다. 끄면 상태 읽기·wait만 됩니다(기본).', externalControl),
     row('에이전트 터미널도 허용', '켜면 에이전트가 도는 터미널에도 입력·닫기를 받습니다. 앱 안의 에이전트도 연결 파일을 읽을 수 있어, 켜 두면 한 에이전트가 다른 에이전트의 승인 화면에 입력할 수 있습니다(기본 꺼짐).', externalAgents),
+    row('Hermit 오케스트레이션 Skill', '에이전트가 HERMIT_ENV=1 가드를 확인하고 hermit agent prompt/wait로 협업하도록 공식 SKILL.md를 설치합니다.', skillControls),
     el('p', 'settings-hub-empty', 'Zellij(0.44 이상, Windows 지원)를 쓰면 hermit zellij가 왼쪽에 상태 목록을 둔 배치를 만듭니다(실험).')));
   // 프리셋 공유(Phase 5, F21): 파이프라인 프리셋·역할, 저장된 배치, 터미널 프로필을 JSON 파일로 내보내고 가져온다.
   const shareBox = el('div', 'settings-hub-inline preset-share');

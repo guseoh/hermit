@@ -379,7 +379,7 @@ function paneItem(pane) {
   const raw = {
     id: pane.id, pane, tab, task, cwd,
     agent: paneAgent(pane),
-    tui: task ? state.tuiState : pane.hookState,
+    tui: (task ? state.tuiState : pane.hookState) ?? pane.detectedState,
     runStatus: run?.status,
     unseen: task ? !!state.unreadDone : !!run?.unseen,
     exited: !!pane.exited, exitCode: pane.exitCode,
@@ -574,6 +574,7 @@ function terminalRow(item) {
   setPanelIcon(more, 'more');
   row.oncontextmenu = event => { event.preventDefault(); showTerminalMenu(item, event.clientX, event.clientY, agent); };
   row.append(main, closeBtn, more);
+  if (item.tab?.workArea) window.registerSidebarTerminalDrag?.(row, item.tab);
   return row;
 }
 
@@ -908,8 +909,10 @@ function tasksSidebar() {
   renderProjects(all);
   renderCompactRail(all);
   pushStatusSnapshot(model.sortTerminals(model.filterTerminals(all, model.listPrefs.get())));
-  // 오른쪽 머리줄도 같은 상태를 보인다.
+  // 오른쪽 머리줄·글로벌 승인 바·컴포저 큐도 같은 상태를 본다.
   window.hermitReviewHeader?.schedule();
+  window.hermitApprovalDock?.sync?.();
+  window.hermitComposerDock?.onStateChange?.();
 }
 
 function buildSpaceTreeNodes(ordered, { filtering = false } = {}) {
@@ -1147,7 +1150,7 @@ function pushStatusSnapshot(items) {
     const terminals = statusSnapshotItems.slice(0, 200).map(item => {
       const found = item.task && orchestrator?.runForTask(item.task.id);
       return {
-        id: item.id, agent: model.agentLabel(item.agent), state: item.state, text: item.text, name: item.name,
+        id: item.id, agent: model.agentLabel(item.agent), agentId: item.agent, state: item.state, text: item.text, name: item.name,
         project: item.project, branch: item.branch, location: item.location, cwd: item.cwd,
         since: Number.isFinite(item.since) ? item.since : null, timeKind: item.timeKind ?? null,
         current: !!item.pane && item.pane === current,
@@ -1165,7 +1168,7 @@ function pushStatusSnapshot(items) {
           attempts: step.attempts ?? 0, error: (step.error ?? '').split(/\r?\n/, 1)[0].slice(0, 200) })),
         events: (orchestrator.timeline?.(run) ?? []).slice(-15).map(row => ({ at: row.at, text: row.text })) }));
     api.statusSnapshot?.({ at: Date.now(), terminals, pipelines });
-  }, 500);
+  }, 150);
 }
 document.addEventListener('hermit-pipeline-change', () => pushStatusSnapshot(statusSnapshotItems));
 // 외부 `hermit close`(제어 허용을 켠 경우만 main이 보낸다): 확인 없이 그 터미널을 닫는다.
@@ -1178,6 +1181,16 @@ api.onExternalAction?.(action => {
     if (pane) {
       if (pane.tab.workArea) activateWorkAreaTab(pane.tab);
       selectPane(pane, true);
+    }
+  } else if (action.op === 'focus-direction') {
+    window.hermitPrefix?.focusDirection?.(action.direction);
+  } else if (action.op === 'browser') {
+    window.hermitPortBanner?.openPreviewSplit?.(currentPane(), action.url, action.split || 'right');
+  } else if (action.op === 'rename') {
+    const pane = panes.get(action.pane);
+    if (pane && action.name) {
+      if (pane.tab?.task) renameTask(pane.tab.task, action.name);
+      else if (pane.tab) renameTab(pane.tab, action.name);
     }
   } else if (action.op === 'spawn') {
     const cwd = action.cwd || currentPane()?.cwd || actionTask()?.cwd;
@@ -2537,7 +2550,9 @@ for (const [id, action, keywords] of [
   ['menu-shell', () => newShellTab(undefined, menuArea()), 'powershell terminal shell 셸 터미널'],
   ['menu-planner', showPlanner, 'markdown note planner 플래너'],
   ['menu-codex', () => launchAgentFromMenu('codex'), 'codex agent cli terminal 에이전트 터미널'],
+  ['menu-codex-chat', () => window.openAgentChatTab?.({ provider: 'codex', cwd: currentPane()?.promptDirectory || currentPane()?.cwd, area: workAreaFor() }), 'codex chat ui 채팅 에이전트'],
   ['menu-claude', () => launchAgentFromMenu('claude'), 'claude agent cli terminal 에이전트 터미널'],
+  ['menu-claude-chat', () => window.openAgentChatTab?.({ provider: 'claude', cwd: currentPane()?.promptDirectory || currentPane()?.cwd, area: workAreaFor() }), 'claude chat ui 채팅 에이전트'],
   ['menu-agy', () => launchAgentFromMenu('agy'), 'antigravity agy gemini google agent cli terminal 에이전트 터미널']
 ]) {
   const entry = byId(id);

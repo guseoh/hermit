@@ -151,10 +151,18 @@ contextBridge.exposeInMainWorld('workbench', {
   agentHubRead: (cwd, filePath) => ipcRenderer.invoke('agent-hub-read', cwd, filePath),
   agentHubWrite: (cwd, filePath, content) => ipcRenderer.invoke('agent-hub-write', cwd, filePath, content),
   agentHubMcp: cwd => ipcRenderer.invoke('agent-hub-mcp', cwd),
+  agentSkillStatus: () => ipcRenderer.invoke('agent-skill-status'),
+  agentSkillInstall: ids => ipcRenderer.invoke('agent-skill-install', ids),
+  agentSkillUninstall: ids => ipcRenderer.invoke('agent-skill-uninstall', ids),
+  chatSend: req => ipcRenderer.invoke('chat-send', req),
+  chatAbort: chatId => ipcRenderer.invoke('chat-abort', chatId),
+  onChatEvent: callback => ipcRenderer.on('chat-event', (_, payload) => callback(payload)),
   // ── Stage C 트랙 1 끝 ──
   // ── Stage C 트랙 2(worktree) ──
   worktreeSetupPreview: cwd => ipcRenderer.invoke('worktree-setup-preview', cwd),
   worktreeSetupApply: (cwd, directory, options) => ipcRenderer.invoke('worktree-setup-apply', cwd, directory, options),
+  worktreeHooksRead: cwd => ipcRenderer.invoke('worktree-hooks-read', cwd),
+  worktreeHooksPreRemove: (cwd, directory) => ipcRenderer.invoke('worktree-hooks-preremove', cwd, directory),
   // ── Stage C 트랙 2 끝 ──
   compareMergeFiles: (targetCwd, selections) => ipcRenderer.invoke('compare-merge-files', targetCwd, selections),
   folderKey: folder => ipcRenderer.invoke('folder-key', folder),

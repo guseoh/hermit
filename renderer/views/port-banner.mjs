@@ -4,6 +4,39 @@
 import { createPortDetector, detectLocalUrls } from '../core/port-detect.mjs';
 
 const stateByPane = new WeakMap();
+const autoSplitKey = 'hermit-port-autosplit-v1';
+let autoSplitProjects = new Set();
+try { autoSplitProjects = new Set(JSON.parse(localStorage.getItem(autoSplitKey) ?? '[]')); } catch {}
+function saveAutoSplit() {
+  try { localStorage.setItem(autoSplitKey, JSON.stringify([...autoSplitProjects])); } catch {}
+}
+const autoSplitFolderKey = pane => String(pane?.cwd || '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
+
+function openPreviewSplit(pane, url, direction = 'right') {
+  if (!url) return null;
+  const anchorArea = pane?.tab?.workArea && panelTree.contains(pane.tab.workArea.panel)
+    ? pane.tab.workArea
+    : workAreaFor();
+  const tabs = previewTabs();
+  const reuse = tabs.find(t => t.previewAddress === url)
+    ?? (direction !== 'tab' ? tabs.find(t => t.workArea !== anchorArea) : tabs.find(t => t.workArea === anchorArea));
+  if (reuse) {
+    if (reuse.previewAddress !== url) reuse.navigate(url);
+    activateWorkAreaTab(reuse);
+    return reuse;
+  }
+  if (direction === 'right' || direction === 'down') {
+    const leaf = document.createElement('section');
+    const splitArea = workArea(leaf);
+    placeWorkspacePanel(leaf, anchorArea.panel, direction);
+    const tab = openPreviewPanel(splitArea, { address: url, cwd: pane?.cwd });
+    if (tab) activateWorkAreaTab(tab);
+    return tab;
+  }
+  const tab = openPreviewPanel(anchorArea, { address: url, cwd: pane?.cwd });
+  if (tab) activateWorkAreaTab(tab);
+  return tab;
+}
 
 function getState(pane) {
   let state = stateByPane.get(pane);
@@ -133,7 +166,33 @@ function renderBanner(pane, state) {
     renderBanner(pane, state);
   };
 
-  actions.append(previewBtn, browserBtn, copyBtn, dismissBtn);
+  const splitBtn = document.createElement('button');
+  splitBtn.type = 'button';
+  splitBtn.className = 'pane-port-copy';
+  splitBtn.textContent = '우측 분할';
+  splitBtn.title = '오른쪽 분할 패인으로 웹 미리보기 열기';
+  splitBtn.onclick = () => {
+    try { openPreviewSplit(pane, latest.url, 'right'); }
+    catch (error) { report(error); }
+  };
+
+  const folderKey = autoSplitFolderKey(pane);
+  const autoBtn = document.createElement('button');
+  autoBtn.type = 'button';
+  autoBtn.className = 'pane-port-copy';
+  const isAuto = Boolean(folderKey && autoSplitProjects.has(folderKey));
+  autoBtn.textContent = isAuto ? '자동분할 ✓' : '자동분할';
+  autoBtn.title = '이 프로젝트에서 로컬 서버가 뜨면 자동으로 오른쪽 분할 미리보기 열기';
+  autoBtn.setAttribute('aria-pressed', String(isAuto));
+  autoBtn.onclick = () => {
+    if (!folderKey) return;
+    if (autoSplitProjects.has(folderKey)) autoSplitProjects.delete(folderKey);
+    else autoSplitProjects.add(folderKey);
+    saveAutoSplit();
+    renderBanner(pane, state);
+  };
+
+  actions.append(previewBtn, splitBtn, autoBtn, browserBtn, copyBtn, dismissBtn);
   banner.append(info, actions);
 }
 
@@ -145,6 +204,10 @@ function feed(pane, chunk) {
     state.selected = null; // 새 주소가 뜨면 그것을 보여 준다.
     renderBanner(pane, state);
     window.scheduleTerminalList?.();
+    const folderKey = autoSplitFolderKey(pane);
+    if (folderKey && autoSplitProjects.has(folderKey)) {
+      try { openPreviewSplit(pane, fresh.at(-1).url, 'right'); } catch {}
+    }
   }
   return fresh;
 }
@@ -184,5 +247,6 @@ window.hermitPortBanner = {
   clear,
   listForPane,
   openPreview: openInPreview,
+  openPreviewSplit,
   detect: detectLocalUrls
 };

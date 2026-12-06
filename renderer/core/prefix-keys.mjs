@@ -71,6 +71,7 @@ export const prefixHelpRows = [
   ['x', '현재 패인 닫기'],
   ['r', '패인 크기 조절 모드'],
   ['c', '빠른 실행 피커 (에이전트·셸)'],
+  ['G / C / D', 'Worktree 생성 · 분기 · 삭제 (훅 실행)'],
   ['g', 'Go To 통합 퍼지 검색'],
   ['w', '작업/Space 전환'],
   ['1 ~ 9', '번호 탭으로 이동'],
@@ -198,8 +199,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (k === 'z' || k === 'Z') { toggleMaximizedPanel(workAreaFor().panel); return true; }
     if (k === 'x' || k === 'X') { closeCurrentWorkTab(); return true; }
     if (k === 'r' || k === 'R') { setMode('resize'); return true; }
-    if (k === 'c' || k === 'C') { (window.openQuickLauncher ?? (() => openPalette('launch')))(); return true; }
-    if (k === 'g' || k === 'G') { openPalette('tabs'); return true; }
+    if (k === 'c') { (window.openQuickLauncher ?? (() => openPalette('launch')))(); return true; }
+    if (k === 'C') { window.hermitWorktreePicker?.openCreate?.('current'); return true; }
+    if (k === 'g') { openPalette('tabs'); return true; }
+    if (k === 'G') { window.hermitWorktreePicker?.openCreate?.('default'); return true; }
     if (k === 'w' || k === 'W') { openPalette('tasks'); return true; }
     if (k === 'n' || k === 'N') { cycleWorkTab(1); return true; }
     if (k === 'p' || k === 'P') { cycleWorkTab(-1); return true; }
@@ -207,7 +210,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (k === 'b') { window.cycleSidebarRail?.(); return true; }
     if (k === 'B') { window.hermitBroadcast?.toggle?.(); return true; }
     if (k === 'm' || k === 'M') { window.hermitLayoutModes?.cycle?.(); return true; }
-    if (k === 'd' || k === 'D') { openReview('changes'); return true; }
+    if (k === 'd') { openReview('changes'); return true; }
+    if (k === 'D') { window.hermitWorktreePicker?.openDelete?.(); return true; }
     if (k === 'o' || k === 'O') { openReview('results'); return true; }
     if (k === '`') { toggleTerminalPanel().catch(report); return true; }
     if (/^[1-9]$/.test(k)) { jumpToWorkTab(Number(k)); return true; }
@@ -271,6 +275,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       syncBadge();
       return { ...config };
     },
+    focusDirection: moveFocus,
     toggleHelp() {
       helpPinned = !helpPinned;
       if (helpPinned) {

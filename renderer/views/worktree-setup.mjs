@@ -160,13 +160,25 @@ new MutationObserver(() => refreshLauncher().catch(() => {})).observe(byId('laun
 byId('launch-worktree').addEventListener('change', () => refreshLauncher().catch(() => {}));
 
 // ── 생성 직후 연결 ──────────────────────────────────────────────
-// worktree를 만든 직후(에이전트를 연결하기 전) 파일 복사·정션 연결. 실패해도 작업 생성은 계속한다.
+// worktree를 만든 직후(에이전트를 연결하기 전) 파일 복사·정션 연결 + .hermit/worktree.json 훅 병합.
 async function prepare(created) {
   const config = configFor(localStorage, projectKey(created.root));
+  let repoHooks = null;
+  try { repoHooks = await api.worktreeHooksRead?.(created.root); } catch {}
+  const mergedDirs = [...new Set([...(config.dirs ?? []), ...(repoHooks?.shareDirs ?? [])])];
+  const mergedPostCreate = [
+    ...(repoHooks?.postCreate ?? []),
+    ...(config.postCreate ? [config.postCreate] : [])
+  ];
+  const postCreateCmd = mergedPostCreate.join('; ');
   try {
-    return { ...(await api.worktreeSetupApply(created.root, created.path, { share: config.share, dirs: config.dirs })), postCreate: config.postCreate };
+    return {
+      ...(await api.worktreeSetupApply(created.root, created.path, { share: config.share || mergedDirs.length > 0, dirs: mergedDirs })),
+      postCreate: postCreateCmd,
+      repoHooks
+    };
   } catch (error) {
-    return { error: ipcMessage(error), postCreate: config.postCreate };
+    return { error: ipcMessage(error), postCreate: postCreateCmd, repoHooks };
   }
 }
 
@@ -197,5 +209,63 @@ async function afterCreate(planned) {
 }
 
 
+// M4: Ctrl+B G / C / D 빠른 워크트리 생성·전환·삭제 피커 (preRemove 훅 포함)
+async function openWorktreeQuickPicker(mode = 'create') {
+  const cwd = currentPane()?.promptDirectory || currentPane()?.cwd;
+  if (!cwd) { toast('열린 작업 폴더가 없습니다.', { kind: 'warn' }); return; }
+  if (mode === 'create' || mode === 'default' || mode === 'current') {
+    if (typeof openLaunchDialog === 'function') {
+      openLaunchDialog(cwd, { worktree: true });
+      return;
+    }
+    showWorktreeSetup(cwd);
+    return;
+  }
+  if (mode === 'delete') {
+    let list = [];
+    try { list = await api.gitWorktrees(cwd); } catch (error) { report(error); return; }
+    const removable = (Array.isArray(list) ? list.slice(1) : []).filter(item => item?.path);
+    if (!removable.length) {
+      toast('삭제할 추가 worktree가 없습니다.', { kind: 'info', timeout: 2200 });
+      return;
+    }
+    const content = toolDialog('Worktree 삭제 (preRemove 훅 실행)');
+    const note = document.createElement('p');
+    note.className = 'tool-note';
+    note.textContent = '삭제할 worktree를 고르세요. .hermit/worktree.json의 preRemove 훅이 있으면 먼저 실행합니다.';
+    content.append(note);
+    for (const wt of removable) {
+      const row = document.createElement('div');
+      row.className = 'settings-hub-row';
+      const info = document.createElement('span');
+      const strong = document.createElement('strong');
+      strong.textContent = wt.branch || wt.path.split(/[\\/]/).at(-1);
+      const small = document.createElement('small');
+      small.textContent = wt.path;
+      info.append(strong, small);
+      const del = button('삭제', async () => {
+        del.disabled = true;
+        try {
+          const pre = await api.worktreeHooksPreRemove?.(cwd, wt.path);
+          if (pre && !pre.ok) toast('preRemove 훅 일부가 실패했습니다. 삭제를 계속합니다.', { kind: 'warn', timeout: 3000 });
+          await api.gitRemoveWorktree?.(cwd, wt.path, false);
+          row.remove();
+          toast('worktree를 삭제했습니다: ' + strong.textContent, { kind: 'info', timeout: 2400 });
+        } catch (error) {
+          del.disabled = false;
+          report(error);
+        }
+      });
+      del.className = 'ghost';
+      row.append(info, del);
+      content.append(row);
+    }
+  }
+}
+
 window.worktreeSetup = { prepare, afterCreate, refreshLauncher };
 window.showWorktreeSetup = showWorktreeSetup;
+window.hermitWorktreePicker = {
+  openCreate: mode => openWorktreeQuickPicker(mode || 'create'),
+  openDelete: () => openWorktreeQuickPicker('delete')
+};
