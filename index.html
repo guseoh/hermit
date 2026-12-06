@@ -16,6 +16,7 @@
 <link rel="stylesheet" href="renderer/styles/dock-rail.css">
 <link rel="stylesheet" href="renderer/styles/fuzzy-picker.css">
 <link rel="stylesheet" href="renderer/styles/composer-dock.css">
+<link rel="stylesheet" href="renderer/styles/chat-tab.css">
 <script defer src="node_modules/@xterm/xterm/lib/xterm.js"></script>
 <script defer src="node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
 <script defer src="icons.js"></script>
@@ -87,6 +88,7 @@
 <script type="module" src="renderer/core/agent-detector.mjs"></script>
 <script type="module" src="renderer/views/approval-dock.mjs"></script>
 <script type="module" src="renderer/views/composer-dock.mjs"></script>
+<script type="module" src="renderer/views/chat-tab.mjs"></script>
 <script type="module" src="renderer/views/welcome-tui.mjs"></script>
 <script type="module" src="renderer/core/prefix-keys.mjs"></script>
 <script type="module" src="renderer/views/layout-modes.mjs"></script>
@@ -111,8 +113,10 @@
 <div id="new-tab-menu" popover="auto" role="dialog" aria-label="새 탭">
   <input id="new-tab-search" type="search" aria-label="새 탭 동작 검색" placeholder="셸, 에이전트, Markdown 검색…">
   <div class="tab-menu-group" id="agent-launch-menu" aria-label="에이전트">
-    <button type="button" id="menu-codex"><span class="agent-mark" data-provider="codex" data-icon="openai-logo" aria-hidden="true"></span><span>Codex</span></button>
-    <button type="button" id="menu-claude"><span class="agent-mark" data-provider="claude" data-icon="claude-logo" aria-hidden="true"></span><span>Claude Code</span></button>
+    <button type="button" id="menu-codex"><span class="agent-mark" data-provider="codex" data-icon="openai-logo" aria-hidden="true"></span><span>Codex (터미널)</span></button>
+    <button type="button" id="menu-codex-chat"><span class="agent-mark" data-provider="codex" data-icon="openai-logo" aria-hidden="true"></span><span>Codex (채팅 UI)</span></button>
+    <button type="button" id="menu-claude"><span class="agent-mark" data-provider="claude" data-icon="claude-logo" aria-hidden="true"></span><span>Claude Code (터미널)</span></button>
+    <button type="button" id="menu-claude-chat"><span class="agent-mark" data-provider="claude" data-icon="claude-logo" aria-hidden="true"></span><span>Claude Code (채팅 UI)</span></button>
     <button type="button" id="menu-agy"><span class="agent-mark" data-provider="agy" data-icon="sparkles" aria-hidden="true"></span><span>Antigravity</span></button>
   </div>
   <div class="tab-menu-group" id="shell-launch-menu" aria-label="셸">

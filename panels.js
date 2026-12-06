@@ -571,7 +571,14 @@ function showTabMenu(item, x, y) {
   const pane = item.activePane;
   const runningAgent = pane ? (window.hermitTerminalConfig?.runningAgent?.(pane) ?? pane.launcher) : null;
   const canHandoff = Boolean(item.task || (runningAgent && hermitAgents.isAgent(runningAgent)));
+  const canSwitchChat = (runningAgent === 'claude' || runningAgent === 'codex') && typeof window.openAgentChatTab === 'function';
   const entries = [
+    ...(canSwitchChat ? [['채팅 UI로 전환 (같은 세션)', () => window.openAgentChatTab({
+      provider: runningAgent,
+      cwd: folder,
+      sessionId: item.task?.sessionId ?? item.task?.threadId ?? null,
+      area
+    })], null] : []),
     ['이름 변경', () => {
       const label = area.strip.querySelector('.work-tab[data-active] .work-tab-label');
       const row = [...area.strip.children].find(node => node.workspaceTab === item);

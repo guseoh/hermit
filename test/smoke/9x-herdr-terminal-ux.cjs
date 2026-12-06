@@ -75,6 +75,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
     return true;
   })()`);
   await waitFor(() => evaluate('Boolean(currentPane()?.running && currentPane()?.atPrompt)'), 'shell pane ready at prompt');
+  await new Promise(r => setTimeout(r, 250));
   const marker = 'warp-copy-' + Date.now();
   await evaluate(`(() => { const p = currentPane(); api.input(p.id, 'Write-Output ("' + ${JSON.stringify(marker)} + ':" + $env:HERMIT_ENV)\\r'); return true; })()`);
   await waitFor(() => evaluate(`currentPane()?.records?.some(r => (r.output ?? "").includes("${marker}:1"))`), 'warp copy command & HERMIT_ENV=1 recorded', 25000);
@@ -155,6 +156,24 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
   assert.ok(await evaluate('!byId("approval-dock").hidden && byId("approval-dock").textContent.includes("Allow running npm test?")'), '글로벌 원클릭 승인 바 표시');
   await evaluate('currentPane().detectedState = undefined; currentPane().detectedSummary = ""; hermitApprovalDock.sync(); true');
   assert.equal(await evaluate('byId("approval-dock").hidden'), true, 'waiting 해제 시 승인 바 자동 숨김');
+
+  // 7c) M3: Orca 스타일 네이티브 채팅 UI 탭 생성 + 마크다운·도구 호출 렌더링 + [터미널로 전환] 버튼 확인
+  await evaluate(`(() => {
+    const ctl = openAgentChatTab({ provider: 'claude', cwd: currentPane()?.cwd });
+    window.__m3Chat = ctl;
+    const turn = { id: 't-smoke', userText: '코드 설명해 줘', attachments: [], checkpoint: null, assistantText: '', tools: [], status: 'streaming', startedAt: Date.now(), durationMs: 0 };
+    ctl.turns.push(turn);
+    ctl.renderTurnDom(turn);
+    ctl.onEvent({ type: 'session', sessionId: '11111111-2222-3333-4444-555555555555' });
+    turn.tools.push({ id: 'tu1', name: 'Read', input: 'renderer.js', output: 'ok', done: true, isError: false });
+    turn.assistantText = '### 요약\\n\\n\`\`\`js\\nconsole.log("hermit");\\n\`\`\`';
+    turn.status = 'done';
+    turn.durationMs = 800;
+    ctl.renderTurnDom(turn);
+    return true;
+  })()`);
+  assert.ok(await evaluate('!!document.querySelector(".agent-chat-tab .chat-code-block") && document.querySelector(".agent-chat-tab .chat-tools-details summary")?.textContent.includes("Read") && document.querySelector(".agent-chat-tab .chat-session-pill")?.textContent.includes("11111111")'), '네이티브 채팅 UI 마크다운 코드블록·도구 타임라인·세션 배지 렌더링');
+  await evaluate('if (window.__m3Chat?.tab) removeWorkAreaTab(window.__m3Chat.tab); delete window.__m3Chat; true');
 
   // 8) 4종 레이아웃 모드 전환 (mux 전환 시에도 사용자가 연 결과 패널을 강제로 접지 않음)
   for (const mode of ['board', 'mission', 'review', 'mux']) {

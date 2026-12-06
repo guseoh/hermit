@@ -154,6 +154,9 @@ contextBridge.exposeInMainWorld('workbench', {
   agentSkillStatus: () => ipcRenderer.invoke('agent-skill-status'),
   agentSkillInstall: ids => ipcRenderer.invoke('agent-skill-install', ids),
   agentSkillUninstall: ids => ipcRenderer.invoke('agent-skill-uninstall', ids),
+  chatSend: req => ipcRenderer.invoke('chat-send', req),
+  chatAbort: chatId => ipcRenderer.invoke('chat-abort', chatId),
+  onChatEvent: callback => ipcRenderer.on('chat-event', (_, payload) => callback(payload)),
   // ── Stage C 트랙 1 끝 ──
   // ── Stage C 트랙 2(worktree) ──
   worktreeSetupPreview: cwd => ipcRenderer.invoke('worktree-setup-preview', cwd),

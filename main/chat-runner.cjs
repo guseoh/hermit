@@ -1,0 +1,221 @@
+// M3: 네이티브 채팅 UI 백엔드 러너 (Claude Code stream-json & Codex exec --json).
+// 순수 NDJSON 파서(parseClaudeStreamEvent, parseCodexJsonEvent)는 node --test로 검증한다.
+const { spawn } = require('node:child_process');
+const { createInterface } = require('node:readline');
+const { killProcessTree } = require('../process-tree.cjs');
+
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function parseClaudeStreamEvent(line) {
+  const raw = String(line ?? '').trim();
+  if (!raw || raw[0] !== '{') return [];
+  let obj;
+  try { obj = JSON.parse(raw); } catch { return []; }
+  const out = [];
+  if (typeof obj.session_id === 'string' && obj.session_id) {
+    out.push({ type: 'session', sessionId: obj.session_id });
+  }
+  if (obj.type === 'stream_event' && obj.event) {
+    const ev = obj.event;
+    if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta' && typeof ev.delta.text === 'string') {
+      out.push({ type: 'delta', text: ev.delta.text });
+    }
+    if (ev.type === 'content_block_start' && ev.content_block?.type === 'tool_use') {
+      out.push({
+        type: 'tool-start',
+        id: ev.content_block.id || ('tool-' + Date.now()),
+        name: ev.content_block.name || 'tool',
+        input: ''
+      });
+    }
+    return out;
+  }
+  if (obj.type === 'assistant' && Array.isArray(obj.message?.content)) {
+    for (const block of obj.message.content) {
+      if (block.type === 'tool_use') {
+        const inputText = typeof block.input === 'string' ? block.input : JSON.stringify(block.input ?? {}, null, 2);
+        out.push({ type: 'tool-start', id: block.id || ('tool-' + Date.now()), name: block.name || 'tool', input: inputText.slice(0, 2000) });
+      } else if (block.type === 'text' && typeof block.text === 'string' && block.text) {
+        out.push({ type: 'message-text', text: block.text });
+      }
+    }
+    return out;
+  }
+  if (obj.type === 'user' && Array.isArray(obj.message?.content)) {
+    for (const block of obj.message.content) {
+      if (block.type === 'tool_result') {
+        const content = typeof block.content === 'string'
+          ? block.content
+          : Array.isArray(block.content)
+            ? block.content.map(c => c.text ?? '').join('\n')
+            : JSON.stringify(block.content ?? '');
+        out.push({
+          type: 'tool-result',
+          id: block.tool_use_id || '',
+          output: String(content).slice(0, 4000),
+          isError: Boolean(block.is_error)
+        });
+      }
+    }
+    return out;
+  }
+  if (obj.type === 'result') {
+    if (obj.is_error) {
+      out.push({ type: 'error', message: String(obj.result || obj.error || 'Claude 실행 오류') });
+    } else {
+      out.push({
+        type: 'done',
+        sessionId: obj.session_id || null,
+        resultText: typeof obj.result === 'string' ? obj.result : '',
+        costUsd: Number.isFinite(obj.total_cost_usd) ? obj.total_cost_usd : null,
+        durationMs: Number.isFinite(obj.duration_ms) ? obj.duration_ms : null
+      });
+    }
+  }
+  return out;
+}
+
+function parseCodexJsonEvent(line) {
+  const raw = String(line ?? '').trim();
+  if (!raw || raw[0] !== '{') return [];
+  let obj;
+  try { obj = JSON.parse(raw); } catch { return []; }
+  const out = [];
+  if (obj.type === 'thread.started' && typeof obj.thread_id === 'string') {
+    out.push({ type: 'session', sessionId: obj.thread_id });
+    return out;
+  }
+  if (obj.type === 'item.delta' || obj.type === 'agent_message.delta') {
+    const text = obj.delta?.text ?? obj.delta ?? obj.text ?? '';
+    if (typeof text === 'string' && text) out.push({ type: 'delta', text });
+    return out;
+  }
+  if (obj.type === 'item.started' && obj.item) {
+    const it = obj.item;
+    if (it.type === 'command_execution' || it.type === 'mcp_tool_call' || it.type === 'file_change') {
+      out.push({
+        type: 'tool-start',
+        id: it.id || ('tool-' + Date.now()),
+        name: it.type === 'command_execution' ? 'command' : (it.tool || it.type),
+        input: String(it.command ?? it.arguments ?? '').slice(0, 2000)
+      });
+    }
+    return out;
+  }
+  if (obj.type === 'item.completed' && obj.item) {
+    const it = obj.item;
+    if (it.type === 'agent_message' && typeof it.text === 'string' && it.text) {
+      out.push({ type: 'message-text', text: it.text });
+    } else if (it.type === 'command_execution' || it.type === 'mcp_tool_call' || it.type === 'file_change') {
+      out.push({
+        type: 'tool-result',
+        id: it.id || '',
+        output: String(it.aggregated_output ?? it.output ?? it.result ?? '').slice(0, 4000),
+        isError: Number.isInteger(it.exit_code) && it.exit_code !== 0
+      });
+    }
+    return out;
+  }
+  if (obj.type === 'turn.completed') {
+    out.push({ type: 'done', sessionId: obj.thread_id || null, resultText: '' });
+    return out;
+  }
+  if (obj.type === 'turn.failed' || obj.type === 'error') {
+    out.push({ type: 'error', message: String(obj.error?.message ?? obj.message ?? 'Codex 실행 오류') });
+  }
+  return out;
+}
+
+function buildSpawnSpec(provider, executable, { prompt, sessionId, permissionMode }) {
+  const safeSession = typeof sessionId === 'string' && uuidPattern.test(sessionId) ? sessionId : null;
+  if (provider === 'claude') {
+    const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose', '--include-partial-messages'];
+    if (safeSession) args.push('--resume', safeSession);
+    if (permissionMode === 'plan') args.push('--permission-mode', 'plan');
+    else if (permissionMode === 'auto') args.push('--permission-mode', 'acceptEdits');
+    return { command: executable, args };
+  }
+  if (provider === 'codex') {
+    const args = safeSession ? ['exec', 'resume', safeSession, '--json', prompt] : ['exec', '--json', prompt];
+    if (permissionMode === 'plan') args.splice(1, 0, '--sandbox', 'read-only');
+    else if (permissionMode === 'auto') args.splice(1, 0, '--full-auto');
+    return { command: executable, args };
+  }
+  throw new Error('지원하지 않는 채팅 에이전트입니다: ' + provider);
+}
+
+function createChatRunner({ probe, shellExe, sendEvent }) {
+  const active = new Map(); // chatId -> child
+
+  async function abort(chatId) {
+    const child = active.get(chatId);
+    if (!child) return false;
+    active.delete(chatId);
+    try { await killProcessTree(child.pid); } catch { try { child.kill(); } catch {} }
+    sendEvent({ chatId, type: 'aborted' });
+    return true;
+  }
+
+  async function send({ chatId, provider, cwd, prompt, sessionId, permissionMode = 'default', executable }) {
+    if (!chatId || !['claude', 'codex'].includes(provider)) throw new Error('잘못된 채팅 요청입니다.');
+    const text = String(prompt ?? '').trim();
+    if (!text) throw new Error('프롬프트를 입력하세요.');
+    if (active.has(chatId)) throw new Error('이미 응답을 생성 중입니다.');
+
+    const found = await probe(shellExe, provider, cwd, executable);
+    if (!found?.file) throw new Error(`${provider} CLI를 찾지 못했습니다. 설치 상태를 확인하세요.`);
+
+    const spec = buildSpawnSpec(provider, found.file, { prompt: text, sessionId, permissionMode });
+    const isScript = /\.(?:cmd|bat|ps1)$/i.test(spec.command);
+    const child = isScript && /\.ps1$/i.test(spec.command)
+      ? spawn(shellExe, ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', spec.command, ...spec.args], {
+        cwd, windowsHide: true, env: { ...process.env, HERMIT_ENV: '1', NO_COLOR: '1' }
+      })
+      : spawn(spec.command, spec.args, {
+        cwd, windowsHide: true, shell: /\.(?:cmd|bat)$/i.test(spec.command),
+        env: { ...process.env, HERMIT_ENV: '1', NO_COLOR: '1' }
+      });
+
+    active.set(chatId, child);
+    const parser = provider === 'claude' ? parseClaudeStreamEvent : parseCodexJsonEvent;
+    let sawDone = false;
+    let stderrBuf = '';
+
+    const rl = createInterface({ input: child.stdout, crlfDelay: Infinity });
+    rl.on('line', line => {
+      const events = parser(line);
+      for (const ev of events) {
+        if (ev.type === 'done') sawDone = true;
+        sendEvent({ chatId, ...ev });
+      }
+    });
+    child.stderr.on('data', chunk => {
+      stderrBuf += String(chunk);
+      if (stderrBuf.length > 4000) stderrBuf = stderrBuf.slice(-4000);
+    });
+    child.on('error', err => {
+      if (active.get(chatId) === child) active.delete(chatId);
+      sendEvent({ chatId, type: 'error', message: String(err?.message ?? err) });
+    });
+    child.on('close', code => {
+      const wasActive = active.get(chatId) === child;
+      if (wasActive) active.delete(chatId);
+      if (!wasActive) return; // aborted
+      if (code !== 0 && !sawDone) {
+        sendEvent({ chatId, type: 'error', message: stderrBuf.trim() || `${provider} 종료 코드 ${code}` });
+      } else if (!sawDone) {
+        sendEvent({ chatId, type: 'done', sessionId: sessionId || null, resultText: '' });
+      }
+    });
+
+    return { ok: true, chatId, pid: child.pid };
+  }
+
+  function shutdown() {
+    for (const [id] of [...active]) abort(id).catch(() => {});
+  }
+
+  return { send, abort, shutdown, activeCount: () => active.size };
+}
+
+module.exports = { parseClaudeStreamEvent, parseCodexJsonEvent, buildSpawnSpec, createChatRunner };
