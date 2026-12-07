@@ -189,7 +189,11 @@ function createSessionInfoReader({ claudeDir, codexHome, chunkSize = DEFAULT_CHU
     }
 
     const acc = entry.acc;
-    const contextWindow = acc.contextWindow ?? agents.contextWindowFor(provider, acc.model);
+    let contextWindow = acc.contextWindow ?? agents.contextWindowFor(provider, acc.model);
+    if (acc.contextWindow == null && contextWindow && acc.contextTokens != null && acc.contextTokens > contextWindow) {
+      // 기록에 창 크기가 없고 실제 사용 토큰이 표의 기본값(예: 200k)을 넘으면(1M 컨텍스트 등) 추측 대신 null로 두고 토큰 수만 표시한다.
+      contextWindow = null;
+    }
     return {
       provider,
       sessionId: resolvedId,

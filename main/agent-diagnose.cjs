@@ -171,13 +171,40 @@ function parseCapabilitiesFromHelp(provider, helpText, extraHelpText = '') {
   };
 }
 
-function defaultExecHelp(file, args, cwd) {
+function resolveHelpExecutable(file) {
+  if (!file || typeof file !== 'string') return '';
+  if (/\.ps1$/i.test(file)) {
+    const stem = file.slice(0, -4);
+    for (const ext of ['.exe', '.cmd', '.bat']) {
+      if (fs.existsSync(stem + ext)) return stem + ext;
+    }
+  }
+  return file;
+}
+
+function defaultExecHelp(file, args, cwd, shellExe) {
   return new Promise(resolve => {
-    const useShell = /\.(?:cmd|bat)$/i.test(file);
-    execFile(file, args, { cwd, windowsHide: true, timeout: 10000, shell: useShell, maxBuffer: 2 * 1024 * 1024 }, (err, stdout, stderr) => {
-      if (err && !stdout) return resolve('');
-      resolve(String(stdout || stderr || ''));
-    });
+    const resolved = resolveHelpExecutable(file);
+    if (!resolved) return resolve('');
+    try {
+      if (/\.ps1$/i.test(resolved)) {
+        const ps = shellExe || 'powershell.exe';
+        execFile(ps, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', resolved, ...args],
+          { cwd, windowsHide: true, timeout: 10000, maxBuffer: 2 * 1024 * 1024 },
+          (err, stdout, stderr) => {
+            if (err && !stdout) return resolve('');
+            resolve(String(stdout || stderr || ''));
+          });
+        return;
+      }
+      const useShell = /\.(?:cmd|bat)$/i.test(resolved);
+      execFile(resolved, args, { cwd, windowsHide: true, timeout: 10000, shell: useShell, maxBuffer: 2 * 1024 * 1024 }, (err, stdout, stderr) => {
+        if (err && !stdout) return resolve('');
+        resolve(String(stdout || stderr || ''));
+      });
+    } catch {
+      resolve('');
+    }
   });
 }
 
@@ -215,8 +242,8 @@ async function capabilities(provider, { probe, shellExe, home = os.homedir(), ca
     return { provider, installed: true, version, file: found.file, ...hit.capabilities, checkedAt: hit.checkedAt, cached: true };
   }
 
-  const mainHelp = await execHelp(found.file, ['--help'], home);
-  const extraHelp = provider === 'codex' ? await execHelp(found.file, ['exec', '--help'], home) : '';
+  const mainHelp = await execHelp(found.file, ['--help'], home, shellExe);
+  const extraHelp = provider === 'codex' ? await execHelp(found.file, ['exec', '--help'], home, shellExe) : '';
   const parsed = parseCapabilitiesFromHelp(provider, mainHelp, extraHelp);
   const checkedAt = Date.now();
   cache.entries[provider] = { version, file: found.file, capabilities: parsed, checkedAt };
