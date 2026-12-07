@@ -158,6 +158,9 @@ contextBridge.exposeInMainWorld('workbench', {
   chatSend: req => ipcRenderer.invoke('chat-send', req),
   chatAbort: chatId => ipcRenderer.invoke('chat-abort', chatId),
   onChatEvent: callback => ipcRenderer.on('chat-event', (_, payload) => callback(payload)),
+  sessionWatch: spec => ipcRenderer.invoke('session-watch', spec),
+  sessionUnwatch: key => ipcRenderer.invoke('session-unwatch', key),
+  onSessionInfoUpdate: callback => ipcRenderer.on('session-info-update', (_, payload) => callback(payload)),
   // ── Stage C 트랙 1 끝 ──
   // ── Stage C 트랙 2(worktree) ──
   worktreeSetupPreview: cwd => ipcRenderer.invoke('worktree-setup-preview', cwd),

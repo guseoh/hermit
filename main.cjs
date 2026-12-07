@@ -19,6 +19,8 @@ const commitMessage = require('./commit-message.cjs');
 const checkpoints = require('./checkpoints.cjs');
 const { createHookServer } = require('./agent-hooks.cjs');
 const { createRunStore } = require('./main/runs.cjs');
+const { EventEmitter } = require('node:events');
+const sessionBus = new EventEmitter();
 let agentHooks = null;
 // 앱 밖 `hermit` 명령의 상태 파이프(main/status-pipe.cjs)와 렌더러가 보낸 목록·제어 허용 설정.
 let statusServer = null;
@@ -420,6 +422,7 @@ app.whenReady().then(() => {
           ...(meta?.kind && !isIdle ? { waitKind: meta.kind } : {}),
           ...(meta?.detail && !isIdle ? { waitDetail: meta.detail } : {})
         });
+        sessionBus.emit('refresh', paneId);
       }
     });
   } catch { agentHooks = null; }
@@ -878,7 +881,7 @@ app.whenReady().then(() => {
   });
   // 도메인별 IPC(main/ipc/*.cjs). 새 기능은 main.cjs 대신 여기에 파일을 더한다.
   require('./main/ipc/index.cjs').registerAll({
-    handle, app, shell, dialog, shellExe, changes, files, probe, codexHost,
+    handle, app, shell, dialog, shellExe, changes, files, probe, codexHost, sessionBus,
     claudeAuthStatus, agentHooksReady: () => !!agentHooks,
     updateNotesFile, checkForUpdate,
     onCodexRateLimits: listener => codexRateLimitListeners.add(listener),

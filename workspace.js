@@ -397,7 +397,8 @@ function paneItem(pane) {
     name: task?.name ?? tab.name ?? ''
   };
   const view = model.classify(raw);
-  return { ...raw, ...view, signalAt: run?.lastEventAt ?? pane.commandRunning?.at ?? pane.lastResult?.at ?? 0 };
+  const session = window.hermitSessions?.get?.(pane.id) ?? null;
+  return { ...raw, ...view, session, signalAt: run?.lastEventAt ?? pane.commandRunning?.at ?? pane.lastResult?.at ?? 0 };
 }
 
 // 목록에서 고르기: 그 터미널의 패널·탭을 앞으로, 터미널에 포커스. 확인하지 않은 완료·실패는 본 것으로.
