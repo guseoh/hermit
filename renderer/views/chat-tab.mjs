@@ -101,7 +101,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     header.className = 'chat-tab-header';
     const titleGroup = document.createElement('div');
     titleGroup.className = 'chat-tab-title-group';
-    const brand = typeof window.agentMark === 'function' ? window.agentMark(provider) : document.createElement('span');
+    const brand = window.hermitGlyphs?.agentTile
+      ? window.hermitGlyphs.agentTile(provider, { size: 18, tile: true, chat: true })
+      : (typeof window.agentMark === 'function' ? window.agentMark(provider) : document.createElement('span'));
     const titleEl = document.createElement('strong');
     titleEl.textContent = providerLabel;
     const metaEl = document.createElement('span');

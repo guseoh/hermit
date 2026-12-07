@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="node_modules/@xterm/xterm/css/xterm.css">
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="renderer/styles/terminal-list.css">
+<link rel="stylesheet" href="renderer/styles/glyphs.css">
 <link rel="stylesheet" href="renderer/styles/review-panel.css">
 <link rel="stylesheet" href="renderer/styles/update.css">
 <link rel="stylesheet" href="renderer/styles/usage-button.css">
@@ -26,6 +27,7 @@
 <script type="module" src="renderer/core/store.mjs"></script>
 <script type="module" src="renderer/core/space-meta.mjs"></script>
 <script type="module" src="renderer/core/terminal-model.mjs"></script>
+<script type="module" src="renderer/core/glyphs.mjs"></script>
 <script type="module" src="renderer/ui/dialogs.mjs"></script>
 <script type="module" src="renderer/core/markdown.mjs"></script>
 <script type="module" src="renderer/core/text-utils.mjs"></script>
@@ -312,9 +314,11 @@
 </dialog>
 <div id="sleep-menu" popover="auto" class="status-menu">
   <strong>컴퓨터 절전 방지</strong>
-  <button type="button" data-sleep="always">앱이 열려 있는 동안</button>
-  <button type="button" data-sleep="terminal">터미널이 열려 있는 동안</button>
-  <button type="button" data-sleep="off">꺼짐</button>
+  <button type="button" data-sleep="always" class="sleep-option"><span class="sleep-opt-icon" data-icon="coffee"></span><span class="sleep-opt-text"><span class="sleep-opt-name">앱이 열려 있는 동안</span><span class="sleep-opt-desc">Hermit 창이 열려 있으면 늘</span></span><span class="sleep-opt-check" data-icon="check"></span></button>
+  <button type="button" data-sleep="terminal" class="sleep-option"><span class="sleep-opt-icon" data-icon="terminal"></span><span class="sleep-opt-text"><span class="sleep-opt-name">터미널이 열려 있는 동안</span><span class="sleep-opt-desc">터미널이 하나라도 있을 때만</span></span><span class="sleep-opt-check" data-icon="check"></span></button>
+  <button type="button" data-sleep="off" class="sleep-option"><span class="sleep-opt-icon" data-icon="moon"></span><span class="sleep-opt-text"><span class="sleep-opt-name">꺼짐</span><span class="sleep-opt-desc">Windows 전원 설정을 따름</span></span><span class="sleep-opt-check" data-icon="check"></span></button>
+  <hr class="sleep-menu-divider">
+  <p class="sleep-menu-note">시스템 절전만 막고 화면은 꺼질 수 있습니다.</p>
 </div>
 <div id="resource-menu" popover="auto" class="status-menu">
   <div class="resource-header"><strong>리소스 관리자</strong><button id="refresh-resources" type="button">새로고침</button></div>

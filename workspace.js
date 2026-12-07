@@ -203,15 +203,18 @@ function taskState(state) {
 }
 const stateTitles = { working: '작업 중', waiting: '입력 대기', done: '완료', failed: '실패', running: 'CLI 실행 중', idle: '' };
 
-// Orca's state indicators in a fixed 12px box: a spinner while working, a question mark when the agent
-// needs you, and a 6px dot for done/failed. CSS draws the spinner and dots; only "waiting" needs an icon.
+// 공용 상태 아이콘(glyphs.mjs)을 12px 상자에 그린다.
 function stateGlyph(kind) {
   const glyph = document.createElement('span');
   glyph.className = 'state-glyph';
   glyph.dataset.state = kind;
-  if (kind === 'waiting') setPanelIcon(glyph, 'question');
-  glyph.title = stateTitles[kind];
-  glyph.setAttribute('aria-label', stateTitles[kind]);
+  if (window.hermitGlyphs?.stateIconSvg) {
+    glyph.append(window.hermitGlyphs.stateIconSvg(kind, { size: 12 }));
+  } else if (kind === 'waiting') {
+    setPanelIcon(glyph, 'question');
+  }
+  glyph.title = stateTitles[kind] ?? '';
+  glyph.setAttribute('aria-label', stateTitles[kind] ?? '');
   glyph.hidden = kind === 'idle';
   return glyph;
 }
@@ -420,52 +423,9 @@ let projectSectionOpen = localStorage.getItem('hermit-project-section') !== 'clo
 
 let singleProjectView = false;
 
-// 왼쪽 패널 상태 전용 벡터 SVG(스피너·대기 펄스·실패 X·완료 체크·유휴 링)
-function statusIconSvg(state) {
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', '0 0 16 16');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.classList.add('status-svg', 'status-svg-' + (state || 'idle'));
-  const add = (tag, attrs) => {
-    const el = document.createElementNS(ns, tag);
-    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
-    svg.append(el);
-  };
-  if (state === 'working' || state === 'running') {
-    add('circle', { cx: '8', cy: '8', r: '5.5', stroke: 'currentColor', 'stroke-opacity': '0.25', 'stroke-width': '1.8', fill: 'none' });
-    add('path', { d: 'M8 2.5A5.5 5.5 0 0 1 13.5 8', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', fill: 'none' });
-  } else if (state === 'waiting') {
-    add('circle', { cx: '8', cy: '8', r: '6', stroke: 'currentColor', 'stroke-width': '1.6', fill: 'currentColor', 'fill-opacity': '0.16' });
-    add('path', { d: 'M6.4 6.2a1.7 1.7 0 1 1 2.5 1.5c-.6.35-.9.75-.9 1.4', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', fill: 'none' });
-    add('circle', { cx: '8', cy: '11.4', r: '0.85', fill: 'currentColor' });
-  } else if (state === 'failed') {
-    add('circle', { cx: '8', cy: '8', r: '6', stroke: 'currentColor', 'stroke-width': '1.6', fill: 'currentColor', 'fill-opacity': '0.14' });
-    add('path', { d: 'M5.7 5.7l4.6 4.6M10.3 5.7l-4.6 4.6', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round' });
-  } else if (state === 'done') {
-    add('circle', { cx: '8', cy: '8', r: '6', stroke: 'currentColor', 'stroke-width': '1.6', fill: 'currentColor', 'fill-opacity': '0.14' });
-    add('path', { d: 'M5.3 8.1l1.9 1.9 3.6-3.8', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', fill: 'none' });
-  } else {
-    add('circle', { cx: '8', cy: '8', r: '3.6', stroke: 'currentColor', 'stroke-width': '1.5', fill: 'none' });
-  }
-  return svg;
-}
-
-function toolIconFor(agent) {
-  const wrap = document.createElement('span');
-  wrap.className = 'terminal-tool-icon';
-  wrap.dataset.agent = agent || 'shell';
-  wrap.setAttribute('aria-hidden', 'true');
-  const iconName = agent === 'claude' ? 'claude-logo'
-    : agent === 'codex' ? 'openai-logo'
-      : agent === 'agy' ? 'sparkles'
-        : agent === 'custom' ? 'code' : 'terminal';
-  setPanelIconSvg(wrap, iconName);
-  return wrap;
-}
-
 function terminalRow(item) {
   const model = window.hermitTerminalModel;
+  const glyphs = window.hermitGlyphs;
   const row = document.createElement('div');
   row.className = 'terminal-row';
   row.setAttribute('role', 'listitem');
@@ -481,16 +441,18 @@ function terminalRow(item) {
   const paneBadgeText = showLocation && paneMatch && leaves().length > 1 ? '#' + paneMatch[1] : '';
   const suffixIsLocation = item.suffix && item.suffix === item.location;
 
-  const toolIcon = toolIconFor(item.agent);
+  const toolIcon = glyphs ? glyphs.agentTile(item.agent, { size: 18 }) : document.createElement('span');
+  const displayState = glyphs ? glyphs.glyphState(item) : item.state;
   const glyph = document.createElement('span');
   glyph.className = 'terminal-glyph';
-  glyph.dataset.state = item.state;
+  glyph.dataset.state = displayState;
   glyph.setAttribute('aria-hidden', 'true');
   glyph.title = model.stateLabels[item.state] ?? '';
   const glyphText = document.createElement('span');
   glyphText.className = 'terminal-glyph-sr';
   glyphText.textContent = terminalGlyphs[item.state] ?? '·';
-  glyph.append(statusIconSvg(item.state), glyphText);
+  if (glyphs) glyph.append(glyphs.stateIconSvg(displayState));
+  glyph.append(glyphText);
 
   const agent = document.createElement('span');
   agent.className = 'terminal-agent';
@@ -728,7 +690,8 @@ function renderHistory() {
     age.title = '닫은 시각';
     const line = document.createElement('span');
     line.className = 'terminal-row-line';
-    line.append(agentMark(task.provider), agent, age);
+    const tile = window.hermitGlyphs ? window.hermitGlyphs.agentTile(task.provider, { size: 18 }) : agentMark(task.provider);
+    line.append(tile, agent, age);
     const meta = document.createElement('span');
     meta.className = 'terminal-row-meta';
     meta.textContent = [projectNameOf(taskProjectFolder(task)), task.worktree?.branch, agentShortName(task.provider)].filter(Boolean).join(' · ');
@@ -1420,7 +1383,8 @@ function createSessionPlaceholder(task, area) {
   detail.textContent = agentName(task) + ' · ' + (task.worktree?.branch ?? task.cwd);
   const start = button('세션 열기', () => openTaskSession(task, { area: tab.workArea }));
   start.className = 'primary';
-  host.append(agentMark(task.provider), title, detail, start);
+  const tile = window.hermitGlyphs ? window.hermitGlyphs.agentTile(task.provider, { size: 28 }) : agentMark(task.provider);
+  host.append(tile, title, detail, start);
   const tab = { task, name: task.name, host, icon: 'terminal', cwd: task.cwd, placeholder: true,
     onShow: () => { if (tab.workArea && !tab.opening && !restoringLayout) { tab.opening = true; openTaskSession(task, { area: tab.workArea }).catch(report); } } };
   sessionTabs.set(task.id, tab);
@@ -3126,7 +3090,8 @@ function renderWelcome(area, { refresh = false, checklist = false } = {}) {
     quickAction('folder-plus', '프로젝트 폴더 추가', '사이드바에 고정', () => byId('add-workspace').click())
   );
   for (const provider of hermitAgents.ids) {
-    actions.append(quickAction(agentMark(provider), agentName({ provider }), '이 패널에서 CLI 바로 열기', async () => {
+    const tile = window.hermitGlyphs ? window.hermitGlyphs.agentTile(provider, { size: 18 }) : agentMark(provider);
+    actions.append(quickAction(tile, agentName({ provider }), '이 패널에서 CLI 바로 열기', async () => {
       const cwd = actionTask()?.cwd ?? currentPane()?.cwd ?? await api.home();
       return openWorkspace(cwd, provider, undefined, localStorage.getItem('agent-exe-' + provider) || undefined, area);
     }));
@@ -3153,7 +3118,8 @@ function renderWelcome(area, { refresh = false, checklist = false } = {}) {
       const age = document.createElement('span');
       age.className = 'home-recent-age';
       age.textContent = timeAgo(task.activeAt ?? task.createdAt);
-      open.append(agentMark(task.provider), name, where, age);
+      const tile = window.hermitGlyphs ? window.hermitGlyphs.agentTile(task.provider, { size: 18 }) : agentMark(task.provider);
+      open.append(tile, name, where, age);
       item.append(open);
       list.append(item);
     }
@@ -3205,15 +3171,18 @@ function renderWelcome(area, { refresh = false, checklist = false } = {}) {
 window.renderWelcome = renderWelcome;
 
 // 하단 상태바 사용량은 renderer/views/agent-usage.mjs에서 맡는다.
-setPanelIcon(byId('sleep-icon'), 'power');
+setPanelIcon(byId('sleep-icon'), 'moon');
 setPanelIcon(byId('resource-icon'), 'resource');
 
 function showSleepState(state) {
   const label = byId('sleep-label');
   label.textContent = state.mode === 'off' ? '절전 허용'
     : state.active ? '절전 방지 중' : '터미널 대기';
-  byId('sleep-button').dataset.active = String(state.active);
-  byId('sleep-button').setAttribute('aria-label', '컴퓨터 절전 방지: ' + label.textContent);
+  const btn = byId('sleep-button');
+  btn.dataset.active = String(state.active);
+  btn.dataset.sleepState = state.mode === 'off' ? 'off' : (state.active ? 'active' : 'standby');
+  btn.setAttribute('aria-label', '컴퓨터 절전 방지: ' + label.textContent);
+  setPanelIcon(byId('sleep-icon'), state.mode === 'off' ? 'moon' : 'coffee');
   for (const option of byId('sleep-menu').querySelectorAll('[data-sleep]')) {
     option.setAttribute('aria-pressed', String(option.dataset.sleep === state.mode));
   }

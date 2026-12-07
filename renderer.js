@@ -242,7 +242,7 @@ function renderScratchChooser() {
       return openWorkspace(cwd, provider, undefined, localStorage.getItem('agent-exe-' + provider) || undefined, null);
     });
     item.dataset.scratchAgent = provider;
-    const mark = typeof agentMark === 'function' ? agentMark(provider) : document.createElement('span');
+    const mark = window.hermitGlyphs?.agentTile ? window.hermitGlyphs.agentTile(provider, { size: 18 }) : (typeof agentMark === 'function' ? agentMark(provider) : document.createElement('span'));
     const text = document.createElement('span');
     text.textContent = label;
     item.append(mark, text);
