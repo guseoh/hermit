@@ -3,7 +3,7 @@ const path = require('node:path');
 const { createChatRunner } = require('../chat-runner.cjs');
 const { capabilities } = require('../agent-diagnose.cjs');
 
-module.exports = ({ handle, probe, shellExe, send, app, sessionBus }) => {
+module.exports = ({ handle, probe, shellExe, send, app, sessionBus, capTokens = null, statusFile = null }) => {
   const runner = createChatRunner({
     probe,
     shellExe,
@@ -21,7 +21,16 @@ module.exports = ({ handle, probe, shellExe, send, app, sessionBus }) => {
         probe, shellExe, home: app?.getPath?.('home'), cacheFile: capCacheFile()
       }).catch(() => null);
     }
-    return runner.send({ ...req, capabilities: caps });
+    // U6-C: 리드가 'CLI로 스레드를 다룸'을 켰을 때만 그 대화의 능력 토큰을 env로 준다(스레드 터미널에는 주지 않는다).
+    let extraEnv = null;
+    if (capTokens && req?.lead && typeof req.lead === 'object') {
+      if (req.lead.cliControl === true) {
+        const token = capTokens.issue(req.chatId);
+        const file = statusFile?.();
+        if (token) extraEnv = { HERMIT_CAP: token, ...(file ? { HERMIT_STATUS_FILE: file } : {}) };
+      } else capTokens.revoke(req.chatId);
+    }
+    return runner.send({ ...req, capabilities: caps, extraEnv });
   });
   handle('chat-abort', chatId => runner.abort(chatId));
   app?.on?.('before-quit', () => runner.shutdown());

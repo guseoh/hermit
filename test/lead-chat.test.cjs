@@ -91,3 +91,10 @@ test('U6 D17: 카드에서 고른 담당만 고정, 리드가 적은 pinned는 �
   const picked = applyOverrides(plan, { b: { provider: 'agy' }, a: { gate: true } });
   assert.deepEqual(picked.nodes.map(n => [n.provider ?? null, n.pinned, n.gate ?? false]), [['codex', false, true], ['agy', true, false]]);
 });
+
+test('U6-C D4: 리드 CLI 스레드 제어는 기본 끔', async () => {
+  const { normalizeLead } = await load();
+  assert.equal(normalizeLead({}).cliControl, false);
+  assert.equal(normalizeLead({ cliControl: 'yes' }).cliControl, false);
+  assert.equal(normalizeLead({ cliControl: true }).cliControl, true);
+});

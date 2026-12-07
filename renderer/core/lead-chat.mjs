@@ -14,6 +14,8 @@ export function normalizeLead(raw) {
   const ids = list => (Array.isArray(list) ? [...new Set(list.filter(id => typeof id === 'string' && /^pipe-[\w-]{1,60}$/.test(id)))].slice(-50) : []);
   return {
     autoFollowUp: raw.autoFollowUp === 'run-end' ? 'run-end' : 'off',
+    // U6-C(D4): 리드 CLI가 hermit 명령으로 자기 스레드를 다룸(능력 토큰). 기본 끔.
+    cliControl: raw.cliControl === true,
     runIds: ids(raw.runIds),
     autoSent: ids(raw.autoSent)
   };

@@ -17,6 +17,12 @@ module.exports = async ({ evaluate, waitFor, assert, fs, path, profile }) => {
   const chat = `hermitAgentChat.activeChats.get(${JSON.stringify(chatId)})`;
   assert.equal(await evaluate(`${chat}.isLead() && ${chat}.getState().permissionMode`), 'plan', '리드는 읽기 전용으로 시작한다');
   assert.equal(await evaluate(`localStorage.getItem('hermit-lead-provider')`), 'claude');
+  // U6-C(D4): 리드 CLI 스레드 제어는 기본 끔, 머리 단추로 켠다.
+  const capBtn = `${chat}.tab.host.querySelector('.lead-cap-toggle')`;
+  assert.deepEqual(await evaluate(`[${capBtn}.hidden, ${capBtn}.textContent, ${chat}.lead().cliControl]`), [false, 'CLI 스레드 제어: 끔', false]);
+  await evaluate(`${capBtn}.click(); true`);
+  assert.deepEqual(await evaluate(`[${capBtn}.textContent, ${chat}.lead().cliControl]`), ['CLI 스레드 제어: 켬', true]);
+  await evaluate(`${capBtn}.click(); true`);
 
   const plan = { goal: '리드 스모크', nodes: [
     { id: 'one', title: '하나', instruction: 'one 만들기', scope: { write: ['one/**'] } },

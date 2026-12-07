@@ -166,6 +166,8 @@ contextBridge.exposeInMainWorld('workbench', {
   agentSkillInstall: ids => ipcRenderer.invoke('agent-skill-install', ids),
   agentSkillUninstall: ids => ipcRenderer.invoke('agent-skill-uninstall', ids),
   chatSend: req => ipcRenderer.invoke('chat-send', req),
+  capPaneAdd: (conversationId, paneId, runId) => ipcRenderer.invoke('cap-pane-add', conversationId, paneId, runId),
+  capForget: conversationId => ipcRenderer.invoke('cap-forget', conversationId),
   chatAbort: chatId => ipcRenderer.invoke('chat-abort', chatId),
   onChatEvent: callback => ipcRenderer.on('chat-event', (_, payload) => callback(payload)),
   sessionWatch: spec => ipcRenderer.invoke('session-watch', spec),

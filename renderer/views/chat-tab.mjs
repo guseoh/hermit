@@ -355,14 +355,28 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       syncLeadUi();
       scheduleConversationSave();
     };
+    // U6-C(D4): 리드 CLI가 hermit 명령(-Parent·prompt·tail·wait)으로 이 리드의 스레드만 다룸. 기본 끔.
+    const capBtn = document.createElement('button');
+    capBtn.type = 'button';
+    capBtn.className = 'chat-hdr-btn lead-cap-toggle';
+    capBtn.onclick = () => {
+      if (!leadState) return;
+      leadState.cliControl = !leadState.cliControl;
+      syncLeadUi();
+      scheduleConversationSave();
+      toast(leadState.cliControl ? '다음 턴부터 리드 CLI가 이 리드의 스레드만 hermit 명령으로 다룰 수 있습니다.' : '다음 턴부터 리드 CLI의 스레드 조작 권한을 거둡니다.', { kind: 'info', timeout: 4000 });
+    };
     function syncLeadUi() {
       followBtn.hidden = !leadState;
+      capBtn.hidden = !leadState;
       host.classList.toggle('lead-chat', Boolean(leadState));
       if (!leadState) return;
       followBtn.textContent = leadState.autoFollowUp === 'run-end' ? '끝나면 자동 보고: 켬' : '끝나면 자동 보고: 끔';
       followBtn.title = '켜면 DAG 실행이 끝나거나 막혔을 때 스레드 결과를 리드에 한 번 자동으로 보냅니다(사용량을 씁니다).';
+      capBtn.textContent = leadState.cliControl ? 'CLI 스레드 제어: 켬' : 'CLI 스레드 제어: 끔';
+      capBtn.title = '켜면 리드 CLI에 이 리드의 스레드만 다룰 수 있는 토큰(HERMIT_CAP)을 줍니다. 다른 터미널·다른 리드의 스레드는 다루지 못합니다.';
     }
-    headerActions.append(followBtn, recentBtn, switchBtn, handoffBtn);
+    headerActions.append(followBtn, capBtn, recentBtn, switchBtn, handoffBtn);
     header.append(titleGroup, headerActions);
 
     // ── 타임라인 ────────────────────────────────────────────────────────
@@ -1028,7 +1042,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           permissionMode,
           model: selectedModel,
           effort: selectedEffort,
-          executable: localStorage.getItem('agent-exe-' + provider) || undefined
+          executable: localStorage.getItem('agent-exe-' + provider) || undefined,
+          ...(leadState ? { lead: { cliControl: leadState.cliControl === true } } : {})
         });
         for (const sent of forwardedTurns) { sent.forwarded = true; renderTurnDom(sent); }
         syncSessionWatch();
@@ -1254,6 +1269,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (streaming) api.chatAbort?.(chatId).catch(() => {});
         saveConversationNow();
         window.hermitSessions?.unwatch?.(chatId);
+        if (leadState) api.capForget?.(chatId).catch(() => {});
         activeChats.delete(chatId);
       }
     };

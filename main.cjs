@@ -26,6 +26,8 @@ const sessionBus = new EventEmitter();
 let agentHooks = null;
 // 앱 밖 `hermit` 명령의 상태 파이프(main/status-pipe.cjs)와 렌더러가 보낸 목록·제어 허용 설정.
 let statusServer = null;
+// U6-C: 리드 대화별 능력 토큰(메모리에만). 상태 파이프가 message.cap을 이 표로 확인한다.
+const capTokens = require('./main/cap-tokens.cjs').createCapTokens();
 let statusView = null;
 let statusControl = false;
 let statusControlAgents = false;
@@ -118,6 +120,7 @@ function close(id) {
   const session = sessions.get(id);
   if (!session) return;
   sessions.delete(id);
+  capTokens.removePane(id);
   sessionTails.delete(id);
   ptyPump?.detach(id);
   updateSleepBlocker();
@@ -432,6 +435,7 @@ app.whenReady().then(() => {
     statusServer = require('./main/status-pipe.cjs').createStatusServer({
       folder: path.join(app.getPath('userData'), 'status'),
       runs,
+      caps: capTokens,
       snapshot: () => statusView,
       control: {
         enabled: () => statusControl,
@@ -897,6 +901,7 @@ app.whenReady().then(() => {
     window = null;
     gitWatcher.stop();
     statusServer?.close();
+    capTokens.clear();
     updateSleepBlocker();
     for (const id of sessions.keys()) close(id);
     codexHost.shutdown();
@@ -905,6 +910,7 @@ app.whenReady().then(() => {
   require('./main/ipc/index.cjs').registerAll({
     handle, app, shell, dialog, shellExe, changes, files, probe, codexHost, sessionBus,
     claudeAuthStatus, agentHooksReady: () => !!agentHooks,
+    capTokens, statusFile: () => statusServer?.file ?? null,
     updateNotesFile, checkForUpdate,
     onCodexRateLimits: listener => codexRateLimitListeners.add(listener),
     getWindow: () => window,

@@ -321,6 +321,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (!launched?.task) throw new Error('노드 터미널을 열지 못했습니다.');
     if (node.attempt !== attempt) return;
     taskToNode.set(launched.task.id, { runId: run.id, nodeId: node.id });
+    // U6-C: 이 스레드 패인을 리드의 능력 토큰 범위에 넣는다(리드가 CLI 제어를 켰을 때만 토큰이 있다).
+    const paneId = launched.tab?.activePane?.id;
+    if (run.parentConversationId && paneId) api.capPaneAdd?.(run.parentConversationId, paneId, run.id).catch(() => {});
     dispatch(record, { type: 'launched', nodeId: node.id, attempt, taskId: launched.task.id });
   }
 
@@ -517,6 +520,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (!run || records.has(run.id)) continue;
       const record = newRecord(run);
       const actions = reconcileRestoredRun(run, taskId => !!window.taskSessionInfo?.(taskId)?.open);
+      if (run.parentConversationId) {
+        for (const node of run.nodes) {
+          const paneId = node.taskId ? window.taskSessionInfo?.(node.taskId)?.pane?.id : null;
+          if (paneId) api.capPaneAdd?.(run.parentConversationId, paneId, run.id).catch(() => {});
+        }
+      }
       notify(record, { save: !FINISHED_RUN.includes(run.status) });
       if (!FINISHED_RUN.includes(run.status)) perform(record, actions);
     }

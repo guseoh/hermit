@@ -90,7 +90,8 @@ function resolveTerminalTarget(terminals, query) {
   return { pane: null, error: 'unknown-pane' };
 }
 
-function createStatusServer({ folder, runs, snapshot, control, isAlive = alive, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
+// caps: main/cap-tokens.cjs. message.cap이 있으면 앱 토큰 대신 능력 토큰으로 묻는다(그 리드의 스레드 패인만).
+function createStatusServer({ folder, runs, snapshot, control, caps = null, isAlive = alive, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
   const token = randomBytes(24).toString('hex');
   const name = 'hermit-status-' + process.pid + '-' + randomBytes(6).toString('hex');
   const pipe = '\\\\.\\pipe\\' + name;
@@ -111,8 +112,20 @@ function createStatusServer({ folder, runs, snapshot, control, isAlive = alive, 
       .map(run => ({ id: run.id, agent: run.agent, status: run.status, cwd: run.cwd, startedAt: run.startedAt, shellPid: run.shellPid }));
   }
 
-  function resolvePaneId(message) {
+  // 능력 토큰 범위의 터미널만.
+  const scopedTerminals = scope => ((snapshot() ?? {}).terminals ?? []).filter(t => scope.panes.has(t.id));
+
+  function resolvePaneId(message, scope = null) {
     const raw = message.pane ?? message.target ?? '';
+    if (scope) {
+      if (typeof raw !== 'string' || !raw.trim()) return { id: null, error: 'unknown-pane' };
+      if (scope.panes.has(raw) && control.isPane(raw)) return { id: raw, error: null };
+      const { pane, error } = resolveTerminalTarget(scopedTerminals(scope), raw);
+      if (pane && control.isPane(pane.id)) return { id: pane.id, error: null };
+      // 다른 대화(또는 앱 전체)의 패인이면 있다는 것만 알리고 거부한다.
+      const outside = control.isPane(raw) || resolveTerminalTarget((snapshot() ?? {}).terminals ?? [], raw).pane;
+      return { id: null, error: outside ? 'cap-denied' : (error || 'unknown-pane') };
+    }
     if (typeof raw !== 'string' || !raw.trim()) return { id: null, error: 'unknown-pane' };
     if (control.isPane(raw)) return { id: raw, error: null };
     const terms = (snapshot() ?? {}).terminals ?? [];
@@ -121,7 +134,12 @@ function createStatusServer({ folder, runs, snapshot, control, isAlive = alive, 
     return { id: null, error: error || 'unknown-pane' };
   }
 
-  function checkPaneControl(paneId) {
+  function checkPaneControl(paneId, scope = null) {
+    if (scope) {
+      if (!paneId || !control.isPane(paneId)) return 'unknown-pane';
+      if (!scope.panes.has(paneId)) return 'cap-denied';
+      return control.paneRule?.(paneId) === 'deny' ? 'pane-denied' : null;
+    }
     if (!control.enabled()) return 'control-disabled';
     if (!paneId || !control.isPane(paneId)) return 'unknown-pane';
     const rule = control.paneRule?.(paneId) ?? null;
@@ -131,7 +149,7 @@ function createStatusServer({ folder, runs, snapshot, control, isAlive = alive, 
   }
 
   function evaluateWait(spec) {
-    const terms = (snapshot() ?? {}).terminals ?? [];
+    const terms = spec.scope ? scopedTerminals(spec.scope) : (snapshot() ?? {}).terminals ?? [];
     const resolved = [];
     for (const q of spec.targets) {
       const { pane, error } = resolveTerminalTarget(terms, q);
@@ -165,10 +183,18 @@ function createStatusServer({ folder, runs, snapshot, control, isAlive = alive, 
   }
 
   function answer(message, { onAsync } = {}) {
-    const given = Buffer.from(String(message?.token ?? ''));
-    if (given.length !== expected.length || !timingSafeEqual(given, expected)) return { ok: false, error: 'unauthorized' };
+    let scope = null;
+    if (message && Object.prototype.hasOwnProperty.call(message, 'cap')) {
+      scope = caps?.lookup?.(message.cap) ?? null;
+      if (!scope) return { ok: false, error: 'cap-unknown' };
+      if (!scope.ops.has(String(message.op ?? ''))) return { ok: false, error: 'cap-denied', op: String(message.op ?? '').slice(0, 40) };
+    } else {
+      const given = Buffer.from(String(message?.token ?? ''));
+      if (given.length !== expected.length || !timingSafeEqual(given, expected)) return { ok: false, error: 'unauthorized' };
+    }
     switch (message.op) {
       case 'status': {
+        if (scope) return { ok: true, at: now(), terminals: scopedTerminals(scope), pipelines: [], external: [], control: true, scope: 'cap' };
         sweep();
         const view = snapshot() ?? {};
         const pipelines = (view.pipelines ?? []).map(({ steps, events, ...rest }) => rest);
@@ -188,7 +214,7 @@ function createStatusServer({ folder, runs, snapshot, control, isAlive = alive, 
         if (!until.size) return { ok: false, error: 'invalid' };
         const mode = message.mode === 'all' ? 'all' : 'any';
         const timeoutMs = Math.max(100, Math.min(300000, Number(message.timeoutMs) || 60000));
-        const spec = { targets, until, mode, timeoutMs, startedAt: now() };
+        const spec = { targets, until, mode, timeoutMs, startedAt: now(), scope };
         const immediate = evaluateWait(spec);
         if (immediate.done || !onAsync) return immediate.done ? immediate.result : { ok: true, timedOut: true, waitedMs: 0, matched: [] };
         onAsync(spec);
@@ -241,6 +267,7 @@ function createStatusServer({ folder, runs, snapshot, control, isAlive = alive, 
       case 'focus-direction':
       case 'browser':
       case 'layout': {
+        if (scope) return { ok: false, error: 'cap-denied', op: message.op };
         if (!control.enabled()) return { ok: false, error: 'control-disabled' };
         if (message.op === 'layout') {
           const mode = String(message.mode ?? '');
@@ -275,9 +302,9 @@ function createStatusServer({ folder, runs, snapshot, control, isAlive = alive, 
         return { ok: true };
       }
       case 'tail': {
-        const { id, error: resErr } = resolvePaneId(message);
+        const { id, error: resErr } = resolvePaneId(message, scope);
         if (!id) return { ok: false, error: resErr };
-        const err = checkPaneControl(id);
+        const err = checkPaneControl(id, scope);
         if (err) return { ok: false, error: err };
         const lines = Math.max(1, Math.min(300, Number(message.lines) || 25));
         let text = control.tail?.(id, lines) ?? '';
@@ -285,9 +312,9 @@ function createStatusServer({ folder, runs, snapshot, control, isAlive = alive, 
         return { ok: true, pane: id, text };
       }
       case 'rename': {
-        const { id, error: resErr } = resolvePaneId(message);
+        const { id, error: resErr } = resolvePaneId(message, scope);
         if (!id) return { ok: false, error: resErr };
-        const err = checkPaneControl(id);
+        const err = checkPaneControl(id, scope);
         if (err) return { ok: false, error: err };
         const nextName = String(message.name ?? '').trim().slice(0, 80);
         if (!nextName) return { ok: false, error: 'invalid' };
@@ -295,9 +322,9 @@ function createStatusServer({ folder, runs, snapshot, control, isAlive = alive, 
         return { ok: true, pane: id, name: nextName };
       }
       case 'prompt': {
-        const { id, error: resErr } = resolvePaneId(message);
+        const { id, error: resErr } = resolvePaneId(message, scope);
         if (!id) return { ok: false, error: resErr };
-        const err = checkPaneControl(id);
+        const err = checkPaneControl(id, scope);
         if (err) return { ok: false, error: err };
         const text = typeof message.text === 'string' ? message.text : '';
         if (!text || text.length > 32000) return { ok: false, error: 'invalid' };
@@ -313,9 +340,9 @@ function createStatusServer({ folder, runs, snapshot, control, isAlive = alive, 
         return { ok: true, pane: id, bracketed, submitted: submit };
       }
       case 'send-keys': {
-        const { id, error: resErr } = resolvePaneId(message);
+        const { id, error: resErr } = resolvePaneId(message, scope);
         if (!id) return { ok: false, error: resErr };
-        const err = checkPaneControl(id);
+        const err = checkPaneControl(id, scope);
         if (err) return { ok: false, error: err };
         const rawKeys = Array.isArray(message.keys) ? message.keys : (typeof message.keys === 'string' ? message.keys.split(/\s+/).filter(Boolean) : []);
         if (!rawKeys.length || rawKeys.length > 32) return { ok: false, error: 'invalid' };
@@ -329,9 +356,9 @@ function createStatusServer({ folder, runs, snapshot, control, isAlive = alive, 
         return { ok: true, pane: id, count: seqs.length };
       }
       case 'agent-start': {
-        const { id, error: resErr } = resolvePaneId(message);
+        const { id, error: resErr } = resolvePaneId(message, scope);
         if (!id) return { ok: false, error: resErr };
-        const err = checkPaneControl(id);
+        const err = checkPaneControl(id, scope);
         if (err) return { ok: false, error: err };
         const agent = String(message.agent ?? '').trim().toLowerCase();
         if (!agents.has(agent)) return { ok: false, error: 'invalid' };
@@ -342,9 +369,9 @@ function createStatusServer({ folder, runs, snapshot, control, isAlive = alive, 
       }
       case 'input':
       case 'close': {
-        const { id, error: resErr } = resolvePaneId(message);
+        const { id, error: resErr } = resolvePaneId(message, scope);
         if (!id) return { ok: false, error: resErr };
-        const err = checkPaneControl(id);
+        const err = checkPaneControl(id, scope);
         if (err) return { ok: false, error: err };
         if (message.op === 'close') { control.close(id); return { ok: true, pane: id }; }
         if (typeof message.text !== 'string' || !message.text || message.text.length > 8000) return { ok: false, error: 'invalid' };
