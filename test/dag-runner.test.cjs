@@ -87,10 +87,24 @@ test('reconcileRestoredRun: 열린 터미널은 이어 가고, 검사 중은 다
   assert.deepEqual(reconcileRestoredRun(run), [], '끝난 실행은 건드리지 않는다');
 });
 
-test('provisionalAssignment: 계획 provider → 역할 템플릿 → claude', async () => {
-  const { provisionalAssignment } = await load('agents/dag-runner.mjs');
-  const roles = [{ id: 'review', provider: 'codex' }];
-  assert.deepEqual(provisionalAssignment({ provider: 'agy', role: 'review', model: 'x' }, roles), { provider: 'agy', model: 'x', effort: null, reason: 'plan' });
-  assert.deepEqual(provisionalAssignment({ provider: null, role: 'review' }, roles), { provider: 'codex', model: null, effort: null, reason: 'role' });
-  assert.deepEqual(provisionalAssignment({ provider: null, role: 'implement' }, roles), { provider: 'claude', model: null, effort: null, reason: 'default' });
+test('U6 assignNode: 정책·사용량·실패 이력으로 담당을 정하고, Receipt에 사유를 남긴다', async () => {
+  const { assignNode, noteFailedProvider, buildReceipt, nodeSummaryLine } = await load('agents/dag-runner.mjs');
+  const { normalizePolicy } = await load('core/agent-policy.mjs');
+  const policy = normalizePolicy(null);
+  const usage = { data: { claude: { session: { usedPercent: 95 } }, codex: { session: { usedPercent: 20 } } } };
+  const node = { id: 'a', role: 'implement', provider: null };
+  const swapped = assignNode(node, { policy, usage });
+  assert.deepEqual([swapped.provider, swapped.reason, swapped.from, swapped.fromRemaining], ['codex', 'fallback:quota', 'claude', 5]);
+  // 이 노드에서 codex가 실패했다 → 다음 시도는 codex를 피한다(claude는 여유가 적어 agy).
+  node.assignment = swapped;
+  noteFailedProvider(node);
+  assert.deepEqual(node.failedProviders, ['codex']);
+  assert.equal(assignNode(node, { policy, usage }).provider, 'agy');
+  // 고정한 담당이 바닥이면 막힌다.
+  const pinned = assignNode({ id: 'b', role: 'implement', provider: 'claude', pinned: true }, { policy, usage: { data: { claude: { weekly: { usedPercent: 100 } } } } });
+  assert.equal(pinned.blocked, 'quota');
+  const run = await makeRun([{ id: 'a', title: 'A', instruction: 'x', scope: { write: [] } }]);
+  Object.assign(run.nodes[0], { status: 'done', attempt: 1, assignment: swapped });
+  assert.deepEqual(buildReceipt(run, run.nodes[0]).assignment, { reason: 'fallback:quota', from: 'claude', fromRemaining: 5, pinned: false, permission: 'acceptEdits', label: 'Codex (Claude 한도 5%로 대체)' });
+  assert.equal(nodeSummaryLine({ status: 'blocked', blockedReason: 'provider-unavailable', error: 'Claude 한도 소진' }), 'Claude 한도 소진');
 });

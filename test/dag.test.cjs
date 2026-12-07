@@ -232,3 +232,16 @@ test('rerunNode: 실패 노드는 그 노드만, 뒤 노드가 결과를 쓴 don
   assert.equal(run.nodes[0].attempt, 2);
   assert.equal(run.nodes[0].branch, 'agent/a-2');
 });
+
+test('U6: provider-unavailable 이벤트는 worktree 전에만 노드를 막고, pinned는 계획에 남는다', async () => {
+  const { createDagRun, nextRunnable, applyNodeEvent, normalizeNode } = await import(require('node:url').pathToFileURL(require('node:path').join(__dirname, '..', 'renderer', 'core', 'dag.mjs')).href);
+  assert.equal(normalizeNode({ id: 'a', pinned: true }).pinned, true);
+  assert.equal(normalizeNode({ id: 'a', pinned: 'yes' }).pinned, false);
+  const run = createDagRun({ plan: { nodes: [{ id: 'a', instruction: 'x', provider: 'claude', pinned: true }, { id: 'b', instruction: 'y', dependsOn: ['a'] }] }, cwd: 'C:\r', baseSha: 'a'.repeat(40) });
+  assert.equal(run.nodes[0].pinned, true);
+  for (const id of nextRunnable(run)) applyNodeEvent(run, { type: 'start', nodeId: id });
+  const result = applyNodeEvent(run, { type: 'provider-unavailable', nodeId: 'a', attempt: 1, error: 'Claude 한도 소진' });
+  assert.deepEqual(result.actions, ['report:a', 'schedule']);
+  assert.deepEqual([run.nodes[0].status, run.nodes[0].blockedReason, run.nodes[0].error, run.status], ['blocked', 'provider-unavailable', 'Claude 한도 소진', 'blocked']);
+  assert.equal(applyNodeEvent(run, { type: 'provider-unavailable', nodeId: 'a', attempt: 1 }).ok, false, '막힌 노드에 다시 오면 무시');
+});

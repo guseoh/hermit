@@ -1966,3 +1966,11 @@ textarea.settings-hub-text { font-family: var(--mono); resize: vertical; }
 .result-row:hover > .result-copy, .result-row:focus-within > .result-copy, .result-row > .result-copy[aria-expanded=true] { opacity: 1; }
 /* 보낼 대상 표시(UI-R07): 붙여넣기 단추 안의 대상 이름. 길면 자른다. */
 [data-paste-target] .paste-target { display: inline-block; max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; font-weight: 400; opacity: .8; }
+
+/* U6-A 역할별 담당 표 */
+.agent-policy-table { width: 100%; border-collapse: collapse; font-size: var(--text-xs); }
+.agent-policy-table th { padding: 4px 6px; color: var(--muted-foreground); font-weight: 500; text-align: left; white-space: nowrap; }
+.agent-policy-table td { padding: 3px 6px; border-top: 1px solid var(--border); vertical-align: middle; }
+.agent-policy-table td:first-child { overflow-wrap: anywhere; }
+.agent-policy-table select, .agent-policy-model { max-width: 140px; font-size: var(--text-xs); }
+.agent-policy-model { width: 110px; }

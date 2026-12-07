@@ -14,7 +14,8 @@ test('nodeActions: 막힌 이유마다 푸는 단추, 다시 실행은 실패·�
   assert.deepEqual(actions(nodeActions(run(), { status: 'blocked', blockedReason: 'uncommitted', taskId: 't' })), ['open', 'commit', 'ask-commit', 'rerun', 'skip']);
   assert.deepEqual(actions(nodeActions(run(), { status: 'blocked', blockedReason: 'scope', taskId: 't' })), ['open', 'accept-scope', 'rerun', 'skip']);
   assert.deepEqual(actions(nodeActions(run(), { status: 'blocked', blockedReason: 'conflict' })), ['resolved', 'rerun', 'skip']);
-  assert.deepEqual(actions(nodeActions(run(), { status: 'failed', taskId: 't' })), ['open', 'rerun', 'skip']);
+  assert.deepEqual(actions(nodeActions(run(), { status: 'failed', taskId: 't' })), ['open', 'rerun', 'reassign', 'skip']);
+  assert.deepEqual(actions(nodeActions(run(), { status: 'blocked', blockedReason: 'provider-unavailable' })), ['reassign', 'rerun', 'skip']);
   assert.deepEqual(actions(nodeActions(run(), { status: 'done', taskId: 't' })), ['open']);
   assert.deepEqual(actions(nodeActions(run(), { status: 'pending' })), ['skip']);
   assert.deepEqual(actions(nodeActions(run({ status: 'aborted' }), { status: 'failed', taskId: 't' })), ['open'], '중단한 실행은 터미널로만');

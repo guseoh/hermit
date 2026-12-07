@@ -2,6 +2,7 @@
 // 이어받기·대기열·교차 검토·턴 기록 진입점을 모은다. 실행 상태와 동작은 renderer/agents/orchestrator.mjs(hermitOrchestrator)가 맡는다.
 /* global projectKey, loadToolSettings, terminalFolderKey, workAreaFor, attachWorkAreaTab, activateWorkAreaTab, panelTree,
    button, toast, report, openHandoff, actionTask, reviewCwd */
+import { loadPolicy } from '../core/agent-policy.mjs';
 const kindLabels = { agent: '에이전트', verify: '검증(실행 프로필)', parallel: '병렬(두 worktree)' };
 let tab = null;
 let renderFrame = 0;
@@ -352,6 +353,8 @@ function schedule() {
 function openOrchestration({ compose = false, cwd, area = workAreaFor(), saved } = {}) {
   if (compose) {
     draft.open = true;
+    // U6: 대체 기본값은 역할 정책을 따른다(이 실행에서만 끌 수 있다).
+    draft.allowFallback = loadPolicy(localStorage).fallback.enabled;
     if (cwd) draft.cwd = cwd;
     draft.cwd ||= reviewCwd?.() || actionTask?.()?.cwd || '';
     draft.steps = [];

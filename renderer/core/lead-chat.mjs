@@ -122,15 +122,17 @@ export function planCardModel(text, ctx = {}, overrides = {}) {
   };
 }
 
+// 고정(pinned)은 카드에서 사용자가 담당을 고른 노드에만 붙는다. 리드가 계획에 적은 pinned는 지운다(D17).
 export function applyOverrides(plan, overrides = {}) {
-  if (!overrides || !Object.keys(overrides).length) return plan;
+  const picks = overrides && typeof overrides === 'object' ? overrides : {};
   return {
     ...plan,
     nodes: (plan.nodes ?? []).map(raw => {
       const id = normalizeNode(raw).id;
-      const pick = overrides[id];
-      if (!pick) return raw;
-      return { ...raw, ...(pick.provider ? { provider: pick.provider, model: pick.model ?? null } : {}), ...(typeof pick.gate === 'boolean' ? { gate: pick.gate } : {}) };
+      const pick = picks[id];
+      const node = raw && typeof raw === 'object' ? { ...raw, pinned: false } : raw;
+      if (!pick || !node) return node;
+      return { ...node, ...(pick.provider ? { provider: pick.provider, model: pick.model ?? null, pinned: true } : {}), ...(typeof pick.gate === 'boolean' ? { gate: pick.gate } : {}) };
     })
   };
 }

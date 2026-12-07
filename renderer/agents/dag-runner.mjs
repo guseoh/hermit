@@ -8,6 +8,8 @@ import {
 } from '../core/dag.mjs';
 import { outOfScope } from '../core/scope-glob.mjs';
 import { buildContract, formatContract, contractRequest } from './handoff-contract.mjs';
+import { resolveAssignment, assignmentLabel, blockedLabel, loadPolicy } from '../core/agent-policy.mjs';
+import { providerRemainingPercent } from './quota-watch.mjs';
 
 const FINISHED_RUN = ['completed', 'failed', 'aborted'];
 const RUN_STATUSES = ['running', 'blocked', 'integrating', 'completed', 'failed', 'aborted', 'interrupted'];
@@ -50,6 +52,8 @@ export function buildReceipt(run, node, { contract = null, startedAt = null, end
     attempt: node.attempt,
     provider: node.assignment?.provider ?? node.provider ?? null,
     model: node.assignment?.model ?? node.model ?? null,
+    // U6: 담당을 정한 사유(대체였다면 어디서 왜).
+    assignment: node.assignment ? { reason: node.assignment.reason ?? null, from: node.assignment.from ?? null, fromRemaining: node.assignment.fromRemaining ?? null, pinned: Boolean(node.assignment.pinned), permission: node.assignment.permission ?? null, label: assignmentLabel(node.assignment) } : null,
     startedAt,
     endedAt,
     result,
@@ -69,7 +73,7 @@ const blockedText = node => ({
   conflict: `충돌 · 파일 ${node.conflictFiles?.length ?? 0}개 · 직접 해결 필요`,
   uncommitted: '커밋하지 않은 변경이 있음',
   scope: `범위 밖 파일 ${node.scopeViolations?.length ?? 0}개`,
-  'provider-unavailable': '담당 CLI를 쓸 수 없음',
+  'provider-unavailable': node.error || '담당 CLI를 쓸 수 없음',
   gate: '시작 승인 대기'
 })[node.blockedReason] ?? '막힘';
 
@@ -117,6 +121,7 @@ export function normalizeSavedDagRun(raw) {
       scopeViolations: files(item.scopeViolations),
       verifyResult: item.verifyResult && typeof item.verifyResult === 'object' ? { profile: text(item.verifyResult.profile, 80), verdict: text(item.verifyResult.verdict, 20), durationMs: Number(item.verifyResult.durationMs) || null } : null,
       assignment: item.assignment && typeof item.assignment === 'object' ? { ...item.assignment } : null,
+      failedProviders: Array.isArray(item.failedProviders) ? item.failedProviders.filter(id => ['claude', 'codex', 'agy'].includes(id)).slice(0, 3) : [],
       error: text(item.error, 1000),
       summaryLine: text(item.summaryLine, 200)
     };
@@ -173,11 +178,22 @@ export function reconcileRestoredRun(run, isTaskOpen = () => false) {
   return actions;
 }
 
-// 노드 담당(U6 정책 전 임시): 계획의 provider → 역할 템플릿 → claude.
-export function provisionalAssignment(node, roles = []) {
-  const role = roles.find(item => item.id === node.role);
-  const provider = node.provider || (['claude', 'codex', 'agy'].includes(role?.provider) ? role.provider : 'claude');
-  return { provider, model: node.model ?? null, effort: node.effort ?? null, reason: node.provider ? 'plan' : role?.provider ? 'role' : 'default' };
+// 노드 담당(U6 역할 정책, renderer/core/agent-policy.mjs). usage: 상태 바 사용량({ data, agyExhausted }).
+export function assignNode(node, { policy, projectKey = '', usage = null, available = null } = {}) {
+  return resolveAssignment(node, {
+    policy,
+    projectKey,
+    available,
+    failed: node.failedProviders ?? [],
+    remaining: id => providerRemainingPercent(id, usage?.data ?? null, usage?.agyExhausted ?? null)
+  });
+}
+
+// 이 시도의 담당이 실패했다: 다음 시도에서 (고정이 아니면) 피한다.
+export function noteFailedProvider(node) {
+  const id = node.assignment?.provider;
+  if (!id) return;
+  node.failedProviders = [...new Set([...(node.failedProviders ?? []), id])].slice(-3);
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
@@ -227,7 +243,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   function failNode(record, node, attempt, error) {
     if (node.attempt !== attempt) return;
     const message = window.ipcMessage?.(error) ?? String(error?.message ?? error);
-    if (node.status === 'running' || node.status === 'verifying') dispatch(record, { type: 'agent-failed', nodeId: node.id, attempt, error: message });
+    if (node.status === 'running' || node.status === 'verifying') {
+      if (node.taskId) noteFailedProvider(node);
+      dispatch(record, { type: 'agent-failed', nodeId: node.id, attempt, error: message });
+    }
     else window.report?.(error);
   }
 
@@ -243,8 +262,20 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     notify(record);
   }
 
+  const currentPolicy = () => loadPolicy(localStorage, { seedOrder: window.hermitQuotaWatch?.getPrefs?.()?.fallbackOrder ?? null });
+  // workspace.js projectKey와 같은 키(설정의 프로젝트별 덮어쓰기).
+  const projectKeyOf = cwd => String(cwd ?? '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
+
   async function prepareNode(record, node, attempt) {
     const { run } = record;
+    // 담당을 먼저 정한다. 쓸 수 없으면 worktree를 만들지 않고 막는다.
+    const assignment = assignNode(node, { policy: currentPolicy(), projectKey: projectKeyOf(run.cwd), usage: window.hermitAgentUsage?.state ?? null });
+    node.assignment = assignment;
+    if (assignment.blocked) {
+      dispatch(record, { type: 'provider-unavailable', nodeId: node.id, attempt, error: blockedLabel(assignment) });
+      return;
+    }
+    if (String(assignment.reason).startsWith('fallback:')) window.toast?.(`'${node.title}' 노드를 ${assignmentLabel(assignment)}로 시작합니다.`, { kind: 'warn', timeout: 7000 });
     const prepared = await api.dagNodePrepare({ cwd: run.cwd, runId: run.id, nodeId: node.id, attempt, baseSha: run.baseSha, deps: dependencyBranches(run, node.id) });
     if (node.attempt !== attempt) return;
     node.worktreeId = prepared.worktreeId;
@@ -270,8 +301,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const { run } = record;
     const receipts = await receiptsFor(record);
     const deps = node.dependsOn.map(id => ({ node: nodeOf(run, id), receipt: receipts.get(id) ?? null })).filter(dep => dep.node?.status === 'done');
-    const roles = window.hermitOrchestrator?.rolesFor?.() ?? [];
-    node.assignment = provisionalAssignment(node, roles);
+    node.assignment ??= assignNode(node, { policy: currentPolicy(), projectKey: projectKeyOf(run.cwd), usage: window.hermitAgentUsage?.state ?? null });
     const prompt = buildNodePrompt(run, node, deps);
     const launched = await window.createPipelineTaskSession?.({
       name: `${shortGoal(run)} · ${node.title}`,
@@ -501,8 +531,24 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const node = record && nodeOf(record.run, ref.nodeId);
     if (!node || node.taskId !== task.id || node.status !== 'running') return;
     if (state === 'done') dispatch(record, { type: 'agent-done', nodeId: node.id, attempt: node.attempt });
-    else if (state === 'failed' || hookEvent === 'agy-quota') dispatch(record, { type: 'agent-failed', nodeId: node.id, attempt: node.attempt, error: hookEvent === 'agy-quota' ? '한도 소진' : '에이전트 실행 실패' });
+    else if (state === 'failed' || hookEvent === 'agy-quota') {
+      noteFailedProvider(node);
+      dispatch(record, { type: 'agent-failed', nodeId: node.id, attempt: node.attempt, error: hookEvent === 'agy-quota' ? '한도 소진' : '에이전트 실행 실패' });
+    }
   });
+
+  // 담당 CLI를 직접 고른다(고정). 못 쓴 노드·실패한 노드를 다른 CLI로 다시 돌릴 때.
+  function reassign(runId, nodeId, provider) {
+    const record = recordOf(runId);
+    const node = record && nodeOf(record.run, nodeId);
+    if (!node || !['claude', 'codex', 'agy'].includes(provider) || !['blocked', 'failed'].includes(node.status)) return { ok: false };
+    node.provider = provider;
+    node.model = null;
+    node.effort = null;
+    node.pinned = true;
+    node.assignment = null;
+    return rerun(runId, nodeId);
+  }
 
   window.hermitDag = {
     startDagRun,
@@ -518,6 +564,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     commitNode,
     askCommit,
     rerun,
+    reassign,
+    assignmentLabel,
     abortRun,
     mergeIntoBase,
     keepBranch,

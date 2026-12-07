@@ -35,7 +35,9 @@ export function normalizeNode(raw = {}) {
     scope: { write: write.map(glob => String(glob ?? '').trim()).slice(0, 21) },
     dependsOn: [...new Set((Array.isArray(node.dependsOn) ? node.dependsOn : []).map(id => String(id ?? '').trim()))],
     verify: profile ? { profile } : null,
-    gate: node.gate === true
+    gate: node.gate === true,
+    // 계획 카드에서 사용자가 고른 담당(U6 정책보다 먼저, 대체하지 않음). 리드가 낸 값은 카드가 지운다(D17).
+    pinned: node.pinned === true
   };
 }
 
@@ -310,6 +312,14 @@ export function applyNodeEvent(run, event = {}) {
       if (node.status !== 'running') return { ok: false, ignored: true, actions: [] };
       node.status = 'verifying';
       return finishRun(['check:' + node.id]);
+    }
+    // U6: 담당 CLI를 쓸 수 없다(고정했는데 한도 바닥·미설치, 또는 대체할 곳 없음). worktree를 만들기 전에 막는다.
+    case 'provider-unavailable': {
+      if (node.status !== 'running' || node.worktreePath) return { ok: false, ignored: true, actions: [] };
+      node.status = 'blocked';
+      node.blockedReason = 'provider-unavailable';
+      node.error = str(event.error, 300);
+      return finishRun(['report:' + node.id, 'schedule']);
     }
     case 'agent-failed':
     case 'aborted': {

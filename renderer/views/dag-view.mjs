@@ -27,8 +27,10 @@ export function nodeActions(run, node) {
     if (node.blockedReason === 'uncommitted') list.push(['Hermit이 커밋', 'commit'], ['에이전트에게 커밋 요청', 'ask-commit']);
     if (node.blockedReason === 'scope') list.push(['범위 밖 받아들이기', 'accept-scope']);
     if (node.blockedReason === 'conflict') list.push(['충돌 해결함', 'resolved']);
+    if (node.blockedReason === 'provider-unavailable') list.push(['다른 CLI로 시작', 'reassign']);
   }
   if (['failed', 'blocked'].includes(node.status)) list.push(['다시 실행', 'rerun']);
+  if (node.status === 'failed') list.push(['다른 CLI로 다시', 'reassign']);
   if (['pending', 'ready', 'blocked', 'failed'].includes(node.status)) list.push(['건너뛰기', 'skip']);
   return list;
 }
@@ -49,7 +51,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   };
   const shortGoal = run => run.goal.split(/\r?\n/, 1)[0].slice(0, 60) || 'DAG 실행';
 
-  async function runNodeAction(run, node, action) {
+  async function runNodeAction(run, node, action, anchor) {
     const api = dag();
     if (!api) return;
     switch (action) {
@@ -65,6 +67,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       case 'accept-scope': api.acceptScope(run.id, node.id); return;
       case 'resolved': await api.resolveConflict(run.id, node.id); return;
       case 'skip': api.skipNode(run.id, node.id); return;
+      case 'reassign': {
+        // 고른 CLI는 고정된다(정책·대체보다 먼저).
+        const current = node.assignment?.provider ?? node.provider;
+        const rect = anchor?.getBoundingClientRect?.() ?? { left: 200, bottom: 120 };
+        showContextMenu(['claude', 'codex', 'agy'].filter(id => id !== current).map(id => [(PROVIDER[id] ?? id) + '로 다시 실행 (고정)', () => api.reassign(run.id, node.id, id)]),
+          rect.left, rect.bottom + 4, `'${node.title}' 담당 CLI`);
+        return;
+      }
       case 'rerun': {
         const result = api.rerun(run.id, node.id);
         if (result.ok) return;
@@ -78,7 +88,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   function actionButtons(run, node, className) {
     return nodeActions(run, node).map(([label, action]) => {
-      const item = btn(label, () => runNodeAction(run, node, action), className);
+      const item = btn(label, event => runNodeAction(run, node, action, event.currentTarget), className);
       item.dataset.action = action;
       return item;
     });
@@ -105,7 +115,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     head.append(el('span', 'dag-node-glyph', nodeGlyph(node.status)), el('strong', 'dag-node-title', node.title), el('span', 'dag-node-id', node.id));
     const meta = el('div', 'dag-node-meta');
     const who = node.assignment?.provider ?? node.provider;
-    meta.append(el('span', 'dag-chip', who ? (PROVIDER[who] ?? who) + (node.assignment?.model ? ' · ' + node.assignment.model : '') : '정책'));
+    meta.append(el('span', 'dag-chip', node.assignment ? dag().assignmentLabel(node.assignment) : who ? (PROVIDER[who] ?? who) + (node.pinned ? ' · 고정' : '') : '정책'));
     if (node.dependsOn.length) meta.append(el('span', 'dag-node-deps', '← ' + node.dependsOn.join(', ')));
     if (node.attempt > 1) meta.append(el('span', 'dag-chip', `시도 ${node.attempt}`));
     const line = el('p', 'dag-node-line', node.summaryLine || dag().summaryLine(node));
@@ -248,7 +258,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const lead = btn('리드', () => openLead(run), 'dag-crumb');
     lead.disabled = !run.parentConversationId;
     crumbs.append(lead, el('span', 'dag-crumb-sep', '›'), el('span', 'dag-crumb-node', `스레드 ${index}/${run.nodes.length} · ${node.title}`));
-    if (who) crumbs.append(el('span', 'dag-chip', PROVIDER[who] ?? who));
+    if (who) crumbs.append(el('span', 'dag-chip', node.assignment ? api.assignmentLabel(node.assignment) : PROVIDER[who] ?? who));
     const actions = el('div', 'pane-pipeline-actions');
     const state = el('span', 'pane-pipeline-status', `${nodeGlyph(node.status)} ${node.summaryLine || api.summaryLine(node)}`);
     actions.append(state, ...actionButtons(run, node, '').filter(button => button.dataset.action !== 'open'), btn('실행 보기', () => show(run.id), 'ghost'));

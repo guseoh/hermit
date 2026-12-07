@@ -3,6 +3,8 @@
 // 터미널 설정은 renderer/core/terminal-config.mjs, 프로필은 renderer/core/profiles.mjs, 단축키는 keybindings.js가 저장한다.
 // 바꾸면 바로 반영되고(열린 터미널 포함), 따로 저장 단추가 없다.
 import { schemes, colorKeys, ansiKeys, schemeTheme } from '../core/terminal-schemes.mjs';
+import { loadPolicy, savePolicy, setRoleRule, POLICY_PERMISSIONS, PERMISSION_LABELS } from '../core/agent-policy.mjs';
+import { VALID_EFFORT_VALUES } from '../core/model-switch.mjs';
 
 const TABS = [
   { id: 'appearance', label: '외관 & 테마' },
@@ -1327,10 +1329,68 @@ function buildInstructionsTab() {
   pane.dataset.settingsPane = 'instructions-mcp';
   const instructions = buildInstructionsPane();
   const mcp = buildMcpPane();
+  const policy = buildAgentPolicyCard();
   const handoff = buildHandoffPrefsCard();
   const agents = buildAgentsExtra();
-  pane.append(instructions.element, mcp.element, handoff.element, agents.element);
-  return { element: pane, refresh: () => { instructions.refresh(); mcp.refresh(); handoff.refresh(); agents.refresh(false); }, dirty: instructions.dirty };
+  pane.append(instructions.element, mcp.element, policy.element, handoff.element, agents.element);
+  return { element: pane, refresh: () => { instructions.refresh(); mcp.refresh(); policy.refresh(); handoff.refresh(); agents.refresh(false); }, dirty: instructions.dirty };
+}
+
+// U6-A: 역할별 담당(renderer/core/agent-policy.mjs). DAG 노드와 단계형 파이프라인이 담당 CLI·모델·권한을 여기서 정한다.
+// 고정한 역할은 한도가 바닥나도 바꾸지 않고 노드를 멈춘다. 고정하지 않은 역할만 아래 순서로 대체한다.
+function buildAgentPolicyCard() {
+  const seed = () => window.hermitQuotaWatch?.getPrefs?.()?.fallbackOrder ?? null;
+  const table = el('table', 'agent-policy-table');
+  const fallbackBox = el('div', 'settings-hub-list');
+  const box = card('역할별 담당', el('p', 'settings-hub-muted', '노드·단계의 역할마다 쓸 CLI를 정합니다. 우선순위: 계획 카드에서 고른 값 → 이 표 → 리드가 계획에 적은 제안. 고정한 역할은 한도가 바닥나도 바꾸지 않고 멈춥니다.'), table, fallbackBox);
+  const providerLabels = [['', '정하지 않음'], ['claude', 'Claude'], ['codex', 'Codex'], ['agy', 'Antigravity']];
+  const update = (roleId, patch) => { savePolicy(localStorage, setRoleRule(loadPolicy(localStorage, { seedOrder: seed() }), roleId, patch)); refresh(); };
+  function refresh() {
+    const policy = loadPolicy(localStorage, { seedOrder: seed() });
+    const roles = (window.hermitOrchestrator?.rolesFor?.() ?? []).filter(role => role.kind === 'agent' || !role.kind);
+    const ids = [...new Set([...roles.map(role => role.id), ...Object.keys(policy.roles)])];
+    const head = el('tr');
+    for (const name of ['역할', 'CLI', '모델', 'effort', '권한', '고정']) head.append(el('th', '', name));
+    const rows = ids.map(id => {
+      const rule = policy.roles[id] ?? {};
+      const title = roles.find(role => role.id === id)?.title;
+      const tr = el('tr');
+      tr.dataset.role = id;
+      const model = el('input', 'agent-policy-model');
+      model.value = rule.model ?? '';
+      model.placeholder = 'CLI 기본';
+      model.setAttribute('aria-label', id + ' 모델');
+      model.onchange = () => update(id, { model: model.value.trim() || null });
+      const cells = [
+        el('span', '', title ? `${title} (${id})` : id),
+        select(providerLabels, rule.provider ?? '', value => update(id, { provider: value || null }), id + ' CLI'),
+        model,
+        select([['', 'CLI 기본'], ...VALID_EFFORT_VALUES.map(value => [value, value])], rule.effort ?? '', value => update(id, { effort: value || null }), id + ' effort'),
+        select([['', '기본값 따름'], ...POLICY_PERMISSIONS.map(value => [value, PERMISSION_LABELS[value]])], rule.permission ?? '', value => update(id, { permission: value || null }), id + ' 권한'),
+        toggle(Boolean(rule.pinned), value => update(id, { pinned: value }), id + ' 고정')
+      ];
+      for (const cell of cells) { const td = el('td'); td.append(cell); tr.append(td); }
+      return tr;
+    });
+    table.replaceChildren(head, ...rows);
+    const fb = policy.fallback;
+    const setFallback = patch => { const next = loadPolicy(localStorage, { seedOrder: seed() }); Object.assign(next.fallback, patch); savePolicy(localStorage, next); refresh(); };
+    const orders = [['claude,codex,agy', 'Claude → Codex → Antigravity'], ['codex,claude,agy', 'Codex → Claude → Antigravity'], ['claude,agy,codex', 'Claude → Antigravity → Codex'], ['agy,claude,codex', 'Antigravity → Claude → Codex']];
+    const current = fb.order.join(',');
+    if (!orders.some(([value]) => value === current)) orders.push([current, fb.order.join(' → ')]);
+    const reserve = el('input', 'settings-hub-number');
+    reserve.type = 'number';
+    Object.assign(reserve, { min: 0, max: 50, step: 1, value: fb.reservePercent });
+    reserve.setAttribute('aria-label', '대체 기준 남은 사용량');
+    reserve.onchange = () => setFallback({ reservePercent: Number(reserve.value) });
+    fallbackBox.replaceChildren(
+      row('고정하지 않은 역할 대체', '남은 사용량이 기준 이하이거나 실행이 실패하면 다음 CLI로 바꿉니다. 바꾼 사유는 카드·배너·결과 기록에 남습니다.', toggle(fb.enabled, value => setFallback({ enabled: value }), '고정하지 않은 역할 대체')),
+      row('대체 순서', '', select(orders, current, value => setFallback({ order: value.split(',') }), '대체 순서')),
+      row('대체 기준(남은 사용량 %)', '상태 바 사용량 기준. 모르면 바꾸지 않습니다.', reserve)
+    );
+  }
+  refresh();
+  return { element: box, refresh };
 }
 
 function buildHandoffPrefsCard() {

@@ -83,3 +83,11 @@ test('wantsAutoFollowUp: run-end일 때 끝나거나 더 갈 노드가 없을 �
   assert.equal(wantsAutoFollowUp(normalizeLead({}), run('completed')), false, '기본은 끔(D3)');
   assert.equal(normalizeLead(null), null);
 });
+
+test('U6 D17: 카드에서 고른 담당만 고정, 리드가 적은 pinned는 지운다', async () => {
+  const { applyOverrides } = await load();
+  const plan = { nodes: [{ id: 'a', instruction: 'x', provider: 'codex', pinned: true }, { id: 'b', instruction: 'y' }] };
+  assert.deepEqual(applyOverrides(plan).nodes.map(n => n.pinned), [false, false]);
+  const picked = applyOverrides(plan, { b: { provider: 'agy' }, a: { gate: true } });
+  assert.deepEqual(picked.nodes.map(n => [n.provider ?? null, n.pinned, n.gate ?? false]), [['codex', false, true], ['agy', true, false]]);
+});
