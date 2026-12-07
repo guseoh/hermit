@@ -1,7 +1,8 @@
 // M3: Orca 스타일 네이티브 채팅 UI 탭(Claude stream-json / Codex exec --json) + [채팅 | 터미널] 무손실 전환
 // + 턴별 자동 Git 체크포인트 1클릭 복구 + 크로스 에이전트 인계 + 공용 @멘션·/프리셋·대기열.
 import { parseMarkdownBlocks, summarizeToolCalls, renderInlineNodes, computeBlockPatch, isNearBottom } from '../core/chat-markdown.mjs';
-import { defaultSlashPresets, detectTrigger, composePayload, createPromptQueue } from '../core/composer-queue.mjs';
+import { composePayload, createPromptQueue } from '../core/composer-queue.mjs';
+import { createComposerBar } from './composer-bar.mjs';
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const activeChats = new Map(); // chatId -> controller
@@ -182,20 +183,18 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     let tabTitle = name || `${providerLabel} 채팅` + (spaceName ? ` · ${spaceName}` : '');
 
     let currentSessionId = sessionId;
-    let permissionMode = 'default'; // 'default' | 'plan' | 'auto'
+    let permissionMode = 'default'; // 'default' | 'plan' | 'acceptEdits' | 'claude-auto' | 'auto'
     let selectedModel = null;
     let selectedEffort = null;
+    let selectedBranch = '';
     let useWorktree = false;
+    let worktreeCreated = false;
     let streaming = false;
     let currentTurn = null;
     let saveTimer = null;
     const turns = []; // { id, userText, attachments, checkpoint, assistantText, tools: [], status, startedAt, durationMs }
-    const attachments = [];
     const queue = createPromptQueue();
     let queueSendFailed = false;
-    let activeTrigger = null;
-    let suggestItems = [];
-    let suggestIndex = 0;
 
     function snapshotConversation() {
       const firstTitle = turns[0]?.userText ? turns[0].userText.split(/\r?\n/, 1)[0].trim().slice(0, 60) : '';
@@ -283,17 +282,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const headerActions = document.createElement('div');
     headerActions.className = 'chat-tab-actions';
 
-    const permSelect = document.createElement('select');
-    permSelect.className = 'chat-perm-select';
-    permSelect.setAttribute('aria-label', '권한 모드');
-    for (const [val, label] of [['default', '표준'], ['plan', '계획(Plan)'], ['auto', '자동 승인']]) {
-      const opt = document.createElement('option');
-      opt.value = val;
-      opt.textContent = label;
-      permSelect.append(opt);
-    }
-    permSelect.onchange = () => { permissionMode = permSelect.value; };
-
     const switchBtn = document.createElement('button');
     switchBtn.type = 'button';
     switchBtn.className = 'chat-hdr-btn';
@@ -347,7 +335,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       showContextMenu(entries, rect.left, rect.bottom + 4, '최근 채팅');
     };
 
-    headerActions.append(permSelect, recentBtn, switchBtn, handoffBtn);
+    headerActions.append(recentBtn, switchBtn, handoffBtn);
     header.append(titleGroup, headerActions);
 
     // ── 타임라인 ────────────────────────────────────────────────────────
@@ -380,44 +368,67 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }, { passive: true });
     timelineWrap.append(timeline, jumpBtn);
 
-    // ── 하단 입력(스마트 컴포저 공용 로직) ───────────────────────────────
+    // ── 하단 입력(U4-A 공용 컴포저 바) ──────────────────────────────────
     const footer = document.createElement('div');
     footer.className = 'chat-composer';
 
-    const suggestPop = document.createElement('div');
-    suggestPop.className = 'composer-suggest';
-    suggestPop.hidden = true;
-
-    const queueBar = document.createElement('div');
-    queueBar.className = 'composer-queue-bar';
-    queueBar.hidden = true;
-
-    const attachBar = document.createElement('div');
-    attachBar.className = 'composer-attach-bar';
-    attachBar.hidden = true;
-
-    const inputRow = document.createElement('div');
-    inputRow.className = 'composer-input-row';
-    const textarea = document.createElement('textarea');
-    textarea.className = 'composer-textarea chat-textarea';
-    textarea.rows = 2;
-    textarea.placeholder = `${providerLabel}에게 메시지 보내기 (Enter 전송 · Shift+Enter 줄바꿈 · @파일/diff/error · /프리셋 · Ctrl+V 스크린샷)`;
-    textarea.setAttribute('aria-label', `${providerLabel} 채팅 입력`);
-
-    const sendBtn = document.createElement('button');
-    sendBtn.type = 'button';
-    sendBtn.className = 'composer-btn primary';
-    sendBtn.textContent = '전송 ↵';
-
-    const abortBtn = document.createElement('button');
-    abortBtn.type = 'button';
-    abortBtn.className = 'composer-btn';
-    abortBtn.textContent = '중단';
-    abortBtn.hidden = true;
-    abortBtn.onclick = () => api.chatAbort?.(chatId).catch(report);
-
-    inputRow.append(textarea, abortBtn, sendBtn);
-    footer.append(suggestPop, queueBar, attachBar, inputRow);
+    const composerBar = createComposerBar({
+      mode: 'chat',
+      placeholder: `${providerLabel}에게 메시지 보내기 (Enter 전송 · Shift+Enter 줄바꿈 · @파일/diff/error · /프리셋 · Ctrl+V 스크린샷)`,
+      getContext: () => ({
+        provider,
+        cwd: workCwd,
+        branch: selectedBranch,
+        worktree: useWorktree,
+        model: selectedModel,
+        effort: selectedEffort,
+        permission: permissionMode,
+        session: window.hermitSessions?.get?.(chatId) ?? null,
+        streaming,
+        busy: streaming,
+        disabled: false,
+        pane: null
+      }),
+      onSubmit: ({ text, attachments: atts }) => {
+        if (streaming) {
+          queue.enqueue(chatId, { text, attachments: [...atts] });
+          renderQueueBar();
+          return true;
+        }
+        dispatchTurn(text, atts);
+        return true;
+      },
+      onAbort: () => api.chatAbort?.(chatId).catch(report),
+      onConfigChange: patch => {
+        if (patch.model !== undefined) selectedModel = patch.model;
+        if (patch.effort !== undefined) selectedEffort = patch.effort;
+        if (patch.permission !== undefined) permissionMode = patch.permission;
+        if (patch.cwd !== undefined) {
+          workCwd = patch.cwd;
+          tab.cwd = workCwd;
+          metaEl.textContent = workCwd.split(/[\\/]/).filter(Boolean).at(-1) || workCwd;
+          metaEl.title = workCwd;
+          selectedBranch = '';
+        }
+        if (patch.branch !== undefined) selectedBranch = patch.branch;
+        if (patch.worktree !== undefined) useWorktree = Boolean(patch.worktree);
+        scheduleConversationSave();
+        composerBar.sync();
+      },
+      onOpenSession: anchor => {
+        const session = window.hermitSessions?.get?.(chatId) ?? null;
+        window.hermitSessionPopover?.open?.({
+          anchor,
+          mode: 'chat',
+          provider,
+          session,
+          sessionId: currentSessionId || session?.sessionId || null
+        });
+      }
+    });
+    const textarea = composerBar.textarea;
+    const queueBar = composerBar.queueBar;
+    footer.append(composerBar.el);
     host.append(header, timelineWrap, footer);
 
     async function restoreTurnCheckpoint(turn, btn) {
@@ -645,23 +656,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
     }
 
-    function renderAttachBar() {
-      if (!attachments.length) { attachBar.hidden = true; attachBar.replaceChildren(); return; }
-      attachBar.hidden = false;
-      attachBar.replaceChildren(...attachments.map((att, idx) => {
-        const chip = document.createElement('span');
-        chip.className = 'composer-chip';
-        chip.textContent = (att.kind === 'image' ? '🖼 ' : '📎 ') + att.name;
-        const rm = document.createElement('button');
-        rm.type = 'button';
-        rm.className = 'composer-chip-rm';
-        rm.textContent = '×';
-        rm.onclick = () => { attachments.splice(idx, 1); renderAttachBar(); };
-        chip.append(rm);
-        return chip;
-      }));
-    }
-
     function renderQueueBar() {
       const items = queue.list(chatId);
       savePersistedChatQueue(chatId, items);
@@ -728,13 +722,32 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     function setStreaming(on) {
       streaming = on;
-      abortBtn.hidden = !on;
-      sendBtn.textContent = on ? '대기열 추가 ↵' : '전송 ↵';
+      composerBar.sync();
     }
 
     async function dispatchTurn(rawText, turnAttachments) {
       const payload = composePayload(rawText, turnAttachments);
       if (!payload) return;
+      // worktree가 켜져 있고 아직 만들지 않았으면 다음 턴 전에 기존 worktree-setup 흐름으로 생성한다.
+      if (useWorktree && !worktreeCreated && workCwd && api.taskWorktreeCreate) {
+        try {
+          const created = await api.taskWorktreeCreate(workCwd, rawText.slice(0, 36) || tabTitle, chatId, selectedBranch || undefined);
+          if (created?.directory) {
+            if (api.worktreeSetupApply) {
+              await api.worktreeSetupApply(workCwd, created.directory, {}).catch(() => {});
+            }
+            workCwd = created.directory;
+            selectedBranch = created.branch || selectedBranch;
+            worktreeCreated = true;
+            tab.cwd = workCwd;
+            metaEl.textContent = workCwd.split(/[\\/]/).filter(Boolean).at(-1) || workCwd;
+            metaEl.title = workCwd;
+            composerBar.sync();
+          }
+        } catch (err) {
+          toast('worktree를 만들지 못해 현재 폴더에서 이어갑니다: ' + (err?.message || err), { kind: 'warn', timeout: 3000 });
+        }
+      }
       let checkpoint = null;
       if (workCwd && api.checkpointCreate) {
         try { checkpoint = await api.checkpointCreate(workCwd, chatId, rawText.slice(0, 60)); } catch {}
@@ -778,26 +791,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         saveConversationNow();
         return false;
       }
-    }
-
-    function submitInput() {
-      const raw = textarea.value.trim();
-      if (!raw && !attachments.length) return;
-      if (streaming) {
-        queue.enqueue(chatId, { text: raw, attachments: [...attachments] });
-        textarea.value = '';
-        attachments.length = 0;
-        renderAttachBar();
-        renderQueueBar();
-        suggestPop.hidden = true;
-        return;
-      }
-      const atts = [...attachments];
-      textarea.value = '';
-      attachments.length = 0;
-      renderAttachBar();
-      suggestPop.hidden = true;
-      dispatchTurn(raw, atts);
     }
 
     function onEvent(ev) {
@@ -877,76 +870,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       openAgentChatTab({ provider: targetProvider, cwd: workCwd, area: newArea, initialPrompt: summary });
     }
 
-    // 슬래시 프리셋 자동완성 (채팅창 공용)
-    function updateSuggest() {
-      const trig = detectTrigger(textarea.value, textarea.selectionStart);
-      if (!trig || trig.kind !== 'slash') { suggestPop.hidden = true; activeTrigger = null; return; }
-      activeTrigger = trig;
-      const q = trig.query.toLowerCase();
-      suggestItems = defaultSlashPresets
-        .filter(p => !q || p.command.toLowerCase().includes(q) || p.label.toLowerCase().includes(q))
-        .map(p => ({ title: p.command, desc: p.label, insert: p.prompt }));
-      if (!suggestItems.length) { suggestPop.hidden = true; return; }
-      suggestIndex = 0;
-      suggestPop.hidden = false;
-      suggestPop.replaceChildren(...suggestItems.map((it, idx) => {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'composer-suggest-item';
-        b.setAttribute('aria-selected', String(idx === suggestIndex));
-        const st = document.createElement('strong');
-        st.textContent = it.title;
-        const sp = document.createElement('span');
-        sp.textContent = it.desc;
-        b.append(st, sp);
-        b.onmousedown = e => {
-          e.preventDefault();
-          textarea.value = it.insert;
-          suggestPop.hidden = true;
-          textarea.focus();
-        };
-        return b;
-      }));
-    }
+    const onSessionUpdate = event => {
+      if (event.detail?.key === chatId) composerBar.sync();
+    };
+    document.addEventListener('hermit-session-update', onSessionUpdate);
 
-    textarea.addEventListener('input', updateSuggest);
-    textarea.addEventListener('keydown', event => {
-      if (event.isComposing || event.keyCode === 229) return;
-      if (!suggestPop.hidden && suggestItems.length) {
-        if (event.key === 'ArrowDown') { event.preventDefault(); suggestIndex = (suggestIndex + 1) % suggestItems.length; updateSuggest(); return; }
-        if (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey)) {
-          event.preventDefault();
-          textarea.value = suggestItems[suggestIndex].insert;
-          suggestPop.hidden = true;
-          return;
-        }
-        if (event.key === 'Escape') { event.preventDefault(); suggestPop.hidden = true; return; }
-      }
-      if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.altKey) {
-        event.preventDefault();
-        submitInput();
-      }
-    });
-    textarea.addEventListener('paste', async event => {
-      const items = [...(event.clipboardData?.items ?? [])];
-      const imgItem = items.find(it => it.type && it.type.startsWith('image/'));
-      if (!imgItem || !api.saveAttachment) return;
-      event.preventDefault();
-      try {
-        const blob = imgItem.getAsFile();
-        if (!blob) return;
-        const bytes = new Uint8Array(await blob.arrayBuffer());
-        const saved = await api.saveAttachment(bytes, blob.type || 'image/png');
-        const filePath = typeof saved === 'string' ? saved : saved?.path;
-        if (filePath) {
-          attachments.push({ name: filePath.split(/[\\/]/).at(-1) || 'image.png', path: filePath, kind: 'image' });
-          renderAttachBar();
-        }
-      } catch (error) { report(error); }
-    });
-    sendBtn.onclick = submitInput;
-
-    if (initialPrompt) textarea.value = initialPrompt;
+    if (initialPrompt) composerBar.setValue(initialPrompt);
 
     const tab = {
       id: 'chat-' + chatId,
@@ -958,10 +887,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       chatId,
       conversationId: chatId,
       provider,
-      focusEditor: () => textarea.focus(),
+      focusEditor: () => composerBar.focus(),
       onClose: () => {
         if (renderRafId !== null) { cancelAnimationFrame(renderRafId); renderRafId = null; }
         pendingRenderTurns.clear();
+        document.removeEventListener('hermit-session-update', onSessionUpdate);
+        composerBar.destroy();
         if (streaming) api.chatAbort?.(chatId).catch(() => {});
         saveConversationNow();
         window.hermitSessions?.unwatch?.(chatId);
@@ -982,11 +913,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       api.conversationLoad(conversationId).then(saved => {
         if (!saved || !activeChats.has(chatId)) return;
         if (saved.sessionId) { currentSessionId = saved.sessionId; syncSessionPill(); }
-        if (saved.permission) { permissionMode = saved.permission; permSelect.value = permissionMode; }
+        if (saved.permission) { permissionMode = saved.permission; }
         if (saved.model) selectedModel = saved.model;
         if (saved.effort) selectedEffort = saved.effort;
+        if (saved.worktree !== undefined) useWorktree = Boolean(saved.worktree);
         if (saved.cwd) { workCwd = saved.cwd; tab.cwd = workCwd; metaEl.textContent = workCwd.split(/[\\/]/).filter(Boolean).at(-1) || workCwd; metaEl.title = workCwd; }
         if (saved.title) { tabTitle = saved.title; tab.name = saved.title; if (tab.workArea) renderWorkArea(tab.workArea); }
+        composerBar.sync();
         if (Array.isArray(saved.turns) && saved.turns.length && !turns.length) {
           for (const t of saved.turns) {
             const restoredTurn = {
@@ -1004,20 +937,23 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
 
     const controller = {
-      chatId, conversationId: chatId, tab, onEvent, turns, dispatchTurn, renderTurnDom,
-      getState: () => ({ provider, cwd: workCwd, sessionId: currentSessionId, permissionMode, model: selectedModel, effort: selectedEffort, worktree: useWorktree }),
+      chatId, conversationId: chatId, tab, onEvent, turns, dispatchTurn, renderTurnDom, composerBar,
+      getState: () => ({ provider, cwd: workCwd, branch: selectedBranch, sessionId: currentSessionId, permissionMode, model: selectedModel, effort: selectedEffort, worktree: useWorktree }),
       setConfig: patch => {
         if (patch.model !== undefined) selectedModel = patch.model;
         if (patch.effort !== undefined) selectedEffort = patch.effort;
-        if (patch.permissionMode !== undefined) { permissionMode = patch.permissionMode; permSelect.value = permissionMode; }
+        if (patch.permissionMode !== undefined) permissionMode = patch.permissionMode;
+        if (patch.permission !== undefined) permissionMode = patch.permission;
         if (patch.cwd !== undefined) { workCwd = patch.cwd; tab.cwd = workCwd; }
         if (patch.worktree !== undefined) useWorktree = Boolean(patch.worktree);
         scheduleConversationSave();
+        composerBar.sync();
       }
     };
     activeChats.set(chatId, controller);
     attachWorkAreaTab(tab, area, true);
-    requestAnimationFrame(() => textarea.focus());
+    composerBar.sync();
+    requestAnimationFrame(() => composerBar.focus());
     return controller;
   }
 
