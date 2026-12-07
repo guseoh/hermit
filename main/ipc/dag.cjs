@@ -2,12 +2,20 @@
 const { createDagGit } = require('../dag-git.cjs');
 
 module.exports = ({ handle, changes }) => {
-  const dag = createDagGit({ git: changes.git, createTaskWorktree: changes.createTaskWorktree });
-  handle('dag-run-start', cwd => dag.runStart(cwd));
-  handle('dag-node-prepare', spec => dag.nodePrepare(spec));
-  handle('dag-node-resume', spec => dag.nodeResume(spec));
-  handle('dag-node-check', spec => dag.nodeCheck(spec));
-  handle('dag-node-commit', spec => dag.nodeCommit(spec));
-  handle('dag-integrate', spec => dag.integrate(spec));
-  handle('dag-merge-base', spec => dag.mergeIntoBase(spec));
+  // 처음 부를 때 만든다(등록만 확인하는 시험은 changes 없이 부른다).
+  let dag = null;
+  const get = () => {
+    if (!dag) {
+      const source = changes ?? require('../../changes.cjs');
+      dag = createDagGit({ git: source.git, createTaskWorktree: source.createTaskWorktree });
+    }
+    return dag;
+  };
+  handle('dag-run-start', cwd => get().runStart(cwd));
+  handle('dag-node-prepare', spec => get().nodePrepare(spec));
+  handle('dag-node-resume', spec => get().nodeResume(spec));
+  handle('dag-node-check', spec => get().nodeCheck(spec));
+  handle('dag-node-commit', spec => get().nodeCommit(spec));
+  handle('dag-integrate', spec => get().integrate(spec));
+  handle('dag-merge-base', spec => get().mergeIntoBase(spec));
 };
