@@ -1,0 +1,151 @@
+// U2-2: 왼쪽 패널 2줄 프로젝트 머리(이름·브랜치·+add/-del / worktree·변경·동기화) 및 30초 제한 스케줄러.
+import { createProjectSummaryScheduler, formatProjectSyncText } from '../core/sidebar-model.mjs';
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  const expandedFolders = new Map(); // normalizedKey -> original folder path
+  const norm = folder => String(folder ?? '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
+
+  const scheduler = createProjectSummaryScheduler({
+    fetchSummary: folder => window.workbench?.gitProjectSummary?.(folder) ?? Promise.resolve(null),
+    minIntervalMs: 30000,
+    maxConcurrent: 2,
+    onUpdate: () => {
+      window.scheduleTerminalList?.();
+    }
+  });
+
+  function requestIfExpanded(folder, expanded) {
+    if (!folder) return;
+    const key = norm(folder);
+    if (expanded) {
+      expandedFolders.set(key, folder);
+      scheduler.request(folder, { expanded: true });
+    } else {
+      expandedFolders.delete(key);
+    }
+  }
+
+  // 창이 포커스를 얻을 때 펼쳐진 프로젝트만 갱신 요청(30초 제한은 스케줄러가 지킨다).
+  window.addEventListener('focus', () => {
+    for (const folder of expandedFolders.values()) {
+      scheduler.request(folder, { expanded: true });
+    }
+  });
+
+  // 에이전트 훅이 done이나 failed일 때 해당 프로젝트 cwd가 펼쳐져 있으면 갱신 요청.
+  document.addEventListener('hermit-agent-hook', event => {
+    const { pane, state } = event.detail ?? {};
+    if (state !== 'done' && state !== 'failed') return;
+    const cwd = pane?.promptDirectory || pane?.cwd || '';
+    if (!cwd) return;
+    const cwdKey = norm(cwd);
+    for (const [key, folder] of expandedFolders) {
+      if (cwdKey === key || cwdKey.startsWith(key + '\\')) {
+        scheduler.request(folder, { expanded: true });
+      }
+    }
+  });
+
+  function renderSpaceHead({ group, metaKey, custom, headInfo, topState, folded, onToggle, onSpawn, onMore, onContextMenu }) {
+    if (group.folder) requestIfExpanded(group.folder, !folded);
+    const summary = group.folder ? scheduler.get(group.folder) : null;
+
+    const head = document.createElement('div');
+    head.className = 'space-group-head space-group-head-2l';
+    head.dataset.spaceHead = metaKey;
+    head.dataset.folded = String(folded);
+    head.dataset.state = topState;
+    if (custom?.pinned) head.dataset.pinned = 'true';
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'space-group-btn';
+    btn.setAttribute('aria-expanded', String(!folded));
+    const branchName = headInfo?.branch || summary?.branch || '';
+    btn.title = (group.folder || group.project) + (branchName ? '\n브랜치: ' + branchName : '') +
+      '\n클릭해 하위 터미널 접기/펼치기 · 우클릭해 Space 메뉴';
+    btn.onclick = onToggle;
+
+    // 1줄: ▾ 이름 [브랜치 칩] …… +add −del
+    const row1 = document.createElement('span');
+    row1.className = 'space-head-line1';
+    const chev = document.createElement('span');
+    chev.className = 'space-group-chevron';
+    chev.setAttribute('aria-hidden', 'true');
+    window.setPanelIconSvg?.(chev, 'chevron');
+
+    const nm = document.createElement('span');
+    nm.className = 'space-group-name';
+    nm.textContent = group.project;
+    if (custom?.color) nm.style.color = custom.color;
+    row1.append(chev, nm);
+
+    if (branchName) {
+      const br = document.createElement('span');
+      br.className = 'space-group-branch';
+      br.textContent = branchName;
+      row1.append(br);
+    }
+
+    const diffEl = document.createElement('span');
+    diffEl.className = 'space-head-diff';
+    if (summary && (summary.add > 0 || summary.del > 0)) {
+      if (summary.add > 0) {
+        const addSpan = document.createElement('span');
+        addSpan.className = 'space-diff-add';
+        addSpan.textContent = '+' + summary.add;
+        diffEl.append(addSpan);
+      }
+      if (summary.del > 0) {
+        const delSpan = document.createElement('span');
+        delSpan.className = 'space-diff-del';
+        delSpan.textContent = '−' + summary.del;
+        diffEl.append(delSpan);
+      }
+    }
+    row1.append(diffEl);
+
+    // 2줄(11.5px 흐림): [worktree-shell] N · 변경 N · ↑a ↓b | 동기화됨 | 원격 없음 (읽기 전은 —)
+    const row2 = document.createElement('span');
+    row2.className = 'space-head-line2';
+    if (summary === undefined && group.folder) {
+      row2.textContent = '—';
+    } else if (summary) {
+      const wtIcon = document.createElement('span');
+      wtIcon.className = 'space-wt-icon';
+      wtIcon.setAttribute('aria-hidden', 'true');
+      window.setPanelIconSvg?.(wtIcon, 'worktree-shell');
+      const wtText = document.createElement('span');
+      wtText.textContent = `${summary.worktrees} · 변경 ${summary.dirty} · ${formatProjectSyncText(summary)}`;
+      row2.append(wtIcon, wtText);
+    } else {
+      row2.textContent = group.items.length ? `세션 ${group.items.length}` : '—';
+    }
+
+    btn.append(row1, row2);
+    head.append(btn);
+
+    if (group.folder) {
+      const spawn = document.createElement('button');
+      spawn.type = 'button';
+      spawn.className = 'icon-button space-group-spawn';
+      spawn.title = spawn.ariaLabel = group.project + '에서 새 터미널 열기';
+      window.setPanelIconSvg?.(spawn, 'plus');
+      spawn.onclick = onSpawn;
+
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'icon-button space-group-more';
+      more.title = more.ariaLabel = group.project + ' 메뉴';
+      window.setPanelIcon?.(more, 'more');
+      more.onclick = () => onMore(more);
+
+      head.append(spawn, more);
+    }
+
+    head.oncontextmenu = onContextMenu;
+    return head;
+  }
+
+  window.hermitSidebarProjectHead = { renderSpaceHead, scheduler, requestIfExpanded };
+}

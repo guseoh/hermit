@@ -29,6 +29,38 @@ async function detectInProgress(root) {
   return null;
 }
 
+function parsePorcelainV2Status(statusOut) {
+  let current = '';
+  let headSha = '';
+  let ahead = 0;
+  let behind = 0;
+  let dirtyCount = 0;
+  let conflictCount = 0;
+  let hasUpstream = false;
+
+  for (const line of String(statusOut ?? '').split(/\r?\n/)) {
+    if (line.startsWith('# branch.oid ')) headSha = line.slice(13).trim();
+    else if (line.startsWith('# branch.head ')) current = line.slice(14).trim();
+    else if (line.startsWith('# branch.upstream ')) hasUpstream = true;
+    else if (line.startsWith('# branch.ab ')) {
+      const m = /\+(\d+)\s+-(\d+)/.exec(line);
+      if (m) { ahead = Number(m[1]); behind = Number(m[2]); }
+    } else if (line.startsWith('u ')) { conflictCount++; dirtyCount++; }
+    else if (/^[12?] /.test(line)) dirtyCount++;
+  }
+  const detached = current === '(detached)';
+  return {
+    current: detached ? headSha.slice(0, 7) : current,
+    detached,
+    headSha,
+    ahead,
+    behind,
+    dirtyCount,
+    conflictCount,
+    hasUpstream
+  };
+}
+
 async function gitBranches(cwd) {
   const root = await repoRoot(cwd);
   if (!root) return { root: null };
@@ -39,26 +71,7 @@ async function gitBranches(cwd) {
     detectInProgress(root)
   ]);
 
-  let current = '';
-  let headSha = '';
-  let ahead = 0;
-  let behind = 0;
-  let dirtyCount = 0;
-  let conflictCount = 0;
-  let hasUpstream = false;
-
-  for (const line of statusOut.split(/\r?\n/)) {
-    if (line.startsWith('# branch.oid ')) headSha = line.slice(13).trim();
-    else if (line.startsWith('# branch.head ')) current = line.slice(14).trim();
-    else if (line.startsWith('# branch.upstream ')) hasUpstream = true;
-    else if (line.startsWith('# branch.ab ')) {
-      const m = /\+(\d+)\s+-(\d+)/.exec(line);
-      if (m) { ahead = Number(m[1]); behind = Number(m[2]); }
-    } else if (line.startsWith('u ')) { conflictCount++; dirtyCount++; }
-    else if (/^[12?] /.test(line)) dirtyCount++;
-  }
-
-  const detached = current === '(detached)';
+  const { current, detached, headSha, ahead, behind, dirtyCount, conflictCount, hasUpstream } = parsePorcelainV2Status(statusOut);
   const local = [];
   const remote = [];
   for (const line of refsOut.split(/\r?\n/)) {
@@ -79,7 +92,7 @@ async function gitBranches(cwd) {
   const baseBranch = local.find(b => b.name === 'main')?.name ?? local.find(b => b.name === 'master')?.name ?? local[0]?.name ?? 'main';
   return {
     root,
-    current: detached ? headSha.slice(0, 7) : current,
+    current,
     detached,
     headSha,
     hasUpstream,
@@ -262,6 +275,30 @@ async function gitShortstat(cwd) {
   return parseShortstat(out);
 }
 
+// U2-2: 왼쪽 패널 프로젝트 머리 2줄 요약(git 저장소가 아니면 null).
+async function gitProjectSummary(cwd) {
+  const root = await repoRoot(cwd);
+  if (!root) return null;
+  const [statusOut, statOut, wtOut] = await Promise.all([
+    git(root, ['status', '--porcelain=v2', '--branch']).catch(() => ''),
+    git(root, ['diff', 'HEAD', '--shortstat']).catch(() => git(root, ['diff', '--shortstat']).catch(() => '')),
+    git(root, ['worktree', 'list', '--porcelain']).catch(() => '')
+  ]);
+  const st = parsePorcelainV2Status(statusOut);
+  const diff = parseShortstat(statOut);
+  const wtCount = String(wtOut).split(/\r?\n/).filter(line => line.startsWith('worktree ')).length;
+  return {
+    branch: st.current,
+    dirty: st.dirtyCount,
+    ahead: st.ahead,
+    behind: st.behind,
+    hasUpstream: st.hasUpstream,
+    add: diff.insertions,
+    del: diff.deletions,
+    worktrees: wtCount || 1
+  };
+}
+
 async function gitBranchCommits(cwd, base = 'main') {
   const root = await repoRoot(cwd);
   if (!root) return [];
@@ -296,6 +333,7 @@ module.exports = context => {
   handle('git-stash-drop', (cwd, ref) => gitStashAction(cwd, 'drop', ref));
   handle('git-repo-prs', cwd => gitRepoPrs(cwd));
   handle('git-shortstat', cwd => gitShortstat(cwd));
+  handle('git-project-summary', cwd => gitProjectSummary(cwd));
   handle('git-branch-commits', (cwd, base) => gitBranchCommits(cwd, base));
   handle('git-undo-last-commit', cwd => gitUndoLastCommit(cwd));
 };
@@ -307,5 +345,7 @@ module.exports.gitStashList = gitStashList;
 module.exports.gitStashPush = gitStashPush;
 module.exports.gitStashAction = gitStashAction;
 module.exports.gitShortstat = gitShortstat;
+module.exports.gitProjectSummary = gitProjectSummary;
+module.exports.parsePorcelainV2Status = parsePorcelainV2Status;
 module.exports.parseShortstat = parseShortstat;
 module.exports.summarizeRollup = summarizeRollup;

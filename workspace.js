@@ -920,72 +920,32 @@ function buildSpaceTreeNodes(ordered, { filtering = false } = {}) {
     const topState = model.stateOrder.find(st => group.counts[st]) ?? 'idle';
     const folded = !filtering && foldedProjects.has(metaKey);
 
-    const head = document.createElement('div');
-    head.className = 'space-group-head';
-    head.dataset.spaceHead = metaKey;
-    head.dataset.folded = String(folded);
-    head.dataset.state = topState;
-    if (custom?.pinned) head.dataset.pinned = 'true';
-
-    const btn = button('', () => {
-      if (foldedProjects.has(metaKey)) foldedProjects.delete(metaKey);
-      else foldedProjects.add(metaKey);
-      saveFoldedProjects();
-      tasksSidebar();
-    });
-    btn.className = 'space-group-btn';
-    btn.setAttribute('aria-expanded', String(!folded));
-    btn.title = (group.folder || group.project) + (headInfo?.branch ? '\n브랜치: ' + headInfo.branch : '') +
-      '\n클릭해 하위 터미널 접기/펼치기 · 우클릭해 Space 메뉴';
-
-    const chev = document.createElement('span');
-    chev.className = 'space-group-chevron';
-    chev.setAttribute('aria-hidden', 'true');
-    setPanelIconSvg(chev, 'chevron');
-
-    const dot = document.createElement('span');
-    dot.className = 'space-status-dot';
-    dot.dataset.state = topState;
-    if (custom?.color) dot.style.setProperty('--space-dot-color', custom.color);
-
-    const nm = document.createElement('span');
-    nm.className = 'space-group-name';
-    nm.textContent = group.project;
-    if (custom?.color) nm.style.color = custom.color;
-
-    btn.append(chev, dot, nm);
-
-    if (headInfo?.branch) {
-      const br = document.createElement('span');
-      br.className = 'space-group-branch';
-      br.textContent = headInfo.branch;
-      btn.append(br);
-    }
-
-    const rollup = document.createElement('span');
-    rollup.className = 'space-group-rollup';
-    const activeRollup = model.stateOrder.filter(st => group.counts[st]).map(st => terminalGlyphs[st] + group.counts[st]).join(' ');
-    rollup.textContent = activeRollup || (group.items.length ? String(group.items.length) : '');
-    head.append(btn, rollup);
-
-    if (group.folder) {
-      const spawn = button('', () => newShellTab(group.folder, workAreaFor()));
-      spawn.className = 'icon-button space-group-spawn';
-      spawn.title = spawn.ariaLabel = group.project + '에서 새 터미널 열기';
-      setPanelIconSvg(spawn, 'plus');
-      const more = button('', () => {
-        const rect = more.getBoundingClientRect();
-        showProjectMenu(metaKey, group.folder, group.project, rect.right - 200, rect.bottom + 2);
-      });
-      more.className = 'icon-button space-group-more';
-      more.title = more.ariaLabel = group.project + ' 메뉴';
-      setPanelIcon(more, 'more');
-      head.append(spawn, more);
-    }
-    head.oncontextmenu = event => {
-      event.preventDefault();
-      if (group.folder) showProjectMenu(metaKey, group.folder, group.project, event.clientX, event.clientY);
-    };
+    const head = window.hermitSidebarProjectHead
+      ? window.hermitSidebarProjectHead.renderSpaceHead({
+        group, metaKey, custom, headInfo, topState, folded,
+        onToggle: () => {
+          if (foldedProjects.has(metaKey)) foldedProjects.delete(metaKey);
+          else foldedProjects.add(metaKey);
+          saveFoldedProjects();
+          tasksSidebar();
+        },
+        onSpawn: () => newShellTab(group.folder, workAreaFor()),
+        onMore: moreEl => {
+          const rect = moreEl.getBoundingClientRect();
+          showProjectMenu(metaKey, group.folder, group.project, rect.right - 200, rect.bottom + 2);
+        },
+        onContextMenu: event => {
+          event.preventDefault();
+          if (group.folder) showProjectMenu(metaKey, group.folder, group.project, event.clientX, event.clientY);
+        }
+      })
+      : (() => {
+        const el = document.createElement('div');
+        el.className = 'space-group-head';
+        el.dataset.spaceHead = metaKey;
+        el.dataset.folded = String(folded);
+        return el;
+      })();
     out.push(head);
     if (!folded) {
       for (const node of groupPipelineRows(group.items)) {

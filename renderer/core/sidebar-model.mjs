@@ -21,9 +21,84 @@ export function stateChipCounts(items) {
   return counts;
 }
 
+export function formatProjectSyncText(summary) {
+  if (!summary) return '—';
+  if (!summary.hasUpstream) return '원격 없음';
+  const parts = [];
+  if (summary.ahead > 0) parts.push(`↑${summary.ahead}`);
+  if (summary.behind > 0) parts.push(`↓${summary.behind}`);
+  return parts.length ? parts.join(' ') : '동기화됨';
+}
+
+// 프로젝트 요약 스케줄러: 접힌 프로젝트는 읽지 않고, 프로젝트마다 30초에 1회까지, 동시 2개까지만 실행한다.
+export function createProjectSummaryScheduler({
+  fetchSummary,
+  now = Date.now,
+  minIntervalMs = 30000,
+  maxConcurrent = 2,
+  onUpdate = () => {}
+} = {}) {
+  const cache = new Map();     // key -> { data, fetchedAt }
+  const inflight = new Set();  // key
+  const queuedKeys = new Set();// key
+  const queue = [];            // { key, folder }
+
+  const keyOf = folder => String(folder ?? '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
+
+  function get(folder) {
+    const k = keyOf(folder);
+    return k && cache.has(k) ? cache.get(k).data : undefined;
+  }
+
+  function pump() {
+    while (inflight.size < maxConcurrent && queue.length > 0) {
+      const task = queue.shift();
+      queuedKeys.delete(task.key);
+      inflight.add(task.key);
+      Promise.resolve()
+        .then(() => fetchSummary(task.folder))
+        .then(result => {
+          const prev = cache.get(task.key);
+          cache.set(task.key, { data: result, fetchedAt: now() });
+          if (JSON.stringify(prev?.data) !== JSON.stringify(result)) onUpdate(task.folder, result);
+        })
+        .catch(() => {
+          // 실패하면 이전 값을 유지하되, 즉시 재시도 폭주를 막기 위해 시각만 기록한다.
+          const prev = cache.get(task.key);
+          cache.set(task.key, { data: prev?.data, fetchedAt: now() });
+        })
+        .finally(() => {
+          inflight.delete(task.key);
+          pump();
+        });
+    }
+  }
+
+  function request(folder, { expanded = true } = {}) {
+    if (!folder || !expanded || typeof fetchSummary !== 'function') return false;
+    const key = keyOf(folder);
+    if (!key || inflight.has(key) || queuedKeys.has(key)) return false;
+    const entry = cache.get(key);
+    if (entry && entry.fetchedAt && (now() - entry.fetchedAt) < minIntervalMs) return false;
+    queuedKeys.add(key);
+    queue.push({ key, folder });
+    pump();
+    return true;
+  }
+
+  return {
+    get,
+    request,
+    inflightCount: () => inflight.size,
+    queuedCount: () => queue.length
+  };
+}
+
 if (typeof window !== 'undefined') {
   window.hermitSidebarModel = {
     stateChipDefs,
-    stateChipCounts
+    stateChipCounts,
+    formatProjectSyncText,
+    createProjectSummaryScheduler
   };
 }
