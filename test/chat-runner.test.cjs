@@ -133,3 +133,40 @@ test('U0-C 통합: 가짜 .cmd CLI로 특수 문자와 2만 자 프롬프트가 
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 50 });
   }
 });
+
+test('U3-B buildSpawnSpec: 지원 표가 지원할 때만 모델·effort를 붙이고 잘못된 값은 거부한다', () => {
+  const claudeCaps = {
+    model: { supported: true, flag: '--model' },
+    effort: { supported: true, flag: '--effort', values: ['low', 'medium', 'high', 'max'] },
+    permissionModes: { supported: true, flag: '--permission-mode', values: ['acceptEdits', 'plan'] }
+  };
+  const ok = buildSpawnSpec('claude', 'claude.exe', { prompt: 'hi', model: 'opus', effort: 'high', permissionMode: 'auto', capabilities: claudeCaps });
+  assert.ok(ok.args.includes('--model') && ok.args.includes('opus'));
+  assert.ok(ok.args.includes('--effort') && ok.args.includes('high'));
+  assert.ok(ok.args.includes('--permission-mode') && ok.args.includes('acceptEdits'));
+
+  // 잘못된 모델(공백·메타문자)이나 허용 목록 밖 effort는 붙지 않는다
+  const bad = buildSpawnSpec('claude', 'claude.exe', { prompt: 'hi', model: 'opus & calc', effort: 'ultra', capabilities: claudeCaps });
+  assert.ok(!bad.args.includes('--model'));
+  assert.ok(!bad.args.includes('--effort'));
+
+  // 지원 표가 unknown/false이면 붙지 않는다
+  const unsupported = {
+    model: { supported: 'unknown', flag: null },
+    effort: { supported: false, flag: null, values: [] },
+    permissionModes: { supported: 'unknown', flag: null, values: [] }
+  };
+  const noFlags = buildSpawnSpec('claude', 'claude.exe', { prompt: 'hi', model: 'opus', effort: 'high', permissionMode: 'plan', capabilities: unsupported });
+  assert.ok(!noFlags.args.includes('--model') && !noFlags.args.includes('--effort') && !noFlags.args.includes('--permission-mode'));
+
+  // Codex: -m 및 -c model_reasoning_effort=...
+  const codexCaps = {
+    model: { supported: true, flag: '-m' },
+    effort: { supported: true, flag: '-c', key: 'model_reasoning_effort', values: ['low', 'medium', 'high'] },
+    permissionModes: { supported: true, flag: '--sandbox', values: ['read-only', 'workspace-write'], fullAuto: false, approveForMe: true }
+  };
+  const cx = buildSpawnSpec('codex', 'codex.exe', { prompt: 'hi', model: 'gpt-5.4', effort: 'high', permissionMode: 'auto', capabilities: codexCaps });
+  assert.ok(cx.args.includes('-m') && cx.args.includes('gpt-5.4'));
+  assert.ok(cx.args.includes('-c') && cx.args.includes('model_reasoning_effort=high'));
+  assert.ok(cx.args.includes('--approve-for-me') && !cx.args.includes('--full-auto'));
+});

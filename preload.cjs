@@ -176,6 +176,7 @@ contextBridge.exposeInMainWorld('workbench', {
   worktreeReadiness: cwd => ipcRenderer.invoke('worktree-readiness', cwd),
   // Phase 5: CLI 진단, 리뷰 산출물(검증 로그·캡처 보존), 프리셋 묶음 내보내기·가져오기.
   agentDiagnose: options => ipcRenderer.invoke('agent-diagnose', options),
+  agentCapabilities: (provider, options) => ipcRenderer.invoke('agent-capabilities', provider, options),
   artifactSave: entry => ipcRenderer.invoke('artifact-save', entry),
   artifactList: taskId => ipcRenderer.invoke('artifact-list', taskId),
   artifactRead: id => ipcRenderer.invoke('artifact-read', id),

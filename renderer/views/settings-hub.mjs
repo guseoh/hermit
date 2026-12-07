@@ -1462,11 +1462,30 @@ function buildAgentsExtra() {
     refreshBtn.disabled = true;
     body.replaceChildren(el('p', 'settings-hub-empty', '설치된 도구를 확인하는 중…'));
     try {
-      const [report, status] = await Promise.all([
+      const [report, status, capsList] = await Promise.all([
         api.agentDiagnose({ refresh: force, profiles: diagnoseProfiles(), activity: window.hermitAgentActivity() }).catch(() => null),
-        api.onboardingStatus(force).catch(() => null)
+        api.onboardingStatus(force).catch(() => null),
+        Promise.all(['claude', 'codex', 'agy'].map(id => api.agentCapabilities?.(id, { refresh: force }).catch(() => null)))
       ]);
       const rows = (report?.rows ?? []).map(agentRow);
+      const validCaps = (capsList ?? []).filter(c => c?.installed);
+      if (validCaps.length) {
+        const capWrap = el('div', 'settings-hub-cap-table');
+        const capTitle = el('strong', '', 'CLI 지원 표 (--help 실측)');
+        capWrap.append(capTitle);
+        const fmt = v => (v === true ? '지원' : v === false ? '미지원' : '확인 불가');
+        for (const c of validCaps) {
+          const line = el('div', 'settings-hub-row');
+          const detail = [
+            `모델: ${c.model?.supported === true ? c.model.flag : fmt(c.model?.supported)}`,
+            `추론: ${c.effort?.supported === true ? (c.effort.key ? `${c.effort.flag} ${c.effort.key}` : c.effort.flag) + (c.effort.values?.length ? ` (${c.effort.values.join(', ')})` : '') : fmt(c.effort?.supported)}`,
+            `권한: ${c.permissionModes?.supported === true ? (c.permissionModes.values?.join(', ') || c.permissionModes.flag) : fmt(c.permissionModes?.supported)}`
+          ].join(' · ');
+          line.append(el('span', '', `${c.provider} ${c.version || ''}`.trim()), el('small', '', detail));
+          capWrap.append(line);
+        }
+        rows.push(capWrap);
+      }
       if (status?.github) {
         const line = el('div', 'settings-hub-row');
         const badge = el('span', 'settings-hub-badge', !status.github.installed ? '설치되지 않음' : status.github.loggedIn ? (status.github.user ?? '로그인됨') : '로그인 필요');

@@ -5,6 +5,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { execFile } = require('node:child_process');
 const agents = require('../agents.js');
 
 // 로그인 확인 방법과 대화 재개 방식(Hermit이 실제로 쓰는 방법).
@@ -85,4 +86,142 @@ async function diagnose({ probe, shellExe, home = os.homedir(), env = process.en
   return { at: Date.now(), rows };
 }
 
-module.exports = { diagnose, verdict, sourceOf, codexAuth, methods };
+// U3-B: CLI --help 출력에서 모델·effort·권한 모드 지원 여부를 보수적으로 판정한다(못 읽으면 unknown).
+function unknownCapabilities() {
+  return {
+    model: { supported: 'unknown', flag: null },
+    effort: { supported: 'unknown', flag: null, key: null, values: [] },
+    permissionModes: { supported: 'unknown', flag: null, values: [], fullAuto: 'unknown' }
+  };
+}
+
+function parseCapabilitiesFromHelp(provider, helpText, extraHelpText = '') {
+  const combined = [helpText, extraHelpText].filter(t => typeof t === 'string' && t.trim()).join('\n');
+  if (!combined) return unknownCapabilities();
+  const looksLikeHelp = /(?:Usage:|Options:|Commands:|--help)/i.test(combined);
+  if (!looksLikeHelp) return unknownCapabilities();
+
+  if (provider === 'claude') {
+    const modelSupported = /(?:^|\s)--model(?:\s|<|=|,|$)/m.test(combined);
+    const effortBlock = /--effort\s+<[^>]+>([\s\S]{0,200})/.exec(combined);
+    let effort = { supported: false, flag: null, key: null, values: [] };
+    if (effortBlock) {
+      const paren = /\(([^)]+)\)/.exec(effortBlock[1]);
+      const values = paren
+        ? paren[1].split(',').map(v => v.replace(/["'`]/g, '').trim()).filter(v => /^[a-z0-9_-]+$/i.test(v))
+        : [];
+      effort = { supported: true, flag: '--effort', key: null, values };
+    }
+    const permBlock = /--permission-mode\s+<[^>]+>([\s\S]{0,260})/.exec(combined);
+    let permissionModes = { supported: false, flag: null, values: [], fullAuto: false };
+    if (permBlock) {
+      const choicesMatch = /choices:\s*([^)]+)/i.exec(permBlock[1]);
+      const values = choicesMatch
+        ? [...choicesMatch[1].matchAll(/"([^"]+)"/g)].map(m => m[1])
+        : [];
+      permissionModes = {
+        supported: values.length > 0 ? true : 'unknown',
+        flag: '--permission-mode',
+        values,
+        fullAuto: values.includes('auto')
+      };
+    }
+    return {
+      model: { supported: modelSupported, flag: modelSupported ? '--model' : null },
+      effort,
+      permissionModes
+    };
+  }
+
+  if (provider === 'codex') {
+    const modelSupported = /(?:^|\s)(?:-m,\s*)?--model(?:\s|<|=|,|$)/m.test(combined);
+    const hasReasoningCfg = /model_reasoning_effort/.test(combined);
+    const hasConfigFlag = /(?:^|\s)(?:-c,\s*)?--config(?:\s|<|=|,|$)/m.test(combined);
+    const effort = hasReasoningCfg && hasConfigFlag
+      ? { supported: true, flag: '-c', key: 'model_reasoning_effort', values: ['low', 'medium', 'high', 'xhigh'] }
+      : { supported: false, flag: null, key: null, values: [] };
+    const sandboxBlock = /--sandbox\s+<[^>]+>([\s\S]{0,280})/.exec(combined);
+    let sandboxValues = [];
+    if (sandboxBlock) {
+      const pv = /\[possible values:\s*([^\]]+)\]/i.exec(sandboxBlock[1]);
+      if (pv) sandboxValues = pv[1].split(',').map(v => v.trim()).filter(Boolean);
+    }
+    const fullAuto = /(?:^|\s)--full-auto(?:\s|$)/m.test(combined);
+    const approveForMe = /(?:^|\s)--approve-for-me(?:\s|$)/m.test(combined);
+    return {
+      model: { supported: modelSupported, flag: modelSupported ? '-m' : null },
+      effort,
+      permissionModes: {
+        supported: sandboxBlock ? (sandboxValues.length > 0 ? true : 'unknown') : false,
+        flag: sandboxBlock ? '--sandbox' : null,
+        values: sandboxValues,
+        fullAuto,
+        approveForMe
+      }
+    };
+  }
+
+  // agy 및 기타 CLI: --help에서 실제로 확인된 플래그만 true
+  const modelSupported = /(?:^|\s)(?:-m,\s*)?--model(?:\s|<|=|,|$)/m.test(combined);
+  const effortSupported = /(?:^|\s)--effort(?:\s|<|=|,|$)/m.test(combined);
+  return {
+    model: { supported: modelSupported, flag: modelSupported ? '--model' : null },
+    effort: { supported: effortSupported, flag: effortSupported ? '--effort' : null, key: null, values: [] },
+    permissionModes: { supported: false, flag: null, values: [], fullAuto: false }
+  };
+}
+
+function defaultExecHelp(file, args, cwd) {
+  return new Promise(resolve => {
+    const useShell = /\.(?:cmd|bat)$/i.test(file);
+    execFile(file, args, { cwd, windowsHide: true, timeout: 10000, shell: useShell, maxBuffer: 2 * 1024 * 1024 }, (err, stdout, stderr) => {
+      if (err && !stdout) return resolve('');
+      resolve(String(stdout || stderr || ''));
+    });
+  });
+}
+
+function readCapabilitiesCache(cacheFile) {
+  if (!cacheFile) return { version: 1, entries: {} };
+  try {
+    const data = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
+    if (data?.version === 1 && data.entries && typeof data.entries === 'object') return data;
+  } catch {}
+  return { version: 1, entries: {} };
+}
+
+function writeCapabilitiesCache(cacheFile, data) {
+  if (!cacheFile) return;
+  try {
+    fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
+    const tmp = cacheFile + '.' + process.pid + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
+    fs.renameSync(tmp, cacheFile);
+  } catch {}
+}
+
+async function capabilities(provider, { probe, shellExe, home = os.homedir(), cacheFile = null, execHelp = defaultExecHelp, refresh = false } = {}) {
+  if (!agents.isAgent(provider)) {
+    return { provider, installed: false, version: '', file: '', ...unknownCapabilities(), checkedAt: Date.now() };
+  }
+  const found = probe ? await probe(shellExe, provider, home, undefined, { refresh }).catch(() => null) : null;
+  if (!found?.file) {
+    return { provider, installed: false, version: '', file: '', ...unknownCapabilities(), checkedAt: Date.now() };
+  }
+  const version = String(found.version || '').trim();
+  const cache = readCapabilitiesCache(cacheFile);
+  const hit = !refresh && cache.entries[provider];
+  if (hit && hit.version === version && hit.file === found.file && hit.capabilities) {
+    return { provider, installed: true, version, file: found.file, ...hit.capabilities, checkedAt: hit.checkedAt, cached: true };
+  }
+
+  const mainHelp = await execHelp(found.file, ['--help'], home);
+  const extraHelp = provider === 'codex' ? await execHelp(found.file, ['exec', '--help'], home) : '';
+  const parsed = parseCapabilitiesFromHelp(provider, mainHelp, extraHelp);
+  const checkedAt = Date.now();
+  cache.entries[provider] = { version, file: found.file, capabilities: parsed, checkedAt };
+  writeCapabilitiesCache(cacheFile, cache);
+  return { provider, installed: true, version, file: found.file, ...parsed, checkedAt, cached: false };
+}
+
+module.exports = { diagnose, verdict, sourceOf, codexAuth, methods, capabilities, parseCapabilitiesFromHelp, unknownCapabilities };
