@@ -20,9 +20,14 @@
 .chat-tab-title-group {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
   font-size: 12px;
+  overflow: hidden;
+}
+.chat-tab-title-group strong {
+  white-space: nowrap;
+  flex: 0 0 auto;
 }
 .chat-tab-title-group .agent-mark .workbench-icon { width: 15px; height: 15px; }
 .chat-tab-meta {
@@ -34,6 +39,8 @@
   white-space: nowrap;
 }
 .chat-session-pill {
+  flex: 0 0 auto;
+  white-space: nowrap;
   padding: 1px 6px;
   border-radius: 999px;
   border: 1px solid var(--border);

@@ -322,6 +322,15 @@ body.collapsed-results-panel #right-dock-rail {
   padding: 0;
   cursor: pointer;
 }
+#commands .result-card .command input[type="checkbox"] {
+  position: static;
+  opacity: 1;
+  pointer-events: auto;
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  flex: 0 0 auto;
+}
 #commands .command-body {
   flex: 1 1 0;
   min-width: 0;
