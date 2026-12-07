@@ -153,6 +153,38 @@ export function sparkHeights(buckets) {
   });
 }
 
+// U2-5: 최근 활동 메모리 링(최대 20개, 같은 패인+같은 상태 5초 합치기).
+export const activityOpenKey = 'hermit-sidebar-activity-open';
+
+export function createActivityFeed({ limit = 20, dedupeMs = 5000 } = {}) {
+  const entries = []; // 최신이 앞(index 0)
+
+  function push({ paneId, state, project = '', text = '', at = Date.now() } = {}) {
+    if (!paneId || !state) return null;
+    const existingIdx = entries.findIndex(e => e.paneId === paneId && e.state === state && Math.abs(at - e.at) <= dedupeMs);
+    if (existingIdx >= 0) {
+      const updated = { ...entries[existingIdx], project: project || entries[existingIdx].project, text: text || entries[existingIdx].text, at };
+      entries.splice(existingIdx, 1);
+      entries.unshift(updated);
+      return updated;
+    }
+    const entry = { paneId, state, project, text, at };
+    entries.unshift(entry);
+    if (entries.length > limit) entries.length = limit;
+    return entry;
+  }
+
+  function list(max = limit) {
+    return entries.slice(0, Math.max(0, max));
+  }
+
+  function clear() {
+    entries.length = 0;
+  }
+
+  return { push, list, clear, size: () => entries.length };
+}
+
 if (typeof window !== 'undefined') {
   window.hermitSidebarModel = {
     stateChipDefs,
@@ -163,6 +195,8 @@ if (typeof window !== 'undefined') {
     createActivityCounter,
     recordActivity,
     activityBuckets,
-    sparkHeights
+    sparkHeights,
+    activityOpenKey,
+    createActivityFeed
   };
 }

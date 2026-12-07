@@ -118,3 +118,26 @@ test('activityBuckets & sparkHeights: 1분 단위 칸 넘기기·10분 경과 �
   assert.equal(h[4], 12);
   assert.ok(h[1] >= 2 && h[1] <= h[2] && h[2] <= h[3] && h[3] <= 12);
 });
+
+test('createActivityFeed: 메모리 링 20개 상한과 같은 패인·같은 상태 5초 합치기', async () => {
+  const { createActivityFeed } = await load();
+  const feed = createActivityFeed({ limit: 20, dedupeMs: 5000 });
+
+  // 같은 패인+같은 상태가 5초 안에 거듭 오면 하나로 합친다
+  feed.push({ paneId: 'p1', state: 'waiting', project: 'hermit', text: '1차', at: 10000 });
+  feed.push({ paneId: 'p1', state: 'waiting', project: 'hermit', text: '2차', at: 13000 });
+  assert.equal(feed.size(), 1);
+  assert.equal(feed.list()[0].text, '2차');
+
+  // 5초 넘으면 별도 항목으로 추가
+  feed.push({ paneId: 'p1', state: 'waiting', project: 'hermit', text: '3차', at: 20000 });
+  assert.equal(feed.size(), 2);
+
+  // 20개 상한 확인
+  for (let i = 0; i < 25; i++) {
+    feed.push({ paneId: 'p-' + i, state: 'done', project: 'proj', text: 'done-' + i, at: 30000 + i * 1000 });
+  }
+  assert.equal(feed.size(), 20);
+  assert.equal(feed.list(5).length, 5);
+  assert.equal(feed.list(5)[0].text, 'done-24');
+});
