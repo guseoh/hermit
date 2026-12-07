@@ -1427,9 +1427,23 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 
 .status-menu { position: fixed; inset: auto 8px calc(var(--status-h) + 6px) auto; width: min(300px, calc(100vw - 16px)); max-height: 65vh; overflow: auto; padding: 6px; }
 .status-menu strong { display: block; padding: 4px 8px 6px; font-size: var(--text-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted-foreground); }
-#sleep-menu button { min-height: 30px; font-size: var(--text-xs); }
-#sleep-menu button[aria-pressed=true] { background: var(--accent); }
-#sleep-menu button[aria-pressed=true]::after { content: "✓"; margin-left: auto; color: var(--muted-foreground); }
+#sleep-button[data-sleep-state="active"] #sleep-icon { color: var(--agent-working); }
+#sleep-button[data-sleep-state="standby"] #sleep-icon,
+#sleep-button[data-sleep-state="off"] #sleep-icon { color: var(--muted-foreground); }
+#sleep-menu { width: min(312px, calc(100vw - 16px)); }
+#sleep-menu .sleep-option { align-items: center; gap: 10px; min-height: 40px; padding: 6px 8px; }
+#sleep-menu .sleep-opt-icon { display: inline-grid; place-items: center; flex: 0 0 16px; width: 16px; height: 16px; color: var(--muted-foreground); }
+#sleep-menu .sleep-opt-icon .workbench-icon { width: 16px; height: 16px; }
+#sleep-menu .sleep-opt-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+#sleep-menu .sleep-opt-name { font-size: var(--text-xs); font-weight: 500; color: var(--foreground); line-height: 1.25; }
+#sleep-menu .sleep-opt-desc { font-size: 11px; color: var(--muted-foreground); line-height: 1.25; }
+#sleep-menu .sleep-opt-check { display: inline-grid; place-items: center; flex: 0 0 14px; width: 14px; height: 14px; margin-left: auto; color: var(--foreground); opacity: 0; }
+#sleep-menu .sleep-opt-check .workbench-icon { width: 14px; height: 14px; }
+#sleep-menu .sleep-option[aria-pressed=true] { background: var(--accent); }
+#sleep-menu .sleep-option[aria-pressed=true] .sleep-opt-check { opacity: 1; }
+#sleep-menu .sleep-option[aria-pressed=true]:not([data-sleep="off"]) .sleep-opt-icon { color: var(--agent-working); }
+#sleep-menu .sleep-menu-divider { margin: 6px 2px 4px; border: 0; border-top: 1px solid var(--border); }
+#sleep-menu .sleep-menu-note { margin: 0; padding: 4px 8px 2px; font-size: 11px; color: var(--faint-foreground); line-height: 1.35; }
 .resource-header { display: flex; gap: 6px; align-items: center; justify-content: space-between; }
 .resource-header strong { padding: 4px 8px; }
 .resource-header button { min-height: 24px; padding: 0 8px; font-size: var(--text-2xs); }

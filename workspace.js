@@ -3171,15 +3171,18 @@ function renderWelcome(area, { refresh = false, checklist = false } = {}) {
 window.renderWelcome = renderWelcome;
 
 // 하단 상태바 사용량은 renderer/views/agent-usage.mjs에서 맡는다.
-setPanelIcon(byId('sleep-icon'), 'power');
+setPanelIcon(byId('sleep-icon'), 'moon');
 setPanelIcon(byId('resource-icon'), 'resource');
 
 function showSleepState(state) {
   const label = byId('sleep-label');
   label.textContent = state.mode === 'off' ? '절전 허용'
     : state.active ? '절전 방지 중' : '터미널 대기';
-  byId('sleep-button').dataset.active = String(state.active);
-  byId('sleep-button').setAttribute('aria-label', '컴퓨터 절전 방지: ' + label.textContent);
+  const btn = byId('sleep-button');
+  btn.dataset.active = String(state.active);
+  btn.dataset.sleepState = state.mode === 'off' ? 'off' : (state.active ? 'active' : 'standby');
+  btn.setAttribute('aria-label', '컴퓨터 절전 방지: ' + label.textContent);
+  setPanelIcon(byId('sleep-icon'), state.mode === 'off' ? 'moon' : 'coffee');
   for (const option of byId('sleep-menu').querySelectorAll('[data-sleep]')) {
     option.setAttribute('aria-pressed', String(option.dataset.sleep === state.mode));
   }
