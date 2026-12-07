@@ -1,0 +1,528 @@
+// U5-D: DAG 실행기(window.hermitDag). docs/design/u5-u7-design.md §3–5.
+// 결정은 renderer/core/dag.mjs가 하고, 여기서는 그 동작(prepare·launch·check·verify·report·schedule)을
+// main/dag-git.cjs IPC, 터미널 작업 세션(createPipelineTaskSession), 실행 프로필 검증으로 옮긴다.
+// 단계형 파이프라인(orchestrator.mjs)과 기록·화면을 섞지 않는다: 그쪽 getRuns()·runForTask()는 run.steps를 가정한다.
+import {
+  createDagRun, nextRunnable, applyNodeEvent, rerunNode, dependencyBranches, integrationBranches, dagProgress,
+  normalizeNode, NODE_STATUSES, BLOCKED_REASONS, MAX_PARALLEL
+} from '../core/dag.mjs';
+import { outOfScope } from '../core/scope-glob.mjs';
+import { buildContract, formatContract, contractRequest } from './handoff-contract.mjs';
+
+const FINISHED_RUN = ['completed', 'failed', 'aborted'];
+const RUN_STATUSES = ['running', 'blocked', 'integrating', 'completed', 'failed', 'aborted', 'interrupted'];
+const shaPattern = /^[0-9a-f]{40,64}$/;
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const text = (value, max) => String(value ?? '').slice(0, max);
+const tail = (value, max) => { const s = String(value ?? ''); return s.length > max ? '…' + s.slice(-max) : s; };
+
+// 노드 터미널의 첫 프롬프트. deps: [{ node, receipt }] (앞 노드와 그 마지막 결과).
+export function buildNodePrompt(run, node, deps = []) {
+  const index = (run.order ?? []).indexOf(node.id);
+  const scope = node.scope?.write ?? [];
+  const depParts = deps.filter(dep => dep?.node).map(({ node: dep, receipt }) => {
+    const fields = receipt?.contract?.fields;
+    const body = fields && Object.keys(fields).length ? formatContract(fields, { heading: '####', limit: 1500 })
+      : receipt?.contract?.summary ? tail(receipt.contract.summary, 1500) : '(결과 요약 없음)';
+    return `### ${dep.title} (${dep.id})\n${body}`;
+  });
+  return [
+    `[DAG 실행 · 노드 ${index + 1}/${run.nodes.length}: ${node.title}] (${node.role})`,
+    `작업 폴더: 이 노드 전용 worktree${node.worktreePath ? ` (${node.worktreePath})` : ''}${node.branch ? ` · 브랜치 ${node.branch}` : ''}`,
+    run.goal && `## 전체 목표\n${run.goal.slice(0, 2000)}`,
+    `## 이번 노드 지시\n${node.instruction}`,
+    scope.length
+      ? `## 쓰기 범위\n이 범위 안의 파일만 고치세요. 밖의 파일을 바꾸면 사용자가 다시 확인해야 합니다.\n${scope.map(glob => '- ' + glob).join('\n')}`
+      : '## 쓰기 범위\n제한이 없습니다. 이 노드 지시에 필요한 파일만 고치세요.',
+    depParts.length && `## 앞 노드 결과(이 worktree에 이미 합쳐져 있습니다)\n${depParts.join('\n\n')}`,
+    '## 끝내기 전에\n이 worktree에서 변경을 커밋하세요. 커밋하지 않은 변경은 결과로 치지 않습니다. 다른 브랜치로 옮기거나 push하지 마세요.',
+    contractRequest()
+  ].filter(Boolean).join('\n\n');
+}
+
+// 노드 시도 하나의 결과 기록(main/pipelines.cjs addReceipt).
+export function buildReceipt(run, node, { contract = null, startedAt = null, endedAt = Date.now() } = {}) {
+  const result = node.status === 'done' ? 'ok' : node.error === '중단됨' ? 'aborted' : 'failed';
+  const fields = contract?.fields && typeof contract.fields === 'object' ? Object.fromEntries(Object.entries(contract.fields).map(([key, value]) => [key, text(value, 2500)])) : {};
+  return {
+    runId: run.id,
+    nodeId: node.id,
+    attempt: node.attempt,
+    provider: node.assignment?.provider ?? node.provider ?? null,
+    model: node.assignment?.model ?? node.model ?? null,
+    startedAt,
+    endedAt,
+    result,
+    startSha: node.startSha || '',
+    headSha: node.headSha || '',
+    changedFiles: (node.changed ?? []).slice(0, 200),
+    diffstat: node.diffstat ?? null,
+    scopeViolations: (node.scopeViolations ?? []).slice(0, 50),
+    verify: node.verifyResult ?? null,
+    error: text(node.error, 1000),
+    contract: { fields, structured: Boolean(contract?.structured), summary: tail(contract?.summary ?? '', 3000) },
+    summaryLine: nodeSummaryLine(node)
+  };
+}
+
+const blockedText = node => ({
+  conflict: `충돌 · 파일 ${node.conflictFiles?.length ?? 0}개 · 직접 해결 필요`,
+  uncommitted: '커밋하지 않은 변경이 있음',
+  scope: `범위 밖 파일 ${node.scopeViolations?.length ?? 0}개`,
+  'provider-unavailable': '담당 CLI를 쓸 수 없음',
+  gate: '시작 승인 대기'
+})[node.blockedReason] ?? '막힘';
+
+// 왼쪽 줄·리드 보고의 한 줄.
+export function nodeSummaryLine(node) {
+  const stat = node.diffstat ? ` · +${node.diffstat.add} −${node.diffstat.del} · 파일 ${node.diffstat.files}` : '';
+  switch (node.status) {
+    case 'done': return `완료${stat}${node.verifyResult ? ` · 검증 ${node.verifyResult.verdict}` : ''}${node.scopeViolations?.length ? ` · 범위 밖 ${node.scopeViolations.length}개 받아들임` : ''}`;
+    case 'failed': return `실패 · ${text(node.error, 120) || '원인 모름'}`;
+    case 'blocked': return blockedText(node);
+    case 'skipped': return '건너뜀';
+    case 'running': return node.taskId ? '작업 중' : '준비 중';
+    case 'verifying': return node.verify ? '검사·검증 중' : '끝 검사 중';
+    case 'ready': return '시작 대기';
+    default: return '앞 노드 대기';
+  }
+}
+
+// 저장했던 DAG 실행을 다시 읽는다(모양이 틀리면 null).
+export function normalizeSavedDagRun(raw) {
+  if (!raw || typeof raw !== 'object' || raw.kind !== 'dag' || typeof raw.id !== 'string' || !/^pipe-/.test(raw.id)) return null;
+  if (!Array.isArray(raw.nodes) || !raw.nodes.length || raw.nodes.length > 12) return null;
+  const nodes = raw.nodes.map(item => {
+    const base = normalizeNode(item);
+    const files = list => (Array.isArray(list) ? list.slice(0, 500).map(String) : []);
+    return {
+      ...base,
+      status: NODE_STATUSES.includes(item.status) ? item.status : 'pending',
+      blockedReason: BLOCKED_REASONS.includes(item.blockedReason) ? item.blockedReason : null,
+      gateApproved: item.gateApproved === true,
+      acceptScope: item.acceptScope === true,
+      attempt: Number.isInteger(item.attempt) && item.attempt >= 0 ? item.attempt : 0,
+      taskId: typeof item.taskId === 'string' ? item.taskId : null,
+      worktreeId: typeof item.worktreeId === 'string' && uuidPattern.test(item.worktreeId) ? item.worktreeId : null,
+      worktreeRoot: text(item.worktreeRoot, 400),
+      worktreeBase: text(item.worktreeBase, 250),
+      branch: text(item.branch, 120),
+      worktreePath: text(item.worktreePath, 400),
+      startSha: shaPattern.test(item.startSha ?? '') ? item.startSha : '',
+      headSha: shaPattern.test(item.headSha ?? '') ? item.headSha : '',
+      startedAt: Number(item.startedAt) || null,
+      changed: files(item.changed),
+      diffstat: item.diffstat && typeof item.diffstat === 'object' ? { add: item.diffstat.add | 0, del: item.diffstat.del | 0, files: item.diffstat.files | 0 } : null,
+      conflictFiles: files(item.conflictFiles),
+      scopeViolations: files(item.scopeViolations),
+      verifyResult: item.verifyResult && typeof item.verifyResult === 'object' ? { profile: text(item.verifyResult.profile, 80), verdict: text(item.verifyResult.verdict, 20), durationMs: Number(item.verifyResult.durationMs) || null } : null,
+      assignment: item.assignment && typeof item.assignment === 'object' ? { ...item.assignment } : null,
+      error: text(item.error, 1000),
+      summaryLine: text(item.summaryLine, 200)
+    };
+  });
+  const ids = new Set(nodes.map(node => node.id));
+  const order = Array.isArray(raw.order) && raw.order.every(id => ids.has(id)) && raw.order.length === nodes.length ? raw.order : nodes.map(node => node.id);
+  return {
+    version: 3,
+    kind: 'dag',
+    id: raw.id,
+    goal: text(raw.goal, 2000),
+    cwd: text(raw.cwd, 400),
+    baseSha: shaPattern.test(raw.baseSha ?? '') ? raw.baseSha : '',
+    baseBranch: text(raw.baseBranch, 250),
+    parentConversationId: typeof raw.parentConversationId === 'string' ? raw.parentConversationId : null,
+    planHash: text(raw.planHash, 32),
+    maxParallel: Math.max(1, Math.min(MAX_PARALLEL, Number.isInteger(raw.maxParallel) ? raw.maxParallel : 2)),
+    autoAdvance: raw.autoAdvance !== false,
+    order,
+    levels: Array.isArray(raw.levels) ? raw.levels.map(level => (Array.isArray(level) ? level.filter(id => ids.has(id)) : [])) : [order],
+    exclusive: Array.isArray(raw.exclusive) ? raw.exclusive.filter(pair => Array.isArray(pair) && pair.length === 2 && pair.every(id => ids.has(id))) : [],
+    status: RUN_STATUSES.includes(raw.status) ? raw.status : 'interrupted',
+    integration: raw.integration && typeof raw.integration === 'object' ? {
+      status: ['ready', 'conflict', 'merged', 'kept', 'pr'].includes(raw.integration.status) ? raw.integration.status : 'ready',
+      worktreeId: typeof raw.integration.worktreeId === 'string' ? raw.integration.worktreeId : null,
+      path: text(raw.integration.path, 400), branch: text(raw.integration.branch, 120),
+      headSha: shaPattern.test(raw.integration.headSha ?? '') ? raw.integration.headSha : '',
+      files: Array.isArray(raw.integration.files) ? raw.integration.files.slice(0, 200).map(String) : [],
+      conflictNode: typeof raw.integration.conflictNode === 'string' ? raw.integration.conflictNode : null,
+      prUrl: text(raw.integration.prUrl, 300)
+    } : null,
+    createdAt: Number(raw.createdAt) || Date.now(),
+    updatedAt: Number(raw.updatedAt) || Date.now(),
+    events: Array.isArray(raw.events) ? raw.events.slice(-80) : [],
+    nodes
+  };
+}
+
+// 앱을 다시 켰을 때: 열려 있는 터미널에 붙은 노드는 이어 가고, 끝 검사 중이던 노드는 다시 검사하고,
+// 그 밖에 돌던 노드는 끊긴 것으로 실패 처리한다(다시 실행할 수 있다). 반환: 다시 할 동작.
+export function reconcileRestoredRun(run, isTaskOpen = () => false) {
+  const actions = [];
+  if (FINISHED_RUN.includes(run.status)) return actions;
+  for (const node of run.nodes) {
+    if (node.status === 'running' && node.taskId && isTaskOpen(node.taskId)) continue;
+    if (node.status === 'verifying' && node.worktreePath && node.startSha) { actions.push('check:' + node.id); continue; }
+    if (node.status === 'running' || node.status === 'verifying') {
+      node.status = 'failed';
+      node.error = '앱을 다시 켜며 끊겼습니다. 다시 실행하세요.';
+    }
+  }
+  if (run.status === 'interrupted') run.status = 'running';
+  actions.push('schedule');
+  return actions;
+}
+
+// 노드 담당(U6 정책 전 임시): 계획의 provider → 역할 템플릿 → claude.
+export function provisionalAssignment(node, roles = []) {
+  const role = roles.find(item => item.id === node.role);
+  const provider = node.provider || (['claude', 'codex', 'agy'].includes(role?.provider) ? role.provider : 'claude');
+  return { provider, model: node.model ?? null, effort: node.effort ?? null, reason: node.provider ? 'plan' : role?.provider ? 'role' : 'default' };
+}
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  const api = window.workbench;
+  const records = new Map(); // runId -> { run, area, inflight: Set<string>, receipts: Map<nodeId, receipt> }
+  const taskToNode = new Map(); // taskId -> { runId, nodeId }
+  const shortGoal = run => run.goal.split(/\r?\n/, 1)[0].slice(0, 28) || 'DAG 실행';
+  const nodeOf = (run, id) => run.nodes.find(node => node.id === id) ?? null;
+
+  function notify(record, { save = true } = {}) {
+    record.run.updatedAt = Date.now();
+    if (save) {
+      api.pipelineSave?.(record.run).catch(error => {
+        if (record.saveFailed) return;
+        record.saveFailed = true;
+        window.toast?.(`'${shortGoal(record.run)}' 실행 상태를 저장하지 못했습니다: ${window.ipcMessage?.(error) ?? error?.message ?? error}`, { kind: 'error', timeout: 9000 });
+      });
+    }
+    document.dispatchEvent(new CustomEvent('hermit-dag-change', { detail: { runId: record.run.id } }));
+  }
+
+  // 이벤트를 적용하고 그 결과 동작을 실행한다.
+  function dispatch(record, event) {
+    const result = applyNodeEvent(record.run, { at: Date.now(), ...event });
+    if (!result.ok) return result;
+    notify(record);
+    perform(record, result.actions);
+    return result;
+  }
+
+  function perform(record, actions) {
+    for (const action of actions ?? []) {
+      const [kind, nodeId] = action.split(':');
+      if (kind === 'schedule') { schedule(record); continue; }
+      const node = nodeOf(record.run, nodeId);
+      if (!node) continue;
+      const key = `${kind}:${nodeId}:${node.attempt}`;
+      if (record.inflight.has(key)) continue;
+      record.inflight.add(key);
+      const work = { prepare: prepareNode, launch: launchNode, check: checkNode, verify: verifyNode, report: reportNode }[kind];
+      Promise.resolve(work?.(record, node, node.attempt))
+        .catch(error => failNode(record, node, node.attempt, error))
+        .finally(() => record.inflight.delete(key));
+    }
+  }
+
+  function failNode(record, node, attempt, error) {
+    if (node.attempt !== attempt) return;
+    const message = window.ipcMessage?.(error) ?? String(error?.message ?? error);
+    if (node.status === 'running' || node.status === 'verifying') dispatch(record, { type: 'agent-failed', nodeId: node.id, attempt, error: message });
+    else window.report?.(error);
+  }
+
+  function schedule(record) {
+    const { run } = record;
+    if (FINISHED_RUN.includes(run.status)) return;
+    for (const id of nextRunnable(run)) {
+      const node = nodeOf(run, id);
+      node.startedAt = Date.now();
+      dispatch(record, { type: 'start', nodeId: id });
+    }
+    if (run.status === 'integrating' && !run.integration && !record.integrating) integrateRun(record).catch(window.report);
+    notify(record);
+  }
+
+  async function prepareNode(record, node, attempt) {
+    const { run } = record;
+    const prepared = await api.dagNodePrepare({ cwd: run.cwd, runId: run.id, nodeId: node.id, attempt, baseSha: run.baseSha, deps: dependencyBranches(run, node.id) });
+    if (node.attempt !== attempt) return;
+    node.worktreeId = prepared.worktreeId;
+    node.worktreeRoot = prepared.root;
+    node.worktreeBase = prepared.base;
+    dispatch(record, { type: 'prepared', nodeId: node.id, attempt, branch: prepared.branch, worktreePath: prepared.path, startSha: prepared.startSha, conflict: prepared.conflict, files: prepared.files });
+    if (prepared.conflict) window.toast?.(`'${node.title}' 노드: 앞 노드 결과를 합치다 충돌했습니다(${prepared.files.slice(0, 3).join(', ')}). 직접 해결하거나 건너뛰세요.`, { kind: 'warn', timeout: 9000 });
+  }
+
+  async function receiptsFor(record) {
+    if (!record.receiptsLoaded) {
+      const list = await api.pipelineReceipts?.(record.run.id).catch(() => []) ?? [];
+      for (const receipt of list) {
+        const prev = record.receipts.get(receipt.nodeId);
+        if (!prev || prev.attempt < receipt.attempt) record.receipts.set(receipt.nodeId, receipt);
+      }
+      record.receiptsLoaded = true;
+    }
+    return record.receipts;
+  }
+
+  async function launchNode(record, node, attempt) {
+    const { run } = record;
+    const receipts = await receiptsFor(record);
+    const deps = node.dependsOn.map(id => ({ node: nodeOf(run, id), receipt: receipts.get(id) ?? null })).filter(dep => dep.node?.status === 'done');
+    const roles = window.hermitOrchestrator?.rolesFor?.() ?? [];
+    node.assignment = provisionalAssignment(node, roles);
+    const prompt = buildNodePrompt(run, node, deps);
+    const launched = await window.createPipelineTaskSession?.({
+      name: `${shortGoal(run)} · ${node.title}`,
+      provider: node.assignment.provider,
+      cwd: node.worktreePath,
+      handoffGroup: run.id,
+      pipelineId: run.id,
+      area: record.area,
+      prompt,
+      taskId: node.worktreeId ?? undefined,
+      worktreeInfo: { root: node.worktreeRoot, path: node.worktreePath, branch: node.branch, base: node.worktreeBase, head: node.startSha },
+      model: node.assignment.model,
+      effort: node.assignment.effort,
+      activate: false
+    });
+    if (!launched?.task) throw new Error('노드 터미널을 열지 못했습니다.');
+    if (node.attempt !== attempt) return;
+    taskToNode.set(launched.task.id, { runId: run.id, nodeId: node.id });
+    dispatch(record, { type: 'launched', nodeId: node.id, attempt, taskId: launched.task.id });
+  }
+
+  async function checkNode(record, node, attempt) {
+    const facts = await api.dagNodeCheck({ path: node.worktreePath, startSha: node.startSha });
+    if (node.attempt !== attempt) return;
+    const violations = outOfScope(facts.changed, node.scope.write);
+    dispatch(record, { type: 'checked', nodeId: node.id, attempt, ...facts, violations });
+  }
+
+  function profileCommand(cwd, name) {
+    try {
+      /* global loadToolSettings, terminalFolderKey */
+      const profiles = loadToolSettings('workbench-run-profiles-v1')[terminalFolderKey(cwd)] ?? [];
+      return profiles.find(profile => profile?.name === name && profile.command)?.command ?? null;
+    } catch { return null; }
+  }
+
+  async function verifyNode(record, node, attempt) {
+    const command = profileCommand(record.run.cwd, node.verify.profile);
+    if (!command) {
+      node.verifyResult = { profile: node.verify.profile, verdict: '건너뜀', durationMs: null };
+      dispatch(record, { type: 'verify-result', nodeId: node.id, attempt, verdict: '통과' });
+      return;
+    }
+    let result;
+    try { result = await api.verifyProfile(node.worktreePath, command); }
+    catch (error) { result = { result: '판정 불가', output: window.ipcMessage?.(error) ?? String(error?.message ?? error) }; }
+    if (node.attempt !== attempt) return;
+    node.verifyResult = { profile: node.verify.profile, verdict: result.result, durationMs: Number.isFinite(result.duration) ? result.duration : null };
+    dispatch(record, { type: 'verify-result', nodeId: node.id, attempt, verdict: result.result, error: result.result === '통과' ? '' : `${node.verify.profile}: ${result.result}\n${tail(result.output, 600)}` });
+  }
+
+  async function reportNode(record, node, attempt) {
+    const { run } = record;
+    node.summaryLine = nodeSummaryLine(node);
+    let receipt = null;
+    if ((node.status === 'done' || node.status === 'failed') && attempt > 0) {
+      const task = node.taskId ? window.findTaskById?.(node.taskId) : null;
+      const context = node.worktreePath ? await api.handoffContext?.({ cwd: node.worktreePath, provider: node.assignment?.provider ?? '', sessionId: task?.sessionId ?? '', threadId: task?.threadId ?? '' }).catch(() => null) : null;
+      const contract = buildContract({ answer: context?.lastAssistantSummary ?? '', files: node.changed ?? [] });
+      receipt = buildReceipt(run, node, { contract, startedAt: node.startedAt ?? null });
+      if (node.status === 'done') record.receipts.set(node.id, receipt);
+      await api.pipelineReceiptAdd?.(receipt).catch(window.report);
+    }
+    notify(record);
+    document.dispatchEvent(new CustomEvent('hermit-dag-report', { detail: { run, node, receipt } }));
+    if (node.status === 'blocked' && node.blockedReason !== 'gate') {
+      window.toast?.(`'${node.title}' 노드가 멈췄습니다: ${node.summaryLine}`, { kind: 'warn', timeout: 8000 });
+    }
+  }
+
+  async function integrateRun(record) {
+    const { run } = record;
+    const branches = integrationBranches(run);
+    if (!branches.length) { run.status = 'completed'; notify(record); return; }
+    record.integrating = true;
+    try {
+      const result = await api.dagIntegrate({ cwd: run.cwd, runId: run.id, baseSha: run.baseSha, branches });
+      run.integration = { status: result.conflict ? 'conflict' : 'ready', worktreeId: result.worktreeId, path: result.path, branch: result.branch, headSha: result.headSha, files: result.files ?? [], conflictNode: result.conflictNode ?? null, prUrl: '' };
+      notify(record);
+      document.dispatchEvent(new CustomEvent('hermit-dag-report', { detail: { run, node: null, receipt: null, integration: run.integration } }));
+      window.toast?.(result.conflict
+        ? `'${shortGoal(run)}' 통합 중 '${result.conflictNode}' 결과에서 충돌했습니다. 통합 worktree에서 직접 해결하세요.`
+        : `'${shortGoal(run)}' 노드를 모두 합쳤습니다(${result.branch}). 기준 브랜치에 병합하거나 PR을 만드세요.`, { kind: result.conflict ? 'warn' : 'info', timeout: 9000 });
+    } finally { record.integrating = false; }
+  }
+
+  function newRecord(run, area) {
+    const record = { run, area: area ?? window.workAreaFor?.(), inflight: new Set(), receipts: new Map(), receiptsLoaded: false, integrating: false };
+    records.set(run.id, record);
+    for (const node of run.nodes) if (node.taskId) taskToNode.set(node.taskId, { runId: run.id, nodeId: node.id });
+    return record;
+  }
+
+  async function startDagRun({ plan, hash = '', cwd, parentConversationId = null, area, maxParallel, autoAdvance = true, ctx = {} } = {}) {
+    if (hash) {
+      const same = [...records.values()].find(r => r.run.planHash === hash && !FINISHED_RUN.includes(r.run.status));
+      if (same) { window.toast?.('이 계획으로 진행 중인 실행이 있습니다.', { kind: 'info', timeout: 5000 }); return same.run; }
+    }
+    const start = await api.dagRunStart(cwd);
+    const run = createDagRun({ plan, hash, cwd, baseSha: start.baseSha, baseBranch: start.baseBranch, parentConversationId, maxParallel, autoAdvance, ctx });
+    if (start.dirty) window.toast?.(`커밋하지 않은 변경 ${start.dirtyCount}개는 노드에 들어가지 않습니다(기준 ${start.baseSha.slice(0, 7)}).`, { kind: 'warn', timeout: 8000 });
+    const record = newRecord(run, area);
+    notify(record);
+    schedule(record);
+    return run;
+  }
+
+  const recordOf = runId => records.get(runId) ?? null;
+  const userEvent = (runId, nodeId, type, extra = {}) => {
+    const record = recordOf(runId);
+    const node = record && nodeOf(record.run, nodeId);
+    if (!node) return { ok: false };
+    return dispatch(record, { type, nodeId, attempt: node.attempt, ...extra });
+  };
+
+  // 충돌을 직접 해결했다: merge가 끝났는지 확인하고 새 시작 커밋으로 에이전트를 띄운다.
+  async function resolveConflict(runId, nodeId) {
+    const record = recordOf(runId);
+    const node = record && nodeOf(record.run, nodeId);
+    if (!node || node.blockedReason !== 'conflict') return false;
+    const state = await api.dagNodeResume({ path: node.worktreePath });
+    if (!state.ready) {
+      window.toast?.(state.merging ? '아직 merge가 끝나지 않았습니다. 충돌을 해결하고 커밋하세요.' : `해결하지 않은 파일이 있습니다: ${state.files.slice(0, 3).join(', ')}`, { kind: 'warn', timeout: 7000 });
+      return false;
+    }
+    return userEvent(runId, nodeId, 'resolved-conflict', { startSha: state.startSha }).ok;
+  }
+
+  // [Hermit이 커밋]: 사용자가 눌렀을 때만.
+  async function commitNode(runId, nodeId) {
+    const record = recordOf(runId);
+    const node = record && nodeOf(record.run, nodeId);
+    if (!node || node.blockedReason !== 'uncommitted') return false;
+    await api.dagNodeCommit({ path: node.worktreePath, message: `hermit: ${node.title}` });
+    return userEvent(runId, nodeId, 'committed').ok;
+  }
+
+  // [에이전트에게 커밋 요청]: 그 터미널에 붙여 넣기만 한다(보내기는 사용자가).
+  function askCommit(runId, nodeId) {
+    const record = recordOf(runId);
+    const node = record && nodeOf(record.run, nodeId);
+    const info = node?.taskId ? window.taskSessionInfo?.(node.taskId) : null;
+    if (!info?.pane) { window.toast?.('노드 터미널이 열려 있지 않습니다.', { kind: 'warn' }); return false; }
+    window.activateWorkAreaTab?.(info.tab);
+    window.ptyBridge?.pasteToActiveTerminal?.('이 worktree의 변경을 알맞은 메시지로 커밋해 주세요. 다른 브랜치로 옮기거나 push하지 마세요.', { pane: info.pane, submit: false, label: '커밋 요청' })
+      .catch(window.report);
+    return true;
+  }
+
+  function rerun(runId, nodeId, options = {}) {
+    const record = recordOf(runId);
+    if (!record) return { ok: false };
+    const result = rerunNode(record.run, nodeId, options);
+    if (result.ok) {
+      if (record.run.integration) record.run.integration = null;
+      notify(record);
+      schedule(record);
+    }
+    return result;
+  }
+
+  function abortRun(runId) {
+    const record = recordOf(runId);
+    if (!record || FINISHED_RUN.includes(record.run.status)) return false;
+    for (const node of record.run.nodes) {
+      if (node.status === 'running' || node.status === 'verifying') applyNodeEvent(record.run, { type: 'aborted', nodeId: node.id, attempt: node.attempt });
+    }
+    record.run.status = 'aborted';
+    notify(record);
+    window.toast?.('DAG 실행을 중단했습니다. 노드 터미널은 그대로 두었습니다(에이전트 작업은 각 터미널에서 멈추세요).', { kind: 'info', timeout: 7000 });
+    return true;
+  }
+
+  // [기준 브랜치에 병합]: 기준 브랜치가 움직였으면 확인을 받아 merge --no-ff.
+  async function mergeIntoBase(runId, { allowMerge = false } = {}) {
+    const record = recordOf(runId);
+    const { run } = record ?? {};
+    if (!run?.integration || run.integration.status !== 'ready') return { ok: false, reason: 'not-ready' };
+    const result = await api.dagMergeBase({ cwd: run.cwd, baseBranch: run.baseBranch, baseSha: run.baseSha, branch: run.integration.branch, allowMerge });
+    if (result.ok) {
+      run.integration.status = 'merged';
+      run.status = 'completed';
+      notify(record);
+    }
+    return result;
+  }
+
+  function keepBranch(runId) {
+    const record = recordOf(runId);
+    if (!record?.run.integration) return false;
+    record.run.integration.status = 'kept';
+    record.run.status = 'completed';
+    notify(record);
+    return true;
+  }
+
+  function removeRun(runId) {
+    const record = recordOf(runId);
+    if (!record || !FINISHED_RUN.includes(record.run.status)) return false;
+    records.delete(runId);
+    for (const [taskId, ref] of taskToNode) if (ref.runId === runId) taskToNode.delete(taskId);
+    api.pipelineRemove?.(runId).catch(() => {});
+    document.dispatchEvent(new CustomEvent('hermit-dag-change', { detail: { runId } }));
+    return true;
+  }
+
+  async function restore() {
+    let saved = [];
+    try { saved = await api.pipelineList?.() ?? []; } catch { return; }
+    for (const raw of saved) {
+      const run = normalizeSavedDagRun(raw);
+      if (!run || records.has(run.id)) continue;
+      const record = newRecord(run);
+      const actions = reconcileRestoredRun(run, taskId => !!window.taskSessionInfo?.(taskId)?.open);
+      notify(record, { save: !FINISHED_RUN.includes(run.status) });
+      if (!FINISHED_RUN.includes(run.status)) perform(record, actions);
+    }
+  }
+  if (window.hermitLayoutRestored) restore().catch(window.report);
+  else document.addEventListener('hermit-layout-restored', () => restore().catch(window.report), { once: true });
+
+  // 노드 터미널의 에이전트가 턴을 마치면(Stop 훅) 끝 검사로 간다.
+  document.addEventListener('hermit-agent-hook', event => {
+    const { task, state, event: hookEvent } = event.detail ?? {};
+    const ref = task?.id ? taskToNode.get(task.id) : null;
+    const record = ref && recordOf(ref.runId);
+    const node = record && nodeOf(record.run, ref.nodeId);
+    if (!node || node.taskId !== task.id || node.status !== 'running') return;
+    if (state === 'done') dispatch(record, { type: 'agent-done', nodeId: node.id, attempt: node.attempt });
+    else if (state === 'failed' || hookEvent === 'agy-quota') dispatch(record, { type: 'agent-failed', nodeId: node.id, attempt: node.attempt, error: hookEvent === 'agy-quota' ? '한도 소진' : '에이전트 실행 실패' });
+  });
+
+  window.hermitDag = {
+    startDagRun,
+    getRuns: () => [...records.values()].map(r => r.run).sort((a, b) => b.updatedAt - a.updatedAt),
+    getRun: runId => recordOf(runId)?.run ?? null,
+    nodeForTask: taskId => { const ref = taskToNode.get(taskId); const run = ref && recordOf(ref.runId)?.run; return run ? { run, node: nodeOf(run, ref.nodeId) } : null; },
+    progress: dagProgress,
+    summaryLine: nodeSummaryLine,
+    approveGate: (runId, nodeId) => userEvent(runId, nodeId, 'approve-gate').ok,
+    skipNode: (runId, nodeId) => userEvent(runId, nodeId, 'skip').ok,
+    acceptScope: (runId, nodeId) => userEvent(runId, nodeId, 'accept-scope').ok,
+    resolveConflict,
+    commitNode,
+    askCommit,
+    rerun,
+    abortRun,
+    mergeIntoBase,
+    keepBranch,
+    removeRun,
+    receipts: runId => api.pipelineReceipts?.(runId) ?? Promise.resolve([]),
+    restore
+  };
+}

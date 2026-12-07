@@ -1,0 +1,96 @@
+// U5-D: DAG 실행기의 순수 부분(renderer/agents/dag-runner.mjs): 노드 프롬프트, 결과 기록, 요약 줄, 저장본 복원, 재시작 맞춤.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+
+const load = file => import(pathToFileURL(path.join(__dirname, '..', 'renderer', file)).href);
+const node = (id, extra = {}) => ({ id, title: id.toUpperCase(), instruction: id + ' 하기', scope: { write: [id + '/**'] }, dependsOn: [], ...extra });
+const sha = c => c.repeat(40);
+
+async function makeRun(nodes) {
+  const { createDagRun } = await load('core/dag.mjs');
+  return createDagRun({ plan: { goal: '로그인 기능', nodes }, cwd: 'C:\\repo', baseSha: sha('a'), baseBranch: 'main', now: 1700000000000, rand: () => 0.5 });
+}
+
+test('buildNodePrompt: 목표·지시·범위·앞 노드 인계·커밋 요청·인계 형식을 담는다', async () => {
+  const { buildNodePrompt } = await load('agents/dag-runner.mjs');
+  const run = await makeRun([node('db'), node('api', { dependsOn: ['db'] }), node('docs', { scope: { write: [] } })]);
+  const api = run.nodes[1];
+  api.worktreePath = 'C:\\repo.worktrees\\x';
+  api.branch = 'agent/x-12345678';
+  const prompt = buildNodePrompt(run, api, [{ node: run.nodes[0], receipt: { contract: { fields: { changed: '- db/schema.sql', remaining: '인덱스' } } } }]);
+  assert.match(prompt, /노드 2\/3: API/);
+  assert.match(prompt, /브랜치 agent\/x-12345678/);
+  assert.match(prompt, /## 전체 목표\n로그인 기능/);
+  assert.match(prompt, /## 쓰기 범위\n.*\n- api\/\*\*/);
+  assert.match(prompt, /### DB \(db\)\n#### 바꾼 파일\n- db\/schema\.sql/);
+  assert.match(prompt, /커밋하지 않은 변경은 결과로 치지 않습니다/);
+  assert.match(prompt, /### 주의/, '인계 형식 요청');
+  assert.match(buildNodePrompt(run, run.nodes[2]), /제한이 없습니다/);
+  assert.doesNotMatch(buildNodePrompt(run, run.nodes[2]), /앞 노드 결과/);
+});
+
+test('nodeSummaryLine·buildReceipt: 상태별 한 줄과 결과 기록', async () => {
+  const { nodeSummaryLine, buildReceipt } = await load('agents/dag-runner.mjs');
+  const run = await makeRun([node('a')]);
+  const a = run.nodes[0];
+  Object.assign(a, { status: 'done', attempt: 2, diffstat: { add: 12, del: 3, files: 2 }, verifyResult: { profile: '테스트', verdict: '통과' }, changed: ['a/x.js'], startSha: sha('b'), headSha: sha('c'), assignment: { provider: 'codex', model: 'm1' } });
+  assert.equal(nodeSummaryLine(a), '완료 · +12 −3 · 파일 2 · 검증 통과');
+  const receipt = buildReceipt(run, a, { contract: { fields: { goal: 'x'.repeat(3000) }, structured: true }, startedAt: 1, endedAt: 2 });
+  assert.deepEqual([receipt.runId, receipt.nodeId, receipt.attempt, receipt.result, receipt.provider, receipt.model], [run.id, 'a', 2, 'ok', 'codex', 'm1']);
+  assert.equal(receipt.contract.fields.goal.length, 2500);
+  assert.deepEqual(receipt.changedFiles, ['a/x.js']);
+  for (const [patch, line] of [
+    [{ status: 'blocked', blockedReason: 'conflict', conflictFiles: ['x', 'y'] }, '충돌 · 파일 2개 · 직접 해결 필요'],
+    [{ status: 'blocked', blockedReason: 'uncommitted' }, '커밋하지 않은 변경이 있음'],
+    [{ status: 'blocked', blockedReason: 'scope', scopeViolations: ['p'] }, '범위 밖 파일 1개'],
+    [{ status: 'failed', error: '한도 소진' }, '실패 · 한도 소진'],
+    [{ status: 'skipped' }, '건너뜀'],
+    [{ status: 'pending' }, '앞 노드 대기']
+  ]) assert.equal(nodeSummaryLine({ ...a, ...patch }), line);
+  assert.equal(buildReceipt(run, { ...a, status: 'failed', error: '중단됨' }).result, 'aborted');
+});
+
+test('normalizeSavedDagRun: 저장본을 맞추고, 틀린 값은 버린다', async () => {
+  const { normalizeSavedDagRun } = await load('agents/dag-runner.mjs');
+  const run = await makeRun([node('a'), node('b', { dependsOn: ['a'] })]);
+  Object.assign(run.nodes[0], { status: 'done', attempt: 1, startSha: 'nope', headSha: sha('d'), worktreeId: 'bad', changed: ['a/1'] });
+  run.integration = { status: 'weird', branch: 'agent/run-x', headSha: sha('e') };
+  const back = normalizeSavedDagRun(JSON.parse(JSON.stringify(run)));
+  assert.equal(back.kind, 'dag');
+  assert.deepEqual(back.order, ['a', 'b']);
+  assert.equal(back.nodes[0].status, 'done');
+  assert.equal(back.nodes[0].startSha, '', 'SHA 형식이 아니면 버린다');
+  assert.equal(back.nodes[0].headSha, sha('d'));
+  assert.equal(back.nodes[0].worktreeId, null);
+  assert.equal(back.integration.status, 'ready');
+  assert.equal(normalizeSavedDagRun({ ...run, kind: undefined }), null, '단계형 실행은 이쪽이 아니다');
+  assert.equal(normalizeSavedDagRun({ ...run, nodes: [] }), null);
+  assert.equal(normalizeSavedDagRun({ ...run, status: 'bogus' }).status, 'interrupted');
+});
+
+test('reconcileRestoredRun: 열린 터미널은 이어 가고, 검사 중은 다시 검사, 나머지 실행 중은 끊김 실패', async () => {
+  const { reconcileRestoredRun } = await load('agents/dag-runner.mjs');
+  const run = await makeRun([node('a'), node('b'), node('c'), node('d')]);
+  Object.assign(run.nodes[0], { status: 'running', taskId: 't-open', attempt: 1 });
+  Object.assign(run.nodes[1], { status: 'running', taskId: 't-closed', attempt: 1 });
+  Object.assign(run.nodes[2], { status: 'verifying', worktreePath: 'C:\\w', startSha: sha('b'), attempt: 1 });
+  Object.assign(run.nodes[3], { status: 'verifying', attempt: 1 });
+  run.status = 'interrupted';
+  const actions = reconcileRestoredRun(run, id => id === 't-open');
+  assert.deepEqual(actions, ['check:c', 'schedule']);
+  assert.deepEqual(run.nodes.map(n => n.status), ['running', 'failed', 'verifying', 'failed']);
+  assert.match(run.nodes[1].error, /다시 켜며 끊겼습니다/);
+  assert.equal(run.status, 'running');
+  run.status = 'completed';
+  assert.deepEqual(reconcileRestoredRun(run), [], '끝난 실행은 건드리지 않는다');
+});
+
+test('provisionalAssignment: 계획 provider → 역할 템플릿 → claude', async () => {
+  const { provisionalAssignment } = await load('agents/dag-runner.mjs');
+  const roles = [{ id: 'review', provider: 'codex' }];
+  assert.deepEqual(provisionalAssignment({ provider: 'agy', role: 'review', model: 'x' }, roles), { provider: 'agy', model: 'x', effort: null, reason: 'plan' });
+  assert.deepEqual(provisionalAssignment({ provider: null, role: 'review' }, roles), { provider: 'codex', model: null, effort: null, reason: 'role' });
+  assert.deepEqual(provisionalAssignment({ provider: null, role: 'implement' }, roles), { provider: 'claude', model: null, effort: null, reason: 'default' });
+});

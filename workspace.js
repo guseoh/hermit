@@ -1929,13 +1929,19 @@ window.handoffToProvider = handoffToProvider;
 window.findTaskById = id => tasks.find(item => item.id === id) ?? null;
 // 파이프라인 단계 터미널(renderer/agents/orchestrator.mjs). worktree면 저장소에 agent/<이름> 브랜치와 worktree를 따로 만들고
 // 같은 compareGroup으로 묶어 끝난 뒤 비교 화면에서 고른다(병렬 단계).
-window.createPipelineTaskSession = async ({ name, provider, cwd, handoffGroup, pipelineId, area, prompt, worktree = false, compareGroup, comparePrompt, activate = true, submit = true }) => {
-  const id = crypto.randomUUID();
+// U5 DAG: worktreeInfo(main/dag-git.cjs가 이미 만든 worktree)를 주면 새로 만들지 않고 그 폴더로 연다(taskId는 그 worktree의 ID).
+// model·effort는 다음 시작 인수로 넘어간다(renderer.js spawn launchOptions).
+window.createPipelineTaskSession = async ({ name, provider, cwd, handoffGroup, pipelineId, area, prompt, worktree = false, worktreeInfo = null, taskId = null, model = null, effort = null, compareGroup, comparePrompt, activate = true, submit = true }) => {
+  const id = typeof taskId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(taskId) && !tasks.some(item => item.id === taskId) ? taskId : crypto.randomUUID();
   const taskName = uniqueTaskName(name);
   let folder = cwd;
   let tree = null;
   let setup = null;
-  if (worktree) {
+  if (worktreeInfo?.path) {
+    tree = { root: worktreeInfo.root, path: worktreeInfo.path, branch: worktreeInfo.branch, base: worktreeInfo.base, head: worktreeInfo.head };
+    folder = worktreeInfo.path;
+    if (window.worktreeSetup) setup = await window.worktreeSetup.prepare(tree);
+  } else if (worktree) {
     const created = await api.taskWorktreeCreate(cwd, taskName, id);
     tree = { root: created.root, path: created.path, branch: created.branch, base: created.base, head: created.head };
     folder = created.path;
@@ -1952,6 +1958,8 @@ window.createPipelineTaskSession = async ({ name, provider, cwd, handoffGroup, p
     ...(pipelineId ? { pipelineId } : {}),
     ...(tree ? { worktree: tree } : {}),
     ...(compareGroup ? { compareGroup, comparePrompt: comparePrompt ?? '' } : {}),
+    ...(typeof model === 'string' && model ? { model } : {}),
+    ...(typeof effort === 'string' && effort ? { effort } : {}),
     ...(provider === 'claude' ? { sessionId: crypto.randomUUID() } : {})
   };
   tasks.push(next);

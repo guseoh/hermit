@@ -1,0 +1,80 @@
+// U5: DAG 실행 끝에서 끝까지(가짜 에이전트). 노드 a·b를 동시에 열고, b는 커밋 안 한 변경으로 막혔다가 [Hermit이 커밋]으로 풀고,
+// c(← a, b)는 두 결과를 받은 worktree에서 범위 밖 파일을 바꿔 막혔다가 받아들인다. 끝나면 통합 브랜치를 기준 브랜치에 fast-forward.
+// 에이전트 CLI는 뜨지 않으므로(없는 실행 파일) 노드 완료는 작업 세션의 Stop 훅과 같은 hermit-agent-hook 이벤트로 흉내 낸다.
+const { execFileSync } = require('node:child_process');
+
+module.exports = async ({ evaluate, waitFor, assert, fs, path, profile }) => {
+  const repo = path.join(profile, 'dag-repo');
+  fs.mkdirSync(repo, { recursive: true });
+  const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  git(repo, 'init', '-q', '-b', 'main');
+  git(repo, 'config', 'user.email', 'smoke@example.com');
+  git(repo, 'config', 'user.name', 'smoke');
+  fs.writeFileSync(path.join(repo, 'README.md'), 'base\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-qm', 'base');
+
+  const plan = { goal: 'smoke DAG', maxParallel: 2, nodes: [
+    { id: 'a', title: 'A', instruction: 'a 만들기', scope: { write: ['a/**'] } },
+    { id: 'b', title: 'B', instruction: 'b 만들기', scope: { write: ['b/**'] } },
+    { id: 'c', title: 'C', instruction: 'c 만들기', scope: { write: ['c/**'] }, dependsOn: ['a', 'b'] }
+  ] };
+  const runId = await evaluate(`hermitDag.startDagRun({ plan: ${JSON.stringify(plan)}, hash: 'smoke-dag', cwd: ${JSON.stringify(repo)} }).then(run => run.id)`);
+  const run = `hermitDag.getRun(${JSON.stringify(runId)})`;
+  const node = id => `${run}.nodes.find(n => n.id === ${JSON.stringify(id)})`;
+  const done = id => evaluate(`(() => { const n = ${node(id)}; document.dispatchEvent(new CustomEvent('hermit-agent-hook', { detail: { task: findTaskById(n.taskId), state: 'done' } })); return true; })()`);
+  const write = async (id, file, text) => {
+    const dir = await evaluate(`${node(id)}.worktreePath`);
+    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    fs.writeFileSync(path.join(dir, file), text);
+    return dir;
+  };
+
+  await waitFor(() => evaluate(`!!(${node('a')}.taskId && ${node('b')}.taskId)`), 'a and b launched together', 60000);
+  assert.equal(await evaluate(`${node('c')}.status`), 'pending', 'c는 a·b를 기다린다');
+  assert.match(await evaluate(`findTaskById(${node('a')}.taskId).worktree.branch`), /^agent\//, '노드 작업 세션은 노드 worktree를 쓴다');
+
+  // a: 커밋하고 끝.
+  const aDir = await write('a', 'a/x.txt', 'a\n');
+  git(aDir, 'add', '-A');
+  git(aDir, 'commit', '-qm', 'a');
+  await done('a');
+  await waitFor(() => evaluate(`${node('a')}.status === 'done'`), 'a done', 30000);
+
+  // b: 커밋하지 않고 끝 → 막힘 → [Hermit이 커밋] → 완료.
+  await write('b', 'b/x.txt', 'b\n');
+  await done('b');
+  await waitFor(() => evaluate(`${node('b')}.blockedReason === 'uncommitted'`), 'b blocked: uncommitted', 30000);
+  assert.equal(await evaluate(`${run}.status`), 'blocked');
+  assert.equal(await evaluate(`hermitDag.commitNode(${JSON.stringify(runId)}, 'b')`), true);
+  await waitFor(() => evaluate(`${node('b')}.status === 'done'`), 'b done after commit', 30000);
+
+  // c: a·b 결과가 합쳐진 worktree. 범위 밖(README.md)도 바꿔 막힘 → 받아들이기 → 완료.
+  await waitFor(() => evaluate(`!!${node('c')}.taskId`), 'c launched', 60000);
+  const cDir = await evaluate(`${node('c')}.worktreePath`);
+  assert.ok(fs.existsSync(path.join(cDir, 'a', 'x.txt')) && fs.existsSync(path.join(cDir, 'b', 'x.txt')), 'c worktree에 a·b 결과가 있다');
+  await write('c', 'c/x.txt', 'c\n');
+  fs.appendFileSync(path.join(cDir, 'README.md'), 'c\n');
+  git(cDir, 'add', '-A');
+  git(cDir, 'commit', '-qm', 'c');
+  await done('c');
+  await waitFor(() => evaluate(`${node('c')}.blockedReason === 'scope'`), 'c blocked: scope', 30000);
+  assert.deepEqual(await evaluate(`${node('c')}.scopeViolations`), ['README.md']);
+  assert.deepEqual(await evaluate(`${node('c')}.changed.slice().sort()`), ['README.md', 'c/x.txt'], 'a·b에서 합친 파일은 c의 변경이 아니다');
+  assert.equal(await evaluate(`hermitDag.acceptScope(${JSON.stringify(runId)}, 'c')`), true);
+  await waitFor(() => evaluate(`${node('c')}.status === 'done'`), 'c done', 30000);
+
+  // 통합 → 기준 브랜치 fast-forward.
+  await waitFor(() => evaluate(`${run}.integration?.status === 'ready'`), 'integration ready', 60000);
+  const merged = await evaluate(`hermitDag.mergeIntoBase(${JSON.stringify(runId)})`);
+  assert.deepEqual([merged.ok, merged.mode], [true, 'ff']);
+  for (const file of ['a/x.txt', 'b/x.txt', 'c/x.txt']) assert.ok(fs.existsSync(path.join(repo, file)), file + ' merged into main');
+  assert.equal(await evaluate(`${run}.status`), 'completed');
+
+  // 저장: v2 폴더 형식, 노드 결과 기록 3개(각 첫 시도).
+  await waitFor(() => evaluate(`hermitDag.receipts(${JSON.stringify(runId)}).then(list => list.length === 3)`), 'three receipts');
+  assert.deepEqual(await evaluate(`hermitDag.receipts(${JSON.stringify(runId)}).then(list => list.map(r => r.nodeId + ':' + r.result))`), ['a:ok', 'b:ok', 'c:ok']);
+  await waitFor(() => evaluate(`api.pipelineList().then(list => list.some(r => r.id === ${JSON.stringify(runId)} && r.kind === 'dag' && r.status === 'completed'))`), 'saved dag run');
+  assert.equal(await evaluate('hermitOrchestrator.getRuns().every(r => Array.isArray(r.steps))'), true, '단계형 목록에 DAG 실행이 섞이지 않는다');
+
+};
