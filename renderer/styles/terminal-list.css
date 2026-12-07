@@ -317,39 +317,10 @@
   text-overflow: ellipsis;
   max-width: 100%;
 }
-#terminal-state-filter .state-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  min-height: 20px;
-  height: 20px;
-  min-width: 0;
-  flex: 0 1 auto;
-  padding: 0 5px;
-  border: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  border-radius: var(--radius-sm);
-  box-shadow: none;
-  background: transparent;
-  color: var(--faint-foreground);
-  font-size: 11px;
-  font-weight: 500;
-}
-#terminal-state-filter .state-chip:hover:not(:disabled) { color: var(--foreground); background: color-mix(in srgb, var(--accent) 30%, transparent); }
-#terminal-state-filter .state-chip[aria-pressed=true] {
-  color: var(--foreground);
-  background: color-mix(in srgb, var(--pane-border-active) 14%, transparent);
-}
-#terminal-state-filter .state-chip[data-empty=true]:not([aria-pressed=true]) { opacity: 0.48; }
 #terminal-state-filter .state-chip:focus-visible { outline: 1px solid var(--ring); outline-offset: 1px; }
-#terminal-state-filter .state-chip-count { font-family: var(--mono); font-size: 10px; font-variant-numeric: tabular-nums; }
 #terminal-state-filter .state-chip[data-filter=failed]:not([data-empty=true]) .state-chip-count { color: var(--status-failed); }
-#terminal-state-filter .state-chip[data-filter=attention]:not([data-empty=true]) .state-chip-count { color: var(--agent-question-text); }
-#terminal-state-filter .state-next { flex: 0 0 auto; margin-left: auto; width: 20px; min-width: 20px; height: 20px; min-height: 20px; padding: 0; }
-#terminal-state-filter .state-next .workbench-icon { width: 12px; height: 12px; }
 
-/* ── 터미널 행 (Herdr식 깔끔한 테두리 없는 2줄 행) ──────────────────── */
+/* ── 터미널 행 (U2-3: 테두리 색 막대 없는 2줄, 높이 44px) ──────────────────── */
 #terminal-rows {
   min-width: 0;
   padding: 2px 6px 8px;
@@ -362,22 +333,27 @@
   min-width: 0;
   overflow: hidden;
   margin: 1px 0;
-  border-radius: var(--radius-sm);
-  border-left: 2px solid transparent;
+  border-radius: 6px;
 }
 .terminal-row:hover { background: color-mix(in srgb, var(--accent) 32%, transparent); }
 .terminal-row[data-current=true] {
-  background: color-mix(in srgb, var(--pane-border-active) 12%, transparent);
-  border-left-color: var(--pane-border-active);
+  background: #262626;
+}
+:root[data-theme="light"] .terminal-row[data-current=true] {
+  background: var(--accent);
+}
+.terminal-row[data-current=true] .terminal-agent {
+  font-weight: 600;
 }
 .terminal-row-main {
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
   align-items: stretch;
+  justify-content: center;
   gap: 2px;
   min-width: 0;
-  min-height: 38px;
+  min-height: 44px;
   margin: 0;
   padding: 5px 8px;
   border: 0;
@@ -390,6 +366,93 @@
 }
 .terminal-row-main:hover:not(:disabled) { background: transparent; }
 .terminal-row-main:focus-visible { outline: 1px solid var(--ring); outline-offset: -1px; }
+.terminal-row-2l .terminal-agent { flex: 1 1 auto; max-width: none; }
+.terminal-unread-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--unread);
+  pointer-events: none;
+}
+.terminal-row-2l .terminal-row-sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-left: 24px;
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 1.25;
+  color: var(--muted-foreground);
+  overflow: hidden;
+}
+.terminal-session-model {
+  flex: 0 0 auto;
+  color: var(--foreground);
+  opacity: 0.78;
+  font-size: 11px;
+  font-weight: 500;
+}
+.terminal-ctx-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+.terminal-ctx-track {
+  display: inline-block;
+  width: 34px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--border-strong);
+  overflow: hidden;
+}
+.terminal-ctx-fill {
+  display: block;
+  height: 100%;
+  background: var(--muted-foreground);
+}
+.terminal-ctx-mini[data-level="warn"] .terminal-ctx-fill { background: var(--agent-working); }
+.terminal-ctx-mini[data-level="crit"] .terminal-ctx-fill { background: var(--agent-question); }
+.terminal-ctx-pct {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--faint-foreground);
+}
+.terminal-row-2l .terminal-status {
+  flex: 0 1 auto;
+  font-family: inherit;
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+}
+.terminal-row-2l .terminal-status[data-state="waiting"] { color: var(--agent-question-text); }
+.terminal-row-2l .terminal-status[data-state="failed"] { color: #fca5a5; }
+.terminal-row-2l .terminal-status[data-state="done"] { color: #86efac; }
+.terminal-row-2l .terminal-row-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: var(--faint-foreground);
+}
+.pipeline-group-rows .terminal-row {
+  position: relative;
+  padding-left: 32px;
+}
+.pipeline-group-rows .terminal-row::before {
+  content: "";
+  position: absolute;
+  left: 16px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--border-strong);
+}
 /* U2-2: 프로젝트 머리 2줄 */
 .space-group-head.space-group-head-2l {
   align-items: flex-start;
@@ -772,8 +835,8 @@
   padding-left: 14px;
 }
 .terminal-row[data-in-space="true"] .terminal-row-main {
-  min-height: 28px;
-  padding: 4px 6px;
+  min-height: 44px;
+  padding: 5px 6px;
 }
 .terminal-row[data-in-space="true"] .terminal-row-close,
 .terminal-row[data-in-space="true"] .terminal-row-more {
