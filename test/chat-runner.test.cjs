@@ -129,8 +129,8 @@ test('U0-C 통합: 가짜 .cmd CLI로 특수 문자와 2만 자 프롬프트가 
     assert.equal(r2.final.type, 'done');
     assert.equal(r2.final.resultText, huge);
   } finally {
-    await new Promise(r => setTimeout(r, 80));
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 50 });
+    await new Promise(r => setTimeout(r, 120));
+    try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 80 }); } catch {}
   }
 });
 
