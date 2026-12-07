@@ -1,5 +1,6 @@
 // M3: 네이티브 채팅 UI 백엔드 러너 (Claude Code stream-json & Codex exec --json).
 // 순수 NDJSON 파서(parseClaudeStreamEvent, parseCodexJsonEvent)는 node --test로 검증한다.
+const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
 const { killProcessTree } = require('../process-tree.cjs');
@@ -126,20 +127,36 @@ function parseCodexJsonEvent(line) {
   return out;
 }
 
+// .ps1 래퍼는 PowerShell 5.1에서 UTF-8 stdin 전달이 멈추거나 깨진다. 같은 폴더의 .exe·.cmd·.bat을 먼저 고른다.
+function resolveChatExecutable(file) {
+  if (!file || !/\.ps1$/i.test(file)) return file;
+  const stem = file.slice(0, -4);
+  for (const ext of ['.exe', '.cmd', '.bat']) {
+    const candidate = stem + ext;
+    try {
+      if (fs.existsSync(candidate)) return candidate;
+    } catch {}
+  }
+  throw new Error('채팅 모드 미지원: .ps1 래퍼는 stdin 전달을 지원하지 않습니다(.exe 또는 .cmd 설치를 사용하세요).');
+}
+
 function buildSpawnSpec(provider, executable, { prompt, sessionId, permissionMode }) {
   const safeSession = typeof sessionId === 'string' && uuidPattern.test(sessionId) ? sessionId : null;
+  const stdin = String(prompt ?? '');
   if (provider === 'claude') {
-    const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose', '--include-partial-messages'];
+    // 프롬프트는 명령줄(argv)이 아니라 stdin으로 넘긴다(-p는 프롬프트 인수가 없으면 stdin을 읽는다).
+    const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages'];
     if (safeSession) args.push('--resume', safeSession);
     if (permissionMode === 'plan') args.push('--permission-mode', 'plan');
     else if (permissionMode === 'auto') args.push('--permission-mode', 'acceptEdits');
-    return { command: executable, args };
+    return { command: executable, args, stdin };
   }
   if (provider === 'codex') {
-    const args = safeSession ? ['exec', 'resume', safeSession, '--json', prompt] : ['exec', '--json', prompt];
+    // Codex exec / exec resume 모두 '-'로 stdin에서 프롬프트를 읽는다.
+    const args = safeSession ? ['exec', 'resume', safeSession, '--json', '-'] : ['exec', '--json', '-'];
     if (permissionMode === 'plan') args.splice(1, 0, '--sandbox', 'read-only');
     else if (permissionMode === 'auto') args.splice(1, 0, '--full-auto');
-    return { command: executable, args };
+    return { command: executable, args, stdin };
   }
   throw new Error('지원하지 않는 채팅 에이전트입니다: ' + provider);
 }
@@ -165,16 +182,17 @@ function createChatRunner({ probe, shellExe, sendEvent }) {
     const found = await probe(shellExe, provider, cwd, executable);
     if (!found?.file) throw new Error(`${provider} CLI를 찾지 못했습니다. 설치 상태를 확인하세요.`);
 
-    const spec = buildSpawnSpec(provider, found.file, { prompt: text, sessionId, permissionMode });
-    const isScript = /\.(?:cmd|bat|ps1)$/i.test(spec.command);
-    const child = isScript && /\.ps1$/i.test(spec.command)
-      ? spawn(shellExe, ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', spec.command, ...spec.args], {
-        cwd, windowsHide: true, env: { ...process.env, HERMIT_ENV: '1', NO_COLOR: '1' }
-      })
-      : spawn(spec.command, spec.args, {
-        cwd, windowsHide: true, shell: /\.(?:cmd|bat)$/i.test(spec.command),
-        env: { ...process.env, HERMIT_ENV: '1', NO_COLOR: '1' }
-      });
+    const executablePath = resolveChatExecutable(found.file);
+    const spec = buildSpawnSpec(provider, executablePath, { prompt: text, sessionId, permissionMode });
+    // .cmd/.bat은 Node 보안 패치(CVE-2024-27980) 때문에 shell: true를 유지하되, args에는 고정 플래그와 UUID만 넣는다.
+    const child = spawn(spec.command, spec.args, {
+      cwd, windowsHide: true, shell: /\.(?:cmd|bat)$/i.test(spec.command),
+      env: { ...process.env, HERMIT_ENV: '1', NO_COLOR: '1' }
+    });
+    if (child.stdin) {
+      child.stdin.on('error', () => {});
+      child.stdin.end(spec.stdin, 'utf8');
+    }
 
     active.set(chatId, child);
     const parser = provider === 'claude' ? parseClaudeStreamEvent : parseCodexJsonEvent;
@@ -218,4 +236,4 @@ function createChatRunner({ probe, shellExe, sendEvent }) {
   return { send, abort, shutdown, activeCount: () => active.size };
 }
 
-module.exports = { parseClaudeStreamEvent, parseCodexJsonEvent, buildSpawnSpec, createChatRunner };
+module.exports = { parseClaudeStreamEvent, parseCodexJsonEvent, buildSpawnSpec, resolveChatExecutable, createChatRunner };
