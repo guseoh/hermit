@@ -2,7 +2,8 @@
 // 새 에이전트 CLI를 더하거나 이름을 바꿀 때 여기만 고친다. 순서는 상태바·설정에 보이는 순서다.
 (function (root) {
   const list = [
-    { id: 'claude', name: 'Claude Code', short: 'Claude' },
+    // Claude 권한 메뉴는 기본 선택이 Yes이고 거절은 (esc)다. Codex·agy는 실측 확인 전까지 승인 키를 두지 않는다.
+    { id: 'claude', name: 'Claude Code', short: 'Claude', approvalKeys: Object.freeze({ allow: '\r', deny: '\x1b' }) },
     { id: 'codex', name: 'Codex', short: 'Codex' },
     { id: 'agy', name: 'Antigravity', short: 'Antigravity' }
   ];
@@ -13,7 +14,8 @@
     // 에이전트 CLI인가(셸·사용자 정의 CLI는 아니다).
     isAgent: id => Object.prototype.hasOwnProperty.call(byId, id),
     name: id => byId[id]?.name ?? '',
-    short: id => byId[id]?.short ?? ''
+    short: id => byId[id]?.short ?? '',
+    approvalKeys: id => byId[id]?.approvalKeys ?? null
   });
   if (typeof module === 'object' && module.exports) module.exports = registry;
   if (root) root.hermitAgents = registry;

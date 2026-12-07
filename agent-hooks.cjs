@@ -23,6 +23,18 @@ function agyHooksBundle(script) {
 }
 
 const sessionPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+// Claude 알림 종류 화이트리스트(agent-hook.ps1에서 판정한 값만 받는다).
+const notificationKinds = new Set(['permission', 'idle', 'other', 'unknown']);
+
+function sanitizeNotificationMeta(message) {
+  const kind = typeof message?.kind === 'string' && notificationKinds.has(message.kind) ? message.kind : undefined;
+  let detail;
+  if (typeof message?.detail === 'string') {
+    const cleaned = message.detail.replace(/[\x00-\x1f]/g, ' ').trim().slice(0, 120);
+    if (cleaned) detail = cleaned;
+  }
+  return kind || detail ? { kind, detail } : undefined;
+}
 
 function hookCommand(script, event) {
   return 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + script.replace(/\\/g, '/') + '" ' + event;
@@ -69,7 +81,9 @@ function createHookServer({ directory, script, isPane, onEvent }) {
     // 대화 ID(Codex thread ID, Claude session_id)와 실행 ID는 UUID일 때만 넘긴다.
     const session = typeof message.session === 'string' && sessionPattern.test(message.session) ? message.session : undefined;
     const run = typeof message.run === 'string' && sessionPattern.test(message.run) ? message.run : undefined;
-    onEvent(message.pane, state, message.event, session, run);
+    const meta = sanitizeNotificationMeta(message);
+    if (meta) onEvent(message.pane, state, message.event, session, run, meta);
+    else onEvent(message.pane, state, message.event, session, run);
   }
   server.on('error', () => {});
   server.listen(pipe);
@@ -80,4 +94,4 @@ function createHookServer({ directory, script, isPane, onEvent }) {
   };
 }
 
-module.exports = { createHookServer, claudeSettings, agyHooksBundle, hookCommand, events };
+module.exports = { createHookServer, claudeSettings, agyHooksBundle, hookCommand, events, notificationKinds, sanitizeNotificationMeta };

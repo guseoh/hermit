@@ -412,9 +412,15 @@ app.whenReady().then(() => {
       directory: path.join(app.getPath('userData'), 'agent-hooks'),
       script: script('agent-hook.ps1'),
       isPane: id => sessions.has(id),
-      onEvent: (paneId, state, event, session, run) => runs.report({
-        kind: hookKinds[state], paneId, runId: run, session, event, source: 'hook', agent: String(event).split('-')[0]
-      })
+      onEvent: (paneId, state, event, session, run, meta) => {
+        const isIdle = event === 'claude-notification' && meta?.kind === 'idle';
+        const kind = isIdle ? 'turn-idle' : hookKinds[state];
+        runs.report({
+          kind, paneId, runId: run, session, event, source: 'hook', agent: String(event).split('-')[0],
+          ...(meta?.kind && !isIdle ? { waitKind: meta.kind } : {}),
+          ...(meta?.detail && !isIdle ? { waitDetail: meta.detail } : {})
+        });
+      }
     });
   } catch { agentHooks = null; }
   try {
@@ -751,7 +757,8 @@ app.whenReady().then(() => {
   handle('run-report', input => {
     if (!input || typeof input !== 'object' || !rendererRunKinds.has(input.kind) || !sessions.has(input.paneId)) return null;
     const { kind, paneId, runId, agent, label, cwd, taskId, exitCode } = input;
-    return runs?.report({ kind, paneId, runId, agent, label, cwd, taskId, exitCode, source: 'pty' }) ?? null;
+    const source = input.source === 'input' ? 'input' : 'pty';
+    return runs?.report({ kind, paneId, runId, agent, label, cwd, taskId, exitCode, source }) ?? null;
   });
   handle('run-seen', runId => runs?.seen(runId) ?? false);
   // 렌더러가 왼쪽 목록과 같은 터미널 목록을 보낸다(hermit status가 읽는다). 응답이 필요 없어 send로 받는다.

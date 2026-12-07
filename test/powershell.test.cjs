@@ -115,3 +115,30 @@ test('직접 친 에이전트 CLI가 곧바로 실패하면 missing을 알린다
   const after = output.split('|PROMPT|')[1];
   assert.ok(after.startsWith('\x1b]777;workbench-agent;missing\x07'), JSON.stringify(after.slice(0, 60)));
 });
+
+test('agent-hook.ps1이 PowerShell 5.1에서 claude-notification stdin JSON을 종류별(kind·detail)로 판정한다', { skip: !windows && 'Windows PowerShell 5.1이 없습니다' }, () => {
+  const hookScript = path.join(root, 'agent-hook.ps1');
+  const runDry = payload => {
+    const out = execFileSync(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', hookScript, 'claude-notification', '-DryRun'], {
+      cwd: root,
+      input: JSON.stringify(payload),
+      encoding: 'utf8',
+      windowsHide: true,
+      env: { ...process.env, WORKBENCH_HOOK_TOKEN: 'tok', WORKBENCH_PANE: 'p1' }
+    });
+    return JSON.parse(out.trim());
+  };
+
+  assert.equal(runDry({ notification_type: 'permission_prompt', message: 'Claude needs your permission to use Bash' }).kind, 'permission');
+  assert.equal(runDry({ notification_type: 'idle_prompt', message: 'Claude is waiting for your input' }).kind, 'idle');
+  assert.equal(runDry({ notification_type: 'auth_success', message: 'Signed in' }).kind, 'other');
+  assert.equal(runDry({ notification_type: 'elicitation_dialog', message: 'Pick one' }).kind, 'other');
+  // 옛 버전(notification_type 없음): message 문구로 대체 판정
+  assert.equal(runDry({ message: 'Claude needs your permission to edit files' }).kind, 'permission');
+  assert.equal(runDry({ message: 'Claude is waiting for your input' }).kind, 'idle');
+  assert.equal(runDry({ message: 'Something else happened' }).kind, 'unknown');
+  // detail 120자 절단 확인
+  const longMsg = 'A'.repeat(160);
+  const truncated = runDry({ notification_type: 'permission_prompt', message: longMsg });
+  assert.equal(truncated.detail.length, 120);
+});

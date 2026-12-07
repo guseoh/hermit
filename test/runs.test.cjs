@@ -196,3 +196,52 @@ test('같은 실패라도 다른 이벤트(agy-error 뒤 agy-quota)는 새 변�
   assert.equal(quota.change.event, 'agy-quota');
   assert.equal(value.report({ kind: 'turn-fail', paneId: 'p1', event: 'agy-quota' }).change.changed, false);
 });
+
+test('U0: turn-idle은 working·waiting에서만 running으로 돌리고 done·failed 뒤에는 무시한다', () => {
+  const { value } = store();
+  value.report({ kind: 'run-start', paneId: 'p1', agent: 'claude' });
+  value.report({ kind: 'turn-start', paneId: 'p1', source: 'hook' });
+  const idle = value.report({ kind: 'turn-idle', paneId: 'p1', event: 'claude-notification', source: 'hook' });
+  assert.equal(idle.change.changed, true);
+  assert.equal(idle.run.status, 'running');
+  assert.equal(idle.run.turnStartedAt, null);
+  assert.equal(idle.run.unseen, false);
+
+  value.report({ kind: 'turn-done', paneId: 'p1', source: 'hook' });
+  assert.equal(value.activeForPane('p1').unseen, true);
+  const afterDone = value.report({ kind: 'turn-idle', paneId: 'p1', event: 'claude-notification', source: 'hook' });
+  assert.equal(afterDone.change.changed, false);
+  assert.equal(afterDone.run.status, 'done');
+  assert.equal(afterDone.run.unseen, true);
+
+  value.report({ kind: 'turn-fail', paneId: 'p1', source: 'hook' });
+  const afterFail = value.report({ kind: 'turn-idle', paneId: 'p1', event: 'claude-notification', source: 'hook' });
+  assert.equal(afterFail.change.changed, false);
+  assert.equal(afterFail.run.status, 'failed');
+});
+
+test('U0: waiting에 들어갈 때마다 waitSeq가 오르고, 벗어나면 waitKind·waitDetail이 지워진다', () => {
+  const { value } = store();
+  value.report({ kind: 'run-start', paneId: 'p1', agent: 'claude' });
+  value.report({ kind: 'turn-start', paneId: 'p1', source: 'hook' });
+
+  const w1 = value.report({ kind: 'turn-wait', paneId: 'p1', source: 'hook', waitKind: 'permission', waitDetail: 'Allow Bash?' });
+  assert.equal(w1.run.waitSeq, 1);
+  assert.equal(w1.run.waitKind, 'permission');
+  assert.equal(w1.run.waitDetail, 'Allow Bash?');
+
+  const resumed = value.report({ kind: 'turn-start', paneId: 'p1', source: 'input' });
+  assert.equal(resumed.run.status, 'working');
+  assert.equal(resumed.run.waitSeq, 1);
+  assert.equal(resumed.run.waitKind, null);
+  assert.equal(resumed.run.waitDetail, null);
+
+  const w2 = value.report({ kind: 'turn-wait', paneId: 'p1', source: 'hook', waitKind: 'other', waitDetail: 'Auth' });
+  assert.equal(w2.run.waitSeq, 2);
+  assert.equal(w2.run.waitKind, 'other');
+
+  const idled = value.report({ kind: 'turn-idle', paneId: 'p1', source: 'hook' });
+  assert.equal(idled.run.status, 'running');
+  assert.equal(idled.run.waitKind, null);
+  assert.equal(idled.run.waitDetail, null);
+});
