@@ -98,6 +98,8 @@ contextBridge.exposeInMainWorld('workbench', {
   pipelineList: () => ipcRenderer.invoke('pipeline-list'),
   pipelineProblems: () => ipcRenderer.invoke('pipeline-problems'),
   pipelineRemove: id => ipcRenderer.invoke('pipeline-remove', id),
+  pipelineReceiptAdd: receipt => ipcRenderer.invoke('pipeline-receipt-add', receipt),
+  pipelineReceipts: (runId, nodeId) => ipcRenderer.invoke('pipeline-receipts', runId, nodeId),
   runsList: () => ipcRenderer.invoke('runs-list'),
   onRunUpdate: callback => ipcRenderer.on('run-update', (_, run, change) => callback(run, change)),
   onNotificationOpen: callback => ipcRenderer.on('notification-open', (_, taskId) => callback(taskId)),

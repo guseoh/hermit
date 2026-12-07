@@ -798,6 +798,9 @@ app.whenReady().then(() => {
   handle('pipeline-list', () => pipelines.list());
   handle('pipeline-problems', () => pipelines.problems());
   handle('pipeline-remove', id => pipelines.remove(id));
+  // DAG 노드 시도 결과(덮어쓰지 않음). 같은 (실행, 노드, 시도)는 한 번만 남는다.
+  handle('pipeline-receipt-add', receipt => pipelines.addReceipt(receipt));
+  handle('pipeline-receipts', (runId, nodeId) => pipelines.receipts(runId, typeof nodeId === 'string' ? nodeId : null));
   handle('runs-list', () => runs?.list() ?? []);
   handle('resize', (id, cols, rows) => sessions.get(id)?.resize(cols, rows));
   handle('close-terminal', close);
