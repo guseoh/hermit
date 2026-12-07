@@ -492,3 +492,188 @@
 }
 .sp-copy-id:hover:not(:disabled) { background: var(--accent); }
 .sp-copy-id:disabled { opacity: 0.4; cursor: default; }
+
+/* ── U5-E 리드: 계획 카드·시스템 턴 ─────────────────────────────── */
+.chat-turn.has-plan-card:not(.show-plan-raw) .chat-code-block[data-lang="hermit-plan"] {
+  display: none;
+}
+.plan-card {
+  margin: 10px 0 4px;
+  padding: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--card);
+}
+.plan-card[data-state="old"] {
+  opacity: 0.55;
+}
+.plan-card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.plan-card-kicker,
+.plan-card-count,
+.plan-card-level-label,
+.plan-card-node-id {
+  color: var(--muted-foreground);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.plan-card-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.plan-card-levels {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+}
+.plan-card-level {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 180px;
+}
+.plan-card-node {
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background);
+}
+.plan-card-node[data-invalid="true"] {
+  border-color: color-mix(in srgb, var(--destructive, #ef4444) 60%, transparent);
+}
+.plan-card-node-title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.plan-card-node-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.plan-card-chip {
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 11px;
+}
+.plan-card-scope,
+.plan-card-deps {
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.plan-card-provider {
+  padding: 1px 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--muted);
+  color: var(--foreground);
+  font-size: 11px;
+}
+.plan-card-gate {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+}
+.plan-card-error {
+  margin: 4px 0 0;
+  color: var(--destructive, #ef4444);
+  font-size: 12px;
+}
+.plan-card-notes {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.plan-card-note.warn {
+  color: var(--warning-foreground);
+}
+.plan-card-note.error {
+  color: var(--destructive, #ef4444);
+}
+.plan-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+.plan-card-status {
+  margin-right: auto;
+  color: var(--muted-foreground);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.plan-card-btn {
+  padding: 3px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 12px;
+  cursor: pointer;
+}
+.plan-card-btn:hover:not(:disabled) {
+  background: var(--accent);
+}
+.plan-card-btn.primary {
+  background: var(--foreground);
+  color: var(--background);
+}
+.plan-card-btn.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--foreground) 85%, var(--background));
+}
+.plan-card-btn.ghost {
+  border-color: transparent;
+  color: var(--muted-foreground);
+}
+.plan-card-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.chat-system-turn {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 6px 0;
+  padding: 6px 10px;
+  border-left: 2px solid var(--border-strong);
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.chat-system-mark {
+  font-size: 9px;
+}
+.chat-system-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+.chat-system-actions {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+.chat-system-report {
+  max-height: 60vh;
+  margin: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-family: var(--mono);
+  font-size: 12px;
+}

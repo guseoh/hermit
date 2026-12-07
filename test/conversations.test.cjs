@@ -76,3 +76,34 @@ test('깨진 JSON 파일은 .broken으로 격리하고 problems()에 기록한�
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('U5-E 리드: lead 칸·시스템 턴·계획 연결을 저장하고 틀린 값은 버린다', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-conv-'));
+  try {
+    const store = createConversationStore({ folder: dir });
+    const id = '11111111-2222-4333-8444-555555555559';
+    await store.save({
+      id, provider: 'claude', lead: { autoFollowUp: 'run-end', runIds: ['pipe-1-abcde', 'bad id', 'pipe-1-abcde'], autoSent: [] },
+      turns: [
+        { id: 't-1', userText: '계획', assistantText: '...', status: 'done', plan: { runId: 'pipe-1-abcde', hash: 'f'.repeat(16) } },
+        { id: 's-1', role: 'system', assistantText: "스레드 1/2 'A' 완료", report: 'x'.repeat(5000), forwarded: true, receiptRef: { runId: 'pipe-1-abcde', nodeId: 'a', attempt: 1 } },
+        { id: 's-2', role: 'system', assistantText: '?', receiptRef: { runId: '../x', nodeId: 'a' } },
+        { id: 't-2', role: 'admin', userText: 'u', plan: { runId: 'nope' } }
+      ]
+    });
+    const back = await store.load(id);
+    assert.deepEqual(back.lead, { autoFollowUp: 'run-end', runIds: ['pipe-1-abcde'], autoSent: [] });
+    assert.deepEqual(back.turns[0].plan, { runId: 'pipe-1-abcde', hash: 'f'.repeat(16) });
+    assert.equal(back.turns[1].role, 'system');
+    assert.equal(back.turns[1].report.length, 4000);
+    assert.equal(back.turns[1].forwarded, true);
+    assert.deepEqual(back.turns[1].receiptRef, { runId: 'pipe-1-abcde', nodeId: 'a', attempt: 1 });
+    assert.equal(back.turns[2].receiptRef, null);
+    assert.equal(back.turns[3].role, undefined);
+    assert.equal(back.turns[3].plan, undefined);
+    await store.save({ id, provider: 'codex', turns: [] });
+    assert.equal((await store.load(id)).lead, undefined, '리드가 아닌 대화에는 lead 칸이 없다');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -36,8 +36,34 @@ function sanitizeTurn(turn) {
     usage: turn.usage && typeof turn.usage === 'object' ? { ...turn.usage } : null,
     durationMs: Number.isFinite(turn.durationMs) ? turn.durationMs : 0,
     status: String(turn.status ?? 'done'),
-    ...(turn.errorMessage ? { errorMessage: String(turn.errorMessage) } : {})
+    ...(turn.errorMessage ? { errorMessage: String(turn.errorMessage) } : {}),
+    // U5-E 리드: 시스템 턴(노드 결과 보고, 모델에 보내지 않음)과 승인한 계획.
+    ...(turn.role === 'system' ? {
+      role: 'system',
+      report: String(turn.report ?? '').slice(0, 4000),
+      forwarded: Boolean(turn.forwarded),
+      receiptRef: refOf(turn.receiptRef)
+    } : {}),
+    ...(turn.plan && typeof turn.plan === 'object' && RUN_ID_RE.test(String(turn.plan.runId ?? ''))
+      ? { plan: { runId: String(turn.plan.runId), hash: String(turn.plan.hash ?? '').slice(0, 32) } } : {})
   };
+}
+
+const RUN_ID_RE = /^pipe-[\w-]{1,60}$/;
+const NODE_ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
+function refOf(ref) {
+  if (!ref || typeof ref !== 'object' || !RUN_ID_RE.test(String(ref.runId ?? ''))) return null;
+  return {
+    runId: String(ref.runId),
+    nodeId: NODE_ID_RE.test(String(ref.nodeId ?? '')) ? String(ref.nodeId) : null,
+    attempt: Number.isInteger(ref.attempt) && ref.attempt >= 0 ? ref.attempt : 0
+  };
+}
+
+function leadOf(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const ids = list => (Array.isArray(list) ? [...new Set(list.map(String).filter(id => RUN_ID_RE.test(id)))].slice(-50) : []);
+  return { autoFollowUp: raw.autoFollowUp === 'run-end' ? 'run-end' : 'off', runIds: ids(raw.runIds), autoSent: ids(raw.autoSent) };
 }
 
 function normalizeConversation(raw) {
@@ -58,6 +84,7 @@ function normalizeConversation(raw) {
     sessionId: typeof raw.sessionId === 'string' && raw.sessionId ? raw.sessionId.slice(0, 80) : null,
     createdAt: Number.isFinite(raw.createdAt) ? raw.createdAt : now,
     updatedAt: Number.isFinite(raw.updatedAt) ? raw.updatedAt : now,
+    ...(raw.lead ? { lead: leadOf(raw.lead) } : {}),
     turns: (Array.isArray(raw.turns) ? raw.turns : []).map(sanitizeTurn).filter(Boolean)
   };
 }

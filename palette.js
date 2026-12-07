@@ -66,6 +66,7 @@ function paletteCommands() {
     ['채팅', '채팅 답을 노트에 붙이기', '', 'chat chatgpt gemini note import 채팅 답 노트', () => window.hermitChat?.importToNote()],
     ['채팅', '작업의 채팅 열기', '', 'chat chatgpt gemini open 채팅 열기 대화', () => window.hermitChat?.openTaskChat()],
     ['채팅', '최근 채팅 열기', '', 'chat recent history 최근 채팅 열기 대화 목록', () => window.hermitAgentChat?.showRecentDialog?.()],
+    ['채팅', '리드 시작 (계획 → 스레드)', '', 'lead plan dag thread 리드 계획 스레드 나눠서', () => window.hermitAgentChat?.openLead?.()],
     ['채팅', '클립보드의 채팅 주소를 작업에 연결', '', 'chat link url 채팅 주소 연결', () => window.hermitChat?.linkFromClipboard()],
     ['열기', 'Markdown 노트 열기…', '', 'markdown note open 노트', () => showMarkdownNotes()],
     ['열기', '프로젝트 폴더 추가…', '', 'project folder add 폴더 프로젝트', click('add-workspace')],
