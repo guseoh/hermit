@@ -724,11 +724,20 @@ function setTerminalStateFilter(id) {
   localStorage.setItem(terminalStateFilterKey, terminalStateFilter);
   tasksSidebar();
 }
-function renderStateFilter(counts) {
+function renderStateFilter(counts, items = []) {
   const host = byId('terminal-state-filter');
   const model = window.hermitTerminalModel;
   if (!host || !model) return;
   terminalStateFilter = model.normalizeStateFilter(terminalStateFilter);
+  if (window.hermitSidebarChips?.render) {
+    window.hermitSidebarChips.render({
+      host,
+      items,
+      activeFilter: terminalStateFilter,
+      onSelect: id => setTerminalStateFilter(id)
+    });
+    return;
+  }
   if (!host.children.length) {
     for (const filter of model.stateFilters) {
       const chip = button('', () => setTerminalStateFilter(terminalStateFilter === filter.id && filter.id !== 'all' ? 'all' : filter.id));
@@ -835,8 +844,8 @@ function tasksSidebar() {
   let items = model.filterTerminals(all, model.listPrefs.get()).filter(item => !projectFilter || projectKey(item.projectFolder || '') === projectFilter);
   if (query) items = items.filter(item => [model.agentLabel(item.agent), item.text, item.name, item.project, item.branch, item.location, item.cwd]
     .join(' ').toLowerCase().includes(query));
-  // 상태 거르기(전체·주의·실패·작업 중): 개수는 검색·프로젝트 거르기까지 한 뒤의 목록 기준.
-  renderStateFilter(model.stateFilterCounts(items));
+  // 상태 칩 4개(작업 중·입력 대기·실패·완료): 개수는 검색·프로젝트 거르기까지 한 뒤의 목록 기준.
+  renderStateFilter(model.stateFilterCounts(items), items);
   items = model.filterByState(items, terminalStateFilter);
   let ordered = model.sortTerminals(items);
   // 목록에 포커스가 있으면 순서를 지킨다(눈앞에서 줄이 뛰지 않게). 포커스가 나가면 다시 정렬한다.
@@ -861,7 +870,8 @@ function tasksSidebar() {
   if (!ordered.length && (!nodes.length || filtering)) {
     const empty = document.createElement('p');
     empty.className = 'empty sidebar-empty';
-    const filterLabel = model.stateFilters.find(filter => filter.id === terminalStateFilter)?.label;
+    const filterLabel = window.hermitSidebarModel?.stateChipDefs?.find(d => d.id === terminalStateFilter)?.label
+      ?? model.stateFilters.find(filter => filter.id === terminalStateFilter)?.label ?? terminalStateFilter;
     empty.textContent = terminalStateFilter !== 'all' ? '‘' + filterLabel + '’에 맞는 터미널이 없습니다.'
       : query || projectFilter ? '맞는 터미널이 없습니다.' : '열린 터미널이 없습니다. + 로 터미널을 엽니다.';
     nodes.push(empty);

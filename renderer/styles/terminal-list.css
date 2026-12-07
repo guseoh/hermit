@@ -248,16 +248,74 @@
 }
 .text-toggle:focus-visible { outline: 1px solid var(--ring); }
 
-/* 상태 거르기: 테두리 없는 1줄 텍스트 탭 */
+/* U2-1: 상태 칩 4열 타일(높이 42px) */
 #terminal-state-filter {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px 6px 4px 8px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px 8px 6px;
   min-width: 0;
-  flex-wrap: nowrap;
-  overflow: hidden;
   flex-shrink: 0;
+}
+#terminal-state-filter .state-chip-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  height: 42px;
+  min-height: 42px;
+  padding: 4px 2px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--surface-subtle) 85%, transparent);
+  box-shadow: none;
+  color: var(--foreground);
+  font-weight: 500;
+  transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), opacity var(--t-fast);
+}
+#terminal-state-filter .state-chip-tile:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+#terminal-state-filter .state-chip-tile[aria-pressed="true"] {
+  background: #262626;
+  border-color: var(--border-strong);
+}
+:root[data-theme="light"] #terminal-state-filter .state-chip-tile[aria-pressed="true"] {
+  background: var(--accent);
+}
+#terminal-state-filter .state-chip-tile[data-empty="true"]:not([aria-pressed="true"]) {
+  opacity: 0.5;
+}
+.state-chip-top {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  line-height: 1;
+}
+.state-chip-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+}
+.state-chip-tile .state-chip-count {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+}
+.state-chip-label {
+  font-size: 11px;
+  line-height: 1.1;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
 }
 #terminal-state-filter .state-chip {
   display: inline-flex;
