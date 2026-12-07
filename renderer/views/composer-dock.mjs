@@ -89,7 +89,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         const pane = activePane();
         const item = pane && typeof paneItem === 'function' ? paneItem(pane) : null;
         const task = pane?.tab?.task ?? null;
-        const provider = item?.agent || pane?.launcher || '';
+        const provider = (item?.agent && item.agent !== 'shell')
+          ? item.agent
+          : (pane?.agentName || task?.provider || pane?.launcher || '');
         const st = item?.state ?? 'idle';
         const busy = st === 'working' || st === 'running';
         const session = pane ? (window.hermitSessions?.get?.(pane.id) ?? item?.session ?? null) : null;

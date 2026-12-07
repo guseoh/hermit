@@ -112,8 +112,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   async function applyTerminalConfig(pane, patch, { sendToPane, queue, sync } = {}) {
     if (!pane || !patch) return;
     const item = typeof window.paneItem === 'function' ? window.paneItem(pane) : null;
-    const provider = item?.agent || pane.launcher || '';
     const task = pane.tab?.task ?? null;
+    const provider = (item?.agent && item.agent !== 'shell')
+      ? item.agent
+      : (pane.agentName || task?.provider || pane.launcher || '');
 
     // task 또는 일반 터미널의 다음 시작 설정 저장
     const saveNext = () => {
