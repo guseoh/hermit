@@ -15,11 +15,11 @@ test('detectTrigger & composePayload: /프리셋 및 @멘션 트리거와 첨부
   assert.equal(composePayload('버그 수정해 줘', [{ path: 'C:\\tmp\\shot.png' }]), '버그 수정해 줘\n\n@C:\\tmp\\shot.png');
 });
 
-test('createPromptQueue: working 중 대기열 적재 → waiting/failed 일시정지 → done 자동 전송', async () => {
+test('createPromptQueue: working 중 대기열 적재 → waiting/failed 일시정지 → done은 꺼내지 않고 ack 뒤에만 제거', async () => {
   const { createPromptQueue } = await load();
   const q = createPromptQueue();
   const first = q.enqueue('p1', { text: '1단계 구현' });
-  q.enqueue('p1', { text: '2단계 테스트' });
+  const second = q.enqueue('p1', { text: '2단계 테스트' });
   assert.equal(q.list('p1').length, 2);
 
   // 작업 중이면 전송하지 않음
@@ -30,13 +30,57 @@ test('createPromptQueue: working 중 대기열 적재 → waiting/failed 일시�
   assert.equal(q.isPaused('p1'), true);
   assert.deepEqual(q.nextReady('p1', 'done'), { action: 'none' }, '일시정지 상태에서는 자동 전송 안 함');
 
-  // 재개 후 done 시 첫 항목 자동 꺼냄
+  // 재개 후 done 시 첫 항목을 꺼내지 않고 dispatch만 돌려준다
   q.setPaused('p1', false);
   const disp = q.nextReady('p1', 'done');
   assert.equal(disp.action, 'dispatch');
   assert.equal(disp.item.id, first.id);
+  assert.equal(q.list('p1').length, 2, 'ack 전에는 항목이 유지된다');
+  assert.equal(q.isSending('p1'), true);
+
+  // 보내는 중에는 같은 패인에 중복 dispatch하지 않는다
+  assert.deepEqual(q.nextReady('p1', 'done'), { action: 'none' });
+
+  // 잘못된 ID로 ack하면 맨 앞을 빼지 않는다
+  assert.equal(q.ack('p1', second.id), false);
+  assert.equal(q.list('p1').length, 2);
+
+  // 맞는 ID로 ack해야 맨 앞이 빠진다
+  assert.equal(q.ack('p1', first.id), true);
+  assert.equal(q.isSending('p1'), false);
   assert.equal(q.list('p1').length, 1);
+  assert.equal(q.list('p1')[0].id, second.id);
 
   q.clear('p1');
   assert.equal(q.list('p1').length, 0);
+});
+
+test('createPromptQueue: 전송 실패(fail) 시 항목을 유지하고 일시정지한다', async () => {
+  const { createPromptQueue } = await load();
+  const q = createPromptQueue();
+  const item = q.enqueue('p1', { text: '보내기 실패 테스트' });
+  const disp = q.nextReady('p1', 'done');
+  assert.equal(disp.action, 'dispatch');
+  assert.equal(disp.item.id, item.id);
+
+  q.fail('p1', item.id, { pause: true });
+  assert.equal(q.isSending('p1'), false);
+  assert.equal(q.isPaused('p1'), true);
+  assert.equal(q.list('p1').length, 1, '실패해도 원문 항목이 그대로 남는다');
+  assert.equal(q.list('p1')[0].text, '보내기 실패 테스트');
+
+  // 재개 후 다시 전송 가능
+  q.setPaused('p1', false);
+  const retry = q.nextReady('p1', 'done');
+  assert.equal(retry.action, 'dispatch');
+  assert.equal(retry.item.id, item.id);
+  assert.equal(q.ack('p1', item.id), true);
+  assert.equal(q.list('p1').length, 0);
+});
+
+test('queueOwnerForPane: 작업 세션 패인은 turns-queue만, 일반 패인은 composer만 전송한다', async () => {
+  const { queueOwnerForPane } = await load();
+  assert.equal(queueOwnerForPane({ id: 'p1', tab: { task: { id: 'task-1' } } }), 'turns-queue');
+  assert.equal(queueOwnerForPane({ id: 'p2', tab: { task: null } }), 'composer');
+  assert.equal(queueOwnerForPane({ id: 'p3' }), 'composer');
 });

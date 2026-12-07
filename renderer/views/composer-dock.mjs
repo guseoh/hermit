@@ -1,5 +1,5 @@
 // M2: 터미널/채팅 공용 스마트 컴포저 바 (#composer-dock) + 프롬프트 대기열 + @멘션 + /프리셋 + Ctrl+V 이미지 첨부.
-import { defaultSlashPresets, detectTrigger, composePayload, createPromptQueue } from '../core/composer-queue.mjs';
+import { defaultSlashPresets, detectTrigger, composePayload, createPromptQueue, queueOwnerForPane } from '../core/composer-queue.mjs';
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const mainEl = document.querySelector('main');
@@ -142,16 +142,22 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     function renderQueueBar() {
       const pane = activePane();
-      const items = pane ? queue.list(pane.id) : [];
+      const useTurns = pane && queueOwnerForPane(pane) === 'turns-queue' && window.hermitAgentTurns;
+      const taskId = useTurns ? pane.tab.task.id : null;
+      const items = !pane ? [] : useTurns
+        ? window.hermitAgentTurns.getQueue(taskId).map((text, index) => ({ id: String(index), index, text, attachments: [] }))
+        : queue.list(pane.id);
       if (!items.length) {
         queueBar.hidden = true;
         queueBar.replaceChildren();
+        queueBar.title = '';
         if (toggleBtn) toggleBtn.textContent = '컴포저';
         return;
       }
       if (toggleBtn) toggleBtn.textContent = `컴포저 (${items.length})`;
       queueBar.hidden = false;
-      const paused = queue.isPaused(pane.id);
+      queueBar.title = useTurns ? '작업 세션 대기열(자동 저장)' : '앱을 다시 켜면 사라집니다';
+      const paused = useTurns ? window.hermitAgentTurns.isPaused(taskId) : queue.isPaused(pane.id);
       const head = document.createElement('span');
       head.className = 'composer-queue-head';
       head.textContent = paused ? `대기열 ${items.length} (일시정지)` : `대기열 ${items.length}`;
@@ -161,16 +167,29 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       pauseBtn.className = 'composer-mini-btn';
       pauseBtn.textContent = paused ? '재개' : '일시정지';
       pauseBtn.onclick = () => {
-        queue.setPaused(pane.id, !paused);
-        renderQueueBar();
-        if (paused) onStateChange(pane);
+        if (useTurns) {
+          window.hermitAgentTurns.setPaused(taskId, !paused);
+          renderQueueBar();
+          if (paused) {
+            const st = paneStateOf(pane);
+            if (st === 'done' || st === 'idle') window.hermitAgentTurns.dispatchNext(pane.tab.task, pane, 50);
+          }
+        } else {
+          queue.setPaused(pane.id, !paused);
+          renderQueueBar();
+          if (paused) onStateChange(pane);
+        }
       };
 
       const clearBtn = document.createElement('button');
       clearBtn.type = 'button';
       clearBtn.className = 'composer-mini-btn';
       clearBtn.textContent = '비우기';
-      clearBtn.onclick = () => { queue.clear(pane.id); renderQueueBar(); };
+      clearBtn.onclick = () => {
+        if (useTurns) window.hermitAgentTurns.clearQueue(taskId);
+        else queue.clear(pane.id);
+        renderQueueBar();
+      };
 
       const chips = document.createElement('div');
       chips.className = 'composer-queue-chips';
@@ -183,22 +202,31 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         rm.type = 'button';
         rm.className = 'composer-chip-rm';
         rm.textContent = '×';
-        rm.onclick = () => { queue.remove(pane.id, item.id); renderQueueBar(); };
+        rm.onclick = () => {
+          if (useTurns) window.hermitAgentTurns.removeAt(taskId, item.index);
+          else queue.remove(pane.id, item.id);
+          renderQueueBar();
+        };
         chip.append(rm);
         chips.append(chip);
       }
       queueBar.replaceChildren(head, chips, pauseBtn, clearBtn);
     }
 
-    function sendToPane(pane, payload) {
-      if (!pane?.running || !payload) return false;
+    async function sendToPane(pane, payload) {
+      if (!pane?.running || pane.exited || !payload) return false;
       const multi = payload.includes('\n');
       const wrapped = multi ? ('\x1b[200~' + payload + '\x1b[201~') : payload;
-      api.input(pane.id, wrapped).catch(report);
-      setTimeout(() => {
-        if (pane.running) api.input(pane.id, '\r').catch(report);
-      }, multi ? 70 : 25);
-      return true;
+      try {
+        await api.input(pane.id, wrapped);
+        await new Promise(resolve => setTimeout(resolve, multi ? 70 : 25));
+        if (!pane.running || pane.exited) return false;
+        await api.input(pane.id, '\r');
+        return true;
+      } catch (error) {
+        report(error);
+        return false;
+      }
     }
 
     function submit({ forceQueue = false } = {}) {
@@ -210,9 +238,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const raw = textarea.value.trim();
       if (!raw && !attachments.length) return;
       const st = paneStateOf(pane);
-      const shouldQueue = forceQueue || st === 'working' || st === 'running' || queue.list(pane.id).length > 0;
+      const useTurns = queueOwnerForPane(pane) === 'turns-queue' && window.hermitAgentTurns;
+      const pendingCount = useTurns ? window.hermitAgentTurns.getQueue(pane.tab.task.id).length : queue.list(pane.id).length;
+      const shouldQueue = forceQueue || st === 'working' || st === 'running' || pendingCount > 0;
       if (shouldQueue) {
-        queue.enqueue(pane.id, { text: raw, attachments: [...attachments] });
+        if (useTurns) {
+          const payload = composePayload(raw, attachments);
+          window.hermitAgentTurns.enqueuePrompt(pane.tab.task.id, payload);
+        } else {
+          queue.enqueue(pane.id, { text: raw, attachments: [...attachments] });
+        }
         textarea.value = '';
         attachments.length = 0;
         renderAttachBar();
@@ -233,11 +268,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     sendBtn.onclick = () => submit({ forceQueue: false });
     queueBtn.onclick = () => submit({ forceQueue: true });
 
-    // 패인 상태 전이 시 대기열 자동 전송 / 안전 일시정지
-    function onStateChange(specificPane) {
+    // 패인 상태 전이 시 대기열 자동 전송 / 안전 일시정지(작업 세션 패인은 turns-queue가 전담한다)
+    async function onStateChange(specificPane) {
       const list = specificPane ? [specificPane] : (typeof panes !== 'undefined' ? [...panes.values()] : []);
       for (const pane of list) {
-        if (!pane?.running || !queue.list(pane.id).length) continue;
+        if (!pane?.running) continue;
+        if (queueOwnerForPane(pane) === 'turns-queue') continue;
+        if (!queue.list(pane.id).length) continue;
         const st = paneStateOf(pane);
         const decision = queue.nextReady(pane.id, st);
         if (decision.action === 'paused') {
@@ -245,8 +282,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           renderQueueBar();
         } else if (decision.action === 'dispatch' && decision.item) {
           const payload = composePayload(decision.item.text, decision.item.attachments);
-          sendToPane(pane, payload);
-          toast('대기열의 다음 프롬프트를 자동 전송했습니다.', { kind: 'info', timeout: 2000 });
+          const sent = await sendToPane(pane, payload);
+          if (sent) {
+            queue.ack(pane.id, decision.item.id);
+            toast('대기열의 다음 프롬프트를 자동 전송했습니다.', { kind: 'info', timeout: 2000 });
+          } else {
+            queue.fail(pane.id, decision.item.id, { pause: true });
+            toast('대기열 전송에 실패해 항목을 남기고 일시정지했습니다.', { kind: 'warn', timeout: 3000 });
+          }
           renderQueueBar();
         }
       }
@@ -435,6 +478,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     document.addEventListener('focusin', () => requestAnimationFrame(syncTarget));
     document.addEventListener('hermit-agent-hook', event => onStateChange(event.detail?.pane));
+    document.addEventListener('hermit-turns-queue-changed', () => renderQueueBar());
 
     window.hermitComposerDock = {
       toggle,
