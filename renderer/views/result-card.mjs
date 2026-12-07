@@ -36,6 +36,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       resultPins,
       toggleResultPin,
       resultCopyText,
+      resultCopyItems,
       refreshRecordChip,
       updateExportButtons,
       formatDuration,
@@ -153,7 +154,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     const copyBtn = document.createElement('button');
     copyBtn.type = 'button';
-    copyBtn.className = 'result-quick-btn result-copy';
+    copyBtn.className = 'result-quick-btn';
     copyBtn.dataset.quickCopy = 'output';
     copyBtn.textContent = '복사';
     copyBtn.disabled = !hasOutput && !record.command && !record.label;
@@ -170,6 +171,18 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       } catch (error) { window.report?.(error); }
     };
 
+    const copyMenuBtn = document.createElement('button');
+    copyMenuBtn.type = 'button';
+    copyMenuBtn.className = 'result-quick-btn result-copy';
+    copyMenuBtn.textContent = '▾';
+    copyMenuBtn.title = '복사 옵션 (명령·출력·전체)';
+    copyMenuBtn.setAttribute('aria-label', '복사 옵션');
+    copyMenuBtn.onclick = () => {
+      if (typeof resultCopyItems !== 'function' || typeof window.showContextMenu !== 'function') return;
+      const rect = copyMenuBtn.getBoundingClientRect();
+      window.showContextMenu(resultCopyItems(record), rect.right - 200, rect.bottom + 2, '결과 복사');
+    };
+
     const pinned = resultPins.some(pin => pin.id === record.id) || record.pinned === true;
     const pinBtn = document.createElement('button');
     pinBtn.type = 'button';
@@ -178,7 +191,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     pinBtn.setAttribute('aria-pressed', String(pinned));
     pinBtn.onclick = () => toggleResultPin(pane, record);
 
-    quick.append(copyBtn, pinBtn);
+    quick.append(copyBtn, copyMenuBtn, pinBtn);
 
     // 실패 카드에만 '<에이전트>에 보내기' 버튼(붙여넣기만, Enter 절대 금지!)
     if (isFailed) {

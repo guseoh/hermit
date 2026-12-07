@@ -405,6 +405,7 @@ function resultRow(pane, record) {
       resultPins,
       toggleResultPin,
       resultCopyText,
+      resultCopyItems,
       refreshRecordChip,
       updateExportButtons,
       formatDuration,
