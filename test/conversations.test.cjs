@@ -92,7 +92,7 @@ test('U5-E 리드: lead 칸·시스템 턴·계획 연결을 저장하고 틀린
       ]
     });
     const back = await store.load(id);
-    assert.deepEqual(back.lead, { autoFollowUp: 'run-end', runIds: ['pipe-1-abcde'], autoSent: [] });
+    assert.deepEqual(back.lead, { autoFollowUp: 'run-end', cliControl: false, runIds: ['pipe-1-abcde'], autoSent: [] });
     assert.deepEqual(back.turns[0].plan, { runId: 'pipe-1-abcde', hash: 'f'.repeat(16) });
     assert.equal(back.turns[1].role, 'system');
     assert.equal(back.turns[1].report.length, 4000);
@@ -103,6 +103,27 @@ test('U5-E 리드: lead 칸·시스템 턴·계획 연결을 저장하고 틀린
     assert.equal(back.turns[3].plan, undefined);
     await store.save({ id, provider: 'codex', turns: [] });
     assert.equal((await store.load(id)).lead, undefined, '리드가 아닌 대화에는 lead 칸이 없다');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('읽는 동안 저장해도 저장이 사라지지 않는다(Windows rename EPERM)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-conv-'));
+  try {
+    const store = createConversationStore({ folder: dir });
+    const id = '11111111-2222-4333-8444-55555555555a';
+    await store.save({ id, provider: 'claude', turns: [{ id: 't-0', userText: 'x'.repeat(100000) }] });
+    let stop = false;
+    const reader = (async () => { while (!stop) await store.load(id); })();
+    let fails = 0;
+    for (let i = 1; i <= 60; i++) {
+      await store.save({ id, provider: 'claude', turns: [{ id: 't-' + i, userText: 'x'.repeat(100000) }] }).catch(() => { fails++; });
+    }
+    stop = true;
+    await reader;
+    assert.equal(fails, 0);
+    assert.equal((await store.load(id)).turns[0].id, 't-60');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
