@@ -1464,6 +1464,8 @@ document.addEventListener('workbench-terminal-input', event => {
   const pane = panes.get(event.detail?.id);
   const data = event.detail?.data;
   if (!pane || typeof data !== 'string') return;
+  // U4-B: 사용자 직접 키 입력의 inputDirty 판정(결정 키 판정과 같은 단일 지점).
+  window.hermitModelSwitch?.recordUserInput?.(pane.id, data);
   if (pane.launcher === 'codex' && pane.agentState === 'started' && data === '\r') {
     api.runReport({ kind: 'turn-start', paneId: pane.id }).catch(() => {});
     return;

@@ -667,7 +667,7 @@ app.whenReady().then(() => {
   // 터미널 실행. launcher: shell(Windows PowerShell 5.1)·pwsh·wsl·codex·claude·agy·claude-login.
   // session: 작업 세션의 에이전트 대화 — { id } (Codex: codex resume <id>, Claude Code: 기록이 있으면 --resume <id>,
   // 없으면 --session-id <id>로 새 대화). 에이전트가 끝나도 PowerShell은 남는다(로그인 터미널만 끝낸다).
-  handle('spawn', async (id, cwd, cols, rows, launcher = 'shell', executable, session) => {
+  handle('spawn', async (id, cwd, cols, rows, launcher = 'shell', executable, session, launchOptions) => {
     if (sessions.has(id)) throw new Error('The terminal is already open.');
     if (!['shell', 'codex', 'claude', 'agy', 'claude-login', 'pwsh', 'wsl', 'gitbash', 'cmd', 'custom'].includes(launcher)) throw new Error('Unknown terminal launcher.');
     if (session != null) {
@@ -708,6 +708,15 @@ app.whenReady().then(() => {
       args.push('-WorkbenchResumeId', session.id);
       // Claude Code는 대화 기록이 있으면 --resume, 없으면 그 ID로 새 대화를 연다(--session-id).
       if (launcher === 'claude' && !await sessionHelpers.claudeTranscriptExists(cwd, session.id)) args.push('-WorkbenchNewSession');
+    }
+    // U4-B: 다음 시작 모델·추론 수준(main과 prompt.ps1 두 곳에서 검증한다).
+    if (!login && (launcher === 'claude' || launcher === 'codex') && launchOptions && typeof launchOptions === 'object') {
+      const safeModel = typeof launchOptions.model === 'string' && /^[A-Za-z0-9._:-]{1,64}$/.test(launchOptions.model.trim())
+        ? launchOptions.model.trim() : null;
+      const safeEffort = typeof launchOptions.effort === 'string' && ['low', 'medium', 'high', 'xhigh', 'max'].includes(launchOptions.effort.trim())
+        ? launchOptions.effort.trim() : null;
+      if (safeModel) args.push('-WorkbenchModel', safeModel);
+      if (safeEffort) args.push('-WorkbenchEffort', safeEffort);
     }
     startTerminal(id, shellExe, args, { cwd, cols, rows }, !login && agentHooks ? agentHooks.env(id) : {});
     // 에이전트를 띄운 터미널: 외부 제어는 따로 허용해야 받는다(main/status-pipe.cjs). 표시는 세션과 함께 사라진다.

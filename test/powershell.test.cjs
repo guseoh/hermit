@@ -142,3 +142,16 @@ test('agent-hook.ps1이 PowerShell 5.1에서 claude-notification stdin JSON을 �
   const truncated = runDry({ notification_type: 'permission_prompt', message: longMsg });
   assert.equal(truncated.detail.length, 120);
 });
+
+test('U4-B prompt.ps1: -WorkbenchModel·-WorkbenchEffort를 검증해 Claude·Codex 시작 인자에만 붙인다', { skip: !windows && 'Windows PowerShell 5.1이 없습니다' }, () => {
+  const claudeOk = withFakeAgents(". .\\prompt.ps1 -WorkbenchStartup claude -WorkbenchModel 'opus' -WorkbenchEffort 'high'");
+  assert.match(claudeOk, /claude ARGS:--model opus --effort high/);
+
+  const codexOk = withFakeAgents(". .\\prompt.ps1 -WorkbenchStartup codex -WorkbenchModel 'gpt-5.4' -WorkbenchEffort 'high'");
+  assert.match(codexOk, /codex ARGS:-m gpt-5\.4 -c model_reasoning_effort=high/);
+
+  // 잘못된 모델·effort 값은 붙지 않는다(명령 주입 차단).
+  const bad = withFakeAgents(". .\\prompt.ps1 -WorkbenchStartup claude -WorkbenchModel 'opus; calc' -WorkbenchEffort 'ultra'");
+  const argLine = bad.replace(/\x1b\][^\x07]*\x07/g, '').split(/\r?\n/).find(l => l.includes('claude ARGS:'));
+  assert.equal(argLine.trim(), 'claude ARGS:', '잘못된 모델과 effort는 인자에 붙지 않는다');
+});

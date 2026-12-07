@@ -1286,7 +1286,14 @@ async function openPane(tab, cwd, launcher, executable, session) {
   const { cols, rows } = terminal;
   pane.size = { cols, rows };
   try {
-    await api.spawn(id, cwd, cols, rows, launcher, executable, session ?? undefined);
+    const taskCfg = pane.tab?.task;
+    const nextCfg = !taskCfg && (launcher === 'claude' || launcher === 'codex')
+      ? window.hermitModelSwitch?.consumeNextMenuLaunch?.(launcher)
+      : null;
+    const launchOptions = (taskCfg?.model || taskCfg?.effort || nextCfg?.model || nextCfg?.effort)
+      ? { model: taskCfg?.model ?? nextCfg?.model ?? null, effort: taskCfg?.effort ?? nextCfg?.effort ?? null }
+      : undefined;
+    await api.spawn(id, cwd, cols, rows, launcher, executable, session ?? undefined, launchOptions);
     if (!panes.has(id)) {
       await api.close(id);
       return;
