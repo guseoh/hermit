@@ -1,5 +1,8 @@
-// M2: 글로벌 원클릭 승인 바 (Zero-Switch Approval Dock).
-// 백그라운드/분할 에이전트가 권한 요청(waiting) 상태가 되면 현재 탭을 떠나지 않고 1클릭으로 허용·거절·중단·이동한다.
+// M2/U0: 글로벌 원클릭 승인 바 (Zero-Switch Approval Dock).
+// 백그라운드/분할 에이전트가 권한 요청(waiting) 상태가 되면 현재 탭을 떠나지 않고 1클릭으로 허용·거절·이동한다.
+// 알림 종류(waitKind)와 세대(waitSeq)를 클릭 순간에 다시 확인해 끝난 요청에 키가 새는 일을 막는다.
+import { approvalActions, canSendApproval } from '../core/approval-rules.mjs';
+
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const mainEl = document.querySelector('main');
   if (mainEl) {
@@ -10,14 +13,30 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     dock.hidden = true;
     mainEl.prepend(dock);
 
-    // 같은 waiting 사이클에서 사용자가 ×로 숨긴 패인 기록(waiting을 벗어나면 자동 초기화).
+    // 같은 waiting 세대에서 사용자가 ×로 숨긴 기록(paneId:waitSeq). 다음 세대가 오면 다시 보인다.
     const dismissed = new Set();
 
-    function sendDecision(item, seq, label) {
+    function currentRunFor(pane) {
+      if (!pane?.runId || typeof liveRuns === 'undefined') return null;
+      return liveRuns.get(pane.runId) ?? null;
+    }
+
+    function dismissKey(paneId, waitSeq) {
+      return `${paneId}:${waitSeq ?? 0}`;
+    }
+
+    function sendDecision(item, seq, label, expectedWaitSeq, keys) {
       const pane = item?.pane;
       if (!pane?.running) return;
+      const latestRun = currentRunFor(pane);
+      const check = canSendApproval({ run: latestRun, expectedWaitSeq, keys });
+      if (!check.ok) {
+        toast('이미 바뀐 요청이라 보내지 않았습니다.', { kind: 'warn', timeout: 2400 });
+        sync();
+        return;
+      }
       api.input(pane.id, seq).catch(report);
-      dismissed.add(pane.id);
+      dismissed.add(dismissKey(pane.id, expectedWaitSeq));
       sync();
       toast(`${item.name || item.project || '에이전트'}에 ${label} 응답을 보냈습니다.`, { kind: 'info', timeout: 2000 });
     }
@@ -26,11 +45,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (typeof terminalItems !== 'function') return;
       const items = terminalItems();
       const waitingNow = items.filter(item => item.state === 'waiting' && item.pane?.running);
-      const waitingIds = new Set(waitingNow.map(item => item.id));
-      for (const id of [...dismissed]) {
-        if (!waitingIds.has(id)) dismissed.delete(id);
+      const activeKeys = new Set(waitingNow.map(item => dismissKey(item.id, currentRunFor(item.pane)?.waitSeq)));
+      for (const key of [...dismissed]) {
+        if (!activeKeys.has(key)) dismissed.delete(key);
       }
-      const visible = waitingNow.filter(item => !dismissed.has(item.id));
+      const visible = waitingNow.filter(item => !dismissed.has(dismissKey(item.id, currentRunFor(item.pane)?.waitSeq)));
       if (!visible.length) {
         dock.hidden = true;
         dock.replaceChildren();
@@ -38,9 +57,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
       dock.hidden = false;
       const rows = visible.slice(0, 3).map(item => {
+        const run = currentRunFor(item.pane);
+        const waitSeq = run?.waitSeq ?? 0;
+        const waitKind = run?.waitKind ?? null;
+        const waitDetail = run?.waitDetail ?? null;
+        const keys = window.hermitAgents?.approvalKeys?.(item.agent) ?? null;
+
         const row = document.createElement('div');
         row.className = 'approval-dock-row';
         row.dataset.paneId = item.id;
+        row.dataset.waitSeq = String(waitSeq);
+        if (waitKind) row.dataset.waitKind = waitKind;
 
         const pulse = document.createElement('span');
         pulse.className = 'approval-dock-dot';
@@ -51,7 +78,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         const model = window.hermitTerminalModel;
         const ag = model?.agentLabel ? model.agentLabel(item.agent) : (item.agent || '에이전트');
         const who = [item.project, item.name].filter(Boolean).join(' · ') || ag;
-        const summary = item.pane?.detectedSummary || '권한 승인 또는 입력을 기다립니다';
+        const summary = waitDetail || item.pane?.detectedSummary || '권한 승인 또는 입력을 기다립니다';
         const strong = document.createElement('strong');
         strong.textContent = `${ag} · ${who}`;
         const desc = document.createElement('span');
@@ -59,36 +86,34 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         desc.textContent = summary;
         title.append(strong, desc);
 
-        const actions = document.createElement('div');
-        actions.className = 'approval-dock-actions';
-        const preferEnter = /enter to confirm|press enter/i.test(summary);
-        const allowBtn = button('허용', () => sendDecision(item, preferEnter ? '\r' : 'y\r', '허용'));
-        allowBtn.className = 'approval-btn primary';
-        allowBtn.title = preferEnter ? 'Enter 전송' : 'y + Enter 전송';
+        const actionsEl = document.createElement('div');
+        actionsEl.className = 'approval-dock-actions';
+        const specs = approvalActions({ agent: item.agent, waitKind, keys });
+        for (const spec of specs) {
+          if (spec.id === 'allow' || spec.id === 'deny') {
+            const btn = button(spec.label, () => sendDecision(item, spec.seq, spec.label, waitSeq, keys));
+            btn.className = spec.primary ? 'approval-btn primary' : 'approval-btn';
+            btn.title = spec.title;
+            actionsEl.append(btn);
+          } else if (spec.id === 'go') {
+            const goBtn = button(spec.label, () => {
+              if (typeof goToTerminal === 'function') goToTerminal(item);
+            });
+            goBtn.className = 'approval-btn ghost';
+            actionsEl.append(goBtn);
+          } else if (spec.id === 'close') {
+            const closeBtn = button(spec.label, () => {
+              dismissed.add(dismissKey(item.id, waitSeq));
+              sync();
+            });
+            closeBtn.className = 'approval-btn close';
+            closeBtn.title = spec.title;
+            closeBtn.setAttribute('aria-label', '승인 알림 숨기기');
+            actionsEl.append(closeBtn);
+          }
+        }
 
-        const denyBtn = button('거절', () => sendDecision(item, 'n\r', '거절'));
-        denyBtn.className = 'approval-btn';
-        denyBtn.title = 'n + Enter 전송';
-
-        const escBtn = button('Esc', () => sendDecision(item, '\x1b', '중단(Esc)'));
-        escBtn.className = 'approval-btn';
-        escBtn.title = 'Esc 전송';
-
-        const goBtn = button('이동', () => {
-          if (typeof goToTerminal === 'function') goToTerminal(item);
-        });
-        goBtn.className = 'approval-btn ghost';
-
-        const closeBtn = button('×', () => {
-          dismissed.add(item.id);
-          sync();
-        });
-        closeBtn.className = 'approval-btn close';
-        closeBtn.title = '이 알림 숨기기';
-        closeBtn.setAttribute('aria-label', '승인 알림 숨기기');
-
-        actions.append(allowBtn, denyBtn, escBtn, goBtn, closeBtn);
-        row.append(pulse, title, actions);
+        row.append(pulse, title, actionsEl);
         return row;
       });
       if (visible.length > 3) {

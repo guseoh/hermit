@@ -86,6 +86,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const turns = []; // { id, userText, attachments, checkpoint, assistantText, tools: [], status, startedAt, durationMs }
     const attachments = [];
     const queue = createPromptQueue();
+    let queueSendFailed = false;
     let activeTrigger = null;
     let suggestItems = [];
     let suggestIndex = 0;
@@ -385,17 +386,28 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     function renderQueueBar() {
       const items = queue.list(chatId);
-      if (!items.length) { queueBar.hidden = true; queueBar.replaceChildren(); return; }
+      if (!items.length) {
+        queueSendFailed = false;
+        queueBar.hidden = true;
+        queueBar.replaceChildren();
+        queueBar.title = '';
+        return;
+      }
       queueBar.hidden = false;
+      queueBar.title = '앱을 다시 켜면 사라집니다';
+      const paused = queue.isPaused(chatId);
       const head = document.createElement('span');
       head.className = 'composer-queue-head';
-      head.textContent = `대기열 ${items.length}`;
+      head.textContent = queueSendFailed
+        ? `대기열 ${items.length} · 보내지 못함`
+        : paused ? `대기열 ${items.length} (일시정지)` : `대기열 ${items.length}`;
       const chips = document.createElement('div');
       chips.className = 'composer-queue-chips';
       for (const item of items) {
         const chip = document.createElement('span');
         chip.className = 'composer-chip queue';
         chip.textContent = item.text.split(/\r?\n/, 1)[0].slice(0, 32);
+        chip.title = item.text;
         const rm = document.createElement('button');
         rm.type = 'button';
         rm.className = 'composer-chip-rm';
@@ -404,7 +416,35 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         chip.append(rm);
         chips.append(chip);
       }
-      queueBar.replaceChildren(head, chips);
+      const pauseBtn = document.createElement('button');
+      pauseBtn.type = 'button';
+      pauseBtn.className = 'composer-mini-btn';
+      pauseBtn.textContent = paused ? '재개' : '일시정지';
+      pauseBtn.onclick = () => {
+        queueSendFailed = false;
+        queue.setPaused(chatId, !paused);
+        renderQueueBar();
+        if (paused && !streaming) drainChatQueue();
+      };
+      queueBar.replaceChildren(head, chips, pauseBtn);
+    }
+
+    async function drainChatQueue() {
+      if (streaming) return;
+      const next = queue.nextReady(chatId, 'done');
+      if (next.action !== 'dispatch' || !next.item) {
+        renderQueueBar();
+        return;
+      }
+      const ok = await dispatchTurn(next.item.text, next.item.attachments);
+      if (ok) {
+        queueSendFailed = false;
+        queue.ack(chatId, next.item.id);
+      } else {
+        queueSendFailed = true;
+        queue.fail(chatId, next.item.id, { pause: true });
+      }
+      renderQueueBar();
     }
 
     function setStreaming(on) {
@@ -445,12 +485,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           permissionMode,
           executable: localStorage.getItem('agent-exe-' + provider) || undefined
         });
+        return true;
       } catch (error) {
         turn.status = 'error';
         turn.errorMessage = String(error?.message ?? error);
         setStreaming(false);
         currentTurn = null;
         renderTurnDom(turn);
+        return false;
       }
     }
 
@@ -512,11 +554,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         setStreaming(false);
         currentTurn = null;
         renderTurnDom(turn);
-        const next = queue.nextReady(chatId, 'done');
-        if (next.action === 'dispatch' && next.item) {
-          renderQueueBar();
-          dispatchTurn(next.item.text, next.item.attachments);
-        }
+        drainChatQueue();
       } else if (ev.type === 'error') {
         turn.status = 'error';
         turn.errorMessage = ev.message || '실행 오류';

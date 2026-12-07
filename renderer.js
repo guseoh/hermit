@@ -1270,7 +1270,9 @@ async function openPane(tab, cwd, launcher, executable, session) {
         }
       }
     }
-    if (pane.launcher === 'codex') document.dispatchEvent(new CustomEvent('workbench-terminal-input', { detail: { id: pane.id, data } }));
+    if (pane.launcher === 'codex' || pane.launcher === 'claude' || pane.runId || pane.agentState === 'started') {
+      document.dispatchEvent(new CustomEvent('workbench-terminal-input', { detail: { id: pane.id, data } }));
+    }
   });
 
   selectPane(pane, true);

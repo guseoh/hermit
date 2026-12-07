@@ -25,20 +25,93 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   let queues = loadQueueStore(localStorage);
   const turnsByTask = new Map(); // taskId -> [{ ref, at, label, summary }]
   const sending = new Set();     // 대기열 요청을 보내는 중인 작업(같은 완료 신호가 겹쳐 두 번 보내지 않게)
+  const paused = new Set();      // 작업별 메모리 일시정지 상태(waiting·failed에서 걸리고, 사용자가 풀 때까지 보내지 않음)
 
-  function saveQueues() {
+  function emitQueueChanged(taskId) {
+    document.dispatchEvent(new CustomEvent('hermit-turns-queue-changed', { detail: { taskId } }));
+  }
+
+  function saveQueues(taskId) {
     localStorage.setItem(queueStorageKey, JSON.stringify(queues));
+    emitQueueChanged(taskId);
   }
 
   function getQueue(taskId) {
     return queues[taskId] ?? [];
   }
 
+  function isPaused(taskId) {
+    return !!taskId && paused.has(taskId);
+  }
+
+  function setPaused(taskId, value) {
+    if (!taskId) return;
+    if (value) paused.add(taskId);
+    else paused.delete(taskId);
+    emitQueueChanged(taskId);
+  }
+
   function enqueuePrompt(taskId, prompt) {
     const text = String(prompt ?? '').trim();
     if (!taskId || !text) return;
     queues[taskId] = [...getQueue(taskId), text].slice(0, 20);
-    saveQueues();
+    saveQueues(taskId);
+  }
+
+  function enqueueFront(taskId, prompt) {
+    const text = String(prompt ?? '').trim();
+    if (!taskId || !text) return;
+    queues[taskId] = [text, ...getQueue(taskId)].slice(0, 20);
+    saveQueues(taskId);
+  }
+
+  function removeAt(taskId, index) {
+    if (!taskId || !Number.isInteger(index)) return false;
+    const list = getQueue(taskId);
+    if (index < 0 || index >= list.length) return false;
+    const next = list.filter((_, i) => i !== index);
+    if (next.length) queues[taskId] = next;
+    else { delete queues[taskId]; paused.delete(taskId); }
+    saveQueues(taskId);
+    return true;
+  }
+
+  function clearQueue(taskId) {
+    if (!taskId) return;
+    delete queues[taskId];
+    paused.delete(taskId);
+    saveQueues(taskId);
+  }
+
+  function dispatchNext(task, pane, delayMs = 400) {
+    if (!task?.id || !getQueue(task.id).length || sending.has(task.id) || paused.has(task.id)) return false;
+    const usable = () => !!(pane?.running && !pane.exited);
+    const keep = () => {
+      window.toast?.(`${task.name} · 터미널이 닫혀 대기열(${getQueue(task.id).length}개)을 보내지 않고 남겨 두었습니다.`, { kind: 'warn', timeout: 6000 });
+    };
+    if (!usable()) { keep(); return false; }
+    sending.add(task.id);
+    setTimeout(async () => {
+      try {
+        if (paused.has(task.id)) return;
+        if (!usable()) { keep(); return; }
+        const nextPrompt = getQueue(task.id)[0];
+        if (!nextPrompt) return;
+        const sent = await window.ptyBridge?.pasteToActiveTerminal(nextPrompt, { pane, label: '대기열 후속 요청', submit: true, focus: false });
+        if (!sent) { keep(); return; }
+        const rest = removeHead(getQueue(task.id), nextPrompt);
+        if (rest.length) queues[task.id] = rest;
+        else { delete queues[task.id]; paused.delete(task.id); }
+        saveQueues(task.id);
+      } catch (error) {
+        paused.add(task.id);
+        emitQueueChanged(task.id);
+        window.report?.(error);
+      } finally {
+        sending.delete(task.id);
+      }
+    }, delayMs);
+    return true;
   }
 
   // A3: 작업 시작(working) 훅 시 자동으로 작업 폴더 스냅숏 생성(최근 20턴 보관).
@@ -63,34 +136,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     if (state === 'done') {
       // A4: 대기열에 후속 요청이 있으면 1개씩 붙여넣고 Enter 전송(원칙 4의 유일한 명시적 예외).
-      // 실제로 붙여 넣은 뒤에만 대기열에서 뺀다. 터미널이 없거나 끝났으면 요청을 남겨 두고 알린다
-      // (예전에는 먼저 꺼낸 뒤 터미널을 확인해, 보내지 못한 요청이 사라졌다).
-      if (!getQueue(task.id).length || sending.has(task.id)) return;
-      const usable = () => !!(pane?.running && !pane.exited);
-      const keep = () => window.toast?.(`${task.name} · 터미널이 닫혀 대기열(${getQueue(task.id).length}개)을 보내지 않고 남겨 두었습니다.`, { kind: 'warn', timeout: 6000 });
-      if (!usable()) { keep(); return; }
-      sending.add(task.id);
-      setTimeout(async () => {
-        try {
-          if (!usable()) { keep(); return; }
-          const nextPrompt = getQueue(task.id)[0];
-          if (!nextPrompt) return;
-          const sent = await window.ptyBridge?.pasteToActiveTerminal(nextPrompt, { pane, label: '대기열 후속 요청', submit: true, focus: false });
-          if (!sent) { keep(); return; }
-          const rest = removeHead(getQueue(task.id), nextPrompt);
-          if (rest.length) queues[task.id] = rest;
-          else delete queues[task.id];
-          saveQueues();
-        } catch (error) {
-          window.report?.(error);
-        } finally {
-          sending.delete(task.id);
-        }
-      }, 400);
+      // 일시정지 상태면 사용자가 풀 때까지 보내지 않는다.
+      dispatchNext(task, pane, 400);
       return;
     }
     if ((state === 'waiting' || state === 'failed') && getQueue(task.id).length) {
-      window.toast?.(`${task.name} · 에이전트가 ${state === 'waiting' ? '입력 대기' : '실패'} 상태라 대기열(${getQueue(task.id).length}개)을 일시 정지했습니다.`, { kind: 'warn', timeout: 6000 });
+      const newlyPaused = !paused.has(task.id);
+      paused.add(task.id);
+      emitQueueChanged(task.id);
+      if (newlyPaused) {
+        window.toast?.(`${task.name} · 에이전트가 ${state === 'waiting' ? '입력 대기' : '실패'} 상태라 대기열(${getQueue(task.id).length}개)을 일시 정지했습니다.`, { kind: 'warn', timeout: 6000 });
+      }
     }
   });
 
@@ -251,7 +307,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const list = getQueue(taskId);
     if (!list.length) return [];
     delete queues[taskId];
-    saveQueues();
+    paused.delete(taskId);
+    saveQueues(taskId);
     return [...list];
   }
 
@@ -259,7 +316,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const clean = (Array.isArray(items) ? items : []).map(x => String(x ?? '').trim()).filter(Boolean).slice(0, 20);
     if (!taskId || !clean.length) return;
     queues[taskId] = [...getQueue(taskId), ...clean].slice(0, 20);
-    saveQueues();
+    saveQueues(taskId);
   }
 
   window.hermitAgentTurns = {
@@ -271,6 +328,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     takeQueue,
     setQueue,
     enqueuePrompt,
-    recordTurnCheckpoint
+    enqueueFront,
+    removeAt,
+    clearQueue,
+    isPaused,
+    setPaused,
+    dispatchNext,
+    recordTurnCheckpoint,
+    getTurnCheckpoints: taskId => [...(turnsByTask.get(taskId) ?? [])]
   };
 }

@@ -1544,11 +1544,23 @@ api.onRunUpdate((run, change) => {
       runtime(task).workingSince = undefined;
       updateTaskStatus(task);
     } else if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
+    document.dispatchEvent(new CustomEvent('hermit-agent-hook', { detail: { pane, state: 'ended', event: change?.event, task, run } }));
     return;
   }
   if (run.status === 'running' && change?.changed) {
+    if (change.kind === 'turn-idle') {
+      pane.hookState = undefined;
+      setPaneBadge(pane, launcherName(run.agent, true) + ' 실행 중');
+      if (task) {
+        runtime(task).tuiState = undefined;
+        runtime(task).workingSince = undefined;
+      }
+    }
     if (task) updateTaskStatus(task);
     else if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
+    if (change.kind === 'turn-idle') {
+      document.dispatchEvent(new CustomEvent('hermit-agent-hook', { detail: { pane, state: 'running', event: change.event, task, run } }));
+    }
   }
   const hookState = hookLabels[run.status] ? run.status : null;
   // 실행만 시작됐거나(턴 신호 없음) 같은 상태가 다시 온 것이면 바꿀 것이 없다.
@@ -1597,12 +1609,20 @@ api.onRunUpdate((run, change) => {
   document.dispatchEvent(new CustomEvent('hermit-agent-hook', { detail: { pane, state: hookState, event: change.event, task, run } }));
 });
 // Codex는 턴 완료만 알려 주므로, 그 터미널에서 Enter를 누르면 턴이 시작된 것으로 실행 기록에 알린다.
-// Enter 키 하나('\r')만 센다. 붙여 넣은 글(여러 줄이면 '\r'이 들어 있다)은 제출이 아니다: 세면 사용자가 보내기 전에
-// 턴이 시작된 것으로 기록되고, 전달 확인이 '확인됨'으로 잘못 넘어간다(2026-12-05 실제 확인).
+// Claude는 권한 요청(waiting)에 사용자가 TUI에서 직접 결정 키(Enter·Esc·1-9·y·n)를 치면 waiting을 풀고 turn-start를 알린다.
+// 둘 다 단일 키 입력만 세며 붙여넣기(여러 글자)는 세지 않는다.
 document.addEventListener('workbench-terminal-input', event => {
   const pane = panes.get(event.detail?.id);
-  if (!pane || pane.launcher !== 'codex' || pane.agentState !== 'started' || event.detail.data !== '\r') return;
-  api.runReport({ kind: 'turn-start', paneId: pane.id }).catch(() => {});
+  const data = event.detail?.data;
+  if (!pane || typeof data !== 'string') return;
+  if (pane.launcher === 'codex' && pane.agentState === 'started' && data === '\r') {
+    api.runReport({ kind: 'turn-start', paneId: pane.id }).catch(() => {});
+    return;
+  }
+  const run = pane.runId ? liveRuns.get(pane.runId) : null;
+  if (run && run.agent === 'claude' && run.status === 'waiting' && data.length === 1 && (data === '\r' || data === '\x1b' || /^[1-9yn]$/i.test(data))) {
+    api.runReport({ kind: 'turn-start', paneId: pane.id, runId: run.id, source: 'input' }).catch(() => {});
+  }
 });
 
 // ── Windows 알림 ─────────────────────────────────────────────────────
