@@ -163,7 +163,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     copyId.onclick = async () => {
       if (!sid) return;
       try {
-        await window.api?.copy?.(sid);
+        await window.workbench?.copy?.(sid);
         copyId.textContent = '복사됨 ✓';
         setTimeout(() => { copyId.textContent = 'ID 복사'; }, 1200);
       } catch (err) { window.report?.(err); }

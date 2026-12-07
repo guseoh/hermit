@@ -20,8 +20,8 @@ const branchCache = new Map(); // cwd -> { at, branch }
 function ensureCapabilities(provider, onLoaded) {
   if (!provider || !['claude', 'codex', 'agy'].includes(provider)) return null;
   if (capsCache.has(provider)) return capsCache.get(provider);
-  if (!capsPending.has(provider) && typeof window !== 'undefined' && window.api?.agentCapabilities) {
-    const p = window.api.agentCapabilities(provider).then(res => {
+  if (!capsPending.has(provider) && typeof window !== 'undefined' && window.workbench?.agentCapabilities) {
+    const p = window.workbench.agentCapabilities(provider).then(res => {
       capsPending.delete(provider);
       if (res) capsCache.set(provider, res);
       onLoaded?.(res);
@@ -319,11 +319,11 @@ export function createComposerBar({
   }
 
   async function loadProjectFiles(cwd) {
-    if (!cwd || !window.api?.gitListFiles) return [];
+    if (!cwd || !window.workbench?.gitListFiles) return [];
     const cached = fileCache.get(cwd);
     if (cached && Date.now() - cached.at < 15000) return cached.files;
     try {
-      const res = await window.api.gitListFiles(cwd);
+      const res = await window.workbench.gitListFiles(cwd);
       const files = Array.isArray(res) ? res : (Array.isArray(res?.files) ? res.files : []);
       fileCache.set(cwd, { at: Date.now(), files });
       return files;
@@ -335,9 +335,9 @@ export function createComposerBar({
     const pane = ctx.pane;
     if (kind === 'diff') {
       const cwd = ctx.cwd || pane?.promptDirectory || pane?.cwd;
-      if (!cwd || !window.api?.gitDiff) return '';
+      if (!cwd || !window.workbench?.gitDiff) return '';
       try {
-        const res = await window.api.gitDiff(cwd);
+        const res = await window.workbench.gitDiff(cwd);
         const diffText = String(typeof res === 'string' ? res : (res?.diff ?? res?.text ?? '')).trim();
         if (!diffText) { window.toast?.('현재 Git 변경사항이 없습니다.', { kind: 'info', timeout: 1800 }); return ''; }
         return '\n```diff\n' + diffText.slice(0, 4000) + (diffText.length > 4000 ? '\n... (truncated)' : '') + '\n```\n';
@@ -417,8 +417,8 @@ export function createComposerBar({
         { title: '@error', desc: '최근 실패한 명령 에러 요약 첨부', dynamic: 'error' }
       ];
       const cur = ctx.pane;
-      const otherPanes = typeof window.panes !== 'undefined'
-        ? [...window.panes.values()].filter(p => p !== cur && p.running).slice(0, 4).map(p => {
+      const otherPanes = typeof panes !== 'undefined'
+        ? [...panes.values()].filter(p => p !== cur && p.running).slice(0, 4).map(p => {
           const label = p.tab?.task?.name ?? p.tab?.name ?? '터미널';
           return { title: '@pane:' + label, desc: '다른 패인의 최근 30줄 출력 첨부', dynamic: 'pane', pane: p, label };
         })
@@ -699,19 +699,19 @@ export function createComposerBar({
       const savedSpaces = JSON.parse(localStorage.getItem('agent-workbench-spaces-v1') ?? '[]');
       if (Array.isArray(savedSpaces)) for (const s of savedSpaces) addFolder(typeof s === 'string' ? s : s?.cwd);
     } catch {}
-    if (typeof window.tasks !== 'undefined' && Array.isArray(window.tasks)) {
-      for (const t of window.tasks) addFolder(t?.cwd);
+    if (typeof tasks !== 'undefined' && Array.isArray(tasks)) {
+      for (const t of tasks) addFolder(t?.cwd);
     }
-    if (typeof window.panes !== 'undefined') {
-      for (const p of window.panes.values()) addFolder(p?.promptDirectory || p?.cwd);
+    if (typeof panes !== 'undefined') {
+      for (const p of panes.values()) addFolder(p?.promptDirectory || p?.cwd);
     }
     const entries = folders.slice(0, 12).map(dir => [
       (dir.toLowerCase() === String(ctx.cwd ?? '').toLowerCase() ? '✓ ' : '   ') + folderBaseName(dir),
       () => { onConfigChange?.({ cwd: dir, source: 'user' }); sync(); }
     ]);
-    if (window.api?.folder) {
+    if (window.workbench?.folder) {
       entries.push(null, ['다른 폴더 찾아보기…', async () => {
-        const picked = await window.api.folder().catch(() => null);
+        const picked = await window.workbench.folder().catch(() => null);
         if (picked) { onConfigChange?.({ cwd: picked, source: 'user' }); sync(); }
       }]);
     }
@@ -722,12 +722,12 @@ export function createComposerBar({
   branchChip.onclick = async () => {
     if (mode !== 'chat') return;
     const ctx = getContext?.() ?? {};
-    if (!ctx.cwd || !window.api?.gitBranches) {
+    if (!ctx.cwd || !window.workbench?.gitBranches) {
       window.toast?.('Git 브랜치를 조회할 폴더가 없습니다.', { kind: 'info', timeout: 1800 });
       return;
     }
     const rect = branchChip.getBoundingClientRect();
-    const res = await window.api.gitBranches(ctx.cwd).catch(() => null);
+    const res = await window.workbench.gitBranches(ctx.cwd).catch(() => null);
     const list = Array.isArray(res) ? res : (Array.isArray(res?.branches) ? res.branches : []);
     if (!list.length) {
       window.toast?.('이 폴더에 Git 브랜치가 없습니다.', { kind: 'info', timeout: 1800 });
@@ -796,13 +796,13 @@ export function createComposerBar({
   textarea.addEventListener('paste', async event => {
     const items = [...(event.clipboardData?.items ?? [])];
     const imgItem = items.find(it => it.type && it.type.startsWith('image/'));
-    if (!imgItem || !window.api?.saveAttachment) return;
+    if (!imgItem || !window.workbench?.saveAttachment) return;
     event.preventDefault();
     try {
       const blob = imgItem.getAsFile();
       if (!blob) return;
       const bytes = new Uint8Array(await blob.arrayBuffer());
-      const saved = await window.api.saveAttachment(bytes, blob.type || 'image/png');
+      const saved = await window.workbench.saveAttachment(bytes, blob.type || 'image/png');
       const filePath = typeof saved === 'string' ? saved : saved?.path;
       if (filePath) {
         const name = filePath.split(/[\\/]/).at(-1) || 'image.png';
@@ -814,11 +814,11 @@ export function createComposerBar({
 
   // ── 상태 동기화 ──────────────────────────────────────────────────────
   function fetchBranchIfNeeded(cwd) {
-    if (!cwd || !window.api?.gitStatus) return '';
+    if (!cwd || !window.workbench?.gitStatus) return '';
     const cached = branchCache.get(cwd);
     if (cached && Date.now() - cached.at < 20000) return cached.branch;
     branchCache.set(cwd, { at: Date.now(), branch: cached?.branch ?? '' });
-    window.api.gitStatus(cwd).then(st => {
+    window.workbench.gitStatus(cwd).then(st => {
       const b = st?.branch || '';
       branchCache.set(cwd, { at: Date.now(), branch: b });
       if (b !== cached?.branch) sync();

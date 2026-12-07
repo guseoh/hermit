@@ -13,8 +13,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const firstRef = chatCtl?.turns?.[0]?.checkpoint?.ref ?? null;
       if (firstRef) return { taskId: activeTab.chatId, ref: firstRef };
     }
-    const pane = pinned ?? (typeof window.currentPane === 'function' ? window.currentPane() : null);
-    const task = pane?.tab?.task ?? (typeof window.actionTask === 'function' ? window.actionTask() : null);
+    const pane = pinned ?? (typeof currentPane === 'function' ? currentPane() : null);
+    const task = pane?.tab?.task ?? (typeof actionTask === 'function' ? actionTask() : null);
     if (task?.id) {
       const turns = window.hermitAgentTurns?.getTurns?.(task.id) ?? [];
       if (turns[0]?.ref) return { taskId: task.id, ref: turns[0].ref };
@@ -67,14 +67,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   async function partitionFiles(cwd, snapshot, snapshotKey) {
     const files = Array.isArray(snapshot?.files) ? snapshot.files : [];
     const baseline = findBaselineCheckpoint();
-    if (!baseline || !cwd || !window.api?.checkpointPreview) {
+    if (!baseline || !cwd || !window.workbench?.checkpointPreview) {
       return { hasSessionGroup: false, sessionFiles: [], otherFiles: files };
     }
     const cacheKey = `${baseline.taskId}|${baseline.ref}|${snapshotKey || ''}`;
     let changedSet = previewCache.get(cacheKey);
     if (!changedSet) {
       try {
-        const preview = await window.api.checkpointPreview(cwd, baseline.taskId, baseline.ref);
+        const preview = await window.workbench.checkpointPreview(cwd, baseline.taskId, baseline.ref);
         changedSet = new Set([...(preview?.added ?? []), ...(preview?.restore ?? [])]);
         previewCache.set(cacheKey, changedSet);
         if (previewCache.size > 30) previewCache.delete(previewCache.keys().next().value);

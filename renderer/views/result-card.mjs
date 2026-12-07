@@ -8,10 +8,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const normDir = p => String(p ?? '').replace(/[\\/]+$/, '').toLowerCase();
 
   function findAgentTargetsForCwd(cwd) {
-    if (typeof window.panes === 'undefined') return [];
+    if (typeof panes === 'undefined') return [];
     const targetDir = normDir(cwd);
     const items = [];
-    for (const p of window.panes.values()) {
+    for (const p of panes.values()) {
       if (!p?.running || p.exited) continue;
       const agent = window.hermitTerminalConfig?.runningAgent?.(p) || (['claude', 'codex', 'agy'].includes(p.launcher) ? p.launcher : null);
       if (!agent) continue;
@@ -27,7 +27,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   // 마지막 포커스 시각 기록(같은 cwd의 에이전트 패인 중 마지막 포커스한 대상 선택용)
   document.addEventListener('focusin', () => {
-    const p = typeof window.currentPane === 'function' ? window.currentPane() : null;
+    const p = typeof currentPane === 'function' ? currentPane() : null;
     if (p) p._lastFocusAt = Date.now();
   });
 
@@ -160,7 +160,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     copyBtn.title = hasOutput ? 'ANSI 제어 문자를 제거한 출력 복사' : '명령 복사';
     copyBtn.onclick = async () => {
       try {
-        await window.api.copy(resultCopyText(record, hasOutput ? 'output' : 'command'));
+        await window.workbench.copy(resultCopyText(record, hasOutput ? 'output' : 'command'));
         const fb = document.getElementById('results-feedback');
         if (fb) fb.textContent = '출력을 복사했습니다.';
         copyBtn.dataset.copied = 'true';

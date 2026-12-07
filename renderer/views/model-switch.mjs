@@ -102,8 +102,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   function paneRunGuardInfo(pane) {
-    const run = pane?.runId && typeof window.liveRuns !== 'undefined' ? window.liveRuns.get(pane.runId) : null;
-    const item = typeof window.paneItem === 'function' ? window.paneItem(pane) : null;
+    const run = pane?.runId && typeof liveRuns !== 'undefined' ? liveRuns.get(pane.runId) : null;
+    const item = typeof paneItem === 'function' ? paneItem(pane) : null;
     const runStatus = run?.status ?? (item?.state === 'working' ? 'working' : item?.state === 'waiting' ? 'waiting' : 'done');
     const waitKind = run?.status === 'waiting' ? (run.waitKind || 'approval') : (item?.state === 'waiting' ? 'approval' : null);
     return { runStatus, waitKind, inputDirty: isInputDirty(pane.id) };
