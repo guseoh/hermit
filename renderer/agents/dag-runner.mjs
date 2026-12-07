@@ -315,6 +315,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       worktreeInfo: { root: node.worktreeRoot, path: node.worktreePath, branch: node.branch, base: node.worktreeBase, head: node.startSha },
       model: node.assignment.model,
       effort: node.assignment.effort,
+      permission: node.assignment.permission ?? null,
       activate: false
     });
     if (!launched?.task) throw new Error('노드 터미널을 열지 못했습니다.');

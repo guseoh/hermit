@@ -30,3 +30,11 @@ test('runStatusText: 통합 상태를 먼저 말한다', async () => {
   assert.equal(runStatusText(run({ status: 'completed', integration: { status: 'kept' } })), '브랜치로 남김');
   assert.deepEqual(['done', 'failed', 'blocked', 'running', 'skipped', 'x'].map(nodeGlyph), ['✓', '✗', '?', '◐', '–', '·']);
 });
+
+test('U6-B permissionText: 붙은 권한, 못 붙인 권한, 기본', async () => {
+  const { permissionText } = await load();
+  assert.equal(permissionText('plan', 'plan'), '읽기 전용');
+  assert.equal(permissionText(null, 'acceptEdits'), 'CLI 기본 권한');
+  assert.equal(permissionText(null, 'default'), '');
+  assert.equal(permissionText(null, null), '');
+});

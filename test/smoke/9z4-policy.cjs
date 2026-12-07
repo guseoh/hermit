@@ -40,6 +40,10 @@ module.exports = async ({ evaluate, waitFor, assert, fs, path, profile }) => {
   assert.equal(await evaluate(`hermitDag.reassign(${JSON.stringify(runId)}, 'impl', 'codex').ok`), true);
   await waitFor(() => evaluate(`!!${node('impl')}.taskId`), 'reassigned node launched', 60000);
   assert.deepEqual(await evaluate(`[${node('impl')}.assignment.provider, ${node('impl')}.assignment.reason, ${node('impl')}.pinned]`), ['codex', 'pinned', true]);
+  // U6-B: 정책 권한(implement → acceptEdits)이 작업에 실리고, 배너에 붙은 권한(또는 'CLI 기본 권한')이 보인다.
+  assert.equal(await evaluate(`findTaskById(${node('impl')}.taskId).permission`), 'acceptEdits');
+  const implBanner = `taskSessionInfo(${node('impl')}.taskId).pane.host.previousElementSibling`;
+  await waitFor(() => evaluate(`/^(편집 허용|CLI 기본 권한)$/.test(${implBanner}?.querySelector('.dag-permission')?.textContent ?? '')`), 'permission chip on banner', 30000);
 
   await evaluate(`hermitDag.abortRun(${JSON.stringify(runId)}); localStorage.removeItem('hermit-agent-policy-v1'); hermitAgentUsage.setDataForTest({ claude: null, codex: null, agy: null }); true`);
 };

@@ -1955,7 +1955,7 @@ window.findTaskById = id => tasks.find(item => item.id === id) ?? null;
 // 같은 compareGroup으로 묶어 끝난 뒤 비교 화면에서 고른다(병렬 단계).
 // U5 DAG: worktreeInfo(main/dag-git.cjs가 이미 만든 worktree)를 주면 새로 만들지 않고 그 폴더로 연다(taskId는 그 worktree의 ID).
 // model·effort는 다음 시작 인수로 넘어간다(renderer.js spawn launchOptions).
-window.createPipelineTaskSession = async ({ name, provider, cwd, handoffGroup, pipelineId, area, prompt, worktree = false, worktreeInfo = null, taskId = null, model = null, effort = null, compareGroup, comparePrompt, activate = true, submit = true }) => {
+window.createPipelineTaskSession = async ({ name, provider, cwd, handoffGroup, pipelineId, area, prompt, worktree = false, worktreeInfo = null, taskId = null, model = null, effort = null, permission = null, compareGroup, comparePrompt, activate = true, submit = true }) => {
   const id = typeof taskId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(taskId) && !tasks.some(item => item.id === taskId) ? taskId : crypto.randomUUID();
   const taskName = uniqueTaskName(name);
   let folder = cwd;
@@ -1984,6 +1984,7 @@ window.createPipelineTaskSession = async ({ name, provider, cwd, handoffGroup, p
     ...(compareGroup ? { compareGroup, comparePrompt: comparePrompt ?? '' } : {}),
     ...(typeof model === 'string' && model ? { model } : {}),
     ...(typeof effort === 'string' && effort ? { effort } : {}),
+    ...(['plan', 'acceptEdits', 'auto'].includes(permission) ? { permission } : {}),
     ...(provider === 'claude' ? { sessionId: crypto.randomUUID() } : {})
   };
   tasks.push(next);

@@ -19,6 +19,8 @@ const commitMessage = require('./commit-message.cjs');
 const checkpoints = require('./checkpoints.cjs');
 const { createHookServer } = require('./agent-hooks.cjs');
 const { createRunStore } = require('./main/runs.cjs');
+const { permissionArg } = require('./main/launch-permission.cjs');
+const { capabilities: agentCapabilities } = require('./main/agent-diagnose.cjs');
 const { EventEmitter } = require('node:events');
 const sessionBus = new EventEmitter();
 let agentHooks = null;
@@ -718,9 +720,17 @@ app.whenReady().then(() => {
       if (safeModel) args.push('-WorkbenchModel', safeModel);
       if (safeEffort) args.push('-WorkbenchEffort', safeEffort);
     }
+    // U6-B: 시작 권한(정책). 허용 목록·CLI 지원을 확인하고, prompt.ps1이 한 번 더 검증한다.
+    let permission = null;
+    if (!login && (launcher === 'claude' || launcher === 'codex') && typeof launchOptions?.permission === 'string' && launchOptions.permission !== 'default') {
+      const caps = await agentCapabilities(launcher, { probe, shellExe, home: app.getPath('home'), cacheFile: path.join(app.getPath('userData'), 'agent-capabilities.json') }).catch(() => null);
+      permission = permissionArg(launcher, launchOptions.permission, caps);
+      if (permission) args.push('-WorkbenchPermission', permission);
+    }
     startTerminal(id, shellExe, args, { cwd, cols, rows }, !login && agentHooks ? agentHooks.env(id) : {});
     // 에이전트를 띄운 터미널: 외부 제어는 따로 허용해야 받는다(main/status-pipe.cjs). 표시는 세션과 함께 사라진다.
     if (launcher !== 'shell') { const started = sessions.get(id); if (started) started.hermitAgent = true; }
+    return { permission };
   });
   function startTerminal(id, file, args, { cwd, cols, rows }, extraEnv = {}) {
     const term = 'xterm-256color';

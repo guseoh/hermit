@@ -10,6 +10,12 @@ const RUN_TEXT = { running: '진행 중', blocked: '막힘', integrating: '통�
 const PROVIDER = { claude: 'Claude', codex: 'Codex', agy: 'agy' };
 
 export const nodeGlyph = status => GLYPH[status] ?? '·';
+const PERMISSION_TEXT = { plan: '읽기 전용', acceptEdits: '편집 허용', auto: '자동' };
+// 배너 권한 칩: 붙은 권한 → 그 이름, 원했는데 못 붙임 → 'CLI 기본 권한', 원하지 않음 → 없음.
+export function permissionText(applied, wanted) {
+  if (applied) return PERMISSION_TEXT[applied] ?? applied;
+  return wanted && wanted !== 'default' ? 'CLI 기본 권한' : '';
+}
 export const runStatusText = run => {
   if (run.status === 'integrating' && run.integration) return run.integration.status === 'conflict' ? '통합 충돌' : '통합 준비됨';
   if (run.integration?.status === 'merged') return '기준 브랜치에 병합함';
@@ -259,6 +265,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     lead.disabled = !run.parentConversationId;
     crumbs.append(lead, el('span', 'dag-crumb-sep', '›'), el('span', 'dag-crumb-node', `스레드 ${index}/${run.nodes.length} · ${node.title}`));
     if (who) crumbs.append(el('span', 'dag-chip', node.assignment ? api.assignmentLabel(node.assignment) : PROVIDER[who] ?? who));
+    // U6-B: 실제로 붙은 시작 권한. 정책이 권한을 정했는데 CLI가 받지 못했으면 'CLI 기본 권한'.
+    const pane = node.taskId ? window.taskSessionInfo?.(node.taskId)?.pane : null;
+    const permText = permissionText(pane?.launchPermission ?? null, pane?.wantedPermission ?? node.assignment?.permission ?? null);
+    if (permText) crumbs.append(el('span', 'dag-chip dag-permission', permText));
     const actions = el('div', 'pane-pipeline-actions');
     const state = el('span', 'pane-pipeline-status', `${nodeGlyph(node.status)} ${node.summaryLine || api.summaryLine(node)}`);
     actions.append(state, ...actionButtons(run, node, '').filter(button => button.dataset.action !== 'open'), btn('실행 보기', () => show(run.id), 'ghost'));
