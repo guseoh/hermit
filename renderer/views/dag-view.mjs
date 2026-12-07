@@ -1,0 +1,283 @@
+// U5-F: DAG 실행 화면(docs/design/u5-u7-design.md §5.3·5.5).
+// - 오케스트레이션 탭의 'DAG 실행' 칸: 단(levels)별 열에 노드 카드. 선은 그리지 않고 카드 안에 '← a, b'.
+// - 스레드 배너: 노드 터미널 위에 '리드 › 스레드 · 노드 n/m · 담당 · 상태 · [동작]'.
+// - 왼쪽 목록 묶음 머리(workspace.js groupPipelineRows)가 쓰는 리드 줄 정보.
+// 상태와 동작은 renderer/agents/dag-runner.mjs(window.hermitDag)가 맡는다.
+/* global showContextMenu, toast, report, activateWorkAreaTab, workAreaFor */
+const GLYPH = { pending: '·', ready: '·', running: '◐', verifying: '◐', blocked: '?', failed: '✗', done: '✓', skipped: '–' };
+const STATUS_TEXT = { pending: '대기', ready: '대기', running: '작업 중', verifying: '검사 중', blocked: '막힘', failed: '실패', done: '완료', skipped: '건너뜀' };
+const RUN_TEXT = { running: '진행 중', blocked: '막힘', integrating: '통합', completed: '끝남', failed: '실패', aborted: '중단됨', interrupted: '끊김' };
+const PROVIDER = { claude: 'Claude', codex: 'Codex', agy: 'agy' };
+
+export const nodeGlyph = status => GLYPH[status] ?? '·';
+export const runStatusText = run => {
+  if (run.status === 'integrating' && run.integration) return run.integration.status === 'conflict' ? '통합 충돌' : '통합 준비됨';
+  if (run.integration?.status === 'merged') return '기준 브랜치에 병합함';
+  if (run.integration?.status === 'kept') return '브랜치로 남김';
+  return RUN_TEXT[run.status] ?? run.status;
+};
+
+// 노드 하나에서 할 수 있는 동작: [이름, id]. 화면마다 같은 목록을 쓴다.
+export function nodeActions(run, node) {
+  if (['aborted'].includes(run.status)) return node.taskId ? [['터미널로', 'open']] : [];
+  const list = [];
+  if (node.taskId) list.push(['터미널로', 'open']);
+  if (node.status === 'blocked') {
+    if (node.blockedReason === 'gate') list.push(['시작 승인', 'approve']);
+    if (node.blockedReason === 'uncommitted') list.push(['Hermit이 커밋', 'commit'], ['에이전트에게 커밋 요청', 'ask-commit']);
+    if (node.blockedReason === 'scope') list.push(['범위 밖 받아들이기', 'accept-scope']);
+    if (node.blockedReason === 'conflict') list.push(['충돌 해결함', 'resolved']);
+  }
+  if (['failed', 'blocked'].includes(node.status)) list.push(['다시 실행', 'rerun']);
+  if (['pending', 'ready', 'blocked', 'failed'].includes(node.status)) list.push(['건너뛰기', 'skip']);
+  return list;
+}
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  const dag = () => window.hermitDag;
+  const el = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+  const btn = (text, onClick, className = '') => {
+    const node = el('button', className, text);
+    node.type = 'button';
+    node.onclick = event => { event.stopPropagation(); Promise.resolve(onClick(event)).catch(window.report); };
+    return node;
+  };
+  const shortGoal = run => run.goal.split(/\r?\n/, 1)[0].slice(0, 60) || 'DAG 실행';
+
+  async function runNodeAction(run, node, action) {
+    const api = dag();
+    if (!api) return;
+    switch (action) {
+      case 'open': {
+        const info = window.taskSessionInfo?.(node.taskId);
+        if (info?.tab) window.activateWorkAreaTab?.(info.tab);
+        else await window.resumeTaskSession?.(node.taskId);
+        return;
+      }
+      case 'approve': api.approveGate(run.id, node.id); return;
+      case 'commit': await api.commitNode(run.id, node.id); return;
+      case 'ask-commit': api.askCommit(run.id, node.id); return;
+      case 'accept-scope': api.acceptScope(run.id, node.id); return;
+      case 'resolved': await api.resolveConflict(run.id, node.id); return;
+      case 'skip': api.skipNode(run.id, node.id); return;
+      case 'rerun': {
+        const result = api.rerun(run.id, node.id);
+        if (result.ok) return;
+        const reason = { running: '노드가 아직 돌고 있습니다.', 'running-dependents': '뒤 노드가 돌고 있습니다. 끝난 뒤 다시 실행하세요.', 'not-started': '아직 시작하지 않은 노드입니다.' }[result.error];
+        if (reason) toast(reason, { kind: 'info', timeout: 4000 });
+        return;
+      }
+      default:
+    }
+  }
+
+  function actionButtons(run, node, className) {
+    return nodeActions(run, node).map(([label, action]) => {
+      const item = btn(label, () => runNodeAction(run, node, action), className);
+      item.dataset.action = action;
+      return item;
+    });
+  }
+
+  // 리드 대화로 이동(열려 있으면 그 탭, 아니면 저장한 대화를 연다).
+  function openLead(run) {
+    const id = run.parentConversationId;
+    if (!id) { toast('이 실행에는 리드 대화가 없습니다.', { kind: 'info' }); return; }
+    const open = window.hermitAgentChat?.activeChats?.get(id);
+    if (open?.tab?.workArea) { activateWorkAreaTab(open.tab); return; }
+    window.workbench.conversationLoad?.(id).then(saved => {
+      if (!saved) { toast('리드 대화 기록을 찾지 못했습니다.', { kind: 'warn' }); return; }
+      window.openAgentChatTab?.({ conversationId: id, provider: saved.provider, cwd: saved.cwd, name: saved.title, lead: saved.lead ?? true });
+    }).catch(report);
+  }
+
+  // ── 오케스트레이션 탭 칸 ─────────────────────────────────────────
+  function nodeCard(run, node) {
+    const card = el('article', 'dag-node');
+    card.dataset.nodeId = node.id;
+    card.dataset.status = node.status;
+    const head = el('div', 'dag-node-head');
+    head.append(el('span', 'dag-node-glyph', nodeGlyph(node.status)), el('strong', 'dag-node-title', node.title), el('span', 'dag-node-id', node.id));
+    const meta = el('div', 'dag-node-meta');
+    const who = node.assignment?.provider ?? node.provider;
+    meta.append(el('span', 'dag-chip', who ? (PROVIDER[who] ?? who) + (node.assignment?.model ? ' · ' + node.assignment.model : '') : '정책'));
+    if (node.dependsOn.length) meta.append(el('span', 'dag-node-deps', '← ' + node.dependsOn.join(', ')));
+    if (node.attempt > 1) meta.append(el('span', 'dag-chip', `시도 ${node.attempt}`));
+    const line = el('p', 'dag-node-line', node.summaryLine || dag().summaryLine(node));
+    card.append(head, meta, line);
+    if (node.status === 'blocked' && node.blockedReason === 'conflict' && node.conflictFiles?.length) card.append(el('p', 'dag-node-detail', '충돌: ' + node.conflictFiles.slice(0, 4).join(', ')));
+    if (node.status === 'blocked' && node.blockedReason === 'scope' && node.scopeViolations?.length) card.append(el('p', 'dag-node-detail', '범위 밖: ' + node.scopeViolations.slice(0, 4).join(', ')));
+    if (node.status === 'failed' && node.error) card.append(el('p', 'dag-node-detail', node.error.slice(0, 300)));
+    const actions = actionButtons(run, node, 'ghost');
+    if (actions.length) {
+      const row = el('div', 'dag-node-actions');
+      row.append(...actions);
+      card.append(row);
+    }
+    return card;
+  }
+
+  function runCard(run) {
+    const api = dag();
+    const card = el('article', 'orch-run dag-run');
+    card.dataset.runId = run.id;
+    card.dataset.status = run.status;
+    const head = el('header', 'orch-run-head');
+    head.append(el('strong', '', shortGoal(run)), el('span', 'orch-run-status', runStatusText(run) + ' · ' + api.progress(run).text));
+    const meta = el('p', 'orch-run-meta', `DAG · ${run.cwd} · 기준 ${run.baseBranch || '(분리된 HEAD)'} ${run.baseSha.slice(0, 7)} · 동시 ${run.maxParallel}`);
+    const levels = el('div', 'dag-levels');
+    const byId = new Map(run.nodes.map(node => [node.id, node]));
+    (run.levels?.length ? run.levels : [run.order]).forEach((level, index) => {
+      const column = el('div', 'dag-level');
+      column.append(el('div', 'dag-level-label', `${index + 1}단`));
+      for (const id of level) if (byId.has(id)) column.append(nodeCard(run, byId.get(id)));
+      levels.append(column);
+    });
+    const parts = [head, meta, levels];
+    if (run.integration) {
+      const box = el('div', 'dag-integration');
+      box.dataset.status = run.integration.status;
+      box.append(el('span', '', run.integration.status === 'conflict'
+        ? `통합 중 '${run.integration.conflictNode}' 결과에서 충돌 · ${run.integration.path}`
+        : `통합 브랜치 ${run.integration.branch} · 파일 ${run.integration.files.length}`));
+      parts.push(box);
+    }
+    const actions = el('div', 'orch-actions');
+    if (run.parentConversationId) actions.append(btn('리드로', () => openLead(run), 'ghost'));
+    if (run.integration?.status === 'ready') {
+      actions.append(btn('기준 브랜치에 병합', event => mergeBase(run, event.currentTarget), 'primary'), btn('브랜치만 남기기', () => api.keepBranch(run.id), 'ghost'));
+    }
+    if (!['completed', 'failed', 'aborted'].includes(run.status)) actions.append(btn('중단', () => api.abortRun(run.id), 'ghost'));
+    else actions.append(btn('목록에서 지우기', () => api.removeRun(run.id), 'ghost'));
+    parts.push(actions);
+    card.append(...parts);
+    return card;
+  }
+
+  async function mergeBase(run, anchor) {
+    const api = dag();
+    const result = await api.mergeIntoBase(run.id);
+    if (result.ok) { toast(`${run.baseBranch}에 병합했습니다(${result.mode === 'ff' ? 'fast-forward' : 'merge 커밋'}).`, { kind: 'info', timeout: 5000 }); return; }
+    const reason = {
+      'branch-moved': `작업 폴더가 지금 ${run.baseBranch}가 아닙니다. ${run.baseBranch}로 바꾼 뒤 다시 누르세요.`,
+      dirty: '작업 폴더에 커밋하지 않은 변경이 있어 병합하지 않았습니다.',
+      conflict: '병합하면 충돌합니다. 통합 브랜치를 남기고 직접 병합하세요.',
+      'not-ready': '통합 브랜치가 아직 준비되지 않았습니다.'
+    }[result.reason];
+    if (result.reason === 'base-moved') {
+      const rect = anchor?.getBoundingClientRect?.() ?? { left: 200, bottom: 120 };
+      showContextMenu([
+        ['merge 커밋으로 병합', async () => {
+          const again = await api.mergeIntoBase(run.id, { allowMerge: true });
+          toast(again.ok ? `${run.baseBranch}에 merge 커밋으로 병합했습니다.` : '병합하지 못했습니다: ' + (again.reason ?? ''), { kind: again.ok ? 'info' : 'warn', timeout: 6000 });
+        }],
+        ['취소', () => {}]
+      ], rect.left, rect.bottom + 4, `${run.baseBranch}가 시작 뒤 움직였습니다`);
+      return;
+    }
+    toast(reason ?? '병합하지 못했습니다.', { kind: 'warn', timeout: 7000 });
+  }
+
+  // 오케스트레이션 탭이 부른다. DAG 실행이 없으면 null.
+  function section() {
+    const runs = dag()?.getRuns() ?? [];
+    if (!runs.length) return null;
+    const box = el('section', 'orch-runs dag-runs');
+    box.append(el('h3', '', 'DAG 실행 ' + runs.length));
+    for (const run of runs.slice(0, 20)) box.append(runCard(run));
+    return box;
+  }
+
+  function show(runId) {
+    window.openOrchestration?.();
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const card = document.querySelector(`.dag-run[data-run-id="${CSS.escape(runId)}"]`);
+      card?.scrollIntoView({ block: 'nearest' });
+      card?.classList.add('flash');
+      setTimeout(() => card?.classList.remove('flash'), 1200);
+    }));
+  }
+
+  // ── 스레드 배너 ───────────────────────────────────────────────────
+  const banners = new Map(); // pane -> { el, runId, nodeId }
+  function syncBanners() {
+    const api = dag();
+    if (!api) return;
+    const wanted = new Map();
+    let removed = false;
+    for (const run of api.getRuns()) {
+      for (const node of run.nodes) {
+        if (!node.taskId) continue;
+        const info = window.taskSessionInfo?.(node.taskId);
+        if (info?.pane?.host?.isConnected) wanted.set(info.pane, { run, node });
+      }
+    }
+    for (const [pane, entry] of [...banners]) {
+      if (wanted.has(pane)) continue;
+      entry.el.remove();
+      banners.delete(pane);
+      removed = true;
+    }
+    let changed = false;
+    for (const [pane, { run, node }] of wanted) {
+      let entry = banners.get(pane);
+      if (!entry) {
+        const bannerEl = el('div', 'pane-pipeline-banner dag-thread-banner');
+        bannerEl.setAttribute('role', 'region');
+        bannerEl.setAttribute('aria-label', 'DAG 스레드');
+        pane.host.before(bannerEl);
+        entry = { el: bannerEl };
+        banners.set(pane, entry);
+        changed = true;
+      }
+      renderBanner(entry.el, run, node);
+    }
+    if (changed || removed) window.scheduleFit?.();
+  }
+
+  function renderBanner(bannerEl, run, node) {
+    const api = dag();
+    const index = run.order.indexOf(node.id) + 1;
+    const who = node.assignment?.provider ?? node.provider;
+    const crumbs = el('div', 'pane-pipeline-steps dag-thread-crumbs');
+    const lead = btn('리드', () => openLead(run), 'dag-crumb');
+    lead.disabled = !run.parentConversationId;
+    crumbs.append(lead, el('span', 'dag-crumb-sep', '›'), el('span', 'dag-crumb-node', `스레드 ${index}/${run.nodes.length} · ${node.title}`));
+    if (who) crumbs.append(el('span', 'dag-chip', PROVIDER[who] ?? who));
+    const actions = el('div', 'pane-pipeline-actions');
+    const state = el('span', 'pane-pipeline-status', `${nodeGlyph(node.status)} ${node.summaryLine || api.summaryLine(node)}`);
+    actions.append(state, ...actionButtons(run, node, '').filter(button => button.dataset.action !== 'open'), btn('실행 보기', () => show(run.id), 'ghost'));
+    bannerEl.dataset.status = node.status;
+    bannerEl.replaceChildren(crumbs, actions);
+  }
+
+  // ── 왼쪽 목록 묶음 머리 ──────────────────────────────────────────
+  // workspace.js groupPipelineRows가 부른다: 노드 터미널을 실행별로 묶고, 머리줄은 리드 줄이다.
+  function leftGroupHead(run) {
+    const api = dag();
+    const head = el('div', 'terminal-group-head dag-group-head');
+    const title = btn('', () => openLead(run), 'terminal-group-title');
+    title.title = run.parentConversationId ? '리드 대화로' : '실행 보기';
+    if (!run.parentConversationId) title.onclick = event => { event.stopPropagation(); show(run.id); };
+    const mark = el('i', 'dag-group-mark');
+    if (typeof window.setPanelIcon === 'function') window.setPanelIcon(mark, 'message-square'); else mark.textContent = '◆';
+    title.append(mark, el('span', '', '리드 · ' + shortGoal(run).slice(0, 30)));
+    head.append(title);
+    const sub = el('div', 'terminal-group-sub');
+    const state = el('span', 'terminal-group-status', api.progress(run).text + (['running', 'blocked'].includes(run.status) ? '' : ' · ' + runStatusText(run)));
+    const view = btn('보기', () => show(run.id), 'terminal-group-action');
+    sub.append(state, view);
+    return [head, sub];
+  }
+
+  document.addEventListener('hermit-dag-change', () => {
+    syncBanners();
+    window.scheduleSidebarRuns?.();
+  });
+  window.hermitDagView = { show, section, syncBanners, leftGroupHead, nodeActions, runCard };
+}

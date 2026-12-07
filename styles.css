@@ -1333,6 +1333,41 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 .orch-run[data-status=awaiting_gate], .orch-run[data-status=awaiting_choice] { border-color: color-mix(in srgb, var(--agent-question) 45%, var(--border)); }
 .orch-run[data-status=failed], .orch-run[data-status=interrupted] { border-color: color-mix(in srgb, var(--destructive) 40%, var(--border)); }
 .orch-run-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+/* U5-F DAG 실행(renderer/views/dag-view.mjs): 단별 열, 노드 카드, 스레드 배너, 왼쪽 리드 묶음 */
+.dag-run[data-status=blocked] { border-color: color-mix(in srgb, var(--agent-question) 45%, var(--border)); }
+.dag-run.flash { outline: 1px solid var(--pane-border-active); }
+.dag-levels { display: flex; gap: 8px; min-width: 0; overflow-x: auto; padding-bottom: 2px; }
+.dag-level { display: grid; align-content: start; gap: 6px; flex: 1 1 0; min-width: 170px; }
+.dag-level-label { color: var(--muted-foreground); font-family: var(--mono); font-size: var(--text-2xs); }
+.dag-node { display: grid; gap: 4px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--background); }
+.dag-node[data-status=running], .dag-node[data-status=verifying] { border-color: var(--border-strong); }
+.dag-node[data-status=blocked] { border-color: color-mix(in srgb, var(--agent-question) 45%, var(--border)); }
+.dag-node[data-status=failed] { border-color: color-mix(in srgb, var(--destructive) 40%, var(--border)); }
+.dag-node[data-status=skipped] { opacity: 0.55; }
+.dag-node-head { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.dag-node-glyph { flex: none; width: 1ch; font-family: var(--mono); }
+.dag-node[data-status=done] .dag-node-glyph { color: var(--success); }
+.dag-node[data-status=failed] .dag-node-glyph { color: var(--destructive); }
+.dag-node-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); }
+.dag-node-id, .dag-node-deps { color: var(--muted-foreground); font-family: var(--mono); font-size: var(--text-2xs); }
+.dag-node-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.dag-chip { padding: 0 6px; border: 1px solid var(--border); border-radius: var(--radius-full); color: var(--muted-foreground); font-size: var(--text-2xs); white-space: nowrap; }
+.dag-node-line, .dag-node-detail { margin: 0; color: var(--muted-foreground); font-size: var(--text-2xs); overflow-wrap: anywhere; }
+.dag-node-detail { font-family: var(--mono); }
+.dag-node-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.dag-node-actions button { padding: 1px 6px; font-size: var(--text-2xs); }
+.dag-integration { padding: 6px 8px; border-radius: var(--radius-md); background: var(--muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.dag-integration[data-status=conflict] { color: var(--destructive); }
+.dag-thread-crumbs { font-size: var(--text-2xs); }
+.dag-crumb { padding: 0 4px; border: 0; background: transparent; color: var(--muted-foreground); font-size: inherit; }
+.dag-crumb:hover:not(:disabled) { color: var(--foreground); }
+.dag-crumb-sep { color: var(--muted-foreground); }
+.dag-crumb-node { color: var(--foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dag-thread-banner[data-status=blocked] { border-bottom-color: color-mix(in srgb, var(--agent-question) 45%, var(--border)); }
+.dag-thread-banner .pane-pipeline-actions button { padding: 1px 6px; font-size: var(--text-2xs); }
+.dag-group-mark { display: inline-flex; flex: none; width: 12px; height: 12px; margin-right: 4px; color: var(--muted-foreground); }
+.dag-group-mark svg { width: 12px; height: 12px; }
+.dag-group-head .terminal-group-title > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .orch-run-head strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); }
 .orch-run-status { margin-left: auto; flex: none; color: var(--muted-foreground); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .orch-run-meta, .orch-run-error { margin: 0; color: var(--muted-foreground); font-size: var(--text-xs); overflow-wrap: anywhere; }

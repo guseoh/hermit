@@ -34,6 +34,19 @@ module.exports = async ({ evaluate, waitFor, assert, fs, path, profile }) => {
   assert.equal(await evaluate(`${node('c')}.status`), 'pending', 'c는 a·b를 기다린다');
   assert.match(await evaluate(`findTaskById(${node('a')}.taskId).worktree.branch`), /^agent\//, '노드 작업 세션은 노드 worktree를 쓴다');
 
+  // U5-F: 스레드 배너, 왼쪽 리드 묶음(노드 터미널 두 줄), 오케스트레이션 DAG 칸.
+  const id = JSON.stringify(runId);
+  const banner = nodeId => `taskSessionInfo(${node(nodeId)}.taskId).pane.host.previousElementSibling`;
+  await waitFor(() => evaluate(`${banner('a')}?.classList.contains('dag-thread-banner') === true`), 'thread banner');
+  assert.match(await evaluate(`${banner('a')}.textContent`), /스레드 1\/3 · A/);
+  const group = `document.querySelector('.dag-group[data-pipeline-group="' + ${id} + '"]')`;
+  await waitFor(() => evaluate(`${group}?.querySelectorAll('.terminal-row').length === 2`), 'left dag group with two threads');
+  assert.match(await evaluate(`${group}.querySelector('.terminal-group-status').textContent`), /노드 0\/3 · 실행 2/);
+  await evaluate(`hermitDagView.show(${id}); true`);
+  const dagCard = `document.querySelector('.dag-run[data-run-id="' + ${id} + '"]')`;
+  await waitFor(() => evaluate(`${dagCard}?.querySelectorAll('.dag-level').length === 2`), 'orchestration dag card with two levels');
+  assert.deepEqual(await evaluate(`[...${dagCard}.querySelectorAll('.dag-node')].map(n => n.dataset.nodeId)`), ['a', 'b', 'c']);
+
   // a: 커밋하고 끝.
   const aDir = await write('a', 'a/x.txt', 'a\n');
   git(aDir, 'add', '-A');
@@ -46,7 +59,9 @@ module.exports = async ({ evaluate, waitFor, assert, fs, path, profile }) => {
   await done('b');
   await waitFor(() => evaluate(`${node('b')}.blockedReason === 'uncommitted'`), 'b blocked: uncommitted', 30000);
   assert.equal(await evaluate(`${run}.status`), 'blocked');
-  assert.equal(await evaluate(`hermitDag.commitNode(${JSON.stringify(runId)}, 'b')`), true);
+  // 배너의 [Hermit이 커밋] 단추로 푼다.
+  await waitFor(() => evaluate(`!!${banner('b')}.querySelector('[data-action="commit"]')`), 'commit button on banner');
+  await evaluate(`${banner('b')}.querySelector('[data-action="commit"]').click(); true`);
   await waitFor(() => evaluate(`${node('b')}.status === 'done'`), 'b done after commit', 30000);
 
   // c: a·b 결과가 합쳐진 worktree. 범위 밖(README.md)도 바꿔 막힘 → 받아들이기 → 완료.
@@ -61,7 +76,10 @@ module.exports = async ({ evaluate, waitFor, assert, fs, path, profile }) => {
   await waitFor(() => evaluate(`${node('c')}.blockedReason === 'scope'`), 'c blocked: scope', 30000);
   assert.deepEqual(await evaluate(`${node('c')}.scopeViolations`), ['README.md']);
   assert.deepEqual(await evaluate(`${node('c')}.changed.slice().sort()`), ['README.md', 'c/x.txt'], 'a·b에서 합친 파일은 c의 변경이 아니다');
-  assert.equal(await evaluate(`hermitDag.acceptScope(${JSON.stringify(runId)}, 'c')`), true);
+  // 오케스트레이션 카드의 [범위 밖 받아들이기] 단추로 푼다.
+  const acceptBtn = `${dagCard}?.querySelector('.dag-node[data-node-id="c"] [data-action="accept-scope"]')`;
+  await waitFor(() => evaluate(`!!${acceptBtn}`), 'accept scope button on card');
+  await evaluate(`${acceptBtn}.click(); true`);
   await waitFor(() => evaluate(`${node('c')}.status === 'done'`), 'c done', 30000);
 
   // 통합 → 기준 브랜치 fast-forward.

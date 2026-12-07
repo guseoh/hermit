@@ -1083,8 +1083,18 @@ window.hermitInitialPrompt = {
 function groupPipelineRows(ordered) {
   const orchestrator = window.hermitOrchestrator;
   if (!orchestrator) return ordered.map(terminalRow);
+  // U5-F: DAG 노드 터미널(스레드)은 실행별로 묶고, 머리줄은 리드 줄이다(renderer/views/dag-view.mjs).
+  const dagOf = item => (item.task && window.hermitDag?.nodeForTask(item.task.id)) || null;
+  const dagGroups = new Map();
+  for (const item of ordered) {
+    const found = dagOf(item);
+    if (!found) continue;
+    if (!dagGroups.has(found.run.id)) dagGroups.set(found.run.id, { run: found.run, items: [] });
+    dagGroups.get(found.run.id).items.push({ item, order: found.run.order.indexOf(found.node.id) });
+  }
   const groups = new Map();
   for (const item of ordered) {
+    if (dagOf(item)) continue;
     const found = item.task && orchestrator.runForTask(item.task.id);
     if (!found) continue;
     if (!groups.has(found.run.id)) groups.set(found.run.id, { run: found.run, items: [] });
@@ -1093,6 +1103,19 @@ function groupPipelineRows(ordered) {
   const placed = new Set();
   const nodes = [];
   for (const item of ordered) {
+    const dagFound = dagOf(item);
+    if (dagFound && window.hermitDagView?.leftGroupHead) {
+      if (placed.has(dagFound.run.id)) continue;
+      placed.add(dagFound.run.id);
+      const group = dagGroups.get(dagFound.run.id);
+      const box = document.createElement('div');
+      box.className = 'terminal-group dag-group';
+      box.dataset.pipelineGroup = group.run.id;
+      box.dataset.status = group.run.status;
+      box.append(...window.hermitDagView.leftGroupHead(group.run), ...group.items.sort((a, b) => a.order - b.order).map(entry => terminalRow(entry.item)));
+      nodes.push(box);
+      continue;
+    }
     const found = item.task && orchestrator.runForTask(item.task.id);
     if (!found) { nodes.push(terminalRow(item)); continue; }
     if (placed.has(found.run.id)) continue;

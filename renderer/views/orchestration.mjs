@@ -314,6 +314,9 @@ function render() {
     for (const run of items) section.append(runCard(run));
     return section;
   };
+  // U5-F: DAG 실행(리드 계획)은 단계형 목록과 따로 그린다(renderer/views/dag-view.mjs).
+  const dagSection = window.hermitDagView?.section?.();
+  if (dagSection) sections.push(dagSection);
   sections.push(list('진행 중·멈춤', live, '진행 중인 파이프라인이 없습니다.'), list('지난 실행', past.slice(0, 20), '아직 없습니다.'));
   host.replaceChildren(...sections);
   host.scrollTop = scroll;
@@ -325,7 +328,12 @@ function schedule() {
   if (draft.open && tab.host.querySelector('.orch-compose')) {
     renderFrame = requestAnimationFrame(() => {
       renderFrame = 0;
-      const sections = tab.host.querySelectorAll(':scope > .orch-runs');
+      const oldDag = tab.host.querySelector(':scope > .dag-runs');
+      const nextDag = window.hermitDagView?.section?.();
+      if (oldDag && nextDag) oldDag.replaceWith(nextDag);
+      else if (oldDag) oldDag.remove();
+      else if (nextDag) tab.host.querySelector(':scope > .orch-runs')?.before(nextDag);
+      const sections = tab.host.querySelectorAll(':scope > .orch-runs:not(.dag-runs)');
       const runs = orchestrator().getRuns();
       const live = runs.filter(run => !['completed', 'aborted'].includes(run.status));
       const past = runs.filter(run => !live.includes(run));
@@ -367,4 +375,5 @@ function openOrchestration({ compose = false, cwd, area = workAreaFor(), saved }
 }
 
 document.addEventListener('hermit-pipeline-change', schedule);
+document.addEventListener('hermit-dag-change', schedule);
 Object.assign(window, { openOrchestration });
