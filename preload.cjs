@@ -73,6 +73,7 @@ contextBridge.exposeInMainWorld('workbench', {
   gitStashDrop: (cwd, ref) => ipcRenderer.invoke('git-stash-drop', cwd, ref),
   gitRepoPrs: cwd => ipcRenderer.invoke('git-repo-prs', cwd),
   gitShortstat: cwd => ipcRenderer.invoke('git-shortstat', cwd),
+  gitProjectSummary: cwd => ipcRenderer.invoke('git-project-summary', cwd),
   gitBranchCommits: (cwd, base) => ipcRenderer.invoke('git-branch-commits', cwd, base),
   gitUndoLastCommit: cwd => ipcRenderer.invoke('git-undo-last-commit', cwd),
   projectScriptsList: cwd => ipcRenderer.invoke('project-scripts-list', cwd),

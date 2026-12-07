@@ -970,7 +970,12 @@ function recordCommand(pane, encodedCommand, outcome = {}) {
   pane.records.push(record);
   decorateRecord(pane, record);
   // 터미널 모델의 "결과" 축: 마지막으로 끝난 명령. 지금 보고 있는 터미널이면 바로 본 것으로 둔다.
-  pane.lastResult = { ok: record.ok, at: record.at, duration: record.duration, command: record.label.slice(0, 80), seen: paneInView(pane) };
+  pane.lastResult = { ok: record.ok, at: record.at, duration: record.duration, exitCode: record.exitCode, command: record.label.slice(0, 80), seen: paneInView(pane) };
+  if (record.ok === false) {
+    document.dispatchEvent(new CustomEvent('hermit-shell-command-failed', {
+      detail: { pane, command: record.label, exitCode: record.exitCode, at: record.at }
+    }));
+  }
   window.scheduleTerminalList?.();
   if (pane.records.length > 50) disposeRecord(pane.records.shift());
   // N1: 셸 명령이 기준 시간(기본 30초) 이상 걸리고 창/탭을 보고 있지 않으면 알림을 보낸다(에이전트 TUI 제외).
@@ -1457,6 +1462,7 @@ api.onData((id, data) => {
   pane.terminal.write(data, () => api.ptyAck?.(id, data.length));
   pane.lastOutputAt = Date.now();
   pane.outputCount = (pane.outputCount ?? 0) + 1;   // 붙여 넣은 뒤 출력이 왔는지(pty-bridge 자동 제출 확인)
+  window.hermitSidebarSparkline?.record(id, data.length);
   queueOutputFeed(pane, data);
 });
 api.onExit((id, code) => {

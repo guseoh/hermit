@@ -426,118 +426,32 @@ let singleProjectView = false;
 function terminalRow(item) {
   const model = window.hermitTerminalModel;
   const glyphs = window.hermitGlyphs;
-  const row = document.createElement('div');
-  row.className = 'terminal-row';
-  row.setAttribute('role', 'listitem');
-  row.dataset.terminalRow = item.id;
-  row.dataset.state = item.state;
-  if (item.pane && currentPane() === item.pane) row.dataset.current = 'true';
-  const main = button('', () => goToTerminal(item));
-  main.className = 'terminal-row-main';
-
-  const rawFields = model.listPrefs.get().fields;
-  const showLocation = rawFields.includes('location');
-  const paneMatch = /^패널 (\d+)$/.exec(item.location ?? '');
-  const paneBadgeText = showLocation && paneMatch && leaves().length > 1 ? '#' + paneMatch[1] : '';
-  const suffixIsLocation = item.suffix && item.suffix === item.location;
-
-  const toolIcon = glyphs ? glyphs.agentTile(item.agent, { size: 18 }) : document.createElement('span');
-  const displayState = glyphs ? glyphs.glyphState(item) : item.state;
-  const glyph = document.createElement('span');
-  glyph.className = 'terminal-glyph';
-  glyph.dataset.state = displayState;
-  glyph.setAttribute('aria-hidden', 'true');
-  glyph.title = model.stateLabels[item.state] ?? '';
-  const glyphText = document.createElement('span');
-  glyphText.className = 'terminal-glyph-sr';
-  glyphText.textContent = terminalGlyphs[item.state] ?? '·';
-  if (glyphs) glyph.append(glyphs.stateIconSvg(displayState));
-  glyph.append(glyphText);
-
-  const agent = document.createElement('span');
-  agent.className = 'terminal-agent';
-  agent.textContent = model.agentLabel(item.agent) + (item.suffix && !suffixIsLocation ? ' · ' + item.suffix : '');
-
-  const status = document.createElement('span');
-  status.className = 'terminal-status';
-  status.textContent = item.text;
-
-  const age = document.createElement('span');
-  age.className = 'terminal-age';
-  age.textContent = model.shortAge(item.since);
-  age.title = item.since ? (item.timeKind === 'elapsed' ? '시작 ' : '마지막 활동 ') + new Date(item.since).toLocaleTimeString('ko-KR') : '';
-
-  const line = document.createElement('span');
-  line.className = 'terminal-row-line';
-  line.append(toolIcon, agent, status, glyph);
-  if (paneBadgeText) {
-    const badge = document.createElement('span');
-    badge.className = 'terminal-pane-badge';
-    badge.textContent = paneBadgeText;
-    badge.title = item.location;
-    line.append(badge);
+  if (window.hermitSidebarRow?.renderTerminalRow) {
+    return window.hermitSidebarRow.renderTerminalRow(item, {
+      model,
+      glyphs,
+      terminalGlyphs,
+      singleProjectView,
+      isCurrent: Boolean(item.pane && currentPane() === item.pane),
+      leavesCount: leaves().length,
+      gitHeadFor,
+      onSelect: () => goToTerminal(item),
+      onClose: () => {
+        if (item.task) requestCloseTask(item.task);
+        else if (item.tab) closeTab(item.tab);
+      },
+      onMore: (moreEl, labelEl) => {
+        const rect = moreEl.getBoundingClientRect();
+        showTerminalMenu(item, rect.right - 180, rect.bottom + 2, labelEl);
+      },
+      onContextMenu: (event, labelEl) => showTerminalMenu(item, event.clientX, event.clientY, labelEl),
+      onOpenPort: (pane, entry) => window.hermitPortBanner?.openPreview?.(pane, entry)
+    });
   }
-  line.append(age);
-
-  const metaLine = document.createElement('span');
-  metaLine.className = 'terminal-row-sub';
-  const meta = document.createElement('span');
-  meta.className = 'terminal-row-meta';
-  // 위쪽 Spaces 또는 트리 헤더에 프로젝트명이 이미 보이면 중복 프로젝트명(및 같은 브랜치)을 생략하고, #N 배지가 이미 있으면 위치 텍스트 중복도 생략.
-  let fields = singleProjectView ? rawFields.filter(f => f !== 'project') : [...rawFields];
-  if (singleProjectView && item.projectFolder) {
-    const spaceHeadBranch = gitHeadFor(item.projectFolder)?.branch;
-    if (spaceHeadBranch && item.branch === spaceHeadBranch) fields = fields.filter(f => f !== 'branch');
-  }
-  if (paneBadgeText) fields = fields.filter(f => f !== 'location');
-  const baseMeta = model.secondLine(item, fields);
-  const lastCmd = item.state === 'idle' && item.pane?.lastResult?.command
-    ? ((item.pane.lastResult.ok === false ? '✗ ' : '✓ ') + item.pane.lastResult.command.slice(0, 26))
-    : '';
-  meta.textContent = [lastCmd, baseMeta].filter(Boolean).join(' · ');
-  metaLine.append(meta);
-
-  // 감지된 로컬 서버가 있으면 클릭 가능한 :포트 배지 표시
-  const ports = item.pane ? (window.hermitPortBanner?.listForPane?.(item.pane) ?? []) : [];
-  if (ports.length) {
-    const latestPort = ports.at(-1);
-    const portMatch = /:(\d+)/.exec(latestPort.url);
-    const portChip = document.createElement('button');
-    portChip.type = 'button';
-    portChip.className = 'terminal-port-chip';
-    portChip.textContent = portMatch ? ':' + portMatch[1] : 'web';
-    portChip.title = latestPort.url + '\n클릭해 웹 미리보기로 열기';
-    portChip.onclick = event => {
-      event.stopPropagation();
-      window.hermitPortBanner?.openPreview?.(item.pane, latestPort);
-    };
-    metaLine.append(portChip);
-  }
-  if (!meta.textContent && !ports.length) metaLine.hidden = true;
-
-  main.append(line, metaLine);
-  main.title = [item.name, item.cwd, item.task?.worktree ? 'worktree · ' + item.task.worktree.branch : ''].filter(Boolean).join('\n');
-  main.setAttribute('aria-label', [model.stateLabels[item.state], model.agentLabel(item.agent), item.text, model.secondLine(item)].filter(Boolean).join(', '));
-
-  const closeBtn = button('', () => {
-    if (item.task) requestCloseTask(item.task);
-    else if (item.tab) closeTab(item.tab);
-  });
-  closeBtn.className = 'icon-button terminal-row-close';
-  closeBtn.title = closeBtn.ariaLabel = '터미널 닫기';
-  setPanelIconSvg(closeBtn, 'close');
-
-  const more = button('', () => {
-    const rect = more.getBoundingClientRect();
-    showTerminalMenu(item, rect.right - 180, rect.bottom + 2, agent);
-  });
-  more.className = 'icon-button terminal-row-more';
-  more.title = more.ariaLabel = '더 보기';
-  setPanelIcon(more, 'more');
-  row.oncontextmenu = event => { event.preventDefault(); showTerminalMenu(item, event.clientX, event.clientY, agent); };
-  row.append(main, closeBtn, more);
-  if (item.tab?.workArea) window.registerSidebarTerminalDrag?.(row, item.tab);
-  return row;
+  const fallback = document.createElement('div');
+  fallback.className = 'terminal-row';
+  fallback.dataset.terminalRow = item.id;
+  return fallback;
 }
 
 // 줄 메뉴: 이동·이름·이어받기·경로·닫기. 작업이 붙은 터미널은 작업 메뉴(고정·태그·채팅·PR 등)를 함께 보인다.
@@ -724,11 +638,20 @@ function setTerminalStateFilter(id) {
   localStorage.setItem(terminalStateFilterKey, terminalStateFilter);
   tasksSidebar();
 }
-function renderStateFilter(counts) {
+function renderStateFilter(counts, items = []) {
   const host = byId('terminal-state-filter');
   const model = window.hermitTerminalModel;
   if (!host || !model) return;
   terminalStateFilter = model.normalizeStateFilter(terminalStateFilter);
+  if (window.hermitSidebarChips?.render) {
+    window.hermitSidebarChips.render({
+      host,
+      items,
+      activeFilter: terminalStateFilter,
+      onSelect: id => setTerminalStateFilter(id)
+    });
+    return;
+  }
   if (!host.children.length) {
     for (const filter of model.stateFilters) {
       const chip = button('', () => setTerminalStateFilter(terminalStateFilter === filter.id && filter.id !== 'all' ? 'all' : filter.id));
@@ -835,8 +758,8 @@ function tasksSidebar() {
   let items = model.filterTerminals(all, model.listPrefs.get()).filter(item => !projectFilter || projectKey(item.projectFolder || '') === projectFilter);
   if (query) items = items.filter(item => [model.agentLabel(item.agent), item.text, item.name, item.project, item.branch, item.location, item.cwd]
     .join(' ').toLowerCase().includes(query));
-  // 상태 거르기(전체·주의·실패·작업 중): 개수는 검색·프로젝트 거르기까지 한 뒤의 목록 기준.
-  renderStateFilter(model.stateFilterCounts(items));
+  // 상태 칩 4개(작업 중·입력 대기·실패·완료): 개수는 검색·프로젝트 거르기까지 한 뒤의 목록 기준.
+  renderStateFilter(model.stateFilterCounts(items), items);
   items = model.filterByState(items, terminalStateFilter);
   let ordered = model.sortTerminals(items);
   // 목록에 포커스가 있으면 순서를 지킨다(눈앞에서 줄이 뛰지 않게). 포커스가 나가면 다시 정렬한다.
@@ -861,7 +784,8 @@ function tasksSidebar() {
   if (!ordered.length && (!nodes.length || filtering)) {
     const empty = document.createElement('p');
     empty.className = 'empty sidebar-empty';
-    const filterLabel = model.stateFilters.find(filter => filter.id === terminalStateFilter)?.label;
+    const filterLabel = window.hermitSidebarModel?.stateChipDefs?.find(d => d.id === terminalStateFilter)?.label
+      ?? model.stateFilters.find(filter => filter.id === terminalStateFilter)?.label ?? terminalStateFilter;
     empty.textContent = terminalStateFilter !== 'all' ? '‘' + filterLabel + '’에 맞는 터미널이 없습니다.'
       : query || projectFilter ? '맞는 터미널이 없습니다.' : '열린 터미널이 없습니다. + 로 터미널을 엽니다.';
     nodes.push(empty);
@@ -910,72 +834,32 @@ function buildSpaceTreeNodes(ordered, { filtering = false } = {}) {
     const topState = model.stateOrder.find(st => group.counts[st]) ?? 'idle';
     const folded = !filtering && foldedProjects.has(metaKey);
 
-    const head = document.createElement('div');
-    head.className = 'space-group-head';
-    head.dataset.spaceHead = metaKey;
-    head.dataset.folded = String(folded);
-    head.dataset.state = topState;
-    if (custom?.pinned) head.dataset.pinned = 'true';
-
-    const btn = button('', () => {
-      if (foldedProjects.has(metaKey)) foldedProjects.delete(metaKey);
-      else foldedProjects.add(metaKey);
-      saveFoldedProjects();
-      tasksSidebar();
-    });
-    btn.className = 'space-group-btn';
-    btn.setAttribute('aria-expanded', String(!folded));
-    btn.title = (group.folder || group.project) + (headInfo?.branch ? '\n브랜치: ' + headInfo.branch : '') +
-      '\n클릭해 하위 터미널 접기/펼치기 · 우클릭해 Space 메뉴';
-
-    const chev = document.createElement('span');
-    chev.className = 'space-group-chevron';
-    chev.setAttribute('aria-hidden', 'true');
-    setPanelIconSvg(chev, 'chevron');
-
-    const dot = document.createElement('span');
-    dot.className = 'space-status-dot';
-    dot.dataset.state = topState;
-    if (custom?.color) dot.style.setProperty('--space-dot-color', custom.color);
-
-    const nm = document.createElement('span');
-    nm.className = 'space-group-name';
-    nm.textContent = group.project;
-    if (custom?.color) nm.style.color = custom.color;
-
-    btn.append(chev, dot, nm);
-
-    if (headInfo?.branch) {
-      const br = document.createElement('span');
-      br.className = 'space-group-branch';
-      br.textContent = headInfo.branch;
-      btn.append(br);
-    }
-
-    const rollup = document.createElement('span');
-    rollup.className = 'space-group-rollup';
-    const activeRollup = model.stateOrder.filter(st => group.counts[st]).map(st => terminalGlyphs[st] + group.counts[st]).join(' ');
-    rollup.textContent = activeRollup || (group.items.length ? String(group.items.length) : '');
-    head.append(btn, rollup);
-
-    if (group.folder) {
-      const spawn = button('', () => newShellTab(group.folder, workAreaFor()));
-      spawn.className = 'icon-button space-group-spawn';
-      spawn.title = spawn.ariaLabel = group.project + '에서 새 터미널 열기';
-      setPanelIconSvg(spawn, 'plus');
-      const more = button('', () => {
-        const rect = more.getBoundingClientRect();
-        showProjectMenu(metaKey, group.folder, group.project, rect.right - 200, rect.bottom + 2);
-      });
-      more.className = 'icon-button space-group-more';
-      more.title = more.ariaLabel = group.project + ' 메뉴';
-      setPanelIcon(more, 'more');
-      head.append(spawn, more);
-    }
-    head.oncontextmenu = event => {
-      event.preventDefault();
-      if (group.folder) showProjectMenu(metaKey, group.folder, group.project, event.clientX, event.clientY);
-    };
+    const head = window.hermitSidebarProjectHead
+      ? window.hermitSidebarProjectHead.renderSpaceHead({
+        group, metaKey, custom, headInfo, topState, folded,
+        onToggle: () => {
+          if (foldedProjects.has(metaKey)) foldedProjects.delete(metaKey);
+          else foldedProjects.add(metaKey);
+          saveFoldedProjects();
+          tasksSidebar();
+        },
+        onSpawn: () => newShellTab(group.folder, workAreaFor()),
+        onMore: moreEl => {
+          const rect = moreEl.getBoundingClientRect();
+          showProjectMenu(metaKey, group.folder, group.project, rect.right - 200, rect.bottom + 2);
+        },
+        onContextMenu: event => {
+          event.preventDefault();
+          if (group.folder) showProjectMenu(metaKey, group.folder, group.project, event.clientX, event.clientY);
+        }
+      })
+      : (() => {
+        const el = document.createElement('div');
+        el.className = 'space-group-head';
+        el.dataset.spaceHead = metaKey;
+        el.dataset.folded = String(folded);
+        return el;
+      })();
     out.push(head);
     if (!folded) {
       for (const node of groupPipelineRows(group.items)) {

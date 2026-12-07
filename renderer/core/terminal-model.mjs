@@ -168,14 +168,20 @@ export const stateFilters = [
   { id: 'all', label: '전체', states: null },
   { id: 'attention', label: '주의', states: ['waiting', 'failed', 'done'] },
   { id: 'failed', label: '실패', states: ['failed'] },
-  { id: 'working', label: '작업 중', states: ['working', 'running'] }
+  { id: 'working', label: '작업 중', states: ['working', 'running', 'progress'] }
 ];
+const extraStateFilters = {
+  waiting: ['waiting'],
+  done: ['done']
+};
 export function normalizeStateFilter(id) {
-  return stateFilters.some(filter => filter.id === id) ? id : 'all';
+  return stateFilters.some(filter => filter.id === id) || Object.prototype.hasOwnProperty.call(extraStateFilters, id) ? id : 'all';
 }
 export function filterByState(items, id) {
   const filter = stateFilters.find(item => item.id === id);
-  return filter?.states ? (items ?? []).filter(item => filter.states.includes(item?.state)) : [...(items ?? [])];
+  if (filter) return filter.states ? (items ?? []).filter(item => filter.states.includes(item?.state)) : [...(items ?? [])];
+  const extra = extraStateFilters[id];
+  return extra ? (items ?? []).filter(item => extra.includes(item?.state)) : [...(items ?? [])];
 }
 export function stateFilterCounts(items) {
   return Object.fromEntries(stateFilters.map(filter => [filter.id, filterByState(items, filter.id).length]));
