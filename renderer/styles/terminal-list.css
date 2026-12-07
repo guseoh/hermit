@@ -368,16 +368,20 @@
 }
 @keyframes hermit-spin { to { transform: rotate(360deg); } }
 @keyframes hermit-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
-.status-svg-working, .status-svg-running { animation: hermit-spin 1.1s linear infinite; }
+.status-svg-working { animation: hermit-spin 1.1s linear infinite; }
 .status-svg-waiting { animation: hermit-pulse 1.8s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) {
-  .status-svg-working, .status-svg-running, .status-svg-waiting { animation: none; }
+  .status-svg-working, .status-svg-waiting { animation: none; }
 }
 .terminal-glyph[data-state=waiting] { color: var(--agent-question); }
 .terminal-glyph[data-state=failed] { color: var(--status-failed); }
-.terminal-glyph[data-state=done] { color: var(--success); }
-.terminal-glyph[data-state=working] { color: var(--agent-working); }
+.terminal-glyph[data-state=done] { color: var(--state-done); }
+.terminal-glyph[data-state=working],
+.terminal-glyph[data-state=progress],
 .terminal-glyph[data-state=running] { color: var(--agent-working); }
+.terminal-glyph[data-state=blocked],
+.terminal-glyph[data-state=idle],
+.terminal-glyph[data-state=exited] { color: #8a8a8a; }
 
 .terminal-agent {
   flex: 0 1 auto;

@@ -63,6 +63,7 @@
   --diff-removed: #c74e39;
   --diff-new: #73c991;
   --status-failed: #ef4444;
+  --state-done: #4ade80;
   --pr-open: #3fb950;
   --pr-merged: #ab7df8;
   --divider-active: #71717a;
@@ -286,21 +287,13 @@ kbd {
 .agent-mark .workbench-icon { width: 14px; height: 14px; }
 .agent-mark[data-provider=claude] { color: var(--claude); }
 
-/* Agent state indicator: fixed 12px box so rows never shift */
-.state-glyph { flex: 0 0 12px; width: 12px; height: 12px; display: inline-grid; place-items: center; }
-.state-glyph[data-state=working]::before {
-  content: ""; width: 8px; height: 8px; border-radius: 50%;
-  border: 1.5px solid color-mix(in srgb, var(--agent-working) 30%, transparent); border-top-color: var(--agent-working);
-  animation: spin .8s linear infinite;
-}
+/* Agent state indicator: fixed 12px box rendered by glyphs.mjs stateIconSvg */
+.state-glyph { flex: 0 0 12px; width: 12px; height: 12px; display: inline-grid; place-items: center; color: #8a8a8a; }
+.state-glyph[data-state=working], .state-glyph[data-state=progress], .state-glyph[data-state=running] { color: var(--agent-working); }
 .state-glyph[data-state=waiting] { color: var(--agent-question); }
-.state-glyph[data-state=waiting] .workbench-icon { width: 12px; height: 12px; }
-.state-glyph[data-state=done]::before, .state-glyph[data-state=failed]::before { content: ""; width: 6px; height: 6px; border-radius: 50%; }
-.state-glyph[data-state=done]::before { background: var(--status-done); }
-.state-glyph[data-state=failed]::before { background: var(--status-failed); }
-/* CLI 실행 중(턴 신호 없음): 속이 찬 회색 점 */
-.state-glyph[data-state=running]::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--muted-foreground); }
-@keyframes spin { to { transform: rotate(360deg); } }
+.state-glyph[data-state=done] { color: var(--state-done); }
+.state-glyph[data-state=failed] { color: var(--status-failed); }
+.state-glyph[data-state=blocked], .state-glyph[data-state=idle], .state-glyph[data-state=exited] { color: #8a8a8a; }
 
 /* ── 5. App shell ─────────────────────────────────────────────────────────── */
 
@@ -1825,6 +1818,7 @@ textarea.settings-hub-text { font-family: var(--mono); resize: vertical; }
   --shadow-notice: 0 16px 40px -8px rgb(0 0 0 / 0.16), 0 3px 8px rgb(0 0 0 / 0.08);
   --diff-new: #15803d;
   --status-failed: #dc2626;
+  --state-done: #16a34a;
   --pr-open: #16a34a;
   --pr-merged: #7c3aed;
   --divider: #d4d4d8;

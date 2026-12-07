@@ -1,0 +1,93 @@
+/* U1: 공용 상태 아이콘(9종)과 에이전트 타일 표식(.agent-tile). 상태 바의 .agent-mark와는 별개다. */
+
+.agent-tile {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: var(--tile-size, 18px);
+  height: var(--tile-size, 18px);
+  border-radius: calc(var(--tile-size, 18px) * 0.28);
+  background: #1e1e1e;
+  color: #c8c8c8;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+.agent-tile[data-tile="false"] {
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+}
+.agent-tile[data-agent="claude"] { background: #2b1d17; color: var(--claude); }
+.agent-tile[data-agent="codex"] { background: #1e1e1e; color: #ededed; }
+.agent-tile[data-agent="agy"] { background: #161c2a; color: #8ab4f8; }
+.agent-tile[data-agent="shell"] { background: #1a1f1a; color: #c8c8c8; }
+.agent-tile[data-agent="custom"] { background: #1e1e1e; color: #c8c8c8; }
+.agent-tile[data-tile="false"][data-agent] { background: transparent; }
+
+.agent-tile-icon {
+  display: inline-grid;
+  place-items: center;
+  width: calc(var(--tile-size, 18px) * 0.64);
+  height: calc(var(--tile-size, 18px) * 0.64);
+}
+.agent-tile[data-tile="false"] .agent-tile-icon {
+  width: var(--tile-size, 18px);
+  height: var(--tile-size, 18px);
+}
+.agent-tile-icon .workbench-icon {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.workbench-icon[data-icon-name="agy-mark"] {
+  fill: currentColor;
+  stroke: none;
+}
+.workbench-icon[data-icon-name="shell-mark"] .mark-accent {
+  stroke: #4ade80;
+}
+
+.agent-tile-chat {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 3px;
+  background: #ededed;
+  box-shadow: 0 0 0 2px var(--card, #171717);
+  pointer-events: none;
+}
+.agent-tile-chat svg {
+  width: 78%;
+  height: 78%;
+  display: block;
+}
+
+/* 공용 상태 SVG 색과 움직임(working만 회전, waiting만 맥박 — running은 돌지 않는다). */
+.status-svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+  flex: 0 0 auto;
+}
+.status-svg-working,
+.status-svg-progress,
+.status-svg-running { color: var(--agent-working); }
+.status-svg-waiting { color: var(--agent-question); }
+.status-svg-failed { color: var(--status-failed); }
+.status-svg-done { color: var(--state-done); }
+.status-svg-blocked,
+.status-svg-idle,
+.status-svg-exited { color: #8a8a8a; }
+
+@keyframes hermit-glyph-spin { to { transform: rotate(360deg); } }
+@keyframes hermit-glyph-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+.status-svg-working { animation: hermit-glyph-spin 1.1s linear infinite; }
+.status-svg-waiting { animation: hermit-glyph-pulse 1.8s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .status-svg-working,
+  .status-svg-waiting { animation: none; }
+}
+
+.state-glyph .status-svg { width: 12px; height: 12px; }

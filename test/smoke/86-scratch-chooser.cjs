@@ -9,7 +9,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fixtures }) => {
     const chip = byId("scratch-tabs").querySelector(".scratch-tab");
     const btn = chip.querySelector("button:first-child");
     return {
-      hasIcon: !!chip.querySelector(".work-tab-icon .tui-glyph, .work-tab-icon svg, .agent-mark svg"),
+      hasIcon: !!chip.querySelector(".work-tab-icon .tui-glyph, .work-tab-icon svg, .agent-mark svg, .agent-tile svg"),
       font: getComputedStyle(btn).fontFamily
     };
   })()`);
