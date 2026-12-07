@@ -658,13 +658,14 @@ app.whenReady().then(() => {
   });
   handle('git-file-history', (...args) => changes.fileHistory(...args));
   handle('git-line-blame', (...args) => changes.lineBlame(...args));
-  handle('github-open', (repository, number) => {
+  handle('github-open', (repository, number, kind = 'pull') => {
     if (typeof repository !== 'string' || !/^[\w.-]+\/[\w.-]+$/.test(repository) ||
         repository.split('/').some(part => part === '.' || part === '..') ||
-        (number !== undefined && (!Number.isSafeInteger(number) || number < 1))) {
+        (number !== undefined && (!Number.isSafeInteger(number) || number < 1)) ||
+        !['pull', 'issues'].includes(kind)) {
       throw new Error('잘못된 GitHub 주소입니다.');
     }
-    return shell.openExternal('https://github.com/' + repository + (number === undefined ? '' : '/pull/' + number));
+    return shell.openExternal('https://github.com/' + repository + (number === undefined ? '' : '/' + kind + '/' + number));
   });
 
   handle('home', () => app.getPath('home'));

@@ -71,6 +71,7 @@
 <script type="module" src="renderer/views/agent-usage.mjs"></script>
 <script type="module" src="renderer/views/review-header.mjs"></script>
 <script type="module" src="renderer/views/review-panel.mjs"></script>
+<script type="module" src="renderer/views/issue-list.mjs"></script>
 <script type="module" src="renderer/views/agents-board.mjs"></script>
 <script type="module" src="renderer/views/orchestration.mjs"></script>
 <script type="module" src="renderer/views/files.mjs"></script>
@@ -292,8 +293,14 @@
   <section id="github-view" data-sidebar-content aria-label="GitHub 저장소와 Pull Requests">
     <div class="changes-toolbar"><button id="github-repository" hidden></button><button id="refresh-github" type="button" class="icon-button" aria-label="GitHub 새로고침" title="GitHub 새로고침"></button></div>
     <div class="github-controls">
-      <select id="github-state" aria-label="PR 상태"><option value="open">열림</option><option value="closed">닫힘</option><option value="merged">병합</option><option value="all">전체</option></select>
-      <select id="github-scope" aria-label="PR 범위"><option value="all">저장소 전체</option><option value="mine">내가 작성</option><option value="branch">현재 브랜치</option><option value="review">내 검토 요청</option></select>
+      <div id="github-view-switch" class="segmented github-view-switch" role="group" aria-label="PR·Issue 전환">
+        <button type="button" data-github-view="pr" aria-pressed="true">PR</button>
+        <button type="button" data-github-view="issue" aria-pressed="false">Issue</button>
+      </div>
+      <div id="github-pr-filters" class="github-pr-filters">
+        <select id="github-state" aria-label="PR 상태"><option value="open">열림</option><option value="closed">닫힘</option><option value="merged">병합</option><option value="all">전체</option></select>
+        <select id="github-scope" aria-label="PR 범위"><option value="all">저장소 전체</option><option value="mine">내가 작성</option><option value="branch">현재 브랜치</option><option value="review">내 검토 요청</option></select>
+      </div>
     </div>
     <div id="github-pulls" aria-live="polite"></div>
   </section>

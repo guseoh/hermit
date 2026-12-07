@@ -169,7 +169,20 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return state;
   }
 
-  function openAgentChatTab({ conversationId = null, provider = 'claude', cwd, sessionId = null, name, area = workAreaFor(), initialPrompt = '', lead = null } = {}) {
+  function normalizeIssueState(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const repoRaw = typeof raw.repo === 'string' ? raw.repo.trim() : (typeof raw.repository === 'string' ? raw.repository.trim() : '');
+    const number = Number(raw.number);
+    const url = typeof raw.url === 'string' ? raw.url.trim() : '';
+    const fetchedAt = Number(raw.fetchedAt);
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repoRaw) || repoRaw.split('/').some(part => part === '.' || part === '..') ||
+        !Number.isSafeInteger(number) || number < 1 || !Number.isFinite(fetchedAt)) return null;
+    const repo = repoRaw.toLowerCase();
+    if (url.toLowerCase() !== `https://github.com/${repo}/issues/${number}`) return null;
+    return { repo, number, url, fetchedAt };
+  }
+
+  function openAgentChatTab({ conversationId = null, provider = 'claude', cwd, sessionId = null, name, area = workAreaFor(), initialPrompt = '', lead = null, issue = null } = {}) {
     if (!['claude', 'codex'].includes(provider)) {
       toast('네이티브 채팅 UI는 Claude Code와 Codex를 지원합니다. (agy 등은 터미널 + 스마트 컴포저를 사용하세요)', { kind: 'info', timeout: 3000 });
       return null;
@@ -187,7 +200,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const spaceName = workCwd ? workCwd.split(/[\\/]/).filter(Boolean).at(-1) : '';
     // U5-E 리드: 계획만 내는 채팅. 권한 기본값은 plan(읽기 전용), 결과는 시스템 턴으로 돌아온다.
     let leadState = lead ? normalizeLead(lead === true ? {} : lead) : null;
-    let tabTitle = name || (leadState ? `리드 · ${spaceName || providerLabel}` : `${providerLabel} 채팅` + (spaceName ? ` · ${spaceName}` : ''));
+    let issueState = normalizeIssueState(issue);
+    let tabTitle = name || (leadState ? (issueState ? `리드 · #${issueState.number}` : `리드 · ${spaceName || providerLabel}`) : `${providerLabel} 채팅` + (spaceName ? ` · ${spaceName}` : ''));
 
     let currentSessionId = sessionId;
     let permissionMode = leadState ? 'plan' : 'default'; // 'default' | 'plan' | 'acceptEdits' | 'claude-auto' | 'auto'
@@ -219,6 +233,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         createdAt,
         updatedAt: Date.now(),
         ...(leadState ? { lead: leadState } : {}),
+        ...(issueState ? { issue: issueState } : {}),
         turns: turns.map(t => ({
           id: t.id,
           userText: t.userText,
@@ -241,7 +256,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     function saveConversationNow() {
       if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
       if (!api.conversationSave) return;
-      if (!turns.length && !currentSessionId) return;
+      if (!turns.length && !currentSessionId && !issueState) return;
       api.conversationSave(snapshotConversation()).catch(() => {});
     }
 
@@ -1289,6 +1304,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (saved.sessionId) { currentSessionId = saved.sessionId; syncSessionPill(); }
         if (saved.permission) { permissionMode = saved.permission; }
         if (saved.lead) { leadState = normalizeLead(saved.lead); syncLeadUi(); }
+        if (saved.issue) { issueState = normalizeIssueState(saved.issue); }
         if (saved.model) selectedModel = saved.model;
         if (saved.effort) selectedEffort = saved.effort;
         if (saved.worktree !== undefined) useWorktree = Boolean(saved.worktree);
@@ -1316,9 +1332,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       chatId, conversationId: chatId, tab, onEvent, turns, dispatchTurn, renderTurnDom, composerBar,
       isLead: () => Boolean(leadState),
       lead: () => leadState,
+      issue: () => issueState,
       addSystemTurn,
       refreshPlanCards,
-      getState: () => ({ provider, cwd: workCwd, branch: selectedBranch, sessionId: currentSessionId, permissionMode, model: selectedModel, effort: selectedEffort, worktree: useWorktree }),
+      getState: () => ({ provider, cwd: workCwd, branch: selectedBranch, sessionId: currentSessionId, permissionMode, model: selectedModel, effort: selectedEffort, worktree: useWorktree, issue: issueState }),
       setConfig: patch => {
         if (patch.model !== undefined) selectedModel = patch.model;
         if (patch.effort !== undefined) selectedEffort = patch.effort;
@@ -1331,6 +1348,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
     };
     activeChats.set(chatId, controller);
+    if (issueState && !conversationId) saveConversationNow();
     syncLeadUi();
     attachWorkAreaTab(tab, area, true);
     composerBar.sync();
@@ -1340,12 +1358,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   window.openAgentChatTab = openAgentChatTab;
 
-  // U5-E: 리드 열기(D6: 고른 CLI를 기억한다).
+  // U5-E·U7-B: 리드 열기(D6: 고른 CLI를 기억한다. Issue 프롬프트는 입력창에 채우기만 하고 보내지 않는다).
   const LEAD_PROVIDER_KEY = 'hermit-lead-provider';
-  function openLead({ cwd, provider, area } = {}) {
+  function openLead({ cwd, provider, area, initialPrompt = '', issue = null, autoFollowUp = 'off', name } = {}) {
     const chosen = ['claude', 'codex'].includes(provider) ? provider : (localStorage.getItem(LEAD_PROVIDER_KEY) === 'codex' ? 'codex' : 'claude');
     localStorage.setItem(LEAD_PROVIDER_KEY, chosen);
-    return openAgentChatTab({ provider: chosen, cwd, area: area ?? workAreaFor(), lead: true });
+    const lead = autoFollowUp === 'run-end' ? { autoFollowUp: 'run-end' } : true;
+    return openAgentChatTab({ provider: chosen, cwd, area: area ?? workAreaFor(), name, initialPrompt, lead, issue });
   }
   function chooseLead({ cwd, x, y } = {}) {
     const last = localStorage.getItem(LEAD_PROVIDER_KEY) === 'codex' ? 'codex' : 'claude';

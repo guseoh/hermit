@@ -2589,6 +2589,13 @@ async function refreshGitHub() {
   const refresh = byId('refresh-github');
   link.hidden = true;
   refresh.disabled = true;
+  if (window.hermitIssues?.getView?.() === 'issue') {
+    list.textContent = 'GitHub Issue 확인 중…';
+    try { await window.hermitIssues.render({ list, link, cwd: reviewCwd(), isCurrent: () => epoch === githubEpoch }); }
+    catch { if (epoch === githubEpoch) list.textContent = 'Issue 목록을 읽지 못했습니다.'; }
+    finally { if (epoch === githubEpoch) refresh.disabled = false; }
+    return;
+  }
   list.textContent = 'GitHub PR 확인 중…';
   try {
     const cwd = reviewCwd();
@@ -2622,6 +2629,8 @@ async function refreshGitHub() {
     if (epoch === githubEpoch) refresh.disabled = false;
   }
 }
+window.refreshGitHub = refreshGitHub;
+window.reviewCwd = reviewCwd;
 
 function noteChanges(message) {
   const note = document.createElement('p');

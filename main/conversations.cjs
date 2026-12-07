@@ -66,11 +66,26 @@ function leadOf(raw) {
   return { autoFollowUp: raw.autoFollowUp === 'run-end' ? 'run-end' : 'off', cliControl: raw.cliControl === true, runIds: ids(raw.runIds), autoSent: ids(raw.autoSent) };
 }
 
+const REPO_RE = /^[\w.-]+\/[\w.-]+$/;
+function issueOf(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const repoRaw = typeof raw.repo === 'string' ? raw.repo.trim() : (typeof raw.repository === 'string' ? raw.repository.trim() : '');
+  if (!REPO_RE.test(repoRaw) || repoRaw.split('/').some(part => part === '.' || part === '..')) return null;
+  const repo = repoRaw.toLowerCase();
+  const number = raw.number;
+  if (!Number.isSafeInteger(number) || number < 1) return null;
+  const url = typeof raw.url === 'string' ? raw.url.trim() : '';
+  if (url.toLowerCase() !== `https://github.com/${repo}/issues/${number}`) return null;
+  if (typeof raw.fetchedAt !== 'number' || !Number.isFinite(raw.fetchedAt)) return null;
+  return { repo, number, url, fetchedAt: raw.fetchedAt };
+}
+
 function normalizeConversation(raw) {
   if (!raw || typeof raw !== 'object') throw new Error('대화 내용이 올바르지 않습니다.');
   const id = String(raw.id ?? '').trim();
   if (!ID_RE.test(id)) throw new Error('잘못된 대화 ID입니다.');
   const now = Date.now();
+  const issue = issueOf(raw.issue);
   return {
     version: VERSION,
     id,
@@ -85,6 +100,7 @@ function normalizeConversation(raw) {
     createdAt: Number.isFinite(raw.createdAt) ? raw.createdAt : now,
     updatedAt: Number.isFinite(raw.updatedAt) ? raw.updatedAt : now,
     ...(raw.lead ? { lead: leadOf(raw.lead) } : {}),
+    ...(issue ? { issue } : {}),
     turns: (Array.isArray(raw.turns) ? raw.turns : []).map(sanitizeTurn).filter(Boolean)
   };
 }
@@ -209,12 +225,14 @@ function createConversationStore({ folder, maxBytes = MAX_BYTES } = {}) {
       let data = null;
       try { data = JSON.parse(await lane(file, () => fs.readFile(file, 'utf8'))); } catch {}
       if (data?.version === VERSION && data.id === id && Array.isArray(data.turns)) {
+        const issue = issueOf(data.issue);
         out.push({
           id: data.id,
           title: data.title || '새 대화',
           provider: data.provider || 'claude',
           cwd: data.cwd || '',
-          updatedAt: Number.isFinite(data.updatedAt) ? data.updatedAt : 0
+          updatedAt: Number.isFinite(data.updatedAt) ? data.updatedAt : 0,
+          ...(issue ? { issue } : {})
         });
         continue;
       }

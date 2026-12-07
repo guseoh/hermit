@@ -128,3 +128,53 @@ test('읽는 동안 저장해도 저장이 사라지지 않는다(Windows rename
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('U7-B issue 칸: 정상 값은 소문자 repo로 저장·목록에 포함하고, 비정상 값은 버린다', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-conv-issue-'));
+  try {
+    const store = createConversationStore({ folder: dir });
+    const idOk = '22222222-2222-4333-8444-555555555551';
+    const idBadUrl = '22222222-2222-4333-8444-555555555552';
+    const idBadNum = '22222222-2222-4333-8444-555555555553';
+    const idBadAt = '22222222-2222-4333-8444-555555555554';
+
+    await store.save({
+      id: idOk, provider: 'claude', lead: { autoFollowUp: 'off' }, updatedAt: 5000,
+      issue: { repo: 'Guseoh/Hermit', number: 12, url: 'https://github.com/Guseoh/Hermit/issues/12', fetchedAt: 1700000000000 },
+      turns: []
+    });
+    await store.save({
+      id: idBadUrl, provider: 'claude', updatedAt: 4000,
+      issue: { repo: 'guseoh/hermit', number: 12, url: 'https://evil.example/issues/12', fetchedAt: 1700000000000 },
+      turns: []
+    });
+    await store.save({
+      id: idBadNum, provider: 'claude', updatedAt: 3000,
+      issue: { repo: 'guseoh/hermit', number: 0, url: 'https://github.com/guseoh/hermit/issues/0', fetchedAt: 1700000000000 },
+      turns: []
+    });
+    await store.save({
+      id: idBadAt, provider: 'claude', updatedAt: 2000,
+      issue: { repo: 'guseoh/hermit', number: 12, url: 'https://github.com/guseoh/hermit/issues/12', fetchedAt: 'nope' },
+      turns: []
+    });
+
+    const loadedOk = await store.load(idOk);
+    assert.deepEqual(loadedOk.issue, {
+      repo: 'guseoh/hermit',
+      number: 12,
+      url: 'https://github.com/Guseoh/Hermit/issues/12',
+      fetchedAt: 1700000000000
+    });
+    assert.equal((await store.load(idBadUrl)).issue, undefined);
+    assert.equal((await store.load(idBadNum)).issue, undefined);
+    assert.equal((await store.load(idBadAt)).issue, undefined);
+
+    const list = await store.list();
+    assert.equal(list.length, 4);
+    assert.deepEqual(list[0].issue, loadedOk.issue, 'list() 결과에 정상 issue 칸이 실린다');
+    assert.equal(list[1].issue, undefined);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
