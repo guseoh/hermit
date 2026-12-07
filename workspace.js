@@ -1040,6 +1040,9 @@ api.onExternalAction?.(action => {
       if (pane.tab?.task) renameTask(pane.tab.task, action.name);
       else if (pane.tab) renameTab(pane.tab, action.name);
     }
+  } else if (action.op === 'cap-spawn') {
+    const result = window.hermitDag?.addCliNode?.(action.runId, action);
+    if (!result?.ok) toast(`리드 CLI의 노드 추가를 거절했습니다(${result?.error ?? 'unavailable'}).`, { kind: 'warn', timeout: 6000 });
   } else if (action.op === 'spawn') {
     const cwd = action.cwd || currentPane()?.cwd || actionTask()?.cwd;
     if (action.worktree && cwd) openWorktreeTerminal({ folder: cwd, launcher: action.launcher || 'shell', position: action.split || 'tab' }).catch(report);

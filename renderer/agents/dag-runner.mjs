@@ -4,7 +4,7 @@
 // 단계형 파이프라인(orchestrator.mjs)과 기록·화면을 섞지 않는다: 그쪽 getRuns()·runForTask()는 run.steps를 가정한다.
 import {
   createDagRun, nextRunnable, applyNodeEvent, rerunNode, dependencyBranches, integrationBranches, dagProgress,
-  normalizeNode, NODE_STATUSES, BLOCKED_REASONS, MAX_PARALLEL
+  normalizeNode, NODE_STATUSES, BLOCKED_REASONS, MAX_PARALLEL, addCliNode
 } from '../core/dag.mjs';
 import { outOfScope } from '../core/scope-glob.mjs';
 import { buildContract, formatContract, contractRequest } from './handoff-contract.mjs';
@@ -33,6 +33,7 @@ export function buildNodePrompt(run, node, deps = []) {
     `작업 폴더: 이 노드 전용 worktree${node.worktreePath ? ` (${node.worktreePath})` : ''}${node.branch ? ` · 브랜치 ${node.branch}` : ''}`,
     run.goal && `## 전체 목표\n${run.goal.slice(0, 2000)}`,
     `## 이번 노드 지시\n${node.instruction}`,
+    node.kind === 'cli' && '이 노드는 리드가 CLI로 더한 임시 노드입니다. 다른 노드의 일과 겹치지 않게 지시한 일만 하세요.',
     scope.length
       ? `## 쓰기 범위\n이 범위 안의 파일만 고치세요. 밖의 파일을 바꾸면 사용자가 다시 확인해야 합니다.\n${scope.map(glob => '- ' + glob).join('\n')}`
       : '## 쓰기 범위\n제한이 없습니다. 이 노드 지시에 필요한 파일만 고치세요.',
@@ -323,14 +324,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     taskToNode.set(launched.task.id, { runId: run.id, nodeId: node.id });
     // U6-C: 이 스레드 패인을 리드의 능력 토큰 범위에 넣는다(리드가 CLI 제어를 켰을 때만 토큰이 있다).
     const paneId = launched.tab?.activePane?.id;
-    if (run.parentConversationId && paneId) api.capPaneAdd?.(run.parentConversationId, paneId, run.id).catch(() => {});
+    if (run.parentConversationId && paneId) api.capPaneAdd?.(run.parentConversationId, paneId, run.id, node.id).catch(() => {});
     dispatch(record, { type: 'launched', nodeId: node.id, attempt, taskId: launched.task.id });
   }
 
   async function checkNode(record, node, attempt) {
     const facts = await api.dagNodeCheck({ path: node.worktreePath, startSha: node.startSha });
     if (node.attempt !== attempt) return;
-    const violations = outOfScope(facts.changed, node.scope.write);
+    // U6-D: 리드 CLI의 임시 노드는 범위 제한이 없다(카드에 경고로만 보인다).
+    const violations = node.kind === 'cli' ? [] : outOfScope(facts.changed, node.scope.write);
     dispatch(record, { type: 'checked', nodeId: node.id, attempt, ...facts, violations });
   }
 
@@ -467,6 +469,18 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return result;
   }
 
+  // U6-D: 리드 CLI(`hermit spawn -Parent`)가 자기 실행에 임시 노드를 더한다. 그 리드가 띄운 실행에만.
+  function addCliNodeTo(runId, { conversationId, provider, title, instruction } = {}) {
+    const record = recordOf(runId);
+    if (!record || !conversationId || record.run.parentConversationId !== conversationId) return { ok: false, error: 'unknown-run' };
+    const result = addCliNode(record.run, { provider, title, instruction });
+    if (!result.ok) return result;
+    notify(record);
+    perform(record, result.actions);
+    window.toast?.(`리드 CLI가 '${shortGoal(record.run)}'에 노드 '${result.node.title}'를 더했습니다(쓰기 범위 제한 없음).`, { kind: 'info', timeout: 6000 });
+    return { ok: true, nodeId: result.node.id };
+  }
+
   function abortRun(runId) {
     const record = recordOf(runId);
     if (!record || FINISHED_RUN.includes(record.run.status)) return false;
@@ -523,7 +537,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (run.parentConversationId) {
         for (const node of run.nodes) {
           const paneId = node.taskId ? window.taskSessionInfo?.(node.taskId)?.pane?.id : null;
-          if (paneId) api.capPaneAdd?.(run.parentConversationId, paneId, run.id).catch(() => {});
+          if (paneId) api.capPaneAdd?.(run.parentConversationId, paneId, run.id, node.id).catch(() => {});
         }
       }
       notify(record, { save: !FINISHED_RUN.includes(run.status) });
@@ -577,6 +591,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     reassign,
     assignmentLabel,
     abortRun,
+    addCliNode: addCliNodeTo,
     mergeIntoBase,
     keepBranch,
     removeRun,

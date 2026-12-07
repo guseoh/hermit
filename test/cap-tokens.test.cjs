@@ -87,3 +87,63 @@ test('상태 파이프: 능력 토큰은 자기 스레드만, 다른 대화의 �
     fs.rmSync(folder, { recursive: true, force: true });
   }
 });
+
+test('U6-D: spawn -Parent는 자기 실행에만 임시 노드, agent start -Run -Node는 그 노드 패인에서만. hermit.ps1이 HERMIT_CAP을 싣는다', { timeout: 90000 }, async () => {
+  const { execFile } = require('node:child_process');
+  const { promisify } = require('node:util');
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-cap-d-'));
+  const terms = [
+    { id: 'pane-a', name: 'thread-a', project: 'p', agent: 'Claude', state: 'done' },
+    { id: 'pane-x', name: 'mine', project: 'p', agent: 'shell', state: 'idle' }
+  ];
+  const inputs = [];
+  const spawned = [];
+  const caps = createCapTokens();
+  const token = caps.issue(LEAD_A);
+  caps.addPane(LEAD_A, 'pane-a', 'pipe-1-aaaaa', 'impl');
+  const other = caps.issue(LEAD_B);
+  const server = createStatusServer({
+    folder, runs: createRunStore({}), caps,
+    snapshot: () => ({ terminals: terms, pipelines: [] }),
+    control: {
+      enabled: () => true, isPane: id => terms.some(t => t.id === id), isAgentPane: () => false, agentsAllowed: () => true,
+      input: (id, text) => inputs.push([id, text]), capSpawn: spec => spawned.push(spec), spawn: () => spawned.push('app'), close: () => {}
+    }
+  });
+  try {
+    assert.deepEqual(server.answer({ cap: token, op: 'spawn', parent: true, launcher: 'codex', instruction: '테스트 더하기', title: 't' }), { ok: true, run: 'pipe-1-aaaaa', queued: true }, '-Run 없으면 가장 최근 실행');
+    assert.deepEqual(spawned.at(-1), { conversationId: LEAD_A, runId: 'pipe-1-aaaaa', provider: 'codex', title: 't', instruction: '테스트 더하기' });
+    assert.equal(server.answer({ cap: token, op: 'spawn', parent: true, run: 'pipe-2-bbbbb', launcher: 'codex', instruction: 'x' }).error, 'cap-denied', '다른 실행');
+    assert.equal(server.answer({ cap: token, op: 'spawn', launcher: 'shell' }).error, 'cap-denied', '-Parent 없는 spawn');
+    assert.equal(server.answer({ cap: token, op: 'spawn', parent: true, launcher: 'shell', instruction: 'x' }).error, 'invalid');
+    assert.equal(server.answer({ cap: token, op: 'spawn', parent: true, launcher: 'claude', instruction: ' ' }).error, 'invalid');
+    assert.equal(server.answer({ cap: other, op: 'spawn', parent: true, launcher: 'claude', instruction: 'x' }).error, 'cap-denied', '실행이 없는 리드');
+    assert.equal(server.answer({ token: server.token, op: 'spawn', parent: true, launcher: 'claude', instruction: 'x' }).error, 'cap-required');
+    assert.equal(spawned.length, 1);
+
+    assert.equal(server.answer({ cap: token, op: 'agent-start', target: 'thread-a', agent: 'claude', run: 'pipe-1-aaaaa', node: 'impl' }).ok, true);
+    assert.deepEqual(inputs.at(-1), ['pane-a', 'claude\r']);
+    assert.equal(server.answer({ cap: token, op: 'agent-start', target: 'thread-a', agent: 'claude', run: 'pipe-1-aaaaa', node: 'other' }).error, 'cap-denied');
+    assert.equal(server.answer({ cap: token, op: 'agent-start', target: 'thread-a', agent: 'claude' }).error, 'cap-denied', '-Run·-Node 없이는 안 된다');
+    assert.equal(server.answer({ token: server.token, op: 'agent-start', target: 'mine', agent: 'claude', run: 'pipe-1-aaaaa', node: 'impl' }).error, 'cap-required');
+    assert.equal(server.answer({ token: server.token, op: 'agent-start', target: 'mine', agent: 'claude' }).ok, true, '앱 토큰의 일반 시작은 그대로');
+
+    // hermit.ps1: HERMIT_CAP이 있으면 cap을 실어 자기 스레드만 보고, -Parent로 임시 노드를 요청한다.
+    const script = path.join(__dirname, '..', 'hermit.ps1');
+    const ps = async (args, env = {}) => (await promisify(execFile)('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
+      '[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); & "' + script + '" ' + args + ' *>&1 | Out-String -Width 200'],
+    { encoding: 'utf8', env: { ...process.env, HERMIT_ENV: '1', HERMIT_PANE_ID: '', HERMIT_STATUS_FILE: server.file, HERMIT_CAP: token, ...env } }).catch(error => error)).stdout;
+    assert.deepEqual(JSON.parse(await ps('status -Json')).terminals.map(t => t.id), ['pane-a']);
+    await ps('spawn claude "리드 후속 작업" -Parent -Title follow');
+    assert.deepEqual(spawned.at(-1), { conversationId: LEAD_A, runId: 'pipe-1-aaaaa', provider: 'claude', title: 'follow', instruction: '리드 후속 작업' });
+    assert.match(await ps('agent prompt mine hi'), /이 리드의 스레드가 아닙니다/);
+    const startOut = await ps('agent start thread-a codex -Run pipe-1-aaaaa -Node impl');
+    assert.equal(inputs.length, 3, startOut);
+    assert.deepEqual(inputs.at(-1), ['pane-a', 'codex\r']);
+    assert.match(await ps('spawn claude x -Parent', { HERMIT_CAP: '' }), /리드 CLI\(HERMIT_CAP\)에서만/);
+    assert.match(await ps('pipelines'), /Hermit|파이프라인|실행/, '-Run 별칭이 $run 반복 변수와 부딪치지 않는다');
+  } finally {
+    server.close();
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+});

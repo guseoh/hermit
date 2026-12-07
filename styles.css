@@ -1352,6 +1352,7 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 .dag-node-id, .dag-node-deps { color: var(--muted-foreground); font-family: var(--mono); font-size: var(--text-2xs); }
 .dag-node-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .dag-chip { padding: 0 6px; border: 1px solid var(--border); border-radius: var(--radius-full); color: var(--muted-foreground); font-size: var(--text-2xs); white-space: nowrap; }
+.dag-chip-warn { border-color: color-mix(in srgb, var(--warning) 50%, var(--border)); color: var(--warning-foreground); }
 .dag-node-line, .dag-node-detail { margin: 0; color: var(--muted-foreground); font-size: var(--text-2xs); overflow-wrap: anywhere; }
 .dag-node-detail { font-family: var(--mono); }
 .dag-node-actions { display: flex; flex-wrap: wrap; gap: 4px; }

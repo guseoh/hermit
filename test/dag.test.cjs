@@ -245,3 +245,25 @@ test('U6: provider-unavailable 이벤트는 worktree 전에만 노드를 막고,
   assert.deepEqual([run.nodes[0].status, run.nodes[0].blockedReason, run.nodes[0].error, run.status], ['blocked', 'provider-unavailable', 'Claude 한도 소진', 'blocked']);
   assert.equal(applyNodeEvent(run, { type: 'provider-unavailable', nodeId: 'a', attempt: 1 }).ok, false, '막힌 노드에 다시 오면 무시');
 });
+
+test('U6-D addCliNode: 리드 CLI 임시 노드는 범위 없이 모든 노드와 배타, 끝난 실행·잘못된 값은 거절', async () => {
+  const { createDagRun, addCliNode, nextRunnable, applyNodeEvent } = await load('dag.mjs');
+  const run = createDagRun({ plan: { goal: 'g', nodes: [node('a'), node('b')] }, maxParallel: 4 });
+  assert.equal(addCliNode(run, { provider: 'gpt', instruction: 'x' }).error, 'invalid-provider');
+  assert.equal(addCliNode(run, { provider: 'codex', instruction: '  ' }).error, 'empty-instruction');
+  const added = addCliNode(run, { provider: 'Codex', title: '테스트 보강', instruction: '테스트를 더한다' });
+  assert.deepEqual([added.ok, added.node.id, added.node.kind, added.node.provider, added.node.pinned, added.node.scope.write, added.node.status, added.actions],
+    [true, 'cli-1', 'cli', 'codex', true, [], 'pending', ['schedule']]);
+  assert.deepEqual(run.order, ['a', 'b', 'cli-1']);
+  assert.deepEqual(run.exclusive.filter(pair => pair.includes('cli-1')), [['a', 'cli-1'], ['b', 'cli-1']]);
+  assert.deepEqual(nextRunnable(run), ['a', 'b'], '범위가 없으니 다른 노드가 도는 동안은 미룬다');
+  assert.equal(addCliNode(run, { provider: 'claude', instruction: 'y' }).node.id, 'cli-2');
+  // 통합을 시작한 실행에는 더하지 않는다.
+  for (const id of ['a', 'b']) {
+    const n = run.nodes.find(x => x.id === id);
+    applyNodeEvent(run, { type: 'skip', nodeId: id, attempt: n.attempt });
+  }
+  run.integration = { status: 'ready' };
+  assert.equal(addCliNode(run, { provider: 'claude', instruction: 'z' }).error, 'run-finished');
+  assert.equal(addCliNode({ kind: 'pipeline' }, { provider: 'claude', instruction: 'z' }).error, 'not-dag');
+});

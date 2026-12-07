@@ -182,6 +182,23 @@ function createStatusServer({ folder, runs, snapshot, control, caps = null, isAl
     }
   }
 
+  // U6-D: `hermit spawn -Parent`. 능력 토큰의 실행(-Run, 없으면 가장 최근)에 임시 노드(kind 'cli')를 더하게 렌더러에 넘긴다.
+  function capSpawn(message, scope) {
+    if (!scope) return { ok: false, error: 'cap-required' };
+    if (message.parent !== true) return { ok: false, error: 'cap-denied', op: 'spawn' };
+    const runs = [...scope.runIds];
+    const runId = typeof message.run === 'string' && message.run ? message.run : runs.at(-1);
+    if (!runId || !scope.runIds.has(runId)) return { ok: false, error: 'cap-denied' };
+    const provider = String(message.launcher ?? message.agent ?? '').trim().toLowerCase();
+    if (!agents.has(provider)) return { ok: false, error: 'invalid' };
+    const instruction = typeof message.instruction === 'string' ? message.instruction.trim().slice(0, 4000) : '';
+    if (!instruction) return { ok: false, error: 'invalid' };
+    const title = typeof message.title === 'string' ? message.title.trim().slice(0, 60) : '';
+    if (typeof control.capSpawn !== 'function') return { ok: false, error: 'unsupported' };
+    control.capSpawn({ conversationId: scope.conversationId, runId, provider, title, instruction });
+    return { ok: true, run: runId, queued: true };
+  }
+
   function answer(message, { onAsync } = {}) {
     let scope = null;
     if (message && Object.prototype.hasOwnProperty.call(message, 'cap')) {
@@ -263,6 +280,8 @@ function createStatusServer({ folder, runs, snapshot, control, caps = null, isAl
         return { ok: true, at: now(), spaces: [...byProject.values()] };
       }
       case 'spawn':
+        if (scope || message.parent === true) return capSpawn(message, scope);
+        // fallthrough: 앱 토큰의 일반 spawn
       case 'focus':
       case 'focus-direction':
       case 'browser':
@@ -360,6 +379,12 @@ function createStatusServer({ folder, runs, snapshot, control, caps = null, isAl
         if (!id) return { ok: false, error: resErr };
         const err = checkPaneControl(id, scope);
         if (err) return { ok: false, error: err };
+        // U6-D: -Run·-Node는 능력 토큰으로만, 그 패인이 그 노드의 스레드일 때만.
+        if (scope || message.run || message.node) {
+          if (!scope) return { ok: false, error: 'cap-required' };
+          const bound = scope.nodes?.get(id);
+          if (!bound || bound.runId !== message.run || bound.nodeId !== message.node) return { ok: false, error: 'cap-denied' };
+        }
         const agent = String(message.agent ?? '').trim().toLowerCase();
         if (!agents.has(agent)) return { ok: false, error: 'invalid' };
         const extra = typeof message.args === 'string' ? message.args.trim().slice(0, 400) : '';

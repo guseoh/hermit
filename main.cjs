@@ -448,6 +448,8 @@ app.whenReady().then(() => {
         // 닫기는 렌더러가 탭과 함께 정리하게 한다(확인 없이).
         close: id => window?.webContents.send('external-close', id),
         spawn: spec => window?.webContents.send('external-action', { op: 'spawn', ...spec }),
+        // U6-D: 능력 토큰 검사를 통과한 리드 CLI의 임시 노드 요청.
+        capSpawn: spec => window?.webContents.send('external-action', { op: 'cap-spawn', ...spec }),
         focus: id => window?.webContents.send('external-action', { op: 'focus', pane: id }),
         focusDirection: direction => window?.webContents.send('external-action', { op: 'focus-direction', direction }),
         browser: spec => window?.webContents.send('external-action', { op: 'browser', ...spec }),

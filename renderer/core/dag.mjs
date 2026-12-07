@@ -37,7 +37,9 @@ export function normalizeNode(raw = {}) {
     verify: profile ? { profile } : null,
     gate: node.gate === true,
     // 계획 카드에서 사용자가 고른 담당(U6 정책보다 먼저, 대체하지 않음). 리드가 낸 값은 카드가 지운다(D17).
-    pinned: node.pinned === true
+    pinned: node.pinned === true,
+    // U6-D: 리드 CLI가 `hermit spawn -Parent`로 더한 임시 노드. 쓰기 범위 제한·계약 없음(경고만).
+    ...(node.kind === 'cli' ? { kind: 'cli' } : {})
   };
 }
 
@@ -179,25 +181,53 @@ export function createDagRun({ plan, hash = '', cwd = '', baseSha = '', baseBran
     events: [],
     nodes: checked.nodes.map(node => ({
       ...node,
-      status: 'pending',
-      blockedReason: null,
-      gateApproved: false,
-      acceptScope: false,
-      attempt: 0,
-      taskId: null,
-      branch: '',
-      worktreePath: '',
-      startSha: '',
-      headSha: '',
-      changed: [],
-      diffstat: null,
-      conflictFiles: [],
-      scopeViolations: [],
-      assignment: null,
-      error: '',
-      summaryLine: ''
+      ...freshRunFields()
     }))
   };
+}
+
+function freshRunFields() {
+  return {
+    status: 'pending',
+    blockedReason: null,
+    gateApproved: false,
+    acceptScope: false,
+    attempt: 0,
+    taskId: null,
+    branch: '',
+    worktreePath: '',
+    startSha: '',
+    headSha: '',
+    changed: [],
+    diffstat: null,
+    conflictFiles: [],
+    scopeViolations: [],
+    assignment: null,
+    error: '',
+    summaryLine: ''
+  };
+}
+
+// U6-D: 리드 CLI의 임시 노드(kind 'cli')를 실행에 더한다. 의존 없이 바로 시작 후보가 되고,
+// 범위 제한이 없으니 다른 노드와 함께 돌지 않게 모든 노드와 배타로 둔다. 통합을 시작했거나 끝난 실행에는 더하지 않는다.
+export function addCliNode(run, { provider, title = '', instruction = '' } = {}) {
+  if (!run || run.kind !== 'dag') return { ok: false, error: 'not-dag' };
+  if (['aborted', 'completed', 'failed', 'integrating'].includes(run.status) || run.integration) return { ok: false, error: 'run-finished' };
+  if (run.nodes.length >= MAX_NODES) return { ok: false, error: 'too-many-nodes' };
+  const who = String(provider ?? '').trim().toLowerCase();
+  if (!DAG_PROVIDERS.includes(who)) return { ok: false, error: 'invalid-provider' };
+  const text = str(instruction, 4000);
+  if (!text) return { ok: false, error: 'empty-instruction' };
+  let n = 1;
+  while (run.nodes.some(node => node.id === 'cli-' + n)) n++;
+  const id = 'cli-' + n;
+  const node = { ...normalizeNode({ id, title: str(title, 60) || '리드 CLI ' + n, role: 'implement', provider: who, instruction: text, kind: 'cli', pinned: true }), ...freshRunFields() };
+  run.exclusive = [...(run.exclusive ?? []), ...run.nodes.map(other => [other.id, id])];
+  run.nodes.push(node);
+  run.order = [...(run.order ?? []), id];
+  run.levels = [...(run.levels ?? []), [id]];
+  run.status = deriveRunStatus(run);
+  return { ok: true, node, actions: ['schedule'] };
 }
 
 const nodeOf = (run, id) => run?.nodes?.find(node => node.id === id) ?? null;

@@ -11,6 +11,10 @@
 #   hermit agent wait <대상[,대상2]> [-Until done,idle] [-All]    sleep 폴링 없이 상태 전이 이벤트 즉시 대기
 #   hermit agent read <대상> [-Lines 60] [-Clean]                 최근 출력 읽기(-Clean: ANSI 제거)
 #   hermit agent rename <대상> <새이름>                           패인 별칭 지정(이름 기반 호출용)
+#   hermit spawn <claude|codex|agy> <지시> -Parent [-Run <실행 ID>] [-Title 이름] [-File f]
+#                                 리드 CLI 전용(HERMIT_CAP): 자기 DAG 실행에 임시 노드를 더한다(범위 제한 없음).
+#   hermit agent start <대상> <에이전트> -Run <실행 ID> -Node <노드 ID>   리드 CLI 전용: 자기 스레드 패인에서 다시 시작.
+# 리드 채팅에서 'CLI 스레드 제어'를 켜면 HERMIT_CAP이 주어지고, 이때 모든 요청은 그 리드의 스레드만 보고 다룬다.
 # 연결: 앱이 사용자 데이터 폴더에 적은 status\connection.json(파이프 이름·앱을 켤 때마다 바뀌는 토큰)을 읽어 이름 있는 파이프로 묻는다.
 # 앱 터미널 안에서는 HERMIT_ENV=1, HERMIT_PANE_ID, HERMIT_STATUS_FILE이 자동 주입된다. 네트워크는 쓰지 않는다.
 param(
@@ -35,7 +39,11 @@ param(
     [switch]$WaitReady,
     [switch]$External,
     [switch]$AllowSelf,
-    [string]$Direction = ''
+    [string]$Direction = '',
+    [switch]$Parent,
+    [Alias('Run')][string]$RunId = '',
+    [Alias('Node')][string]$NodeId = '',
+    [string]$Title = ''
 )
 
 function Get-HermitConnection {
@@ -49,6 +57,8 @@ function Invoke-HermitPipe([hashtable]$Request, [int]$ReadTimeoutMs = 3500) {
     $connection = Get-HermitConnection
     if (-not $connection) { return $null }
     $Request.token = $connection.token
+    # 능력 토큰(리드 CLI)이 있으면 그것으로 묻는다. 앱 토큰보다 먼저 쓰이고, 그 리드의 스레드만 보인다.
+    if ($env:HERMIT_CAP -and -not $External) { $Request.cap = $env:HERMIT_CAP }
     $client = $null
     try {
         $client = New-Object System.IO.Pipes.NamedPipeClientStream('.', $connection.pipe, [System.IO.Pipes.PipeDirection]::InOut)
@@ -75,6 +85,9 @@ function Write-HermitPipeError([string]$Err) {
         'agent-pane'       = '에이전트 터미널은 따로 허용해야 제어할 수 있습니다(설정 > 작업공간 > 에이전트 터미널도 허용, 또는 해당 터미널 메뉴의 "이 터미널 외부 제어 허용").'
         'pane-denied'      = '이 터미널은 외부 제어를 차단했습니다(Hermit의 터미널 메뉴에서 바꿉니다).'
         'unknown-key'      = '지원하지 않는 키 이름입니다(예: esc, enter, tab, shift+tab, up, down, ctrl+c, y, n).'
+        'cap-unknown'      = '리드 능력 토큰이 만료됐습니다(리드 채팅에서 CLI 스레드 제어를 다시 켜고 다음 턴에서 시도하세요).'
+        'cap-denied'       = '이 리드의 스레드가 아닙니다(리드 CLI는 자기 DAG 실행의 스레드만 다룹니다).'
+        'cap-required'     = '-Parent·-Run·-Node는 리드 CLI(HERMIT_CAP)에서만 씁니다.'
     }[$Err]
     Write-Host $(if ($why) { $why } else { $Err }) -ForegroundColor Yellow
 }
@@ -227,6 +240,24 @@ switch ($Command) {
         }
     }
     'spawn' {
+        if ($Parent) {
+            if (-not $env:HERMIT_CAP) { Write-HermitPipeError 'cap-required'; exit 2 }
+            $instruction = if ($File) {
+                if (-not (Test-Path -LiteralPath $File)) { Write-Host "파일을 찾지 못했습니다: $File" -ForegroundColor Yellow; exit 2 }
+                Get-Content -LiteralPath $File -Raw -Encoding UTF8
+            } else { ($Rest -join ' ') }
+            if (-not $Target -or -not $instruction) {
+                Write-Host '사용: hermit spawn <claude|codex|agy> <지시> -Parent [-Run <실행 ID>] [-Title 이름] [-File 경로]' -ForegroundColor Yellow
+                exit 2
+            }
+            $request = @{ op = 'spawn'; parent = $true; launcher = $Target; instruction = $instruction; title = $Title }
+            if ($RunId) { $request.run = $RunId }
+            $result = Invoke-HermitPipe $request
+            if (-not $result) { Write-HermitOffline; exit 1 }
+            if (-not $result.ok) { Write-HermitPipeError ([string]$result.error); exit 1 }
+            if ($Json) { $result | ConvertTo-Json -Depth 4 } else { Write-Host ("실행 {0}에 임시 노드를 요청했습니다. hermit status로 새 스레드를 확인하세요." -f $result.run) }
+            return
+        }
         $launcher = if ($Target) { $Target } else { 'shell' }
         $result = Invoke-HermitPipe @{ op = 'spawn'; launcher = $launcher; split = $Split; cwd = $Cwd; worktree = [bool]$Worktree }
         if (-not $result) { Write-HermitOffline; exit 1 }
@@ -257,7 +288,8 @@ switch ($Command) {
     'agent' {
         $sub = if ($Target) { $Target.ToLowerInvariant() } else { '' }
         $agentTarget = if ($Rest -and $Rest.Count -ge 1) { [string]$Rest[0] } else { '' }
-        $agentRest = if ($Rest -and $Rest.Count -ge 2) { @($Rest[1..($Rest.Count - 1)]) } else { @() }
+        # if 식은 원소 하나짜리 배열을 문자열로 풀어 버리므로(그러면 [0]이 첫 글자) @()로 감싼다.
+        $agentRest = @(if ($Rest -and $Rest.Count -ge 2) { $Rest[1..($Rest.Count - 1)] })
         switch ($sub) {
             'start' {
                 $agentKind = if ($agentRest.Count -ge 1) { [string]$agentRest[0] } else { '' }
@@ -267,7 +299,9 @@ switch ($Command) {
                 }
                 Assert-HermitSessionGuard $agentTarget
                 $extraArgs = if ($agentRest.Count -ge 2) { ($agentRest[1..($agentRest.Count - 1)] -join ' ') } else { '' }
-                $result = Invoke-HermitPipe @{ op = 'agent-start'; target = $agentTarget; agent = $agentKind; args = $extraArgs }
+                $request = @{ op = 'agent-start'; target = $agentTarget; agent = $agentKind; args = $extraArgs }
+                if ($RunId -or $NodeId) { $request.run = $RunId; $request.node = $NodeId }
+                $result = Invoke-HermitPipe $request
                 if (-not $result) { Write-HermitOffline; exit 1 }
                 if (-not $result.ok) { Write-HermitPipeError ([string]$result.error); exit 1 }
                 if ($WaitReady) {

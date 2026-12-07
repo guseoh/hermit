@@ -68,6 +68,13 @@ module.exports = async ({ evaluate, waitFor, assert, fs, path, profile }) => {
   // 저장: lead 칸, 승인한 계획, 시스템 턴(아직 모델에 넘기지 않음).
   await waitFor(() => evaluate(`api.conversationLoad(${JSON.stringify(chatId)}).then(c => !!c && c.lead?.runIds.includes(${JSON.stringify(runId)}) && c.turns.some(t => t.role === 'system' && t.forwarded === false))`), 'lead conversation saved', 15000);
 
+  // U6-D: 리드 CLI의 임시 노드(main이 능력 토큰을 확인한 뒤 보내는 external-action과 같은 길). 다른 대화는 거절.
+  assert.equal(await evaluate(`hermitDag.addCliNode(${JSON.stringify(runId)}, { conversationId: 'someone-else-0000', provider: 'claude', instruction: 'x' }).ok`), false);
+  assert.deepEqual(await evaluate(`hermitDag.addCliNode(${JSON.stringify(runId)}, { conversationId: ${JSON.stringify(chatId)}, provider: 'codex', title: '후속', instruction: '후속 작업' })`), { ok: true, nodeId: 'cli-1' });
+  assert.deepEqual(await evaluate(`(n => [n.kind, n.provider, n.scope.write.length])(${run}.nodes.find(n => n.id === 'cli-1'))`), ['cli', 'codex', 0]);
+  await evaluate(`hermitDagView.show(${JSON.stringify(runId)}); true`);
+  await waitFor(() => evaluate(`/범위 제한 없음/.test(document.querySelector('.dag-run[data-run-id="${runId}"] .dag-node[data-node-id="cli-1"] .dag-chip-warn')?.textContent ?? '')`), 'cli node chip');
+
   // 실행 중단(뒤 시나리오가 있으면 깨끗하게).
   await evaluate(`hermitDag.abortRun(${JSON.stringify(runId)})`);
 };

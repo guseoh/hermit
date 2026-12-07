@@ -122,6 +122,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const meta = el('div', 'dag-node-meta');
     const who = node.assignment?.provider ?? node.provider;
     meta.append(el('span', 'dag-chip', node.assignment ? dag().assignmentLabel(node.assignment) : who ? (PROVIDER[who] ?? who) + (node.pinned ? ' · 고정' : '') : '정책'));
+    if (node.kind === 'cli') meta.append(el('span', 'dag-chip dag-chip-warn', '리드 CLI · 범위 제한 없음'));
     if (node.dependsOn.length) meta.append(el('span', 'dag-node-deps', '← ' + node.dependsOn.join(', ')));
     if (node.attempt > 1) meta.append(el('span', 'dag-chip', `시도 ${node.attempt}`));
     const line = el('p', 'dag-node-line', node.summaryLine || dag().summaryLine(node));
