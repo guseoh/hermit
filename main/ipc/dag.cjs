@@ -18,4 +18,5 @@ module.exports = ({ handle, changes }) => {
   handle('dag-node-commit', spec => get().nodeCommit(spec));
   handle('dag-integrate', spec => get().integrate(spec));
   handle('dag-merge-base', spec => get().mergeIntoBase(spec));
+  handle('dag-fetch-pr-head', (cwd, number) => get().fetchPrHead({ cwd, number }));
 };

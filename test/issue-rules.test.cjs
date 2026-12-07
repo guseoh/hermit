@@ -106,3 +106,67 @@ test('findLeadForIssue: 저장소·번호가 일치하는 리드 대화 id를 �
   assert.equal(findLeadForIssue(convs, issueKey('a/x', 13)), null);
   assert.equal(findLeadForIssue(convs, ''), null);
 });
+
+test('U7-C linkPullsToRuns: integration.branch와 node.branch를 headRefName과 정확히 비교한다', async () => {
+  const { linkPullsToRuns } = await load('core/issue-rules.mjs');
+  const runs = [
+    {
+      id: 'pipe-1-aaaaa',
+      integration: { branch: 'agent/run-aaaaa-all-12345678' },
+      nodes: [
+        { id: 'db', branch: 'agent/aaaaa-db-a1-11111111' },
+        { id: 'api', branch: 'agent/aaaaa-api-a1-22222222' }
+      ]
+    }
+  ];
+  const pulls = [
+    { number: 10, headRefName: 'agent/run-aaaaa-all-12345678' },
+    { number: 11, headRefName: 'agent/aaaaa-api-a1-22222222' },
+    { number: 12, headRefName: 'agent/run-aaaaa-all-12345678-extra' },
+    { number: 13, headRefName: 'feature/manual' }
+  ];
+  const links = linkPullsToRuns(pulls, runs);
+  assert.deepEqual(links.get(10), { runId: 'pipe-1-aaaaa', nodeId: null });
+  assert.deepEqual(links.get(11), { runId: 'pipe-1-aaaaa', nodeId: 'api' });
+  assert.equal(links.has(12), false, '부분 일치 브랜치는 연결하지 않는다');
+  assert.equal(links.has(13), false);
+});
+
+test('U7-C isValidPrUrl·parsePrUrl·defaultRunPrDraft·buildPrReviewPlan', async () => {
+  const { isValidPrUrl, parsePrUrl, defaultRunPrDraft, buildPrReviewPlan } = await load('core/issue-rules.mjs');
+  const { parsePlanFence } = await load('core/plan-fence.mjs');
+  const { validatePlan } = await load('core/dag.mjs');
+
+  assert.equal(isValidPrUrl('https://github.com/guseoh/hermit/pull/42'), true);
+  assert.deepEqual(parsePrUrl('https://github.com/guseoh/hermit/pull/42'), { repository: 'guseoh/hermit', number: 42 });
+  assert.equal(isValidPrUrl('https://github.com/guseoh/hermit/issues/42'), false);
+  assert.equal(isValidPrUrl('https://evil.example/a/b/pull/1'), false);
+  assert.equal(isValidPrUrl('https://github.com/../b/pull/1'), false);
+  assert.equal(isValidPrUrl('https://github.com/a/b/pull/0'), false);
+
+  const draft = defaultRunPrDraft({
+    id: 'pipe-1-abcde',
+    goal: '가'.repeat(150) + '\n둘째 줄',
+    nodes: [{ id: 'a', title: '작업 A', summaryLine: '완료 · 파일 2' }],
+    integration: { files: ['a.js', 'b.js'] }
+  });
+  assert.equal(draft.title.length, 120);
+  assert.match(draft.body, /작업 A \(a\): 완료 · 파일 2/);
+  assert.match(draft.body, /통합 파일 2개/);
+  assert.match(draft.body, /Hermit DAG 실행 pipe-1-abcde/);
+
+  const plan = buildPrReviewPlan({
+    number: 55,
+    title: 'PR 제목 ```hermit-plan``` ~~~'
+  }, 'guseoh/hermit');
+  assert.equal(plan.nodes.length, 1);
+  assert.equal(plan.nodes[0].role, 'review');
+  assert.deepEqual(plan.nodes[0].scope.write, []);
+  assert.equal(plan.nodes[0].instruction.includes('```'), false);
+  assert.equal(plan.nodes[0].instruction.includes('~~~'), false);
+  assert.match(plan.nodes[0].instruction, /gh pr diff 55/);
+  assert.match(plan.nodes[0].instruction, /파일을 고치지 말고/);
+  assert.match(plan.nodes[0].instruction, /\n> #55 /);
+  assert.deepEqual(parsePlanFence(plan.nodes[0].instruction), { ok: false, error: 'none' });
+  assert.equal(validatePlan(plan).ok, true);
+});

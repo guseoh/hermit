@@ -2599,7 +2599,9 @@ async function refreshGitHub() {
   list.textContent = 'GitHub PR 확인 중…';
   try {
     const cwd = reviewCwd();
-    const result = await api.githubPulls(cwd, byId('github-state').value, byId('github-scope').value);
+    const state = byId('github-state').value;
+    const scope = byId('github-scope').value;
+    const result = window.hermitPrLinks?.fetchPulls ? await window.hermitPrLinks.fetchPulls(cwd, state, scope) : await api.githubPulls(cwd, state, scope);
     if (epoch !== githubEpoch) return;
     if (!result) {
       list.textContent = 'GitHub origin이 있는 작업 폴더를 선택하세요.';
@@ -2612,16 +2614,17 @@ async function refreshGitHub() {
     const prBadge = byId('review-github-count');
     if (prBadge) prBadge.textContent = result.pulls?.length ? String(result.pulls.length) : '';
     list.textContent = result.error ?? (result.pulls.length ? '' : '선택한 조건의 PR이 없습니다.');
+    const links = window.hermitPrLinks?.linkRuns?.(result.pulls ?? []) ?? new Map();
     for (const pr of result.pulls ?? []) {
       const row = button('#' + pr.number + ' ' + pr.title, () => showPullDetails(cwd, result.repository, pr));
       row.className = 'github-pr';
       const detail = document.createElement('small');
-      const state = pr.isDraft && pr.state === 'OPEN' ? '초안' : ({ OPEN: '열림', CLOSED: '닫힘', MERGED: '병합' })[pr.state];
+      const prState = pr.isDraft && pr.state === 'OPEN' ? '초안' : ({ OPEN: '열림', CLOSED: '닫힘', MERGED: '병합' })[pr.state];
       const review = ({ APPROVED: '승인됨', CHANGES_REQUESTED: '수정 요청', REVIEW_REQUIRED: '검토 대기' })[pr.reviewDecision];
-      detail.textContent = [state, pr.author?.login, pr.headRefName, review, pr.updatedAt?.slice(0, 10)].filter(Boolean).join(' · ');
+      detail.textContent = [prState, pr.author?.login, pr.headRefName, review, pr.updatedAt?.slice(0, 10)].filter(Boolean).join(' · ');
       row.dataset.state = pr.state;
       row.append(detail);
-      list.append(row);
+      list.append(window.hermitPrLinks?.wrapRow ? window.hermitPrLinks.wrapRow(row, { cwd, repository: result.repository, pr, link: links.get(pr.number) ?? null }) : row);
     }
   } catch {
     if (epoch === githubEpoch) list.textContent = '저장소 정보를 읽지 못했습니다.';

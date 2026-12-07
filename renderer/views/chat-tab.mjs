@@ -1390,9 +1390,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     next.catch(() => {}).finally(() => { if (offlineWrites.get(conversationId) === next) offlineWrites.delete(conversationId); });
   }
   document.addEventListener('hermit-dag-report', event => {
-    const { run, node, receipt } = event.detail ?? {};
+    const { run, node, receipt, pr } = event.detail ?? {};
     if (!run?.parentConversationId) return;
-    const turn = makeSystemTurn({ run, node, receipt, summaryLine: node ? (node.summaryLine || window.hermitDag?.summaryLine?.(node) || node.status) : '' });
+    const turn = makeSystemTurn({ run, node, receipt, pr, summaryLine: node ? (node.summaryLine || window.hermitDag?.summaryLine?.(node) || node.status) : '' });
     const open = activeChats.get(run.parentConversationId);
     if (open?.isLead?.()) open.addSystemTurn(turn, run);
     else if (!open) appendOffline(run.parentConversationId, turn);

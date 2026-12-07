@@ -108,3 +108,35 @@ test('U6 assignNode: 정책·사용량·실패 이력으로 담당을 정하고,
   assert.deepEqual(buildReceipt(run, run.nodes[0]).assignment, { reason: 'fallback:quota', from: 'claude', fromRemaining: 5, pinned: false, permission: 'acceptEdits', label: 'Codex (Claude 한도 5%로 대체)' });
   assert.equal(nodeSummaryLine({ status: 'blocked', blockedReason: 'provider-unavailable', error: 'Claude 한도 소진' }), 'Claude 한도 소진');
 });
+
+test('U7-C resolveStartOptions·integrate:false·prUrl 형식 검사', async () => {
+  const { resolveStartOptions, normalizeSavedDagRun } = await load('agents/dag-runner.mjs');
+  const { createDagRun, deriveRunStatus } = await load('core/dag.mjs');
+
+  assert.deepEqual(resolveStartOptions(), { useExplicitBase: false, baseSha: '', baseBranch: '', integrate: true });
+  assert.deepEqual(
+    resolveStartOptions({ baseSha: sha('f'), baseBranch: 'feat/pr', integrate: false }),
+    { useExplicitBase: true, baseSha: sha('f'), baseBranch: 'feat/pr', integrate: false }
+  );
+  assert.throws(() => resolveStartOptions({ baseSha: 'not-a-sha' }), /기준 커밋/);
+
+  const reviewRun = createDagRun({
+    plan: { goal: 'PR #1 리뷰', nodes: [{ id: 'review', title: 'PR 리뷰', role: 'review', instruction: '보기', scope: { write: [] } }] },
+    cwd: 'C:\\repo',
+    baseSha: sha('f'),
+    baseBranch: 'feat/pr',
+    integrate: false
+  });
+  assert.equal(reviewRun.integrate, false);
+  reviewRun.nodes[0].status = 'done';
+  assert.equal(deriveRunStatus(reviewRun), 'completed', 'integrate:false면 통합하지 않고 바로 completed가 된다');
+
+  reviewRun.integration = { status: 'ready', branch: 'agent/run-1-all-12345678', headSha: sha('e'), prUrl: 'https://github.com/guseoh/hermit/pull/9' };
+  const okSaved = normalizeSavedDagRun(JSON.parse(JSON.stringify(reviewRun)));
+  assert.equal(okSaved.integrate, false);
+  assert.equal(okSaved.integration.prUrl, 'https://github.com/guseoh/hermit/pull/9');
+
+  reviewRun.integration.prUrl = 'https://evil.example/guseoh/hermit/pull/9';
+  const badSaved = normalizeSavedDagRun(JSON.parse(JSON.stringify(reviewRun)));
+  assert.equal(badSaved.integration.prUrl, '', 'GitHub PR URL 형식이 아니면 버린다');
+});

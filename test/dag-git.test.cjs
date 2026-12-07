@@ -142,4 +142,26 @@ test('입력 검사: 경로·ID·브랜치·SHA', async t => {
   await assert.rejects(dag.nodeCommit({ path: 'relative', message: 'm' }), /경로/);
   await assert.rejects(dag.integrate({ cwd: root, runId, baseSha, branches: [] }), /합칠 노드 결과가 없습니다/);
   await assert.rejects(dag.mergeIntoBase({ cwd: root, baseBranch: 'main', baseSha, branch: 'feature/x' }), /브랜치/);
+  await assert.rejects(dag.fetchPrHead({ cwd: root, number: 0 }), /PR 번호/);
+  await assert.rejects(dag.fetchPrHead({ cwd: root, number: '1' }), /PR 번호/);
+});
+
+test('U7-C fetchPrHead: 원격 refs/pull/1/head를 가져와 FETCH_HEAD 커밋 SHA를 돌려준다', async t => {
+  const { root, git, dag, write, commit } = await setup(t);
+  const remoteDir = path.join(path.dirname(root), 'remote.git');
+  git(path.dirname(root), 'init', '--bare', '-q', remoteDir);
+  git(root, 'remote', 'add', 'origin', remoteDir);
+  git(root, 'push', '-q', 'origin', 'main');
+
+  // PR 브랜치 커밋을 만들어 원격 refs/pull/1/head로 올린 뒤 로컬 브랜치는 지워 fetch만 검증한다.
+  git(root, 'checkout', '-q', '-b', 'pr-feature');
+  await write(root, 'pr.txt', 'hello pr\n');
+  commit(root, 'pr commit');
+  const prSha = git(root, 'rev-parse', 'HEAD');
+  git(root, 'push', '-q', 'origin', 'HEAD:refs/pull/1/head');
+  git(root, 'checkout', '-q', 'main');
+  git(root, 'branch', '-q', '-D', 'pr-feature');
+
+  const fetched = await dag.fetchPrHead({ cwd: root, number: 1 });
+  assert.equal(fetched.sha, prSha);
 });

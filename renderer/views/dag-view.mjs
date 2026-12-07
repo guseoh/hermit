@@ -4,6 +4,7 @@
 // - 왼쪽 목록 묶음 머리(workspace.js groupPipelineRows)가 쓰는 리드 줄 정보.
 // 상태와 동작은 renderer/agents/dag-runner.mjs(window.hermitDag)가 맡는다.
 /* global showContextMenu, toast, report, activateWorkAreaTab, workAreaFor */
+import { defaultRunPrDraft, parsePrUrl } from '../core/issue-rules.mjs';
 const GLYPH = { pending: '·', ready: '·', running: '◐', verifying: '◐', blocked: '?', failed: '✗', done: '✓', skipped: '–' };
 const STATUS_TEXT = { pending: '대기', ready: '대기', running: '작업 중', verifying: '검사 중', blocked: '막힘', failed: '실패', done: '완료', skipped: '건너뜀' };
 const RUN_TEXT = { running: '진행 중', blocked: '막힘', integrating: '통합', completed: '끝남', failed: '실패', aborted: '중단됨', interrupted: '끊김' };
@@ -162,12 +163,23 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       box.append(el('span', '', run.integration.status === 'conflict'
         ? `통합 중 '${run.integration.conflictNode}' 결과에서 충돌 · ${run.integration.path}`
         : `통합 브랜치 ${run.integration.branch} · 파일 ${run.integration.files.length}`));
+      const prInfo = parsePrUrl(run.integration.prUrl);
+      if (prInfo) {
+        const prLink = btn(`PR #${prInfo.number} ↗`, () => window.workbench.githubOpen(prInfo.repository, prInfo.number, 'pull').catch(report), 'ghost dag-pr-link');
+        box.append(prLink);
+      }
       parts.push(box);
     }
     const actions = el('div', 'orch-actions');
     if (run.parentConversationId) actions.append(btn('리드로', () => openLead(run), 'ghost'));
     if (run.integration?.status === 'ready') {
-      actions.append(btn('기준 브랜치에 병합', event => mergeBase(run, event.currentTarget), 'primary'), btn('브랜치만 남기기', () => api.keepBranch(run.id), 'ghost'));
+      const mergeBtn = btn('기준 브랜치에 병합', event => mergeBase(run, event.currentTarget), 'primary');
+      mergeBtn.dataset.action = 'merge-base';
+      const prBtn = btn('PR 만들기', () => openCreatePrDialog(run), 'secondary');
+      prBtn.dataset.action = 'create-pr';
+      const keepBtn = btn('브랜치만 남기기', () => api.keepBranch(run.id), 'ghost');
+      keepBtn.dataset.action = 'keep-branch';
+      actions.append(mergeBtn, prBtn, keepBtn);
     }
     if (!['completed', 'failed', 'aborted'].includes(run.status)) actions.append(btn('중단', () => api.abortRun(run.id), 'ghost'));
     else actions.append(btn('목록에서 지우기', () => api.removeRun(run.id), 'ghost'));
@@ -198,6 +210,90 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       return;
     }
     toast(reason ?? '병합하지 못했습니다.', { kind: 'warn', timeout: 7000 });
+  }
+
+  // U7-C: 통합 브랜치 [PR 만들기] 확인·편집 대화상자(자동으로 만들지 않고 사용자가 제목·본문을 고친 뒤 제출한다).
+  function openCreatePrDialog(run) {
+    const api = dag();
+    const content = window.toolDialog?.('통합 브랜치 PR 만들기');
+    if (!content || !api) return;
+    const dialog = document.getElementById('workbench-tools-dialog');
+    const draft = defaultRunPrDraft(run, api.summaryLine);
+
+    const form = el('form', 'issue-lead-form dag-pr-form');
+    const target = el('p', 'issue-lead-summary', `${run.integration.branch} → ${run.baseBranch || '(기준 브랜치 없음)'} · 먼저 원격에 push한 뒤 PR을 만듭니다.`);
+
+    const titleLabel = el('label');
+    titleLabel.append(el('span', '', '제목'));
+    const titleInput = document.createElement('input');
+    titleInput.id = 'dag-pr-title';
+    titleInput.type = 'text';
+    titleInput.required = true;
+    titleInput.maxLength = 256;
+    titleInput.value = draft.title;
+    titleLabel.append(titleInput);
+
+    const bodyLabel = el('label');
+    bodyLabel.append(el('span', '', '본문'));
+    const bodyInput = document.createElement('textarea');
+    bodyInput.id = 'dag-pr-body';
+    bodyInput.rows = 8;
+    bodyInput.maxLength = 60000;
+    bodyInput.value = draft.body;
+    bodyLabel.append(bodyInput);
+
+    const baseLabel = el('label');
+    baseLabel.append(el('span', '', '기준 브랜치'));
+    const baseInput = document.createElement('input');
+    baseInput.id = 'dag-pr-base';
+    baseInput.type = 'text';
+    baseInput.required = true;
+    baseInput.maxLength = 200;
+    baseInput.value = run.baseBranch || 'main';
+    baseLabel.append(baseInput);
+
+    const draftLabel = el('label', 'issue-lead-check');
+    const draftCheck = document.createElement('input');
+    draftCheck.id = 'dag-pr-draft';
+    draftCheck.type = 'checkbox';
+    draftCheck.checked = false;
+    draftLabel.append(draftCheck, el('span', '', '초안(draft)으로 만들기'));
+
+    const errorEl = el('p', 'tool-error');
+    errorEl.id = 'dag-pr-error';
+    errorEl.setAttribute('role', 'alert');
+    errorEl.hidden = true;
+
+    const actions = el('div', 'tool-actions');
+    const cancelBtn = el('button', 'ghost', '취소');
+    cancelBtn.type = 'button';
+    cancelBtn.onclick = () => dialog?.close();
+    const submitBtn = el('button', 'primary', 'PR 만들기');
+    submitBtn.id = 'dag-pr-submit';
+    submitBtn.type = 'submit';
+    actions.append(cancelBtn, submitBtn);
+
+    form.append(target, titleLabel, bodyLabel, baseLabel, draftLabel, errorEl, actions);
+    form.onsubmit = async event => {
+      event.preventDefault();
+      submitBtn.disabled = true;
+      errorEl.hidden = true;
+      const result = await api.createRunPullRequest(run.id, {
+        title: titleInput.value,
+        body: bodyInput.value,
+        base: baseInput.value.trim(),
+        draft: draftCheck.checked
+      });
+      if (result.ok) {
+        dialog?.close();
+        if (document.getElementById('results-panel')?.dataset.review === 'github') window.refreshGitHub?.();
+        return;
+      }
+      errorEl.textContent = result.error || 'PR을 만들지 못했습니다.';
+      errorEl.hidden = false;
+      submitBtn.disabled = false;
+    };
+    content.append(form);
   }
 
   // 오케스트레이션 탭이 부른다. DAG 실행이 없으면 null.

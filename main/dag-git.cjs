@@ -158,7 +158,21 @@ function createDagGit({ git, createTaskWorktree }) {
     return { ok: true, mode: 'merge', headSha: await head(cwd) };
   }
 
-  return { runStart, nodePrepare, nodeResume, nodeCheck, nodeCommit, integrate, mergeIntoBase };
+  // U7-C: PR head 커밋을 원격에서 가져온다(git fetch origin pull/<n>/head → FETCH_HEAD).
+  async function fetchPrHead({ cwd, number } = {}) {
+    if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) throw new Error('작업 폴더가 올바르지 않습니다.');
+    if (!Number.isSafeInteger(number) || number < 1) throw new Error('잘못된 PR 번호입니다.');
+    try {
+      await git(cwd, ['fetch', 'origin', `pull/${number}/head`], mergeTimeout);
+    } catch (error) {
+      throw new Error(`PR #${number} 커밋을 가져오지 못했습니다: ${gitMessage(error)}`);
+    }
+    const sha = (await git(cwd, ['rev-parse', 'FETCH_HEAD'])).trim();
+    checkSha(sha, 'PR 커밋');
+    return { sha };
+  }
+
+  return { runStart, nodePrepare, nodeResume, nodeCheck, nodeCommit, integrate, mergeIntoBase, fetchPrHead };
 }
 
 module.exports = { createDagGit, branchPattern };

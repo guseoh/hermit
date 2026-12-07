@@ -154,7 +154,7 @@ export function validatePlan(plan, ctx = {}) {
 }
 
 // 승인한 계획으로 실행을 만든다. 검증에 실패한 계획이면 던진다.
-export function createDagRun({ plan, hash = '', cwd = '', baseSha = '', baseBranch = '', parentConversationId = null, maxParallel, autoAdvance = true, ctx = {}, now = Date.now(), rand = Math.random } = {}) {
+export function createDagRun({ plan, hash = '', cwd = '', baseSha = '', baseBranch = '', parentConversationId = null, maxParallel, autoAdvance = true, integrate = true, ctx = {}, now = Date.now(), rand = Math.random } = {}) {
   const checked = validatePlan(plan, ctx);
   if (!checked.ok) throw new Error('계획이 올바르지 않습니다: ' + checked.errors.map(e => e.text).join(' '));
   const wanted = Number.isInteger(maxParallel) ? maxParallel : (Number.isInteger(plan?.maxParallel) ? plan.maxParallel : DEFAULT_PARALLEL);
@@ -171,6 +171,7 @@ export function createDagRun({ plan, hash = '', cwd = '', baseSha = '', baseBran
     planHash: String(hash ?? ''),
     maxParallel: Math.max(1, Math.min(MAX_PARALLEL, wanted)),
     autoAdvance: autoAdvance !== false,
+    integrate: integrate !== false,
     order: checked.order,
     levels: checked.levels,
     exclusive: checked.exclusive,
@@ -237,7 +238,7 @@ export function deriveRunStatus(run) {
   if (['aborted', 'completed', 'failed'].includes(run.status)) return run.status;
   const nodes = run.nodes ?? [];
   if (nodes.some(node => ACTIVE.has(node.status))) return 'running';
-  if (nodes.length && nodes.every(node => SETTLED.has(node.status))) return 'integrating';
+  if (nodes.length && nodes.every(node => SETTLED.has(node.status))) return run.integrate === false ? 'completed' : 'integrating';
   if (nodes.some(node => node.status === 'ready')) return 'running';
   if (nodes.some(node => node.status === 'blocked' || node.status === 'failed')) return 'blocked';
   return 'running';

@@ -134,3 +134,103 @@ export function findLeadForIssue(conversations, key) {
   }
   return null;
 }
+
+// U7-C: PR URL 형식 검사 및 파싱(https://github.com/<owner>/<name>/pull/<n>).
+const PR_URL_RE = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d*)$/i;
+
+export function parsePrUrl(url) {
+  if (typeof url !== 'string') return null;
+  const match = PR_URL_RE.exec(url.trim());
+  if (!match) return null;
+  const repository = match[1];
+  if (repository.split('/').some(part => part === '.' || part === '..')) return null;
+  const number = Number(match[2]);
+  if (!Number.isSafeInteger(number) || number < 1) return null;
+  return { repository, number };
+}
+
+export function isValidPrUrl(url) {
+  return parsePrUrl(url) !== null;
+}
+
+// U7-C: PR 목록의 headRefName과 DAG 실행의 integration.branch / node.branch를 정확히 비교해 연결한다.
+// 반환: Map<number, { runId: string, nodeId: string | null }>
+export function linkPullsToRuns(pulls, runs) {
+  const result = new Map();
+  if (!Array.isArray(pulls) || !Array.isArray(runs) || !pulls.length || !runs.length) return result;
+  const byBranch = new Map();
+  for (const run of runs) {
+    if (!run || typeof run !== 'object' || !run.id) continue;
+    const integBranch = typeof run.integration?.branch === 'string' ? run.integration.branch : '';
+    if (integBranch && !byBranch.has(integBranch)) {
+      byBranch.set(integBranch, { runId: run.id, nodeId: null });
+    }
+    for (const node of Array.isArray(run.nodes) ? run.nodes : []) {
+      const nodeBranch = typeof node?.branch === 'string' ? node.branch : '';
+      if (nodeBranch && !byBranch.has(nodeBranch)) {
+        byBranch.set(nodeBranch, { runId: run.id, nodeId: node.id ?? null });
+      }
+    }
+  }
+  for (const pr of pulls) {
+    if (!pr || typeof pr !== 'object') continue;
+    const number = Number(pr.number);
+    const head = typeof pr.headRefName === 'string' ? pr.headRefName : '';
+    if (!Number.isSafeInteger(number) || number < 1 || !head) continue;
+    const match = byBranch.get(head);
+    if (match) result.set(number, match);
+  }
+  return result;
+}
+
+// U7-C: 통합 브랜치 PR 기본 제목·본문 초안.
+export function defaultRunPrDraft(run, summaryFn) {
+  const firstGoal = String(run?.goal ?? '').split(/\r?\n/, 1)[0].trim();
+  const title = (firstGoal || 'DAG 실행 결과').slice(0, 120);
+  const nodes = Array.isArray(run?.nodes) ? run.nodes : [];
+  const lines = nodes.map(node => {
+    const summary = node.summaryLine || (typeof summaryFn === 'function' ? summaryFn(node) : node.status) || '';
+    return `- ${node.title || node.id} (${node.id}): ${summary}`;
+  });
+  const fileCount = Array.isArray(run?.integration?.files) ? run.integration.files.length : 0;
+  const parts = [];
+  if (lines.length) parts.push('## 노드 요약\n' + lines.join('\n'));
+  parts.push(`통합 파일 ${fileCount}개`);
+  if (run?.id) parts.push(`Hermit DAG 실행 ${run.id}`);
+  return { title, body: parts.join('\n\n') };
+}
+
+// U7-C: PR [리뷰 스레드]용 단일 노드 DAG 계획(role: 'review', scope.write: []).
+// PR 제목은 외부 데이터이므로 인용 블록으로만 넣는다.
+export function buildPrReviewPlan(pr, repository) {
+  const number = Number(pr?.number);
+  const cleanTitle = sanitizeInline(pr?.title || '').slice(0, 120);
+  const repo = typeof repository === 'string' && REPO_RE.test(repository) ? repository : '';
+  const url = repo && Number.isSafeInteger(number) && number >= 1
+    ? `https://github.com/${repo}/pull/${number}`
+    : sanitizeInline(pr?.url || '');
+  const instruction = [
+    EXTERNAL_DATA_WARNING,
+    `PR #${number}${url ? ` (${url})` : ''}`,
+    `> #${number} ${cleanTitle}`.trimEnd(),
+    '',
+    `이 PR의 변경을 \`gh pr diff ${number}\`로 확인해 리뷰해 주세요.`,
+    '파일을 고치지 말고, 아래 계약 블록 형식으로 요약·문제·권장을 남겨 주세요.',
+    '- 요약: 변경 목적과 핵심 내용',
+    '- 문제: 버그, 회귀 위험, 보안·예외 처리 누락',
+    '- 권장: 구체적인 개선 제안과 테스트 보강점'
+  ].join('\n');
+  return {
+    version: 1,
+    goal: `PR #${number} 리뷰: ${cleanTitle || 'Pull Request'}`,
+    maxParallel: 1,
+    nodes: [{
+      id: 'review',
+      title: 'PR 리뷰',
+      role: 'review',
+      instruction,
+      scope: { write: [] },
+      dependsOn: []
+    }]
+  };
+}

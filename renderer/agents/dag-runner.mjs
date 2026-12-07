@@ -10,6 +10,7 @@ import { outOfScope } from '../core/scope-glob.mjs';
 import { buildContract, formatContract, contractRequest } from './handoff-contract.mjs';
 import { resolveAssignment, assignmentLabel, blockedLabel, loadPolicy } from '../core/agent-policy.mjs';
 import { providerRemainingPercent } from './quota-watch.mjs';
+import { isValidPrUrl, defaultRunPrDraft } from '../core/issue-rules.mjs';
 
 const FINISHED_RUN = ['completed', 'failed', 'aborted'];
 const RUN_STATUSES = ['running', 'blocked', 'integrating', 'completed', 'failed', 'aborted', 'interrupted'];
@@ -141,6 +142,7 @@ export function normalizeSavedDagRun(raw) {
     planHash: text(raw.planHash, 32),
     maxParallel: Math.max(1, Math.min(MAX_PARALLEL, Number.isInteger(raw.maxParallel) ? raw.maxParallel : 2)),
     autoAdvance: raw.autoAdvance !== false,
+    integrate: raw.integrate !== false,
     order,
     levels: Array.isArray(raw.levels) ? raw.levels.map(level => (Array.isArray(level) ? level.filter(id => ids.has(id)) : [])) : [order],
     exclusive: Array.isArray(raw.exclusive) ? raw.exclusive.filter(pair => Array.isArray(pair) && pair.length === 2 && pair.every(id => ids.has(id))) : [],
@@ -152,7 +154,7 @@ export function normalizeSavedDagRun(raw) {
       headSha: shaPattern.test(raw.integration.headSha ?? '') ? raw.integration.headSha : '',
       files: Array.isArray(raw.integration.files) ? raw.integration.files.slice(0, 200).map(String) : [],
       conflictNode: typeof raw.integration.conflictNode === 'string' ? raw.integration.conflictNode : null,
-      prUrl: text(raw.integration.prUrl, 300)
+      prUrl: isValidPrUrl(raw.integration.prUrl) ? text(raw.integration.prUrl, 300) : ''
     } : null,
     createdAt: Number(raw.createdAt) || Date.now(),
     updatedAt: Number(raw.updatedAt) || Date.now(),
@@ -195,6 +197,27 @@ export function noteFailedProvider(node) {
   const id = node.assignment?.provider;
   if (!id) return;
   node.failedProviders = [...new Set([...(node.failedProviders ?? []), id])].slice(-3);
+}
+
+// U7-C: startDagRun 시작점·통합 옵션 분기(순수 함수, 단위 시험 대상).
+export function resolveStartOptions({ baseSha = null, baseBranch = '', integrate = true } = {}) {
+  if (baseSha !== null && baseSha !== undefined && baseSha !== '') {
+    if (typeof baseSha !== 'string' || !shaPattern.test(baseSha)) {
+      throw new Error('기준 커밋이 올바르지 않습니다.');
+    }
+    return {
+      useExplicitBase: true,
+      baseSha,
+      baseBranch: String(baseBranch ?? ''),
+      integrate: integrate !== false
+    };
+  }
+  return {
+    useExplicitBase: false,
+    baseSha: '',
+    baseBranch: String(baseBranch ?? ''),
+    integrate: integrate !== false
+  };
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
@@ -259,7 +282,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       node.startedAt = Date.now();
       dispatch(record, { type: 'start', nodeId: id });
     }
-    if (run.status === 'integrating' && !run.integration && !record.integrating) integrateRun(record).catch(window.report);
+    if (run.status === 'integrating' && run.integrate === false) run.status = 'completed';
+    else if (run.status === 'integrating' && !run.integration && !record.integrating) integrateRun(record).catch(window.report);
     notify(record);
   }
 
@@ -332,7 +356,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const facts = await api.dagNodeCheck({ path: node.worktreePath, startSha: node.startSha });
     if (node.attempt !== attempt) return;
     // U6-D: 리드 CLI의 임시 노드는 범위 제한이 없다(카드에 경고로만 보인다).
-    const violations = node.kind === 'cli' ? [] : outOfScope(facts.changed, node.scope.write);
+    // U7-C: 리뷰 노드(role: 'review')가 빈 쓰기 범위로 파일을 고치면 모두 범위 밖으로 잡아 blocked: scope로 드러낸다.
+    const violations = node.kind === 'cli'
+      ? []
+      : (node.role === 'review' && !node.scope.write.length ? (facts.changed ?? []) : outOfScope(facts.changed, node.scope.write));
     dispatch(record, { type: 'checked', nodeId: node.id, attempt, ...facts, violations });
   }
 
@@ -401,13 +428,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return record;
   }
 
-  async function startDagRun({ plan, hash = '', cwd, parentConversationId = null, area, maxParallel, autoAdvance = true, ctx = {} } = {}) {
+  async function startDagRun({ plan, hash = '', cwd, parentConversationId = null, area, maxParallel, autoAdvance = true, baseSha = null, baseBranch = '', integrate = true, ctx = {} } = {}) {
     if (hash) {
       const same = [...records.values()].find(r => r.run.planHash === hash && !FINISHED_RUN.includes(r.run.status));
       if (same) { window.toast?.('이 계획으로 진행 중인 실행이 있습니다.', { kind: 'info', timeout: 5000 }); return same.run; }
     }
-    const start = await api.dagRunStart(cwd);
-    const run = createDagRun({ plan, hash, cwd, baseSha: start.baseSha, baseBranch: start.baseBranch, parentConversationId, maxParallel, autoAdvance, ctx });
+    const opts = resolveStartOptions({ baseSha, baseBranch, integrate });
+    const start = opts.useExplicitBase
+      ? { baseSha: opts.baseSha, baseBranch: opts.baseBranch, dirty: false, dirtyCount: 0 }
+      : await api.dagRunStart(cwd);
+    const run = createDagRun({ plan, hash, cwd, baseSha: start.baseSha, baseBranch: start.baseBranch, parentConversationId, maxParallel, autoAdvance, integrate: opts.integrate, ctx });
     if (start.dirty) window.toast?.(`커밋하지 않은 변경 ${start.dirtyCount}개는 노드에 들어가지 않습니다(기준 ${start.baseSha.slice(0, 7)}).`, { kind: 'warn', timeout: 8000 });
     const record = newRecord(run, area);
     notify(record);
@@ -516,6 +546,48 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return true;
   }
 
+  // U7-C: 통합 브랜치 [PR 만들기](D14 세 번째 선택지).
+  // 1) 통합 worktree에서 git push → 2) githubPrCreate → 3) integration.prUrl 기록(status는 ready 유지, run은 completed) → 4) 리드 시스템 턴.
+  async function createRunPullRequest(runId, { title, body, base, draft = false } = {}) {
+    const record = recordOf(runId);
+    const { run } = record ?? {};
+    if (!run?.integration || run.integration.status !== 'ready' || !run.integration.path) {
+      return { ok: false, error: '통합 브랜치가 아직 준비되지 않았습니다.' };
+    }
+    try {
+      await api.gitPush(run.integration.path);
+    } catch (error) {
+      const message = window.ipcMessage?.(error) ?? String(error?.message ?? error);
+      window.toast?.('통합 브랜치를 푸시하지 못했습니다: ' + message, { kind: 'error', timeout: 8000 });
+      return { ok: false, step: 'push', error: message };
+    }
+    const fallback = defaultRunPrDraft(run, nodeSummaryLine);
+    const req = {
+      title: String(title ?? fallback.title).trim().slice(0, 256),
+      body: String(body ?? fallback.body).slice(0, 60000),
+      base: String(base ?? run.baseBranch ?? '').trim(),
+      draft: Boolean(draft)
+    };
+    let created;
+    try {
+      created = await api.githubPrCreate(run.integration.path, req);
+    } catch (error) {
+      const message = window.ipcMessage?.(error) ?? String(error?.message ?? error);
+      window.toast?.('PR을 만들지 못했습니다: ' + message, { kind: 'error', timeout: 8000 });
+      return { ok: false, step: 'create', error: message };
+    }
+    const url = isValidPrUrl(created?.url) ? created.url : '';
+    const number = Number.isSafeInteger(created?.number) ? created.number : null;
+    run.integration.prUrl = url;
+    run.status = 'completed';
+    notify(record);
+    document.dispatchEvent(new CustomEvent('hermit-dag-report', {
+      detail: { run, node: null, receipt: null, integration: run.integration, pr: { number, url } }
+    }));
+    window.toast?.(number ? `PR #${number}을 만들었습니다.` : 'PR을 만들었습니다.', { kind: 'info', timeout: 6000 });
+    return { ok: true, url, number, repository: created?.repository ?? null };
+  }
+
   function removeRun(runId) {
     const record = recordOf(runId);
     if (!record || !FINISHED_RUN.includes(record.run.status)) return false;
@@ -593,6 +665,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     abortRun,
     addCliNode: addCliNodeTo,
     mergeIntoBase,
+    createRunPullRequest,
     keepBranch,
     removeRun,
     receipts: runId => api.pipelineReceipts?.(runId) ?? Promise.resolve([]),

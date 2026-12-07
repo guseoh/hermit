@@ -22,7 +22,8 @@ export function normalizeLead(raw) {
 }
 
 // 시스템 턴 한 줄: "스레드 2/5 'API 스키마' 완료 · +120 −8 · 파일 6 · 검증 통과"
-export function reportLine(run, node, summaryLine) {
+export function reportLine(run, node, summaryLine, pr = null) {
+  if (!node && pr?.url) return `PR #${pr.number ?? ''} 만들었습니다 · ${pr.url}`;
   if (!node) return `실행 '${clip(run.goal.split(/\r?\n/, 1)[0], 40)}' ${run.integration?.status === 'conflict' ? '통합 중 충돌' : '통합 준비됨'}${run.integration?.branch ? ' · ' + run.integration.branch : ''}`;
   const index = (run.order ?? run.nodes.map(item => item.id)).indexOf(node.id) + 1;
   return `스레드 ${index}/${run.nodes.length} '${clip(node.title, 40)}' ${summaryLine}`;
@@ -37,12 +38,12 @@ export function reportBody(receipt) {
   return clip(text, REPORT_FIELD_LIMIT);
 }
 
-export function makeSystemTurn({ run, node = null, receipt = null, summaryLine = '', at = Date.now() }) {
+export function makeSystemTurn({ run, node = null, receipt = null, summaryLine = '', pr = null, at = Date.now() }) {
   return {
-    id: 's-' + at.toString(36) + '-' + (node?.id ?? 'run'),
+    id: 's-' + at.toString(36) + '-' + (node?.id ?? (pr?.url ? 'pr' : 'run')),
     role: 'system',
     userText: '',
-    assistantText: reportLine(run, node, summaryLine),
+    assistantText: reportLine(run, node, summaryLine, pr),
     report: node ? reportBody(receipt) : '',
     receiptRef: { runId: run.id, nodeId: node?.id ?? null, attempt: node?.attempt ?? 0 },
     forwarded: false,
