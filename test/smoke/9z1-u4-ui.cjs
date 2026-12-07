@@ -25,7 +25,7 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fs, path, fixt
       tools: [
         { id: 's1', name: 'Read', input: '{"file_path":"src/calc.js"}', output: '', done: true, isError: false, startedAt: 1000, endedAt: 1120 },
         { id: 's2', name: 'Bash', input: '{"command":"npm test"}', output: Array.from({ length: 12 }, (_, i) => 'FAIL line ' + (i + 1)).join('\\n'), done: true, isError: true, startedAt: 1200, endedAt: 2400 },
-        { id: 's3', name: 'Edit', input: JSON.stringify({ file_path: 'src/calc.js', old_string: 'a', new_string: 'a\nb' }), output: '', done: true, isError: false, startedAt: 2500, endedAt: 2600 }
+        { id: 's3', name: 'Edit', input: JSON.stringify({ file_path: 'src/calc.js', old_string: 'a', new_string: 'a\\nb' }), output: '', done: true, isError: false, startedAt: 2500, endedAt: 2600 }
       ],
       usage: { input: 18200, output: 1100 },
       status: 'done', startedAt: Date.now() - 12000, durationMs: 12000
