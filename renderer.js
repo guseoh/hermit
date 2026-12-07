@@ -1152,10 +1152,12 @@ function refreshTabTitle(tab, cwd, launcher) {
   else renderSidebar();
 }
 
-// 상태 배지는 평소(연결됨)에는 숨기고, 연결 중·작업 중·입력 대기·종료처럼 알아야 할 때만 보인다.
+// 상태 배지는 평소(연결됨)에는 숨기고, 연결 중·입력 대기·종료처럼 알아야 할 때만 보인다.
+// U4-C: 'Claude 실행 중' 같은 중복 실행 알약은 탭 상태 아이콘이 대신하므로 화면에서 숨긴다.
 function setPaneBadge(pane, text, kind = 'info') {
   pane.badge.textContent = text ?? '';
-  pane.badge.hidden = !text;
+  const redundantRunning = kind === 'info' && typeof text === 'string' && /실행 중$/.test(text.trim());
+  pane.badge.hidden = !text || redundantRunning;
   pane.badge.dataset.kind = kind;
 }
 

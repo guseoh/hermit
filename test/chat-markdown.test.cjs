@@ -42,3 +42,23 @@ test('computeBlockPatch: 스트리밍 중 앞선 확정 블록은 재사용하�
   assert.equal(isNearBottom({ scrollHeight: 1000, scrollTop: 560, clientHeight: 400 }, 40), true);
   assert.equal(isNearBottom({ scrollHeight: 1000, scrollTop: 559, clientHeight: 400 }, 40), false);
 });
+
+test('U4-C chat-workblock: 도구 단계 분류·요약·오류 끝 8줄·전달 상태', async () => {
+  const wb = await import(pathToFileURL(path.join(__dirname, '..', 'renderer/core/chat-workblock.mjs')).href);
+  assert.equal(wb.classifyToolStep({ name: 'Read', input: '{"file_path":"src/app.js"}' }).verb, '읽기');
+  assert.equal(wb.classifyToolStep({ name: 'Read', input: '{"file_path":"src/app.js"}' }).target, 'src/app.js');
+  assert.equal(wb.classifyToolStep({ name: 'Grep', input: '{"pattern":"TODO"}' }).icon, 'search');
+  assert.equal(wb.classifyToolStep({ name: 'Bash', input: '{"command":"npm test"}' }).icon, 'exec');
+  const edit = wb.classifyToolStep({ name: 'Edit', input: '{"file_path":"a.js","old_string":"a\\nb","new_string":"x\\ny\\nz"}' });
+  assert.equal(edit.verb, '수정');
+  assert.deepEqual(edit.diffStats, { add: 3, del: 2 });
+
+  const sum = wb.formatWorkBlockSummary(
+    [{ name: 'Read' }, { name: 'Read' }, { name: 'Bash' }],
+    { running: false, durationMs: 12000 }
+  );
+  assert.equal(sum, '작업 3단계 · 12초 · 읽기 2 · 실행 1');
+  assert.equal(wb.tailLines('1\n2\n3\n4\n5\n6\n7\n8\n9\n10', 8), '3\n4\n5\n6\n7\n8\n9\n10');
+  assert.equal(wb.deliveryStatusLabel({ status: 'done', assistantText: 'ok' }), '실행됨');
+  assert.equal(wb.deliveryStatusLabel({ status: 'error', assistantText: '', tools: [] }), '보내지 못함');
+});

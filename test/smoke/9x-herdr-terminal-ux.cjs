@@ -172,7 +172,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
     ctl.renderTurnDom(turn);
     return true;
   })()`);
-  assert.ok(await evaluate('!!document.querySelector(".agent-chat-tab .chat-code-block") && document.querySelector(".agent-chat-tab .chat-tools-details summary")?.textContent.includes("Read") && document.querySelector(".agent-chat-tab .chat-session-pill")?.textContent.includes("11111111")'), '네이티브 채팅 UI 마크다운 코드블록·도구 타임라인·세션 배지 렌더링');
+  assert.ok(await evaluate('!!document.querySelector(".agent-chat-tab .chat-code-block") && document.querySelector(".agent-chat-tab .chat-tools-details summary")?.textContent.includes("읽기 1") && document.querySelector(".agent-chat-tab .chat-session-pill")?.textContent.includes("11111111")'), '네이티브 채팅 UI 마크다운 코드블록·작업 블록·세션 배지 렌더링');
   await evaluate('if (window.__m3Chat?.tab) removeWorkAreaTab(window.__m3Chat.tab); delete window.__m3Chat; true');
 
   // 8) 4종 레이아웃 모드 전환 (mux 전환 시에도 사용자가 연 결과 패널을 강제로 접지 않음)
