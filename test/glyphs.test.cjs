@@ -58,3 +58,20 @@ test('glyphState: 프로세스가 끝난 idle 항목만 exited로 판정한다',
   assert.equal(glyphState({ state: 'failed', exited: true }), 'failed');
   assert.equal(glyphState({ state: 'working', exited: false }), 'working');
 });
+
+test('U4-E toolIconKey: 도구 10종과 작업 단계 5종이 icons.js에 모두 존재하는 아이콘으로 매핑된다', async () => {
+  const fs = require('node:fs');
+  const { toolIconKey } = await load();
+  const iconsSrc = fs.readFileSync(path.join(__dirname, '..', 'icons.js'), 'utf8');
+  const requiredTools = ['결과', '변경', '파일', '검색', 'PR', '파이프라인', 'worktree', '세션', '컴포저', '고정'];
+  const requiredSteps = ['read', 'search', 'exec', 'edit', 'other'];
+  for (const name of [...requiredTools, ...requiredSteps]) {
+    const key = toolIconKey(name);
+    assert.ok(iconsSrc.includes(`"${key}":`), `${name} → ${key}가 icons.js에 존재해야 한다`);
+  }
+  assert.equal(toolIconKey('worktree'), 'worktree-shell');
+  assert.equal(toolIconKey('read'), 'file-text');
+  assert.equal(toolIconKey('exec'), 'square-terminal');
+  assert.equal(toolIconKey('edit'), 'file-pen');
+  assert.equal(toolIconKey('other'), 'wrench');
+});
