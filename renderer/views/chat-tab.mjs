@@ -5,6 +5,62 @@ import { defaultSlashPresets, detectTrigger, composePayload, createPromptQueue }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const activeChats = new Map(); // chatId -> controller
+  const CHAT_QUEUE_KEY = 'hermit-chat-queue-v1';
+
+  function loadPersistedChatQueues() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(CHAT_QUEUE_KEY) ?? '{}');
+      return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    } catch { return {}; }
+  }
+
+  function savePersistedChatQueue(convId, items) {
+    if (!convId) return;
+    const all = loadPersistedChatQueues();
+    const list = (Array.isArray(items) ? items : []).map(it => ({
+      text: String(it?.text ?? ''),
+      attachments: Array.isArray(it?.attachments) ? it.attachments : []
+    })).filter(it => it.text || it.attachments.length);
+    if (list.length) all[convId] = list.slice(0, 20);
+    else delete all[convId];
+    try { localStorage.setItem(CHAT_QUEUE_KEY, JSON.stringify(all)); } catch {}
+  }
+
+  async function showRecentChatsDialog() {
+    const content = window.toolDialog?.('최근 채팅 열기');
+    if (!content) return;
+    const list = await api.conversationList?.().catch(() => []) ?? [];
+    if (!list.length) {
+      const p = document.createElement('p');
+      p.className = 'tool-muted';
+      p.textContent = '저장된 채팅 대화가 아직 없습니다.';
+      content.append(p);
+      return;
+    }
+    for (const item of list.slice(0, 10)) {
+      const row = document.createElement('div');
+      row.className = 'tool-row tool-list-row';
+      const openBtn = document.createElement('button');
+      openBtn.type = 'button';
+      openBtn.className = 'ghost';
+      openBtn.textContent = `${item.title || '새 대화'} · ${item.provider === 'codex' ? 'Codex' : 'Claude'}`;
+      openBtn.title = item.cwd || '';
+      openBtn.onclick = () => {
+        window.toolsDialog?.close();
+        openAgentChatTab({ conversationId: item.id, provider: item.provider, cwd: item.cwd, name: item.title });
+      };
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'ghost';
+      delBtn.textContent = '삭제';
+      delBtn.onclick = async () => {
+        await api.conversationDelete?.(item.id).catch(() => {});
+        showRecentChatsDialog();
+      };
+      row.append(openBtn, delBtn);
+      content.append(row);
+    }
+  }
 
   api.onChatEvent?.(event => {
     if (!event?.chatId) return;
@@ -68,21 +124,32 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
   }
 
-  function openAgentChatTab({ provider = 'claude', cwd, sessionId = null, name, area = workAreaFor(), initialPrompt = '' } = {}) {
+  function openAgentChatTab({ conversationId = null, provider = 'claude', cwd, sessionId = null, name, area = workAreaFor(), initialPrompt = '' } = {}) {
     if (!['claude', 'codex'].includes(provider)) {
       toast('네이티브 채팅 UI는 Claude Code와 Codex를 지원합니다. (agy 등은 터미널 + 스마트 컴포저를 사용하세요)', { kind: 'info', timeout: 3000 });
       return null;
     }
-    const workCwd = cwd || currentPane()?.promptDirectory || currentPane()?.cwd || '';
-    const chatId = crypto.randomUUID();
+    // 이미 같은 대화가 열려 있으면 그 탭으로 이동한다.
+    if (conversationId && activeChats.has(conversationId)) {
+      const existing = activeChats.get(conversationId);
+      if (existing.tab?.workArea) activateWorkAreaTab(existing.tab);
+      return existing;
+    }
+    let workCwd = cwd || currentPane()?.promptDirectory || currentPane()?.cwd || '';
+    const chatId = conversationId || crypto.randomUUID();
+    const createdAt = Date.now();
     const providerLabel = provider === 'claude' ? 'Claude Code' : 'Codex';
     const spaceName = workCwd ? workCwd.split(/[\\/]/).filter(Boolean).at(-1) : '';
-    const tabTitle = name || `${providerLabel} 채팅` + (spaceName ? ` · ${spaceName}` : '');
+    let tabTitle = name || `${providerLabel} 채팅` + (spaceName ? ` · ${spaceName}` : '');
 
     let currentSessionId = sessionId;
     let permissionMode = 'default'; // 'default' | 'plan' | 'auto'
+    let selectedModel = null;
+    let selectedEffort = null;
+    let useWorktree = false;
     let streaming = false;
     let currentTurn = null;
+    let saveTimer = null;
     const turns = []; // { id, userText, attachments, checkpoint, assistantText, tools: [], status, startedAt, durationMs }
     const attachments = [];
     const queue = createPromptQueue();
@@ -90,6 +157,61 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     let activeTrigger = null;
     let suggestItems = [];
     let suggestIndex = 0;
+
+    function snapshotConversation() {
+      const firstTitle = turns[0]?.userText ? turns[0].userText.split(/\r?\n/, 1)[0].trim().slice(0, 60) : '';
+      return {
+        version: 1,
+        id: chatId,
+        title: name || firstTitle || tabTitle,
+        provider,
+        model: selectedModel,
+        effort: selectedEffort,
+        permission: permissionMode,
+        cwd: workCwd,
+        worktree: useWorktree,
+        sessionId: currentSessionId,
+        createdAt,
+        updatedAt: Date.now(),
+        turns: turns.map(t => ({
+          id: t.id,
+          userText: t.userText,
+          attachments: t.attachments,
+          at: t.startedAt ?? Date.now(),
+          delivery: t.delivery ?? null,
+          checkpoint: t.checkpoint,
+          assistantText: t.assistantText,
+          tools: t.tools,
+          usage: t.usage ?? null,
+          durationMs: t.durationMs ?? 0,
+          status: t.status,
+          ...(t.errorMessage ? { errorMessage: t.errorMessage } : {})
+        }))
+      };
+    }
+
+    function saveConversationNow() {
+      if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+      if (!api.conversationSave) return;
+      if (!turns.length && !currentSessionId) return;
+      api.conversationSave(snapshotConversation()).catch(() => {});
+    }
+
+    function scheduleConversationSave() {
+      if (saveTimer) clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => { saveTimer = null; saveConversationNow(); }, 500);
+    }
+
+    function syncSessionWatch() {
+      window.hermitSessions?.watch?.({
+        chatId,
+        provider,
+        sessionId: currentSessionId,
+        cwd: workCwd,
+        startedAt: createdAt,
+        active: streaming
+      });
+    }
 
     const host = document.createElement('section');
     host.className = 'work-document agent-chat-tab';
@@ -167,7 +289,26 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       ], rect.left, rect.bottom + 4, '에이전트 인계');
     };
 
-    headerActions.append(permSelect, switchBtn, handoffBtn);
+    const recentBtn = document.createElement('button');
+    recentBtn.type = 'button';
+    recentBtn.className = 'chat-hdr-btn';
+    recentBtn.textContent = '최근 채팅';
+    recentBtn.title = '최근 저장된 채팅 대화 10개 열기';
+    recentBtn.onclick = async () => {
+      const rect = recentBtn.getBoundingClientRect();
+      const list = await api.conversationList?.().catch(() => []) ?? [];
+      const entries = list.slice(0, 10).map(it => [
+        `${it.title || '새 대화'} (${it.provider === 'codex' ? 'Codex' : 'Claude'})`,
+        () => openAgentChatTab({ conversationId: it.id, provider: it.provider, cwd: it.cwd, name: it.title })
+      ]);
+      if (!entries.length) {
+        toast('저장된 최근 채팅이 없습니다.', { kind: 'info', timeout: 2000 });
+        return;
+      }
+      showContextMenu(entries, rect.left, rect.bottom + 4, '최근 채팅');
+    };
+
+    headerActions.append(permSelect, recentBtn, switchBtn, handoffBtn);
     header.append(titleGroup, headerActions);
 
     // ── 타임라인 ────────────────────────────────────────────────────────
@@ -388,6 +529,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     function renderQueueBar() {
       const items = queue.list(chatId);
+      savePersistedChatQueue(chatId, items);
       if (!items.length) {
         queueSendFailed = false;
         queueBar.hidden = true;
@@ -396,7 +538,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         return;
       }
       queueBar.hidden = false;
-      queueBar.title = '앱을 다시 켜면 사라집니다';
+      queueBar.title = '대화 ID 기준으로 저장되며 다시 열면 일시정지 상태로 복원됩니다';
       const paused = queue.isPaused(chatId);
       const head = document.createElement('span');
       head.className = 'composer-queue-head';
@@ -485,8 +627,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           prompt: payload,
           sessionId: currentSessionId,
           permissionMode,
+          model: selectedModel,
+          effort: selectedEffort,
           executable: localStorage.getItem('agent-exe-' + provider) || undefined
         });
+        syncSessionWatch();
+        scheduleConversationSave();
         return true;
       } catch (error) {
         turn.status = 'error';
@@ -494,6 +640,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         setStreaming(false);
         currentTurn = null;
         renderTurnDom(turn);
+        saveConversationNow();
         return false;
       }
     }
@@ -522,6 +669,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (ev.type === 'session' && ev.sessionId) {
         currentSessionId = ev.sessionId;
         syncSessionPill();
+        syncSessionWatch();
+        scheduleConversationSave();
         return;
       }
       const turn = currentTurn;
@@ -556,6 +705,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         setStreaming(false);
         currentTurn = null;
         renderTurnDom(turn);
+        syncSessionWatch();
+        saveConversationNow();
         drainChatQueue();
       } else if (ev.type === 'error') {
         turn.status = 'error';
@@ -565,11 +716,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         queue.nextReady(chatId, 'failed');
         renderQueueBar();
         renderTurnDom(turn);
+        syncSessionWatch();
+        saveConversationNow();
       } else if (ev.type === 'aborted') {
         turn.status = 'aborted';
         setStreaming(false);
         currentTurn = null;
         renderTurnDom(turn);
+        syncSessionWatch();
+        saveConversationNow();
       }
     }
 
@@ -666,15 +821,63 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       host,
       isAgentChat: true,
       chatId,
+      conversationId: chatId,
       provider,
       focusEditor: () => textarea.focus(),
       onClose: () => {
         if (streaming) api.chatAbort?.(chatId).catch(() => {});
+        saveConversationNow();
+        window.hermitSessions?.unwatch?.(chatId);
         activeChats.delete(chatId);
       }
     };
 
-    const controller = { chatId, tab, onEvent, turns, dispatchTurn, renderTurnDom };
+    // 저장된 대기열이 있으면 일시정지 상태로 복원한다(자동 전송 금지).
+    const restoredQueue = loadPersistedChatQueues()[chatId];
+    if (Array.isArray(restoredQueue) && restoredQueue.length) {
+      for (const item of restoredQueue) queue.enqueue(chatId, item);
+      queue.setPaused(chatId, true);
+      renderQueueBar();
+    }
+
+    // 기존 conversationId로 열었을 때 저장된 대화 복원
+    if (conversationId && api.conversationLoad) {
+      api.conversationLoad(conversationId).then(saved => {
+        if (!saved || !activeChats.has(chatId)) return;
+        if (saved.sessionId) { currentSessionId = saved.sessionId; syncSessionPill(); }
+        if (saved.permission) { permissionMode = saved.permission; permSelect.value = permissionMode; }
+        if (saved.model) selectedModel = saved.model;
+        if (saved.effort) selectedEffort = saved.effort;
+        if (saved.cwd) { workCwd = saved.cwd; tab.cwd = workCwd; metaEl.textContent = workCwd.split(/[\\/]/).filter(Boolean).at(-1) || workCwd; metaEl.title = workCwd; }
+        if (saved.title) { tabTitle = saved.title; tab.name = saved.title; if (tab.workArea) renderWorkArea(tab.workArea); }
+        if (Array.isArray(saved.turns) && saved.turns.length && !turns.length) {
+          for (const t of saved.turns) {
+            const restoredTurn = {
+              ...t,
+              attachments: Array.isArray(t.attachments) ? t.attachments : [],
+              tools: Array.isArray(t.tools) ? t.tools : [],
+              startedAt: t.at ?? Date.now()
+            };
+            turns.push(restoredTurn);
+            renderTurnDom(restoredTurn);
+          }
+        }
+        syncSessionWatch();
+      }).catch(() => {});
+    }
+
+    const controller = {
+      chatId, conversationId: chatId, tab, onEvent, turns, dispatchTurn, renderTurnDom,
+      getState: () => ({ provider, cwd: workCwd, sessionId: currentSessionId, permissionMode, model: selectedModel, effort: selectedEffort, worktree: useWorktree }),
+      setConfig: patch => {
+        if (patch.model !== undefined) selectedModel = patch.model;
+        if (patch.effort !== undefined) selectedEffort = patch.effort;
+        if (patch.permissionMode !== undefined) { permissionMode = patch.permissionMode; permSelect.value = permissionMode; }
+        if (patch.cwd !== undefined) { workCwd = patch.cwd; tab.cwd = workCwd; }
+        if (patch.worktree !== undefined) useWorktree = Boolean(patch.worktree);
+        scheduleConversationSave();
+      }
+    };
     activeChats.set(chatId, controller);
     attachWorkAreaTab(tab, area, true);
     requestAnimationFrame(() => textarea.focus());
@@ -682,5 +885,5 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   window.openAgentChatTab = openAgentChatTab;
-  window.hermitAgentChat = { open: openAgentChatTab, activeChats };
+  window.hermitAgentChat = { open: openAgentChatTab, activeChats, showRecentDialog: showRecentChatsDialog };
 }

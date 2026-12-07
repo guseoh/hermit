@@ -161,6 +161,10 @@ contextBridge.exposeInMainWorld('workbench', {
   sessionWatch: spec => ipcRenderer.invoke('session-watch', spec),
   sessionUnwatch: key => ipcRenderer.invoke('session-unwatch', key),
   onSessionInfoUpdate: callback => ipcRenderer.on('session-info-update', (_, payload) => callback(payload)),
+  conversationSave: conv => ipcRenderer.invoke('conversation-save', conv),
+  conversationLoad: id => ipcRenderer.invoke('conversation-load', id),
+  conversationList: () => ipcRenderer.invoke('conversation-list'),
+  conversationDelete: id => ipcRenderer.invoke('conversation-delete', id),
   // ── Stage C 트랙 1 끝 ──
   // ── Stage C 트랙 2(worktree) ──
   worktreeSetupPreview: cwd => ipcRenderer.invoke('worktree-setup-preview', cwd),

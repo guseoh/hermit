@@ -2000,6 +2000,7 @@ function describeWorkTab(tab) {
   if (tab.orchestration) return { type: 'orchestration' };
   if (tab.sourceFile) return { type: 'source', root: tab.sourceFile.root, path: tab.sourceFile.path, line: tab.sourceLine };
   if (tab.diffEntry) return { type: 'diff', ...tab.diffEntry };
+  if (tab.isAgentChat) return { type: 'agent-chat', conversationId: tab.conversationId || tab.chatId, provider: tab.provider, cwd: tab.cwd, name: tab.name };
   return null;
 }
 
@@ -2064,6 +2065,14 @@ async function restoreWorkbenchLayout() {
           if (entry?.type === 'session') {
             const task = available.get(entry.id);
             if (task && !sessionTabs.has(task.id)) tab = createSessionPlaceholder(task, area);
+          } else if (entry?.type === 'agent-chat' && typeof window.openAgentChatTab === 'function') {
+            tab = window.openAgentChatTab({
+              conversationId: entry.conversationId,
+              provider: entry.provider || 'claude',
+              cwd: entry.cwd,
+              name: entry.name,
+              area
+            })?.tab ?? null;
           } else if (entry) tab = await restoreContentTab(entry, area);
         } catch (error) { report(error); }
         restored.push(tab);
