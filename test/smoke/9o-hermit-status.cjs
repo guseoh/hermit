@@ -13,7 +13,8 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, sleep }) =>
   // 앱 터미널 안: prompt.ps1의 hermit 함수 + HERMIT_STATUS_FILE.
   const shellPane = await evaluate(`(() => { const pane = [...panes.values()].find(p => p.tab.workArea && !p.tab.task && !isAgentLauncher(p.launcher) && !p.exited && p.prompt); return pane?.id ?? null; })()`);
   assert.ok(shellPane, '프롬프트가 뜬 셸이 있어야 한다');
-  const has = text => `(() => { const b = panes.get(${JSON.stringify(shellPane)}).terminal.buffer.active; for (let i = b.length - 1; i >= 0 && i > b.length - 80; i--) if (b.getLine(i)?.translateToString(true).includes(${JSON.stringify(text)})) return true; return false; })()`;
+  // 좁은 창(CI 러너 1024px)에서는 출력이 접힌다. 접힌 줄(isWrapped)은 앞줄에 이어 붙여 논리 줄 단위로 찾는다.
+  const has = text => `(() => { const b = panes.get(${JSON.stringify(shellPane)}).terminal.buffer.active; let all = ""; for (let i = Math.max(0, b.length - 80); i < b.length; i++) { const line = b.getLine(i); if (line) all += (line.isWrapped ? "" : "\\n") + line.translateToString(true); } return all.includes(${JSON.stringify(text)}); })()`;
   await evaluate(`api.input(${JSON.stringify(shellPane)}, "hermit status\\r").then(() => true)`);
   await waitFor(() => evaluate(has('Hermit · 터미널')), 'hermit status inside Hermit terminal', 30000);
   // 목록에 이 터미널 ID가 보인다(출력이 다 올 때까지 기다린다). 실패하면 화면 끝을 보여 준다.

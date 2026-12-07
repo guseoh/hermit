@@ -75,6 +75,9 @@ async function launch() {
     if (message.method === 'Runtime.exceptionThrown') errors.push(message.params.exceptionDetails.exception?.description);
   });
   await command('Runtime.enable');
+  // HERMIT_SMOKE_VIEWPORT=1024x738: 화면이 작은 CI 러너(1024×768)처럼 좁은 창에서 돌린다(창 크기는 그대로, 화면 영역만 줄인다).
+  const viewport = /^(\d+)x(\d+)$/.exec(process.env.HERMIT_SMOKE_VIEWPORT ?? '');
+  if (viewport) await command('Emulation.setDeviceMetricsOverride', { width: Number(viewport[1]), height: Number(viewport[2]), deviceScaleFactor: 0, mobile: false });
   await waitFor(() => evaluate('document.readyState === "complete" && typeof restoringLayout === "boolean" && !restoringLayout && sessionTabs.size >= 2'), 'workspace restoration');
 }
 
