@@ -52,7 +52,57 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   header.dataset.sidebarContent = '';
   header.setAttribute('aria-label', '고른 작업');
   header.hidden = true;
-  document.querySelector('#results-panel > .review-tabs')?.after(header);
+  // U4-D: 패널 머리줄(40px)이 5칸 통합 탭 줄 위에 온다.
+  document.querySelector('#results-panel > .review-tabs')?.before(header);
+
+  // U4-D: 오른쪽 패널 패인 고정 상태(메모리 전용, 고정 패인이 닫히면 자동 해제).
+  let pinnedPaneId = null;
+
+  function getPinnedPane() {
+    if (!pinnedPaneId) return null;
+    const p = typeof panes !== 'undefined' ? panes.get(pinnedPaneId) : null;
+    if (!p) {
+      pinnedPaneId = null;
+      return null;
+    }
+    return p;
+  }
+
+  function paneIndexOf(pane) {
+    if (!pane || typeof panes === 'undefined') return 0;
+    const list = [...panes.values()];
+    const idx = list.indexOf(pane);
+    return idx >= 0 ? idx + 1 : 0;
+  }
+
+  function unpin() {
+    if (!pinnedPaneId) return;
+    pinnedPaneId = null;
+    render();
+    if (typeof renderResults === 'function') renderResults();
+    if (typeof resetGit === 'function') resetGit();
+  }
+
+  function togglePin(pane) {
+    if (pinnedPaneId && (!pane || pinnedPaneId === pane.id)) {
+      unpin();
+      return;
+    }
+    if (!pane?.id) return;
+    pinnedPaneId = pane.id;
+    render();
+    if (typeof renderResults === 'function') renderResults();
+    if (typeof resetGit === 'function') resetGit();
+  }
+
+  window.hermitReviewPin = {
+    getPane: getPinnedPane,
+    isPinned: () => Boolean(getPinnedPane()),
+    pinnedId: () => getPinnedPane()?.id ?? null,
+    toggle: togglePin,
+    unpin,
+    paneIndexOf
+  };
 
   const sameFolder = (a, b) => String(a ?? '').replace(/[\\/]+$/, '').toLowerCase() === String(b ?? '').replace(/[\\/]+$/, '').toLowerCase();
   const el = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text != null) node.textContent = text; return node; };
@@ -172,9 +222,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     else openReview('github');
   }
 
-  // 머리줄이 보여 주는 터미널: 지금 포커스한 터미널(없으면 고른 작업의 터미널). 왼쪽 목록과 같은 모델 값을 쓴다.
+  // 머리줄이 보여 주는 터미널: 고정된 패인이 있으면 그 패인, 없으면 지금 포커스한 터미널.
   function shownItem() {
     const items = typeof terminalItems === 'function' ? terminalItems() : [];
+    const pinned = getPinnedPane();
+    if (pinned) {
+      const found = items.find(item => item.pane === pinned);
+      if (found) return found;
+    }
     // 포커스한 패널의 터미널이 먼저다(전역 active는 스크래치·다른 패널을 가리킬 수 있다).
     const inScratch = document.getElementById('floating-terminal')?.contains(document.activeElement);
     const pane = (inScratch ? currentPane() : null) ?? focusedPanel?.terminalTab?.activePane ?? lastFocusedPanel?.terminalTab?.activePane ?? currentPane();
@@ -225,15 +280,37 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     header.hidden = !item || !model;
     if (header.hidden) { header.replaceChildren(); return; }
     const task = item.task;
+    const pinnedPane = getPinnedPane();
+    const isPinned = Boolean(pinnedPane && item.pane === pinnedPane);
+    const num = paneIndexOf(item.pane);
+
     const top = el('div', 'review-task-top');
-    const glyph = el('span', 'terminal-glyph', { waiting: '?', failed: '✗', done: '✓', working: '◐', running: '●', idle: '·' }[item.state] ?? '·');
-    glyph.dataset.state = item.state;
-    glyph.title = model.stateLabels[item.state] ?? '';
+    const tile = window.hermitGlyphs?.agentTile
+      ? window.hermitGlyphs.agentTile(item.agent, { size: 18, tile: true })
+      : el('span', 'terminal-glyph', '·');
+
+    const titleBlock = el('div', 'review-task-title-block');
+    const line1 = el('div', 'review-task-line1');
+    if (num > 0) line1.append(el('span', 'review-pane-num', '#' + num));
     const name = el('strong', 'review-task-name', model.agentLabel(item.agent));
     name.title = [task?.name ?? item.name, item.cwd].filter(Boolean).join('\n');
-    // 브랜치는 Git일 때만. 폴더 이름을 브랜치 자리에 되풀이하지 않는다.
     const where = el('span', 'review-task-branch', middle([item.project, item.branch].filter(Boolean).join(' · '), 40));
     where.title = [item.project, item.branch, item.cwd].filter(Boolean).join('\n');
+    line1.append(name, where);
+
+    const follow = el('span', 'review-follow-state', isPinned ? `고정됨: #${num || 1}` : '활성 패인을 따라감');
+    if (isPinned) follow.dataset.pinned = 'true';
+    titleBlock.append(line1, follow);
+
+    const pinBtn = el('button', 'review-pin-btn');
+    pinBtn.type = 'button';
+    pinBtn.setAttribute('aria-pressed', String(isPinned));
+    pinBtn.title = isPinned ? '패인 고정 풀기' : '이 패인의 결과·변경으로 오른쪽 패널 고정';
+    if (window.hermitGlyphs?.toolIcon) pinBtn.append(window.hermitGlyphs.toolIcon('pin', { size: 13 }));
+    pinBtn.append(el('span', '', isPinned ? '고정됨' : '고정'));
+    pinBtn.disabled = !item.pane;
+    pinBtn.onclick = () => togglePin(item.pane);
+
     const more = el('button', 'icon-button review-header-more');
     more.type = 'button';
     more.title = more.ariaLabel = '노트·검증·채팅·이어받기';
@@ -243,7 +320,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const rect = more.getBoundingClientRect();
       showContextMenu(menuEntries(item), rect.right - 200, rect.bottom + 2, model.agentLabel(item.agent) + ' 메뉴');
     };
-    top.append(glyph, name, where, more);
+    top.append(tile, titleBlock, pinBtn, more);
     const parts = [top];
     const facts = el('p', 'review-task-facts');
     if (task?.verification) {

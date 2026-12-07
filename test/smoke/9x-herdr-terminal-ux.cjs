@@ -59,12 +59,11 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
   assert.equal(mergeOverlayShown, true, '다른 패널 중앙 드래그 시 병합 오버레이 표시');
   await waitFor(() => evaluate('leaves().length === ' + leavesBeforeDrag), 'tab dragged to center merges back');
 
-  // 3) 우측 36px 상시 도크 레일 + 1클릭 접기/펼치기 + Warp 원클릭 결과 복사 카드
-  const railWidth = await evaluate('Math.round(byId("right-dock-rail").getBoundingClientRect().width)');
-  assert.equal(railWidth, 36, '우측 도크 레일 너비 36px');
+  // 3) U4-D 통합 5칸 탭 줄(열림 시 레일 숨김) + 접힘 시 36px 도크 레일 1클릭 복원 + 결과 카드 1클릭 복사
+  assert.equal(await evaluate('document.querySelectorAll("#results-panel .review-tabs button").length'), 5, '열린 패널 상단 통합 5칸 탭 줄');
   await evaluate('toggleSidebar("results-panel", true); true');
   assert.equal(await evaluate('byId("results-panel").dataset.collapsed'), 'true');
-  assert.equal(await evaluate('Math.round(byId("right-dock-rail").getBoundingClientRect().width)'), 36, '서랍을 접어도 36px 레일은 상시 노출');
+  assert.equal(await evaluate('Math.round(byId("right-dock-rail").getBoundingClientRect().width)'), 36, '서랍을 접으면 36px 레일 노출');
   await evaluate('document.querySelector("#right-dock-rail [data-dock-tab=results]").click(); true');
   assert.equal(await evaluate('byId("results-panel").dataset.collapsed'), 'false');
   assert.equal(await evaluate('byId("results-panel").dataset.review'), 'results');

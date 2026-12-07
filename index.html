@@ -38,6 +38,8 @@
 <script type="module" src="renderer/views/session-tracker.mjs"></script>
 <script type="module" src="renderer/views/model-switch.mjs"></script>
 <script type="module" src="renderer/views/session-popover.mjs"></script>
+<script type="module" src="renderer/views/result-card.mjs"></script>
+<script type="module" src="renderer/views/changes-session.mjs"></script>
 <script type="module" src="renderer/ui/dialogs.mjs"></script>
 <script type="module" src="renderer/core/markdown.mjs"></script>
 <script type="module" src="renderer/core/text-utils.mjs"></script>
@@ -224,9 +226,10 @@
     <button id="review-changes" type="button" aria-pressed="false" title="변경사항">변경<span class="review-tab-count" id="review-changes-count"></span></button>
     <button id="review-files" type="button" aria-pressed="false" title="파일">파일</button>
     <button id="review-search" type="button" aria-pressed="false" title="내용 검색 (Ctrl+Shift+F)">검색</button>
-    <button id="review-github" type="button" aria-pressed="false" title="GitHub Pull Requests">PR</button>
+    <button id="review-github" type="button" aria-pressed="false" title="GitHub Pull Requests">PR<span class="review-tab-count" id="review-github-count"></span></button>
   </nav>
   <section id="changes-view" data-sidebar-content>
+    <div id="changes-ratio-bar" class="changes-ratio-bar" hidden></div>
     <div class="changes-toolbar"><span id="git-branch"></span><button id="refresh-git" class="icon-button" title="새로고침" aria-label="새로고침"></button></div>
     <div id="changes-list"></div>
     <details id="review-notes" hidden open>

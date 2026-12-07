@@ -12,6 +12,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     window.scheduleTerminalList?.();
     document.dispatchEvent(new CustomEvent('hermit-session-info', { detail: { key, session } }));
+    document.dispatchEvent(new CustomEvent('hermit-session-update', { detail: { key, session } }));
   }
 
   api?.onSessionInfoUpdate?.(payload => {
@@ -69,6 +70,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     get: key => sessions.get(key) ?? null,
     watch,
     unwatch,
-    onChange: fn => { listeners.add(fn); return () => listeners.delete(fn); }
+    onChange: fn => { listeners.add(fn); return () => listeners.delete(fn); },
+    setForTest: (key, session) => {
+      if (!key) return;
+      if (session) { sessions.set(key, session); emit(key, session); }
+      else sessions.delete(key);
+    }
   };
 }

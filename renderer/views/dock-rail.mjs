@@ -1,18 +1,58 @@
-// Candidate A: Zed 스타일 36px 우측 상시 도크 레일(#right-dock-rail).
-// 오른쪽 서랍(#results-panel)을 접어도 36px 레일이 항상 남아 1클릭으로 결과·변경·파일·검색·PR을 열고 닫으며,
-// 맨 아래 원클릭 버튼으로 마지막 명령 출력을 서랍 없이도 즉시 복사할 수 있다.
+// U4-D: 오른쪽 패널 통합 5칸 탭 줄(.review-tabs)과 접힘 시 36px 도크 레일(#right-dock-rail).
+// 둘 다 같은 dockTabs 정의와 toolIcon(16px)에서 만든다. 패널이 열리면 탭 줄 하나로 합치고, 닫히면 레일을 보인다.
 export const dockTabs = [
-  { id: 'results', icon: 'list', label: '명령 결과', shortcut: 'Ctrl+B o', countId: 'review-results-count' },
-  { id: 'changes', icon: 'branch', label: '변경사항', shortcut: 'Ctrl+Shift+G', countId: 'review-changes-count' },
-  { id: 'files', icon: 'folder', label: '파일 탐색', shortcut: '' },
-  { id: 'search', icon: 'search', label: '내용 검색', shortcut: 'Ctrl+Shift+F' },
-  { id: 'github', icon: 'pull-request', label: 'GitHub PR', shortcut: '' }
+  { id: 'results', buttonId: 'review-results', icon: 'results', shortLabel: '결과', label: '명령 결과', shortcut: 'Ctrl+B o', countId: 'review-results-count' },
+  { id: 'changes', buttonId: 'review-changes', icon: 'changes', shortLabel: '변경', label: '변경사항', shortcut: 'Ctrl+Shift+G', countId: 'review-changes-count' },
+  { id: 'files', buttonId: 'review-files', icon: 'files', shortLabel: '파일', label: '파일 탐색', shortcut: '' },
+  { id: 'search', buttonId: 'review-search', icon: 'search', shortLabel: '검색', label: '내용 검색', shortcut: 'Ctrl+Shift+F' },
+  { id: 'github', buttonId: 'review-github', icon: 'pr', shortLabel: 'PR', label: 'GitHub PR', shortcut: '', countId: 'review-github-count', badgeKind: 'pr' }
 ];
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const rail = document.getElementById('right-dock-rail');
   const panel = document.getElementById('results-panel');
+  const tabsNav = panel?.querySelector('.review-tabs');
 
+  function makeIcon(iconKey, size = 16) {
+    if (window.hermitGlyphs?.toolIcon) return window.hermitGlyphs.toolIcon(iconKey, { size });
+    const wrap = document.createElement('span');
+    wrap.className = 'dock-rail-icon';
+    wrap.dataset.icon = iconKey;
+    if (typeof window.setPanelIcon === 'function') window.setPanelIcon(wrap, iconKey);
+    return wrap;
+  }
+
+  // ── 1) 통합 5칸 탭 줄(.review-tabs): 아이콘 16px + 이름 11px + 오른쪽 위 배지 ──
+  if (tabsNav) {
+    for (const item of dockTabs) {
+      const btn = document.getElementById(item.buttonId);
+      if (!btn) continue;
+      let countSpan = item.countId ? document.getElementById(item.countId) : null;
+      if (item.countId && !countSpan) {
+        countSpan = document.createElement('span');
+        countSpan.className = 'review-tab-count';
+        countSpan.id = item.countId;
+      }
+      if (countSpan && item.badgeKind) countSpan.dataset.kind = item.badgeKind;
+
+      btn.classList.add('review-tab-btn');
+      btn.dataset.dockTab = item.id;
+      btn.title = item.label + (item.shortcut ? ' (' + item.shortcut + ')' : '');
+
+      const iconWrap = document.createElement('span');
+      iconWrap.className = 'review-tab-icon';
+      iconWrap.append(makeIcon(item.icon, 16));
+      if (countSpan) iconWrap.append(countSpan);
+
+      const labelEl = document.createElement('span');
+      labelEl.className = 'review-tab-label';
+      labelEl.textContent = item.shortLabel;
+
+      btn.replaceChildren(iconWrap, labelEl);
+    }
+  }
+
+  // ── 2) 접힘 시 36px 레일(#right-dock-rail): 같은 dockTabs에서 생성 ──
   if (rail && panel) {
     const buttons = new Map();
     const badges = new Map();
@@ -31,11 +71,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
       const iconWrap = document.createElement('span');
       iconWrap.className = 'dock-rail-icon';
-      iconWrap.dataset.icon = item.icon;
-      if (typeof window.setPanelIcon === 'function') window.setPanelIcon(iconWrap, item.icon);
+      iconWrap.append(makeIcon(item.icon, 16));
 
       const badge = document.createElement('span');
       badge.className = 'dock-rail-badge';
+      if (item.badgeKind) badge.dataset.kind = item.badgeKind;
       badge.hidden = true;
 
       btn.append(iconWrap, badge);
@@ -115,14 +155,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     const observer = new MutationObserver(sync);
     observer.observe(panel, { attributes: true, attributeFilter: ['data-review', 'data-collapsed'] });
-    for (const countId of ['review-results-count', 'review-changes-count']) {
+    for (const countId of ['review-results-count', 'review-changes-count', 'review-github-count']) {
       const target = document.getElementById(countId);
       if (target) observer.observe(target, { childList: true, characterData: true, subtree: true });
     }
-    document.addEventListener('hermit-ricing-change', () => {
-      if (typeof window.setPanelIcon !== 'function') return;
-      for (const el of rail.querySelectorAll('[data-icon]')) window.setPanelIcon(el, el.dataset.icon);
-    });
 
     window.hermitDockRail = { sync };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(sync, 80), { once: true });

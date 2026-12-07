@@ -1,0 +1,128 @@
+// U4 UI 스모크 및 캡처 시나리오:
+// 채팅 작업 블록/바닥 줄, 컴포저 바(채팅·터미널·셸 숨김), 모델·세션 팝오버, 오른쪽 패널(결과/변경/고정), 좁은 폭(<400px / <260px).
+module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fs, path, fixtures }) => {
+  // 1) 채팅 탭: 사용자 입력 띠, 작업 블록(펼침/오류 끝 8줄/접힘), 턴 바닥 줄, 공용 컴포저 바, 모델·세션 팝오버
+  await evaluate(`(() => {
+    const cwd = ${JSON.stringify(fixtures[1].cwd)};
+    const ctl = openAgentChatTab({ provider: 'claude', cwd });
+    window.__u4Chat = ctl;
+    // 가짜 capabilities와 세션 정보를 주입해 팝오버와 컨텍스트 칩을 결정적으로 검증한다.
+    window.hermitComposerBar.capsCache.set('claude', {
+      provider: 'claude', installed: true, version: '2.1.337',
+      model: { supported: true, flag: '--model' },
+      effort: { supported: true, flag: '--effort', values: ['low', 'medium', 'high', 'max'] },
+      permissionModes: { supported: true, flag: '--permission-mode', values: ['plan', 'acceptEdits', 'auto'] }
+    });
+    window.hermitSessions?.setForTest?.(ctl.chatId, {
+      provider: 'claude', sessionId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+      model: 'claude-sonnet-4-6', contextTokens: 64000, contextWindow: 200000,
+      input: 18200, output: 1100, turns: 3, estimatedCostUsd: 0.42, updatedAt: Date.now() - 3000, sessionGuess: false
+    });
+    const t1 = {
+      id: 't-u4-1', userText: '테스트 오류를 찾아 고쳐 줘', attachments: [],
+      checkpoint: { ref: 'refs/workbench/checkpoints/test/1' },
+      assistantText: '원인을 확인하고 수정했습니다.\\n\\n\`\`\`js\\nexport const ok = true;\\n\`\`\`',
+      tools: [
+        { id: 's1', name: 'Read', input: '{"file_path":"src/calc.js"}', output: '', done: true, isError: false, startedAt: 1000, endedAt: 1120 },
+        { id: 's2', name: 'Bash', input: '{"command":"npm test"}', output: Array.from({ length: 12 }, (_, i) => 'FAIL line ' + (i + 1)).join('\\n'), done: true, isError: true, startedAt: 1200, endedAt: 2400 },
+        { id: 's3', name: 'Edit', input: '{"file_path":"src/calc.js","old_string":"a","new_string":"a\\nb"}', output: '', done: true, isError: false, startedAt: 2500, endedAt: 2600 }
+      ],
+      usage: { input: 18200, output: 1100 },
+      status: 'done', startedAt: Date.now() - 12000, durationMs: 12000
+    };
+    ctl.turns.push(t1);
+    ctl.renderTurnDom(t1, { forceScroll: true });
+    ctl.composerBar.sync();
+    return true;
+  })()`);
+
+  assert.equal(await evaluate('!!document.querySelector(".agent-chat-tab .chat-user-band")'), true, '사용자 입력 띠 표시');
+  assert.equal(await evaluate('document.querySelector(".agent-chat-tab .chat-work-block")?.open'), true, '오류 단계가 있으면 작업 블록 자동 펼침');
+  assert.equal(await evaluate('document.querySelector(".agent-chat-tab .chat-step-result[open] .chat-tool-out")?.textContent.split("\\n").length'), 8, '오류 출력 끝 8줄 자동 펼침');
+  assert.ok(await evaluate('document.querySelector(".agent-chat-tab .chat-turn-foot")?.textContent.includes("입력 18.2k") && document.querySelector(".agent-chat-tab .chat-turn-foot")?.textContent.includes("이 턴 전으로")'), '턴 바닥 줄 표시');
+  assert.equal(await evaluate('document.querySelector(".agent-chat-tab .composer-sel-chip.run-ctx")?.textContent.trim()'), '32%', '컨텍스트 게이지 32%');
+  await shot('u4-chat-workblock');
+
+  // 모델 팝오버 열기
+  await evaluate('document.querySelector(".agent-chat-tab .composer-sel-chip.run-model").click(); true');
+  assert.equal(await evaluate('document.querySelector(".agent-chat-tab .composer-model-popover")?.hidden'), false, '모델 팝오버 열림');
+  assert.equal(await evaluate('document.querySelectorAll(".agent-chat-tab .cmp-effort-btn").length'), 4, '추론 4칸 분할 버튼');
+  await shot('u4-model-popover');
+  await evaluate('document.querySelector(".agent-chat-tab .composer-sel-chip.run-model").click(); true');
+
+  // 세션 팝오버 열기(5시간·주간 한도 없음 확인)
+  await evaluate('document.querySelector(".agent-chat-tab .composer-sel-chip.run-ctx").click(); true');
+  assert.equal(await evaluate('byId("session-info-popover").hidden'), false, '세션 팝오버 열림');
+  const spText = await evaluate('byId("session-info-popover").textContent');
+  assert.ok(spText.includes('API 환산 어림값') && spText.includes('대화 기록'), spText);
+  assert.ok(!spText.includes('주간') && !spText.includes('5시간'), '세션 팝오버에 5시간·주간 한도 금지');
+  await shot('u4-session-popover');
+  await evaluate('window.hermitSessionPopover.close(); true');
+
+  // 채팅 탭 닫고 터미널 컴포저 검증(에이전트 패인 표시 vs 셸 패인 숨김)
+  await evaluate('if (window.__u4Chat?.tab) removeWorkAreaTab(window.__u4Chat.tab); delete window.__u4Chat; true');
+
+  await evaluate(`(() => {
+    const taskTab = sessionTabs.get(${JSON.stringify(fixtures[1].id)});
+    activateWorkAreaTab(taskTab, true);
+    selectPane(taskTab.activePane, true);
+    hermitComposerDock.setOpen(true);
+    hermitComposerDock.sync();
+    return true;
+  })()`);
+  assert.equal(await evaluate('document.querySelector("#composer-dock .composer-selectors")?.hidden'), false, '에이전트 터미널에서는 선택 줄 노출');
+  assert.equal(await evaluate('document.querySelector("#composer-dock .loc-folder")?.dataset.readonly'), 'true', '터미널 위치 칩은 읽기 전용');
+  await shot('u4-terminal-composer');
+
+  // 셸 패인에서는 선택 줄 숨김 확인
+  const shellHidden = await evaluate(`(() => {
+    const shell = [...panes.values()].find(p => p.launcher === 'shell' && p.tab?.workArea);
+    if (!shell) return true;
+    activateWorkAreaTab(shell.tab, true);
+    selectPane(shell, true);
+    hermitComposerDock.sync();
+    return document.querySelector("#composer-dock .composer-selectors")?.hidden === true;
+  })()`);
+  assert.equal(shellHidden, true, '셸 패인에서는 컴포저 선택 줄 숨김');
+  await evaluate('hermitComposerDock.setOpen(false); true');
+
+  // 2) 오른쪽 패널: 40px 머리 + 고정 토글 + 통합 5칸 탭 줄(44px) + 결과 실패 카드 + 변경 탭
+  await evaluate(`(() => {
+    const taskTab = sessionTabs.get(${JSON.stringify(fixtures[1].id)});
+    activateWorkAreaTab(taskTab, true);
+    selectPane(taskTab.activePane, true);
+    const p = taskTab.activePane;
+    p.records = [
+      { id: 'u4-r1', label: 'npm test', command: 'npm test', text: 'FAIL test/a.test.cjs\\nAssertionError: 1 !== 2', output: 'line1\\nline2\\nFAIL test/a.test.cjs\\nAssertionError: 1 !== 2', ok: false, exitCode: 1, duration: 2400, at: Date.now(), sourceCwd: p.cwd, selected: true },
+      { id: 'u4-r2', label: 'git status -s', command: 'git status -s', text: 'M calc.js', output: 'M calc.js', ok: true, exitCode: 0, duration: 120, at: Date.now(), sourceCwd: p.cwd, selected: false }
+    ];
+    openReview('results');
+    renderResults();
+    window.hermitReviewHeader.render();
+    return true;
+  })()`);
+  assert.equal(await evaluate('Math.round(document.querySelector("#results-panel .review-tabs").getBoundingClientRect().height)'), 44, '통합 탭 줄 높이 44px');
+  assert.equal(await evaluate('!!document.querySelector("#commands .result-card[data-status=failed] [data-send-to-agent=true]")'), true, '실패 카드에 에이전트 보내기 버튼 표시');
+
+  // 패인 고정 확인
+  await evaluate('document.querySelector("#review-task-header .review-pin-btn").click(); true');
+  assert.ok(await evaluate('document.querySelector("#review-task-header .review-follow-state")?.textContent.startsWith("고정됨: #")'), '고정 문구 표시');
+  await shot('u4-right-panel-results');
+
+  // 좁은 폭(<260px)에서 탭 이름 숨김 확인
+  const savedW = await evaluate('document.body.style.getPropertyValue("--results-custom")');
+  await evaluate('document.body.style.setProperty("--results-custom", "230px"); true');
+  await sleep(120);
+  assert.equal(await evaluate('getComputedStyle(document.querySelector("#results-panel .review-tab-label")).display'), 'none', '260px 미만이면 탭 이름 숨김');
+  await shot('u4-right-panel-narrow');
+
+  // 원복
+  await evaluate(savedW ? `document.body.style.setProperty("--results-custom", ${JSON.stringify(savedW)}); true` : 'document.body.style.removeProperty("--results-custom"); true');
+  await evaluate(`(() => {
+    window.hermitReviewPin?.unpin();
+    const taskTab = sessionTabs.get(${JSON.stringify(fixtures[1].id)});
+    if (taskTab?.activePane) taskTab.activePane.records = [];
+    renderResults();
+    return true;
+  })()`);
+};
