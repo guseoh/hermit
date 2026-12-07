@@ -1,6 +1,6 @@
 // M3: Orca 스타일 네이티브 채팅 UI 탭(Claude stream-json / Codex exec --json) + [채팅 | 터미널] 무손실 전환
 // + 턴별 자동 Git 체크포인트 1클릭 복구 + 크로스 에이전트 인계 + 공용 @멘션·/프리셋·대기열.
-import { parseMarkdownBlocks, summarizeToolCalls, renderInlineNodes } from '../core/chat-markdown.mjs';
+import { parseMarkdownBlocks, summarizeToolCalls, renderInlineNodes, computeBlockPatch, isNearBottom } from '../core/chat-markdown.mjs';
 import { defaultSlashPresets, detectTrigger, composePayload, createPromptQueue } from '../core/composer-queue.mjs';
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
@@ -67,61 +67,100 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     activeChats.get(event.chatId)?.onEvent(event);
   });
 
-  function renderMarkdownInto(container, text) {
-    container.replaceChildren();
+  function createMarkdownBlockNode(block) {
+    if (block.type === 'code') {
+      const wrap = document.createElement('div');
+      wrap.className = 'chat-code-block';
+      wrap.dataset.lang = block.lang;
+      const head = document.createElement('div');
+      head.className = 'chat-code-head';
+      const lang = document.createElement('span');
+      lang.textContent = block.lang;
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'chat-code-copy';
+      copyBtn.textContent = '복사';
+      wrap._codeText = block.code;
+      copyBtn.onclick = async () => {
+        try {
+          await api.copy(wrap._codeText ?? '');
+          copyBtn.textContent = '복사됨 ✓';
+          setTimeout(() => { copyBtn.textContent = '복사'; }, 1200);
+        } catch (error) { report(error); }
+      };
+      head.append(lang, copyBtn);
+      const pre = document.createElement('pre');
+      const code = document.createElement('code');
+      code.textContent = block.code;
+      pre.append(code);
+      wrap.append(head, pre);
+      wrap._codeEl = code;
+      return wrap;
+    }
+    if (block.type === 'heading') {
+      const h = document.createElement('h' + Math.min(4, block.level + 1));
+      h.className = 'chat-md-heading';
+      h.append(renderInlineNodes(document, block.text));
+      return h;
+    }
+    if (block.type === 'list') {
+      const ul = document.createElement('ul');
+      ul.className = 'chat-md-list';
+      for (const item of block.items) {
+        const li = document.createElement('li');
+        li.append(renderInlineNodes(document, item));
+        ul.append(li);
+      }
+      return ul;
+    }
+    if (block.type === 'quote') {
+      const bq = document.createElement('blockquote');
+      bq.className = 'chat-md-quote';
+      bq.append(renderInlineNodes(document, block.text));
+      return bq;
+    }
+    const p = document.createElement('p');
+    p.className = 'chat-md-para';
+    p.append(renderInlineNodes(document, block.text));
+    return p;
+  }
+
+  // U3-D: 앞선 확정 블록 DOM은 그대로 재사용하고 마지막·변경된 블록만 갱신한다.
+  function renderMarkdownInto(container, text, cache) {
     const blocks = parseMarkdownBlocks(text);
-    for (const block of blocks) {
-      if (block.type === 'code') {
-        const wrap = document.createElement('div');
-        wrap.className = 'chat-code-block';
-        const head = document.createElement('div');
-        head.className = 'chat-code-head';
-        const lang = document.createElement('span');
-        lang.textContent = block.lang;
-        const copyBtn = document.createElement('button');
-        copyBtn.type = 'button';
-        copyBtn.className = 'chat-code-copy';
-        copyBtn.textContent = '복사';
-        copyBtn.onclick = async () => {
-          try {
-            await api.copy(block.code);
-            copyBtn.textContent = '복사됨 ✓';
-            setTimeout(() => { copyBtn.textContent = '복사'; }, 1200);
-          } catch (error) { report(error); }
-        };
-        head.append(lang, copyBtn);
-        const pre = document.createElement('pre');
-        const code = document.createElement('code');
-        code.textContent = block.code;
-        pre.append(code);
-        wrap.append(head, pre);
-        container.append(wrap);
-      } else if (block.type === 'heading') {
-        const h = document.createElement('h' + Math.min(4, block.level + 1));
-        h.className = 'chat-md-heading';
-        h.append(renderInlineNodes(document, block.text));
-        container.append(h);
-      } else if (block.type === 'list') {
-        const ul = document.createElement('ul');
-        ul.className = 'chat-md-list';
-        for (const item of block.items) {
-          const li = document.createElement('li');
-          li.append(renderInlineNodes(document, item));
-          ul.append(li);
-        }
-        container.append(ul);
-      } else if (block.type === 'quote') {
-        const bq = document.createElement('blockquote');
-        bq.className = 'chat-md-quote';
-        bq.append(renderInlineNodes(document, block.text));
-        container.append(bq);
+    const state = cache || { keys: [], nodes: [], placeholder: false };
+    if (state.placeholder) {
+      container.replaceChildren();
+      state.keys = [];
+      state.nodes = [];
+      state.placeholder = false;
+    }
+    const { keepPrefix, nextKeys } = computeBlockPatch(state.keys, blocks);
+    // 잉여 뒤쪽 노드 제거
+    while (state.nodes.length > blocks.length) {
+      const removed = state.nodes.pop();
+      removed?.remove();
+    }
+    for (let i = keepPrefix; i < blocks.length; i++) {
+      const block = blocks[i];
+      const existing = state.nodes[i];
+      // 같은 언어의 코드 블록이 커지는 중이면 <code> 텍스트만 제자리 갱신한다.
+      if (existing && block.type === 'code' && existing.classList?.contains('chat-code-block') && existing.dataset.lang === block.lang && existing._codeEl) {
+        existing._codeEl.textContent = block.code;
+        existing._codeText = block.code;
+        continue;
+      }
+      const nextNode = createMarkdownBlockNode(block);
+      if (existing) {
+        existing.replaceWith(nextNode);
+        state.nodes[i] = nextNode;
       } else {
-        const p = document.createElement('p');
-        p.className = 'chat-md-para';
-        p.append(renderInlineNodes(document, block.text));
-        container.append(p);
+        container.append(nextNode);
+        state.nodes.push(nextNode);
       }
     }
+    state.keys = nextKeys;
+    return state;
   }
 
   function openAgentChatTab({ conversationId = null, provider = 'claude', cwd, sessionId = null, name, area = workAreaFor(), initialPrompt = '' } = {}) {
@@ -312,6 +351,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     header.append(titleGroup, headerActions);
 
     // ── 타임라인 ────────────────────────────────────────────────────────
+    const timelineWrap = document.createElement('div');
+    timelineWrap.className = 'chat-timeline-wrap';
     const timeline = document.createElement('div');
     timeline.className = 'chat-timeline';
     const emptyState = document.createElement('div');
@@ -323,6 +364,21 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     emptySub.textContent = '매 턴 시작 전 자동으로 Git 체크포인트를 남겨 1클릭으로 되돌릴 수 있습니다. 상단에서 언제든 터미널(TUI)로 전환할 수 있습니다.';
     emptyState.append(emptyTitle, emptySub);
     timeline.append(emptyState);
+
+    // U3-D: 바닥에서 40px 초과로 올라가 있을 때 새 내용이 오면 표시하는 점프 버튼
+    const jumpBtn = document.createElement('button');
+    jumpBtn.type = 'button';
+    jumpBtn.className = 'chat-scroll-jump';
+    jumpBtn.textContent = '아래로 ↓ 새 내용';
+    jumpBtn.hidden = true;
+    jumpBtn.onclick = () => {
+      timeline.scrollTop = timeline.scrollHeight;
+      jumpBtn.hidden = true;
+    };
+    timeline.addEventListener('scroll', () => {
+      if (isNearBottom(timeline, 40)) jumpBtn.hidden = true;
+    }, { passive: true });
+    timelineWrap.append(timeline, jumpBtn);
 
     // ── 하단 입력(스마트 컴포저 공용 로직) ───────────────────────────────
     const footer = document.createElement('div');
@@ -362,7 +418,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     inputRow.append(textarea, abortBtn, sendBtn);
     footer.append(suggestPop, queueBar, attachBar, inputRow);
-    host.append(header, timeline, footer);
+    host.append(header, timelineWrap, footer);
 
     async function restoreTurnCheckpoint(turn, btn) {
       if (!turn.checkpoint?.ref || !workCwd) return;
@@ -388,7 +444,101 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
     }
 
-    function renderTurnDom(turn) {
+    // U3-D: 스트리밍 델타를 프레임당 1회(requestAnimationFrame)로 모아 그린다.
+    let renderRafId = null;
+    const pendingRenderTurns = new Set();
+
+    function scheduleTurnRender(turn) {
+      pendingRenderTurns.add(turn);
+      if (renderRafId !== null) return;
+      renderRafId = requestAnimationFrame(() => {
+        renderRafId = null;
+        const batch = [...pendingRenderTurns];
+        pendingRenderTurns.clear();
+        for (const t of batch) renderTurnDom(t, { fromStream: true });
+      });
+    }
+
+    function flushTurnRender(turn, opts = {}) {
+      if (renderRafId !== null) {
+        cancelAnimationFrame(renderRafId);
+        renderRafId = null;
+      }
+      pendingRenderTurns.delete(turn);
+      for (const other of pendingRenderTurns) renderTurnDom(other, { fromStream: true });
+      pendingRenderTurns.clear();
+      renderTurnDom(turn, opts);
+    }
+
+    function syncTurnToolsDom(turn) {
+      if (!turn.tools.length) {
+        if (turn.toolsDetails) {
+          turn.toolsDetails.remove();
+          turn.toolsDetails = null;
+          turn.toolsSummary = null;
+          turn.toolNodes = null;
+        }
+        return;
+      }
+      // U3-D: 같은 <details> 요소를 재사용해 사용자가 펼친 상태를 유지한다.
+      if (!turn.toolsDetails) {
+        const det = document.createElement('details');
+        det.className = 'chat-tools-details';
+        det.dataset.turnId = turn.id;
+        const sum = document.createElement('summary');
+        det.append(sum);
+        turn.toolsHost.replaceChildren(det);
+        turn.toolsDetails = det;
+        turn.toolsSummary = sum;
+        turn.toolNodes = new Map();
+      }
+      turn.toolsSummary.textContent = summarizeToolCalls(turn.tools);
+      const seen = new Set();
+      for (let i = 0; i < turn.tools.length; i++) {
+        const t = turn.tools[i];
+        const key = t.id || String(i);
+        seen.add(key);
+        let entry = turn.toolNodes.get(key);
+        if (!entry) {
+          const item = document.createElement('div');
+          item.className = 'chat-tool-item';
+          const title = document.createElement('strong');
+          item.append(title);
+          entry = { item, title, preIn: null, preOut: null };
+          turn.toolNodes.set(key, entry);
+          turn.toolsDetails.append(item);
+        }
+        if (t.isError) entry.item.dataset.error = 'true';
+        else delete entry.item.dataset.error;
+        entry.title.textContent = t.name + (t.done ? (t.isError ? ' ✗' : ' ✓') : ' …');
+        if (t.input) {
+          if (!entry.preIn) {
+            entry.preIn = document.createElement('pre');
+            entry.item.append(entry.preIn);
+          }
+          const clipped = t.input.slice(0, 600);
+          if (entry.preIn.textContent !== clipped) entry.preIn.textContent = clipped;
+        }
+        if (t.output) {
+          if (!entry.preOut) {
+            entry.preOut = document.createElement('pre');
+            entry.preOut.className = 'chat-tool-out';
+            entry.item.append(entry.preOut);
+          }
+          const clipped = t.output.slice(0, 800);
+          if (entry.preOut.textContent !== clipped) entry.preOut.textContent = clipped;
+        }
+      }
+      for (const [key, entry] of turn.toolNodes.entries()) {
+        if (!seen.has(key)) {
+          entry.item.remove();
+          turn.toolNodes.delete(key);
+        }
+      }
+    }
+
+    function renderTurnDom(turn, { forceScroll = false, fromStream = false } = {}) {
+      const stickToBottom = forceScroll || isNearBottom(timeline, 40);
       if (!turn.el) {
         emptyState.hidden = true;
         const wrap = document.createElement('article');
@@ -429,85 +579,70 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         turn.toolsHost = toolsHost;
         turn.mdHost = mdHost;
         turn.foot = foot;
+        turn.mdCache = { keys: [], nodes: [], placeholder: false };
       }
 
-      // 도구 호출 접이식 요약
-      if (turn.tools.length) {
-        const det = document.createElement('details');
-        det.className = 'chat-tools-details';
-        const sum = document.createElement('summary');
-        sum.textContent = summarizeToolCalls(turn.tools);
-        det.append(sum);
-        for (const t of turn.tools) {
-          const item = document.createElement('div');
-          item.className = 'chat-tool-item';
-          if (t.isError) item.dataset.error = 'true';
-          const title = document.createElement('strong');
-          title.textContent = t.name + (t.done ? (t.isError ? ' ✗' : ' ✓') : ' …');
-          item.append(title);
-          if (t.input) {
-            const preIn = document.createElement('pre');
-            preIn.textContent = t.input.slice(0, 600);
-            item.append(preIn);
-          }
-          if (t.output) {
-            const preOut = document.createElement('pre');
-            preOut.className = 'chat-tool-out';
-            preOut.textContent = t.output.slice(0, 800);
-            item.append(preOut);
-          }
-          det.append(item);
-        }
-        turn.toolsHost.replaceChildren(det);
+      // 도구 호출 접이식 요약 (펼침 상태 보존)
+      syncTurnToolsDom(turn);
+
+      if (turn.assistantText) {
+        turn.mdCache = renderMarkdownInto(turn.mdHost, turn.assistantText, turn.mdCache);
       } else {
-        turn.toolsHost.replaceChildren();
+        let placeholderText = '';
+        if (turn.status === 'streaming') placeholderText = '응답 생성 중…';
+        else if (turn.status === 'error') placeholderText = turn.errorMessage || '오류가 발생했습니다.';
+        else if (turn.status === 'aborted') placeholderText = '(사용자가 응답 생성을 중단했습니다.)';
+        if (placeholderText) {
+          turn.mdHost.textContent = placeholderText;
+          turn.mdCache = { keys: [], nodes: [], placeholder: true };
+        }
       }
 
-      if (turn.assistantText) {
-        renderMarkdownInto(turn.mdHost, turn.assistantText);
-      } else if (turn.status === 'streaming') {
-        turn.mdHost.textContent = '응답 생성 중…';
-      } else if (turn.status === 'error') {
-        turn.mdHost.textContent = turn.errorMessage || '오류가 발생했습니다.';
-      } else if (turn.status === 'aborted') {
-        turn.mdHost.textContent = '(사용자가 응답 생성을 중단했습니다.)';
+      // 바닥 상태 줄은 상태가 바뀌었거나 아직 그려지지 않았을 때만 갱신한다.
+      const footSig = `${turn.status}|${turn.durationMs || 0}|${Boolean(turn.assistantText)}|${Boolean(turn.checkpoint?.ref)}`;
+      if (turn.footSig !== footSig) {
+        turn.footSig = footSig;
+        turn.foot.replaceChildren();
+        const statusSpan = document.createElement('span');
+        statusSpan.className = 'chat-turn-status';
+        if (turn.status === 'streaming') statusSpan.textContent = '생성 중…';
+        else if (turn.status === 'error') statusSpan.textContent = '오류';
+        else if (turn.status === 'aborted') statusSpan.textContent = '중단됨';
+        else {
+          const secs = turn.durationMs ? (turn.durationMs / 1000).toFixed(1) + 's' : '';
+          statusSpan.textContent = ['완료', secs].filter(Boolean).join(' · ');
+        }
+        turn.foot.append(statusSpan);
+
+        if (turn.assistantText) {
+          const copyResp = document.createElement('button');
+          copyResp.type = 'button';
+          copyResp.className = 'chat-foot-btn';
+          copyResp.textContent = '답변 복사';
+          copyResp.onclick = async () => {
+            await api.copy(turn.assistantText).catch(report);
+            toast('답변을 복사했습니다.', { kind: 'info', timeout: 1800 });
+          };
+          turn.foot.append(copyResp);
+        }
+
+        if (turn.checkpoint?.ref && turn.status !== 'streaming') {
+          const undoBtn = document.createElement('button');
+          undoBtn.type = 'button';
+          undoBtn.className = 'chat-foot-btn undo';
+          undoBtn.textContent = '이 턴 전으로 복구';
+          undoBtn.title = '이 프롬프트를 보내기 직전의 Git 워킹트리 스냅샷으로 안전 복구';
+          undoBtn.onclick = () => restoreTurnCheckpoint(turn, undoBtn);
+          turn.foot.append(undoBtn);
+        }
       }
 
-      turn.foot.replaceChildren();
-      const statusSpan = document.createElement('span');
-      statusSpan.className = 'chat-turn-status';
-      if (turn.status === 'streaming') statusSpan.textContent = '생성 중…';
-      else if (turn.status === 'error') statusSpan.textContent = '오류';
-      else if (turn.status === 'aborted') statusSpan.textContent = '중단됨';
-      else {
-        const secs = turn.durationMs ? (turn.durationMs / 1000).toFixed(1) + 's' : '';
-        statusSpan.textContent = ['완료', secs].filter(Boolean).join(' · ');
+      if (stickToBottom) {
+        timeline.scrollTop = timeline.scrollHeight;
+        jumpBtn.hidden = true;
+      } else if (fromStream || turn.status === 'streaming') {
+        jumpBtn.hidden = false;
       }
-      turn.foot.append(statusSpan);
-
-      if (turn.assistantText) {
-        const copyResp = document.createElement('button');
-        copyResp.type = 'button';
-        copyResp.className = 'chat-foot-btn';
-        copyResp.textContent = '답변 복사';
-        copyResp.onclick = async () => {
-          await api.copy(turn.assistantText).catch(report);
-          toast('답변을 복사했습니다.', { kind: 'info', timeout: 1800 });
-        };
-        turn.foot.append(copyResp);
-      }
-
-      if (turn.checkpoint?.ref && turn.status !== 'streaming') {
-        const undoBtn = document.createElement('button');
-        undoBtn.type = 'button';
-        undoBtn.className = 'chat-foot-btn undo';
-        undoBtn.textContent = '이 턴 전으로 복구';
-        undoBtn.title = '이 프롬프트를 보내기 직전의 Git 워킹트리 스냅샷으로 안전 복구';
-        undoBtn.onclick = () => restoreTurnCheckpoint(turn, undoBtn);
-        turn.foot.append(undoBtn);
-      }
-
-      timeline.scrollTop = timeline.scrollHeight;
     }
 
     function renderAttachBar() {
@@ -618,7 +753,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       turns.push(turn);
       currentTurn = turn;
       setStreaming(true);
-      renderTurnDom(turn);
+      flushTurnRender(turn, { forceScroll: true });
       try {
         await api.chatSend({
           chatId,
@@ -639,7 +774,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         turn.errorMessage = String(error?.message ?? error);
         setStreaming(false);
         currentTurn = null;
-        renderTurnDom(turn);
+        flushTurnRender(turn);
         saveConversationNow();
         return false;
       }
@@ -677,10 +812,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (!turn) return;
       if (ev.type === 'delta') {
         turn.assistantText += ev.text;
-        renderTurnDom(turn);
+        scheduleTurnRender(turn);
       } else if (ev.type === 'message-text') {
         if (!turn.assistantText) turn.assistantText = ev.text;
-        renderTurnDom(turn);
+        scheduleTurnRender(turn);
       } else if (ev.type === 'tool-start') {
         const existing = turn.tools.find(t => t.id === ev.id);
         if (existing) {
@@ -688,7 +823,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         } else {
           turn.tools.push({ id: ev.id, name: ev.name, input: ev.input || '', output: '', done: false, isError: false });
         }
-        renderTurnDom(turn);
+        scheduleTurnRender(turn);
       } else if (ev.type === 'tool-result') {
         const existing = turn.tools.find(t => t.id === ev.id) ?? turn.tools.at(-1);
         if (existing) {
@@ -696,7 +831,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           existing.isError = Boolean(ev.isError);
           existing.done = true;
         }
-        renderTurnDom(turn);
+        scheduleTurnRender(turn);
       } else if (ev.type === 'done') {
         if (ev.sessionId) { currentSessionId = ev.sessionId; syncSessionPill(); }
         if (!turn.assistantText && ev.resultText) turn.assistantText = ev.resultText;
@@ -704,7 +839,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         turn.durationMs = ev.durationMs ?? (Date.now() - turn.startedAt);
         setStreaming(false);
         currentTurn = null;
-        renderTurnDom(turn);
+        flushTurnRender(turn);
         syncSessionWatch();
         saveConversationNow();
         drainChatQueue();
@@ -715,14 +850,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         currentTurn = null;
         queue.nextReady(chatId, 'failed');
         renderQueueBar();
-        renderTurnDom(turn);
+        flushTurnRender(turn);
         syncSessionWatch();
         saveConversationNow();
       } else if (ev.type === 'aborted') {
         turn.status = 'aborted';
         setStreaming(false);
         currentTurn = null;
-        renderTurnDom(turn);
+        flushTurnRender(turn);
         syncSessionWatch();
         saveConversationNow();
       }
@@ -825,6 +960,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       provider,
       focusEditor: () => textarea.focus(),
       onClose: () => {
+        if (renderRafId !== null) { cancelAnimationFrame(renderRafId); renderRafId = null; }
+        pendingRenderTurns.clear();
         if (streaming) api.chatAbort?.(chatId).catch(() => {});
         saveConversationNow();
         window.hermitSessions?.unwatch?.(chatId);
