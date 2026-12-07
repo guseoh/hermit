@@ -42,9 +42,15 @@ export function composePayload(text, attachments = []) {
   return body ? `${body}\n\n${suffix}` : suffix;
 }
 
+// 작업 세션 패인(task 연결)은 turns-queue 하나만 자동 전송을 맡고, 일반 터미널은 composer-queue가 맡는다.
+export function queueOwnerForPane(pane) {
+  return pane?.tab?.task?.id ? 'turns-queue' : 'composer';
+}
+
 export function createPromptQueue() {
-  const queues = new Map(); // paneId -> Array<entry>
-  const paused = new Set(); // paneId
+  const queues = new Map();  // paneId -> Array<entry>
+  const paused = new Set();  // paneId
+  const sending = new Map(); // paneId -> itemId (보내는 중 중복 dispatch 방지)
   let seq = 1;
 
   function ensure(paneId) {
@@ -52,17 +58,31 @@ export function createPromptQueue() {
     return queues.get(paneId);
   }
 
-  function enqueue(paneId, { text, attachments = [] }) {
-    if (!paneId) return null;
+  function makeItem({ text, attachments = [], meta = null }) {
     const clean = String(text ?? '').trim();
     if (!clean && !attachments.length) return null;
-    const item = {
+    return {
       id: 'q-' + (seq++),
       text: clean,
       attachments: [...attachments],
+      ...(meta ? { meta } : {}),
       createdAt: Date.now()
     };
+  }
+
+  function enqueue(paneId, entry) {
+    if (!paneId) return null;
+    const item = makeItem(entry ?? {});
+    if (!item) return null;
     ensure(paneId).push(item);
+    return item;
+  }
+
+  function enqueueFront(paneId, entry) {
+    if (!paneId) return null;
+    const item = makeItem(entry ?? {});
+    if (!item) return null;
+    ensure(paneId).unshift(item);
     return item;
   }
 
@@ -76,6 +96,7 @@ export function createPromptQueue() {
     const idx = arr.findIndex(item => item.id === id);
     if (idx < 0) return false;
     arr.splice(idx, 1);
+    if (sending.get(paneId) === id) sending.delete(paneId);
     if (!arr.length) paused.delete(paneId);
     return true;
   }
@@ -84,6 +105,7 @@ export function createPromptQueue() {
     if (!paneId) return;
     queues.delete(paneId);
     paused.delete(paneId);
+    sending.delete(paneId);
   }
 
   function isPaused(paneId) {
@@ -96,12 +118,35 @@ export function createPromptQueue() {
     else paused.delete(paneId);
   }
 
-  // 패인 상태가 바뀔 때 호출: waiting/failed이면 안전 일시정지, done/idle이면 다음 대기 항목을 꺼낸다.
+  function isSending(paneId) {
+    return sending.has(paneId);
+  }
+
+  // 전송에 성공한 뒤에만 맨 앞 항목을 뺀다(사이에 목록이 바뀌어 맨 앞이 다르면 빼지 않는다).
+  function ack(paneId, itemId) {
+    if (!paneId) return false;
+    if (sending.get(paneId) === itemId) sending.delete(paneId);
+    const arr = queues.get(paneId);
+    if (!arr || !arr.length || arr[0].id !== itemId) return false;
+    arr.shift();
+    if (!arr.length) paused.delete(paneId);
+    return true;
+  }
+
+  // 전송에 실패하면 항목을 그대로 남기고 전송 중 표시를 푼다(기본으로 일시정지).
+  function fail(paneId, itemId, { pause = true } = {}) {
+    if (!paneId) return;
+    if (!itemId || sending.get(paneId) === itemId) sending.delete(paneId);
+    if (pause && queues.get(paneId)?.length) paused.add(paneId);
+  }
+
+  // 패인 상태가 바뀔 때 호출: waiting/failed이면 안전 일시정지, done/idle이면 꺼내지 않고 맨 앞 항목만 돌려준다.
   function nextReady(paneId, state) {
     if (!paneId) return { action: 'none' };
     const arr = queues.get(paneId);
     if (!arr || !arr.length) {
       paused.delete(paneId);
+      sending.delete(paneId);
       return { action: 'none' };
     }
     if (state === 'waiting' || state === 'failed') {
@@ -109,13 +154,14 @@ export function createPromptQueue() {
       paused.add(paneId);
       return newlyPaused ? { action: 'paused', reason: state } : { action: 'none' };
     }
-    if (paused.has(paneId)) return { action: 'none' };
+    if (paused.has(paneId) || sending.has(paneId)) return { action: 'none' };
     if (state === 'done' || state === 'idle') {
-      const item = arr.shift();
+      const item = arr[0];
+      sending.set(paneId, item.id);
       return { action: 'dispatch', item };
     }
     return { action: 'none' };
   }
 
-  return { enqueue, list, remove, clear, isPaused, setPaused, nextReady };
+  return { enqueue, enqueueFront, list, remove, clear, isPaused, setPaused, isSending, ack, fail, nextReady };
 }

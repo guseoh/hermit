@@ -11,9 +11,10 @@ const { randomUUID } = require('node:crypto');
 const version = 1;
 const idPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const agents = new Set(['claude', 'codex', 'agy', 'custom']);
-const sources = new Set(['pty', 'shell', 'hook']);
-const kinds = new Set(['run-start', 'run-end', 'run-missing', 'turn-start', 'turn-wait', 'turn-done', 'turn-fail']);
-const turnStatus = { 'turn-start': 'working', 'turn-wait': 'waiting', 'turn-done': 'done', 'turn-fail': 'failed' };
+const sources = new Set(['pty', 'shell', 'hook', 'input']);
+const kinds = new Set(['run-start', 'run-end', 'run-missing', 'turn-start', 'turn-wait', 'turn-idle', 'turn-done', 'turn-fail']);
+const turnStatus = { 'turn-start': 'working', 'turn-wait': 'waiting', 'turn-idle': 'running', 'turn-done': 'done', 'turn-fail': 'failed' };
+const waitKinds = new Set(['permission', 'other', 'unknown']);
 const active = status => status !== 'ended';
 // 같은 패널에서 이 시간 안에 같은 에이전트로 다시 온 시작 신호는 같은 실행으로 본다.
 const restartGraceMs = 5000;
@@ -53,6 +54,8 @@ function createRunStore({ file, now = Date.now, newId = randomUUID, onChange = (
     run.status = 'ended';
     run.endedAt = at;
     run.turnStartedAt = null;
+    run.waitKind = null;
+    run.waitDetail = null;
     run.lastEventAt = at;
     if (Number.isInteger(exitCode)) run.exitCode = exitCode;
     run.endReason = reason;
@@ -96,6 +99,9 @@ function createRunStore({ file, now = Date.now, newId = randomUUID, onChange = (
       lastEvent: null,
       session: null,
       unseen: false,
+      waitSeq: 0,
+      waitKind: null,
+      waitDetail: null,
       exitCode: null,
       endReason: null
     };
@@ -149,8 +155,10 @@ function createRunStore({ file, now = Date.now, newId = randomUUID, onChange = (
     if (session && idPattern.test(session)) run.session = session;
     run.lastEventAt = at;
     if (input.source === 'hook') run.hook = true;
-    // 완료·실패 뒤에 온 입력 대기는 유휴 알림이다(Claude Notification). 결과 상태를 덮지 않는다.
+    // 완료·실패 뒤에 온 입력 대기·유휴 알림은 결과 상태를 덮지 않는다.
     if (to === 'waiting' && (from === 'done' || from === 'failed')) return { run: snapshot(run), change: { kind, from, to: from, changed: false, event } };
+    // turn-idle은 working이나 waiting일 때만 running(턴 없음)으로 돌린다.
+    if (kind === 'turn-idle' && from !== 'working' && from !== 'waiting') return { run: snapshot(run), change: { kind, from, to: from, changed: false, event } };
     // 같은 상태라도 늦게 온 완료·실패(다음 턴)나 다른 이벤트(agy-error 뒤 agy-quota)는 새 변화로 본다.
     const nextResult = from === to && (to === 'done' || to === 'failed') && (at - previousAt >= duplicateMs || (!!event && event !== previousEvent));
     if (from === to && !nextResult) {
@@ -161,10 +169,22 @@ function createRunStore({ file, now = Date.now, newId = randomUUID, onChange = (
     if (to === 'working') {
       run.turnStartedAt = at;
       run.unseen = false;
+      run.waitKind = null;
+      run.waitDetail = null;
     } else if (to === 'waiting') {
       run.turnStartedAt ??= at;
+      run.waitSeq = (Number.isInteger(run.waitSeq) ? run.waitSeq : 0) + 1;
+      run.waitKind = waitKinds.has(input.waitKind) ? input.waitKind : null;
+      run.waitDetail = clean(input.waitDetail, 120) ?? null;
+    } else if (to === 'running') {
+      // turn-idle: 턴 시작 시각과 waiting 정보만 지우고 unseen은 유지한다.
+      run.turnStartedAt = null;
+      run.waitKind = null;
+      run.waitDetail = null;
     } else {
       run.turnStartedAt = null;
+      run.waitKind = null;
+      run.waitDetail = null;
       run.unseen = true;
     }
     const change = { kind, from, to, changed: true, event };

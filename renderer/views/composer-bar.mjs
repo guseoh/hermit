@@ -1,0 +1,955 @@
+// U4-A: 채팅·터미널 공통 컴포저 바(createComposerBar).
+// 둥근 입력 상자(+ 첨부 / 입력 / ↑ 전송·■ 중단) + 아래 선택 줄(폴더·브랜치·worktree | 모델·추론·권한·컨텍스트 원형 게이지)
+// + 위로 열리는 모델·추론 팝오버(폭 280px) + @멘션·/프리셋·이미지 붙여넣기.
+import { defaultSlashPresets, detectTrigger } from '../core/composer-queue.mjs';
+import {
+  isValidModelId,
+  shouldShowSelectorRow,
+  effortOptionsFor,
+  permissionOptionsFor,
+  permissionShortLabel,
+  formatArgsPreview,
+  formatContextChip
+} from '../core/composer-rules.mjs';
+
+const capsCache = new Map(); // provider -> caps object
+const capsPending = new Map(); // provider -> Promise
+const fileCache = new Map(); // cwd -> { at, files }
+const branchCache = new Map(); // cwd -> { at, branch }
+
+function ensureCapabilities(provider, onLoaded) {
+  if (!provider || !['claude', 'codex', 'agy'].includes(provider)) return null;
+  if (capsCache.has(provider)) return capsCache.get(provider);
+  if (!capsPending.has(provider) && typeof window !== 'undefined' && window.workbench?.agentCapabilities) {
+    const p = window.workbench.agentCapabilities(provider).then(res => {
+      capsPending.delete(provider);
+      if (res) capsCache.set(provider, res);
+      onLoaded?.(res);
+      return res;
+    }).catch(() => { capsPending.delete(provider); return null; });
+    capsPending.set(provider, p);
+  }
+  return null;
+}
+
+function setIcon(el, name) {
+  if (typeof window !== 'undefined' && typeof window.setPanelIconSvg === 'function') {
+    window.setPanelIconSvg(el, name);
+  }
+}
+
+function makeContextRingSvg(pct) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.classList.add('composer-ctx-ring');
+  const r = 5.5;
+  const c = 2 * Math.PI * r;
+  const track = document.createElementNS(ns, 'circle');
+  track.setAttribute('cx', '8');
+  track.setAttribute('cy', '8');
+  track.setAttribute('r', String(r));
+  track.setAttribute('fill', 'none');
+  track.setAttribute('stroke', 'currentColor');
+  track.setAttribute('stroke-opacity', '0.24');
+  track.setAttribute('stroke-width', '2');
+  svg.append(track);
+  if (Number.isFinite(pct)) {
+    const fill = document.createElementNS(ns, 'circle');
+    fill.setAttribute('cx', '8');
+    fill.setAttribute('cy', '8');
+    fill.setAttribute('r', String(r));
+    fill.setAttribute('fill', 'none');
+    fill.setAttribute('stroke', 'currentColor');
+    fill.setAttribute('stroke-width', '2');
+    fill.setAttribute('stroke-linecap', 'round');
+    const dash = Number(((c * Math.max(0, Math.min(100, pct))) / 100).toFixed(2));
+    fill.setAttribute('stroke-dasharray', `${dash} ${c.toFixed(2)}`);
+    fill.setAttribute('transform', 'rotate(-90 8 8)');
+    svg.append(fill);
+  }
+  return svg;
+}
+
+function folderBaseName(cwd) {
+  if (!cwd) return '폴더 없음';
+  return String(cwd).split(/[\\/]/).filter(Boolean).at(-1) || cwd;
+}
+
+function modelDisplayLabel(provider, modelId) {
+  if (!modelId) return 'CLI 기본값';
+  const list = typeof window !== 'undefined' ? (window.hermitAgents?.models?.(provider) ?? []) : [];
+  const found = list.find(m => m.id === modelId);
+  return found ? found.label : modelId;
+}
+
+function effortShortLabel(effort) {
+  const map = { low: '낮음', medium: '중간', high: '높음', xhigh: '최대', max: '최대' };
+  return effort ? (map[effort] || effort) : '';
+}
+
+export function createComposerBar({
+  mode = 'chat',
+  getContext,
+  onSubmit,
+  onQueue,
+  onAbort,
+  onConfigChange,
+  onOpenSession,
+  onEscape,
+  onClose,
+  inputId = null,
+  placeholder = ''
+} = {}) {
+  const attachments = []; // { name, path, kind }
+  let suggestItems = [];
+  let suggestIndex = 0;
+  let activeTrigger = null;
+  let modelPopoverOpen = false;
+  let customModelMode = false;
+  let customModelError = '';
+  let localSwitchStatus = null; // { text, kind }
+
+  const el = document.createElement('div');
+  el.className = 'composer-bar';
+  el.dataset.mode = mode;
+
+  const suggestPop = document.createElement('div');
+  suggestPop.className = 'composer-suggest';
+  suggestPop.hidden = true;
+  suggestPop.setAttribute('role', 'listbox');
+
+  const queueBar = document.createElement('div');
+  queueBar.className = 'composer-queue-bar';
+  queueBar.hidden = true;
+
+  const attachBar = document.createElement('div');
+  attachBar.className = 'composer-attach-bar';
+  attachBar.hidden = true;
+
+  // ── 입력 줄: 둥근 상자(radius 10, #212121), 왼쪽 +, 오른쪽 ↑/■ ───────
+  const box = document.createElement('div');
+  box.className = 'composer-box';
+
+  const attachBtn = document.createElement('button');
+  attachBtn.type = 'button';
+  attachBtn.className = 'composer-icon-btn composer-attach-btn';
+  attachBtn.title = '첨부(@diff, @error, 파일, 이미지)';
+  attachBtn.setAttribute('aria-label', '첨부 추가');
+  attachBtn.textContent = '+';
+
+  const textarea = document.createElement('textarea');
+  if (inputId) textarea.id = inputId;
+  textarea.className = 'composer-textarea';
+  textarea.rows = mode === 'chat' ? 2 : 1;
+  textarea.placeholder = placeholder || '프롬프트 입력 (Enter 전송 · Shift+Enter 줄바꿈 · @파일/diff/error · /프리셋 · Ctrl+V 스크린샷)';
+  textarea.setAttribute('aria-label', mode === 'chat' ? '에이전트 채팅 입력' : '에이전트 프롬프트 입력');
+
+  const boxActions = document.createElement('div');
+  boxActions.className = 'composer-box-actions';
+
+  const queueBtn = document.createElement('button');
+  queueBtn.type = 'button';
+  queueBtn.className = 'composer-queue-add-btn';
+  queueBtn.textContent = '대기열 +';
+  queueBtn.title = '현재 작업이 끝난 뒤 자동 실행되도록 대기열에 추가';
+  queueBtn.hidden = mode !== 'terminal';
+
+  const stopBtn = document.createElement('button');
+  stopBtn.type = 'button';
+  stopBtn.className = 'composer-action-btn composer-stop-btn';
+  stopBtn.textContent = '■';
+  stopBtn.title = '응답 중단';
+  stopBtn.setAttribute('aria-label', '응답 중단');
+  stopBtn.hidden = true;
+  stopBtn.onclick = () => onAbort?.();
+
+  const sendBtn = document.createElement('button');
+  sendBtn.type = 'button';
+  sendBtn.className = 'composer-action-btn composer-send-btn';
+  sendBtn.textContent = '↑';
+  sendBtn.title = '전송 (Enter)';
+  sendBtn.setAttribute('aria-label', '전송');
+
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'composer-icon-btn composer-close-btn';
+  closeBtn.textContent = '×';
+  closeBtn.title = '컴포저 닫기 (Ctrl+Shift+Space)';
+  closeBtn.setAttribute('aria-label', '컴포저 닫기');
+  closeBtn.hidden = !onClose;
+  closeBtn.onclick = () => onClose?.();
+
+  boxActions.append(queueBtn, stopBtn, sendBtn, closeBtn);
+  box.append(attachBtn, textarea, boxActions);
+
+  // ── 선택 줄 (입력 줄 아래 칩 한 줄, 셸 패인에는 숨김) ───────────────
+  const selectors = document.createElement('div');
+  selectors.className = 'composer-selectors';
+
+  const locGroup = document.createElement('div');
+  locGroup.className = 'composer-loc-group';
+
+  const folderChip = document.createElement('button');
+  folderChip.type = 'button';
+  folderChip.className = 'composer-sel-chip loc-chip loc-folder';
+  const folderIcon = document.createElement('span');
+  folderIcon.className = 'composer-chip-ico';
+  setIcon(folderIcon, 'folder');
+  const folderText = document.createElement('span');
+  folderText.className = 'composer-chip-text';
+  const folderCaret = document.createElement('span');
+  folderCaret.className = 'composer-chip-caret';
+  folderCaret.textContent = '▾';
+  folderChip.append(folderIcon, folderText, folderCaret);
+
+  const branchChip = document.createElement('button');
+  branchChip.type = 'button';
+  branchChip.className = 'composer-sel-chip loc-chip loc-branch';
+  const branchIcon = document.createElement('span');
+  branchIcon.className = 'composer-chip-ico';
+  setIcon(branchIcon, 'branch');
+  const branchText = document.createElement('span');
+  branchText.className = 'composer-chip-text';
+  const branchCaret = document.createElement('span');
+  branchCaret.className = 'composer-chip-caret';
+  branchCaret.textContent = '▾';
+  branchChip.append(branchIcon, branchText, branchCaret);
+
+  const wtChip = document.createElement('button');
+  wtChip.type = 'button';
+  wtChip.className = 'composer-sel-chip loc-chip loc-worktree';
+  const wtCheck = document.createElement('span');
+  wtCheck.className = 'composer-wt-check';
+  wtCheck.textContent = '☐';
+  const wtText = document.createElement('span');
+  wtText.className = 'composer-chip-text';
+  wtText.textContent = 'worktree';
+  wtChip.append(wtCheck, wtText);
+
+  locGroup.append(folderChip, branchChip, wtChip);
+
+  const runGroup = document.createElement('div');
+  runGroup.className = 'composer-run-group';
+
+  const switchStatusEl = document.createElement('span');
+  switchStatusEl.className = 'composer-switch-status';
+  switchStatusEl.hidden = true;
+
+  const modelChip = document.createElement('button');
+  modelChip.type = 'button';
+  modelChip.className = 'composer-sel-chip run-chip run-model';
+  modelChip.setAttribute('aria-haspopup', 'dialog');
+  modelChip.setAttribute('aria-expanded', 'false');
+  const modelText = document.createElement('span');
+  modelText.className = 'composer-chip-label';
+  const modelCaret = document.createElement('span');
+  modelCaret.className = 'composer-chip-caret';
+  modelCaret.textContent = '▾';
+  modelChip.append(modelText, modelCaret);
+
+  const permChip = document.createElement('button');
+  permChip.type = 'button';
+  permChip.className = 'composer-sel-chip run-chip run-perm';
+  permChip.setAttribute('aria-haspopup', 'menu');
+  const permText = document.createElement('span');
+  permText.className = 'composer-chip-label';
+  const permCaret = document.createElement('span');
+  permCaret.className = 'composer-chip-caret';
+  permCaret.textContent = '▾';
+  permChip.append(permText, permCaret);
+
+  const ctxChip = document.createElement('button');
+  ctxChip.type = 'button';
+  ctxChip.className = 'composer-sel-chip run-chip run-ctx';
+  ctxChip.setAttribute('aria-haspopup', 'dialog');
+  const ctxRingHost = document.createElement('span');
+  ctxRingHost.className = 'composer-ctx-ring-host';
+  const ctxText = document.createElement('span');
+  ctxText.className = 'composer-chip-label';
+  ctxChip.append(ctxRingHost, ctxText);
+
+  runGroup.append(switchStatusEl, modelChip, permChip, ctxChip);
+  selectors.append(locGroup, runGroup);
+
+  // ── 모델·추론 팝오버 (위로 열림, 폭 280px) ──────────────────────────
+  const modelPopover = document.createElement('div');
+  modelPopover.className = 'composer-model-popover';
+  modelPopover.setAttribute('role', 'dialog');
+  modelPopover.setAttribute('aria-label', '모델 및 추론 수준 선택');
+  modelPopover.hidden = true;
+
+  el.append(suggestPop, modelPopover, queueBar, attachBar, box, selectors);
+
+  // ── 첨부 바 ──────────────────────────────────────────────────────────
+  function renderAttachBar() {
+    if (!attachments.length) {
+      attachBar.hidden = true;
+      attachBar.replaceChildren();
+      return;
+    }
+    attachBar.hidden = false;
+    attachBar.replaceChildren(...attachments.map((att, idx) => {
+      const chip = document.createElement('span');
+      chip.className = 'composer-chip';
+      chip.textContent = (att.kind === 'image' ? '🖼 ' : '📎 ') + att.name;
+      chip.title = att.path || att.name;
+      const rm = document.createElement('button');
+      rm.type = 'button';
+      rm.className = 'composer-chip-rm';
+      rm.textContent = '×';
+      rm.onclick = () => { attachments.splice(idx, 1); renderAttachBar(); };
+      chip.append(rm);
+      return chip;
+    }));
+  }
+
+  function addAttachment(att) {
+    if (!att) return;
+    attachments.push(att);
+    renderAttachBar();
+  }
+
+  // ── @멘션 / /슬래시 자동완성 ─────────────────────────────────────────
+  function hideSuggest() {
+    suggestPop.hidden = true;
+    suggestItems = [];
+    activeTrigger = null;
+  }
+
+  async function loadProjectFiles(cwd) {
+    if (!cwd || !window.workbench?.gitListFiles) return [];
+    const cached = fileCache.get(cwd);
+    if (cached && Date.now() - cached.at < 15000) return cached.files;
+    try {
+      const res = await window.workbench.gitListFiles(cwd);
+      const files = Array.isArray(res) ? res : (Array.isArray(res?.files) ? res.files : []);
+      fileCache.set(cwd, { at: Date.now(), files });
+      return files;
+    } catch { return []; }
+  }
+
+  async function resolveDynamicMention(kind, meta) {
+    const ctx = getContext?.() ?? {};
+    const pane = ctx.pane;
+    if (kind === 'diff') {
+      const cwd = ctx.cwd || pane?.promptDirectory || pane?.cwd;
+      if (!cwd || !window.workbench?.gitDiff) return '';
+      try {
+        const res = await window.workbench.gitDiff(cwd);
+        const diffText = String(typeof res === 'string' ? res : (res?.diff ?? res?.text ?? '')).trim();
+        if (!diffText) { window.toast?.('현재 Git 변경사항이 없습니다.', { kind: 'info', timeout: 1800 }); return ''; }
+        return '\n```diff\n' + diffText.slice(0, 4000) + (diffText.length > 4000 ? '\n... (truncated)' : '') + '\n```\n';
+      } catch { return ''; }
+    }
+    if (kind === 'error') {
+      const failed = (pane?.records ?? []).slice().reverse().find(r => r.ok === false && r.output);
+      if (!failed) { window.toast?.('최근 실패한 명령 기록이 없습니다.', { kind: 'info', timeout: 1800 }); return ''; }
+      const summary = window.hermitResultUtils?.extractErrorSummary?.(failed.output) || failed.output.slice(-2000);
+      return `\n\`\`\`text\n# ${failed.label}\n${summary.slice(0, 2500)}\n\`\`\`\n`;
+    }
+    if (kind === 'pane' && meta?.pane) {
+      const buf = meta.pane.terminal?.buffer?.active;
+      if (!buf) return '';
+      const end = buf.baseY + buf.cursorY;
+      const start = Math.max(0, end - 29);
+      const lines = [];
+      for (let i = start; i <= end; i++) {
+        const l = buf.getLine(i);
+        if (l) lines.push(l.translateToString(true));
+      }
+      return `\n\`\`\`text\n# pane: ${meta.label}\n${lines.join('\n').trim()}\n\`\`\`\n`;
+    }
+    return '';
+  }
+
+  async function applySuggestion(item) {
+    if (!activeTrigger) return;
+    const before = textarea.value.slice(0, activeTrigger.start);
+    const after = textarea.value.slice(activeTrigger.end);
+    let insert = item.insert ?? '';
+    if (item.dynamic) insert = await resolveDynamicMention(item.dynamic, item);
+    if (activeTrigger.kind === 'slash') {
+      textarea.value = insert + (after ? ' ' + after : '');
+      textarea.selectionStart = textarea.selectionEnd = textarea.value.length;
+    } else {
+      textarea.value = before + insert + (insert && !insert.endsWith('\n') ? ' ' : '') + after;
+      const nextPos = (before + insert).length + (insert && !insert.endsWith('\n') ? 1 : 0);
+      textarea.selectionStart = textarea.selectionEnd = nextPos;
+    }
+    hideSuggest();
+    textarea.focus();
+  }
+
+  function renderSuggest() {
+    if (!suggestItems.length) { suggestPop.hidden = true; return; }
+    suggestPop.hidden = false;
+    suggestPop.replaceChildren(...suggestItems.map((item, idx) => {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'composer-suggest-item';
+      row.setAttribute('role', 'option');
+      row.setAttribute('aria-selected', String(idx === suggestIndex));
+      const k = document.createElement('strong');
+      k.textContent = item.title;
+      const d = document.createElement('span');
+      d.textContent = item.desc || '';
+      row.append(k, d);
+      row.onmousedown = e => { e.preventDefault(); applySuggestion(item); };
+      return row;
+    }));
+  }
+
+  async function updateSuggest() {
+    const trig = detectTrigger(textarea.value, textarea.selectionStart);
+    if (!trig) { hideSuggest(); return; }
+    activeTrigger = trig;
+    const q = trig.query.toLowerCase();
+    if (trig.kind === 'slash') {
+      suggestItems = defaultSlashPresets
+        .filter(p => !q || p.command.toLowerCase().includes(q) || p.label.toLowerCase().includes(q))
+        .map(p => ({ title: p.command, desc: p.label + ' — ' + p.desc, insert: p.prompt }));
+    } else {
+      const ctx = getContext?.() ?? {};
+      const specials = [
+        { title: '@diff', desc: '현재 Git 변경사항 첨부', dynamic: 'diff' },
+        { title: '@error', desc: '최근 실패한 명령 에러 요약 첨부', dynamic: 'error' }
+      ];
+      const cur = ctx.pane;
+      const otherPanes = typeof panes !== 'undefined'
+        ? [...panes.values()].filter(p => p !== cur && p.running).slice(0, 4).map(p => {
+          const label = p.tab?.task?.name ?? p.tab?.name ?? '터미널';
+          return { title: '@pane:' + label, desc: '다른 패인의 최근 30줄 출력 첨부', dynamic: 'pane', pane: p, label };
+        })
+        : [];
+      const cwd = ctx.cwd || cur?.promptDirectory || cur?.cwd;
+      const files = (await loadProjectFiles(cwd))
+        .filter(f => !q || f.toLowerCase().includes(q))
+        .slice(0, 8)
+        .map(f => ({ title: '@' + f, desc: '프로젝트 파일 경로', insert: '@' + f }));
+      suggestItems = [...specials, ...otherPanes].filter(s => !q || s.title.toLowerCase().includes(q)).concat(files).slice(0, 10);
+    }
+    suggestIndex = 0;
+    renderSuggest();
+  }
+
+  attachBtn.onclick = () => {
+    const rect = attachBtn.getBoundingClientRect();
+    const insertToken = async kind => {
+      if (kind === 'mention') {
+        const pos = textarea.selectionStart ?? textarea.value.length;
+        textarea.value = textarea.value.slice(0, pos) + '@' + textarea.value.slice(pos);
+        textarea.selectionStart = textarea.selectionEnd = pos + 1;
+        textarea.focus();
+        updateSuggest();
+        return;
+      }
+      const snippet = await resolveDynamicMention(kind);
+      if (snippet) {
+        textarea.value = (textarea.value ? textarea.value + '\n' : '') + snippet;
+        textarea.focus();
+      }
+    };
+    if (typeof window.showContextMenu === 'function') {
+      window.showContextMenu([
+        ['@파일 경로 멘션', () => insertToken('mention')],
+        ['@diff 현재 변경사항 삽입', () => insertToken('diff')],
+        ['@error 최근 실패 명령 삽입', () => insertToken('error')]
+      ], rect.left, Math.max(12, rect.top - 110), '첨부');
+    }
+  };
+
+  // ── 모델·추론 팝오버 ─────────────────────────────────────────────────
+  function closeModelPopover() {
+    modelPopoverOpen = false;
+    customModelMode = false;
+    customModelError = '';
+    modelPopover.hidden = true;
+    modelChip.setAttribute('aria-expanded', 'false');
+  }
+
+  function renderModelPopover() {
+    const ctx = getContext?.() ?? {};
+    const provider = ctx.provider || 'claude';
+    const caps = ensureCapabilities(provider, () => { if (modelPopoverOpen) renderModelPopover(); sync(); });
+    const models = window.hermitAgents?.models?.(provider) ?? [];
+    const modelUnsupported = caps?.model?.supported === false;
+
+    const frag = document.createDocumentFragment();
+
+    const listSec = document.createElement('div');
+    listSec.className = 'cmp-pop-section';
+    const head = document.createElement('div');
+    head.className = 'cmp-pop-title';
+    head.textContent = '모델';
+    listSec.append(head);
+
+    if (modelUnsupported) {
+      const note = document.createElement('p');
+      note.className = 'cmp-pop-note';
+      note.textContent = '이 CLI는 모델 선택 인수를 지원하지 않아 CLI 기본값으로 고정됩니다.';
+      listSec.append(note);
+    } else {
+      for (const m of models) {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'cmp-pop-row';
+        const active = ctx.model === m.id;
+        row.dataset.active = String(active);
+        const textWrap = document.createElement('span');
+        textWrap.className = 'cmp-pop-row-text';
+        const name = document.createElement('strong');
+        name.textContent = m.label;
+        const desc = document.createElement('small');
+        desc.textContent = m.desc || '';
+        textWrap.append(name, desc);
+        const check = document.createElement('span');
+        check.className = 'cmp-pop-check';
+        check.textContent = active ? '✓' : '';
+        row.append(textWrap, check);
+        row.onclick = () => {
+          onConfigChange?.({ model: m.id, source: 'user' });
+          closeModelPopover();
+          sync();
+        };
+        listSec.append(row);
+      }
+
+      // CLI 기본값
+      const defRow = document.createElement('button');
+      defRow.type = 'button';
+      defRow.className = 'cmp-pop-row';
+      const defActive = !ctx.model;
+      defRow.dataset.active = String(defActive);
+      const defWrap = document.createElement('span');
+      defWrap.className = 'cmp-pop-row-text';
+      const defName = document.createElement('strong');
+      defName.textContent = 'CLI 기본값';
+      const defDesc = document.createElement('small');
+      defDesc.textContent = 'CLI 자체 설정 모델을 그대로 사용';
+      defWrap.append(defName, defDesc);
+      const defCheck = document.createElement('span');
+      defCheck.className = 'cmp-pop-check';
+      defCheck.textContent = defActive ? '✓' : '';
+      defRow.append(defWrap, defCheck);
+      defRow.onclick = () => {
+        onConfigChange?.({ model: null, source: 'user' });
+        closeModelPopover();
+        sync();
+      };
+      listSec.append(defRow);
+
+      // 직접 입력…
+      if (!customModelMode) {
+        const customBtn = document.createElement('button');
+        customBtn.type = 'button';
+        customBtn.className = 'cmp-pop-row cmp-pop-custom-trigger';
+        const customWrap = document.createElement('span');
+        customWrap.className = 'cmp-pop-row-text';
+        const cn = document.createElement('strong');
+        cn.textContent = '직접 입력…';
+        const cd = document.createElement('small');
+        cd.textContent = '모델 ID 직접 지정';
+        customWrap.append(cn, cd);
+        customBtn.append(customWrap);
+        customBtn.onclick = () => {
+          customModelMode = true;
+          customModelError = '';
+          renderModelPopover();
+        };
+        listSec.append(customBtn);
+      } else {
+        const form = document.createElement('form');
+        form.className = 'cmp-pop-custom-form';
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'cmp-pop-custom-input';
+        input.placeholder = '예: claude-sonnet-4-6';
+        input.value = ctx.model || '';
+        input.maxLength = 64;
+        const apply = document.createElement('button');
+        apply.type = 'submit';
+        apply.className = 'cmp-pop-custom-apply';
+        apply.textContent = '적용';
+        form.append(input, apply);
+        form.onsubmit = e => {
+          e.preventDefault();
+          const val = input.value.trim();
+          if (!isValidModelId(val)) {
+            customModelError = '영문·숫자·._:- 만 1~64자로 입력하세요.';
+            renderModelPopover();
+            return;
+          }
+          onConfigChange?.({ model: val, source: 'user' });
+          closeModelPopover();
+          sync();
+        };
+        listSec.append(form);
+        if (customModelError) {
+          const err = document.createElement('p');
+          err.className = 'cmp-pop-error';
+          err.textContent = customModelError;
+          listSec.append(err);
+        }
+        requestAnimationFrame(() => input.focus());
+      }
+    }
+    frag.append(listSec);
+
+    // 추론 수준 (지원 표가 지원할 때만 4칸 분할 버튼)
+    const efforts = effortOptionsFor(provider, caps);
+    if (efforts.length) {
+      const effSec = document.createElement('div');
+      effSec.className = 'cmp-pop-section';
+      const effHead = document.createElement('div');
+      effHead.className = 'cmp-pop-title';
+      effHead.textContent = mode === 'terminal' ? '추론 수준 (다음 시작 때 적용)' : '추론 수준';
+      const seg = document.createElement('div');
+      seg.className = 'cmp-effort-seg';
+      for (const opt of efforts) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'cmp-effort-btn';
+        const isOn = ctx.effort === opt.value;
+        b.setAttribute('aria-pressed', String(isOn));
+        b.textContent = opt.label;
+        b.onclick = () => {
+          onConfigChange?.({ effort: isOn ? null : opt.value, source: 'user' });
+          renderModelPopover();
+          sync();
+        };
+        seg.append(b);
+      }
+      effSec.append(effHead, seg);
+      frag.append(effSec);
+    }
+
+    // 실제 붙는 인수 미리보기(고정폭 11px)
+    const preview = document.createElement('div');
+    preview.className = 'cmp-pop-preview';
+    preview.textContent = formatArgsPreview({
+      provider,
+      model: ctx.model,
+      effort: ctx.effort,
+      permission: ctx.permission,
+      capabilities: caps
+    });
+    frag.append(preview);
+
+    modelPopover.replaceChildren(frag);
+  }
+
+  function openModelPopover() {
+    modelPopoverOpen = true;
+    customModelMode = false;
+    customModelError = '';
+    modelPopover.hidden = false;
+    modelChip.setAttribute('aria-expanded', 'true');
+    renderModelPopover();
+  }
+
+  modelChip.onclick = e => {
+    e.stopPropagation();
+    if (modelChip.disabled) return;
+    if (modelPopoverOpen) closeModelPopover();
+    else openModelPopover();
+  };
+
+  // 바깥 클릭 시 모델 팝오버 닫기
+  const onDocClick = e => {
+    if (!modelPopoverOpen) return;
+    if (!modelPopover.contains(e.target) && !modelChip.contains(e.target)) closeModelPopover();
+  };
+  document.addEventListener('click', onDocClick);
+
+  // ── 권한 메뉴 ────────────────────────────────────────────────────────
+  permChip.onclick = () => {
+    const ctx = getContext?.() ?? {};
+    const provider = ctx.provider || 'claude';
+    const caps = ensureCapabilities(provider, () => sync());
+    const opts = permissionOptionsFor(provider, caps, mode);
+    const rect = permChip.getBoundingClientRect();
+    const entries = opts.map(o => [
+      (ctx.permission === o.value ? '✓ ' : '   ') + o.label + (o.note ? ` (${o.note})` : ''),
+      () => {
+        onConfigChange?.({ permission: o.value, source: 'user' });
+        sync();
+      }
+    ]);
+    window.showContextMenu?.(entries, Math.max(8, rect.left - 80), Math.max(12, rect.top - entries.length * 30 - 16), mode === 'terminal' ? '권한 · 다음 시작 때 적용' : '권한 모드');
+  };
+
+  // ── 위치 칩 클릭(채팅에서만 변경 가능, 터미널은 읽기 전용) ──────────
+  folderChip.onclick = () => {
+    if (mode !== 'chat') return;
+    const ctx = getContext?.() ?? {};
+    const seen = new Set();
+    const folders = [];
+    const addFolder = p => {
+      const clean = String(p ?? '').trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      folders.push(clean);
+    };
+    if (ctx.cwd) addFolder(ctx.cwd);
+    try {
+      const savedSpaces = JSON.parse(localStorage.getItem('agent-workbench-spaces-v1') ?? '[]');
+      if (Array.isArray(savedSpaces)) for (const s of savedSpaces) addFolder(typeof s === 'string' ? s : s?.cwd);
+    } catch {}
+    if (typeof tasks !== 'undefined' && Array.isArray(tasks)) {
+      for (const t of tasks) addFolder(t?.cwd);
+    }
+    if (typeof panes !== 'undefined') {
+      for (const p of panes.values()) addFolder(p?.promptDirectory || p?.cwd);
+    }
+    const entries = folders.slice(0, 12).map(dir => [
+      (dir.toLowerCase() === String(ctx.cwd ?? '').toLowerCase() ? '✓ ' : '   ') + folderBaseName(dir),
+      () => { onConfigChange?.({ cwd: dir, source: 'user' }); sync(); }
+    ]);
+    if (window.workbench?.folder) {
+      entries.push(null, ['다른 폴더 찾아보기…', async () => {
+        const picked = await window.workbench.folder().catch(() => null);
+        if (picked) { onConfigChange?.({ cwd: picked, source: 'user' }); sync(); }
+      }]);
+    }
+    const rect = folderChip.getBoundingClientRect();
+    window.showContextMenu?.(entries, rect.left, Math.max(12, rect.top - Math.min(entries.length, 10) * 28 - 20), '작업 폴더');
+  };
+
+  branchChip.onclick = async () => {
+    if (mode !== 'chat') return;
+    const ctx = getContext?.() ?? {};
+    if (!ctx.cwd || !window.workbench?.gitBranches) {
+      window.toast?.('Git 브랜치를 조회할 폴더가 없습니다.', { kind: 'info', timeout: 1800 });
+      return;
+    }
+    const rect = branchChip.getBoundingClientRect();
+    const res = await window.workbench.gitBranches(ctx.cwd).catch(() => null);
+    const list = Array.isArray(res) ? res : (Array.isArray(res?.branches) ? res.branches : []);
+    if (!list.length) {
+      window.toast?.('이 폴더에 Git 브랜치가 없습니다.', { kind: 'info', timeout: 1800 });
+      return;
+    }
+    const entries = list.slice(0, 16).map(b => {
+      const name = typeof b === 'string' ? b : (b.name || b.branch || '');
+      return [
+        (name === ctx.branch ? '✓ ' : '   ') + name,
+        () => { onConfigChange?.({ branch: name, source: 'user' }); sync(); }
+      ];
+    });
+    window.showContextMenu?.(entries, rect.left, Math.max(12, rect.top - Math.min(entries.length, 12) * 28 - 20), '브랜치');
+  };
+
+  wtChip.onclick = () => {
+    if (mode !== 'chat') return;
+    const ctx = getContext?.() ?? {};
+    onConfigChange?.({ worktree: !ctx.worktree, source: 'user' });
+    sync();
+  };
+
+  ctxChip.onclick = () => onOpenSession?.(ctxChip);
+
+  // ── 제출 / 입력 이벤트 ───────────────────────────────────────────────
+  function doSubmit(forceQueue = false) {
+    const raw = textarea.value.trim();
+    if (!raw && !attachments.length) return;
+    const payload = { text: raw, attachments: [...attachments], forceQueue };
+    const handler = forceQueue && onQueue ? onQueue : onSubmit;
+    const ok = handler?.(payload);
+    if (ok !== false) {
+      textarea.value = '';
+      attachments.length = 0;
+      renderAttachBar();
+      hideSuggest();
+    }
+  }
+
+  sendBtn.onclick = () => doSubmit(false);
+  queueBtn.onclick = () => doSubmit(true);
+
+  textarea.addEventListener('input', () => { updateSuggest(); });
+  textarea.addEventListener('keydown', event => {
+    if (event.isComposing || event.keyCode === 229) return;
+    if (!suggestPop.hidden && suggestItems.length) {
+      if (event.key === 'ArrowDown') { event.preventDefault(); suggestIndex = (suggestIndex + 1) % suggestItems.length; renderSuggest(); return; }
+      if (event.key === 'ArrowUp') { event.preventDefault(); suggestIndex = (suggestIndex - 1 + suggestItems.length) % suggestItems.length; renderSuggest(); return; }
+      if (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey)) { event.preventDefault(); applySuggestion(suggestItems[suggestIndex]); return; }
+      if (event.key === 'Escape') { event.preventDefault(); hideSuggest(); return; }
+    }
+    if (event.key === 'Escape' && modelPopoverOpen) {
+      event.preventDefault();
+      closeModelPopover();
+      return;
+    }
+    if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.altKey) {
+      event.preventDefault();
+      doSubmit(false);
+    } else if (event.key === 'Escape' && onEscape) {
+      event.preventDefault();
+      onEscape();
+    }
+  });
+
+  textarea.addEventListener('paste', async event => {
+    const items = [...(event.clipboardData?.items ?? [])];
+    const imgItem = items.find(it => it.type && it.type.startsWith('image/'));
+    if (!imgItem || !window.workbench?.saveAttachment) return;
+    event.preventDefault();
+    try {
+      const blob = imgItem.getAsFile();
+      if (!blob) return;
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      const saved = await window.workbench.saveAttachment(bytes, blob.type || 'image/png');
+      const filePath = typeof saved === 'string' ? saved : saved?.path;
+      if (filePath) {
+        const name = filePath.split(/[\\/]/).at(-1) || 'image.png';
+        addAttachment({ name, path: filePath, kind: 'image' });
+        window.toast?.('스크린샷을 첨부했습니다: ' + name, { kind: 'info', timeout: 2000 });
+      }
+    } catch (error) { window.report?.(error); }
+  });
+
+  // ── 상태 동기화 ──────────────────────────────────────────────────────
+  function fetchBranchIfNeeded(cwd) {
+    if (!cwd || !window.workbench?.gitStatus) return '';
+    const cached = branchCache.get(cwd);
+    if (cached && Date.now() - cached.at < 20000) return cached.branch;
+    branchCache.set(cwd, { at: Date.now(), branch: cached?.branch ?? '' });
+    window.workbench.gitStatus(cwd).then(st => {
+      const b = st?.branch || '';
+      branchCache.set(cwd, { at: Date.now(), branch: b });
+      if (b !== cached?.branch) sync();
+    }).catch(() => {});
+    return cached?.branch ?? '';
+  }
+
+  function setSwitchStatus(status) {
+    localSwitchStatus = status || null;
+    sync();
+  }
+
+  function sync() {
+    const ctx = getContext?.() ?? {};
+    const provider = ctx.provider || '';
+    const showSel = shouldShowSelectorRow({ mode, provider });
+    selectors.hidden = !showSel;
+
+    const streaming = Boolean(ctx.streaming);
+    const disabled = Boolean(ctx.disabled);
+    stopBtn.hidden = !streaming;
+    sendBtn.hidden = mode === 'chat' && streaming;
+    sendBtn.disabled = disabled;
+    queueBtn.disabled = disabled;
+    if (ctx.busy) {
+      sendBtn.title = '대기열에 추가 (Enter)';
+      sendBtn.dataset.queued = 'true';
+    } else {
+      sendBtn.title = '전송 (Enter)';
+      delete sendBtn.dataset.queued;
+    }
+
+    if (!showSel) {
+      if (modelPopoverOpen) closeModelPopover();
+      return;
+    }
+
+    const caps = ensureCapabilities(provider, () => sync());
+    const readOnlyLoc = mode === 'terminal';
+
+    // 왼쪽 위치 칩
+    const cwd = ctx.cwd || '';
+    folderText.textContent = folderBaseName(cwd);
+    folderChip.title = cwd || '작업 폴더 미지정';
+    folderChip.dataset.readonly = String(readOnlyLoc);
+    folderCaret.hidden = readOnlyLoc;
+
+    const branch = ctx.branch || fetchBranchIfNeeded(cwd);
+    branchText.textContent = branch || '—';
+    branchChip.title = branch ? `브랜치: ${branch}` : 'Git 브랜치 없음';
+    branchChip.dataset.readonly = String(readOnlyLoc);
+    branchCaret.hidden = readOnlyLoc;
+
+    wtCheck.textContent = ctx.worktree ? '☑' : '☐';
+    wtChip.dataset.active = String(Boolean(ctx.worktree));
+    wtChip.dataset.readonly = String(readOnlyLoc);
+    wtChip.title = mode === 'chat'
+      ? (ctx.worktree ? '다음 턴 전에 새 worktree에서 이어갑니다' : '켜면 다음 턴 전에 새 worktree를 만듭니다')
+      : (ctx.worktree ? 'worktree 작업 폴더' : '기본 작업 폴더');
+
+    // 오른쪽 실행 설정 칩
+    const st = ctx.switchStatus ?? localSwitchStatus;
+    if (st?.text) {
+      switchStatusEl.textContent = st.text;
+      switchStatusEl.dataset.kind = st.kind || 'info';
+      switchStatusEl.hidden = false;
+    } else {
+      switchStatusEl.textContent = '';
+      switchStatusEl.hidden = true;
+    }
+
+    const modelUnsupported = caps?.model?.supported === false;
+    const effPart = effortShortLabel(ctx.effort);
+    if (modelUnsupported) {
+      modelText.textContent = 'CLI 기본값';
+      modelChip.disabled = true;
+      modelChip.title = `${provider || '이 CLI'}는 모델 선택 인수를 지원하지 않습니다`;
+    } else {
+      modelChip.disabled = false;
+      const mLabel = modelDisplayLabel(provider, ctx.model);
+      modelText.textContent = effPart ? `${mLabel} · ${effPart}` : mLabel;
+      modelChip.title = formatArgsPreview({
+        provider,
+        model: ctx.model,
+        effort: ctx.effort,
+        permission: ctx.permission,
+        capabilities: caps
+      });
+    }
+
+    permText.textContent = permissionShortLabel(provider, ctx.permission || 'default', caps, mode);
+    permChip.title = mode === 'terminal' ? '권한 모드 (다음 시작 때 적용)' : '권한 모드';
+
+    const ctxFmt = formatContextChip(ctx.session);
+    ctxRingHost.replaceChildren(makeContextRingSvg(ctxFmt.pct));
+    ctxText.textContent = ctxFmt.label;
+    ctxChip.title = ctxFmt.title;
+    if (ctxFmt.pct != null && ctxFmt.pct >= 80) ctxChip.dataset.level = 'warn';
+    else delete ctxChip.dataset.level;
+
+    if (modelPopoverOpen) renderModelPopover();
+  }
+
+  function destroy() {
+    document.removeEventListener('click', onDocClick);
+  }
+
+  return {
+    el,
+    textarea,
+    queueBar,
+    attachBar,
+    suggestPop,
+    modelPopover,
+    getValue: () => textarea.value,
+    setValue: v => { textarea.value = String(v ?? ''); },
+    clearInput: () => { textarea.value = ''; },
+    getAttachments: () => [...attachments],
+    clearAttachments: () => { attachments.length = 0; renderAttachBar(); },
+    addAttachment,
+    focus: () => textarea.focus(),
+    sync,
+    renderAttachBar,
+    hideSuggest,
+    openModelPopover,
+    closeModelPopover,
+    setSwitchStatus,
+    destroy
+  };
+}
+
+if (typeof window !== 'undefined') {
+  window.hermitComposerBar = { create: createComposerBar, capsCache };
+}

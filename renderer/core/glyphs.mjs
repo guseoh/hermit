@@ -1,0 +1,229 @@
+// U1: 공용 상태 아이콘(9종, 16 viewBox)과 에이전트 타일 표식(agentTile).
+// 순수 함수(stateIconNodes, glyphState)는 DOM 없이 node --test로 검증한다.
+// 상태 바 사용량이 쓰는 agentMark(.agent-mark)와는 별개 모듈·클래스다.
+
+export const stateNames = Object.freeze([
+  'working', 'progress', 'running', 'waiting', 'failed', 'done', 'blocked', 'idle', 'exited'
+]);
+
+const CIRCUMFERENCE = 37.7; // 2 * pi * 6
+const STROKE_CAPS = Object.freeze({ 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+
+// 프로세스가 끝났고 상태가 idle이면 exited, 아니면 원래 상태 그대로.
+export function glyphState(item) {
+  const st = item?.state || 'idle';
+  if (item?.exited && st === 'idle') return 'exited';
+  return st;
+}
+
+// 16x16 viewBox 상태 아이콘 요소 목록([[tag, attrs], ...]). 색은 currentColor 기준.
+export function stateIconNodes(state, { variant = 'solid', value = 0.5 } = {}) {
+  const isLine = variant === 'line';
+  const ink = isLine ? 'currentColor' : '#111111';
+  const badgeCircle = isLine
+    ? ['circle', { cx: '8', cy: '8', r: '6.2', fill: 'currentColor', 'fill-opacity': '0.16', stroke: 'currentColor', 'stroke-width': '1.5', ...STROKE_CAPS }]
+    : ['circle', { cx: '8', cy: '8', r: '7', fill: 'currentColor' }];
+
+  switch (state) {
+    case 'working':
+      return [
+        ['circle', { cx: '8', cy: '8', r: '6', fill: 'none', stroke: 'currentColor', 'stroke-opacity': isLine ? '0.16' : '0.22', 'stroke-width': '2', ...STROKE_CAPS }],
+        ['path', { d: 'M8 2a6 6 0 0 1 6 6', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', ...STROKE_CAPS }],
+        ['circle', { cx: '8', cy: '8', r: '1.6', fill: 'currentColor' }]
+      ];
+    case 'progress': {
+      const clamped = Number.isFinite(Number(value)) ? Math.max(0, Math.min(1, Number(value))) : 0.5;
+      const dash = Number((CIRCUMFERENCE * clamped).toFixed(2));
+      return [
+        ['circle', { cx: '8', cy: '8', r: '6', fill: 'none', stroke: '#3a3a3a', 'stroke-width': '2', ...STROKE_CAPS }],
+        ['circle', {
+          cx: '8', cy: '8', r: '6', fill: 'none', stroke: 'currentColor', 'stroke-width': '2',
+          'stroke-dasharray': `${dash} ${CIRCUMFERENCE}`, transform: 'rotate(-90 8 8)', ...STROKE_CAPS
+        }]
+      ];
+    }
+    case 'running':
+      return [
+        badgeCircle,
+        ['path', { d: 'M6.5 5.2v5.6L11 8z', fill: ink }]
+      ];
+    case 'waiting':
+      return [
+        badgeCircle,
+        ['path', { d: 'M6.2 6.3a1.9 1.9 0 1 1 2.7 1.7c-.6.3-.9.7-.9 1.4', fill: 'none', stroke: ink, 'stroke-width': '1.7', ...STROKE_CAPS }],
+        ['circle', { cx: '8', cy: '11.6', r: '1', fill: ink }]
+      ];
+    case 'failed':
+      return [
+        badgeCircle,
+        ['path', { d: 'M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8', fill: 'none', stroke: ink, 'stroke-width': '1.8', ...STROKE_CAPS }]
+      ];
+    case 'done':
+      return [
+        badgeCircle,
+        ['path', { d: 'M5 8.2l2 2 4-4.2', fill: 'none', stroke: ink, 'stroke-width': '1.8', ...STROKE_CAPS }]
+      ];
+    case 'blocked':
+      return [
+        ['circle', { cx: '8', cy: '8', r: '6.2', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-dasharray': '2.4 2', ...STROKE_CAPS }],
+        ['path', { d: 'M6.6 5.8v4.4M9.4 5.8v4.4', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6', ...STROKE_CAPS }]
+      ];
+    case 'exited':
+      return [
+        ['circle', { cx: '8', cy: '8', r: '6.2', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5', ...STROKE_CAPS }],
+        ['rect', { x: '5.8', y: '5.8', width: '4.4', height: '4.4', rx: '0.8', fill: 'currentColor' }]
+      ];
+    case 'idle':
+    default:
+      return [
+        ['circle', { cx: '8', cy: '8', r: '3.8', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6', ...STROKE_CAPS }]
+      ];
+  }
+}
+
+export function normalizeAgentTileKey(provider) {
+  if (provider === 'claude' || provider === 'codex' || provider === 'agy' || provider === 'shell') return provider;
+  if (!provider || provider === 'pwsh' || provider === 'wsl' || provider === 'gitbash' || provider === 'cmd') return 'shell';
+  return 'custom';
+}
+
+export function agentTileIconName(provider) {
+  const key = normalizeAgentTileKey(provider);
+  if (key === 'claude') return 'claude-logo';
+  if (key === 'codex') return 'openai-logo';
+  if (key === 'agy') return 'agy-mark';
+  if (key === 'shell') return 'shell-mark';
+  return 'code';
+}
+
+export function stateIconSvg(state, opts = {}) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const normalized = stateNames.includes(state) ? state : 'idle';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.classList.add('status-svg', 'status-svg-' + normalized);
+  if (Number.isFinite(opts?.size) && opts.size > 0) {
+    svg.style.width = opts.size + 'px';
+    svg.style.height = opts.size + 'px';
+  }
+  for (const [tag, attrs] of stateIconNodes(normalized, opts)) {
+    const el = document.createElementNS(ns, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    svg.append(el);
+  }
+  return svg;
+}
+
+export function agentTile(provider, { size = 18, tile = true, chat = false } = {}) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const agent = normalizeAgentTileKey(provider);
+  const wrap = document.createElement('span');
+  wrap.className = 'agent-tile';
+  wrap.dataset.agent = agent;
+  wrap.dataset.tile = tile ? 'true' : 'false';
+  wrap.setAttribute('aria-hidden', 'true');
+  const px = Number.isFinite(size) && size > 0 ? size : 18;
+  wrap.style.setProperty('--tile-size', px + 'px');
+
+  const iconHost = document.createElement('span');
+  iconHost.className = 'agent-tile-icon';
+  const iconName = agentTileIconName(agent);
+  if (typeof window !== 'undefined' && typeof window.setPanelIconSvg === 'function') {
+    window.setPanelIconSvg(iconHost, iconName);
+  }
+  wrap.append(iconHost);
+
+  if (chat) {
+    const badge = document.createElement('span');
+    badge.className = 'agent-tile-chat';
+    const badgePx = Math.max(8, Math.round(px * 0.5));
+    badge.style.width = badgePx + 'px';
+    badge.style.height = badgePx + 'px';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 10 10');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', 'M1.5 2h7v4.5H4L1.5 8.5z');
+    path.setAttribute('fill', '#111111');
+    svg.append(path);
+    badge.append(svg);
+    wrap.append(badge);
+  }
+
+  return wrap;
+}
+
+// U4-E: 도구 아이콘 10종 + 작업 블록 단계 아이콘 5종 매핑.
+export const TOOL_ICON_MAP = Object.freeze({
+  results: 'list-checks',
+  결과: 'list-checks',
+  changes: 'branch',
+  변경: 'branch',
+  files: 'folder',
+  파일: 'folder',
+  search: 'search',
+  검색: 'search',
+  pr: 'pull-request',
+  github: 'pull-request',
+  PR: 'pull-request',
+  pipeline: 'workflow',
+  파이프라인: 'workflow',
+  worktree: 'worktree-shell',
+  session: 'gauge',
+  세션: 'gauge',
+  composer: 'message-square',
+  컴포저: 'message-square',
+  pin: 'pin',
+  고정: 'pin',
+  // 작업 블록 단계 아이콘
+  read: 'file-text',
+  읽기: 'file-text',
+  exec: 'square-terminal',
+  실행: 'square-terminal',
+  edit: 'file-pen',
+  수정: 'file-pen',
+  other: 'wrench',
+  도구: 'wrench'
+});
+
+export function toolIconKey(name) {
+  const key = String(name ?? '').trim();
+  return TOOL_ICON_MAP[key] ?? TOOL_ICON_MAP[key.toLowerCase()] ?? 'wrench';
+}
+
+export function toolIcon(name, { size = 16 } = {}) {
+  const iconName = toolIconKey(name);
+  const span = document.createElement('span');
+  span.className = 'tool-glyph';
+  span.dataset.toolIcon = iconName;
+  span.setAttribute('aria-hidden', 'true');
+  const px = Number.isFinite(size) && size > 0 ? size : 16;
+  span.style.width = px + 'px';
+  span.style.height = px + 'px';
+  if (typeof window !== 'undefined' && typeof window.setPanelIconSvg === 'function') {
+    window.setPanelIconSvg(span, iconName);
+    const svg = span.querySelector('svg');
+    if (svg) {
+      svg.style.width = px + 'px';
+      svg.style.height = px + 'px';
+      svg.setAttribute('stroke-width', '1.75');
+    }
+  }
+  return span;
+}
+
+if (typeof window !== 'undefined') {
+  window.hermitGlyphs = {
+    stateNames,
+    glyphState,
+    stateIconNodes,
+    stateIconSvg,
+    agentTile,
+    normalizeAgentTileKey,
+    agentTileIconName,
+    TOOL_ICON_MAP,
+    toolIconKey,
+    toolIcon
+  };
+}

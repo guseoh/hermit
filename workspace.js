@@ -203,15 +203,18 @@ function taskState(state) {
 }
 const stateTitles = { working: '작업 중', waiting: '입력 대기', done: '완료', failed: '실패', running: 'CLI 실행 중', idle: '' };
 
-// Orca's state indicators in a fixed 12px box: a spinner while working, a question mark when the agent
-// needs you, and a 6px dot for done/failed. CSS draws the spinner and dots; only "waiting" needs an icon.
+// 공용 상태 아이콘(glyphs.mjs)을 12px 상자에 그린다.
 function stateGlyph(kind) {
   const glyph = document.createElement('span');
   glyph.className = 'state-glyph';
   glyph.dataset.state = kind;
-  if (kind === 'waiting') setPanelIcon(glyph, 'question');
-  glyph.title = stateTitles[kind];
-  glyph.setAttribute('aria-label', stateTitles[kind]);
+  if (window.hermitGlyphs?.stateIconSvg) {
+    glyph.append(window.hermitGlyphs.stateIconSvg(kind, { size: 12 }));
+  } else if (kind === 'waiting') {
+    setPanelIcon(glyph, 'question');
+  }
+  glyph.title = stateTitles[kind] ?? '';
+  glyph.setAttribute('aria-label', stateTitles[kind] ?? '');
   glyph.hidden = kind === 'idle';
   return glyph;
 }
@@ -394,7 +397,8 @@ function paneItem(pane) {
     name: task?.name ?? tab.name ?? ''
   };
   const view = model.classify(raw);
-  return { ...raw, ...view, signalAt: run?.lastEventAt ?? pane.commandRunning?.at ?? pane.lastResult?.at ?? 0 };
+  const session = window.hermitSessions?.get?.(pane.id) ?? null;
+  return { ...raw, ...view, session, signalAt: run?.lastEventAt ?? pane.commandRunning?.at ?? pane.lastResult?.at ?? 0 };
 }
 
 // 목록에서 고르기: 그 터미널의 패널·탭을 앞으로, 터미널에 포커스. 확인하지 않은 완료·실패는 본 것으로.
@@ -420,162 +424,35 @@ let projectSectionOpen = localStorage.getItem('hermit-project-section') !== 'clo
 
 let singleProjectView = false;
 
-// 왼쪽 패널 상태 전용 벡터 SVG(스피너·대기 펄스·실패 X·완료 체크·유휴 링)
-function statusIconSvg(state) {
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', '0 0 16 16');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.classList.add('status-svg', 'status-svg-' + (state || 'idle'));
-  const add = (tag, attrs) => {
-    const el = document.createElementNS(ns, tag);
-    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
-    svg.append(el);
-  };
-  if (state === 'working' || state === 'running') {
-    add('circle', { cx: '8', cy: '8', r: '5.5', stroke: 'currentColor', 'stroke-opacity': '0.25', 'stroke-width': '1.8', fill: 'none' });
-    add('path', { d: 'M8 2.5A5.5 5.5 0 0 1 13.5 8', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', fill: 'none' });
-  } else if (state === 'waiting') {
-    add('circle', { cx: '8', cy: '8', r: '6', stroke: 'currentColor', 'stroke-width': '1.6', fill: 'currentColor', 'fill-opacity': '0.16' });
-    add('path', { d: 'M6.4 6.2a1.7 1.7 0 1 1 2.5 1.5c-.6.35-.9.75-.9 1.4', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', fill: 'none' });
-    add('circle', { cx: '8', cy: '11.4', r: '0.85', fill: 'currentColor' });
-  } else if (state === 'failed') {
-    add('circle', { cx: '8', cy: '8', r: '6', stroke: 'currentColor', 'stroke-width': '1.6', fill: 'currentColor', 'fill-opacity': '0.14' });
-    add('path', { d: 'M5.7 5.7l4.6 4.6M10.3 5.7l-4.6 4.6', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round' });
-  } else if (state === 'done') {
-    add('circle', { cx: '8', cy: '8', r: '6', stroke: 'currentColor', 'stroke-width': '1.6', fill: 'currentColor', 'fill-opacity': '0.14' });
-    add('path', { d: 'M5.3 8.1l1.9 1.9 3.6-3.8', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', fill: 'none' });
-  } else {
-    add('circle', { cx: '8', cy: '8', r: '3.6', stroke: 'currentColor', 'stroke-width': '1.5', fill: 'none' });
-  }
-  return svg;
-}
-
-function toolIconFor(agent) {
-  const wrap = document.createElement('span');
-  wrap.className = 'terminal-tool-icon';
-  wrap.dataset.agent = agent || 'shell';
-  wrap.setAttribute('aria-hidden', 'true');
-  const iconName = agent === 'claude' ? 'claude-logo'
-    : agent === 'codex' ? 'openai-logo'
-      : agent === 'agy' ? 'sparkles'
-        : agent === 'custom' ? 'code' : 'terminal';
-  setPanelIconSvg(wrap, iconName);
-  return wrap;
-}
-
 function terminalRow(item) {
   const model = window.hermitTerminalModel;
-  const row = document.createElement('div');
-  row.className = 'terminal-row';
-  row.setAttribute('role', 'listitem');
-  row.dataset.terminalRow = item.id;
-  row.dataset.state = item.state;
-  if (item.pane && currentPane() === item.pane) row.dataset.current = 'true';
-  const main = button('', () => goToTerminal(item));
-  main.className = 'terminal-row-main';
-
-  const rawFields = model.listPrefs.get().fields;
-  const showLocation = rawFields.includes('location');
-  const paneMatch = /^패널 (\d+)$/.exec(item.location ?? '');
-  const paneBadgeText = showLocation && paneMatch && leaves().length > 1 ? '#' + paneMatch[1] : '';
-  const suffixIsLocation = item.suffix && item.suffix === item.location;
-
-  const toolIcon = toolIconFor(item.agent);
-  const glyph = document.createElement('span');
-  glyph.className = 'terminal-glyph';
-  glyph.dataset.state = item.state;
-  glyph.setAttribute('aria-hidden', 'true');
-  glyph.title = model.stateLabels[item.state] ?? '';
-  const glyphText = document.createElement('span');
-  glyphText.className = 'terminal-glyph-sr';
-  glyphText.textContent = terminalGlyphs[item.state] ?? '·';
-  glyph.append(statusIconSvg(item.state), glyphText);
-
-  const agent = document.createElement('span');
-  agent.className = 'terminal-agent';
-  agent.textContent = model.agentLabel(item.agent) + (item.suffix && !suffixIsLocation ? ' · ' + item.suffix : '');
-
-  const status = document.createElement('span');
-  status.className = 'terminal-status';
-  status.textContent = item.text;
-
-  const age = document.createElement('span');
-  age.className = 'terminal-age';
-  age.textContent = model.shortAge(item.since);
-  age.title = item.since ? (item.timeKind === 'elapsed' ? '시작 ' : '마지막 활동 ') + new Date(item.since).toLocaleTimeString('ko-KR') : '';
-
-  const line = document.createElement('span');
-  line.className = 'terminal-row-line';
-  line.append(toolIcon, agent, status, glyph);
-  if (paneBadgeText) {
-    const badge = document.createElement('span');
-    badge.className = 'terminal-pane-badge';
-    badge.textContent = paneBadgeText;
-    badge.title = item.location;
-    line.append(badge);
+  const glyphs = window.hermitGlyphs;
+  if (window.hermitSidebarRow?.renderTerminalRow) {
+    return window.hermitSidebarRow.renderTerminalRow(item, {
+      model,
+      glyphs,
+      terminalGlyphs,
+      singleProjectView,
+      isCurrent: Boolean(item.pane && currentPane() === item.pane),
+      leavesCount: leaves().length,
+      gitHeadFor,
+      onSelect: () => goToTerminal(item),
+      onClose: () => {
+        if (item.task) requestCloseTask(item.task);
+        else if (item.tab) closeTab(item.tab);
+      },
+      onMore: (moreEl, labelEl) => {
+        const rect = moreEl.getBoundingClientRect();
+        showTerminalMenu(item, rect.right - 180, rect.bottom + 2, labelEl);
+      },
+      onContextMenu: (event, labelEl) => showTerminalMenu(item, event.clientX, event.clientY, labelEl),
+      onOpenPort: (pane, entry) => window.hermitPortBanner?.openPreview?.(pane, entry)
+    });
   }
-  line.append(age);
-
-  const metaLine = document.createElement('span');
-  metaLine.className = 'terminal-row-sub';
-  const meta = document.createElement('span');
-  meta.className = 'terminal-row-meta';
-  // 위쪽 Spaces 또는 트리 헤더에 프로젝트명이 이미 보이면 중복 프로젝트명(및 같은 브랜치)을 생략하고, #N 배지가 이미 있으면 위치 텍스트 중복도 생략.
-  let fields = singleProjectView ? rawFields.filter(f => f !== 'project') : [...rawFields];
-  if (singleProjectView && item.projectFolder) {
-    const spaceHeadBranch = gitHeadFor(item.projectFolder)?.branch;
-    if (spaceHeadBranch && item.branch === spaceHeadBranch) fields = fields.filter(f => f !== 'branch');
-  }
-  if (paneBadgeText) fields = fields.filter(f => f !== 'location');
-  const baseMeta = model.secondLine(item, fields);
-  const lastCmd = item.state === 'idle' && item.pane?.lastResult?.command
-    ? ((item.pane.lastResult.ok === false ? '✗ ' : '✓ ') + item.pane.lastResult.command.slice(0, 26))
-    : '';
-  meta.textContent = [lastCmd, baseMeta].filter(Boolean).join(' · ');
-  metaLine.append(meta);
-
-  // 감지된 로컬 서버가 있으면 클릭 가능한 :포트 배지 표시
-  const ports = item.pane ? (window.hermitPortBanner?.listForPane?.(item.pane) ?? []) : [];
-  if (ports.length) {
-    const latestPort = ports.at(-1);
-    const portMatch = /:(\d+)/.exec(latestPort.url);
-    const portChip = document.createElement('button');
-    portChip.type = 'button';
-    portChip.className = 'terminal-port-chip';
-    portChip.textContent = portMatch ? ':' + portMatch[1] : 'web';
-    portChip.title = latestPort.url + '\n클릭해 웹 미리보기로 열기';
-    portChip.onclick = event => {
-      event.stopPropagation();
-      window.hermitPortBanner?.openPreview?.(item.pane, latestPort);
-    };
-    metaLine.append(portChip);
-  }
-  if (!meta.textContent && !ports.length) metaLine.hidden = true;
-
-  main.append(line, metaLine);
-  main.title = [item.name, item.cwd, item.task?.worktree ? 'worktree · ' + item.task.worktree.branch : ''].filter(Boolean).join('\n');
-  main.setAttribute('aria-label', [model.stateLabels[item.state], model.agentLabel(item.agent), item.text, model.secondLine(item)].filter(Boolean).join(', '));
-
-  const closeBtn = button('', () => {
-    if (item.task) requestCloseTask(item.task);
-    else if (item.tab) closeTab(item.tab);
-  });
-  closeBtn.className = 'icon-button terminal-row-close';
-  closeBtn.title = closeBtn.ariaLabel = '터미널 닫기';
-  setPanelIconSvg(closeBtn, 'close');
-
-  const more = button('', () => {
-    const rect = more.getBoundingClientRect();
-    showTerminalMenu(item, rect.right - 180, rect.bottom + 2, agent);
-  });
-  more.className = 'icon-button terminal-row-more';
-  more.title = more.ariaLabel = '더 보기';
-  setPanelIcon(more, 'more');
-  row.oncontextmenu = event => { event.preventDefault(); showTerminalMenu(item, event.clientX, event.clientY, agent); };
-  row.append(main, closeBtn, more);
-  if (item.tab?.workArea) window.registerSidebarTerminalDrag?.(row, item.tab);
-  return row;
+  const fallback = document.createElement('div');
+  fallback.className = 'terminal-row';
+  fallback.dataset.terminalRow = item.id;
+  return fallback;
 }
 
 // 줄 메뉴: 이동·이름·이어받기·경로·닫기. 작업이 붙은 터미널은 작업 메뉴(고정·태그·채팅·PR 등)를 함께 보인다.
@@ -728,7 +605,8 @@ function renderHistory() {
     age.title = '닫은 시각';
     const line = document.createElement('span');
     line.className = 'terminal-row-line';
-    line.append(agentMark(task.provider), agent, age);
+    const tile = window.hermitGlyphs ? window.hermitGlyphs.agentTile(task.provider, { size: 18 }) : agentMark(task.provider);
+    line.append(tile, agent, age);
     const meta = document.createElement('span');
     meta.className = 'terminal-row-meta';
     meta.textContent = [projectNameOf(taskProjectFolder(task)), task.worktree?.branch, agentShortName(task.provider)].filter(Boolean).join(' · ');
@@ -761,11 +639,20 @@ function setTerminalStateFilter(id) {
   localStorage.setItem(terminalStateFilterKey, terminalStateFilter);
   tasksSidebar();
 }
-function renderStateFilter(counts) {
+function renderStateFilter(counts, items = []) {
   const host = byId('terminal-state-filter');
   const model = window.hermitTerminalModel;
   if (!host || !model) return;
   terminalStateFilter = model.normalizeStateFilter(terminalStateFilter);
+  if (window.hermitSidebarChips?.render) {
+    window.hermitSidebarChips.render({
+      host,
+      items,
+      activeFilter: terminalStateFilter,
+      onSelect: id => setTerminalStateFilter(id)
+    });
+    return;
+  }
   if (!host.children.length) {
     for (const filter of model.stateFilters) {
       const chip = button('', () => setTerminalStateFilter(terminalStateFilter === filter.id && filter.id !== 'all' ? 'all' : filter.id));
@@ -872,8 +759,8 @@ function tasksSidebar() {
   let items = model.filterTerminals(all, model.listPrefs.get()).filter(item => !projectFilter || projectKey(item.projectFolder || '') === projectFilter);
   if (query) items = items.filter(item => [model.agentLabel(item.agent), item.text, item.name, item.project, item.branch, item.location, item.cwd]
     .join(' ').toLowerCase().includes(query));
-  // 상태 거르기(전체·주의·실패·작업 중): 개수는 검색·프로젝트 거르기까지 한 뒤의 목록 기준.
-  renderStateFilter(model.stateFilterCounts(items));
+  // 상태 칩 4개(작업 중·입력 대기·실패·완료): 개수는 검색·프로젝트 거르기까지 한 뒤의 목록 기준.
+  renderStateFilter(model.stateFilterCounts(items), items);
   items = model.filterByState(items, terminalStateFilter);
   let ordered = model.sortTerminals(items);
   // 목록에 포커스가 있으면 순서를 지킨다(눈앞에서 줄이 뛰지 않게). 포커스가 나가면 다시 정렬한다.
@@ -898,7 +785,8 @@ function tasksSidebar() {
   if (!ordered.length && (!nodes.length || filtering)) {
     const empty = document.createElement('p');
     empty.className = 'empty sidebar-empty';
-    const filterLabel = model.stateFilters.find(filter => filter.id === terminalStateFilter)?.label;
+    const filterLabel = window.hermitSidebarModel?.stateChipDefs?.find(d => d.id === terminalStateFilter)?.label
+      ?? model.stateFilters.find(filter => filter.id === terminalStateFilter)?.label ?? terminalStateFilter;
     empty.textContent = terminalStateFilter !== 'all' ? '‘' + filterLabel + '’에 맞는 터미널이 없습니다.'
       : query || projectFilter ? '맞는 터미널이 없습니다.' : '열린 터미널이 없습니다. + 로 터미널을 엽니다.';
     nodes.push(empty);
@@ -947,72 +835,32 @@ function buildSpaceTreeNodes(ordered, { filtering = false } = {}) {
     const topState = model.stateOrder.find(st => group.counts[st]) ?? 'idle';
     const folded = !filtering && foldedProjects.has(metaKey);
 
-    const head = document.createElement('div');
-    head.className = 'space-group-head';
-    head.dataset.spaceHead = metaKey;
-    head.dataset.folded = String(folded);
-    head.dataset.state = topState;
-    if (custom?.pinned) head.dataset.pinned = 'true';
-
-    const btn = button('', () => {
-      if (foldedProjects.has(metaKey)) foldedProjects.delete(metaKey);
-      else foldedProjects.add(metaKey);
-      saveFoldedProjects();
-      tasksSidebar();
-    });
-    btn.className = 'space-group-btn';
-    btn.setAttribute('aria-expanded', String(!folded));
-    btn.title = (group.folder || group.project) + (headInfo?.branch ? '\n브랜치: ' + headInfo.branch : '') +
-      '\n클릭해 하위 터미널 접기/펼치기 · 우클릭해 Space 메뉴';
-
-    const chev = document.createElement('span');
-    chev.className = 'space-group-chevron';
-    chev.setAttribute('aria-hidden', 'true');
-    setPanelIconSvg(chev, 'chevron');
-
-    const dot = document.createElement('span');
-    dot.className = 'space-status-dot';
-    dot.dataset.state = topState;
-    if (custom?.color) dot.style.setProperty('--space-dot-color', custom.color);
-
-    const nm = document.createElement('span');
-    nm.className = 'space-group-name';
-    nm.textContent = group.project;
-    if (custom?.color) nm.style.color = custom.color;
-
-    btn.append(chev, dot, nm);
-
-    if (headInfo?.branch) {
-      const br = document.createElement('span');
-      br.className = 'space-group-branch';
-      br.textContent = headInfo.branch;
-      btn.append(br);
-    }
-
-    const rollup = document.createElement('span');
-    rollup.className = 'space-group-rollup';
-    const activeRollup = model.stateOrder.filter(st => group.counts[st]).map(st => terminalGlyphs[st] + group.counts[st]).join(' ');
-    rollup.textContent = activeRollup || (group.items.length ? String(group.items.length) : '');
-    head.append(btn, rollup);
-
-    if (group.folder) {
-      const spawn = button('', () => newShellTab(group.folder, workAreaFor()));
-      spawn.className = 'icon-button space-group-spawn';
-      spawn.title = spawn.ariaLabel = group.project + '에서 새 터미널 열기';
-      setPanelIconSvg(spawn, 'plus');
-      const more = button('', () => {
-        const rect = more.getBoundingClientRect();
-        showProjectMenu(metaKey, group.folder, group.project, rect.right - 200, rect.bottom + 2);
-      });
-      more.className = 'icon-button space-group-more';
-      more.title = more.ariaLabel = group.project + ' 메뉴';
-      setPanelIcon(more, 'more');
-      head.append(spawn, more);
-    }
-    head.oncontextmenu = event => {
-      event.preventDefault();
-      if (group.folder) showProjectMenu(metaKey, group.folder, group.project, event.clientX, event.clientY);
-    };
+    const head = window.hermitSidebarProjectHead
+      ? window.hermitSidebarProjectHead.renderSpaceHead({
+        group, metaKey, custom, headInfo, topState, folded,
+        onToggle: () => {
+          if (foldedProjects.has(metaKey)) foldedProjects.delete(metaKey);
+          else foldedProjects.add(metaKey);
+          saveFoldedProjects();
+          tasksSidebar();
+        },
+        onSpawn: () => newShellTab(group.folder, workAreaFor()),
+        onMore: moreEl => {
+          const rect = moreEl.getBoundingClientRect();
+          showProjectMenu(metaKey, group.folder, group.project, rect.right - 200, rect.bottom + 2);
+        },
+        onContextMenu: event => {
+          event.preventDefault();
+          if (group.folder) showProjectMenu(metaKey, group.folder, group.project, event.clientX, event.clientY);
+        }
+      })
+      : (() => {
+        const el = document.createElement('div');
+        el.className = 'space-group-head';
+        el.dataset.spaceHead = metaKey;
+        el.dataset.folded = String(folded);
+        return el;
+      })();
     out.push(head);
     if (!folded) {
       for (const node of groupPipelineRows(group.items)) {
@@ -1420,7 +1268,8 @@ function createSessionPlaceholder(task, area) {
   detail.textContent = agentName(task) + ' · ' + (task.worktree?.branch ?? task.cwd);
   const start = button('세션 열기', () => openTaskSession(task, { area: tab.workArea }));
   start.className = 'primary';
-  host.append(agentMark(task.provider), title, detail, start);
+  const tile = window.hermitGlyphs ? window.hermitGlyphs.agentTile(task.provider, { size: 28 }) : agentMark(task.provider);
+  host.append(tile, title, detail, start);
   const tab = { task, name: task.name, host, icon: 'terminal', cwd: task.cwd, placeholder: true,
     onShow: () => { if (tab.workArea && !tab.opening && !restoringLayout) { tab.opening = true; openTaskSession(task, { area: tab.workArea }).catch(report); } } };
   sessionTabs.set(task.id, tab);
@@ -1544,11 +1393,23 @@ api.onRunUpdate((run, change) => {
       runtime(task).workingSince = undefined;
       updateTaskStatus(task);
     } else if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
+    document.dispatchEvent(new CustomEvent('hermit-agent-hook', { detail: { pane, state: 'ended', event: change?.event, task, run } }));
     return;
   }
   if (run.status === 'running' && change?.changed) {
+    if (change.kind === 'turn-idle') {
+      pane.hookState = undefined;
+      setPaneBadge(pane, launcherName(run.agent, true) + ' 실행 중');
+      if (task) {
+        runtime(task).tuiState = undefined;
+        runtime(task).workingSince = undefined;
+      }
+    }
     if (task) updateTaskStatus(task);
     else if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
+    if (change.kind === 'turn-idle') {
+      document.dispatchEvent(new CustomEvent('hermit-agent-hook', { detail: { pane, state: 'running', event: change.event, task, run } }));
+    }
   }
   const hookState = hookLabels[run.status] ? run.status : null;
   // 실행만 시작됐거나(턴 신호 없음) 같은 상태가 다시 온 것이면 바꿀 것이 없다.
@@ -1597,12 +1458,22 @@ api.onRunUpdate((run, change) => {
   document.dispatchEvent(new CustomEvent('hermit-agent-hook', { detail: { pane, state: hookState, event: change.event, task, run } }));
 });
 // Codex는 턴 완료만 알려 주므로, 그 터미널에서 Enter를 누르면 턴이 시작된 것으로 실행 기록에 알린다.
-// Enter 키 하나('\r')만 센다. 붙여 넣은 글(여러 줄이면 '\r'이 들어 있다)은 제출이 아니다: 세면 사용자가 보내기 전에
-// 턴이 시작된 것으로 기록되고, 전달 확인이 '확인됨'으로 잘못 넘어간다(2026-12-05 실제 확인).
+// Claude는 권한 요청(waiting)에 사용자가 TUI에서 직접 결정 키(Enter·Esc·1-9·y·n)를 치면 waiting을 풀고 turn-start를 알린다.
+// 둘 다 단일 키 입력만 세며 붙여넣기(여러 글자)는 세지 않는다.
 document.addEventListener('workbench-terminal-input', event => {
   const pane = panes.get(event.detail?.id);
-  if (!pane || pane.launcher !== 'codex' || pane.agentState !== 'started' || event.detail.data !== '\r') return;
-  api.runReport({ kind: 'turn-start', paneId: pane.id }).catch(() => {});
+  const data = event.detail?.data;
+  if (!pane || typeof data !== 'string') return;
+  // U4-B: 사용자 직접 키 입력의 inputDirty 판정(결정 키 판정과 같은 단일 지점).
+  window.hermitModelSwitch?.recordUserInput?.(pane.id, data);
+  if (pane.launcher === 'codex' && pane.agentState === 'started' && data === '\r') {
+    api.runReport({ kind: 'turn-start', paneId: pane.id }).catch(() => {});
+    return;
+  }
+  const run = pane.runId ? liveRuns.get(pane.runId) : null;
+  if (run && run.agent === 'claude' && run.status === 'waiting' && data.length === 1 && (data === '\r' || data === '\x1b' || /^[1-9yn]$/i.test(data))) {
+    api.runReport({ kind: 'turn-start', paneId: pane.id, runId: run.id, source: 'input' }).catch(() => {});
+  }
 });
 
 // ── Windows 알림 ─────────────────────────────────────────────────────
@@ -2131,6 +2002,7 @@ function describeWorkTab(tab) {
   if (tab.orchestration) return { type: 'orchestration' };
   if (tab.sourceFile) return { type: 'source', root: tab.sourceFile.root, path: tab.sourceFile.path, line: tab.sourceLine };
   if (tab.diffEntry) return { type: 'diff', ...tab.diffEntry };
+  if (tab.isAgentChat) return { type: 'agent-chat', conversationId: tab.conversationId || tab.chatId, provider: tab.provider, cwd: tab.cwd, name: tab.name };
   return null;
 }
 
@@ -2195,6 +2067,14 @@ async function restoreWorkbenchLayout() {
           if (entry?.type === 'session') {
             const task = available.get(entry.id);
             if (task && !sessionTabs.has(task.id)) tab = createSessionPlaceholder(task, area);
+          } else if (entry?.type === 'agent-chat' && typeof window.openAgentChatTab === 'function') {
+            tab = window.openAgentChatTab({
+              conversationId: entry.conversationId,
+              provider: entry.provider || 'claude',
+              cwd: entry.cwd,
+              name: entry.name,
+              area
+            })?.tab ?? null;
           } else if (entry) tab = await restoreContentTab(entry, area);
         } catch (error) { report(error); }
         restored.push(tab);
@@ -2644,6 +2524,9 @@ function renderPlanner() {
 }
 
 function reviewCwd() {
+  // U4-D: 오른쪽 패널이 특정 패인에 고정돼 있으면 그 패인의 폴더를 따른다.
+  const pinned = window.hermitReviewPin?.getPane?.();
+  if (pinned?.cwd) return pinned.cwd;
   // 터미널을 연 폴더(작업 세션이면 그 worktree)를 기준으로 본다. 셸 안에서 cd해도 검토 대상은 바뀌지 않는다.
   return focusedPanel.terminalTab?.activePane?.cwd || focusedPanel.previewCwd || actionTask()?.cwd || currentPane()?.cwd;
 }
@@ -2683,6 +2566,8 @@ async function refreshGitHub() {
     link.title = result.repository;
     link.onclick = () => api.githubOpen(result.repository).catch(report);
     link.hidden = false;
+    const prBadge = byId('review-github-count');
+    if (prBadge) prBadge.textContent = result.pulls?.length ? String(result.pulls.length) : '';
     list.textContent = result.error ?? (result.pulls.length ? '' : '선택한 조건의 PR이 없습니다.');
     for (const pr of result.pulls ?? []) {
       const row = button('#' + pr.number + ' ' + pr.title, () => showPullDetails(cwd, result.repository, pr));
@@ -2752,6 +2637,7 @@ async function refreshGit(force = false) {
     byId('git-branch').textContent = snapshot.root ? '파일 ' + fileCount +
       (snapshot.files.length > fileCount ? ' · 변경 ' + snapshot.files.length + '건' : '') : 'Git 저장소가 아님';
     byId('review-changes-count').textContent = snapshot.root && fileCount ? String(fileCount) : '';
+    window.hermitChangesSession?.renderSummary?.(snapshot);
     renderCommitBox(cwd, snapshot);
     renderReviewNotes();
     if (!snapshot.root) { noteChanges('Git 저장소가 아닙니다.'); return; }
@@ -2761,15 +2647,90 @@ async function refreshGit(force = false) {
     else {
       const list = byId('changes-list');
       list.replaceChildren();
-      // Grouped like a source-control view, so a file changed in both index and work tree reads clearly.
+      const appendEntryRow = (entry, kind) => {
+        const row = button('', () => {
+          openedChange = { name: entry.name, kind: entry.kind };
+          for (const file of byId('changes-list').querySelectorAll('.change-file')) file.setAttribute('aria-current', String(file === row));
+          openDiffTab(cwd, entry).catch(report);
+        });
+        row.className = 'change-file';
+        row.dataset.kind = kind;
+        row.dataset.file = entry.name;
+        row.title = (entry.from ? entry.from + ' → ' : '') + entry.name;
+        const slash = entry.name.lastIndexOf('/');
+        const name = document.createElement('span');
+        name.className = 'change-name';
+        name.textContent = entry.name.slice(slash + 1);
+        const folder = document.createElement('span');
+        folder.className = 'change-folder';
+        folder.textContent = slash > 0 ? entry.name.slice(0, slash) : '';
+        const code = document.createElement('span');
+        code.className = 'change-code';
+        code.textContent = kind === 'new' ? '??' : kind === 'conflict' ? 'U' : entry.code ?? 'M';
+        code.setAttribute('aria-hidden', 'true');
+        const stat = document.createElement('span');
+        stat.className = 'change-stat';
+        if (Number.isFinite(entry.added)) {
+          const added = document.createElement('ins');
+          added.textContent = '+' + entry.added;
+          const removed = document.createElement('del');
+          removed.textContent = '−' + entry.removed;
+          stat.append(added, removed);
+        } else if (entry.added === null) stat.textContent = '바이너리';
+        row.append(code, name, folder, stat);
+        const current = chosenPatch ?? openedChange;
+        row.setAttribute('aria-current', String(current?.name === entry.name && current?.kind === entry.kind));
+        const staged = kind === 'staged';
+        const toggle = button(staged ? '−' : '+', () => runGitAction(cwd,
+          () => staged ? api.gitUnstage(cwd, [entry.name]) : api.gitStage(cwd, [entry.name])));
+        toggle.className = 'stage-toggle';
+        setPanelIcon(toggle, staged ? 'minus' : 'plus');
+        toggle.title = toggle.ariaLabel = entry.name + (staged ? ' 스테이지 취소' : ' 스테이지');
+        const previewButton = button('', () => openPatch(cwd, entry, row));
+        previewButton.className = 'stage-toggle diff-preview';
+        setPanelIcon(previewButton, 'panel-right');
+        previewButton.title = previewButton.ariaLabel = entry.name + ' 줄 선택·리뷰 노트 (오른쪽 미리보기)';
+        const line = document.createElement('div');
+        line.className = 'change-row';
+        line.append(row, previewButton, toggle);
+        list.append(line);
+      };
+
+      const partitioned = window.hermitChangesSession
+        ? await window.hermitChangesSession.partitionFiles(cwd, snapshot, key)
+        : { hasSessionGroup: false, sessionFiles: [], otherFiles: snapshot.files };
+      if (epoch !== gitEpoch || cwd !== reviewCwd()) return;
+
+      if (partitioned.hasSessionGroup) {
+        const collapsed = collapsedChangeGroups.has('session');
+        const heading = button('이 세션이 바꾼 파일 ' + partitioned.sessionFiles.length, () => {
+          if (collapsedChangeGroups.has('session')) collapsedChangeGroups.delete('session'); else collapsedChangeGroups.add('session');
+          lastSnapshot = undefined;
+          refreshGit(true);
+        });
+        heading.className = 'change-group';
+        heading.dataset.kind = 'session';
+        heading.setAttribute('aria-expanded', String(!collapsed));
+        list.append(heading);
+        if (!collapsed) {
+          for (const entry of partitioned.sessionFiles) appendEntryRow(entry, entry.kind);
+        }
+      }
+
+      const restFiles = partitioned.hasSessionGroup ? partitioned.otherFiles : snapshot.files;
+      if (partitioned.hasSessionGroup && restFiles.length) {
+        const otherHead = document.createElement('div');
+        otherHead.className = 'change-group change-group-divider';
+        otherHead.textContent = '그 밖의 작업 트리 ' + restFiles.length;
+        list.append(otherHead);
+      }
+
       for (const [kind, title] of [['conflict', '충돌'], ['staged', '스테이징됨'], ['unstaged', '작업 트리 변경'], ['new', '새 파일']]) {
-        const entries = snapshot.files.filter(entry => entry.kind === kind);
+        const entries = restFiles.filter(entry => entry.kind === kind);
         if (!entries.length) continue;
-        // 묶음 머리줄을 누르면 접고 편다(작업을 바꿔도 접은 상태는 유지).
         const collapsed = collapsedChangeGroups.has(kind);
         const heading = button(title + ' ' + entries.length, () => {
           if (collapsedChangeGroups.has(kind)) collapsedChangeGroups.delete(kind); else collapsedChangeGroups.add(kind);
-          // 조회가 진행 중이어도 다음 조회가 다시 그리게 한다.
           lastSnapshot = undefined;
           refreshGit(true);
         });
@@ -2778,57 +2739,7 @@ async function refreshGit(force = false) {
         heading.setAttribute('aria-expanded', String(!collapsed));
         list.append(heading);
         if (collapsed) continue;
-        for (const entry of entries) {
-          // 파일을 누르면 가운데 diff 탭으로 연다. 목록의 스크롤과 선택은 그대로 둔다.
-          const row = button('', () => {
-            openedChange = { name: entry.name, kind: entry.kind };
-            for (const file of byId('changes-list').querySelectorAll('.change-file')) file.setAttribute('aria-current', String(file === row));
-            openDiffTab(cwd, entry).catch(report);
-          });
-          row.className = 'change-file';
-          row.dataset.kind = kind;
-          row.dataset.file = entry.name;
-          row.title = (entry.from ? entry.from + ' → ' : '') + entry.name;
-          const slash = entry.name.lastIndexOf('/');
-          const name = document.createElement('span');
-          name.className = 'change-name';
-          name.textContent = entry.name.slice(slash + 1);
-          const folder = document.createElement('span');
-          folder.className = 'change-folder';
-          folder.textContent = slash > 0 ? entry.name.slice(0, slash) : '';
-          // Git 상태 글자(M·A·D·R·??·U)를 고정폭 열로.
-          const code = document.createElement('span');
-          code.className = 'change-code';
-          code.textContent = kind === 'new' ? '??' : kind === 'conflict' ? 'U' : entry.code ?? 'M';
-          code.setAttribute('aria-hidden', 'true');
-          const stat = document.createElement('span');
-          stat.className = 'change-stat';
-          if (Number.isFinite(entry.added)) {
-            const added = document.createElement('ins');
-            added.textContent = '+' + entry.added;
-            const removed = document.createElement('del');
-            removed.textContent = '−' + entry.removed;
-            stat.append(added, removed);
-          } else if (entry.added === null) stat.textContent = '바이너리';
-          row.append(code, name, folder, stat);
-          const current = chosenPatch ?? openedChange;
-          row.setAttribute('aria-current', String(current?.name === entry.name && current?.kind === entry.kind));
-          const staged = kind === 'staged';
-          const toggle = button(staged ? '−' : '+', () => runGitAction(cwd,
-            () => staged ? api.gitUnstage(cwd, [entry.name]) : api.gitStage(cwd, [entry.name])));
-          toggle.className = 'stage-toggle';
-        setPanelIcon(toggle, staged ? 'minus' : 'plus');
-          toggle.title = toggle.ariaLabel = entry.name + (staged ? ' 스테이지 취소' : ' 스테이지');
-          // 보조 동작: 오른쪽 미리보기(줄 선택·리뷰 노트·파일 이력).
-          const previewButton = button('', () => openPatch(cwd, entry, row));
-          previewButton.className = 'stage-toggle diff-preview';
-          setPanelIcon(previewButton, 'panel-right');
-          previewButton.title = previewButton.ariaLabel = entry.name + ' 줄 선택·리뷰 노트 (오른쪽 미리보기)';
-          const line = document.createElement('div');
-          line.className = 'change-row';
-          line.append(row, previewButton, toggle);
-          list.append(line);
-        }
+        for (const entry of entries) appendEntryRow(entry, kind);
       }
     }
     if (!preserve && chosenPatch && !snapshot.files.some(file => file.name === chosenPatch.name && file.kind === chosenPatch.kind)) {
@@ -3106,7 +3017,8 @@ function renderWelcome(area, { refresh = false, checklist = false } = {}) {
     quickAction('folder-plus', '프로젝트 폴더 추가', '사이드바에 고정', () => byId('add-workspace').click())
   );
   for (const provider of hermitAgents.ids) {
-    actions.append(quickAction(agentMark(provider), agentName({ provider }), '이 패널에서 CLI 바로 열기', async () => {
+    const tile = window.hermitGlyphs ? window.hermitGlyphs.agentTile(provider, { size: 18 }) : agentMark(provider);
+    actions.append(quickAction(tile, agentName({ provider }), '이 패널에서 CLI 바로 열기', async () => {
       const cwd = actionTask()?.cwd ?? currentPane()?.cwd ?? await api.home();
       return openWorkspace(cwd, provider, undefined, localStorage.getItem('agent-exe-' + provider) || undefined, area);
     }));
@@ -3133,7 +3045,8 @@ function renderWelcome(area, { refresh = false, checklist = false } = {}) {
       const age = document.createElement('span');
       age.className = 'home-recent-age';
       age.textContent = timeAgo(task.activeAt ?? task.createdAt);
-      open.append(agentMark(task.provider), name, where, age);
+      const tile = window.hermitGlyphs ? window.hermitGlyphs.agentTile(task.provider, { size: 18 }) : agentMark(task.provider);
+      open.append(tile, name, where, age);
       item.append(open);
       list.append(item);
     }
@@ -3185,15 +3098,18 @@ function renderWelcome(area, { refresh = false, checklist = false } = {}) {
 window.renderWelcome = renderWelcome;
 
 // 하단 상태바 사용량은 renderer/views/agent-usage.mjs에서 맡는다.
-setPanelIcon(byId('sleep-icon'), 'power');
+setPanelIcon(byId('sleep-icon'), 'moon');
 setPanelIcon(byId('resource-icon'), 'resource');
 
 function showSleepState(state) {
   const label = byId('sleep-label');
   label.textContent = state.mode === 'off' ? '절전 허용'
     : state.active ? '절전 방지 중' : '터미널 대기';
-  byId('sleep-button').dataset.active = String(state.active);
-  byId('sleep-button').setAttribute('aria-label', '컴퓨터 절전 방지: ' + label.textContent);
+  const btn = byId('sleep-button');
+  btn.dataset.active = String(state.active);
+  btn.dataset.sleepState = state.mode === 'off' ? 'off' : (state.active ? 'active' : 'standby');
+  btn.setAttribute('aria-label', '컴퓨터 절전 방지: ' + label.textContent);
+  setPanelIcon(byId('sleep-icon'), state.mode === 'off' ? 'moon' : 'coffee');
   for (const option of byId('sleep-menu').querySelectorAll('[data-sleep]')) {
     option.setAttribute('aria-pressed', String(option.dataset.sleep === state.mode));
   }

@@ -297,11 +297,16 @@ function orderedAreaTabs(area) {
 // 탭 이름·아이콘·상태: 작업 세션은 에이전트 마크와 작업 이름, 터미널은 실행한 도구의 마크.
 function tabLabel(tab) { return tab.task?.name ?? tab.name; }
 function tabIcon(tab) {
-  const launcher = tab.task?.provider ?? tab.activePane?.launcher;
-  const icon = hermitAgents.isAgent(launcher) ? agentMark(launcher) : document.createElement('span');
-  if (!icon.classList.contains('agent-mark')) {
+  const launcher = tab.isAgentChat ? tab.provider : (tab.task?.provider ?? tab.activePane?.launcher);
+  const glyphs = window.hermitGlyphs;
+  const useCustomPack = tab.panes && launcher && window.hermitIconPack && window.hermitIconPack.getPack() !== 'sharp-svg';
+  let icon;
+  if ((tab.isAgentChat || hermitAgents.isAgent(launcher) || (tab.panes && !useCustomPack)) && glyphs?.agentTile) {
+    icon = glyphs.agentTile(launcher || 'shell', { size: 16, tile: true, chat: Boolean(tab.isAgentChat) });
+  } else {
+    icon = document.createElement('span');
     icon.className = 'work-tab-icon';
-    if (tab.panes && launcher && window.hermitIconPack && window.hermitIconPack.getPack() !== 'sharp-svg') {
+    if (useCustomPack) {
       const info = window.hermitIconPack.launcherIcon(launcher, window.hermitIconPack.getPack());
       const glyph = document.createElement('span');
       glyph.className = window.hermitIconPack.getPack() === 'ascii' ? 'tui-glyph tui-glyph-ascii' : 'tui-glyph';

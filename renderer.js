@@ -242,7 +242,7 @@ function renderScratchChooser() {
       return openWorkspace(cwd, provider, undefined, localStorage.getItem('agent-exe-' + provider) || undefined, null);
     });
     item.dataset.scratchAgent = provider;
-    const mark = typeof agentMark === 'function' ? agentMark(provider) : document.createElement('span');
+    const mark = window.hermitGlyphs?.agentTile ? window.hermitGlyphs.agentTile(provider, { size: 18 }) : (typeof agentMark === 'function' ? agentMark(provider) : document.createElement('span'));
     const text = document.createElement('span');
     text.textContent = label;
     item.append(mark, text);
@@ -308,7 +308,8 @@ function availableResults() {
 function filteredResults() {
   const scope = byId('results-scope').value;
   const query = byId('results-search').value.trim().toLowerCase();
-  const records = scope === 'session' ? currentPane()?.records ?? [] : availableResults();
+  const targetPane = window.hermitReviewPin?.getPane?.() ?? currentPane();
+  const records = scope === 'session' ? targetPane?.records ?? [] : availableResults();
   return records.filter(record => (scope !== 'pinned' || resultPins.some(pin => pin.id === record.id)) &&
     (scope !== 'failed' || record.ok === false) &&
     (!query || record.text.toLowerCase().includes(query) || record.label.toLowerCase().includes(query)));
@@ -353,12 +354,13 @@ function updateExportButtons() {
   if (clearBtn) clearBtn.hidden = !count;
   const compareBtn = byId('compare-results');
   if (compareBtn) compareBtn.hidden = count !== 2;
+  const activeReviewPane = window.hermitReviewPin?.getPane?.() ?? currentPane();
   const clearAllBtn = byId('clear-results');
-  if (clearAllBtn) clearAllBtn.hidden = !(currentPane()?.records?.length);
+  if (clearAllBtn) clearAllBtn.hidden = !(activeReviewPane?.records?.length);
   // 선택 막대는 고른 것이 있을 때만 나타난다(설계 §3.6). 전체 선택은 막대 안과 Ctrl+A.
   byId('results-actions').hidden = !count || byId('results-panel').dataset.collapsed === 'true';
   all.hidden = records.every(record => record.selected);
-  byId('review-results-count').textContent = currentPane()?.records.length ? String(currentPane().records.length) : '';
+  byId('review-results-count').textContent = activeReviewPane?.records.length ? String(activeReviewPane.records.length) : '';
   window.hermitDockRail?.sync?.();
 }
 
@@ -398,199 +400,35 @@ function resultCopyItems(record) {
 }
 
 function resultRow(pane, record) {
+  if (window.hermitResultCard?.create) {
+    return window.hermitResultCard.create(pane, record, {
+      resultPins,
+      toggleResultPin,
+      resultCopyText,
+      resultCopyItems,
+      refreshRecordChip,
+      updateExportButtons,
+      formatDuration,
+      showSource,
+      deleteRecord: () => {
+        const owner = pane ?? currentPane();
+        if (owner?.records) {
+          const idx = owner.records.indexOf(record);
+          if (idx >= 0) {
+            disposeRecord(record);
+            owner.records.splice(idx, 1);
+          }
+        }
+        resultPins = resultPins.filter(pin => pin.id !== record.id);
+        localStorage.setItem(resultPinsKey, JSON.stringify(resultPins.map(pin => ({ ...pin, selected: false }))));
+        renderResults();
+        window.hermitTopBar?.schedule?.();
+      }
+    });
+  }
   const row = document.createElement('div');
   row.className = 'result-row';
   row.resultRecord = record;
-  row.tabIndex = 0;
-  row.dataset.status = record.ok === false ? 'failed' : record.ok ? 'ok' : 'unknown';
-  row.dataset.selected = String(!!record.selected);
-  const label = document.createElement('label');
-  label.className = 'command';
-  const checkbox = document.createElement('input');
-  checkbox.type = 'checkbox';
-  checkbox.checked = record.selected;
-  checkbox.tabIndex = -1;
-  checkbox.onchange = () => {
-    record.selected = checkbox.checked;
-    row.dataset.selected = String(record.selected);
-    refreshRecordChip(record);
-    updateExportButtons();
-  };
-  // 한 줄(설계 §3.6): 종료 기호·코드 · 명령 · 끝난 시각 · 걸린 시간(고정폭). 출력은 아래 접힌 미리보기.
-  const body = document.createElement('span');
-  body.className = 'command-body';
-  const exit = document.createElement('span');
-  exit.className = 'command-exit';
-  const code = Number.isFinite(record.exitCode) ? record.exitCode : record.ok ? 0 : null;
-  exit.textContent = (record.ok === false ? '✗' : record.ok ? '✓' : '·') + (code === null ? '' : ' ' + code);
-  exit.title = record.ok === false ? '실패' + (code === null ? '' : ' · 종료 코드 ' + code) : record.ok ? '성공' : '결과 모름';
-  const line = document.createElement('span');
-  line.className = 'command-line';
-  line.textContent = record.label;
-  line.title = record.command ?? record.label;
-  const output = (record.output ?? '').replace(/\s+$/, '');
-  const lineCount = output ? output.split('\n').length : 0;
-  const when = document.createElement('span');
-  when.className = 'command-time';
-  when.textContent = record.at ? new Date(record.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false }) : '';
-  const took = document.createElement('span');
-  took.className = 'command-duration';
-  took.textContent = record.duration >= 1000 ? formatDuration(record.duration) : '';
-  took.title = formatDuration(record.duration) + (lineCount ? ' · 출력 ' + lineCount + '줄' : ' · 출력 없음');
-  body.append(exit, line, when, took);
-  label.append(checkbox, body);
-  const pinned = resultPins.some(pin => pin.id === record.id);
-  const pin = button('', () => toggleResultPin(pane, record));
-  pin.className = 'icon-button';
-  pin.title = pinned ? '고정 해제' : '결과 고정';
-  pin.setAttribute('aria-label', pin.title);
-  pin.setAttribute('aria-pressed', String(pinned));
-  setPanelIcon(pin, 'pin');
-  // 결과 하나 복사(UI-R01·R05): 명령만, 출력만(제어 문자 없이), 전체(명령·상태·출력을 Markdown 블록으로).
-  const copy = button('', () => {
-    const rect = copy.getBoundingClientRect();
-    showContextMenu(resultCopyItems(record), rect.right - 200, rect.bottom + 2, '결과 복사');
-  });
-  copy.className = 'icon-button result-copy';
-  copy.title = '복사 (명령·출력·전체)';
-  copy.setAttribute('aria-label', record.label + ' 복사');
-  setPanelIcon(copy, 'copy');
-  const del = button('', () => {
-    const owner = pane ?? currentPane();
-    if (owner?.records) {
-      const idx = owner.records.indexOf(record);
-      if (idx >= 0) {
-        disposeRecord(record);
-        owner.records.splice(idx, 1);
-      }
-    }
-    resultPins = resultPins.filter(pin => pin.id !== record.id);
-    localStorage.setItem(resultPinsKey, JSON.stringify(resultPins.map(pin => ({ ...pin, selected: false }))));
-    renderResults();
-    window.hermitTopBar?.schedule?.();
-  });
-  del.className = 'icon-button result-delete';
-  del.title = del.ariaLabel = '이 결과 지우기';
-  setPanelIconSvg(del, 'close');
-
-  const head = document.createElement('div');
-  head.className = 'result-row-head';
-  head.append(label, copy, pin, del);
-  row.append(head);
-  if (output) {
-    const preview = document.createElement('details');
-    preview.className = 'command-preview';
-    const summary = document.createElement('summary');
-    summary.textContent = output.split('\n').find(text => text.trim())?.trim().slice(0, 160) ?? '';
-    preview.append(summary);
-    // P3: 접힌 미리보기는 펼칠 때만 <pre>와 파일 링크를 만든다.
-    let populated = false;
-    preview.addEventListener('toggle', () => {
-      if (!preview.open || populated) return;
-      populated = true;
-      const shown = output.split('\n');
-      if (record.ok === false && record.sourceCwd) {
-        const locations = new Map();
-        for (const textLine of shown) {
-          const match = textLine.match(/(?:^|\s|\()((?:[A-Za-z]:[\\/]|\.{1,2}[\\/]|[\w.-]+[\\/])[^<>:"|?*\r\n]*?\.[\w]+|[\w.-]+\.[\w]+):(\d+)(?=[:)\s,]|$)/);
-          if (match) locations.set(match[1] + ':' + match[2], match);
-          if (locations.size >= 20) break;
-        }
-        for (const [locLabel, match] of locations) preview.append(button(locLabel, () =>
-          showSource(record.sourceCwd, match[1], Number(match[2]))));
-      }
-      const full = document.createElement('pre');
-      full.textContent = shown.slice(0, 200).join('\n') + (shown.length > 200 ? '\n… ' + (shown.length - 200) + '줄 더 있음 (복사하면 모두 포함)' : '');
-      preview.append(full);
-    });
-    row.append(preview);
-  }
-  // Warp식 1클릭 동작 바: 메뉴를 열지 않고도 출력 복사·전체 복사·터미널 붙여넣기·재실행을 즉시 수행한다.
-  const quick = document.createElement('div');
-  quick.className = 'result-quick-actions';
-  const flashCopied = (btn, originalText) => {
-    btn.dataset.copied = 'true';
-    btn.textContent = '복사됨 ✓';
-    setTimeout(() => {
-      delete btn.dataset.copied;
-      btn.textContent = originalText;
-    }, 1100);
-  };
-  const hasOutput = Boolean(String(record.output ?? '').trim());
-  const copyOutBtn = button('출력 복사', async () => {
-    try {
-      await api.copy(resultCopyText(record, 'output'));
-      byId('results-feedback').textContent = '출력을 복사했습니다.';
-      flashCopied(copyOutBtn, '출력 복사');
-      toast('출력을 복사했습니다.', { kind: 'info', timeout: 1800 });
-    } catch (error) { report(error); }
-  });
-  copyOutBtn.className = 'result-quick-btn primary-copy';
-  copyOutBtn.dataset.quickCopy = 'output';
-  copyOutBtn.disabled = !hasOutput;
-  copyOutBtn.title = hasOutput ? 'ANSI 제어 문자를 제거한 출력만 즉시 복사' : '복사할 출력이 없습니다';
-
-  const copyAllBtn = button('전체', async () => {
-    try {
-      await api.copy(resultCopyText(record, 'all'));
-      byId('results-feedback').textContent = '명령·상태·출력을 복사했습니다.';
-      flashCopied(copyAllBtn, '전체');
-      toast('명령·상태·출력을 복사했습니다.', { kind: 'info', timeout: 1800 });
-    } catch (error) { report(error); }
-  });
-  copyAllBtn.className = 'result-quick-btn';
-  copyAllBtn.dataset.quickCopy = 'all';
-  copyAllBtn.title = '명령·상태·출력을 Markdown 블록으로 복사';
-
-  const pasteBtn = button('터미널에', async () => {
-    const text = resultCopyText(record, hasOutput ? 'output' : 'all');
-    if (window.ptyBridge?.pasteToActiveTerminal) {
-      await window.ptyBridge.pasteToActiveTerminal(text, { label: record.label });
-    } else {
-      const target = currentPane();
-      if (target?.running) await api.input(target.id, text);
-    }
-  });
-  pasteBtn.className = 'result-quick-btn';
-  pasteBtn.dataset.quickPaste = 'true';
-  pasteBtn.title = '이 명령 결과를 활성 터미널(에이전트)에 바로 붙여넣기';
-
-  const rerunBtn = button('↻', async () => {
-    const cmd = record.command ?? record.label;
-    const target = pane?.running ? pane : currentPane();
-    if (!cmd || !target?.running) {
-      toast('실행할 수 있는 터미널이 없습니다.', { kind: 'warn', timeout: 2000 });
-      return;
-    }
-    try {
-      await api.input(target.id, cmd + '\r');
-      target.terminal?.focus?.();
-    } catch (error) { report(error); }
-  });
-  rerunBtn.className = 'result-quick-btn rerun-btn';
-  rerunBtn.dataset.quickRerun = 'true';
-  rerunBtn.title = '이 명령 다시 실행';
-  rerunBtn.setAttribute('aria-label', record.label + ' 다시 실행');
-
-  quick.append(copyOutBtn, copyAllBtn);
-  if (record.ok === false && hasOutput && window.hermitResultUtils?.extractErrorSummary) {
-    const errBtn = button('에러 요약', async () => {
-      try {
-        const clean = resultCopyText(record, 'output');
-        const summary = window.hermitResultUtils.extractErrorSummary(clean);
-        await api.copy(summary || clean);
-        byId('results-feedback').textContent = '에러 핵심 구간을 복사했습니다.';
-        flashCopied(errBtn, '에러 요약');
-        toast('에러 핵심 구간을 복사했습니다.', { kind: 'info', timeout: 1800 });
-      } catch (error) { report(error); }
-    });
-    errBtn.className = 'result-quick-btn error-copy';
-    errBtn.dataset.quickCopy = 'error';
-    errBtn.title = '실패 줄과 스택트레이스 핵심 구간만 발췌해 복사';
-    quick.append(errBtn);
-  }
-  quick.append(pasteBtn, rerunBtn);
-  row.append(quick);
   return row;
 }
 
@@ -752,7 +590,7 @@ function renderResults() {
   const stickToBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
   list.replaceChildren();
   byId('results-feedback').textContent = '';
-  const pane = currentPane();
+  const pane = window.hermitReviewPin?.getPane?.() ?? currentPane();
   const records = filteredResults();
   if (!records.length) {
     const empty = document.createElement('p');
@@ -970,7 +808,12 @@ function recordCommand(pane, encodedCommand, outcome = {}) {
   pane.records.push(record);
   decorateRecord(pane, record);
   // 터미널 모델의 "결과" 축: 마지막으로 끝난 명령. 지금 보고 있는 터미널이면 바로 본 것으로 둔다.
-  pane.lastResult = { ok: record.ok, at: record.at, duration: record.duration, command: record.label.slice(0, 80), seen: paneInView(pane) };
+  pane.lastResult = { ok: record.ok, at: record.at, duration: record.duration, exitCode: record.exitCode, command: record.label.slice(0, 80), seen: paneInView(pane) };
+  if (record.ok === false) {
+    document.dispatchEvent(new CustomEvent('hermit-shell-command-failed', {
+      detail: { pane, command: record.label, exitCode: record.exitCode, at: record.at }
+    }));
+  }
   window.scheduleTerminalList?.();
   if (pane.records.length > 50) disposeRecord(pane.records.shift());
   // N1: 셸 명령이 기준 시간(기본 30초) 이상 걸리고 창/탭을 보고 있지 않으면 알림을 보낸다(에이전트 TUI 제외).
@@ -1147,10 +990,12 @@ function refreshTabTitle(tab, cwd, launcher) {
   else renderSidebar();
 }
 
-// 상태 배지는 평소(연결됨)에는 숨기고, 연결 중·작업 중·입력 대기·종료처럼 알아야 할 때만 보인다.
+// 상태 배지는 평소(연결됨)에는 숨기고, 연결 중·입력 대기·종료처럼 알아야 할 때만 보인다.
+// U4-C: 'Claude 실행 중' 같은 중복 실행 알약은 탭 상태 아이콘이 대신하므로 화면에서 숨긴다.
 function setPaneBadge(pane, text, kind = 'info') {
   pane.badge.textContent = text ?? '';
-  pane.badge.hidden = !text;
+  const redundantRunning = kind === 'info' && typeof text === 'string' && /실행 중$/.test(text.trim());
+  pane.badge.hidden = !text || redundantRunning;
   pane.badge.dataset.kind = kind;
 }
 
@@ -1227,6 +1072,15 @@ async function openPane(tab, cwd, launcher, executable, session) {
       if (encodedCommand === 'started') {
         pane.atPrompt = false;
         pane.agentName = isAgentLauncher(succeeded) ? succeeded : (isAgentLauncher(pane.launcher) ? pane.launcher : null);
+        // U4-D: 직접 실행한 에이전트(작업 아님)도 숨겨진 refs/workbench/checkpoints 아래에 세션 시작 기준점을 남긴다.
+        if (!pane.tab?.task && !pane.baselineCheckpoint && (pane.promptDirectory || pane.cwd) && api.checkpointCreate) {
+          const baseCwd = pane.promptDirectory || pane.cwd;
+          api.checkpointCreate(baseCwd, pane.id, '세션 시작').then(snap => {
+            if (snap?.ref && panes.has(pane.id) && !pane.baselineCheckpoint) {
+              pane.baselineCheckpoint = { taskId: pane.id, ref: snap.ref };
+            }
+          }).catch(() => {});
+        }
       }
       reportRunMarker(pane, encodedCommand, succeeded, elapsed);
       if (encodedCommand === 'started') setPaneBadge(pane, launcherName(pane.agentName ?? pane.launcher, true) + ' 실행 중');
@@ -1270,7 +1124,9 @@ async function openPane(tab, cwd, launcher, executable, session) {
         }
       }
     }
-    if (pane.launcher === 'codex') document.dispatchEvent(new CustomEvent('workbench-terminal-input', { detail: { id: pane.id, data } }));
+    if (pane.launcher === 'codex' || pane.launcher === 'claude' || pane.runId || pane.agentState === 'started') {
+      document.dispatchEvent(new CustomEvent('workbench-terminal-input', { detail: { id: pane.id, data } }));
+    }
   });
 
   selectPane(pane, true);
@@ -1279,7 +1135,14 @@ async function openPane(tab, cwd, launcher, executable, session) {
   const { cols, rows } = terminal;
   pane.size = { cols, rows };
   try {
-    await api.spawn(id, cwd, cols, rows, launcher, executable, session ?? undefined);
+    const taskCfg = pane.tab?.task;
+    const nextCfg = !taskCfg && (launcher === 'claude' || launcher === 'codex')
+      ? window.hermitModelSwitch?.consumeNextMenuLaunch?.(launcher)
+      : null;
+    const launchOptions = (taskCfg?.model || taskCfg?.effort || nextCfg?.model || nextCfg?.effort)
+      ? { model: taskCfg?.model ?? nextCfg?.model ?? null, effort: taskCfg?.effort ?? nextCfg?.effort ?? null }
+      : undefined;
+    await api.spawn(id, cwd, cols, rows, launcher, executable, session ?? undefined, launchOptions);
     if (!panes.has(id)) {
       await api.close(id);
       return;
@@ -1362,6 +1225,8 @@ function openWorkspace(path, launcher = 'shell', session, executable, area, acti
 
 function disposePane(pane) {
   panes.delete(pane.id);
+  if (window.hermitReviewPin?.pinnedId?.() === pane.id) window.hermitReviewPin.unpin();
+  window.hermitModelSwitch?.clearPane?.(pane.id);
   pane.prompt?.marker.dispose();
   pane.records.forEach(disposeRecord);
   window.hermitPortBanner?.clear(pane);
@@ -1455,6 +1320,7 @@ api.onData((id, data) => {
   pane.terminal.write(data, () => api.ptyAck?.(id, data.length));
   pane.lastOutputAt = Date.now();
   pane.outputCount = (pane.outputCount ?? 0) + 1;   // 붙여 넣은 뒤 출력이 왔는지(pty-bridge 자동 제출 확인)
+  window.hermitSidebarSparkline?.record(id, data.length);
   queueOutputFeed(pane, data);
 });
 api.onExit((id, code) => {

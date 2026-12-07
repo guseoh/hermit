@@ -1110,11 +1110,13 @@ function buildWorkspacePane() {
   fieldsText.append(el('strong', '', '둘째 줄'), el('small', '', '터미널 줄 아래에 보일 칸'));
   fieldsRow.append(fieldsText, fieldBoxes);
   const wideOneLine = toggle(listNow().wideOneLine, value => listPrefs?.update({ wideOneLine: value }), '넓을 때 한 줄');
+  const sparkToggle = toggle(window.hermitSidebarSparkline?.isEnabled?.() ?? true, value => window.hermitSidebarSparkline?.setEnabled?.(value), '활동 스파크라인');
   pane.append(card('터미널 목록',
     row('일반 셸 보이기', '끄면 에이전트 터미널만 보입니다. 실패·실행 중인 셸은 그래도 보입니다.', showShells),
     row('유휴 셸 숨기기', '할 일이 없는 셸 줄을 숨깁니다.', hideIdle),
     fieldsRow,
-    row('넓을 때 한 줄', '왼쪽 패널이 420px 이상이면 둘째 줄을 첫 줄 뒤에 붙입니다.', wideOneLine)));
+    row('넓을 때 한 줄', '왼쪽 패널이 420px 이상이면 둘째 줄을 첫 줄 뒤에 붙입니다.', wideOneLine),
+    row('활동 스파크라인', '각 터미널의 최근 10분 출력량을 작은 막대로 보입니다.', sparkToggle)));
   // 외부 PowerShell 연결(설계 §3.7, 6단계): hermit status는 늘 읽을 수 있고, 입력·닫기 같은 제어는 여기서 켤 때만.
   const profileLine = el('code', 'settings-hub-code', '확인하는 중…');
   const copyProfile = el('button', 'ghost', '복사');
@@ -1460,11 +1462,30 @@ function buildAgentsExtra() {
     refreshBtn.disabled = true;
     body.replaceChildren(el('p', 'settings-hub-empty', '설치된 도구를 확인하는 중…'));
     try {
-      const [report, status] = await Promise.all([
+      const [report, status, capsList] = await Promise.all([
         api.agentDiagnose({ refresh: force, profiles: diagnoseProfiles(), activity: window.hermitAgentActivity() }).catch(() => null),
-        api.onboardingStatus(force).catch(() => null)
+        api.onboardingStatus(force).catch(() => null),
+        Promise.all(['claude', 'codex', 'agy'].map(id => api.agentCapabilities?.(id, { refresh: force }).catch(() => null)))
       ]);
       const rows = (report?.rows ?? []).map(agentRow);
+      const validCaps = (capsList ?? []).filter(c => c?.installed);
+      if (validCaps.length) {
+        const capWrap = el('div', 'settings-hub-cap-table');
+        const capTitle = el('strong', '', 'CLI 지원 표 (--help 실측)');
+        capWrap.append(capTitle);
+        const fmt = v => (v === true ? '지원' : v === false ? '미지원' : '확인 불가');
+        for (const c of validCaps) {
+          const line = el('div', 'settings-hub-row');
+          const detail = [
+            `모델: ${c.model?.supported === true ? c.model.flag : fmt(c.model?.supported)}`,
+            `추론: ${c.effort?.supported === true ? (c.effort.key ? `${c.effort.flag} ${c.effort.key}` : c.effort.flag) + (c.effort.values?.length ? ` (${c.effort.values.join(', ')})` : '') : fmt(c.effort?.supported)}`,
+            `권한: ${c.permissionModes?.supported === true ? (c.permissionModes.values?.join(', ') || c.permissionModes.flag) : fmt(c.permissionModes?.supported)}`
+          ].join(' · ');
+          line.append(el('span', '', `${c.provider} ${c.version || ''}`.trim()), el('small', '', detail));
+          capWrap.append(line);
+        }
+        rows.push(capWrap);
+      }
       if (status?.github) {
         const line = el('div', 'settings-hub-row');
         const badge = el('span', 'settings-hub-badge', !status.github.installed ? '설치되지 않음' : status.github.loggedIn ? (status.github.user ?? '로그인됨') : '로그인 필요');

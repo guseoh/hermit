@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
-const { createHookServer, claudeSettings } = require('../agent-hooks.cjs');
+const { createHookServer, claudeSettings, sanitizeNotificationMeta } = require('../agent-hooks.cjs');
 
 const script = path.join(__dirname, '..', 'agent-hook.ps1');
 const powershell = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
@@ -102,4 +102,29 @@ test('Claude hook의 stdin JSON에서 session_id를 읽고, stdin이 닫히지 �
   assert.equal(received[1][3], undefined);
   assert.ok(Date.now() - started < 8000);
   open.stdin.end();
+});
+
+test('알림 메타(kind·detail)는 화이트리스트 값과 120자 문자열만 받는다', () => {
+  assert.deepEqual(sanitizeNotificationMeta({ kind: 'permission', detail: 'Claude needs your permission to use Bash' }), {
+    kind: 'permission',
+    detail: 'Claude needs your permission to use Bash'
+  });
+  assert.deepEqual(sanitizeNotificationMeta({ kind: 'idle', detail: 'waiting' }), { kind: 'idle', detail: 'waiting' });
+  assert.deepEqual(sanitizeNotificationMeta({ kind: 'other' }), { kind: 'other', detail: undefined });
+  assert.deepEqual(sanitizeNotificationMeta({ kind: 'unknown' }), { kind: 'unknown', detail: undefined });
+  assert.equal(sanitizeNotificationMeta({ kind: 'bogus', detail: 123 }), undefined);
+  const longText = '가'.repeat(150);
+  assert.equal(sanitizeNotificationMeta({ kind: 'permission', detail: longText }).detail.length, 120);
+  assert.equal(sanitizeNotificationMeta({ detail: 'a\nb\tc' }).detail, 'a b c');
+});
+
+test('Claude notification 훅은 kind와 detail을 함께 넘긴다', { skip: !windows && 'Windows 전용' }, async () => {
+  received.length = 0;
+  const piped = execFile(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, 'claude-notification'],
+    { env: { ...process.env, ...server.env('pane-1') }, windowsHide: true, timeout: 20000 });
+  piped.stdin.end(JSON.stringify({ notification_type: 'permission_prompt', message: 'Claude needs your permission to use Bash' }));
+  assert.ok(await until(() => received.length === 1, 8000));
+  assert.equal(received[0][1], 'waiting');
+  assert.equal(received[0][2], 'claude-notification');
+  assert.deepEqual(received[0][5], { kind: 'permission', detail: 'Claude needs your permission to use Bash' });
 });

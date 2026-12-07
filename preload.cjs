@@ -73,6 +73,7 @@ contextBridge.exposeInMainWorld('workbench', {
   gitStashDrop: (cwd, ref) => ipcRenderer.invoke('git-stash-drop', cwd, ref),
   gitRepoPrs: cwd => ipcRenderer.invoke('git-repo-prs', cwd),
   gitShortstat: cwd => ipcRenderer.invoke('git-shortstat', cwd),
+  gitProjectSummary: cwd => ipcRenderer.invoke('git-project-summary', cwd),
   gitBranchCommits: (cwd, base) => ipcRenderer.invoke('git-branch-commits', cwd, base),
   gitUndoLastCommit: cwd => ipcRenderer.invoke('git-undo-last-commit', cwd),
   projectScriptsList: cwd => ipcRenderer.invoke('project-scripts-list', cwd),
@@ -157,6 +158,13 @@ contextBridge.exposeInMainWorld('workbench', {
   chatSend: req => ipcRenderer.invoke('chat-send', req),
   chatAbort: chatId => ipcRenderer.invoke('chat-abort', chatId),
   onChatEvent: callback => ipcRenderer.on('chat-event', (_, payload) => callback(payload)),
+  sessionWatch: spec => ipcRenderer.invoke('session-watch', spec),
+  sessionUnwatch: key => ipcRenderer.invoke('session-unwatch', key),
+  onSessionInfoUpdate: callback => ipcRenderer.on('session-info-update', (_, payload) => callback(payload)),
+  conversationSave: conv => ipcRenderer.invoke('conversation-save', conv),
+  conversationLoad: id => ipcRenderer.invoke('conversation-load', id),
+  conversationList: () => ipcRenderer.invoke('conversation-list'),
+  conversationDelete: id => ipcRenderer.invoke('conversation-delete', id),
   // ── Stage C 트랙 1 끝 ──
   // ── Stage C 트랙 2(worktree) ──
   worktreeSetupPreview: cwd => ipcRenderer.invoke('worktree-setup-preview', cwd),
@@ -172,6 +180,7 @@ contextBridge.exposeInMainWorld('workbench', {
   worktreeReadiness: cwd => ipcRenderer.invoke('worktree-readiness', cwd),
   // Phase 5: CLI 진단, 리뷰 산출물(검증 로그·캡처 보존), 프리셋 묶음 내보내기·가져오기.
   agentDiagnose: options => ipcRenderer.invoke('agent-diagnose', options),
+  agentCapabilities: (provider, options) => ipcRenderer.invoke('agent-capabilities', provider, options),
   artifactSave: entry => ipcRenderer.invoke('artifact-save', entry),
   artifactList: taskId => ipcRenderer.invoke('artifact-list', taskId),
   artifactRead: id => ipcRenderer.invoke('artifact-read', id),

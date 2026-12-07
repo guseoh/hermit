@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {
   gitBranches, gitCheckout, gitDiscard, gitStashList, gitStashPush, gitStashAction,
-  gitShortstat, parseShortstat, summarizeRollup
+  gitShortstat, gitProjectSummary, parseShortstat, summarizeRollup
 } = require('../main/ipc/git-extra.cjs');
 const checkpoints = require('../checkpoints.cjs');
 
@@ -86,5 +86,24 @@ test('잠시 보관(stash push·list·pop)과 CI rollup·shortstat 파싱', asyn
     assert.equal(parseShortstat(' 4 files changed, 120 insertions(+), 34 deletions(-)').summary, '파일 4개 +120 −34');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('U2-2 gitProjectSummary: Git 저장소 요약(branch·dirty·add·del·worktrees)과 비저장소 null 반환', async () => {
+  const dir = makeRepo();
+  const nonGit = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-nongit-'));
+  try {
+    assert.equal(await gitProjectSummary(nonGit), null);
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'line 1\nline 2\nline 3\n');
+    const summary = await gitProjectSummary(dir);
+    assert.equal(summary.branch, 'main');
+    assert.equal(summary.dirty, 1);
+    assert.equal(summary.add, 2);
+    assert.equal(summary.del, 0);
+    assert.equal(summary.hasUpstream, false);
+    assert.equal(summary.worktrees, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(nonGit, { recursive: true, force: true });
   }
 });

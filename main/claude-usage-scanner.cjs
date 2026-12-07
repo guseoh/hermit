@@ -7,9 +7,9 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { estimateCost } = require('./pricing.cjs');
+const { DEFAULT_CHUNK_SIZE, readJsonlIncremental } = require('./jsonl-chunk-reader.cjs');
 
 const dayMs = 86400000;
-const DEFAULT_CHUNK_SIZE = 256 * 1024; // 256KB 고정 크기 청크로 읽어 대용량 파일에서도 메모리 급증을 막는다.
 const USAGE_MARKER = Buffer.from('"usage"');
 const ASSISTANT_MARKER = Buffer.from('"assistant"');
 
@@ -149,65 +149,27 @@ function createClaudeUsageScanner({ directory = projectsDirectory(), maxAgeDays 
     let offset = start;
 
     if (stat.size > start) {
-      const chunkBuf = getChunkBuf();
-      const handle = await fs.open(file, 'r');
-      try {
-        let pos = start;
-        let carryChunks = [];
-        let carryLength = 0;
-
-        const handleLine = lineBuf => {
-          // UTF-8에서 ASCII 마커 바이트 검사를 먼저 수행해 무관한 줄의 문자열 변환·JSON 파싱을 피한다.
-          if (lineBuf.indexOf(USAGE_MARKER) === -1 || lineBuf.indexOf(ASSISTANT_MARKER) === -1) return;
-          const entry = storedEntryFromLine(lineBuf.toString('utf8'), internModel);
-          if (!entry) return;
-          // 같은 파일 안의 중복 응답 ID는 summarize에서 어차피 첫 항목만 쓰므로 보관 단계에서 정리한다.
-          if (entry.id) {
-            if (seenIds.has(entry.id)) return;
-            seenIds.add(entry.id);
-          }
-          if (entry.at > fileLatestAt) fileLatestAt = entry.at;
-          if (entry.at >= cutoff) entries.push(entry);
-        };
-
-        while (pos < stat.size) {
-          const toRead = Math.min(chunkBuf.length, stat.size - pos);
-          const { bytesRead } = await handle.read(chunkBuf, 0, toRead, pos);
-          if (bytesRead <= 0) break;
-          pos += bytesRead;
-
-          const view = chunkBuf.subarray(0, bytesRead);
-          let lineStart = 0;
-          while (lineStart < bytesRead) {
-            const nl = view.indexOf(0x0a, lineStart);
-            if (nl === -1) {
-              // 청크 끝에 개행이 없으면 원본 바이트 그대로 이어 붙여 멀티바이트 UTF-8(한글 등) 분할을 안전하게 복원한다.
-              const piece = Buffer.from(view.subarray(lineStart, bytesRead));
-              carryChunks.push(piece);
-              carryLength += piece.length;
-              break;
-            }
-            if (carryLength > 0) {
-              if (nl > lineStart) {
-                carryChunks.push(view.subarray(lineStart, nl));
-                carryLength += nl - lineStart;
-              }
-              const joined = Buffer.concat(carryChunks, carryLength);
-              carryChunks = [];
-              carryLength = 0;
-              offset += joined.length + 1;
-              handleLine(joined);
-            } else {
-              offset += (nl - lineStart) + 1;
-              handleLine(view.subarray(lineStart, nl));
-            }
-            lineStart = nl + 1;
-          }
+      const handleLine = lineBuf => {
+        // UTF-8에서 ASCII 마커 바이트 검사를 먼저 수행해 무관한 줄의 문자열 변환·JSON 파싱을 피한다.
+        if (lineBuf.indexOf(USAGE_MARKER) === -1 || lineBuf.indexOf(ASSISTANT_MARKER) === -1) return;
+        const entry = storedEntryFromLine(lineBuf.toString('utf8'), internModel);
+        if (!entry) return;
+        // 같은 파일 안의 중복 응답 ID는 summarize에서 어차피 첫 항목만 쓰므로 보관 단계에서 정리한다.
+        if (entry.id) {
+          if (seenIds.has(entry.id)) return;
+          seenIds.add(entry.id);
         }
-        // 파일 끝에 개행(\n) 없이 남은 조각은 불완전한 줄이므로 처리하지 않고 offset도 유지한다.
-      } finally {
-        await handle.close();
-      }
+        if (entry.at > fileLatestAt) fileLatestAt = entry.at;
+        if (entry.at >= cutoff) entries.push(entry);
+      };
+      ({ offset } = await readJsonlIncremental({
+        file,
+        startOffset: start,
+        fileSize: stat.size,
+        chunkSize: effectiveChunkSize,
+        chunkBuf: getChunkBuf(),
+        onLineBuf: handleLine
+      }));
     }
 
     files.set(file, { size: stat.size, mtimeMs: stat.mtimeMs, offset, entries, latestAt: fileLatestAt });

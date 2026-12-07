@@ -19,6 +19,8 @@ const commitMessage = require('./commit-message.cjs');
 const checkpoints = require('./checkpoints.cjs');
 const { createHookServer } = require('./agent-hooks.cjs');
 const { createRunStore } = require('./main/runs.cjs');
+const { EventEmitter } = require('node:events');
+const sessionBus = new EventEmitter();
 let agentHooks = null;
 // 앱 밖 `hermit` 명령의 상태 파이프(main/status-pipe.cjs)와 렌더러가 보낸 목록·제어 허용 설정.
 let statusServer = null;
@@ -412,9 +414,16 @@ app.whenReady().then(() => {
       directory: path.join(app.getPath('userData'), 'agent-hooks'),
       script: script('agent-hook.ps1'),
       isPane: id => sessions.has(id),
-      onEvent: (paneId, state, event, session, run) => runs.report({
-        kind: hookKinds[state], paneId, runId: run, session, event, source: 'hook', agent: String(event).split('-')[0]
-      })
+      onEvent: (paneId, state, event, session, run, meta) => {
+        const isIdle = event === 'claude-notification' && meta?.kind === 'idle';
+        const kind = isIdle ? 'turn-idle' : hookKinds[state];
+        runs.report({
+          kind, paneId, runId: run, session, event, source: 'hook', agent: String(event).split('-')[0],
+          ...(meta?.kind && !isIdle ? { waitKind: meta.kind } : {}),
+          ...(meta?.detail && !isIdle ? { waitDetail: meta.detail } : {})
+        });
+        sessionBus.emit('refresh', paneId);
+      }
     });
   } catch { agentHooks = null; }
   try {
@@ -658,7 +667,7 @@ app.whenReady().then(() => {
   // 터미널 실행. launcher: shell(Windows PowerShell 5.1)·pwsh·wsl·codex·claude·agy·claude-login.
   // session: 작업 세션의 에이전트 대화 — { id } (Codex: codex resume <id>, Claude Code: 기록이 있으면 --resume <id>,
   // 없으면 --session-id <id>로 새 대화). 에이전트가 끝나도 PowerShell은 남는다(로그인 터미널만 끝낸다).
-  handle('spawn', async (id, cwd, cols, rows, launcher = 'shell', executable, session) => {
+  handle('spawn', async (id, cwd, cols, rows, launcher = 'shell', executable, session, launchOptions) => {
     if (sessions.has(id)) throw new Error('The terminal is already open.');
     if (!['shell', 'codex', 'claude', 'agy', 'claude-login', 'pwsh', 'wsl', 'gitbash', 'cmd', 'custom'].includes(launcher)) throw new Error('Unknown terminal launcher.');
     if (session != null) {
@@ -699,6 +708,15 @@ app.whenReady().then(() => {
       args.push('-WorkbenchResumeId', session.id);
       // Claude Code는 대화 기록이 있으면 --resume, 없으면 그 ID로 새 대화를 연다(--session-id).
       if (launcher === 'claude' && !await sessionHelpers.claudeTranscriptExists(cwd, session.id)) args.push('-WorkbenchNewSession');
+    }
+    // U4-B: 다음 시작 모델·추론 수준(main과 prompt.ps1 두 곳에서 검증한다).
+    if (!login && (launcher === 'claude' || launcher === 'codex') && launchOptions && typeof launchOptions === 'object') {
+      const safeModel = typeof launchOptions.model === 'string' && /^[A-Za-z0-9._:-]{1,64}$/.test(launchOptions.model.trim())
+        ? launchOptions.model.trim() : null;
+      const safeEffort = typeof launchOptions.effort === 'string' && ['low', 'medium', 'high', 'xhigh', 'max'].includes(launchOptions.effort.trim())
+        ? launchOptions.effort.trim() : null;
+      if (safeModel) args.push('-WorkbenchModel', safeModel);
+      if (safeEffort) args.push('-WorkbenchEffort', safeEffort);
     }
     startTerminal(id, shellExe, args, { cwd, cols, rows }, !login && agentHooks ? agentHooks.env(id) : {});
     // 에이전트를 띄운 터미널: 외부 제어는 따로 허용해야 받는다(main/status-pipe.cjs). 표시는 세션과 함께 사라진다.
@@ -751,7 +769,8 @@ app.whenReady().then(() => {
   handle('run-report', input => {
     if (!input || typeof input !== 'object' || !rendererRunKinds.has(input.kind) || !sessions.has(input.paneId)) return null;
     const { kind, paneId, runId, agent, label, cwd, taskId, exitCode } = input;
-    return runs?.report({ kind, paneId, runId, agent, label, cwd, taskId, exitCode, source: 'pty' }) ?? null;
+    const source = input.source === 'input' ? 'input' : 'pty';
+    return runs?.report({ kind, paneId, runId, agent, label, cwd, taskId, exitCode, source }) ?? null;
   });
   handle('run-seen', runId => runs?.seen(runId) ?? false);
   // 렌더러가 왼쪽 목록과 같은 터미널 목록을 보낸다(hermit status가 읽는다). 응답이 필요 없어 send로 받는다.
@@ -871,7 +890,7 @@ app.whenReady().then(() => {
   });
   // 도메인별 IPC(main/ipc/*.cjs). 새 기능은 main.cjs 대신 여기에 파일을 더한다.
   require('./main/ipc/index.cjs').registerAll({
-    handle, app, shell, dialog, shellExe, changes, files, probe, codexHost,
+    handle, app, shell, dialog, shellExe, changes, files, probe, codexHost, sessionBus,
     claudeAuthStatus, agentHooksReady: () => !!agentHooks,
     updateNotesFile, checkForUpdate,
     onCodexRateLimits: listener => codexRateLimitListeners.add(listener),

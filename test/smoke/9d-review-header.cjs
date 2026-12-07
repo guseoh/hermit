@@ -15,8 +15,8 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, fixtures })
   const choose = label => evaluate(`[...document.querySelectorAll(".context-menu button")].find(b => b.textContent === ${JSON.stringify(label)}).click(); true`);
   const profiles = await evaluate('localStorage.getItem(runProfilesKey)');
   try {
-    // 글자 탭과 순서
-    assert.deepEqual(await evaluate('[...document.querySelectorAll("#results-panel .review-tabs button")].map(b => b.firstChild.textContent)'), ['결과', '변경', '파일', '검색', 'PR']);
+    // 통합 5칸 탭과 순서
+    assert.deepEqual(await evaluate('[...document.querySelectorAll("#results-panel .review-tabs button")].map(b => b.querySelector(".review-tab-label")?.textContent ?? b.firstChild.textContent)'), ['결과', '변경', '파일', '검색', 'PR']);
     assert.equal(await evaluate('byId("results-scope").value'), 'session', '결과의 기본 범위는 현재 터미널');
 
     await evaluate('window.hermitNotes.setFolder(' + JSON.stringify(vault) + ').then(() => true)');

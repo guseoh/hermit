@@ -112,3 +112,32 @@ export function renderInlineNodes(doc, text) {
   if (last < src.length) frag.append(doc.createTextNode(src.slice(last)));
   return frag;
 }
+
+// U3-D: 증분 블록 DOM 재사용을 위한 블록 시그니처와 접두사 비교.
+export function blockKey(block) {
+  if (!block) return '';
+  if (block.type === 'code') return `code:${block.lang}\0${block.code}`;
+  if (block.type === 'heading') return `h${block.level}\0${block.text}`;
+  if (block.type === 'list') return `list\0${(block.items || []).join('\x1f')}`;
+  if (block.type === 'quote') return `quote\0${block.text}`;
+  return `p\0${block.text}`;
+}
+
+export function computeBlockPatch(prevKeys, nextBlocks) {
+  const prev = Array.isArray(prevKeys) ? prevKeys : [];
+  const next = Array.isArray(nextBlocks) ? nextBlocks : [];
+  const nextKeys = next.map(blockKey);
+  let keepPrefix = 0;
+  const maxKeep = Math.min(prev.length, nextKeys.length);
+  while (keepPrefix < maxKeep && prev[keepPrefix] === nextKeys[keepPrefix]) {
+    keepPrefix++;
+  }
+  return { keepPrefix, nextKeys };
+}
+
+// 바닥에서 threshold(기본 40px) 이내에 있는지 판정한다.
+export function isNearBottom(metrics, threshold = 40) {
+  if (!metrics) return true;
+  const { scrollHeight = 0, scrollTop = 0, clientHeight = 0 } = metrics;
+  return (scrollHeight - scrollTop - clientHeight) <= threshold;
+}

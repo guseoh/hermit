@@ -1,0 +1,189 @@
+// U4-C: 채팅·터미널 공통 세션 팝오버(폭 290px, 컨텍스트 원 클릭 시 열림).
+// 모델·컨텍스트 막대·턴/입력/출력 토큰·API 환산 어림값·출처/갱신 시각(추정 포함)·ID 복사.
+// 5시간·주간 한도는 상태 바에 이미 있으므로 넣지 않는다.
+import { formatShortTokens } from '../core/composer-rules.mjs';
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  const pop = document.createElement('div');
+  pop.id = 'session-info-popover';
+  pop.className = 'session-popover';
+  pop.setAttribute('role', 'dialog');
+  pop.setAttribute('aria-label', '세션 정보');
+  pop.hidden = true;
+  document.body.append(pop);
+
+  let openAnchor = null;
+
+  function formatAge(updatedAt) {
+    if (!Number.isFinite(updatedAt) || updatedAt <= 0) return '방금';
+    const sec = Math.max(0, Math.round((Date.now() - updatedAt) / 1000));
+    if (sec < 5) return '방금';
+    if (sec < 60) return `${sec}초 전`;
+    const min = Math.floor(sec / 60);
+    if (min < 60) return `${min}분 전`;
+    return `${Math.floor(min / 60)}시간 전`;
+  }
+
+  function formatUsd(usd) {
+    if (!Number.isFinite(usd) || usd < 0) return '—';
+    if (usd < 0.01) return '< $0.01';
+    return '$' + usd.toFixed(2);
+  }
+
+  function close() {
+    pop.hidden = true;
+    openAnchor = null;
+  }
+
+  function positionNear(anchor) {
+    if (!anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    const width = 290;
+    const left = Math.max(8, Math.min(window.innerWidth - width - 8, rect.right - width));
+    pop.style.left = left + 'px';
+    const popHeight = pop.offsetHeight || 220;
+    const top = Math.max(8, rect.top - popHeight - 8);
+    pop.style.top = top + 'px';
+  }
+
+  function open({ anchor, mode = 'chat', provider = 'claude', session = null, sessionId = null } = {}) {
+    if (!pop.hidden && openAnchor === anchor) {
+      close();
+      return;
+    }
+    openAnchor = anchor || null;
+
+    const cliName = window.hermitAgents?.name?.(provider) || (provider === 'codex' ? 'Codex' : provider === 'claude' ? 'Claude Code' : provider || 'CLI');
+    const contextKind = mode === 'chat' ? '이 채팅' : '실행 중인 터미널 세션';
+    const sid = sessionId || session?.sessionId || null;
+
+    const frag = document.createDocumentFragment();
+
+    // 머리: [agentTile] CLI 이름 · 이 채팅 | 실행 중인 터미널 세션
+    const head = document.createElement('div');
+    head.className = 'sp-head';
+    if (window.hermitGlyphs?.agentTile) {
+      head.append(window.hermitGlyphs.agentTile(provider, { size: 18, tile: true, chat: mode === 'chat' }));
+    }
+    const titleWrap = document.createElement('div');
+    titleWrap.className = 'sp-head-text';
+    const strong = document.createElement('strong');
+    strong.textContent = cliName;
+    const sub = document.createElement('span');
+    sub.textContent = contextKind;
+    titleWrap.append(strong, sub);
+    head.append(titleWrap);
+    frag.append(head);
+
+    // 모델 & 컨텍스트 막대
+    const ctxSec = document.createElement('div');
+    ctxSec.className = 'sp-section';
+    const modelRow = document.createElement('div');
+    modelRow.className = 'sp-row';
+    const mLbl = document.createElement('span');
+    mLbl.className = 'sp-key';
+    mLbl.textContent = '모델';
+    const mVal = document.createElement('span');
+    mVal.className = 'sp-val mono';
+    mVal.textContent = session?.model || '확인 전';
+    modelRow.append(mLbl, mVal);
+    ctxSec.append(modelRow);
+
+    const hasCtx = Number.isFinite(session?.contextTokens);
+    const hasWin = Number.isFinite(session?.contextWindow) && session.contextWindow > 0;
+    const pct = hasCtx && hasWin ? Math.min(100, Math.round((session.contextTokens / session.contextWindow) * 100)) : null;
+
+    const barRow = document.createElement('div');
+    barRow.className = 'sp-row';
+    const cLbl = document.createElement('span');
+    cLbl.className = 'sp-key';
+    cLbl.textContent = '컨텍스트';
+    const cVal = document.createElement('span');
+    cVal.className = 'sp-val mono';
+    cVal.textContent = hasCtx
+      ? (hasWin ? `${formatShortTokens(session.contextTokens)} / ${formatShortTokens(session.contextWindow)} (${pct}%)` : `${formatShortTokens(session.contextTokens)} 토큰`)
+      : '—';
+    barRow.append(cLbl, cVal);
+    ctxSec.append(barRow);
+
+    const track = document.createElement('div');
+    track.className = 'sp-bar-track';
+    const fill = document.createElement('div');
+    fill.className = 'sp-bar-fill';
+    fill.style.width = (pct != null ? pct : 0) + '%';
+    if (pct != null && pct >= 80) fill.dataset.level = 'warn';
+    track.append(fill);
+    ctxSec.append(track);
+    frag.append(ctxSec);
+
+    // 이 세션: 턴 수, 입력·출력 토큰, API 환산 어림값
+    const statSec = document.createElement('div');
+    statSec.className = 'sp-section';
+    const rows = [
+      ['이 세션', session ? `${session.turns ?? 0}턴` : '기록 없음'],
+      ['입력 / 출력', session ? `${formatShortTokens(session.input ?? 0)} / ${formatShortTokens(session.output ?? 0)}` : '—'],
+      ['API 환산 어림값', Number.isFinite(session?.estimatedCostUsd) ? formatUsd(session.estimatedCostUsd) : '—']
+    ];
+    for (const [k, v] of rows) {
+      const r = document.createElement('div');
+      r.className = 'sp-row';
+      const ks = document.createElement('span');
+      ks.className = 'sp-key';
+      ks.textContent = k;
+      const vs = document.createElement('span');
+      vs.className = 'sp-val mono';
+      vs.textContent = v;
+      r.append(ks, vs);
+      statSec.append(r);
+    }
+    const refNote = document.createElement('p');
+    refNote.className = 'sp-note';
+    refNote.textContent = '구독 요금제 사용 시 API 환산 어림값은 참고용입니다.';
+    statSec.append(refNote);
+    frag.append(statSec);
+
+    // 바닥: 출처 · 갱신 시각 (추정 포함) + ID 복사
+    const foot = document.createElement('div');
+    foot.className = 'sp-foot';
+    const src = document.createElement('span');
+    src.className = 'sp-source';
+    if (session) {
+      const parts = ['대화 기록', formatAge(session.updatedAt)];
+      if (session.sessionGuess) parts.push('추정');
+      src.textContent = parts.join(' · ');
+    } else {
+      src.textContent = '세션 기록 대기 중';
+    }
+    const copyId = document.createElement('button');
+    copyId.type = 'button';
+    copyId.className = 'sp-copy-id';
+    copyId.textContent = 'ID 복사';
+    copyId.disabled = !sid;
+    copyId.title = sid || '세션 ID가 아직 없습니다';
+    copyId.onclick = async () => {
+      if (!sid) return;
+      try {
+        await window.workbench?.copy?.(sid);
+        copyId.textContent = '복사됨 ✓';
+        setTimeout(() => { copyId.textContent = 'ID 복사'; }, 1200);
+      } catch (err) { window.report?.(err); }
+    };
+    foot.append(src, copyId);
+    frag.append(foot);
+
+    pop.replaceChildren(frag);
+    pop.hidden = false;
+    positionNear(anchor);
+  }
+
+  document.addEventListener('click', e => {
+    if (pop.hidden) return;
+    if (pop.contains(e.target) || (openAnchor && openAnchor.contains(e.target))) return;
+    close();
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !pop.hidden) close();
+  });
+
+  window.hermitSessionPopover = { open, close, isOpen: () => !pop.hidden, el: pop };
+}

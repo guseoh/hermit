@@ -1,0 +1,399 @@
+/* U4-A: 채팅·터미널 공통 컴포저 바(.composer-bar) 및 모델·추론 팝오버 */
+.composer-bar {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  container-type: inline-size;
+}
+
+/* ── 둥근 입력 상자 (radius 10, #212121) ─────────────────────────────── */
+.composer-box {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: #212121;
+}
+:root[data-theme="light"] .composer-box {
+  background: #f3f4f6;
+}
+.composer-box:focus-within {
+  border-color: var(--muted-foreground);
+}
+.composer-box .composer-textarea {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 28px;
+  max-height: 140px;
+  padding: 3px 4px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--foreground);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  resize: none;
+}
+.composer-box .composer-textarea:focus {
+  outline: none;
+}
+.composer-bar[data-mode="chat"] .composer-box .composer-textarea {
+  min-height: 40px;
+}
+
+.composer-icon-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 15px;
+  line-height: 1;
+}
+.composer-icon-btn:hover {
+  background: var(--accent);
+  color: var(--foreground);
+}
+.composer-icon-btn[hidden] { display: none; }
+
+.composer-box-actions {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.composer-queue-add-btn {
+  height: 24px;
+  min-height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+.composer-queue-add-btn:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--foreground);
+}
+.composer-queue-add-btn[hidden] { display: none; }
+
+.composer-action-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--foreground);
+  color: var(--canvas);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+}
+.composer-action-btn:hover:not(:disabled) { opacity: 0.88; }
+.composer-action-btn:disabled { opacity: 0.35; cursor: default; }
+.composer-action-btn[hidden] { display: none; }
+.composer-stop-btn {
+  background: var(--canvas);
+  color: var(--status-failed);
+  border-color: color-mix(in srgb, var(--status-failed) 45%, var(--border));
+}
+
+/* ── 선택 줄 (칩 높이: 채팅 26px / 터미널 24px) ──────────────────────── */
+.composer-selectors {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.composer-selectors[hidden] { display: none; }
+
+.composer-loc-group,
+.composer-run-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.composer-run-group {
+  margin-left: auto;
+}
+
+.composer-sel-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 11.5px;
+  line-height: 1;
+  max-width: 190px;
+  white-space: nowrap;
+}
+.composer-bar[data-mode="terminal"] .composer-sel-chip {
+  height: 24px;
+  min-height: 24px;
+  font-size: 11px;
+  padding: 0 6px;
+}
+.composer-sel-chip:hover:not(:disabled):not([data-readonly="true"]) {
+  background: var(--accent);
+  border-color: var(--border-strong);
+}
+.composer-sel-chip:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.composer-sel-chip[data-readonly="true"] {
+  color: var(--faint-foreground);
+  border-color: transparent;
+  cursor: default;
+}
+.composer-sel-chip.loc-worktree[data-active="true"] {
+  border-color: var(--border-strong);
+  color: var(--foreground);
+}
+
+.composer-chip-ico {
+  display: inline-flex;
+  width: 13px;
+  height: 13px;
+  flex: 0 0 auto;
+  color: var(--muted-foreground);
+}
+.composer-chip-ico svg { width: 13px; height: 13px; }
+.composer-chip-text,
+.composer-chip-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-chip-caret {
+  font-size: 9px;
+  color: var(--faint-foreground);
+  margin-left: 1px;
+}
+.composer-chip-caret[hidden] { display: none; }
+.composer-wt-check {
+  font-size: 11px;
+  line-height: 1;
+}
+
+.composer-ctx-ring-host {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+}
+.composer-ctx-ring {
+  width: 14px;
+  height: 14px;
+}
+.composer-sel-chip.run-ctx {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.composer-sel-chip.run-ctx[data-level="warn"] {
+  color: var(--agent-question);
+  border-color: color-mix(in srgb, var(--agent-question) 40%, var(--border));
+}
+
+.composer-switch-status {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--muted-foreground);
+  padding: 0 4px;
+  white-space: nowrap;
+}
+.composer-switch-status[hidden] { display: none; }
+.composer-switch-status[data-kind="ok"] { color: var(--state-done); }
+.composer-switch-status[data-kind="warn"] { color: var(--agent-question); }
+
+/* 400px 미만 컨테이너에서는 왼쪽 위치 칩을 아이콘만 남긴다. */
+@container (max-width: 399px) {
+  .composer-loc-group .composer-chip-text,
+  .composer-loc-group .composer-chip-caret {
+    display: none;
+  }
+  .composer-loc-group .composer-sel-chip {
+    padding: 0 6px;
+  }
+}
+
+/* ── 모델·추론 팝오버 (위로 열림, 폭 280px) ─────────────────────────── */
+.composer-model-popover {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  width: 280px;
+  z-index: 45;
+  padding: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--popover);
+  box-shadow: var(--shadow-floating);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.composer-model-popover[hidden] { display: none; }
+
+.cmp-pop-section {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.cmp-pop-title {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--faint-foreground);
+  padding: 0 4px 2px;
+}
+.cmp-pop-note {
+  margin: 0;
+  padding: 4px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+  line-height: 1.4;
+}
+.cmp-pop-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--foreground);
+  text-align: left;
+}
+.cmp-pop-row:hover,
+.cmp-pop-row[data-active="true"] {
+  background: var(--accent);
+}
+.cmp-pop-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.cmp-pop-row-text strong {
+  font-size: 12px;
+  font-weight: 500;
+}
+.cmp-pop-row-text small {
+  font-size: 10.5px;
+  color: var(--muted-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cmp-pop-check {
+  flex: 0 0 14px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--foreground);
+}
+
+.cmp-pop-custom-form {
+  display: flex;
+  gap: 4px;
+  padding: 2px 4px;
+}
+.cmp-pop-custom-input {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--canvas);
+  color: var(--foreground);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.cmp-pop-custom-apply {
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--foreground);
+  color: var(--canvas);
+  font-size: 11px;
+  font-weight: 600;
+}
+.cmp-pop-error {
+  margin: 0;
+  padding: 0 4px;
+  font-size: 10.5px;
+  color: var(--status-failed);
+}
+
+.cmp-effort-seg {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 3px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--canvas);
+}
+.cmp-effort-btn {
+  height: 24px;
+  min-height: 24px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+.cmp-effort-btn:hover {
+  color: var(--foreground);
+}
+.cmp-effort-btn[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.cmp-pop-preview {
+  padding: 5px 7px;
+  border-top: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
