@@ -397,7 +397,8 @@ function paneItem(pane) {
     name: task?.name ?? tab.name ?? ''
   };
   const view = model.classify(raw);
-  return { ...raw, ...view, signalAt: run?.lastEventAt ?? pane.commandRunning?.at ?? pane.lastResult?.at ?? 0 };
+  const session = window.hermitSessions?.get?.(pane.id) ?? null;
+  return { ...raw, ...view, session, signalAt: run?.lastEventAt ?? pane.commandRunning?.at ?? pane.lastResult?.at ?? 0 };
 }
 
 // 목록에서 고르기: 그 터미널의 패널·탭을 앞으로, 터미널에 포커스. 확인하지 않은 완료·실패는 본 것으로.
@@ -1999,6 +2000,7 @@ function describeWorkTab(tab) {
   if (tab.orchestration) return { type: 'orchestration' };
   if (tab.sourceFile) return { type: 'source', root: tab.sourceFile.root, path: tab.sourceFile.path, line: tab.sourceLine };
   if (tab.diffEntry) return { type: 'diff', ...tab.diffEntry };
+  if (tab.isAgentChat) return { type: 'agent-chat', conversationId: tab.conversationId || tab.chatId, provider: tab.provider, cwd: tab.cwd, name: tab.name };
   return null;
 }
 
@@ -2063,6 +2065,14 @@ async function restoreWorkbenchLayout() {
           if (entry?.type === 'session') {
             const task = available.get(entry.id);
             if (task && !sessionTabs.has(task.id)) tab = createSessionPlaceholder(task, area);
+          } else if (entry?.type === 'agent-chat' && typeof window.openAgentChatTab === 'function') {
+            tab = window.openAgentChatTab({
+              conversationId: entry.conversationId,
+              provider: entry.provider || 'claude',
+              cwd: entry.cwd,
+              name: entry.name,
+              area
+            })?.tab ?? null;
           } else if (entry) tab = await restoreContentTab(entry, area);
         } catch (error) { report(error); }
         restored.push(tab);

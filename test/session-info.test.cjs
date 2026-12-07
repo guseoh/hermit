@@ -1,0 +1,132 @@
+// U3-A 세션 정보 리더(main/session-info.cjs) 단위 테스트.
+// 가짜 Claude·Codex JSONL 기록으로 모델·컨텍스트·중복 제거·증분·끊긴 줄·sessionGuess 조건을 검증한다.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { createSessionInfoReader } = require('../main/session-info.cjs');
+const { encodeClaudeProjectDir } = require('../main/handoff-context.cjs');
+
+test('Claude 기록: 모델·컨텍스트·message.id 중복 제거·턴 수(도구 결과 제외)·증분·끊긴 줄', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-sinfo-claude-'));
+  try {
+    const cwd = 'C:\\work\\demo';
+    const sid = '11111111-2222-4333-8444-555555555555';
+    const projDir = path.join(root, 'projects', encodeClaudeProjectDir(cwd));
+    fs.mkdirSync(projDir, { recursive: true });
+    const file = path.join(projDir, sid + '.jsonl');
+
+    const lines = [
+      JSON.stringify({ type: 'user', message: { role: 'user', content: '첫 질문' }, timestamp: '2026-12-07T01:00:00Z' }),
+      JSON.stringify({ type: 'user', isMeta: true, message: { role: 'user', content: 'meta' }, timestamp: '2026-12-07T01:00:01Z' }),
+      JSON.stringify({ type: 'assistant', message: { id: 'msg-1', model: 'claude-sonnet-4', usage: { input_tokens: 100, output_tokens: 50, cache_read_input_tokens: 400, cache_creation_input_tokens: 100 } } }),
+      // 같은 message.id 중복 줄 → 누적 input/output은 한 번만 센다
+      JSON.stringify({ type: 'assistant', message: { id: 'msg-1', model: 'claude-sonnet-4', usage: { input_tokens: 100, output_tokens: 50, cache_read_input_tokens: 400, cache_creation_input_tokens: 100 } } }),
+      // tool_result 줄 → 턴 수에서 제외
+      JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu1', content: 'ok' }] } }),
+      JSON.stringify({ type: 'user', message: { role: 'user', content: '<local-command-stdout>Set model to opus</local-command-stdout>' }, timestamp: '2026-12-07T01:01:00Z' }),
+      JSON.stringify({ type: 'user', message: { role: 'user', content: '둘째 질문' }, timestamp: '2026-12-07T01:02:00Z' }),
+      JSON.stringify({ type: 'assistant', message: { id: 'msg-2', model: 'claude-opus-5-5', usage: { input_tokens: 200, output_tokens: 80, cache_read_input_tokens: 1000, cache_creation_input_tokens: 50 } } })
+    ];
+    fs.writeFileSync(file, lines.join('\n') + '\n', 'utf8');
+
+    const reader = createSessionInfoReader({ claudeDir: root, chunkSize: 128 });
+    const info = await reader.read({ provider: 'claude', sessionId: sid, cwd });
+    assert.equal(info.provider, 'claude');
+    assert.equal(info.sessionId, sid);
+    assert.equal(info.sessionGuess, false);
+    assert.equal(info.model, 'claude-opus-5-5');
+    assert.equal(info.contextTokens, 1250); // 200 + 1000 + 50
+    assert.equal(info.contextWindow, 200000);
+    assert.equal(info.input, 300);  // 100 + 200
+    assert.equal(info.output, 130); // 50 + 80
+    assert.equal(info.turns, 2);    // 첫 질문, 둘째 질문만
+    assert.equal(info.lastModelSwitch?.model, 'opus');
+    assert.equal(info.source, 'transcript');
+
+    // 끊긴 마지막 줄은 무시하고, 개행이 붙으면 증분 반영한다
+    const extra = JSON.stringify({ type: 'assistant', message: { id: 'msg-3', model: 'claude-opus-5-5', usage: { input_tokens: 50, output_tokens: 20, cache_read_input_tokens: 2000, cache_creation_input_tokens: 0 } } }) + '\n';
+    fs.appendFileSync(file, extra.slice(0, 30), 'utf8');
+    const partial = await reader.read({ provider: 'claude', sessionId: sid, cwd });
+    assert.equal(partial.input, 300, '끊긴 줄은 아직 반영하지 않는다');
+
+    fs.appendFileSync(file, extra.slice(30), 'utf8');
+    const full = await reader.read({ provider: 'claude', sessionId: sid, cwd });
+    assert.equal(full.input, 350);
+    assert.equal(full.output, 150);
+    assert.equal(full.contextTokens, 2050);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('Codex 기록: turn_context 모델·token_count 컨텍스트 창과 누적 토큰을 읽는다', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-sinfo-codex-'));
+  try {
+    const cwd = 'C:\\work\\codex-demo';
+    const tid = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    const dayDir = path.join(root, 'sessions', '2026', '12', '07');
+    fs.mkdirSync(dayDir, { recursive: true });
+    const file = path.join(dayDir, `rollout-2026-12-07T00-00-00-${tid}.jsonl`);
+
+    const lines = [
+      JSON.stringify({ type: 'session_meta', payload: { id: tid, cwd } }),
+      JSON.stringify({ type: 'turn_context', payload: { turn_id: 't1', model: 'gpt-5.4', effort: 'high' } }),
+      JSON.stringify({
+        type: 'event_msg',
+        payload: {
+          type: 'token_count',
+          info: {
+            model_context_window: 258400,
+            last_token_usage: { input_tokens: 18500, cached_input_tokens: 12000, output_tokens: 400 },
+            total_token_usage: { input_tokens: 24000, cached_input_tokens: 14000, cache_write_input_tokens: 0, output_tokens: 900 }
+          }
+        }
+      }),
+      JSON.stringify({ type: 'turn_context', payload: { turn_id: 't2', model: 'gpt-5.4', effort: 'high' } })
+    ];
+    fs.writeFileSync(file, lines.join('\n') + '\n', 'utf8');
+
+    const reader = createSessionInfoReader({ codexHome: root });
+    const info = await reader.read({ provider: 'codex', sessionId: tid, cwd });
+    assert.equal(info.provider, 'codex');
+    assert.equal(info.sessionId, tid);
+    assert.equal(info.sessionGuess, false);
+    assert.equal(info.model, 'gpt-5.4');
+    assert.equal(info.effort, 'high');
+    assert.equal(info.contextWindow, 258400);
+    assert.equal(info.contextTokens, 18500);
+    assert.equal(info.input, 24000);
+    assert.equal(info.output, 900);
+    assert.equal(info.turns, 2);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('sessionGuess: 세션 ID가 없을 때 cwd 최근 파일의 mtime이 startedAt보다 앞서면 쓰지 않는다', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-sinfo-guess-'));
+  try {
+    const cwd = 'C:\\work\\guess-demo';
+    const sid = '99999999-2222-4333-8444-555555555555';
+    const projDir = path.join(root, 'projects', encodeClaudeProjectDir(cwd));
+    fs.mkdirSync(projDir, { recursive: true });
+    const file = path.join(projDir, sid + '.jsonl');
+    fs.writeFileSync(file, JSON.stringify({ type: 'assistant', message: { id: 'm1', model: 'claude-sonnet-4', usage: { input_tokens: 10, output_tokens: 5 } } }) + '\n', 'utf8');
+    const oldTime = new Date(Date.now() - 60000);
+    fs.utimesSync(file, oldTime, oldTime);
+
+    const reader = createSessionInfoReader({ claudeDir: root });
+    // 패인이 파일 수정 시각보다 늦게 시작됐으면 추정하지 않는다
+    const skipped = await reader.read({ provider: 'claude', sessionId: null, cwd, startedAt: Date.now() });
+    assert.equal(skipped, null);
+
+    // 패인 시작 시각 이후에 수정된 파일이면 sessionGuess: true로 읽는다
+    const guessed = await reader.read({ provider: 'claude', sessionId: null, cwd, startedAt: oldTime.getTime() - 5000 });
+    assert.equal(guessed.sessionGuess, true);
+    assert.equal(guessed.model, 'claude-sonnet-4');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

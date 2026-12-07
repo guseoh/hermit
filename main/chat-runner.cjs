@@ -4,8 +4,28 @@ const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
 const { killProcessTree } = require('../process-tree.cjs');
+const agents = require('../agents.js');
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const safeValuePattern = /^[A-Za-z0-9._:-]{1,64}$/;
+
+function validateModel(provider, value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed || !safeValuePattern.test(trimmed)) return null;
+  const known = agents.models?.(provider) ?? [];
+  if (known.some(m => m.id === trimmed)) return trimmed;
+  return trimmed;
+}
+
+function validateEffort(value, capabilities) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed || !safeValuePattern.test(trimmed)) return null;
+  const allowed = capabilities?.effort?.values;
+  if (Array.isArray(allowed) && allowed.length > 0 && !allowed.includes(trimmed)) return null;
+  return trimmed;
+}
 
 function parseClaudeStreamEvent(line) {
   const raw = String(line ?? '').trim();
@@ -140,22 +160,57 @@ function resolveChatExecutable(file) {
   throw new Error('채팅 모드 미지원: .ps1 래퍼는 stdin 전달을 지원하지 않습니다(.exe 또는 .cmd 설치를 사용하세요).');
 }
 
-function buildSpawnSpec(provider, executable, { prompt, sessionId, permissionMode }) {
+function buildSpawnSpec(provider, executable, { prompt, sessionId, permissionMode, model = null, effort = null, capabilities = null }) {
   const safeSession = typeof sessionId === 'string' && uuidPattern.test(sessionId) ? sessionId : null;
   const stdin = String(prompt ?? '');
+  const safeModel = capabilities?.model?.supported === true ? validateModel(provider, model) : null;
+  const safeEffort = capabilities?.effort?.supported === true ? validateEffort(effort, capabilities) : null;
+
   if (provider === 'claude') {
     // 프롬프트는 명령줄(argv)이 아니라 stdin으로 넘긴다(-p는 프롬프트 인수가 없으면 stdin을 읽는다).
     const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages'];
     if (safeSession) args.push('--resume', safeSession);
-    if (permissionMode === 'plan') args.push('--permission-mode', 'plan');
-    else if (permissionMode === 'auto') args.push('--permission-mode', 'acceptEdits');
+    if (safeModel) args.push(capabilities.model.flag || '--model', safeModel);
+    if (safeEffort) args.push(capabilities.effort.flag || '--effort', safeEffort);
+
+    const permMap = { plan: 'plan', auto: 'acceptEdits', acceptEdits: 'acceptEdits', 'claude-auto': 'auto' };
+    const mappedPerm = permMap[permissionMode] || null;
+    if (mappedPerm) {
+      const capValues = capabilities?.permissionModes?.values;
+      if (!capabilities || (capabilities.permissionModes?.supported === true && (!capValues?.length || capValues.includes(mappedPerm)))) {
+        args.push('--permission-mode', mappedPerm);
+      }
+    }
     return { command: executable, args, stdin };
   }
   if (provider === 'codex') {
     // Codex exec / exec resume 모두 '-'로 stdin에서 프롬프트를 읽는다.
     const args = safeSession ? ['exec', 'resume', safeSession, '--json', '-'] : ['exec', '--json', '-'];
-    if (permissionMode === 'plan') args.splice(1, 0, '--sandbox', 'read-only');
-    else if (permissionMode === 'auto') args.splice(1, 0, '--full-auto');
+    const insertAt = 1;
+    const extra = [];
+    if (safeModel) extra.push(capabilities.model.flag || '-m', safeModel);
+    if (safeEffort) {
+      if (capabilities.effort.flag === '-c' && capabilities.effort.key) {
+        extra.push('-c', `${capabilities.effort.key}=${safeEffort}`);
+      } else if (capabilities.effort.flag) {
+        extra.push(capabilities.effort.flag, safeEffort);
+      }
+    }
+    if (permissionMode === 'plan' || permissionMode === 'read-only') {
+      const capValues = capabilities?.permissionModes?.values;
+      if (!capabilities || (capabilities.permissionModes?.supported === true && (!capValues?.length || capValues.includes('read-only')))) {
+        extra.push('--sandbox', 'read-only');
+      }
+    } else if (permissionMode === 'auto' || permissionMode === 'full-auto') {
+      if (!capabilities || capabilities.permissionModes?.fullAuto === true) {
+        extra.push('--full-auto');
+      } else if (capabilities.permissionModes?.approveForMe === true) {
+        extra.push('--approve-for-me');
+      } else if (capabilities.permissionModes?.values?.includes('workspace-write')) {
+        extra.push('--sandbox', 'workspace-write');
+      }
+    }
+    if (extra.length) args.splice(insertAt, 0, ...extra);
     return { command: executable, args, stdin };
   }
   throw new Error('지원하지 않는 채팅 에이전트입니다: ' + provider);
@@ -173,7 +228,7 @@ function createChatRunner({ probe, shellExe, sendEvent }) {
     return true;
   }
 
-  async function send({ chatId, provider, cwd, prompt, sessionId, permissionMode = 'default', executable }) {
+  async function send({ chatId, provider, cwd, prompt, sessionId, permissionMode = 'default', model = null, effort = null, capabilities = null, executable }) {
     if (!chatId || !['claude', 'codex'].includes(provider)) throw new Error('잘못된 채팅 요청입니다.');
     const text = String(prompt ?? '').trim();
     if (!text) throw new Error('프롬프트를 입력하세요.');
@@ -183,7 +238,7 @@ function createChatRunner({ probe, shellExe, sendEvent }) {
     if (!found?.file) throw new Error(`${provider} CLI를 찾지 못했습니다. 설치 상태를 확인하세요.`);
 
     const executablePath = resolveChatExecutable(found.file);
-    const spec = buildSpawnSpec(provider, executablePath, { prompt: text, sessionId, permissionMode });
+    const spec = buildSpawnSpec(provider, executablePath, { prompt: text, sessionId, permissionMode, model, effort, capabilities });
     // .cmd/.bat은 Node 보안 패치(CVE-2024-27980) 때문에 shell: true를 유지하되, args에는 고정 플래그와 UUID만 넣는다.
     const child = spawn(spec.command, spec.args, {
       cwd, windowsHide: true, shell: /\.(?:cmd|bat)$/i.test(spec.command),

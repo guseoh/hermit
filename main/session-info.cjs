@@ -1,0 +1,225 @@
+// U3-A: 터미널·채팅 세션 정보 리더(PaneSession).
+// CLI가 남기는 대화 기록 JSONL(Claude ~/.claude/projects, Codex ~/.codex/sessions)을 증분 청크 읽기하여
+// 모델·컨텍스트 토큰·턴 수·누적 입력/출력 토큰을 돌려준다. 파일마다 offset과 누적값만 보관한다.
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const agents = require('../agents.js');
+const { DEFAULT_CHUNK_SIZE, readJsonlIncremental } = require('./jsonl-chunk-reader.cjs');
+const { findClaudeTranscript, findCodexTranscript } = require('./handoff-context.cjs');
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const nonNeg = v => (Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+
+function emptyAccumulator() {
+  return {
+    model: null,
+    effort: null,
+    contextTokens: null,
+    contextWindow: null,
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    turns: 0,
+    lastModelSwitch: null,
+    seenIds: new Set()
+  };
+}
+
+// Claude JSONL 한 줄을 누적기에 반영한다.
+// 사용자 프롬프트(turns) 판정: type==='user' 중 isMeta가 아니고, tool_result 배열이나 <local-command-stdout>이 아닌 줄만 센다.
+function applyClaudeLine(acc, text) {
+  let rec;
+  try { rec = JSON.parse(text); } catch { return; }
+  if (!rec || typeof rec !== 'object') return;
+
+  if (rec.type === 'user') {
+    const content = rec.message?.content;
+    if (typeof content === 'string') {
+      const m = /<local-command-stdout>([\s\S]*?)<\/local-command-stdout>/i.exec(content);
+      if (m) {
+        const setModel = /Set model to\s+([^\r\n]+)/i.exec(m[1]);
+        if (setModel) acc.lastModelSwitch = { model: setModel[1].trim(), at: Date.parse(rec.timestamp) || Date.now() };
+        return;
+      }
+      if (!rec.isMeta && content.trim()) acc.turns++;
+      return;
+    }
+    if (Array.isArray(content)) {
+      const hasToolResultOnly = content.length > 0 && content.every(b => b && b.type === 'tool_result');
+      if (!rec.isMeta && !hasToolResultOnly && content.some(b => b && (b.type === 'text' || b.type === 'image'))) {
+        acc.turns++;
+      }
+    }
+    return;
+  }
+
+  if (rec.type === 'assistant' && rec.message) {
+    if (typeof rec.message.model === 'string' && rec.message.model) {
+      acc.model = rec.message.model;
+    }
+    const usage = rec.message.usage;
+    if (!usage) return;
+    const input = nonNeg(usage.input_tokens);
+    const output = nonNeg(usage.output_tokens);
+    const cacheRead = nonNeg(usage.cache_read_input_tokens);
+    const cacheWrite = nonNeg(usage.cache_creation_input_tokens);
+
+    // 마지막 assistant usage의 input + cache_read + cache_creation = 현재 컨텍스트 사용량
+    acc.contextTokens = input + cacheRead + cacheWrite;
+
+    const id = String(rec.message.id || rec.requestId || rec.uuid || '');
+    if (id) {
+      if (acc.seenIds.has(id)) return;
+      if (acc.seenIds.size < 4000) acc.seenIds.add(id);
+    }
+    acc.input += input;
+    acc.output += output;
+    acc.cacheRead += cacheRead;
+    acc.cacheWrite += cacheWrite;
+  }
+}
+
+// Codex JSONL 한 줄을 누적기에 반영한다(codex-cli 0.174.0 실제 기록 스키마 기준).
+// - turn_context: payload.model, payload.effort
+// - event_msg(type=token_count): payload.info.{total_token_usage, last_token_usage, model_context_window}
+// - event_msg(type=user_message) 또는 turn_context: 턴 수
+function applyCodexLine(acc, text) {
+  let rec;
+  try { rec = JSON.parse(text); } catch { return; }
+  if (!rec || typeof rec !== 'object') return;
+  const payload = rec.payload ?? rec;
+
+  if (rec.type === 'turn_context' && payload) {
+    if (typeof payload.model === 'string' && payload.model) acc.model = payload.model;
+    if (typeof payload.effort === 'string' && payload.effort) acc.effort = payload.effort;
+    const tid = payload.turn_id;
+    if (typeof tid === 'string' && tid) {
+      if (!acc.seenIds.has('turn:' + tid)) {
+        if (acc.seenIds.size < 4000) acc.seenIds.add('turn:' + tid);
+        acc.turns++;
+      }
+    }
+    return;
+  }
+
+  if (rec.type === 'event_msg' && payload?.type === 'user_message' && typeof payload.message === 'string' && payload.message.trim()) {
+    if (!acc.seenIds.has('has-turn-context')) acc.turns++;
+    return;
+  }
+
+  if (rec.type === 'event_msg' && payload?.type === 'token_count' && payload.info) {
+    const info = payload.info;
+    if (Number.isFinite(info.model_context_window) && info.model_context_window > 0) {
+      acc.contextWindow = Math.floor(info.model_context_window);
+    }
+    const last = info.last_token_usage;
+    if (last && typeof last === 'object') {
+      const ctx = nonNeg(last.input_tokens);
+      if (ctx > 0) acc.contextTokens = ctx;
+    }
+    const total = info.total_token_usage;
+    if (total && typeof total === 'object') {
+      acc.input = nonNeg(total.input_tokens);
+      acc.output = nonNeg(total.output_tokens);
+      acc.cacheRead = nonNeg(total.cached_input_tokens);
+      acc.cacheWrite = nonNeg(total.cache_write_input_tokens);
+    }
+  }
+}
+
+function createSessionInfoReader({ claudeDir, codexHome, chunkSize = DEFAULT_CHUNK_SIZE } = {}) {
+  const cache = new Map(); // file -> { size, mtimeMs, offset, acc }
+
+  async function resolveFile({ provider, sessionId, cwd, startedAt }) {
+    const hasExactId = typeof sessionId === 'string' && UUID_RE.test(sessionId);
+    let file = null;
+    if (provider === 'claude') {
+      file = await findClaudeTranscript(cwd, hasExactId ? sessionId : null, claudeDir);
+    } else if (provider === 'codex') {
+      file = await findCodexTranscript(cwd, hasExactId ? sessionId : null, codexHome);
+    } else {
+      return null;
+    }
+    if (!file) return null;
+    const stat = await fs.stat(file).catch(() => null);
+    if (!stat?.isFile()) return null;
+
+    const exactMatch = hasExactId && path.basename(file).includes(sessionId);
+    const sessionGuess = !exactMatch;
+    // 세션 ID를 몰라 최근 파일로 추정할 때는, 그 파일의 mtime이 패인 시작 시각보다 앞서면 쓰지 않는다.
+    if (sessionGuess && Number.isFinite(startedAt) && stat.mtimeMs < startedAt) return null;
+
+    const inferredId = exactMatch
+      ? sessionId
+      : (UUID_RE.exec(path.basename(file, '.jsonl'))?.[0] ?? null);
+    return { file, stat, sessionId: inferredId, sessionGuess };
+  }
+
+  async function read({ provider, sessionId = null, cwd = '', startedAt = null } = {}) {
+    if (provider !== 'claude' && provider !== 'codex') return null;
+    const found = await resolveFile({ provider, sessionId, cwd, startedAt });
+    if (!found) return null;
+    const { file, stat, sessionId: resolvedId, sessionGuess } = found;
+
+    let entry = cache.get(file);
+    const unchanged = entry && entry.size === stat.size && entry.mtimeMs === stat.mtimeMs;
+    if (!unchanged) {
+      const grow = Boolean(entry && stat.size > entry.size);
+      const startOffset = grow ? entry.offset : 0;
+      const acc = grow ? entry.acc : emptyAccumulator();
+      const applyLine = provider === 'claude' ? applyClaudeLine : applyCodexLine;
+      const { offset } = await readJsonlIncremental({
+        file,
+        startOffset,
+        fileSize: stat.size,
+        chunkSize,
+        onLineBuf: lineBuf => {
+          const line = lineBuf.toString('utf8').trim();
+          if (line) applyLine(acc, line);
+        }
+      });
+      entry = { size: stat.size, mtimeMs: stat.mtimeMs, offset, acc };
+      cache.set(file, entry);
+      if (cache.size > 64) {
+        const oldestKey = cache.keys().next().value;
+        cache.delete(oldestKey);
+      }
+    }
+
+    const acc = entry.acc;
+    let contextWindow = acc.contextWindow ?? agents.contextWindowFor(provider, acc.model);
+    if (acc.contextWindow == null && contextWindow && acc.contextTokens != null && acc.contextTokens > contextWindow) {
+      // 기록에 창 크기가 없고 실제 사용 토큰이 표의 기본값(예: 200k)을 넘으면(1M 컨텍스트 등) 추측 대신 null로 두고 토큰 수만 표시한다.
+      contextWindow = null;
+    }
+    return {
+      provider,
+      sessionId: resolvedId,
+      sessionGuess,
+      file,
+      model: acc.model,
+      effort: acc.effort,
+      contextTokens: acc.contextTokens,
+      contextWindow: contextWindow ?? null,
+      input: acc.input,
+      output: acc.output,
+      cacheRead: acc.cacheRead,
+      cacheWrite: acc.cacheWrite,
+      turns: acc.turns,
+      lastModelSwitch: acc.lastModelSwitch,
+      updatedAt: Math.round(stat.mtimeMs),
+      source: 'transcript'
+    };
+  }
+
+  function clear(file) {
+    if (file) cache.delete(file);
+    else cache.clear();
+  }
+
+  return { read, resolveFile, clear, cacheSize: () => cache.size };
+}
+
+module.exports = { createSessionInfoReader, applyClaudeLine, applyCodexLine };
