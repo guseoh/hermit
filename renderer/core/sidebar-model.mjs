@@ -94,11 +94,75 @@ export function createProjectSummaryScheduler({
   };
 }
 
+// U2-4: 활동 스파크라인(패인당 1분 단위 10칸 출력 글자 수 계수기, 타이머 없이 읽을 때 칸 넘김).
+export const sparklineSettingKey = 'hermit-sidebar-sparkline';
+
+export function createActivityCounter(now = Date.now()) {
+  return {
+    buckets: new Uint32Array(10),
+    startMin: Math.floor(now / 60000) - 9
+  };
+}
+
+export function recordActivity(state, charCount, now = Date.now()) {
+  if (!state || !(state.buckets instanceof Uint32Array) || state.buckets.length !== 10) return state;
+  const nowMin = Math.floor(now / 60000);
+  const lastMin = state.startMin + 9;
+  const shift = nowMin - lastMin;
+  if (shift > 0) {
+    if (shift >= 10) {
+      state.buckets.fill(0);
+    } else {
+      state.buckets.copyWithin(0, shift);
+      state.buckets.fill(0, 10 - shift);
+    }
+    state.startMin = nowMin - 9;
+  }
+  const add = Number.isFinite(charCount) && charCount > 0 ? Math.floor(charCount) : 0;
+  if (add > 0) state.buckets[9] = Math.min(0xffffffff, state.buckets[9] + add);
+  return state;
+}
+
+export function activityBuckets(state, now = Date.now()) {
+  const out = new Array(10).fill(0);
+  if (!state || !(state.buckets instanceof Uint32Array) || state.buckets.length !== 10) return out;
+  const nowMin = Math.floor(now / 60000);
+  const lastMin = state.startMin + 9;
+  const shift = nowMin - lastMin;
+  if (shift >= 10) return out;
+  if (shift <= 0) {
+    for (let i = 0; i < 10; i++) out[i] = state.buckets[i];
+    return out;
+  }
+  for (let i = 0; i < 10 - shift; i++) out[i] = state.buckets[i + shift];
+  return out;
+}
+
+// 로그 척도 높이(2-12px), 해당 패인의 최댓값 기준.
+export function sparkHeights(buckets) {
+  const list = Array.isArray(buckets) ? buckets.slice(0, 10) : [];
+  while (list.length < 10) list.push(0);
+  let max = 0;
+  for (const v of list) if (Number.isFinite(v) && v > max) max = v;
+  if (max <= 0) return list.map(() => 2);
+  const denom = Math.log1p(max);
+  return list.map(v => {
+    const n = Number.isFinite(v) && v > 0 ? v : 0;
+    if (n <= 0) return 2;
+    return Math.max(2, Math.min(12, 2 + Math.round((Math.log1p(n) / denom) * 10)));
+  });
+}
+
 if (typeof window !== 'undefined') {
   window.hermitSidebarModel = {
     stateChipDefs,
     stateChipCounts,
     formatProjectSyncText,
-    createProjectSummaryScheduler
+    createProjectSummaryScheduler,
+    sparklineSettingKey,
+    createActivityCounter,
+    recordActivity,
+    activityBuckets,
+    sparkHeights
   };
 }

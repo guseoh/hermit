@@ -88,3 +88,33 @@ test('createProjectSummaryScheduler: 30초 제한·접힌 프로젝트 무시·�
   assert.equal(formatProjectSyncText({ hasUpstream: true, ahead: 0, behind: 0 }), '동기화됨');
   assert.equal(formatProjectSyncText({ hasUpstream: true, ahead: 2, behind: 1 }), '↑2 ↓1');
 });
+
+test('activityBuckets & sparkHeights: 1분 단위 칸 넘기기·10분 경과 초기화·로그 척도 높이(2-12px)', async () => {
+  const { createActivityCounter, recordActivity, activityBuckets, sparkHeights } = await load();
+  const t0 = 60000 * 100;
+  const counter = createActivityCounter(t0);
+  recordActivity(counter, 100, t0);
+  recordActivity(counter, 250, t0 + 10000);
+  assert.equal(activityBuckets(counter, t0)[9], 350);
+
+  // 2분 지나면 왼쪽으로 2칸 밀린다
+  const b2 = activityBuckets(counter, t0 + 2 * 60000);
+  assert.equal(b2[7], 350);
+  assert.equal(b2[8], 0);
+  assert.equal(b2[9], 0);
+
+  // 새 분에 기록하면 내부 배열도 이동한다
+  recordActivity(counter, 1000, t0 + 2 * 60000);
+  assert.equal(activityBuckets(counter, t0 + 2 * 60000)[7], 350);
+  assert.equal(activityBuckets(counter, t0 + 2 * 60000)[9], 1000);
+
+  // 10분 이상 지나면 모두 0
+  assert.deepEqual(activityBuckets(counter, t0 + 15 * 60000), new Array(10).fill(0));
+
+  // 로그 척도 높이: 모두 0이면 2px, 최댓값은 12px, 중간 값은 2..12 사이 단조 증가
+  assert.deepEqual(sparkHeights(new Array(10).fill(0)), new Array(10).fill(2));
+  const h = sparkHeights([0, 1, 10, 100, 1000, 0, 0, 0, 0, 0]);
+  assert.equal(h[0], 2);
+  assert.equal(h[4], 12);
+  assert.ok(h[1] >= 2 && h[1] <= h[2] && h[2] <= h[3] && h[3] <= 12);
+});

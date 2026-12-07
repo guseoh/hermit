@@ -1457,6 +1457,7 @@ api.onData((id, data) => {
   pane.terminal.write(data, () => api.ptyAck?.(id, data.length));
   pane.lastOutputAt = Date.now();
   pane.outputCount = (pane.outputCount ?? 0) + 1;   // 붙여 넣은 뒤 출력이 왔는지(pty-bridge 자동 제출 확인)
+  window.hermitSidebarSparkline?.record(id, data.length);
   queueOutputFeed(pane, data);
 });
 api.onExit((id, code) => {

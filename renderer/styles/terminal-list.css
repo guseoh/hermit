@@ -510,6 +510,23 @@
 .space-wt-icon .workbench-icon { width: 12px; height: 12px; }
 
 .terminal-row-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.terminal-sparkline {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 1px;
+  height: 12px;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+.spark-bar {
+  width: 2px;
+  min-height: 2px;
+  border-radius: 1px;
+  background: #474747;
+}
+.spark-bar[data-hot="true"] {
+  background: #a3a3a3;
+}
 .terminal-tool-icon {
   display: inline-grid;
   place-items: center;
