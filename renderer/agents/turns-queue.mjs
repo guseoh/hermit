@@ -103,6 +103,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (rest.length) queues[task.id] = rest;
         else { delete queues[task.id]; paused.delete(task.id); }
         saveQueues(task.id);
+        const modelCmd = /^\/model\s+([A-Za-z0-9._:-]{1,64})$/.exec(nextPrompt.trim());
+        if (modelCmd) window.hermitModelSwitch?.onModelSwitchDispatched?.(pane, modelCmd[1]);
       } catch (error) {
         paused.add(task.id);
         emitQueueChanged(task.id);

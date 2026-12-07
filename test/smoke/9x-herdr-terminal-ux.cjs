@@ -59,12 +59,11 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
   assert.equal(mergeOverlayShown, true, '다른 패널 중앙 드래그 시 병합 오버레이 표시');
   await waitFor(() => evaluate('leaves().length === ' + leavesBeforeDrag), 'tab dragged to center merges back');
 
-  // 3) 우측 36px 상시 도크 레일 + 1클릭 접기/펼치기 + Warp 원클릭 결과 복사 카드
-  const railWidth = await evaluate('Math.round(byId("right-dock-rail").getBoundingClientRect().width)');
-  assert.equal(railWidth, 36, '우측 도크 레일 너비 36px');
+  // 3) U4-D 통합 5칸 탭 줄(열림 시 레일 숨김) + 접힘 시 36px 도크 레일 1클릭 복원 + 결과 카드 1클릭 복사
+  assert.equal(await evaluate('document.querySelectorAll("#results-panel .review-tabs button").length'), 5, '열린 패널 상단 통합 5칸 탭 줄');
   await evaluate('toggleSidebar("results-panel", true); true');
   assert.equal(await evaluate('byId("results-panel").dataset.collapsed'), 'true');
-  assert.equal(await evaluate('Math.round(byId("right-dock-rail").getBoundingClientRect().width)'), 36, '서랍을 접어도 36px 레일은 상시 노출');
+  assert.equal(await evaluate('Math.round(byId("right-dock-rail").getBoundingClientRect().width)'), 36, '서랍을 접으면 36px 레일 노출');
   await evaluate('document.querySelector("#right-dock-rail [data-dock-tab=results]").click(); true');
   assert.equal(await evaluate('byId("results-panel").dataset.collapsed'), 'false');
   assert.equal(await evaluate('byId("results-panel").dataset.review'), 'results');
@@ -172,7 +171,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
     ctl.renderTurnDom(turn);
     return true;
   })()`);
-  assert.ok(await evaluate('!!document.querySelector(".agent-chat-tab .chat-code-block") && document.querySelector(".agent-chat-tab .chat-tools-details summary")?.textContent.includes("Read") && document.querySelector(".agent-chat-tab .chat-session-pill")?.textContent.includes("11111111")'), '네이티브 채팅 UI 마크다운 코드블록·도구 타임라인·세션 배지 렌더링');
+  assert.ok(await evaluate('!!document.querySelector(".agent-chat-tab .chat-code-block") && document.querySelector(".agent-chat-tab .chat-tools-details summary")?.textContent.includes("읽기 1") && document.querySelector(".agent-chat-tab .chat-session-pill")?.textContent.includes("11111111")'), '네이티브 채팅 UI 마크다운 코드블록·작업 블록·세션 배지 렌더링');
   await evaluate('if (window.__m3Chat?.tab) removeWorkAreaTab(window.__m3Chat.tab); delete window.__m3Chat; true');
 
   // 8) 4종 레이아웃 모드 전환 (mux 전환 시에도 사용자가 연 결과 패널을 강제로 접지 않음)

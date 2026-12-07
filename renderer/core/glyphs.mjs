@@ -154,6 +154,65 @@ export function agentTile(provider, { size = 18, tile = true, chat = false } = {
   return wrap;
 }
 
+// U4-E: 도구 아이콘 10종 + 작업 블록 단계 아이콘 5종 매핑.
+export const TOOL_ICON_MAP = Object.freeze({
+  results: 'list-checks',
+  결과: 'list-checks',
+  changes: 'branch',
+  변경: 'branch',
+  files: 'folder',
+  파일: 'folder',
+  search: 'search',
+  검색: 'search',
+  pr: 'pull-request',
+  github: 'pull-request',
+  PR: 'pull-request',
+  pipeline: 'workflow',
+  파이프라인: 'workflow',
+  worktree: 'worktree-shell',
+  session: 'gauge',
+  세션: 'gauge',
+  composer: 'message-square',
+  컴포저: 'message-square',
+  pin: 'pin',
+  고정: 'pin',
+  // 작업 블록 단계 아이콘
+  read: 'file-text',
+  읽기: 'file-text',
+  exec: 'square-terminal',
+  실행: 'square-terminal',
+  edit: 'file-pen',
+  수정: 'file-pen',
+  other: 'wrench',
+  도구: 'wrench'
+});
+
+export function toolIconKey(name) {
+  const key = String(name ?? '').trim();
+  return TOOL_ICON_MAP[key] ?? TOOL_ICON_MAP[key.toLowerCase()] ?? 'wrench';
+}
+
+export function toolIcon(name, { size = 16 } = {}) {
+  const iconName = toolIconKey(name);
+  const span = document.createElement('span');
+  span.className = 'tool-glyph';
+  span.dataset.toolIcon = iconName;
+  span.setAttribute('aria-hidden', 'true');
+  const px = Number.isFinite(size) && size > 0 ? size : 16;
+  span.style.width = px + 'px';
+  span.style.height = px + 'px';
+  if (typeof window !== 'undefined' && typeof window.setPanelIconSvg === 'function') {
+    window.setPanelIconSvg(span, iconName);
+    const svg = span.querySelector('svg');
+    if (svg) {
+      svg.style.width = px + 'px';
+      svg.style.height = px + 'px';
+      svg.setAttribute('stroke-width', '1.75');
+    }
+  }
+  return span;
+}
+
 if (typeof window !== 'undefined') {
   window.hermitGlyphs = {
     stateNames,
@@ -162,6 +221,9 @@ if (typeof window !== 'undefined') {
     stateIconSvg,
     agentTile,
     normalizeAgentTileKey,
-    agentTileIconName
+    agentTileIconName,
+    TOOL_ICON_MAP,
+    toolIconKey,
+    toolIcon
   };
 }

@@ -21,11 +21,20 @@ module.exports = async ({ evaluate, waitFor, assert, shot }) => {
   })()`);
   await waitFor(() => evaluate('byId("commands").querySelectorAll(".result-row").length === 7'), '7 result rows');
 
-  // 결과 행은 한 줄: 종료 기호·코드 · 명령 · 시각 · 걸린 시간(1초 넘을 때만).
-  const cells = i => evaluate('[...byId("commands").querySelectorAll(".result-row")[' + i + '].querySelectorAll(".command-body > span")].map(n => n.className + "=" + n.textContent.replace(/[0-9]{2}:[0-9]{2}/, "HH:MM"))');
-  assert.deepEqual(await cells(0), ['command-exit=✓ 0', 'command-line=cmd-0', 'command-time=HH:MM', 'command-duration=']);
-  assert.deepEqual(await cells(5), ['command-exit=✓ 0', 'command-line=cmd-5', 'command-time=HH:MM', 'command-duration=3.2s']);
-  assert.deepEqual(await cells(6), ['command-exit=✗ 2', 'command-line=cmd-6', 'command-time=HH:MM', 'command-duration=']);
+  // U4-D 결과 카드 머리 한 줄: 상태 SVG · 명령 · 종료 코드/시간, 바닥: 시각.
+  const headInfo = i => evaluate(`(() => {
+    const r = byId("commands").querySelectorAll(".result-row")[${i}];
+    return [
+      r.querySelector(".result-card-glyph svg.status-svg")?.getAttribute("viewBox"),
+      r.querySelector(".command-line")?.textContent,
+      r.querySelector(".command-exit")?.textContent,
+      r.querySelector(".command-duration")?.textContent,
+      r.querySelector(".command-time")?.textContent.replace(/[0-9]{2}:[0-9]{2}/, "HH:MM")
+    ];
+  })()`);
+  assert.deepEqual(await headInfo(0), ['0 0 16 16', 'cmd-0', 'exit 0', '120ms', 'HH:MM']);
+  assert.deepEqual(await headInfo(5), ['0 0 16 16', 'cmd-5', 'exit 0', '3.2s', 'HH:MM']);
+  assert.deepEqual(await headInfo(6), ['0 0 16 16', 'cmd-6', 'exit 2', '120ms', 'HH:MM']);
   const lineHeights = await evaluate('[...byId("commands").querySelectorAll(".command-body")].map(n => Math.round(n.getBoundingClientRect().height))');
   assert.ok(lineHeights.every(h => h <= 22), '한 줄 높이: ' + lineHeights);
   // 두 개를 고르면 아래 선택 막대가 나타난다(스크린샷용). 다음 확인 전에 풀어 둔다.

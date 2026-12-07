@@ -1,22 +1,25 @@
-/* Candidate A: Zed 36px 우측 상시 도크 레일 + 단순화 우측 서랍 + Warp 원클릭 명령 결과 복사 카드 */
+/* U4-D: 오른쪽 패널 머리(40px·고정), 통합 5칸 탭 줄(44px·<260px 이름 숨김), 접힘 시 36px 레일, 결과 카드, 변경 요약 비율 막대 */
 
-/* ── 전체 레이아웃 그리드에 36px 우측 도크 레일 열 추가 ──────────────── */
+/* ── 전체 레이아웃 그리드: 패널이 열려 있으면 레일은 0px(탭 줄로 합침), 닫히면 36px 레일 노출 ── */
 body {
   --workspaces-width: var(--workspaces-custom, clamp(210px, 19vw, 256px));
-  --results-width: var(--results-custom, clamp(248px, 24vw, 332px));
-  --dock-rail-w: 36px;
+  --results-width: var(--results-custom, clamp(260px, 24vw, 340px));
+  --dock-rail-w: 0px;
   grid-template-areas:
     "chrome chrome chrome chrome chrome"
     "activity workspaces terminal results dock"
     "usage usage usage usage usage";
   grid-template-columns: var(--activity-width) var(--workspaces-width) minmax(0, 1fr) var(--results-width) var(--dock-rail-w);
 }
-body.collapsed-results-panel { --results-width: 0px; }
+body.collapsed-results-panel {
+  --results-width: 0px;
+  --dock-rail-w: 36px;
+}
 
-/* ── 36px 우측 상시 도크 레일 (#right-dock-rail) ────────────────────── */
+/* ── 접힘 시 36px 우측 도크 레일 (#right-dock-rail) ──────────────────── */
 #right-dock-rail {
   grid-area: dock;
-  display: flex;
+  display: none;
   flex-direction: column;
   align-items: center;
   padding: 6px 0;
@@ -26,6 +29,9 @@ body.collapsed-results-panel { --results-width: 0px; }
   border-right: 0;
   user-select: none;
   z-index: 3;
+}
+body.collapsed-results-panel #right-dock-rail {
+  display: flex;
 }
 .dock-rail-group {
   display: flex;
@@ -57,26 +63,16 @@ body.collapsed-results-panel { --results-width: 0px; }
 }
 .dock-rail-btn[data-active="true"] {
   color: var(--foreground);
-  background: color-mix(in srgb, var(--pane-border-active) 16%, transparent);
-  border-color: color-mix(in srgb, var(--pane-border-active) 36%, transparent);
-}
-.dock-rail-btn[data-active="true"]::after {
-  content: "";
-  position: absolute;
-  left: -4px;
-  top: 5px;
-  bottom: 5px;
-  width: 2px;
-  border-radius: 2px;
-  background: var(--pane-border-active);
+  background: var(--accent);
 }
 .dock-rail-icon {
   display: inline-grid;
   place-items: center;
 }
-.dock-rail-icon .workbench-icon {
-  width: 15px;
-  height: 15px;
+.dock-rail-icon .workbench-icon,
+.dock-rail-icon svg {
+  width: 16px;
+  height: 16px;
 }
 .dock-rail-badge {
   position: absolute;
@@ -86,7 +82,7 @@ body.collapsed-results-panel { --results-width: 0px; }
   height: 14px;
   padding: 0 3px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--pane-border-active) 28%, var(--secondary));
+  background: var(--secondary);
   color: var(--foreground);
   font-family: var(--mono);
   font-size: 9px;
@@ -95,149 +91,314 @@ body.collapsed-results-panel { --results-width: 0px; }
   text-align: center;
   pointer-events: none;
 }
+.dock-rail-badge[data-kind="pr"] {
+  background: color-mix(in srgb, var(--pr-open) 22%, var(--canvas));
+  color: var(--pr-open);
+}
 .dock-rail-quick-copy {
   color: var(--muted-foreground);
-  border-top: 0;
 }
 .dock-rail-quick-copy[data-copied="true"] {
   color: var(--success);
-  border-color: color-mix(in srgb, var(--success) 45%, transparent);
-  background: color-mix(in srgb, var(--success) 14%, transparent);
 }
 
-/* ── 우측 서랍(#results-panel) 단순화: 도크 레일이 탭 전환을 맡으므로 서랍 상단은 현재 섹션 제목 1줄만 표시 ── */
+/* ── 오른쪽 패널 (#results-panel) 컨테이너 & 40px 머리줄 ────────────── */
 #results-panel {
   background: var(--sidebar);
-}
-#results-panel .review-tabs {
-  min-height: 32px;
-  padding: 0 10px;
-  gap: 0;
-  align-items: center;
-  border-bottom: 1px solid var(--border);
-  background: var(--sidebar);
-}
-#results-panel .review-tabs button:not([aria-pressed="true"]) {
-  display: none;
-}
-#results-panel .review-tabs button[aria-pressed="true"] {
-  padding: 0;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--foreground);
-  cursor: default;
-  pointer-events: none;
-}
-#results-panel .review-tabs [aria-pressed="true"]::after {
-  display: none;
-}
-#results-panel .review-tabs .review-tab-count {
-  margin-left: 4px;
-  font-size: 11px;
-  color: var(--faint-foreground);
+  container-type: inline-size;
 }
 #results-panel .review-task-header {
+  min-height: 40px;
+  padding: 5px 8px 5px 10px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+}
+#results-panel .review-task-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.review-task-title-block {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.review-task-line1 {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+}
+.review-pane-num {
+  flex: 0 0 auto;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--faint-foreground);
+}
+.review-follow-state {
+  font-size: 10.5px;
+  color: var(--faint-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.review-follow-state[data-pinned="true"] {
+  color: var(--foreground);
+  font-weight: 500;
+}
+.review-pin-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+.review-pin-btn:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--foreground);
+}
+.review-pin-btn[aria-pressed="true"] {
+  border-color: var(--border-strong);
+  background: var(--accent);
+  color: var(--foreground);
+  font-weight: 600;
+}
+.review-pin-btn:disabled { opacity: 0.4; cursor: default; }
+
+/* ── 통합 5칸 탭 줄 (.review-tabs: 높이 44px, 아이콘 16px, 이름 11px) ── */
+#results-panel .review-tabs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  gap: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--sidebar);
+  overflow: hidden;
+}
+#results-panel .review-tabs button {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  height: 44px;
+  min-height: 44px;
+  padding: 3px 2px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  pointer-events: auto;
+}
+#results-panel .review-tabs button:hover {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+#results-panel .review-tabs button[aria-pressed="true"] {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--accent) 70%, transparent);
+}
+#results-panel .review-tabs button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--foreground);
+}
+.review-tab-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+}
+.review-tab-label {
+  font-size: 11px;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+#results-panel .review-tabs .review-tab-count {
+  position: absolute;
+  top: -5px;
+  right: -10px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--canvas);
+  border: 1px solid var(--border-strong);
+  color: var(--foreground);
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 12px;
+  text-align: center;
+}
+#results-panel .review-tabs .review-tab-count:empty {
+  display: none;
+}
+#results-panel .review-tabs .review-tab-count[data-kind="pr"] {
+  border-color: color-mix(in srgb, var(--pr-open) 55%, var(--border));
+  color: var(--pr-open);
+}
+
+/* 패널 260px 미만이면 탭 이름을 숨기고 아이콘만 남긴다. */
+@container (max-width: 259px) {
+  .review-tab-label {
+    display: none;
+  }
+}
+
+#results-panel #results-filter {
   padding: 5px 8px 5px 10px;
   border-bottom: 1px solid var(--border);
 }
-#results-panel #results-filter {
-  padding: 4px 8px 4px 10px;
-  border-bottom: 1px solid var(--border);
-}
 
-/* ── Warp 스타일 명령 결과 원클릭 복사 블록 카드 (#commands) ────────── */
+/* ── U4-D 결과 탭 카드 (#commands .result-row) ──────────────────────── */
 #commands {
   padding: 8px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
 }
 #commands .result-row {
   display: flex;
   flex-direction: column;
-  background: color-mix(in srgb, var(--canvas) 75%, var(--sidebar));
+  gap: 6px;
+  padding: 8px 9px 7px;
+  background: var(--canvas);
   border: 1px solid var(--border);
-  border-left: 2px solid transparent;
-  border-radius: var(--radius-sm);
+  border-radius: 8px;
   overflow: hidden;
-  transition: border-color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
+  transition: border-color var(--t-fast) var(--ease);
 }
 #commands .result-row + .result-row {
   margin-top: 0;
-  border-top: 1px solid var(--border);
 }
 #commands .result-row:hover {
   border-color: var(--border-strong);
 }
+/* 실패 카드는 테두리만 --status-failed 35%로 칠한다(왼쪽 색 막대 없음). */
 #commands .result-row[data-status="failed"] {
-  border-left-color: var(--status-failed);
-}
-#commands .result-row[data-status="ok"] {
-  border-left-color: color-mix(in srgb, var(--success) 55%, transparent);
+  border-color: color-mix(in srgb, var(--status-failed) 35%, var(--border));
 }
 #commands .result-row[data-selected="true"] {
-  border-color: color-mix(in srgb, var(--pane-border-active) 55%, var(--border-strong));
-  border-left-color: var(--pane-border-active);
-  background: color-mix(in srgb, var(--pane-border-active) 10%, var(--canvas));
+  border-color: var(--foreground);
+  background: color-mix(in srgb, var(--accent) 45%, var(--canvas));
 }
 .result-row-head {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 6px;
   min-width: 0;
-  padding-right: 4px;
 }
 #commands .command {
-  flex: 1;
+  flex: 1 1 0;
   min-width: 0;
-  padding: 6px 4px 5px 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
   cursor: pointer;
 }
+#commands .result-card .command input[type="checkbox"] {
+  position: static;
+  opacity: 1;
+  pointer-events: auto;
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  flex: 0 0 auto;
+}
 #commands .command-body {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
   gap: 6px;
 }
+.result-card-glyph {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  color: var(--muted-foreground);
+}
+.result-card-glyph[data-state="done"] { color: var(--state-done); }
+.result-card-glyph[data-state="failed"] { color: var(--status-failed); }
 #commands .command-line {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-family: var(--mono);
   font-size: 11.5px;
   font-weight: 500;
   color: var(--foreground);
 }
-.result-row[data-status="ok"] .command-exit {
-  color: var(--success);
-}
-.result-row-head > .icon-button {
-  width: 22px;
-  min-width: 22px;
-  height: 22px;
-  min-height: 22px;
-  padding: 0;
-  opacity: 0.45;
+.result-card-head-meta {
   flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--faint-foreground);
 }
-.result-row:hover .result-row-head > .icon-button,
-.result-row-head > .icon-button:focus-visible,
-.result-row-head > .icon-button[aria-pressed="true"] {
-  opacity: 1;
+.result-row[data-status="failed"] .command-exit {
+  color: var(--status-failed);
 }
-.result-row-head > .icon-button .workbench-icon {
-  width: 13px;
-  height: 13px;
-}
-#commands .command-preview {
-  margin: 0 8px 4px 8px;
-  padding: 4px 7px;
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--sidebar) 75%, transparent);
-  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+.result-card-output {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #111111;
+  border: 1px solid var(--border);
+  color: var(--muted-foreground);
   font-family: var(--mono);
   font-size: 11px;
-  color: var(--muted-foreground);
+  line-height: 1.45;
+  max-height: 112px;
+  overflow: hidden;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+:root[data-theme="light"] .result-card-output {
+  background: #f5f6f8;
+}
+#commands .command-preview {
+  margin: 0;
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: var(--sidebar);
+  border: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--faint-foreground);
 }
 #commands .command-preview summary {
   cursor: pointer;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 #commands .command-preview pre {
   margin: 5px 0 2px;
@@ -250,13 +411,11 @@ body.collapsed-results-panel { --results-width: 0px; }
   word-break: break-word;
 }
 
-/* Warp식 블록 하단 원클릭 동작 바 (출력 복사 · 전체 · 터미널에 · ↻) */
 .result-quick-actions {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 6px 5px 8px;
-  border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  flex-wrap: wrap;
 }
 .result-quick-btn {
   display: inline-flex;
@@ -264,45 +423,44 @@ body.collapsed-results-panel { --results-width: 0px; }
   gap: 4px;
   min-height: 21px;
   height: 21px;
-  padding: 0 7px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
   background: transparent;
   color: var(--muted-foreground);
   font-size: 11px;
-  font-weight: 500;
-  box-shadow: none;
 }
 .result-quick-btn:hover:not(:disabled) {
   color: var(--foreground);
-  background: color-mix(in srgb, var(--accent) 45%, transparent);
-  border-color: var(--border);
+  background: var(--accent);
 }
-.result-quick-btn.primary-copy:not(:disabled) {
+.result-quick-btn[aria-pressed="true"] {
   color: var(--foreground);
-  background: color-mix(in srgb, var(--pane-border-active) 16%, transparent);
-  border-color: color-mix(in srgb, var(--pane-border-active) 32%, transparent);
-}
-.result-quick-btn.primary-copy:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--pane-border-active) 26%, transparent);
+  border-color: var(--border-strong);
+  background: var(--accent);
 }
 .result-quick-btn[data-copied="true"] {
-  color: var(--success) !important;
-  border-color: color-mix(in srgb, var(--success) 45%, transparent) !important;
-  background: color-mix(in srgb, var(--success) 14%, transparent) !important;
-}
-.result-quick-btn.rerun-btn {
-  margin-left: auto;
-  padding: 0 6px;
-  font-family: var(--mono);
+  color: var(--state-done);
+  border-color: color-mix(in srgb, var(--state-done) 45%, var(--border));
 }
 .result-quick-btn.error-copy {
   color: var(--status-failed);
-  border-color: color-mix(in srgb, var(--status-failed) 35%, transparent);
+  border-color: color-mix(in srgb, var(--status-failed) 38%, var(--border));
 }
 .result-quick-btn.error-copy:hover:not(:disabled) {
   background: color-mix(in srgb, var(--status-failed) 14%, transparent);
   color: var(--foreground);
+}
+.result-card-time {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--faint-foreground);
+}
+.result-quick-btn.result-delete {
+  border-color: transparent;
+  padding: 0 5px;
+  color: var(--faint-foreground);
 }
 #clear-results {
   min-height: 22px;
@@ -313,6 +471,46 @@ body.collapsed-results-panel { --results-width: 0px; }
   flex: 0 0 auto;
 }
 #clear-results:hover { color: var(--foreground); }
+
+/* ── U4-D 변경 탭 상단 +n −n · 파일 N 및 4px 추가/삭제 비율 막대 ───── */
+.changes-ratio-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 10px 6px;
+  border-bottom: 1px solid var(--border);
+}
+.changes-ratio-bar[hidden] { display: none; }
+.changes-ratio-nums {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.changes-ratio-nums .diff-add { color: var(--state-done); }
+.changes-ratio-nums .diff-del { color: var(--status-failed); }
+.changes-ratio-track {
+  display: flex;
+  height: 4px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--border);
+}
+.changes-ratio-add {
+  background: var(--state-done);
+  height: 100%;
+}
+.changes-ratio-del {
+  background: var(--status-failed);
+  height: 100%;
+}
+.change-group[data-kind="session"] {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
 .result-diff-view {
   margin-top: 8px;
   max-height: 60vh;

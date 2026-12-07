@@ -1,4 +1,4 @@
-﻿param([ValidateSet('codex', 'claude', 'agy')][string]$WorkbenchStartup, [string]$WorkbenchExecutable, [string]$WorkbenchResumeId, [switch]$WorkbenchLogin, [switch]$WorkbenchNewSession, [string]$WorkbenchHookSettings)
+﻿param([ValidateSet('codex', 'claude', 'agy')][string]$WorkbenchStartup, [string]$WorkbenchExecutable, [string]$WorkbenchResumeId, [switch]$WorkbenchLogin, [switch]$WorkbenchNewSession, [string]$WorkbenchHookSettings, [string]$WorkbenchModel, [string]$WorkbenchEffort)
 
 # Windows PowerShell 5.1의 기본 콘솔 코드 페이지(949 등)를 UTF-8로 바꾼다.
 # git·codex 같은 외부 명령의 한글 출력과, 파이프로 외부 명령에 넘기는 한글이 깨지지 않게 한다.
@@ -20,6 +20,23 @@ $global:WorkbenchClaudeCommands = @('config', 'mcp', 'migrate-installer', 'setup
 # 에이전트 CLI에 붙일 상태 알림 인자. 앱이 훅 파이프를 준 터미널에서만, 사용자가 같은 설정을 직접 넘기지 않았을 때만 붙인다.
 # Claude Code: --settings로 hooks, Codex: -c notify=[...]. 작업 폴더·사용자 설정 파일은 건드리지 않는다.
 # 큰따옴표는 5.1이 외부 명령에 넘길 때 깨지므로 TOML 작은따옴표를 쓴다.
+# U4-B: 다음 시작 모델·추론 수준 인자. main과 PowerShell 두 곳에서 모두 검증한다.
+function global:WorkbenchLaunchArgs([string]$Agent, [string]$Model, [string]$Effort) {
+    $out = @()
+    $cleanModel = if ($Model) { $Model.Trim() } else { '' }
+    $cleanEffort = if ($Effort) { $Effort.Trim() } else { '' }
+    $validModel = $cleanModel -cmatch '^[A-Za-z0-9._:-]{1,64}$'
+    $validEffort = $cleanEffort -cmatch '^(low|medium|high|xhigh|max)$'
+    if ($Agent -eq 'claude') {
+        if ($validModel) { $out += @('--model', $cleanModel) }
+        if ($validEffort) { $out += @('--effort', $cleanEffort) }
+    } elseif ($Agent -eq 'codex') {
+        if ($validModel) { $out += @('-m', $cleanModel) }
+        if ($validEffort) { $out += @('-c', "model_reasoning_effort=$cleanEffort") }
+    }
+    return $out
+}
+
 function global:WorkbenchHookArgs([string]$Agent, [object[]]$Arguments = @()) {
     if (-not $env:WORKBENCH_HOOK_PIPE) { return }
     $text = @($Arguments | ForEach-Object { [string]$_ })
@@ -189,8 +206,8 @@ if ($WorkbenchStartup) {
         if (Test-Path -LiteralPath $candidate -PathType Leaf) { $launcher = Get-Command $candidate }
     }
     if ($launcher) {
-        # 앱이 띄운 에이전트 터미널이면 상태 알림을 붙인다(WorkbenchHookArgs).
-        $agentArgs = if ($WorkbenchLogin) { @() } else { @(WorkbenchHookArgs $WorkbenchStartup) }
+        # 앱이 띄운 에이전트 터미널이면 상태 알림과 검증된 모델·추론 인자를 붙인다.
+        $agentArgs = if ($WorkbenchLogin) { @() } else { @(WorkbenchHookArgs $WorkbenchStartup) + @(WorkbenchLaunchArgs $WorkbenchStartup $WorkbenchModel $WorkbenchEffort) }
         if ($WorkbenchLogin) {
             Write-Host "$([char]27)]777;workbench-agent;started$([char]7)" -NoNewline
             & $launcher auth login

@@ -1464,6 +1464,8 @@ document.addEventListener('workbench-terminal-input', event => {
   const pane = panes.get(event.detail?.id);
   const data = event.detail?.data;
   if (!pane || typeof data !== 'string') return;
+  // U4-B: 사용자 직접 키 입력의 inputDirty 판정(결정 키 판정과 같은 단일 지점).
+  window.hermitModelSwitch?.recordUserInput?.(pane.id, data);
   if (pane.launcher === 'codex' && pane.agentState === 'started' && data === '\r') {
     api.runReport({ kind: 'turn-start', paneId: pane.id }).catch(() => {});
     return;
@@ -2522,6 +2524,9 @@ function renderPlanner() {
 }
 
 function reviewCwd() {
+  // U4-D: 오른쪽 패널이 특정 패인에 고정돼 있으면 그 패인의 폴더를 따른다.
+  const pinned = window.hermitReviewPin?.getPane?.();
+  if (pinned?.cwd) return pinned.cwd;
   // 터미널을 연 폴더(작업 세션이면 그 worktree)를 기준으로 본다. 셸 안에서 cd해도 검토 대상은 바뀌지 않는다.
   return focusedPanel.terminalTab?.activePane?.cwd || focusedPanel.previewCwd || actionTask()?.cwd || currentPane()?.cwd;
 }
@@ -2561,6 +2566,8 @@ async function refreshGitHub() {
     link.title = result.repository;
     link.onclick = () => api.githubOpen(result.repository).catch(report);
     link.hidden = false;
+    const prBadge = byId('review-github-count');
+    if (prBadge) prBadge.textContent = result.pulls?.length ? String(result.pulls.length) : '';
     list.textContent = result.error ?? (result.pulls.length ? '' : '선택한 조건의 PR이 없습니다.');
     for (const pr of result.pulls ?? []) {
       const row = button('#' + pr.number + ' ' + pr.title, () => showPullDetails(cwd, result.repository, pr));
@@ -2630,6 +2637,7 @@ async function refreshGit(force = false) {
     byId('git-branch').textContent = snapshot.root ? '파일 ' + fileCount +
       (snapshot.files.length > fileCount ? ' · 변경 ' + snapshot.files.length + '건' : '') : 'Git 저장소가 아님';
     byId('review-changes-count').textContent = snapshot.root && fileCount ? String(fileCount) : '';
+    window.hermitChangesSession?.renderSummary?.(snapshot);
     renderCommitBox(cwd, snapshot);
     renderReviewNotes();
     if (!snapshot.root) { noteChanges('Git 저장소가 아닙니다.'); return; }
@@ -2639,15 +2647,90 @@ async function refreshGit(force = false) {
     else {
       const list = byId('changes-list');
       list.replaceChildren();
-      // Grouped like a source-control view, so a file changed in both index and work tree reads clearly.
+      const appendEntryRow = (entry, kind) => {
+        const row = button('', () => {
+          openedChange = { name: entry.name, kind: entry.kind };
+          for (const file of byId('changes-list').querySelectorAll('.change-file')) file.setAttribute('aria-current', String(file === row));
+          openDiffTab(cwd, entry).catch(report);
+        });
+        row.className = 'change-file';
+        row.dataset.kind = kind;
+        row.dataset.file = entry.name;
+        row.title = (entry.from ? entry.from + ' → ' : '') + entry.name;
+        const slash = entry.name.lastIndexOf('/');
+        const name = document.createElement('span');
+        name.className = 'change-name';
+        name.textContent = entry.name.slice(slash + 1);
+        const folder = document.createElement('span');
+        folder.className = 'change-folder';
+        folder.textContent = slash > 0 ? entry.name.slice(0, slash) : '';
+        const code = document.createElement('span');
+        code.className = 'change-code';
+        code.textContent = kind === 'new' ? '??' : kind === 'conflict' ? 'U' : entry.code ?? 'M';
+        code.setAttribute('aria-hidden', 'true');
+        const stat = document.createElement('span');
+        stat.className = 'change-stat';
+        if (Number.isFinite(entry.added)) {
+          const added = document.createElement('ins');
+          added.textContent = '+' + entry.added;
+          const removed = document.createElement('del');
+          removed.textContent = '−' + entry.removed;
+          stat.append(added, removed);
+        } else if (entry.added === null) stat.textContent = '바이너리';
+        row.append(code, name, folder, stat);
+        const current = chosenPatch ?? openedChange;
+        row.setAttribute('aria-current', String(current?.name === entry.name && current?.kind === entry.kind));
+        const staged = kind === 'staged';
+        const toggle = button(staged ? '−' : '+', () => runGitAction(cwd,
+          () => staged ? api.gitUnstage(cwd, [entry.name]) : api.gitStage(cwd, [entry.name])));
+        toggle.className = 'stage-toggle';
+        setPanelIcon(toggle, staged ? 'minus' : 'plus');
+        toggle.title = toggle.ariaLabel = entry.name + (staged ? ' 스테이지 취소' : ' 스테이지');
+        const previewButton = button('', () => openPatch(cwd, entry, row));
+        previewButton.className = 'stage-toggle diff-preview';
+        setPanelIcon(previewButton, 'panel-right');
+        previewButton.title = previewButton.ariaLabel = entry.name + ' 줄 선택·리뷰 노트 (오른쪽 미리보기)';
+        const line = document.createElement('div');
+        line.className = 'change-row';
+        line.append(row, previewButton, toggle);
+        list.append(line);
+      };
+
+      const partitioned = window.hermitChangesSession
+        ? await window.hermitChangesSession.partitionFiles(cwd, snapshot, key)
+        : { hasSessionGroup: false, sessionFiles: [], otherFiles: snapshot.files };
+      if (epoch !== gitEpoch || cwd !== reviewCwd()) return;
+
+      if (partitioned.hasSessionGroup) {
+        const collapsed = collapsedChangeGroups.has('session');
+        const heading = button('이 세션이 바꾼 파일 ' + partitioned.sessionFiles.length, () => {
+          if (collapsedChangeGroups.has('session')) collapsedChangeGroups.delete('session'); else collapsedChangeGroups.add('session');
+          lastSnapshot = undefined;
+          refreshGit(true);
+        });
+        heading.className = 'change-group';
+        heading.dataset.kind = 'session';
+        heading.setAttribute('aria-expanded', String(!collapsed));
+        list.append(heading);
+        if (!collapsed) {
+          for (const entry of partitioned.sessionFiles) appendEntryRow(entry, entry.kind);
+        }
+      }
+
+      const restFiles = partitioned.hasSessionGroup ? partitioned.otherFiles : snapshot.files;
+      if (partitioned.hasSessionGroup && restFiles.length) {
+        const otherHead = document.createElement('div');
+        otherHead.className = 'change-group change-group-divider';
+        otherHead.textContent = '그 밖의 작업 트리 ' + restFiles.length;
+        list.append(otherHead);
+      }
+
       for (const [kind, title] of [['conflict', '충돌'], ['staged', '스테이징됨'], ['unstaged', '작업 트리 변경'], ['new', '새 파일']]) {
-        const entries = snapshot.files.filter(entry => entry.kind === kind);
+        const entries = restFiles.filter(entry => entry.kind === kind);
         if (!entries.length) continue;
-        // 묶음 머리줄을 누르면 접고 편다(작업을 바꿔도 접은 상태는 유지).
         const collapsed = collapsedChangeGroups.has(kind);
         const heading = button(title + ' ' + entries.length, () => {
           if (collapsedChangeGroups.has(kind)) collapsedChangeGroups.delete(kind); else collapsedChangeGroups.add(kind);
-          // 조회가 진행 중이어도 다음 조회가 다시 그리게 한다.
           lastSnapshot = undefined;
           refreshGit(true);
         });
@@ -2656,57 +2739,7 @@ async function refreshGit(force = false) {
         heading.setAttribute('aria-expanded', String(!collapsed));
         list.append(heading);
         if (collapsed) continue;
-        for (const entry of entries) {
-          // 파일을 누르면 가운데 diff 탭으로 연다. 목록의 스크롤과 선택은 그대로 둔다.
-          const row = button('', () => {
-            openedChange = { name: entry.name, kind: entry.kind };
-            for (const file of byId('changes-list').querySelectorAll('.change-file')) file.setAttribute('aria-current', String(file === row));
-            openDiffTab(cwd, entry).catch(report);
-          });
-          row.className = 'change-file';
-          row.dataset.kind = kind;
-          row.dataset.file = entry.name;
-          row.title = (entry.from ? entry.from + ' → ' : '') + entry.name;
-          const slash = entry.name.lastIndexOf('/');
-          const name = document.createElement('span');
-          name.className = 'change-name';
-          name.textContent = entry.name.slice(slash + 1);
-          const folder = document.createElement('span');
-          folder.className = 'change-folder';
-          folder.textContent = slash > 0 ? entry.name.slice(0, slash) : '';
-          // Git 상태 글자(M·A·D·R·??·U)를 고정폭 열로.
-          const code = document.createElement('span');
-          code.className = 'change-code';
-          code.textContent = kind === 'new' ? '??' : kind === 'conflict' ? 'U' : entry.code ?? 'M';
-          code.setAttribute('aria-hidden', 'true');
-          const stat = document.createElement('span');
-          stat.className = 'change-stat';
-          if (Number.isFinite(entry.added)) {
-            const added = document.createElement('ins');
-            added.textContent = '+' + entry.added;
-            const removed = document.createElement('del');
-            removed.textContent = '−' + entry.removed;
-            stat.append(added, removed);
-          } else if (entry.added === null) stat.textContent = '바이너리';
-          row.append(code, name, folder, stat);
-          const current = chosenPatch ?? openedChange;
-          row.setAttribute('aria-current', String(current?.name === entry.name && current?.kind === entry.kind));
-          const staged = kind === 'staged';
-          const toggle = button(staged ? '−' : '+', () => runGitAction(cwd,
-            () => staged ? api.gitUnstage(cwd, [entry.name]) : api.gitStage(cwd, [entry.name])));
-          toggle.className = 'stage-toggle';
-        setPanelIcon(toggle, staged ? 'minus' : 'plus');
-          toggle.title = toggle.ariaLabel = entry.name + (staged ? ' 스테이지 취소' : ' 스테이지');
-          // 보조 동작: 오른쪽 미리보기(줄 선택·리뷰 노트·파일 이력).
-          const previewButton = button('', () => openPatch(cwd, entry, row));
-          previewButton.className = 'stage-toggle diff-preview';
-          setPanelIcon(previewButton, 'panel-right');
-          previewButton.title = previewButton.ariaLabel = entry.name + ' 줄 선택·리뷰 노트 (오른쪽 미리보기)';
-          const line = document.createElement('div');
-          line.className = 'change-row';
-          line.append(row, previewButton, toggle);
-          list.append(line);
-        }
+        for (const entry of entries) appendEntryRow(entry, kind);
       }
     }
     if (!preserve && chosenPatch && !snapshot.files.some(file => file.name === chosenPatch.name && file.kind === chosenPatch.kind)) {
