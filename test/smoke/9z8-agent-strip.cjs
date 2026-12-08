@@ -138,6 +138,44 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
     assert.equal(await evaluate('!byId("session-info-popover").hidden'), true, 'E1: 컨텍스트 클릭 시 세션 팝오버 열림');
     await evaluate('window.hermitSessionPopover?.close?.(); true');
 
+    // 5b) E4: 이 세션이 쓴 한도(+12%p, 다른 세션 포함), 캐시 토큰, 모델 변경 이력 표시 확인
+    const prevUsageData = await evaluate('JSON.stringify(window.hermitAgentUsage?.state?.data ?? null)');
+    await evaluate(`(() => {
+      window.hermitAgentUsage?.setDataForTest?.({
+        claude: { provider: 'claude', installed: true, status: 'ok', session: { usedPercent: 42 }, weekly: { usedPercent: 18 }, updatedAt: Date.now() }
+      });
+      const p = panes.get(${JSON.stringify(shellPaneId)});
+      window.hermitSessions?.setForTest?.(p.id, {
+        provider: 'claude',
+        model: 'claude-opus-5-5',
+        contextTokens: 184000,
+        contextWindow: 200000,
+        turns: 24,
+        input: 1300000,
+        output: 50000,
+        cacheRead: 820000,
+        cacheWrite: 12000,
+        estimatedCostUsd: 3.4,
+        startedAt: Date.now() - 18 * 60000,
+        quotaAtStart: { fiveHourPct: 30, weeklyPct: 15, at: Date.now() - 18 * 60000 },
+        concurrentOtherSession: true,
+        modelSwitches: [{ from: 'claude-sonnet-5-5', model: 'claude-opus-5-5', at: Date.now() - 5 * 60000 }]
+      });
+      document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(shellPaneId)} + '"] .agent-strip-ctx').click();
+      return true;
+    })()`);
+    const e4PopText = await evaluate('byId("session-info-popover")?.textContent || ""');
+    assert.match(e4PopText, /5시간 \+12%p.*주간 \+3%p.*다른 세션 포함/, 'E4: 한도 변화와 다른 세션 포함 표시: ' + e4PopText);
+    assert.match(e4PopText, /캐시 읽기 \/ 쓰기/, 'E4: 캐시 토큰 행 표시');
+    assert.match(e4PopText, /Sonnet 5\.5 → Opus 5\.5/, 'E4: 모델 변경 이력 표시');
+    await shot('e4-session-popover');
+    await evaluate(`(() => {
+      window.hermitSessionPopover?.close?.();
+      const prev = ${prevUsageData};
+      if (prev) window.hermitAgentUsage?.setDataForTest?.(prev);
+      return true;
+    })()`);
+
     // 6) 2분할 + Codex/agy 패인: 1024×738 2분할에서 잘림 없음 & agy "세션 기록 미지원"
     const splitPaneId = await evaluate(`(async () => {
       const p = await newSplitTerminal(workAreaFor().panel, 'right', ${JSON.stringify(cwd)}, 'shell');
