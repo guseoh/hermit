@@ -65,3 +65,112 @@ test('detectAgyScreenModel & detectModelSwitchOutput: agy 시작 배너·하단 
   assert.equal(detectModelSwitchOutput('Set model to claude-opus-5-5.'), 'claude-opus-5-5');
   assert.equal(detectModelSwitchOutput('normal output'), null);
 });
+
+test('B9: 대기 3종(approval·question·waiting), 마지막 12줄 제한, 인용된 승인 문구 무시, TUI 안내 문구 무시', async () => {
+  const { detectScreenState } = await load();
+
+  // 1) Claude 권한 대화상자 → approval
+  const claudeApproval = detectScreenState([
+    'Bash(npm test)',
+    'Do you want to proceed?',
+    '❯ 1. Yes',
+    '  2. Yes, and don\'t ask again',
+    '  3. No',
+    'esc to cancel'
+  ], { agent: 'claude' });
+  assert.equal(claudeApproval.state, 'waiting');
+  assert.equal(claudeApproval.waitKind, 'approval');
+  assert.match(claudeApproval.summary, /Do you want to proceed/);
+
+  // 2) Claude 선택형 질문 UI → question
+  const claudeQuestion = detectScreenState([
+    'Which database driver should we use?',
+    '❯ 1. better-sqlite3',
+    '  2. sql.js',
+    'Enter to select · ↑↓ to navigate · esc to cancel'
+  ], { agent: 'claude' });
+  assert.equal(claudeQuestion.state, 'waiting');
+  assert.equal(claudeQuestion.waitKind, 'question');
+  assert.match(claudeQuestion.summary, /Which database driver/);
+
+  // 3) Codex와 agy는 실측 전까지 'waiting'(확인 필요)으로만 표시(T-D5)
+  const codexWait = detectScreenState(['Do you want to proceed? (y/n)'], { agent: 'codex' });
+  assert.equal(codexWait.state, 'waiting');
+  assert.equal(codexWait.waitKind, 'waiting');
+  const agyWait = detectScreenState(['Do you want to proceed? (y/n)'], { agent: 'agy' });
+  assert.equal(agyWait.state, 'waiting');
+  assert.equal(agyWait.waitKind, 'waiting');
+
+  // 4) 인용된 승인 문구·코드·diff는 승인 상태로 판정하지 않는다
+  const quoted = detectScreenState([
+    '> Do you want to proceed?',
+    'const prompt = "Do you want to proceed?";',
+    '+ Allow once',
+    '// Approve this change?',
+    'assert.match(text, /Do you want to proceed/);',
+    'Ready.'
+  ], { agent: 'claude' });
+  assert.equal(quoted.state, null);
+  assert.equal(quoted.waitKind, null);
+
+  // 5) 마지막 12줄 영역 제한: 12줄 밖의 오래된 승인 문구는 무시한다
+  const oldApproval = [
+    'Do you want to proceed?',
+    ...Array.from({ length: 12 }, (_, i) => `completed step ${i + 1}`)
+  ];
+  assert.equal(detectScreenState(oldApproval, { agent: 'claude' }).state, null);
+
+  // 6) TUI 하단 안내 문구만 있으면 유휴
+  const onlyHints = detectScreenState([
+    'esc to cancel',
+    '? for shortcuts',
+    'auto mode on (shift+tab to cycle)',
+    'ctrl+o to expand'
+  ], { agent: 'claude' });
+  assert.equal(onlyHints.state, null);
+});
+
+test('B9 createIdleHysteresis: 100ms 간격 3회 확인(상한 700ms), 종료 시 즉시 해제, waitingSince 기록', async () => {
+  const { createIdleHysteresis } = await load();
+  const h = createIdleHysteresis({ intervalMs: 100, confirmCount: 3, maxWaitMs: 700 });
+
+  // 작업 중 진입 → 즉시 반영
+  let r = h.update({ state: 'working', waitKind: null, summary: 'Thinking...' }, { now: 1000 });
+  assert.equal(r.committed.state, 'working');
+  assert.equal(r.changed, true);
+
+  // 유휴 1회·2회: 아직 working 유지
+  r = h.update({ state: null, waitKind: null, summary: '' }, { now: 1100 });
+  assert.equal(r.committed.state, 'working');
+  assert.equal(r.needsRecheckInMs, 100);
+  r = h.update({ state: null, waitKind: null, summary: '' }, { now: 1200 });
+  assert.equal(r.committed.state, 'working');
+  assert.equal(r.needsRecheckInMs, 100);
+
+  // 중간에 다시 working이면 보류 취소
+  r = h.update({ state: 'working', waitKind: null, summary: 'Thinking...' }, { now: 1250 });
+  assert.equal(r.committed.state, 'working');
+  assert.equal(r.needsRecheckInMs, 0);
+
+  // 유휴 3회 연속(100ms 간격) → 유휴 확정
+  h.update({ state: null, waitKind: null, summary: '' }, { now: 1300 });
+  h.update({ state: null, waitKind: null, summary: '' }, { now: 1400 });
+  r = h.update({ state: null, waitKind: null, summary: '' }, { now: 1500 });
+  assert.equal(r.committed.state, null);
+  assert.equal(r.changed, true);
+
+  // 대기 진입 시 waitingSince 기록·유지, 상한 700ms 도달 시 2회째라도 유휴 확정
+  r = h.update({ state: 'waiting', waitKind: 'approval', summary: 'Do you want to proceed?' }, { now: 2000 });
+  assert.equal(r.committed.waitingSince, 2000);
+  r = h.update({ state: 'waiting', waitKind: 'approval', summary: 'Do you want to proceed?' }, { now: 2500 });
+  assert.equal(r.committed.waitingSince, 2000, '대기 유지 중 waitingSince 보존');
+  h.update({ state: null, waitKind: null, summary: '' }, { now: 3000 });
+  r = h.update({ state: null, waitKind: null, summary: '' }, { now: 3700 });
+  assert.equal(r.committed.state, null, '700ms 상한 도달 시 유휴 확정');
+
+  // 프로세스 종료 시 히스테리시스 없이 즉시 해제
+  h.update({ state: 'working', waitKind: null, summary: 'Running...' }, { now: 4000 });
+  r = h.update({ state: null, waitKind: null, summary: '' }, { now: 4010, exited: true });
+  assert.equal(r.committed.state, null);
+  assert.equal(r.changed, true);
+});

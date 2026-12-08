@@ -1,5 +1,6 @@
-// U2-2: 왼쪽 패널 2줄 프로젝트 머리(이름·브랜치·+add/-del / worktree·변경·동기화) 및 30초 제한 스케줄러.
-import { createProjectSummaryScheduler, formatProjectSyncText } from '../core/sidebar-model.mjs';
+// U2-2·B4: 왼쪽 패널 2줄 프로젝트 머리(이름·브랜치·상태 집계·+add/-del / worktree·변경·동기화) 및 30초 제한 스케줄러.
+import { createProjectSummaryScheduler, formatProjectSyncText, summarizeSpaceStates } from '../core/sidebar-model.mjs';
+import { stateIconSvg } from '../core/glyphs.mjs';
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const expandedFolders = new Map(); // normalizedKey -> original folder path
@@ -50,11 +51,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (group.folder) requestIfExpanded(group.folder, !folded);
     const summary = group.folder ? scheduler.get(group.folder) : null;
 
+    const agg = summarizeSpaceStates(group.items);
+
     const head = document.createElement('div');
     head.className = 'space-group-head space-group-head-2l';
     head.dataset.spaceHead = metaKey;
     head.dataset.folded = String(folded);
     head.dataset.state = topState;
+    if (agg.hasAttention) head.dataset.attention = 'true';
     if (custom?.pinned) head.dataset.pinned = 'true';
 
     const btn = document.createElement('button');
@@ -62,11 +66,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     btn.className = 'space-group-btn';
     btn.setAttribute('aria-expanded', String(!folded));
     const branchName = headInfo?.branch || summary?.branch || '';
+    const aggSummary = agg.hasActive
+      ? agg.entries.map(e => `${e.label} ${e.count}`).join(', ')
+      : (agg.total > 0 ? `유휴 ${agg.total}` : '');
+    btn.setAttribute('aria-label', [group.project, branchName, aggSummary].filter(Boolean).join(', '));
     btn.title = (group.folder || group.project) + (branchName ? '\n브랜치: ' + branchName : '') +
+      (aggSummary ? '\n' + aggSummary : '') +
       '\n클릭해 하위 터미널 접기/펼치기 · 우클릭해 Space 메뉴';
     btn.onclick = onToggle;
 
-    // 1줄: ▾ 이름 [브랜치 칩] …… +add −del
+    // 1줄: ▾ 이름 [브랜치 칩] …… [상태 집계] [+add −del]
     const row1 = document.createElement('span');
     row1.className = 'space-head-line1';
     const chev = document.createElement('span');
@@ -87,9 +96,35 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       row1.append(br);
     }
 
-    const diffEl = document.createElement('span');
-    diffEl.className = 'space-head-diff';
+    const statesEl = document.createElement('span');
+    statesEl.className = 'space-head-states';
+    if (agg.hasActive) {
+      for (const entry of agg.entries) {
+        const badge = document.createElement('span');
+        badge.className = 'space-agg-item';
+        badge.dataset.aggState = entry.id;
+        badge.title = `${entry.label} ${entry.count}`;
+        badge.append(stateIconSvg(entry.icon, { size: 11 }));
+        const sym = document.createElement('span');
+        sym.className = 'space-agg-sr';
+        sym.textContent = entry.symbol;
+        const cnt = document.createElement('span');
+        cnt.className = 'space-agg-count';
+        cnt.textContent = String(entry.count);
+        badge.append(sym, cnt);
+        statesEl.append(badge);
+      }
+    } else if (agg.total > 0) {
+      const idleEl = document.createElement('span');
+      idleEl.className = 'space-agg-idle';
+      idleEl.textContent = `유휴 ${agg.total}`;
+      statesEl.append(idleEl);
+    }
+    row1.append(statesEl);
+
     if (summary && (summary.add > 0 || summary.del > 0)) {
+      const diffEl = document.createElement('span');
+      diffEl.className = 'space-head-diff';
       if (summary.add > 0) {
         const addSpan = document.createElement('span');
         addSpan.className = 'space-diff-add';
@@ -102,8 +137,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         delSpan.textContent = '−' + summary.del;
         diffEl.append(delSpan);
       }
+      row1.append(diffEl);
     }
-    row1.append(diffEl);
 
     // 2줄(11.5px 흐림): [worktree-shell] N · 변경 N · ↑a ↓b | 동기화됨 | 원격 없음 (읽기 전은 —)
     const row2 = document.createElement('span');
@@ -119,7 +154,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       wtText.textContent = `${summary.worktrees} · 변경 ${summary.dirty} · ${formatProjectSyncText(summary)}`;
       row2.append(wtIcon, wtText);
     } else {
-      row2.textContent = group.items.length ? `세션 ${group.items.length}` : '—';
+      row2.textContent = '—';
     }
 
     btn.append(row1, row2);

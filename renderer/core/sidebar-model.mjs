@@ -185,6 +185,209 @@ export function createActivityFeed({ limit = 20, dedupeMs = 5000 } = {}) {
   return { push, list, clear, size: () => entries.length };
 }
 
+// B3: 분할 트리 사각형 목록에서 12x12 위치 글리프와 위치 설명을 계산한다.
+export function describeSplitPosition(panelRects, targetIndex) {
+  if (!Array.isArray(panelRects) || targetIndex < 0 || targetIndex >= panelRects.length) return '';
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const r of panelRects) {
+    if (!r) continue;
+    const x1 = Number(r.left) || 0;
+    const y1 = Number(r.top) || 0;
+    const x2 = x1 + Math.max(0, Number(r.width) || 0);
+    const y2 = y1 + Math.max(0, Number(r.height) || 0);
+    if (x1 < minX) minX = x1;
+    if (y1 < minY) minY = y1;
+    if (x2 > maxX) maxX = x2;
+    if (y2 > maxY) maxY = y2;
+  }
+  const totalW = maxX - minX;
+  const totalH = maxY - minY;
+  if (totalW <= 0 || totalH <= 0) return '';
+  const target = panelRects[targetIndex];
+  const cx = (Number(target.left) || 0) + (Math.max(0, Number(target.width) || 0) / 2);
+  const cy = (Number(target.top) || 0) + (Math.max(0, Number(target.height) || 0) / 2);
+  const hasHoriz = panelRects.some(r => (Math.max(0, Number(r?.width) || 0)) < totalW * 0.85);
+  const hasVert = panelRects.some(r => (Math.max(0, Number(r?.height) || 0)) < totalH * 0.85);
+
+  const rx = (cx - minX) / totalW;
+  const ry = (cy - minY) / totalH;
+  const hPos = !hasHoriz ? '' : rx < 0.42 ? '왼쪽' : rx > 0.58 ? '오른쪽' : '가운데';
+  const vPos = !hasVert ? '' : ry < 0.42 ? '위' : ry > 0.58 ? '아래' : '가운데';
+  if (hPos && vPos) {
+    if (hPos === '가운데' && vPos === '가운데') return '가운데';
+    if (hPos === '가운데') return vPos;
+    if (vPos === '가운데') return hPos;
+    return hPos + ' ' + vPos;
+  }
+  return hPos || vPos || '가운데';
+}
+
+export function computeLocationGlyph(panelRects, targetIndex, { visible = true, size = 12 } = {}) {
+  if (!Array.isArray(panelRects) || panelRects.length <= 1) return null;
+  if (targetIndex < 0 || targetIndex >= panelRects.length) return null;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const r of panelRects) {
+    if (!r) continue;
+    const x1 = Number(r.left) || 0;
+    const y1 = Number(r.top) || 0;
+    const x2 = x1 + Math.max(0, Number(r.width) || 0);
+    const y2 = y1 + Math.max(0, Number(r.height) || 0);
+    if (x1 < minX) minX = x1;
+    if (y1 < minY) minY = y1;
+    if (x2 > maxX) maxX = x2;
+    if (y2 > maxY) maxY = y2;
+  }
+  const totalW = maxX - minX;
+  const totalH = maxY - minY;
+  if (totalW <= 0 || totalH <= 0) return null;
+
+  const pad = 0.75;
+  const inner = size - pad * 2;
+  const gap = 0.65;
+  const cells = panelRects.map((r, index) => {
+    const rx = ((Number(r.left) || 0) - minX) / totalW;
+    const ry = ((Number(r.top) || 0) - minY) / totalH;
+    const rw = Math.max(0, Number(r.width) || 0) / totalW;
+    const rh = Math.max(0, Number(r.height) || 0) / totalH;
+    const x = Number((pad + rx * inner + gap / 2).toFixed(2));
+    const y = Number((pad + ry * inner + gap / 2).toFixed(2));
+    const width = Number(Math.max(1.8, rw * inner - gap).toFixed(2));
+    const height = Number(Math.max(1.8, rh * inner - gap).toFixed(2));
+    const target = index === targetIndex;
+    return { x, y, width, height, target, visible: target && Boolean(visible) };
+  });
+
+  const position = describeSplitPosition(panelRects, targetIndex);
+  const label = `패널 ${targetIndex + 1}` + (position ? ` · ${position}` : '');
+  const tooltip = `${label} · ${visible ? '보이는 중' : '가려짐'}`;
+  return { size, cells, position, label, tooltip };
+}
+
+// B4: 공간 헤더 상태 집계(0이 아닌 상태만 아이콘+개수, 모두 유휴면 유휴 N).
+const spaceAggDefs = Object.freeze([
+  Object.freeze({ id: 'waiting', icon: 'waiting', symbol: '?', label: '입력 대기' }),
+  Object.freeze({ id: 'failed', icon: 'failed', symbol: '✕', label: '실패' }),
+  Object.freeze({ id: 'done', icon: 'done', symbol: '✓', label: '완료' }),
+  Object.freeze({ id: 'working', icon: 'working', symbol: '⟳', label: '작업 중' })
+]);
+
+export function summarizeSpaceStates(items) {
+  const list = Array.isArray(items) ? items : [];
+  const counts = stateChipCounts(list);
+  const entries = [];
+  for (const def of spaceAggDefs) {
+    const count = counts[def.id] ?? 0;
+    if (count > 0) entries.push({ ...def, count });
+  }
+  const hasActive = entries.length > 0;
+  const hasAttention = (counts.waiting > 0) || (counts.failed > 0) || (counts.done > 0);
+  return { total: list.length, hasActive, hasAttention, entries };
+}
+
+// B6: 행 이름 우선순위(에이전트: 작업명 → 사용자 지정/터미널 제목 → 에이전트 이름, "셸 ·" 접두어 제거).
+export function resolveRowName(item, agentLabelFn = a => String(a || '셸')) {
+  if (!item) return '셸';
+  const taskName = String(item.task?.name ?? '').trim();
+  if (taskName) return taskName;
+  const customName = String(item.customName ?? item.tab?.customName ?? '').trim();
+  if (customName) return customName;
+  const termTitle = String(item.terminalTitle ?? '').trim();
+  if (termTitle) return termTitle;
+  const rawName = String(item.name ?? '').trim();
+  const project = String(item.project ?? '').trim();
+  const isAgent = item.agent && item.agent !== 'shell';
+  if (isAgent) {
+    if (rawName && rawName !== project && rawName !== 'PowerShell' && rawName !== '셸') return rawName;
+    return agentLabelFn(item.agent);
+  }
+  if (rawName && rawName !== project && rawName !== 'PowerShell' && rawName !== '셸') return rawName;
+  return agentLabelFn('shell');
+}
+
+export function markDuplicateRowNames(items, agentLabelFn = a => String(a || '셸')) {
+  const list = Array.isArray(items) ? items : [];
+  const names = list.map(item => resolveRowName(item, agentLabelFn));
+  const counts = new Map();
+  for (const name of names) {
+    const key = name.toLowerCase();
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return list.map((item, idx) => ({
+    ...item,
+    resolvedName: names[idx],
+    duplicateName: (counts.get(names[idx].toLowerCase()) ?? 0) > 1
+  }));
+}
+
+// B2: 대기·작업 경과 시간 및 2줄 이유 문구.
+export function formatWaitMinutes(since, now = Date.now()) {
+  if (!Number.isFinite(since)) return '';
+  const mins = Math.max(0, Math.floor((now - since) / 60000));
+  if (mins < 1) return '방금';
+  if (mins < 60) return `${mins}분째`;
+  const hrs = Math.floor(mins / 60);
+  return `${hrs}시간째`;
+}
+
+export function formatRowAge(since, now = Date.now(), { waiting = false } = {}) {
+  if (!Number.isFinite(since)) return '';
+  const mins = Math.max(0, Math.floor((now - since) / 60000));
+  if (mins < 1) return '방금';
+  if (mins < 60) return waiting ? `${mins}분` : `${mins}m`;
+  if (mins < 60 * 24) return Math.floor(mins / 60) + 'h';
+  if (mins < 60 * 24 * 14) return Math.floor(mins / 1440) + 'd';
+  return Math.floor(mins / 10080) + 'w';
+}
+
+export function formatElapsedBrief(ms) {
+  if (!Number.isFinite(ms) || ms < 1000) return '';
+  const sec = Math.floor(ms / 1000);
+  if (sec < 60) return `${sec}s`;
+  const mins = Math.floor(sec / 60);
+  if (mins < 60) return `${mins}분`;
+  return `${Math.floor(mins / 60)}h`;
+}
+
+export function formatReasonText(item, { displayState = item?.state, now = Date.now() } = {}) {
+  if (!item) return '';
+  const cleanSummary = String(item.detectedSummary ?? '').replace(/\s+/g, ' ').trim().slice(0, 64);
+  if (item.state === 'waiting') {
+    const fallback = displayState === 'approval' ? '승인 대기'
+      : displayState === 'question' ? '질문 대기' : '확인 필요';
+    const base = cleanSummary || fallback;
+    const waitSince = Number.isFinite(item.waitingSince) ? item.waitingSince : item.since;
+    const mins = Number.isFinite(waitSince) ? Math.max(0, Math.floor((now - waitSince) / 60000)) : -1;
+    if (mins >= 1) return `${base} · ${formatWaitMinutes(waitSince, now)}`;
+    if (cleanSummary && Number.isFinite(waitSince)) return `${base} · 방금`;
+    return base;
+  }
+  if (item.state === 'working') {
+    const base = cleanSummary || item.text || '작업 중';
+    const elapsed = Number.isFinite(item.since) ? formatElapsedBrief(now - item.since) : '';
+    return elapsed ? `${base} · ${elapsed}` : base;
+  }
+  if (item.state === 'failed') {
+    if (item.exited && item.exitCode) return '종료 코드 ' + item.exitCode;
+    if (cleanSummary) return cleanSummary;
+    return item.text || '실패';
+  }
+  return item.text || '';
+}
+
+// B10: 행 접근성 라벨("상태, 이유, 에이전트, 위치" 순서).
+export function formatRowAriaLabel({ stateLabel = '', reasonText = '', agentLabel = '', locationLabel = '' } = {}) {
+  const cleanState = String(stateLabel ?? '').trim();
+  const cleanReason = String(reasonText ?? '').trim();
+  const cleanAgent = String(agentLabel ?? '').trim();
+  const cleanLocation = String(locationLabel ?? '').trim();
+  const parts = [];
+  if (cleanState) parts.push(cleanState);
+  if (cleanReason && cleanReason !== cleanState) parts.push(cleanReason);
+  if (cleanAgent) parts.push(cleanAgent);
+  if (cleanLocation) parts.push(cleanLocation);
+  return parts.join(', ');
+}
+
 if (typeof window !== 'undefined') {
   window.hermitSidebarModel = {
     stateChipDefs,
@@ -197,6 +400,16 @@ if (typeof window !== 'undefined') {
     activityBuckets,
     sparkHeights,
     activityOpenKey,
-    createActivityFeed
+    createActivityFeed,
+    describeSplitPosition,
+    computeLocationGlyph,
+    summarizeSpaceStates,
+    resolveRowName,
+    markDuplicateRowNames,
+    formatWaitMinutes,
+    formatRowAge,
+    formatElapsedBrief,
+    formatReasonText,
+    formatRowAriaLabel
   };
 }

@@ -365,7 +365,10 @@ function terminalItems() {
       state: 'idle', text: '열지 않음', since: task.activeAt ?? task.createdAt ?? null, timeKind: 'activity', signalAt: 0
     });
   }
-  return model.distinguish(items);
+  const distinguished = model.distinguish(items);
+  return window.hermitSidebarModel?.markDuplicateRowNames
+    ? window.hermitSidebarModel.markDuplicateRowNames(distinguished, model.agentLabel)
+    : distinguished;
 }
 
 // 터미널 하나를 모델 값으로(왼쪽 목록·탭 기호·세션 현황이 같은 상태를 읽는다).
@@ -379,10 +382,20 @@ function paneItem(pane) {
   const cwd = pane.promptDirectory || pane.cwd || task?.cwd || '';
   const head = gitHeadFor(cwd);
   const projectFolder = task ? taskProjectFolder(task) : folderProject(cwd, head);
+  const tui = (task ? state.tuiState : pane.hookState) ?? pane.detectedState;
+  const waitKind = tui === 'waiting'
+    ? (pane.detectedWaitKind ?? (paneAgent(pane) === 'claude' ? run?.waitKind : null) ?? 'waiting')
+    : null;
+  const waitingSince = tui === 'waiting'
+    ? (pane.detectedWaitingSince ?? run?.waitingSince ?? run?.lastEventAt ?? null)
+    : null;
   const raw = {
     id: pane.id, pane, tab, task, cwd,
     agent: paneAgent(pane),
-    tui: (task ? state.tuiState : pane.hookState) ?? pane.detectedState,
+    tui,
+    waitKind,
+    waitingSince,
+    detectedSummary: pane.detectedSummary || run?.detail || '',
     runStatus: run?.status,
     unseen: task ? !!state.unreadDone : !!run?.unseen,
     exited: !!pane.exited, exitCode: pane.exitCode,
@@ -394,7 +407,9 @@ function paneItem(pane) {
     project: projectNameOf(projectFolder), projectFolder,
     branch: task?.worktree?.branch ?? head?.branch ?? '',
     location: terminalLocation(tab),
-    name: task?.name ?? tab.name ?? ''
+    name: task?.name ?? tab.name ?? '',
+    customName: tab.customName ?? '',
+    terminalTitle: tab.terminalTitle ?? ''
   };
   const view = model.classify(raw);
   const session = window.hermitSessions?.get?.(pane.id) ?? null;
@@ -423,18 +438,35 @@ let lastTerminalOrder = null;
 let projectSectionOpen = localStorage.getItem('hermit-project-section') !== 'closed';
 
 let singleProjectView = false;
+let currentSplitSnapshot = { panels: [], rects: [] };
+
+function captureSplitSnapshot() {
+  const panels = leaves();
+  const rects = panels.length > 1
+    ? panels.map(p => {
+      const r = p.getBoundingClientRect();
+      return { left: r.left, top: r.top, width: r.width, height: r.height };
+    })
+    : [];
+  currentSplitSnapshot = { panels, rects };
+}
 
 function terminalRow(item) {
   const model = window.hermitTerminalModel;
   const glyphs = window.hermitGlyphs;
   if (window.hermitSidebarRow?.renderTerminalRow) {
+    const panelIndex = item.tab?.workArea ? currentSplitSnapshot.panels.indexOf(item.tab.workArea.panel) : -1;
+    const tabVisible = Boolean(item.tab?.workArea && item.tab.workArea.current === item.tab);
     return window.hermitSidebarRow.renderTerminalRow(item, {
       model,
       glyphs,
       terminalGlyphs,
       singleProjectView,
       isCurrent: Boolean(item.pane && currentPane() === item.pane),
-      leavesCount: leaves().length,
+      leavesCount: currentSplitSnapshot.panels.length,
+      panelRects: currentSplitSnapshot.rects,
+      panelIndex,
+      tabVisible,
       gitHeadFor,
       onSelect: () => goToTerminal(item),
       onClose: () => {
@@ -779,6 +811,7 @@ function tasksSidebar() {
   const distinctProjects = new Set(ordered.map(item => projectKey(item.projectFolder || item.project || ''))).size;
   const filtering = Boolean(projectFilter || terminalStateFilter !== 'all' || query);
   singleProjectView = Boolean(projectFilter || viewMode === 'spaces' || distinctProjects <= 1);
+  captureSplitSnapshot();
   const nodes = (viewMode === 'spaces' && spaceApi)
     ? buildSpaceTreeNodes(ordered, { filtering })
     : groupPipelineRows(ordered);

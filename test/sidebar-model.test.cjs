@@ -141,3 +141,131 @@ test('createActivityFeed: 메모리 링 20개 상한과 같은 패인·같은 �
   assert.equal(feed.list(5).length, 5);
   assert.equal(feed.list(5)[0].text, 'done-24');
 });
+
+test('B3 computeLocationGlyph: 단일 패널은 null, 2x2 분할에서 각 패인 위치·가시성·툴팁을 정확히 계산한다', async () => {
+  const { computeLocationGlyph, describeSplitPosition } = await load();
+  assert.equal(computeLocationGlyph([{ left: 0, top: 0, width: 800, height: 600 }], 0), null, '분할이 하나뿐이면 숨김');
+
+  const grid2x2 = [
+    { left: 0, top: 0, width: 400, height: 300 },
+    { left: 400, top: 0, width: 400, height: 300 },
+    { left: 0, top: 300, width: 400, height: 300 },
+    { left: 400, top: 300, width: 400, height: 300 }
+  ];
+  assert.equal(describeSplitPosition(grid2x2, 0), '왼쪽 위');
+  assert.equal(describeSplitPosition(grid2x2, 1), '오른쪽 위');
+  assert.equal(describeSplitPosition(grid2x2, 2), '왼쪽 아래');
+  assert.equal(describeSplitPosition(grid2x2, 3), '오른쪽 아래');
+
+  const g1 = computeLocationGlyph(grid2x2, 1, { visible: true, size: 12 });
+  assert.equal(g1.cells.length, 4);
+  assert.equal(g1.cells[1].target, true);
+  assert.equal(g1.cells[1].visible, true);
+  assert.equal(g1.cells[0].target, false);
+  assert.ok(g1.cells[1].x > g1.cells[0].x, '오른쪽 위 셀이 왼쪽 위 셀보다 오른쪽에 있다');
+  assert.ok(g1.cells[2].y > g1.cells[0].y, '왼쪽 아래 셀이 왼쪽 위 셀보다 아래에 있다');
+  assert.equal(g1.tooltip, '패널 2 · 오른쪽 위 · 보이는 중');
+
+  const gHidden = computeLocationGlyph(grid2x2, 3, { visible: false, size: 12 });
+  assert.equal(gHidden.cells[3].target, true);
+  assert.equal(gHidden.cells[3].visible, false);
+  assert.equal(gHidden.tooltip, '패널 4 · 오른쪽 아래 · 가려짐');
+});
+
+test('B4 summarizeSpaceStates: 0이 아닌 상태만 집계하고 모두 유휴면 hasActive=false, 주목 상태면 hasAttention=true', async () => {
+  const { summarizeSpaceStates } = await load();
+  const active = summarizeSpaceStates([
+    { state: 'waiting' },
+    { state: 'working' },
+    { state: 'working' },
+    { state: 'idle' }
+  ]);
+  assert.equal(active.hasActive, true);
+  assert.equal(active.hasAttention, true);
+  assert.deepEqual(active.entries.map(e => [e.id, e.symbol, e.count]), [
+    ['waiting', '?', 1],
+    ['working', '⟳', 2]
+  ]);
+
+  const workingOnly = summarizeSpaceStates([{ state: 'working' }, { state: 'idle' }]);
+  assert.equal(workingOnly.hasActive, true);
+  assert.equal(workingOnly.hasAttention, false);
+
+  const allIdle = summarizeSpaceStates([{ state: 'idle' }, { state: 'idle' }, { state: 'idle' }]);
+  assert.equal(allIdle.hasActive, false);
+  assert.equal(allIdle.hasAttention, false);
+  assert.equal(allIdle.total, 3);
+});
+
+test('B6 resolveRowName & markDuplicateRowNames: 작업명 → 터미널 제목 → 에이전트 이름 우선순위, 셸 접두어 제거 및 중복 표시', async () => {
+  const { resolveRowName, markDuplicateRowNames } = await load();
+  const label = a => ({ shell: '셸', claude: 'claude', codex: 'codex' }[a] || a);
+  assert.equal(resolveRowName({ agent: 'claude', task: { name: 'fix-tax' }, terminalTitle: 'Claude', project: 'hermit' }, label), 'fix-tax');
+  assert.equal(resolveRowName({ agent: 'claude', terminalTitle: 'auth refactor', project: 'hermit' }, label), 'auth refactor');
+  assert.equal(resolveRowName({ agent: 'claude', name: 'hermit', project: 'hermit' }, label), 'claude');
+  assert.equal(resolveRowName({ agent: 'shell', name: 'hermit', project: 'hermit' }, label), '셸');
+  assert.equal(resolveRowName({ agent: 'shell', customName: 'api-server', project: 'hermit' }, label), 'api-server');
+
+  const marked = markDuplicateRowNames([
+    { id: '1', agent: 'shell', name: 'hermit', project: 'hermit' },
+    { id: '2', agent: 'shell', name: 'hermit', project: 'hermit' },
+    { id: '3', agent: 'claude', task: { name: 'fix-tax' }, project: 'hermit' }
+  ], label);
+  assert.equal(marked[0].duplicateName, true);
+  assert.equal(marked[1].duplicateName, true);
+  assert.equal(marked[2].duplicateName, false);
+});
+
+test('B2 formatReasonText & formatRowAge: 대기 질문+경과 분, 작업 요약+경과 시간, 실패 종료 코드', async () => {
+  const { formatReasonText, formatRowAge } = await load();
+  const now = 1000000;
+  const wait4m = formatReasonText({
+    state: 'waiting',
+    waitKind: 'approval',
+    detectedSummary: 'Do you want to proceed?',
+    waitingSince: now - 4 * 60000
+  }, { displayState: 'approval', now });
+  assert.equal(wait4m, 'Do you want to proceed? · 4분째');
+  assert.equal(formatRowAge(now - 4 * 60000, now, { waiting: true }), '4분');
+
+  const working = formatReasonText({
+    state: 'working',
+    detectedSummary: '테스트 실행 중',
+    since: now - 25000
+  }, { displayState: 'working', now });
+  assert.equal(working, '테스트 실행 중 · 25s');
+
+  const failed = formatReasonText({ state: 'failed', exited: true, exitCode: 2 }, { displayState: 'failed', now });
+  assert.equal(failed, '종료 코드 2');
+});
+
+test('B10 formatRowAriaLabel: "상태, 이유, 에이전트, 위치" 순서를 지키고 중복 상태 문구는 생략한다', async () => {
+  const { formatRowAriaLabel } = await load();
+  assert.equal(
+    formatRowAriaLabel({
+      stateLabel: '승인 대기',
+      reasonText: 'Do you want to proceed? · 4분째',
+      agentLabel: 'claude',
+      locationLabel: '패널 2 · 오른쪽 위'
+    }),
+    '승인 대기, Do you want to proceed? · 4분째, claude, 패널 2 · 오른쪽 위'
+  );
+  assert.equal(
+    formatRowAriaLabel({
+      stateLabel: '유휴',
+      reasonText: '유휴',
+      agentLabel: '셸',
+      locationLabel: '패널 1 · 왼쪽 위'
+    }),
+    '유휴, 셸, 패널 1 · 왼쪽 위'
+  );
+  assert.equal(
+    formatRowAriaLabel({
+      stateLabel: '작업 중',
+      reasonText: '단위 테스트 실행 중 · 12s',
+      agentLabel: 'codex',
+      locationLabel: ''
+    }),
+    '작업 중, 단위 테스트 실행 중 · 12s, codex'
+  );
+});

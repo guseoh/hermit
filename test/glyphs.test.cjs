@@ -6,9 +6,12 @@ const { pathToFileURL } = require('node:url');
 
 const load = () => import(pathToFileURL(path.join(__dirname, '..', 'renderer', 'core', 'glyphs.mjs')).href);
 
-test('stateIconNodes: 9개 상태 모두 비어 있지 않고 허용 태그(circle·path·rect)와 유효 속성만 사용한다', async () => {
+test('stateIconNodes: 12개 상태(기본 9 + 질문·승인·확인 필요) 모두 비어 있지 않고 허용 태그와 유효 속성만 사용한다', async () => {
   const { stateNames, stateIconNodes } = await load();
-  assert.equal(stateNames.length, 9);
+  assert.equal(stateNames.length, 12);
+  for (const req of ['question', 'approval', 'confirm']) {
+    assert.ok(stateNames.includes(req), `${req} 상태가 포함되어야 한다`);
+  }
   const allowedTags = new Set(['circle', 'path', 'rect']);
 
   for (const state of stateNames) {
@@ -26,6 +29,9 @@ test('stateIconNodes: 9개 상태 모두 비어 있지 않고 허용 태그(circ
       }
     }
   }
+  // B1·B10: 질문·승인·확인 필요·실패·완료·작업 중 아이콘 모양이 서로 다르다.
+  const shapes = new Set(['working', 'question', 'approval', 'confirm', 'failed', 'done'].map(s => JSON.stringify(stateIconNodes(s))));
+  assert.equal(shapes.size, 6, '주목·작업 상태 아이콘 모양이 서로 구별되어야 한다');
 });
 
 test('stateIconNodes: progress dash 길이가 0·0.5·1에서 0·18.85·37.7이고 범위 밖은 0-1로 자른다', async () => {
@@ -51,12 +57,19 @@ test('stateIconNodes: 모르는 상태는 idle과 같고, solid와 line 변형�
   }
 });
 
-test('glyphState: 프로세스가 끝난 idle 항목만 exited로 판정한다', async () => {
-  const { glyphState } = await load();
+test('glyphState: 종료 idle은 exited, waiting은 waitKind(approval/question/confirm)로 세분화한다', async () => {
+  const { glyphState, stateDisplayLabel } = await load();
   assert.equal(glyphState({ state: 'idle', exited: true }), 'exited');
   assert.equal(glyphState({ state: 'idle', exited: false }), 'idle');
   assert.equal(glyphState({ state: 'failed', exited: true }), 'failed');
   assert.equal(glyphState({ state: 'working', exited: false }), 'working');
+  assert.equal(glyphState({ state: 'waiting', waitKind: 'approval' }), 'approval');
+  assert.equal(glyphState({ state: 'waiting', waitKind: 'question' }), 'question');
+  assert.equal(glyphState({ state: 'waiting', waitKind: 'waiting' }), 'confirm');
+  assert.equal(glyphState({ state: 'waiting' }), 'confirm');
+  assert.equal(stateDisplayLabel('approval'), '승인 대기');
+  assert.equal(stateDisplayLabel('question'), '질문 대기');
+  assert.equal(stateDisplayLabel('confirm'), '확인 필요');
 });
 
 test('U4-E toolIconKey: 도구 10종과 작업 단계 5종이 icons.js에 모두 존재하는 아이콘으로 매핑된다', async () => {

@@ -126,11 +126,12 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => 
       await sleep(500);
       const fit = await evaluate(`(() => {
         const over = el => el ? Math.max(0, el.scrollWidth - el.clientWidth) : 0;
-        const panel = byId("workspaces-panel"), chips = [...document.querySelectorAll("#terminal-state-filter .state-chip")];
+        const panel = byId("workspaces-panel"), filterHost = byId("terminal-state-filter");
+        const chips = !filterHost || filterHost.hidden ? [] : [...filterHost.querySelectorAll(".state-chip")].filter(c => !c.hidden);
         const panelRect = panel.getBoundingClientRect();
         return { page: Math.max(0, document.documentElement.scrollWidth - innerWidth), statusbar: over(byId("agent-usage")),
           chipsInside: panel.hidden || panelRect.width < 40 || chips.every(chip => { const r = chip.getBoundingClientRect(); return r.width > 0 && r.right <= panelRect.right + 1; }),
-          rowsOver: over(byId("terminal-rows")), oneLine: (() => { const tops = [...document.querySelectorAll("#terminal-state-filter > *")].map(el => Math.round(el.getBoundingClientRect().top)); return new Set(tops).size <= 1; })(), leaves: leaves().filter(leaf => leaf.getBoundingClientRect().width > 0).length };
+          rowsOver: over(byId("terminal-rows")), oneLine: (() => { const tops = chips.map(el => Math.round(el.getBoundingClientRect().top)); return new Set(tops).size <= 1; })(), leaves: leaves().filter(leaf => leaf.getBoundingClientRect().width > 0).length };
       })()`);
       assert.equal(fit.page, 0, scale + ' 배율에서 페이지가 가로로 넘친다');
       assert.equal(fit.statusbar, 0, scale + ' 상태바 넘침');
