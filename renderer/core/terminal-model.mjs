@@ -170,6 +170,18 @@ export function normalizeListPrefs(raw) {
     wideOneLine: value.wideOneLine === true
   };
 }
+
+// §3.4 진행 표시 및 애니메이션 설정(T-D16): 진행 링 기본값은 C11 CPU 측정 결과(≤3%p)에 따라 확정.
+export const motionPrefsKey = 'hermit-motion-prefs-v1';
+export const motionDefaults = Object.freeze({ progressRing: true, strongProgress: false, disableAnimations: false });
+export function normalizeMotionPrefs(raw) {
+  const value = raw && typeof raw === 'object' ? raw : {};
+  return {
+    progressRing: typeof value.progressRing === 'boolean' ? value.progressRing : motionDefaults.progressRing,
+    strongProgress: value.strongProgress === true,
+    disableAnimations: value.disableAnimations === true
+  };
+}
 // 일반 셸 줄을 거른다. 실패·완료(안 봄)·실행 중인 셸은 알릴 것이 있으므로 '일반 셸 숨김'에서도 남긴다.
 export function filterTerminals(items, prefs = listDefaults) {
   return items.filter(item => {
@@ -292,6 +304,38 @@ if (typeof window !== 'undefined') {
     },
     onChange: listener => listeners.add(listener)
   };
+  let motion;
+  try { motion = normalizeMotionPrefs(JSON.parse(localStorage.getItem(motionPrefsKey) ?? '{}')); } catch { motion = normalizeMotionPrefs({}); }
+  const motionListeners = new Set();
+  const applyMotionAttrs = () => {
+    if (typeof document === 'undefined' || !document.documentElement) return;
+    const root = document.documentElement;
+    root.dataset.progressRing = String(motion.progressRing);
+    root.dataset.strongProgress = String(motion.strongProgress);
+    root.dataset.disableAnimations = String(motion.disableAnimations);
+  };
+  applyMotionAttrs();
+  if (typeof document !== 'undefined' && document.documentElement) {
+    const syncWindowActive = active => {
+      document.documentElement.dataset.windowActive = String(Boolean(active) && !document.hidden);
+    };
+    syncWindowActive(true);
+    window.addEventListener('focus', () => syncWindowActive(true));
+    window.addEventListener('blur', () => syncWindowActive(false));
+    document.addEventListener('visibilitychange', () => syncWindowActive(!document.hidden));
+  }
+  const motionPrefs = {
+    get: () => motion,
+    update(patch) {
+      motion = normalizeMotionPrefs({ ...motion, ...patch });
+      try { localStorage.setItem(motionPrefsKey, JSON.stringify(motion)); } catch {}
+      applyMotionAttrs();
+      for (const listener of motionListeners) listener(motion);
+      return motion;
+    },
+    onChange: listener => motionListeners.add(listener)
+  };
   window.hermitTerminalModel = { stateOrder, stateLabels, SORT_DWELL_MS, classify, sortTerminals, createSortStabilizer, keepOrder, distinguish, secondLine, projectSummary, projectLabels, folderKey, shortAge, agentLabel, filterTerminals, activityCounts, listPrefs,
+    motionPrefsKey, motionDefaults, normalizeMotionPrefs, motionPrefs,
     stateFilters, normalizeStateFilter, filterByState, stateFilterCounts, nextAttention };
 }

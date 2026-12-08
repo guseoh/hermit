@@ -862,6 +862,8 @@ function tasksSidebar() {
   syncSidebarRows(rowsHost, nodes);
   if (focusedRow && !rowsHost.contains(focusedRow)) rowsHost.querySelector('[data-terminal-row="' + CSS.escape(focusedRow.dataset.terminalRow) + '"] .terminal-row-main')?.focus({ preventScroll: true });
   byId('terminal-count').textContent = viewMode === 'spaces' ? ('Spaces · ' + all.length) : ('터미널 ' + all.length);
+  // §3.4: 대기 상태가 하나라도 있으면 진행 링 대비를 낮춰 대기 우선순위를 지킨다.
+  document.documentElement.dataset.hasWaiting = String(all.some(item => item.state === 'waiting'));
   renderProjects(all);
   renderCompactRail(all);
   pushStatusSnapshot(model.sortTerminals(model.filterTerminals(all, model.listPrefs.get())));

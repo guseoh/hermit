@@ -1118,13 +1118,21 @@ function buildWorkspacePane() {
   const wideOneLine = toggle(listNow().wideOneLine, value => listPrefs?.update({ wideOneLine: value }), '넓을 때 한 줄');
   const sparkToggle = toggle(window.hermitSidebarSparkline?.isEnabled?.() ?? true, value => window.hermitSidebarSparkline?.setEnabled?.(value), '활동 스파크라인');
   const stripToggle = toggle(window.hermitAgentStrip?.isEnabled?.() ?? true, value => window.hermitAgentStrip?.setEnabled?.(value), '에이전트 실행 줄 보이기');
+  const motionPrefs = window.hermitTerminalModel?.motionPrefs;
+  const motionNow = () => motionPrefs?.get?.() ?? { progressRing: true, strongProgress: false, disableAnimations: false };
+  const ringToggle = toggle(motionNow().progressRing, value => motionPrefs?.update?.({ progressRing: value }), '진행 링');
+  const strongProgressToggle = toggle(motionNow().strongProgress, value => motionPrefs?.update?.({ strongProgress: value }), '진행 표시 강하게');
+  const disableAnimToggle = toggle(motionNow().disableAnimations, value => motionPrefs?.update?.({ disableAnimations: value }), '애니메이션 끄기');
   pane.append(card('터미널 목록',
     row('일반 셸 보이기', '끄면 에이전트 터미널만 보입니다. 실패·실행 중인 셸은 그래도 보입니다.', showShells),
     row('유휴 셸 숨기기', '할 일이 없는 셸 줄을 숨깁니다.', hideIdle),
     fieldsRow,
     row('넓을 때 한 줄', '왼쪽 패널이 420px 이상이면 둘째 줄을 첫 줄 뒤에 붙입니다.', wideOneLine),
     row('활동 스파크라인', '각 터미널의 최근 10분 출력량을 작은 막대로 보입니다.', sparkToggle),
-    row('에이전트 실행 줄 보이기', '에이전트 터미널 아래에 현재 모델·추론·권한·컨텍스트·세션 사용량을 상시 표시합니다.', stripToggle)));
+    row('에이전트 실행 줄 보이기', '에이전트 터미널 아래에 현재 모델·추론·권한·컨텍스트·세션 사용량을 상시 표시합니다.', stripToggle),
+    row('진행 링', '작업 중인 세션의 에이전트 마크 둘레에 단색 회전 링을 표시합니다.', ringToggle),
+    row('진행 표시 강하게', '작업 중인 세션 행 전체에 단색 테두리를 추가로 표시합니다.', strongProgressToggle),
+    row('애니메이션 끄기', '진행 링과 작업 중 회전 아이콘의 움직임을 멈춥니다.', disableAnimToggle)));
   // 외부 PowerShell 연결(설계 §3.7, 6단계): hermit status는 늘 읽을 수 있고, 입력·닫기 같은 제어는 여기서 켤 때만.
   const profileLine = el('code', 'settings-hub-code', '확인하는 중…');
   const copyProfile = el('button', 'ghost', '복사');

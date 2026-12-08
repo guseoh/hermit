@@ -218,3 +218,19 @@ test('B8 createSortStabilizer: 상태가 바뀔 때 700ms 안에 행이 다시 �
   assert.deepEqual(f2.ordered.map(x => x.id), ['a', 'b', 'c']);
   assert.equal(f2.nextDueMs, null);
 });
+
+test('§3.4 normalizeMotionPrefs: 진행 링(T-D16 기본 켬), 진행 표시 강하게(기본 끔), 애니메이션 끄기(기본 끔)', async () => {
+  const { normalizeMotionPrefs, motionDefaults } = await load();
+  assert.deepEqual(motionDefaults, { progressRing: true, strongProgress: false, disableAnimations: false });
+  assert.deepEqual(normalizeMotionPrefs(null), { progressRing: true, strongProgress: false, disableAnimations: false });
+  assert.deepEqual(normalizeMotionPrefs({ progressRing: false, strongProgress: true, disableAnimations: true }), {
+    progressRing: false,
+    strongProgress: true,
+    disableAnimations: true
+  });
+  assert.deepEqual(normalizeMotionPrefs({ progressRing: 'yes', strongProgress: 1 }), {
+    progressRing: true,
+    strongProgress: false,
+    disableAnimations: false
+  });
+});
