@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { agyHooksBundle } = require('../../agent-hooks.cjs');
+const { readCliConfig } = require('../cli-config-reader.cjs');
 
 const BUNDLE_KEY = 'hermit-status';
 
@@ -81,6 +82,12 @@ module.exports = context => {
   handle('agy-hooks-status', () => agyHooksStatus());
   handle('agy-hooks-install', () => agyHooksInstall(userData ? { script: stableHookScript(userData) } : {}));
   handle('agy-hooks-remove', () => agyHooksRemove());
+  handle('agent-cli-config', (_event, provider) => {
+    if (typeof provider !== 'string' || !['claude', 'codex', 'agy'].includes(provider.trim().toLowerCase())) {
+      return { provider: '', model: null, effort: null, source: null, found: false };
+    }
+    return readCliConfig(provider);
+  });
 };
 
 module.exports.agyHooksStatus = agyHooksStatus;

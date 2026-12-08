@@ -224,6 +224,28 @@
   color: var(--agent-question);
   border-color: color-mix(in srgb, var(--agent-question) 40%, var(--border));
 }
+.composer-sel-chip.run-ctx[hidden] { display: none; }
+.composer-help-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+.composer-help-btn:hover {
+  background: var(--accent);
+  color: var(--foreground);
+}
 
 .composer-switch-status {
   font-family: var(--mono);
@@ -247,12 +269,16 @@
   }
 }
 
-/* ── 모델·추론 팝오버 (위로 열림, 폭 280px) ─────────────────────────── */
+/* ── 모델·추론 팝오버 (위로 열림, 좁은 분할 패널에서도 잘리지 않게) ──── */
 .composer-model-popover {
   position: absolute;
   right: 0;
   bottom: calc(100% + 6px);
-  width: 280px;
+  width: min(328px, 100%);
+  max-width: 100%;
+  max-height: min(440px, 65vh);
+  overflow-y: auto;
+  box-sizing: border-box;
   z-index: 45;
   padding: 8px;
   border: 1px solid var(--border-strong);
@@ -359,24 +385,26 @@
 }
 
 .cmp-effort-seg {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
-  gap: 3px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
   padding: 2px;
   border: 1px solid var(--border);
   border-radius: 7px;
   background: var(--canvas);
 }
 .cmp-effort-btn {
+  flex: 1 1 auto;
+  min-width: fit-content;
   height: 24px;
   min-height: 24px;
-  padding: 0 4px;
+  padding: 0 6px;
   border: 0;
   border-radius: 5px;
   background: transparent;
   color: var(--muted-foreground);
-  font-size: 11px;
+  font-size: 10.5px;
+  white-space: nowrap;
 }
 .cmp-effort-btn:hover {
   color: var(--foreground);
@@ -396,4 +424,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.cmp-pop-preview[data-empty="true"] {
+  font-family: inherit;
 }

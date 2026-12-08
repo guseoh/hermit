@@ -140,10 +140,121 @@
     return s.length > 24 ? s.slice(0, 24) : s;
   }
 
+  const MODEL_PREFS_KEY = 'hermit-model-list-prefs-v1';
+  const RECENT_MODELS_KEY = 'hermit-recent-models-v1';
+  const MODEL_ID_SAFE_RE = /^[A-Za-z0-9._:[\]-]{1,64}$/;
+
+  function readStorageJson(key, fallback) {
+    try {
+      if (typeof localStorage === 'undefined') return fallback;
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch { return fallback; }
+  }
+  function writeStorageJson(key, value) {
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(key, JSON.stringify(value));
+    } catch {}
+  }
+
+  function normalizeModelListPrefs(raw) {
+    const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    const out = {};
+    for (const id of Object.keys(byId)) {
+      const entry = src[id] && typeof src[id] === 'object' ? src[id] : {};
+      const hidden = Array.isArray(entry.hidden)
+        ? [...new Set(entry.hidden.map(v => String(v ?? '').trim()).filter(Boolean))]
+        : [];
+      const added = Array.isArray(entry.added)
+        ? entry.added
+          .map(item => {
+            const mId = String(typeof item === 'string' ? item : item?.id ?? '').trim();
+            if (!mId || !MODEL_ID_SAFE_RE.test(mId)) return null;
+            const desc = typeof item === 'object' && typeof item?.desc === 'string' ? item.desc.trim().slice(0, 80) : '사용자 추가 모델';
+            return { id: mId, label: displayModel(id, mId) || mId, desc };
+          })
+          .filter(Boolean)
+          .slice(0, 20)
+        : [];
+      out[id] = { hidden, added };
+    }
+    return out;
+  }
+
+  function getModelListPrefs() {
+    return normalizeModelListPrefs(readStorageJson(MODEL_PREFS_KEY, {}));
+  }
+  function saveModelListPrefs(next) {
+    const clean = normalizeModelListPrefs(next);
+    writeStorageJson(MODEL_PREFS_KEY, clean);
+    return clean;
+  }
+  function visibleModels(provider) {
+    const defaults = byId[provider]?.models ?? [];
+    const prefs = getModelListPrefs()[provider] ?? { hidden: [], added: [] };
+    const hiddenSet = new Set(prefs.hidden);
+    const seen = new Set();
+    const out = [];
+    for (const m of defaults) {
+      if (hiddenSet.has(m.id)) continue;
+      seen.add(m.id);
+      out.push(m);
+    }
+    for (const m of prefs.added) {
+      if (seen.has(m.id) || hiddenSet.has(m.id)) continue;
+      seen.add(m.id);
+      out.push(m);
+    }
+    return out;
+  }
+  function setModelHidden(provider, modelId, hidden) {
+    const prefs = getModelListPrefs();
+    const entry = prefs[provider];
+    if (!entry) return prefs;
+    const set = new Set(entry.hidden);
+    if (hidden) set.add(modelId);
+    else set.delete(modelId);
+    entry.hidden = [...set];
+    return saveModelListPrefs(prefs);
+  }
+  function addCustomModel(provider, modelId, desc = '사용자 추가 모델') {
+    const clean = String(modelId ?? '').trim();
+    if (!byId[provider] || !MODEL_ID_SAFE_RE.test(clean)) return getModelListPrefs();
+    const prefs = getModelListPrefs();
+    const entry = prefs[provider];
+    entry.hidden = entry.hidden.filter(v => v !== clean);
+    if (!entry.added.some(m => m.id === clean) && !(byId[provider].models ?? []).some(m => m.id === clean)) {
+      entry.added.push({ id: clean, label: displayModel(provider, clean) || clean, desc: String(desc ?? '').trim().slice(0, 80) || '사용자 추가 모델' });
+    }
+    return saveModelListPrefs(prefs);
+  }
+  function removeCustomModel(provider, modelId) {
+    const prefs = getModelListPrefs();
+    const entry = prefs[provider];
+    if (!entry) return prefs;
+    entry.added = entry.added.filter(m => m.id !== modelId);
+    return saveModelListPrefs(prefs);
+  }
+  function recentCustomModels(provider) {
+    const map = readStorageJson(RECENT_MODELS_KEY, {});
+    const arr = Array.isArray(map?.[provider]) ? map[provider] : [];
+    return arr.filter(v => typeof v === 'string' && MODEL_ID_SAFE_RE.test(v)).slice(0, 5);
+  }
+  function rememberCustomModel(provider, modelId) {
+    const clean = String(modelId ?? '').trim();
+    if (!byId[provider] || !MODEL_ID_SAFE_RE.test(clean)) return [];
+    const map = readStorageJson(RECENT_MODELS_KEY, {});
+    const prev = Array.isArray(map?.[provider]) ? map[provider] : [];
+    const next = [clean, ...prev.filter(v => v !== clean)].slice(0, 5);
+    writeStorageJson(RECENT_MODELS_KEY, { ...(map && typeof map === 'object' ? map : {}), [provider]: next });
+    return next;
+  }
+
   function contextWindowFor(provider, modelName) {
     const models = byId[provider]?.models ?? [];
     const name = String(modelName ?? '').toLowerCase();
     if (!name) return null;
+    if (provider === 'claude' && /\[\s*1m\s*\]/.test(name)) return 1000000;
     for (const m of models) {
       if (name === m.id.toLowerCase() || name.includes(m.id.toLowerCase())) return m.contextWindow ?? null;
     }
@@ -158,6 +269,15 @@
     short: id => byId[id]?.short ?? '',
     approvalKeys: id => byId[id]?.approvalKeys ?? null,
     models: id => byId[id]?.models ?? [],
+    visibleModels,
+    getModelListPrefs,
+    saveModelListPrefs,
+    normalizeModelListPrefs,
+    setModelHidden,
+    addCustomModel,
+    removeCustomModel,
+    recentCustomModels,
+    rememberCustomModel,
     contextWindowFor,
     displayModel,
     isModelAlias,

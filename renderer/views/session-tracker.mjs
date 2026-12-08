@@ -7,11 +7,24 @@ export function normalizeAliasCache(raw) {
   const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
   const out = {};
   for (const [provider, entry] of Object.entries(src)) {
-    if (!entry || typeof entry !== 'object') continue;
-    const alias = String(entry.alias ?? '').trim().toLowerCase();
-    const modelId = String(entry.modelId ?? '').trim();
-    const at = Number(entry.at);
-    if (alias && modelId) out[provider] = { alias, modelId, at: Number.isFinite(at) ? at : 0 };
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    // 이전 단일 형태({ alias, modelId, at })와 별칭별 맵({ opus: { modelId, at } }) 모두 지원한다.
+    if (typeof entry.alias === 'string' && typeof entry.modelId === 'string') {
+      const alias = entry.alias.trim().toLowerCase();
+      const modelId = entry.modelId.trim();
+      const at = Number(entry.at);
+      if (alias && modelId) out[provider] = { [alias]: { modelId, at: Number.isFinite(at) ? at : 0 } };
+      continue;
+    }
+    const perAlias = {};
+    for (const [k, v] of Object.entries(entry)) {
+      if (!v || typeof v !== 'object') continue;
+      const alias = String(k).trim().toLowerCase();
+      const modelId = String(v.modelId ?? '').trim();
+      const at = Number(v.at);
+      if (alias && modelId) perAlias[alias] = { modelId, at: Number.isFinite(at) ? at : 0 };
+    }
+    if (Object.keys(perAlias).length) out[provider] = perAlias;
   }
   return out;
 }
@@ -34,13 +47,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const m = String(modelId ?? '').trim();
     if (!p || !a || !m) return;
     if (window.hermitAgents?.isModelAlias?.(p, m)) return;
-    const prev = aliasCache[p];
-    if (prev && prev.alias === a && prev.modelId === m) {
-      prev.at = Date.now();
-      saveAliasCache();
-      return;
-    }
-    aliasCache[p] = { alias: a, modelId: m, at: Date.now() };
+    if (!aliasCache[p] || typeof aliasCache[p] !== 'object') aliasCache[p] = {};
+    aliasCache[p][a] = { modelId: m, at: Date.now() };
     saveAliasCache();
   }
 
@@ -48,8 +56,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const p = String(provider ?? '').trim().toLowerCase();
     const a = String(alias ?? '').trim().toLowerCase();
     if (!p || !a) return null;
-    const entry = aliasCache[p];
-    return entry && entry.alias === a ? entry.modelId : null;
+    return aliasCache[p]?.[a]?.modelId ?? null;
   }
 
   function getAliasCache(provider) {

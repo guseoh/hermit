@@ -60,6 +60,6 @@ test('normalizeAliasCache: 제공자별 별칭 캐시 정규화', async () => {
     empty: null
   });
   assert.deepEqual(clean, {
-    claude: { alias: 'opus', modelId: 'claude-opus-5-5', at: 1700000000000 }
+    claude: { opus: { modelId: 'claude-opus-5-5', at: 1700000000000 } }
   });
 });

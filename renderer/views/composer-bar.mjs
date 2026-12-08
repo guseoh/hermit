@@ -14,6 +14,9 @@ import {
 
 const capsCache = new Map(); // provider -> caps object
 const capsPending = new Map(); // provider -> Promise
+const cliConfigCache = new Map(); // provider -> { at, data }
+const cliConfigPending = new Map(); // provider -> Promise
+const CLI_CONFIG_TTL_MS = 30 * 1000;
 const fileCache = new Map(); // cwd -> { at, files }
 const branchCache = new Map(); // cwd -> { at, branch }
 
@@ -30,6 +33,22 @@ function ensureCapabilities(provider, onLoaded) {
     capsPending.set(provider, p);
   }
   return null;
+}
+
+function ensureCliConfig(provider, onLoaded) {
+  if (!provider || !['claude', 'codex', 'agy'].includes(provider)) return null;
+  const cached = cliConfigCache.get(provider);
+  if (cached && Date.now() - cached.at < CLI_CONFIG_TTL_MS) return cached.data;
+  if (!cliConfigPending.has(provider) && typeof window !== 'undefined' && window.workbench?.agentCliConfig) {
+    const p = window.workbench.agentCliConfig(provider).then(res => {
+      cliConfigPending.delete(provider);
+      if (res) cliConfigCache.set(provider, { at: Date.now(), data: res });
+      onLoaded?.(res);
+      return res;
+    }).catch(() => { cliConfigPending.delete(provider); return null; });
+    cliConfigPending.set(provider, p);
+  }
+  return cached?.data ?? null;
 }
 
 function setIcon(el, name) {
@@ -77,18 +96,9 @@ function folderBaseName(cwd) {
   return String(cwd).split(/[\\/]/).filter(Boolean).at(-1) || cwd;
 }
 
-function modelDisplayLabel(provider, modelId, session = null) {
+function resolveDisplayWithAlias(provider, modelId, sessionModel = null) {
   const agents = typeof window !== 'undefined' ? window.hermitAgents : null;
   const sessions = typeof window !== 'undefined' ? window.hermitSessions : null;
-  const sessionModel = session?.model || null;
-  if (!modelId) {
-    if (sessionModel) {
-      const resolved = sessions?.resolveAlias?.(provider, sessionModel) ?? null;
-      return agents?.displayModel?.(provider, sessionModel, { resolved }) || sessionModel;
-    }
-    return provider === 'agy' ? 'agy' : 'CLI 기본값';
-  }
-  // 별칭(opus 등)으로 시작했더라도 세션 기록에서 실제 버전이 확인되면 즉시 실제 버전을 보여 준다.
   let resolved = null;
   if (agents?.isModelAlias?.(provider, modelId)) {
     if (sessionModel && agents.inferAliasFromModel?.(provider, sessionModel) === String(modelId).toLowerCase()) {
@@ -97,16 +107,44 @@ function modelDisplayLabel(provider, modelId, session = null) {
       resolved = sessions?.resolveAlias?.(provider, modelId) ?? null;
     }
   }
+  return agents?.displayModel?.(provider, modelId, { resolved }) || modelId;
+}
+
+function modelDisplayLabel(provider, modelId, session = null, cliConfig = null) {
+  const agents = typeof window !== 'undefined' ? window.hermitAgents : null;
+  const sessionModel = session?.model || null;
+  // A4: 실행 중에는 세션 기록(session.model)을 우선한다.
+  if (sessionModel) {
+    return resolveDisplayWithAlias(provider, sessionModel, sessionModel);
+  }
+  if (!modelId) {
+    if (cliConfig?.model) {
+      return '기본 · ' + resolveDisplayWithAlias(provider, cliConfig.model);
+    }
+    return provider === 'agy' ? 'agy' : 'CLI 기본값';
+  }
   if (agents?.displayModel) {
-    return agents.displayModel(provider, modelId, { resolved });
+    return resolveDisplayWithAlias(provider, modelId, sessionModel);
   }
   const list = agents?.models?.(provider) ?? [];
   const found = list.find(m => m.id === modelId);
   return found ? found.label : modelId;
 }
 
+function isModelMismatch(provider, selectedModel, sessionModel) {
+  if (!selectedModel || !sessionModel) return false;
+  const sel = String(selectedModel).trim().toLowerCase();
+  const ses = String(sessionModel).trim().toLowerCase();
+  if (sel === ses) return false;
+  const agents = typeof window !== 'undefined' ? window.hermitAgents : null;
+  if (agents?.isModelAlias?.(provider, sel)) {
+    return agents.inferAliasFromModel?.(provider, ses) !== sel;
+  }
+  return true;
+}
+
 function effortShortLabel(effort) {
-  const map = { low: '낮음', medium: '중간', high: '높음', xhigh: '최대', max: '최대' };
+  const map = { low: '낮음', medium: '중간', high: '높음', xhigh: '매우 높음', max: '최대' };
   return effort ? (map[effort] || effort) : '';
 }
 
@@ -164,11 +202,21 @@ export function createComposerBar({
   if (inputId) textarea.id = inputId;
   textarea.className = 'composer-textarea';
   textarea.rows = mode === 'chat' ? 2 : 1;
-  textarea.placeholder = placeholder || '프롬프트 입력 (Enter 전송 · Shift+Enter 줄바꿈 · @파일/diff/error · /프리셋 · Ctrl+V 스크린샷)';
+  textarea.placeholder = placeholder || '메시지 보내기 · / 프리셋 · @ 첨부';
   textarea.setAttribute('aria-label', mode === 'chat' ? '에이전트 채팅 입력' : '에이전트 프롬프트 입력');
 
   const boxActions = document.createElement('div');
   boxActions.className = 'composer-box-actions';
+
+  const helpBtn = document.createElement('button');
+  helpBtn.type = 'button';
+  helpBtn.className = 'composer-help-btn';
+  helpBtn.textContent = '?';
+  helpBtn.title = 'Enter 전송 · Shift+Enter 줄바꿈 · @파일/diff/error 첨부 · /프리셋 · Ctrl+V 스크린샷';
+  helpBtn.setAttribute('aria-label', '입력 단축키 안내');
+  helpBtn.onclick = () => {
+    window.toast?.('Enter 전송 · Shift+Enter 줄바꿈 · @파일/diff/error · /프리셋 · Ctrl+V 스크린샷', { kind: 'info', timeout: 3500 });
+  };
 
   const queueBtn = document.createElement('button');
   queueBtn.type = 'button';
@@ -202,7 +250,7 @@ export function createComposerBar({
   closeBtn.hidden = !onClose;
   closeBtn.onclick = () => onClose?.();
 
-  boxActions.append(queueBtn, stopBtn, sendBtn, closeBtn);
+  boxActions.append(helpBtn, queueBtn, stopBtn, sendBtn, closeBtn);
   box.append(attachBtn, textarea, boxActions);
 
   // ── 선택 줄 (입력 줄 아래 칩 한 줄, 셸 패인에는 숨김) ───────────────
@@ -274,12 +322,15 @@ export function createComposerBar({
   permChip.type = 'button';
   permChip.className = 'composer-sel-chip run-chip run-perm';
   permChip.setAttribute('aria-haspopup', 'menu');
+  const permIcon = document.createElement('span');
+  permIcon.className = 'composer-chip-ico';
+  setIcon(permIcon, 'shield');
   const permText = document.createElement('span');
   permText.className = 'composer-chip-label';
   const permCaret = document.createElement('span');
   permCaret.className = 'composer-chip-caret';
   permCaret.textContent = '▾';
-  permChip.append(permText, permCaret);
+  permChip.append(permIcon, permText, permCaret);
 
   const ctxChip = document.createElement('button');
   ctxChip.type = 'button';
@@ -494,7 +545,8 @@ export function createComposerBar({
     const ctx = getContext?.() ?? {};
     const provider = ctx.provider || 'claude';
     const caps = ensureCapabilities(provider, () => { if (modelPopoverOpen) renderModelPopover(); sync(); });
-    const models = window.hermitAgents?.models?.(provider) ?? [];
+    const cliConfig = ensureCliConfig(provider, () => { if (modelPopoverOpen) renderModelPopover(); sync(); });
+    const models = window.hermitAgents?.visibleModels?.(provider) ?? window.hermitAgents?.models?.(provider) ?? [];
     const modelUnsupported = caps?.model?.supported === false;
 
     const frag = document.createDocumentFragment();
@@ -512,7 +564,9 @@ export function createComposerBar({
       note.textContent = '이 CLI는 모델 선택 인수를 지원하지 않아 CLI 기본값으로 고정됩니다.';
       listSec.append(note);
     } else {
+      const listedIds = new Set();
       for (const m of models) {
+        listedIds.add(m.id);
         const row = document.createElement('button');
         row.type = 'button';
         row.className = 'cmp-pop-row';
@@ -545,7 +599,35 @@ export function createComposerBar({
         listSec.append(row);
       }
 
-      // CLI 기본값
+      // 최근 직접 입력한 모델(최대 5개 중 기본 목록에 없는 것만)
+      const recents = (window.hermitAgents?.recentCustomModels?.(provider) ?? []).filter(id => !listedIds.has(id));
+      for (const recentId of recents) {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'cmp-pop-row';
+        const active = ctx.model === recentId;
+        row.dataset.active = String(active);
+        row.title = recentId;
+        const textWrap = document.createElement('span');
+        textWrap.className = 'cmp-pop-row-text';
+        const name = document.createElement('strong');
+        name.textContent = window.hermitAgents?.displayModel?.(provider, recentId) || recentId;
+        const desc = document.createElement('small');
+        desc.textContent = '최근 직접 입력 · ' + recentId;
+        textWrap.append(name, desc);
+        const check = document.createElement('span');
+        check.className = 'cmp-pop-check';
+        check.textContent = active ? '✓' : '';
+        row.append(textWrap, check);
+        row.onclick = () => {
+          onConfigChange?.({ model: recentId, source: 'user' });
+          closeModelPopover();
+          sync();
+        };
+        listSec.append(row);
+      }
+
+      // CLI 기본값 (A4: 설정 파일에서 읽은 실제 모델 표시)
       const defRow = document.createElement('button');
       defRow.type = 'button';
       defRow.className = 'cmp-pop-row';
@@ -554,9 +636,16 @@ export function createComposerBar({
       const defWrap = document.createElement('span');
       defWrap.className = 'cmp-pop-row-text';
       const defName = document.createElement('strong');
-      defName.textContent = 'CLI 기본값';
       const defDesc = document.createElement('small');
-      defDesc.textContent = 'CLI 자체 설정 모델을 그대로 사용';
+      if (cliConfig?.model) {
+        const resolvedLabel = resolveDisplayWithAlias(provider, cliConfig.model);
+        defName.textContent = `CLI 기본값: 지금 ${resolvedLabel}`;
+        defDesc.textContent = `${cliConfig.source || 'CLI 설정'}의 ${cliConfig.model}`;
+        defRow.title = `CLI 기본값: 지금 ${resolvedLabel} (${cliConfig.source || 'CLI 설정'}의 ${cliConfig.model})`;
+      } else {
+        defName.textContent = 'CLI 기본값';
+        defDesc.textContent = 'CLI 자체 설정 모델을 그대로 사용';
+      }
       defWrap.append(defName, defDesc);
       const defCheck = document.createElement('span');
       defCheck.className = 'cmp-pop-check';
@@ -579,7 +668,7 @@ export function createComposerBar({
         const cn = document.createElement('strong');
         cn.textContent = '직접 입력…';
         const cd = document.createElement('small');
-        cd.textContent = '모델 ID 직접 지정';
+        cd.textContent = '모델 ID 직접 지정 (최근 5개 기억)';
         customWrap.append(cn, cd);
         customBtn.append(customWrap);
         customBtn.onclick = () => {
@@ -610,6 +699,7 @@ export function createComposerBar({
             renderModelPopover();
             return;
           }
+          window.hermitAgents?.rememberCustomModel?.(provider, val);
           onConfigChange?.({ model: val, source: 'user' });
           closeModelPopover();
           sync();
@@ -623,10 +713,32 @@ export function createComposerBar({
         }
         requestAnimationFrame(() => input.focus());
       }
+
+      // 목록 편집… (설정 허브의 에이전트 모델 목록으로 연결, T-D8)
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'cmp-pop-row cmp-pop-edit-list';
+      const editWrap = document.createElement('span');
+      editWrap.className = 'cmp-pop-row-text';
+      const en = document.createElement('strong');
+      en.textContent = '목록 편집…';
+      const ed = document.createElement('small');
+      ed.textContent = '설정에서 모델 추가·숨김';
+      editWrap.append(en, ed);
+      editBtn.append(editWrap);
+      editBtn.onclick = () => {
+        closeModelPopover();
+        window.openAppSettings?.();
+        window.hermitSettingsHub?.selectTab?.('instructions', true);
+        requestAnimationFrame(() => {
+          document.getElementById('settings-agent-models')?.scrollIntoView?.({ block: 'nearest' });
+        });
+      };
+      listSec.append(editBtn);
     }
     frag.append(listSec);
 
-    // 추론 수준 (지원 표가 지원할 때만 4칸 분할 버튼)
+    // A3: 추론 수준 (지원 표 값을 모두 노출하고 맨 앞에 '기본' 칸)
     const efforts = effortOptionsFor(provider, caps);
     if (efforts.length) {
       const effSec = document.createElement('div');
@@ -640,11 +752,19 @@ export function createComposerBar({
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'cmp-effort-btn';
-        const isOn = ctx.effort === opt.value;
+        const isOn = (ctx.effort ?? null) === opt.value;
         b.setAttribute('aria-pressed', String(isOn));
         b.textContent = opt.label;
+        if (opt.value === null) {
+          b.title = cliConfig?.effort
+            ? `CLI 기본값: ${effortShortLabel(cliConfig.effort)} (${cliConfig.source || 'CLI 설정'}의 ${cliConfig.effort})`
+            : 'CLI 기본값 (추가 인수 없음)';
+        } else {
+          b.title = opt.value;
+        }
         b.onclick = () => {
-          onConfigChange?.({ effort: isOn ? null : opt.value, source: 'user' });
+          const nextEffort = opt.value === null ? null : (isOn ? null : opt.value);
+          onConfigChange?.({ effort: nextEffort, source: 'user' });
           renderModelPopover();
           sync();
         };
@@ -654,16 +774,18 @@ export function createComposerBar({
       frag.append(effSec);
     }
 
-    // 실제 붙는 인수 미리보기(고정폭 11px)
+    // 실제 붙는 인수 미리보기 (인수가 없으면 일반 글꼴로 '추가 인수 없음')
     const preview = document.createElement('div');
     preview.className = 'cmp-pop-preview';
-    preview.textContent = formatArgsPreview({
+    const previewText = formatArgsPreview({
       provider,
       model: ctx.model,
       effort: ctx.effort,
       permission: ctx.permission,
       capabilities: caps
     });
+    preview.textContent = previewText;
+    if (previewText === '추가 인수 없음') preview.dataset.empty = 'true';
     frag.append(preview);
 
     modelPopover.replaceChildren(frag);
@@ -886,6 +1008,7 @@ export function createComposerBar({
     }
 
     const caps = ensureCapabilities(provider, () => sync());
+    const cliConfig = ensureCliConfig(provider, () => sync());
     const readOnlyLoc = mode === 'terminal';
 
     // 왼쪽 위치 칩
@@ -909,7 +1032,10 @@ export function createComposerBar({
       : (ctx.worktree ? 'worktree 작업 폴더' : '기본 작업 폴더');
 
     // 오른쪽 실행 설정 칩
-    const st = ctx.switchStatus ?? localSwitchStatus;
+    const mismatchNextStart = mode === 'terminal' && isModelMismatch(provider, ctx.model, ctx.session?.model)
+      ? { text: '다음 시작 때 적용', kind: 'info' }
+      : null;
+    const st = ctx.switchStatus ?? localSwitchStatus ?? mismatchNextStart;
     if (st?.text) {
       switchStatusEl.textContent = st.text;
       switchStatusEl.dataset.kind = st.kind || 'info';
@@ -923,7 +1049,7 @@ export function createComposerBar({
     const effectiveEffort = ctx.effort || (provider === 'agy' ? ctx.session?.effort : null);
     const effPart = effortShortLabel(effectiveEffort);
     if (modelUnsupported) {
-      const agyLabel = modelDisplayLabel(provider, null, ctx.session);
+      const agyLabel = modelDisplayLabel(provider, null, ctx.session, cliConfig);
       modelText.textContent = effPart ? `${agyLabel} · ${effPart}` : agyLabel;
       modelChip.disabled = true;
       const rawTip = ctx.session?.model
@@ -932,9 +1058,9 @@ export function createComposerBar({
       modelChip.title = rawTip;
     } else {
       modelChip.disabled = false;
-      const mLabel = modelDisplayLabel(provider, ctx.model, ctx.session);
+      const mLabel = modelDisplayLabel(provider, ctx.model, ctx.session, cliConfig);
       modelText.textContent = effPart ? `${mLabel} · ${effPart}` : mLabel;
-      const rawModelId = ctx.session?.model || ctx.model || '';
+      const rawModelId = ctx.session?.model || ctx.model || cliConfig?.model || '';
       const previewStr = formatArgsPreview({
         provider,
         model: ctx.model,
@@ -951,12 +1077,17 @@ export function createComposerBar({
     permText.textContent = permissionShortLabel(provider, ctx.permission || 'default', caps, mode);
     permChip.title = mode === 'terminal' ? '권한 모드 (다음 시작 때 적용)' : '권한 모드';
 
-    const ctxFmt = formatContextChip(ctx.session);
-    ctxRingHost.replaceChildren(makeContextRingSvg(ctxFmt.pct));
-    ctxText.textContent = ctxFmt.label;
-    ctxChip.title = ctxFmt.title;
-    if (ctxFmt.pct != null && ctxFmt.pct >= 80) ctxChip.dataset.level = 'warn';
-    else delete ctxChip.dataset.level;
+    // A4: 세션이 시작되기 전("○ —")에는 컨텍스트 칩을 숨긴다.
+    const hasSessionCtx = Boolean(ctx.session && Number.isFinite(ctx.session.contextTokens));
+    ctxChip.hidden = !hasSessionCtx;
+    if (hasSessionCtx) {
+      const ctxFmt = formatContextChip(ctx.session);
+      ctxRingHost.replaceChildren(makeContextRingSvg(ctxFmt.pct));
+      ctxText.textContent = ctxFmt.label;
+      ctxChip.title = ctxFmt.title;
+      if (ctxFmt.pct != null && ctxFmt.pct >= 80) ctxChip.dataset.level = 'warn';
+      else delete ctxChip.dataset.level;
+    }
 
     if (modelPopoverOpen) renderModelPopover();
   }
@@ -990,5 +1121,5 @@ export function createComposerBar({
 }
 
 if (typeof window !== 'undefined') {
-  window.hermitComposerBar = { create: createComposerBar, capsCache };
+  window.hermitComposerBar = { create: createComposerBar, capsCache, cliConfigCache };
 }

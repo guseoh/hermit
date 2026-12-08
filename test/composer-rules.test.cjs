@@ -25,7 +25,7 @@ test('formatArgsPreview: 지원 표에 맞는 CLI 인수 미리보기 문자열�
   );
   assert.equal(
     formatArgsPreview({ provider: 'claude', model: null, effort: null, permission: 'default', capabilities: claudeCaps }),
-    'CLI 기본값'
+    '추가 인수 없음'
   );
 
   const codexCaps = {
@@ -40,7 +40,7 @@ test('formatArgsPreview: 지원 표에 맞는 CLI 인수 미리보기 문자열�
   // fullAuto: false이면 auto 선택 시 --full-auto를 붙이지 않는다.
   assert.equal(
     formatArgsPreview({ provider: 'codex', model: null, effort: null, permission: 'auto', capabilities: codexCaps }),
-    'CLI 기본값'
+    '추가 인수 없음'
   );
 });
 
@@ -74,9 +74,21 @@ test('모델 ID 검증·추론 옵션·컨텍스트 포맷·셸 패인 선택 �
   assert.equal(isValidModelId('bad model; rm'), false);
   assert.equal(isValidModelId(''), false);
 
+  // A3: Claude 6칸(기본·낮음·중간·높음·매우 높음·최대), Codex 5칸(기본·낮음·중간·높음·매우 높음), xhigh≠max 라벨
+  assert.deepEqual(
+    effortOptionsFor('claude', { effort: { supported: true, values: ['low', 'medium', 'high', 'xhigh', 'max'] } }),
+    [
+      { value: null, label: '기본' },
+      { value: 'low', label: '낮음' },
+      { value: 'medium', label: '중간' },
+      { value: 'high', label: '높음' },
+      { value: 'xhigh', label: '매우 높음' },
+      { value: 'max', label: '최대' }
+    ]
+  );
   assert.deepEqual(
     effortOptionsFor('codex', { effort: { supported: true, values: ['low', 'medium', 'high', 'xhigh'] } }).map(o => o.label),
-    ['낮음', '중간', '높음', '최대']
+    ['기본', '낮음', '중간', '높음', '매우 높음']
   );
   assert.deepEqual(effortOptionsFor('agy', { effort: { supported: false, values: [] } }), []);
 
