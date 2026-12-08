@@ -164,3 +164,57 @@ test('다음 주의 터미널: 실패 → 대기 → 안 본 완료 순으로 �
   assert.equal(nextAttention([{ id: 'x', state: 'idle' }], null), null);
   assert.equal(nextAttention(null, null), null);
 });
+
+test('B8 createSortStabilizer: 상태가 바뀔 때 700ms 안에 행이 다시 정렬되지 않고, 700ms 유지 후 상태순(유휴 맨 아래)으로 정렬된다', async () => {
+  const { createSortStabilizer, SORT_DWELL_MS } = await load();
+  assert.equal(SORT_DWELL_MS, 700);
+  const stabilizer = createSortStabilizer();
+
+  // 초기 등록: working이 idle보다 앞선다.
+  const t0 = stabilizer.stabilize([
+    { id: 'a', state: 'idle', signalAt: 10 },
+    { id: 'b', state: 'working', signalAt: 20 }
+  ], 1000);
+  assert.deepEqual(t0.ordered.map(x => x.id), ['b', 'a']);
+  assert.equal(t0.nextDueMs, null);
+
+  // t=1100: a가 waiting으로 변경 → 700ms 전에는 순서가 바뀌지 않는다(단, 아이템의 최신 state는 그대로 유지).
+  const t1 = stabilizer.stabilize([
+    { id: 'a', state: 'waiting', signalAt: 1100 },
+    { id: 'b', state: 'working', signalAt: 20 }
+  ], 1100);
+  assert.deepEqual(t1.ordered.map(x => x.id), ['b', 'a'], '0ms 경과: 아직 재정렬 안 함');
+  assert.equal(t1.ordered[1].state, 'waiting', '아이템 표시 상태는 즉시 반영');
+  assert.equal(t1.nextDueMs, 700);
+
+  // t=1799 (699ms 경과): 여전히 재정렬되지 않는다.
+  const t2 = stabilizer.stabilize([
+    { id: 'a', state: 'waiting', signalAt: 1100 },
+    { id: 'b', state: 'working', signalAt: 20 }
+  ], 1799);
+  assert.deepEqual(t2.ordered.map(x => x.id), ['b', 'a'], '699ms 경과: 700ms 미만이라 순서 유지');
+  assert.equal(t2.nextDueMs, 1);
+
+  // t=1800 (700ms 경과): waiting이 맨 위로 올라온다.
+  const t3 = stabilizer.stabilize([
+    { id: 'a', state: 'waiting', signalAt: 1100 },
+    { id: 'b', state: 'working', signalAt: 20 }
+  ], 1800);
+  assert.deepEqual(t3.ordered.map(x => x.id), ['a', 'b'], '700ms 유지 후 재정렬');
+  assert.equal(t3.nextDueMs, null);
+
+  // 흔들림(flicker): b가 300ms만 idle로 갔다가 다시 working으로 돌아오면 순서가 흔들리지 않는다.
+  const f1 = stabilizer.stabilize([
+    { id: 'a', state: 'waiting', signalAt: 1100 },
+    { id: 'b', state: 'idle', signalAt: 2000 },
+    { id: 'c', state: 'running', signalAt: 1500 }
+  ], 2000);
+  assert.deepEqual(f1.ordered.map(x => x.id), ['a', 'b', 'c'], '새 항목 c(running)는 즉시 제자리, b는 아직 working 순위 유지');
+  const f2 = stabilizer.stabilize([
+    { id: 'a', state: 'waiting', signalAt: 1100 },
+    { id: 'b', state: 'working', signalAt: 2300 },
+    { id: 'c', state: 'running', signalAt: 1500 }
+  ], 2300);
+  assert.deepEqual(f2.ordered.map(x => x.id), ['a', 'b', 'c']);
+  assert.equal(f2.nextDueMs, null);
+});

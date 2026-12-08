@@ -8,6 +8,7 @@
 
 // 정렬 순서: 입력 대기 → 실패 → 완료(안 봄) → 작업 중 → 실행 중 → 유휴(사용자 결정: 유휴 셸은 맨 아래).
 export const stateOrder = ['waiting', 'failed', 'done', 'working', 'running', 'idle'];
+export const SORT_DWELL_MS = 700;
 export const stateLabels = { waiting: '입력 대기', failed: '실패', done: '완료', working: '작업 중', running: '실행 중', idle: '유휴' };
 // 셸에서 이만큼 넘게 돈 명령이 보지 않는 사이 끝나면 완료(안 봄)로 알린다. 짧은 명령까지 알리면 목록이 늘 흔들린다.
 export const longCommandMs = 10000;
@@ -62,6 +63,68 @@ export function sortTerminals(items) {
       || (b.item.signalAt ?? 0) - (a.item.signalAt ?? 0)
       || a.index - b.index)
     .map(({ item }) => item);
+}
+
+// B8 정렬 흔들림 방지: 상태순과 '유휴는 맨 아래'를 유지하되, 상태가 dwellMs(기본 700ms) 이상 유지되어야
+// 행의 정렬 순위를 바꾼다. 각 행의 아이콘·이유 표시는 즉시 반영되고, 순서만 700ms 유예한다.
+export function createSortStabilizer({ dwellMs = SORT_DWELL_MS } = {}) {
+  const waitMs = Math.max(0, Number(dwellMs) || 0);
+  const tracked = new Map(); // id -> { stableState, stableSignalAt, pendingState, pendingSince }
+
+  function stabilize(items, now = Date.now()) {
+    const list = Array.isArray(items) ? items : [];
+    const activeIds = new Set(list.map(item => item.id));
+    for (const id of tracked.keys()) {
+      if (!activeIds.has(id)) tracked.delete(id);
+    }
+
+    let nextDueMs = null;
+    const rank = state => { const idx = stateOrder.indexOf(state); return idx < 0 ? stateOrder.length : idx; };
+
+    const decorated = list.map((item, index) => {
+      let entry = tracked.get(item.id);
+      if (!entry) {
+        entry = {
+          stableState: item.state,
+          stableSignalAt: item.signalAt ?? 0,
+          pendingState: null,
+          pendingSince: 0
+        };
+        tracked.set(item.id, entry);
+      } else if (item.state === entry.stableState) {
+        entry.pendingState = null;
+        entry.pendingSince = 0;
+      } else {
+        if (entry.pendingState !== item.state) {
+          entry.pendingState = item.state;
+          entry.pendingSince = now;
+        }
+        const elapsed = now - entry.pendingSince;
+        if (elapsed >= waitMs) {
+          entry.stableState = item.state;
+          entry.stableSignalAt = item.signalAt ?? now;
+          entry.pendingState = null;
+          entry.pendingSince = 0;
+        } else {
+          const remaining = Math.max(1, waitMs - elapsed);
+          nextDueMs = nextDueMs === null ? remaining : Math.min(nextDueMs, remaining);
+        }
+      }
+      return { item, index, sortState: entry.stableState, sortSignalAt: entry.stableSignalAt };
+    });
+
+    decorated.sort((a, b) => rank(a.sortState) - rank(b.sortState)
+      || (b.sortSignalAt ?? 0) - (a.sortSignalAt ?? 0)
+      || a.index - b.index);
+
+    return { ordered: decorated.map(d => d.item), nextDueMs };
+  }
+
+  return {
+    stabilize,
+    reset() { tracked.clear(); },
+    peek(id) { return tracked.get(id) ?? null; }
+  };
 }
 
 // 목록에 포커스가 있는 동안은 눈앞에서 줄이 뛰지 않게 이전 순서를 지킨다. 새로 생긴 줄은 끝에, 사라진 줄은 뺀다.
@@ -229,6 +292,6 @@ if (typeof window !== 'undefined') {
     },
     onChange: listener => listeners.add(listener)
   };
-  window.hermitTerminalModel = { stateOrder, stateLabels, classify, sortTerminals, keepOrder, distinguish, secondLine, projectSummary, projectLabels, folderKey, shortAge, agentLabel, filterTerminals, activityCounts, listPrefs,
+  window.hermitTerminalModel = { stateOrder, stateLabels, SORT_DWELL_MS, classify, sortTerminals, createSortStabilizer, keepOrder, distinguish, secondLine, projectSummary, projectLabels, folderKey, shortAge, agentLabel, filterTerminals, activityCounts, listPrefs,
     stateFilters, normalizeStateFilter, filterByState, stateFilterCounts, nextAttention };
 }

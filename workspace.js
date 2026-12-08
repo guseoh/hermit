@@ -201,21 +201,38 @@ function taskState(state) {
   if (state.pane?.runId && liveRuns.get(state.pane.runId)?.status === 'running') return 'running';
   return 'idle';
 }
-const stateTitles = { working: '작업 중', waiting: '입력 대기', done: '완료', failed: '실패', running: 'CLI 실행 중', idle: '' };
+const stateTitles = {
+  working: '작업 중',
+  waiting: '확인 필요',
+  question: '질문 대기',
+  approval: '승인 대기',
+  confirm: '확인 필요',
+  done: '완료',
+  failed: '실패',
+  running: 'CLI 실행 중',
+  exited: '종료됨',
+  idle: ''
+};
 
-// 공용 상태 아이콘(glyphs.mjs)을 12px 상자에 그린다.
-function stateGlyph(kind) {
+// 공용 상태 아이콘(B1·B7 glyphs.mjs)을 12px 상자에 그린다.
+// state는 모델 상태(waiting 등), displayKind는 B1 세부 아이콘(question/approval/confirm/exited).
+function stateGlyph(kind, displayKind = kind) {
+  const visual = displayKind || kind;
   const glyph = document.createElement('span');
   glyph.className = 'state-glyph';
   glyph.dataset.state = kind;
-  if (window.hermitGlyphs?.stateIconSvg) {
-    glyph.append(window.hermitGlyphs.stateIconSvg(kind, { size: 12 }));
-  } else if (kind === 'waiting') {
-    setPanelIcon(glyph, 'question');
+  glyph.dataset.displayState = visual;
+  if (visual !== 'idle') {
+    if (window.hermitGlyphs?.stateIconSvg) {
+      glyph.append(window.hermitGlyphs.stateIconSvg(visual, { size: 12 }));
+    } else if (kind === 'waiting' || visual === 'question' || visual === 'approval' || visual === 'confirm') {
+      setPanelIcon(glyph, 'question');
+    }
   }
-  glyph.title = stateTitles[kind] ?? '';
-  glyph.setAttribute('aria-label', stateTitles[kind] ?? '');
-  glyph.hidden = kind === 'idle';
+  const title = window.hermitGlyphs?.stateDisplayLabel ? window.hermitGlyphs.stateDisplayLabel(visual) : (stateTitles[visual] ?? stateTitles[kind] ?? '');
+  glyph.title = title;
+  glyph.setAttribute('aria-label', title);
+  glyph.hidden = visual === 'idle';
   return glyph;
 }
 
@@ -794,7 +811,25 @@ function tasksSidebar() {
   // 상태 칩 4개(작업 중·입력 대기·실패·완료): 개수는 검색·프로젝트 거르기까지 한 뒤의 목록 기준.
   renderStateFilter(model.stateFilterCounts(items), items);
   items = model.filterByState(items, terminalStateFilter);
-  let ordered = model.sortTerminals(items);
+  // B8: 상태가 700ms 이상 유지되어야 행 순서를 바꾼다(유휴는 맨 아래 유지).
+  if (!window.__hermitSortStabilizer && model.createSortStabilizer) {
+    window.__hermitSortStabilizer = model.createSortStabilizer();
+  }
+  let ordered;
+  if (window.__hermitSortStabilizer) {
+    const res = window.__hermitSortStabilizer.stabilize(items);
+    ordered = res.ordered;
+    clearTimeout(window.__hermitSortDwellTimer);
+    window.__hermitSortDwellTimer = 0;
+    if (res.nextDueMs !== null) {
+      window.__hermitSortDwellTimer = setTimeout(() => {
+        window.__hermitSortDwellTimer = 0;
+        scheduleTerminalList();
+      }, Math.max(16, Math.ceil(res.nextDueMs)));
+    }
+  } else {
+    ordered = model.sortTerminals(items);
+  }
   // 목록에 포커스가 있으면 순서를 지킨다(눈앞에서 줄이 뛰지 않게). 포커스가 나가면 다시 정렬한다.
   const focusedRow = document.activeElement?.closest?.('#terminal-rows [data-terminal-row]');
   if (focusedRow && lastTerminalOrder) ordered = model.keepOrder(ordered, lastTerminalOrder);

@@ -1317,10 +1317,8 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 }
 .agent-board-lane { min-width: 0; display: grid; gap: 8px; }
 .agent-board-lane h3 { display: flex; align-items: center; gap: 6px; margin: 0 2px; font-size: var(--text-xs); font-weight: 600; color: var(--muted-foreground); }
-.agent-board-lane h3::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--muted-foreground); }
-.agent-board-lane[data-agent-lane=working] h3::before { background: var(--agent-working); }
-.agent-board-lane[data-agent-lane=waiting] h3::before { background: var(--agent-question); }
-.agent-board-lane[data-agent-lane=failed] h3::before { background: var(--destructive); }
+.agent-board-state-slot { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 14px; height: 14px; }
+.review-task-state { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 14px; height: 14px; }
 .agent-board-list { display: grid; gap: 8px; }
 .agent-board-empty { margin: 0; padding: 10px; color: var(--muted-foreground); font-size: var(--text-xs); border: 1px dashed var(--border); border-radius: var(--radius-md); text-align: center; }
 .agent-board-card { display: grid; gap: 4px; min-width: 0; padding: 10px 12px; background: var(--card, var(--sidebar)); border: 1px solid var(--border); border-radius: var(--radius-lg); }

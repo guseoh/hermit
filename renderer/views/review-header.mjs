@@ -285,8 +285,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const num = paneIndexOf(item.pane);
 
     const top = el('div', 'review-task-top');
-    const tile = window.hermitGlyphs?.agentTile
-      ? window.hermitGlyphs.agentTile(item.agent, { size: 18, tile: true })
+    const glyphs = window.hermitGlyphs;
+    const displayState = glyphs?.glyphState ? glyphs.glyphState(item) : item.state;
+    const stateEl = displayState !== 'idle' && glyphs?.stateIconSvg ? el('span', 'review-task-state') : null;
+    if (stateEl) {
+      stateEl.dataset.state = displayState;
+      stateEl.title = glyphs.stateDisplayLabel ? glyphs.stateDisplayLabel(displayState) : '';
+      stateEl.append(glyphs.stateIconSvg(displayState, { size: 14 }));
+    }
+    const tile = glyphs?.agentTile
+      ? glyphs.agentTile(item.agent, { size: 18, tile: true })
       : el('span', 'terminal-glyph', '·');
 
     const titleBlock = el('div', 'review-task-title-block');
@@ -320,7 +328,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const rect = more.getBoundingClientRect();
       showContextMenu(menuEntries(item), rect.right - 200, rect.bottom + 2, model.agentLabel(item.agent) + ' 메뉴');
     };
-    top.append(tile, titleBlock, pinBtn, more);
+    if (stateEl) top.append(stateEl, tile, titleBlock, pinBtn, more);
+    else top.append(tile, titleBlock, pinBtn, more);
     const parts = [top];
     const facts = el('p', 'review-task-facts');
     if (task?.verification) {

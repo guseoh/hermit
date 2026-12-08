@@ -347,7 +347,7 @@ function tabIcon(tab) {
   if (accent) { icon.classList.add('has-accent'); icon.style.setProperty('--tab-accent', accent); }
   return icon;
 }
-// 탭 기호는 왼쪽 목록과 같은 터미널 모델 상태다(설계 §3.3). 아직 열지 않은 작업 탭은 작업 상태로.
+// 탭 기호는 왼쪽 목록과 같은 터미널 모델 상태 + B1 공용 상태 아이콘이다(설계 §3.3·B7). 아직 열지 않은 작업 탭은 작업 상태로.
 function tabState(tab) {
   const item = tab.activePane && typeof paneItem === 'function' ? paneItem(tab.activePane) : null;
   if (item) return item.state;
@@ -362,12 +362,26 @@ function tabState(tab) {
   return 'idle';
 }
 
+function tabDisplayState(tab, state = tabState(tab)) {
+  const item = tab.activePane && typeof paneItem === 'function' ? paneItem(tab.activePane) : null;
+  if (item && window.hermitGlyphs?.glyphState) return window.hermitGlyphs.glyphState(item);
+  if (state === 'waiting') {
+    const sub = tab.activePane?.waitingKind ?? (tab.task ? runtime(tab.task)?.waitingKind : null);
+    return (sub === 'question' || sub === 'approval') ? sub : 'confirm';
+  }
+  if (state === 'idle' && tab.activePane?.exited) return 'exited';
+  return state;
+}
+
 // 목록이 다시 그려질 때 탭 기호와 툴팁(모델 버전 포함)을 맞춘다(탭 줄 전체를 다시 그리지 않는다).
 function refreshTabGlyphs() {
   for (const element of panelTree.querySelectorAll('.work-tab')) {
     const glyph = element.querySelector('.state-glyph');
     const state = element.workspaceTab && tabState(element.workspaceTab);
-    if (glyph && state && glyph.dataset.state !== state) glyph.replaceWith(stateGlyph(state));
+    const displayState = element.workspaceTab && state ? tabDisplayState(element.workspaceTab, state) : state;
+    if (glyph && state && (glyph.dataset.state !== state || glyph.dataset.displayState !== displayState)) {
+      glyph.replaceWith(stateGlyph(state, displayState));
+    }
     const select = element.querySelector('.work-tab-select');
     if (select && element.workspaceTab) {
       const nextTitle = tabTooltip(element.workspaceTab);
@@ -407,7 +421,8 @@ function tabElement(item, area) {
   label.className = 'work-tab-label';
   label.textContent = tabLabel(item);
   select.title = tabTooltip(item);
-  select.append(tabIcon(item), label, stateGlyph(tabState(item)));
+  const st = tabState(item);
+  select.append(tabIcon(item), label, stateGlyph(st, tabDisplayState(item, st)));
   if (item.task) {
     tab.dataset.taskId = item.task.id;
     if (typeof runtimes !== 'undefined' && runtimes.has(item.task.id) && runtime(item.task).unreadDone) tab.dataset.unread = 'true';
