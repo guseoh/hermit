@@ -13,6 +13,8 @@ module.exports = async ({ evaluate, waitFor, assert, fs, path, profile }) => {
   git('add', '.');
   git('commit', '-qm', 'base');
 
+  // 앞 시나리오나 환경에서 agy 소진 상태가 남아 있으면 먼저 비운 뒤 테스트 사용량을 주입한다.
+  await waitFor(() => evaluate('hermitAgentUsage.refresh({ providers: ["agy"], manual: true }).then(() => !hermitAgentUsage.state.agyExhausted)'), 'agyExhausted cleared', 15000);
   // 정책: implement는 claude 고정, review는 고정 없이 codex. 사용량: claude 0%, codex 5%, agy 80%.
   await evaluate(`localStorage.setItem('hermit-agent-policy-v1', JSON.stringify({ version: 1, roles: {
     implement: { provider: 'claude', pinned: true, permission: 'acceptEdits' }, review: { provider: 'codex' } } })); true`);

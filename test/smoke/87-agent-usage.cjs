@@ -70,4 +70,6 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert }) => {
   assert.deepEqual(await values('agy'), ['소진']);
 
   await evaluate('byId("agent-usage-popover").hidePopover(); 0');
+  // 뒤 시나리오(9z4-policy 등)에 agy 소진 상태가 남지 않도록 초기화한다(CI에는 agy가 없어 자동 refresh로 지워지지 않음).
+  await waitFor(() => evaluate('window.hermitAgentUsage.refresh({ providers: ["agy"], manual: true }).then(() => !window.hermitAgentUsage.state.agyExhausted)'), 'agyExhausted cleared', 15000);
 };
