@@ -374,6 +374,20 @@ export function formatReasonText(item, { displayState = item?.state, now = Date.
   return item.text || '';
 }
 
+// B10: 행 접근성 라벨("상태, 이유, 에이전트, 위치" 순서).
+export function formatRowAriaLabel({ stateLabel = '', reasonText = '', agentLabel = '', locationLabel = '' } = {}) {
+  const cleanState = String(stateLabel ?? '').trim();
+  const cleanReason = String(reasonText ?? '').trim();
+  const cleanAgent = String(agentLabel ?? '').trim();
+  const cleanLocation = String(locationLabel ?? '').trim();
+  const parts = [];
+  if (cleanState) parts.push(cleanState);
+  if (cleanReason && cleanReason !== cleanState) parts.push(cleanReason);
+  if (cleanAgent) parts.push(cleanAgent);
+  if (cleanLocation) parts.push(cleanLocation);
+  return parts.join(', ');
+}
+
 if (typeof window !== 'undefined') {
   window.hermitSidebarModel = {
     stateChipDefs,
@@ -395,6 +409,7 @@ if (typeof window !== 'undefined') {
     formatWaitMinutes,
     formatRowAge,
     formatElapsedBrief,
-    formatReasonText
+    formatReasonText,
+    formatRowAriaLabel
   };
 }

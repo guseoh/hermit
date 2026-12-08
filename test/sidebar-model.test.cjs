@@ -238,3 +238,34 @@ test('B2 formatReasonText & formatRowAge: 대기 질문+경과 분, 작업 요�
   const failed = formatReasonText({ state: 'failed', exited: true, exitCode: 2 }, { displayState: 'failed', now });
   assert.equal(failed, '종료 코드 2');
 });
+
+test('B10 formatRowAriaLabel: "상태, 이유, 에이전트, 위치" 순서를 지키고 중복 상태 문구는 생략한다', async () => {
+  const { formatRowAriaLabel } = await load();
+  assert.equal(
+    formatRowAriaLabel({
+      stateLabel: '승인 대기',
+      reasonText: 'Do you want to proceed? · 4분째',
+      agentLabel: 'claude',
+      locationLabel: '패널 2 · 오른쪽 위'
+    }),
+    '승인 대기, Do you want to proceed? · 4분째, claude, 패널 2 · 오른쪽 위'
+  );
+  assert.equal(
+    formatRowAriaLabel({
+      stateLabel: '유휴',
+      reasonText: '유휴',
+      agentLabel: '셸',
+      locationLabel: '패널 1 · 왼쪽 위'
+    }),
+    '유휴, 셸, 패널 1 · 왼쪽 위'
+  );
+  assert.equal(
+    formatRowAriaLabel({
+      stateLabel: '작업 중',
+      reasonText: '단위 테스트 실행 중 · 12s',
+      agentLabel: 'codex',
+      locationLabel: ''
+    }),
+    '작업 중, 단위 테스트 실행 중 · 12s, codex'
+  );
+});

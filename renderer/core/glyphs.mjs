@@ -45,8 +45,8 @@ export function stateIconNodes(state, { variant = 'solid', value = 0.5 } = {}) {
   const isLine = variant === 'line';
   const ink = isLine ? 'currentColor' : '#111111';
   const badgeCircle = isLine
-    ? ['circle', { cx: '8', cy: '8', r: '6.2', fill: 'currentColor', 'fill-opacity': '0.16', stroke: 'currentColor', 'stroke-width': '1.5', ...STROKE_CAPS }]
-    : ['circle', { cx: '8', cy: '8', r: '7', fill: 'currentColor' }];
+    ? ['circle', { cx: '8', cy: '8', r: '6.2', fill: 'currentColor', 'fill-opacity': '0.16', stroke: 'currentColor', 'stroke-width': '1.5', class: 'status-badge-bg', ...STROKE_CAPS }]
+    : ['circle', { cx: '8', cy: '8', r: '7', fill: 'currentColor', class: 'status-badge-bg' }];
 
   switch (state) {
     case 'working':
@@ -69,13 +69,13 @@ export function stateIconNodes(state, { variant = 'solid', value = 0.5 } = {}) {
     case 'running':
       return [
         badgeCircle,
-        ['path', { d: 'M6.5 5.2v5.6L11 8z', fill: ink }]
+        ['path', { d: 'M6.5 5.2v5.6L11 8z', fill: ink, class: 'status-badge-ink-fill' }]
       ];
     case 'waiting':
       return [
         badgeCircle,
-        ['path', { d: 'M6.2 6.3a1.9 1.9 0 1 1 2.7 1.7c-.6.3-.9.7-.9 1.4', fill: 'none', stroke: ink, 'stroke-width': '1.7', ...STROKE_CAPS }],
-        ['circle', { cx: '8', cy: '11.6', r: '1', fill: ink }]
+        ['path', { d: 'M6.2 6.3a1.9 1.9 0 1 1 2.7 1.7c-.6.3-.9.7-.9 1.4', fill: 'none', stroke: ink, 'stroke-width': '1.7', class: 'status-badge-ink-stroke', ...STROKE_CAPS }],
+        ['circle', { cx: '8', cy: '11.6', r: '1', fill: ink, class: 'status-badge-ink-fill' }]
       ];
     case 'question':
       // Lucide message-circle-question (16x16)
@@ -112,12 +112,12 @@ export function stateIconNodes(state, { variant = 'solid', value = 0.5 } = {}) {
     case 'failed':
       return [
         badgeCircle,
-        ['path', { d: 'M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8', fill: 'none', stroke: ink, 'stroke-width': '1.8', ...STROKE_CAPS }]
+        ['path', { d: 'M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8', fill: 'none', stroke: ink, 'stroke-width': '1.8', class: 'status-badge-ink-stroke', ...STROKE_CAPS }]
       ];
     case 'done':
       return [
         badgeCircle,
-        ['path', { d: 'M5 8.2l2 2 4-4.2', fill: 'none', stroke: ink, 'stroke-width': '1.8', ...STROKE_CAPS }]
+        ['path', { d: 'M5 8.2l2 2 4-4.2', fill: 'none', stroke: ink, 'stroke-width': '1.8', class: 'status-badge-ink-stroke', ...STROKE_CAPS }]
       ];
     case 'blocked':
       return [

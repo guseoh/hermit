@@ -5,7 +5,8 @@ import {
   computeLocationGlyph,
   resolveRowName,
   formatReasonText,
-  formatRowAge
+  formatRowAge,
+  formatRowAriaLabel
 } from '../core/sidebar-model.mjs';
 
 function formatDurationShort(ms) {
@@ -239,8 +240,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (rightSlot.childElementCount > 0) metaLine.append(rightSlot);
 
     main.append(line, metaLine);
+    const locationLabel = locGlyph?.label || item.location || '';
     main.title = [resolvedName, item.cwd, locGlyph?.tooltip, item.task?.worktree ? 'worktree · ' + item.task.worktree.branch : ''].filter(Boolean).join('\n');
-    main.setAttribute('aria-label', [stateLabel, reasonText, model.agentLabel(item.agent), locGlyph?.label || item.location].filter(Boolean).join(', '));
+    main.setAttribute('aria-label', formatRowAriaLabel({
+      stateLabel,
+      reasonText,
+      agentLabel: model.agentLabel(item.agent),
+      locationLabel
+    }));
 
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';

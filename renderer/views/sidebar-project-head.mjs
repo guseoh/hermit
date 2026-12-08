@@ -66,7 +66,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     btn.className = 'space-group-btn';
     btn.setAttribute('aria-expanded', String(!folded));
     const branchName = headInfo?.branch || summary?.branch || '';
+    const aggSummary = agg.hasActive
+      ? agg.entries.map(e => `${e.label} ${e.count}`).join(', ')
+      : (agg.total > 0 ? `유휴 ${agg.total}` : '');
+    btn.setAttribute('aria-label', [group.project, branchName, aggSummary].filter(Boolean).join(', '));
     btn.title = (group.folder || group.project) + (branchName ? '\n브랜치: ' + branchName : '') +
+      (aggSummary ? '\n' + aggSummary : '') +
       '\n클릭해 하위 터미널 접기/펼치기 · 우클릭해 Space 메뉴';
     btn.onclick = onToggle;
 

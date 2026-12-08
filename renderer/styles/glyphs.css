@@ -82,7 +82,48 @@
 .status-svg-done { color: var(--state-done); }
 .status-svg-blocked,
 .status-svg-idle,
-.status-svg-exited { color: #8a8a8a; }
+.status-svg-exited { color: var(--muted-foreground); }
+
+:root[data-theme="light"] .agent-tile[data-agent="codex"],
+:root[data-theme="light"] .agent-tile[data-agent="shell"],
+:root[data-theme="light"] .agent-tile[data-agent="custom"] {
+  background: var(--secondary);
+  color: var(--foreground);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+:root[data-theme="light"] .agent-tile[data-agent="claude"] {
+  background: color-mix(in srgb, var(--claude) 14%, var(--canvas));
+  color: var(--claude);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--claude) 28%, transparent);
+}
+:root[data-theme="light"] .agent-tile[data-agent="agy"] {
+  background: color-mix(in srgb, var(--unread) 12%, var(--canvas));
+  color: var(--unread);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--unread) 24%, transparent);
+}
+:root[data-theme="light"] .status-badge-ink-stroke {
+  stroke: #ffffff;
+}
+:root[data-theme="light"] .status-badge-ink-fill {
+  fill: #ffffff;
+}
+@media (forced-colors: active) {
+  .status-svg {
+    color: CanvasText;
+    forced-color-adjust: auto;
+  }
+  .status-badge-bg {
+    fill: Canvas;
+    stroke: CanvasText;
+    stroke-width: 1.5;
+  }
+  .status-badge-ink-stroke {
+    stroke: CanvasText;
+  }
+  .status-badge-ink-fill {
+    fill: CanvasText;
+  }
+}
 
 @keyframes hermit-glyph-spin { to { transform: rotate(360deg); } }
 .status-svg-working { animation: hermit-glyph-spin 1.1s linear infinite; }

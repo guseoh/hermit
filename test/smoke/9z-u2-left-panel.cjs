@@ -1,6 +1,7 @@
 // U2·B1–B6 스모크: 고정 시나리오(셸 3개, Claude 승인 대기 1개, Codex 작업 중 1개, 2×2 분할)를 284px·240px·420px 및 1024×738에서 검증한다.
-module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) => {
+module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, command }) => {
   const prevWidth = await evaluate('document.body.style.getPropertyValue("--workspaces-custom")');
+  const prevTheme = await evaluate('window.hermitTheme?.get?.().source ?? "dark"');
   const initialLeaves = await evaluate('leaves().length');
   const createdPaneIds = [];
   const cwd = fixtures[0].cwd;
@@ -250,8 +251,69 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
       await sleep(150);
       await shot('u2-width-' + w);
     }
+
+    // 8) B10 접근성: 행 aria-label("상태, 이유, 에이전트, 위치" 순서), 공간 헤더 aria-label, 라이트·고대비 테마 검증
+    await evaluate(`(() => {
+      document.body.style.setProperty("--workspaces-custom", "284px");
+      const pc = panes.get(${JSON.stringify(setupInfo.claudeId)});
+      if (pc) {
+        pc.hookState = 'waiting';
+        pc.detectedState = 'waiting';
+        pc.detectedWaitKind = 'approval';
+        pc.detectedWaitingSince = Date.now() - 4 * 60000;
+        pc.detectedSummary = 'Do you want to proceed with deleting temp files?';
+      }
+      const px = panes.get(${JSON.stringify(setupInfo.codexId)});
+      if (px) {
+        px.hookState = 'working';
+        px.detectedState = 'working';
+        px.detectedSummary = '단위 테스트 실행 중';
+      }
+      tasksSidebar();
+      return true;
+    })()`);
+    const a11yCheck = await evaluate(`(() => {
+      const claudeMain = document.querySelector('[data-terminal-row="' + ${JSON.stringify(setupInfo.claudeId)} + '"] .terminal-row-main');
+      const codexMain = document.querySelector('[data-terminal-row="' + ${JSON.stringify(setupInfo.codexId)} + '"] .terminal-row-main');
+      const shellMain = document.querySelector('[data-terminal-row="' + ${JSON.stringify(setupInfo.shellId)} + '"] .terminal-row-main');
+      const headBtn = document.querySelector('#terminal-rows .space-group-head-2l[data-attention="true"] .space-group-btn');
+      return {
+        claudeAria: claudeMain?.getAttribute('aria-label') || '',
+        codexAria: codexMain?.getAttribute('aria-label') || '',
+        shellAria: shellMain?.getAttribute('aria-label') || '',
+        headAria: headBtn?.getAttribute('aria-label') || ''
+      };
+    })()`);
+    assert.match(a11yCheck.claudeAria, /^승인 대기, Do you want to proceed.*, claude, 패널 \d+/, 'B10: Claude 행 aria-label 순서(상태, 이유, 에이전트, 위치): ' + a11yCheck.claudeAria);
+    assert.match(a11yCheck.codexAria, /^작업 중, 단위 테스트 실행 중.*, codex, 패널 \d+/, 'B10: Codex 행 aria-label 순서(상태, 이유, 에이전트, 위치): ' + a11yCheck.codexAria);
+    assert.match(a11yCheck.shellAria, /^유휴, .*npm test.*, 셸, 패널 \d+/, 'B10: 셸 행 aria-label 순서(상태, 이유, 에이전트, 위치): ' + a11yCheck.shellAria);
+    assert.match(a11yCheck.headAria, /입력 대기 1.*작업 중 1/, 'B10: 공간 헤더 aria-label에 상태 집계 포함: ' + a11yCheck.headAria);
+
+    // 라이트 테마 확인 + 스크린샷
+    await evaluate('window.hermitTheme?.set?.("light"); true');
+    await sleep(200);
+    assert.equal(await evaluate('document.documentElement.dataset.theme'), 'light', 'B10: 라이트 테마 적용');
+    await shot('u2-b10-light-284');
+
+    // 고대비(forced-colors + prefers-contrast) 에뮬레이션 확인 + 스크린샷
+    if (typeof command === 'function') {
+      await command('Emulation.setEmulatedMedia', {
+        features: [
+          { name: 'forced-colors', value: 'active' },
+          { name: 'prefers-contrast', value: 'more' }
+        ]
+      }).catch(() => {});
+      await sleep(200);
+      await shot('u2-b10-highcontrast-284');
+      await command('Emulation.setEmulatedMedia', { features: [] }).catch(() => {});
+    }
+    await evaluate(`window.hermitTheme?.set?.(${JSON.stringify(prevTheme)}); true`);
   } finally {
+    if (typeof command === 'function') {
+      await command('Emulation.setEmulatedMedia', { features: [] }).catch(() => {});
+    }
     await evaluate(`(async () => {
+      await window.hermitTheme?.set?.(${JSON.stringify(prevTheme)});
       setTerminalStateFilter("all");
       for (const id of ${JSON.stringify(createdPaneIds)}) {
         const p = panes.get(id);
