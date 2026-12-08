@@ -703,6 +703,7 @@ function selectPane(pane, focus = false) {
   if (active !== tab) return;
   markPaneSeen(pane);
   refreshPaneControls(tab);
+  window.hermitAgentStrip?.syncAll?.();
   if (changed) {
     status(pane.message ?? '');
     renderResults();
@@ -1049,6 +1050,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
   // WebGL 렌더러(renderer/core/terminal-webgl.mjs). 없거나 실패하면 DOM 렌더러 그대로.
   window.hermitTerminalRenderer?.attach(pane);
   window.hermitTerminalFeatures?.attach(pane);
+  window.hermitAgentStrip?.attach?.(pane);
 
   section.addEventListener('focusin', () => selectPane(pane));
   terminal.onTitleChange(title => {
@@ -1094,6 +1096,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
         document.dispatchEvent(new CustomEvent('workbench-agent-returned', { detail: pane.id }));
       }
       if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
+      window.hermitAgentStrip?.syncPane?.(pane);
       return true;
     }
     // 프롬프트가 그려졌다 = PSReadLine이 입력을 기다린다. Enter를 보내면(아래 onData) 명령이 돌기 시작한 것으로 본다.
@@ -1237,6 +1240,7 @@ function disposePane(pane) {
   window.hermitPortBanner?.clear(pane);
   window.hermitAgentDetector?.clear(pane);
   window.hermitQuotaWatch?.clear(pane);
+  window.hermitAgentStrip?.detach?.(pane);
   window.hermitTerminalRenderer?.release?.(pane);
   pane.terminal.dispose();
   pane.actions.remove();

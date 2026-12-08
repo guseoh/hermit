@@ -286,6 +286,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         bar.hideSuggest();
         bar.closeModelPopover();
       }
+      document.dispatchEvent(new CustomEvent('hermit-composer-open-change', { detail: { open } }));
       if (typeof scheduleFit === 'function') scheduleFit();
     }
 
