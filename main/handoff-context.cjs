@@ -14,6 +14,8 @@ const MAX_HEAD_BYTES = 64 * 1024;
 const MAX_TAIL_BYTES = 512 * 1024;
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'edit_file', 'write_file', 'apply_patch']);
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const ADMIN_COMMAND_RE = /^\/(?:usage|status|cost|context|model|permissions|help|clear|compact|config|doctor)\s*$/i;
+const isAdminCommand = text => ADMIN_COMMAND_RE.test(String(text ?? '').trim());
 
 function clip(value, max) {
   const text = String(value ?? '').replace(/\r\n/g, '\n').trim();
@@ -81,7 +83,7 @@ function parseClaudeJsonlText(headText, tailText, split) {
 
   function isNoiseUserText(text) {
     if (!text) return true;
-    return /^<(?:command-name|local-command|system-reminder)/i.test(text);
+    return /^<(?:command-name|local-command|system-reminder)/i.test(text) || isAdminCommand(text);
   }
 
   let initialGoal = '';
@@ -100,17 +102,24 @@ function parseClaudeJsonlText(headText, tailText, split) {
     }
   }
 
+  let skipAdminReply = false;
   for (const line of tailText.split('\n')) {
     if (!line.trim()) continue;
     let rec;
     try { rec = JSON.parse(line); } catch { continue; }
     if (rec?.type === 'user' && !rec.isMeta) {
       const text = extractTextFromContent(rec.message?.content);
+      if (isAdminCommand(text) || /^<command-name>\/(?:usage|status|cost|context|model|permissions|help|clear|compact|config|doctor)<\/command-name>/i.test(text)) {
+        skipAdminReply = true;
+        continue;
+      }
       if (!isNoiseUserText(text)) {
+        skipAdminReply = false;
         if (!initialGoal) initialGoal = clip(text, 1500);
         userMessages.push(clip(text, 600));
       }
     } else if (rec?.type === 'assistant' && rec.message?.content) {
+      if (skipAdminReply) continue;
       const content = rec.message.content;
       const text = extractTextFromContent(content);
       if (text) assistantMessages.push(text);
@@ -239,6 +248,7 @@ function parseCodexJsonlText(headText, tailText, split) {
   // 같은 답이 agent_message·response_item·task_complete로 여러 번 기록되므로 바로 앞과 같으면 한 번만 센다.
   const pushAssistant = text => { if (assistantMessages.at(-1) !== text) assistantMessages.push(text); };
   let initialGoal = '';
+  let skipAdminReply = false;
 
   function inspectLine(line, collectAll) {
     let rec;
@@ -247,27 +257,31 @@ function parseCodexJsonlText(headText, tailText, split) {
     if (rec?.type === 'event_msg' && payload?.type === 'user_message' && typeof payload.message === 'string') {
       const text = payload.message.trim();
       if (text) {
+        if (isAdminCommand(text)) { skipAdminReply = true; return; }
+        skipAdminReply = false;
         if (!initialGoal) initialGoal = clip(text, 1500);
         if (collectAll) userMessages.push(clip(text, 600));
       }
       return;
     }
     if (rec?.type === 'event_msg' && payload?.type === 'agent_message' && typeof payload.message === 'string') {
-      if (collectAll && payload.message.trim()) pushAssistant(payload.message.trim());
+      if (collectAll && !skipAdminReply && payload.message.trim()) pushAssistant(payload.message.trim());
       return;
     }
     // 0.174~: 턴 끝(task_complete)에 그 턴의 마지막 답이 함께 온다.
     if (rec?.type === 'event_msg' && payload?.type === 'task_complete' && typeof payload.last_agent_message === 'string') {
-      if (collectAll && payload.last_agent_message.trim()) pushAssistant(payload.last_agent_message.trim());
+      if (collectAll && !skipAdminReply && payload.last_agent_message.trim()) pushAssistant(payload.last_agent_message.trim());
       return;
     }
     if (rec?.type === 'response_item' && payload?.type === 'message') {
       const text = extractTextFromContent(payload.content);
       if (!text) return;
       if (payload.role === 'user') {
+        if (isAdminCommand(text)) { skipAdminReply = true; return; }
+        skipAdminReply = false;
         if (!initialGoal) initialGoal = clip(text, 1500);
         if (collectAll) userMessages.push(clip(text, 600));
-      } else if (payload.role === 'assistant' && collectAll) {
+      } else if (payload.role === 'assistant' && collectAll && !skipAdminReply) {
         pushAssistant(text);
       }
     }

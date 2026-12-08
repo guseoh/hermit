@@ -705,13 +705,17 @@ function buildAppearancePane() {
       ['minimal', '미니멀 한 줄'],
       ['custom', '직접 입력']
     ], ricing().bannerPreset, v => { setR({ bannerPreset: v }); for (const leaf of leaves()) if (!leaf.workArea.tabs.size) window.renderWelcome?.(leaf.workArea); }, '시작 화면 배너');
+    const currentPrefix = () => {
+      const p = window.hermitPrefix?.get?.();
+      return p?.enabled && p?.key ? p.key : '';
+    };
     const prefixSel = select([
+      ['', '사용 안 함 (기본)'],
       ['Ctrl+B', 'Ctrl+B (Herdr · tmux 표준)'],
       ['Alt+Space', 'Alt+Space'],
       ['Ctrl+Space', 'Ctrl+Space'],
-      ['Ctrl+A', 'Ctrl+A'],
-      ['', '사용 안 함']
-    ], window.hermitPrefix?.get?.().key ?? 'Ctrl+B', v => window.hermitPrefix?.update?.({ key: v, enabled: !!v }), '리더(Prefix) 키');
+      ['Ctrl+A', 'Ctrl+A']
+    ], currentPrefix(), v => window.hermitPrefix?.update?.(v ? { key: v, enabled: true } : { enabled: false }), '리더(Prefix) 키');
 
     const resetRicing = el('button', 'ghost', '꾸미기 기본값');
     resetRicing.type = 'button';
@@ -752,7 +756,7 @@ function buildAppearancePane() {
       statusSeg.sync(r.statusbarStyle);
       promptSel.value = r.promptTheme;
       bannerSel.value = r.bannerPreset;
-      if (window.hermitPrefix) prefixSel.value = window.hermitPrefix.get().key;
+      if (window.hermitPrefix) prefixSel.value = currentPrefix();
     }
     const origRender = render;
     document.addEventListener('hermit-theme-change', origRender);
@@ -1329,11 +1333,68 @@ function buildInstructionsTab() {
   pane.dataset.settingsPane = 'instructions-mcp';
   const instructions = buildInstructionsPane();
   const mcp = buildMcpPane();
+  const models = buildAgentModelsCard();
   const policy = buildAgentPolicyCard();
   const handoff = buildHandoffPrefsCard();
   const agents = buildAgentsExtra();
-  pane.append(instructions.element, mcp.element, policy.element, handoff.element, agents.element);
-  return { element: pane, refresh: () => { instructions.refresh(); mcp.refresh(); policy.refresh(); handoff.refresh(); agents.refresh(false); }, dirty: instructions.dirty };
+  pane.append(instructions.element, mcp.element, models.element, policy.element, handoff.element, agents.element);
+  return { element: pane, refresh: () => { instructions.refresh(); mcp.refresh(); models.refresh(); policy.refresh(); handoff.refresh(); agents.refresh(false); }, dirty: instructions.dirty };
+}
+
+// A4: 에이전트별 모델 목록 편집(추가·숨김). 피커의 '목록 편집…'에서 여기로 이동한다(T-D8).
+function buildAgentModelsCard() {
+  const list = el('div', 'settings-hub-list');
+  const box = card('에이전트 모델 목록', el('p', 'settings-hub-muted', '컴포저와 모델 피커에 보이는 항목을 숨기거나 새 모델 ID를 추가합니다. 기본 목록은 언제든 다시 켤 수 있습니다.'), list);
+  box.id = 'settings-agent-models';
+
+  function refresh() {
+    const agentsApi = window.hermitAgents;
+    if (!agentsApi) return;
+    const prefs = agentsApi.getModelListPrefs?.() ?? {};
+    list.replaceChildren();
+    for (const provider of ['claude', 'codex']) {
+      const defaults = agentsApi.models?.(provider) ?? [];
+      const entry = prefs[provider] ?? { hidden: [], added: [] };
+      const hiddenSet = new Set(entry.hidden);
+      const group = el('div', 'settings-hub-list');
+      group.append(el('strong', '', agentsApi.name(provider)));
+      for (const m of defaults) {
+        const visible = !hiddenSet.has(m.id);
+        group.append(row(
+          m.label + ' (' + m.id + ')',
+          m.desc || '',
+          toggle(visible, on => { agentsApi.setModelHidden(provider, m.id, !on); refresh(); }, `${agentsApi.name(provider)} ${m.label} 표시`)
+        ));
+      }
+      for (const custom of entry.added) {
+        const rm = el('button', 'ghost', '삭제');
+        rm.type = 'button';
+        rm.onclick = () => { agentsApi.removeCustomModel(provider, custom.id); refresh(); };
+        group.append(row(custom.label + ' (' + custom.id + ')', custom.desc || '사용자 추가 모델', rm));
+      }
+      const addForm = document.createElement('div');
+      addForm.className = 'settings-hub-row';
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.maxLength = 64;
+      input.placeholder = provider === 'claude' ? '추가할 모델 ID (예: claude-opus-5-5)' : '추가할 모델 ID (예: gpt-5.4-pro)';
+      input.setAttribute('aria-label', `${agentsApi.name(provider)} 모델 ID 추가`);
+      const addBtn = el('button', 'ghost', '추가');
+      addBtn.type = 'button';
+      addBtn.onclick = () => {
+        const val = input.value.trim();
+        if (!val) return;
+        agentsApi.addCustomModel(provider, val);
+        input.value = '';
+        refresh();
+      };
+      addForm.append(input, addBtn);
+      group.append(addForm);
+      list.append(group);
+    }
+  }
+  refresh();
+  return { element: box, refresh };
 }
 
 // U6-A: 역할별 담당(renderer/core/agent-policy.mjs). DAG 노드와 단계형 파이프라인이 담당 CLI·모델·권한을 여기서 정한다.

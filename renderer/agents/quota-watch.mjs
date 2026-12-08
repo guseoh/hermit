@@ -1,6 +1,7 @@
 // 한도 소진(Usage Limit) 감지 · 인라인 전환 배너 · 자동 폴백 · 구조화 핸드오프 프롬프트 빌더.
 // 순수 함수(detectQuotaLimit, pickFallbackProvider, formatHandoffPrompt, normalizePrefs)는 DOM 없이 단위 테스트 가능.
 import { parseContract, hasContract, contractRequest } from './handoff-contract.mjs';
+import { isAdminCommand, stripAdminScreens } from '../core/admin-screens.mjs';
 export const handoffPrefsKey = 'hermit-handoff-prefs-v1';
 export const PROVIDERS = ['claude', 'codex', 'agy'];
 export const DEFAULT_PREFS = {
@@ -117,8 +118,11 @@ export function formatHandoffPrompt({
     : `같은 작업 폴더에서 ${titlePart}작업을 이어서 진행하세요. 현재 변경 사항과 아래 맥락을 검토한 뒤 남은 작업을 수행하세요.`;
 
   const branch = context?.git?.branch || gitSnapshot?.branch || '';
-  const initialGoal = (comparePrompt || context?.initialGoal || '').trim().slice(0, 1500);
-  const recentUsers = Array.isArray(context?.recentUserMessages) ? context.recentUserMessages.filter(Boolean) : [];
+  const rawGoal = (comparePrompt || context?.initialGoal || '').trim();
+  const initialGoal = (isAdminCommand(rawGoal) ? '' : rawGoal).slice(0, 1500);
+  const recentUsers = Array.isArray(context?.recentUserMessages)
+    ? context.recentUserMessages.filter(m => Boolean(m) && !isAdminCommand(m))
+    : [];
   const lastSummary = (context?.lastAssistantSummary || '').trim().slice(0, 3500);
   const commits = Array.isArray(context?.git?.commits) ? context.git.commits.slice(0, 12) : [];
   const statusFiles = gitSnapshot?.files?.length
@@ -127,7 +131,7 @@ export function formatHandoffPrompt({
   const editedFiles = Array.isArray(context?.editedFiles) ? context.editedFiles.slice(0, 30) : [];
   const shortstat = context?.git?.shortstat || '';
   const tailBudget = lastSummary ? 2200 : 5000;
-  const trimmedRecent = String(recentTerminal ?? '').trim().slice(-tailBudget);
+  const trimmedRecent = stripAdminScreens(recentTerminal).slice(-tailBudget);
 
   // 구조화 인계 계약(handoff-contract.mjs) 순서: 목표 · 바꾼 파일 · 검증 결과 · 남은 일 · 주의. 그 뒤에 참고 자료.
   // 이전 에이전트가 답 끝에 인계 칸을 남겼으면 그 칸을 쓰고, 없으면 진행 요약 전체를 '남은 일'에 둔다.
@@ -168,19 +172,24 @@ export const handoffItemDefs = [
 
 export function handoffItems(inputs = {}) {
   const context = inputs.context ?? null;
-  const users = (context?.recentUserMessages ?? []).filter(Boolean);
+  const users = (context?.recentUserMessages ?? []).filter(m => Boolean(m) && !isAdminCommand(m));
+  const lastSummary = (context?.lastAssistantSummary ?? '').trim();
+  const hasSummaryOrContract = Boolean(lastSummary) || hasContract(parseContract(lastSummary));
   const files = inputs.gitSnapshot?.files?.length ?? context?.git?.statusFiles?.length ?? 0;
   const commits = context?.git?.commits?.length ?? 0;
   const notes = (inputs.notes ?? []).filter(note => note?.text?.trim());
   const queue = inputs.queuedPrompts?.length ?? 0;
+  const rawTerminal = String(inputs.recentTerminal ?? '').trim();
+  const cleanTerminal = stripAdminScreens(rawTerminal);
+  const goalCandidate = (inputs.comparePrompt || context?.initialGoal || '').trim();
   const reasons = {
-    goal: (inputs.comparePrompt || context?.initialGoal || '').trim() ? '' : '세션 기록에서 원래 요청을 찾지 못했습니다',
-    session: users.length || (context?.lastAssistantSummary ?? '').trim() ? '' : !context || context.source === 'none' ? '세션 기록을 찾지 못했습니다' : '진행 요약이 없습니다',
+    goal: goalCandidate && !isAdminCommand(goalCandidate) ? '' : '세션 기록에서 원래 요청을 찾지 못했습니다',
+    session: users.length || lastSummary ? '' : !context || context.source === 'none' ? '세션 기록을 찾지 못했습니다' : '진행 요약이 없습니다',
     planner: String(inputs.planner ?? '').trim() ? '' : '작업 메모가 없습니다',
     notes: notes.length ? '' : inputs.notesError || '연결한 노트가 없습니다',
     verification: inputs.verification ? '' : '검증 기록이 없습니다',
     git: files || commits ? '' : inputs.gitSnapshot?.root || context?.git?.branch ? '변경·커밋이 없습니다' : 'Git 저장소가 아니거나 읽지 못했습니다',
-    terminal: String(inputs.recentTerminal ?? '').trim() ? '' : '열린 터미널의 출력이 없습니다',
+    terminal: cleanTerminal ? '' : rawTerminal ? '관리 화면 외 출력이 없습니다' : '열린 터미널의 출력이 없습니다',
     queue: queue ? '' : '대기 중인 요청이 없습니다'
   };
   const details = {
@@ -188,9 +197,18 @@ export function handoffItems(inputs = {}) {
     notes: notes.length + '개',
     verification: inputs.verification ? [inputs.verification.profile, inputs.verification.result].filter(Boolean).join(' · ') : '',
     git: [files ? '파일 ' + files + '개' : '', commits ? '커밋 ' + commits + '개' : ''].filter(Boolean).join(' · '),
+    terminal: hasSummaryOrContract ? '진행 요약이 있어 기본 끔' : '',
     queue: queue + '건'
   };
-  return handoffItemDefs.map(([id, label]) => ({ id, label, available: !reasons[id], reason: reasons[id], detail: reasons[id] ? '' : details[id] ?? '' }));
+  return handoffItemDefs.map(([id, label]) => {
+    const available = !reasons[id];
+    const defaultChecked = id === 'terminal' ? (available && !hasSummaryOrContract) : available;
+    return { id, label, available, defaultChecked, reason: reasons[id], detail: reasons[id] ? '' : details[id] ?? '' };
+  });
+}
+
+export function defaultSelectedHandoffItems(inputs = {}) {
+  return new Set(handoffItems(inputs).filter(item => item.defaultChecked).map(item => item.id));
 }
 
 // 고르지 않은 항목을 비운 입력. 브랜치 이름은 기본 정보로 남긴다.
@@ -439,6 +457,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     pickFallbackProvider,
     formatHandoffPrompt,
     handoffItems,
+    defaultSelectedHandoffItems,
     selectHandoffInputs,
     triggerForTest: triggerQuotaHit
   };

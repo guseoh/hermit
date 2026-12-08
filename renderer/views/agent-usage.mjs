@@ -303,8 +303,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   document.addEventListener('focusin', scheduleActive);
   api.onRunUpdate?.(scheduleActive);
 
-  function renderPopover() {
+  function renderPopover({ resetScroll = false } = {}) {
     if (!popover) return;
+    const prevScrollTop = resetScroll ? 0 : (popover.querySelector('.usage-pop-scroll')?.scrollTop ?? 0);
     const providers = availableProviders();
     if (view !== 'all' && !providers.includes(view) && !PROVIDERS.includes(view)) view = 'all';
     popover.replaceChildren();
@@ -326,7 +327,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         const mark = typeof window.agentMark === 'function' ? window.agentMark(key) : el('span');
         btn.append(mark, el('span', '', PROVIDER_META[key].name));
       }
-      btn.onclick = () => { view = key; renderPopover(); renderStatusBar(); };
+      btn.onclick = () => {
+        const changed = view !== key;
+        view = key;
+        renderPopover({ resetScroll: changed });
+        renderStatusBar();
+      };
       tabs.append(btn);
     }
 
@@ -381,7 +387,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     };
     foot.append(accountBtn);
 
-    popover.append(head, sub, body, foot);
+    const scroll = el('div', 'usage-pop-scroll');
+    scroll.append(sub, body, foot);
+    scroll.addEventListener('focusin', event => {
+      event.target?.scrollIntoView?.({ block: 'nearest' });
+    });
+
+    popover.append(head, scroll);
+    scroll.scrollTop = prevScrollTop;
+    if (popover.matches(':popover-open')) placePopover(anchorSegment);
   }
 
   // '전체' 탭: 에이전트마다 한 줄(이름·플랜 + 5h/주간 막대). 줄을 누르면 그 에이전트 탭으로 간다.
@@ -398,7 +412,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     row.type = 'button';
     row.dataset.provider = provider;
     row.title = meta.name + ' 자세히 보기';
-    row.onclick = () => { view = provider; renderPopover(); renderStatusBar(); };
+    row.onclick = () => { view = provider; renderPopover({ resetScroll: true }); renderStatusBar(); };
 
     const top = el('div', 'usage-row-top');
     const brand = el('span', 'usage-row-brand');
@@ -508,10 +522,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   function placePopover(trigger) {
     const anchor = trigger?.getBoundingClientRect() ?? document.getElementById('agent-usage').getBoundingClientRect();
+    popover.style.maxHeight = Math.max(160, Math.floor(anchor.top - 14)) + 'px';
     const size = popover.getBoundingClientRect();
     popover.style.left = Math.max(8, Math.min(anchor.left, innerWidth - size.width - 8)) + 'px';
     popover.style.top = Math.max(8, anchor.top - size.height - 6) + 'px';
   }
+
+  window.addEventListener('resize', () => {
+    if (popover?.matches(':popover-open')) placePopover(anchorSegment);
+  });
 
   function openPopover(trigger, nextView) {
     if (!popover) return;
@@ -525,7 +544,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     anchorSegment = trigger;
     view = PROVIDERS.includes(target) ? target : 'all';
-    renderPopover();
+    renderPopover({ resetScroll: true });
     if (!isOpen) {
       popover.style.left = '0px';
       popover.style.top = '0px';

@@ -7,15 +7,44 @@ async function load(rel) {
   return import(pathToFileURL(path.join(__dirname, '..', rel)).href);
 }
 
-test('prefix-keys는 Ctrl+B 기본 설정과 2연타 패스스루 바이트를 반환한다', async () => {
+test('prefix-keys는 기본값 끔(enabled: false)과 2연타 패스스루 바이트를 반환한다', async () => {
   const { normalizePrefixConfig, passThroughByte, matchPrefixEvent } = await load('renderer/core/prefix-keys.mjs');
   const def = normalizePrefixConfig(null);
-  assert.equal(def.enabled, true);
+  assert.equal(def.enabled, false);
   assert.equal(def.key, 'Ctrl+B');
   assert.equal(passThroughByte('Ctrl+B'), '\x02');
   assert.equal(passThroughByte('Ctrl+A'), '\x01');
   assert.equal(matchPrefixEvent({ ctrlKey: true, altKey: false, shiftKey: false, metaKey: false, code: 'KeyB' }, 'Ctrl+B'), true);
   assert.equal(matchPrefixEvent({ ctrlKey: true, altKey: false, shiftKey: true, metaKey: false, code: 'KeyB' }, 'Ctrl+B'), false);
+});
+
+test('migratePrefixConfig: 기존 기본값(true, Ctrl+B)은 한 번만 끄고 안내하며, 사용자 지정·재활성화는 보존한다', async () => {
+  const { migratePrefixConfig } = await load('renderer/core/prefix-keys.mjs');
+
+  // 1) 신규 사용자(저장 없음): 기본값 false, 안내 없음
+  const fresh = migratePrefixConfig(null, false);
+  assert.equal(fresh.config.enabled, false);
+  assert.equal(fresh.migrated, true);
+  assert.equal(fresh.notify, false);
+
+  // 2) 기존 기본값(true, Ctrl+B) 저장 사용자: 끄고 안내 1회
+  const legacyDefault = migratePrefixConfig({ enabled: true, key: 'Ctrl+B', timeoutMs: 1800 }, false);
+  assert.equal(legacyDefault.config.enabled, false);
+  assert.equal(legacyDefault.migrated, true);
+  assert.equal(legacyDefault.notify, true);
+
+  // 3) 이미 이전된 뒤 사용자가 다시 켠 경우: 그대로 유지
+  const reEnabled = migratePrefixConfig({ enabled: true, key: 'Ctrl+B', timeoutMs: 1800 }, true);
+  assert.equal(reEnabled.config.enabled, true);
+  assert.equal(reEnabled.migrated, false);
+  assert.equal(reEnabled.notify, false);
+
+  // 4) 다른 리더 키(Alt+Space)를 직접 지정했던 사용자: 끄지 않음
+  const custom = migratePrefixConfig({ enabled: true, key: 'Alt+Space', timeoutMs: 1800 }, false);
+  assert.equal(custom.config.enabled, true);
+  assert.equal(custom.config.key, 'Alt+Space');
+  assert.equal(custom.migrated, true);
+  assert.equal(custom.notify, false);
 });
 
 test('findNeighborPane은 2x2 분할 그리드에서 상하좌우 인접 패인을 정확히 찾는다', async () => {

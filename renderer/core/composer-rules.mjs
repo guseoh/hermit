@@ -16,19 +16,30 @@ const EFFORT_LABELS = Object.freeze({
   low: '낮음',
   medium: '중간',
   high: '높음',
-  xhigh: '최대',
+  xhigh: '매우 높음',
   max: '최대'
 });
 
-// 지원 표에 있는 추론 수준만 최대 4칸 분할 버튼(낮음·중간·높음·최대)으로 반환한다.
+const EFFORT_ORDER = Object.freeze(['low', 'medium', 'high', 'xhigh', 'max']);
+
+// A3: 지원 표의 추론 수준을 빠뜨리지 않고 그대로 노출하며, 맨 앞에 '기본'(null, 인수 없음) 칸을 둔다.
 export function effortOptionsFor(provider, caps) {
   if (!caps?.effort || caps.effort.supported !== true) return [];
   const raw = Array.isArray(caps.effort.values) ? caps.effort.values : [];
   if (!raw.length) return [];
-  const preferred = ['low', 'medium', 'high', raw.includes('max') ? 'max' : (raw.includes('xhigh') ? 'xhigh' : null)].filter(Boolean);
-  const out = [];
-  for (const v of preferred) {
-    if (raw.includes(v)) out.push({ value: v, label: EFFORT_LABELS[v] || v });
+  const out = [{ value: null, label: '기본' }];
+  const seen = new Set();
+  for (const v of EFFORT_ORDER) {
+    if (raw.includes(v)) {
+      seen.add(v);
+      out.push({ value: v, label: EFFORT_LABELS[v] || v });
+    }
+  }
+  for (const v of raw) {
+    if (typeof v === 'string' && v.trim() && !seen.has(v)) {
+      seen.add(v);
+      out.push({ value: v, label: EFFORT_LABELS[v] || v });
+    }
   }
   return out;
 }
@@ -118,7 +129,7 @@ export function formatArgsPreview({ provider = 'claude', model = null, effort = 
     }
   }
 
-  return parts.length ? parts.join(' ') : 'CLI 기본값';
+  return parts.length ? parts.join(' ') : '추가 인수 없음';
 }
 
 export function formatShortTokens(n) {

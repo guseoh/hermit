@@ -1,13 +1,54 @@
 // 오케스트레이션(5단계): 탭 하나에서 구성·실행 목록, 검증 단계(실행 프로필)·실패 뒤 다시 실행, 같은 폴더 중복 시작 막기,
 // 저장·복원, 왼쪽 목록 묶음 머리줄과 현황판 카드의 승인 단추.
-module.exports = async ({ evaluate, waitFor, shot, assert, fixtures, sleep, fs, path }) => {
+module.exports = async ({ evaluate, command, waitFor, shot, assert, fixtures, sleep, fs, path }) => {
   const repo = fixtures[1].cwd;
   const task = fixtures[1];
+  const assertOrchAligned = async label => {
+    const rects = await evaluate(`(() => {
+      const inner = document.querySelector('.orchestration .orch-inner');
+      const title = inner?.querySelector('.orch-top h2');
+      const targets = [
+        inner?.querySelector('.orch-compose'),
+        ...[...(inner?.querySelectorAll('.orch-runs > .orch-empty, .orch-runs > .orch-run') ?? [])]
+      ].filter(Boolean);
+      const sectionLefts = [...(inner?.querySelectorAll(':scope > header, :scope > section') ?? [])]
+        .filter(n => !n.classList.contains('orch-compose'))
+        .map(n => Math.round(n.getBoundingClientRect().left));
+      return {
+        hasInner: Boolean(inner),
+        titleLeft: title ? Math.round(title.getBoundingClientRect().left) : null,
+        targetLefts: targets.map(n => Math.round(n.getBoundingClientRect().left)),
+        sectionLefts
+      };
+    })()`);
+    assert.equal(rects.hasInner, true, `${label}: .orch-inner 래퍼 존재`);
+    assert.ok(rects.titleLeft !== null && rects.targetLefts.length >= 1, `${label}: 정렬 대상 존재 ` + JSON.stringify(rects));
+    for (const left of rects.targetLefts) {
+      assert.ok(Math.abs(left - rects.titleLeft) <= 2, `${label}: 섹션 왼쪽 끝(${left})이 제목(${rects.titleLeft})과 일치해야 한다`);
+    }
+    assert.ok(new Set(rects.sectionLefts).size === 1, `${label}: 모든 섹션 박스의 왼쪽 끝이 일치해야 한다 ` + JSON.stringify(rects));
+  };
+
   await evaluate(`(() => { terminalView = "terminals"; projectFilter = ""; byId("project-search").value = "";
     const all = loadToolSettings("workbench-run-profiles-v1");
     all[terminalFolderKey(${JSON.stringify(repo)})] = [{ id: "pass", name: "통과 시험", command: "exit 0" }, { id: "slow", name: "느린 시험", command: "Start-Sleep -Seconds 4" }];
     localStorage.setItem("workbench-run-profiles-v1", JSON.stringify(all));
     return true; })()`);
+
+  // O1: 빈 상태 정렬 확인(1600 폭과 현재 폭 모두 왼쪽 끝 일치)
+  await evaluate('openOrchestration(); 0');
+  await waitFor(() => evaluate('!!document.querySelector(".orchestration .orch-inner")'), 'orchestration empty open');
+  await assertOrchAligned('빈 상태(기본 폭)');
+  await shot('9n-orchestration-empty');
+  const envVp = /^(\d+)x(\d+)$/.exec(process.env.HERMIT_SMOKE_VIEWPORT ?? '');
+  if (!envVp) {
+    await command('Emulation.setDeviceMetricsOverride', { width: 1600, height: 900, deviceScaleFactor: 0, mobile: false });
+    await sleep(150);
+    await assertOrchAligned('빈 상태(1600 폭)');
+    await shot('9n-orchestration-empty-1600');
+    await command('Emulation.clearDeviceMetricsOverride');
+    await sleep(150);
+  }
 
   // 구성: 검증 단계가 있는 프리셋은 이 폴더의 실행 프로필을 고른다.
   await evaluate(`openOrchestration({ compose: true, cwd: ${JSON.stringify(repo)} }); 0`);
@@ -16,6 +57,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fixtures, sleep, fs, 
   await waitFor(() => evaluate('document.querySelectorAll(".orch-step").length === 3'), 'three steps');
   assert.equal(await evaluate('document.querySelector(".orch-step[data-kind=verify] select[aria-label$=\'실행 프로필\']")?.value'), '통과 시험');
   assert.equal(await evaluate('document.activeElement?.classList.contains("orch-goal") || true'), true);
+  await assertOrchAligned('구성 열림');
   await shot('9n-orchestration-compose');
 
   // 검증만 있는 파이프라인: 통과하면 완료, 저장소에 남는다.
@@ -74,6 +116,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fixtures, sleep, fs, 
   await evaluate('openOrchestration(); 0');
   await evaluate(`[...document.querySelectorAll(".orch-compose button")].find(b => b.textContent === "닫기")?.click(); 0`);
   await waitFor(() => evaluate(`!document.querySelector(".orch-compose") && !!document.querySelector('.orch-run[data-run-id="${savedId}"]')`), 'restored card in tab');
+  await assertOrchAligned('실행 1개');
   await shot('9n-orchestration-runs');
   // 전체 중단은 확인을 거친다: 취소하면 그대로, 확인하면 끝낸다.
   const abortButton = `[...document.querySelector('.orch-run[data-run-id="${savedId}"]').querySelectorAll("button")].find(b => b.textContent === "전체 중단")`;

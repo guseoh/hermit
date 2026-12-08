@@ -319,7 +319,9 @@ function render() {
   const dagSection = window.hermitDagView?.section?.();
   if (dagSection) sections.push(dagSection);
   sections.push(list('진행 중·멈춤', live, '진행 중인 파이프라인이 없습니다.'), list('지난 실행', past.slice(0, 20), '아직 없습니다.'));
-  host.replaceChildren(...sections);
+  const inner = el('div', 'orch-inner');
+  inner.append(...sections);
+  host.replaceChildren(inner);
   host.scrollTop = scroll;
 }
 
@@ -329,12 +331,13 @@ function schedule() {
   if (draft.open && tab.host.querySelector('.orch-compose')) {
     renderFrame = requestAnimationFrame(() => {
       renderFrame = 0;
-      const oldDag = tab.host.querySelector(':scope > .dag-runs');
+      const container = tab.host.querySelector(':scope > .orch-inner') ?? tab.host;
+      const oldDag = container.querySelector(':scope > .dag-runs');
       const nextDag = window.hermitDagView?.section?.();
       if (oldDag && nextDag) oldDag.replaceWith(nextDag);
       else if (oldDag) oldDag.remove();
-      else if (nextDag) tab.host.querySelector(':scope > .orch-runs')?.before(nextDag);
-      const sections = tab.host.querySelectorAll(':scope > .orch-runs:not(.dag-runs)');
+      else if (nextDag) container.querySelector(':scope > .orch-runs')?.before(nextDag);
+      const sections = container.querySelectorAll(':scope > .orch-runs:not(.dag-runs)');
       const runs = orchestrator().getRuns();
       const live = runs.filter(run => !['completed', 'aborted'].includes(run.status));
       const past = runs.filter(run => !live.includes(run));

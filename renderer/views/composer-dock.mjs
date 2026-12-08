@@ -84,7 +84,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const bar = createComposerBar({
       mode: 'terminal',
       inputId: 'composer-input',
-      placeholder: '프롬프트 입력 (Enter 전송 · Shift+Enter 줄바꿈 · @파일/diff/error · /프리셋 · Ctrl+V 스크린샷)',
+      placeholder: '메시지 보내기 · / 프리셋 · @ 첨부',
       getContext: () => {
         const pane = activePane();
         const item = pane && typeof paneItem === 'function' ? paneItem(pane) : null;
@@ -95,8 +95,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         const st = item?.state ?? 'idle';
         const busy = st === 'working' || st === 'running';
         const session = pane ? (window.hermitSessions?.get?.(pane.id) ?? item?.session ?? null) : null;
-        const model = task?.model ?? pane?.nextModel ?? session?.model ?? null;
-        const effort = task?.effort ?? pane?.nextEffort ?? session?.effort ?? null;
+        const model = task?.model ?? pane?.nextModel ?? null;
+        const effort = task?.effort ?? pane?.nextEffort ?? null;
         const permission = task?.permission ?? pane?.nextPermission ?? 'default';
         const switchStatus = pane ? window.hermitModelSwitch?.statusOf?.(pane.id) ?? null : null;
         return {

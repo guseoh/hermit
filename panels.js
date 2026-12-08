@@ -294,10 +294,34 @@ function orderedAreaTabs(area) {
   return [...area.tabs].sort((a, b) => (order.get(a) ?? Infinity) - (order.get(b) ?? Infinity));
 }
 
-// 탭 이름·아이콘·상태: 작업 세션은 에이전트 마크와 작업 이름, 터미널은 실행한 도구의 마크.
+// 탭 이름·아이콘·상태: 작업 세션은 에이전트 마크와 작업 이름, 터미널은 실행 중인 에이전트가 있으면 그 마크를 우선한다(A6).
 function tabLabel(tab) { return tab.task?.name ?? tab.name; }
+function tabEffectiveLauncher(tab) {
+  if (tab.isAgentChat) return tab.provider;
+  const running = tab.activePane ? window.hermitTerminalConfig?.runningAgent?.(tab.activePane) : null;
+  return running || (tab.task?.provider ?? tab.activePane?.launcher);
+}
+function tabTooltip(item) {
+  const running = !item.isAgentChat && item.activePane ? window.hermitTerminalConfig?.runningAgent?.(item.activePane) : null;
+  const where = item.task?.worktree?.branch ?? item.activePane?.promptDirectory ?? item.activePane?.cwd ?? item.cwd;
+  const sessionKey = item.isAgentChat ? item.chatId : item.activePane?.id;
+  const session = sessionKey ? window.hermitSessions?.get?.(sessionKey) : null;
+  const effectiveAgent = item.isAgentChat ? item.provider : (running || item.task?.provider || (hermitAgents.isAgent(item.activePane?.launcher) ? item.activePane.launcher : null));
+  const modelRaw = session?.model ?? item.task?.model ?? item.activePane?.nextModel ?? null;
+  const resolvedAlias = effectiveAgent && modelRaw ? (window.hermitSessions?.resolveAlias?.(effectiveAgent, modelRaw) ?? null) : null;
+  const modelLabel = effectiveAgent && modelRaw
+    ? (window.hermitAgents?.displayModel?.(effectiveAgent, modelRaw, { resolved: resolvedAlias }) || modelRaw)
+    : '';
+  const kind = item.isAgentChat
+    ? [hermitAgents.name(item.provider) || item.provider, modelLabel, '채팅'].filter(Boolean).join(' · ')
+    : effectiveAgent
+      ? [hermitAgents.name(effectiveAgent) || effectiveAgent, modelLabel, '터미널'].filter(Boolean).join(' · ')
+      : item.activePane ? paneTitle(item.activePane.launcher) : '';
+  const meta = [kind, where].filter(Boolean).join(' · ');
+  return tabLabel(item) + (meta ? '\n' + meta : '') + '\n가운데 클릭으로 닫기 · 두 번 클릭으로 이름 변경 · 끌어서 이동·분할';
+}
 function tabIcon(tab) {
-  const launcher = tab.isAgentChat ? tab.provider : (tab.task?.provider ?? tab.activePane?.launcher);
+  const launcher = tabEffectiveLauncher(tab);
   const glyphs = window.hermitGlyphs;
   const useCustomPack = tab.panes && launcher && window.hermitIconPack && window.hermitIconPack.getPack() !== 'sharp-svg';
   let icon;
@@ -338,12 +362,17 @@ function tabState(tab) {
   return 'idle';
 }
 
-// 목록이 다시 그려질 때 탭 기호만 바꾼다(탭 줄 전체를 다시 그리지 않는다).
+// 목록이 다시 그려질 때 탭 기호와 툴팁(모델 버전 포함)을 맞춘다(탭 줄 전체를 다시 그리지 않는다).
 function refreshTabGlyphs() {
   for (const element of panelTree.querySelectorAll('.work-tab')) {
     const glyph = element.querySelector('.state-glyph');
     const state = element.workspaceTab && tabState(element.workspaceTab);
     if (glyph && state && glyph.dataset.state !== state) glyph.replaceWith(stateGlyph(state));
+    const select = element.querySelector('.work-tab-select');
+    if (select && element.workspaceTab) {
+      const nextTitle = tabTooltip(element.workspaceTab);
+      if (select.title !== nextTitle) select.title = nextTitle;
+    }
   }
 }
 
@@ -377,10 +406,7 @@ function tabElement(item, area) {
   const label = document.createElement('span');
   label.className = 'work-tab-label';
   label.textContent = tabLabel(item);
-  const where = item.task?.worktree?.branch ?? item.activePane?.promptDirectory ?? item.activePane?.cwd ?? item.cwd;
-  const kind = item.task ? agentName(item.task) : item.activePane ? paneTitle(item.activePane.launcher) : '';
-  const meta = [kind, where].filter(Boolean).join(' · ');
-  select.title = tabLabel(item) + (meta ? '\n' + meta : '') + '\n가운데 클릭으로 닫기 · 두 번 클릭으로 이름 변경 · 끌어서 이동·분할';
+  select.title = tabTooltip(item);
   select.append(tabIcon(item), label, stateGlyph(tabState(item)));
   if (item.task) {
     tab.dataset.taskId = item.task.id;

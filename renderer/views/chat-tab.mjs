@@ -434,7 +434,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     const composerBar = createComposerBar({
       mode: 'chat',
-      placeholder: `${providerLabel}에게 메시지 보내기 (Enter 전송 · Shift+Enter 줄바꿈 · @파일/diff/error · /프리셋 · Ctrl+V 스크린샷)`,
+      placeholder: '메시지 보내기 · / 프리셋 · @ 첨부',
       getContext: () => ({
         provider,
         cwd: workCwd,

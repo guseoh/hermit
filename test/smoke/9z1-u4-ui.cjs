@@ -4,15 +4,20 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fs, path, fixt
   // 1) 채팅 탭: 사용자 입력 띠, 작업 블록(펼침/오류 끝 8줄/접힘), 턴 바닥 줄, 공용 컴포저 바, 모델·세션 팝오버
   await evaluate(`(() => {
     const cwd = ${JSON.stringify(fixtures[1].cwd)};
-    const ctl = openAgentChatTab({ provider: 'claude', cwd });
-    window.__u4Chat = ctl;
-    // 가짜 capabilities와 세션 정보를 주입해 팝오버와 컨텍스트 칩을 결정적으로 검증한다.
+    // 가짜 capabilities·CLI 설정을 탭 생성 전에 먼저 주입해 비동기 IPC 응답이 테스트 캐시를 덮어쓰지 않게 한다.
     window.hermitComposerBar.capsCache.set('claude', {
       provider: 'claude', installed: true, version: '2.1.337',
       model: { supported: true, flag: '--model' },
-      effort: { supported: true, flag: '--effort', values: ['low', 'medium', 'high', 'max'] },
+      effort: { supported: true, flag: '--effort', values: ['low', 'medium', 'high', 'xhigh', 'max'] },
       permissionModes: { supported: true, flag: '--permission-mode', values: ['plan', 'acceptEdits', 'auto'] }
     });
+    window.hermitComposerBar.cliConfigCache.set('claude', {
+      at: Date.now(),
+      data: { provider: 'claude', model: 'opus', effort: null, source: 'settings.json', found: true }
+    });
+    window.hermitSessions?.rememberAlias?.('claude', 'opus', 'claude-opus-5-5');
+    const ctl = openAgentChatTab({ provider: 'claude', cwd });
+    window.__u4Chat = ctl;
     window.hermitSessions?.setForTest?.(ctl.chatId, {
       provider: 'claude', sessionId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
       model: 'claude-sonnet-4-6', contextTokens: 64000, contextWindow: 200000,
@@ -43,17 +48,29 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fs, path, fixt
   assert.equal(await evaluate('document.querySelector(".agent-chat-tab .composer-sel-chip.run-ctx")?.textContent.trim()'), '32%', '컨텍스트 게이지 32%');
   await shot('u4-chat-workblock');
 
-  // 모델 팝오버 열기
+  // 모델 팝오버 열기 (A3: 6칸 추론·매우 높음/최대 구분·기본='추가 인수 없음' + A4: CLI 기본값 실제 모델·목록 편집·방패 아이콘)
   await evaluate('document.querySelector(".agent-chat-tab .composer-sel-chip.run-model").click(); true');
   assert.equal(await evaluate('document.querySelector(".agent-chat-tab .composer-model-popover")?.hidden'), false, '모델 팝오버 열림');
-  assert.equal(await evaluate('document.querySelectorAll(".agent-chat-tab .cmp-effort-btn").length'), 4, '추론 4칸 분할 버튼');
+  assert.deepEqual(
+    await evaluate('[...document.querySelectorAll(".agent-chat-tab .cmp-effort-btn")].map(b => b.textContent)'),
+    ['기본', '낮음', '중간', '높음', '매우 높음', '최대'],
+    'A3: Claude 추론 6칸 분할 버튼'
+  );
+  assert.equal(await evaluate('document.querySelector(".agent-chat-tab .cmp-pop-preview")?.textContent'), '추가 인수 없음', 'A3/A4: 기본 선택 시 추가 인수 없음');
+  assert.equal(await evaluate('document.querySelector(".agent-chat-tab .cmp-pop-preview")?.dataset.empty'), 'true', 'A4: 추가 인수 없음은 일반 글꼴');
+  assert.ok(await evaluate('document.querySelector(".agent-chat-tab .composer-model-popover")?.textContent.includes("CLI 기본값: 지금 Opus 5.5")'), 'A4: CLI 기본값 실제 모델 표시');
+  assert.ok(await evaluate('!!document.querySelector(".agent-chat-tab .cmp-pop-edit-list")'), 'A4: 목록 편집 항목 존재');
+  assert.ok(await evaluate('!!document.querySelector(".agent-chat-tab .composer-sel-chip.run-perm .composer-chip-ico svg")'), 'A4: 권한 칩 방패 아이콘');
+  assert.equal(await evaluate('(() => { const pop = document.querySelector(".agent-chat-tab .composer-model-popover"); const tab = document.querySelector(".agent-chat-tab"); const pr = pop.getBoundingClientRect(), tr = tab.getBoundingClientRect(); const seg = pop.querySelector(".cmp-effort-seg"); const btns = [...seg.querySelectorAll(".cmp-effort-btn")]; return pr.left >= tr.left - 1 && pr.right <= tr.right + 1 && seg.scrollWidth <= seg.clientWidth + 1 && btns.every(b => b.scrollWidth <= b.clientWidth + 1); })()'), true, 'A3: 1024px 분할 패널에서도 모델 팝오버와 추론 6칸이 잘리지 않는다');
   await shot('u4-model-popover');
   await evaluate('document.querySelector(".agent-chat-tab .composer-sel-chip.run-model").click(); true');
 
-  // 세션 팝오버 열기(5시간·주간 한도 없음 확인)
+  // 세션 팝오버 열기(5시간·주간 한도 없음 확인 + A5 displayModel 버전 표시·원래 ID 툴팁)
   await evaluate('document.querySelector(".agent-chat-tab .composer-sel-chip.run-ctx").click(); true');
   assert.equal(await evaluate('byId("session-info-popover").hidden'), false, '세션 팝오버 열림');
   const spText = await evaluate('byId("session-info-popover").textContent');
+  assert.ok(spText.includes('Sonnet 4.6'), 'A5: 세션 팝오버에 버전 포함 모델명 표시: ' + spText);
+  assert.equal(await evaluate('byId("session-info-popover").querySelector(".sp-val.mono")?.title'), 'claude-sonnet-4-6', 'A5: 원래 모델 ID 툴팁');
   assert.ok(spText.includes('API 환산 어림값') && spText.includes('대화 기록'), spText);
   assert.ok(!spText.includes('주간') && !spText.includes('5시간'), '세션 팝오버에 5시간·주간 한도 금지');
   await shot('u4-session-popover');

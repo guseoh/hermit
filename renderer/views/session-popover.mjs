@@ -85,7 +85,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     mLbl.textContent = '모델';
     const mVal = document.createElement('span');
     mVal.className = 'sp-val mono';
-    mVal.textContent = session?.model || '확인 전';
+    if (session?.model) {
+      const resolved = window.hermitSessions?.resolveAlias?.(provider, session.model) ?? null;
+      mVal.textContent = window.hermitAgents?.displayModel?.(provider, session.model, { resolved }) || session.model;
+      mVal.title = session.model + (session.modelSource === 'screen' ? ' · 화면 기준' : '');
+    } else {
+      mVal.textContent = '확인 전';
+    }
     modelRow.append(mLbl, mVal);
     ctxSec.append(modelRow);
 
@@ -119,10 +125,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     // 이 세션: 턴 수, 입력·출력 토큰, API 환산 어림값
     const statSec = document.createElement('div');
     statSec.className = 'sp-section';
+    const hasTranscript = Boolean(session && session.modelSource !== 'screen');
     const rows = [
-      ['이 세션', session ? `${session.turns ?? 0}턴` : '기록 없음'],
-      ['입력 / 출력', session ? `${formatShortTokens(session.input ?? 0)} / ${formatShortTokens(session.output ?? 0)}` : '—'],
-      ['API 환산 어림값', Number.isFinite(session?.estimatedCostUsd) ? formatUsd(session.estimatedCostUsd) : '—']
+      ['이 세션', hasTranscript ? `${session.turns ?? 0}턴` : '기록 없음'],
+      ['입력 / 출력', hasTranscript ? `${formatShortTokens(session.input ?? 0)} / ${formatShortTokens(session.output ?? 0)}` : '—'],
+      ['API 환산 어림값', hasTranscript && Number.isFinite(session?.estimatedCostUsd) ? formatUsd(session.estimatedCostUsd) : '—']
     ];
     for (const [k, v] of rows) {
       const r = document.createElement('div');
@@ -147,7 +154,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     foot.className = 'sp-foot';
     const src = document.createElement('span');
     src.className = 'sp-source';
-    if (session) {
+    if (session?.modelSource === 'screen') {
+      src.textContent = '화면 기준 · ' + formatAge(session.updatedAt);
+    } else if (session) {
       const parts = ['대화 기록', formatAge(session.updatedAt)];
       if (session.sessionGuess) parts.push('추정');
       src.textContent = parts.join(' · ');

@@ -35,3 +35,33 @@ test('detectScreenState: 권한 대기 > 실패 > 작업 중 우선순위 감지
   const idleHit = detectScreenState(['Ready. Type a message.'], { agent: 'agy' });
   assert.equal(idleHit.state, null);
 });
+
+test('detectAgyScreenModel & detectModelSwitchOutput: agy 시작 배너·하단 줄(마지막 12줄 제한)과 Claude /model 결과를 읽는다', async () => {
+  const { detectAgyScreenModel, detectModelSwitchOutput } = await load();
+
+  // 하단 줄: 마지막 12줄 안에 있으면 읽는다.
+  const bottom = detectAgyScreenModel([
+    'some log line',
+    'Planning · Gemini 4 Neon · High'
+  ]);
+  assert.deepEqual(bottom, { model: 'Gemini 4 Neon', effort: 'high', source: 'screen', from: 'bottom' });
+
+  // 마지막 12줄 바깥에 있는 하단 줄 패턴은 무시한다(영역 제한).
+  const outOfRange = [
+    'Planning · Gemini 4 Neon · High',
+    ...Array.from({ length: 12 }, (_, i) => `normal output line ${i + 1}`)
+  ];
+  assert.equal(detectAgyScreenModel(outOfRange), null);
+
+  // 시작 배너: bannerLines에서 읽는다.
+  const banner = detectAgyScreenModel(
+    Array.from({ length: 15 }, (_, i) => `output ${i}`),
+    { bannerLines: ['Antigravity CLI v1.2', 'Gemini 4 Neon (High)', 'Ready'] }
+  );
+  assert.deepEqual(banner, { model: 'Gemini 4 Neon', effort: 'high', source: 'screen', from: 'banner' });
+
+  // Claude /model 결과 파싱
+  assert.equal(detectModelSwitchOutput('\x1b[32mSet model to Opus 5.5 (claude-opus-5-5)\x1b[0m'), 'Opus 5.5');
+  assert.equal(detectModelSwitchOutput('Set model to claude-opus-5-5.'), 'claude-opus-5-5');
+  assert.equal(detectModelSwitchOutput('normal output'), null);
+});

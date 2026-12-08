@@ -10,13 +10,14 @@ function formatDurationShort(ms) {
   return Math.floor(sec / 60) + 'm' + Math.round(sec % 60) + 's';
 }
 
-function shortModelLabel(model) {
+function formatRowModel(provider, model) {
   const s = String(model ?? '').trim();
   if (!s) return '';
-  if (/opus/i.test(s)) return 'Opus';
-  if (/sonnet/i.test(s)) return 'Sonnet';
-  if (/haiku/i.test(s)) return 'Haiku';
-  return s.length > 18 ? s.slice(0, 18) : s;
+  if (typeof window !== 'undefined' && typeof window.hermitAgents?.displayModel === 'function') {
+    const resolved = window.hermitSessions?.resolveAlias?.(provider, s) ?? null;
+    return window.hermitAgents.displayModel(provider, s, { resolved });
+  }
+  return s.length > 24 ? s.slice(0, 24) : s;
 }
 
 export function buildContextMiniBar(doc, session) {
@@ -126,8 +127,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (isAgent && session?.model) {
       const mEl = document.createElement('span');
       mEl.className = 'terminal-session-model';
-      mEl.textContent = shortModelLabel(session.model);
-      mEl.title = session.model;
+      mEl.textContent = formatRowModel(item.agent, session.model);
+      mEl.title = session.model + (session.modelSource === 'screen' ? ' · 화면 기준' : '');
       metaLine.append(mEl);
     }
     if (isAgent && session) {
