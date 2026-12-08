@@ -1081,6 +1081,8 @@ async function openPane(tab, cwd, launcher, executable, session) {
             }
           }).catch(() => {});
         }
+      } else if (encodedCommand === 'returned' || encodedCommand === 'missing') {
+        pane.agentName = null;
       }
       reportRunMarker(pane, encodedCommand, succeeded, elapsed);
       if (encodedCommand === 'started') setPaneBadge(pane, launcherName(pane.agentName ?? pane.launcher, true) + ' 실행 중');
