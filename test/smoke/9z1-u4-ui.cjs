@@ -4,9 +4,7 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fs, path, fixt
   // 1) 채팅 탭: 사용자 입력 띠, 작업 블록(펼침/오류 끝 8줄/접힘), 턴 바닥 줄, 공용 컴포저 바, 모델·세션 팝오버
   await evaluate(`(() => {
     const cwd = ${JSON.stringify(fixtures[1].cwd)};
-    const ctl = openAgentChatTab({ provider: 'claude', cwd });
-    window.__u4Chat = ctl;
-    // 가짜 capabilities·CLI 설정과 세션 정보를 주입해 팝오버와 컨텍스트 칩을 결정적으로 검증한다.
+    // 가짜 capabilities·CLI 설정을 탭 생성 전에 먼저 주입해 비동기 IPC 응답이 테스트 캐시를 덮어쓰지 않게 한다.
     window.hermitComposerBar.capsCache.set('claude', {
       provider: 'claude', installed: true, version: '2.1.337',
       model: { supported: true, flag: '--model' },
@@ -18,6 +16,8 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fs, path, fixt
       data: { provider: 'claude', model: 'opus', effort: null, source: 'settings.json', found: true }
     });
     window.hermitSessions?.rememberAlias?.('claude', 'opus', 'claude-opus-5-5');
+    const ctl = openAgentChatTab({ provider: 'claude', cwd });
+    window.__u4Chat = ctl;
     window.hermitSessions?.setForTest?.(ctl.chatId, {
       provider: 'claude', sessionId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
       model: 'claude-sonnet-4-6', contextTokens: 64000, contextWindow: 200000,

@@ -1322,7 +1322,7 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 .agent-board-actions button { min-height: 26px; padding: 0 10px; font-size: var(--text-xs); }
 /* 오케스트레이션 탭(renderer/views/orchestration.mjs) */
 .orchestration { overflow: auto; container-type: inline-size; }
-.orchestration > * { max-width: 960px; margin-inline: auto; }
+.orch-inner { width: 100%; max-width: 960px; margin: 0 auto; box-sizing: border-box; }
 .orch-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 16px 16px 8px; }
 .orch-top h2 { margin: 0 8px 0 0; font-size: var(--text-base); font-weight: 600; }
 .orch-flows { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
@@ -1384,7 +1384,6 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 .orch-run .pane-pipeline-steps { font-size: var(--text-2xs); }
 .orch-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .orch-compose { display: grid; gap: 10px; margin: 0 16px 8px; padding: 12px; background: var(--card, var(--sidebar)); border: 1px solid var(--border-strong, var(--border)); border-radius: var(--radius-lg); }
-@container (max-width: 1040px) { .orch-compose { margin-inline: 16px; } }
 .orch-compose-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
 @container (max-width: 560px) { .orch-compose-top { grid-template-columns: 1fr; } }
 .orch-field { display: grid; gap: 4px; min-width: 0; font-size: var(--text-xs); }
