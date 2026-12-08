@@ -705,13 +705,17 @@ function buildAppearancePane() {
       ['minimal', '미니멀 한 줄'],
       ['custom', '직접 입력']
     ], ricing().bannerPreset, v => { setR({ bannerPreset: v }); for (const leaf of leaves()) if (!leaf.workArea.tabs.size) window.renderWelcome?.(leaf.workArea); }, '시작 화면 배너');
+    const currentPrefix = () => {
+      const p = window.hermitPrefix?.get?.();
+      return p?.enabled && p?.key ? p.key : '';
+    };
     const prefixSel = select([
+      ['', '사용 안 함 (기본)'],
       ['Ctrl+B', 'Ctrl+B (Herdr · tmux 표준)'],
       ['Alt+Space', 'Alt+Space'],
       ['Ctrl+Space', 'Ctrl+Space'],
-      ['Ctrl+A', 'Ctrl+A'],
-      ['', '사용 안 함']
-    ], window.hermitPrefix?.get?.().key ?? 'Ctrl+B', v => window.hermitPrefix?.update?.({ key: v, enabled: !!v }), '리더(Prefix) 키');
+      ['Ctrl+A', 'Ctrl+A']
+    ], currentPrefix(), v => window.hermitPrefix?.update?.(v ? { key: v, enabled: true } : { enabled: false }), '리더(Prefix) 키');
 
     const resetRicing = el('button', 'ghost', '꾸미기 기본값');
     resetRicing.type = 'button';
@@ -752,7 +756,7 @@ function buildAppearancePane() {
       statusSeg.sync(r.statusbarStyle);
       promptSel.value = r.promptTheme;
       bannerSel.value = r.bannerPreset;
-      if (window.hermitPrefix) prefixSel.value = window.hermitPrefix.get().key;
+      if (window.hermitPrefix) prefixSel.value = currentPrefix();
     }
     const origRender = render;
     document.addEventListener('hermit-theme-change', origRender);

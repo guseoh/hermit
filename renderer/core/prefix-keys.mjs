@@ -1,10 +1,11 @@
 // Phase 4: tmux/Herdr 스타일 Prefix(리더) 키 엔진(기본 Ctrl+B) + 실시간 Which-Key HUD + 기하 인접 패인 이동.
 // 순수 로직(normalizePrefixConfig, findNeighborPane, passThroughByte)은 DOM 없이 node --test로 검증한다.
 export const storageKey = 'hermit-prefix-v1';
+export const migrationKey = 'hermit-prefix-default-off-v1';
 export const validKeys = ['Ctrl+B', 'Alt+Space', 'Ctrl+Space', 'Ctrl+A', ''];
 
 export const defaults = Object.freeze({
-  enabled: true,
+  enabled: false,
   key: 'Ctrl+B',
   timeoutMs: 1800
 });
@@ -18,6 +19,22 @@ export function normalizePrefixConfig(raw) {
     key,
     timeoutMs: Number.isFinite(timeout) ? Math.max(600, Math.min(5000, Math.round(timeout))) : defaults.timeoutMs
   };
+}
+
+// C10(T-D2): 기존 저장 설정이 이전 기본값(true, Ctrl+B)과 같으면 한 번만 끄고 안내를 띄운다.
+export function migratePrefixConfig(raw, alreadyMigrated = false) {
+  if (alreadyMigrated) {
+    return { config: normalizePrefixConfig(raw), migrated: false, notify: false };
+  }
+  if (!raw || typeof raw !== 'object') {
+    return { config: normalizePrefixConfig(null), migrated: true, notify: false };
+  }
+  const cur = normalizePrefixConfig(raw);
+  const wasOldDefault = raw.enabled === true && (raw.key === undefined || raw.key === 'Ctrl+B');
+  if (wasOldDefault) {
+    return { config: { ...cur, enabled: false }, migrated: true, notify: true };
+  }
+  return { config: cur, migrated: true, notify: false };
 }
 
 export function passThroughByte(key) {
@@ -86,9 +103,20 @@ export const prefixHelpRows = [
 ];
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-  let config;
-  try { config = normalizePrefixConfig(JSON.parse(localStorage.getItem(storageKey) ?? 'null')); }
-  catch { config = { ...defaults }; }
+  let rawSaved = null;
+  try { rawSaved = JSON.parse(localStorage.getItem(storageKey) ?? 'null'); } catch { rawSaved = null; }
+  const alreadyMigrated = localStorage.getItem(migrationKey) === '1';
+  const migration = migratePrefixConfig(rawSaved, alreadyMigrated);
+  let config = migration.config;
+  if (migration.migrated) {
+    try { localStorage.setItem(migrationKey, '1'); } catch {}
+    if (migration.notify) {
+      try { localStorage.setItem(storageKey, JSON.stringify(config)); } catch {}
+      const showNotice = () => window.toast?.('prefix 키를 기본에서 껐습니다 · 설정에서 켤 수 있음', { kind: 'info', timeout: 6000 });
+      if (typeof window.toast === 'function') showNotice();
+      else window.addEventListener('DOMContentLoaded', () => setTimeout(showNotice, 500), { once: true });
+    }
+  }
 
   let mode = 'normal'; // 'normal' | 'prefix' | 'resize'
   let timer = 0;
@@ -124,7 +152,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const badge = document.getElementById('status-mode-badge');
     if (!badge) return;
     badge.dataset.mode = mode;
-    const shortKey = config.key ? config.key.replace('Ctrl+', '^').replace('Alt+', 'A-') : 'OFF';
+    const activeKey = config.enabled && config.key ? config.key : '';
+    const shortKey = activeKey ? activeKey.replace('Ctrl+', '^').replace('Alt+', 'A-') : 'OFF';
+    badge.hidden = mode === 'normal' && !activeKey;
     badge.textContent = mode === 'prefix' ? 'PREFIX ' + shortKey
       : mode === 'resize' ? 'RESIZE (h/j/k/l · Esc)'
         : shortKey;
@@ -279,7 +309,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     toggleHelp() {
       helpPinned = !helpPinned;
       if (helpPinned) {
-        renderHud('HERMIT KEYBINDINGS · 리더 키: ' + (config.key || '꺼짐') + ' (Esc로 닫기)');
+        renderHud('HERMIT KEYBINDINGS · 리더 키: ' + (config.enabled && config.key ? config.key : '꺼짐') + ' (Esc로 닫기)');
         hud.hidden = false;
       } else {
         hud.hidden = true;
