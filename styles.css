@@ -484,7 +484,8 @@ meter[data-severity=critical]::-webkit-meter-even-less-good-value { background: 
   background: var(--popover); color: var(--foreground); border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg); box-shadow: var(--shadow-floating); font-size: var(--text-xs);
 }
-.usage-popover:popover-open { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; overflow: hidden; }
+.usage-popover:popover-open { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 10px; overflow: hidden; }
+.usage-pop-scroll { display: grid; gap: 10px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; align-content: start; }
 .usage-pop-header { display: block; min-width: 0; }
 .usage-pop-subhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; padding: 0 2px; }
 .usage-tabs { display: flex; width: 100%; margin: 0; min-width: 0; }
