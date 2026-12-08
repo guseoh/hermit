@@ -1751,37 +1751,15 @@ async function collectHandoffInputs(resolved, { reason = 'manual', resetText = '
 }
 
 async function buildHandoffPromptForSource(resolved, { reason = 'manual', resetText = '' } = {}) {
-  const { task, pane, provider, cwd, name } = resolved;
-  if (window.hermitQuotaWatch?.formatHandoffPrompt) return window.hermitQuotaWatch.formatHandoffPrompt(await collectHandoffInputs(resolved, { reason, resetText }));
-  const recent = pane && panes.has(pane.id) ? recentContext(pane).text : '';
-  const queuedPrompts = task ? (window.hermitAgentTurns?.getQueue?.(task.id) ?? []) : [];
-  const [context, snapshot] = await Promise.all([
-    api.handoffContext?.({
-      cwd,
-      provider,
-      sessionId: task?.sessionId ?? '',
-      threadId: task?.threadId ?? '',
-      baseBranch: task?.worktree?.base ?? ''
-    }).catch(() => null),
-    api.gitStatus(cwd).catch(() => null)
-  ]);
-
-  if (window.hermitQuotaWatch?.formatHandoffPrompt) {
-    return window.hermitQuotaWatch.formatHandoffPrompt({
-      taskName: name,
-      fromProvider: provider,
-      cwd,
-      reason,
-      resetText,
-      context,
-      comparePrompt: task?.comparePrompt ?? '',
-      planner: legacyPlanner(task),
-      verification: task?.verification ?? null,
-      gitSnapshot: snapshot,
-      recentTerminal: recent,
-      queuedPrompts
-    });
+  const inputs = await collectHandoffInputs(resolved, { reason, resetText });
+  const quota = window.hermitQuotaWatch;
+  if (quota?.formatHandoffPrompt) {
+    const selected = quota.defaultSelectedHandoffItems ? quota.defaultSelectedHandoffItems(inputs) : undefined;
+    const prepared = selected && quota.selectHandoffInputs ? quota.selectHandoffInputs(inputs, selected) : inputs;
+    return quota.formatHandoffPrompt(prepared);
   }
+  const { task, cwd, name } = resolved;
+  const { gitSnapshot: snapshot, recentTerminal: recent } = inputs;
   return [
     `같은 작업 폴더에서 "${name}" 작업을 이어서 진행하세요. 현재 변경 사항을 검토한 뒤 남은 작업을 수행하세요.`,
     `작업 폴더: ${cwd}`,
@@ -1938,7 +1916,7 @@ async function openHandoff(source, { reason = 'manual', resetText = '', pane } =
     const box = document.createElement('input');
     box.type = 'checkbox';
     box.value = item.id;
-    box.checked = item.available;
+    box.checked = item.defaultChecked ?? item.available;
     box.disabled = !item.available;
     box.onchange = () => { if (edited) rebuild.hidden = false; else compose(); };
     const text = document.createElement('span');

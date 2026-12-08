@@ -278,3 +278,75 @@ test('이어받기 맥락 고르기: 없는 항목은 이유와 함께 끄고, �
   assert.match(some, /브랜치: fix\/session/, '브랜치는 기본 정보로 남는다');
   assert.doesNotMatch(some, /설계 메모|src\/session\.js|최근 커밋|테스트도 고쳐 줘|절반 완료/);
 });
+
+test('A2: /usage 직후 기본 인계에서 터미널 원문을 기본 끄고 사용량 표를 빼며, "/usage 기능 고쳐줘"는 보존한다', async () => {
+  const { handoffItems, defaultSelectedHandoffItems, selectHandoffInputs, formatHandoffPrompt } = await loadQuotaWatch();
+  const usageScreen = [
+    '❯ /usage',
+    'Current session',
+    '████████ 72% used',
+    'Resets 5:00pm',
+    'Current week (all models)',
+    '30% used',
+    'Esc to cancel',
+    '❯ '
+  ].join('\n');
+
+  // 1) lastAssistantSummary가 있으면 원문은 기본으로 꺼진다.
+  const withSummary = {
+    taskName: '팝오버 수정',
+    fromProvider: 'claude',
+    cwd: 'C:/repo',
+    context: {
+      source: 'claude-jsonl',
+      initialGoal: '/usage 기능 고쳐줘',
+      recentUserMessages: ['/usage', '스크롤도 되게 해줘'],
+      lastAssistantSummary: '팝오버 스크롤을 구현했습니다.'
+    },
+    recentTerminal: '빌드 로그\n' + usageScreen
+  };
+  const items1 = Object.fromEntries(handoffItems(withSummary).map(i => [i.id, i]));
+  assert.equal(items1.terminal.available, true);
+  assert.equal(items1.terminal.defaultChecked, false, 'lastSummary가 있으면 최근 출력은 기본 끔');
+  const prompt1 = formatHandoffPrompt(selectHandoffInputs(withSummary, defaultSelectedHandoffItems(withSummary)));
+  assert.match(prompt1, /\/usage 기능 고쳐줘/, '사용자 지시는 보존한다');
+  assert.doesNotMatch(prompt1, /Current session|72% used|이전 에이전트 터미널 최근 출력/);
+  assert.doesNotMatch(prompt1, /\n1\. \/usage\b/, '단독 관리 명령은 최근 사용자 지시에서 제외');
+
+  // 2) 관리 화면 블록만 있는 터미널은 요약이 없어도 비어 있는 것으로 처리한다.
+  const onlyUsage = {
+    taskName: '팝오버 수정',
+    fromProvider: 'claude',
+    cwd: 'C:/repo',
+    context: { source: 'none', initialGoal: '/usage 기능 고쳐줘', recentUserMessages: [], lastAssistantSummary: '' },
+    recentTerminal: usageScreen
+  };
+  const items2 = Object.fromEntries(handoffItems(onlyUsage).map(i => [i.id, i]));
+  assert.equal(items2.terminal.available, false);
+  assert.equal(items2.terminal.defaultChecked, false);
+  const prompt2 = formatHandoffPrompt(selectHandoffInputs(onlyUsage, defaultSelectedHandoffItems(onlyUsage)));
+  assert.doesNotMatch(prompt2, /Current session|72% used/);
+  assert.match(prompt2, /\/usage 기능 고쳐줘/);
+
+  // 3) 대화 기록 파서(Claude·Codex): 단독 /usage 턴과 그 응답만 빼고 "/usage 기능 고쳐줘"는 보존한다.
+  const claudeLog = [
+    JSON.stringify({ type: 'user', message: { content: '/usage 기능 고쳐줘' } }),
+    JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: '팝오버를 고쳤습니다.' }] } }),
+    JSON.stringify({ type: 'user', message: { content: '/usage' } }),
+    JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'Current session 72% used' }] } })
+  ].join('\n');
+  const parsedClaude = parseClaudeJsonlText(claudeLog, claudeLog, false);
+  assert.equal(parsedClaude.initialGoal, '/usage 기능 고쳐줘');
+  assert.deepEqual(parsedClaude.recentUserMessages, []);
+  assert.equal(parsedClaude.lastAssistantSummary, '팝오버를 고쳤습니다.');
+
+  const codexLog = [
+    JSON.stringify({ type: 'event_msg', payload: { type: 'user_message', message: '/usage 기능 고쳐줘' } }),
+    JSON.stringify({ type: 'event_msg', payload: { type: 'agent_message', message: '수정 완료했습니다.' } }),
+    JSON.stringify({ type: 'event_msg', payload: { type: 'user_message', message: '/status' } }),
+    JSON.stringify({ type: 'event_msg', payload: { type: 'agent_message', message: '5h limit: 70% left' } })
+  ].join('\n');
+  const parsedCodex = parseCodexJsonlText(codexLog, codexLog, false);
+  assert.equal(parsedCodex.initialGoal, '/usage 기능 고쳐줘');
+  assert.equal(parsedCodex.lastAssistantSummary, '수정 완료했습니다.');
+});
