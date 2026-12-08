@@ -99,6 +99,70 @@ export function detectScreenState(lines, { agent = 'custom', manifests = default
   return { state: null, summary: '' };
 }
 
+const EFFORT_NORMALIZE = Object.freeze({
+  low: 'low',
+  medium: 'medium',
+  high: 'high',
+  'very high': 'xhigh',
+  'extra high': 'xhigh',
+  xhigh: 'xhigh',
+  max: 'max',
+  minimal: 'low',
+  낮음: 'low',
+  중간: 'medium',
+  높음: 'high',
+  '매우 높음': 'xhigh',
+  최대: 'max'
+});
+
+const AGY_BANNER_RE = /^([A-Za-z][A-Za-z0-9 ._/-]{1,48}?)\s*\((Low|Medium|High|Very High|Extra High|xhigh|Max|Minimal|낮음|중간|높음|매우 높음|최대)\)$/;
+const AGY_BOTTOM_RE = /^[^·•|]{1,32}\s*[·•]\s*([A-Za-z][A-Za-z0-9 ._/-]{1,48}?)\s*[·•]\s*(Low|Medium|High|Very High|Extra High|xhigh|Max|Minimal|낮음|중간|높음|매우 높음|최대)$/i;
+const CLAUDE_SET_MODEL_RE = /\bSet model to\s+([A-Za-z0-9._\-\[\] ]{2,48}?)(?=\s*\(|\s*,\s*|…|\.(?:\s|$)|\r|\n|$)/i;
+
+export function normalizeEffortName(raw) {
+  const key = String(raw ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  return EFFORT_NORMALIZE[key] ?? null;
+}
+
+// A5: agy는 세션 기록이 없으므로 시작 배너와 하단 줄(마지막 12줄 영역 제한)에서 모델·추론을 읽는다.
+export function detectAgyScreenModel(lines, { bannerLines = null } = {}) {
+  const tail12 = (Array.isArray(lines) ? lines : [])
+    .map(line => String(line ?? '').replace(ANSI_RE, '').trim())
+    .filter(Boolean)
+    .slice(-12);
+
+  for (let i = tail12.length - 1; i >= 0; i--) {
+    const m = AGY_BOTTOM_RE.exec(tail12[i]);
+    if (m) {
+      return { model: m[1].trim(), effort: normalizeEffortName(m[2]), source: 'screen', from: 'bottom' };
+    }
+  }
+  for (let i = tail12.length - 1; i >= 0; i--) {
+    const m = AGY_BANNER_RE.exec(tail12[i]);
+    if (m) {
+      return { model: m[1].trim(), effort: normalizeEffortName(m[2]), source: 'screen', from: 'banner' };
+    }
+  }
+  const head = (Array.isArray(bannerLines) ? bannerLines : [])
+    .map(line => String(line ?? '').replace(ANSI_RE, '').trim())
+    .filter(Boolean)
+    .slice(0, 24);
+  for (const line of head) {
+    const m = AGY_BANNER_RE.exec(line);
+    if (m) {
+      return { model: m[1].trim(), effort: normalizeEffortName(m[2]), source: 'screen', from: 'banner' };
+    }
+  }
+  return null;
+}
+
+export function detectModelSwitchOutput(text) {
+  const clean = String(text ?? '').replace(ANSI_RE, '');
+  const m = CLAUDE_SET_MODEL_RE.exec(clean);
+  if (!m) return null;
+  return m[1].trim();
+}
+
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const storageKey = 'hermit-agent-manifests-v1';
   let customManifests = [];
@@ -146,6 +210,18 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return out;
   }
 
+  function readHeadBufferLines(pane, count = 24) {
+    const buffer = pane?.terminal?.buffer?.active;
+    if (!buffer) return [];
+    const limit = Math.min(buffer.length, count);
+    const out = [];
+    for (let i = 0; i < limit; i++) {
+      const line = buffer.getLine(i);
+      if (line) out.push(line.translateToString(true));
+    }
+    return out;
+  }
+
   function scanPane(pane) {
     if (!pane || !pane.running || pane.exited) return;
     // 에이전트 CLI가 실행 중이 아닌 순수 PowerShell 프롬프트는 스캔하지 않는다.
@@ -164,6 +240,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const changed = pane.detectedState !== (state ?? undefined) || pane.detectedSummary !== summary;
     pane.detectedState = state ?? undefined;
     pane.detectedSummary = summary;
+
+    if (agent === 'agy') {
+      const agyModel = detectAgyScreenModel(lines.slice(-12), { bannerLines: readHeadBufferLines(pane, 24) });
+      if (agyModel && (pane.screenModel?.model !== agyModel.model || pane.screenModel?.effort !== agyModel.effort)) {
+        pane.screenModel = agyModel;
+        window.hermitSessions?.setScreenModel?.(pane.id, 'agy', agyModel);
+      }
+    }
+
     if (changed) {
       window.scheduleTerminalList?.();
       window.hermitApprovalDock?.sync?.();
@@ -178,6 +263,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       pane.oscProgress = osc;
       renderOscBar(pane, osc);
     }
+    // Claude /model 결과("Set model to Opus 5.5…")를 보면 즉시 모델 표시를 갱신한다.
+    const switched = detectModelSwitchOutput(chunk);
+    if (switched) {
+      const agent = window.hermitTerminalConfig?.runningAgent?.(pane) ?? pane.launcher;
+      if (agent === 'claude') {
+        window.hermitSessions?.recordLiveModel?.(pane.id, 'claude', switched, pane.tab?.task?.model ?? pane.nextModel ?? null);
+      }
+    }
     if (scanTimers.has(pane.id)) clearTimeout(scanTimers.get(pane.id));
     scanTimers.set(pane.id, setTimeout(() => {
       scanTimers.delete(pane.id);
@@ -190,6 +283,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (scanTimers.has(pane.id)) { clearTimeout(scanTimers.get(pane.id)); scanTimers.delete(pane.id); }
     pane.detectedState = undefined;
     pane.detectedSummary = '';
+    pane.screenModel = null;
     pane.oscProgress = null;
     renderOscBar(pane, null);
   }
@@ -200,6 +294,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     scanPane,
     parseOscProgress,
     detectScreenState,
+    detectAgyScreenModel,
+    detectModelSwitchOutput,
     defaultManifests
   };
 }

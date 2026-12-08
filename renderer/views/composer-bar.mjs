@@ -77,9 +77,30 @@ function folderBaseName(cwd) {
   return String(cwd).split(/[\\/]/).filter(Boolean).at(-1) || cwd;
 }
 
-function modelDisplayLabel(provider, modelId) {
-  if (!modelId) return 'CLI 기본값';
-  const list = typeof window !== 'undefined' ? (window.hermitAgents?.models?.(provider) ?? []) : [];
+function modelDisplayLabel(provider, modelId, session = null) {
+  const agents = typeof window !== 'undefined' ? window.hermitAgents : null;
+  const sessions = typeof window !== 'undefined' ? window.hermitSessions : null;
+  const sessionModel = session?.model || null;
+  if (!modelId) {
+    if (sessionModel) {
+      const resolved = sessions?.resolveAlias?.(provider, sessionModel) ?? null;
+      return agents?.displayModel?.(provider, sessionModel, { resolved }) || sessionModel;
+    }
+    return provider === 'agy' ? 'agy' : 'CLI 기본값';
+  }
+  // 별칭(opus 등)으로 시작했더라도 세션 기록에서 실제 버전이 확인되면 즉시 실제 버전을 보여 준다.
+  let resolved = null;
+  if (agents?.isModelAlias?.(provider, modelId)) {
+    if (sessionModel && agents.inferAliasFromModel?.(provider, sessionModel) === String(modelId).toLowerCase()) {
+      resolved = sessionModel;
+    } else {
+      resolved = sessions?.resolveAlias?.(provider, modelId) ?? null;
+    }
+  }
+  if (agents?.displayModel) {
+    return agents.displayModel(provider, modelId, { resolved });
+  }
+  const list = agents?.models?.(provider) ?? [];
   const found = list.find(m => m.id === modelId);
   return found ? found.label : modelId;
 }
@@ -502,7 +523,15 @@ export function createComposerBar({
         const name = document.createElement('strong');
         name.textContent = m.label;
         const desc = document.createElement('small');
-        desc.textContent = m.desc || '';
+        const cachedAliasId = window.hermitAgents?.isModelAlias?.(provider, m.id)
+          ? window.hermitSessions?.resolveAlias?.(provider, m.id)
+          : null;
+        const cachedLabel = cachedAliasId ? window.hermitAgents?.displayModel?.(provider, cachedAliasId) : null;
+        desc.textContent = cachedLabel
+          ? [m.desc, `지난 실행 기준 ${cachedLabel}`].filter(Boolean).join(' · ')
+          : (m.desc || '');
+        if (cachedAliasId) row.title = cachedAliasId;
+        else row.title = m.id;
         textWrap.append(name, desc);
         const check = document.createElement('span');
         check.className = 'cmp-pop-check';
@@ -891,22 +920,32 @@ export function createComposerBar({
     }
 
     const modelUnsupported = caps?.model?.supported === false;
-    const effPart = effortShortLabel(ctx.effort);
+    const effectiveEffort = ctx.effort || (provider === 'agy' ? ctx.session?.effort : null);
+    const effPart = effortShortLabel(effectiveEffort);
     if (modelUnsupported) {
-      modelText.textContent = 'CLI 기본값';
+      const agyLabel = modelDisplayLabel(provider, null, ctx.session);
+      modelText.textContent = effPart ? `${agyLabel} · ${effPart}` : agyLabel;
       modelChip.disabled = true;
-      modelChip.title = `${provider || '이 CLI'}는 모델 선택 인수를 지원하지 않습니다`;
+      const rawTip = ctx.session?.model
+        ? `${ctx.session.model}${ctx.session.modelSource === 'screen' ? ' · 화면 기준' : ''}\n${provider || '이 CLI'}는 모델 선택 인수를 지원하지 않습니다`
+        : `${provider || '이 CLI'}는 모델 선택 인수를 지원하지 않습니다`;
+      modelChip.title = rawTip;
     } else {
       modelChip.disabled = false;
-      const mLabel = modelDisplayLabel(provider, ctx.model);
+      const mLabel = modelDisplayLabel(provider, ctx.model, ctx.session);
       modelText.textContent = effPart ? `${mLabel} · ${effPart}` : mLabel;
-      modelChip.title = formatArgsPreview({
+      const rawModelId = ctx.session?.model || ctx.model || '';
+      const previewStr = formatArgsPreview({
         provider,
         model: ctx.model,
         effort: ctx.effort,
         permission: ctx.permission,
         capabilities: caps
       });
+      const tipParts = [];
+      if (rawModelId) tipParts.push(rawModelId + (ctx.session?.modelSource === 'screen' ? ' · 화면 기준' : ''));
+      if (previewStr) tipParts.push(previewStr);
+      modelChip.title = tipParts.join('\n');
     }
 
     permText.textContent = permissionShortLabel(provider, ctx.permission || 'default', caps, mode);

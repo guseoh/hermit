@@ -50,10 +50,12 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fs, path, fixt
   await shot('u4-model-popover');
   await evaluate('document.querySelector(".agent-chat-tab .composer-sel-chip.run-model").click(); true');
 
-  // 세션 팝오버 열기(5시간·주간 한도 없음 확인)
+  // 세션 팝오버 열기(5시간·주간 한도 없음 확인 + A5 displayModel 버전 표시·원래 ID 툴팁)
   await evaluate('document.querySelector(".agent-chat-tab .composer-sel-chip.run-ctx").click(); true');
   assert.equal(await evaluate('byId("session-info-popover").hidden'), false, '세션 팝오버 열림');
   const spText = await evaluate('byId("session-info-popover").textContent');
+  assert.ok(spText.includes('Sonnet 4.6'), 'A5: 세션 팝오버에 버전 포함 모델명 표시: ' + spText);
+  assert.equal(await evaluate('byId("session-info-popover").querySelector(".sp-val.mono")?.title'), 'claude-sonnet-4-6', 'A5: 원래 모델 ID 툴팁');
   assert.ok(spText.includes('API 환산 어림값') && spText.includes('대화 기록'), spText);
   assert.ok(!spText.includes('주간') && !spText.includes('5시간'), '세션 팝오버에 5시간·주간 한도 금지');
   await shot('u4-session-popover');
