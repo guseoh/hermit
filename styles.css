@@ -798,15 +798,27 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 .pane-quota-actions button { min-height: 22px; height: 22px; padding: 0 8px; font-size: var(--text-2xs); border-radius: var(--radius-sm); }
 .pane-quota-actions .icon-button { width: 22px; min-width: 22px; padding: 0; }
 .pane-quota-actions .icon-button .workbench-icon { width: 12px; height: 12px; }
-.handoff-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 2px 12px; margin: 0 0 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.handoff-layout { display: grid; grid-template-columns: 248px minmax(0, 1fr); gap: 12px; align-items: start; margin-bottom: 6px; }
+.handoff-left, .handoff-right { min-width: 0; display: grid; gap: 4px; }
+.handoff-preview-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.handoff-preview-head label { margin: 0; font-size: var(--text-xs); font-weight: 500; color: var(--foreground); }
+.handoff-length { font-size: var(--text-2xs); color: var(--muted-foreground); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.handoff-items { display: grid; grid-template-columns: 1fr; gap: 5px; margin: 0; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .handoff-items[hidden] { display: none; }
 .handoff-items legend { padding: 0 4px; color: var(--muted-foreground); font-size: var(--text-2xs); }
-.handoff-item { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-xs); }
+.handoff-item { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1px 6px; align-items: start; min-width: 0; font-size: var(--text-xs); }
+.handoff-item input { margin-top: 2px; }
+.handoff-item-body { min-width: 0; display: grid; gap: 1px; }
+.handoff-item-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
+.handoff-item-source { color: var(--muted-foreground); font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .handoff-item small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-size: var(--text-2xs); }
 .handoff-item:has(input:disabled) { color: var(--muted-foreground); }
-.handoff-rebuild { justify-self: start; margin: 0 0 6px; }
+.handoff-rebuild { justify-self: start; margin: 0 0 2px; }
 .handoff-rebuild[hidden] { display: none; }
-.handoff-queue-option { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: var(--text-xs); color: var(--muted-foreground); }
+.handoff-queue-option { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: var(--text-xs); color: var(--muted-foreground); }
+@media (max-width: 700px) {
+  .handoff-layout { grid-template-columns: 1fr; }
+}
 .pane-pipeline-banner {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
   min-height: 30px; padding: 3px 6px 3px 10px;
@@ -1292,9 +1304,9 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 .github-pr[data-state=CLOSED]::before { background: var(--destructive); }
 
 /* Agents overview */
-#handoff-dialog { width: min(650px, calc(100vw - 32px)); }
+#handoff-dialog { width: min(860px, calc(100vw - 32px)); }
 #handoff-context { overflow-wrap: anywhere; color: var(--muted-foreground); }
-#handoff-text { width: 100%; min-height: 180px; resize: vertical; }
+#handoff-text { width: 100%; min-height: 240px; resize: vertical; font-family: var(--mono); font-size: var(--text-xs); line-height: 1.45; }
 /* Agents board: full-width main tab (kanban by state) */
 .agents-board { overflow: auto; container-type: inline-size; }
 .agent-board { display: grid; grid-template-columns: repeat(5, minmax(180px, 1fr)); gap: 12px; align-items: start; min-width: min-content; padding: 16px; }
@@ -1823,8 +1835,9 @@ textarea.settings-hub-text { font-family: var(--mono); resize: vertical; }
 .pr-title-row button { min-height: 26px; padding: 0 8px; font-size: var(--text-xs); }
 
 /* ── Stage C 순차: 3자 비교·이어받기, 오케스트레이션 파이프라인, 라이트 테마 ── */
-.handoff-target-row { display: flex; align-items: center; gap: 8px; margin: 6px 0 8px; font-size: 12px; color: var(--muted-foreground); }
-.handoff-target-row select { background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; font-size: 12px; }
+.handoff-target-row { display: flex; align-items: center; gap: 10px; margin: 6px 0 8px; font-size: 12px; color: var(--muted-foreground); }
+.handoff-target-row > span { white-space: nowrap; flex: none; }
+.handoff-target-row select { flex: 1; min-width: 0; background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; font-size: 12px; }
 
 .compare-file-pick { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 /* ── 라이트 테마 토큰 (:root[data-theme="light"]) ── */

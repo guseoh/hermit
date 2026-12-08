@@ -123,7 +123,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const snap = await api.checkpointCreate(task.cwd, task.id, '턴 시작');
       if (!snap?.ref) return;
       const list = turnsByTask.get(task.id) ?? [];
-      list.push({ ref: snap.ref, at: Date.now(), label: `턴 ${list.length + 1}` });
+      list.push({ ref: snap.ref, commit: snap.commit ?? '', at: Date.now(), label: `턴 ${list.length + 1}` });
       if (list.length > 20) list.shift();
       turnsByTask.set(task.id, list);
     } catch {}

@@ -1,7 +1,8 @@
 // 한도 소진(Usage Limit) 감지 · 인라인 전환 배너 · 자동 폴백 · 구조화 핸드오프 프롬프트 빌더.
 // 순수 함수(detectQuotaLimit, pickFallbackProvider, formatHandoffPrompt, normalizePrefs)는 DOM 없이 단위 테스트 가능.
-import { parseContract, hasContract, contractRequest } from './handoff-contract.mjs';
-import { isAdminCommand, stripAdminScreens } from '../core/admin-screens.mjs';
+import { parseContract, hasContract } from './handoff-contract.mjs';
+import { stripAdminScreens } from '../core/admin-screens.mjs';
+import { formatHandoffV2, isNoiseGoalMessage, estimateTokens, formatLengthBadge } from './handoff-format.mjs';
 export const handoffPrefsKey = 'hermit-handoff-prefs-v1';
 export const PROVIDERS = ['claude', 'codex', 'agy'];
 export const DEFAULT_PREFS = {
@@ -96,75 +97,11 @@ export function pickFallbackProvider(currentProvider, {
   return { recommended, hasAvailable: available.length > 0, candidates: sorted };
 }
 
-export function formatHandoffPrompt({
-  taskName = '',
-  fromProvider = '',
-  cwd = '',
-  reason = 'manual',
-  resetText = '',
-  context = null,
-  comparePrompt = '',
-  planner = '',
-  verification = null,
-  gitSnapshot = null,
-  recentTerminal = '',
-  queuedPrompts = [],
-  notes = []
-} = {}) {
-  const fromLabel = PROVIDER_LABELS[fromProvider] ?? fromProvider ?? '이전 에이전트';
-  const titlePart = taskName ? `"${taskName}" ` : '';
-  const intro = reason === 'quota'
-    ? `이전 에이전트(${fromLabel})가 사용량 한도에 도달해 중단되었습니다${resetText ? ` (초기화: ${resetText})` : ''}. 같은 작업 폴더에서 ${titlePart}작업을 이어서 진행하세요. 현재 코드 변경 사항과 아래 진행 내역을 먼저 확인한 뒤 남은 작업을 수행하세요.`
-    : `같은 작업 폴더에서 ${titlePart}작업을 이어서 진행하세요. 현재 변경 사항과 아래 맥락을 검토한 뒤 남은 작업을 수행하세요.`;
-
-  const branch = context?.git?.branch || gitSnapshot?.branch || '';
-  const rawGoal = (comparePrompt || context?.initialGoal || '').trim();
-  const initialGoal = (isAdminCommand(rawGoal) ? '' : rawGoal).slice(0, 1500);
-  const recentUsers = Array.isArray(context?.recentUserMessages)
-    ? context.recentUserMessages.filter(m => Boolean(m) && !isAdminCommand(m))
-    : [];
-  const lastSummary = (context?.lastAssistantSummary || '').trim().slice(0, 3500);
-  const commits = Array.isArray(context?.git?.commits) ? context.git.commits.slice(0, 12) : [];
-  const statusFiles = gitSnapshot?.files?.length
-    ? gitSnapshot.files.slice(0, 60).map(f => '- ' + f.name)
-    : (Array.isArray(context?.git?.statusFiles) ? context.git.statusFiles.slice(0, 60).map(f => '- ' + f) : []);
-  const editedFiles = Array.isArray(context?.editedFiles) ? context.editedFiles.slice(0, 30) : [];
-  const shortstat = context?.git?.shortstat || '';
-  const tailBudget = lastSummary ? 2200 : 5000;
-  const trimmedRecent = stripAdminScreens(recentTerminal).slice(-tailBudget);
-
-  // 구조화 인계 계약(handoff-contract.mjs) 순서: 목표 · 바꾼 파일 · 검증 결과 · 남은 일 · 주의. 그 뒤에 참고 자료.
-  // 이전 에이전트가 답 끝에 인계 칸을 남겼으면 그 칸을 쓰고, 없으면 진행 요약 전체를 '남은 일'에 둔다.
-  const left = parseContract(lastSummary);
-  const structured = hasContract(left);
-  const changed = statusFiles.length ? statusFiles.join('\n')
-    : editedFiles.length ? editedFiles.map(f => '- ' + f).join('\n') : (left.changed ?? '');
-  const verified = verification ? `${verification.profile ?? ''} ${verification.result ?? ''}`.trim() : (left.verification ?? '');
-  const goalText = [initialGoal, recentUsers.length && `최근 사용자 지시:\n${recentUsers.map((m, i) => `${i + 1}. ${m}`).join('\n')}`]
-    .filter(Boolean).join('\n\n') || (left.goal ?? '');
-
-  const sections = [
-    intro,
-    cwd && `작업 폴더: ${cwd}`,
-    branch && `브랜치: ${branch}${shortstat ? ` (${shortstat})` : ''}`,
-    goalText && `## 목표\n${goalText}`,
-    changed && `## 바꾼 파일\n${changed}`,
-    verified && `## 검증 결과\n${verified}`,
-    structured ? left.remaining && `## 남은 일\n${left.remaining}` : lastSummary && `## 남은 일\n(이전 에이전트의 마지막 진행 요약)\n${lastSummary}`,
-    structured && left.cautions && `## 주의\n${left.cautions}`,
-    commits.length && `## 최근 커밋\n${commits.map(c => '- ' + c).join('\n')}`,
-    planner && `## 작업 메모(플래너)\n${String(planner).slice(0, 2500)}`,
-    ...(Array.isArray(notes) ? notes : []).filter(note => note?.text?.trim()).slice(0, 5)
-      .map(note => `## 노트 · ${note.name}\n${String(note.text).trim().slice(0, 3000)}`),
-    Array.isArray(queuedPrompts) && queuedPrompts.length && `## 대기 중이던 후속 요청\n${queuedPrompts.map((q, i) => `${i + 1}. ${q}`).join('\n')}`,
-    trimmedRecent && `## 이전 에이전트 터미널 최근 출력\n${trimmedRecent}`,
-    contractRequest()
-  ];
-
-  return sections.filter(Boolean).join('\n\n');
+export function formatHandoffPrompt(options = {}) {
+  return formatHandoffV2(options);
 }
 
-// 이어받기 화면에서 고를 맥락 항목(계획 07.5). 없는 항목은 이유와 함께 끈다.
+// 이어받기 화면에서 고를 맥락 항목(계획 07.5 + E5 출처 표시). 없는 항목은 이유와 함께 끈다.
 export const handoffItemDefs = [
   ['goal', '원래 요청'], ['session', '진행 요약'], ['planner', '작업 메모'], ['notes', '노트'],
   ['verification', '최근 검증'], ['git', 'Git 변경 요약'], ['terminal', '최근 출력'], ['queue', '대기열']
@@ -172,38 +109,61 @@ export const handoffItemDefs = [
 
 export function handoffItems(inputs = {}) {
   const context = inputs.context ?? null;
-  const users = (context?.recentUserMessages ?? []).filter(m => Boolean(m) && !isAdminCommand(m));
+  const users = (context?.recentUserMessages ?? []).filter(m => !isNoiseGoalMessage(m));
   const lastSummary = (context?.lastAssistantSummary ?? '').trim();
   const hasSummaryOrContract = Boolean(lastSummary) || hasContract(parseContract(lastSummary));
-  const files = inputs.gitSnapshot?.files?.length ?? context?.git?.statusFiles?.length ?? 0;
+  const hasBaseline = Boolean(inputs.baseline && (inputs.baseline.sha || inputs.baseline.ref));
+  const baselineSha7 = String(inputs.baseline?.sha ?? '').slice(0, 7);
+  const files = hasBaseline
+    ? (inputs.baseline?.files?.length ?? 0)
+    : (inputs.gitSnapshot?.files?.length ?? context?.git?.statusFiles?.length ?? 0);
   const commits = context?.git?.commits?.length ?? 0;
   const notes = (inputs.notes ?? []).filter(note => note?.text?.trim());
   const queue = inputs.queuedPrompts?.length ?? 0;
   const rawTerminal = String(inputs.recentTerminal ?? '').trim();
   const cleanTerminal = stripAdminScreens(rawTerminal);
+  const cleanLineCount = cleanTerminal ? cleanTerminal.split(/\r?\n/).filter(l => l.trim()).length : 0;
   const goalCandidate = (inputs.comparePrompt || context?.initialGoal || '').trim();
   const reasons = {
-    goal: goalCandidate && !isAdminCommand(goalCandidate) ? '' : '세션 기록에서 원래 요청을 찾지 못했습니다',
+    goal: goalCandidate && !isNoiseGoalMessage(goalCandidate) ? '' : '세션 기록에서 원래 요청을 찾지 못했습니다',
     session: users.length || lastSummary ? '' : !context || context.source === 'none' ? '세션 기록을 찾지 못했습니다' : '진행 요약이 없습니다',
     planner: String(inputs.planner ?? '').trim() ? '' : '작업 메모가 없습니다',
     notes: notes.length ? '' : inputs.notesError || '연결한 노트가 없습니다',
     verification: inputs.verification ? '' : '검증 기록이 없습니다',
-    git: files || commits ? '' : inputs.gitSnapshot?.root || context?.git?.branch ? '변경·커밋이 없습니다' : 'Git 저장소가 아니거나 읽지 못했습니다',
+    git: files || commits || hasBaseline ? '' : inputs.gitSnapshot?.root || context?.git?.branch ? '변경·커밋이 없습니다' : 'Git 저장소가 아니거나 읽지 못했습니다',
     terminal: cleanTerminal ? '' : rawTerminal ? '관리 화면 외 출력이 없습니다' : '열린 터미널의 출력이 없습니다',
     queue: queue ? '' : '대기 중인 요청이 없습니다'
+  };
+  const sources = {
+    goal: inputs.comparePrompt ? '작업 요청' : '세션 기록',
+    session: '세션 기록',
+    planner: '작업 메모',
+    notes: '연결 노트',
+    verification: '검증 기록',
+    git: hasBaseline ? `git diff (기준점 ${baselineSha7 || '세션'})` : 'git status (폴더 전체)',
+    terminal: cleanLineCount ? `터미널 원문 ${cleanLineCount}줄` : '터미널 원문',
+    queue: '후속 대기열'
   };
   const details = {
     session: users.length ? '지시 ' + users.length + '개' : '',
     notes: notes.length + '개',
     verification: inputs.verification ? [inputs.verification.profile, inputs.verification.result].filter(Boolean).join(' · ') : '',
-    git: [files ? '파일 ' + files + '개' : '', commits ? '커밋 ' + commits + '개' : ''].filter(Boolean).join(' · '),
+    git: [files ? '파일 ' + files + '개' : (hasBaseline ? '변경 0개' : ''), commits ? '커밋 ' + commits + '개' : ''].filter(Boolean).join(' · '),
     terminal: hasSummaryOrContract ? '진행 요약이 있어 기본 끔' : '',
     queue: queue + '건'
   };
   return handoffItemDefs.map(([id, label]) => {
     const available = !reasons[id];
     const defaultChecked = id === 'terminal' ? (available && !hasSummaryOrContract) : available;
-    return { id, label, available, defaultChecked, reason: reasons[id], detail: reasons[id] ? '' : details[id] ?? '' };
+    return {
+      id,
+      label,
+      source: available ? (sources[id] ?? '') : '',
+      available,
+      defaultChecked,
+      reason: reasons[id],
+      detail: reasons[id] ? '' : details[id] ?? ''
+    };
   });
 }
 
@@ -227,6 +187,9 @@ export function selectHandoffInputs(inputs = {}, selected = new Set(handoffItemD
     planner: on('planner') ? inputs.planner ?? '' : '',
     notes: on('notes') ? inputs.notes ?? [] : [],
     verification: on('verification') ? inputs.verification ?? null : null,
+    includeVerification: on('verification'),
+    baseline: on('git') ? inputs.baseline ?? null : null,
+    includeChangedFiles: on('git'),
     gitSnapshot: on('git') ? inputs.gitSnapshot ?? null : (inputs.gitSnapshot?.branch ? { branch: inputs.gitSnapshot.branch } : null),
     recentTerminal: on('terminal') ? inputs.recentTerminal ?? '' : '',
     queuedPrompts: on('queue') ? inputs.queuedPrompts ?? [] : []

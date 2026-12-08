@@ -1791,8 +1791,8 @@ function resolveHandoffSource(source, explicitPane) {
   return null;
 }
 
-// 이어받기 맥락 재료: 세션 기록·Git·검증·메모·연결한 노트·최근 출력·대기열. 고르기(07.5)는 이 값을 걸러 만든다.
-async function collectHandoffInputs(resolved, { reason = 'manual', resetText = '' } = {}) {
+// 이어받기 맥락 재료: 세션 기록·Git(세션 기준점 우선)·검증·메모·연결한 노트·최근 출력·대기열. 고르기(07.5+E5)는 이 값을 걸러 만든다.
+async function collectHandoffInputs(resolved, { reason = 'manual', resetText = '', toProvider = '' } = {}) {
   const { task, pane, provider, cwd, name } = resolved;
   const recent = pane && panes.has(pane.id) ? recentContext(pane).text : '';
   const queuedPrompts = task ? (window.hermitAgentTurns?.getQueue?.(task.id) ?? []) : [];
@@ -1800,7 +1800,18 @@ async function collectHandoffInputs(resolved, { reason = 'manual', resetText = '
   const notes = (await Promise.all((task?.noteRefs ?? []).slice(0, 5).map(ref => api.noteRead(ref.file)
     .then(note => ({ name: note.name, text: note.text }))
     .catch(() => { notesError = '연결한 노트를 읽지 못했습니다(옮겼거나 지웠을 수 있습니다)'; return null; })))).filter(Boolean);
-  const [context, snapshot] = await Promise.all([
+
+  // E5: 세션 기준점이 있으면 기준점 이후 변경 파일만 추출한다(다른 작업·untracked 문서 배제).
+  let baselineRef = null;
+  if (task?.id) {
+    const turns = window.hermitAgentTurns?.getTurns?.(task.id) ?? [];
+    if (turns[0]?.ref) baselineRef = { taskId: task.id, ref: turns[0].ref, commit: turns[0].commit ?? '' };
+  }
+  if (!baselineRef && pane?.baselineCheckpoint?.ref && pane.baselineCheckpoint.taskId) {
+    baselineRef = pane.baselineCheckpoint;
+  }
+
+  const [context, snapshot, baselinePreview] = await Promise.all([
     api.handoffContext?.({
       cwd,
       provider,
@@ -1808,22 +1819,63 @@ async function collectHandoffInputs(resolved, { reason = 'manual', resetText = '
       threadId: task?.threadId ?? '',
       baseBranch: task?.worktree?.base ?? ''
     }).catch(() => null),
-    api.gitStatus(cwd).catch(() => null)
+    api.gitStatus(cwd).catch(() => null),
+    baselineRef && cwd && api.checkpointPreview
+      ? api.checkpointPreview(cwd, baselineRef.taskId, baselineRef.ref).catch(() => null)
+      : Promise.resolve(null)
   ]);
+
+  let baseline = null;
+  if (baselineRef && baselinePreview) {
+    const files = [...new Set([
+      ...(baselinePreview.remove ?? []),
+      ...(baselinePreview.added ?? []),
+      ...(baselinePreview.restore ?? [])
+    ])].sort();
+    baseline = {
+      sha: baselineRef.commit || baselinePreview.tree || '',
+      ref: baselineRef.ref,
+      files
+    };
+  }
+
+  // A5: 보낸 에이전트의 현재 표시 모델 이름(알려져 있을 때만).
+  const sessionInfo = pane?.id ? window.hermitSessions?.get?.(pane.id) : null;
+  const rawModel = sessionInfo?.model || '';
+  const resolvedAlias = rawModel ? (window.hermitSessions?.resolveAlias?.(provider, rawModel) ?? null) : null;
+  const fromModel = rawModel && window.hermitAgents?.displayModel
+    ? window.hermitAgents.displayModel(provider, rawModel, { resolved: resolvedAlias })
+    : '';
+
   return {
-    taskName: name, fromProvider: provider, cwd, reason, resetText, context,
-    comparePrompt: task?.comparePrompt ?? '', planner: legacyPlanner(task), verification: task?.verification ?? null,
-    gitSnapshot: snapshot, recentTerminal: recent, queuedPrompts, notes, notesError
+    taskName: name,
+    fromProvider: provider,
+    fromModel,
+    toProvider,
+    isWorktree: Boolean(task?.worktree),
+    cwd,
+    reason,
+    resetText,
+    context,
+    baseline,
+    comparePrompt: task?.comparePrompt ?? '',
+    planner: legacyPlanner(task),
+    verification: task?.verification ?? null,
+    gitSnapshot: snapshot,
+    recentTerminal: recent,
+    queuedPrompts,
+    notes,
+    notesError
   };
 }
 
-async function buildHandoffPromptForSource(resolved, { reason = 'manual', resetText = '' } = {}) {
-  const inputs = await collectHandoffInputs(resolved, { reason, resetText });
+async function buildHandoffPromptForSource(resolved, { reason = 'manual', resetText = '', toProvider = '' } = {}) {
+  const inputs = await collectHandoffInputs(resolved, { reason, resetText, toProvider });
   const quota = window.hermitQuotaWatch;
   if (quota?.formatHandoffPrompt) {
     const selected = quota.defaultSelectedHandoffItems ? quota.defaultSelectedHandoffItems(inputs) : undefined;
     const prepared = selected && quota.selectHandoffInputs ? quota.selectHandoffInputs(inputs, selected) : inputs;
-    return quota.formatHandoffPrompt(prepared);
+    return quota.formatHandoffPrompt({ ...prepared, toProvider });
   }
   const { task, cwd, name } = resolved;
   const { gitSnapshot: snapshot, recentTerminal: recent } = inputs;
@@ -1890,7 +1942,7 @@ async function handoffToProvider(source, provider, { reason = 'quota', resetText
   if (!resolved) { status('이어받을 에이전트 세션을 찾지 못했습니다.'); return null; }
   try {
     toast(`${agentShortName(provider)}로 이어받기 맥락을 준비하는 중…`, { kind: 'info', timeout: 2500 });
-    const prompt = await buildHandoffPromptForSource(resolved, { reason, resetText });
+    const prompt = await buildHandoffPromptForSource(resolved, { reason, resetText, toProvider: provider });
     return await executeHandoff(resolved, provider, prompt, { migrateQueue });
   } catch (error) {
     report(error);
@@ -1939,8 +1991,16 @@ async function openHandoff(source, { reason = 'manual', resetText = '', pane } =
   }
 
   const input = byId('handoff-text');
+  const lengthBadge = byId('handoff-length');
+  const syncLength = () => {
+    if (!lengthBadge) return;
+    lengthBadge.textContent = window.hermitHandoffFormat?.formatLengthBadge
+      ? window.hermitHandoffFormat.formatLengthBadge(input.value)
+      : `예상 길이 ${input.value.length.toLocaleString()}자`;
+  };
   input.value = '세션 기록과 Git 변경 맥락을 수집하는 중…';
-  // 옮길 맥락 고르기: 항목을 켜고 끄면 내용을 다시 만든다. 직접 고친 뒤에는 덮어쓰지 않고 '다시 만들기'를 보인다.
+  if (lengthBadge) lengthBadge.textContent = '';
+  // 옮길 맥락 고르기(07.5+E5): 항목을 켜고 끄면 내용을 다시 만든다. 직접 고친 뒤에는 덮어쓰지 않고 '다시 만들기'를 보인다.
   const itemsBox = byId('handoff-items');
   const rebuild = byId('handoff-rebuild');
   let inputs = null;
@@ -1949,11 +2009,21 @@ async function openHandoff(source, { reason = 'manual', resetText = '', pane } =
   const compose = () => {
     if (!inputs) return;
     const quota = window.hermitQuotaWatch;
-    input.value = quota.formatHandoffPrompt(quota.selectHandoffInputs(inputs, selected()));
+    input.value = quota.formatHandoffPrompt({
+      ...quota.selectHandoffInputs(inputs, selected()),
+      toProvider: select.value
+    });
     edited = false;
     rebuild.hidden = true;
+    syncLength();
   };
-  input.oninput = () => { edited = true; };
+  select.onchange = () => {
+    syncContext();
+    if (!inputs) return;
+    if (edited) rebuild.hidden = false;
+    else compose();
+  };
+  input.oninput = () => { edited = true; syncLength(); };
   rebuild.onclick = compose;
   itemsBox.replaceChildren();
   itemsBox.hidden = true;
@@ -1970,13 +2040,15 @@ async function openHandoff(source, { reason = 'manual', resetText = '', pane } =
   dialog.showModal();
 
   if (!window.hermitQuotaWatch?.handoffItems) {
-    const prompt = await buildHandoffPromptForSource(resolved, { reason, resetText });
-    if (dialog.open) input.value = prompt;
+    const prompt = await buildHandoffPromptForSource(resolved, { reason, resetText, toProvider: select.value });
+    if (dialog.open) { input.value = prompt; syncLength(); }
     return;
   }
-  inputs = await collectHandoffInputs(resolved, { reason, resetText });
+  inputs = await collectHandoffInputs(resolved, { reason, resetText, toProvider: select.value });
   if (!dialog.open) return;
-  itemsBox.replaceChildren(...window.hermitQuotaWatch.handoffItems(inputs).map(item => {
+  const legend = document.createElement('legend');
+  legend.textContent = '옮길 맥락';
+  itemsBox.replaceChildren(legend, ...window.hermitQuotaWatch.handoffItems(inputs).map(item => {
     const row = document.createElement('label');
     row.className = 'handoff-item';
     row.dataset.item = item.id;
@@ -1986,11 +2058,25 @@ async function openHandoff(source, { reason = 'manual', resetText = '', pane } =
     box.checked = item.defaultChecked ?? item.available;
     box.disabled = !item.available;
     box.onchange = () => { if (edited) rebuild.hidden = false; else compose(); };
+    const body = document.createElement('span');
+    body.className = 'handoff-item-body';
+    const head = document.createElement('span');
+    head.className = 'handoff-item-head';
     const text = document.createElement('span');
     text.textContent = item.label;
+    head.append(text);
+    if (item.source) {
+      const src = document.createElement('span');
+      src.className = 'handoff-item-source';
+      src.textContent = item.source;
+      src.title = item.source;
+      head.append(src);
+    }
     const note = document.createElement('small');
     note.textContent = item.available ? item.detail : item.reason;
-    row.append(box, text, note);
+    note.title = note.textContent;
+    body.append(head, note);
+    row.append(box, body);
     return row;
   }));
   itemsBox.hidden = false;

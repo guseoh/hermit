@@ -8,6 +8,7 @@ import { createComposerBar } from './composer-bar.mjs';
 import { renderPlanCard, renderSystemTurn } from './plan-card.mjs';
 import { planCardModel, latestPlanTurnId, makeSystemTurn, pendingReportBlock, composeLeadPrompt, normalizeLead, wantsAutoFollowUp } from '../core/lead-chat.mjs';
 import { leadInstructions } from '../core/plan-fence.mjs';
+import { formatHandoffV2 } from '../agents/handoff-format.mjs';
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const activeChats = new Map(); // chatId -> controller
@@ -1141,8 +1142,51 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
 
     async function handoffTo(targetProvider) {
-      const recent = turns.filter(t => t.role !== 'system').slice(-3).map(t => `User: ${t.userText}\nAssistant: ${(t.assistantText || '').slice(0, 800)}`).join('\n\n');
-      const summary = `[Hermit 인계 · ${providerLabel} → ${targetProvider}]\n작업 폴더: ${workCwd}\n\n최근 대화 요약:\n${recent || '(대화 없음)'}\n\n이어서 작업을 계속 진행해 줘.`;
+      const userTurns = turns.filter(t => t.role !== 'system');
+      const initialGoal = userTurns[0]?.userText ?? '';
+      const recentUserMessages = userTurns.slice(1).map(t => t.userText).filter(Boolean);
+      const lastAssistantSummary = [...userTurns].reverse().find(t => t.assistantText?.trim())?.assistantText ?? '';
+      const recent = userTurns.slice(-3)
+        .map(t => `User: ${t.userText}\nAssistant: ${(t.assistantText || '').slice(0, 800)}`)
+        .join('\n\n');
+
+      let baseline = null;
+      const firstCp = userTurns[0]?.checkpoint;
+      if (firstCp?.ref && workCwd && api.checkpointPreview) {
+        try {
+          const preview = await api.checkpointPreview(workCwd, chatId, firstCp.ref);
+          if (preview) {
+            baseline = {
+              sha: firstCp.commit || preview.tree || '',
+              ref: firstCp.ref,
+              files: [...new Set([...(preview.remove ?? []), ...(preview.added ?? []), ...(preview.restore ?? [])])].sort()
+            };
+          }
+        } catch {}
+      }
+      const gitSnapshot = !baseline && workCwd && api.gitStatus
+        ? await api.gitStatus(workCwd).catch(() => null)
+        : null;
+      const chatSession = window.hermitSessions?.get?.(chatId) ?? null;
+      const rawModel = chatSession?.model || '';
+      const resolvedAlias = rawModel ? (window.hermitSessions?.resolveAlias?.(provider, rawModel) ?? null) : null;
+      const fromModel = rawModel && window.hermitAgents?.displayModel
+        ? window.hermitAgents.displayModel(provider, rawModel, { resolved: resolvedAlias })
+        : '';
+
+      const summary = formatHandoffV2({
+        taskName: tab.name || providerLabel,
+        fromProvider: provider,
+        fromModel,
+        toProvider: targetProvider,
+        cwd: workCwd,
+        reason: 'chat',
+        context: { initialGoal, recentUserMessages, lastAssistantSummary },
+        baseline,
+        gitSnapshot,
+        chatExcerpt: recent,
+        includeContractRequest: false
+      });
       if (targetProvider === 'agy') {
         const splitPane = await newSplitTerminal(tab.workArea?.panel ?? workAreaFor().panel, 'right', workCwd, 'agy');
         if (splitPane?.running) setTimeout(() => api.input(splitPane.id, '\x1b[200~' + summary + '\x1b[201~').catch(() => {}), 800);

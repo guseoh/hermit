@@ -1079,7 +1079,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
           const baseCwd = pane.promptDirectory || pane.cwd;
           api.checkpointCreate(baseCwd, pane.id, '세션 시작').then(snap => {
             if (snap?.ref && panes.has(pane.id) && !pane.baselineCheckpoint) {
-              pane.baselineCheckpoint = { taskId: pane.id, ref: snap.ref };
+              pane.baselineCheckpoint = { taskId: pane.id, ref: snap.ref, commit: snap.commit ?? '' };
             }
           }).catch(() => {});
         }

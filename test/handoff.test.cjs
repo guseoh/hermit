@@ -75,30 +75,33 @@ test('normalizePrefs: 지연 시간 범위와 우선순위 중복을 정규화�
   });
 });
 
-test('formatHandoffPrompt: 한도 사유·세션 요약·Git·대기열을 구조화한다', async () => {
+test('formatHandoffPrompt: 한도 사유·세션 요약·Git·대기열을 v2 형식으로 구조화한다', async () => {
   const { formatHandoffPrompt } = await loadQuotaWatch();
   const text = formatHandoffPrompt({
     taskName: 'csforge',
     fromProvider: 'claude',
+    toProvider: 'codex',
     cwd: 'C:\\repo\\csforge',
     reason: 'quota',
     resetText: '9:20pm',
     context: {
       initialGoal: 'T11~T20 화면 개편 및 테스트 수정',
       recentUserMessages: ['T17부터 이어서 진행해줘'],
-      lastAssistantSummary: '남은 일:\n- T17 결과·자기채점\n- T18 오답 노트',
+      lastAssistantSummary: 'T16까지 반영했습니다.\n남은 일:\n- T17 결과·자기채점\n- T18 오답 노트',
       git: { branch: 'refactor-2026-12', commits: ['abc1234 T15 문제 설정'], statusFiles: ['M src/app.ts'], shortstat: '1 file changed, 10 insertions(+)' }
     },
     queuedPrompts: ['테스트 실행 후 PR 초안 작성']
   });
-  assert.match(text, /Claude.*사용량 한도/);
+  assert.match(text, /\[Hermit 인계\] csforge · Claude → Codex/);
+  assert.match(text, /Claude 사용량 한도/);
   assert.match(text, /9:20pm/);
   assert.match(text, /## 목표/);
-  assert.match(text, /## 남은 일\n- T17 결과·자기채점/, '요약의 "남은 일:" 칸을 읽어 계약 칸으로 옮긴다');
-  assert.match(formatHandoffPrompt({ context: { lastAssistantSummary: '절반 했다' } }), /## 남은 일\n\(이전 에이전트의 마지막 진행 요약\)\n절반 했다/);
-  assert.match(text, /## 끝낼 때/, '새 에이전트도 인계 칸을 남기게 한다');
+  assert.match(text, /## 지금까지 한 일\nT16까지 반영했습니다/);
+  assert.match(text, /## 남은 일\n- \[ \] T17 결과·자기채점/, '요약의 "남은 일:" 칸을 체크리스트로 옮긴다');
+  assert.match(formatHandoffPrompt({ context: { lastAssistantSummary: '절반 했다' } }), /## 지금까지 한 일\n절반 했다/);
+  assert.doesNotMatch(text, /## 끝낼 때/, '수동·한도 전환 인계에는 끝낼 때 요청을 붙이지 않는다(T-D12)');
   assert.match(text, /T17 결과·자기채점/);
-  assert.match(text, /## 대기 중이던 후속 요청/);
+  assert.match(text, /### 대기열/);
   assert.match(text, /테스트 실행 후 PR 초안 작성/);
 });
 
@@ -270,12 +273,12 @@ test('이어받기 맥락 고르기: 없는 항목은 이유와 함께 끄고, �
   assert.equal(handoffItems({ notes: [], notesError: '연결한 노트를 읽지 못했습니다' }).find(item => item.id === 'notes').reason, '연결한 노트를 읽지 못했습니다');
 
   const all = formatHandoffPrompt(selectHandoffInputs(inputs));
-  assert.match(all, /## 노트 · 설계 메모\n토큰 갱신은 서버에서/);
-  assert.match(all, /## 바꾼 파일\n- src\/session\.js/);
+  assert.match(all, /### 노트 · 설계 메모\n토큰 갱신은 서버에서/);
+  assert.match(all, /## 바꾼 파일 \(기준: 폴더 전체\)[\s\S]*?- src\/session\.js/);
   const some = formatHandoffPrompt(selectHandoffInputs(inputs, new Set(['goal', 'verification'])));
   assert.match(some, /## 목표\n세션 만료 처리/);
-  assert.match(some, /## 검증 결과\nnpm test 실패/);
-  assert.match(some, /브랜치: fix\/session/, '브랜치는 기본 정보로 남는다');
+  assert.match(some, /## 검증\nnpm test · 실패/);
+  assert.match(some, /브랜치 fix\/session/, '브랜치는 기본 정보로 남는다');
   assert.doesNotMatch(some, /설계 메모|src\/session\.js|최근 커밋|테스트도 고쳐 줘|절반 완료/);
 });
 
