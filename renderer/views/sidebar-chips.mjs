@@ -39,11 +39,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
     }
     host.dataset.activeFilter = activeFilter || 'all';
+    let visibleCount = 0;
     for (const def of stateChipDefs) {
       const chip = host.querySelector(`.state-chip[data-filter="${def.id}"]`);
       if (!chip) continue;
       const n = counts[def.id] ?? 0;
       const pressed = activeFilter === def.id;
+      const show = n > 0 || pressed;
+      chip.hidden = !show;
+      if (show) visibleCount++;
       chip.setAttribute('aria-pressed', String(pressed));
       chip.dataset.empty = String(n === 0);
       chip.querySelector('.state-chip-count').textContent = String(n);
@@ -51,6 +55,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       chip.title = title;
       chip.setAttribute('aria-label', title);
     }
+    host.hidden = visibleCount === 0;
   }
 
   window.hermitSidebarChips = { render };

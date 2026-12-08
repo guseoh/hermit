@@ -64,7 +64,7 @@
   display: block;
 }
 
-/* 공용 상태 SVG 색과 움직임(working만 회전, waiting만 맥박 — running은 돌지 않는다). */
+/* 공용 상태 SVG 색과 움직임(working만 회전, 축소 동작 시 정지; 대기 3종은 정지 상태로 굵게 유지). */
 .status-svg {
   width: 13px;
   height: 13px;
@@ -74,7 +74,10 @@
 .status-svg-working,
 .status-svg-progress,
 .status-svg-running { color: var(--agent-working); }
-.status-svg-waiting { color: var(--agent-question); }
+.status-svg-waiting,
+.status-svg-question,
+.status-svg-approval,
+.status-svg-confirm { color: var(--agent-question); }
 .status-svg-failed { color: var(--status-failed); }
 .status-svg-done { color: var(--state-done); }
 .status-svg-blocked,
@@ -82,12 +85,9 @@
 .status-svg-exited { color: #8a8a8a; }
 
 @keyframes hermit-glyph-spin { to { transform: rotate(360deg); } }
-@keyframes hermit-glyph-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
 .status-svg-working { animation: hermit-glyph-spin 1.1s linear infinite; }
-.status-svg-waiting { animation: hermit-glyph-pulse 1.8s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) {
-  .status-svg-working,
-  .status-svg-waiting { animation: none; }
+  .status-svg-working { animation: none; }
 }
 
 .state-glyph .status-svg { width: 12px; height: 12px; }

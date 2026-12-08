@@ -1,6 +1,12 @@
-// U2-3: 왼쪽 패널 2줄 터미널 줄(높이 44px).
-// 1줄: [agentTile 18] 이름 …… [스파크라인] [stateIconSvg 14] [시간] (+ 미확인 5px 점)
-// 2줄(11.5px): 에이전트는 [모델·컨텍스트 미니막대(U3 session 있을 때)]·상태 문장·메타, 셸은 마지막 명령·종료 코드·소요 시간·메타.
+// U2-3·B1–B6: 왼쪽 패널 2줄 터미널 줄(높이 44px).
+// 1줄: [상태 16px(유휴 빈칸)] [에이전트 마크 14px] 이름 …… [위치 글리프 12×12] [시간] (+ 미확인 5px 점)
+// 2줄(11.5px): 이유 줄(질문·승인·작업·실패·셸 명령) + 중복 구분 메타 …… [모델·컨텍스트 미니막대·스파크라인(작업 중)]
+import {
+  computeLocationGlyph,
+  resolveRowName,
+  formatReasonText,
+  formatRowAge
+} from '../core/sidebar-model.mjs';
 
 function formatDurationShort(ms) {
   if (!Number.isFinite(ms) || ms < 0) return '';
@@ -18,6 +24,39 @@ function formatRowModel(provider, model) {
     return window.hermitAgents.displayModel(provider, s, { resolved });
   }
   return s.length > 24 ? s.slice(0, 24) : s;
+}
+
+export function buildLocationGlyphEl(doc, glyphData) {
+  if (!glyphData || !Array.isArray(glyphData.cells) || !glyphData.cells.length) return null;
+  const ns = 'http://www.w3.org/2000/svg';
+  const wrap = doc.createElement('span');
+  wrap.className = 'terminal-loc-glyph';
+  wrap.dataset.visible = String(glyphData.cells.some(c => c.target && c.visible));
+  wrap.title = glyphData.tooltip || '';
+  wrap.setAttribute('aria-hidden', 'true');
+
+  const svg = doc.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${glyphData.size} ${glyphData.size}`);
+  svg.setAttribute('width', String(glyphData.size));
+  svg.setAttribute('height', String(glyphData.size));
+  svg.classList.add('loc-glyph-svg');
+
+  for (const cell of glyphData.cells) {
+    const rect = doc.createElementNS(ns, 'rect');
+    rect.setAttribute('x', String(cell.x));
+    rect.setAttribute('y', String(cell.y));
+    rect.setAttribute('width', String(cell.width));
+    rect.setAttribute('height', String(cell.height));
+    rect.setAttribute('rx', '1');
+    const cls = ['loc-cell'];
+    if (cell.target) {
+      cls.push('loc-cell-target', cell.visible ? 'loc-cell-visible' : 'loc-cell-hidden');
+    }
+    rect.setAttribute('class', cls.join(' '));
+    svg.append(rect);
+  }
+  wrap.append(svg);
+  return wrap;
 }
 
 export function buildContextMiniBar(doc, session) {
@@ -49,14 +88,19 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   function renderTerminalRow(item, deps) {
     const {
       model, glyphs, terminalGlyphs, singleProjectView, isCurrent, leavesCount,
+      panelRects = [], panelIndex = -1, tabVisible = true,
       gitHeadFor, onSelect, onClose, onMore, onContextMenu, onOpenPort
     } = deps;
+
+    const now = Date.now();
+    const displayState = glyphs ? glyphs.glyphState(item) : item.state;
 
     const row = document.createElement('div');
     row.className = 'terminal-row terminal-row-2l';
     row.setAttribute('role', 'listitem');
     row.dataset.terminalRow = item.id;
     row.dataset.state = item.state;
+    row.dataset.displayState = displayState;
     if (isCurrent) row.dataset.current = 'true';
     if (item.unseen) row.dataset.unread = 'true';
 
@@ -67,50 +111,45 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     const rawFields = model.listPrefs.get().fields;
     const showLocation = rawFields.includes('location');
-    const paneMatch = /^패널 (\d+)$/.exec(item.location ?? '');
-    const paneBadgeText = showLocation && paneMatch && leavesCount > 1 ? '#' + paneMatch[1] : '';
-    const suffixIsLocation = item.suffix && item.suffix === item.location;
-
-    // 1줄: [agentTile 18] 이름 …… [스파크라인] [stateIconSvg 14] [시간]
-    const tile = glyphs ? glyphs.agentTile(item.agent, { size: 18 }) : document.createElement('span');
-    const displayState = glyphs ? glyphs.glyphState(item) : item.state;
-
-    const agent = document.createElement('span');
-    agent.className = 'terminal-agent';
-    agent.textContent = model.agentLabel(item.agent) + (item.suffix && !suffixIsLocation ? ' · ' + item.suffix : '');
-
-    const sparkSlot = item.pane && window.hermitSidebarSparkline?.render
-      ? window.hermitSidebarSparkline.render(item.pane.id, item.state)
+    const locGlyph = showLocation && leavesCount > 1 && panelRects.length > 1 && panelIndex >= 0
+      ? computeLocationGlyph(panelRects, panelIndex, { visible: tabVisible, size: 12 })
       : null;
 
+    // 1줄: [상태 슬롯 16px] [에이전트 마크 14px] 이름 …… [위치 글리프 12×12] [시간]
     const glyph = document.createElement('span');
     glyph.className = 'terminal-glyph';
     glyph.dataset.state = displayState;
     glyph.setAttribute('aria-hidden', 'true');
-    glyph.title = model.stateLabels[item.state] ?? '';
-    const glyphText = document.createElement('span');
-    glyphText.className = 'terminal-glyph-sr';
-    glyphText.textContent = terminalGlyphs[item.state] ?? '·';
-    if (glyphs) glyph.append(glyphs.stateIconSvg(displayState, { size: 14 }));
-    glyph.append(glyphText);
+    const stateLabel = glyphs?.stateDisplayLabel ? glyphs.stateDisplayLabel(displayState) : (model.stateLabels[item.state] ?? '');
+    if (displayState !== 'idle') {
+      glyph.title = stateLabel;
+      if (glyphs) glyph.append(glyphs.stateIconSvg(displayState, { size: 14 }));
+      const glyphText = document.createElement('span');
+      glyphText.className = 'terminal-glyph-sr';
+      glyphText.textContent = terminalGlyphs[item.state] ?? '·';
+      glyph.append(glyphText);
+    }
+
+    const tile = glyphs ? glyphs.agentTile(item.agent, { size: 14 }) : document.createElement('span');
+
+    const resolvedName = item.resolvedName || resolveRowName(item, model.agentLabel);
+    const agent = document.createElement('span');
+    agent.className = 'terminal-agent';
+    agent.textContent = resolvedName;
 
     const age = document.createElement('span');
     age.className = 'terminal-age';
-    age.textContent = model.shortAge(item.since);
+    age.textContent = formatRowAge(item.since, now, { waiting: item.state === 'waiting' });
     age.title = item.since ? (item.timeKind === 'elapsed' ? '시작 ' : '마지막 활동 ') + new Date(item.since).toLocaleTimeString('ko-KR') : '';
 
     const line = document.createElement('span');
     line.className = 'terminal-row-line';
-    line.append(tile, agent);
-    if (paneBadgeText) {
-      const badge = document.createElement('span');
-      badge.className = 'terminal-pane-badge';
-      badge.textContent = paneBadgeText;
-      badge.title = item.location;
-      line.append(badge);
+    line.append(glyph, tile, agent);
+    if (locGlyph) {
+      const locEl = buildLocationGlyphEl(document, locGlyph);
+      if (locEl) line.append(locEl);
     }
-    if (sparkSlot) line.append(sparkSlot);
-    line.append(glyph, age);
+    line.append(age);
     if (item.unseen) {
       const unreadDot = document.createElement('span');
       unreadDot.className = 'terminal-unread-dot';
@@ -118,44 +157,18 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       line.append(unreadDot);
     }
 
-    // 2줄(11.5px)
+    // 2줄(11.5px): 이유 줄 + 메타 …… [모델·컨텍스트·스파크라인(작업 중)]
     const metaLine = document.createElement('span');
     metaLine.className = 'terminal-row-sub';
 
     const isAgent = item.agent !== 'shell';
     const session = item.session ?? null;
-    if (isAgent && session?.model) {
-      const mEl = document.createElement('span');
-      mEl.className = 'terminal-session-model';
-      mEl.textContent = formatRowModel(item.agent, session.model);
-      mEl.title = session.model + (session.modelSource === 'screen' ? ' · 화면 기준' : '');
-      metaLine.append(mEl);
-    }
-    if (isAgent && session) {
-      const mini = buildContextMiniBar(document, session);
-      if (mini) metaLine.append(mini);
-    }
 
-    // 상태 문장(waiting·failed·done 색 구분)
-    const status = document.createElement('span');
-    status.className = 'terminal-status';
-    status.dataset.state = item.state;
-    status.textContent = item.text;
-    metaLine.append(status);
-
-    // 셸 줄: 마지막 명령 · 종료 코드 · 소요 시간 + 설정 메타(fields)
-    let fields = singleProjectView ? rawFields.filter(f => f !== 'project') : [...rawFields];
-    if (singleProjectView && item.projectFolder) {
-      const spaceHeadBranch = gitHeadFor(item.projectFolder)?.branch;
-      if (spaceHeadBranch && item.branch === spaceHeadBranch) fields = fields.filter(f => f !== 'branch');
-    }
-    if (paneBadgeText) fields = fields.filter(f => f !== 'location');
-    const baseMeta = model.secondLine(item, fields);
-
+    // 이유 줄(질문·승인·작업·실패·셸)
     let shellSummary = '';
     if (!isAgent) {
       if (item.commandRunning?.text) {
-        shellSummary = item.commandRunning.text.slice(0, 24);
+        shellSummary = item.commandRunning.text.slice(0, 32);
       } else if (item.lastResult?.command) {
         const parts = [item.lastResult.command.slice(0, 22)];
         if (Number.isInteger(item.lastResult.exitCode)) parts.push('종료 ' + item.lastResult.exitCode);
@@ -166,11 +179,50 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
     }
 
-    const metaText = [shellSummary, baseMeta].filter(Boolean).join(' · ');
+    const baseReason = formatReasonText(item, { displayState, now });
+    const reasonText = (!isAgent && item.state === 'idle' && shellSummary) ? shellSummary : baseReason;
+    const status = document.createElement('span');
+    status.className = 'terminal-status';
+    status.dataset.state = item.state;
+    status.dataset.displayState = displayState;
+    status.textContent = reasonText;
+    metaLine.append(status);
+
+    // 중복 이름 구분 메타(브랜치·위치): 기본 설정에서 켠 항목은 중복 이름일 때 유지한다.
+    let fields = singleProjectView ? rawFields.filter(f => f !== 'project') : [...rawFields];
+    if (singleProjectView && item.projectFolder && !item.duplicateName) {
+      const spaceHeadBranch = gitHeadFor(item.projectFolder)?.branch;
+      if (spaceHeadBranch && item.branch === spaceHeadBranch) fields = fields.filter(f => f !== 'branch');
+    }
+    if (locGlyph && !item.duplicateName) fields = fields.filter(f => f !== 'location');
+    const baseMeta = model.secondLine(item, fields);
+
+    const trailingShell = (!isAgent && shellSummary && reasonText !== shellSummary && !reasonText.includes(shellSummary))
+      ? shellSummary : '';
+    const metaText = [trailingShell, baseMeta].filter(Boolean).join(' · ');
     const meta = document.createElement('span');
     meta.className = 'terminal-row-meta';
     meta.textContent = metaText;
     if (metaText) metaLine.append(meta);
+
+    // 2줄 오른쪽 끝: 대기(질문·승인)는 이유 줄 전체 폭을 쓰고, 작업 중 등은 모델 + 컨텍스트 미니막대 + 작업 중 스파크라인
+    const rightSlot = document.createElement('span');
+    rightSlot.className = 'terminal-row-sub-right';
+    if (isAgent && item.state !== 'waiting' && session?.model) {
+      const mEl = document.createElement('span');
+      mEl.className = 'terminal-session-model';
+      mEl.textContent = formatRowModel(item.agent, session.model);
+      mEl.title = session.model + (session.modelSource === 'screen' ? ' · 화면 기준' : '');
+      rightSlot.append(mEl);
+    }
+    if (isAgent && item.state !== 'waiting' && session) {
+      const mini = buildContextMiniBar(document, session);
+      if (mini) rightSlot.append(mini);
+    }
+    if ((item.state === 'working' || item.state === 'running') && item.pane && window.hermitSidebarSparkline?.render) {
+      const sparkSlot = window.hermitSidebarSparkline.render(item.pane.id, item.state);
+      if (sparkSlot) rightSlot.append(sparkSlot);
+    }
 
     const ports = item.pane ? (window.hermitPortBanner?.listForPane?.(item.pane) ?? []) : [];
     if (ports.length) {
@@ -182,12 +234,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       portChip.textContent = portMatch ? ':' + portMatch[1] : 'web';
       portChip.title = latestPort.url + '\n클릭해 웹 미리보기로 열기';
       portChip.onclick = event => { event.stopPropagation(); onOpenPort(item.pane, latestPort); };
-      metaLine.append(portChip);
+      rightSlot.append(portChip);
     }
+    if (rightSlot.childElementCount > 0) metaLine.append(rightSlot);
 
     main.append(line, metaLine);
-    main.title = [item.name, item.cwd, item.task?.worktree ? 'worktree · ' + item.task.worktree.branch : ''].filter(Boolean).join('\n');
-    main.setAttribute('aria-label', [model.stateLabels[item.state], model.agentLabel(item.agent), item.text, model.secondLine(item)].filter(Boolean).join(', '));
+    main.title = [resolvedName, item.cwd, locGlyph?.tooltip, item.task?.worktree ? 'worktree · ' + item.task.worktree.branch : ''].filter(Boolean).join('\n');
+    main.setAttribute('aria-label', [stateLabel, reasonText, model.agentLabel(item.agent), locGlyph?.label || item.location].filter(Boolean).join(', '));
 
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
@@ -209,5 +262,5 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return row;
   }
 
-  window.hermitSidebarRow = { renderTerminalRow, buildContextMiniBar };
+  window.hermitSidebarRow = { renderTerminalRow, buildContextMiniBar, buildLocationGlyphEl };
 }

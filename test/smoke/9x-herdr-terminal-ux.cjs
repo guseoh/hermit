@@ -113,7 +113,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
   await evaluate('document.querySelector("#terminal-rows .space-group-btn").click(); true');
   assert.equal(await evaluate('document.querySelector("#terminal-rows .space-group-head")?.dataset.folded'), 'false', 'Space 재클릭으로 펼침');
 
-  assert.ok(await evaluate('!!document.querySelector("#terminal-rows .agent-tile svg") && !!document.querySelector("#terminal-rows .terminal-glyph svg.status-svg")'), '왼쪽 패널 도구+상태 SVG 아이콘 렌더링');
+  assert.ok(await evaluate('!!document.querySelector("#terminal-rows .agent-tile svg") && !!document.querySelector("#terminal-rows .terminal-glyph")'), '왼쪽 패널 도구 SVG와 상태 슬롯 렌더링');
   assert.ok(await evaluate('byId("zoom-control-button")?.textContent.startsWith("Aa ")'), '상태바 Aa 퀵 줌 칩 표시');
   assert.equal(await evaluate('getComputedStyle(byId("zoom-control-popover")).display'), 'none', 'Aa 팝오버 닫힘 시 display:none');
   await evaluate('byId("zoom-control-button").click(); true');

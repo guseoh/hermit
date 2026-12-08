@@ -43,10 +43,12 @@ export function classify(entry = {}) {
   else if (state === 'idle' && entry.exited) text = '종료됨';
   else text = stateLabels[state];
 
-  // 시간: 도는 중이면 시작부터 경과, 아니면 마지막 활동부터.
+  // 시간: 도는 중이면 시작부터 경과, 대기 중이면 대기 시작부터, 아니면 마지막 활동부터.
   const elapsed = state === 'working' || state === 'running' || state === 'waiting';
   const since = elapsed
-    ? (entry.commandRunning?.at ?? entry.turnStartedAt ?? entry.startedAt ?? entry.lastActivityAt ?? null)
+    ? (state === 'waiting'
+      ? (entry.waitingSince ?? entry.turnStartedAt ?? entry.startedAt ?? entry.lastActivityAt ?? null)
+      : (entry.commandRunning?.at ?? entry.turnStartedAt ?? entry.startedAt ?? entry.lastActivityAt ?? null))
     : (entry.lastActivityAt ?? result?.at ?? entry.startedAt ?? null);
   return { state, text, since, timeKind: elapsed ? 'elapsed' : 'activity' };
 }

@@ -1,18 +1,42 @@
-// U1: 공용 상태 아이콘(9종, 16 viewBox)과 에이전트 타일 표식(agentTile).
-// 순수 함수(stateIconNodes, glyphState)는 DOM 없이 node --test로 검증한다.
+// U1·B1: 공용 상태 아이콘(12종, 16 viewBox)과 에이전트 타일 표식(agentTile).
+// 순수 함수(stateIconNodes, glyphState, stateDisplayLabel)는 DOM 없이 node --test로 검증한다.
 // 상태 바 사용량이 쓰는 agentMark(.agent-mark)와는 별개 모듈·클래스다.
 
 export const stateNames = Object.freeze([
-  'working', 'progress', 'running', 'waiting', 'failed', 'done', 'blocked', 'idle', 'exited'
+  'working', 'progress', 'running', 'waiting', 'question', 'approval', 'confirm', 'failed', 'done', 'blocked', 'idle', 'exited'
 ]);
 
 const CIRCUMFERENCE = 37.7; // 2 * pi * 6
 const STROKE_CAPS = Object.freeze({ 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
 
-// 프로세스가 끝났고 상태가 idle이면 exited, 아니면 원래 상태 그대로.
+export const stateDisplayLabels = Object.freeze({
+  working: '작업 중',
+  progress: '진행 중',
+  running: '실행 중',
+  waiting: '입력 대기',
+  question: '질문 대기',
+  approval: '승인 대기',
+  confirm: '확인 필요',
+  failed: '실패',
+  done: '완료',
+  blocked: '보류',
+  exited: '종료됨',
+  idle: '유휴'
+});
+
+export function stateDisplayLabel(displayState) {
+  return stateDisplayLabels[displayState] ?? stateDisplayLabels.idle;
+}
+
+// 프로세스가 끝났고 상태가 idle이면 exited, waiting이면 waitKind(question/approval/confirm)로 세분화한다.
 export function glyphState(item) {
   const st = item?.state || 'idle';
   if (item?.exited && st === 'idle') return 'exited';
+  if (st === 'waiting') {
+    if (item?.waitKind === 'approval') return 'approval';
+    if (item?.waitKind === 'question') return 'question';
+    return 'confirm';
+  }
   return st;
 }
 
@@ -26,10 +50,10 @@ export function stateIconNodes(state, { variant = 'solid', value = 0.5 } = {}) {
 
   switch (state) {
     case 'working':
+      // Lucide loader (16x16): 회전하는 열린 원호 + 흐린 트랙
       return [
-        ['circle', { cx: '8', cy: '8', r: '6', fill: 'none', stroke: 'currentColor', 'stroke-opacity': isLine ? '0.16' : '0.22', 'stroke-width': '2', ...STROKE_CAPS }],
-        ['path', { d: 'M8 2a6 6 0 0 1 6 6', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', ...STROKE_CAPS }],
-        ['circle', { cx: '8', cy: '8', r: '1.6', fill: 'currentColor' }]
+        ['circle', { cx: '8', cy: '8', r: '5.8', fill: 'none', stroke: 'currentColor', 'stroke-opacity': isLine ? '0.16' : '0.2', 'stroke-width': '1.8', ...STROKE_CAPS }],
+        ['path', { d: 'M13.8 8a5.8 5.8 0 1 1-4-5.5', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.9', ...STROKE_CAPS }]
       ];
     case 'progress': {
       const clamped = Number.isFinite(Number(value)) ? Math.max(0, Math.min(1, Number(value))) : 0.5;
@@ -52,6 +76,38 @@ export function stateIconNodes(state, { variant = 'solid', value = 0.5 } = {}) {
         badgeCircle,
         ['path', { d: 'M6.2 6.3a1.9 1.9 0 1 1 2.7 1.7c-.6.3-.9.7-.9 1.4', fill: 'none', stroke: ink, 'stroke-width': '1.7', ...STROKE_CAPS }],
         ['circle', { cx: '8', cy: '11.6', r: '1', fill: ink }]
+      ];
+    case 'question':
+      // Lucide message-circle-question (16x16)
+      return [
+        ['path', {
+          d: 'M5.3 13.3A6 6 0 1 0 2.7 10.7L1.4 14.6Z',
+          fill: 'currentColor', 'fill-opacity': isLine ? '0.08' : '0.16',
+          stroke: 'currentColor', 'stroke-width': '1.45', ...STROKE_CAPS
+        }],
+        ['path', { d: 'M6.2 6.2a1.9 1.9 0 0 1 3.6.7c0 1.2-1.8 1.8-1.8 1.8', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5', ...STROKE_CAPS }],
+        ['circle', { cx: '8', cy: '11', r: '0.85', fill: 'currentColor' }]
+      ];
+    case 'approval':
+      // Lucide shield-alert (16x16)
+      return [
+        ['path', {
+          d: 'M13.3 8.7c0 3.3-2.3 4.9-5.1 5.9a.7.7 0 0 1-.4 0C5 13.6 2.7 12 2.7 8.7V4a.7.7 0 0 1 .7-.7c1.3 0 3-.8 4.1-1.8a.8.8 0 0 1 1 0c1.1 1 2.8 1.8 4.1 1.8a.7.7 0 0 1 .7.7z',
+          fill: 'currentColor', 'fill-opacity': isLine ? '0.08' : '0.18',
+          stroke: 'currentColor', 'stroke-width': '1.45', ...STROKE_CAPS
+        }],
+        ['path', { d: 'M8 5.2v3.1', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6', ...STROKE_CAPS }],
+        ['circle', { cx: '8', cy: '10.8', r: '0.85', fill: 'currentColor' }]
+      ];
+    case 'confirm':
+      // Lucide eye (16x16)
+      return [
+        ['path', {
+          d: 'M1.4 8.2a.7.7 0 0 1 0-.4 7 7 0 0 1 13.2 0 .7.7 0 0 1 0 .4 7 7 0 0 1-13.2 0',
+          fill: 'currentColor', 'fill-opacity': isLine ? '0.08' : '0.14',
+          stroke: 'currentColor', 'stroke-width': '1.45', ...STROKE_CAPS
+        }],
+        ['circle', { cx: '8', cy: '8', r: '2.1', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5' }]
       ];
     case 'failed':
       return [
@@ -216,6 +272,8 @@ export function toolIcon(name, { size = 16 } = {}) {
 if (typeof window !== 'undefined') {
   window.hermitGlyphs = {
     stateNames,
+    stateDisplayLabels,
+    stateDisplayLabel,
     glyphState,
     stateIconNodes,
     stateIconSvg,

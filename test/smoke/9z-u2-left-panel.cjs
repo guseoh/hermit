@@ -1,20 +1,214 @@
-// U2 스모크: 상태 칩 4열 타일, 프로젝트 머리 2줄, 터미널 줄 2줄(높이 44), 스파크라인, 최근 활동, 폭 240/284/420px.
-module.exports = async ({ evaluate, waitFor, sleep, shot, assert }) => {
+// U2·B1–B6 스모크: 고정 시나리오(셸 3개, Claude 승인 대기 1개, Codex 작업 중 1개, 2×2 분할)를 284px·240px·420px 및 1024×738에서 검증한다.
+module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) => {
   const prevWidth = await evaluate('document.body.style.getPropertyValue("--workspaces-custom")');
+  const initialLeaves = await evaluate('leaves().length');
+  const createdPaneIds = [];
+  const cwd = fixtures[0].cwd;
+
   try {
-    // 1) 상태 칩 4열 타일(작업 중·입력 대기·실패·완료) 확인 및 거르기 토글
-    const chipIds = await evaluate('[...document.querySelectorAll("#terminal-state-filter .state-chip-tile")].map(n => n.dataset.filter)');
-    assert.deepEqual(chipIds, ['working', 'waiting', 'failed', 'done']);
-    const chipHeight = await evaluate('Math.round(document.querySelector("#terminal-state-filter .state-chip-tile").getBoundingClientRect().height)');
+    await evaluate('document.body.style.setProperty("--workspaces-custom", "284px"); true');
+
+    // 0) 모두 유휴 상태일 때 B5 상단 상태 칩 줄은 숨겨지고, 공간 헤더는 "유휴 N", 유휴 행의 상태 슬롯은 빈칸이다.
+    await evaluate(`(() => {
+      for (const p of panes.values()) {
+        p.hookState = undefined;
+        p.detectedState = undefined;
+        p.detectedWaitKind = undefined;
+        p.detectedSummary = '';
+        if (p.tab?.task) {
+          const rt = runtime(p.tab.task);
+          rt.tuiState = undefined;
+          rt.unreadDone = false;
+        }
+      }
+      tasksSidebar();
+      return true;
+    })()`);
+    assert.equal(await evaluate('byId("terminal-state-filter").hidden'), true, 'B5: 모든 상태가 0이면 상단 칩 줄을 숨긴다');
+    assert.equal(
+      await evaluate('[...document.querySelectorAll("#terminal-rows .terminal-row[data-display-state=idle] .terminal-glyph svg")].length'),
+      0,
+      'B1: 유휴 행의 16px 상태 슬롯에는 아이콘이 없어야 한다'
+    );
+
+    // 1) 2×2 분할 + 셸 3개 + Claude 승인 대기 1개 + Codex 작업 중 1개 구성
+    const setupInfo = await evaluate(`(async () => {
+      const cwd = ${JSON.stringify(cwd)};
+      const created = [];
+      // 이미 1개면 오른쪽으로 1회 분할해 2열을 만들고, 각 열을 아래로 분할해 2×2(4패인)를 만든다.
+      while (leaves().length > 2) {
+        const extraPanel = leaves().at(-1);
+        const area = workArea(extraPanel);
+        for (const t of [...area.tabs]) {
+          if (t.panes) await closeTab(t, { confirm: false }).catch(() => {});
+          else removeWorkAreaTab(t);
+        }
+      }
+      if (leaves().length < 2) {
+        const paneRight = await newSplitTerminal(leaves()[0], 'right', cwd, 'shell');
+        if (paneRight) created.push(paneRight.id);
+      }
+      const pLeft = leaves()[0];
+      const pRight = leaves()[1];
+      const paneBottomLeft = await newSplitTerminal(pLeft, 'down', cwd, 'shell');
+      if (paneBottomLeft) created.push(paneBottomLeft.id);
+      const paneBottomRight = await newSplitTerminal(pRight, 'down', cwd, 'shell');
+      if (paneBottomRight) created.push(paneBottomRight.id);
+      // 패널 2(오른쪽 위)에 Claude 전용 탭, 패널 1(왼쪽 위)에 가려질 탭 추가
+      const paneClaude = await newShellTab(cwd, workArea(pRight));
+      if (paneClaude) created.push(paneClaude.id);
+      const extraPane = await newShellTab(cwd, workArea(pLeft));
+      if (extraPane) created.push(extraPane.id);
+
+      // 왼쪽 위 패널의 첫 탭을 앞으로 두어 extraPane은 가려짐 상태로 만든다.
+      const area0 = workArea(pLeft);
+      const area0Tabs = orderedAreaTabs(area0);
+      if (area0Tabs.length >= 2) {
+        const other = area0Tabs.find(t => t !== extraPane.tab);
+        if (other) activateWorkAreaTab(other);
+      }
+
+      const now = Date.now();
+      // 패널 2(오른쪽 위): Claude 승인 대기 (4분째) — 실제 승인 화면 출력 + hookState로 안정 유지
+      if (paneClaude) {
+        paneClaude.agentState = 'started';
+        paneClaude.agentName = 'claude';
+        paneClaude.tab.customName = 'fix-tax';
+        paneClaude.hookState = 'waiting';
+        paneClaude.detectedState = 'waiting';
+        paneClaude.detectedWaitKind = 'approval';
+        paneClaude.detectedWaitingSince = now - 4 * 60000;
+        paneClaude.detectedSummary = 'Do you want to proceed with deleting temp files?';
+        await new Promise(resolve => paneClaude.terminal.write(
+          '\\r\\nDo you want to proceed with deleting temp files?\\r\\n1. Yes\\r\\n2. No\\r\\n',
+          resolve
+        ));
+        window.hermitSessions?.setForTest?.(paneClaude.id, {
+          provider: 'claude', model: 'claude-opus-5-5', contextTokens: 64000, contextWindow: 200000
+        });
+      }
+      // 패널 3(왼쪽 아래): Codex 작업 중
+      if (paneBottomLeft) {
+        paneBottomLeft.agentState = 'started';
+        paneBottomLeft.agentName = 'codex';
+        paneBottomLeft.tab.terminalTitle = 'refactor-auth';
+        paneBottomLeft.hookState = 'working';
+        paneBottomLeft.detectedState = 'working';
+        paneBottomLeft.detectedSummary = '단위 테스트 실행 중';
+        paneBottomLeft.runId = null;
+        window.hermitSidebarSparkline?.record?.(paneBottomLeft.id, 1800, now);
+        window.hermitSessions?.setForTest?.(paneBottomLeft.id, {
+          provider: 'codex', model: 'gpt-5.4', contextTokens: 84000, contextWindow: 200000
+        });
+      }
+      // 나머지 셸 3개는 유휴 유지 (paneBottomRight, extraPane, 기존 셸)
+      if (paneBottomRight) {
+        paneBottomRight.lastResult = { command: 'npm test', exitCode: 0, ok: true, duration: 2300, seen: true, at: now - 120000 };
+      }
+
+      tasksSidebar();
+      return {
+        created,
+        leavesCount: leaves().length,
+        claudeId: paneClaude?.id ?? null,
+        codexId: paneBottomLeft?.id ?? null,
+        hiddenShellId: extraPane?.id ?? null,
+        shellId: paneBottomRight?.id ?? null
+      };
+    })()`);
+
+    createdPaneIds.push(...setupInfo.created);
+    assert.equal(setupInfo.leavesCount, 4, '2×2 분할(4개 패인) 생성');
+    await sleep(150);
+
+    // 2) B5: 0이 아닌 칩(working, waiting)만 표시되고, 0인 칩(failed, done)은 숨겨진다.
+    const visibleChips = await evaluate('[...document.querySelectorAll("#terminal-state-filter .state-chip-tile")].filter(n => !n.hidden).map(n => n.dataset.filter)');
+    assert.deepEqual(visibleChips, ['working', 'waiting'], 'B5: 0인 칩 숨김');
+    const chipHeight = await evaluate('Math.round(document.querySelector("#terminal-state-filter .state-chip-tile:not([hidden])").getBoundingClientRect().height)');
     assert.equal(chipHeight, 42);
 
-    // 2) 프로젝트 머리 2줄 및 터미널 줄 2줄 + 스파크라인 확인
-    assert.ok(await evaluate('!!document.querySelector("#terminal-rows .space-group-head-2l .space-head-line2")'), '프로젝트 머리 2줄 렌더링');
-    assert.ok(await evaluate('!!document.querySelector("#terminal-rows .terminal-row-2l .terminal-sparkline")'), '터미널 줄 스파크라인 렌더링');
-    const rowHeight = await evaluate('Math.round(document.querySelector("#terminal-rows .terminal-row-2l .terminal-row-main").getBoundingClientRect().height)');
-    assert.ok(rowHeight >= 44, '터미널 줄 높이 >= 44px: ' + rowHeight);
+    // 3) B1: 상태 슬롯이 왼쪽 16px 고정 칸(에이전트 마크 앞)이고, 주목/작업 행 2개만 SVG 아이콘이 보인다.
+    const slotCheck = await evaluate(`(() => {
+      const claudeRow = document.querySelector('[data-terminal-row="' + ${JSON.stringify(setupInfo.claudeId)} + '"]');
+      const codexRow = document.querySelector('[data-terminal-row="' + ${JSON.stringify(setupInfo.codexId)} + '"]');
+      const shellRow = document.querySelector('[data-terminal-row="' + ${JSON.stringify(setupInfo.shellId)} + '"]');
+      const gRect = claudeRow.querySelector('.terminal-glyph').getBoundingClientRect();
+      const tRect = claudeRow.querySelector('.agent-tile').getBoundingClientRect();
+      return {
+        glyphBeforeTile: gRect.left < tRect.left,
+        glyphWidth: Math.round(gRect.width),
+        claudeDisplayState: claudeRow.dataset.displayState,
+        claudeHasSvg: !!claudeRow.querySelector('.terminal-glyph svg.status-svg-approval'),
+        claudeName: claudeRow.querySelector('.terminal-agent').textContent,
+        claudeReason: claudeRow.querySelector('.terminal-status').textContent,
+        claudeAge: claudeRow.querySelector('.terminal-age').textContent,
+        claudeHasSparkline: !!claudeRow.querySelector('.terminal-sparkline'),
+        codexDisplayState: codexRow.dataset.displayState,
+        codexHasSvg: !!codexRow.querySelector('.terminal-glyph svg.status-svg-working'),
+        codexName: codexRow.querySelector('.terminal-agent').textContent,
+        codexModel: codexRow.querySelector('.terminal-session-model')?.textContent || '',
+        codexHasSparklineInSub: !!codexRow.querySelector('.terminal-row-sub .terminal-sparkline'),
+        shellHasSvg: !!shellRow.querySelector('.terminal-glyph svg'),
+        shellHasSparkline: !!shellRow.querySelector('.terminal-sparkline'),
+        shellName: shellRow.querySelector('.terminal-agent').textContent,
+        rowHeight: Math.round(claudeRow.querySelector('.terminal-row-main').getBoundingClientRect().height)
+      };
+    })()`);
+    assert.equal(slotCheck.glyphBeforeTile, true, 'B1: 상태 슬롯이 에이전트 마크 왼쪽에 배치된다');
+    assert.equal(slotCheck.glyphWidth, 16, 'B1: 상태 슬롯은 16px 고정 칸');
+    assert.equal(slotCheck.claudeDisplayState, 'approval');
+    assert.equal(slotCheck.claudeHasSvg, true, 'B1: Claude 승인 대기 아이콘(shield-alert)');
+    assert.equal(slotCheck.claudeName, 'fix-tax', 'B6: 이름에 에이전트/셸 접두어 없음');
+    assert.match(slotCheck.claudeReason, /Do you want to proceed.*4분째/, 'B2: 승인 질문 한 줄 + 4분째');
+    assert.equal(slotCheck.claudeAge, '4분', 'B1: 대기 시간 분 단위 표시');
+    assert.equal(slotCheck.claudeHasSparkline, false, 'B1: 대기 행에는 스파크라인 숨김');
+    assert.equal(slotCheck.codexDisplayState, 'working');
+    assert.equal(slotCheck.codexHasSvg, true, 'B1: Codex 작업 중 아이콘(loader)');
+    assert.equal(slotCheck.codexName, 'refactor-auth', 'B6: 터미널 제목 사용');
+    assert.equal(slotCheck.codexModel, 'GPT-5.4', 'A5/B2: 모델 버전 표시');
+    assert.equal(slotCheck.codexHasSparklineInSub, true, 'B1: 작업 중 행은 2줄 오른쪽에 스파크라인');
+    assert.equal(slotCheck.shellHasSvg, false, 'B1: 유휴 셸은 빈 상태 슬롯');
+    assert.equal(slotCheck.shellHasSparkline, false, 'B1: 유휴 셸에는 스파크라인 숨김');
+    assert.equal(slotCheck.shellName.startsWith('셸 ·'), false, 'B6: "셸 ·" 접두어 금지');
+    assert.ok(slotCheck.rowHeight >= 44, '터미널 줄 높이 >= 44px: ' + slotCheck.rowHeight);
 
-    // 3) 최근 활동 추가 및 접기/펼치기 확인
+    // 4) B3: 2×2 위치 글리프가 4셀로 그려지고, 보이는 중 / 가려짐 및 툴팁이 일치한다.
+    const locCheck = await evaluate(`(() => {
+      const claudeRow = document.querySelector('[data-terminal-row="' + ${JSON.stringify(setupInfo.claudeId)} + '"]');
+      const hiddenRow = document.querySelector('[data-terminal-row="' + ${JSON.stringify(setupInfo.hiddenShellId)} + '"]');
+      const claudeLoc = claudeRow.querySelector('.terminal-loc-glyph');
+      const hiddenLoc = hiddenRow.querySelector('.terminal-loc-glyph');
+      return {
+        claudeCellCount: claudeLoc?.querySelectorAll('rect.loc-cell').length ?? 0,
+        claudeVisibleTarget: !!claudeLoc?.querySelector('rect.loc-cell-target.loc-cell-visible'),
+        claudeTooltip: claudeLoc?.title || '',
+        hiddenCellCount: hiddenLoc?.querySelectorAll('rect.loc-cell').length ?? 0,
+        hiddenDimTarget: !!hiddenLoc?.querySelector('rect.loc-cell-target.loc-cell-hidden'),
+        hiddenTooltip: hiddenLoc?.title || ''
+      };
+    })()`);
+    assert.equal(locCheck.claudeCellCount, 4, 'B3: 2×2 분할에 4개 셀');
+    assert.equal(locCheck.claudeVisibleTarget, true, 'B3: 보이는 패인은 전경 채움');
+    assert.match(locCheck.claudeTooltip, /^패널 \d+ · .+ · 보이는 중$/, 'B3: 보이는 중 툴팁');
+    assert.equal(locCheck.hiddenCellCount, 4);
+    assert.equal(locCheck.hiddenDimTarget, true, 'B3: 가려진 탭은 흐린 외곽선');
+    assert.match(locCheck.hiddenTooltip, /^패널 \d+ · .+ · 가려짐$/, 'B3: 가려짐 툴팁');
+
+    // 5) B4: 공간 헤더에 ?1 ⟳1 집계와 굵은 이름, 접어도 집계 유지
+    const headBefore = await evaluate(`(() => {
+      const h = document.querySelector('#terminal-rows .space-group-head-2l[data-attention="true"]');
+      return {
+        exists: !!h,
+        hasLine2: !!h?.querySelector('.space-head-line2'),
+        statesText: h?.querySelector('.space-head-states')?.textContent || '',
+        aggIds: [...(h?.querySelectorAll('.space-agg-item') ?? [])].map(el => el.dataset.aggState + ':' + el.querySelector('.space-agg-count').textContent)
+      };
+    })()`);
+    assert.equal(headBefore.exists, true, 'B4: 주목 상태 공간에 data-attention=true');
+    assert.equal(headBefore.hasLine2, true, '프로젝트 머리 2줄 유지');
+    assert.ok(headBefore.aggIds.includes('waiting:1') && headBefore.aggIds.includes('working:1'), 'B4: ?1 ⟳1 집계: ' + JSON.stringify(headBefore.aggIds));
+
+    // 최근 활동 추가 후 메인 스크린샷
     await evaluate(`(() => {
       const p = currentPane();
       if (p && window.hermitSidebarActivity) {
@@ -28,27 +222,50 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert }) => {
 
     await shot('u2-unfiltered-284');
 
-    // 4) 칩 거르기 상태 캡처 후 해제
+    // 공간 접기 -> 접힌 상태에서도 ?1 ⟳1 집계 유지 확인
+    await evaluate('document.querySelector("#terminal-rows .space-group-head-2l[data-attention=true] .space-group-btn").click(); true');
+    const headFolded = await evaluate(`(() => {
+      const h = document.querySelector('#terminal-rows .space-group-head-2l[data-attention="true"]');
+      return {
+        folded: h?.dataset.folded,
+        aggIds: [...(h?.querySelectorAll('.space-agg-item') ?? [])].map(el => el.dataset.aggState + ':' + el.querySelector('.space-agg-count').textContent)
+      };
+    })()`);
+    assert.equal(headFolded.folded, 'true');
+    assert.ok(headFolded.aggIds.includes('waiting:1') && headFolded.aggIds.includes('working:1'), 'B4: 공간을 접어도 ?1 ⟳1 유지');
+    await shot('u2-folded-284');
+    // 다시 펼치기
+    await evaluate('document.querySelector("#terminal-rows .space-group-head-2l[data-attention=true] .space-group-btn").click(); true');
+
+    // 6) B5: 칩 클릭 필터 동작 확인
     await evaluate('document.querySelector("#terminal-state-filter [data-filter=working]").click(); true');
     assert.equal(await evaluate('document.querySelector("#terminal-state-filter [data-filter=working]").getAttribute("aria-pressed")'), 'true');
     await shot('u2-filtered-working');
     await evaluate('document.querySelector("#terminal-state-filter [data-filter=working]").click(); true');
     assert.equal(await evaluate('document.querySelector("#terminal-state-filter [data-filter=working]").getAttribute("aria-pressed")'), 'false');
 
-    // 5) 왼쪽 폭 240, 284, 420px 캡처
+    // 7) 왼쪽 폭 240, 284, 420px 캡처
     for (const w of [240, 284, 420]) {
       await evaluate(`document.body.style.setProperty("--workspaces-custom", "${w}px"); true`);
       await sleep(150);
       await shot('u2-width-' + w);
     }
   } finally {
-    await evaluate(`(() => {
+    await evaluate(`(async () => {
       setTerminalStateFilter("all");
+      for (const id of ${JSON.stringify(createdPaneIds)}) {
+        const p = panes.get(id);
+        if (p) await closePane(p, { confirm: false }).catch(() => {});
+      }
       if (${JSON.stringify(prevWidth)}) document.body.style.setProperty("--workspaces-custom", ${JSON.stringify(prevWidth)});
       else document.body.style.removeProperty("--workspaces-custom");
       window.hermitSidebarActivity?.feed?.clear();
       window.hermitSidebarActivity?.render();
+      tasksSidebar();
       return true;
-    })()`);
+    })()`).catch(() => {});
+    try {
+      await waitFor(() => evaluate('leaves().length <= ' + Math.max(1, initialLeaves)), '2x2 splits cleaned back', 10000);
+    } catch {}
   }
 };
