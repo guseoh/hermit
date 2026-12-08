@@ -170,3 +170,12 @@ test('U3-B buildSpawnSpec: 지원 표가 지원할 때만 모델·effort를 붙�
   assert.ok(cx.args.includes('-c') && cx.args.includes('model_reasoning_effort=high'));
   assert.ok(cx.args.includes('--approve-for-me') && !cx.args.includes('--full-auto'));
 });
+
+test('U6-C pickChatEnv: 채팅 프로세스에는 능력 토큰과 상태 파일 위치만 더한다', () => {
+  const { pickChatEnv } = require('../main/chat-runner.cjs');
+  const token = 'a'.repeat(64);
+  const file = 'C:/data/status/connection.json';
+  assert.deepEqual(pickChatEnv({ HERMIT_CAP: token, HERMIT_STATUS_FILE: file, PATH: 'evil', NODE_OPTIONS: '--require x' }), { HERMIT_CAP: token, HERMIT_STATUS_FILE: file });
+  assert.deepEqual(pickChatEnv({ HERMIT_CAP: 'short' }), {});
+  assert.deepEqual(pickChatEnv(null), {});
+});

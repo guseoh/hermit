@@ -1040,6 +1040,9 @@ api.onExternalAction?.(action => {
       if (pane.tab?.task) renameTask(pane.tab.task, action.name);
       else if (pane.tab) renameTab(pane.tab, action.name);
     }
+  } else if (action.op === 'cap-spawn') {
+    const result = window.hermitDag?.addCliNode?.(action.runId, action);
+    if (!result?.ok) toast(`리드 CLI의 노드 추가를 거절했습니다(${result?.error ?? 'unavailable'}).`, { kind: 'warn', timeout: 6000 });
   } else if (action.op === 'spawn') {
     const cwd = action.cwd || currentPane()?.cwd || actionTask()?.cwd;
     if (action.worktree && cwd) openWorktreeTerminal({ folder: cwd, launcher: action.launcher || 'shell', position: action.split || 'tab' }).catch(report);
@@ -1083,8 +1086,18 @@ window.hermitInitialPrompt = {
 function groupPipelineRows(ordered) {
   const orchestrator = window.hermitOrchestrator;
   if (!orchestrator) return ordered.map(terminalRow);
+  // U5-F: DAG 노드 터미널(스레드)은 실행별로 묶고, 머리줄은 리드 줄이다(renderer/views/dag-view.mjs).
+  const dagOf = item => (item.task && window.hermitDag?.nodeForTask(item.task.id)) || null;
+  const dagGroups = new Map();
+  for (const item of ordered) {
+    const found = dagOf(item);
+    if (!found) continue;
+    if (!dagGroups.has(found.run.id)) dagGroups.set(found.run.id, { run: found.run, items: [] });
+    dagGroups.get(found.run.id).items.push({ item, order: found.run.order.indexOf(found.node.id) });
+  }
   const groups = new Map();
   for (const item of ordered) {
+    if (dagOf(item)) continue;
     const found = item.task && orchestrator.runForTask(item.task.id);
     if (!found) continue;
     if (!groups.has(found.run.id)) groups.set(found.run.id, { run: found.run, items: [] });
@@ -1093,6 +1106,19 @@ function groupPipelineRows(ordered) {
   const placed = new Set();
   const nodes = [];
   for (const item of ordered) {
+    const dagFound = dagOf(item);
+    if (dagFound && window.hermitDagView?.leftGroupHead) {
+      if (placed.has(dagFound.run.id)) continue;
+      placed.add(dagFound.run.id);
+      const group = dagGroups.get(dagFound.run.id);
+      const box = document.createElement('div');
+      box.className = 'terminal-group dag-group';
+      box.dataset.pipelineGroup = group.run.id;
+      box.dataset.status = group.run.status;
+      box.append(...window.hermitDagView.leftGroupHead(group.run), ...group.items.sort((a, b) => a.order - b.order).map(entry => terminalRow(entry.item)));
+      nodes.push(box);
+      continue;
+    }
     const found = item.task && orchestrator.runForTask(item.task.id);
     if (!found) { nodes.push(terminalRow(item)); continue; }
     if (placed.has(found.run.id)) continue;
@@ -1162,6 +1188,7 @@ function showProjectMenu(key, folder, name, x, y) {
     ['Claude Code 열기', () => openAgent('claude')],
     ['Codex CLI 열기', () => openAgent('codex')],
     ['새 worktree에서 터미널 열기…', () => openLaunchDialog(workAreaFor(), folder, { worktree: true })],
+    ['리드로 시작 (계획 → 스레드)…', () => window.hermitAgentChat?.chooseLead?.({ cwd: folder, x, y })],
     null,
     [isPinned ? '상단 고정 해제' : '상단에 고정', () => { spaceApi?.set(key, { pinned: !isPinned }); tasksSidebar(); }],
     ['아이콘·색상 꾸미기…', () => openSpaceCustomizer(key, name)],
@@ -1929,13 +1956,19 @@ window.handoffToProvider = handoffToProvider;
 window.findTaskById = id => tasks.find(item => item.id === id) ?? null;
 // 파이프라인 단계 터미널(renderer/agents/orchestrator.mjs). worktree면 저장소에 agent/<이름> 브랜치와 worktree를 따로 만들고
 // 같은 compareGroup으로 묶어 끝난 뒤 비교 화면에서 고른다(병렬 단계).
-window.createPipelineTaskSession = async ({ name, provider, cwd, handoffGroup, pipelineId, area, prompt, worktree = false, compareGroup, comparePrompt, activate = true, submit = true }) => {
-  const id = crypto.randomUUID();
+// U5 DAG: worktreeInfo(main/dag-git.cjs가 이미 만든 worktree)를 주면 새로 만들지 않고 그 폴더로 연다(taskId는 그 worktree의 ID).
+// model·effort는 다음 시작 인수로 넘어간다(renderer.js spawn launchOptions).
+window.createPipelineTaskSession = async ({ name, provider, cwd, handoffGroup, pipelineId, area, prompt, worktree = false, worktreeInfo = null, taskId = null, model = null, effort = null, permission = null, compareGroup, comparePrompt, activate = true, submit = true }) => {
+  const id = typeof taskId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(taskId) && !tasks.some(item => item.id === taskId) ? taskId : crypto.randomUUID();
   const taskName = uniqueTaskName(name);
   let folder = cwd;
   let tree = null;
   let setup = null;
-  if (worktree) {
+  if (worktreeInfo?.path) {
+    tree = { root: worktreeInfo.root, path: worktreeInfo.path, branch: worktreeInfo.branch, base: worktreeInfo.base, head: worktreeInfo.head };
+    folder = worktreeInfo.path;
+    if (window.worktreeSetup) setup = await window.worktreeSetup.prepare(tree);
+  } else if (worktree) {
     const created = await api.taskWorktreeCreate(cwd, taskName, id);
     tree = { root: created.root, path: created.path, branch: created.branch, base: created.base, head: created.head };
     folder = created.path;
@@ -1952,6 +1985,9 @@ window.createPipelineTaskSession = async ({ name, provider, cwd, handoffGroup, p
     ...(pipelineId ? { pipelineId } : {}),
     ...(tree ? { worktree: tree } : {}),
     ...(compareGroup ? { compareGroup, comparePrompt: comparePrompt ?? '' } : {}),
+    ...(typeof model === 'string' && model ? { model } : {}),
+    ...(typeof effort === 'string' && effort ? { effort } : {}),
+    ...(['plan', 'acceptEdits', 'auto'].includes(permission) ? { permission } : {}),
     ...(provider === 'claude' ? { sessionId: crypto.randomUUID() } : {})
   };
   tasks.push(next);
@@ -2553,10 +2589,19 @@ async function refreshGitHub() {
   const refresh = byId('refresh-github');
   link.hidden = true;
   refresh.disabled = true;
+  if (window.hermitIssues?.getView?.() === 'issue') {
+    list.textContent = 'GitHub Issue 확인 중…';
+    try { await window.hermitIssues.render({ list, link, cwd: reviewCwd(), isCurrent: () => epoch === githubEpoch }); }
+    catch { if (epoch === githubEpoch) list.textContent = 'Issue 목록을 읽지 못했습니다.'; }
+    finally { if (epoch === githubEpoch) refresh.disabled = false; }
+    return;
+  }
   list.textContent = 'GitHub PR 확인 중…';
   try {
     const cwd = reviewCwd();
-    const result = await api.githubPulls(cwd, byId('github-state').value, byId('github-scope').value);
+    const state = byId('github-state').value;
+    const scope = byId('github-scope').value;
+    const result = window.hermitPrLinks?.fetchPulls ? await window.hermitPrLinks.fetchPulls(cwd, state, scope) : await api.githubPulls(cwd, state, scope);
     if (epoch !== githubEpoch) return;
     if (!result) {
       list.textContent = 'GitHub origin이 있는 작업 폴더를 선택하세요.';
@@ -2569,16 +2614,17 @@ async function refreshGitHub() {
     const prBadge = byId('review-github-count');
     if (prBadge) prBadge.textContent = result.pulls?.length ? String(result.pulls.length) : '';
     list.textContent = result.error ?? (result.pulls.length ? '' : '선택한 조건의 PR이 없습니다.');
+    const links = window.hermitPrLinks?.linkRuns?.(result.pulls ?? []) ?? new Map();
     for (const pr of result.pulls ?? []) {
       const row = button('#' + pr.number + ' ' + pr.title, () => showPullDetails(cwd, result.repository, pr));
       row.className = 'github-pr';
       const detail = document.createElement('small');
-      const state = pr.isDraft && pr.state === 'OPEN' ? '초안' : ({ OPEN: '열림', CLOSED: '닫힘', MERGED: '병합' })[pr.state];
+      const prState = pr.isDraft && pr.state === 'OPEN' ? '초안' : ({ OPEN: '열림', CLOSED: '닫힘', MERGED: '병합' })[pr.state];
       const review = ({ APPROVED: '승인됨', CHANGES_REQUESTED: '수정 요청', REVIEW_REQUIRED: '검토 대기' })[pr.reviewDecision];
-      detail.textContent = [state, pr.author?.login, pr.headRefName, review, pr.updatedAt?.slice(0, 10)].filter(Boolean).join(' · ');
+      detail.textContent = [prState, pr.author?.login, pr.headRefName, review, pr.updatedAt?.slice(0, 10)].filter(Boolean).join(' · ');
       row.dataset.state = pr.state;
       row.append(detail);
-      list.append(row);
+      list.append(window.hermitPrLinks?.wrapRow ? window.hermitPrLinks.wrapRow(row, { cwd, repository: result.repository, pr, link: links.get(pr.number) ?? null }) : row);
     }
   } catch {
     if (epoch === githubEpoch) list.textContent = '저장소 정보를 읽지 못했습니다.';
@@ -2586,6 +2632,8 @@ async function refreshGitHub() {
     if (epoch === githubEpoch) refresh.disabled = false;
   }
 }
+window.refreshGitHub = refreshGitHub;
+window.reviewCwd = reviewCwd;
 
 function noteChanges(message) {
   const note = document.createElement('p');

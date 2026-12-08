@@ -41,7 +41,7 @@ async function pullRequests(cwd, state = 'open', scope = 'all') {
   if (!repository) return null;
   try {
     const args = ['pr', 'list', '--state', state, '--limit', '30', '--json',
-      'number,title,headRefName,isDraft,state,author,reviewDecision,updatedAt'];
+      'number,title,headRefName,headRefOid,isDraft,state,author,reviewDecision,updatedAt,url'];
     if (scope === 'mine') args.push('--author', '@me');
     if (scope === 'review') args.push('--search', 'review-requested:@me');
     if (scope === 'branch') {

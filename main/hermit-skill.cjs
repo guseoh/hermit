@@ -4,7 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const SKILL_NAME = 'hermit-orchestrator';
-const SKILL_VERSION = '1.0.0';
+const SKILL_VERSION = '1.1.0';
 
 function skillMarkdown() {
   return `---
@@ -43,6 +43,18 @@ Use the local \`hermit\` PowerShell CLI to inspect, prompt, and await sibling pa
   \`hermit agent read <target> -Lines 80 -Clean\`
 - Assign a memorable alias to a pane:
   \`hermit agent rename <target> <alias>\`
+
+## Lead Mode (\`$env:HERMIT_CAP\` is set)
+When Hermit runs you as a lead chat with "CLI thread control" turned on, \`HERMIT_CAP\` holds a capability token.
+Every \`hermit\` command then sees and controls ONLY the threads (DAG node panes) this lead started; other panes answer \`cap-denied\`.
+- Prefer the plan card: propose work as a \`hermit-plan\` fence so the user approves it. Use the commands below only for small follow-ups inside an approved run.
+- Inspect your threads: \`hermit status -Json\`, \`hermit agent read <thread> -Lines 80 -Clean\`, \`hermit agent wait <thread> -Until done,waiting,failed -Json\`
+- Nudge a thread: \`hermit agent prompt <thread> "<text>"\` or \`hermit agent send-keys <thread> enter\`
+- Add a temporary node to your run (no write-scope limit, runs alone, checked and receipted like any node):
+  \`hermit spawn <claude|codex|agy> "<instruction>" -Parent [-Run <runId>] [-Title <name>] [-File <path>]\`
+  (Without \`-Run\` it goes to your most recent run.)
+- Restart an agent in one of your thread panes: \`hermit agent start <thread> <agent> -Run <runId> -Node <nodeId>\`
+- You cannot close panes, type raw input, or touch the user's own terminals in this mode.
 `;
 }
 

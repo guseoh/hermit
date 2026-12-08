@@ -155,3 +155,14 @@ test('U4-B prompt.ps1: -WorkbenchModel·-WorkbenchEffort를 검증해 Claude·Co
   const argLine = bad.replace(/\x1b\][^\x07]*\x07/g, '').split(/\r?\n/).find(l => l.includes('claude ARGS:'));
   assert.equal(argLine.trim(), 'claude ARGS:', '잘못된 모델과 effort는 인자에 붙지 않는다');
 });
+
+test('U6-B prompt.ps1: -WorkbenchPermission은 허용 목록만 CLI별 인수로 바꾼다', { skip: !windows && 'Windows PowerShell 5.1이 없습니다' }, () => {
+  const argsOf = (output, agent) => output.replace(/\x1b\][^\x07]*\x07/g, '').split(/\r?\n/).find(l => l.includes(agent + ' ARGS:')).trim();
+  const start = (agent, permission) => withFakeAgents(". .\\prompt.ps1 -WorkbenchStartup " + agent + " -WorkbenchPermission '" + permission + "'");
+  assert.equal(argsOf(start('claude', 'plan'), 'claude'), 'claude ARGS:--permission-mode plan');
+  assert.equal(argsOf(start('codex', 'plan'), 'codex'), 'codex ARGS:--sandbox read-only');
+  assert.equal(argsOf(start('codex', 'acceptEdits'), 'codex'), 'codex ARGS:--sandbox workspace-write');
+  for (const bad of ['bypassPermissions', 'danger-full-access', 'plan; calc', 'PLAN', 'default']) {
+    assert.equal(argsOf(start('claude', bad), 'claude'), 'claude ARGS:', bad);
+  }
+});

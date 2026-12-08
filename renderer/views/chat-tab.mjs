@@ -5,6 +5,9 @@ import { classifyToolStep, formatWorkBlockSummary, tailLines, deliveryStatusLabe
 import { formatShortTokens } from '../core/composer-rules.mjs';
 import { composePayload, createPromptQueue } from '../core/composer-queue.mjs';
 import { createComposerBar } from './composer-bar.mjs';
+import { renderPlanCard, renderSystemTurn } from './plan-card.mjs';
+import { planCardModel, latestPlanTurnId, makeSystemTurn, pendingReportBlock, composeLeadPrompt, normalizeLead, wantsAutoFollowUp } from '../core/lead-chat.mjs';
+import { leadInstructions } from '../core/plan-fence.mjs';
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const activeChats = new Map(); // chatId -> controller
@@ -166,7 +169,20 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return state;
   }
 
-  function openAgentChatTab({ conversationId = null, provider = 'claude', cwd, sessionId = null, name, area = workAreaFor(), initialPrompt = '' } = {}) {
+  function normalizeIssueState(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const repoRaw = typeof raw.repo === 'string' ? raw.repo.trim() : (typeof raw.repository === 'string' ? raw.repository.trim() : '');
+    const number = Number(raw.number);
+    const url = typeof raw.url === 'string' ? raw.url.trim() : '';
+    const fetchedAt = Number(raw.fetchedAt);
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repoRaw) || repoRaw.split('/').some(part => part === '.' || part === '..') ||
+        !Number.isSafeInteger(number) || number < 1 || !Number.isFinite(fetchedAt)) return null;
+    const repo = repoRaw.toLowerCase();
+    if (url.toLowerCase() !== `https://github.com/${repo}/issues/${number}`) return null;
+    return { repo, number, url, fetchedAt };
+  }
+
+  function openAgentChatTab({ conversationId = null, provider = 'claude', cwd, sessionId = null, name, area = workAreaFor(), initialPrompt = '', lead = null, issue = null } = {}) {
     if (!['claude', 'codex'].includes(provider)) {
       toast('네이티브 채팅 UI는 Claude Code와 Codex를 지원합니다. (agy 등은 터미널 + 스마트 컴포저를 사용하세요)', { kind: 'info', timeout: 3000 });
       return null;
@@ -182,10 +198,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const createdAt = Date.now();
     const providerLabel = provider === 'claude' ? 'Claude Code' : 'Codex';
     const spaceName = workCwd ? workCwd.split(/[\\/]/).filter(Boolean).at(-1) : '';
-    let tabTitle = name || `${providerLabel} 채팅` + (spaceName ? ` · ${spaceName}` : '');
+    // U5-E 리드: 계획만 내는 채팅. 권한 기본값은 plan(읽기 전용), 결과는 시스템 턴으로 돌아온다.
+    let leadState = lead ? normalizeLead(lead === true ? {} : lead) : null;
+    let issueState = normalizeIssueState(issue);
+    let tabTitle = name || (leadState ? (issueState ? `리드 · #${issueState.number}` : `리드 · ${spaceName || providerLabel}`) : `${providerLabel} 채팅` + (spaceName ? ` · ${spaceName}` : ''));
 
     let currentSessionId = sessionId;
-    let permissionMode = 'default'; // 'default' | 'plan' | 'acceptEdits' | 'claude-auto' | 'auto'
+    let permissionMode = leadState ? 'plan' : 'default'; // 'default' | 'plan' | 'acceptEdits' | 'claude-auto' | 'auto'
     let selectedModel = null;
     let selectedEffort = null;
     let selectedBranch = '';
@@ -199,7 +218,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     let queueSendFailed = false;
 
     function snapshotConversation() {
-      const firstTitle = turns[0]?.userText ? turns[0].userText.split(/\r?\n/, 1)[0].trim().slice(0, 60) : '';
+      const firstTitle = turns.find(t => t.role !== 'system')?.userText ? turns[0].userText.split(/\r?\n/, 1)[0].trim().slice(0, 60) : '';
       return {
         version: 1,
         id: chatId,
@@ -213,6 +232,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         sessionId: currentSessionId,
         createdAt,
         updatedAt: Date.now(),
+        ...(leadState ? { lead: leadState } : {}),
+        ...(issueState ? { issue: issueState } : {}),
         turns: turns.map(t => ({
           id: t.id,
           userText: t.userText,
@@ -225,7 +246,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           usage: t.usage ?? null,
           durationMs: t.durationMs ?? 0,
           status: t.status,
-          ...(t.errorMessage ? { errorMessage: t.errorMessage } : {})
+          ...(t.errorMessage ? { errorMessage: t.errorMessage } : {}),
+          ...(t.role === 'system' ? { role: 'system', report: t.report ?? '', forwarded: Boolean(t.forwarded), receiptRef: t.receiptRef ?? null } : {}),
+          ...(t.plan ? { plan: t.plan } : {})
         }))
       };
     }
@@ -233,7 +256,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     function saveConversationNow() {
       if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
       if (!api.conversationSave) return;
-      if (!turns.length && !currentSessionId) return;
+      if (!turns.length && !currentSessionId && !issueState) return;
       api.conversationSave(snapshotConversation()).catch(() => {});
     }
 
@@ -337,7 +360,38 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       showContextMenu(entries, rect.left, rect.bottom + 4, '최근 채팅');
     };
 
-    headerActions.append(recentBtn, switchBtn, handoffBtn);
+    // U5-E: 실행이 끝나거나 막히면 리드에 한 번 자동으로 보고(D3, 기본 끔).
+    const followBtn = document.createElement('button');
+    followBtn.type = 'button';
+    followBtn.className = 'chat-hdr-btn lead-follow-toggle';
+    followBtn.onclick = () => {
+      if (!leadState) return;
+      leadState.autoFollowUp = leadState.autoFollowUp === 'run-end' ? 'off' : 'run-end';
+      syncLeadUi();
+      scheduleConversationSave();
+    };
+    // U6-C(D4): 리드 CLI가 hermit 명령(-Parent·prompt·tail·wait)으로 이 리드의 스레드만 다룸. 기본 끔.
+    const capBtn = document.createElement('button');
+    capBtn.type = 'button';
+    capBtn.className = 'chat-hdr-btn lead-cap-toggle';
+    capBtn.onclick = () => {
+      if (!leadState) return;
+      leadState.cliControl = !leadState.cliControl;
+      syncLeadUi();
+      scheduleConversationSave();
+      toast(leadState.cliControl ? '다음 턴부터 리드 CLI가 이 리드의 스레드만 hermit 명령으로 다룰 수 있습니다.' : '다음 턴부터 리드 CLI의 스레드 조작 권한을 거둡니다.', { kind: 'info', timeout: 4000 });
+    };
+    function syncLeadUi() {
+      followBtn.hidden = !leadState;
+      capBtn.hidden = !leadState;
+      host.classList.toggle('lead-chat', Boolean(leadState));
+      if (!leadState) return;
+      followBtn.textContent = leadState.autoFollowUp === 'run-end' ? '끝나면 자동 보고: 켬' : '끝나면 자동 보고: 끔';
+      followBtn.title = '켜면 DAG 실행이 끝나거나 막혔을 때 스레드 결과를 리드에 한 번 자동으로 보냅니다(사용량을 씁니다).';
+      capBtn.textContent = leadState.cliControl ? 'CLI 스레드 제어: 켬' : 'CLI 스레드 제어: 끔';
+      capBtn.title = '켜면 리드 CLI에 이 리드의 스레드만 다룰 수 있는 토큰(HERMIT_CAP)을 줍니다. 다른 터미널·다른 리드의 스레드는 다루지 못합니다.';
+    }
+    headerActions.append(followBtn, capBtn, recentBtn, switchBtn, handoffBtn);
     header.append(titleGroup, headerActions);
 
     // ── 타임라인 ────────────────────────────────────────────────────────
@@ -352,6 +406,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     emptyTitle.textContent = `${providerLabel} 네이티브 채팅`;
     const emptySub = document.createElement('p');
     emptySub.textContent = '매 턴 시작 전 자동으로 Git 체크포인트를 남겨 1클릭으로 되돌릴 수 있습니다. 상단에서 언제든 터미널(TUI)로 전환할 수 있습니다.';
+    if (leadState) {
+      emptyTitle.textContent = `${providerLabel} 리드`;
+      emptySub.textContent = '할 일을 적으면 리드가 저장소를 읽고 계획을 냅니다. 계획 카드에서 승인해야 노드별 터미널(스레드)이 시작되고, 결과는 이 대화에 돌아옵니다.';
+    }
     emptyState.append(emptyTitle, emptySub);
     timeline.append(emptyState);
 
@@ -701,6 +759,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     function renderTurnDom(turn, { forceScroll = false, fromStream = false } = {}) {
       const stickToBottom = forceScroll || isNearBottom(timeline, 40);
+      if (turn.role === 'system') {
+        emptyState.hidden = true;
+        const row = renderSystemTurn(turn, { onShow: () => showReceiptNode(turn), onContract: () => showReceiptReport(turn) });
+        if (turn.el) turn.el.replaceWith(row);
+        else timeline.append(row);
+        turn.el = row;
+        if (stickToBottom) timeline.scrollTop = timeline.scrollHeight;
+        return;
+      }
       if (!turn.el) {
         emptyState.hidden = true;
         const wrap = document.createElement('article');
@@ -743,7 +810,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         mdHost.className = 'chat-md-host';
         const foot = document.createElement('div');
         foot.className = 'chat-turn-foot';
-        asstMsg.append(toolsHost, mdHost, foot);
+        const planHost = document.createElement('div');
+        planHost.className = 'chat-plan-host';
+        asstMsg.append(toolsHost, mdHost, planHost, foot);
 
         wrap.append(userBand, asstMsg);
         timeline.append(wrap);
@@ -752,6 +821,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         turn.toolsHost = toolsHost;
         turn.mdHost = mdHost;
         turn.foot = foot;
+        turn.planHost = planHost;
         turn.mdCache = { keys: [], nodes: [], placeholder: false };
       }
 
@@ -778,6 +848,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           turn.mdCache = { keys: [], nodes: [], placeholder: true };
         }
       }
+
+      if (leadState) syncPlanCard(turn);
 
       // U4-C 턴 바닥 줄(고정폭 11px): 입력 18.2k · 출력 1.1k · 이 턴 전으로 · 답 복사
       const inTok = turn.usage?.input ?? turn.usage?.input_tokens ?? null;
@@ -947,6 +1019,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           toast('worktree를 만들지 못해 현재 폴더에서 이어갑니다: ' + (err?.message || err), { kind: 'warn', timeout: 3000 });
         }
       }
+      // U5-E 리드: 첫 턴이면 리드 지시를, 모델에 아직 넘기지 않은 스레드 결과가 있으면 그 블록을 앞에 붙인다.
+      let prompt = payload;
+      let forwardedTurns = [];
+      if (leadState) {
+        const firstTurn = !currentSessionId && !turns.some(t => t.role !== 'system');
+        const pending = pendingReportBlock(turns);
+        prompt = composeLeadPrompt({ payload, firstTurn, instructions: firstTurn ? leadInstructions(planContext()) : '', reportBlock: pending.block });
+        forwardedTurns = pending.turns;
+      }
       let checkpoint = null;
       if (workCwd && api.checkpointCreate) {
         try { checkpoint = await api.checkpointCreate(workCwd, chatId, rawText.slice(0, 60)); } catch {}
@@ -971,13 +1052,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           chatId,
           provider,
           cwd: workCwd,
-          prompt: payload,
+          prompt,
           sessionId: currentSessionId,
           permissionMode,
           model: selectedModel,
           effort: selectedEffort,
-          executable: localStorage.getItem('agent-exe-' + provider) || undefined
+          executable: localStorage.getItem('agent-exe-' + provider) || undefined,
+          ...(leadState ? { lead: { cliControl: leadState.cliControl === true } } : {})
         });
+        for (const sent of forwardedTurns) { sent.forwarded = true; renderTurnDom(sent); }
         syncSessionWatch();
         scheduleConversationSave();
         return true;
@@ -1033,6 +1116,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         setStreaming(false);
         currentTurn = null;
         flushTurnRender(turn);
+        if (leadState) refreshPlanCards();
         syncSessionWatch();
         saveConversationNow();
         drainChatQueue();
@@ -1057,7 +1141,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
 
     async function handoffTo(targetProvider) {
-      const recent = turns.slice(-3).map(t => `User: ${t.userText}\nAssistant: ${(t.assistantText || '').slice(0, 800)}`).join('\n\n');
+      const recent = turns.filter(t => t.role !== 'system').slice(-3).map(t => `User: ${t.userText}\nAssistant: ${(t.assistantText || '').slice(0, 800)}`).join('\n\n');
       const summary = `[Hermit 인계 · ${providerLabel} → ${targetProvider}]\n작업 폴더: ${workCwd}\n\n최근 대화 요약:\n${recent || '(대화 없음)'}\n\n이어서 작업을 계속 진행해 줘.`;
       if (targetProvider === 'agy') {
         const splitPane = await newSplitTerminal(tab.workArea?.panel ?? workAreaFor().panel, 'right', workCwd, 'agy');
@@ -1076,6 +1160,110 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     document.addEventListener('hermit-session-update', onSessionUpdate);
 
     if (initialPrompt) composerBar.setValue(initialPrompt);
+
+    // ── U5-E 리드: 계획 카드·시스템 턴 ─────────────────────────────────
+    function runProfileNames(cwd) {
+      try {
+        /* global loadToolSettings, terminalFolderKey */
+        const list = loadToolSettings('workbench-run-profiles-v1')[terminalFolderKey(cwd)] ?? [];
+        return list.map(profile => profile?.name).filter(Boolean).slice(0, 20);
+      } catch { return []; }
+    }
+    function planContext() {
+      return {
+        providers: ['claude', 'codex', 'agy'],
+        profiles: runProfileNames(workCwd),
+        roles: window.hermitOrchestrator?.rolesFor?.() ?? []
+      };
+    }
+    function runForPlan(turn, hash) {
+      const dag = window.hermitDag;
+      if (!dag) return null;
+      if (turn.plan?.runId) return dag.getRun(turn.plan.runId);
+      return dag.getRuns().find(run => run.planHash === hash && run.parentConversationId === chatId) ?? null;
+    }
+    function syncPlanCard(turn) {
+      if (!turn.planHost) return;
+      const hasFence = turn.status !== 'streaming' && /```hermit-plan\b/.test(turn.assistantText ?? '');
+      if (!hasFence) {
+        if (turn.planSig) { turn.planHost.replaceChildren(); turn.planSig = null; turn.el?.classList.remove('has-plan-card', 'show-plan-raw'); }
+        return;
+      }
+      const model = planCardModel(turn.assistantText, planContext(), turn.planOverrides ?? {});
+      const run = model.ok ? runForPlan(turn, model.hash) : null;
+      const runInfo = run ? { id: run.id, status: run.status, progress: window.hermitDag.progress(run).text }
+        : turn.plan ? { id: turn.plan.runId, status: '기록만 남은 실행', progress: '기록만 남은 실행' } : null;
+      const latest = latestPlanTurnId(turns) === turn.id;
+      const sig = JSON.stringify([latest, runInfo, turn.planOverrides ?? null, Boolean(turn.showPlanRaw), model.ok && model.hash, model.ok && model.valid, (turn.assistantText ?? '').length]);
+      if (sig === turn.planSig) return;
+      turn.planSig = sig;
+      const card = renderPlanCard(model, { latest, run: runInfo, showRaw: Boolean(turn.showPlanRaw) }, {
+        onApprove: () => approvePlan(turn, model),
+        onRevise: () => { composerBar.setValue('계획을 이렇게 바꿔 주세요: '); composerBar.focus(); },
+        onShowRun: () => showRun(runInfo?.id),
+        onToggleRaw: () => { turn.showPlanRaw = !turn.showPlanRaw; syncPlanCard(turn); },
+        onPick: (nodeId, patch) => {
+          const current = { ...(turn.planOverrides?.[nodeId] ?? {}), ...patch };
+          if (!current.provider) delete current.provider;
+          turn.planOverrides = { ...(turn.planOverrides ?? {}), [nodeId]: current };
+          syncPlanCard(turn);
+        }
+      });
+      turn.planHost.replaceChildren(card);
+      turn.el?.classList.add('has-plan-card');
+      turn.el?.classList.toggle('show-plan-raw', Boolean(turn.showPlanRaw));
+    }
+    function refreshPlanCards() {
+      for (const turn of turns) if (turn.role !== 'system' && turn.planHost) syncPlanCard(turn);
+    }
+    async function approvePlan(turn, model) {
+      if (!window.hermitDag) { toast('DAG 실행기를 불러오지 못했습니다.', { kind: 'error' }); return; }
+      if (!model.ok || !model.valid || turn.plan) return;
+      if (!workCwd) { toast('리드의 작업 폴더가 없어 시작할 수 없습니다.', { kind: 'warn' }); return; }
+      try {
+        const run = await window.hermitDag.startDagRun({ plan: model.plan, hash: model.hash, cwd: workCwd, parentConversationId: chatId, area: tab.workArea ?? workAreaFor(), ctx: planContext() });
+        turn.plan = { runId: run.id, hash: model.hash };
+        leadState.runIds = [...leadState.runIds.filter(id => id !== run.id), run.id].slice(-50);
+        saveConversationNow();
+        refreshPlanCards();
+        toast(`계획을 승인했습니다. 노드 ${run.nodes.length}개를 의존 순서대로 시작합니다.`, { kind: 'info', timeout: 4000 });
+      } catch (error) { report(error); }
+    }
+    function showRun(runId) {
+      const run = runId && window.hermitDag?.getRun(runId);
+      if (!run) { toast('이 실행은 지금 앱에 없습니다(삭제했거나 저장을 읽지 못함).', { kind: 'info' }); return; }
+      if (window.hermitDagView?.show) { window.hermitDagView.show(runId); return; }
+      toast(`'${run.goal.split(/\r?\n/, 1)[0].slice(0, 40)}' ${window.hermitDag.progress(run).text}`, { kind: 'info', timeout: 5000 });
+    }
+    function showReceiptNode(turn) {
+      const ref = turn.receiptRef;
+      const run = ref?.runId && window.hermitDag?.getRun(ref.runId);
+      const node = run?.nodes.find(item => item.id === ref.nodeId);
+      const info = node?.taskId ? window.taskSessionInfo?.(node.taskId) : null;
+      if (info?.tab) { activateWorkAreaTab(info.tab); return; }
+      if (node?.taskId && window.resumeTaskSession) { window.resumeTaskSession(node.taskId); return; }
+      toast('이 스레드의 터미널이 없습니다.', { kind: 'info' });
+    }
+    function showReceiptReport(turn) {
+      const content = window.toolDialog?.(turn.assistantText.slice(0, 80));
+      if (!content) return;
+      const pre = document.createElement('pre');
+      pre.className = 'chat-system-report';
+      pre.textContent = turn.report || '(인계 내용 없음)';
+      content.append(pre);
+    }
+    function addSystemTurn(turn, run) {
+      if (turns.some(t => t.id === turn.id)) return;
+      turns.push(turn);
+      renderTurnDom(turn);
+      refreshPlanCards();
+      scheduleConversationSave();
+      if (!wantsAutoFollowUp(leadState, run)) return;
+      leadState.autoSent = [...leadState.autoSent, run.id].slice(-50);
+      const text = '스레드 결과를 보고 다음에 할 일을 판단해 주세요. 계획을 바꿔야 하면 hermit-plan 펜스 전체를 다시 내 주세요.';
+      if (streaming) { queue.enqueue(chatId, { text, attachments: [] }); renderQueueBar(); }
+      else dispatchTurn(text, []).catch(report);
+    }
 
     const tab = {
       id: 'chat-' + chatId,
@@ -1096,6 +1284,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (streaming) api.chatAbort?.(chatId).catch(() => {});
         saveConversationNow();
         window.hermitSessions?.unwatch?.(chatId);
+        if (leadState) api.capForget?.(chatId).catch(() => {});
         activeChats.delete(chatId);
       }
     };
@@ -1114,6 +1303,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (!saved || !activeChats.has(chatId)) return;
         if (saved.sessionId) { currentSessionId = saved.sessionId; syncSessionPill(); }
         if (saved.permission) { permissionMode = saved.permission; }
+        if (saved.lead) { leadState = normalizeLead(saved.lead); syncLeadUi(); }
+        if (saved.issue) { issueState = normalizeIssueState(saved.issue); }
         if (saved.model) selectedModel = saved.model;
         if (saved.effort) selectedEffort = saved.effort;
         if (saved.worktree !== undefined) useWorktree = Boolean(saved.worktree);
@@ -1131,6 +1322,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             turns.push(restoredTurn);
             renderTurnDom(restoredTurn);
           }
+          if (leadState) refreshPlanCards();
         }
         syncSessionWatch();
       }).catch(() => {});
@@ -1138,7 +1330,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     const controller = {
       chatId, conversationId: chatId, tab, onEvent, turns, dispatchTurn, renderTurnDom, composerBar,
-      getState: () => ({ provider, cwd: workCwd, branch: selectedBranch, sessionId: currentSessionId, permissionMode, model: selectedModel, effort: selectedEffort, worktree: useWorktree }),
+      isLead: () => Boolean(leadState),
+      lead: () => leadState,
+      issue: () => issueState,
+      addSystemTurn,
+      refreshPlanCards,
+      getState: () => ({ provider, cwd: workCwd, branch: selectedBranch, sessionId: currentSessionId, permissionMode, model: selectedModel, effort: selectedEffort, worktree: useWorktree, issue: issueState }),
       setConfig: patch => {
         if (patch.model !== undefined) selectedModel = patch.model;
         if (patch.effort !== undefined) selectedEffort = patch.effort;
@@ -1151,6 +1348,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
     };
     activeChats.set(chatId, controller);
+    if (issueState && !conversationId) saveConversationNow();
+    syncLeadUi();
     attachWorkAreaTab(tab, area, true);
     composerBar.sync();
     requestAnimationFrame(() => composerBar.focus());
@@ -1158,5 +1357,48 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   window.openAgentChatTab = openAgentChatTab;
-  window.hermitAgentChat = { open: openAgentChatTab, activeChats, showRecentDialog: showRecentChatsDialog };
+
+  // U5-E·U7-B: 리드 열기(D6: 고른 CLI를 기억한다. Issue 프롬프트는 입력창에 채우기만 하고 보내지 않는다).
+  const LEAD_PROVIDER_KEY = 'hermit-lead-provider';
+  function openLead({ cwd, provider, area, initialPrompt = '', issue = null, autoFollowUp = 'off', name } = {}) {
+    const chosen = ['claude', 'codex'].includes(provider) ? provider : (localStorage.getItem(LEAD_PROVIDER_KEY) === 'codex' ? 'codex' : 'claude');
+    localStorage.setItem(LEAD_PROVIDER_KEY, chosen);
+    const lead = autoFollowUp === 'run-end' ? { autoFollowUp: 'run-end' } : true;
+    return openAgentChatTab({ provider: chosen, cwd, area: area ?? workAreaFor(), name, initialPrompt, lead, issue });
+  }
+  function chooseLead({ cwd, x, y } = {}) {
+    const last = localStorage.getItem(LEAD_PROVIDER_KEY) === 'codex' ? 'codex' : 'claude';
+    const entry = provider => [(provider === 'claude' ? 'Claude Code' : 'Codex') + ' 리드' + (provider === last ? ' (지난번)' : ''), () => openLead({ cwd, provider })];
+    showContextMenu([entry(last), entry(last === 'claude' ? 'codex' : 'claude')], x ?? 200, y ?? 120, '리드로 시작');
+  }
+
+  // U5-E: 노드 결과를 그 리드 대화에 시스템 턴으로 남긴다. 대화가 닫혀 있으면 저장 파일에 더한다.
+  const offlineWrites = new Map();
+  function appendOffline(conversationId, turn) {
+    if (!api.conversationLoad || !api.conversationSave) return;
+    const prev = offlineWrites.get(conversationId) ?? Promise.resolve();
+    const next = prev.catch(() => {}).then(async () => {
+      const open = activeChats.get(conversationId);
+      if (open?.addSystemTurn) { open.addSystemTurn(turn, null); return; }
+      const saved = await api.conversationLoad(conversationId);
+      if (!saved?.lead || saved.turns.some(t => t.id === turn.id)) return;
+      saved.turns.push(turn);
+      saved.updatedAt = Date.now();
+      await api.conversationSave(saved);
+    });
+    offlineWrites.set(conversationId, next);
+    next.catch(() => {}).finally(() => { if (offlineWrites.get(conversationId) === next) offlineWrites.delete(conversationId); });
+  }
+  document.addEventListener('hermit-dag-report', event => {
+    const { run, node, receipt, pr } = event.detail ?? {};
+    if (!run?.parentConversationId) return;
+    const turn = makeSystemTurn({ run, node, receipt, pr, summaryLine: node ? (node.summaryLine || window.hermitDag?.summaryLine?.(node) || node.status) : '' });
+    const open = activeChats.get(run.parentConversationId);
+    if (open?.isLead?.()) open.addSystemTurn(turn, run);
+    else if (!open) appendOffline(run.parentConversationId, turn);
+  });
+  document.addEventListener('hermit-dag-change', () => {
+    for (const chat of activeChats.values()) if (chat.isLead?.()) chat.refreshPlanCards();
+  });
+  window.hermitAgentChat = { open: openAgentChatTab, openLead, chooseLead, activeChats, showRecentDialog: showRecentChatsDialog };
 }

@@ -216,6 +216,15 @@ function buildSpawnSpec(provider, executable, { prompt, sessionId, permissionMod
   throw new Error('지원하지 않는 채팅 에이전트입니다: ' + provider);
 }
 
+// U6-C: 채팅 프로세스에 더할 수 있는 env는 능력 토큰과 상태 파일 위치뿐이다.
+function pickChatEnv(extra) {
+  if (!extra || typeof extra !== 'object') return {};
+  const out = {};
+  if (/^[0-9a-f]{64}$/.test(String(extra.HERMIT_CAP ?? ''))) out.HERMIT_CAP = extra.HERMIT_CAP;
+  if (typeof extra.HERMIT_STATUS_FILE === 'string' && extra.HERMIT_STATUS_FILE.length < 500) out.HERMIT_STATUS_FILE = extra.HERMIT_STATUS_FILE;
+  return out;
+}
+
 function createChatRunner({ probe, shellExe, sendEvent }) {
   const active = new Map(); // chatId -> child
 
@@ -228,7 +237,7 @@ function createChatRunner({ probe, shellExe, sendEvent }) {
     return true;
   }
 
-  async function send({ chatId, provider, cwd, prompt, sessionId, permissionMode = 'default', model = null, effort = null, capabilities = null, executable }) {
+  async function send({ chatId, provider, cwd, prompt, sessionId, permissionMode = 'default', model = null, effort = null, capabilities = null, executable, extraEnv = null }) {
     if (!chatId || !['claude', 'codex'].includes(provider)) throw new Error('잘못된 채팅 요청입니다.');
     const text = String(prompt ?? '').trim();
     if (!text) throw new Error('프롬프트를 입력하세요.');
@@ -242,7 +251,7 @@ function createChatRunner({ probe, shellExe, sendEvent }) {
     // .cmd/.bat은 Node 보안 패치(CVE-2024-27980) 때문에 shell: true를 유지하되, args에는 고정 플래그와 UUID만 넣는다.
     const child = spawn(spec.command, spec.args, {
       cwd, windowsHide: true, shell: /\.(?:cmd|bat)$/i.test(spec.command),
-      env: { ...process.env, HERMIT_ENV: '1', NO_COLOR: '1' }
+      env: { ...process.env, HERMIT_ENV: '1', NO_COLOR: '1', ...pickChatEnv(extraEnv) }
     });
     if (child.stdin) {
       child.stdin.on('error', () => {});
@@ -291,4 +300,4 @@ function createChatRunner({ probe, shellExe, sendEvent }) {
   return { send, abort, shutdown, activeCount: () => active.size };
 }
 
-module.exports = { parseClaudeStreamEvent, parseCodexJsonEvent, buildSpawnSpec, resolveChatExecutable, createChatRunner };
+module.exports = { parseClaudeStreamEvent, parseCodexJsonEvent, buildSpawnSpec, resolveChatExecutable, createChatRunner, pickChatEnv };

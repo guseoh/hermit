@@ -76,3 +76,105 @@ test('깨진 JSON 파일은 .broken으로 격리하고 problems()에 기록한�
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('U5-E 리드: lead 칸·시스템 턴·계획 연결을 저장하고 틀린 값은 버린다', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-conv-'));
+  try {
+    const store = createConversationStore({ folder: dir });
+    const id = '11111111-2222-4333-8444-555555555559';
+    await store.save({
+      id, provider: 'claude', lead: { autoFollowUp: 'run-end', runIds: ['pipe-1-abcde', 'bad id', 'pipe-1-abcde'], autoSent: [] },
+      turns: [
+        { id: 't-1', userText: '계획', assistantText: '...', status: 'done', plan: { runId: 'pipe-1-abcde', hash: 'f'.repeat(16) } },
+        { id: 's-1', role: 'system', assistantText: "스레드 1/2 'A' 완료", report: 'x'.repeat(5000), forwarded: true, receiptRef: { runId: 'pipe-1-abcde', nodeId: 'a', attempt: 1 } },
+        { id: 's-2', role: 'system', assistantText: '?', receiptRef: { runId: '../x', nodeId: 'a' } },
+        { id: 't-2', role: 'admin', userText: 'u', plan: { runId: 'nope' } }
+      ]
+    });
+    const back = await store.load(id);
+    assert.deepEqual(back.lead, { autoFollowUp: 'run-end', cliControl: false, runIds: ['pipe-1-abcde'], autoSent: [] });
+    assert.deepEqual(back.turns[0].plan, { runId: 'pipe-1-abcde', hash: 'f'.repeat(16) });
+    assert.equal(back.turns[1].role, 'system');
+    assert.equal(back.turns[1].report.length, 4000);
+    assert.equal(back.turns[1].forwarded, true);
+    assert.deepEqual(back.turns[1].receiptRef, { runId: 'pipe-1-abcde', nodeId: 'a', attempt: 1 });
+    assert.equal(back.turns[2].receiptRef, null);
+    assert.equal(back.turns[3].role, undefined);
+    assert.equal(back.turns[3].plan, undefined);
+    await store.save({ id, provider: 'codex', turns: [] });
+    assert.equal((await store.load(id)).lead, undefined, '리드가 아닌 대화에는 lead 칸이 없다');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('읽는 동안 저장해도 저장이 사라지지 않는다(Windows rename EPERM)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-conv-'));
+  try {
+    const store = createConversationStore({ folder: dir });
+    const id = '11111111-2222-4333-8444-55555555555a';
+    await store.save({ id, provider: 'claude', turns: [{ id: 't-0', userText: 'x'.repeat(100000) }] });
+    let stop = false;
+    const reader = (async () => { while (!stop) await store.load(id); })();
+    let fails = 0;
+    for (let i = 1; i <= 60; i++) {
+      await store.save({ id, provider: 'claude', turns: [{ id: 't-' + i, userText: 'x'.repeat(100000) }] }).catch(() => { fails++; });
+    }
+    stop = true;
+    await reader;
+    assert.equal(fails, 0);
+    assert.equal((await store.load(id)).turns[0].id, 't-60');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('U7-B issue 칸: 정상 값은 소문자 repo로 저장·목록에 포함하고, 비정상 값은 버린다', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-conv-issue-'));
+  try {
+    const store = createConversationStore({ folder: dir });
+    const idOk = '22222222-2222-4333-8444-555555555551';
+    const idBadUrl = '22222222-2222-4333-8444-555555555552';
+    const idBadNum = '22222222-2222-4333-8444-555555555553';
+    const idBadAt = '22222222-2222-4333-8444-555555555554';
+
+    await store.save({
+      id: idOk, provider: 'claude', lead: { autoFollowUp: 'off' }, updatedAt: 5000,
+      issue: { repo: 'Guseoh/Hermit', number: 12, url: 'https://github.com/Guseoh/Hermit/issues/12', fetchedAt: 1700000000000 },
+      turns: []
+    });
+    await store.save({
+      id: idBadUrl, provider: 'claude', updatedAt: 4000,
+      issue: { repo: 'guseoh/hermit', number: 12, url: 'https://evil.example/issues/12', fetchedAt: 1700000000000 },
+      turns: []
+    });
+    await store.save({
+      id: idBadNum, provider: 'claude', updatedAt: 3000,
+      issue: { repo: 'guseoh/hermit', number: 0, url: 'https://github.com/guseoh/hermit/issues/0', fetchedAt: 1700000000000 },
+      turns: []
+    });
+    await store.save({
+      id: idBadAt, provider: 'claude', updatedAt: 2000,
+      issue: { repo: 'guseoh/hermit', number: 12, url: 'https://github.com/guseoh/hermit/issues/12', fetchedAt: 'nope' },
+      turns: []
+    });
+
+    const loadedOk = await store.load(idOk);
+    assert.deepEqual(loadedOk.issue, {
+      repo: 'guseoh/hermit',
+      number: 12,
+      url: 'https://github.com/Guseoh/Hermit/issues/12',
+      fetchedAt: 1700000000000
+    });
+    assert.equal((await store.load(idBadUrl)).issue, undefined);
+    assert.equal((await store.load(idBadNum)).issue, undefined);
+    assert.equal((await store.load(idBadAt)).issue, undefined);
+
+    const list = await store.list();
+    assert.equal(list.length, 4);
+    assert.deepEqual(list[0].issue, loadedOk.issue, 'list() 결과에 정상 issue 칸이 실린다');
+    assert.equal(list[1].issue, undefined);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

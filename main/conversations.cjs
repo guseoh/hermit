@@ -36,8 +36,48 @@ function sanitizeTurn(turn) {
     usage: turn.usage && typeof turn.usage === 'object' ? { ...turn.usage } : null,
     durationMs: Number.isFinite(turn.durationMs) ? turn.durationMs : 0,
     status: String(turn.status ?? 'done'),
-    ...(turn.errorMessage ? { errorMessage: String(turn.errorMessage) } : {})
+    ...(turn.errorMessage ? { errorMessage: String(turn.errorMessage) } : {}),
+    // U5-E 리드: 시스템 턴(노드 결과 보고, 모델에 보내지 않음)과 승인한 계획.
+    ...(turn.role === 'system' ? {
+      role: 'system',
+      report: String(turn.report ?? '').slice(0, 4000),
+      forwarded: Boolean(turn.forwarded),
+      receiptRef: refOf(turn.receiptRef)
+    } : {}),
+    ...(turn.plan && typeof turn.plan === 'object' && RUN_ID_RE.test(String(turn.plan.runId ?? ''))
+      ? { plan: { runId: String(turn.plan.runId), hash: String(turn.plan.hash ?? '').slice(0, 32) } } : {})
   };
+}
+
+const RUN_ID_RE = /^pipe-[\w-]{1,60}$/;
+const NODE_ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
+function refOf(ref) {
+  if (!ref || typeof ref !== 'object' || !RUN_ID_RE.test(String(ref.runId ?? ''))) return null;
+  return {
+    runId: String(ref.runId),
+    nodeId: NODE_ID_RE.test(String(ref.nodeId ?? '')) ? String(ref.nodeId) : null,
+    attempt: Number.isInteger(ref.attempt) && ref.attempt >= 0 ? ref.attempt : 0
+  };
+}
+
+function leadOf(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const ids = list => (Array.isArray(list) ? [...new Set(list.map(String).filter(id => RUN_ID_RE.test(id)))].slice(-50) : []);
+  return { autoFollowUp: raw.autoFollowUp === 'run-end' ? 'run-end' : 'off', cliControl: raw.cliControl === true, runIds: ids(raw.runIds), autoSent: ids(raw.autoSent) };
+}
+
+const REPO_RE = /^[\w.-]+\/[\w.-]+$/;
+function issueOf(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const repoRaw = typeof raw.repo === 'string' ? raw.repo.trim() : (typeof raw.repository === 'string' ? raw.repository.trim() : '');
+  if (!REPO_RE.test(repoRaw) || repoRaw.split('/').some(part => part === '.' || part === '..')) return null;
+  const repo = repoRaw.toLowerCase();
+  const number = raw.number;
+  if (!Number.isSafeInteger(number) || number < 1) return null;
+  const url = typeof raw.url === 'string' ? raw.url.trim() : '';
+  if (url.toLowerCase() !== `https://github.com/${repo}/issues/${number}`) return null;
+  if (typeof raw.fetchedAt !== 'number' || !Number.isFinite(raw.fetchedAt)) return null;
+  return { repo, number, url, fetchedAt: raw.fetchedAt };
 }
 
 function normalizeConversation(raw) {
@@ -45,6 +85,7 @@ function normalizeConversation(raw) {
   const id = String(raw.id ?? '').trim();
   if (!ID_RE.test(id)) throw new Error('잘못된 대화 ID입니다.');
   const now = Date.now();
+  const issue = issueOf(raw.issue);
   return {
     version: VERSION,
     id,
@@ -58,6 +99,8 @@ function normalizeConversation(raw) {
     sessionId: typeof raw.sessionId === 'string' && raw.sessionId ? raw.sessionId.slice(0, 80) : null,
     createdAt: Number.isFinite(raw.createdAt) ? raw.createdAt : now,
     updatedAt: Number.isFinite(raw.updatedAt) ? raw.updatedAt : now,
+    ...(raw.lead ? { lead: leadOf(raw.lead) } : {}),
+    ...(issue ? { issue } : {}),
     turns: (Array.isArray(raw.turns) ? raw.turns : []).map(sanitizeTurn).filter(Boolean)
   };
 }
@@ -99,9 +142,32 @@ function fitWithinLimit(conv, maxBytes = MAX_BYTES) {
   return text;
 }
 
+// Windows는 다른 곳(대화 불러오기·목록)이 파일을 읽는 동안 그 위로 rename하면 EPERM·EBUSY를 낸다.
+// 잠깐 기다렸다 다시 하고, 끝내 안 되면 임시 파일을 지우고 던진다(전에는 저장이 조용히 사라졌다).
+async function renameWithRetry(from, to, { tries = 8, wait = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
+  for (let attempt = 0; ; attempt++) {
+    try { await fs.rename(from, to); return; }
+    catch (error) {
+      if (attempt >= tries || !['EPERM', 'EBUSY', 'EACCES'].includes(error?.code)) {
+        await fs.rm(from, { force: true }).catch(() => {});
+        throw error;
+      }
+      await wait(15 * (attempt + 1));
+    }
+  }
+}
+
 function createConversationStore({ folder, maxBytes = MAX_BYTES } = {}) {
-  const writing = new Map();
+  // 파일마다 읽기·쓰기를 한 줄로 세운다(같은 프로세스 안의 읽기가 rename을 막지 않게). writes: 대기 중인 저장 수.
+  const lanes = new Map();
+  const writes = new Map();
   let broken = [];
+  function lane(file, work) {
+    const next = (lanes.get(file) ?? Promise.resolve()).catch(() => {}).then(work);
+    lanes.set(file, next);
+    next.catch(() => {}).finally(() => { if (lanes.get(file) === next) lanes.delete(file); });
+    return next;
+  }
 
   const fileOf = id => {
     if (typeof id !== 'string' || !ID_RE.test(id)) throw new Error('잘못된 대화 ID입니다.');
@@ -112,28 +178,31 @@ function createConversationStore({ folder, maxBytes = MAX_BYTES } = {}) {
     const conv = normalizeConversation(raw);
     const file = fileOf(conv.id);
     const text = fitWithinLimit(conv, maxBytes);
-    const prev = writing.get(file) ?? Promise.resolve();
-    const next = prev.catch(() => {}).then(async () => {
-      await fs.mkdir(folder, { recursive: true });
-      const tmp = file + '.' + process.pid + '.tmp';
-      await fs.writeFile(tmp, text, 'utf8');
-      await fs.rename(tmp, file);
-    });
-    writing.set(file, next);
-    try { await next; } finally { if (writing.get(file) === next) writing.delete(file); }
+    writes.set(file, (writes.get(file) ?? 0) + 1);
+    try {
+      await lane(file, async () => {
+        await fs.mkdir(folder, { recursive: true });
+        const tmp = file + '.' + process.pid + '.tmp';
+        await fs.writeFile(tmp, text, 'utf8');
+        await renameWithRetry(tmp, file);
+      });
+    } finally {
+      const left = (writes.get(file) ?? 1) - 1;
+      if (left > 0) writes.set(file, left); else writes.delete(file);
+    }
     return { ok: true, id: conv.id, bytes: Buffer.byteLength(text, 'utf8') };
   }
 
   async function quarantine(file, name) {
-    if (writing.has(file)) return;
-    await fs.rename(file, file + '.broken').catch(() => {});
+    if (writes.has(file)) return;
+    await lane(file, () => fs.rename(file, file + '.broken')).catch(() => {});
     if (!broken.includes(name)) broken.push(name);
   }
 
   async function load(id) {
     const file = fileOf(id);
     let raw;
-    try { raw = await fs.readFile(file, 'utf8'); } catch (err) {
+    try { raw = await lane(file, () => fs.readFile(file, 'utf8')); } catch (err) {
       if (err?.code === 'ENOENT') return null;
       throw err;
     }
@@ -154,14 +223,16 @@ function createConversationStore({ folder, maxBytes = MAX_BYTES } = {}) {
       if (!ID_RE.test(id)) continue;
       const file = path.join(folder, name);
       let data = null;
-      try { data = JSON.parse(await fs.readFile(file, 'utf8')); } catch {}
+      try { data = JSON.parse(await lane(file, () => fs.readFile(file, 'utf8'))); } catch {}
       if (data?.version === VERSION && data.id === id && Array.isArray(data.turns)) {
+        const issue = issueOf(data.issue);
         out.push({
           id: data.id,
           title: data.title || '새 대화',
           provider: data.provider || 'claude',
           cwd: data.cwd || '',
-          updatedAt: Number.isFinite(data.updatedAt) ? data.updatedAt : 0
+          updatedAt: Number.isFinite(data.updatedAt) ? data.updatedAt : 0,
+          ...(issue ? { issue } : {})
         });
         continue;
       }
@@ -171,7 +242,8 @@ function createConversationStore({ folder, maxBytes = MAX_BYTES } = {}) {
   }
 
   async function remove(id) {
-    await fs.rm(fileOf(id), { force: true });
+    const file = fileOf(id);
+    await lane(file, () => fs.rm(file, { force: true }));
     return true;
   }
 
@@ -184,4 +256,4 @@ function createConversationStore({ folder, maxBytes = MAX_BYTES } = {}) {
   return { save, load, list, remove, problems };
 }
 
-module.exports = { createConversationStore, fitWithinLimit, normalizeConversation, VERSION, MAX_BYTES };
+module.exports = { renameWithRetry, createConversationStore, fitWithinLimit, normalizeConversation, VERSION, MAX_BYTES };

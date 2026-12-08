@@ -2,6 +2,7 @@
 // 이어받기·대기열·교차 검토·턴 기록 진입점을 모은다. 실행 상태와 동작은 renderer/agents/orchestrator.mjs(hermitOrchestrator)가 맡는다.
 /* global projectKey, loadToolSettings, terminalFolderKey, workAreaFor, attachWorkAreaTab, activateWorkAreaTab, panelTree,
    button, toast, report, openHandoff, actionTask, reviewCwd */
+import { loadPolicy } from '../core/agent-policy.mjs';
 const kindLabels = { agent: '에이전트', verify: '검증(실행 프로필)', parallel: '병렬(두 worktree)' };
 let tab = null;
 let renderFrame = 0;
@@ -314,6 +315,9 @@ function render() {
     for (const run of items) section.append(runCard(run));
     return section;
   };
+  // U5-F: DAG 실행(리드 계획)은 단계형 목록과 따로 그린다(renderer/views/dag-view.mjs).
+  const dagSection = window.hermitDagView?.section?.();
+  if (dagSection) sections.push(dagSection);
   sections.push(list('진행 중·멈춤', live, '진행 중인 파이프라인이 없습니다.'), list('지난 실행', past.slice(0, 20), '아직 없습니다.'));
   host.replaceChildren(...sections);
   host.scrollTop = scroll;
@@ -325,7 +329,12 @@ function schedule() {
   if (draft.open && tab.host.querySelector('.orch-compose')) {
     renderFrame = requestAnimationFrame(() => {
       renderFrame = 0;
-      const sections = tab.host.querySelectorAll(':scope > .orch-runs');
+      const oldDag = tab.host.querySelector(':scope > .dag-runs');
+      const nextDag = window.hermitDagView?.section?.();
+      if (oldDag && nextDag) oldDag.replaceWith(nextDag);
+      else if (oldDag) oldDag.remove();
+      else if (nextDag) tab.host.querySelector(':scope > .orch-runs')?.before(nextDag);
+      const sections = tab.host.querySelectorAll(':scope > .orch-runs:not(.dag-runs)');
       const runs = orchestrator().getRuns();
       const live = runs.filter(run => !['completed', 'aborted'].includes(run.status));
       const past = runs.filter(run => !live.includes(run));
@@ -344,6 +353,8 @@ function schedule() {
 function openOrchestration({ compose = false, cwd, area = workAreaFor(), saved } = {}) {
   if (compose) {
     draft.open = true;
+    // U6: 대체 기본값은 역할 정책을 따른다(이 실행에서만 끌 수 있다).
+    draft.allowFallback = loadPolicy(localStorage).fallback.enabled;
     if (cwd) draft.cwd = cwd;
     draft.cwd ||= reviewCwd?.() || actionTask?.()?.cwd || '';
     draft.steps = [];
@@ -367,4 +378,5 @@ function openOrchestration({ compose = false, cwd, area = workAreaFor(), saved }
 }
 
 document.addEventListener('hermit-pipeline-change', schedule);
+document.addEventListener('hermit-dag-change', schedule);
 Object.assign(window, { openOrchestration });

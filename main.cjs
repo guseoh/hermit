@@ -19,11 +19,15 @@ const commitMessage = require('./commit-message.cjs');
 const checkpoints = require('./checkpoints.cjs');
 const { createHookServer } = require('./agent-hooks.cjs');
 const { createRunStore } = require('./main/runs.cjs');
+const { permissionArg } = require('./main/launch-permission.cjs');
+const { capabilities: agentCapabilities } = require('./main/agent-diagnose.cjs');
 const { EventEmitter } = require('node:events');
 const sessionBus = new EventEmitter();
 let agentHooks = null;
 // 앱 밖 `hermit` 명령의 상태 파이프(main/status-pipe.cjs)와 렌더러가 보낸 목록·제어 허용 설정.
 let statusServer = null;
+// U6-C: 리드 대화별 능력 토큰(메모리에만). 상태 파이프가 message.cap을 이 표로 확인한다.
+const capTokens = require('./main/cap-tokens.cjs').createCapTokens();
 let statusView = null;
 let statusControl = false;
 let statusControlAgents = false;
@@ -116,6 +120,7 @@ function close(id) {
   const session = sessions.get(id);
   if (!session) return;
   sessions.delete(id);
+  capTokens.removePane(id);
   sessionTails.delete(id);
   ptyPump?.detach(id);
   updateSleepBlocker();
@@ -430,6 +435,7 @@ app.whenReady().then(() => {
     statusServer = require('./main/status-pipe.cjs').createStatusServer({
       folder: path.join(app.getPath('userData'), 'status'),
       runs,
+      caps: capTokens,
       snapshot: () => statusView,
       control: {
         enabled: () => statusControl,
@@ -442,6 +448,8 @@ app.whenReady().then(() => {
         // 닫기는 렌더러가 탭과 함께 정리하게 한다(확인 없이).
         close: id => window?.webContents.send('external-close', id),
         spawn: spec => window?.webContents.send('external-action', { op: 'spawn', ...spec }),
+        // U6-D: 능력 토큰 검사를 통과한 리드 CLI의 임시 노드 요청.
+        capSpawn: spec => window?.webContents.send('external-action', { op: 'cap-spawn', ...spec }),
         focus: id => window?.webContents.send('external-action', { op: 'focus', pane: id }),
         focusDirection: direction => window?.webContents.send('external-action', { op: 'focus-direction', direction }),
         browser: spec => window?.webContents.send('external-action', { op: 'browser', ...spec }),
@@ -650,13 +658,14 @@ app.whenReady().then(() => {
   });
   handle('git-file-history', (...args) => changes.fileHistory(...args));
   handle('git-line-blame', (...args) => changes.lineBlame(...args));
-  handle('github-open', (repository, number) => {
+  handle('github-open', (repository, number, kind = 'pull') => {
     if (typeof repository !== 'string' || !/^[\w.-]+\/[\w.-]+$/.test(repository) ||
         repository.split('/').some(part => part === '.' || part === '..') ||
-        (number !== undefined && (!Number.isSafeInteger(number) || number < 1))) {
+        (number !== undefined && (!Number.isSafeInteger(number) || number < 1)) ||
+        !['pull', 'issues'].includes(kind)) {
       throw new Error('잘못된 GitHub 주소입니다.');
     }
-    return shell.openExternal('https://github.com/' + repository + (number === undefined ? '' : '/pull/' + number));
+    return shell.openExternal('https://github.com/' + repository + (number === undefined ? '' : '/' + kind + '/' + number));
   });
 
   handle('home', () => app.getPath('home'));
@@ -718,9 +727,17 @@ app.whenReady().then(() => {
       if (safeModel) args.push('-WorkbenchModel', safeModel);
       if (safeEffort) args.push('-WorkbenchEffort', safeEffort);
     }
+    // U6-B: 시작 권한(정책). 허용 목록·CLI 지원을 확인하고, prompt.ps1이 한 번 더 검증한다.
+    let permission = null;
+    if (!login && (launcher === 'claude' || launcher === 'codex') && typeof launchOptions?.permission === 'string' && launchOptions.permission !== 'default') {
+      const caps = await agentCapabilities(launcher, { probe, shellExe, home: app.getPath('home'), cacheFile: path.join(app.getPath('userData'), 'agent-capabilities.json') }).catch(() => null);
+      permission = permissionArg(launcher, launchOptions.permission, caps);
+      if (permission) args.push('-WorkbenchPermission', permission);
+    }
     startTerminal(id, shellExe, args, { cwd, cols, rows }, !login && agentHooks ? agentHooks.env(id) : {});
     // 에이전트를 띄운 터미널: 외부 제어는 따로 허용해야 받는다(main/status-pipe.cjs). 표시는 세션과 함께 사라진다.
     if (launcher !== 'shell') { const started = sessions.get(id); if (started) started.hermitAgent = true; }
+    return { permission };
   });
   function startTerminal(id, file, args, { cwd, cols, rows }, extraEnv = {}) {
     const term = 'xterm-256color';
@@ -798,6 +815,9 @@ app.whenReady().then(() => {
   handle('pipeline-list', () => pipelines.list());
   handle('pipeline-problems', () => pipelines.problems());
   handle('pipeline-remove', id => pipelines.remove(id));
+  // DAG 노드 시도 결과(덮어쓰지 않음). 같은 (실행, 노드, 시도)는 한 번만 남는다.
+  handle('pipeline-receipt-add', receipt => pipelines.addReceipt(receipt));
+  handle('pipeline-receipts', (runId, nodeId) => pipelines.receipts(runId, typeof nodeId === 'string' ? nodeId : null));
   handle('runs-list', () => runs?.list() ?? []);
   handle('resize', (id, cols, rows) => sessions.get(id)?.resize(cols, rows));
   handle('close-terminal', close);
@@ -884,6 +904,7 @@ app.whenReady().then(() => {
     window = null;
     gitWatcher.stop();
     statusServer?.close();
+    capTokens.clear();
     updateSleepBlocker();
     for (const id of sessions.keys()) close(id);
     codexHost.shutdown();
@@ -892,6 +913,7 @@ app.whenReady().then(() => {
   require('./main/ipc/index.cjs').registerAll({
     handle, app, shell, dialog, shellExe, changes, files, probe, codexHost, sessionBus,
     claudeAuthStatus, agentHooksReady: () => !!agentHooks,
+    capTokens, statusFile: () => statusServer?.file ?? null,
     updateNotesFile, checkForUpdate,
     onCodexRateLimits: listener => codexRateLimitListeners.add(listener),
     getWindow: () => window,

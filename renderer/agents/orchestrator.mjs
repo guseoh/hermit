@@ -8,6 +8,7 @@
 // 순수 함수는 DOM에 의존하지 않아 node 단위 시험에서 직접 검증한다.
 import { PROVIDERS, pickFallbackProvider, providerRemainingPercent } from './quota-watch.mjs';
 import { buildContract, formatContract, contractRequest } from './handoff-contract.mjs';
+import { loadPolicy, stepFallback } from '../core/agent-policy.mjs';
 
 export const STEP_KINDS = ['agent', 'verify', 'parallel'];
 const RUN_STATUSES = ['pending', 'running', 'awaiting_gate', 'awaiting_choice', 'interrupted', 'completed', 'failed', 'aborted'];
@@ -629,6 +630,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const records = new Map(); // runId -> { run, banners: Map<pane, HTMLElement>, timer, countdownLabel, launching }
   const taskToRun = new Map(); // taskId -> { runId, stepIndex, lane? }
   const shortGoal = run => run.goal.split(/\r?\n/, 1)[0].slice(0, 28) || run.presetName;
+  // U6: 대체 여부·순서·여유 기준은 역할 정책(agent-policy.mjs)에서 읽는다. 정책이 아직 없으면 이어받기 설정의 순서로 시작한다.
+  const policyFallback = (seedOrder = window.hermitQuotaWatch?.getPrefs?.()?.fallbackOrder ?? null) => stepFallback(loadPolicy(localStorage, { seedOrder }));
 
   // 폴더 비교 키(main/ipc/folder-key.cjs). main을 못 부르면 문자열로만 맞춘다.
   const plainKey = value => String(value ?? '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
@@ -827,7 +830,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const reuse = run.retry?.stepIndex === run.currentIndex && info?.alive && step.triedProviders.at(-1) === step.provider;
       if (!reuse) {
         const usage = window.hermitAgentUsage?.state ?? {};
-        const pick = providerForStart(run, step, { usageData: usage.data, agyExhausted: usage.agyExhausted });
+        const pick = providerForStart(run, step, { usageData: usage.data, agyExhausted: usage.agyExhausted, reserve: policyFallback().reserve });
         if (pick.switched) {
           window.toast?.(`${label(pick.from)} 사용량이 ${pick.remaining}%만 남아 '${step.title}' 단계를 ${label(pick.provider)}(남은 ${pick.left}%)로 시작합니다.`, { kind: 'warn', timeout: 7000 });
           step.provider = pick.provider;
@@ -1159,7 +1162,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         { kind: 'warn', timeout: 7000, action: { label: '오케스트레이션', run: () => window.openOrchestration?.() } });
       return null;
     }
-    const run = createPipelineRun({ fallbackOrder: prefs.fallbackOrder, ...options });
+    const fallback = policyFallback(prefs.fallbackOrder ?? null);
+    const run = createPipelineRun({ allowFallback: fallback.allowFallback, fallbackOrder: fallback.fallbackOrder, ...options });
     const record = newRecord(run, options.area);
     record.lastState = { status: 'pending', steps: [] };
     await launchCurrentStep(record);

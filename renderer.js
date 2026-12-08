@@ -1139,10 +1139,13 @@ async function openPane(tab, cwd, launcher, executable, session) {
     const nextCfg = !taskCfg && (launcher === 'claude' || launcher === 'codex')
       ? window.hermitModelSwitch?.consumeNextMenuLaunch?.(launcher)
       : null;
-    const launchOptions = (taskCfg?.model || taskCfg?.effort || nextCfg?.model || nextCfg?.effort)
-      ? { model: taskCfg?.model ?? nextCfg?.model ?? null, effort: taskCfg?.effort ?? nextCfg?.effort ?? null }
+    const launchOptions = (taskCfg?.model || taskCfg?.effort || taskCfg?.permission || nextCfg?.model || nextCfg?.effort)
+      ? { model: taskCfg?.model ?? nextCfg?.model ?? null, effort: taskCfg?.effort ?? nextCfg?.effort ?? null, permission: taskCfg?.permission ?? null }
       : undefined;
-    await api.spawn(id, cwd, cols, rows, launcher, executable, session ?? undefined, launchOptions);
+    const started = await api.spawn(id, cwd, cols, rows, launcher, executable, session ?? undefined, launchOptions);
+    // U6-B: 실제로 붙은 시작 권한(못 붙였으면 null → 'CLI 기본 권한').
+    pane.launchPermission = started?.permission ?? null;
+    pane.wantedPermission = launchOptions?.permission ?? null;
     if (!panes.has(id)) {
       await api.close(id);
       return;
