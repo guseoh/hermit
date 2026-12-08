@@ -53,3 +53,26 @@ export function didModelSwitchConfirm({ targetModel, baselineModel = null, basel
   }
   return false;
 }
+
+// E3: 재개 재시작 뒤 세션 기록에서 새 모델 또는 추론 수준이 확인됐는지 판정한다.
+export function didConfigSwitchConfirm({
+  targetModel = null,
+  targetEffort = null,
+  baselineModel = null,
+  baselineSwitchAt = 0,
+  session = null
+} = {}) {
+  if (!session) return false;
+  if (targetModel && typeof targetModel === 'string' && targetModel.trim()) {
+    const target = targetModel.trim().toLowerCase();
+    if (didModelSwitchConfirm({ targetModel, baselineModel, baselineSwitchAt, session })) return true;
+    if (typeof session.model === 'string' && session.model.toLowerCase().includes(target)) return true;
+    return false;
+  }
+  if (targetEffort && typeof targetEffort === 'string' && targetEffort.trim()) {
+    if (typeof session.effort === 'string' && session.effort.toLowerCase() === targetEffort.trim().toLowerCase()) return true;
+    if (Number.isFinite(session.updatedAt) && session.updatedAt > (baselineSwitchAt || 0) && session.model) return true;
+    return false;
+  }
+  return Boolean(session.sessionId || session.model);
+}

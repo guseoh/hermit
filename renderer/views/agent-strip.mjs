@@ -383,9 +383,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         statusBadge.textContent = sw.text;
         statusBadge.dataset.kind = sw.kind || 'info';
         statusBadge.hidden = false;
+        statusBadge.style.cursor = sw.openSession ? 'pointer' : '';
+        statusBadge.onclick = sw.openSession ? e => { e.stopPropagation(); openSessionPopoverFor(pane, statusBadge); } : null;
       } else {
         statusBadge.textContent = '';
         statusBadge.hidden = true;
+        statusBadge.onclick = null;
       }
 
       // 가운데: 컨텍스트 원 + 사용 토큰/창 크기

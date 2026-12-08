@@ -1420,6 +1420,40 @@ async function reopenTaskSession(task) {
   return openTaskSession(task, { area });
 }
 
+// E3: 대화를 이어서 재시작(작업 세션과 일반 에이전트 터미널 모두 기존 main + prompt.ps1 검증 경로 사용).
+window.hermitRestartResumePane = async function restartResumePane(pane, { provider, sessionId } = {}) {
+  if (!pane) return null;
+  const task = pane.tab?.task ?? null;
+  if (task) {
+    if (provider === 'codex' && sessionId && uuidPattern.test(sessionId) && task.threadId !== sessionId) {
+      task.threadId = sessionId;
+      persist();
+    } else if (provider === 'claude' && sessionId && uuidPattern.test(sessionId) && task.sessionId !== sessionId) {
+      task.sessionId = sessionId;
+      persist();
+    }
+    const nextTab = await reopenTaskSession(task);
+    return nextTab?.activePane ?? null;
+  }
+  const tab = pane.tab;
+  const area = tab?.workArea ?? workAreaFor();
+  const order = area?.tabOrder ? area.tabOrder.indexOf(tab) : -1;
+  const cwd = pane.promptDirectory || pane.cwd || '';
+  const launcher = hermitAgents.isAgent(provider) ? provider : pane.launcher;
+  const executable = localStorage.getItem('agent-exe-' + launcher) || undefined;
+  const session = sessionId && uuidPattern.test(sessionId) ? { id: sessionId } : undefined;
+  const nextPane = await openWorkspace(cwd, launcher, session, executable, area, true);
+  if (!nextPane) return null;
+  if (tab?.customName) nextPane.tab.customName = tab.customName;
+  if (area?.tabOrder && order >= 0) {
+    const others = area.tabOrder.filter(item => item !== nextPane.tab && item !== tab);
+    area.tabOrder = [...others.slice(0, order), nextPane.tab, ...others.slice(order)];
+  }
+  if (tab) await closeTab(tab, { confirm: false });
+  if (nextPane.tab?.workArea) renderWorkArea(nextPane.tab.workArea);
+  return nextPane;
+};
+
 function renameTask(task, name) {
   task.name = name;
   const tab = sessionTabs.get(task.id);

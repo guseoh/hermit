@@ -99,6 +99,13 @@ function paletteCommands() {
     ['에이전트', '오케스트레이션 열기', '', 'orchestration pipeline runs 오케스트레이션 파이프라인 실행 목록', () => window.openOrchestration?.()],
     ['에이전트', '작업으로 이동…', 'Ctrl+K', 'task switch 작업 이동', () => openPalette('tasks')],
     ['에이전트', '현재 작업 세션 다시 열기', '', 'restart reopen agent session 다시 열기 재시작', () => actionTask() && reopenTaskSession(actionTask())],
+    ...(window.hermitAgentActions?.ACTION_DEFS ?? []).map(def => [
+      '에이전트',
+      def.paletteTitle,
+      '',
+      `agent ${def.id} ${def.label} 에이전트 공통 동작`,
+      () => window.hermitAgentActions.runAction(currentPane(), def.id)
+    ]),
     ['검토', '요청별 변경·검증 이력', '', 'history diff 검증 이력', () => showRequestHistory(actionTask())],
     ['검토', 'PR 피드백 수정 전후 확인', '', 'PR CI 리뷰 결과', () => showFeedbackHistory(actionTask())],
     ['검토', '파일 탐색', '', 'files explorer tree 파일 탐색 트리', () => openReview('files')],

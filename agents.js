@@ -6,6 +6,16 @@
     {
       id: 'claude', name: 'Claude Code', short: 'Claude',
       approvalKeys: Object.freeze({ allow: '\r', deny: '\x1b' }),
+      actions: Object.freeze({
+        model: Object.freeze({ method: 'slash', command: '/model {id}', confirm: 'Set model to', verified: Object.freeze({ date: '2026-12-08', cliVersion: '2' }) }),
+        effort: Object.freeze({ method: 'restart-resume', flag: '--effort {value}', verified: Object.freeze({ date: '2026-12-08', cliVersion: '2' }) }),
+        permission: Object.freeze({ method: 'restart-resume', flag: '--permission-mode {value}', note: 'shift+tab 순환은 표시만', verified: Object.freeze({ date: '2026-12-08', cliVersion: '2' }) }),
+        abort: Object.freeze({ method: 'key', key: '\x1b', label: 'Esc', verified: Object.freeze({ date: '2026-12-08', cliVersion: '2' }) }),
+        compact: Object.freeze({ method: 'slash', command: '/compact', verified: Object.freeze({ date: '2026-12-08', cliVersion: '2' }) }),
+        newSession: Object.freeze({ method: 'slash', command: '/clear', verified: Object.freeze({ date: '2026-12-08', cliVersion: '2' }) }),
+        usage: Object.freeze({ method: 'ui', target: 'session-popover', note: 'CLI /usage는 보내지 않음', verified: Object.freeze({ date: '2026-12-08', cliVersion: '2' }) }),
+        resume: Object.freeze({ method: 'flag', template: '--resume {uuid}', verified: Object.freeze({ date: '2026-12-08', cliVersion: '2' }) })
+      }),
       models: Object.freeze([
         Object.freeze({ id: 'opus', label: 'Opus', desc: '깊은 추론·복잡한 설계', contextWindow: 200000 }),
         Object.freeze({ id: 'sonnet', label: 'Sonnet', desc: '일상 개발·속도와 정확도 균형', contextWindow: 200000 }),
@@ -14,13 +24,36 @@
     },
     {
       id: 'codex', name: 'Codex', short: 'Codex',
+      actions: Object.freeze({
+        model: Object.freeze({ method: 'restart-resume', flag: '-m {id}', verified: Object.freeze({ date: '2026-12-08', cliVersion: '0' }) }),
+        effort: Object.freeze({ method: 'restart-resume', flag: '-c model_reasoning_effort={value}', verified: Object.freeze({ date: '2026-12-08', cliVersion: '0' }) }),
+        permission: Object.freeze({ method: 'restart-resume', flag: '--sandbox {value}', verified: Object.freeze({ date: '2026-12-08', cliVersion: '0' }) }),
+        abort: Object.freeze({ method: 'key', key: '\x1b', label: 'Esc', verified: Object.freeze({ date: '2026-12-08', cliVersion: '0' }) }),
+        compact: Object.freeze({ method: 'none', reason: 'Codex는 실행 중 대화 압축 명령이 확인되지 않았습니다', verified: null }),
+        newSession: Object.freeze({ method: 'slash', command: '/new', reason: 'Codex /new는 실측 확인 전이라 실행하지 않습니다 · 다음 시작 때 새 대화를 여세요', verified: null }),
+        usage: Object.freeze({ method: 'ui', target: 'session-popover', note: 'CLI /status는 보내지 않음', verified: Object.freeze({ date: '2026-12-08', cliVersion: '0' }) }),
+        resume: Object.freeze({ method: 'subcommand', template: 'resume {uuid}', verified: Object.freeze({ date: '2026-12-08', cliVersion: '0' }) })
+      }),
       models: Object.freeze([
         Object.freeze({ id: 'gpt-5.4', label: 'GPT-5.4', desc: '최신 범용·코딩 모델', contextWindow: null }),
         Object.freeze({ id: 'gpt-5.3-codex', label: 'GPT-5.3 Codex', desc: 'Codex 전용 코딩 모델', contextWindow: null }),
         Object.freeze({ id: 'gpt-5-mini', label: 'GPT-5 mini', desc: '가볍고 빠른 작업', contextWindow: null })
       ])
     },
-    { id: 'agy', name: 'Antigravity', short: 'Antigravity', models: Object.freeze([]) }
+    {
+      id: 'agy', name: 'Antigravity', short: 'Antigravity',
+      actions: Object.freeze({
+        model: Object.freeze({ method: 'next-start', reason: 'agy는 실행 중 모델 변경을 지원하지 않습니다 · 다음 시작 때 적용', verified: null }),
+        effort: Object.freeze({ method: 'next-start', reason: 'agy는 실행 중 추론 수준 변경이 실측되지 않았습니다 · 다음 시작 때 적용', verified: null }),
+        permission: Object.freeze({ method: 'next-start', reason: 'agy는 실행 중 권한 모드 변경이 실측되지 않았습니다 · 다음 시작 때 적용', verified: null }),
+        abort: Object.freeze({ method: 'none', reason: 'agy 중단 키가 실측되지 않았습니다', verified: null }),
+        compact: Object.freeze({ method: 'none', reason: 'agy는 대화 압축을 지원하지 않습니다', verified: null }),
+        newSession: Object.freeze({ method: 'none', reason: 'agy는 실행 중 새 대화 전환이 실측되지 않았습니다', verified: null }),
+        usage: Object.freeze({ method: 'ui', target: 'statusbar-quota', verified: Object.freeze({ date: '2026-12-08', cliVersion: '0' }) }),
+        resume: Object.freeze({ method: 'none', fallback: 'handoff', reason: 'agy는 대화 재개를 지원하지 않습니다 · 새로 시작 + 인계 사용', verified: null })
+      }),
+      models: Object.freeze([])
+    }
   ];
   const byId = Object.fromEntries(list.map(agent => [agent.id, agent]));
   function capitalize(token) {
@@ -268,6 +301,7 @@
     name: id => byId[id]?.name ?? '',
     short: id => byId[id]?.short ?? '',
     approvalKeys: id => byId[id]?.approvalKeys ?? null,
+    actions: id => byId[id]?.actions ?? null,
     models: id => byId[id]?.models ?? [],
     visibleModels,
     getModelListPrefs,

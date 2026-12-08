@@ -184,7 +184,32 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
     const agyUsage = await evaluate(`document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(splitPaneId)} + '"] .agent-strip-usage')?.textContent || ''`);
     assert.equal(agyUsage, '세션 기록 미지원', 'E1: agy 세션 기록 미지원 표시');
 
-    // 7) T-D10 설정 끄기/켜기
+    // 7) E2·E3 동작 표 메뉴·팔레트 및 미확인 항목 비활성 확인
+    const e2Check = await evaluate(`(() => {
+      const p = panes.get(${JSON.stringify(splitPaneId)});
+      // agy 상태에서 메뉴 항목 확인 (미지원·미확인 항목 비활성 + 새로 시작 + 인계)
+      const agyMenu = window.hermitAgentActions?.menuItemsForPane?.(p) ?? [];
+      const agyAbort = agyMenu.find(it => Array.isArray(it) && it[0].startsWith('중단'));
+      const agyHandoff = agyMenu.find(it => Array.isArray(it) && it[0].includes('새로 시작 + 인계'));
+      // codex 상태에서 미확인 /new(새 대화) 비활성 확인
+      p.agentName = 'codex';
+      const codexMenu = window.hermitAgentActions?.menuItemsForPane?.(p) ?? [];
+      const codexNew = codexMenu.find(it => Array.isArray(it) && it[0].startsWith('새 대화'));
+      // 팔레트에 공통 에이전트 명령 등록 확인
+      const palTitles = paletteCommands().map(c => c.label);
+      return {
+        agyAbortDisabled: Boolean(agyAbort?.[2]?.disabled),
+        agyHasHandoff: Boolean(agyHandoff),
+        codexNewDisabled: Boolean(codexNew?.[2]?.disabled),
+        hasPaletteActions: palTitles.includes('에이전트: 모델 바꾸기') && palTitles.includes('에이전트: 대화 압축') && palTitles.includes('에이전트: 중단')
+      };
+    })()`);
+    assert.equal(e2Check.agyAbortDisabled, true, 'E2: agy 미확인 중단 비활성');
+    assert.equal(e2Check.agyHasHandoff, true, 'E3: agy 새로 시작 + 인계 제안');
+    assert.equal(e2Check.codexNewDisabled, true, 'E2: Codex 미확인 /new 비활성');
+    assert.equal(e2Check.hasPaletteActions, true, 'E2: 팔레트에 공통 에이전트 명령 등록');
+
+    // 8) T-D10 설정 끄기/켜기
     await evaluate('window.hermitAgentStrip?.setEnabled?.(false); true');
     assert.equal(await evaluate(`document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(shellPaneId)} + '"]')?.hidden`), true);
     await evaluate('window.hermitAgentStrip?.setEnabled?.(true); true');
