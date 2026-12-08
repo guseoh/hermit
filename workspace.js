@@ -379,10 +379,20 @@ function paneItem(pane) {
   const cwd = pane.promptDirectory || pane.cwd || task?.cwd || '';
   const head = gitHeadFor(cwd);
   const projectFolder = task ? taskProjectFolder(task) : folderProject(cwd, head);
+  const tui = (task ? state.tuiState : pane.hookState) ?? pane.detectedState;
+  const waitKind = tui === 'waiting'
+    ? (pane.detectedWaitKind ?? (paneAgent(pane) === 'claude' ? run?.waitKind : null) ?? 'waiting')
+    : null;
+  const waitingSince = tui === 'waiting'
+    ? (pane.detectedWaitingSince ?? run?.waitingSince ?? run?.lastEventAt ?? null)
+    : null;
   const raw = {
     id: pane.id, pane, tab, task, cwd,
     agent: paneAgent(pane),
-    tui: (task ? state.tuiState : pane.hookState) ?? pane.detectedState,
+    tui,
+    waitKind,
+    waitingSince,
+    detectedSummary: pane.detectedSummary || run?.detail || '',
     runStatus: run?.status,
     unseen: task ? !!state.unreadDone : !!run?.unseen,
     exited: !!pane.exited, exitCode: pane.exitCode,
@@ -394,7 +404,8 @@ function paneItem(pane) {
     project: projectNameOf(projectFolder), projectFolder,
     branch: task?.worktree?.branch ?? head?.branch ?? '',
     location: terminalLocation(tab),
-    name: task?.name ?? tab.name ?? ''
+    name: task?.name ?? tab.name ?? '',
+    terminalTitle: tab.terminalTitle ?? ''
   };
   const view = model.classify(raw);
   const session = window.hermitSessions?.get?.(pane.id) ?? null;
