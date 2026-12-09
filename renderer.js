@@ -804,10 +804,13 @@ function recordCommand(pane, encodedCommand, outcome = {}) {
   const clipRecord = value => value.length > maxRecordChars ? value.slice(0, maxRecordChars) + '\n… (64KB 초과로 잘림)' : value;
   const record = {
     id: crypto.randomUUID(), text: clipRecord(text), output: clipRecord(output), label: label.slice(0, 180), command: clipRecord(command), selected: false,
-    sourceCwd: start.cwd, ok: outcome.ok, duration: outcome.duration, exitCode: outcome.exitCode, at: Date.now(), marker: start.marker
+    sourceCwd: start.cwd, ok: outcome.ok, duration: outcome.duration, exitCode: outcome.exitCode, at: Date.now(), marker: start.marker,
+    // 블록 끝(이 프롬프트 줄). 고정 헤더가 블록 범위를 안다. 커서가 그대로라 marker와 같은 줄이다.
+    endMarker: terminal.registerMarker()
   };
   pane.records.push(record);
   decorateRecord(pane, record);
+  pane.syncSticky?.();
   // 터미널 모델의 "결과" 축: 마지막으로 끝난 명령. 지금 보고 있는 터미널이면 바로 본 것으로 둔다.
   pane.lastResult = { ok: record.ok, at: record.at, duration: record.duration, exitCode: record.exitCode, command: record.label.slice(0, 80), seen: paneInView(pane) };
   if (record.ok === false) {
@@ -888,11 +891,15 @@ function showRecordMenu(pane, record, anchor) {
   if (recordMenu.matches(':popover-open')) recordMenu.hidePopover();
   const title = document.createElement('strong');
   title.textContent = record.label;
+  // C3: 명령·출력 복사, 다시 실행, 채팅으로, 줄바꿈 없이 보기(C4), 인계에 이 블록만(E5).
   const items = [
+    ['명령 복사', async () => { await api.copy(record.command ?? record.label); terminalMessage(pane, '명령을 복사했습니다.'); }, false],
     ['출력 복사', async () => { await api.copy(record.output ?? ''); terminalMessage(pane, '명령 출력을 복사했습니다.'); }, !record.output],
     ['명령과 출력 복사', async () => { await api.copy(record.text); terminalMessage(pane, '명령과 출력을 복사했습니다.'); }, false],
-    ['채팅으로 보내기', () => window.hermitChat?.sendRecord(pane, record), !window.hermitChat],
     ['다시 실행', () => { api.input(pane.id, record.label + String.fromCharCode(13)).catch(report); pane.terminal.focus(); }, !canRerun(pane)],
+    ['채팅으로 보내기', () => window.hermitChat?.sendRecord(pane, record), !window.hermitChat],
+    ['줄바꿈 없이 보기', () => window.hermitTextViewer?.open({ title: record.label, source: '명령 블록', text: record.text, area: pane.tab.workArea ?? workAreaFor() }), !window.hermitTextViewer],
+    ['인계에 이 블록만', () => openHandoff(pane, { pane, excerpt: { label: record.label, text: record.text } }), typeof openHandoff !== 'function'],
     [record.selected ? '복사 대상에서 빼기' : '복사 대상으로 선택', () => {
       record.selected = !record.selected;
       refreshRecordChip(record);
@@ -906,18 +913,23 @@ function showRecordMenu(pane, record, anchor) {
   }));
   const rect = anchor.getBoundingClientRect();
   recordMenu.style.left = Math.max(4, Math.min(rect.right - 220, innerWidth - 228)) + 'px';
-  recordMenu.style.top = Math.min(rect.bottom + 4, innerHeight - 190) + 'px';
+  recordMenu.style.top = Math.max(4, rect.bottom + 4) + 'px';
   recordMenu.showPopover();
+  const height = recordMenu.getBoundingClientRect().height;
+  if (rect.bottom + 4 + height > innerHeight - 4) recordMenu.style.top = Math.max(4, Math.min(rect.top - 4 - height, innerHeight - 4 - height)) + 'px';
   recordMenu.querySelector('button:not(:disabled)')?.focus();
 }
 
 // Ctrl+Up / Ctrl+Down: scroll the focused shell to the previous / next recorded command.
+function focusedTerminalPane() {
+  return panes.get(document.activeElement?.closest?.('.terminal-pane')?.dataset.paneId);
+}
+
 function scrollToCommand(direction) {
-  const pane = panes.get(document.activeElement?.closest?.('.terminal-pane')?.dataset.paneId);
+  const pane = focusedTerminalPane();
   if (!pane) return;
   const top = pane.terminal.buffer.active.viewportY;
-  const lines = pane.records.map(record => record.marker?.line).filter(line => line >= 0);
-  const target = direction < 0 ? lines.filter(line => line < top).at(-1) : lines.find(line => line > top);
+  const target = window.hermitCommandBlocks.nextBlockLine(pane.records.map(record => record.marker?.line), top, direction);
   if (target === undefined) {
     if (direction > 0) pane.terminal.scrollToBottom();
     return;
@@ -925,14 +937,114 @@ function scrollToCommand(direction) {
   pane.terminal.scrollToLine(target);
 }
 
+// C3 Ctrl+Shift+Up / Down: 이전·다음 실패한 명령 블록으로. 없으면 알리고 그대로 둔다.
+function scrollToFailedCommand(direction) {
+  const pane = focusedTerminalPane();
+  if (!pane) return;
+  const top = pane.terminal.buffer.active.viewportY;
+  const failed = pane.records.filter(record => record.ok === false);
+  const target = window.hermitCommandBlocks.nextBlockLine(failed.map(record => record.marker?.line), top, direction);
+  if (target === undefined) {
+    toast(failed.length ? (direction < 0 ? '위쪽에 실패한 명령이 더 없습니다.' : '아래쪽에 실패한 명령이 더 없습니다.') : '이 터미널에 실패한 명령이 없습니다.', { kind: 'info', timeout: 1600 });
+    return;
+  }
+  pane.terminal.scrollToLine(target);
+  const element = failed.find(record => record.marker?.line === target)?.decoration?.element;
+  if (element) {
+    element.classList.remove('command-chip-flash');
+    requestAnimationFrame(() => element.classList.add('command-chip-flash'));
+    setTimeout(() => element.classList.remove('command-chip-flash'), 900);
+  }
+}
+
+// C3 고정 헤더: 위로 올려 긴 출력을 읽는 동안 그 출력이 속한 명령 한 줄을 화면 위에 고정한다. 누르면 블록 시작으로.
+// 맨 아래(따라가는 중)와 대체 화면(TUI)에서는 숨긴다. 에이전트가 돌고 있으면 그 출력은 블록으로 보지 않는다.
+function commandBlocksFor(pane) {
+  const blocks = pane.records.map(record => ({ start: record.marker?.line ?? -1, end: record.endMarker?.line ?? -1, record }));
+  if (pane.commandRunning && !pane.atPrompt && pane.agentState !== 'started' && pane.prompt?.marker?.line >= 0) {
+    blocks.push({ start: pane.prompt.marker.line, end: null, label: pane.commandRunning.text || '실행 중인 명령' });
+  }
+  return blocks;
+}
+
+function attachCommandSticky(pane) {
+  const sticky = document.createElement('button');
+  sticky.type = 'button';
+  sticky.className = 'command-sticky';
+  sticky.hidden = true;
+  const state = document.createElement('span');
+  state.className = 'command-sticky-state';
+  const label = document.createElement('span');
+  label.className = 'command-sticky-label';
+  sticky.append(state, label);
+  sticky.addEventListener('mousedown', event => event.preventDefault());
+  sticky.addEventListener('click', () => {
+    const line = pane.stickyBlock?.start;
+    if (line >= 0) pane.terminal.scrollToLine(line);
+    pane.terminal.focus();
+  });
+  pane.host.append(sticky);
+  let frame = 0;
+  const sync = () => {
+    frame = 0;
+    if (!panes.has(pane.id)) return;
+    const buffer = pane.terminal.buffer.active;
+    const block = buffer.type === 'normal' && buffer.viewportY < buffer.baseY
+      ? window.hermitCommandBlocks?.stickyBlock(commandBlocksFor(pane), buffer.viewportY) ?? null
+      : null;
+    pane.stickyBlock = block;
+    sticky.hidden = !block;
+    if (!block) return;
+    const record = block.record;
+    const text = record?.label ?? block.label;
+    sticky.dataset.status = record ? (record.ok === false ? 'failed' : record.ok ? 'ok' : 'unknown') : 'running';
+    state.textContent = record ? recordStatusText(record) : '…';
+    label.textContent = text;
+    sticky.title = text + '\n눌러서 이 명령의 시작으로 이동';
+    sticky.setAttribute('aria-label', '고정된 명령: ' + text + ' · 눌러서 시작으로 이동');
+  };
+  pane.syncSticky = () => { if (!frame) frame = requestAnimationFrame(sync); };
+  pane.terminal.onScroll(pane.syncSticky);
+  pane.terminal.buffer.onBufferChange(pane.syncSticky);
+}
+
 function refreshRecordChip(record) {
   const element = record.decoration?.element;
   if (element) element.dataset.selected = String(record.selected);
 }
 
+// C4 긴 줄 보기: 선택 영역이 있으면 그것(xterm이 꺾인 행을 이어 준다), 없으면 최근 출력(마지막 2,000행)을
+// 원래 줄로 이어 읽기 전용 탭에 연다. 블록 하나는 블록 메뉴의 '줄바꿈 없이 보기'가 연다.
+const unwrapRecentRows = 2000;
+
+function unwrappedRecent(pane) {
+  const buffer = pane.terminal.buffer.active;
+  const last = Math.min(buffer.length - 1, buffer.baseY + buffer.cursorY);
+  let first = Math.max(0, last - unwrapRecentRows + 1);
+  while (first > 0 && buffer.getLine(first)?.isWrapped) first--;
+  const rows = [];
+  for (let row = first; row <= last; row++) {
+    const line = buffer.getLine(row);
+    if (line) rows.push({ text: line.translateToString(false), wrapped: line.isWrapped });
+  }
+  return window.hermitCommandBlocks.unwrapRows(rows).join('\n');
+}
+
+function openUnwrappedView(pane) {
+  if (!pane || !window.hermitTextViewer) return null;
+  const source = pane.tab?.task?.name ?? pane.tab?.name ?? paneTitle(pane.launcher);
+  const selection = pane.terminal.hasSelection() ? pane.terminal.getSelection() : '';
+  const text = selection
+    ? selection.split(/\r?\n/).map(line => line.trimEnd()).join('\n')
+    : unwrappedRecent(pane);
+  return window.hermitTextViewer.open({ title: selection ? '선택 영역' : '최근 출력', source, text, area: pane.tab.workArea ?? workAreaFor() });
+}
+window.openUnwrappedView = openUnwrappedView;
+
 function disposeRecord(record) {
   record?.decoration?.dispose();
   record?.marker?.dispose();
+  record?.endMarker?.dispose();
 }
 
 
@@ -1047,6 +1159,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
   tab.host.append(section);
   setPaneBadge(pane, '연결 중');
   terminal.open(host);
+  attachCommandSticky(pane);
   // WebGL 렌더러(renderer/core/terminal-webgl.mjs). 없거나 실패하면 DOM 렌더러 그대로.
   window.hermitTerminalRenderer?.attach(pane);
   window.hermitTerminalFeatures?.attach(pane);

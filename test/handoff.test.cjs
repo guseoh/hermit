@@ -353,3 +353,26 @@ test('A2: /usage 직후 기본 인계에서 터미널 원문을 기본 끄고 �
   assert.equal(parsedCodex.initialGoal, '/usage 기능 고쳐줘');
   assert.equal(parsedCodex.lastAssistantSummary, '수정 완료했습니다.');
 });
+
+test('C3: "인계에 이 블록만"은 고른 명령 블록을 기본으로 켜고 그 블록 이름으로 싣는다', async () => {
+  const { handoffItems, defaultSelectedHandoffItems, selectHandoffInputs, formatHandoffPrompt } = await loadQuotaWatch();
+  const inputs = {
+    taskName: '빌드 고치기',
+    fromProvider: 'claude',
+    cwd: 'C:/repo',
+    context: { source: 'claude-jsonl', initialGoal: '빌드 고쳐줘', recentUserMessages: ['빌드 고쳐줘'], lastAssistantSummary: '테스트를 고쳤습니다.' },
+    recentTerminal: 'npm test\nFAIL src/a.test.js\n  expected 1, got 2',
+    terminalExcerpt: true,
+    terminalTitle: '명령 블록 · npm test'
+  };
+  const terminal = handoffItems(inputs).find(item => item.id === 'terminal');
+  assert.equal(terminal.defaultChecked, true, '진행 요약이 있어도 고른 블록은 기본으로 켠다');
+  assert.equal(terminal.source, '명령 블록 · npm test · 3줄');
+  assert.equal(terminal.detail, '고른 블록만');
+  const prompt = formatHandoffPrompt(selectHandoffInputs(inputs, defaultSelectedHandoffItems(inputs)));
+  assert.match(prompt, /### 명령 블록 · npm test\nnpm test\nFAIL src\/a\.test\.js/);
+  assert.doesNotMatch(prompt, /### 터미널 원문/);
+  // 블록 없이 열면 예전처럼 '터미널 원문'이고 진행 요약이 있으면 기본 끔.
+  const plain = { ...inputs, terminalExcerpt: undefined, terminalTitle: undefined };
+  assert.equal(handoffItems(plain).find(item => item.id === 'terminal').defaultChecked, false);
+});

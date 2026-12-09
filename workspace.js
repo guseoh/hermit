@@ -1872,9 +1872,10 @@ function resolveHandoffSource(source, explicitPane) {
 }
 
 // 이어받기 맥락 재료: 세션 기록·Git(세션 기준점 우선)·검증·메모·연결한 노트·최근 출력·대기열. 고르기(07.5+E5)는 이 값을 걸러 만든다.
-async function collectHandoffInputs(resolved, { reason = 'manual', resetText = '', toProvider = '' } = {}) {
+// excerpt: { label, text } — 명령 블록 하나만 옮길 때(C3 '인계에 이 블록만'). 최근 출력 대신 그 블록을 넣고 기본으로 켠다.
+async function collectHandoffInputs(resolved, { reason = 'manual', resetText = '', toProvider = '', excerpt = null } = {}) {
   const { task, pane, provider, cwd, name } = resolved;
-  const recent = pane && panes.has(pane.id) ? recentContext(pane).text : '';
+  const recent = excerpt ? String(excerpt.text ?? '') : pane && panes.has(pane.id) ? recentContext(pane).text : '';
   const queuedPrompts = task ? (window.hermitAgentTurns?.getQueue?.(task.id) ?? []) : [];
   let notesError = '';
   const notes = (await Promise.all((task?.noteRefs ?? []).slice(0, 5).map(ref => api.noteRead(ref.file)
@@ -1943,6 +1944,7 @@ async function collectHandoffInputs(resolved, { reason = 'manual', resetText = '
     verification: task?.verification ?? null,
     gitSnapshot: snapshot,
     recentTerminal: recent,
+    ...(excerpt ? { terminalExcerpt: true, terminalTitle: '명령 블록 · ' + String(excerpt.label ?? '').slice(0, 80) } : {}),
     queuedPrompts,
     notes,
     notesError
@@ -2030,7 +2032,7 @@ async function handoffToProvider(source, provider, { reason = 'quota', resetText
   }
 }
 
-async function openHandoff(source, { reason = 'manual', resetText = '', pane } = {}) {
+async function openHandoff(source, { reason = 'manual', resetText = '', pane, excerpt = null } = {}) {
   const resolved = resolveHandoffSource(source, pane);
   if (!resolved) { status('이어받을 에이전트 세션이나 터미널을 먼저 선택하세요.'); return; }
   const dialog = byId('handoff-dialog');
@@ -2124,7 +2126,7 @@ async function openHandoff(source, { reason = 'manual', resetText = '', pane } =
     if (dialog.open) { input.value = prompt; syncLength(); }
     return;
   }
-  inputs = await collectHandoffInputs(resolved, { reason, resetText, toProvider: select.value });
+  inputs = await collectHandoffInputs(resolved, { reason, resetText, toProvider: select.value, excerpt });
   if (!dialog.open) return;
   const legend = document.createElement('legend');
   legend.textContent = '옮길 맥락';

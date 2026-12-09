@@ -141,7 +141,7 @@ export function handoffItems(inputs = {}) {
     notes: '연결 노트',
     verification: '검증 기록',
     git: hasBaseline ? `git diff (기준점 ${baselineSha7 || '세션'})` : 'git status (폴더 전체)',
-    terminal: cleanLineCount ? `터미널 원문 ${cleanLineCount}줄` : '터미널 원문',
+    terminal: inputs.terminalExcerpt ? `${inputs.terminalTitle ?? '명령 블록'} · ${cleanLineCount}줄` : cleanLineCount ? `터미널 원문 ${cleanLineCount}줄` : '터미널 원문',
     queue: '후속 대기열'
   };
   const details = {
@@ -149,12 +149,12 @@ export function handoffItems(inputs = {}) {
     notes: notes.length + '개',
     verification: inputs.verification ? [inputs.verification.profile, inputs.verification.result].filter(Boolean).join(' · ') : '',
     git: [files ? '파일 ' + files + '개' : (hasBaseline ? '변경 0개' : ''), commits ? '커밋 ' + commits + '개' : ''].filter(Boolean).join(' · '),
-    terminal: hasSummaryOrContract ? '진행 요약이 있어 기본 끔' : '',
+    terminal: inputs.terminalExcerpt ? '고른 블록만' : hasSummaryOrContract ? '진행 요약이 있어 기본 끔' : '',
     queue: queue + '건'
   };
   return handoffItemDefs.map(([id, label]) => {
     const available = !reasons[id];
-    const defaultChecked = id === 'terminal' ? (available && !hasSummaryOrContract) : available;
+    const defaultChecked = id === 'terminal' ? (available && (inputs.terminalExcerpt || !hasSummaryOrContract)) : available;
     return {
       id,
       label,

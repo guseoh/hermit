@@ -51,7 +51,9 @@ const keybindingActions = [
   { id: 'snippet.palette', group: '작업', label: '스니펫 팔레트 (@로 파일 경로)', keys: 'Ctrl+Shift+S', when: 'always', run: () => window.hermitSnippets?.open() },
   { id: 'composer.toggle', group: '작업', label: '스마트 컴포저 열기·닫기', keys: 'Ctrl+Shift+Space', when: 'always', run: () => window.hermitComposerDock?.toggle?.() },
   { id: 'terminal.previousCommand', group: '터미널', label: '이전 명령으로 스크롤', keys: 'Ctrl+ArrowUp', when: 'shellTerminal', run: () => scrollToCommand(-1) },
-  { id: 'terminal.nextCommand', group: '터미널', label: '다음 명령으로 스크롤', keys: 'Ctrl+ArrowDown', when: 'shellTerminal', run: () => scrollToCommand(1) }
+  { id: 'terminal.nextCommand', group: '터미널', label: '다음 명령으로 스크롤', keys: 'Ctrl+ArrowDown', when: 'shellTerminal', run: () => scrollToCommand(1) },
+  { id: 'terminal.previousFailed', group: '터미널', label: '이전 실패한 명령으로', keys: 'Ctrl+Shift+ArrowUp', when: 'shellTerminal', run: () => scrollToFailedCommand(-1) },
+  { id: 'terminal.nextFailed', group: '터미널', label: '다음 실패한 명령으로', keys: 'Ctrl+Shift+ArrowDown', when: 'shellTerminal', run: () => scrollToFailedCommand(1) }
 ];
 
 // 터미널이나 한 화면 안에서 키를 받는 동작(설정의 단축키 표에 함께 보이지만 재지정하지 않는다).

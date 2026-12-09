@@ -412,6 +412,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       pane.fontSizeOverride ? ['이 패인 글자 크기 복원', () => window.hermitTerminalConfig.zoomPane(pane, 0)] : null,
       null,
       ['최근 출력 미리보기', () => showRecentContext(pane)],
+      [selected ? '선택 영역 줄바꿈 없이 보기' : '최근 출력 줄바꿈 없이 보기', () => window.openUnwrappedView?.(pane)],
       ['채팅으로 보내기', () => window.hermitChat?.sendPane(pane)],
       ['명령 결과 보기', () => openReview('results')],
       pane.cwd ? ['탐색기에서 열기', () => api.openInExplorer(pane.promptDirectory || pane.cwd)] : null,
