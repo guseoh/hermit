@@ -1,8 +1,9 @@
 // Git 개요 탭(고도화 §6, 레인 B)의 IPC. git-extra.cjs(레인 A)와 나눠 둔다.
-// G3 git-identity·git-ssh-check, G1 git-activity. 모든 외부 명령은 인자 배열로만 실행한다.
+// G3 git-identity·git-ssh-check, G1 git-activity, G2 git-worktree-prune·ff·remove(git-worktrees 확장은 main.cjs). 모든 외부 명령은 인자 배열로만 실행한다.
 const path = require('node:path');
 const identityModule = require('../git-identity.cjs');
 const activityModule = require('../git-activity.cjs');
+const worktrees = require('../git-worktrees.cjs');
 
 const identity = identityModule.createIdentityService();
 
@@ -35,6 +36,15 @@ module.exports = ({ handle, app }) => {
     if (!Array.isArray(folders) || folders.length > activityModule.MAX_REPOS * 3) throw new Error('저장소 목록이 올바르지 않습니다.');
     const emails = Array.isArray(request?.emails) ? request.emails.slice(0, 20) : [];
     return activityService().local(folders, emails);
+  });
+
+  // G2 워크트리: prune, 기준 브랜치 가져오기(ff만), 정리(삭제). 경로는 main/git-worktrees.cjs가 worktree 목록으로 다시 확인한다.
+  handle('git-worktree-prune', cwd => worktrees.prune(cwd));
+  handle('git-worktree-ff', (cwd, directory, base) => worktrees.fastForward(cwd, directory, base));
+  // options: { force, deleteBranch, base }. 예전 호출(세 번째 인자 false)도 받는다.
+  handle('git-worktree-remove', (cwd, directory, options) => {
+    if (options !== undefined && options !== null && typeof options !== 'boolean' && typeof options !== 'object') throw new Error('정리 옵션이 올바르지 않습니다.');
+    return worktrees.remove(cwd, directory, typeof options === 'boolean' ? { force: options } : options ?? {});
   });
 };
 

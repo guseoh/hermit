@@ -194,6 +194,10 @@ contextBridge.exposeInMainWorld('workbench', {
   gitIdentity: (cwd, options) => ipcRenderer.invoke('git-identity', cwd, options),
   gitSshCheck: (cwd, host) => ipcRenderer.invoke('git-ssh-check', cwd, host),
   gitActivity: request => ipcRenderer.invoke('git-activity', request),
+  gitWorktreeDetails: (cwd, options) => ipcRenderer.invoke('git-worktrees', cwd, { ...(options ?? {}), details: true }),
+  gitWorktreePrune: cwd => ipcRenderer.invoke('git-worktree-prune', cwd),
+  gitWorktreeFf: (cwd, directory, base) => ipcRenderer.invoke('git-worktree-ff', cwd, directory, base),
+  gitRemoveWorktree: (cwd, directory, options) => ipcRenderer.invoke('git-worktree-remove', cwd, directory, options),
   // ── Stage C 트랙 2 끝 ──
   compareMergeFiles: (targetCwd, selections) => ipcRenderer.invoke('compare-merge-files', targetCwd, selections),
   folderKey: folder => ipcRenderer.invoke('folder-key', folder),

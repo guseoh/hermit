@@ -283,11 +283,18 @@ async function refreshAll(force) {
   document.dispatchEvent(new CustomEvent('hermit-git-overview-refresh', { detail: { cwd: view.cwd, root: view.root, force } }));
 }
 
-export function openGitOverview({ cwd, area = workAreaFor() } = {}) {
+// section: 열고 나서 그 섹션으로 스크롤(팔레트 "Git: 워크트리" → 'worktrees')
+function reveal(section) {
+  if (!section) return;
+  requestAnimationFrame(() => tab?.host.querySelector('[data-section="' + CSS.escape(section) + '"]')?.scrollIntoView({ block: 'start' }));
+}
+
+export function openGitOverview({ cwd, area = workAreaFor(), section } = {}) {
   const target = cwd || defaultCwd() || view.cwd;
   if (tabOpen()) {
     activateWorkAreaTab(tab);
     if (target && !sameFolder(target, view.cwd)) setTarget(target);
+    reveal(section);
     return tab;
   }
   view.activitySource = localStorage.getItem('hermit-git-activity-source') === 'github' ? 'github' : 'local';
@@ -298,6 +305,7 @@ export function openGitOverview({ cwd, area = workAreaFor() } = {}) {
   attachWorkAreaTab(tab, area, true);
   activateWorkAreaTab(tab);
   setTarget(target);
+  reveal(section);
   return tab;
 }
 

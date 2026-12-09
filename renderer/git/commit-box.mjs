@@ -368,3 +368,10 @@ window.renderCommitBox = renderCommitBox;
 window.runGitAction = runGitAction;
 window.currentCommitState = () => commitState;
 window.refreshCommitIdentity = refreshCommitIdentity;
+// G2 워크트리 표의 'PR 만들기': 지금 커밋 상자가 보고 있지 않은 폴더도 같은 PR 대화상자로 연다.
+window.openPullRequestFor = async cwd => {
+  const draft = await api.githubPrDraft(cwd);
+  if (draft.existing) { api.githubOpen(draft.repository, draft.existing.number).catch(report); return draft; }
+  openPullRequestDialog(cwd, draft);
+  return draft;
+};

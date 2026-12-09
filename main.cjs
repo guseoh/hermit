@@ -591,7 +591,8 @@ app.whenReady().then(() => {
   handle('github-pulls', (...args) => changes.pullRequests(...args));
   handle('github-pr-details', (...args) => changes.pullDetails(...args));
   handle('git-commit-details', (...args) => changes.commitDetails(...args));
-  handle('git-worktrees', cwd => changes.worktrees(cwd));
+  // G2: options.details면 표용 정보(ahead/behind, 변경 수, 병합 여부, locked·prunable, 정션)를 더한다.
+  handle('git-worktrees', (cwd, options) => options?.details === true ? require('./main/git-worktrees.cjs').details(cwd, options) : changes.worktrees(cwd));
   handle('git-create-worktree', (...args) => changes.createWorktree(...args));
   handle('state-write', values => state.write(stateFile(), values));
   handle('notify', notification => notify(notification));
