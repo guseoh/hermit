@@ -687,38 +687,53 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return node;
   }
 
-  // 실행 상태에 맞는 동작 단추(배너·오케스트레이션 탭·현황판이 같이 쓴다).
-  function runActions(record) {
+  // 실행 상태에 맞는 동작 목록(배너·오케스트레이션 카드·현황판이 같이 쓴다).
+  // { label, primary, action, run } 또는 { countdown }. 주 동작(primary)은 많아야 하나다.
+  function runActionSpecs(record) {
     const { run } = record;
-    const actions = [];
+    const specs = [];
     const step = run.steps[run.currentIndex];
+    const spec = (labelText, primary, action, fn) => specs.push({ label: labelText, primary, action, run: fn });
     if (run.status === 'awaiting_gate' && step) {
-      actions.push(makeButton(`다음: ${step.title}${step.kind === 'agent' ? '(' + label(step.provider) + ')' : ''} 시작`, 'primary', () => approve(run.id)));
+      spec(`다음: ${step.title}${step.kind === 'agent' ? '(' + label(step.provider) + ')' : ''} 시작`, true, 'approve', () => approve(run.id));
     } else if (run.status === 'awaiting_choice') {
-      actions.push(makeButton('비교 화면 열기', 'ghost', () => openChoice(run.id)));
-      actions.push(makeButton('고른 결과로 계속', 'primary', () => choose(run.id)));
+      spec('고른 결과로 계속', true, 'choose', () => choose(run.id));
+      spec('비교 화면 열기', false, 'open-choice', () => openChoice(run.id));
     } else if (run.status === 'interrupted') {
-      if (step?.kind === 'agent' && step.taskId) actions.push(makeButton('재개(같은 세션)', 'primary', () => resume(run.id)));
-      actions.push(makeButton('이 단계 다시 실행', step?.kind === 'agent' && step.taskId ? 'ghost' : 'primary', () => rerun(run.id)));
+      const resumable = step?.kind === 'agent' && step.taskId;
+      if (resumable) spec('재개(같은 세션)', true, 'resume', () => resume(run.id));
+      spec('이 단계 다시 실행', !resumable, 'rerun', () => rerun(run.id));
     } else if (run.status === 'failed') {
-      actions.push(makeButton('이 단계 다시 실행', 'primary', () => rerun(run.id)));
+      spec('이 단계 다시 실행', true, 'rerun', () => rerun(run.id));
     } else if (run.status === 'running' && record.countdownLabel) {
-      const countdown = document.createElement('span');
-      countdown.className = 'pane-pipeline-countdown';
-      countdown.textContent = record.countdownLabel;
-      actions.push(countdown, makeButton('일시정지', 'ghost', () => {
+      specs.push({ countdown: record.countdownLabel });
+      spec('일시정지', false, 'pause', () => {
         stopAutoTimer(record);
         record.countdownLabel = '';
         run.status = 'awaiting_gate';
         notify(record);
-      }));
+      });
     } else if (run.status === 'running' && step?.kind === 'agent') {
-      actions.push(makeButton(run.currentIndex + 1 < run.steps.length ? '다음 단계로' : '완료 처리', 'ghost', () => handleStepCompletion(record, { ok: true }).catch(window.report)));
+      spec(run.currentIndex + 1 < run.steps.length ? '다음 단계로' : '완료 처리', false, 'advance', () => handleStepCompletion(record, { ok: true }).catch(window.report));
     }
     // 단계 중단(이 단계만 멈추고 재개·다시 실행할 수 있게)과 전체 중단(파이프라인 끝, 확인 후)을 나눈다.
-    if (run.status === 'running' && step) actions.push(makeButton('이 단계 중단', 'ghost', () => stopStep(run.id)));
-    if (!FINISHED.includes(run.status)) actions.push(makeButton('전체 중단', 'ghost', () => confirmAbort(run.id).catch(window.report)));
-    return actions;
+    if (run.status === 'running' && step) spec('이 단계 중단', false, 'stop-step', () => stopStep(run.id));
+    if (!FINISHED.includes(run.status)) spec('전체 중단', false, 'abort', () => confirmAbort(run.id).catch(window.report));
+    return specs;
+  }
+
+  function runActions(record) {
+    return runActionSpecs(record).map(item => {
+      if (item.countdown) {
+        const countdown = document.createElement('span');
+        countdown.className = 'pane-pipeline-countdown';
+        countdown.textContent = item.countdown;
+        return countdown;
+      }
+      const node = makeButton(item.label, item.primary ? 'primary' : 'ghost', item.run);
+      node.dataset.action = item.action;
+      return node;
+    });
   }
 
   function stepChip(run, step, index) {
@@ -1279,6 +1294,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     onQuotaHit,
     runForTask,
     runActions: runId => { const record = recordOf(runId); return record ? runActions(record) : []; },
+    runActionSpecs: runId => { const record = recordOf(runId); return record ? runActionSpecs(record) : []; },
     stepChip,
     statusText: pipelineStatusText,
     timeline: timelineRows,

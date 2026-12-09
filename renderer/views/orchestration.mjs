@@ -262,27 +262,70 @@ function timeline(run) {
   details.append(list);
   return [details];
 }
-function runCard(run) {
-  const card = el('article', 'orch-run');
-  card.dataset.runId = run.id;
-  card.dataset.status = run.status;
-  const head = el('header', 'orch-run-head');
-  head.append(el('strong', '', run.goal.split(/\r?\n/, 1)[0].slice(0, 80) || run.presetName), el('span', 'orch-run-status', orchestrator().statusText(run)));
-  const meta = el('p', 'orch-run-meta', run.presetName + ' · ' + run.cwd + (run.retries ? ' · 재시도 ' + run.retries + '/' + run.maxRetries : ''));
-  const steps = el('div', 'pane-pipeline-steps');
-  run.steps.forEach((step, index) => steps.append(orchestrator().stepChip(run, step, index)));
-  const current = run.steps[run.currentIndex];
-  const detail = current?.error && !['completed'].includes(run.status) ? el('p', 'orch-run-error', current.error) : null;
-  const output = current?.output && ['failed', 'interrupted'].includes(run.status) ? el('pre', 'orch-run-output', current.output.slice(-1500)) : null;
-  const actions = el('div', 'orch-actions');
-  actions.append(...orchestrator().runActions(run.id));
-  if (['completed', 'failed', 'aborted'].includes(run.status)) {
-    const forget = button('목록에서 지우기', () => orchestrator().removeRun(run.id));
-    forget.className = 'ghost';
-    actions.append(forget);
+// O4: ⋯ > 사용량. 단계 터미널이 열려 있으면 그 세션의 턴·토큰(E4 데이터), 아니면 '기록 없음'.
+const shortTokens = value => { const n = Number(value) || 0; return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n); };
+function showUsage(title, rows) {
+  const content = window.toolDialog?.(`${title} · 사용량`);
+  if (!content) return;
+  const table = el('table', 'run-usage');
+  const head = el('tr');
+  for (const text of ['단계', '에이전트', '턴', '입력 / 출력']) head.append(el('th', '', text));
+  table.append(head);
+  for (const row of rows) {
+    const tr = el('tr');
+    const info = row.taskId ? window.taskSessionInfo?.(row.taskId) : null;
+    const session = info?.pane?.id ? window.hermitSessions?.get?.(info.pane.id) : null;
+    const known = session && Number.isFinite(session.turns);
+    tr.append(el('td', '', row.title), el('td', '', row.who), el('td', '', known ? String(session.turns) : '기록 없음'),
+      el('td', '', known ? `${shortTokens(session.input)} / ${shortTokens(session.output)}` : '—'));
+    table.append(tr);
   }
-  card.append(head, meta, steps, ...(detail ? [detail] : []), ...(output ? [output] : []), ...(timeline(run) ?? []), actions);
-  return card;
+  content.append(table, el('p', 'orch-hint', '어림값입니다. 단계 터미널이 열려 있을 때만 세션 기록을 읽습니다.'));
+}
+
+function lastStepTask(run) {
+  for (const step of [...run.steps].reverse()) {
+    const id = step.taskId ?? step.lanes?.find(lane => lane.taskId)?.taskId;
+    if (id) return id;
+  }
+  return null;
+}
+async function openTask(taskId) {
+  const info = window.taskSessionInfo?.(taskId);
+  if (info?.tab) activateWorkAreaTab(info.tab);
+  else await window.resumeTaskSession?.(taskId);
+}
+
+function runCard(run) {
+  const cards = window.hermitRunCard;
+  const specs = orchestrator().runActionSpecs?.(run.id) ?? [];
+  const countdown = specs.find(item => item.countdown)?.countdown ?? '';
+  const model = cards.pipelineCardModel(run, { countdown });
+  const buttons = specs.filter(item => !item.countdown);
+  let primary = buttons.find(item => item.primary) ?? null;
+  const finished = ['completed', 'failed', 'aborted'].includes(run.status);
+  const resultTask = run.status === 'completed' ? lastStepTask(run) : null;
+  if (!primary && resultTask) primary = { label: '결과 보기', action: 'open-result', run: () => openTask(resultTask) };
+  const menu = buttons.filter(item => item !== primary).map(item => [item.label, item.run]);
+  const rows = orchestrator().timeline?.(run) ?? [];
+  if (rows.length) {
+    menu.push(null, [openTimelines.has(run.id) ? '타임라인 닫기' : `타임라인 (${rows.length})`, () => {
+      if (openTimelines.has(run.id)) openTimelines.delete(run.id); else openTimelines.add(run.id);
+      schedule();
+    }]);
+  }
+  menu.push([`사용량`, () => showUsage(model.title, run.steps.map((step, index) => ({
+    title: `${index + 1}. ${step.title}`,
+    who: step.kind === 'verify' ? (step.profileName || '테스트') : step.kind === 'parallel' ? step.providers.map(agentLabel).join('·') : agentLabel(step.provider),
+    taskId: step.taskId ?? step.lanes?.find(lane => lane.taskId)?.taskId ?? null
+  })))]);
+  if (finished) menu.push(null, ['목록에서 지우기', () => orchestrator().removeRun(run.id)]);
+  if (run.retries) model.progress += ` · 재시도 ${run.retries}/${run.maxRetries}`;
+  const current = run.steps[run.currentIndex];
+  const output = current?.output && ['failed', 'interrupted'].includes(run.status) ? el('pre', 'orch-run-output', current.output.slice(-1500)) : null;
+  const timelineNodes = openTimelines.has(run.id) ? timeline(run) ?? [] : [];
+  timelineNodes.forEach(node => { node.open = true; });
+  return cards.renderRunCard(model, { primary, menu, extra: [output, ...timelineNodes] });
 }
 
 function render() {

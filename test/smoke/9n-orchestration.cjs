@@ -74,8 +74,12 @@ module.exports = async ({ evaluate, command, waitFor, shot, assert, fixtures, sl
   const failId = await evaluate(`hermitOrchestrator.startRun({ goal: "smoke 실패", cwd: ${JSON.stringify(repo)}, steps: [{ kind: "verify", title: "검증", command: "exit 3", profileName: "실패 시험" }] }).then(r => r.id)`);
   await waitFor(() => evaluate(`${run(failId)}?.status === "failed"`), 'failing verify stops', 30000);
   const card = `document.querySelector('.orch-run[data-run-id="${failId}"]')`;
-  await waitFor(() => evaluate(`[...(${card}?.querySelectorAll("button") ?? [])].some(b => b.textContent === "이 단계 다시 실행")`), 'rerun button on failed card');
-  assert.match(await evaluate(`${card}.querySelector(".orch-run-error").textContent`), /실패 시험: 실패/);
+  // O4: 실패 카드의 주 동작은 '이 단계 다시 실행' 하나, 이유 줄에 실패 첫 줄, 색 테두리 없이 아이콘으로 상태를 보인다.
+  await waitFor(() => evaluate(`${card}?.querySelector(".run-card-primary")?.textContent === "이 단계 다시 실행"`), 'rerun button on failed card');
+  assert.match(await evaluate(`${card}.querySelector(".run-card-reason").textContent`), /실패 시험: 실패/);
+  assert.equal(await evaluate(`${card}.querySelectorAll(".run-card-actions > button.primary").length`), 1, '주 동작은 하나');
+  assert.equal(await evaluate(`${card}.querySelector(".run-card-head .run-card-glyph").dataset.state`), 'failed');
+  assert.equal(await evaluate(`getComputedStyle(${card}).borderTopColor === getComputedStyle(document.querySelector('.orch-inner .orch-run:not([data-status=failed])') ?? ${card}).borderTopColor`), true, '실패 카드도 테두리 색이 같다');
   await evaluate(`hermitOrchestrator.removeRun(${JSON.stringify(failId)}); 0`);
 
   // 같은 폴더에서 진행 중이면 새로 시작하지 않는다(중복 방지).
@@ -119,7 +123,8 @@ module.exports = async ({ evaluate, command, waitFor, shot, assert, fixtures, sl
   await assertOrchAligned('실행 1개');
   await shot('9n-orchestration-runs');
   // 전체 중단은 확인을 거친다: 취소하면 그대로, 확인하면 끝낸다.
-  const abortButton = `[...document.querySelector('.orch-run[data-run-id="${savedId}"]').querySelectorAll("button")].find(b => b.textContent === "전체 중단")`;
+  // O4: 전체 중단은 카드의 ⋯ 메뉴에 있다.
+  const abortButton = `(() => { document.querySelector('.orch-run[data-run-id="${savedId}"] .run-card-more').click(); return [...contextMenu.querySelectorAll("button")].find(b => b.textContent === "전체 중단"); })()`;
   await evaluate(`${abortButton}.click(); 0`);
   await waitFor(() => evaluate('byId("confirm-dialog").open && byId("confirm-title").textContent === "파이프라인 전체 중단"'), 'abort confirm');
   await evaluate('byId("confirm-cancel").click(); 0');

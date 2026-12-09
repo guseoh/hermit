@@ -44,8 +44,11 @@ module.exports = async ({ evaluate, waitFor, assert, fs, path, profile }) => {
   assert.match(await evaluate(`${group}.querySelector('.terminal-group-status').textContent`), /노드 0\/3 · 실행 2/);
   await evaluate(`hermitDagView.show(${id}); true`);
   const dagCard = `document.querySelector('.dag-run[data-run-id="' + ${id} + '"]')`;
-  await waitFor(() => evaluate(`${dagCard}?.querySelectorAll('.dag-level').length === 2`), 'orchestration dag card with two levels');
-  assert.deepEqual(await evaluate(`[...${dagCard}.querySelectorAll('.dag-node')].map(n => n.dataset.nodeId)`), ['a', 'b', 'c']);
+  // O4: 같은 실행 카드 형식. 단마다 칩을 묶고 단 사이에 →.
+  await waitFor(() => evaluate(`${dagCard}?.querySelectorAll('.run-card-level').length === 2`), 'orchestration dag card with two levels');
+  assert.deepEqual(await evaluate(`[...${dagCard}.querySelectorAll('.run-chip')].map(n => n.dataset.nodeId)`), ['a', 'b', 'c']);
+  assert.equal(await evaluate(`${dagCard}.querySelectorAll('.run-card-arrow').length`), 1);
+  assert.equal(await evaluate(`${dagCard}.querySelector('.run-card-kind').textContent`), '리드 계획');
 
   // a: 커밋하고 끝.
   const aDir = await write('a', 'a/x.txt', 'a\n');
@@ -77,7 +80,7 @@ module.exports = async ({ evaluate, waitFor, assert, fs, path, profile }) => {
   assert.deepEqual(await evaluate(`${node('c')}.scopeViolations`), ['README.md']);
   assert.deepEqual(await evaluate(`${node('c')}.changed.slice().sort()`), ['README.md', 'c/x.txt'], 'a·b에서 합친 파일은 c의 변경이 아니다');
   // 오케스트레이션 카드의 [범위 밖 받아들이기] 단추로 푼다.
-  const acceptBtn = `${dagCard}?.querySelector('.dag-node[data-node-id="c"] [data-action="accept-scope"]')`;
+  const acceptBtn = `${dagCard}?.querySelector('.run-card-primary[data-action="accept-scope"]')`;
   await waitFor(() => evaluate(`!!${acceptBtn}`), 'accept scope button on card');
   await evaluate(`${acceptBtn}.click(); true`);
   await waitFor(() => evaluate(`${node('c')}.status === 'done'`), 'c done', 30000);

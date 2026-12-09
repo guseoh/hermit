@@ -34,9 +34,9 @@ module.exports = async ({ evaluate, waitFor, assert, fs, path, profile }) => {
   assert.equal(await evaluate(`findTaskById(${node('rev')}.taskId).provider`), 'agy');
   await evaluate(`hermitDagView.show(${JSON.stringify(runId)}); true`);
   const card = `document.querySelector('.dag-run[data-run-id="${runId}"]')`;
-  await waitFor(() => evaluate(`/Antigravity|agy/.test(${card}?.querySelector('.dag-node[data-node-id="rev"] .dag-chip')?.textContent ?? '')`), 'fallback chip');
-  assert.match(await evaluate(`${card}.querySelector('.dag-node[data-node-id="rev"] .dag-chip').textContent`), /^agy \(Codex 한도 5%로 대체\)$/);
-  assert.equal(await evaluate(`!!${card}.querySelector('.dag-node[data-node-id="impl"] [data-action="reassign"]')`), true);
+  await waitFor(() => evaluate(`/Antigravity|agy|Gemini/.test(${card}?.querySelector('.run-chip[data-node-id="rev"] .run-chip-model')?.textContent ?? '')`), 'fallback chip');
+  assert.equal(await evaluate(`${card}.querySelector('.run-chip[data-node-id="rev"] .run-chip-detail').textContent`), 'Codex 한도 5%로 대체');
+  assert.equal(await evaluate(`!!${card}.querySelector('.run-card-primary[data-action="reassign"]')`), true, '막힌 노드의 첫 동작이 주 동작');
 
   // 사용자가 다른 CLI(codex)를 고르면 고정되어 시작한다(여유 5%여도 고른 값이 먼저).
   assert.equal(await evaluate(`hermitDag.reassign(${JSON.stringify(runId)}, 'impl', 'codex').ok`), true);
