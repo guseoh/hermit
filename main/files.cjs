@@ -275,7 +275,8 @@ function byteResult(name, size, mtime, head, readAll, options) {
   if (expect && expect !== 'image') throw new Error('알 수 없는 파일 종류입니다.');
   const limit = Math.min(kindLimits[sniffed.kind] ?? kindLimits.binary, maxBytes ?? Infinity);
   const base = { path: name, kind: sniffed.kind, mime: sniffed.mime, label: sniffed.label ?? null, lfs: sniffed.lfs, size, mtime };
-  if (headOnly) return readAll(Math.min(size, limit)).then(bytes => ({ ...base, bytes, truncated: bytes.length < size }));
+  // 바이너리(F8)는 늘 앞부분(16진수 보기 64KB)만 읽는다. 상한 초과로 메타만 돌려줄 일이 없다.
+  if (headOnly || sniffed.kind === 'binary') return readAll(Math.min(size, limit)).then(bytes => ({ ...base, bytes, truncated: bytes.length < size }));
   if (size > limit) {
     if (expect === 'image') throw new Error(`${Math.round(limit / MB)}MB보다 큰 파일은 열 수 없습니다.`);
     return Promise.resolve({ ...base, bytes: null, tooLarge: true, limit });

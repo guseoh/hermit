@@ -5,7 +5,12 @@ const kinds = () => window.hermitFileKinds;
 const fileTabs = new Map(); // root|ref|path → tab
 const renderers = new Map(); // kind → async ({ tab, body, file, view }) => void
 
-function registerFileRenderer(kind, render) { renderers.set(kind, render); }
+// options.readOptions: 그 종류를 읽을 때 넘길 값(표는 앞부분만 { head: true }).
+const readOptionsByKind = new Map();
+function registerFileRenderer(kind, render, options = {}) {
+  renderers.set(kind, render);
+  if (options.readOptions) readOptionsByKind.set(kind, options.readOptions);
+}
 
 const absolutePath = (root, path) => String(root).replace(/[\\/]+$/, '') + '\\' + String(path).replace(/\//g, '\\');
 
@@ -105,7 +110,7 @@ async function loadFileView(tab) {
   const body = tab.host.querySelector('.file-view-body');
   body.replaceChildren(element('p', 'file-view-loading', '여는 중…'));
   let file;
-  try { file = await readFile(tab); }
+  try { file = await readFile(tab, readOptionsByKind.get(tab.fileView.kind)); }
   catch (error) {
     if (serial !== tab.loadSerial) return;
     body.replaceChildren(element('p', 'file-view-error', ipcMessage(error)));
@@ -407,6 +412,56 @@ registerFileRenderer('svg', context => {
   const toggle = segmented('SVG 보기', [['preview', '미리보기'], ['raw', '원본']], state.svgMode === 'raw' ? 'raw' : 'preview', show);
   toggle.classList.add('svg-mode');
   show(state.svgMode);
+});
+
+// ── F6 오디오·비디오: <audio|video controls>. 재생하지 못하는 형식(코덱)은 메타 정보와 [외부 앱으로 열기]만 ──
+function mediaView({ tab, body, file, url }, tag) {
+  const fk = kinds();
+  const stage = element('div', 'media-stage');
+  const player = element(tag, 'media-player');
+  player.controls = true;
+  player.preload = 'metadata';
+  stage.append(player);
+  const status = element('div', 'file-view-statusbar');
+  const duration = element('span', 'media-duration');
+  const dims = element('span', 'media-dims');
+  const facts = [fk.formatBytes(file.size), file.label ?? file.mime, tab.gitState].filter(Boolean);
+  status.append(duration, dims, ...facts.map(text => element('span', '', text)));
+  body.replaceChildren(stage, status);
+  body.classList.add('media-body');
+  tab.disposers.push(() => body.classList.remove('media-body'));
+  player.addEventListener('loadedmetadata', () => {
+    duration.textContent = fk.formatDuration(player.duration);
+    if (tag === 'video' && player.videoWidth) dims.textContent = player.videoWidth + '×' + player.videoHeight;
+    tab.host.dataset.loaded = 'true';
+  }, { once: true });
+  player.addEventListener('error', () => {
+    tab.host.dataset.loaded = 'error';
+    body.replaceChildren(metaCard(tab, file, '이 형식은 앱 안에서 재생할 수 없습니다. 외부 앱으로 여세요.'));
+  }, { once: true });
+  player.src = url();
+  // 닫거나 다시 읽을 때 재생을 멈추고 디코더를 놓는다.
+  tab.disposers.push(() => { player.pause(); player.removeAttribute('src'); player.load(); });
+  tab.mediaPlayer = player;
+}
+
+registerFileRenderer('audio', context => mediaView(context, 'audio'));
+registerFileRenderer('video', context => mediaView(context, 'video'));
+
+// ── F8 그 밖의 바이너리: 메타 카드 + 앞부분 16진수 보기(64KB, 기본은 접힘) ──
+registerFileRenderer('binary', ({ tab, body, file }) => {
+  const fk = kinds();
+  const card = metaCard(tab, file);
+  const hex = element('details', 'file-hex');
+  const summary = element('summary', '', '16진수 보기 (앞 ' + fk.formatBytes(Math.min(file.size, fk.HEX_LIMIT)) + (file.truncated ? ' / 전체 ' + fk.formatBytes(file.size) : '') + ')');
+  const pre = element('pre', 'file-hex-dump');
+  hex.append(summary, pre);
+  // 펼칠 때만 만든다(64KB = 4,096줄).
+  hex.addEventListener('toggle', () => {
+    if (hex.open && !pre.textContent) pre.textContent = fk.hexLines(file.bytes ?? new Uint8Array(0)).join('\n');
+  });
+  card.append(hex);
+  body.replaceChildren(card);
 });
 
 window.hermitMediaView = { open: openMediaTab, register: registerFileRenderer, describe: describeFileTab, reload: loadFileView, metaCard, blobUrl, releaseView, fileTabs, segmented, element, iconButton, attachTargets };

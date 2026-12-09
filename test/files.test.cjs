@@ -108,9 +108,9 @@ test('F2 files-read-bytes: { bytes, mime, size, mtime, kind }, magic 우선, 상
   assert.equal((await readBytes(root, 'noext')).kind, 'image');
   fs.writeFileSync(path.join(root, 'report.docx'), Buffer.concat([Buffer.from('PK\x03\x04', 'latin1'), Buffer.alloc(70 * 1024, 7)]));
   const docx = await readBytes(root, 'report.docx');
-  assert.deepEqual([docx.kind, docx.tooLarge, docx.bytes], ['binary', true, null], '바이너리는 64KB 넘으면 메타 정보만');
-  const hex = await readBytes(root, 'report.docx', { head: true });
-  assert.deepEqual([hex.bytes.length, hex.truncated, hex.size], [64 * 1024, true, 70 * 1024 + 4], '16진수 보기는 앞 64KB');
+  assert.deepEqual([docx.kind, docx.tooLarge, docx.bytes.length, docx.truncated, docx.size], ['binary', undefined, 64 * 1024, true, 70 * 1024 + 4], '바이너리는 앞 64KB만(16진수 보기)');
+  const head = await readBytes(root, 'shot.png', { head: true, maxBytes: 8 });
+  assert.deepEqual([head.bytes.length, head.truncated], [8, true], 'head는 앞부분만');
   const capped = await readBytes(root, 'shot.png', { maxBytes: 10 });
   assert.equal(capped.tooLarge, true, '호출자가 준 상한이 더 작으면 그것을 따른다');
   // 경계: 밖, .git, 폴더

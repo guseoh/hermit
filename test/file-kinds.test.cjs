@@ -65,3 +65,18 @@ test('main sniffKind: magic 우선, LFS 포인터 표시, 텍스트 계열 확�
     assert.equal(extensionKind(name).kind, kindFromPath(name), name);
   }
 });
+
+test('hexLines(16진수 보기)와 formatDuration', async () => {
+  const { hexLines, formatDuration } = await load();
+  const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0x41]);
+  const lines = hexLines(bytes);
+  assert.equal(lines.length, 2);
+  assert.equal(lines[0], '00000000  89 50 4e 47 0d 0a 1a 0a  00 00 00 0d 49 48 44 52  |.PNG........IHDR|');
+  assert.ok(lines[1].startsWith('00000010  41 '));
+  assert.ok(lines[1].endsWith('|A|'));
+  assert.equal(lines[1].indexOf('|'), lines[0].indexOf('|'), '글자 칸이 줄마다 같은 자리');
+  assert.deepEqual(hexLines(new Uint8Array(0)), []);
+  assert.equal(formatDuration(65), '1:05');
+  assert.equal(formatDuration(3723), '1:02:03');
+  assert.equal(formatDuration(NaN), '');
+});

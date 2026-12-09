@@ -63,6 +63,32 @@ export function formatBytes(size) {
   return (value / 1024 / 1024).toFixed(1).replace(/\.0$/, '') + ' MB';
 }
 
+// F8 16진수 보기: 줄마다 "오프셋  16바이트  |글자|". 인쇄 가능한 ASCII만 글자로, 나머지는 점.
+export function hexLines(bytes, start = 0) {
+  const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes ?? []);
+  const lines = [];
+  for (let offset = 0; offset < data.length; offset += 16) {
+    const chunk = data.subarray(offset, offset + 16);
+    const hex = [...chunk].map(byte => byte.toString(16).padStart(2, '0'));
+    const left = hex.slice(0, 8).join(' ');
+    const right = hex.slice(8).join(' ');
+    const ascii = [...chunk].map(byte => byte >= 0x20 && byte < 0x7f ? String.fromCharCode(byte) : '.').join('');
+    lines.push((start + offset).toString(16).padStart(8, '0') + '  ' + (left + (right ? '  ' + right : '')).padEnd(48 + 1) + ' |' + ascii + '|');
+  }
+  return lines;
+}
+
+// 재생 시간(초) → "1:05" 또는 "1:02:03".
+export function formatDuration(seconds) {
+  const value = Number(seconds);
+  if (!Number.isFinite(value) || value < 0) return '';
+  const total = Math.round(value);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = String(total % 60).padStart(2, '0');
+  return h ? h + ':' + String(m).padStart(2, '0') + ':' + s : m + ':' + s;
+}
+
 if (typeof window !== 'undefined') {
-  window.hermitFileKinds = { KINDS, KIND_ICONS, KIND_LABELS, SIZE_LIMITS, HEX_LIMIT, extensionOf, kindFromPath, isTextKind, resolveKind, formatBytes };
+  window.hermitFileKinds = { KINDS, KIND_ICONS, KIND_LABELS, SIZE_LIMITS, HEX_LIMIT, extensionOf, kindFromPath, isTextKind, resolveKind, formatBytes, hexLines, formatDuration };
 }
