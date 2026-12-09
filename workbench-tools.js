@@ -184,6 +184,9 @@ async function restoreContentTab(entry, area) {
     tab = window.openOrchestration?.({ area, saved: entry });
   } else if (entry.type === 'source' && typeof entry.root === 'string' && typeof entry.path === 'string') {
     tab = await openSourceTab(entry.root, entry.path, entry.line, area, entry);
+  } else if (entry.type === 'file' && typeof entry.root === 'string' && typeof entry.path === 'string') {
+    // F1 파일 보기(이미지·PDF·미디어·표·바이너리): 경로·종류·보던 위치를 되살린다.
+    tab = await openFileTab(entry.root, entry.path, { area, saved: entry, ref: typeof entry.ref === 'string' ? entry.ref : undefined });
   } else if (entry.type === 'diff' && typeof entry.cwd === 'string' && typeof entry.name === 'string') {
     tab = await openDiffTab(entry.cwd, { name: entry.name, kind: entry.kind, base: entry.base }, area, entry);
   } else if (entry.type === 'shell' && typeof entry.cwd === 'string') {
@@ -1251,7 +1254,7 @@ async function quickOpenFile() {
     const matches = window.hermitTextUtils.rankFiles(files, input.value, 30);
     list.replaceChildren(...matches.map(name => button(name, () => {
       toolsDialog.close();
-      return openSourceTab(root, name, 1, panelTree.contains(area.panel) ? area : workAreaFor());
+      return openFileTab(root, name, { line: 1, area: panelTree.contains(area.panel) ? area : workAreaFor() });
     })));
     if (!matches.length) list.textContent = '일치하는 파일이 없습니다.';
   };

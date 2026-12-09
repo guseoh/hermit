@@ -2258,6 +2258,7 @@ function describeWorkTab(tab) {
   if (tab.icon === 'web') return { type: 'preview', cwd: tab.cwd, address: tab.previewAddress };
   if (tab.agentsBoard) return { type: 'agents' };
   if (tab.orchestration) return { type: 'orchestration' };
+  if (tab.fileView) return window.hermitMediaView.describe(tab);
   if (tab.sourceFile) return { type: 'source', root: tab.sourceFile.root, path: tab.sourceFile.path, line: tab.sourceLine, ...(tab.sourceMode ? { mode: tab.sourceMode } : {}) };
   if (tab.diffEntry) return { type: 'diff', ...tab.diffEntry };
   if (tab.isAgentChat) return { type: 'agent-chat', conversationId: tab.conversationId || tab.chatId, provider: tab.provider, cwd: tab.cwd, name: tab.name };

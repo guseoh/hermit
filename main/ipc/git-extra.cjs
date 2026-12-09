@@ -4,6 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const changes = require('../../changes.cjs');
 const checkpoints = require('../../checkpoints.cjs');
+const files = require('../files.cjs');
 
 const { git, gh, githubRepository } = changes;
 const STASH_REF = /^stash@\{\d+\}$/;
@@ -319,8 +320,91 @@ async function gitUndoLastCommit(cwd) {
   return { ok: true };
 }
 
+// ── ref 허용 목록(§10.2, G4·F2 공통) ─────────────────────────────────────────
+// HEAD, 7–40자 16진수 SHA, refs/workbench/checkpoints/ 아래 경로, `git check-ref-format --branch`를 통과한 브랜치 이름만 받는다.
+// 옵션처럼 보이는 값, 범위·수식어(.., ~, ^, @{, :)는 거절한다.
+async function allowedRef(cwd, ref) {
+  const value = String(ref ?? '').trim();
+  const reject = () => { throw new Error('허용되지 않은 Git 참조입니다.'); };
+  if (!value || value.length > 250 || value.startsWith('-') || /[\s:~^?*[\\\0]|@\{|\.\./.test(value)) reject();
+  if (value === 'HEAD') return value;
+  if (/^[0-9a-f]{7,40}$/i.test(value)) return value.toLowerCase();
+  if (value.startsWith('refs/')) {
+    if (!/^refs\/workbench\/checkpoints\/[A-Za-z0-9._/-]+$/.test(value) || value.endsWith('/') || value.endsWith('.lock')) reject();
+    try { await git(cwd, ['check-ref-format', value]); } catch { reject(); }
+    return value;
+  }
+  try { await git(cwd, ['check-ref-format', '--branch', value]); } catch { reject(); }
+  return value;
+}
+
+// 저장소 루트 기준 상대 경로만(diff 항목의 이름과 같다). 절대 경로, .., .git은 거절한다.
+function blobPath(relative) {
+  const rel = String(relative ?? '').replace(/\\/g, '/').replace(/^\.\//, '').trim();
+  if (!rel || rel.includes('\0') || rel.startsWith('/') || path.isAbsolute(rel) || /^[A-Za-z]:/.test(rel)) throw new Error('허용되지 않은 파일 경로입니다.');
+  const parts = rel.split('/');
+  if (parts.some(part => part === '..' || part === '.' || part === '') || parts.some(part => part.toLowerCase() === '.git')) throw new Error('허용되지 않은 파일 경로입니다.');
+  return rel;
+}
+
+// `git cat-file blob <ref>:<path>`의 앞 cap 바이트(넘치면 멈춘다). 인자 배열로만 실행한다.
+function gitBlobBytes(root, spec, cap) {
+  return new Promise((resolve, reject) => {
+    const { spawn } = require('node:child_process');
+    const child = spawn('git', ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-C', root, 'cat-file', 'blob', spec],
+      { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const chunks = [];
+    let length = 0;
+    let stopped = false;
+    let stderr = '';
+    const timer = setTimeout(() => { stopped = true; child.kill(); reject(new Error('git 응답 시간이 초과되었습니다.')); }, 60000);
+    child.stdout.on('data', chunk => {
+      if (stopped) return;
+      const room = cap - length;
+      if (chunk.length >= room) {
+        chunks.push(chunk.subarray(0, room));
+        length += room;
+        stopped = true;
+        clearTimeout(timer);
+        child.kill();
+        resolve(Buffer.concat(chunks, length));
+        return;
+      }
+      chunks.push(chunk);
+      length += chunk.length;
+    });
+    child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-1000); });
+    child.on('error', error => { clearTimeout(timer); if (!stopped) reject(error); });
+    child.on('close', code => {
+      clearTimeout(timer);
+      if (stopped) return;
+      if (code === 0) resolve(Buffer.concat(chunks, length));
+      else reject(new Error(stderr.trim().split('\n')[0] || 'Git에서 파일을 읽지 못했습니다.'));
+    });
+  });
+}
+
+// F2 git-blob: 그 ref의 파일 바이트. 결과 형식은 files-read-bytes와 같다({ bytes, mime, size, mtime, kind, path }).
+async function gitBlob(cwd, ref, relative, options) {
+  const root = await repoRoot(cwd);
+  if (!root) throw new Error('Git 저장소가 아닙니다.');
+  const name = blobPath(relative);
+  const checked = await allowedRef(root, ref);
+  const spec = checked + ':' + name;
+  let type;
+  try { type = (await git(root, ['cat-file', '-t', spec])).trim(); }
+  catch { throw new Error('그 시점에는 이 파일이 없습니다.'); }
+  if (type !== 'blob') throw new Error('파일이 아닙니다.');
+  const size = Number((await git(root, ['cat-file', '-s', spec])).trim());
+  const mtime = Number((await git(root, ['log', '-1', '--format=%ct', checked]).catch(() => '')).trim()) * 1000 || null;
+  const head = await gitBlobBytes(root, spec, Math.min(size, 8192));
+  const result = await files.byteResult(name, size, mtime, head, count => gitBlobBytes(root, spec, count), options);
+  return { ...result, ref: checked };
+}
+
 module.exports = context => {
   const { handle } = context;
+  handle('git-blob', (cwd, ref, relative, options) => gitBlob(cwd, ref, relative, options));
   handle('git-branches', cwd => gitBranches(cwd));
   handle('git-checkout', (cwd, options) => gitCheckout(cwd, options));
   handle('git-fetch', cwd => gitFetch(cwd));
@@ -338,6 +422,9 @@ module.exports = context => {
   handle('git-undo-last-commit', cwd => gitUndoLastCommit(cwd));
 };
 
+module.exports.allowedRef = allowedRef;
+module.exports.blobPath = blobPath;
+module.exports.gitBlob = gitBlob;
 module.exports.gitBranches = gitBranches;
 module.exports.gitCheckout = gitCheckout;
 module.exports.gitDiscard = gitDiscard;

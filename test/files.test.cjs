@@ -91,3 +91,45 @@ test('C9 이미지 바이트 읽기: 작업 폴더 안의 이미지만, 종류·
   await assert.rejects(readBytes(root, 'img/a.png', 'video'), /알 수 없는 파일 종류/);
   await assert.rejects(readBytes(root, '.git/HEAD.png', 'image'), /\.git/);
 });
+
+test('F2 files-read-bytes: { bytes, mime, size, mtime, kind }, magic 우선, 상한 넘으면 메타만, head면 앞부분만', async () => {
+  const { readBytes } = require('../main/files.cjs');
+  const root = fixture();
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)]);
+  fs.writeFileSync(path.join(root, 'shot.png'), png);
+  const read = await readBytes(root, 'shot.png');
+  assert.equal(read.kind, 'image');
+  assert.equal(read.mime, 'image/png');
+  assert.equal(read.size, png.length);
+  assert.ok(read.mtime > 0);
+  assert.deepEqual([...read.bytes], [...png]);
+  // 확장자가 없어도, 이름이 틀려도 magic을 따른다.
+  fs.writeFileSync(path.join(root, 'noext'), png);
+  assert.equal((await readBytes(root, 'noext')).kind, 'image');
+  fs.writeFileSync(path.join(root, 'report.docx'), Buffer.concat([Buffer.from('PK\x03\x04', 'latin1'), Buffer.alloc(70 * 1024, 7)]));
+  const docx = await readBytes(root, 'report.docx');
+  assert.deepEqual([docx.kind, docx.tooLarge, docx.bytes], ['binary', true, null], '바이너리는 64KB 넘으면 메타 정보만');
+  const hex = await readBytes(root, 'report.docx', { head: true });
+  assert.deepEqual([hex.bytes.length, hex.truncated, hex.size], [64 * 1024, true, 70 * 1024 + 4], '16진수 보기는 앞 64KB');
+  const capped = await readBytes(root, 'shot.png', { maxBytes: 10 });
+  assert.equal(capped.tooLarge, true, '호출자가 준 상한이 더 작으면 그것을 따른다');
+  // 경계: 밖, .git, 폴더
+  await assert.rejects(readBytes(root, '../x.png'), /밖의 경로/);
+  await assert.rejects(readBytes(root, 'src'), /파일을 찾을 수 없/);
+});
+
+test('F2 링크로 작업 폴더 밖을 가리키면 거절한다(realpath 재검사)', async () => {
+  const { readBytes, readText } = require('../main/files.cjs');
+  const root = fixture();
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-outside-'));
+  fs.writeFileSync(path.join(outside, 'secret.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  fs.symlinkSync(outside, path.join(root, 'escape'), 'junction');
+  await assert.rejects(readBytes(root, 'escape/secret.png'), /밖의 경로/);
+  await assert.rejects(readText(root, 'escape/secret.png'), /밖의 경로/);
+});
+
+test('외부 앱으로 열기: 실행되는 형식은 막는다', () => {
+  const { canOpenExternally } = require('../main/files.cjs');
+  for (const name of ['a.png', 'doc.pdf', 'clip.mp4', 'report.docx', 'data.csv']) assert.equal(canOpenExternally(name), true, name);
+  for (const name of ['setup.exe', 'run.BAT', 'x.ps1', 'a.js', 'link.lnk', 'a.vbs', 'p.msi', 'h.hta', 'u.url']) assert.equal(canOpenExternally(name), false, name);
+});

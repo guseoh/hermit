@@ -1,0 +1,25 @@
+/* F1–F9 파일 보기: 이미지·SVG·PDF·미디어·표·바이너리와 바이너리 diff. 색은 상태에만 쓰고 보기 둘레는 회색 계열이다. */
+.file-view { overflow: hidden; container-type: inline-size; }
+.file-view-header { flex-wrap: nowrap; gap: 6px; }
+/* 좁은 패널: 종류·크기 글자를 숨겨 단추가 잘리지 않게 한다(정보는 메타 카드·정보 줄에 있다). */
+@container (max-width: 440px) { .file-view-header > .file-view-info, .file-view-header > .file-view-ref { display: none; } }
+.file-view-header > .file-view-title { flex: 0 1 auto; }
+.file-view-header > .file-view-ref { font-family: var(--mono); }
+.file-view-header > .file-view-tools { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; min-width: 0; }
+.file-view-header > .icon-button { flex: none; min-width: 26px; min-height: 26px; height: 26px; padding: 0; }
+.file-view-body { position: relative; flex: 1; min-height: 0; overflow: auto; background: var(--editor-surface); outline: none; }
+.file-view-loading, .file-view-error { margin: 14px; color: var(--muted-foreground); font-size: var(--text-sm); }
+.file-view-error { color: var(--destructive); }
+
+/* 메타 카드(F8, 상한 초과, LFS 포인터) */
+.file-meta-card {
+  width: min(520px, calc(100% - 32px)); box-sizing: border-box; margin: 32px auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px;
+  background: var(--card); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); font-size: var(--text-sm);
+}
+.file-meta-title { font: 600 var(--text-sm)/1.4 var(--mono); overflow-wrap: anywhere; }
+.file-meta-rows { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; }
+.file-meta-rows dt { color: var(--muted-foreground); }
+.file-meta-rows dd { margin: 0; overflow-wrap: anywhere; word-break: keep-all; }
+.file-meta-note { margin: 0; padding: 8px 10px; color: var(--muted-foreground); background: var(--surface-subtle, var(--muted)); border-radius: var(--radius-sm); }
+.file-meta-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.file-meta-actions button { min-height: 26px; font-size: var(--text-xs); }

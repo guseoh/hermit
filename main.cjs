@@ -545,7 +545,15 @@ app.whenReady().then(() => {
   });
   handle('files-search', (root, query, options) => files.searchText(root, query, options));
   handle('files-read', (root, relative) => files.readText(root, relative));
-  handle('files-read-bytes', (root, relative, kind) => files.readBytes(root, relative, kind));
+  handle('files-read-bytes', (root, relative, options) => files.readBytes(root, relative, options));
+  // F3·F8 외부 앱으로 열기·탐색기에서 보기: 작업 폴더 안의 파일만. 실행되는 형식(exe·스크립트·바로 가기)은 기본 앱으로 열지 않는다.
+  handle('files-open-default', async (root, relative) => {
+    const file = await files.resolveFile(root, relative);
+    if (!files.canOpenExternally(file)) throw new Error('실행 파일이나 스크립트는 외부 앱으로 열지 않습니다. 탐색기에서 보기를 쓰세요.');
+    const failure = await shell.openPath(file);
+    if (failure) throw new Error(failure);
+  });
+  handle('files-reveal', async (root, relative) => shell.showItemInFolder(await files.resolveFile(root, relative)));
   handle('editors-list', () => editors.findEditors().map(({ id, name }) => ({ id, name })));
   // 파일을 외부 편집기의 그 줄로 연다. gitRoot면 root를 Git 루트로 바꿔 diff 경로(루트 기준)를 해석한다. 편집기가 없으면 기본 앱으로 연다.
   handle('editor-open', async (editorId, root, relative, line, gitRoot) => {
