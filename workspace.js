@@ -1374,6 +1374,10 @@ function createSessionPlaceholder(task, area) {
   start.className = 'primary';
   const tile = window.hermitGlyphs ? window.hermitGlyphs.agentTile(task.provider, { size: 28 }) : agentMark(task.provider);
   host.append(tile, title, detail, start);
+  // C1: 저장해 둔 이전 세션 기록이 있으면 실행하지 않고 읽기만 할 수 있다.
+  if (savedHistoryIds.has(task.id)) {
+    host.append(button('기록만 보기', () => viewSavedHistory(task.id, task.name, tab.workArea).catch(report)));
+  }
   const tab = { task, name: task.name, host, icon: 'terminal', cwd: task.cwd, placeholder: true,
     onShow: () => { if (tab.workArea && !tab.opening && !restoringLayout) { tab.opening = true; openTaskSession(task, { area: tab.workArea }).catch(report); } } };
   sessionTabs.set(task.id, tab);
@@ -2243,9 +2247,12 @@ let restoringLayout = false;
 
 function describeWorkTab(tab) {
   if (tab.task) return { type: 'session', id: tab.task.id };
+  if (tab.historyPlaceholder) {
+    return { type: 'shell', cwd: tab.cwd, launcher: tab.historyMeta.launcher, profileId: tab.profileId, historyId: tab.historyId, ...(tab.customName ? { customName: tab.customName } : {}) };
+  }
   if (tab.panes) {
     const pane = tab.activePane;
-    return pane && pane.launcher !== 'claude-login' ? { type: 'shell', cwd: pane.promptDirectory || pane.cwd, launcher: pane.launcher, profileId: tab.profileId, ...(tab.customName ? { customName: tab.customName } : {}) } : null;
+    return pane && pane.launcher !== 'claude-login' ? { type: 'shell', cwd: pane.promptDirectory || pane.cwd, launcher: pane.launcher, profileId: tab.profileId, historyId: historyIdFor(tab), ...(tab.customName ? { customName: tab.customName } : {}) } : null;
   }
   if (tab.icon === 'note') return { type: 'note', id: tab.id, file: tab.file, ...(tab.file ? {} : { name: tab.name, text: tab.text }), view: tab.host.dataset.view };
   if (tab.icon === 'web') return { type: 'preview', cwd: tab.cwd, address: tab.previewAddress };
@@ -2289,6 +2296,7 @@ async function restoreWorkbenchLayout() {
   let layout;
   try { layout = JSON.parse(localStorage.getItem(workspaceLayoutKey) ?? localStorage.getItem('agent-workspace-layout-v2') ?? 'null'); } catch { layout = null; }
   const available = new Map(tasks.filter(task => openTasks.has(task.id) && !closedTasks.has(task.id)).map(task => [task.id, task]));
+  savedHistoryIds = new Set((await api.scrollbackList().catch(() => [])).map(item => item.id));
   restoringLayout = true;
   let focused;
   let restoredTabs = 0;
@@ -2352,8 +2360,131 @@ async function restoreWorkbenchLayout() {
       showWorkAreaTab(sessionTabs.get(last?.id)?.workArea === area ? sessionTabs.get(last.id) : area.tabOrder.at(-1), area);
     } else if (area.current?.placeholder) area.current.onShow();
   }
+  scrollbackReady = true;
   saveWorkbenchLayout();
 }
+
+// ── C1: 다시 열기 계약과 스크롤백 보존 ─────────────────────────────────────
+// 앱을 닫을 때(그리고 2분마다 바뀐 것이 있으면) 작업 영역 탭마다 마지막 1,000줄을 텍스트로 저장한다(main/scrollback-store.cjs).
+// 셸은 다시 열 때 흐린 기록과 구분선 아래에 새 셸을 연다. 에이전트는 자리 표시([대화 재개]·[새로 시작]·[기록만 보기])로 둔다.
+// 자리 표시는 패인이 아니라 활성 수(터미널 목록)에 들어가지 않고, '복원됨' 배지도 쓰지 않는다.
+let savedHistoryIds = new Set();
+let scrollbackReady = false;
+
+function historyIdFor(tab) {
+  if (tab.task) return tab.task.id;
+  if (!uuidPattern.test(tab.historyId ?? '')) tab.historyId = crypto.randomUUID();
+  return tab.historyId;
+}
+
+function paneAgentProvider(pane) {
+  if (hermitAgents.isAgent(pane.launcher)) return pane.launcher;
+  const running = window.hermitTerminalConfig?.runningAgent?.(pane);
+  return hermitAgents.isAgent(running) ? running : '';
+}
+
+// 대화 기록(transcript)에서 확인한 세션 ID만 쓴다. 화면에서 읽은 값은 검증되지 않았으므로 버린다.
+function verifiedSessionId(pane) {
+  const session = window.hermitSessions?.get?.(pane.id);
+  return session?.sessionId && session.modelSource !== 'screen' && uuidPattern.test(session.sessionId) ? session.sessionId : '';
+}
+
+function workAreaTabList() {
+  return [...panelTree.querySelectorAll('.workspace-panel')].flatMap(leaf => leaf.workArea?.tabOrder ?? []);
+}
+
+function collectScrollback() {
+  const entries = [];
+  const keep = [];
+  for (const tab of workAreaTabList()) {
+    const pane = tab.panes ? tab.activePane : null;
+    if (pane && pane.launcher !== 'claude-login' && typeof window.paneHistoryText === 'function') {
+      const provider = paneAgentProvider(pane);
+      entries.push({ id: historyIdFor(tab), text: window.paneHistoryText(pane), meta: {
+        cwd: pane.promptDirectory || pane.cwd, name: tab.customName || tab.task?.name || tab.name, launcher: pane.launcher,
+        provider, sessionId: provider === 'agy' ? '' : verifiedSessionId(pane)
+      } });
+    } else if (tab.historyPlaceholder) keep.push(tab.historyId);
+    else if (tab.placeholder && tab.task) keep.push(tab.task.id);
+  }
+  return { entries, keep };
+}
+
+function flushScrollback() {
+  if (!scrollbackReady || restoringLayout) return 0;
+  const { entries, keep } = collectScrollback();
+  for (const tab of workAreaTabList()) for (const pane of tab.panes ?? []) pane.historyDirty = false;
+  return api.scrollbackSave(entries, keep);
+}
+
+let scrollbackShape = '';
+setInterval(() => {
+  if (!scrollbackReady) return;
+  const tabsNow = workAreaTabList();
+  const shape = tabsNow.map(tab => tab.task?.id ?? tab.historyId ?? '').join();
+  if (shape === scrollbackShape && !tabsNow.some(tab => tab.panes?.some(pane => pane.historyDirty))) return;
+  scrollbackShape = shape;
+  try { flushScrollback(); } catch (error) { report(error); }
+}, 120000);
+addEventListener('beforeunload', () => { try { flushScrollback(); } catch {} });
+
+async function viewSavedHistory(id, name, area) {
+  const saved = await api.scrollbackLoad(id);
+  if (!saved?.text) { toast('저장된 기록이 없습니다.', { kind: 'info', timeout: 2200 }); return; }
+  const restore = window.hermitRestoreHistory;
+  window.hermitTextViewer.open({ title: name, source: '이전 세션 기록 · ' + restore.historyStamp(saved.savedAt), text: saved.text, area: area ?? workAreaFor() });
+}
+
+function createHistoryPlaceholder(entry, saved, area) {
+  const restore = window.hermitRestoreHistory;
+  const provider = saved.provider;
+  const cwd = saved.cwd || entry.cwd;
+  const name = entry.customName || saved.name || launcherName(provider);
+  const host = document.createElement('section');
+  host.className = 'work-document session-placeholder history-placeholder';
+  const tile = window.hermitGlyphs ? window.hermitGlyphs.agentTile(provider, { size: 28 }) : agentMark(provider);
+  const title = document.createElement('strong');
+  title.textContent = name;
+  const detail = document.createElement('p');
+  detail.textContent = launcherName(provider) + ' · ' + cwd;
+  const divider = document.createElement('p');
+  divider.className = 'history-placeholder-divider';
+  divider.textContent = restore.dividerLine(restore.historyStamp(saved.savedAt));
+  const actions = document.createElement('div');
+  actions.className = 'history-placeholder-actions';
+  const tab = { name, host, icon: 'terminal', cwd, historyPlaceholder: true, historyId: entry.historyId, profileId: entry.profileId,
+    historyMeta: { launcher: entry.launcher || provider, provider, sessionId: saved.sessionId }, ...(entry.customName ? { customName: entry.customName } : {}) };
+  const replace = async session => {
+    const target = tab.workArea && panelTree.contains(tab.workArea.panel) ? tab.workArea : workAreaFor();
+    const order = target.tabOrder.indexOf(tab);
+    const executable = localStorage.getItem('agent-exe-' + provider) || undefined;
+    const pane = await openWorkspace(cwd, provider, session, executable, target, true, next => {
+      next.historyId = tab.historyId;
+      next.pendingHistory = saved;
+    });
+    if (!pane) return;
+    if (tab.customName) renameTab(pane.tab, tab.customName);
+    if (order >= 0) {
+      const others = target.tabOrder.filter(item => item !== pane.tab && item !== tab);
+      target.tabOrder = [...others.slice(0, order), pane.tab, ...others.slice(order)];
+    }
+    removeWorkAreaTab(tab);
+    renderWorkArea(target);
+  };
+  for (const action of restore.restoreActions(saved)) {
+    if (action === 'resume') {
+      const resume = button('대화 재개', () => replace({ id: saved.sessionId }).catch(report));
+      resume.className = 'primary';
+      actions.append(resume);
+    } else if (action === 'new') actions.append(button('새로 시작', () => replace(undefined).catch(report)));
+    else actions.append(button('기록만 보기', () => viewSavedHistory(tab.historyId, name, tab.workArea).catch(report)));
+  }
+  host.append(tile, title, detail, divider, actions);
+  attachWorkAreaTab(tab, area, false);
+  return tab;
+}
+
+window.hermitHistory = { placeholder: createHistoryPlaceholder, flush: flushScrollback, view: viewSavedHistory, validId: id => uuidPattern.test(id ?? '') };
 
 onWorkspaceLayoutChanged = saveWorkbenchLayout;
 
@@ -2638,12 +2769,13 @@ async function newShellTab(folder, area = workAreaFor()) {
 
 // 프로필(셸·에이전트 CLI)로 터미널을 연다. 프로필 매니저가 없으면 Windows PowerShell 5.1.
 // 프로필에 시작 폴더가 있으면 그 폴더에서 연다. 탭에는 프로필 id(탭 색·컬러 스킴·배치 저장에 쓴다)와 이름을 붙인다.
-async function openProfileTerminal(cwd, profileId, area, activate = true) {
+async function openProfileTerminal(cwd, profileId, area, activate = true, setup) {
   const profile = window.hermitProfiles?.resolve(profileId);
   const launcher = profile?.launcher ?? 'shell';
   const executable = profile ? window.hermitProfiles.launchExecutable(profile)
     : hermitAgents.isAgent(launcher) ? localStorage.getItem('agent-exe-' + launcher) || undefined : undefined;
   return openWorkspace(profile?.cwd || cwd, launcher, undefined, executable, area ?? null, activate, tab => {
+    setup?.(tab);
     if (!profile) return;
     tab.profileId = profile.id;
   });

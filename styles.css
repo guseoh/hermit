@@ -417,6 +417,9 @@ body.dragging-tab, body.dragging-tab * { cursor: grabbing !important; }
 .session-placeholder .agent-mark .workbench-icon { width: 28px; height: 28px; }
 .session-placeholder strong { color: var(--foreground); font-size: var(--text-base); }
 .session-placeholder p { margin: 0 0 6px; font: var(--text-xs) var(--mono); }
+/* C1: 저장해 둔 기록이 있는 에이전트 탭의 자리 표시 */
+.history-placeholder .history-placeholder-divider { opacity: .7; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-placeholder-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 
 /* Shared popover menu (tab, project, task, panel menus) */
 .context-menu { inset: auto; width: max-content; min-width: 200px; max-width: min(320px, calc(100vw - 8px)); }

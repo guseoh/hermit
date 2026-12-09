@@ -1027,10 +1027,13 @@ function refreshRecordChip(record) {
 // 원래 줄로 이어 읽기 전용 탭에 연다. 블록 하나는 블록 메뉴의 '줄바꿈 없이 보기'가 연다.
 const unwrapRecentRows = 2000;
 
-function unwrappedRecent(pane) {
-  const buffer = pane.terminal.buffer.active;
+// C1: 앱을 닫을 때 저장할 기록. TUI가 대체 화면을 쓰고 있어도 일반 화면(셸 기록)을 읽는다. 마지막 1,000줄.
+window.paneHistoryText = (pane, maxLines = 1000) => unwrappedRecent(pane, { buffer: pane.terminal.buffer.normal, rows: maxLines * 2 })
+  .split('\n').slice(-maxLines).join('\n');
+
+function unwrappedRecent(pane, { buffer = pane.terminal.buffer.active, rows: span = unwrapRecentRows } = {}) {
   const last = Math.min(buffer.length - 1, buffer.baseY + buffer.cursorY);
-  let first = Math.max(0, last - unwrapRecentRows + 1);
+  let first = Math.max(0, last - span + 1);
   while (first > 0 && buffer.getLine(first)?.isWrapped) first--;
   const rows = [];
   for (let row = first; row <= last; row++) {
@@ -1288,6 +1291,17 @@ async function openPane(tab, cwd, launcher, executable, session) {
   scheduleFit();
   const { cols, rows } = terminal;
   pane.size = { cols, rows };
+  // C1: 저장해 둔 이전 세션 기록을 새 셸보다 먼저 흐리게 쓴다(크기를 맞춘 뒤라야 구분선이 새 화면 바로 위에 온다).
+  if (tab.pendingHistory) {
+    const saved = tab.pendingHistory;
+    delete tab.pendingHistory;
+    const restore = window.hermitRestoreHistory;
+    if (restore && saved.text) {
+      terminal.write(restore.historyBlock(saved.text, restore.historyStamp(saved.savedAt), rows));
+      pane.restoredHistory = { savedAt: saved.savedAt };
+    }
+  }
+  terminal.onWriteParsed(() => { pane.historyDirty = true; });
   try {
     const taskCfg = pane.tab?.task;
     const nextCfg = !taskCfg && (launcher === 'claude' || launcher === 'codex')

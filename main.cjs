@@ -116,6 +116,16 @@ ipcMain.on('state-flush', (event, values) => {
   catch { event.returnValue = false; }
 });
 
+// C1 스크롤백 보존: 창을 닫을 때도 끝까지 써야 하므로 저장은 동기 IPC다. 읽기는 비동기.
+const scrollbackStore = require('./main/scrollback-store.cjs');
+const scrollbackDirectory = () => path.join(app.getPath('userData'), 'scrollback');
+ipcMain.on('scrollback-save', (event, entries, keep) => {
+  try { event.returnValue = trusted(event) ? scrollbackStore.save(scrollbackDirectory(), entries, { keep }) : 0; }
+  catch { event.returnValue = 0; }
+});
+handle('scrollback-load', id => scrollbackStore.load(scrollbackDirectory(), id));
+handle('scrollback-list', () => scrollbackStore.list(scrollbackDirectory()));
+
 function close(id) {
   const session = sessions.get(id);
   if (!session) return;
