@@ -174,3 +174,26 @@ test('B9 createIdleHysteresis: 100ms 간격 3회 확인(상한 700ms), 종료 �
   assert.equal(r.committed.state, null);
   assert.equal(r.changed, true);
 });
+
+test('B9: 좁은 패인에서 접힌 승인 질문을 한 줄로 합쳐 승인 대기로 판정한다', async () => {
+  const { joinWrappedRows, detectScreenState } = await load();
+  // 폭 34칸 패인: "Do you want to proceed with deleting temp files?"가 두 행으로 접힌다(경계의 공백 유지).
+  const rows = [
+    { text: 'Do you want to proceed with dele', wrapped: false },
+    { text: 'ting temp files?                  ', wrapped: true },
+    { text: '1. Yes', wrapped: false },
+    { text: '2. No', wrapped: false }
+  ];
+  const lines = joinWrappedRows(rows);
+  assert.deepEqual(lines, ['Do you want to proceed with deleting temp files?', '1. Yes', '2. No']);
+  assert.equal(detectScreenState(lines, { agent: 'claude' }).waitKind, 'approval');
+  // 행마다 따로 보면 승인 문구를 놓친다(합치기 전 동작).
+  const split = joinWrappedRows([
+    { text: 'Do you want to ', wrapped: false },
+    { text: 'proceed?', wrapped: false }
+  ]);
+  assert.notEqual(detectScreenState(split, { agent: 'claude' }).waitKind, 'approval');
+  // 행 경계가 공백이면 공백을 지킨다.
+  assert.deepEqual(joinWrappedRows([{ text: 'want to ', wrapped: false }, { text: 'proceed', wrapped: true }]), ['want to proceed']);
+  assert.deepEqual(joinWrappedRows([{ text: 'x', wrapped: true }]), ['x'], '첫 행이 이어진 행이어도 버리지 않는다');
+});

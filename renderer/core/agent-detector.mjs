@@ -200,6 +200,18 @@ export function detectScreenState(lines, { agent = 'custom', manifests = default
   return { state: null, waitKind: null, summary: '' };
 }
 
+// 화면 행을 논리 줄로 합친다. rows: [{ text, wrapped }] — wrapped는 xterm의 isWrapped(앞 행이 폭에 걸려 이어진 행).
+// 좁은 패인에서 승인 질문이 두 행으로 접히면 행마다 따로 맞춰 승인 문구를 놓치므로(B9) 합친 줄로 판정한다.
+export function joinWrappedRows(rows) {
+  const out = [];
+  for (const row of rows ?? []) {
+    const text = String(row?.text ?? '');
+    if (row?.wrapped && out.length) out[out.length - 1] += text;
+    else out.push(text);
+  }
+  return out.map(line => line.trimEnd());
+}
+
 // B9: 유휴 확정 히스테리시스(100ms 간격 3회 확인, 상한 700ms). 프로세스 종료에는 적용하지 않는다.
 export function createIdleHysteresis({ intervalMs = 100, confirmCount = 3, maxWaitMs = 700 } = {}) {
   let committed = { state: null, waitKind: null, summary: '', waitingSince: null };
@@ -374,13 +386,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const buffer = pane?.terminal?.buffer?.active;
     if (!buffer) return [];
     const end = buffer.baseY + buffer.cursorY;
-    const start = Math.max(0, end - count + 1);
-    const out = [];
+    let start = Math.max(0, end - count + 1);
+    // 첫 행이 앞 행에서 이어진 것이면 그 줄의 시작까지(최대 8행) 거슬러 올라간다.
+    for (let guard = 0; guard < 8 && start > 0 && buffer.getLine(start)?.isWrapped; guard++) start--;
+    const rows = [];
     for (let i = start; i <= end; i++) {
       const line = buffer.getLine(i);
-      if (line) out.push(line.translateToString(true));
+      if (line) rows.push({ text: line.translateToString(false), wrapped: line.isWrapped && rows.length > 0 });
     }
-    return out;
+    return joinWrappedRows(rows);
   }
 
   function readHeadBufferLines(pane, count = 24) {
