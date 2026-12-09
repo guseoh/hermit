@@ -62,7 +62,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, fixtures })
 
   // 5) 저장·복원 형식: type 'file'에 경로·종류가 남고, 복원 함수가 같은 보기로 연다.
   await open('files-f1/shot.png');
-  assert.deepEqual(await evaluate(`describeWorkTab(${current})`), { type: 'file', root, path: 'files-f1/shot.png', kind: 'image' });
+  assert.deepEqual(await evaluate(`(({ type, root, path, kind }) => ({ type, root, path, kind }))(describeWorkTab(${current}))`), { type: 'file', root, path: 'files-f1/shot.png', kind: 'image' });
   assert.equal(await evaluate(`(async () => { const entry = describeWorkTab(${current}); await closeWorkAreaItems([${current}]); const tab = await restoreContentTab(entry, workAreaFor()); return tab.fileView.kind === 'image' && tab.host.dataset.kind; })()`), 'image');
   await shot('fa-image-routed');
   await evaluate(`closeWorkAreaItems(orderedAreaTabs(workAreaFor()).filter(tab => (tab.fileView?.path ?? tab.sourceFile?.path ?? '').startsWith('files-f1/'))).then(() => 0)`);

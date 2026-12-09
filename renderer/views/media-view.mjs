@@ -130,7 +130,8 @@ async function loadFileView(tab) {
   const render = renderers.get(file.kind);
   if (!render) { body.replaceChildren(metaCard(tab, file)); return; }
   try {
-    await render({ tab, body, file, url: () => blobUrl(tab, file.bytes, file.mime), metaCard: note => metaCard(tab, file, note), element, iconButton, readFile: options => readFile(tab, options) });
+    let cachedUrl = null;
+    await render({ tab, body, file, url: () => (cachedUrl ??= blobUrl(tab, file.bytes, file.mime)), metaCard: note => metaCard(tab, file, note), element, iconButton, readFile: options => readFile(tab, options) });
   } catch (error) {
     if (serial !== tab.loadSerial) return;
     body.replaceChildren(metaCard(tab, file, '미리보기를 만들지 못했습니다 · ' + ipcMessage(error)));
@@ -154,6 +155,8 @@ async function openMediaTab({ root, path, kind, ref, area = workAreaFor(), saved
   title.title = absolutePath(root, path) + (ref ? ' @ ' + ref : '');
   const info = element('small', 'file-view-info', fk.KIND_LABELS[kind] ?? '');
   const tools = element('div', 'file-view-tools');
+  tools.setAttribute('role', 'toolbar');
+  tools.setAttribute('aria-label', '보기 도구');
   const copyPath = iconButton('copy', '경로 복사', async () => {
     await api.copy(path);
     toast('경로를 복사했습니다 · ' + path, { kind: 'info', timeout: 1800 });
@@ -161,7 +164,7 @@ async function openMediaTab({ root, path, kind, ref, area = workAreaFor(), saved
   const reload = iconButton('refresh', '다시 읽기', () => loadFileView(tab));
   header.append(title);
   if (ref) header.append(element('small', 'file-view-ref', ref.length === 40 ? ref.slice(0, 8) : ref));
-  header.append(info, tools, copyPath);
+  header.append(info, copyPath);
   if (!ref) {
     header.append(iconButton('folder-open', '탐색기에서 보기', () => api.filesReveal(root, path).catch(report)));
     header.append(iconButton('external', '외부 앱으로 열기', () => api.filesOpenDefault(root, path).catch(report)));
@@ -169,7 +172,7 @@ async function openMediaTab({ root, path, kind, ref, area = workAreaFor(), saved
   header.append(reload);
   const body = element('div', 'file-view-body');
   body.tabIndex = 0;
-  host.append(header, body);
+  host.append(header, tools, body);
   const tab = {
     name: name + (ref ? ' @ ' + (ref.length === 40 ? ref.slice(0, 7) : ref) : ''),
     icon: fk.KIND_ICONS[kind] ?? 'file', host, cwd: root, info, tools,
@@ -194,4 +197,216 @@ function describeFileTab(tab) {
   return { type: 'file', root, path, kind, ...(ref ? { ref } : {}), ...(state && Object.keys(state).length ? { view: state } : {}) };
 }
 
-window.hermitMediaView = { open: openMediaTab, register: registerFileRenderer, describe: describeFileTab, reload: loadFileView, metaCard, blobUrl, releaseView, fileTabs };
+// ── F3 이미지 보기·F4 SVG 미리보기 ─────────────────────────────────────────────
+// 맞춤(기본)·100%·확대·축소(Ctrl+휠, Ctrl+=/−, Ctrl+0은 100%), 끌어서 이동, 더블클릭으로 맞춤↔100%.
+// 투명 배경은 체크 무늬·어두움·밝음. 움직이는 GIF·WebP는 <img>가 그대로 재생한다. SVG도 <img src=blob:>로만 그린다(스크립트·외부 참조 실행 안 함).
+const backgrounds = [['checker', '체크'], ['dark', '어둡게'], ['light', '밝게']];
+const minScale = 0.05;
+const maxScale = 32;
+
+function segmented(label, items, current, onPick) {
+  const group = element('div', 'segmented');
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', label);
+  const buttons = items.map(([value, text]) => {
+    const node = button(text, () => onPick(value));
+    node.dataset.value = value;
+    return node;
+  });
+  group.append(...buttons);
+  group.select = value => { for (const node of buttons) node.setAttribute('aria-pressed', String(node.dataset.value === value)); };
+  group.select(current);
+  return group;
+}
+
+// 첨부: 작업 트리 파일은 그 경로를, ref의 blob은 첨부 폴더에 저장한 사본을 컴포저나 열린 채팅의 첨부로 넣는다.
+async function attachTargets(tab, file, anchor) {
+  const { root, path, ref } = tab.fileView;
+  const name = path.split('/').at(-1);
+  const resolvePath = async () => {
+    if (!ref) return absolutePath(root, path);
+    const saved = await api.saveAttachment(file.bytes, file.mime);
+    return typeof saved === 'string' ? saved : saved?.path;
+  };
+  const attach = async addTo => {
+    const target = await resolvePath();
+    if (!target) return;
+    addTo({ name, path: target, kind: 'image' });
+    toast('첨부했습니다 · ' + name, { kind: 'info', timeout: 2000 });
+  };
+  const items = [['컴포저에 첨부', () => attach(att => { window.hermitComposerDock?.setOpen?.(true); window.hermitComposerDock?.bar?.addAttachment(att); }).catch(report)]];
+  for (const chat of window.hermitAgentChat?.activeChats?.values?.() ?? []) {
+    if (!chat?.composerBar || !chat.tab?.workArea) continue;
+    items.push(['채팅에 첨부 · ' + chat.tab.name, () => attach(att => { chat.composerBar.addAttachment(att); activateWorkAreaTab(chat.tab); }).catch(report)]);
+  }
+  const rect = anchor.getBoundingClientRect();
+  showContextMenu(items, rect.left, rect.bottom + 4, '첨부');
+}
+
+function imageView({ tab, body, file, url }) {
+  const state = tab.fileView.state;
+  const stage = element('div', 'image-stage');
+  stage.dataset.background = backgrounds.some(([value]) => value === state.background) ? state.background : 'checker';
+  const canvas = element('div', 'image-canvas');
+  const image = element('img', 'image-view-img');
+  image.alt = tab.fileView.path.split('/').at(-1);
+  image.draggable = false;
+  canvas.append(image);
+  stage.append(canvas);
+  const status = element('div', 'file-view-statusbar');
+  const dims = element('span', 'image-dims');
+  const zoomLabel = element('span', 'image-zoom');
+  zoomLabel.setAttribute('aria-live', 'polite');
+  const fk = kinds();
+  const facts = [fk.formatBytes(file.size), file.label ?? (file.mime ?? '').replace(/^image\//, '').toUpperCase(), tab.gitState].filter(Boolean);
+  status.append(dims, ...facts.map(text => element('span', '', text)), zoomLabel);
+  body.replaceChildren(stage, status);
+  body.classList.add('image-body');
+  tab.disposers.push(() => body.classList.remove('image-body'));
+
+  let scale = 1;
+  let fit = state.zoom === undefined || state.zoom === 'fit';
+  const natural = () => [image.naturalWidth || 1, image.naturalHeight || 1];
+  const fitScale = () => {
+    const [width, height] = natural();
+    const room = [Math.max(1, stage.clientWidth - 24), Math.max(1, stage.clientHeight - 24)];
+    return Math.min(1, room[0] / width, room[1] / height);
+  };
+  const apply = (next, anchor) => {
+    const [width, height] = natural();
+    const before = scale;
+    scale = Math.min(maxScale, Math.max(minScale, next));
+    // 기준점(마우스 위치)이 확대 전후 같은 그림 위치에 남게 스크롤을 옮긴다.
+    const point = anchor ?? { x: stage.clientWidth / 2, y: stage.clientHeight / 2 };
+    const contentX = (stage.scrollLeft + point.x - canvas.offsetLeft) / before;
+    const contentY = (stage.scrollTop + point.y - canvas.offsetTop) / before;
+    image.style.width = Math.round(width * scale) + 'px';
+    image.style.height = Math.round(height * scale) + 'px';
+    if (!fit) {
+      stage.scrollLeft = contentX * scale + canvas.offsetLeft - point.x;
+      stage.scrollTop = contentY * scale + canvas.offsetTop - point.y;
+    }
+    zoomLabel.textContent = (fit ? '맞춤 · ' : '') + Math.round(scale * 100) + '%';
+    stage.dataset.pannable = String(stage.scrollWidth > stage.clientWidth + 1 || stage.scrollHeight > stage.clientHeight + 1);
+    modes.select(fit ? 'fit' : Math.abs(scale - 1) < 0.001 ? '100' : '');
+    state.zoom = fit ? 'fit' : Math.round(scale * 1000) / 1000;
+    tab.imageScale = scale;
+  };
+  const setFit = () => { fit = true; apply(fitScale()); };
+  const setScale = (next, anchor) => { fit = false; apply(next, anchor); };
+  const step = (direction, anchor) => setScale(scale * (direction > 0 ? 1.25 : 0.8), anchor);
+  const modes = segmented('보기 배율', [['fit', '맞춤'], ['100', '100%']], fit ? 'fit' : '', value => value === 'fit' ? setFit() : setScale(1));
+  const zoomOut = iconButton('minus', '축소 (Ctrl+−)', () => step(-1));
+  const zoomIn = iconButton('plus', '확대 (Ctrl+=)', () => step(1));
+  const background = segmented('투명 배경', backgrounds, stage.dataset.background, value => {
+    stage.dataset.background = value;
+    state.background = value;
+    background.select(value);
+    window.saveWorkbenchLayout?.();
+  });
+  const attach = button('첨부', () => attachTargets(tab, file, attach));
+  attach.className = 'ghost';
+  attach.title = '이 이미지를 컴포저나 열린 채팅에 첨부합니다';
+  tab.tools.replaceChildren(modes, zoomOut, zoomIn, background, attach);
+  tab.disposers.push(() => tab.tools.replaceChildren());
+
+  image.addEventListener('load', () => {
+    const [width, height] = natural();
+    dims.textContent = width + '×' + height;
+    tab.imageSize = [width, height];
+    if (fit) setFit(); else apply(typeof state.zoom === 'number' ? state.zoom : 1);
+    tab.host.dataset.loaded = 'true';
+  }, { once: true });
+  image.addEventListener('error', () => {
+    body.replaceChildren(metaCard(tab, file, '이 이미지를 그리지 못했습니다(손상되었거나 Chromium이 모르는 형식).'));
+  }, { once: true });
+  image.src = url();
+
+  const resize = new ResizeObserver(() => { if (fit && image.naturalWidth) apply(fitScale()); });
+  resize.observe(stage);
+  tab.disposers.push(() => resize.disconnect());
+  stage.addEventListener('wheel', event => {
+    if (!event.ctrlKey) return;
+    event.preventDefault();
+    const rect = stage.getBoundingClientRect();
+    step(event.deltaY < 0 ? 1 : -1, { x: event.clientX - rect.left, y: event.clientY - rect.top });
+  }, { passive: false });
+  stage.addEventListener('dblclick', event => {
+    const rect = stage.getBoundingClientRect();
+    if (fit) setScale(1, { x: event.clientX - rect.left, y: event.clientY - rect.top }); else setFit();
+  });
+  // 끌어서 이동: 넘칠 때만.
+  stage.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || stage.dataset.pannable !== 'true') return;
+    const start = { x: event.clientX, y: event.clientY, left: stage.scrollLeft, top: stage.scrollTop };
+    stage.setPointerCapture(event.pointerId);
+    stage.dataset.dragging = 'true';
+    const move = moveEvent => {
+      stage.scrollLeft = start.left - (moveEvent.clientX - start.x);
+      stage.scrollTop = start.top - (moveEvent.clientY - start.y);
+    };
+    const end = () => {
+      delete stage.dataset.dragging;
+      stage.removeEventListener('pointermove', move);
+      stage.removeEventListener('pointerup', end);
+      stage.removeEventListener('pointercancel', end);
+    };
+    stage.addEventListener('pointermove', move);
+    stage.addEventListener('pointerup', end);
+    stage.addEventListener('pointercancel', end);
+  });
+  const keys = event => {
+    if (!event.ctrlKey || event.altKey || event.metaKey) return;
+    if (event.key === '=' || event.key === '+') step(1);
+    else if (event.key === '-' || event.key === '_') step(-1);
+    else if (event.key === '0') setScale(1);
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  tab.host.addEventListener('keydown', keys);
+  tab.disposers.push(() => tab.host.removeEventListener('keydown', keys));
+  tab.imageControls = { setFit, setScale, step, stage, image };
+}
+
+registerFileRenderer('image', context => imageView(context));
+
+// F4 SVG: [미리보기 | 원본]. 미리보기는 이미지 보기와 같고, 원본은 소스 보기처럼 줄 번호와 구문 강조.
+registerFileRenderer('svg', context => {
+  const { tab, body, file } = context;
+  const state = tab.fileView.state;
+  const text = new TextDecoder().decode(file.bytes);
+  const show = mode => {
+    for (const dispose of tab.disposers.splice(0)) { try { dispose(); } catch {} }
+    state.svgMode = mode === 'raw' ? 'raw' : 'preview';
+    tab.host.dataset.svgMode = state.svgMode;
+    if (state.svgMode === 'preview') imageView(context);
+    else {
+      const scroll = element('div', 'source-scroll svg-source');
+      const lines = text.split('\n');
+      const gutter = element('pre', 'source-gutter', lines.map((_, index) => index + 1).join('\n'));
+      gutter.setAttribute('aria-hidden', 'true');
+      const pre = element('pre');
+      const code = element('code', 'source-code');
+      const tokens = text.length <= 300000 ? markdown.highlightTokens(text, 'html') : [{ type: 'plain', text }];
+      for (const token of tokens) {
+        if (token.type === 'plain') code.append(token.text);
+        else code.append(element('span', 'tok-' + token.type, token.text));
+      }
+      const sourceBody = element('div', 'source-body');
+      pre.append(code);
+      sourceBody.append(pre);
+      scroll.append(gutter, sourceBody);
+      body.replaceChildren(scroll);
+      tab.tools.replaceChildren();
+    }
+    tab.tools.prepend(toggle);
+    toggle.select(state.svgMode);
+    window.saveWorkbenchLayout?.();
+  };
+  const toggle = segmented('SVG 보기', [['preview', '미리보기'], ['raw', '원본']], state.svgMode === 'raw' ? 'raw' : 'preview', show);
+  toggle.classList.add('svg-mode');
+  show(state.svgMode);
+});
+
+window.hermitMediaView = { open: openMediaTab, register: registerFileRenderer, describe: describeFileTab, reload: loadFileView, metaCard, blobUrl, releaseView, fileTabs, segmented, element, iconButton, attachTargets };
