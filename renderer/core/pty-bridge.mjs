@@ -2,7 +2,7 @@
 // xterm의 paste()를 써서 터미널 앱이 bracketed paste를 켰으면 \x1b[200~…\x1b[201~로 감싸 보낸다.
 // 그래서 에이전트 TUI(Claude Code·Codex·agy)는 여러 줄을 한 번에 입력창으로 받고, Enter는 보내지 않는다.
 // 붙여 넣을 터미널이 없으면 클립보드에 복사하고 알린다.
-import { quotePath } from './text-utils.mjs';
+import { quotePath, dropPath } from './text-utils.mjs';
 
 
 // 붙여 넣을 대상: 포커스된 패널의 터미널 탭 > 마지막으로 쓴 터미널 > 열린 터미널 중 하나. 끝난 터미널은 건너뛴다.
@@ -259,7 +259,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       event.preventDefault();
       event.stopPropagation();
       const paths = files.map(file => api.pathForFile(file)).filter(Boolean);
-      if (paths.length) pasteToActiveTerminal(paths.map(quotePath).join(' ') + ' ', { pane, label: '경로 ' + paths.length + '개' }).catch(report);
+      // C8: 셸 문법에 맞게 따옴표를 친 경로를 입력만 한다. 셸에서 에이전트 CLI가 돌고 있으면 에이전트 규칙을 따른다.
+      const running = globalThis.hermitTerminalConfig?.runningAgent?.(pane);
+      const syntax = globalThis.hermitAgents?.isAgent?.(running) ? running : pane.launcher;
+      if (paths.length) pasteToActiveTerminal(paths.map(item => dropPath(item, syntax)).join(' ') + ' ', { pane, label: '경로 ' + paths.length + '개' }).catch(report);
       else pasteImages(pane, files.filter(file => imageTypes.test(file.type))).catch(report);
     });
     // xterm의 textarea에서 paste가 일어나기 전에(capture) 이미지만 가로챈다.

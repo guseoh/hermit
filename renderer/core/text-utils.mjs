@@ -53,6 +53,31 @@ export function quotePath(path) {
   return /[\s'"&()[\]{};,`$]/.test(value) ? '"' + value.replace(/"/g, '""') + '"' : value;
 }
 
+// C8: 터미널에 끌어다 놓은 파일 경로를 셸 문법에 맞게 쓴다(입력만 하고 보내지 않는다).
+// PowerShell은 작은따옴표('' 이스케이프), Git Bash는 '/c/…', WSL은 /mnt/c/…(필요할 때만 작은따옴표).
+// 에이전트 CLI·cmd·사용자 정의 프로필은 예전처럼 필요할 때 큰따옴표(quotePath).
+const bashQuote = value => "'" + value.replace(/'/g, "'\\''") + "'";
+const drivePath = value => /^([A-Za-z]):[\\/]?(.*)$/.exec(value);
+const slashes = value => value.replace(/\\/g, '/');
+export function dropPath(path, launcher) {
+  const value = String(path ?? '');
+  if (launcher === 'shell' || launcher === 'pwsh') return "'" + value.replace(/'/g, "''") + "'";
+  if (launcher === 'gitbash') {
+    const drive = drivePath(value);
+    return bashQuote(drive ? '/' + drive[1].toLowerCase() + (drive[2] ? '/' + slashes(drive[2]) : '') : slashes(value));
+  }
+  if (launcher === 'wsl') {
+    const drive = drivePath(value);
+    // \\wsl$\<배포판>\… · \\wsl.localhost\<배포판>\…은 리눅스 안의 경로다.
+    const inside = /^\\\\wsl(?:\$|\.localhost)\\[^\\]+(\\.*)?$/i.exec(value);
+    const linux = drive ? '/mnt/' + drive[1].toLowerCase() + (drive[2] ? '/' + slashes(drive[2]) : '')
+      : inside ? slashes(inside[1] ?? '/') : null;
+    if (linux === null) return bashQuote(value);
+    return /[^\w@%+=:,./-]/.test(linux) ? bashQuote(linux) : linux;
+  }
+  return quotePath(value);
+}
+
 // Markdown 노트 첫 비어 있지 않은 줄에서 서식 기호를 걷어 내 제목을 만든다.
 export function extractNoteTitle(text, maxLength = 50) {
   const first = String(text ?? '').split(/\r?\n/).find(line => line.trim());
