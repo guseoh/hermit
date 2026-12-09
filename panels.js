@@ -683,7 +683,8 @@ function showContextMenu(entries, x, y, label = '메뉴') {
     const [text, action, disabled] = entry;
     const item = button(text, () => { contextMenu.hidePopover(); return action(); });
     item.setAttribute('role', 'menuitem');
-    item.disabled = !!disabled;
+    // 세 번째 칸은 참/거짓 또는 { disabled }(에이전트 동작 표 메뉴). 객체를 그대로 참으로 읽으면 모든 항목이 꺼진다.
+    item.disabled = disabled && typeof disabled === 'object' ? !!disabled.disabled : !!disabled;
     nodes.push(item);
   }
   while (nodes.at(-1)?.tagName === 'HR') nodes.pop();
