@@ -135,14 +135,31 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
     // 화면 판정기(B9)가 위 승인 화면을 실제로 읽어 '승인 대기'로 확정하는지 먼저 본다(최대 5초).
     // 판정기는 350ms마다 다시 읽으며 대기 시작을 '처음 본 때'로 덮어쓰므로, 확정된 뒤 이 패인의 판정을 멈추고(clear)
     // 같은 결과를 4분 전 시각으로 심는다. 유휴 프롬프트는 출력이 없어 판정이 다시 돌지 않는다.
+    // 느린 실행(CI)에서는 크기 변경에 따른 ConPTY의 다시 그리기가 늦게 와 직접 쓴 승인 화면을 지울 수 있다.
+    // 판정 직전에 화면에 승인 화면이 있는지 보고, 지워졌으면 다시 쓴 뒤 판정한다(최대 15초).
+    const claudeRef = `panes.get(${JSON.stringify(setupInfo.claudeId)})`;
+    const approvalOnScreen = `(() => { const t = ${claudeRef}.terminal; const b = t.buffer.active;
+      for (let i = 0; i < t.rows; i++) if (b.getLine(b.viewportY + i)?.translateToString(true).includes('Do you want to proceed')) return true; return false; })()`;
+    let detectedKind = null;
+    try {
+      await waitFor(async () => {
+        if (!await evaluate(approvalOnScreen)) {
+          await evaluate(`new Promise(resolve => ${claudeRef}.terminal.write('\\r\\nDo you want to proceed with deleting temp files?\\r\\n1. Yes\\r\\n2. No\\r\\n', resolve)).then(() => 0)`);
+          await sleep(400);
+          if (!await evaluate(approvalOnScreen)) return false;
+        }
+        // 판정은 pty 출력이 올 때 돈다. 승인 화면은 xterm에 직접 썼으므로(유휴 프롬프트라 출력 없음) 직접 돌린다.
+        detectedKind = await evaluate(`(async () => { const pane = ${claudeRef}; window.hermitAgentDetector.scanPane(pane);
+          for (let i = 0; i < 20 && pane.detectedWaitKind !== 'approval'; i++) await new Promise(resolve => setTimeout(resolve, 100));
+          return pane.detectedWaitKind ?? null; })()`);
+        return detectedKind === 'approval';
+      }, 'B9 approval detected', 15000);
+    } catch {
+      console.log('note: B9 판정 실패 때 화면 ' + JSON.stringify(await evaluate(`(() => { const t = ${claudeRef}.terminal; const b = t.buffer.active; return [...Array(t.rows).keys()].map(i => b.getLine(b.viewportY + i)?.translateToString(true)); })()`)));
+    }
     const detectedApproval = await evaluate(`(async () => {
-      const pane = panes.get(${JSON.stringify(setupInfo.claudeId)});
+      const pane = ${claudeRef};
       if (!pane) return null;
-      // 판정은 pty 출력이 올 때 돈다. 승인 화면은 xterm에 직접 썼으므로(유휴 프롬프트라 출력 없음) 한 번 직접 돌린다.
-      window.hermitAgentDetector.scanPane(pane);
-      for (let i = 0; i < 50 && !(pane.detectedWaitKind === 'approval' && pane.detectedWaitingSince > Date.now() - 60000); i++) {
-        await new Promise(resolve => setTimeout(resolve, 100));
-      }
       const kind = pane.detectedWaitKind;
       window.hermitAgentDetector.clear(pane);
       pane.detectedState = 'waiting';
