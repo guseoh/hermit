@@ -1,0 +1,14 @@
+/* 고도화 레인 B: Git 개요 탭(G1·G2·G3·G5)과 커밋 상자 검사 줄(G3·G6). 색은 상태에만 쓴다(원칙 2). */
+
+/* G3: 상태바 Git 메뉴 맨 위 계정 줄 */
+.git-pop-account { border-bottom: 1px solid var(--border); border-radius: var(--radius-sm) var(--radius-sm) 0 0; padding-bottom: 2px; }
+.git-pop-account .git-pop-name { font-family: inherit; color: var(--muted-foreground); }
+.git-pop-account[data-severity="warn"] .git-pop-meta { color: var(--warning-foreground); }
+.git-pop-account:disabled { opacity: 1; cursor: default; }
+
+/* G3·G6: 커밋 상자 검사 줄(경고만, 막지 않음) */
+.commit-checks { display: flex; flex-wrap: wrap; gap: 4px 10px; min-width: 0; color: var(--muted-foreground); font-size: var(--text-2xs); }
+.commit-checks[hidden] { display: none; }
+.commit-check { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.commit-check .workbench-icon { width: 12px; height: 12px; flex: 0 0 12px; }
+.commit-check-warn { color: var(--warning-foreground); }

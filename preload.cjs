@@ -190,6 +190,9 @@ contextBridge.exposeInMainWorld('workbench', {
   worktreeSetupApply: (cwd, directory, options) => ipcRenderer.invoke('worktree-setup-apply', cwd, directory, options),
   worktreeHooksRead: cwd => ipcRenderer.invoke('worktree-hooks-read', cwd),
   worktreeHooksPreRemove: (cwd, directory) => ipcRenderer.invoke('worktree-hooks-preremove', cwd, directory),
+  // ── 고도화 레인 B: Git 개요(main/ipc/git-overview.cjs) ──
+  gitIdentity: (cwd, options) => ipcRenderer.invoke('git-identity', cwd, options),
+  gitSshCheck: (cwd, host) => ipcRenderer.invoke('git-ssh-check', cwd, host),
   // ── Stage C 트랙 2 끝 ──
   compareMergeFiles: (targetCwd, selections) => ipcRenderer.invoke('compare-merge-files', targetCwd, selections),
   folderKey: folder => ipcRenderer.invoke('folder-key', folder),

@@ -152,6 +152,8 @@ function renderCommitBox(cwd, snapshot) {
   byId('commit-sync').replaceChildren(remote, piece('check', '스테이지 ' + staged));
   byId('commit-sync').title = (snapshot.upstream ? snapshot.branch + ' → ' + snapshot.upstream : snapshot.branch) + ' · ' + sync;
   updateCommitButtons();
+  renderCommitChecks();
+  refreshCommitIdentity();
 }
 
 async function runGitAction(cwd, action, done, step) {
@@ -323,7 +325,46 @@ function openPullRequestDialog(cwd, draft) {
 }
 
 
+// G3: 커밋 전 신원 확인. 저장소별 기대 이메일(설정, 기본 비어 있음)과 실제 user.email이 다르면 커밋 버튼 옆에 경고만 보인다(막지 않는다).
+const commitChecks = document.createElement('div');
+commitChecks.id = 'commit-checks';
+commitChecks.className = 'commit-checks';
+commitChecks.hidden = true;
+document.querySelector('#commit-box .commit-split')?.after(commitChecks);
+let identityCheck = { root: null, at: 0, value: null, pending: null };
+async function refreshCommitIdentity(force = false) {
+  const root = commitState?.snapshot?.root;
+  if (!root || !api.gitIdentity) { identityCheck = { root: null, at: 0, value: null, pending: null }; renderCommitChecks(); return; }
+  if (!force && identityCheck.root === root && (identityCheck.pending || Date.now() - identityCheck.at < 60000)) return;
+  const expected = window.hermitGitIdentityPrefs?.expectedFor(root) ?? '';
+  const pending = api.gitIdentity(root, { expected }).catch(() => null);
+  identityCheck = { root, at: Date.now(), value: identityCheck.root === root ? identityCheck.value : null, pending };
+  const value = await pending;
+  if (identityCheck.pending !== pending) return;
+  identityCheck = { root, at: Date.now(), value, pending: null };
+  renderCommitChecks();
+}
+function renderCommitChecks() {
+  const value = identityCheck.root === commitState?.snapshot?.root ? identityCheck.value : null;
+  const items = [];
+  const rule = value?.warnings?.find(item => item.id === 'email-rule');
+  if (rule) {
+    const span = document.createElement('span');
+    span.className = 'commit-check commit-check-warn';
+    span.dataset.check = 'identity';
+    const mark = document.createElement('span');
+    setPanelIcon(mark, 'alert');
+    span.append(mark, document.createTextNode('신원: ' + (value.commit?.email ?? '') + ' ≠ 기대 ' + value.expected));
+    span.title = '이 저장소의 기대 이메일(설정 > 작업공간 > Git 계정과 신원)과 user.email(' + (value.commit?.emailScope ?? '?') + ')이 다릅니다. 커밋은 막지 않습니다.';
+    items.push(span);
+  }
+  commitChecks.replaceChildren(...items);
+  commitChecks.hidden = !items.length;
+}
+document.addEventListener('hermit-git-identity-prefs', () => refreshCommitIdentity(true));
+
 // workspace.js의 refreshGit·변경 목록 스테이지 버튼·리뷰 노트가 쓴다.
 window.renderCommitBox = renderCommitBox;
 window.runGitAction = runGitAction;
 window.currentCommitState = () => commitState;
+window.refreshCommitIdentity = refreshCommitIdentity;
