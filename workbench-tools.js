@@ -188,12 +188,23 @@ async function restoreContentTab(entry, area) {
     tab = await openDiffTab(entry.cwd, { name: entry.name, kind: entry.kind, base: entry.base }, area, entry);
   } else if (entry.type === 'shell' && typeof entry.cwd === 'string') {
     // 셸 프로필은 그 프로필로 다시 띄우고, 에이전트 CLI 탭은 같은 폴더의 기본 셸로 되살린다(대화는 작업 세션으로 이어 간다).
-    const profile = entry.profileId && window.hermitProfiles?.list().find(item => item.id === entry.profileId);
-    const pane = profile && !profile.agent
-      ? await openProfileTerminal(entry.cwd, profile.id, area, false)
-      : await openWorkspace(entry.cwd, ['shell', 'pwsh'].includes(entry.launcher) ? entry.launcher : 'shell', undefined, undefined, area, false);
-    if (pane?.tab && entry.customName) renameTab(pane.tab, entry.customName);
-    tab = pane?.tab;
+    // C1: 저장해 둔 기록이 있으면 셸은 그 기록 아래에 새로 열고, 에이전트였던 탭은 자리 표시로 둔다.
+    const history = window.hermitHistory;
+    const saved = history?.validId(entry.historyId) ? await api.scrollbackLoad(entry.historyId).catch(() => null) : null;
+    if (saved?.provider) tab = history.placeholder(entry, saved, area);
+    else {
+      const setup = next => {
+        if (!history?.validId(entry.historyId)) return;
+        next.historyId = entry.historyId;
+        if (saved) next.pendingHistory = saved;
+      };
+      const profile = entry.profileId && window.hermitProfiles?.list().find(item => item.id === entry.profileId);
+      const pane = profile && !profile.agent
+        ? await openProfileTerminal(entry.cwd, profile.id, area, false, setup)
+        : await openWorkspace(entry.cwd, ['shell', 'pwsh'].includes(entry.launcher) ? entry.launcher : 'shell', undefined, undefined, area, false, setup);
+      if (pane?.tab && entry.customName) renameTab(pane.tab, entry.customName);
+      tab = pane?.tab;
+    }
   }
   if (tab && !tab.workArea) attachWorkAreaTab(tab, area, false);
   return tab;

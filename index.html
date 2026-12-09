@@ -49,6 +49,8 @@
 <script type="module" src="renderer/core/output-watcher.mjs"></script>
 <script type="module" src="renderer/core/pty-bridge.mjs"></script>
 <script type="module" src="renderer/core/chat-bridge.mjs"></script>
+<script type="module" src="renderer/core/command-blocks.mjs"></script>
+<script type="module" src="renderer/core/restore-history.mjs"></script>
 <script type="module" src="renderer/core/terminal-config.mjs"></script>
 <script type="module" src="renderer/core/profiles.mjs"></script>
 <script defer src="renderer.js"></script>
@@ -82,6 +84,7 @@
 <script type="module" src="renderer/views/files.mjs"></script>
 <script type="module" src="renderer/git/diff.mjs"></script>
 <script type="module" src="renderer/views/diff-tabs.mjs"></script>
+<script type="module" src="renderer/views/text-viewer.mjs"></script>
 <script type="module" src="renderer/views/review-scope.mjs"></script>
 <script type="module" src="renderer/views/compare.mjs"></script>
 <script type="module" src="renderer/views/artifacts.mjs"></script>
@@ -109,6 +112,7 @@
 <script type="module" src="renderer/views/zoom-control.mjs"></script>
 <script type="module" src="renderer/core/agent-detector.mjs"></script>
 <script type="module" src="renderer/views/approval-dock.mjs"></script>
+<script type="module" src="renderer/views/peek-card.mjs"></script>
 <script type="module" src="renderer/views/composer-dock.mjs"></script>
 <script type="module" src="renderer/views/agent-strip.mjs"></script>
 <script type="module" src="renderer/views/chat-tab.mjs"></script>
@@ -134,6 +138,7 @@
   </div>
 </header>
 <div id="new-tab-menu" popover="auto" role="dialog" aria-label="새 탭">
+  <p id="new-tab-target" class="tab-menu-target"></p>
   <input id="new-tab-search" type="search" aria-label="새 탭 동작 검색" placeholder="셸, 에이전트, Markdown 검색…">
   <div class="tab-menu-group" id="agent-launch-menu" aria-label="에이전트">
     <button type="button" id="menu-codex"><span class="agent-mark" data-provider="codex" data-icon="openai-logo" aria-hidden="true"></span><span>Codex (터미널)</span></button>

@@ -819,6 +819,7 @@
   background: color-mix(in srgb, var(--unread) 26%, transparent);
   color: var(--foreground);
 }
+.terminal-row-peek,
 .terminal-row-close,
 .terminal-row-more {
   position: absolute;
@@ -831,16 +832,33 @@
   opacity: 0;
   background: var(--sidebar);
 }
+.terminal-row-peek { right: 48px; }
 .terminal-row-close { right: 26px; }
 .terminal-row-more { right: 4px; }
+.terminal-row:hover .terminal-row-peek,
 .terminal-row:hover .terminal-row-close,
 .terminal-row:hover .terminal-row-more,
+.terminal-row-peek:focus-visible,
 .terminal-row-close:focus-visible,
 .terminal-row-more:focus-visible { opacity: 1; }
 .terminal-row:hover .terminal-age,
 .terminal-row:hover .terminal-loc-glyph { visibility: hidden; }
+.terminal-row-peek .workbench-icon,
 .terminal-row-close .workbench-icon,
 .terminal-row-more .workbench-icon { width: 13px; height: 13px; }
+
+/* C2 Peek 카드: 왼쪽 패널 오른쪽에 뜨는 읽기 전용 화면. */
+.peek-card { position: fixed; z-index: 60; display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--popover, var(--card)); color: var(--foreground); box-shadow: 0 12px 32px rgb(0 0 0 / 0.45); overflow: hidden; }
+.peek-head { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.peek-state { display: inline-flex; width: 14px; height: 14px; flex: none; }
+.peek-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm, 13px); }
+.peek-meta { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-size: var(--text-xs, 12px); }
+.peek-screen { flex: 1; min-height: 0; margin: 0; padding: 10px 12px; overflow: auto; white-space: pre; background: var(--terminal);
+  color: var(--foreground); font: 11.5px/1.45 var(--terminal-font); }
+.peek-screen:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.peek-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--border); }
+.peek-actions .peek-go.primary { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
 .history-row .terminal-row-line .agent-mark { opacity: .6; }
 .history-row .terminal-row-line .agent-mark .workbench-icon { width: 13px; height: 13px; }
 .history-row .terminal-agent { flex: 1; max-width: none; }

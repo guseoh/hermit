@@ -236,6 +236,7 @@ export function formatHandoffV2({
   notes = [],
   queuedPrompts = [],
   recentTerminal = '',
+  terminalTitle = '',
   chatExcerpt = '',
   cautions = '',
   includeContractRequest = (reason === 'dag' || reason === 'pipeline'),
@@ -330,7 +331,7 @@ export function formatHandoffV2({
   const cleanTerminal = stripAdminScreens(String(recentTerminal ?? '')).trim();
   if (cleanTerminal) {
     const tailText = cleanTerminal.length > 2200 ? '…\n' + cleanTerminal.slice(-2200).trimStart() : cleanTerminal;
-    refParts.push({ id: 'terminal', title: '터미널 원문', body: tailText });
+    refParts.push({ id: 'terminal', title: terminalTitle || '터미널 원문', body: tailText });
   }
 
   const closingLine = "먼저 '남은 일'의 첫 항목부터 진행하세요. '검증'에 통과로 적힌 단계는 다시 하지 않아도 됩니다.";

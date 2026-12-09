@@ -362,7 +362,8 @@ async function run() {
   for (const name of (fs.existsSync(scenarios) ? fs.readdirSync(scenarios) : []).filter(file => file.endsWith('.cjs'))
     // HERMIT_SMOKE_ONLY=9d,9a: 이름이 그 접두어로 시작하는 시나리오만(본 흐름은 늘 돈다).
     .filter(file => !process.env.HERMIT_SMOKE_ONLY || process.env.HERMIT_SMOKE_ONLY.split(',').some(prefix => file.startsWith(prefix.trim()))).sort()) {
-    await require(path.join(scenarios, name))({ evaluate, command, waitFor, sleep, shot, assert, fs, path, fixtures, profile, errors });
+    // restart: 앱을 끄고 같은 프로필로 다시 띄운다(다시 열기 계약을 보는 시나리오용).
+    await require(path.join(scenarios, name))({ evaluate, command, waitFor, sleep, shot, assert, fs, path, fixtures, profile, errors, restart: async () => { await stop(); await launch(); } });
   }
   assert.deepEqual(errors, [], JSON.stringify(errors, null, 1));
   console.log('Hermit Electron smoke passed');

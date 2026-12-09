@@ -176,6 +176,27 @@ async function readText(root, relative) {
   return { path: rel.split(path.sep).join('/'), text: bytes.toString('utf8') };
 }
 
+// 바이트로 읽기(files-read-bytes). 지금은 이미지만(C9 Markdown 미리보기). 종류별 상한을 두고, 경로 검사는 readText와 같다.
+// 다른 종류(PDF·미디어 등)는 파일 보기(F2)에서 이 표에 더한다.
+const byteKinds = {
+  image: { max: 20 * 1024 * 1024, types: { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', ico: 'image/x-icon', avif: 'image/avif', svg: 'image/svg+xml' } }
+};
+async function readBytes(root, relative, kind) {
+  const rule = Object.hasOwn(byteKinds, kind) ? byteKinds[kind] : null;
+  if (!rule) throw new Error('알 수 없는 파일 종류입니다.');
+  const base = await resolveRoot(root);
+  const { target, rel } = inside(base, relative);
+  const real = await fs.realpath(target);
+  inside(base, path.relative(base, real));
+  const ext = path.extname(real).slice(1).toLowerCase();
+  const mime = Object.hasOwn(rule.types, ext) ? rule.types[ext] : null;
+  if (!mime) throw new Error('이 종류로 열 수 없는 파일입니다.');
+  const stat = await fs.stat(real);
+  if (!stat.isFile()) throw new Error('파일을 찾을 수 없습니다.');
+  if (stat.size > rule.max) throw new Error(`${Math.round(rule.max / 1024 / 1024)}MB보다 큰 파일은 열 수 없습니다.`);
+  return { path: rel.split(path.sep).join('/'), mime, size: stat.size, bytes: await fs.readFile(real) };
+}
+
 // 외부 편집기로 열 파일의 절대 경로(작업 폴더 안만).
 async function resolveFile(root, relative) {
   const base = await resolveRoot(root);
@@ -186,4 +207,4 @@ async function resolveFile(root, relative) {
   return real;
 }
 
-module.exports = { listDirectory, searchText, readText, resolveFile, findRipgrep, maxMatches };
+module.exports = { listDirectory, searchText, readText, readBytes, byteKinds, resolveFile, findRipgrep, maxMatches };

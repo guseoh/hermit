@@ -116,6 +116,16 @@ ipcMain.on('state-flush', (event, values) => {
   catch { event.returnValue = false; }
 });
 
+// C1 스크롤백 보존: 창을 닫을 때도 끝까지 써야 하므로 저장은 동기 IPC다. 읽기는 비동기.
+const scrollbackStore = require('./main/scrollback-store.cjs');
+const scrollbackDirectory = () => path.join(app.getPath('userData'), 'scrollback');
+ipcMain.on('scrollback-save', (event, entries, keep) => {
+  try { event.returnValue = trusted(event) ? scrollbackStore.save(scrollbackDirectory(), entries, { keep }) : 0; }
+  catch { event.returnValue = 0; }
+});
+handle('scrollback-load', id => scrollbackStore.load(scrollbackDirectory(), id));
+handle('scrollback-list', () => scrollbackStore.list(scrollbackDirectory()));
+
 function close(id) {
   const session = sessions.get(id);
   if (!session) return;
@@ -535,6 +545,7 @@ app.whenReady().then(() => {
   });
   handle('files-search', (root, query, options) => files.searchText(root, query, options));
   handle('files-read', (root, relative) => files.readText(root, relative));
+  handle('files-read-bytes', (root, relative, kind) => files.readBytes(root, relative, kind));
   handle('editors-list', () => editors.findEditors().map(({ id, name }) => ({ id, name })));
   // 파일을 외부 편집기의 그 줄로 연다. gitRoot면 root를 Git 루트로 바꿔 diff 경로(루트 기준)를 해석한다. 편집기가 없으면 기본 앱으로 연다.
   handle('editor-open', async (editorId, root, relative, line, gitRoot) => {

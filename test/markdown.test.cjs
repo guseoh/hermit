@@ -57,3 +57,18 @@ test('구문 강조: 언어별 주석·문자열·키워드, 모르는 언어는
   assert.deepEqual(highlightTokens('아무거나', 'unknownlang'), [{ type: 'plain', text: '아무거나' }]);
   assert.equal(highlightTokens('a "b" c', 'js').map(token => token.text).join(''), 'a "b" c', '토큰을 합치면 원문과 같다');
 });
+
+test('C9 미리보기: 상대 경로 링크·이미지를 읽고, 작업 폴더 밖·주소·.git은 열지 않는다', async () => {
+  const { parseInline, resolveLocalRef } = await import(require('node:url').pathToFileURL(require('node:path').join(__dirname, '..', 'renderer', 'core', 'markdown.mjs')).href);
+  const local = parseInline('[설계](docs/a.md) ![그림](img/a.png) [웹](https://example.com)', { local: true });
+  assert.deepEqual(local.filter(token => token.type !== 'text').map(token => [token.type, token.href ?? token.src, token.local === true]),
+    [['link', 'docs/a.md', true], ['image', 'img/a.png', false], ['link', 'https://example.com', false]]);
+  // 채팅 답변(기본)은 예전처럼 주소 링크만 읽는다.
+  assert.deepEqual(parseInline('[설계](docs/a.md) ![그림](img/a.png)').map(token => token.type), ['text']);
+  assert.deepEqual(resolveLocalRef('docs/design', '../img/a%20b.png#x'), { path: 'docs/img/a b.png', anchor: 'x' });
+  assert.deepEqual(resolveLocalRef('docs', './a.md'), { path: 'docs/a.md', anchor: '' });
+  assert.deepEqual(resolveLocalRef('docs', '#설치'), { path: null, anchor: '설치' });
+  for (const bad of ['../../x.md', '/etc/passwd', 'C:/Windows/x.png', 'file:///c/x', 'https://e.com/a.png', '.git/config', '']) {
+    assert.equal(resolveLocalRef('docs', bad), null, bad);
+  }
+});

@@ -417,6 +417,9 @@ body.dragging-tab, body.dragging-tab * { cursor: grabbing !important; }
 .session-placeholder .agent-mark .workbench-icon { width: 28px; height: 28px; }
 .session-placeholder strong { color: var(--foreground); font-size: var(--text-base); }
 .session-placeholder p { margin: 0 0 6px; font: var(--text-xs) var(--mono); }
+/* C1: 저장해 둔 기록이 있는 에이전트 탭의 자리 표시 */
+.history-placeholder .history-placeholder-divider { opacity: .7; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-placeholder-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 
 /* Shared popover menu (tab, project, task, panel menus) */
 .context-menu { inset: auto; width: max-content; min-width: 200px; max-width: min(320px, calc(100vw - 8px)); }
@@ -840,6 +843,34 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 .pane-pipeline-countdown { color: var(--warning); font-weight: 600; white-space: nowrap; }
 .pane-pipeline-status { color: var(--muted-foreground); font-weight: 500; padding: 0 4px; }
 .pane-screen { flex: 1; min-height: 0; min-width: 0; padding: 8px 6px 4px 10px; overflow: hidden; }
+/* C3 고정 헤더: 위로 올려 읽는 동안 지금 블록의 명령 한 줄. 화면 첫 행 위에 얹는다(스크롤바 자리는 비운다). */
+.pane-screen { position: relative; }
+.command-sticky { position: absolute; top: 4px; left: 6px; right: 18px; z-index: 6; display: flex; align-items: center; gap: 8px; min-width: 0;
+  padding: 3px 10px; border: 1px solid var(--border); border-radius: 6px; background: color-mix(in srgb, var(--terminal) 92%, var(--foreground));
+  color: var(--foreground); font: 12px/1.4 var(--terminal-font); text-align: left; cursor: pointer; box-shadow: 0 2px 8px rgb(0 0 0 / 0.25); }
+.command-sticky[hidden] { display: none; }
+.command-sticky:hover { border-color: var(--muted-foreground); }
+.command-sticky:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.command-sticky-state { flex: none; color: var(--muted-foreground); }
+.command-sticky[data-status="failed"] .command-sticky-state { color: var(--destructive); }
+.command-sticky[data-status="ok"] .command-sticky-state { color: var(--success, var(--muted-foreground)); }
+.command-sticky-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.command-chip.command-chip-flash { outline: 2px solid var(--destructive); outline-offset: 1px; }
+/* C5: TUI 휠 안내(처음 한 번)와 인계 패인의 '이전 터미널 기록 보기'. 패인 오른쪽 위에 얹는다. */
+.terminal-tui-hint { position: absolute; top: 8px; right: 20px; z-index: 7; max-width: calc(100% - 40px); padding: 4px 10px;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--popover); color: var(--foreground); font-size: var(--text-xs, 12px);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 2px 8px rgb(0 0 0 / 0.3); cursor: pointer; }
+.pane-history-link { position: absolute; top: 6px; right: 18px; z-index: 6; display: flex; align-items: center; gap: 2px; padding: 2px 2px 2px 10px;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--popover); box-shadow: 0 2px 8px rgb(0 0 0 / 0.3); }
+.pane-history-open { padding: 2px 4px; border: 0; background: none; color: var(--foreground); font-size: var(--text-xs, 12px); text-decoration: underline; text-underline-offset: 2px; }
+.pane-history-hide { width: 20px; min-width: 20px; height: 20px; min-height: 20px; padding: 0; }
+.pane-history-hide .workbench-icon { width: 12px; height: 12px; }
+/* C4 긴 줄 보기 탭: 줄을 꺾지 않고 가로로 스크롤한다. */
+.text-viewer { display: flex; flex-direction: column; min-height: 0; }
+.text-viewer-info { flex: none; color: var(--muted-foreground); white-space: nowrap; }
+.text-viewer-body { flex: 1; min-height: 0; margin: 0; padding: 12px 16px; overflow: auto; white-space: pre; overflow-x: auto;
+  font: 13px/1.5 var(--terminal-font); color: var(--foreground); background: var(--terminal); tab-size: 8; }
+.text-viewer-body:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 /* Empty terminal launcher */
 #empty-terminal { display: grid; place-items: center; height: 100%; overflow: auto; padding: 16px; }
 .terminal-start { display: grid; gap: 4px; width: min(360px, calc(100% - 24px)); }
@@ -1109,14 +1140,24 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 .diff-line.hunk { display: block; margin: 6px 0 2px; padding: 2px 12px; color: var(--muted-foreground); background: color-mix(in srgb, var(--foreground) 5%, transparent); }
 .diff-empty { margin: 12px 14px; color: var(--muted-foreground); font-family: var(--font); }
 .source-header { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--border); font-size: var(--text-xs); }
-.source-header > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
-.source-header > small { color: var(--muted-foreground); }
+.source-header > span { min-width: 6ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
+.source-header > small { flex: none; color: var(--muted-foreground); white-space: nowrap; }
 .source-header > button { min-height: 26px; font-size: var(--text-xs); }
 .source-header > .editor-open { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
 .diff-tab .source-header > .editor-open { margin-left: 0; }
 .editor-open button { min-height: 26px; font-size: var(--text-xs); }
 .editor-open select { min-height: 26px; font-size: var(--text-xs); }
 .source-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; align-items: flex-start; font: var(--text-xs)/18px var(--mono); }
+.source-scroll[hidden] { display: none; }
+/* C9 Markdown 미리보기: 원본과 같은 자리, 읽기 폭을 둔 문서 */
+.source-header > .source-mode { flex: none; margin-right: 0; }
+.source-preview { flex: 1; min-height: 0; overflow: auto; padding: 16px 24px 32px; background: var(--editor-surface); }
+.source-preview[hidden] { display: none; }
+.source-preview-body { max-width: 860px; margin: 0 auto; font-size: var(--text-sm); line-height: 1.65; }
+.source-preview-body h1 { font-size: 20px; }
+.source-preview-body h2 { font-size: 16px; }
+.source-preview-body .md-image-img { display: block; max-width: 100%; height: auto; margin: 8px 0; border-radius: var(--radius-sm); }
+.source-preview-body .md-image { color: var(--muted-foreground); font-size: var(--text-xs); }
 .source-gutter { position: sticky; left: 0; z-index: 1; flex: 0 0 auto; margin: 0; padding: 8px 10px 8px 14px; text-align: right; color: var(--muted-foreground); opacity: .6; background: var(--editor-surface); user-select: none; line-height: 18px; }
 .source-body { position: relative; flex: 1; min-width: 0; }
 .source-body pre { margin: 0; padding: 8px 14px 8px 8px; line-height: 18px; tab-size: 4; }
@@ -1524,6 +1565,13 @@ button.run-chip:hover { background: var(--muted); }
   margin: 0; padding: 4px; background: var(--popover); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-floating);
 }
 #new-tab-menu { position: fixed; inset: auto; width: min(320px, calc(100vw - 8px)); padding: 6px; }
+/* C7: 메뉴 첫 줄은 다음 Ctrl+T가 열 프로필·폴더(동작 아님, 검색에 걸리지 않는다) */
+.tab-menu-target { margin: 0; padding: 4px 8px 2px; overflow: hidden; color: var(--muted-foreground); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
+.tab-menu-target:empty { display: none; }
+.tab-menu-sub-caret { margin-left: auto; color: var(--muted-foreground); font-size: var(--text-2xs); }
+.tab-menu-sub-toggle[aria-expanded=true] .tab-menu-sub-caret { transform: rotate(90deg); }
+.tab-menu-sub { padding-left: 14px; }
+.tab-menu-group .tab-menu-rescan { color: var(--muted-foreground); font-size: var(--text-xs); min-height: 28px; }
 #new-tab-search { width: 100%; min-height: 32px; padding: 0 8px !important; background: transparent !important; border: 0 !important; box-shadow: none !important; font-size: var(--text-sm); }
 .tab-menu-group { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 4px; }
 .tab-menu-group button, #panel-menu button, .status-menu button:not(.resource-header button), .record-menu button {

@@ -257,11 +257,18 @@ function revealLine(tab, line) {
   tab.sourceLine = line;
 }
 
+// C9: Markdown은 [미리보기 | 원본]을 두고 기본은 미리보기. 경로:줄로 들어오면 원본의 그 줄로 연다.
+const isMarkdownPath = path => /\.(md|markdown)$/i.test(path);
+
+// 제목으로 가는 링크(#제목): 제목 글자를 GitHub 방식에 가깝게 줄인 값끼리 맞춘다.
+const headingSlug = text => String(text ?? '').trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s+/g, '-');
+
 async function openSourceTab(root, path, line, area = workAreaFor(), saved) {
   const key = root + '|' + path;
   const existing = sourceTabs.get(key);
   if (existing?.workArea) {
     if (!saved) activateWorkAreaTab(existing);
+    if (line && existing.setSourceMode) existing.setSourceMode('raw');
     // 바로 이동한다. 탭을 막 앞에 띄운 직후라도 크기 계산은 동기적으로 되고, 가려진 창에서는 rAF가 멈추기 때문이다.
     revealLine(existing, line);
     return existing;
@@ -339,7 +346,81 @@ async function openSourceTab(root, path, line, area = workAreaFor(), saved) {
   host.append(header, scroll);
   // 아이콘 'note'는 Markdown 노트 탭이 쓰므로 소스 탭은 'files'를 쓴다.
   const tab = { name: file.path.split('/').at(-1), icon: 'files', host, cwd: root, sourceFile: { root, path: file.path } };
-  tab.onClose = () => sourceTabs.delete(key);
+  const blobUrls = [];
+  tab.onClose = () => {
+    sourceTabs.delete(key);
+    for (const url of blobUrls.splice(0)) URL.revokeObjectURL(url);
+  };
+  if (isMarkdownPath(file.path)) {
+    const docDir = file.path.split('/').slice(0, -1).join('/');
+    let preview = null;
+    // 이미지: 작업 폴더 안의 것만 바이트로 읽어 blob URL로 띄운다(탭을 닫으면 해제). 밖이나 주소는 자리 글자로 남긴다.
+    const loadImages = article => {
+      for (const slot of article.querySelectorAll('.md-image')) {
+        const ref = markdown.resolveLocalRef(docDir, slot.dataset.src);
+        if (!ref?.path) { slot.dataset.blocked = 'true'; slot.title = '작업 폴더 밖이나 주소의 이미지는 열지 않습니다 · ' + slot.dataset.src; continue; }
+        api.filesReadBytes(root, ref.path, 'image').then(read => {
+          if (!sourceTabs.has(key)) return;
+          const url = URL.createObjectURL(new Blob([read.bytes], { type: read.mime }));
+          blobUrls.push(url);
+          const image = document.createElement('img');
+          image.className = 'md-image-img';
+          image.alt = slot.textContent.replace(/^\[이미지(?:: )?|\]$/g, '');
+          image.title = read.path;
+          image.src = url;
+          slot.replaceWith(image);
+        }, error => { slot.dataset.failed = 'true'; slot.title = (error?.message ?? String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''); });
+      }
+    };
+    const openLocal = link => {
+      const ref = markdown.resolveLocalRef(docDir, link.dataset.path);
+      if (!ref) { toast('작업 폴더 밖의 링크는 열지 않습니다 · ' + link.dataset.path, { kind: 'info', timeout: 3000 }); return; }
+      if (!ref.path) {
+        const wanted = headingSlug(decodeURIComponent(ref.anchor));
+        const heading = [...preview.querySelectorAll('h1, h2, h3, h4, h5, h6')].find(node => headingSlug(node.textContent) === wanted);
+        heading?.scrollIntoView({ block: 'start' });
+        return;
+      }
+      openSourceTab(root, ref.path, undefined, tab.workArea ?? area).catch(report);
+    };
+    const buildPreview = () => {
+      preview = document.createElement('div');
+      preview.className = 'source-preview';
+      const article = document.createElement('article');
+      article.className = 'source-preview-body chat-message';
+      markdown.renderMarkdown(article, file.text, { local: true });
+      preview.append(article);
+      preview.addEventListener('click', event => {
+        const link = event.target.closest?.('a.md-local-link');
+        if (!link) return;
+        event.preventDefault();
+        openLocal(link);
+      });
+      loadImages(article);
+      host.append(preview);
+    };
+    const modes = document.createElement('div');
+    modes.className = 'segmented source-mode';
+    modes.setAttribute('role', 'group');
+    modes.setAttribute('aria-label', 'Markdown 보기');
+    const previewButton = button('미리보기', () => setSourceMode('preview'));
+    const rawButton = button('원본', () => setSourceMode('raw'));
+    modes.append(previewButton, rawButton);
+    title.after(modes);
+    const setSourceMode = mode => {
+      tab.sourceMode = mode === 'raw' ? 'raw' : 'preview';
+      if (tab.sourceMode === 'preview' && !preview) buildPreview();
+      scroll.hidden = tab.sourceMode === 'preview';
+      if (preview) preview.hidden = tab.sourceMode !== 'preview';
+      previewButton.setAttribute('aria-pressed', String(tab.sourceMode === 'preview'));
+      rawButton.setAttribute('aria-pressed', String(tab.sourceMode === 'raw'));
+      // 원본에서만 쓰는 단추(선택한 줄 붙여넣기)는 미리보기에서 숨긴다.
+      attach.hidden = tab.sourceMode === 'preview';
+      host.dataset.sourceMode = tab.sourceMode;
+    };
+    tab.setSourceMode = setSourceMode;
+    setSourceMode(saved?.mode === 'raw' || saved?.mode === 'preview' ? saved.mode : line ? 'raw' : 'preview');
+  }
   sourceTabs.set(key, tab);
   attachWorkAreaTab(tab, area, !saved);
   if (!saved) activateWorkAreaTab(tab);

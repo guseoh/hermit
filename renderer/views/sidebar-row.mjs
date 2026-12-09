@@ -90,7 +90,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const {
       model, glyphs, terminalGlyphs, singleProjectView, isCurrent, leavesCount,
       panelRects = [], panelIndex = -1, tabVisible = true,
-      gitHeadFor, onSelect, onClose, onMore, onContextMenu, onOpenPort
+      gitHeadFor, onSelect, onClose, onMore, onContextMenu, onOpenPort, onPeek
     } = deps;
 
     const now = Date.now();
@@ -264,7 +264,24 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     window.setPanelIcon?.(more, 'more');
 
     row.oncontextmenu = event => { event.preventDefault(); onContextMenu(event, agent); };
-    row.append(main, closeBtn, more);
+    // C2 Peek: 눈 아이콘이나 행에서 Space로 지금 화면을 카드로 본다(Enter는 예전처럼 그 터미널로 이동).
+    let peek = null;
+    if (item.pane && onPeek) {
+      peek = document.createElement('button');
+      peek.type = 'button';
+      peek.className = 'icon-button terminal-row-peek';
+      peek.title = peek.ariaLabel = '미리보기 (Space)';
+      peek.onclick = event => { event.stopPropagation(); onPeek(main); };
+      window.setPanelIcon?.(peek, 'eye');
+      main.setAttribute('aria-keyshortcuts', 'Space');
+      main.addEventListener('keydown', event => {
+        if (event.key !== ' ' || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+        event.preventDefault();
+        if (!event.repeat) onPeek(main);
+      });
+      main.addEventListener('keyup', event => { if (event.key === ' ') event.preventDefault(); });
+    }
+    row.append(main, ...(peek ? [peek] : []), closeBtn, more);
     if (item.tab?.workArea) window.registerSidebarTerminalDrag?.(row, item.tab);
     return row;
   }

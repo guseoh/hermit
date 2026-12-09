@@ -131,7 +131,8 @@ function createWorkspaceSplit(horizontal) {
     divider.setPointerCapture(event.pointerId);
     divider.dataset.resizing = '';
   };
-  divider.onpointerup = divider.onpointercancel = () => delete divider.dataset.resizing;
+  // 끄는 동안 PTY 크기는 보내지 않는다(renderer.js fitPane). 놓으면 한 번 맞춰 보낸다.
+  divider.onpointerup = divider.onpointercancel = () => { delete divider.dataset.resizing; scheduleFit(); };
   divider.onpointermove = event => {
     if (!divider.hasPointerCapture(event.pointerId)) return;
     const rect = split.getBoundingClientRect();
@@ -227,6 +228,15 @@ function workArea(panel) {
   more.classList.add('pane-add-more');
   more.setAttribute('aria-haspopup', 'menu');
   add.oncontextmenu = event => { event.preventDefault(); openNewTabMenu(add, panel); };
+  // C7: 툴팁에 이 +(와 이 패널의 Ctrl+T)가 실제로 열 프로필과 폴더를 보인다. 열 때마다 바뀌므로 올릴 때 다시 읽는다.
+  const refreshAddHint = () => {
+    const hint = window.newTerminalHint?.(area);
+    if (!hint) return;
+    add.title = hint.text + ' (Ctrl+T)' + (hint.folder ? '\n' + hint.folder : '');
+    add.ariaLabel = hint.text;
+  };
+  add.addEventListener('pointerenter', refreshAddHint);
+  add.addEventListener('focus', refreshAddHint);
   addGroup.append(add, more);
   const spacer = document.createElement('span');
   spacer.className = 'pane-tabbar-spacer';
