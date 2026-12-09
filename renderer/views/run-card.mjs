@@ -355,7 +355,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     renderRunCard,
     pipelineCardModel,
     dagCardModel,
+    pipelineRunState,
+    dagRunState,
     runBucket,
+    spaceOf,
     stateText
   };
 }

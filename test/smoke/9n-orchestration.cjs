@@ -9,7 +9,7 @@ module.exports = async ({ evaluate, command, waitFor, shot, assert, fixtures, sl
       const title = inner?.querySelector('.orch-top h2');
       const targets = [
         inner?.querySelector('.orch-compose'),
-        ...[...(inner?.querySelectorAll('.orch-runs > .orch-empty, .orch-runs > .orch-run') ?? [])]
+        ...[...(inner?.querySelectorAll('.orch-runs > .orch-empty, .orch-runs > .orch-run, .orch-runs > .orch-preset-grid, .orch-runs > .orch-past-list') ?? [])]
       ].filter(Boolean);
       const sectionLefts = [...(inner?.querySelectorAll(':scope > header, :scope > section') ?? [])]
         .filter(n => !n.classList.contains('orch-compose'))
@@ -48,6 +48,18 @@ module.exports = async ({ evaluate, command, waitFor, shot, assert, fixtures, sl
     await shot('9n-orchestration-empty-1600');
     await command('Emulation.clearDeviceMetricsOverride');
     await sleep(150);
+  }
+
+  // O3: 실행이 없으면 두 줄 설명과 프리셋 카드. 카드를 누르면 그 프리셋으로 구성 화면이 미리 채워져 열린다.
+  const welcomeCards = await evaluate('[...document.querySelectorAll(".orch-welcome .orch-preset-card")].map(card => card.dataset.preset)');
+  if (welcomeCards.length) {
+    assert.ok(welcomeCards.includes('implement-review-verify') && welcomeCards.includes('lead'), JSON.stringify(welcomeCards));
+    assert.equal(await evaluate('document.querySelectorAll(".orch-welcome .orch-welcome-text").length'), 2);
+    await evaluate('document.querySelector(".orch-preset-card[data-preset=implement-review-verify]").click(); 0');
+    await waitFor(() => evaluate('!!document.querySelector(".orchestration .orch-compose")'), 'composer from preset card');
+    assert.equal(await evaluate('document.querySelector(".orch-compose select").value'), 'implement-review-verify');
+    assert.equal(await evaluate('document.querySelectorAll(".orch-step").length'), 3, '프리셋 단계로 미리 채움');
+    assert.equal(await evaluate('!!document.querySelector(".orch-welcome")'), false, '구성 중에는 빈 상태 안내를 숨긴다');
   }
 
   // 구성: 검증 단계가 있는 프리셋은 이 폴더의 실행 프로필을 고른다.
@@ -122,6 +134,28 @@ module.exports = async ({ evaluate, command, waitFor, shot, assert, fixtures, sl
   await waitFor(() => evaluate(`!document.querySelector(".orch-compose") && !!document.querySelector('.orch-run[data-run-id="${savedId}"]')`), 'restored card in tab');
   await assertOrchAligned('실행 1개');
   await shot('9n-orchestration-runs');
+  // O2: '응답 필요'가 맨 위, 승인 대기 카드의 주 동작 하나로 처리한다. 0인 칩은 숨긴다.
+  assert.equal(await evaluate(`document.querySelector('.orch-inner > .orch-runs')?.classList.contains('orch-attention')`), true, '응답 필요 칸이 맨 위');
+  assert.equal(await evaluate(`document.querySelector('.orch-attention .orch-run[data-run-id="${savedId}"] .run-card-primary')?.textContent`), '다음: 리뷰(Codex) 시작');
+  const chipTexts = await evaluate(`[...document.querySelectorAll('.orch-filter-chip')].map(chip => chip.textContent)`);
+  assert.equal(chipTexts[0], '전체');
+  assert.ok(chipTexts.some(text => /^응답 필요 \d+$/.test(text)) && !chipTexts.some(text => / 0$/.test(text)), JSON.stringify(chipTexts));
+  // O7: 지난 실행은 한 줄 행. 누르면 카드로 펼친다.
+  const pastRow = `document.querySelector('.orch-past-item[data-run-id="${passId}"]')`;
+  assert.equal(await evaluate(`!!${pastRow} && !${pastRow}.querySelector('.orch-run')`), true, '지난 실행은 접힌 한 줄');
+  assert.match(await evaluate(`${pastRow}.querySelector('.orch-past-result').textContent`), /검증 통과 · 통과 시험/);
+  await evaluate(`${pastRow}.querySelector('.orch-past-open').click(); 0`);
+  await waitFor(() => evaluate(`!!${pastRow}?.querySelector('.orch-run')`), 'past row expands to card');
+  await assertOrchAligned('지난 실행 펼침');
+  await shot('9n-orchestration-past');
+  // 검색과 '끝남' 칩: 이름·목표로 거르고, 끝난 실행만 보인다.
+  await evaluate(`(() => { const s = document.querySelector('.orch-search'); s.value = 'smoke 통과'; s.dispatchEvent(new Event('input')); return 0; })()`);
+  await waitFor(() => evaluate(`!document.querySelector('.orch-attention') && document.querySelectorAll('.orch-past-item').length === 1`), 'search filters runs');
+  await evaluate(`(() => { const s = document.querySelector('.orch-search'); s.value = ''; s.dispatchEvent(new Event('input')); return 0; })()`);
+  await evaluate(`document.querySelector('.orch-filter-chip[data-filter=done]').click(); 0`);
+  await waitFor(() => evaluate(`!document.querySelector('.orch-attention') && !!document.querySelector('.orch-past')`), 'done filter');
+  await evaluate(`document.querySelector('.orch-filter-chip[data-filter=all]').click(); 0`);
+  await waitFor(() => evaluate(`!!document.querySelector('.orch-attention')`), 'all filter');
   // 전체 중단은 확인을 거친다: 취소하면 그대로, 확인하면 끝낸다.
   // O4: 전체 중단은 카드의 ⋯ 메뉴에 있다.
   const abortButton = `(() => { document.querySelector('.orch-run[data-run-id="${savedId}"] .run-card-more').click(); return [...contextMenu.querySelectorAll("button")].find(b => b.textContent === "전체 중단"); })()`;

@@ -1,7 +1,7 @@
 // 오케스트레이션 탭(설계 §7.2 '하나의 화면'): 작업 영역의 탭 하나에 파이프라인 실행 목록·새 파이프라인 구성·프리셋 편집과
 // 이어받기·대기열·교차 검토·턴 기록 진입점을 모은다. 실행 상태와 동작은 renderer/agents/orchestrator.mjs(hermitOrchestrator)가 맡는다.
 /* global projectKey, loadToolSettings, terminalFolderKey, workAreaFor, attachWorkAreaTab, activateWorkAreaTab, panelTree,
-   button, toast, report, openHandoff, actionTask, reviewCwd */
+   button, toast, report, openHandoff, actionTask, reviewCwd, showContextMenu */
 import { loadPolicy } from '../core/agent-policy.mjs';
 const kindLabels = { agent: '에이전트', verify: '검증(실행 프로필)', parallel: '병렬(두 worktree)' };
 let tab = null;
@@ -328,14 +328,307 @@ function runCard(run) {
   return cards.renderRunCard(model, { primary, menu, extra: [output, ...timelineNodes] });
 }
 
+// ── 화면 구조(O2) · 빈 상태(O3) · 지난 실행 목록(O7) ─────────────────────
+// 필터·검색·펼친 행·고른 행은 탭 상태다(탭을 닫았다 열어도 앱이 켜져 있는 동안 유지).
+const view = { filter: 'all', space: '', query: '', pastLimit: 50, expanded: new Set(), selected: new Set() };
+const FILTERS = [['all', '전체'], ['attention', '응답 필요'], ['live', '진행 중'], ['failed', '실패'], ['done', '끝남']];
+
+const folderKey = cwd => String(cwd ?? '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
+
+// 파이프라인과 리드 계획 실행을 한 목록으로: { kind, run, state, bucket, space, spaceKey, title, goal }
+function entries() {
+  const cards = window.hermitRunCard;
+  if (!cards) return [];
+  const list = [];
+  for (const run of orchestrator().getRuns()) {
+    const state = cards.pipelineRunState(run);
+    list.push({ kind: 'pipeline', run, state, bucket: cards.runBucket({ state }) });
+  }
+  for (const run of window.hermitDag?.getRuns?.() ?? []) {
+    const state = cards.dagRunState(run);
+    list.push({ kind: 'dag', run, state, bucket: cards.runBucket({ state }) });
+  }
+  for (const entry of list) {
+    entry.space = cards.spaceOf(entry.run.cwd);
+    entry.spaceKey = folderKey(entry.run.cwd);
+    entry.title = String(entry.run.goal ?? '').split(/\r?\n/, 1)[0] || entry.run.presetName || '';
+  }
+  return list.sort((a, b) => (b.run.updatedAt ?? 0) - (a.run.updatedAt ?? 0));
+}
+
+function matches(entry) {
+  if (view.space && entry.spaceKey !== view.space) return false;
+  const query = view.query.trim().toLowerCase();
+  if (!query) return true;
+  return (String(entry.run.goal ?? '') + ' ' + (entry.run.presetName ?? '')).toLowerCase().includes(query);
+}
+
+function cardFor(entry) {
+  return entry.kind === 'pipeline' ? runCard(entry.run) : window.hermitDagView?.runCard?.(entry.run) ?? el('p', 'orch-empty', entry.title);
+}
+
+function removeEntry(entry) {
+  if (entry.kind === 'pipeline') orchestrator().removeRun(entry.run.id);
+  else window.hermitDag?.removeRun?.(entry.run.id);
+  view.selected.delete(entry.run.id);
+  view.expanded.delete(entry.run.id);
+}
+
+function startCompose(presetId) {
+  openOrchestration({ compose: true, presetId });
+}
+
+function newRunMenu(anchor) {
+  const presets = orchestrator().presetsFor(projectKey(draft.cwd || reviewCwd?.() || actionTask?.()?.cwd || ''));
+  const rect = anchor.getBoundingClientRect();
+  showContextMenu([
+    ['파이프라인…', () => startCompose()],
+    ['리드 계획 (리드가 작업 그래프를 짭니다)…', () => window.hermitAgentChat?.openLead?.()],
+    null,
+    ...presets.map(preset => [`프리셋: ${preset.name}`, () => startCompose(preset.id)])
+  ], rect.left, rect.bottom + 4, '새 실행');
+}
+
+function filterBar(list) {
+  const visible = list.filter(matches);
+  const counts = {
+    all: visible.length,
+    attention: visible.filter(entry => entry.bucket === 'attention').length,
+    live: visible.filter(entry => entry.bucket === 'live').length,
+    failed: visible.filter(entry => entry.state === 'failed').length,
+    done: visible.filter(entry => entry.bucket === 'past').length
+  };
+  const bar = el('nav', 'orch-filters');
+  bar.setAttribute('aria-label', '실행 거르기');
+  const chips = el('div', 'orch-filter-chips');
+  chips.setAttribute('role', 'radiogroup');
+  for (const [id, labelText] of FILTERS) {
+    // B5와 같이 0인 칩은 숨긴다(지금 고른 칩과 '전체'는 남긴다).
+    if (id !== 'all' && !counts[id] && view.filter !== id) continue;
+    const chip = button(id === 'all' ? labelText : `${labelText} ${counts[id]}`, () => { view.filter = id; render(); });
+    chip.className = 'orch-filter-chip';
+    chip.dataset.filter = id;
+    chip.setAttribute('role', 'radio');
+    chip.setAttribute('aria-checked', String(view.filter === id));
+    chips.append(chip);
+  }
+  const spaces = new Map();
+  for (const entry of list) if (entry.spaceKey && !spaces.has(entry.spaceKey)) spaces.set(entry.spaceKey, entry.space || entry.run.cwd);
+  const space = select([['', '모든 공간'], ...spaces], view.space);
+  space.className = 'orch-space';
+  space.setAttribute('aria-label', '공간');
+  space.onchange = () => { view.space = space.value; render(); };
+  const search = document.createElement('input');
+  search.type = 'search';
+  search.className = 'orch-search';
+  search.placeholder = '검색…';
+  search.value = view.query;
+  search.setAttribute('aria-label', '이름·목표 검색');
+  search.oninput = () => { view.query = search.value; renderLists(); };
+  bar.append(chips, space, search);
+  return bar;
+}
+
+const clockText = at => {
+  const date = new Date(at);
+  const today = new Date();
+  const time = date.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+  return date.toDateString() === today.toDateString() ? time : `${date.getMonth() + 1}/${date.getDate()} ${time}`;
+};
+
+// O7: 지난 실행 한 줄. 누르면 O4 카드로 펼친다. 체크 상자로 여러 개를 골라 한 번에 지운다.
+function pastRow(entry) {
+  const cards = window.hermitRunCard;
+  const model = entry.kind === 'pipeline' ? cards.pipelineCardModel(entry.run) : cards.dagCardModel(entry.run, { summaryLine: node => window.hermitDag?.summaryLine?.(node) ?? '' });
+  const item = el('li', 'orch-past-item');
+  item.dataset.runId = entry.run.id;
+  const row = el('div', 'orch-past-row');
+  const pick = document.createElement('input');
+  pick.type = 'checkbox';
+  pick.checked = view.selected.has(entry.run.id);
+  pick.setAttribute('aria-label', `${model.title} 고르기`);
+  pick.onchange = () => { if (pick.checked) view.selected.add(entry.run.id); else view.selected.delete(entry.run.id); renderLists(); };
+  const open = el('button', 'orch-past-open');
+  open.type = 'button';
+  const expanded = view.expanded.has(entry.run.id);
+  open.setAttribute('aria-expanded', String(expanded));
+  const glyph = el('span', 'state-glyph run-card-glyph');
+  glyph.dataset.state = model.state;
+  const svg = window.hermitGlyphs?.stateIconSvg?.(model.state, { size: 12 });
+  if (svg) glyph.append(svg);
+  open.append(glyph, el('span', 'orch-past-title', model.title), el('span', 'orch-past-meta', model.kindLabel),
+    el('span', 'orch-past-meta', model.space), el('span', 'orch-past-meta', clockText(entry.run.updatedAt ?? Date.now())),
+    el('span', 'orch-past-meta', model.elapsed), el('span', 'orch-past-result', model.reason?.text ?? model.stateLabel));
+  open.title = entry.run.cwd ?? '';
+  open.setAttribute('aria-label', [model.stateLabel, model.title, model.kindLabel, model.space, model.reason?.text].filter(Boolean).join(', '));
+  open.onclick = () => { if (expanded) view.expanded.delete(entry.run.id); else view.expanded.add(entry.run.id); renderLists(); };
+  row.append(pick, open);
+  item.append(row);
+  if (expanded) item.append(cardFor(entry));
+  return item;
+}
+
+function section(title, className, items, emptyText) {
+  const box = el('section', 'orch-runs ' + className);
+  box.append(el('h3', '', `${title} (${items.length})`));
+  if (!items.length && emptyText) box.append(el('p', 'orch-empty', emptyText));
+  return box;
+}
+
+// 실행 칸들(응답 필요 · 진행 중 · 지난 실행). 구성 중에도 입력을 지우지 않고 이 부분만 새로 그린다.
+function listSections(list) {
+  const visible = list.filter(matches);
+  const out = [];
+  const show = id => view.filter === 'all' || view.filter === id;
+  const attention = visible.filter(entry => entry.bucket === 'attention' && (view.filter !== 'failed' || entry.state === 'failed'));
+  if ((show('attention') || view.filter === 'failed') && (attention.length || view.filter !== 'all')) {
+    const box = section(view.filter === 'failed' ? '실패' : '응답 필요', 'orch-attention', attention, '조건에 맞는 실행이 없습니다.');
+    for (const entry of attention) box.append(cardFor(entry));
+    out.push(box);
+  }
+  if (show('live')) {
+    const live = visible.filter(entry => entry.bucket === 'live');
+    const box = section('진행 중', 'orch-live', live, view.filter === 'all' ? '진행 중인 실행이 없습니다.' : '조건에 맞는 실행이 없습니다.');
+    for (const entry of live) box.append(cardFor(entry));
+    // O6 전까지: 진행 중인 흐름(대기열·교차 검토) 상태는 이 칸 아래에 둔다.
+    out.push(box);
+  }
+  if (show('done')) {
+    const past = visible.filter(entry => entry.bucket === 'past');
+    const box = section('지난 실행', 'orch-past', past, '아직 없습니다.');
+    const picked = past.filter(entry => view.selected.has(entry.run.id));
+    if (past.length) {
+      const tools = el('div', 'orch-past-tools');
+      const all = document.createElement('input');
+      all.type = 'checkbox';
+      all.checked = picked.length > 0 && picked.length === Math.min(past.length, view.pastLimit);
+      all.indeterminate = picked.length > 0 && !all.checked;
+      all.setAttribute('aria-label', '보이는 지난 실행 모두 고르기');
+      all.onchange = () => {
+        for (const entry of past.slice(0, view.pastLimit)) if (all.checked) view.selected.add(entry.run.id); else view.selected.delete(entry.run.id);
+        renderLists();
+      };
+      const remove = button(picked.length ? `선택한 ${picked.length}개 목록에서 지우기` : '목록에서 지우기', async () => {
+        const ok = await window.confirmAction?.({ title: '지난 실행 지우기', details: [['개수', picked.length + '개']], note: '목록과 저장한 기록에서 지웁니다. 터미널과 브랜치는 그대로 둡니다.', confirmLabel: '지우기' });
+        if (ok !== true) return;
+        for (const entry of picked) removeEntry(entry);
+        render();
+      });
+      remove.className = 'ghost';
+      remove.disabled = !picked.length;
+      tools.append(all, remove);
+      box.append(tools);
+    }
+    const listEl = el('ul', 'orch-past-list');
+    for (const entry of past.slice(0, view.pastLimit)) listEl.append(pastRow(entry));
+    if (past.length) box.append(listEl);
+    if (past.length > view.pastLimit) {
+      const more = button(`50개 더 보기 (남은 ${past.length - view.pastLimit})`, () => { view.pastLimit += 50; renderLists(); });
+      more.className = 'ghost orch-past-more';
+      box.append(more);
+    }
+    out.push(box);
+  }
+  return out;
+}
+
+// O3: 실행이 하나도 없을 때. 두 줄 설명과 프리셋 카드(누르면 구성 화면이 미리 채워져 열린다).
+function presetSteps(preset) {
+  const chips = el('div', 'orch-preset-steps');
+  preset.steps.forEach((step, index) => {
+    if (index) chips.append(el('span', 'run-card-arrow', '→'));
+    const chip = el('span', 'run-chip');
+    chip.append(el('span', 'run-chip-title', step.title));
+    const providers = step.kind === 'parallel' ? step.providers ?? [] : step.kind === 'agent' ? [step.provider] : [];
+    for (const provider of providers) {
+      const tile = window.hermitGlyphs?.agentTile?.(provider, { size: 12, tile: false });
+      if (tile) chip.append(tile);
+    }
+    if (step.kind === 'verify') chip.append(el('span', 'run-chip-detail', '테스트'));
+    chips.append(chip);
+  });
+  return chips;
+}
+
+function presetCard(titleText, description, content, onOpen, id) {
+  const card = el('button', 'orch-preset-card');
+  card.type = 'button';
+  card.dataset.preset = id;
+  card.append(el('strong', '', titleText), el('span', 'orch-preset-desc', description), content);
+  card.onclick = onOpen;
+  return card;
+}
+
+function welcome() {
+  const box = el('section', 'orch-runs orch-welcome');
+  box.append(el('p', 'orch-welcome-text', '여러 에이전트에게 단계를 나눠 맡기고, 단계 사이에서 승인하거나 검사합니다.'),
+    el('p', 'orch-welcome-text', '리드 계획은 리드 에이전트가 작업 그래프를 짭니다.'));
+  const presets = orchestrator().presetsFor(projectKey(reviewCwd?.() || actionTask?.()?.cwd || ''));
+  const byId = id => presets.find(preset => preset.id === id);
+  const grid = el('div', 'orch-preset-grid');
+  const shown = new Set();
+  for (const id of ['implement-review-verify', 'parallel-compare-verify']) {
+    const preset = byId(id);
+    if (!preset) continue;
+    shown.add(id);
+    grid.append(presetCard(preset.name, preset.description, presetSteps(preset), () => startCompose(preset.id), preset.id));
+  }
+  const lead = el('div', 'orch-preset-steps');
+  const leadChip = el('span', 'run-chip');
+  leadChip.append(el('span', 'run-chip-title', '리드'), el('span', 'run-chip-detail', '계획 → 스레드'));
+  lead.append(leadChip);
+  grid.append(presetCard('리드 계획', '리드 에이전트와 대화로 목표를 나누면 작업 그래프(DAG)로 실행합니다.', lead, () => window.hermitAgentChat?.openLead?.(), 'lead'));
+  // 최근에 쓴 프리셋: 내 프리셋 중 하나, 없으면 설계 → 구현 → 리뷰.
+  const recent = presets.find(preset => !preset.builtin && !shown.has(preset.id)) ?? byId('design-implement-review');
+  if (recent) grid.append(presetCard(recent.builtin ? recent.name : `최근: ${recent.name}`, recent.description || '내 프리셋', presetSteps(recent), () => startCompose(recent.id), recent.id));
+  const share = el('div', 'orch-welcome-links');
+  const importLink = button('프리셋 가져오기…', () => window.hermitPresetShare?.importBundle().catch(report));
+  const exportLink = button('프리셋 내보내기…', () => window.hermitPresetShare?.exportBundle().catch(report));
+  importLink.className = exportLink.className = 'ghost orch-welcome-link';
+  share.append(importLink, exportLink);
+  box.append(grid, share);
+  return box;
+}
+
+function renderLists() {
+  if (!tabOpen()) return;
+  const inner = tab.host.querySelector(':scope > .orch-inner');
+  if (!inner) { render(); return; }
+  const list = entries();
+  const scroll = tab.host.scrollTop;
+  const focusId = document.activeElement?.closest?.('.orch-inner') ? document.activeElement : null;
+  const focusKey = focusId ? focusId.closest('[data-run-id]')?.dataset.runId + '|' + (focusId.className || focusId.tagName) : '';
+  const search = inner.querySelector('.orch-search');
+  const searchFocused = document.activeElement === search;
+  inner.querySelectorAll(':scope > .orch-runs, :scope > .orch-filters').forEach(node => node.remove());
+  if (!list.length && !draft.open) inner.append(welcome());
+  else if (list.length) {
+    const bar = filterBar(list);
+    inner.append(bar, ...listSections(list));
+    if (searchFocused) {
+      const next = bar.querySelector('.orch-search');
+      next.focus();
+      next.setSelectionRange(next.value.length, next.value.length);
+    }
+  }
+  if (focusKey && !searchFocused) {
+    const [runId, cls] = focusKey.split('|');
+    const host = inner.querySelector(`[data-run-id="${CSS.escape(runId)}"]`);
+    const target = cls && host ? [...host.querySelectorAll('button, input')].find(node => (node.className || node.tagName) === cls) : null;
+    target?.focus({ preventScroll: true });
+  }
+  tab.host.scrollTop = scroll;
+}
+
 function render() {
   renderFrame = 0;
   if (!tabOpen() || !orchestrator()) return;
   const host = tab.host;
   const scroll = host.scrollTop;
   const top = el('header', 'orch-top');
-  const newRun = button('새 파이프라인', () => { draft.open = true; draft.cwd ||= reviewCwd?.() || actionTask?.()?.cwd || ''; render(); });
-  newRun.className = 'primary';
+  const newRun = button('새 실행 ▾', event => newRunMenu(event.currentTarget));
+  newRun.className = 'primary orch-new';
+  newRun.setAttribute('aria-haspopup', 'menu');
   const shortcut = (textValue, action) => { const node = button(textValue, action); node.className = 'ghost'; return node; };
   const flows = el('nav', 'orch-flows');
   flows.setAttribute('aria-label', '다른 흐름');
@@ -345,26 +638,12 @@ function render() {
     shortcut('다른 에이전트에게 검토…', () => window.hermitAgentTurns?.showCrossReviewDialog()),
     shortcut('턴 기록·되돌리기…', () => window.hermitAgentTurns?.showTurnHistory())
   );
-  top.append(el('h2', '', '오케스트레이션'), newRun, flows);
-  const runs = orchestrator().getRuns();
-  const live = runs.filter(run => !['completed', 'aborted'].includes(run.status));
-  const past = runs.filter(run => !live.includes(run));
-  const sections = [top];
-  if (draft.open) sections.push(composer());
-  const list = (title, items, empty) => {
-    const section = el('section', 'orch-runs');
-    section.append(el('h3', '', title + ' ' + items.length));
-    if (!items.length) section.append(el('p', 'orch-empty', empty));
-    for (const run of items) section.append(runCard(run));
-    return section;
-  };
-  // U5-F: DAG 실행(리드 계획)은 단계형 목록과 따로 그린다(renderer/views/dag-view.mjs).
-  const dagSection = window.hermitDagView?.section?.();
-  if (dagSection) sections.push(dagSection);
-  sections.push(list('진행 중·멈춤', live, '진행 중인 파이프라인이 없습니다.'), list('지난 실행', past.slice(0, 20), '아직 없습니다.'));
+  top.append(el('h2', '', '오케스트레이션'), flows, newRun);
   const inner = el('div', 'orch-inner');
-  inner.append(...sections);
+  inner.append(top);
+  if (draft.open) inner.append(composer());
   host.replaceChildren(inner);
+  renderLists();
   host.scrollTop = scroll;
 }
 
@@ -372,31 +651,27 @@ function schedule() {
   if (renderFrame || !tabOpen()) return;
   // 구성 중에는 입력이 지워지지 않게 실행 목록만 새로 그린다.
   if (draft.open && tab.host.querySelector('.orch-compose')) {
-    renderFrame = requestAnimationFrame(() => {
-      renderFrame = 0;
-      const container = tab.host.querySelector(':scope > .orch-inner') ?? tab.host;
-      const oldDag = container.querySelector(':scope > .dag-runs');
-      const nextDag = window.hermitDagView?.section?.();
-      if (oldDag && nextDag) oldDag.replaceWith(nextDag);
-      else if (oldDag) oldDag.remove();
-      else if (nextDag) container.querySelector(':scope > .orch-runs')?.before(nextDag);
-      const sections = container.querySelectorAll(':scope > .orch-runs:not(.dag-runs)');
-      const runs = orchestrator().getRuns();
-      const live = runs.filter(run => !['completed', 'aborted'].includes(run.status));
-      const past = runs.filter(run => !live.includes(run));
-      const fill = (section, items, title) => {
-        if (!section) return;
-        section.replaceChildren(el('h3', '', title + ' ' + items.length), ...items.map(runCard));
-      };
-      fill(sections[0], live, '진행 중·멈춤');
-      fill(sections[1], past.slice(0, 20), '지난 실행');
-    });
+    renderFrame = requestAnimationFrame(() => { renderFrame = 0; renderLists(); });
     return;
   }
   renderFrame = requestAnimationFrame(render);
 }
 
-function openOrchestration({ compose = false, cwd, area = workAreaFor(), saved } = {}) {
+// 실행 하나를 보이게 한다(지난 실행이면 펼치고, 걸러져 있으면 거르기를 푼다).
+function reveal(runId) {
+  const entry = entries().find(item => item.run.id === runId);
+  if (!entry) return null;
+  if (!matches(entry) || (view.filter !== 'all' && !(view.filter === entry.bucket || (view.filter === 'failed' && entry.state === 'failed') || (view.filter === 'done' && entry.bucket === 'past')))) {
+    view.filter = 'all';
+    view.space = '';
+    view.query = '';
+  }
+  if (entry.bucket === 'past') view.expanded.add(runId);
+  render();
+  return tab?.host.querySelector(`.orch-run[data-run-id="${CSS.escape(runId)}"]`) ?? null;
+}
+
+function openOrchestration({ compose = false, cwd, presetId, area = workAreaFor(), saved } = {}) {
   if (compose) {
     draft.open = true;
     // U6: 대체 기본값은 역할 정책을 따른다(이 실행에서만 끌 수 있다).
@@ -404,6 +679,9 @@ function openOrchestration({ compose = false, cwd, area = workAreaFor(), saved }
     if (cwd) draft.cwd = cwd;
     draft.cwd ||= reviewCwd?.() || actionTask?.()?.cwd || '';
     draft.steps = [];
+    // O3: 프리셋 카드에서 열면 그 프리셋으로 미리 채운다.
+    draft.presetId = presetId ?? draft.presetId;
+    if (presetId) loadPreset(presetId);
   }
   if (tabOpen()) {
     if (!saved) activateWorkAreaTab(tab);
@@ -425,4 +703,5 @@ function openOrchestration({ compose = false, cwd, area = workAreaFor(), saved }
 
 document.addEventListener('hermit-pipeline-change', schedule);
 document.addEventListener('hermit-dag-change', schedule);
+window.hermitOrchestrationView = { reveal };
 Object.assign(window, { openOrchestration });

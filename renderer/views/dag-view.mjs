@@ -271,18 +271,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     content.append(form);
   }
 
-  // 오케스트레이션 탭이 부른다. DAG 실행이 없으면 null.
-  function section() {
-    const runs = dag()?.getRuns() ?? [];
-    if (!runs.length) return null;
-    const box = el('section', 'orch-runs dag-runs');
-    box.append(el('h3', '', 'DAG 실행 ' + runs.length));
-    for (const run of runs.slice(0, 20)) box.append(runCard(run));
-    return box;
-  }
-
+  // 오케스트레이션 탭에서 그 실행 카드를 보인다(지난 실행이면 펼치고, 걸러져 있으면 거르기를 푼다).
   function show(runId) {
     window.openOrchestration?.();
+    window.hermitOrchestrationView?.reveal?.(runId);
     requestAnimationFrame(() => requestAnimationFrame(() => {
       const card = document.querySelector(`.dag-run[data-run-id="${CSS.escape(runId)}"]`);
       card?.scrollIntoView({ block: 'nearest' });
@@ -371,5 +363,5 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     syncBanners();
     window.scheduleSidebarRuns?.();
   });
-  window.hermitDagView = { show, section, syncBanners, leftGroupHead, nodeActions, runCard };
+  window.hermitDagView = { show, syncBanners, leftGroupHead, nodeActions, runCard };
 }
