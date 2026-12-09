@@ -69,6 +69,11 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
         if (other) activateWorkAreaTab(other);
       }
 
+      // 새 셸이 처음 뜰 때 ConPTY가 화면을 지우고 다시 그린다. 그 전에 xterm에 쓴 승인 화면은 지워져 판정기가 아무것도 못 읽고
+      // 행이 '확인 필요'가 된다(느린 CI에서 실패). 첫 프롬프트가 뜬 뒤(최대 30초)에 상태를 심고 화면을 쓴다.
+      for (const pane of [paneClaude, paneBottomLeft, paneBottomRight]) {
+        for (let i = 0; i < 300 && pane && !pane.atPrompt; i++) await new Promise(resolve => setTimeout(resolve, 100));
+      }
       const now = Date.now();
       // 패널 2(오른쪽 위): Claude 승인 대기 (4분째) — 실제 승인 화면 출력 + hookState로 안정 유지
       if (paneClaude) {
@@ -120,17 +125,27 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
 
     createdPaneIds.push(...setupInfo.created);
     assert.equal(setupInfo.leavesCount, 4, '2×2 분할(4개 패인) 생성');
-    // 화면 판정기(B9)가 승인 화면 출력을 읽으면 대기 시작을 '지금'으로 확정한다. 판정이 끝난 뒤(최대 1.5초) 4분 전으로 다시 심어
-    // 느린 전체 실행에서 판정이 단언보다 늦게 돌아 '방금'이 되는 경합을 없앤다.
-    await evaluate(`(async () => {
+    // 화면 판정기(B9)가 위 승인 화면을 실제로 읽어 '승인 대기'로 확정하는지 먼저 본다(최대 5초).
+    // 판정기는 350ms마다 다시 읽으며 대기 시작을 '처음 본 때'로 덮어쓰므로, 확정된 뒤 이 패인의 판정을 멈추고(clear)
+    // 같은 결과를 4분 전 시각으로 심는다. 유휴 프롬프트는 출력이 없어 판정이 다시 돌지 않는다.
+    const detectedApproval = await evaluate(`(async () => {
       const pane = panes.get(${JSON.stringify(setupInfo.claudeId)});
-      if (!pane) return false;
-      const planted = pane.detectedWaitingSince;
-      for (let i = 0; i < 15 && pane.detectedWaitingSince === planted; i++) await new Promise(resolve => setTimeout(resolve, 100));
+      if (!pane) return null;
+      // 판정은 pty 출력이 올 때 돈다. 승인 화면은 xterm에 직접 썼으므로(유휴 프롬프트라 출력 없음) 한 번 직접 돌린다.
+      window.hermitAgentDetector.scanPane(pane);
+      for (let i = 0; i < 50 && !(pane.detectedWaitKind === 'approval' && pane.detectedWaitingSince > Date.now() - 60000); i++) {
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      const kind = pane.detectedWaitKind;
+      window.hermitAgentDetector.clear(pane);
+      pane.detectedState = 'waiting';
+      pane.detectedWaitKind = 'approval';
+      pane.detectedSummary = 'Do you want to proceed with deleting temp files?';
       pane.detectedWaitingSince = Date.now() - 4 * 60000;
       tasksSidebar();
-      return true;
+      return kind;
     })()`);
+    assert.equal(detectedApproval, 'approval', 'B9: 승인 화면을 읽어 승인 대기로 판정');
     await sleep(150);
 
     // 2) B5: 0이 아닌 칩(working, waiting)만 표시되고, 0인 칩(failed, done)은 숨겨진다.
