@@ -193,6 +193,7 @@ contextBridge.exposeInMainWorld('workbench', {
   // ── 고도화 레인 B: Git 개요(main/ipc/git-overview.cjs) ──
   gitIdentity: (cwd, options) => ipcRenderer.invoke('git-identity', cwd, options),
   gitSshCheck: (cwd, host) => ipcRenderer.invoke('git-ssh-check', cwd, host),
+  gitActivity: request => ipcRenderer.invoke('git-activity', request),
   // ── Stage C 트랙 2 끝 ──
   compareMergeFiles: (targetCwd, selections) => ipcRenderer.invoke('compare-merge-files', targetCwd, selections),
   folderKey: folder => ipcRenderer.invoke('folder-key', folder),

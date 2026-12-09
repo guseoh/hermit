@@ -310,6 +310,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       fetchRow.textContent = '원격 확인' + (lastFetchAt ? ` · ${formatAgo(lastFetchAt)}` : '');
       fetchRow.onclick = () => doFetch(false);
       foot.append(fetchRow);
+      // 고도화 §6.2: Git 개요 탭(계정·잔디·워크트리·그래프)
+      if (typeof window.openGitOverview === 'function') {
+        const overviewRow = document.createElement('button');
+        overviewRow.type = 'button';
+        overviewRow.className = 'git-pop-item git-pop-overview';
+        overviewRow.textContent = 'Git 개요';
+        overviewRow.onclick = () => { branchPopover.hidePopover(); window.openGitOverview({ cwd: currentCwd }); };
+        foot.append(overviewRow);
+      }
       list.append(foot);
     };
 

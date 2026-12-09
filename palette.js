@@ -114,6 +114,7 @@ function paletteCommands() {
     ['검토', '변경사항 보기', 'Ctrl+Shift+G', 'git changes diff 변경', () => openReview('changes')],
     ['검토', 'Git: 브랜치 전환·만들기', 'Ctrl+Shift+B', 'git branch checkout switch 브랜치', () => window.hermitGitStatusbar?.openBranchMenu()],
     ['검토', 'Git: 동기화 (원격 확인·가져오기·푸시)', '', 'git fetch pull push sync 동기화 원격 확인 가져오기 푸시', () => window.hermitGitStatusbar?.openSyncMenu()],
+    ['검토', 'Git: 개요', '', 'git overview identity account activity heatmap 개요 계정 신원 잔디 활동', () => window.openGitOverview?.()],
     ['검토', '터미널 명령 결과 보기', '', 'results command output 결과 복사', () => openReview('results')],
     ['검토', '작업 메모 열기', '', 'planner memo 플래너 작업 메모 노트', () => showPlanner()],
     ['검토', 'GitHub Pull Request 보기', '', 'github pr pull request', () => openReview('github')],

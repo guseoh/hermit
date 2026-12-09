@@ -90,6 +90,7 @@ export const prefixHelpRows = [
   ['c', '빠른 실행 피커 (에이전트·셸)'],
   ['G / C / D', 'Worktree 생성 · 분기 · 삭제 (훅 실행)'],
   ['g', 'Go To 통합 퍼지 검색'],
+  ['g o', 'Git 개요 탭'],
   ['w', '작업/Space 전환'],
   ['1 ~ 9', '번호 탭으로 이동'],
   ['n / p', '다음 / 이전 탭'],
@@ -169,6 +170,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       renderHud('PREFIX ' + config.key + ' · 다음 키를 누르세요 (2연타: 터미널 전달 · Esc: 취소)');
       hud.hidden = false;
       timer = setTimeout(() => { if (!helpPinned) setMode('normal'); }, config.timeoutMs);
+    } else if (next === 'goto') {
+      // 고도화 §6.2: g 다음 o는 Git 개요. 다른 키나 시간이 지나면 예전처럼 Go To 퍼지 검색.
+      renderHud('GO · o: Git 개요 · 다른 키: Go To 퍼지 검색 · Esc: 취소');
+      hud.hidden = false;
+      timer = setTimeout(() => { if (mode === 'goto') { setMode('normal'); openPalette('tabs'); } }, config.timeoutMs);
     } else if (next === 'resize') {
       renderHud('RESIZE MODE · h/j/k/l 또는 화살표로 크기 조절 · Enter/Esc 종료');
       hud.hidden = false;
@@ -231,7 +237,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (k === 'r' || k === 'R') { setMode('resize'); return true; }
     if (k === 'c') { (window.openQuickLauncher ?? (() => openPalette('launch')))(); return true; }
     if (k === 'C') { window.hermitWorktreePicker?.openCreate?.('current'); return true; }
-    if (k === 'g') { openPalette('tabs'); return true; }
+    if (k === 'g') { setMode('goto'); return true; }
     if (k === 'G') { window.hermitWorktreePicker?.openCreate?.('default'); return true; }
     if (k === 'w' || k === 'W') { openPalette('tasks'); return true; }
     if (k === 'n' || k === 'N') { cycleWorkTab(1); return true; }
@@ -266,6 +272,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (event.key === 'Escape' || event.key === 'Enter') { setMode('normal'); return; }
       const map = { h: 'left', ArrowLeft: 'left', l: 'right', ArrowRight: 'right', k: 'up', ArrowUp: 'up', j: 'down', ArrowDown: 'down' };
       if (map[event.key]) resizeFocused(map[event.key]);
+      return;
+    }
+
+    if (mode === 'goto') {
+      if (['Control', 'Shift', 'Alt', 'Meta'].includes(event.key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setMode('normal');
+      if (event.key === 'Escape') return;
+      if (event.key === 'o' || event.key === 'O') window.openGitOverview?.();
+      else openPalette('tabs');
       return;
     }
 
