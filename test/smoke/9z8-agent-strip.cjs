@@ -235,7 +235,15 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
       const codexNew = codexMenu.find(it => Array.isArray(it) && it[0].startsWith('새 대화'));
       // 팔레트에 공통 에이전트 명령 등록 확인
       const palTitles = paletteCommands().map(c => c.label);
+      // 실제 메뉴로 띄웠을 때 { disabled } 칸을 그대로 따른다(꺼진 항목만 꺼지고 나머지는 눌린다).
+      showContextMenu(codexMenu, 10, 10, 'smoke');
+      const rendered = [...contextMenu.querySelectorAll('button[role=menuitem]')];
+      const renderedNew = rendered.find(b => b.textContent.startsWith('새 대화'));
+      const enabledCount = rendered.filter(b => !b.disabled).length;
+      contextMenu.hidePopover();
       return {
+        renderedNewDisabled: renderedNew?.disabled === true,
+        renderedEnabledCount: enabledCount,
         agyAbortDisabled: Boolean(agyAbort?.[2]?.disabled),
         agyHasHandoff: Boolean(agyHandoff),
         codexNewDisabled: Boolean(codexNew?.[2]?.disabled),
@@ -245,6 +253,8 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
     assert.equal(e2Check.agyAbortDisabled, true, 'E2: agy 미확인 중단 비활성');
     assert.equal(e2Check.agyHasHandoff, true, 'E3: agy 새로 시작 + 인계 제안');
     assert.equal(e2Check.codexNewDisabled, true, 'E2: Codex 미확인 /new 비활성');
+    assert.equal(e2Check.renderedNewDisabled, true, 'E2: 띄운 메뉴에서도 미확인 /new는 꺼짐');
+    assert.ok(e2Check.renderedEnabledCount >= 2, 'E2: 띄운 메뉴의 확인된 항목은 눌린다: ' + e2Check.renderedEnabledCount);
     assert.equal(e2Check.hasPaletteActions, true, 'E2: 팔레트에 공통 에이전트 명령 등록');
 
     // 8) T-D10 설정 끄기/켜기
