@@ -219,4 +219,4 @@ async function remove(cwd, directory, options = {}) {
   return { removed, branch, branchDeleted, branchKept: !!branch && !branchDeleted, backup };
 }
 
-module.exports = { parseWorktreeList, listWorktrees, details, prune, fastForward, remove, shallowLinks, defaultBranch };
+module.exports = { parseWorktreeList, listWorktrees, details, prune, fastForward, remove, shallowLinks, defaultBranch, git, gitMessage };

@@ -59,6 +59,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, profile }) 
 
   // 기대 이메일을 지우면 경고가 사라진다.
   await evaluate(`window.hermitGitIdentityPrefs.setExpected(${JSON.stringify(identity.root)}, ''); 0`);
-  await waitFor(() => evaluate('byId("commit-checks").hidden'), 'warning cleared', 20000);
+  // G6부터 스테이지가 있으면 검사 줄은 늘 보인다: 신원 경고만 사라지면 된다.
+  await waitFor(() => evaluate('!byId("commit-checks").querySelector("[data-check=identity][data-warn]")'), 'warning cleared', 20000);
   await evaluate(`closeTab(${pane}.tab, { confirm: false }).then(() => 0)`);
 };

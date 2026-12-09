@@ -108,3 +108,49 @@
 .wt-cleanup-label small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); }
 .wt-cleanup-meta { grid-column: 1; color: var(--muted-foreground); font-size: var(--text-2xs); padding-left: 24px; }
 .wt-cleanup-branch { grid-column: 2; grid-row: 1; display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-xs); white-space: nowrap; }
+/* G5 커밋 기록과 그래프. 레인은 단색으로 두고 투명도만 달리한다. */
+.cg-toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.cg-toolbar select, .cg-toolbar input, .cg-toolbar button { min-height: 26px; height: 26px; font-size: var(--text-xs); }
+.cg-toolbar select { max-width: 200px; }
+.cg-filter { width: 120px; min-width: 0; padding: 0 8px; }
+.cg-filter[data-filter="search"] { flex: 1 1 180px; width: auto; }
+.cg-status { margin: 0 0 6px; }
+.cg-status[data-error] { color: var(--destructive); }
+.cg-list { max-height: 560px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.cg-row { display: flex; align-items: stretch; height: 40px; min-width: 0; }
+.cg-row + .cg-row .cg-text { border-top: 1px solid color-mix(in srgb, var(--border) 50%, transparent); }
+.cg-row:hover, .cg-row:focus-within { background: var(--surface-subtle); }
+.cg-row[data-match="false"] { opacity: .38; }
+.cg-row[data-match="true"] .cg-subject { font-weight: 600; }
+.cg-open { display: flex; align-items: stretch; flex: 1 1 auto; min-width: 0; height: 40px; min-height: 40px; padding: 0 0 0 4px; gap: 4px; border: 0; border-radius: 0; background: none; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.cg-open:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.cg-lanes { flex: 0 0 auto; color: var(--foreground); overflow: visible; }
+.cg-edge { fill: none; stroke: currentColor; stroke-width: 1.6; }
+.cg-dot { fill: var(--background); stroke: currentColor; stroke-width: 1.8; }
+.cg-dot-merge { fill: currentColor; }
+.cg-dot-head { fill: currentColor; stroke-width: 3; }
+.cg-lane-0 { opacity: 1; } .cg-lane-1 { opacity: .62; } .cg-lane-2 { opacity: .8; } .cg-lane-3 { opacity: .48; } .cg-lane-4 { opacity: .7; } .cg-lane-5 { opacity: .55; }
+.cg-text { display: flex; flex-direction: column; justify-content: center; gap: 1px; flex: 1 1 auto; min-width: 0; padding-right: 4px; }
+.cg-line { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-xs); }
+.cg-subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cg-meta { display: flex; gap: 8px; min-width: 0; color: var(--muted-foreground); font-size: var(--text-2xs); white-space: nowrap; }
+.cg-hash { font-family: var(--mono); }
+.cg-author { overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+.cg-time { font-variant-numeric: tabular-nums; }
+.cg-tag-merge { padding: 0 4px; border: 1px solid var(--border); border-radius: 3px; }
+.cg-refs { display: inline-flex; gap: 4px; flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.cg-ref { flex: 0 1 auto; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 5px; border: 1px solid var(--border); border-radius: 3px; font: var(--text-2xs)/16px var(--mono); color: var(--muted-foreground); }
+.cg-ref[data-kind="branch"] { color: var(--foreground); }
+.cg-ref[data-current] { background: var(--foreground); border-color: var(--foreground); color: var(--background); }
+.cg-ref[data-kind="remote"] { border-style: dashed; }
+.cg-ref[data-kind="tag"]::before { content: "tag "; opacity: .7; }
+.cg-more { flex: 0 0 28px; align-self: center; min-height: 24px; height: 24px; width: 24px; padding: 0; margin-right: 4px; opacity: 0; }
+.cg-row:hover .cg-more, .cg-row:focus-within .cg-more { opacity: 1; }
+.cg-compare-patch { max-height: 50vh; }
+@media (forced-colors: active) {
+  .cg-lane-0, .cg-lane-1, .cg-lane-2, .cg-lane-3, .cg-lane-4, .cg-lane-5 { opacity: 1; }
+  .cg-ref[data-current] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+}
+/* G6 커밋 전 검사 줄과 푸시 줄 */
+.commit-check-ok { color: var(--muted-foreground); }
+.commit-check-push { flex-basis: 100%; font-family: var(--mono); }

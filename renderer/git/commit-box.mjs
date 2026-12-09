@@ -154,6 +154,8 @@ function renderCommitBox(cwd, snapshot) {
   updateCommitButtons();
   renderCommitChecks();
   refreshCommitIdentity();
+  refreshCommitSecrets();
+  refreshCommitSession();
 }
 
 async function runGitAction(cwd, action, done, step) {
@@ -344,20 +346,96 @@ async function refreshCommitIdentity(force = false) {
   identityCheck = { root, at: Date.now(), value, pending: null };
   renderCommitChecks();
 }
+// G6: 스테이지가 있으면 검사 세 가지(비밀 값·신원·스테이지 수와 세션 밖 변경)를 나란히, 푸시할 것이 있으면 원격·브랜치·ahead 한 줄.
+// 모두 경고만 하고 커밋·푸시를 막지 않는다. 비밀 값 내용은 화면에 옮기지 않고 종류와 파일만 보인다.
+let secretCheck = { key: '', findings: null, truncated: false, pending: null, at: 0 };
+let sessionCheck = { key: '', outside: 0, hasSession: false, pending: null };
+const stagedFilesOf = snapshot => (snapshot?.files ?? []).filter(file => file.kind === 'staged');
+function stagedKey(snapshot) {
+  return (snapshot?.root ?? '') + '|' + stagedFilesOf(snapshot).map(file => [file.name, file.from ?? '', file.code ?? ''].join(':')).join('|');
+}
+async function refreshCommitSecrets() {
+  const snapshot = commitState?.snapshot;
+  const key = stagedKey(snapshot);
+  if (!snapshot?.root || !stagedFilesOf(snapshot).length || !api.gitStagedDiff) { secretCheck = { key, findings: null, truncated: false, pending: null, at: 0 }; return; }
+  // 같은 파일을 다시 스테이지하면 이름은 같아도 내용이 바뀐다: 30초가 지났으면 이전 결과를 보인 채로 다시 검사한다.
+  if (secretCheck.key === key && (secretCheck.pending || Date.now() - secretCheck.at < 30000)) return;
+  const pending = api.gitStagedDiff(snapshot.root).then(result => ({
+    findings: window.hermitSecretScan?.scanSecretLines(result.diff, result.files) ?? [], truncated: !!result.truncated
+  }), () => null);
+  secretCheck = secretCheck.key === key ? { ...secretCheck, pending } : { key, findings: null, truncated: false, pending, at: 0 };
+  const value = await pending;
+  if (secretCheck.pending !== pending) return;
+  secretCheck = { key, findings: value?.findings ?? null, truncated: !!value?.truncated, pending: null, at: Date.now() };
+  renderCommitChecks();
+}
+async function refreshCommitSession() {
+  const snapshot = commitState?.snapshot;
+  const cwd = commitState?.cwd;
+  const key = stagedKey(snapshot);
+  if (!snapshot?.root || !stagedFilesOf(snapshot).length || !window.hermitChangesSession?.partitionFiles) { sessionCheck = { key, outside: 0, hasSession: false, pending: null }; return; }
+  if (sessionCheck.key === key && (sessionCheck.pending || sessionCheck.done)) return;
+  const pending = window.hermitChangesSession.partitionFiles(cwd, snapshot, key).catch(() => null);
+  sessionCheck = { ...sessionCheck, key, pending };
+  const value = await pending;
+  if (sessionCheck.pending !== pending) return;
+  sessionCheck = { key, done: true, hasSession: !!value?.hasSessionGroup, outside: value?.hasSessionGroup ? (value.otherFiles ?? []).filter(file => file.kind === 'staged').length : 0, pending: null };
+  renderCommitChecks();
+}
+function checkItem(id, icon, text, warn, title) {
+  const span = document.createElement('span');
+  span.className = 'commit-check ' + (warn ? 'commit-check-warn' : 'commit-check-ok');
+  span.dataset.check = id;
+  if (warn) span.dataset.warn = 'true';
+  const mark = document.createElement('span');
+  setPanelIcon(mark, icon);
+  span.append(mark, document.createTextNode(text));
+  if (title) span.title = title;
+  return span;
+}
+// 푸시 전 한 줄: 원격, 브랜치, ahead. 원격 없음이면 게시할 원격과 브랜치를 보인다.
+function pushLine(snapshot) {
+  if (!snapshot?.branch || snapshot.branch === '(detached)') return null;
+  if (snapshot.upstream && !snapshot.ahead) return null;
+  const remote = snapshot.upstream ? snapshot.upstream.split('/')[0] : (snapshot.remote || 'origin');
+  const text = snapshot.upstream
+    ? '푸시: ' + snapshot.branch + ' → ' + snapshot.upstream + ' · ahead ' + snapshot.ahead + (snapshot.behind ? ' · behind ' + snapshot.behind : '')
+    : '게시: ' + snapshot.branch + ' → ' + remote + '/' + snapshot.branch + ' (새 원격 브랜치)';
+  const item = checkItem('push', 'arrow-up', text, !!snapshot.behind, text + (snapshot.behind ? ' · 원격에 아직 가져오지 않은 커밋이 있습니다' : ''));
+  item.classList.add('commit-check-push');
+  return item;
+}
 function renderCommitChecks() {
-  const value = identityCheck.root === commitState?.snapshot?.root ? identityCheck.value : null;
+  const snapshot = commitState?.snapshot;
+  const value = identityCheck.root === snapshot?.root ? identityCheck.value : null;
   const items = [];
+  const staged = stagedFilesOf(snapshot);
   const rule = value?.warnings?.find(item => item.id === 'email-rule');
-  if (rule) {
-    const span = document.createElement('span');
-    span.className = 'commit-check commit-check-warn';
-    span.dataset.check = 'identity';
-    const mark = document.createElement('span');
-    setPanelIcon(mark, 'alert');
-    span.append(mark, document.createTextNode('신원: ' + (value.commit?.email ?? '') + ' ≠ 기대 ' + value.expected));
-    span.title = '이 저장소의 기대 이메일(설정 > 작업공간 > Git 계정과 신원)과 user.email(' + (value.commit?.emailScope ?? '?') + ')이 다릅니다. 커밋은 막지 않습니다.';
-    items.push(span);
+  if (staged.length) {
+    const key = stagedKey(snapshot);
+    const secrets = secretCheck.key === key ? secretCheck : null;
+    if (!secrets || (secrets.pending && !secrets.findings)) items.push(checkItem('secrets', 'loader', '비밀 값 검사 중', false));
+    else if (!secrets.findings) items.push(checkItem('secrets', 'alert', '비밀 값 검사 못 함', true, '스테이지된 diff를 읽지 못했습니다.'));
+    else if (secrets.findings.length) {
+      const kinds = [...new Set(secrets.findings.map(item => item.kind))];
+      const files = secrets.findings.filter(item => item.kind === '.env 파일').map(item => item.detail);
+      items.push(checkItem('secrets', 'alert', '비밀 값 의심 ' + secrets.findings.length + '건', true,
+        '종류: ' + kinds.join(', ') + (files.length ? '\n파일: ' + files.join(', ') : '') + '\n커밋은 막지 않습니다. 스테이지 내용을 확인하세요.'));
+    } else items.push(checkItem('secrets', 'check', '비밀 값 없음' + (secrets.truncated ? '(앞부분만 검사)' : ''), false, '스테이지된 추가 줄에서 API 키·토큰·개인 키·.env를 찾지 못했습니다.'));
+    if (rule) items.push(checkItem('identity', 'alert', '신원: ' + (value.commit?.email ?? '') + ' ≠ 기대 ' + value.expected, true,
+      '이 저장소의 기대 이메일(설정 > 작업공간 > Git 계정과 신원)과 user.email(' + (value.commit?.emailScope ?? '?') + ')이 다릅니다. 커밋은 막지 않습니다.'));
+    else if (value?.commit?.email) items.push(checkItem('identity', 'check', '신원 ' + value.commit.email, false, 'user.email(' + (value.commit.emailScope ?? '?') + ')' + (value.expected ? ' · 기대 이메일과 같음' : '')));
+    else if (value) items.push(checkItem('identity', 'alert', '신원: user.email 없음', true, 'git config user.email이 없습니다.'));
+    const session = sessionCheck.key === stagedKey(snapshot) && sessionCheck.done ? sessionCheck : null;
+    const outside = session?.hasSession && session.outside > 0;
+    items.push(checkItem('staged', outside ? 'alert' : 'check', '스테이지 ' + staged.length + '개' + (outside ? ' · 세션 밖 변경 포함(' + session.outside + ')' : ''), outside,
+      outside ? '이 세션의 기준점 이후에 바뀌지 않은 파일이 스테이지에 들어 있습니다.' : session?.hasSession ? '모두 이 세션에서 바뀐 파일입니다.' : ''));
+  } else if (rule) {
+    items.push(checkItem('identity', 'alert', '신원: ' + (value.commit?.email ?? '') + ' ≠ 기대 ' + value.expected, true,
+      '이 저장소의 기대 이메일(설정 > 작업공간 > Git 계정과 신원)과 user.email(' + (value.commit?.emailScope ?? '?') + ')이 다릅니다. 커밋은 막지 않습니다.'));
   }
+  const push = pushLine(snapshot);
+  if (push) items.push(push);
   commitChecks.replaceChildren(...items);
   commitChecks.hidden = !items.length;
 }

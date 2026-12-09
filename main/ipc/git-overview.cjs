@@ -4,6 +4,7 @@ const path = require('node:path');
 const identityModule = require('../git-identity.cjs');
 const activityModule = require('../git-activity.cjs');
 const worktrees = require('../git-worktrees.cjs');
+const graph = require('../git-graph.cjs');
 
 const identity = identityModule.createIdentityService();
 
@@ -46,6 +47,14 @@ module.exports = ({ handle, app }) => {
     if (options !== undefined && options !== null && typeof options !== 'boolean' && typeof options !== 'object') throw new Error('정리 옵션이 올바르지 않습니다.');
     return worktrees.remove(cwd, directory, typeof options === 'boolean' ? { force: options } : options ?? {});
   });
+
+  // G5 커밋 그래프. 브랜치 만들기·cherry-pick·revert는 렌더러가 확인 대화상자를 거친 뒤에만 부른다.
+  handle('git-graph-log', (cwd, options) => graph.history(cwd, options ?? {}));
+  handle('git-graph-branch', (cwd, name, hash) => graph.createBranch(cwd, name, hash));
+  handle('git-graph-apply', (cwd, hash, kind) => graph.apply(cwd, hash, kind));
+  handle('git-graph-compare', (cwd, hash) => graph.compare(cwd, hash));
+  // G6 커밋 전 검사(비밀 값): 스테이지된 diff
+  handle('git-staged-diff', cwd => graph.stagedDiff(cwd));
 };
 
 module.exports.identity = identity;
