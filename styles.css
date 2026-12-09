@@ -853,6 +853,15 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 .command-sticky[data-status="ok"] .command-sticky-state { color: var(--success, var(--muted-foreground)); }
 .command-sticky-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .command-chip.command-chip-flash { outline: 2px solid var(--destructive); outline-offset: 1px; }
+/* C5: TUI 휠 안내(처음 한 번)와 인계 패인의 '이전 터미널 기록 보기'. 패인 오른쪽 위에 얹는다. */
+.terminal-tui-hint { position: absolute; top: 8px; right: 20px; z-index: 7; max-width: calc(100% - 40px); padding: 4px 10px;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--popover); color: var(--foreground); font-size: var(--text-xs, 12px);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 2px 8px rgb(0 0 0 / 0.3); cursor: pointer; }
+.pane-history-link { position: absolute; top: 6px; right: 18px; z-index: 6; display: flex; align-items: center; gap: 2px; padding: 2px 2px 2px 10px;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--popover); box-shadow: 0 2px 8px rgb(0 0 0 / 0.3); }
+.pane-history-open { padding: 2px 4px; border: 0; background: none; color: var(--foreground); font-size: var(--text-xs, 12px); text-decoration: underline; text-underline-offset: 2px; }
+.pane-history-hide { width: 20px; min-width: 20px; height: 20px; min-height: 20px; padding: 0; }
+.pane-history-hide .workbench-icon { width: 12px; height: 12px; }
 /* C4 긴 줄 보기 탭: 줄을 꺾지 않고 가로로 스크롤한다. */
 .text-viewer { display: flex; flex-direction: column; min-height: 0; }
 .text-viewer-info { flex: none; color: var(--muted-foreground); white-space: nowrap; }

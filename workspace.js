@@ -2016,6 +2016,7 @@ function executeHandoff(resolved, provider, promptText, { migrateQueue = true } 
     if (!tab) return restore();
     // 전달 확인(renderer/agents/deliveries.mjs): 새 에이전트가 그 뒤 턴을 시작하면 확인됨, 끝나면 실행됨.
     window.hermitDeliveries?.record({ kind: 'handoff', label: agentShortName(provider), pane: tab.activePane, task: next, from: task });
+    window.attachPreviousHistory?.(tab.activePane, resolved);
     return tab;
   }, restore);
 }

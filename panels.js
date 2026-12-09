@@ -131,7 +131,8 @@ function createWorkspaceSplit(horizontal) {
     divider.setPointerCapture(event.pointerId);
     divider.dataset.resizing = '';
   };
-  divider.onpointerup = divider.onpointercancel = () => delete divider.dataset.resizing;
+  // 끄는 동안 PTY 크기는 보내지 않는다(renderer.js fitPane). 놓으면 한 번 맞춰 보낸다.
+  divider.onpointerup = divider.onpointercancel = () => { delete divider.dataset.resizing; scheduleFit(); };
   divider.onpointermove = event => {
     if (!divider.hasPointerCapture(event.pointerId)) return;
     const rect = split.getBoundingClientRect();

@@ -491,6 +491,20 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     };
   }
 
+  const tuiWheelHintKey = 'hermit-tui-wheel-hint-v1';
+  function showTuiWheelHint(pane) {
+    pane.section.querySelector('.terminal-tui-hint')?.remove();
+    const hint = document.createElement('button');
+    hint.type = 'button';
+    hint.className = 'terminal-tui-hint';
+    hint.setAttribute('role', 'status');
+    hint.textContent = 'TUI 화면 · 기록 스크롤은 CLI가 처리';
+    hint.title = '전체 화면 앱(TUI)에서는 휠이 앱으로 갑니다. 지난 출력은 앱 안에서 스크롤하거나\n터미널 메뉴의 \'최근 출력 줄바꿈 없이 보기\'로 봅니다. 누르면 닫힙니다.';
+    hint.onclick = () => { hint.remove(); pane.terminal.focus(); };
+    pane.section.append(hint);
+    setTimeout(() => hint.remove(), 6000);
+  }
+
   async function attach(pane) {
     if (pane.featuresAttached) return;
     pane.featuresAttached = true;
@@ -525,6 +539,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     pane.terminal.onWriteParsed(() => { if (scrolledUp()) writeSeen = true; queueScrollable(); });
     pane.terminal.buffer.onBufferChange(queueScrollable);
     queueScrollable();
+    // C5: 대체 화면(TUI)에서 휠을 처음 쓸 때 한 번만 안내한다. 휠은 앱으로 가고 기록 스크롤은 그 앱이 맡는다.
+    pane.section.addEventListener('wheel', event => {
+      if (event.ctrlKey || pane.terminal.buffer.active.type !== 'alternate' || localStorage.getItem(tuiWheelHintKey)) return;
+      localStorage.setItem(tuiWheelHintKey, String(Date.now()));
+      showTuiWheelHint(pane);
+    }, { passive: true });
     // 대체 화면에서 휠을 화살표 키로 바꾸지 않게 할 수 있다(입력창이 위 화살표를 이전 프롬프트로 쓰는 TUI).
     pane.terminal.attachCustomWheelEventHandler(event => {
       if (event.ctrlKey) return false;

@@ -621,16 +621,25 @@ function renderResults() {
 }
 
 
-// 화면 맞춤(xterm fit)은 곧바로 하고, PTY 크기 변경은 마지막 변경 뒤 잠시 기다려 한 번만 보낸다(계획 03.3 S1).
-// 분할선·사이드바를 끄는 동안 PTY 크기가 초당 수십 번 바뀌면 ConPTY와 에이전트 TUI가 화면을 매번 다시 그려
-// 스크롤백에 같은 화면이 쌓이고, 위로 올려 보던 위치가 밀렸다.
-const ptyResizeDelay = 150;
+// 계획 03.3 S1: 분할선·사이드바를 끄는 동안 PTY 크기가 초당 수십 번 바뀌면 ConPTY와 에이전트 TUI가 화면을 매번 다시 그렸다.
+// 화면 맞춤(xterm fit)은 곧바로 한다. PTY 크기 변경은 처음 바뀔 때 곧바로 보내고, 계속 바뀌면 150ms에 한 번까지만 보낸다.
+// C6(메모 10) 재현 하니스(test/smoke/9zc-c5-c6.cjs) 측정: 출력이 흐르는 동안 xterm과 ConPTY의 크기가 어긋난 시간만큼
+// ConPTY의 커서 이동이 다른 행 수에서 그려져 스크롤백에 같은 줄이 쌓였다. 마지막 변경 뒤 150ms를 기다리던 방식은
+// 창 리사이즈에서 34~41줄이 겹쳤고(행이 바뀔 때 400ms로 늘려도 그대로), 창을 쉬지 않고 끌면 끝날 때까지 보내지 않아 권한 상자
+// 15개가 스크롤백에 남기도 했다. 곧바로 보내고 150ms에 한 번까지로 묶으면 겹침 6~15줄, 남은 상자 0.
+// 분할선을 끄는 동안에는 보내지 않고 놓을 때 한 번 보낸다(끄는 동안 여러 번 보내면 줄이 빠지거나 겹쳤다).
+// 숨은 패인은 scheduleFit이 맞추지 않으므로 보일 때 한 번 보낸다.
+const ptyResizeGap = 150;
 function fitPane(pane) {
   if (!pane.host.clientWidth || !pane.host.clientHeight) return;
   pane.fit.fit();
   if (!pane.running) return;
   clearTimeout(pane.resizeTimer);
-  pane.resizeTimer = setTimeout(() => sendPtyResize(pane), ptyResizeDelay);
+  pane.resizeTimer = 0;
+  if (document.querySelector('.workspace-divider[data-resizing]')) return;
+  const wait = ptyResizeGap - (performance.now() - (pane.lastPtyResizeAt ?? -Infinity));
+  if (wait <= 0) sendPtyResize(pane);
+  else pane.resizeTimer = setTimeout(() => sendPtyResize(pane), wait);
 }
 
 function sendPtyResize(pane) {
@@ -638,6 +647,7 @@ function sendPtyResize(pane) {
   const { cols, rows } = pane.terminal;
   if (!pane.running || !panes.has(pane.id) || (pane.size?.cols === cols && pane.size?.rows === rows)) return;
   pane.size = { cols, rows };
+  pane.lastPtyResizeAt = performance.now();
   pane.ptyResizes = (pane.ptyResizes ?? 0) + 1;
   api.resize(pane.id, cols, rows).catch(error => {
     if (panes.has(pane.id) && pane.running) report(error);
@@ -1040,6 +1050,32 @@ function openUnwrappedView(pane) {
   return window.hermitTextViewer.open({ title: selection ? '선택 영역' : '최근 출력', source, text, area: pane.tab.workArea ?? workAreaFor() });
 }
 window.openUnwrappedView = openUnwrappedView;
+
+// C5: 인계로 연 새 패인에 '이전 터미널 기록 보기'를 둔다. 원래 터미널이 열려 있으면 지금 기록을, 닫혔으면
+// 인계할 때 떠 둔 기록(최근 2,000행)을 긴 줄 보기 탭에 연다. ×로 숨긴다.
+function attachPreviousHistory(pane, source) {
+  if (!pane?.section || !source?.pane) return;
+  const sourceId = source.pane.id;
+  const name = source.name || paneTitle(source.pane.launcher);
+  const snapshot = panes.has(sourceId) ? unwrappedRecent(source.pane) : '';
+  const bar = document.createElement('div');
+  bar.className = 'pane-history-link';
+  const open = button('이전 터미널 기록 보기', () => {
+    const live = panes.get(sourceId);
+    window.hermitTextViewer?.open({ title: '이전 터미널 기록', source: name + (live ? '' : ' · 인계 때 기록'),
+      text: live ? unwrappedRecent(live) : snapshot, area: pane.tab.workArea ?? workAreaFor() });
+  });
+  open.className = 'pane-history-open';
+  open.title = name + '의 기록을 줄바꿈 없이 엽니다';
+  const hide = button('', () => bar.remove());
+  hide.className = 'icon-button pane-history-hide';
+  hide.title = hide.ariaLabel = '숨기기';
+  setPanelIcon(hide, 'close');
+  bar.append(open, hide);
+  pane.section.append(bar);
+  pane.previousHistory = { sourceId, name };
+}
+window.attachPreviousHistory = attachPreviousHistory;
 
 function disposeRecord(record) {
   record?.decoration?.dispose();
