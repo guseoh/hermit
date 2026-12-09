@@ -33,7 +33,7 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
     );
 
     // 1) 2×2 분할 + 셸 3개 + Claude 승인 대기 1개 + Codex 작업 중 1개 구성
-    const setupInfo = await evaluate(`(async () => {
+    await evaluate(`(async () => {
       const cwd = ${JSON.stringify(cwd)};
       const created = [];
       // 이미 1개면 오른쪽으로 1회 분할해 2열을 만들고, 각 열을 아래로 분할해 2×2(4패인)를 만든다.
@@ -69,11 +69,18 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
         if (other) activateWorkAreaTab(other);
       }
 
-      // 새 셸이 처음 뜰 때 ConPTY가 화면을 지우고 다시 그린다. 그 전에 xterm에 쓴 승인 화면은 지워져 판정기가 아무것도 못 읽고
-      // 행이 '확인 필요'가 된다(느린 CI에서 실패). 첫 프롬프트가 뜬 뒤(최대 30초)에 상태를 심고 화면을 쓴다.
-      for (const pane of [paneClaude, paneBottomLeft, paneBottomRight]) {
-        for (let i = 0; i < 300 && pane && !pane.atPrompt; i++) await new Promise(resolve => setTimeout(resolve, 100));
-      }
+      window.__u2Setup = { created, paneClaude, paneBottomLeft, paneBottomRight, extraPane };
+      return 0;
+    })()`);
+    // 새 셸이 처음 뜰 때 ConPTY가 화면을 지우고 다시 그린다. 그 전에 xterm에 쓴 승인 화면은 지워져 판정기가 아무것도 못 읽고
+    // 행이 '확인 필요'가 된다(느린 CI에서 실패). 첫 프롬프트가 뜬 뒤(최대 30초)에 상태를 심고 화면을 쓴다.
+    // 기다림은 하니스에서 한다(한 번의 evaluate는 12초를 넘기면 끊긴다).
+    await waitFor(() => evaluate(`['paneClaude', 'paneBottomLeft', 'paneBottomRight'].every(key => !window.__u2Setup[key] || window.__u2Setup[key].atPrompt)`), '2×2 셸 첫 프롬프트', 30000);
+    // PTY 크기 보내기는 바뀌는 즉시 나간다(C6). 분할 직후의 크기 변경이 화면을 쓴 뒤에 닿으면 ConPTY가 화면을 다시 그려
+    // 직접 쓴 승인 화면이 지워진다. 마지막 크기 보내기 뒤 0.6초 조용해질 때까지 기다린다.
+    await waitFor(() => evaluate(`(() => { const p = window.__u2Setup.paneClaude; return !p || (!p.resizeTimer && performance.now() - (p.lastPtyResizeAt ?? -Infinity) > 600); })()`), '승인 화면 패인 크기 안정', 10000);
+    const setupInfo = await evaluate(`(async () => {
+      const { created, paneClaude, paneBottomLeft, paneBottomRight, extraPane } = window.__u2Setup;
       const now = Date.now();
       // 패널 2(오른쪽 위): Claude 승인 대기 (4분째) — 실제 승인 화면 출력 + hookState로 안정 유지
       if (paneClaude) {
