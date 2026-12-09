@@ -535,6 +535,7 @@ app.whenReady().then(() => {
   });
   handle('files-search', (root, query, options) => files.searchText(root, query, options));
   handle('files-read', (root, relative) => files.readText(root, relative));
+  handle('files-read-bytes', (root, relative, kind) => files.readBytes(root, relative, kind));
   handle('editors-list', () => editors.findEditors().map(({ id, name }) => ({ id, name })));
   // 파일을 외부 편집기의 그 줄로 연다. gitRoot면 root를 Git 루트로 바꿔 diff 경로(루트 기준)를 해석한다. 편집기가 없으면 기본 앱으로 연다.
   handle('editor-open', async (editorId, root, relative, line, gitRoot) => {

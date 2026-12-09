@@ -75,18 +75,45 @@ export function parseBlocks(text) {
 
 // 인라인: 코드가 가장 먼저 잡히고, 그 안은 서식을 해석하지 않는다.
 const inlinePattern = /(`+)([\s\S]*?[^`])\1(?!`)|\*\*([^*]+?)\*\*|~~([^~]+?)~~|(?<![\w*])\*(?!\s)([^*]+?)(?<!\s)\*(?![\w*])|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"`])/g;
+// 파일 미리보기(C9): 상대 경로 링크 [글](docs/a.md)와 이미지 ![설명](img/a.png)도 읽는다. 채팅 답변에서는 쓰지 않는다.
+const localInlinePattern = /(`+)([\s\S]*?[^`])\1(?!`)|\*\*([^*]+?)\*\*|~~([^~]+?)~~|(?<![\w*])\*(?!\s)([^*]+?)(?<!\s)\*(?![\w*])|\[([^\]]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"`])|!\[([^\]]*)\]\(([^)\s]+)\)/g;
 
-export function parseInline(text) {
+// 미리보기의 상대 경로를 작업 폴더 기준 경로로 바꾼다. 문서 폴더(dir) 기준으로 잇고, 작업 폴더 밖·절대 경로·주소·.git은 null.
+// 반환: { path, anchor } (path는 '/'로 잇는 상대 경로). '#제목'만 있는 링크는 { path: null, anchor }.
+export function resolveLocalRef(dir, href) {
+  const raw = String(href ?? '').trim();
+  if (!raw || raw.length > 1024) return null;
+  const hashAt = raw.indexOf('#');
+  const anchor = hashAt >= 0 ? raw.slice(hashAt + 1) : '';
+  let target = (hashAt >= 0 ? raw.slice(0, hashAt) : raw).split('?')[0];
+  if (!target) return anchor ? { path: null, anchor } : null;
+  try { target = decodeURIComponent(target); } catch { return null; }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(target) || /^[\\/]/.test(target)) return null;
+  const parts = String(dir ?? '').split(/[\\/]/).filter(Boolean);
+  for (const part of target.split(/[\\/]/)) {
+    if (!part || part === '.') continue;
+    if (part === '..') { if (!parts.length) return null; parts.pop(); continue; }
+    if (part.toLowerCase() === '.git') return null;
+    parts.push(part);
+  }
+  return parts.length ? { path: parts.join('/'), anchor } : null;
+}
+
+export function parseInline(text, options = {}) {
   const tokens = [];
   let last = 0;
-  for (const match of String(text).matchAll(inlinePattern)) {
+  const local = options.local === true;
+  for (const match of String(text).matchAll(local ? localInlinePattern : inlinePattern)) {
     if (match.index > last) tokens.push({ type: 'text', text: text.slice(last, match.index) });
     if (match[1]) tokens.push({ type: 'code', text: match[2] });
-    else if (match[3] !== undefined) tokens.push({ type: 'strong', children: parseInline(match[3]) });
-    else if (match[4] !== undefined) tokens.push({ type: 'del', children: parseInline(match[4]) });
-    else if (match[5] !== undefined) tokens.push({ type: 'em', children: parseInline(match[5]) });
-    else if (match[6] !== undefined) tokens.push({ type: 'link', href: match[7], children: parseInline(match[6]) });
-    else tokens.push({ type: 'link', href: match[8], children: [{ type: 'text', text: match[8] }] });
+    else if (match[3] !== undefined) tokens.push({ type: 'strong', children: parseInline(match[3], options) });
+    else if (match[4] !== undefined) tokens.push({ type: 'del', children: parseInline(match[4], options) });
+    else if (match[5] !== undefined) tokens.push({ type: 'em', children: parseInline(match[5], options) });
+    else if (match[6] !== undefined) {
+      const href = match[7];
+      tokens.push({ type: 'link', href, ...(/^https?:\/\//i.test(href) ? {} : { local: true }), children: parseInline(match[6], options) });
+    } else if (match[8] !== undefined) tokens.push({ type: 'link', href: match[8], children: [{ type: 'text', text: match[8] }] });
+    else tokens.push({ type: 'image', src: match[10], alt: match[9] });
     last = match.index + match[0].length;
   }
   if (last < text.length) tokens.push({ type: 'text', text: text.slice(last) });
@@ -159,8 +186,23 @@ function appendInline(parent, tokens) {
       parent.append(code);
       continue;
     }
+    if (token.type === 'image') {
+      // 자리만 만든다. 파일 미리보기가 작업 폴더 안의 이미지만 읽어 채운다(그 밖은 이 글자로 남는다).
+      const image = document.createElement('span');
+      image.className = 'md-image';
+      image.dataset.src = token.src;
+      image.textContent = token.alt ? `[이미지: ${token.alt}]` : '[이미지]';
+      image.title = token.src;
+      parent.append(image);
+      continue;
+    }
     const element = document.createElement(token.type === 'link' ? 'a' : token.type);
-    if (token.type === 'link') {
+    if (token.type === 'link' && token.local) {
+      element.href = '#';
+      element.className = 'md-link md-local-link';
+      element.dataset.path = token.href;
+      element.title = token.href;
+    } else if (token.type === 'link') {
       element.href = token.href;
       element.className = 'md-link';
       element.title = token.href;
@@ -171,12 +213,12 @@ function appendInline(parent, tokens) {
   }
 }
 
-function inlineElement(tag, text) {
+function inlineElement(tag, text, options = {}) {
   const element = document.createElement(tag);
   // 문단 안의 줄바꿈은 그대로 보여 준다(에이전트 답변은 줄 단위로 쓰는 경우가 많다).
   String(text).split('\n').forEach((line, index) => {
     if (index) element.append(document.createElement('br'));
-    appendInline(element, parseInline(line));
+    appendInline(element, parseInline(line, options));
   });
   return element;
 }
@@ -218,7 +260,7 @@ function codeBlock(block) {
   return wrapper;
 }
 
-function listElement(block) {
+function listElement(block, options = {}) {
   const root = document.createElement(block.ordered ? 'ol' : 'ul');
   if (block.ordered && block.items[0]?.start > 1) root.start = block.items[0].start;
   const stack = [{ depth: 0, list: root }];
@@ -229,7 +271,7 @@ function listElement(block) {
       stack.at(-1).list.lastElementChild.append(nested);
       stack.push({ depth: item.depth, list: nested });
     }
-    const li = inlineElement('li', item.text);
+    const li = inlineElement('li', item.text, options);
     if (item.checked !== undefined) {
       li.classList.add('md-task');
       const box = document.createElement('input');
@@ -244,31 +286,32 @@ function listElement(block) {
   return root;
 }
 
-function blockElement(block) {
+function blockElement(block, options = {}) {
   if (block.type === 'code') return codeBlock(block);
   if (block.type === 'rule') return document.createElement('hr');
-  if (block.type === 'heading') return inlineElement('h' + block.level, block.text);
-  if (block.type === 'quote') return inlineElement('blockquote', block.text);
-  if (block.type === 'list') return listElement(block);
+  if (block.type === 'heading') return inlineElement('h' + block.level, block.text, options);
+  if (block.type === 'quote') return inlineElement('blockquote', block.text, options);
+  if (block.type === 'list') return listElement(block, options);
   if (block.type === 'table') {
     const table = document.createElement('table');
     const head = table.createTHead().insertRow();
-    for (const cell of block.header) head.append(inlineElement('th', cell));
+    for (const cell of block.header) head.append(inlineElement('th', cell, options));
     const body = table.createTBody();
     for (const row of block.rows) {
       const tr = body.insertRow();
-      for (const cell of row) tr.append(inlineElement('td', cell));
+      for (const cell of row) tr.append(inlineElement('td', cell, options));
     }
     const scroll = document.createElement('div');
     scroll.className = 'md-table';
     scroll.append(table);
     return scroll;
   }
-  return inlineElement('p', block.text);
+  return inlineElement('p', block.text, options);
 }
 
 // 같은 원문의 블록은 그대로 두고, 처음 달라진 블록부터 다시 그린다.
-export function renderMarkdown(node, text) {
+// options.local: 상대 경로 링크와 이미지 자리를 만든다(파일 미리보기 전용).
+export function renderMarkdown(node, text, options = {}) {
   if (node.dataset.source === text) return;
   node.dataset.source = text;
   const blocks = parseBlocks(text);
@@ -279,7 +322,7 @@ export function renderMarkdown(node, text) {
   else for (const entry of previous.slice(same)) entry.element.remove();
   const next = previous.slice(0, same);
   for (const block of blocks.slice(same)) {
-    const element = blockElement(block);
+    const element = blockElement(block, options);
     node.append(element);
     next.push({ source: block.source, element });
   }
@@ -290,9 +333,9 @@ if (typeof document !== 'undefined') {
   // 링크는 앱 창 안에서 열지 않고 기본 브라우저로 연다.
   document.addEventListener('click', event => {
     const link = event.target.closest?.('a.md-link');
-    if (!link) return;
+    if (!link || link.classList.contains('md-local-link')) return;
     event.preventDefault();
     window.workbench?.openLink(link.href).catch(error => window.report?.(error));
   });
-  window.markdown = { parseBlocks, parseInline, highlightTokens, renderMarkdown };
+  window.markdown = { parseBlocks, parseInline, highlightTokens, renderMarkdown, resolveLocalRef };
 }

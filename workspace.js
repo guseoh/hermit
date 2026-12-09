@@ -2247,7 +2247,7 @@ function describeWorkTab(tab) {
   if (tab.icon === 'web') return { type: 'preview', cwd: tab.cwd, address: tab.previewAddress };
   if (tab.agentsBoard) return { type: 'agents' };
   if (tab.orchestration) return { type: 'orchestration' };
-  if (tab.sourceFile) return { type: 'source', root: tab.sourceFile.root, path: tab.sourceFile.path, line: tab.sourceLine };
+  if (tab.sourceFile) return { type: 'source', root: tab.sourceFile.root, path: tab.sourceFile.path, line: tab.sourceLine, ...(tab.sourceMode ? { mode: tab.sourceMode } : {}) };
   if (tab.diffEntry) return { type: 'diff', ...tab.diffEntry };
   if (tab.isAgentChat) return { type: 'agent-chat', conversationId: tab.conversationId || tab.chatId, provider: tab.provider, cwd: tab.cwd, name: tab.name };
   return null;
@@ -2546,22 +2546,30 @@ function filterTabMenu() {
       entry.hidden = !(entry.textContent + ' ' + (entry.dataset.search ?? '')).toLowerCase().includes(query);
       if (!entry.hidden) matches++;
     }
+    // 하위 메뉴(WSL 배포판): 검색 중에는 맞는 항목이 있으면 펼치고, 검색을 지우면 접은 상태로 돌린다.
+    for (const sub of group.querySelectorAll('.tab-menu-sub')) {
+      const toggle = sub.previousElementSibling;
+      sub.hidden = query ? !sub.querySelector('button:not([hidden])') : toggle?.getAttribute('aria-expanded') !== 'true';
+      if (query && toggle && !sub.hidden) toggle.hidden = false;
+    }
     group.hidden = entries.every(entry => entry.hidden);
   }
   byId('new-tab-no-results').hidden = matches > 0;
 }
+// 메뉴에서 실제로 보이는 항목(접힌 하위 메뉴 안은 뺀다): 화살표 이동과 Enter가 쓴다.
+const visibleTabMenuItems = () => [...tabMenu.querySelectorAll('.tab-menu-group:not([hidden]) button:not([hidden])')].filter(item => !item.closest('.tab-menu-sub[hidden]'));
 tabSearch.oninput = filterTabMenu;
 tabSearch.onkeydown = event => {
   if (event.isComposing || event.keyCode === 229) return;
   if (event.key !== 'Enter' && event.key !== 'ArrowDown') return;
   event.preventDefault();
-  const first = tabMenu.querySelector('.tab-menu-group:not([hidden]) button:not([hidden])');
+  const first = visibleTabMenuItems()[0];
   if (event.key === 'Enter') first?.click();
   else first?.focus();
 };
 tabMenu.addEventListener('keydown', event => {
   if (event.target === tabSearch) return;
-  const items = [...tabMenu.querySelectorAll('.tab-menu-group:not([hidden]) button:not([hidden])')];
+  const items = visibleTabMenuItems();
   const index = items.indexOf(document.activeElement);
   if (event.key === 'ArrowUp' && index === 0) { event.preventDefault(); tabSearch.focus(); return; }
   const next = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: items.length - 1 }[event.key];
@@ -2576,6 +2584,10 @@ function openNewTabMenu(trigger, panel = focusedPanel) {
   tabMenuArea = workAreaFor(panel);
   tabMenuTrigger = trigger;
   tabSearch.value = '';
+  // 메뉴 첫 줄: 이 메뉴에서 Ctrl+T(기본 셸)를 누르면 열릴 프로필과 폴더.
+  const hint = newTerminalHint(tabMenuArea);
+  const target = byId('new-tab-target');
+  if (target) { target.textContent = hint.text; target.title = hint.folder || ''; }
   filterTabMenu();
   tabMenu.style.left = '0px';
   tabMenu.style.top = '0px';
@@ -2602,6 +2614,16 @@ function menuArea() {
 function areaFolder(area) {
   return area.current?.activePane?.promptDirectory || area.current?.activePane?.cwd || area.current?.cwd || area.current?.task?.cwd;
 }
+// C7: 다음 +·Ctrl+T가 실제로 쓸 프로필과 폴더. newShellTab·openProfileTerminal과 같은 순서로 고른다
+// (프로필의 시작 폴더 → 이 탭 영역의 폴더 → 작업 → 현재 패인 → 홈).
+function newTerminalHint(area = workAreaFor()) {
+  if (!panelTree.contains(area?.panel)) area = workAreaFor();
+  const profile = window.hermitProfiles?.resolve?.(undefined) ?? null;
+  const folder = profile?.cwd || (areaFolder(area) ?? actionTask()?.cwd ?? currentPane()?.cwd ?? '');
+  const name = folder ? String(folder).replace(/[\\/]+$/, '').split(/[\\/]/).at(-1) || folder : '홈 폴더';
+  return { text: `새 터미널: ${profile?.name ?? 'Windows PowerShell 5.1'} · ${name}`, folder, profile: profile?.id ?? 'powershell' };
+}
+window.newTerminalHint = newTerminalHint;
 
 // 기본 셸 프로필로 새 터미널 탭(Ctrl+T, 탭바의 +).
 async function newShellTab(folder, area = workAreaFor()) {

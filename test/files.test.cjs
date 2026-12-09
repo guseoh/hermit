@@ -75,3 +75,19 @@ test('소스 탭용 읽기: 작업 폴더 안의 텍스트만', async () => {
   await assert.rejects(readText(root, '../x'), /밖의 경로/);
   await assert.rejects(readText(root, 'src'), /텍스트 파일/);
 });
+
+test('C9 이미지 바이트 읽기: 작업 폴더 안의 이미지만, 종류·크기·경로를 검사한다', async () => {
+  const { readBytes } = require('../main/files.cjs');
+  const root = fixture();
+  fs.mkdirSync(path.join(root, 'img'));
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  fs.writeFileSync(path.join(root, 'img', 'a.png'), png);
+  const read = await readBytes(root, 'img/a.png', 'image');
+  assert.equal(read.path, 'img/a.png');
+  assert.equal(read.mime, 'image/png');
+  assert.deepEqual([...read.bytes], [...png]);
+  await assert.rejects(readBytes(root, 'src/app.js', 'image'), /이 종류로 열 수 없는/);
+  await assert.rejects(readBytes(root, '../outside.png', 'image'), /작업 폴더 밖/);
+  await assert.rejects(readBytes(root, 'img/a.png', 'video'), /알 수 없는 파일 종류/);
+  await assert.rejects(readBytes(root, '.git/HEAD.png', 'image'), /\.git/);
+});

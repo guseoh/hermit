@@ -2,6 +2,7 @@
 //   외관 & 테마 · 터미널 · 셸 & 에이전트 프로필 · 작업공간 & Worktree · 지침 & MCP · 알림 & 업데이트 · 단축키 & 상태바
 // 터미널 설정은 renderer/core/terminal-config.mjs, 프로필은 renderer/core/profiles.mjs, 단축키는 keybindings.js가 저장한다.
 // 바꾸면 바로 반영되고(열린 터미널 포함), 따로 저장 단추가 없다.
+import { settingsQueryAlternatives, matchesSettingsQuery } from '../core/settings-search.mjs';
 import { schemes, colorKeys, ansiKeys, schemeTheme } from '../core/terminal-schemes.mjs';
 import { loadPolicy, savePolicy, setRoleRule, POLICY_PERMISSIONS, PERMISSION_LABELS } from '../core/agent-policy.mjs';
 import { VALID_EFFORT_VALUES } from '../core/model-switch.mjs';
@@ -924,6 +925,8 @@ function buildProfilesPane() {
     const defaultId = window.hermitProfiles?.defaultId;
     list.replaceChildren(...profiles.map(profile => {
       const line = el('div', 'settings-hub-row profile-row');
+      // 설정 검색(C7): '시작 폴더'·'새 터미널 위치' 같은 말로도 셸 프로필 줄을 찾는다(편집에서 시작 폴더를 정한다).
+      if (!profile.agent) line.dataset.searchKeywords = '시작 폴더 새 터미널 기본 셸 프로필';
       const text = el('span');
       const name = el('strong', '', profile.name);
       if (profile.accent) { name.classList.add('has-accent'); name.style.setProperty('--tab-accent', profile.accent); }
@@ -1708,7 +1711,9 @@ function initSettingsHub() {
   shell.append(nav, body);
 
   function applySettingsSearch(raw) {
-    const tokens = String(raw ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+    // C7: 동의어로 넓힌 검색어 묶음(하나라도 맞으면 보인다). 행의 data-search-keywords도 함께 본다.
+    const alternatives = settingsQueryAlternatives(raw);
+    const tokens = alternatives[0] ?? [];
     for (const [id, elements] of panes) {
       for (const paneEl of elements) {
         const rows = paneEl.querySelectorAll('.settings-hub-row, .app-setting-row');
@@ -1723,16 +1728,15 @@ function initSettingsHub() {
         for (const r of rows) {
           const cardHead = r.closest('.settings-hub-card, fieldset')?.querySelector('.settings-hub-card-head, legend')?.textContent ?? '';
           const ariaLabels = [...r.querySelectorAll('[aria-label]')].map(n => n.getAttribute('aria-label')).join(' ');
-          const haystack = ((r.textContent ?? '') + ' ' + cardHead + ' ' + ariaLabels).toLowerCase();
-          const hit = tokens.every(tok => haystack.includes(tok));
+          const haystack = ((r.textContent ?? '') + ' ' + cardHead + ' ' + ariaLabels + ' ' + (r.dataset.searchKeywords ?? '')).toLowerCase();
+          const hit = matchesSettingsQuery(haystack, alternatives);
           r.hidden = !hit;
           if (hit) anyInPane = true;
         }
         for (const c of cards) {
           const cardRows = [...c.querySelectorAll('.settings-hub-row, .app-setting-row')];
           if (!cardRows.length) {
-            const text = (c.textContent ?? '').toLowerCase();
-            c.hidden = !tokens.every(tok => text.includes(tok));
+            c.hidden = !matchesSettingsQuery(c.textContent ?? '', alternatives);
           } else c.hidden = !cardRows.some(r => !r.hidden);
           if (!c.hidden) anyInPane = true;
         }
