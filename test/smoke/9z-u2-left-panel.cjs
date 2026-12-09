@@ -120,6 +120,17 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
 
     createdPaneIds.push(...setupInfo.created);
     assert.equal(setupInfo.leavesCount, 4, '2×2 분할(4개 패인) 생성');
+    // 화면 판정기(B9)가 승인 화면 출력을 읽으면 대기 시작을 '지금'으로 확정한다. 판정이 끝난 뒤(최대 1.5초) 4분 전으로 다시 심어
+    // 느린 전체 실행에서 판정이 단언보다 늦게 돌아 '방금'이 되는 경합을 없앤다.
+    await evaluate(`(async () => {
+      const pane = panes.get(${JSON.stringify(setupInfo.claudeId)});
+      if (!pane) return false;
+      const planted = pane.detectedWaitingSince;
+      for (let i = 0; i < 15 && pane.detectedWaitingSince === planted; i++) await new Promise(resolve => setTimeout(resolve, 100));
+      pane.detectedWaitingSince = Date.now() - 4 * 60000;
+      tasksSidebar();
+      return true;
+    })()`);
     await sleep(150);
 
     // 2) B5: 0이 아닌 칩(working, waiting)만 표시되고, 0인 칩(failed, done)은 숨겨진다.
