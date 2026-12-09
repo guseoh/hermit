@@ -1,6 +1,6 @@
 // Task 07.5: 이어받기 맥락 고르기 — 항목(없는 것은 이유와 함께 꺼짐), 항목을 끄면 내용에서 빠지고, 직접 고친 내용은 덮어쓰지 않는다.
 // 대상이 열리지 않으면 새 작업을 지우고 대기열을 원래 작업으로 되돌린다.
-module.exports = async ({ evaluate, waitFor, assert, fs, path, fixtures }) => {
+module.exports = async ({ evaluate, waitFor, assert, shot, fs, path, fixtures }) => {
   const repo = fixtures[1].cwd;
   fs.writeFileSync(path.join(repo, 'handoff-smoke.txt'), 'handoff\n');
   const task = 'tasks.find(t => t.id === ' + JSON.stringify(fixtures[1].id) + ')';
@@ -11,8 +11,13 @@ module.exports = async ({ evaluate, waitFor, assert, fs, path, fixtures }) => {
     assert.equal(await evaluate(item('verification') + '.querySelector("input").checked'), true);
     assert.equal(await evaluate(item('verification') + '.querySelector("small").textContent'), 'npm test · 실패');
     assert.deepEqual(await evaluate(`[${item('notes')}.querySelector("input").disabled, ${item('notes')}.querySelector("small").textContent]`), [true, '연결한 노트가 없습니다']);
+    assert.match(await evaluate('byId("handoff-text").value'), /^\[Hermit 인계\]/);
     assert.match(await evaluate('byId("handoff-text").value'), /handoff-smoke\.txt/);
-    assert.match(await evaluate('byId("handoff-text").value'), /^## 검증 결과$/m);
+    assert.match(await evaluate('byId("handoff-text").value'), /^## 검증$/m);
+    assert.doesNotMatch(await evaluate('byId("handoff-text").value'), /^## 끝낼 때$/m);
+    assert.match(await evaluate('byId("handoff-length").textContent'), /예상 길이 [\d,]+자 \(≈ [\d,]+ 토큰\)/);
+    assert.ok(await evaluate(item('git') + '.querySelector(".handoff-item-source")?.textContent?.includes("git ")'), '출처 표시');
+    await shot('e5-handoff-dialog');
 
     // Git 변경 요약을 끄면 내용에서 빠진다.
     await evaluate(`(() => { const box = ${item('git')}.querySelector("input"); box.checked = false; box.dispatchEvent(new Event("change")); return true; })()`);
@@ -24,7 +29,7 @@ module.exports = async ({ evaluate, waitFor, assert, fs, path, fixtures }) => {
     assert.match(await evaluate('byId("handoff-text").value'), /직접 덧붙임/);
     assert.equal(await evaluate('byId("handoff-rebuild").hidden'), false);
     await evaluate('byId("handoff-rebuild").click(); 0');
-    assert.doesNotMatch(await evaluate('byId("handoff-text").value'), /직접 덧붙임|^## 검증 결과$/m);
+    assert.doesNotMatch(await evaluate('byId("handoff-text").value'), /직접 덧붙임|^## 검증$/m);
     await evaluate('byId("handoff-dialog").close(); 0');
 
     // 대상이 열리지 않으면: 새 작업은 남지 않고 대기열은 원래 작업으로 돌아온다.

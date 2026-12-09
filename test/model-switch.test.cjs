@@ -66,3 +66,27 @@ test('didModelSwitchConfirm: 로컬 명령 기록 또는 assistant 모델 변경
     session: { model: 'claude-sonnet-4-6', lastModelSwitch: { model: 'sonnet', at: 2000 } }
   }), false, '이전 기록만 있으면 미확인');
 });
+
+test('E3 didConfigSwitchConfirm: 재개 재시작 뒤 모델·추론 확인', async () => {
+  const { didConfigSwitchConfirm } = await load();
+  assert.equal(didConfigSwitchConfirm({
+    targetModel: 'gpt-5.4',
+    baselineModel: 'gpt-5.3-codex',
+    baselineSwitchAt: 1000,
+    session: { model: 'gpt-5.4', updatedAt: 2000 }
+  }), true);
+
+  assert.equal(didConfigSwitchConfirm({
+    targetModel: null,
+    targetEffort: 'high',
+    baselineSwitchAt: 1000,
+    session: { model: 'claude-opus-5-5', effort: 'high', updatedAt: 2000 }
+  }), true);
+
+  assert.equal(didConfigSwitchConfirm({
+    targetModel: 'gpt-5.4',
+    baselineModel: 'gpt-5.3-codex',
+    baselineSwitchAt: 1000,
+    session: { model: 'gpt-5.3-codex', updatedAt: 1500 }
+  }), false);
+});

@@ -8,6 +8,7 @@
 
 // 정렬 순서: 입력 대기 → 실패 → 완료(안 봄) → 작업 중 → 실행 중 → 유휴(사용자 결정: 유휴 셸은 맨 아래).
 export const stateOrder = ['waiting', 'failed', 'done', 'working', 'running', 'idle'];
+export const SORT_DWELL_MS = 700;
 export const stateLabels = { waiting: '입력 대기', failed: '실패', done: '완료', working: '작업 중', running: '실행 중', idle: '유휴' };
 // 셸에서 이만큼 넘게 돈 명령이 보지 않는 사이 끝나면 완료(안 봄)로 알린다. 짧은 명령까지 알리면 목록이 늘 흔들린다.
 export const longCommandMs = 10000;
@@ -64,6 +65,68 @@ export function sortTerminals(items) {
     .map(({ item }) => item);
 }
 
+// B8 정렬 흔들림 방지: 상태순과 '유휴는 맨 아래'를 유지하되, 상태가 dwellMs(기본 700ms) 이상 유지되어야
+// 행의 정렬 순위를 바꾼다. 각 행의 아이콘·이유 표시는 즉시 반영되고, 순서만 700ms 유예한다.
+export function createSortStabilizer({ dwellMs = SORT_DWELL_MS } = {}) {
+  const waitMs = Math.max(0, Number(dwellMs) || 0);
+  const tracked = new Map(); // id -> { stableState, stableSignalAt, pendingState, pendingSince }
+
+  function stabilize(items, now = Date.now()) {
+    const list = Array.isArray(items) ? items : [];
+    const activeIds = new Set(list.map(item => item.id));
+    for (const id of tracked.keys()) {
+      if (!activeIds.has(id)) tracked.delete(id);
+    }
+
+    let nextDueMs = null;
+    const rank = state => { const idx = stateOrder.indexOf(state); return idx < 0 ? stateOrder.length : idx; };
+
+    const decorated = list.map((item, index) => {
+      let entry = tracked.get(item.id);
+      if (!entry) {
+        entry = {
+          stableState: item.state,
+          stableSignalAt: item.signalAt ?? 0,
+          pendingState: null,
+          pendingSince: 0
+        };
+        tracked.set(item.id, entry);
+      } else if (item.state === entry.stableState) {
+        entry.pendingState = null;
+        entry.pendingSince = 0;
+      } else {
+        if (entry.pendingState !== item.state) {
+          entry.pendingState = item.state;
+          entry.pendingSince = now;
+        }
+        const elapsed = now - entry.pendingSince;
+        if (elapsed >= waitMs) {
+          entry.stableState = item.state;
+          entry.stableSignalAt = item.signalAt ?? now;
+          entry.pendingState = null;
+          entry.pendingSince = 0;
+        } else {
+          const remaining = Math.max(1, waitMs - elapsed);
+          nextDueMs = nextDueMs === null ? remaining : Math.min(nextDueMs, remaining);
+        }
+      }
+      return { item, index, sortState: entry.stableState, sortSignalAt: entry.stableSignalAt };
+    });
+
+    decorated.sort((a, b) => rank(a.sortState) - rank(b.sortState)
+      || (b.sortSignalAt ?? 0) - (a.sortSignalAt ?? 0)
+      || a.index - b.index);
+
+    return { ordered: decorated.map(d => d.item), nextDueMs };
+  }
+
+  return {
+    stabilize,
+    reset() { tracked.clear(); },
+    peek(id) { return tracked.get(id) ?? null; }
+  };
+}
+
 // 목록에 포커스가 있는 동안은 눈앞에서 줄이 뛰지 않게 이전 순서를 지킨다. 새로 생긴 줄은 끝에, 사라진 줄은 뺀다.
 export function keepOrder(items, previousIds) {
   if (!previousIds?.length) return items;
@@ -105,6 +168,18 @@ export function normalizeListPrefs(raw) {
     hideIdleShells: value.hideIdleShells === true,
     fields,
     wideOneLine: value.wideOneLine === true
+  };
+}
+
+// §3.4 진행 표시 및 애니메이션 설정(T-D16): 진행 링 기본값은 C11 CPU 측정 결과(≤3%p)에 따라 확정.
+export const motionPrefsKey = 'hermit-motion-prefs-v1';
+export const motionDefaults = Object.freeze({ progressRing: true, strongProgress: false, disableAnimations: false });
+export function normalizeMotionPrefs(raw) {
+  const value = raw && typeof raw === 'object' ? raw : {};
+  return {
+    progressRing: typeof value.progressRing === 'boolean' ? value.progressRing : motionDefaults.progressRing,
+    strongProgress: value.strongProgress === true,
+    disableAnimations: value.disableAnimations === true
   };
 }
 // 일반 셸 줄을 거른다. 실패·완료(안 봄)·실행 중인 셸은 알릴 것이 있으므로 '일반 셸 숨김'에서도 남긴다.
@@ -229,6 +304,38 @@ if (typeof window !== 'undefined') {
     },
     onChange: listener => listeners.add(listener)
   };
-  window.hermitTerminalModel = { stateOrder, stateLabels, classify, sortTerminals, keepOrder, distinguish, secondLine, projectSummary, projectLabels, folderKey, shortAge, agentLabel, filterTerminals, activityCounts, listPrefs,
+  let motion;
+  try { motion = normalizeMotionPrefs(JSON.parse(localStorage.getItem(motionPrefsKey) ?? '{}')); } catch { motion = normalizeMotionPrefs({}); }
+  const motionListeners = new Set();
+  const applyMotionAttrs = () => {
+    if (typeof document === 'undefined' || !document.documentElement) return;
+    const root = document.documentElement;
+    root.dataset.progressRing = String(motion.progressRing);
+    root.dataset.strongProgress = String(motion.strongProgress);
+    root.dataset.disableAnimations = String(motion.disableAnimations);
+  };
+  applyMotionAttrs();
+  if (typeof document !== 'undefined' && document.documentElement) {
+    const syncWindowActive = active => {
+      document.documentElement.dataset.windowActive = String(Boolean(active) && !document.hidden);
+    };
+    syncWindowActive(true);
+    window.addEventListener('focus', () => syncWindowActive(true));
+    window.addEventListener('blur', () => syncWindowActive(false));
+    document.addEventListener('visibilitychange', () => syncWindowActive(!document.hidden));
+  }
+  const motionPrefs = {
+    get: () => motion,
+    update(patch) {
+      motion = normalizeMotionPrefs({ ...motion, ...patch });
+      try { localStorage.setItem(motionPrefsKey, JSON.stringify(motion)); } catch {}
+      applyMotionAttrs();
+      for (const listener of motionListeners) listener(motion);
+      return motion;
+    },
+    onChange: listener => motionListeners.add(listener)
+  };
+  window.hermitTerminalModel = { stateOrder, stateLabels, SORT_DWELL_MS, classify, sortTerminals, createSortStabilizer, keepOrder, distinguish, secondLine, projectSummary, projectLabels, folderKey, shortAge, agentLabel, filterTerminals, activityCounts, listPrefs,
+    motionPrefsKey, motionDefaults, normalizeMotionPrefs, motionPrefs,
     stateFilters, normalizeStateFilter, filterByState, stateFilterCounts, nextAttention };
 }

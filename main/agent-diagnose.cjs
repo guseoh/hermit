@@ -33,6 +33,30 @@ function codexAuth({ home = os.homedir(), env = process.env, exists = fs.existsS
   return { ok: false, detail: '로그인 기록 없음 (codex login)' };
 }
 
+// E2: CLI 버전 변경·미확인 항목을 진단 결과에 표시한다.
+function actionTableStatus(provider, detectedVersion = '') {
+  const actions = typeof agents.actions === 'function' ? agents.actions(provider) : null;
+  if (!actions || typeof actions !== 'object') {
+    return { needsVerify: false, unverified: [], versionMismatch: false, note: '' };
+  }
+  const major = /^v?(\d+)/.exec(String(detectedVersion ?? '').trim())?.[1] ?? '';
+  const unverified = [];
+  let versionMismatch = false;
+  for (const [id, spec] of Object.entries(actions)) {
+    if (!spec || spec.method === 'none' || spec.method === 'ui') continue;
+    const verified = Boolean(spec.verified && typeof spec.verified.date === 'string' && spec.verified.date.trim().length >= 8);
+    if (!verified) unverified.push(id);
+    else if (major && spec.verified.cliVersion && String(spec.verified.cliVersion) !== major) versionMismatch = true;
+  }
+  const needsVerify = versionMismatch || unverified.length > 0;
+  const note = versionMismatch
+    ? '동작 표 확인 필요 (CLI 버전 변경)'
+    : unverified.length > 0
+      ? `동작 표 확인 필요 (미확인: ${unverified.join(', ')})`
+      : '확인됨';
+  return { needsVerify, unverified, versionMismatch, note };
+}
+
 // 판정. row: { installed, profileErrors[], hook: { connected, received, runs } }.
 // 훅 미수신은 이 실행 동안 그 에이전트를 2번 이상 돌렸는데 상태 알림을 한 번도 못 받은 경우만(한 번은 아직 끝나지 않았을 수 있다).
 function verdict(row) {
@@ -80,6 +104,7 @@ async function diagnose({ probe, shellExe, home = os.homedir(), env = process.en
       Object.assign(hook, status.installed ? { connected: true } : { connected: false, detail: 'hooks.json에 hermit-status가 없음(설정 › 에이전트에서 설치)' });
     } else hook.connected = true;
     row.hook = hook;
+    row.actionTable = actionTableStatus(id, row.version);
     row.verdict = verdict(row);
     rows.push(row);
   }
@@ -251,4 +276,4 @@ async function capabilities(provider, { probe, shellExe, home = os.homedir(), ca
   return { provider, installed: true, version, file: found.file, ...parsed, checkedAt, cached: false };
 }
 
-module.exports = { diagnose, verdict, sourceOf, codexAuth, methods, capabilities, parseCapabilitiesFromHelp, unknownCapabilities };
+module.exports = { diagnose, verdict, sourceOf, codexAuth, methods, capabilities, parseCapabilitiesFromHelp, unknownCapabilities, actionTableStatus };

@@ -22,9 +22,28 @@ function emptyAccumulator() {
     cacheRead: 0,
     cacheWrite: 0,
     turns: 0,
+    startedAt: null,
     lastModelSwitch: null,
+    modelSwitches: [],
     seenIds: new Set()
   };
+}
+
+function recordTimestamp(acc, ts) {
+  if (acc.startedAt != null) return;
+  const parsed = typeof ts === 'number' ? ts : Date.parse(String(ts ?? ''));
+  if (Number.isFinite(parsed) && parsed > 0) acc.startedAt = Math.round(parsed);
+}
+
+function pushModelSwitch(acc, from, model, at, { updateLast = true } = {}) {
+  const m = String(model ?? '').trim();
+  if (!m) return;
+  const ts = Number.isFinite(at) && at > 0 ? Math.round(at) : Date.now();
+  const prev = acc.modelSwitches.at(-1);
+  if (prev && prev.model === m && Math.abs(ts - prev.at) < 2000) return;
+  acc.modelSwitches.push({ from: from || null, model: m, at: ts });
+  if (acc.modelSwitches.length > 50) acc.modelSwitches.shift();
+  if (updateLast) acc.lastModelSwitch = { model: m, at: ts };
 }
 
 // Claude JSONL 한 줄을 누적기에 반영한다.
@@ -33,6 +52,7 @@ function applyClaudeLine(acc, text) {
   let rec;
   try { rec = JSON.parse(text); } catch { return; }
   if (!rec || typeof rec !== 'object') return;
+  recordTimestamp(acc, rec.timestamp);
 
   if (rec.type === 'user') {
     const content = rec.message?.content;
@@ -40,7 +60,7 @@ function applyClaudeLine(acc, text) {
       const m = /<local-command-stdout>([\s\S]*?)<\/local-command-stdout>/i.exec(content);
       if (m) {
         const setModel = /Set model to\s+([^\r\n]+)/i.exec(m[1]);
-        if (setModel) acc.lastModelSwitch = { model: setModel[1].trim(), at: Date.parse(rec.timestamp) || Date.now() };
+        if (setModel) pushModelSwitch(acc, acc.model, setModel[1].trim(), Date.parse(rec.timestamp) || Date.now());
         return;
       }
       if (!rec.isMeta && content.trim()) acc.turns++;
@@ -57,6 +77,9 @@ function applyClaudeLine(acc, text) {
 
   if (rec.type === 'assistant' && rec.message) {
     if (typeof rec.message.model === 'string' && rec.message.model) {
+      if (acc.model && acc.model !== rec.message.model) {
+        pushModelSwitch(acc, acc.model, rec.message.model, Date.parse(rec.timestamp) || Date.now(), { updateLast: false });
+      }
       acc.model = rec.message.model;
     }
     const usage = rec.message.usage;
@@ -90,9 +113,15 @@ function applyCodexLine(acc, text) {
   try { rec = JSON.parse(text); } catch { return; }
   if (!rec || typeof rec !== 'object') return;
   const payload = rec.payload ?? rec;
+  recordTimestamp(acc, rec.timestamp ?? payload?.timestamp);
 
   if (rec.type === 'turn_context' && payload) {
-    if (typeof payload.model === 'string' && payload.model) acc.model = payload.model;
+    if (typeof payload.model === 'string' && payload.model) {
+      if (acc.model && acc.model !== payload.model) {
+        pushModelSwitch(acc, acc.model, payload.model, Date.parse(rec.timestamp ?? payload.timestamp) || Date.now());
+      }
+      acc.model = payload.model;
+    }
     if (typeof payload.effort === 'string' && payload.effort) acc.effort = payload.effort;
     const tid = payload.turn_id;
     if (typeof tid === 'string' && tid) {
@@ -208,7 +237,9 @@ function createSessionInfoReader({ claudeDir, codexHome, chunkSize = DEFAULT_CHU
       cacheRead: acc.cacheRead,
       cacheWrite: acc.cacheWrite,
       turns: acc.turns,
+      startedAt: acc.startedAt ?? Math.round(stat.birthtimeMs || stat.mtimeMs),
       lastModelSwitch: acc.lastModelSwitch,
+      modelSwitches: acc.modelSwitches.slice(),
       updatedAt: Math.round(stat.mtimeMs),
       source: 'transcript'
     };

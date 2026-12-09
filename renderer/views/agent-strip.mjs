@@ -1,0 +1,498 @@
+// E1: 에이전트 실행 줄(패인 아래 24px 상시 표시, 셸 패인에는 숨김, 설정에서 끄기 가능 T-D10).
+// 타이머 없이 hermit-session-update·훅·포커스 이벤트에만 반응하며, 숨은 패인은 다시 보일 때 한 번 그린다.
+import { formatShortTokens, permissionShortLabel } from '../core/composer-rules.mjs';
+import {
+  ensureCapabilities,
+  ensureCliConfig,
+  makeContextRingSvg,
+  modelDisplayLabel,
+  isModelMismatch,
+  effortShortLabel,
+  createModelPopoverController,
+  openPermissionMenu
+} from './composer-bar.mjs';
+
+export const AGENT_STRIP_KEY = 'hermit-agent-strip-v1';
+export const NARROW_STRIP_PX = 420;
+
+export function formatStripUsd(usd) {
+  if (!Number.isFinite(usd) || usd < 0) return '';
+  if (usd < 0.01) return '<$0.01';
+  return '$' + usd.toFixed(2);
+}
+
+export function formatStripContext(session) {
+  if (!session || !Number.isFinite(session.contextTokens)) return null;
+  const tokens = Math.max(0, Math.round(session.contextTokens));
+  const win = Number.isFinite(session.contextWindow) && session.contextWindow > 0 ? Math.round(session.contextWindow) : null;
+  const pct = win ? Math.min(100, Math.round((tokens / win) * 100)) : null;
+  const level = pct != null ? (pct >= 90 ? 'crit' : pct >= 80 ? 'warn' : 'ok') : 'ok';
+  const shortLabel = pct != null ? `${pct}%` : formatShortTokens(tokens);
+  const detailLabel = win ? `${formatShortTokens(tokens)}/${formatShortTokens(win)}` : '';
+  const title = win
+    ? `컨텍스트 ${pct}% (${tokens.toLocaleString()} / ${win.toLocaleString()}) · 클릭해 세션 정보 보기`
+    : `컨텍스트 ${tokens.toLocaleString()} 토큰 · 클릭해 세션 정보 보기`;
+  return { pct, shortLabel, detailLabel, level, title };
+}
+
+export function formatStripUsage(provider, session) {
+  if (provider === 'agy') {
+    return {
+      text: '세션 기록 미지원',
+      muted: true,
+      tooltip: 'agy는 로컬 세션 기록을 제공하지 않습니다'
+    };
+  }
+  if (!session || session.modelSource === 'screen') {
+    return { text: '', muted: true, tooltip: '' };
+  }
+  const parts = [];
+  if (Number.isFinite(session.turns)) parts.push(`${session.turns}턴`);
+  if (Number.isFinite(session.input)) parts.push(`입력 ${formatShortTokens(session.input)}`);
+  if (Number.isFinite(session.output)) parts.push(`출력 ${formatShortTokens(session.output)}`);
+  const usd = formatStripUsd(session.estimatedCostUsd);
+  if (usd) parts.push(`≈${usd} 어림값`);
+  return {
+    text: parts.join(' · '),
+    muted: false,
+    tooltip: '구독 요금제와 무관 · 클릭해 세션 정보 보기'
+  };
+}
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  const controllers = new Map(); // paneId -> controller
+  const dirtyPanes = new Set();
+
+  function isEnabled() {
+    try { return localStorage.getItem(AGENT_STRIP_KEY) !== '0'; } catch { return true; }
+  }
+
+  function setEnabled(on) {
+    try { localStorage.setItem(AGENT_STRIP_KEY, on ? '1' : '0'); } catch {}
+    syncAll();
+    window.scheduleFit?.();
+  }
+
+  function resolveProvider(pane) {
+    if (!pane) return '';
+    const running = window.hermitTerminalConfig?.runningAgent?.(pane);
+    if (running) return running;
+    if (pane.agentState === 'returned' || pane.agentState === 'missing') return '';
+    if (pane.tab?.task?.provider && window.hermitAgents?.isAgent?.(pane.tab.task.provider)) return pane.tab.task.provider;
+    if (window.hermitAgents?.isAgent?.(pane.launcher)) return pane.launcher;
+    return '';
+  }
+
+  function applyConfigPatch(pane, patch) {
+    if (!pane || !patch) return;
+    const dock = window.hermitComposerDock;
+    if (window.hermitModelSwitch?.applyTerminalConfig && dock) {
+      window.hermitModelSwitch.applyTerminalConfig(pane, patch, {
+        sendToPane: dock.sendToPane,
+        queue: dock.queue,
+        sync: () => { syncPane(pane); dock.sync?.(); }
+      });
+      return;
+    }
+    const task = pane.tab?.task ?? null;
+    if (patch.model !== undefined) {
+      if (task) { task.model = patch.model; typeof persist === 'function' && persist(); }
+      else pane.nextModel = patch.model;
+    }
+    if (patch.effort !== undefined) {
+      if (task) { task.effort = patch.effort; typeof persist === 'function' && persist(); }
+      else pane.nextEffort = patch.effort;
+    }
+    if (patch.permission !== undefined) {
+      if (task) { task.permission = patch.permission; typeof persist === 'function' && persist(); }
+      else pane.nextPermission = patch.permission;
+    }
+    syncPane(pane);
+    dock?.sync?.();
+  }
+
+  function buildContext(pane) {
+    const provider = resolveProvider(pane);
+    const task = pane?.tab?.task ?? null;
+    const item = typeof paneItem === 'function' ? paneItem(pane) : null;
+    const session = pane ? (window.hermitSessions?.get?.(pane.id) ?? item?.session ?? null) : null;
+    return {
+      provider,
+      cwd: pane?.promptDirectory || pane?.cwd || '',
+      branch: item?.branch || '',
+      worktree: Boolean(task?.worktree),
+      model: task?.model ?? pane?.nextModel ?? null,
+      effort: task?.effort ?? pane?.nextEffort ?? null,
+      permission: task?.permission ?? pane?.nextPermission ?? 'default',
+      session,
+      pane,
+      item,
+      switchStatus: pane ? window.hermitModelSwitch?.statusOf?.(pane.id) ?? null : null
+    };
+  }
+
+  function openSessionPopoverFor(pane, anchor) {
+    const ctx = buildContext(pane);
+    window.hermitSessionPopover?.open?.({
+      anchor,
+      mode: 'terminal',
+      provider: ctx.provider || 'claude',
+      session: ctx.session,
+      sessionId: ctx.session?.sessionId || pane.session?.id || pane.tab?.task?.sessionId || null
+    });
+  }
+
+  function attach(pane) {
+    if (!pane?.section || controllers.has(pane.id)) return controllers.get(pane?.id) ?? null;
+
+    const strip = document.createElement('div');
+    strip.className = 'agent-strip';
+    strip.dataset.paneId = pane.id;
+    strip.setAttribute('role', 'region');
+    strip.setAttribute('aria-label', '에이전트 실행 줄');
+    strip.hidden = true;
+
+    const modelPopover = document.createElement('div');
+    modelPopover.className = 'composer-model-popover agent-strip-popover';
+    modelPopover.setAttribute('role', 'dialog');
+    modelPopover.setAttribute('aria-label', '모델 및 추론 수준 선택');
+    modelPopover.hidden = true;
+
+    const leftGroup = document.createElement('div');
+    leftGroup.className = 'agent-strip-group agent-strip-left';
+
+    const stateHost = document.createElement('span');
+    stateHost.className = 'agent-strip-state';
+    stateHost.setAttribute('aria-hidden', 'true');
+
+    const brandHost = document.createElement('span');
+    brandHost.className = 'agent-strip-brand';
+    brandHost.setAttribute('aria-hidden', 'true');
+
+    const modelBtn = document.createElement('button');
+    modelBtn.type = 'button';
+    modelBtn.className = 'agent-strip-chip agent-strip-model';
+    modelBtn.setAttribute('aria-haspopup', 'dialog');
+    modelBtn.setAttribute('aria-expanded', 'false');
+    const modelText = document.createElement('span');
+    modelText.className = 'agent-strip-label';
+    const modelCaret = document.createElement('span');
+    modelCaret.className = 'agent-strip-caret';
+    modelCaret.textContent = '▾';
+    modelBtn.append(modelText, modelCaret);
+
+    const permBtn = document.createElement('button');
+    permBtn.type = 'button';
+    permBtn.className = 'agent-strip-chip agent-strip-perm';
+    permBtn.setAttribute('aria-haspopup', 'menu');
+    const permIcon = document.createElement('span');
+    permIcon.className = 'agent-strip-ico';
+    window.setPanelIconSvg?.(permIcon, 'shield');
+    const permText = document.createElement('span');
+    permText.className = 'agent-strip-label';
+    const permCaret = document.createElement('span');
+    permCaret.className = 'agent-strip-caret';
+    permCaret.textContent = '▾';
+    permBtn.append(permIcon, permText, permCaret);
+
+    const statusBadge = document.createElement('span');
+    statusBadge.className = 'agent-strip-switch-status';
+    statusBadge.hidden = true;
+
+    leftGroup.append(stateHost, brandHost, modelBtn, permBtn, statusBadge);
+
+    const sepCtx = document.createElement('span');
+    sepCtx.className = 'agent-strip-sep agent-strip-sep-ctx';
+    sepCtx.setAttribute('aria-hidden', 'true');
+
+    const ctxBtn = document.createElement('button');
+    ctxBtn.type = 'button';
+    ctxBtn.className = 'agent-strip-chip agent-strip-ctx';
+    ctxBtn.setAttribute('aria-haspopup', 'dialog');
+    ctxBtn.hidden = true;
+    const ctxRingHost = document.createElement('span');
+    ctxRingHost.className = 'agent-strip-ring-host';
+    const ctxPctEl = document.createElement('span');
+    ctxPctEl.className = 'agent-strip-ctx-pct';
+    const ctxDetailEl = document.createElement('span');
+    ctxDetailEl.className = 'agent-strip-ctx-detail';
+    ctxBtn.append(ctxRingHost, ctxPctEl, ctxDetailEl);
+
+    const sepUsage = document.createElement('span');
+    sepUsage.className = 'agent-strip-sep agent-strip-sep-usage';
+    sepUsage.setAttribute('aria-hidden', 'true');
+
+    const usageBtn = document.createElement('button');
+    usageBtn.type = 'button';
+    usageBtn.className = 'agent-strip-chip agent-strip-usage';
+    usageBtn.setAttribute('aria-haspopup', 'dialog');
+    usageBtn.hidden = true;
+
+    const moreBtn = document.createElement('button');
+    moreBtn.type = 'button';
+    moreBtn.className = 'agent-strip-more';
+    moreBtn.title = '에이전트 동작 메뉴';
+    moreBtn.setAttribute('aria-label', '에이전트 동작 메뉴');
+    moreBtn.setAttribute('aria-haspopup', 'menu');
+    window.setPanelIconSvg?.(moreBtn, 'more');
+
+    strip.append(modelPopover, leftGroup, sepCtx, ctxBtn, sepUsage, usageBtn, moreBtn);
+    pane.section.append(strip);
+
+    const modelPopCtl = createModelPopoverController({
+      popoverEl: modelPopover,
+      triggerEl: modelBtn,
+      mode: 'terminal',
+      getContext: () => buildContext(pane),
+      onConfigChange: patch => applyConfigPatch(pane, patch),
+      onSync: () => sync()
+    });
+
+    modelBtn.onclick = e => {
+      e.stopPropagation();
+      if (modelBtn.disabled) return;
+      modelPopCtl.toggle();
+    };
+
+    permBtn.onclick = e => {
+      e.stopPropagation();
+      openPermissionMenu({
+        anchorEl: permBtn,
+        mode: 'terminal',
+        getContext: () => buildContext(pane),
+        onConfigChange: patch => applyConfigPatch(pane, patch),
+        onSync: () => sync()
+      });
+    };
+
+    ctxBtn.onclick = e => {
+      e.stopPropagation();
+      openSessionPopoverFor(pane, ctxBtn);
+    };
+
+    usageBtn.onclick = e => {
+      e.stopPropagation();
+      openSessionPopoverFor(pane, usageBtn);
+    };
+
+    moreBtn.onclick = e => {
+      e.stopPropagation();
+      const ctx = buildContext(pane);
+      const rect = moreBtn.getBoundingClientRect();
+      const customItems = window.hermitAgentActions?.menuItemsForPane?.(pane, {
+        openModel: () => { if (!modelBtn.disabled) modelPopCtl.open(); },
+        openPermission: () => permBtn.click(),
+        openSession: () => openSessionPopoverFor(pane, moreBtn)
+      });
+      const entries = Array.isArray(customItems) && customItems.length
+        ? customItems
+        : [
+          ['모델·추론 바꾸기…', () => { if (!modelBtn.disabled) modelPopCtl.open(); }, { disabled: modelBtn.disabled }],
+          ['권한 모드…', () => permBtn.click()],
+          ['세션 사용량 보기', () => openSessionPopoverFor(pane, moreBtn)],
+          null,
+          [window.hermitComposerDock?.isOpen?.() ? '스마트 컴포저 닫기' : '스마트 컴포저 열기', () => window.hermitComposerDock?.toggle?.()]
+        ];
+      window.showContextMenu?.(
+        entries,
+        Math.max(8, rect.right - 210),
+        Math.max(12, rect.top - entries.length * 30 - 16),
+        window.hermitAgents?.name?.(ctx.provider) || '에이전트'
+      );
+    };
+
+    let lastProviderRendered = '';
+    let lastDisplayState = '';
+
+    function updateNarrow() {
+      const width = pane.section.getBoundingClientRect().width;
+      if (width > 0) strip.dataset.narrow = String(width < NARROW_STRIP_PX);
+    }
+
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => updateNarrow()) : null;
+    ro?.observe(pane.section);
+
+    function sync() {
+      dirtyPanes.delete(pane.id);
+      const provider = resolveProvider(pane);
+      const activePane = typeof currentPane === 'function' ? currentPane() : null;
+      const composerMerged = Boolean(window.hermitComposerDock?.isOpen?.() && activePane === pane);
+      const shouldShow = Boolean(isEnabled() && provider && !composerMerged);
+      const wasHidden = strip.hidden;
+
+      if (!shouldShow) {
+        strip.hidden = true;
+        if (modelPopCtl.isOpen()) modelPopCtl.close();
+        if (!wasHidden) window.scheduleFit?.();
+        return;
+      }
+
+      strip.hidden = false;
+      strip.dataset.provider = provider;
+      updateNarrow();
+
+      const ctx = buildContext(pane);
+      const glyphs = window.hermitGlyphs;
+      const displayState = glyphs ? glyphs.glyphState(ctx.item) : (ctx.item?.state || 'idle');
+
+      // 상태 아이콘(B1 공용 세트)
+      if (displayState !== lastDisplayState) {
+        lastDisplayState = displayState;
+        stateHost.dataset.state = displayState;
+        if (displayState !== 'idle' && glyphs?.stateIconSvg) {
+          stateHost.replaceChildren(glyphs.stateIconSvg(displayState, { size: 13 }));
+          stateHost.title = glyphs.stateDisplayLabel?.(displayState) || '';
+          stateHost.hidden = false;
+        } else {
+          stateHost.replaceChildren();
+          stateHost.hidden = true;
+        }
+      }
+
+      // 에이전트 마크
+      if (provider !== lastProviderRendered) {
+        lastProviderRendered = provider;
+        if (glyphs?.agentTile) {
+          brandHost.replaceChildren(glyphs.agentTile(provider, { size: 14, tile: false }));
+        } else {
+          brandHost.textContent = provider;
+        }
+      }
+
+      const caps = ensureCapabilities(provider, () => sync());
+      const cliConfig = ensureCliConfig(provider, () => sync());
+      const modelUnsupported = caps?.model?.supported === false;
+      const effectiveEffort = ctx.effort || (provider === 'agy' ? ctx.session?.effort : null);
+      const effPart = effortShortLabel(effectiveEffort);
+      const mLabel = modelDisplayLabel(provider, modelUnsupported ? null : ctx.model, ctx.session, cliConfig);
+      modelText.textContent = effPart ? `${mLabel} · ${effPart}` : mLabel;
+      modelBtn.disabled = modelUnsupported;
+      const rawModelId = ctx.session?.model || ctx.model || cliConfig?.model || '';
+      modelBtn.title = rawModelId
+        ? rawModelId + (ctx.session?.modelSource === 'screen' ? ' · 화면 기준' : '')
+        : (modelUnsupported ? `${provider}는 모델 선택 인수를 지원하지 않습니다` : '모델 및 추론 수준 변경');
+
+      permText.textContent = permissionShortLabel(provider, ctx.permission || 'default', caps, 'terminal');
+      permBtn.title = '권한 모드 (다음 시작 때 적용)';
+
+      const mismatchNextStart = isModelMismatch(provider, ctx.model, ctx.session?.model)
+        ? { text: '다음 시작 때 적용', kind: 'info' }
+        : null;
+      const sw = ctx.switchStatus ?? mismatchNextStart;
+      if (sw?.text) {
+        statusBadge.textContent = sw.text;
+        statusBadge.dataset.kind = sw.kind || 'info';
+        statusBadge.hidden = false;
+        statusBadge.style.cursor = sw.openSession ? 'pointer' : '';
+        statusBadge.onclick = sw.openSession ? e => { e.stopPropagation(); openSessionPopoverFor(pane, statusBadge); } : null;
+      } else {
+        statusBadge.textContent = '';
+        statusBadge.hidden = true;
+        statusBadge.onclick = null;
+      }
+
+      // 가운데: 컨텍스트 원 + 사용 토큰/창 크기
+      const ctxFmt = provider === 'agy' ? null : formatStripContext(ctx.session);
+      if (ctxFmt) {
+        ctxBtn.hidden = false;
+        sepCtx.hidden = false;
+        ctxBtn.dataset.level = ctxFmt.level;
+        ctxBtn.title = ctxFmt.title;
+        ctxRingHost.replaceChildren(makeContextRingSvg(ctxFmt.pct));
+        ctxPctEl.textContent = ctxFmt.shortLabel;
+        ctxDetailEl.textContent = ctxFmt.detailLabel;
+        ctxDetailEl.hidden = !ctxFmt.detailLabel;
+      } else {
+        ctxBtn.hidden = true;
+        sepCtx.hidden = true;
+      }
+
+      // 오른쪽: 세션 턴·입출력·어림값 (agy는 "세션 기록 미지원")
+      const usageFmt = formatStripUsage(provider, ctx.session);
+      if (usageFmt.text) {
+        usageBtn.hidden = false;
+        sepUsage.hidden = false;
+        usageBtn.textContent = usageFmt.text;
+        usageBtn.dataset.muted = String(Boolean(usageFmt.muted));
+        usageBtn.title = usageFmt.tooltip || '';
+      } else {
+        usageBtn.hidden = true;
+        sepUsage.hidden = true;
+      }
+
+      if (modelPopCtl.isOpen()) modelPopCtl.render();
+      if (wasHidden) window.scheduleFit?.();
+    }
+
+    function destroy() {
+      ro?.disconnect();
+      modelPopCtl.destroy();
+      strip.remove();
+      controllers.delete(pane.id);
+      dirtyPanes.delete(pane.id);
+    }
+
+    const ctl = { el: strip, sync, destroy, openModelPopover: () => modelPopCtl.open(), closeModelPopover: () => modelPopCtl.close() };
+    controllers.set(pane.id, ctl);
+    sync();
+    return ctl;
+  }
+
+  function detach(pane) {
+    if (!pane) return;
+    controllers.get(pane.id)?.destroy();
+  }
+
+  function syncPane(pane, { onlyIfVisible = false } = {}) {
+    if (!pane) return;
+    const ctl = controllers.get(pane.id);
+    if (!ctl) return;
+    if (onlyIfVisible && !pane.section?.offsetParent) {
+      dirtyPanes.add(pane.id);
+      return;
+    }
+    ctl.sync();
+  }
+
+  function syncAll({ onlyIfVisible = false } = {}) {
+    if (typeof panes === 'undefined') return;
+    for (const pane of panes.values()) {
+      syncPane(pane, { onlyIfVisible });
+    }
+  }
+
+  // 이벤트 기반 갱신(타이머 없음)
+  document.addEventListener('hermit-session-update', event => {
+    const key = event.detail?.key;
+    if (!key || typeof panes === 'undefined') return;
+    const pane = panes.get(key);
+    if (pane) syncPane(pane, { onlyIfVisible: true });
+  });
+  document.addEventListener('hermit-agent-hook', event => {
+    const pane = event.detail?.pane;
+    if (pane) syncPane(pane, { onlyIfVisible: true });
+  });
+  document.addEventListener('workbench-agent-returned', event => {
+    const paneId = event.detail;
+    if (paneId && typeof panes !== 'undefined') {
+      const pane = panes.get(paneId);
+      if (pane) syncPane(pane);
+    }
+  });
+  document.addEventListener('hermit-model-switch-change', () => syncAll({ onlyIfVisible: true }));
+  document.addEventListener('hermit-composer-open-change', () => syncAll());
+
+  window.hermitAgentStrip = {
+    AGENT_STRIP_KEY,
+    NARROW_STRIP_PX,
+    attach,
+    detach,
+    syncPane,
+    syncAll,
+    isEnabled,
+    setEnabled,
+    formatStripContext,
+    formatStripUsage,
+    getController: paneId => controllers.get(paneId) ?? null
+  };
+}

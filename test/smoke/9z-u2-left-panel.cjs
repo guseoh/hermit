@@ -120,6 +120,17 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
 
     createdPaneIds.push(...setupInfo.created);
     assert.equal(setupInfo.leavesCount, 4, '2×2 분할(4개 패인) 생성');
+    // 화면 판정기(B9)가 승인 화면 출력을 읽으면 대기 시작을 '지금'으로 확정한다. 판정이 끝난 뒤(최대 1.5초) 4분 전으로 다시 심어
+    // 느린 전체 실행에서 판정이 단언보다 늦게 돌아 '방금'이 되는 경합을 없앤다.
+    await evaluate(`(async () => {
+      const pane = panes.get(${JSON.stringify(setupInfo.claudeId)});
+      if (!pane) return false;
+      const planted = pane.detectedWaitingSince;
+      for (let i = 0; i < 15 && pane.detectedWaitingSince === planted; i++) await new Promise(resolve => setTimeout(resolve, 100));
+      pane.detectedWaitingSince = Date.now() - 4 * 60000;
+      tasksSidebar();
+      return true;
+    })()`);
     await sleep(150);
 
     // 2) B5: 0이 아닌 칩(working, waiting)만 표시되고, 0인 칩(failed, done)은 숨겨진다.
@@ -289,6 +300,50 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
     assert.match(a11yCheck.shellAria, /^유휴, .*npm test.*, 셸, 패널 \d+/, 'B10: 셸 행 aria-label 순서(상태, 이유, 에이전트, 위치): ' + a11yCheck.shellAria);
     assert.match(a11yCheck.headAria, /입력 대기 1.*작업 중 1/, 'B10: 공간 헤더 aria-label에 상태 집계 포함: ' + a11yCheck.headAria);
 
+    // 8) §3.4 진행 링(T-D16): working 에이전트 마크 링, 대기 시 대비 감소, 창 비활성·패널 접힘·애니메이션 끄기 정지, 진행 표시 강하게
+    const ringCheck = await evaluate(`(() => {
+      const mp = window.hermitTerminalModel?.motionPrefs;
+      mp?.update({ progressRing: true, strongProgress: false, disableAnimations: false });
+      document.documentElement.dataset.windowActive = 'true';
+      tasksSidebar();
+      const codexRow = byId('terminal-rows').querySelector('[data-terminal-row="' + ${JSON.stringify(setupInfo.codexId)} + '"]');
+      const tile = codexRow?.querySelector('.agent-tile');
+      const csOn = tile ? getComputedStyle(tile, '::after') : null;
+      const hasWaiting = document.documentElement.dataset.hasWaiting;
+      const opacityWithWaiting = csOn ? Number(csOn.opacity) : 1;
+
+      // 창 비활성 시 정지
+      document.documentElement.dataset.windowActive = 'false';
+      const pausedOnBlur = tile ? getComputedStyle(tile, '::after').animationPlayState : '';
+      document.documentElement.dataset.windowActive = 'true';
+
+      // 애니메이션 끄기 설정 시 애니메이션 제거
+      mp?.update({ disableAnimations: true });
+      const animDisabled = tile ? getComputedStyle(tile, '::after').animationName : '';
+      mp?.update({ disableAnimations: false });
+
+      // 진행 표시 강하게(행 전체 테두리)
+      mp?.update({ strongProgress: true });
+      const strongShadow = codexRow ? getComputedStyle(codexRow).boxShadow : '';
+      return {
+        animOn: csOn?.animationName || '',
+        hasWaiting,
+        opacityWithWaiting,
+        pausedOnBlur,
+        animDisabled,
+        strongShadow
+      };
+    })()`);
+    assert.equal(ringCheck.animOn, 'hermit-ring-spin', '§3.4: working 에이전트 마크에 회전 링 적용');
+    assert.equal(ringCheck.hasWaiting, 'true', '§3.4: 대기 행 존재 플래그');
+    assert.ok(ringCheck.opacityWithWaiting < 0.5, '§3.4: 대기 행이 있으면 진행 링 대비 감소: ' + ringCheck.opacityWithWaiting);
+    assert.equal(ringCheck.pausedOnBlur, 'paused', '§3.4: 창 비활성 시 진행 링 일시정지');
+    assert.equal(ringCheck.animDisabled, 'none', '§3.4: 애니메이션 끄기 시 링 회전 제거');
+    assert.notEqual(ringCheck.strongShadow, 'none', '§3.4: 진행 표시 강하게 시 행 테두리 적용');
+    await shot('ring-strong');
+    await evaluate('window.hermitTerminalModel?.motionPrefs?.update({ progressRing: true, strongProgress: false, disableAnimations: false }); true');
+    await shot('ring-working');
+
     // 라이트 테마 확인 + 스크린샷
     await evaluate('window.hermitTheme?.set?.("light"); true');
     await sleep(200);
@@ -314,6 +369,8 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
     }
     await evaluate(`(async () => {
       await window.hermitTheme?.set?.(${JSON.stringify(prevTheme)});
+      window.hermitTerminalModel?.motionPrefs?.update({ progressRing: true, strongProgress: false, disableAnimations: false });
+      document.documentElement.dataset.windowActive = 'true';
       setTerminalStateFilter("all");
       for (const id of ${JSON.stringify(createdPaneIds)}) {
         const p = panes.get(id);

@@ -2,6 +2,7 @@
 // 모델·컨텍스트 막대·턴/입력/출력 토큰·API 환산 어림값·출처/갱신 시각(추정 포함)·ID 복사.
 // 5시간·주간 한도는 상태 바에 이미 있으므로 넣지 않는다.
 import { formatShortTokens } from '../core/composer-rules.mjs';
+import { computeQuotaDelta } from './session-tracker.mjs';
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const pop = document.createElement('div');
@@ -22,6 +23,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const min = Math.floor(sec / 60);
     if (min < 60) return `${min}분 전`;
     return `${Math.floor(min / 60)}시간 전`;
+  }
+
+  function formatElapsed(startedAt) {
+    if (!Number.isFinite(startedAt) || startedAt <= 0) return '';
+    const mins = Math.max(0, Math.floor((Date.now() - startedAt) / 60000));
+    if (mins < 1) return '1분 미만';
+    if (mins < 60) return `${mins}분`;
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return m ? `${h}시간 ${m}분` : `${h}시간`;
   }
 
   function formatUsd(usd) {
@@ -122,15 +133,36 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     ctxSec.append(track);
     frag.append(ctxSec);
 
-    // 이 세션: 턴 수, 입력·출력 토큰, API 환산 어림값
+    // E4: 이 세션이 쓴 한도(어림) + 세션 단위 기록(시작·경과·턴·입출력·캐시·어림값·모델 변경 이력)
     const statSec = document.createElement('div');
     statSec.className = 'sp-section';
     const hasTranscript = Boolean(session && session.modelSource !== 'screen');
-    const rows = [
-      ['이 세션', hasTranscript ? `${session.turns ?? 0}턴` : '기록 없음'],
-      ['입력 / 출력', hasTranscript ? `${formatShortTokens(session.input ?? 0)} / ${formatShortTokens(session.output ?? 0)}` : '—'],
-      ['API 환산 어림값', hasTranscript && Number.isFinite(session?.estimatedCostUsd) ? formatUsd(session.estimatedCostUsd) : '—']
-    ];
+    const isAgy = provider === 'agy';
+    const currentQuota = window.hermitAgentUsage?.getQuotaSnapshot?.(provider) ?? null;
+    const quotaDelta = computeQuotaDelta(session?.quotaAtStart, currentQuota, { concurrent: Boolean(session?.concurrentOtherSession) });
+
+    const rows = [];
+    if (isAgy) {
+      rows.push(['이 세션 한도 (한도 변화만)', quotaDelta ? quotaDelta.text : '측정 전']);
+    } else {
+      if (Number.isFinite(session?.startedAt)) {
+        const startedText = new Date(session.startedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+        const elapsed = formatElapsed(session.startedAt);
+        rows.push(['시작 / 경과', elapsed ? `${startedText} · ${elapsed}` : startedText]);
+      }
+      rows.push(['이 세션', hasTranscript ? `${session.turns ?? 0}턴` : '기록 없음']);
+      rows.push(['입력 / 출력', hasTranscript ? `${formatShortTokens(session.input ?? 0)} / ${formatShortTokens(session.output ?? 0)}` : '—']);
+      if (hasTranscript && ((session.cacheRead ?? 0) > 0 || (session.cacheWrite ?? 0) > 0)) {
+        rows.push(['캐시 읽기 / 쓰기', `${formatShortTokens(session.cacheRead ?? 0)} / ${formatShortTokens(session.cacheWrite ?? 0)}`]);
+      }
+      rows.push(['API 환산 어림값', hasTranscript && Number.isFinite(session?.estimatedCostUsd) ? formatUsd(session.estimatedCostUsd) : '—']);
+      rows.push(['이 세션이 쓴 한도(어림)', quotaDelta ? quotaDelta.text : '변화 없음']);
+    }
+    if (Array.isArray(session?.modelSwitches) && session.modelSwitches.length > 0) {
+      const fmtM = m => window.hermitAgents?.displayModel?.(provider, m) || m;
+      const trail = session.modelSwitches.slice(-3).map(sw => (sw.from ? `${fmtM(sw.from)} → ${fmtM(sw.model)}` : fmtM(sw.model))).join(', ');
+      rows.push([`모델 변경 (${session.modelSwitches.length}회)`, trail]);
+    }
     for (const [k, v] of rows) {
       const r = document.createElement('div');
       r.className = 'sp-row';
@@ -145,7 +177,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     const refNote = document.createElement('p');
     refNote.className = 'sp-note';
-    refNote.textContent = '구독 요금제 사용 시 API 환산 어림값은 참고용입니다.';
+    refNote.textContent = isAgy
+      ? 'agy는 대화 기록이 없어 한도 변화만 표시합니다.'
+      : '구독 요금제와 무관 · API 환산 어림값은 참고용입니다.';
     statSec.append(refNote);
     frag.append(statSec);
 

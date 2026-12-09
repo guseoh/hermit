@@ -655,10 +655,21 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   // 남은 시간 표기("2h", "3분 전")가 낡지 않게 1분마다 다시 그린다.
   setInterval(() => { if (!document.hidden) { renderStatusBar(); rerenderOpen(); } }, 60 * 1000);
 
+  // E4: 읽기 전용 한도 스냅샷 접근자(외형 변화 없음, T-D1 범위).
+  function getQuotaSnapshot(provider) {
+    const entry = data[provider];
+    if (!entry) return null;
+    const fiveHourPct = Number.isFinite(entry.session?.usedPercent) ? entry.session.usedPercent : null;
+    const weeklyPct = Number.isFinite(entry.weekly?.usedPercent) ? entry.weekly.usedPercent : null;
+    if (fiveHourPct === null && weeklyPct === null) return null;
+    return { fiveHourPct, weeklyPct, at: entry.updatedAt || Date.now() };
+  }
+
   window.hermitAgentUsage = {
     refresh,
     feedAgyOutput,
     openPopover,
+    getQuotaSnapshot,
     get state() { return { data, prefs, agyExhausted, view }; },
     setDataForTest(mock) {
       data = { ...data, ...mock };

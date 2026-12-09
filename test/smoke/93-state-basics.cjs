@@ -1,6 +1,6 @@
 // 상태 표시 기본 버그(Task 00) 스모크 검증:
 // 훅이 알린 실패(tuiState 'failed')가 목록·보드에 실패로 보이고, 보드의 경과 시간이 1초마다 갱신된다.
-module.exports = async ({ evaluate, waitFor, assert, fixtures }) => {
+module.exports = async ({ evaluate, waitFor, assert, shot, fixtures }) => {
   const id = JSON.stringify(fixtures[0].id);
   const task = 'tasks.find(t => t.id === ' + id + ')';
   const setState = patch => evaluate(`(() => {
@@ -24,12 +24,17 @@ module.exports = async ({ evaluate, waitFor, assert, fixtures }) => {
     await setState('{ tuiState: "failed", workingSince: undefined }');
     assert.equal(await evaluate('taskState(runtime(' + task + '))'), 'failed');
     await waitFor(() => evaluate(card + '?.closest("[data-agent-lane]")?.dataset.agentLane === "failed"'), 'failed card');
-    // 왼쪽 터미널 목록: 그 터미널 줄의 기호·글자가 실패이고, 실패는 맨 위(입력 대기가 없을 때)로 올라온다.
+    // B7: 세션 현황판 카드·레인 머리글과 탭 칩·검토 패널 머리줄이 공용 B1 상태 SVG를 쓴다.
+    assert.ok(await evaluate(card + '.querySelector(".agent-board-state-slot svg.status-svg-failed")'), 'B7: 현황판 카드에 공용 상태 SVG');
+    assert.ok(await evaluate('document.querySelector(".agent-board-lane[data-agent-lane=failed] h3 svg.status-svg-failed")'), 'B7: 현황판 레인 머리글에 공용 상태 SVG');
+    await shot('b7-sessions-board');
+
+    // 왼쪽 터미널 목록: 그 터미널 줄의 기호·글자가 즉시 실패로 바뀌고, B8(700ms 유지) 뒤 맨 위로 올라온다.
     await evaluate('(() => { tasksSidebar(); return true; })()');
     const rowId = await evaluate('terminalItems().find(item => item.task?.id === ' + id + ')?.id');
     const row = 'byId("terminal-rows").querySelector("[data-terminal-row=" + JSON.stringify(' + JSON.stringify(rowId) + ') + "]")';
     assert.deepEqual(await evaluate('[' + row + '.dataset.state, ' + row + '.querySelector(".terminal-glyph").textContent, ' + row + '.querySelector(".terminal-status").textContent]'), ['failed', '✗', '실패']);
-    assert.equal(await evaluate('byId("terminal-rows").querySelector("[data-terminal-row]").dataset.terminalRow'), rowId, '실패가 목록 맨 위');
+    await waitFor(() => evaluate('byId("terminal-rows").querySelector("[data-terminal-row]")?.dataset.terminalRow === ' + JSON.stringify(rowId)), '실패가 700ms 유지 후 목록 맨 위', 4000);
   } finally {
     await setState('{ tuiState: undefined, workingSince: undefined }');
     await evaluate(`(() => {

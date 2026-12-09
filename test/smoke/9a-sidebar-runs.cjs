@@ -20,11 +20,11 @@ module.exports = async ({ evaluate, waitFor, assert, fixtures, path, shot }) => 
     await write('\x1b]777;workbench-agent;started;claude;' + runId + '\x07');
     await waitFor(same(['running', 'claude', 'CLI 실행 중', true]), 'agent row running');
 
-    // 입력 대기 → 맨 위, 기호 ?, 프로젝트 줄에 개수
+    // 입력 대기 → 즉시 기호 ? 표시, B8(700ms 유지) 후 맨 위, 프로젝트 줄에 개수
     await evaluate(`api.input(${pane}.id, "$env:HERMIT_RUN_ID='${runId}'; & '${hook.replace(/\\/g, '\\\\')}' claude-notification\\r").then(() => true)`);
     await waitFor(async () => (await rowText())?.[0] === 'waiting', 'waiting row');
     assert.equal(await evaluate(row + '.querySelector(".terminal-glyph").textContent'), '?');
-    assert.equal(await evaluate('byId("terminal-rows").querySelector("[data-terminal-row]") === ' + row), true, '입력 대기가 맨 위');
+    await waitFor(() => evaluate('byId("terminal-rows").querySelector("[data-terminal-row]") === ' + row), '입력 대기가 700ms 유지 후 맨 위', 4000);
     assert.match(await evaluate(counts), /\? 1/);
     await shot('9a-sidebar-runs');
 

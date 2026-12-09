@@ -1,8 +1,9 @@
-// U4-B: 터미널 모델·추론 전환 컨트롤러(window.hermitModelSwitch).
-// workspace.js의 단일 workbench-terminal-input 핸들러에서 inputDirty를 갱신하고,
-// Claude 실행 중 세션은 가드 통과 시 /model 전송 + U3 세션 리더 10초 확인, 미통과 시 대기열 맨 앞에 적재한다.
-import { canSendModelSwitch, nextInputDirty, didModelSwitchConfirm, VALID_MODEL_RE } from '../core/model-switch.mjs';
+// U4-B·E3: 터미널 모델·추론·권한 전환 및 재개 재시작 컨트롤러(window.hermitModelSwitch).
+// Claude 모델은 가드 통과 시 /model 전송 + 10초 확인, Codex 모델·추론·권한 및 Claude 추론·권한은
+// 동작 표(E2)와 사전 조건(UUID 세션·기록·유휴·도구 미실행)이 맞을 때 확인 대화상자(T-D11) 후 재개 재시작(E3)을 수행한다.
+import { canSendModelSwitch, nextInputDirty, didModelSwitchConfirm, didConfigSwitchConfirm, VALID_MODEL_RE } from '../core/model-switch.mjs';
 import { queueOwnerForPane } from '../core/composer-queue.mjs';
+import { resolveAgentAction, formatRestartConfirm } from '../core/agent-actions.mjs';
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const dirtyByPane = new Map(); // paneId -> boolean
@@ -50,7 +51,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return dirtyByPane.get(paneId) === true;
   }
 
-  function startConfirmationWatch(pane, targetModel) {
+  function startConfirmationWatch(pane, targetModel, { provider = 'claude', targetEffort = null, isRestart = false } = {}) {
     const paneId = pane.id;
     let entry = stateByPane.get(paneId);
     if (!entry) {
@@ -60,18 +61,19 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     clearTimers(entry);
     const curSession = window.hermitSessions?.get?.(paneId) ?? null;
     entry.pending = {
-      targetModel,
+      targetModel: targetModel || null,
+      targetEffort: targetEffort || null,
       baselineModel: curSession?.model ?? null,
-      baselineSwitchAt: curSession?.lastModelSwitch?.at ?? 0,
-      sentAt: Date.now()
+      baselineSwitchAt: curSession?.lastModelSwitch?.at ?? Date.now(),
+      sentAt: Date.now(),
+      isRestart
     };
     setStatus(paneId, { text: '적용 중…', kind: 'pending' });
-    // 세션 감시가 켜져 있지 않으면 즉시 한 번 갱신을 요청한다.
     if (pane.session?.id || pane.cwd) {
       window.hermitSessions?.watch?.({
         paneId,
-        provider: 'claude',
-        sessionId: pane.session?.id ?? pane.tab?.task?.sessionId ?? null,
+        provider: provider === 'codex' ? 'codex' : 'claude',
+        sessionId: pane.session?.id ?? pane.tab?.task?.sessionId ?? pane.tab?.task?.threadId ?? null,
         cwd: pane.promptDirectory || pane.cwd || '',
         startedAt: pane.createdAt ?? Date.now(),
         active: true
@@ -80,8 +82,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     entry.timer = setTimeout(() => {
       entry.timer = null;
       if (entry.pending) {
+        const wasRestart = entry.pending.isRestart;
         entry.pending = null;
-        setStatus(paneId, { text: '확인 안 됨', kind: 'warn' }, 6000);
+        setStatus(paneId, { text: wasRestart ? '확인 안 됨 · 세션 기록 열기' : '확인 안 됨', kind: 'warn', openSession: wasRestart }, 8000);
       }
     }, 10000);
   }
@@ -89,15 +92,25 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   function checkConfirmation(paneId, session) {
     const entry = stateByPane.get(paneId);
     if (!entry?.pending) return;
-    if (didModelSwitchConfirm({
-      targetModel: entry.pending.targetModel,
-      baselineModel: entry.pending.baselineModel,
-      baselineSwitchAt: entry.pending.baselineSwitchAt,
-      session
-    })) {
+    const ok = entry.pending.isRestart
+      ? didConfigSwitchConfirm({
+        targetModel: entry.pending.targetModel,
+        targetEffort: entry.pending.targetEffort,
+        baselineModel: entry.pending.baselineModel,
+        baselineSwitchAt: entry.pending.baselineSwitchAt,
+        session
+      })
+      : didModelSwitchConfirm({
+        targetModel: entry.pending.targetModel,
+        baselineModel: entry.pending.baselineModel,
+        baselineSwitchAt: entry.pending.baselineSwitchAt,
+        session
+      });
+    if (ok) {
+      const label = entry.pending.isRestart ? '적용됨' : '✓ 적용 확인됨';
       clearTimers(entry);
       entry.pending = null;
-      setStatus(paneId, { text: '✓ 적용 확인됨', kind: 'ok' }, 3000);
+      setStatus(paneId, { text: label, kind: 'ok' }, 3000);
     }
   }
 
@@ -107,6 +120,77 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const runStatus = run?.status ?? (item?.state === 'working' ? 'working' : item?.state === 'waiting' ? 'waiting' : 'done');
     const waitKind = run?.status === 'waiting' ? (run.waitKind || 'approval') : (item?.state === 'waiting' ? 'approval' : null);
     return { runStatus, waitKind, inputDirty: isInputDirty(pane.id) };
+  }
+
+  async function restartResumeWithConfig(pane, patch, { provider, sessionId, queue, sync } = {}) {
+    if (!pane || !provider || !sessionId) return { ok: false, reason: 'missing-session' };
+    const task = pane.tab?.task ?? null;
+    const useTurns = queueOwnerForPane(pane) === 'turns-queue' && window.hermitAgentTurns && task?.id;
+    const pendingItems = useTurns
+      ? window.hermitAgentTurns.getQueue(task.id)
+      : (queue?.list?.(pane.id) ?? []);
+
+    const model = patch.model !== undefined ? patch.model : (task?.model ?? pane.nextModel ?? null);
+    const effort = patch.effort !== undefined ? patch.effort : (task?.effort ?? pane.nextEffort ?? null);
+    const permission = patch.permission !== undefined ? patch.permission : (task?.permission ?? pane.nextPermission ?? 'default');
+
+    const preview = formatRestartConfirm({
+      provider,
+      providerName: window.hermitAgents?.name?.(provider) || provider,
+      sessionId,
+      model,
+      effort,
+      permission,
+      queueCount: pendingItems.length
+    });
+
+    // T-D11: 확인 대화상자를 거친 뒤에만 재개 재시작한다.
+    const confirmed = typeof window.confirmAction === 'function'
+      ? await window.confirmAction({
+        title: preview.title,
+        target: preview.cmd,
+        result: preview.message,
+        note: '실행 중이던 프로세스를 종료하고 같은 대화를 이어서 다시 엽니다.',
+        confirmLabel: '지금 적용'
+      })
+      : true;
+    if (!confirmed) {
+      setStatus(pane.id, { text: '다음 시작 때 적용', kind: 'info' }, 4000);
+      sync?.();
+      return { ok: false, cancelled: true };
+    }
+
+    // 비작업 터미널 대기열 백업(작업 세션 대기열은 task.id 기준이라 자동 유지)
+    const migratedQueue = !useTurns && queue?.list ? queue.list(pane.id).map(item => ({ text: item.text, attachments: item.attachments ?? [], meta: item.meta })) : [];
+    if (migratedQueue.length && queue?.clear) queue.clear(pane.id);
+
+    // 1) 중단 키 전송으로 프로세스 종료 신호
+    if (pane.running && !pane.exited) {
+      await window.workbench?.input?.(pane.id, '\x03').catch(() => {});
+    }
+
+    // 2) 기존 main + prompt.ps1 검증 경로로 대화 재개 재시작
+    if (typeof window.hermitRestartResumePane !== 'function') {
+      setStatus(pane.id, { text: '다음 시작 때 적용', kind: 'info' }, 4000);
+      sync?.();
+      return { ok: false, reason: 'no-restart-hook' };
+    }
+    const newPane = await window.hermitRestartResumePane(pane, { provider, sessionId, patch });
+    if (!newPane) {
+      setStatus(pane.id, { text: '확인 안 됨 · 세션 기록 열기', kind: 'warn', openSession: true }, 8000);
+      sync?.();
+      return { ok: false, reason: 'restart-failed' };
+    }
+
+    // 3) 대기열 이관(기존 migrateQueue 규칙)
+    if (migratedQueue.length && queue?.enqueue) {
+      for (const entry of migratedQueue) queue.enqueue(newPane.id, entry);
+    }
+
+    // 4) 10초 세션 기록 확인 감시 시작(자동 재시도 없음)
+    startConfirmationWatch(newPane, model, { provider, targetEffort: effort, isRestart: true });
+    sync?.();
+    return { ok: true, pane: newPane };
   }
 
   async function applyTerminalConfig(pane, patch, { sendToPane, queue, sync } = {}) {
@@ -140,21 +224,27 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     };
     saveNext();
 
-    // 추론 수준(effort)과 권한(permission)은 실행 중 바꾸지 않고 다음 시작 때 적용한다.
-    if (patch.model === undefined) {
-      setStatus(pane.id, { text: '다음 시작 때 적용', kind: 'info' }, 4000);
-      sync?.();
+    const actionId = patch.model !== undefined ? 'model' : patch.effort !== undefined ? 'effort' : 'permission';
+    const actions = window.hermitAgents?.actions?.(provider) ?? null;
+    const session = window.hermitSessions?.get?.(pane.id) ?? item?.session ?? null;
+    const sessionId = session?.sessionId || pane.session?.id || task?.sessionId || task?.threadId || null;
+    const hasTranscript = Boolean(session && session.modelSource !== 'screen' && (session.turns > 0 || session.model || session.sessionId));
+    const st = item?.state ?? 'idle';
+    const isIdle = st === 'idle' || st === 'done' || st === 'running';
+    const hasRunningTool = Boolean(pane.commandRunning || st === 'working');
+
+    const resolved = resolveAgentAction(provider, actionId, {
+      actions, sessionId, hasTranscript, isIdle, hasRunningTool
+    });
+
+    // E3: restart-resume(Codex 모델·추론·권한, Claude 추론·권한) + 사전 조건 충족 시 확인 후 재개 재시작
+    if (resolved.method === 'restart-resume' && pane.running && !pane.exited) {
+      await restartResumeWithConfig(pane, patch, { provider, sessionId, queue, sync });
       return;
     }
 
-    if (provider === 'codex') {
-      // Codex /model은 대화형 선택이므로 키를 흉내 내지 않는다.
+    if (resolved.method !== 'slash' || actionId !== 'model') {
       setStatus(pane.id, { text: '다음 시작 때 적용', kind: 'info' }, 4000);
-      sync?.();
-      return;
-    }
-
-    if (provider !== 'claude') {
       sync?.();
       return;
     }
@@ -174,7 +264,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const guard = paneRunGuardInfo(pane);
     const cmd = '/model ' + patch.model;
     if (canSendModelSwitch(guard)) {
-      startConfirmationWatch(pane, patch.model);
+      startConfirmationWatch(pane, patch.model, { provider });
       const ok = sendToPane ? await sendToPane(pane, cmd) : false;
       if (!ok) {
         const entry = stateByPane.get(pane.id);
@@ -216,6 +306,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     recordUserInput,
     isInputDirty,
     applyTerminalConfig,
+    restartResumeWithConfig,
     onModelSwitchDispatched: (pane, model) => pane && model && startConfirmationWatch(pane, model),
     statusOf: paneId => stateByPane.get(paneId)?.status ?? null,
     consumeNextMenuLaunch,

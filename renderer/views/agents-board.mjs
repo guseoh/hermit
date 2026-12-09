@@ -102,23 +102,34 @@ const laneOf = state => state === 'running' ? 'working' : state;
 const pipelineOf = item => (item.task && window.hermitOrchestrator?.runForTask(item.task.id)) || null;
 
 function cardKey(item) {
-  return JSON.stringify([item.agent, item.suffix, item.state, item.text, item.project, item.branch, item.location, item.timeKind === 'elapsed' ? item.since : timeText(item),
+  const displayState = window.hermitGlyphs?.glyphState ? window.hermitGlyphs.glyphState(item) : item.state;
+  return JSON.stringify([item.agent, item.suffix, item.state, displayState, item.text, item.project, item.branch, item.location, item.timeKind === 'elapsed' ? item.since : timeText(item),
     item.agent !== 'shell' ? changeSummary(item.cwd) : '', item.pane?.running, item.pane && currentPane() === item.pane,
     pipelineOf(item)?.run.status, pipelineOf(item)?.run.currentIndex]);
 }
 
 function card(item) {
   const model = window.hermitTerminalModel;
+  const glyphs = window.hermitGlyphs;
+  const displayState = glyphs?.glyphState ? glyphs.glyphState(item) : item.state;
   const node = element('article', 'agent-board-card');
   node.dataset.agentCard = item.id;
   node.dataset.state = item.state;
+  node.dataset.displayState = displayState;
   if (item.task) node.dataset.taskId = item.task.id;
   node.setAttribute('aria-current', String(!!item.pane && currentPane() === item.pane));
   const open = button('', () => goToTerminal(item));
   open.className = 'agent-board-open';
   open.title = '이 터미널로 이동';
-  const mark = window.hermitGlyphs?.agentTile
-    ? window.hermitGlyphs.agentTile(item.agent, { size: 18 })
+  if (displayState !== 'idle' && glyphs?.stateIconSvg) {
+    const statusSlot = element('span', 'agent-board-state-slot');
+    statusSlot.dataset.state = displayState;
+    statusSlot.title = glyphs.stateDisplayLabel ? glyphs.stateDisplayLabel(displayState) : '';
+    statusSlot.append(glyphs.stateIconSvg(displayState, { size: 14 }));
+    open.append(statusSlot);
+  }
+  const mark = glyphs?.agentTile
+    ? glyphs.agentTile(item.agent, { size: 18 })
     : (globalThis.hermitAgents.isAgent(item.agent) ? agentMark(item.agent) : element('span', 'terminal-glyph', '›'));
   open.append(mark, element('strong', '', model.agentLabel(item.agent) + (item.suffix ? ' · ' + item.suffix : '')));
   const meta = element('p', 'agent-board-meta', model.secondLine(item));
@@ -184,11 +195,22 @@ function renderAgentsBoard() {
     host.replaceChildren(board);
   }
   const seen = new Set();
+  const laneGlyphKind = { waiting: 'confirm', failed: 'failed', done: 'done', working: 'working', idle: 'idle' };
   for (const [kind, label] of lanes) {
     const lane = board.querySelector('[data-agent-lane="' + kind + '"]');
     const list = lane.lastElementChild;
     const laneItems = items.filter(item => laneOf(item.state) === kind);
-    lane.firstElementChild.textContent = label + ' ' + laneItems.length;
+    const heading = lane.firstElementChild;
+    const headingText = label + ' ' + laneItems.length;
+    if (heading.dataset.renderedText !== headingText) {
+      heading.dataset.renderedText = headingText;
+      heading.replaceChildren();
+      const iconKind = laneGlyphKind[kind] ?? 'idle';
+      if (iconKind !== 'idle' && window.hermitGlyphs?.stateIconSvg) {
+        heading.append(window.hermitGlyphs.stateIconSvg(iconKind, { size: 13 }));
+      }
+      heading.append(document.createTextNode(headingText));
+    }
     const nodes = laneItems.map(item => {
       seen.add(item.id);
       const key = cardKey(item);

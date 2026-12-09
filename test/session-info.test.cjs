@@ -130,3 +130,47 @@ test('sessionGuess: 세션 ID가 없을 때 cwd 최근 파일의 mtime이 starte
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('E4: startedAt·modelSwitches[] 기록 및 computeQuotaDelta(한도 변화·다른 세션 포함·리셋 음수 무시)', async () => {
+  const { pathToFileURL } = require('node:url');
+  const { computeQuotaDelta } = await import(pathToFileURL(path.join(__dirname, '..', 'renderer', 'views', 'session-tracker.mjs')).href);
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-sinfo-e4-'));
+  try {
+    const cwd = 'C:\\work\\e4-demo';
+    const sid = '22222222-3333-4444-8555-666666666666';
+    const projDir = path.join(root, 'projects', encodeClaudeProjectDir(cwd));
+    fs.mkdirSync(projDir, { recursive: true });
+    const file = path.join(projDir, sid + '.jsonl');
+    const lines = [
+      JSON.stringify({ type: 'user', message: { role: 'user', content: '시작' }, timestamp: '2026-12-08T01:00:00Z' }),
+      JSON.stringify({ type: 'assistant', message: { id: 'm1', model: 'claude-sonnet-5-5', usage: { input_tokens: 100, output_tokens: 40, cache_read_input_tokens: 200, cache_creation_input_tokens: 50 } }, timestamp: '2026-12-08T01:00:05Z' }),
+      JSON.stringify({ type: 'user', message: { role: 'user', content: '<local-command-stdout>Set model to opus</local-command-stdout>' }, timestamp: '2026-12-08T01:02:00Z' }),
+      JSON.stringify({ type: 'assistant', message: { id: 'm2', model: 'claude-opus-5-5', usage: { input_tokens: 150, output_tokens: 60, cache_read_input_tokens: 500, cache_creation_input_tokens: 0 } }, timestamp: '2026-12-08T01:02:10Z' })
+    ];
+    fs.writeFileSync(file, lines.join('\n') + '\n', 'utf8');
+
+    const reader = createSessionInfoReader({ claudeDir: root });
+    const info = await reader.read({ provider: 'claude', sessionId: sid, cwd });
+    assert.equal(info.startedAt, Date.parse('2026-12-08T01:00:00Z'));
+    assert.ok(Array.isArray(info.modelSwitches) && info.modelSwitches.length >= 2);
+    assert.equal(info.modelSwitches[0].model, 'opus');
+    assert.equal(info.modelSwitches.at(-1).model, 'claude-opus-5-5');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+
+  const normal = computeQuotaDelta({ fiveHourPct: 20, weeklyPct: 10 }, { fiveHourPct: 32, weeklyPct: 13 });
+  assert.equal(normal.fiveHourDelta, 12);
+  assert.equal(normal.weeklyDelta, 3);
+  assert.equal(normal.text, '5시간 +12%p · 주간 +3%p');
+
+  const concurrent = computeQuotaDelta({ fiveHourPct: 20, weeklyPct: 10 }, { fiveHourPct: 35, weeklyPct: 15 }, { concurrent: true });
+  assert.equal(concurrent.concurrent, true);
+  assert.match(concurrent.text, /다른 세션 포함/);
+
+  const afterReset = computeQuotaDelta({ fiveHourPct: 80, weeklyPct: 40 }, { fiveHourPct: 5, weeklyPct: 42 });
+  assert.equal(afterReset.fiveHourDelta, null);
+  assert.equal(afterReset.weeklyDelta, 2);
+  assert.equal(afterReset.text, '주간 +2%p');
+});

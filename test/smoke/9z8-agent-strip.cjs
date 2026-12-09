@@ -1,0 +1,266 @@
+// E1 스모크: 에이전트 실행 줄(패인 아래 24px 상시 표시, 셸 숨김, 컴포저 열림 시 중복 없음, 2분할 잘림 없음).
+module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) => {
+  const createdPaneIds = [];
+  const cwd = fixtures[0].cwd;
+  const prevEnabled = await evaluate('window.hermitAgentStrip?.isEnabled?.() ?? true');
+  const prevComposerOpen = await evaluate('window.hermitComposerDock?.isOpen?.() ?? false');
+
+  try {
+    await evaluate('window.hermitComposerDock?.setOpen?.(false); window.hermitAgentStrip?.setEnabled?.(true); true');
+
+    // 1) 일반 셸 패인에는 실행 줄이 숨겨진다.
+    const shellPaneId = await evaluate(`(async () => {
+      const p = await newShellTab(${JSON.stringify(cwd)}, workAreaFor());
+      return p?.id ?? null;
+    })()`);
+    if (shellPaneId) createdPaneIds.push(shellPaneId);
+    await sleep(150);
+    assert.equal(
+      await evaluate(`document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(shellPaneId)} + '"]')?.hidden`),
+      true,
+      'E1: 셸 패인에는 에이전트 실행 줄을 숨긴다'
+    );
+
+    // 2) Claude 실행 중 패인: 모델·추론·컨텍스트(경고/위험)·세션 사용량·어림값·상태 아이콘 표시
+    await evaluate(`(() => {
+      const p = panes.get(${JSON.stringify(shellPaneId)});
+      p.agentState = 'started';
+      p.agentName = 'claude';
+      p.nextModel = 'opus';
+      p.nextEffort = 'xhigh';
+      p.hookState = 'working';
+      window.hermitSessions?.setForTest?.(p.id, {
+        provider: 'claude',
+        model: 'claude-opus-5-5',
+        contextTokens: 84000,
+        contextWindow: 200000,
+        turns: 23,
+        input: 1200000,
+        output: 48000,
+        estimatedCostUsd: 3.1
+      });
+      window.hermitAgentStrip?.syncPane?.(p);
+      return true;
+    })()`);
+    await sleep(120);
+
+    const claudeInfo = await evaluate(`(() => {
+      const s = document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(shellPaneId)} + '"]');
+      if (!s) return null;
+      const rect = s.getBoundingClientRect();
+      return {
+        hidden: s.hidden,
+        height: Math.round(rect.height),
+        modelText: s.querySelector('.agent-strip-model .agent-strip-label')?.textContent || '',
+        ctxPct: s.querySelector('.agent-strip-ctx-pct')?.textContent || '',
+        ctxDetail: s.querySelector('.agent-strip-ctx-detail')?.textContent || '',
+        ctxLevel: s.querySelector('.agent-strip-ctx')?.dataset.level || '',
+        usageText: s.querySelector('.agent-strip-usage')?.textContent || '',
+        usageTitle: s.querySelector('.agent-strip-usage')?.title || '',
+        hasStateIcon: !!s.querySelector('.agent-strip-state svg.status-svg-working'),
+        overflow: Math.max(0, s.scrollWidth - s.clientWidth)
+      };
+    })()`);
+    assert.equal(claudeInfo.hidden, false, 'E1: 에이전트 패인에 실행 줄 표시');
+    assert.equal(claudeInfo.height, 24, 'E1: 높이 24px');
+    assert.match(claudeInfo.modelText, /Opus 5\.5.*매우 높음/, 'E1: A5 모델 버전 + 추론 수준 표시: ' + claudeInfo.modelText);
+    assert.equal(claudeInfo.ctxPct, '42%');
+    assert.equal(claudeInfo.ctxDetail, '84k/200k');
+    assert.equal(claudeInfo.ctxLevel, 'ok');
+    assert.match(claudeInfo.usageText, /23턴.*입력 1\.2M.*출력 48k.*≈\$3\.10 어림값/);
+    assert.match(claudeInfo.usageTitle, /구독 요금제와 무관/);
+    assert.equal(claudeInfo.hasStateIcon, true, 'E1: 줄 맨 앞 B1 상태 아이콘');
+    assert.equal(claudeInfo.overflow, 0, 'E1: 가로 넘침 없음');
+
+    await shot('e1-agent-strip');
+
+    // 넓은 폭(>= 420px) 확인을 위해 잠시 패널을 최대화해 전체 항목(권한·84k/200k·턴/입출력/어림값) 표시와 넘침 없음 확인
+    await evaluate('if (leaves().length > 1) toggleMaximizedPanel(workAreaFor().panel); true');
+    await sleep(160);
+    const wideCheck = await evaluate(`(() => {
+      const s = document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(shellPaneId)} + '"]');
+      if (!s) return null;
+      return {
+        narrow: s.dataset.narrow,
+        usageVisible: getComputedStyle(s.querySelector('.agent-strip-usage')).display !== 'none',
+        permVisible: getComputedStyle(s.querySelector('.agent-strip-perm')).display !== 'none',
+        overflow: Math.max(0, s.scrollWidth - s.clientWidth)
+      };
+    })()`);
+    assert.equal(wideCheck.narrow, 'false', 'E1: 넓은 폭(>=420px)에서 전체 항목 노출');
+    assert.equal(wideCheck.usageVisible, true);
+    assert.equal(wideCheck.permVisible, true);
+    assert.equal(wideCheck.overflow, 0, 'E1: 넓은 폭에서도 가로 넘침 없음');
+    await shot('e1-agent-strip-wide');
+    await evaluate('if (panelTree.dataset.maximized === "true") toggleMaximizedPanel(workAreaFor().panel); true');
+    await sleep(120);
+
+    // 3) 컨텍스트 80% 경고 / 90% 위험 표시 확인
+    await evaluate(`(() => {
+      const p = panes.get(${JSON.stringify(shellPaneId)});
+      window.hermitSessions?.setForTest?.(p.id, {
+        provider: 'claude', model: 'claude-opus-5-5', contextTokens: 184000, contextWindow: 200000,
+        turns: 24, input: 1300000, output: 50000, estimatedCostUsd: 3.4
+      });
+      return true;
+    })()`);
+    assert.equal(
+      await evaluate(`document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(shellPaneId)} + '"] .agent-strip-ctx')?.dataset.level`),
+      'crit',
+      'E1: 90% 이상 컨텍스트 위험 표시'
+    );
+
+    // 4) 컴포저를 열면 활성 패인의 실행 줄이 숨겨져 중복되지 않는다.
+    await evaluate('window.hermitComposerDock?.setOpen?.(true); true');
+    await sleep(100);
+    assert.equal(
+      await evaluate(`document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(shellPaneId)} + '"]')?.hidden`),
+      true,
+      'E1: 컴포저 열림 시 실행 줄 숨김(줄 하나만 표시)'
+    );
+    await evaluate('window.hermitComposerDock?.setOpen?.(false); true');
+    await sleep(100);
+    assert.equal(
+      await evaluate(`document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(shellPaneId)} + '"]')?.hidden`),
+      false,
+      'E1: 컴포저 닫힘 시 실행 줄 복원'
+    );
+
+    // 5) 사용량 칩 클릭 시 세션 팝오버 열림, 모델 칩 클릭 시 모델·추론 팝오버 열림
+    await evaluate(`document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(shellPaneId)} + '"] .agent-strip-model').click(); true`);
+    assert.equal(
+      await evaluate(`!document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(shellPaneId)} + '"] .agent-strip-popover').hidden`),
+      true,
+      'E1: 모델 칩 클릭으로 공용 모델·추론 팝오버 열림'
+    );
+    await evaluate(`document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(shellPaneId)} + '"] .agent-strip-model').click(); true`);
+    await evaluate(`document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(shellPaneId)} + '"] .agent-strip-ctx').click(); true`);
+    assert.equal(await evaluate('!byId("session-info-popover").hidden'), true, 'E1: 컨텍스트 클릭 시 세션 팝오버 열림');
+    await evaluate('window.hermitSessionPopover?.close?.(); true');
+
+    // 5b) E4: 이 세션이 쓴 한도(+12%p, 다른 세션 포함), 캐시 토큰, 모델 변경 이력 표시 확인
+    const prevUsageData = await evaluate('JSON.stringify(window.hermitAgentUsage?.state?.data ?? null)');
+    await evaluate(`(() => {
+      window.hermitAgentUsage?.setDataForTest?.({
+        claude: { provider: 'claude', installed: true, status: 'ok', session: { usedPercent: 42 }, weekly: { usedPercent: 18 }, updatedAt: Date.now() }
+      });
+      const p = panes.get(${JSON.stringify(shellPaneId)});
+      window.hermitSessions?.setForTest?.(p.id, {
+        provider: 'claude',
+        model: 'claude-opus-5-5',
+        contextTokens: 184000,
+        contextWindow: 200000,
+        turns: 24,
+        input: 1300000,
+        output: 50000,
+        cacheRead: 820000,
+        cacheWrite: 12000,
+        estimatedCostUsd: 3.4,
+        startedAt: Date.now() - 18 * 60000,
+        quotaAtStart: { fiveHourPct: 30, weeklyPct: 15, at: Date.now() - 18 * 60000 },
+        concurrentOtherSession: true,
+        modelSwitches: [{ from: 'claude-sonnet-5-5', model: 'claude-opus-5-5', at: Date.now() - 5 * 60000 }]
+      });
+      document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(shellPaneId)} + '"] .agent-strip-ctx').click();
+      return true;
+    })()`);
+    const e4PopText = await evaluate('byId("session-info-popover")?.textContent || ""');
+    assert.match(e4PopText, /5시간 \+12%p.*주간 \+3%p.*다른 세션 포함/, 'E4: 한도 변화와 다른 세션 포함 표시: ' + e4PopText);
+    assert.match(e4PopText, /캐시 읽기 \/ 쓰기/, 'E4: 캐시 토큰 행 표시');
+    assert.match(e4PopText, /Sonnet 5\.5 → Opus 5\.5/, 'E4: 모델 변경 이력 표시');
+    await shot('e4-session-popover');
+    await evaluate(`(() => {
+      window.hermitSessionPopover?.close?.();
+      const prev = ${prevUsageData};
+      if (prev) window.hermitAgentUsage?.setDataForTest?.(prev);
+      return true;
+    })()`);
+
+    // 6) 2분할 + Codex/agy 패인: 1024×738 2분할에서 잘림 없음 & agy "세션 기록 미지원"
+    const splitPaneId = await evaluate(`(async () => {
+      const p = await newSplitTerminal(workAreaFor().panel, 'right', ${JSON.stringify(cwd)}, 'shell');
+      if (p) {
+        p.agentState = 'started';
+        p.agentName = 'codex';
+        p.nextEffort = 'high';
+        window.hermitSessions?.setForTest?.(p.id, {
+          provider: 'codex', model: 'gpt-5.4', contextTokens: 164000, contextWindow: 200000,
+          turns: 11, input: 420000, output: 19000, estimatedCostUsd: 1.25
+        });
+        window.hermitAgentStrip?.syncPane?.(p);
+      }
+      return p?.id ?? null;
+    })()`);
+    if (splitPaneId) createdPaneIds.push(splitPaneId);
+    await sleep(180);
+
+    const splitCheck = await evaluate(`(() => {
+      const s1 = document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(shellPaneId)} + '"]');
+      const s2 = document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(splitPaneId)} + '"]');
+      return {
+        s1Over: s1 ? Math.max(0, s1.scrollWidth - s1.clientWidth) : -1,
+        s2Over: s2 ? Math.max(0, s2.scrollWidth - s2.clientWidth) : -1,
+        s2Model: s2?.querySelector('.agent-strip-model .agent-strip-label')?.textContent || '',
+        s2CtxLevel: s2?.querySelector('.agent-strip-ctx')?.dataset.level || ''
+      };
+    })()`);
+    assert.equal(splitCheck.s1Over, 0, 'E1: 분할 왼쪽 패인 잘림 없음');
+    assert.equal(splitCheck.s2Over, 0, 'E1: 분할 오른쪽 패인 잘림 없음');
+    assert.match(splitCheck.s2Model, /GPT-5\.4.*높음/);
+    assert.equal(splitCheck.s2CtxLevel, 'warn');
+
+    await shot('e1-agent-strip-split');
+
+    // agy: 세션 기록 미지원 표시
+    await evaluate(`(() => {
+      const p = panes.get(${JSON.stringify(splitPaneId)});
+      p.agentName = 'agy';
+      window.hermitSessions?.setForTest?.(p.id, { provider: 'agy', model: 'Gemini 4 Neon', effort: 'high', modelSource: 'screen' });
+      window.hermitAgentStrip?.syncPane?.(p);
+      return true;
+    })()`);
+    const agyUsage = await evaluate(`document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(splitPaneId)} + '"] .agent-strip-usage')?.textContent || ''`);
+    assert.equal(agyUsage, '세션 기록 미지원', 'E1: agy 세션 기록 미지원 표시');
+
+    // 7) E2·E3 동작 표 메뉴·팔레트 및 미확인 항목 비활성 확인
+    const e2Check = await evaluate(`(() => {
+      const p = panes.get(${JSON.stringify(splitPaneId)});
+      // agy 상태에서 메뉴 항목 확인 (미지원·미확인 항목 비활성 + 새로 시작 + 인계)
+      const agyMenu = window.hermitAgentActions?.menuItemsForPane?.(p) ?? [];
+      const agyAbort = agyMenu.find(it => Array.isArray(it) && it[0].startsWith('중단'));
+      const agyHandoff = agyMenu.find(it => Array.isArray(it) && it[0].includes('새로 시작 + 인계'));
+      // codex 상태에서 미확인 /new(새 대화) 비활성 확인
+      p.agentName = 'codex';
+      const codexMenu = window.hermitAgentActions?.menuItemsForPane?.(p) ?? [];
+      const codexNew = codexMenu.find(it => Array.isArray(it) && it[0].startsWith('새 대화'));
+      // 팔레트에 공통 에이전트 명령 등록 확인
+      const palTitles = paletteCommands().map(c => c.label);
+      return {
+        agyAbortDisabled: Boolean(agyAbort?.[2]?.disabled),
+        agyHasHandoff: Boolean(agyHandoff),
+        codexNewDisabled: Boolean(codexNew?.[2]?.disabled),
+        hasPaletteActions: palTitles.includes('에이전트: 모델 바꾸기') && palTitles.includes('에이전트: 대화 압축') && palTitles.includes('에이전트: 중단')
+      };
+    })()`);
+    assert.equal(e2Check.agyAbortDisabled, true, 'E2: agy 미확인 중단 비활성');
+    assert.equal(e2Check.agyHasHandoff, true, 'E3: agy 새로 시작 + 인계 제안');
+    assert.equal(e2Check.codexNewDisabled, true, 'E2: Codex 미확인 /new 비활성');
+    assert.equal(e2Check.hasPaletteActions, true, 'E2: 팔레트에 공통 에이전트 명령 등록');
+
+    // 8) T-D10 설정 끄기/켜기
+    await evaluate('window.hermitAgentStrip?.setEnabled?.(false); true');
+    assert.equal(await evaluate(`document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(shellPaneId)} + '"]')?.hidden`), true);
+    await evaluate('window.hermitAgentStrip?.setEnabled?.(true); true');
+  } finally {
+    await evaluate(`(async () => {
+      window.hermitSessionPopover?.close?.();
+      window.hermitAgentStrip?.setEnabled?.(${JSON.stringify(prevEnabled)});
+      window.hermitComposerDock?.setOpen?.(${JSON.stringify(prevComposerOpen)});
+      for (const id of ${JSON.stringify(createdPaneIds)}) {
+        const p = panes.get(id);
+        if (p) await closePane(p, { confirm: false }).catch(() => {});
+      }
+      return true;
+    })()`).catch(() => {});
+  }
+};
