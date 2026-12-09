@@ -326,6 +326,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (info.provider === 'agy') {
       items.push(null, ['새로 시작 + 인계…', () => window.openHandoff?.(pane)]);
     }
+    // O6: 이 터미널에 대한 흐름 4개(이어받기·대기열·교차 검토·턴 기록).
+    const flows = window.hermitFlows?.items?.({ task: pane?.tab?.task ?? null, pane }) ?? [];
+    if (flows.length) items.push(null, ...flows);
     items.push(null, [
       window.hermitComposerDock?.isOpen?.() ? '스마트 컴포저 닫기' : '스마트 컴포저 열기',
       () => window.hermitComposerDock?.toggle?.()

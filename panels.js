@@ -631,7 +631,8 @@ function showTabMenu(item, x, y) {
       renameWorkTab(item, row?.querySelector('.work-tab-label') ?? label);
     }],
     item.task && pane?.exited ? ['에이전트 다시 열기', () => reopenTaskSession(item.task)] : null,
-    canHandoff ? ['다른 에이전트로 이어하기…', () => window.openHandoff?.(item.task ?? pane, { pane })] : null,
+    // O6: 흐름 4개(이어받기·대기열·교차 검토·턴 기록)는 그 터미널의 메뉴에 둔다.
+    ...(canHandoff ? [null, ...(window.hermitFlows?.items({ task: item.task ?? null, pane }) ?? []), null] : []),
     folder ? ['같은 폴더에서 새 터미널', () => newShellTab(folder, area)] : null,
     null,
     ['오른쪽으로 분할해 옮기기', () => moveWorkAreaTab(item, area.panel, 'right'), ordered.length < 2],

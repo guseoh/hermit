@@ -72,6 +72,10 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fs, path, prof
     const texts = await evaluate(`hermitOrchestrator.timeline(${runOf}).map(row => row.text)`);
     assert.ok(texts.some(text => text.startsWith('1.검증 시작')) && texts.some(text => text.startsWith('1.검증 완료')) && texts.includes('파이프라인 완료'), JSON.stringify(texts));
     await evaluate('openOrchestration(); 0');
+    // O4: 타임라인은 카드의 ⋯ 메뉴에서 연다. O7: 끝난 실행은 접힌 한 줄이므로 먼저 펼친다.
+    await evaluate(`hermitOrchestrationView.reveal(${JSON.stringify(pipelineId)}); 0`);
+    await waitFor(() => evaluate(`!!document.querySelector('.orch-run[data-run-id="${pipelineId}"] .run-card-more')`), 'run card in orchestration view');
+    await evaluate(`(() => { document.querySelector('.orch-run[data-run-id="${pipelineId}"] .run-card-more').click(); [...contextMenu.querySelectorAll('button')].find(b => b.textContent.startsWith('타임라인'))?.click(); return true; })()`);
     await waitFor(() => evaluate(`!!document.querySelector('.orch-run[data-run-id="${pipelineId}"] .orch-timeline summary')`), 'timeline in orchestration view');
     await evaluate(`(() => { const d = document.querySelector('.orch-run[data-run-id="${pipelineId}"] .orch-timeline'); d.open = true; d.dispatchEvent(new Event('toggle')); return true; })()`);
     await shot('9v-timeline');

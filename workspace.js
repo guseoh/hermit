@@ -511,7 +511,7 @@ function showTerminalMenu(item, x, y, labelElement) {
   const own = [
     ['이 터미널로 이동', () => goToTerminal(item)],
     ['이름 바꾸기', () => editInline(labelElement, name => task ? renameTask(task, name) : renameTab(tab, name))],
-    pane && !task ? ['다른 에이전트로 이어받기…', () => openHandoff(pane)] : null,
+    ...(pane && !task ? [null, ...flowMenuItems({ pane }), null] : []),
     item.cwd ? ['폴더 경로 복사', async () => { await api.copy(item.cwd); toast('경로를 복사했습니다.', { kind: 'info', timeout: 2000 }); }] : null,
     null,
     ['터미널 닫기', close]
@@ -1200,9 +1200,14 @@ function groupPipelineRows(ordered) {
     box.dataset.status = group.run.status;
     const head = document.createElement('div');
     head.className = 'terminal-group-head';
-    const open = button('', () => window.openOrchestration?.());
+    const open = button('', () => { window.openOrchestration?.(); window.hermitOrchestrationView?.reveal?.(group.run.id); });
     open.className = 'terminal-group-title';
     open.title = '오케스트레이션에서 보기';
+    // O8: 실행 카드와 같은 상태 아이콘.
+    const displayState = window.hermitRunCard?.pipelineRunState?.(group.run) ?? 'idle';
+    const glyph = window.hermitRunCard?.stateIcon?.(displayState, 12);
+    if (glyph) { glyph.classList.add('terminal-group-glyph'); open.append(glyph); }
+    head.dataset.displayState = displayState;
     const name = document.createElement('span');
     name.textContent = '파이프라인 · ' + (group.run.goal.split(/\r?\n/, 1)[0].slice(0, 30) || group.run.presetName);
     const state = document.createElement('span');
@@ -1214,7 +1219,8 @@ function groupPipelineRows(ordered) {
     const sub = document.createElement('div');
     sub.className = 'terminal-group-sub';
     sub.append(state);
-    if (['awaiting_gate', 'awaiting_choice'].includes(group.run.status)) {
+    // 응답이 필요한 실행은 카드의 주 동작을 같은 이름으로 둔다(O8: 승인·고르기·재개·다시 실행).
+    if (['awaiting_gate', 'awaiting_choice', 'interrupted', 'failed'].includes(group.run.status)) {
       const primary = orchestrator.runActions(group.run.id).find(node => node.classList?.contains('primary'));
       if (primary) { primary.className = 'terminal-group-action'; sub.append(primary); }
     }
@@ -1506,6 +1512,43 @@ function actionTask() {
   const owner = panel => panel?.workArea?.current?.task ?? null;
   return owner(focusedPanel) ?? owner(lastFocusedPanel) ?? selectedTask;
 }
+
+// ── O6: 터미널 하나에 대한 흐름 4개(이어받기·대기열·교차 검토·턴 기록) ─────────────────
+// 실행 줄 ⋯, 탭 메뉴, 왼쪽 행 메뉴, 팔레트가 같은 목록을 쓴다. 대기열·교차 검토·턴 기록은 작업 세션이 있어야 한다.
+const flowLabels = ['다른 에이전트로 이어받기…', '끝나면 보내기(대기열)…', '다른 에이전트에게 검토…', '턴 기록·되돌리기…'];
+function flowMenuItems({ task = null, pane = null } = {}) {
+  const agent = pane ? (window.hermitTerminalConfig?.runningAgent?.(pane) ?? pane.launcher) : task?.provider;
+  const canHandoff = Boolean(task || (agent && hermitAgents.isAgent(agent)));
+  const turns = window.hermitAgentTurns;
+  const needTask = task ? '' : ' (작업 세션에서만)';
+  return [
+    [flowLabels[0], () => openHandoff(task ?? pane, { pane }), !canHandoff],
+    [flowLabels[1] + needTask, () => turns?.showQueueDialog(task), !task],
+    [flowLabels[2] + needTask, () => turns?.showCrossReviewDialog(task), !task],
+    [flowLabels[3] + needTask, () => turns?.showTurnHistory(task), !task]
+  ];
+}
+
+// 팔레트에서: 대상 터미널을 먼저 고른다(기본값은 현재 터미널, 맨 위). 에이전트가 붙은 터미널만 보인다.
+function pickFlowTarget(index) {
+  const owner = panel => panel?.workArea?.current ?? null;
+  const currentTab = owner(focusedPanel) ?? owner(lastFocusedPanel);
+  const currentPane = currentTab?.activePane ?? null;
+  const currentTask = currentTab?.task ?? actionTask();
+  const agentOf = item => item.pane ? (window.hermitTerminalConfig?.runningAgent?.(item.pane) ?? item.pane.launcher) : item.task?.provider;
+  const candidates = terminalItems().filter(item => item.task || hermitAgents.isAgent(agentOf(item)));
+  const isCurrent = item => (currentPane && item.pane === currentPane) || (!currentPane && currentTask && item.task === currentTask);
+  candidates.sort((a, b) => Number(isCurrent(b)) - Number(isCurrent(a)));
+  if (!candidates.length) { status('에이전트가 실행 중인 터미널이나 작업 세션이 없습니다.'); return; }
+  const entries = candidates.slice(0, 20).map(item => {
+    const target = { task: item.task ?? null, pane: item.pane ?? null };
+    const [, run, disabled] = flowMenuItems(target)[index];
+    const name = item.name || hermitAgents.short?.(agentOf(item)) || '터미널';
+    return [`${isCurrent(item) ? '현재: ' : ''}${name}${item.project ? ' · ' + item.project : ''}`, run, disabled];
+  });
+  showContextMenu(entries, Math.max(8, Math.round(innerWidth / 2 - 160)), 72, `${flowLabels[index].replace('…', '')} · 대상 터미널`);
+}
+window.hermitFlows = { items: flowMenuItems, pick: pickFlowTarget, labels: flowLabels };
 
 // ── 터미널 에이전트(TUI) 상태 ─────────────────────────────────────────
 // 훅(Claude hooks·Codex notify·agy)과 터미널 마커는 main의 실행 기록(main/runs.cjs)이 받아 정상화한다.

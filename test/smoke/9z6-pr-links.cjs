@@ -32,11 +32,11 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, profile }) 
   // 오케스트레이션 화면 통합 ready 카드: 세 버튼 확인 및 캡처(누르지는 않는다 — gh·push 필요).
   await evaluate(`hermitDagView.show(${JSON.stringify(runId)}); true`);
   const card = `document.querySelector('.dag-run[data-run-id="${runId}"]')`;
-  await waitFor(() => evaluate(`!!${card}?.querySelector('[data-action="create-pr"]')`), 'integration ready card buttons', 20000);
-  assert.deepEqual(
-    await evaluate(`[...${card}.querySelectorAll('.orch-actions button[data-action]')].map(b => [b.dataset.action, b.textContent])`),
-    [['merge-base', '기준 브랜치에 병합'], ['create-pr', 'PR 만들기'], ['keep-branch', '브랜치만 남기기']]
-  );
+  // O4: 주 동작은 [기준 브랜치에 병합] 하나, PR 만들기·브랜치만 남기기는 ⋯ 메뉴.
+  await waitFor(() => evaluate(`!!${card}?.querySelector('.run-card-primary[data-action="merge-base"]')`), 'integration ready card buttons', 20000);
+  assert.equal(await evaluate(`${card}.querySelector('.run-card-primary').textContent`), '기준 브랜치에 병합');
+  const menuTexts = await evaluate(`(() => { ${card}.querySelector('.run-card-more').click(); const texts = [...contextMenu.querySelectorAll('button')].map(b => b.textContent); contextMenu.hidePopover(); return texts; })()`);
+  assert.ok(menuTexts.includes('PR 만들기') && menuTexts.includes('브랜치만 남기기'), JSON.stringify(menuTexts));
   await shot('u7-integration-ready-buttons');
 
   // PR 목록에 통합 브랜치 이름과 일치하는 가짜 PR을 넣어 리드 배지와 [리뷰 스레드] 버튼 확인.

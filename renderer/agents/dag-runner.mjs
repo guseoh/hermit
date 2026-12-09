@@ -229,12 +229,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   function notify(record, { save = true } = {}) {
     record.run.updatedAt = Date.now();
-    if (save) {
-      api.pipelineSave?.(record.run).catch(error => {
-        if (record.saveFailed) return;
+    // 같은 실행의 저장은 차례로 한다(run.json.tmp 이름 바꾸기가 겹치면 ENOENT). 지운 실행은 더 저장하지 않는다.
+    if (save && api.pipelineSave && !record.removed) {
+      record.saveChain = (record.saveChain ?? Promise.resolve()).then(() => record.removed ? undefined : api.pipelineSave(record.run).catch(error => {
+        if (record.saveFailed || record.removed) return;
         record.saveFailed = true;
         window.toast?.(`'${shortGoal(record.run)}' 실행 상태를 저장하지 못했습니다: ${window.ipcMessage?.(error) ?? error?.message ?? error}`, { kind: 'error', timeout: 9000 });
-      });
+      }));
     }
     document.dispatchEvent(new CustomEvent('hermit-dag-change', { detail: { runId: record.run.id } }));
   }
@@ -593,7 +594,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (!record || !FINISHED_RUN.includes(record.run.status)) return false;
     records.delete(runId);
     for (const [taskId, ref] of taskToNode) if (ref.runId === runId) taskToNode.delete(taskId);
-    api.pipelineRemove?.(runId).catch(() => {});
+    record.removed = true;
+    Promise.resolve(record.saveChain).finally(() => api.pipelineRemove?.(runId).catch(() => {}));
     document.dispatchEvent(new CustomEvent('hermit-dag-change', { detail: { runId } }));
     return true;
   }

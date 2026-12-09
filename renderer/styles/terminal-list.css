@@ -890,7 +890,7 @@
   color: var(--muted-foreground); font-size: var(--text-xs);
 }
 .terminal-group-title:hover:not(:disabled) { background: transparent; color: var(--foreground); }
-.terminal-group-title > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.terminal-group-title > span:not(.state-glyph) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .terminal-group-status { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-family: var(--mono); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; }
 .terminal-group[data-status=awaiting_gate] .terminal-group-status, .terminal-group[data-status=awaiting_choice] .terminal-group-status { color: var(--agent-question-text); }
 .terminal-group[data-status=failed] .terminal-group-status, .terminal-group[data-status=interrupted] .terminal-group-status { color: var(--status-failed); }

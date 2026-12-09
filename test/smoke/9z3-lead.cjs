@@ -73,7 +73,7 @@ module.exports = async ({ evaluate, waitFor, assert, fs, path, profile }) => {
   assert.deepEqual(await evaluate(`hermitDag.addCliNode(${JSON.stringify(runId)}, { conversationId: ${JSON.stringify(chatId)}, provider: 'codex', title: '후속', instruction: '후속 작업' })`), { ok: true, nodeId: 'cli-1' });
   assert.deepEqual(await evaluate(`(n => [n.kind, n.provider, n.scope.write.length])(${run}.nodes.find(n => n.id === 'cli-1'))`), ['cli', 'codex', 0]);
   await evaluate(`hermitDagView.show(${JSON.stringify(runId)}); true`);
-  await waitFor(() => evaluate(`/범위 제한 없음/.test(document.querySelector('.dag-run[data-run-id="${runId}"] .dag-node[data-node-id="cli-1"] .dag-chip-warn')?.textContent ?? '')`), 'cli node chip');
+  await waitFor(() => evaluate(`/범위 제한 없음/.test(document.querySelector('.dag-run[data-run-id="${runId}"] .run-chip[data-node-id="cli-1"] .run-chip-warn')?.textContent ?? '')`), 'cli node chip');
 
   // 실행 중단(뒤 시나리오가 있으면 깨끗하게).
   await evaluate(`hermitDag.abortRun(${JSON.stringify(runId)})`);

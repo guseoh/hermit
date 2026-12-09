@@ -114,78 +114,60 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   // ── 오케스트레이션 탭 칸 ─────────────────────────────────────────
-  function nodeCard(run, node) {
-    const card = el('article', 'dag-node');
-    card.dataset.nodeId = node.id;
-    card.dataset.status = node.status;
-    const head = el('div', 'dag-node-head');
-    head.append(el('span', 'dag-node-glyph', nodeGlyph(node.status)), el('strong', 'dag-node-title', node.title), el('span', 'dag-node-id', node.id));
-    const meta = el('div', 'dag-node-meta');
-    const who = node.assignment?.provider ?? node.provider;
-    meta.append(el('span', 'dag-chip', node.assignment ? dag().assignmentLabel(node.assignment) : who ? (PROVIDER[who] ?? who) + (node.pinned ? ' · 고정' : '') : '정책'));
-    if (node.kind === 'cli') meta.append(el('span', 'dag-chip dag-chip-warn', '리드 CLI · 범위 제한 없음'));
-    if (node.dependsOn.length) meta.append(el('span', 'dag-node-deps', '← ' + node.dependsOn.join(', ')));
-    if (node.attempt > 1) meta.append(el('span', 'dag-chip', `시도 ${node.attempt}`));
-    const line = el('p', 'dag-node-line', node.summaryLine || dag().summaryLine(node));
-    card.append(head, meta, line);
-    if (node.status === 'blocked' && node.blockedReason === 'conflict' && node.conflictFiles?.length) card.append(el('p', 'dag-node-detail', '충돌: ' + node.conflictFiles.slice(0, 4).join(', ')));
-    if (node.status === 'blocked' && node.blockedReason === 'scope' && node.scopeViolations?.length) card.append(el('p', 'dag-node-detail', '범위 밖: ' + node.scopeViolations.slice(0, 4).join(', ')));
-    if (node.status === 'failed' && node.error) card.append(el('p', 'dag-node-detail', node.error.slice(0, 300)));
-    const actions = actionButtons(run, node, 'ghost');
-    if (actions.length) {
-      const row = el('div', 'dag-node-actions');
-      row.append(...actions);
-      card.append(row);
+  // O4: 공용 실행 카드(run-card.mjs). 주 동작은 하나(통합 병합 또는 막힌·실패한 노드의 첫 동작), 나머지는 ⋯.
+  // 카드와 왼쪽 패널 묶음 머리가 같은 주 동작 이름을 쓰도록 한 곳에서 고른다(O8).
+  function cardActions(run) {
+    const api = dag();
+    let primary = null;
+    const menu = [];
+    if (run.integration?.status === 'ready') {
+      primary = { label: '기준 브랜치에 병합', action: 'merge-base', run: event => mergeBase(run, event.currentTarget) };
+      menu.push(['PR 만들기', () => openCreatePrDialog(run)], ['브랜치만 남기기', () => api.keepBranch(run.id)]);
     }
-    return card;
+    // 노드 동작: 응답이 필요한 노드(막힘·실패)를 먼저, 그 안에서 첫 동작이 주 동작이다.
+    const nodes = [...run.nodes].sort((a, b) => Number(b.status === 'blocked') - Number(a.status === 'blocked') || Number(b.status === 'failed') - Number(a.status === 'failed'));
+    const nodeItems = [];
+    for (const node of nodes) {
+      for (const [labelText, action] of nodeActions(run, node)) {
+        if (action === 'open') continue;
+        const item = { label: `${node.title}: ${labelText}`, action, run: event => runNodeAction(run, node, action, event?.currentTarget) };
+        if (!primary && ['blocked', 'failed'].includes(node.status)) { primary = { ...item, label: labelText === '시작 승인' ? `${node.title} 시작 승인` : labelText }; continue; }
+        nodeItems.push(item);
+      }
+    }
+    if (nodeItems.length) menu.push(null, ...nodeItems.map(item => [item.label, () => item.run()]));
+    if (run.parentConversationId) menu.push(null, ['리드로', () => openLead(run)]);
+    if (!['completed', 'failed', 'aborted'].includes(run.status)) menu.push(null, ['중단', () => api.abortRun(run.id)]);
+    else menu.push(null, ['목록에서 지우기', () => api.removeRun(run.id)]);
+    return { primary, menu };
   }
 
   function runCard(run) {
     const api = dag();
-    const card = el('article', 'orch-run dag-run');
-    card.dataset.runId = run.id;
-    card.dataset.status = run.status;
-    const head = el('header', 'orch-run-head');
-    head.append(el('strong', '', shortGoal(run)), el('span', 'orch-run-status', runStatusText(run) + ' · ' + api.progress(run).text));
-    const meta = el('p', 'orch-run-meta', `DAG · ${run.cwd} · 기준 ${run.baseBranch || '(분리된 HEAD)'} ${run.baseSha.slice(0, 7)} · 동시 ${run.maxParallel}`);
-    const levels = el('div', 'dag-levels');
-    const byId = new Map(run.nodes.map(node => [node.id, node]));
-    (run.levels?.length ? run.levels : [run.order]).forEach((level, index) => {
-      const column = el('div', 'dag-level');
-      column.append(el('div', 'dag-level-label', `${index + 1}단`));
-      for (const id of level) if (byId.has(id)) column.append(nodeCard(run, byId.get(id)));
-      levels.append(column);
-    });
-    const parts = [head, meta, levels];
-    if (run.integration) {
+    const cards = window.hermitRunCard;
+    const model = cards.dagCardModel(run, { summaryLine: node => api.summaryLine(node), assignmentLabel: value => api.assignmentLabel(value) });
+    model.progress += ` · 동시 ${run.maxParallel}`;
+    const { primary, menu } = cardActions(run);
+    const extra = [];
+    const conflictNode = run.nodes.find(node => node.status === 'blocked' && node.blockedReason === 'conflict' && node.conflictFiles?.length);
+    if (conflictNode) extra.push(el('p', 'run-card-detail', '충돌: ' + conflictNode.conflictFiles.slice(0, 4).join(', ')));
+    const scopeNode = run.nodes.find(node => node.status === 'blocked' && node.blockedReason === 'scope' && node.scopeViolations?.length);
+    if (scopeNode) extra.push(el('p', 'run-card-detail', '범위 밖: ' + scopeNode.scopeViolations.slice(0, 4).join(', ')));
+    // 통합 상태는 이유 줄이 말한다. 상자는 충돌 경로나 PR 링크가 있을 때만 둔다.
+    if (run.integration && (run.integration.status === 'conflict' || parsePrUrl(run.integration.prUrl))) {
       const box = el('div', 'dag-integration');
       box.dataset.status = run.integration.status;
       box.append(el('span', '', run.integration.status === 'conflict'
-        ? `통합 중 '${run.integration.conflictNode}' 결과에서 충돌 · ${run.integration.path}`
+        ? `통합 충돌 · ${run.integration.path}`
         : `통합 브랜치 ${run.integration.branch} · 파일 ${run.integration.files.length}`));
       const prInfo = parsePrUrl(run.integration.prUrl);
       if (prInfo) {
         const prLink = btn(`PR #${prInfo.number} ↗`, () => window.workbench.githubOpen(prInfo.repository, prInfo.number, 'pull').catch(report), 'ghost dag-pr-link');
         box.append(prLink);
       }
-      parts.push(box);
+      extra.push(box);
     }
-    const actions = el('div', 'orch-actions');
-    if (run.parentConversationId) actions.append(btn('리드로', () => openLead(run), 'ghost'));
-    if (run.integration?.status === 'ready') {
-      const mergeBtn = btn('기준 브랜치에 병합', event => mergeBase(run, event.currentTarget), 'primary');
-      mergeBtn.dataset.action = 'merge-base';
-      const prBtn = btn('PR 만들기', () => openCreatePrDialog(run), 'secondary');
-      prBtn.dataset.action = 'create-pr';
-      const keepBtn = btn('브랜치만 남기기', () => api.keepBranch(run.id), 'ghost');
-      keepBtn.dataset.action = 'keep-branch';
-      actions.append(mergeBtn, prBtn, keepBtn);
-    }
-    if (!['completed', 'failed', 'aborted'].includes(run.status)) actions.append(btn('중단', () => api.abortRun(run.id), 'ghost'));
-    else actions.append(btn('목록에서 지우기', () => api.removeRun(run.id), 'ghost'));
-    parts.push(actions);
-    card.append(...parts);
-    return card;
+    return cards.renderRunCard(model, { primary, menu, extra, className: 'dag-run' });
   }
 
   async function mergeBase(run, anchor) {
@@ -296,18 +278,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     content.append(form);
   }
 
-  // 오케스트레이션 탭이 부른다. DAG 실행이 없으면 null.
-  function section() {
-    const runs = dag()?.getRuns() ?? [];
-    if (!runs.length) return null;
-    const box = el('section', 'orch-runs dag-runs');
-    box.append(el('h3', '', 'DAG 실행 ' + runs.length));
-    for (const run of runs.slice(0, 20)) box.append(runCard(run));
-    return box;
-  }
-
+  // 오케스트레이션 탭에서 그 실행 카드를 보인다(지난 실행이면 펼치고, 걸러져 있으면 거르기를 푼다).
   function show(runId) {
     window.openOrchestration?.();
+    window.hermitOrchestrationView?.reveal?.(runId);
     requestAnimationFrame(() => requestAnimationFrame(() => {
       const card = document.querySelector(`.dag-run[data-run-id="${CSS.escape(runId)}"]`);
       card?.scrollIntoView({ block: 'nearest' });
@@ -381,14 +355,21 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const title = btn('', () => openLead(run), 'terminal-group-title');
     title.title = run.parentConversationId ? '리드 대화로' : '실행 보기';
     if (!run.parentConversationId) title.onclick = event => { event.stopPropagation(); show(run.id); };
-    const mark = el('i', 'dag-group-mark');
-    if (typeof window.setPanelIcon === 'function') window.setPanelIcon(mark, 'message-square'); else mark.textContent = '◆';
+    // 실행 카드와 같은 상태 아이콘(B1)과 같은 주 동작 이름(O8). 주 동작이 없으면 '보기'.
+    const displayState = window.hermitRunCard?.dagRunState?.(run) ?? 'idle';
+    const mark = window.hermitRunCard?.stateIcon?.(displayState, 12) ?? el('i', 'dag-group-mark');
+    mark.classList.add('terminal-group-glyph');
     title.append(mark, el('span', '', '리드 · ' + shortGoal(run).slice(0, 30)));
+    head.dataset.displayState = displayState;
     head.append(title);
     const sub = el('div', 'terminal-group-sub');
     const state = el('span', 'terminal-group-status', api.progress(run).text + (['running', 'blocked'].includes(run.status) ? '' : ' · ' + runStatusText(run)));
-    const view = btn('보기', () => show(run.id), 'terminal-group-action');
-    sub.append(state, view);
+    const { primary } = cardActions(run);
+    const action = primary
+      ? btn(primary.label, event => Promise.resolve(primary.run(event)).catch(report), 'terminal-group-action')
+      : btn('보기', () => show(run.id), 'terminal-group-action');
+    if (primary?.action) action.dataset.action = primary.action;
+    sub.append(state, action);
     return [head, sub];
   }
 
@@ -396,5 +377,5 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     syncBanners();
     window.scheduleSidebarRuns?.();
   });
-  window.hermitDagView = { show, section, syncBanners, leftGroupHead, nodeActions, runCard };
+  window.hermitDagView = { show, syncBanners, leftGroupHead, nodeActions, runCard };
 }

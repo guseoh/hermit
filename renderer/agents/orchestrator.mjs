@@ -181,6 +181,14 @@ function normalizeVerifyEvidence(raw) {
 }
 
 // 단계 틀(프리셋·역할)을 실행용 단계로. 실행 상태 칸은 비운다.
+// 모델 ID와 추론 수준은 CLI 인자로 넘어가므로 글자를 좁게 허용한다(셸을 거치지 않아도 이상한 값은 받지 않는다).
+const modelPattern = /^[A-Za-z0-9][A-Za-z0-9._:\-[\]]{0,79}$/;
+const effortPattern = /^[a-z]{2,12}$/;
+export function stepModelFor(step) {
+  if (step?.kind !== 'agent' || (step.modelFor ?? step.provider) !== step.provider) return { model: null, effort: null };
+  return { model: step.model ?? null, effort: step.effort ?? null };
+}
+
 export function normalizeStep(step = {}, index = 0) {
   const kind = STEP_KINDS.includes(step.kind) ? step.kind : 'agent';
   const provider = PROVIDERS.includes(step.provider) ? step.provider : 'claude';
@@ -194,6 +202,10 @@ export function normalizeStep(step = {}, index = 0) {
     ...(kind === 'parallel' ? { providers: providers.slice(0, 2) } : {}),
     instruction: text(step.instruction, 4000),
     gate: typeof step.gate === 'boolean' ? step.gate : null,
+    // O5: 단계마다 모델·추론(에이전트 단계만). 모델을 고른 에이전트(modelFor)와 실제로 시작하는 에이전트가 다르면 쓰지 않는다.
+    ...(kind === 'agent' && modelPattern.test(String(step.model ?? '')) ? { model: String(step.model) } : {}),
+    ...(kind === 'agent' && effortPattern.test(String(step.effort ?? '')) ? { effort: String(step.effort) } : {}),
+    ...(kind === 'agent' && (step.model || step.effort) ? { modelFor: PROVIDERS.includes(step.modelFor) ? step.modelFor : provider } : {}),
     ...(kind === 'verify' ? { command: text(step.command, 500), profileName: text(step.profileName, 80) } : {})
   };
 }
@@ -641,15 +653,18 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   // 저장 실패는 콘솔에만 남기지 않고 알린다(실행마다 한 번, 다시 저장되면 풀린다). 저장하지 못하면 앱을 다시 켰을 때
   // 이 실행을 복원하지 못한다.
+  // 같은 실행의 저장은 차례로 한다: 저장은 run.json.tmp를 쓰고 이름을 바꾸므로, 겹치면 앞의 이름 바꾸기가 뒤의 임시 파일을
+  // 가져가 ENOENT가 난다. 목록에서 지운 실행은 더 저장하지 않는다(지운 뒤 저장이 끝나 다시 살아나지 않게).
   function save(record) {
-    api.pipelineSave?.(record.run).then(() => {
+    if (!api.pipelineSave || record.removed) return;
+    record.saveChain = (record.saveChain ?? Promise.resolve()).then(() => record.removed ? undefined : api.pipelineSave(record.run).then(() => {
       if (record.saveFailed) { record.saveFailed = false; window.toast?.(`'${shortGoal(record.run)}' 파이프라인 상태를 다시 저장했습니다.`, { kind: 'info', timeout: 3000 }); }
     }, error => {
       console.warn('pipeline save', error);
-      if (record.saveFailed) return;
+      if (record.saveFailed || record.removed) return;
       record.saveFailed = true;
       window.toast?.(`'${shortGoal(record.run)}' 파이프라인 상태를 저장하지 못했습니다: ${window.ipcMessage?.(error) ?? error?.message ?? error}. 앱을 다시 켜면 이 실행을 복원하지 못할 수 있습니다.`, { kind: 'error', timeout: 9000 });
-    });
+    }));
   }
 
   function notify(record, { save: persist = true } = {}) {
@@ -687,38 +702,53 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return node;
   }
 
-  // 실행 상태에 맞는 동작 단추(배너·오케스트레이션 탭·현황판이 같이 쓴다).
-  function runActions(record) {
+  // 실행 상태에 맞는 동작 목록(배너·오케스트레이션 카드·현황판이 같이 쓴다).
+  // { label, primary, action, run } 또는 { countdown }. 주 동작(primary)은 많아야 하나다.
+  function runActionSpecs(record) {
     const { run } = record;
-    const actions = [];
+    const specs = [];
     const step = run.steps[run.currentIndex];
+    const spec = (labelText, primary, action, fn) => specs.push({ label: labelText, primary, action, run: fn });
     if (run.status === 'awaiting_gate' && step) {
-      actions.push(makeButton(`다음: ${step.title}${step.kind === 'agent' ? '(' + label(step.provider) + ')' : ''} 시작`, 'primary', () => approve(run.id)));
+      spec(`다음: ${step.title}${step.kind === 'agent' ? '(' + label(step.provider) + ')' : ''} 시작`, true, 'approve', () => approve(run.id));
     } else if (run.status === 'awaiting_choice') {
-      actions.push(makeButton('비교 화면 열기', 'ghost', () => openChoice(run.id)));
-      actions.push(makeButton('고른 결과로 계속', 'primary', () => choose(run.id)));
+      spec('고른 결과로 계속', true, 'choose', () => choose(run.id));
+      spec('비교 화면 열기', false, 'open-choice', () => openChoice(run.id));
     } else if (run.status === 'interrupted') {
-      if (step?.kind === 'agent' && step.taskId) actions.push(makeButton('재개(같은 세션)', 'primary', () => resume(run.id)));
-      actions.push(makeButton('이 단계 다시 실행', step?.kind === 'agent' && step.taskId ? 'ghost' : 'primary', () => rerun(run.id)));
+      const resumable = step?.kind === 'agent' && step.taskId;
+      if (resumable) spec('재개(같은 세션)', true, 'resume', () => resume(run.id));
+      spec('이 단계 다시 실행', !resumable, 'rerun', () => rerun(run.id));
     } else if (run.status === 'failed') {
-      actions.push(makeButton('이 단계 다시 실행', 'primary', () => rerun(run.id)));
+      spec('이 단계 다시 실행', true, 'rerun', () => rerun(run.id));
     } else if (run.status === 'running' && record.countdownLabel) {
-      const countdown = document.createElement('span');
-      countdown.className = 'pane-pipeline-countdown';
-      countdown.textContent = record.countdownLabel;
-      actions.push(countdown, makeButton('일시정지', 'ghost', () => {
+      specs.push({ countdown: record.countdownLabel });
+      spec('일시정지', false, 'pause', () => {
         stopAutoTimer(record);
         record.countdownLabel = '';
         run.status = 'awaiting_gate';
         notify(record);
-      }));
+      });
     } else if (run.status === 'running' && step?.kind === 'agent') {
-      actions.push(makeButton(run.currentIndex + 1 < run.steps.length ? '다음 단계로' : '완료 처리', 'ghost', () => handleStepCompletion(record, { ok: true }).catch(window.report)));
+      spec(run.currentIndex + 1 < run.steps.length ? '다음 단계로' : '완료 처리', false, 'advance', () => handleStepCompletion(record, { ok: true }).catch(window.report));
     }
     // 단계 중단(이 단계만 멈추고 재개·다시 실행할 수 있게)과 전체 중단(파이프라인 끝, 확인 후)을 나눈다.
-    if (run.status === 'running' && step) actions.push(makeButton('이 단계 중단', 'ghost', () => stopStep(run.id)));
-    if (!FINISHED.includes(run.status)) actions.push(makeButton('전체 중단', 'ghost', () => confirmAbort(run.id).catch(window.report)));
-    return actions;
+    if (run.status === 'running' && step) spec('이 단계 중단', false, 'stop-step', () => stopStep(run.id));
+    if (!FINISHED.includes(run.status)) spec('전체 중단', false, 'abort', () => confirmAbort(run.id).catch(window.report));
+    return specs;
+  }
+
+  function runActions(record) {
+    return runActionSpecs(record).map(item => {
+      if (item.countdown) {
+        const countdown = document.createElement('span');
+        countdown.className = 'pane-pipeline-countdown';
+        countdown.textContent = item.countdown;
+        return countdown;
+      }
+      const node = makeButton(item.label, item.primary ? 'primary' : 'ghost', item.run);
+      node.dataset.action = item.action;
+      return node;
+    });
   }
 
   function stepChip(run, step, index) {
@@ -847,6 +877,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           handoffGroup: run.handoffGroup,
           pipelineId: run.id,
           area: record.area,
+          ...stepModelFor(step),
           prompt
         });
       if (!launched?.task) throw new Error('단계 터미널을 열지 못했습니다.');
@@ -1248,7 +1279,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     for (const banner of record.banners.values()) banner.remove();
     records.delete(runId);
     for (const [taskId, ref] of taskToRun) if (ref.runId === runId) taskToRun.delete(taskId);
-    api.pipelineRemove?.(runId).catch(() => {});
+    // 진행 중인 저장이 끝난 뒤 지운다(먼저 지우면 늦은 저장이 폴더를 되살린다).
+    record.removed = true;
+    Promise.resolve(record.saveChain).finally(() => api.pipelineRemove?.(runId).catch(() => {}));
     document.dispatchEvent(new CustomEvent('hermit-pipeline-change', { detail: { runId } }));
   }
 
@@ -1279,6 +1312,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     onQuotaHit,
     runForTask,
     runActions: runId => { const record = recordOf(runId); return record ? runActions(record) : []; },
+    runActionSpecs: runId => { const record = recordOf(runId); return record ? runActionSpecs(record) : []; },
     stepChip,
     statusText: pipelineStatusText,
     timeline: timelineRows,

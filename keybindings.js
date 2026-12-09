@@ -54,14 +54,19 @@ const keybindingActions = [
   { id: 'terminal.nextCommand', group: '터미널', label: '다음 명령으로 스크롤', keys: 'Ctrl+ArrowDown', when: 'shellTerminal', run: () => scrollToCommand(1) }
 ];
 
-// 터미널 안에서 키를 받는 동작(설정의 단축키 표에 함께 보이지만 재지정하지 않는다).
+// 터미널이나 한 화면 안에서 키를 받는 동작(설정의 단축키 표에 함께 보이지만 재지정하지 않는다).
 const terminalKeyNotes = [
   ['Esc', '터미널에서 선택한 텍스트 해제'],
   ['Ctrl+F / Ctrl+Shift+F', '터미널에서 찾기 (에이전트 CLI 안에서는 Ctrl+Shift+F)'],
   ['Ctrl+C', '선택한 글이 있으면 복사, 없으면 중단 신호'],
   ['Ctrl+V / Ctrl+Shift+V', '붙여넣기'],
   ['Ctrl+= / Ctrl+- / Ctrl+0', '터미널 글자 크기'],
-  ['Ctrl+휠', '터미널 글자 크기']
+  ['Ctrl+휠', '터미널 글자 크기'],
+  // O8: 오케스트레이션 실행 카드에 포커스가 있을 때
+  ['J / K (↓ / ↑)', '오케스트레이션: 다음·이전 실행 카드'],
+  ['Enter', '오케스트레이션: 카드의 주 동작(승인·재개·다시 실행 등)'],
+  ['.', '오케스트레이션: 카드의 ⋯ 메뉴'],
+  ['Alt+↑ / Alt+↓', '파이프라인 구성: 단계 순서 바꾸기']
 ];
 
 let keybindings = [];
