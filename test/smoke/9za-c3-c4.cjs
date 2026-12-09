@@ -96,7 +96,9 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => 
   const chain2 = await wrapChain();
   if (!chain2.intact) console.log('note: 최근 출력 확인 전 이어짐 표시 없음 ' + JSON.stringify(chain2));
   const recent = await evaluate(`(() => { const tab = openUnwrappedView(${pane}); const text = tab.host.querySelector('.text-viewer-body').textContent; const name = tab.host.querySelector('.source-header > span').textContent; closeWorkAreaItems([tab]); return { name, hasLong: text.split('\\n').includes(${JSON.stringify(longLine)}), has200: text.includes('line 200') }; })()`);
-  assert.deepEqual(recent, { name: '최근 출력', hasLong: chain2.intact, has200: true });
+  // 이어짐 표시가 온전하면 반드시 한 줄로 이어진다. 끊겨 보여도(탭을 다시 보일 때 리플로 등) 이어지는 것은 괜찮다.
+  assert.deepEqual({ name: recent.name, has200: recent.has200 }, { name: '최근 출력', has200: true });
+  if (chain2.intact) assert.equal(recent.hasLong, true, '꺾인 403자 줄이 한 줄로');
   const selected = await evaluate(`(() => {
     const p = ${pane}; const r = p.records[2];
     // 출력의 꺾인 행 묶음(블록 끝 바로 위의 내용 행에서 isWrapped가 끊기는 곳까지)을 고른다. 프롬프트는 두 줄일 수 있다.
