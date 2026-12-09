@@ -1428,7 +1428,7 @@ function buildAgentPolicyCard() {
     const roles = (window.hermitOrchestrator?.rolesFor?.() ?? []).filter(role => role.kind === 'agent' || !role.kind);
     const ids = [...new Set([...roles.map(role => role.id), ...Object.keys(policy.roles)])];
     const head = el('tr');
-    for (const name of ['역할', 'CLI', '모델', 'effort', '권한', '고정']) head.append(el('th', '', name));
+    for (const name of ['역할', 'CLI', '모델', '다음 모델', 'effort', '권한', '고정']) head.append(el('th', '', name));
     const rows = ids.map(id => {
       const rule = policy.roles[id] ?? {};
       const title = roles.find(role => role.id === id)?.title;
@@ -1439,10 +1439,18 @@ function buildAgentPolicyCard() {
       model.placeholder = 'CLI 기본';
       model.setAttribute('aria-label', id + ' 모델');
       model.onchange = () => update(id, { model: model.value.trim() || null });
+      // D4: 모델 순서. 앞 모델의 한도가 소진되면 새로 위임하는 노드만 다음 모델로 간다(쉼표로 구분, 최대 5개).
+      const chain = el('input', 'agent-policy-model agent-policy-chain');
+      chain.value = (rule.models ?? []).join(', ');
+      chain.placeholder = '없음';
+      chain.title = '모델의 한도가 소진되면 새로 위임하는 노드부터 이 순서로 바꿉니다. 이미 도는 노드는 자기 모델을 유지합니다. 모두 소진되면 아래 대체 순서로 CLI를 바꿉니다.';
+      chain.setAttribute('aria-label', id + ' 다음 모델(쉼표로 구분)');
+      chain.onchange = () => update(id, { models: chain.value });
       const cells = [
         el('span', '', title ? `${title} (${id})` : id),
         select(providerLabels, rule.provider ?? '', value => update(id, { provider: value || null }), id + ' CLI'),
         model,
+        chain,
         select([['', 'CLI 기본'], ...VALID_EFFORT_VALUES.map(value => [value, value])], rule.effort ?? '', value => update(id, { effort: value || null }), id + ' effort'),
         select([['', '기본값 따름'], ...POLICY_PERMISSIONS.map(value => [value, PERMISSION_LABELS[value]])], rule.permission ?? '', value => update(id, { permission: value || null }), id + ' 권한'),
         toggle(Boolean(rule.pinned), value => update(id, { pinned: value }), id + ' 고정')

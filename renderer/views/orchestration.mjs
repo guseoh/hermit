@@ -5,6 +5,7 @@
 import { loadPolicy } from '../core/agent-policy.mjs';
 import { createModelPopoverController } from './composer-bar.mjs';
 import { providerRemainingPercent } from '../agents/quota-watch.mjs';
+import { verifyResult, matchesCheckFilter, CHECK_FILTERS } from '../agents/verify-result.mjs';
 const kindLabels = { agent: '에이전트', verify: '검증(실행 프로필)', parallel: '병렬(두 worktree)' };
 let tab = null;
 let renderFrame = 0;
@@ -302,7 +303,7 @@ function composeWarnings() {
     if (draft.steps.some(step => step.kind === 'parallel')) out.push(...orchestrator().environmentWarnings(draft.cwd));
   }
   if (draft.steps.some(step => step.kind === 'verify') && !profilesFor(draft.cwd).length) {
-    out.push('검증 단계에 쓸 실행 프로필이 이 폴더에 없습니다. 실행 프로필을 추가하거나 검증 단계를 빼세요.');
+    out.push("검증 단계에 쓸 실행 프로필이 이 폴더에 없습니다. 그대로 시작하면 그 단계는 '검사 건너뜀(프로필 없음)'으로 기록됩니다.");
   }
   const usage = window.hermitAgentUsage?.state ?? {};
   const providers = new Set(draft.steps.flatMap(step => step.kind === 'agent' ? [step.provider] : step.kind === 'parallel' ? step.providers ?? [] : []));
@@ -446,9 +447,11 @@ function composer() {
   const start = button('파이프라인 시작', async () => {
     const steps = draft.steps.map(step => ({ ...step }));
     const profiles = profilesFor(draft.cwd);
+    // D2: 프로필이 없는 검증 단계는 막지 않고 '검사 건너뜀(프로필 없음)'으로 기록한다(작업 완료와 검사 결과를 나눈다).
+    const unchecked = [];
     for (const step of steps.filter(item => item.kind === 'verify')) {
       const profile = profiles.find(p => p.name === step.profileName) ?? profiles[0];
-      if (!profile) { feedback.textContent = '검증 단계에 쓸 실행 프로필이 없습니다. 실행 프로필을 추가하거나 검증 단계를 빼세요.'; return; }
+      if (!profile) { Object.assign(step, { command: '', profileName: '' }); unchecked.push(step.title); continue; }
       Object.assign(step, { command: profile.command, profileName: profile.name });
     }
     if (!draft.goal.trim() || !draft.cwd) { feedback.textContent = '작업 폴더와 전체 목표를 적으세요.'; return; }
@@ -458,6 +461,7 @@ function composer() {
       autoAdvance: draft.autoAdvance, allowFallback: draft.allowFallback, maxRetries: draft.maxRetries
     }).catch(error => { report(error); return null; });
     start.disabled = false;
+    if (run && unchecked.length) window.toast?.(`실행 프로필이 없어 '${unchecked.join(', ')}' 단계는 검사 건너뜀(프로필 없음)으로 기록됩니다.`, { kind: 'warn', timeout: 7000 });
     if (run) { draft.goal = ''; draft.open = false; render(); }
   });
   start.className = 'primary';
@@ -580,7 +584,10 @@ function runCard(run) {
 // ── 화면 구조(O2) · 빈 상태(O3) · 지난 실행 목록(O7) ─────────────────────
 // 필터·검색·펼친 행·고른 행은 탭 상태다(탭을 닫았다 열어도 앱이 켜져 있는 동안 유지).
 const view = { filter: 'all', space: '', query: '', pastLimit: 50, expanded: new Set(), selected: new Set() };
-const FILTERS = [['all', '전체'], ['attention', '응답 필요'], ['live', '진행 중'], ['failed', '실패'], ['done', '끝남']];
+// D2: 검사 결과 칩(검사 실패·건너뜀·통과)은 상태 칩과 따로 '작업 완료 · 검사 …' 구분으로 거른다.
+const FILTERS = [['all', '전체'], ['attention', '응답 필요'], ['live', '진행 중'], ['failed', '실패'], ['done', '끝남'], ...CHECK_FILTERS.map(([id, label]) => [id, label])];
+const isCheckFilter = id => String(id).startsWith('check-');
+const passesCheck = entry => !isCheckFilter(view.filter) || matchesCheckFilter(entry.verify, view.filter);
 
 const folderKey = cwd => String(cwd ?? '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
 
@@ -601,6 +608,7 @@ function entries() {
     entry.space = cards.spaceOf(entry.run.cwd);
     entry.spaceKey = folderKey(entry.run.cwd);
     entry.title = String(entry.run.goal ?? '').split(/\r?\n/, 1)[0] || entry.run.presetName || '';
+    entry.verify = verifyResult(entry.run);
   }
   return list.sort((a, b) => (b.run.updatedAt ?? 0) - (a.run.updatedAt ?? 0));
 }
@@ -645,7 +653,8 @@ function filterBar(list) {
     attention: visible.filter(entry => entry.bucket === 'attention').length,
     live: visible.filter(entry => entry.bucket === 'live').length,
     failed: visible.filter(entry => entry.state === 'failed').length,
-    done: visible.filter(entry => entry.bucket === 'past').length
+    done: visible.filter(entry => entry.bucket === 'past').length,
+    ...Object.fromEntries(CHECK_FILTERS.map(([id]) => [id, visible.filter(entry => matchesCheckFilter(entry.verify, id)).length]))
   };
   const bar = el('nav', 'orch-filters');
   bar.setAttribute('aria-label', '실행 거르기');
@@ -749,11 +758,11 @@ function section(title, className, items, emptyText) {
 
 // 실행 칸들(응답 필요 · 진행 중 · 지난 실행). 구성 중에도 입력을 지우지 않고 이 부분만 새로 그린다.
 function listSections(list) {
-  const visible = list.filter(matches);
+  const visible = list.filter(matches).filter(passesCheck);
   const out = [];
-  const show = id => view.filter === 'all' || view.filter === id;
+  const show = id => view.filter === 'all' || isCheckFilter(view.filter) || view.filter === id;
   const attention = visible.filter(entry => entry.bucket === 'attention' && (view.filter !== 'failed' || entry.state === 'failed'));
-  if ((show('attention') || view.filter === 'failed') && (attention.length || view.filter !== 'all')) {
+  if ((show('attention') || view.filter === 'failed') && (attention.length || (view.filter !== 'all' && !isCheckFilter(view.filter)))) {
     const box = section(view.filter === 'failed' ? '실패' : '응답 필요', 'orch-attention', attention, '조건에 맞는 실행이 없습니다.');
     for (const entry of attention) box.append(cardFor(entry));
     out.push(box);
@@ -939,7 +948,7 @@ function schedule() {
 function reveal(runId) {
   const entry = entries().find(item => item.run.id === runId);
   if (!entry) return null;
-  if (!matches(entry) || (view.filter !== 'all' && !(view.filter === entry.bucket || (view.filter === 'failed' && entry.state === 'failed') || (view.filter === 'done' && entry.bucket === 'past')))) {
+  if (!matches(entry) || !passesCheck(entry) || (view.filter !== 'all' && !isCheckFilter(view.filter) && !(view.filter === entry.bucket || (view.filter === 'failed' && entry.state === 'failed') || (view.filter === 'done' && entry.bucket === 'past')))) {
     view.filter = 'all';
     view.space = '';
     view.query = '';

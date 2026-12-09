@@ -384,6 +384,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (now - state.lastHitAt < COOLDOWN_MS && state.hit?.provider === hit.provider) return;
     state.lastHitAt = now;
     state.hit = hit;
+    // D4: 리드 계획 노드면 그 모델을 한도 소진으로 적어 둔다(새로 위임하는 노드부터 다음 모델). 배너는 그대로 보인다.
+    if (pane.tab?.task) window.hermitDag?.onQuotaHit?.(pane.tab.task, hit);
     if (pane.tab?.task && window.hermitOrchestrator?.onQuotaHit?.(pane.tab.task, hit)) return;
     renderBanner(pane, hit);
   }
