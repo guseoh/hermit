@@ -179,7 +179,8 @@ function taskMenuItems(task) {
   return [
     [closed ? '다시 열기' : '세션으로 이동', () => chooseTask(task)],
     closed ? null : ['에이전트 다시 열기', () => reopenTaskSession(task)],
-    ['다른 에이전트로 이어받기…', () => openHandoff(task)],
+    // O6: 흐름 4개(이어받기·대기열·교차 검토·턴 기록)는 터미널 메뉴에 둔다.
+    ...(closed ? [['다른 에이전트로 이어받기…', () => openHandoff(task)]] : [null, ...(window.hermitFlows?.items({ task, pane: sessionTabs?.get?.(task.id)?.activePane ?? null }) ?? []), null]),
     task.compareGroup ? ['결과 비교…', () => openCompare(task)] : null,
     state.pullRequest ? ['PR #' + state.pullRequest.number + ' 열기', () => api.githubOpen(state.pullRequest.repository, state.pullRequest.number)] : null,
     state.prFeedback ? ['PR 피드백을 터미널에 붙여넣기', () => sendPullRequestFeedback(task)] : null,

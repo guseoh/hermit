@@ -83,6 +83,12 @@ export function verifyLine(step) {
   return '';
 }
 
+// O8: 카드 읽기 이름 "상태, 이름, 다음 동작". 화면 읽기에서 카드로 옮겨 가면 이 한 줄로 무엇을 할지 안다.
+export function cardAriaLabel(model, primaryLabel = '') {
+  const state = model?.stateLabel || stateText(model?.state);
+  return [state, model?.title || '(이름 없음)', primaryLabel ? `다음 동작: ${primaryLabel}` : '다음 동작 없음'].join(', ');
+}
+
 // 파이프라인 이유 줄: { tone: 'approval'|'confirm'|'failed'|'blocked'|'done'|'info', text }. 없으면 null.
 export function pipelineReason(run, { countdown = '' } = {}) {
   if (!run) return null;
@@ -292,6 +298,26 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     card.dataset.status = model.status;
     card.dataset.kind = model.kind;
     card.dataset.state = model.state;
+    // O8: 카드에 포커스를 두고 J/K(↓/↑)로 옮기고, Enter는 주 동작, '.'은 ⋯ 메뉴.
+    card.tabIndex = 0;
+    card.setAttribute('aria-label', cardAriaLabel(model, primary?.label));
+    card.setAttribute('aria-keyshortcuts', 'J K Enter .');
+    card.addEventListener('keydown', event => {
+      if (event.target !== card || event.ctrlKey || event.metaKey || event.altKey) return;
+      const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+      if (['j', 'k', 'ArrowDown', 'ArrowUp'].includes(key)) {
+        const scope = card.closest('[data-card-nav]') ?? card.parentElement;
+        const all = [...scope.querySelectorAll('.run-card')].filter(node => node.offsetParent !== null);
+        const next = all[all.indexOf(card) + (key === 'j' || key === 'ArrowDown' ? 1 : -1)];
+        if (next) { event.preventDefault(); next.focus(); next.scrollIntoView({ block: 'nearest' }); }
+      } else if (key === 'Enter') {
+        const main = card.querySelector('.run-card-primary');
+        if (main) { event.preventDefault(); main.click(); }
+      } else if (key === '.') {
+        const more = card.querySelector('.run-card-more');
+        if (more) { event.preventDefault(); more.click(); }
+      }
+    });
 
     const head = el('header', 'orch-run-head run-card-head');
     const where = el('span', 'run-card-where', [model.space, model.branch].filter(Boolean).join(' / '));
@@ -353,6 +379,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   window.hermitRunCard = {
     renderRunCard,
+    stateIcon,
+    cardAriaLabel,
     pipelineCardModel,
     dagCardModel,
     pipelineRunState,

@@ -303,3 +303,16 @@ test('실행 타임라인(Phase 4): 상태가 바뀐 것만 사건으로 남기�
     ['2.검증 실패 · 검증 실패: exit 1', 90000, 30000], ['파이프라인 실패', 90000, null]]);
   assert.equal(normalizeEvents([{ at: 'x' }, { at: 1, text: 'ok', step: 'a' }]).length, 1, '모양이 틀린 사건은 버린다');
 });
+
+test('O5: 단계 모델·추론은 형식을 검사하고, 다른 에이전트로 대체되면 쓰지 않는다', async () => {
+  const { normalizeStep, stepModelFor } = await load('orchestrator.mjs');
+  const step = normalizeStep({ kind: 'agent', provider: 'codex', model: 'gpt-5.4', effort: 'high' });
+  assert.deepEqual([step.model, step.effort, step.modelFor], ['gpt-5.4', 'high', 'codex']);
+  assert.deepEqual(stepModelFor(step), { model: 'gpt-5.4', effort: 'high' });
+  assert.deepEqual(stepModelFor({ ...step, provider: 'claude' }), { model: null, effort: null }, '대체되면 버린다');
+  const bad = normalizeStep({ kind: 'agent', provider: 'codex', model: 'gpt 5; rm -rf', effort: 'HIGH!' });
+  assert.equal(bad.model, undefined);
+  assert.equal(bad.effort, undefined);
+  assert.equal(normalizeStep({ kind: 'verify', model: 'gpt-5.4' }).model, undefined, '검증 단계는 모델이 없다');
+  assert.equal(normalizeStep({ kind: 'agent', provider: 'claude', model: 'claude-opus-5-5[1m]' }).model, 'claude-opus-5-5[1m]');
+});

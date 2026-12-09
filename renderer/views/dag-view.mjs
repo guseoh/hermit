@@ -115,11 +115,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   // ── 오케스트레이션 탭 칸 ─────────────────────────────────────────
   // O4: 공용 실행 카드(run-card.mjs). 주 동작은 하나(통합 병합 또는 막힌·실패한 노드의 첫 동작), 나머지는 ⋯.
-  function runCard(run) {
+  // 카드와 왼쪽 패널 묶음 머리가 같은 주 동작 이름을 쓰도록 한 곳에서 고른다(O8).
+  function cardActions(run) {
     const api = dag();
-    const cards = window.hermitRunCard;
-    const model = cards.dagCardModel(run, { summaryLine: node => api.summaryLine(node), assignmentLabel: value => api.assignmentLabel(value) });
-    model.progress += ` · 동시 ${run.maxParallel}`;
     let primary = null;
     const menu = [];
     if (run.integration?.status === 'ready') {
@@ -141,6 +139,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (run.parentConversationId) menu.push(null, ['리드로', () => openLead(run)]);
     if (!['completed', 'failed', 'aborted'].includes(run.status)) menu.push(null, ['중단', () => api.abortRun(run.id)]);
     else menu.push(null, ['목록에서 지우기', () => api.removeRun(run.id)]);
+    return { primary, menu };
+  }
+
+  function runCard(run) {
+    const api = dag();
+    const cards = window.hermitRunCard;
+    const model = cards.dagCardModel(run, { summaryLine: node => api.summaryLine(node), assignmentLabel: value => api.assignmentLabel(value) });
+    model.progress += ` · 동시 ${run.maxParallel}`;
+    const { primary, menu } = cardActions(run);
     const extra = [];
     const conflictNode = run.nodes.find(node => node.status === 'blocked' && node.blockedReason === 'conflict' && node.conflictFiles?.length);
     if (conflictNode) extra.push(el('p', 'run-card-detail', '충돌: ' + conflictNode.conflictFiles.slice(0, 4).join(', ')));
@@ -348,14 +355,21 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const title = btn('', () => openLead(run), 'terminal-group-title');
     title.title = run.parentConversationId ? '리드 대화로' : '실행 보기';
     if (!run.parentConversationId) title.onclick = event => { event.stopPropagation(); show(run.id); };
-    const mark = el('i', 'dag-group-mark');
-    if (typeof window.setPanelIcon === 'function') window.setPanelIcon(mark, 'message-square'); else mark.textContent = '◆';
+    // 실행 카드와 같은 상태 아이콘(B1)과 같은 주 동작 이름(O8). 주 동작이 없으면 '보기'.
+    const displayState = window.hermitRunCard?.dagRunState?.(run) ?? 'idle';
+    const mark = window.hermitRunCard?.stateIcon?.(displayState, 12) ?? el('i', 'dag-group-mark');
+    mark.classList.add('terminal-group-glyph');
     title.append(mark, el('span', '', '리드 · ' + shortGoal(run).slice(0, 30)));
+    head.dataset.displayState = displayState;
     head.append(title);
     const sub = el('div', 'terminal-group-sub');
     const state = el('span', 'terminal-group-status', api.progress(run).text + (['running', 'blocked'].includes(run.status) ? '' : ' · ' + runStatusText(run)));
-    const view = btn('보기', () => show(run.id), 'terminal-group-action');
-    sub.append(state, view);
+    const { primary } = cardActions(run);
+    const action = primary
+      ? btn(primary.label, event => Promise.resolve(primary.run(event)).catch(report), 'terminal-group-action')
+      : btn('보기', () => show(run.id), 'terminal-group-action');
+    if (primary?.action) action.dataset.action = primary.action;
+    sub.append(state, action);
     return [head, sub];
   }
 
