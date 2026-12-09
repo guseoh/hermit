@@ -495,7 +495,8 @@ function terminalRow(item) {
         showTerminalMenu(item, rect.right - 180, rect.bottom + 2, labelEl);
       },
       onContextMenu: (event, labelEl) => showTerminalMenu(item, event.clientX, event.clientY, labelEl),
-      onOpenPort: (pane, entry) => window.hermitPortBanner?.openPreview?.(pane, entry)
+      onOpenPort: (pane, entry) => window.hermitPortBanner?.openPreview?.(pane, entry),
+      onPeek: anchor => window.hermitPeek?.open(item, anchor)
     });
   }
   const fallback = document.createElement('div');

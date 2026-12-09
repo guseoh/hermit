@@ -1,0 +1,149 @@
+// C2 Peek(미리보기 카드): 왼쪽 패널 행에서 Space나 눈 아이콘으로 그 터미널의 지금 화면을 읽기 전용 카드로 본다.
+// 마우스를 올렸을 때 저절로 열지 않는다(T-D4). 1초에 네 번 다시 읽는다.
+// Enter = 그 터미널로 이동, Esc = 닫고 원래 포커스로. 질문·승인 대기면 [이동해서 답하기].
+// 카드 안의 직접 허용·거절은 Claude 권한 요청에만 둔다(approval-dock과 같은 세대 확인).
+// 화면 글은 textContent로만 넣는다(터미널 출력은 외부 문자열).
+const refreshMs = 250;
+let open = null; // { id, card, screen, head, actions, returnFocus, timer, lastText, lastKey }
+
+function itemFor(id) {
+  return typeof terminalItems === 'function' ? terminalItems().find(item => item.id === id) ?? null : null;
+}
+
+// 화면에 보이는 행(위로 올려 보고 있으면 그 자리). 꺾인 행은 이어 원래 줄로(카드 폭이 터미널과 다르다).
+function screenText(pane) {
+  const buffer = pane?.terminal?.buffer?.active;
+  if (!buffer || typeof readTerminalRows !== 'function') return '';
+  let start = buffer.viewportY;
+  while (start > 0 && buffer.getLine(start)?.isWrapped) start--;
+  return readTerminalRows(buffer, start, buffer.viewportY - start + pane.terminal.rows);
+}
+
+function stateText(item) {
+  const glyphs = window.hermitGlyphs;
+  const state = glyphs?.glyphState ? glyphs.glyphState(item) : item.state;
+  const label = glyphs?.stateDisplayLabel ? glyphs.stateDisplayLabel(state) : (window.hermitTerminalModel?.stateLabels?.[item.state] ?? '');
+  return { state, label };
+}
+
+function renderHead(item) {
+  const head = open.head;
+  const { state, label } = stateText(item);
+  const key = [item.agent, state, item.name, item.project].join('|');
+  if (open.lastKey === key) return;
+  open.lastKey = key;
+  const glyphs = window.hermitGlyphs;
+  const icon = document.createElement('span');
+  icon.className = 'peek-state';
+  icon.dataset.state = state;
+  if (glyphs?.stateIconSvg && state !== 'idle') icon.append(glyphs.stateIconSvg(state, { size: 14 }));
+  const tile = glyphs?.agentTile ? glyphs.agentTile(item.agent, { size: 14 }) : document.createElement('span');
+  const name = document.createElement('strong');
+  name.className = 'peek-name';
+  name.textContent = item.resolvedName || item.name || window.hermitTerminalModel?.agentLabel?.(item.agent) || '터미널';
+  const meta = document.createElement('small');
+  meta.className = 'peek-meta';
+  meta.textContent = [label, item.project, item.location].filter(Boolean).join(' · ');
+  head.replaceChildren(icon, tile, name, meta);
+  open.card.setAttribute('aria-label', '미리보기: ' + name.textContent + (label ? ' · ' + label : ''));
+  renderActions(item);
+}
+
+function renderActions(item) {
+  const waiting = item.state === 'waiting';
+  const go = button(waiting ? '이동해서 답하기' : '이동', () => goTo());
+  go.className = waiting ? 'peek-go primary' : 'peek-go';
+  go.title = '그 터미널로 이동 (Enter)';
+  const extra = waiting && item.agent === 'claude' ? window.hermitApprovalDock?.decisionButtons?.(item, { onSent: () => close() }) ?? [] : [];
+  const closeButton = button('닫기', () => close());
+  closeButton.className = 'peek-close';
+  closeButton.title = '닫기 (Esc)';
+  open.actions.replaceChildren(...extra, go, closeButton);
+}
+
+function tick() {
+  if (!open) return;
+  const item = itemFor(open.id);
+  if (!item?.pane || !panes.has(item.pane.id)) { close(false); return; }
+  renderHead(item);
+  const text = screenText(item.pane);
+  if (text !== open.lastText) {
+    const atBottom = open.screen.scrollTop + open.screen.clientHeight >= open.screen.scrollHeight - 4;
+    open.lastText = text;
+    open.screen.textContent = text || '(빈 화면)';
+    if (atBottom) open.screen.scrollTop = open.screen.scrollHeight;
+  }
+}
+
+function place(card, anchor) {
+  const sidebar = document.getElementById('workspaces-panel');
+  const side = sidebar && !sidebar.hidden ? sidebar.getBoundingClientRect() : null;
+  const anchorRect = anchor?.getBoundingClientRect?.();
+  const left = Math.round((side?.width ? side.right : anchorRect?.right ?? 0) + 8);
+  const width = Math.max(280, Math.min(640, innerWidth - left - 16));
+  const height = Math.max(200, Math.min(440, innerHeight - 96));
+  const top = Math.max(48, Math.min((anchorRect?.top ?? 80) - 40, innerHeight - height - 40));
+  Object.assign(card.style, { left: left + 'px', top: top + 'px', width: width + 'px', height: height + 'px' });
+}
+
+function goTo() {
+  if (!open) return;
+  const item = itemFor(open.id);
+  close(false);
+  if (item && typeof goToTerminal === 'function') goToTerminal(item);
+}
+
+// 원래 포커스로 돌아간다. 왼쪽 목록은 출력이 바뀌면 행을 새로 그리므로 끊긴 단추면 같은 터미널의 새 행을 찾는다.
+function close(restore = true) {
+  if (!open) return;
+  const { id, card, timer, returnFocus } = open;
+  clearInterval(timer);
+  open = null;
+  card.remove();
+  document.removeEventListener('pointerdown', outside, true);
+  if (!restore) return;
+  const target = returnFocus?.isConnected ? returnFocus
+    : document.querySelector('[data-terminal-row="' + CSS.escape(id) + '"] .terminal-row-main');
+  target?.focus({ preventScroll: true });
+}
+
+function outside(event) {
+  if (!open || open.card.contains(event.target) || event.target.closest?.('.terminal-row-peek')) return;
+  close(false);
+}
+
+function openPeek(item, anchor) {
+  if (!item?.pane) return null;
+  if (open?.id === item.id) { close(); return null; }
+  close(false);
+  const card = document.createElement('section');
+  card.className = 'peek-card';
+  card.setAttribute('role', 'dialog');
+  card.setAttribute('aria-modal', 'false');
+  card.dataset.paneId = item.pane.id;
+  const head = document.createElement('header');
+  head.className = 'peek-head';
+  const screen = document.createElement('pre');
+  screen.className = 'peek-screen';
+  screen.tabIndex = 0;
+  screen.setAttribute('aria-label', '터미널 화면(읽기 전용)');
+  const actions = document.createElement('footer');
+  actions.className = 'peek-actions';
+  card.append(head, screen, actions);
+  card.addEventListener('keydown', event => {
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
+    else if (event.key === 'Enter' && !event.target.closest('button')) { event.preventDefault(); event.stopPropagation(); goTo(); }
+    else if (event.key === ' ' && event.target === screen) { event.preventDefault(); close(); }
+  });
+  document.body.append(card);
+  open = { id: item.id, card, screen, head, actions, returnFocus: anchor ?? document.activeElement, timer: 0, lastText: null, lastKey: null };
+  place(card, anchor);
+  tick();
+  open.screen.scrollTop = open.screen.scrollHeight;
+  open.timer = setInterval(tick, refreshMs);
+  document.addEventListener('pointerdown', outside, true);
+  screen.focus({ preventScroll: true });
+  return card;
+}
+
+window.hermitPeek = { open: openPeek, close: () => close(), isOpen: () => !!open, openId: () => open?.id ?? null };

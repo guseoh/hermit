@@ -125,7 +125,24 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       dock.replaceChildren(...rows);
     }
 
+    // C2 Peek이 카드 안에 같은 허용·거절 단추를 둔다(Claude 권한 요청일 때만). 클릭 순간 세대 확인은 승인 바와 같다.
+    function decisionButtons(item, { onSent } = {}) {
+      if (!item?.pane?.running) return [];
+      const run = currentRunFor(item.pane);
+      const keys = window.hermitAgents?.approvalKeys?.(item.agent) ?? null;
+      const waitSeq = run?.waitSeq ?? 0;
+      return approvalActions({ agent: item.agent, waitKind: run?.waitKind ?? null, keys })
+        .filter(spec => spec.id === 'allow' || spec.id === 'deny')
+        .map(spec => {
+          const btn = button(spec.label, () => { sendDecision(item, spec.seq, spec.label, waitSeq, keys); onSent?.(spec.id); });
+          btn.className = spec.primary ? 'approval-btn primary' : 'approval-btn';
+          btn.title = spec.title;
+          btn.dataset.decision = spec.id;
+          return btn;
+        });
+    }
+
     document.addEventListener('hermit-agent-hook', () => sync());
-    window.hermitApprovalDock = { sync };
+    window.hermitApprovalDock = { sync, decisionButtons };
   }
 }
