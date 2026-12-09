@@ -109,6 +109,10 @@ module.exports = async ({ evaluate, command, waitFor, shot, assert, fixtures, sl
   assert.equal(await evaluate(`${run(stopId)}.status`), 'interrupted', '늦게 끝난 검증은 결과를 바꾸지 않는다');
   assert.match(await evaluate(`${run(stopId)}.steps[0].error`), /중단했습니다/);
   await evaluate(`hermitOrchestrator.abortRun(${JSON.stringify(stopId)}); hermitOrchestrator.removeRun(${JSON.stringify(stopId)}); 0`);
+  // 중단 직후 지워도 저장과 지우기가 겹쳐 '저장하지 못했습니다'가 뜨지 않고, 지운 실행이 저장소에 되살아나지 않는다.
+  await sleep(800);
+  assert.equal(await evaluate('[...document.querySelectorAll(".toast[data-kind=error]")].some(n => n.dataset.text.includes("smoke 단계 중단"))'), false, '지운 실행의 저장 실패 알림 없음');
+  assert.equal(await evaluate(`api.pipelineList().then(list => list.some(r => r.id === ${JSON.stringify(stopId)}))`), false, '지운 실행은 저장소에 없음');
 
   // 저장·복원: 승인 대기 중인 실행을 저장소에 두고 다시 읽으면, 단계 터미널이 왼쪽 목록에서 묶이고 현황판 카드에 승인 단추가 붙는다.
   const savedId = 'pipe-' + Date.now() + '-smoke';

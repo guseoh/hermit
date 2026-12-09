@@ -641,15 +641,18 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   // 저장 실패는 콘솔에만 남기지 않고 알린다(실행마다 한 번, 다시 저장되면 풀린다). 저장하지 못하면 앱을 다시 켰을 때
   // 이 실행을 복원하지 못한다.
+  // 같은 실행의 저장은 차례로 한다: 저장은 run.json.tmp를 쓰고 이름을 바꾸므로, 겹치면 앞의 이름 바꾸기가 뒤의 임시 파일을
+  // 가져가 ENOENT가 난다. 목록에서 지운 실행은 더 저장하지 않는다(지운 뒤 저장이 끝나 다시 살아나지 않게).
   function save(record) {
-    api.pipelineSave?.(record.run).then(() => {
+    if (!api.pipelineSave || record.removed) return;
+    record.saveChain = (record.saveChain ?? Promise.resolve()).then(() => record.removed ? undefined : api.pipelineSave(record.run).then(() => {
       if (record.saveFailed) { record.saveFailed = false; window.toast?.(`'${shortGoal(record.run)}' 파이프라인 상태를 다시 저장했습니다.`, { kind: 'info', timeout: 3000 }); }
     }, error => {
       console.warn('pipeline save', error);
-      if (record.saveFailed) return;
+      if (record.saveFailed || record.removed) return;
       record.saveFailed = true;
       window.toast?.(`'${shortGoal(record.run)}' 파이프라인 상태를 저장하지 못했습니다: ${window.ipcMessage?.(error) ?? error?.message ?? error}. 앱을 다시 켜면 이 실행을 복원하지 못할 수 있습니다.`, { kind: 'error', timeout: 9000 });
-    });
+    }));
   }
 
   function notify(record, { save: persist = true } = {}) {
@@ -1263,7 +1266,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     for (const banner of record.banners.values()) banner.remove();
     records.delete(runId);
     for (const [taskId, ref] of taskToRun) if (ref.runId === runId) taskToRun.delete(taskId);
-    api.pipelineRemove?.(runId).catch(() => {});
+    // 진행 중인 저장이 끝난 뒤 지운다(먼저 지우면 늦은 저장이 폴더를 되살린다).
+    record.removed = true;
+    Promise.resolve(record.saveChain).finally(() => api.pipelineRemove?.(runId).catch(() => {}));
     document.dispatchEvent(new CustomEvent('hermit-pipeline-change', { detail: { runId } }));
   }
 
