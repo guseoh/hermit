@@ -127,3 +127,47 @@ body.csv-resizing { cursor: col-resize; user-select: none; }
 .pdf-search { right: 12px; max-width: calc(100% - 24px); box-sizing: border-box; }
 .pdf-search-input { flex: 1 1 180px; min-width: 60px; }
 .pdf-search-count { min-width: 44px; }
+
+/* ── F9 바이너리 diff(binary-diff.mjs) ── */
+.diff-tab .source-header > small.diff-kind { white-space: nowrap; flex: none; }
+.diff-status-badge { flex: none; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted-foreground); font: var(--text-2xs) var(--font); white-space: nowrap; }
+.diff-status-badge[data-status=added] { color: var(--diff-added); border-color: color-mix(in srgb, var(--diff-added) 45%, transparent); }
+.diff-status-badge[data-status=deleted] { color: var(--diff-removed); border-color: color-mix(in srgb, var(--diff-removed) 45%, transparent); }
+.diff-status-badge[hidden] { display: none; }
+.diff-svg-toggle { flex: none; min-height: 26px; padding: 0 8px; font-size: var(--text-2xs); white-space: nowrap; }
+.diff-svg-toggle[hidden] { display: none; }
+.diff-tab[data-binary=true] .source-header > .segmented,
+.diff-tab[data-binary=true] .diff-whitespace,
+.diff-tab[data-binary=true] .diff-hunk-position,
+.diff-tab[data-binary=true] [data-hunk-nav] { display: none; }
+.diff-tab[data-binary=true] .source-header > .diff-status-badge { margin-left: auto; }
+.bdiff { display: flex; flex-direction: column; gap: 10px; padding: 8px 14px 16px; font-family: var(--font); }
+.bdiff-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.bdiff-toolbar .segmented { margin: 0; }
+.bdiff-info { color: var(--muted-foreground); font: var(--text-2xs) var(--mono); }
+.bdiff-stage { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+.bdiff-stage[data-mode=side] > .bdiff-figure { flex: 1 1 240px; min-width: 0; }
+.bdiff-stage:not([data-mode=side]) { flex-direction: column; align-items: stretch; }
+.bdiff-figure { margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.bdiff-figure figcaption, .bdiff-pdf-head span { color: var(--muted-foreground); font-size: var(--text-2xs); }
+.bdiff-image { display: block; max-width: 100%; height: auto; background: repeating-conic-gradient(color-mix(in srgb, var(--foreground) 10%, transparent) 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
+.bdiff-overlay { position: relative; width: 100%; }
+.bdiff-overlay > .bdiff-image { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.bdiff-split-line { position: absolute; top: 0; bottom: 0; left: var(--split, 50%); width: 2px; margin-left: -1px; background: var(--foreground); opacity: .7; pointer-events: none; }
+.bdiff-overlay-labels { display: flex; align-items: center; gap: 8px; color: var(--muted-foreground); font-size: var(--text-2xs); }
+.bdiff-slider { flex: 1 1 auto; min-width: 80px; max-width: 360px; }
+.bdiff-pixel-note { margin: 0; color: var(--muted-foreground); font: var(--text-2xs) var(--mono); }
+.bdiff-pixels { image-rendering: pixelated; }
+.bdiff-pdf { display: flex; flex-direction: column; gap: 10px; }
+.bdiff-pdf-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: start; }
+.bdiff-pdf-cell { position: relative; background: #fff; box-shadow: 0 0 0 1px var(--border); display: flex; align-items: center; justify-content: center; min-height: 40px; }
+.bdiff-pdf-canvas { display: block; width: 100%; height: auto; }
+.bdiff-pdf-missing { color: #666; font-size: var(--text-2xs); }
+.bdiff-card { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0; font-size: var(--text-xs); }
+.bdiff-card dt { color: var(--muted-foreground); }
+.bdiff-card dd { margin: 0; font-family: var(--mono); overflow-wrap: anywhere; }
+.bdiff-text-bar { display: flex; align-items: center; gap: 10px; margin: 4px 14px 8px; color: var(--muted-foreground); font: var(--text-2xs) var(--font); }
+.change-thumb { position: fixed; z-index: 50; padding: 4px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--popover); box-shadow: var(--shadow-notice); pointer-events: none; }
+.change-thumb img { display: block; max-width: 160px; max-height: 160px; background: repeating-conic-gradient(color-mix(in srgb, var(--foreground) 10%, transparent) 0 25%, transparent 0 50%) 0 0 / 12px 12px; }
+.change-thumb[hidden] { display: none; }
+.bdiff-stage > .bdiff-pixels { align-self: flex-start; height: auto; }

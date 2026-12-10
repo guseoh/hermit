@@ -46,14 +46,39 @@ function renderDiff(tab) {
   const mode = localStorage.getItem(modeKey) === 'split' ? 'split' : 'unified';
   tab.host.dataset.mode = mode;
   for (const toggle of tab.host.querySelectorAll('[data-diff-mode]')) toggle.setAttribute('aria-pressed', String(toggle.dataset.diffMode === mode));
-  const content = tab.diffContent ?? '';
+  // F9: 바이너리(또는 SVG를 이미지로 비교)이면 binary-diff.mjs가 그린다. PDF [텍스트 비교]는 binaryText를 텍스트 diff로 그린다.
+  const binary = Boolean(tab.diffBinary) && tab.binaryText === undefined;
+  tab.host.dataset.binary = String(binary);
+  const badge = tab.host.querySelector('.diff-status-badge');
+  if (badge) {
+    badge.hidden = !tab.diffBinary;
+    badge.textContent = tab.diffBinary ? window.hermitBinaryDiff?.statusLabels[tab.diffBinary.status] ?? '' : '';
+    if (tab.diffBinary) badge.dataset.status = tab.diffBinary.status;
+  }
+  if (binary) {
+    delete body.dataset.loaded;
+    if (window.hermitBinaryDiff) window.hermitBinaryDiff.render(tab, body).catch(report);
+    return;
+  }
+  const content = tab.binaryText ?? tab.diffContent ?? '';
   const whitespace = tab.host.querySelector('.diff-whitespace');
   whitespace?.setAttribute('aria-pressed', String(Boolean(tab.diffEntry.ignoreWhitespace)));
+  const back = () => {
+    if (tab.binaryText === undefined) return [];
+    const bar = document.createElement('div');
+    bar.className = 'bdiff-text-bar';
+    const label = document.createElement('span');
+    label.textContent = 'PDF 텍스트 비교';
+    const toBinary = button('PDF로 보기', () => { tab.binaryText = undefined; renderDiff(tab); });
+    toBinary.className = 'bdiff-back';
+    bar.append(label, toBinary);
+    return [bar];
+  };
   if (!/^@@ /m.test(content)) {
     const note = document.createElement('p');
     note.className = 'diff-empty';
-    note.textContent = content.trim() || (tab.diffEntry.ignoreWhitespace ? '공백 말고는 바뀐 것이 없습니다.' : '표시할 텍스트 변경이 없습니다.');
-    body.replaceChildren(note);
+    note.textContent = tab.binaryText !== undefined ? '뽑은 텍스트가 같습니다.' : content.trim() || (tab.diffEntry.ignoreWhitespace ? '공백 말고는 바뀐 것이 없습니다.' : '표시할 텍스트 변경이 없습니다.');
+    body.replaceChildren(...back(), note);
     return;
   }
   const { rows, truncated } = diffView.parsePatch(content);
@@ -73,8 +98,9 @@ function renderDiff(tab) {
   }
   delete tab.host.dataset.folded;
   diffView.annotateWords(rows);
-  const lang = languageFor(tab.diffEntry.name);
+  const lang = tab.binaryText !== undefined ? 'text' : languageFor(tab.diffEntry.name);
   const fragment = document.createDocumentFragment();
+  fragment.append(...back());
   if (mode === 'unified') {
     for (const row of rows) {
       const line = document.createElement('div');
@@ -120,9 +146,14 @@ function renderDiff(tab) {
 
 async function loadDiff(tab) {
   const { cwd, name, kind, base, ignoreWhitespace } = tab.diffEntry;
-  const options = { ignoreWhitespace: Boolean(ignoreWhitespace) };
-  try { tab.diffContent = kind === 'base' ? await api.reviewDiff(cwd, base, name, options) : await api.gitDiff(cwd, name, kind, options); }
-  catch (error) { tab.diffContent = ipcMessage(error); }
+  // F9: binary true = 바이너리면 정보 객체로, 'always' = SVG를 이미지로 비교할 때(텍스트여도 정보 객체로).
+  const options = { ignoreWhitespace: Boolean(ignoreWhitespace), binary: tab.diffEntry.svgImage ? 'always' : true };
+  let result;
+  try { result = kind === 'base' ? await api.reviewDiff(cwd, base, name, options) : await api.gitDiff(cwd, name, kind, options); }
+  catch (error) { result = ipcMessage(error); }
+  tab.binaryText = undefined;
+  if (result && typeof result === 'object' && result.binary === true) { tab.diffBinary = result; tab.diffContent = ''; }
+  else { tab.diffBinary = null; tab.diffContent = String(result ?? ''); }
   if (tab.workArea) renderDiff(tab);
 }
 
@@ -144,6 +175,11 @@ async function openDiffTab(cwd, entry, area = workAreaFor(), saved) {
   title.title = cwd + ' · ' + entry.name;
   const kind = document.createElement('small');
   kind.textContent = (kindLabels[entry.kind] ?? '') + (entry.kind === 'base' ? ' ' + entry.base.slice(0, 8) : '');
+  kind.className = 'diff-kind';
+  // F9: 바이너리 diff의 상태(새 파일·삭제됨·수정)는 줄바꿈 없는 배지로 보인다.
+  const statusBadge = document.createElement('span');
+  statusBadge.className = 'diff-status-badge';
+  statusBadge.hidden = true;
   const modes = document.createElement('div');
   modes.className = 'segmented';
   modes.setAttribute('role', 'group');
@@ -174,6 +210,7 @@ async function openDiffTab(cwd, entry, area = workAreaFor(), saved) {
   next.className = 'icon-button';
   next.title = next.ariaLabel = '다음 변경 묶음 (F7)';
   setPanelIcon(next, 'chevron-down');
+  previous.dataset.hunkNav = next.dataset.hunkNav = 'true';
   const position = document.createElement('small');
   position.className = 'diff-hunk-position';
   position.setAttribute('aria-live', 'polite');
@@ -195,7 +232,21 @@ async function openDiffTab(cwd, entry, area = workAreaFor(), saved) {
   const body = document.createElement('div');
   body.className = 'diff-tab-body';
   body.tabIndex = 0;
-  header.append(title, kind, modes, whitespace, previous, position, next, editorButton(() => ({ root: cwd, path: entry.name, gitRoot: true })), refresh);
+  // F9: SVG는 원본 텍스트 diff와 이미지 비교를 오간다.
+  const svgToggle = button('', () => {
+    tab.diffEntry.svgImage = !tab.diffEntry.svgImage;
+    if (!tab.diffEntry.svgImage) delete tab.diffEntry.svgImage;
+    syncSvgToggle();
+    saveWorkbenchLayout();
+    loadDiff(tab);
+  });
+  svgToggle.className = 'diff-svg-toggle';
+  const syncSvgToggle = () => {
+    svgToggle.textContent = tab.diffEntry?.svgImage ? '텍스트 diff' : '이미지로 비교';
+    svgToggle.setAttribute('aria-pressed', String(Boolean(tab.diffEntry?.svgImage)));
+  };
+  svgToggle.hidden = !/\.svg$/i.test(entry.name);
+  header.append(title, kind, statusBadge, modes, whitespace, svgToggle, previous, position, next, editorButton(() => ({ root: cwd, path: entry.name, gitRoot: true })), refresh);
   host.addEventListener('keydown', event => {
     if (event.key === 'F7') { event.preventDefault(); jump(event.shiftKey ? -1 : 1); }
     // G4b: Alt+Shift+↓/↑ = 변경 목록의 다음·이전 파일 diff로
@@ -217,8 +268,10 @@ async function openDiffTab(cwd, entry, area = workAreaFor(), saved) {
     else if (event.altKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) { event.preventDefault(); jump(event.key === 'ArrowDown' ? 1 : -1); }
   });
   host.append(header, body);
-  const tab = { name: 'diff · ' + entry.name.split('/').at(-1), icon: 'branch', host, cwd, diffEntry: { cwd, name: entry.name, kind: entry.kind, ...(entry.kind === 'base' ? { base: entry.base } : {}), ...(saved?.ignoreWhitespace === true ? { ignoreWhitespace: true } : {}) } };
-  tab.onClose = () => diffTabs.delete(key);
+  const tab = { name: 'diff · ' + entry.name.split('/').at(-1), icon: 'branch', host, cwd, diffEntry: { cwd, name: entry.name, kind: entry.kind, ...(entry.kind === 'base' ? { base: entry.base } : {}), ...(saved?.ignoreWhitespace === true ? { ignoreWhitespace: true } : {}),
+    ...(saved?.svgImage === true ? { svgImage: true } : {}), ...(['side', 'swipe', 'onion', 'pixels'].includes(saved?.binaryMode) ? { binaryMode: saved.binaryMode } : {}) } };
+  syncSvgToggle();
+  tab.onClose = () => { diffTabs.delete(key); window.hermitBinaryDiff?.dispose(tab); };
   diffTabs.set(key, tab);
   attachWorkAreaTab(tab, area, !saved);
   if (!saved) activateWorkAreaTab(tab);
@@ -227,3 +280,4 @@ async function openDiffTab(cwd, entry, area = workAreaFor(), saved) {
 }
 
 window.openDiffTab = openDiffTab;
+window.hermitDiffTabs = { render: renderDiff };

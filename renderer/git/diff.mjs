@@ -201,4 +201,62 @@ export function hunkChangeIndexes(content, hunkIndex) {
   return result;
 }
 
-if (typeof window !== 'undefined') window.diffView = { parsePatch, sideBySide, tokenize, wordDiff, annotateWords, splitByRanges, selectionPatch, hunkChangeIndexes };
+// F9 PDF 텍스트 비교: 두 텍스트를 줄 단위로 비교해 unified diff 헝크(parsePatch가 읽는 꼴)를 만든다.
+// 앞뒤 같은 줄을 먼저 떼고 가운데만 LCS로 비교한다. 가운데가 너무 크면(셀 수 4백만 넘음) 통째로 바뀐 것으로 본다.
+export function textPatch(before, after, { context = 3, maxCells = 4_000_000 } = {}) {
+  const a = String(before ?? '').split(/\r?\n/);
+  const b = String(after ?? '').split(/\r?\n/);
+  if (a.at(-1) === '') a.pop();
+  if (b.at(-1) === '') b.pop();
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start++;
+  let endA = a.length;
+  let endB = b.length;
+  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) { endA--; endB--; }
+  // ops: [' ' | '-' | '+', 줄, 옛 줄 번호(0부터), 새 줄 번호(0부터)]
+  const ops = [];
+  for (let i = 0; i < start; i++) ops.push([' ', a[i], i, i]);
+  const midA = a.slice(start, endA);
+  const midB = b.slice(start, endB);
+  if (midA.length * midB.length > maxCells) {
+    midA.forEach((line, i) => ops.push(['-', line, start + i, null]));
+    midB.forEach((line, j) => ops.push(['+', line, null, start + j]));
+  } else {
+    const width = midB.length + 1;
+    const table = new Uint32Array((midA.length + 1) * width);
+    for (let i = midA.length - 1; i >= 0; i--) {
+      for (let j = midB.length - 1; j >= 0; j--) {
+        table[i * width + j] = midA[i] === midB[j] ? table[(i + 1) * width + j + 1] + 1 : Math.max(table[(i + 1) * width + j], table[i * width + j + 1]);
+      }
+    }
+    let i = 0;
+    let j = 0;
+    while (i < midA.length || j < midB.length) {
+      if (i < midA.length && j < midB.length && midA[i] === midB[j]) { ops.push([' ', midA[i], start + i, start + j]); i++; j++; }
+      else if (i < midA.length && (j >= midB.length || table[(i + 1) * width + j] >= table[i * width + j + 1])) { ops.push(['-', midA[i], start + i, null]); i++; }
+      else { ops.push(['+', midB[j], null, start + j]); j++; }
+    }
+  }
+  for (let k = 0; endA + k < a.length; k++) ops.push([' ', a[endA + k], endA + k, endB + k]);
+  // 바뀐 줄을 묶는다: 사이의 같은 줄이 context×2 이하면 한 헝크. 헝크는 앞뒤로 같은 줄을 context개까지 붙인다.
+  const changed = ops.flatMap((op, index) => op[0] === ' ' ? [] : [index]);
+  const groups = [];
+  for (const index of changed) {
+    const last = groups.at(-1);
+    if (last && index - last[1] - 1 <= context * 2) last[1] = index;
+    else groups.push([index, index]);
+  }
+  const lines = [];
+  for (const [first, last] of groups) {
+    const hunk = ops.slice(Math.max(0, first - context), Math.min(ops.length, last + context + 1));
+    const oldCount = hunk.filter(op => op[0] !== '+').length;
+    const newCount = hunk.filter(op => op[0] !== '-').length;
+    // 줄 수가 0인 쪽의 시작은 그 앞 줄 번호(git 관례). ops의 번호는 0부터다.
+    const oldStart = oldCount ? hunk.find(op => op[2] !== null)[2] + 1 : ops.slice(0, first).filter(op => op[0] !== '+').length;
+    const newStart = newCount ? hunk.find(op => op[3] !== null)[3] + 1 : ops.slice(0, first).filter(op => op[0] !== '-').length;
+    lines.push(`@@ -${oldStart},${oldCount} +${newStart},${newCount} @@`, ...hunk.map(op => op[0] + op[1]));
+  }
+  return lines.join('\n');
+}
+
+if (typeof window !== 'undefined') window.diffView = { parsePatch, sideBySide, tokenize, wordDiff, annotateWords, splitByRanges, selectionPatch, hunkChangeIndexes, textPatch };
