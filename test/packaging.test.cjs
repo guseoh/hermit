@@ -35,3 +35,14 @@ test('앱 데이터 폴더를 예전 이름으로 고정한다', () => {
   assert.match(main, /const profileOverride = !app\.isPackaged && process\.env\.AGENT_WORKBENCH_PROFILE;/);
   assert.ok(main.indexOf("app.setPath('userData'") < main.indexOf('requestSingleInstanceLock'), '단일 실행 잠금보다 먼저');
 });
+
+test('F5: pdf.js는 정확한 버전으로 운영 의존성, Node용 캔버스(@napi-rs)는 설치본에서 뺀다', () => {
+  assert.equal(pkg.dependencies['pdfjs-dist'], '6.5.438');
+  assert.ok(pkg.build.files.includes('!node_modules/@napi-rs/**'));
+  for (const needed of ['build/pdf.min.mjs', 'build/pdf.worker.min.mjs', 'cmaps/UniKS-UCS2-H.bcmap', 'standard_fonts/FoxitSerif.pfb', 'wasm/openjpeg_nowasm_fallback.js']) {
+    assert.ok(fs.existsSync(path.join(__dirname, '..', 'node_modules', 'pdfjs-dist', needed)), needed);
+  }
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert.match(html, /worker-src 'self'/);
+  assert.doesNotMatch(html, /wasm-unsafe-eval|unsafe-eval/);
+});

@@ -79,3 +79,51 @@
 .csv-table tbody tr:hover td:not(.csv-index) { background: var(--surface-hover, var(--accent)); }
 .table-raw { flex: 1; }
 body.csv-resizing { cursor: col-resize; user-select: none; }
+
+/* F5 PDF: 쪽은 원래 흰 바탕 그대로, 둘레만 어둡게 */
+.file-view-body.pdf-body { display: flex; flex-direction: column; overflow: hidden; }
+.pdf-layout { position: relative; flex: 1; min-height: 0; display: flex; }
+.pdf-side { width: 200px; flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-right: 1px solid var(--border); background: var(--card); min-height: 0; }
+.pdf-side[hidden] { display: none; }
+.pdf-side-body { flex: 1; min-height: 0; overflow: auto; }
+.pdf-side-empty { color: var(--muted-foreground); font-size: var(--text-xs); }
+.pdf-outline { list-style: none; margin: 0; padding: 0; }
+.pdf-outline-item { display: block; width: 100%; text-align: left; padding: 4px 8px; border-radius: var(--radius-sm); font-size: var(--text-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pdf-thumbs { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 4px 0; }
+.pdf-thumb { display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 120px; padding: 4px; border-radius: var(--radius-sm); font-size: var(--text-2xs); color: var(--muted-foreground); }
+.pdf-thumb canvas { background: #fff; box-shadow: 0 0 0 1px var(--border); }
+.pdf-thumb[aria-current="true"] { background: var(--accent); color: var(--foreground); }
+.pdf-scroll { flex: 1; min-width: 0; overflow: auto; background: #1c1c1c; outline: none; }
+.pdf-pages { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px 16px; width: max-content; min-width: 100%; box-sizing: border-box; }
+.pdf-page { position: relative; flex: none; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 0.5); --user-unit: 1; --scale-round-x: 1px; --scale-round-y: 1px; }
+.pdf-canvas { display: block; }
+.pdf-page-input { width: 56px; height: 26px; padding: 0 6px; font: inherit; font-size: var(--text-xs); text-align: right; }
+.pdf-page-total { color: var(--muted-foreground); font-size: var(--text-xs); white-space: nowrap; }
+.pdf-links { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+.pdf-link { position: absolute; pointer-events: auto; cursor: pointer; }
+.pdf-link:hover { background: rgb(255 200 0 / 0.18); }
+.pdf-search { position: absolute; top: 8px; right: 20px; z-index: 5; display: flex; align-items: center; gap: 4px; padding: 4px 6px; border: 1px solid var(--border); border-radius: var(--radius-md, 8px); background: var(--popover, var(--card)); box-shadow: 0 4px 14px rgb(0 0 0 / 0.35); }
+.pdf-search[hidden] { display: none; }
+.pdf-search-input { width: 180px; height: 26px; padding: 0 8px; font: inherit; font-size: var(--text-xs); }
+.pdf-search-count { min-width: 56px; color: var(--muted-foreground); font-size: var(--text-xs); text-align: center; font-variant-numeric: tabular-nums; }
+
+/* pdf.js 텍스트 레이어(선택·복사용 투명 글자). pdf_viewer.css에서 필요한 규칙만 옮김 */
+.pdf-page .textLayer { position: absolute; inset: 0; overflow: clip; line-height: 1; text-align: initial; letter-spacing: normal; word-spacing: normal; text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; caret-color: CanvasText; z-index: 1; color-scheme: only light;
+  --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)); }
+.pdf-page .textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; user-select: text; }
+.pdf-page .textLayer > :not(.markedContent), .pdf-page .textLayer .markedContent span:not(.markedContent) { z-index: 1; --font-height: 0; font-size: calc(var(--text-scale-factor) * var(--font-height)); --scale-x: 1; --rotate: 0deg; transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
+.pdf-page .textLayer .markedContent { display: contents; }
+.pdf-page .textLayer ::selection { background: color-mix(in srgb, AccentColor, transparent 50%); color: transparent; }
+.pdf-page .textLayer br::selection { background: transparent; }
+.pdf-page .textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none; }
+.pdf-page .textLayer.selecting .endOfContent { top: 0; }
+.pdf-page .textLayer .highlight { margin: -1px; padding: 1px; border-radius: 3px; background-color: rgb(255 200 0 / 0.35); }
+.pdf-page .textLayer .highlight.selected { background-color: rgb(255 120 0 / 0.55); }
+/* 좁은 패널: 목차·썸네일 열이 쪽 영역을 밀어내지 않고 위에 겹친다 */
+.pdf-layout { container-type: inline-size; }
+@container (max-width: 560px) {
+  .pdf-side { position: absolute; top: 0; bottom: 0; left: 0; z-index: 4; width: min(200px, 70%); box-shadow: 4px 0 14px rgb(0 0 0 / 0.4); }
+}
+.pdf-search { right: 12px; max-width: calc(100% - 24px); box-sizing: border-box; }
+.pdf-search-input { flex: 1 1 180px; min-width: 60px; }
+.pdf-search-count { min-width: 44px; }

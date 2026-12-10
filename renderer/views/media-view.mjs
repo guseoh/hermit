@@ -370,7 +370,8 @@ function imageView({ tab, body, file, url }) {
     event.stopPropagation();
   };
   tab.host.addEventListener('keydown', keys);
-  tab.disposers.push(() => tab.host.removeEventListener('keydown', keys));
+  tab.host.dataset.zoomKeys = 'own';
+  tab.disposers.push(() => { tab.host.removeEventListener('keydown', keys); delete tab.host.dataset.zoomKeys; });
   tab.imageControls = { setFit, setScale, step, stage, image };
 }
 

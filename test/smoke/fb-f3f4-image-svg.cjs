@@ -30,7 +30,7 @@ function makePng(width, height) {
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', header), chunk('IDAT', zlib.deflateSync(Buffer.concat(rows))), chunk('IEND', Buffer.alloc(0))]);
 }
 
-module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fs, path, fixtures }) => {
+module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fs, path, fixtures }) => {
   const root = fixtures[0].cwd;
   const dir = path.join(root, 'files-f3');
   fs.mkdirSync(dir, { recursive: true });
@@ -66,6 +66,14 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fs, path, fixt
   assert.equal(await key('='), 1.25);
   assert.equal(await key('-'), 1);
   await key('=');
+  assert.equal(await key('0'), 1);
+  // 실제 키(CDP)로도: 전역 단축키(터미널 글자 크기)가 가로채지 않는다. 터미널 글자 크기는 그대로.
+  const fontBefore = await evaluate(`window.hermitTerminalConfig.get().fontSize`);
+  await evaluate(`${current}.host.querySelector('.file-view-body').focus(); 0`);
+  await command('Input.dispatchKeyEvent', { type: 'keyDown', key: '=', code: 'Equal', modifiers: 2, windowsVirtualKeyCode: 187 });
+  await command('Input.dispatchKeyEvent', { type: 'keyUp', key: '=', code: 'Equal', modifiers: 2, windowsVirtualKeyCode: 187 });
+  assert.equal(await evaluate(`${current}.imageScale`), 1.25);
+  assert.deepEqual(await evaluate(`window.hermitTerminalConfig.get().fontSize`), fontBefore);
   assert.equal(await key('0'), 1);
   await evaluate(`${current}.host.querySelector('.image-stage').dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: 300, clientY: 300 })); 0`);
   assert.match(await evaluate(`${current}.host.querySelector('.image-zoom').textContent`), /^맞춤/);

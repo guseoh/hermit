@@ -71,7 +71,8 @@ const terminalKeyNotes = [
   ['Alt+↑ / Alt+↓', '파이프라인 구성: 단계 순서 바꾸기'],
   // F3·F5: 이미지·PDF 탭에 포커스가 있을 때
   ['Ctrl+휠 / Ctrl+= / Ctrl+−', '이미지·PDF: 확대·축소 (Ctrl+0은 100%)'],
-  ['더블클릭', '이미지: 맞춤 ↔ 100%']
+  ['더블클릭', '이미지: 맞춤 ↔ 100%'],
+  ['Ctrl+F · PgUp/PgDn', 'PDF: 문서에서 찾기 · 앞뒤 쪽']
 ];
 
 let keybindings = [];
@@ -127,6 +128,8 @@ window.addEventListener('keydown', event => {
   if (!binding) return;
   const pane = panes.get(document.activeElement?.closest?.('.terminal-pane')?.dataset.paneId);
   if (pane && binding.when === '!terminalFocus') return;
+  // F3·F5: 이미지·PDF 보기에 포커스가 있으면 Ctrl+=/−/0은 그 보기의 확대·축소다(터미널 글자 크기가 아니라).
+  if (binding.id.startsWith('terminal.zoom') && document.activeElement?.closest?.('[data-zoom-keys="own"]')) return;
   // PowerShell 7도 5.1과 같은 셸 통합이 있어 셸로 본다. WSL·에이전트 TUI는 키를 그대로 터미널에 넘긴다.
   const agentTerminal = isAgentTerminal(pane);
   if (agentTerminal && binding.when === '!agentTerminal') return;
