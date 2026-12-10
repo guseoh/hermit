@@ -70,6 +70,7 @@ contextBridge.exposeInMainWorld('workbench', {
   gitFetch: cwd => ipcRenderer.invoke('git-fetch', cwd),
   gitPullFf: cwd => ipcRenderer.invoke('git-pull-ff', cwd),
   gitDiscard: (cwd, file, kind) => ipcRenderer.invoke('git-discard', cwd, file, kind),
+  gitApplyPatch: (cwd, patch, options) => ipcRenderer.invoke('git-apply-patch', cwd, patch, options),
   gitStashList: cwd => ipcRenderer.invoke('git-stash-list', cwd),
   gitStashPush: (cwd, options) => ipcRenderer.invoke('git-stash-push', cwd, options),
   gitStashPop: (cwd, ref) => ipcRenderer.invoke('git-stash-pop', cwd, ref),

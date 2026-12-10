@@ -139,4 +139,66 @@ export function splitByRanges(text, offset, ranges) {
   return parts;
 }
 
-if (typeof window !== 'undefined') window.diffView = { parsePatch, sideBySide, tokenize, wordDiff, annotateWords, splitByRanges };
+// G4c 헝크·줄 단위 스테이징용 patch. content는 파일 하나의 git diff 전체(머리 포함), selected는 고른 줄의 위치
+// (content를 줄로 나눈 순서, 검토 패널의 줄 index와 같다). 고르지 않은 변경은 적용하는 쪽에 맞게 바꾼다:
+// - 앞으로 적용(스테이지, reverse=false): 고르지 않은 '-'는 문맥(' ')으로 남기고, 고르지 않은 '+'는 뺀다.
+// - 거꾸로 적용(스테이지 취소·버리기, reverse=true): 고르지 않은 '+'를 문맥으로 남기고, 고르지 않은 '-'는 뺀다.
+// 헝크 머리의 줄 수는 다시 세고, 시작 줄은 적용 대상 쪽 원래 값을 두고 반대쪽을 앞 헝크들의 늘고 준 만큼 옮긴다.
+// 바이너리·새 파일·지운 파일·이름 변경·모드 변경 diff, 고른 변경이 없을 때는 null.
+const unsupportedHeader = /^(Binary files |GIT binary patch|new file mode|deleted file mode|old mode|new mode|rename from|rename to|copy from|copy to|similarity index|dissimilarity index)/;
+
+export function selectionPatch(content, selected, { reverse = false } = {}) {
+  const lines = String(content ?? '').split('\n');
+  const chosen = selected instanceof Set ? selected : new Set(selected ?? []);
+  let index = 0;
+  const header = [];
+  while (index < lines.length && !lines[index].startsWith('@@ ')) header.push(lines[index++]);
+  if (!header.some(line => line.startsWith('--- ')) || !header.some(line => line.startsWith('+++ '))) return null;
+  if (header.some(line => unsupportedHeader.test(line))) return null;
+  const output = header.filter(line => line !== '');
+  let delta = 0;
+  let any = false;
+  while (index < lines.length) {
+    const head = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/.exec(lines[index]);
+    index++;
+    if (!head) continue;
+    const body = [];
+    let oldCount = 0;
+    let newCount = 0;
+    let changed = false;
+    let lastKept = false;
+    for (; index < lines.length && !lines[index].startsWith('@@ '); index++) {
+      const line = lines[index];
+      const code = line[0];
+      if (line === '') continue; // 끝 줄바꿈 뒤의 빈 조각. 빈 문맥 줄은 ' '로 시작한다.
+      if (code === '\\') { if (lastKept) body.push(line); continue; } // "\ No newline at end of file"은 앞 줄을 따라간다.
+      const take = chosen.has(index);
+      lastKept = true;
+      if (code === ' ') { body.push(line); oldCount++; newCount++; }
+      else if (code === '-' && take) { body.push(line); oldCount++; changed = true; }
+      else if (code === '+' && take) { body.push(line); newCount++; changed = true; }
+      else if ((code === '-' && !reverse) || (code === '+' && reverse)) { body.push(' ' + line.slice(1)); oldCount++; newCount++; }
+      else lastKept = false;
+    }
+    if (!changed) continue;
+    any = true;
+    const oldStart = reverse ? Math.max(0, Number(head[3]) - delta) : Number(head[1]);
+    const newStart = reverse ? Number(head[3]) : Math.max(0, Number(head[1]) + delta);
+    output.push(`@@ -${oldStart},${oldCount} +${newStart},${newCount} @@${head[5]}`, ...body);
+    delta += newCount - oldCount;
+  }
+  return any ? output.join('\n') + '\n' : null;
+}
+
+// 헝크 머리 줄(위치)에 딸린 변경 줄('+'·'-')의 위치들.
+export function hunkChangeIndexes(content, hunkIndex) {
+  const lines = String(content ?? '').split('\n');
+  const result = [];
+  if (!lines[hunkIndex]?.startsWith('@@ ')) return result;
+  for (let index = hunkIndex + 1; index < lines.length && !lines[index].startsWith('@@ '); index++) {
+    if (lines[index][0] === '+' || lines[index][0] === '-') result.push(index);
+  }
+  return result;
+}
+
+if (typeof window !== 'undefined') window.diffView = { parsePatch, sideBySide, tokenize, wordDiff, annotateWords, splitByRanges, selectionPatch, hunkChangeIndexes };

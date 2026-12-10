@@ -1259,6 +1259,14 @@ mark.diff-word { color: inherit; border-radius: 2px; background: color-mix(in sr
 .patch-row.add .patch-code::before, .patch-row.remove .patch-code::before { content: none; }
 .patch-row.hunk { margin-top: 6px; color: var(--muted-foreground); background: color-mix(in srgb, var(--unread) 8%, transparent); font-size: var(--text-2xs); }
 .patch-row.hunk:first-child { margin-top: 0; }
+/* G4c: 헝크 머리 줄의 스테이지·버리기, 떠 있는 줄 동작 막대의 스테이지 단추(hunk-stage.mjs) */
+.patch-row.hunk:has(.hunk-actions) { grid-template-columns: 38px 38px minmax(0, 1fr) auto; align-items: center; }
+.hunk-actions { display: flex; gap: 2px; }
+.hunk-action { min-height: 20px; height: 20px; padding: 0 6px; border: 1px solid transparent; border-radius: var(--radius-sm); box-shadow: none; background: transparent; color: var(--muted-foreground); font: var(--text-2xs) var(--font); opacity: .7; }
+.patch-row.hunk:hover .hunk-action, .hunk-action:focus-visible { opacity: 1; border-color: var(--border); }
+.hunk-action:hover:not(:disabled) { color: var(--foreground); background: var(--accent); }
+.hunk-action[data-stage-action=discard]:hover:not(:disabled) { color: var(--destructive); }
+.patch-float-stage[hidden] { display: none; }
 .patch-row.add, .patch-row.add:hover:not(:disabled) { background: var(--diff-added-background); }
 .patch-row.remove, .patch-row.remove:hover:not(:disabled) { background: var(--diff-removed-background); }
 .patch-row[aria-pressed=true]:not(.add, .remove) { background: var(--accent); }

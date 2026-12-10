@@ -402,8 +402,120 @@ async function gitBlob(cwd, ref, relative, options) {
   return { ...result, ref: checked };
 }
 
+// ── G4c 헝크·줄 단위 스테이징(git-apply-patch) ─────────────────────────────
+// 렌더러가 만든 patch(파일 하나)를 받는다. 받는 선택은 cached(인덱스에)와 reverse(거꾸로) 두 가지뿐이다.
+// patch 머리는 diff --git·index·---·+++만, 몸은 헝크 줄만 허용하고, 경로는 저장소 안 상대 경로인지 다시 본다.
+// git apply --check를 통과해야 적용한다. 작업 트리를 바꾸는 적용(버리기)은 먼저 자동 백업을 만든다.
+const PATCH_LIMIT = 4 * 1024 * 1024;
+
+// git이 따옴표로 감싼 경로("a/\355\225\234.txt")를 푼다.
+function unquotePatchPath(text) {
+  if (!text.startsWith('"')) return text;
+  if (!text.endsWith('"') || text.length < 2) throw new Error('patch 경로를 읽을 수 없습니다.');
+  const bytes = [];
+  const body = text.slice(1, -1);
+  const escapes = { n: 10, t: 9, r: 13, '"': 34, '\\': 92, a: 7, b: 8, f: 12, v: 11 };
+  for (let index = 0; index < body.length; index++) {
+    const char = body[index];
+    if (char !== '\\') { bytes.push(...Buffer.from(char, 'utf8')); continue; }
+    const octal = /^[0-7]{3}/.exec(body.slice(index + 1));
+    if (octal) { bytes.push(parseInt(octal[0], 8)); index += 3; continue; }
+    const next = body[++index];
+    if (!(next in escapes)) throw new Error('patch 경로를 읽을 수 없습니다.');
+    bytes.push(escapes[next]);
+  }
+  return Buffer.from(bytes).toString('utf8');
+}
+
+function safeRelative(rel) {
+  return typeof rel === 'string' && rel && !rel.includes('\\') && !rel.includes('\0') && !path.isAbsolute(rel) && !/^[a-zA-Z]:/.test(rel) &&
+    !rel.split('/').some(part => part === '..' || part === '.' || part === '') && rel.split('/')[0].toLowerCase() !== '.git';
+}
+
+// patch를 검사하고 대상 파일의 상대 경로를 돌려준다.
+function checkPatch(patch) {
+  if (typeof patch !== 'string' || !patch || patch.length > PATCH_LIMIT) throw new Error('patch가 없거나 너무 큽니다.');
+  const lines = patch.split('\n');
+  if (lines.at(-1) === '') lines.pop();
+  if (!lines[0]?.startsWith('diff --git ')) throw new Error('patch 형식이 아닙니다.');
+  let from;
+  let to;
+  let hunks = 0;
+  let inBody = false;
+  for (const [index, line] of lines.entries()) {
+    if (!inBody) {
+      if (line.startsWith('diff --git ')) { if (index !== 0) throw new Error('파일 하나의 patch만 적용합니다.'); continue; }
+      if (/^index [0-9a-f]+\.\.[0-9a-f]+( [0-7]{6})?\r?$/.test(line)) continue;
+      if (line.startsWith('--- ')) { from = line.slice(4).replace(/\r$/, ''); continue; }
+      if (line.startsWith('+++ ')) { to = line.slice(4).replace(/\r$/, ''); continue; }
+      if (line.startsWith('@@ ')) inBody = true;
+      else throw new Error('허용하지 않는 patch 머리입니다: ' + line.slice(0, 40));
+    }
+    if (line.startsWith('diff --git ')) throw new Error('파일 하나의 patch만 적용합니다.');
+    if (line.startsWith('@@ ')) {
+      if (!/^@@ -\d+(,\d+)? \+\d+(,\d+)? @@/.test(line)) throw new Error('헝크 머리를 읽을 수 없습니다.');
+      hunks++;
+      continue;
+    }
+    if (!/^[ +\-\\]/.test(line)) throw new Error('헝크 줄이 아닙니다.');
+  }
+  if (!hunks || from === undefined || to === undefined) throw new Error('적용할 변경이 없습니다.');
+  const fromPath = unquotePatchPath(from);
+  const toPath = unquotePatchPath(to);
+  if (!fromPath.startsWith('a/') || !toPath.startsWith('b/') || fromPath.slice(2) !== toPath.slice(2)) throw new Error('같은 파일의 수정 patch만 적용합니다.');
+  const rel = toPath.slice(2);
+  if (!safeRelative(rel)) throw new Error('허용되지 않은 파일 경로입니다.');
+  return rel;
+}
+
+function gitWithInput(root, args, input, timeout = 20000) {
+  const { spawn } = require('node:child_process');
+  return new Promise((resolve, reject) => {
+    const child = spawn('git', ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-C', root, ...args], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    const timer = setTimeout(() => child.kill(), timeout);
+    child.stdout.on('data', chunk => { stdout += chunk; });
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    child.on('error', error => { clearTimeout(timer); reject(error); });
+    child.on('close', code => {
+      clearTimeout(timer);
+      if (code === 0) resolve(stdout);
+      else reject(Object.assign(new Error(stderr.trim() || 'git apply가 실패했습니다.'), { stderr, code }));
+    });
+    child.stdin.end(input);
+  });
+}
+
+async function gitApplyPatch(cwd, patch, options) {
+  const root = await repoRoot(cwd);
+  if (!root) throw new Error('Git 저장소가 아닙니다.');
+  const rel = checkPatch(patch);
+  const full = path.resolve(root, rel);
+  const relCheck = path.relative(root, full);
+  if (!relCheck || relCheck.startsWith('..') || path.isAbsolute(relCheck)) throw new Error('저장소 밖 파일입니다.');
+  // 실제 경로가 저장소 밖(링크)으로 나가면 거절한다. 지운 파일은 없을 수 있다.
+  try {
+    const [realRoot, realFile] = await Promise.all([fs.realpath(root), fs.realpath(full)]);
+    const realRel = path.relative(realRoot, realFile);
+    if (realRel.startsWith('..') || path.isAbsolute(realRel)) throw new Error('저장소 밖 파일입니다.');
+  } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  const cached = options?.cached === true;
+  const reverse = options?.reverse === true;
+  const flags = [...(cached ? ['--cached'] : []), ...(reverse ? ['--reverse'] : [])];
+  try { await gitWithInput(root, ['apply', '--check', ...flags, '-'], patch); }
+  catch (error) { throw new Error('patch를 적용할 수 없습니다(파일이 그사이 바뀌었을 수 있습니다): ' + String(error.message).split('\n')[0]); }
+  let backupRef = null;
+  if (!cached) {
+    try { backupRef = (await checkpoints.createCheckpoint(root, DISCARD_TASK_ID, rel))?.ref ?? null; } catch {}
+  }
+  await gitWithInput(root, ['apply', ...flags, '-'], patch);
+  return { ok: true, file: rel, cached, reverse, backupRef, backupTaskId: DISCARD_TASK_ID, root };
+}
+
 module.exports = context => {
   const { handle } = context;
+  handle('git-apply-patch', (cwd, patch, options) => gitApplyPatch(cwd, patch, options));
   handle('git-blob', (cwd, ref, relative, options) => gitBlob(cwd, ref, relative, options));
   handle('git-branches', cwd => gitBranches(cwd));
   handle('git-checkout', (cwd, options) => gitCheckout(cwd, options));
@@ -436,3 +548,5 @@ module.exports.gitProjectSummary = gitProjectSummary;
 module.exports.parsePorcelainV2Status = parsePorcelainV2Status;
 module.exports.parseShortstat = parseShortstat;
 module.exports.summarizeRollup = summarizeRollup;
+module.exports.gitApplyPatch = gitApplyPatch;
+module.exports.checkPatch = checkPatch;
