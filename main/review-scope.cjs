@@ -93,13 +93,13 @@ async function reviewScope(changes, cwd, options = {}) {
 }
 
 // 범위 diff 한 파일: base(커밋) → 지금 작업 트리. 파일 이름은 지금 범위에 있는 것만 받는다.
-async function reviewDiff(changes, cwd, base, name) {
+async function reviewDiff(changes, cwd, base, name, options) {
   const root = await rootOf(changes, cwd);
   if (!root) throw new Error('Git 작업 폴더를 찾을 수 없습니다.');
   if (typeof base !== 'string' || !(shaPattern.test(base) || base === emptyTree)) throw new Error('잘못된 기준 커밋입니다.');
   if (typeof name !== 'string' || !name) throw new Error('파일 이름이 없습니다.');
   const { tree } = await snapshotTree(root);
-  const args = ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--no-color', base, tree, '--', name];
+  const args = ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--no-color', ...(options?.ignoreWhitespace === true ? ['-w'] : []), base, tree, '--', name];
   try { return await changes.git(root, args, 30000); }
   catch (error) {
     if (error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return error.stdout + '\n… (일부만 표시)';

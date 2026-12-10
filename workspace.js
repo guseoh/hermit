@@ -3207,6 +3207,7 @@ async function openPatch(cwd, entry, row, currentContent) {
   }
   let oldLine, newLine;
   const fragment = document.createDocumentFragment();
+  const wordRows = []; // G4a: 단어 단위 강조할 줄(짝지은 삭제·추가)
   const lines = content.split(/\r?\n/);
   for (const [index, text] of lines.slice(0, 2500).entries()) {
     if (text === '') continue; // only the split after the final newline; diff context lines start with a space
@@ -3234,6 +3235,7 @@ async function openPatch(cwd, entry, row, currentContent) {
     const body = document.createElement('span');
     body.className = 'patch-code';
     body.textContent = hunk ? '@@ ' + (hunk[3].trim() || '변경 구간 ' + hunk[2] + '행부터') : text;
+    wordRows.push({ type: hunk ? 'hunk' : code === '-' ? 'remove' : code === '+' ? 'add' : 'context', text, cell: body });
     line.append(before, after, body);
     if (number) {
       line.type = 'button';
@@ -3267,6 +3269,18 @@ async function openPatch(cwd, entry, row, currentContent) {
     const note = document.createElement('p');
     note.textContent = '처음 2,500줄을 표시합니다.';
     fragment.append(note);
+  }
+  window.diffView?.annotateWords(wordRows);
+  for (const item of wordRows) {
+    if (!item.words) continue;
+    item.cell.replaceChildren(item.text[0]);
+    for (const part of diffView.splitByRanges(item.text.slice(1), 0, item.words)) {
+      if (!part.marked) { item.cell.append(part.text); continue; }
+      const mark = document.createElement('mark');
+      mark.className = 'diff-word';
+      mark.textContent = part.text;
+      item.cell.append(mark);
+    }
   }
   area.append(fragment);
   renderInlineNotes(patch);

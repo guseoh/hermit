@@ -523,14 +523,15 @@ function gitHead(cwd, args, maxChars) {
   });
 }
 
-async function diff(cwd, name, kind) {
+// options.ignoreWhitespace(G4a): git diff -w. 이름 변경은 늘 감지한다(-M).
+async function diff(cwd, name, kind, options) {
   const { root, files } = await status(cwd);
   const entry = files.find(item => item.name === name && item.kind === kind);
   if (!entry) throw new Error('변경 목록이 바뀌었습니다. 목록을 새로고침하세요.');
-  return diffEntry(root, entry);
+  return diffEntry(root, entry, options);
 }
 
-async function diffEntry(root, entry) {
+async function diffEntry(root, entry, options) {
   const { name, kind } = entry;
   if (kind === 'new') {
     const file = path.resolve(root, name);
@@ -545,7 +546,8 @@ async function diffEntry(root, entry) {
     if (lines.at(-1) === '') lines.pop();
     return ['@@ -0,0 +1,' + lines.length + ' @@', ...lines.map(line => '+' + line)].join('\n');
   }
-  const args = ['diff', '--no-ext-diff', '--no-textconv', '--no-color'];
+  const args = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '-M'];
+  if (options?.ignoreWhitespace === true) args.push('-w');
   if (kind === 'staged') args.push('--cached');
   args.push('--', ...new Set(entry.from ? [entry.from, name] : [name]));
   return await git(root, args);

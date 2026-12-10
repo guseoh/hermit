@@ -138,3 +138,18 @@ test('검토 표시(review-scope.mjs): 지문이 같으면 검토함, 바뀌면 
   for (let index = 0; index < 10; index++) many['k' + index] = 'v';
   assert.deepEqual(Object.keys(marks.pruneMarks(many, 3)), ['k7', 'k8', 'k9'], '오래된 표시부터 지운다');
 });
+
+test('G4a 공백 무시: 범위 diff와 변경 diff 모두 -w를 받으면 공백만 바뀐 줄을 뺀다', async () => {
+  const root = repository();
+  try {
+    write(root, 'a.txt', 'one\nkeep this\n');
+    git(root, 'commit', '-qam', 'two lines');
+    write(root, 'a.txt', 'one\n  keep   this\n');
+    const base = git(root, 'rev-parse', 'HEAD');
+    assert.match(await scope.reviewDiff(changes, root, base, 'a.txt'), /^\+  keep   this$/m);
+    assert.doesNotMatch(await scope.reviewDiff(changes, root, base, 'a.txt', { ignoreWhitespace: true }), /^@@/m);
+    assert.match(await changes.diff(root, 'a.txt', 'unstaged'), /^\+  keep   this$/m);
+    assert.doesNotMatch(await changes.diff(root, 'a.txt', 'unstaged', { ignoreWhitespace: true }), /^@@/m);
+    assert.match(await changes.diff(root, 'a.txt', 'unstaged', { ignoreWhitespace: 'yes' }), /^@@/m, 'true가 아니면 -w를 붙이지 않는다');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});

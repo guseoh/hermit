@@ -4,6 +4,7 @@ const modeKey = 'workbench.diff-mode';
 // kind 'base': 기준 커밋(entry.base) → 지금 작업 트리(검토 범위 '기준 브랜치 대비').
 const kindLabels = { staged: '스테이징됨', unstaged: '작업 트리', new: '새 파일', conflict: '충돌', base: '기준 대비' };
 const diffTabs = new Map(); // cwd|kind|name → tab
+const foldLines = 1000; // G4a: 이보다 긴 파일 diff는 접어 두고 [펼치기]를 둔다.
 
 function languageFor(name) {
   const ext = name.split('.').at(-1).toLowerCase();
@@ -16,14 +17,19 @@ function codeCell(row, lang) {
   cell.className = 'diff-code';
   if (!row) return cell;
   const text = row.type === 'hunk' ? row.text : row.text.slice(1);
+  // G4a: 단어 단위 강조는 구문 강조 토큰 안에 배경(<mark>)으로만 얹는다.
+  let offset = 0;
   for (const token of markdown.highlightTokens(text, lang)) {
-    if (token.type === 'plain') cell.append(token.text);
-    else {
-      const span = document.createElement('span');
-      span.className = 'tok-' + token.type;
-      span.textContent = token.text;
-      cell.append(span);
+    const target = token.type === 'plain' ? cell : document.createElement('span');
+    if (target !== cell) { target.className = 'tok-' + token.type; cell.append(target); }
+    for (const part of row.words ? diffView.splitByRanges(token.text, offset, row.words) : [{ text: token.text, marked: false }]) {
+      if (!part.marked) { target.append(part.text); continue; }
+      const mark = document.createElement('mark');
+      mark.className = 'diff-word';
+      mark.textContent = part.text;
+      target.append(mark);
     }
+    offset += token.text.length;
   }
   return cell;
 }
@@ -41,14 +47,32 @@ function renderDiff(tab) {
   tab.host.dataset.mode = mode;
   for (const toggle of tab.host.querySelectorAll('[data-diff-mode]')) toggle.setAttribute('aria-pressed', String(toggle.dataset.diffMode === mode));
   const content = tab.diffContent ?? '';
+  const whitespace = tab.host.querySelector('.diff-whitespace');
+  whitespace?.setAttribute('aria-pressed', String(Boolean(tab.diffEntry.ignoreWhitespace)));
   if (!/^@@ /m.test(content)) {
     const note = document.createElement('p');
     note.className = 'diff-empty';
-    note.textContent = content.trim() || '표시할 텍스트 변경이 없습니다.';
+    note.textContent = content.trim() || (tab.diffEntry.ignoreWhitespace ? '공백 말고는 바뀐 것이 없습니다.' : '표시할 텍스트 변경이 없습니다.');
     body.replaceChildren(note);
     return;
   }
   const { rows, truncated } = diffView.parsePatch(content);
+  const lines = rows.filter(row => row.type !== 'hunk').length;
+  if (lines > foldLines && !tab.diffExpanded) {
+    const note = document.createElement('div');
+    note.className = 'diff-folded';
+    const text = document.createElement('p');
+    text.className = 'diff-empty';
+    text.textContent = '큰 diff라 접어 두었습니다 · ' + (truncated ? '2,500줄 넘게' : lines.toLocaleString('ko-KR') + '줄') + ' 바뀜';
+    const expand = button('펼치기', () => { tab.diffExpanded = true; renderDiff(tab); });
+    expand.className = 'diff-expand';
+    note.append(text, expand);
+    body.replaceChildren(note);
+    tab.host.dataset.folded = 'true';
+    return;
+  }
+  delete tab.host.dataset.folded;
+  diffView.annotateWords(rows);
   const lang = languageFor(tab.diffEntry.name);
   const fragment = document.createDocumentFragment();
   if (mode === 'unified') {
@@ -95,8 +119,9 @@ function renderDiff(tab) {
 }
 
 async function loadDiff(tab) {
-  const { cwd, name, kind, base } = tab.diffEntry;
-  try { tab.diffContent = kind === 'base' ? await api.reviewDiff(cwd, base, name) : await api.gitDiff(cwd, name, kind); }
+  const { cwd, name, kind, base, ignoreWhitespace } = tab.diffEntry;
+  const options = { ignoreWhitespace: Boolean(ignoreWhitespace) };
+  try { tab.diffContent = kind === 'base' ? await api.reviewDiff(cwd, base, name, options) : await api.gitDiff(cwd, name, kind, options); }
   catch (error) { tab.diffContent = ipcMessage(error); }
   if (tab.workArea) renderDiff(tab);
 }
@@ -152,6 +177,17 @@ async function openDiffTab(cwd, entry, area = workAreaFor(), saved) {
   const position = document.createElement('small');
   position.className = 'diff-hunk-position';
   position.setAttribute('aria-live', 'polite');
+  // G4a: 공백 무시(git diff -w). 탭 상태(diffEntry)에 두어 배치와 함께 저장된다.
+  const whitespace = button('공백 무시', () => {
+    tab.diffEntry.ignoreWhitespace = !tab.diffEntry.ignoreWhitespace;
+    if (!tab.diffEntry.ignoreWhitespace) delete tab.diffEntry.ignoreWhitespace;
+    whitespace.setAttribute('aria-pressed', String(Boolean(tab.diffEntry.ignoreWhitespace)));
+    saveWorkbenchLayout?.();
+    loadDiff(tab);
+  });
+  whitespace.className = 'diff-whitespace';
+  whitespace.title = '공백만 바뀐 줄을 무시합니다 (git diff -w)';
+  whitespace.setAttribute('aria-pressed', String(Boolean(saved?.ignoreWhitespace)));
   const refresh = button('', () => loadDiff(tab));
   refresh.className = 'icon-button';
   refresh.title = refresh.ariaLabel = 'diff 새로고침';
@@ -159,13 +195,13 @@ async function openDiffTab(cwd, entry, area = workAreaFor(), saved) {
   const body = document.createElement('div');
   body.className = 'diff-tab-body';
   body.tabIndex = 0;
-  header.append(title, kind, modes, previous, position, next, editorButton(() => ({ root: cwd, path: entry.name, gitRoot: true })), refresh);
+  header.append(title, kind, modes, whitespace, previous, position, next, editorButton(() => ({ root: cwd, path: entry.name, gitRoot: true })), refresh);
   host.addEventListener('keydown', event => {
     if (event.key === 'F7') { event.preventDefault(); jump(event.shiftKey ? -1 : 1); }
     else if (event.altKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) { event.preventDefault(); jump(event.key === 'ArrowDown' ? 1 : -1); }
   });
   host.append(header, body);
-  const tab = { name: 'diff · ' + entry.name.split('/').at(-1), icon: 'branch', host, cwd, diffEntry: { cwd, name: entry.name, kind: entry.kind, ...(entry.kind === 'base' ? { base: entry.base } : {}) } };
+  const tab = { name: 'diff · ' + entry.name.split('/').at(-1), icon: 'branch', host, cwd, diffEntry: { cwd, name: entry.name, kind: entry.kind, ...(entry.kind === 'base' ? { base: entry.base } : {}), ...(saved?.ignoreWhitespace === true ? { ignoreWhitespace: true } : {}) } };
   tab.onClose = () => diffTabs.delete(key);
   diffTabs.set(key, tab);
   attachWorkAreaTab(tab, area, !saved);

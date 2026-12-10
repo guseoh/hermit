@@ -198,7 +198,7 @@ contextBridge.exposeInMainWorld('workbench', {
   folderKey: folder => ipcRenderer.invoke('folder-key', folder),
   workEvidence: cwd => ipcRenderer.invoke('work-evidence', cwd),
   reviewScope: (cwd, options) => ipcRenderer.invoke('review-scope', cwd, options),
-  reviewDiff: (cwd, base, name) => ipcRenderer.invoke('review-diff', cwd, base, name),
+  reviewDiff: (cwd, base, name, options) => ipcRenderer.invoke('review-diff', cwd, base, name, options),
   worktreeReadiness: cwd => ipcRenderer.invoke('worktree-readiness', cwd),
   // Phase 5: CLI 진단, 리뷰 산출물(검증 로그·캡처 보존), 프리셋 묶음 내보내기·가져오기.
   agentDiagnose: options => ipcRenderer.invoke('agent-diagnose', options),

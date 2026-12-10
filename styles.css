@@ -1145,6 +1145,13 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 .source-header > button { min-height: 26px; font-size: var(--text-xs); }
 .source-header > .editor-open { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
 .diff-tab .source-header > .editor-open { margin-left: 0; }
+/* G4a: 단어 단위 강조(구문 강조 위 배경), 공백 무시 토글, 큰 diff 접기 */
+mark.diff-word { color: inherit; border-radius: 2px; background: color-mix(in srgb, var(--diff-added) 38%, transparent); }
+:is(.diff-line, .diff-half, .patch-row).remove mark.diff-word { background: color-mix(in srgb, var(--diff-removed) 42%, transparent); }
+.diff-whitespace { flex: none; min-height: 26px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-sm, 4px); background: transparent; color: var(--muted-foreground); font: var(--text-2xs) var(--font); white-space: nowrap; }
+.diff-whitespace[aria-pressed=true] { color: var(--foreground); background: color-mix(in srgb, var(--foreground) 10%, transparent); }
+.diff-folded { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 12px 14px; }
+.diff-folded .diff-empty { margin: 0; }
 .editor-open button { min-height: 26px; font-size: var(--text-xs); }
 .editor-open select { min-height: 26px; font-size: var(--text-xs); }
 .source-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; align-items: flex-start; font: var(--text-xs)/18px var(--mono); }
