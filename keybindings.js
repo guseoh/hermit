@@ -72,7 +72,10 @@ const terminalKeyNotes = [
   // F3·F5: 이미지·PDF 탭에 포커스가 있을 때
   ['Ctrl+휠 / Ctrl+= / Ctrl+−', '이미지·PDF: 확대·축소 (Ctrl+0은 100%)'],
   ['더블클릭', '이미지: 맞춤 ↔ 100%'],
-  ['Ctrl+F · PgUp/PgDn', 'PDF: 문서에서 찾기 · 앞뒤 쪽']
+  ['Ctrl+F · PgUp/PgDn', 'PDF: 문서에서 찾기 · 앞뒤 쪽'],
+  // G4: diff 탭에 포커스가 있을 때
+  ['F7 / Alt+↓ · Shift+F7 / Alt+↑', 'diff 탭: 다음·이전 변경 묶음'],
+  ['Alt+Shift+↓ / Alt+Shift+↑', 'diff 탭: 변경 목록의 다음·이전 파일']
 ];
 
 let keybindings = [];

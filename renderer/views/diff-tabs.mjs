@@ -198,6 +198,22 @@ async function openDiffTab(cwd, entry, area = workAreaFor(), saved) {
   header.append(title, kind, modes, whitespace, previous, position, next, editorButton(() => ({ root: cwd, path: entry.name, gitRoot: true })), refresh);
   host.addEventListener('keydown', event => {
     if (event.key === 'F7') { event.preventDefault(); jump(event.shiftKey ? -1 : 1); }
+    // G4b: Alt+Shift+↓/↑ = 변경 목록의 다음·이전 파일 diff로
+    else if (event.altKey && event.shiftKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+      event.preventDefault();
+      const moved = window.hermitChangesTree?.step(tab.diffEntry, event.key === 'ArrowDown' ? 1 : -1);
+      if (!moved) { toast(event.key === 'ArrowDown' ? '마지막 파일입니다.' : '첫 파일입니다.'); return; }
+      // 행을 누르면 그 파일의 diff 탭이 곧바로(동기로) 열린다. 키보드로 계속 옮겨 가도록 그 탭 본문에 포커스를 둔다.
+      // 목록 행의 cwd는 검토 폴더 표기라 이 탭의 cwd 문자열과 다를 수 있다. 이름이 같고 지금 보이는 diff 탭을 고른다.
+      const focusBody = () => {
+        const candidates = [...diffTabs.values()].filter(other => other.diffEntry.name === moved.dataset.file && other.workArea);
+        const opened = candidates.find(other => other.host.offsetParent !== null) ?? candidates[0];
+        if (opened && !opened.host.contains(document.activeElement)) opened.host.querySelector('.diff-tab-body')?.focus({ preventScroll: true });
+      };
+      focusBody();
+      // 탭을 보이게 하는 일과 변경 목록 새로고침이 다음 프레임에 포커스를 옮길 수 있어 한 번 더 둔다.
+      requestAnimationFrame(() => requestAnimationFrame(focusBody));
+    }
     else if (event.altKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) { event.preventDefault(); jump(event.key === 'ArrowDown' ? 1 : -1); }
   });
   host.append(header, body);
