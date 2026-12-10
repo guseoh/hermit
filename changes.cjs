@@ -566,8 +566,10 @@ async function diffEntry(root, entry, options) {
     if (options?.binary === true) {
       const handle = await fs.open(actual, 'r');
       const head = Buffer.alloc(8000);
-      try { await handle.read(head, 0, head.length, 0); } finally { await handle.close(); }
-      if (head.includes(0)) return binaryInfo(root, entry);
+      // 읽은 만큼만 본다. 버퍼의 남은 칸은 0이라, 8000바이트보다 작은 텍스트 파일을 바이너리로 잘못 판정하게 된다.
+      let bytesRead = 0;
+      try { ({ bytesRead } = await handle.read(head, 0, head.length, 0)); } finally { await handle.close(); }
+      if (head.subarray(0, bytesRead).includes(0)) return binaryInfo(root, entry);
     }
     if ((await fs.stat(actual)).size > limit) return '파일이 미리보기 한도를 초과했습니다.';
     const buffer = await fs.readFile(actual);

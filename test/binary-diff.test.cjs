@@ -74,6 +74,11 @@ test('changes.diff binary: 바이너리 수정·새 파일·삭제는 정보 객
     const added = await changes.diff(root, 'fresh.bin', 'new', { binary: true });
     assert.deepEqual([added.status, added.oldRef, added.oldHash, added.newSize], ['added', null, null, 50]);
     assert.equal(await changes.diff(root, 'fresh.bin', 'new'), '바이너리 파일');
+    // 8000바이트보다 작은 새 텍스트 파일은 바이너리가 아니다(읽지 않은 버퍼 칸의 0을 NUL로 보면 안 된다).
+    fs.writeFileSync(path.join(root, 'small.md'), '# report B\n');
+    const small = await changes.diff(root, 'small.md', 'new', { binary: true });
+    assert.equal(typeof small, 'string');
+    assert.match(small, /^\+# report B$/m);
 
     // SVG는 텍스트 diff가 기본이고, 'always'일 때만 이미지 비교용 정보를 준다.
     assert.match(await changes.diff(root, 'pic.svg', 'unstaged', { binary: true }), /^\+<svg/m);
