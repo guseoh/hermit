@@ -108,6 +108,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, profile }) 
   assert.equal(await evaluate(`byId('changes-list').querySelector('.change-file[data-file="app.js"]').closest('.change-row').dataset.review`), 'todo', '범위가 다르면 따로');
 
   // 4) 레인 B 진입점: compareWith({ kind: 'commit', from, to }). 입력칸이 채워지고 두 커밋 사이만 본다.
+  assert.equal(await evaluate(`window.hermitReviewScope.compareWith({ kind: 'commit', from: 'main', to: 'feature', cwd: ${json(path.join(profile, 'no-such-repo'))} })`), false, '열린 패인이 없는 저장소는 false(부른 쪽이 대신 보여 줌)');
   assert.equal(await evaluate(`window.hermitReviewScope.compareWith({ kind: 'commit', from: 'main', to: 'feature', cwd: ${json(repo)} })`), true);
   await waitFor(() => evaluate(`byId('changes-list').querySelector('.review-scope-heading')?.textContent === 'main..feature 2'`), 'compare list', 20000);
   assert.equal(await evaluate(`byId('review-scope').value`), 'compare');

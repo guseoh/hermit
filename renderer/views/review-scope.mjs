@@ -372,9 +372,21 @@ function setup() {
   }
 
   // G5(레인 B)의 '이 커밋과 비교' 진입점: { kind: 'commit', from, to: 'worktree' | 커밋·브랜치, cwd }.
+  // cwd가 지금 검토 폴더(저장소) 밖이면 그 저장소에 열린 패인을 검토 대상으로 고정한다. 그런 패인이 없으면 false(부른 쪽이 대신 보여 준다).
   function compareWith(request) {
     if (!request || typeof request.from !== 'string' || !request.from.trim()) return false;
     if (request.kind !== undefined && request.kind !== 'commit') return false;
+    if (typeof request.cwd === 'string' && request.cwd) {
+      const norm = value => String(value ?? '').replaceAll(String.fromCharCode(92), '/').replace(/[/]+$/, '').toLowerCase();
+      const root = norm(request.cwd);
+      const within = value => { const folder = norm(value); return !!folder && (folder === root || folder.startsWith(root + '/')); };
+      if (!within(reviewCwd())) {
+        const pane = typeof panes === 'undefined' ? null : [...panes.values()].find(item => within(item.cwd));
+        if (!pane || !window.hermitReviewPin) return false;
+        if (window.hermitReviewPin.pinnedId() !== pane.id) window.hermitReviewPin.toggle(pane);
+        if (!within(reviewCwd())) return false;
+      }
+    }
     setCompare({ from: request.from.trim(), to: typeof request.to === 'string' && request.to.trim() ? request.to.trim() : 'worktree' });
     if (typeof openReview === 'function') openReview('changes');
     return true;
