@@ -72,11 +72,19 @@ function revealReviewNote(note) {
   });
 }
 
+// G4d: 지금 비교 대상. 검토 패널의 줄 diff는 미커밋(HEAD → 작업 트리)이라 예전 노트(compare 없음)는 미커밋으로 본다.
+function noteCompare() {
+  const scope = window.hermitReviewScope;
+  if (!scope || scope.scope() === 'uncommitted') return 'uncommitted|HEAD';
+  return scope.scope() + '|' + (scope.result()?.baseRef ?? '');
+}
+
 function renderInlineNotes(patch) {
   const area = byId('patch-lines');
   for (const node of area.querySelectorAll('.review-note-card')) node.remove();
   if (chosenPatch !== patch) return;
-  for (const note of notesFor().filter(item => item.file === patch.name && item.kind === patch.kind)) {
+  const compare = noteCompare();
+  for (const note of notesFor().filter(item => item.file === patch.name && item.kind === patch.kind && (item.compare ?? 'uncommitted|HEAD') === compare)) {
     const spot = reviewNotes.anchor(note);
     const row = patch.rows.get(spot.side + ':' + spot.line);
     const first = note.lines.find(item => item.side === spot.side && item.line === spot.line);
@@ -158,7 +166,7 @@ byId('add-review-note').onclick = () => {
   if (!root) { status('Git 저장소에서만 리뷰 노트를 달 수 있습니다.'); return; }
   const selected = [...patch.selected].sort((a, b) => a[0] - b[0]).map(([, value]) => value);
   reviewNoteEditor(selected.at(-1).row, '', body => {
-    const note = reviewNotes.createNote({ file: patch.name, kind: patch.kind, lines: selected, body });
+    const note = reviewNotes.createNote({ file: patch.name, kind: patch.kind, lines: selected, body, compare: noteCompare() });
     saveReviewNotes(root, reviewNotes.addNote(notesFor(root), note));
     for (const value of selected) value.row.setAttribute('aria-pressed', 'false');
     patch.selected.clear();

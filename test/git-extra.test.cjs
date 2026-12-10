@@ -107,3 +107,47 @@ test('U2-2 gitProjectSummary: Git 저장소 요약(branch·dirty·add·del·work
     fs.rmSync(nonGit, { recursive: true, force: true });
   }
 });
+
+test('F2 ref 허용 목록: HEAD, 7–40자 SHA, 체크포인트 ref, 검증한 브랜치만', async () => {
+  const { allowedRef, blobPath } = require('../main/ipc/git-extra.cjs');
+  const dir = makeRepo();
+  try {
+    assert.equal(await allowedRef(dir, 'HEAD'), 'HEAD');
+    assert.equal(await allowedRef(dir, 'ABCDEF1'), 'abcdef1');
+    assert.equal(await allowedRef(dir, 'a'.repeat(40)), 'a'.repeat(40));
+    assert.equal(await allowedRef(dir, 'refs/workbench/checkpoints/task-1/1700000000000-ab12'), 'refs/workbench/checkpoints/task-1/1700000000000-ab12');
+    assert.equal(await allowedRef(dir, 'main'), 'main');
+    assert.equal(await allowedRef(dir, 'feature/x'), 'feature/x');
+    for (const bad of ['', '-p', '--output=x', 'HEAD~1', 'HEAD^', 'main..dev', 'a:b', '@{-1}', 'refs/heads/main', 'refs/workbench/other/x', 'abc def', 'x\0y', 'name.lock', 'trailing/']) {
+      await assert.rejects(allowedRef(dir, bad), /허용되지 않은 Git 참조/, JSON.stringify(bad));
+    }
+    assert.equal(blobPath('src\\a.png'), 'src/a.png');
+    for (const bad of ['', '../x', 'a/../../x', '/etc/passwd', 'C:/x', '.git/config', 'a/./b']) assert.throws(() => blobPath(bad), /허용되지 않은 파일 경로/, bad);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('F2 git-blob: 그 ref의 바이트와 종류, 없는 파일·폴더는 거절', async () => {
+  const { gitBlob } = require('../main/ipc/git-extra.cjs');
+  const dir = makeRepo();
+  const run = args => execFileSync('git', ['-C', dir, ...args], { stdio: 'pipe' });
+  try {
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(100, 1)]);
+    fs.mkdirSync(path.join(dir, 'img'));
+    fs.writeFileSync(path.join(dir, 'img', 'shot.png'), png);
+    run(['add', '.']);
+    run(['commit', '-m', 'image']);
+    const sha = execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD']).toString().trim();
+    fs.writeFileSync(path.join(dir, 'img', 'shot.png'), Buffer.from('changed'));
+    const blob = await gitBlob(dir, 'HEAD', 'img/shot.png');
+    assert.deepEqual([blob.kind, blob.mime, blob.size, blob.path, blob.ref], ['image', 'image/png', png.length, 'img/shot.png', 'HEAD']);
+    assert.deepEqual([...blob.bytes], [...png], '작업 트리가 아니라 HEAD의 내용');
+    assert.ok(blob.mtime > 0);
+    assert.equal((await gitBlob(dir, sha.slice(0, 7), 'img/shot.png')).size, png.length);
+    const head = await gitBlob(dir, 'HEAD', 'img/shot.png', { head: true, maxBytes: 16 });
+    assert.deepEqual([head.bytes.length, head.truncated], [16, true]);
+    await assert.rejects(gitBlob(dir, 'HEAD', 'missing.png'), /이 파일이 없습니다/);
+    await assert.rejects(gitBlob(dir, 'HEAD', 'img'), /파일이 아닙니다/);
+    await assert.rejects(gitBlob(dir, 'HEAD~1', 'img/shot.png'), /허용되지 않은 Git 참조/);
+    await assert.rejects(gitBlob(dir, 'HEAD', '../a.txt'), /허용되지 않은 파일 경로/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

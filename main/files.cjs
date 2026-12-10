@@ -176,25 +176,144 @@ async function readText(root, relative) {
   return { path: rel.split(path.sep).join('/'), text: bytes.toString('utf8') };
 }
 
-// 바이트로 읽기(files-read-bytes). 지금은 이미지만(C9 Markdown 미리보기). 종류별 상한을 두고, 경로 검사는 readText와 같다.
-// 다른 종류(PDF·미디어 등)는 파일 보기(F2)에서 이 표에 더한다.
-const byteKinds = {
-  image: { max: 20 * 1024 * 1024, types: { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', ico: 'image/x-icon', avif: 'image/avif', svg: 'image/svg+xml' } }
+// ── F2 바이트 읽기(files-read-bytes, git-blob 공용) ─────────────────────────────
+// 종류는 확장자로 먼저 정하고 앞부분 바이트(magic)로 다시 확인한다(다르면 magic). 표는 renderer/core/file-kinds.mjs와 같다.
+// 결과: { bytes, mime, size, mtime, kind, path }. 상한을 넘으면 bytes 없이 tooLarge(메타 정보만). head면 앞부분만 읽는다(16진수 보기).
+const MB = 1024 * 1024;
+const kindLimits = { image: 30 * MB, svg: 30 * MB, pdf: 50 * MB, audio: 100 * MB, video: 100 * MB, table: 2 * MB, markdown: 2 * MB, text: 2 * MB, binary: 64 * 1024 };
+const extensionMimes = {
+  png: ['image', 'image/png'], jpg: ['image', 'image/jpeg'], jpeg: ['image', 'image/jpeg'], gif: ['image', 'image/gif'], webp: ['image', 'image/webp'],
+  bmp: ['image', 'image/bmp'], ico: ['image', 'image/x-icon'], avif: ['image', 'image/avif'], svg: ['svg', 'image/svg+xml'], pdf: ['pdf', 'application/pdf'],
+  mp3: ['audio', 'audio/mpeg'], wav: ['audio', 'audio/wav'], ogg: ['audio', 'audio/ogg'], m4a: ['audio', 'audio/mp4'], flac: ['audio', 'audio/flac'],
+  mp4: ['video', 'video/mp4'], webm: ['video', 'video/webm'], csv: ['table', 'text/csv'], tsv: ['table', 'text/tab-separated-values'],
+  md: ['markdown', 'text/markdown'], markdown: ['markdown', 'text/markdown']
 };
-async function readBytes(root, relative, kind) {
-  const rule = Object.hasOwn(byteKinds, kind) ? byteKinds[kind] : null;
-  if (!rule) throw new Error('알 수 없는 파일 종류입니다.');
+const binaryExtensions = new Set(['docx', 'doc', 'xlsx', 'xls', 'pptx', 'ppt', 'odt', 'ods', 'odp', 'hwp', 'hwpx', 'zip', '7z', 'rar', 'gz', 'tgz', 'bz2', 'xz', 'tar', 'jar', 'war',
+  'exe', 'dll', 'msi', 'sys', 'so', 'dylib', 'o', 'obj', 'lib', 'a', 'class', 'pyc', 'wasm', 'bin', 'dat', 'db', 'sqlite', 'sqlite3', 'pdb', 'iso', 'img', 'dmg',
+  'woff', 'woff2', 'ttf', 'otf', 'eot', 'psd', 'ai', 'sketch', 'fig', 'tif', 'tiff', 'heic', 'raw', 'mov', 'mkv', 'avi', 'wmv', 'flv', 'm4v', 'aac', 'wma', 'opus', 'mid', 'midi',
+  'node', 'pak', 'asar', 'blend', 'fbx', 'glb', 'npy', 'npz', 'parquet', 'pkl', 'h5', 'onnx', 'pt', 'safetensors']);
+
+function extensionKind(name) {
+  const ext = path.extname(String(name ?? '')).slice(1).toLowerCase();
+  if (Object.hasOwn(extensionMimes, ext)) return { kind: extensionMimes[ext][0], mime: extensionMimes[ext][1] };
+  return binaryExtensions.has(ext) ? { kind: 'binary', mime: 'application/octet-stream' } : { kind: 'text', mime: 'text/plain' };
+}
+
+// 앞부분 바이트로 아는 형식을 찾는다. 모르면 null.
+function magicKind(head) {
+  const b = Buffer.isBuffer(head) ? head : Buffer.from(head ?? []);
+  const at = (offset, text) => b.length >= offset + text.length && b.toString('latin1', offset, offset + text.length) === text;
+  const bytes = (offset, list) => b.length >= offset + list.length && list.every((value, index) => b[offset + index] === value);
+  if (bytes(0, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return { kind: 'image', mime: 'image/png', label: 'PNG' };
+  if (bytes(0, [0xff, 0xd8, 0xff])) return { kind: 'image', mime: 'image/jpeg', label: 'JPEG' };
+  if (at(0, 'GIF87a') || at(0, 'GIF89a')) return { kind: 'image', mime: 'image/gif', label: 'GIF' };
+  if (at(0, 'RIFF') && at(8, 'WEBP')) return { kind: 'image', mime: 'image/webp', label: 'WebP' };
+  if (at(0, 'RIFF') && at(8, 'WAVE')) return { kind: 'audio', mime: 'audio/wav', label: 'WAV' };
+  if (at(0, 'RIFF') && at(8, 'AVI ')) return { kind: 'binary', mime: 'video/x-msvideo', label: 'AVI' };
+  if (at(0, 'BM') && b.length >= 26 && b.readUInt32LE(2) > 0 && b[14] >= 12 && b[15] === 0) return { kind: 'image', mime: 'image/bmp', label: 'BMP' };
+  if (bytes(0, [0, 0, 1, 0]) && b.length >= 6 && b.readUInt16LE(4) > 0) return { kind: 'image', mime: 'image/x-icon', label: 'ICO' };
+  if (at(0, '%PDF-')) return { kind: 'pdf', mime: 'application/pdf', label: 'PDF' };
+  if (at(0, 'ID3') || (b.length >= 2 && b[0] === 0xff && (b[1] & 0xe0) === 0xe0 && (b[1] & 0x06) !== 0)) return { kind: 'audio', mime: 'audio/mpeg', label: 'MP3' };
+  if (at(0, 'OggS')) return { kind: 'audio', mime: 'audio/ogg', label: 'Ogg' };
+  if (at(0, 'fLaC')) return { kind: 'audio', mime: 'audio/flac', label: 'FLAC' };
+  if (at(4, 'ftyp')) {
+    const brand = b.toString('latin1', 8, 12);
+    if (/^(avif|avis)$/.test(brand)) return { kind: 'image', mime: 'image/avif', label: 'AVIF' };
+    if (/^(heic|heix|mif1|msf1)$/.test(brand)) return { kind: 'binary', mime: 'image/heic', label: 'HEIC' };
+    if (/^qt {2}$/.test(brand)) return { kind: 'binary', mime: 'video/quicktime', label: 'QuickTime' };
+    if (/^M4A |^M4B /.test(brand)) return { kind: 'audio', mime: 'audio/mp4', label: 'M4A' };
+    return { kind: 'video', mime: 'video/mp4', label: 'MP4' };
+  }
+  if (bytes(0, [0x1a, 0x45, 0xdf, 0xa3])) {
+    // EBML: webm이면 재생, Matroska(mkv)는 Chromium이 못 여는 경우가 많아 메타 정보만.
+    return b.includes(Buffer.from('webm')) ? { kind: 'video', mime: 'video/webm', label: 'WebM' } : { kind: 'binary', mime: 'video/x-matroska', label: 'Matroska' };
+  }
+  if (at(0, 'PK\x03\x04') || at(0, 'PK\x05\x06')) {
+    const label = b.includes(Buffer.from('word/')) ? 'Word 문서(ZIP)' : b.includes(Buffer.from('xl/')) ? 'Excel 문서(ZIP)' : b.includes(Buffer.from('ppt/')) ? 'PowerPoint 문서(ZIP)' : 'ZIP';
+    return { kind: 'binary', mime: 'application/zip', label };
+  }
+  if (bytes(0, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])) return { kind: 'binary', mime: 'application/x-ole-storage', label: 'OLE 문서(옛 Office·HWP)' };
+  if (at(0, 'MZ')) return { kind: 'binary', mime: 'application/vnd.microsoft.portable-executable', label: '실행 파일(PE)' };
+  if (bytes(0, [0x7f, 0x45, 0x4c, 0x46])) return { kind: 'binary', mime: 'application/x-elf', label: 'ELF' };
+  if (bytes(0, [0x1f, 0x8b])) return { kind: 'binary', mime: 'application/gzip', label: 'gzip' };
+  if (at(0, '7z\xbc\xaf\x27\x1c')) return { kind: 'binary', mime: 'application/x-7z-compressed', label: '7z' };
+  if (at(0, 'Rar!')) return { kind: 'binary', mime: 'application/vnd.rar', label: 'RAR' };
+  if (at(0, 'SQLite format 3')) return { kind: 'binary', mime: 'application/vnd.sqlite3', label: 'SQLite' };
+  if (bytes(0, [0, 0x61, 0x73, 0x6d])) return { kind: 'binary', mime: 'application/wasm', label: 'WebAssembly' };
+  if (at(0, 'wOFF') || at(0, 'wOF2')) return { kind: 'binary', mime: 'font/woff', label: 'WOFF' };
+  return null;
+}
+
+// 확장자 판정과 magic을 합친다(renderer/core/file-kinds.mjs resolveKind와 같은 규칙).
+function sniffKind(name, head) {
+  const byExt = extensionKind(name);
+  const magic = magicKind(head);
+  const sample = Buffer.from(head ?? []).subarray(0, 8000);
+  const lfs = !magic && sample.length < 1024 && sample.toString('latin1').startsWith('version https://git-lfs.github.com/spec/');
+  if (magic) return { kind: magic.kind, mime: magic.mime, label: magic.label, lfs: false };
+  const textual = ['svg', 'table', 'markdown', 'text'];
+  if (sample.includes(0)) return textual.includes(byExt.kind) ? { kind: 'binary', mime: 'application/octet-stream', lfs } : { ...byExt, lfs };
+  if (textual.includes(byExt.kind) || byExt.kind === 'binary') return { ...byExt, lfs };
+  // 확장자는 이미지·PDF·미디어인데 형식을 알아볼 수 없고 NUL도 없다: 텍스트로 본다(LFS 포인터가 대표적).
+  return { kind: 'text', mime: 'text/plain', lfs };
+}
+
+// 바이트 읽기 옵션: 예전 호출(세 번째 인자가 'image')도 받는다(C9 Markdown 이미지).
+function byteOptions(options) {
+  if (typeof options === 'string') return { expect: options };
+  const source = options && typeof options === 'object' ? options : {};
+  const maxBytes = Number.isSafeInteger(source.maxBytes) && source.maxBytes >= 0 ? source.maxBytes : null;
+  return { maxBytes, head: source.head === true, expect: typeof source.expect === 'string' ? source.expect : null };
+}
+
+// 이미 읽은(또는 앞부분만 읽은) 바이트에 판정과 상한을 적용해 결과를 만든다.
+function byteResult(name, size, mtime, head, readAll, options) {
+  const { maxBytes, head: headOnly, expect } = byteOptions(options);
+  const sniffed = sniffKind(name, head);
+  // C9 호환: 'image'를 기대한 호출은 이미지·SVG만 받는다.
+  if (expect === 'image' && sniffed.kind !== 'image' && sniffed.kind !== 'svg') throw new Error('이 종류로 열 수 없는 파일입니다.');
+  if (expect && expect !== 'image') throw new Error('알 수 없는 파일 종류입니다.');
+  const limit = Math.min(kindLimits[sniffed.kind] ?? kindLimits.binary, maxBytes ?? Infinity);
+  const base = { path: name, kind: sniffed.kind, mime: sniffed.mime, label: sniffed.label ?? null, lfs: sniffed.lfs, size, mtime };
+  // 바이너리(F8)는 늘 앞부분(16진수 보기 64KB)만 읽는다. 상한 초과로 메타만 돌려줄 일이 없다.
+  if (headOnly || sniffed.kind === 'binary') return readAll(Math.min(size, limit)).then(bytes => ({ ...base, bytes, truncated: bytes.length < size }));
+  if (size > limit) {
+    if (expect === 'image') throw new Error(`${Math.round(limit / MB)}MB보다 큰 파일은 열 수 없습니다.`);
+    return Promise.resolve({ ...base, bytes: null, tooLarge: true, limit });
+  }
+  return readAll(size).then(bytes => ({ ...base, bytes, truncated: false }));
+}
+
+async function readBytes(root, relative, options) {
   const base = await resolveRoot(root);
   const { target, rel } = inside(base, relative);
   const real = await fs.realpath(target);
   inside(base, path.relative(base, real));
-  const ext = path.extname(real).slice(1).toLowerCase();
-  const mime = Object.hasOwn(rule.types, ext) ? rule.types[ext] : null;
-  if (!mime) throw new Error('이 종류로 열 수 없는 파일입니다.');
   const stat = await fs.stat(real);
   if (!stat.isFile()) throw new Error('파일을 찾을 수 없습니다.');
-  if (stat.size > rule.max) throw new Error(`${Math.round(rule.max / 1024 / 1024)}MB보다 큰 파일은 열 수 없습니다.`);
-  return { path: rel.split(path.sep).join('/'), mime, size: stat.size, bytes: await fs.readFile(real) };
+  const handle = await fs.open(real, 'r');
+  try {
+    const readHead = async count => {
+      const buffer = Buffer.alloc(Math.max(0, Math.min(count, stat.size)));
+      let offset = 0;
+      while (offset < buffer.length) {
+        const { bytesRead } = await handle.read(buffer, offset, buffer.length - offset, offset);
+        if (!bytesRead) break;
+        offset += bytesRead;
+      }
+      return buffer.subarray(0, offset);
+    };
+    const head = await readHead(8192);
+    return await byteResult(rel.split(path.sep).join('/'), stat.size, stat.mtimeMs, head, readHead, options);
+  } finally { await handle.close(); }
+}
+
+// 외부 앱으로 열기: 실행되는 형식(스크립트·실행 파일·바로 가기)은 열지 않는다. 기본 앱이 곧 실행이기 때문이다.
+const runnableExtensions = new Set(['exe', 'com', 'bat', 'cmd', 'ps1', 'psm1', 'psd1', 'vbs', 'vbe', 'js', 'jse', 'mjs', 'cjs', 'wsf', 'wsh', 'msi', 'msp', 'mst', 'scr',
+  'lnk', 'hta', 'cpl', 'reg', 'jar', 'appref-ms', 'url', 'pif', 'application', 'gadget', 'msc', 'scf', 'inf', 'sys', 'dll', 'appx', 'msix', 'appxbundle', 'msixbundle', 'settingcontent-ms', 'library-ms', 'xll', 'chm']);
+function canOpenExternally(name) {
+  const ext = path.extname(String(name ?? '')).slice(1).toLowerCase();
+  return !runnableExtensions.has(ext);
 }
 
 // 외부 편집기로 열 파일의 절대 경로(작업 폴더 안만).
@@ -207,4 +326,4 @@ async function resolveFile(root, relative) {
   return real;
 }
 
-module.exports = { listDirectory, searchText, readText, readBytes, byteKinds, resolveFile, findRipgrep, maxMatches };
+module.exports = { listDirectory, searchText, readText, readBytes, byteResult, sniffKind, magicKind, extensionKind, kindLimits, canOpenExternally, resolveFile, findRipgrep, maxMatches };

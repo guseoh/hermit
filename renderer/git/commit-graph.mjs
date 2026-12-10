@@ -235,7 +235,8 @@ async function compareWith(commit) {
   const cwd = state.data?.root ?? state.cwd;
   const scope = window.hermitReviewScope;
   if (typeof scope?.compareWith === 'function') {
-    try { await scope.compareWith({ kind: 'commit', from: commit.hash, to: 'worktree', cwd }); return; }
+    // 그 저장소에 열린 패인이 없으면 false를 돌려준다. 그때는 아래 diff 대화상자로 보여 준다.
+    try { if (await scope.compareWith({ kind: 'commit', from: commit.hash, to: 'worktree', cwd }) !== false) return; }
     catch (error) { report(error); return; }
   }
   const content = toolDialog('이 커밋과 비교 · ' + short(commit.hash));

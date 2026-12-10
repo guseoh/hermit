@@ -523,21 +523,52 @@ function gitHead(cwd, args, maxChars) {
   });
 }
 
-async function diff(cwd, name, kind) {
+// options.ignoreWhitespace(G4a): git diff -w. 이름 변경은 늘 감지한다(-M).
+// options.binary(F9): true면 바이너리 파일은 문구 대신 binaryInfo 객체를, 'always'면 텍스트 파일(SVG 등)도 그 객체를 돌려준다.
+// 바이너리 보기를 그리는 diff 탭만 이 값을 넘긴다(다른 호출은 예전처럼 문자열을 받는다).
+async function diff(cwd, name, kind, options) {
   const { root, files } = await status(cwd);
   const entry = files.find(item => item.name === name && item.kind === kind);
   if (!entry) throw new Error('변경 목록이 바뀌었습니다. 목록을 새로고침하세요.');
-  return diffEntry(root, entry);
+  return diffEntry(root, entry, options);
 }
 
-async function diffEntry(root, entry) {
+// F9 바이너리 diff 정보: 처음에는 작업 트리 ↔ HEAD를 비교한다. 이전은 HEAD의 blob(이름이 바뀌었으면 옛 이름), 현재는 작업 트리 파일.
+// status: added(HEAD에 없음) · deleted(작업 트리에 없음) · modified. 해시는 git blob id(앞 12자를 보인다).
+async function binaryInfo(root, entry) {
+  const oldPath = entry.from ?? entry.name;
+  const oldHash = (await git(root, ['rev-parse', '--verify', '--quiet', 'HEAD:' + oldPath]).catch(() => '')).trim() || null;
+  const oldSize = oldHash ? Number((await git(root, ['cat-file', '-s', oldHash])).trim()) : null;
+  let newSize = null;
+  let newHash = null;
+  try {
+    const file = path.resolve(root, entry.name);
+    const [actual, realRoot] = await Promise.all([fs.realpath(file), fs.realpath(root)]);
+    const relative = path.relative(realRoot, actual);
+    if (!relative.startsWith('..') && !path.isAbsolute(relative) && (await fs.stat(actual)).isFile()) {
+      newSize = (await fs.stat(actual)).size;
+      newHash = (await git(root, ['hash-object', '--', entry.name])).trim() || null;
+    }
+  } catch { /* 지운 파일 */ }
+  const status = !oldHash ? 'added' : newHash === null ? 'deleted' : 'modified';
+  return { binary: true, kind: entry.kind, name: entry.name, oldPath, root, status, oldRef: oldHash ? 'HEAD' : null, oldSize, newSize, oldHash, newHash };
+}
+
+async function diffEntry(root, entry, options) {
   const { name, kind } = entry;
+  if (options?.binary === 'always' && kind !== 'conflict') return binaryInfo(root, entry);
   if (kind === 'new') {
     const file = path.resolve(root, name);
     const [actual, realRoot] = await Promise.all([fs.realpath(file), fs.realpath(root)]);
     const relative = path.relative(realRoot, actual);
     if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative) ||
         path.relative(file, actual) || !(await fs.lstat(file)).isFile()) return '이 파일의 텍스트 미리보기를 제공할 수 없습니다.';
+    if (options?.binary === true) {
+      const handle = await fs.open(actual, 'r');
+      const head = Buffer.alloc(8000);
+      try { await handle.read(head, 0, head.length, 0); } finally { await handle.close(); }
+      if (head.includes(0)) return binaryInfo(root, entry);
+    }
     if ((await fs.stat(actual)).size > limit) return '파일이 미리보기 한도를 초과했습니다.';
     const buffer = await fs.readFile(actual);
     if (buffer.includes(0)) return '바이너리 파일';
@@ -545,9 +576,15 @@ async function diffEntry(root, entry) {
     if (lines.at(-1) === '') lines.pop();
     return ['@@ -0,0 +1,' + lines.length + ' @@', ...lines.map(line => '+' + line)].join('\n');
   }
-  const args = ['diff', '--no-ext-diff', '--no-textconv', '--no-color'];
+  const args = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '-M'];
+  if (options?.ignoreWhitespace === true) args.push('-w');
   if (kind === 'staged') args.push('--cached');
   args.push('--', ...new Set(entry.from ? [entry.from, name] : [name]));
+  // F9: git diff --numstat이 '-\t-'(더한·뺀 줄 수 대신 -)이면 바이너리다.
+  if (options?.binary === true && kind !== 'conflict') {
+    const numstat = await git(root, ['diff', '--numstat', '--no-ext-diff', '--no-textconv', '-M', ...(kind === 'staged' ? ['--cached'] : []), '--', ...new Set(entry.from ? [entry.from, name] : [name])]).catch(() => '');
+    if (/^-\t-\t/m.test(numstat)) return binaryInfo(root, entry);
+  }
   return await git(root, args);
 }
 

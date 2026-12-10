@@ -37,7 +37,7 @@ function rowFor(root, entry, depth) {
   row.append(icon, name);
   row.title = entry.path;
   row.onclick = () => {
-    if (!entry.dir) return openSourceTab(root, entry.path).catch(report);
+    if (!entry.dir) return openFileTab(root, entry.path).catch(report);
     const set = expanded.get(root) ?? new Set();
     expanded.set(root, set);
     if (!set.delete(entry.path)) set.add(entry.path);
@@ -209,7 +209,7 @@ async function runSearch() {
     summary.append(name, folder, count);
     summary.title = path;
     group.append(summary, ...matches.map(match => {
-      const row = button('', () => openSourceTab(root, path, match.line).catch(report));
+      const row = button('', () => openFileTab(root, path, { line: match.line }).catch(report));
       row.className = 'search-match';
       const line = document.createElement('span');
       line.className = 'search-line';
@@ -381,7 +381,7 @@ async function openSourceTab(root, path, line, area = workAreaFor(), saved) {
         heading?.scrollIntoView({ block: 'start' });
         return;
       }
-      openSourceTab(root, ref.path, undefined, tab.workArea ?? area).catch(report);
+      openFileTab(root, ref.path, { area: tab.workArea ?? area }).catch(report);
     };
     const buildPreview = () => {
       preview = document.createElement('div');
@@ -428,6 +428,29 @@ async function openSourceTab(root, path, line, area = workAreaFor(), saved) {
   return tab;
 }
 
+// ── F1 라우터: 모든 진입점(트리·빠른 열기·검색·터미널 링크·변경 패널·diff·Markdown 링크)이 여기를 거친다 ──
+// 종류는 확장자로 먼저 정하고(file-kinds.mjs), 보기 안에서 main이 바이트로 다시 판정한다.
+// text·markdown은 소스 탭. 소스 탭이 바이너리나 너무 큰 파일이라 거절하면 파일 보기(메타 카드)로 연다.
+// options: { line, ref, area, saved }. ref(커밋·체크포인트)의 파일은 늘 파일 보기로 연다(git-blob).
+async function openFileTab(root, path, options = {}) {
+  const { line, ref, saved } = options;
+  const area = options.area ?? workAreaFor();
+  const fk = window.hermitFileKinds;
+  const kind = (fk && fk.KINDS.includes(saved?.kind) ? saved.kind : fk?.kindFromPath(path)) ?? 'text';
+  const media = window.hermitMediaView;
+  const viewer = !ref && window.hermitFileViewers?.[kind];
+  if (viewer) return viewer({ root, path, kind, area, saved, line });
+  if (!media || (!ref && (fk?.isTextKind(kind) ?? true))) {
+    try {
+      return await openSourceTab(root, path, line, area, saved?.type === 'source' ? saved : undefined);
+    } catch (error) {
+      if (!media || !/바이너리 파일|2MB 이하/.test(String(error?.message ?? error))) throw error;
+      return media.open({ root, path, kind: /바이너리/.test(String(error?.message)) ? 'binary' : kind, area, saved });
+    }
+  }
+  return media.open({ root, path, kind, ref, area, saved });
+}
+
 // ── 외부 편집기: 설치된 VS Code·Cursor·Antigravity 중 고른 것(기본은 처음 찾은 것)으로 파일을 그 줄에 연다 ──
 const editorKey = 'workbench.editor';
 let editorList;
@@ -464,4 +487,4 @@ function editorButton(target) {
   return wrap;
 }
 
-Object.assign(window, { refreshFilesView, openSourceTab, filesRootMaybeChanged, editorButton });
+Object.assign(window, { refreshFilesView, openSourceTab, openFileTab, filesRootMaybeChanged, editorButton });

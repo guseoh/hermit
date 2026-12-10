@@ -513,12 +513,15 @@ function showTerminalMenu(item, x, y, labelElement) {
     ['이 터미널로 이동', () => goToTerminal(item)],
     ['이름 바꾸기', () => editInline(labelElement, name => task ? renameTask(task, name) : renameTab(tab, name))],
     ...(pane && !task ? [null, ...flowMenuItems({ pane }), null] : []),
+    // D3: 이 패인(에이전트 실행)의 세션 기준점 이후 변경을 검토 패널에서 본다.
+    pane && window.hermitReviewScope?.showRun ? ['이 실행의 변경 보기', () => window.hermitReviewScope.showRun(pane, task)] : null,
     item.cwd ? ['폴더 경로 복사', async () => { await api.copy(item.cwd); toast('경로를 복사했습니다.', { kind: 'info', timeout: 2000 }); }] : null,
     null,
     ['터미널 닫기', close]
   ];
   const taskItems = task ? (window.hermitTaskMeta?.taskMenuItems(task) ?? []) : [];
-  showContextMenu(task ? [own[0], own[1], null, ...taskItems] : own, x, y, item.name || window.hermitTerminalModel?.agentLabel(item.agent) || '터미널');
+  const runItem = own.find(entry => entry?.[0] === '이 실행의 변경 보기');
+  showContextMenu(task ? [own[0], own[1], ...(runItem ? [runItem] : []), null, ...taskItems] : own, x, y, item.name || window.hermitTerminalModel?.agentLabel(item.agent) || '터미널');
 }
 
 function renderProjects(items) {
@@ -2258,6 +2261,7 @@ function describeWorkTab(tab) {
   if (tab.icon === 'web') return { type: 'preview', cwd: tab.cwd, address: tab.previewAddress };
   if (tab.agentsBoard) return { type: 'agents' };
   if (tab.orchestration) return { type: 'orchestration' };
+  if (tab.fileView) return window.hermitMediaView.describe(tab);
   if (tab.sourceFile) return { type: 'source', root: tab.sourceFile.root, path: tab.sourceFile.path, line: tab.sourceLine, ...(tab.sourceMode ? { mode: tab.sourceMode } : {}) };
   if (tab.diffEntry) return { type: 'diff', ...tab.diffEntry };
   if (tab.isAgentChat) return { type: 'agent-chat', conversationId: tab.conversationId || tab.chatId, provider: tab.provider, cwd: tab.cwd, name: tab.name };
@@ -3059,7 +3063,7 @@ async function refreshGit(force = false) {
     renderReviewNotes();
     if (!snapshot.root) { noteChanges('Git 저장소가 아닙니다.'); return; }
     // '기준 대비' 범위는 review-scope.mjs가 목록을 그린다(커밋한 변경도 포함하므로 git status와 다르다).
-    if (window.hermitReviewScope?.scope() === 'branch') { window.hermitReviewScope.refresh(cwd); return; }
+    if (window.hermitReviewScope && window.hermitReviewScope.scope() !== 'uncommitted') { window.hermitReviewScope.refresh(cwd); return; }
     if (!snapshot.files.length) noteChanges('변경된 파일이 없습니다.');
     else {
       const list = byId('changes-list');
@@ -3206,6 +3210,7 @@ async function openPatch(cwd, entry, row, currentContent) {
   }
   let oldLine, newLine;
   const fragment = document.createDocumentFragment();
+  const wordRows = []; // G4a: 단어 단위 강조할 줄(짝지은 삭제·추가)
   const lines = content.split(/\r?\n/);
   for (const [index, text] of lines.slice(0, 2500).entries()) {
     if (text === '') continue; // only the split after the final newline; diff context lines start with a space
@@ -3224,6 +3229,7 @@ async function openPatch(cwd, entry, row, currentContent) {
     }
     const line = document.createElement(number ? 'button' : 'div');
     line.className = 'patch-row' + (hunk ? ' hunk' : number && code === '+' ? ' add' : number && code === '-' ? ' remove' : '');
+    line.dataset.index = String(index); // G4c: 헝크·줄 스테이징이 diff 안 위치로 patch를 만든다
     const before = document.createElement('span');
     before.className = 'patch-number';
     before.textContent = oldNumber;
@@ -3233,6 +3239,7 @@ async function openPatch(cwd, entry, row, currentContent) {
     const body = document.createElement('span');
     body.className = 'patch-code';
     body.textContent = hunk ? '@@ ' + (hunk[3].trim() || '변경 구간 ' + hunk[2] + '행부터') : text;
+    wordRows.push({ type: hunk ? 'hunk' : code === '-' ? 'remove' : code === '+' ? 'add' : 'context', text, cell: body });
     line.append(before, after, body);
     if (number) {
       line.type = 'button';
@@ -3266,6 +3273,18 @@ async function openPatch(cwd, entry, row, currentContent) {
     const note = document.createElement('p');
     note.textContent = '처음 2,500줄을 표시합니다.';
     fragment.append(note);
+  }
+  window.diffView?.annotateWords(wordRows);
+  for (const item of wordRows) {
+    if (!item.words) continue;
+    item.cell.replaceChildren(item.text[0]);
+    for (const part of diffView.splitByRanges(item.text.slice(1), 0, item.words)) {
+      if (!part.marked) { item.cell.append(part.text); continue; }
+      const mark = document.createElement('mark');
+      mark.className = 'diff-word';
+      mark.textContent = part.text;
+      item.cell.append(mark);
+    }
   }
   area.append(fragment);
   renderInlineNotes(patch);

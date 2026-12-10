@@ -483,7 +483,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             const relative = relativeTo(root, link.path);
             if (relative === null) { toast('작업 폴더 밖의 파일입니다: ' + link.path, { kind: 'warn' }); return; }
             const area = pane.tab.workArea && panelTree.contains(pane.tab.workArea.panel) ? pane.tab.workArea : workAreaFor();
-            openSourceTab(root, relative, link.line, area).catch(report);
+            openFileTab(root, relative, { line: link.line, area }).catch(report);
           }
         }));
         callback(links.length ? links : undefined);

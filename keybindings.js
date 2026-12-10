@@ -69,6 +69,13 @@ const terminalKeyNotes = [
   ['Enter', '오케스트레이션: 카드의 주 동작(승인·재개·다시 실행 등)'],
   ['.', '오케스트레이션: 카드의 ⋯ 메뉴'],
   ['Alt+↑ / Alt+↓', '파이프라인 구성: 단계 순서 바꾸기'],
+  // F3·F5: 이미지·PDF 탭에 포커스가 있을 때
+  ['Ctrl+휠 / Ctrl+= / Ctrl+−', '이미지·PDF: 확대·축소 (Ctrl+0은 100%)'],
+  ['더블클릭', '이미지: 맞춤 ↔ 100%'],
+  ['Ctrl+F · PgUp/PgDn', 'PDF: 문서에서 찾기 · 앞뒤 쪽'],
+  // G4: diff 탭에 포커스가 있을 때
+  ['F7 / Alt+↓ · Shift+F7 / Alt+↑', 'diff 탭: 다음·이전 변경 묶음'],
+  ['Alt+Shift+↓ / Alt+Shift+↑', 'diff 탭: 변경 목록의 다음·이전 파일'],
   // D1: 실행 알림·카드로 이동한 뒤(돌아갈 자리가 있을 때만 가로챈다)
   ['Alt+←', '실행 알림·카드로 이동하기 전 자리로 돌아가기']
 ];
@@ -126,6 +133,8 @@ window.addEventListener('keydown', event => {
   if (!binding) return;
   const pane = panes.get(document.activeElement?.closest?.('.terminal-pane')?.dataset.paneId);
   if (pane && binding.when === '!terminalFocus') return;
+  // F3·F5: 이미지·PDF 보기에 포커스가 있으면 Ctrl+=/−/0은 그 보기의 확대·축소다(터미널 글자 크기가 아니라).
+  if (binding.id.startsWith('terminal.zoom') && document.activeElement?.closest?.('[data-zoom-keys="own"]')) return;
   // PowerShell 7도 5.1과 같은 셸 통합이 있어 셸로 본다. WSL·에이전트 TUI는 키를 그대로 터미널에 넘긴다.
   const agentTerminal = isAgentTerminal(pane);
   if (agentTerminal && binding.when === '!agentTerminal') return;

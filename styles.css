@@ -1145,6 +1145,13 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 .source-header > button { min-height: 26px; font-size: var(--text-xs); }
 .source-header > .editor-open { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
 .diff-tab .source-header > .editor-open { margin-left: 0; }
+/* G4a: 단어 단위 강조(구문 강조 위 배경), 공백 무시 토글, 큰 diff 접기 */
+mark.diff-word { color: inherit; border-radius: 2px; background: color-mix(in srgb, var(--diff-added) 38%, transparent); }
+:is(.diff-line, .diff-half, .patch-row).remove mark.diff-word { background: color-mix(in srgb, var(--diff-removed) 42%, transparent); }
+.diff-whitespace { flex: none; min-height: 26px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-sm, 4px); background: transparent; color: var(--muted-foreground); font: var(--text-2xs) var(--font); white-space: nowrap; }
+.diff-whitespace[aria-pressed=true] { color: var(--foreground); background: color-mix(in srgb, var(--foreground) 10%, transparent); }
+.diff-folded { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 12px 14px; }
+.diff-folded .diff-empty { margin: 0; }
 .editor-open button { min-height: 26px; font-size: var(--text-xs); }
 .editor-open select { min-height: 26px; font-size: var(--text-xs); }
 .source-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; align-items: flex-start; font: var(--text-xs)/18px var(--mono); }
@@ -1218,6 +1225,22 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 .change-row[data-review=stale] .change-name::after { content: ' · 다시'; color: var(--warning-foreground); font-size: var(--text-2xs); }
 .change-row[data-review=reviewed] .change-name { color: var(--muted-foreground); }
 #changes-list[data-pending-only=true] .change-row[data-review=reviewed] { display: none; }
+/* G4b: 변경 목록 트리·상태 필터·경로 검색(changes-tree.mjs) */
+.changes-filter-bar { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 3px 6px 3px 8px; border-bottom: 1px solid var(--border); }
+.changes-filter-bar .segmented { margin: 0; flex: 0 0 auto; }
+.changes-filter-bar .segmented button { padding: 0 8px; }
+.changes-status-filter { flex: 0 1 auto; min-width: 0; height: 24px; font-size: var(--text-2xs); }
+.changes-search { flex: 1 1 80px; min-width: 50px; height: 24px; padding: 0 6px; font-size: var(--text-2xs); }
+.changes-filter-count { flex: none; color: var(--muted-foreground); font: var(--text-2xs) var(--mono); }
+.changes-filter-count:empty { display: none; }
+#changes-list .change-row.filtered-out, #changes-list .change-row[data-tree-hidden=true] { display: none; }
+#changes-list[data-tree=true] .change-row { padding-left: calc(var(--depth, 0) * 12px + 14px); }
+#changes-list[data-tree=true] .change-folder { display: none; }
+.change-tree-folder { display: flex; align-items: center; justify-content: flex-start; gap: 4px; width: 100%; min-height: 22px; height: auto; padding: 0 6px 0 calc(var(--depth, 0) * 12px + 6px); border: 0; box-shadow: none; background: transparent; color: var(--muted-foreground); font: var(--text-2xs) var(--mono); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.change-tree-folder::before { content: '▾'; flex: 0 0 10px; }
+.change-tree-folder[aria-expanded=false]::before { content: '▸'; }
+.change-tree-folder:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 40%, transparent); color: var(--foreground); }
+.change-tree-folder[hidden] { display: none; }
 
 /* Diff */
 .patch-body { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 140px; }
@@ -1236,6 +1259,14 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 .patch-row.add .patch-code::before, .patch-row.remove .patch-code::before { content: none; }
 .patch-row.hunk { margin-top: 6px; color: var(--muted-foreground); background: color-mix(in srgb, var(--unread) 8%, transparent); font-size: var(--text-2xs); }
 .patch-row.hunk:first-child { margin-top: 0; }
+/* G4c: 헝크 머리 줄의 스테이지·버리기, 떠 있는 줄 동작 막대의 스테이지 단추(hunk-stage.mjs) */
+.patch-row.hunk:has(.hunk-actions) { grid-template-columns: 38px 38px minmax(0, 1fr) auto; align-items: center; }
+.hunk-actions { display: flex; gap: 2px; }
+.hunk-action { min-height: 20px; height: 20px; padding: 0 6px; border: 1px solid transparent; border-radius: var(--radius-sm); box-shadow: none; background: transparent; color: var(--muted-foreground); font: var(--text-2xs) var(--font); opacity: .7; }
+.patch-row.hunk:hover .hunk-action, .hunk-action:focus-visible { opacity: 1; border-color: var(--border); }
+.hunk-action:hover:not(:disabled) { color: var(--foreground); background: var(--accent); }
+.hunk-action[data-stage-action=discard]:hover:not(:disabled) { color: var(--destructive); }
+.patch-float-stage[hidden] { display: none; }
 .patch-row.add, .patch-row.add:hover:not(:disabled) { background: var(--diff-added-background); }
 .patch-row.remove, .patch-row.remove:hover:not(:disabled) { background: var(--diff-removed-background); }
 .patch-row[aria-pressed=true]:not(.add, .remove) { background: var(--accent); }
@@ -2113,3 +2144,12 @@ textarea.settings-hub-text { font-family: var(--mono); resize: vertical; }
 .return-record-why { margin-bottom: 8px; }
 /* D4 모델 체인 칸 */
 .agent-policy-chain { width: 160px; }
+
+/* G4d·D3: 비교 대상 선택 상자, 커밋 비교 입력, 공유 checkout 경고 */
+.review-scope-bar .review-scope-select { flex: 0 0 auto; min-height: 24px; max-width: 120px; padding: 0 4px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--background); color: var(--foreground); font: var(--text-2xs) var(--font); }
+.review-compare { display: flex; align-items: center; gap: 4px; padding: 4px 8px; border-bottom: 1px solid var(--border); }
+.review-compare[hidden] { display: none; }
+.review-compare input { flex: 1 1 0; min-width: 0; min-height: 24px; padding: 0 6px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--background); color: var(--foreground); font: var(--text-2xs) var(--mono); }
+.review-compare span { flex: none; color: var(--muted-foreground); font-size: var(--text-2xs); }
+.review-compare button { flex: none; min-height: 24px; padding: 0 8px; font-size: var(--text-2xs); }
+.review-scope-info .review-scope-warn { color: var(--warning-foreground); font-family: var(--font); }

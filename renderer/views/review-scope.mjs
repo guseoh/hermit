@@ -6,7 +6,31 @@
 const marksKey = 'hermit-review-marks-v1';
 const scopeKey = 'hermit-review-scope-v1';
 const pendingKey = 'hermit-review-pending-only-v1';
+const compareKey = 'hermit-review-compare-v1';
+// G4d: 비교 대상. 미커밋·기준 대비는 예전 그대로, 세션 기준점·커밋 비교를 더했다.
+export const scopeOptions = [
+  ['uncommitted', '미커밋', '커밋하지 않은 변경(HEAD → 작업 트리)'],
+  ['branch', '기준 대비', '기준 브랜치와의 공통 조상 → 작업 트리(커밋한 변경 포함)'],
+  ['session', '세션 기준점', '이 세션(에이전트 실행)을 시작할 때 남긴 체크포인트 → 작업 트리'],
+  ['compare', '커밋 비교', '커밋·브랜치 A → B(또는 작업 트리)']
+];
+const scopeValues = scopeOptions.map(([value]) => value);
+
+// 범위 목록 머리와 빈 목록 문구.
+export function scopeHeading(result) {
+  const count = result.files?.length ?? 0;
+  if (result.scope === 'session') return (result.fallback ? '폴더 전체 변경 ' : '세션 기준점 이후 ') + count;
+  if (result.scope === 'compare') return (result.baseRef ?? '') + ' ' + count;
+  return (result.baseRef ?? '') + ' 대비 ' + count;
+}
+
+export function scopeEmpty(result) {
+  if (result.scope === 'session') return result.fallback ? '바뀐 파일이 없습니다.' : '세션 기준점 이후 바뀐 파일이 없습니다.';
+  if (result.scope === 'compare') return (result.baseRef ?? '') + ' 사이에 바뀐 파일이 없습니다.';
+  return (result.baseRef ?? '기준 브랜치') + ' 대비 바뀐 파일이 없습니다.';
+}
 const maxMarks = 4000;
+const emptyTreeId = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 
 export function markKey(result, name) {
   return [result.root, result.scope, result.baseRef ?? '', name].join('|');
@@ -54,7 +78,11 @@ if (typeof document !== 'undefined') setup();
 function setup() {
   const readJson = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
   let marks = readJson(marksKey, {});
-  let scope = localStorage.getItem(scopeKey) === 'branch' ? 'branch' : 'uncommitted';
+  const savedScope = localStorage.getItem(scopeKey);
+  let scope = scopeValues.includes(savedScope) ? savedScope : 'uncommitted';
+  let compare = readJson(compareKey, { from: '', to: 'worktree' });
+  if (typeof compare?.from !== 'string' || typeof compare?.to !== 'string') compare = { from: '', to: 'worktree' };
+  let runTarget = null; // D3: '이 실행의 변경 보기'로 고른 패인 { paneId, checkpoint, label }
   let pendingOnly = localStorage.getItem(pendingKey) === 'true';
   let current; // { cwd, result }
   let epoch = 0;
@@ -62,18 +90,41 @@ function setup() {
   const toolbar = document.querySelector('#changes-view .changes-toolbar');
   const bar = document.createElement('div');
   bar.className = 'review-scope-bar';
-  const modes = document.createElement('div');
-  modes.className = 'segmented';
+  const modes = document.createElement('select');
+  modes.className = 'review-scope-select';
   modes.id = 'review-scope';
-  modes.setAttribute('role', 'group');
-  modes.setAttribute('aria-label', '검토 범위');
-  for (const [value, label, title] of [['uncommitted', '미커밋', '커밋하지 않은 변경(HEAD → 작업 트리)'],
-    ['branch', '기준 대비', '기준 브랜치와의 공통 조상 → 작업 트리(커밋한 변경 포함)']]) {
-    const toggle = button(label, () => setScope(value));
-    toggle.dataset.scope = value;
-    toggle.title = title;
-    modes.append(toggle);
+  modes.setAttribute('aria-label', '비교 대상');
+  for (const [value, label, title] of scopeOptions) {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    option.title = title;
+    modes.append(option);
   }
+  modes.onchange = () => setScope(modes.value);
+  // 커밋 비교: 시작(커밋·브랜치) → 끝(커밋·브랜치, 비우면 작업 트리).
+  const compareBar = document.createElement('form');
+  compareBar.className = 'review-compare';
+  const fromInput = document.createElement('input');
+  fromInput.className = 'review-compare-from';
+  fromInput.placeholder = '시작 커밋·브랜치';
+  fromInput.setAttribute('aria-label', '비교 시작 커밋 또는 브랜치');
+  const arrow = document.createElement('span');
+  arrow.textContent = '→';
+  arrow.setAttribute('aria-hidden', 'true');
+  const toInput = document.createElement('input');
+  toInput.className = 'review-compare-to';
+  toInput.placeholder = '작업 트리';
+  toInput.setAttribute('aria-label', '비교 끝 커밋 또는 브랜치(비우면 작업 트리)');
+  for (const input of [fromInput, toInput]) { input.spellcheck = false; input.autocomplete = 'off'; input.maxLength = 200; }
+  const compareGo = document.createElement('button');
+  compareGo.type = 'submit';
+  compareGo.textContent = '비교';
+  compareBar.append(fromInput, arrow, toInput, compareGo);
+  compareBar.onsubmit = event => {
+    event.preventDefault();
+    setCompare({ from: fromInput.value.trim(), to: toInput.value.trim() || 'worktree' });
+  };
   const progress = document.createElement('small');
   progress.id = 'review-progress';
   progress.setAttribute('aria-live', 'polite');
@@ -89,17 +140,41 @@ function setup() {
   info.id = 'review-scope-info';
   info.className = 'review-scope-info';
   bar.append(modes, progress, pending);
-  toolbar.after(bar, info);
+  toolbar.after(bar, compareBar, info);
 
   function syncControls() {
-    for (const toggle of modes.children) toggle.setAttribute('aria-pressed', String(toggle.dataset.scope === scope));
+    modes.value = scope;
+    compareBar.hidden = scope !== 'compare';
+    fromInput.value = compare.from;
+    toInput.value = compare.to === 'worktree' ? '' : compare.to;
     pending.setAttribute('aria-pressed', String(pendingOnly));
     byId('changes-list').dataset.pendingOnly = String(pendingOnly);
     byId('changes-view').dataset.reviewScope = scope;
   }
 
-  function setScope(value) {
-    if (value === scope) return;
+  function setCompare(next) {
+    compare = { from: String(next.from ?? '').slice(0, 200), to: String(next.to || 'worktree').slice(0, 200) };
+    try { localStorage.setItem(compareKey, JSON.stringify(compare)); } catch { /* 저장 공간 부족 */ }
+    setScope('compare', true);
+  }
+
+  // 세션 기준점: '이 실행의 변경 보기'로 고른 패인이 지금 검토 대상이면 그 기준점, 아니면 변경 탭의 기준점 찾기(U4-D)를 따른다.
+  function sessionCheckpoint() {
+    const pinned = window.hermitReviewPin?.getPane?.();
+    if (runTarget && (!pinned || pinned.id === runTarget.paneId) && panes.has(runTarget.paneId)) return runTarget.checkpoint;
+    const found = window.hermitChangesSession?.findBaselineCheckpoint?.();
+    return found?.ref && found.taskId ? { taskId: found.taskId, ref: found.ref } : null;
+  }
+
+  function requestOptions() {
+    if (scope === 'session') { const checkpoint = sessionCheckpoint(); return { scope, ...(checkpoint ? { checkpoint } : {}) }; }
+    if (scope === 'compare') return { scope, from: compare.from, to: compare.to };
+    return { scope };
+  }
+
+  function setScope(value, force = false) {
+    if (!scopeValues.includes(value)) value = 'uncommitted';
+    if (value === scope && !force) return;
     scope = value;
     localStorage.setItem(scopeKey, scope);
     current = undefined;
@@ -123,15 +198,39 @@ function setup() {
     delete info.dataset.error;
     const short = value => value ? value.slice(0, 8) : '없음';
     const folder = (result.root ?? '').split(/[\\/]/).at(-1);
-    const parts = scope === 'branch'
-      ? [result.baseRef + ' 기준', '공통 조상 ' + short(result.mergeBase), (result.branch || 'HEAD') + ' ' + short(result.head)]
-      : ['HEAD ' + short(result.head) + ' 기준', result.branch || '분리된 HEAD'];
+    let parts;
+    if (scope === 'branch') parts = [result.baseRef + ' 기준', '공통 조상 ' + short(result.mergeBase), (result.branch || 'HEAD') + ' ' + short(result.head)];
+    else if (scope === 'session') parts = result.fallback ? ['기준점 없음 · 폴더 전체 변경', 'HEAD ' + short(result.head)]
+      : ['세션 기준점 ' + short(result.baseCommit), (runTarget?.label ? runTarget.label + ' · ' : '') + (result.branch || 'HEAD')];
+    else if (scope === 'compare') parts = [result.baseRef, short(result.baseCommit) + ' → ' + (result.targetCommit ? short(result.targetCommit) : '작업 트리')];
+    else parts = ['HEAD ' + short(result.head) + ' 기준', result.branch || '분리된 HEAD'];
     for (const [index, text] of [...parts, folder].entries()) {
       const span = document.createElement('span');
       span.textContent = text;
       if (index === parts.length) span.className = 'review-scope-folder';
       info.append(span);
     }
+    // D3: 같은 폴더(공유 checkout)에서 다른 에이전트 실행이 돌고 있으면 그 변경이 섞일 수 있다.
+    if (scope === 'session' && sharedRuns(result.root)) {
+      const warn = document.createElement('span');
+      warn.className = 'review-scope-warn';
+      warn.textContent = '다른 실행의 변경이 섞일 수 있음';
+      info.prepend(warn);
+    }
+  }
+
+  function sharedRuns(root) {
+    if (!root || typeof panes === 'undefined') return false;
+    const norm = value => String(value ?? '').replaceAll(String.fromCharCode(92), '/').replace(/[/]+$/, '').toLowerCase();
+    const base = norm(root);
+    const own = runTarget?.paneId ?? window.hermitReviewPin?.getPane?.()?.id ?? (typeof currentPane === 'function' ? currentPane()?.id : null);
+    let count = 0;
+    for (const pane of panes.values()) {
+      if (pane.id === own || !(pane.agentName || pane.tab?.task)) continue;
+      const folder = norm(pane.promptDirectory || pane.cwd);
+      if (folder === base || folder.startsWith(base + '/')) count++;
+    }
+    return count > 0;
   }
 
   function markButton(file, result) {
@@ -174,17 +273,19 @@ function setup() {
   function renderBranchList(cwd, result) {
     const list = byId('changes-list');
     if (result.error) { noteChanges(result.error); return; }
-    if (!result.files.length) { noteChanges((result.baseRef ?? '기준 브랜치') + ' 대비 바뀐 파일이 없습니다.'); return; }
+    if (!result.files.length) { noteChanges(scopeEmpty(result)); return; }
     const fragment = document.createDocumentFragment();
     const heading = document.createElement('div');
     heading.className = 'change-group review-scope-heading';
-    heading.textContent = (result.baseRef ?? '') + ' 대비 ' + result.files.length;
+    heading.textContent = scopeHeading(result);
     fragment.append(heading);
     const opened = list.querySelector('.change-file[aria-current=true]')?.dataset.file;
     for (const file of result.files) {
       const row = button('', () => {
         for (const other of list.querySelectorAll('.change-file')) other.setAttribute('aria-current', String(other === row));
-        openDiffTab(cwd, { name: file.name, kind: 'base', base: result.baseCommit }).catch(report);
+        // G4d: diff 탭도 같은 비교 대상(base → target 또는 작업 트리)을 받아 탭에 저장한다. F9 바이너리 보기도 이 쌍을 따른다.
+        openDiffTab(cwd, { name: file.name, kind: 'base', base: result.baseCommit ?? emptyTreeId, ...(result.targetCommit ? { target: result.targetCommit } : {}),
+          scopeLabel: scopeLabel(result) }).catch(report);
       });
       row.className = 'change-file';
       row.dataset.kind = file.status === 'A' ? 'new' : 'base';
@@ -220,6 +321,12 @@ function setup() {
     list.replaceChildren(fragment);
   }
 
+  function scopeLabel(result) {
+    if (result.scope === 'session') return result.fallback ? 'HEAD' : '세션 기준점';
+    if (result.scope === 'compare') return result.baseRef;
+    return '기준 대비';
+  }
+
   // refreshGit이 목록을 그린 뒤(또는 바뀐 것이 없을 때) 부른다. 먼저 가진 결과로 바로 붙이고, 새 지문을 받아 다시 붙인다.
   // 조회(임시 인덱스에 add -A)는 수백 ms 걸린다. 진행 중에 또 불리면 새로 시작하지 않고 끝난 뒤 한 번만 다시 돈다
   // (파일 감시 이벤트가 몰릴 때 매번 앞 조회를 버리면 결과가 끝내 반영되지 않는다).
@@ -228,21 +335,21 @@ function setup() {
   async function refresh(cwd) {
     if (!cwd) return;
     // 목록이 비워졌으면(검토 폴더 다시 고르기 등) 받아 둔 결과로 먼저 그려 깜빡임을 줄인다.
-    if (current?.cwd === cwd && scope === 'branch' && !byId('changes-list').querySelector('.change-row, .empty')) renderBranchList(cwd, current.result);
+    if (current?.cwd === cwd && scope !== 'uncommitted' && !byId('changes-list').querySelector('.change-row, .empty')) renderBranchList(cwd, current.result);
     if (current?.cwd === cwd) decorate();
     if (inflight) { again = true; return; }
     inflight = true;
     const mine = epoch;
     try {
       let result;
-      try { result = await api.reviewScope(cwd, { scope }); }
+      try { result = await api.reviewScope(cwd, requestOptions()); }
       catch (error) { result = { root: null, scope, files: [], error: ipcMessage(error) }; }
       if (mine !== epoch || cwd !== reviewCwd()) { again = true; return; }
       if (!result.root) { info.textContent = ''; progress.textContent = ''; current = undefined; return; }
       const before = current?.cwd === cwd ? JSON.stringify(current.result) : '';
       current = { cwd, result };
       renderInfo(result);
-      if (scope === 'branch' && (JSON.stringify(result) !== before || !byId('changes-list').querySelector('.change-row, .empty'))) renderBranchList(cwd, result);
+      if (scope !== 'uncommitted' && (JSON.stringify(result) !== before || !byId('changes-list').querySelector('.change-row, .empty'))) renderBranchList(cwd, result);
       decorate();
     } finally {
       inflight = false;
@@ -250,10 +357,49 @@ function setup() {
     }
   }
 
+  // D3: 에이전트 줄 메뉴의 '이 실행의 변경 보기'. 그 패인을 검토 대상으로 고정하고 세션 기준점 비교로 연다.
+  function showRun(pane, task) {
+    if (!pane?.id) return false;
+    const turns = task?.id ? window.hermitAgentTurns?.getTurns?.(task.id) ?? [] : [];
+    const checkpoint = turns[0]?.ref ? { taskId: task.id, ref: turns[0].ref }
+      : pane.baselineCheckpoint?.ref && pane.baselineCheckpoint.taskId ? { taskId: pane.baselineCheckpoint.taskId, ref: pane.baselineCheckpoint.ref } : null;
+    const label = task?.name || pane.agentName || pane.tab?.name || '';
+    runTarget = { paneId: pane.id, checkpoint, label: String(label).slice(0, 60) };
+    if (window.hermitReviewPin && window.hermitReviewPin.pinnedId() !== pane.id) window.hermitReviewPin.toggle(pane);
+    setScope('session', true);
+    if (typeof openReview === 'function') openReview('changes');
+    return true;
+  }
+
+  // G5(레인 B)의 '이 커밋과 비교' 진입점: { kind: 'commit', from, to: 'worktree' | 커밋·브랜치, cwd }.
+  // cwd가 지금 검토 폴더(저장소) 밖이면 그 저장소에 열린 패인을 검토 대상으로 고정한다. 그런 패인이 없으면 false(부른 쪽이 대신 보여 준다).
+  function compareWith(request) {
+    if (!request || typeof request.from !== 'string' || !request.from.trim()) return false;
+    if (request.kind !== undefined && request.kind !== 'commit') return false;
+    if (typeof request.cwd === 'string' && request.cwd) {
+      const norm = value => String(value ?? '').replaceAll(String.fromCharCode(92), '/').replace(/[/]+$/, '').toLowerCase();
+      const root = norm(request.cwd);
+      const within = value => { const folder = norm(value); return !!folder && (folder === root || folder.startsWith(root + '/')); };
+      if (!within(reviewCwd())) {
+        const pane = typeof panes === 'undefined' ? null : [...panes.values()].find(item => within(item.cwd));
+        if (!pane || !window.hermitReviewPin) return false;
+        if (window.hermitReviewPin.pinnedId() !== pane.id) window.hermitReviewPin.toggle(pane);
+        if (!within(reviewCwd())) return false;
+      }
+    }
+    setCompare({ from: request.from.trim(), to: typeof request.to === 'string' && request.to.trim() ? request.to.trim() : 'worktree' });
+    if (typeof openReview === 'function') openReview('changes');
+    return true;
+  }
+
   syncControls();
   window.hermitReviewScope = {
     scope: () => scope,
     setScope,
+    compareWith,
+    showRun,
+    compare: () => ({ ...compare }),
+    run: () => runTarget ? { ...runTarget } : null,
     refresh,
     decorate,
     summary: () => current ? summarize(marks, current.result) : null,
