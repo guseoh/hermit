@@ -147,7 +147,8 @@ function renderDiff(tab) {
 async function loadDiff(tab) {
   const { cwd, name, kind, base, ignoreWhitespace } = tab.diffEntry;
   // F9: binary true = 바이너리면 정보 객체로, 'always' = SVG를 이미지로 비교할 때(텍스트여도 정보 객체로).
-  const options = { ignoreWhitespace: Boolean(ignoreWhitespace), binary: tab.diffEntry.svgImage ? 'always' : true };
+  const options = { ignoreWhitespace: Boolean(ignoreWhitespace), binary: tab.diffEntry.svgImage ? 'always' : true,
+    ...(kind === 'base' && tab.diffEntry.target ? { target: tab.diffEntry.target } : {}) };
   let result;
   try { result = kind === 'base' ? await api.reviewDiff(cwd, base, name, options) : await api.gitDiff(cwd, name, kind, options); }
   catch (error) { result = ipcMessage(error); }
@@ -159,7 +160,12 @@ async function loadDiff(tab) {
 
 async function openDiffTab(cwd, entry, area = workAreaFor(), saved) {
   if (entry.kind === 'base' && typeof entry.base !== 'string') throw new Error('기준 커밋이 없습니다.');
-  const key = cwd + '|' + entry.kind + (entry.kind === 'base' ? ':' + entry.base : '') + '|' + entry.name;
+  // G4d: 비교 끝 커밋(target, 없으면 작업 트리)과 범위 이름(scopeLabel)도 탭에 저장한다.
+  const rawTarget = entry.target ?? saved?.target;
+  const target = entry.kind === 'base' && typeof rawTarget === 'string' && /^[0-9a-f]{40,64}$/.test(rawTarget) ? rawTarget : null;
+  const rawLabel = entry.scopeLabel ?? saved?.scopeLabel;
+  const scopeLabel = entry.kind === 'base' && typeof rawLabel === 'string' && rawLabel ? rawLabel.slice(0, 120) : null;
+  const key = cwd + '|' + entry.kind + (entry.kind === 'base' ? ':' + entry.base + (target ? '..' + target : '') : '') + '|' + entry.name;
   const existing = diffTabs.get(key);
   if (existing?.workArea) {
     if (!saved) activateWorkAreaTab(existing);
@@ -174,7 +180,8 @@ async function openDiffTab(cwd, entry, area = workAreaFor(), saved) {
   title.textContent = entry.name;
   title.title = cwd + ' · ' + entry.name;
   const kind = document.createElement('small');
-  kind.textContent = (kindLabels[entry.kind] ?? '') + (entry.kind === 'base' ? ' ' + entry.base.slice(0, 8) : '');
+  kind.textContent = (entry.kind === 'base' && scopeLabel ? scopeLabel : kindLabels[entry.kind] ?? '') +
+    (entry.kind === 'base' ? ' ' + entry.base.slice(0, 8) + (target ? '..' + target.slice(0, 8) : '') : '');
   kind.className = 'diff-kind';
   // F9: 바이너리 diff의 상태(새 파일·삭제됨·수정)는 줄바꿈 없는 배지로 보인다.
   const statusBadge = document.createElement('span');
@@ -268,7 +275,7 @@ async function openDiffTab(cwd, entry, area = workAreaFor(), saved) {
     else if (event.altKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) { event.preventDefault(); jump(event.key === 'ArrowDown' ? 1 : -1); }
   });
   host.append(header, body);
-  const tab = { name: 'diff · ' + entry.name.split('/').at(-1), icon: 'branch', host, cwd, diffEntry: { cwd, name: entry.name, kind: entry.kind, ...(entry.kind === 'base' ? { base: entry.base } : {}), ...(saved?.ignoreWhitespace === true ? { ignoreWhitespace: true } : {}),
+  const tab = { name: 'diff · ' + entry.name.split('/').at(-1), icon: 'branch', host, cwd, diffEntry: { cwd, name: entry.name, kind: entry.kind, ...(entry.kind === 'base' ? { base: entry.base, ...(target ? { target } : {}), ...(scopeLabel ? { scopeLabel } : {}) } : {}), ...(saved?.ignoreWhitespace === true ? { ignoreWhitespace: true } : {}),
     ...(saved?.svgImage === true ? { svgImage: true } : {}), ...(['side', 'swipe', 'onion', 'pixels'].includes(saved?.binaryMode) ? { binaryMode: saved.binaryMode } : {}) } };
   syncSvgToggle();
   tab.onClose = () => { diffTabs.delete(key); window.hermitBinaryDiff?.dispose(tab); };

@@ -7,7 +7,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { snapshotTree } = require('../checkpoints.cjs');
+const { snapshotTree, validRef } = require('../checkpoints.cjs');
 
 const emptyTree = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 const shaPattern = /^[0-9a-f]{40,64}$/;
@@ -60,17 +60,56 @@ function parseNumstat(output) {
   return counts;
 }
 
-// scope: 'uncommitted' | 'branch'. base는 기준 브랜치 이름(없으면 기본값).
+// G4d: 커밋·브랜치 비교에 받는 참조. 허용 목록: HEAD, 16진 커밋 ID, `check-ref-format --branch`를 통과하는 브랜치 이름.
+// ^ ~ @ { } : 같은 리비전 문법과 '..'은 받지 않는다.
+async function compareRef(changes, root, value) {
+  if (typeof value !== 'string') return null;
+  const ref = value.trim();
+  if (!ref || ref.length > 200 || ref.startsWith('-') || ref.includes('..') || !/^[A-Za-z0-9._/-]+$/.test(ref)) return null;
+  if (ref !== 'HEAD' && !/^[0-9a-f]{7,64}$/i.test(ref)) {
+    try { await changes.git(root, ['check-ref-format', '--branch', ref]); } catch { return null; }
+  }
+  return revParse(changes, root, ref);
+}
+
+const scopes = ['uncommitted', 'branch', 'session', 'compare'];
+
+// scope: 'uncommitted' | 'branch' | 'session' | 'compare'.
+// - branch: base는 기준 브랜치 이름(없으면 기본값).
+// - session(G4d·D3): checkpoint { taskId, ref }(숨은 체크포인트 ref) → 작업 트리. 기준점이 없으면 HEAD → 작업 트리(fallback).
+// - compare(G4d): from → to. to가 'worktree'(또는 없음)이면 작업 트리, 아니면 그 커밋.
 async function reviewScope(changes, cwd, options = {}) {
   const root = await rootOf(changes, cwd);
   if (!root) return { root: null, files: [] };
-  const scope = options.scope === 'branch' ? 'branch' : 'uncommitted';
+  const scope = scopes.includes(options.scope) ? options.scope : 'uncommitted';
   const head = await revParse(changes, root, 'HEAD');
   const branch = head ? (await changes.git(root, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => '')).trim() : '';
   let baseRef = 'HEAD';
   let baseCommit = head;
   let mergeBase = null;
-  if (scope === 'branch') {
+  let targetCommit = null;
+  let fallback = false;
+  let checkpoint = null;
+  if (scope === 'session') {
+    const given = options.checkpoint;
+    if (given && validRef(given.taskId, given.ref)) {
+      const commit = await revParse(changes, root, given.ref);
+      if (!commit) return { root, scope, head, branch, error: '세션 기준점을 찾지 못했습니다.', files: [] };
+      baseRef = given.ref;
+      baseCommit = commit;
+      checkpoint = { taskId: given.taskId, ref: given.ref };
+    } else fallback = true;
+  } else if (scope === 'compare') {
+    const from = await compareRef(changes, root, options.from);
+    if (!from) return { root, scope, head, branch, error: '비교할 커밋·브랜치(시작)를 찾지 못했습니다.', files: [] };
+    const toWorktree = options.to === undefined || options.to === null || options.to === '' || options.to === 'worktree';
+    if (!toWorktree) {
+      targetCommit = await compareRef(changes, root, options.to);
+      if (!targetCommit) return { root, scope, head, branch, error: '비교할 커밋·브랜치(끝)를 찾지 못했습니다.', files: [] };
+    }
+    baseRef = String(options.from).trim() + '..' + (toWorktree ? 'worktree' : String(options.to).trim());
+    baseCommit = from;
+  } else if (scope === 'branch') {
     const requested = typeof options.base === 'string' && refPattern.test(options.base) ? options.base : null;
     baseRef = requested ?? await defaultBase(changes, root);
     if (!baseRef) return { root, scope, head, branch: branch === 'HEAD' ? '' : branch, error: '기준 브랜치를 찾지 못했습니다.', files: [] };
@@ -80,7 +119,7 @@ async function reviewScope(changes, cwd, options = {}) {
     if (!shaPattern.test(mergeBase)) return { root, scope, head, branch, baseRef, error: baseRef + '와 공통 조상이 없습니다.', files: [] };
     baseCommit = mergeBase;
   }
-  const { tree } = await snapshotTree(root);
+  const tree = targetCommit ?? (await snapshotTree(root)).tree;
   const from = baseCommit ?? emptyTree;
   const args = ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--full-index'];
   const [raw, numstat] = await Promise.all([
@@ -89,22 +128,42 @@ async function reviewScope(changes, cwd, options = {}) {
   ]);
   const counts = parseNumstat(numstat);
   const files = parseRaw(raw).slice(0, maxFiles).map(file => ({ ...file, ...(counts.get(file.name) ?? {}) }));
-  return { root, scope, head, branch: branch === 'HEAD' ? '' : branch, baseRef, baseCommit, mergeBase, tree, files };
+  return { root, scope, head, branch: branch === 'HEAD' ? '' : branch, baseRef, baseCommit, mergeBase, targetCommit, fallback, checkpoint, tree, files };
 }
 
 // 범위 diff 한 파일: base(커밋) → 지금 작업 트리. 파일 이름은 지금 범위에 있는 것만 받는다.
+// G4d: options.target(커밋 ID)이 있으면 base → 그 커밋, 없으면 base → 작업 트리.
+// F9: options.binary가 true면 바이너리일 때, 'always'면 늘 정보 객체(binary: true)를 돌려준다.
 async function reviewDiff(changes, cwd, base, name, options) {
   const root = await rootOf(changes, cwd);
   if (!root) throw new Error('Git 작업 폴더를 찾을 수 없습니다.');
   if (typeof base !== 'string' || !(shaPattern.test(base) || base === emptyTree)) throw new Error('잘못된 기준 커밋입니다.');
-  if (typeof name !== 'string' || !name) throw new Error('파일 이름이 없습니다.');
-  const { tree } = await snapshotTree(root);
+  if (typeof name !== 'string' || !name || name.startsWith('-') || name.includes('\0')) throw new Error('파일 이름이 없습니다.');
+  const target = options?.target ?? null;
+  if (target !== null && !shaPattern.test(target)) throw new Error('잘못된 비교 커밋입니다.');
+  const tree = target ?? (await snapshotTree(root)).tree;
+  if (options?.binary === true || options?.binary === 'always') {
+    const numstat = options.binary === 'always' ? '' : await changes.git(root, ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--numstat', base, tree, '--', name]).catch(() => '');
+    if (options.binary === 'always' || /^-\t-\t/m.test(numstat)) return binaryInfo(changes, root, base, tree, target, name);
+  }
   const args = ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--no-color', ...(options?.ignoreWhitespace === true ? ['-w'] : []), base, tree, '--', name];
   try { return await changes.git(root, args, 30000); }
   catch (error) {
     if (error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return error.stdout + '\n… (일부만 표시)';
     throw error;
   }
+}
+
+// 범위 비교의 바이너리 정보. 양쪽 blob은 트리에서 찾는다(작업 트리 쪽은 스냅숏 트리라 realpath 검사 없이 git이 읽은 내용).
+async function binaryInfo(changes, root, base, tree, target, name) {
+  const blob = async treeish => treeish === emptyTree ? null
+    : (await changes.git(root, ['rev-parse', '--verify', '--quiet', treeish + ':' + name]).catch(() => '')).trim() || null;
+  const size = async hash => hash ? Number((await changes.git(root, ['cat-file', '-s', hash])).trim()) : null;
+  const [oldHash, newHash] = await Promise.all([blob(base), blob(tree)]);
+  const [oldSize, newSize] = await Promise.all([size(oldHash), size(newHash)]);
+  const status = !oldHash ? 'added' : !newHash ? 'deleted' : 'modified';
+  return { binary: true, kind: 'base', name, oldPath: name, root, status, oldRef: oldHash ? base : null, newRef: target,
+    oldLabel: base.slice(0, 8), newLabel: target ? target.slice(0, 8) : '작업 트리', oldSize, newSize, oldHash, newHash };
 }
 
 async function hashFile(file) {
@@ -177,4 +236,4 @@ async function worktreeReadiness(changes, cwd) {
   return { root, main, isWorktree, branch, head, mainBranch, baseCommit, links, lockDiffers, stages };
 }
 
-module.exports = { reviewScope, reviewDiff, worktreeReadiness, defaultBase, parseRaw, fingerprint, emptyTree };
+module.exports = { reviewScope, reviewDiff, worktreeReadiness, defaultBase, compareRef, parseRaw, fingerprint, emptyTree };

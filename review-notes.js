@@ -7,7 +7,8 @@
   const kinds = { staged: '스테이징됨', unstaged: '작업 트리', new: '새 파일', conflict: '충돌' };
 
   // lines: [{ side: 'new'|'old', line, text }] — 선택한 diff 줄(text는 +/-/공백 표시 포함).
-  function createNote({ file, kind, lines, body, id, now = Date.now() }) {
+  // compare(G4d): 노트를 단 비교 대상('범위|기준'). 비교 대상을 바꿔도 노트 위치가 다른 diff에 붙지 않게 함께 저장한다.
+  function createNote({ file, kind, lines, body, id, compare, now = Date.now() }) {
     if (typeof file !== 'string' || !file || !Array.isArray(lines) || !lines.length) throw new Error('노트를 달 줄을 선택하세요.');
     const text = String(body ?? '').trim();
     if (!text) throw new Error('노트 내용을 입력하세요.');
@@ -16,7 +17,8 @@
       side: item.side === 'old' ? 'old' : 'new', line: Number(item.line), text: String(item.text ?? '').slice(0, 500)
     })).filter(item => Number.isSafeInteger(item.line) && item.line > 0);
     if (!clean.length) throw new Error('노트를 달 줄을 선택하세요.');
-    return { id: id ?? 'n' + now.toString(36) + Math.random().toString(36).slice(2, 7), file, kind: kind ?? '', lines: clean, body: text, at: now };
+    return { id: id ?? 'n' + now.toString(36) + Math.random().toString(36).slice(2, 7), file, kind: kind ?? '', lines: clean, body: text, at: now,
+      ...(typeof compare === 'string' && compare ? { compare: compare.slice(0, 300) } : {}) };
   }
 
   function addNote(notes, note) {

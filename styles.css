@@ -2137,3 +2137,12 @@ textarea.settings-hub-text { font-family: var(--mono); resize: vertical; }
 .agent-policy-table td:first-child { overflow-wrap: anywhere; }
 .agent-policy-table select, .agent-policy-model { max-width: 140px; font-size: var(--text-xs); }
 .agent-policy-model { width: 110px; }
+
+/* G4d·D3: 비교 대상 선택 상자, 커밋 비교 입력, 공유 checkout 경고 */
+.review-scope-bar .review-scope-select { flex: 0 0 auto; min-height: 24px; max-width: 120px; padding: 0 4px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--background); color: var(--foreground); font: var(--text-2xs) var(--font); }
+.review-compare { display: flex; align-items: center; gap: 4px; padding: 4px 8px; border-bottom: 1px solid var(--border); }
+.review-compare[hidden] { display: none; }
+.review-compare input { flex: 1 1 0; min-width: 0; min-height: 24px; padding: 0 6px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--background); color: var(--foreground); font: var(--text-2xs) var(--mono); }
+.review-compare span { flex: none; color: var(--muted-foreground); font-size: var(--text-2xs); }
+.review-compare button { flex: none; min-height: 24px; padding: 0 8px; font-size: var(--text-2xs); }
+.review-scope-info .review-scope-warn { color: var(--warning-foreground); font-family: var(--font); }

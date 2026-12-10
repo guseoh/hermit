@@ -40,7 +40,9 @@ async function loadSides(info) {
   const load = async which => {
     try {
       if (which === 'old') return info.oldRef ? await api.gitBlob(info.root, info.oldRef, info.oldPath ?? info.name) : null;
-      return info.status === 'deleted' ? null : await api.filesReadBytes(info.root, info.name);
+      if (info.status === 'deleted') return null;
+      // G4d: 비교 끝이 커밋이면 그 커밋의 blob, 아니면 작업 트리 파일.
+      return info.newRef ? await api.gitBlob(info.root, info.newRef, info.name) : await api.filesReadBytes(info.root, info.name);
     } catch (error) { return { error: ipcMessage(error) }; }
   };
   const [before, after] = await Promise.all([load('old'), load('new')]);
@@ -114,8 +116,8 @@ async function renderImage(tab, info, root, sides, disposers) {
     box.append(caption, img);
     return box;
   };
-  const beforeLabel = '이전 · ' + (info.oldRef ?? '');
-  const afterLabel = '현재 · 작업 트리';
+  const beforeLabel = '이전 · ' + (info.oldLabel ?? info.oldRef ?? '');
+  const afterLabel = '현재 · ' + (info.newLabel ?? '작업 트리');
   const sameSize = before && after && before.naturalWidth === after.naturalWidth && before.naturalHeight === after.naturalHeight;
   const both = before && after;
   const draw = mode => {
@@ -225,7 +227,7 @@ async function renderPdf(tab, info, root, sides, disposers) {
   toolbar.append(infoLine, textButton);
   const grid = element('div', 'bdiff-pdf');
   const head = element('div', 'bdiff-pdf-row bdiff-pdf-head');
-  head.append(element('span', '', '이전 · ' + (info.oldRef ?? '없음')), element('span', '', '현재 · 작업 트리'));
+  head.append(element('span', '', '이전 · ' + (info.oldLabel ?? info.oldRef ?? '없음')), element('span', '', '현재 · ' + (info.newLabel ?? '작업 트리')));
   grid.append(head);
   const cells = [];
   for (let number = 1; number <= pages; number++) {

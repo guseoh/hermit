@@ -513,12 +513,15 @@ function showTerminalMenu(item, x, y, labelElement) {
     ['이 터미널로 이동', () => goToTerminal(item)],
     ['이름 바꾸기', () => editInline(labelElement, name => task ? renameTask(task, name) : renameTab(tab, name))],
     ...(pane && !task ? [null, ...flowMenuItems({ pane }), null] : []),
+    // D3: 이 패인(에이전트 실행)의 세션 기준점 이후 변경을 검토 패널에서 본다.
+    pane && window.hermitReviewScope?.showRun ? ['이 실행의 변경 보기', () => window.hermitReviewScope.showRun(pane, task)] : null,
     item.cwd ? ['폴더 경로 복사', async () => { await api.copy(item.cwd); toast('경로를 복사했습니다.', { kind: 'info', timeout: 2000 }); }] : null,
     null,
     ['터미널 닫기', close]
   ];
   const taskItems = task ? (window.hermitTaskMeta?.taskMenuItems(task) ?? []) : [];
-  showContextMenu(task ? [own[0], own[1], null, ...taskItems] : own, x, y, item.name || window.hermitTerminalModel?.agentLabel(item.agent) || '터미널');
+  const runItem = own.find(entry => entry?.[0] === '이 실행의 변경 보기');
+  showContextMenu(task ? [own[0], own[1], ...(runItem ? [runItem] : []), null, ...taskItems] : own, x, y, item.name || window.hermitTerminalModel?.agentLabel(item.agent) || '터미널');
 }
 
 function renderProjects(items) {
@@ -3060,7 +3063,7 @@ async function refreshGit(force = false) {
     renderReviewNotes();
     if (!snapshot.root) { noteChanges('Git 저장소가 아닙니다.'); return; }
     // '기준 대비' 범위는 review-scope.mjs가 목록을 그린다(커밋한 변경도 포함하므로 git status와 다르다).
-    if (window.hermitReviewScope?.scope() === 'branch') { window.hermitReviewScope.refresh(cwd); return; }
+    if (window.hermitReviewScope && window.hermitReviewScope.scope() !== 'uncommitted') { window.hermitReviewScope.refresh(cwd); return; }
     if (!snapshot.files.length) noteChanges('변경된 파일이 없습니다.');
     else {
       const list = byId('changes-list');
