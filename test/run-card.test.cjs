@@ -62,8 +62,19 @@ test('O4 이유 줄: 승인 질문, 실패 첫 줄, 검증 결과', async () => 
   assert.deepEqual(pipelineReason(failed), { tone: 'failed', text: '테스트 3개 실패' });
   const done = pipeline({ status: 'completed', currentIndex: 2 });
   done.steps[2].status = 'completed';
-  assert.deepEqual(pipelineReason(done), { tone: 'done', text: '검증 통과 · npm test' });
-  assert.equal(verifyLine({ kind: 'verify', status: 'skipped' }), '검증 건너뜀 · 실행 프로필 없음');
+  assert.deepEqual(pipelineReason(done), { tone: 'done', text: '작업 완료 · 검사 통과 · npm test' });
+  assert.equal(verifyLine({ kind: 'verify', status: 'skipped' }), '검사 건너뜀(프로필 없음)');
+  // D2: 검증에서 멈춘 실행은 작업 완료 · 검사 실패, 프로필이 없으면 작업 완료 · 검사 건너뜀, 검증 단계가 없으면 검사 없음.
+  const lost = pipeline({ status: 'failed', currentIndex: 2 });
+  lost.steps[1].status = 'completed';
+  Object.assign(lost.steps[2], { status: 'failed', error: 'npm test: 실패', evidence: { verdict: '실패' } });
+  assert.deepEqual(pipelineReason(lost), { tone: 'failed', text: '작업 완료 · 검사 실패 · npm test · npm test: 실패' });
+  const skipped = pipeline({ status: 'completed', currentIndex: 2 });
+  skipped.steps[1].status = 'completed';
+  Object.assign(skipped.steps[2], { status: 'skipped', skippedReason: 'no-profile', command: '', profileName: '' });
+  assert.deepEqual(pipelineReason(skipped), { tone: 'done', text: '작업 완료 · 검사 건너뜀(프로필 없음)' });
+  const plain = pipeline({ status: 'completed', currentIndex: 1, steps: pipeline().steps.slice(0, 2).map(step => ({ ...step, status: 'completed' })) });
+  assert.deepEqual(pipelineReason(plain), { tone: 'done', text: '작업 완료 · 검사 없음' });
   assert.equal(pipelineReason(pipeline()), null, '진행 중인 에이전트 단계는 이유 줄이 없다');
   assert.deepEqual(pipelineReason(pipeline(), { countdown: '5초 뒤 검증 시작' }), { tone: 'info', text: '5초 뒤 검증 시작' });
 });

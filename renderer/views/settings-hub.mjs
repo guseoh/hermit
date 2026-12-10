@@ -6,6 +6,7 @@ import { settingsQueryAlternatives, matchesSettingsQuery } from '../core/setting
 import { schemes, colorKeys, ansiKeys, schemeTheme } from '../core/terminal-schemes.mjs';
 import { loadPolicy, savePolicy, setRoleRule, POLICY_PERMISSIONS, PERMISSION_LABELS } from '../core/agent-policy.mjs';
 import { VALID_EFFORT_VALUES } from '../core/model-switch.mjs';
+import { loadIdentityPrefs, saveIdentityPrefs, normalizeEmails, expectedEmailFor, setExpectedEmail } from '../git/identity-prefs.mjs';
 
 const TABS = [
   { id: 'appearance', label: '외관 & 테마' },
@@ -1227,7 +1228,10 @@ function buildWorkspacePane() {
       row('복사하면 바로 열기', '끄면 알림의 단추로 엽니다.', chatOpen),
       row('채팅 주소 연결 묻기', '창으로 돌아왔을 때 클립보드에 채팅 대화 주소가 있으면 지금 작업에 연결할지 묻습니다.', chatDetect)),
     card('저장된 터미널 배치', layouts), shareCard, card('폴더별 도구', tools));
+  const gitIdentityCard = buildGitIdentityCard();
+  pane.append(gitIdentityCard.element);
   function render() {
+    gitIdentityCard.refresh();
     const nf = window.hermitNotes?.getFolder() || '';
     notesFolderPath.textContent = nf || '미지정 (임시 폴더에 저장됩니다)';
     notesFolderOpen.hidden = !nf;
@@ -1424,7 +1428,7 @@ function buildAgentPolicyCard() {
     const roles = (window.hermitOrchestrator?.rolesFor?.() ?? []).filter(role => role.kind === 'agent' || !role.kind);
     const ids = [...new Set([...roles.map(role => role.id), ...Object.keys(policy.roles)])];
     const head = el('tr');
-    for (const name of ['역할', 'CLI', '모델', 'effort', '권한', '고정']) head.append(el('th', '', name));
+    for (const name of ['역할', 'CLI', '모델', '다음 모델', 'effort', '권한', '고정']) head.append(el('th', '', name));
     const rows = ids.map(id => {
       const rule = policy.roles[id] ?? {};
       const title = roles.find(role => role.id === id)?.title;
@@ -1435,10 +1439,18 @@ function buildAgentPolicyCard() {
       model.placeholder = 'CLI 기본';
       model.setAttribute('aria-label', id + ' 모델');
       model.onchange = () => update(id, { model: model.value.trim() || null });
+      // D4: 모델 순서. 앞 모델의 한도가 소진되면 새로 위임하는 노드만 다음 모델로 간다(쉼표로 구분, 최대 5개).
+      const chain = el('input', 'agent-policy-model agent-policy-chain');
+      chain.value = (rule.models ?? []).join(', ');
+      chain.placeholder = '없음';
+      chain.title = '모델의 한도가 소진되면 새로 위임하는 노드부터 이 순서로 바꿉니다. 이미 도는 노드는 자기 모델을 유지합니다. 모두 소진되면 아래 대체 순서로 CLI를 바꿉니다.';
+      chain.setAttribute('aria-label', id + ' 다음 모델(쉼표로 구분)');
+      chain.onchange = () => update(id, { models: chain.value });
       const cells = [
         el('span', '', title ? `${title} (${id})` : id),
         select(providerLabels, rule.provider ?? '', value => update(id, { provider: value || null }), id + ' CLI'),
         model,
+        chain,
         select([['', 'CLI 기본'], ...VALID_EFFORT_VALUES.map(value => [value, value])], rule.effort ?? '', value => update(id, { effort: value || null }), id + ' effort'),
         select([['', '기본값 따름'], ...POLICY_PERMISSIONS.map(value => [value, PERMISSION_LABELS[value]])], rule.permission ?? '', value => update(id, { permission: value || null }), id + ' 권한'),
         toggle(Boolean(rule.pinned), value => update(id, { pinned: value }), id + ' 고정')
@@ -1552,6 +1564,55 @@ api.onRunUpdate?.(run => {
 window.hermitAgentActivity = () => JSON.parse(JSON.stringify(agentActivity));
 
 // 진단에 넘길 실행 파일: 사용자 에이전트 프로필의 실행 파일과 터미널 열기에서 직접 고른 에이전트 실행 파일.
+// G1·G3: 내 이메일 목록(잔디의 신원)과 지금 저장소의 기대 이메일(커밋 이메일 규칙, 경고만).
+function buildGitIdentityCard() {
+  const emails = el('textarea', 'settings-hub-text');
+  emails.rows = 2;
+  emails.spellcheck = false;
+  emails.placeholder = 'me@example.com, 12345+me@users.noreply.github.com';
+  emails.setAttribute('aria-label', '내 이메일 목록');
+  emails.onchange = () => {
+    const prefs = loadIdentityPrefs();
+    prefs.emails = normalizeEmails(emails.value);
+    saveIdentityPrefs(prefs);
+    emails.value = prefs.emails.join(', ');
+  };
+  const expected = el('input', 'settings-hub-text');
+  expected.type = 'email';
+  expected.spellcheck = false;
+  expected.placeholder = '비워 두면 검사하지 않음';
+  expected.setAttribute('aria-label', '이 저장소의 기대 이메일');
+  const repoLabel = el('small', 'settings-hub-muted');
+  let root = '';
+  expected.onchange = () => {
+    if (!root) return;
+    try { setExpectedEmail(root, expected.value); }
+    catch (error) { toast(error.message, { kind: 'warn' }); expected.value = expectedEmailFor(root); }
+  };
+  const box = card('Git 계정과 신원',
+    row('내 이메일 목록', '잔디(활동)에서 내 커밋으로 셀 이메일입니다. noreply 주소도 넣으세요. 저장소의 user.email은 따로 넣지 않아도 셉니다.', emails),
+    row('이 저장소의 기대 이메일', '커밋 상자에서 user.email이 이 값과 다르면 경고만 합니다(막지 않음).', expected),
+    repoLabel);
+  box.dataset.settingsCard = 'git-identity';
+  async function refresh() {
+    emails.value = loadIdentityPrefs().emails.join(', ');
+    const cwd = activeWorkspaceCwd();
+    root = '';
+    expected.disabled = true;
+    repoLabel.textContent = cwd ? '저장소 확인 중…' : '열린 저장소가 없습니다.';
+    if (!cwd || !api.gitIdentity) return;
+    try {
+      const found = await api.gitIdentity(cwd, {});
+      if (!found?.repository) { repoLabel.textContent = 'Git 저장소가 아닙니다: ' + cwd; return; }
+      root = found.root;
+      expected.disabled = false;
+      expected.value = expectedEmailFor(root);
+      repoLabel.textContent = '저장소: ' + root + ' · 지금 user.email: ' + (found.commit?.email ?? '없음') + (found.commit?.emailScope ? ' (' + found.commit.emailScope + ')' : '');
+    } catch { repoLabel.textContent = '신원을 확인하지 못했습니다.'; }
+  }
+  return { element: box, refresh };
+}
+
 function diagnoseProfiles() {
   const list = (window.hermitProfiles?.list() ?? []).filter(profile => !profile.builtIn && window.hermitAgents?.isAgent(profile.launcher) && profile.executable)
     .map(profile => ({ name: profile.name, launcher: profile.launcher, executable: profile.executable }));

@@ -570,11 +570,9 @@ app.whenReady().then(() => {
     const home = app.getPath('home');
     const [codex, claude, agy] = await Promise.all(['codex', 'claude', 'agy'].map(tool => probe(shellExe, tool, home, undefined, { refresh: refresh === true }).catch(() => null)));
     const claudeLogin = claude ? await claudeAuthStatus(claude.file, home).catch(() => null) : null;
-    const github = await new Promise(resolve => {
-      require('node:child_process').execFile('gh', ['auth', 'status', '--hostname', 'github.com'], { windowsHide: true, timeout: 15000 },
-        (error, stdout, stderr) => resolve(error?.code === 'ENOENT' ? { installed: false, loggedIn: false }
-          : { installed: true, loggedIn: !error, user: /account\s+(\S+)/.exec(stdout + stderr)?.[1] ?? null }));
-    });
+    // G3: gh 확인은 git-identity(5분 캐시)와 함께 쓴다.
+    const gh = await require('./main/ipc/git-overview.cjs').identity.ghStatus(refresh === true);
+    const github = { installed: gh.installed, loggedIn: gh.loggedIn, user: gh.account };
     const value = {
       codex: codex ? { installed: true, version: codex.version } : { installed: false },
       claude: claude ? { installed: true, version: claude.version, loggedIn: claudeLogin } : { installed: false },
@@ -593,7 +591,8 @@ app.whenReady().then(() => {
   handle('github-pulls', (...args) => changes.pullRequests(...args));
   handle('github-pr-details', (...args) => changes.pullDetails(...args));
   handle('git-commit-details', (...args) => changes.commitDetails(...args));
-  handle('git-worktrees', cwd => changes.worktrees(cwd));
+  // G2: options.details면 표용 정보(ahead/behind, 변경 수, 병합 여부, locked·prunable, 정션)를 더한다.
+  handle('git-worktrees', (cwd, options) => options?.details === true ? require('./main/git-worktrees.cjs').details(cwd, options) : changes.worktrees(cwd));
   handle('git-create-worktree', (...args) => changes.createWorktree(...args));
   handle('state-write', values => state.write(stateFile(), values));
   handle('notify', notification => notify(notification));

@@ -57,6 +57,41 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   let lastFetchAt = 0;
   let busy = false;
   let pendingDirtyTarget = null;
+  // G3: 메뉴 맨 위 계정 줄. git-identity는 main에서 5분 캐시한다.
+  let identity = null;
+  let identityRoot = null;
+  async function loadIdentity(force = false) {
+    const root = info?.root;
+    if (!root || !api.gitIdentity) { identity = null; identityRoot = null; return null; }
+    if (!force && identity && identityRoot === root) return identity;
+    try {
+      const expected = window.hermitGitIdentityPrefs?.expectedFor(root) ?? '';
+      const next = await api.gitIdentity(root, { expected });
+      if (info?.root !== root) return identity;
+      identity = next;
+      identityRoot = root;
+    } catch { identity = null; identityRoot = root; }
+    return identity;
+  }
+
+  function accountRow() {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'git-pop-item git-pop-account';
+    const name = document.createElement('span');
+    name.className = 'git-pop-name';
+    name.textContent = identity?.summary || '계정 확인 중…';
+    const meta = document.createElement('span');
+    meta.className = 'git-pop-meta';
+    const count = identity?.warnings?.length ?? 0;
+    meta.textContent = count ? '⚠ ' + count : '';
+    if (count) row.dataset.severity = 'warn';
+    row.append(name, meta);
+    row.title = identity ? [identity.summary, ...(identity.warnings ?? []).map(item => '⚠ ' + item.text), 'Git 개요에서 자세히 보기'].join('\n') : '';
+    row.disabled = typeof window.openGitOverview !== 'function';
+    row.onclick = () => { branchPopover.hidePopover(); window.openGitOverview?.({ cwd: currentCwd }); };
+    return row;
+  }
 
   function activeCwd() {
     return window.reviewCwd?.() ?? window.actionTask?.()?.cwd ?? window.currentPane?.()?.cwd ?? null;
@@ -167,6 +202,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     branchPopover.replaceChildren();
     if (!info?.root) return;
 
+    const account = accountRow();
+    branchPopover.append(account);
+    if (!identity || identityRoot !== info.root) loadIdentity().then(() => {
+      if (branchPopover.matches(':popover-open') && account.isConnected) account.replaceWith(accountRow());
+    });
+
     const input = document.createElement('input');
     input.type = 'search';
     input.className = 'git-pop-search';
@@ -269,6 +310,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       fetchRow.textContent = '원격 확인' + (lastFetchAt ? ` · ${formatAgo(lastFetchAt)}` : '');
       fetchRow.onclick = () => doFetch(false);
       foot.append(fetchRow);
+      // 고도화 §6.2: Git 개요 탭(계정·잔디·워크트리·그래프)
+      if (typeof window.openGitOverview === 'function') {
+        const overviewRow = document.createElement('button');
+        overviewRow.type = 'button';
+        overviewRow.className = 'git-pop-item git-pop-overview';
+        overviewRow.textContent = 'Git 개요';
+        overviewRow.onclick = () => { branchPopover.hidePopover(); window.openGitOverview({ cwd: currentCwd }); };
+        foot.append(overviewRow);
+      }
       list.append(foot);
     };
 
@@ -372,6 +422,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   api.onGitChanged?.(() => refresh(true));
+  // 기대 이메일을 바꾸면 경고를 다시 계산한다.
+  document.addEventListener('hermit-git-identity-prefs', () => { identity = null; });
   // 포커스한 터미널이 다른 폴더면 그 폴더의 Git 정보로 바꾼다(같은 폴더면 조회하지 않는다).
   let focusTimer = 0;
   document.addEventListener('focusin', () => { clearTimeout(focusTimer); focusTimer = setTimeout(() => refresh(), 150); });
@@ -390,6 +442,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     refresh,
     openBranchMenu: () => branchBtn.click(),
     openSyncMenu: () => syncBtn.click(),
-    get current() { return info; }
+    get current() { return info; },
+    get identity() { return identity; },
+    loadIdentity
   };
 }

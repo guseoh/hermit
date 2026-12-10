@@ -2,6 +2,7 @@
 // DOM 없이 node --test로 단위 시험한다. 브라우저에서는 window.hermitHandoffFormat으로 노출한다.
 import { parseContract, hasContract, contractRequest } from './handoff-contract.mjs';
 import { isAdminCommand, stripAdminScreens } from '../core/admin-screens.mjs';
+import { checkKind } from './verify-result.mjs';
 
 export const DEFAULT_MAX_CHARS = 6000;
 export const MAX_CHANGED_FILES = 30;
@@ -180,7 +181,8 @@ function formatChangedSection({ baseline, gitSnapshot, context, contractChanged,
 function formatVerificationSection({ verification, contractVerification, includeVerification }) {
   if (!includeVerification) return '';
   if (verification && typeof verification === 'object') {
-    if (verification.skippedReason === 'no-profile' || verification.result === '건너뜀(프로필 없음)') {
+    // D2: 완료 카드·보드와 같은 구분(실행 프로필 결과 '건너뜀'도 프로필 없음으로 본다).
+    if (verification.skippedReason === 'no-profile' || checkKind(verification.result) === 'skipped') {
       return '## 검증\n건너뜀(프로필 없음)';
     }
     const label = verification.command || verification.profile || '';

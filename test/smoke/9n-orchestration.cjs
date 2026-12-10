@@ -182,7 +182,7 @@ module.exports = async ({ evaluate, command, waitFor, shot, assert, fixtures, sl
   // O7: 지난 실행은 한 줄 행. 누르면 카드로 펼친다.
   const pastRow = `document.querySelector('.orch-past-item[data-run-id="${passId}"]')`;
   assert.equal(await evaluate(`!!${pastRow} && !${pastRow}.querySelector('.orch-run')`), true, '지난 실행은 접힌 한 줄');
-  assert.match(await evaluate(`${pastRow}.querySelector('.orch-past-result').textContent`), /검증 통과 · 통과 시험/);
+  assert.match(await evaluate(`${pastRow}.querySelector('.orch-past-result').textContent`), /작업 완료 · 검사 통과 · 통과 시험/);
   await evaluate(`${pastRow}.querySelector('.orch-past-open').click(); 0`);
   await waitFor(() => evaluate(`!!${pastRow}?.querySelector('.orch-run')`), 'past row expands to card');
   await assertOrchAligned('지난 실행 펼침');

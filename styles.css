@@ -2106,3 +2106,10 @@ textarea.settings-hub-text { font-family: var(--mono); resize: vertical; }
 .agent-policy-table td:first-child { overflow-wrap: anywhere; }
 .agent-policy-table select, .agent-policy-model { max-width: 140px; font-size: var(--text-xs); }
 .agent-policy-model { width: 110px; }
+/* D1 마지막 실행 확인 기록 */
+.return-record-rows { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: var(--text-xs); }
+.return-record-rows dt { color: var(--muted-foreground); }
+.return-record-rows dd { margin: 0; overflow-wrap: anywhere; }
+.return-record-why { margin-bottom: 8px; }
+/* D4 모델 체인 칸 */
+.agent-policy-chain { width: 160px; }
