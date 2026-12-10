@@ -1,12 +1,14 @@
 // 출력 폭주 비교: 셸에 큰 파일(기본 16 MB)을 한 번에 쓰게 하고, 다 그릴 때까지의 시간·렌더러 쓰기 횟수·긴 작업 합·
 // 프로세스별 CPU 시간·최대 private 메모리를 잰다. 렌더러 응답은 100 ms 타이머의 지연으로 잰다.
-// 사용: node test/perf-flood.cjs [MB]          (HERMIT_PTY_PUMP=0이면 펌프 없이 예전 방식)
+// 사용: node test/perf-flood.cjs [MB]          (HERMIT_PTY_PUMP=0이면 펌프 없이 예전 방식, HERMIT_PERF_REPO=<worktree>면 그 커밋의 앱)
 // 다른 Electron 스모크와 동시에 돌리지 않는다.
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { spawn, execFileSync } = require('node:child_process');
 const { once } = require('node:events');
 const { setTimeout: sleep } = require('node:timers/promises');
-const repo = path.join(__dirname, '..');
+const { keepRendering } = require('./perf-switches.cjs');
+// 다른 커밋과 비교할 때는 HERMIT_PERF_REPO에 그 커밋의 worktree 경로를 준다.
+const repo = path.resolve(process.env.HERMIT_PERF_REPO || path.join(__dirname, '..'));
 const megabytes = Number(process.argv[2] ?? 16);
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-flood-'));
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-flood-cwd-'));
@@ -33,7 +35,7 @@ function processes(rootPid) {
 }
 (async () => {
   let stderr = '';
-  const app = spawn(require(path.join(repo, 'node_modules', 'electron')), ['--remote-debugging-port=0', '.'], { cwd: repo, env: { ...process.env, AGENT_WORKBENCH_PROFILE: profile }, windowsHide: true });
+  const app = spawn(require(path.join(repo, 'node_modules', 'electron')), [...keepRendering, '--remote-debugging-port=0', '.'], { cwd: repo, env: { ...process.env, AGENT_WORKBENCH_PROFILE: profile }, windowsHide: true });
   app.stderr.on('data', d => { stderr += d; }); app.stdout.resume();
   try {
     const port = await waitFor(async () => /ws:\/\/127\.0\.0\.1:(\d+)/.exec(stderr)?.[1]);
