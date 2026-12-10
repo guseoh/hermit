@@ -9,6 +9,7 @@
 import { PROVIDERS, pickFallbackProvider, providerRemainingPercent } from './quota-watch.mjs';
 import { buildContract, formatContract, contractRequest } from './handoff-contract.mjs';
 import { loadPolicy, stepFallback } from '../core/agent-policy.mjs';
+import { noteLateResult, normalizeLateResults, verifyResult } from './verify-result.mjs';
 
 export const STEP_KINDS = ['agent', 'verify', 'parallel'];
 const RUN_STATUSES = ['pending', 'running', 'awaiting_gate', 'awaiting_choice', 'interrupted', 'completed', 'failed', 'aborted'];
@@ -173,7 +174,7 @@ function normalizeVerifyEvidence(raw) {
   return {
     ...base,
     command: text(raw.command, 500),
-    verdict: ['통과', '실패', '판정 불가'].includes(raw.verdict) ? raw.verdict : '판정 불가',
+    verdict: ['통과', '실패', '판정 불가', '건너뜀'].includes(raw.verdict) ? raw.verdict : '판정 불가',
     duration: Number.isFinite(raw.duration) ? raw.duration : 0,
     changedDuringRun: raw.changedDuringRun === true,
     stale: raw.stale === true
@@ -292,7 +293,9 @@ export function normalizeSavedRun(raw) {
       ...(lanes && step.applied && typeof step.applied === 'object' ? { applied: normalizeApplied(step.applied) } : {}),
       ...(lanes && normalizeEvidence(step.baseEvidence) ? { baseEvidence: normalizeEvidence(step.baseEvidence) } : {}),
       ...(fresh.kind === 'verify' && normalizeVerifyEvidence(step.evidence) ? { evidence: normalizeVerifyEvidence(step.evidence) } : {}),
-      history: normalizeHistory(step.history)
+      history: normalizeHistory(step.history),
+      ...(step.skippedReason === 'no-profile' ? { skippedReason: 'no-profile' } : {}),
+      ...(Array.isArray(step.lateResults) && step.lateResults.length ? { lateResults: normalizeLateResults(step.lateResults) } : {})
     };
   });
   const currentIndex = Math.min(Math.max(0, Number(raw.currentIndex) || 0), steps.length - 1);
@@ -384,6 +387,14 @@ export function advancePipelineStep(run, outcome = {}) {
   }
   if (step.kind === 'agent' && !step.triedProviders.includes(step.provider)) step.triedProviders.push(step.provider);
 
+  // D2: 검증 단계에 실행 프로필이 없으면 실패가 아니라 '건너뜀(프로필 없음)'으로 두고 다음으로 간다.
+  if (outcome.ok && outcome.skipped && step.kind === 'verify') {
+    step.status = 'skipped';
+    step.skippedReason = 'no-profile';
+    step.summary = String(outcome.summary ?? '').trim().slice(0, 6000);
+    step.error = '';
+    return nextOrGate(run);
+  }
   if (outcome.ok) {
     step.status = 'completed';
     step.summary = String(outcome.summary ?? '').trim().slice(0, 6000);
@@ -512,7 +523,7 @@ export function diffEvents(previous, run, at = Date.now()) {
       choosing: `${name} 결과 고르기`,
       completed: `${name} 완료` + (step.kind === 'verify' && step.evidence ? ` · ${formatEvidence(step.evidence)}` : ''),
       failed: `${name} 실패` + (step.error ? ` · ${step.error.split(/\r?\n/, 1)[0].slice(0, 120)}` : ''),
-      skipped: `${name} 건너뜀`,
+      skipped: `${name} 건너뜀` + (step.skippedReason === 'no-profile' ? '(프로필 없음)' : ''),
       pending: `${name} 대기로 되돌림`
     }[step.status];
     if (line) events.push({ at, step: index, kind: step.status, text: line });
@@ -903,8 +914,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const { run } = record;
     const step = run.steps[run.currentIndex];
     const index = run.currentIndex;
+    const attempt = step.attempts;
     if (!step.command) {
-      await handleStepCompletion(record, { ok: false, verdict: '판정 불가', error: '검증 명령(실행 프로필)이 없습니다. 실행 프로필을 추가한 뒤 다시 실행하세요.' });
+      await handleStepCompletion(record, { ok: true, skipped: true, verdict: '건너뜀', summary: '검증 건너뜀(프로필 없음): 실행 프로필을 추가하면 다음 실행부터 검사합니다.' });
       return;
     }
     // 검증 근거: 실행 직전 상태(HEAD·작업 트리 지문)를 남기고, 실행 중 파일이 바뀌었는지도 본다.
@@ -912,8 +924,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     let result;
     try { result = await api.verifyProfile(run.cwd, step.command); }
     catch (error) { result = { result: '판정 불가', output: window.ipcMessage?.(error) ?? String(error?.message ?? error) }; }
-    // 그 사이 중단·다시 실행되었으면 버린다.
-    if (run.currentIndex !== index || run.status !== 'running' || step.status !== 'running') return;
+    // 그 사이 중단·다시 실행되었으면 지금 상태는 바꾸지 않고 이력에만 붙인다(D2: 늦게 도착한 이전 시도 결과).
+    if (run.currentIndex !== index || run.status !== 'running' || step.status !== 'running' || step.attempts !== attempt) {
+      noteLateResult(step, { attempt, verdict: result.result, at: Date.now() });
+      notify(record);
+      return;
+    }
     const after = await evidenceOf(run.cwd);
     const seconds = Number.isFinite(result.duration) ? ' (' + (result.duration / 1000).toFixed(1) + '초)' : '';
     const name = step.profileName || step.command;
@@ -1006,7 +1022,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       // 검증 뒤에 파일이 바뀌었으면(마지막 단계가 에이전트였거나 사용자가 고침) 그 검증은 지금 상태의 근거가 아니다.
       const stale = markStaleVerifications(run, await evidenceOf(run.cwd));
       if (stale.length) notify(record);
-      window.toast?.(`파이프라인 완료: ${shortGoal(run)}` + (stale.length ? ` · 검증(${stale.map(item => item.title).join(', ')}) 뒤에 파일이 바뀌어 지금 상태는 검증되지 않았습니다` : ''),
+      // D2: 완료 알림에도 검사 결과(통과·건너뜀 등)를 함께 보인다.
+      const checked = verifyResult(run);
+      window.toast?.(`파이프라인 완료: ${shortGoal(run)}` + (checked.check !== 'none' ? ` · ${checked.checkLabel}` : '') + (stale.length ? ` · 검증(${stale.map(item => item.title).join(', ')}) 뒤에 파일이 바뀌어 지금 상태는 검증되지 않았습니다` : ''),
         { kind: stale.length ? 'warn' : 'info', timeout: stale.length ? 9000 : 5000 });
       return;
     }

@@ -8,9 +8,10 @@ import {
 } from '../core/dag.mjs';
 import { outOfScope } from '../core/scope-glob.mjs';
 import { buildContract, formatContract, contractRequest } from './handoff-contract.mjs';
-import { resolveAssignment, assignmentLabel, blockedLabel, loadPolicy } from '../core/agent-policy.mjs';
+import { resolveAssignment, assignmentLabel, blockedLabel, loadPolicy, noteExhaustedModel } from '../core/agent-policy.mjs';
 import { providerRemainingPercent } from './quota-watch.mjs';
 import { isValidPrUrl, defaultRunPrDraft } from '../core/issue-rules.mjs';
+import { noteLateResult, normalizeLateResults } from './verify-result.mjs';
 
 const FINISHED_RUN = ['completed', 'failed', 'aborted'];
 const RUN_STATUSES = ['running', 'blocked', 'integrating', 'completed', 'failed', 'aborted', 'interrupted'];
@@ -55,7 +56,10 @@ export function buildReceipt(run, node, { contract = null, startedAt = null, end
     provider: node.assignment?.provider ?? node.provider ?? null,
     model: node.assignment?.model ?? node.model ?? null,
     // U6: 담당을 정한 사유(대체였다면 어디서 왜).
-    assignment: node.assignment ? { reason: node.assignment.reason ?? null, from: node.assignment.from ?? null, fromRemaining: node.assignment.fromRemaining ?? null, pinned: Boolean(node.assignment.pinned), permission: node.assignment.permission ?? null, label: assignmentLabel(node.assignment) } : null,
+    // D4: 담당자 변경(CLI 대체: from·reason fallback:*)과 대체 실행(같은 CLI에서 모델만: substitution)을 따로 남긴다.
+    assignment: node.assignment ? { reason: node.assignment.reason ?? null, from: node.assignment.from ?? null, fromRemaining: node.assignment.fromRemaining ?? null, pinned: Boolean(node.assignment.pinned), permission: node.assignment.permission ?? null,
+      ...(node.assignment.substitution ? { substitution: { from: node.assignment.substitution.from, to: node.assignment.substitution.to, reason: node.assignment.substitution.reason } } : {}),
+      label: assignmentLabel(node.assignment) } : null,
     startedAt,
     endedAt,
     result,
@@ -125,7 +129,8 @@ export function normalizeSavedDagRun(raw) {
       assignment: item.assignment && typeof item.assignment === 'object' ? { ...item.assignment } : null,
       failedProviders: Array.isArray(item.failedProviders) ? item.failedProviders.filter(id => ['claude', 'codex', 'agy'].includes(id)).slice(0, 3) : [],
       error: text(item.error, 1000),
-      summaryLine: text(item.summaryLine, 200)
+      summaryLine: text(item.summaryLine, 200),
+      ...(Array.isArray(item.lateResults) && item.lateResults.length ? { lateResults: normalizeLateResults(item.lateResults) } : {})
     };
   });
   const ids = new Set(nodes.map(node => node.id));
@@ -159,6 +164,7 @@ export function normalizeSavedDagRun(raw) {
     createdAt: Number(raw.createdAt) || Date.now(),
     updatedAt: Number(raw.updatedAt) || Date.now(),
     events: Array.isArray(raw.events) ? raw.events.slice(-80) : [],
+    exhaustedModels: Array.isArray(raw.exhaustedModels) ? raw.exhaustedModels.filter(item => typeof item === 'string' && /^(?:claude|codex|agy):[A-Za-z0-9._:*[\]-]{1,80}$/.test(item)).slice(-20) : [],
     nodes
   };
 }
@@ -182,11 +188,13 @@ export function reconcileRestoredRun(run, isTaskOpen = () => false) {
 }
 
 // 노드 담당(U6 역할 정책, renderer/core/agent-policy.mjs). usage: 상태 바 사용량({ data, agyExhausted }).
-export function assignNode(node, { policy, projectKey = '', usage = null, available = null } = {}) {
+// exhaustedModels: 이 실행에서 한도가 소진된 모델(D4). 새로 위임하는 노드만 다음 모델로 간다(이미 도는 노드의 담당은 그대로).
+export function assignNode(node, { policy, projectKey = '', usage = null, available = null, exhaustedModels = [] } = {}) {
   return resolveAssignment(node, {
     policy,
     projectKey,
     available,
+    exhaustedModels,
     failed: node.failedProviders ?? [],
     remaining: id => providerRemainingPercent(id, usage?.data ?? null, usage?.agyExhausted ?? null)
   });
@@ -295,13 +303,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   async function prepareNode(record, node, attempt) {
     const { run } = record;
     // 담당을 먼저 정한다. 쓸 수 없으면 worktree를 만들지 않고 막는다.
-    const assignment = assignNode(node, { policy: currentPolicy(), projectKey: projectKeyOf(run.cwd), usage: window.hermitAgentUsage?.state ?? null });
+    const assignment = assignNode(node, { policy: currentPolicy(), projectKey: projectKeyOf(run.cwd), usage: window.hermitAgentUsage?.state ?? null, exhaustedModels: run.exhaustedModels ?? [] });
     node.assignment = assignment;
+    if (assignment.substitution) noteRunEvent(run, 'substitution', node, `${node.title}: ${assignment.substitution.from} 한도 소진 → ${assignment.substitution.to}로 대체 실행`);
+    else if (String(assignment.reason).startsWith('fallback:')) noteRunEvent(run, 'reassign', node, `${node.title}: 담당자 변경 ${assignmentLabel(assignment)}`);
     if (assignment.blocked) {
       dispatch(record, { type: 'provider-unavailable', nodeId: node.id, attempt, error: blockedLabel(assignment) });
       return;
     }
-    if (String(assignment.reason).startsWith('fallback:')) window.toast?.(`'${node.title}' 노드를 ${assignmentLabel(assignment)}로 시작합니다.`, { kind: 'warn', timeout: 7000 });
+    if (String(assignment.reason).startsWith('fallback:') || assignment.substitution) window.toast?.(`'${node.title}' 노드를 ${assignmentLabel(assignment)}로 시작합니다.`, { kind: 'warn', timeout: 7000 });
     const prepared = await api.dagNodePrepare({ cwd: run.cwd, runId: run.id, nodeId: node.id, attempt, baseSha: run.baseSha, deps: dependencyBranches(run, node.id) });
     if (node.attempt !== attempt) return;
     node.worktreeId = prepared.worktreeId;
@@ -327,7 +337,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const { run } = record;
     const receipts = await receiptsFor(record);
     const deps = node.dependsOn.map(id => ({ node: nodeOf(run, id), receipt: receipts.get(id) ?? null })).filter(dep => dep.node?.status === 'done');
-    node.assignment ??= assignNode(node, { policy: currentPolicy(), projectKey: projectKeyOf(run.cwd), usage: window.hermitAgentUsage?.state ?? null });
+    node.assignment ??= assignNode(node, { policy: currentPolicy(), projectKey: projectKeyOf(run.cwd), usage: window.hermitAgentUsage?.state ?? null, exhaustedModels: run.exhaustedModels ?? [] });
     const prompt = buildNodePrompt(run, node, deps);
     const launched = await window.createPipelineTaskSession?.({
       name: `${shortGoal(run)} · ${node.title}`,
@@ -382,7 +392,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     let result;
     try { result = await api.verifyProfile(node.worktreePath, command); }
     catch (error) { result = { result: '판정 불가', output: window.ipcMessage?.(error) ?? String(error?.message ?? error) }; }
-    if (node.attempt !== attempt) return;
+    // D2: 그 사이 다시 실행한 노드면 지금 시도의 결과를 바꾸지 않고 이력에만 붙인다.
+    if (node.attempt !== attempt) { noteLateResult(node, { attempt, verdict: result.result, at: Date.now() }); notify(record); return; }
     node.verifyResult = { profile: node.verify.profile, verdict: result.result, durationMs: Number.isFinite(result.duration) ? result.duration : null };
     dispatch(record, { type: 'verify-result', nodeId: node.id, attempt, verdict: result.result, error: result.result === '통과' ? '' : `${node.verify.profile}: ${result.result}\n${tail(result.output, 600)}` });
   }
@@ -630,10 +641,36 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (!node || node.taskId !== task.id || node.status !== 'running') return;
     if (state === 'done') dispatch(record, { type: 'agent-done', nodeId: node.id, attempt: node.attempt });
     else if (state === 'failed' || hookEvent === 'agy-quota') {
+      if (hookEvent === 'agy-quota') markExhausted(record, node);
       noteFailedProvider(node);
       dispatch(record, { type: 'agent-failed', nodeId: node.id, attempt: node.attempt, error: hookEvent === 'agy-quota' ? '한도 소진' : '에이전트 실행 실패' });
     }
   });
+
+  // D4: 실행 기록 한 줄(대체 실행·담당자 변경·한도 소진을 따로).
+  function noteRunEvent(run, kind, node, line) {
+    run.events = [...(Array.isArray(run.events) ? run.events : []), { at: Date.now(), kind, node: node?.id ?? null, text: String(line).slice(0, 300) }].slice(-80);
+  }
+  // D4: 노드의 담당 모델이 한도에 닿았다. 이 노드는 그대로 두고(지금 도는 자식은 자기 모델 유지), 새로 위임하는 노드부터 다음 모델로 보낸다.
+  function markExhausted(record, node, providerId = node.assignment?.provider) {
+    if (!providerId) return false;
+    const model = node.assignment?.provider === providerId ? node.assignment?.model ?? null : null;
+    const before = record.run.exhaustedModels ?? [];
+    record.run.exhaustedModels = noteExhaustedModel(before, providerId, model);
+    if (record.run.exhaustedModels.length === before.length) return false;
+    noteRunEvent(record.run, 'exhausted', node, `${providerId}${model ? ' · ' + model : ''} 한도 소진 · 새로 위임하는 노드부터 다음 모델로`);
+    notify(record);
+    return true;
+  }
+  // quota-watch가 노드 터미널에서 한도 메시지를 보면 부른다. 배너는 그대로 보이게 false를 돌려준다.
+  function onQuotaHit(task, hit) {
+    const ref = task?.id ? taskToNode.get(task.id) : null;
+    const record = ref && recordOf(ref.runId);
+    const node = record && nodeOf(record.run, ref.nodeId);
+    if (!node || node.taskId !== task.id) return false;
+    markExhausted(record, node, hit?.provider ?? node.assignment?.provider);
+    return false;
+  }
 
   // 담당 CLI를 직접 고른다(고정). 못 쓴 노드·실패한 노드를 다른 CLI로 다시 돌릴 때.
   function reassign(runId, nodeId, provider) {
@@ -671,6 +708,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     keepBranch,
     removeRun,
     receipts: runId => api.pipelineReceipts?.(runId) ?? Promise.resolve([]),
+    onQuotaHit,
+    markExhausted: (runId, nodeId, providerId) => { const record = recordOf(runId); const node = record && nodeOf(record.run, nodeId); return node ? markExhausted(record, node, providerId) : false; },
     restore
   };
 }

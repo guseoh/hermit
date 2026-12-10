@@ -1,0 +1,156 @@
+/* 고도화 레인 B: Git 개요 탭(G1·G2·G3·G5)과 커밋 상자 검사 줄(G3·G6). 색은 상태에만 쓴다(원칙 2). */
+
+/* G3: 상태바 Git 메뉴 맨 위 계정 줄 */
+.git-pop-account { border-bottom: 1px solid var(--border); border-radius: var(--radius-sm) var(--radius-sm) 0 0; padding-bottom: 2px; }
+.git-pop-account .git-pop-name { font-family: inherit; color: var(--muted-foreground); }
+.git-pop-account[data-severity="warn"] .git-pop-meta { color: var(--warning-foreground); }
+.git-pop-account:disabled { opacity: 1; cursor: default; }
+
+/* G3·G6: 커밋 상자 검사 줄(경고만, 막지 않음) */
+.commit-checks { display: flex; flex-wrap: wrap; gap: 4px 10px; min-width: 0; color: var(--muted-foreground); font-size: var(--text-2xs); }
+.commit-checks[hidden] { display: none; }
+.commit-check { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.commit-check .workbench-icon { width: 12px; height: 12px; flex: 0 0 12px; }
+.commit-check-warn { color: var(--warning-foreground); }
+
+/* Git 개요 탭(§6.2) */
+.git-overview { overflow: auto; container-type: inline-size; }
+.gov-inner { width: 100%; max-width: 960px; margin: 0 auto; padding-bottom: 24px; box-sizing: border-box; }
+.gov-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 16px 16px 8px; }
+.gov-top h2 { margin: 0 8px 0 0; font-size: var(--text-base); font-weight: 600; }
+.gov-repo { flex: 1 1 220px; min-width: 0; max-width: 420px; height: 28px; font-size: var(--text-xs); }
+.gov-section { margin: 8px 16px 0; padding: 12px 0 4px; border-top: 1px solid var(--border); }
+.gov-section-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.gov-section-head h3 { margin: 0; font-size: var(--text-sm); font-weight: 600; }
+.gov-section-body { min-width: 0; }
+.gov-muted { margin: 4px 0; color: var(--muted-foreground); font-size: var(--text-xs); }
+.gov-note { margin: 6px 0 0; color: var(--muted-foreground); font-size: var(--text-2xs); }
+.gov-identity { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0; font-size: var(--text-xs); }
+.gov-identity dt { color: var(--muted-foreground); }
+.gov-identity dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.gov-warnings { display: grid; gap: 4px; margin: 8px 0 0; padding: 0; list-style: none; font-size: var(--text-xs); }
+.gov-warning { display: flex; align-items: flex-start; gap: 6px; color: var(--warning-foreground); }
+.gov-warning-icon .workbench-icon, .gov-warning-icon { width: 14px; height: 14px; flex: 0 0 14px; }
+.gov-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; font-size: var(--text-xs); color: var(--muted-foreground); }
+.gov-input { width: min(320px, 100%); height: 28px; padding: 0 8px; font-size: var(--text-xs); }
+.gov-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.gov-actions button { min-height: 26px; height: 26px; padding: 0 10px; font-size: var(--text-xs); }
+.gov-activity-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.gov-github-reason { font-size: var(--text-2xs); }
+
+/* G1 잔디: 칸 10px·간격 2px, 단색 4단계(전경색 투명도). 초록색을 쓰지 않는다. */
+.heatmap { min-width: 0; }
+.heatmap-stats { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 6px; font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.heatmap-body { overflow-x: auto; padding-bottom: 2px; }
+.heatmap-months { display: grid; grid-template-columns: repeat(53, 10px); column-gap: 2px; height: 14px; font-size: 9px; color: var(--muted-foreground); white-space: nowrap; }
+.heatmap-grid { display: grid; gap: 2px; width: max-content; }
+.heatmap-row { display: grid; grid-template-columns: repeat(53, 10px); gap: 2px; }
+.heatmap-cell {
+  width: 10px; height: 10px; min-height: 0; padding: 0; border: 0; border-radius: 2px; box-shadow: none;
+  background: color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+.heatmap-cell[data-level="1"] { background: color-mix(in srgb, var(--foreground) 15%, transparent); }
+.heatmap-cell[data-level="2"] { background: color-mix(in srgb, var(--foreground) 35%, transparent); }
+.heatmap-cell[data-level="3"] { background: color-mix(in srgb, var(--foreground) 60%, transparent); }
+.heatmap-cell[data-level="4"] { background: color-mix(in srgb, var(--foreground) 90%, transparent); }
+.heatmap-cell[data-future] { visibility: hidden; }
+.heatmap-cell:focus-visible, .heatmap-cell[aria-pressed="true"] { outline: 2px solid var(--ring, var(--foreground)); outline-offset: 1px; }
+.heatmap-legend { display: flex; align-items: center; gap: 3px; margin-top: 6px; font-size: var(--text-2xs); color: var(--muted-foreground); }
+.heatmap-legend span:first-child { margin-right: 3px; }
+.heatmap-legend span:last-child { margin-left: 3px; }
+.heatmap-day { display: grid; gap: 2px; margin-top: 8px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-subtle); }
+.heatmap-day[hidden] { display: none; }
+.heatmap-day-head { font-size: var(--text-xs); font-weight: 600; margin-bottom: 2px; }
+.heatmap-note { margin: 0; font-size: var(--text-xs); color: var(--muted-foreground); }
+.heatmap-commit {
+  display: grid; grid-template-columns: minmax(60px, 140px) 44px minmax(0, 1fr); align-items: center; gap: 8px; width: 100%;
+  min-height: 24px; padding: 0 6px; border: 0; box-shadow: none; background: transparent; color: var(--foreground);
+  font-size: var(--text-xs); font-weight: 400; text-align: left; border-radius: var(--radius-sm);
+}
+.heatmap-commit:hover { background: color-mix(in srgb, var(--accent) 55%, transparent); }
+.heatmap-commit-repo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); }
+.heatmap-commit-time { font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
+.heatmap-commit-subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (forced-colors: active) {
+  .heatmap-cell { forced-color-adjust: none; background: Canvas; outline: 1px solid CanvasText; }
+  .heatmap-cell[data-level="1"] { background: color-mix(in srgb, CanvasText 25%, Canvas); }
+  .heatmap-cell[data-level="2"] { background: color-mix(in srgb, CanvasText 50%, Canvas); }
+  .heatmap-cell[data-level="3"] { background: color-mix(in srgb, CanvasText 75%, Canvas); }
+  .heatmap-cell[data-level="4"] { background: CanvasText; }
+}
+
+/* G2 워크트리 표 */
+.wt-toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.wt-toolbar button { min-height: 26px; height: 26px; padding: 0 10px; font-size: var(--text-xs); }
+.wt-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.wt-table { width: 100%; border-collapse: collapse; font-size: var(--text-xs); white-space: nowrap; }
+.wt-table th { position: sticky; top: 0; padding: 4px 8px; text-align: left; font-weight: 500; color: var(--muted-foreground); background: var(--surface-subtle); border-bottom: 1px solid var(--border); }
+.wt-table td { padding: 3px 8px; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); vertical-align: middle; }
+.wt-table tr:last-child td { border-bottom: 0; }
+.wt-table tr[data-main] .wt-path { font-weight: 600; }
+.wt-path { max-width: 260px; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); }
+.wt-branch { max-width: 200px; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); }
+.wt-base { color: var(--muted-foreground); font-family: var(--mono); }
+.wt-num, .wt-time { font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
+.wt-num[data-dirty] { color: var(--foreground); font-weight: 600; }
+.wt-status, .wt-links, .wt-merged { color: var(--muted-foreground); }
+.wt-linked { display: inline-flex; align-items: center; gap: 3px; }
+.wt-linked-item { display: inline-flex; width: 14px; height: 14px; }
+.wt-linked-item svg, .wt-linked-item .agent-tile { width: 14px; height: 14px; }
+.wt-linked-more { color: var(--muted-foreground); font-size: var(--text-2xs); }
+.wt-actions { width: 28px; text-align: right; }
+.wt-actions button { min-height: 22px; height: 22px; width: 24px; padding: 0; }
+/* 정리 대화상자 */
+.wt-cleanup-list { display: grid; gap: 6px; max-height: 50vh; overflow: auto; }
+.wt-cleanup-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.wt-cleanup-label { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.wt-cleanup-label span { display: grid; min-width: 0; }
+.wt-cleanup-label small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); }
+.wt-cleanup-meta { grid-column: 1; color: var(--muted-foreground); font-size: var(--text-2xs); padding-left: 24px; }
+.wt-cleanup-branch { grid-column: 2; grid-row: 1; display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-xs); white-space: nowrap; }
+/* G5 커밋 기록과 그래프. 레인은 단색으로 두고 투명도만 달리한다. */
+.cg-toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.cg-toolbar select, .cg-toolbar input, .cg-toolbar button { min-height: 26px; height: 26px; font-size: var(--text-xs); }
+.cg-toolbar select { max-width: 200px; }
+.cg-filter { width: 120px; min-width: 0; padding: 0 8px; }
+.cg-filter[data-filter="search"] { flex: 1 1 180px; width: auto; }
+.cg-status { margin: 0 0 6px; }
+.cg-status[data-error] { color: var(--destructive); }
+.cg-list { max-height: 560px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.cg-row { display: flex; align-items: stretch; height: 40px; min-width: 0; }
+.cg-row + .cg-row .cg-text { border-top: 1px solid color-mix(in srgb, var(--border) 50%, transparent); }
+.cg-row:hover, .cg-row:focus-within { background: var(--surface-subtle); }
+.cg-row[data-match="false"] { opacity: .38; }
+.cg-row[data-match="true"] .cg-subject { font-weight: 600; }
+.cg-open { display: flex; align-items: stretch; flex: 1 1 auto; min-width: 0; height: 40px; min-height: 40px; padding: 0 0 0 4px; gap: 4px; border: 0; border-radius: 0; background: none; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.cg-open:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.cg-lanes { flex: 0 0 auto; color: var(--foreground); overflow: visible; }
+.cg-edge { fill: none; stroke: currentColor; stroke-width: 1.6; }
+.cg-dot { fill: var(--background); stroke: currentColor; stroke-width: 1.8; }
+.cg-dot-merge { fill: currentColor; }
+.cg-dot-head { fill: currentColor; stroke-width: 3; }
+.cg-lane-0 { opacity: 1; } .cg-lane-1 { opacity: .62; } .cg-lane-2 { opacity: .8; } .cg-lane-3 { opacity: .48; } .cg-lane-4 { opacity: .7; } .cg-lane-5 { opacity: .55; }
+.cg-text { display: flex; flex-direction: column; justify-content: center; gap: 1px; flex: 1 1 auto; min-width: 0; padding-right: 4px; }
+.cg-line { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-xs); }
+.cg-subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cg-meta { display: flex; gap: 8px; min-width: 0; color: var(--muted-foreground); font-size: var(--text-2xs); white-space: nowrap; }
+.cg-hash { font-family: var(--mono); }
+.cg-author { overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+.cg-time { font-variant-numeric: tabular-nums; }
+.cg-tag-merge { padding: 0 4px; border: 1px solid var(--border); border-radius: 3px; }
+.cg-refs { display: inline-flex; gap: 4px; flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.cg-ref { flex: 0 1 auto; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 5px; border: 1px solid var(--border); border-radius: 3px; font: var(--text-2xs)/16px var(--mono); color: var(--muted-foreground); }
+.cg-ref[data-kind="branch"] { color: var(--foreground); }
+.cg-ref[data-current] { background: var(--foreground); border-color: var(--foreground); color: var(--background); }
+.cg-ref[data-kind="remote"] { border-style: dashed; }
+.cg-ref[data-kind="tag"]::before { content: "tag "; opacity: .7; }
+.cg-more { flex: 0 0 28px; align-self: center; min-height: 24px; height: 24px; width: 24px; padding: 0; margin-right: 4px; opacity: 0; }
+.cg-row:hover .cg-more, .cg-row:focus-within .cg-more { opacity: 1; }
+.cg-compare-patch { max-height: 50vh; }
+@media (forced-colors: active) {
+  .cg-lane-0, .cg-lane-1, .cg-lane-2, .cg-lane-3, .cg-lane-4, .cg-lane-5 { opacity: 1; }
+  .cg-ref[data-current] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+}
+/* G6 커밋 전 검사 줄과 푸시 줄 */
+.commit-check-ok { color: var(--muted-foreground); }
+.commit-check-push { flex-basis: 100%; font-family: var(--mono); }

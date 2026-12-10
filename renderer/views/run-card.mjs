@@ -6,6 +6,8 @@
 // - 주 동작은 버튼 하나, 나머지는 ⋯ 메뉴. 상태는 색 테두리가 아니라 아이콘과 글자로 보인다.
 // 순수 함수(상태 판정·묶기·이유 줄·카드 모델)는 DOM 없이 node --test로 검증한다(test/run-card.test.cjs).
 
+import { verifyResult, checkKind } from '../agents/verify-result.mjs';
+
 // ── 상태 판정(B1 아이콘 이름) ──────────────────────────────────
 const PIPELINE_RUN_STATE = {
   pending: 'idle', running: 'working', awaiting_gate: 'approval', awaiting_choice: 'confirm',
@@ -73,13 +75,16 @@ const firstLine = (value, max = 160) => String(value ?? '').split(/\r?\n/).map(l
 
 const FINISHED_PIPELINE = ['completed', 'failed', 'aborted'];
 
-// 검증 결과 한 줄(D2 구분: 통과 · 실패 · 건너뜀(프로필 없음)).
+// 검증 결과 한 줄(D2 구분: 검사 통과 · 실패 · 판정 불가 · 건너뜀(프로필 없음)). 작업 완료 여부는 pipelineReason이 앞에 붙인다.
 export function verifyLine(step) {
   if (!step || step.kind !== 'verify') return '';
   const name = step.profileName || '테스트';
-  if (step.status === 'completed') return `검증 통과 · ${name}${step.evidence?.stale ? ' · 이후 파일이 바뀜' : ''}`;
-  if (step.status === 'failed') return `검증 실패 · ${name}${step.error ? ' · ' + firstLine(step.error, 120) : ''}`;
-  if (step.status === 'skipped') return `검증 건너뜀 · ${step.command ? name : '실행 프로필 없음'}`;
+  if (step.status === 'completed') return `검사 통과 · ${name}${step.evidence?.stale ? ' · 이후 파일이 바뀜' : ''}`;
+  if (step.status === 'failed') {
+    const unknown = checkKind(step.evidence?.verdict) === 'unknown';
+    return `${unknown ? '검사 판정 불가' : '검사 실패'} · ${name}${step.error ? ' · ' + firstLine(step.error, 120) : ''}`;
+  }
+  if (step.status === 'skipped') return step.command && step.skippedReason !== 'no-profile' ? `검사 건너뜀 · ${name}` : '검사 건너뜀(프로필 없음)';
   return '';
 }
 
@@ -99,13 +104,16 @@ export function pipelineReason(run, { countdown = '' } = {}) {
     case 'awaiting_choice':
       return { tone: 'confirm', text: '결과 고르기: 비교 화면에서 고른 결과를 합친 뒤 계속하세요.' };
     case 'failed':
+      // D2: 검증 단계에서 멈췄으면 에이전트 작업은 끝났다(작업 완료 · 검사 실패).
+      if (step?.kind === 'verify') return { tone: 'failed', text: '작업 완료 · ' + verifyLine(step) };
       return { tone: 'failed', text: firstLine(step?.error) || `${step?.title ?? '단계'} 실패` };
     case 'interrupted':
       return { tone: 'blocked', text: firstLine(step?.error) || '끊김: 같은 세션으로 재개하거나 단계를 다시 실행하세요.' };
     case 'completed': {
       const verify = [...(run.steps ?? [])].reverse().find(item => item.kind === 'verify' && item.status !== 'pending');
       const line = verifyLine(verify);
-      return line ? { tone: verify.status === 'failed' ? 'failed' : 'done', text: line } : null;
+      const result = verifyResult(run);
+      return { tone: ['failed', 'unknown'].includes(result.check) ? 'failed' : 'done', text: '작업 완료 · ' + (line || result.checkLabel) };
     }
     case 'running':
       if (countdown) return { tone: 'info', text: countdown };
@@ -164,9 +172,17 @@ export function dagReason(run, summaryLine = node => node.summaryLine ?? '') {
   const blocked = (run.nodes ?? []).find(node => node.status === 'blocked');
   if (blocked) return { tone: blocked.blockedReason === 'gate' ? 'approval' : 'confirm', text: `${blocked.title}: ${firstLine(blocked.summaryLine || summaryLine(blocked)) || '막힘'}` };
   const failed = (run.nodes ?? []).find(node => node.status === 'failed');
-  if (failed) return { tone: 'failed', text: `${failed.title}: ${firstLine(failed.error) || '실패'}` };
-  if (run.integration?.status === 'merged') return { tone: 'done', text: '기준 브랜치에 병합함' };
-  if (run.integration?.status === 'kept') return { tone: 'done', text: '통합 브랜치로 남김' };
+  if (failed) {
+    // D2: 검사에서 진 노드는 '작업 완료 · 검사 실패'로 나눠 보인다.
+    const check = checkKind(failed.verifyResult?.verdict);
+    const prefix = check === 'failed' ? '작업 완료 · 검사 실패 · ' : check === 'unknown' ? '작업 완료 · 검사 판정 불가 · ' : '';
+    return { tone: 'failed', text: `${failed.title}: ${prefix}${firstLine(failed.error) || '실패'}` };
+  }
+  const result = verifyResult(run);
+  const check = result && result.check !== 'none' ? ' · ' + result.checkLabel : '';
+  if (run.integration?.status === 'merged') return { tone: 'done', text: '기준 브랜치에 병합함' + check };
+  if (run.integration?.status === 'kept') return { tone: 'done', text: '통합 브랜치로 남김' + check };
+  if (run.status === 'completed') return { tone: 'done', text: result.label };
   return null;
 }
 
@@ -253,6 +269,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const taskId = chip.taskIds[0];
     if (!taskId) return;
     const info = window.taskSessionInfo?.(taskId);
+    // D1: 이동하기 전 자리를 남겨 Alt+←로 돌아온다.
+    window.hermitReturnFlow?.remember?.();
     if (info?.tab) window.activateWorkAreaTab?.(info.tab);
     else await window.resumeTaskSession?.(taskId);
   }

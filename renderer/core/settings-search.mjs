@@ -3,7 +3,8 @@
 export const settingsAliases = [
   { phrases: ['새 터미널 위치', '기본 경로', '시작 경로', '기본 폴더', '시작 위치', '시작 폴더'], terms: ['시작 폴더'] },
   { phrases: ['스크롤 안 됨', '스크롤 안됨', '스크롤 안 되', '스크롤이 안', '휠', 'wheel', 'scroll'], terms: ['휠', '스크롤'] },
-  { phrases: ['이어 받기', '이어받기', '인계', '핸드오프', 'handoff'], terms: ['이어받', '인계'] }
+  { phrases: ['이어 받기', '이어받기', '인계', '핸드오프', 'handoff'], terms: ['이어받', '인계'] },
+  { phrases: ['noreply', '커밋 신원', '커밋 이메일', 'user.email', '신원'], terms: ['이메일'] }
 ];
 
 const squash = text => String(text ?? '').trim().toLowerCase().replace(/\s+/g, ' ');

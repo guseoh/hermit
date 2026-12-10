@@ -75,7 +75,9 @@ const terminalKeyNotes = [
   ['Ctrl+F · PgUp/PgDn', 'PDF: 문서에서 찾기 · 앞뒤 쪽'],
   // G4: diff 탭에 포커스가 있을 때
   ['F7 / Alt+↓ · Shift+F7 / Alt+↑', 'diff 탭: 다음·이전 변경 묶음'],
-  ['Alt+Shift+↓ / Alt+Shift+↑', 'diff 탭: 변경 목록의 다음·이전 파일']
+  ['Alt+Shift+↓ / Alt+Shift+↑', 'diff 탭: 변경 목록의 다음·이전 파일'],
+  // D1: 실행 알림·카드로 이동한 뒤(돌아갈 자리가 있을 때만 가로챈다)
+  ['Alt+←', '실행 알림·카드로 이동하기 전 자리로 돌아가기']
 ];
 
 let keybindings = [];
