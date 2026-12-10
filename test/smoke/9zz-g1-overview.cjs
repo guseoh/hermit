@@ -54,7 +54,10 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, profile }) 
   const folders = await evaluate('JSON.stringify(window.hermitGitOverview.state.activity.repos)');
   const again = await evaluate(`api.gitActivity({ source: 'local', folders: ${folders}, emails: ['9+me@users.noreply.github.com'] }).then(r => ({ cached: r.cachedRepos, repos: r.repos.length, elapsed: r.elapsedMs }))`);
   assert.equal(again.cached, again.repos, '모두 캐시');
-  assert.ok(again.elapsed < 500, '다시 열기 ' + again.elapsed + 'ms');
+  // 캐시여도 저장소마다 git rev-parse를 한 번 띄운다. GitHub의 Windows 실행기는 그 비용만 수백 ms라(543ms로 실패한 적 있음)
+  // CI에서는 1.5초까지 둔다. 캐시가 깨지면 위의 '모두 캐시'에서 잡힌다.
+  const reopenLimit = process.env.CI ? 1500 : 500;
+  assert.ok(again.elapsed < reopenLimit, '다시 열기 ' + again.elapsed + 'ms (한도 ' + reopenLimit + 'ms)');
   // 4단계 단색: 오늘 칸은 1 이상, 초록색 아님
   const today = await evaluate('(() => { const d = new Date(); const p = n => String(n).padStart(2, "0"); const key = d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()); const cell = document.querySelector(`.git-overview .heatmap-cell[data-day="${key}"]`); return { level: Number(cell.dataset.level), title: cell.title, color: getComputedStyle(cell).backgroundColor }; })()');
   assert.ok(today.level >= 1);
