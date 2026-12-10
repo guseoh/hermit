@@ -293,10 +293,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           null,
           [window.hermitComposerDock?.isOpen?.() ? '스마트 컴포저 닫기' : '스마트 컴포저 열기', () => window.hermitComposerDock?.toggle?.()]
         ];
+      // D3: 이 패인(에이전트 실행)의 세션 기준점 이후 변경을 검토 패널에서 본다(터미널 줄 메뉴와 같은 동작).
+      const shown = window.hermitReviewScope?.showRun
+        ? [...entries, null, ['이 실행의 변경 보기', () => window.hermitReviewScope.showRun(pane, pane.tab?.task ?? null)]]
+        : entries;
       window.showContextMenu?.(
-        entries,
+        shown,
         Math.max(8, rect.right - 210),
-        Math.max(12, rect.top - entries.length * 30 - 16),
+        Math.max(12, rect.top - shown.length * 30 - 16),
         window.hermitAgents?.name?.(ctx.provider) || '에이전트'
       );
     };

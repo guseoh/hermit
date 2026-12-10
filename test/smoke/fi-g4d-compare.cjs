@@ -61,10 +61,17 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, profile }) 
   await evaluate(`(async () => { const p = panes.get(${json(id)}); const snap = await api.checkpointCreate(${json(repo)}, p.id, '세션 시작'); p.baselineCheckpoint = { taskId: p.id, ref: snap.ref, commit: snap.commit }; p.agentName = 'claude'; return snap.ref; })()`);
   write('app.js', 'const a = 1;\nconst b = 4;\n');
   write('added.txt', 'from the run\n');
+  const menuItem = `([...document.querySelectorAll('[popover] [role=menuitem]')].find(item => item.textContent === '이 실행의 변경 보기'))`;
+  // 실행 줄(E1) ⋯ 메뉴에도 같은 항목이 있다.
+  const strip = `document.querySelector('.agent-strip[data-pane-id="' + ${json(id)} + '"]')`;
+  await evaluate(`(() => { const p = panes.get(${json(id)}); p.agentState = 'started'; window.hermitAgentStrip.syncPane(p); return 0; })()`);
+  await waitFor(() => evaluate(`!!${strip} && !${strip}.hidden`), 'agent strip shown', 15000);
+  await evaluate(`${strip}.querySelector('.agent-strip-more').click(); 0`);
+  await waitFor(() => evaluate(`!!${menuItem}`), 'run strip menu item');
+  await evaluate(`document.querySelector('[popover]:popover-open')?.hidePopover(); 0`);
   const terminalRow = `([...document.querySelectorAll('#terminal-rows [data-terminal-row]')].find(row => [${json(id)}, panes.get(${json(id)}).tab?.id].includes(row.dataset.terminalRow)))`;
   await waitFor(() => evaluate(`!!${terminalRow}`), 'terminal row');
   await evaluate(`(() => { const row = ${terminalRow}; const rect = row.getBoundingClientRect(); row.querySelector('.terminal-row-main, button')?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: rect.left + 20, clientY: rect.top + 10 })) || row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: rect.left + 20, clientY: rect.top + 10 })); return 0; })()`);
-  const menuItem = `([...document.querySelectorAll('[popover] [role=menuitem]')].find(item => item.textContent === '이 실행의 변경 보기'))`;
   await waitFor(() => evaluate(`!!${menuItem}`), 'run changes menu item');
   await shot('fi-g4d-menu');
   await evaluate(`${menuItem}.click(); 0`);
