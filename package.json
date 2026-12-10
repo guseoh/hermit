@@ -49,6 +49,7 @@
     "files": [
       "**/*",
       "!test/**",
+      "!scripts/**",
       "!docs/**",
       "!profile/**",
       "!dist/**",
