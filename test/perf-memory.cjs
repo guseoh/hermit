@@ -7,6 +7,7 @@ const fs = require('node:fs'), os = require('node:os'), path = require('node:pat
 const { spawn, execFileSync } = require('node:child_process');
 const { once } = require('node:events');
 const { setTimeout: sleep } = require('node:timers/promises');
+const { keepRendering } = require('./perf-switches.cjs');
 
 const args = process.argv.slice(2);
 const soakIndex = args.indexOf('--soak');
@@ -79,7 +80,7 @@ async function closeAllWorkTabs() {
 (async () => {
   const results = { repo, at: new Date().toISOString(), scenes: {} };
   let stderr = '';
-  const app = spawn(require(path.join(repo, 'node_modules', 'electron')), ['--remote-debugging-port=0', '.'],
+  const app = spawn(require(path.join(repo, 'node_modules', 'electron')), [...keepRendering, '--remote-debugging-port=0', '.'],
     { cwd: repo, env: { ...process.env, AGENT_WORKBENCH_PROFILE: profile }, windowsHide: true });
   app.stderr.on('data', d => { stderr += d; }); app.stdout.resume();
   const port = await waitFor(async () => /ws:\/\/127\.0\.0\.1:(\d+)/.exec(stderr)?.[1]);

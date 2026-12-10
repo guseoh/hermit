@@ -10,6 +10,7 @@ const fs = require('node:fs'), os = require('node:os'), path = require('node:pat
 const { spawn, execFileSync } = require('node:child_process');
 const { once } = require('node:events');
 const { setTimeout: sleep } = require('node:timers/promises');
+const { keepRendering } = require('./perf-switches.cjs');
 
 const args = process.argv.slice(2);
 const option = (name, fallback) => { const i = args.indexOf('--' + name); return i >= 0 ? args[i + 1] : fallback; };
@@ -17,7 +18,8 @@ const cycles = Number(option('cycles', 50));
 const lines = Number(option('lines', 20000));
 const only = new Set(String(option('only', 'churn,concurrency,crash,multibyte')).split(','));
 const limits = { heapGrowthMB: 25, leftoverPanes: 0, leftoverCanvases: 0, leftoverShells: 0, maxInputLatencyMs: 2000, lostLines: 0, crashLeftovers: 0, corruptedLines: 0 };
-const repo = path.join(__dirname, '..');
+// 다른 커밋과 비교할 때는 HERMIT_PERF_REPO에 그 커밋의 worktree 경로를 준다.
+const repo = path.resolve(process.env.HERMIT_PERF_REPO || path.join(__dirname, '..'));
 
 function processes() {
   const out = execFileSync('powershell.exe', ['-NoProfile', '-Command',
@@ -37,7 +39,7 @@ async function launch() {
   fs.writeFileSync(path.join(profile, 'workbench-state.json'), JSON.stringify({ version: 1, values: { 'agent-workbench-tasks-v1': '[]', 'agent-open-tasks': '[]' } }));
   let stderr = '', serial = 0, socket;
   const pending = new Map();
-  const app = spawn(require(path.join(repo, 'node_modules', 'electron')), ['--remote-debugging-port=0', '.'],
+  const app = spawn(require(path.join(repo, 'node_modules', 'electron')), [...keepRendering, '--remote-debugging-port=0', '.'],
     { cwd: repo, env: { ...process.env, AGENT_WORKBENCH_PROFILE: profile }, windowsHide: true });
   app.stderr.on('data', d => { stderr += d; }); app.stdout.resume();
   const command = (method, params = {}) => new Promise(resolve => { const id = ++serial; pending.set(id, resolve); socket.send(JSON.stringify({ id, method, params })); });

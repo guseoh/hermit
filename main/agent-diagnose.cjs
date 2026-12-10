@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const agents = require('../agents.js');
+const { cmdShellSpawn } = require('./cmd-shell.cjs');
 
 // 로그인 확인 방법과 대화 재개 방식(Hermit이 실제로 쓰는 방법).
 const methods = {
@@ -222,8 +223,9 @@ function defaultExecHelp(file, args, cwd, shellExe) {
           });
         return;
       }
-      const useShell = /\.(?:cmd|bat)$/i.test(resolved);
-      execFile(resolved, args, { cwd, windowsHide: true, timeout: 10000, shell: useShell, maxBuffer: 2 * 1024 * 1024 }, (err, stdout, stderr) => {
+      // .cmd·.bat은 shell로 띄우되 경로를 따옴표로 감싼다(cmd-shell). args는 고정 도움말 플래그다.
+      const launch = cmdShellSpawn(resolved);
+      execFile(launch.command, args, { cwd, windowsHide: true, timeout: 10000, shell: launch.shell, maxBuffer: 2 * 1024 * 1024 }, (err, stdout, stderr) => {
         if (err && !stdout) return resolve('');
         resolve(String(stdout || stderr || ''));
       });

@@ -5,6 +5,7 @@ const { spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
 const { killProcessTree } = require('../process-tree.cjs');
 const agents = require('../agents.js');
+const { cmdShellSpawn } = require('./cmd-shell.cjs');
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const safeValuePattern = /^[A-Za-z0-9._:-]{1,64}$/;
@@ -248,9 +249,11 @@ function createChatRunner({ probe, shellExe, sendEvent }) {
 
     const executablePath = resolveChatExecutable(found.file);
     const spec = buildSpawnSpec(provider, executablePath, { prompt: text, sessionId, permissionMode, model, effort, capabilities });
-    // .cmd/.bat은 Node 보안 패치(CVE-2024-27980) 때문에 shell: true를 유지하되, args에는 고정 플래그와 UUID만 넣는다.
-    const child = spawn(spec.command, spec.args, {
-      cwd, windowsHide: true, shell: /\.(?:cmd|bat)$/i.test(spec.command),
+    // .cmd/.bat은 Node 보안 패치(CVE-2024-27980) 때문에 shell: true로 띄운다. 경로는 따옴표로 감싸고(cmd-shell),
+    // args에는 고정 플래그와 검사한 값(UUID·허용 문자 모델명)만 넣는다.
+    const launch = cmdShellSpawn(spec.command);
+    const child = spawn(launch.command, spec.args, {
+      cwd, windowsHide: true, shell: launch.shell,
       env: { ...process.env, HERMIT_ENV: '1', NO_COLOR: '1', ...pickChatEnv(extraEnv) }
     });
     if (child.stdin) {
