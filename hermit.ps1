@@ -167,7 +167,7 @@ function Write-HermitOffline {
 
 switch ($Command) {
     'job' {
-        if ($env:HERMIT_CAP) { throw '제한된 세션입니다.' }
+        if ($env:HERMIT_CAP -or $env:HERMIT_JOBS -eq '0') { throw '제한된 세션입니다.' }
         $entry = Join-Path $PSScriptRoot 'main/background.cjs'
         $node = (Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
         if ($Target -eq 'wait') { & $node $entry wait $Rest[0] $Timeout }
@@ -176,6 +176,7 @@ switch ($Command) {
     }
     'remote' {
         if ($env:HERMIT_CAP -or $Target -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$') { throw 'SSH 별칭을 확인하세요.' }
+        if ($env:HERMIT_REMOTE -eq '0') { throw '원격 조회가 꺼져 있습니다.' }
         $ssh = Join-Path $env:SystemRoot 'System32/OpenSSH/ssh.exe'
         $result = & $ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no -o ClearAllForwardings=yes -o ConnectTimeout=8 $Target 'hermit job list'
         if ($LASTEXITCODE -ne 0) { throw '원격 상태를 확인하지 못했습니다. 작업을 다시 시작하지 않았습니다.' }
@@ -184,7 +185,7 @@ switch ($Command) {
             $jobs = @($jobs | Where-Object { $_.id -eq $RunId })
             if ($jobs.Count -ne 1) { throw '원격 실행 ID를 확인할 수 없습니다. 재실행하지 않았습니다.' }
         }
-        [PSCustomObject]@{ hostAlias = $Target; jobs = @($jobs | Select-Object id, state, updatedAt) } | ConvertTo-Json -Depth 5
+        [PSCustomObject]@{ hostAlias = $Target; mode = 'experimental-read-only'; jobs = @($jobs | Select-Object id, state, updatedAt) } | ConvertTo-Json -Depth 5
     }
     'runtime' {
         $result = Invoke-HermitPipe @{ op = 'runtime'; version = 1 }

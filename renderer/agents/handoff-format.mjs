@@ -308,7 +308,7 @@ export function formatHandoffV2({
   }
   const cleanQueue = (Array.isArray(queuedPrompts) ? queuedPrompts : []).map(q => String(q ?? '').trim()).filter(Boolean);
   if (cleanQueue.length) {
-    refParts.push({ id: 'queue', title: '대기열', body: cleanQueue.map((q, i) => `${i + 1}. ${q}`).join('\n') });
+    refParts.push({ id: 'queue', title: '대기열', body: '후속 요청 ' + cleanQueue.length + '건은 별도 대기열에서 처리합니다. 이 인계문으로 실행하지 마세요.' });
   }
   const cleanPlanner = String(planner ?? '').trim();
   if (cleanPlanner) {

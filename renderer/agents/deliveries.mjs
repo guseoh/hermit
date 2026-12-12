@@ -22,6 +22,9 @@ export function advance(delivery, run, taskId, now = Date.now()) {
       (run.turnStartedAt != null && run.turnStartedAt < (delivery.acceptedAt || delivery.at)))) return delivery;
   const matches = (delivery.toPaneId && run.paneId === delivery.toPaneId) || (delivery.toTaskId && taskId === delivery.toTaskId);
   if (!matches) return delivery;
+  if (delivery.executionId && delivery.state === 'sent' && ['ended','failed','unknown'].includes(run.status)) {
+    return { ...delivery, state: run.status === 'unknown' ? 'uncertain' : 'failed', doneAt: now };
+  }
   if (run.status === 'working' || run.status === 'waiting') {
     if (delivery.state === 'accepted') return delivery;
     // 턴 시작 시각(main/runs.cjs)이 전달 뒤여야 한다. 1초 여유는 붙여 넣기와 기록 사이의 순서 차이.
@@ -76,7 +79,9 @@ if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
       const next = advance(item, run, taskId);
       if (next !== item) {
         dirty = true;
-        if (next.state === 'accepted' && next.kind === 'handoff') window.hermitAgentTurns?.finishTransfer(next.toTaskId, true);
+        if (item.state === 'sent' && next.kind === 'handoff') {
+          window.hermitAgentTurns?.finishTransfer(next.toTaskId, next.state === 'accepted');
+        }
       }
       return next;
     });

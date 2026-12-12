@@ -519,7 +519,10 @@ app.whenReady().then(() => {
   });
   handle('resource-snapshot', async () => {
     const snapshot = await resourceSnapshot(shellExe, app.getAppMetrics(), sessions);
-    snapshot.background = require('./main/background.cjs').list(app.getPath('userData')).slice(0, 10);
+    if (process.env.HERMIT_JOBS !== '0') {
+      try { snapshot.background = require('./main/background.cjs').list(app.getPath('userData')).slice(0, 10); }
+      catch { snapshot.background = []; }
+    }
     return snapshot;
   });
 

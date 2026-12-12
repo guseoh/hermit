@@ -6,6 +6,7 @@ function createAdapter(provider, registry = runtime) {
     ['stream','cancel','approval','usage','resume'].map(k => [k, provider.capabilities?.[k] === true])
   ));
   async function execute({id, input, session, signal, onEvent, approve}) {
+    if (process.env.HERMIT_PROVIDER_ADAPTER === '0') throw new Error('공급자 어댑터가 꺼져 있습니다.');
     if (!id || !capabilities.stream || (session && !capabilities.resume) ||
         (signal && !capabilities.cancel)) throw new Error('지원하지 않는 실행 옵션입니다.');
     signal?.throwIfAborted();
