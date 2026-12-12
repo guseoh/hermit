@@ -197,12 +197,17 @@ export function createModelPopoverController({
   let customModelMode = false;
   let customModelError = '';
 
-  let draft, original, renderedKey;
+  let draft, original, renderedKey, committed = false;
   const staging = mode === 'terminal';
+  // T10: 마우스 클릭·Enter·Space는 모두 버튼의 click 한 경로로 들어온다. 이미 고른 값을 다시 고르면(더블클릭·연타)
+  // 아무것도 실행하지 않아 같은 설정 변경이 두 번 나가지 않는다.
   function choose(patch) {
+    const now = staging ? draft : (getContext?.() ?? {});
+    const same = Object.entries(patch).every(([key, value]) => (now?.[key] ?? null) === (value ?? null));
+    if (same && !customModelMode) { if (!staging && 'model' in patch) { close(); triggerEl?.focus?.(); } return; }
     if (!staging) {
       onConfigChange?.({...patch,source:'user'});
-      if ('model' in patch) close();
+      if ('model' in patch) { close(); triggerEl?.focus?.(); }   // 키보드로 골라도 마우스로 골라도 초점은 원래 단추로
       else render();
       onSync?.();
       return;
@@ -580,8 +585,11 @@ export function createModelPopoverController({
         controls.append(button);
       };
       const commit = nextOnly => {
+        if (committed) return;   // T10: 같은 열림에서 적용은 한 번만(Enter 반복·연타)
+        committed = true;
         const now = getContext?.();
         close();
+        triggerEl?.focus?.();
         if (now?.pane !== original.pane || now?.provider !== provider || now?.pane?.runId !== original.runId || now?.pane?.exited) return;
         onConfigChange?.({...patch,nextOnly,source:'user'});
         onSync?.();
@@ -631,6 +639,7 @@ export function createModelPopoverController({
     const ctx = getContext?.() ?? {};
     original = {pane:ctx.pane,provider:ctx.provider,runId:ctx.pane?.runId};
     draft = {model:ctx.model ?? null,effort:ctx.effort ?? null};
+    committed = false;
     open = true;
     customModelMode = false;
     customModelError = '';
@@ -646,6 +655,9 @@ export function createModelPopoverController({
     }
     triggerEl?.setAttribute?.('aria-expanded', 'true');
     render();
+    // T10: 마우스로 열든 Enter로 열든 지금 고른 항목에 초점을 둔다(메뉴가 단추보다 DOM 앞에 있어 Tab으로는 들어갈 수 없다).
+    if (open && popoverEl?.matches?.(':popover-open'))
+      (popoverEl.querySelector('[data-model-id][data-active=true]') ?? popoverEl.querySelector('button:not(:disabled)'))?.focus({preventScroll:true});
   }
 
   function toggle() {
@@ -658,6 +670,8 @@ export function createModelPopoverController({
     if (!e.composedPath().includes(popoverEl) && !triggerEl?.contains(e.target)) close();
   };
   const onDocKeydown = e => {
+    // T10: 누르고 있는 Enter·Space의 반복 입력은 버튼을 다시 누르지 않는다(마우스 한 번 = 키 한 번).
+    if (e.repeat && (e.key === 'Enter' || e.key === ' ') && (popoverEl?.contains(e.target) || triggerEl?.contains?.(e.target))) { e.preventDefault(); return; }
     if (open && popoverEl.contains(e.target) && e.target.tagName==='BUTTON' && ['ArrowDown','ArrowRight','ArrowUp','ArrowLeft'].includes(e.key)) {
       e.preventDefault();
       const buttons=[...popoverEl.querySelectorAll('button:not(:disabled)')];

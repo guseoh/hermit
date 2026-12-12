@@ -1,0 +1,93 @@
+// T10: 모델·추론 메뉴를 실제 마우스·키보드 사건으로 고른다. 두 경로가 같은 결과를 내고, 더블클릭·연타·누르고 있는 Enter에도
+// 설정 적용은 한 번만 나간다. 메뉴는 열릴 때 고른 항목에 초점을 두고, 적용·Esc 뒤 초점은 원래 단추로 돌아온다.
+module.exports = async ({ command, evaluate, assert, fixtures, sleep }) => {
+  const cwd = JSON.stringify(fixtures[0].cwd);
+  const click = async (point, count = 1) => {
+    for (let n = 1; n <= count; n++) for (const type of ['mousePressed', 'mouseReleased'])
+      await command('Input.dispatchMouseEvent', { type, x: point.x, y: point.y, button: 'left', clickCount: n });
+  };
+  const key = async (name, { repeat = 0 } = {}) => {
+    const info = { Enter: { code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' }, ' ': { code: 'Space', windowsVirtualKeyCode: 32, text: ' ' },
+      ArrowDown: { code: 'ArrowDown', windowsVirtualKeyCode: 40 }, Escape: { code: 'Escape', windowsVirtualKeyCode: 27 } }[name];
+    await command('Input.dispatchKeyEvent', { type: 'keyDown', key: name, ...info });
+    for (let i = 0; i < repeat; i++) await command('Input.dispatchKeyEvent', { type: 'keyDown', key: name, autoRepeat: true, ...info });
+    await command('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code: info.code, windowsVirtualKeyCode: info.windowsVirtualKeyCode });
+  };
+  const at = selector => evaluate(`(()=>{const el=__t10.pane.section.querySelector(${JSON.stringify(selector)}); el.scrollIntoView({block:'nearest'}); const r=__t10.vis(el); return r.ok?{x:r.x,y:r.y}:null;})()`);
+  await evaluate(`(async()=>{
+    const strip=hermitAgentStrip,dock=hermitComposerDock,ms=hermitModelSwitch;
+    const pane=await newShellTab(${cwd},workAreaFor());
+    window.__t10={pane,prior:[strip.isEnabled(),dock.isOpen()],apply:ms.applyTerminalConfig,calls:[],vis:${require('../visible-control.cjs')},
+      caps:hermitComposerBar.capsCache.get('codex')};
+    strip.setEnabled(true); dock.setOpen(false);
+    ms.applyTerminalConfig=(p,patch)=>{__t10.calls.push(patch);};
+    Object.assign(pane,{agentName:'codex',agentState:'started',nextModel:null,nextEffort:null});
+    hermitSessions.setForTest(pane.id,{provider:'codex',model:'gpt-5.4'});
+    hermitComposerBar.capsCache.set('codex',{model:{supported:true},effort:{supported:true,values:['low','medium','high']}});
+    strip.syncPane(pane);
+    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+    return true;
+  })()`);
+  const state = () => evaluate(`(()=>{const pop=__t10.pane.section.querySelector('.agent-strip-popover'),a=document.activeElement;
+    return {open:pop.matches(':popover-open'),calls:__t10.calls.length,focus:a.dataset.modelId??a.dataset.effort??a.className,
+      model:pop.querySelector('[data-model-id][data-active=true]')?.dataset.modelId??null,effort:pop.querySelector('.cmp-effort-btn[aria-pressed=true]')?.dataset.effort??null};})()`);
+  try {
+    // ── 마우스 ──
+    await click(await at('.agent-strip-model'));
+    await sleep(120);
+    let s = await state();
+    assert.equal(s.open, true, 'mouse open');
+    assert.equal(s.focus, '', 'mouse open focuses chosen row (CLI 기본값 행 data-model-id="")');
+    await click(await at('.cmp-effort-btn[data-effort=high]'), 2);                 // 더블클릭
+    const models = await evaluate(`[...__t10.pane.section.querySelectorAll('.agent-strip-popover [data-model-id]')].map(r=>r.dataset.modelId).filter(Boolean)`);
+    assert.ok(models.length >= 2, 'models ' + models);
+    await click(await at(`[data-model-id="${models[0]}"]`), 2);
+    s = await state();
+    assert.deepEqual([s.model, s.effort, s.calls], [models[0], 'high', 0], 'mouse draft');
+    const apply = await evaluate(`(()=>{const b=[...__t10.pane.section.querySelectorAll('.cmp-model-actions button')].find(b=>b.textContent==='다음 시작에 적용'); b.scrollIntoView({block:'nearest'}); const r=__t10.vis(b); return {x:r.x,y:r.y};})()`);
+    await click(apply);
+    await sleep(60);
+    s = await state();
+    assert.deepEqual([s.open, s.calls, s.focus], [false, 1, 'agent-strip-chip agent-strip-model'], 'mouse apply, focus back');
+    await click(apply);                                                              // 연타: 닫힌 뒤 같은 자리를 또 눌러도 적용은 그대로 1회
+    await sleep(60);
+    assert.equal((await state()).calls, 1, 'mouse apply once');
+
+    // ── 키보드 ── 같은 결과(다른 모델 + medium)를 키만으로 만든다.
+    await evaluate(`Object.assign(__t10.pane,{nextModel:null,nextEffort:null}); hermitAgentStrip.syncPane(__t10.pane); __t10.pane.section.querySelector('.agent-strip-model').focus(); 0`);
+    await key('Enter', { repeat: 3 });                                               // 누르고 있어도 한 번만 열림
+    await sleep(120);
+    s = await state();
+    assert.deepEqual([s.open, s.focus], [true, ''], 'keyboard open focuses chosen row');
+    // 모델 행까지 화살표로 이동 후 Enter(반복 포함).
+    for (let i = 0; i < 12; i++) {
+      if ((await state()).focus === models[1]) break;
+      await key('ArrowDown');
+    }
+    assert.equal((await state()).focus, models[1], 'arrow reaches model row');
+    await key('Enter', { repeat: 4 });
+    await evaluate(`__t10.pane.section.querySelector('.cmp-effort-btn[data-effort=medium]').focus(); 0`);
+    await key(' ');
+    s = await state();
+    assert.deepEqual([s.model, s.effort, s.calls], [models[1], 'medium', 1], 'keyboard draft');
+    await evaluate(`[...__t10.pane.section.querySelectorAll('.cmp-model-actions button')].find(b=>b.textContent==='다음 시작에 적용').focus(); 0`);
+    await key('Enter', { repeat: 5 });                                               // 누르고 있는 Enter
+    await sleep(120);
+    s = await state();
+    assert.deepEqual([s.open, s.calls, s.focus], [false, 2, 'agent-strip-chip agent-strip-model'], 'keyboard apply once, no reopen');
+    const calls = await evaluate('__t10.calls');
+    assert.deepEqual(calls.map(c => Object.keys(c).sort()), [['effort', 'model', 'nextOnly', 'source'], ['effort', 'model', 'nextOnly', 'source']], 'same shape');
+    assert.deepEqual(calls.map(c => [c.model, c.effort, c.nextOnly]), [[models[0], 'high', true], [models[1], 'medium', true]]);
+
+    // Esc: 열고 닫으면 실행 0회, 초점은 단추로.
+    await key('Enter'); await sleep(80); await key('Escape'); await sleep(80);
+    s = await state();
+    assert.deepEqual([s.open, s.calls, s.focus], [false, 2, 'agent-strip-chip agent-strip-model'], 'escape');
+    console.log('T10 menu', JSON.stringify(calls));
+  } finally {
+    await evaluate(`(async()=>{const t=__t10; hermitModelSwitch.applyTerminalConfig=t.apply;
+      if(t.caps)hermitComposerBar.capsCache.set('codex',t.caps);else hermitComposerBar.capsCache.delete('codex');
+      hermitAgentStrip.setEnabled(t.prior[0]); hermitComposerDock.setOpen(t.prior[1]);
+      await closePane(t.pane,{confirm:false}); delete window.__t10; return true;})()`).catch(() => {});
+  }
+};
