@@ -5,6 +5,24 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 
+test('동시 실행 1·2·4개에서 대기와 종료 기록은 일치한다', async t => {
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'hermit-load-'));
+  t.after(()=>fs.rmSync(root,{force:true,recursive:true}));
+  for (const n of [1,2,4]) {
+    const started = Date.now();
+    const ids = await Promise.all(Array.from({length:n},async()=>{
+      const info = await jobs.start(root,{executable:process.execPath,args:['-e','setTimeout(()=>{},1000)']});
+      const end = await jobs.wait(root,info.id,30000);
+      assert.equal(end.state,'done');
+      assert.equal(end.seq,3);
+      return end.id;
+    }));
+    assert.equal(new Set(ids).size,n);
+    t.diagnostic(n+' concurrent jobs, '+(Date.now()-started)+' ms');
+  }
+  assert.equal(jobs.list(root).length,7);
+});
+
 test('독립 작업은 동일 ID 재실행을 막고 종료 상태를 보존한다', async t => {
   const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'hermit-jobs-'));
   t.after(()=>fs.rmSync(root,{force:true,recursive:true}));

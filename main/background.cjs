@@ -18,9 +18,17 @@ function save(dir, record) {
   record.seq++;
   record.updatedAt = Date.now();
   fs.writeFileSync(file + '.tmp', JSON.stringify(record), {mode:0o600});
-  fs.renameSync(file + '.tmp', file);
+  // Windows readers can briefly prevent replacement of the previous snapshot.
+  // Only the detached worker waits, never the GUI process.
+  for (let attempt=0; ; attempt++) {
+    try { fs.renameSync(file + '.tmp', file); break; }
+    catch (err) {
+      if (!['EBUSY','EACCES','EPERM'].includes(err.code) || attempt >= 8) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10 * (attempt+1));
+    }
+  }
 }
-function inspect(root, id) {
+function inspect(root, id, retry=true) {
   const dir = folder(root, id);
   if (!fs.existsSync(dir)) throw new Error('실행을 찾을 수 없습니다.');
   let item;
@@ -32,7 +40,11 @@ function inspect(root, id) {
   }
   if (active.has(item.state) && item.worker > 0) {
     try { process.kill(item.worker, 0); }
-    catch { return {...item, state:'uncertain', reason:'작업 서비스 연결 끊김'}; }
+    catch {
+      // The worker may have committed the final snapshot between read and probe.
+      if (retry) return inspect(root,id,false);
+      return {...item, state:'uncertain', reason:'작업 서비스 연결 끊김'};
+    }
   }
   return item;
 }
