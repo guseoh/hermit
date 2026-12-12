@@ -67,7 +67,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (shouldQueue) {
         if (useTurns) {
           const payload = composePayload(text, attachments);
-          window.hermitAgentTurns.enqueuePrompt(pane.tab.task.id, payload);
+          if (!window.hermitAgentTurns.enqueuePrompt(pane.tab.task.id, payload)) return false;
         } else {
           queue.enqueue(pane.id, { text, attachments: [...attachments] });
         }

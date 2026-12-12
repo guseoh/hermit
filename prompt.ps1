@@ -34,6 +34,9 @@ function global:WorkbenchLaunchArgs([string]$Agent, [string]$Model, [string]$Eff
         if ($validModel) { $out += @('--model', $cleanModel) }
         if ($validEffort) { $out += @('--effort', $cleanEffort) }
         if ($validPermission) { $out += @('--permission-mode', $cleanPermission) }
+    } elseif ($Agent -eq 'agy') {
+        if ($validModel) { $out += @('--model', $cleanModel) }
+        if ($validEffort -or $cleanEffort -ceq 'none') { $out += @('--effort', $cleanEffort) }
     } elseif ($Agent -eq 'codex') {
         if ($validModel) { $out += @('-m', $cleanModel) }
         if ($validEffort) { $out += @('-c', "model_reasoning_effort=$cleanEffort") }

@@ -30,111 +30,125 @@ export function transferQueue(queues, from, to, held) {
   return result;
 }
 
-if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-  const api = window.workbench;
-  let queues = loadQueueStore(localStorage);
-  const turnsByTask = new Map(); // taskId -> [{ ref, at, label, summary }]
-  const sending = new Set();     // 대기열 요청을 보내는 중인 작업(같은 완료 신호가 겹쳐 두 번 보내지 않게)
-  const paused = new Set();      // 작업별 메모리 일시정지 상태(waiting·failed에서 걸리고, 사용자가 풀 때까지 보내지 않음)
-
-  // A restart breaks the run/pane binding. Leave the original queue paused for review.
-  const holdKey = id => queueStorageKey + ':hold:' + id;
-  for (const id of Object.keys(queues)) {
-    if (localStorage.getItem(holdKey(id))) paused.add(id);
+export const queueV2Key = 'hermit-agent-queue-v2';
+export function restoreQueue(storage) {
+  const raw = storage.getItem(queueV2Key);
+  if (!raw) {
+    const queues = Object.fromEntries(Object.entries(loadQueueStore(storage)).map(([id,rows]) =>
+      [id,rows.map(text=>({queueItemId:crypto.randomUUID(),text}))]));
+    return {version:2, queues, paused:Object.keys(queues).filter(id=>storage.getItem(queueStorageKey+':hold:'+id)), holds:[]};
   }
-  const holds = new Map();
-  const busy = id => [...holds.values()].some(h => h.from === id);
-  function reserveTransfer(from, to) {
-    const held = getQueue(from).slice();
-    if (!held.length) return true;
-    if (sending.has(from) || busy(from) || held.some(s => /^\/model\s/.test(s))) return false;
-    try { localStorage.setItem(holdKey(from), to); }
-    catch { return false; }
-    holds.set(to, {from, held});
-    emitQueueChanged(from);
-    return true;
-  }
-  function finishTransfer(to, accepted) {
-    const h = holds.get(to);
-    if (!h) return;
-    const next = accepted && transferQueue(queues, h.from, to, h.held);
-    if (next) {
-      localStorage.setItem(queueStorageKey, JSON.stringify(next));
-      queues = next;
-      if (paused.has(h.from)) paused.add(to);
-    } else if (accepted) {
-      paused.add(h.from);
-      window.toast?.('대기열이 변경되어 원본에서 일시 정지했습니다.', {kind:'warn'});
+  const state = JSON.parse(raw);
+  if (state?.version !== 2 || !state.queues || !Array.isArray(state.holds) || !Array.isArray(state.paused)) throw Error('대기열 형식 오류');
+  const ids = new Set();
+  for (const rows of Object.values(state.queues)) {
+    if (!Array.isArray(rows)) throw Error('대기열 형식 오류');
+    for (const item of rows) {
+      if (!item?.queueItemId || ids.has(item.queueItemId) || typeof item.text !== 'string') throw Error('대기열 항목 오류');
+      ids.add(item.queueItemId);
     }
-    holds.delete(to);
-    if (!paused.has(h.from)) localStorage.removeItem(holdKey(h.from));
-    emitQueueChanged(h.from);
-    emitQueueChanged(to);
   }
+  // A process restart invalidates both PTY identities. Never replay an uncertain write.
+  state.paused = [...new Set([...state.paused,...state.holds.map(([,hold])=>hold.from),...(state.pending || [])])];
+  state.holds = [];
+  return state;
+}
+
+if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+  const api = window.workbench;
+  let blocked = false;
+  let state;
+  try { state = restoreQueue(localStorage); }
+  catch {
+    blocked = true;
+    state = {queues:{},paused:[],holds:[]};
+    window.toast?.('저장된 대기열을 읽을 수 없어 전송을 중단했습니다. 원본 기록은 유지됩니다.',{kind:'error'});
+  }
+  let revision = Number(state.revision) || 0;
+  let queues = state.queues, paused = new Set(state.paused), holds = new Map(state.holds);
+  const turnsByTask = new Map(), sending = new Set(), pending = new Set();
+  const busy = id => blocked || holds.has(id) || [...holds.values()].some(h => h.from === id);
+  const items = id => queues[id] ?? [];
+  const getQueue = id => items(id).map(item=>item.text);
+  const isPaused = id => !!id && (paused.has(id) || busy(id));
 
   function emitQueueChanged(taskId) {
     document.dispatchEvent(new CustomEvent('hermit-turns-queue-changed', { detail: { taskId } }));
   }
 
-  function saveQueues(taskId) {
-    localStorage.setItem(queueStorageKey, JSON.stringify(queues));
-    emitQueueChanged(taskId);
-  }
-
-  function getQueue(taskId) {
-    return queues[taskId] ?? [];
-  }
-
-  function isPaused(taskId) {
-    return !!taskId && (paused.has(taskId) || busy(taskId));
-  }
-
-  function setPaused(taskId, value) {
-    if (!taskId) return;
-    if (busy(taskId)) return;
-    if (!value) localStorage.removeItem(holdKey(taskId));
-    if (value) paused.add(taskId);
-    else paused.delete(taskId);
-    emitQueueChanged(taskId);
-  }
-
-  function enqueuePrompt(taskId, prompt) {
-    const text = String(prompt ?? '').trim();
-    if (!taskId || !text) return;
-    queues[taskId] = [...getQueue(taskId), text].slice(0, 20);
-    saveQueues(taskId);
-  }
-
-  function enqueueFront(taskId, prompt) {
-    if (busy(taskId)) return;
-    const text = String(prompt ?? '').trim();
-    if (!taskId || !text) return;
-    queues[taskId] = [text, ...getQueue(taskId)].slice(0, 20);
-    saveQueues(taskId);
-  }
-
-  function removeAt(taskId, index) {
-    if (busy(taskId) || !taskId || !Number.isInteger(index)) return false;
-    const list = getQueue(taskId);
-    if (index < 0 || index >= list.length) return false;
-    const next = list.filter((_, i) => i !== index);
-    if (next.length) queues[taskId] = next;
-    else { delete queues[taskId]; paused.delete(taskId); }
-    saveQueues(taskId);
+  // One synchronous replacement commits ownership, holds and pause flags together.
+  function commit(change,...affected) {
+    if (blocked) return false;
+    const before = [queues,paused,holds];
+    queues = {...queues}; paused = new Set(paused); holds = new Map(holds);
+    try {
+      change();
+      localStorage.setItem(queueV2Key,JSON.stringify({version:2,revision:++revision,queues,paused:[...paused],holds:[...holds],pending:[...pending]}));
+    } catch {
+      [queues,paused,holds] = before;
+      window.toast?.('대기열 저장 실패 · 이전 목록을 유지합니다.',{kind:'error'});
+      return false;
+    }
+    affected.forEach(emitQueueChanged);
     return true;
   }
-
-  function clearQueue(taskId) {
-    if (busy(taskId)) return;
-    if (!taskId) return;
-    delete queues[taskId];
-    paused.delete(taskId);
-    saveQueues(taskId);
+  if (!blocked && commit(()=>{})) {
+    try { localStorage.removeItem(queueStorageKey); } catch {}
+  }
+  function reserveTransfer(from,to) {
+    const held = items(from);
+    if (busy(from) || busy(to) || from === to || sending.has(from) || sending.has(to)) return false;
+    if (!held.length) return true;
+    if (held.length + items(to).length > 20 || held.some(i=>/^\/model\s/.test(i.text))) return false;
+    return commit(()=>holds.set(to,{from,held}),from,to);
+  }
+  function finishTransfer(to,accepted) {
+    const h = holds.get(to);
+    if (!h) return;
+    const next = accepted === true && transferQueue(queues,h.from,to,h.held);
+    return commit(()=>{
+      if (next) {
+        queues = next;
+        if (paused.has(h.from)) paused.add(to);
+        if (!queues[h.from]) paused.delete(h.from);
+      } else if (accepted !== false) paused.add(h.from);
+      holds.delete(to);
+    },h.from,to);
+  }
+  function setPaused(id,value) {
+    if (!id || busy(id)) return false;
+    return commit(()=>value ? paused.add(id) : paused.delete(id),id);
+  }
+  function append(id,texts,front=false) {
+    if (!id || !texts.length || blocked) return false;
+    if (items(id).length+texts.length > 20 || holds.has(id) || (front && (busy(id)||sending.has(id)))) {
+      window.toast?.('대기열이 가득 찼거나 이동 중입니다. 요청을 추가하지 않았습니다.',{kind:'warn'});
+      return false;
+    }
+    const added = texts.map(text=>({queueItemId:crypto.randomUUID(),text}));
+    return commit(()=>{queues[id] = front ? [...added,...items(id)] : [...items(id),...added];},id);
+  }
+  function enqueuePrompt(id,prompt) { return append(id,[String(prompt ?? '').trim()].filter(Boolean)); }
+  function enqueueFront(id,prompt) { return append(id,[String(prompt ?? '').trim()].filter(Boolean),true); }
+  function removeAt(id,index) {
+    if (busy(id) || sending.has(id) || !Number.isInteger(index) || !items(id)[index]) return false;
+    return commit(()=>{
+      queues[id] = items(id).filter((_,i)=>i!==index);
+      if (!queues[id].length) {delete queues[id];paused.delete(id);}
+    },id);
+  }
+  function clearQueue(id) {
+    if (!id || busy(id) || sending.has(id)) return false;
+    return commit(()=>{delete queues[id];paused.delete(id);},id);
   }
 
   function dispatchNext(task, pane, delayMs = 400) {
     if (!task?.id || !getQueue(task.id).length || sending.has(task.id) || isPaused(task.id)) return false;
-    const usable = () => !!(pane?.running && !pane.exited);
+    const execution = pane?.runId;
+    const head = items(task.id)[0];
+    const usable = () => !!(pane?.running && !pane.exited && pane.runId === execution &&
+      !['missing','returned'].includes(pane.agentState) && !isPaused(task.id) &&
+      items(task.id)[0] === head && (!pane.tab?.task || pane.tab.task.id === task.id));
     const keep = () => {
       window.toast?.(`${task.name} · 터미널이 닫혀 대기열(${getQueue(task.id).length}개)을 보내지 않고 남겨 두었습니다.`, { kind: 'warn', timeout: 6000 });
     };
@@ -144,19 +158,22 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       try {
         if (isPaused(task.id) || ['missing','returned'].includes(pane.agentState)) return;
         if (!usable()) { keep(); return; }
-        const nextPrompt = getQueue(task.id)[0];
-        if (!nextPrompt) return;
-        const sent = await window.ptyBridge?.pasteToActiveTerminal(nextPrompt, { pane, label: '대기열 후속 요청', submit: true, focus: false });
-        if (!sent) { keep(); return; }
-        const rest = removeHead(getQueue(task.id), nextPrompt);
-        if (rest.length) queues[task.id] = rest;
-        else { delete queues[task.id]; paused.delete(task.id); }
-        saveQueues(task.id);
+        const nextPrompt = head.text;
+        pending.add(task.id);
+        if (!commit(()=>{})) {pending.delete(task.id); return;}
+        const sent = await window.ptyBridge?.pasteToActiveTerminal(nextPrompt, {pane, guard:usable, label:'대기열 후속 요청',submit:true,focus:false});
+        pending.delete(task.id);
+        if (!sent) {setPaused(task.id,true); keep(); return;}
+        if (!commit(()=>{
+          queues[task.id] = items(task.id).filter(row=>row.queueItemId !== head.queueItemId);
+          if (!queues[task.id].length) {delete queues[task.id];paused.delete(task.id);}
+        },task.id)) {paused.add(task.id);emitQueueChanged(task.id);}
         const modelCmd = /^\/model\s+([A-Za-z0-9._:-]{1,64})$/.exec(nextPrompt.trim());
         if (modelCmd) window.hermitModelSwitch?.onModelSwitchDispatched?.(pane, modelCmd[1]);
       } catch (error) {
+        pending.delete(task.id);
         paused.add(task.id);
-        emitQueueChanged(task.id);
+        commit(()=>{},task.id);
         window.report?.(error);
       } finally {
         sending.delete(task.id);
@@ -194,7 +211,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if ((state === 'waiting' || state === 'failed') && getQueue(task.id).length) {
       const newlyPaused = !paused.has(task.id);
       paused.add(task.id);
-      emitQueueChanged(task.id);
+      commit(()=>{},task.id);
       if (newlyPaused) {
         window.toast?.(`${task.name} · 에이전트가 ${state === 'waiting' ? '입력 대기' : '실패'} 상태라 대기열(${getQueue(task.id).length}개)을 일시 정지했습니다.`, { kind: 'warn', timeout: 6000 });
       }
@@ -300,7 +317,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     form.onsubmit = event => {
       event.preventDefault();
       if (!textarea.value.trim()) return;
-      enqueuePrompt(task.id, textarea.value.trim());
+      if (!enqueuePrompt(task.id, textarea.value.trim())) return;
       showQueueDialog(task);
     };
     content.append(note, form);
@@ -315,10 +332,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       del.className = 'ghost';
       del.textContent = '취소';
       del.onclick = () => {
-        if (busy(task.id)) return;
-        queues[task.id] = getQueue(task.id).filter((_, i) => i !== index);
-        if (!queues[task.id].length) delete queues[task.id];
-        saveQueues();
+        if (!removeAt(task.id,index)) return;
         showQueueDialog(task);
       };
       row.append(span, del);
@@ -356,20 +370,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   function takeQueue(taskId) {
-    if (busy(taskId)) return;
+    if (busy(taskId)) return [];
     const list = getQueue(taskId);
     if (!list.length) return [];
-    delete queues[taskId];
-    paused.delete(taskId);
-    saveQueues(taskId);
+    if (!clearQueue(taskId)) return [];
     return [...list];
   }
 
   function setQueue(taskId, items) {
-    const clean = (Array.isArray(items) ? items : []).map(x => String(x ?? '').trim()).filter(Boolean).slice(0, 20);
-    if (!taskId || !clean.length) return;
-    queues[taskId] = [...getQueue(taskId), ...clean].slice(0, 20);
-    saveQueues(taskId);
+    return append(taskId,(Array.isArray(items) ? items : []).map(x=>String(x ?? '').trim()).filter(Boolean));
   }
 
   window.hermitAgentTurns = {

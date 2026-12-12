@@ -291,6 +291,36 @@
 }
 .composer-model-popover[hidden] { display: none; }
 
+.composer-model-popover { color: var(--foreground); line-height: 1.4; }
+.composer-model-popover > * { flex-shrink: 0; }
+.composer-model-popover .cmp-model-list {
+  flex: 1 1 auto;
+  min-height: 92px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.cmp-model-list > * { flex-shrink: 0; }
+.cmp-model-list .cmp-pop-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: 4px;
+}
+.cmp-model-summary {
+  display: grid;
+  gap: 4px;
+  padding: 6px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.cmp-model-summary > div { display: grid; grid-template-columns: 64px 1fr; }
+.cmp-model-summary span { color: var(--muted-foreground); }
+.cmp-model-actions { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; }
+.cmp-model-actions button, .cmp-pop-title button { font-size: 11px; min-height: 26px; padding: 3px 8px; }
+.cmp-model-actions button:last-child:not(:disabled) { background: var(--primary); color: var(--primary-foreground); }
+.cmp-model-actions button:disabled { opacity: .5; }
 .cmp-pop-section {
   display: flex;
   flex-direction: column;
@@ -491,6 +521,18 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.agent-strip .agent-strip-model { min-width: min(128px, 100%); }
+.agent-strip-model, .composer-sel-chip.run-model {
+  background: var(--accent);
+  font-weight: 600;
+}
+.agent-strip-model .agent-strip-label, .run-model .composer-chip-label {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.cmp-model-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-model-level { flex: none; padding-left: 6px; border-left: 1px solid var(--border-strong); margin-left: 6px; color: var(--muted-foreground); }
 .agent-strip-chip:hover:not(:disabled) {
   background: var(--accent);
 }
@@ -566,7 +608,7 @@
 }
 .agent-strip-ctx-detail[hidden] { display: none; }
 .agent-strip-usage {
-  flex: 0 1 auto;
+  flex: 0 3 auto;
   color: var(--muted-foreground);
   font-family: var(--mono);
   font-size: 10.5px;

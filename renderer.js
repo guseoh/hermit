@@ -57,16 +57,19 @@ window.showRecentNotices = () => {
   if (!recentNotices.length) body.textContent = '최근 알림이 없습니다.';
   for (const item of recentNotices) {
     const row = document.createElement('p');
-    row.textContent = item.text + (item.count > 1 ? ' ×' + item.count : '') + ' ';
+    row.textContent = (item.resolved ? '해결됨 · ' : item.read ? '' : '새 알림 · ') + item.text + (item.count > 1 ? ' ×' + item.count : '') + ' ';
     if (item.action) row.append(button(item.action.label, () => { toolsDialog.close(); Promise.resolve().then(item.action.run).catch(report); }));
+    item.read = true;
+    if (!item.resolved) row.append(button('해결',()=>{item.resolved=true;row.remove();}));
     body.append(row);
   }
 };
 
-function toast(message, { kind = 'info', timeout, action, eventKey } = {}) {
+function toast(message, { kind = 'info', timeout, action, eventKey, historyOnly = false } = {}) {
   const text = String(message ?? '').trim();
   if (!text) return null;
   const key = eventKey ?? (action ? action.run : text);
+  const prior = eventKey && recentNotices.find(n => n.key === key && n.text === text && !n.resolved);
   const same = [...toastHost.children].find(n => !n.dataset.leaving && n.notice.key === key && n.dataset.text === text && n.dataset.kind === kind);
   if (same) {
     same.notice.count++;
@@ -76,14 +79,18 @@ function toast(message, { kind = 'info', timeout, action, eventKey } = {}) {
   }
   const node = document.createElement('div');
   node.className = 'toast';
-  node.notice = {text, key, action, count: 1};
+  node.notice = prior || {text,key,action,count:0};
+  node.notice.read = false;
+  node.notice.count++;
+  if (prior) recentNotices.splice(recentNotices.indexOf(prior),1);
   recentNotices.unshift(node.notice);
   recentNotices.length = Math.min(50, recentNotices.length);
+  if (historyOnly) return null;
   node.dataset.kind = kind;
   node.dataset.text = text;
   const body = document.createElement('span');
   body.className = 'toast-text';
-  body.textContent = text;
+  body.textContent = text + (node.notice.count > 1 ? ' ×'+node.notice.count : '');
   const close = document.createElement('button');
   close.type = 'button';
   close.className = 'toast-close';
@@ -1350,11 +1357,13 @@ async function openPane(tab, cwd, launcher, executable, session) {
   terminal.onWriteParsed(() => { pane.historyDirty = true; });
   try {
     const taskCfg = pane.tab?.task;
-    const nextCfg = !taskCfg && (launcher === 'claude' || launcher === 'codex')
+    const nextCfg = pane.tab?.resumeConfig ?? (!taskCfg && ['claude','codex','agy'].includes(launcher)
       ? window.hermitModelSwitch?.consumeNextMenuLaunch?.(launcher)
-      : null;
+      : null);
+    delete pane.tab.resumeConfig;
+    if (nextCfg) { pane.nextModel = nextCfg.model; pane.nextEffort = nextCfg.effort; }
     const launchOptions = (taskCfg?.model || taskCfg?.effort || taskCfg?.permission || nextCfg?.model || nextCfg?.effort)
-      ? { model: taskCfg?.model ?? nextCfg?.model ?? null, effort: taskCfg?.effort ?? nextCfg?.effort ?? null, permission: taskCfg?.permission ?? null }
+      ? { model: taskCfg?.model ?? nextCfg?.model ?? null, effort: taskCfg?.effort ?? nextCfg?.effort ?? null, permission: taskCfg?.permission ?? nextCfg?.permission ?? null }
       : undefined;
     const started = await api.spawn(id, cwd, cols, rows, launcher, executable, session ?? undefined, launchOptions);
     // U6-B: 실제로 붙은 시작 권한(못 붙였으면 null → 'CLI 기본 권한').

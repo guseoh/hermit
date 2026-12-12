@@ -6,6 +6,12 @@ const os = require('node:os');
 const path = require('node:path');
 const { parseCapabilitiesFromHelp, capabilities } = require('../main/agent-diagnose.cjs');
 
+test('agy 모델과 추론은 실제 도움말의 선택지만 노출한다', () => {
+  const caps = parseCapabilitiesFromHelp('agy','Usage: agy [flags]\n--model Model\n--effort Reasoning (none|low|medium|high|xhigh|max)');
+  assert.equal(caps.model.supported,true);
+  assert.deepEqual(caps.effort.values,['none','low','medium','high','xhigh','max']);
+});
+
 test('parseCapabilitiesFromHelp: Claude --help에서 모델·effort·권한 모드 선택지를 정확히 파싱한다', () => {
   const help = `
 Usage: claude [options] [prompt]

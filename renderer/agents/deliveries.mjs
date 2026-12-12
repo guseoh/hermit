@@ -5,8 +5,8 @@
 const storageKey = 'hermit-deliveries-v1';
 const maxEntries = 200;
 
-export const deliveryStates = ['sent', 'accepted', 'done', 'failed', 'preparing', 'uncertain'];
-export const stateLabels = { preparing: '준비 중', uncertain: '전달 확인 필요', sent: '전달됨', accepted: '확인됨', done: '실행됨', failed: '실행 실패' };
+export const deliveryStates = ['pasted', 'sent', 'accepted', 'done', 'failed', 'preparing', 'uncertain'];
+export const stateLabels = { preparing: '준비 중', uncertain: '전달 확인 필요', pasted: '붙여넣음 · 제출 대기', sent: '제출됨', accepted: '확인됨', done: '실행됨', failed: '실행 실패' };
 export const kindLabels = { handoff: '인계', delegate: '위임', return: '결과 반환', verify: '검증 실패', feedback: 'PR 피드백', notes: '리뷰 노트', message: '메시지', reply: '답장' };
 
 export function createDelivery({ id, kind, label = '', fromTaskId = null, toTaskId = null, toPaneId = null, agent = '', at = Date.now() }) {
@@ -17,12 +17,12 @@ export function createDelivery({ id, kind, label = '', fromTaskId = null, toTask
 // 실행 기록 하나를 이 전달에 비춰 본다. 전달 뒤에 시작한 턴만 센다(그 전의 턴은 이 글을 받은 것이 아니다).
 // run: { status, turnStartedAt, paneId }, taskId: 그 터미널의 작업. 바뀌면 새 객체, 아니면 같은 객체.
 export function advance(delivery, run, taskId, now = Date.now()) {
-  if (!delivery || !['sent', 'accepted'].includes(delivery.state)) return delivery;
+  if (!delivery || !['pasted','sent', 'accepted'].includes(delivery.state)) return delivery;
   if (delivery.executionId && (run.id !== delivery.executionId || run.paneId !== delivery.toPaneId ||
       (run.turnStartedAt != null && run.turnStartedAt < (delivery.acceptedAt || delivery.at)))) return delivery;
   const matches = (delivery.toPaneId && run.paneId === delivery.toPaneId) || (delivery.toTaskId && taskId === delivery.toTaskId);
   if (!matches) return delivery;
-  if (delivery.executionId && delivery.state === 'sent' && ['ended','failed','unknown'].includes(run.status)) {
+  if (delivery.executionId && ['sent','pasted'].includes(delivery.state) && ['ended','failed','unknown'].includes(run.status)) {
     return { ...delivery, state: run.status === 'unknown' ? 'uncertain' : 'failed', doneAt: now };
   }
   if (run.status === 'working' || run.status === 'waiting') {
@@ -62,7 +62,7 @@ if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
   try { list = JSON.parse(localStorage.getItem(storageKey)) ?? []; } catch { list = []; }
   if (!Array.isArray(list)) list = [];
   // 터미널 ID는 그 실행 동안만 뜻이 있다. 재시작 뒤에는 작업 ID로만 맞춘다.
-  list = list.map(item => ({ ...item, toPaneId: null, state: item.state === 'preparing' || (item.executionId && item.state === 'sent') ? 'uncertain' : item.state }));
+  list = list.map(item => ({ ...item, toPaneId: null, state: item.state === 'preparing' || (item.executionId && ['pasted','sent'].includes(item.state)) ? 'uncertain' : item.state }));
   const save = () => { try { localStorage.setItem(storageKey, JSON.stringify(list)); } catch { /* 저장 공간 부족: 기록만 잃는다 */ } };
   const changed = () => {
     save();
@@ -79,8 +79,8 @@ if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
       const next = advance(item, run, taskId);
       if (next !== item) {
         dirty = true;
-        if (item.state === 'sent' && next.kind === 'handoff') {
-          window.hermitAgentTurns?.finishTransfer(next.toTaskId, next.state === 'accepted');
+        if (['pasted','sent'].includes(item.state) && next.kind === 'handoff') {
+          window.hermitAgentTurns?.finishTransfer(next.toTaskId, next.state === 'uncertain' ? null : next.state === 'accepted');
         }
       }
       return next;
@@ -96,8 +96,8 @@ if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
       Object.assign(entry, {state, executionId, at: Date.now()});
       changed();
     },
-    record({ kind, label, pane, task, from, agent, preparing } = {}) {
-      const entry = createDelivery({ kind, label, toTaskId: task?.id ?? pane?.tab?.task?.id ?? null, toPaneId: pane?.id ?? null,
+    record({ id, kind, label, pane, task, from, agent, preparing } = {}) {
+      const entry = createDelivery({ id, kind, label, toTaskId: task?.id ?? pane?.tab?.task?.id ?? null, toPaneId: pane?.id ?? null,
         fromTaskId: from?.id ?? null, agent: agent ?? task?.provider ?? pane?.launcher ?? '' });
       if (preparing) entry.state = 'preparing';
       list = trim([...list, entry]);

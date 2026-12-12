@@ -5,7 +5,7 @@ import {
   ensureCapabilities,
   ensureCliConfig,
   makeContextRingSvg,
-  modelDisplayLabel,
+  modelDisplayLabel, renderModelLabel,
   isModelMismatch,
   effortShortLabel,
   createModelPopoverController,
@@ -369,7 +369,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const effectiveEffort = ctx.session?.effort || ctx.effort;
       const effPart = effortShortLabel(effectiveEffort);
       const mLabel = modelDisplayLabel(provider, modelUnsupported ? null : ctx.model, ctx.session, cliConfig);
-      modelText.textContent = effPart ? `${mLabel} · ${effPart}` : mLabel;
+      renderModelLabel(modelText, mLabel, effPart);
       modelBtn.disabled = false;
       const rawModelId = ctx.session?.model || ctx.model || cliConfig?.model || '';
       modelBtn.title = rawModelId

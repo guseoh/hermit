@@ -122,7 +122,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return { runStatus, waitKind, inputDirty: isInputDirty(pane.id) };
   }
 
-  async function restartResumeWithConfig(pane, patch, { provider, sessionId, queue, sync } = {}) {
+  async function restartResumeWithConfig(pane, patch, { provider, sessionId, queue, sync, saveNext } = {}) {
     if (!pane || !provider || !sessionId) return { ok: false, reason: 'missing-session' };
     const task = pane.tab?.task ?? null;
     const useTurns = queueOwnerForPane(pane) === 'turns-queue' && window.hermitAgentTurns && task?.id;
@@ -134,6 +134,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const effort = patch.effort !== undefined ? patch.effort : (task?.effort ?? pane.nextEffort ?? null);
     const permission = patch.permission !== undefined ? patch.permission : (task?.permission ?? pane.nextPermission ?? 'default');
 
+    const runId = pane.runId;
     const preview = formatRestartConfirm({
       provider,
       providerName: window.hermitAgents?.name?.(provider) || provider,
@@ -153,29 +154,27 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         note: '실행 중이던 프로세스를 종료하고 같은 대화를 이어서 다시 엽니다.',
         confirmLabel: '지금 적용'
       })
-      : true;
+      : false;
     if (!confirmed) {
-      setStatus(pane.id, { text: '다음 시작 때 적용', kind: 'info' }, 4000);
+      setStatus(pane.id, { text: '변경 취소', kind: 'info' }, 4000);
       sync?.();
       return { ok: false, cancelled: true };
     }
 
+    const guard = paneRunGuardInfo(pane);
+    if (panes.get(pane.id) !== pane || pane.runId !== runId || pane.exited || !pane.running ||
+        guard.inputDirty || ['waiting','working'].includes(guard.runStatus) ||
+        typeof window.hermitRestartResumePane !== 'function') {
+      window.toast?.('실행 상태가 바뀌었거나 입력이 남아 있어 변경하지 않았습니다.', {kind:'warn'});
+      return {ok:false, cancelled:true};
+    }
+    if (task) saveNext?.();
+
     // 비작업 터미널 대기열 백업(작업 세션 대기열은 task.id 기준이라 자동 유지)
     const migratedQueue = !useTurns && queue?.list ? queue.list(pane.id).map(item => ({ text: item.text, attachments: item.attachments ?? [], meta: item.meta })) : [];
-    if (migratedQueue.length && queue?.clear) queue.clear(pane.id);
 
-    // 1) 중단 키 전송으로 프로세스 종료 신호
-    if (pane.running && !pane.exited) {
-      await window.workbench?.input?.(pane.id, '\x03').catch(() => {});
-    }
 
-    // 2) 기존 main + prompt.ps1 검증 경로로 대화 재개 재시작
-    if (typeof window.hermitRestartResumePane !== 'function') {
-      setStatus(pane.id, { text: '다음 시작 때 적용', kind: 'info' }, 4000);
-      sync?.();
-      return { ok: false, reason: 'no-restart-hook' };
-    }
-    const newPane = await window.hermitRestartResumePane(pane, { provider, sessionId, patch });
+    const newPane = await window.hermitRestartResumePane(pane, { provider, sessionId, patch: {model, effort, permission} });
     if (!newPane) {
       setStatus(pane.id, { text: '확인 안 됨 · 세션 기록 열기', kind: 'warn', openSession: true }, 8000);
       sync?.();
@@ -212,19 +211,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (patch.model !== undefined) pane.nextModel = patch.model;
         if (patch.effort !== undefined) pane.nextEffort = patch.effort;
         if (patch.permission !== undefined) pane.nextPermission = patch.permission;
-        if (provider === 'claude' || provider === 'codex') {
-          const prev = nextMenuLaunch.get(provider) ?? {};
+        if (['claude','codex','agy'].includes(provider)) {
           nextMenuLaunch.set(provider, {
-            model: patch.model !== undefined ? patch.model : prev.model,
-            effort: patch.effort !== undefined ? patch.effort : prev.effort,
-            permission: patch.permission !== undefined ? patch.permission : prev.permission
+            owner: pane.id,
+            model: pane.nextModel,
+            effort: pane.nextEffort
           });
         }
       }
     };
-    saveNext();
-
-    const actionId = patch.model !== undefined ? 'model' : patch.effort !== undefined ? 'effort' : 'permission';
+    const actionId = patch.effort !== undefined ? 'effort' : patch.model !== undefined ? 'model' : 'permission';
     const actions = window.hermitAgents?.actions?.(provider) ?? null;
     const session = window.hermitSessions?.get?.(pane.id) ?? item?.session ?? null;
     const sessionId = session?.sessionId || pane.session?.id || task?.sessionId || task?.threadId || null;
@@ -238,12 +234,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     });
 
     // E3: restart-resume(Codex 모델·추론·권한, Claude 추론·권한) + 사전 조건 충족 시 확인 후 재개 재시작
-    if (resolved.method === 'restart-resume' && pane.running && !pane.exited) {
-      await restartResumeWithConfig(pane, patch, { provider, sessionId, queue, sync });
+    if (!patch.nextOnly && resolved.method === 'restart-resume' && pane.running && !pane.exited) {
+      await restartResumeWithConfig(pane, patch, { provider, sessionId, queue, sync, saveNext });
       return;
     }
 
-    if (resolved.method !== 'slash' || actionId !== 'model') {
+    saveNext();
+    if (patch.nextOnly || resolved.method !== 'slash' || actionId !== 'model') {
       setStatus(pane.id, { text: '다음 시작 때 적용', kind: 'info' }, 4000);
       sync?.();
       return;
@@ -291,6 +288,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   function clearPane(paneId) {
+    for (const [key,value] of nextMenuLaunch) if (value.owner === paneId) nextMenuLaunch.delete(key);
     dirtyByPane.delete(paneId);
     const entry = stateByPane.get(paneId);
     clearTimers(entry);

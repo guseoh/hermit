@@ -192,7 +192,9 @@ function parseCapabilitiesFromHelp(provider, helpText, extraHelpText = '') {
   const effortSupported = /(?:^|\s)--effort(?:\s|<|=|,|$)/m.test(combined);
   return {
     model: { supported: modelSupported, flag: modelSupported ? '--model' : null },
-    effort: { supported: effortSupported, flag: effortSupported ? '--effort' : null, key: null, values: [] },
+    effort: { supported: effortSupported, flag: effortSupported ? '--effort' : null, key: null, values: effortSupported
+      ? (combined.match(/--effort[^\r\n]*/)?.[0].match(/\b(?:none|low|medium|high|xhigh|max)\b/g) ?? [])
+      : [] },
     permissionModes: { supported: false, flag: null, values: [], fullAuto: false }
   };
 }
@@ -265,7 +267,8 @@ async function capabilities(provider, { probe, shellExe, home = os.homedir(), ca
   const version = String(found.version || '').trim();
   const cache = readCapabilitiesCache(cacheFile);
   const hit = !refresh && cache.entries[provider];
-  if (hit && hit.version === version && hit.file === found.file && hit.capabilities) {
+  if (provider === 'agy' && hit?.capabilities?.effort?.supported && !hit.capabilities.effort.values?.length) refresh = true;
+  if (!refresh && hit && hit.version === version && hit.file === found.file && hit.capabilities) {
     return { provider, installed: true, version, file: found.file, ...hit.capabilities, checkedAt: hit.checkedAt, cached: true };
   }
 
@@ -278,4 +281,12 @@ async function capabilities(provider, { probe, shellExe, home = os.homedir(), ca
   return { provider, installed: true, version, file: found.file, ...parsed, checkedAt, cached: false };
 }
 
-module.exports = { diagnose, verdict, sourceOf, codexAuth, methods, capabilities, parseCapabilitiesFromHelp, unknownCapabilities, actionTableStatus };
+async function agyModels(file, home, shellExe) {
+  const text = await defaultExecHelp(file, ['models'], home, shellExe);
+  return text.split(/\r?\n/).flatMap(line => {
+    const [id, label] = line.split('\t');
+    return label && /^[a-z0-9._:-]{1,64}$/i.test(id) ? [{id,label:label.trim().slice(0,100)}] : [];
+  }).slice(0,100);
+}
+
+module.exports = { agyModels, diagnose, verdict, sourceOf, codexAuth, methods, capabilities, parseCapabilitiesFromHelp, unknownCapabilities, actionTableStatus };

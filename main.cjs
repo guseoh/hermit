@@ -149,10 +149,16 @@ if (process.platform === 'win32') app.setAppUserModelId(appUserModelId);
 
 // 창이 포커스되어 있지 않을 때만 알림을 띄운다. 누르면 창을 앞으로 가져오고 해당 작업을 연다.
 const notifications = new Set();
-function notify({ title, body, taskId } = {}) {
+const notified = new Set();
+function notify({ title, body, taskId, eventKey } = {}) {
   if (typeof title !== 'string' || !title.trim() || title.length > 200 || typeof body !== 'string' || body.length > 1000 ||
       (taskId !== undefined && (typeof taskId !== 'string' || !/^[0-9a-f-]{36}$/i.test(taskId)))) {
     throw new Error('잘못된 알림입니다.');
+  }
+  if (typeof eventKey === 'string' && eventKey.length <= 256) {
+    if (notified.has(eventKey)) return true;
+    notified.add(eventKey);
+    if (notified.size > 500) notified.delete(notified.values().next().value);
   }
   if (!window || window.isFocused() || !Notification.isSupported()) return false;
   const notice = new Notification({ title, body, icon: path.join(__dirname, 'assets', 'hermit.ico') });
@@ -757,13 +763,17 @@ app.whenReady().then(() => {
       if (launcher === 'claude' && !await sessionHelpers.claudeTranscriptExists(cwd, session.id)) args.push('-WorkbenchNewSession');
     }
     // U4-B: 다음 시작 모델·추론 수준(main과 prompt.ps1 두 곳에서 검증한다).
-    if (!login && (launcher === 'claude' || launcher === 'codex') && launchOptions && typeof launchOptions === 'object') {
+    if (!login && (launcher === 'claude' || launcher === 'codex' || launcher === 'agy') && launchOptions && typeof launchOptions === 'object') {
       const safeModel = typeof launchOptions.model === 'string' && /^[A-Za-z0-9._:-]{1,64}$/.test(launchOptions.model.trim())
         ? launchOptions.model.trim() : null;
       const safeEffort = typeof launchOptions.effort === 'string' && ['low', 'medium', 'high', 'xhigh', 'max'].includes(launchOptions.effort.trim())
         ? launchOptions.effort.trim() : null;
-      if (safeModel) args.push('-WorkbenchModel', safeModel);
-      if (safeEffort) args.push('-WorkbenchEffort', safeEffort);
+      const agy = launcher === 'agy' && (safeModel || safeEffort || launchOptions.effort === 'none')
+        ? await agentCapabilities(launcher, { probe, shellExe, home: app.getPath('home'), cacheFile: path.join(app.getPath('userData'), 'agent-capabilities.json') })
+        : null;
+      if (safeModel && (!agy || agy.model.supported === true)) args.push('-WorkbenchModel', safeModel);
+      if (agy && launchOptions.effort === 'none' && agy.effort.values.includes('none')) args.push('-WorkbenchEffort', 'none');
+      if (safeEffort && (!agy || agy.effort.values.includes(safeEffort))) args.push('-WorkbenchEffort', safeEffort);
     }
     // U6-B: 시작 권한(정책). 허용 목록·CLI 지원을 확인하고, prompt.ps1이 한 번 더 검증한다.
     let permission = null;

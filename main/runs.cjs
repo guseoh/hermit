@@ -32,7 +32,7 @@ function createRunStore({ file, now = Date.now, newId = randomUUID, onChange = (
   let saveTimer = null;
 
   function snapshot(run) {
-    return { ...run };
+    return { ...run, executionId:run.id };
   }
 
   function emit(run, change) {
@@ -70,6 +70,7 @@ function createRunStore({ file, now = Date.now, newId = randomUUID, onChange = (
     const runId = idPattern.test(input.runId ?? '') ? input.runId.toLowerCase() : null;
     const known = runId && runs.get(runId);
     if (known) {
+      if (paneId && known.paneId && known.paneId !== paneId) return null;
       // 같은 실행 ID로 다시 온 시작 신호: 빠진 정보만 채운다.
       known.taskId ??= clean(input.taskId, 120);
       known.cwd ??= clean(input.cwd);
@@ -77,6 +78,7 @@ function createRunStore({ file, now = Date.now, newId = randomUUID, onChange = (
     }
     const current = paneId ? activeForPane(paneId) : null;
     if (current) {
+      if (at < current.startedAt) return null;
       if (!runId && current.agent === agent && current.status === 'running' && at - current.startedAt < restartGraceMs) {
         return { run: current, change: null };
       }
@@ -136,6 +138,7 @@ function createRunStore({ file, now = Date.now, newId = randomUUID, onChange = (
       return { run: snapshot(started.run), change };
     }
     let run = resolve(input);
+    if (run && ((input.paneId && input.paneId !== run.paneId) || at < run.startedAt || (input.turnId && input.turnId !== run.turnId && kind !== 'turn-start'))) return null;
     if (!run && turnStatus[kind] && clean(input.paneId, 120)) {
       // 시작 신호보다 훅이 먼저 왔다(또는 감지하지 못한 실행): 그 패널에 실행을 새로 연다.
       run = start(input, at)?.run;
