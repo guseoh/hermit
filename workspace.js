@@ -3312,7 +3312,9 @@ async function refreshGit(force = false) {
         name.title = baseName;
         const folder = document.createElement('span');
         folder.className = 'change-folder';
-        folder.textContent = slash > 0 ? entry.name.slice(0, slash) : '';
+        // T09: 긴 폴더 경로는 가운데를 줄인다(앞 폴더와 바로 위 폴더가 함께 보이게). 전체는 행 툴팁.
+        const folderPath = slash > 0 ? entry.name.slice(0, slash) : '';
+        folder.textContent = folderPath.length > 40 ? folderPath.slice(0, 14) + '…' + folderPath.slice(-24) : folderPath;
         const code = document.createElement('span');
         code.className = 'change-code';
         code.textContent = kind === 'new' ? '??' : kind === 'conflict' ? 'U' : entry.code ?? 'M';
@@ -3390,6 +3392,8 @@ async function refreshGit(force = false) {
         if (collapsed) continue;
         for (const entry of entries) appendEntryRow(entry, kind);
       }
+      // T09: 경로 검색·상태 필터를 먼저 적용한 뒤 스크롤을 되돌린다(필터가 나중에 위쪽 행을 숨기면 스크롤 고정이 위치를 당긴다).
+      window.hermitChangesTree?.apply?.();
       list.scrollTop = scroll;
     }
     if (openedChange && !snapshot.files.some(f=>f.name===openedChange.name && f.kind===openedChange.kind)) openedChange = undefined;
