@@ -522,6 +522,9 @@
   text-overflow: ellipsis;
 }
 .agent-strip .agent-strip-model { min-width: min(128px, 100%); }
+.agent-strip[data-narrow="true"] .agent-strip-left { flex: 1 1 auto; }
+.agent-strip[data-narrow="true"] .agent-strip-model { min-width: 0; flex: 1 1 auto; }
+.agent-strip[data-narrow="true"] .agent-strip-ctx { flex-shrink: 0; }
 .agent-strip-model, .composer-sel-chip.run-model {
   background: var(--accent);
   font-weight: 600;
