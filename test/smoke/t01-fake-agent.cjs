@@ -1,5 +1,8 @@
 // T01: 가짜 에이전트 CLI가 실제 PTY·prompt.ps1·훅 파이프를 거쳐 동작하는지(다른 시나리오의 기반).
 const { setupFakeAgent } = require('../fake-agent.cjs');
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
+const execFileAsync = promisify(execFile);
 
 module.exports = async ({ evaluate, waitFor, assert, profile }) => {
   const fake = setupFakeAgent(profile, 'fake-t01');
@@ -19,6 +22,19 @@ module.exports = async ({ evaluate, waitFor, assert, profile }) => {
   assert.deepEqual(fake.submits(), ['가짜 CLI 한 줄']);
   await waitFor(() => fake.events('hook').filter(entry => entry.hook === 'claude-stop' && entry.sent).length === 1, 'stop hook sent', 15000);
   await waitFor(() => evaluate(`panes.get(${JSON.stringify(paneId)})?.hookState === 'done'`), 'hook state done', 10000);
+
+  // T02: 실행 기록에 턴이 따로 남고, PTY 실행 세대(hermit runtime)에 같은 실행 ID가 적힌다.
+  const run = (await evaluate('api.runsList()')).find(item => item.id === start.run);
+  assert.ok(run, '실행 기록');
+  assert.equal(run.executionId, start.run);
+  assert.deepEqual(run.turns.map(turn => [turn.index, turn.status]), [[1, 'done']]);
+  const info = await evaluate('api.statusInfo()');
+  const runtimeOut = await execFileAsync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', info.script, 'runtime', '-Json'],
+    { encoding: 'utf8', env: { ...process.env, HERMIT_STATUS_FILE: info.file } });
+  const snapshot = JSON.parse(runtimeOut.stdout.replace(/^\uFEFF/, ''));
+  const lease = snapshot.executions.find(entry => entry.kind === 'pty' && entry.id === paneId);
+  assert.equal(lease?.executionId, start.run, 'PTY 실행 세대에 에이전트 실행 ID');
+  assert.equal(lease?.turnId, run.turns[0].turnId);
 
   // /exit → CLI 종료, 셸은 남는다(returned).
   await evaluate(`window.ptyBridge.pasteToActiveTerminal('/exit', { pane: panes.get(${JSON.stringify(paneId)}), submit: true, label: '종료' })`);

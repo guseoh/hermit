@@ -95,16 +95,16 @@ export function matchesCheckFilter(result, filter) {
 }
 
 // 늦게 도착한 이전 시도의 결과: 지금 상태는 바꾸지 않고 이력(lateResults, 최근 10개)에만 붙인다.
-export function noteLateResult(target, { attempt = 0, verdict = '', at = Date.now(), kind = 'verify' } = {}) {
+export function noteLateResult(target, { attempt = 0, attemptId = null, verdict = '', at = Date.now(), kind = 'verify' } = {}) {
   if (!target || typeof target !== 'object') return null;
-  const entry = { attempt: Number.isInteger(attempt) ? attempt : 0, kind: String(kind).slice(0, 20), verdict: String(verdict ?? '').slice(0, 20), at: Number.isFinite(at) ? at : 0, late: true };
+  const entry = { attempt: Number.isInteger(attempt) ? attempt : 0, ...(typeof attemptId === 'string' ? { attemptId } : {}), kind: String(kind).slice(0, 20), verdict: String(verdict ?? '').slice(0, 20), at: Number.isFinite(at) ? at : 0, late: true };
   target.lateResults = [...(Array.isArray(target.lateResults) ? target.lateResults : []), entry].slice(-10);
   return entry;
 }
 export function normalizeLateResults(list) {
   if (!Array.isArray(list)) return [];
   return list.slice(-10).filter(item => item && typeof item === 'object').map(item => ({
-    attempt: Number.isInteger(item.attempt) ? item.attempt : 0, kind: String(item.kind ?? 'verify').slice(0, 20),
+    attempt: Number.isInteger(item.attempt) ? item.attempt : 0, ...(typeof item.attemptId === 'string' && item.attemptId.length <= 200 ? { attemptId: item.attemptId } : {}), kind: String(item.kind ?? 'verify').slice(0, 20),
     verdict: String(item.verdict ?? '').slice(0, 20), at: Number.isFinite(item.at) ? item.at : 0, late: true
   }));
 }

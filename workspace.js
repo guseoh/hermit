@@ -185,6 +185,8 @@ function scheduleSidebarRuns() {
   sidebarRunsTimer = setTimeout(() => { sidebarRunsTimer = 0; tasksSidebar(); }, 150);
 }
 function trackRun(run) {
+  // T02: 훅이 먼저 와 연 임시 실행이 실제 실행 ID로 바뀌었다(previousId). 옛 ID 항목을 지운다.
+  if (run.previousId) liveRuns.delete(run.previousId);
   if (run.status === 'ended' || !run.paneId || !panes.has(run.paneId)) liveRuns.delete(run.id);
   else liveRuns.set(run.id, run);
   scheduleSidebarRuns();
@@ -1646,7 +1648,7 @@ api.onRunUpdate((run, change) => {
   const pane = panes.get(run.paneId);
   if (!pane) { trackRun(run); return; }
   if (pane.runId === run.id && Number.isInteger(run.seq) && pane.executionSeq >= run.seq) return;
-  if (pane.runId && pane.runId !== run.id) {
+  if (pane.runId && pane.runId !== run.id && pane.runId !== run.previousId) {
     if (run.status === 'ended' || (pane.executionStartedAt && run.startedAt < pane.executionStartedAt)) return;
     window.hermitDeliveries?.detach(pane.id);
   }

@@ -428,7 +428,11 @@ app.whenReady().then(() => {
   }
   runs = createRunStore({
     file: path.join(app.getPath('userData'), 'runs', 'runs.json'),
-    onChange: (run, change) => window?.webContents.send('run-update', run, change)
+    onChange: (run, change) => {
+      // T02: PTY 실행 세대(execution-runtime)에 그 안에서 도는 에이전트 실행·현재 턴을 적는다(조회·상태 파이프가 같은 ID를 본다).
+      if (run.paneId) try { executionRuntime.annotate('pty', run.paneId, { executionId: run.status === 'ended' ? null : run.id, turnId: run.status === 'ended' ? null : run.turn?.turnId ?? null }); } catch {}
+      window?.webContents.send('run-update', run, change);
+    }
   });
   try { runs.load(); } catch {}
   // 터미널 에이전트(TUI) 상태 알림을 받는 파이프. 받은 상태는 실행 기록에 반영한다.

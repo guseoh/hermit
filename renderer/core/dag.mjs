@@ -4,6 +4,7 @@
 // DOM 없이 node --test로 검증한다.
 import { VALID_MODEL_RE, VALID_EFFORT_VALUES } from './model-switch.mjs';
 import { validGlob, scopesOverlap } from './scope-glob.mjs';
+import { attemptId } from './ids.mjs';
 
 export const NODE_ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 export const DAG_PROVIDERS = Object.freeze(['claude', 'codex', 'agy']);
@@ -302,7 +303,7 @@ export function applyNodeEvent(run, event = {}) {
       if (!node.dependsOn.every(id=>SETTLED.has(nodeOf(run,id)?.status))) return { ok:false, ignored:true, actions:[] };
       node.attempt += 1;
       resetRunFields(node);
-      node.attemptId = [run.id,node.id,node.attempt].join('/');
+      node.attemptId = attemptId(run.id, node.id, node.attempt);
       node.inputAttempts = Object.fromEntries(node.dependsOn.map(id=>[id,nodeOf(run,id).attempt]));
       node.status = 'running';
       return finishRun(['prepare:' + node.id]);

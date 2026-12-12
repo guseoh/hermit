@@ -42,3 +42,22 @@ test('runtime does not replace capabilities or admit invalid terminal states',()
   assert.equal(r.inspect().executions[0].pid,2);
   lease.finish('cancelled');
 });
+
+test('T02: annotate는 실행 세대에 에이전트 실행·턴 ID만 적고, 같은 값이면 사건을 내지 않는다',()=>{
+  const {createRuntime}=require('../main/execution-runtime.cjs');
+  const runtime=createRuntime();
+  const events=[];
+  runtime.subscribe(event=>events.push(event));
+  const lease=runtime.reserve('pty','pane-1');
+  lease.start(42,{});
+  const before=events.length;
+  assert.equal(runtime.annotate('pty','pane-1',{executionId:'run-a',turnId:'run-a:t1',state:'exited'}),true);
+  assert.equal(runtime.inspect().executions[0].executionId,'run-a');
+  assert.equal(runtime.inspect().executions[0].state,'alive','상태는 바꾸지 않는다');
+  assert.equal(runtime.annotate('pty','pane-1',{executionId:'run-a'}),false);
+  assert.equal(events.length,before+1);
+  assert.equal(runtime.annotate('pty','missing',{executionId:'x'}),false);
+  assert.throws(()=>runtime.annotate('pty','pane-1',{executionId:{}}));
+  lease.finish('exited');
+  assert.equal(runtime.annotate('pty','pane-1',{executionId:'run-b'}),false,'끝난 세대에는 적지 않는다');
+});

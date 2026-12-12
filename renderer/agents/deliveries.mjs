@@ -18,6 +18,8 @@ export function createDelivery({ id, kind, label = '', fromTaskId = null, toTask
 // run: { status, turnStartedAt, paneId }, taskId: 그 터미널의 작업. 바뀌면 새 객체, 아니면 같은 객체.
 export function advance(delivery, run, taskId, now = Date.now()) {
   if (!delivery || !['pasted','sent', 'accepted'].includes(delivery.state)) return delivery;
+  // T02: 임시 실행이 실제 실행 ID로 이어졌으면 같은 실행으로 따라간다.
+  if (delivery.executionId && run.previousId && delivery.executionId === run.previousId) delivery = { ...delivery, executionId: run.id };
   if (delivery.executionId && (run.id !== delivery.executionId || run.paneId !== delivery.toPaneId ||
       (run.turnStartedAt != null && run.turnStartedAt < (delivery.acceptedAt || delivery.at)))) return delivery;
   if (delivery.executionId && delivery.toTaskId && taskId && taskId !== delivery.toTaskId) return delivery;

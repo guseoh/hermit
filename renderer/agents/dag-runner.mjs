@@ -8,6 +8,7 @@ import {
   normalizeNode, NODE_STATUSES, BLOCKED_REASONS, MAX_PARALLEL, addCliNode
 } from '../core/dag.mjs';
 import { outOfScope } from '../core/scope-glob.mjs';
+import { attemptId } from '../core/ids.mjs';
 import { buildContract, formatContract, contractRequest } from './handoff-contract.mjs';
 import { resolveAssignment, assignmentLabel, blockedLabel, loadPolicy, noteExhaustedModel } from '../core/agent-policy.mjs';
 import { providerRemainingPercent } from './quota-watch.mjs';
@@ -54,7 +55,7 @@ export function buildReceipt(run, node, { contract = null, startedAt = null, end
     runId: run.id,
     nodeId: node.id,
     attempt: node.attempt,
-    attemptId: [run.id,node.id,node.attempt].join('/'),
+    attemptId: attemptId(run.id, node.id, node.attempt),
     inputAttempts: {...node.inputAttempts},
     provider: node.assignment?.provider ?? node.provider ?? null,
     model: node.assignment?.model ?? node.model ?? null,
@@ -114,7 +115,7 @@ export function normalizeSavedDagRun(raw) {
       blockedReason: BLOCKED_REASONS.includes(item.blockedReason) ? item.blockedReason : null,
       gateApproved: item.gateApproved === true,
       acceptScope: item.acceptScope === true,
-      attemptId: Number.isInteger(item.attempt) && item.attempt > 0 ? [raw.id,base.id,item.attempt].join('/') : null,
+      attemptId: attemptId(raw.id, base.id, item.attempt),
       inputAttempts: Object.fromEntries(base.dependsOn.filter(id=>Number.isSafeInteger(item.inputAttempts?.[id])).map(id=>[id,item.inputAttempts[id]])),
       attempt: Number.isInteger(item.attempt) && item.attempt >= 0 ? item.attempt : 0,
       taskId: typeof item.taskId === 'string' ? item.taskId : null,
@@ -406,7 +407,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     try { result = await api.verifyProfile(node.worktreePath, command); }
     catch (error) { result = { result: '판정 불가', output: window.ipcMessage?.(error) ?? String(error?.message ?? error) }; }
     // D2: 그 사이 다시 실행한 노드면 지금 시도의 결과를 바꾸지 않고 이력에만 붙인다.
-    if (node.attempt !== attempt) { noteLateResult(node, { attempt, verdict: result.result, at: Date.now() }); notify(record); return; }
+    if (node.attempt !== attempt) { noteLateResult(node, { attempt, attemptId: attemptId(record.run.id, node.id, attempt), verdict: result.result, at: Date.now() }); notify(record); return; }
     node.verifyResult = { profile: node.verify.profile, verdict: result.result, durationMs: Number.isFinite(result.duration) ? result.duration : null };
     dispatch(record, { type: 'verify-result', nodeId: node.id, attempt, verdict: result.result, error: result.result === '통과' ? '' : `${node.verify.profile}: ${result.result}\n${tail(result.output, 600)}` });
   }

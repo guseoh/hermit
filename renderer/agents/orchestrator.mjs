@@ -11,6 +11,7 @@ import { PROVIDERS, pickFallbackProvider, providerRemainingPercent } from './quo
 import { buildContract, formatContract, contractRequest } from './handoff-contract.mjs';
 import { loadPolicy, stepFallback } from '../core/agent-policy.mjs';
 import { noteLateResult, normalizeLateResults, verifyResult } from './verify-result.mjs';
+import { attemptId } from '../core/ids.mjs';
 
 export const STEP_KINDS = ['agent', 'verify', 'parallel'];
 const RUN_STATUSES = ['pending', 'running', 'awaiting_gate', 'awaiting_choice', 'interrupted', 'completed', 'failed', 'aborted'];
@@ -142,8 +143,8 @@ export function markStaleVerifications(run, current) {
   return fresh;
 }
 // 시도 기록(재시도와 이전 실행의 관계): 시작·끝의 작업 트리 지문을 남겨, 그 시도가 파일을 바꿨는지 본다. 최근 10개.
-export function noteAttemptStart(step, { provider = '', evidence = null, at = Date.now() } = {}) {
-  const entry = { attempt: step.attempts, provider: text(provider, 20), startedAt: at, endedAt: 0, before: normalizeEvidence(evidence)?.tree ?? null, after: null, result: '' };
+export function noteAttemptStart(step, { provider = '', evidence = null, at = Date.now(), workflowId = null } = {}) {
+  const entry = { attempt: step.attempts, attemptId: attemptId(workflowId, step.id, step.attempts), provider: text(provider, 20), startedAt: at, endedAt: 0, before: normalizeEvidence(evidence)?.tree ?? null, after: null, result: '' };
   step.history = [...(Array.isArray(step.history) ? step.history : []), entry].slice(-10);
   return entry;
 }
@@ -161,6 +162,7 @@ function normalizeHistory(list) {
   if (!Array.isArray(list)) return [];
   return list.slice(-10).filter(item => item && typeof item === 'object').map(item => ({
     attempt: Number.isInteger(item.attempt) ? item.attempt : 0,
+    attemptId: typeof item.attemptId === 'string' && item.attemptId.length <= 200 ? item.attemptId : null,
     provider: text(item.provider, 20),
     startedAt: Number.isFinite(item.startedAt) ? item.startedAt : 0,
     endedAt: Number.isFinite(item.endedAt) ? item.endedAt : 0,
@@ -864,7 +866,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       step.status = 'running';
       step.error = '';
       step.attempts += 1;
-      if (step.kind === 'agent') noteAttemptStart(step, { provider: step.provider, evidence: await evidenceOf(run.cwd) });
+      if (step.kind === 'agent') noteAttemptStart(step, { provider: step.provider, evidence: await evidenceOf(run.cwd), workflowId: run.id });
       notify(record);
       await record.saveChain;
       if (record.removed || run.status !== 'running' || step !== run.steps[run.currentIndex]) return null;
@@ -932,7 +934,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     catch (error) { result = { result: '판정 불가', output: window.ipcMessage?.(error) ?? String(error?.message ?? error) }; }
     // 그 사이 중단·다시 실행되었으면 지금 상태는 바꾸지 않고 이력에만 붙인다(D2: 늦게 도착한 이전 시도 결과).
     if (run.currentIndex !== index || run.status !== 'running' || step.status !== 'running' || step.attempts !== attempt) {
-      noteLateResult(step, { attempt, verdict: result.result, at: Date.now() });
+      noteLateResult(step, { attempt, attemptId: attemptId(run.id, step.id, attempt), verdict: result.result, at: Date.now() });
       notify(record);
       return;
     }

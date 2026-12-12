@@ -45,3 +45,15 @@ test('위임 첫 요청은 계약 칸과 끝낼 때 인계 형식을 담고, 결
   const loose = returnMessage(buildContract({ answer: '형식 없이 쓴 답' }), { name: 'x' });
   assert.match(loose, /## 진행 요약\n형식 없이 쓴 답/);
 });
+
+test('T02: 임시 실행이 실제 실행 ID로 이어지면 전달 확인도 같은 실행으로 따라간다', async () => {
+  const { createDelivery, advance } = await load('deliveries.mjs');
+  const at = 2_000_000;
+  const sent = { ...createDelivery({ id: 'd9', kind: 'handoff', toTaskId: 'T2', toPaneId: 'p2', at }), executionId: 'temp-run' };
+  const relinked = advance(sent, { id: 'real-run', previousId: 'temp-run', paneId: 'p2', status: 'working', turnStartedAt: at + 50, turnId: 'real-run:t1' }, 'T2', at + 60);
+  assert.equal(relinked.executionId, 'real-run');
+  assert.equal(relinked.state, 'accepted');
+  assert.equal(relinked.turnId, 'real-run:t1');
+  const other = advance(sent, { id: 'other-run', previousId: 'something-else', paneId: 'p2', status: 'working', turnStartedAt: at + 50 }, 'T2', at + 60);
+  assert.equal(other, sent, '다른 실행은 따라가지 않는다');
+});

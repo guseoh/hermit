@@ -51,6 +51,20 @@ function createRuntime() {
       if (!actions || !Object.hasOwn(actions,op)) throw Error('지원하지 않는 실행 명령입니다.');
       return actions[op](...args);
     },
+    // 실행 세대에 붙는 식별자만 적는다(상태·소유권은 바꾸지 않는다). 값이 같으면 사건을 내지 않는다.
+    annotate(kind,id,fields={}) {
+      const entry=live.get(kind+':'+id);
+      if(!entry)return false;
+      let changed=false;
+      for(const key of ['executionId','turnId']){
+        if(!Object.hasOwn(fields,key))continue;
+        const value=fields[key];
+        if(value!==null&&(typeof value!=='string'||value.length>120))throw Error('잘못된 실행 식별자입니다.');
+        if(entry[key]!==value){entry[key]=value;changed=true;}
+      }
+      if(changed)emit(entry);
+      return changed;
+    },
     reconnect(after=0) {
       if (!Number.isSafeInteger(after) || after<0 || after>seq || after<(history[0]?.seq??1)-1)
         return {reset:true,...this.inspect()};

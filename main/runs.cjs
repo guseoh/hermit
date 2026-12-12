@@ -22,6 +22,11 @@ const restartGraceMs = 5000;
 // (Codex는 턴 완료만 알려 주므로 작업 중 신호 없이 완료가 이어서 온다).
 const duplicateMs = 2000;
 const limits = { perTask: 20, taskless: 7 * 24 * 60 * 60 * 1000, total: 500 };
+// 훅이 먼저 와 실행 ID 없이 연 임시 실행을, 이 시간 안에 온 실제 시작 신호(실행 ID 있음)에 붙인다.
+const provisionalMs = 30000;
+// 실행마다 남기는 최근 턴 요약 수(현재 턴은 run.turn).
+const turnHistory = 10;
+const openTurn = status => status === 'working' || status === 'waiting';
 
 function clean(value, max = 260) {
   return typeof value === 'string' && value && value.length <= max && !/[\x00-\x1f]/.test(value) ? value : undefined;
@@ -31,15 +36,36 @@ function createRunStore({ file, now = Date.now, newId = randomUUID, onChange = (
   const runs = new Map();
   let saveTimer = null;
 
+  // run-update로 나가는 값. 기존 필드(status·turnId·turnStartedAt 등)는 그대로 두고 executionId·turn·turns를 더한다.
   function snapshot(run) {
-    return { ...run, executionId:run.id };
+    return { ...run, executionId: run.id, turn: run.turn ? { ...run.turn } : null, turns: (run.turns ?? []).map(turn => ({ ...turn })) };
   }
 
   function emit(run, change) {
     run.seq = (run.seq ?? 0) + 1;
-    if (change.kind === 'turn-start' && change.changed) run.turnId = run.id + ':' + run.seq;
+    if (change.turnId === undefined && run.turn) change.turnId = run.turn.turnId;
     schedule();
     try { onChange(snapshot(run), change); } catch {}
+  }
+
+  // T02 턴 기록: 실행 상태(run.status)와 별개로 턴마다 turnId·상태·시각을 둔다. turnId는 실행 안에서 단조 증가한다.
+  // source: 'hook'·'input'(실제 턴 시작 신호) 또는 'implicit'(Codex처럼 끝 신호만 오는 턴).
+  function beginTurn(run, at, source) {
+    if (run.turn && openTurn(run.turn.status)) closeTurn(run, run.turn.status === 'waiting' ? 'cancelled' : 'cancelled', at, 'superseded');
+    run.turnCount = (Number.isInteger(run.turnCount) ? run.turnCount : 0) + 1;
+    run.turn = { turnId: run.id + ':t' + run.turnCount, index: run.turnCount, status: 'working', source, startedAt: at, endedAt: null, reason: null };
+    run.turnId = run.turn.turnId;
+    return run.turn;
+  }
+
+  function closeTurn(run, status, at, reason = null) {
+    const turn = run.turn;
+    if (!turn || !openTurn(turn.status)) return null;
+    turn.status = status;
+    turn.endedAt = at;
+    turn.reason = reason;
+    run.turns = [...(run.turns ?? []), { ...turn }].slice(-turnHistory);
+    return turn;
   }
 
   function activeForPane(paneId) {
@@ -53,6 +79,8 @@ function createRunStore({ file, now = Date.now, newId = randomUUID, onChange = (
   function end(run, { at, exitCode, reason }) {
     if (!active(run.status)) return null;
     const from = run.status;
+    // 실행이 끝나면 열린 턴도 끝낸다(CLI 없음은 실패, 나머지는 끝나지 못한 턴).
+    closeTurn(run, reason === 'missing' ? 'failed' : 'cancelled', at, 'run-' + reason);
     run.status = 'ended';
     run.endedAt = at;
     run.turnStartedAt = null;
@@ -77,6 +105,18 @@ function createRunStore({ file, now = Date.now, newId = randomUUID, onChange = (
       return active(known.status) ? { run: known, change: null } : null;
     }
     const current = paneId ? activeForPane(paneId) : null;
+    if (current && runId && current.provisional && (current.agent === agent || current.agent === 'custom') && at - current.startedAt < provisionalMs) {
+      // 훅이 먼저 와 만든 임시 실행이 이 실행이다: 실행 ID를 실제 값으로 바꾸고 상태·턴은 이어 간다.
+      runs.delete(current.id);
+      current.previousId = current.id;
+      current.id = runId;
+      current.provisional = false;
+      current.agent = agent;
+      current.taskId ??= clean(input.taskId, 120) ?? null;
+      current.cwd ??= clean(input.cwd) ?? null;
+      runs.set(runId, current);
+      return { run: current, change: { from: current.status, to: current.status, relinked: current.previousId } };
+    }
     if (current) {
       if (at < current.startedAt) return null;
       if (!runId && current.agent === agent && current.status === 'running' && at - current.startedAt < restartGraceMs) {
@@ -134,6 +174,7 @@ function createRunStore({ file, now = Date.now, newId = randomUUID, onChange = (
       const started = start(input, at);
       if (!started) return null;
       const change = started.change ? { kind, ...started.change, changed: true, event } : { kind, from: started.run.status, to: started.run.status, changed: false, event };
+      if (!started.change?.relinked) delete started.run.previousId;
       if (change.changed) emit(started.run, change);
       return { run: snapshot(started.run), change };
     }
@@ -141,7 +182,9 @@ function createRunStore({ file, now = Date.now, newId = randomUUID, onChange = (
     if (run && ((input.paneId && input.paneId !== run.paneId) || at < run.startedAt || (input.turnId && input.turnId !== run.turnId && kind !== 'turn-start'))) return null;
     if (!run && turnStatus[kind] && clean(input.paneId, 120)) {
       // 시작 신호보다 훅이 먼저 왔다(또는 감지하지 못한 실행): 그 패널에 실행을 새로 연다.
+      // 실행 ID가 없으면 임시 실행으로 표시해, 뒤에 온 실제 시작 신호가 이 실행을 이어받게 한다.
       run = start(input, at)?.run;
+      if (run && !idPattern.test(input.runId ?? '')) run.provisional = true;
       if (run) emit(run, { kind: 'run-start', from: null, to: 'running', changed: true, event });
     }
     if (!run || !active(run.status)) return null;
@@ -171,6 +214,16 @@ function createRunStore({ file, now = Date.now, newId = randomUUID, onChange = (
       return { run: snapshot(run), change: { kind, from, to, changed: false, event } };
     }
     run.status = to;
+    // 턴 기록: 작업 중·입력 대기는 열린 턴이 없으면 새 턴, 완료·실패는 열린 턴을 닫는다(없으면 끝 신호만 온 턴).
+    if (to === 'working' && !(run.turn && openTurn(run.turn.status) && from === 'waiting')) beginTurn(run, at, input.source === 'input' ? 'input' : 'hook');
+    else if (to === 'waiting') {
+      if (!run.turn || !openTurn(run.turn.status)) beginTurn(run, at, 'hook');
+      run.turn.status = 'waiting';
+    } else if (to === 'working') run.turn.status = 'working';
+    else if (to === 'done' || to === 'failed') {
+      if (!run.turn || !openTurn(run.turn.status)) beginTurn(run, at, 'implicit');
+      closeTurn(run, to, at, event ?? null);
+    } else if (to === 'running' && run.turn && openTurn(run.turn.status)) closeTurn(run, 'cancelled', at, 'idle');
     if (to === 'working') {
       run.turnStartedAt = at;
       run.unseen = false;
@@ -258,6 +311,11 @@ function createRunStore({ file, now = Date.now, newId = randomUUID, onChange = (
     const at = now();
     for (const run of data.runs) {
       if (!run || !idPattern.test(run.id ?? '') || typeof run.status !== 'string') continue;
+      if (run.turn && openTurn(run.turn.status)) {
+        run.turn.status = run.source === 'shell' ? 'unknown' : 'cancelled';
+        run.turn.endedAt ??= at;
+        run.turn.reason = 'app-restart';
+      }
       if (active(run.status)) {
         if (run.source === 'shell') {
           run.status = 'unknown';
