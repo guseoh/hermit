@@ -59,13 +59,21 @@ async function pullRequests(cwd, state = 'open', scope = 'all') {
   }
 }
 
-async function pullDetails(cwd, number, patch = false) {
+// patch: false = 상세 JSON, true = 커밋별 패치(mbox), 'combined' = 파일마다 한 번씩 나오는 통합 diff(PR 탭이 파일 위치로 이동할 때 쓴다).
+// expected: 부른 쪽이 아는 저장소(owner/name). cwd의 origin과 다르면 다른 저장소의 같은 번호 PR을 보여 주지 않도록 거절한다.
+async function pullDetails(cwd, number, patch = false, expected) {
   if (!Number.isSafeInteger(number) || number < 1) throw new Error('잘못된 PR 번호입니다.');
+  if (![false, true, 'combined'].includes(patch)) throw new Error('잘못된 PR 보기 형식입니다.');
   const repository = await githubRepository(cwd);
   if (!repository) throw new Error('GitHub origin을 확인할 수 없습니다.');
-  const args = patch ? ['pr', 'diff', String(number), '--patch', '--color', 'never'] :
+  if (expected !== undefined && expected !== null &&
+      (typeof expected !== 'string' || expected.toLowerCase() !== repository.toLowerCase())) {
+    throw new Error('작업 폴더의 저장소(' + repository + ')가 PR 저장소와 다릅니다.');
+  }
+  const args = patch === 'combined' ? ['pr', 'diff', String(number), '--color', 'never'] :
+    patch ? ['pr', 'diff', String(number), '--patch', '--color', 'never'] :
     ['pr', 'view', String(number), '--json',
-      'title,body,author,baseRefName,headRefName,state,reviewDecision,files,reviews,statusCheckRollup'];
+      'number,url,isDraft,title,body,author,baseRefName,headRefName,state,reviewDecision,additions,deletions,updatedAt,files,reviews,statusCheckRollup'];
   try {
     const output = await gh(cwd, repository, args);
     return patch ? output : JSON.parse(output);

@@ -212,6 +212,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const track = el('span', 'usage-mini-bar');
     track.setAttribute('aria-hidden', 'true');
     if (severity) track.dataset.severity = severity;
+    // 조회한 값이 없으면 빈 트랙만 둔다(— 와 함께, 칸 높이가 다른 에이전트와 같게).
+    if (pct === null) track.dataset.empty = 'true';
     const fill = el('span', 'usage-mini-fill');
     fill.style.width = Math.max(0, Math.min(100, pct ?? 0)) + '%';
     track.append(fill);
@@ -235,12 +237,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const weekly = windowText(entry.weekly);
       const five = el('span', 'usage-5h');
       five.append(el('span', 'usage-label', '5h'));
-      if (session.pct !== null) five.append(miniBar(session.pct, session.severity));
+      five.append(miniBar(session.pct, session.severity));
       five.append(el('span', 'usage-pct', session.text));
       if (session.severity) five.dataset.severity = session.severity;
       const week = el('span', 'usage-week');
       week.append(el('span', 'usage-label', '주'));
-      if (weekly.pct !== null) week.append(miniBar(weekly.pct, weekly.severity));
+      week.append(miniBar(weekly.pct, weekly.severity));
       week.append(el('span', 'usage-pct', weekly.text));
       if (weekly.severity) week.dataset.severity = weekly.severity;
       part.append(five, week);

@@ -232,7 +232,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   function goPullRequest(task) {
     const pr = runtime(task).pullRequest;
-    if (pr) api.githubOpen(pr.repository, pr.number).catch(report);
+    if (pr && window.openPullRequestTab && task.cwd) window.openPullRequestTab({ cwd: task.cwd, repository: pr.repository, number: pr.number, title: pr.title ?? '' });
+    else if (pr) api.githubOpen(pr.repository, pr.number).catch(report);
     else openReview('github');
   }
 

@@ -31,6 +31,8 @@ function toolSection(content, title, items, render) {
 }
 
 async function showPullDetails(cwd, repository, pull) {
+  // 가운데 작업 탭으로 연다(pr-tab.mjs). 모듈을 못 읽었을 때만 아래 대화상자로 보여 준다.
+  if (window.hermitPrTab) return window.openPullRequestTab({ cwd, repository, number: pull.number, title: pull.title });
   const content = toolDialog(`#${pull.number} ${pull.title}`);
   const state = toolElement('p', 'PR 상세 정보를 불러오는 중…');
   content.append(state);
