@@ -294,7 +294,17 @@ export function applyNodeEvent(run, event = {}) {
   const node = nodeOf(run, event.nodeId);
   if (!node || run.kind !== 'dag' || run.status === 'aborted' ||
       (event.attempt != null && event.attempt !== node.attempt)) return { ok: false, ignored: true, actions: [] };
-  const finishRun = actions => { run.status = deriveRunStatus(run); run.updatedAt = event.at ?? Date.now(); return { ok: true, attempt: node.attempt, actions }; };
+  const finishRun = actions => {
+    const entry=node.history?.at(-1);
+    if (entry && entry.attempt===node.attempt && !entry.endedAt) {
+      entry.status=node.status;
+      if (['done','failed','skipped'].includes(node.status)) {
+        entry.endedAt=event.at ?? Date.now();
+        entry.result=event.type==='aborted'?'aborted':node.status;
+        entry.headSha=node.headSha ?? null;
+      }
+    }
+    run.status = deriveRunStatus(run); run.updatedAt = event.at ?? Date.now(); return { ok: true, attempt: node.attempt, actions }; };
 
   // 구형 조작에는 시도 번호가 없을 수 있다.
   switch (event.type) {
@@ -305,11 +315,13 @@ export function applyNodeEvent(run, event = {}) {
       resetRunFields(node);
       node.attemptId = attemptId(run.id, node.id, node.attempt);
       node.inputAttempts = Object.fromEntries(node.dependsOn.map(id=>[id,nodeOf(run,id).attempt]));
+      node.history=[...(node.history ?? []),{attempt:node.attempt,attemptId:node.attemptId,
+        inputAttempts:{...node.inputAttempts},startedAt:event.at ?? Date.now()}].slice(-32);
       node.status = 'running';
       return finishRun(['prepare:' + node.id]);
     }
     case 'approve-gate': {
-      if (node.blockedReason !== 'gate') return { ok: false, ignored: true, actions: [] };
+      if ((event.attemptId && event.attemptId!==attemptId(run.id,node.id,node.attempt+1)) || node.blockedReason !== 'gate') return { ok: false, ignored: true, actions: [] };
       node.gateApproved = true;
       node.status = 'ready';
       node.blockedReason = null;

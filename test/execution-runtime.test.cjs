@@ -61,3 +61,25 @@ test('T02: annotate는 실행 세대에 에이전트 실행·턴 ID만 적고, �
   lease.finish('exited');
   assert.equal(runtime.annotate('pty','pane-1',{executionId:'run-b'}),false,'끝난 세대에는 적지 않는다');
 });
+
+for(const kind of ['pty','chat'])test(kind+' 소유자와 구독자 분리 및 기존 상태 호환',()=>{
+  const r=createRuntime(),a=[],b=[],calls=[];
+  const off=r.subscribe(e=>a.push(e.state));
+  r.subscribe(e=>b.push(e.phase));
+  const owner=r.reserve(kind,'id');
+  owner.start(1,{interrupt:()=>calls.push('stop'),cancel:()=>owner.finish('cancelled'),
+    ...(kind==='pty'?{input:v=>calls.push(v),resize:w=>calls.push(w)}:{})});
+  off();
+  assert.equal(owner.capabilities.resize,kind==='pty');
+  if(kind==='pty'){owner.input('text');owner.resize(80,25);}
+  else assert.throws(()=>owner.resize(80,25),/지원/);
+  owner.interrupt();
+  owner.dispose();
+  assert.equal(owner.dispose(),false);
+  assert.deepEqual(calls,kind==='pty'?['text',80,'stop']:['stop']);
+  assert.deepEqual(a,['starting','alive']);
+  assert.deepEqual(b,['starting','running','ended']);
+  r.reserve(kind,'id').finish('failed');
+  assert.deepEqual(owner.reconnect().events.map(e=>e.state),['starting','alive','cancelled']);
+  assert.throws(()=>owner.interrupt(),/바뀌/);
+});

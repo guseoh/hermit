@@ -278,6 +278,10 @@ function createChatRunner({ probe, shellExe, sendEvent, providers=require('./pro
     }
     const child = active.get(chatId);
     if (!child) return false;
+    return child.lease.cancel();
+  }
+
+  async function stopChild(chatId,child) {
     active.delete(chatId);
     child.lease.finish('cancelled');
     try { await killProcessTree(child); } catch { try { child.kill(); } catch {} }
@@ -321,7 +325,7 @@ function createChatRunner({ probe, shellExe, sendEvent, providers=require('./pro
     }
 
     child.lease = lease;
-    lease.start(child.pid,{cancel:()=>abort(chatId),interrupt:()=>abort(chatId)});
+    lease.start(child.pid,{cancel:()=>stopChild(chatId,child),interrupt:()=>stopChild(chatId,child)});
     active.set(chatId, child);
     const parser = provider === 'claude' ? parseClaudeStreamEvent : parseCodexJsonEvent;
     let sawDone = false;

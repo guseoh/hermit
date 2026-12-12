@@ -139,17 +139,19 @@ ipcMain.on('queue-save', (event, state, expectedRevision) => {
 });
 handle('scrollback-list', () => scrollbackStore.list(scrollbackDirectory()));
 
-function close(id) {
-  const session = sessions.get(id);
-  if (!session) return;
+function releaseTerminal(id,session,state,exitCode) {
+  if (sessions.get(id)!==session) return;
   sessions.delete(id);
   capTokens.removePane(id);
   sessionTails.delete(id);
   ptyPump?.detach(id);
   updateSleepBlocker();
-  runs?.endPane(id);
-  session.lease?.finish('cancelled');
-  session.kill();
+  runs?.endPane(id,exitCode);
+  session.lease.finish(state);
+}
+
+function close(id) {
+  sessions.get(id)?.lease.dispose();
 }
 
 // Windows 알림(토스트)은 앱 사용자 모델 ID가 있어야 개발 실행(electron.exe)에서도 뜬다.
@@ -482,7 +484,7 @@ app.whenReady().then(() => {
         isAgentPane: id => sessions.get(id)?.hermitAgent === true || !!runs?.activeForPane(id),
         agentsAllowed: () => statusControlAgents,
         paneRule: id => statusPaneRules.get(id) ?? null,
-        input: (id, text) => sessions.get(id)?.write(text),
+        input: (id, text) => sessions.get(id)?.lease.input(text),
         // 닫기는 렌더러가 탭과 함께 정리하게 한다(확인 없이).
         close: id => window?.webContents.send('external-close', id),
         spawn: spec => window?.webContents.send('external-action', { op: 'spawn', ...spec }),
@@ -543,7 +545,19 @@ app.whenReady().then(() => {
     return updateSleepBlocker();
   });
   handle('resource-snapshot', async () => {
+    const generations = new Map([...sessions].map(([id,s])=>[id,s.lease.generation]));
     const snapshot = await resourceSnapshot(shellExe, app.getAppMetrics(), sessions);
+    for (const terminal of snapshot.terminals) {
+      const session=sessions.get(terminal.id);
+      if (!session || session.lease.generation!==generations.get(terminal.id)) {
+        terminal.bytes=terminal.cpuMs=null;
+        continue;
+      }
+      const pump=ptyPump?.state(terminal.id);
+      terminal.generation=session.lease.generation;
+      // 펌프와 ACK가 세는 UTF-16 코드 단위를 메모리 바이트로 환산한다.
+      terminal.outputBytes=pump ? 2*(pump.pending+pump.size) : null;
+    }
     if (process.env.HERMIT_JOBS !== '0') {
       try {
         const jobs = require('./main/background.cjs').list(app.getPath('userData'));
@@ -859,7 +873,7 @@ app.whenReady().then(() => {
       session.lease = lease;
       lease.start(session.pid,{
         input: text=>session.write(text),resize:(cols,rows)=>session.resize(cols,rows),
-        interrupt:()=>session.write('\x03'),cancel:()=>close(id)
+        interrupt:()=>session.write('\x03'),cancel:()=>{ releaseTerminal(id,session,'cancelled'); session.kill(); }
       });
     } catch (error) { lease.finish('failed'); throw error; }
     sessions.set(id, session);
@@ -870,21 +884,16 @@ app.whenReady().then(() => {
       session.onData(data => { if (!lease.current()) return; appendSessionTail(id, data); ptyPump.data(id, data); });
     } else session.onData(data => { if (!lease.current()) return; appendSessionTail(id, data); window?.webContents.send('terminal-data', id, data); });
     session.onExit(({ exitCode }) => {
-      lease.finish(exitCode ? 'failed' : 'exited');
-      if (sessions.get(id) !== session) return;
-      ptyPump?.detach(id);   // 남은 출력을 종료 알림보다 먼저 보낸다
-      sessions.delete(id);
-      sessionTails.delete(id);
-      updateSleepBlocker();
-      runs?.endPane(id, exitCode);
+      if (sessions.get(id)!==session) return;
+      releaseTerminal(id,session,exitCode?'failed':'exited',exitCode);
       window?.webContents.send('terminal-exit', id, exitCode);
     });
   }
-  handle('input', (id, value) => sessions.get(id)?.write(value));
+  handle('input', (id, value) => sessions.get(id)?.lease.input(value));
   // 키 입력은 응답을 기다리지 않는 단방향 전송(타건마다 invoke 왕복을 나르지 않는다). 순서는 한 채널 안에서 지켜진다.
   ipcMain.on('terminal-input', (event, id, value) => {
     if (!trusted(event) || typeof id !== 'string' || typeof value !== 'string') return;
-    try { sessions.get(id)?.write(value); } catch {}
+    try { sessions.get(id)?.lease.input(value); } catch {}
   });
   // 렌더러가 xterm에 다 쓴 양(흐름 제어). 응답이 필요 없으므로 send로 받는다.
   ipcMain.on('pty-ack', (event, id, count) => { if (trusted(event)) ptyPump?.ack(id, count); });
@@ -925,7 +934,7 @@ app.whenReady().then(() => {
   handle('pipeline-receipt-add', receipt => pipelines.addReceipt(receipt));
   handle('pipeline-receipts', (runId, nodeId) => pipelines.receipts(runId, typeof nodeId === 'string' ? nodeId : null));
   handle('runs-list', () => runs?.list() ?? []);
-  handle('resize', (id, cols, rows) => sessions.get(id)?.resize(cols, rows));
+  handle('resize', (id, cols, rows) => sessions.get(id)?.lease.resize(cols, rows));
   handle('close-terminal', close);
   handle('copy', text => clipboard.writeText(text));
   handle('clipboard-read', () => clipboard.readText());

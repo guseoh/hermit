@@ -1,4 +1,5 @@
-import { claim, restoreCommands, externalWrite } from './run-command.mjs';
+import { claim, restoreCommands, externalWrite, actionCommand, reconcileMerge } from './run-command.mjs';
+import {bindAttempt,captureAttempt} from '../core/workflow-cost.mjs';
 // U5-D: DAG 실행기(window.hermitDag). docs/design/u5-u7-design.md §3–5.
 // 결정은 renderer/core/dag.mjs가 하고, 여기서는 그 동작(prepare·launch·check·verify·report·schedule)을
 // main/dag-git.cjs IPC, 터미널 작업 세션(createPipelineTaskSession), 실행 프로필 검증으로 옮긴다.
@@ -115,6 +116,7 @@ export function normalizeSavedDagRun(raw) {
       blockedReason: BLOCKED_REASONS.includes(item.blockedReason) ? item.blockedReason : null,
       gateApproved: item.gateApproved === true,
       acceptScope: item.acceptScope === true,
+      history:Array.isArray(item.history) ? item.history.filter(h=>Number.isSafeInteger(h?.attempt)).slice(-32) : [],
       attemptId: attemptId(raw.id, base.id, item.attempt),
       inputAttempts: Object.fromEntries(base.dependsOn.filter(id=>Number.isSafeInteger(item.inputAttempts?.[id])).map(id=>[id,item.inputAttempts[id]])),
       attempt: Number.isInteger(item.attempt) && item.attempt >= 0 ? item.attempt : 0,
@@ -145,6 +147,7 @@ export function normalizeSavedDagRun(raw) {
     version: 3,
     kind: 'dag',
     id: raw.id,
+    commandVersion:Number.isSafeInteger(raw.commandVersion)?raw.commandVersion:0,
     commands: restoreCommands(raw.commands),
     goal: text(raw.goal, 2000),
     cwd: text(raw.cwd, 400),
@@ -327,7 +330,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     if (String(assignment.reason).startsWith('fallback:') || assignment.substitution) window.toast?.(`'${node.title}' 노드를 ${assignmentLabel(assignment)}로 시작합니다.`, { kind: 'warn', timeout: 7000 });
     const prepared = await api.dagNodePrepare({ cwd: run.cwd, runId: run.id, nodeId: node.id, attempt, baseSha: run.baseSha, deps: dependencyBranches(run, node.id) });
-    if (node.attempt !== attempt) return;
+    if (node.attempt!==attempt || run.status==='aborted' || record.removed) return;
     node.worktreeId = prepared.worktreeId;
     node.worktreeRoot = prepared.root;
     node.worktreeBase = prepared.base;
@@ -352,6 +355,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const receipts = await receiptsFor(record);
     const deps = node.dependsOn.map(id => ({ node: nodeOf(run, id), receipt: receipts.get(id) ?? null })).filter(dep => dep.node?.status === 'done');
     node.assignment ??= assignNode(node, { policy: currentPolicy(), projectKey: projectKeyOf(run.cwd), usage: window.hermitAgentUsage?.state ?? null, exhaustedModels: run.exhaustedModels ?? [] });
+    if (node.attempt!==attempt || run.status==='aborted' || record.removed) return;
     const prompt = buildNodePrompt(run, node, deps);
     const launched = await window.createPipelineTaskSession?.({
       name: `${shortGoal(run)} · ${node.title}`,
@@ -369,9 +373,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       activate: false
     });
     if (!launched?.task) throw new Error('노드 터미널을 열지 못했습니다.');
-    if (node.attempt !== attempt) return;
+    if (node.attempt!==attempt || run.status==='aborted' || record.removed) return;
     taskToNode.set(launched.task.id, { runId: run.id, nodeId: node.id });
     // U6-C: 이 스레드 패인을 리드의 능력 토큰 범위에 넣는다(리드가 CLI 제어를 켰을 때만 토큰이 있다).
+    bindAttempt(node.history?.at(-1),launched.tab?.activePane,prompt);
     const paneId = launched.tab?.activePane?.id;
     if (run.parentConversationId && paneId) api.capPaneAdd?.(run.parentConversationId, paneId, run.id, node.id).catch(() => {});
     dispatch(record, { type: 'launched', nodeId: node.id, attempt, taskId: launched.task.id });
@@ -379,7 +384,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   async function checkNode(record, node, attempt) {
     const facts = await api.dagNodeCheck({ path: node.worktreePath, startSha: node.startSha });
-    if (node.attempt !== attempt) return;
+    if (node.attempt!==attempt || record.run.status==='aborted' || record.removed) return;
     // U6-D: 리드 CLI의 임시 노드는 범위 제한이 없다(카드에 경고로만 보인다).
     // U7-C: 리뷰 노드(role: 'review')가 빈 쓰기 범위로 파일을 고치면 모두 범위 밖으로 잡아 blocked: scope로 드러낸다.
     const violations = node.kind === 'cli'
@@ -407,7 +412,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     try { result = await api.verifyProfile(node.worktreePath, command); }
     catch (error) { result = { result: '판정 불가', output: window.ipcMessage?.(error) ?? String(error?.message ?? error) }; }
     // D2: 그 사이 다시 실행한 노드면 지금 시도의 결과를 바꾸지 않고 이력에만 붙인다.
-    if (node.attempt !== attempt) { noteLateResult(node, { attempt, attemptId: attemptId(record.run.id, node.id, attempt), verdict: result.result, at: Date.now() }); notify(record); return; }
+    if (node.attempt !== attempt || node.status!=='verifying' || record.run.status==='aborted') { noteLateResult(node, { attempt, attemptId: attemptId(record.run.id, node.id, attempt), verdict: result.result, at: Date.now() }); notify(record); return; }
     node.verifyResult = { profile: node.verify.profile, verdict: result.result, durationMs: Number.isFinite(result.duration) ? result.duration : null };
     dispatch(record, { type: 'verify-result', nodeId: node.id, attempt, verdict: result.result, error: result.result === '통과' ? '' : `${node.verify.profile}: ${result.result}\n${tail(result.output, 600)}` });
   }
@@ -419,8 +424,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if ((node.status === 'done' || node.status === 'failed') && attempt > 0) {
       const task = node.taskId ? window.findTaskById?.(node.taskId) : null;
       const context = node.worktreePath ? await api.handoffContext?.({ cwd: node.worktreePath, provider: node.assignment?.provider ?? '', sessionId: task?.sessionId ?? '', threadId: task?.threadId ?? '' }).catch(() => null) : null;
+      if (node.attempt!==attempt || run.status==='aborted' || record.removed) return;
       const contract = buildContract({ answer: context?.lastAssistantSummary ?? '', files: node.changed ?? [] });
+      const entry=node.history?.at(-1);
+      captureAttempt(entry,node.taskId);
       receipt = buildReceipt(run, node, { contract, startedAt: node.startedAt ?? null });
+      receipt.usage=entry?.usage ?? null;
       if (node.status === 'done') record.receipts.set(node.id, receipt);
       await api.pipelineReceiptAdd?.(receipt).catch(window.report);
     }
@@ -438,6 +447,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     record.integrating = true;
     try {
       const result = await externalWrite(record, 'integrate', notify, () => api.dagIntegrate({ cwd: run.cwd, runId: run.id, baseSha: run.baseSha, branches }));
+      if (result.reason==='late') {notify(record);return;}
       run.integration = { status: result.conflict ? 'conflict' : 'ready', worktreeId: result.worktreeId, path: result.path, branch: result.branch, headSha: result.headSha, files: result.files ?? [], conflictNode: result.conflictNode ?? null, prUrl: '' };
       notify(record);
       document.dispatchEvent(new CustomEvent('hermit-dag-report', { detail: { run, node: null, receipt: null, integration: run.integration } }));
@@ -476,8 +486,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const record = recordOf(runId);
     const node = record && nodeOf(record.run, nodeId);
     if (!node) return { ok: false };
-    const receipt=claim(record.run,{id:crypto.randomUUID(),op:type,version:1,expected:nodeId+'/'+(extra.attempt??node.attempt)},nodeId+'/'+node.attempt);
+    const command=actionCommand(record.run,type,nodeId+'/'+(extra.attempt??node.attempt),extra);
+    const receipt=claim(record.run,command,nodeId+'/'+node.attempt);
     if(!receipt)return {ok:false};
+    receipt.attemptId=attemptId(runId,nodeId,node.attempt+(type==='approve-gate'?1:0));
     receipt.state='accepted';
     const result=dispatch(record, { type, nodeId, attempt: node.attempt, ...extra });
     if(!result.ok) receipt.state='rejected';
@@ -489,12 +501,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const record = recordOf(runId);
     const node = record && nodeOf(record.run, nodeId);
     if (!node || node.blockedReason !== 'conflict') return false;
+    const attempt=node.attempt;
     const state = await api.dagNodeResume({ path: node.worktreePath });
     if (!state.ready) {
       window.toast?.(state.merging ? '아직 merge가 끝나지 않았습니다. 충돌을 해결하고 커밋하세요.' : `해결하지 않은 파일이 있습니다: ${state.files.slice(0, 3).join(', ')}`, { kind: 'warn', timeout: 7000 });
       return false;
     }
-    return userEvent(runId, nodeId, 'resolved-conflict', { startSha: state.startSha }).ok;
+    return userEvent(runId, nodeId, 'resolved-conflict', { attempt,startSha: state.startSha }).ok;
   }
 
   // [Hermit이 커밋]: 사용자가 눌렀을 때만.
@@ -502,8 +515,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const record = recordOf(runId);
     const node = record && nodeOf(record.run, nodeId);
     if (!node || node.blockedReason !== 'uncommitted') return false;
+    const attempt=node.attempt;
     await api.dagNodeCommit({ path: node.worktreePath, message: `hermit: ${node.title}` });
-    return userEvent(runId, nodeId, 'committed').ok;
+    return userEvent(runId, nodeId, 'committed',{attempt}).ok;
   }
 
   // [에이전트에게 커밋 요청]: 그 터미널에 붙여 넣기만 한다(보내기는 사용자가).
@@ -522,7 +536,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const record = recordOf(runId);
     if (!record) return { ok: false };
     if (record.run.commands?.some(c=>['pending','unknown'].includes(c.state))) return {ok:false,error:'확정되지 않은 작업을 먼저 확인하세요.'};
+    const target=nodeOf(record.run,nodeId);
+    if (!target || record.run.status==='aborted') return {ok:false};
+    const cmd=actionCommand(record.run,'retry',nodeId+'/'+(options.attempt??target.attempt),options);
+    const receipt=claim(record.run,cmd,nodeId+'/'+target.attempt);
+    if (!receipt) return {ok:false,error:'stale-command'};
     const result = rerunNode(record.run, nodeId, options);
+    receipt.state=result.ok?'accepted':'rejected';
     if (result.ok) {
       if (record.run.integration) record.run.integration = null;
       record.run.commands = (record.run.commands ?? []).map(c=>
@@ -548,6 +568,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   function abortRun(runId) {
     const record = recordOf(runId);
     if (!record || FINISHED_RUN.includes(record.run.status)) return false;
+    const receipt=claim(record.run,actionCommand(record.run,'abort',record.run.status),record.run.status);
+    if (!receipt) return false;
+    receipt.state='accepted';
     for (const node of record.run.nodes) {
       if (node.status === 'running' || node.status === 'verifying') applyNodeEvent(record.run, { type: 'aborted', nodeId: node.id, attempt: node.attempt });
     }
@@ -562,7 +585,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const record = recordOf(runId);
     const { run } = record ?? {};
     if (!run?.integration || run.integration.status !== 'ready') return { ok: false, reason: 'not-ready' };
-    const result = await externalWrite(record, 'merge', notify, () => api.dagMergeBase({ cwd: run.cwd, baseBranch: run.baseBranch, baseSha: run.baseSha, branch: run.integration.branch, allowMerge }));
+    const recover=()=>reconcileMerge(record,notify,spec=>api.dagInspectMerge(spec));
+    if (run.commands?.some(c=>c.op==='merge' && c.state==='unknown'))
+      return await recover() ?? {ok:false,reason:'unknown'};
+    let result;
+    try {
+      result=await externalWrite(record,'merge',notify,()=>api.dagMergeBase({cwd:run.cwd,baseBranch:run.baseBranch,baseSha:run.baseSha,branch:run.integration.branch,allowMerge}));
+    } catch(error) {
+      const recovered=await recover();
+      if (recovered) return recovered;
+      throw error;
+    }
     if (result.ok) {
       run.integration.status = 'merged';
       run.status = 'completed';
@@ -640,6 +673,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const run = normalizeSavedDagRun(raw);
       if (!run || records.has(run.id)) continue;
       const record = newRecord(run);
+      await reconcileMerge(record,notify,spec=>api.dagInspectMerge(spec)).catch(window.report);
       const actions = reconcileRestoredRun(run, taskId => !!window.taskSessionInfo?.(taskId)?.open);
       if (run.parentConversationId) {
         for (const node of run.nodes) {
@@ -714,7 +748,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     nodeForTask: taskId => { const ref = taskToNode.get(taskId); const run = ref && recordOf(ref.runId)?.run; return run ? { run, node: nodeOf(run, ref.nodeId) } : null; },
     progress: dagProgress,
     summaryLine: nodeSummaryLine,
-    approveGate: (runId, nodeId, attempt) => userEvent(runId, nodeId, 'approve-gate', attempt==null?{}:{attempt}).ok,
+    approveGate: (runId,nodeId,attempt,command) => userEvent(runId,nodeId,'approve-gate',{...command,...(attempt==null?{}:{attempt})}).ok,
     skipNode: (runId, nodeId) => userEvent(runId, nodeId, 'skip').ok,
     acceptScope: (runId, nodeId) => userEvent(runId, nodeId, 'accept-scope').ok,
     resolveConflict,

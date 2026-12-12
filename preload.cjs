@@ -117,6 +117,7 @@ contextBridge.exposeInMainWorld('workbench', {
   dagNodeCheck: spec => ipcRenderer.invoke('dag-node-check', spec),
   dagNodeCommit: spec => ipcRenderer.invoke('dag-node-commit', spec),
   dagIntegrate: spec => ipcRenderer.invoke('dag-integrate', spec),
+  dagInspectMerge: spec => ipcRenderer.invoke('dag-inspect-merge', spec),
   dagMergeBase: spec => ipcRenderer.invoke('dag-merge-base', spec),
   dagFetchPrHead: (cwd, number) => ipcRenderer.invoke('dag-fetch-pr-head', cwd, number),
   runsList: () => ipcRenderer.invoke('runs-list'),

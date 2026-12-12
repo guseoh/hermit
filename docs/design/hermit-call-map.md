@@ -61,7 +61,7 @@
 
 <!-- call-map:begin (scripts/call-map.cjs가 생성 · 손으로 고치지 않는다) -->
 
-### IPC 채널 214개
+### IPC 채널 215개
 
 |채널|종류|preload API|메인 처리|메인 발신|렌더러 호출처|
 |---|---|---|---|---|---|
@@ -117,6 +117,7 @@
 |`conversation-save`|invoke|conversationSave|main/ipc/conversations.cjs|—|renderer/views/chat-tab.mjs|
 |`copy`|invoke|copy|main.cjs|—|panels.js, renderer.js, renderer/core/chat-bridge.mjs, renderer/core/markdown.mjs 외 17|
 |`dag-fetch-pr-head`|invoke|dagFetchPrHead|main/ipc/dag.cjs|—|renderer/views/pr-links.mjs|
+|`dag-inspect-merge`|invoke|dagInspectMerge|main/ipc/dag.cjs|—|renderer/agents/dag-runner.mjs|
 |`dag-integrate`|invoke|dagIntegrate|main/ipc/dag.cjs|—|renderer/agents/dag-runner.mjs|
 |`dag-merge-base`|invoke|dagMergeBase|main/ipc/dag.cjs|—|renderer/agents/dag-runner.mjs|
 |`dag-node-check`|invoke|dagNodeCheck|main/ipc/dag.cjs|—|renderer/agents/dag-runner.mjs|

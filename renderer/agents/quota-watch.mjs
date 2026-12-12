@@ -97,6 +97,7 @@ export function pickFallbackProvider(currentProvider, {
   return { recommended, hasAvailable: available.length > 0, candidates: sorted };
 }
 
+export {estimateTokens};
 export function formatHandoffPrompt(options = {}) {
   return formatHandoffV2(options);
 }
@@ -421,6 +422,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     detectQuotaLimit,
     pickFallbackProvider,
     formatHandoffPrompt,
+    estimateTokens,
     handoffItems,
     defaultSelectedHandoffItems,
     selectHandoffInputs,

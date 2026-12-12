@@ -1367,6 +1367,7 @@ function setPaneBadge(pane, text, kind = 'info') {
 // 터미널 탭 하나에는 터미널 하나만 둔다. 나란히 보려면 작업 영역을 분할한다(분할은 panels.js 트리 하나).
 // session: 작업 세션의 에이전트 대화({ id }) — Codex는 codex resume, Claude Code는 이어 열기 또는 그 ID로 새 대화.
 async function openPane(tab, cwd, launcher, executable, session) {
+  const openedAt=performance.now();
   const id = crypto.randomUUID();
   const section = document.createElement('section');
   section.className = 'terminal-pane';
@@ -1474,6 +1475,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
     // 프롬프트가 그려졌다 = PSReadLine이 입력을 기다린다. Enter를 보내면(아래 onData) 명령이 돌기 시작한 것으로 본다.
     // Shift+Enter가 PSReadLine 줄 추가와 TUI 줄바꿈 중 무엇을 보낼지 이 값으로 고른다(terminal-config.mjs).
     if (type === 'workbench-prompt') {
+      pane.promptLatencyMs ??= Math.round(performance.now()-openedAt);
       pane.atPrompt = true;
       if (pane.commandRunning) { pane.commandRunning = null; window.scheduleTerminalList?.(); }
     }

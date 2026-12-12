@@ -140,6 +140,18 @@ function createDagGit({ git, createTaskWorktree }) {
 
   // [기준 브랜치에 병합]: cwd가 그 브랜치에 있고 커밋 안 한 변경이 없어야 한다.
   // 기준 브랜치가 baseSha에서 움직이지 않았으면 fast-forward, 움직였으면 allowMerge(확인을 거친 경우)일 때만 merge --no-ff.
+  async function inspectMerge({cwd,baseBranch,headSha}={}) {
+    if (typeof cwd!=='string' || !path.isAbsolute(cwd)) throw Error('작업 폴더를 확인하세요.');
+    checkSha(headSha);
+    const current=(await git(cwd,['branch','--show-current'])).trim();
+    if (!current || current!==baseBranch) return {ok:false,reason:'branch-moved'};
+    const tip=await head(cwd);
+    if (tip===headSha) return {ok:true,mode:'ff',headSha:tip};
+    const parents=(await git(cwd,['show','-s','--format=%P',tip])).trim().split(' ');
+    if (parents.slice(1).includes(headSha)) return {ok:true,mode:'merge',headSha:tip};
+    return {ok:false,reason:'unknown'};
+  }
+
   async function mergeIntoBase({ cwd, baseBranch, baseSha, branch, allowMerge = false } = {}) {
     if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) throw new Error('작업 폴더가 올바르지 않습니다.');
     checkSha(baseSha);
@@ -172,7 +184,7 @@ function createDagGit({ git, createTaskWorktree }) {
     return { sha };
   }
 
-  return { runStart, nodePrepare, nodeResume, nodeCheck, nodeCommit, integrate, mergeIntoBase, fetchPrHead };
+  return { runStart, nodePrepare, nodeResume, nodeCheck, nodeCommit, integrate, inspectMerge, mergeIntoBase, fetchPrHead };
 }
 
 module.exports = { createDagGit, branchPattern };

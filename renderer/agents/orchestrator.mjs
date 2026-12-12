@@ -1,4 +1,5 @@
-import { claim, restoreCommands } from './run-command.mjs';
+import { actionCommand, claim, restoreCommands } from './run-command.mjs';
+import {bindAttempt,captureAttempt} from '../core/workflow-cost.mjs';
 // 다단계 에이전트 오케스트레이션 파이프라인(설계 §7, §14 5단계).
 // 단계 종류:
 //  - agent: 에이전트 하나가 새 터미널에서 지시를 받는다. 끝나면 훅(done/failed)으로 다음으로 간다.
@@ -168,7 +169,8 @@ function normalizeHistory(list) {
     endedAt: Number.isFinite(item.endedAt) ? item.endedAt : 0,
     before: shaPattern.test(item.before ?? '') ? item.before : null,
     after: shaPattern.test(item.after ?? '') ? item.after : null,
-    result: text(item.result, 20)
+    result: text(item.result, 20),
+    ...(item.usage ? {usage:item.usage,resources:item.resources,promptMs:item.promptMs,promptChars:item.promptChars,baseline:item.baseline} : {})
   }));
 }
 function normalizeVerifyEvidence(raw) {
@@ -278,7 +280,7 @@ export function normalizeSavedRun(raw) {
   const steps = raw.steps.slice(0, 12).map((step, index) => {
     const fresh = freshStep(step, index);
     const lanes = fresh.lanes && Array.isArray(step.lanes)
-      ? fresh.lanes.map((lane, i) => ({ ...lane, taskId: typeof step.lanes[i]?.taskId === 'string' ? step.lanes[i].taskId : null,
+      ? fresh.lanes.map((lane, i) => ({ ...lane, ...(step.lanes[i]?.metrics ? {metrics:step.lanes[i].metrics} : {}), taskId: typeof step.lanes[i]?.taskId === 'string' ? step.lanes[i].taskId : null,
         ...(shaPattern.test(step.lanes[i]?.base ?? '') ? { base: step.lanes[i].base } : {}),
         status: ['pending', 'running', 'done', 'failed'].includes(step.lanes[i]?.status) ? step.lanes[i].status : 'pending', cwd: text(step.lanes[i]?.cwd, 400) }))
       : fresh.lanes;
@@ -305,6 +307,7 @@ export function normalizeSavedRun(raw) {
   return {
     version: 2,
     id: raw.id,
+    commandVersion:Number.isSafeInteger(raw.commandVersion)?raw.commandVersion:0,
     commands: restoreCommands(raw.commands),
     handoffGroup: typeof raw.handoffGroup === 'string' ? raw.handoffGroup : raw.id,
     presetId: text(raw.presetId, 80),
@@ -873,6 +876,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (record.saveFailed) throw new Error('저장에 실패하여 다음 단계를 시작하지 않았습니다.');
       if (step.kind === 'verify') { runVerifyStep(record).catch(window.report); return null; }
       const context = overrideContext ?? await collectPrevContext(record);
+      if (run.status!=='running' || run.steps[run.currentIndex]!==step || step.status!=='running') return null;
       if (step.kind === 'parallel') return await launchParallel(record, context);
 
       // 재시도: 같은 에이전트 터미널이 살아 있으면 그 세션에 이어서 보낸다(맥락 유지).
@@ -887,6 +891,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         }
       }
       const prompt = buildPipelineStepPrompt(run, run.currentIndex, context);
+      const prior=reuse ? window.hermitSessions?.get?.(info.pane?.id) ?? {} : null;
       const launched = reuse
         ? await window.resumeTaskSession?.(step.taskId, { prompt, area: record.area })
         : await window.createPipelineTaskSession?.({
@@ -903,6 +908,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       step.taskId = launched.task.id;
       taskToRun.set(launched.task.id, { runId: run.id, stepIndex: run.currentIndex });
       const pane = launched.tab?.activePane;
+      bindAttempt(step.history?.at(-1),pane,prompt,prior);
       if (pane) attachBanner(record, pane);
       notify(record);
       return launched;
@@ -929,6 +935,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     // 검증 근거: 실행 직전 상태(HEAD·작업 트리 지문)를 남기고, 실행 중 파일이 바뀌었는지도 본다.
     const before = await evidenceOf(run.cwd);
+    if (run.status!=='running' || run.currentIndex!==index || step.attempts!==attempt) return;
     let result;
     try { result = await api.verifyProfile(run.cwd, step.command); }
     catch (error) { result = { result: '판정 불가', output: window.ipcMessage?.(error) ?? String(error?.message ?? error) }; }
@@ -939,6 +946,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       return;
     }
     const after = await evidenceOf(run.cwd);
+    if (run.currentIndex!==index || run.status!=='running' || step.status!=='running' || step.attempts!==attempt) {
+      noteLateResult(step,{attempt,attemptId:attemptId(run.id,step.id,attempt),verdict:result.result});
+      notify(record);
+      return;
+    }
     const seconds = Number.isFinite(result.duration) ? ' (' + (result.duration / 1000).toFixed(1) + '초)' : '';
     const name = step.profileName || step.command;
     step.evidence = before ? normalizeVerifyEvidence({
@@ -968,6 +980,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     for (const [laneIndex, lane] of step.lanes.entries()) {
       if (lane.status === 'running' || lane.status === 'done') continue;
       const prompt = buildPipelineStepPrompt(run, stepIndex, context, { lane });
+      if (run.status!=='running' || run.currentIndex!==stepIndex || step.status!=='running') return null;
       const launched = await window.createPipelineTaskSession?.({
         name: `${shortGoal(run)} · ${stepIndex + 1}.${step.title} · ${label(lane.provider)}`,
         provider: lane.provider,
@@ -983,6 +996,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       });
       if (!launched?.task) throw new Error(label(lane.provider) + ' worktree를 만들지 못했습니다.');
       lane.taskId = launched.task.id;
+      lane.metrics={attemptId:attemptId(run.id,step.id+'-'+laneIndex,step.attempts)};
+      bindAttempt(lane.metrics,launched.tab?.activePane,prompt);
       lane.cwd = launched.task.cwd;
       if (shaPattern.test(launched.task.worktree?.head ?? '')) lane.base = launched.task.worktree.head;
       lane.status = 'running';
@@ -1012,10 +1027,18 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     let context = null;
     let attempt = null;
     if (step?.kind === 'agent') {
+      const number=step.attempts;
       context = await contextFor(run, step);
+      const evidence=await evidenceOf(run.cwd);
+      if (run.status!=='running' || run.steps[run.currentIndex]!==step || step.attempts!==number || step.history?.at(-1)?.result) {
+        noteLateResult(step,{attempt:number,attemptId:attemptId(run.id,step.id,number),kind:'agent',verdict:outcome.ok?'ok':'failed'});
+        notify(record);
+        return;
+      }
       const contract = buildContract({ answer: context?.lastAssistantSummary ?? '', files: context?.git?.statusFiles ?? [] });
       outcome = { summary: context?.lastAssistantSummary ?? '', contract, ...outcome };
-      attempt = noteAttemptEnd(step, { result: outcome.ok ? 'ok' : 'failed', evidence: await evidenceOf(run.cwd) });
+      captureAttempt(step.history?.at(-1),step.taskId);
+      attempt = noteAttemptEnd(step, { result: outcome.ok ? 'ok' : 'failed', evidence });
       // 재시도한 시도가 파일을 하나도 바꾸지 않았으면 적어 둔다(같은 검증이 다시 질 가능성이 크다).
       if (outcome.ok && run.retry?.stepIndex === run.currentIndex && attemptChanged(attempt) === false) {
         outcome = { ...outcome, summary: (outcome.summary ? outcome.summary + '\n' : '') + '(이번 재시도에서 작업 폴더의 파일이 바뀌지 않았습니다)' };
@@ -1080,23 +1103,31 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   function approvalAction(run) {
     const expected = run.currentIndex + '/' + run.steps[run.currentIndex]?.attempts;
-    return () => approve(run.id, expected);
+    const command=actionCommand(run,'approve',expected);
+    return () => approve(run.id, expected,command);
   }
 
-  function approve(runId, expected) {
+  function approve(runId, expected, command) {
     const record = recordOf(runId);
     if (!record || record.run.status !== 'awaiting_gate') return;
     const {run}=record;
     const current=run.currentIndex + '/' + run.steps[run.currentIndex]?.attempts;
-    const receipt=claim(run,{id:crypto.randomUUID(),op:'approve',version:1,expected:expected??current},current);
+    const receipt=claim(run,command ?? actionCommand(run,'approve',expected??current),current);
     if(!receipt)return;
+    const step=run.steps[run.currentIndex];
+    receipt.attemptId=attemptId(run.id,step.id,step.attempts+1);
     receipt.state='approved';
     launchCurrentStep(record).catch(window.report);
   }
 
-  function abortRun(runId) {
+  function abortRun(runId,command) {
     const record = recordOf(runId);
-    if (!record) return;
+    if (!record || FINISHED.includes(record.run.status)) return;
+    const {run}=record;
+    const receipt=claim(run,command ?? actionCommand(run,'abort',run.status),run.status);
+    if (!receipt) return;
+    receipt.state='accepted';
+    noteAttemptEnd(run.steps[run.currentIndex],{result:'aborted'});
     stopAutoTimer(record);
     record.countdownLabel = '';
     record.run.status = 'aborted';
@@ -1108,6 +1139,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const record = recordOf(runId);
     if (!record || FINISHED.includes(record.run.status)) return false;
     const step = record.run.steps[record.run.currentIndex];
+    const command=actionCommand(record.run,'abort',record.run.status);
     const ok = await window.confirmAction?.({
       title: '파이프라인 전체 중단',
       details: [['파이프라인', shortGoal(record.run)], ['현재 단계', step ? `${record.run.currentIndex + 1}. ${step.title}` : '-']],
@@ -1115,8 +1147,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       confirmLabel: '전체 중단'
     });
     if (ok !== true) return false;
-    abortRun(runId);
-    return true;
+    abortRun(runId,command);
+    return record.run.status==='aborted';
   }
 
   // 이 단계만 멈춘다: 끊김 상태로 두어 재개(같은 세션)·다시 실행을 고를 수 있다. 늦게 온 완료 신호는 무시된다
@@ -1138,9 +1170,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return true;
   }
 
-  function rerun(runId) {
+  function rerun(runId,options={}) {
     const record = recordOf(runId);
     if (!record || !['failed', 'interrupted', 'aborted'].includes(record.run.status)) return;
+    const {run}=record;
+    const current=run.currentIndex+'/'+run.steps[run.currentIndex]?.attempts;
+    const receipt=claim(run,actionCommand(run,'retry',current,options),current);
+    if (!receipt) return;
+    receipt.state='accepted';
     resetCurrentStep(record.run);
     launchCurrentStep(record).catch(window.report);
   }
@@ -1276,6 +1313,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (!ref) return;
     const record = records.get(ref.runId);
     if (!record || record.run.currentIndex !== ref.stepIndex) return;
+    const activeStep=record.run.steps[ref.stepIndex];
+    const owner=ref.lane===undefined ? activeStep : activeStep?.lanes?.[ref.lane];
+    if (owner?.taskId!==task.id || record.run.status==='aborted') return;
     const ok = state === 'done';
     const failed = state === 'failed' || hookEvent === 'agy-quota';
     if (!ok && !failed) return;
@@ -1284,6 +1324,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (ref.lane !== undefined) {
       const settled = settleParallelLane(record.run, ref.stepIndex, ref.lane, ok);
       if (settled.ignored) return;
+      const lane=record.run.steps[ref.stepIndex].lanes[ref.lane];
+      captureAttempt(lane.metrics,lane.taskId);
       if (settled.allDone && !settled.anyOk) {
         handleStepCompletion(record, { ok: false, error: '병렬 단계의 두 에이전트가 모두 실패했습니다.' }).catch(window.report);
         return;

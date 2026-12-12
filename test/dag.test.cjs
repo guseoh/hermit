@@ -292,6 +292,8 @@ test('diamond retry joins B2 and C1 once, rejects stale approval and late succes
   assert.ok(send('d','start').ok);
   assert.equal(send('d','start').ok,false);
   assert.deepEqual(run.nodes.find(n=>n.id==='d').inputAttempts,{b:2,c:1});
+  assert.deepEqual(run.nodes.find(n=>n.id==='b').history.map(h=>h.result),['failed','done']);
+  assert.equal(run.nodes.find(n=>n.id==='c').history.length,1);
   send('d','aborted',1);
   assert.equal(send('d','agent-done',1).ok,false);
 });

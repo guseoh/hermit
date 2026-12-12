@@ -140,12 +140,12 @@ function spawnWorker(spec) {
 function run({root,id,executable,args,cwd,capture,prior}) {
   const dir = folder(root,id);
   const record = {version:1,id,worker:process.pid,program:path.basename(executable),startedAt:Date.now(),seq:prior?.seq??0,state:'starting',...(prior?{approvedAt:prior.approvedAt,service:prior.service}:{})};
-  const lease = runtime.reserve('job',id);
   save(dir,record);
   const env = {...process.env};
   for (const key of ['HERMIT_CAP','HERMIT_STATUS_FILE','HERMIT_PANE_ID','ELECTRON_RUN_AS_NODE']) delete env[key];
   checkControl(root);
   const child = spawn(executable,args,{cwd,env,windowsHide:true,shell:false,stdio:capture?['ignore','pipe','pipe']:'ignore'});
+  const lease = runtime.reserve('job',id,cwd);
   let end=0,tail='',written=0;
   function flush() {
     if(written===end)return;
@@ -165,12 +165,16 @@ function run({root,id,executable,args,cwd,capture,prior}) {
   const timer=setInterval(()=>{
     flush();
     if (record.state !== 'running' || !fs.existsSync(path.join(dir,'cancel'))) return;
+    lease.cancel();
+  },250);
+  function cancel() {
+    if (record.state!=='running') return;
     record.state='cancelling';
     save(dir,record);
     require('../process-tree.cjs').killProcessTree(child).catch(()=>{if (record.state==='cancelling') { record.state='running';save(dir,record); }});
-  },250);
+  }
   child.once('spawn',()=>{
-    lease.start(child.pid);
+    lease.start(child.pid,{cancel});
     record.state='running';
     record.pid=child.pid;
     save(dir,record);

@@ -7,8 +7,8 @@ const exec = promisify(execFile);
 const query = [
   "$ErrorActionPreference = 'Stop';",
   'ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process',
-  '  -Property ProcessId,ParentProcessId,PrivatePageCount -Filter "ProcessId <> 0" |',
-  '  ForEach-Object { @{ id = $_.ProcessId; parent = $_.ParentProcessId; bytes = $_.PrivatePageCount } })'
+  '  -Property ProcessId,ParentProcessId,PrivatePageCount,KernelModeTime,UserModeTime -Filter "ProcessId <> 0" |',
+  '  ForEach-Object { @{ id = $_.ProcessId; parent = $_.ParentProcessId; bytes = $_.PrivatePageCount; cpuMs = ($_.KernelModeTime + $_.UserModeTime) / 10000 } })'
 ].join(' ');
 
 async function snapshot(shell, metrics, sessions) {
@@ -24,7 +24,7 @@ async function snapshot(shell, metrics, sessions) {
     const { stdout } = await exec(shell, args, { windowsHide: true, timeout: 15000, maxBuffer: 2 * 1024 * 1024 });
     processes = JSON.parse(stdout);
   } catch {
-    return { appBytes, appProcesses, terminals: roots.map(({ id }) => ({ id, bytes: null, count: 0 })) };
+    return { appBytes, appProcesses, unavailable:true, terminals: roots.map(({ id }) => ({ id, bytes: null, count: 0 })) };
   }
   const byPid = new Map(processes.map(entry => [entry.id, entry]));
   const children = new Map();
@@ -37,15 +37,16 @@ async function snapshot(shell, metrics, sessions) {
     if (!byPid.has(root)) return { id, bytes: null, count: 0 };
     const seen = new Set();
     const queue = [root];
-    let bytes = 0;
+    let bytes = 0, cpuMs = 0;
     while (queue.length) {
       const pid = queue.pop();
       if (seen.has(pid)) continue;
       seen.add(pid);
       bytes += byPid.get(pid).bytes ?? NaN;
+      cpuMs += byPid.get(pid).cpuMs ?? NaN;
       queue.push(...(children.get(pid) ?? []));
     }
-    return { id, bytes: Number.isFinite(bytes) ? bytes : null, count: seen.size };
+    return { id, cpuMs:Number.isFinite(cpuMs)?Math.round(cpuMs):null, bytes: Number.isFinite(bytes) ? bytes : null, count: seen.size };
   });
   return { appBytes, appProcesses, terminals };
 }

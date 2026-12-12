@@ -78,6 +78,9 @@ test('노드 준비·끝 검사·의존 merge·통합·기준 브랜치 fast-for
 
   const merged = await dag.mergeIntoBase({ cwd: root, baseBranch: 'main', baseSha, branch: all.branch });
   assert.deepEqual([merged.ok, merged.mode], [true, 'ff']);
+  const confirmed=await dag.inspectMerge({cwd:root,baseBranch:'main',headSha:all.headSha});
+  assert.equal(confirmed.headSha,all.headSha);
+  assert.equal((await dag.inspectMerge({cwd:root,baseBranch:'other',headSha:all.headSha})).ok,false);
   assert.equal(git(root, 'rev-parse', 'HEAD'), all.headSha);
 });
 

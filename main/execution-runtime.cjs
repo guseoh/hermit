@@ -2,6 +2,14 @@ const { randomUUID } = require('node:crypto');
 
 // The owner reserves a slot before asynchronous discovery. Stale callbacks carry
 // their original lease, so they cannot write to a reused pane/chat identifier.
+// phase는 실행기 공통 상태, state는 기존 상태 파이프의 호환 값이다.
+const transitions = {
+  reserved:['starting'], starting:['running','ending'], running:['ending'], ending:['ended','failed']
+};
+function move(entry, phase) {
+  if (!transitions[entry.phase]?.includes(phase)) throw Error('잘못된 실행 상태 전이입니다.');
+  entry.phase=phase;
+}
 function createRuntime() {
   const live = new Map(), listeners = new Set(), controls = new Map(), history = [];
   let seq = 0;
@@ -18,15 +26,31 @@ function createRuntime() {
     const key = kind + ':' + id;
     if (live.has(key)) throw new Error('이미 실행 중인 대상입니다.');
     const entry = {kind, id, project, generation:randomUUID(), state:'starting', startedAt:Date.now()};
+    entry.phase='reserved';
+    move(entry,'starting');
     live.set(key,entry);
     emit(entry);
     const current = () => live.get(key) === entry;
+    const invoke = (op,...args)=>service.command({kind,id,generation:entry.generation,op,args});
     return {
-      current,
+      current, kind, generation:entry.generation,
+      get capabilities() {
+        const actions=controls.get(entry.generation);
+        return Object.freeze(Object.fromEntries(['resize','input','interrupt','cancel','resume'].map(op=>[op,!!actions?.[op]])));
+      },
+      input:text=>invoke('input',text), resize:(cols,rows)=>invoke('resize',cols,rows),
+      interrupt:()=>invoke('interrupt'), cancel:()=>invoke('cancel'),
+      dispose:()=>current() && invoke('cancel'),
+      reconnect(after=0) {
+        const result=service.reconnect(after);
+        const field=result.reset?'executions':'events';
+        return {...result,[field]:result[field].filter(e=>e.generation===entry.generation)};
+      },
       start(pid, actions={}) {
         if (!current()) throw new Error('취소된 실행입니다.');
         if(entry.state!=='starting')throw Error('이미 시작된 실행입니다.');
         if(Object.values(actions).some(handler=>typeof handler!=='function'))throw Error('잘못된 실행 명령입니다.');
+        move(entry,'running');
         controls.set(entry.generation,Object.freeze({...actions}));
         Object.assign(entry,{pid,state:'alive',startupMs:Date.now()-entry.startedAt,
           capabilities:Object.freeze(Object.keys(actions))});
@@ -35,6 +59,8 @@ function createRuntime() {
       finish(state = 'exited') {
         if (!current()) return;
         if(!['done','exited','cancelled','failed'].includes(state))throw Error('잘못된 종료 상태입니다.');
+        move(entry,'ending');
+        move(entry,state==='failed'?'failed':'ended');
         live.delete(key);
         controls.delete(entry.generation);
         entry.state = state;
@@ -42,7 +68,7 @@ function createRuntime() {
       }
     };
   }
-  return {
+  const service = {
     reserve,
     command({kind,id,generation,op,args=[]}) {
       const entry=live.get(kind+':'+id);
@@ -73,5 +99,6 @@ function createRuntime() {
     inspect: () => ({seq, executions:[...live.values()].map(e => ({...e}))}),
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
   };
+  return service;
 }
 module.exports = {createRuntime, runtime:createRuntime()};

@@ -16,6 +16,7 @@ async function refreshResources() {
   summary.textContent = measuredAt ? measuredAt + ' 기준 · 갱신 중…' : '메모리 확인 중…';
   try {
     const snapshot = await api.resources();
+    if (snapshot.unavailable) throw Error('resource snapshot unavailable');
     const rows = byId('resource-rows');
     rows.replaceChildren();
     const memory = bytes => Number.isFinite(bytes) ? (bytes / 1048576).toFixed(1) + ' MiB' : '—';
@@ -26,7 +27,12 @@ async function refreshResources() {
       if (!pane) return;
       row.className = 'resource-pane';
       row.tabIndex = 0;
-      row.title = '이 터미널로 이동';
+      const m=pane.resourceObservation;
+      row.title = ['이 터미널로 이동',m?.attemptId && '시도 '+m.attemptId,
+        m?.cpuMs!=null && '누적 CPU '+m.cpuMs+'ms',
+        m?.promptMs!=null && '첫 프롬프트 '+m.promptMs+'ms',
+        m?.outputBytes!=null && '출력 대기 '+m.outputBytes+' B',
+        m?.handoffChars!=null && '인계 '+m.handoffChars+'자'].filter(Boolean).join(' · ');
       row.onclick = () => focusResourcePane(pane);
       row.onkeydown = event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); focusResourcePane(pane); } };
     };
@@ -37,7 +43,10 @@ async function refreshResources() {
       const pane = panes.get(terminal.id);
       if (!pane) continue;
       if (terminal.bytes === null) partial = true;
+      pane.resourceObservation={...terminal,at:Date.now(),attemptId:pane.workflowAttemptId,
+        promptMs:pane.promptLatencyMs,handoffChars:pane.tab.task?.handoffContext?.characters};
       add(pane.tab.name + (pane.tab.panes.length > 1 ? ' · 패널 ' + (pane.tab.panes.indexOf(pane) + 1) : '')
+        + (terminal.cpuMs!=null ? ' · CPU '+terminal.cpuMs+'ms' : '')
         + (terminal.count ? ' · 프로세스 ' + terminal.count + '개' : ''), terminal.bytes, pane);
       total += terminal.bytes ?? 0;
     }

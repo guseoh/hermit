@@ -58,7 +58,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   };
   const shortGoal = run => run.goal.split(/\r?\n/, 1)[0].slice(0, 60) || 'DAG 실행';
 
-  async function runNodeAction(run, node, action, anchor, attempt) {
+  async function runNodeAction(run, node, action, anchor, attempt, command) {
     const api = dag();
     if (!api) return;
     switch (action) {
@@ -68,7 +68,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         else await window.resumeTaskSession?.(node.taskId);
         return;
       }
-      case 'approve': api.approveGate(run.id, node.id, attempt); return;
+      case 'approve': api.approveGate(run.id, node.id, attempt, command); return;
       case 'commit': await api.commitNode(run.id, node.id); return;
       case 'ask-commit': api.askCommit(run.id, node.id); return;
       case 'accept-scope': api.acceptScope(run.id, node.id); return;
@@ -83,7 +83,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         return;
       }
       case 'rerun': {
-        const result = api.rerun(run.id, node.id);
+        const result = api.rerun(run.id, node.id, {...command,attempt});
         if (result.ok) return;
         const reason = { running: '노드가 아직 돌고 있습니다.', 'running-dependents': '뒤 노드가 돌고 있습니다. 끝난 뒤 다시 실행하세요.', 'not-started': '아직 시작하지 않은 노드입니다.' }[result.error];
         if (reason) toast(reason, { kind: 'info', timeout: 4000 });
@@ -96,7 +96,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   function actionButtons(run, node, className) {
     return nodeActions(run, node).map(([label, action]) => {
       const attempt=node.attempt;
-      const item = btn(label, event => runNodeAction(run, node, action, event.currentTarget, attempt), className);
+      const command={commandId:crypto.randomUUID(),expectedVersion:run.commandVersion??0};
+      const item = btn(label, event => runNodeAction(run, node, action, event.currentTarget, attempt, command), className);
       item.dataset.action = action;
       return item;
     });
@@ -132,7 +133,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       for (const [labelText, action] of nodeActions(run, node)) {
         if (action === 'open') continue;
         const attempt=node.attempt;
-        const item = { label: `${node.title}: ${labelText}`, action, run: event => runNodeAction(run, node, action, event?.currentTarget, attempt) };
+        const command={commandId:crypto.randomUUID(),expectedVersion:run.commandVersion??0};
+        const item = { label: node.title+': '+labelText, action, run: event => runNodeAction(run,node,action,event?.currentTarget,attempt,command) };
         if (!primary && ['blocked', 'failed'].includes(node.status)) { primary = { ...item, label: labelText === '시작 승인' ? `${node.title} 시작 승인` : labelText }; continue; }
         nodeItems.push(item);
       }

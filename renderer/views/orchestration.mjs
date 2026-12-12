@@ -1,4 +1,4 @@
-import { workflowCost, workflowCostLabel } from '../core/workflow-cost.mjs';
+import { attemptTotals, workflowCost, workflowCostLabel } from '../core/workflow-cost.mjs';
 // 오케스트레이션 탭(설계 §7.2 '하나의 화면', 고도화 §8 O): 파이프라인과 리드 계획 실행 목록·새 실행 구성·프리셋 편집.
 // 이어받기·대기열·교차 검토·턴 기록은 터미널 메뉴와 팔레트에 있고(O6), 여기에는 진행 중인 흐름의 상태만 보인다. 실행 상태와 동작은 renderer/agents/orchestrator.mjs(hermitOrchestrator)가 맡는다.
 /* global projectKey, loadToolSettings, terminalFolderKey, workAreaFor, attachWorkAreaTab, activateWorkAreaTab, panelTree,
@@ -325,7 +325,7 @@ function composeSummary() {
   const folder = folderOptions().find(([cwd]) => folderKey(cwd) === folderKey(draft.cwd))?.[1] ?? window.hermitRunCard?.spaceOf?.(draft.cwd) ?? '';
   const sessions = [...panes.values()].map(pane=>window.hermitSessions?.get?.(pane.id)).filter(Boolean);
   const estimate = workflowCost(draft.steps, sessions);
-  return [`${draft.steps.length}단계`, parts.join(' → '), gates ? `승인 ${gates}회` : '승인 없음', folder ? `작업 폴더 ${folder}` : '작업 폴더 없음', draft.allowFallback ? '자동 대체 허용' : '자동 대체 끔', workflowCostLabel(estimate)].join(' · ');
+  return [`${draft.steps.length}단계`, parts.join(' → '), gates ? `승인 ${gates}회` : '승인 없음', folder ? `작업 폴더 ${folder}` : '작업 폴더 없음', draft.allowFallback ? (draft.steps.some(s=>s.model) ? '고정 모델 제외 자동 대체' : '자동 대체 허용') : '자동 대체 끔', workflowCostLabel(estimate)].join(' · ');
 }
 
 function flowPreview() {
@@ -526,7 +526,7 @@ function showUsage(title, rows) {
   if (!content) return;
   const table = el('table', 'run-usage');
   const head = el('tr');
-  for (const text of ['단계', '에이전트', '턴', '입력 / 출력']) head.append(el('th', '', text));
+  for (const text of ['단계', '에이전트', '턴', '입력 / 출력', '시도 비용']) head.append(el('th', '', text));
   table.append(head);
   for (const row of rows) {
     const tr = el('tr');
@@ -535,9 +535,15 @@ function showUsage(title, rows) {
     const known = session && Number.isFinite(session.turns);
     tr.append(el('td', '', row.title), el('td', '', row.who), el('td', '', known ? String(session.turns) : '기록 없음'),
       el('td', '', known ? `${shortTokens(session.input)} / ${shortTokens(session.output)}` : '—'));
+    const totals=attemptTotals(row.history);
+    const cost=totals.totalUsd===null ? '미확인' : '$'+totals.totalUsd.toFixed(4);
+    const cell=el('td','',cost);
+    cell.title=row.history.map(h=>[h?.attemptId,h?.promptChars!=null?h.promptChars+'자':'',
+      h?.usage?.usd!=null?'$'+h.usage.usd.toFixed(4):'미확인'].filter(Boolean).join(' · ')).join('\n');
+    tr.append(cell);
     table.append(tr);
   }
-  content.append(table, el('p', 'orch-hint', '어림값입니다. 단계 터미널이 열려 있을 때만 세션 기록을 읽습니다.'));
+  content.append(table, el('p', 'orch-hint', '턴과 토큰은 열린 세션의 누계입니다. 비용은 기록된 시도의 API 환산 추정치입니다.'));
 }
 
 function lastStepTask(run) {
@@ -573,6 +579,7 @@ function runCard(run) {
   }
   menu.push([`사용량`, () => showUsage(model.title, run.steps.map((step, index) => ({
     title: `${index + 1}. ${step.title}`,
+    history:step.kind==='parallel' ? step.lanes.map(l=>l.metrics) : step.history ?? [],
     who: step.kind === 'verify' ? (step.profileName || '테스트') : step.kind === 'parallel' ? step.providers.map(agentLabel).join('·') : agentLabel(step.provider),
     taskId: step.taskId ?? step.lanes?.find(lane => lane.taskId)?.taskId ?? null
   })))]);

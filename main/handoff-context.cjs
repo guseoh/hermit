@@ -207,7 +207,7 @@ async function walkRecentJsonl(rootDir, maxDepth = 4) {
   return found;
 }
 
-async function findCodexTranscript(cwd, threadId, codexHome) {
+async function findCodexTranscript(cwd, threadId, codexHome, omissions=[]) {
   const base = codexHome || process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
   const sessionsDir = path.join(base, 'sessions');
   const files = await walkRecentJsonl(sessionsDir, 4);
@@ -228,6 +228,7 @@ async function findCodexTranscript(cwd, threadId, codexHome) {
       const found = /"cwd"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(firstLine);
       const recCwd = found ? JSON.parse(found[1]) : null;
       if (normalizePathKey(recCwd) === targetCwd) return file.path;
+      if (threadId && recCwd) omissions.push('worktree-mismatch');
     } catch {} finally {
       await fh.close();
     }
@@ -341,6 +342,7 @@ async function collectHandoffContext({
   codexHomeDir
 } = {}) {
   const git = await collectGitSummary(cwd, baseBranch);
+  const omissions=[];
   let source = 'none';
   let transcriptPath = null;
   let parsed = {
@@ -360,7 +362,7 @@ async function collectHandoffContext({
         source = 'claude-jsonl';
       }
     } else if (provider === 'codex') {
-      transcriptPath = await findCodexTranscript(cwd, threadId, codexHomeDir);
+      transcriptPath = await findCodexTranscript(cwd, threadId, codexHomeDir, omissions);
       if (transcriptPath) {
         const { head, tail, split } = await readHeadAndTail(transcriptPath);
         parsed = parseCodexJsonlText(head, tail, split);
@@ -368,10 +370,12 @@ async function collectHandoffContext({
       }
     }
   } catch {
+    omissions.push('read-failed');
     // 트랜스크립트 파싱 실패는 치명적이지 않으므로 Git·터미널 폴백으로 이어간다.
   }
 
-  return { source, transcriptPath, ...parsed, git };
+  if (!transcriptPath && (threadId || sessionId) && !omissions.length) omissions.push('session-missing');
+  return { source, transcriptPath, ...parsed, git, omissions:source==='none' ? omissions : [] };
 }
 
 module.exports = {

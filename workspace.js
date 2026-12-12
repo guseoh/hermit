@@ -1401,6 +1401,21 @@ async function openTaskSession(task, { area, activate = true, prompt, submit = t
 }
 
 // 앱을 다시 열 때 복원한 작업 탭은 바로 실행하지 않고 자리만 잡아 둔다. 처음 볼 때 에이전트를 띄운다.
+// 복원 직후 보이는 패널이 많아도 동시에 열리는 작업은 두 개까지다.
+const pendingRestores=[];
+let openingRestores=0;
+function scheduleRestore(open) {
+  pendingRestores.push(open);
+  function drain() {
+    while (openingRestores<2 && pendingRestores.length) {
+      const next=pendingRestores.shift();
+      openingRestores++;
+      Promise.resolve().then(next).catch(report).finally(()=>{openingRestores--;drain();});
+    }
+  }
+  drain();
+}
+
 function createSessionPlaceholder(task, area) {
   const host = document.createElement('section');
   host.className = 'work-document session-placeholder';
@@ -1417,7 +1432,16 @@ function createSessionPlaceholder(task, area) {
     host.append(button('기록만 보기', () => viewSavedHistory(task.id, task.name, tab.workArea).catch(report)));
   }
   const tab = { task, name: task.name, host, icon: 'terminal', cwd: task.cwd, placeholder: true,
-    onShow: () => { if (tab.workArea && !tab.opening && !restoringLayout) { tab.opening = true; openTaskSession(task, { area: tab.workArea }).catch(report); } } };
+    onShow: () => {
+      if (!tab.workArea || tab.opening || restoringLayout) return;
+      tab.opening=true;
+      scheduleRestore(async()=>{
+        try {
+          if (sessionTabs.get(task.id)===tab && tab.workArea?.current===tab)
+            await openTaskSession(task,{area:tab.workArea});
+        } finally { tab.opening=false; }
+      });
+    } };
   sessionTabs.set(task.id, tab);
   attachWorkAreaTab(tab, area, false);
   return tab;

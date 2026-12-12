@@ -241,6 +241,7 @@ function renderHandoff({
   includeChangedFiles = true,
   planner = '',
   notes = [],
+  includeGoal = true,
   queuedPrompts = [],
   recentTerminal = '',
   terminalTitle = '',
@@ -278,7 +279,7 @@ function renderHandoff({
   const rawGoal = (comparePrompt || context?.initialGoal || '').trim();
   const goalInfo = summarizeGoal(rawGoal, context?.recentUserMessages ?? []);
   const goalBody = goalInfo.summary || (parsed.goal && parsed.goal !== '없음' ? clipText(parsed.goal, 320) : '');
-  let goalSection = goalBody ? `## 목표\n${goalBody}` : '';
+  let goalSection = includeGoal && goalBody ? `## 목표\n${goalBody}` : '';
 
   let progressBody = extractProgressPreamble(lastSummary, structured);
   if (!progressBody && structured) {

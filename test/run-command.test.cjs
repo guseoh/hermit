@@ -25,3 +25,19 @@ test('handoff metadata distinguishes unknown from clean and masks credentials',a
   assert.deepEqual(m.omitted,['notes']);
   assert.doesNotMatch(protectHandoff('API_KEY=sensitive\nhttps://test:sensitive@example.com\nBearer sensitive'),/sensitive/);
 });
+
+test('공통 명령 버전과 응답 유실 후 읽기 전용 복구',async()=>{
+  const {actionCommand,claim,reconcileMerge,externalWrite}=await import('../renderer/agents/run-command.mjs');
+  const run={status:'integrating',integration:{headSha:'target'}},record={run};
+  const a=actionCommand(run,'approve','b/1'),b=actionCommand(run,'retry','b/1');
+  assert.ok(claim(run,a,'b/1'));
+  assert.equal(claim(run,b,'b/1'),null);
+  assert.equal(claim(run,{...a,expectedVersion:1},'b/1'),null);
+  const save=()=>record.saveChain=Promise.resolve();
+  let writes=0,reads=0;
+  await assert.rejects(externalWrite(record,'merge',save,()=>{writes++;throw Error('lost')}));
+  const read=async spec=>{reads++;return {ok:true,headSha:spec.headSha}};
+  assert.ok(await reconcileMerge(record,save,read));
+  assert.equal(await reconcileMerge(record,save,read),null);
+  assert.deepEqual([run.status,writes,reads],['completed',1,1]);
+});
