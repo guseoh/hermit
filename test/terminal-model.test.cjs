@@ -234,3 +234,12 @@ test('§3.4 normalizeMotionPrefs: 진행 링(T-D16 기본 켬), 진행 표시 �
     disableAnimations: false
   });
 });
+
+test('agent exit distinguishes launch, turn and process failures after shell return',async()=>{
+  const {agentFailure}=await import('../renderer/core/terminal-model.mjs');
+  assert.equal(agentFailure({missing:true}).kind,'launch');
+  assert.equal(agentFailure({exitCode:9}).kind,'process');
+  assert.equal(agentFailure({previous:'failed',exitCode:0}).kind,'turn');
+  assert.equal(agentFailure({previous:'failed',reason:'replaced'}),null);
+  assert.equal(agentFailure({previous:'done',exitCode:0}),null);
+});

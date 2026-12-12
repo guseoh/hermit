@@ -197,7 +197,7 @@ export function createModelPopoverController({
   let customModelMode = false;
   let customModelError = '';
 
-  let draft, original;
+  let draft, original, renderedKey;
   const staging = mode === 'terminal';
   function choose(patch) {
     if (!staging) {
@@ -246,6 +246,7 @@ export function createModelPopoverController({
     window.removeEventListener('resize', place);
     document.removeEventListener('hermit-selection', selection);
     open = false;
+    renderedKey = undefined;
     customModelMode = false;
     customModelError = '';
     if (popoverEl) popoverEl.hidden = true;
@@ -265,6 +266,15 @@ export function createModelPopoverController({
     const models = window.hermitAgents?.visibleModels?.(provider, catalog) ?? window.hermitAgents?.models?.(provider) ?? [];
     const modelUnsupported = caps?.model?.supported === false || (provider === 'agy' && caps?.model?.supported !== true);
 
+    const recents = window.hermitAgents?.recentCustomModels?.(provider) ?? [];
+    const key = JSON.stringify([provider,models,recents,caps,cliConfig,ctx.model,ctx.effort,ctx.permission,
+      ctx.session?.model,ctx.session?.effort,ctx.session?.modelSource,current.model,current.effort,
+      reservation?.model,reservation?.effort,!!reservation,customModelMode,customModelError,!!catalog,
+      current.pane?.hookState,!!current.session?.sessionId,!!current.pane?.session?.id,
+      !!current.pane?.tab?.task?.sessionId,!!current.pane?.tab?.task?.threadId,
+      window.hermitModelSwitch?.isInputDirty(current.pane?.id),
+      models.map(m=>window.hermitSessions?.resolveAlias?.(provider,m.id))]);
+    if (renderedKey === key) return;
     const frag = document.createDocumentFragment();
 
     const listSec = document.createElement('div');
@@ -352,11 +362,11 @@ export function createModelPopoverController({
         listSec.append(row);
       }
 
-      const recents = (window.hermitAgents?.recentCustomModels?.(provider) ?? []).filter(id => !listedIds.has(id));
-      for (const recentId of recents) {
+      for (const recentId of new Set(recents.filter(id => !listedIds.has(id)))) {
         const row = document.createElement('button');
         row.type = 'button';
         row.className = 'cmp-pop-row';
+        row.dataset.modelId = recentId;
         const active = ctx.model === recentId;
         row.dataset.active = String(active);
         row.title = recentId;
@@ -380,6 +390,7 @@ export function createModelPopoverController({
       const defRow = document.createElement('button');
       defRow.type = 'button';
       defRow.className = 'cmp-pop-row';
+      defRow.dataset.modelId = '';
       const defActive = !ctx.model;
       defRow.dataset.active = String(defActive);
       const defWrap = document.createElement('span');
@@ -589,15 +600,25 @@ export function createModelPopoverController({
     const focused = popoverEl.contains(document.activeElement) ? document.activeElement : null;
     const index = [...popoverEl.querySelectorAll('button,input')].indexOf(focused);
     if (focused?.tagName === 'INPUT' && customModelMode) return;
+    renderedKey = key;
     if (popoverEl.childNodes.length === frag.childNodes.length &&
         [...frag.childNodes].every((node,i) => node.isEqualNode(popoverEl.childNodes[i]))) return;
     const y = popoverEl.scrollTop;
     const listY = popoverEl.querySelector('.cmp-model-list')?.scrollTop ?? 0;
+    const rowKey = node => node.hasAttribute('data-model-id') ? 'model/'+node.dataset.modelId : 'effort/'+node.dataset.effort;
+    const keyed = '[data-model-id],.cmp-effort-btn[data-effort]';
+    const old = new Map([...popoverEl.querySelectorAll(keyed)].map(el=>[rowKey(el),el]));
+    for (const node of frag.querySelectorAll(keyed)) {
+      const row = old.get(rowKey(node));
+      if (!row || !row.isEqualNode(node)) continue;
+      row.onclick = node.onclick;
+      node.replaceWith(row);
+    }
     popoverEl.replaceChildren(frag);
     if (index >= 0) {
       const controls = [...popoverEl.querySelectorAll('button,input')];
       const same = controls.find(el => el.className === focused.className &&
-        (focused.dataset.modelId ? el.dataset.modelId === focused.dataset.modelId : el.textContent === focused.textContent));
+        (focused.matches(keyed) ? rowKey(el) === rowKey(focused) : el.textContent === focused.textContent));
       (same ?? controls[index])?.focus({preventScroll:true});
     }
     popoverEl.scrollTop = y;

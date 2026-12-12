@@ -161,7 +161,7 @@ if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
         const nextPrompt = head.text;
         pending.add(task.id);
         if (!commit(()=>{})) {pending.delete(task.id); return;}
-        const sent = await window.ptyBridge?.pasteToActiveTerminal(nextPrompt, {pane, guard:usable, label:'대기열 후속 요청',submit:true,focus:false});
+        const sent = await window.ptyBridge?.pasteToActiveTerminal(nextPrompt, {pane, guard:usable, label:'대기열 후속 요청',submit:true,waitForSubmit:true,focus:false});
         pending.delete(task.id);
         if (!sent) {
           // A failed disk write must not re-enable automatic dispatch in memory.

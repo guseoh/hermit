@@ -17,6 +17,14 @@ const agentNames = { shell: '셸', codex: 'codex', claude: 'claude', agy: 'agy',
 export function agentLabel(agent) { return agentNames[agent] ?? String(agent || '셸'); }
 
 // 터미널 하나의 표시 상태와 글자, 시간 기준.
+export function agentFailure({missing, exitCode, previous, reason}) {
+  if (missing) return {kind:'launch',label:'시작 실패'};
+  if (reason === 'replaced') return null;
+  if (Number.isInteger(exitCode) && exitCode !== 0)
+    return {kind:'process',label:'실행 실패 · 종료 코드 ' + exitCode};
+  return previous === 'failed' ? {kind:'turn',label:'요청 실패'} : null;
+}
+
 export function classify(entry = {}) {
   const agent = entry.agent || 'shell';
   const isShell = agent === 'shell';
@@ -335,7 +343,7 @@ if (typeof window !== 'undefined') {
     },
     onChange: listener => motionListeners.add(listener)
   };
-  window.hermitTerminalModel = { stateOrder, stateLabels, SORT_DWELL_MS, classify, sortTerminals, createSortStabilizer, keepOrder, distinguish, secondLine, projectSummary, projectLabels, folderKey, shortAge, agentLabel, filterTerminals, activityCounts, listPrefs,
+  window.hermitTerminalModel = { agentFailure, stateOrder, stateLabels, SORT_DWELL_MS, classify, sortTerminals, createSortStabilizer, keepOrder, distinguish, secondLine, projectSummary, projectLabels, folderKey, shortAge, agentLabel, filterTerminals, activityCounts, listPrefs,
     motionPrefsKey, motionDefaults, normalizeMotionPrefs, motionPrefs,
     stateFilters, normalizeStateFilter, filterByState, stateFilterCounts, nextAttention };
 }

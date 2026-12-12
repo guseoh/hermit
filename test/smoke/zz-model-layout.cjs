@@ -6,12 +6,7 @@ module.exports=async({evaluate,command,assert,fixtures,sleep})=>{
     const prior=[s.isEnabled(),d.isOpen()];
     s.setEnabled(true); d.setOpen(false);
     window.__layoutBase=await newShellTab(${cwd},workAreaFor());
-    window.__layoutCheck=el=>{
-      const r=el.getBoundingClientRect(),y=r.y+r.height/2;
-      const ok=r.width>5&&r.height>0&&[r.x+2,r.x+r.width/2,r.right-2].every(x=>el.contains(document.elementFromPoint(x,y)));
-      return {ok,x:r.x+r.width/2,y,width:r.width,
-        hits:[r.x+2,r.x+r.width/2,r.right-2].map(x=>document.elementFromPoint(x,y)?.className)};
-    };
+    window.__layoutCheck=${require('../visible-control.cjs')};
     return prior;
   })()`);
   try {

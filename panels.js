@@ -293,10 +293,15 @@ function splitArea(area, direction) {
   return newSplitTerminal(area.panel, direction, cwd);
 }
 
+const pendingReveals = new WeakSet();
 function revealActiveWorkTab(strip) {
-  const tab = strip.querySelector('.work-tab[data-active=true]');
-  if (!tab || strip.scrollWidth <= strip.clientWidth) return;
-  tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (pendingReveals.has(strip)) return;
+  pendingReveals.add(strip);
+  requestAnimationFrame(() => {
+    pendingReveals.delete(strip);
+    if (!strip.isConnected || strip.scrollWidth <= strip.clientWidth) return;
+    strip.querySelector('.work-tab[data-active=true]')?.scrollIntoView({block:'nearest', inline:'nearest'});
+  });
 }
 
 function orderedAreaTabs(area) {

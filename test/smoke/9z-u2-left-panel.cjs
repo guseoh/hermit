@@ -166,6 +166,13 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
       pane.detectedWaitKind = 'approval';
       pane.detectedSummary = 'Do you want to proceed with deleting temp files?';
       pane.detectedWaitingSince = Date.now() - 4 * 60000;
+      // The base fixture can finish reporting its missing CLI while the new
+      // shell panels start. Keep that fixture out of the zero-count scenario.
+      for (const p of panes.values()) {
+        if (window.__u2Setup.created.includes(p.id) || p.agentState !== 'missing') continue;
+        p.hookState = undefined;
+        if (p.tab.task) runtime(p.tab.task).tuiState = undefined;
+      }
       tasksSidebar();
       return kind;
     })()`);

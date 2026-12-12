@@ -15,20 +15,28 @@ const currentPane = () => active?.activePane;
 let selectionFrame;
 function syncSelectedTerminal() {
   cancelAnimationFrame(selectionFrame);
+  const pane = currentPane();
+  const rows = byId('terminal-rows');
+  if (rows) markSelectedTerminal(rows, pane);
+  document.dispatchEvent(new CustomEvent('hermit-selection', {detail:{paneId:pane?.id}}));
   selectionFrame = requestAnimationFrame(() => {
     const pane = currentPane();
     const host = byId('terminal-rows');
-    const row = pane && host.querySelector('[data-terminal-row="' + CSS.escape(pane.id) + '"]');
-    for (const old of host.querySelectorAll('[data-current=true], [aria-current=true]')) {
-      if (old !== row) { delete old.dataset.current; old.removeAttribute('aria-current'); }
-    }
-    if (row) {
-      row.dataset.current = 'true';
-      row.setAttribute('aria-current', 'true');
-      row.scrollIntoView({block:'nearest',inline:'nearest'});
-    }
-    document.dispatchEvent(new CustomEvent('hermit-selection', {detail:{paneId:pane?.id}}));
+    if (!host) return;
+    markSelectedTerminal(host,pane)?.scrollIntoView({block:'nearest',inline:'nearest'});
   });
+}
+
+function markSelectedTerminal(host, pane) {
+  const row = pane && host.querySelector('[data-terminal-row="' + CSS.escape(pane.id) + '"]');
+  for (const old of host.querySelectorAll('[data-current=true], [aria-current=true]')) {
+    if (old !== row) { delete old.dataset.current; old.removeAttribute('aria-current'); }
+  }
+  if (row && (row.dataset.current !== 'true' || row.getAttribute('aria-current') !== 'true')) {
+    row.dataset.current = 'true';
+    row.setAttribute('aria-current', 'true');
+  }
+  return row;
 }
 
 // 터미널 설정 모듈(renderer/core/terminal-config.mjs)이 없을 때 쓰는 기본 색: CSS 토큰(--terminal, --text, --terminal-selection).
@@ -70,9 +78,11 @@ function toast(message, { kind = 'info', timeout, action, eventKey, historyOnly 
   if (!text) return null;
   const key = eventKey ?? (action ? action.run : text);
   const prior = eventKey && recentNotices.find(n => n.key === key && n.text === text && !n.resolved);
-  const same = [...toastHost.children].find(n => !n.dataset.leaving && n.notice.key === key && n.dataset.text === text && n.dataset.kind === kind);
+  const same = [...toastHost.children].find(n => !n.dataset.leaving && !n.notice.resolved && n.notice.key === key && n.dataset.text === text && n.dataset.kind === kind);
   if (same) {
     same.notice.count++;
+    same.notice.read = false;
+    if (action) same.notice.action = action;
     same.querySelector('.toast-text').textContent = text + ' ×' + same.notice.count;
     same.restartTimer();
     return same;
@@ -80,6 +90,7 @@ function toast(message, { kind = 'info', timeout, action, eventKey, historyOnly 
   const node = document.createElement('div');
   node.className = 'toast';
   node.notice = prior || {text,key,action,count:0};
+  if (action) node.notice.action = action;
   node.notice.read = false;
   node.notice.count++;
   if (prior) recentNotices.splice(recentNotices.indexOf(prior),1);
@@ -120,7 +131,7 @@ function toast(message, { kind = 'info', timeout, action, eventKey, historyOnly 
     act.className = 'toast-action';
     act.textContent = action.label;
     if (action.title) act.title = action.title;
-    act.onclick = () => { dismiss(); Promise.resolve().then(action.run).catch(report); };
+    act.onclick = () => { dismiss(); Promise.resolve().then(node.notice.action.run).catch(report); };
     node.append(act);
   }
   node.append(close);
@@ -1281,6 +1292,10 @@ async function openPane(tab, cwd, launcher, executable, session) {
     }
     if (type === 'workbench-agent') {
       pane.agentState = encodedCommand;
+      if (['missing','returned'].includes(encodedCommand)) {
+        pane.cancelInitialPrompt?.();
+        window.hermitDeliveries?.detach(pane.id);
+      }
       // started 뒤의 세 번째 값: PowerShell에서 직접 친 에이전트 이름(prompt.ps1의 PreCommandLookupAction).
       if (encodedCommand === 'started') {
         pane.atPrompt = false;
@@ -1301,9 +1316,10 @@ async function openPane(tab, cwd, launcher, executable, session) {
       if (encodedCommand === 'started') setPaneBadge(pane, launcherName(pane.agentName ?? pane.launcher, true) + ' 실행 중');
       else if (encodedCommand === 'missing') setPaneBadge(pane, '실행 실패', 'error');
       else setPaneBadge(pane, null);
-      // 에이전트 TUI가 끝나고 PowerShell로 돌아왔음을 알린다(작업 상태를 비운다).
+      if (encodedCommand === 'missing' || encodedCommand === 'returned') {
+        applyAgentExit(pane,{missing:encodedCommand==='missing',exitCode:Number(succeeded),previous:pane.hookState});
+      }
       if (encodedCommand === 'returned') {
-        pane.hookState = undefined;
         document.dispatchEvent(new CustomEvent('workbench-agent-returned', { detail: pane.id }));
       }
       if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
@@ -1324,6 +1340,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
     });
   });
   terminal.onData(data => {
+    if (data !== '\x1b[I' && data !== '\x1b[O') pane.inputRevision = (pane.inputRevision ?? 0) + 1;
     if (pane.atPrompt && data.includes('\r')) {
       pane.atPrompt = false;
       // 터미널 모델의 "프로세스" 축: 프롬프트에서 Enter를 눌렀다 = 이 명령이 돌기 시작했다(끝나면 workbench-prompt가 지운다).
@@ -1459,6 +1476,8 @@ function openWorkspace(path, launcher = 'shell', session, executable, area, acti
 }
 
 function disposePane(pane) {
+  pane.cancelInitialPrompt?.();
+  window.hermitDeliveries?.detach(pane.id);
   panes.delete(pane.id);
   if (window.hermitReviewPin?.pinnedId?.() === pane.id) window.hermitReviewPin.unpin();
   window.hermitModelSwitch?.clearPane?.(pane.id);
@@ -1566,6 +1585,8 @@ api.onExit((id, code) => {
   if (!pane) return;
   pane.running = false;
   pane.exited = true;
+  pane.cancelInitialPrompt?.();
+  window.hermitDeliveries?.detach(pane.id);
   pane.exitCode = code;
   setPaneBadge(pane, '종료 ' + code, code ? 'error' : 'info');
   window.hermitPortBanner?.clear(pane);

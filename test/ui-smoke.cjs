@@ -155,7 +155,8 @@ async function run() {
   assert.deepEqual(await evaluate('(()=>{const tab=sessionTabs.get(tasks[1].id); return [tab.task===tasks[1], tab.name, tab.activePane.launcher, tab.activePane.cwd, uuidPattern.test(tasks[1].sessionId), tab.workArea.current===tab];})()'),
     [true, fixtures[1].name, 'claude', fixtures[1].cwd, true, true]);
   await waitFor(() => evaluate('sessionTabs.get(tasks[1].id).activePane.agentState === "missing"'), 'missing agent CLI reported');
-  assert.equal(await evaluate('sessionTabs.get(tasks[1].id).activePane.badge.textContent'), '실행 실패');
+  assert.deepEqual(await evaluate('(()=>{const p=sessionTabs.get(tasks[1].id).activePane;return [p.badge.textContent,p.failure?.kind,p.hookState,p.running]})()'),
+    ['시작 실패','launch','failed',true], 'CLI 시작 실패 뒤에도 셸은 유지되고 상태는 실패로 남는다');
   // 평소의 셸 터미널은 상태 배지를 숨긴다(연결됨은 보이지 않는다).
   await evaluate('newShellTab(tasks[0].cwd).then(() => true)');
   await waitFor(() => evaluate('workAreaFor().current?.activePane?.running && workAreaFor().current.activePane.launcher === "shell"'), 'plain shell tab');

@@ -211,9 +211,23 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       row.dataset.state = item.state;
       row.append(el('strong', '', (item.fromTaskId === task.id ? '보냄 → ' : '받음 ← ') + (other?.name ?? '이 작업') + ' · ' + window.hermitDeliveries.describe(item)),
         el('small', '', '전달됨 ' + time(item.at) + ' · 확인됨 ' + time(item.acceptedAt) + ' · 실행됨 ' + time(item.doneAt)));
+      if (item.kind === 'handoff' && ['pasted','uncertain','sent'].includes(item.state)) {
+        const source = window.findTaskById(item.fromTaskId);
+        if (source) {
+          const review = el('button', 'ghost', '원본 대기열 확인');
+          review.onclick = () => {
+            if (!window.hermitDeliveries.release(item.id)) {
+              toast('대기열을 저장하지 못했습니다. 기록을 확인하세요.', {kind:'warn'});
+              return;
+            }
+            window.hermitAgentTurns.showQueueDialog(source);
+          };
+          row.append(review);
+        }
+      }
       list.append(row);
     }
-    content.append(el('p', 'tool-muted', '확인됨 = 받은 에이전트가 전달 뒤 턴을 시작함, 실행됨 = 그 턴이 끝남. 붙여 넣기만 한 경우 Enter를 쳐야 확인됨이 됩니다.'), list);
+    content.append(el('p', 'tool-muted', '확인됨 = 받은 에이전트가 전달 뒤 턴을 시작함, 실행됨 = 그 턴이 끝남. Enter로 제출하기 전에는 대기열을 넘기지 않습니다. 원본 대기열을 확인하면 미확인 인계를 중단합니다.'), list);
   }
 
   function goPullRequest(task) {

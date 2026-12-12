@@ -119,28 +119,35 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   // 붙여 넣은 글이 들어간 것을 확인한 뒤에만 Enter를 보낸다(submitDecision). 결과는 'submit' 또는 'manual'.
   // marksBefore: 붙여 넣기 전 화면의 표지 수(pasteToActiveTerminal이 붙여 넣기 직전에 센다).
-  function confirmSubmit(target, value, label, marksBefore) {
+  function confirmSubmit(target, value, label, marksBefore, guard) {
+    const execution = target.runId;
+    const launcher = target.launcher;
+    const revision = target.inputRevision;
     const pastedAt = Date.now();
     const outputBefore = target.outputCount ?? 0;
     const timeoutMs = submitTimeout(value.length);
     const marker = pasteMarker(value);
     return new Promise(resolve => {
-      const step = () => {
-        const decision = submitDecision({
+      const step = async () => {
+        let decision = submitDecision({
           pastedAt, now: Date.now(), timeoutMs,
           outputAfterPaste: (target.outputCount ?? 0) > outputBefore,
           shown: marksNow(target, marker) > marksBefore,
           lastOutputAt: target.lastOutputAt ?? 0,
           composing: composing(target),
-          sameTarget: live(target)
+          sameTarget: live(target) && target.runId === execution && target.launcher === launcher &&
+            target.inputRevision === revision && (!guard || guard())
         });
         if (decision === 'wait') { setTimeout(step, 100); return; }
         if (decision === 'submit') {
-          api.input(target.id, '\r').catch(() => {});
-          // 사람이 친 Enter와 같게 알린다(Codex는 턴 시작 훅이 없어 이 Enter로 실행 기록에 턴 시작을 남긴다).
-          document.dispatchEvent(new CustomEvent('workbench-terminal-input', { detail: { id: target.id, data: '\r' } }));
+          try { await api.input(target.id, '\r'); }
+          catch { decision = 'manual'; }
         }
-        else if (live(target)) toast(target.tab.name + ' 터미널에 붙여 넣었지만 들어간 것을 확인하지 못해 보내지 않았습니다 · ' + label + ' (확인한 뒤 Enter)', { kind: 'warn', timeout: 8000 });
+        if (decision === 'submit' && live(target) && target.runId === execution && target.launcher === launcher) {
+          // 사람이 친 Enter와 같게 알린다(Codex는 턴 시작 훅이 없어 이 Enter로 실행 기록에 턴 시작을 남긴다).
+          document.dispatchEvent(new CustomEvent('workbench-terminal-input', { detail: { id: target.id, data: '\r', automated:true } }));
+        }
+        else if (decision !== 'submit' && live(target) && target.inputRevision === revision) toast(target.tab.name + ' 터미널에 붙여 넣었지만 들어간 것을 확인하지 못해 보내지 않았습니다 · ' + label + ' (확인한 뒤 Enter)', { kind: 'warn', timeout: 8000 });
         const result = { paneId: target.id, result: decision, at: Date.now() };
         window.ptyBridge.lastSubmit = result;
         resolve(decision);
@@ -163,7 +170,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   // options.label: 알림에 쓸 이름("diff 줄" 등). options.submit: 붙여 넣은 뒤 Enter까지 보낼지(기본 아니오).
   // 붙여 넣었으면 true. submit이면 들어간 것을 확인한 뒤 Enter를 보내고, 확인하지 못하면 보내지 않고 알린다
   // (options.onSubmit(결과)로 'submit'·'manual'을 받는다).
-  async function pasteToActiveTerminal(text, { label = '내용', focus = true, submit = false, pane, onSubmit, guard } = {}) {
+  async function pasteToActiveTerminal(text, { label = '내용', focus = true, submit = false, pane, onSubmit, guard, waitForSubmit = false } = {}) {
     const value = pasteText(text);
     if (!value) return false;
     const target = pane ?? activePane();
@@ -189,14 +196,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     refreshTargetLabels();
     const marksBefore = submit ? marksNow(target, pasteMarker(value)) : 0;
     target.terminal.paste(value);
-    if (submit) confirmSubmit(target, value, label, marksBefore).then(result => onSubmit?.(result), () => onSubmit?.('manual'));
+    const submission = submit ? confirmSubmit(target, value, label, marksBefore, guard) : null;
+    submission?.then(result => onSubmit?.(result), () => onSubmit?.('manual'));
     if (focus) {
       if (target.tab?.workArea) activateWorkAreaTab(target.tab);
       else selectTab(target.tab, false);
       target.terminal.focus();
     }
     toast(target.tab.name + ' 터미널에 붙여 넣었습니다 · ' + label + (submit ? '' : ' (Enter로 보내기)'), { kind: 'info', timeout: 2500 });
-    return true;
+    return waitForSubmit && submission ? (await submission) === 'submit' : true;
   }
 
   // A5: 보낼 곳 고르기 — 열린 에이전트·셸 터미널 목록에서 대상을 골라 붙여 넣는다.

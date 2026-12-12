@@ -1058,14 +1058,16 @@ const issues = [
 ];
 window.hermitIssueDiagnostic = async index => {
   const [label,tab] = issues[index];
-  const pane = currentPane();
-  const provider = window.hermitTerminalConfig?.runningAgent?.(pane);
-  const cfg = window.hermitTerminalConfig.get();
+  let revision = 0;
   const view = toolDialog(label+' · 진단');
   const output = el('p');
   output.setAttribute('role','status');
   const refresh = async () => {
-    if (pane && panes.get(pane.id)!==pane) {output.textContent='대상이 닫혔습니다.';return;}
+    const ticket = ++revision;
+    const pane = currentPane();
+    const provider = window.hermitTerminalConfig.runningAgent(pane);
+    const cfg = window.hermitTerminalConfig.get();
+    const execution = pane?.runId;
     const target = provider || (pane ? '셸' : '선택한 터미널 없음');
     const activeBuffer = pane?.terminal.buffer.active;
     const info = [
@@ -1077,9 +1079,14 @@ window.hermitIssueDiagnostic = async index => {
     output.textContent=target+' · '+info[index];
     if (index===2) {
       const c=provider ? await api.agentCapabilities(provider,{refresh:true}).catch(()=>null) : null;
+      if (ticket!==revision || !view.isConnected) return;
+      if (pane!==currentPane() || execution!==pane?.runId || provider!==window.hermitTerminalConfig.runningAgent(pane)) {
+        output.textContent='대상이 변경됐습니다. 다시 조회하세요.';
+        return;
+      }
       const support = value=>value===true?'지원':value===false?'미지원':'미확인';
       output.textContent=target+' · '+(!provider?'에이전트를 선택하세요.':!c?'조회 실패':
-        !c.installed?'설치 미확인':'모델 '+support(c.model.supported)+' · 추론 '+support(c.effort.supported));
+        !c.installed?'설치 미확인':'모델 '+support(c.model?.supported)+' · 추론 '+support(c.effort?.supported));
     }
   };
   const retry = el('button','','재조회'), settings = el('button','','관련 설정');

@@ -1422,7 +1422,10 @@ function deliverInitialPrompt(pane, text, task, { submit: autoSubmit = true } = 
   const agent = pane.launcher !== 'shell';
   const submit = agent && autoSubmit;
   const label = '첫 요청' + (task ? ' · ' + task.name : '');
+  pane.cancelInitialPrompt?.();
   const expectedLauncher = pane.launcher;
+  const expectedRun = pane.runId;
+  let timer, cancelled = false;
   const started = Date.now();
   let banner = null;
 
@@ -1432,6 +1435,10 @@ function deliverInitialPrompt(pane, text, task, { submit: autoSubmit = true } = 
   };
 
   const fail = () => {
+    if (cancelled) return;
+    cancelled = true;
+    clearTimeout(timer);
+    if (pane.cancelInitialPrompt === fail) delete pane.cancelInitialPrompt;
     clearBanner();
     if (task?.pendingDelivery) {
       window.hermitDeliveries?.update(task.pendingDelivery, 'failed');
@@ -1445,21 +1452,26 @@ function deliverInitialPrompt(pane, text, task, { submit: autoSubmit = true } = 
         action: source ? {label:'원본 열기',run:()=>chooseTask(source)} : undefined});
     }
   };
-  const unavailable = () => panes.get(pane.id) !== pane || pane.launcher !== expectedLauncher || (task && pane.tab?.task !== task) || pane.exited || (agent && ['returned','missing'].includes(pane.agentState));
+  pane.cancelInitialPrompt = fail;
+  const unavailable = () => cancelled || (expectedRun && pane.runId !== expectedRun) || panes.get(pane.id) !== pane || pane.launcher !== expectedLauncher || (task && pane.tab?.task !== task) || pane.exited || (agent && ['returned','missing'].includes(pane.agentState));
   const sendNow = (focus = false) => {
+    clearTimeout(timer);
     clearBanner();
     if (unavailable()) return fail();
     const executionId = pane.runId;
     if (agent && pane.agentState !== 'started') return fail();
-    const guard = () => !unavailable() && pane.runId === executionId && (!agent || pane.agentState === 'started');
+    const deliveryId = task?.pendingDelivery;
+    const guard = () => (!deliveryId || window.hermitDeliveries?.canSubmit(deliveryId)) &&
+      !unavailable() && pane.runId === executionId && (!agent || pane.agentState === 'started');
     const manual = agent && !submit;
     window.ptyBridge.pasteToActiveTerminal(text, { pane, submit, focus: focus || manual, label, guard }).then(pasted => {
       if (!pasted) return fail();
       if (task?.pendingDelivery) {
-        window.hermitDeliveries?.update(task.pendingDelivery, executionId ? (manual ? 'pasted' : 'sent') : 'uncertain', executionId);
+        window.hermitDeliveries?.update(task.pendingDelivery, executionId ? 'pasted' : 'uncertain', executionId);
         if (!executionId) window.hermitAgentTurns?.finishTransfer(task.id, null);
         delete task.pendingDelivery;
       }
+      if (pane.cancelInitialPrompt === fail) delete pane.cancelInitialPrompt;
       if (manual && pasted) toast(label + '을 붙여 넣었습니다. 확인한 뒤 Enter로 보내세요.', { kind: 'info', timeout: 6000 });
     }).catch(error => { fail(); report(error); });
   };
@@ -1487,11 +1499,15 @@ function deliverInitialPrompt(pane, text, task, { submit: autoSubmit = true } = 
     // 여러 줄 요청은 Claude·Codex가 bracketed paste 모드를 켠 뒤에 보낸다(켜기 전엔 줄바꿈이 Enter로 들어가 앞부분만 보내진다).
     const pasteReady = !/[\r\n]/.test(text) || !['claude', 'codex'].includes(pane.launcher) || pane.terminal?.modes?.bracketedPasteMode;
     const ready = !agent || (pane.agentState === 'started' && quiet && pasteReady && Date.now() - started > 2500);
-    if (ready) { sendNow(false); return; }
-    if (Date.now() - started < 30000) { setTimeout(check, 300); return; }
+    if (ready && !banner) { sendNow(false); return; }
+    if (Date.now() - started < 30000) { timer = setTimeout(check, 300); return; }
     showPendingBanner();
+    timer = setTimeout(() => {
+      if (unavailable()) fail();
+      else if (banner) check();
+    }, 500);
   };
-  setTimeout(check, 500);
+  timer = setTimeout(check, 500);
 }
 
 function selectTaskFocus(task) {
@@ -1612,23 +1628,43 @@ window.hermitFlows = { items: flowMenuItems, pick: pickFlowTarget, labels: flowL
 // ── 터미널 에이전트(TUI) 상태 ─────────────────────────────────────────
 // 훅(Claude hooks·Codex notify·agy)과 터미널 마커는 main의 실행 기록(main/runs.cjs)이 받아 정상화한다.
 // 여기서는 그 결과(run-update)를 패널 배지와 작업 상태(runtime)에 옮겨 적고, 알림을 띄운다.
+function applyAgentExit(pane,details) {
+  const failure = window.hermitTerminalModel.agentFailure(details);
+  pane.failure = failure;
+  pane.hookState = failure ? 'failed' : undefined;
+  if (failure) setPaneBadge(pane, failure.label, 'error');
+  const task = pane.tab?.task;
+  if (task && (!runtime(task).pane || runtime(task).pane === pane)) {
+    runtime(task).tuiState = pane.hookState;
+    runtime(task).workingSince = undefined;
+    updateTaskStatus(task);
+  }
+  window.scheduleTerminalList?.();
+}
 const hookLabels = { working: '작업 중', waiting: '입력 대기', done: '완료', failed: '실패' };
 api.onRunUpdate((run, change) => {
-  trackRun(run);
   const pane = panes.get(run.paneId);
-  if (!pane) return;
-  if (pane.runId && pane.runId !== run.id && run.status === 'ended') return;
+  if (!pane) { trackRun(run); return; }
+  if (pane.runId === run.id && Number.isInteger(run.seq) && pane.executionSeq >= run.seq) return;
+  if (pane.runId && pane.runId !== run.id) {
+    if (run.status === 'ended' || (pane.executionStartedAt && run.startedAt < pane.executionStartedAt)) return;
+    window.hermitDeliveries?.detach(pane.id);
+  }
+  trackRun(run);
+  pane.executionSeq = run.seq;
+  pane.executionStartedAt = run.startedAt;
   pane.runId = run.id;
   const task = pane.tab.task;
   if (run.status === 'ended') {
-    pane.hookState = run.endReason === 'missing' ? 'failed' : undefined;
-    if (task) {
-      runtime(task).tuiState = pane.hookState;
-      runtime(task).workingSince = undefined;
-      updateTaskStatus(task);
-    } else if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
+    applyAgentExit(pane,{missing:run.endReason === 'missing',exitCode:run.exitCode,previous:change?.from,reason:run.endReason});
+    if (!task && pane.tab.workArea) renderWorkArea(pane.tab.workArea);
     document.dispatchEvent(new CustomEvent('hermit-agent-hook', { detail: { pane, state: 'ended', event: change?.event, task, run } }));
     return;
+  }
+  if (change?.kind === 'run-start') {
+    pane.failure = null;
+    pane.hookState = undefined;
+    if (task) runtime(task).tuiState = undefined;
   }
   if (run.status === 'running' && change?.changed) {
     if (change.kind === 'turn-idle') {
@@ -1701,6 +1737,7 @@ document.addEventListener('workbench-terminal-input', event => {
   const pane = panes.get(event.detail?.id);
   const data = event.detail?.data;
   if (!pane || typeof data !== 'string') return;
+  window.hermitDeliveries?.input(pane, data, event.detail.automated);
   // U4-B: 사용자 직접 키 입력의 inputDirty 판정(결정 키 판정과 같은 단일 지점).
   window.hermitModelSwitch?.recordUserInput?.(pane.id, data);
   if (pane.launcher === 'codex' && pane.agentState === 'started' && data === '\r') {

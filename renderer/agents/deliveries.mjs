@@ -20,17 +20,19 @@ export function advance(delivery, run, taskId, now = Date.now()) {
   if (!delivery || !['pasted','sent', 'accepted'].includes(delivery.state)) return delivery;
   if (delivery.executionId && (run.id !== delivery.executionId || run.paneId !== delivery.toPaneId ||
       (run.turnStartedAt != null && run.turnStartedAt < (delivery.acceptedAt || delivery.at)))) return delivery;
+  if (delivery.executionId && delivery.toTaskId && taskId && taskId !== delivery.toTaskId) return delivery;
+  if (delivery.turnId && run.turnId !== delivery.turnId) return delivery;
   const matches = (delivery.toPaneId && run.paneId === delivery.toPaneId) || (delivery.toTaskId && taskId === delivery.toTaskId);
   if (!matches) return delivery;
   if (delivery.executionId && ['sent','pasted'].includes(delivery.state) && ['ended','failed','unknown'].includes(run.status)) {
     return { ...delivery, state: run.status === 'unknown' ? 'uncertain' : 'failed', doneAt: now };
   }
   if (run.status === 'working' || run.status === 'waiting') {
-    if (delivery.state === 'accepted') return delivery;
+    if (delivery.state === 'accepted' || delivery.state === 'pasted') return delivery;
     // 턴 시작 시각(main/runs.cjs)이 전달 뒤여야 한다. 1초 여유는 붙여 넣기와 기록 사이의 순서 차이.
     const turnStart = Number.isFinite(run.turnStartedAt) ? run.turnStartedAt : null;
     if (turnStart === null || turnStart < delivery.at - 1000) return delivery;
-    return { ...delivery, state: 'accepted', acceptedAt: turnStart };
+    return { ...delivery, state: 'accepted', acceptedAt: turnStart, turnId: run.turnId ?? null };
   }
   // 끝남은 확인됨(전달 뒤 시작한 턴을 본 것)에서만 센다. 끝난 실행에는 시작 시각이 남지 않는다.
   if ((run.status === 'done' || run.status === 'failed') && delivery.state === 'accepted') {
@@ -70,7 +72,12 @@ if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
     window.hermitReviewHeader?.schedule?.();
   };
 
-  api.onRunUpdate?.(run => {
+  function holdForReview(item) {
+    item.state = 'uncertain';
+    if (item.kind === 'handoff') window.hermitAgentTurns?.finishTransfer(item.toTaskId, null);
+  }
+
+  function observe(run) {
     if (!run?.paneId) return;
     const pane = typeof panes !== 'undefined' ? panes.get(run.paneId) : null;
     const taskId = pane?.tab?.task?.id ?? null;
@@ -80,15 +87,52 @@ if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
       if (next !== item) {
         dirty = true;
         if (['pasted','sent'].includes(item.state) && next.kind === 'handoff') {
-          window.hermitAgentTurns?.finishTransfer(next.toTaskId, next.state === 'uncertain' ? null : next.state === 'accepted');
+          const saved = window.hermitAgentTurns?.finishTransfer(next.toTaskId, next.state === 'uncertain' ? null : next.state === 'accepted');
+          if (saved === false) next.state = 'uncertain';
         }
       }
       return next;
     });
     if (dirty) changed();
-  });
+  }
+  api.onRunUpdate?.(observe);
 
   window.hermitDeliveries = {
+    canSubmit(id) {
+      return list.some(item => item.id === id && ['preparing','pasted'].includes(item.state));
+    },
+    detach(paneId) {
+      let dirty = false;
+      for (const item of list) {
+        if (item.toPaneId !== paneId || !item.executionId || !['pasted','sent','accepted'].includes(item.state)) continue;
+        holdForReview(item);
+        dirty = true;
+      }
+      if (dirty) changed();
+    },
+    input(pane, data, automated) {
+      if (!data || data === '\x1b[I' || data === '\x1b[O') return;
+      const item = list.findLast(d => d.toPaneId === pane.id && d.state === 'pasted' && d.executionId);
+      if (!item) return;
+      if (item.executionId !== pane.runId || item.toTaskId !== pane.tab?.task?.id || data !== '\r') {
+        holdForReview(item);
+      } else {
+        item.state = 'sent';
+        item.submittedAt = Date.now();
+        item.submission = automated ? 'auto' : 'manual';
+      }
+      changed();
+      if (item.state === 'sent' && typeof liveRuns !== 'undefined') observe(liveRuns.get(pane.runId));
+    },
+    release(id) {
+      const item = list.find(d => d.id === id && ['pasted','uncertain','sent'].includes(d.state));
+      if (!item || item.kind !== 'handoff') return false;
+      if (window.hermitAgentTurns?.finishTransfer(item.toTaskId, null) === false) return false;
+      item.state = 'uncertain';
+      item.reviewedAt = Date.now();
+      changed();
+      return true;
+    },
     // pane: 붙여 넣은 터미널(있으면), task: 받는 작업, from: 보낸 작업.
     update(id, state, executionId) {
       const entry = list.find(item => item.id === id);

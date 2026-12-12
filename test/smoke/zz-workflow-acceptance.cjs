@@ -1,6 +1,6 @@
 // Optional interactive-layout acceptance matrix. All files live in the disposable fixture.
 module.exports=async({command,evaluate,assert,fs,path,fixtures,sleep,waitFor,shot})=>{
-  if(process.env.HERMIT_MATRIX!=='1') return;
+  if(!['1','git'].includes(process.env.HERMIT_MATRIX)) return;
   const metrics = (width,height,scale=1)=>command('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:scale,mobile:false});
   const dir=fixtures[1].cwd;
   for(let n=0;n<80;n++) fs.writeFileSync(path.join(dir,'matrix-'+String(n).padStart(3,'0')+'.txt'),'fixture');
@@ -8,11 +8,7 @@ module.exports=async({command,evaluate,assert,fs,path,fixtures,sleep,waitFor,sho
     const t=sessionTabs.get(${JSON.stringify(fixtures[1].id)});
     activateWorkAreaTab(t,false);focusWorkspacePanel(t.workArea.panel);
     openReview('changes');refreshGit(true);
-    window.__hit=el=>{
-      if(!el)return false;
-      const r=el.getBoundingClientRect();
-      return r.width>4 && r.height>4 && [0.12,0.5,0.88].every(k=>el.contains(document.elementFromPoint(r.left+r.width*k,r.top+r.height/2)));
-    };
+    window.__hit=${require('../visible-control.cjs')};
     return true;
   })()`);
   await waitFor(()=>evaluate('document.querySelectorAll("#changes-list .change-file").length>=80'),'80 files');
@@ -25,11 +21,15 @@ module.exports=async({command,evaluate,assert,fs,path,fixtures,sleep,waitFor,sho
       const box=el=>el.getBoundingClientRect();
       const overlap=(a,b)=>Math.max(0,Math.min(box(a).bottom,box(b).bottom)-Math.max(box(a).top,box(b).top));
       byId('commit-more').scrollIntoView({block:'nearest'});
-      return [overlap(list,diff),overlap(list,commit),overlap(diff,commit),__hit(byId('commit-more'))];
+      return [overlap(list,diff),overlap(list,commit),overlap(diff,commit),__hit(byId('commit-more')).ok];
     })()`);
     console.log('git',w,h,collision);
     await shot('matrix-git-'+w);
     assert.deepEqual(collision,[0,0,0,true]);
+  }
+  if(process.env.HERMIT_MATRIX==='git'){
+    await command('Emulation.clearDeviceMetricsOverride');
+    return;
   }
   await metrics(1440,900);
   await evaluate('terminalView="terminals";projectFilter="";tasksSidebar();window.__matrix=[];true');
