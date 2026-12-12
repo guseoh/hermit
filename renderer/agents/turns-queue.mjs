@@ -37,12 +37,19 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const sending = new Set();     // 대기열 요청을 보내는 중인 작업(같은 완료 신호가 겹쳐 두 번 보내지 않게)
   const paused = new Set();      // 작업별 메모리 일시정지 상태(waiting·failed에서 걸리고, 사용자가 풀 때까지 보내지 않음)
 
+  // A restart breaks the run/pane binding. Leave the original queue paused for review.
+  const holdKey = id => queueStorageKey + ':hold:' + id;
+  for (const id of Object.keys(queues)) {
+    if (localStorage.getItem(holdKey(id))) paused.add(id);
+  }
   const holds = new Map();
   const busy = id => [...holds.values()].some(h => h.from === id);
   function reserveTransfer(from, to) {
     const held = getQueue(from).slice();
     if (!held.length) return true;
     if (sending.has(from) || busy(from) || held.some(s => /^\/model\s/.test(s))) return false;
+    try { localStorage.setItem(holdKey(from), to); }
+    catch { return false; }
     holds.set(to, {from, held});
     emitQueueChanged(from);
     return true;
@@ -60,6 +67,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       window.toast?.('대기열이 변경되어 원본에서 일시 정지했습니다.', {kind:'warn'});
     }
     holds.delete(to);
+    if (!paused.has(h.from)) localStorage.removeItem(holdKey(h.from));
     emitQueueChanged(h.from);
     emitQueueChanged(to);
   }
@@ -83,6 +91,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   function setPaused(taskId, value) {
     if (!taskId) return;
+    if (busy(taskId)) return;
+    if (!value) localStorage.removeItem(holdKey(taskId));
     if (value) paused.add(taskId);
     else paused.delete(taskId);
     emitQueueChanged(taskId);

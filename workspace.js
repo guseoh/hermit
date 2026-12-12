@@ -1451,11 +1451,12 @@ function deliverInitialPrompt(pane, text, task, { submit: autoSubmit = true } = 
     window.ptyBridge.pasteToActiveTerminal(text, { pane, submit, focus: focus || manual, label, guard }).then(pasted => {
       if (!pasted) return fail();
       if (task?.pendingDelivery) {
-        window.hermitDeliveries?.update(task.pendingDelivery, 'sent', executionId);
+        window.hermitDeliveries?.update(task.pendingDelivery, executionId ? 'sent' : 'uncertain', executionId);
+        if (!executionId) window.hermitAgentTurns?.finishTransfer(task.id, false);
         delete task.pendingDelivery;
       }
       if (manual && pasted) toast(label + '을 붙여 넣었습니다. 확인한 뒤 Enter로 보내세요.', { kind: 'info', timeout: 6000 });
-    }).catch(report);
+    }).catch(error => { fail(); report(error); });
   };
 
   const showPendingBanner = () => {

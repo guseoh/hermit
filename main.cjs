@@ -517,7 +517,11 @@ app.whenReady().then(() => {
     sleepMode = mode;
     return updateSleepBlocker();
   });
-  handle('resource-snapshot', () => resourceSnapshot(shellExe, app.getAppMetrics(), sessions));
+  handle('resource-snapshot', async () => {
+    const snapshot = await resourceSnapshot(shellExe, app.getAppMetrics(), sessions);
+    snapshot.background = require('./main/background.cjs').list(app.getPath('userData')).slice(0, 10);
+    return snapshot;
+  });
 
 
   handle('agent-probe', (tool, cwd, file, refresh) => probe(shellExe, tool, cwd, file, { refresh: refresh === true }));

@@ -43,6 +43,12 @@ async function refreshResources() {
     }
     add(partial ? '확인된 합계' : '합계', total);
     rows.lastElementChild.className = 'resource-total';
+    for (const job of snapshot.background ?? []) {
+      const row = rows.insertRow();
+      row.insertCell().textContent = '백그라운드 · ' + (job.program ?? job.id.slice(0,8));
+      row.insertCell().textContent = ({running:'실행 중',done:'완료',failed:'실패',uncertain:'확인 필요',cancelled:'취소됨'})[job.state] ?? job.state;
+      row.title = job.id;
+    }
     measuredAt = new Date().toLocaleTimeString();
     summary.textContent = measuredAt + ' · 터미널 ' + snapshot.terminals.length + '개 · 전용 커밋 메모리 기준';
   } catch {
