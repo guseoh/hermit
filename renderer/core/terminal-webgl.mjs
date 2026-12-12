@@ -33,6 +33,16 @@ function useDom(pane, why) {
   pane.rendererReason = why;
 }
 
+// T11: 렌더러가 바뀌면(DOM↔WebGL) 글자 칸 크기가 몇 픽셀 달라져 같은 패인 크기에서도 열·행 수가 바뀐다.
+// 패인 크기는 그대로라 크기 관찰자가 알 수 없으므로 여기서 다시 맞춘다(PTY 크기도 함께).
+function refit(pane) {
+  requestAnimationFrame(() => {
+    if (typeof panes === 'undefined' || panes.get(pane.id) !== pane || typeof fitPane !== 'function') return;
+    pane.fittedBox = null;
+    fitPane(pane);
+  });
+}
+
 function attach(pane) {
   if (!pane?.terminal || pane.webgl || pane.renderer === 'webgl') return pane?.renderer;
   // 터미널 설정에서 GPU 가속을 끄면 DOM 렌더러로 둔다.
@@ -52,6 +62,7 @@ function attach(pane) {
   pane.webgl = addon;
   pane.renderer = 'webgl';
   pane.rendererReason = '';
+  refit(pane);
   addon.onContextLoss(() => {
     // 컨텍스트를 잃으면 애드온을 버린다. xterm이 DOM 렌더러로 다시 그린다.
     if (pane.webgl !== addon) return;
@@ -59,6 +70,7 @@ function attach(pane) {
     disposeAddon(addon);
     useDom(pane, 'WebGL 컨텍스트를 잃음');
     try { pane.terminal.refresh(0, pane.terminal.rows - 1); } catch {}
+    refit(pane);
   });
   return 'webgl';
 }
@@ -94,6 +106,7 @@ function detach(pane, why = '설정에서 끔') {
   disposeAddon(addon);
   useDom(pane, why);
   try { pane.terminal.refresh(0, pane.terminal.rows - 1); } catch {}
+  refit(pane);
 }
 
 // 터미널을 닫기 직전(terminal.dispose 전): 다시 그리지 않고 문맥만 놓는다.

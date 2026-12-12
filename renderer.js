@@ -805,6 +805,7 @@ function renderResults() {
 const ptyResizeGap = 150;
 function fitPane(pane) {
   if (!pane.host.clientWidth || !pane.host.clientHeight) return;
+  pane.fittedBox = pane.host.clientWidth + 'x' + pane.host.clientHeight;
   const buffer = pane.terminal.buffer.active;
   const anchor = buffer.type === 'normal' && buffer.viewportY < buffer.baseY ? buffer.viewportY : null;
   pane.fit.fit();
@@ -827,10 +828,30 @@ function sendPtyResize(pane) {
   pane.size = { cols, rows };
   pane.lastPtyResizeAt = performance.now();
   pane.ptyResizes = (pane.ptyResizes ?? 0) + 1;
-  api.resize(pane.id, cols, rows).catch(error => {
-    if (panes.has(pane.id) && pane.running) report(error);
+  api.resize(pane.id, cols, rows).then(() => { pane.ptyResizeRetried = false; }, error => {
+    // T11: 보내지 못한 크기는 보낸 것으로 치지 않는다. 한 번 다시 맞춰 마지막 크기가 PTY에 닿게 한다.
+    if (pane.size?.cols === cols && pane.size?.rows === rows) pane.size = null;
+    if (!panes.has(pane.id) || !pane.running) return;
+    if (!pane.ptyResizeRetried) { pane.ptyResizeRetried = true; setTimeout(() => { if (panes.has(pane.id)) sendPtyResize(pane); }, 300); }
+    else report(error);
   });
 }
+
+// T11: 패인의 실제 크기가 바뀌면(숨은 탭이 다시 보일 때 0→실제 크기, 분할·병합·탭 이동 뒤 포함) 그 패인만 맞춘다.
+// 탭 전환의 scheduleFit이 이미 맞췄으면(fittedBox 같음) 건너뛴다.
+const paneResizeQueue = new Set();
+let paneResizeFrame = 0;
+const paneResizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {
+  for (const entry of entries) if (entry.target.hermitPane) paneResizeQueue.add(entry.target.hermitPane);
+  if (paneResizeQueue.size && !paneResizeFrame) paneResizeFrame = requestAnimationFrame(() => {
+    paneResizeFrame = 0;
+    for (const pane of paneResizeQueue) {
+      if (panes.has(pane.id) && pane.host.clientWidth && pane.host.clientHeight &&
+        pane.fittedBox !== pane.host.clientWidth + 'x' + pane.host.clientHeight) fitPane(pane);
+    }
+    paneResizeQueue.clear();
+  });
+}) : null;
 
 function scheduleFit() {
   if (fitFrame) return;
@@ -1218,13 +1239,15 @@ function refreshRecordChip(record) {
 const unwrapRecentRows = 2000;
 
 // C1: 앱을 닫을 때 저장할 기록. TUI가 대체 화면을 쓰고 있어도 일반 화면(셸 기록)을 읽는다. 마지막 1,000줄.
-window.paneHistoryText = (pane, maxLines = 1000) => unwrappedRecent(pane, { buffer: pane.terminal.buffer.normal, rows: maxLines * 2 })
+// T11: 되살린 이전 세션 기록(구분선 위)은 빼고 이번 세션 출력만 저장한다. 다시 열 때 기록이 겹겹이 쌓이지 않는다.
+window.paneHistoryText = (pane, maxLines = 1000) => unwrappedRecent(pane, { buffer: pane.terminal.buffer.normal, rows: maxLines * 2,
+  from: window.hermitTerminalScroll?.historyStartRow(pane.historyMarker, 0) ?? 0 })
   .split('\n').slice(-maxLines).join('\n');
 
-function unwrappedRecent(pane, { buffer = pane.terminal.buffer.active, rows: span = unwrapRecentRows } = {}) {
+function unwrappedRecent(pane, { buffer = pane.terminal.buffer.active, rows: span = unwrapRecentRows, from = 0 } = {}) {
   const last = Math.min(buffer.length - 1, buffer.baseY + buffer.cursorY);
-  let first = Math.max(0, last - span + 1);
-  while (first > 0 && buffer.getLine(first)?.isWrapped) first--;
+  let first = Math.max(from, last - span + 1);
+  while (first > from && buffer.getLine(first)?.isWrapped) first--;
   const rows = [];
   for (let row = first; row <= last; row++) {
     const line = buffer.getLine(row);
@@ -1487,6 +1510,8 @@ async function openPane(tab, cwd, launcher, executable, session) {
   selectPane(pane, true);
   fitPane(pane);
   scheduleFit();
+  pane.host.hermitPane = pane;
+  paneResizeObserver?.observe(pane.host);
   const { cols, rows } = terminal;
   pane.size = { cols, rows };
   // C1: 저장해 둔 이전 세션 기록을 새 셸보다 먼저 흐리게 쓴다(크기를 맞춘 뒤라야 구분선이 새 화면 바로 위에 온다).
@@ -1495,7 +1520,21 @@ async function openPane(tab, cwd, launcher, executable, session) {
     delete tab.pendingHistory;
     const restore = window.hermitRestoreHistory;
     if (restore && saved.text) {
-      terminal.write(restore.historyBlock(saved.text, restore.historyStamp(saved.savedAt), rows));
+      // T11: 구분선 줄(화면 바로 위 스크롤백)에 표식을 단다. 새 세션 출력은 그 다음 줄부터 — 저장할 때 이전 기록과 나눈다.
+      // 새 화면 첫 줄에 달면 ConPTY가 시작하며 화면을 지울 때(ED) xterm이 그 줄의 표식을 버린다.
+      // 쓰는 사이 크기 맞춤으로 행 수가 바뀔 수 있어 위치를 계산하지 않고 구분선을 찾는다. 좁은 패인에서는 구분선이
+      // 여러 줄로 접히므로 첫 줄을 찾은 뒤 접힌 마지막 줄에 단다.
+      terminal.write(restore.historyBlock(saved.text, restore.historyStamp(saved.savedAt), rows), () => {
+        if (!panes.has(pane.id)) return;
+        const buffer = terminal.buffer.normal, here = buffer.baseY + buffer.cursorY;
+        for (let row = here; row >= Math.max(0, here - 600); row--) {
+          const line = buffer.getLine(row);
+          if (line?.isWrapped || !line?.translateToString(true).startsWith('— 이전 세션 기록')) continue;
+          while (buffer.getLine(row + 1)?.isWrapped) row++;
+          pane.historyMarker = terminal.registerMarker(row - here);
+          break;
+        }
+      });
       pane.restoredHistory = { savedAt: saved.savedAt };
     }
   }
@@ -1599,6 +1638,8 @@ function openWorkspace(path, launcher = 'shell', session, executable, area, acti
 
 function disposePane(pane) {
   pane.cancelInitialPrompt?.();
+  paneResizeObserver?.unobserve(pane.host);
+  pane.historyMarker?.dispose();
   window.hermitDeliveries?.detach(pane.id);
   panes.delete(pane.id);
   if (window.hermitReviewPin?.pinnedId?.() === pane.id) window.hermitReviewPin.unpin();

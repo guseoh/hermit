@@ -6,6 +6,7 @@
 //    스마트 Ctrl+C/Ctrl+V, Ctrl+=/-/0·Ctrl+휠 글자 크기, 선택 시 복사, 오른쪽 단추 메뉴·붙여넣기, 벨.
 // 위쪽의 export 함수는 DOM 없이 node --test로 검사한다.
 import { schemeTheme, colorKeys, colorPattern, schemes } from './terminal-schemes.mjs';
+import { wheelAction, wheelLines } from './terminal-scroll.mjs';
 
 export const configKey = 'hermit-terminal-config-v1';
 export const paddings = { compact: '4px 4px 2px 6px', normal: '8px 6px 4px 10px', relaxed: '14px 12px 8px 16px' };
@@ -583,10 +584,21 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       localStorage.setItem(tuiWheelHintKey, String(Date.now()));
       showTuiWheelHint(pane);
     }, { passive: true });
-    // 대체 화면에서 휠을 화살표 키로 바꾸지 않게 할 수 있다(입력창이 위 화살표를 이전 프롬프트로 쓰는 TUI).
+    // T11 휠 정책(terminal-scroll.mjs): 일반 버퍼는 스크롤백(마우스 추적 앱에는 넘기되 Shift+휠은 스크롤백),
+    // 대체 화면은 마우스 추적이면 앱, 아니면 화살표 변환(설정) 또는 막음. 결정은 pane.lastWheel에 남긴다(진단·시험).
     pane.terminal.attachCustomWheelEventHandler(event => {
-      if (event.ctrlKey) return false;
-      return config.altScrollArrows || pane.terminal.buffer.active.type !== 'alternate' || pane.terminal.modes.mouseTrackingMode !== 'none';
+      const action = wheelAction({ ctrl: event.ctrlKey, shift: event.shiftKey, buffer: pane.terminal.buffer.active.type,
+        mouseTracking: pane.terminal.modes.mouseTrackingMode, altScrollArrows: config.altScrollArrows });
+      pane.lastWheel = action;
+      if (action === 'scrollback' && event.shiftKey) {
+        // Shift+휠은 xterm이 앱에 넘기거나 가로 스크롤로 읽으므로 직접 줄 단위로 움직인다.
+        const rowHeight = pane.host.clientHeight / Math.max(1, pane.terminal.rows);
+        const lines = wheelLines(event, rowHeight);
+        if (lines) pane.terminal.scrollLines(lines);
+        event.preventDefault();
+        return false;
+      }
+      return action === 'scrollback' || action === 'app' || action === 'arrows';
     });
     // 스크롤백 보존(실험): 앱이 보낸 CSI 3 J(스크롤백 지우기)만 삼킨다. 화면 지우기(CSI 2 J)는 그대로.
     pane.terminal.parser.registerCsiHandler({ final: 'J' }, params => config.keepScrollback && params.length === 1 && params[0] === 3);
