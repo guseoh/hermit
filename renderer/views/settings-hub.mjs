@@ -1052,8 +1052,52 @@ function buildProfilesPane() {
   return { element: pane, refresh: () => { render(); window.hermitProfiles?.refresh(); } };
 }
 
+const issues = [
+  ['스크롤 안 됨','terminal'],['링크가 안 열림','terminal'],
+  ['모델 선택·추론 수준','instructions'],['알림 안 옴','notifications']
+];
+window.hermitIssueDiagnostic = async index => {
+  const [label,tab] = issues[index];
+  const pane = currentPane();
+  const provider = window.hermitTerminalConfig?.runningAgent?.(pane);
+  const cfg = window.hermitTerminalConfig.get();
+  const view = toolDialog(label+' · 진단');
+  const output = el('p');
+  output.setAttribute('role','status');
+  const refresh = async () => {
+    if (pane && panes.get(pane.id)!==pane) {output.textContent='대상이 닫혔습니다.';return;}
+    const target = provider || (pane ? '셸' : '선택한 터미널 없음');
+    const activeBuffer = pane?.terminal.buffer.active;
+    const info = [
+      activeBuffer?.type==='alternate' ? '대체 화면 · 휠은 CLI가 처리합니다.' : '스크롤 기록 '+(activeBuffer?.baseY ?? 0)+'줄',
+      cfg.linkModifier ? 'Ctrl+클릭 · 기본 브라우저' : '클릭 · 기본 브라우저',
+      'CLI 정보 확인 중…',
+      appPreferences.notifications ? '알림 켜짐 · 백그라운드에서 Windows 알림 사용' : '알림 꺼짐'
+    ];
+    output.textContent=target+' · '+info[index];
+    if (index===2) {
+      const c=provider ? await api.agentCapabilities(provider,{refresh:true}).catch(()=>null) : null;
+      const support = value=>value===true?'지원':value===false?'미지원':'미확인';
+      output.textContent=target+' · '+(!provider?'에이전트를 선택하세요.':!c?'조회 실패':
+        !c.installed?'설치 미확인':'모델 '+support(c.model.supported)+' · 추론 '+support(c.effort.supported));
+    }
+  };
+  const retry = el('button','','재조회'), settings = el('button','','관련 설정');
+  retry.type=settings.type='button';
+  retry.onclick=refresh;
+  settings.onclick=()=>{toolsDialog.close();openAppSettings();selectTab(tab,true);};
+  view.append(output,retry,settings);
+  await refresh();
+};
+
 function buildWorkspacePane() {
   const pane = section('workspace', '작업공간 & Worktree', '터미널 목록, 닫은 작업, 노트, 외부 채팅, 저장된 배치, 폴더별 도구.');
+  pane.append(card('문제 진단',...issues.map(([label],i)=>{
+    const btn = el('button','','진단');
+    btn.type='button';
+    btn.onclick=()=>{dialog.close();window.hermitIssueDiagnostic(i);};
+    return row(label,'현재 대상과 지원 상태 확인',btn);
+  })));
   const layouts = el('div', 'settings-hub-list');
   const tools = el('div', 'settings-hub-inline settings-hub-tools');
   const toolButton = (label, action) => { const item = el('button', '', label); item.type = 'button'; item.onclick = () => { dialog.close(); Promise.resolve().then(action).catch(report); }; return item; };

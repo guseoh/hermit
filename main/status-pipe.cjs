@@ -91,7 +91,7 @@ function resolveTerminalTarget(terminals, query) {
 }
 
 // caps: main/cap-tokens.cjs. message.cap이 있으면 앱 토큰 대신 능력 토큰으로 묻는다(그 리드의 스레드 패인만).
-function createStatusServer({ folder, runs, snapshot, control, executionSnapshot, caps = null, isAlive = alive, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
+function createStatusServer({ folder, runs, snapshot, control, executionSnapshot, executionRuntime, caps = null, isAlive = alive, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
   const token = randomBytes(24).toString('hex');
   const name = 'hermit-status-' + process.pid + '-' + randomBytes(6).toString('hex');
   const pipe = '\\\\.\\pipe\\' + name;
@@ -134,7 +134,11 @@ function createStatusServer({ folder, runs, snapshot, control, executionSnapshot
     return { id: null, error: error || 'unknown-pane' };
   }
 
-  function checkPaneControl(paneId, scope = null) {
+  function checkPaneControl(paneId, scope = null, leased = false) {
+    if(!leased && owners.size) {
+      const entry=executionRuntime.inspect().executions.find(e=>e.kind==='pty' && e.id===paneId);
+      if(owners.get(entry?.generation)?.until>now())return 'busy';
+    }
     if (scope) {
       if (!paneId || !control.isPane(paneId)) return 'unknown-pane';
       if (!scope.panes.has(paneId)) return 'cap-denied';
@@ -199,6 +203,7 @@ function createStatusServer({ folder, runs, snapshot, control, executionSnapshot
     return { ok: true, run: runId, queued: true };
   }
 
+  const owners = new Map();
   function answer(message, { onAsync } = {}) {
     let scope = null;
     if (message && Object.prototype.hasOwnProperty.call(message, 'cap')) {
@@ -211,9 +216,38 @@ function createStatusServer({ folder, runs, snapshot, control, executionSnapshot
     }
     if (message.version != null && message.version !== 1) return {ok:false, error:'unsupported-version', version:1};
     switch (message.op) {
+      case 'runtime-events':
+        if (scope || !executionRuntime || message.version !== 1) return {ok:false,error:'unavailable'};
+        return {ok:true,version:1,epoch:name,...executionRuntime.reconnect(message.epoch!=null && message.epoch!==name ? -1 : message.after)};
+      case 'runtime-command': {
+        if (scope || !executionRuntime || message.version !== 1) return {ok:false,error:'unavailable'};
+        const {id,generation,project,expectedSeq,owner,action,expiresAt,data,requestId}=message;
+        const denied=checkPaneControl(id,null,true);
+        if (denied) return {ok:false,error:denied};
+        const entry=executionRuntime.inspect().executions.find(e=>e.kind==='pty' && e.id===id);
+        if (!entry || !project || entry.project!==project || generation!==entry.generation ||
+            expectedSeq!==entry.seq || entry.state!=='alive') return {ok:false,error:'stale-target'};
+        const time=now();
+        if (!Number.isSafeInteger(expiresAt) || expiresAt<=time || expiresAt>time+30000 ||
+            typeof owner!=='string' || !/^[a-z0-9-]{16,64}$/i.test(owner)) return {ok:false,error:'invalid-lease'};
+        for(const [key,value] of owners) if(value.until<=time)owners.delete(key);
+        const current=owners.get(generation);
+        if (action==='claim') {
+          if(current && current.owner!==owner)return {ok:false,error:'busy'};
+          owners.set(generation,{owner,until:expiresAt,last:current?.last??0});
+          return {ok:true};
+        }
+        if(!current || current.owner!==owner || expiresAt>current.until)return {ok:false,error:'not-owner'};
+        if(!Number.isSafeInteger(requestId) || requestId!==current.last+1)return {ok:false,error:'bad-sequence'};
+        if (!['interrupt','input'].includes(action) || (action==='input' &&
+            (typeof data!=='string'||!data.length||data.length>8192)))return {ok:false,error:'invalid-command'};
+        current.last=requestId;
+        executionRuntime.command({id,generation,kind:'pty',op:action,args:action==='input'?[data]:[]});
+        return {ok:true,requestId};
+      }
       case 'runtime':
         if (scope || !executionSnapshot) return {ok:false,error:'unavailable'};
-        return {ok:true, version:1, at:now(), ...executionSnapshot()};
+        return {ok:true, version:1, epoch:name, at:now(), ...executionSnapshot()};
       case 'status': {
         if (scope) return { ok: true, at: now(), terminals: scopedTerminals(scope), pipelines: [], external: [], control: true, scope: 'cap' };
         sweep();

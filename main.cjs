@@ -456,6 +456,7 @@ app.whenReady().then(() => {
       caps: capTokens,
       snapshot: () => statusView,
       executionSnapshot: executionRuntime.inspect,
+      executionRuntime,
       control: {
         enabled: () => statusControl,
         isPane: id => sessions.has(id),
@@ -804,12 +805,15 @@ app.whenReady().then(() => {
       ...(statusServer ? { HERMIT_STATUS_FILE: statusServer.file } : {}),
       ...extraEnv
     };
-    const lease = executionRuntime.reserve('pty', id);
+    const lease = executionRuntime.reserve('pty', id, cwd);
     let session;
     try {
       session = pty.spawn(file, args, { cwd, cols, rows, name: term, env });
       session.lease = lease;
-      lease.start(session.pid);
+      lease.start(session.pid,{
+        input: text=>session.write(text),resize:(cols,rows)=>session.resize(cols,rows),
+        interrupt:()=>session.write('\x03'),cancel:()=>close(id)
+      });
     } catch (error) { lease.finish('failed'); throw error; }
     sessions.set(id, session);
     sessionTails.set(id, '');

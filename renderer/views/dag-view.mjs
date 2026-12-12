@@ -58,7 +58,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   };
   const shortGoal = run => run.goal.split(/\r?\n/, 1)[0].slice(0, 60) || 'DAG 실행';
 
-  async function runNodeAction(run, node, action, anchor) {
+  async function runNodeAction(run, node, action, anchor, attempt) {
     const api = dag();
     if (!api) return;
     switch (action) {
@@ -68,7 +68,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         else await window.resumeTaskSession?.(node.taskId);
         return;
       }
-      case 'approve': api.approveGate(run.id, node.id); return;
+      case 'approve': api.approveGate(run.id, node.id, attempt); return;
       case 'commit': await api.commitNode(run.id, node.id); return;
       case 'ask-commit': api.askCommit(run.id, node.id); return;
       case 'accept-scope': api.acceptScope(run.id, node.id); return;
@@ -95,7 +95,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   function actionButtons(run, node, className) {
     return nodeActions(run, node).map(([label, action]) => {
-      const item = btn(label, event => runNodeAction(run, node, action, event.currentTarget), className);
+      const attempt=node.attempt;
+      const item = btn(label, event => runNodeAction(run, node, action, event.currentTarget, attempt), className);
       item.dataset.action = action;
       return item;
     });
@@ -130,7 +131,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     for (const node of nodes) {
       for (const [labelText, action] of nodeActions(run, node)) {
         if (action === 'open') continue;
-        const item = { label: `${node.title}: ${labelText}`, action, run: event => runNodeAction(run, node, action, event?.currentTarget) };
+        const attempt=node.attempt;
+        const item = { label: `${node.title}: ${labelText}`, action, run: event => runNodeAction(run, node, action, event?.currentTarget, attempt) };
         if (!primary && ['blocked', 'failed'].includes(node.status)) { primary = { ...item, label: labelText === '시작 승인' ? `${node.title} 시작 승인` : labelText }; continue; }
         nodeItems.push(item);
       }

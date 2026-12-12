@@ -17,3 +17,19 @@ test('종료된 실행은 재사용한 ID를 변경할 수 없다', () => {
   off();
   second.finish();
 });
+
+for (const kind of ['pty','chat']) test(kind + ' control and bounded reconnect', () => {
+  const r = createRuntime(), lease = r.reserve(kind,'pane');
+  let interrupts = 0;
+  lease.start(1,{interrupt:()=>++interrupts,...(kind==='pty'?{resize:w=>w}:{})});
+  const [entry] = r.reconnect(1).events;
+  r.command({...entry,op:'interrupt'});
+  assert.equal(interrupts,1);
+  const resize=()=>r.command({...entry,op:'resize',args:[80]});
+  if(kind==='pty') assert.equal(resize(),80);
+  else assert.throws(resize,/지원/);
+  lease.finish();
+  assert.throws(()=>r.command({...entry,op:'interrupt'}));
+  for(let i=0;i<260;i++)r.reserve(kind,'pane').finish();
+  assert.deepEqual(r.reconnect(1),{reset:true,seq:523,executions:[]});
+});

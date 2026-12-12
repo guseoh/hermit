@@ -31,7 +31,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert, sleep }) => {
 
     // 아래쪽 패널로 붙이기: 작업 영역 아래, 가로 폭 전체.
     await evaluate('setDrawer(true); selectTab(panes.get(window.__scratchPane).tab, true); 0');
-    await evaluate('byId("scratch-dock-mode").click(); 0');
+    await evaluate('if (byId("floating-terminal").dataset.mode !== "bottom") byId("scratch-dock-mode").click(); 0');
     await sleep(150);
     const bottom = await evaluate(`(() => { const p = byId("floating-terminal").getBoundingClientRect(), m = document.querySelector("main").getBoundingClientRect(), t = byId("panel-tree").getBoundingClientRect();
       return { mode: byId("floating-terminal").dataset.mode, fullWidth: Math.abs(p.width - m.width) <= 2, atBottom: Math.abs(p.bottom - m.bottom) <= 2, below: t.bottom <= p.top + 2, label: byId("scratch-dock-mode").getAttribute("aria-label") }; })()`);
@@ -63,7 +63,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert, sleep }) => {
   } finally {
     await evaluate(`(() => { ${saved === null ? 'localStorage.removeItem("hermit-scratch-window-v1")' : 'localStorage.setItem("hermit-scratch-window-v1", ' + JSON.stringify(saved) + ')'};
       const pane = panes.get(window.__scratchPane); if (pane && !pane.tab.workArea) byId("expand-terminal").click();
-      window.hermitScratchWindow.setMode(JSON.parse(localStorage.getItem("hermit-scratch-window-v1") ?? "{}").mode === "bottom" ? "bottom" : "float");
+      window.hermitScratchWindow.setMode(JSON.parse(localStorage.getItem("hermit-scratch-window-v1") ?? "{}").mode === "float" ? "float" : "bottom");
       byId("floating-terminal").removeAttribute("style"); localStorage.removeItem("hermit-scratch-window-v1"); ${saved === null ? '' : 'localStorage.setItem("hermit-scratch-window-v1", ' + JSON.stringify(saved) + ');'}
       window.hermitScratchWindow.apply(); setDrawer(false); return true; })()`).catch(() => {});
   }

@@ -206,6 +206,29 @@ export function relativeTo(root, target) {
   return parts.join('/');
 }
 
+export function createWebActivator({modifier, toast, report, open, confirm, preview}) {
+  const opened = new WeakSet();
+  return async function activateWeb(pane, event, uri, label = '') {
+    if (opened.has(event)) return;
+    opened.add(event);
+    if (modifier() && !event.ctrlKey) {
+      toast('Ctrl을 누른 채 클릭하면 링크를 엽니다.', {kind:'info', timeout:1600});
+      return;
+    }
+    try {
+      const url = new URL(uri);
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('열 수 없는 링크입니다.');
+      if (/^https?:\/\//i.test(label) && new URL(label).host !== url.host) {
+        const ok = await confirm({title:'표시 주소와 목적지가 다릅니다', target:url.href, result:'기본 브라우저에서 엽니다.', confirmLabel:'열기'});
+        if (ok !== true) return;
+      }
+      if (event.ctrlKey && event.shiftKey && ['localhost','127.0.0.1','[::1]'].includes(url.hostname) && preview()) {
+        preview()(pane, url.href, 'right');
+      } else await open(url);
+    } catch (error) { report(error); }
+  };
+}
+
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const listeners = new Set();
   let config;
@@ -506,26 +529,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     setTimeout(() => hint.remove(), 6000);
   }
 
-  const opened = new WeakSet();
-  async function activateWeb(pane, event, uri, label = '') {
-    if (opened.has(event)) return;
-    opened.add(event);
-    if (config.linkModifier && !event.ctrlKey) {
-      toast('Ctrl을 누른 채 클릭하면 링크를 엽니다.', {kind:'info', timeout:1600});
-      return;
-    }
-    try {
-      const url = new URL(uri);
-      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('열 수 없는 링크입니다.');
-      if (/^https?:\/\//i.test(label) && new URL(label).host !== url.host) {
-        const ok = await window.confirmAction?.({title:'표시 주소와 목적지가 다릅니다', target:url.href, result:'기본 브라우저에서 엽니다.', confirmLabel:'열기'});
-        if (ok !== true) return;
-      }
-      if (event.ctrlKey && event.shiftKey && ['localhost','127.0.0.1','[::1]'].includes(url.hostname) && window.hermitPortBanner?.openPreviewSplit) {
-        window.hermitPortBanner.openPreviewSplit(pane, url.href, 'right');
-      } else await api.openLink(url.href);
-    } catch (error) { report(error); }
-  }
+  const activateWeb = createWebActivator({
+    modifier: () => config.linkModifier, toast: (...args) => toast(...args),
+    report: error => report(error), open: url => api.openLink(url.href),
+    confirm: options => window.confirmAction?.(options),
+    preview: () => window.hermitPortBanner?.openPreviewSplit
+  });
 
   async function attach(pane) {
     pane.terminal.options.linkHandler = {activate(event, uri, range) {

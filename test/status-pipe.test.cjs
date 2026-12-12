@@ -12,7 +12,7 @@ const execFileAsync = promisify(execFile);
 const { createRunStore } = require('../main/runs.cjs');
 const { createStatusServer } = require('../main/status-pipe.cjs');
 
-function setup({ control = false, alive = () => true, agentPanes = [] } = {}) {
+function setup({ executionRuntime, control = false, alive = () => true, agentPanes = [] } = {}) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-status-'));
   const runs = createRunStore({});
   const inputs = [];
@@ -21,7 +21,7 @@ function setup({ control = false, alive = () => true, agentPanes = [] } = {}) {
   let agentsAllowed = false;
   const agentSet = new Set(agentPanes);
   const server = createStatusServer({
-    folder, runs, isAlive: pid => alive(pid),
+    folder, runs, executionRuntime, isAlive: pid => alive(pid),
     snapshot: () => ({ terminals: [{ id: 'pane-1', agent: 'Claude', state: 'waiting', text: '입력 대기', project: 'demo', branch: 'main', since: Date.now() - 90000 }], pipelines: [] }),
     control: {
       enabled: () => enabled, isPane: id => id === 'pane-1' || agentSet.has(id), isAgentPane: id => agentSet.has(id), agentsAllowed: () => agentsAllowed,
@@ -269,4 +269,24 @@ test('M1: 이름/별칭 대상 해석, bracketed paste prompt, send-keys, 이벤
     server.close();
     fs.rmSync(folder, { recursive: true, force: true });
   }
+});
+
+test('runtime pipe rejects stale, foreign and duplicate input', async t=>{
+  const r=require('../main/execution-runtime.cjs').createRuntime(),seen=[];
+  r.reserve('pty','pane-1','demo').start(1,{input:s=>seen.push(s)});
+  const {server,folder,setControl}=setup({executionRuntime:r,control:true});
+  t.after(()=>{server.close();fs.rmSync(folder,{recursive:true,force:true});});
+  const [entry]=r.inspect().executions;
+  const req={...entry,op:'runtime-command',token:server.token,version:1,action:'claim',owner:'1234567812345678',expectedSeq:entry.seq,expiresAt:Date.now()+20000};
+  const send=fields=>ask(server,{...req,...fields});
+  for(const fields of [{version:2},{project:'x'},{expiresAt:1},{expectedSeq:0},{token:'x'}]) assert.equal((await send(fields)).ok,false);
+  assert.ok((await send({})).ok);
+  assert.equal((await send({owner:'1234567812345679'})).error,'busy');
+  const input={action:'input',data:'x',requestId:1};
+  assert.ok((await send(input)).ok);
+  assert.equal((await send(input)).ok,false);
+  setControl(false);
+  assert.equal((await send({...input,requestId:2})).ok,false);
+  assert.deepEqual(seen,['x']);
+  assert.equal((await send({op:'runtime-events',after:1})).events.length,1);
 });

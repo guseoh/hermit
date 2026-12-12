@@ -251,15 +251,15 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
           const buttons = [...pop.querySelectorAll('.cmp-model-actions button')];
           const prev = p.nextEffort;
           buttons.find(b=>b.textContent==='다음 시작에 적용').click();
-          const saved = p.nextEffort;
+          const saved = p.modelReservation?.effort;
           p.nextEffort = prev;
-          window.hermitModelSwitch.consumeNextMenuLaunch(provider);
+          delete p.modelReservation;
           return [options,buttons.length,saved];
         } finally {
           if (before) cache.set(provider,before); else cache.delete(provider);
         }
       })()`);
-      assert.deepEqual(result,provider === 'agy' ? [7,2,'medium'] : [5,3,'medium']);
+      assert.deepEqual(result,provider === 'agy' ? [7,2,'medium'] : [5,2,'medium']);
     };
     await checkEffort('codex');
 

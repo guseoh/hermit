@@ -1,3 +1,4 @@
+import { claim, restoreCommands } from './run-command.mjs';
 // 다단계 에이전트 오케스트레이션 파이프라인(설계 §7, §14 5단계).
 // 단계 종류:
 //  - agent: 에이전트 하나가 새 터미널에서 지시를 받는다. 끝나면 훅(done/failed)으로 다음으로 간다.
@@ -302,6 +303,7 @@ export function normalizeSavedRun(raw) {
   return {
     version: 2,
     id: raw.id,
+    commands: restoreCommands(raw.commands),
     handoffGroup: typeof raw.handoffGroup === 'string' ? raw.handoffGroup : raw.id,
     presetId: text(raw.presetId, 80),
     presetName: text(raw.presetName, 80),
@@ -428,7 +430,7 @@ export function advancePipelineStep(run, outcome = {}) {
     return { action: 'failed', stepIndex: run.currentIndex, error: step.error };
   }
 
-  if (step.kind === 'agent' && run.allowFallback) {
+  if (step.kind === 'agent' && !step.model && run.allowFallback) {
     const remainingOrder = run.fallbackOrder.filter(p => !step.triedProviders.includes(p));
     if (remainingOrder.length) {
       const { recommended, hasAvailable } = pickFallbackProvider(step.provider, {
@@ -485,7 +487,7 @@ export function resetCurrentStep(run) {
 export function providerForStart(run, step, { usageData = null, agyExhausted = null, reserve = 10 } = {}) {
   const current = step?.provider;
   const remaining = providerRemainingPercent(current, usageData, agyExhausted);
-  if (step?.kind !== 'agent' || !run?.allowFallback || remaining === null || remaining > reserve) return { provider: current, switched: false, remaining };
+  if (step?.kind !== 'agent' || step.model || !run?.allowFallback || remaining === null || remaining > reserve) return { provider: current, switched: false, remaining };
   for (const candidate of run.fallbackOrder.filter(p => p !== current)) {
     const left = providerRemainingPercent(candidate, usageData, agyExhausted);
     if (left !== null && left > reserve) return { provider: candidate, switched: true, remaining, from: current, left };
@@ -722,7 +724,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const step = run.steps[run.currentIndex];
     const spec = (labelText, primary, action, fn) => specs.push({ label: labelText, primary, action, run: fn });
     if (run.status === 'awaiting_gate' && step) {
-      spec(`다음: ${step.title}${step.kind === 'agent' ? '(' + label(step.provider) + ')' : ''} 시작`, true, 'approve', () => approve(run.id));
+      spec(`다음: ${step.title}${step.kind === 'agent' ? '(' + label(step.provider) + ')' : ''} 시작`, true, 'approve', approvalAction(run));
     } else if (run.status === 'awaiting_choice') {
       spec('고른 결과로 계속', true, 'choose', () => choose(run.id));
       spec('비교 화면 열기', false, 'open-choice', () => openChoice(run.id));
@@ -1034,7 +1036,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     if (decision.action === 'gate') {
       const next = run.steps[decision.stepIndex];
-      window.toast?.(`단계 완료 · 다음 단계(${next.title}) 승인 대기`, { kind: 'info', timeout: 5000, action: { label: '시작', run: () => approve(run.id) } });
+      window.toast?.(`단계 완료 · 다음 단계(${next.title}) 승인 대기`, { kind: 'info', timeout: 5000, action: { label: '시작', run: approvalAction(run) } });
       return;
     }
     if (decision.action === 'retry') {
@@ -1074,9 +1076,19 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return records.get(runId) ?? null;
   }
 
-  function approve(runId) {
+  function approvalAction(run) {
+    const expected = run.currentIndex + '/' + run.steps[run.currentIndex]?.attempts;
+    return () => approve(run.id, expected);
+  }
+
+  function approve(runId, expected) {
     const record = recordOf(runId);
     if (!record || record.run.status !== 'awaiting_gate') return;
+    const {run}=record;
+    const current=run.currentIndex + '/' + run.steps[run.currentIndex]?.attempts;
+    const receipt=claim(run,{id:crypto.randomUUID(),op:'approve',version:1,expected:expected??current},current);
+    if(!receipt)return;
+    receipt.state='approved';
     launchCurrentStep(record).catch(window.report);
   }
 

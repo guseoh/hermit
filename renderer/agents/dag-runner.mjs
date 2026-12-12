@@ -1,3 +1,4 @@
+import { claim, restoreCommands, externalWrite } from './run-command.mjs';
 // U5-D: DAG 실행기(window.hermitDag). docs/design/u5-u7-design.md §3–5.
 // 결정은 renderer/core/dag.mjs가 하고, 여기서는 그 동작(prepare·launch·check·verify·report·schedule)을
 // main/dag-git.cjs IPC, 터미널 작업 세션(createPipelineTaskSession), 실행 프로필 검증으로 옮긴다.
@@ -139,6 +140,7 @@ export function normalizeSavedDagRun(raw) {
     version: 3,
     kind: 'dag',
     id: raw.id,
+    commands: restoreCommands(raw.commands),
     goal: text(raw.goal, 2000),
     cwd: text(raw.cwd, 400),
     baseSha: shaPattern.test(raw.baseSha ?? '') ? raw.baseSha : '',
@@ -430,7 +432,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (!branches.length) { run.status = 'completed'; notify(record); return; }
     record.integrating = true;
     try {
-      const result = await api.dagIntegrate({ cwd: run.cwd, runId: run.id, baseSha: run.baseSha, branches });
+      const result = await externalWrite(record, 'integrate', notify, () => api.dagIntegrate({ cwd: run.cwd, runId: run.id, baseSha: run.baseSha, branches }));
       run.integration = { status: result.conflict ? 'conflict' : 'ready', worktreeId: result.worktreeId, path: result.path, branch: result.branch, headSha: result.headSha, files: result.files ?? [], conflictNode: result.conflictNode ?? null, prUrl: '' };
       notify(record);
       document.dispatchEvent(new CustomEvent('hermit-dag-report', { detail: { run, node: null, receipt: null, integration: run.integration } }));
@@ -469,7 +471,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const record = recordOf(runId);
     const node = record && nodeOf(record.run, nodeId);
     if (!node) return { ok: false };
-    return dispatch(record, { type, nodeId, attempt: node.attempt, ...extra });
+    const receipt=claim(record.run,{id:crypto.randomUUID(),op:type,version:1,expected:nodeId+'/'+(extra.attempt??node.attempt)},nodeId+'/'+node.attempt);
+    if(!receipt)return {ok:false};
+    receipt.state='accepted';
+    const result=dispatch(record, { type, nodeId, attempt: node.attempt, ...extra });
+    if(!result.ok) receipt.state='rejected';
+    return result;
   };
 
   // 충돌을 직접 해결했다: merge가 끝났는지 확인하고 새 시작 커밋으로 에이전트를 띄운다.
@@ -547,12 +554,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const record = recordOf(runId);
     const { run } = record ?? {};
     if (!run?.integration || run.integration.status !== 'ready') return { ok: false, reason: 'not-ready' };
-    const result = await api.dagMergeBase({ cwd: run.cwd, baseBranch: run.baseBranch, baseSha: run.baseSha, branch: run.integration.branch, allowMerge });
+    const result = await externalWrite(record, 'merge', notify, () => api.dagMergeBase({ cwd: run.cwd, baseBranch: run.baseBranch, baseSha: run.baseSha, branch: run.integration.branch, allowMerge }));
     if (result.ok) {
       run.integration.status = 'merged';
       run.status = 'completed';
-      notify(record);
     }
+    notify(record);
     return result;
   }
 
@@ -699,7 +706,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     nodeForTask: taskId => { const ref = taskToNode.get(taskId); const run = ref && recordOf(ref.runId)?.run; return run ? { run, node: nodeOf(run, ref.nodeId) } : null; },
     progress: dagProgress,
     summaryLine: nodeSummaryLine,
-    approveGate: (runId, nodeId) => userEvent(runId, nodeId, 'approve-gate').ok,
+    approveGate: (runId, nodeId, attempt) => userEvent(runId, nodeId, 'approve-gate', attempt==null?{}:{attempt}).ok,
     skipNode: (runId, nodeId) => userEvent(runId, nodeId, 'skip').ok,
     acceptScope: (runId, nodeId) => userEvent(runId, nodeId, 'accept-scope').ok,
     resolveConflict,

@@ -549,7 +549,19 @@ function rememberNote(note) {
 // 노트를 닫기 전에 마지막 내용을 저장한다. 저장에 실패하거나 파일 충돌이 있으면 닫지 않는다(작업 탭·플로팅 공통).
 // reveal(): 닫지 않을 때 그 노트를 다시 보여 줄 방법.
 async function saveNoteBeforeClose(tab, reveal) {
+  if (!tab.file && !cachedNotesFolder && tab.dirty && tab.text.trim()) {
+    reveal();
+    const choice = await window.confirmAction({title:'임시 메모를 저장할까요?',target:tab.name,
+      result:'폴더를 선택하면 파일로 저장합니다. 취소하면 편집을 계속합니다.',confirmLabel:'폴더 선택',secondaryLabel:'버리기'});
+    if (choice === 'secondary') { tab.discarded = true; return true; }
+    if (choice !== true || !await chooseNotesFolder()) return false;
+  }
   const saved = await tab.flushSave?.();
+  if (tab.dirty && saved?.ok !== false && (tab.file || tab.text.trim())) {
+    reveal();
+    toast('저장 중 내용이 변경되어 메모를 열어 두었습니다.',{kind:'warn'});
+    return false;
+  }
   if (saved && saved.ok === false) {
     reveal();
     toast(saved.conflict ? '노트 파일 충돌이 있어 닫지 않았습니다.' : '노트 저장에 실패해 닫지 않았습니다.', { kind: 'warn' });
@@ -640,7 +652,16 @@ function buildNoteTab(note) {
   const chars = toolElement('span', '', 'note-status-chars');
   statusBar.append(feedback, chars);
 
-  host.append(toolbar, fields, statusBar);
+  const collapse = button('도구 접기',()=>{
+    const compact = host.classList.toggle('note-compact');
+    collapse.textContent = compact ? '도구 펼치기' : '도구 접기';
+    localStorage.setItem('hermit-note-compact',String(compact));
+  });
+  if (localStorage.getItem('hermit-note-compact') === 'true') {
+    host.classList.add('note-compact');collapse.textContent = '도구 펼치기';
+  }
+  statusBar.append(collapse);
+  host.append(statusBar,toolbar, fields);
   const tab = { ...note, text: note.text ?? '', dirty: false, mtimeMs: note.mtimeMs ?? null, savedAt: null, host, icon: 'note' };
   let richEditor = null;
   let saveTimer = 0;
@@ -685,22 +706,22 @@ function buildNoteTab(note) {
       return;
     }
     if (!cachedNotesFolder && !tab.file) {
-      feedback.replaceChildren(document.createTextNode('노트 폴더를 정하면 파일로 저장됩니다 · '));
+      feedback.replaceChildren(document.createTextNode('임시 메모 · 파일로 저장되지 않음 · '));
       const pick = button('폴더 선택', async () => {
-        if (await chooseNotesFolder()) updateStatusBar();
+        if (await chooseNotesFolder()) { if (tab.dirty) await flushSave(); updateStatusBar(); }
       });
       pick.className = 'ghost';
       feedback.append(pick);
       return;
     }
     if (tab.dirty) {
-      feedback.textContent = (tab.file || '새 노트') + (saving ? ' · 저장 중…' : ' · 저장 대기 중…');
+      feedback.textContent = (saving ? '저장 중… · ' : '변경됨 · ') + (tab.file || '새 노트');
       feedback.title = tab.file || '';
       return;
     }
     if (tab.file) {
       const ago = tab.savedAt ? ' · 저장됨 ' + (Date.now() - tab.savedAt < 5000 ? '방금 전' : Math.round((Date.now() - tab.savedAt) / 1000) + '초 전') : '';
-      feedback.textContent = tab.file + ago;
+      feedback.textContent = (ago ? '저장됨 · ' : '') + tab.file;
       feedback.title = tab.file;
     } else {
       feedback.textContent = cachedNotesFolder ? '노트 폴더에 자동 저장됩니다' : '';
@@ -708,10 +729,11 @@ function buildNoteTab(note) {
   }
 
   async function saveAsCopy() {
+    const text = tab.text;
     try {
       const res = await api.noteWrite({
         suggestedTitle: (tab.name || '노트') + ' (복사본)',
-        text: tab.text,
+        text,
         force: true
       });
       tab.conflict = null;
@@ -719,7 +741,7 @@ function buildNoteTab(note) {
       tab.file = res.file;
       if (res.name) tab.name = res.name;
       tab.mtimeMs = res.mtimeMs;
-      tab.dirty = false;
+      tab.dirty = tab.text !== text;
       tab.savedAt = Date.now();
       rememberExternalNote(tab.file, tab.name);
       renamed();
@@ -746,6 +768,7 @@ function buildNoteTab(note) {
     // 휴지통으로 보낸 노트는 다시 쓰지 않는다(닫을 때 저장이 새 파일로 되살리지 않게).
     if (tab.discarded) return { ok: true };
     if (!tab.file && !tab.text.trim()) return { ok: true };
+    if (!tab.file && !cachedNotesFolder) return {ok:false,temporary:true};
     const text = tab.text;
     try {
       const res = await api.noteWrite({
@@ -786,7 +809,7 @@ function buildNoteTab(note) {
   const changed = text => {
     tab.text = text;
     if (!tab.file) {
-      const name = window.hermitTextUtils.extractNoteTitle(text);
+      const name = text.trim() ? window.hermitTextUtils.extractNoteTitle(text).slice(0,32) : tab.emptyTitle || '제목 없는 노트';
       if (name !== tab.name) { tab.name = name; }
     }
     tab.dirty = true;
@@ -954,9 +977,20 @@ function buildNoteTab(note) {
     views.append(choice);
   }
   tab.setView = setView;
-  tab.focusEditor = () => (host.dataset.view === 'source' ? editor.focus() : richEditor?.focus());
   tab.actions = [];
-  setView(note.view ?? 'rich', false);
+  const ready = setView(note.view ?? 'rich', false);
+  tab.focusEditor = () => {
+    if (host.dataset.view === 'source') return editor.focus();
+    if (richEditor) return richEditor.focus();
+    // Keep input away from the terminal while the editor module loads.
+    host.tabIndex = -1;
+    host.focus({preventScroll:true});
+    ready.then(() => {
+      if (window.scratchNotes?.current !== tab || !host.offsetHeight || document.activeElement !== host) return;
+      if (host.dataset.view === 'source') editor.focus();
+      else richEditor?.focus();
+    });
+  };
   updateStatusBar();
   document.addEventListener('hermit-notes-folder-change', updateStatusBar);
   noteTabs.set(tab.id, tab);
@@ -966,6 +1000,18 @@ function buildNoteTab(note) {
 window.scratchNotes = (() => {
   const notes = new Set();
   let current = null;
+  function neighbor(tab) {
+    const all = [...dockTabs(),...notes];
+    const i = all.indexOf(tab);
+    return all[i+1] ?? all[i-1];
+  }
+  function recent() {
+    const rows = loadRecentExternalNotes().slice(0,5).map(({name,file})=>['최근 · '+name,async()=>{
+      try {showNote({id:crypto.randomUUID(),...await api.noteRead(file)},'scratch');}
+      catch {toast('파일을 다시 선택하세요.',{kind:'warn',action:{label:'열기',run:()=>openMarkdownFile('scratch')}});}
+    }]);
+    return rows.length ? [null,...rows] : [];
+  }
   function hide() {
     if (current) current.host.hidden = true;
     current = null;
@@ -989,13 +1035,14 @@ window.scratchNotes = (() => {
     tab.focusEditor?.();
   }
   function remove(tab) {
+    const next = neighbor(tab);
     notes.delete(tab);
     tab.host.remove();
     tab.onRename = null;
     if (current === tab) {
       hide();
-      if (notes.size) show([...notes].at(-1));
-      else if (scratchCurrent) selectTab(scratchCurrent);
+      if (notes.has(next)) show(next);
+      else if (next) selectTab(next);
       else openScratchChooser();
     }
     renderSidebar();
@@ -1020,7 +1067,13 @@ window.scratchNotes = (() => {
     for (const tab of notes) {
       const chip = toolElement('div','','scratch-tab');
       chip.dataset.active = String(current === tab);
-      const pick = button(tab.name + (tab.dirty ? ' •' : ''), () => show(tab));
+      chip.dataset.noteId = tab.id;
+      const pick = button('', () => show(tab));
+      const mark = toolElement('span','','work-tab-icon');
+      setPanelIcon(mark,'note');
+      const suffix = tab.conflict ? ' ⚠ 충돌' : tab.dirty ? ' •' : '';
+      pick.append(mark,toolElement('span',tab.name+suffix,'scratch-tab-label'));
+      pick.ariaLabel = tab.name + (tab.conflict ? ' 충돌' : tab.dirty ? ' 저장 안 됨' : '');
       pick.setAttribute('role','tab');
       pick.setAttribute('aria-selected',chip.dataset.active);
       pick.title = tab.name;
@@ -1031,12 +1084,22 @@ window.scratchNotes = (() => {
       nodes.push(chip);
     }
   }
-  return {show,hide,remove,close,render,has:tab=>notes.has(tab),get current(){return current;}};
+  return {show,hide,remove,close,render,neighbor,recent,has:tab=>notes.has(tab),get current(){return current;}};
 })();
 
 function showNote(note, area) {
   const existing = noteTabs.get(note.id) ?? [...noteTabs.values()].find(t => note.file && t.file && terminalFolderKey(t.file) === terminalFolderKey(note.file));
-  if (existing) { revealNote(existing); return; }
+  if (existing) {
+    revealNote(existing);
+    if (area === 'scratch' && !window.scratchNotes.has(existing)) {
+      toast('다른 위치에서 편집 중입니다.',{action:{label:'스크래치로 이동',run:()=>{
+        if (!noteTabs.has(existing.id)) return;
+        if (existing.workArea) removeWorkAreaTab(existing); else floatingNotes.remove(existing);
+        window.scratchNotes.show(existing);
+      }}});
+    }
+    return;
+  }
   const tab = buildNoteTab(note);
   if (area === 'scratch') return window.scratchNotes.show(tab);
   if (area) {
@@ -1046,6 +1109,24 @@ function showNote(note, area) {
     floatingNotes.show(tab);
   }
 }
+
+let noteExitPending = false;
+window.addEventListener('beforeunload',event=>{
+  if (![...noteTabs.values()].some(t=>t.dirty && !t.discarded && (t.file || t.text.trim()))) return;
+  event.preventDefault();
+  event.returnValue = false;
+  if (noteExitPending) return;
+  noteExitPending = true;
+  setTimeout(async()=>{
+    try {
+      for (const t of noteTabs.values()) {
+        if (!t.dirty || t.discarded) continue;
+        if (!await saveNoteBeforeClose(t,()=>revealNote(t))) return;
+      }
+      window.close();
+    } finally {noteExitPending=false;}
+  },0);
+});
 
 function revealNote(tab) {
   if (window.scratchNotes.has(tab)) return window.scratchNotes.show(tab);
@@ -1179,12 +1260,16 @@ const floatingNotes = (() => {
       panel.style.right = panel.style.bottom = 'auto';
     }, saveRect);
   });
-  return { show, close: closeNote, panel };
+  return { show, close: closeNote, remove, panel };
 })();
 
 // 새 노트: 작업 영역(새 탭 메뉴)에서 부르면 그 영역의 탭으로, 아니면(스크래치·명령 팔레트의 빠른 메모) 플로팅 창으로 연다.
 function newNote(area) {
-  const tab = buildNoteTab({ id: crypto.randomUUID(), name: '제목 없는 노트', text: '', cwd: reviewCwd() });
+  let n=1;
+  const titles = new Set([...noteTabs.values()].map(tab=>tab.name));
+  while (titles.has('제목 없는 메모 '+n)) n++;
+  const name = area === 'scratch' ? '제목 없는 메모 '+n : '제목 없는 노트';
+  const tab = buildNoteTab({ id: crypto.randomUUID(), name, emptyTitle:name, text: '', cwd: reviewCwd() });
   if (area === 'scratch') window.scratchNotes.show(tab);
   else if (area?.panel && panelTree.contains(area.panel)) {
     attachWorkAreaTab(tab, area);
@@ -1288,6 +1373,9 @@ async function showMarkdownNotes(area = workAreaFor()) {
 
 for (const [id, icon, keywords, action] of [
   ['menu-preview', 'web', 'web browser localhost 웹', openPreviewPanel],
+  ['menu-scratch-note','note','스크래치 메모',()=>newNote('scratch')],
+  ['menu-scratch-open','folder-open','스크래치 Markdown',()=>showMarkdownNotes('scratch')],
+  ['menu-scratch-shell','terminal','스크래치 셸',()=>newDockTerminal()],
   ['menu-note', 'note', 'markdown note 메모', newNote]
 ]) {
   const entry = byId(id);

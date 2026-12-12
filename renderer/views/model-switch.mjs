@@ -8,7 +8,6 @@ import { resolveAgentAction, formatRestartConfirm } from '../core/agent-actions.
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const dirtyByPane = new Map(); // paneId -> boolean
   const stateByPane = new Map(); // paneId -> { status, pending, timer, clearTimer }
-  const nextMenuLaunch = new Map(); // provider -> { model, effort, permission }
 
   function emitChange(paneId) {
     document.dispatchEvent(new CustomEvent('hermit-model-switch-change', { detail: { paneId } }));
@@ -61,6 +60,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     clearTimers(entry);
     const curSession = window.hermitSessions?.get?.(paneId) ?? null;
     entry.pending = {
+      executionId:pane.runId,
       targetModel: targetModel || null,
       targetEffort: targetEffort || null,
       baselineModel: curSession?.model ?? null,
@@ -84,14 +84,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (entry.pending) {
         const wasRestart = entry.pending.isRestart;
         entry.pending = null;
-        setStatus(paneId, { text: wasRestart ? '확인 안 됨 · 세션 기록 열기' : '확인 안 됨', kind: 'warn', openSession: wasRestart }, 8000);
+        setStatus(paneId, { text: wasRestart ? '확인 대기 · 세션 기록 열기' : '확인 대기', kind: 'warn', openSession: wasRestart }, 8000);
       }
     }, 10000);
   }
 
   function checkConfirmation(paneId, session) {
     const entry = stateByPane.get(paneId);
-    if (!entry?.pending) return;
+    if (!entry?.pending || (entry.pending.executionId && panes.get(paneId)?.runId !== entry.pending.executionId)) return;
     const ok = entry.pending.isRestart
       ? didConfigSwitchConfirm({
         targetModel: entry.pending.targetModel,
@@ -168,14 +168,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       window.toast?.('실행 상태가 바뀌었거나 입력이 남아 있어 변경하지 않았습니다.', {kind:'warn'});
       return {ok:false, cancelled:true};
     }
+    const previous = task && {model:task.model,effort:task.effort,permission:task.permission};
     if (task) saveNext?.();
 
     // 비작업 터미널 대기열 백업(작업 세션 대기열은 task.id 기준이라 자동 유지)
     const migratedQueue = !useTurns && queue?.list ? queue.list(pane.id).map(item => ({ text: item.text, attachments: item.attachments ?? [], meta: item.meta })) : [];
 
 
-    const newPane = await window.hermitRestartResumePane(pane, { provider, sessionId, patch: {model, effort, permission} });
-    if (!newPane) {
+    const newPane = await window.hermitRestartResumePane(pane, {provider,sessionId,patch:{model,effort,permission}}).catch(error=>{window.report?.(error);return null;});
+    if (!newPane || newPane.exited) {
+      if (task) {Object.assign(task,previous);window.persist?.();}
       setStatus(pane.id, { text: '확인 안 됨 · 세션 기록 열기', kind: 'warn', openSession: true }, 8000);
       sync?.();
       return { ok: false, reason: 'restart-failed' };
@@ -201,6 +203,22 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       : (pane.agentName || task?.provider || pane.launcher || '');
 
     // task 또는 일반 터미널의 다음 시작 설정 저장
+    const owner = task ?? pane;
+    if (patch.cancelReservation) {
+      delete owner.modelReservation;
+      if (task) window.persist?.();
+      setStatus(pane.id,{text:'예약 해제',kind:'info'},2500);
+      sync?.();
+      return;
+    }
+    if (patch.nextOnly) {
+      owner.modelReservation = {provider,model:patch.model === undefined ? (task?.model ?? pane.nextModel ?? null) : patch.model,
+        effort:patch.effort === undefined ? (task?.effort ?? pane.nextEffort ?? null) : patch.effort};
+      if (task) window.persist?.();
+      setStatus(pane.id,{text:'예약됨',kind:'info'},4000);
+      sync?.();
+      return;
+    }
     const saveNext = () => {
       if (task) {
         if (patch.model !== undefined) task.model = patch.model;
@@ -211,13 +229,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (patch.model !== undefined) pane.nextModel = patch.model;
         if (patch.effort !== undefined) pane.nextEffort = patch.effort;
         if (patch.permission !== undefined) pane.nextPermission = patch.permission;
-        if (['claude','codex','agy'].includes(provider)) {
-          nextMenuLaunch.set(provider, {
-            owner: pane.id,
-            model: pane.nextModel,
-            effort: pane.nextEffort
-          });
-        }
+
       }
     };
     const actionId = patch.effort !== undefined ? 'effort' : patch.model !== undefined ? 'model' : 'permission';
@@ -281,14 +293,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     sync?.();
   }
 
-  function consumeNextMenuLaunch(provider) {
-    const val = nextMenuLaunch.get(provider) ?? null;
-    if (val) nextMenuLaunch.delete(provider);
-    return val;
-  }
-
   function clearPane(paneId) {
-    for (const [key,value] of nextMenuLaunch) if (value.owner === paneId) nextMenuLaunch.delete(key);
     dirtyByPane.delete(paneId);
     const entry = stateByPane.get(paneId);
     clearTimers(entry);
@@ -303,11 +308,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   window.hermitModelSwitch = {
     recordUserInput,
     isInputDirty,
+    async openReserved(pane,provider) {
+      const reservation = pane.modelReservation;
+      if (!reservation || reservation.provider!==provider || panes.get(pane.id)!==pane || pane.exited) return;
+      const next = await openWorkspace(pane.promptDirectory || pane.cwd,provider,undefined,
+        localStorage.getItem('agent-exe-'+provider)||undefined,pane.tab.workArea,true,tab=>{tab.resumeConfig=reservation;});
+      if (next?.running && !next.exited && pane.modelReservation === reservation) delete pane.modelReservation;
+    },
     applyTerminalConfig,
     restartResumeWithConfig,
     onModelSwitchDispatched: (pane, model) => pane && model && startConfirmationWatch(pane, model),
     statusOf: paneId => stateByPane.get(paneId)?.status ?? null,
-    consumeNextMenuLaunch,
     clearPane
   };
 }

@@ -1,0 +1,33 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const path=require('node:path');
+const fs=require('node:fs');
+const {createStatusServer}=require('../main/status-pipe.cjs');
+const {createClient}=require('../main/local-client.cjs');
+const {createRuntime}=require('../main/execution-runtime.cjs');
+test('offline local jobs and live runtime client use one root',async t=>{
+  const root=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'hermit-client-'));
+  let server;
+  t.after(()=>{server?.close();fs.rmSync(root,{recursive:true,force:true});});
+  const client=createClient(root);
+  assert.equal((await client.focus('x')).error,'offline');
+  const job=await client.jobs.start({executable:process.execPath,args:['-e','process.exit(0)']});
+  const end=await client.jobs.wait(job.id,5000);
+  assert.equal(end.state,'done');
+  assert.deepEqual(client.jobs.inspect(job.id),end);
+  const r=createRuntime(),seen=[];
+  const lease=r.reserve('pty','pane','project');
+  lease.start(1,{input:value=>seen.push(value)});
+  server=createStatusServer({folder:path.join(root,'status'),executionRuntime:r,executionSnapshot:r.inspect,
+    control:{enabled:()=>true,isPane:()=>true,isAgentPane:()=>false}});
+  const ctrl=new AbortController(),stream=client.events(ctrl.signal);
+  const {value}=await stream.next();
+  const send=await client.claim(value.executions[0]);
+  assert.equal((await send('input','hello')).ok,true);
+  lease.finish();
+  assert.equal((await stream.next()).value.events[0].state,'exited');
+  assert.equal((await send('input','stale')).ok,false);
+  ctrl.abort();
+  await stream.return();
+  assert.deepEqual(seen,['hello']);
+});

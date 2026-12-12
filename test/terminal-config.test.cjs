@@ -142,3 +142,20 @@ test('링크 경로는 터미널 폴더 기준 상대 경로로, 폴더 밖이�
   assert.equal(relativeTo('C:\\repo', '../other/x.ts'), null);
   assert.equal(relativeTo('C:\\repo', 'D:\\x\\y.ts'), null);
 });
+
+test('ordinary and OSC8 Ctrl links deduplicate, cancellation and unsafe destinations never open',async()=>{
+  const {createWebActivator}=await import('../renderer/core/terminal-config.mjs');
+  const opened=[],errors=[];
+  let response=false;
+  const activate=createWebActivator({modifier:()=>true,open:u=>opened.push(u.href),toast:()=>{},report:e=>errors.push(e),confirm:()=>response});
+  const ctrl=()=>({ctrlKey:true});
+  const url='https://example.com/';
+  await activate(null,{},url);
+  const click=ctrl();
+  await activate(null,click,url);
+  await activate(null,click,url,url);
+  for(response of [false,undefined,true])await activate(null,ctrl(),url,'https://other.example/');
+  for(const invalid of ['file:///test','javascript:void(0)','https://x:y@example.com'])await activate(null,ctrl(),invalid);
+  assert.deepEqual(opened,[url,url]);
+  assert.equal(errors.length,3);
+});

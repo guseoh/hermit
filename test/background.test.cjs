@@ -41,3 +41,22 @@ test('독립 작업은 동일 ID 재실행을 막고 종료 상태를 보존한�
   jobs.cancel(root,other.id);
   assert.equal((await jobs.wait(root,other.id,5000)).state,'cancelled');
 });
+
+test('bounded output, persistent disable and recovery without replay', async t=>{
+  const root=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'hermit-output-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const spec={executable:process.execPath,capture:true,args:['-e',"process.stdout.write('x'.repeat(80000))"]};
+  const {id}=await jobs.start(root,spec);
+  await jobs.wait(root,id,10000);
+  const output=jobs.readOutput(root,id);
+  assert.equal(output.gap,80000-65536);
+  assert.equal(jobs.readOutput(root,id,79990).text.length,10);
+  jobs.setControl(root,false);
+  await assert.rejects(jobs.start(root,spec));
+  fs.writeFileSync(path.join(root,'runs','background',id,'status.json'),'{');
+  const recovered=jobs.inspect(root,id);
+  assert.equal(recovered.state,'uncertain');
+  assert.equal(recovered.previous.seq,2);
+  jobs.setControl(root,true);
+  await assert.rejects(jobs.start(root,{...spec,id}),/EEXIST/);
+});

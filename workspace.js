@@ -2034,6 +2034,7 @@ async function buildHandoffPromptForSource(resolved, { reason = 'manual', resetT
   if (quota?.formatHandoffPrompt) {
     const selected = quota.defaultSelectedHandoffItems ? quota.defaultSelectedHandoffItems(inputs) : undefined;
     const prepared = selected && quota.selectHandoffInputs ? quota.selectHandoffInputs(inputs, selected) : inputs;
+    if (selected) resolved.manifest = window.hermitHandoffFormat.contextManifest(inputs, selected, quota.handoffItems(inputs));
     return quota.formatHandoffPrompt({ ...prepared, toProvider });
   }
   const { task, cwd, name } = resolved;
@@ -2052,6 +2053,7 @@ async function buildHandoffPromptForSource(resolved, { reason = 'manual', resetT
 
 function executeHandoff(resolved, provider, promptText, { migrateQueue = true } = {}) {
   const { task, cwd, name, area } = resolved;
+  promptText = window.hermitHandoffFormat.protectHandoff(promptText);
   const groupId = task ? (task.handoffGroup ??= task.id) : crypto.randomUUID();
   const handoffId = crypto.randomUUID();
   const next = {
@@ -2063,6 +2065,7 @@ function executeHandoff(resolved, provider, promptText, { migrateQueue = true } 
     handoffFrom: task?.id,
     handoffGroup: groupId,
     handoffContext: {
+      manifest: resolved.manifest,
       version: 2, id: handoffId, source: resolved.pane?.runId ?? null,
       turnId: liveRuns.get(resolved.pane?.runId)?.turnId ?? null,
       from: task?.id ?? null, to: provider,
@@ -2198,6 +2201,7 @@ async function openHandoff(source, { reason = 'manual', resetText = '', pane, ex
     const provider = select.value;
     const migrateQueue = Boolean(queueCheck?.checked && queuedCount > 0);
     dialog.close();
+    if (inputs) resolved.manifest = { ...window.hermitHandoffFormat.contextManifest(inputs, selected(), window.hermitQuotaWatch.handoffItems(inputs)), edited };
     executeHandoff(resolved, provider, input.value, { migrateQueue }).catch(report);
   };
   dialog.showModal();
@@ -3153,6 +3157,8 @@ async function refreshGit(force = false) {
     if (!snapshot.files.length) noteChanges('변경된 파일이 없습니다.');
     else {
       const list = byId('changes-list');
+      const scroll = list.dataset.folder === cwd ? list.scrollTop : 0;
+      list.dataset.folder = cwd;
       list.replaceChildren();
       const appendEntryRow = (entry, kind) => {
         const row = button('', () => {
@@ -3167,7 +3173,9 @@ async function refreshGit(force = false) {
         const slash = entry.name.lastIndexOf('/');
         const name = document.createElement('span');
         name.className = 'change-name';
-        name.textContent = entry.name.slice(slash + 1);
+        const baseName = entry.name.slice(slash + 1);
+        name.textContent = baseName.length > 44 ? baseName.slice(0,19)+'…'+baseName.slice(-22) : baseName;
+        name.title = baseName;
         const folder = document.createElement('span');
         folder.className = 'change-folder';
         folder.textContent = slash > 0 ? entry.name.slice(0, slash) : '';
@@ -3248,8 +3256,10 @@ async function refreshGit(force = false) {
         if (collapsed) continue;
         for (const entry of entries) appendEntryRow(entry, kind);
       }
+      list.scrollTop = scroll;
     }
-    if (!preserve && chosenPatch && !snapshot.files.some(file => file.name === chosenPatch.name && file.kind === chosenPatch.kind)) {
+    if (openedChange && !snapshot.files.some(f=>f.name===openedChange.name && f.kind===openedChange.kind)) openedChange = undefined;
+    if (chosenPatch && !snapshot.files.some(file => file.name === chosenPatch.name && file.kind === chosenPatch.kind)) {
       chosenPatch = undefined;
       byId('patch-review').hidden = true;
     }
@@ -3482,7 +3492,8 @@ setInterval(() => {
   refreshGit();
 }, 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshGit(); });
-onWorkspacePanelFocus = () => {
+let panelRefreshTimer;
+onWorkspacePanelFocus = (switchOnly = false) => {
   const task = focusedPanel.workArea?.current?.task;
   if (task) {
     scheduleMarkTaskSeen(task);
@@ -3490,13 +3501,18 @@ onWorkspacePanelFocus = () => {
       selectTaskFocus(task);
     }
   }
-  tasksSidebar();
-  renderPlanner();
   if (reviewCwd() !== gitReviewCwd) resetGit();
-  updateExportButtons();
-  window.filesRootMaybeChanged?.();
-  window.hermitGitStatusbar?.refresh();
-  window.hermitReviewHeader?.render();
+  clearTimeout(panelRefreshTimer);
+  const refresh = () => {
+    tasksSidebar();
+    renderPlanner();
+    updateExportButtons();
+    window.filesRootMaybeChanged?.();
+    window.hermitGitStatusbar?.refresh();
+    window.hermitReviewHeader?.render();
+  };
+  if (switchOnly === true) panelRefreshTimer = setTimeout(refresh,130);
+  else refresh();
 };
 
 // ── 빈 패널의 시작 화면: 터미널 퍼스트 빠른 실행 + 최근 작업 + (첫 실행이거나 문제가 있으면) 환경 점검 ──────────

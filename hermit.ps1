@@ -1,5 +1,7 @@
 ﻿# hermit 명령(설계 §3.7, §14 6단계): 앱 밖 PowerShell에서도 Hermit 왼쪽 목록과 같은 터미널 상태를 본다.
 #   hermit runtime -Json                        GUI의 실행 세대와 상태를 읽는다.
+#   hermit job control off|on                 독립 작업 시작·취소 허용 설정
+#   hermit job output ID [offset]             HERMIT_JOB_CAPTURE=1로 시작한 작업의 최근 65,536자와 누락 길이
 #   hermit job start <절대 실행 파일> [인수...]   GUI와 별개인 비대화형 프로세스를 시작한다(Node.js 필요).
 #   hermit job list | inspect <ID> | wait <ID> | result <ID> | cancel <ID>
 #   hermit remote <SSH 별칭> [-RunId ID]                    호스트에 설치된 hermit job list를 읽는다.

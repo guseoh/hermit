@@ -247,7 +247,7 @@ function createChatRunner({ probe, shellExe, sendEvent }) {
   }
 
   async function send(req) {
-    const lease = runtime.reserve('chat', req.chatId);
+    const lease = runtime.reserve('chat', req.chatId, req.cwd);
     pending.set(req.chatId, lease);
     try { return await launch(req, lease); }
     catch (error) { lease.finish('failed'); throw error; }
@@ -279,7 +279,7 @@ function createChatRunner({ probe, shellExe, sendEvent }) {
     }
 
     child.lease = lease;
-    lease.start(child.pid);
+    lease.start(child.pid,{cancel:()=>abort(chatId),interrupt:()=>abort(chatId)});
     active.set(chatId, child);
     const parser = provider === 'claude' ? parseClaudeStreamEvent : parseCodexJsonEvent;
     let sawDone = false;

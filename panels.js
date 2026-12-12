@@ -927,9 +927,21 @@ function showWorkAreaTab(tab, area = tab?.workArea) {
     if (tab.panes) refreshPaneControls(tab);
     else area.actions.replaceChildren(...(tab.actions ?? []));
   }
-  renderWorkArea(area);
+  const buttons = [...area.strip.children];
+  if (tab && buttons.length === area.tabs.size && buttons.some(el=>el.workspaceTab===tab) &&
+      buttons.every(el=>area.tabs.has(el.workspaceTab))) {
+    for (const el of buttons) {
+      const selected = el.workspaceTab === tab;
+      if (el.dataset.active === String(selected)) continue;
+      el.dataset.active = String(selected);
+      const button = el.querySelector('[role=tab]');
+      button.setAttribute('aria-selected',String(selected));
+      button.tabIndex = selected ? 0 : -1;
+    }
+    revealActiveWorkTab(area.strip);
+  } else renderWorkArea(area);
   tab?.onShow?.();
-  if (focusedPanel === panel) onWorkspacePanelFocus?.();
+  if (focusedPanel === panel) onWorkspacePanelFocus?.(true);
   window.hermitTerminalRenderer?.syncVisibility?.();
   scheduleFit();
   onWorkspaceLayoutChanged?.();

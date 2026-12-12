@@ -3,29 +3,37 @@ const { randomUUID } = require('node:crypto');
 // The owner reserves a slot before asynchronous discovery. Stale callbacks carry
 // their original lease, so they cannot write to a reused pane/chat identifier.
 function createRuntime() {
-  const live = new Map(), listeners = new Set();
+  const live = new Map(), listeners = new Set(), controls = new Map(), history = [];
   let seq = 0;
   function emit(entry) {
     entry.seq = ++seq;
-    for (const listener of listeners) listener({...entry});
+    const event = Object.freeze({...entry});
+    history.push(event);
+    if (history.length>512) history.shift();
+    for (const listener of listeners) {
+      try {listener(event);} catch { /* A view cannot terminate its execution. */ }
+    }
   }
-  function reserve(kind, id) {
+  function reserve(kind, id, project = null) {
     const key = kind + ':' + id;
     if (live.has(key)) throw new Error('이미 실행 중인 대상입니다.');
-    const entry = {kind, id, generation:randomUUID(), state:'starting', startedAt:Date.now()};
+    const entry = {kind, id, project, generation:randomUUID(), state:'starting', startedAt:Date.now()};
     live.set(key,entry);
     emit(entry);
     const current = () => live.get(key) === entry;
     return {
       current,
-      start(pid) {
+      start(pid, actions={}) {
         if (!current()) throw new Error('취소된 실행입니다.');
-        Object.assign(entry,{pid,state:'alive'});
+        controls.set(entry.generation,actions);
+        Object.assign(entry,{pid,state:'alive',startupMs:Date.now()-entry.startedAt,
+          capabilities:Object.freeze(Object.keys(actions))});
         emit(entry);
       },
       finish(state = 'exited') {
         if (!current()) return;
         live.delete(key);
+        controls.delete(entry.generation);
         entry.state = state;
         emit(entry);
       }
@@ -33,6 +41,18 @@ function createRuntime() {
   }
   return {
     reserve,
+    command({kind,id,generation,op,args=[]}) {
+      const entry=live.get(kind+':'+id);
+      if (!entry || generation!==entry.generation) throw Error('실행 대상이 바뀌었습니다.');
+      const actions=controls.get(generation);
+      if (!actions || !Object.hasOwn(actions,op)) throw Error('지원하지 않는 실행 명령입니다.');
+      return actions[op](...args);
+    },
+    reconnect(after=0) {
+      if (!Number.isSafeInteger(after) || after<0 || after>seq || after<(history[0]?.seq??1)-1)
+        return {reset:true,...this.inspect()};
+      return {seq,reset:false,events:history.filter(e=>e.seq>after)};
+    },
     inspect: () => ({seq, executions:[...live.values()].map(e => ({...e}))}),
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
   };

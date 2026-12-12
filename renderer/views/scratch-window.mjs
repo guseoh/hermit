@@ -10,13 +10,13 @@ function load() {
   try {
     const value = JSON.parse(localStorage.getItem(key) ?? '{}') ?? {};
     const rect = value.rect && ['left', 'top', 'width', 'height'].every(name => Number.isFinite(value.rect[name])) ? value.rect : null;
-    return { mode: value.mode === 'bottom' ? 'bottom' : 'float', rect, height: Number.isFinite(value.height) ? value.height : 300 };
-  } catch { return { mode: 'float', rect: null, height: 300 }; }
+    return { mode: value.mode === 'float' ? 'float' : 'bottom', rect, height: Number.isFinite(value.height) ? value.height : Math.max(204,Math.round(innerHeight*.32)) };
+  } catch { return { mode: 'bottom', rect: null, height: 300 }; }
 }
 let state = load();
 const save = () => localStorage.setItem(key, JSON.stringify(state));
 const clamp = (value, low, high) => Math.min(Math.max(value, low), Math.max(low, high));
-const maxBottomHeight = () => Math.max(minHeight, (panel.parentElement?.getBoundingClientRect().height ?? innerHeight) - 160);
+const maxBottomHeight = () => Math.max(minHeight, (panel.parentElement?.getBoundingClientRect().height ?? innerHeight) - 200);
 
 // 아래쪽 패널의 높이 손잡이(위쪽 가장자리).
 const grip = document.createElement('div');
@@ -44,8 +44,8 @@ function apply() {
     const { left, top, width, height } = state.rect;
     panel.style.width = clamp(width, 320, innerWidth - 16) + 'px';
     panel.style.height = clamp(height, 200, innerHeight - 60) + 'px';
-    panel.style.left = clamp(left, 0, innerWidth - 120) + 'px';
-    panel.style.top = clamp(top, 0, innerHeight - 60) + 'px';
+    panel.style.left = clamp(left, 0, innerWidth - Math.min(width,innerWidth-16)) + 'px';
+    panel.style.top = clamp(top, 0, innerHeight - Math.min(height,innerHeight-60)) + 'px';
     panel.style.right = panel.style.bottom = 'auto';
   }
   const bottom = state.mode === 'bottom';
@@ -112,4 +112,31 @@ new ResizeObserver(() => {
 addEventListener('resize', () => { if (!panel.hidden) apply(); });
 
 apply();
+// Prefer the normal toast corner. Only move it when it intersects the visible drawer.
+const notices = document.getElementById('toasts');
+let layoutFrame;
+function placeNotices() {
+  if (layoutFrame || !notices) return;
+  layoutFrame = requestAnimationFrame(()=>{
+    layoutFrame = 0;
+    notices.style.removeProperty('inset');
+    notices.classList.remove('scratch-summary');
+    if (panel.hidden || !notices.childElementCount) return;
+    const p = panel.getBoundingClientRect(), n = notices.getBoundingClientRect();
+    if (p.right <= n.left || p.left >= n.right || p.top >= n.bottom || p.bottom <= n.top) return;
+    if (p.top >= n.height + 24) notices.style.inset = 'auto 16px '+(innerHeight-p.top+12)+'px auto';
+    else if (p.left > n.width + 24) notices.style.inset = '12px auto auto 12px';
+    else {
+      notices.classList.add('scratch-summary');
+      notices.style.inset = '4px 16px auto auto';
+    }
+  });
+}
+if (notices) {
+  const observer = new ResizeObserver(placeNotices);
+  observer.observe(panel);
+  observer.observe(notices);
+  new MutationObserver(placeNotices).observe(panel,{attributes:true,attributeFilter:['style','hidden','data-mode']});
+  new MutationObserver(placeNotices).observe(notices,{childList:true});
+}
 window.hermitScratchWindow = { get: () => ({ ...state }), setMode, apply };

@@ -25,7 +25,7 @@ function syncSelectedTerminal() {
     if (row) {
       row.dataset.current = 'true';
       row.setAttribute('aria-current', 'true');
-      if (!host.contains(document.activeElement)) row.scrollIntoView({block:'nearest',inline:'nearest'});
+      row.scrollIntoView({block:'nearest',inline:'nearest'});
     }
     document.dispatchEvent(new CustomEvent('hermit-selection', {detail:{paneId:pane?.id}}));
   });
@@ -232,6 +232,8 @@ function renderSidebar() {
   }
   window.scratchNotes?.render(nodes);
   strip.replaceChildren(...nodes);
+  const selected = strip.querySelector('[aria-selected=true]');
+  if (selected && strip.scrollWidth>strip.clientWidth) selected.scrollIntoView({block:'nearest',inline:'nearest'});
 }
 
 function renderScratchChooser() {
@@ -681,7 +683,11 @@ function renderResults() {
 const ptyResizeGap = 150;
 function fitPane(pane) {
   if (!pane.host.clientWidth || !pane.host.clientHeight) return;
+  const buffer = pane.terminal.buffer.active;
+  const anchor = buffer.type === 'normal' && buffer.viewportY < buffer.baseY ? buffer.viewportY : null;
   pane.fit.fit();
+  if (anchor !== null && pane.terminal.buffer.active === buffer && buffer.viewportY !== anchor)
+    pane.terminal.scrollToLine(Math.min(anchor,buffer.baseY));
   pane.syncScrollable?.();
   if (!pane.running) return;
   clearTimeout(pane.resizeTimer);
@@ -709,7 +715,7 @@ function scheduleFit() {
   fitFrame = requestAnimationFrame(() => {
     fitFrame = 0;
     for (const tab of tabs.values()) {
-      if (tab.host.getClientRects().length) tab.panes.forEach(fitPane);
+      if (!tab.host.hidden && tab.host.getClientRects().length) tab.panes.forEach(fitPane);
     }
     refreshDockSummary();
   });
@@ -782,7 +788,7 @@ function selectTab(tab, focus = true) {
   active = tab ?? null;
   syncSelectedTerminal();
   byId('empty-terminal').hidden = !scratchChoosing && dockTabs().length > 0;
-  if (!dockTabs().length) renderScratchChooser();
+  if (!dockTabs().length && !byId('floating-terminal').hidden) renderScratchChooser();
   status(active?.activePane?.message ?? '');
   if (active) {
     if (active.workArea) {
@@ -794,10 +800,10 @@ function selectTab(tab, focus = true) {
     }
     refreshPaneControls(active);
     scheduleFit();
-    window.hermitTerminalRenderer?.syncVisibility?.();
+    if (!active.workArea) window.hermitTerminalRenderer?.syncVisibility?.();
     if (focus) active.activePane?.terminal.focus();
   }
-  renderSidebar();
+  if (!byId('floating-terminal').hidden) renderSidebar();
   renderResults();
   window.hermitTopBar?.schedule?.();
 }
@@ -1357,16 +1363,19 @@ async function openPane(tab, cwd, launcher, executable, session) {
   terminal.onWriteParsed(() => { pane.historyDirty = true; });
   try {
     const taskCfg = pane.tab?.task;
-    const nextCfg = pane.tab?.resumeConfig ?? (!taskCfg && ['claude','codex','agy'].includes(launcher)
-      ? window.hermitModelSwitch?.consumeNextMenuLaunch?.(launcher)
-      : null);
+    const reservation = taskCfg?.modelReservation?.provider === launcher ? taskCfg.modelReservation : null;
+    const nextCfg = pane.tab?.resumeConfig ?? reservation;
     delete pane.tab.resumeConfig;
     if (nextCfg) { pane.nextModel = nextCfg.model; pane.nextEffort = nextCfg.effort; }
     const launchOptions = (taskCfg?.model || taskCfg?.effort || taskCfg?.permission || nextCfg?.model || nextCfg?.effort)
-      ? { model: taskCfg?.model ?? nextCfg?.model ?? null, effort: taskCfg?.effort ?? nextCfg?.effort ?? null, permission: taskCfg?.permission ?? nextCfg?.permission ?? null }
+      ? { model: nextCfg ? nextCfg.model : taskCfg?.model ?? null, effort: nextCfg ? nextCfg.effort : taskCfg?.effort ?? null, permission: taskCfg?.permission ?? nextCfg?.permission ?? null }
       : undefined;
     const started = await api.spawn(id, cwd, cols, rows, launcher, executable, session ?? undefined, launchOptions);
     // U6-B: 실제로 붙은 시작 권한(못 붙였으면 null → 'CLI 기본 권한').
+    if (reservation && panes.has(id) && !pane.exited && taskCfg.modelReservation === reservation) {
+      delete taskCfg.modelReservation;
+      persist();
+    }
     pane.launchPermission = started?.permission ?? null;
     pane.wantedPermission = launchOptions?.permission ?? null;
     if (!panes.has(id)) {
@@ -1486,13 +1495,15 @@ async function closeTab(tab, { confirm = true } = {}) {
   const area = tab.workArea;
   const wasActive = active === tab;
   const wasScratchCurrent = scratchCurrent === tab;
+  const neighbor = wasScratchCurrent && !window.scratchNotes?.current ? window.scratchNotes?.neighbor(tab) : null;
   tab.panes.forEach(disposePane);
   removeTab(tab);
   if (wasScratchCurrent) {
-    scratchCurrent = dockTabs().at(-1) ?? null;
-    if (scratchCurrent) scratchCurrent.host.hidden = false;
+    scratchCurrent = neighbor?.panes ? neighbor : dockTabs().at(-1) ?? null;
+    if (scratchCurrent && !window.scratchNotes?.current) scratchCurrent.host.hidden = false;
   }
-  if (wasActive) {
+  if (neighbor?.icon === 'note') window.scratchNotes.show(neighbor);
+  else if (wasActive) {
     const current = area?.current;
     if (current && !current.panes) { selectTab(null); activateWorkAreaTab(current); }
     else selectTab(current ?? (area ? [...tabs.values()].reverse().find(item => item.workArea?.current === item) : scratchCurrent) ?? null);
@@ -1635,7 +1646,39 @@ byId('launch-worktree').onchange = () => {
   byId('launch-error').hidden = true;
 };
 // 스크래치의 +: 새 탭 선택 화면을 연다. 바로 셸이 필요하면 Ctrl+Shift+`.
-byId('open-terminal').onclick = () => openScratchChooser();
+byId('open-terminal').onclick = event => {
+  const trigger = event.currentTarget;
+  const esc = e=>{if(e.key==='Escape') {contextMenu.hidePopover();trigger.focus();}};
+  contextMenu.addEventListener('keydown',esc);
+  contextMenu.addEventListener('beforetoggle',function cleanup(e){
+    if(e.newState!=='closed') return;
+    contextMenu.removeEventListener('keydown',esc);
+    contextMenu.removeEventListener('beforetoggle',cleanup);
+  });
+  if (!dockTabs().length && !window.scratchNotes?.current) return openScratchChooser();
+  const r = trigger.getBoundingClientRect();
+  const menu = entries => showContextMenu(entries,r.left,r.bottom,'스크래치 새 탭');
+  const choices = id => [...byId(id).querySelectorAll('button')].map(btn=>[btn.querySelector('span:nth-child(2)')?.textContent || btn.innerText || btn.textContent,()=>btn.click()]);
+  renderScratchChooser();
+  menu([
+    ['새 터미널 ›',()=>menu(choices('scratch-shell-choices'))],
+    ['새 Markdown 메모',()=>newNote('scratch')],
+    ['기존 메모 열기',()=>showMarkdownNotes('scratch')],
+    null,['에이전트 실행 ›',()=>menu(choices('scratch-agent-choices'))],
+    ['웹 미리보기 · 작업 영역',()=>openPreviewPanel()],
+    ...window.scratchNotes.recent()
+  ]);
+};
+byId('scratch-tabs').addEventListener('keydown',event=>{
+  const nodes = [...event.currentTarget.querySelectorAll('[role=tab]')];
+  const i = nodes.indexOf(event.target);
+  if (i<0) return;
+  const index = {ArrowLeft:(i+nodes.length-1)%nodes.length,ArrowRight:(i+1)%nodes.length,Home:0,End:nodes.length-1}[event.key];
+  if (index==null) return;
+  event.preventDefault();
+  nodes[index].click();
+  byId('scratch-tabs').querySelector('[aria-selected=true]')?.focus();
+});
 byId('browse-cwd').onclick = async () => {
   try {
     const directory = await api.folder();

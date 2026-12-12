@@ -15,6 +15,10 @@ function folder(root, id) {
 }
 function save(dir, record) {
   const file = path.join(dir, 'status.json');
+  if(record.seq>0) {
+    fs.copyFileSync(file,file+'.previous.tmp');
+    fs.renameSync(file+'.previous.tmp',file+'.previous');
+  }
   record.seq++;
   record.updatedAt = Date.now();
   fs.writeFileSync(file + '.tmp', JSON.stringify(record), {mode:0o600});
@@ -36,7 +40,12 @@ function inspect(root, id, retry=true) {
     item = JSON.parse(fs.readFileSync(path.join(dir,'status.json'),'utf8'));
     if (item.version !== 1 || item.id !== id) throw new Error();
   } catch {
-    return {id, state:'uncertain', reason:'기록 확인 필요'};
+    let previous;
+    try {
+      const saved=JSON.parse(fs.readFileSync(path.join(dir,'status.json.previous'),'utf8'));
+      if(saved.version===1 && saved.id===id) previous=saved;
+    } catch {}
+    return {id, state:'uncertain', reason:'기록 확인 필요',previous};
   }
   if (active.has(item.state) && item.worker > 0) {
     try { process.kill(item.worker, 0); }
@@ -54,7 +63,28 @@ function list(root) {
   return fs.readdirSync(dir).filter(validId).map(id => inspect(root, id))
     .sort((a,b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 }
+function checkControl(root) {
+  if (process.env.HERMIT_CAP || process.env.HERMIT_JOBS==='0' || fs.existsSync(path.join(root,'jobs.disabled')))
+    throw Error('독립 실행 제어가 꺼져 있습니다.');
+}
+function setControl(root,enabled) {
+  if(process.env.HERMIT_CAP)throw Error('제한된 실행입니다.');
+  const file=path.join(root,'jobs.disabled');
+  if(enabled===true)fs.rmSync(file,{force:true});
+  else {fs.mkdirSync(root,{recursive:true});fs.writeFileSync(file,'disabled');}
+  return {enabled:enabled===true};
+}
+function readOutput(root,id,offset=0) {
+  if(!Number.isSafeInteger(offset)||offset<0)throw Error('잘못된 출력 위치입니다.');
+  const dir=folder(root,id);
+  const file=path.join(dir,'output.json');
+  if(!fs.existsSync(file))return {id,available:false};
+  const {end,tail}=JSON.parse(fs.readFileSync(file,'utf8'));
+  const start=end-tail.length;
+  return {id,available:true,start,end,gap:Math.max(0,start-offset),text:tail.slice(Math.max(0,offset-start))};
+}
 function cancel(root, id) {
+  checkControl(root);
   const item = inspect(root, id);
   if (active.has(item.state)) fs.writeFileSync(path.join(folder(root,id),'cancel'),'1');
   return item;
@@ -68,7 +98,8 @@ async function wait(root,id,ms=120000) {
     await new Promise(resolve => setTimeout(resolve,200));
   }
 }
-async function start(root,{id=randomUUID(), executable,args=[],cwd=process.cwd()}) {
+async function start(root,{id=randomUUID(), executable,args=[],cwd=process.cwd(),capture=false}) {
+  checkControl(root);
   if (!path.isAbsolute(executable) || !fs.statSync(executable).isFile() ||
       !Array.isArray(args) || args.some(a=>typeof a!=='string') || !path.isAbsolute(cwd) || !fs.statSync(cwd).isDirectory()) {
     throw new Error('실행 파일과 작업 폴더의 절대 경로를 확인하세요.');
@@ -88,20 +119,36 @@ async function start(root,{id=randomUUID(), executable,args=[],cwd=process.cwd()
       if (msg.error) reject(new Error(msg.error));
       else resolve(msg);
     });
-    child.send({root,id,executable,args,cwd},err=>{if(err)reject(err);});
+    child.send({root,id,executable,args,cwd,capture:capture===true},err=>{if(err)reject(err);});
   });
 }
-function run({root,id,executable,args,cwd}) {
+function run({root,id,executable,args,cwd,capture}) {
   const dir = folder(root,id);
   const record = {version:1,id,worker:process.pid,program:path.basename(executable),startedAt:Date.now(),seq:0,state:'starting'};
   const lease = runtime.reserve('job',id);
   save(dir,record);
   const env = {...process.env};
   for (const key of ['HERMIT_CAP','HERMIT_STATUS_FILE','HERMIT_PANE_ID','ELECTRON_RUN_AS_NODE']) delete env[key];
-  const child = spawn(executable,args,{cwd,env,windowsHide:true,shell:false,stdio:'ignore'});
+  checkControl(root);
+  const child = spawn(executable,args,{cwd,env,windowsHide:true,shell:false,stdio:capture?['ignore','pipe','pipe']:'ignore'});
+  let end=0,tail='',written=0;
+  function flush() {
+    if(written===end)return;
+    const file=path.join(dir,'output.json');
+    try {
+      fs.writeFileSync(file+'.tmp',JSON.stringify({end,tail}),{mode:0o600});
+      fs.renameSync(file+'.tmp',file);
+      written=end;
+    } catch {record.outputError=true;}
+  }
+  if(capture) for(const stream of [child.stdout,child.stderr]) {
+    stream.setEncoding('utf8');
+    stream.on('data',chunk=>{end+=chunk.length;tail=(tail+chunk).slice(-65536);});
+  }
   let replied=false;
   const reply = msg => { if (!replied && process.connected) process.send(msg); replied=true; };
   const timer=setInterval(()=>{
+    flush();
     if (record.state !== 'running' || !fs.existsSync(path.join(dir,'cancel'))) return;
     record.state='cancelling';
     save(dir,record);
@@ -122,20 +169,23 @@ function run({root,id,executable,args,cwd}) {
   });
   child.once('close',(code,signal)=>{
     clearInterval(timer);
+    flush();
     record.state=record.state==='cancelling' && signal ? 'cancelled' : code===0?'done':'failed';
     record.exitCode=code;
     lease.finish(record.state);
     save(dir,record);
   });
 }
-module.exports = {start,inspect,list,cancel,wait};
+module.exports = {start,inspect,list,cancel,wait,readOutput,setControl};
 if (require.main === module) {
   if (process.argv[2]==='worker' && process.send) process.once('message', run);
   else (async()=>{
     const [op,id,...args] = process.argv.slice(2);
     const root=path.join(process.env.APPDATA,'powershell-workbench');
     if (process.env.HERMIT_CAP) throw new Error('제한된 실행에서는 사용할 수 없습니다.');
-    if (op==='start') return start(root,{executable:id,args});
+    if (op==='control' && ['on','off'].includes(id))return setControl(root,id==='on');
+    if (op==='output')return readOutput(root,id,Number(args[0]??0));
+    if (op==='start') return start(root,{executable:id,args,capture:process.env.HERMIT_JOB_CAPTURE==='1'});
     if (op==='list') return list(root);
     if (op==='inspect') return inspect(root,id);
     if (op==='cancel') return cancel(root,id);
