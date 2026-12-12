@@ -1407,9 +1407,12 @@ mark.diff-word { color: inherit; border-radius: 2px; background: color-mix(in sr
 .agent-board { display: grid; grid-template-columns: repeat(5, minmax(180px, 1fr)); gap: 12px; align-items: start; min-width: min-content; padding: 16px; }
 @container (max-width: 720px) {
   .agent-board { grid-template-columns: 1fr; min-width: 0; }
-  /* 한 줄로 쌓일 때 빈 칸은 제목만(없음 상자를 빼서 카드가 위로 온다). */
+  /* 한 줄로 쌓일 때 빈 칸은 통째로 숨기고 맨 위 한 줄로 요약한다(T06). */
   .agent-board-empty { display: none; }
+  .agent-board-lane[data-empty=true] { display: none; }
+  .agent-board-empty-summary:not([hidden]) { display: block; }
 }
+.agent-board-empty-summary { display: none; grid-column: 1 / -1; margin: 0; color: var(--muted-foreground); font-size: var(--text-xs); overflow-wrap: anywhere; }
 .agent-board-lane { min-width: 0; display: grid; gap: 8px; }
 .agent-board-lane h3 { display: flex; align-items: center; gap: 6px; margin: 0 2px; font-size: var(--text-xs); font-weight: 600; color: var(--muted-foreground); }
 .agent-board-state-slot { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 14px; height: 14px; }
@@ -1718,7 +1721,21 @@ button.run-chip:hover { background: var(--muted); }
 .toast[data-kind=success]::before { background: var(--success); }
 .toast[data-kind=warn]::before { background: var(--warning); }
 .toast[data-leaving=true] { opacity: 0; transform: translateY(4px); transition: opacity 150ms, transform 150ms; }
-.toast-text { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.toast-text { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+/* T05 좁은 화면: 문구는 한 줄 전체를 쓰고 동작 단추는 그 아래로 내린다(문구가 단추 사이에서 한 글자 폭으로 눌리지 않게). */
+.toast { flex-wrap: wrap; }
+.toast-action-secondary { color: var(--foreground); background: transparent; border: 1px solid var(--notice-border); }
+.toast-action-secondary:hover:not(:disabled) { background: color-mix(in srgb, var(--foreground) 8%, transparent); }
+@media (max-width: 640px) {
+  #toasts { right: 8px; left: 8px; align-items: stretch; }
+  .toast { max-width: none; }
+  .toast-text { flex-basis: calc(100% - 52px); -webkit-line-clamp: 3; }
+  .toast-action { order: 1; margin-left: 16px; }
+}
+.notice-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px; }
+.notice-row-text { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.notice-row[data-state=unread] .notice-row-text { font-weight: 600; }
+.error-detail { max-height: 50vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-xs); }
 .toast-close { flex: 0 0 22px; width: 22px; height: 22px; min-height: 22px; padding: 0; background: transparent; border-color: transparent; box-shadow: none; color: var(--muted-foreground); }
 .toast-close:hover:not(:disabled) { color: var(--foreground); background: color-mix(in srgb, var(--foreground) 10%, transparent); }
 .toast-close .workbench-icon { width: 13px; height: 13px; }

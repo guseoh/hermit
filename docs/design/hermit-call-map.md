@@ -204,7 +204,7 @@
 |`notes-folder-pick`|invoke|notesFolderPick|main/ipc/notes.cjs|—|workbench-tools.js|
 |`notes-folder-set`|invoke|notesFolderSet|main/ipc/notes.cjs|—|workbench-tools.js|
 |`notification-open`|event|onNotificationOpen|—|main.cjs|renderer/agents/return-flow.mjs, workspace.js|
-|`notify`|invoke|notify|main.cjs|—|renderer.js, renderer/core/output-watcher.mjs, renderer/core/terminal-config.mjs, workspace.js|
+|`notify`|invoke|notify|main.cjs|—|renderer.js, renderer/core/output-watcher.mjs|
 |`onboarding-status`|invoke|onboardingStatus|main.cjs|—|renderer/views/settings-hub.mjs, renderer/views/welcome-tui.mjs, workspace.js|
 |`open-in-explorer`|invoke|openInExplorer|main/ipc/sessions.cjs|—|panels.js, renderer/core/terminal-config.mjs, renderer/views/files.mjs, renderer/views/settings-hub.mjs 외 3|
 |`open-link`|invoke|openLink|main.cjs|—|renderer/core/chat-bridge.mjs, renderer/core/markdown.mjs, renderer/core/terminal-config.mjs, renderer/views/pdf-view.mjs|

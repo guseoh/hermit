@@ -1,0 +1,82 @@
+// T05: 대상별 알림·이력·이동·오류 상세·좁은 화면. (Windows 알림 클릭은 같은 경로인 hermitNotices.open으로 본다.)
+module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => {
+  // 1) A·B 같은 오류: 대상이 달라 따로 모이고(A만 10회), 각각 제 대상으로 간다.
+  const counts = await evaluate(`(() => {
+    const [A, B] = tasks;
+    for (let i = 0; i < 10; i++) toast('같은 오류 T05', { kind: 'error', target: { taskId: A.id } });
+    toast('같은 오류 T05', { kind: 'error', target: { taskId: B.id } });
+    return recentNotices.filter(n => n.text === '같은 오류 T05').map(n => [n.target.taskId === A.id ? 'A' : 'B', n.count, n.action?.label]);
+  })()`);
+  assert.deepEqual(counts.sort(), [['A', 10, '이동'], ['B', 1, '이동']]);
+  await evaluate(`(() => { const item = recentNotices.find(n => n.text === '같은 오류 T05' && n.target.taskId === tasks[1].id); hermitNotices.open(item.id); return 0; })()`);
+  await waitFor(() => evaluate(`sessionTabs.get(tasks[1].id)?.workArea?.current === sessionTabs.get(tasks[1].id)`), 'jump to task B', 15000);
+  assert.equal(await evaluate(`recentNotices.find(n => n.text === '같은 오류 T05' && n.target.taskId === tasks[1].id).read`), true, '이동하면 읽음');
+  await evaluate(`(() => { const item = recentNotices.find(n => n.text === '같은 오류 T05' && n.target.taskId === tasks[0].id); hermitNotices.open(item.id); return 0; })()`);
+  await waitFor(() => evaluate(`sessionTabs.get(tasks[0].id)?.workArea?.current === sessionTabs.get(tasks[0].id)`), 'jump to task A', 15000);
+
+  // 2) 이력 대화상자: 이동·해결 단추, 미확인 표시.
+  const rows = await evaluate(`(() => { showRecentNotices(); const list = [...document.querySelectorAll('.notice-row')].filter(r => r.textContent.includes('같은 오류 T05'));
+    const out = list.map(r => [...r.querySelectorAll('button')].map(b => b.textContent)); toolsDialog.close(); return out; })()`);
+  assert.equal(rows.length, 2);
+  for (const buttons of rows) assert.deepEqual(buttons, ['이동', '해결']);
+
+  // 3) 정책: 보고 있는 대상의 정보 알림은 이력만, 오류는 토스트(같은 사건 ID는 한 줄).
+  const policy = await evaluate(`(async () => {
+    const pane = tasks[0] && sessionTabs.get(tasks[0].id)?.activePane;
+    const before = document.querySelectorAll('#toasts .toast').length;
+    const quiet = await notifyEvent({ title: 'T05 보고 있음', kind: 'info', target: { paneId: pane.id }, eventKey: 't05-look', looking: true });
+    const loud = await notifyEvent({ title: 'T05 오류', kind: 'error', target: { paneId: pane.id }, eventKey: 't05-err', looking: true });
+    await notifyEvent({ title: 'T05 오류', kind: 'error', target: { paneId: pane.id }, eventKey: 't05-err', looking: true });
+    return { quiet, loud, inHistory: !!hermitNotices.find('t05-look'), errCount: hermitNotices.find('t05-err').count,
+      toasts: [...document.querySelectorAll('#toasts .toast')].filter(n => n.dataset.noticeId === 't05-err').length };
+  })()`);
+  assert.deepEqual(policy.quiet, { native: false, toast: false });
+  assert.equal(policy.loud.toast, true);
+  assert.equal(policy.inHistory, true);
+  assert.equal(policy.errCount, 2);
+  assert.equal(policy.toasts, 1, '같은 사건은 토스트 한 장(×2)');
+
+  // 4) 앱 오류: 같은 문구는 한 사건, '상세 보기'로 전체 문구.
+  const longMessage = '긴 오류 T05 ' + 'x'.repeat(600) + ' 끝';
+  await evaluate(`report(new Error(${JSON.stringify(longMessage)})); report(new Error(${JSON.stringify(longMessage)})); 0`);
+  const detail = await evaluate(`(() => {
+    const node = [...document.querySelectorAll('#toasts .toast')].find(n => n.dataset.text.startsWith('긴 오류 T05'));
+    const count = node.notice.count;
+    node.querySelector('.toast-action').click();
+    return { count, label: node.querySelector('.toast-action').textContent };
+  })()`);
+  assert.deepEqual(detail, { count: 2, label: '상세 보기' });
+  await waitFor(() => evaluate(`document.querySelector('.error-detail')?.textContent.includes(' 끝') === true`), 'error detail dialog', 5000);
+  await evaluate(`toolsDialog.close(); 0`);
+
+  // 5) 좁은 화면(560px): 토스트가 화면 안, 서로 겹치지 않고, 긴 문구는 잘리되 전체는 툴팁, 닫기는 첫 줄·동작은 아래 줄.
+  await command('Emulation.setDeviceMetricsOverride', { width: 560, height: 720, deviceScaleFactor: 1, mobile: false });
+  try {
+    await sleep(300);
+    const layout = await evaluate(`(() => {
+      document.querySelectorAll('#toasts .toast').forEach(n => n.remove());
+      const long = '좁은 화면 알림 ' + '가나다라마바사 '.repeat(40);
+      const acts = [{ label: '원본 열기', run: () => {} }, { label: '다시 인계', run: () => {} }];
+      toast(long + '1', { kind: 'warn', eventKey: 't05-n1', action: acts[0], actions: [acts[1]] });
+      toast(long + '2', { kind: 'warn', eventKey: 't05-n2', action: acts[0], actions: [acts[1]] });
+      const nodes = [...document.querySelectorAll('#toasts .toast')];
+      const r = nodes.map(n => n.getBoundingClientRect());
+      const text = nodes[0].querySelector('.toast-text');
+      const close = nodes[0].querySelector('.toast-close').getBoundingClientRect();
+      const action = nodes[0].querySelector('.toast-action').getBoundingClientRect();
+      return { count: nodes.length, inside: r.every(b => b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight),
+        overlap: r[0].bottom > r[1].top, clamped: text.scrollHeight > text.clientHeight + 2, title: text.title.endsWith('1'),
+        closeFirstRow: close.top < action.top, buttonsInside: [close, action].every(b => b.right <= r[0].right + 1), width: Math.round(r[0].width) };
+    })()`);
+    await shot('t05-notices-narrow');
+    assert.equal(layout.count, 2);
+    assert.ok(layout.inside, '화면 안');
+    assert.equal(layout.overlap, false, '겹치지 않음');
+    assert.ok(layout.clamped && layout.title, '긴 문구는 줄 수 제한, 전체는 툴팁');
+    assert.ok(layout.closeFirstRow && layout.buttonsInside, '닫기 첫 줄, 단추는 토스트 안');
+    assert.ok(layout.width >= 500, '좁은 화면에서는 가로를 다 쓴다');
+  } finally {
+    await command('Emulation.clearDeviceMetricsOverride', {});
+    await evaluate(`document.querySelectorAll('#toasts .toast').forEach(n => n.remove()); recentNotices.length = 0; 0`);
+  }
+};

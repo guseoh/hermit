@@ -433,6 +433,10 @@ function paneItem(pane) {
   const waitingSince = tui === 'waiting'
     ? (pane.detectedWaitingSince ?? run?.waitingSince ?? run?.lastEventAt ?? null)
     : null;
+  // T06: 받은 인계의 상태(상단·좌측·현황·알림이 같은 규칙으로 읽는다).
+  const status = window.hermitHandoffStatus;
+  const delivery = task && status ? status.latestReceived(window.hermitDeliveries?.list() ?? [], task.id) : null;
+  const handoff = delivery ? status.handoffView(delivery, pane.failure ?? null) : null;
   const raw = {
     id: pane.id, pane, tab, task, cwd,
     agent: paneAgent(pane),
@@ -441,6 +445,9 @@ function paneItem(pane) {
     waitingSince,
     detectedSummary: pane.detectedSummary || run?.detail || '',
     runStatus: run?.status,
+    failure: pane.failure ?? null,
+    handoff,
+    handoffFailed: !!handoff && status.handoffBlocksState(handoff, delivery, run?.startedAt),
     unseen: task ? !!state.unreadDone : !!run?.unseen,
     exited: !!pane.exited, exitCode: pane.exitCode,
     commandRunning: pane.commandRunning ?? null,
@@ -1443,6 +1450,7 @@ function deliverInitialPrompt(pane, text, task, { submit: autoSubmit = true } = 
     if (pane.cancelInitialPrompt === fail) delete pane.cancelInitialPrompt;
     if (pane.revalidateInitialPrompt === revalidate) delete pane.revalidateInitialPrompt;
     clearBanner();
+    if (task?.pendingDelivery) pane.initialPromptFailed = typeof reason === 'string' ? reason : 'cancelled'; // 인계 실패 알림이 이 실행의 시작 실패를 대신한다
     if (task?.pendingDelivery) {
       window.hermitDeliveries?.update(task.pendingDelivery, 'failed', undefined, typeof reason === 'string' ? reason : 'cancelled');
       window.hermitAgentTurns?.finishTransfer(task.id, false);
@@ -1451,8 +1459,19 @@ function deliverInitialPrompt(pane, text, task, { submit: autoSubmit = true } = 
       runtime(task).tuiState = 'failed';
       updateTaskStatus(task);
       const source = tasks.find(t=>t.id===task.handoffFrom);
-      toast('인계 실패 · 원본 대기열을 유지합니다.', {kind:'warn',eventKey:'handoff:'+task.id,
-        action: source ? {label:'원본 열기',run:()=>chooseTask(source)} : undefined});
+      const why = window.hermitInitialPromptGuard?.blockLabels?.[reason] ?? '';
+      // T05: 인계 실패의 복구 동작 — 원본 열기·같은 에이전트로 다시 인계·상세(사유와 원본 대기열 수).
+      const actions = window.hermitNoticeRules?.buildActions('handoff', {
+        source: source ? () => window.hermitHandoff.returnToSource(task) : null,
+        'retry-handoff': source ? () => window.hermitHandoff.retry(task) : null,
+        detail: () => {
+          const body = toolDialog('인계 실패 · ' + task.name);
+          body.textContent = [why && '사유: ' + why, source && '원본: ' + source.name + ' · 대기열 ' + (window.hermitAgentTurns?.getQueue(source.id).length ?? 0) + '건 유지', '받는 작업: ' + task.name].filter(Boolean).join('\n');
+          body.style.whiteSpace = 'pre-wrap';
+        }
+      }) ?? [];
+      toast('인계 실패' + (why ? ' · ' + why : '') + ' · 원본 대기열을 유지합니다.', {kind:'warn',eventKey:'handoff:'+task.id, target:{taskId:task.id},
+        action: actions[0], actions: actions.slice(1)});
     }
   };
   pane.cancelInitialPrompt = fail;
@@ -1646,6 +1665,12 @@ function applyAgentExit(pane,details) {
   pane.hookState = failure ? 'failed' : undefined;
   if (failure) setPaneBadge(pane, failure.label, 'error');
   const task = pane.tab?.task;
+  // T05: 시작 실패·비정상 종료도 대상별 알림(복구 동작 포함). 표지와 실행 기록 두 경로가 같은 사건 ID라 한 번만 뜬다.
+  if (failure && failure.kind !== 'turn' && !pane.initialPromptFailed) {
+    const name = task?.name ?? pane.tab?.name ?? '터미널';
+    notifyTask(task ?? { name, paneId: pane.id }, failure.label, failure.kind === 'launch' ? 'CLI를 시작하지 못했습니다. 실행 파일 경로를 확인하세요.' : '에이전트가 비정상 종료했습니다.',
+      'exit:' + pane.id + ':' + (pane.executionStartedAt ?? pane.runId ?? ''), { failure, pane }).catch(() => {});
+  }
   if (task && (!runtime(task).pane || runtime(task).pane === pane)) {
     runtime(task).tuiState = pane.hookState;
     runtime(task).workingSince = undefined;
@@ -1724,7 +1749,7 @@ api.onRunUpdate((run, change) => {
   }
   const noticeTarget = task ?? {name:label, paneId:pane.id};
   const eventKey = [run.id,run.turnId ?? run.seq,hookState,run.waitSeq].join('/');
-  const announce = (heading,body) => notifyTask(noticeTarget,heading,body,eventKey);
+  const announce = (heading,body) => notifyTask(noticeTarget,heading,body,eventKey,{pane, failure: hookState === 'failed' ? (pane.failure ?? { kind: 'turn' }) : null});
   if (hookState === 'done' || hookState === 'failed') {
     // A7: 턴 끝 변경 요약(git diff --shortstat 1회)을 알림·툴팁에 붙인다.
     api.gitShortstat(pane.cwd).then(stat => {
@@ -1766,30 +1791,41 @@ document.addEventListener('workbench-terminal-input', event => {
 // ── Windows 알림 ─────────────────────────────────────────────────────
 // 메인 프로세스가 창이 포커스되지 않았을 때만 띄운다.
 const notifiedEvents = new Set();
-async function notifyTask(task,label,body,eventKey = crypto.randomUUID()) {
+// task: 실제 작업이거나 { name, paneId }(작업 없는 셸 터미널). failure: 실패면 그 종류(launch·process·turn) — 복구 동작을 고른다.
+async function notifyTask(task,label,body,eventKey = crypto.randomUUID(),{failure = null, pane = null} = {}) {
   if (!label || notifiedEvents.has(eventKey)) return;
   notifiedEvents.add(eventKey);
   if (notifiedEvents.size>500) notifiedEvents.delete(notifiedEvents.values().next().value);
-  const title = (task.name + ' · ' + label).slice(0,200);
-  const summary = String(body ?? '').replace(/\s+/g,' ').trim().slice(0,300);
-  const native = appPreferences.notifications && await api.notify({title,body:summary,eventKey,taskId:task.id}).catch(()=>false);
-  toast(title + ' · ' + summary,{
-    eventKey,historyOnly:native || !appPreferences.notifications,
-    kind:label.includes('실패') ? 'error' : 'info',
-    action:{label:'작업 열기',run:()=>{
-      const pane = panes.get(task.paneId);
-      if (task.id && tasks.includes(task)) chooseTask(task);
-      else if (pane) selectTab(pane.tab,true);
-      else status('대상이 닫혔습니다.');
-    }}
+  const realTask = task.id && tasks.includes(task) ? task : null;
+  const targetPane = pane ?? panes.get(task.paneId) ?? (realTask ? runtime(realTask).pane : null);
+  const target = { ...(realTask ? { taskId: realTask.id } : {}), ...(targetPane ? { paneId: targetPane.id } : {}) };
+  const open = () => window.hermitNotices.openTarget(target);
+  const kind = failure || label.includes('실패') ? 'error' : label.includes('대기') ? 'warn' : 'info';
+  const actions = failure ? window.hermitNoticeRules?.buildActions(failure.kind ?? failure, failureHandlers(realTask, targetPane, open)) : null;
+  await notifyEvent({
+    title: (task.name + ' · ' + label).slice(0,200), body, kind, target, eventKey, enabled: appPreferences.notifications,
+    looking: !!targetPane && paneInView(targetPane),
+    action: actions?.[0] ?? { label: '작업 열기', run: open }, actions: actions?.slice(1) ?? undefined
   });
+}
+// 오류 종류별 복구 동작에 붙일 함수(T05, renderer/core/notices.mjs recoveryActions).
+function failureHandlers(task, pane, open) {
+  const provider = task?.provider ?? pane?.launcher;
+  return {
+    open,
+    settings: () => { openAppSettings(); window.hermitSettingsHub?.selectTab('profiles'); },
+    retry: task ? () => reopenTaskSession(task) : null,
+    output: pane ? () => { selectTab(pane.tab, true); pane.terminal?.scrollToBottom?.(); } : null,
+    handoff: task && hermitAgents.isAgent(provider) ? () => openHandoff(task) : null
+  };
 }
 
 // 업데이트 준비 안내(표시줄 버튼·토스트)는 renderer/views/update-notice.mjs가 맡는다.
 
-api.onNotificationOpen(taskId => {
-  const task = tasks.find(item => item.id === taskId);
-  if (task) chooseTask(task);
+// Windows 알림을 누르면 같은 사건 ID의 이력 항목을 읽음으로 바꾸고 그 대상(작업·터미널)으로 간다.
+api.onNotificationOpen((taskId, eventKey, paneId) => {
+  const fallback = taskId || paneId ? { ...(taskId ? { taskId } : {}), ...(paneId ? { paneId } : {}) } : null;
+  window.hermitNotices.open(eventKey, fallback);
 });
 
 // ── PR 피드백 감시 ───────────────────────────────────────────────────
@@ -2155,6 +2191,46 @@ function executeHandoff(resolved, provider, promptText, { migrateQueue = true } 
     return tab;
   }, restore);
 }
+
+// T06 인계 복구 동작의 단일 경로: 토스트·상단 메뉴·세션 현황 카드가 모두 이 세 함수를 부른다.
+// 원본 대기열은 실패한 인계에서 이미 원본으로 돌아와 있다(T03 finishTransfer(false)). 다시 인계하면 새 보류가 그 항목을 다시 잡는다.
+window.hermitHandoff = {
+  sourceOf: task => (task?.handoffFrom ? tasks.find(item => item.id === task.handoffFrom) ?? null : null),
+  // 원본으로 돌아가기: 원본 작업을 열고, 인계 실패로 멈춘 원본 대기열이 있으면 재개를 묻는다.
+  returnToSource(task) {
+    const source = this.sourceOf(task);
+    if (!source) { status('원본 작업을 찾지 못했습니다(닫혔거나 지워짐).'); return null; }
+    const turns = window.hermitAgentTurns;
+    const queued = turns?.getQueue(source.id).length ?? 0;
+    const opened = chooseTask(source);
+    if (queued && turns.isPaused(source.id)) {
+      toast(source.name + ' · 대기열 ' + queued + '건이 일시정지 상태입니다.', { kind: 'info', eventKey: 'source-paused:' + source.id, target: { taskId: source.id },
+        action: { label: '대기열 재개', run: () => turns.setPaused(source.id, false) } });
+    }
+    return opened;
+  },
+  // 같은 에이전트로 다시 인계(원본 대기열 그대로 다시 보류).
+  retry(task) {
+    const source = this.sourceOf(task);
+    if (!source) { status('원본 작업을 찾지 못해 다시 인계할 수 없습니다.'); return null; }
+    return handoffToProvider(source, task.provider, { reason: 'manual', migrateQueue: true });
+  },
+  // 대상 바꾸기: 원본에서 인계 창을 다시 연다(에이전트를 고른다).
+  retarget(task) {
+    const source = this.sourceOf(task);
+    if (!source) { status('원본 작업을 찾지 못해 대상을 바꿀 수 없습니다.'); return null; }
+    return openHandoff(source, { reason: 'manual' });
+  },
+  // 받은 인계가 실패·확인 필요일 때 보일 동작([라벨, 함수]).
+  actions(task) {
+    const status = window.hermitHandoffStatus;
+    const delivery = task && status ? status.latestReceived(window.hermitDeliveries?.list() ?? [], task.id) : null;
+    const view = delivery ? status.handoffView(delivery, runtime(task).pane?.failure ?? null) : null;
+    if (!view || !['failed', 'uncertain'].includes(view.state) || !this.sourceOf(task)) return [];
+    return [['원본으로 돌아가기', () => this.returnToSource(task)], ['같은 에이전트로 다시 인계', () => this.retry(task)], ['다른 에이전트로 다시 인계…', () => this.retarget(task)]];
+  }
+};
+document.addEventListener('hermit-deliveries-change', () => scheduleSidebarRuns());
 
 async function handoffToProvider(source, provider, { reason = 'quota', resetText = '', migrateQueue = true, pane } = {}) {
   const resolved = resolveHandoffSource(source, pane);

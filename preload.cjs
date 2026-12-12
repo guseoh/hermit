@@ -120,7 +120,7 @@ contextBridge.exposeInMainWorld('workbench', {
   dagFetchPrHead: (cwd, number) => ipcRenderer.invoke('dag-fetch-pr-head', cwd, number),
   runsList: () => ipcRenderer.invoke('runs-list'),
   onRunUpdate: callback => ipcRenderer.on('run-update', (_, run, change) => callback(run, change)),
-  onNotificationOpen: callback => ipcRenderer.on('notification-open', (_, taskId) => callback(taskId)),
+  onNotificationOpen: callback => ipcRenderer.on('notification-open', (_, taskId, eventKey, paneId) => callback(taskId, eventKey, paneId)),
   githubPrFeedback: cwd => ipcRenderer.invoke('github-pr-feedback', cwd),
   githubCheckLog: (cwd, detailsUrl) => ipcRenderer.invoke('github-check-log', cwd, detailsUrl),
   readState: () => ipcRenderer.sendSync('state-read'),

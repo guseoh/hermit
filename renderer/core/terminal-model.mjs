@@ -43,8 +43,12 @@ export function classify(entry = {}) {
   else if (live && entry.tui === 'working') state = 'working';
   else if (entry.commandRunning || (!isShell && entry.runStatus === 'running' && !entry.tui)) state = 'running';
 
+  // T06: 받은 인계가 실패했으면(그 뒤 새 실행이 없으면) 셸이 살아 있어도 실패다. 문구는 인계 표시 규칙(handoff-status.mjs) 그대로.
+  if (entry.handoffFailed) state = 'failed';
   if (state === 'failed') {
-    if (entry.exited && entry.exitCode) text = '종료 코드 ' + entry.exitCode;
+    if (entry.handoffFailed && entry.handoff?.label) text = entry.handoff.label;
+    else if (entry.failure?.label) text = entry.failure.label;
+    else if (entry.exited && entry.exitCode) text = '종료 코드 ' + entry.exitCode;
     else if (isShell && result && result.ok === false) text = '명령 실패' + (result.command ? ' · ' + result.command : '');
     else text = stateLabels.failed;
   } else if (state === 'running') text = entry.commandRunning?.text || (isShell ? '명령 실행 중' : 'CLI 실행 중');

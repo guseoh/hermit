@@ -599,8 +599,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         pane.section.classList.remove('bell');
         requestAnimationFrame(() => pane.section.classList.add('bell'));
         setTimeout(() => pane.section.classList.remove('bell'), 400);
-      } else if (config.bell === 'notify' && (document.hidden || !document.hasFocus())) {
-        api.notify({ title: (pane.tab.task?.name ?? pane.tab.name) + ' · 터미널 벨', body: pane.cwd }).catch(() => {});
+      } else if (config.bell === 'notify') {
+        // T05: 같은 터미널의 벨은 한 사건(횟수로 모음). 포커스 정책은 notifyEvent가 정한다.
+        window.notifyEvent?.({ title: (pane.tab.task?.name ?? pane.tab.name) + ' · 터미널 벨', body: pane.cwd,
+          target: { paneId: pane.id, ...(pane.tab.task?.id ? { taskId: pane.tab.task.id } : {}) }, eventKey: 'bell:' + pane.id + ':' + Math.floor(Date.now() / 60000),
+          looking: !document.hidden && document.hasFocus() && typeof currentPane === 'function' && currentPane() === pane,
+          enabled: typeof appPreferences === 'undefined' || appPreferences.notifications }).catch(() => {});
       }
     });
     pane.section.addEventListener('contextmenu', event => {

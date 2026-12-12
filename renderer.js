@@ -13,12 +13,26 @@ api.home().then(home => { cachedHomeDir = home; }).catch(() => {});
 let fitFrame = 0;
 const currentPane = () => active?.activePane;
 let selectionFrame;
+// T07: 현재 화면·입력 대상·마지막 터미널·고정 리뷰를 따로 계산한다(renderer/core/selection.mjs).
+let selectionState = null;
+function focusTarget() {
+  const element = document.activeElement;
+  const section = element?.closest?.('.terminal-pane');
+  if (section?.dataset.paneId) return { kind: 'terminal', paneId: section.dataset.paneId };
+  if (element?.closest?.('.agent-chat-tab')) return { kind: 'chat' };
+  if (element && element !== document.body && element.matches?.('textarea, input, [contenteditable=true], .cm-content')) return { kind: 'editor' };
+  return null;
+}
 function syncSelectedTerminal() {
   cancelAnimationFrame(selectionFrame);
   const pane = currentPane();
   const rows = byId('terminal-rows');
   if (rows) markSelectedTerminal(rows, pane);
-  document.dispatchEvent(new CustomEvent('hermit-selection', {detail:{paneId:pane?.id}}));
+  const model = window.hermitSelectionModel;
+  const viewTab = active ?? (typeof focusedPanel !== 'undefined' ? focusedPanel?.workArea?.current : null) ?? null;
+  if (model) selectionState = model.computeSelection({ viewTab: viewTab && !viewTab.panes && viewTab.host?.classList.contains('agent-chat-tab') ? { ...viewTab, chat: true } : viewTab,
+    pane, focus: focusTarget(), pinnedPaneId: window.hermitReviewPin?.pinnedId?.() ?? null, previous: selectionState });
+  document.dispatchEvent(new CustomEvent('hermit-selection', {detail:{paneId:pane?.id, selection: selectionState}}));
   selectionFrame = requestAnimationFrame(() => {
     const pane = currentPane();
     const host = byId('terminal-rows');
@@ -27,6 +41,7 @@ function syncSelectedTerminal() {
   });
 }
 
+window.hermitSelection = { get: () => selectionState, sync: () => syncSelectedTerminal() };
 function markSelectedTerminal(host, pane) {
   const row = pane && host.querySelector('[data-terminal-row="' + CSS.escape(pane.id) + '"]');
   for (const old of host.querySelectorAll('[data-current=true], [aria-current=true]')) {
@@ -60,38 +75,100 @@ toastHost.setAttribute('aria-live', 'polite');
 document.body.append(toastHost);
 const toastLimit = 2;
 const recentNotices = [];
+// T05: 알림 대상(작업·터미널)으로 이동. 작업이 있으면 그 작업 세션, 없으면 그 터미널 탭을 열고 입력 초점을 준다.
+function openNoticeTarget(target) {
+  const task = target?.taskId && typeof tasks !== 'undefined' ? tasks.find(item => item.id === target.taskId) : null;
+  if (task) return chooseTask(task);
+  const pane = target?.paneId ? panes.get(target.paneId) : null;
+  if (pane && !pane.exited) { selectTab(pane.tab, true); return; }
+  if (pane) { selectTab(pane.tab, true); status('그 터미널은 이미 끝났습니다.'); return; }
+  status('알림의 대상이 닫혔습니다.');
+}
+function noticeRow(item) {
+  const row = document.createElement('p');
+  row.className = 'notice-row';
+  row.dataset.noticeId = item.id;
+  row.dataset.state = item.resolved ? 'resolved' : item.read ? 'read' : 'unread';
+  const text = document.createElement('span');
+  text.className = 'notice-row-text';
+  text.textContent = (item.resolved ? '해결됨 · ' : item.read ? '' : '새 알림 · ') + item.text + (item.count > 1 ? ' ×' + item.count : '');
+  row.append(text);
+  const run = fn => () => { toolsDialog.close(); item.read = true; return Promise.resolve().then(fn).catch(report); };
+  // 대상이 있으면 '이동'은 늘 있다(주 동작이 이미 이동·작업 열기면 따로 두지 않는다).
+  const opens = action => action && (action.id === 'open' || ['이동', '작업 열기'].includes(action.label));
+  if (item.target && !opens(item.action) && !(item.actions ?? []).some(opens)) row.append(button('이동', run(() => openNoticeTarget(item.target))));
+  if (item.action) row.append(button(item.action.label, run(item.action.run)));
+  for (const extra of item.actions ?? []) if (extra.run !== item.action?.run) row.append(button(extra.label, run(extra.run)));
+  if (!item.resolved) row.append(button('해결', () => { item.resolved = true; row.remove(); }));
+  return row;
+}
 window.showRecentNotices = () => {
   const body = toolDialog('최근 알림');
   if (!recentNotices.length) body.textContent = '최근 알림이 없습니다.';
   for (const item of recentNotices) {
-    const row = document.createElement('p');
-    row.textContent = (item.resolved ? '해결됨 · ' : item.read ? '' : '새 알림 · ') + item.text + (item.count > 1 ? ' ×' + item.count : '') + ' ';
-    if (item.action) row.append(button(item.action.label, () => { toolsDialog.close(); Promise.resolve().then(item.action.run).catch(report); }));
+    body.append(noticeRow(item));
     item.read = true;
-    if (!item.resolved) row.append(button('해결',()=>{item.resolved=true;row.remove();}));
-    body.append(row);
   }
 };
+// 사건 ID(또는 그 대상)로 알림을 찾아 대상에게 간다: Windows 알림을 눌렀을 때와 이력에서 '이동'을 눌렀을 때 같은 길이다.
+window.hermitNotices = {
+  list: () => recentNotices.slice(),
+  find: id => recentNotices.find(item => item.id === id || item.key === id) ?? null,
+  open(id, fallbackTarget = null) {
+    const item = this.find(id);
+    if (item) item.read = true;
+    const target = item?.target ?? fallbackTarget;
+    if (target) return openNoticeTarget(target);
+    if (item?.action) return Promise.resolve().then(item.action.run).catch(report);
+  },
+  openTarget: openNoticeTarget
+};
 
-function toast(message, { kind = 'info', timeout, action, eventKey, historyOnly = false } = {}) {
+// T05 알림 하나를 정책에 따라 보낸다: Windows 알림(창을 보지 않을 때)과 토스트·이력은 같은 사건 ID를 쓴다.
+// looking: 사용자가 지금 그 대상을 보고 있는가. 반환: { native, toast } 실제로 보인 경로.
+async function notifyEvent({ title, body = '', kind = 'info', target = null, eventKey, action, actions, looking = false, enabled = true }) {
+  const rules = window.hermitNoticeRules;
+  const id = rules?.noticeKey({ eventKey, text: title, target }) ?? eventKey ?? null;
+  const policy = rules?.noticePolicy({ enabled, focused: document.hasFocus(), hidden: document.hidden, looking, kind }) ?? { native: enabled, toast: true };
+  const summary = String(body ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  let native = false;
+  if (policy.native) {
+    native = await api.notify({ title: String(title).slice(0, 200), body: summary, eventKey: id ?? undefined,
+      ...(target?.taskId ? { taskId: target.taskId } : {}), ...(target?.paneId ? { paneId: target.paneId } : {}) }).catch(() => false);
+  }
+  // Windows 알림이 실제로 떴으면 토스트는 이력에만. 메인이 '창이 포커스됨'으로 거절했으면 토스트로 보인다.
+  const showToast = policy.toast || (policy.native && !native);
+  toast(summary ? title + ' · ' + summary : title, { kind, eventKey: id ?? undefined, target, action, actions, historyOnly: !showToast });
+  return { native, toast: showToast };
+}
+window.notifyEvent = notifyEvent;
+
+function toast(message, { kind = 'info', timeout, action, actions, eventKey, target, historyOnly = false } = {}) {
   const text = String(message ?? '').trim();
   if (!text) return null;
-  const key = eventKey ?? (action ? action.run : text);
-  const prior = eventKey && recentNotices.find(n => n.key === key && n.text === text && !n.resolved);
+  // 사건 ID: 준 eventKey, 없으면 대상+문구(대상이 다르면 같은 문구라도 다른 사건), 둘 다 없으면 예전처럼 동작·문구.
+  const derived = window.hermitNoticeRules?.noticeKey({ eventKey, text, target }) ?? null;
+  const key = derived ?? (action ? action.run : text);
+  if (!action && target) action = { label: '이동', run: () => openNoticeTarget(target) };
+  const prior = derived && recentNotices.find(n => n.key === key && n.text === text && !n.resolved);
   const same = [...toastHost.children].find(n => !n.dataset.leaving && !n.notice.resolved && n.notice.key === key && n.dataset.text === text && n.dataset.kind === kind);
   if (same) {
     same.notice.count++;
     same.notice.read = false;
+    same.notice.at = Date.now();
     if (action) same.notice.action = action;
+    if (actions) same.notice.actions = actions;
     same.querySelector('.toast-text').textContent = text + ' ×' + same.notice.count;
     same.restartTimer();
     return same;
   }
   const node = document.createElement('div');
   node.className = 'toast';
-  node.notice = prior || {text,key,action,count:0};
+  node.notice = prior || {id: typeof key === 'string' ? key : crypto.randomUUID(), text, key, action, count: 0, kind, target: target ?? null};
   if (action) node.notice.action = action;
+  if (actions) node.notice.actions = actions;
   node.notice.read = false;
+  node.notice.at = Date.now();
   node.notice.count++;
   if (prior) recentNotices.splice(recentNotices.indexOf(prior),1);
   recentNotices.unshift(node.notice);
@@ -99,9 +176,11 @@ function toast(message, { kind = 'info', timeout, action, eventKey, historyOnly 
   if (historyOnly) return null;
   node.dataset.kind = kind;
   node.dataset.text = text;
+  node.dataset.noticeId = node.notice.id;
   const body = document.createElement('span');
   body.className = 'toast-text';
   body.textContent = text + (node.notice.count > 1 ? ' ×'+node.notice.count : '');
+  body.title = text; // 좁은 화면에서 줄 수를 넘기면 잘리므로 전체 문구는 툴팁으로
   const close = document.createElement('button');
   close.type = 'button';
   close.className = 'toast-close';
@@ -131,8 +210,18 @@ function toast(message, { kind = 'info', timeout, action, eventKey, historyOnly 
     act.className = 'toast-action';
     act.textContent = action.label;
     if (action.title) act.title = action.title;
-    act.onclick = () => { dismiss(); Promise.resolve().then(node.notice.action.run).catch(report); };
+    act.onclick = () => { dismiss(); node.notice.read = true; Promise.resolve().then(node.notice.action.run).catch(report); };
     node.append(act);
+  }
+  // 복구 동작이 둘 이상이면 토스트에는 하나 더(첫 번째 추가 동작)만, 나머지는 최근 알림에서 고른다.
+  const second = (actions ?? []).find(item => item.run !== action?.run && item.label !== action?.label);
+  if (second) {
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'toast-action toast-action-secondary';
+    more.textContent = second.label;
+    more.onclick = () => { dismiss(); node.notice.read = true; Promise.resolve().then(second.run).catch(report); };
+    node.append(more);
   }
   node.append(close);
   toastHost.append(node);
@@ -148,7 +237,17 @@ function status(message, kind = 'info') {
 
 function report(error) {
   const message = String(error?.message ?? error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
-  status(message, 'error');
+  byId('status').textContent = message ?? '';
+  // T05: 앱 오류는 같은 문구끼리 한 사건으로 모으고, 잘린 문구·스택은 '상세 보기'에서 본다.
+  toast(message, { kind: 'error', eventKey: 'error:' + message.slice(0, 200),
+    action: { label: '상세 보기', run: () => showErrorDetail(message, error?.stack) } });
+}
+function showErrorDetail(message, stack) {
+  const body = toolDialog('오류 상세');
+  const pre = document.createElement('pre');
+  pre.className = 'error-detail';
+  pre.textContent = message + (stack && !String(stack).includes(message) ? '\n\n' + stack : stack ? '\n\n' + String(stack).split('\n').slice(1).join('\n') : '');
+  body.append(pre, button('복사', () => api.copy(pre.textContent).then(() => toast('오류 내용을 복사했습니다.'))));
 }
 
 function button(label, action) {
@@ -905,13 +1004,13 @@ function recordCommand(pane, encodedCommand, outcome = {}) {
     let pref = { enabled: true, thresholdSec: 30 };
     try { pref = { ...pref, ...JSON.parse(localStorage.getItem('hermit-long-cmd-v1') ?? '{}') }; } catch {}
     if (pref.enabled && record.duration >= (Number(pref.thresholdSec) || 30) * 1000) {
-      const notLooking = document.hidden || !document.hasFocus() || currentPane() !== pane;
-      if (notLooking) {
-        api.notify?.({
-          title: `${record.label.slice(0, 80)} · ${record.ok === false ? '실패' : '완료'} · ${formatDuration(record.duration)}`,
-          body: pane.promptDirectory || pane.cwd || ''
-        }).catch(() => {});
-      }
+      // T05: 포커스 정책은 notifyEvent 한 곳에서(보고 있으면 이력만, 창을 안 보면 Windows 알림, 그 밖엔 토스트).
+      notifyEvent({
+        title: `${record.label.slice(0, 80)} · ${record.ok === false ? '실패' : '완료'} · ${formatDuration(record.duration)}`,
+        body: pane.promptDirectory || pane.cwd || '', kind: record.ok === false ? 'error' : 'info',
+        target: { paneId: pane.id, ...(pane.tab?.task?.id ? { taskId: pane.tab.task.id } : {}) },
+        eventKey: 'command:' + pane.id + ':' + record.at, looking: paneInView(pane), enabled: typeof appPreferences === 'undefined' || appPreferences.notifications
+      }).catch(() => {});
     }
   }
   if (currentPane() === pane) renderResults();

@@ -162,9 +162,10 @@ if (process.platform === 'win32') app.setAppUserModelId(appUserModelId);
 // 창이 포커스되어 있지 않을 때만 알림을 띄운다. 누르면 창을 앞으로 가져오고 해당 작업을 연다.
 const notifications = new Set();
 const notified = new Set();
-function notify({ title, body, taskId, eventKey } = {}) {
+function notify({ title, body, taskId, eventKey, paneId } = {}) {
   if (typeof title !== 'string' || !title.trim() || title.length > 200 || typeof body !== 'string' || body.length > 1000 ||
-      (taskId !== undefined && (typeof taskId !== 'string' || !/^[0-9a-f-]{36}$/i.test(taskId)))) {
+      (taskId !== undefined && (typeof taskId !== 'string' || !/^[0-9a-f-]{36}$/i.test(taskId))) ||
+      (paneId !== undefined && (typeof paneId !== 'string' || !/^[\w-]{1,100}$/.test(paneId)))) {
     throw new Error('잘못된 알림입니다.');
   }
   if (typeof eventKey === 'string' && eventKey.length <= 256) {
@@ -182,7 +183,8 @@ function notify({ title, body, taskId, eventKey } = {}) {
     if (window.isMinimized()) window.restore();
     window.show();
     window.focus();
-    if (taskId) window.webContents.send('notification-open', taskId);
+    // T05: 토스트·이력과 같은 사건 ID를 돌려 보내 렌더러가 그 항목을 읽음으로 바꾸고 대상(작업·터미널)으로 간다.
+    if (taskId || paneId || eventKey) window.webContents.send('notification-open', taskId ?? null, typeof eventKey === 'string' ? eventKey : null, paneId ?? null);
   });
   notice.on('close', forget);
   notice.on('failed', forget);
