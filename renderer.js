@@ -12,6 +12,24 @@ let cachedHomeDir = '';
 api.home().then(home => { cachedHomeDir = home; }).catch(() => {});
 let fitFrame = 0;
 const currentPane = () => active?.activePane;
+let selectionFrame;
+function syncSelectedTerminal() {
+  cancelAnimationFrame(selectionFrame);
+  selectionFrame = requestAnimationFrame(() => {
+    const pane = currentPane();
+    const host = byId('terminal-rows');
+    const row = pane && host.querySelector('[data-terminal-row="' + CSS.escape(pane.id) + '"]');
+    for (const old of host.querySelectorAll('[data-current=true], [aria-current=true]')) {
+      if (old !== row) { delete old.dataset.current; old.removeAttribute('aria-current'); }
+    }
+    if (row) {
+      row.dataset.current = 'true';
+      row.setAttribute('aria-current', 'true');
+      if (!host.contains(document.activeElement)) row.scrollIntoView({block:'nearest',inline:'nearest'});
+    }
+    document.dispatchEvent(new CustomEvent('hermit-selection', {detail:{paneId:pane?.id}}));
+  });
+}
 
 // 터미널 설정 모듈(renderer/core/terminal-config.mjs)이 없을 때 쓰는 기본 색: CSS 토큰(--terminal, --text, --terminal-selection).
 function terminalThemeFromCss() {
@@ -32,15 +50,35 @@ toastHost.id = 'toasts';
 toastHost.setAttribute('role', 'status');
 toastHost.setAttribute('aria-live', 'polite');
 document.body.append(toastHost);
-const toastLimit = 4;
+const toastLimit = 2;
+const recentNotices = [];
+window.showRecentNotices = () => {
+  const body = toolDialog('최근 알림');
+  if (!recentNotices.length) body.textContent = '최근 알림이 없습니다.';
+  for (const item of recentNotices) {
+    const row = document.createElement('p');
+    row.textContent = item.text + (item.count > 1 ? ' ×' + item.count : '') + ' ';
+    if (item.action) row.append(button(item.action.label, () => { toolsDialog.close(); Promise.resolve().then(item.action.run).catch(report); }));
+    body.append(row);
+  }
+};
 
-function toast(message, { kind = 'info', timeout, action } = {}) {
+function toast(message, { kind = 'info', timeout, action, eventKey } = {}) {
   const text = String(message ?? '').trim();
   if (!text) return null;
-  const same = [...toastHost.children].find(node => node.dataset.text === text && node.dataset.kind === kind);
-  if (same) { same.restartTimer(); return same; }
+  const key = eventKey ?? (action ? action.run : text);
+  const same = [...toastHost.children].find(n => !n.dataset.leaving && n.notice.key === key && n.dataset.text === text && n.dataset.kind === kind);
+  if (same) {
+    same.notice.count++;
+    same.querySelector('.toast-text').textContent = text + ' ×' + same.notice.count;
+    same.restartTimer();
+    return same;
+  }
   const node = document.createElement('div');
   node.className = 'toast';
+  node.notice = {text, key, action, count: 1};
+  recentNotices.unshift(node.notice);
+  recentNotices.length = Math.min(50, recentNotices.length);
   node.dataset.kind = kind;
   node.dataset.text = text;
   const body = document.createElement('span');
@@ -62,8 +100,10 @@ function toast(message, { kind = 'info', timeout, action } = {}) {
   const duration = timeout ?? (kind === 'error' ? 9000 : action ? 10000 : 4000);
   node.restartTimer = () => {
     clearTimeout(node.timer);
-    node.timer = setTimeout(dismiss, duration);
+    if (!node.contains(document.activeElement)) node.timer = setTimeout(dismiss, duration);
   };
+  node.onfocusin = () => clearTimeout(node.timer);
+  node.onfocusout = node.restartTimer;
   node.onmouseenter = () => clearTimeout(node.timer);
   node.onmouseleave = node.restartTimer;
   node.append(body);
@@ -183,6 +223,7 @@ function renderSidebar() {
     chip.append(select, close);
     nodes.push(chip);
   }
+  window.scratchNotes?.render(nodes);
   strip.replaceChildren(...nodes);
 }
 
@@ -251,6 +292,7 @@ function renderScratchChooser() {
 }
 
 function openScratchChooser() {
+  window.scratchNotes?.hide();
   setDrawer(true);
   scratchChoosing = true;
   if (scratchCurrent && !scratchCurrent.workArea) scratchCurrent.host.hidden = true;
@@ -633,6 +675,7 @@ const ptyResizeGap = 150;
 function fitPane(pane) {
   if (!pane.host.clientWidth || !pane.host.clientHeight) return;
   pane.fit.fit();
+  pane.syncScrollable?.();
   if (!pane.running) return;
   clearTimeout(pane.resizeTimer);
   pane.resizeTimer = 0;
@@ -708,6 +751,7 @@ function selectPane(pane, focus = false) {
   const tab = pane.tab;
   const changed = tab.activePane !== pane;
   tab.activePane = pane;
+  syncSelectedTerminal();
   const needsSelect = active !== tab || (tab.workArea ? tab.workArea.current !== tab : scratchCurrent !== tab);
   if (needsSelect) selectTab(tab, false);
   if (active !== tab) return;
@@ -723,11 +767,13 @@ function selectPane(pane, focus = false) {
 
 function selectTab(tab, focus = true) {
   if (tab && !tab.workArea) {
+    window.scratchNotes?.hide();
     scratchChoosing = false;
     if (scratchCurrent && scratchCurrent !== tab) scratchCurrent.host.hidden = true;
     scratchCurrent = tab;
   }
   active = tab ?? null;
+  syncSelectedTerminal();
   byId('empty-terminal').hidden = !scratchChoosing && dockTabs().length > 0;
   if (!dockTabs().length) renderScratchChooser();
   status(active?.activePane?.message ?? '');
@@ -1063,7 +1109,7 @@ function attachPreviousHistory(pane, source) {
   const snapshot = panes.has(sourceId) ? unwrappedRecent(source.pane) : '';
   const bar = document.createElement('div');
   bar.className = 'pane-history-link';
-  const open = button('이전 터미널 기록 보기', () => {
+  const open = button('이전 터미널 기록 보기', pane.openPreviousHistory = () => {
     const live = panes.get(sourceId);
     window.hermitTextViewer?.open({ title: '이전 터미널 기록', source: name + (live ? '' : ' · 인계 때 기록'),
       text: live ? unwrappedRecent(live) : snapshot, area: pane.tab.workArea ?? workAreaFor() });

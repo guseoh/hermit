@@ -91,7 +91,7 @@ function resolveTerminalTarget(terminals, query) {
 }
 
 // caps: main/cap-tokens.cjs. message.cap이 있으면 앱 토큰 대신 능력 토큰으로 묻는다(그 리드의 스레드 패인만).
-function createStatusServer({ folder, runs, snapshot, control, caps = null, isAlive = alive, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
+function createStatusServer({ folder, runs, snapshot, control, executionSnapshot, caps = null, isAlive = alive, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
   const token = randomBytes(24).toString('hex');
   const name = 'hermit-status-' + process.pid + '-' + randomBytes(6).toString('hex');
   const pipe = '\\\\.\\pipe\\' + name;
@@ -209,7 +209,11 @@ function createStatusServer({ folder, runs, snapshot, control, caps = null, isAl
       const given = Buffer.from(String(message?.token ?? ''));
       if (given.length !== expected.length || !timingSafeEqual(given, expected)) return { ok: false, error: 'unauthorized' };
     }
+    if (message.version != null && message.version !== 1) return {ok:false, error:'unsupported-version', version:1};
     switch (message.op) {
+      case 'runtime':
+        if (scope || !executionSnapshot) return {ok:false,error:'unavailable'};
+        return {ok:true, version:1, at:now(), ...executionSnapshot()};
       case 'status': {
         if (scope) return { ok: true, at: now(), terminals: scopedTerminals(scope), pipelines: [], external: [], control: true, scope: 'cap' };
         sweep();

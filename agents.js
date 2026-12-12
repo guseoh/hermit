@@ -35,7 +35,7 @@
         resume: Object.freeze({ method: 'subcommand', template: 'resume {uuid}', verified: Object.freeze({ date: '2026-12-08', cliVersion: '0' }) })
       }),
       models: Object.freeze([
-        Object.freeze({ id: 'gpt-5.4', label: 'GPT-5.4', desc: '최신 범용·코딩 모델', contextWindow: null }),
+        Object.freeze({ id: 'gpt-5.4', label: 'GPT-5.4', desc: '기존 모델 · 계정별 지원 확인 필요', contextWindow: null }),
         Object.freeze({ id: 'gpt-5.3-codex', label: 'GPT-5.3 Codex', desc: 'Codex 전용 코딩 모델', contextWindow: null }),
         Object.freeze({ id: 'gpt-5-mini', label: 'GPT-5 mini', desc: '가볍고 빠른 작업', contextWindow: null })
       ])
@@ -222,8 +222,8 @@
     writeStorageJson(MODEL_PREFS_KEY, clean);
     return clean;
   }
-  function visibleModels(provider) {
-    const defaults = byId[provider]?.models ?? [];
+  function visibleModels(provider, catalog) {
+    const defaults = catalog?.length ? catalog : byId[provider]?.models ?? [];
     const prefs = getModelListPrefs()[provider] ?? { hidden: [], added: [] };
     const hiddenSet = new Set(prefs.hidden);
     const seen = new Set();

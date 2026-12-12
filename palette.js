@@ -58,6 +58,8 @@ function paletteCommands() {
   const commands = [
     ['새로 만들기', '새 터미널 탭', 'Ctrl+T', 'powershell terminal shell 터미널 탭 셸', () => newShellTab()],
     ['새로 만들기', '터미널 열기 (도구·위치 선택)…', '', 'terminal launch codex claude agy 터미널 열기', () => openLaunchDialog()],
+    ['새로 만들기', '스크래치 메모 작성', '', 'scratch markdown note', () => newNote('scratch')],
+    ['새로 만들기', '스크래치에서 Markdown 열기', '', 'scratch markdown open', () => showMarkdownNotes('scratch')],
     ['새로 만들기', '스크래치 터미널에 새 셸', 'Ctrl+Shift+`', 'powershell terminal floating scratch 터미널 플로팅 스크래치', () => newDockTerminal()],
     ['새로 만들기', '새 Markdown 노트', '', 'markdown note 노트 메모', () => newNote()],
     ['새로 만들기', '웹 미리보기 열기', '', 'web preview localhost 웹 미리보기', () => openPreviewPanel()],
@@ -85,6 +87,7 @@ function paletteCommands() {
     ['터미널', '이전 실패·입력 대기 터미널로', 'Ctrl+Alt+Shift+J', 'previous failed waiting attention 이전 실패 대기', () => window.focusNextAttention?.(-1)],
     ['보기', '왼쪽 패널 표시/숨기기', 'Alt+1', 'sidebar left panel toggle 사이드바 왼쪽', () => toggleSidebar('workspaces-panel')],
     ['보기', '오른쪽 패널 표시/숨기기', 'Alt+2', 'review right panel toggle 검토 오른쪽', () => toggleSidebar('results-panel')],
+    ['보기', '최근 알림', '', 'toast notifications 알림 이력', () => window.showRecentNotices()],
     ['보기', '스크래치 터미널 열기/닫기', 'Ctrl+`', 'terminal floating scratch toggle 터미널 플로팅 스크래치', () => toggleTerminalPanel().catch(report)],
     ['보기', '스크래치 터미널을 탭으로 옮기기', '', 'terminal maximize tab dock 탭 도킹', click('expand-terminal')],
     ['에이전트', '다음 입력 대기 작업으로', 'Ctrl+Shift+Y', 'waiting input 입력 대기', focusWaitingTask],

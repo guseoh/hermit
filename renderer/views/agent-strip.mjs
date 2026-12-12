@@ -366,11 +366,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const caps = ensureCapabilities(provider, () => sync());
       const cliConfig = ensureCliConfig(provider, () => sync());
       const modelUnsupported = caps?.model?.supported === false;
-      const effectiveEffort = ctx.effort || (provider === 'agy' ? ctx.session?.effort : null);
+      const effectiveEffort = ctx.session?.effort || ctx.effort;
       const effPart = effortShortLabel(effectiveEffort);
       const mLabel = modelDisplayLabel(provider, modelUnsupported ? null : ctx.model, ctx.session, cliConfig);
       modelText.textContent = effPart ? `${mLabel} · ${effPart}` : mLabel;
-      modelBtn.disabled = modelUnsupported;
+      modelBtn.disabled = false;
       const rawModelId = ctx.session?.model || ctx.model || cliConfig?.model || '';
       modelBtn.title = rawModelId
         ? rawModelId + (ctx.session?.modelSource === 'screen' ? ' · 화면 기준' : '')

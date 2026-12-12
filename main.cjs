@@ -54,6 +54,7 @@ async function findAgent(provider, cwd) {
 }
 const state = require('./state.cjs');
 const resourceSnapshot = require('./resources.cjs');
+const { runtime: executionRuntime } = require('./main/execution-runtime.cjs');
 const sessions = new Map();
 const sessionTails = new Map();
 const MAX_TAIL_CHARS = 24 * 1024;
@@ -135,6 +136,7 @@ function close(id) {
   ptyPump?.detach(id);
   updateSleepBlocker();
   runs?.endPane(id);
+  session.lease?.finish('cancelled');
   session.kill();
 }
 
@@ -447,6 +449,7 @@ app.whenReady().then(() => {
       runs,
       caps: capTokens,
       snapshot: () => statusView,
+      executionSnapshot: executionRuntime.inspect,
       control: {
         enabled: () => statusControl,
         isPane: id => sessions.has(id),
@@ -514,7 +517,14 @@ app.whenReady().then(() => {
     sleepMode = mode;
     return updateSleepBlocker();
   });
-  handle('resource-snapshot', () => resourceSnapshot(shellExe, app.getAppMetrics(), sessions));
+  handle('resource-snapshot', async () => {
+    const snapshot = await resourceSnapshot(shellExe, app.getAppMetrics(), sessions);
+    if (process.env.HERMIT_JOBS !== '0') {
+      try { snapshot.background = require('./main/background.cjs').list(app.getPath('userData')).slice(0, 10); }
+      catch { snapshot.background = []; }
+    }
+    return snapshot;
+  });
 
 
   handle('agent-probe', (tool, cwd, file, refresh) => probe(shellExe, tool, cwd, file, { refresh: refresh === true }));
@@ -526,6 +536,16 @@ app.whenReady().then(() => {
     return result.filePaths[0] ?? null;
   });
   // 사용량은 공용 Codex 서버에 묻는다(조회용 서버를 따로 띄우지 않는다).
+  handle('codex-models', async () => {
+    const installed = await probe(shellExe, 'codex', app.getPath('home'));
+    if (!installed) return [];
+    codexExecutable ??= installed.file;
+    const result = await codexHost.request('model/list', {limit: 100});
+    return (result?.data ?? []).filter(m => !m.hidden && /^[a-z0-9._:-]{1,64}$/i.test(m.model || m.id || '')).map(m => ({
+      id: m.model || m.id, label: m.displayName || m.model || m.id, desc: m.isDefault ? 'CLI 기본 모델' : 'Codex 목록',
+      efforts: (m.supportedReasoningEfforts ?? []).map(e => e.reasoningEffort).filter(Boolean)
+    }));
+  });
   handle('codex-usage', async () => {
     const installed = await probe(shellExe, 'codex', app.getPath('home'));
     if (!installed) return null;
@@ -774,15 +794,22 @@ app.whenReady().then(() => {
       ...(statusServer ? { HERMIT_STATUS_FILE: statusServer.file } : {}),
       ...extraEnv
     };
-    const session = pty.spawn(file, args, { cwd, cols, rows, name: term, env });
+    const lease = executionRuntime.reserve('pty', id);
+    let session;
+    try {
+      session = pty.spawn(file, args, { cwd, cols, rows, name: term, env });
+      session.lease = lease;
+      lease.start(session.pid);
+    } catch (error) { lease.finish('failed'); throw error; }
     sessions.set(id, session);
     sessionTails.set(id, '');
     updateSleepBlocker();
     if (ptyPump) {
       ptyPump.attach(id, session);
-      session.onData(data => { appendSessionTail(id, data); ptyPump.data(id, data); });
-    } else session.onData(data => { appendSessionTail(id, data); window?.webContents.send('terminal-data', id, data); });
+      session.onData(data => { if (!lease.current()) return; appendSessionTail(id, data); ptyPump.data(id, data); });
+    } else session.onData(data => { if (!lease.current()) return; appendSessionTail(id, data); window?.webContents.send('terminal-data', id, data); });
     session.onExit(({ exitCode }) => {
+      lease.finish(exitCode ? 'failed' : 'exited');
       if (sessions.get(id) !== session) return;
       ptyPump?.detach(id);   // 남은 출력을 종료 알림보다 먼저 보낸다
       sessions.delete(id);

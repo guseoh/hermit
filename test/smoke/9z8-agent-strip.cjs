@@ -133,6 +133,13 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
       true,
       'E1: 모델 칩 클릭으로 공용 모델·추론 팝오버 열림'
     );
+    assert.equal(await evaluate(`(() => {
+      const panel = panes.get(${JSON.stringify(shellPaneId)}).section;
+      const pop = panel.querySelector('.agent-strip-popover');
+      const first = pop.querySelector('button');
+      const r = first.getBoundingClientRect();
+      return pop.matches(':popover-open') && first.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
+    })()`), true, '모델 메뉴 첫 항목이 실제로 클릭 가능하다');
     await evaluate(`document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(shellPaneId)} + '"] .agent-strip-model').click(); true`);
     await evaluate(`document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(shellPaneId)} + '"] .agent-strip-ctx').click(); true`);
     assert.equal(await evaluate('!byId("session-info-popover").hidden'), true, 'E1: 컨텍스트 클릭 시 세션 팝오버 열림');

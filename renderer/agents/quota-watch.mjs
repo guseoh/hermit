@@ -142,7 +142,7 @@ export function handoffItems(inputs = {}) {
     verification: '검증 기록',
     git: hasBaseline ? `git diff (기준점 ${baselineSha7 || '세션'})` : 'git status (폴더 전체)',
     terminal: inputs.terminalExcerpt ? `${inputs.terminalTitle ?? '명령 블록'} · ${cleanLineCount}줄` : cleanLineCount ? `터미널 원문 ${cleanLineCount}줄` : '터미널 원문',
-    queue: '후속 대기열'
+    queue: '후속 대기열 건수'
   };
   const details = {
     session: users.length ? '지시 ' + users.length + '개' : '',

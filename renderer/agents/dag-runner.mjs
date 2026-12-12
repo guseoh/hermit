@@ -239,7 +239,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     record.run.updatedAt = Date.now();
     // 같은 실행의 저장은 차례로 한다(run.json.tmp 이름 바꾸기가 겹치면 ENOENT). 지운 실행은 더 저장하지 않는다.
     if (save && api.pipelineSave && !record.removed) {
-      record.saveChain = (record.saveChain ?? Promise.resolve()).then(() => record.removed ? undefined : api.pipelineSave(record.run).catch(error => {
+      const snapshot = structuredClone(record.run);
+      record.saveChain = (record.saveChain ?? Promise.resolve()).then(() => record.removed ? undefined : api.pipelineSave(snapshot).then(() => { record.saveFailed = false; }, error => {
         if (record.saveFailed || record.removed) return;
         record.saveFailed = true;
         window.toast?.(`'${shortGoal(record.run)}' 실행 상태를 저장하지 못했습니다: ${window.ipcMessage?.(error) ?? error?.message ?? error}`, { kind: 'error', timeout: 9000 });
@@ -267,8 +268,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (record.inflight.has(key)) continue;
       record.inflight.add(key);
       const work = { prepare: prepareNode, launch: launchNode, check: checkNode, verify: verifyNode, report: reportNode }[kind];
-      Promise.resolve(work?.(record, node, node.attempt))
-        .catch(error => failNode(record, node, node.attempt, error))
+      const attempt = node.attempt;
+      Promise.resolve(record.saveChain).then(() => {
+        if (record.removed || node.attempt !== attempt || FINISHED_RUN.includes(record.run.status) && kind !== 'report') return;
+        if (record.saveFailed) throw new Error('상태 저장 실패로 실행을 중단했습니다.');
+        return work?.(record, node, attempt);
+      })
+        .catch(error => failNode(record, node, attempt, error))
         .finally(() => record.inflight.delete(key));
     }
   }
@@ -284,6 +290,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   function schedule(record) {
+    if (record.removed || record.saveFailed) return;
     const { run } = record;
     if (FINISHED_RUN.includes(run.status)) return;
     for (const id of nextRunnable(run)) {

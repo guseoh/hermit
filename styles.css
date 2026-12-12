@@ -725,6 +725,8 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 #terminal-drawer > header .scratch-tab .icon-button:hover { opacity: 1; }
 #terminal-drawer > header .scratch-tab .icon-button .workbench-icon { width: 12px; height: 12px; }
 .scratch-spacer { flex: 1; }
+#terminals > .note-workspace { position:absolute; inset:0; overflow:hidden; }
+#scratch-tabs .scratch-tab > [role=tab] { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .terminal-content { display: flex; flex: 1; min-height: 0; }
 #terminals { flex: 1; position: relative; min-width: 0; min-height: 0; }
 #status { display: none !important; }
@@ -1175,6 +1177,16 @@ mark.diff-word { color: inherit; border-radius: 2px; background: color-mix(in sr
 #git-branch, #patch-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font: var(--text-2xs) var(--mono); }
 
 /* Changes list: rows like Orca's source control */
+#changes-view { overflow: auto; }
+#changes-view > :is(.review-scope-info, .changes-toolbar, .review-scope-bar, .changes-filter-bar, #changes-switch) { flex-shrink: 0; }
+#changes-switch:not([hidden]) { display:flex; gap: 4px; padding: 3px 6px; }
+#changes-switch button { flex:1; }
+#changes-switch [aria-pressed=true] { background:var(--accent); }
+#changes-view.compact-changes[data-body=list] #patch-review,
+#changes-view.compact-changes[data-body=diff] #changes-list { display:none; }
+#changes-view.compact-changes[data-body=list] #changes-list { flex: 1 0 76px; max-height:none; }
+#changes-view.compact-changes[data-body=diff] #patch-review:not([hidden]) { flex: 1 0 190px; min-height:190px; }
+.compact-changes #patch-lines { min-height:72px; }
 #changes-view, #patch-review { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 #changes-list { overflow: auto; flex: 0 1 auto; min-height: 48px; padding: 4px 6px; }
 #changes-view:not(:has(#patch-review:not([hidden]))) #changes-list { max-height: none; flex: 1 1 auto; }

@@ -321,7 +321,7 @@ function composeSummary() {
       : `${agentLabel(step.provider)}${step.model && (step.modelFor ?? step.provider) === step.provider ? '(' + modelName(step) + ')' : ''}`);
   const gates = draft.steps.filter((step, index) => gateOn(step, index)).length;
   const folder = folderOptions().find(([cwd]) => folderKey(cwd) === folderKey(draft.cwd))?.[1] ?? window.hermitRunCard?.spaceOf?.(draft.cwd) ?? '';
-  return [`${draft.steps.length}단계`, parts.join(' → '), gates ? `승인 ${gates}회` : '승인 없음', folder ? `작업 폴더 ${folder}` : '작업 폴더 없음'].join(' · ');
+  return [`${draft.steps.length}단계`, parts.join(' → '), gates ? `승인 ${gates}회` : '승인 없음', folder ? `작업 폴더 ${folder}` : '작업 폴더 없음', draft.allowFallback ? '자동 대체 허용' : '자동 대체 끔'].join(' · ');
 }
 
 function flowPreview() {

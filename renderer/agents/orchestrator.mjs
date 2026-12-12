@@ -668,7 +668,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   // 가져가 ENOENT가 난다. 목록에서 지운 실행은 더 저장하지 않는다(지운 뒤 저장이 끝나 다시 살아나지 않게).
   function save(record) {
     if (!api.pipelineSave || record.removed) return;
-    record.saveChain = (record.saveChain ?? Promise.resolve()).then(() => record.removed ? undefined : api.pipelineSave(record.run).then(() => {
+    const snapshot = structuredClone(record.run);
+    record.saveChain = (record.saveChain ?? Promise.resolve()).then(() => record.removed ? undefined : api.pipelineSave(snapshot).then(() => {
       if (record.saveFailed) { record.saveFailed = false; window.toast?.(`'${shortGoal(record.run)}' 파이프라인 상태를 다시 저장했습니다.`, { kind: 'info', timeout: 3000 }); }
     }, error => {
       console.warn('pipeline save', error);
@@ -863,6 +864,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       step.attempts += 1;
       if (step.kind === 'agent') noteAttemptStart(step, { provider: step.provider, evidence: await evidenceOf(run.cwd) });
       notify(record);
+      await record.saveChain;
+      if (record.removed || run.status !== 'running' || step !== run.steps[run.currentIndex]) return null;
+      if (record.saveFailed) throw new Error('저장에 실패하여 다음 단계를 시작하지 않았습니다.');
       if (step.kind === 'verify') { runVerifyStep(record).catch(window.report); return null; }
       const context = overrideContext ?? await collectPrevContext(record);
       if (step.kind === 'parallel') return await launchParallel(record, context);

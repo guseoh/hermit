@@ -975,6 +975,8 @@ function activateWorkAreaTab(tab, focus = true) {
   if (tab.panes) selectTab(tab, focus);
   else {
     showWorkAreaTab(tab);
+    active = null;
+    syncSelectedTerminal();
     focusWorkspacePanel(tab.workArea.panel);
     if (focus) tab.focusEditor?.() ?? tab.host.querySelector('textarea,input')?.focus();
   }

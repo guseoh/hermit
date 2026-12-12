@@ -102,7 +102,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     row.dataset.terminalRow = item.id;
     row.dataset.state = item.state;
     row.dataset.displayState = displayState;
-    if (isCurrent) row.dataset.current = 'true';
+    if (isCurrent) { row.dataset.current = 'true'; row.setAttribute('aria-current','true'); }
     if (item.unseen) row.dataset.unread = 'true';
 
     const main = document.createElement('button');

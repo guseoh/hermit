@@ -98,6 +98,31 @@ function setDrawer(show) {
   scheduleFit();
 }
 
+// 작은 패널에서 파일 목록과 패치를 동시에 압축하지 않는다.
+{
+  const view = byId('changes-view'), patch = byId('patch-review'), toggle = byId('changes-switch');
+  const select = name => {
+    view.dataset.body = name;
+    [...toggle.children].forEach((button, i) => button.setAttribute('aria-pressed', String((i === 0) === (name === 'list'))));
+  };
+  toggle.firstElementChild.onclick = () => select('list');
+  toggle.lastElementChild.onclick = () => select('diff');
+  const fit = () => {
+    const reserved = [...view.children].filter(el => ![toggle,patch,byId('changes-list')].includes(el))
+      .reduce((sum, el) => sum + el.offsetHeight, 0);
+    toggle.hidden = patch.hidden || view.clientHeight - reserved >= 350;
+    view.classList.toggle('compact-changes', !toggle.hidden);
+  };
+  const observer = new ResizeObserver(fit);
+  observer.observe(view);
+  observer.observe(byId('commit-box'));
+  new MutationObserver(() => { select('diff'); fit(); }).observe(patch, {attributes:true, attributeFilter:['hidden']});
+  byId('changes-list').addEventListener('click', event => {
+    if (event.target.closest('.diff-preview')) select('diff');
+  });
+  select('diff');
+}
+
 function setReview(mode) {
   byId('results-panel').dataset.review = mode;
   // 글자 탭(결과·변경·파일·검색·PR). 작업 메모(planner)는 탭이 아니라 머리줄 ⋯ 메뉴에서 연다.
@@ -429,6 +454,7 @@ function paneItem(pane) {
     terminalTitle: tab.terminalTitle ?? ''
   };
   const view = model.classify(raw);
+  if (pane.agentState === 'missing' && task?.handoffGroup) view.state = 'failed';
   const session = window.hermitSessions?.get?.(pane.id) ?? null;
   return { ...raw, ...view, session, signalAt: run?.lastEventAt ?? pane.commandRunning?.at ?? pane.lastResult?.at ?? 0 };
 }
@@ -1404,13 +1430,33 @@ function deliverInitialPrompt(pane, text, task, { submit: autoSubmit = true } = 
     banner = null;
   };
 
+  const fail = () => {
+    clearBanner();
+    if (task?.pendingDelivery) {
+      window.hermitDeliveries?.update(task.pendingDelivery, 'failed');
+      window.hermitAgentTurns?.finishTransfer(task.id, false);
+      delete task.pendingDelivery;
+      tasksSidebar();
+      toast('인계 실패 · 원본 대기열을 유지합니다.', {kind:'warn'});
+    }
+  };
+  const unavailable = () => !panes.has(pane.id) || pane.exited || (agent && ['returned','missing'].includes(pane.agentState));
   const sendNow = (focus = false) => {
     clearBanner();
-    if (!panes.has(pane.id) || pane.exited) return;
+    if (unavailable()) return fail();
+    const executionId = pane.runId;
+    if (agent && pane.agentState !== 'started') return fail();
+    const guard = () => !unavailable() && pane.runId === executionId && (!agent || pane.agentState === 'started');
     const manual = agent && !submit;
-    window.ptyBridge.pasteToActiveTerminal(text, { pane, submit, focus: focus || manual, label }).then(pasted => {
+    window.ptyBridge.pasteToActiveTerminal(text, { pane, submit, focus: focus || manual, label, guard }).then(pasted => {
+      if (!pasted) return fail();
+      if (task?.pendingDelivery) {
+        window.hermitDeliveries?.update(task.pendingDelivery, executionId ? 'sent' : 'uncertain', executionId);
+        if (!executionId) window.hermitAgentTurns?.finishTransfer(task.id, false);
+        delete task.pendingDelivery;
+      }
       if (manual && pasted) toast(label + '을 붙여 넣었습니다. 확인한 뒤 Enter로 보내세요.', { kind: 'info', timeout: 6000 });
-    }).catch(report);
+    }).catch(error => { fail(); report(error); });
   };
 
   const showPendingBanner = () => {
@@ -1424,14 +1470,14 @@ function deliverInitialPrompt(pane, text, task, { submit: autoSubmit = true } = 
     msg.title = text.length > 300 ? text.slice(0, 300) + '…' : text;
     const sendBtn = button(submit ? '지금 보내기' : '붙여 넣기', () => sendNow(true));
     sendBtn.className = 'primary';
-    const cancelBtn = button('취소', clearBanner);
+    const cancelBtn = button('취소', fail);
     cancelBtn.className = 'ghost';
     banner.append(msg, sendBtn, cancelBtn);
     pane.section.append(banner);
   };
 
   const check = () => {
-    if (!panes.has(pane.id) || pane.exited) { clearBanner(); return; }
+    if (unavailable()) return fail();
     const quiet = pane.lastOutputAt && Date.now() - pane.lastOutputAt > 1200;
     // 여러 줄 요청은 Claude·Codex가 bracketed paste 모드를 켠 뒤에 보낸다(켜기 전엔 줄바꿈이 Enter로 들어가 앞부분만 보내진다).
     const pasteReady = !/[\r\n]/.test(text) || !['claude', 'codex'].includes(pane.launcher) || pane.terminal?.modes?.bracketedPasteMode;
@@ -1991,25 +2037,23 @@ function executeHandoff(resolved, provider, promptText, { migrateQueue = true } 
     cwd,
     createdAt: Date.now(),
     handoffGroup: groupId,
+    handoffContext: {
+      version: 2, id: crypto.randomUUID(), source: resolved.pane?.runId ?? null,
+      turnId: liveRuns.get(resolved.pane?.runId)?.turnId ?? null,
+      from: task?.id ?? null, to: provider,
+      sourceKind: task?.provider ?? (resolved.pane ? paneAgent(resolved.pane) : 'shell'),
+      createdAt: Date.now(), characters: promptText.length,
+      estimatedTokens: window.hermitHandoffFormat?.estimateTokens(promptText),
+      migrateQueue
+    },
     handoffRoot: task?.worktree?.root ?? task?.handoffRoot ?? cwd,
     ...(provider === 'claude' ? { sessionId: crypto.randomUUID() } : {})
   };
   tasks.push(next);
   persist();
-  let moved = [];
-  if (migrateQueue && task) {
-    moved = window.hermitAgentTurns?.takeQueue?.(task.id) ?? [];
-    if (moved.length) window.hermitAgentTurns?.setQueue?.(next.id, moved);
-  }
-  // 대상이 열리지 않으면 새 작업을 지우고 대기열을 원래 실행으로 되돌린다(원래 작업·그룹·검증 기록은 건드리지 않았다).
+  const turns = window.hermitAgentTurns;
   const restore = error => {
-    if (moved.length) {
-      // setQueue는 뒤에 붙이므로, 새 작업에서 꺼낸 뒤 원래 작업에 그 사이 쌓인 것과 함께 원래 순서로 다시 넣는다.
-      const turns = window.hermitAgentTurns;
-      turns?.takeQueue?.(next.id);
-      const since = turns?.takeQueue?.(task.id) ?? [];
-      turns?.setQueue?.(task.id, [...moved, ...since]);
-    }
+    turns?.finishTransfer(next.id, false);
     const index = tasks.indexOf(next);
     if (index >= 0) tasks.splice(index, 1);
     openTasks.delete(next.id);
@@ -2019,10 +2063,13 @@ function executeHandoff(resolved, provider, promptText, { migrateQueue = true } 
     toast('이어받기를 열지 못해 원래 실행과 대기열을 그대로 두었습니다' + (error ? ' · ' + ipcMessage(error) : '.'), { kind: 'warn', timeout: 8000 });
     return null;
   };
+  if (migrateQueue && task && turns && !turns.reserveTransfer(task.id, next.id)) {
+    return restore(new Error('대기열 전송 또는 모델 변경이 진행 중입니다.'));
+  }
   return openTaskSession(next, { area, prompt: promptText, submit: window.hermitInitialPrompt.get() === 'submit' }).then(tab => {
     if (!tab) return restore();
     // 전달 확인(renderer/agents/deliveries.mjs): 새 에이전트가 그 뒤 턴을 시작하면 확인됨, 끝나면 실행됨.
-    window.hermitDeliveries?.record({ kind: 'handoff', label: agentShortName(provider), pane: tab.activePane, task: next, from: task });
+    next.pendingDelivery = window.hermitDeliveries?.record({ preparing: true, kind: 'handoff', label: agentShortName(provider), pane: tab.activePane, task: next, from: task })?.id;
     window.attachPreviousHistory?.(tab.activePane, resolved);
     return tab;
   }, restore);
@@ -2616,6 +2663,11 @@ async function closeWorkTab(task, { confirm = true } = {}) {
 //  - 열려 있지만 포커스가 없으면 마지막 셸로 포커스를 옮긴다.
 //  - 스크래치가 하나도 없으면 선택 화면 없이 기본 셸을 연다(지금 작업의 worktree → 작업 영역의 폴더 → 홈).
 async function toggleTerminalPanel() {
+  if (window.scratchNotes?.current) {
+    if (byId('floating-terminal').hidden) window.scratchNotes.show(window.scratchNotes.current);
+    else { setDrawer(false); returnToWorkArea(); }
+    return;
+  }
   const panel = byId('floating-terminal');
   if (!panel.hidden) {
     if (panel.contains(document.activeElement)) { setDrawer(false); returnToWorkArea(); return; }
@@ -2650,6 +2702,14 @@ byId('open-workspace-shell').onclick = () => openWorkspaceShell();
 byId('window-project-toggle').onclick = () => toggleSidebar('workspaces-panel');
 // 스크래치 터미널의 셸을 작업 영역의 탭으로 옮긴다.
 byId('expand-terminal').onclick = () => {
+  const note = window.scratchNotes?.current;
+  if (note) {
+    window.scratchNotes.remove(note);
+    note.host.hidden = false;
+    attachWorkAreaTab(note, workAreaFor());
+    activateWorkAreaTab(note);
+    return;
+  }
   const tab = dockPane()?.tab ?? dockTabs().at(-1);
   setDrawer(false);
   if (!tab) { newShellTab().catch(report); return; }
@@ -2831,8 +2891,9 @@ function showPlanner() { return openTaskMemo(); }
 document.addEventListener('hermit-notes-folder-change', () => { exportPlanners().catch(report); });
 setTimeout(() => { exportPlanners().catch(report); }, 3000);
 // Orca's floating-terminal empty state: the quick actions that used to live in the corner popover.
-byId('floating-new-note').onclick = () => { closeScratchChooser(false); Promise.resolve().then(() => newNote()).catch(report); };
-byId('floating-open-note').onclick = () => { closeScratchChooser(false); Promise.resolve().then(() => showMarkdownNotes()).catch(report); };
+byId('quick-scratch-note').onclick = () => newNote('scratch');
+byId('floating-new-note').onclick = () => { Promise.resolve().then(() => newNote('scratch')).catch(report); };
+byId('floating-open-note').onclick = () => { Promise.resolve().then(() => showMarkdownNotes('scratch')).catch(report); };
 byId('floating-preview').onclick = () => { closeScratchChooser(false); Promise.resolve().then(() => openPreviewPanel()).catch(report); };
 renderScratchChooser();
 for (const [id, action, keywords] of [

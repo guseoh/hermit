@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('workbench', {
 
   agentProbe: (...args) => ipcRenderer.invoke('agent-probe', ...args),
   claudeHelp: () => ipcRenderer.invoke('claude-help'),
+  codexModels: () => ipcRenderer.invoke('codex-models'),
   codexUsage: () => ipcRenderer.invoke('codex-usage'),
   claudeUsageScan: () => ipcRenderer.invoke('claude-usage-scan'),
   agentLimitsGet: () => ipcRenderer.invoke('agent-limits-get'),

@@ -102,7 +102,8 @@ test('formatHandoffPrompt: 한도 사유·세션 요약·Git·대기열을 v2 �
   assert.doesNotMatch(text, /## 끝낼 때/, '수동·한도 전환 인계에는 끝낼 때 요청을 붙이지 않는다(T-D12)');
   assert.match(text, /T17 결과·자기채점/);
   assert.match(text, /### 대기열/);
-  assert.match(text, /테스트 실행 후 PR 초안 작성/);
+  assert.match(text, /후속 요청 1건/);
+  assert.doesNotMatch(text, /테스트 실행 후 PR 초안 작성/);
 });
 
 test('parseClaudeJsonlText: 메타·명령 잡음을 제외하고 목표·요약·수정 파일을 추출한다', () => {

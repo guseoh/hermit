@@ -1,4 +1,8 @@
 ﻿# hermit 명령(설계 §3.7, §14 6단계): 앱 밖 PowerShell에서도 Hermit 왼쪽 목록과 같은 터미널 상태를 본다.
+#   hermit runtime -Json                        GUI의 실행 세대와 상태를 읽는다.
+#   hermit job start <절대 실행 파일> [인수...]   GUI와 별개인 비대화형 프로세스를 시작한다(Node.js 필요).
+#   hermit job list | inspect <ID> | wait <ID> | result <ID> | cancel <ID>
+#   hermit remote <SSH 별칭> [-RunId ID]                    호스트에 설치된 hermit job list를 읽는다.
 #   hermit status [-Watch] [-Interval 2] [-Json]   읽기만 한다(늘 허용).
 #   hermit send <터미널 ID> <글>                  터미널에 입력 보내기(설정 > 작업공간 '외부 제어 허용'을 켰을 때만).
 #   hermit close <터미널 ID>                      터미널 닫기(같은 조건).
@@ -162,6 +166,34 @@ function Write-HermitOffline {
 }
 
 switch ($Command) {
+    'job' {
+        if ($env:HERMIT_CAP -or $env:HERMIT_JOBS -eq '0') { throw '제한된 세션입니다.' }
+        $entry = Join-Path $PSScriptRoot 'main/background.cjs'
+        $node = (Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+        if ($Target -eq 'wait') { & $node $entry wait $Rest[0] $Timeout }
+        else { & $node $entry $Target @Rest }
+        exit $LASTEXITCODE
+    }
+    'remote' {
+        if ($env:HERMIT_CAP -or $Target -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$') { throw 'SSH 별칭을 확인하세요.' }
+        if ($env:HERMIT_REMOTE -eq '0') { throw '원격 조회가 꺼져 있습니다.' }
+        $ssh = Join-Path $env:SystemRoot 'System32/OpenSSH/ssh.exe'
+        $result = & $ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no -o ClearAllForwardings=yes -o ConnectTimeout=8 $Target 'hermit job list'
+        if ($LASTEXITCODE -ne 0) { throw '원격 상태를 확인하지 못했습니다. 작업을 다시 시작하지 않았습니다.' }
+        $jobs = $result | ConvertFrom-Json
+        if ($RunId) {
+            $jobs = @($jobs | Where-Object { $_.id -eq $RunId })
+            if ($jobs.Count -ne 1) { throw '원격 실행 ID를 확인할 수 없습니다. 재실행하지 않았습니다.' }
+        }
+        [PSCustomObject]@{ hostAlias = $Target; mode = 'experimental-read-only'; jobs = @($jobs | Select-Object id, state, updatedAt) } | ConvertTo-Json -Depth 5
+    }
+    'runtime' {
+        $result = Invoke-HermitPipe @{ op = 'runtime'; version = 1 }
+        if (-not $result) { if ($Json) { '{"ok":false,"error":"offline"}' } else { Write-HermitOffline }; return }
+        if ($Json) { $result | ConvertTo-Json -Depth 6 }
+        elseif ($result.ok) { $result.executions | Format-Table kind, id, pid, state, seq }
+        else { Write-Warning $result.error }
+    }
     'status' {
         do {
             $result = Invoke-HermitPipe @{ op = 'status' }

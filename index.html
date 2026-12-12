@@ -205,6 +205,7 @@
     <div class="sidebar-footer-group">
       <button type="button" id="show-agents" class="icon-button" title="세션 현황판" aria-label="세션 현황" data-icon="agents"></button>
       <button type="button" id="nav-floating-terminal" class="icon-button" title="스크래치 터미널 (Ctrl+`)" aria-label="스크래치 터미널" aria-controls="floating-terminal" aria-expanded="false" data-icon="terminal"></button>
+      <button type="button" id="quick-scratch-note" class="icon-button" title="스크래치 메모 작성" aria-label="스크래치 메모 작성" data-icon="note"></button>
       <button type="button" id="show-history" class="text-toggle" aria-pressed="false" title="닫은 작업·고정·아카이브">기록</button>
     </div>
     <div class="sidebar-footer-group">
@@ -222,7 +223,7 @@
   <section id="terminal-drawer" aria-label="터미널" hidden>
   <header>
     <strong class="scratch-title">스크래치</strong>
-    <nav id="scratch-tabs" class="scratch-tabs" role="tablist" aria-label="스크래치 셸"></nav>
+    <nav id="scratch-tabs" class="scratch-tabs" role="tablist" aria-label="스크래치 탭"></nav>
     <button id="open-terminal" class="icon-button" aria-label="새 탭" title="새 탭"></button>
     <span class="scratch-spacer"></span>
     <span id="dock-pane-actions"></span>
@@ -259,6 +260,7 @@
   <section id="changes-view" data-sidebar-content>
     <div id="changes-ratio-bar" class="changes-ratio-bar" hidden></div>
     <div class="changes-toolbar"><span id="git-branch"></span><button id="refresh-git" class="icon-button" title="새로고침" aria-label="새로고침"></button></div>
+    <div id="changes-switch" hidden><button type="button">목록</button><button type="button">차이</button></div>
     <div id="changes-list"></div>
     <details id="review-notes" hidden open>
       <summary><span id="review-notes-count"></span></summary>
