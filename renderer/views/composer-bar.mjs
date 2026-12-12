@@ -200,9 +200,12 @@ export function createModelPopoverController({
     const r = triggerEl.getBoundingClientRect();
     if (!r.width || !triggerEl.isConnected) return close();
     const up = r.top - 14, down = innerHeight - r.bottom - 14;
-    const width = Math.min(328, innerWidth - 16);
+    const bounds = triggerEl.closest('.agent-chat-tab, .terminal-pane')?.getBoundingClientRect();
+    const left = Math.max(8, bounds?.left ?? 8);
+    const right = Math.min(innerWidth - 8, bounds?.right ?? innerWidth - 8);
+    const width = Math.min(328, right - left);
     Object.assign(popoverEl.style, { position:'fixed', margin:'0', inset:'auto', width:width+'px',
-      maxWidth:'none', left:Math.max(8, Math.min(r.left, innerWidth-width-8))+'px',
+      maxWidth:'none', left:Math.max(left, Math.min(r.left, right-width))+'px',
       maxHeight:Math.min(440, Math.max(up, down))+'px',
       ...(up >= down ? {bottom:innerHeight-r.top+6+'px'} : {top:r.bottom+6+'px'}) });
   }

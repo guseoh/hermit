@@ -7,12 +7,13 @@ function focusResourcePane(pane) {
   selectPane(pane, true);
 }
 
+let measuredAt = '';
 async function refreshResources() {
   const summary = byId('resource-summary');
   const refresh = byId('refresh-resources');
   if (refresh.disabled) return;
   refresh.disabled = true;
-  summary.textContent = '메모리 확인 중…';
+  summary.textContent = measuredAt ? measuredAt + ' 기준 · 갱신 중…' : '메모리 확인 중…';
   try {
     const snapshot = await api.resources();
     const rows = byId('resource-rows');
@@ -42,10 +43,10 @@ async function refreshResources() {
     }
     add(partial ? '확인된 합계' : '합계', total);
     rows.lastElementChild.className = 'resource-total';
-    summary.textContent = '터미널 ' + snapshot.terminals.length + '개 · 전용 커밋 메모리 기준';
+    measuredAt = new Date().toLocaleTimeString();
+    summary.textContent = measuredAt + ' · 터미널 ' + snapshot.terminals.length + '개 · 전용 커밋 메모리 기준';
   } catch {
-    byId('resource-rows').replaceChildren();
-    summary.textContent = '메모리 정보를 읽지 못했습니다.';
+    summary.textContent = (measuredAt ? measuredAt + ' 기준 · ' : '') + '메모리 조회 실패 · 다시 시도하세요.';
   } finally { refresh.disabled = false; }
 }
 byId('refresh-resources').onclick = refreshResources;

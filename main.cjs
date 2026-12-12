@@ -54,6 +54,7 @@ async function findAgent(provider, cwd) {
 }
 const state = require('./state.cjs');
 const resourceSnapshot = require('./resources.cjs');
+const { runtime: executionRuntime } = require('./main/execution-runtime.cjs');
 const sessions = new Map();
 const sessionTails = new Map();
 const MAX_TAIL_CHARS = 24 * 1024;
@@ -135,6 +136,7 @@ function close(id) {
   ptyPump?.detach(id);
   updateSleepBlocker();
   runs?.endPane(id);
+  session.lease?.finish('cancelled');
   session.kill();
 }
 
@@ -447,6 +449,7 @@ app.whenReady().then(() => {
       runs,
       caps: capTokens,
       snapshot: () => statusView,
+      executionSnapshot: executionRuntime.inspect,
       control: {
         enabled: () => statusControl,
         isPane: id => sessions.has(id),
@@ -784,15 +787,22 @@ app.whenReady().then(() => {
       ...(statusServer ? { HERMIT_STATUS_FILE: statusServer.file } : {}),
       ...extraEnv
     };
-    const session = pty.spawn(file, args, { cwd, cols, rows, name: term, env });
+    const lease = executionRuntime.reserve('pty', id);
+    let session;
+    try {
+      session = pty.spawn(file, args, { cwd, cols, rows, name: term, env });
+      session.lease = lease;
+      lease.start(session.pid);
+    } catch (error) { lease.finish('failed'); throw error; }
     sessions.set(id, session);
     sessionTails.set(id, '');
     updateSleepBlocker();
     if (ptyPump) {
       ptyPump.attach(id, session);
-      session.onData(data => { appendSessionTail(id, data); ptyPump.data(id, data); });
-    } else session.onData(data => { appendSessionTail(id, data); window?.webContents.send('terminal-data', id, data); });
+      session.onData(data => { if (!lease.current()) return; appendSessionTail(id, data); ptyPump.data(id, data); });
+    } else session.onData(data => { if (!lease.current()) return; appendSessionTail(id, data); window?.webContents.send('terminal-data', id, data); });
     session.onExit(({ exitCode }) => {
+      lease.finish(exitCode ? 'failed' : 'exited');
       if (sessions.get(id) !== session) return;
       ptyPump?.detach(id);   // 남은 출력을 종료 알림보다 먼저 보낸다
       sessions.delete(id);

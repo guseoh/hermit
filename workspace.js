@@ -2036,6 +2036,15 @@ function executeHandoff(resolved, provider, promptText, { migrateQueue = true } 
     cwd,
     createdAt: Date.now(),
     handoffGroup: groupId,
+    handoffContext: {
+      version: 2, id: crypto.randomUUID(), source: resolved.pane?.runId ?? null,
+      turnId: liveRuns.get(resolved.pane?.runId)?.turnId ?? null,
+      from: task?.id ?? null, to: provider,
+      sourceKind: task?.provider ?? (resolved.pane ? paneAgent(resolved.pane) : 'shell'),
+      createdAt: Date.now(), characters: promptText.length,
+      estimatedTokens: window.hermitHandoffFormat?.estimateTokens(promptText),
+      migrateQueue
+    },
     handoffRoot: task?.worktree?.root ?? task?.handoffRoot ?? cwd,
     ...(provider === 'claude' ? { sessionId: crypto.randomUUID() } : {})
   };
@@ -2881,6 +2890,7 @@ function showPlanner() { return openTaskMemo(); }
 document.addEventListener('hermit-notes-folder-change', () => { exportPlanners().catch(report); });
 setTimeout(() => { exportPlanners().catch(report); }, 3000);
 // Orca's floating-terminal empty state: the quick actions that used to live in the corner popover.
+byId('quick-scratch-note').onclick = () => newNote('scratch');
 byId('floating-new-note').onclick = () => { Promise.resolve().then(() => newNote('scratch')).catch(report); };
 byId('floating-open-note').onclick = () => { Promise.resolve().then(() => showMarkdownNotes('scratch')).catch(report); };
 byId('floating-preview').onclick = () => { closeScratchChooser(false); Promise.resolve().then(() => openPreviewPanel()).catch(report); };

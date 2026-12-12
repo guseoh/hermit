@@ -162,6 +162,13 @@ function Write-HermitOffline {
 }
 
 switch ($Command) {
+    'runtime' {
+        $result = Invoke-HermitPipe @{ op = 'runtime'; version = 1 }
+        if (-not $result) { if ($Json) { '{"ok":false,"error":"offline"}' } else { Write-HermitOffline }; return }
+        if ($Json) { $result | ConvertTo-Json -Depth 6 }
+        elseif ($result.ok) { $result.executions | Format-Table kind, id, pid, state, seq }
+        else { Write-Warning $result.error }
+    }
     'status' {
         do {
             $result = Invoke-HermitPipe @{ op = 'status' }

@@ -36,6 +36,8 @@ function createRunStore({ file, now = Date.now, newId = randomUUID, onChange = (
   }
 
   function emit(run, change) {
+    run.seq = (run.seq ?? 0) + 1;
+    if (change.kind === 'turn-start' && change.changed) run.turnId = run.id + ':' + run.seq;
     schedule();
     try { onChange(snapshot(run), change); } catch {}
   }

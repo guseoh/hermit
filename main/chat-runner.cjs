@@ -227,18 +227,34 @@ function pickChatEnv(extra) {
 }
 
 function createChatRunner({ probe, shellExe, sendEvent }) {
+  const { runtime } = require('./execution-runtime.cjs');
+  const pending = new Map();
   const active = new Map(); // chatId -> child
 
   async function abort(chatId) {
+    if (pending.has(chatId)) {
+      pending.get(chatId).finish('cancelled');
+      pending.delete(chatId);
+      return true;
+    }
     const child = active.get(chatId);
     if (!child) return false;
     active.delete(chatId);
+    child.lease.finish('cancelled');
     try { await killProcessTree(child.pid); } catch { try { child.kill(); } catch {} }
     sendEvent({ chatId, type: 'aborted' });
     return true;
   }
 
-  async function send({ chatId, provider, cwd, prompt, sessionId, permissionMode = 'default', model = null, effort = null, capabilities = null, executable, extraEnv = null }) {
+  async function send(req) {
+    const lease = runtime.reserve('chat', req.chatId);
+    pending.set(req.chatId, lease);
+    try { return await launch(req, lease); }
+    catch (error) { lease.finish('failed'); throw error; }
+    finally { if (pending.get(req.chatId) === lease) pending.delete(req.chatId); }
+  }
+
+  async function launch({ chatId, provider, cwd, prompt, sessionId, permissionMode = 'default', model = null, effort = null, capabilities = null, executable, extraEnv = null }, lease) {
     if (!chatId || !['claude', 'codex'].includes(provider)) throw new Error('잘못된 채팅 요청입니다.');
     const text = String(prompt ?? '').trim();
     if (!text) throw new Error('프롬프트를 입력하세요.');
@@ -247,6 +263,7 @@ function createChatRunner({ probe, shellExe, sendEvent }) {
     const found = await probe(shellExe, provider, cwd, executable);
     if (!found?.file) throw new Error(`${provider} CLI를 찾지 못했습니다. 설치 상태를 확인하세요.`);
 
+    if (!lease.current()) throw new Error('취소된 실행입니다.');
     const executablePath = resolveChatExecutable(found.file);
     const spec = buildSpawnSpec(provider, executablePath, { prompt: text, sessionId, permissionMode, model, effort, capabilities });
     // .cmd/.bat은 Node 보안 패치(CVE-2024-27980) 때문에 shell: true로 띄운다. 경로는 따옴표로 감싸고(cmd-shell),
@@ -261,6 +278,8 @@ function createChatRunner({ probe, shellExe, sendEvent }) {
       child.stdin.end(spec.stdin, 'utf8');
     }
 
+    child.lease = lease;
+    lease.start(child.pid);
     active.set(chatId, child);
     const parser = provider === 'claude' ? parseClaudeStreamEvent : parseCodexJsonEvent;
     let sawDone = false;
@@ -268,6 +287,7 @@ function createChatRunner({ probe, shellExe, sendEvent }) {
 
     const rl = createInterface({ input: child.stdout, crlfDelay: Infinity });
     rl.on('line', line => {
+      if (!lease.current()) return;
       const events = parser(line);
       for (const ev of events) {
         if (ev.type === 'done') sawDone = true;
@@ -279,10 +299,13 @@ function createChatRunner({ probe, shellExe, sendEvent }) {
       if (stderrBuf.length > 4000) stderrBuf = stderrBuf.slice(-4000);
     });
     child.on('error', err => {
+      if (!lease.current()) return;
+      lease.finish('failed');
       if (active.get(chatId) === child) active.delete(chatId);
       sendEvent({ chatId, type: 'error', message: String(err?.message ?? err) });
     });
     child.on('close', code => {
+      lease.finish(code === 0 ? 'exited' : 'failed');
       const wasActive = active.get(chatId) === child;
       if (wasActive) active.delete(chatId);
       if (!wasActive) return; // aborted
@@ -297,7 +320,7 @@ function createChatRunner({ probe, shellExe, sendEvent }) {
   }
 
   function shutdown() {
-    for (const [id] of [...active]) abort(id).catch(() => {});
+    for (const [id] of [...pending, ...active]) abort(id).catch(() => {});
   }
 
   return { send, abort, shutdown, activeCount: () => active.size };
