@@ -1561,6 +1561,12 @@ async function reopenTaskSession(task) {
     sessionTabs.delete(task.id);
     const order = area.tabOrder.indexOf(tab);
     const next = await openTaskSession(task, { area });
+    if (!next?.activePane?.running || next.activePane.exited || next.activePane.agentState==='missing') {
+      sessionTabs.set(task.id,tab);
+      runtime(task).pane=tab.activePane;
+      activateWorkAreaTab(tab);
+      return null;
+    }
     if (next && order >= 0) { area.tabOrder = [...area.tabOrder.filter(item => item !== next).slice(0, order), next, ...area.tabOrder.filter(item => item !== next).slice(order)]; }
     await closeTab(tab, { confirm: false });
     if (next?.workArea) renderWorkArea(next.workArea);
@@ -1592,7 +1598,7 @@ window.hermitRestartResumePane = async function restartResumePane(pane, { provid
   const executable = localStorage.getItem('agent-exe-' + launcher) || undefined;
   const session = sessionId && uuidPattern.test(sessionId) ? { id: sessionId } : undefined;
   const nextPane = await openWorkspace(cwd, launcher, session, executable, area, true, tab => { tab.resumeConfig = patch; });
-  if (!nextPane) return null;
+  if (!nextPane?.running || nextPane.exited || nextPane.agentState==='missing') return null;
   if (tab?.customName) nextPane.tab.customName = tab.customName;
   if (area?.tabOrder && order >= 0) {
     const others = area.tabOrder.filter(item => item !== nextPane.tab && item !== tab);
@@ -1690,6 +1696,7 @@ api.onRunUpdate((run, change) => {
   trackRun(run);
   pane.executionSeq = run.seq;
   pane.executionStartedAt = run.startedAt;
+  if (pane.modelReservation && (pane.modelReservation.runId!==run.id || run.status==='ended')) delete pane.modelReservation;
   pane.runId = run.id;
   pane.revalidateInitialPrompt?.();
   const task = pane.tab.task;

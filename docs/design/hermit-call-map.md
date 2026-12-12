@@ -12,7 +12,7 @@
 |U2 스크롤|탭 전환, 분할, `C1` 이전 기록 메뉴|`renderer.fitPane` → `resize`, `scrollback-store.cjs`(`scrollback-*`)|`userData/scrollback`, `hermit-terminal-config-v1`|xterm, `text-viewer`, 이전 기록 탭|PTY 종료 시 detach, 기록 상한|`9zd-c1-restore`, `11-terminal-webgl`|
 |U3 현재 탭|탭 클릭, `tab.*`·`panel.*` 단축키, Ctrl+Tab|`panels.selectTab`/`activateWorkAreaTab` → `syncSelectedTerminal`|`workbench-terminal-layouts-v1`, `workbench-last-terminal-layout-v1`|왼쪽 `sidebar-row`, 오른쪽 검토 헤더, 상태줄|비터미널 선택 시 입력 대상 해제|`zz-selection-profile`, 13개 탭 100회|
 |U4 링크|Ctrl+클릭(일반 URL·OSC 8)|`terminal-config.activateWeb`/`linkHandler.activate` → `open-link`|`hermit-terminal-config-v1`(Ctrl 요구 설정)|기본 브라우저, 분할 미리보기|클릭 사건당 1회, 취소 0회|`terminal-config` 단위, Chrome 수동|
-|U5 모델 표시|모델 버튼, 팔레트, 세션 시작|`agent-strip`/`composer-bar` → `codex-models`·`agy-models`·`session-info-*`|`hermit-model-list-prefs-v1`, `hermit-recent-models-v1`, `hermit-model-alias-cache-v1`|에이전트 줄, 입력창 막대, 탭 툴팁|메뉴 닫기·공급자 변경 시 늦은 응답 폐기|`agent-capabilities`, `9z1`, `9z8`|
+|U5 모델 표시|모델 버튼, 팔레트, 세션 시작|`agent-strip`/`composer-bar` → `model-catalog`·`session-info-*`|`hermit-model-list-prefs-v1`, `hermit-recent-models-v1`, `hermit-model-alias-cache-v1`|에이전트 줄, 입력창 막대, 탭 툴팁|메뉴 닫기·공급자 변경 시 늦은 응답 폐기|`agent-capabilities`, `9z1`, `9z8`|
 |U6 선택 불가|모델·추론 메뉴 클릭|`ui/popover` 배치 → `model-switch` → `spawn`(재시작)|작업 `modelReservation`(작업 저장)|팝오버, 패인 배지|Esc·패인 이동 시 닫기, 실행 교체 시 예약 폐기|`zz-model-layout`, `model-switch`|
 |U7 Git 변경|오른쪽 변경 탭, `git-watch`|`changes-view`/`changes-tree` → `git-status`·`git-diff`·`git-stage`|`hermit-changes-tree-v1`, `hermit-changes-status-v1`, `hermit-review-*-v1`|변경 목록, diff, 커밋 상자|사라진 경로 선택 해제|`ff-g4b`, `fg-g4c`, 80개 파일 매트릭스|
 |U8 스크래치|메인 +, 팔레트, 빠른 메모|`scratch-window`/`scratchNotes` → `notes-*`·`spawn`|`hermit-scratch-window-v1`, `workbench-markdown-notes-v1`, `workbench.notes-recent-v1`|스크래치 탭, 노트 편집기|접기 시 유지, 저장 후 닫기, 셸 종료 시 PTY 정리|`zz-scratch-notes`, `zz-scratch-mixed`|
@@ -61,7 +61,7 @@
 
 <!-- call-map:begin (scripts/call-map.cjs가 생성 · 손으로 고치지 않는다) -->
 
-### IPC 채널 213개
+### IPC 채널 214개
 
 |채널|종류|preload API|메인 처리|메인 발신|렌더러 호출처|
 |---|---|---|---|---|---|
@@ -83,7 +83,7 @@
 |`agy-hooks-install`|invoke|agyHooksInstall|main/ipc/agent-extra.cjs|—|—|
 |`agy-hooks-remove`|invoke|agyHooksRemove|main/ipc/agent-extra.cjs|—|—|
 |`agy-hooks-status`|invoke|agyHooksStatus|main/ipc/agent-extra.cjs|—|—|
-|`agy-models`|invoke|agyModels|main/ipc/agent-diagnose.cjs|—|renderer/views/composer-bar.mjs|
+|`agy-models`|invoke|agyModels|main/ipc/agent-diagnose.cjs|—|—|
 |`ai-commit-message`|invoke|aiCommitMessage|main.cjs|—|renderer/git/commit-box.mjs|
 |`ai-pr-draft`|invoke|aiPullRequestDraft|main.cjs|—|renderer/git/commit-box.mjs|
 |`artifact-list`|invoke|artifactList|main/ipc/artifacts.cjs|—|renderer/views/artifacts.mjs|
@@ -107,7 +107,7 @@
 |`clipboard-read`|invoke|readClipboard|main.cjs|—|renderer/core/chat-bridge.mjs, renderer/core/terminal-config.mjs|
 |`close-terminal`|invoke|close|main.cjs|—|renderer.js|
 |`close-to-tray`|invoke|setCloseToTray|main.cjs|—|workspace.js|
-|`codex-models`|invoke|codexModels|main.cjs|—|renderer/views/composer-bar.mjs|
+|`codex-models`|invoke|codexModels|main.cjs|—|—|
 |`codex-rate-limits`|event|onCodexRateLimits|—|main.cjs|—|
 |`codex-usage`|invoke|codexUsage|main.cjs|—|—|
 |`compare-merge-files`|invoke|compareMergeFiles|main/ipc/compare-merge.cjs|—|renderer/views/compare.mjs|
@@ -193,6 +193,7 @@
 |`github-review-target`|invoke|githubReviewTarget|main.cjs|—|renderer/git/review-notes-panel.mjs|
 |`handoff-context`|invoke|handoffContext|main/ipc/handoff.cjs|—|renderer/agents/dag-runner.mjs, renderer/agents/delegate.mjs, renderer/agents/messages.mjs, renderer/agents/orchestrator.mjs 외 1|
 |`home`|invoke|home|main.cjs|—|palette.js, panels.js, renderer.js, renderer/views/settings-hub.mjs 외 4|
+|`model-catalog`|invoke|modelCatalog|main/ipc/agent-diagnose.cjs|—|renderer/views/composer-bar.mjs|
 |`note-allow-external`|invoke|noteAllowExternal|main/ipc/notes.cjs|—|workbench-tools.js|
 |`note-list`|invoke|noteList|main/ipc/notes.cjs|—|workbench-tools.js|
 |`note-migrate-drafts`|invoke|noteMigrateDrafts|main/ipc/notes.cjs|—|workbench-tools.js|

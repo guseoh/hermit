@@ -564,16 +564,33 @@ app.whenReady().then(() => {
     return result.filePaths[0] ?? null;
   });
   // 사용량은 공용 Codex 서버에 묻는다(조회용 서버를 따로 띄우지 않는다).
+  const modelCatalog = require('./main/model-catalog.cjs').createCatalog({
+    home:app.getPath('home'),
+    probe:(id,refresh)=>probe(shellExe,id,app.getPath('home'),undefined,{refresh}),
+    loaders:{
+      agy:file=>require('./main/agent-diagnose.cjs').agyModels(file,app.getPath('home'),shellExe),
+      async codex(file) {
+        // 한도 조회 연결은 이전 로그인으로 실행 중일 수 있다.
+        const host = new CodexHost({home:app.getPath('home'), clientInfo:codexHost.clientInfo,
+          start:()=>serverCommand(shellExe,file)});
+        try { return await listCodexModels(host); }
+        finally { await host.shutdown(); }
+      }
+    }
+  });
   handle('codex-models', async () => {
     const installed = await probe(shellExe, 'codex', app.getPath('home'));
     if (!installed) return [];
     codexExecutable ??= installed.file;
-    const result = await codexHost.request('model/list', {limit: 100});
+    return listCodexModels(codexHost);
+  });
+  async function listCodexModels(host) {
+    const result = await host.request('model/list', {limit: 100});
     return (result?.data ?? []).filter(m => !m.hidden && /^[a-z0-9._:-]{1,64}$/i.test(m.model || m.id || '')).map(m => ({
       id: m.model || m.id, label: m.displayName || m.model || m.id, desc: m.isDefault ? 'CLI 기본 모델' : 'Codex 목록',
       efforts: (m.supportedReasoningEfforts ?? []).map(e => e.reasoningEffort).filter(Boolean)
     }));
-  });
+  }
   handle('codex-usage', async () => {
     const installed = await probe(shellExe, 'codex', app.getPath('home'));
     if (!installed) return null;
@@ -815,7 +832,8 @@ app.whenReady().then(() => {
     startTerminal(id, shellExe, args, { cwd, cols, rows }, !login && agentHooks ? agentHooks.env(id) : {});
     // 에이전트를 띄운 터미널: 외부 제어는 따로 허용해야 받는다(main/status-pipe.cjs). 표시는 세션과 함께 사라진다.
     if (launcher !== 'shell') { const started = sessions.get(id); if (started) started.hermitAgent = true; }
-    return { permission };
+    const argument = flag => args.includes(flag) ? args[args.indexOf(flag)+1] : null;
+    return {permission,model:argument('-WorkbenchModel'),effort:argument('-WorkbenchEffort')};
   });
   function startTerminal(id, file, args, { cwd, cols, rows }, extraEnv = {}) {
     const term = 'xterm-256color';
@@ -999,7 +1017,7 @@ app.whenReady().then(() => {
   });
   // 도메인별 IPC(main/ipc/*.cjs). 새 기능은 main.cjs 대신 여기에 파일을 더한다.
   require('./main/ipc/index.cjs').registerAll({
-    handle, app, shell, dialog, shellExe, changes, files, probe, codexHost, sessionBus,
+    handle, app, shell, dialog, shellExe, changes, files, probe, codexHost, modelCatalog, sessionBus,
     claudeAuthStatus, agentHooksReady: () => !!agentHooks,
     capTokens, statusFile: () => statusServer?.file ?? null,
     updateNotesFile, checkForUpdate,

@@ -32,6 +32,15 @@ export function settingsQueryAlternatives(raw) {
   return out;
 }
 
+// 진단 화면은 정해진 상태만 번역한다. 경로·명령 출력·오류 문자열은 렌더링하지 않는다.
+export function describeSupport(caps) {
+  if (caps?.status==='failed') return '⚠ CLI 도움말 실행 실패';
+  if (!caps?.installed || caps.status==='unknown') return '? 지원 미확인 · 설치 또는 응답 확인 필요';
+  const label = v=>v===true?'지원':v===false?'미지원':'미확인';
+  return '모델 '+label(caps.model?.supported)+' · 추론 '+label(caps.effort?.supported)+
+    (caps.cached?' · CLI 도움말 캐시':' · CLI 도움말');
+}
+
 export function matchesSettingsQuery(haystack, alternatives) {
   const text = String(haystack ?? '').toLowerCase();
   return alternatives.some(tokens => tokens.every(token => text.includes(token)));

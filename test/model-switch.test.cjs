@@ -90,3 +90,13 @@ test('E3 didConfigSwitchConfirm: 재개 재시작 뒤 모델·추론 확인', as
     session: { model: 'gpt-5.3-codex', updatedAt: 1500 }
   }), false);
 });
+
+test('모델과 추론 모두 관측돼야 적용 확인',async()=>{
+  const {didConfigSwitchConfirm, didModelSwitchConfirm}=await load();
+  const request={targetModel:'opus',targetEffort:'xhigh'};
+  for(const effort of [undefined,'low','xhigh']){
+    assert.equal(didConfigSwitchConfirm({...request,session:{model:'claude-opus-4',effort,updatedAt:999}}),effort==='xhigh');
+  }
+  assert.equal(didModelSwitchConfirm({...request,session:{lastModelSwitch:{model:'sonnet',at:10}}}),false);
+  assert.equal(didConfigSwitchConfirm({targetModel:'gpt-5',session:{model:'gpt-5-mini'}}),false);
+});

@@ -1554,6 +1554,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
       delete taskCfg.modelReservation;
       persist();
     }
+    pane.launchConfig = {model:started?.model,effort:started?.effort};
     pane.launchPermission = started?.permission ?? null;
     pane.wantedPermission = launchOptions?.permission ?? null;
     if (!panes.has(id)) {

@@ -1,6 +1,6 @@
 // T10: 모델·추론 메뉴를 실제 마우스·키보드 사건으로 고른다. 두 경로가 같은 결과를 내고, 더블클릭·연타·누르고 있는 Enter에도
 // 설정 적용은 한 번만 나간다. 메뉴는 열릴 때 고른 항목에 초점을 두고, 적용·Esc 뒤 초점은 원래 단추로 돌아온다.
-module.exports = async ({ command, evaluate, assert, fixtures, sleep }) => {
+module.exports = async ({ command, evaluate, assert, fixtures, sleep, waitFor }) => {
   const cwd = JSON.stringify(fixtures[0].cwd);
   const click = async (point, count = 1) => {
     for (let n = 1; n <= count; n++) for (const type of ['mousePressed', 'mouseReleased'])
@@ -34,7 +34,9 @@ module.exports = async ({ command, evaluate, assert, fixtures, sleep }) => {
   try {
     // ── 마우스 ──
     await click(await at('.agent-strip-model'));
-    await sleep(120);
+    // 첫 조회 중 보이는 기본 목록과 이후 CLI 목록은 서로 다를 수 있다.
+    const loaded = () => waitFor(()=>evaluate('!__t10.pane.section.querySelector(".agent-strip-popover .cmp-model-list .cmp-pop-title").textContent.includes("조회 중")'),'model catalog',30000);
+    await loaded();
     let s = await state();
     assert.equal(s.open, true, 'mouse open');
     assert.equal(s.focus, '', 'mouse open focuses chosen row (CLI 기본값 행 data-model-id="")');
@@ -56,11 +58,11 @@ module.exports = async ({ command, evaluate, assert, fixtures, sleep }) => {
     // ── 키보드 ── 같은 결과(다른 모델 + medium)를 키만으로 만든다.
     await evaluate(`Object.assign(__t10.pane,{nextModel:null,nextEffort:null}); hermitAgentStrip.syncPane(__t10.pane); __t10.pane.section.querySelector('.agent-strip-model').focus(); 0`);
     await key('Enter', { repeat: 3 });                                               // 누르고 있어도 한 번만 열림
-    await sleep(120);
+    await loaded();
     s = await state();
     assert.deepEqual([s.open, s.focus], [true, ''], 'keyboard open focuses chosen row');
     // 모델 행까지 화살표로 이동 후 Enter(반복 포함).
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < models.length + 6; i++) {
       if ((await state()).focus === models[1]) break;
       await key('ArrowDown');
     }

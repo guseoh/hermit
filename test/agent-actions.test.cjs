@@ -79,9 +79,10 @@ test('E3 canRestartResume & resolveAgentAction: UUID 세션·기록·유휴·도
     provider: 'codex',
     sessionId: validId,
     model: 'gpt-5.4',
+    permission: 'plan',
     queueCount: 2
   });
-  assert.match(confirm.cmd, /^codex resume 11111111… -m gpt-5\.4$/);
+  assert.match(confirm.cmd, /^codex resume 11111111… -m gpt-5\.4 --sandbox read-only$/);
   assert.match(confirm.message, /대기열 2건은 옮겨집니다/);
 });
 

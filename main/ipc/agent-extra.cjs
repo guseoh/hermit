@@ -82,7 +82,7 @@ module.exports = context => {
   handle('agy-hooks-status', () => agyHooksStatus());
   handle('agy-hooks-install', () => agyHooksInstall(userData ? { script: stableHookScript(userData) } : {}));
   handle('agy-hooks-remove', () => agyHooksRemove());
-  handle('agent-cli-config', (_event, provider) => {
+  handle('agent-cli-config', provider => {
     if (typeof provider !== 'string' || !['claude', 'codex', 'agy'].includes(provider.trim().toLowerCase())) {
       return { provider: '', model: null, effort: null, source: null, found: false };
     }

@@ -558,7 +558,9 @@ async function saveNoteBeforeClose(tab, reveal) {
     if (choice === 'secondary') { tab.discarded = true; return true; }
     if (choice !== true || !await chooseNotesFolder()) return false;
   }
-  const saved = await tab.flushSave?.();
+  let saved;
+  try { saved = await tab.flushSave?.(); }
+  catch { saved = {ok:false}; }
   if (tab.dirty && saved?.ok !== false && (tab.file || tab.text.trim())) {
     reveal();
     toast('저장 중 내용이 변경되어 메모를 열어 두었습니다.',{kind:'warn'});
@@ -1002,14 +1004,24 @@ function buildNoteTab(note) {
 window.scratchNotes = (() => {
   const notes = new Set();
   let current = null;
+  const entries = new Map();
+  function model() {
+    const live = new Set([...dockTabs(), ...notes]);
+    for (const tab of entries.keys()) if (!live.has(tab)) entries.delete(tab);
+    for (const tab of live) {
+      const kind = notes.has(tab) ? 'note' : 'terminal';
+      if (!entries.has(tab)) entries.set(tab, {kind, id:kind+':'+tab.id, location:'scratch', tab});
+    }
+    return {items:[...entries.values()], selectedId:scratchChoosing ? null : entries.get(current ?? scratchCurrent)?.id ?? null};
+  }
   function neighbor(tab) {
-    const all = [...dockTabs(),...notes];
+    const all = model().items.map(item=>item.tab);
     const i = all.indexOf(tab);
     return all[i+1] ?? all[i-1];
   }
   function recent() {
     const rows = loadRecentExternalNotes().slice(0,5).map(({name,file})=>['최근 · '+name,async()=>{
-      try {showNote({id:crypto.randomUUID(),...await api.noteRead(file)},'scratch');}
+      try {await api.noteAllowExternal(file); showNote({id:crypto.randomUUID(),...await api.noteRead(file)},'scratch');}
       catch {toast('파일을 다시 선택하세요.',{kind:'warn',action:{label:'열기',run:()=>openMarkdownFile('scratch')}});}
     }]);
     return rows.length ? [null,...rows] : [];
@@ -1031,7 +1043,7 @@ window.scratchNotes = (() => {
     notes.add(tab);
     current = tab;
     tab.onRename = renderSidebar;
-    byId('terminals').append(tab.host);
+    if (tab.host.parentNode !== byId('terminals')) byId('terminals').append(tab.host);
     tab.host.hidden = false;
     renderSidebar();
     tab.focusEditor?.();
@@ -1085,8 +1097,19 @@ window.scratchNotes = (() => {
       chip.append(pick,x);
       nodes.push(chip);
     }
+    const {items, selectedId} = model();
+    const order = new Map(items.map(({id},i)=>[id,i]));
+    for (const node of nodes) {
+      const {noteId, terminalTabId} = node.dataset;
+      if (!noteId && !terminalTabId) continue;
+      const id = noteId ? 'note:'+noteId : 'terminal:'+terminalTabId;
+      node.dataset.scratchId = id;
+      node.dataset.active = String(id === selectedId);
+      node.querySelector('[role=tab]')?.setAttribute('aria-selected',node.dataset.active);
+    }
+    nodes.sort((a,b)=>(order.get(a.dataset.scratchId) ?? Infinity)-(order.get(b.dataset.scratchId) ?? Infinity));
   }
-  return {show,hide,remove,close,render,neighbor,recent,has:tab=>notes.has(tab),get current(){return current;}};
+  return {model,show,hide,remove,close,render,neighbor,recent,has:tab=>notes.has(tab),get current(){return current;}};
 })();
 
 function showNote(note, area) {
@@ -1103,13 +1126,14 @@ function showNote(note, area) {
     return;
   }
   const tab = buildNoteTab(note);
-  if (area === 'scratch') return window.scratchNotes.show(tab);
-  if (area) {
+  if (area === 'scratch') window.scratchNotes.show(tab);
+  else if (area?.panel && panelTree.contains(area.panel)) {
     attachWorkAreaTab(tab, area);
     activateWorkAreaTab(tab);
   } else {
     floatingNotes.show(tab);
   }
+  return tab;
 }
 
 let noteExitPending = false;
@@ -1271,13 +1295,7 @@ function newNote(area) {
   const titles = new Set([...noteTabs.values()].map(tab=>tab.name));
   while (titles.has('제목 없는 메모 '+n)) n++;
   const name = area === 'scratch' ? '제목 없는 메모 '+n : '제목 없는 노트';
-  const tab = buildNoteTab({ id: crypto.randomUUID(), name, emptyTitle:name, text: '', cwd: reviewCwd() });
-  if (area === 'scratch') window.scratchNotes.show(tab);
-  else if (area?.panel && panelTree.contains(area.panel)) {
-    attachWorkAreaTab(tab, area);
-    activateWorkAreaTab(tab);
-  } else floatingNotes.show(tab);
-  return tab;
+  return showNote({ id: crypto.randomUUID(), name, emptyTitle:name, text: '', cwd: reviewCwd() }, area);
 }
 async function openMarkdownFile(area) {
   const result = await api.openMarkdownNote(reviewCwd());
@@ -1290,7 +1308,7 @@ async function openMarkdownFile(area) {
 async function showMarkdownNotes(area = workAreaFor()) {
   const content = toolDialog('Markdown 노트');
   const topBar = toolElement('div', '', 'tool-actions');
-  const createBtn = button('새 노트', () => { toolsDialog.close(); newNote(area === 'scratch' ? area : undefined); });
+  const createBtn = button('새 노트', () => { toolsDialog.close(); newNote(area); });
   createBtn.className = 'primary';
   const openBtn = button('파일 열기…', async () => { toolsDialog.close(); await openMarkdownFile(area); });
   const folderBtn = button(cachedNotesFolder ? '노트 폴더 변경…' : '노트 폴더 선택…', async () => {

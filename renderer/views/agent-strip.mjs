@@ -123,7 +123,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       worktree: Boolean(task?.worktree),
       model: task?.model ?? pane?.nextModel ?? null,
       effort: task?.effort ?? pane?.nextEffort ?? null,
-      permission: task?.permission ?? pane?.nextPermission ?? 'default',
+      permission: task?.permission ?? pane?.nextPermission ?? pane?.launchPermission ?? 'default',
       session,
       pane,
       item,

@@ -89,3 +89,11 @@ test('capabilities: 버전별 캐시를 재사용하고 버전이 바뀌면 다�
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('CLI 도움말 시간 초과와 실행 오류는 캐시하지 않는다',async()=>{
+  for (const [code,status] of [['ETIMEDOUT','unknown'],['ENOENT','failed']]){
+    const result=await capabilities('claude',{probe:async()=>({file:'cli'}),execHelp:async()=>{throw Object.assign(Error('private'),{code})}});
+    assert.equal(result.status,status);
+    assert.ok(!JSON.stringify(result).includes('private'));
+  }
+});

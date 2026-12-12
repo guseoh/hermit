@@ -22,8 +22,13 @@ module.exports=async({evaluate,assert})=>{
     for(let i=0;i<4;i++){
       await hermitIssueDiagnostic(i);
       const host=document.querySelector('#workbench-tools-dialog .tool-content');
-      rows.push([!!host.querySelector('[role=status]')?.textContent,host.querySelectorAll('button').length]);
-      toolsDialog.close();
+      const text=host.querySelector('[role=status]')?.textContent;
+      rows.push([!!text && !/Users|token=|https?:|secret/i.test(text),host.querySelectorAll('button').length]);
+      [...host.querySelectorAll('button')].find(b=>b.textContent==='관련 설정').click();
+      await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+      const field=byId('app-settings').querySelector(['[data-key=scrollback]','[data-key=linkModifier]','#settings-agent-models','[name=notifications]'][i]);
+      if(!field?.getClientRects().length)throw Error('설정 이동 '+i);
+      byId('app-settings').close();
     }
     return [before===JSON.stringify(hermitTerminalConfig.get()),...rows];
   })()`);

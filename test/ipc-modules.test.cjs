@@ -10,5 +10,6 @@ test('main/ipc의 모듈이 모두 함수를 내보내고, 채널 이름이 겹�
   const names = registerAll({ handle: channel => channels.push(channel), app: {}, shell: {}, dialog: {}, getWindow: () => null, send() {} });
   const files = fs.readdirSync(path.join(__dirname, '..', 'main', 'ipc')).filter(name => name.endsWith('.cjs') && name !== 'index.cjs').sort();
   assert.deepEqual(names, files);
+  assert.ok(channels.includes('model-catalog'));
   assert.equal(new Set(channels).size, channels.length, '같은 채널을 두 번 등록하지 않는다');
 });

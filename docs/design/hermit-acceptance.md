@@ -10,7 +10,7 @@
 |인계·스크롤|executeHandoff → turns-queue / deliveries → ptyBridge → xterm|수락 전 보류, 실행 교체 시 자동 전송 금지, PTY detach|9f, 9g, 9q, queue-journal|
 |현재 탭|selectTab / 패널 포커스 → syncSelectedTerminal → sidebar-row|비터미널 선택 시 입력 대상 해제|선택 100회|
 |링크|OSC 8 / WebLinks → activateWeb → open-link → 기본 앱|클릭 이벤트별 한 번, 취소 시 호출 없음|링크·외부 앱|
-|모델 목록|agent-capabilities / codex-models / agy-models → composer-bar|메뉴 닫기와 공급자 변경 시 늦은 응답 폐기|agent-capabilities, 9z1|
+|모델 목록|agent-capabilities / model-catalog → composer-bar|메뉴 닫기와 공급자 변경 시 늦은 응답 폐기|agent-capabilities, 9z1|
 |모델 적용|agent-strip / composer-dock → model-switch → spawn → WorkbenchLaunchArgs|실행 교체·취소·탭 종료 시 예약 폐기|9z8, model-switch|
 |Git|changes-view → workspace 높이 배분 → patch-review|사라진 경로 선택 해제|대량 파일·작은 화면|
 |스크래치|메뉴 / 팔레트 → scratchNotes / dockTabs → 편집기 또는 셸|접기 시 유지, 저장 후 닫기, 셸 종료 시 PTY 정리|86, 97, 9l, zz|
@@ -52,6 +52,37 @@
 |B4|기존 배치와 분리·복귀 시험|설치본 재시작 후 복구|
 |B5|세 해상도와 세 배율에서 알림과 메모 영역 겹침 0px|모든 좁은 화면 명령 접근성|
 |C1|Claude 모델 메뉴에서 팔레트 메모로 전환 시 메뉴 닫힘, 편집기 포커스와 모델·추론 유지|다른 공급자의 실제 입력 전달 횟수|
+
+### 3단계 검증 기록 · 2026-12-12
+
+**G2 보류.** 기능별 시험과 일상 흐름 전체의 결과를 분리했다. 실제 로그인 전환과 실세션 변경 수락을 모의 시험으로 대체하지 않았다.
+
+|작업과 선행|변경 파일|재현 입력과 변경 전후|근거와 한계|
+|---|---|---|---|
+|T13 · T07, T11|workbench-tools.js|셸과 메모를 따로 나열하던 화면을 종류·ID·참조가 있는 한 순서로 정렬한다. 닫힌 상태에서 빠른 메모를 열면 PTY +0, 메모 +1이다. 접기와 복귀 뒤 선택 범위 1~3이 유지된다. 저장 예외에도 닫지 않고 분리 전 초안을 유지한다.|t13-scratch-notes, 86, 9l, zz-scratch-notes, zz-scratch-mixed, zz-model-note. 한글과 Enter 입력 시 셸 데이터 0건. OS IME 조합 중 전환은 미확인.|
+|T14 · T01|agents.js, main.cjs, main/model-catalog.cjs, main/agent-diagnose.cjs, main/ipc/agent-{diagnose,extra}.cjs, preload.cjs, renderer/views/composer-bar.mjs|공급자 단위 목록에서 실행 파일·설정 위치·로그인 파일 변경을 반영한 캐시로 전환했다. 5분 만료 후 재조회하며 실패 시 이전 성공 시각 또는 기본 목록을 표시한다. 제거된 항목과 별칭을 구분하고 프리셋은 유지한다.|model-catalog, model-names, cli-config-reader, agent-capabilities, ipc-modules. 임시 설정 경로와 로그인 파일 변경은 모의 검증이다. 실제 계정 전환 및 OS 자격 증명 저장소에서만 바뀌는 로그인은 미확인.|
+|T15 · T04, T10, T14|renderer.js, workspace.js, renderer/core/{agent-actions,model-switch}.mjs, renderer/views/{agent-strip,composer-bar,composer-dock,model-switch}.mjs|관측값·실행 인수·다음 시작을 구분한다. 모델만 맞던 확인 조건에 추론도 포함했다. 현재 low에서 xhigh 요청 시 low 관측은 미확인으로 남는다. 확인 취소·승인 대기 전환 시 재시작 0회, 유휴 상태의 동시 변경 1회, plan 권한 유지.|model-switch, agent-actions, launch-permission, t10-model-menu, t15-model-apply, 9z1, 9z8, zz-model-layout. T15는 PTY에서 재시작 함수를 대체했다. 실제 CLI의 설정 수락과 모든 권한 조합은 미확인.|
+|T16 · T05, T11, T12, T15|main/agent-diagnose.cjs, renderer/core/settings-search.mjs, renderer/views/settings-hub.mjs|조회 실패를 시간 초과와 실행 오류로 분리하고 모델·추론 지원과 도움말 출처만 표시한다. 네 증상에서 해당 설정으로 이동한 뒤 터미널 설정 JSON 변화 0건.|settings-search, agent-capabilities, zz-control-visibility. 경로·토큰·쿼리·출력 원문을 진단 문자열에 포함하지 않는다.|
+
+#### 최초 제보별 근거
+
+|제보|재현 입력|수정 결과 및 근거|
+|---|---|---|
+|U1 알림|서로 다른 작업의 같은 오류|대상별 이동은 기존 t05 및 이번 tg2에서 확인. Windows 알림 요청 성공, 이번 표시·클릭은 미확인.|
+|U2 스크롤|일반·대체 화면에서 휠|tg2 일반 화면 이동 확인. zz-native-acceptance에서 Codex·agy 대체 화면, Claude 일반 화면 이벤트 각 1회. 세 화면 모두 baseY 0이라 실제 기록 이동은 보류.|
+|U3 현재 탭|화면 밖 13번째 행 선택|기존 T07의 선택과 노출 분리 결과 유지. 연속 실행 p95 경계는 미해결.|
+|U4 링크|일반 URL, OSC 8, 취소|t12-terminal-links에서 각 경로 1회, 취소 0회. 네이티브 로컬 페이지 요청 1회. tg2 재시험은 링크 로그 대기 실패.|
+|U5 모델 표시|현재 low와 선택 xhigh|T15에서 관측과 요청을 구분하고 불일치를 성공으로 처리하지 않는다.|
+|U6 선택 불가|작은 화면에서 목록 갱신 후 방향키와 Enter|기본 목록과 실제 목록 간 교체로 t10 첫 시험 실패. 조회 완료 후 같은 목록에서 마우스·키보드 적용 각 1회. zz-model-layout 분할 배치 확인.|
+|U7 Git 변경|1000×480의 목록과 비교 화면|t09 단독 기준 비교 영역 120px, 겹침 0px. tg2 마지막 파일은 보류.|
+|U8 스크래치|닫힌 상태에서 메모 생성|T13의 스크래치 편집기 1개, 별도 노트 창 생성 없이 본문 편집.|
+
+#### 재현 명령과 복귀
+
+- 단위 시험은 `node --test`에 위 시험 이름의 `test/<이름>.test.cjs`를 지정한다. composer-rules, agent-extra, call-map도 확인했다. IPC 지도는 `node scripts/call-map.cjs`로 갱신했다.
+- 화면 시험은 `$env:HERMIT_SMOKE_ONLY='t13,86-,9l-,zz-scratch,zz-model-note'; node test/ui-smoke.cjs`와 같은 방식으로 실행한다. 추가 통과 묶음은 `t10-model-menu,t15,zz-control-visibility,zz-model-layout`, `9z1,9z8,t09-git-layout`, `t12-terminal-links,t15,zz-control-visibility,zz-model-note`다. 네이티브 시험은 아래 재현 조건을 따른다. 실제 CLI에 프롬프트를 보내지 않았다.
+- `$env:HERMIT_SMOKE_ONLY='tg2-daily-flow'; node test/ui-smoke.cjs`는 1000×480 분할에서 실제 Chromium 입력과 모의 인계를 조합했다. 첫 실행은 모의 CLI 제출 2건 후 마지막 Git 비교 화면 대기 시간 초과. 목록 갱신 뒤 버튼에 초점을 맞추고 Enter로 여는 방식으로 바꾼 재시험은 링크 호출 기록 대기 시간 초과. 다음 확인은 휠 직후 뷰포트 안정화와 링크 좌표, 마지막 행 가림 여부다. 단독 성공을 통합 성공으로 합산하지 않는다.
+- 복귀하려면 편집 중인 문서를 저장하고 앱을 종료한 뒤 기준 44aa1b0과 비교해 해당 작업의 변경분만 되돌린다. T14의 IPC 등록·preload·조회 모듈과 T15의 UI 변경은 함께 복귀한다. 사용자 데이터 경로·appId·기존 프리셋의 변환이나 마이그레이션은 없다.
 
 ### 재현과 복귀
 
@@ -201,7 +232,7 @@
 - [x] 분할·병합·탭 이동 이후 스크롤 복원 · t11-scroll-restore
 - [x] 2,000줄 출력과 탭 12개 환경 검증 · t11-scroll-restore
 - [x] 이어받기 이후 300줄 출력 검증 · t11-scroll-restore(이전 기록 되살림 + 300줄)
-- [ ] 실제 Claude·Codex 등 CLI별 마우스 휠 동작 검증 **미확인 · 제어 문자로 흉내만, 실제 CLI 재확인 필요**
+- [ ] 실제 Claude·Codex 등 CLI별 마우스 휠 동작 검증 **일부 확인 · 세 CLI에서 휠 이벤트 각 1회, 이전 출력으로 이동은 미확인**
 
 ### T12. 터미널 링크 Ctrl+클릭
 
@@ -215,43 +246,43 @@
 
 ### T13. 스크래치 터미널 및 Markdown 통합
 
-- [ ] 터미널과 노트를 통합된 탭 데이터 모델로 관리
-- [ ] 새 Markdown·기존 파일·최근 파일의 열기 위치 통일
-- [ ] 스크래치 비활성 상태에서 메모 직접 실행
-- [ ] 노트 생성 시 불필요한 PTY 생성 0건 검증
-- [ ] 중복 파일 열기 방지
-- [ ] 스크래치 접기·복귀 후 편집 위치 유지
-- [ ] 분리·재결합 이후 초안 보존
-- [ ] 저장 실패 시 초안 복원
-- [ ] 노트 입력이 뒤의 터미널에 전달되지 않도록 검증
-- [ ] 터미널 전용 명령에서 노트 제외
+- [x] 터미널과 노트를 통합된 탭 데이터 모델로 관리
+- [x] 새 Markdown·기존 파일·최근 파일의 열기 위치 통일
+- [x] 스크래치 비활성 상태에서 메모 직접 실행
+- [x] 노트 생성 시 불필요한 PTY 생성 0건 검증
+- [x] 중복 파일 열기 방지
+- [x] 스크래치 접기·복귀 후 편집 위치 유지
+- [x] 분리·재결합 이후 초안 보존
+- [x] 저장 실패 시 초안 복원
+- [x] 노트 입력이 뒤의 터미널에 전달되지 않도록 검증
+- [x] 터미널 전용 명령에서 노트 제외
 
 ### T14. 에이전트 모델 최신화
 
-- [ ] 전체 에이전트 공급자의 모델 목록 관리 통합
-- [ ] 공급자별 모델 조회 어댑터
-- [ ] 모델 목록 출처·조회 시각·만료 정보 관리
-- [ ] 계정 및 실행 환경별 캐시 분리
-- [ ] 모델별 추론 수준 지원 범위 정규화
-- [ ] 제거된 모델과 신규 모델 처리
-- [ ] 별칭 및 사용자 추가 모델 처리
-- [ ] 숨김 모델·최근 사용 모델 병합
-- [ ] 오프라인 환경의 안전한 대체 목록
-- [ ] 기존 프리셋 무단 변경 방지
+- [x] 전체 에이전트 공급자의 모델 목록 관리 통합
+- [x] 공급자별 모델 조회 어댑터
+- [x] 모델 목록 출처·조회 시각·만료 정보 관리
+- [x] 계정 및 실행 환경별 캐시 분리
+- [x] 모델별 추론 수준 지원 범위 정규화
+- [x] 제거된 모델과 신규 모델 처리
+- [x] 별칭 및 사용자 추가 모델 처리
+- [x] 숨김 모델·최근 사용 모델 병합
+- [x] 오프라인 환경의 안전한 대체 목록
+- [x] 기존 프리셋 무단 변경 방지
 - [ ] 로그인 계정 변경 후 목록 격리 검증
 
 ### T15. 현재 모델과 추론 수준 UI 개선
 
 - [x] 모델과 추론 수준을 각각 명확히 표시하는 UI
 - [x] 현재 실행값과 다음 실행 예약값 구분
-- [ ] 실제 CLI 적용값과 설정값 구분
-- [ ] 모델·추론 동시 변경 요청 지원
-- [ ] 적용 가능·재시작 필요·지원 불명 상태 구분
-- [ ] 적용 실패 사유 표시
-- [ ] 실행 중인 에이전트의 안전한 설정 변경
-- [ ] 재시작 확인 취소 시 변경 취소
-- [ ] 닫힌 탭의 설정이 새 탭에 적용되는 문제 방지
-- [ ] 기존 권한 설정 보존
+- [x] 실제 CLI 적용값과 설정값 구분
+- [x] 모델·추론 동시 변경 요청 지원
+- [x] 적용 가능·재시작 필요·지원 불명 상태 구분
+- [x] 적용 실패 사유 표시
+- [x] 실행 중인 에이전트의 안전한 설정 변경
+- [x] 재시작 확인 취소 시 변경 취소
+- [x] 닫힌 탭의 설정이 새 탭에 적용되는 문제 방지
+- [x] 기존 권한 설정 보존
 
 ### T16. 설정 검색 및 진단 연결
 
@@ -260,11 +291,11 @@
 - [x] 모델 조회 실패 진단
 - [x] 알림 미수신 진단
 - [x] 설정 검색과 명령 팔레트 결과 통일
-- [ ] 현재 대상 에이전트와 실제 지원 상태 표시
-- [ ] 관련 설정으로 이동
+- [x] 현재 대상 에이전트와 실제 지원 상태 표시
+- [x] 관련 설정으로 이동
 - [x] 진단 재조회 기능
-- [ ] 지원 불명과 실행 실패 구분
-- [ ] 진단 결과의 민감 정보 제거
+- [x] 지원 불명과 실행 실패 구분
+- [x] 진단 결과의 민감 정보 제거
 - [x] 진단 조회만으로 설정이 변경되지 않도록 검증
 
 ### G2. 일상 작업 흐름 승인

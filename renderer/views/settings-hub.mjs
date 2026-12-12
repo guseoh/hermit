@@ -2,7 +2,7 @@
 //   외관 & 테마 · 터미널 · 셸 & 에이전트 프로필 · 작업공간 & Worktree · 지침 & MCP · 알림 & 업데이트 · 단축키 & 상태바
 // 터미널 설정은 renderer/core/terminal-config.mjs, 프로필은 renderer/core/profiles.mjs, 단축키는 keybindings.js가 저장한다.
 // 바꾸면 바로 반영되고(열린 터미널 포함), 따로 저장 단추가 없다.
-import { settingsQueryAlternatives, matchesSettingsQuery } from '../core/settings-search.mjs';
+import { describeSupport, settingsQueryAlternatives, matchesSettingsQuery } from '../core/settings-search.mjs';
 import { schemes, colorKeys, ansiKeys, schemeTheme } from '../core/terminal-schemes.mjs';
 import { loadPolicy, savePolicy, setRoleRule, POLICY_PERMISSIONS, PERMISSION_LABELS } from '../core/agent-policy.mjs';
 import { VALID_EFFORT_VALUES } from '../core/model-switch.mjs';
@@ -833,6 +833,7 @@ function buildTerminalPane() {
   const rightClick = segmented('오른쪽 단추', [['menu', '메뉴'], ['paste', '바로 붙여넣기']], 'menu', value => update({ rightClick: value }));
   const bell = segmented('벨', [['off', '끔'], ['visual', '화면 깜빡임'], ['notify', 'Windows 알림']], 'visual', value => update({ bell: value }));
   const linkModifier = toggle(true, value => update({ linkModifier: value }), '링크는 Ctrl+클릭으로 열기');
+  linkModifier.dataset.key='linkModifier';
   const altScroll = toggle(true, value => update({ altScrollArrows: value }), '전체 화면 앱에서 휠을 화살표 키로 보내기');
   const keepScrollback = toggle(false, value => update({ keepScrollback: value }), '스크롤백 보존');
   pane.append(fonts,
@@ -1059,16 +1060,21 @@ const issues = [
 window.hermitIssueDiagnostic = async index => {
   const [label,tab] = issues[index];
   let revision = 0;
+  const selected = () => {
+    const id = window.hermitSelection?.get()?.input?.paneId;
+    const pane=currentPane();
+    return !id || pane?.id===id ? pane : null;
+  };
   const view = toolDialog(label+' · 진단');
   const output = el('p');
   output.setAttribute('role','status');
   const refresh = async () => {
     const ticket = ++revision;
-    const pane = currentPane();
+    const pane = selected();
     const provider = window.hermitTerminalConfig.runningAgent(pane);
     const cfg = window.hermitTerminalConfig.get();
     const execution = pane?.runId;
-    const target = provider || (pane ? '셸' : '선택한 터미널 없음');
+    const target = window.hermitAgents.isAgent(provider) ? provider : (pane ? '셸' : '선택한 터미널 없음');
     const activeBuffer = pane?.terminal.buffer.active;
     const info = [
       activeBuffer?.type==='alternate' ? '대체 화면 · 휠은 CLI가 처리합니다.' : '스크롤 기록 '+(activeBuffer?.baseY ?? 0)+'줄',
@@ -1078,21 +1084,32 @@ window.hermitIssueDiagnostic = async index => {
     ];
     output.textContent=target+' · '+info[index];
     if (index===2) {
-      const c=provider ? await api.agentCapabilities(provider,{refresh:true}).catch(()=>null) : null;
+      const c=window.hermitAgents.isAgent(provider) ? await api.agentCapabilities(provider,{refresh:true}).catch(()=>null) : null;
       if (ticket!==revision || !view.isConnected) return;
-      if (pane!==currentPane() || execution!==pane?.runId || provider!==window.hermitTerminalConfig.runningAgent(pane)) {
+      if (pane!==selected() || execution!==pane?.runId || provider!==window.hermitTerminalConfig.runningAgent(pane)) {
         output.textContent='대상이 변경됐습니다. 다시 조회하세요.';
         return;
       }
-      const support = value=>value===true?'지원':value===false?'미지원':'미확인';
-      output.textContent=target+' · '+(!provider?'에이전트를 선택하세요.':!c?'조회 실패':
-        !c.installed?'설치 미확인':'모델 '+support(c.model?.supported)+' · 추론 '+support(c.effort?.supported));
+      output.textContent=target+' · '+(!window.hermitAgents.isAgent(provider)?'에이전트를 선택하세요.':describeSupport(c));
     }
   };
   const retry = el('button','','재조회'), settings = el('button','','관련 설정');
   retry.type=settings.type='button';
   retry.onclick=refresh;
-  settings.onclick=()=>{toolsDialog.close();openAppSettings();selectTab(tab,true);};
+  settings.onclick=()=>{
+    toolsDialog.close();
+    openAppSettings();
+    selectTab(tab,true);
+    requestAnimationFrame(()=>{
+      const selector=['[data-key=scrollback]','[data-key=linkModifier]','#settings-agent-models','[name=notifications]'][index];
+      const field=document.querySelector('#app-settings '+selector);
+      if (!field) return;
+      field.scrollIntoView({block:'center'});
+      (field.querySelector('button,input') ?? field).focus({preventScroll:true});
+      (field.closest('.settings-hub-row') ?? field).animate(
+        [{outline:'2px solid currentColor'},{outline:'2px solid transparent'}],1500);
+    });
+  };
   view.append(output,retry,settings);
   await refresh();
 };

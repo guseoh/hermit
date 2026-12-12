@@ -101,7 +101,7 @@
       if (resolved && !CLAUDE_ALIASES.has(String(resolved).trim().toLowerCase())) {
         return displayClaudeModel(String(resolved), { compact });
       }
-      return capitalize(lower) + ' · 최신';
+      return capitalize(lower) + ' · 별칭';
     }
     // 이미 사람 이름 형태("Opus 5.5", "Sonnet 5.5 · 1M")로 들어온 경우 정리
     if (/^[A-Za-z]+\s+\d+(?:\.\d+)?(?:\s*·\s*1M)?$/i.test(s)) {
@@ -229,7 +229,7 @@
     const seen = new Set();
     const out = [];
     for (const m of defaults) {
-      if (hiddenSet.has(m.id)) continue;
+      if (m.hidden || seen.has(m.id) || hiddenSet.has(m.id)) continue;
       seen.add(m.id);
       out.push(m);
     }
@@ -239,6 +239,11 @@
       out.push(m);
     }
     return out;
+  }
+  function visibleRecentModels(provider,catalog) {
+    const blocked = new Set(getModelListPrefs()[provider]?.hidden ?? []);
+    for (const m of catalog ?? []) if (m.hidden || m.removed) blocked.add(m.id);
+    return recentCustomModels(provider).filter(id=>!blocked.has(id));
   }
   function setModelHidden(provider, modelId, hidden) {
     const prefs = getModelListPrefs();
@@ -311,6 +316,7 @@
     addCustomModel,
     removeCustomModel,
     recentCustomModels,
+    visibleRecentModels,
     rememberCustomModel,
     contextWindowFor,
     displayModel,
