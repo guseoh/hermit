@@ -226,12 +226,51 @@ function pickChatEnv(extra) {
   return out;
 }
 
-function createChatRunner({ probe, shellExe, sendEvent }) {
+function createChatRunner({ probe, shellExe, sendEvent, providers=require('./provider-adapter.cjs').providers }) {
+  const streams=new Map();
+  function sendStream(req,provider) {
+    const {chatId,sessionId,provider:name}=req;
+    if(!chatId||!req.prompt?.trim()||streams.has(chatId)||active.has(chatId)||pending.has(chatId))
+      throw Error('채팅 실행을 시작할 수 없습니다.');
+    if(req.lead?.cliControl || req.permissionMode && req.permissionMode!=='default')
+      throw Error('공급자에서 이 권한 설정을 지원하지 않습니다.');
+    const controller=new AbortController();
+    const entry={controller,cancel:provider.capabilities.cancel};
+    streams.set(chatId,entry);
+    const usage={events:0,costUsd:null};
+    const execution=provider.execute({id:chatId,session:sessionId||undefined,
+      input:{prompt:req.prompt,model:req.model,effort:req.effort},
+      signal:entry.cancel?controller.signal:undefined,
+      onEvent:event=>{
+        if(streams.get(chatId)!==entry||controller.signal.aborted)return;
+        if(event.type==='text')sendEvent({chatId,type:'delta',text:String(event.value)});
+        if(event.type==='usage'){
+          const cost=event.value?.costUsd;
+          usage.costUsd=Number.isFinite(cost)&&cost>=0&&(usage.events===0||usage.costUsd!==null)?
+            (usage.costUsd??0)+cost:null;
+          usage.events++;
+        }
+      }});
+    execution.then(()=>({type:'done',resultText:'',provider:name,sessionId:sessionId||null,...usage}),
+      error=>controller.signal.aborted||error.name==='AbortError'?{type:'aborted'}:{type:'error',message:error.message}
+    ).then(result=>{
+      if(streams.get(chatId)!==entry)return;
+      streams.delete(chatId);
+      sendEvent({chatId,...result});
+    });
+    return {ok:true,chatId};
+  }
   const { runtime } = require('./execution-runtime.cjs');
   const pending = new Map();
   const active = new Map(); // chatId -> child
 
   async function abort(chatId) {
+    const stream=streams.get(chatId);
+    if(stream){
+      if(!stream.cancel)return false;
+      stream.controller.abort();
+      return true;
+    }
     if (pending.has(chatId)) {
       pending.get(chatId).finish('cancelled');
       pending.delete(chatId);
@@ -247,6 +286,9 @@ function createChatRunner({ probe, shellExe, sendEvent }) {
   }
 
   async function send(req) {
+    const provider=providers.get(req.provider);
+    if(provider)return sendStream(req,provider);
+    if(streams.has(req.chatId))throw Error('이미 실행 중인 대상입니다.');
     const lease = runtime.reserve('chat', req.chatId, req.cwd);
     pending.set(req.chatId, lease);
     try { return await launch(req, lease); }
@@ -320,10 +362,10 @@ function createChatRunner({ probe, shellExe, sendEvent }) {
   }
 
   function shutdown() {
-    for (const [id] of [...pending, ...active]) abort(id).catch(() => {});
+    for (const [id] of [...pending, ...active, ...streams]) abort(id).catch(() => {});
   }
 
-  return { send, abort, shutdown, activeCount: () => active.size };
+  return { send, abort, shutdown, activeCount: () => active.size+streams.size };
 }
 
 module.exports = { parseClaudeStreamEvent, parseCodexJsonEvent, buildSpawnSpec, resolveChatExecutable, createChatRunner, pickChatEnv };

@@ -60,6 +60,6 @@ function createClient(root) {
     };
   }
   return {events,claim,negotiate:(versions=[1])=>request({op:'runtime-negotiate',versions}),snapshot:()=>request({op:'runtime'}),focus:id=>request({op:'focus',pane:id}),
-    jobs:Object.fromEntries(['list','start','cancel','inspect','readOutput','wait','setControl'].map(k=>[k,jobs[k].bind(null,root)]))};
+    jobs:Object.fromEntries(['list','start','schedule','approve','cancel','inspect','readOutput','wait','setControl'].map(k=>[k,jobs[k].bind(null,root)]))};
 }
 module.exports={createClient};

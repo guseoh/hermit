@@ -1,9 +1,9 @@
 // Providers own transport and credentials. This layer never executes a tool itself.
 const { runtime } = require('./execution-runtime.cjs');
 
-async function* ordered(stream) {
+async function* ordered(stream,after=0) {
   const pending=new Map();
-  let expected=1, numbered;
+  let expected=after+1, numbered=after>0?true:undefined;
   for await (const event of stream) {
     numbered ??= event.seq!=null;
     if(numbered!==(event.seq!=null))throw Error('공급자 순번 누락');
@@ -30,7 +30,7 @@ function createAdapter(provider, registry = runtime) {
         (signal && !capabilities.cancel)) throw new Error('지원하지 않는 실행 옵션입니다.');
     signal?.throwIfAborted();
     const lease = registry.reserve('provider', id);
-    let seq = 0;
+    let seq = 0, cursor=0, reconnect=false, handling=false;
     try {
       const controller=new AbortController();
       if(capabilities.cancel)signal=signal?AbortSignal.any([signal,controller.signal]):controller.signal;
@@ -38,9 +38,11 @@ function createAdapter(provider, registry = runtime) {
       let observed=false;
       for(let attempt=1;;attempt++) {
         try {
-          const stream=provider.open({input,session,signal,id,attempt});
-          for await (const event of ordered(stream)) {
+          const stream=reconnect ? provider.reconnect({id,session,after:cursor,signal})
+            : provider.open({input,session,signal,id,attempt});
+          for await (const event of ordered(stream,cursor)) {
             observed=true;
+            handling=true;
             if(event.type==='limit')throw Object.assign(Error('공급자 한도 소진'),{code:'LIMIT'});
             signal?.throwIfAborted();
             if (event.type === 'tool') {
@@ -50,9 +52,16 @@ function createAdapter(provider, registry = runtime) {
             } else if (event.type === 'text' || (event.type === 'usage' && capabilities.usage)) {
               await onEvent?.({id,seq:++seq,type:event.type,value:event.value});
             } else throw new Error('지원하지 않는 공급자 이벤트입니다.');
+            cursor=event.seq??0;
+            handling=false;
           }
           break;
         } catch(error) {
+          if (!handling && cursor>0 && !reconnect && capabilities.resume && !signal?.aborted &&
+              error.code==='STREAM_DISCONNECTED' && typeof provider.reconnect==='function') {
+            reconnect=true;
+            continue;
+          }
           // Only an explicitly refused request is safe to retry.
           if(!retry || observed || attempt!==1 || error.code!=='NOT_ACCEPTED' || signal?.aborted)throw error;
         }
@@ -67,4 +76,19 @@ function createAdapter(provider, registry = runtime) {
   }
   return {capabilities, execute};
 }
-module.exports = {createAdapter};
+// Only the host can register a transport. IPC clients select a registered name,
+// never an executable, module, endpoint or credential.
+function createProviderRegistry(registry=runtime) {
+  const providers=new Map();
+  const identifier=/^[a-z][a-z0-9-]{0,47}$/;
+  function register(name,kind,transport) {
+    if(!identifier.test(name)||['claude','codex','agy'].includes(name)||providers.has(name)||
+       !['api','cli'].includes(kind)||typeof transport?.open!=='function')throw Error('공급자 등록 실패');
+    const adapter=createAdapter(transport,registry);
+    providers.set(name,{name,kind,...adapter});
+    return ()=>providers.delete(name);
+  }
+  return {register,get:name=>providers.get(name),
+    list:()=>[...providers.values()].map(({name,kind,capabilities})=>({name,kind,capabilities}))};
+}
+module.exports = {createAdapter,createProviderRegistry,providers:createProviderRegistry()};

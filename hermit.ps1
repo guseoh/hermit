@@ -2,6 +2,8 @@
 #   hermit runtime -Json                        GUI의 실행 세대와 상태를 읽는다.
 #   hermit job control off|on                 독립 작업 시작·취소 허용 설정
 #   hermit job output ID [offset]             HERMIT_JOB_CAPTURE=1로 시작한 작업의 최근 65,536자와 누락 길이
+#   hermit job submit <절대 실행 파일> [인수...]  승인 대기 상태로 등록
+#   hermit job approve <ID> <seq>             조회한 작업과 상태 순번이 일치할 때 한 번 실행
 #   hermit job start <절대 실행 파일> [인수...]   GUI와 별개인 비대화형 프로세스를 시작한다(Node.js 필요).
 #   hermit job list | inspect <ID> | wait <ID> | result <ID> | cancel <ID>
 #   hermit remote <SSH 별칭> [-RunId ID]                    호스트에 설치된 hermit job list를 읽는다.

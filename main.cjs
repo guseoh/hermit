@@ -229,7 +229,7 @@ function updateTray() {
     { label: parts.length ? parts.join(' · ') : '진행 중인 에이전트 작업 없음', enabled: false },
     ...(pendingUpdate ? [{ type: 'separator' }, { label: '업데이트 설치 후 다시 시작 (v' + pendingUpdate + ')', click: installUpdateNow }] : []),
     { type: 'separator' },
-    { label: '종료', click: () => { quitting = true; app.quit(); } }
+    { label: 'Hermit 종료 · 독립 작업 유지', click: () => { quitting = true; app.quit(); } }
   ]));
 }
 function createTray() {
@@ -527,8 +527,11 @@ app.whenReady().then(() => {
   handle('resource-snapshot', async () => {
     const snapshot = await resourceSnapshot(shellExe, app.getAppMetrics(), sessions);
     if (process.env.HERMIT_JOBS !== '0') {
-      try { snapshot.background = require('./main/background.cjs').list(app.getPath('userData')).slice(0, 10); }
-      catch { snapshot.background = []; }
+      try {
+        const jobs = require('./main/background.cjs').list(app.getPath('userData'));
+        const finished = job => ['done','failed','cancelled'].includes(job.state);
+        snapshot.background = jobs.filter(job=>!finished(job)).concat(jobs.filter(finished).slice(0,10));
+      } catch { snapshot.backgroundUnavailable = true; }
     }
     return snapshot;
   });

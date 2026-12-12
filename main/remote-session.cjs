@@ -4,6 +4,7 @@ function createRemoteSession(registration,transport,now=Date.now) {
   if(!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(alias)||!workspace||!/^([a-f0-9]{40}|[a-f0-9]{64})$/.test(baseSha))throw Error('invalid registration');
   const allowed=new Set(operations),issued=new Set();
   function check() {
+    if(process.env.HERMIT_REMOTE==='0')throw Error('disabled');
     if(!Number.isSafeInteger(expiresAt)||expiresAt<=now())throw Error('expired');
   }
   async function inspect(id) {
@@ -26,6 +27,29 @@ function createRemoteSession(registration,transport,now=Date.now) {
     catch { /* Ambiguous delivery. Only read by the original remote identity. */ }
     return inspect(id);
   }
-  return {inspect,command};
+  async function* events(id,after=0,signal) {
+    if(!Number.isSafeInteger(after)||after<0||!allowed.has('events')||typeof transport.events!=='function')throw Error('denied');
+    let retried=false;
+    while(!signal?.aborted){
+      await inspect(id);
+      try {
+        for await(const event of transport.events({alias,workspace,id,after,signal})){
+          if(signal?.aborted)return;
+          check();
+          if(event.id!==id||event.alias!==alias||event.workspace!==workspace||event.baseSha!==baseSha||
+            !Number.isSafeInteger(event.seq))throw Error('checkout mismatch');
+          if(event.seq<=after)continue;
+          if(event.seq!==after+1)yield {id,type:'gap',from:after+1,to:event.seq-1};
+          after=event.seq;
+          yield event;
+        }
+        return;
+      }catch(error){
+        if(retried||error.code!=='STREAM_DISCONNECTED')throw error;
+        retried=true;
+      }
+    }
+  }
+  return {inspect,command,events};
 }
 module.exports={createRemoteSession};
