@@ -1293,7 +1293,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
     if (type === 'workbench-agent') {
       pane.agentState = encodedCommand;
       if (['missing','returned'].includes(encodedCommand)) {
-        pane.cancelInitialPrompt?.();
+        pane.cancelInitialPrompt?.(encodedCommand === 'missing' ? 'cli-missing' : 'cli-exited');
         window.hermitDeliveries?.detach(pane.id);
       }
       // started 뒤의 세 번째 값: PowerShell에서 직접 친 에이전트 이름(prompt.ps1의 PreCommandLookupAction).
@@ -1313,6 +1313,8 @@ async function openPane(tab, cwd, launcher, executable, session) {
         pane.agentName = null;
       }
       reportRunMarker(pane, encodedCommand, succeeded, elapsed);
+      // T04: 다른 에이전트가 떴으면 기다리던 첫 요청(인계 본문)의 타이머·배너를 곧바로 정리한다.
+      if (encodedCommand === 'started') pane.revalidateInitialPrompt?.();
       if (encodedCommand === 'started') setPaneBadge(pane, launcherName(pane.agentName ?? pane.launcher, true) + ' 실행 중');
       else if (encodedCommand === 'missing') setPaneBadge(pane, '실행 실패', 'error');
       else setPaneBadge(pane, null);

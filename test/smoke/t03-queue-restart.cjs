@@ -1,7 +1,7 @@
 // T03: 작업 큐 강제 종료·재시작 복구. 커밋 직후 앱을 강제로 끝내도(localStorage 쓰기 전일 수 있음)
 // 메인 권위 기록(userData/runs/handoffs-v2.json)에서 같은 항목 ID·순서로 돌아오고, 인계 보류 중이던 원본은 멈춘 채로 남는다.
 module.exports = async ({ evaluate, waitFor, assert, fs, path, profile, restart }) => {
-  const A = '11111111-1111-4111-8111-111111111111', B = '22222222-2222-4222-8222-222222222222', C = '33333333-3333-4333-8333-333333333333';
+  const A = 'a0000003-0000-4000-8000-00000000000a', B = 'b0000003-0000-4000-8000-00000000000b', C = 'c0000003-0000-4000-8000-00000000000c'; // 고정 작업과 겹치지 않는 ID
   const before = await evaluate(`(() => {
     const q = window.hermitAgentTurns;
     q.enqueuePrompt(${JSON.stringify(A)}, '같은 문장');

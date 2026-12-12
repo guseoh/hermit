@@ -119,7 +119,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   // 붙여 넣은 글이 들어간 것을 확인한 뒤에만 Enter를 보낸다(submitDecision). 결과는 'submit' 또는 'manual'.
   // marksBefore: 붙여 넣기 전 화면의 표지 수(pasteToActiveTerminal이 붙여 넣기 직전에 센다).
-  function confirmSubmit(target, value, label, marksBefore, guard) {
+  function confirmSubmit(target, value, label, marksBefore, guard, deliveryId = null) {
     const execution = target.runId;
     const launcher = target.launcher;
     const revision = target.inputRevision;
@@ -145,7 +145,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         }
         if (decision === 'submit' && live(target) && target.runId === execution && target.launcher === launcher) {
           // 사람이 친 Enter와 같게 알린다(Codex는 턴 시작 훅이 없어 이 Enter로 실행 기록에 턴 시작을 남긴다).
-          document.dispatchEvent(new CustomEvent('workbench-terminal-input', { detail: { id: target.id, data: '\r', automated:true } }));
+          document.dispatchEvent(new CustomEvent('workbench-terminal-input', { detail: { id: target.id, data: '\r', automated:true, deliveryId } }));
         }
         else if (decision !== 'submit' && live(target) && target.inputRevision === revision) toast(target.tab.name + ' 터미널에 붙여 넣었지만 들어간 것을 확인하지 못해 보내지 않았습니다 · ' + label + ' (확인한 뒤 Enter)', { kind: 'warn', timeout: 8000 });
         const result = { paneId: target.id, result: decision, at: Date.now() };
@@ -170,7 +170,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   // options.label: 알림에 쓸 이름("diff 줄" 등). options.submit: 붙여 넣은 뒤 Enter까지 보낼지(기본 아니오).
   // 붙여 넣었으면 true. submit이면 들어간 것을 확인한 뒤 Enter를 보내고, 확인하지 못하면 보내지 않고 알린다
   // (options.onSubmit(결과)로 'submit'·'manual'을 받는다).
-  async function pasteToActiveTerminal(text, { label = '내용', focus = true, submit = false, pane, onSubmit, guard, waitForSubmit = false } = {}) {
+  // deliveryId: 이 붙여넣기가 속한 인계·전달 ID(T04). 자동 Enter 사건에 실려 전달 기록이 제 단계만 넘긴다.
+  async function pasteToActiveTerminal(text, { label = '내용', focus = true, submit = false, pane, onSubmit, guard, waitForSubmit = false, deliveryId = null } = {}) {
     const value = pasteText(text);
     if (!value) return false;
     const target = pane ?? activePane();
@@ -196,7 +197,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     refreshTargetLabels();
     const marksBefore = submit ? marksNow(target, pasteMarker(value)) : 0;
     target.terminal.paste(value);
-    const submission = submit ? confirmSubmit(target, value, label, marksBefore, guard) : null;
+    const submission = submit ? confirmSubmit(target, value, label, marksBefore, guard, deliveryId) : null;
     submission?.then(result => onSubmit?.(result), () => onSubmit?.('manual'));
     if (focus) {
       if (target.tab?.workArea) activateWorkAreaTab(target.tab);

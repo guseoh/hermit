@@ -9,9 +9,20 @@ export const deliveryStates = ['pasted', 'sent', 'accepted', 'done', 'failed', '
 export const stateLabels = { preparing: '준비 중', uncertain: '전달 확인 필요', pasted: '붙여넣음 · 제출 대기', sent: '제출됨', accepted: '확인됨', done: '실행됨', failed: '실행 실패' };
 export const kindLabels = { handoff: '인계', delegate: '위임', return: '결과 반환', verify: '검증 실패', feedback: 'PR 피드백', notes: '리뷰 노트', message: '메시지', reply: '답장' };
 
-export function createDelivery({ id, kind, label = '', fromTaskId = null, toTaskId = null, toPaneId = null, agent = '', at = Date.now() }) {
-  return { id: id ?? (globalThis.crypto?.randomUUID?.() ?? String(at)), kind: kindLabels[kind] ? kind : 'handoff', label: String(label).slice(0, 120),
-    fromTaskId, toTaskId, toPaneId, agent: String(agent ?? '').slice(0, 20), state: 'sent', at, acceptedAt: 0, doneAt: 0 };
+export function createDelivery({ id, kind, label = '', fromTaskId = null, toTaskId = null, toPaneId = null, agent = '', at = Date.now(), state = 'sent' }) {
+  const entryId = id ?? (globalThis.crypto?.randomUUID?.() ?? String(at));
+  const entryKind = kindLabels[kind] ? kind : 'handoff';
+  return { id: entryId, kind: entryKind, label: String(label).slice(0, 120),
+    // T04: 인계는 준비부터 완료까지 한 handoffId(= 기록 ID = 받는 작업 ID)로 묶는다. 단계마다 처음 도달한 시각을 따로 남긴다.
+    ...(entryKind === 'handoff' ? { handoffId: entryId } : {}),
+    fromTaskId, toTaskId, toPaneId, agent: String(agent ?? '').slice(0, 20), state, at, acceptedAt: 0, doneAt: 0, stages: { [state]: at } };
+}
+
+// 단계 시각은 처음 도달한 때만 적는다(같은 단계를 두 번 세지 않는다). 새 객체를 돌려준다.
+export function stamp(delivery, state, at = Date.now(), extra = {}) {
+  const stages = { ...(delivery.stages ?? {}) };
+  if (!stages[state]) stages[state] = at;
+  return { ...delivery, ...extra, state, stages };
 }
 
 // 실행 기록 하나를 이 전달에 비춰 본다. 전달 뒤에 시작한 턴만 센다(그 전의 턴은 이 글을 받은 것이 아니다).
@@ -27,18 +38,18 @@ export function advance(delivery, run, taskId, now = Date.now()) {
   const matches = (delivery.toPaneId && run.paneId === delivery.toPaneId) || (delivery.toTaskId && taskId === delivery.toTaskId);
   if (!matches) return delivery;
   if (delivery.executionId && ['sent','pasted'].includes(delivery.state) && ['ended','failed','unknown'].includes(run.status)) {
-    return { ...delivery, state: run.status === 'unknown' ? 'uncertain' : 'failed', doneAt: now };
+    return stamp(delivery, run.status === 'unknown' ? 'uncertain' : 'failed', now, { doneAt: now, reason: run.status === 'unknown' ? 'run-unknown' : 'run-' + (run.endReason ?? run.reason ?? run.status) });
   }
   if (run.status === 'working' || run.status === 'waiting') {
     if (delivery.state === 'accepted' || delivery.state === 'pasted') return delivery;
     // 턴 시작 시각(main/runs.cjs)이 전달 뒤여야 한다. 1초 여유는 붙여 넣기와 기록 사이의 순서 차이.
     const turnStart = Number.isFinite(run.turnStartedAt) ? run.turnStartedAt : null;
     if (turnStart === null || turnStart < delivery.at - 1000) return delivery;
-    return { ...delivery, state: 'accepted', acceptedAt: turnStart, turnId: run.turnId ?? null };
+    return stamp(delivery, 'accepted', turnStart, { acceptedAt: turnStart, turnId: run.turnId ?? null });
   }
   // 끝남은 확인됨(전달 뒤 시작한 턴을 본 것)에서만 센다. 끝난 실행에는 시작 시각이 남지 않는다.
   if ((run.status === 'done' || run.status === 'failed') && delivery.state === 'accepted') {
-    return { ...delivery, state: run.status === 'done' ? 'done' : 'failed', doneAt: now };
+    return stamp(delivery, run.status === 'done' ? 'done' : 'failed', now, { doneAt: now, ...(run.status === 'failed' ? { reason: 'turn-failed' } : {}) });
   }
   return delivery;
 }
@@ -66,7 +77,10 @@ if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
   try { list = JSON.parse(localStorage.getItem(storageKey)) ?? []; } catch { list = []; }
   if (!Array.isArray(list)) list = [];
   // 터미널 ID는 그 실행 동안만 뜻이 있다. 재시작 뒤에는 작업 ID로만 맞춘다.
-  list = list.map(item => ({ ...item, toPaneId: null, state: item.state === 'preparing' || (item.executionId && ['pasted','sent'].includes(item.state)) ? 'uncertain' : item.state }));
+  list = list.map(item => {
+    const restart = item.state === 'preparing' || (item.executionId && ['pasted','sent'].includes(item.state));
+    return restart ? stamp({ ...item, toPaneId: null }, 'uncertain', Date.now(), { reason: 'app-restart' }) : { ...item, toPaneId: null };
+  });
   const save = () => { try { localStorage.setItem(storageKey, JSON.stringify(list)); } catch { /* 저장 공간 부족: 기록만 잃는다 */ } };
   const changed = () => {
     save();
@@ -74,8 +88,9 @@ if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
     window.hermitReviewHeader?.schedule?.();
   };
 
-  function holdForReview(item) {
-    item.state = 'uncertain';
+  const replace = (item, next) => { list = list.map(entry => entry === item ? next : entry); return next; };
+  function holdForReview(item, reason = 'input-mismatch') {
+    replace(item, stamp(item, 'uncertain', Date.now(), { reason }));
     if (item.kind === 'handoff') window.hermitAgentTurns?.finishTransfer(item.toTaskId, null);
   }
 
@@ -90,7 +105,7 @@ if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
         dirty = true;
         if (['pasted','sent'].includes(item.state) && next.kind === 'handoff') {
           const saved = window.hermitAgentTurns?.finishTransfer(next.toTaskId, next.state === 'uncertain' ? null : next.state === 'accepted');
-          if (saved === false) next.state = 'uncertain';
+          if (saved === false) return stamp(next, 'uncertain', Date.now(), { reason: 'queue-save-failed' });
         }
       }
       return next;
@@ -105,51 +120,65 @@ if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
     },
     detach(paneId) {
       let dirty = false;
-      for (const item of list) {
+      for (const item of [...list]) {
         if (item.toPaneId !== paneId || !item.executionId || !['pasted','sent','accepted'].includes(item.state)) continue;
-        holdForReview(item);
+        holdForReview(item, 'pane-detached');
         dirty = true;
       }
       if (dirty) changed();
     },
-    input(pane, data, automated) {
+    // deliveryId: 자동 Enter가 속한 붙여넣기의 전달 ID(pty-bridge). 다른 전달의 자동 Enter면 이 기록을 제출로 세지 않는다.
+    input(pane, data, automated, deliveryId = null) {
       if (!data || data === '\x1b[I' || data === '\x1b[O') return;
       const item = list.findLast(d => d.toPaneId === pane.id && d.state === 'pasted' && d.executionId);
       if (!item) return;
+      let next;
       if (item.executionId !== pane.runId || item.toTaskId !== pane.tab?.task?.id || data !== '\r') {
-        holdForReview(item);
+        holdForReview(item, data !== '\r' ? 'input-before-submit' : 'target-changed');
+      } else if (automated && deliveryId && deliveryId !== item.id) {
+        holdForReview(item, 'other-submit');
       } else {
-        item.state = 'sent';
-        item.submittedAt = Date.now();
-        item.submission = automated ? 'auto' : 'manual';
+        const at = Date.now();
+        next = replace(item, stamp(item, 'sent', at, { submittedAt: at, submission: automated ? 'auto' : 'manual' }));
       }
       changed();
-      if (item.state === 'sent' && typeof liveRuns !== 'undefined') observe(liveRuns.get(pane.runId));
+      if (next && typeof liveRuns !== 'undefined') observe(liveRuns.get(pane.runId));
     },
     release(id) {
       const item = list.find(d => d.id === id && ['pasted','uncertain','sent'].includes(d.state));
       if (!item || item.kind !== 'handoff') return false;
       if (window.hermitAgentTurns?.finishTransfer(item.toTaskId, null) === false) return false;
-      item.state = 'uncertain';
-      item.reviewedAt = Date.now();
+      const at = Date.now();
+      replace(item, stamp(item, 'uncertain', at, { reviewedAt: at, reason: item.reason ?? 'released' }));
       changed();
       return true;
     },
     // pane: 붙여 넣은 터미널(있으면), task: 받는 작업, from: 보낸 작업.
-    update(id, state, executionId) {
+    // 준비 중 → 붙여넣음·수신 불명·실패. at은 붙여 넣은 시각(그 뒤에 시작한 턴만 수락으로 센다), 준비 시각은 stages에 남는다.
+    update(id, state, executionId, reason = null) {
       const entry = list.find(item => item.id === id);
-      if (!entry || !['preparing','sent'].includes(entry.state)) return;
-      Object.assign(entry, {state, executionId, at: Date.now()});
+      if (!entry || !['preparing','sent'].includes(entry.state)) return false;
+      const at = Date.now();
+      replace(entry, stamp(entry, state, at, { executionId, at, ...(reason ? { reason } : {}) }));
       changed();
+      return true;
+    },
+    // 인계 탭이 열려 받는 터미널이 정해지면 붙인다(기록은 탭을 열기 전, 준비 단계에서 먼저 만든다).
+    attach(id, pane) {
+      const entry = list.find(item => item.id === id);
+      if (!entry || entry.state !== 'preparing' || !pane?.id) return false;
+      replace(entry, { ...entry, toPaneId: pane.id });
+      changed();
+      return true;
     },
     record({ id, kind, label, pane, task, from, agent, preparing } = {}) {
       const entry = createDelivery({ id, kind, label, toTaskId: task?.id ?? pane?.tab?.task?.id ?? null, toPaneId: pane?.id ?? null,
-        fromTaskId: from?.id ?? null, agent: agent ?? task?.provider ?? pane?.launcher ?? '' });
-      if (preparing) entry.state = 'preparing';
+        fromTaskId: from?.id ?? null, agent: agent ?? task?.provider ?? pane?.launcher ?? '', state: preparing ? 'preparing' : 'sent' });
       list = trim([...list, entry]);
       changed();
       return entry;
     },
+    get: id => list.find(item => item.id === id) ?? null,
     list: () => list.slice(),
     forTask: taskId => forTask(list, taskId),
     describe

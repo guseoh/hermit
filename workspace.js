@@ -1425,8 +1425,8 @@ function deliverInitialPrompt(pane, text, task, { submit: autoSubmit = true } = 
   const submit = agent && autoSubmit;
   const label = '첫 요청' + (task ? ' · ' + task.name : '');
   pane.cancelInitialPrompt?.();
-  const expectedLauncher = pane.launcher;
-  const expectedRun = pane.runId;
+  // T04: 처음 기대한 대상(터미널 실행기·에이전트·실행). 실행 ID가 아직 없으면 에이전트가 시작될 때 묶는다.
+  const expected = { launcher: pane.launcher, agent, runId: pane.runId ?? null };
   let timer, cancelled = false;
   const started = Date.now();
   let banner = null;
@@ -1436,14 +1436,15 @@ function deliverInitialPrompt(pane, text, task, { submit: autoSubmit = true } = 
     banner = null;
   };
 
-  const fail = () => {
+  const fail = (reason = 'cancelled') => {
     if (cancelled) return;
     cancelled = true;
     clearTimeout(timer);
     if (pane.cancelInitialPrompt === fail) delete pane.cancelInitialPrompt;
+    if (pane.revalidateInitialPrompt === revalidate) delete pane.revalidateInitialPrompt;
     clearBanner();
     if (task?.pendingDelivery) {
-      window.hermitDeliveries?.update(task.pendingDelivery, 'failed');
+      window.hermitDeliveries?.update(task.pendingDelivery, 'failed', undefined, typeof reason === 'string' ? reason : 'cancelled');
       window.hermitAgentTurns?.finishTransfer(task.id, false);
       delete task.pendingDelivery;
       tasksSidebar();
@@ -1455,27 +1456,36 @@ function deliverInitialPrompt(pane, text, task, { submit: autoSubmit = true } = 
     }
   };
   pane.cancelInitialPrompt = fail;
-  const unavailable = () => cancelled || (expectedRun && pane.runId !== expectedRun) || panes.get(pane.id) !== pane || pane.launcher !== expectedLauncher || (task && pane.tab?.task !== task) || pane.exited || (agent && ['returned','missing'].includes(pane.agentState));
+  const blockReason = () => {
+    window.hermitInitialPromptGuard?.bindRun(expected, pane);
+    return window.hermitInitialPromptGuard?.block(pane, expected, { live: panes.get(pane.id) === pane, task }) ??
+      ((expected.runId && pane.runId !== expected.runId) || panes.get(pane.id) !== pane || pane.launcher !== expected.launcher || (task && pane.tab?.task !== task) || pane.exited || (agent && ['returned','missing'].includes(pane.agentState)) ? 'target-changed' : null);
+  };
+  const unavailable = () => cancelled || !!blockReason();
+  // 대상이 바뀌는 사건(에이전트 시작·종료 표지)에서 곧바로 다시 본다: 다음 확인 주기까지 기다리지 않고 타이머·배너를 정리한다.
+  const revalidate = () => { if (!cancelled && blockReason()) fail(blockReason()); };
+  pane.revalidateInitialPrompt = revalidate;
   const sendNow = (focus = false) => {
     clearTimeout(timer);
     clearBanner();
-    if (unavailable()) return fail();
+    if (unavailable()) return fail(blockReason() ?? 'cancelled');
     const executionId = pane.runId;
-    if (agent && pane.agentState !== 'started') return fail();
+    if (agent && pane.agentState !== 'started') return fail('cli-missing');
     const deliveryId = task?.pendingDelivery;
     const guard = () => (!deliveryId || window.hermitDeliveries?.canSubmit(deliveryId)) &&
       !unavailable() && pane.runId === executionId && (!agent || pane.agentState === 'started');
     const manual = agent && !submit;
-    window.ptyBridge.pasteToActiveTerminal(text, { pane, submit, focus: focus || manual, label, guard }).then(pasted => {
-      if (!pasted) return fail();
+    window.ptyBridge.pasteToActiveTerminal(text, { pane, submit, focus: focus || manual, label, guard, deliveryId }).then(pasted => {
+      if (!pasted) return fail(blockReason() ?? 'paste-failed');
       if (task?.pendingDelivery) {
-        window.hermitDeliveries?.update(task.pendingDelivery, executionId ? 'pasted' : 'uncertain', executionId);
+        window.hermitDeliveries?.update(task.pendingDelivery, executionId ? 'pasted' : 'uncertain', executionId, executionId ? null : 'no-execution');
         if (!executionId) window.hermitAgentTurns?.finishTransfer(task.id, null);
         delete task.pendingDelivery;
       }
       if (pane.cancelInitialPrompt === fail) delete pane.cancelInitialPrompt;
+      if (pane.revalidateInitialPrompt === revalidate) delete pane.revalidateInitialPrompt;
       if (manual && pasted) toast(label + '을 붙여 넣었습니다. 확인한 뒤 Enter로 보내세요.', { kind: 'info', timeout: 6000 });
-    }).catch(error => { fail(); report(error); });
+    }).catch(error => { fail('paste-failed'); report(error); });
   };
 
   const showPendingBanner = () => {
@@ -1489,14 +1499,14 @@ function deliverInitialPrompt(pane, text, task, { submit: autoSubmit = true } = 
     msg.title = text.length > 300 ? text.slice(0, 300) + '…' : text;
     const sendBtn = button(submit ? '지금 보내기' : '붙여 넣기', () => sendNow(true));
     sendBtn.className = 'primary';
-    const cancelBtn = button('취소', fail);
+    const cancelBtn = button('취소', () => fail('cancelled'));
     cancelBtn.className = 'ghost';
     banner.append(msg, sendBtn, cancelBtn);
     pane.section.append(banner);
   };
 
   const check = () => {
-    if (unavailable()) return fail();
+    if (unavailable()) return fail(blockReason() ?? 'cancelled');
     const quiet = pane.lastOutputAt && Date.now() - pane.lastOutputAt > 1200;
     // 여러 줄 요청은 Claude·Codex가 bracketed paste 모드를 켠 뒤에 보낸다(켜기 전엔 줄바꿈이 Enter로 들어가 앞부분만 보내진다).
     const pasteReady = !/[\r\n]/.test(text) || !['claude', 'codex'].includes(pane.launcher) || pane.terminal?.modes?.bracketedPasteMode;
@@ -1505,7 +1515,7 @@ function deliverInitialPrompt(pane, text, task, { submit: autoSubmit = true } = 
     if (Date.now() - started < 30000) { timer = setTimeout(check, 300); return; }
     showPendingBanner();
     timer = setTimeout(() => {
-      if (unavailable()) fail();
+      if (unavailable()) fail(blockReason() ?? 'cancelled');
       else if (banner) check();
     }, 500);
   };
@@ -1656,6 +1666,7 @@ api.onRunUpdate((run, change) => {
   pane.executionSeq = run.seq;
   pane.executionStartedAt = run.startedAt;
   pane.runId = run.id;
+  pane.revalidateInitialPrompt?.();
   const task = pane.tab.task;
   if (run.status === 'ended') {
     applyAgentExit(pane,{missing:run.endReason === 'missing',exitCode:run.exitCode,previous:change?.from,reason:run.endReason});
@@ -1739,7 +1750,7 @@ document.addEventListener('workbench-terminal-input', event => {
   const pane = panes.get(event.detail?.id);
   const data = event.detail?.data;
   if (!pane || typeof data !== 'string') return;
-  window.hermitDeliveries?.input(pane, data, event.detail.automated);
+  window.hermitDeliveries?.input(pane, data, event.detail.automated, event.detail.deliveryId ?? null);
   // U4-B: 사용자 직접 키 입력의 inputDirty 판정(결정 키 판정과 같은 단일 지점).
   window.hermitModelSwitch?.recordUserInput?.(pane.id, data);
   if (pane.launcher === 'codex' && pane.agentState === 'started' && data === '\r') {
@@ -2118,7 +2129,11 @@ function executeHandoff(resolved, provider, promptText, { migrateQueue = true } 
   tasks.push(next);
   persist();
   const turns = window.hermitAgentTurns;
+  // T04: 인계 기록은 탭을 열기 전(준비 단계)에 만든다. 같은 ID가 준비·붙여넣기·제출·수락·완료를 모두 잇는다.
+  next.pendingDelivery = window.hermitDeliveries?.record({ id: next.id, preparing: true, kind: 'handoff', label: agentShortName(provider), task: next, from: task })?.id;
   const restore = error => {
+    if (next.pendingDelivery) window.hermitDeliveries?.update(next.pendingDelivery, 'failed', undefined, 'open-failed');
+    delete next.pendingDelivery;
     turns?.finishTransfer(next.id, false);
     const index = tasks.indexOf(next);
     if (index >= 0) tasks.splice(index, 1);
@@ -2135,7 +2150,7 @@ function executeHandoff(resolved, provider, promptText, { migrateQueue = true } 
   return openTaskSession(next, { area, prompt: promptText, submit: window.hermitInitialPrompt.get() === 'submit' }).then(tab => {
     if (!tab) return restore();
     // 전달 확인(renderer/agents/deliveries.mjs): 새 에이전트가 그 뒤 턴을 시작하면 확인됨, 끝나면 실행됨.
-    next.pendingDelivery = window.hermitDeliveries?.record({ id: next.id, preparing: true, kind: 'handoff', label: agentShortName(provider), pane: tab.activePane, task: next, from: task })?.id;
+    if (next.pendingDelivery) window.hermitDeliveries?.attach(next.pendingDelivery, tab.activePane);
     window.attachPreviousHistory?.(tab.activePane, resolved);
     return tab;
   }, restore);
