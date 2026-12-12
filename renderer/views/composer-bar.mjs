@@ -229,7 +229,9 @@ export function createModelPopoverController({
     if (!open || !triggerEl || !popoverEl) return;
     const r = triggerEl.getBoundingClientRect();
     if (!r.width || !triggerEl.isConnected) return close();
-    const up = r.top - 14, down = innerHeight - r.bottom - 14;
+    // T08: 아래 끝은 상태 표시줄 위(공용 사용 가능 영역).
+    const floor = window.hermitPopoverPlacement?.bounds().bottom ?? innerHeight - 4;
+    const up = r.top - 14, down = floor - r.bottom - 10;
     const chat = triggerEl.closest('.agent-chat-tab');
     const bounds = (chat ?? triggerEl.closest('.terminal-pane'))?.getBoundingClientRect();
     const left = Math.max(8, bounds?.left ?? 8);

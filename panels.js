@@ -686,6 +686,34 @@ contextMenu.popover = 'auto';
 contextMenu.setAttribute('role', 'menu');
 document.body.append(contextMenu);
 
+// T08: 화면에 띄우는 메뉴의 사용 가능 영역 = 창에서 아래 상태 표시줄을 뺀 곳. 메뉴는 이 안에 두고, 넘치면 안에서 스크롤한다.
+function popoverBounds(margin = 4) {
+  const status = document.getElementById('agent-usage');
+  const statusTop = status && status.getClientRects().length ? status.getBoundingClientRect().top : innerHeight;
+  return { left: margin, top: margin, right: innerWidth - margin, bottom: Math.min(innerHeight, statusTop) - margin };
+}
+// 점(x,y) 또는 앵커 사각형 기준으로 놓는다. 아래 공간이 모자라면 위로, 둘 다 모자라면 넓은 쪽에 최대 높이를 준다.
+function placePopover(popover, { x, y, anchor = null, gap = 4 } = {}) {
+  const area = popoverBounds();
+  popover.style.maxHeight = '';
+  const rect = popover.getBoundingClientRect();
+  const top = anchor ? anchor.bottom + gap : y;
+  const above = anchor ? anchor.top - gap : y;
+  const below = area.bottom - top, up = above - area.top;
+  let height = rect.height, place;
+  if (height <= below) place = top;
+  else if (height <= up) place = above - height;
+  else {
+    height = Math.max(80, Math.max(below, up));
+    popover.style.maxHeight = height + 'px';
+    popover.style.overflowY = 'auto';
+    place = below >= up ? top : above - height;
+  }
+  popover.style.left = Math.max(area.left, Math.min(x ?? anchor?.left ?? 0, area.right - rect.width)) + 'px';
+  popover.style.top = Math.max(area.top, Math.min(place, area.bottom - height)) + 'px';
+}
+window.hermitPopoverPlacement = { bounds: popoverBounds, place: placePopover };
+
 function showContextMenu(entries, x, y, label = '메뉴') {
   if (contextMenu.matches(':popover-open')) contextMenu.hidePopover();
   contextMenu.setAttribute('aria-label', label);
@@ -708,9 +736,7 @@ function showContextMenu(entries, x, y, label = '메뉴') {
   contextMenu.style.left = '0px';
   contextMenu.style.top = '0px';
   contextMenu.showPopover();
-  const rect = contextMenu.getBoundingClientRect();
-  contextMenu.style.left = Math.max(4, Math.min(x, innerWidth - rect.width - 4)) + 'px';
-  contextMenu.style.top = (y + rect.height + 4 > innerHeight ? Math.max(4, y - rect.height) : y) + 'px';
+  placePopover(contextMenu, { x, y });
   contextMenu.querySelector('button:not(:disabled)')?.focus();
 }
 // 열린 메뉴 팝오버 안에서는 ↑↓·Home·End로 항목을 옮겨 다닌다(입력칸이 있는 팔레트는 제외).
