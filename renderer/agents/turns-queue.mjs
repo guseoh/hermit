@@ -163,7 +163,16 @@ if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
         if (!commit(()=>{})) {pending.delete(task.id); return;}
         const sent = await window.ptyBridge?.pasteToActiveTerminal(nextPrompt, {pane, guard:usable, label:'대기열 후속 요청',submit:true,focus:false});
         pending.delete(task.id);
-        if (!sent) {setPaused(task.id,true); keep(); return;}
+        if (!sent) {
+          // A failed disk write must not re-enable automatic dispatch in memory.
+          // The last durable snapshot still has the pending marker for restart.
+          if (!setPaused(task.id,true)) {
+            paused.add(task.id);
+            emitQueueChanged(task.id);
+          }
+          keep();
+          return;
+        }
         if (!commit(()=>{
           queues[task.id] = items(task.id).filter(row=>row.queueItemId !== head.queueItemId);
           if (!queues[task.id].length) {delete queues[task.id];paused.delete(task.id);}

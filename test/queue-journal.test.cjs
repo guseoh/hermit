@@ -38,5 +38,16 @@ test('v2 대기열은 항목 소유권, 보류, 쓰기 실패와 재시작을 �
   pane.runId='new';
   await new Promise(r=>setTimeout(r,20));
   assert.equal(calls,0);
+  window.ptyBridge.pasteToActiveTerminal=async()=>{
+    calls++;
+    fail=true;
+    return false;
+  };
+  q.dispatchNext({id:'a'},pane,1);
+  await new Promise(r=>setTimeout(r,30));
+  assert.equal(calls,1);
+  assert.equal(q.isPaused('a'),true);
+  assert.ok(restoreQueue(localStorage).paused.includes('a'));
+  assert.equal(q.dispatchNext({id:'a'},pane,1),false);
   assert.deepEqual(q.getQueue('a'),['later']);
 });
