@@ -920,6 +920,8 @@ function toggleMaximizedPanel(panel) {
 function showWorkAreaTab(tab, area = tab?.workArea) {
   if (!area) return;
   if (area.current === tab) { renderWorkArea(area); return; }
+  // T07: 가려지는 탭 안에 입력 초점이 있으면 푼다(보이지 않는 터미널로 키가 가지 않게).
+  if (area.current?.host.contains(document.activeElement)) document.activeElement.blur();
   if (area.current) area.current.host.hidden = true;
   area.actions.replaceChildren();
   area.current = tab;

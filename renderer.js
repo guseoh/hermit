@@ -18,8 +18,10 @@ let selectionState = null;
 function focusTarget() {
   const element = document.activeElement;
   const section = element?.closest?.('.terminal-pane');
-  if (section?.dataset.paneId) return { kind: 'terminal', paneId: section.dataset.paneId };
+  // 가려진 터미널에 남은 초점은 입력 대상이 아니다.
+  if (section?.dataset.paneId) return section.getClientRects().length ? { kind: 'terminal', paneId: section.dataset.paneId } : null;
   if (element?.closest?.('.agent-chat-tab')) return { kind: 'chat' };
+  if (element?.closest?.('.work-document, .note-host, [data-note-file]')) return { kind: 'editor' };
   if (element && element !== document.body && element.matches?.('textarea, input, [contenteditable=true], .cm-content')) return { kind: 'editor' };
   return null;
 }
@@ -42,6 +44,16 @@ function syncSelectedTerminal() {
 }
 
 window.hermitSelection = { get: () => selectionState, sync: () => syncSelectedTerminal() };
+// 초점만 옮겨 간 경우(편집기·채팅 입력창 클릭, 늦게 잡히는 편집기 초점): 입력 대상만 다시 계산한다.
+document.addEventListener('focusin', () => {
+  const model = window.hermitSelectionModel;
+  if (!model || !selectionState) return;
+  const input = model.computeSelection({ viewTab: { panes: selectionState.view?.kind === 'terminal' ? [] : null }, pane: null, focus: focusTarget() }).input;
+  if (input.kind && JSON.stringify(input) !== JSON.stringify(selectionState.input)) {
+    selectionState = { ...selectionState, input };
+    document.dispatchEvent(new CustomEvent('hermit-selection', { detail: { paneId: currentPane()?.id, selection: selectionState } }));
+  }
+});
 function markSelectedTerminal(host, pane) {
   const row = pane && host.querySelector('[data-terminal-row="' + CSS.escape(pane.id) + '"]');
   for (const old of host.querySelectorAll('[data-current=true], [aria-current=true]')) {
@@ -883,7 +895,7 @@ function selectPane(pane, focus = false) {
   window.hermitAgentStrip?.syncAll?.();
   if (changed) {
     status(pane.message ?? '');
-    renderResults();
+    scheduleResults();
   }
   if (focus) pane.terminal.focus();
 }
@@ -896,7 +908,6 @@ function selectTab(tab, focus = true) {
     scratchCurrent = tab;
   }
   active = tab ?? null;
-  syncSelectedTerminal();
   byId('empty-terminal').hidden = !scratchChoosing && dockTabs().length > 0;
   if (!dockTabs().length && !byId('floating-terminal').hidden) renderScratchChooser();
   status(active?.activePane?.message ?? '');
@@ -913,10 +924,20 @@ function selectTab(tab, focus = true) {
     if (!active.workArea) window.hermitTerminalRenderer?.syncVisibility?.();
     if (focus) active.activePane?.terminal.focus();
   }
+  // T07: 탭 표시·초점이 확정된 뒤 한 번(현재 화면·입력 대상이 같은 순간을 본다).
+  syncSelectedTerminal();
   if (!byId('floating-terminal').hidden) renderSidebar();
-  renderResults();
+  scheduleResults();
   window.hermitTopBar?.schedule?.();
 }
+
+// T07: 탭·패인 전환의 결과 목록 다시 그리기(회당 7~15ms)는 선택 표시가 그려진 뒤로 미룬다(같은 프레임 안에서 여러 번이면 한 번).
+let resultsTimer = 0;
+function scheduleResults() {
+  if (resultsTimer) return;
+  resultsTimer = requestAnimationFrame(() => setTimeout(() => { resultsTimer = 0; renderResults(); }, 0));
+}
+window.flushResultsForTest = () => { if (resultsTimer) { cancelAnimationFrame(resultsTimer); resultsTimer = 0; } renderResults(); };
 
 function recordCommand(pane, encodedCommand, outcome = {}) {
   const terminal = pane.terminal;
