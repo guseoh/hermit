@@ -147,7 +147,8 @@ test('ordinary and OSC8 Ctrl links deduplicate, cancellation and unsafe destinat
   const {createWebActivator}=await import('../renderer/core/terminal-config.mjs');
   const opened=[],errors=[];
   let response=false;
-  const activate=createWebActivator({modifier:()=>true,open:u=>opened.push(u.href),toast:()=>{},report:e=>errors.push(e),confirm:()=>response});
+  let clock=0;
+  const activate=createWebActivator({modifier:()=>true,open:u=>opened.push(u.href),toast:()=>{},report:e=>errors.push(e),confirm:()=>response,now:()=>(clock+=1000)});
   const ctrl=()=>({ctrlKey:true});
   const url='https://example.com/';
   await activate(null,{},url);
@@ -158,4 +159,36 @@ test('ordinary and OSC8 Ctrl links deduplicate, cancellation and unsafe destinat
   for(const invalid of ['file:///test','javascript:void(0)','https://x:y@example.com'])await activate(null,ctrl(),invalid);
   assert.deepEqual(opened,[url,url]);
   assert.equal(errors.length,3);
+});
+
+// T12: 사용자 클릭 1회 = 외부 실행 1회. 더블클릭·연타·확인 창이 열린 동안의 클릭은 실행하지 않고, 실패하면 복구 동작.
+test('T12 one launch per user click, pending confirm blocks repeats, launch failure offers retry and copy',async()=>{
+  const {createWebActivator,repeatWindowMs}=await import('../renderer/core/terminal-config.mjs');
+  let clock=0, fail=false, answer;
+  const opened=[],toasts=[],copied=[];
+  const activate=createWebActivator({modifier:()=>true,toast:(text,options)=>toasts.push({text,options}),report:()=>{},copy:t=>copied.push(t),
+    open:async u=>{ if(fail) throw new Error('no handler'); opened.push(u.href); },
+    confirm:()=>new Promise(r=>{answer=r;}),now:()=>clock});
+  const url='https://example.com/a';
+  await activate(null,{ctrlKey:true},url);                 // 1
+  clock+=120; await activate(null,{ctrlKey:true},url);     // 더블클릭 두 번째: 무시
+  clock+=repeatWindowMs+1; await activate(null,{ctrlKey:true},url);   // 창이 지난 다음 클릭: 2
+  assert.deepEqual(opened,[url,url]);
+  // 표시 주소가 다른 링크: 확인 창이 떠 있는 동안 다시 눌러도 창은 하나, 열기 1회.
+  clock+=5000;
+  const first=activate(null,{ctrlKey:true},'https://evil.example/','https://good.example/');
+  clock+=5000; await activate(null,{ctrlKey:true},'https://evil.example/','https://good.example/');
+  answer(true); await first;
+  assert.deepEqual(opened,[url,url,'https://evil.example/']);
+  // 실패: 오류 토스트에 다시 시도·주소 복사. 다시 시도는 실행 1회 더.
+  fail=true; clock+=5000;
+  await activate(null,{ctrlKey:true},'https://example.com/b');
+  assert.equal(toasts.length,1);
+  assert.equal(toasts[0].options.kind,'error');
+  assert.deepEqual(toasts[0].options.actions.map(a=>a.label),['다시 시도','주소 복사']);
+  fail=false;
+  await toasts[0].options.action.run();
+  await toasts[0].options.actions[1].run();
+  assert.deepEqual(opened.at(-1),'https://example.com/b');
+  assert.deepEqual(copied,['https://example.com/b']);
 });

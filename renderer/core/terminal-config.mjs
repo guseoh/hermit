@@ -207,8 +207,24 @@ export function relativeTo(root, target) {
   return parts.join('/');
 }
 
-export function createWebActivator({modifier, toast, report, open, confirm, preview}) {
+// T12: 클릭 1회 = 외부 실행 1회. 같은 사건(OSC 8 링크와 주소 인식 애드온이 함께 잡는 경우)은 한 번만,
+// 같은 주소를 짧은 사이에 다시 누르면(더블클릭·연타) 무시하고, 확인 창·실행이 진행 중인 주소도 다시 열지 않는다.
+// 브라우저를 열지 못하면 오류 대신 복구 동작(다시 시도·주소 복사)을 준다.
+export const repeatWindowMs = 800;
+export function createWebActivator({modifier, toast, report, open, confirm, preview, copy, now = () => Date.now()}) {
   const opened = new WeakSet();
+  const recent = new Map();
+  const pending = new Set();
+  const launch = async url => {
+    try { await open(url); }
+    catch (error) {
+      const message = String(error?.message ?? error ?? '').replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+      toast('브라우저를 열지 못했습니다 · ' + url.host + (message ? ' · ' + message : ''), { kind: 'error', timeout: 10000,
+        eventKey: 'link-open-failed:' + url.href,
+        action: { label: '다시 시도', run: () => launch(url) },
+        actions: [{ label: '다시 시도', run: () => launch(url) }, { label: '주소 복사', run: () => copy?.(url.href) }] });
+    }
+  };
   return async function activateWeb(pane, event, uri, label = '') {
     if (opened.has(event)) return;
     opened.add(event);
@@ -216,17 +232,25 @@ export function createWebActivator({modifier, toast, report, open, confirm, prev
       toast('Ctrl을 누른 채 클릭하면 링크를 엽니다.', {kind:'info', timeout:1600});
       return;
     }
+    let url;
     try {
-      const url = new URL(uri);
+      url = new URL(uri);
       if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('열 수 없는 링크입니다.');
+    } catch (error) { report(error); return; }
+    const at = now();
+    if (pending.has(url.href) || at - (recent.get(url.href) ?? -Infinity) < repeatWindowMs) return;
+    recent.set(url.href, at);
+    pending.add(url.href);
+    try {
       if (/^https?:\/\//i.test(label) && new URL(label).host !== url.host) {
         const ok = await confirm({title:'표시 주소와 목적지가 다릅니다', target:url.href, result:'기본 브라우저에서 엽니다.', confirmLabel:'열기'});
         if (ok !== true) return;
       }
       if (event.ctrlKey && event.shiftKey && ['localhost','127.0.0.1','[::1]'].includes(url.hostname) && preview()) {
         preview()(pane, url.href, 'right');
-      } else await open(url);
+      } else await launch(url);
     } catch (error) { report(error); }
+    finally { pending.delete(url.href); recent.set(url.href, now()); }
   };
 }
 
@@ -532,7 +556,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   const activateWeb = createWebActivator({
     modifier: () => config.linkModifier, toast: (...args) => toast(...args),
-    report: error => report(error), open: url => api.openLink(url.href),
+    report: error => report(error), open: url => api.openLink(url.href), copy: text => api.copy(text),
     confirm: options => window.confirmAction?.(options),
     preview: () => window.hermitPortBanner?.openPreviewSplit
   });

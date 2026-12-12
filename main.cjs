@@ -717,9 +717,17 @@ app.whenReady().then(() => {
     return shell.openExternal(url.href);
   });
   // 마크다운·터미널 링크: http·https만, 자격 증명이 든 주소는 열지 않는다.
-  handle('open-link', address => {
+  // T12 시험 이음새(패키지가 아닌 실행만): HERMIT_LINK_LOG를 주면 브라우저를 띄우지 않고 그 파일에 주소를 한 줄씩 남긴다.
+  // 호스트가 launch-fail.invalid면 실행 실패를 흉내 낸다(복구 동작 시험). 스모크는 늘 켜고, 실제 브라우저 확인(native)만 끈다.
+  const linkLog = !app.isPackaged && process.env.HERMIT_LINK_LOG;
+  handle('open-link', async address => {
     const url = new URL(address);
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('http·https 링크만 열 수 있습니다.');
+    if (linkLog) {
+      if (url.hostname === 'launch-fail.invalid') throw new Error('기본 브라우저를 실행하지 못했습니다');
+      await fs.appendFile(linkLog, url.href + '\n');
+      return;
+    }
     return shell.openExternal(url.href);
   });
   handle('git-file-history', (...args) => changes.fileHistory(...args));
