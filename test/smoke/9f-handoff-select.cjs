@@ -47,6 +47,27 @@ module.exports = async ({ evaluate, waitFor, assert, shot, fs, path, fixtures })
     assert.deepEqual(await evaluate(`window.hermitAgentTurns.getQueue(${task}.id)`), ['후속 1', '후속 2']);
     assert.ok(await evaluate('[...byId("toasts").querySelectorAll(".toast")].some(node => node.textContent.includes("원래 실행과 대기열을 그대로 두었습니다"))'));
 
+    // 탭이 생성돼도 대상 CLI가 준비되지 않으면 큐와 전달 상태가 원본에 남는다.
+    const failed = await evaluate(`(async () => {
+      const t = ${task}, original = openTaskSession;
+      const fake = { id: crypto.randomUUID(), agentState: 'missing', launcher: 'codex', tab: {} };
+      openTaskSession = async (next, opts) => {
+        fake.tab.task = next;
+        deliverInitialPrompt(fake, opts.prompt, next, opts);
+        return { activePane: fake };
+      };
+      try {
+        const tab = await executeHandoff(resolveHandoffSource(t), 'codex', 'test');
+        await new Promise(r => setTimeout(r, 650));
+        const id = tab.activePane.tab.task.id;
+        const state = [hermitAgentTurns.getQueue(t.id).length, hermitAgentTurns.getQueue(id).length,
+          hermitDeliveries.forTask(id)[0]?.state];
+        tasks.splice(tasks.findIndex(item => item.id === id), 1); persist();
+        return state;
+      } finally { openTaskSession = original; }
+    })()`);
+    assert.deepEqual(failed, [2, 0, 'failed']);
+
     // 이어받은 첫 요청: 기본은 준비되면 보내기, '붙여 넣기만'이면 보내지 않고 붙여 넣는다(파이프라인 단계는 설정과 무관).
     const submitFor = mode => evaluate(`(async () => {
       const t = ${task}; let seen = null;

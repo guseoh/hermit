@@ -85,6 +85,7 @@ function paletteCommands() {
     ['터미널', '이전 실패·입력 대기 터미널로', 'Ctrl+Alt+Shift+J', 'previous failed waiting attention 이전 실패 대기', () => window.focusNextAttention?.(-1)],
     ['보기', '왼쪽 패널 표시/숨기기', 'Alt+1', 'sidebar left panel toggle 사이드바 왼쪽', () => toggleSidebar('workspaces-panel')],
     ['보기', '오른쪽 패널 표시/숨기기', 'Alt+2', 'review right panel toggle 검토 오른쪽', () => toggleSidebar('results-panel')],
+    ['보기', '최근 알림', '', 'toast notifications 알림 이력', () => window.showRecentNotices()],
     ['보기', '스크래치 터미널 열기/닫기', 'Ctrl+`', 'terminal floating scratch toggle 터미널 플로팅 스크래치', () => toggleTerminalPanel().catch(report)],
     ['보기', '스크래치 터미널을 탭으로 옮기기', '', 'terminal maximize tab dock 탭 도킹', click('expand-terminal')],
     ['에이전트', '다음 입력 대기 작업으로', 'Ctrl+Shift+Y', 'waiting input 입력 대기', focusWaitingTask],

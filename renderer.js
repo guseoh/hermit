@@ -32,15 +32,35 @@ toastHost.id = 'toasts';
 toastHost.setAttribute('role', 'status');
 toastHost.setAttribute('aria-live', 'polite');
 document.body.append(toastHost);
-const toastLimit = 4;
+const toastLimit = 2;
+const recentNotices = [];
+window.showRecentNotices = () => {
+  const body = toolDialog('최근 알림');
+  if (!recentNotices.length) body.textContent = '최근 알림이 없습니다.';
+  for (const item of recentNotices) {
+    const row = document.createElement('p');
+    row.textContent = item.text + (item.count > 1 ? ' ×' + item.count : '') + ' ';
+    if (item.action) row.append(button(item.action.label, () => { toolsDialog.close(); Promise.resolve().then(item.action.run).catch(report); }));
+    body.append(row);
+  }
+};
 
-function toast(message, { kind = 'info', timeout, action } = {}) {
+function toast(message, { kind = 'info', timeout, action, eventKey } = {}) {
   const text = String(message ?? '').trim();
   if (!text) return null;
-  const same = [...toastHost.children].find(node => node.dataset.text === text && node.dataset.kind === kind);
-  if (same) { same.restartTimer(); return same; }
+  const key = eventKey ?? (action ? action.run : text);
+  const same = [...toastHost.children].find(n => !n.dataset.leaving && n.notice.key === key && n.dataset.text === text && n.dataset.kind === kind);
+  if (same) {
+    same.notice.count++;
+    same.querySelector('.toast-text').textContent = text + ' ×' + same.notice.count;
+    same.restartTimer();
+    return same;
+  }
   const node = document.createElement('div');
   node.className = 'toast';
+  node.notice = {text, key, action, count: 1};
+  recentNotices.unshift(node.notice);
+  recentNotices.length = Math.min(50, recentNotices.length);
   node.dataset.kind = kind;
   node.dataset.text = text;
   const body = document.createElement('span');
@@ -62,8 +82,10 @@ function toast(message, { kind = 'info', timeout, action } = {}) {
   const duration = timeout ?? (kind === 'error' ? 9000 : action ? 10000 : 4000);
   node.restartTimer = () => {
     clearTimeout(node.timer);
-    node.timer = setTimeout(dismiss, duration);
+    if (!node.contains(document.activeElement)) node.timer = setTimeout(dismiss, duration);
   };
+  node.onfocusin = () => clearTimeout(node.timer);
+  node.onfocusout = node.restartTimer;
   node.onmouseenter = () => clearTimeout(node.timer);
   node.onmouseleave = node.restartTimer;
   node.append(body);

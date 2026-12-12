@@ -429,6 +429,7 @@ function paneItem(pane) {
     terminalTitle: tab.terminalTitle ?? ''
   };
   const view = model.classify(raw);
+  if (pane.agentState === 'missing' && task?.handoffGroup) view.state = 'failed';
   const session = window.hermitSessions?.get?.(pane.id) ?? null;
   return { ...raw, ...view, session, signalAt: run?.lastEventAt ?? pane.commandRunning?.at ?? pane.lastResult?.at ?? 0 };
 }
@@ -1404,11 +1405,30 @@ function deliverInitialPrompt(pane, text, task, { submit: autoSubmit = true } = 
     banner = null;
   };
 
+  const fail = () => {
+    clearBanner();
+    if (task?.pendingDelivery) {
+      window.hermitDeliveries?.update(task.pendingDelivery, 'failed');
+      window.hermitAgentTurns?.finishTransfer(task.id, false);
+      delete task.pendingDelivery;
+      tasksSidebar();
+      toast('인계 실패 · 원본 대기열을 유지합니다.', {kind:'warn'});
+    }
+  };
+  const unavailable = () => !panes.has(pane.id) || pane.exited || (agent && ['returned','missing'].includes(pane.agentState));
   const sendNow = (focus = false) => {
     clearBanner();
-    if (!panes.has(pane.id) || pane.exited) return;
+    if (unavailable()) return fail();
+    const executionId = pane.runId;
+    if (agent && pane.agentState !== 'started') return fail();
+    const guard = () => !unavailable() && pane.runId === executionId && (!agent || pane.agentState === 'started');
     const manual = agent && !submit;
-    window.ptyBridge.pasteToActiveTerminal(text, { pane, submit, focus: focus || manual, label }).then(pasted => {
+    window.ptyBridge.pasteToActiveTerminal(text, { pane, submit, focus: focus || manual, label, guard }).then(pasted => {
+      if (!pasted) return fail();
+      if (task?.pendingDelivery) {
+        window.hermitDeliveries?.update(task.pendingDelivery, 'sent', executionId);
+        delete task.pendingDelivery;
+      }
       if (manual && pasted) toast(label + '을 붙여 넣었습니다. 확인한 뒤 Enter로 보내세요.', { kind: 'info', timeout: 6000 });
     }).catch(report);
   };
@@ -1424,14 +1444,14 @@ function deliverInitialPrompt(pane, text, task, { submit: autoSubmit = true } = 
     msg.title = text.length > 300 ? text.slice(0, 300) + '…' : text;
     const sendBtn = button(submit ? '지금 보내기' : '붙여 넣기', () => sendNow(true));
     sendBtn.className = 'primary';
-    const cancelBtn = button('취소', clearBanner);
+    const cancelBtn = button('취소', fail);
     cancelBtn.className = 'ghost';
     banner.append(msg, sendBtn, cancelBtn);
     pane.section.append(banner);
   };
 
   const check = () => {
-    if (!panes.has(pane.id) || pane.exited) { clearBanner(); return; }
+    if (unavailable()) return fail();
     const quiet = pane.lastOutputAt && Date.now() - pane.lastOutputAt > 1200;
     // 여러 줄 요청은 Claude·Codex가 bracketed paste 모드를 켠 뒤에 보낸다(켜기 전엔 줄바꿈이 Enter로 들어가 앞부분만 보내진다).
     const pasteReady = !/[\r\n]/.test(text) || !['claude', 'codex'].includes(pane.launcher) || pane.terminal?.modes?.bracketedPasteMode;
@@ -1996,20 +2016,9 @@ function executeHandoff(resolved, provider, promptText, { migrateQueue = true } 
   };
   tasks.push(next);
   persist();
-  let moved = [];
-  if (migrateQueue && task) {
-    moved = window.hermitAgentTurns?.takeQueue?.(task.id) ?? [];
-    if (moved.length) window.hermitAgentTurns?.setQueue?.(next.id, moved);
-  }
-  // 대상이 열리지 않으면 새 작업을 지우고 대기열을 원래 실행으로 되돌린다(원래 작업·그룹·검증 기록은 건드리지 않았다).
+  const turns = window.hermitAgentTurns;
   const restore = error => {
-    if (moved.length) {
-      // setQueue는 뒤에 붙이므로, 새 작업에서 꺼낸 뒤 원래 작업에 그 사이 쌓인 것과 함께 원래 순서로 다시 넣는다.
-      const turns = window.hermitAgentTurns;
-      turns?.takeQueue?.(next.id);
-      const since = turns?.takeQueue?.(task.id) ?? [];
-      turns?.setQueue?.(task.id, [...moved, ...since]);
-    }
+    turns?.finishTransfer(next.id, false);
     const index = tasks.indexOf(next);
     if (index >= 0) tasks.splice(index, 1);
     openTasks.delete(next.id);
@@ -2019,10 +2028,13 @@ function executeHandoff(resolved, provider, promptText, { migrateQueue = true } 
     toast('이어받기를 열지 못해 원래 실행과 대기열을 그대로 두었습니다' + (error ? ' · ' + ipcMessage(error) : '.'), { kind: 'warn', timeout: 8000 });
     return null;
   };
+  if (migrateQueue && task && turns && !turns.reserveTransfer(task.id, next.id)) {
+    return restore(new Error('대기열 전송 또는 모델 변경이 진행 중입니다.'));
+  }
   return openTaskSession(next, { area, prompt: promptText, submit: window.hermitInitialPrompt.get() === 'submit' }).then(tab => {
     if (!tab) return restore();
     // 전달 확인(renderer/agents/deliveries.mjs): 새 에이전트가 그 뒤 턴을 시작하면 확인됨, 끝나면 실행됨.
-    window.hermitDeliveries?.record({ kind: 'handoff', label: agentShortName(provider), pane: tab.activePane, task: next, from: task });
+    next.pendingDelivery = window.hermitDeliveries?.record({ preparing: true, kind: 'handoff', label: agentShortName(provider), pane: tab.activePane, task: next, from: task })?.id;
     window.attachPreviousHistory?.(tab.activePane, resolved);
     return tab;
   }, restore);

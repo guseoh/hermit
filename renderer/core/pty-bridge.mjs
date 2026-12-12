@@ -163,10 +163,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   // options.label: 알림에 쓸 이름("diff 줄" 등). options.submit: 붙여 넣은 뒤 Enter까지 보낼지(기본 아니오).
   // 붙여 넣었으면 true. submit이면 들어간 것을 확인한 뒤 Enter를 보내고, 확인하지 못하면 보내지 않고 알린다
   // (options.onSubmit(결과)로 'submit'·'manual'을 받는다).
-  async function pasteToActiveTerminal(text, { label = '내용', focus = true, submit = false, pane, onSubmit } = {}) {
+  async function pasteToActiveTerminal(text, { label = '내용', focus = true, submit = false, pane, onSubmit, guard } = {}) {
     const value = pasteText(text);
     if (!value) return false;
     const target = pane ?? activePane();
+    if (guard && !guard()) return false;
     if (!target) {
       await api.copy(value);
       toast('열린 터미널이 없어 클립보드에 복사했습니다 · ' + label, { kind: 'warn' });
@@ -183,6 +184,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       onSubmit?.('manual');
       return false;
     }
+    if (guard && !guard()) return false;
     lastSentId = target.id;
     refreshTargetLabels();
     const marksBefore = submit ? marksNow(target, pasteMarker(value)) : 0;
