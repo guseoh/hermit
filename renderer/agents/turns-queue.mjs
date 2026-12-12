@@ -31,14 +31,7 @@ export function transferQueue(queues, from, to, held) {
 }
 
 export const queueV2Key = 'hermit-agent-queue-v2';
-export function restoreQueue(storage) {
-  const raw = storage.getItem(queueV2Key);
-  if (!raw) {
-    const queues = Object.fromEntries(Object.entries(loadQueueStore(storage)).map(([id,rows]) =>
-      [id,rows.map(text=>({queueItemId:crypto.randomUUID(),text}))]));
-    return {version:2, queues, paused:Object.keys(queues).filter(id=>storage.getItem(queueStorageKey+':hold:'+id)), holds:[]};
-  }
-  const state = JSON.parse(raw);
+function parseQueueState(state) {
   if (state?.version !== 2 || !state.queues || !Array.isArray(state.holds) || !Array.isArray(state.paused)) throw Error('대기열 형식 오류');
   const ids = new Set();
   for (const rows of Object.values(state.queues)) {
@@ -48,9 +41,31 @@ export function restoreQueue(storage) {
       ids.add(item.queueItemId);
     }
   }
+  return state;
+}
+// T03 복원: 메인의 권위 기록(durable = api.queueLoad() 결과)과 localStorage 사본 중 버전이 높은 쪽을 쓴다.
+// 강제 종료 직전 localStorage가 디스크에 닿지 못했어도 메인 기록이 남는다. 권위 기록이 손상됐으면 사본을 쓰되 모두 멈춘다.
+export function restoreQueue(storage, durable = null) {
+  const raw = storage.getItem(queueV2Key);
+  let local = null, localError = null;
+  if (raw) { try { local = parseQueueState(JSON.parse(raw)); } catch (error) { localError = error; } }
+  const stored = durable?.ok && durable.state ? parseQueueState(durable.state) : null;
+  let state;
+  if (stored && (!local || (Number(stored.revision) || 0) >= (Number(local.revision) || 0))) state = { ...stored, source: 'durable' };
+  else if (local) state = { ...local, source: 'local' };
+  else if (localError) throw localError;
+  else {
+    const queues = Object.fromEntries(Object.entries(loadQueueStore(storage)).map(([id,rows]) =>
+      [id,rows.map(text=>({queueItemId:crypto.randomUUID(),text}))]));
+    state = {version:2, queues, paused:Object.keys(queues).filter(id=>storage.getItem(queueStorageKey+':hold:'+id)), holds:[], source:'v1'};
+  }
   // A process restart invalidates both PTY identities. Never replay an uncertain write.
   state.paused = [...new Set([...state.paused,...state.holds.map(([,hold])=>hold.from),...(state.pending || [])])];
   state.holds = [];
+  if (durable && durable.ok === false && durable.error === 'corrupt') {
+    state.paused = [...new Set([...state.paused, ...Object.keys(state.queues)])];
+    state.recovered = 'corrupt';
+  }
   return state;
 }
 
@@ -58,15 +73,29 @@ if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
   const api = window.workbench;
   let blocked = false;
   let state;
-  try { state = restoreQueue(localStorage); }
+  let durable = null;
+  try { durable = api?.queueLoad?.() ?? null; } catch { durable = { ok: false, error: 'read-failed' }; }
+  try { state = restoreQueue(localStorage, durable); }
   catch {
     blocked = true;
     state = {queues:{},paused:[],holds:[]};
     window.toast?.('저장된 대기열을 읽을 수 없어 전송을 중단했습니다. 원본 기록은 유지됩니다.',{kind:'error'});
   }
   let revision = Number(state.revision) || 0;
+  // 메인 권위 기록의 마지막 성공 버전(expectedRevision). 읽지 못했으면 메인 쪽 값을 모른다(null).
+  let durableRevision = durable?.ok ? (durable.state ? Number(durable.state.revision) || 0 : null) : null;
+  if (state.recovered === 'corrupt') window.toast?.('대기열 기록이 손상되어 보존한 뒤 마지막 사본을 읽었습니다. 모든 대기열을 멈췄습니다.', { kind: 'error', timeout: 10000 });
   let queues = state.queues, paused = new Set(state.paused), holds = new Map(state.holds);
   const turnsByTask = new Map(), sending = new Set(), pending = new Set();
+  // 완료 뒤 예약했지만 아직 붙여 넣지 않은 자동 전송(작업 ID → 타이머). 인계·삭제가 오면 취소한다.
+  const scheduled = new Map();
+  function cancelScheduled(id) {
+    if (!scheduled.has(id)) return false;
+    clearTimeout(scheduled.get(id));
+    scheduled.delete(id);
+    sending.delete(id);
+    return true;
+  }
   const busy = id => blocked || holds.has(id) || [...holds.values()].some(h => h.from === id);
   const items = id => queues[id] ?? [];
   const getQueue = id => items(id).map(item=>item.text);
@@ -83,7 +112,18 @@ if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
     queues = {...queues}; paused = new Set(paused); holds = new Map(holds);
     try {
       change();
-      localStorage.setItem(queueV2Key,JSON.stringify({version:2,revision:++revision,queues,paused:[...paused],holds:[...holds],pending:[...pending]}));
+      const snapshot = {version:2,revision:revision + 1,queues,paused:[...paused],holds:[...holds],pending:[...pending]};
+      // 권위 기록 먼저: 메인이 디스크 교체까지 끝냈다고 답해야 커밋이 성립한다.
+      if (api?.queueSave) {
+        const saved = api.queueSave(snapshot, durableRevision);
+        if (!saved?.ok) throw Error(saved?.error ?? 'write-failed');
+        durableRevision = saved.revision;
+      }
+      // localStorage는 이전 버전 복귀용 사본이다. 메인 기록이 있으면 여기서 실패해도 커밋은 성립한다.
+      // 메인 기록이 없는 환경(단위 시험·구버전 preload)에서는 localStorage가 권위 기록이다.
+      if (api?.queueSave) { try { localStorage.setItem(queueV2Key,JSON.stringify(snapshot)); } catch {} }
+      else localStorage.setItem(queueV2Key,JSON.stringify(snapshot));
+      revision = snapshot.revision;
     } catch {
       [queues,paused,holds] = before;
       window.toast?.('대기열 저장 실패 · 이전 목록을 유지합니다.',{kind:'error'});
@@ -96,6 +136,9 @@ if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
     try { localStorage.removeItem(queueStorageKey); } catch {}
   }
   function reserveTransfer(from,to) {
+    // 예약만 된 자동 전송은 인계가 이긴다(아직 붙여 넣지 않았다). 붙여 넣는 중이면 그 결과를 기다린다.
+    if (!pending.has(from)) cancelScheduled(from);
+    if (!pending.has(to)) cancelScheduled(to);
     const held = items(from);
     if (busy(from) || busy(to) || from === to || sending.has(from) || sending.has(to)) return false;
     if (!held.length) return true;
@@ -131,6 +174,7 @@ if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
   function enqueuePrompt(id,prompt) { return append(id,[String(prompt ?? '').trim()].filter(Boolean)); }
   function enqueueFront(id,prompt) { return append(id,[String(prompt ?? '').trim()].filter(Boolean),true); }
   function removeAt(id,index) {
+    if (!pending.has(id)) cancelScheduled(id);
     if (busy(id) || sending.has(id) || !Number.isInteger(index) || !items(id)[index]) return false;
     return commit(()=>{
       queues[id] = items(id).filter((_,i)=>i!==index);
@@ -138,6 +182,7 @@ if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
     },id);
   }
   function clearQueue(id) {
+    if (id && !pending.has(id)) cancelScheduled(id);
     if (!id || busy(id) || sending.has(id)) return false;
     return commit(()=>{delete queues[id];paused.delete(id);},id);
   }
@@ -154,7 +199,8 @@ if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
     };
     if (!usable()) { keep(); return false; }
     sending.add(task.id);
-    setTimeout(async () => {
+    scheduled.set(task.id, setTimeout(async () => {
+      scheduled.delete(task.id);
       try {
         if (isPaused(task.id) || ['missing','returned'].includes(pane.agentState)) return;
         if (!usable()) { keep(); return; }
@@ -187,7 +233,7 @@ if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
       } finally {
         sending.delete(task.id);
       }
-    }, delayMs);
+    }, delayMs));
     return true;
   }
 
@@ -406,6 +452,8 @@ if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
     isPaused,
     setPaused,
     dispatchNext,
+    isScheduled: id => scheduled.has(id),
+    snapshotForTest: () => ({ revision, durableRevision, queues: structuredClone(queues), paused: [...paused], holds: [...holds.keys()], pending: [...pending], scheduled: [...scheduled.keys()] }),
     recordTurnCheckpoint,
     getTurnCheckpoints: taskId => [...(turnsByTask.get(taskId) ?? [])]
   };

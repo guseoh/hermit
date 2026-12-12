@@ -125,6 +125,18 @@ ipcMain.on('scrollback-save', (event, entries, keep) => {
   catch { event.returnValue = 0; }
 });
 handle('scrollback-load', id => scrollbackStore.load(scrollbackDirectory(), id));
+
+// T03 작업 큐 권위 기록: 커밋마다 동기 IPC로 받아 임시 파일 → fsync → 교체가 끝난 뒤에만 성공을 돌려준다.
+let queueStore = null;
+const queueStoreFor = () => (queueStore ??= require('./main/queue-store.cjs').createQueueStore(path.join(app.getPath('userData'), 'runs', 'handoffs-v2.json')));
+ipcMain.on('queue-load', event => {
+  try { event.returnValue = trusted(event) ? queueStoreFor().load() : { ok: false, error: 'untrusted' }; }
+  catch { event.returnValue = { ok: false, error: 'read-failed' }; }
+});
+ipcMain.on('queue-save', (event, state, expectedRevision) => {
+  try { event.returnValue = trusted(event) ? queueStoreFor().save(state, expectedRevision ?? null) : { ok: false, error: 'untrusted' }; }
+  catch { event.returnValue = { ok: false, error: 'write-failed' }; }
+});
 handle('scrollback-list', () => scrollbackStore.list(scrollbackDirectory()));
 
 function close(id) {

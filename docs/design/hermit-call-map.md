@@ -61,7 +61,7 @@
 
 <!-- call-map:begin (scripts/call-map.cjs가 생성 · 손으로 고치지 않는다) -->
 
-### IPC 채널 211개
+### IPC 채널 213개
 
 |채널|종류|preload API|메인 처리|메인 발신|렌더러 호출처|
 |---|---|---|---|---|---|
@@ -222,6 +222,8 @@
 |`project-scripts-list`|invoke|projectScriptsList|main/ipc/project-scripts.cjs|—|—|
 |`prompt-theme-set`|invoke|setPromptTheme|main/ipc/window-chrome.cjs|—|renderer/core/ricing.mjs|
 |`pty-ack`|send|ptyAck|main.cjs|—|renderer.js|
+|`queue-load`|invoke|queueLoad|main.cjs|—|renderer/agents/turns-queue.mjs|
+|`queue-save`|invoke|queueSave|main.cjs|—|renderer/agents/turns-queue.mjs|
 |`resize`|invoke|resize|main.cjs|—|renderer.js|
 |`resource-snapshot`|invoke|resources|main.cjs|—|renderer/views/resources.mjs|
 |`review-diff`|invoke|reviewDiff|main/ipc/review-scope.cjs|—|renderer/views/diff-tabs.mjs|
