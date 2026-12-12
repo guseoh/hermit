@@ -40,7 +40,17 @@ function createRuntime() {
       },
       input:text=>invoke('input',text), resize:(cols,rows)=>invoke('resize',cols,rows),
       interrupt:()=>invoke('interrupt'), cancel:()=>invoke('cancel'),
-      dispose:()=>current() && invoke('cancel'),
+      dispose:()=>current() && entry.phase!=='ending' && invoke('cancel'),
+      get stopping() { return entry.phase==='ending'; },
+      beginStop() {
+        if (!current() || entry.phase==='ending') return false;
+        move(entry,'ending');
+        entry.state='stopping';
+        controls.delete(entry.generation);
+        entry.capabilities=Object.freeze([]);
+        emit(entry);
+        return true;
+      },
       reconnect(after=0) {
         const result=service.reconnect(after);
         const field=result.reset?'executions':'events';
@@ -59,7 +69,7 @@ function createRuntime() {
       finish(state = 'exited') {
         if (!current()) return;
         if(!['done','exited','cancelled','failed'].includes(state))throw Error('잘못된 종료 상태입니다.');
-        move(entry,'ending');
+        if (entry.phase!=='ending') move(entry,'ending');
         move(entry,state==='failed'?'failed':'ended');
         live.delete(key);
         controls.delete(entry.generation);

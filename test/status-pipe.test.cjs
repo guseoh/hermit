@@ -12,7 +12,7 @@ const execFileAsync = promisify(execFile);
 const { createRunStore } = require('../main/runs.cjs');
 const { createStatusServer } = require('../main/status-pipe.cjs');
 
-function setup({ executionRuntime, control = false, alive = () => true, agentPanes = [] } = {}) {
+function setup({ executionRuntime, setTimer, control = false, alive = () => true, agentPanes = [] } = {}) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-status-'));
   const runs = createRunStore({});
   const inputs = [];
@@ -21,7 +21,7 @@ function setup({ executionRuntime, control = false, alive = () => true, agentPan
   let agentsAllowed = false;
   const agentSet = new Set(agentPanes);
   const server = createStatusServer({
-    folder, runs, executionRuntime, isAlive: pid => alive(pid),
+    folder, runs, executionRuntime, setTimer, isAlive: pid => alive(pid),
     snapshot: () => ({ terminals: [{ id: 'pane-1', agent: 'Claude', state: 'waiting', text: '입력 대기', project: 'demo', branch: 'main', since: Date.now() - 90000 }], pipelines: [] }),
     control: {
       enabled: () => enabled, isPane: id => id === 'pane-1' || agentSet.has(id), isAgentPane: id => agentSet.has(id), agentsAllowed: () => agentsAllowed,
@@ -269,6 +269,34 @@ test('M1: 이름/별칭 대상 해석, bracketed paste prompt, send-keys, 이벤
     server.close();
     fs.rmSync(folder, { recursive: true, force: true });
   }
+});
+
+test('예약된 Enter는 같은 실행과 턴에서 제어가 허용될 때만 전송한다', async t => {
+  const runtime = require('../main/execution-runtime.cjs').createRuntime();
+  const start = () => {
+    const lease = runtime.reserve('pty', 'pane-1', 'demo');
+    lease.start(1, { input() {} });
+    return lease;
+  };
+  let timer;
+  const { server, folder, inputs, setControl } = setup({
+    executionRuntime: runtime, control: true, setTimer: fn => { timer = fn; }
+  });
+  t.after(() => { server.close(); fs.rmSync(folder, { recursive:true, force:true }); });
+  const prompt = async change => {
+    inputs.length = 0;
+    timer = null;
+    assert.ok((await ask(server, { token:server.token, op:'prompt', target:'pane-1', text:'go' })).ok);
+    change?.();
+    timer();
+    assert.equal(inputs.length, change ? 1 : 2);
+  };
+  const lease = start();
+  await prompt();
+  await prompt(() => setControl(false));
+  setControl(true);
+  await prompt(() => runtime.annotate('pty', 'pane-1', { turnId:'next' }));
+  await prompt(() => { lease.finish(); start(); });
 });
 
 test('runtime pipe rejects stale, foreign and duplicate input', async t=>{

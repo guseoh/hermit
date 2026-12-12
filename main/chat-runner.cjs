@@ -278,15 +278,17 @@ function createChatRunner({ probe, shellExe, sendEvent, providers=require('./pro
     }
     const child = active.get(chatId);
     if (!child) return false;
-    return child.lease.cancel();
+    return child.lease.stopping ? false : child.lease.cancel();
   }
 
   async function stopChild(chatId,child) {
-    active.delete(chatId);
-    child.lease.finish('cancelled');
+    if (active.get(chatId)!==child || !child.lease.beginStop()) return false;
+    const closed=new Promise(resolve=>child.once('close',()=>resolve(true)));
     try { await killProcessTree(child); } catch { try { child.kill(); } catch {} }
-    sendEvent({ chatId, type: 'aborted' });
-    return true;
+    // 종료가 확인되지 않으면 소유권을 유지하고 중복 실행을 막는다.
+    let timer;
+    try { return await Promise.race([closed,new Promise(resolve=>{timer=setTimeout(()=>resolve(false),5000);})]); }
+    finally { clearTimeout(timer); }
   }
 
   async function send(req) {
@@ -333,7 +335,7 @@ function createChatRunner({ probe, shellExe, sendEvent, providers=require('./pro
 
     const rl = createInterface({ input: child.stdout, crlfDelay: Infinity });
     rl.on('line', line => {
-      if (!lease.current()) return;
+      if (!lease.current() || lease.stopping) return;
       const events = parser(line);
       for (const ev of events) {
         if (ev.type === 'done') sawDone = true;
@@ -345,16 +347,18 @@ function createChatRunner({ probe, shellExe, sendEvent, providers=require('./pro
       if (stderrBuf.length > 4000) stderrBuf = stderrBuf.slice(-4000);
     });
     child.on('error', err => {
-      if (!lease.current()) return;
+      if (!lease.current() || lease.stopping) return;
       lease.finish('failed');
       if (active.get(chatId) === child) active.delete(chatId);
       sendEvent({ chatId, type: 'error', message: String(err?.message ?? err) });
     });
     child.on('close', code => {
-      lease.finish(code === 0 ? 'exited' : 'failed');
+      const cancelled=lease.stopping;
+      lease.finish(cancelled ? 'cancelled' : code === 0 ? 'exited' : 'failed');
       const wasActive = active.get(chatId) === child;
       if (wasActive) active.delete(chatId);
-      if (!wasActive) return; // aborted
+      if (!wasActive) return;
+      if (cancelled) return sendEvent({chatId,type:'aborted'});
       if (code !== 0 && !sawDone) {
         sendEvent({ chatId, type: 'error', message: stderrBuf.trim() || `${provider} 종료 코드 ${code}` });
       } else if (!sawDone) {

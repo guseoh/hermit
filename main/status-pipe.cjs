@@ -134,9 +134,11 @@ function createStatusServer({ folder, runs, snapshot, control, executionSnapshot
     return { id: null, error: error || 'unknown-pane' };
   }
 
+  const paneExecution = id => executionRuntime?.inspect().executions.find(e => e.kind === 'pty' && e.id === id);
   function checkPaneControl(paneId, scope = null, leased = false) {
+    const entry = paneExecution(paneId);
+    if (entry?.state === 'stopping') return 'busy';
     if(!leased && owners.size) {
-      const entry=executionRuntime.inspect().executions.find(e=>e.kind==='pty' && e.id===paneId);
       if(owners.get(entry?.generation)?.until>now())return 'busy';
     }
     if (scope) {
@@ -400,11 +402,20 @@ function createStatusServer({ folder, runs, snapshot, control, executionSnapshot
         const bracketed = message.bracketed !== false;
         const submit = message.submit !== false;
         const payload = bracketed ? '\x1b[200~' + text + '\x1b[201~' : text;
+        const original = submit && paneExecution(id);
         control.input(id, payload);
         if (submit) {
           const delay = Math.max(0, Math.min(500, Number.isFinite(Number(message.submitDelayMs)) ? Number(message.submitDelayMs) : 60));
           if (delay === 0) control.input(id, '\r');
-          else setTimer(() => { if (control.isPane(id)) control.input(id, '\r'); }, delay);
+          else setTimer(() => {
+            // 붙여넣기 이후 권한이 사라지거나 실행·턴이 바뀌면 Enter를 보내지 않는다.
+            const currentScope = scope && caps.lookup(message.cap);
+            if (scope && !currentScope?.ops.has('prompt')) return;
+            if (checkPaneControl(id, currentScope)) return;
+            const current = paneExecution(id);
+            if (executionRuntime && (!original || current?.generation !== original.generation || current.seq !== original.seq)) return;
+            control.input(id, '\r');
+          }, delay);
         }
         return { ok: true, pane: id, bracketed, submitted: submit };
       }

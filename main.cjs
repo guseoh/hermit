@@ -479,7 +479,7 @@ app.whenReady().then(() => {
       executionRuntime,
       control: {
         enabled: () => statusControl,
-        isPane: id => sessions.has(id),
+        isPane: id => !!writableTerminal(id),
         // 에이전트를 띄운 터미널이거나, 셸에서 에이전트가 도는 중인 터미널(훅·마커로 실행 기록이 열려 있음).
         isAgentPane: id => sessions.get(id)?.hermitAgent === true || !!runs?.activeForPane(id),
         agentsAllowed: () => statusControlAgents,
@@ -873,7 +873,10 @@ app.whenReady().then(() => {
       session.lease = lease;
       lease.start(session.pid,{
         input: text=>session.write(text),resize:(cols,rows)=>session.resize(cols,rows),
-        interrupt:()=>session.write('\x03'),cancel:()=>{ releaseTerminal(id,session,'cancelled'); session.kill(); }
+        interrupt:()=>session.write('\x03'),cancel:()=>{
+          if (!lease.beginStop()) return;
+          session.kill();
+        }
       });
     } catch (error) { lease.finish('failed'); throw error; }
     sessions.set(id, session);
@@ -881,15 +884,20 @@ app.whenReady().then(() => {
     updateSleepBlocker();
     if (ptyPump) {
       ptyPump.attach(id, session);
-      session.onData(data => { if (!lease.current()) return; appendSessionTail(id, data); ptyPump.data(id, data); });
-    } else session.onData(data => { if (!lease.current()) return; appendSessionTail(id, data); window?.webContents.send('terminal-data', id, data); });
+      session.onData(data => { if (!lease.current() || lease.stopping) return; appendSessionTail(id, data); ptyPump.data(id, data); });
+    } else session.onData(data => { if (!lease.current() || lease.stopping) return; appendSessionTail(id, data); window?.webContents.send('terminal-data', id, data); });
     session.onExit(({ exitCode }) => {
       if (sessions.get(id)!==session) return;
+      if (lease.stopping) return releaseTerminal(id,session,'cancelled',exitCode);
       releaseTerminal(id,session,exitCode?'failed':'exited',exitCode);
       window?.webContents.send('terminal-exit', id, exitCode);
     });
   }
-  handle('input', (id, value) => sessions.get(id)?.lease.input(value));
+  function writableTerminal(id) {
+    const lease=sessions.get(id)?.lease;
+    return lease?.stopping ? null : lease;
+  }
+  handle('input', (id, value) => writableTerminal(id)?.input(value));
   // 키 입력은 응답을 기다리지 않는 단방향 전송(타건마다 invoke 왕복을 나르지 않는다). 순서는 한 채널 안에서 지켜진다.
   ipcMain.on('terminal-input', (event, id, value) => {
     if (!trusted(event) || typeof id !== 'string' || typeof value !== 'string') return;
@@ -934,7 +942,7 @@ app.whenReady().then(() => {
   handle('pipeline-receipt-add', receipt => pipelines.addReceipt(receipt));
   handle('pipeline-receipts', (runId, nodeId) => pipelines.receipts(runId, typeof nodeId === 'string' ? nodeId : null));
   handle('runs-list', () => runs?.list() ?? []);
-  handle('resize', (id, cols, rows) => sessions.get(id)?.lease.resize(cols, rows));
+  handle('resize', (id, cols, rows) => writableTerminal(id)?.resize(cols, rows));
   handle('close-terminal', close);
   handle('copy', text => clipboard.writeText(text));
   handle('clipboard-read', () => clipboard.readText());

@@ -83,3 +83,24 @@ for(const kind of ['pty','chat'])test(kind+' 소유자와 구독자 분리 및 �
   assert.deepEqual(owner.reconnect().events.map(e=>e.state),['starting','alive','cancelled']);
   assert.throws(()=>owner.interrupt(),/바뀌/);
 });
+
+for (const kind of ['pty','chat']) test(kind+' 종료 요청과 실제 종료 사이에는 소유권을 넘기지 않는다',()=>{
+  const r=createRuntime(),states=[],calls=[];
+  const lease=r.reserve(kind,'same');
+  r.subscribe(e=>states.push(e.state));
+  lease.start(20,{cancel:()=>{lease.beginStop();calls.push('stop')},input:()=>calls.push('input')});
+  lease.dispose();
+  assert.equal(lease.stopping,true);
+  assert.equal(lease.current(),true);
+  assert.equal(lease.dispose(),false);
+  assert.throws(()=>lease.input('late'));
+  assert.throws(()=>r.reserve(kind,'same'));
+  assert.deepEqual(states,['alive','stopping']);
+  lease.finish('cancelled');
+  const next=r.reserve(kind,'same');
+  lease.finish('failed');
+  assert.ok(next.current());
+  assert.deepEqual(calls,['stop']);
+  assert.deepEqual(states,['alive','stopping','cancelled','starting']);
+  next.finish('cancelled');
+});
