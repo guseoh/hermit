@@ -29,20 +29,33 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fixtures }) => {
     assert.deepEqual(moves.fit, [true, true]);
 
     // ── 탭 12개 × 2,000줄 ──
-    const many = await evaluate(`(async()=>{
-      const list=[];
+    await evaluate(`(async()=>{
+      const list=[];window.__t11m={list,want:new Map()};
       for(let i=0;i<12;i++){const p=await newShellTab(${cwd},workAreaFor()); list.push(p); __t11r.panes.push(p);
         await new Promise(r=>p.terminal.write(Array.from({length:2000},(_,n)=>'tab'+i+' '+n).join('\\r\\n')+'\\r\\n',r));}
-      const want=new Map();
+      return true;
+    })()`);
+    await evaluate(`(async()=>{
+      const {list,want}=__t11m;
       for(const [i,p] of list.entries()){ selectTab(p.tab); ${frames}
         if(i%2){ p.terminal.scrollToLine(300+i*50); want.set(p,300+i*50); } else { p.terminal.scrollToBottom(); want.set(p,'bottom'); } }
-      const bad=[];
-      for(let round=0;round<2;round++) for(const p of [...list].reverse()){ selectTab(p.tab); ${frames}
+      return true;
+    })()`);
+    const bad = [];
+    for (let round = 0; round < 2; round++) for (let i = 11; i >= 0; i--) {
+      const r = await evaluate(`(async()=>{
+        const {list,want}=__t11m,p=list[${i}];
+        selectTab(p.tab); ${frames}
+        // U3: 숨어서 WebGL을 뗀 패인은 다시 붙은 뒤에 한 번만 맞춘다(DOM 칸 폭으로 먼저 맞추지 않는다). 붙을 때까지 기다린다.
+        for(let k=0;k<40&&p.webglParked;k++) await new Promise(r=>setTimeout(r,25));
+        ${frames}
         const b=p.terminal.buffer.active,w=want.get(p),d=p.fit.proposeDimensions();
         const ok=(w==='bottom'?b.viewportY===b.baseY:b.viewportY===w)&&p.terminal.cols===d.cols&&p.terminal.rows===d.rows;
-        if(!ok)bad.push([list.indexOf(p),round,b.viewportY,b.baseY,w,p.terminal.cols,d.cols]); }
-      return {tabs:list.length,bad};
-    })()`);
+        return ok?null:[${i},${round},b.viewportY,b.baseY,w,p.terminal.cols,d.cols,p.renderer,!!p.webglParked];
+      })()`);
+      if (r) bad.push(r);
+    }
+    const many = { tabs: await evaluate('__t11m.list.length'), bad };
     assert.deepEqual(many, { tabs: 12, bad: [] });
     await evaluate(`(async()=>{for(const p of __t11r.panes.splice(1))await closePane(p,{confirm:false});return true;})()`);
 

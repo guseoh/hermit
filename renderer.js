@@ -805,9 +805,16 @@ function renderResults() {
 const ptyResizeGap = 150;
 function fitPane(pane) {
   if (!pane.host.clientWidth || !pane.host.clientHeight) return;
-  pane.fittedBox = pane.host.clientWidth + 'x' + pane.host.clientHeight;
   const buffer = pane.terminal.buffer.active;
   const anchor = buffer.type === 'normal' && buffer.viewportY < buffer.baseY ? buffer.viewportY : null;
+  // U3: 숨어 있는 동안 WebGL을 뗀 패인은 곧 다시 붙는다. 지금 DOM 칸 폭으로 맞추면 열 수가 51→48로 바뀌었다가
+  // 붙은 뒤 51로 돌아와 터미널·PTY 크기가 탭을 볼 때마다 두 번 바뀌었다. 다시 붙인 뒤(terminal-webgl의 refit)나
+  // 붙이지 못했을 때 한 번만 맞춘다. 그 사이(최대 약 160ms)는 이전 열 수로 그린다.
+  // 이전 출력을 읽는 중이면 미루지 않는다: 렌더러와 크기가 어긋난 동안 스크롤하면 읽던 줄이 1줄 밀렸다(t11-scroll-restore).
+  // 설정에서 GPU 가속을 끄면 다시 붙지 않으므로 미루지 않는다.
+  if (pane.webglParked && (anchor !== null || window.hermitTerminalRenderer?.state !== 'ready' || window.hermitTerminalConfig?.get().webgl === false)) pane.webglParked = false;
+  if (pane.webglParked) { window.hermitTerminalRenderer.syncVisibility?.(); return; }
+  pane.fittedBox = pane.host.clientWidth + 'x' + pane.host.clientHeight;
   pane.fit.fit();
   if (anchor !== null && pane.terminal.buffer.active === buffer && buffer.viewportY !== anchor)
     pane.terminal.scrollToLine(Math.min(anchor,buffer.baseY));
@@ -1405,6 +1412,19 @@ async function openPane(tab, cwd, launcher, executable, session) {
   const fit = new FitAddon.FitAddon();
   terminal.loadAddon(fit);
   const pane = { id, tab, cwd, launcher, section, host, terminal, fit, badge, actions, records: [], running: false, session };
+  // U3: 맞춤을 미룬 패인(fitPane 참고)은 렌더러와 열·행 수가 어긋나 있어 특정 줄로 옮기면 1줄 밀린다.
+  // 기록·검색 이동처럼 위치를 정해 옮길 때는 미뤘던 맞춤을 먼저 한다. 휠처럼 상대 이동은 그대로 둔다.
+  const scrollToLine = terminal.scrollToLine.bind(terminal);
+  // 크기를 바꾼 같은 작업 안에서 옮기면 xterm 스크롤 영역이 새 크기를 아직 몰라 다시 1줄 밀리므로, 다음 프레임에 한 번 더 맞춘다.
+  terminal.scrollToLine = line => {
+    const settled = pane.webglParked;
+    if (settled) { pane.webglParked = false; fitPane(pane); }
+    scrollToLine(line);
+    if (settled) requestAnimationFrame(() => {
+      const buffer = terminal.buffer.active, target = Math.min(line, buffer.baseY);
+      if (panes.get(pane.id) === pane && buffer.type === 'normal' && Math.abs(buffer.viewportY - target) === 1) scrollToLine(target);
+    });
+  };
   tab.panes.push(pane);
   tab.activePane = pane;
   panes.set(id, pane);

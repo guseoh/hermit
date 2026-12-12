@@ -31,6 +31,36 @@ module.exports = async ({ command, evaluate, waitFor, sleep, assert, fixtures })
     const p95 = samples[94];
     console.log('T07 selection p95', p95.toFixed(1), 'median', samples[49].toFixed(1));
 
+    // 1-1) U3 회귀(분할 전, 폭이 그대로일 때): 숨어서 WebGL을 뗀 탭을 다시 보여도 열 수·PTY 크기가 바뀌지 않는다(예전: 51→48→51, 표시마다 PTY 2회).
+    const reshow = [];
+    for (const i of [9, 10, 11]) reshow.push(await evaluate(`(async()=>{
+      const p=__sel[${i}];
+      await new Promise(r=>setTimeout(r,400));
+      const before=p.ptyResizes??0,cols=[p.terminal.cols],off=p.terminal.onResize(e=>cols.push(e.cols));
+      selectTab(p.tab,false);
+      await new Promise(r=>setTimeout(r,600));
+      off.dispose();
+      return {pty:(p.ptyResizes??0)-before,cols:cols.join('>'),renderer:p.renderer};
+    })()`));
+    // 떼어 둔 패인이 있는 채로 GPU 가속을 끄면 다시 붙지 않는다. 그 패인을 보이면 DOM 칸 폭으로 맞춰져야 한다.
+    const off = await evaluate(`(async()=>{
+      const p=__sel[2];
+      await new Promise(r=>setTimeout(r,400));
+      const parked=!!p.webglParked;
+      hermitTerminalConfig.update({webgl:false});
+      try {
+        selectTab(p.tab,false);
+        await new Promise(r=>setTimeout(r,600));
+        const d=p.fit.proposeDimensions();
+        return {parked,fitted:p.terminal.cols===d.cols&&p.terminal.rows===d.rows,stillParked:!!p.webglParked,renderer:p.renderer};
+      } finally { hermitTerminalConfig.update({webgl:true}); await new Promise(r=>setTimeout(r,400)); }
+    })()`);
+    console.log('T07 reshow', JSON.stringify(reshow), 'webgl-off', JSON.stringify(off));
+    assert.deepEqual(off, { parked: true, fitted: true, stillParked: false, renderer: 'dom' }, 'GPU 가속을 끈 뒤 떼어 둔 패인도 맞춘다');
+    for (const r of reshow) {
+      assert.equal(r.pty, 0, '다시 보일 때 PTY 크기 변경 0: ' + JSON.stringify(r));
+      assert.ok(!r.cols.includes('>'), '다시 보일 때 열 수 그대로: ' + JSON.stringify(r));
+    }
     // 2) 13번째 행: 목록 밖에 있어도 선택하면 보이는 범위로.
     const visible = await evaluate(`(async()=>{
       const host=byId('terminal-rows'); host.scrollTop=0;

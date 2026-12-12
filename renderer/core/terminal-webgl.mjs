@@ -29,6 +29,7 @@ function disposeAddon(addon) {
 }
 
 function useDom(pane, why) {
+  pane.webglParked = false;
   pane.renderer = 'dom';
   pane.rendererReason = why;
 }
@@ -60,6 +61,7 @@ function attach(pane) {
     return 'dom';
   }
   pane.webgl = addon;
+  pane.webglParked = false;
   pane.renderer = 'webgl';
   pane.rendererReason = '';
   refit(pane);
@@ -132,10 +134,19 @@ function applyVisibility() {
   const pending = [];
   for (const pane of panes.values()) {
     const visible = !pane.tab?.host?.hidden && pane.host?.getClientRects?.().length > 0;
-    if (!visible && pane.webgl) detach(pane, '숨은 탭 절약');
+    if (!visible && pane.webgl) {
+      detach(pane, '숨은 탭 절약');
+      // U3: 곧 다시 붙일 패인이다. 다시 보일 때 DOM 칸 폭으로 맞추면 열 수가 51→48로 줄었다가 WebGL이 붙은 뒤
+      // 51로 돌아와 터미널·PTY 크기가 탭을 볼 때마다 두 번 바뀌었다. fitPane은 이 표시가 있으면 붙은 뒤로 미룬다.
+      pane.webglParked = true;
+    }
     else if (visible && !pane.webgl) pending.push(pane);
   }
-  for (const pane of pending) attach(pane);
+  for (const pane of pending) {
+    const parked = pane.webglParked;
+    // 붙으면 attach가 다시 맞춘다. 못 붙이면(컨텍스트 한도 등) 미뤘던 맞춤을 DOM 칸 폭으로 한다.
+    if (attach(pane) !== 'webgl' && parked) refit(pane);
+  }
 }
 
 window.hermitTerminalRenderer = {
