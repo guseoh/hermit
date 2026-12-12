@@ -267,3 +267,31 @@ test('U6-D addCliNode: 리드 CLI 임시 노드는 범위 없이 모든 노드�
   assert.equal(addCliNode(run, { provider: 'claude', instruction: 'z' }).error, 'run-finished');
   assert.equal(addCliNode({ kind: 'pipeline' }, { provider: 'claude', instruction: 'z' }).error, 'not-dag');
 });
+
+test('diamond retry joins B2 and C1 once, rejects stale approval and late success',async()=>{
+  const {applyNodeEvent,nextRunnable,rerunNode}=await load('dag.mjs');
+  const run=await makeRun([node('a'),node('b',{dependsOn:['a']}),node('c',{dependsOn:['a']}),node('d',{dependsOn:['b','c'],gate:true})],{maxParallel:2});
+  const send=(nodeId,type,attempt)=>applyNodeEvent(run,{nodeId,type,attempt});
+  const finish=(id,n)=>{
+    assert.ok(send(id,'prepared',n).ok);
+    assert.ok(send(id,'agent-done',n).ok);
+    assert.ok(send(id,'checked',n).ok);
+  };
+  nextRunnable(run);send('a','start');finish('a',1);
+  nextRunnable(run);send('b','start');send('c','start');
+  send('b','agent-failed',1);finish('c',1);
+  assert.ok(rerunNode(run,'b').ok);
+  assert.deepEqual(nextRunnable(run),['b']);
+  send('b','start');
+  assert.equal(send('b','agent-done',1).ok,false);
+  finish('b',2);
+  assert.deepEqual(nextRunnable(run),[]);
+  assert.equal(send('d','approve-gate',-1).ok,false);
+  assert.ok(send('d','approve-gate',0).ok);
+  assert.deepEqual(nextRunnable(run),['d']);
+  assert.ok(send('d','start').ok);
+  assert.equal(send('d','start').ok,false);
+  assert.deepEqual(run.nodes.find(n=>n.id==='d').inputAttempts,{b:2,c:1});
+  send('d','aborted',1);
+  assert.equal(send('d','agent-done',1).ok,false);
+});

@@ -4,7 +4,8 @@ import { parseContract, hasContract, contractRequest } from './handoff-contract.
 import { isAdminCommand, stripAdminScreens } from '../core/admin-screens.mjs';
 import { checkKind } from './verify-result.mjs';
 
-export const DEFAULT_MAX_CHARS = 6000;
+import { DEFAULT_MAX_CHARS, protectHandoff, contextManifest, prepareContext } from './context-manager.mjs';
+export { DEFAULT_MAX_CHARS, protectHandoff, contextManifest };
 export const MAX_CHANGED_FILES = 30;
 export const MAX_PROGRESS_CHARS = 1200;
 
@@ -215,27 +216,6 @@ function joinParts(sections) {
  * - 기본 6,000자 예산: 넘으면 '참고'부터, 다음으로 '지금까지 한 일'을 줄인다.
  * - '끝낼 때' 요청 문단은 includeContractRequest가 true(DAG·파이프라인)일 때만 붙인다(T-D12).
  */
-export function protectHandoff(text) {
-  return String(text ?? '')
-    .replace(/-----BEGIN [^\r\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^\r\n]*PRIVATE KEY-----|$)/gi, '[비공개]')
-    .replace(/(https?:\/\/)[^/\s@]+@/gi, '$1***@')
-    .replace(/\b(?:sk-[\w-]{12,}|gh[pousr]_[\w]{12,}|github_pat_[\w]{12,})/g, '***')
-    .replace(/(\b(?:bearer\s+|[\w-]*(?:token|password|secret|api[_-]?key|authorization|cookie)["']?\s*[:=]\s*))[^\r\n]+/gi,'$1***');
-}
-
-export function contextManifest(inputs, selected, items) {
-  const git = inputs.context?.git, snapshot = inputs.gitSnapshot;
-  const files = snapshot?.files ?? git?.statusFiles;
-  return {
-    schema: 1, selected: [...selected],
-    omitted: items.filter(i => !selected.has(i.id)).map(i => i.id),
-    baseSha: inputs.baseline?.headSha ?? inputs.baseline?.sha ?? git?.headSha ?? snapshot?.headSha ?? null,
-    dirty: Array.isArray(files) ? files.length > 0 : null,
-    worktree: !!inputs.isWorktree, verified: selected.has('verification') ? inputs.verification?.result ?? null : null,
-    budget: DEFAULT_MAX_CHARS
-  };
-}
-
 export function formatHandoffV2(options = {}) {
   return protectHandoff(renderHandoff(options));
 }
@@ -286,6 +266,8 @@ function renderHandoff({
   const locParts = [];
   if (cwd) locParts.push(`작업 폴더: ${cwd}`);
   if (resolvedBranch) locParts.push(`브랜치 ${resolvedBranch}${isWorktree ? ' (worktree)' : ''}`);
+  if (includeChangedFiles && context?.git?.headSha) locParts.push('HEAD '+context.git.headSha.slice(0,12));
+  if (includeChangedFiles && context?.git?.statusKnown === false) locParts.push('변경 상태 미확인');
   if (locParts.length) headerLines.push(locParts.join(' · '));
   const headerBlock = headerLines.join('\n');
 
@@ -441,7 +423,7 @@ function renderHandoff({
 
 if (typeof window !== 'undefined') {
   window.hermitHandoffFormat = {
-    protectHandoff, contextManifest,
+    protectHandoff, contextManifest, prepareContext,
     DEFAULT_MAX_CHARS,
     MAX_CHANGED_FILES,
     MAX_PROGRESS_CHARS,

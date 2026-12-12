@@ -1,3 +1,4 @@
+import { workflowCost, workflowCostLabel } from '../core/workflow-cost.mjs';
 // 오케스트레이션 탭(설계 §7.2 '하나의 화면', 고도화 §8 O): 파이프라인과 리드 계획 실행 목록·새 실행 구성·프리셋 편집.
 // 이어받기·대기열·교차 검토·턴 기록은 터미널 메뉴와 팔레트에 있고(O6), 여기에는 진행 중인 흐름의 상태만 보인다. 실행 상태와 동작은 renderer/agents/orchestrator.mjs(hermitOrchestrator)가 맡는다.
 /* global projectKey, loadToolSettings, terminalFolderKey, workAreaFor, attachWorkAreaTab, activateWorkAreaTab, panelTree,
@@ -309,7 +310,8 @@ function composeWarnings() {
   const providers = new Set(draft.steps.flatMap(step => step.kind === 'agent' ? [step.provider] : step.kind === 'parallel' ? step.providers ?? [] : []));
   for (const provider of providers) {
     const left = providerRemainingPercent(provider, usage.data, usage.agyExhausted);
-    if (left !== null && left <= 0) out.push(`${agentLabel(provider)} 한도가 소진됐습니다${draft.allowFallback ? '(다른 에이전트로 대체해 시작합니다)' : ''}.`);
+    const pinned = draft.steps.some(step=>step.provider===provider && step.model);
+    if (left !== null && left <= 0) out.push(`${agentLabel(provider)} 한도가 소진됐습니다${pinned ? '(고정 모델은 자동 대체하지 않습니다)' : draft.allowFallback ? '(자동 대체 가능)' : ''}.`);
   }
   return out;
 }
@@ -321,7 +323,9 @@ function composeSummary() {
       : `${agentLabel(step.provider)}${step.model && (step.modelFor ?? step.provider) === step.provider ? '(' + modelName(step) + ')' : ''}`);
   const gates = draft.steps.filter((step, index) => gateOn(step, index)).length;
   const folder = folderOptions().find(([cwd]) => folderKey(cwd) === folderKey(draft.cwd))?.[1] ?? window.hermitRunCard?.spaceOf?.(draft.cwd) ?? '';
-  return [`${draft.steps.length}단계`, parts.join(' → '), gates ? `승인 ${gates}회` : '승인 없음', folder ? `작업 폴더 ${folder}` : '작업 폴더 없음', draft.allowFallback ? '자동 대체 허용' : '자동 대체 끔', '비용 미확인 · 실행 후 사용량 기준'].join(' · ');
+  const sessions = [...panes.values()].map(pane=>window.hermitSessions?.get?.(pane.id)).filter(Boolean);
+  const estimate = workflowCost(draft.steps, sessions);
+  return [`${draft.steps.length}단계`, parts.join(' → '), gates ? `승인 ${gates}회` : '승인 없음', folder ? `작업 폴더 ${folder}` : '작업 폴더 없음', draft.allowFallback ? '자동 대체 허용' : '자동 대체 끔', workflowCostLabel(estimate)].join(' · ');
 }
 
 function flowPreview() {

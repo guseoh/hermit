@@ -167,15 +167,11 @@ async function findClaudeTranscript(cwd, sessionId, configDir) {
       const direct = path.join(projects, encoded, fileName);
       if ((await fs.stat(direct).catch(() => null))?.isFile()) return direct;
     }
-    const folders = await fs.readdir(projects, { withFileTypes: true }).catch(() => []);
-    for (const folder of folders) {
-      if (!folder.isDirectory() || folder.name === encoded) continue;
-      const candidate = path.join(projects, folder.name, fileName);
-      if ((await fs.stat(candidate).catch(() => null))?.isFile()) return candidate;
-    }
+    // A saved session must never fall back to an unrelated checkout or thread.
+    return null;
   }
 
-  if (!encoded) return null;
+  if (sessionId || !encoded) return null;
   const dir = path.join(projects, encoded);
   const entries = await fs.readdir(dir).catch(() => []);
   const cutoff = Date.now() - MAX_AGE_MS;
@@ -217,14 +213,11 @@ async function findCodexTranscript(cwd, threadId, codexHome) {
   const files = await walkRecentJsonl(sessionsDir, 4);
   if (!files.length) return null;
 
-  if (typeof threadId === 'string' && UUID_RE.test(threadId)) {
-    const exact = files.find(f => f.name.includes(threadId));
-    if (exact) return exact.path;
-  }
-
+  if (threadId && !UUID_RE.test(threadId)) return null;
+  const candidates = threadId ? files.filter(f => f.name.includes(threadId)) : files.slice(0, 15);
   const targetCwd = normalizePathKey(cwd);
   if (!targetCwd) return null;
-  for (const file of files.slice(0, 15)) {
+  for (const file of candidates) {
     const fh = await fs.open(file.path, 'r').catch(() => null);
     if (!fh) continue;
     try {
@@ -306,12 +299,12 @@ function parseCodexJsonlText(headText, tailText, split) {
   };
 }
 
-async function gitCommand(cwd, args) {
+async function gitCommand(cwd, args, fallback = '') {
   try {
     const { stdout } = await exec('git', args, { cwd, windowsHide: true, timeout: 4000, maxBuffer: 512 * 1024 });
     return stdout.trim();
   } catch {
-    return '';
+    return fallback;
   }
 }
 
@@ -327,13 +320,15 @@ async function collectGitSummary(cwd, baseBranch) {
   if (!commitsRaw) commitsRaw = await gitCommand(cwd, ['log', '--oneline', '-n', '5']);
   const commits = commitsRaw ? commitsRaw.split(/\r?\n/).filter(Boolean) : [];
 
-  const porcelain = await gitCommand(cwd, ['status', '--porcelain']);
+  const [porcelain,headSha,shortstat] = await Promise.all([
+    gitCommand(cwd, ['status', '--porcelain'], null),
+    gitCommand(cwd, ['rev-parse','HEAD'], null),
+    gitCommand(cwd, ['diff', '--shortstat'])
+  ]);
   const statusFiles = porcelain
     ? porcelain.split(/\r?\n/).filter(Boolean).slice(0, 60).map(line => line.trim())
     : [];
-  const shortstat = await gitCommand(cwd, ['diff', '--shortstat']);
-
-  return { branch, commits, statusFiles, shortstat };
+  return { branch, headSha, commits, statusFiles, statusKnown:porcelain!==null, shortstat };
 }
 
 async function collectHandoffContext({

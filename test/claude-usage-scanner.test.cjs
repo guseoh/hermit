@@ -133,3 +133,15 @@ test('파일 축소·비우기, 불필요한 필드 제거, 같은 파일 중복
   assert.equal(scanner.files.get(file).offset, 0);
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+test('unpriced turns do not turn into zero cost or a provider default',async()=>{
+  const trusted=usageFromLine(line('1',now,{input_tokens:1000}));
+  const result=summarize([trusted,{...trusted,id:'2',model:'unpriced'}],now);
+  assert.equal(result.today.unpriced,1);
+  assert.equal(result.today.costUsd,null);
+  assert.ok(result.today.knownCostUsd>0);
+  const {workflowCost}=await import('../renderer/core/workflow-cost.mjs');
+  const steps=[{kind:'agent',provider:'claude',model:'opus'},{kind:'parallel',providers:['claude','codex']}];
+  const est=workflowCost(steps,[{provider:'claude',model:'opus',estimatedCostUsd:2,turns:4}]);
+  assert.deepEqual(est,{lanes:3,unknown:1,totalUsd:null,knownUsd:1});
+});

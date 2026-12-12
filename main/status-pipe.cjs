@@ -216,6 +216,13 @@ function createStatusServer({ folder, runs, snapshot, control, executionSnapshot
     }
     if (message.version != null && message.version !== 1) return {ok:false, error:'unsupported-version', version:1};
     switch (message.op) {
+      case 'runtime-negotiate': {
+        if (scope || !executionRuntime) return {ok:false,error:'unavailable'};
+        if (!Array.isArray(message.versions) || !message.versions.includes(1))
+          return {ok:false,error:'unsupported-version',versions:[1]};
+        return {ok:true,version:1,epoch:name,operations:['runtime','runtime-events','runtime-command'],
+          control:control.enabled(), leaseMs:30000};
+      }
       case 'runtime-events':
         if (scope || !executionRuntime || message.version !== 1) return {ok:false,error:'unavailable'};
         return {ok:true,version:1,epoch:name,...executionRuntime.reconnect(message.epoch!=null && message.epoch!==name ? -1 : message.after)};
@@ -239,6 +246,11 @@ function createStatusServer({ folder, runs, snapshot, control, executionSnapshot
         }
         if(!current || current.owner!==owner || expiresAt>current.until)return {ok:false,error:'not-owner'};
         if(!Number.isSafeInteger(requestId) || requestId!==current.last+1)return {ok:false,error:'bad-sequence'};
+        if (action==='release') {
+          owners.delete(generation);
+          return {ok:true,requestId};
+        }
+        if (!entry.capabilities?.includes(action)) return {ok:false,error:'unsupported-command'};
         if (!['interrupt','input'].includes(action) || (action==='input' &&
             (typeof data!=='string'||!data.length||data.length>8192)))return {ok:false,error:'invalid-command'};
         current.last=requestId;

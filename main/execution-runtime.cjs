@@ -25,13 +25,16 @@ function createRuntime() {
       current,
       start(pid, actions={}) {
         if (!current()) throw new Error('취소된 실행입니다.');
-        controls.set(entry.generation,actions);
+        if(entry.state!=='starting')throw Error('이미 시작된 실행입니다.');
+        if(Object.values(actions).some(handler=>typeof handler!=='function'))throw Error('잘못된 실행 명령입니다.');
+        controls.set(entry.generation,Object.freeze({...actions}));
         Object.assign(entry,{pid,state:'alive',startupMs:Date.now()-entry.startedAt,
           capabilities:Object.freeze(Object.keys(actions))});
         emit(entry);
       },
       finish(state = 'exited') {
         if (!current()) return;
+        if(!['done','exited','cancelled','failed'].includes(state))throw Error('잘못된 종료 상태입니다.');
         live.delete(key);
         controls.delete(entry.generation);
         entry.state = state;

@@ -2069,10 +2069,9 @@ async function buildHandoffPromptForSource(resolved, { reason = 'manual', resetT
   const inputs = await collectHandoffInputs(resolved, { reason, resetText, toProvider });
   const quota = window.hermitQuotaWatch;
   if (quota?.formatHandoffPrompt) {
-    const selected = quota.defaultSelectedHandoffItems ? quota.defaultSelectedHandoffItems(inputs) : undefined;
-    const prepared = selected && quota.selectHandoffInputs ? quota.selectHandoffInputs(inputs, selected) : inputs;
-    if (selected) resolved.manifest = window.hermitHandoffFormat.contextManifest(inputs, selected, quota.handoffItems(inputs));
-    return quota.formatHandoffPrompt({ ...prepared, toProvider });
+    const result = window.hermitHandoffFormat.prepareContext(inputs, quota.defaultSelectedHandoffItems(inputs), toProvider, quota);
+    resolved.manifest = result.manifest;
+    return result.text;
   }
   const { task, cwd, name } = resolved;
   const { gitSnapshot: snapshot, recentTerminal: recent } = inputs;
@@ -2201,6 +2200,11 @@ async function openHandoff(source, { reason = 'manual', resetText = '', pane, ex
       ? window.hermitHandoffFormat.formatLengthBadge(input.value)
       : `예상 길이 ${input.value.length.toLocaleString()}자`;
   };
+  const ticket = crypto.randomUUID();
+  dialog.dataset.request = ticket;
+  const prepare = byId('handoff-prepare');
+  prepare.disabled = true;
+  input.readOnly = true;
   input.value = '세션 기록과 Git 변경 맥락을 수집하는 중…';
   if (lengthBadge) lengthBadge.textContent = '';
   // 옮길 맥락 고르기(07.5+E5): 항목을 켜고 끄면 내용을 다시 만든다. 직접 고친 뒤에는 덮어쓰지 않고 '다시 만들기'를 보인다.
@@ -2212,10 +2216,9 @@ async function openHandoff(source, { reason = 'manual', resetText = '', pane, ex
   const compose = () => {
     if (!inputs) return;
     const quota = window.hermitQuotaWatch;
-    input.value = quota.formatHandoffPrompt({
-      ...quota.selectHandoffInputs(inputs, selected()),
-      toProvider: select.value
-    });
+    const result = window.hermitHandoffFormat.prepareContext(inputs, selected(), select.value, quota);
+    resolved.manifest = result.manifest;
+    input.value = result.text;
     edited = false;
     rebuild.hidden = true;
     syncLength();
@@ -2234,22 +2237,23 @@ async function openHandoff(source, { reason = 'manual', resetText = '', pane, ex
   dialog.querySelector('form').onsubmit = event => {
     if (event.submitter?.value !== 'prepare') return;
     event.preventDefault();
-    if (!input.value.trim()) return;
+    if (prepare.disabled || dialog.dataset.request !== ticket || !input.value.trim()) return;
     const provider = select.value;
     const migrateQueue = Boolean(queueCheck?.checked && queuedCount > 0);
     dialog.close();
-    if (inputs) resolved.manifest = { ...window.hermitHandoffFormat.contextManifest(inputs, selected(), window.hermitQuotaWatch.handoffItems(inputs)), edited };
+    if (inputs) resolved.manifest = {...resolved.manifest,target:provider,edited};
     executeHandoff(resolved, provider, input.value, { migrateQueue }).catch(report);
   };
   dialog.showModal();
 
   if (!window.hermitQuotaWatch?.handoffItems) {
     const prompt = await buildHandoffPromptForSource(resolved, { reason, resetText, toProvider: select.value });
-    if (dialog.open) { input.value = prompt; syncLength(); }
+    if (dialog.open && dialog.dataset.request === ticket) { prepare.disabled = input.readOnly = false; input.value = prompt; syncLength(); }
     return;
   }
   inputs = await collectHandoffInputs(resolved, { reason, resetText, toProvider: select.value, excerpt });
-  if (!dialog.open) return;
+  if (!dialog.open || dialog.dataset.request !== ticket) return;
+  prepare.disabled = input.readOnly = false;
   const legend = document.createElement('legend');
   legend.textContent = '옮길 맥락';
   itemsBox.replaceChildren(legend, ...window.hermitQuotaWatch.handoffItems(inputs).map(item => {

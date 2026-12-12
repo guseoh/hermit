@@ -20,14 +20,24 @@ test('offline local jobs and live runtime client use one root',async t=>{
   lease.start(1,{input:value=>seen.push(value)});
   server=createStatusServer({folder:path.join(root,'status'),executionRuntime:r,executionSnapshot:r.inspect,
     control:{enabled:()=>true,isPane:()=>true,isAgentPane:()=>false}});
+  assert.equal((await client.negotiate([2])).error,'unsupported-version');
+  assert.equal((await client.negotiate([2,1])).version,1);
   const ctrl=new AbortController(),stream=client.events(ctrl.signal);
   const {value}=await stream.next();
   const send=await client.claim(value.executions[0]);
-  assert.equal((await send('input','hello')).ok,true);
+  const observer=client.events(ctrl.signal);
+  assert.equal((await observer.next()).value.seq,value.seq);
+  await assert.rejects(client.claim(value.executions[0]),/busy/);
+  const responses=await Promise.all([send('input','hello'),send('input','world'),send('release')]);
+  assert.deepEqual(responses.map(r=>r.requestId),[1,2,3]);
+  assert.equal((await send('input','stale')).error,'lease-closed');
+  const newOwner=await client.claim(value.executions[0]);
   lease.finish();
   assert.equal((await stream.next()).value.events[0].state,'exited');
-  assert.equal((await send('input','stale')).ok,false);
+  assert.equal((await newOwner('input','stale')).ok,false);
+  assert.equal((await observer.next()).value.events[0].state,'exited');
+  await observer.return();
   ctrl.abort();
   await stream.return();
-  assert.deepEqual(seen,['hello']);
+  assert.deepEqual(seen,['hello','world']);
 });

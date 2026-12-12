@@ -179,3 +179,26 @@ test('U6-C pickChatEnv: 채팅 프로세스에는 능력 토큰과 상태 파일
   assert.deepEqual(pickChatEnv({ HERMIT_CAP: 'short' }), {});
   assert.deepEqual(pickChatEnv(null), {});
 });
+
+test('취소 후 실제 CLI 자식 프로세스와 실행 소유권이 모두 종료된다', {skip:process.platform!=='win32'},async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'hermit-stop-'));
+  const file=path.join(dir,'timer.cmd'),script=path.join(dir,'timer.cjs'),pidFile=path.join(dir,'pid');
+  fs.writeFileSync(script,"require('node:fs').writeFileSync('pid',String(process.pid));setTimeout(()=>{},20000)");
+  fs.writeFileSync(file,'@echo off\r\n"'+process.execPath+'" "'+script+'"\r\n');
+  const events=[];
+  const runner=createChatRunner({probe:async()=>({file}),shellExe:'powershell.exe',sendEvent:e=>events.push(e)});
+  const chatId='cancel-tree';
+  t.after(()=>{runner.shutdown();fs.rmSync(dir,{recursive:true,force:true});});
+  await runner.send({chatId,provider:'claude',cwd:dir,prompt:'fixture'});
+  for(let n=0;n<100&&!fs.existsSync(pidFile);n++)await new Promise(r=>setTimeout(r,50));
+  const pid=Number(fs.readFileSync(pidFile,'utf8'));
+  assert.ok(pid>0);
+  assert.equal(await runner.abort(chatId),true);
+  for(let n=0;n<40;n++){
+    try{process.kill(pid,0);}catch{break;}
+    await new Promise(r=>setTimeout(r,50));
+  }
+  assert.throws(()=>process.kill(pid,0));
+  assert.equal(runner.activeCount(),0);
+  assert.deepEqual(events.map(e=>e.type),['aborted']);
+});

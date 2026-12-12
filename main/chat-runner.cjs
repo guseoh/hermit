@@ -241,7 +241,7 @@ function createChatRunner({ probe, shellExe, sendEvent }) {
     if (!child) return false;
     active.delete(chatId);
     child.lease.finish('cancelled');
-    try { await killProcessTree(child.pid); } catch { try { child.kill(); } catch {} }
+    try { await killProcessTree(child); } catch { try { child.kill(); } catch {} }
     sendEvent({ chatId, type: 'aborted' });
     return true;
   }

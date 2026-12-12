@@ -54,6 +54,8 @@ export function buildReceipt(run, node, { contract = null, startedAt = null, end
     runId: run.id,
     nodeId: node.id,
     attempt: node.attempt,
+    attemptId: [run.id,node.id,node.attempt].join('/'),
+    inputAttempts: {...node.inputAttempts},
     provider: node.assignment?.provider ?? node.provider ?? null,
     model: node.assignment?.model ?? node.model ?? null,
     // U6: 담당을 정한 사유(대체였다면 어디서 왜).
@@ -112,6 +114,8 @@ export function normalizeSavedDagRun(raw) {
       blockedReason: BLOCKED_REASONS.includes(item.blockedReason) ? item.blockedReason : null,
       gateApproved: item.gateApproved === true,
       acceptScope: item.acceptScope === true,
+      attemptId: Number.isInteger(item.attempt) && item.attempt > 0 ? [raw.id,base.id,item.attempt].join('/') : null,
+      inputAttempts: Object.fromEntries(base.dependsOn.filter(id=>Number.isSafeInteger(item.inputAttempts?.[id])).map(id=>[id,item.inputAttempts[id]])),
       attempt: Number.isInteger(item.attempt) && item.attempt >= 0 ? item.attempt : 0,
       taskId: typeof item.taskId === 'string' ? item.taskId : null,
       worktreeId: typeof item.worktreeId === 'string' && uuidPattern.test(item.worktreeId) ? item.worktreeId : null,
@@ -516,9 +520,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   function rerun(runId, nodeId, options = {}) {
     const record = recordOf(runId);
     if (!record) return { ok: false };
+    if (record.run.commands?.some(c=>['pending','unknown'].includes(c.state))) return {ok:false,error:'확정되지 않은 작업을 먼저 확인하세요.'};
     const result = rerunNode(record.run, nodeId, options);
     if (result.ok) {
       if (record.run.integration) record.run.integration = null;
+      record.run.commands = (record.run.commands ?? []).map(c=>
+        ['integrate','merge'].includes(c.op) && c.state==='done' ? {...c,state:'superseded'} : c);
       notify(record);
       schedule(record);
     }

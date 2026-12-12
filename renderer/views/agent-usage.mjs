@@ -504,7 +504,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     };
     if (provider === 'claude' && claudeLocal?.today) {
       const today = claudeLocal.today;
-      addRow('오늘 로컬 토큰(이 PC 기록, 한도와 별개)', today.requests ? `${compactTokens(today.tokens)} · ${formatUsd(today.costUsd)} (${today.requests}회)` : '기록 없음');
+      addRow('오늘 로컬 토큰(이 PC 기록, 한도와 별개)', today.requests ? `${compactTokens(today.tokens)} · ${today.unpriced ? '비용 미확인 '+today.unpriced+'회' : formatUsd(today.costUsd)} (${today.requests}회)` : '기록 없음');
     }
     if (entry.updatedAt) {
       const fresh = freshness(entry.updatedAt);

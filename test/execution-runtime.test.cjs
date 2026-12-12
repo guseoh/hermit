@@ -33,3 +33,12 @@ for (const kind of ['pty','chat']) test(kind + ' control and bounded reconnect',
   for(let i=0;i<260;i++)r.reserve(kind,'pane').finish();
   assert.deepEqual(r.reconnect(1),{reset:true,seq:523,executions:[]});
 });
+
+test('runtime does not replace capabilities or admit invalid terminal states',()=>{
+  const r=createRuntime(),lease=r.reserve('chat','a');
+  lease.start(2,{cancel:()=>true});
+  assert.throws(()=>lease.start(3));
+  assert.throws(()=>lease.finish('alive'));
+  assert.equal(r.inspect().executions[0].pid,2);
+  lease.finish('cancelled');
+});

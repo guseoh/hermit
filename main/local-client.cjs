@@ -48,9 +48,18 @@ function createClient(root) {
     const result=await request({...target,action:'claim'});
     if(!result.ok)throw Error(result.error);
     let requestId=0;
-    return (action,data)=>request({...target,action,data,requestId:++requestId});
+    let chain=Promise.resolve(), closed=false;
+    return (action,data)=>{
+      chain=chain.then(async()=>{
+        if(closed)return {ok:false,error:'lease-closed'};
+        const result=await request({...target,action,data,requestId:++requestId});
+        if(!result.ok || action==='release')closed=true;
+        return result;
+      });
+      return chain;
+    };
   }
-  return {events,claim,snapshot:()=>request({op:'runtime'}),focus:id=>request({op:'focus',pane:id}),
+  return {events,claim,negotiate:(versions=[1])=>request({op:'runtime-negotiate',versions}),snapshot:()=>request({op:'runtime'}),focus:id=>request({op:'focus',pane:id}),
     jobs:Object.fromEntries(['list','start','cancel','inspect','readOutput','wait','setControl'].map(k=>[k,jobs[k].bind(null,root)]))};
 }
 module.exports={createClient};

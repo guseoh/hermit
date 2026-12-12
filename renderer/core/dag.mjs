@@ -291,15 +291,19 @@ const resetRunFields = node => {
 //          · 'report:<id>'(리드·Receipt 보고) · 'schedule'(nextRunnable 다시)
 export function applyNodeEvent(run, event = {}) {
   const node = nodeOf(run, event.nodeId);
-  if (!node || run.kind !== 'dag') return { ok: false, ignored: true, actions: [] };
+  if (!node || run.kind !== 'dag' || run.status === 'aborted' ||
+      (event.attempt != null && event.attempt !== node.attempt)) return { ok: false, ignored: true, actions: [] };
   const finishRun = actions => { run.status = deriveRunStatus(run); run.updatedAt = event.at ?? Date.now(); return { ok: true, attempt: node.attempt, actions }; };
 
-  // 사용자 조작(시도 번호와 무관).
+  // 구형 조작에는 시도 번호가 없을 수 있다.
   switch (event.type) {
     case 'start': {
       if (node.status !== 'ready') return { ok: false, ignored: true, actions: [] };
+      if (!node.dependsOn.every(id=>SETTLED.has(nodeOf(run,id)?.status))) return { ok:false, ignored:true, actions:[] };
       node.attempt += 1;
       resetRunFields(node);
+      node.attemptId = [run.id,node.id,node.attempt].join('/');
+      node.inputAttempts = Object.fromEntries(node.dependsOn.map(id=>[id,nodeOf(run,id).attempt]));
       node.status = 'running';
       return finishRun(['prepare:' + node.id]);
     }
@@ -443,6 +447,15 @@ export function rerunNode(run, id, { withDependents = false } = {}) {
     resetRunFields(item);
     item.status = 'pending';
     item.gateApproved = false;
+  }
+  // A ready or approval-blocked descendant may still point to the superseded result.
+  for(const dep of dependents){
+    const child=nodeOf(run,dep);
+    if(child.status==='ready'||(child.status==='blocked'&&child.blockedReason==='gate')){
+      child.status='pending';
+      child.blockedReason=null;
+      child.gateApproved=false;
+    }
   }
   if (['failed', 'completed'].includes(run.status)) run.status = 'running';
   run.status = deriveRunStatus(run);
