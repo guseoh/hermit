@@ -526,6 +526,16 @@ app.whenReady().then(() => {
     return result.filePaths[0] ?? null;
   });
   // 사용량은 공용 Codex 서버에 묻는다(조회용 서버를 따로 띄우지 않는다).
+  handle('codex-models', async () => {
+    const installed = await probe(shellExe, 'codex', app.getPath('home'));
+    if (!installed) return [];
+    codexExecutable ??= installed.file;
+    const result = await codexHost.request('model/list', {limit: 100});
+    return (result?.data ?? []).filter(m => !m.hidden && /^[a-z0-9._:-]{1,64}$/i.test(m.model || m.id || '')).map(m => ({
+      id: m.model || m.id, label: m.displayName || m.model || m.id, desc: m.isDefault ? 'CLI 기본 모델' : 'Codex 목록',
+      efforts: (m.supportedReasoningEfforts ?? []).map(e => e.reasoningEffort).filter(Boolean)
+    }));
+  });
   handle('codex-usage', async () => {
     const installed = await probe(shellExe, 'codex', app.getPath('home'));
     if (!installed) return null;

@@ -58,6 +58,8 @@ function paletteCommands() {
   const commands = [
     ['새로 만들기', '새 터미널 탭', 'Ctrl+T', 'powershell terminal shell 터미널 탭 셸', () => newShellTab()],
     ['새로 만들기', '터미널 열기 (도구·위치 선택)…', '', 'terminal launch codex claude agy 터미널 열기', () => openLaunchDialog()],
+    ['새로 만들기', '스크래치 메모 작성', '', 'scratch markdown note', () => newNote('scratch')],
+    ['새로 만들기', '스크래치에서 Markdown 열기', '', 'scratch markdown open', () => showMarkdownNotes('scratch')],
     ['새로 만들기', '스크래치 터미널에 새 셸', 'Ctrl+Shift+`', 'powershell terminal floating scratch 터미널 플로팅 스크래치', () => newDockTerminal()],
     ['새로 만들기', '새 Markdown 노트', '', 'markdown note 노트 메모', () => newNote()],
     ['새로 만들기', '웹 미리보기 열기', '', 'web preview localhost 웹 미리보기', () => openPreviewPanel()],

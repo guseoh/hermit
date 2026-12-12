@@ -98,6 +98,31 @@ function setDrawer(show) {
   scheduleFit();
 }
 
+// 작은 패널에서 파일 목록과 패치를 동시에 압축하지 않는다.
+{
+  const view = byId('changes-view'), patch = byId('patch-review'), toggle = byId('changes-switch');
+  const select = name => {
+    view.dataset.body = name;
+    [...toggle.children].forEach((button, i) => button.setAttribute('aria-pressed', String((i === 0) === (name === 'list'))));
+  };
+  toggle.firstElementChild.onclick = () => select('list');
+  toggle.lastElementChild.onclick = () => select('diff');
+  const fit = () => {
+    const reserved = [...view.children].filter(el => ![toggle,patch,byId('changes-list')].includes(el))
+      .reduce((sum, el) => sum + el.offsetHeight, 0);
+    toggle.hidden = patch.hidden || view.clientHeight - reserved >= 350;
+    view.classList.toggle('compact-changes', !toggle.hidden);
+  };
+  const observer = new ResizeObserver(fit);
+  observer.observe(view);
+  observer.observe(byId('commit-box'));
+  new MutationObserver(() => { select('diff'); fit(); }).observe(patch, {attributes:true, attributeFilter:['hidden']});
+  byId('changes-list').addEventListener('click', event => {
+    if (event.target.closest('.diff-preview')) select('diff');
+  });
+  select('diff');
+}
+
 function setReview(mode) {
   byId('results-panel').dataset.review = mode;
   // 글자 탭(결과·변경·파일·검색·PR). 작업 메모(planner)는 탭이 아니라 머리줄 ⋯ 메뉴에서 연다.
@@ -2628,6 +2653,11 @@ async function closeWorkTab(task, { confirm = true } = {}) {
 //  - 열려 있지만 포커스가 없으면 마지막 셸로 포커스를 옮긴다.
 //  - 스크래치가 하나도 없으면 선택 화면 없이 기본 셸을 연다(지금 작업의 worktree → 작업 영역의 폴더 → 홈).
 async function toggleTerminalPanel() {
+  if (window.scratchNotes?.current) {
+    if (byId('floating-terminal').hidden) window.scratchNotes.show(window.scratchNotes.current);
+    else { setDrawer(false); returnToWorkArea(); }
+    return;
+  }
   const panel = byId('floating-terminal');
   if (!panel.hidden) {
     if (panel.contains(document.activeElement)) { setDrawer(false); returnToWorkArea(); return; }
@@ -2662,6 +2692,14 @@ byId('open-workspace-shell').onclick = () => openWorkspaceShell();
 byId('window-project-toggle').onclick = () => toggleSidebar('workspaces-panel');
 // 스크래치 터미널의 셸을 작업 영역의 탭으로 옮긴다.
 byId('expand-terminal').onclick = () => {
+  const note = window.scratchNotes?.current;
+  if (note) {
+    window.scratchNotes.remove(note);
+    note.host.hidden = false;
+    attachWorkAreaTab(note, workAreaFor());
+    activateWorkAreaTab(note);
+    return;
+  }
   const tab = dockPane()?.tab ?? dockTabs().at(-1);
   setDrawer(false);
   if (!tab) { newShellTab().catch(report); return; }
@@ -2843,8 +2881,8 @@ function showPlanner() { return openTaskMemo(); }
 document.addEventListener('hermit-notes-folder-change', () => { exportPlanners().catch(report); });
 setTimeout(() => { exportPlanners().catch(report); }, 3000);
 // Orca's floating-terminal empty state: the quick actions that used to live in the corner popover.
-byId('floating-new-note').onclick = () => { closeScratchChooser(false); Promise.resolve().then(() => newNote()).catch(report); };
-byId('floating-open-note').onclick = () => { closeScratchChooser(false); Promise.resolve().then(() => showMarkdownNotes()).catch(report); };
+byId('floating-new-note').onclick = () => { Promise.resolve().then(() => newNote('scratch')).catch(report); };
+byId('floating-open-note').onclick = () => { Promise.resolve().then(() => showMarkdownNotes('scratch')).catch(report); };
 byId('floating-preview').onclick = () => { closeScratchChooser(false); Promise.resolve().then(() => openPreviewPanel()).catch(report); };
 renderScratchChooser();
 for (const [id, action, keywords] of [
