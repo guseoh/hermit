@@ -101,8 +101,12 @@ module.exports=async({evaluate,command,waitFor,sleep,assert,profile,fixtures,fs,
     })()`);
     await sleep(300);
     await click(await point('__g2.p.section.querySelector(".agent-strip-model")'));
-    await click(await point('__g2.p.section.querySelector("[data-model-id=sonnet]")'));
-    assert.equal(await evaluate('__g2.p.section.querySelector("[data-model-id=sonnet]").dataset.active'),'true');
+    await sleep(300);
+    const sonnetPoint=await point('__g2.p.section.querySelector("[data-model-id=sonnet]")');
+    await click(sonnetPoint);
+    await waitFor(()=>evaluate('__g2.p.section.querySelector("[data-model-id=sonnet]")?.dataset.active==="true"'),'G2 sonnet active',3000).catch(()=>{});
+    const sonnetDiag=await evaluate(`(()=>{const el=__g2.p.section.querySelector("[data-model-id=sonnet]");const hit=document.elementFromPoint(${sonnetPoint.x},${sonnetPoint.y});return {active:el?.dataset.active,disabled:el?.disabled,open:!!__g2.p.section.querySelector('.agent-strip-popover:popover-open'),hit:hit?.className||hit?.tagName||null};})()`);
+    assert.equal(sonnetDiag.active,'true',JSON.stringify(sonnetDiag));
     await key('Escape',27);
     await evaluate(`(async()=>{
       localStorage.setItem('agent-exe-claude',${JSON.stringify(fake.executable('claude'))});
