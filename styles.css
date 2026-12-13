@@ -28,42 +28,42 @@
   color-scheme: dark;
 
   /* Surfaces: each pairs with the foreground listed beside it. */
-  --background: #0f0f0f;            /* app canvas behind everything */
-  --foreground: #f0f0f0;
-  --card: #171717;                  /* title bar, tab strip, status bar */
-  --popover: #262626;               /* floating menus: lighter than the chat so they read on top */
-  --sidebar: #141414;               /* side bars sit darker than the work area (Orca: ~16 steps) */
-  --editor-surface: #212121;        /* notes and diff documents (same as the chat canvas) */
-  --canvas: #212121;                /* chat and editor area: the brightest large surface */
+  --background: #101011;            /* app canvas behind everything */
+  --foreground: #eeeeee;
+  --card: #151516;                  /* title bar, tab strip, status bar */
+  --popover: #29292c;               /* floating menus: lighter than the chat so they read on top */
+  --sidebar: #19191b;
+  --editor-surface: #212124;        /* notes and diff documents (same as the chat canvas) */
+  --canvas: #212124;
   --primary: #e5e5e5;               /* the single affirmative action */
   --primary-foreground: #171717;
   --secondary: #2c2c2c;
   --muted: #2c2c2c;
-  --muted-foreground: #acacac;
-  --faint-foreground: #7a7a7a;      /* placeholders, disabled glyphs */
-  --accent: #3a3a3a;                /* hover and current-row fill (gray, not a color) */
-  --border: rgb(255 255 255 / 0.08);
-  --border-strong: rgb(255 255 255 / 0.12);
-  --pane-border-active: #d4d4d8;
+  --muted-foreground: #a9a9b1;
+  --faint-foreground: #919199;      /* placeholders, secondary mono metadata (>=4.5:1 on popover/canvas) */
+  --accent: #36363b;                /* hover and current-row fill (gray, not a color) */
+  --border: #424246;
+  --border-strong: #5a5a60;
+  --pane-border-active: #d7d7dc;
   --input: rgb(255 255 255 / 0.15);
-  --ring: #737373;
+  --ring: #d7d7dc;
   --destructive: #ff6568;
   --destructive-foreground: #450a0a;
 
   /* State colors: only for state, never decoration. */
-  --unread: #60a5fa;                /* blue-400: unread, "you are here" in the terminal */
-  --agent-question: #f97316;        /* orange-500: the agent needs you */
-  --agent-question-text: #fdba74;
-  --agent-working: #eab308;
+  --unread: #f2c86a;
+  --agent-question: #79b8ff;
+  --agent-question-text: #79b8ff;
+  --agent-working: #e8ba58;
   --success: #86efac;
   --warning: #eab308;
   --warning-foreground: color-mix(in srgb, var(--warning) 70%, var(--foreground));
-  --status-done: #c7a594;
+  --status-done: #70cf99;
   --diff-added: #81b88b;
   --diff-removed: #c74e39;
   --diff-new: #73c991;
-  --status-failed: #ef4444;
-  --state-done: #4ade80;
+  --status-failed: #ef7777;
+  --state-done: #70cf99;
   --pr-open: #3fb950;
   --pr-merged: #ab7df8;
   --divider-active: #71717a;
@@ -98,7 +98,9 @@
   --surface-faint: var(--surface-faint);
   --surface-subtle: var(--surface-subtle);
   --surface-raised: var(--surface-raised);
-  --surface-hover: var(--surface-hover);
+  --surface-hover: #303034;
+  --approval: #f0a45d;
+  --idle: #929298;
   --scrollbar-color: rgb(255 255 255 / 0.14);
   --scrollbar-thumb: rgb(255 255 255 / 0.12);
   --scrollbar-thumb-hover: rgb(255 255 255 / 0.24);
@@ -131,7 +133,7 @@
   --t-mid: 180ms;
 
   /* Read by xterm in renderer.js: keep these names and plain color values. */
-  --terminal: #181818;
+  --terminal: #101011;
   --text: #f0f0f0;
   --terminal-selection: #3a3a3a;
 
@@ -302,7 +304,7 @@ kbd {
 #window-bar {
   grid-area: chrome; height: var(--header-h); width: env(titlebar-area-width, 100%);
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; min-width: 0;
-  background: var(--card); border-bottom: 1px solid var(--border);
+  background: var(--card); border-bottom: 1px solid var(--border-strong);
   -webkit-app-region: drag;
 }
 #window-bar button { -webkit-app-region: no-drag; }
@@ -337,7 +339,7 @@ body:not(.collapsed-results-panel) #show-changes, body:not(.collapsed-workspaces
 /* Pane tab bar (32px), the same in every panel */
 .pane-tabbar {
   display: flex; align-items: stretch; flex: 0 0 var(--tabbar-h); height: var(--tabbar-h); min-width: 0; gap: 0;
-  padding: 0; background: var(--card); border-bottom: 1px solid var(--border); container-type: inline-size;
+  padding: 0; background: var(--card); border-bottom: 1px solid var(--border-strong); container-type: inline-size;
 }
 .pane-tabs { display: flex; flex: 0 1 auto; min-width: 0; overflow: auto hidden; scrollbar-width: none; }
 .pane-tabs::-webkit-scrollbar { display: none; }
@@ -428,8 +430,8 @@ body.dragging-tab, body.dragging-tab * { cursor: grabbing !important; }
 
 /* Sidebars */
 aside, main { min-height: 0; min-width: 0; display: flex; flex-direction: column; }
-aside { position: relative; background: var(--sidebar); border-right: 1px solid var(--border); }
-aside.results { border-right: 0; border-left: 1px solid var(--border); }
+aside { position: relative; background: var(--sidebar); border-right: 1px solid var(--border-strong); }
+aside.results { border-right: 0; border-left: 1px solid var(--border-strong); }
 #workspaces-panel { grid-area: workspaces; }
 #results-panel { grid-area: results; }
 #workspaces-panel[data-collapsed=true], #results-panel[data-collapsed=true] { visibility: hidden; overflow: hidden; }
@@ -454,9 +456,10 @@ header, footer { display: flex; align-items: center; justify-content: space-betw
 [data-statusbar-widget][hidden] { display: none !important; }
 #agent-usage {
   grid-area: usage; display: flex; align-items: center; justify-content: flex-start; gap: 0 10px; min-height: var(--status-h);
-  padding: 0 0 0 12px; background: var(--card); border-top: 1px solid var(--border);
+  padding: 0 0 0 12px; background: var(--card); border-top: 1px solid var(--border-strong);
   color: var(--muted-foreground); font-size: var(--text-2xs); flex-wrap: nowrap; overflow: hidden;
 }
+#agent-usage [data-statusbar-widget]:focus-visible, #agent-usage button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 #agent-usage span { font-variant-numeric: tabular-nums; white-space: nowrap; }
 #agent-usage .usage-segment {
   display: flex; align-items: center; gap: 7px; min-height: 20px; height: 20px; padding: 0 8px; border: 0; box-shadow: none;
@@ -704,7 +707,7 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 
 /* Terminal panel */
 #terminal-drawer { display: flex; flex-direction: column; flex: 1; min-height: 180px; background: var(--terminal); border-top: 1px solid var(--border); }
-#terminal-drawer > header { min-height: var(--header-h); padding: 0 6px 0 12px; gap: 4px; background: var(--card); border-bottom: 1px solid var(--border); }
+#terminal-drawer > header { min-height: var(--header-h); padding: 0 6px 0 12px; gap: 4px; background: var(--card); border-bottom: 1px solid var(--border-strong); }
 #terminal-drawer > header .actions { gap: 2px; }
 #terminal-drawer > header button { min-height: 26px; font-size: var(--text-xs); }
 #terminal-drawer > header .icon-button { width: 26px; min-width: 26px; height: 26px; padding: 0; }
@@ -777,7 +780,7 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 .pane-port-banner {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   min-height: 30px; padding: 3px 6px 3px 10px;
-  background: var(--card); border-bottom: 1px solid var(--border);
+  background: var(--card); border-bottom: 1px solid var(--border-strong);
   font-size: var(--text-2xs);
 }
 .pane-port-info { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -827,7 +830,7 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 .pane-pipeline-banner {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
   min-height: 30px; padding: 3px 6px 3px 10px;
-  background: var(--card); border-bottom: 1px solid var(--border);
+  background: var(--card); border-bottom: 1px solid var(--border-strong);
   font-size: var(--text-2xs);
 }
 .pane-pipeline-steps { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
@@ -844,7 +847,8 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 .pane-pipeline-actions .icon-button .workbench-icon { width: 12px; height: 12px; }
 .pane-pipeline-countdown { color: var(--warning); font-weight: 600; white-space: nowrap; }
 .pane-pipeline-status { color: var(--muted-foreground); font-weight: 500; padding: 0 4px; }
-.pane-screen { flex: 1; min-height: 0; min-width: 0; padding: 8px 6px 4px 10px; overflow: hidden; }
+/* FitAddon reads the parent's computed width/height and subtracts only xterm's own padding. */
+.pane-screen { box-sizing: content-box; flex: 1; min-height: 0; min-width: 0; padding: 8px 6px 4px 10px; overflow: hidden; }
 /* C3 고정 헤더: 위로 올려 읽는 동안 지금 블록의 명령 한 줄. 화면 첫 행 위에 얹는다(스크롤바 자리는 비운다). */
 .pane-screen { position: relative; }
 .command-sticky { position: absolute; top: 4px; left: 6px; right: 18px; z-index: 6; display: flex; align-items: center; gap: 8px; min-width: 0;
@@ -996,7 +1000,7 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
   background: var(--editor-surface); border: 1px solid var(--border-strong); border-radius: var(--radius-xl); box-shadow: var(--shadow-notice);
 }
 .floating-notes[hidden] { display: none !important; }
-.floating-notes-bar { display: flex; align-items: stretch; min-height: 38px; padding-right: 4px; background: var(--card); border-bottom: 1px solid var(--border); cursor: grab; }
+.floating-notes-bar { display: flex; align-items: stretch; min-height: 38px; padding-right: 4px; background: var(--card); border-bottom: 1px solid var(--border-strong); cursor: grab; }
 .floating-notes-bar:active { cursor: grabbing; }
 .floating-notes-tabs { display: flex; min-width: 0; overflow: auto hidden; scrollbar-width: none; }
 .floating-notes-tabs .work-tab { min-width: 110px; gap: 6px; padding-right: 4px; }
@@ -2047,6 +2051,8 @@ textarea.settings-hub-text { font-family: var(--mono); resize: vertical; }
   --background: #f5f5f5;
   --foreground: #171717;
   --card: #f0f0f0;
+  --approval: var(--warning);
+  --idle: var(--muted-foreground);
   --popover: #ffffff;
   --sidebar: #f7f7f7;
   --editor-surface: #ffffff;
@@ -2170,11 +2176,6 @@ textarea.settings-hub-text { font-family: var(--mono); resize: vertical; }
 .agent-board-pipeline[data-status=failed], .agent-board-pipeline[data-status=interrupted] { color: var(--status-failed); }
 #app-settings .settings-hub-code { min-width: 0; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 6px; font: var(--text-2xs)/1.6 var(--mono); background: var(--background); border: 1px solid var(--border); border-radius: var(--radius-sm); }
 
-/* 활성 강조 일치(재분석 V2 UI-L04·T02·T10): 분할돼 있으면 지금 패널에 목록 줄·탭과 같은 색의 테두리. */
-.workspace-split .workspace-panel[data-focused=true]::after {
-  content: ""; position: absolute; inset: 0; z-index: 6; pointer-events: none;
-  border: 1px solid color-mix(in srgb, var(--foreground) 45%, transparent);
-}
 /* 결과 줄 복사(UI-R01): 명령·출력·전체. 마우스를 올리거나 줄에 포커스가 있을 때 보인다. */
 .result-row { grid-template-columns: minmax(0, 1fr) auto auto; }
 .result-row > .result-copy { opacity: 0; }
@@ -2205,3 +2206,29 @@ textarea.settings-hub-text { font-family: var(--mono); resize: vertical; }
 .review-compare span { flex: none; color: var(--muted-foreground); font-size: var(--text-2xs); }
 .review-compare button { flex: none; min-height: 24px; padding: 0 8px; font-size: var(--text-2xs); }
 .review-scope-info .review-scope-warn { color: var(--warning-foreground); font-family: var(--font); }
+
+/* App-owned unified, split and review diffs. Patch text already contains its sign. */
+:root[data-theme=dark][data-sync-chrome=false] :is(.diff-tab-body,#patch-review),
+:root[data-theme=dark][data-hermit-dark=true] :is(.diff-tab-body,#patch-review) {
+  --diff-added-background: #14291e; --diff-removed-background: #301b1e;
+  --diff-added: #86d9a9; --diff-removed: #f08d92; --diff-selected: #34343b;
+  --diff-number: #92929a; --diff-body: #dbdbdf;
+}
+.terminal-font-sample { overflow: auto; min-width: 0; padding: 8px; background: var(--terminal); }
+.terminal-font-sample .xterm { width: max-content; }
+.diff-tab-body, .patch-row:not(.hunk,.add,.remove) { background-color: var(--terminal); color: var(--diff-body,var(--foreground)); }
+.diff-number, .patch-number { opacity: 1; color: var(--diff-number,var(--muted-foreground)); }
+.diff-code, .patch-code { border-left: 1px solid var(--border); }
+.diff-code { position: relative; padding-left: 2ch; }
+:is(.diff-line,.diff-half,.patch-row).add { --change-ink: var(--diff-added); }
+:is(.diff-line,.diff-half,.patch-row).remove { --change-ink: var(--diff-removed); }
+:is(.diff-line,.diff-half,.patch-row):is(.add,.remove) { box-shadow: inset 2px 0 var(--change-ink); }
+.add > .diff-code::before, .remove > .diff-code::before {
+  position: absolute; left: .45ch; color: var(--change-ink); user-select: none; content: "+" / "";
+}
+.remove > .diff-code::before { content: "−" / ""; }
+.patch-row:is(.add,.remove) .patch-code::first-letter { color: var(--change-ink); }
+#patch-review .patch-row[aria-pressed=true] {
+  background: var(--diff-selected,var(--accent)); outline: 1px solid var(--ring); outline-offset: -1px;
+}
+.diff-code::selection, .diff-code *::selection { background: var(--diff-selected, var(--accent)); color: var(--foreground); }

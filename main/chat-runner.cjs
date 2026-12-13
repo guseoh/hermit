@@ -30,6 +30,20 @@ function validateEffort(value, capabilities) {
   return trimmed;
 }
 
+function pickParentId(...sources) {
+  for (const src of sources) {
+    if (!src || typeof src !== 'object') continue;
+    for (const key of ['parent_tool_use_id', 'parentToolUseId', 'parent_call_id', 'parent_item_id', 'parent_id', 'parentId']) {
+      const val = src[key];
+      if (typeof val === 'string') {
+        const trimmed = val.trim();
+        if (trimmed) return trimmed.slice(0, 128);
+      }
+    }
+  }
+  return null;
+}
+
 function parseClaudeStreamEvent(line) {
   const raw = String(line ?? '').trim();
   if (!raw || raw[0] !== '{') return [];
@@ -45,11 +59,13 @@ function parseClaudeStreamEvent(line) {
       out.push({ type: 'delta', text: ev.delta.text });
     }
     if (ev.type === 'content_block_start' && ev.content_block?.type === 'tool_use') {
+      const parentId = pickParentId(ev.content_block, ev, obj);
       out.push({
         type: 'tool-start',
         id: ev.content_block.id || ('tool-' + Date.now()),
         name: ev.content_block.name || 'tool',
-        input: ''
+        input: '',
+        ...(parentId ? { parentId } : {})
       });
     }
     return out;
@@ -58,7 +74,14 @@ function parseClaudeStreamEvent(line) {
     for (const block of obj.message.content) {
       if (block.type === 'tool_use') {
         const inputText = typeof block.input === 'string' ? block.input : JSON.stringify(block.input ?? {}, null, 2);
-        out.push({ type: 'tool-start', id: block.id || ('tool-' + Date.now()), name: block.name || 'tool', input: inputText.slice(0, 2000) });
+        const parentId = pickParentId(block, obj.message, obj);
+        out.push({
+          type: 'tool-start',
+          id: block.id || ('tool-' + Date.now()),
+          name: block.name || 'tool',
+          input: inputText.slice(0, 2000),
+          ...(parentId ? { parentId } : {})
+        });
       } else if (block.type === 'text' && typeof block.text === 'string' && block.text) {
         out.push({ type: 'message-text', text: block.text });
       }
@@ -117,11 +140,13 @@ function parseCodexJsonEvent(line) {
   if (obj.type === 'item.started' && obj.item) {
     const it = obj.item;
     if (it.type === 'command_execution' || it.type === 'mcp_tool_call' || it.type === 'file_change') {
+      const parentId = pickParentId(it, obj);
       out.push({
         type: 'tool-start',
         id: it.id || ('tool-' + Date.now()),
         name: it.type === 'command_execution' ? 'command' : (it.tool || it.type),
-        input: String(it.command ?? it.arguments ?? '').slice(0, 2000)
+        input: String(it.command ?? it.arguments ?? '').slice(0, 2000),
+        ...(parentId ? { parentId } : {})
       });
     }
     return out;

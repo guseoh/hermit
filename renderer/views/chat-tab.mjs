@@ -1,14 +1,14 @@
 // M3: Orca 스타일 네이티브 채팅 UI 탭(Claude stream-json / Codex exec --json) + [채팅 | 터미널] 무손실 전환
 // + 턴별 자동 Git 체크포인트 1클릭 복구 + 크로스 에이전트 인계 + 공용 @멘션·/프리셋·대기열.
 import { parseMarkdownBlocks, renderInlineNodes, computeBlockPatch, isNearBottom } from '../core/chat-markdown.mjs';
-import { classifyToolStep, formatWorkBlockSummary, tailLines, deliveryStatusLabel } from '../core/chat-workblock.mjs';
+import { classifyToolStep, formatWorkBlockSummary, tailLines, deliveryStatusLabel, resolveToolHierarchy } from '../core/chat-workblock.mjs';
 import { formatShortTokens } from '../core/composer-rules.mjs';
 import { composePayload, createPromptQueue } from '../core/composer-queue.mjs';
 import { createComposerBar } from './composer-bar.mjs';
 import { chatProviderKind, describeProvider, unsupportedNotes, approvalCard, expire as expireApproval, confirmFirstSend } from './provider-ui.mjs';
 const chatProviderName = name => name === 'codex' ? 'Codex' : name === 'claude' || !name ? 'Claude' : (describeProvider(name)?.label ?? name);
 import { renderPlanCard, renderSystemTurn } from './plan-card.mjs';
-import { planCardModel, latestPlanTurnId, makeSystemTurn, pendingReportBlock, composeLeadPrompt, normalizeLead, wantsAutoFollowUp } from '../core/lead-chat.mjs';
+import { planCardModel, latestPlanTurnId, formatPlanChecklist, makeSystemTurn, pendingReportBlock, composeLeadPrompt, normalizeLead, wantsAutoFollowUp } from '../core/lead-chat.mjs';
 import { leadInstructions } from '../core/plan-fence.mjs';
 import { formatHandoffV2 } from '../agents/handoff-format.mjs';
 
@@ -504,7 +504,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     });
     const textarea = composerBar.textarea;
     const queueBar = composerBar.queueBar;
-    footer.append(composerBar.el);
+    const checklist = document.createElement('div');
+    checklist.className = 'chat-plan-checklist';
+    checklist.hidden = true;
+    footer.append(checklist, composerBar.el);
     host.append(header, timelineWrap, footer);
 
     async function restoreTurnCheckpoint(turn, btn) {
@@ -651,9 +654,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       turn.toolsToggleHint.textContent = turn.toolsDetails.open ? '접기' : '펼치기';
 
       const seen = new Set();
+      const hierarchy = resolveToolHierarchy(turn.tools);
       for (let i = 0; i < turn.tools.length; i++) {
         const t = turn.tools[i];
-        const key = t.id || String(i);
+        const meta = hierarchy[i];
+        const key = meta.key;
         seen.add(key);
         const step = classifyToolStep(t);
         let entry = turn.toolNodes.get(key);
@@ -706,6 +711,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           turn.toolsList.append(item);
         }
 
+        if (meta.depth > 0) {
+          entry.item.dataset.depth = String(Math.min(meta.depth, 3));
+          entry.item.style.setProperty('--tool-depth', String(Math.min(meta.depth, 3)));
+        } else {
+          delete entry.item.dataset.depth;
+          entry.item.style.removeProperty('--tool-depth');
+        }
         if (t.isError) entry.item.dataset.error = 'true';
         else delete entry.item.dataset.error;
 
@@ -733,7 +745,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             if (typeof refreshGit === 'function') refreshGit(true);
           };
           entry.meta.append(diffBtn);
-        } else {
+        }
+        if (t.done || t.startedAt) {
           const stState = t.done ? (t.isError ? 'failed' : 'done') : 'working';
           if (window.hermitGlyphs?.stateIconSvg) {
             entry.meta.append(window.hermitGlyphs.stateIconSvg(stState, { size: 12 }));
@@ -820,6 +833,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
         const asstMsg = document.createElement('div');
         asstMsg.className = 'chat-assistant-body';
+        const author = document.createElement('strong');
+        author.className = 'chat-author';
+        author.textContent = providerLabel;
         const toolsHost = document.createElement('div');
         toolsHost.className = 'chat-tools-host';
         const mdHost = document.createElement('div');
@@ -828,7 +844,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         foot.className = 'chat-turn-foot';
         const planHost = document.createElement('div');
         planHost.className = 'chat-plan-host';
-        asstMsg.append(toolsHost, mdHost, planHost, foot);
+        asstMsg.append(author, toolsHost, mdHost, planHost, foot);
 
         wrap.append(userBand, asstMsg);
         timeline.append(wrap);
@@ -1142,10 +1158,29 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         scheduleTurnRender(turn);
       } else if (ev.type === 'tool-start') {
         const existing = turn.tools.find(t => t.id === ev.id);
+        const parentId = typeof ev.parentId === 'string' && ev.parentId.trim()
+          ? ev.parentId.trim()
+          : (typeof ev.parentToolUseId === 'string' && ev.parentToolUseId.trim() ? ev.parentToolUseId.trim() : null);
         if (existing) {
           if (ev.input) existing.input = ev.input;
+          if (parentId) {
+            if (!existing.parentId && !existing.parentIds) existing.parentId = parentId;
+            else if (existing.parentId && existing.parentId !== parentId) {
+              existing.parentIds = [...new Set([existing.parentId, ...(existing.parentIds ?? []), parentId])];
+            }
+          }
         } else {
-          turn.tools.push({ id: ev.id, name: ev.name, input: ev.input || '', output: '', done: false, isError: false, startedAt: Date.now(), endedAt: null });
+          turn.tools.push({
+            id: ev.id,
+            name: ev.name,
+            input: ev.input || '',
+            output: '',
+            done: false,
+            isError: false,
+            startedAt: Date.now(),
+            endedAt: null,
+            ...(parentId ? { parentId } : {})
+          });
         }
         scheduleTurnRender(turn);
       } else if (ev.type === 'tool-result') {
@@ -1286,6 +1321,25 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const runInfo = run ? { id: run.id, status: run.status, progress: window.hermitDag.progress(run).text }
         : turn.plan ? { id: turn.plan.runId, status: '기록만 남은 실행', progress: '기록만 남은 실행' } : null;
       const latest = latestPlanTurnId(turns) === turn.id;
+      if (latest) {
+        const cl = formatPlanChecklist(run);
+        if (cl.visible) {
+          if (checklist.title !== cl.detail) {
+            const names = document.createElement('span');
+            names.className = 'chat-plan-steps';
+            names.textContent = cl.steps;
+            checklist.replaceChildren(cl.summary, names);
+            checklist.title = cl.detail;
+          }
+          checklist.hidden = false;
+        } else {
+          if (checklist.title || checklist.childNodes.length) {
+            checklist.replaceChildren();
+            checklist.title = '';
+          }
+          checklist.hidden = true;
+        }
+      }
       const sig = JSON.stringify([latest, runInfo, turn.planOverrides ?? null, Boolean(turn.showPlanRaw), model.ok && model.hash, model.ok && model.valid, (turn.assistantText ?? '').length]);
       if (sig === turn.planSig) return;
       turn.planSig = sig;
@@ -1306,6 +1360,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       turn.el?.classList.toggle('show-plan-raw', Boolean(turn.showPlanRaw));
     }
     function refreshPlanCards() {
+      if (!latestPlanTurnId(turns)) {
+        checklist.replaceChildren();
+        checklist.title = '';
+        checklist.hidden = true;
+      }
       for (const turn of turns) if (turn.role !== 'system' && turn.planHost) syncPlanCard(turn);
     }
     async function approvePlan(turn, model) {

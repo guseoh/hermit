@@ -328,6 +328,7 @@
   min-width: 0;
   padding: 2px 6px 8px;
   overflow-x: hidden;
+  container-type: inline-size;
 }
 .terminal-row {
   position: relative;
@@ -338,11 +339,8 @@
   margin: 1px 0;
   border-radius: 6px;
 }
-.terminal-row:hover { background: color-mix(in srgb, var(--accent) 32%, transparent); }
+.terminal-row:hover { background: var(--surface-hover); }
 .terminal-row[data-current=true] {
-  background: #262626;
-}
-:root[data-theme="light"] .terminal-row[data-current=true] {
   background: var(--accent);
 }
 .terminal-row[data-current=true] .terminal-agent {
@@ -397,9 +395,15 @@
   align-items: center;
   gap: 5px;
   flex: 0 0 auto;
+  min-width: 0;
 }
 .terminal-session-model {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 84px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--foreground);
   opacity: 0.78;
   font-size: 11px;
@@ -433,7 +437,8 @@
   color: var(--faint-foreground);
 }
 .terminal-row-2l .terminal-status {
-  flex: 0 1 auto;
+  flex: 1 1 64px;
+  min-width: 52px;
   font-family: inherit;
   font-size: 11.5px;
   color: var(--muted-foreground);
@@ -442,13 +447,21 @@
 .terminal-row-2l .terminal-status[data-state="failed"] { color: var(--status-failed); }
 .terminal-row-2l .terminal-status[data-state="done"] { color: var(--state-done); }
 .terminal-row-2l .terminal-row-meta {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 11.5px;
   color: var(--faint-foreground);
+}
+/* 260px 안팎 좁은 사이드바에서는 장식(컨텍스트 막대·스파크라인·포트 옆 긴 모델명)을 먼저 접어 이유·위치·포트 칩을 가리지 않는다. */
+@container (max-width: 265px) {
+  .terminal-row-2l .terminal-ctx-track { display: none; }
+  .terminal-row-2l .terminal-session-model { max-width: 58px; }
+  .terminal-row-2l .terminal-row-sub-right:has(.terminal-port-chip) .terminal-session-model,
+  .terminal-row-2l .terminal-row-sub-right:has(.terminal-port-chip) .terminal-sparkline { display: none; }
+  .terminal-row-2l .terminal-row-sub:has(.terminal-row-meta) .terminal-row-sub-right:has(.terminal-ctx-mini) .terminal-session-model { display: none; }
 }
 .pipeline-group-rows .terminal-row {
   position: relative;
@@ -773,8 +786,10 @@
 .terminal-row[data-display-state=working] .terminal-agent,
 .terminal-row[data-display-state=running] .terminal-agent { font-weight: 400; color: var(--foreground); }
 .terminal-row[data-display-state=idle] .terminal-agent,
-.terminal-row[data-display-state=exited] .terminal-agent { color: var(--muted-foreground); font-weight: 400; opacity: 0.78; }
-.terminal-row[data-state=idle] .terminal-status { opacity: 0.55; font-size: 10.5px; }
+.terminal-row[data-display-state=exited] .terminal-agent { color: var(--muted-foreground); font-weight: 400; }
+.terminal-row[data-state=idle] .terminal-status { color: var(--idle); font-size: 11px; }
+.terminal-row[data-display-state=approval] .terminal-status { color: var(--approval); }
+.terminal-row-2l :is(.terminal-age, .terminal-row-meta) { color: var(--muted-foreground); }
 .terminal-row[data-current=true] .terminal-agent { color: var(--foreground); opacity: 1; }
 .terminal-age {
   flex-shrink: 0;
@@ -1149,3 +1164,22 @@ body.compact-workspaces-panel #compact-rail { display: flex; }
   border-radius: var(--radius-sm); border: 1px solid var(--border-strong);
 }
 .space-color-dot[aria-pressed="true"] { outline: 2px solid var(--foreground); outline-offset: 1px; }
+
+.peek-layout { position: relative; flex: none; margin: 8px 12px; pointer-events: none; user-select: none; }
+.peek-cell {
+  position: absolute; padding-inline: 4px; display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font: 11px/18px var(--mono); color: var(--muted-foreground); box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.peek-cell[data-preview] { background: var(--accent); color: var(--foreground); }
+.peek-cell[data-preview=hidden] { outline: 1px dashed var(--foreground); outline-offset: -3px; }
+.peek-cell { line-height: normal; align-content: center; }
+.peek-cell[data-compact=true] { text-align: center; padding: 0; }
+@media (forced-colors: active) {
+  .peek-cell { border: 1px solid CanvasText; }
+  .peek-cell[data-input=true] { border: 2px solid Highlight; }
+  .peek-cell[data-preview] { outline: 1px dashed Highlight; outline-offset: -4px; }
+}
+.peek-cell[data-input=true] { box-shadow: inset 0 0 0 2px var(--pane-border-active); }
+.peek-state[data-state=approval], .terminal-row .terminal-glyph[data-state=approval] { color: var(--approval); }
+.peek-state[data-state=working] { color: var(--agent-working); }
+.peek-state[data-state=idle] { color: var(--idle); }

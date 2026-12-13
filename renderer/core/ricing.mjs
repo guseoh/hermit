@@ -155,7 +155,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const termCfg = window.hermitTerminalConfig?.get?.();
     const scheme = resolveScheme(termCfg?.scheme ?? 'auto', appTheme);
 
-    if (config.syncChrome) {
+    root.dataset.hermitDark = String(scheme.id === 'hermit-dark');
+    if (config.syncChrome && !(appTheme === 'dark' && scheme.id === 'hermit-dark')) {
       const tokens = deriveChromeTokens(scheme.colors, scheme.dark);
       for (const [k, v] of Object.entries(tokens)) root.style.setProperty(k, v);
       window.workbench?.windowChromeSet?.({
@@ -167,9 +168,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     } else {
       for (const k of chromeTokenNames) root.style.removeProperty(k);
       window.workbench?.windowChromeSet?.({
-        background: appTheme === 'light' ? '#ffffff' : '#0f0f0f',
-        titleBarColor: appTheme === 'light' ? '#f0f0f0' : '#171717',
-        symbolColor: appTheme === 'light' ? '#171717' : '#acacac',
+        background: appTheme === 'light' ? '#ffffff' : '#101011',
+        titleBarColor: appTheme === 'light' ? '#f0f0f0' : '#151516',
+        symbolColor: appTheme === 'light' ? '#171717' : '#a9a9b1',
         material: config.windowMaterial
       }).catch?.(() => {});
     }

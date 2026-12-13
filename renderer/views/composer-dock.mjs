@@ -32,6 +32,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     const activePane = () => (typeof currentPane === 'function' ? currentPane() : null);
 
+    function resolveTerminalProvider(pane, item = null) {
+      if (!pane) return '';
+      const running = window.hermitTerminalConfig?.runningAgent?.(pane);
+      if (running) return running;
+      if (pane.agentState === 'returned' || pane.agentState === 'missing') return '';
+      if (item?.agent && item.agent !== 'shell' && window.hermitAgents?.isAgent?.(item.agent)) return item.agent;
+      if (pane.tab?.task?.provider && window.hermitAgents?.isAgent?.(pane.tab.task.provider)) return pane.tab.task.provider;
+      if (window.hermitAgents?.isAgent?.(pane.launcher)) return pane.launcher;
+      return '';
+    }
+
     function paneStateOf(pane) {
       if (!pane) return 'idle';
       const item = typeof paneItem === 'function' ? paneItem(pane) : null;
@@ -89,9 +100,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         const pane = activePane();
         const item = pane && typeof paneItem === 'function' ? paneItem(pane) : null;
         const task = pane?.tab?.task ?? null;
-        const provider = (item?.agent && item.agent !== 'shell')
-          ? item.agent
-          : (pane?.agentName || task?.provider || pane?.launcher || '');
+        const provider = resolveTerminalProvider(pane, item);
         const st = item?.state ?? 'idle';
         const busy = st === 'working' || st === 'running';
         const session = pane ? (window.hermitSessions?.get?.(pane.id) ?? item?.session ?? null) : null;
@@ -148,7 +157,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         window.hermitSessionPopover?.open?.({
           anchor,
           mode: 'terminal',
-          provider: item?.agent || pane.launcher || 'claude',
+          provider: resolveTerminalProvider(pane, item) || 'claude',
           session,
           sessionId: session?.sessionId || pane.session?.id || pane.tab?.task?.sessionId || null
         });
@@ -295,6 +304,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
 
     document.addEventListener('focusin', () => requestAnimationFrame(syncTarget));
+    document.addEventListener('hermit-selection', () => { if (!dock.hidden) syncTarget(); });
     document.addEventListener('hermit-agent-hook', event => onStateChange(event.detail?.pane));
     document.addEventListener('hermit-turns-queue-changed', () => renderQueueBar());
     document.addEventListener('hermit-session-update', () => { if (!dock.hidden) bar.sync(); });

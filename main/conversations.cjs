@@ -11,16 +11,20 @@ const ID_RE = /^[a-zA-Z0-9_-]{8,64}$/;
 function sanitizeTurn(turn) {
   if (!turn || typeof turn !== 'object') return null;
   const tools = Array.isArray(turn.tools)
-    ? turn.tools.filter(t => t && typeof t === 'object').map(t => ({
-      id: String(t.id ?? ''),
-      name: String(t.name ?? 'tool'),
-      input: String(t.input ?? ''),
-      output: String(t.output ?? ''),
-      isError: Boolean(t.isError),
-      done: Boolean(t.done),
-      startedAt: Number.isFinite(t.startedAt) ? t.startedAt : null,
-      endedAt: Number.isFinite(t.endedAt) ? t.endedAt : null
-    }))
+    ? turn.tools.filter(t => t && typeof t === 'object').map(t => {
+      const parentId = typeof t.parentId === 'string' && t.parentId.trim() ? t.parentId.trim().slice(0, 128) : null;
+      return {
+        id: String(t.id ?? ''),
+        name: String(t.name ?? 'tool'),
+        input: String(t.input ?? ''),
+        output: String(t.output ?? ''),
+        isError: Boolean(t.isError),
+        done: Boolean(t.done),
+        startedAt: Number.isFinite(t.startedAt) ? t.startedAt : null,
+        endedAt: Number.isFinite(t.endedAt) ? t.endedAt : null,
+        ...(parentId ? { parentId } : {})
+      };
+    })
     : [];
   return {
     id: String(turn.id ?? ''),

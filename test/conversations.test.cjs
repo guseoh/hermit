@@ -178,3 +178,28 @@ test('U7-B issue 칸: 정상 값은 소문자 repo로 저장·목록에 포함�
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('D08: 도구 호출에 명시적 parentId가 있을 때만 보존하고 없으면 추가하지 않는다', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-conv-d08-'));
+  try {
+    const store = createConversationStore({ folder: dir });
+    const id = '11111111-2222-4333-8444-555555555560';
+    await store.save({
+      id, provider: 'claude', cwd: 'C:\\repo',
+      turns: [{
+        id: 't-1', userText: '검증', assistantText: '완료', status: 'done',
+        tools: [
+          { id: 'tu-1', name: 'Agent', input: '{}', output: 'ok', done: true },
+          { id: 'tu-2', name: 'Read', input: 'a.js', output: 'code', done: true, parentId: 'tu-1' },
+          { id: 'tu-3', name: 'Bash', input: 'ls', output: 'ok', done: true, parentId: '   ' }
+        ]
+      }]
+    });
+    const loaded = await store.load(id);
+    assert.equal(Object.hasOwn(loaded.turns[0].tools[0], 'parentId'), false);
+    assert.equal(loaded.turns[0].tools[1].parentId, 'tu-1');
+    assert.equal(Object.hasOwn(loaded.turns[0].tools[2], 'parentId'), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

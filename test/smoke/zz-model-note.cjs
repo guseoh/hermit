@@ -13,6 +13,7 @@ module.exports=async ({evaluate,assert,fixtures})=>{
       const trigger=p.section.querySelector('.agent-strip-model');
       trigger.click();
       const pop=p.section.querySelector('.agent-strip-popover');
+      pop.querySelector('.cmp-model-toggle').click();
       const row=pop.querySelector('[data-model-id=sonnet]');
       row.click();
       const btn=pop.querySelector('.cmp-effort-btn[data-effort=low]');

@@ -32,7 +32,105 @@ module.exports = async ({ evaluate, waitFor, assert, shot }) => {
   assert.deepEqual(await evaluate('hermitSettingsHub.tabs'), ['appearance', 'terminal', 'profiles', 'workspace', 'instructions', 'notifications', 'shortcuts']);
   await evaluate('hermitSettingsHub.selectTab("appearance", true); document.querySelector(".settings-hub-nav").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); 0');
   assert.equal(await evaluate('hermitSettingsHub.currentTab()'), 'terminal');
+  await shot('v3-terminal-settings');
+  await evaluate("document.querySelector('.terminal-font-sample').scrollIntoView({block:'center'});true");
+  const sampleRows = () => evaluate('[...document.querySelectorAll(".terminal-font-sample .xterm-rows > div")].map(row => row.textContent.trim())');
+  await waitFor(async () => (await sampleRows()).some(line => line.includes('한글')), 'font preview rendered');
+  const lines = await sampleRows();
+  assert.match(lines[0], /^영문/);
+  assert.deepEqual(lines.slice(2,5).map(line => line.slice(line.indexOf('|'))),
+    ['|1234567890|','|가나다라마|','|AB한글1234|']);
+  assert.match(lines[9], /^└.*┘$/);
+  assert.match(lines[10], /^조합/);
+  await shot('v3-font-sample');
 
+  const combos = await evaluate(`(() => {
+    const input = document.querySelector('[aria-label="글꼴 조합"]');
+    const saved = hermitTerminalConfig.get();
+    try {
+      return [...input.options].slice(1).map(option => {
+        input.value = option.value;
+        input.dispatchEvent(new Event('change'));
+        const cfg = hermitTerminalConfig.get();
+        return [cfg.fontFamily,cfg.fallbackFamily,cfg.fontSize,cfg.lineHeight,cfg.letterSpacing === saved.letterSpacing];
+      });
+    } finally { hermitTerminalConfig.update(saved); }
+  })()`);
+  assert.deepEqual(combos, [
+    ['JetBrains Mono','D2Coding',14,1.2,true], ['Cascadia Mono','D2Coding',14,1.18,true],
+    ['Consolas','D2Coding',13,1.12,true], ['JetBrains Mono','D2Coding',15,1.3,true], ['D2Coding','D2Coding',14,1.2,true]
+  ]);
+  // S7 D02: 미설치 글꼴 + Custom 재개 시 덮어쓰지 않고 Custom 판정 유지
+  const customReopen = await evaluate(`(() => {
+    const saved = hermitTerminalConfig.get();
+    try {
+      hermitTerminalConfig.update({ fontFamily: 'UninstalledFontXYZ', fontSize: 16, lineHeight: 1.25 });
+      byId('app-settings').close();
+      openAppSettings();
+      hermitSettingsHub.selectTab('terminal');
+      const combo = document.querySelector('[aria-label="글꼴 조합"]').value;
+      const cfg = hermitTerminalConfig.get();
+      return { combo, fontFamily: cfg.fontFamily, fontSize: cfg.fontSize, lineHeight: cfg.lineHeight };
+    } finally { hermitTerminalConfig.update(saved); }
+  })()`);
+  assert.deepEqual(customReopen, { combo: '', fontFamily: 'UninstalledFontXYZ', fontSize: 16, lineHeight: 1.25 });
+
+  // S7 D06: ASCII Welcome 셀 경계(63/64, 99/100열·15/16, 23/24행), 사용자 배너 원문 보존, 사용자 단축키 반영
+  const welcomeCheck = await evaluate(`(async () => {
+    const prevRicing = hermitRicing.get();
+    const prevKey = hermitKeybindings.keysFor('tab.newTerminal');
+    const box = document.createElement('div');
+    box.className = 'pane-empty';
+    Object.assign(box.style, { position: 'fixed', left: '20px', top: '40px', width: '960px', height: '640px', overflow: 'hidden', zIndex: 120, background: 'var(--terminal)' });
+    document.body.append(box);
+    try {
+      hermitKeybindings.set('tab.newTerminal', 'Ctrl+Alt+T');
+      hermitRicing.update({ bannerPreset: 'crab', customBanner: '' });
+      renderWelcome({ empty: box, tabs: new Set() });
+      const keyHint = box.querySelector('.welcome-key-btn[data-welcome-key="s"] .welcome-key-hint')?.textContent;
+      const pre = box.querySelector('.welcome-ascii');
+      const style = getComputedStyle(pre);
+      const ctx = document.createElement('canvas').getContext('2d');
+      ctx.font = style.font;
+      const cw = ctx.measureText('M').width || 8;
+      const lh = parseFloat(style.lineHeight) || (parseFloat(style.fontSize) * 1.2) || 16;
+      const cs = getComputedStyle(box);
+      const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+      const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+      const measureAt = async (cols, rows) => {
+        box.style.width = Math.ceil(cols * cw + padX + 1) + 'px';
+        box.style.height = Math.ceil(rows * lh + padY + 1) + 'px';
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+        return pre.textContent.split('\\n').length;
+      };
+      const lines100x24 = await measureAt(100, 24);
+      const lines99x24 = await measureAt(99, 24);
+      const lines100x23 = await measureAt(100, 23);
+      const lines64x16 = await measureAt(64, 16);
+      const lines63x16 = await measureAt(63, 16);
+      const lines64x15 = await measureAt(64, 15);
+      hermitRicing.update({ bannerPreset: 'custom', customBanner: 'HERMIT 사용자 배너\\n둘째 줄' });
+      renderWelcome({ empty: box, tabs: new Set() });
+      box.style.width = '300px';
+      box.style.height = '180px';
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const customText = box.querySelector('.welcome-ascii')?.textContent;
+      return { keyHint, lines100x24, lines99x24, lines100x23, lines64x16, lines63x16, lines64x15, customText };
+    } finally {
+      box.remove();
+      hermitRicing.update(prevRicing);
+      if (prevKey) hermitKeybindings.set('tab.newTerminal', prevKey);
+      else hermitKeybindings.reset('tab.newTerminal');
+    }
+  })()`);
+  assert.equal(welcomeCheck.keyHint, 'Ctrl+Alt+T', 'S7 D06: 사용자 지정 단축키 우선 표시');
+  assert.equal(welcomeCheck.lines100x24, 5, '100x24 -> crab(5줄)');
+  assert.equal(welcomeCheck.lines99x24, 2, '99x24 -> hermit-block(2줄)');
+  assert.equal(welcomeCheck.lines100x23, 2, '100x23 -> hermit-block(2줄)');
+  assert.equal(welcomeCheck.lines64x16, 2, '64x16 -> hermit-block(2줄)');
+  assert.equal(welcomeCheck.lines63x16, 1, '63x16 -> minimal(1줄)');
+  assert.equal(welcomeCheck.lines64x15, 1, '64x15 -> minimal(1줄)');
+  assert.equal(welcomeCheck.customText, 'HERMIT 사용자 배너\n둘째 줄', 'S7 D06: 좁은 폭에서도 사용자 배너 원문 유지');
   // 터미널 탭에서 바꾼 값은 열린 터미널에 바로 반영되고 저장된다.
   await evaluate('(() => { const input = document.querySelector("#app-settings [data-settings-pane=terminal] input[aria-label=\'글자 크기\']"); input.value = 17; input.dispatchEvent(new Event("change")); return true; })()');
   assert.equal(await evaluate('[...panes.values()].every(pane => pane.terminal.options.fontSize === 17)'), true);

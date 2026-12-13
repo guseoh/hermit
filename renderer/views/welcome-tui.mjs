@@ -4,7 +4,7 @@ export const asciiBanners = {
     '    ▄▄▄▄▄▄▄▄',
     '  ▄█  >_    █▄     H E R M I T',
     '  █  ░░░░░   █▄▄   terminal-native agent multiplexer',
-    '   ▀▄▄▄▄▄▄▄█▀● ●█  Ctrl+B ?  keybindings · Ctrl+B c  launch',
+    '   ▀▄▄▄▄▄▄▄█▀● ●█',
     '          ▀█▄▀▄▀'
   ].join('\n'),
   'hermit-block': [
@@ -20,6 +20,25 @@ export function resolveBanner(preset, customText = '') {
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  const bannerSizes = new ResizeObserver(entries => {
+    for (const {target, contentRect} of entries) {
+      const pre = target.querySelector('.welcome-ascii');
+      if (!pre || !contentRect.width) continue;
+      const style = getComputedStyle(pre);
+      const context = document.createElement('canvas').getContext('2d');
+      context.font = style.font;
+      const cw = context.measureText('M').width || 8;
+      const lh = parseFloat(style.lineHeight) || (parseFloat(style.fontSize) * 1.2) || 16;
+      const cols = Math.floor(contentRect.width / cw);
+      const rows = Math.floor(contentRect.height / lh);
+      const {bannerPreset,customBanner} = window.hermitRicing.get();
+      const preset = bannerPreset === 'custom' && customBanner.trim() ? 'custom'
+        : cols < 64 || rows < 16 ? 'minimal'
+        : bannerPreset === 'crab' && (cols < 100 || rows < 24) ? 'hermit-block' : bannerPreset;
+      const text = preset === 'minimal' && cols < 48 ? '>_ hermit' : resolveBanner(preset, customBanner);
+      if (pre.textContent !== text) pre.textContent = text;
+    }
+  });
   function renderWelcomeTui(area, { refresh = false } = {}) {
     if (!area?.empty || area.tabs.size) return;
     const ricing = window.hermitRicing?.get?.() ?? { bannerPreset: 'crab', customBanner: '' };
@@ -40,8 +59,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const cwd = actionTask()?.cwd ?? currentPane()?.cwd ?? await api.home();
       return openWorkspace(cwd, provider, undefined, localStorage.getItem('agent-exe-' + provider) || undefined, area);
     };
+    const newTabKey = window.hermitKeybindings?.keysFor?.('tab.newTerminal') || 'Ctrl+T';
     const items = [
-      ['s', 'PowerShell 열기', 'Ctrl+T', () => newShellTab(undefined, area)],
+      ['s', 'PowerShell 열기', newTabKey, () => newShellTab(undefined, area)],
       ['c', 'Claude Code', 'agent', () => launchAgent('claude')],
       ['x', 'Codex CLI', 'agent', () => launchAgent('codex')],
       ['a', 'Antigravity', 'agent', () => launchAgent('agy')],
@@ -76,6 +96,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     card.append(pre, sub, keys, quick, cliLine);
     area.empty.replaceChildren(card);
+    bannerSizes.unobserve(area.empty);
+    bannerSizes.observe(area.empty);
 
     const epoch = renderWelcomeTui.epoch = (renderWelcomeTui.epoch ?? 0) + 1;
     api.onboardingStatus(refresh).then(status => {

@@ -60,7 +60,9 @@ export function normalizeConfig(raw) {
   config.fontFamily = cleanFontList(input.fontFamily);
   config.fallbackFamily = cleanFontList(input.fallbackFamily);
   config.fontSize = clamp(input.fontSize, limits.fontSize, defaults.fontSize, 1);
-  config.lineHeight = clamp(input.lineHeight, limits.lineHeight, defaults.lineHeight, 0.05);
+  // Preserve the two preset values between the existing 0.05 increments.
+  config.lineHeight = [1.12, 1.18].includes(Number(input.lineHeight)) ? Number(input.lineHeight)
+    : clamp(input.lineHeight, limits.lineHeight, defaults.lineHeight, 0.05);
   config.letterSpacing = clamp(input.letterSpacing, limits.letterSpacing, defaults.letterSpacing, 0.5);
   config.scrollback = clamp(input.scrollback, limits.scrollback, defaults.scrollback, 1000);
   for (const [key, list] of Object.entries(choices)) config[key] = list.includes(String(input[key])) ? String(input[key]) : defaults[key];

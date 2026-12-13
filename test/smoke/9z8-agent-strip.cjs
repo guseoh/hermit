@@ -78,6 +78,7 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
       const s = p.section.querySelector('.agent-strip');
       s.querySelector('.agent-strip-model').click();
       const pop = s.querySelector('.agent-strip-popover');
+      pop.querySelector('.cmp-model-toggle').click();
       const row = [...pop.querySelectorAll('.cmp-pop-row')].find(b=>b.dataset.modelId==='sonnet');
       row?.click();
       pop.querySelector('.cmp-effort-btn[data-effort=low]')?.click();
@@ -149,7 +150,9 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
     assert.equal(await evaluate(`(() => {
       const panel = panes.get(${JSON.stringify(shellPaneId)}).section;
       const pop = panel.querySelector('.agent-strip-popover');
-      const first = pop.querySelector('button');
+      pop.querySelector('.cmp-model-toggle').click();
+      const first = pop.querySelector('[data-model-id]:enabled');
+      first.scrollIntoView({block:'nearest'});
       const r = first.getBoundingClientRect();
       return pop.matches(':popover-open') && first.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
     })()`), true, '모델 메뉴 첫 항목이 실제로 클릭 가능하다');

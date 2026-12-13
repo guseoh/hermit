@@ -76,12 +76,12 @@
 .status-svg-running { color: var(--agent-working); }
 .status-svg-waiting,
 .status-svg-question,
-.status-svg-approval,
 .status-svg-confirm { color: var(--agent-question); }
+.status-svg-approval { color: var(--approval); }
 .status-svg-failed { color: var(--status-failed); }
 .status-svg-done { color: var(--state-done); }
+.status-svg-idle { color: var(--idle); }
 .status-svg-blocked,
-.status-svg-idle,
 .status-svg-exited { color: var(--muted-foreground); }
 
 :root[data-theme="light"] .agent-tile[data-agent="codex"],

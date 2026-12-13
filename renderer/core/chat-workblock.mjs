@@ -78,3 +78,52 @@ export function deliveryStatusLabel(turn) {
   if (turn.status === 'done' || turn.status === 'aborted' || turn.assistantText || turn.tools?.length) return '실행됨';
   return '전달됨';
 }
+
+// D08 (§5.7): 같은 턴의 명시적 부모 ID(parentId / parentToolUseId)만 검증한다.
+// 부모 누락·자기 참조·순환·중복 ID·복수 부모는 연결하지 않고 원래 순서와 모든 행을 보존한다.
+export function resolveToolHierarchy(tools) {
+  const list = Array.isArray(tools) ? tools : [];
+  const idCounts = new Map();
+  const idToIndex = new Map();
+  for (let i = 0; i < list.length; i++) {
+    const id = typeof list[i]?.id === 'string' ? list[i].id.trim() : '';
+    if (!id) continue;
+    idCounts.set(id, (idCounts.get(id) ?? 0) + 1);
+    idToIndex.set(id, i);
+  }
+  const uniqueParentIndex = i => {
+    const raw = list[i];
+    const id = typeof raw?.id === 'string' ? raw.id.trim() : '';
+    if (id && idCounts.get(id) > 1) return -1;
+    if (Array.isArray(raw?.parentIds) && raw.parentIds.length > 1) return -1;
+    const pid = typeof raw?.parentId === 'string' ? raw.parentId.trim()
+      : (typeof raw?.parentToolUseId === 'string' ? raw.parentToolUseId.trim() : '');
+    if (!pid) return -1;
+    if (id && pid === id) return -1;
+    if (idCounts.get(pid) !== 1) return -1;
+    return idToIndex.has(pid) ? idToIndex.get(pid) : -1;
+  };
+  const parents = list.map((_, i) => uniqueParentIndex(i));
+  // 순환 탐지: 순환에 속한 노드와 그 하위 연결은 모호하므로 평탄화한다.
+  const depthOf = i => {
+    const seen = new Set([i]);
+    let cur = parents[i];
+    let d = 0;
+    while (cur >= 0) {
+      if (seen.has(cur)) return 0;
+      seen.add(cur);
+      d++;
+      cur = parents[cur];
+    }
+    return d;
+  };
+  const depths = list.map((_, i) => depthOf(i));
+  const seenOccurrences = new Map();
+  return list.map((t, i) => {
+    const id = typeof t?.id === 'string' ? t.id.trim() : '';
+    const occ = id ? (seenOccurrences.get(id) ?? 0) : i;
+    if (id) seenOccurrences.set(id, occ + 1);
+    const key = id ? (occ === 0 ? id : `${id}#${occ}`) : `idx:${i}`;
+    return { key, depth: depths[i], parentIndex: depths[i] > 0 ? parents[i] : -1 };
+  });
+}

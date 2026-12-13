@@ -69,10 +69,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   function paneIndexOf(pane) {
-    if (!pane || typeof panes === 'undefined') return 0;
-    const list = [...panes.values()];
-    const idx = list.indexOf(pane);
-    return idx >= 0 ? idx + 1 : 0;
+    const panel = pane?.tab?.workArea?.panel;
+    return panel ? leaves().indexOf(panel) + 1 : 0;
   }
 
   function unpin() {
@@ -317,13 +315,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const titleBlock = el('div', 'review-task-title-block');
     const line1 = el('div', 'review-task-line1');
     if (num > 0) line1.append(el('span', 'review-pane-num', '#' + num));
-    const name = el('strong', 'review-task-name', model.agentLabel(item.agent));
+    const provider = model.agentLabel(item.agent);
+    const sessionName = task?.name || item.resolvedName || item.name;
+    const name = el('strong', 'review-task-name', [provider, sessionName !== provider && sessionName].filter(Boolean).join(' · '));
     name.title = [task?.name ?? item.name, item.cwd].filter(Boolean).join('\n');
     const where = el('span', 'review-task-branch', middle([item.project, item.branch].filter(Boolean).join(' · '), 40));
     where.title = [item.project, item.branch, item.cwd].filter(Boolean).join('\n');
     line1.append(name, where);
 
-    const follow = el('span', 'review-follow-state', isPinned ? `고정됨: #${num || 1}` : '활성 패인을 따라감');
+    const follow = el('span', 'review-follow-state', isPinned ? (num ? `고정됨: #${num}` : '고정됨') : '활성 패인을 따라감');
     if (isPinned) follow.dataset.pinned = 'true';
     titleBlock.append(line1, follow);
 

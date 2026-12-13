@@ -13,10 +13,11 @@ import {
 } from './composer-bar.mjs';
 
 export const AGENT_STRIP_KEY = 'hermit-agent-strip-v1';
-export const NARROW_STRIP_PX = 420;
+export const NARROW_STRIP_PX = 400;
 
 export function formatStripUsd(usd) {
   if (!Number.isFinite(usd) || usd < 0) return '';
+  if (usd === 0) return '$0.00';
   if (usd < 0.01) return '<$0.01';
   return '$' + usd.toFixed(2);
 }
@@ -47,9 +48,9 @@ export function formatStripUsage(provider, session) {
     return { text: '', muted: true, tooltip: '' };
   }
   const parts = [];
-  if (Number.isFinite(session.turns)) parts.push(`${session.turns}턴`);
-  if (Number.isFinite(session.input)) parts.push(`입력 ${formatShortTokens(session.input)}`);
-  if (Number.isFinite(session.output)) parts.push(`출력 ${formatShortTokens(session.output)}`);
+  if (Number.isFinite(session.turns) && session.turns >= 0) parts.push(`${Math.round(session.turns)}턴`);
+  if (Number.isFinite(session.input) && session.input >= 0) parts.push(`입력 ${formatShortTokens(session.input)}`);
+  if (Number.isFinite(session.output) && session.output >= 0) parts.push(`출력 ${formatShortTokens(session.output)}`);
   const usd = formatStripUsd(session.estimatedCostUsd);
   if (usd) parts.push(`≈${usd} 어림값`);
   return {
@@ -254,15 +255,20 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       modelPopCtl.toggle();
     };
 
-    permBtn.onclick = e => {
-      e.stopPropagation();
+    const triggerPermissionMenu = anchor => {
+      const visibleAnchor = anchor?.offsetParent ? anchor : moreBtn;
       openPermissionMenu({
-        anchorEl: permBtn,
+        anchorEl: visibleAnchor,
         mode: 'terminal',
         getContext: () => buildContext(pane),
         onConfigChange: patch => applyConfigPatch(pane, patch),
         onSync: () => sync()
       });
+    };
+
+    permBtn.onclick = e => {
+      e.stopPropagation();
+      triggerPermissionMenu(permBtn);
     };
 
     ctxBtn.onclick = e => {
@@ -281,14 +287,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const rect = moreBtn.getBoundingClientRect();
       const customItems = window.hermitAgentActions?.menuItemsForPane?.(pane, {
         openModel: () => { if (!modelBtn.disabled) modelPopCtl.open(); },
-        openPermission: () => permBtn.click(),
+        openPermission: () => triggerPermissionMenu(moreBtn),
         openSession: () => openSessionPopoverFor(pane, moreBtn)
       });
       const entries = Array.isArray(customItems) && customItems.length
         ? customItems
         : [
           ['모델·추론 바꾸기…', () => { if (!modelBtn.disabled) modelPopCtl.open(); }, { disabled: modelBtn.disabled }],
-          ['권한 모드…', () => permBtn.click()],
+          ['권한 모드…', () => triggerPermissionMenu(moreBtn)],
           ['세션 사용량 보기', () => openSessionPopoverFor(pane, moreBtn)],
           null,
           [window.hermitComposerDock?.isOpen?.() ? '스마트 컴포저 닫기' : '스마트 컴포저 열기', () => window.hermitComposerDock?.toggle?.()]
@@ -310,7 +316,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     function updateNarrow() {
       const width = pane.section.getBoundingClientRect().width;
-      if (width > 0) strip.dataset.narrow = String(width < NARROW_STRIP_PX);
+      if (width <= 0) return;
+      strip.dataset.narrow = String(width < NARROW_STRIP_PX);
+      strip.dataset.density = width < 600 ? 'compact' : width < 800 ? 'medium' : 'full';
     }
 
     const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => updateNarrow()) : null;
@@ -385,12 +393,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const sw = ctx.switchStatus ?? mismatchNextStart;
       if (sw?.text) {
         statusBadge.textContent = sw.text;
+        statusBadge.title = sw.text;
         statusBadge.dataset.kind = sw.kind || 'info';
         statusBadge.hidden = false;
         statusBadge.style.cursor = sw.openSession ? 'pointer' : '';
         statusBadge.onclick = sw.openSession ? e => { e.stopPropagation(); openSessionPopoverFor(pane, statusBadge); } : null;
+        modelBtn.title = [modelBtn.title, sw.text].filter(Boolean).join(' · ');
       } else {
         statusBadge.textContent = '';
+        statusBadge.title = '';
         statusBadge.hidden = true;
         statusBadge.onclick = null;
       }
@@ -416,9 +427,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (usageFmt.text) {
         usageBtn.hidden = false;
         sepUsage.hidden = false;
-        usageBtn.textContent = usageFmt.text;
+        const [numbers, estimate] = usageFmt.text.split(' 어림값');
+        usageBtn.textContent = numbers;
+        if (estimate !== undefined) {
+          const suffix = document.createElement('span');
+          suffix.className = 'agent-strip-estimate';
+          suffix.textContent = ' 어림값';
+          usageBtn.append(suffix);
+        }
         usageBtn.dataset.muted = String(Boolean(usageFmt.muted));
-        usageBtn.title = usageFmt.tooltip || '';
+        usageBtn.title = [usageFmt.text, usageFmt.tooltip].filter(Boolean).join(' · ');
       } else {
         usageBtn.hidden = true;
         sepUsage.hidden = true;

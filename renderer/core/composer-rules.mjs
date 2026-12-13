@@ -143,9 +143,41 @@ export function formatShortTokens(n) {
   return String(Math.round(n));
 }
 
+export function formatEstimatedUsd(usd, { prefix = '≈' } = {}) {
+  if (!Number.isFinite(usd) || usd < 0) return '—';
+  if (usd === 0) return `${prefix}$0.00`;
+  if (usd < 0.01) return `${prefix}<$0.01`;
+  return `${prefix}$${usd.toFixed(2)}`;
+}
+
+export function formatSessionPopoverStats(session) {
+  const hasTranscript = Boolean(session && session.modelSource !== 'screen');
+  if (!hasTranscript) {
+    return {
+      hasTranscript: false,
+      turns: '기록 없음',
+      io: '—',
+      cache: null,
+      cost: '—'
+    };
+  }
+  const hasTurns = Number.isFinite(session.turns) && session.turns >= 0;
+  const hasIn = Number.isFinite(session.input) && session.input >= 0;
+  const hasOut = Number.isFinite(session.output) && session.output >= 0;
+  const hasCacheRead = Number.isFinite(session.cacheRead) && session.cacheRead > 0;
+  const hasCacheWrite = Number.isFinite(session.cacheWrite) && session.cacheWrite > 0;
+  return {
+    hasTranscript: true,
+    turns: hasTurns ? `${Math.round(session.turns)}턴` : '—',
+    io: hasIn || hasOut ? `${formatShortTokens(session.input)} / ${formatShortTokens(session.output)}` : '—',
+    cache: hasCacheRead || hasCacheWrite ? `${formatShortTokens(session.cacheRead)} / ${formatShortTokens(session.cacheWrite)}` : null,
+    cost: formatEstimatedUsd(session.estimatedCostUsd)
+  };
+}
+
 export function formatContextChip(session) {
-  if (!session || !Number.isFinite(session.contextTokens)) {
-    return { pct: null, label: '—', title: '세션 컨텍스트 정보 없음' };
+  if (!session || !Number.isFinite(session.contextTokens) || session.contextTokens < 0) {
+    return { pct: null, label: '—', title: '세션 컨텍스트 미조회 · 클릭해 세션 정보 보기' };
   }
   if (Number.isFinite(session.contextWindow) && session.contextWindow > 0) {
     const rawPct = (session.contextTokens / session.contextWindow) * 100;
