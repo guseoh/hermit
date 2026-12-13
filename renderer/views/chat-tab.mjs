@@ -5,6 +5,8 @@ import { classifyToolStep, formatWorkBlockSummary, tailLines, deliveryStatusLabe
 import { formatShortTokens } from '../core/composer-rules.mjs';
 import { composePayload, createPromptQueue } from '../core/composer-queue.mjs';
 import { createComposerBar } from './composer-bar.mjs';
+import { chatProviderKind, describeProvider, unsupportedNotes, approvalCard, expire as expireApproval, confirmFirstSend } from './provider-ui.mjs';
+const chatProviderName = name => name === 'codex' ? 'Codex' : name === 'claude' || !name ? 'Claude' : (describeProvider(name)?.label ?? name);
 import { renderPlanCard, renderSystemTurn } from './plan-card.mjs';
 import { planCardModel, latestPlanTurnId, makeSystemTurn, pendingReportBlock, composeLeadPrompt, normalizeLead, wantsAutoFollowUp } from '../core/lead-chat.mjs';
 import { leadInstructions } from '../core/plan-fence.mjs';
@@ -50,7 +52,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const openBtn = document.createElement('button');
       openBtn.type = 'button';
       openBtn.className = 'ghost';
-      openBtn.textContent = `${item.title || '새 대화'} · ${item.provider === 'codex' ? 'Codex' : 'Claude'}`;
+      openBtn.textContent = `${item.title || '새 대화'} · ${chatProviderName(item.provider)}`;
       openBtn.title = item.cwd || '';
       openBtn.onclick = () => {
         window.toolsDialog?.close();
@@ -184,10 +186,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   function openAgentChatTab({ conversationId = null, provider = 'claude', cwd, sessionId = null, name, area = workAreaFor(), initialPrompt = '', lead = null, issue = null } = {}) {
-    if (!['claude', 'codex'].includes(provider)) {
-      toast('네이티브 채팅 UI는 Claude Code와 Codex를 지원합니다. (agy 등은 터미널 + 스마트 컴포저를 사용하세요)', { kind: 'info', timeout: 3000 });
+    // T25: 내장 claude·codex와 설정에서 등록한 외부 공급자. agy는 터미널 전용이라 이유를 보인다.
+    const providerKind = chatProviderKind(provider);
+    if (!providerKind) {
+      toast(describeProvider('agy')?.reason ?? '네이티브 채팅 UI는 Claude Code·Codex와 등록한 외부 공급자를 지원합니다. (agy 등은 터미널 + 스마트 컴포저를 사용하세요)', { kind: 'info', timeout: 3500 });
       return null;
     }
+    const external = providerKind === 'external';
     // 이미 같은 대화가 열려 있으면 그 탭으로 이동한다.
     if (conversationId && activeChats.has(conversationId)) {
       const existing = activeChats.get(conversationId);
@@ -197,7 +202,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     let workCwd = cwd || currentPane()?.promptDirectory || currentPane()?.cwd || '';
     const chatId = conversationId || crypto.randomUUID();
     const createdAt = Date.now();
-    const providerLabel = provider === 'claude' ? 'Claude Code' : 'Codex';
+    const providerLabel = provider === 'claude' ? 'Claude Code' : provider === 'codex' ? 'Codex' : (describeProvider(provider)?.label ?? provider);
     const spaceName = workCwd ? workCwd.split(/[\\/]/).filter(Boolean).at(-1) : '';
     // U5-E 리드: 계획만 내는 채팅. 권한 기본값은 plan(읽기 전용), 결과는 시스템 턴으로 돌아온다.
     let leadState = lead ? normalizeLead(lead === true ? {} : lead) : null;
@@ -281,6 +286,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     host.className = 'work-document agent-chat-tab';
     host.dataset.chatId = chatId;
     host.dataset.provider = provider;
+    if (external) host.classList.add('chat-external');
 
     // ── 헤더: 에이전트 배지 · 권한 모드 · [터미널로 전환] · [인계] ─────────
     const header = document.createElement('header');
@@ -351,7 +357,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const rect = recentBtn.getBoundingClientRect();
       const list = await api.conversationList?.().catch(() => []) ?? [];
       const entries = list.slice(0, 10).map(it => [
-        `${it.title || '새 대화'} (${it.provider === 'codex' ? 'Codex' : 'Claude'})`,
+        `${it.title || '새 대화'} (${chatProviderName(it.provider)})`,
         () => openAgentChatTab({ conversationId: it.id, provider: it.provider, cwd: it.cwd, name: it.title })
       ]);
       if (!entries.length) {
@@ -393,6 +399,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       capBtn.title = '켜면 리드 CLI에 이 리드의 스레드만 다룰 수 있는 토큰(HERMIT_CAP)을 줍니다. 다른 터미널·다른 리드의 스레드는 다루지 못합니다.';
     }
     headerActions.append(followBtn, capBtn, recentBtn, switchBtn, handoffBtn);
+    // 외부 공급자: 터미널(TUI)이 없고 인계는 내장 에이전트로만 간다. 세션 칩 대신 '외부' 표시.
+    if (external) { switchBtn.hidden = true; sessionPill.textContent = '외부 ' + (describeProvider(provider)?.kind === 'cli' ? 'CLI' : 'API'); }
     header.append(titleGroup, headerActions);
 
     // ── 타임라인 ────────────────────────────────────────────────────────
@@ -411,7 +419,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       emptyTitle.textContent = `${providerLabel} 리드`;
       emptySub.textContent = '할 일을 적으면 리드가 저장소를 읽고 계획을 냅니다. 계획 카드에서 승인해야 노드별 터미널(스레드)이 시작되고, 결과는 이 대화에 돌아옵니다.';
     }
+    if (external) emptySub.textContent = '외부 공급자 채팅입니다. 처음 보낼 때 대상과 보낼 범위를 확인합니다. 도구 요청은 승인 카드로 묻고, 답이 없으면 거절합니다.';
     emptyState.append(emptyTitle, emptySub);
+    if (external) {
+      const notes = document.createElement('ul');
+      notes.className = 'provider-notes';
+      for (const text of unsupportedNotes(provider)) { const li = document.createElement('li'); li.textContent = text; notes.append(li); }
+      emptyState.append(notes);
+    }
     timeline.append(emptyState);
 
     // U3-D: 바닥에서 40px 초과로 올라가 있을 때 새 내용이 오면 표시하는 점프 버튼
@@ -1049,7 +1064,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       setStreaming(true);
       flushTurnRender(turn, { forceScroll: true });
       try {
-        await api.chatSend({
+        const request = {
           chatId,
           provider,
           cwd: workCwd,
@@ -1060,7 +1075,19 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           effort: selectedEffort,
           executable: localStorage.getItem('agent-exe-' + provider) || undefined,
           ...(leadState ? { lead: { cliControl: leadState.cliControl === true } } : {})
-        });
+        };
+        // T25 외부 공급자: 권한 모드·세션·모델은 쓰지 않고, 이 탭의 지난 대화를 기록으로 넘긴다(API는 Hermit이 기록을 보낸다).
+        if (external) Object.assign(request, { permissionMode: 'default', sessionId: null, model: null, effort: null, executable: undefined,
+          history: turns.filter(t => t !== turn && t.role !== 'system' && t.status === 'done').slice(-20)
+            .flatMap(t => [{ role: 'user', content: t.userText }, { role: 'assistant', content: t.assistantText || '' }]) });
+        let sent = await api.chatSend(request);
+        if (sent?.needsConfirm) {
+          const answer = await confirmFirstSend(sent.needsConfirm);
+          if (!answer.ok) throw new Error('보내지 않았습니다(처음 전송 확인에서 취소).');
+          await api.providerConfirm(provider, answer.skip);
+          sent = await api.chatSend(request);
+          if (sent?.needsConfirm) throw new Error('처음 전송 확인을 저장하지 못했습니다.');
+        }
         for (const sent of forwardedTurns) { sent.forwarded = true; renderTurnDom(sent); }
         syncSessionWatch();
         scheduleConversationSave();
@@ -1092,6 +1119,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         syncSessionPill();
         syncSessionWatch();
         scheduleConversationSave();
+        return;
+      }
+      // T25 도구 승인 카드(외부 공급자): 기본 거절, 시간이 지나면 거절.
+      if (ev.type === 'approval') {
+        const follow = isNearBottom(timeline, 40);
+        timeline.append(approvalCard(ev, allowed => api.chatApprove(chatId, ev.requestId, allowed)));
+        if (follow) timeline.scrollTop = timeline.scrollHeight;
+        return;
+      }
+      if (ev.type === 'approval-expired') {
+        expireApproval(timeline.querySelector(`.provider-approval[data-request-id="${CSS.escape(ev.requestId)}"]`));
         return;
       }
       const turn = currentTurn;
@@ -1322,7 +1360,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const tab = {
       id: 'chat-' + chatId,
       name: tabTitle,
-      icon: provider === 'claude' ? 'claude-logo' : 'openai-logo',
+      icon: provider === 'claude' ? 'claude-logo' : provider === 'codex' ? 'openai-logo' : 'sparkles',
       cwd: workCwd,
       host,
       isAgentChat: true,

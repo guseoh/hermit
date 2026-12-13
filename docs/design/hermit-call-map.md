@@ -61,7 +61,7 @@
 
 <!-- call-map:begin (scripts/call-map.cjs가 생성 · 손으로 고치지 않는다) -->
 
-### IPC 채널 232개
+### IPC 채널 240개
 
 |채널|종류|preload API|메인 처리|메인 발신|렌더러 호출처|
 |---|---|---|---|---|---|
@@ -96,6 +96,7 @@
 |`cap-forget`|invoke|capForget|main/ipc/cap.cjs|—|renderer/views/chat-tab.mjs|
 |`cap-pane-add`|invoke|capPaneAdd|main/ipc/cap.cjs|—|renderer/agents/dag-runner.mjs|
 |`chat-abort`|invoke|chatAbort|main/ipc/chat.cjs|—|renderer/views/chat-tab.mjs|
+|`chat-approve`|invoke|chatApprove|main/ipc/chat.cjs|—|renderer/views/chat-tab.mjs|
 |`chat-event`|event|onChatEvent|—|main.cjs|renderer/views/chat-tab.mjs|
 |`chat-live`|invoke|chatLive|main/ipc/chat.cjs|—|—|
 |`chat-replay`|invoke|chatReplay|main/ipc/chat.cjs|—|renderer/views/chat-tab.mjs|
@@ -232,6 +233,13 @@
 |`preview-capture`|invoke|previewCapture|main/ipc/preview-capture.cjs|—|workbench-tools.js|
 |`project-scripts-list`|invoke|projectScriptsList|main/ipc/project-scripts.cjs|—|—|
 |`prompt-theme-set`|invoke|setPromptTheme|main/ipc/window-chrome.cjs|—|renderer/core/ricing.mjs|
+|`provider-catalog`|invoke|providerCatalog|main/ipc/providers.cjs|—|renderer/views/provider-ui.mjs|
+|`provider-check`|invoke|providerCheck|main/ipc/providers.cjs|—|renderer/views/provider-ui.mjs|
+|`provider-confirm`|invoke|providerConfirm|main/ipc/providers.cjs|—|renderer/views/chat-tab.mjs|
+|`provider-list`|invoke|providerList|main/ipc/providers.cjs|—|renderer/views/provider-ui.mjs|
+|`provider-pick-command`|invoke|providerPickCommand|main/ipc/providers.cjs|—|renderer/views/provider-ui.mjs|
+|`provider-remove`|invoke|providerRemove|main/ipc/providers.cjs|—|renderer/views/provider-ui.mjs|
+|`provider-save`|invoke|providerSave|main/ipc/providers.cjs|—|renderer/views/provider-ui.mjs|
 |`pty-ack`|send|ptyAck|main.cjs|—|renderer.js|
 |`queue-load`|invoke|queueLoad|main.cjs|—|renderer/agents/turns-queue.mjs|
 |`queue-save`|invoke|queueSave|main.cjs|—|renderer/agents/turns-queue.mjs|

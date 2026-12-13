@@ -532,19 +532,22 @@ e1d586d(T24-a), 937761d(T24-b1), 7d61465(T24-b2), T24-c(MCP). 새 명령은 herm
 
 ### T25. 외부 CLI·API 공급자 어댑터
 
-- [ ] 기존 에이전트 실행 경로와 어댑터 통합
-- [ ] 외부 CLI 공급자 등록 구조
-- [ ] 외부 API 공급자 등록 구조
-- [ ] 공급자별 기능 지원 범위 선언
-- [x] 응답 순서 변경 대응
-- [ ] 스트리밍 중단 및 재연결
-- [x] 사용 한도 소진 처리
-- [ ] 재시도 정책
-- [ ] 세션 재개 지원 여부 처리
-- [ ] 도구 승인 및 취소 계약 통합
-- [ ] 공급자별 사용량·비용 집계
-- [ ] 지원하지 않는 기능의 UI 비활성화 및 설명
-- [ ] 공급자별 호환성 시험
+T25(이 커밋). 내장 claude·codex 채팅도 공급자 어댑터(main/provider-adapter.cjs)를 거치고(파서·실행 인수·소유권 'chat' 그대로, HERMIT_PROVIDER_BUILTIN=0이면 예전 경로), 외부 공급자는 설정 창에서만 등록한다(userData/providers/<이름>.json, 키는 safeStorage로 암호화한 <이름>.secret). 외부 CLI는 hermit-ndjson-v1(셸 없이, stdin 첫 줄 start·도구 답 tool-result), 외부 API는 openai-compatible SSE(https, 이 PC 안 http만 허용). 외부 공급자 채팅은 실행 서비스가 켜져 있어도 창 프로세스에서 돈다(키를 서비스로 넘기지 않음).
+시험: provider-adapter·provider-builtin(동등성)·provider-external(모의 CLI·모의 API 서버), 스모크 tg9(설정 등록 → 새 탭 메뉴 → 처음 전송 확인 → 응답 → 승인 카드 → 사용량·전송 기록). 실제 외부 API·실제 외부 CLI는 쓰지 않음(사용자 승인 필요).
+
+- [x] 기존 에이전트 실행 경로와 어댑터 통합 · 동등성(가짜 채팅 CLI): 정상(비용)·도구 사건·끝 표시 없는 종료·실패 종료에서 사건 순서·내용 같음, 취소는 마지막 사건 aborted·소유권 기록(chat:starting→alive→stopping→cancelled) 같음, CLI 못 찾으면 두 길 모두 send() 거절·소유권 없음. 서비스 채팅(tg6)도 새 길로 통과
+- [x] 외부 CLI 공급자 등록 구조 · 절대 경로 .exe만(.cmd·.bat·.ps1 거절), 인수 20개, 자리 표시자 {prompt-file}·{session}만, 셸 없이 실행, 취소는 프로세스 트리 종료
+- [x] 외부 API 공급자 등록 구조 · openai-compatible만, 주소에 계정 정보 금지, 키는 평문 저장 0(파일 검사), safeStorage를 못 쓰면 키 저장 거절. 손으로 고친 등록 파일도 다시 검사
+- [x] 공급자별 기능 지원 범위 선언 · stream·cancel·approval·usage·resume·reconnect·tools·models·effort·images, 선언 안 한 것은 false. 내장 claude·codex·agy 선언과 이유(agy 터미널 전용)를 catalog로 보임
+- [x] 응답 순서 변경 대응 · 순번 역전을 정리(모의 CLI B·A·C → ABC)
+- [x] 스트리밍 중단 및 재연결 · reconnect 선언·cursor>0이면 마지막 순번부터 최대 3번(1·2·4초), 아니면 '결과 미확인'(STREAM_DISCONNECTED)으로 끝내고 다시 보내지 않음(모의 CLI·API 끊김)
+- [x] 사용 한도 소진 처리 · limit 사건·429 retry-after 60초 초과는 LIMIT, 다시 보내지 않음
+- [x] 재시도 정책 · 출력 전 명시적 거절(NOT_ACCEPTED·408·429·503)만 최대 2번, retry-after 또는 지수 대기. 503 다음 성공·계속 거절이면 3번 시도 후 끝
+- [x] 세션 재개 지원 여부 처리 · resume false면 세션으로 보내기 거절, 외부 채팅은 세션 칩 대신 '외부 API/CLI'·대화 기록을 Hermit이 보냄(최근 40개)
+- [x] 도구 승인 및 취소 계약 통합 · 채팅 탭 승인 카드(기본 거절, 60초 지나면 거절), approval 미선언이면 묻지 않고 거절, 승인 대기 중 취소 시 대기 정리·aborted. 승인 대기 중 창을 끄면 서비스가 들고 있는 길은 없음(외부 공급자는 창 프로세스에서 돎 → 60초 뒤 거절)
+- [x] 공급자별 사용량·비용 집계 · (H7) runs/provider-usage.jsonl 공급자별 턴·토큰·비용, 비용이 없으면 가격표 모델만 어림·없으면 토큰만. 설정 카드에 최근 30일 표. runs/outbound.jsonl에 보낸 요청마다 시각·대상·바이트(내용·키 없음). 사용량 막대(상태 표시줄)에 공급자 이름을 붙이는 것은 안 함
+- [x] 지원하지 않는 기능의 UI 비활성화 및 설명 · 외부 채팅에서 모델·권한 칩과 터미널 전환을 숨기고 빈 화면에 이유 목록. 처음 보낼 때 대상·보내는 범위 확인 창('다시 묻지 않음')
+- [x] 공급자별 호환성 시험 · (H5) 설정의 '호환성 점검'(실제 요청 1건, 두 번 눌러야 감): 응답·글·사용량 선언 불일치·승인 미선언 도구를 짚고 마지막 결과·제안(키 없음·http·safeStorage)을 보임. 모의 CLI·모의 API로 기능 조합 시험. 실제 외부 공급자(로컬 Ollama·LM Studio 등 포함)로는 확인 안 함
 
 ### T26. 원격 실행 및 연결 복구
 

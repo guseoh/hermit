@@ -19,6 +19,7 @@ const classes = {
   'main/chat-runner.cjs': { kind: 'owned', lease: 'chat' },
   'main/background.cjs': { kind: 'owned', lease: 'job' },
   'main/provider-adapter.cjs': { kind: 'owned', lease: 'provider' },
+  'main/provider-transports.cjs': { kind: 'coordinator', reason: '외부 CLI 공급자 프로세스(셸 없이). 소유권은 provider-adapter.cjs가 provider로 잡고 취소는 프로세스 트리를 끝낸다' },
   'main/job-service.cjs': { kind: 'coordinator', reason: '승인 조정자 프로세스. 작업 실행은 background.cjs 작업자가 job 소유권으로 한다' },
   'main/editors.cjs': { kind: 'external', reason: '외부 편집기를 detached로 연다. 종료·입력을 Hermit이 다루지 않는다' },
   'main/mcp-register.cjs': { kind: 'bounded', reason: '설정 버튼을 누를 때만 where.exe·claude/codex mcp add·remove(timeout)' },

@@ -6,6 +6,8 @@ const { createInterface } = require('node:readline');
 const { killProcessTree } = require('../process-tree.cjs');
 const agents = require('../agents.js');
 const { cmdShellSpawn } = require('./cmd-shell.cjs');
+const { createAdapter, BUILTIN } = require('./provider-adapter.cjs');
+const { channel } = require('./provider-transports.cjs');
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const safeValuePattern = /^[A-Za-z0-9._:-]{1,64}$/;
@@ -226,21 +228,53 @@ function pickChatEnv(extra) {
   return out;
 }
 
-function createChatRunner({ probe, shellExe, sendEvent, providers=require('./provider-adapter.cjs').providers }) {
+function createChatRunner({ probe, shellExe, sendEvent, providers=require('./provider-adapter.cjs').providers, onUsage=null }) {
   const streams=new Map();
+  // 승인 대기: 요청 ID → {chatId, resolve, timer}. 답이 없으면 APPROVAL_MS 뒤 거절(기본 거절, 설계 §4.4).
+  const approvals=new Map();
+  const APPROVAL_MS=Number(process.env.HERMIT_APPROVAL_MS)||60000;
+  function settleApprovals(chatId){
+    for(const [rid,w] of approvals)if(w.chatId===chatId){clearTimeout(w.timer);approvals.delete(rid);w.resolve(false);}
+  }
+  function approve(chatId,requestId,allowed){
+    const waiting=approvals.get(requestId);
+    if(!waiting||waiting.chatId!==chatId)return false;
+    clearTimeout(waiting.timer);
+    approvals.delete(requestId);
+    waiting.resolve(allowed===true);
+    return true;
+  }
+  // 외부 API 공급자에 보낼 대화 기록: 채팅 탭이 넘긴 것만, 역할 두 가지·최근 40개·각 2만 자.
+  function cleanHistory(history){
+    if(!Array.isArray(history))return undefined;
+    return history.filter(m=>m&&['user','assistant'].includes(m.role)&&typeof m.content==='string')
+      .slice(-40).map(m=>({role:m.role,content:m.content.slice(0,20000)}));
+  }
   function sendStream(req,provider) {
     const {chatId,sessionId,provider:name}=req;
     if(!chatId||!req.prompt?.trim()||streams.has(chatId)||active.has(chatId)||pending.has(chatId))
       throw Error('채팅 실행을 시작할 수 없습니다.');
     if(req.lead?.cliControl || req.permissionMode && req.permissionMode!=='default')
       throw Error('공급자에서 이 권한 설정을 지원하지 않습니다.');
+    if(sessionId&&!provider.capabilities.resume)throw Error('이 공급자는 세션 재개를 지원하지 않습니다.');
     const controller=new AbortController();
     const entry={controller,cancel:provider.capabilities.cancel};
     streams.set(chatId,entry);
-    const usage={events:0,costUsd:null};
-    const execution=provider.execute({id:chatId,session:sessionId||undefined,
-      input:{prompt:req.prompt,model:req.model,effort:req.effort},
+    const usage={events:0,costUsd:null,inputTokens:null,outputTokens:null,cachedTokens:null};
+    const add=(key,value)=>{ if(Number.isFinite(value)&&value>=0)usage[key]=(usage[key]??0)+value; };
+    let asked=0;
+    const execution=provider.execute({id:chatId,session:sessionId||undefined,retry:true,
+      input:{prompt:req.prompt,model:req.model,effort:req.effort,history:cleanHistory(req.history)},
       signal:entry.cancel?controller.signal:undefined,
+      approve:request=>new Promise(resolve=>{
+        if(streams.get(chatId)!==entry||controller.signal.aborted)return resolve(false);
+        const requestId=chatId+':'+(++asked);
+        const timer=setTimeout(()=>{approvals.delete(requestId);resolve(false);sendEvent({chatId,type:'approval-expired',requestId});},APPROVAL_MS);
+        approvals.set(requestId,{chatId,resolve,timer});
+        const tool=request&&typeof request==='object'?request:{name:String(request??'')};
+        sendEvent({chatId,type:'approval',requestId,timeoutMs:APPROVAL_MS,
+          tool:{name:String(tool.name??'도구').slice(0,80),summary:String(tool.summary??JSON.stringify(tool.input??'')).slice(0,400)}});
+      }),
       onEvent:event=>{
         if(streams.get(chatId)!==entry||controller.signal.aborted)return;
         if(event.type==='text')sendEvent({chatId,type:'delta',text:String(event.value)});
@@ -248,14 +282,19 @@ function createChatRunner({ probe, shellExe, sendEvent, providers=require('./pro
           const cost=event.value?.costUsd;
           usage.costUsd=Number.isFinite(cost)&&cost>=0&&(usage.events===0||usage.costUsd!==null)?
             (usage.costUsd??0)+cost:null;
+          add('inputTokens',event.value?.inputTokens); add('outputTokens',event.value?.outputTokens); add('cachedTokens',event.value?.cachedTokens);
           usage.events++;
         }
       }});
     execution.then(()=>({type:'done',resultText:'',provider:name,sessionId:sessionId||null,...usage}),
-      error=>controller.signal.aborted||error.name==='AbortError'?{type:'aborted'}:{type:'error',message:error.message}
+      error=>controller.signal.aborted||error.name==='AbortError'?{type:'aborted'}:
+        {type:'error',message:error.message,...(error.code?{code:error.code}:{})}
     ).then(result=>{
+      settleApprovals(chatId);
       if(streams.get(chatId)!==entry)return;
       streams.delete(chatId);
+      if(result.type==='done')onUsage?.({provider:name,chatId,model:req.model||null,inputTokens:usage.inputTokens,
+        outputTokens:usage.outputTokens,cachedTokens:usage.cachedTokens,costUsd:usage.costUsd});
       sendEvent({chatId,...result});
     });
     return {ok:true,chatId};
@@ -268,7 +307,15 @@ function createChatRunner({ probe, shellExe, sendEvent, providers=require('./pro
     const stream=streams.get(chatId);
     if(stream){
       if(!stream.cancel)return false;
+      settleApprovals(chatId);
       stream.controller.abort();
+      // 내장 CLI: 예전처럼 프로세스 닫힘이 확인될 때(최대 5초) 돌려준다. 확인 못 하면 false(소유권은 닫힐 때까지 유지).
+      if(stream.builtin){
+        let timer;
+        const closed=await Promise.race([stream.settled.then(()=>true),new Promise(resolve=>{timer=setTimeout(()=>resolve(false),5000);})]);
+        clearTimeout(timer);
+        return closed;
+      }
       return true;
     }
     if (pending.has(chatId)) {
@@ -291,7 +338,86 @@ function createChatRunner({ probe, shellExe, sendEvent, providers=require('./pro
     finally { clearTimeout(timer); }
   }
 
+  // T25(설계 6단계 §4.1): 내장 claude·codex도 공급자 어댑터를 거친다. 파서·실행 인수·소유권 종류('chat')는 그대로고,
+  // HERMIT_PROVIDER_BUILTIN=0(또는 어댑터 전체를 끄는 HERMIT_PROVIDER_ADAPTER=0)이면 예전 launch 경로로 돌아간다.
+  function builtinTransport(req, onSpawn) {
+    const { provider } = req;
+    return {
+      capabilities: BUILTIN[provider].capabilities, lateStart: true, passthrough: true,
+      async *open({ signal, started }) {
+        const found = await probe(shellExe, provider, req.cwd, req.executable);
+        signal?.throwIfAborted();
+        if (!found?.file) throw new Error(`${provider} CLI를 찾지 못했습니다. 설치 상태를 확인하세요.`);
+        const spec = buildSpawnSpec(provider, resolveChatExecutable(found.file), { prompt: String(req.prompt).trim(), sessionId: req.sessionId,
+          permissionMode: req.permissionMode ?? 'default', model: req.model ?? null, effort: req.effort ?? null, capabilities: req.capabilities ?? null });
+        const shell = cmdShellSpawn(spec.command);
+        const child = spawn(shell.command, spec.args, { cwd: req.cwd, windowsHide: true, shell: shell.shell,
+          env: { ...process.env, HERMIT_ENV: '1', NO_COLOR: '1', ...pickChatEnv(req.extraEnv) } });
+        if (child.stdin) { child.stdin.on('error', () => {}); child.stdin.end(spec.stdin, 'utf8'); }
+        const queue = channel();
+        const parser = provider === 'claude' ? parseClaudeStreamEvent : parseCodexJsonEvent;
+        let sawDone = false, stderrBuf = '', closed = false;
+        const closedP = new Promise(resolve => child.once('close', resolve));
+        // 취소: 프로세스 트리를 끝내고 닫힘이 확인될 때 끝난다(그 전까지 소유권 유지 — 예전 stopChild와 같다).
+        const stop = () => { killProcessTree(child).catch(() => { try { child.kill(); } catch {} }); };
+        signal?.addEventListener('abort', stop, { once: true });
+        createInterface({ input: child.stdout, crlfDelay: Infinity }).on('line', line => {
+          if (signal?.aborted) return;
+          for (const ev of parser(line)) { if (ev.type === 'done') sawDone = true; queue.push({ type: 'passthrough', value: ev }); }
+        });
+        child.stderr.on('data', chunk => { stderrBuf = (stderrBuf + chunk).slice(-4000); });
+        child.on('error', err => queue.end(new Error(String(err?.message ?? err))));
+        child.on('close', code => {
+          closed = true;
+          if (signal?.aborted) return queue.end(Object.assign(new Error('취소됨'), { name: 'AbortError' }));
+          if (code !== 0 && !sawDone) return queue.end(new Error(stderrBuf.trim() || `${provider} 종료 코드 ${code}`));
+          // 끝 표시 뒤 0이 아닌 코드: 예전처럼 소유권은 failed, 화면 사건은 더 내지 않는다.
+          if (code !== 0) return queue.end(Object.assign(new Error(`${provider} 종료 코드 ${code}`), { code: 'EXIT_AFTER_DONE' }));
+          if (!sawDone) queue.push({ type: 'passthrough', value: { type: 'done', sessionId: req.sessionId || null, resultText: '' } });
+          queue.end();
+        });
+        started(child.pid, { interrupt: true });
+        onSpawn(child.pid);
+        try { yield* queue; }
+        finally {
+          signal?.removeEventListener?.('abort', stop);
+          if (!closed) { stop(); await closedP; }
+        }
+      }
+    };
+  }
+  const builtinOn = () => process.env.HERMIT_PROVIDER_BUILTIN !== '0' && process.env.HERMIT_PROVIDER_ADAPTER !== '0';
+  function sendBuiltin(req) {
+    const { chatId, provider } = req;
+    if (!chatId || !['claude', 'codex'].includes(provider)) throw new Error('잘못된 채팅 요청입니다.');
+    if (!String(req.prompt ?? '').trim()) throw new Error('프롬프트를 입력하세요.');
+    if (streams.has(chatId) || active.has(chatId) || pending.has(chatId)) throw new Error('이미 응답을 생성 중입니다.');
+    let spawned = null, failStart = null, didStart = false;
+    const startedP = new Promise((resolve, reject) => { spawned = resolve; failStart = reject; });
+    const adapter = createAdapter(builtinTransport(req, pid => { didStart = true; spawned(pid); }), runtime, { owner: 'chat', doneState: 'exited' });
+    const controller = new AbortController();
+    const entry = { controller, cancel: true, builtin: true };
+    streams.set(chatId, entry);
+    const usage = { provider };
+    const execution = adapter.execute({ id: chatId, project: req.cwd || null, session: req.sessionId || undefined, signal: controller.signal,
+      onEvent: event => {
+        if (streams.get(chatId) !== entry || controller.signal.aborted || event.type !== 'passthrough') return;
+        if (event.value?.type === 'done') { usage.costUsd = event.value.costUsd ?? null; usage.sessionId = event.value.sessionId ?? null; }
+        sendEvent({ chatId, ...event.value });
+      } });
+    // 띄우기 전(찾기 실패, 그 사이 취소)에 끝나면 예전처럼 send()가 거절된다.
+    entry.settled = execution.then(() => null, error => error).then(error => {
+      if (streams.get(chatId) !== entry) return;
+      streams.delete(chatId);
+      if (!didStart) return failStart(controller.signal.aborted ? new Error('취소된 실행입니다.') : error ?? new Error('실행하지 못했습니다.'));
+      if (!error || error.code === 'EXIT_AFTER_DONE') return onUsage?.({ ...usage, chatId });
+      sendEvent(controller.signal.aborted || error.name === 'AbortError' ? { chatId, type: 'aborted' } : { chatId, type: 'error', message: error.message });
+    });
+    return startedP.then(pid => ({ ok: true, chatId, pid }));
+  }
+
   async function send(req) {
+    if (['claude', 'codex'].includes(req?.provider) && builtinOn()) return sendBuiltin(req);
     const provider=providers.get(req.provider);
     if(provider)return sendStream(req,provider);
     if(streams.has(req.chatId))throw Error('이미 실행 중인 대상입니다.');
@@ -373,7 +499,7 @@ function createChatRunner({ probe, shellExe, sendEvent, providers=require('./pro
     for (const [id] of [...pending, ...active, ...streams]) abort(id).catch(() => {});
   }
 
-  return { send, abort, shutdown, activeCount: () => active.size+streams.size };
+  return { send, abort, approve, shutdown, activeCount: () => active.size+streams.size };
 }
 
 module.exports = { parseClaudeStreamEvent, parseCodexJsonEvent, buildSpawnSpec, resolveChatExecutable, createChatRunner, pickChatEnv };

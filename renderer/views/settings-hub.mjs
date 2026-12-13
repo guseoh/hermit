@@ -7,6 +7,7 @@ import { schemes, colorKeys, ansiKeys, schemeTheme } from '../core/terminal-sche
 import { loadPolicy, savePolicy, setRoleRule, POLICY_PERMISSIONS, PERMISSION_LABELS } from '../core/agent-policy.mjs';
 import { VALID_EFFORT_VALUES } from '../core/model-switch.mjs';
 import { loadIdentityPrefs, saveIdentityPrefs, normalizeEmails, expectedEmailFor, setExpectedEmail } from '../git/identity-prefs.mjs';
+import { buildProviderCard } from './provider-ui.mjs';
 
 const TABS = [
   { id: 'appearance', label: '외관 & 테마' },
@@ -920,7 +921,8 @@ function buildProfilesPane() {
   const list = el('div', 'settings-hub-list');
   const editor = el('div', 'profile-editor');
   editor.hidden = true;
-  pane.append(card('프로필', list), editor);
+  // T25 외부 공급자(채팅): 등록·키·점검·사용량은 provider-ui.mjs가 만든다.
+  pane.append(card('프로필', list), editor, buildProviderCard(card));
   const launcherNames = { shell: 'Windows PowerShell 5.1', pwsh: 'PowerShell 7', wsl: 'WSL', gitbash: 'Git Bash', cmd: '명령 프롬프트', custom: '실행 파일 직접 지정', claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' };
   function render() {
     const profiles = window.hermitProfiles?.list() ?? [];
