@@ -157,6 +157,7 @@ contextBridge.exposeInMainWorld('workbench', {
   serviceStopAll: options => ipcRenderer.invoke('service-stop-all', options),
   onServiceState: callback => ipcRenderer.on('service-state', (_, value) => callback(value)),
   onServiceWarning: callback => ipcRenderer.on('service-warning', (_, value) => callback(value)),
+  onServiceRecovered: callback => ipcRenderer.on('service-recovered', (_, value) => callback(value)),
   copy: text => ipcRenderer.invoke('copy', text),
   readClipboard: () => ipcRenderer.invoke('clipboard-read'),
   // 끌어 놓은 파일의 실제 경로(Electron 32부터 File.path가 없다).
@@ -175,7 +176,7 @@ contextBridge.exposeInMainWorld('workbench', {
   noteMigrateDrafts: payload => ipcRenderer.invoke('note-migrate-drafts', payload),
   noteAllowExternal: file => ipcRenderer.invoke('note-allow-external', file),
   onData: callback => ipcRenderer.on('terminal-data', (_, id, value) => callback(id, value)),
-  onExit: callback => ipcRenderer.on('terminal-exit', (_, id, value) => callback(id, value)),
+  onExit: callback => ipcRenderer.on('terminal-exit', (_, id, value, reason) => callback(id, value, reason ?? null)),
   // ── Stage C 트랙 1(터미널·설정) ── 이 아래에만 더한다.
   updateState: () => ipcRenderer.invoke('update-state'),
   updateInfo: () => ipcRenderer.invoke('update-info'),

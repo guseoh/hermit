@@ -74,7 +74,7 @@ function claimOwner(files, info) {
 }
 
 function createService({
-  root, appVersion = '0.0.0', ptyFactory, hookFactory = null, chatFactory = null, jobsHost = null, now = Date.now, idleMs = 10 * 60 * 1000,
+  root, appVersion = '0.0.0', ptyFactory, hookFactory = null, chatFactory = null, jobsHost = null, evidence = null, now = Date.now, idleMs = 10 * 60 * 1000,
   checkpointDelay = 200, onExit = () => {}, onAttention = () => {}, pipePrefix = 'hermit-svc-', bootTime = () => Date.now() - os.uptime() * 1000,
   log = () => {}
 }) {
@@ -170,7 +170,7 @@ function createService({
   function checkpoint() {
     checkpointTimer = null;
     const state = { version: 1, epoch: info.epoch, pid: info.pid, appVersion, savedAt: now(),
-      executions: [...ptys.values()].map(p => ({ id: p.id, generation: p.lease.generation, pid: p.pid, cwd: p.cwd, meta: p.meta, startedAt: p.startedAt })) };
+      executions: [...ptys.values()].map(p => ({ id: p.id, generation: p.lease.generation, pid: p.pid, cwd: p.cwd, meta: p.meta, startedAt: p.startedAt, evidence: p.evidence ?? null })) };
     try { writeAtomic(files.state, state, { keepPrevious: true }); diskError = null; }
     catch (e) {
       // 저장 공간 부족 등: 마지막 성공 상태를 두고 메모리 상태로 계속 돈다. 실행은 끊지 않는다.
@@ -190,7 +190,7 @@ function createService({
     if (state && state.executions.length) {
       // 이전 서비스가 정리하지 못하고 끝났다. 재부팅이면 reboot, 아니면 service-stopped.
       const reason = state.savedAt < bootTime() ? 'reboot' : 'service-stopped';
-      for (const e of state.executions) recovered.push({ kind: 'pty', id: e.id, generation: e.generation, cwd: e.cwd, meta: e.meta ?? null, startedAt: e.startedAt, reason, at: now() });
+      for (const e of state.executions) recovered.push({ kind: 'pty', id: e.id, generation: e.generation, cwd: e.cwd, meta: e.meta ?? null, startedAt: e.startedAt, evidence: e.evidence ?? null, reason, at: now() });
     }
     try { writeAtomic(files.recovered, recovered); } catch {}
     // 이전 서비스가 창에 넘기지 못한 훅 사건(손상된 줄은 건너뛴다).
@@ -224,6 +224,8 @@ function createService({
       cancel: () => { if (!lease.beginStop()) return; try { session.kill(); } catch {} }
     });
     session.onData(data => { if (!lease.current() || lease.stopping) return; pump.data(id, data); });
+    // §5.6 증거(HEAD·변경 파일 지문). 비동기로 채워 체크포인트에 남긴다.
+    if (evidence) Promise.resolve(evidence(cwd)).then(value => { if (ptys.get(id) === pty && value) { pty.evidence = value; scheduleCheckpoint(); } }, () => {});
     session.onExit(({ exitCode } = {}) => {
       if (ptys.get(id) !== pty) return;
       pump.detach(id);

@@ -410,3 +410,57 @@ test('창이 없을 때 받은 훅 사건은 디스크에도 남아, 서비스�
     gui2.close();
   } finally { cleanup(b); }
 });
+
+test('§5.6 증거: 시작 때 Git HEAD·변경 지문을 남기고, 복구 목록에 실어 지금과 대조한다', async () => {
+  const evidence = require('../main/service/evidence.cjs');
+  const { execFileSync } = require('node:child_process');
+  const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-ev-'));
+  const run = (...args) => execFileSync('git', ['-C', repoDir, ...args], { windowsHide: true });
+  run('init', '-q'); run('config', 'user.email', 't@example.invalid'); run('config', 'user.name', 't');
+  fs.writeFileSync(path.join(repoDir, 'a.txt'), '1'); run('add', '.'); run('commit', '-qm', 'init');
+  const before = await evidence.capture(repoDir);
+  assert.match(before.head, /^[0-9a-f]{40}$/);
+  assert.equal(before.files, 0);
+  assert.equal(evidence.changed(before, await evidence.capture(repoDir)), false);
+  fs.writeFileSync(path.join(repoDir, 'a.txt'), '2');
+  assert.equal(evidence.changed(before, await evidence.capture(repoDir)), true, '변경 파일이 생기면 다름');
+  assert.equal(await evidence.capture(os.tmpdir()), null, 'Git 저장소가 아니면 null');
+  assert.equal(evidence.changed(null, before), null);
+
+  // 서비스: 증거를 체크포인트에 남기고, 정리 못 하고 끝나면 복구 목록에 싣는다.
+  const a = await boot({ options: { evidence: () => ({ head: 'h1', status: 's1', files: 0 }) } });
+  const gui = await open(a.root, 'gui');
+  await gui.request('pty-spawn', { id: 'p1', file: 'x.exe', cwd: repo }, { scope });
+  await wait(() => JSON.parse(fs.readFileSync(paths(a.root).state, 'utf8')).executions[0]?.evidence?.head === 'h1');
+  gui.close();
+  // 장애 흉내: 정상 종료 처리 없이 상태 파일을 남긴 채 새 서비스를 띄운다.
+  const saved = fs.readFileSync(paths(a.root).state, 'utf8');
+  a.service.stop('test');
+  await wait(() => a.exits.length);
+  fs.writeFileSync(paths(a.root).state, saved);
+  const b = await boot({ root: a.root });
+  try { assert.deepEqual(b.service.inspect().recovered[0].evidence, { head: 'h1', status: 's1', files: 0 }); }
+  finally { cleanup(b); fs.rmSync(repoDir, { recursive: true, force: true }); }
+});
+
+test('체크포인트 저장 실패: 실행은 계속되고 창에 경고, 다시 저장되면 경고 상태가 풀린다', async () => {
+  const a = await boot();
+  try {
+    const events = [];
+    const gui = await open(a.root, 'gui', events);
+    await gui.request('subscribe', { executions: true });
+    const tmp = paths(a.root).state + '.tmp';
+    fs.mkdirSync(tmp);   // 임시 파일 자리에 폴더 → 쓰기 실패(저장 공간 부족 흉내)
+    await gui.request('pty-spawn', { id: 'p1', file: 'x.exe', cwd: repo }, { scope });
+    await wait(() => events.some(([ev]) => ev === 'warning'));
+    assert.equal(events.find(([ev]) => ev === 'warning')[1].code, 'checkpoint-failed');
+    assert.ok((await gui.request('ping')).disk, 'ping이 저장 실패를 알린다');
+    a.pty.made[0].emit('still-running');
+    assert.equal(a.service.inspect().ptys.length, 1, '실행은 끊지 않는다');
+    fs.rmSync(tmp, { recursive: true, force: true });
+    await gui.request('pty-resize', { id: 'p1', cols: 90, rows: 20 }, { scope });
+    await gui.request('pty-spawn', { id: 'p2', file: 'x.exe', cwd: repo }, { scope });
+    await wait(async () => (await gui.request('ping')).disk === null);
+    gui.close();
+  } finally { cleanup(a); }
+});

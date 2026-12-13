@@ -3186,13 +3186,39 @@ byId('execution-service-stop').onclick = () => api.serviceStopAll?.().then(resul
 }).catch(report);
 appSettings.addEventListener('toggle', () => { if (appSettings.open) refreshServiceSettings(); });
 {
-  let mismatchShown = false, warningShown = false;
+  let mismatchShown = false, warningShown = false, lostTimer = null, lostShown = false;
   api.onServiceState?.(state => {
+    // 연결이 끊겨 다시 붙는 중이 3초를 넘기면 알리고, 다시 붙으면 한 번 더 알린다(설계 §5.2).
+    if (state?.state === 'reconnecting' && !lostTimer && !lostShown) {
+      lostTimer = setTimeout(() => { lostTimer = null; lostShown = true; toast('실행 서비스 연결이 끊겼습니다. 다시 연결하는 중입니다.', { kind: 'error', timeout: 8000 }); }, 3000);
+    } else if (state?.state === 'connected') {
+      clearTimeout(lostTimer); lostTimer = null;
+      if (lostShown) { lostShown = false; toast('실행 서비스에 다시 연결했습니다.', { kind: 'info', timeout: 3000 }); }
+    }
     if (state?.mismatch && !mismatchShown) {
       mismatchShown = true;
       toast('실행 서비스가 이전 버전(v' + state.mismatch + ')으로 돌고 있습니다. 실행이 모두 끝나면 새 버전으로 바뀝니다.', { kind: 'info', timeout: 8000 });
     }
     if (appSettings.open) refreshServiceSettings();
+  });
+  // T23: 이전 서비스가 정리하지 못하고 끝난 실행(장애·재부팅). 자동 재실행은 없고, 탭은 저장된 기록으로 다시 연다.
+  api.onServiceRecovered?.(list => {
+    const ptys = list.filter(item => item.kind === 'pty');
+    const corrupt = list.some(item => item.kind === 'checkpoint' && item.reason === 'corrupt');
+    if (ptys.length) {
+      const reboot = ptys.every(item => item.reason === 'reboot');
+      toast((reboot ? '컴퓨터를 다시 시작해' : '실행 서비스가 비정상 종료되어') + ' 터미널 ' + ptys.length + '개가 끝났습니다. 자동으로 다시 실행하지 않습니다.', { kind: reboot ? 'info' : 'error', timeout: 10000 });
+    }
+    if (corrupt) toast('실행 서비스 상태 파일이 손상되어 따로 보관했습니다(state.json.corrupt-*).', { kind: 'error', timeout: 10000 });
+    // §5.6: 끝난 실행의 폴더에 시작 뒤 Git 변경이 있으면 결과를 확인하라고 알린다(그 탭으로 가서 변경 패널을 연다).
+    for (const item of ptys.filter(entry => entry.changed === true).slice(0, 5)) {
+      const folder = String(item.cwd || '').split(/[\\/]/).filter(Boolean).at(-1) || item.cwd;
+      toast('결과 미확인 · 변경 대조 필요: ' + folder + ' (서비스가 끝나기 전 이 폴더에 Git 변경이 있었습니다)', { kind: 'error', eventKey: 'service-changed:' + item.id, action: { label: '변경 보기', run: () => {
+        const tab = workAreaTabList().find(candidate => candidate.panes && historyIdFor(candidate) === item.meta?.historyId);
+        if (tab?.workArea) showWorkAreaTab(tab, tab.workArea);
+        openReview('changes');
+      } } });
+    }
   });
   api.onServiceWarning?.(warning => {
     if (warningShown) return;

@@ -1805,7 +1805,7 @@ api.onData((id, data) => {
   window.hermitSidebarSparkline?.record(id, data.length);
   queueOutputFeed(pane, data);
 });
-api.onExit((id, code) => {
+api.onExit((id, code, reason) => {
   const pane = panes.get(id);
   if (!pane) return;
   pane.running = false;
@@ -1813,10 +1813,13 @@ api.onExit((id, code) => {
   pane.cancelInitialPrompt?.();
   window.hermitDeliveries?.detach(pane.id);
   pane.exitCode = code;
-  setPaneBadge(pane, '종료 ' + code, code ? 'error' : 'info');
+  pane.exitReason = reason ?? null;
+  // T23: 실행 서비스가 비정상 종료되어 끝난 터미널. 자동으로 다시 실행하지 않는다.
+  const lost = reason === 'service-lost';
+  setPaneBadge(pane, lost ? '서비스 장애로 끝남' : '종료 ' + code, lost || code ? 'error' : 'info');
   window.hermitPortBanner?.clear(pane);
   window.hermitAgentDetector?.clear(pane);
-  terminalMessage(pane, '세션 종료 (' + code + ')');
+  terminalMessage(pane, lost ? '실행 서비스가 비정상 종료되어 이 터미널이 끝났습니다. 자동으로 다시 실행하지 않습니다.' : '세션 종료 (' + code + ')');
   if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
   window.scheduleTerminalList?.();
   document.dispatchEvent(new CustomEvent('workbench-terminal-ended', { detail: id }));

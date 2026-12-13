@@ -61,7 +61,7 @@
 
 <!-- call-map:begin (scripts/call-map.cjs가 생성 · 손으로 고치지 않는다) -->
 
-### IPC 채널 223개
+### IPC 채널 224개
 
 |채널|종류|preload API|메인 처리|메인 발신|렌더러 호출처|
 |---|---|---|---|---|---|
@@ -244,6 +244,7 @@
 |`service-attach`|invoke|serviceAttach|main.cjs|—|renderer.js|
 |`service-config`|invoke|serviceConfig|main.cjs|—|workspace.js|
 |`service-live`|invoke|serviceLive|main.cjs|—|renderer.js|
+|`service-recovered`|event|onServiceRecovered|—|main.cjs|workspace.js|
 |`service-state`|event, invoke|onServiceState, serviceState|main.cjs|main.cjs|workspace.js|
 |`service-stop-all`|invoke|serviceStopAll|main.cjs|—|workspace.js|
 |`service-warning`|event|onServiceWarning|—|main.cjs|workspace.js|

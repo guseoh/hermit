@@ -223,3 +223,32 @@ test('공통 프로토콜이 없는 서비스: 다시 붙지 않고 usable()=fal
   assert.equal(calls, 1, '다시 시도하지 않는다');
   h.stop();
 });
+
+test('하트비트: 답이 없는 연결은 끊고 다시 붙는다', async () => {
+  let made = 0;
+  const conns = [];
+  const connectImpl = async (info, { onClose }) => {
+    made++;
+    let closed = false;
+    const c = {
+      hello: { version: 2, epoch: 'e1', serviceVersion: '1.0.0' },
+      get closed() { return closed; },
+      // 첫 연결은 ping에 답하지 않는다(멈춘 서비스). 둘째부터는 답한다.
+      request: (op, data, opts = {}) => op === 'ping' && made === 1
+        ? new Promise((_, reject) => setTimeout(() => reject(Object.assign(new Error('t'), { code: 'timeout' })), opts.timeout ?? 50))
+        : Promise.resolve(op === 'subscribe' ? { chatSeq: 0 } : op === 'live' ? { executions: [] } : {}),
+      notify() {}, close() { closed = true; }, destroy() { if (!closed) { closed = true; onClose(); } }
+    };
+    conns.push(c);
+    return c;
+  };
+  const states = [];
+  const h = createServiceHost({ root: os.tmpdir(), appVersion: '1.0.0', ensureImpl: async () => ({ info: {} }), connectImpl, retryMs: [10],
+    heartbeatMs: 30, heartbeatTimeoutMs: 60, onState: s => states.push(s.state) });
+  try {
+    await h.start();
+    await wait(() => made === 2 && h.state === 'connected', 3000);
+    assert.ok(states.includes('reconnecting'));
+    assert.equal(conns[0].closed, true);
+  } finally { h.stop(); }
+});

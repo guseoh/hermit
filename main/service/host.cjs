@@ -16,7 +16,7 @@ function createServiceHost({
   root, appDir, execPath, appVersion = '0.0.0', env = process.env, entry,
   ensureImpl = client.ensure, connectImpl = client.connect, locateImpl = client.locate,
   onOutput = () => {}, onExit = () => {}, onHook = () => {}, onWarning = () => {}, onState = () => {}, onGuiRequest = () => {}, onChat = () => {},
-  log = () => {}, retryMs = [300, 600, 1200, 2500, 5000]
+  log = () => {}, retryMs = [300, 600, 1200, 2500, 5000], heartbeatMs = 5000, heartbeatTimeoutMs = 15000
 }) {
   let conn = null, epoch = null, stopped = false, connecting = null, state = 'offline', mismatch = null;
   const attached = new Map();   // id → { cwd, generation, offset }
@@ -118,6 +118,15 @@ function createServiceHost({
   }
 
   // 옛 버전 서비스에 붙어 있다가 실행이 모두 끝나면 새 버전으로 바꾼다(설계 §4.10).
+  // 하트비트(설계 §5.2): 살아 있지만 답이 없는 서비스도 장애로 본다. 답이 없으면 연결을 끊어 다시 붙는다.
+  const heartbeat = setInterval(() => {
+    const current = conn;
+    if (!current || current.closed || stopped) return;
+    current.request('ping', {}, { timeout: heartbeatTimeoutMs }).catch(e => {
+      if (e.code === 'timeout' && conn === current) { log('heartbeat timeout'); current.destroy(); }
+    });
+  }, heartbeatMs);
+  heartbeat.unref?.();
   let upgrading = false;
   async function maybeUpgrade() {
     if (!mismatch || upgrading || stopped || !conn || attached.size) return false;
@@ -209,7 +218,7 @@ function createServiceHost({
       } finally { replaying.delete(chatId); }
     },
     liveCount: () => attached.size,
-    stop() { stopped = true; conn?.close(); conn = null; setState('offline'); }
+    stop() { stopped = true; clearInterval(heartbeat); conn?.close(); conn = null; setState('offline'); }
   };
 }
 

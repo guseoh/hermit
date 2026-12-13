@@ -75,7 +75,18 @@ function startServiceHost() {
       if (payload?.type === 'done' && payload.chatId) sessionBus.emit('refresh', payload.chatId);
     },
     onWarning: data => window?.webContents.send('service-warning', data),
-    onState: data => window?.webContents.send('service-state', { state: data.state, mismatch: data.mismatch ?? null }),
+    onState: data => {
+      window?.webContents.send('service-state', { state: data.state, mismatch: data.mismatch ?? null });
+      // T23: 이전 서비스가 정리하지 못하고 끝났으면(장애·재부팅) 끝난 실행을 알리고 목록을 비운다. 자동 재실행은 없다.
+      if (data.state === 'connected' && data.hello?.recovered > 0) {
+        // §5.6: 시작 때 남긴 Git 증거와 지금이 다르면 changed=true(결과 미확인 · 변경 대조 필요).
+        const evidence = require('./main/service/evidence.cjs');
+        serviceHost.recovered(true).then(async list => {
+          for (const item of list) if (item.kind === 'pty' && item.evidence) item.changed = evidence.changed(item.evidence, await evidence.capture(item.cwd));
+          if (list.length) window?.webContents.send('service-recovered', list);
+        }).catch(() => {});
+      }
+    },
     log: line => console.warn('[service] ' + line)
   });
   serviceHost.start().catch(error => console.warn('[service] start ' + (error.code ?? error.message)));
@@ -1050,12 +1061,13 @@ app.whenReady().then(() => {
       updateSleepBlocker();
       const handlers = {
         data: text => { if (!lease.current() || lease.stopping) return; appendSessionTail(id, text); window?.webContents.send('terminal-data', id, text); },
-        exit: ({ exitCode = null } = {}) => {
+        exit: ({ exitCode = null, reason = null } = {}) => {
           remoteTerminals.delete(id);
           if (sessions.get(id) !== session) return;
           if (lease.stopping) return releaseTerminal(id, session, 'cancelled', exitCode);
-          releaseTerminal(id, session, exitCode ? 'failed' : 'exited', exitCode);
-          window?.webContents.send('terminal-exit', id, exitCode);
+          // service-lost: 서비스가 죽어 셸도 끝났다(T23). 자동으로 다시 실행하지 않고 이유를 보인다.
+          releaseTerminal(id, session, exitCode || reason ? 'failed' : 'exited', exitCode);
+          window?.webContents.send('terminal-exit', id, exitCode, reason);
         }
       };
       remoteTerminals.set(id, handlers);
