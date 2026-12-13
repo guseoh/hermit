@@ -76,16 +76,12 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fixtures }) => {
       p.terminal.scrollToBottom(); ${frames}
       const b=p.terminal.buffer.normal, text=row=>b.getLine(row)?.translateToString(true)??'';
       const marker=p.historyMarker?.line??-1; let start=marker; while(start>0&&b.getLine(start)?.isWrapped)start--;
-      let full=''; for(let r=start;r<=marker&&marker>=0;r++) full+=b.getLine(r)?.translateToString(false)??'';
+      let full=''; for(let r=start;r<=marker&&marker>=0;r++) full+=b.getLine(r)?.translateToString(true)??'';
       const divider=marker>=0&&full.trimEnd().startsWith('— 이전 세션 기록')&&!b.getLine(marker+1)?.isWrapped?start:-1;
       const saved2=paneHistoryText(p);
       const out={marker:marker>0, dividerAbove:divider>0, oldAbove:text(0).includes('old 0'),
         savedNew:saved2.includes('new 000')&&saved2.includes('new 299'), savedOld:saved2.includes('old ')||saved2.includes('이전 세션 기록'),
         bottom:b.viewportY===b.baseY};
-      if (!out.marker || !out.dividerAbove) {
-        const sample=[]; for(let r=115;r<Math.min(b.length,140);r++) sample.push([r,Boolean(b.getLine(r)?.isWrapped),b.getLine(r)?.translateToString(true)]);
-        out.__diag={hm:p.historyMarker?p.historyMarker.line:null,cols:p.terminal.cols,rows:p.terminal.rows,baseY:b.baseY,cursorY:b.cursorY,len:b.length,sample};
-      }
       // 과거(이전 기록)를 읽는 중 새 출력 50줄: 위치 유지 + '새 출력' 단추, 누르면 맨 아래.
       p.terminal.scrollToLine(5); ${frames}
       await new Promise(r=>p.terminal.write(Array.from({length:50},(_,i)=>'late '+i).join('\\r\\n')+'\\r\\n',r)); ${frames}
