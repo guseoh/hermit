@@ -1211,6 +1211,9 @@ mark.diff-word { color: inherit; border-radius: 2px; background: color-mix(in sr
 /* 단일 본문(diff)일 때는 목록 전용 검색·필터를 숨겨 diff에 높이를 준다(목록으로 돌아오면 그대로 있다). */
 #changes-view.compact-changes[data-body=diff] > :is(.changes-filter-bar, #changes-ratio-bar, .review-scope-info) { display: none; }
 #changes-view.compact-changes #commit-status:empty { display: none; }
+#changes-view.compact-changes #commit-box { gap: 4px; padding: 6px 10px; }
+#changes-view.compact-changes .commit-head { min-height: 20px; }
+#changes-view.compact-changes #commit-status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }
 #changes-view.compact-changes[data-body=diff] #patch-review:not([hidden]) { min-height: 120px; }
 .change-group { display: flex; justify-content: flex-start; gap: 4px; text-align: left; width: 100%; min-height: 0; height: auto; border: 0; box-shadow: none; background: transparent; border-radius: var(--radius-sm); padding: 10px 6px 4px; color: var(--muted-foreground); font-size: var(--text-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
 .change-group[data-kind=conflict] { color: var(--destructive); }
