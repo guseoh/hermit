@@ -8,6 +8,7 @@ import { loadPolicy, savePolicy, setRoleRule, POLICY_PERMISSIONS, PERMISSION_LAB
 import { VALID_EFFORT_VALUES } from '../core/model-switch.mjs';
 import { loadIdentityPrefs, saveIdentityPrefs, normalizeEmails, expectedEmailFor, setExpectedEmail } from '../git/identity-prefs.mjs';
 import { buildProviderCard } from './provider-ui.mjs';
+import { buildRemoteCard } from './remote-ui.mjs';
 
 const TABS = [
   { id: 'appearance', label: '외관 & 테마' },
@@ -1375,7 +1376,8 @@ function buildWorkspacePane() {
       row('채팅 주소 연결 묻기', '창으로 돌아왔을 때 클립보드에 채팅 대화 주소가 있으면 지금 작업에 연결할지 묻습니다.', chatDetect)),
     card('저장된 터미널 배치', layouts), shareCard, card('폴더별 도구', tools));
   const gitIdentityCard = buildGitIdentityCard();
-  pane.append(gitIdentityCard.element);
+  // T26 원격 실행기(SSH): 등록·연결 확인·실행기 설치·최근 원격 실행은 remote-ui.mjs가 만든다.
+  pane.append(gitIdentityCard.element, buildRemoteCard(card));
   function render() {
     gitIdentityCard.refresh();
     const nf = window.hermitNotes?.getFolder() || '';

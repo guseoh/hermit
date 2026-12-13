@@ -61,7 +61,7 @@
 
 <!-- call-map:begin (scripts/call-map.cjs가 생성 · 손으로 고치지 않는다) -->
 
-### IPC 채널 240개
+### IPC 채널 257개
 
 |채널|종류|preload API|메인 처리|메인 발신|렌더러 호출처|
 |---|---|---|---|---|---|
@@ -243,6 +243,23 @@
 |`pty-ack`|send|ptyAck|main.cjs|—|renderer.js|
 |`queue-load`|invoke|queueLoad|main.cjs|—|renderer/agents/turns-queue.mjs|
 |`queue-save`|invoke|queueSave|main.cjs|—|renderer/agents/turns-queue.mjs|
+|`remote-apply`|invoke|remoteApply|main/ipc/remote.cjs|—|renderer/views/remote-ui.mjs|
+|`remote-cancel`|invoke|remoteCancel|main/ipc/remote.cjs|—|renderer/views/remote-ui.mjs|
+|`remote-check`|invoke|remoteCheck|main/ipc/remote.cjs|—|renderer/views/remote-ui.mjs|
+|`remote-cleanup`|invoke|remoteCleanup|main/ipc/remote.cjs|—|—|
+|`remote-diff`|invoke|remoteDiff|main/ipc/remote.cjs|—|renderer/views/remote-ui.mjs|
+|`remote-event`|event|onRemoteEvent|—|—|renderer/views/remote-ui.mjs|
+|`remote-follow`|invoke|remoteFollow|main/ipc/remote.cjs|—|renderer/views/remote-ui.mjs|
+|`remote-host-remove`|invoke|remoteHostRemove|main/ipc/remote.cjs|—|renderer/views/remote-ui.mjs|
+|`remote-host-renew`|invoke|remoteHostRenew|main/ipc/remote.cjs|—|renderer/views/remote-ui.mjs|
+|`remote-host-save`|invoke|remoteHostSave|main/ipc/remote.cjs|—|renderer/views/remote-ui.mjs|
+|`remote-inspect`|invoke|remoteInspect|main/ipc/remote.cjs|—|—|
+|`remote-install`|invoke|remoteInstall|main/ipc/remote.cjs|—|renderer/views/remote-ui.mjs|
+|`remote-prepare`|invoke|remotePrepare|main/ipc/remote.cjs|—|renderer/views/remote-ui.mjs|
+|`remote-start`|invoke|remoteStart|main/ipc/remote.cjs|—|renderer/views/remote-ui.mjs|
+|`remote-state`|invoke|remoteState|main/ipc/remote.cjs|—|renderer/views/remote-ui.mjs|
+|`remote-test-drop`|invoke|remoteTestDrop|main/ipc/remote.cjs|—|—|
+|`remote-unfollow`|invoke|remoteUnfollow|main/ipc/remote.cjs|—|renderer/views/remote-ui.mjs|
 |`resize`|invoke|resize|main.cjs|—|renderer.js|
 |`resource-snapshot`|invoke|resources|main.cjs|—|renderer/views/resources.mjs|
 |`review-diff`|invoke|reviewDiff|main/ipc/review-scope.cjs|—|renderer/views/diff-tabs.mjs|

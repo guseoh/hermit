@@ -19,6 +19,8 @@ const classes = {
   'main/chat-runner.cjs': { kind: 'owned', lease: 'chat' },
   'main/background.cjs': { kind: 'owned', lease: 'job' },
   'main/provider-adapter.cjs': { kind: 'owned', lease: 'provider' },
+  'main/remote-exec.cjs': { kind: 'bounded', reason: 'ssh 호출(시간 제한)과 원격 사건 구독(같은 실행 ID로 다시 붙는 읽기 흐름). 원격 실행의 소유는 원격 실행기 감독자' },
+  'main/hermit-remote-runner.cjs': { kind: 'external', reason: '원격 PC에서 도는 실행기(감독자·명령을 원격에서 띄움). 로컬에서는 시험용 로컬 전송만 부름' },
   'main/provider-transports.cjs': { kind: 'coordinator', reason: '외부 CLI 공급자 프로세스(셸 없이). 소유권은 provider-adapter.cjs가 provider로 잡고 취소는 프로세스 트리를 끝낸다' },
   'main/job-service.cjs': { kind: 'coordinator', reason: '승인 조정자 프로세스. 작업 실행은 background.cjs 작업자가 job 소유권으로 한다' },
   'main/editors.cjs': { kind: 'external', reason: '외부 편집기를 detached로 연다. 종료·입력을 Hermit이 다루지 않는다' },
