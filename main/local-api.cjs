@@ -89,7 +89,251 @@ function createLocalApi({ root, env = process.env, origin = 'cli', connectTimeou
     return { ok: true, via: 'local', schema: op ? { op, ...schema.ops[op] } : { event: schema.event, failure: schema.failure, ops: schema.ops } };
   }
 
-  return { route, withService, guiHello, control: { get: controlGet, set: controlSet }, doctor, apiSchema, store: control, legacy };
+  // ── T24-b 실행 다루기 ──
+  const jobs = () => require('./background.cjs');
+  const validJob = id => /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(String(id ?? ''));
+  const AGENTS = new Set(['claude', 'codex', 'agy']);
+  const toError = (via, error) => fail(via, error?.code ?? 'failed', error?.message);
+  const ptyExecution = (d, owner) => ({ id: d.id, kind: 'pty', state: d.state ?? 'running', owner, project: d.cwd ?? null, cwd: d.cwd ?? null,
+    startedAt: d.startedAt ?? null, generation: d.generation ?? null, label: d.meta?.launcher ?? null,
+    meta: { ...(d.meta ?? {}), hook: d.hook ?? null, ...(d.exitCode !== undefined ? { exitCode: d.exitCode } : {}), ...(d.pid ? { pid: d.pid } : {}) } });
+  const jobExecution = j => ({ id: j.id, kind: 'job', state: j.state, owner: 'job', project: j.cwd ?? j.options?.cwd ?? null, cwd: j.cwd ?? j.options?.cwd ?? null,
+    startedAt: j.startedAt ?? j.createdAt ?? null, generation: j.service ?? null, label: j.executable ? path.basename(j.executable) : null, meta: { seq: j.seq ?? null } });
+  function jobList() { try { return jobs().list(root); } catch { return []; } }
+  async function service(fn) {
+    const result = await withService(fn);
+    if (!result) return null;
+    if (result.failed) return { value: fail('service', 'offline', '실행 서비스에 연결하지 못했습니다: ' + result.failed.message) };
+    return result;
+  }
+  const v1Request = message => legacy().request(message);
+  const v1Fail = reply => fail('gui', reply?.error ?? 'failed');
+
+  async function executions() {
+    const fromJobs = jobList().map(jobExecution);
+    const viaService = await service(async conn => {
+      const live = await conn.request('live');
+      const chats = await conn.request('chat-live').catch(() => ({ chats: [] }));
+      return { ok: true, via: 'service', executions: [
+        ...live.executions.map(d => ptyExecution(d, 'service')),
+        ...chats.chats.filter(c => c.active).map(c => ({ id: c.chatId, kind: 'chat', state: 'running', owner: 'service', project: null, cwd: null, startedAt: null, generation: null, label: null, meta: null })),
+        ...fromJobs] };
+    }).catch(error => ({ value: toError('service', error) }));
+    if (viaService) return viaService.value;
+    const snap = await v1Request({ op: 'runtime', version: 1 });
+    if (snap?.ok) {
+      const seen = new Set(fromJobs.map(j => j.id));
+      return { ok: true, via: 'gui', executions: [
+        ...snap.executions.filter(e => !seen.has(e.id)).map(e => ({ id: e.id, kind: ['pty', 'chat', 'job', 'provider'].includes(e.kind) ? e.kind : 'pty', state: e.state, owner: 'gui',
+          project: e.project ?? null, cwd: e.project ?? null, startedAt: e.startedAt ?? null, generation: e.generation ?? null, label: null, meta: { phase: e.phase ?? null, pid: e.pid ?? null } })),
+        ...fromJobs] };
+    }
+    return { ok: true, via: 'file', executions: fromJobs };
+  }
+
+  async function inspect(id) {
+    if (validJob(id) && fs.existsSync(path.join(root, 'runs', 'background', id))) {
+      try { return { ok: true, via: 'file', execution: jobExecution(jobs().inspect(root, id)) }; } catch (error) { return toError('file', error); }
+    }
+    const viaService = await service(async conn => {
+      const reply = await conn.request('inspect', { id });
+      return { ok: true, via: 'service', execution: ptyExecution(reply.execution, 'service') };
+    }).catch(error => ({ value: toError('service', error) }));
+    if (viaService) return viaService.value;
+    const snap = await v1Request({ op: 'runtime', version: 1 });
+    if (snap?.ok) {
+      const e = snap.executions.find(x => x.id === id);
+      return e ? { ok: true, via: 'gui', execution: { id: e.id, kind: e.kind, state: e.state, owner: 'gui', project: e.project ?? null, cwd: e.project ?? null, startedAt: e.startedAt ?? null, generation: e.generation ?? null, label: null, meta: null } }
+        : fail('gui', 'unknown-target');
+    }
+    return fail('file', 'offline');
+  }
+
+  async function output(id, { after = 0, limit } = {}) {
+    if (validJob(id) && fs.existsSync(path.join(root, 'runs', 'background', id))) {
+      try {
+        const read = jobs().readOutput(root, id, after);
+        const running = ['running', 'starting', 'awaiting_approval', 'cancelling'].includes(jobs().inspect(root, id).state);
+        if (!read.available) return { ok: true, via: 'file', id, from: after, to: after, text: '', gap: null, done: !running };
+        const from = Math.max(after, read.start);
+        return { ok: true, via: 'file', id, from, to: read.end, text: read.text, gap: read.gap ? { from: after, to: read.start } : null, done: !running };
+      } catch (error) { return toError('file', error); }
+    }
+    const viaService = await service(async conn => {
+      const r = await conn.request('output-read', { id, after, ...(limit ? { limit } : {}) });
+      return { ok: true, via: 'service', id, from: r.from, to: r.to, text: r.text, gap: r.gap, done: r.done };
+    }).catch(error => ({ value: toError('service', error) }));
+    if (viaService) return viaService.value;
+    const tail = await v1Request({ op: 'tail', pane: id, lines: 300 });
+    if (tail?.ok) return { ok: true, via: 'gui', id, text: tail.text, gap: null, done: false };
+    return tail ? v1Fail(tail) : fail('file', 'offline');
+  }
+
+  // 끝날 때까지 출력을 이어 받는다(서비스 경로만). onChunk(text, {gap}); signal로 멈춘다.
+  async function follow(id, { after = 0, signal, onChunk }) {
+    const info = serviceClient.locate(root);
+    if (!info) return fail('file', 'offline', '출력 따라가기는 실행 서비스가 켜져 있을 때만 됩니다.');
+    let finish;
+    const done = new Promise(resolve => { finish = resolve; });
+    let conn;
+    try {
+      conn = await serviceClient.connect(info, { kind: 'cli', version: VERSION, timeoutMs: connectTimeoutMs, onEvent: (ev, data) => {
+        if (ev === 'output' && data.id === id) onChunk(data.text, { from: data.from, to: data.to });
+        else if (ev === 'gap' && data.id === id) onChunk('', { gap: { from: data.from, to: data.to } });
+        else if (ev === 'exit' && data.id === id) finish({ ok: true, via: 'service', id, state: data.state, exitCode: data.exitCode });
+      }, onClose: () => finish(fail('service', 'service-lost')) });
+      const state = await conn.request('inspect', { id });
+      if (state.execution.state !== 'running') {
+        const rest = await conn.request('output-read', { id, after });
+        if (rest.text) onChunk(rest.text, { from: rest.from, to: rest.to });
+        return { ok: true, via: 'service', id, state: state.execution.state, exitCode: state.execution.exitCode ?? null };
+      }
+      await conn.request('subscribe', { output: [id], executions: true, after: { offsets: { [id]: after } } });
+      signal?.addEventListener('abort', () => finish({ ok: true, via: 'service', id, state: 'running', stopped: true }), { once: true });
+      return await done;
+    } catch (error) { return toError('service', error); }
+    finally { conn?.close(); }
+  }
+
+  async function result(id) {
+    const got = await inspect(id);
+    if (!got.ok) return got;
+    const e = got.execution;
+    const exitCode = e.meta?.exitCode ?? null;
+    return { ok: true, via: got.via, id, state: e.state, exitCode, artifacts: e.kind === 'job' ? [{ type: 'output', command: 'hermit run output ' + id }] : [] };
+  }
+
+  const FINAL = new Set(['exited', 'failed', 'cancelled', 'done', 'uncertain', 'lost']);
+  async function wait(id, { until = ['exit', 'done', 'idle', 'waiting', 'failed'], timeoutMs = 120000, interval = 200 } = {}) {
+    const wanted = new Set(until);
+    const started = Date.now();
+    for (;;) {
+      const got = await inspect(id);
+      if (!got.ok) return got;
+      const e = got.execution;
+      const hook = e.meta?.hook?.state ?? null;
+      const ended = FINAL.has(e.state);
+      if ((ended && (wanted.has('exit') || wanted.has(e.state))) || (hook && wanted.has(hook)) || wanted.has(e.state))
+        return { ok: true, via: got.via, id, state: hook && !ended ? hook : e.state, timedOut: false };
+      if (Date.now() - started >= timeoutMs) return { ok: true, via: got.via, id, state: hook ?? e.state, timedOut: true };
+      await new Promise(resolve => setTimeout(resolve, interval));
+    }
+  }
+
+  function selfTarget(id) {
+    return env.HERMIT_PANE_ID && env.HERMIT_PANE_ID === id ? fail('local', 'pane-denied', '자기 자신(HERMIT_PANE_ID)에게는 입력·닫기를 보낼 수 없습니다.') : null;
+  }
+
+  // busy(창에서 사람이 막 쳤음)면 waitBusyMs 동안 다시 해 본다. 창이 저절로 잡은 소유권은 3초면 풀린다.
+  async function claimWait(conn, id, scope, waitBusyMs) {
+    const started = Date.now();
+    for (;;) {
+      try { return await conn.request('claim', { id }, { scope }); }
+      catch (error) {
+        if (error.code !== 'busy' || Date.now() - started >= waitBusyMs) throw error;
+        await new Promise(resolve => setTimeout(resolve, 250));
+      }
+    }
+  }
+  async function input(id, text, { submit = true, waitBusyMs = 5000 } = {}) {
+    if (typeof text !== 'string' || !text.length || text.length > 65536) return fail('local', 'usage', '보낼 글을 확인하세요.');
+    const self = selfTarget(id);
+    if (self) return self;
+    if (!control.allowed('input')) return fail('local', 'control-off', '외부 제어(input)가 꺼져 있습니다(hermit control set input on).');
+    const viaService = await service(async conn => {
+      const described = (await conn.request('inspect', { id })).execution;
+      const scope = { project: described.cwd };
+      const agent = AGENTS.has(described.meta?.launcher) || !!described.hook;
+      await claimWait(conn, id, scope, waitBusyMs);
+      try {
+        // 에이전트에는 붙여넣기 묶음으로 보내고 잠깐 뒤 Enter(상태 파이프 prompt와 같은 방식).
+        const payload = agent ? '\x1b[200~' + text + '\x1b[201~' : text + (submit ? '\r' : '');
+        await conn.request('pty-input', { id, text: payload }, { scope });
+        if (agent && submit) { await new Promise(resolve => setTimeout(resolve, 80)); await conn.request('pty-input', { id, text: '\r' }, { scope }); }
+      } finally { await conn.request('release', { id }, { scope }).catch(() => {}); }
+      return { ok: true, via: 'service', id, bytes: Buffer.byteLength(text) };
+    }).catch(error => ({ value: toError('service', error) }));
+    if (viaService) return viaService.value;
+    const reply = submit ? await v1Request({ op: 'prompt', pane: id, text, bracketed: false }) : await v1Request({ op: 'input', pane: id, text });
+    if (reply?.ok) return { ok: true, via: 'gui', id, bytes: Buffer.byteLength(text) };
+    return reply ? v1Fail(reply) : fail('file', 'offline');
+  }
+
+  async function start(kind, cwd) {
+    if (!['shell', 'claude', 'codex', 'agy'].includes(kind)) return fail('local', 'usage', 'shell·claude·codex·agy 중 하나를 고르세요.');
+    if (typeof cwd !== 'string' || !path.isAbsolute(cwd) || !fs.existsSync(cwd)) return fail('local', 'usage', '시작 폴더(절대 경로)를 확인하세요.');
+    if (!control.allowed('start')) return fail('local', 'control-off', '외부 제어(start)가 꺼져 있습니다(hermit control set start on).');
+    const viaService = await service(async conn => {
+      const described = await conn.request('pty-launch', { launcher: kind, cwd }, { scope: { project: cwd } });
+      return { ok: true, via: 'service', execution: ptyExecution(described, 'service') };
+    }).catch(error => ({ value: toError('service', error) }));
+    if (viaService) return viaService.value;
+    const reply = await v1Request({ op: 'spawn', launcher: kind, cwd, split: 'tab' });
+    if (reply?.ok) return { ok: true, via: 'gui', execution: null, pending: true };
+    return reply ? v1Fail(reply) : fail('file', 'offline', 'Hermit 창이나 실행 서비스가 켜져 있어야 시작할 수 있습니다.');
+  }
+
+  async function cancel(id) {
+    if (validJob(id) && fs.existsSync(path.join(root, 'runs', 'background', id))) {
+      try { const r = await jobs().cancel(root, id); return { ok: true, via: 'file', id, state: r.state ?? 'cancelling' }; } catch (error) { return toError('file', error); }
+    }
+    const self = selfTarget(id);
+    if (self) return self;
+    if (!control.allowed('input')) return fail('local', 'control-off', '외부 제어(input)가 꺼져 있습니다(hermit control set input on).');
+    const viaService = await service(async conn => {
+      const described = (await conn.request('inspect', { id })).execution;
+      const scope = { project: described.cwd };
+      await claimWait(conn, id, scope, 5000);
+      await conn.request('pty-close', { id }, { scope });
+      return { ok: true, via: 'service', id, state: 'cancelling' };
+    }).catch(error => ({ value: toError('service', error) }));
+    if (viaService) return viaService.value;
+    const reply = await v1Request({ op: 'close', pane: id });
+    if (reply?.ok) return { ok: true, via: 'gui', id, state: 'closing' };
+    return reply ? v1Fail(reply) : fail('file', 'offline');
+  }
+
+  // 공통 사건 형식(H1)으로 이어 받는다. onEvent(event). 서비스 경로는 밀어 주기, 창 경로는 v1 사건 조회.
+  async function events({ kinds = null, output: withOutput = false, id: only = null, signal, onEvent }) {
+    const want = kind => !kinds || kinds.includes(kind);
+    let seq = 0;
+    const emit = (kind, eventId, type, data, origin = 'service') => {
+      if (!want(kind) || (only && eventId !== only)) return;
+      onEvent(schema.makeEvent({ kind, id: eventId, seq: ++seq, type, data, origin }));
+    };
+    const info = serviceClient.locate(root);
+    if (info) {
+      let finish;
+      const done = new Promise(resolve => { finish = resolve; });
+      let conn;
+      try {
+        conn = await serviceClient.connect(info, { kind: 'cli', version: VERSION, timeoutMs: connectTimeoutMs, onEvent: (ev, data) => {
+          if (ev === 'spawn') emit('pty', data.id, 'start', { cwd: data.cwd, launcher: data.meta?.launcher ?? null, initiator: data.meta?.initiator ?? null });
+          else if (ev === 'exit') emit('pty', data.id, 'exit', { state: data.state, exitCode: data.exitCode });
+          else if (ev === 'hook') emit('pty', data.pane, 'state', { state: data.state, event: data.event });
+          else if (ev === 'output') emit('pty', data.id, 'output', { text: data.text, from: data.from, to: data.to });
+          else if (ev === 'gap') emit('pty', data.id, 'gap', { from: data.from, to: data.to });
+          else if (ev === 'chat') emit('chat', data.chatId ?? null, String(data.type ?? 'event').slice(0, 40), null);
+          else if (ev === 'warning') emit('service', null, 'warning', { code: data.code });
+        }, onClose: () => finish(fail('service', 'service-lost')) });
+        await conn.request('subscribe', { executions: true, chat: want('chat'), output: withOutput ? (only ? [only] : '*') : [] });
+        signal?.addEventListener('abort', () => finish({ ok: true, via: 'service', stopped: true }), { once: true });
+        return await done;
+      } catch (error) { return toError('service', error); }
+      finally { conn?.close(); }
+    }
+    if (!await guiHello()) return fail('file', 'offline', '사건 구독은 Hermit 창이나 실행 서비스가 켜져 있을 때만 됩니다.');
+    const controller = new AbortController();
+    signal?.addEventListener('abort', () => controller.abort(), { once: true });
+    for await (const reply of legacy().events(controller.signal)) {
+      if (!reply.ok) return fail('gui', reply.error ?? 'offline');
+      for (const e of reply.events ?? reply.executions ?? []) emit(e.kind === 'chat' ? 'chat' : e.kind === 'job' ? 'job' : 'pty', e.id, 'state', { state: e.state, phase: e.phase ?? null }, 'gui');
+    }
+    return { ok: true, via: 'gui', stopped: true };
+  }
+
+  return { route, withService, guiHello, control: { get: controlGet, set: controlSet }, doctor, apiSchema, store: control, legacy,
+    executions, inspect, output, follow, result, wait, input, start, cancel, events };
 }
 
 module.exports = { createLocalApi, fail };

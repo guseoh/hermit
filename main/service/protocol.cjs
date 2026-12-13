@@ -11,10 +11,10 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // 명령 분류. 새 명령은 여기에 넣어야 받는다(분류 없는 명령은 unknown-op).
 const classes = Object.freeze({
   read: new Set(['hello', 'ping', 'status', 'resolve', 'wait', 'pipeline', 'spaces', 'runtime', 'runtime-events', 'runtime-negotiate',
-    'tail', 'subscribe', 'unsubscribe', 'live', 'recovered', 'chat-live', 'chat-replay', 'jobs-state']),
+    'tail', 'subscribe', 'unsubscribe', 'live', 'recovered', 'chat-live', 'chat-replay', 'jobs-state', 'output-read', 'inspect']),
   report: new Set(['run-start', 'run-end', 'ack']),
   exec: new Set(['input', 'prompt', 'send-keys', 'agent-start', 'close', 'runtime-command', 'pty-spawn', 'pty-input', 'pty-resize',
-    'pty-close', 'claim', 'release', 'shutdown', 'chat-send', 'chat-abort']),
+    'pty-close', 'claim', 'release', 'shutdown', 'chat-send', 'chat-abort', 'pty-launch']),
   gui: new Set(['focus', 'focus-direction', 'browser', 'layout', 'rename', 'spawn'])
 });
 function classify(op) {
@@ -128,12 +128,21 @@ function createLeases({ now = Date.now, leaseMs = 30000 } = {}) {
     return held ?? null;
   };
   return {
-    claim(generation, owner, { takeover = false } = {}) {
+    // ttl: 이 소유권의 길이(기본 leaseMs). 창이 입력하며 저절로 잡는 소유권은 짧게(T24: 3초) 잡고 입력마다 늘린다.
+    claim(generation, owner, { takeover = false, ttl = leaseMs } = {}) {
       if (typeof generation !== 'string' || typeof owner !== 'string' || !owner) return { ok: false, code: 'invalid' };
       const held = live(generation);
       if (held && held.owner !== owner && !takeover) return { ok: false, code: 'busy', owner: held.owner };
-      owners.set(generation, { owner, until: now() + leaseMs, last: held?.owner === owner ? held.last : 0 });
-      return { ok: true, until: now() + leaseMs };
+      const until = now() + ttl;
+      owners.set(generation, { owner, until, last: held?.owner === owner ? held.last : 0 });
+      return { ok: true, until };
+    },
+    // 가진 소유권을 적어도 ttl만큼 늘린다(이미 더 길면 그대로).
+    renew(generation, owner, ttl) {
+      const held = live(generation);
+      if (!held || held.owner !== owner) return false;
+      held.until = Math.max(held.until, now() + ttl);
+      return true;
     },
     check(generation, owner) {
       const held = live(generation);

@@ -18,6 +18,10 @@ const protocol = require('./protocol.cjs');
 const { createOutputBuffer } = require('./output-buffer.cjs');
 const { createRuntime } = require('../execution-runtime.cjs');
 const { createPtyPump } = require('../pty-pump.cjs');
+const { createControlStore } = require('../control-store.cjs');
+const launch = require('../terminal-launch.cjs');
+const AGENT_LAUNCHERS = new Set(['claude', 'codex', 'agy']);
+const GUI_AUTO_LEASE_MS = 3000;
 
 const SERVICE_PROTOCOL = 2;
 const maxBacklog = 8 * 1024 * 1024;
@@ -75,6 +79,7 @@ function claimOwner(files, info) {
 
 function createService({
   root, appVersion = '0.0.0', ptyFactory, hookFactory = null, chatFactory = null, jobsHost = null, evidence = null, now = Date.now, idleMs = 10 * 60 * 1000,
+  appDir = null, shellExe = null, controlStore = null,
   checkpointDelay = 200, onExit = () => {}, onAttention = () => {}, pipePrefix = 'hermit-svc-', bootTime = () => Date.now() - os.uptime() * 1000,
   log = () => {}
 }) {
@@ -163,7 +168,36 @@ function createService({
 
   function describe(pty) {
     return { id: pty.id, generation: pty.lease.generation, pid: pty.pid, cwd: pty.cwd, cols: pty.cols, rows: pty.rows, meta: pty.meta,
-      startedAt: pty.startedAt, end: buffer.end(pty.id), start: buffer.start(pty.id), owner: leases.owner(pty.lease.generation) };
+      startedAt: pty.startedAt, end: buffer.end(pty.id), start: buffer.start(pty.id), owner: leases.owner(pty.lease.generation), hook: pty.hook ?? null };
+  }
+  // T24: 끝난 실행은 잠시(30분, 최근 50개) 남겨 CLI가 결과·종료 코드를 조회한다.
+  const ended = new Map();
+  function endedEntry(id) {
+    const entry = ended.get(id);
+    if (entry && now() - entry.endedAt > 30 * 60 * 1000) { ended.delete(id); return null; }
+    return entry ?? null;
+  }
+  // T24: 창이 아닌 연결(CLI·MCP)의 제어는 control.json을 따른다. 에이전트가 도는 터미널은 agentPanes도 켜야 한다.
+  const control = controlStore ?? createControlStore(root);
+  const agentPty = pty => AGENT_LAUNCHERS.has(pty.meta?.launcher) || !!pty.hook;
+  function denied(conn, item, pty = null) {
+    if (conn.kind === 'gui') return null;
+    if (!control.allowed(item)) return protocol.error('control-off', { message: '외부 제어(' + item + ')가 꺼져 있습니다(hermit control set ' + item + ' on).' });
+    if (pty && item === 'input' && agentPty(pty) && !control.allowed('agentPanes'))
+      return protocol.error('pane-denied', { message: '에이전트 터미널은 따로 허용해야 합니다(hermit control set agentPanes on).' });
+    return null;
+  }
+  // H2 감사 기록: 창이 아닌 연결의 실행 명령을 남긴다(누가·무엇을·대상·결과). 내용(입력 글)은 남기지 않는다.
+  function audit(conn, message, result) {
+    if (conn.kind === 'gui') return;
+    try {
+      const file = path.join(root, 'runs', 'control-audit.jsonl');
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      try { if (fs.statSync(file).size > 1024 * 1024) fs.renameSync(file, file + '.1'); } catch {}
+      fs.appendFileSync(file, JSON.stringify({ at: now(), origin: conn.origin ?? conn.kind, token: conn.token?.name ?? null, op: message.op,
+        target: message.data?.id ?? message.data?.chatId ?? null, project: message.scope?.project ?? null,
+        ok: result?.ok === true, code: result?.ok ? null : result?.error?.code ?? null }) + '\n', { mode: 0o600 });
+    } catch {}
   }
 
   // ── 체크포인트 ──
@@ -232,6 +266,8 @@ function createService({
       ptys.delete(id);
       const state = lease.stopping ? 'cancelled' : exitCode ? 'failed' : 'exited';
       lease.finish(state);
+      ended.set(id, { id, exitCode: exitCode ?? null, state, endedAt: now(), startedAt: pty.startedAt, cwd: pty.cwd, meta: pty.meta, end: buffer.end(id), hook: pty.hook ?? null });
+      while (ended.size > 50) ended.delete(ended.keys().next().value);
       broadcast('exit', { id, exitCode: exitCode ?? null, state, end: buffer.end(id) }, sub => sub.executions || sub.output === '*' || sub.output?.includes?.(id));
       // 끝난 실행의 출력은 늦게 붙는 GUI가 마지막 화면을 볼 수 있게 잠시 남겼다가 지운다.
       setTimeout(() => { if (!ptys.has(id)) buffer.drop(id); }, 60000).unref?.();
@@ -239,12 +275,17 @@ function createService({
       scheduleCheckpoint();
     });
     scheduleCheckpoint();
+    // 창이 만들지 않은 터미널(CLI가 연 것)도 붙은 창이 탭으로 받아들이고, CLI 사건 구독이 볼 수 있게 알린다.
+    broadcast('spawn', describe(pty), sub => sub.executions);
     return describe(pty);
   }
 
   // ── 훅 ──
   function onHook(paneId, state, event, session, run, meta) {
     const data = { pane: paneId, state, event, session: session ?? null, run: run ?? null, meta: meta ?? null, at: now() };
+    // T24: 터미널의 마지막 에이전트 상태(창이 없어도 hermit run wait가 본다).
+    const target = ptys.get(paneId);
+    if (target) target.hook = { state, event, at: data.at };
     const delivered = guiConnections().some(c => c.subs.some(s => s.executions));
     if (delivered) broadcast('hook', data, sub => sub.executions);
     else {
@@ -278,6 +319,7 @@ function createService({
       conn.ready = true;
       conn.kind = ['gui', 'cli'].includes(client.kind) ? client.kind : 'cli';
       conn.clientVersion = typeof client.version === 'string' ? client.version.slice(0, 40) : null;
+      conn.origin = conn.kind === 'gui' ? 'gui' : ['cli', 'mcp'].includes(client.origin) ? client.origin : 'cli';
       idleSince = now();
       return protocol.reply(id, { version, epoch: info.epoch, pid: info.pid, serviceVersion: appVersion, leaseMs: 30000,
         features: ['pty', 'subscribe', 'hooks', 'leases', 'checkpoint', ...(chat ? ['chat'] : []), ...(jobsHost ? ['jobs'] : [])], recovered: recovered.length, hooksQueued: hookQueue.length,
@@ -292,8 +334,8 @@ function createService({
       if (result && typeof result.then === 'function') {
         // 비동기 실행 명령: 끝나기 전에 같은 요청 ID가 다시 오면 같은 결과를 기다리게 한다(두 번 실행하지 않는다).
         replay.set(id, result);
-        result.then(value => replay.set(id, value), () => {});
-      } else replay.set(id, result);
+        result.then(value => { replay.set(id, value); audit(conn, message, value); }, () => {});
+      } else { replay.set(id, result); audit(conn, message, result); }
     }
     return result;
   }
@@ -334,6 +376,39 @@ function createService({
           if (primaryFor(data.id) === conn && Number.isFinite(data.count)) pump.ack(data.id, data.count);
           return null;
         }
+        case 'output-read': {
+          const target = typeof data.id === 'string' ? data.id : '';
+          if (!ptys.has(target) && !endedEntry(target)) return protocol.fail(id, 'unknown-target');
+          const after = Number.isSafeInteger(data.after) && data.after >= 0 ? data.after : 0;
+          const limit = Number.isSafeInteger(data.limit) && data.limit > 0 ? Math.min(data.limit, 1024 * 1024) : 256 * 1024;
+          const read = buffer.read(target, after, limit);
+          return protocol.reply(id, { id: target, from: read.from, to: read.to, text: read.data, gap: read.gap, end: read.end, done: !ptys.has(target) });
+        }
+        case 'inspect': {
+          const target = typeof data.id === 'string' ? data.id : '';
+          const pty = ptys.get(target);
+          if (pty) return protocol.reply(id, { execution: { ...describe(pty), state: 'running' } });
+          const entry = endedEntry(target);
+          return entry ? protocol.reply(id, { execution: entry }) : protocol.fail(id, 'unknown-target');
+        }
+        // T24: CLI·MCP가 여는 Hermit 터미널. 실행 명세는 서비스가 만든다(클라이언트가 실행 파일·인수를 보내지 않는다).
+        case 'pty-launch': {
+          if (!appDir) return protocol.fail(id, 'unknown-op');
+          const blocked = denied(conn, 'start');
+          if (blocked) return { v: 2, re: id, ok: false, error: blocked };
+          const launcher = String(data.launcher ?? 'shell');
+          if (!launch.BASIC_LAUNCHERS.includes(launcher)) return protocol.fail(id, 'invalid', { message: 'shell·claude·codex·agy만 시작합니다.' });
+          if (typeof data.cwd !== 'string' || !path.isAbsolute(data.cwd) || !fs.existsSync(data.cwd)) return protocol.fail(id, 'invalid', { message: '시작 폴더를 확인하세요.' });
+          if (!protocol.sameProject(data.cwd, scope.project)) return protocol.fail(id, 'out-of-scope');
+          const ptyId = typeof data.id === 'string' && idPattern.test(data.id) ? data.id : 'cli-' + randomUUID();
+          const args = launch.promptArgs({ launcher, promptScript: path.join(appDir, 'prompt.ps1'), hookSettingsFile: hooks?.settingsFile ?? null });
+          const env = launch.terminalEnv({ id: ptyId, cwd: data.cwd, statusFile: path.join(root, 'status', 'connection.json'), base: {} });
+          try {
+            const described = spawnPty({ id: ptyId, file: shellExe ?? launch.defaultShell(), args, cwd: data.cwd, cols: data.cols, rows: data.rows, env,
+              meta: { launcher, initiator: conn.origin ?? conn.kind, historyId: null } });
+            return protocol.reply(id, described);
+          } catch (e) { return protocol.fail(id, e.code ?? 'failed', { message: e.message }); }
+        }
         case 'pty-spawn': {
           if (conn.kind !== 'gui') return protocol.fail(id, 'cap-denied', { message: 'PTY는 창에서만 시작합니다.' });
           if (!protocol.sameProject(data.cwd, scope.project)) return protocol.fail(id, 'out-of-scope');
@@ -350,19 +425,29 @@ function createService({
           if (found.code) return protocol.fail(id, found.code);
           const { pty } = found;
           if (!inScope(pty, scope)) return protocol.fail(id, 'out-of-scope');
+          if (op !== 'release') { const blocked = denied(conn, 'input', pty); if (blocked) return { v: 2, re: id, ok: false, error: blocked }; }
           const generation = pty.lease.generation;
           if (op === 'claim') {
-            const claimed = leases.claim(generation, conn.owner, { takeover: data.takeover === true && conn.kind === 'gui' });
+            const ttl = conn.kind === 'gui' && Number.isInteger(data.ttl) ? Math.max(1000, Math.min(30000, data.ttl)) : undefined;
+            const claimed = leases.claim(generation, conn.owner, { takeover: data.takeover === true && conn.kind === 'gui', ...(ttl ? { ttl } : {}) });
             return claimed.ok ? protocol.reply(id, { until: claimed.until }) : protocol.fail(id, claimed.code);
           }
           if (op === 'release') return protocol.reply(id, { released: leases.release(generation, conn.owner) });
+          // 창의 크기 변경은 보기 문제라 입력 소유권 없이 받는다(맞춤 때문에 창이 소유권을 잡아 CLI 입력을 막지 않게, T24).
+          if (op === 'pty-resize' && conn.kind === 'gui') {
+            if (!Number.isInteger(data.cols) || !Number.isInteger(data.rows) || data.cols < 1 || data.rows < 1 || data.cols > 1000 || data.rows > 1000) return protocol.fail(id, 'invalid');
+            runtime.command({ kind: 'pty', id: pty.id, generation, op: 'resize', args: [data.cols, data.rows] });
+            return protocol.reply(id, { cols: data.cols, rows: data.rows });
+          }
           // 입력·크기·닫기는 소유자만. 비어 있으면 GUI는 자동으로 잡고, CLI는 먼저 claim해야 한다.
           const held = leases.check(generation, conn.owner);
           if (!held.ok) return protocol.fail(id, 'busy');
+          // 창은 비어 있으면 저절로 잡되 짧게(3초, 입력마다 늘림): 사람이 치는 동안만 CLI가 기다리고, 멈추면 곧 CLI가 쓸 수 있다.
+          // 터미널이 자동으로 보내는 응답(장치 속성·커서 위치)도 입력이라 길게 잡으면 CLI가 오래 막힌다.
           if (held.free) {
             if (conn.kind !== 'gui') return protocol.fail(id, 'not-owner');
-            leases.claim(generation, conn.owner);
-          }
+            leases.claim(generation, conn.owner, { ttl: GUI_AUTO_LEASE_MS });
+          } else if (conn.kind === 'gui') leases.renew(generation, conn.owner, GUI_AUTO_LEASE_MS);
           if (op === 'pty-input') {
             if (typeof data.text !== 'string' || !data.text.length || data.text.length > 64 * 1024) return protocol.fail(id, 'invalid');
             runtime.command({ kind: 'pty', id: pty.id, generation, op: 'input', args: [data.text] });

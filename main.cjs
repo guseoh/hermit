@@ -76,6 +76,8 @@ function startServiceHost() {
       if (payload?.type === 'done' && payload.chatId) sessionBus.emit('refresh', payload.chatId);
     },
     onWarning: data => window?.webContents.send('service-warning', data),
+    // T24: CLI·MCP가 서비스에 연 터미널을 이 창의 탭으로 받아들인다.
+    onSpawn: data => window?.webContents.send('service-adopt', { id: data.id, cwd: data.cwd, meta: data.meta, pid: data.pid }),
     onState: data => {
       window?.webContents.send('service-state', { state: data.state, mismatch: data.mismatch ?? null });
       // T23: 이전 서비스가 정리하지 못하고 끝났으면(장애·재부팅) 끝난 실행을 알리고 목록을 비운다. 자동 재실행은 없다.
@@ -625,6 +627,7 @@ app.whenReady().then(() => {
         // 에이전트를 띄운 터미널이거나, 셸에서 에이전트가 도는 중인 터미널(훅·마커로 실행 기록이 열려 있음).
         isAgentPane: id => sessions.get(id)?.hermitAgent === true || !!runs?.activeForPane(id),
         agentsAllowed: () => controlStore().allowed('agentPanes'),
+        startAllowed: () => controlStore().allowed('start'),
         paneRule: id => statusPaneRules.get(id) ?? null,
         input: (id, text) => sessions.get(id)?.lease.input(text),
         // 닫기는 렌더러가 탭과 함께 정리하게 한다(확인 없이).
@@ -952,20 +955,14 @@ app.whenReady().then(() => {
       return startTerminal(id, file, args, { cwd, cols, rows }, env, meta);
     }
     const login = launcher === 'claude-login';
-    // 실행 정책이 Restricted/AllSigned여도 앱 스크립트(prompt.ps1)가 막히지 않게 이 프로세스에만 Bypass를 준다.
-    // 그룹 정책(MachinePolicy/UserPolicy)으로 정한 정책은 이 옵션보다 우선한다.
-    const args = ['-NoLogo', '-ExecutionPolicy', 'Bypass'];
-    if (!login) args.push('-NoExit');
-    args.push('-File', script('prompt.ps1'));
-    if (launcher !== 'shell') args.push('-WorkbenchStartup', login ? 'claude' : launcher);
+    // 기본 인수는 main/terminal-launch.cjs(실행 서비스가 CLI 요청으로 띄울 때도 같은 모양). 그룹 정책으로 정한 실행 정책은 Bypass보다 우선한다.
+    const args = require('./main/terminal-launch.cjs').promptArgs({ launcher, promptScript: script('prompt.ps1'),
+      hookSettingsFile: agentHooks?.settingsFile ?? null, executable: login ? null : executable });
     if (login) {
       const installed = await probe(shellExe, 'claude', cwd);
       if (!installed) throw new Error('Claude Code CLI를 찾지 못했습니다.');
-      args.push('-WorkbenchExecutable', installed.file, '-WorkbenchLogin');
+      args.splice(args.indexOf('-WorkbenchStartup') + 2, 0, '-WorkbenchExecutable', installed.file, '-WorkbenchLogin');
     }
-    if (launcher !== 'shell' && !login && executable) args.push('-WorkbenchExecutable', executable);
-    // 셸 터미널도 훅 정보를 받는다: prompt.ps1이 직접 친 claude·codex에 상태 알림을 붙인다(Task 02).
-    if (!login && agentHooks) args.push('-WorkbenchHookSettings', agentHooks.settingsFile);
     if (session != null) {
       args.push('-WorkbenchResumeId', session.id);
       // Claude Code는 대화 기록이 있으면 --resume, 없으면 그 ID로 새 대화를 연다(--session-id).
@@ -1002,21 +999,9 @@ app.whenReady().then(() => {
   });
   function startTerminal(id, file, args, { cwd, cols, rows }, extraEnv = {}, meta = null) {
     const term = 'xterm-256color';
-    // HERMIT_ENV=1 / HERMIT_PANE_ID / HERMIT_SPACE: 관리 터미널 표식 및 자기 자신 식별(세션 오조작 방지).
-    // HERMIT_STATUS_FILE: 앱 터미널 안의 hermit 명령이 이 앱(개발 실행이면 그 데이터 폴더)의 상태 파이프를 찾게 한다.
+    // 터미널 환경(HERMIT_ENV·HERMIT_PANE_ID·HERMIT_SPACE·HERMIT_STATUS_FILE…)은 main/terminal-launch.cjs와 같은 모양.
     const promptTheme = windowChrome.getPromptTheme?.() || 'hermit';
-    const spaceName = cwd ? path.basename(cwd.replace(/[\\/]+$/, '')) : '';
-    const env = {
-      ...process.env,
-      TERM: term,
-      COLORTERM: 'truecolor',
-      HERMIT_ENV: '1',
-      HERMIT_PANE_ID: id,
-      ...(spaceName ? { HERMIT_SPACE: spaceName } : {}),
-      HERMIT_PROMPT_THEME: promptTheme,
-      ...(statusServer ? { HERMIT_STATUS_FILE: statusServer.file } : {}),
-      ...extraEnv
-    };
+    const env = require('./main/terminal-launch.cjs').terminalEnv({ id, cwd, promptTheme, statusFile: statusServer?.file ?? null, extra: extraEnv });
     if (serviceHost?.usable()) return startServiceTerminal(id, { file, args, cwd, cols, rows, env, meta });
     const lease = executionRuntime.reserve('pty', id, cwd);
     let session;

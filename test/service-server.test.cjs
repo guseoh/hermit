@@ -25,7 +25,8 @@ function fakePty() {
 }
 const wait = (cond, ms = 3000) => new Promise((resolve, reject) => {
   const start = Date.now();
-  const tick = () => { const v = cond(); if (v) return resolve(v); if (Date.now() - start > ms) return reject(new Error('timeout')); setTimeout(tick, 10); };
+  // 조건이 Promise를 돌려주면 기다린다(비동기 조건이 곧바로 참으로 보이지 않게).
+  const tick = async () => { const v = await cond(); if (v) return resolve(v); if (Date.now() - start > ms) return reject(new Error('timeout')); setTimeout(tick, 10); };
   tick();
 });
 const repo = 'C:\\Work\\Repo';
@@ -96,6 +97,8 @@ test('PTY 시작·출력: GUI와 CLI 관찰자 둘이 같은 오프셋으로 받
 
 test('입력 소유권: GUI가 입력하면 잡고, CLI는 claim 없이 not-owner·GUI가 잡고 있으면 busy, GUI가 끊기면 CLI가 잡는다', async () => {
   const a = await boot();
+  // 소유권 규칙만 본다: CLI 입력 제어(control.json input)는 켠다(꺼짐 거절은 아래 T24 시험).
+  require('../main/control-store.cjs').createControlStore(a.root).set({ input: true });
   try {
     const gui = await open(a.root, 'gui');
     const cli = await open(a.root, 'cli');
@@ -462,5 +465,77 @@ test('체크포인트 저장 실패: 실행은 계속되고 창에 경고, 다�
     await gui.request('pty-spawn', { id: 'p2', file: 'x.exe', cwd: repo }, { scope });
     await wait(async () => (await gui.request('ping')).disk === null);
     gui.close();
+  } finally { cleanup(a); }
+});
+
+test('T24 CLI 제어: control.json이 꺼져 있으면 입력·시작 거절(control-off), 에이전트 터미널은 agentPanes도 필요. 감사 기록에 남는다', async () => {
+  const appDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-app-'));
+  const a = await boot({ options: { appDir, shellExe: 'C:\\fake\\powershell.exe' } });
+  const { createControlStore } = require('../main/control-store.cjs');
+  const store = createControlStore(a.root);
+  try {
+    const gui = await open(a.root, 'gui');
+    await gui.request('pty-spawn', { id: 'agent1', file: 'x.exe', cwd: repo, meta: { launcher: 'claude' } }, { scope });
+    await gui.request('release', { id: 'agent1' }, { scope });
+    const cli = await open(a.root, 'cli');
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-cwd-'));
+    const launchScope = { project: cwd };
+    let error = await cli.request('pty-launch', { launcher: 'shell', cwd }, { scope: launchScope }).catch(e => e);
+    assert.equal(error.code, 'control-off');
+    error = await cli.request('claim', { id: 'agent1' }, { scope }).catch(e => e);
+    assert.equal(error.code, 'control-off');
+    store.set({ input: true, start: true });
+    error = await cli.request('claim', { id: 'agent1' }, { scope }).catch(e => e);
+    assert.equal(error.code, 'pane-denied', '에이전트 터미널');
+    store.set({ agentPanes: true });
+    await cli.request('claim', { id: 'agent1' }, { scope });
+    await cli.request('pty-input', { id: 'agent1', text: 'hello\r' }, { scope });
+    assert.deepEqual(a.pty.made[0].writes, ['hello\r']);
+    // 시작: 서비스가 실행 명세를 만든다(prompt.ps1, HERMIT_ENV, 상태 파일).
+    const launched = await cli.request('pty-launch', { launcher: 'claude', cwd }, { scope: launchScope });
+    assert.match(launched.id, /^cli-/);
+    const made = a.pty.made[1];
+    assert.equal(made.file, 'C:\\fake\\powershell.exe');
+    assert.deepEqual(made.args.slice(0, 7), ['-NoLogo', '-ExecutionPolicy', 'Bypass', '-NoExit', '-File', path.join(appDir, 'prompt.ps1'), '-WorkbenchStartup']);
+    assert.equal(made.opts.env.HERMIT_ENV, '1');
+    assert.equal(made.opts.env.HERMIT_PANE_ID, launched.id);
+    assert.equal(made.opts.env.HERMIT_STATUS_FILE, path.join(a.root, 'status', 'connection.json'));
+    assert.equal(launched.meta.initiator, 'cli');
+    error = await cli.request('pty-launch', { launcher: 'cmd', cwd }, { scope: launchScope }).catch(e => e);
+    assert.equal(error.code, 'invalid');
+    error = await cli.request('pty-launch', { launcher: 'shell', cwd }, { scope }).catch(e => e);
+    assert.equal(error.code, 'out-of-scope');
+    const lines = fs.readFileSync(path.join(a.root, 'runs', 'control-audit.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+    assert.deepEqual(lines.map(l => [l.op, l.ok, l.code]).slice(0, 4), [['pty-launch', false, 'control-off'], ['claim', false, 'control-off'], ['claim', false, 'pane-denied'], ['claim', true, null]]);
+    assert.ok(lines.every(l => l.origin === 'cli' && !('text' in l)), '입력 글은 남기지 않는다');
+    assert.equal(lines.some(l => l.op === 'pty-spawn'), false, '창의 명령은 남기지 않는다');
+    gui.close(); cli.close();
+  } finally { cleanup(a); }
+});
+
+test('T24 출력 읽기·조회·끝난 실행·훅 상태·spawn 사건', async () => {
+  const a = await boot();
+  try {
+    const events = [];
+    const gui = await open(a.root, 'gui', events);
+    await gui.request('subscribe', { executions: true });
+    await gui.request('pty-spawn', { id: 'p1', file: 'x.exe', cwd: repo }, { scope });
+    await wait(() => events.some(([ev, d]) => ev === 'spawn' && d.id === 'p1'));
+    a.pty.made[0].emit('abc');
+    a.pty.made[0].emit('def');
+    const cli = await open(a.root, 'cli');
+    await wait(async () => (await cli.request('output-read', { id: 'p1' })).text === 'abcdef');
+    const part = await cli.request('output-read', { id: 'p1', after: 3, limit: 2 });
+    assert.deepEqual([part.from, part.to, part.text, part.done], [3, 5, 'de', false]);
+    a.hooks.fire('p1', 'waiting', 'Notification');
+    assert.equal((await cli.request('inspect', { id: 'p1' })).execution.hook.state, 'waiting');
+    a.pty.made[0].exit(3);
+    await wait(async () => (await cli.request('inspect', { id: 'p1' })).execution.state === 'failed');
+    const done = (await cli.request('inspect', { id: 'p1' })).execution;
+    assert.equal(done.exitCode, 3);
+    assert.equal((await cli.request('output-read', { id: 'p1' })).done, true, '끝난 뒤에도 남은 출력은 읽힌다');
+    const error = await cli.request('inspect', { id: 'nope' }).catch(e => e);
+    assert.equal(error.code, 'unknown-target');
+    gui.close(); cli.close();
   } finally { cleanup(a); }
 });

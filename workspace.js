@@ -3216,6 +3216,13 @@ appSettings.addEventListener('toggle', () => { if (appSettings.open) refreshServ
     }
     if (appSettings.open) refreshServiceSettings();
   });
+  // T24: CLI·MCP가 연 터미널을 탭으로 받는다(시작 때 살아 있던 것은 restoreWorkbenchLayout이 받는다).
+  api.onServiceAdopt?.(live => {
+    if (!live?.id || panes.has(live.id)) return;
+    openWorkspace(live.cwd, 'shell', undefined, undefined, workAreaFor(), false, next => { next.attachLive = live; })
+      .then(() => toast((live.meta?.initiator === 'mcp' ? 'MCP' : 'CLI') + '가 터미널을 열었습니다: ' + (String(live.cwd).split(/[\\/]/).filter(Boolean).at(-1) || live.cwd), { kind: 'info', timeout: 4000 }))
+      .catch(report);
+  });
   // T23: 이전 서비스가 정리하지 못하고 끝난 실행(장애·재부팅). 자동 재실행은 없고, 탭은 저장된 기록으로 다시 연다.
   api.onServiceRecovered?.(list => {
     const ptys = list.filter(item => item.kind === 'pty');

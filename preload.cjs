@@ -160,6 +160,7 @@ contextBridge.exposeInMainWorld('workbench', {
   onServiceState: callback => ipcRenderer.on('service-state', (_, value) => callback(value)),
   onServiceWarning: callback => ipcRenderer.on('service-warning', (_, value) => callback(value)),
   onServiceRecovered: callback => ipcRenderer.on('service-recovered', (_, value) => callback(value)),
+  onServiceAdopt: callback => ipcRenderer.on('service-adopt', (_, value) => callback(value)),
   copy: text => ipcRenderer.invoke('copy', text),
   readClipboard: () => ipcRenderer.invoke('clipboard-read'),
   // 끌어 놓은 파일의 실제 경로(Electron 32부터 File.path가 없다).

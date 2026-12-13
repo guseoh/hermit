@@ -58,8 +58,9 @@ const ops = Object.freeze({
   wait: { summary: '상태 대기', request: { type: 'object', required: ['id'], properties: { id, until: { type: 'array', items: { type: 'string' } }, timeoutMs: { type: 'integer', minimum: 0 } } }, result: success({ id, state: { type: 'string' }, timedOut: { type: 'boolean' } }, ['id', 'state']) },
   input: { summary: '입력 보내기', request: { type: 'object', required: ['id', 'text'], properties: { id, text: { type: 'string', maxLength: 65536 }, submit: { type: 'boolean' } } }, result: success({ id, bytes: { type: 'integer' } }, ['id']) },
   start: {
-    summary: '실행 시작', request: { type: 'object', required: ['kind', 'cwd'], properties: { kind: { enum: ['shell', 'claude', 'codex'] }, cwd: { type: 'string' }, args: { type: 'array', items: { type: 'string' } } } },
-    result: success({ execution }, ['execution'])
+    summary: '실행 시작(실행 서비스가 띄우면 execution, 창에 맡기면 execution:null + pending:true)',
+    request: { type: 'object', required: ['kind', 'cwd'], properties: { kind: { enum: ['shell', 'claude', 'codex', 'agy'] }, cwd: { type: 'string' } } },
+    result: success({ execution: { oneOf: [execution, { type: 'null' }] }, pending: { type: 'boolean' } }, ['execution'])
   },
   cancel: { summary: '실행 끝내기', request: { type: 'object', required: ['id'], properties: { id } }, result: success({ id, state: { type: 'string' } }, ['id']) },
   events: { summary: '실시간 사건(공통 형식)', request: { type: 'object', properties: { kinds: { type: 'array', items: { type: 'string' } }, after: { type: 'integer', minimum: 0 } } }, result: event },

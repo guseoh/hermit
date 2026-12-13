@@ -15,7 +15,7 @@ function gapLine({ from, to, reason }) {
 function createServiceHost({
   root, appDir, execPath, appVersion = '0.0.0', env = process.env, entry,
   ensureImpl = client.ensure, connectImpl = client.connect, locateImpl = client.locate,
-  onOutput = () => {}, onExit = () => {}, onHook = () => {}, onWarning = () => {}, onState = () => {}, onGuiRequest = () => {}, onChat = () => {},
+  onOutput = () => {}, onExit = () => {}, onHook = () => {}, onWarning = () => {}, onState = () => {}, onGuiRequest = () => {}, onChat = () => {}, onSpawn = () => {},
   log = () => {}, retryMs = [300, 600, 1200, 2500, 5000], heartbeatMs = 5000, heartbeatTimeoutMs = 15000
 }) {
   let conn = null, epoch = null, stopped = false, connecting = null, state = 'offline', mismatch = null;
@@ -54,6 +54,9 @@ function createServiceHost({
       const held = replaying.get(data?.chatId);
       if (held) held.push({ seq, payload: data });
       else onChat(data);
+    } else if (ev === 'spawn') {
+      // T24: 창이 아닌 곳(CLI·MCP)이 연 터미널. 창이 연 것은 meta.initiator가 없다(응답보다 사건이 먼저 와도 구분된다).
+      if (!attached.has(data.id) && data.meta?.initiator && data.meta.initiator !== 'gui') onSpawn(data);
     } else if (ev === 'hook') onHook(data);
     else if (ev === 'warning') onWarning(data);
     else if (ev === 'gui-request') onGuiRequest(data);
@@ -187,8 +190,9 @@ function createServiceHost({
       if (attached.has(id)) throw Object.assign(new Error('이미 붙은 터미널입니다.'), { code: 'duplicate' });
       attached.set(id, { cwd: live.cwd, generation: live.generation, offset: 0 });
       await c.request('subscribe', { output: [id], after: { offsets: { [id]: 0 } } });
-      // 다시 켠 창이 입력 소유권을 넘겨받는다(끊기는 중인 옛 연결이 첫 입력을 busy로 막지 않게).
-      await c.request('claim', { id, takeover: true }, { scope: { project: live.cwd } }).catch(e => log('claim ' + (e.code ?? e.message)));
+      // 누가 입력 소유권을 들고 있으면(끊기는 중인 옛 창 연결) 넘겨받아 첫 입력이 busy로 막히지 않게 한다.
+      // 비어 있으면 잡지 않는다: CLI가 연 터미널을 창이 보기만 하는 동안 CLI 입력이 막히지 않고, 사람이 치면 그때 잡는다.
+      if (live.owner) await c.request('claim', { id, takeover: true, ttl: 3000 }, { scope: { project: live.cwd } }).catch(e => log('claim ' + (e.code ?? e.message)));
       return live;
     },
     async live() { const c = await ready(); return (await c.request('live')).executions.filter(e => !attached.has(e.id)); },

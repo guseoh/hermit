@@ -3,18 +3,26 @@
 // 종료 코드(새 명령): 0 성공 · 1 실패 · 2 사용법 · 3 결과 미확인 · 4 연결 없음 · 5 거절 · 6 충돌 · 124 시간 초과.
 // hermit job …은 예전 종료 코드를 그대로 쓴다(main/background.cjs runCli).
 //   hermit-cli.cjs [--root <데이터 폴더>] [--json] control [show] | control set <항목> on|off | doctor | api schema [명령] | job …
+//     | runs | run <ID> | run output <ID> [--after n] [--follow] | run result|wait|cancel <ID> | run input <ID> <글> [--no-submit]
+//     | run start <shell|claude|codex|agy> --cwd <폴더> | events [--kinds pty,chat] [--output] [--id ID]
 const path = require('node:path');
 
+const VALUE_OPTIONS = new Set(['after', 'until', 'timeout', 'cwd', 'kinds', 'id']);
+const FLAG_OPTIONS = new Set(['follow', 'no-submit', 'output']);
 function parse(argv) {
-  const out = { json: false, root: null, rest: [] };
+  const out = { json: false, root: null, rest: [], opts: {} };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--json') out.json = true;
     else if (arg === '--root') out.root = argv[++i] ?? null;
+    else if (arg.startsWith('--') && VALUE_OPTIONS.has(arg.slice(2))) out.opts[arg.slice(2)] = argv[++i] ?? '';
+    else if (arg.startsWith('--') && FLAG_OPTIONS.has(arg.slice(2))) out.opts[arg.slice(2)] = true;
     else out.rest.push(arg);
   }
   return out;
 }
+const list = value => typeof value === 'string' && value ? value.split(',').map(x => x.trim()).filter(Boolean) : null;
+const folder = value => value ? String(value).split(/[\\/]/).filter(Boolean).at(-1) ?? value : '-';
 
 function resolveRoot(explicit, env = process.env) {
   if (explicit) return path.resolve(explicit);
@@ -31,6 +39,19 @@ function human(command, value) {
     return value.checks.map(check => stateMark[check.state] + ' ' + check.label.padEnd(10) + ' ' + check.detail).join('\n') +
       '\n' + (value.healthy ? '문제 없음' : '문제가 있습니다');
   }
+  if (command === 'runs') {
+    if (!value.executions.length) return '실행 없음 (' + value.via + ')';
+    return value.executions.map(e => [e.id.padEnd(38), e.kind.padEnd(5), String(e.meta?.hook?.state ?? e.state).padEnd(10), e.owner.padEnd(8), (e.label ?? '').padEnd(7), folder(e.cwd)].join(' ')).join('\n') + '\n(' + value.via + ')';
+  }
+  if (command === 'run' && value.execution) {
+    const e = value.execution;
+    return e ? [e.id, e.kind, e.meta?.hook?.state ?? e.state, e.owner, e.cwd ?? ''].join('  ') : '시작을 창에 맡겼습니다(창이 새 탭을 엽니다).';
+  }
+  if (command === 'run' && 'text' in value) return value.text;
+  if (command === 'run' && 'timedOut' in value) return value.timedOut ? '시간 초과 (' + value.state + ')' : value.state;
+  if (command === 'run' && 'exitCode' in value) return value.state + (value.exitCode != null ? ' (종료 코드 ' + value.exitCode + ')' : '');
+  if (command === 'run' && value.pending) return '시작을 창에 맡겼습니다(창이 새 탭을 엽니다).';
+  if (command === 'run') return 'ok';
   if (command === 'control') {
     const { ITEMS } = require('./main/control-store.cjs');
     const { values, stored, reasons } = value.control;
@@ -54,10 +75,65 @@ async function main(argv, { write = line => process.stdout.write(line + '\n'), e
     else value = fail('local', 'usage', '사용: hermit control [show] | hermit control set <항목> on|off');
   } else if (command === 'doctor') value = await api.doctor();
   else if (command === 'api' && sub === 'schema') value = api.apiSchema(rest[0]);
-  else value = fail('local', 'usage', '사용: hermit control | doctor | api schema [명령] | job …');
+  else if (command === 'runs') value = await api.executions();
+  else if (command === 'events') return streamEvents(api, opts, write);
+  else if (command === 'run') {
+    const o = opts.opts;
+    const target = rest[0];
+    const need = (ok, usage) => ok ? null : fail('local', 'usage', '사용: ' + usage);
+    if (sub === 'output') {
+      value = need(target, 'hermit run output <ID> [-After n] [-Follow]');
+      if (!value && o.follow) return followOutput(api, target, Number(o.after ?? 0) || 0, opts.json, write);
+      value ??= await api.output(target, { after: Number(o.after ?? 0) || 0 });
+    } else if (sub === 'result') value = need(target, 'hermit run result <ID>') ?? await api.result(target);
+    else if (sub === 'wait') value = need(target, 'hermit run wait <ID> [-Until …] [-Timeout 초]') ?? await api.wait(target, { ...(list(o.until) ? { until: list(o.until) } : {}), timeoutMs: Math.max(0, Number(o.timeout ?? 120)) * 1000 });
+    else if (sub === 'input') value = need(target && rest.length > 1, 'hermit run input <ID> <글> [-NoSubmit]') ?? await api.input(target, rest.slice(1).join(' '), { submit: !o['no-submit'] });
+    else if (sub === 'start') value = need(target, 'hermit run start <shell|claude|codex|agy> -Cwd <폴더>') ?? await api.start(target, o.cwd ? path.resolve(o.cwd) : process.cwd());
+    else if (sub === 'cancel') value = need(target, 'hermit run cancel <ID>') ?? await api.cancel(target);
+    else value = need(sub, 'hermit run <ID> | output | result | wait | input | start | cancel') ?? await api.inspect(sub);
+  }
+  else value = fail('local', 'usage', '사용: hermit runs | run … | events | control | doctor | api schema [명령] | job …');
   write(opts.json ? JSON.stringify(value) : human(command, value));
+  return exitFor(command, sub, value);
+}
+
+function exitFor(command, sub, value) {
   if (!value.ok) return value.error.exit;
   if (command === 'doctor' && !value.healthy) return 1;
+  if (command === 'run' && sub === 'wait' && value.timedOut) return 124;
+  if (command === 'run' && sub === 'result') {
+    if (['failed', 'lost'].includes(value.state) || (value.exitCode != null && value.exitCode !== 0)) return 1;
+    if (value.state === 'uncertain') return 3;
+    if (['running', 'starting', 'awaiting_approval', 'cancelling'].includes(value.state)) return 6;
+  }
+  return 0;
+}
+
+// 출력 따라가기: 기본은 받은 글을 그대로, --json이면 조각마다 한 줄 JSON. Ctrl+C로 멈추면 종료 코드 0.
+async function followOutput(api, id, after, json, write) {
+  const controller = new AbortController();
+  process.once('SIGINT', () => controller.abort());
+  const result = await api.follow(id, { after, signal: controller.signal, onChunk: (text, meta) => {
+    if (json) write(JSON.stringify({ type: meta.gap ? 'gap' : 'output', id, text, ...meta }));
+    else if (meta.gap) process.stdout.write('\n— 출력 ' + Math.round((meta.gap.to - meta.gap.from) / 1024) + ' KB 누락 —\n');
+    else process.stdout.write(text);
+  } });
+  if (json) write(JSON.stringify(result));
+  else if (!result.ok) write('\n오류(' + result.error.code + '): ' + result.error.message);
+  return result.ok ? 0 : result.error.exit;
+}
+
+// 사건 구독: 한 줄에 사건 하나(공통 형식). 사람용은 짧은 줄. Ctrl+C로 멈춘다.
+async function streamEvents(api, opts, write) {
+  const controller = new AbortController();
+  process.once('SIGINT', () => controller.abort());
+  const o = opts.opts;
+  const result = await api.events({ kinds: list(o.kinds), output: !!o.output, id: o.id ?? null, signal: controller.signal, onEvent: event => {
+    if (opts.json) write(JSON.stringify(event));
+    else write(new Date(event.at).toLocaleTimeString('ko-KR', { hour12: false }) + ' ' + event.kind + ' ' + (event.id ?? '-') + ' ' + event.type +
+      (event.data?.state ? ' ' + event.data.state : '') + (event.type === 'output' ? ' ' + JSON.stringify(String(event.data.text).slice(0, 60)) : ''));
+  } });
+  if (!result.ok) { write(opts.json ? JSON.stringify(result) : '오류(' + result.error.code + '): ' + result.error.message); return result.error.exit; }
   return 0;
 }
 

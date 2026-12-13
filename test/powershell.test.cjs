@@ -60,8 +60,15 @@ test('프롬프트에서 직접 친 에이전트 CLI를 started;<이름>으로 �
 
 test('앱이 스크립트를 실행하는 PowerShell에는 -ExecutionPolicy Bypass가 붙는다', () => {
   const read = file => fs.readFileSync(path.join(root, file), 'utf8');
-  // 터미널: 인자 배열을 만든 뒤 -File prompt.ps1을 붙인다.
-  assert.match(read('main.cjs'), /const args = \['-NoLogo', '-ExecutionPolicy', 'Bypass'\];/);
+  // 터미널: 인자 배열을 만든 뒤 -File prompt.ps1을 붙인다(main과 실행 서비스가 같이 쓰는 main/terminal-launch.cjs).
+  assert.match(read('main/terminal-launch.cjs'), /const args = \['-NoLogo', '-ExecutionPolicy', 'Bypass'\];/);
+  assert.match(read('main.cjs'), /require\('\.\/main\/terminal-launch\.cjs'\)\.promptArgs\(/);
+  const { promptArgs } = require('../main/terminal-launch.cjs');
+  for (const launcher of ['shell', 'claude', 'claude-login']) {
+    const args = promptArgs({ launcher, promptScript: 'C:\\app\\prompt.ps1' });
+    assert.deepEqual(args.slice(0, 3), ['-NoLogo', '-ExecutionPolicy', 'Bypass'], launcher);
+    assert.ok(args.indexOf('-File') > 2);
+  }
   // 에이전트 확인·Codex 서버: -File 바로 앞(같은 인자 배열)에 Bypass가 있어야 한다.
   const source = read('agent.cjs');
   const launches = [...source.matchAll(/'-File'/g)];

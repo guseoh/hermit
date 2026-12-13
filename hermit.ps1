@@ -9,6 +9,13 @@
 #   hermit control [show] | control set <항목> on|off [-Json]   외부 제어 설정(창이 없어도 적용, userData\control.json)
 #   hermit doctor [-Json]                       연결·실행 서비스·제어·버전 진단
 #   hermit api schema [명령] [-Json]            로컬 API 요청·응답 스키마
+#   hermit runs [-Json]                         실행 목록(실행 서비스·창·독립 작업 합침)
+#   hermit run <ID> | run result <ID> | run wait <ID> [-Until exit,done,waiting] [-Timeout 초]
+#   hermit run output <ID> [-After n] [-Follow]  출력(실행 서비스 고리 버퍼·작업 출력). -Follow는 끝날 때까지 이어 받음
+#   hermit run input <ID> <글> [-NoSubmit]       입력(외부 제어 input, 에이전트 터미널은 agentPanes도). 세션 보호 적용
+#   hermit run start <shell|claude|codex|agy> -Cwd <폴더>   새 Hermit 터미널(외부 제어 start). 창이 없으면 실행 서비스가 띄움
+#   hermit run cancel <ID>                       끝내기
+#   hermit events [-Kinds pty,chat] [-Output] [-Id ID] [-Json]   실시간 사건(공통 형식, 한 줄에 하나)
 #   hermit remote <SSH 별칭> [-RunId ID]                    호스트에 설치된 hermit job list를 읽는다.
 #   hermit status [-Watch] [-Interval 2] [-Json]   읽기만 한다(늘 허용).
 #   hermit send <터미널 ID> <글>                  터미널에 입력 보내기(설정 > 작업공간 '외부 제어 허용'을 켰을 때만).
@@ -54,7 +61,12 @@ param(
     [switch]$Parent,
     [Alias('Run')][string]$RunId = '',
     [Alias('Node')][string]$NodeId = '',
-    [string]$Title = ''
+    [string]$Title = '',
+    [switch]$Follow,
+    [int]$After = -1,
+    [string]$Kinds = '',
+    [switch]$Output,
+    [string]$Id = ''
 )
 
 function Get-HermitConnection {
@@ -210,6 +222,26 @@ switch ($Command) {
         $jobArgs = if ($Target -eq 'wait') { @('job', 'wait', $Rest[0], "$Timeout") } else { @('job', $Target) + @($Rest | Where-Object { $_ -ne $null }) }
         $Json = $false
         Invoke-HermitCli $jobArgs
+    }
+    'runs' { Invoke-HermitCli @('runs') }
+    'run' {
+        # 이미 있는 터미널을 건드리는 입력·닫기는 send·close와 같은 세션 보호(HERMIT_ENV=1 또는 -External)를 거친다.
+        if ($Target -in @('input', 'cancel')) { Assert-HermitSessionGuard '' }
+        $runArgs = @('run') + @(@($Target) + @($Rest) | Where-Object { $_ })
+        if ($PSBoundParameters.ContainsKey('Until')) { $runArgs += @('--until', $Until) }
+        if ($PSBoundParameters.ContainsKey('Timeout')) { $runArgs += @('--timeout', "$Timeout") }
+        if ($Cwd) { $runArgs += @('--cwd', $Cwd) }
+        if ($NoSubmit) { $runArgs += '--no-submit' }
+        if ($Follow) { $runArgs += '--follow' }
+        if ($After -ge 0) { $runArgs += @('--after', "$After") }
+        Invoke-HermitCli $runArgs
+    }
+    'events' {
+        $eventArgs = @('events')
+        if ($Kinds) { $eventArgs += @('--kinds', $Kinds) }
+        if ($Output) { $eventArgs += '--output' }
+        if ($Id) { $eventArgs += @('--id', $Id) }
+        Invoke-HermitCli $eventArgs
     }
     'control' { Invoke-HermitCli (@('control') + @(@($Target) + @($Rest) | Where-Object { $_ })) }
     'doctor' { Invoke-HermitCli @('doctor') }

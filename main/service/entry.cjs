@@ -50,7 +50,7 @@ const chatFactory = process.env.HERMIT_SERVICE_CHAT === '0' ? null : ({ sendEven
 };
 
 const service = createService({
-  root, appVersion, idleMs, log, jobsHost, chatFactory, evidence: require('./evidence.cjs').capture,
+  root, appVersion, idleMs, log, jobsHost, chatFactory, evidence: require('./evidence.cjs').capture, appDir,
   ptyFactory: (file, args, options) => pty.spawn(file, args, options),
   hookFactory: ({ directory, isPane, onEvent }) => createHookServer({ directory, script: path.join(appDir, 'agent-hook.ps1'), isPane, onEvent }),
   onAttention: () => {

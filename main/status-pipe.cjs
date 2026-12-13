@@ -367,7 +367,8 @@ function createStatusServer({ folder, runs, snapshot, control, executionSnapshot
       case 'browser':
       case 'layout': {
         if (scope) return { ok: false, error: 'cap-denied', op: message.op };
-        if (!control.enabled()) return { ok: false, error: 'control-disabled' };
+        // T24: 새 터미널 열기(spawn)는 '실행 시작' 제어로도 허용한다(hermit run start가 창에 맡길 때).
+        if (!control.enabled() && !(message.op === 'spawn' && control.startAllowed?.())) return { ok: false, error: 'control-disabled' };
         if (message.op === 'layout') {
           const mode = String(message.mode ?? '');
           if (!['mux', 'board', 'mission', 'review'].includes(mode)) return { ok: false, error: 'invalid' };
