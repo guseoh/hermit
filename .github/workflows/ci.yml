@@ -25,8 +25,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      # 릴리스 워크플로와 같은 창 스모크(전체). main에 병합한 뒤에야 깨진 걸 알면 릴리스가 멈추므로 PR에서 먼저 본다.
+      # PR에서는 핵심 창 스모크만 빠르게 돌린다(전체 120개 시나리오는 smoke-full.yml 수동 실행 및 release.yml에서 수행).
       - name: Install Electron runtime
         run: npx --no install-electron
-      - name: Test Electron workspace
+      - name: Test Electron workspace (core smoke)
+        env:
+          HERMIT_SMOKE_ONLY: 10-shell-profiles,11-terminal-webgl,80-commit-box,9z7-pr-tab-usage-bar,t09-git-layout,t11-scroll-restore
         run: node test/ui-smoke.cjs
