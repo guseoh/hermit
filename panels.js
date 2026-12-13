@@ -19,21 +19,28 @@ let onWorkspaceLayoutChanged;
 const panelDirections = { right: '오른쪽', down: '아래', left: '왼쪽', up: '위' };
 
 // Icons come from icons.js (Lucide) or hermitIconPack (Nerd Font / ASCII).
+// 이름마다 한 번 만든 SVG를 복제한다(왼쪽 목록을 그릴 때마다 요소·속성을 새로 만들던 비용, 13행에서 약 1.7ms).
+const panelIconTemplates = new Map();
 function setPanelIconSvg(element, name) {
   const nodes = iconNodes[name];
   if (!element || !nodes) return;
-  const ns = 'http://www.w3.org/2000/svg';
-  const icon = document.createElementNS(ns, 'svg');
-  icon.setAttribute('viewBox', '0 0 24 24');
-  icon.setAttribute('aria-hidden', 'true');
-  icon.classList.add('workbench-icon');
-  icon.dataset.iconName = name;
-  for (const [tag, attributes] of nodes) {
-    const child = document.createElementNS(ns, tag);
-    for (const [key, value] of Object.entries(attributes)) child.setAttribute(key, value);
-    icon.append(child);
+  let template = panelIconTemplates.get(name);
+  if (!template || template.nodes !== nodes) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const icon = document.createElementNS(ns, 'svg');
+    icon.setAttribute('viewBox', '0 0 24 24');
+    icon.setAttribute('aria-hidden', 'true');
+    icon.classList.add('workbench-icon');
+    icon.dataset.iconName = name;
+    for (const [tag, attributes] of nodes) {
+      const child = document.createElementNS(ns, tag);
+      for (const [key, value] of Object.entries(attributes)) child.setAttribute(key, value);
+      icon.append(child);
+    }
+    template = { nodes, icon };
+    panelIconTemplates.set(name, template);
   }
-  element.replaceChildren(icon);
+  element.replaceChildren(template.icon.cloneNode(true));
 }
 window.setPanelIconSvg = setPanelIconSvg;
 function setPanelIcon(element, name) {
@@ -293,10 +300,15 @@ function splitArea(area, direction) {
   return newSplitTerminal(area.panel, direction, cwd);
 }
 
+const pendingReveals = new WeakSet();
 function revealActiveWorkTab(strip) {
-  const tab = strip.querySelector('.work-tab[data-active=true]');
-  if (!tab || strip.scrollWidth <= strip.clientWidth) return;
-  tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (pendingReveals.has(strip)) return;
+  pendingReveals.add(strip);
+  requestAnimationFrame(() => {
+    pendingReveals.delete(strip);
+    if (!strip.isConnected || strip.scrollWidth <= strip.clientWidth) return;
+    strip.querySelector('.work-tab[data-active=true]')?.scrollIntoView({block:'nearest', inline:'nearest'});
+  });
 }
 
 function orderedAreaTabs(area) {
@@ -681,6 +693,34 @@ contextMenu.popover = 'auto';
 contextMenu.setAttribute('role', 'menu');
 document.body.append(contextMenu);
 
+// T08: 화면에 띄우는 메뉴의 사용 가능 영역 = 창에서 아래 상태 표시줄을 뺀 곳. 메뉴는 이 안에 두고, 넘치면 안에서 스크롤한다.
+function popoverBounds(margin = 4) {
+  const status = document.getElementById('agent-usage');
+  const statusTop = status && status.getClientRects().length ? status.getBoundingClientRect().top : innerHeight;
+  return { left: margin, top: margin, right: innerWidth - margin, bottom: Math.min(innerHeight, statusTop) - margin };
+}
+// 점(x,y) 또는 앵커 사각형 기준으로 놓는다. 아래 공간이 모자라면 위로, 둘 다 모자라면 넓은 쪽에 최대 높이를 준다.
+function placePopover(popover, { x, y, anchor = null, gap = 4 } = {}) {
+  const area = popoverBounds();
+  popover.style.maxHeight = '';
+  const rect = popover.getBoundingClientRect();
+  const top = anchor ? anchor.bottom + gap : y;
+  const above = anchor ? anchor.top - gap : y;
+  const below = area.bottom - top, up = above - area.top;
+  let height = rect.height, place;
+  if (height <= below) place = top;
+  else if (height <= up) place = above - height;
+  else {
+    height = Math.max(80, Math.max(below, up));
+    popover.style.maxHeight = height + 'px';
+    popover.style.overflowY = 'auto';
+    place = below >= up ? top : above - height;
+  }
+  popover.style.left = Math.max(area.left, Math.min(x ?? anchor?.left ?? 0, area.right - rect.width)) + 'px';
+  popover.style.top = Math.max(area.top, Math.min(place, area.bottom - height)) + 'px';
+}
+window.hermitPopoverPlacement = { bounds: popoverBounds, place: placePopover };
+
 function showContextMenu(entries, x, y, label = '메뉴') {
   if (contextMenu.matches(':popover-open')) contextMenu.hidePopover();
   contextMenu.setAttribute('aria-label', label);
@@ -703,9 +743,7 @@ function showContextMenu(entries, x, y, label = '메뉴') {
   contextMenu.style.left = '0px';
   contextMenu.style.top = '0px';
   contextMenu.showPopover();
-  const rect = contextMenu.getBoundingClientRect();
-  contextMenu.style.left = Math.max(4, Math.min(x, innerWidth - rect.width - 4)) + 'px';
-  contextMenu.style.top = (y + rect.height + 4 > innerHeight ? Math.max(4, y - rect.height) : y) + 'px';
+  placePopover(contextMenu, { x, y });
   contextMenu.querySelector('button:not(:disabled)')?.focus();
 }
 // 열린 메뉴 팝오버 안에서는 ↑↓·Home·End로 항목을 옮겨 다닌다(입력칸이 있는 팔레트는 제외).
@@ -915,6 +953,8 @@ function toggleMaximizedPanel(panel) {
 function showWorkAreaTab(tab, area = tab?.workArea) {
   if (!area) return;
   if (area.current === tab) { renderWorkArea(area); return; }
+  // T07: 가려지는 탭 안에 입력 초점이 있으면 푼다(보이지 않는 터미널로 키가 가지 않게).
+  if (area.current?.host.contains(document.activeElement)) document.activeElement.blur();
   if (area.current) area.current.host.hidden = true;
   area.actions.replaceChildren();
   area.current = tab;
@@ -927,9 +967,21 @@ function showWorkAreaTab(tab, area = tab?.workArea) {
     if (tab.panes) refreshPaneControls(tab);
     else area.actions.replaceChildren(...(tab.actions ?? []));
   }
-  renderWorkArea(area);
+  const buttons = [...area.strip.children];
+  if (tab && buttons.length === area.tabs.size && buttons.some(el=>el.workspaceTab===tab) &&
+      buttons.every(el=>area.tabs.has(el.workspaceTab))) {
+    for (const el of buttons) {
+      const selected = el.workspaceTab === tab;
+      if (el.dataset.active === String(selected)) continue;
+      el.dataset.active = String(selected);
+      const button = el.querySelector('[role=tab]');
+      button.setAttribute('aria-selected',String(selected));
+      button.tabIndex = selected ? 0 : -1;
+    }
+    revealActiveWorkTab(area.strip);
+  } else renderWorkArea(area);
   tab?.onShow?.();
-  if (focusedPanel === panel) onWorkspacePanelFocus?.();
+  if (focusedPanel === panel) onWorkspacePanelFocus?.(true);
   window.hermitTerminalRenderer?.syncVisibility?.();
   scheduleFit();
   onWorkspaceLayoutChanged?.();

@@ -55,15 +55,17 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, profile }) 
   assert.equal(await evaluate("byId('patch-float').hidden"), true, '적용 뒤 선택은 비워진다');
 
   // 4) 첫 헝크(3번 줄 변경) 버리기 → 작업 트리에서 되돌아가고 [되돌리기]로 복원된다.
+  // Windows에서 git apply가 파일을 교체하는 찰나에 readFileSync가 ENOENT를 낼 수 있으므로 재시도한다.
+  const readLine3 = () => { try { return fs.readFileSync(path.join(repo, 'a.txt'), 'utf8').split('\n')[2]; } catch { return null; } };
   await waitFor(async () => (await hunkButtons()).length >= 1 && await evaluate(`/line 3 changed/.test(byId('patch-lines').textContent)`), 'panel shows line 3 hunk', 15000);
   await hunkAction(0, 'discard');
-  await waitFor(() => fs.readFileSync(path.join(repo, 'a.txt'), 'utf8').split('\n')[2] === 'line 3', 'hunk discarded', 15000);
+  await waitFor(() => readLine3() === 'line 3', 'hunk discarded', 15000);
   assert.match(fs.readFileSync(path.join(repo, 'a.txt'), 'utf8'), /inserted A/, '다른 변경은 그대로');
   const undo = `[...document.querySelectorAll('button')].find(item => item.textContent === '되돌리기' && item.offsetParent !== null)`;
   await waitFor(() => evaluate(`!!${undo}`), 'undo toast', 10000);
   await shot('fg-g4c-discard-undo');
   await evaluate(`${undo}.click(); 0`);
-  await waitFor(() => fs.readFileSync(path.join(repo, 'a.txt'), 'utf8').split('\n')[2] === 'line 3 changed', 'discard undone', 15000);
+  await waitFor(() => readLine3() === 'line 3 changed', 'discard undone', 15000);
 
   // 5) 스테이징됨 diff: 헝크마다 [스테이지 취소]만. 넣은 두 줄 헝크를 취소하면 인덱스에서 빠진다.
   await openPreview('staged');

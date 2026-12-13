@@ -1,4 +1,8 @@
-module.exports = async ({ evaluate, assert }) => {
+module.exports = async ({ evaluate, assert, shot, waitFor }) => {
+  await evaluate("setDrawer(false); byId('quick-scratch-note').click(); true");
+  await waitFor(() => evaluate('!!window.scratchNotes.current?.host.offsetHeight'), 'quick scratch note');
+  await shot('scratch-quick-note');
+  await evaluate('scratchNotes.close(scratchNotes.current)');
   const result = await evaluate(`(async () => {
     const count = panes.size;
     openScratchChooser();

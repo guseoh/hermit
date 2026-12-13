@@ -4,6 +4,7 @@
 // DOM 없이 node --test로 검증한다.
 import { VALID_MODEL_RE, VALID_EFFORT_VALUES } from './model-switch.mjs';
 import { validGlob, scopesOverlap } from './scope-glob.mjs';
+import { attemptId } from './ids.mjs';
 
 export const NODE_ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 export const DAG_PROVIDERS = Object.freeze(['claude', 'codex', 'agy']);
@@ -291,20 +292,36 @@ const resetRunFields = node => {
 //          · 'report:<id>'(리드·Receipt 보고) · 'schedule'(nextRunnable 다시)
 export function applyNodeEvent(run, event = {}) {
   const node = nodeOf(run, event.nodeId);
-  if (!node || run.kind !== 'dag') return { ok: false, ignored: true, actions: [] };
-  const finishRun = actions => { run.status = deriveRunStatus(run); run.updatedAt = event.at ?? Date.now(); return { ok: true, attempt: node.attempt, actions }; };
+  if (!node || run.kind !== 'dag' || run.status === 'aborted' ||
+      (event.attempt != null && event.attempt !== node.attempt)) return { ok: false, ignored: true, actions: [] };
+  const finishRun = actions => {
+    const entry=node.history?.at(-1);
+    if (entry && entry.attempt===node.attempt && !entry.endedAt) {
+      entry.status=node.status;
+      if (['done','failed','skipped'].includes(node.status)) {
+        entry.endedAt=event.at ?? Date.now();
+        entry.result=event.type==='aborted'?'aborted':node.status;
+        entry.headSha=node.headSha ?? null;
+      }
+    }
+    run.status = deriveRunStatus(run); run.updatedAt = event.at ?? Date.now(); return { ok: true, attempt: node.attempt, actions }; };
 
-  // 사용자 조작(시도 번호와 무관).
+  // 구형 조작에는 시도 번호가 없을 수 있다.
   switch (event.type) {
     case 'start': {
       if (node.status !== 'ready') return { ok: false, ignored: true, actions: [] };
+      if (!node.dependsOn.every(id=>SETTLED.has(nodeOf(run,id)?.status))) return { ok:false, ignored:true, actions:[] };
       node.attempt += 1;
       resetRunFields(node);
+      node.attemptId = attemptId(run.id, node.id, node.attempt);
+      node.inputAttempts = Object.fromEntries(node.dependsOn.map(id=>[id,nodeOf(run,id).attempt]));
+      node.history=[...(node.history ?? []),{attempt:node.attempt,attemptId:node.attemptId,
+        inputAttempts:{...node.inputAttempts},startedAt:event.at ?? Date.now()}].slice(-32);
       node.status = 'running';
       return finishRun(['prepare:' + node.id]);
     }
     case 'approve-gate': {
-      if (node.blockedReason !== 'gate') return { ok: false, ignored: true, actions: [] };
+      if ((event.attemptId && event.attemptId!==attemptId(run.id,node.id,node.attempt+1)) || node.blockedReason !== 'gate') return { ok: false, ignored: true, actions: [] };
       node.gateApproved = true;
       node.status = 'ready';
       node.blockedReason = null;
@@ -443,6 +460,15 @@ export function rerunNode(run, id, { withDependents = false } = {}) {
     resetRunFields(item);
     item.status = 'pending';
     item.gateApproved = false;
+  }
+  // A ready or approval-blocked descendant may still point to the superseded result.
+  for(const dep of dependents){
+    const child=nodeOf(run,dep);
+    if(child.status==='ready'||(child.status==='blocked'&&child.blockedReason==='gate')){
+      child.status='pending';
+      child.blockedReason=null;
+      child.gateApproved=false;
+    }
   }
   if (['failed', 'completed'].includes(run.status)) run.status = 'running';
   run.status = deriveRunStatus(run);

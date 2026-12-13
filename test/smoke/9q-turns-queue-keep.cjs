@@ -23,16 +23,28 @@ module.exports = async ({ evaluate, waitFor, assert }) => {
       window.__queuePasted = [];
       const pane = [...panes.values()].find(p => p.tab.workArea && !p.tab.task && !isAgentLauncher(p.launcher) && !p.exited && p.running);
       window.__queuePane = pane;
-      window.__queuePaste = pane.terminal.paste;
-      pane.terminal.paste = text => window.__queuePasted.push(text);
+      window.__queuePaste = ptyBridge.pasteToActiveTerminal;
+      ptyBridge.pasteToActiveTerminal = async (text, opts) => {
+        if (opts.pane !== pane || !opts.submit || !opts.waitForSubmit || !opts.guard()) throw Error('invalid queue submit');
+        window.__queuePasted.push(text);
+        return new Promise(resolve=>window.__queueAck=resolve);
+      };
       return true;
     })()`);
     await fire('window.__queuePane');
     await fire('window.__queuePane');   // 같은 완료 신호가 겹쳐도 한 번만 보낸다
+    await waitFor(()=>evaluate('!!window.__queueAck'),'paste pending');
+    assert.equal((await queue()).length,2,'제출 확인 전에는 큐를 유지한다');
+    await evaluate('window.__queueAck(true);delete window.__queueAck;true');
     await waitFor(async () => (await queue()).length === 1, 'head sent and removed');
     assert.deepEqual(await evaluate('window.__queuePasted'), ['첫 후속 요청']);
     assert.deepEqual(await queue(), ['둘째 요청']);
+    await fire('window.__queuePane');
+    await waitFor(()=>evaluate('!!window.__queueAck'),'unconfirmed paste');
+    await evaluate('window.__queueAck(false);delete window.__queueAck;true');
+    await waitFor(()=>evaluate('hermitAgentTurns.isPaused("smoke-queue-task")'),'paused after uncertain paste');
+    assert.deepEqual(await queue(), ['둘째 요청']);
   } finally {
-    await evaluate(`(() => { hermitAgentTurns.setQueue?.(${JSON.stringify(taskId)}, []); if (window.__queuePane && window.__queuePaste) window.__queuePane.terminal.paste = window.__queuePaste; delete window.__queuePane; delete window.__queuePaste; delete window.__queuePasted; return true; })()`);
+    await evaluate(`(() => { hermitAgentTurns.clearQueue(${JSON.stringify(taskId)}); if (window.__queuePaste) ptyBridge.pasteToActiveTerminal = window.__queuePaste; delete window.__queueAck; delete window.__queuePane; delete window.__queuePaste; delete window.__queuePasted; return true; })()`);
   }
 };

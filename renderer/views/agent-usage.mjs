@@ -212,6 +212,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const track = el('span', 'usage-mini-bar');
     track.setAttribute('aria-hidden', 'true');
     if (severity) track.dataset.severity = severity;
+    // 조회한 값이 없으면 빈 트랙만 둔다(— 와 함께, 칸 높이가 다른 에이전트와 같게).
+    if (pct === null) track.dataset.empty = 'true';
     const fill = el('span', 'usage-mini-fill');
     fill.style.width = Math.max(0, Math.min(100, pct ?? 0)) + '%';
     track.append(fill);
@@ -235,12 +237,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const weekly = windowText(entry.weekly);
       const five = el('span', 'usage-5h');
       five.append(el('span', 'usage-label', '5h'));
-      if (session.pct !== null) five.append(miniBar(session.pct, session.severity));
+      five.append(miniBar(session.pct, session.severity));
       five.append(el('span', 'usage-pct', session.text));
       if (session.severity) five.dataset.severity = session.severity;
       const week = el('span', 'usage-week');
       week.append(el('span', 'usage-label', '주'));
-      if (weekly.pct !== null) week.append(miniBar(weekly.pct, weekly.severity));
+      week.append(miniBar(weekly.pct, weekly.severity));
       week.append(el('span', 'usage-pct', weekly.text));
       if (weekly.severity) week.dataset.severity = weekly.severity;
       part.append(five, week);
@@ -504,7 +506,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     };
     if (provider === 'claude' && claudeLocal?.today) {
       const today = claudeLocal.today;
-      addRow('오늘 로컬 토큰(이 PC 기록, 한도와 별개)', today.requests ? `${compactTokens(today.tokens)} · ${formatUsd(today.costUsd)} (${today.requests}회)` : '기록 없음');
+      addRow('오늘 로컬 토큰(이 PC 기록, 한도와 별개)', today.requests ? `${compactTokens(today.tokens)} · ${today.unpriced ? '비용 미확인 '+today.unpriced+'회' : formatUsd(today.costUsd)} (${today.requests}회)` : '기록 없음');
     }
     if (entry.updatedAt) {
       const fresh = freshness(entry.updatedAt);
@@ -573,6 +575,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     placePopover(anchorSegment);
   };
 
+  let testLocked = false;
   async function refresh(options) {
     if (loading) return data;
     loading = true;
@@ -581,7 +584,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     rerenderOpen();
     try {
       const next = await api.agentLimitsRefresh(options);
-      if (next) {
+      if (next && !testLocked) {
         data = { ...data, ...next };
         if (next.agy?.status === 'ok') agyExhausted = null;
       }
@@ -631,7 +634,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   api.onAgentLimitsUpdated?.(next => {
-    if (next) data = { ...data, ...next };
+    if (next && !testLocked) data = { ...data, ...next };
     renderStatusBar();
     rerenderOpen();
   });
@@ -646,7 +649,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   });
 
   api.agentLimitsGet?.().then(initial => {
-    if (initial) data = { ...data, ...initial };
+    if (initial && !testLocked) data = { ...data, ...initial };
     renderStatusBar();
   }).catch(() => {});
 
@@ -672,6 +675,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     getQuotaSnapshot,
     get state() { return { data, prefs, agyExhausted, view }; },
     setDataForTest(mock) {
+      // 시험 데이터를 넣은 뒤에는 실제 조회(이 PC의 CLI 기록)가 덮어쓰지 않게 한다.
+      testLocked = true;
       data = { ...data, ...mock };
       renderStatusBar();
       rerenderOpen();

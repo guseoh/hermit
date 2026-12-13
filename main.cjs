@@ -24,19 +24,78 @@ const { capabilities: agentCapabilities } = require('./main/agent-diagnose.cjs')
 const { EventEmitter } = require('node:events');
 const sessionBus = new EventEmitter();
 let agentHooks = null;
+// T22 실행 서비스(main/service). 켜면 새 터미널의 PTY를 사용자별 서비스가 가진다(창을 닫아도 실행 유지).
+// 기본은 꺼짐(G4 전까지). HERMIT_SERVICE=1이거나 데이터 폴더의 service-settings.json이 { enabled: true }일 때만 켠다.
+let serviceHost = null;
+const remoteTerminals = new Map();
 // 앱 밖 `hermit` 명령의 상태 파이프(main/status-pipe.cjs)와 렌더러가 보낸 목록·제어 허용 설정.
 let statusServer = null;
 // U6-C: 리드 대화별 능력 토큰(메모리에만). 상태 파이프가 message.cap을 이 표로 확인한다.
 const capTokens = require('./main/cap-tokens.cjs').createCapTokens();
 let statusView = null;
-let statusControl = false;
-let statusControlAgents = false;
+// T24: 외부 제어 값은 userData/control.json이 기준이다(창·실행 서비스·CLI가 같은 파일을 읽음). 창 localStorage 값은 처음 한 번만 옮긴다.
+let controlStoreValue = null;
+const controlStore = () => (controlStoreValue ??= require('./main/control-store.cjs').createControlStore(app.getPath('userData')));
 // 터미널별 외부 제어 규칙(렌더러의 터미널 메뉴): 터미널 ID → 'allow' | 'deny'.
 let statusPaneRules = new Map();
 // 실행 기록(main/runs.cjs). 훅·터미널 마커의 이벤트를 여기서 정상화하고, 렌더러에는 run-update로 결과만 보낸다.
 let runs = null;
 // 훅이 알린 상태 → 실행 이벤트 종류
 const hookKinds = { working: 'turn-start', waiting: 'turn-wait', done: 'turn-done', failed: 'turn-fail' };
+// 터미널 에이전트(TUI) 상태 알림 하나를 실행 기록에 반영한다. 이 창의 훅 파이프와 실행 서비스의 훅이 같은 길을 쓴다.
+function onAgentHook(paneId, state, event, session, run, meta) {
+  if (!runs) return;
+  const isIdle = event === 'claude-notification' && meta?.kind === 'idle';
+  const kind = isIdle ? 'turn-idle' : hookKinds[state];
+  runs.report({
+    kind, paneId, runId: run, session, event, source: 'hook', agent: String(event).split('-')[0],
+    ...(meta?.kind && !isIdle ? { waitKind: meta.kind } : {}),
+    ...(meta?.detail && !isIdle ? { waitDetail: meta.detail } : {})
+  });
+  sessionBus.emit('refresh', paneId);
+}
+const serviceSettingsFile = () => path.join(app.getPath('userData'), 'service-settings.json');
+function serviceEnabled() {
+  if (process.env.HERMIT_SERVICE === '1') return true;
+  if (process.env.HERMIT_SERVICE === '0') return false;
+  try { return JSON.parse(require('node:fs').readFileSync(serviceSettingsFile(), 'utf8'))?.enabled === true; } catch { return false; }
+}
+function writeServiceSettings(value) {
+  require('node:fs').writeFileSync(serviceSettingsFile(), JSON.stringify(value));
+}
+function startServiceHost() {
+  if (serviceHost) return serviceHost;
+  const { createServiceHost } = require('./main/service/host.cjs');
+  serviceHost = createServiceHost({
+    root: app.getPath('userData'), appDir: __dirname, execPath: process.execPath, appVersion: app.getVersion(),
+    onOutput: (id, text) => remoteTerminals.get(id)?.data(text),
+    onExit: (id, info) => remoteTerminals.get(id)?.exit(info),
+    onHook: data => onAgentHook(data.pane, data.state, data.event, data.session ?? undefined, data.run ?? undefined, data.meta ?? undefined),
+    onChat: payload => {
+      window?.webContents.send('chat-event', payload);
+      if (payload?.type === 'done' && payload.chatId) sessionBus.emit('refresh', payload.chatId);
+    },
+    onWarning: data => window?.webContents.send('service-warning', data),
+    // T24: CLI·MCP가 서비스에 연 터미널을 이 창의 탭으로 받아들인다.
+    onSpawn: data => window?.webContents.send('service-adopt', { id: data.id, cwd: data.cwd, meta: data.meta, pid: data.pid }),
+    onState: data => {
+      window?.webContents.send('service-state', { state: data.state, mismatch: data.mismatch ?? null });
+      // T23: 이전 서비스가 정리하지 못하고 끝났으면(장애·재부팅) 끝난 실행을 알리고 목록을 비운다. 자동 재실행은 없다.
+      if (data.state === 'connected' && data.hello?.recovered > 0) {
+        // §5.6: 시작 때 남긴 Git 증거와 지금이 다르면 changed=true(결과 미확인 · 변경 대조 필요).
+        const evidence = require('./main/service/evidence.cjs');
+        serviceHost.recovered(true).then(async list => {
+          for (const item of list) if (item.kind === 'pty' && item.evidence) item.changed = evidence.changed(item.evidence, await evidence.capture(item.cwd));
+          if (list.length) window?.webContents.send('service-recovered', list);
+        }).catch(() => {});
+      }
+    },
+    log: line => console.warn('[service] ' + line)
+  });
+  serviceHost.start().catch(error => console.warn('[service] start ' + (error.code ?? error.message)));
+  updateTray();
+  return serviceHost;
+}
 // 렌더러가 터미널 마커로 알릴 수 있는 이벤트(턴 시작은 Codex 입력 추정용)
 const rendererRunKinds = new Set(['run-start', 'run-end', 'run-missing', 'turn-start']);
 const { createGitWatcher } = require('./git-watch.cjs');
@@ -125,19 +184,33 @@ ipcMain.on('scrollback-save', (event, entries, keep) => {
   catch { event.returnValue = 0; }
 });
 handle('scrollback-load', id => scrollbackStore.load(scrollbackDirectory(), id));
+
+// T03 작업 큐 권위 기록: 커밋마다 동기 IPC로 받아 임시 파일 → fsync → 교체가 끝난 뒤에만 성공을 돌려준다.
+let queueStore = null;
+const queueStoreFor = () => (queueStore ??= require('./main/queue-store.cjs').createQueueStore(path.join(app.getPath('userData'), 'runs', 'handoffs-v2.json')));
+ipcMain.on('queue-load', event => {
+  try { event.returnValue = trusted(event) ? queueStoreFor().load() : { ok: false, error: 'untrusted' }; }
+  catch { event.returnValue = { ok: false, error: 'read-failed' }; }
+});
+ipcMain.on('queue-save', (event, state, expectedRevision) => {
+  try { event.returnValue = trusted(event) ? queueStoreFor().save(state, expectedRevision ?? null) : { ok: false, error: 'untrusted' }; }
+  catch { event.returnValue = { ok: false, error: 'write-failed' }; }
+});
 handle('scrollback-list', () => scrollbackStore.list(scrollbackDirectory()));
 
-function close(id) {
-  const session = sessions.get(id);
-  if (!session) return;
+function releaseTerminal(id,session,state,exitCode) {
+  if (sessions.get(id)!==session) return;
   sessions.delete(id);
   capTokens.removePane(id);
   sessionTails.delete(id);
   ptyPump?.detach(id);
   updateSleepBlocker();
-  runs?.endPane(id);
-  session.lease?.finish('cancelled');
-  session.kill();
+  runs?.endPane(id,exitCode);
+  session.lease.finish(state);
+}
+
+function close(id) {
+  sessions.get(id)?.lease.dispose();
 }
 
 // Windows 알림(토스트)은 앱 사용자 모델 ID가 있어야 개발 실행(electron.exe)에서도 뜬다.
@@ -149,12 +222,21 @@ if (process.platform === 'win32') app.setAppUserModelId(appUserModelId);
 
 // 창이 포커스되어 있지 않을 때만 알림을 띄운다. 누르면 창을 앞으로 가져오고 해당 작업을 연다.
 const notifications = new Set();
-function notify({ title, body, taskId } = {}) {
+const notified = new Set();
+function notify({ title, body, taskId, eventKey, paneId } = {}) {
   if (typeof title !== 'string' || !title.trim() || title.length > 200 || typeof body !== 'string' || body.length > 1000 ||
-      (taskId !== undefined && (typeof taskId !== 'string' || !/^[0-9a-f-]{36}$/i.test(taskId)))) {
+      (taskId !== undefined && (typeof taskId !== 'string' || !/^[0-9a-f-]{36}$/i.test(taskId))) ||
+      (paneId !== undefined && (typeof paneId !== 'string' || !/^[\w-]{1,100}$/.test(paneId)))) {
     throw new Error('잘못된 알림입니다.');
   }
-  if (!window || window.isFocused() || !Notification.isSupported()) return false;
+  if (typeof eventKey === 'string' && eventKey.length <= 256) {
+    if (notified.has(eventKey)) return true;
+    notified.add(eventKey);
+    if (notified.size > 500) notified.delete(notified.values().next().value);
+  }
+  // 최소화하거나 트레이로 숨긴 창은 보고 있지 않은 것이다. Windows에서 Electron은 최소화 뒤에도 isFocused()가 true로 남는다(G2 U1).
+  const looking = window && window.isFocused() && window.isVisible() && !window.isMinimized();
+  if (!window || looking || !Notification.isSupported()) return false;
   const notice = new Notification({ title, body, icon: path.join(__dirname, 'assets', 'hermit.ico') });
   notifications.add(notice);
   const forget = () => notifications.delete(notice);
@@ -164,7 +246,8 @@ function notify({ title, body, taskId } = {}) {
     if (window.isMinimized()) window.restore();
     window.show();
     window.focus();
-    if (taskId) window.webContents.send('notification-open', taskId);
+    // T05: 토스트·이력과 같은 사건 ID를 돌려 보내 렌더러가 그 항목을 읽음으로 바꾸고 대상(작업·터미널)으로 간다.
+    if (taskId || paneId || eventKey) window.webContents.send('notification-open', taskId ?? null, typeof eventKey === 'string' ? eventKey : null, paneId ?? null);
   });
   notice.on('close', forget);
   notice.on('failed', forget);
@@ -198,7 +281,10 @@ app.setPath('userData', profileOverride ? path.resolve(profileOverride) : path.j
 
 const singleInstance = app.requestSingleInstanceLock();
 if (!singleInstance) app.quit();
-app.on('second-instance', () => showWindow());
+// --tray-only: 실행 서비스가 창이 없을 때 확인이 필요한 사건(승인·입력 대기, 실패)이 오면 이렇게 띄운다(설계 §4.8).
+// 창은 숨긴 채 시작하고(트레이·알림만), 렌더러는 평소처럼 복원·다시 붙기를 한다. 트레이에서 열면 보인다.
+const trayOnly = process.argv.includes('--tray-only');
+app.on('second-instance', (event, argv) => { if (!argv?.includes('--tray-only')) showWindow(); });
 
 // ── 트레이 상주 ──────────────────────────────────────────────────────────
 // 창을 닫아도(설정이 켜져 있으면) 앱은 트레이에 남아 에이전트 작업을 계속한다. 종료는 트레이 메뉴에서.
@@ -223,8 +309,49 @@ function updateTray() {
     { label: parts.length ? parts.join(' · ') : '진행 중인 에이전트 작업 없음', enabled: false },
     ...(pendingUpdate ? [{ type: 'separator' }, { label: '업데이트 설치 후 다시 시작 (v' + pendingUpdate + ')', click: installUpdateNow }] : []),
     { type: 'separator' },
-    { label: '종료', click: () => { quitting = true; app.quit(); } }
+    // 실행 서비스가 켜져 있으면 종료가 둘이다: 창만 끝내고 실행은 서비스에 남기기, 모든 실행을 끝내고 서비스까지 끄기(설계 §4.7).
+    ...(serviceHost ? [
+      { label: 'Hermit 종료 · 실행 유지', click: () => { quitting = true; app.quit(); } },
+      { label: '모든 실행 끝내고 종료…', click: () => { quitStopAll().catch(error => console.warn('[service] stop-all ' + error.message)); } }
+    ] : [{ label: 'Hermit 종료 · 독립 작업 유지', click: () => { quitting = true; app.quit(); } }])
   ]));
+}
+const delayMs = ms => new Promise(resolve => setTimeout(resolve, ms));
+function describeServiceRun(item) {
+  const launcher = item.meta?.launcher && item.meta.launcher !== 'shell' ? item.meta.launcher : '셸';
+  return '· ' + launcher + ' — ' + (item.cwd || '');
+}
+// 서비스의 터미널·채팅을 끝내고, 비면 서비스도 끈다. 승인 대기 중인 독립 작업이 있으면 서비스는 남는다(false).
+async function stopServiceAll() {
+  if (!serviceHost) return true;
+  try { await serviceHost.shutdown('stop-all'); } catch {}
+  for (let i = 0; i < 50; i++) {
+    try { await serviceHost.shutdown('if-idle'); break; }
+    catch (error) { if (error.code !== 'busy') break; await delayMs(200); }
+  }
+  for (let i = 0; i < 25 && require('./main/service/client.cjs').locate(app.getPath('userData')); i++) await delayMs(200);
+  return !require('./main/service/client.cjs').locate(app.getPath('userData'));
+}
+// 끝날 실행 목록을 보이고 확인을 받는다. confirmLabel: 확인 단추 글자.
+async function confirmServiceStop(summary, { message, confirmLabel }) {
+  const total = summary.ptys + summary.chats;
+  const list = summary.executions.slice(0, 12).map(describeServiceRun);
+  if (summary.executions.length > 12) list.push('· 그 밖에 ' + (summary.executions.length - 12) + '개');
+  if (summary.chats) list.push('· 진행 중인 채팅 ' + summary.chats + '개');
+  if (summary.jobs) list.push('· 승인 대기·실행 중인 독립 작업은 끝내지 않습니다(작업은 따로 돕니다).');
+  const parent = window && !window.isDestroyed() && window.isVisible() ? window : null;
+  const options = { type: 'warning', title: 'Hermit', buttons: [confirmLabel, '취소'], defaultId: 1, cancelId: 1, noLink: true,
+    message: total ? message.replace('{n}', String(total)) : '끝낼 실행이 없습니다.', detail: list.join('\n') };
+  const { response } = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
+  return response === 0;
+}
+async function quitStopAll() {
+  const summary = await serviceHost.summary().catch(() => ({ ptys: 0, chats: 0, jobs: false, executions: [] }));
+  if (!await confirmServiceStop(summary, { message: '실행 {n}개를 끝내고 Hermit을 종료합니다.', confirmLabel: '모든 실행 끝내고 종료' })) return false;
+  await stopServiceAll();
+  quitting = true;
+  app.quit();
+  return true;
 }
 function createTray() {
   if (tray) return;
@@ -253,8 +380,22 @@ function notifyUpdateState() {
 }
 let updateQuitDecided = false;
 let systemEnding = false;
+let serviceQuitChecked = false;
 app.on('before-quit', event => {
   quitting = true;
+  // 받아 둔 업데이트가 있고 실행 서비스가 켜져 있으면: 실행이 있으면 설치를 미루고(묻지 않음), 없으면 서비스를 끈 뒤 평소대로 묻는다.
+  if (serviceHost && pendingUpdate && updater && !serviceQuitChecked && !systemEnding && !updateQuitDecided) {
+    event.preventDefault();
+    serviceQuitChecked = true;
+    serviceHost.summary().then(async summary => {
+      if (summary.ptys + summary.chats || summary.jobs) {
+        updater.autoInstallOnAppQuit = false;
+        updateQuitDecided = true;
+        if (Notification.isSupported()) new Notification({ title: 'Hermit 업데이트를 미룹니다', body: '실행 중인 터미널·채팅·작업이 있어 v' + pendingUpdate + ' 설치를 미룹니다. 실행이 끝난 뒤 설치됩니다.' }).show();
+      } else if (!await stopServiceAll()) { updater.autoInstallOnAppQuit = false; updateQuitDecided = true; }
+    }, () => { updater.autoInstallOnAppQuit = false; updateQuitDecided = true; }).finally(() => app.quit());
+    return;
+  }
   if (!updatePrompt.askOnQuit({ pending: pendingUpdate, available: !!updater, decided: updateQuitDecided, systemEnding })) return;
   event.preventDefault();
   updateQuitDecided = true;
@@ -290,10 +431,38 @@ function markUsed() { lastUsedAt = Date.now() - powerMonitor.getSystemIdleTime()
 function windowFocused() { return !!window && !window.isDestroyed() && window.isVisible() && window.isFocused(); }
 function installUpdateNow() {
   if (!updater || !pendingUpdate) return false;
+  // 실행 서비스(Hermit.exe를 Node로 돌림)가 살아 있으면 설치기가 파일을 바꾸지 못한다. 끝날 실행을 보이고 확인을 받는다.
+  if (serviceHost) { installWithService().catch(error => console.warn('[service] install ' + error.message)); return true; }
   quitting = true;
   updateQuitDecided = true;
   updater.quitAndInstall(true, true);
   return true;
+}
+async function installWithService({ confirm = true } = {}) {
+  const summary = await serviceHost.summary().catch(() => null);
+  const busy = summary ? summary.ptys + summary.chats : 0;
+  if (busy && confirm && !await confirmServiceStop(summary, { message: '업데이트를 설치하면 실행 {n}개가 끝납니다.', confirmLabel: '실행 끝내고 설치' })) {
+    quitting = false;
+    updateQuitDecided = false;
+    return false;
+  }
+  if (!await stopServiceAll()) {
+    // 승인 대기 중인 독립 작업이 있어 서비스가 남았다: 설치를 미룬다(작업이 끝나면 다시 시도).
+    quitting = false;
+    updateQuitDecided = false;
+    if (Notification.isSupported()) new Notification({ title: 'Hermit 업데이트를 미룹니다', body: '승인 대기 중인 독립 작업이 있습니다. 작업이 끝나면 설치합니다.' }).show();
+    return false;
+  }
+  quitting = true;
+  updateQuitDecided = true;
+  updater.quitAndInstall(true, true);
+  return true;
+}
+// 유휴 자동 설치·종료 시 설치 판단에 쓰는 서비스 실행 수(비동기로 갱신해 두고 읽는다). 모르면 null(설치하지 않음).
+let serviceBusyCount = null;
+function refreshServiceBusy() {
+  if (!serviceHost) { serviceBusyCount = 0; return; }
+  serviceHost.summary().then(s => { serviceBusyCount = s.ptys + s.chats + (s.jobs ? 1 : 0); }, () => { serviceBusyCount = null; });
 }
 function scheduleIdleInstall() {
   if (idleInstallTimer || !pendingUpdate) return;
@@ -305,6 +474,9 @@ function scheduleIdleInstall() {
     const idleSeconds = updatePrompt.hermitIdleSeconds({ focused, systemIdle, lastUsedAt });
     // 렌더러가 보낸 개수(열린 터미널 전체·파이프라인)에 main의 실행 기록을 더해 본다.
     const turns = updatePrompt.activeTurnRuns(runs?.list() ?? []);
+    // 실행 서비스에 살아 있는 실행이 있으면 설치하지 않는다(창이 꺼져 있어도 돌고 있는 셸·채팅·작업).
+    refreshServiceBusy();
+    if (serviceHost && serviceBusyCount !== 0) return;
     if (!updatePrompt.shouldIdleInstall({ enabled: autoUpdate, pending: pendingUpdate, ...trayState, working: trayState.working + turns, idleSeconds })) return;
     clearInterval(idleInstallTimer);
     idleInstallTimer = null;
@@ -422,7 +594,11 @@ app.whenReady().then(() => {
   }
   runs = createRunStore({
     file: path.join(app.getPath('userData'), 'runs', 'runs.json'),
-    onChange: (run, change) => window?.webContents.send('run-update', run, change)
+    onChange: (run, change) => {
+      // T02: PTY 실행 세대(execution-runtime)에 그 안에서 도는 에이전트 실행·현재 턴을 적는다(조회·상태 파이프가 같은 ID를 본다).
+      if (run.paneId) try { executionRuntime.annotate('pty', run.paneId, { executionId: run.status === 'ended' ? null : run.id, turnId: run.status === 'ended' ? null : run.turn?.turnId ?? null }); } catch {}
+      window?.webContents.send('run-update', run, change);
+    }
   });
   try { runs.load(); } catch {}
   // 터미널 에이전트(TUI) 상태 알림을 받는 파이프. 받은 상태는 실행 기록에 반영한다.
@@ -431,33 +607,32 @@ app.whenReady().then(() => {
       directory: path.join(app.getPath('userData'), 'agent-hooks'),
       script: script('agent-hook.ps1'),
       isPane: id => sessions.has(id),
-      onEvent: (paneId, state, event, session, run, meta) => {
-        const isIdle = event === 'claude-notification' && meta?.kind === 'idle';
-        const kind = isIdle ? 'turn-idle' : hookKinds[state];
-        runs.report({
-          kind, paneId, runId: run, session, event, source: 'hook', agent: String(event).split('-')[0],
-          ...(meta?.kind && !isIdle ? { waitKind: meta.kind } : {}),
-          ...(meta?.detail && !isIdle ? { waitDetail: meta.detail } : {})
-        });
-        sessionBus.emit('refresh', paneId);
-      }
+      onEvent: onAgentHook
     });
   } catch { agentHooks = null; }
+  if (serviceEnabled()) startServiceHost();
   try {
     statusServer = require('./main/status-pipe.cjs').createStatusServer({
       folder: path.join(app.getPath('userData'), 'status'),
       runs,
       caps: capTokens,
+      audit: entry => require('./main/control-audit.cjs').append(app.getPath('userData'), entry),
       snapshot: () => statusView,
       executionSnapshot: executionRuntime.inspect,
+      executionRuntime,
       control: {
-        enabled: () => statusControl,
-        isPane: id => sessions.has(id),
+        enabled: () => controlStore().allowed('input'),
+        // 창이 닫혀 없으면(트레이로 숨긴 창은 있음) 창이 해야 하는 명령은 no-gui로 거절된다.
+        hasGui: () => !!window && !window.isDestroyed(),
+        isPane: id => !!writableTerminal(id),
         // 에이전트를 띄운 터미널이거나, 셸에서 에이전트가 도는 중인 터미널(훅·마커로 실행 기록이 열려 있음).
         isAgentPane: id => sessions.get(id)?.hermitAgent === true || !!runs?.activeForPane(id),
-        agentsAllowed: () => statusControlAgents,
+        agentsAllowed: () => controlStore().allowed('agentPanes'),
+        startAllowed: () => controlStore().allowed('start'),
+        pipelinesAllowed: () => controlStore().allowed('pipelines'),
+        pipeline: spec => window?.webContents.send('external-action', { op: 'pipeline-control', ...spec }),
         paneRule: id => statusPaneRules.get(id) ?? null,
-        input: (id, text) => sessions.get(id)?.write(text),
+        input: (id, text) => sessions.get(id)?.lease.input(text),
         // 닫기는 렌더러가 탭과 함께 정리하게 한다(확인 없이).
         close: id => window?.webContents.send('external-close', id),
         spawn: spec => window?.webContents.send('external-action', { op: 'spawn', ...spec }),
@@ -479,7 +654,7 @@ app.whenReady().then(() => {
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#14161b', symbolColor: '#9aa4b2', height: 30 },
     icon: path.join(__dirname, 'assets', 'hermit.ico'),
-    width: 1320, height: 820, minWidth: 800, minHeight: 470, backgroundColor: '#101216',
+    width: 1320, height: 820, minWidth: 800, minHeight: 470, backgroundColor: '#101216', show: !trayOnly,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true }
   });
   // 개발 실행 창을 작업 표시줄에 고정하거나 다시 열 때도 앱 경로를 넘겨 Hermit으로 뜨게 한다(기본 Electron 창 대신).
@@ -518,10 +693,25 @@ app.whenReady().then(() => {
     return updateSleepBlocker();
   });
   handle('resource-snapshot', async () => {
+    const generations = new Map([...sessions].map(([id,s])=>[id,s.lease.generation]));
     const snapshot = await resourceSnapshot(shellExe, app.getAppMetrics(), sessions);
+    for (const terminal of snapshot.terminals) {
+      const session=sessions.get(terminal.id);
+      if (!session || session.lease.generation!==generations.get(terminal.id)) {
+        terminal.bytes=terminal.cpuMs=null;
+        continue;
+      }
+      const pump=ptyPump?.state(terminal.id);
+      terminal.generation=session.lease.generation;
+      // 펌프와 ACK가 세는 UTF-16 코드 단위를 메모리 바이트로 환산한다.
+      terminal.outputBytes=pump ? 2*(pump.pending+pump.size) : null;
+    }
     if (process.env.HERMIT_JOBS !== '0') {
-      try { snapshot.background = require('./main/background.cjs').list(app.getPath('userData')).slice(0, 10); }
-      catch { snapshot.background = []; }
+      try {
+        const jobs = require('./main/background.cjs').list(app.getPath('userData'));
+        const finished = job => ['done','failed','cancelled'].includes(job.state);
+        snapshot.background = jobs.filter(job=>!finished(job)).concat(jobs.filter(finished).slice(0,10));
+      } catch { snapshot.backgroundUnavailable = true; }
     }
     return snapshot;
   });
@@ -536,16 +726,33 @@ app.whenReady().then(() => {
     return result.filePaths[0] ?? null;
   });
   // 사용량은 공용 Codex 서버에 묻는다(조회용 서버를 따로 띄우지 않는다).
+  const modelCatalog = require('./main/model-catalog.cjs').createCatalog({
+    home:app.getPath('home'),
+    probe:(id,refresh)=>probe(shellExe,id,app.getPath('home'),undefined,{refresh}),
+    loaders:{
+      agy:file=>require('./main/agent-diagnose.cjs').agyModels(file,app.getPath('home'),shellExe),
+      async codex(file) {
+        // 한도 조회 연결은 이전 로그인으로 실행 중일 수 있다.
+        const host = new CodexHost({home:app.getPath('home'), clientInfo:codexHost.clientInfo,
+          start:()=>serverCommand(shellExe,file)});
+        try { return await listCodexModels(host); }
+        finally { await host.shutdown(); }
+      }
+    }
+  });
   handle('codex-models', async () => {
     const installed = await probe(shellExe, 'codex', app.getPath('home'));
     if (!installed) return [];
     codexExecutable ??= installed.file;
-    const result = await codexHost.request('model/list', {limit: 100});
+    return listCodexModels(codexHost);
+  });
+  async function listCodexModels(host) {
+    const result = await host.request('model/list', {limit: 100});
     return (result?.data ?? []).filter(m => !m.hidden && /^[a-z0-9._:-]{1,64}$/i.test(m.model || m.id || '')).map(m => ({
       id: m.model || m.id, label: m.displayName || m.model || m.id, desc: m.isDefault ? 'CLI 기본 모델' : 'Codex 목록',
       efforts: (m.supportedReasoningEfforts ?? []).map(e => e.reasoningEffort).filter(Boolean)
     }));
-  });
+  }
   handle('codex-usage', async () => {
     const installed = await probe(shellExe, 'codex', app.getPath('home'));
     if (!installed) return null;
@@ -689,9 +896,17 @@ app.whenReady().then(() => {
     return shell.openExternal(url.href);
   });
   // 마크다운·터미널 링크: http·https만, 자격 증명이 든 주소는 열지 않는다.
-  handle('open-link', address => {
+  // T12 시험 이음새(패키지가 아닌 실행만): HERMIT_LINK_LOG를 주면 브라우저를 띄우지 않고 그 파일에 주소를 한 줄씩 남긴다.
+  // 호스트가 launch-fail.invalid면 실행 실패를 흉내 낸다(복구 동작 시험). 스모크는 늘 켜고, 실제 브라우저 확인(native)만 끈다.
+  const linkLog = !app.isPackaged && process.env.HERMIT_LINK_LOG;
+  handle('open-link', async address => {
     const url = new URL(address);
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('http·https 링크만 열 수 있습니다.');
+    if (linkLog) {
+      if (url.hostname === 'launch-fail.invalid') throw new Error('기본 브라우저를 실행하지 못했습니다');
+      await fs.appendFile(linkLog, url.href + '\n');
+      return;
+    }
     return shell.openExternal(url.href);
   });
   handle('git-file-history', (...args) => changes.fileHistory(...args));
@@ -714,7 +929,13 @@ app.whenReady().then(() => {
   // 터미널 실행. launcher: shell(Windows PowerShell 5.1)·pwsh·wsl·codex·claude·agy·claude-login.
   // session: 작업 세션의 에이전트 대화 — { id } (Codex: codex resume <id>, Claude Code: 기록이 있으면 --resume <id>,
   // 없으면 --session-id <id>로 새 대화). 에이전트가 끝나도 PowerShell은 남는다(로그인 터미널만 끝낸다).
-  handle('spawn', async (id, cwd, cols, rows, launcher = 'shell', executable, session, launchOptions) => {
+  handle('spawn', async (id, cwd, cols, rows, launcher = 'shell', executable, session, launchOptions, paneMeta) => {
+    // 서비스 모드: 다시 켠 창이 이 터미널을 찾을 수 있게 탭 기록 ID·실행기를 함께 맡긴다.
+    const meta = paneMeta && typeof paneMeta === 'object' ? {
+      historyId: typeof paneMeta.historyId === 'string' && paneMeta.historyId.length <= 100 ? paneMeta.historyId : null,
+      profileId: typeof paneMeta.profileId === 'string' && paneMeta.profileId.length <= 100 ? paneMeta.profileId : null,
+      taskId: typeof paneMeta.taskId === 'string' && paneMeta.taskId.length <= 100 ? paneMeta.taskId : null,
+      launcher } : { launcher };
     if (sessions.has(id)) throw new Error('The terminal is already open.');
     if (!['shell', 'codex', 'claude', 'agy', 'claude-login', 'pwsh', 'wsl', 'gitbash', 'cmd', 'custom'].includes(launcher)) throw new Error('Unknown terminal launcher.');
     if (session != null) {
@@ -728,42 +949,40 @@ app.whenReady().then(() => {
     if (['pwsh', 'wsl', 'gitbash', 'cmd'].includes(launcher)) {
       const { file, args } = shells.launchSpec(launcher, executable, script('prompt.ps1'), await shells.detectShells());
       if (launcher === 'pwsh' && agentHooks) args.push('-WorkbenchHookSettings', agentHooks.settingsFile);
-      return startTerminal(id, file, args, { cwd, cols, rows }, launcher === 'pwsh' && agentHooks ? agentHooks.env(id) : {});
+      return startTerminal(id, file, args, { cwd, cols, rows }, launcher === 'pwsh' && agentHooks ? agentHooks.env(id) : {}, meta);
     }
     // 사용자 정의 프로필: executable 자리에 { file, args, env }. main/shells.cjs의 customSpec이 확인한 것만 실행한다.
     // '실행 기록에 올리기'를 켠 프로필은 렌더러가 run-start를 알리고, PTY가 끝나면 endPane이 실행을 끝낸다.
     if (launcher === 'custom') {
       const { file, args, env } = shells.customSpec(executable);
-      return startTerminal(id, file, args, { cwd, cols, rows }, env);
+      return startTerminal(id, file, args, { cwd, cols, rows }, env, meta);
     }
     const login = launcher === 'claude-login';
-    // 실행 정책이 Restricted/AllSigned여도 앱 스크립트(prompt.ps1)가 막히지 않게 이 프로세스에만 Bypass를 준다.
-    // 그룹 정책(MachinePolicy/UserPolicy)으로 정한 정책은 이 옵션보다 우선한다.
-    const args = ['-NoLogo', '-ExecutionPolicy', 'Bypass'];
-    if (!login) args.push('-NoExit');
-    args.push('-File', script('prompt.ps1'));
-    if (launcher !== 'shell') args.push('-WorkbenchStartup', login ? 'claude' : launcher);
+    // 기본 인수는 main/terminal-launch.cjs(실행 서비스가 CLI 요청으로 띄울 때도 같은 모양). 그룹 정책으로 정한 실행 정책은 Bypass보다 우선한다.
+    const args = require('./main/terminal-launch.cjs').promptArgs({ launcher, promptScript: script('prompt.ps1'),
+      hookSettingsFile: agentHooks?.settingsFile ?? null, executable: login ? null : executable });
     if (login) {
       const installed = await probe(shellExe, 'claude', cwd);
       if (!installed) throw new Error('Claude Code CLI를 찾지 못했습니다.');
-      args.push('-WorkbenchExecutable', installed.file, '-WorkbenchLogin');
+      args.splice(args.indexOf('-WorkbenchStartup') + 2, 0, '-WorkbenchExecutable', installed.file, '-WorkbenchLogin');
     }
-    if (launcher !== 'shell' && !login && executable) args.push('-WorkbenchExecutable', executable);
-    // 셸 터미널도 훅 정보를 받는다: prompt.ps1이 직접 친 claude·codex에 상태 알림을 붙인다(Task 02).
-    if (!login && agentHooks) args.push('-WorkbenchHookSettings', agentHooks.settingsFile);
     if (session != null) {
       args.push('-WorkbenchResumeId', session.id);
       // Claude Code는 대화 기록이 있으면 --resume, 없으면 그 ID로 새 대화를 연다(--session-id).
       if (launcher === 'claude' && !await sessionHelpers.claudeTranscriptExists(cwd, session.id)) args.push('-WorkbenchNewSession');
     }
     // U4-B: 다음 시작 모델·추론 수준(main과 prompt.ps1 두 곳에서 검증한다).
-    if (!login && (launcher === 'claude' || launcher === 'codex') && launchOptions && typeof launchOptions === 'object') {
+    if (!login && (launcher === 'claude' || launcher === 'codex' || launcher === 'agy') && launchOptions && typeof launchOptions === 'object') {
       const safeModel = typeof launchOptions.model === 'string' && /^[A-Za-z0-9._:-]{1,64}$/.test(launchOptions.model.trim())
         ? launchOptions.model.trim() : null;
       const safeEffort = typeof launchOptions.effort === 'string' && ['low', 'medium', 'high', 'xhigh', 'max'].includes(launchOptions.effort.trim())
         ? launchOptions.effort.trim() : null;
-      if (safeModel) args.push('-WorkbenchModel', safeModel);
-      if (safeEffort) args.push('-WorkbenchEffort', safeEffort);
+      const agy = launcher === 'agy' && (safeModel || safeEffort || launchOptions.effort === 'none')
+        ? await agentCapabilities(launcher, { probe, shellExe, home: app.getPath('home'), cacheFile: path.join(app.getPath('userData'), 'agent-capabilities.json') })
+        : null;
+      if (safeModel && (!agy || agy.model.supported === true)) args.push('-WorkbenchModel', safeModel);
+      if (agy && launchOptions.effort === 'none' && agy.effort.values.includes('none')) args.push('-WorkbenchEffort', 'none');
+      if (safeEffort && (!agy || agy.effort.values.includes(safeEffort))) args.push('-WorkbenchEffort', safeEffort);
     }
     // U6-B: 시작 권한(정책). 허용 목록·CLI 지원을 확인하고, prompt.ps1이 한 번 더 검증한다.
     let permission = null;
@@ -772,61 +991,123 @@ app.whenReady().then(() => {
       permission = permissionArg(launcher, launchOptions.permission, caps);
       if (permission) args.push('-WorkbenchPermission', permission);
     }
-    startTerminal(id, shellExe, args, { cwd, cols, rows }, !login && agentHooks ? agentHooks.env(id) : {});
+    // U4-B·U6-B 값은 서비스에도 남겨 다시 붙은 창이 시작 설정을 보인다.
+    const argumentOf = flag => args.includes(flag) ? args[args.indexOf(flag)+1] : null;
+    await startTerminal(id, shellExe, args, { cwd, cols, rows }, !login && agentHooks ? agentHooks.env(id) : {},
+      { ...meta, launch: { permission, model: argumentOf('-WorkbenchModel'), effort: argumentOf('-WorkbenchEffort') } });
     // 에이전트를 띄운 터미널: 외부 제어는 따로 허용해야 받는다(main/status-pipe.cjs). 표시는 세션과 함께 사라진다.
     if (launcher !== 'shell') { const started = sessions.get(id); if (started) started.hermitAgent = true; }
-    return { permission };
+    const argument = flag => args.includes(flag) ? args[args.indexOf(flag)+1] : null;
+    return {permission,model:argument('-WorkbenchModel'),effort:argument('-WorkbenchEffort')};
   });
-  function startTerminal(id, file, args, { cwd, cols, rows }, extraEnv = {}) {
+  function startTerminal(id, file, args, { cwd, cols, rows }, extraEnv = {}, meta = null) {
     const term = 'xterm-256color';
-    // HERMIT_ENV=1 / HERMIT_PANE_ID / HERMIT_SPACE: 관리 터미널 표식 및 자기 자신 식별(세션 오조작 방지).
-    // HERMIT_STATUS_FILE: 앱 터미널 안의 hermit 명령이 이 앱(개발 실행이면 그 데이터 폴더)의 상태 파이프를 찾게 한다.
+    // 터미널 환경(HERMIT_ENV·HERMIT_PANE_ID·HERMIT_SPACE·HERMIT_STATUS_FILE…)은 main/terminal-launch.cjs와 같은 모양.
     const promptTheme = windowChrome.getPromptTheme?.() || 'hermit';
-    const spaceName = cwd ? path.basename(cwd.replace(/[\\/]+$/, '')) : '';
-    const env = {
-      ...process.env,
-      TERM: term,
-      COLORTERM: 'truecolor',
-      HERMIT_ENV: '1',
-      HERMIT_PANE_ID: id,
-      ...(spaceName ? { HERMIT_SPACE: spaceName } : {}),
-      HERMIT_PROMPT_THEME: promptTheme,
-      ...(statusServer ? { HERMIT_STATUS_FILE: statusServer.file } : {}),
-      ...extraEnv
-    };
-    const lease = executionRuntime.reserve('pty', id);
+    const env = require('./main/terminal-launch.cjs').terminalEnv({ id, cwd, promptTheme, statusFile: statusServer?.file ?? null, extra: extraEnv });
+    if (serviceHost?.usable()) return startServiceTerminal(id, { file, args, cwd, cols, rows, env, meta });
+    const lease = executionRuntime.reserve('pty', id, cwd);
     let session;
     try {
       session = pty.spawn(file, args, { cwd, cols, rows, name: term, env });
       session.lease = lease;
-      lease.start(session.pid);
+      lease.start(session.pid,{
+        input: text=>session.write(text),resize:(cols,rows)=>session.resize(cols,rows),
+        interrupt:()=>session.write('\x03'),cancel:()=>{
+          if (!lease.beginStop()) return;
+          session.kill();
+        }
+      });
     } catch (error) { lease.finish('failed'); throw error; }
     sessions.set(id, session);
     sessionTails.set(id, '');
     updateSleepBlocker();
     if (ptyPump) {
       ptyPump.attach(id, session);
-      session.onData(data => { if (!lease.current()) return; appendSessionTail(id, data); ptyPump.data(id, data); });
-    } else session.onData(data => { if (!lease.current()) return; appendSessionTail(id, data); window?.webContents.send('terminal-data', id, data); });
+      session.onData(data => { if (!lease.current() || lease.stopping) return; appendSessionTail(id, data); ptyPump.data(id, data); });
+    } else session.onData(data => { if (!lease.current() || lease.stopping) return; appendSessionTail(id, data); window?.webContents.send('terminal-data', id, data); });
     session.onExit(({ exitCode }) => {
-      lease.finish(exitCode ? 'failed' : 'exited');
-      if (sessions.get(id) !== session) return;
-      ptyPump?.detach(id);   // 남은 출력을 종료 알림보다 먼저 보낸다
-      sessions.delete(id);
-      sessionTails.delete(id);
-      updateSleepBlocker();
-      runs?.endPane(id, exitCode);
+      if (sessions.get(id)!==session) return;
+      if (lease.stopping) return releaseTerminal(id,session,'cancelled',exitCode);
+      releaseTerminal(id,session,exitCode?'failed':'exited',exitCode);
       window?.webContents.send('terminal-exit', id, exitCode);
     });
   }
-  handle('input', (id, value) => sessions.get(id)?.write(value));
+  // 서비스가 가진 PTY를 이 창의 세션처럼 다룬다(node-pty 세션과 같은 모양). 임대(lease)·상태 파이프·훅 경로는 그대로 쓴다.
+  // 서비스 응답보다 출력이 먼저 올 수 있어(재생은 구독 응답 바로 뒤에 온다) 연결 전 출력은 모아 두었다가 흘린다.
+  function wireServiceTerminal(id, cwd, connect) {
+    const early = { data: [], exit: null };
+    remoteTerminals.set(id, { data: text => early.data.push(text), exit: info => { early.exit = info; } });
+    const lease = executionRuntime.reserve('pty', id, cwd);
+    return connect().then(described => {
+      const session = { pid: described.pid, remote: true, write: text => serviceHost?.input(id, text),
+        resize: (c, r) => serviceHost?.resize(id, c, r), kill: () => serviceHost?.close(id) };
+      session.lease = lease;
+      lease.start(session.pid, { input: text => session.write(text), resize: (c, r) => session.resize(c, r),
+        interrupt: () => session.write('\x03'), cancel: () => { if (!lease.beginStop()) return; session.kill(); } });
+      sessions.set(id, session);
+      sessionTails.set(id, '');
+      updateSleepBlocker();
+      const handlers = {
+        data: text => { if (!lease.current() || lease.stopping) return; appendSessionTail(id, text); window?.webContents.send('terminal-data', id, text); },
+        exit: ({ exitCode = null, reason = null } = {}) => {
+          remoteTerminals.delete(id);
+          if (sessions.get(id) !== session) return;
+          if (lease.stopping) return releaseTerminal(id, session, 'cancelled', exitCode);
+          // service-lost: 서비스가 죽어 셸도 끝났다(T23). 자동으로 다시 실행하지 않고 이유를 보인다.
+          releaseTerminal(id, session, exitCode || reason ? 'failed' : 'exited', exitCode);
+          window?.webContents.send('terminal-exit', id, exitCode, reason);
+        }
+      };
+      remoteTerminals.set(id, handlers);
+      for (const text of early.data) handlers.data(text);
+      if (early.exit) handlers.exit(early.exit);
+      return described;
+    }, error => { remoteTerminals.delete(id); lease.finish('failed'); throw error; });
+  }
+  function startServiceTerminal(id, { file, args, cwd, cols, rows, env, meta }) {
+    return wireServiceTerminal(id, cwd, () => serviceHost.spawn({ id, file, args, cwd, cols, rows, env, meta }));
+  }
+  function writableTerminal(id) {
+    const lease=sessions.get(id)?.lease;
+    return lease?.stopping ? null : lease;
+  }
+  // 다시 켠 창: 서비스에 살아 있는 터미널 목록(아직 붙지 않은 것)과 다시 붙기.
+  handle('service-live', async () => serviceHost ? serviceHost.live().catch(() => []) : []);
+  handle('service-attach', async id => {
+    if (!serviceHost || typeof id !== 'string' || sessions.has(id)) throw new Error('붙을 수 없는 터미널입니다.');
+    // 임대의 프로젝트(cwd)는 서비스가 아는 값을 쓴다(상태 파이프 범위 검사가 이 값을 본다).
+    const known = (await serviceHost.liveAll()).find(item => item.id === id);
+    if (!known) throw new Error('실행 중인 터미널이 아닙니다.');
+    const described = await wireServiceTerminal(id, known.cwd, () => serviceHost.attach(id));
+    return { pid: described.pid, cwd: described.cwd, meta: described.meta ?? null, cols: described.cols, rows: described.rows };
+  });
+  handle('service-state', () => ({ enabled: serviceEnabled(), running: !!serviceHost, state: serviceHost?.state ?? 'offline', mismatch: serviceHost?.mismatch ?? null,
+    live: serviceHost?.liveCount() ?? 0, usable: !!serviceHost?.usable(), trayOnly, visible: !!window && !window.isDestroyed() && window.isVisible() }));
+  // 설정의 '모든 실행 끝내기'(창은 그대로). 끝날 실행을 보이고 확인을 받는다. confirm:false는 시험용.
+  handle('service-stop-all', async options => {
+    if (!serviceHost) return { stopped: false };
+    const summary = await serviceHost.summary();
+    if (options?.confirm !== false && !await confirmServiceStop(summary, { message: '실행 {n}개를 끝냅니다.', confirmLabel: '모든 실행 끝내기' })) return { stopped: false };
+    await serviceHost.shutdown('stop-all');
+    return { stopped: true, ptys: summary.ptys, chats: summary.chats };
+  });
+  handle('service-config', value => {
+    if (value && typeof value === 'object' && typeof value.enabled === 'boolean') writeServiceSettings({ enabled: value.enabled });
+    return { enabled: serviceEnabled(), env: process.env.HERMIT_SERVICE === '1', restart: serviceEnabled() !== !!serviceHost };
+  });
+  handle('input', (id, value) => writableTerminal(id)?.input(value));
   // 키 입력은 응답을 기다리지 않는 단방향 전송(타건마다 invoke 왕복을 나르지 않는다). 순서는 한 채널 안에서 지켜진다.
   ipcMain.on('terminal-input', (event, id, value) => {
     if (!trusted(event) || typeof id !== 'string' || typeof value !== 'string') return;
-    try { sessions.get(id)?.write(value); } catch {}
+    try { sessions.get(id)?.lease.input(value); } catch {}
   });
   // 렌더러가 xterm에 다 쓴 양(흐름 제어). 응답이 필요 없으므로 send로 받는다.
-  ipcMain.on('pty-ack', (event, id, count) => { if (trusted(event)) ptyPump?.ack(id, count); });
+  ipcMain.on('pty-ack', (event, id, count) => {
+    if (!trusted(event)) return;
+    if (sessions.get(id)?.remote) serviceHost?.ack(id, count);
+    else ptyPump?.ack(id, count);
+  });
   // 터미널 마커(에이전트 시작·복귀·실행 실패)와 Codex 입력 추정. 열린 터미널의 것만 받는다.
   handle('run-report', input => {
     if (!input || typeof input !== 'object' || !rendererRunKinds.has(input.kind) || !sessions.has(input.paneId)) return null;
@@ -844,15 +1125,34 @@ app.whenReady().then(() => {
       statusServer?.notify?.();
     }
   });
-  // { enabled, agents }: 외부 제어 허용, 에이전트 터미널까지 허용. 예전 렌더러는 true/false만 보낸다.
+  // { enabled, agents, panes }: 터미널별 규칙(panes)은 실행 동안만이라 여기서 받는다. enabled·agents는 예전 창 값이며,
+  // control.json이 아직 옮겨지지 않았을 때 한 번만 옮긴다(그 뒤로는 control-set으로만 바뀜. 창이 꺼진 동안 CLI로 바꾼 값을 덮지 않는다).
   handle('status-control', value => {
     const options = value && typeof value === 'object' ? value : { enabled: value };
-    statusControl = options.enabled === true;
-    statusControlAgents = options.agents === true;
+    if ('enabled' in options || 'agents' in options) controlStore().migrateLegacy({ input: options.enabled === true, agentPanes: options.agents === true });
     const rules = options.panes && typeof options.panes === 'object' ? Object.entries(options.panes) : [];
     statusPaneRules = new Map(rules.filter(([id, rule]) => typeof id === 'string' && id.length <= 120 && ['allow', 'deny'].includes(rule)).slice(0, 500));
-    return { enabled: statusControl, agents: statusControlAgents, panes: statusPaneRules.size };
+    const control = controlStore().get();
+    return { enabled: control.values.input, agents: control.values.agentPanes, panes: statusPaneRules.size };
   });
+  handle('control-get', () => controlStore().get());
+  handle('control-set', patch => controlStore().set(patch, 'gui'));
+  // H2: 설정의 '최근 외부 제어'와 범위 토큰 목록·회수.
+  handle('control-audit', last => require('./main/control-audit.cjs').read(app.getPath('userData'), { last: Number.isInteger(last) ? last : 8 }));
+  handle('control-tokens', () => require('./main/token-store.cjs').createTokenStore(app.getPath('userData')).list());
+  // H3 Hermit MCP: 등록 상태(사용자 설정 파일 읽기만)와 버튼을 누를 때만 하는 등록·해제(claude·codex 공식 명령).
+  // HERMIT_MCP_REGISTER_DRY=1이면 부를 명령만 돌려준다(시험).
+  handle('mcp-status', () => {
+    const found = require('./main/agent-hub.cjs').listMcpServers(null).servers.filter(server => server.name === 'hermit');
+    return { claude: found.some(s => /claude/i.test(s.source)), codex: found.some(s => /codex/i.test(s.source)), entries: found.map(s => ({ source: s.source, target: s.target })) };
+  });
+  handle('mcp-register', action => {
+    if (!['add', 'remove'].includes(action)) throw new Error('add 또는 remove만 됩니다.');
+    const register = require('./main/mcp-register.cjs');
+    const spec = register.serverSpec({ execPath: process.execPath, appDir: app.getAppPath(), root: app.getPath('userData') });
+    return register.apply(action, spec, { dryRun: process.env.HERMIT_MCP_REGISTER_DRY === '1' });
+  });
+  handle('control-token-revoke', id => typeof id === 'string' ? require('./main/token-store.cjs').createTokenStore(app.getPath('userData')).revoke(id) : null);
   handle('status-info', () => ({ file: statusServer?.file ?? null, script: script('hermit.ps1'), profile: script('hermit-profile.ps1') }));
   // 파이프라인 실행 저장(main/pipelines.cjs): 앱을 다시 켜도 단계·게이트를 복원한다.
   const pipelines = require('./main/pipelines.cjs').createPipelineStore({ folder: path.join(app.getPath('userData'), 'runs', 'pipelines') });
@@ -864,7 +1164,7 @@ app.whenReady().then(() => {
   handle('pipeline-receipt-add', receipt => pipelines.addReceipt(receipt));
   handle('pipeline-receipts', (runId, nodeId) => pipelines.receipts(runId, typeof nodeId === 'string' ? nodeId : null));
   handle('runs-list', () => runs?.list() ?? []);
-  handle('resize', (id, cols, rows) => sessions.get(id)?.resize(cols, rows));
+  handle('resize', (id, cols, rows) => writableTerminal(id)?.resize(cols, rows));
   handle('close-terminal', close);
   handle('copy', text => clipboard.writeText(text));
   handle('clipboard-read', () => clipboard.readText());
@@ -951,14 +1251,16 @@ app.whenReady().then(() => {
     statusServer?.close();
     capTokens.clear();
     updateSleepBlocker();
-    for (const id of sessions.keys()) close(id);
+    // 서비스가 가진 터미널은 끝내지 않고 연결만 끊는다(다시 켠 창이 붙는다). 이 창이 가진 PTY만 닫는다.
+    for (const [id, session] of sessions) if (!session.remote) close(id);
+    serviceHost?.stop();
     codexHost.shutdown();
   });
   // 도메인별 IPC(main/ipc/*.cjs). 새 기능은 main.cjs 대신 여기에 파일을 더한다.
   require('./main/ipc/index.cjs').registerAll({
-    handle, app, shell, dialog, shellExe, changes, files, probe, codexHost, sessionBus,
+    handle, app, shell, dialog, shellExe, changes, files, probe, codexHost, modelCatalog, sessionBus,
     claudeAuthStatus, agentHooksReady: () => !!agentHooks,
-    capTokens, statusFile: () => statusServer?.file ?? null,
+    capTokens, statusFile: () => statusServer?.file ?? null, service: () => serviceHost,
     updateNotesFile, checkForUpdate,
     onCodexRateLimits: listener => codexRateLimitListeners.add(listener),
     getWindow: () => window,

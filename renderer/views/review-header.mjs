@@ -211,14 +211,29 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       row.dataset.state = item.state;
       row.append(el('strong', '', (item.fromTaskId === task.id ? '보냄 → ' : '받음 ← ') + (other?.name ?? '이 작업') + ' · ' + window.hermitDeliveries.describe(item)),
         el('small', '', '전달됨 ' + time(item.at) + ' · 확인됨 ' + time(item.acceptedAt) + ' · 실행됨 ' + time(item.doneAt)));
+      if (item.kind === 'handoff' && ['pasted','uncertain','sent'].includes(item.state)) {
+        const source = window.findTaskById(item.fromTaskId);
+        if (source) {
+          const review = el('button', 'ghost', '원본 대기열 확인');
+          review.onclick = () => {
+            if (!window.hermitDeliveries.release(item.id)) {
+              toast('대기열을 저장하지 못했습니다. 기록을 확인하세요.', {kind:'warn'});
+              return;
+            }
+            window.hermitAgentTurns.showQueueDialog(source);
+          };
+          row.append(review);
+        }
+      }
       list.append(row);
     }
-    content.append(el('p', 'tool-muted', '확인됨 = 받은 에이전트가 전달 뒤 턴을 시작함, 실행됨 = 그 턴이 끝남. 붙여 넣기만 한 경우 Enter를 쳐야 확인됨이 됩니다.'), list);
+    content.append(el('p', 'tool-muted', '확인됨 = 받은 에이전트가 전달 뒤 턴을 시작함, 실행됨 = 그 턴이 끝남. Enter로 제출하기 전에는 대기열을 넘기지 않습니다. 원본 대기열을 확인하면 미확인 인계를 중단합니다.'), list);
   }
 
   function goPullRequest(task) {
     const pr = runtime(task).pullRequest;
-    if (pr) api.githubOpen(pr.repository, pr.number).catch(report);
+    if (pr && window.openPullRequestTab && task.cwd) window.openPullRequestTab({ cwd: task.cwd, repository: pr.repository, number: pr.number, title: pr.title ?? '' });
+    else if (pr) api.githubOpen(pr.repository, pr.number).catch(report);
     else openReview('github');
   }
 
@@ -260,6 +275,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       entries.push(null, ['다른 에이전트에 위임…', () => window.hermitDelegate?.open(task)]);
       if (task.delegateOf) entries.push([task.delegateReturnedAt ? '결과를 원래 작업에 다시 전달' : '결과를 원래 작업에 전달', () => window.hermitDelegate?.returnResult(task).catch(report)]);
       if (window.hermitDeliveries?.forTask(task.id).length) entries.push(['전달 기록', () => showDeliveries(task)]);
+      const recover = window.hermitHandoff?.actions(task) ?? [];
+      if (recover.length) entries.push(null, ...recover);
       // 에이전트 간 메시지(messages.mjs)와 리뷰 산출물(artifacts.mjs), Phase 5.
       entries.push(['다른 작업에 메시지…', () => window.hermitMessages?.open(task)]);
       const waiting = window.hermitMessages?.replyable(task.id) ?? [];
@@ -346,9 +363,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     // 전달 확인(deliveries.mjs): 이 작업이 받거나 보낸 가장 최근 전달.
     const latest = task ? window.hermitDeliveries?.forTask(task.id)[0] : null;
     if (latest) {
-      const line = el('span', 'review-task-delivery', (latest.fromTaskId === task.id ? '보냄 · ' : '받음 · ') + window.hermitDeliveries.describe(latest));
-      line.dataset.state = latest.state;
-      line.title = '전달됨 → 확인됨(그 뒤 턴 시작) → 실행됨(턴 끝)';
+      // T06: 받은 인계는 좌측·현황판과 같은 표시 규칙(item.handoff, handoff-status.mjs)을 쓴다.
+      const received = latest.kind === 'handoff' && latest.toTaskId === task.id && item.handoff;
+      const line = el('span', 'review-task-delivery', received ? '받음 · ' + item.handoff.label : (latest.fromTaskId === task.id ? '보냄 · ' : '받음 · ') + window.hermitDeliveries.describe(latest));
+      line.dataset.state = received ? item.handoff.state : latest.state;
+      line.title = '준비 → 붙여넣음 → 제출 → 확인됨(그 뒤 턴 시작) → 실행됨(턴 끝)';
       facts.append(line);
     }
     if (facts.childElementCount && !parts.includes(facts)) parts.push(facts);

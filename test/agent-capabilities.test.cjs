@@ -6,6 +6,12 @@ const os = require('node:os');
 const path = require('node:path');
 const { parseCapabilitiesFromHelp, capabilities } = require('../main/agent-diagnose.cjs');
 
+test('agy 모델과 추론은 실제 도움말의 선택지만 노출한다', () => {
+  const caps = parseCapabilitiesFromHelp('agy','Usage: agy [flags]\n--model Model\n--effort Reasoning (none|low|medium|high|xhigh|max)');
+  assert.equal(caps.model.supported,true);
+  assert.deepEqual(caps.effort.values,['none','low','medium','high','xhigh','max']);
+});
+
 test('parseCapabilitiesFromHelp: Claude --help에서 모델·effort·권한 모드 선택지를 정확히 파싱한다', () => {
   const help = `
 Usage: claude [options] [prompt]
@@ -81,5 +87,13 @@ test('capabilities: 버전별 캐시를 재사용하고 버전이 바뀌면 다�
     assert.equal(execCalls, 2, '버전이 바뀌면 다시 읽는다');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CLI 도움말 시간 초과와 실행 오류는 캐시하지 않는다',async()=>{
+  for (const [code,status] of [['ETIMEDOUT','unknown'],['ENOENT','failed']]){
+    const result=await capabilities('claude',{probe:async()=>({file:'cli'}),execHelp:async()=>{throw Object.assign(Error('private'),{code})}});
+    assert.equal(result.status,status);
+    assert.ok(!JSON.stringify(result).includes('private'));
   }
 });

@@ -192,7 +192,9 @@ function parseCapabilitiesFromHelp(provider, helpText, extraHelpText = '') {
   const effortSupported = /(?:^|\s)--effort(?:\s|<|=|,|$)/m.test(combined);
   return {
     model: { supported: modelSupported, flag: modelSupported ? '--model' : null },
-    effort: { supported: effortSupported, flag: effortSupported ? '--effort' : null, key: null, values: [] },
+    effort: { supported: effortSupported, flag: effortSupported ? '--effort' : null, key: null, values: effortSupported
+      ? (combined.match(/--effort[^\r\n]*/)?.[0].match(/\b(?:none|low|medium|high|xhigh|max)\b/g) ?? [])
+      : [] },
     permissionModes: { supported: false, flag: null, values: [], fullAuto: false }
   };
 }
@@ -208,7 +210,7 @@ function resolveHelpExecutable(file) {
   return file;
 }
 
-function defaultExecHelp(file, args, cwd, shellExe) {
+function defaultExecHelp(file, args, cwd, shellExe, failure = ()=>{}) {
   return new Promise(resolve => {
     const resolved = resolveHelpExecutable(file);
     if (!resolved) return resolve('');
@@ -218,7 +220,7 @@ function defaultExecHelp(file, args, cwd, shellExe) {
         execFile(ps, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', resolved, ...args],
           { cwd, windowsHide: true, timeout: 10000, maxBuffer: 2 * 1024 * 1024 },
           (err, stdout, stderr) => {
-            if (err && !stdout) return resolve('');
+            if (err) { failure(err.killed ? 'unknown' : 'failed'); return resolve(''); }
             resolve(String(stdout || stderr || ''));
           });
         return;
@@ -226,10 +228,11 @@ function defaultExecHelp(file, args, cwd, shellExe) {
       // .cmd·.bat은 shell로 띄우되 경로를 따옴표로 감싼다(cmd-shell). args는 고정 도움말 플래그다.
       const launch = cmdShellSpawn(resolved);
       execFile(launch.command, args, { cwd, windowsHide: true, timeout: 10000, shell: launch.shell, maxBuffer: 2 * 1024 * 1024 }, (err, stdout, stderr) => {
-        if (err && !stdout) return resolve('');
+        if (err) { failure(err.killed ? 'unknown' : 'failed'); return resolve(''); }
         resolve(String(stdout || stderr || ''));
       });
     } catch {
+      failure('failed');
       resolve('');
     }
   });
@@ -264,18 +267,35 @@ async function capabilities(provider, { probe, shellExe, home = os.homedir(), ca
   }
   const version = String(found.version || '').trim();
   const cache = readCapabilitiesCache(cacheFile);
+  const accountKey = require('./model-catalog.cjs').accountKey(provider,home,found.file);
   const hit = !refresh && cache.entries[provider];
-  if (hit && hit.version === version && hit.file === found.file && hit.capabilities) {
+  if (provider === 'agy' && hit?.capabilities?.effort?.supported && !hit.capabilities.effort.values?.length) refresh = true;
+  if (!refresh && hit && hit.accountKey === accountKey && hit.version === version && hit.file === found.file && hit.capabilities) {
     return { provider, installed: true, version, file: found.file, ...hit.capabilities, checkedAt: hit.checkedAt, cached: true };
   }
 
-  const mainHelp = await execHelp(found.file, ['--help'], home, shellExe);
-  const extraHelp = provider === 'codex' ? await execHelp(found.file, ['exec', '--help'], home, shellExe) : '';
+  let status;
+  const read = async args => {
+    try { return await execHelp(found.file,args,home,shellExe,value=>{status=value;}); }
+    catch (error) { status = error?.killed || error?.code==='ETIMEDOUT' ? 'unknown' : 'failed'; return ''; }
+  };
+  const mainHelp = await read(['--help']);
+  const extraHelp = provider === 'codex' ? await read(['exec','--help']) : '';
+  if (status || !mainHelp.trim()) return {provider,installed:true,version,file:found.file,
+    ...unknownCapabilities(),status:status || 'unknown',checkedAt:Date.now()};
   const parsed = parseCapabilitiesFromHelp(provider, mainHelp, extraHelp);
   const checkedAt = Date.now();
-  cache.entries[provider] = { version, file: found.file, capabilities: parsed, checkedAt };
+  cache.entries[provider] = { accountKey, version, file: found.file, capabilities: parsed, checkedAt };
   writeCapabilitiesCache(cacheFile, cache);
   return { provider, installed: true, version, file: found.file, ...parsed, checkedAt, cached: false };
 }
 
-module.exports = { diagnose, verdict, sourceOf, codexAuth, methods, capabilities, parseCapabilitiesFromHelp, unknownCapabilities, actionTableStatus };
+async function agyModels(file, home, shellExe) {
+  const text = await defaultExecHelp(file, ['models'], home, shellExe);
+  return text.split(/\r?\n/).flatMap(line => {
+    const [id, label] = line.split('\t');
+    return label && /^[a-z0-9._:-]{1,64}$/i.test(id) ? [{id,label:label.trim().slice(0,100)}] : [];
+  }).slice(0,100);
+}
+
+module.exports = { agyModels, diagnose, verdict, sourceOf, codexAuth, methods, capabilities, parseCapabilitiesFromHelp, unknownCapabilities, actionTableStatus };

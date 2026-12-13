@@ -33,7 +33,10 @@ module.exports = async ({ evaluate, waitFor, assert, shot, fixtures }) => {
     await evaluate('(() => { tasksSidebar(); return true; })()');
     const rowId = await evaluate('terminalItems().find(item => item.task?.id === ' + id + ')?.id');
     const row = 'byId("terminal-rows").querySelector("[data-terminal-row=" + JSON.stringify(' + JSON.stringify(rowId) + ') + "]")';
-    assert.deepEqual(await evaluate('[' + row + '.dataset.state, ' + row + '.querySelector(".terminal-glyph").textContent, ' + row + '.querySelector(".terminal-status").textContent]'), ['failed', '✗', '실패']);
+    // 글자는 실패 종류에 따라 더 구체적일 수 있다(T05·T06: 시험 고정물의 에이전트 CLI가 없으면 '시작 실패'가 앞선다).
+    const [rowState, glyph, label] = await evaluate('[' + row + '.dataset.state, ' + row + '.querySelector(".terminal-glyph").textContent, ' + row + '.querySelector(".terminal-status").textContent]');
+    assert.deepEqual([rowState, glyph], ['failed', '✗']);
+    assert.match(label, /실패$/);
     await waitFor(() => evaluate('byId("terminal-rows").querySelector("[data-terminal-row]")?.dataset.terminalRow === ' + JSON.stringify(rowId)), '실패가 700ms 유지 후 목록 맨 위', 4000);
   } finally {
     await setState('{ tuiState: undefined, workingSince: undefined }');

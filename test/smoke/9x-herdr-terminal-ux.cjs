@@ -146,9 +146,9 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
   assert.equal(await evaluate('hermitComposerDock.isOpen() && !byId("composer-dock").hidden'), true, '스마트 컴포저 열림');
   await evaluate('byId("composer-input").value = "/rev"; byId("composer-input").selectionStart = byId("composer-input").selectionEnd = 4; byId("composer-input").dispatchEvent(new Event("input")); true');
   await waitFor(() => evaluate('!document.querySelector(".composer-suggest").hidden && document.querySelectorAll(".composer-suggest-item").length >= 1'), 'composer slash preset popup');
-  await evaluate('hermitComposerDock.queue.enqueue(currentPane().id, { text: "queued-step-1" }); hermitComposerDock.sync(); true');
+  await evaluate('hermitComposerDock.queue.setPaused(currentPane().id, true); hermitComposerDock.queue.enqueue(currentPane().id, { text: "queued-step-1" }); hermitComposerDock.sync(); true');
   assert.ok(await evaluate('!document.querySelector(".composer-queue-bar").hidden && document.querySelector(".composer-queue-bar").textContent.includes("대기열 1")'), '컴포저 프롬프트 대기열 표시');
-  await evaluate('hermitComposerDock.queue.clear(currentPane().id); hermitComposerDock.setOpen(false); true');
+  await evaluate('hermitComposerDock.queue.clear(currentPane().id); hermitComposerDock.queue.setPaused(currentPane().id, false); hermitComposerDock.setOpen(false); true');
 
   // Detection Manifest 기반 글로벌 승인 바 표시 및 해제 확인
   await evaluate('currentPane().detectedState = "waiting"; currentPane().detectedSummary = "Allow running npm test? (y/n)"; hermitApprovalDock.sync(); true');

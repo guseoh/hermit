@@ -14,7 +14,7 @@ test('displayModel: Claude·Codex·agy·알 수 없는 모델 표의 모든 예�
   assert.equal(agents.displayModel('claude', 'claude-3-5-sonnet-20241022'), 'Sonnet 3.5');
   assert.equal(agents.displayModel('claude', 'claude-fable-5-2'), 'Fable 5.2');
   assert.equal(agents.displayModel('claude', 'claude-opus-4'), 'Opus 4');
-  assert.equal(agents.displayModel('claude', 'opus'), 'Opus · 최신');
+  assert.equal(agents.displayModel('claude', 'opus'), 'Opus · 별칭');
   assert.equal(agents.displayModel('claude', 'opus', { resolved: 'claude-opus-5-5' }), 'Opus 5.5');
 
   // Codex

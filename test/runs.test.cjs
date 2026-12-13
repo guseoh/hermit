@@ -245,3 +245,114 @@ test('U0: waiting에 들어갈 때마다 waitSeq가 오르고, 벗어나면 wait
   assert.equal(idled.run.waitKind, null);
   assert.equal(idled.run.waitDetail, null);
 });
+
+// ── T02: 실행·턴·대상 식별 ──
+test('T02: 턴마다 turnId가 새로 나고, 실행 상태와 별개로 턴 기록이 남는다', () => {
+  const { value, tick } = store();
+  value.report({ kind: 'run-start', paneId: 'p1', agent: 'claude', runId: ids[0] });
+  value.report({ kind: 'turn-start', runId: ids[0], source: 'hook' });
+  const first = value.get(ids[0]).turn;
+  assert.equal(first.turnId, ids[0] + ':t1');
+  assert.equal(value.get(ids[0]).turnId, first.turnId, '기존 turnId 필드는 현재 턴');
+  tick(100);
+  value.report({ kind: 'turn-wait', runId: ids[0], source: 'hook', waitKind: 'permission' });
+  assert.equal(value.get(ids[0]).turn.turnId, first.turnId, '입력 대기는 같은 턴');
+  tick(100);
+  value.report({ kind: 'turn-start', runId: ids[0], source: 'hook' });
+  assert.equal(value.get(ids[0]).turn.turnId, first.turnId, '권한 응답 뒤 작업 재개도 같은 턴');
+  tick(100);
+  value.report({ kind: 'turn-done', runId: ids[0], source: 'hook', event: 'claude-stop' });
+  const done = value.get(ids[0]);
+  assert.equal(done.status, 'done');
+  assert.equal(done.turn.status, 'done');
+  assert.deepEqual(done.turns.map(turn => [turn.turnId, turn.status]), [[ids[0] + ':t1', 'done']]);
+  tick(3000);
+  value.report({ kind: 'turn-start', runId: ids[0], source: 'hook' });
+  assert.equal(value.get(ids[0]).turn.turnId, ids[0] + ':t2');
+  assert.equal(value.get(ids[0]).status, 'working', '실행 상태는 그대로 읽힌다');
+});
+
+test('T02: 끝 신호만 오는 턴(Codex)도 턴 ID를 받고, 늦게 다시 온 완료는 다음 턴이다', () => {
+  const { value, tick } = store();
+  value.report({ kind: 'run-start', paneId: 'p1', agent: 'codex', runId: ids[0] });
+  value.report({ kind: 'turn-done', runId: ids[0], source: 'hook', event: 'codex-turn' });
+  assert.deepEqual(value.get(ids[0]).turns.map(turn => [turn.index, turn.source, turn.status]), [[1, 'implicit', 'done']]);
+  tick(500);
+  value.report({ kind: 'turn-done', runId: ids[0], source: 'hook', event: 'codex-turn' });
+  assert.equal(value.get(ids[0]).turns.length, 1, '2초 안의 같은 완료는 중복');
+  tick(3000);
+  value.report({ kind: 'turn-start', paneId: 'p1', source: 'input' });
+  value.report({ kind: 'turn-done', runId: ids[0], source: 'hook', event: 'codex-turn' });
+  assert.deepEqual(value.get(ids[0]).turns.map(turn => [turn.index, turn.source]), [[1, 'implicit'], [2, 'input']]);
+});
+
+test('T02: 실행이 끝나면 열린 턴도 닫히고, 같은 패인의 새 실행은 턴 번호를 새로 센다', () => {
+  const { value, tick } = store();
+  value.report({ kind: 'run-start', paneId: 'p1', agent: 'claude', runId: ids[0] });
+  value.report({ kind: 'turn-start', runId: ids[0], source: 'hook' });
+  tick(100);
+  value.report({ kind: 'run-start', paneId: 'p1', agent: 'claude', runId: ids[1] });
+  const old = value.get(ids[0]);
+  assert.equal(old.status, 'ended');
+  assert.equal(old.turn.status, 'cancelled');
+  assert.equal(old.turn.reason, 'run-replaced');
+  value.report({ kind: 'turn-start', runId: ids[1], source: 'hook' });
+  assert.equal(value.get(ids[1]).turn.turnId, ids[1] + ':t1');
+  // 이전 실행의 늦은 완료 훅은 새 실행·이전 턴 어느 쪽도 바꾸지 않는다.
+  tick(100);
+  assert.equal(value.report({ kind: 'turn-done', runId: ids[0], source: 'hook' }), null);
+  assert.equal(value.get(ids[1]).status, 'working');
+  assert.equal(value.get(ids[0]).turn.status, 'cancelled');
+  // CLI 없음으로 끝나면 열린 턴은 실패.
+  value.report({ kind: 'run-missing', runId: ids[1] });
+  assert.equal(value.get(ids[1]).turn.status, 'failed');
+});
+
+test('T02: 같은 작업을 다시 실행해도 이전 실행·턴과 섞이지 않는다', () => {
+  const { value, tick } = store();
+  value.report({ kind: 'run-start', paneId: 'p1', taskId: 'task-a', agent: 'claude', runId: ids[0] });
+  value.report({ kind: 'turn-start', runId: ids[0], source: 'hook' });
+  value.report({ kind: 'run-end', runId: ids[0], exitCode: 0 });
+  tick(100);
+  value.report({ kind: 'run-start', paneId: 'p2', taskId: 'task-a', agent: 'claude', runId: ids[1] });
+  value.report({ kind: 'turn-done', paneId: 'p1', source: 'hook' });
+  assert.equal(value.get(ids[1]).status, 'running', '다른 패인의 늦은 훅은 새 실행에 붙지 않는다');
+  value.report({ kind: 'turn-start', runId: ids[1], turnId: ids[0] + ':t1', source: 'hook' });
+  assert.equal(value.get(ids[1]).turn.turnId, ids[1] + ':t1');
+  assert.equal(value.report({ kind: 'turn-done', runId: ids[1], turnId: ids[0] + ':t1', source: 'hook' }), null, '다른 실행의 턴 ID로 온 완료는 버린다');
+});
+
+test('T02: 실행 ID 없이 먼저 온 훅의 임시 실행을 뒤에 온 실제 시작 신호에 잇는다', () => {
+  const changes = [];
+  const { value, tick } = store({ onChange: (run, change) => changes.push({ id: run.id, previousId: run.previousId, kind: change.kind, relinked: change.relinked }) });
+  value.report({ kind: 'turn-start', paneId: 'p1', agent: 'claude', source: 'hook' });
+  const provisional = value.activeForPane('p1');
+  assert.equal(provisional.provisional, true);
+  tick(800);
+  const linked = value.report({ kind: 'run-start', paneId: 'p1', agent: 'claude', runId: ids[2] });
+  assert.equal(linked.run.id, ids[2]);
+  assert.equal(linked.run.previousId, provisional.id);
+  assert.equal(linked.run.status, 'working', '훅 상태를 잃지 않는다');
+  assert.equal(linked.change.relinked, provisional.id);
+  assert.equal(value.get(provisional.id), null, '임시 ID는 남지 않는다');
+  assert.equal(value.list().filter(run => run.paneId === 'p1').length, 1);
+  value.report({ kind: 'turn-done', runId: ids[2], source: 'hook' });
+  assert.equal(value.get(ids[2]).turns.length, 1);
+  // 30초가 지난 임시 실행은 잇지 않고 새 실행으로 바꾼다.
+  value.report({ kind: 'turn-start', paneId: 'p9', agent: 'claude', source: 'hook' });
+  tick(31000);
+  value.report({ kind: 'run-start', paneId: 'p9', agent: 'claude', runId: ids[1] });
+  assert.equal(value.get(ids[1]).previousId, undefined);
+  assert.ok(changes.some(change => change.relinked === provisional.id));
+});
+
+test('T02: run-update 값은 기존 소비자가 읽는 필드를 모두 유지한다', () => {
+  const seen = [];
+  const { value } = store({ onChange: run => seen.push(run) });
+  value.report({ kind: 'run-start', paneId: 'p1', agent: 'claude', taskId: 'task-a', runId: ids[0] });
+  value.report({ kind: 'turn-start', runId: ids[0], source: 'hook' });
+  const run = seen.at(-1);
+  for (const key of ['id', 'executionId', 'source', 'paneId', 'taskId', 'agent', 'status', 'startedAt', 'turnStartedAt', 'turnId', 'seq', 'hook', 'unseen', 'waitSeq']) assert.ok(key in run, key);
+  assert.equal(run.executionId, run.id);
+  assert.equal(run.turnId, run.turn.turnId);
+});

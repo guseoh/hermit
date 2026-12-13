@@ -4,7 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const SKILL_NAME = 'hermit-orchestrator';
-const SKILL_VERSION = '1.1.0';
+const SKILL_VERSION = '1.2.0';
 
 function skillMarkdown() {
   return `---
@@ -43,6 +43,22 @@ Use the local \`hermit\` PowerShell CLI to inspect, prompt, and await sibling pa
   \`hermit agent read <target> -Lines 80 -Clean\`
 - Assign a memorable alias to a pane:
   \`hermit agent rename <target> <alias>\`
+
+## Runs, Output and Headless Terminals (new path, works even when the Hermit window is closed)
+These go through the Hermit execution service when it runs, otherwise through the window. They print JSON with \`-Json\`.
+Exit codes: 0 ok, 1 failed, 2 usage, 3 uncertain, 4 offline, 5 denied (control off / token), 6 conflict or busy, 124 timeout.
+- List every run (terminals, chats, background jobs): \`hermit runs -Json\`
+- Read output from a character offset (continue from the returned \`to\`): \`hermit run output <id> -After <n> -Json\`; stream until exit: \`hermit run output <id> -Follow\`
+- Wait for a state: \`hermit run wait <id> -Until exit,waiting,done -Timeout 120 -Json\`; result and exit code: \`hermit run result <id> -Json\`
+- Type into a run (needs the user's "input" control; agent terminals also need "agentPanes"): \`hermit run input <id> "<text>"\` (add \`-NoSubmit\` to skip Enter)
+- Open a new Hermit terminal (needs the "start" control): \`hermit run start <shell|claude|codex|agy> -Cwd <absolute folder> -Json\`
+- End a run: \`hermit run cancel <id>\`; live events, one JSON per line: \`hermit events -Json\`
+- If \`$env:HERMIT_TOKEN\` is set you hold a scoped token: only its project and allowed actions work; do not try to widen it.
+- Never change the user's control settings (\`hermit control set\`) or create tokens unless the user asks.
+
+## MCP Tools (when the user registered the Hermit MCP server)
+Prefer these structured tools over shell strings: \`hermit_runs\`, \`hermit_inspect\`, \`hermit_output\`, \`hermit_wait\`, \`hermit_input\`, \`hermit_start\`, \`hermit_cancel\`, \`hermit_events\`, \`hermit_doctor\`.
+They obey the same controls; a \`control-off\` result means the user has not allowed it, so tell the user instead of retrying.
 
 ## Lead Mode (\`$env:HERMIT_CAP\` is set)
 When Hermit runs you as a lead chat with "CLI thread control" turned on, \`HERMIT_CAP\` holds a capability token.

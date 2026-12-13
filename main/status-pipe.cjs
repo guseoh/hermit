@@ -9,6 +9,7 @@ const net = require('node:net');
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomBytes, timingSafeEqual } = require('node:crypto');
+const protocol = require('./service/protocol.cjs');
 
 const idPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const agents = new Set(['claude', 'codex', 'agy']);
@@ -91,7 +92,8 @@ function resolveTerminalTarget(terminals, query) {
 }
 
 // caps: main/cap-tokens.cjs. message.cap이 있으면 앱 토큰 대신 능력 토큰으로 묻는다(그 리드의 스레드 패인만).
-function createStatusServer({ folder, runs, snapshot, control, executionSnapshot, caps = null, isAlive = alive, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
+// audit(entry): 실행·창 명령의 결과를 제어 감사 기록에 남긴다(H2). 입력 글은 넘기지 않는다.
+function createStatusServer({ folder, runs, snapshot, control, executionSnapshot, executionRuntime, caps = null, service = null, audit = null, isAlive = alive, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
   const token = randomBytes(24).toString('hex');
   const name = 'hermit-status-' + process.pid + '-' + randomBytes(6).toString('hex');
   const pipe = '\\\\.\\pipe\\' + name;
@@ -115,7 +117,21 @@ function createStatusServer({ folder, runs, snapshot, control, executionSnapshot
   // 능력 토큰 범위의 터미널만.
   const scopedTerminals = scope => ((snapshot() ?? {}).terminals ?? []).filter(t => scope.panes.has(t.id));
 
+  // T21 범위: 요청에 project를 주면 대상 터미널의 프로젝트(실행 세대의 cwd, 없으면 목록의 cwd)와 같아야 한다.
+  // 주지 않으면 예전(v1)처럼 검사하지 않는다. 거절은 실행 함수를 부르기 전이다.
+  function paneProject(id) {
+    const entry = executionRuntime?.inspect().executions.find(e => e.kind === 'pty' && e.id === id);
+    if (entry?.project) return entry.project;
+    return ((snapshot() ?? {}).terminals ?? []).find(t => t.id === id)?.cwd ?? null;
+  }
   function resolvePaneId(message, scope = null) {
+    const found = resolvePaneTarget(message, scope);
+    if (!found.id || message.project == null) return found;
+    if (typeof message.project !== 'string' || !protocol.sameProject(paneProject(found.id), message.project)) return { id: null, error: 'out-of-scope' };
+    return found;
+  }
+
+  function resolvePaneTarget(message, scope = null) {
     const raw = message.pane ?? message.target ?? '';
     if (scope) {
       if (typeof raw !== 'string' || !raw.trim()) return { id: null, error: 'unknown-pane' };
@@ -134,7 +150,13 @@ function createStatusServer({ folder, runs, snapshot, control, executionSnapshot
     return { id: null, error: error || 'unknown-pane' };
   }
 
-  function checkPaneControl(paneId, scope = null) {
+  const paneExecution = id => executionRuntime?.inspect().executions.find(e => e.kind === 'pty' && e.id === id);
+  function checkPaneControl(paneId, scope = null, leased = false) {
+    const entry = paneExecution(paneId);
+    if (entry?.state === 'stopping') return 'busy';
+    if(!leased && owners.size) {
+      if(owners.get(entry?.generation)?.until>now())return 'busy';
+    }
     if (scope) {
       if (!paneId || !control.isPane(paneId)) return 'unknown-pane';
       if (!scope.panes.has(paneId)) return 'cap-denied';
@@ -199,6 +221,10 @@ function createStatusServer({ folder, runs, snapshot, control, executionSnapshot
     return { ok: true, run: runId, queued: true };
   }
 
+  const owners = new Map();
+  // 이 파이프가 실제로 처리하는 명령(hello 응답의 operations).
+  const known = new Set(['hello', 'status', 'resolve', 'wait', 'pipeline', 'spaces', 'runtime', 'runtime-events', 'runtime-negotiate', 'tail',
+    'run-start', 'run-end', 'input', 'prompt', 'send-keys', 'agent-start', 'close', 'runtime-command', 'focus', 'focus-direction', 'browser', 'layout', 'rename', 'spawn', 'pipeline-control']);
   function answer(message, { onAsync } = {}) {
     let scope = null;
     if (message && Object.prototype.hasOwnProperty.call(message, 'cap')) {
@@ -210,10 +236,61 @@ function createStatusServer({ folder, runs, snapshot, control, executionSnapshot
       if (given.length !== expected.length || !timingSafeEqual(given, expected)) return { ok: false, error: 'unauthorized' };
     }
     if (message.version != null && message.version !== 1) return {ok:false, error:'unsupported-version', version:1};
+    // T21 협상: 이 파이프는 요청마다 연결하는 v1이다. 지속 연결·구독(v2)은 실행 서비스가 켜져 있을 때 그쪽 연결 파일로 안내한다.
+    if (message.op === 'hello') {
+      const version = protocol.negotiate(message.versions, [1]);
+      if (!version) return { ok: false, error: 'unsupported-version', versions: [1] };
+      const svc = scope ? null : service?.() ?? null;
+      return { ok: true, version, epoch: name, operations: [...protocol.classes.read, ...protocol.classes.report, ...protocol.classes.exec, ...protocol.classes.gui].filter(op => known.has(op)).sort(),
+        control: scope ? true : control.enabled(), service: svc ? { enabled: true, protocols: [2], file: svc.file ?? null } : { enabled: false } };
+    }
+    // 창이 없으면(트레이로 숨긴 것이 아니라 창 자체가 닫힘) 창이 해야 하는 명령은 실행 전에 거절한다.
+    if (protocol.classify(message.op) === 'gui' && control.hasGui && !control.hasGui()) return { ok: false, error: 'no-gui', op: message.op };
     switch (message.op) {
+      case 'runtime-negotiate': {
+        if (scope || !executionRuntime) return {ok:false,error:'unavailable'};
+        if (!Array.isArray(message.versions) || !message.versions.includes(1))
+          return {ok:false,error:'unsupported-version',versions:[1]};
+        return {ok:true,version:1,epoch:name,operations:['runtime','runtime-events','runtime-command'],
+          control:control.enabled(), leaseMs:30000};
+      }
+      case 'runtime-events':
+        if (scope || !executionRuntime || message.version !== 1) return {ok:false,error:'unavailable'};
+        return {ok:true,version:1,epoch:name,...executionRuntime.reconnect(message.epoch!=null && message.epoch!==name ? -1 : message.after)};
+      case 'runtime-command': {
+        if (scope || !executionRuntime || message.version !== 1) return {ok:false,error:'unavailable'};
+        const {id,generation,project,expectedSeq,owner,action,expiresAt,data,requestId}=message;
+        const denied=checkPaneControl(id,null,true);
+        if (denied) return {ok:false,error:denied};
+        const entry=executionRuntime.inspect().executions.find(e=>e.kind==='pty' && e.id===id);
+        if (!entry || !project || entry.project!==project || generation!==entry.generation ||
+            expectedSeq!==entry.seq || entry.state!=='alive') return {ok:false,error:'stale-target'};
+        const time=now();
+        if (!Number.isSafeInteger(expiresAt) || expiresAt<=time || expiresAt>time+30000 ||
+            typeof owner!=='string' || !/^[a-z0-9-]{16,64}$/i.test(owner)) return {ok:false,error:'invalid-lease'};
+        for(const [key,value] of owners) if(value.until<=time)owners.delete(key);
+        const current=owners.get(generation);
+        if (action==='claim') {
+          if(current && current.owner!==owner)return {ok:false,error:'busy'};
+          owners.set(generation,{owner,until:expiresAt,last:current?.last??0});
+          return {ok:true};
+        }
+        if(!current || current.owner!==owner || expiresAt>current.until)return {ok:false,error:'not-owner'};
+        if(!Number.isSafeInteger(requestId) || requestId!==current.last+1)return {ok:false,error:'bad-sequence'};
+        if (action==='release') {
+          owners.delete(generation);
+          return {ok:true,requestId};
+        }
+        if (!entry.capabilities?.includes(action)) return {ok:false,error:'unsupported-command'};
+        if (!['interrupt','input'].includes(action) || (action==='input' &&
+            (typeof data!=='string'||!data.length||data.length>8192)))return {ok:false,error:'invalid-command'};
+        current.last=requestId;
+        executionRuntime.command({id,generation,kind:'pty',op:action,args:action==='input'?[data]:[]});
+        return {ok:true,requestId};
+      }
       case 'runtime':
         if (scope || !executionSnapshot) return {ok:false,error:'unavailable'};
-        return {ok:true, version:1, at:now(), ...executionSnapshot()};
+        return {ok:true, version:1, epoch:name, at:now(), ...executionSnapshot()};
       case 'status': {
         if (scope) return { ok: true, at: now(), terminals: scopedTerminals(scope), pipelines: [], external: [], control: true, scope: 'cap' };
         sweep();
@@ -249,6 +326,30 @@ function createStatusServer({ folder, runs, snapshot, control, executionSnapshot
         if (found.length > 1 && !found.some(item => item.id === id)) return { ok: false, error: 'ambiguous' };
         const pipeline = found.find(item => item.id === id) ?? found[0];
         return pipeline ? { ok: true, at: now(), pipeline } : { ok: false, error: 'unknown-pipeline' };
+      }
+      // T24-b: 파이프라인 제어(순차 파이프라인·DAG). 실행기는 창(렌더러)에 있어 창이 있어야 한다(E단계 전).
+      // 결과는 받아들임(accepted)까지만: 실제 반영은 hermit pipeline <ID>로 본다.
+      case 'pipeline-control': {
+        if (scope) return { ok: false, error: 'cap-denied', op: message.op };
+        if (!control.pipelinesAllowed?.()) return { ok: false, error: 'control-disabled', item: 'pipelines' };
+        const action = String(message.action ?? '');
+        if (!['cancel', 'approve', 'resume', 'pause'].includes(action)) return { ok: false, error: 'invalid' };
+        if (action === 'pause') return { ok: false, error: 'unsupported', message: '파이프라인 실행기에 일시정지가 없습니다(취소 뒤 다시 실행·재개를 쓰세요).' };
+        const id = String(message.id ?? '');
+        if (!id || id.length > 80) return { ok: false, error: 'invalid' };
+        const list = (snapshot() ?? {}).pipelines ?? [];
+        const found = list.filter(item => String(item.id).toLowerCase().startsWith(id.toLowerCase()));
+        if (found.length > 1 && !found.some(item => item.id === id)) return { ok: false, error: 'ambiguous' };
+        const pipeline = found.find(item => item.id === id) ?? found[0];
+        if (!pipeline) return { ok: false, error: 'unknown-pipeline' };
+        const finished = ['completed', 'aborted', 'failed'].includes(pipeline.status);
+        const ready = action === 'cancel' ? !finished
+          : action === 'approve' ? (pipeline.kind === 'dag' ? (pipeline.steps ?? []).some(step => step.status === 'blocked' && step.reason === 'gate') : pipeline.status === 'awaiting_gate')
+          : pipeline.kind === 'dag' ? false : pipeline.status === 'interrupted';
+        if (!ready) return { ok: false, error: action === 'resume' && pipeline.kind === 'dag' ? 'unsupported' : 'not-ready', status: pipeline.status };
+        const node = typeof message.node === 'string' ? message.node.slice(0, 80) : null;
+        control.pipeline?.({ id: pipeline.id, kind: pipeline.kind ?? 'pipeline', action, node });
+        return { ok: true, pipeline: pipeline.id, kind: pipeline.kind ?? 'pipeline', action, accepted: true };
       }
       case 'run-start': {
         if (!agents.has(message.agent) || !Number.isInteger(message.shellPid) || message.shellPid <= 0) return { ok: false, error: 'invalid' };
@@ -291,7 +392,9 @@ function createStatusServer({ folder, runs, snapshot, control, executionSnapshot
       case 'browser':
       case 'layout': {
         if (scope) return { ok: false, error: 'cap-denied', op: message.op };
-        if (!control.enabled()) return { ok: false, error: 'control-disabled' };
+        // T24: 새 터미널 열기(spawn)는 '실행 시작' 제어로도 허용한다(hermit run start가 창에 맡길 때).
+        // 포커스는 보이기만 바꾸므로 읽기 권한으로 받는다(설계 6단계 §4: hermit focus [-Open]).
+        if (!control.enabled() && message.op !== 'focus' && !(message.op === 'spawn' && control.startAllowed?.())) return { ok: false, error: 'control-disabled' };
         if (message.op === 'layout') {
           const mode = String(message.mode ?? '');
           if (!['mux', 'board', 'mission', 'review'].includes(mode)) return { ok: false, error: 'invalid' };
@@ -354,11 +457,20 @@ function createStatusServer({ folder, runs, snapshot, control, executionSnapshot
         const bracketed = message.bracketed !== false;
         const submit = message.submit !== false;
         const payload = bracketed ? '\x1b[200~' + text + '\x1b[201~' : text;
+        const original = submit && paneExecution(id);
         control.input(id, payload);
         if (submit) {
           const delay = Math.max(0, Math.min(500, Number.isFinite(Number(message.submitDelayMs)) ? Number(message.submitDelayMs) : 60));
           if (delay === 0) control.input(id, '\r');
-          else setTimer(() => { if (control.isPane(id)) control.input(id, '\r'); }, delay);
+          else setTimer(() => {
+            // 붙여넣기 이후 권한이 사라지거나 실행·턴이 바뀌면 Enter를 보내지 않는다.
+            const currentScope = scope && caps.lookup(message.cap);
+            if (scope && !currentScope?.ops.has('prompt')) return;
+            if (checkPaneControl(id, currentScope)) return;
+            const current = paneExecution(id);
+            if (executionRuntime && (!original || current?.generation !== original.generation || current.seq !== original.seq)) return;
+            control.input(id, '\r');
+          }, delay);
         }
         return { ok: true, pane: id, bracketed, submitted: submit };
       }
@@ -459,6 +571,15 @@ function createStatusServer({ folder, runs, snapshot, control, executionSnapshot
         result = { ok: false, error: String(error?.message ?? error) };
       }
       if (result !== null) sendResult(result);
+      // H2 감사: 실행·창 명령(입력·닫기·열기·포커스·파이프라인)의 결과. 읽기·보고는 남기지 않는다.
+      const kind = message && protocol.classify(message.op);
+      if (audit && result !== null && (kind === 'exec' || kind === 'gui') && message.op !== 'hello') {
+        try {
+          audit({ origin: Object.prototype.hasOwnProperty.call(message, 'cap') ? 'cap' : 'cli', op: String(message.op),
+            target: result?.pane ?? message.pane ?? message.target ?? message.id ?? null, project: typeof message.cwd === 'string' ? message.cwd : null,
+            ok: result?.ok === true, code: result?.ok ? null : protocol.canonical(result?.error ?? 'failed'), via: 'gui' });
+        } catch {}
+      }
     };
 
     socket.on('data', chunk => {

@@ -20,3 +20,11 @@ test('동의어: 시작 폴더·스크롤·인계 묶음으로 넓힌다', async
   assert.equal(matchesSettingsQuery('한도 소진 시 에이전트 이어받기', settingsQueryAlternatives('핸드오프')), true);
   assert.equal(matchesSettingsQuery('컬러 스킴', settingsQueryAlternatives('기본 경로')), false);
 });
+
+test('진단은 지원 상태와 출처만 노출하고 시간 초과와 실행 실패를 구분한다',async()=>{
+  const {describeSupport}=await load();
+  const data={installed:true,file:'C:/Users/private',output:'?token=secret',model:{supported:true},effort:{supported:null}};
+  assert.equal(describeSupport(data),'모델 지원 · 추론 미확인 · CLI 도움말');
+  assert.match(describeSupport({...data,status:'failed'}),/실행 실패/);
+  assert.match(describeSupport({...data,status:'unknown'}),/지원 미확인/);
+});

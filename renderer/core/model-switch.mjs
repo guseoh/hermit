@@ -43,18 +43,23 @@ export function didModelSwitchConfirm({ targetModel, baselineModel = null, basel
   if (!session || typeof targetModel !== 'string' || !targetModel.trim()) return false;
   const target = targetModel.trim().toLowerCase();
   const sw = session.lastModelSwitch;
-  if (sw && Number.isFinite(sw.at) && sw.at > (baselineSwitchAt || 0)) {
+  if (sw && Number.isFinite(sw.at) && sw.at > (baselineSwitchAt || 0) && matchesModel(target,sw.model)) {
     return true;
   }
   if (typeof session.model === 'string' && session.model) {
     const cur = session.model.toLowerCase();
     const base = typeof baselineModel === 'string' ? baselineModel.toLowerCase() : '';
-    if (cur !== base && (cur === target || cur.includes(target))) return true;
+    if (cur !== base && (matchesModel(target,cur))) return true;
   }
   return false;
 }
 
-// E3: 재개 재시작 뒤 세션 기록에서 새 모델 또는 추론 수준이 확인됐는지 판정한다.
+function matchesModel(target, observed) {
+  const value = String(observed ?? '').trim().toLowerCase();
+  return value === target || (['opus','sonnet','haiku'].includes(target) && value.split('-').includes(target));
+}
+
+// 재시작 뒤에는 요청한 모든 필드를 같은 관측값에서 확인한다.
 export function didConfigSwitchConfirm({
   targetModel = null,
   targetEffort = null,
@@ -62,17 +67,8 @@ export function didConfigSwitchConfirm({
   baselineSwitchAt = 0,
   session = null
 } = {}) {
-  if (!session) return false;
-  if (targetModel && typeof targetModel === 'string' && targetModel.trim()) {
-    const target = targetModel.trim().toLowerCase();
-    if (didModelSwitchConfirm({ targetModel, baselineModel, baselineSwitchAt, session })) return true;
-    if (typeof session.model === 'string' && session.model.toLowerCase().includes(target)) return true;
-    return false;
-  }
-  if (targetEffort && typeof targetEffort === 'string' && targetEffort.trim()) {
-    if (typeof session.effort === 'string' && session.effort.toLowerCase() === targetEffort.trim().toLowerCase()) return true;
-    if (Number.isFinite(session.updatedAt) && session.updatedAt > (baselineSwitchAt || 0) && session.model) return true;
-    return false;
-  }
-  return Boolean(session.sessionId || session.model);
+  if (!session || session.modelSource === 'screen') return false;
+  if (targetModel && !matchesModel(targetModel.trim().toLowerCase(),session.model)) return false;
+  if (targetEffort && session.effort?.toLowerCase() !== targetEffort.trim().toLowerCase()) return false;
+  return Boolean(targetModel || targetEffort);
 }

@@ -17,6 +17,14 @@ const agentNames = { shell: '셸', codex: 'codex', claude: 'claude', agy: 'agy',
 export function agentLabel(agent) { return agentNames[agent] ?? String(agent || '셸'); }
 
 // 터미널 하나의 표시 상태와 글자, 시간 기준.
+export function agentFailure({missing, exitCode, previous, reason}) {
+  if (missing) return {kind:'launch',label:'시작 실패'};
+  if (reason === 'replaced') return null;
+  if (Number.isInteger(exitCode) && exitCode !== 0)
+    return {kind:'process',label:'실행 실패 · 종료 코드 ' + exitCode};
+  return previous === 'failed' ? {kind:'turn',label:'요청 실패'} : null;
+}
+
 export function classify(entry = {}) {
   const agent = entry.agent || 'shell';
   const isShell = agent === 'shell';
@@ -35,8 +43,12 @@ export function classify(entry = {}) {
   else if (live && entry.tui === 'working') state = 'working';
   else if (entry.commandRunning || (!isShell && entry.runStatus === 'running' && !entry.tui)) state = 'running';
 
+  // T06: 받은 인계가 실패했으면(그 뒤 새 실행이 없으면) 셸이 살아 있어도 실패다. 문구는 인계 표시 규칙(handoff-status.mjs) 그대로.
+  if (entry.handoffFailed) state = 'failed';
   if (state === 'failed') {
-    if (entry.exited && entry.exitCode) text = '종료 코드 ' + entry.exitCode;
+    if (entry.handoffFailed && entry.handoff?.label) text = entry.handoff.label;
+    else if (entry.failure?.label) text = entry.failure.label;
+    else if (entry.exited && entry.exitCode) text = '종료 코드 ' + entry.exitCode;
     else if (isShell && result && result.ok === false) text = '명령 실패' + (result.command ? ' · ' + result.command : '');
     else text = stateLabels.failed;
   } else if (state === 'running') text = entry.commandRunning?.text || (isShell ? '명령 실행 중' : 'CLI 실행 중');
@@ -335,7 +347,7 @@ if (typeof window !== 'undefined') {
     },
     onChange: listener => motionListeners.add(listener)
   };
-  window.hermitTerminalModel = { stateOrder, stateLabels, SORT_DWELL_MS, classify, sortTerminals, createSortStabilizer, keepOrder, distinguish, secondLine, projectSummary, projectLabels, folderKey, shortAge, agentLabel, filterTerminals, activityCounts, listPrefs,
+  window.hermitTerminalModel = { agentFailure, stateOrder, stateLabels, SORT_DWELL_MS, classify, sortTerminals, createSortStabilizer, keepOrder, distinguish, secondLine, projectSummary, projectLabels, folderKey, shortAge, agentLabel, filterTerminals, activityCounts, listPrefs,
     motionPrefsKey, motionDefaults, normalizeMotionPrefs, motionPrefs,
     stateFilters, normalizeStateFilter, filterByState, stateFilterCounts, nextAttention };
 }

@@ -97,6 +97,7 @@ export function pickFallbackProvider(currentProvider, {
   return { recommended, hasAvailable: available.length > 0, candidates: sorted };
 }
 
+export {estimateTokens};
 export function formatHandoffPrompt(options = {}) {
   return formatHandoffV2(options);
 }
@@ -348,7 +349,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     banner.append(info, actions);
 
     // 자동 전환 옵션이 켜져 있고 여유 있는 대체 에이전트가 있으면 카운트다운 후 자동 인계한다.
-    if (prefs.autoSwitch && hasAvailable && recommended && !state.autoSwitched) {
+    if (!source.model && prefs.autoSwitch && hasAvailable && recommended && !state.autoSwitched) {
       let left = prefs.delaySec;
       const targetLabel = PROVIDER_LABELS[recommended] ?? recommended;
       countdownEl.hidden = false;
@@ -421,6 +422,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     detectQuotaLimit,
     pickFallbackProvider,
     formatHandoffPrompt,
+    estimateTokens,
     handoffItems,
     defaultSelectedHandoffItems,
     selectHandoffInputs,

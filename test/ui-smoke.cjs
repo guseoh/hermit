@@ -52,11 +52,18 @@ const keepRendering = [
   '--disable-features=CalculateNativeWinOcclusion'
 ];
 
-async function launch() {
+async function launch(extraArgs = []) {
   let stderr = '';
-  app = spawn(require('electron'), [...keepRendering, '--remote-debugging-port=0', '.'], {
+  app = spawn(require('electron'), [...keepRendering, '--remote-debugging-port=0', '.', ...extraArgs], {
     // CLAUDE_CONFIG_DIR: 사용량 집계가 이 PC의 실제 Claude Code 기록(~/.claude)을 읽지 않게 빈 폴더를 준다.
-    cwd: repo, env: { ...process.env, AGENT_WORKBENCH_PROFILE: profile, CLAUDE_CONFIG_DIR: path.join(profile, 'claude-config') }, windowsHide: true
+    // 단, 실제 에이전트 턴 시험(HERMIT_REAL_AGENT=1, tg4)은 로그인된 실제 설정이 있어야 하므로 그대로 둔다.
+    // HERMIT_LINK_LOG: 터미널·문서 링크가 실제 브라우저를 띄우지 않고 기록만 남긴다(T12). 실제 브라우저 확인(native)은 끈다.
+    // HERMIT_MCP_REGISTER_DRY: 설정의 'Hermit MCP 등록' 버튼이 실제 claude·codex 설정을 바꾸지 않고 부를 명령만 돌려준다(T24-c).
+    // HERMIT_REMOTE_TRANSPORT: 원격 실행이 ssh 대신 이 프로필 안 '원격 홈'을 로컬 node로 쓴다(T26, 스모크는 실제 ssh를 부르지 않음).
+    cwd: repo, env: { ...process.env, AGENT_WORKBENCH_PROFILE: profile, HERMIT_MCP_REGISTER_DRY: '1',
+      HERMIT_REMOTE_TRANSPORT: 'local:' + path.join(profile, 'remote-home'), HERMIT_REMOTE_FAKE_AGENT: path.join(__dirname, 'fixtures', 'fake-remote', 'agent.cjs'),
+      ...(process.env.HERMIT_REAL_AGENT === '1' ? {} : { CLAUDE_CONFIG_DIR: path.join(profile, 'claude-config') }),
+      ...(process.env.HERMIT_NATIVE_ACCEPTANCE === '1' ? {} : { HERMIT_LINK_LOG: path.join(profile, 'links.log') }) }, windowsHide: true
   });
   app.stdout.resume();
   app.stderr.on('data', data => { stderr = (stderr + data).slice(-8000); });
@@ -155,7 +162,8 @@ async function run() {
   assert.deepEqual(await evaluate('(()=>{const tab=sessionTabs.get(tasks[1].id); return [tab.task===tasks[1], tab.name, tab.activePane.launcher, tab.activePane.cwd, uuidPattern.test(tasks[1].sessionId), tab.workArea.current===tab];})()'),
     [true, fixtures[1].name, 'claude', fixtures[1].cwd, true, true]);
   await waitFor(() => evaluate('sessionTabs.get(tasks[1].id).activePane.agentState === "missing"'), 'missing agent CLI reported');
-  assert.equal(await evaluate('sessionTabs.get(tasks[1].id).activePane.badge.textContent'), '실행 실패');
+  assert.deepEqual(await evaluate('(()=>{const p=sessionTabs.get(tasks[1].id).activePane;return [p.badge.textContent,p.failure?.kind,p.hookState,p.running]})()'),
+    ['시작 실패','launch','failed',true], 'CLI 시작 실패 뒤에도 셸은 유지되고 상태는 실패로 남는다');
   // 평소의 셸 터미널은 상태 배지를 숨긴다(연결됨은 보이지 않는다).
   await evaluate('newShellTab(tasks[0].cwd).then(() => true)');
   await waitFor(() => evaluate('workAreaFor().current?.activePane?.running && workAreaFor().current.activePane.launcher === "shell"'), 'plain shell tab');
@@ -363,11 +371,18 @@ async function run() {
     // HERMIT_SMOKE_ONLY=9d,9a: 이름이 그 접두어로 시작하는 시나리오만(본 흐름은 늘 돈다).
     .filter(file => !process.env.HERMIT_SMOKE_ONLY || process.env.HERMIT_SMOKE_ONLY.split(',').some(prefix => file.startsWith(prefix.trim()))).sort()) {
     // restart: 앱을 끄고 같은 프로필로 다시 띄운다(다시 열기 계약을 보는 시나리오용).
-    await require(path.join(scenarios, name))({ evaluate, command, waitFor, sleep, shot, assert, fs, path, fixtures, profile, errors, restart: async () => { await stop(); await launch(); } });
+    await require(path.join(scenarios, name))({ evaluate, command, waitFor, sleep, shot, assert, fs, path, fixtures, profile, errors, restart: async (extraArgs) => { await stop(); await launch(extraArgs); } });
   }
   assert.deepEqual(errors, [], JSON.stringify(errors, null, 1));
   console.log('Hermit Electron smoke passed');
   await stop();
 }
 
-run().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => { socket?.close(); app?.kill(); });
+// 시험 프로필의 실행 서비스(T22, 시나리오가 켰을 때만 있음)가 남았으면 끈다. 다른 프로필의 서비스는 건드리지 않는다.
+function stopProfileService() {
+  try {
+    const info = require('../main/service/client.cjs').locate(profile);
+    if (info?.pid) process.kill(info.pid);
+  } catch {}
+}
+run().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => { socket?.close(); app?.kill(); stopProfileService(); });

@@ -13,6 +13,7 @@ export function shouldShowSelectorRow({ mode = 'chat', provider = '' } = {}) {
 }
 
 const EFFORT_LABELS = Object.freeze({
+  none: '없음',
   low: '낮음',
   medium: '중간',
   high: '높음',
@@ -20,7 +21,7 @@ const EFFORT_LABELS = Object.freeze({
   max: '최대'
 });
 
-const EFFORT_ORDER = Object.freeze(['low', 'medium', 'high', 'xhigh', 'max']);
+const EFFORT_ORDER = Object.freeze(['none', 'low', 'medium', 'high', 'xhigh', 'max']);
 
 // A3: 지원 표의 추론 수준을 빠뜨리지 않고 그대로 노출하며, 맨 앞에 '기본'(null, 인수 없음) 칸을 둔다.
 export function effortOptionsFor(provider, caps) {

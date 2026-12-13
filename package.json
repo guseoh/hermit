@@ -12,7 +12,8 @@
     "build:icon": "electron scripts/build-icon.cjs",
     "build:vendor": "esbuild vendor-src/rich-editor.mjs --bundle --minify --format=iife --target=chrome140 --legal-comments=eof --outfile=vendor/rich-editor.js",
     "pack": "electron-builder --win --dir",
-    "dist": "electron-builder --win"
+    "dist": "electron-builder --win",
+    "call-map": "node scripts/call-map.cjs"
   },
   "dependencies": {
     "@xterm/addon-fit": "0.11.0",

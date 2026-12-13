@@ -1,7 +1,26 @@
 ﻿# hermit 명령(설계 §3.7, §14 6단계): 앱 밖 PowerShell에서도 Hermit 왼쪽 목록과 같은 터미널 상태를 본다.
 #   hermit runtime -Json                        GUI의 실행 세대와 상태를 읽는다.
+#   hermit job control off|on                 독립 작업 시작·취소 허용 설정
+#   hermit job output ID [offset]             HERMIT_JOB_CAPTURE=1로 시작한 작업의 최근 65,536자와 누락 길이
+#   hermit job submit <절대 실행 파일> [인수...]  승인 대기 상태로 등록
+#   hermit job approve <ID> <seq>             조회한 작업과 상태 순번이 일치할 때 한 번 실행
 #   hermit job start <절대 실행 파일> [인수...]   GUI와 별개인 비대화형 프로세스를 시작한다(Node.js 필요).
-#   hermit job list | inspect <ID> | wait <ID> | result <ID> | cancel <ID>
+#   hermit job list | inspect <ID> | wait <ID> | result <ID> | cancel <ID>   (Node.js 없이 Hermit.exe로 실행)
+#   hermit control [show] | control set <항목> on|off [-Json]   외부 제어 설정(창이 없어도 적용, userData\control.json)
+#   hermit doctor [-Json]                       연결·실행 서비스·제어·버전 진단
+#   hermit api schema [명령] [-Json]            로컬 API 요청·응답 스키마
+#   hermit runs [-Json]                         실행 목록(실행 서비스·창·독립 작업 합침)
+#   hermit run <ID> | run result <ID> | run wait <ID> [-Until exit,done,waiting] [-Timeout 초]
+#   hermit run output <ID> [-After n] [-Follow]  출력(실행 서비스 고리 버퍼·작업 출력). -Follow는 끝날 때까지 이어 받음
+#   hermit run input <ID> <글> [-NoSubmit]       입력(외부 제어 input, 에이전트 터미널은 agentPanes도). 세션 보호 적용
+#   hermit run start <shell|claude|codex|agy> -Cwd <폴더>   새 Hermit 터미널(외부 제어 start). 창이 없으면 실행 서비스가 띄움
+#   hermit run cancel <ID>                       끝내기
+#   hermit events [-Kinds pty,chat] [-Output] [-Id ID] [-Json]   실시간 사건(공통 형식, 한 줄에 하나)
+#   hermit token create [-Name n] [-Project 폴더] [-Allow read,input,start,cancel] [-Expires 1h]   범위 토큰(비밀값은 한 번만 보임)
+#   hermit token list | token revoke <ID|이름>   범위 토큰 목록·회수. 쓰는 쪽은 $env:HERMIT_TOKEN
+#   hermit audit [-Last 30] [-Origin cli|mcp|cap]   제어 감사 기록(누가·무엇을·대상·결과, 입력 글은 남기지 않음)
+#   hermit pipeline cancel|approve|resume <ID> [-Node 노드]   파이프라인·DAG 제어(외부 제어 pipelines, 창 필요)
+#   hermit focus <대상> -Open                    창이 없으면 Hermit을 띄우고 대상을 보임
 #   hermit remote <SSH 별칭> [-RunId ID]                    호스트에 설치된 hermit job list를 읽는다.
 #   hermit status [-Watch] [-Interval 2] [-Json]   읽기만 한다(늘 허용).
 #   hermit send <터미널 ID> <글>                  터미널에 입력 보내기(설정 > 작업공간 '외부 제어 허용'을 켰을 때만).
@@ -47,7 +66,19 @@ param(
     [switch]$Parent,
     [Alias('Run')][string]$RunId = '',
     [Alias('Node')][string]$NodeId = '',
-    [string]$Title = ''
+    [string]$Title = '',
+    [switch]$Follow,
+    [int]$After = -1,
+    [string]$Kinds = '',
+    [switch]$Output,
+    [string]$Id = '',
+    [switch]$Open,
+    [string]$Name = '',
+    [string]$Project = '',
+    [string]$Allow = '',
+    [string]$Expires = '',
+    [int]$Last = 30,
+    [string]$Origin = ''
 )
 
 function Get-HermitConnection {
@@ -81,9 +112,40 @@ function Invoke-HermitPipe([hashtable]$Request, [int]$ReadTimeoutMs = 3500) {
     finally { if ($client) { $client.Dispose() } }
 }
 
+# 6단계 새 명령: Hermit.exe(설치본) 또는 electron.exe(개발)를 Node 모드로 띄워 hermit-cli.cjs를 부른다. 사용자 Node.js는 필요 없다.
+# 실행 파일은 이 스크립트 위치로 찾는다(설치본 resources\app → ..\..\Hermit.exe, 개발 저장소 → node_modules\electron). 없으면 PATH의 node.exe.
+function Get-HermitRoot {
+    if ($env:HERMIT_ROOT) { return $env:HERMIT_ROOT }
+    if ($env:HERMIT_STATUS_FILE) { return (Split-Path (Split-Path $env:HERMIT_STATUS_FILE)) }
+    return (Join-Path $env:APPDATA 'powershell-workbench')
+}
+function Invoke-HermitCli([string[]]$CliArgs) {
+    $entry = Join-Path $PSScriptRoot 'hermit-cli.cjs'
+    $exe = $null; $asNode = $true
+    foreach ($candidate in @((Join-Path $PSScriptRoot '..\..\Hermit.exe'), (Join-Path $PSScriptRoot 'node_modules\electron\dist\electron.exe'))) {
+        if (Test-Path -LiteralPath $candidate) { $exe = (Resolve-Path -LiteralPath $candidate).Path; break }
+    }
+    if (-not $exe) {
+        $node = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($node) { $exe = $node.Source; $asNode = $false }
+    }
+    if (-not $exe -or -not (Test-Path -LiteralPath $entry)) { Write-Host 'Hermit CLI 실행 파일을 찾지 못했습니다(Hermit.exe 또는 node.exe).' -ForegroundColor Yellow; exit 4 }
+    $all = @('--root', (Get-HermitRoot)) + $CliArgs
+    if ($Json) { $all += '--json' }
+    $prevNode = $env:ELECTRON_RUN_AS_NODE; $prevEncoding = [Console]::OutputEncoding
+    try {
+        if ($asNode) { $env:ELECTRON_RUN_AS_NODE = '1' }
+        [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
+        # 출력을 파이프로 받아야 PowerShell이 창 프로그램(Hermit.exe)이 끝날 때까지 기다린다.
+        & $exe $entry @all | ForEach-Object { $_ }
+        $code = $LASTEXITCODE
+    } finally { $env:ELECTRON_RUN_AS_NODE = $prevNode; [Console]::OutputEncoding = $prevEncoding }
+    exit $code
+}
+
 function Write-HermitPipeError([string]$Err) {
     $why = @{
-        'control-disabled' = '외부 제어가 꺼져 있습니다(Hermit 설정 > 작업공간 > 외부 PowerShell 연결에서 켭니다).'
+        'control-disabled' = '외부 제어가 꺼져 있습니다(Hermit 설정 > 작업공간 > 외부 PowerShell 연결, 또는 hermit control set input on).'
         'unknown-pane'     = '대상을 찾지 못했습니다(hermit status 또는 hermit spaces로 ID·이름을 확인하세요).'
         'ambiguous'        = '일치하는 터미널이 여럿입니다. 더 구체적인 이름이나 "Space:agent" 형식으로 지정하세요.'
         'agent-pane'       = '에이전트 터미널은 따로 허용해야 제어할 수 있습니다(설정 > 작업공간 > 에이전트 터미널도 허용, 또는 해당 터미널 메뉴의 "이 터미널 외부 제어 허용").'
@@ -168,12 +230,47 @@ function Write-HermitOffline {
 switch ($Command) {
     'job' {
         if ($env:HERMIT_CAP -or $env:HERMIT_JOBS -eq '0') { throw '제한된 세션입니다.' }
-        $entry = Join-Path $PSScriptRoot 'main/background.cjs'
-        $node = (Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
-        if ($Target -eq 'wait') { & $node $entry wait $Rest[0] $Timeout }
-        else { & $node $entry $Target @Rest }
-        exit $LASTEXITCODE
+        # 종료 코드는 예전 그대로(main/background.cjs runCli). JSON은 늘 한 줄로 낸다.
+        $jobArgs = if ($Target -eq 'wait') { @('job', 'wait', $Rest[0], "$Timeout") } else { @('job', $Target) + @($Rest | Where-Object { $_ -ne $null }) }
+        $Json = $false
+        Invoke-HermitCli $jobArgs
     }
+    'runs' { Invoke-HermitCli @('runs') }
+    'token' {
+        $tokenArgs = @('token') + @(@($Target) + @($Rest) | Where-Object { $_ })
+        if ($Name) { $tokenArgs += @('--name', $Name) }
+        if ($Project) { $tokenArgs += @('--project', (Resolve-Path -LiteralPath $Project).Path) }
+        if ($Allow) { $tokenArgs += @('--allow', $Allow) }
+        if ($Expires) { $tokenArgs += @('--expires', $Expires) }
+        Invoke-HermitCli $tokenArgs
+    }
+    'audit' {
+        $auditArgs = @('audit', '--last', "$Last")
+        if ($Origin) { $auditArgs += @('--origin', $Origin) }
+        Invoke-HermitCli $auditArgs
+    }
+    'run' {
+        # 이미 있는 터미널을 건드리는 입력·닫기는 send·close와 같은 세션 보호(HERMIT_ENV=1 또는 -External)를 거친다.
+        if ($Target -in @('input', 'cancel')) { Assert-HermitSessionGuard '' }
+        $runArgs = @('run') + @(@($Target) + @($Rest) | Where-Object { $_ })
+        if ($PSBoundParameters.ContainsKey('Until')) { $runArgs += @('--until', $Until) }
+        if ($PSBoundParameters.ContainsKey('Timeout')) { $runArgs += @('--timeout', "$Timeout") }
+        if ($Cwd) { $runArgs += @('--cwd', $Cwd) }
+        if ($NoSubmit) { $runArgs += '--no-submit' }
+        if ($Follow) { $runArgs += '--follow' }
+        if ($After -ge 0) { $runArgs += @('--after', "$After") }
+        Invoke-HermitCli $runArgs
+    }
+    'events' {
+        $eventArgs = @('events')
+        if ($Kinds) { $eventArgs += @('--kinds', $Kinds) }
+        if ($Output) { $eventArgs += '--output' }
+        if ($Id) { $eventArgs += @('--id', $Id) }
+        Invoke-HermitCli $eventArgs
+    }
+    'control' { Invoke-HermitCli (@('control') + @(@($Target) + @($Rest) | Where-Object { $_ })) }
+    'doctor' { Invoke-HermitCli @('doctor') }
+    'api' { Invoke-HermitCli (@('api') + @(@($Target) + @($Rest) | Where-Object { $_ })) }
     'remote' {
         if ($env:HERMIT_CAP -or $Target -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$') { throw 'SSH 별칭을 확인하세요.' }
         if ($env:HERMIT_REMOTE -eq '0') { throw '원격 조회가 꺼져 있습니다.' }
@@ -235,7 +332,15 @@ switch ($Command) {
         foreach ($run in $list) { Write-Host ("{0}  {1}  {2}" -f $run.id, $run.text, $run.goal) }
     }
     'pipeline' {
-        if (-not $Target) { Write-Host '사용: hermit pipeline <ID 앞부분> [-Json]' -ForegroundColor Yellow; exit 2 }
+        # T24-b: hermit pipeline cancel|approve|resume|pause <ID> [-Node 노드]는 새 경로(외부 제어 pipelines, 창 필요).
+        if ($Target -in @('cancel', 'approve', 'resume', 'pause')) {
+            Assert-HermitSessionGuard ''
+            $pipeArgs = @('pipeline', $Target) + @($Rest | Where-Object { $_ })
+            if ($NodeId) { $pipeArgs += @('--node', $NodeId) }
+            Invoke-HermitCli $pipeArgs
+            return
+        }
+        if (-not $Target) { Write-Host '사용: hermit pipeline <ID 앞부분> [-Json] | hermit pipeline cancel|approve|resume <ID>' -ForegroundColor Yellow; exit 2 }
         $result = Invoke-HermitPipe @{ op = 'pipeline'; id = $Target }
         if (-not $result) { Write-HermitOffline; exit 1 }
         if (-not $result.ok) {
@@ -302,7 +407,9 @@ switch ($Command) {
             if (-not $result.ok) { Write-HermitPipeError ([string]$result.error); exit 1 }
             return
         }
-        if (-not $Target) { Write-Host '사용: hermit focus <터미널 ID|이름> 또는 hermit focus -Direction <left|right|up|down>' -ForegroundColor Yellow; exit 2 }
+        if (-not $Target) { Write-Host '사용: hermit focus <터미널 ID|이름> [-Open] 또는 hermit focus -Direction <left|right|up|down>' -ForegroundColor Yellow; exit 2 }
+        # -Open: 창이 없으면 Hermit을 띄운 뒤 다시 해 본다(새 경로).
+        if ($Open) { Invoke-HermitCli @('focus', $Target, '--open'); return }
         $result = Invoke-HermitPipe @{ op = 'focus'; target = $Target }
         if (-not $result) { Write-HermitOffline; exit 1 }
         if (-not $result.ok) { Write-HermitPipeError ([string]$result.error); exit 1 }

@@ -29,8 +29,19 @@ function disposeAddon(addon) {
 }
 
 function useDom(pane, why) {
+  pane.webglParked = false;
   pane.renderer = 'dom';
   pane.rendererReason = why;
+}
+
+// T11: 렌더러가 바뀌면(DOM↔WebGL) 글자 칸 크기가 몇 픽셀 달라져 같은 패인 크기에서도 열·행 수가 바뀐다.
+// 패인 크기는 그대로라 크기 관찰자가 알 수 없으므로 여기서 다시 맞춘다(PTY 크기도 함께).
+function refit(pane) {
+  requestAnimationFrame(() => {
+    if (typeof panes === 'undefined' || panes.get(pane.id) !== pane || typeof fitPane !== 'function') return;
+    pane.fittedBox = null;
+    fitPane(pane);
+  });
 }
 
 function attach(pane) {
@@ -50,8 +61,10 @@ function attach(pane) {
     return 'dom';
   }
   pane.webgl = addon;
+  pane.webglParked = false;
   pane.renderer = 'webgl';
   pane.rendererReason = '';
+  refit(pane);
   addon.onContextLoss(() => {
     // 컨텍스트를 잃으면 애드온을 버린다. xterm이 DOM 렌더러로 다시 그린다.
     if (pane.webgl !== addon) return;
@@ -59,6 +72,7 @@ function attach(pane) {
     disposeAddon(addon);
     useDom(pane, 'WebGL 컨텍스트를 잃음');
     try { pane.terminal.refresh(0, pane.terminal.rows - 1); } catch {}
+    refit(pane);
   });
   return 'webgl';
 }
@@ -94,6 +108,7 @@ function detach(pane, why = '설정에서 끔') {
   disposeAddon(addon);
   useDom(pane, why);
   try { pane.terminal.refresh(0, pane.terminal.rows - 1); } catch {}
+  refit(pane);
 }
 
 // 터미널을 닫기 직전(terminal.dispose 전): 다시 그리지 않고 문맥만 놓는다.
@@ -105,13 +120,32 @@ function release(pane) {
 }
 
 // P4: 숨은 탭의 WebGL 컨텍스트는 떼고, 보이는 탭만 붙인다(컨텍스트 16개 한도 초과 방지).
+let visibilityTimer;
 function syncVisibility() {
+  // During rapid switches xterm keeps drawing via DOM. Avoid creating a GPU
+  // context for every intermediate selection. Recheck live panes at idle.
+  clearTimeout(visibilityTimer);
+  visibilityTimer = setTimeout(applyVisibility, 160);
+}
+
+function applyVisibility() {
   if (typeof panes === 'undefined' || state !== 'ready') return;
   if (window.hermitTerminalConfig?.get().webgl === false) return;
+  const pending = [];
   for (const pane of panes.values()) {
     const visible = !pane.tab?.host?.hidden && pane.host?.getClientRects?.().length > 0;
-    if (visible && !pane.webgl) attach(pane);
-    else if (!visible && pane.webgl) detach(pane, '숨은 탭 절약');
+    if (!visible && pane.webgl) {
+      detach(pane, '숨은 탭 절약');
+      // U3: 곧 다시 붙일 패인이다. 다시 보일 때 DOM 칸 폭으로 맞추면 열 수가 51→48로 줄었다가 WebGL이 붙은 뒤
+      // 51로 돌아와 터미널·PTY 크기가 탭을 볼 때마다 두 번 바뀌었다. fitPane은 이 표시가 있으면 붙은 뒤로 미룬다.
+      pane.webglParked = true;
+    }
+    else if (visible && !pane.webgl) pending.push(pane);
+  }
+  for (const pane of pending) {
+    const parked = pane.webglParked;
+    // 붙으면 attach가 다시 맞춘다. 못 붙이면(컨텍스트 한도 등) 미뤘던 맞춤을 DOM 칸 폭으로 한다.
+    if (attach(pane) !== 'webgl' && parked) refit(pane);
   }
 }
 

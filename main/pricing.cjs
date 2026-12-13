@@ -47,7 +47,8 @@ function estimateCost({ inputTokens = 0, outputTokens = 0, cacheReadTokens = 0, 
     cacheWrite * rates.cacheWrite
   ) / 1_000_000;
   return {
-    costUsd: Math.round(costUsd * 1_000_000) / 1_000_000,
+    costUsd: MODEL_PRICING.some(rate=>rate.match.test(String(model ?? ''))) ?
+      Math.round(costUsd * 1_000_000) / 1_000_000 : null,
     pricingKey: rates.key,
     rates: { input: rates.input, output: rates.output, cacheRead: rates.cacheRead, cacheWrite: rates.cacheWrite }
   };

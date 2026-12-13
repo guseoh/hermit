@@ -16,8 +16,12 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fixtures }) => {
   assert.equal(chipInfo.hasIcon, true, '§6.3: 스크래치 칩에 종류 아이콘이 있어야 한다');
   assert.ok(chipInfo.font.length > 0, '§6.3: 칩 글꼴이 지정되어 있어야 한다: ' + chipInfo.font);
 
-  // + 클릭 → 새 탭 선택 화면이 열리고 '새 탭' 자리표시 칩이 생기며 셸 수는 그대로 1개.
+  // 사용 중에는 현재 탭을 유지하고 소형 메뉴를 연다.
   await evaluate('byId("open-terminal").click(); 0');
+  assert.equal(await evaluate('contextMenu.matches(":popover-open") && contextMenu.innerText.includes("새 Markdown 메모") && byId("empty-terminal").hidden'),true);
+  assert.equal(await evaluate('dockTabs().length'),1);
+  await shot('scratch-add-menu');
+  await evaluate('contextMenu.hidePopover(); openScratchChooser(); 0');
   await waitFor(() => evaluate('!byId("empty-terminal").hidden && !!byId("scratch-tabs").querySelector("[data-placeholder=true]")'), 'chooser open');
   assert.equal(await evaluate('dockTabs().length'), 1, '§6.1: + 클릭만으로 셸이 늘어나지 않는다');
   assert.equal(await evaluate('byId("terminal-start-title").textContent'), '새 탭');

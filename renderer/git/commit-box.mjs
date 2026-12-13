@@ -234,7 +234,9 @@ byId('commit-primary').onclick = () => {
 byId('commit-compose-toggle').onclick = () => setCompose(!composeOpen.has(commitState?.cwd), true);
 function openLinkedPullRequest() {
   const pr = linkedPullRequest();
-  if (pr) api.githubOpen(pr.repository, pr.number).catch(report);
+  if (!pr) return;
+  if (window.openPullRequestTab && commitState?.cwd) window.openPullRequestTab({ cwd: commitState.cwd, repository: pr.repository, number: pr.number, title: pr.title ?? '' });
+  else api.githubOpen(pr.repository, pr.number).catch(report);
 }
 byId('commit-more').onclick = event => showCommitMenu(event.currentTarget);
 byId('push-button').onclick = async () => {

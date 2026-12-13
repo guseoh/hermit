@@ -1,0 +1,45 @@
+/* PR 상세 작업 탭(pr-tab.mjs). 한글 본문·리뷰는 오래 읽으므로 문단 줄바꿈과 선택을 살리고, diff만 고정폭으로 둔다. */
+.pr-tab { display: flex; flex-direction: column; min-height: 0; }
+.pr-tab-header > .pr-tab-title { flex: 1 1 auto; min-width: 8ch; font-family: inherit; font-weight: 600; }
+.pr-tab-header > .icon-button { min-width: 26px; height: 26px; padding: 0; }
+.pr-tab-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 18px 32px; user-select: text; }
+.pr-tab-meta { margin: 0 0 2px; font-size: var(--text-xs); color: var(--muted-foreground); overflow-wrap: anywhere; }
+.pr-tab-repo { margin: 0 0 12px; font-family: var(--mono); font-size: var(--text-2xs); color: var(--faint-foreground); }
+.pr-tab-description { max-width: 88ch; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; font-size: var(--text-sm, 13px); }
+.pr-tab-description[data-empty] { color: var(--muted-foreground); }
+.pr-tab-section { margin-top: 20px; }
+.pr-tab-section-title { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; font-size: var(--text-2xs); font-weight: 600; letter-spacing: .04em; color: var(--muted-foreground); }
+.pr-tab-count { font-family: var(--mono); font-weight: 500; color: var(--faint-foreground); }
+.pr-tab-muted { margin: 4px 0; color: var(--muted-foreground); font-size: var(--text-xs); }
+.pr-tab-error { margin: 8px 0; color: var(--destructive); white-space: pre-wrap; }
+.pr-tab-files { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
+.pr-tab-file {
+  display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 0 10px; border: 0; border-radius: 0; box-shadow: none;
+  background: transparent; color: var(--foreground); font-family: var(--mono); font-size: var(--text-2xs); text-align: left; cursor: pointer;
+}
+.pr-tab-file + .pr-tab-file { border-top: 1px solid var(--border); }
+.pr-tab-file:hover, .pr-tab-file:focus-visible { background: var(--accent); }
+.pr-tab-file-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.pr-tab-add { color: var(--diff-added); font-variant-numeric: tabular-nums; }
+.pr-tab-del { color: var(--diff-removed, var(--destructive)); font-variant-numeric: tabular-nums; }
+.pr-tab-review { padding: 8px 0; border-bottom: 1px solid var(--border); }
+.pr-tab-review-head { font-size: var(--text-xs); font-weight: 600; }
+.pr-tab-review-body { max-width: 88ch; margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.pr-tab-check { display: flex; align-items: center; gap: 8px; min-height: 22px; font-size: var(--text-xs); }
+.pr-tab-check-dot { width: 7px; height: 7px; border-radius: 999px; background: var(--muted-foreground); flex: none; }
+.pr-tab-check[data-tone=ok] .pr-tab-check-dot { background: var(--success); }
+.pr-tab-check[data-tone=fail] .pr-tab-check-dot { background: var(--destructive); }
+.pr-tab-check[data-tone=fail] .pr-tab-check-state { color: var(--destructive); }
+.pr-tab-check-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-tab-check-state { font-family: var(--mono); font-size: var(--text-2xs); color: var(--muted-foreground); }
+.pr-tab-diff-button { margin-bottom: 8px; }
+.pr-tab-diff[hidden] { display: none; }
+.pr-diff-file { margin-bottom: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; scroll-margin-top: 8px; }
+.pr-diff-file[data-current] { border-color: var(--ring); }
+.pr-diff-file-head { position: sticky; top: 0; padding: 5px 10px; background: var(--card); border-bottom: 1px solid var(--border); font-family: var(--mono); font-size: var(--text-2xs); font-weight: 600; overflow-wrap: anywhere; }
+.pr-diff-body { margin: 0; padding: 4px 0; overflow-x: auto; font-family: var(--mono); font-size: var(--text-2xs); line-height: 1.5; white-space: pre; }
+.pr-diff-line { display: inline-block; min-width: 100%; padding: 0 10px; }
+.pr-diff-line[data-kind=add] { background: var(--diff-added-background); }
+.pr-diff-line[data-kind=remove] { background: var(--diff-removed-background); }
+.pr-diff-line[data-kind=hunk] { color: var(--muted-foreground); background: color-mix(in srgb, var(--foreground) 5%, transparent); }
+.pr-diff-line[data-kind=meta] { color: var(--faint-foreground); }

@@ -13,22 +13,57 @@ api.home().then(home => { cachedHomeDir = home; }).catch(() => {});
 let fitFrame = 0;
 const currentPane = () => active?.activePane;
 let selectionFrame;
+// T07: 현재 화면·입력 대상·마지막 터미널·고정 리뷰를 따로 계산한다(renderer/core/selection.mjs).
+let selectionState = null;
+function focusTarget() {
+  const element = document.activeElement;
+  const section = element?.closest?.('.terminal-pane');
+  // 가려진 터미널에 남은 초점은 입력 대상이 아니다.
+  if (section?.dataset.paneId) return section.getClientRects().length ? { kind: 'terminal', paneId: section.dataset.paneId } : null;
+  if (element?.closest?.('.agent-chat-tab')) return { kind: 'chat' };
+  if (element?.closest?.('.work-document, .note-host, [data-note-file]')) return { kind: 'editor' };
+  if (element && element !== document.body && element.matches?.('textarea, input, [contenteditable=true], .cm-content')) return { kind: 'editor' };
+  return null;
+}
 function syncSelectedTerminal() {
   cancelAnimationFrame(selectionFrame);
+  const pane = currentPane();
+  const rows = byId('terminal-rows');
+  if (rows) markSelectedTerminal(rows, pane);
+  const model = window.hermitSelectionModel;
+  const viewTab = active ?? (typeof focusedPanel !== 'undefined' ? focusedPanel?.workArea?.current : null) ?? null;
+  if (model) selectionState = model.computeSelection({ viewTab: viewTab && !viewTab.panes && viewTab.host?.classList.contains('agent-chat-tab') ? { ...viewTab, chat: true } : viewTab,
+    pane, focus: focusTarget(), pinnedPaneId: window.hermitReviewPin?.pinnedId?.() ?? null, previous: selectionState });
+  document.dispatchEvent(new CustomEvent('hermit-selection', {detail:{paneId:pane?.id, selection: selectionState}}));
   selectionFrame = requestAnimationFrame(() => {
     const pane = currentPane();
     const host = byId('terminal-rows');
-    const row = pane && host.querySelector('[data-terminal-row="' + CSS.escape(pane.id) + '"]');
-    for (const old of host.querySelectorAll('[data-current=true], [aria-current=true]')) {
-      if (old !== row) { delete old.dataset.current; old.removeAttribute('aria-current'); }
-    }
-    if (row) {
-      row.dataset.current = 'true';
-      row.setAttribute('aria-current', 'true');
-      if (!host.contains(document.activeElement)) row.scrollIntoView({block:'nearest',inline:'nearest'});
-    }
-    document.dispatchEvent(new CustomEvent('hermit-selection', {detail:{paneId:pane?.id}}));
+    if (!host) return;
+    markSelectedTerminal(host,pane)?.scrollIntoView({block:'nearest',inline:'nearest'});
   });
+}
+
+window.hermitSelection = { get: () => selectionState, sync: () => syncSelectedTerminal() };
+// 초점만 옮겨 간 경우(편집기·채팅 입력창 클릭, 늦게 잡히는 편집기 초점): 입력 대상만 다시 계산한다.
+document.addEventListener('focusin', () => {
+  const model = window.hermitSelectionModel;
+  if (!model || !selectionState) return;
+  const input = model.computeSelection({ viewTab: { panes: selectionState.view?.kind === 'terminal' ? [] : null }, pane: null, focus: focusTarget() }).input;
+  if (input.kind && JSON.stringify(input) !== JSON.stringify(selectionState.input)) {
+    selectionState = { ...selectionState, input };
+    document.dispatchEvent(new CustomEvent('hermit-selection', { detail: { paneId: currentPane()?.id, selection: selectionState } }));
+  }
+});
+function markSelectedTerminal(host, pane) {
+  const row = pane && host.querySelector('[data-terminal-row="' + CSS.escape(pane.id) + '"]');
+  for (const old of host.querySelectorAll('[data-current=true], [aria-current=true]')) {
+    if (old !== row) { delete old.dataset.current; old.removeAttribute('aria-current'); }
+  }
+  if (row && (row.dataset.current !== 'true' || row.getAttribute('aria-current') !== 'true')) {
+    row.dataset.current = 'true';
+    row.setAttribute('aria-current', 'true');
+  }
+  return row;
 }
 
 // 터미널 설정 모듈(renderer/core/terminal-config.mjs)이 없을 때 쓰는 기본 색: CSS 토큰(--terminal, --text, --terminal-selection).
@@ -52,38 +87,112 @@ toastHost.setAttribute('aria-live', 'polite');
 document.body.append(toastHost);
 const toastLimit = 2;
 const recentNotices = [];
+// T05: 알림 대상(작업·터미널)으로 이동. 작업이 있으면 그 작업 세션, 없으면 그 터미널 탭을 열고 입력 초점을 준다.
+function openNoticeTarget(target) {
+  const task = target?.taskId && typeof tasks !== 'undefined' ? tasks.find(item => item.id === target.taskId) : null;
+  if (task) return chooseTask(task);
+  const pane = target?.paneId ? panes.get(target.paneId) : null;
+  if (pane && !pane.exited) { selectTab(pane.tab, true); return; }
+  if (pane) { selectTab(pane.tab, true); status('그 터미널은 이미 끝났습니다.'); return; }
+  status('알림의 대상이 닫혔습니다.');
+}
+function noticeRow(item) {
+  const row = document.createElement('p');
+  row.className = 'notice-row';
+  row.dataset.noticeId = item.id;
+  row.dataset.state = item.resolved ? 'resolved' : item.read ? 'read' : 'unread';
+  const text = document.createElement('span');
+  text.className = 'notice-row-text';
+  text.textContent = (item.resolved ? '해결됨 · ' : item.read ? '' : '새 알림 · ') + item.text + (item.count > 1 ? ' ×' + item.count : '');
+  row.append(text);
+  const run = fn => () => { toolsDialog.close(); item.read = true; return Promise.resolve().then(fn).catch(report); };
+  // 대상이 있으면 '이동'은 늘 있다(주 동작이 이미 이동·작업 열기면 따로 두지 않는다).
+  const opens = action => action && (action.id === 'open' || ['이동', '작업 열기'].includes(action.label));
+  if (item.target && !opens(item.action) && !(item.actions ?? []).some(opens)) row.append(button('이동', run(() => openNoticeTarget(item.target))));
+  if (item.action) row.append(button(item.action.label, run(item.action.run)));
+  for (const extra of item.actions ?? []) if (extra.run !== item.action?.run) row.append(button(extra.label, run(extra.run)));
+  if (!item.resolved) row.append(button('해결', () => { item.resolved = true; row.remove(); }));
+  return row;
+}
 window.showRecentNotices = () => {
   const body = toolDialog('최근 알림');
   if (!recentNotices.length) body.textContent = '최근 알림이 없습니다.';
   for (const item of recentNotices) {
-    const row = document.createElement('p');
-    row.textContent = item.text + (item.count > 1 ? ' ×' + item.count : '') + ' ';
-    if (item.action) row.append(button(item.action.label, () => { toolsDialog.close(); Promise.resolve().then(item.action.run).catch(report); }));
-    body.append(row);
+    body.append(noticeRow(item));
+    item.read = true;
   }
 };
+// 사건 ID(또는 그 대상)로 알림을 찾아 대상에게 간다: Windows 알림을 눌렀을 때와 이력에서 '이동'을 눌렀을 때 같은 길이다.
+window.hermitNotices = {
+  list: () => recentNotices.slice(),
+  find: id => recentNotices.find(item => item.id === id || item.key === id) ?? null,
+  open(id, fallbackTarget = null) {
+    const item = this.find(id);
+    if (item) item.read = true;
+    const target = item?.target ?? fallbackTarget;
+    if (target) return openNoticeTarget(target);
+    if (item?.action) return Promise.resolve().then(item.action.run).catch(report);
+  },
+  openTarget: openNoticeTarget
+};
 
-function toast(message, { kind = 'info', timeout, action, eventKey } = {}) {
+// T05 알림 하나를 정책에 따라 보낸다: Windows 알림(창을 보지 않을 때)과 토스트·이력은 같은 사건 ID를 쓴다.
+// looking: 사용자가 지금 그 대상을 보고 있는가. 반환: { native, toast } 실제로 보인 경로.
+async function notifyEvent({ title, body = '', kind = 'info', target = null, eventKey, action, actions, looking = false, enabled = true }) {
+  const rules = window.hermitNoticeRules;
+  const id = rules?.noticeKey({ eventKey, text: title, target }) ?? eventKey ?? null;
+  const policy = rules?.noticePolicy({ enabled, focused: document.hasFocus(), hidden: document.hidden, looking, kind }) ?? { native: enabled, toast: true };
+  const summary = String(body ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  let native = false;
+  if (policy.native) {
+    native = await api.notify({ title: String(title).slice(0, 200), body: summary, eventKey: id ?? undefined,
+      ...(target?.taskId ? { taskId: target.taskId } : {}), ...(target?.paneId ? { paneId: target.paneId } : {}) }).catch(() => false);
+  }
+  // Windows 알림이 실제로 떴으면 토스트는 이력에만. 메인이 '창이 포커스됨'으로 거절했으면 토스트로 보인다.
+  const showToast = policy.toast || (policy.native && !native);
+  toast(summary ? title + ' · ' + summary : title, { kind, eventKey: id ?? undefined, target, action, actions, historyOnly: !showToast });
+  return { native, toast: showToast };
+}
+window.notifyEvent = notifyEvent;
+
+function toast(message, { kind = 'info', timeout, action, actions, eventKey, target, historyOnly = false } = {}) {
   const text = String(message ?? '').trim();
   if (!text) return null;
-  const key = eventKey ?? (action ? action.run : text);
-  const same = [...toastHost.children].find(n => !n.dataset.leaving && n.notice.key === key && n.dataset.text === text && n.dataset.kind === kind);
+  // 사건 ID: 준 eventKey, 없으면 대상+문구(대상이 다르면 같은 문구라도 다른 사건), 둘 다 없으면 예전처럼 동작·문구.
+  const derived = window.hermitNoticeRules?.noticeKey({ eventKey, text, target }) ?? null;
+  const key = derived ?? (action ? action.run : text);
+  if (!action && target) action = { label: '이동', run: () => openNoticeTarget(target) };
+  const prior = derived && recentNotices.find(n => n.key === key && n.text === text && !n.resolved);
+  const same = [...toastHost.children].find(n => !n.dataset.leaving && !n.notice.resolved && n.notice.key === key && n.dataset.text === text && n.dataset.kind === kind);
   if (same) {
     same.notice.count++;
+    same.notice.read = false;
+    same.notice.at = Date.now();
+    if (action) same.notice.action = action;
+    if (actions) same.notice.actions = actions;
     same.querySelector('.toast-text').textContent = text + ' ×' + same.notice.count;
     same.restartTimer();
     return same;
   }
   const node = document.createElement('div');
   node.className = 'toast';
-  node.notice = {text, key, action, count: 1};
+  node.notice = prior || {id: typeof key === 'string' ? key : crypto.randomUUID(), text, key, action, count: 0, kind, target: target ?? null};
+  if (action) node.notice.action = action;
+  if (actions) node.notice.actions = actions;
+  node.notice.read = false;
+  node.notice.at = Date.now();
+  node.notice.count++;
+  if (prior) recentNotices.splice(recentNotices.indexOf(prior),1);
   recentNotices.unshift(node.notice);
   recentNotices.length = Math.min(50, recentNotices.length);
+  if (historyOnly) return null;
   node.dataset.kind = kind;
   node.dataset.text = text;
+  node.dataset.noticeId = node.notice.id;
   const body = document.createElement('span');
   body.className = 'toast-text';
-  body.textContent = text;
+  body.textContent = text + (node.notice.count > 1 ? ' ×'+node.notice.count : '');
+  body.title = text; // 좁은 화면에서 줄 수를 넘기면 잘리므로 전체 문구는 툴팁으로
   const close = document.createElement('button');
   close.type = 'button';
   close.className = 'toast-close';
@@ -113,8 +222,18 @@ function toast(message, { kind = 'info', timeout, action, eventKey } = {}) {
     act.className = 'toast-action';
     act.textContent = action.label;
     if (action.title) act.title = action.title;
-    act.onclick = () => { dismiss(); Promise.resolve().then(action.run).catch(report); };
+    act.onclick = () => { dismiss(); node.notice.read = true; Promise.resolve().then(node.notice.action.run).catch(report); };
     node.append(act);
+  }
+  // 복구 동작이 둘 이상이면 토스트에는 하나 더(첫 번째 추가 동작)만, 나머지는 최근 알림에서 고른다.
+  const second = (actions ?? []).find(item => item.run !== action?.run && item.label !== action?.label);
+  if (second) {
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'toast-action toast-action-secondary';
+    more.textContent = second.label;
+    more.onclick = () => { dismiss(); node.notice.read = true; Promise.resolve().then(second.run).catch(report); };
+    node.append(more);
   }
   node.append(close);
   toastHost.append(node);
@@ -130,7 +249,17 @@ function status(message, kind = 'info') {
 
 function report(error) {
   const message = String(error?.message ?? error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
-  status(message, 'error');
+  byId('status').textContent = message ?? '';
+  // T05: 앱 오류는 같은 문구끼리 한 사건으로 모으고, 잘린 문구·스택은 '상세 보기'에서 본다.
+  toast(message, { kind: 'error', eventKey: 'error:' + message.slice(0, 200),
+    action: { label: '상세 보기', run: () => showErrorDetail(message, error?.stack) } });
+}
+function showErrorDetail(message, stack) {
+  const body = toolDialog('오류 상세');
+  const pre = document.createElement('pre');
+  pre.className = 'error-detail';
+  pre.textContent = message + (stack && !String(stack).includes(message) ? '\n\n' + stack : stack ? '\n\n' + String(stack).split('\n').slice(1).join('\n') : '');
+  body.append(pre, button('복사', () => api.copy(pre.textContent).then(() => toast('오류 내용을 복사했습니다.'))));
 }
 
 function button(label, action) {
@@ -225,6 +354,8 @@ function renderSidebar() {
   }
   window.scratchNotes?.render(nodes);
   strip.replaceChildren(...nodes);
+  const selected = strip.querySelector('[aria-selected=true]');
+  if (selected && strip.scrollWidth>strip.clientWidth) selected.scrollIntoView({block:'nearest',inline:'nearest'});
 }
 
 function renderScratchChooser() {
@@ -674,7 +805,19 @@ function renderResults() {
 const ptyResizeGap = 150;
 function fitPane(pane) {
   if (!pane.host.clientWidth || !pane.host.clientHeight) return;
+  const buffer = pane.terminal.buffer.active;
+  const anchor = buffer.type === 'normal' && buffer.viewportY < buffer.baseY ? buffer.viewportY : null;
+  // U3: 숨어 있는 동안 WebGL을 뗀 패인은 곧 다시 붙는다. 지금 DOM 칸 폭으로 맞추면 열 수가 51→48로 바뀌었다가
+  // 붙은 뒤 51로 돌아와 터미널·PTY 크기가 탭을 볼 때마다 두 번 바뀌었다. 다시 붙인 뒤(terminal-webgl의 refit)나
+  // 붙이지 못했을 때 한 번만 맞춘다. 그 사이(최대 약 160ms)는 이전 열 수로 그린다.
+  // 이전 출력을 읽는 중이면 미루지 않는다: 렌더러와 크기가 어긋난 동안 스크롤하면 읽던 줄이 1줄 밀렸다(t11-scroll-restore).
+  // 설정에서 GPU 가속을 끄면 다시 붙지 않으므로 미루지 않는다.
+  if (pane.webglParked && (anchor !== null || window.hermitTerminalRenderer?.state !== 'ready' || window.hermitTerminalConfig?.get().webgl === false)) pane.webglParked = false;
+  if (pane.webglParked) { window.hermitTerminalRenderer.syncVisibility?.(); return; }
+  pane.fittedBox = pane.host.clientWidth + 'x' + pane.host.clientHeight;
   pane.fit.fit();
+  if (anchor !== null && pane.terminal.buffer.active === buffer && buffer.viewportY !== anchor)
+    pane.terminal.scrollToLine(Math.min(anchor,buffer.baseY));
   pane.syncScrollable?.();
   if (!pane.running) return;
   clearTimeout(pane.resizeTimer);
@@ -692,17 +835,37 @@ function sendPtyResize(pane) {
   pane.size = { cols, rows };
   pane.lastPtyResizeAt = performance.now();
   pane.ptyResizes = (pane.ptyResizes ?? 0) + 1;
-  api.resize(pane.id, cols, rows).catch(error => {
-    if (panes.has(pane.id) && pane.running) report(error);
+  api.resize(pane.id, cols, rows).then(() => { pane.ptyResizeRetried = false; }, error => {
+    // T11: 보내지 못한 크기는 보낸 것으로 치지 않는다. 한 번 다시 맞춰 마지막 크기가 PTY에 닿게 한다.
+    if (pane.size?.cols === cols && pane.size?.rows === rows) pane.size = null;
+    if (!panes.has(pane.id) || !pane.running) return;
+    if (!pane.ptyResizeRetried) { pane.ptyResizeRetried = true; setTimeout(() => { if (panes.has(pane.id)) sendPtyResize(pane); }, 300); }
+    else report(error);
   });
 }
+
+// T11: 패인의 실제 크기가 바뀌면(숨은 탭이 다시 보일 때 0→실제 크기, 분할·병합·탭 이동 뒤 포함) 그 패인만 맞춘다.
+// 탭 전환의 scheduleFit이 이미 맞췄으면(fittedBox 같음) 건너뛴다.
+const paneResizeQueue = new Set();
+let paneResizeFrame = 0;
+const paneResizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {
+  for (const entry of entries) if (entry.target.hermitPane) paneResizeQueue.add(entry.target.hermitPane);
+  if (paneResizeQueue.size && !paneResizeFrame) paneResizeFrame = requestAnimationFrame(() => {
+    paneResizeFrame = 0;
+    for (const pane of paneResizeQueue) {
+      if (panes.has(pane.id) && pane.host.clientWidth && pane.host.clientHeight &&
+        pane.fittedBox !== pane.host.clientWidth + 'x' + pane.host.clientHeight) fitPane(pane);
+    }
+    paneResizeQueue.clear();
+  });
+}) : null;
 
 function scheduleFit() {
   if (fitFrame) return;
   fitFrame = requestAnimationFrame(() => {
     fitFrame = 0;
     for (const tab of tabs.values()) {
-      if (tab.host.getClientRects().length) tab.panes.forEach(fitPane);
+      if (!tab.host.hidden && tab.host.getClientRects().length) tab.panes.forEach(fitPane);
     }
     refreshDockSummary();
   });
@@ -738,6 +901,9 @@ function typedCommand(pane) {
     if (!line) break;
     text += line.translateToString(true, row === start ? pane.prompt.column : 0);
   }
+  // 2줄 내장 프롬프트(경로·브랜치\n❯ )가 길면 경로만으로 80자를 넘어 실제 입력이 잘린다. 프롬프트 기호 뒤만 읽는다.
+  const arrow = text.lastIndexOf('❯');
+  if (arrow >= 0) text = text.slice(arrow + 1);
   return text.trim().slice(0, 80);
 }
 // 터미널을 보면 확인하지 않은 결과를 본 것으로 한다.
@@ -760,7 +926,7 @@ function selectPane(pane, focus = false) {
   window.hermitAgentStrip?.syncAll?.();
   if (changed) {
     status(pane.message ?? '');
-    renderResults();
+    scheduleResults();
   }
   if (focus) pane.terminal.focus();
 }
@@ -773,9 +939,8 @@ function selectTab(tab, focus = true) {
     scratchCurrent = tab;
   }
   active = tab ?? null;
-  syncSelectedTerminal();
   byId('empty-terminal').hidden = !scratchChoosing && dockTabs().length > 0;
-  if (!dockTabs().length) renderScratchChooser();
+  if (!dockTabs().length && !byId('floating-terminal').hidden) renderScratchChooser();
   status(active?.activePane?.message ?? '');
   if (active) {
     if (active.workArea) {
@@ -787,13 +952,23 @@ function selectTab(tab, focus = true) {
     }
     refreshPaneControls(active);
     scheduleFit();
-    window.hermitTerminalRenderer?.syncVisibility?.();
+    if (!active.workArea) window.hermitTerminalRenderer?.syncVisibility?.();
     if (focus) active.activePane?.terminal.focus();
   }
-  renderSidebar();
-  renderResults();
+  // T07: 탭 표시·초점이 확정된 뒤 한 번(현재 화면·입력 대상이 같은 순간을 본다).
+  syncSelectedTerminal();
+  if (!byId('floating-terminal').hidden) renderSidebar();
+  scheduleResults();
   window.hermitTopBar?.schedule?.();
 }
+
+// T07: 탭·패인 전환의 결과 목록 다시 그리기(회당 7~15ms)는 선택 표시가 그려진 뒤로 미룬다(같은 프레임 안에서 여러 번이면 한 번).
+let resultsTimer = 0;
+function scheduleResults() {
+  if (resultsTimer) return;
+  resultsTimer = requestAnimationFrame(() => setTimeout(() => { resultsTimer = 0; renderResults(); }, 0));
+}
+window.flushResultsForTest = () => { if (resultsTimer) { cancelAnimationFrame(resultsTimer); resultsTimer = 0; } renderResults(); };
 
 function recordCommand(pane, encodedCommand, outcome = {}) {
   const terminal = pane.terminal;
@@ -881,13 +1056,13 @@ function recordCommand(pane, encodedCommand, outcome = {}) {
     let pref = { enabled: true, thresholdSec: 30 };
     try { pref = { ...pref, ...JSON.parse(localStorage.getItem('hermit-long-cmd-v1') ?? '{}') }; } catch {}
     if (pref.enabled && record.duration >= (Number(pref.thresholdSec) || 30) * 1000) {
-      const notLooking = document.hidden || !document.hasFocus() || currentPane() !== pane;
-      if (notLooking) {
-        api.notify?.({
-          title: `${record.label.slice(0, 80)} · ${record.ok === false ? '실패' : '완료'} · ${formatDuration(record.duration)}`,
-          body: pane.promptDirectory || pane.cwd || ''
-        }).catch(() => {});
-      }
+      // T05: 포커스 정책은 notifyEvent 한 곳에서(보고 있으면 이력만, 창을 안 보면 Windows 알림, 그 밖엔 토스트).
+      notifyEvent({
+        title: `${record.label.slice(0, 80)} · ${record.ok === false ? '실패' : '완료'} · ${formatDuration(record.duration)}`,
+        body: pane.promptDirectory || pane.cwd || '', kind: record.ok === false ? 'error' : 'info',
+        target: { paneId: pane.id, ...(pane.tab?.task?.id ? { taskId: pane.tab.task.id } : {}) },
+        eventKey: 'command:' + pane.id + ':' + record.at, looking: paneInView(pane), enabled: typeof appPreferences === 'undefined' || appPreferences.notifications
+      }).catch(() => {});
     }
   }
   if (currentPane() === pane) renderResults();
@@ -1074,13 +1249,15 @@ function refreshRecordChip(record) {
 const unwrapRecentRows = 2000;
 
 // C1: 앱을 닫을 때 저장할 기록. TUI가 대체 화면을 쓰고 있어도 일반 화면(셸 기록)을 읽는다. 마지막 1,000줄.
-window.paneHistoryText = (pane, maxLines = 1000) => unwrappedRecent(pane, { buffer: pane.terminal.buffer.normal, rows: maxLines * 2 })
+// T11: 되살린 이전 세션 기록(구분선 위)은 빼고 이번 세션 출력만 저장한다. 다시 열 때 기록이 겹겹이 쌓이지 않는다.
+window.paneHistoryText = (pane, maxLines = 1000) => unwrappedRecent(pane, { buffer: pane.terminal.buffer.normal, rows: maxLines * 2,
+  from: window.hermitTerminalScroll?.historyStartRow(pane.historyMarker, 0) ?? 0 })
   .split('\n').slice(-maxLines).join('\n');
 
-function unwrappedRecent(pane, { buffer = pane.terminal.buffer.active, rows: span = unwrapRecentRows } = {}) {
+function unwrappedRecent(pane, { buffer = pane.terminal.buffer.active, rows: span = unwrapRecentRows, from = 0 } = {}) {
   const last = Math.min(buffer.length - 1, buffer.baseY + buffer.cursorY);
-  let first = Math.max(0, last - span + 1);
-  while (first > 0 && buffer.getLine(first)?.isWrapped) first--;
+  let first = Math.max(from, last - span + 1);
+  while (first > from && buffer.getLine(first)?.isWrapped) first--;
   const rows = [];
   for (let row = first; row <= last; row++) {
     const line = buffer.getLine(row);
@@ -1199,8 +1376,38 @@ function setPaneBadge(pane, text, kind = 'info') {
 
 // 터미널 탭 하나에는 터미널 하나만 둔다. 나란히 보려면 작업 영역을 분할한다(분할은 panels.js 트리 하나).
 // session: 작업 세션의 에이전트 대화({ id }) — Codex는 codex resume, Claude Code는 이어 열기 또는 그 ID로 새 대화.
+// T22 실행 서비스: 앱을 다시 켜면 서비스에 살아 있는 터미널을 탭 기록 ID(historyIdFor)로 찾아 새로 띄우지 않고 다시 붙는다.
+// restoreWorkbenchLayout이 시작할 때 목록을 받아 두고, 탭의 첫 패인을 열 때 하나씩 가져간다(같은 터미널에 두 번 붙지 않게).
+window.hermitServiceLive = (() => {
+  let byHistory = new Map(), rest = [];
+  return {
+    async load() {
+      const list = await api.serviceLive?.().catch(() => []) ?? [];
+      byHistory = new Map(); rest = [];
+      for (const item of list) {
+        if (item.meta?.historyId && !byHistory.has(item.meta.historyId)) byHistory.set(item.meta.historyId, item);
+        else rest.push(item);
+      }
+      return list.length;
+    },
+    peek: historyId => (historyId && byHistory.get(historyId)) || null,
+    take(historyId) { const item = this.peek(historyId); if (item) byHistory.delete(historyId); return item; },
+    // 배치에 없어 아무 탭도 가져가지 않은 터미널(배치 저장 전 꺼짐 등). keep에 든 기록 ID(나중에 붙을 작업 세션)는 남긴다.
+    remaining(keep = new Set()) {
+      const left = [...[...byHistory.values()].filter(item => !keep.has(item.meta.historyId)), ...rest];
+      byHistory = new Map([...byHistory].filter(([key]) => keep.has(key)));
+      rest = [];
+      return left;
+    }
+  };
+})();
+
 async function openPane(tab, cwd, launcher, executable, session) {
-  const id = crypto.randomUUID();
+  const openedAt=performance.now();
+  // 다시 붙을 서비스 터미널: 탭의 첫 패인만(분할로 더한 패인은 새로 띄운다).
+  const live = tab.attachLive ?? (!tab.panes.length && typeof historyIdFor === 'function' ? window.hermitServiceLive.take(historyIdFor(tab)) : null);
+  delete tab.attachLive;
+  const id = live?.id ?? crypto.randomUUID();
   const section = document.createElement('section');
   section.className = 'terminal-pane';
   section.dataset.paneId = id;
@@ -1237,6 +1444,19 @@ async function openPane(tab, cwd, launcher, executable, session) {
   const fit = new FitAddon.FitAddon();
   terminal.loadAddon(fit);
   const pane = { id, tab, cwd, launcher, section, host, terminal, fit, badge, actions, records: [], running: false, session };
+  // U3: 맞춤을 미룬 패인(fitPane 참고)은 렌더러와 열·행 수가 어긋나 있어 특정 줄로 옮기면 1줄 밀린다.
+  // 기록·검색 이동처럼 위치를 정해 옮길 때는 미뤘던 맞춤을 먼저 한다. 휠처럼 상대 이동은 그대로 둔다.
+  const scrollToLine = terminal.scrollToLine.bind(terminal);
+  // 크기를 바꾼 같은 작업 안에서 옮기면 xterm 스크롤 영역이 새 크기를 아직 몰라 다시 1줄 밀리므로, 다음 프레임에 한 번 더 맞춘다.
+  terminal.scrollToLine = line => {
+    const settled = pane.webglParked;
+    if (settled) { pane.webglParked = false; fitPane(pane); }
+    scrollToLine(line);
+    if (settled) requestAnimationFrame(() => {
+      const buffer = terminal.buffer.active, target = Math.min(line, buffer.baseY);
+      if (panes.get(pane.id) === pane && buffer.type === 'normal' && Math.abs(buffer.viewportY - target) === 1) scrollToLine(target);
+    });
+  };
   tab.panes.push(pane);
   tab.activePane = pane;
   panes.set(id, pane);
@@ -1268,6 +1488,10 @@ async function openPane(tab, cwd, launcher, executable, session) {
     }
     if (type === 'workbench-agent') {
       pane.agentState = encodedCommand;
+      if (['missing','returned'].includes(encodedCommand)) {
+        pane.cancelInitialPrompt?.(encodedCommand === 'missing' ? 'cli-missing' : 'cli-exited');
+        window.hermitDeliveries?.detach(pane.id);
+      }
       // started 뒤의 세 번째 값: PowerShell에서 직접 친 에이전트 이름(prompt.ps1의 PreCommandLookupAction).
       if (encodedCommand === 'started') {
         pane.atPrompt = false;
@@ -1285,12 +1509,15 @@ async function openPane(tab, cwd, launcher, executable, session) {
         pane.agentName = null;
       }
       reportRunMarker(pane, encodedCommand, succeeded, elapsed);
+      // T04: 다른 에이전트가 떴으면 기다리던 첫 요청(인계 본문)의 타이머·배너를 곧바로 정리한다.
+      if (encodedCommand === 'started') pane.revalidateInitialPrompt?.();
       if (encodedCommand === 'started') setPaneBadge(pane, launcherName(pane.agentName ?? pane.launcher, true) + ' 실행 중');
       else if (encodedCommand === 'missing') setPaneBadge(pane, '실행 실패', 'error');
       else setPaneBadge(pane, null);
-      // 에이전트 TUI가 끝나고 PowerShell로 돌아왔음을 알린다(작업 상태를 비운다).
+      if (encodedCommand === 'missing' || encodedCommand === 'returned') {
+        applyAgentExit(pane,{missing:encodedCommand==='missing',exitCode:Number(succeeded),previous:pane.hookState});
+      }
       if (encodedCommand === 'returned') {
-        pane.hookState = undefined;
         document.dispatchEvent(new CustomEvent('workbench-agent-returned', { detail: pane.id }));
       }
       if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
@@ -1300,6 +1527,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
     // 프롬프트가 그려졌다 = PSReadLine이 입력을 기다린다. Enter를 보내면(아래 onData) 명령이 돌기 시작한 것으로 본다.
     // Shift+Enter가 PSReadLine 줄 추가와 TUI 줄바꿈 중 무엇을 보낼지 이 값으로 고른다(terminal-config.mjs).
     if (type === 'workbench-prompt') {
+      pane.promptLatencyMs ??= Math.round(performance.now()-openedAt);
       pane.atPrompt = true;
       if (pane.commandRunning) { pane.commandRunning = null; window.scheduleTerminalList?.(); }
     }
@@ -1311,6 +1539,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
     });
   });
   terminal.onData(data => {
+    if (data !== '\x1b[I' && data !== '\x1b[O') pane.inputRevision = (pane.inputRevision ?? 0) + 1;
     if (pane.atPrompt && data.includes('\r')) {
       pane.atPrompt = false;
       // 터미널 모델의 "프로세스" 축: 프롬프트에서 Enter를 눌렀다 = 이 명령이 돌기 시작했다(끝나면 workbench-prompt가 지운다).
@@ -1335,29 +1564,65 @@ async function openPane(tab, cwd, launcher, executable, session) {
   selectPane(pane, true);
   fitPane(pane);
   scheduleFit();
+  pane.host.hermitPane = pane;
+  paneResizeObserver?.observe(pane.host);
   const { cols, rows } = terminal;
   pane.size = { cols, rows };
+  // 다시 붙는 터미널은 서비스가 출력을 처음부터 재생하므로 저장해 둔 기록을 덧쓰지 않는다.
+  if (live) delete tab.pendingHistory;
   // C1: 저장해 둔 이전 세션 기록을 새 셸보다 먼저 흐리게 쓴다(크기를 맞춘 뒤라야 구분선이 새 화면 바로 위에 온다).
   if (tab.pendingHistory) {
     const saved = tab.pendingHistory;
     delete tab.pendingHistory;
     const restore = window.hermitRestoreHistory;
     if (restore && saved.text) {
-      terminal.write(restore.historyBlock(saved.text, restore.historyStamp(saved.savedAt), rows));
+      // T11: 구분선 줄(화면 바로 위 스크롤백)에 표식을 단다. 새 세션 출력은 그 다음 줄부터 — 저장할 때 이전 기록과 나눈다.
+      // 새 화면 첫 줄에 달면 ConPTY가 시작하며 화면을 지울 때(ED) xterm이 그 줄의 표식을 버린다.
+      // DOM→WebGL 전환이나 scheduleFit으로 행 수가 몇 줄 늘어도 구분선이 보이는 화면으로 끌려 내려오지 않도록 rows+4를 쓰고,
+      // 쓰기와 표식 등록이 끝난 뒤 PTY를 시작한다.
+      await new Promise(resolve => terminal.write(restore.historyBlock(saved.text, restore.historyStamp(saved.savedAt), rows + 4), () => {
+        if (panes.has(pane.id)) {
+          const buffer = terminal.buffer.normal, here = buffer.baseY + buffer.cursorY;
+          for (let row = here; row >= Math.max(0, here - 600); row--) {
+            const line = buffer.getLine(row);
+            if (!line || line.isWrapped) continue;
+            let full = line.translateToString(true), end = row;
+            while (buffer.getLine(end + 1)?.isWrapped) { end++; full += buffer.getLine(end).translateToString(true); }
+            if (!full.trimEnd().startsWith('— 이전 세션 기록')) continue;
+            pane.historyMarker = terminal.registerMarker(end - here);
+            break;
+          }
+        }
+        resolve();
+      }));
       pane.restoredHistory = { savedAt: saved.savedAt };
     }
   }
   terminal.onWriteParsed(() => { pane.historyDirty = true; });
   try {
     const taskCfg = pane.tab?.task;
-    const nextCfg = !taskCfg && (launcher === 'claude' || launcher === 'codex')
-      ? window.hermitModelSwitch?.consumeNextMenuLaunch?.(launcher)
-      : null;
+    const reservation = taskCfg?.modelReservation?.provider === launcher ? taskCfg.modelReservation : null;
+    const nextCfg = pane.tab?.resumeConfig ?? reservation;
+    delete pane.tab.resumeConfig;
+    if (nextCfg) { pane.nextModel = nextCfg.model; pane.nextEffort = nextCfg.effort; }
     const launchOptions = (taskCfg?.model || taskCfg?.effort || taskCfg?.permission || nextCfg?.model || nextCfg?.effort)
-      ? { model: taskCfg?.model ?? nextCfg?.model ?? null, effort: taskCfg?.effort ?? nextCfg?.effort ?? null, permission: taskCfg?.permission ?? null }
+      ? { model: nextCfg ? nextCfg.model : taskCfg?.model ?? null, effort: nextCfg ? nextCfg.effort : taskCfg?.effort ?? null, permission: taskCfg?.permission ?? nextCfg?.permission ?? null }
       : undefined;
-    const started = await api.spawn(id, cwd, cols, rows, launcher, executable, session ?? undefined, launchOptions);
+    const meta = { historyId: typeof historyIdFor === 'function' ? historyIdFor(tab) ?? null : null, profileId: tab.profileId ?? null, taskId: tab.task?.id ?? null };
+    let started;
+    if (live) {
+      const attached = await api.serviceAttach(id);
+      started = attached.meta?.launch ?? null;
+      pane.attachedLive = true;
+      // 서비스 쪽 크기를 이 패인에 맞춘다(재생이 끝난 뒤 다시 그리게).
+      api.resize(id, cols, rows).catch(() => {});
+    } else started = await api.spawn(id, cwd, cols, rows, launcher, executable, session ?? undefined, launchOptions, meta);
     // U6-B: 실제로 붙은 시작 권한(못 붙였으면 null → 'CLI 기본 권한').
+    if (!live && reservation && panes.has(id) && !pane.exited && taskCfg.modelReservation === reservation) {
+      delete taskCfg.modelReservation;
+      persist();
+    }
+    pane.launchConfig = {model:started?.model,effort:started?.effort};
     pane.launchPermission = started?.permission ?? null;
     pane.wantedPermission = launchOptions?.permission ?? null;
     if (!panes.has(id)) {
@@ -1441,6 +1706,10 @@ function openWorkspace(path, launcher = 'shell', session, executable, area, acti
 }
 
 function disposePane(pane) {
+  pane.cancelInitialPrompt?.();
+  paneResizeObserver?.unobserve(pane.host);
+  pane.historyMarker?.dispose();
+  window.hermitDeliveries?.detach(pane.id);
   panes.delete(pane.id);
   if (window.hermitReviewPin?.pinnedId?.() === pane.id) window.hermitReviewPin.unpin();
   window.hermitModelSwitch?.clearPane?.(pane.id);
@@ -1477,13 +1746,15 @@ async function closeTab(tab, { confirm = true } = {}) {
   const area = tab.workArea;
   const wasActive = active === tab;
   const wasScratchCurrent = scratchCurrent === tab;
+  const neighbor = wasScratchCurrent && !window.scratchNotes?.current ? window.scratchNotes?.neighbor(tab) : null;
   tab.panes.forEach(disposePane);
   removeTab(tab);
   if (wasScratchCurrent) {
-    scratchCurrent = dockTabs().at(-1) ?? null;
-    if (scratchCurrent) scratchCurrent.host.hidden = false;
+    scratchCurrent = neighbor?.panes ? neighbor : dockTabs().at(-1) ?? null;
+    if (scratchCurrent && !window.scratchNotes?.current) scratchCurrent.host.hidden = false;
   }
-  if (wasActive) {
+  if (neighbor?.icon === 'note') window.scratchNotes.show(neighbor);
+  else if (wasActive) {
     const current = area?.current;
     if (current && !current.panes) { selectTab(null); activateWorkAreaTab(current); }
     else selectTab(current ?? (area ? [...tabs.values()].reverse().find(item => item.workArea?.current === item) : scratchCurrent) ?? null);
@@ -1541,16 +1812,21 @@ api.onData((id, data) => {
   window.hermitSidebarSparkline?.record(id, data.length);
   queueOutputFeed(pane, data);
 });
-api.onExit((id, code) => {
+api.onExit((id, code, reason) => {
   const pane = panes.get(id);
   if (!pane) return;
   pane.running = false;
   pane.exited = true;
+  pane.cancelInitialPrompt?.();
+  window.hermitDeliveries?.detach(pane.id);
   pane.exitCode = code;
-  setPaneBadge(pane, '종료 ' + code, code ? 'error' : 'info');
+  pane.exitReason = reason ?? null;
+  // T23: 실행 서비스가 비정상 종료되어 끝난 터미널. 자동으로 다시 실행하지 않는다.
+  const lost = reason === 'service-lost';
+  setPaneBadge(pane, lost ? '서비스 장애로 끝남' : '종료 ' + code, lost || code ? 'error' : 'info');
   window.hermitPortBanner?.clear(pane);
   window.hermitAgentDetector?.clear(pane);
-  terminalMessage(pane, '세션 종료 (' + code + ')');
+  terminalMessage(pane, lost ? '실행 서비스가 비정상 종료되어 이 터미널이 끝났습니다. 자동으로 다시 실행하지 않습니다.' : '세션 종료 (' + code + ')');
   if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
   window.scheduleTerminalList?.();
   document.dispatchEvent(new CustomEvent('workbench-terminal-ended', { detail: id }));
@@ -1626,7 +1902,39 @@ byId('launch-worktree').onchange = () => {
   byId('launch-error').hidden = true;
 };
 // 스크래치의 +: 새 탭 선택 화면을 연다. 바로 셸이 필요하면 Ctrl+Shift+`.
-byId('open-terminal').onclick = () => openScratchChooser();
+byId('open-terminal').onclick = event => {
+  const trigger = event.currentTarget;
+  const esc = e=>{if(e.key==='Escape') {contextMenu.hidePopover();trigger.focus();}};
+  contextMenu.addEventListener('keydown',esc);
+  contextMenu.addEventListener('beforetoggle',function cleanup(e){
+    if(e.newState!=='closed') return;
+    contextMenu.removeEventListener('keydown',esc);
+    contextMenu.removeEventListener('beforetoggle',cleanup);
+  });
+  if (!dockTabs().length && !window.scratchNotes?.current) return openScratchChooser();
+  const r = trigger.getBoundingClientRect();
+  const menu = entries => showContextMenu(entries,r.left,r.bottom,'스크래치 새 탭');
+  const choices = id => [...byId(id).querySelectorAll('button')].map(btn=>[btn.querySelector('span:nth-child(2)')?.textContent || btn.innerText || btn.textContent,()=>btn.click()]);
+  renderScratchChooser();
+  menu([
+    ['새 터미널 ›',()=>menu(choices('scratch-shell-choices'))],
+    ['새 Markdown 메모',()=>newNote('scratch')],
+    ['기존 메모 열기',()=>showMarkdownNotes('scratch')],
+    null,['에이전트 실행 ›',()=>menu(choices('scratch-agent-choices'))],
+    ['웹 미리보기 · 작업 영역',()=>openPreviewPanel()],
+    ...window.scratchNotes.recent()
+  ]);
+};
+byId('scratch-tabs').addEventListener('keydown',event=>{
+  const nodes = [...event.currentTarget.querySelectorAll('[role=tab]')];
+  const i = nodes.indexOf(event.target);
+  if (i<0) return;
+  const index = {ArrowLeft:(i+nodes.length-1)%nodes.length,ArrowRight:(i+1)%nodes.length,Home:0,End:nodes.length-1}[event.key];
+  if (index==null) return;
+  event.preventDefault();
+  nodes[index].click();
+  byId('scratch-tabs').querySelector('[aria-selected=true]')?.focus();
+});
 byId('browse-cwd').onclick = async () => {
   try {
     const directory = await api.folder();

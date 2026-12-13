@@ -1,0 +1,442 @@
+{
+ "status": {
+  "response": {
+   "ok": true,
+   "at": 1797000000000,
+   "terminals": [
+    {
+     "id": "aaaaaaaa-1111-2222-3333-444444444444",
+     "name": "api",
+     "agent": "Claude",
+     "agentId": "claude",
+     "state": "waiting",
+     "text": "입력 대기",
+     "project": "demo",
+     "branch": "main",
+     "since": 1796999910000
+    },
+    {
+     "id": "bbbbbbbb-1111-2222-3333-444444444444",
+     "name": "web",
+     "agent": "셸",
+     "agentId": "shell",
+     "state": "idle",
+     "text": "",
+     "project": "demo",
+     "branch": "main",
+     "since": 1796999995000
+    }
+   ],
+   "pipelines": [
+    {
+     "id": "pipe-1234",
+     "name": "build",
+     "status": "running"
+    }
+   ],
+   "external": [],
+   "control": true
+  },
+  "calls": []
+ },
+ "resolve": {
+  "response": {
+   "ok": true,
+   "terminal": {
+    "id": "bbbbbbbb-1111-2222-3333-444444444444",
+    "name": "web",
+    "agent": "셸",
+    "agentId": "shell",
+    "state": "idle",
+    "text": "",
+    "project": "demo",
+    "branch": "main",
+    "since": 1796999995000
+   }
+  },
+  "calls": []
+ },
+ "resolve-ambiguous": {
+  "response": {
+   "ok": false,
+   "error": "ambiguous"
+  },
+  "calls": []
+ },
+ "wait-immediate": {
+  "response": {
+   "ok": true,
+   "timedOut": false,
+   "waitedMs": 0,
+   "matched": [
+    {
+     "id": "aaaaaaaa-1111-2222-3333-444444444444",
+     "name": "api",
+     "project": "demo",
+     "agent": "Claude",
+     "state": "waiting",
+     "text": "입력 대기"
+    }
+   ]
+  },
+  "calls": []
+ },
+ "wait-invalid": {
+  "response": {
+   "ok": false,
+   "error": "invalid"
+  },
+  "calls": []
+ },
+ "pipeline": {
+  "response": {
+   "ok": true,
+   "at": 1797000000000,
+   "pipeline": {
+    "id": "pipe-1234",
+    "name": "build",
+    "status": "running",
+    "steps": [
+     1
+    ],
+    "events": [
+     2
+    ]
+   }
+  },
+  "calls": []
+ },
+ "pipeline-unknown": {
+  "response": {
+   "ok": false,
+   "error": "unknown-pipeline"
+  },
+  "calls": []
+ },
+ "spaces": {
+  "response": {
+   "ok": true,
+   "at": 1797000000000,
+   "spaces": [
+    {
+     "project": "demo",
+     "total": 2,
+     "counts": {
+      "waiting": 1
+     },
+     "terminals": [
+      {
+       "id": "aaaaaaaa-1111-2222-3333-444444444444",
+       "name": "api",
+       "agent": "Claude",
+       "agentId": "claude",
+       "state": "waiting",
+       "branch": "main"
+      },
+      {
+       "id": "bbbbbbbb-1111-2222-3333-444444444444",
+       "name": "web",
+       "agent": "셸",
+       "agentId": "shell",
+       "state": "idle",
+       "branch": "main"
+      }
+     ]
+    }
+   ]
+  },
+  "calls": []
+ },
+ "runtime": {
+  "response": {
+   "ok": true,
+   "version": 1,
+   "epoch": "<epoch>",
+   "at": 1797000000000,
+   "seq": 3,
+   "executions": [
+    {
+     "kind": "pty",
+     "id": "bbbbbbbb-1111-2222-3333-444444444444",
+     "project": "C:\\demo",
+     "generation": "gen-1",
+     "state": "alive",
+     "phase": "running",
+     "seq": 3,
+     "pid": 100,
+     "capabilities": [
+      "input",
+      "resize",
+      "interrupt",
+      "cancel"
+     ]
+    }
+   ]
+  },
+  "calls": []
+ },
+ "tail": {
+  "response": {
+   "ok": true,
+   "pane": "bbbbbbbb-1111-2222-3333-444444444444",
+   "text": "line red 5"
+  },
+  "calls": []
+ },
+ "tail-agent-pane": {
+  "response": {
+   "ok": false,
+   "error": "agent-pane"
+  },
+  "calls": []
+ },
+ "focus": {
+  "response": {
+   "ok": true,
+   "pane": "bbbbbbbb-1111-2222-3333-444444444444"
+  },
+  "calls": [
+   [
+    "focus",
+    "bbbbbbbb-1111-2222-3333-444444444444"
+   ]
+  ]
+ },
+ "focus-direction": {
+  "response": {
+   "ok": true,
+   "direction": "left"
+  },
+  "calls": [
+   [
+    "focus-direction",
+    "left"
+   ]
+  ]
+ },
+ "layout": {
+  "response": {
+   "ok": true,
+   "mode": "board"
+  },
+  "calls": [
+   [
+    "layout",
+    "board"
+   ]
+  ]
+ },
+ "layout-invalid": {
+  "response": {
+   "ok": false,
+   "error": "invalid"
+  },
+  "calls": []
+ },
+ "browser": {
+  "response": {
+   "ok": true,
+   "url": "https://example.com",
+   "split": "down"
+  },
+  "calls": [
+   [
+    "browser",
+    {
+     "url": "https://example.com",
+     "split": "down"
+    }
+   ]
+  ]
+ },
+ "rename": {
+  "response": {
+   "ok": true,
+   "pane": "bbbbbbbb-1111-2222-3333-444444444444",
+   "name": "새 이름"
+  },
+  "calls": [
+   [
+    "rename",
+    "bbbbbbbb-1111-2222-3333-444444444444",
+    "새 이름"
+   ]
+  ]
+ },
+ "prompt": {
+  "response": {
+   "ok": true,
+   "pane": "bbbbbbbb-1111-2222-3333-444444444444",
+   "bracketed": true,
+   "submitted": true
+  },
+  "calls": [
+   [
+    "input",
+    "bbbbbbbb-1111-2222-3333-444444444444",
+    "\u001b[200~hello\u001b[201~"
+   ],
+   [
+    "input",
+    "bbbbbbbb-1111-2222-3333-444444444444",
+    "\r"
+   ]
+  ]
+ },
+ "send-keys": {
+  "response": {
+   "ok": true,
+   "pane": "bbbbbbbb-1111-2222-3333-444444444444",
+   "count": 2
+  },
+  "calls": [
+   [
+    "input",
+    "bbbbbbbb-1111-2222-3333-444444444444",
+    "\u001b\r"
+   ]
+  ]
+ },
+ "send-keys-unknown": {
+  "response": {
+   "ok": false,
+   "error": "unknown-key",
+   "key": "f99"
+  },
+  "calls": []
+ },
+ "agent-start": {
+  "response": {
+   "ok": true,
+   "pane": "bbbbbbbb-1111-2222-3333-444444444444",
+   "agent": "claude"
+  },
+  "calls": [
+   [
+    "input",
+    "bbbbbbbb-1111-2222-3333-444444444444",
+    "claude\r"
+   ]
+  ]
+ },
+ "spawn": {
+  "response": {
+   "ok": true
+  },
+  "calls": [
+   [
+    "spawn",
+    {
+     "launcher": "pwsh",
+     "split": "right",
+     "cwd": "C:\\demo",
+     "worktree": false
+    }
+   ]
+  ]
+ },
+ "spawn-invalid": {
+  "response": {
+   "ok": false,
+   "error": "invalid"
+  },
+  "calls": []
+ },
+ "input": {
+  "response": {
+   "ok": true,
+   "pane": "bbbbbbbb-1111-2222-3333-444444444444"
+  },
+  "calls": [
+   [
+    "input",
+    "bbbbbbbb-1111-2222-3333-444444444444",
+    "dir\r"
+   ]
+  ]
+ },
+ "close": {
+  "response": {
+   "ok": true,
+   "pane": "bbbbbbbb-1111-2222-3333-444444444444"
+  },
+  "calls": [
+   [
+    "close",
+    "bbbbbbbb-1111-2222-3333-444444444444"
+   ]
+  ]
+ },
+ "unknown-pane": {
+  "response": {
+   "ok": false,
+   "error": "unknown-pane"
+  },
+  "calls": []
+ },
+ "unknown-op": {
+  "response": {
+   "ok": false,
+   "error": "unknown-op"
+  },
+  "calls": []
+ },
+ "bad-version": {
+  "response": {
+   "ok": false,
+   "error": "unsupported-version",
+   "version": 1
+  },
+  "calls": []
+ },
+ "unauthorized": {
+  "response": {
+   "ok": false,
+   "error": "unauthorized"
+  },
+  "calls": []
+ },
+ "runtime-negotiate": {
+  "response": {
+   "ok": true,
+   "version": 1,
+   "epoch": "<epoch>",
+   "operations": [
+    "runtime",
+    "runtime-events",
+    "runtime-command"
+   ],
+   "control": true,
+   "leaseMs": 30000
+  },
+  "calls": []
+ },
+ "runtime-events": {
+  "response": {
+   "ok": true,
+   "version": 1,
+   "epoch": "<epoch>",
+   "seq": 3,
+   "reset": false,
+   "events": [
+    {
+     "kind": "pty",
+     "id": "bbbbbbbb-1111-2222-3333-444444444444",
+     "project": "C:\\demo",
+     "generation": "gen-1",
+     "state": "alive",
+     "phase": "running",
+     "seq": 3,
+     "pid": 100,
+     "capabilities": [
+      "input",
+      "resize",
+      "interrupt",
+      "cancel"
+     ]
+    }
+   ]
+  },
+  "calls": []
+ }
+}

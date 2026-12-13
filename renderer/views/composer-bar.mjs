@@ -1,6 +1,7 @@
 // U4-A: 채팅·터미널 공통 컴포저 바(createComposerBar).
 // 둥근 입력 상자(+ 첨부 / 입력 / ↑ 전송·■ 중단) + 아래 선택 줄(폴더·브랜치·worktree | 모델·추론·권한·컨텍스트 원형 게이지)
 // + 위로 열리는 모델·추론 팝오버(폭 280px) + @멘션·/프리셋·이미지 붙여넣기.
+import { canRestartResume } from '../core/agent-actions.mjs';
 import { defaultSlashPresets, detectTrigger } from '../core/composer-queue.mjs';
 import {
   isValidModelId,
@@ -144,8 +145,22 @@ export function isModelMismatch(provider, selectedModel, sessionModel) {
 }
 
 export function effortShortLabel(effort) {
-  const map = { low: '낮음', medium: '중간', high: '높음', xhigh: '매우 높음', max: '최대' };
+  const map = { none: '없음', low: '낮음', medium: '중간', high: '높음', xhigh: '매우 높음', max: '최대' };
   return effort ? (map[effort] || effort) : '';
+}
+
+export function renderModelLabel(host, label, effort) {
+  const level = effort || '추론 기본';
+  if (host.dataset.model === label && host.dataset.level === level) return;
+  host.dataset.model = label;
+  host.dataset.level = level;
+  const name = document.createElement('span');
+  name.className = 'cmp-model-name';
+  name.textContent = label;
+  const badge = document.createElement('span');
+  badge.className = 'cmp-model-level';
+  badge.textContent = level;
+  host.replaceChildren(name,badge);
 }
 
 // E1: 컴포저 바·에이전트 실행 줄 공용 권한 모드 메뉴.
@@ -183,14 +198,36 @@ export function createModelPopoverController({
   let customModelMode = false;
   let customModelError = '';
 
-  let catalog, request = 0;
-  function refreshCatalog() {
+  let draft, original, renderedKey, committed = false;
+  const staging = mode === 'terminal';
+  // T10: 마우스 클릭·Enter·Space는 모두 버튼의 click 한 경로로 들어온다. 이미 고른 값을 다시 고르면(더블클릭·연타)
+  // 아무것도 실행하지 않아 같은 설정 변경이 두 번 나가지 않는다.
+  function choose(patch) {
+    const now = staging ? draft : (getContext?.() ?? {});
+    const same = Object.entries(patch).every(([key, value]) => (now?.[key] ?? null) === (value ?? null));
+    if (same && !customModelMode) { if (!staging && 'model' in patch) { close(); triggerEl?.focus?.(); } return; }
+    if (!staging) {
+      onConfigChange?.({...patch,source:'user'});
+      if ('model' in patch) { close(); triggerEl?.focus?.(); }   // 키보드로 골라도 마우스로 골라도 초점은 원래 단추로
+      else render();
+      onSync?.();
+      return;
+    }
+    Object.assign(draft,patch);
+    customModelMode = false;
+    render();
+  }
+  let catalog, metadata, request = 0;
+  function refreshCatalog(force=false) {
     const ticket = ++request;
-    catalog = undefined;
-    if (getContext?.()?.provider !== 'codex' || !window.workbench?.codexModels) return;
-    window.workbench.codexModels().catch(() => []).then(rows => {
-      if (!open || ticket !== request || getContext?.()?.provider !== 'codex') return;
-      catalog = rows;
+    catalog = metadata = undefined;
+    const provider = getContext?.()?.provider;
+    if (!window.workbench?.modelCatalog || !window.hermitAgents.isAgent(provider)) return;
+    if (force) capsCache.delete(provider);
+    window.workbench.modelCatalog(provider,force).catch(()=>null).then(result => {
+      if (!open || ticket !== request || getContext?.()?.provider !== provider) return;
+      metadata = result;
+      catalog = result?.models ?? [];
       render();
     });
   }
@@ -199,13 +236,16 @@ export function createModelPopoverController({
     if (!open || !triggerEl || !popoverEl) return;
     const r = triggerEl.getBoundingClientRect();
     if (!r.width || !triggerEl.isConnected) return close();
-    const up = r.top - 14, down = innerHeight - r.bottom - 14;
-    const bounds = triggerEl.closest('.agent-chat-tab, .terminal-pane')?.getBoundingClientRect();
+    // T08: 아래 끝은 상태 표시줄 위(공용 사용 가능 영역).
+    const floor = window.hermitPopoverPlacement?.bounds().bottom ?? innerHeight - 4;
+    const up = r.top - 14, down = floor - r.bottom - 10;
+    const chat = triggerEl.closest('.agent-chat-tab');
+    const bounds = (chat ?? triggerEl.closest('.terminal-pane'))?.getBoundingClientRect();
     const left = Math.max(8, bounds?.left ?? 8);
     const right = Math.min(innerWidth - 8, bounds?.right ?? innerWidth - 8);
-    const width = Math.min(328, right - left);
+    const width = Math.min(328, !chat && right-left < 280 ? innerWidth-16 : right-left);
     Object.assign(popoverEl.style, { position:'fixed', margin:'0', inset:'auto', width:width+'px',
-      maxWidth:'none', left:Math.max(left, Math.min(r.left, right-width))+'px',
+      maxWidth:'none', left:Math.max(8, Math.min(innerWidth-width-8, Math.max(left, Math.min(r.left, right-width))))+'px',
       maxHeight:Math.min(440, Math.max(up, down))+'px',
       ...(up >= down ? {bottom:innerHeight-r.top+6+'px'} : {top:r.bottom+6+'px'}) });
   }
@@ -215,6 +255,7 @@ export function createModelPopoverController({
     window.removeEventListener('resize', place);
     document.removeEventListener('hermit-selection', selection);
     open = false;
+    renderedKey = undefined;
     customModelMode = false;
     customModelError = '';
     if (popoverEl) popoverEl.hidden = true;
@@ -222,35 +263,90 @@ export function createModelPopoverController({
   }
 
   function render() {
-    if (!popoverEl) return;
-    const ctx = getContext?.() ?? {};
+    if (!popoverEl || !open) return;
+    const current = getContext?.() ?? {};
+    if (current.provider !== original.provider || current.pane !== original.pane || current.pane?.runId !== original.runId) return close();
+    const owner = current.pane?.tab?.task ?? current.pane;
+    const reservation = owner?.modelReservation?.provider === current.provider && (owner !== current.pane || owner.modelReservation.runId === current.pane.runId) ? owner.modelReservation : null;
+    const ctx = staging ? {...current,...draft} : current;
     const provider = ctx.provider || 'claude';
     const caps = ensureCapabilities(provider, () => { if (open) render(); onSync?.(); });
     const cliConfig = ensureCliConfig(provider, () => { if (open) render(); onSync?.(); });
-    const models = window.hermitAgents?.visibleModels?.(provider, provider === 'codex' ? catalog : undefined) ?? window.hermitAgents?.models?.(provider) ?? [];
-    const modelUnsupported = caps?.model?.supported === false;
+    const models = window.hermitAgents?.visibleModels?.(provider, catalog) ?? window.hermitAgents?.models?.(provider) ?? [];
+    const modelUnsupported = caps?.model?.supported === false || (provider === 'agy' && caps?.model?.supported !== true);
 
+    const recents = window.hermitAgents?.visibleRecentModels?.(provider,catalog) ?? [];
+    const key = JSON.stringify([provider,metadata?.source,metadata?.fetchedAt,models,recents,caps,cliConfig,ctx.model,ctx.effort,ctx.permission,
+      ctx.session?.model,ctx.session?.effort,ctx.session?.modelSource,current.model,current.effort,
+      reservation?.model,reservation?.effort,!!reservation,customModelMode,customModelError,!!catalog,
+      current.pane?.hookState,!!current.session?.sessionId,!!current.pane?.session?.id,
+      !!current.pane?.tab?.task?.sessionId,!!current.pane?.tab?.task?.threadId,
+      window.hermitModelSwitch?.isInputDirty(current.pane?.id),
+      models.map(m=>window.hermitSessions?.resolveAlias?.(provider,m.id))]);
+    if (renderedKey === key) return;
     const frag = document.createDocumentFragment();
 
     const listSec = document.createElement('div');
-    listSec.className = 'cmp-pop-section';
+    listSec.className = 'cmp-pop-section cmp-model-list';
+    if (staging) {
+      const summary = document.createElement('div');
+      summary.className = 'cmp-model-summary';
+      const title = document.createElement('strong');
+      title.textContent = (window.hermitAgents?.name?.(provider) || provider) + ' · 모델 및 추론';
+      summary.append(title);
+      for (const [label,model,effort] of [
+        [ctx.session?.modelSource === 'screen' ? '현재 화면' : '현재 실행',ctx.session?.model,ctx.session?.effort],
+        ['실행 인수',current.pane?.launchConfig?.model,current.pane?.launchConfig?.effort],
+        ['다음 시작',reservation ? reservation.model : current.model,reservation ? reservation.effort : current.effort]
+      ]) {
+        const row = document.createElement('div');
+        const key = document.createElement('span');
+        key.textContent = label;
+        const fallback = label === '다음 시작' || label === '실행 인수' ? '기본' : '미확인';
+        row.append(key, (model ? resolveDisplayWithAlias(provider,model) : fallback) + ' · ' + (effortShortLabel(effort) || fallback));
+        summary.append(row);
+      }
+      if (!ctx.session?.effort) summary.title='세션 기록에서 현재 추론 수준을 확인하지 못했습니다.';
+      if (reservation) {
+        const reset = document.createElement('button');
+        reset.type='button';reset.textContent='예약 해제';
+        reset.onclick=()=>{close();onConfigChange?.({cancelReservation:true});onSync?.();};
+        summary.append(reset);
+        if (!current.pane.tab?.task) {
+          const launch = document.createElement('button');
+          launch.type='button';launch.textContent='예약 설정으로 새 탭 열기';
+          launch.onclick=()=>{close();window.hermitModelSwitch.openReserved(current.pane,provider).catch(window.report);};
+          summary.append(launch);
+        }
+      }
+      frag.append(summary);
+    }
     const head = document.createElement('div');
     head.className = 'cmp-pop-title';
     head.textContent = '모델';
     listSec.append(head);
-    if (provider === 'codex') {
-      head.textContent = catalog?.length ? '모델 · Codex 목록' : catalog ? '모델 · 조회 실패, 기본 목록' : '모델 · 조회 중';
+    if (window.hermitAgents?.isAgent?.(provider)) {
+      const source = metadata?.source === 'cli' ? 'CLI 목록' : metadata?.source === 'config' ? '별칭·설정'
+        : metadata?.fetchedAt ? '조회 실패 · 이전 목록' : catalog ? '조회 실패 · 기본 목록' : '조회 중';
+      head.textContent = '모델 · '+source+(metadata?.fetchedAt ? ' · '+new Date(metadata.fetchedAt).toLocaleTimeString() : '');
+      if (metadata?.expiresAt) head.title = '만료 '+new Date(metadata.expiresAt).toLocaleString();
       const refresh = document.createElement('button');
       refresh.type = 'button';
       refresh.textContent = '새로고침';
-      refresh.onclick = () => { refreshCatalog(); render(); };
-      listSec.append(refresh);
+      refresh.onclick = () => { refreshCatalog(true); render(); };
+      head.append(refresh);
     }
 
+    if (ctx.model && catalog?.length && !models.some(m=>m.id===ctx.model && !m.removed)) {
+      const warning = document.createElement('p');
+      warning.className = 'cmp-pop-note';
+      warning.textContent = ctx.model+' · 목록에 없음 · 기존 설정 유지';
+      listSec.append(warning);
+    }
     if (modelUnsupported) {
       const note = document.createElement('p');
       note.className = 'cmp-pop-note';
-      note.textContent = '이 CLI는 모델 선택 인수를 지원하지 않아 CLI 기본값으로 고정됩니다.';
+      note.textContent = caps?.model?.supported !== false ? (caps ? '모델 지원 여부를 확인할 수 없습니다. CLI 설치 상태를 확인하세요.' : '모델 지원 여부 확인 중…') : '이 CLI는 모델 선택 인수를 지원하지 않아 CLI 기본값으로 고정됩니다.';
       listSec.append(note);
     } else {
       const listedIds = new Set();
@@ -259,12 +355,14 @@ export function createModelPopoverController({
         const row = document.createElement('button');
         row.type = 'button';
         row.className = 'cmp-pop-row';
+        row.dataset.modelId = m.id;
         const active = ctx.model === m.id;
         row.dataset.active = String(active);
         const textWrap = document.createElement('span');
         textWrap.className = 'cmp-pop-row-text';
         const name = document.createElement('strong');
-        name.textContent = m.label;
+        name.textContent = m.label+(m.removed?' · 제거됨':'');
+        row.disabled = !!m.removed;
         const desc = document.createElement('small');
         const cachedAliasId = window.hermitAgents?.isModelAlias?.(provider, m.id)
           ? window.hermitSessions?.resolveAlias?.(provider, m.id)
@@ -280,18 +378,16 @@ export function createModelPopoverController({
         check.textContent = active ? '✓' : '';
         row.append(textWrap, check);
         row.onclick = () => {
-          onConfigChange?.({ model: m.id, source: 'user' });
-          close();
-          onSync?.();
+          choose({model: m.id});
         };
         listSec.append(row);
       }
 
-      const recents = (window.hermitAgents?.recentCustomModels?.(provider) ?? []).filter(id => !listedIds.has(id));
-      for (const recentId of recents) {
+      for (const recentId of new Set(recents.filter(id => !listedIds.has(id)))) {
         const row = document.createElement('button');
         row.type = 'button';
         row.className = 'cmp-pop-row';
+        row.dataset.modelId = recentId;
         const active = ctx.model === recentId;
         row.dataset.active = String(active);
         row.title = recentId;
@@ -307,9 +403,7 @@ export function createModelPopoverController({
         check.textContent = active ? '✓' : '';
         row.append(textWrap, check);
         row.onclick = () => {
-          onConfigChange?.({ model: recentId, source: 'user' });
-          close();
-          onSync?.();
+          choose({model: recentId});
         };
         listSec.append(row);
       }
@@ -317,6 +411,7 @@ export function createModelPopoverController({
       const defRow = document.createElement('button');
       defRow.type = 'button';
       defRow.className = 'cmp-pop-row';
+      defRow.dataset.modelId = '';
       const defActive = !ctx.model;
       defRow.dataset.active = String(defActive);
       const defWrap = document.createElement('span');
@@ -338,9 +433,7 @@ export function createModelPopoverController({
       defCheck.textContent = defActive ? '✓' : '';
       defRow.append(defWrap, defCheck);
       defRow.onclick = () => {
-        onConfigChange?.({ model: null, source: 'user' });
-        close();
-        onSync?.();
+        choose({model:null});
       };
       listSec.append(defRow);
 
@@ -368,26 +461,26 @@ export function createModelPopoverController({
         const input = document.createElement('input');
         input.type = 'text';
         input.className = 'cmp-pop-custom-input';
-        input.placeholder = '예: claude-sonnet-4-6';
+        input.placeholder = provider + ' 모델 ID';
         input.value = ctx.model || '';
         input.maxLength = 64;
         const apply = document.createElement('button');
         apply.type = 'submit';
         apply.className = 'cmp-pop-custom-apply';
-        apply.textContent = '적용';
+        apply.textContent = staging ? '선택' : '적용';
         form.append(input, apply);
         form.onsubmit = e => {
           e.preventDefault();
           const val = input.value.trim();
           if (!isValidModelId(val)) {
             customModelError = '영문·숫자·._:- 만 1~64자로 입력하세요.';
-            render();
+            input.setCustomValidity(customModelError);
+            input.reportValidity();
+            input.oninput = () => input.setCustomValidity('');
             return;
           }
           window.hermitAgents?.rememberCustomModel?.(provider, val);
-          onConfigChange?.({ model: val, source: 'user' });
-          close();
-          onSync?.();
+          choose({model: val});
         };
         listSec.append(form);
         if (customModelError) {
@@ -423,14 +516,17 @@ export function createModelPopoverController({
     frag.append(listSec);
 
     const allowed = models.find(m => m.id === (ctx.model || ctx.session?.model))?.efforts;
-    const efforts = effortOptionsFor(provider, caps).filter(e => !e.value || !allowed?.length || allowed.includes(e.value));
+    const effectiveCaps = allowed?.length && caps?.effort?.supported
+      ? {...caps,effort:{...caps.effort,values:(caps.effort.values ?? []).filter(v=>allowed.includes(v))}}
+      : caps;
+    const efforts = effortOptionsFor(provider, effectiveCaps).filter(e => !e.value || !allowed?.length || allowed.includes(e.value));
     if (!efforts.length) {
       const hint = document.createElement('p');
       hint.className = 'cmp-pop-note';
       hint.textContent = caps?.effort?.supported === false ? '추론 수준 · 이 CLI에서는 지원을 확인하지 못했습니다.' : '추론 수준 · 진단 정보 없음';
       frag.append(hint);
     }
-    if (ctx.session?.effort && ctx.effort && ctx.session.effort !== ctx.effort) {
+    if (!staging && ctx.session?.effort && ctx.effort && ctx.session.effort !== ctx.effort) {
       const hint = document.createElement('p');
       hint.className = 'cmp-pop-note';
       hint.textContent = '현재 추론 ' + effortShortLabel(ctx.session.effort) + ' · 설정 ' + effortShortLabel(ctx.effort);
@@ -441,13 +537,14 @@ export function createModelPopoverController({
       effSec.className = 'cmp-pop-section';
       const effHead = document.createElement('div');
       effHead.className = 'cmp-pop-title';
-      effHead.textContent = mode === 'terminal' ? '추론 수준 (다음 시작 때 적용)' : '추론 수준';
+      effHead.textContent = '추론 수준';
       const seg = document.createElement('div');
       seg.className = 'cmp-effort-seg';
       for (const opt of efforts) {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'cmp-effort-btn';
+        b.dataset.effort = opt.value ?? 'default';
         const isOn = (ctx.effort ?? null) === opt.value;
         b.setAttribute('aria-pressed', String(isOn));
         b.textContent = opt.label;
@@ -459,15 +556,12 @@ export function createModelPopoverController({
           b.title = opt.value;
         }
         b.onclick = () => {
-          const nextEffort = opt.value === null ? null : (isOn ? null : opt.value);
-          onConfigChange?.({ effort: nextEffort, source: 'user' });
-          render();
-          onSync?.();
+          choose({effort:opt.value});
         };
         seg.append(b);
       }
       effSec.append(effHead, seg);
-      frag.append(effSec);
+      frag.insertBefore(effSec,listSec);
     }
 
     const preview = document.createElement('div');
@@ -477,24 +571,101 @@ export function createModelPopoverController({
       model: ctx.model,
       effort: ctx.effort,
       permission: ctx.permission,
-      capabilities: caps
+      capabilities: effectiveCaps
     });
     preview.textContent = previewText;
     if (previewText === '추가 인수 없음') preview.dataset.empty = 'true';
+    preview.title = previewText;
     frag.append(preview);
+    if (staging) {
+      const controls = document.createElement('div');
+      controls.className = 'cmp-model-actions';
+      const patch = {};
+      for (const key of ['model','effort']) if (draft[key] !== (current[key] ?? null)) patch[key] = draft[key];
+      const removed = models.some(m=>m.id===ctx.model && m.removed);
+      const invalid = removed || (ctx.effort && !efforts.some(e=>e.value===ctx.effort));
+      if (Object.keys(patch).length) {
+        const selected=document.createElement('div');
+        selected.className='cmp-pop-note';
+        selected.textContent='선택 중  '+(ctx.model ? resolveDisplayWithAlias(provider,ctx.model) : '기본')+' · '+(effortShortLabel(ctx.effort)||'기본');
+        frag.insertBefore(selected,preview);
+      }
+      if (invalid) preview.textContent = removed ? '제거된 모델입니다. 다른 모델을 선택하세요.' : '이 모델에 맞는 추론 수준을 선택하세요.';
+      const action = (text,fn,disabled=false) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = text;
+        button.disabled = disabled;
+        button.onclick = fn;
+        controls.append(button);
+      };
+      const commit = nextOnly => {
+        if (committed) return;   // T10: 같은 열림에서 적용은 한 번만(Enter 반복·연타)
+        committed = true;
+        const now = getContext?.();
+        close();
+        triggerEl?.focus?.();
+        if (now?.pane !== original.pane || now?.provider !== provider || now?.pane?.runId !== original.runId || now?.pane?.exited) return;
+        onConfigChange?.({...patch,nextOnly,source:'user'});
+        onSync?.();
+      };
+      const disabled = !!invalid || !Object.keys(patch).length || customModelMode;
+      action('취소',close);
+      action('다음 시작에 적용',()=>commit(true),disabled);
+      const pane = current.pane;
+      const session = current.session;
+      const busy = ['working','waiting'].includes(pane?.hookState) || pane?.commandRunning || window.hermitModelSwitch?.isInputDirty(pane?.id);
+      const resume = canRestartResume({provider,actions:window.hermitAgents.actions(provider),
+        sessionId:session?.sessionId || pane?.session?.id || pane?.tab?.task?.sessionId || pane?.tab?.task?.threadId,
+        hasTranscript:!!(session && session.modelSource!=='screen' && (session.turns || session.model || session.sessionId)),
+        isIdle:!busy,hasRunningTool:!!pane?.commandRunning});
+      const slash = provider === 'claude' && patch.model && !('effort' in patch);
+      const known = (!ctx.model || caps?.model?.supported===true) && (!ctx.effort || caps?.effort?.supported===true);
+      if (!disabled && (!known || busy || (!slash && !resume.ok))) {
+        const reason = document.createElement('p');
+        reason.className = 'cmp-pop-note';
+        reason.textContent = !known ? '지원 미확인 · CLI 진단 필요' : busy ? '작업·입력 대기 중 · 예약만 가능' : resume.reason;
+        frag.insertBefore(reason,preview);
+      }
+      if (known && (resume.ok || slash) && !busy) {
+        action(slash ? '지금 적용' : '재시작 후 적용',()=>commit(false),disabled);
+      }
+      frag.append(controls);
+    }
 
     const focused = popoverEl.contains(document.activeElement) ? document.activeElement : null;
     const index = [...popoverEl.querySelectorAll('button,input')].indexOf(focused);
-    if (focused?.tagName === 'INPUT') return;
+    if (focused?.tagName === 'INPUT' && customModelMode) return;
+    renderedKey = key;
     if (popoverEl.childNodes.length === frag.childNodes.length &&
         [...frag.childNodes].every((node,i) => node.isEqualNode(popoverEl.childNodes[i]))) return;
     const y = popoverEl.scrollTop;
+    const listY = popoverEl.querySelector('.cmp-model-list')?.scrollTop ?? 0;
+    const rowKey = node => node.hasAttribute('data-model-id') ? 'model/'+node.dataset.modelId : 'effort/'+node.dataset.effort;
+    const keyed = '[data-model-id],.cmp-effort-btn[data-effort]';
+    const old = new Map([...popoverEl.querySelectorAll(keyed)].map(el=>[rowKey(el),el]));
+    for (const node of frag.querySelectorAll(keyed)) {
+      const row = old.get(rowKey(node));
+      if (!row || !row.isEqualNode(node)) continue;
+      row.onclick = node.onclick;
+      node.replaceWith(row);
+    }
     popoverEl.replaceChildren(frag);
-    if (index >= 0) popoverEl.querySelectorAll('button,input')[index]?.focus({preventScroll:true});
+    if (index >= 0) {
+      const controls = [...popoverEl.querySelectorAll('button,input')];
+      const same = controls.find(el => el.className === focused.className &&
+        (focused.matches(keyed) ? rowKey(el) === rowKey(focused) : el.textContent === focused.textContent));
+      (same ?? controls[index])?.focus({preventScroll:true});
+    }
     popoverEl.scrollTop = y;
+    listSec.scrollTop = listY;
   }
 
   function show() {
+    const ctx = getContext?.() ?? {};
+    original = {pane:ctx.pane,provider:ctx.provider,runId:ctx.pane?.runId};
+    draft = {model:ctx.model ?? null,effort:ctx.effort ?? null};
+    committed = false;
     open = true;
     customModelMode = false;
     customModelError = '';
@@ -510,6 +681,9 @@ export function createModelPopoverController({
     }
     triggerEl?.setAttribute?.('aria-expanded', 'true');
     render();
+    // T10: 마우스로 열든 Enter로 열든 지금 고른 항목에 초점을 둔다(메뉴가 단추보다 DOM 앞에 있어 Tab으로는 들어갈 수 없다).
+    if (open && popoverEl?.matches?.(':popover-open'))
+      (popoverEl.querySelector('[data-model-id][data-active=true]') ?? popoverEl.querySelector('button:not(:disabled)'))?.focus({preventScroll:true});
   }
 
   function toggle() {
@@ -519,9 +693,17 @@ export function createModelPopoverController({
 
   const onDocClick = e => {
     if (!open) return;
-    if (!popoverEl?.contains(e.target) && !triggerEl?.contains(e.target)) close();
+    if (!e.composedPath().includes(popoverEl) && !triggerEl?.contains(e.target)) close();
   };
   const onDocKeydown = e => {
+    // T10: 누르고 있는 Enter·Space의 반복 입력은 버튼을 다시 누르지 않는다(마우스 한 번 = 키 한 번).
+    if (e.repeat && (e.key === 'Enter' || e.key === ' ') && (popoverEl?.contains(e.target) || triggerEl?.contains?.(e.target))) { e.preventDefault(); return; }
+    if (open && popoverEl.contains(e.target) && e.target.tagName==='BUTTON' && ['ArrowDown','ArrowRight','ArrowUp','ArrowLeft'].includes(e.key)) {
+      e.preventDefault();
+      const buttons=[...popoverEl.querySelectorAll('button:not(:disabled)')];
+      const i=buttons.indexOf(e.target),delta=['ArrowDown','ArrowRight'].includes(e.key)?1:-1;
+      buttons[(i+buttons.length+delta)%buttons.length]?.focus();
+    }
     if (open && e.key === 'Escape') {
       e.preventDefault();
       close();
@@ -1172,7 +1354,7 @@ export function createComposerBar({
     const effPart = effortShortLabel(effectiveEffort);
     if (modelUnsupported) {
       const agyLabel = modelDisplayLabel(provider, null, ctx.session, cliConfig);
-      modelText.textContent = effPart ? `${agyLabel} · ${effPart}` : agyLabel;
+      renderModelLabel(modelText, agyLabel, effPart);
       modelChip.disabled = false;
       const rawTip = ctx.session?.model
         ? `${ctx.session.model}${ctx.session.modelSource === 'screen' ? ' · 화면 기준' : ''}\n${provider || '이 CLI'}는 모델 선택 인수를 지원하지 않습니다`
@@ -1181,7 +1363,7 @@ export function createComposerBar({
     } else {
       modelChip.disabled = false;
       const mLabel = modelDisplayLabel(provider, ctx.model, ctx.session, cliConfig);
-      modelText.textContent = effPart ? `${mLabel} · ${effPart}` : mLabel;
+      renderModelLabel(modelText, mLabel, effPart);
       const rawModelId = ctx.session?.model || ctx.model || cliConfig?.model || '';
       const previewStr = formatArgsPreview({
         provider,

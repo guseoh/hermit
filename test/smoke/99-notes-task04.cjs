@@ -34,7 +34,8 @@ module.exports = async ({ evaluate, waitFor, assert, fs, path }) => {
       return { ok: saved.ok, buttons };
     })()`);
     assert.equal(result.ok, false);
-    assert.deepEqual(result.buttons, ['다시 시도', '다른 이름으로 저장']);
+    // T13의 '도구 접기·펼치기'는 상태줄에 늘 있는 단추라 빼고 본다.
+    assert.deepEqual(result.buttons.filter(text => !/^도구 (접기|펼치기)$/.test(text)), ['다시 시도', '다른 이름으로 저장']);
     await evaluate('[...task04Note.host.querySelectorAll(".note-statusbar button")].find(b => b.textContent === "다른 이름으로 저장").click(); true');
     await waitFor(() => fs.readdirSync(vaultDir).some(name => name.includes('복사본') && fs.readFileSync(path.join(vaultDir, name), 'utf8') === '# 실패 메모\n남는다'), 'copy saved');
     assert.equal(await evaluate('closeDocumentTab(task04Note)'), true);

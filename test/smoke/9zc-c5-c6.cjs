@@ -87,8 +87,18 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fs, p
   assert.deepEqual([during.y, during.text], [reading.y, reading.text], '폭주 중에도 읽던 줄이 맨 위');
   assert.deepEqual([during.composing, during.shown], [true, '하'], '폭주 중 조합 상태');
   assert.deepEqual([after.y, after.text, after.composing, after.shown], [reading.y, reading.text, true, '한'], '폭주가 끝나도 위치·조합 그대로');
+  await waitFor(() => evaluate(`(() => { const p = ${paneRef(b)}; const buf = p.terminal.buffer.active; const line = buf.getLine(buf.baseY + buf.cursorY)?.translateToString(true) ?? ''; return line.includes('❯') || line.includes('>'); })()`), 'prompt rendered after flood', 10000);
+  await evaluate(`(() => { const p = ${paneRef(b)}; window.__c5Sent = []; window.__c5Sub = p.terminal.onData(d => window.__c5Sent.push(d)); return 0; })()`);
   await command('Input.insertText', { text: '한' });
-  await waitFor(() => evaluate(`typedCommand(${paneRef(b)}).includes('한')`), 'composed text reaches the prompt', 10000);
+  try {
+    await waitFor(() => evaluate(`typedCommand(${paneRef(b)}).includes('한')`), 'composed text reaches the prompt', 10000);
+  } catch (error) {
+    const diag = await evaluate(`(() => { const p = ${paneRef(b)}, buf = p.terminal.buffer.active; const tail = []; for (let i = Math.max(0, buf.length - 8); i < buf.length; i++) tail.push(buf.getLine(i)?.translateToString(true)); return { typed: typedCommand(p), sent: window.__c5Sent, activeTag: document.activeElement?.tagName, activeClass: document.activeElement?.className, composing: p.host.querySelector('.composition-view')?.classList.contains('active'), shown: p.host.querySelector('.composition-view')?.textContent, promptLine: p.prompt?.marker?.line, promptCol: p.prompt?.column, baseY: buf.baseY, cursorY: buf.cursorY, running: p.running, atPrompt: p.atPrompt, tail }; })()`);
+    console.log('DIAG9ZC-IME ' + JSON.stringify(diag));
+    throw error;
+  } finally {
+    await evaluate('window.__c5Sub?.dispose(); delete window.__c5Sub; delete window.__c5Sent; 0').catch(() => {});
+  }
   await evaluate(`api.input(${JSON.stringify(b)}, '\\x1b').then(() => 0)`);
   await close(b);
 

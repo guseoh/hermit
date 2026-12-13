@@ -151,7 +151,7 @@ export function buildResumeCommandPreview({ provider, sessionId, model = null, e
     const args = ['codex', 'resume', shortId];
     if (model) args.push('-m', model);
     if (effort) args.push('-c', `model_reasoning_effort=${effort}`);
-    if (permission && permission !== 'default') args.push('--sandbox', permission);
+    if (permission && permission !== 'default') args.push('--sandbox', permission==='plan'?'read-only':'workspace-write');
     return args.join(' ');
   }
   if (p === 'claude') {

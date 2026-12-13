@@ -69,7 +69,7 @@ function storedEntryFromLine(line, internModel) {
 }
 
 function emptyTotals() {
-  return { requests: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, tokens: 0, costUsd: 0 };
+  return { requests: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, tokens: 0, costUsd: 0, unpriced: 0 };
 }
 
 function add(totals, entry, costUsd) {
@@ -80,7 +80,8 @@ function add(totals, entry, costUsd) {
   totals.cacheWriteTokens += entry.cacheWriteTokens;
   // 새로 쓴 토큰(입력·출력·캐시 쓰기). 캐시 읽기는 크기가 커서 따로 보인다.
   totals.tokens += entry.inputTokens + entry.outputTokens + entry.cacheWriteTokens;
-  totals.costUsd += costUsd;
+  if (Number.isFinite(costUsd)) totals.costUsd += costUsd;
+  else totals.unpriced++;
 }
 
 // 기간별 합계: 오늘(로컬 자정부터), 최근 5시간, 7일, 30일. 같은 응답은 한 번만.
@@ -116,7 +117,10 @@ function summarize(entries, now = Date.now()) {
     if (in7d) add(last7d, entry, costUsd);
     if (in30d) add(last30d, entry, costUsd);
   }
-  for (const totals of [today, last5h, last7d, last30d]) totals.costUsd = Math.round(totals.costUsd * 10000) / 10000;
+  for (const totals of [today, last5h, last7d, last30d]) {
+    totals.knownCostUsd = Math.round(totals.costUsd * 10000) / 10000;
+    totals.costUsd = totals.unpriced ? null : totals.knownCostUsd;
+  }
   return { today, last5h, last7d, last30d, latestAt: latest || null };
 }
 

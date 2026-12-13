@@ -6,6 +6,7 @@
 //    스마트 Ctrl+C/Ctrl+V, Ctrl+=/-/0·Ctrl+휠 글자 크기, 선택 시 복사, 오른쪽 단추 메뉴·붙여넣기, 벨.
 // 위쪽의 export 함수는 DOM 없이 node --test로 검사한다.
 import { schemeTheme, colorKeys, colorPattern, schemes } from './terminal-schemes.mjs';
+import { wheelAction, wheelLines } from './terminal-scroll.mjs';
 
 export const configKey = 'hermit-terminal-config-v1';
 export const paddings = { compact: '4px 4px 2px 6px', normal: '8px 6px 4px 10px', relaxed: '14px 12px 8px 16px' };
@@ -204,6 +205,53 @@ export function relativeTo(root, target) {
     if (part === '..') { if (!parts.length) return null; parts.pop(); } else parts.push(part);
   }
   return parts.join('/');
+}
+
+// T12: 클릭 1회 = 외부 실행 1회. 같은 사건(OSC 8 링크와 주소 인식 애드온이 함께 잡는 경우)은 한 번만,
+// 같은 주소를 짧은 사이에 다시 누르면(더블클릭·연타) 무시하고, 확인 창·실행이 진행 중인 주소도 다시 열지 않는다.
+// 브라우저를 열지 못하면 오류 대신 복구 동작(다시 시도·주소 복사)을 준다.
+export const repeatWindowMs = 800;
+export function createWebActivator({modifier, toast, report, open, confirm, preview, copy, now = () => Date.now()}) {
+  const opened = new WeakSet();
+  const recent = new Map();
+  const pending = new Set();
+  const launch = async url => {
+    try { await open(url); }
+    catch (error) {
+      const message = String(error?.message ?? error ?? '').replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+      toast('브라우저를 열지 못했습니다 · ' + url.host + (message ? ' · ' + message : ''), { kind: 'error', timeout: 10000,
+        eventKey: 'link-open-failed:' + url.href,
+        action: { label: '다시 시도', run: () => launch(url) },
+        actions: [{ label: '다시 시도', run: () => launch(url) }, { label: '주소 복사', run: () => copy?.(url.href) }] });
+    }
+  };
+  return async function activateWeb(pane, event, uri, label = '') {
+    if (opened.has(event)) return;
+    opened.add(event);
+    if (modifier() && !event.ctrlKey) {
+      toast('Ctrl을 누른 채 클릭하면 링크를 엽니다.', {kind:'info', timeout:1600});
+      return;
+    }
+    let url;
+    try {
+      url = new URL(uri);
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('열 수 없는 링크입니다.');
+    } catch (error) { report(error); return; }
+    const at = now();
+    if (pending.has(url.href) || at - (recent.get(url.href) ?? -Infinity) < repeatWindowMs) return;
+    recent.set(url.href, at);
+    pending.add(url.href);
+    try {
+      if (/^https?:\/\//i.test(label) && new URL(label).host !== url.host) {
+        const ok = await confirm({title:'표시 주소와 목적지가 다릅니다', target:url.href, result:'기본 브라우저에서 엽니다.', confirmLabel:'열기'});
+        if (ok !== true) return;
+      }
+      if (event.ctrlKey && event.shiftKey && ['localhost','127.0.0.1','[::1]'].includes(url.hostname) && preview()) {
+        preview()(pane, url.href, 'right');
+      } else await launch(url);
+    } catch (error) { report(error); }
+    finally { pending.delete(url.href); recent.set(url.href, now()); }
+  };
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
@@ -506,26 +554,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     setTimeout(() => hint.remove(), 6000);
   }
 
-  const opened = new WeakSet();
-  async function activateWeb(pane, event, uri, label = '') {
-    if (opened.has(event)) return;
-    opened.add(event);
-    if (config.linkModifier && !event.ctrlKey) {
-      toast('Ctrl을 누른 채 클릭하면 링크를 엽니다.', {kind:'info', timeout:1600});
-      return;
-    }
-    try {
-      const url = new URL(uri);
-      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('열 수 없는 링크입니다.');
-      if (/^https?:\/\//i.test(label) && new URL(label).host !== url.host) {
-        const ok = await window.confirmAction?.({title:'표시 주소와 목적지가 다릅니다', target:url.href, result:'기본 브라우저에서 엽니다.', confirmLabel:'열기'});
-        if (ok !== true) return;
-      }
-      if (event.ctrlKey && event.shiftKey && ['localhost','127.0.0.1','[::1]'].includes(url.hostname) && window.hermitPortBanner?.openPreviewSplit) {
-        window.hermitPortBanner.openPreviewSplit(pane, url.href, 'right');
-      } else await api.openLink(url.href);
-    } catch (error) { report(error); }
-  }
+  const activateWeb = createWebActivator({
+    modifier: () => config.linkModifier, toast: (...args) => toast(...args),
+    report: error => report(error), open: url => api.openLink(url.href), copy: text => api.copy(text),
+    confirm: options => window.confirmAction?.(options),
+    preview: () => window.hermitPortBanner?.openPreviewSplit
+  });
 
   async function attach(pane) {
     pane.terminal.options.linkHandler = {activate(event, uri, range) {
@@ -574,10 +608,21 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       localStorage.setItem(tuiWheelHintKey, String(Date.now()));
       showTuiWheelHint(pane);
     }, { passive: true });
-    // 대체 화면에서 휠을 화살표 키로 바꾸지 않게 할 수 있다(입력창이 위 화살표를 이전 프롬프트로 쓰는 TUI).
+    // T11 휠 정책(terminal-scroll.mjs): 일반 버퍼는 스크롤백(마우스 추적 앱에는 넘기되 Shift+휠은 스크롤백),
+    // 대체 화면은 마우스 추적이면 앱, 아니면 화살표 변환(설정) 또는 막음. 결정은 pane.lastWheel에 남긴다(진단·시험).
     pane.terminal.attachCustomWheelEventHandler(event => {
-      if (event.ctrlKey) return false;
-      return config.altScrollArrows || pane.terminal.buffer.active.type !== 'alternate' || pane.terminal.modes.mouseTrackingMode !== 'none';
+      const action = wheelAction({ ctrl: event.ctrlKey, shift: event.shiftKey, buffer: pane.terminal.buffer.active.type,
+        mouseTracking: pane.terminal.modes.mouseTrackingMode, altScrollArrows: config.altScrollArrows });
+      pane.lastWheel = action;
+      if (action === 'scrollback' && event.shiftKey) {
+        // Shift+휠은 xterm이 앱에 넘기거나 가로 스크롤로 읽으므로 직접 줄 단위로 움직인다.
+        const rowHeight = pane.host.clientHeight / Math.max(1, pane.terminal.rows);
+        const lines = wheelLines(event, rowHeight);
+        if (lines) pane.terminal.scrollLines(lines);
+        event.preventDefault();
+        return false;
+      }
+      return action === 'scrollback' || action === 'app' || action === 'arrows';
     });
     // 스크롤백 보존(실험): 앱이 보낸 CSI 3 J(스크롤백 지우기)만 삼킨다. 화면 지우기(CSI 2 J)는 그대로.
     pane.terminal.parser.registerCsiHandler({ final: 'J' }, params => config.keepScrollback && params.length === 1 && params[0] === 3);
@@ -590,8 +635,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         pane.section.classList.remove('bell');
         requestAnimationFrame(() => pane.section.classList.add('bell'));
         setTimeout(() => pane.section.classList.remove('bell'), 400);
-      } else if (config.bell === 'notify' && (document.hidden || !document.hasFocus())) {
-        api.notify({ title: (pane.tab.task?.name ?? pane.tab.name) + ' · 터미널 벨', body: pane.cwd }).catch(() => {});
+      } else if (config.bell === 'notify') {
+        // T05: 같은 터미널의 벨은 한 사건(횟수로 모음). 포커스 정책은 notifyEvent가 정한다.
+        window.notifyEvent?.({ title: (pane.tab.task?.name ?? pane.tab.name) + ' · 터미널 벨', body: pane.cwd,
+          target: { paneId: pane.id, ...(pane.tab.task?.id ? { taskId: pane.tab.task.id } : {}) }, eventKey: 'bell:' + pane.id + ':' + Math.floor(Date.now() / 60000),
+          looking: !document.hidden && document.hasFocus() && typeof currentPane === 'function' && currentPane() === pane,
+          enabled: typeof appPreferences === 'undefined' || appPreferences.notifications }).catch(() => {});
       }
     });
     pane.section.addEventListener('contextmenu', event => {

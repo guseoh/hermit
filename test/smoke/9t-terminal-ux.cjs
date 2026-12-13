@@ -87,7 +87,8 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => 
     // 7) 결과 복사·실패 범위: 명령만·출력만·전체(Markdown).
     const marker = 'copy-me-' + Date.now();
     await evaluate(`(() => { const p = ${pane(ok)}; activateWorkAreaTab(p.tab); selectPane(p, true); api.input(p.id, "Write-Output ${marker}\\r"); return true; })()`);
-    await waitFor(() => evaluate(`${pane(ok)}.records?.some(r => (r.output ?? '').includes("${marker}"))`), 'result recorded', 20000);
+    try { await waitFor(() => evaluate(`${pane(ok)}.records?.some(r => (r.output ?? '').includes("${marker}"))`), 'result recorded', 20000); }
+    catch (e) { console.log('DIAG9T-REC', await evaluate(`(()=>{const p=${pane(ok)};const b=p.terminal.buffer.active;const tail=[];for(let i=Math.max(0,b.length-12);i<b.length;i++)tail.push(b.getLine(i)?.translateToString(true));return JSON.stringify({cols:p.terminal.cols,rows:p.terminal.rows,running:p.running,atPrompt:p.atPrompt,records:(p.records??[]).slice(-3).map(r=>({c:r.command,o:r.output})),tail});})()`)); throw e; }
     const copies = await evaluate(`(() => { const r = ${pane(ok)}.records.findLast(r => (r.output ?? '').includes("${marker}"));
       return { command: resultCopyText(r, 'command'), output: resultCopyText(r, 'output'), all: resultCopyText(r, 'all') }; })()`);
     assert.match(copies.command, new RegExp('Write-Output ' + marker));

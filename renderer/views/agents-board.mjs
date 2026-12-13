@@ -105,7 +105,7 @@ function cardKey(item) {
   const displayState = window.hermitGlyphs?.glyphState ? window.hermitGlyphs.glyphState(item) : item.state;
   return JSON.stringify([item.agent, item.suffix, item.state, displayState, item.text, item.project, item.branch, item.location, item.timeKind === 'elapsed' ? item.since : timeText(item),
     item.agent !== 'shell' ? changeSummary(item.cwd) : '', item.pane?.running, item.pane && currentPane() === item.pane,
-    pipelineOf(item)?.run.status, pipelineOf(item)?.run.currentIndex]);
+    pipelineOf(item)?.run.status, pipelineOf(item)?.run.currentIndex, item.handoffFailed]);
 }
 
 function card(item) {
@@ -163,6 +163,14 @@ function card(item) {
     const go = button('터미널에서 답하기', () => goToTerminal(item));
     go.className = 'primary';
     actions.append(go);
+  }
+  // T06: 실패한 인계를 받은 카드는 상단 메뉴·알림과 같은 복구 동작(window.hermitHandoff).
+  if (item.handoffFailed && item.task) {
+    for (const [label, run] of (window.hermitHandoff?.actions(item.task) ?? []).slice(0, 2)) {
+      const action = button(label, run);
+      if (!actions.childElementCount) action.className = 'primary';
+      actions.append(action);
+    }
   }
   if (item.state === 'working' && item.pane?.running) {
     // 에이전트 TUI는 Ctrl+C로 현재 응답을 멈춘다(세션은 그대로).
@@ -224,10 +232,18 @@ function renderAgentsBoard() {
       }
       return entry.node;
     });
+    lane.dataset.empty = laneItems.length ? 'false' : 'true';
     if (!nodes.length) nodes.push(list.querySelector(':scope > .agent-board-empty') ?? element('p', 'agent-board-empty', '없음'));
     // 순서가 같으면 노드를 옮기지 않는다.
     if (nodes.some((node, index) => list.children[index] !== node) || list.children.length !== nodes.length) list.replaceChildren(...nodes);
   }
+  // T06 좁은 패널: 빈 칸은 숨기고 한 줄로 요약한다(CSS 컨테이너 질의가 보이고 숨긴다).
+  const emptyLabels = lanes.filter(([kind]) => board.querySelector('[data-agent-lane="' + kind + '"]').dataset.empty === 'true').map(([, label]) => label);
+  let summary = board.querySelector(':scope > .agent-board-empty-summary');
+  if (!summary) { summary = element('p', 'agent-board-empty-summary'); board.prepend(summary); }
+  const summaryText = emptyLabels.length ? '빈 칸 · ' + emptyLabels.join(' · ') : '';
+  if (summary.textContent !== summaryText) summary.textContent = summaryText;
+  summary.hidden = !emptyLabels.length;
   for (const [id, entry] of cards) if (!seen.has(id)) { observer?.unobserve(entry.node); visibleCards.delete(entry.node); entry.node.remove(); cards.delete(id); }
   refreshPreviews(true);
 }

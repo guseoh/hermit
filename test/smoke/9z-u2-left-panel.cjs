@@ -16,6 +16,8 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
         p.detectedState = undefined;
         p.detectedWaitKind = undefined;
         p.detectedSummary = '';
+        p.failure = null;
+        if (p.lastResult) p.lastResult.seen = true;
         if (p.tab?.task) {
           const rt = runtime(p.tab.task);
           rt.tuiState = undefined;
@@ -166,6 +168,23 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
       pane.detectedWaitKind = 'approval';
       pane.detectedSummary = 'Do you want to proceed with deleting temp files?';
       pane.detectedWaitingSince = Date.now() - 4 * 60000;
+      // The base fixtures or earlier scenarios can finish reporting a missing CLI
+      // or background command while the new shell panels start. Keep non-scenario
+      // panes idle without hiding real PTY exits.
+      for (const p of panes.values()) {
+        if (window.__u2Setup.created.includes(p.id)) continue;
+        p.hookState = undefined;
+        p.detectedState = undefined;
+        p.detectedWaitKind = undefined;
+        p.detectedSummary = '';
+        p.failure = null;
+        if (p.lastResult) p.lastResult.seen = true;
+        if (p.tab.task) {
+          const rt = runtime(p.tab.task);
+          rt.tuiState = undefined;
+          rt.unreadDone = false;
+        }
+      }
       tasksSidebar();
       return kind;
     })()`);
@@ -174,7 +193,18 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
 
     // 2) B5: 0이 아닌 칩(working, waiting)만 표시되고, 0인 칩(failed, done)은 숨겨진다.
     const visibleChips = await evaluate('[...document.querySelectorAll("#terminal-state-filter .state-chip-tile")].filter(n => !n.hidden).map(n => n.dataset.filter)');
-    assert.deepEqual(visibleChips, ['working', 'waiting'], 'B5: 0인 칩 숨김');
+    if (JSON.stringify(visibleChips) !== JSON.stringify(['working', 'waiting'])) {
+      const diag = await evaluate(`terminalItems().filter(item => item.state !== 'idle').map(item => ({
+        id: item.id, name: item.name, agent: item.agent, state: item.state, text: item.text,
+        created: window.__u2Setup.created.includes(item.id),
+        agentState: item.pane?.agentState ?? null, hookState: item.pane?.hookState ?? null,
+        tuiState: item.task ? (runtime(item.task)?.tuiState ?? null) : null,
+        detectedState: item.pane?.detectedState ?? null, exited: Boolean(item.pane?.exited),
+        exitCode: item.pane?.exitCode ?? null, lastResult: item.pane?.lastResult ?? null,
+        handoffFailed: Boolean(item.handoffFailed), handoffGroup: item.task?.handoffGroup ?? null
+      }))`);
+      assert.deepEqual(visibleChips, ['working', 'waiting'], 'B5: 0인 칩 숨김 · ' + JSON.stringify(diag));
+    }
     const chipHeight = await evaluate('Math.round(document.querySelector("#terminal-state-filter .state-chip-tile:not([hidden])").getBoundingClientRect().height)');
     assert.equal(chipHeight, 42);
 
@@ -303,10 +333,11 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
     }
 
     // 8) B10 접근성: 행 aria-label("상태, 이유, 에이전트, 위치" 순서), 공간 헤더 aria-label, 라이트·고대비 테마 검증
-    await evaluate(`(() => {
+    const a11yCheck = await evaluate(`(() => {
       document.body.style.setProperty("--workspaces-custom", "284px");
       const pc = panes.get(${JSON.stringify(setupInfo.claudeId)});
       if (pc) {
+        window.hermitAgentDetector?.clear(pc);
         pc.hookState = 'waiting';
         pc.detectedState = 'waiting';
         pc.detectedWaitKind = 'approval';
@@ -315,14 +346,12 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
       }
       const px = panes.get(${JSON.stringify(setupInfo.codexId)});
       if (px) {
+        window.hermitAgentDetector?.clear(px);
         px.hookState = 'working';
         px.detectedState = 'working';
         px.detectedSummary = '단위 테스트 실행 중';
       }
       tasksSidebar();
-      return true;
-    })()`);
-    const a11yCheck = await evaluate(`(() => {
       const claudeMain = document.querySelector('[data-terminal-row="' + ${JSON.stringify(setupInfo.claudeId)} + '"] .terminal-row-main');
       const codexMain = document.querySelector('[data-terminal-row="' + ${JSON.stringify(setupInfo.codexId)} + '"] .terminal-row-main');
       const shellMain = document.querySelector('[data-terminal-row="' + ${JSON.stringify(setupInfo.shellId)} + '"] .terminal-row-main');

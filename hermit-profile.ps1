@@ -6,6 +6,8 @@
 # Hermit 터미널 안(prompt.ps1이 이미 상태를 알린다)에서는 hermit 명령만 두고 실행 등록은 하지 않는다.
 $global:HermitScript = Join-Path $PSScriptRoot 'hermit.ps1'
 function global:hermit { & $global:HermitScript @args }
+# H4 자동 완성(명령·실행 ID·토큰 이름). 없거나 실패해도 hermit 명령은 그대로 쓴다.
+try { . (Join-Path $PSScriptRoot 'hermit-completion.ps1') } catch {}
 
 if ($env:WORKBENCH_PANE -or $global:WorkbenchScriptRoot) { return }
 

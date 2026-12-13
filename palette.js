@@ -132,6 +132,7 @@ function paletteCommands() {
     ['도구', '저장된 터미널 배치 열기…', '', 'layout restore 배치', showWorkspaceLayouts],
     ['도구', '프리셋 내보내기…', '', 'preset export share 프리셋 공유 내보내기 파이프라인 배치 프로필', () => window.hermitPresetShare?.exportBundle()],
     ['도구', '프리셋 가져오기…', '', 'preset import share 프리셋 공유 가져오기', () => window.hermitPresetShare?.importBundle()],
+    ...['스크롤 안 됨','링크가 안 열림','모델 선택·추론 수준','알림 안 옴'].map((label,i)=>['진단',label+' · 진단','','문제 진단 '+label,()=>window.hermitIssueDiagnostic(i)]),
     ['설정', '설정…', 'Ctrl+,', 'settings preferences 설정', () => openAppSettings()],
     ['설정', '테마: 어둡게', '', 'theme dark 테마 어둡게', () => window.hermitTheme?.set('dark')],
     ['설정', '테마: 밝게', '', 'theme light 테마 밝게', () => window.hermitTheme?.set('light')],

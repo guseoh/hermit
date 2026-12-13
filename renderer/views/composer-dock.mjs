@@ -67,7 +67,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (shouldQueue) {
         if (useTurns) {
           const payload = composePayload(text, attachments);
-          window.hermitAgentTurns.enqueuePrompt(pane.tab.task.id, payload);
+          if (!window.hermitAgentTurns.enqueuePrompt(pane.tab.task.id, payload)) return false;
         } else {
           queue.enqueue(pane.id, { text, attachments: [...attachments] });
         }
@@ -97,7 +97,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         const session = pane ? (window.hermitSessions?.get?.(pane.id) ?? item?.session ?? null) : null;
         const model = task?.model ?? pane?.nextModel ?? null;
         const effort = task?.effort ?? pane?.nextEffort ?? null;
-        const permission = task?.permission ?? pane?.nextPermission ?? 'default';
+        const permission = task?.permission ?? pane?.nextPermission ?? pane?.launchPermission ?? 'default';
         const switchStatus = pane ? window.hermitModelSwitch?.statusOf?.(pane.id) ?? null : null;
         return {
           provider,

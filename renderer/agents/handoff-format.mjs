@@ -4,7 +4,8 @@ import { parseContract, hasContract, contractRequest } from './handoff-contract.
 import { isAdminCommand, stripAdminScreens } from '../core/admin-screens.mjs';
 import { checkKind } from './verify-result.mjs';
 
-export const DEFAULT_MAX_CHARS = 6000;
+import { DEFAULT_MAX_CHARS, protectHandoff, contextManifest, prepareContext } from './context-manager.mjs';
+export { DEFAULT_MAX_CHARS, protectHandoff, contextManifest };
 export const MAX_CHANGED_FILES = 30;
 export const MAX_PROGRESS_CHARS = 1200;
 
@@ -215,7 +216,11 @@ function joinParts(sections) {
  * - 기본 6,000자 예산: 넘으면 '참고'부터, 다음으로 '지금까지 한 일'을 줄인다.
  * - '끝낼 때' 요청 문단은 includeContractRequest가 true(DAG·파이프라인)일 때만 붙인다(T-D12).
  */
-export function formatHandoffV2({
+export function formatHandoffV2(options = {}) {
+  return protectHandoff(renderHandoff(options));
+}
+
+function renderHandoff({
   taskName = '',
   fromProvider = '',
   fromModel = '',
@@ -236,6 +241,7 @@ export function formatHandoffV2({
   includeChangedFiles = true,
   planner = '',
   notes = [],
+  includeGoal = true,
   queuedPrompts = [],
   recentTerminal = '',
   terminalTitle = '',
@@ -261,6 +267,8 @@ export function formatHandoffV2({
   const locParts = [];
   if (cwd) locParts.push(`작업 폴더: ${cwd}`);
   if (resolvedBranch) locParts.push(`브랜치 ${resolvedBranch}${isWorktree ? ' (worktree)' : ''}`);
+  if (includeChangedFiles && context?.git?.headSha) locParts.push('HEAD '+context.git.headSha.slice(0,12));
+  if (includeChangedFiles && context?.git?.statusKnown === false) locParts.push('변경 상태 미확인');
   if (locParts.length) headerLines.push(locParts.join(' · '));
   const headerBlock = headerLines.join('\n');
 
@@ -271,7 +279,7 @@ export function formatHandoffV2({
   const rawGoal = (comparePrompt || context?.initialGoal || '').trim();
   const goalInfo = summarizeGoal(rawGoal, context?.recentUserMessages ?? []);
   const goalBody = goalInfo.summary || (parsed.goal && parsed.goal !== '없음' ? clipText(parsed.goal, 320) : '');
-  let goalSection = goalBody ? `## 목표\n${goalBody}` : '';
+  let goalSection = includeGoal && goalBody ? `## 목표\n${goalBody}` : '';
 
   let progressBody = extractProgressPreamble(lastSummary, structured);
   if (!progressBody && structured) {
@@ -416,6 +424,7 @@ export function formatHandoffV2({
 
 if (typeof window !== 'undefined') {
   window.hermitHandoffFormat = {
+    protectHandoff, contextManifest, prepareContext,
     DEFAULT_MAX_CHARS,
     MAX_CHANGED_FILES,
     MAX_PROGRESS_CHARS,

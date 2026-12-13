@@ -185,6 +185,8 @@ function scheduleSidebarRuns() {
   sidebarRunsTimer = setTimeout(() => { sidebarRunsTimer = 0; tasksSidebar(); }, 150);
 }
 function trackRun(run) {
+  // T02: 훅이 먼저 와 연 임시 실행이 실제 실행 ID로 바뀌었다(previousId). 옛 ID 항목을 지운다.
+  if (run.previousId) liveRuns.delete(run.previousId);
   if (run.status === 'ended' || !run.paneId || !panes.has(run.paneId)) liveRuns.delete(run.id);
   else liveRuns.set(run.id, run);
   scheduleSidebarRuns();
@@ -431,6 +433,10 @@ function paneItem(pane) {
   const waitingSince = tui === 'waiting'
     ? (pane.detectedWaitingSince ?? run?.waitingSince ?? run?.lastEventAt ?? null)
     : null;
+  // T06: 받은 인계의 상태(상단·좌측·현황·알림이 같은 규칙으로 읽는다).
+  const status = window.hermitHandoffStatus;
+  const delivery = task && status ? status.latestReceived(window.hermitDeliveries?.list() ?? [], task.id) : null;
+  const handoff = delivery ? status.handoffView(delivery, pane.failure ?? null) : null;
   const raw = {
     id: pane.id, pane, tab, task, cwd,
     agent: paneAgent(pane),
@@ -439,6 +445,9 @@ function paneItem(pane) {
     waitingSince,
     detectedSummary: pane.detectedSummary || run?.detail || '',
     runStatus: run?.status,
+    failure: pane.failure ?? null,
+    handoff,
+    handoffFailed: !!handoff && status.handoffBlocksState(handoff, delivery, run?.startedAt),
     unseen: task ? !!state.unreadDone : !!run?.unseen,
     exited: !!pane.exited, exitCode: pane.exitCode,
     commandRunning: pane.commandRunning ?? null,
@@ -483,15 +492,34 @@ let projectSectionOpen = localStorage.getItem('hermit-project-section') !== 'clo
 let singleProjectView = false;
 let currentSplitSnapshot = { panels: [], rects: [] };
 
+// 분할 패널 위치(행의 위치 글리프용). 예전에는 목록을 그릴 때마다 getBoundingClientRect로 재서, 바로 앞에서
+// 바뀐 DOM(탭 전환·상태 칩) 때문에 레이아웃을 강제로 다시 계산했다(탭 13개에서 회당 약 10ms, U3 잔여).
+// 이제 패널 구성(순서 포함)이 바뀔 때만 바로 재고, 크기 변화는 ResizeObserver가 레이아웃 뒤에 재서 목록을 다시 그린다.
+// 같은 분할 안에서 위치만 바뀌려면 형제 패널의 크기가 바뀌므로 크기 감시로 충분하다.
+function measureSplitRects(panels) {
+  return panels.length > 1 ? panels.map(p => {
+    const r = p.getBoundingClientRect();
+    return { left: r.left, top: r.top, width: r.width, height: r.height };
+  }) : [];
+}
+const splitResizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+  const { panels, rects } = currentSplitSnapshot;
+  if (!panels.length || panels.some(p => !p.isConnected)) return;
+  const next = measureSplitRects(panels);
+  if (JSON.stringify(next) === JSON.stringify(rects)) return;
+  currentSplitSnapshot = { panels, rects: next };
+  scheduleSidebarRuns();
+}) : null;
 function captureSplitSnapshot() {
   const panels = leaves();
-  const rects = panels.length > 1
-    ? panels.map(p => {
-      const r = p.getBoundingClientRect();
-      return { left: r.left, top: r.top, width: r.width, height: r.height };
-    })
-    : [];
-  currentSplitSnapshot = { panels, rects };
+  const previous = currentSplitSnapshot.panels;
+  const same = splitResizeObserver && panels.length === previous.length && panels.every((p, i) => p === previous[i]);
+  if (same) return;
+  if (splitResizeObserver) {
+    for (const p of previous) if (!panels.includes(p)) splitResizeObserver.unobserve(p);
+    for (const p of panels) if (!previous.includes(p)) splitResizeObserver.observe(p);
+  }
+  currentSplitSnapshot = { panels, rects: measureSplitRects(panels) };
 }
 
 function terminalRow(item) {
@@ -1115,6 +1143,16 @@ function pushStatusSnapshot(items) {
           who: step.kind === 'verify' ? (step.profileName || '테스트') : step.kind === 'parallel' ? (step.providers ?? []).join('·') : step.provider,
           attempts: step.attempts ?? 0, error: (step.error ?? '').split(/\r?\n/, 1)[0].slice(0, 200) })),
         events: (orchestrator.timeline?.(run) ?? []).slice(-15).map(row => ({ at: row.at, text: row.text })) }));
+    // T24-b: DAG 실행도 hermit pipelines·pipeline에 보이고 hermit pipeline cancel·approve를 받는다(kind:'dag').
+    const dag = window.hermitDag;
+    const dagRuns = dag?.getRuns?.() ?? [];
+    for (const run of [...dagRuns.filter(run => !finished(run)).slice(0, 20), ...dagRuns.filter(finished).slice(0, 5)]) {
+      pipelines.push({ id: run.id, kind: 'dag', goal: String(run.goal ?? '').split(/\r?\n/, 1)[0].slice(0, 80), status: run.status, text: String(dag.progress?.(run) ?? ''), cwd: run.cwd,
+        updatedAt: run.updatedAt,
+        steps: (run.nodes ?? []).map((node, index) => ({ index: index + 1, id: node.id, title: node.title, kind: 'node', status: node.status, reason: node.blockedReason ?? null,
+          who: node.provider ?? null, attempts: node.attempt ?? 0, error: '' })),
+        events: [] });
+    }
     api.statusSnapshot?.({ at: Date.now(), terminals, pipelines });
   }, 150);
 }
@@ -1140,6 +1178,26 @@ api.onExternalAction?.(action => {
       if (pane.tab?.task) renameTask(pane.tab.task, action.name);
       else if (pane.tab) renameTab(pane.tab, action.name);
     }
+  } else if (action.op === 'pipeline-control') {
+    // T24-b: hermit pipeline cancel·approve·resume. 상태 파이프가 상태를 확인한 뒤 넘긴다.
+    const label = { cancel: '취소', approve: '승인', resume: '재개' }[action.action] ?? action.action;
+    let ok = false;
+    if (action.kind === 'dag') {
+      const dag = window.hermitDag;
+      const run = dag?.getRun?.(action.id);
+      if (action.action === 'cancel') ok = !!dag?.abortRun?.(action.id);
+      else if (action.action === 'approve' && run) {
+        const gates = run.nodes.filter(node => node.status === 'blocked' && node.blockedReason === 'gate' && (!action.node || node.id === action.node));
+        ok = gates.length > 0 && gates.map(node => dag.approveGate(run.id, node.id, node.attempt)).every(Boolean);
+      }
+    } else {
+      const orchestrator = window.hermitOrchestrator;
+      if (action.action === 'cancel') orchestrator?.abortRun?.(action.id);
+      else if (action.action === 'approve') orchestrator?.approve?.(action.id);
+      else if (action.action === 'resume') orchestrator?.resume?.(action.id);
+      ok = !!orchestrator;
+    }
+    toast(ok ? `CLI가 파이프라인을 ${label}했습니다.` : `CLI의 파이프라인 ${label} 요청을 처리하지 못했습니다.`, { kind: ok ? 'info' : 'warn', timeout: 5000 });
   } else if (action.op === 'cap-spawn') {
     const result = window.hermitDag?.addCliNode?.(action.runId, action);
     if (!result?.ok) toast(`리드 CLI의 노드 추가를 거절했습니다(${result?.error ?? 'unavailable'}).`, { kind: 'warn', timeout: 6000 });
@@ -1157,17 +1215,32 @@ const statusControlKey = 'hermit-status-control-v1';
 const statusControlAgentsKey = 'hermit-status-control-agents-v1';
 // 터미널별 규칙(Phase 4): 터미널 메뉴에서 이 터미널만 허용·차단. 터미널 ID는 그 실행 동안만이라 저장하지 않는다.
 const statusPaneRules = new Map();
-const syncStatusControl = () => api.statusControl?.({
+// T24: 기준은 main의 control.json. 시작할 때 예전 localStorage 값을 한 번 넘겨(옮기기) 받은 값으로 화면 값을 맞춘다.
+// 그 뒤 켜고 끄기는 control-set으로만 보내 창이 꺼진 동안 CLI로 바꾼 값을 덮지 않는다.
+let controlState = null;
+const mirrorControl = state => {
+  if (!state?.stored) return state;
+  controlState = state;
+  localStorage.setItem(statusControlKey, state.stored.input ? 'on' : 'off');
+  localStorage.setItem(statusControlAgentsKey, state.stored.agentPanes ? 'on' : 'off');
+  return state;
+};
+const syncStatusControl = () => api.statusControl?.({ panes: Object.fromEntries([...statusPaneRules].filter(([id]) => panes.has(id))) });
+api.statusControl?.({
   enabled: localStorage.getItem(statusControlKey) === 'on',
   agents: localStorage.getItem(statusControlAgentsKey) === 'on',
-  panes: Object.fromEntries([...statusPaneRules].filter(([id]) => panes.has(id)))
-});
-syncStatusControl()?.catch(() => {});
+  panes: {}
+}).then(() => api.controlGet?.()).then(mirrorControl).catch(() => {});
+const setControlItem = (key, enabled) => api.controlSet?.({ [key]: enabled === true }).then(mirrorControl);
 window.hermitStatusControl = {
   get: () => localStorage.getItem(statusControlKey) === 'on',
-  set: enabled => { localStorage.setItem(statusControlKey, enabled ? 'on' : 'off'); return syncStatusControl(); },
+  set: enabled => setControlItem('input', enabled),
   getAgents: () => localStorage.getItem(statusControlAgentsKey) === 'on',
-  setAgents: enabled => { localStorage.setItem(statusControlAgentsKey, enabled ? 'on' : 'off'); return syncStatusControl(); },
+  setAgents: enabled => setControlItem('agentPanes', enabled),
+  // 실행 시작·독립 작업 등 다른 항목. refresh는 설정 화면을 열 때 파일 값을 다시 읽는다.
+  state: () => controlState,
+  refresh: () => api.controlGet?.().then(mirrorControl),
+  setItem: setControlItem,
   paneRule: id => statusPaneRules.get(id) ?? null,
   setPaneRule: (id, rule) => {
     if (rule === 'allow' || rule === 'deny') statusPaneRules.set(id, rule); else statusPaneRules.delete(id);
@@ -1392,6 +1465,21 @@ async function openTaskSession(task, { area, activate = true, prompt, submit = t
 }
 
 // 앱을 다시 열 때 복원한 작업 탭은 바로 실행하지 않고 자리만 잡아 둔다. 처음 볼 때 에이전트를 띄운다.
+// 복원 직후 보이는 패널이 많아도 동시에 열리는 작업은 두 개까지다.
+const pendingRestores=[];
+let openingRestores=0;
+function scheduleRestore(open) {
+  pendingRestores.push(open);
+  function drain() {
+    while (openingRestores<2 && pendingRestores.length) {
+      const next=pendingRestores.shift();
+      openingRestores++;
+      Promise.resolve().then(next).catch(report).finally(()=>{openingRestores--;drain();});
+    }
+  }
+  drain();
+}
+
 function createSessionPlaceholder(task, area) {
   const host = document.createElement('section');
   host.className = 'work-document session-placeholder';
@@ -1408,7 +1496,16 @@ function createSessionPlaceholder(task, area) {
     host.append(button('기록만 보기', () => viewSavedHistory(task.id, task.name, tab.workArea).catch(report)));
   }
   const tab = { task, name: task.name, host, icon: 'terminal', cwd: task.cwd, placeholder: true,
-    onShow: () => { if (tab.workArea && !tab.opening && !restoringLayout) { tab.opening = true; openTaskSession(task, { area: tab.workArea }).catch(report); } } };
+    onShow: () => {
+      if (!tab.workArea || tab.opening || restoringLayout) return;
+      tab.opening=true;
+      scheduleRestore(async()=>{
+        try {
+          if (sessionTabs.get(task.id)===tab && tab.workArea?.current===tab)
+            await openTaskSession(task,{area:tab.workArea});
+        } finally { tab.opening=false; }
+      });
+    } };
   sessionTabs.set(task.id, tab);
   attachWorkAreaTab(tab, area, false);
   return tab;
@@ -1422,6 +1519,10 @@ function deliverInitialPrompt(pane, text, task, { submit: autoSubmit = true } = 
   const agent = pane.launcher !== 'shell';
   const submit = agent && autoSubmit;
   const label = '첫 요청' + (task ? ' · ' + task.name : '');
+  pane.cancelInitialPrompt?.();
+  // T04: 처음 기대한 대상(터미널 실행기·에이전트·실행). 실행 ID가 아직 없으면 에이전트가 시작될 때 묶는다.
+  const expected = { launcher: pane.launcher, agent, runId: pane.runId ?? null };
+  let timer, cancelled = false;
   const started = Date.now();
   let banner = null;
 
@@ -1430,33 +1531,68 @@ function deliverInitialPrompt(pane, text, task, { submit: autoSubmit = true } = 
     banner = null;
   };
 
-  const fail = () => {
+  const fail = (reason = 'cancelled') => {
+    if (cancelled) return;
+    cancelled = true;
+    clearTimeout(timer);
+    if (pane.cancelInitialPrompt === fail) delete pane.cancelInitialPrompt;
+    if (pane.revalidateInitialPrompt === revalidate) delete pane.revalidateInitialPrompt;
     clearBanner();
+    if (task?.pendingDelivery) pane.initialPromptFailed = typeof reason === 'string' ? reason : 'cancelled'; // 인계 실패 알림이 이 실행의 시작 실패를 대신한다
     if (task?.pendingDelivery) {
-      window.hermitDeliveries?.update(task.pendingDelivery, 'failed');
+      window.hermitDeliveries?.update(task.pendingDelivery, 'failed', undefined, typeof reason === 'string' ? reason : 'cancelled');
       window.hermitAgentTurns?.finishTransfer(task.id, false);
       delete task.pendingDelivery;
+      runtime(task).tuiState = 'failed';
       tasksSidebar();
-      toast('인계 실패 · 원본 대기열을 유지합니다.', {kind:'warn'});
+      updateTaskStatus(task);
+      const source = tasks.find(t=>t.id===task.handoffFrom);
+      const why = window.hermitInitialPromptGuard?.blockLabels?.[reason] ?? '';
+      // T05: 인계 실패의 복구 동작 — 원본 열기·같은 에이전트로 다시 인계·상세(사유와 원본 대기열 수).
+      const actions = window.hermitNoticeRules?.buildActions('handoff', {
+        source: source ? () => window.hermitHandoff.returnToSource(task) : null,
+        'retry-handoff': source ? () => window.hermitHandoff.retry(task) : null,
+        detail: () => {
+          const body = toolDialog('인계 실패 · ' + task.name);
+          body.textContent = [why && '사유: ' + why, source && '원본: ' + source.name + ' · 대기열 ' + (window.hermitAgentTurns?.getQueue(source.id).length ?? 0) + '건 유지', '받는 작업: ' + task.name].filter(Boolean).join('\n');
+          body.style.whiteSpace = 'pre-wrap';
+        }
+      }) ?? [];
+      toast('인계 실패' + (why ? ' · ' + why : '') + ' · 원본 대기열을 유지합니다.', {kind:'warn',eventKey:'handoff:'+task.id, target:{taskId:task.id},
+        action: actions[0], actions: actions.slice(1)});
     }
   };
-  const unavailable = () => !panes.has(pane.id) || pane.exited || (agent && ['returned','missing'].includes(pane.agentState));
+  pane.cancelInitialPrompt = fail;
+  const blockReason = () => {
+    window.hermitInitialPromptGuard?.bindRun(expected, pane);
+    return window.hermitInitialPromptGuard?.block(pane, expected, { live: panes.get(pane.id) === pane, task }) ??
+      ((expected.runId && pane.runId !== expected.runId) || panes.get(pane.id) !== pane || pane.launcher !== expected.launcher || (task && pane.tab?.task !== task) || pane.exited || (agent && ['returned','missing'].includes(pane.agentState)) ? 'target-changed' : null);
+  };
+  const unavailable = () => cancelled || !!blockReason();
+  // 대상이 바뀌는 사건(에이전트 시작·종료 표지)에서 곧바로 다시 본다: 다음 확인 주기까지 기다리지 않고 타이머·배너를 정리한다.
+  const revalidate = () => { if (!cancelled && blockReason()) fail(blockReason()); };
+  pane.revalidateInitialPrompt = revalidate;
   const sendNow = (focus = false) => {
+    clearTimeout(timer);
     clearBanner();
-    if (unavailable()) return fail();
+    if (unavailable()) return fail(blockReason() ?? 'cancelled');
     const executionId = pane.runId;
-    if (agent && pane.agentState !== 'started') return fail();
-    const guard = () => !unavailable() && pane.runId === executionId && (!agent || pane.agentState === 'started');
+    if (agent && pane.agentState !== 'started') return fail('cli-missing');
+    const deliveryId = task?.pendingDelivery;
+    const guard = () => (!deliveryId || window.hermitDeliveries?.canSubmit(deliveryId)) &&
+      !unavailable() && pane.runId === executionId && (!agent || pane.agentState === 'started');
     const manual = agent && !submit;
-    window.ptyBridge.pasteToActiveTerminal(text, { pane, submit, focus: focus || manual, label, guard }).then(pasted => {
-      if (!pasted) return fail();
+    window.ptyBridge.pasteToActiveTerminal(text, { pane, submit, focus: focus || manual, label, guard, deliveryId }).then(pasted => {
+      if (!pasted) return fail(blockReason() ?? 'paste-failed');
       if (task?.pendingDelivery) {
-        window.hermitDeliveries?.update(task.pendingDelivery, executionId ? 'sent' : 'uncertain', executionId);
-        if (!executionId) window.hermitAgentTurns?.finishTransfer(task.id, false);
+        window.hermitDeliveries?.update(task.pendingDelivery, executionId ? 'pasted' : 'uncertain', executionId, executionId ? null : 'no-execution');
+        if (!executionId) window.hermitAgentTurns?.finishTransfer(task.id, null);
         delete task.pendingDelivery;
       }
+      if (pane.cancelInitialPrompt === fail) delete pane.cancelInitialPrompt;
+      if (pane.revalidateInitialPrompt === revalidate) delete pane.revalidateInitialPrompt;
       if (manual && pasted) toast(label + '을 붙여 넣었습니다. 확인한 뒤 Enter로 보내세요.', { kind: 'info', timeout: 6000 });
-    }).catch(error => { fail(); report(error); });
+    }).catch(error => { fail('paste-failed'); report(error); });
   };
 
   const showPendingBanner = () => {
@@ -1470,23 +1606,27 @@ function deliverInitialPrompt(pane, text, task, { submit: autoSubmit = true } = 
     msg.title = text.length > 300 ? text.slice(0, 300) + '…' : text;
     const sendBtn = button(submit ? '지금 보내기' : '붙여 넣기', () => sendNow(true));
     sendBtn.className = 'primary';
-    const cancelBtn = button('취소', fail);
+    const cancelBtn = button('취소', () => fail('cancelled'));
     cancelBtn.className = 'ghost';
     banner.append(msg, sendBtn, cancelBtn);
     pane.section.append(banner);
   };
 
   const check = () => {
-    if (unavailable()) return fail();
+    if (unavailable()) return fail(blockReason() ?? 'cancelled');
     const quiet = pane.lastOutputAt && Date.now() - pane.lastOutputAt > 1200;
     // 여러 줄 요청은 Claude·Codex가 bracketed paste 모드를 켠 뒤에 보낸다(켜기 전엔 줄바꿈이 Enter로 들어가 앞부분만 보내진다).
     const pasteReady = !/[\r\n]/.test(text) || !['claude', 'codex'].includes(pane.launcher) || pane.terminal?.modes?.bracketedPasteMode;
     const ready = !agent || (pane.agentState === 'started' && quiet && pasteReady && Date.now() - started > 2500);
-    if (ready) { sendNow(false); return; }
-    if (Date.now() - started < 30000) { setTimeout(check, 300); return; }
+    if (ready && !banner) { sendNow(false); return; }
+    if (Date.now() - started < 30000) { timer = setTimeout(check, 300); return; }
     showPendingBanner();
+    timer = setTimeout(() => {
+      if (unavailable()) fail(blockReason() ?? 'cancelled');
+      else if (banner) check();
+    }, 500);
   };
-  setTimeout(check, 500);
+  timer = setTimeout(check, 500);
 }
 
 function selectTaskFocus(task) {
@@ -1509,6 +1649,12 @@ async function reopenTaskSession(task) {
     sessionTabs.delete(task.id);
     const order = area.tabOrder.indexOf(tab);
     const next = await openTaskSession(task, { area });
+    if (!next?.activePane?.running || next.activePane.exited || next.activePane.agentState==='missing') {
+      sessionTabs.set(task.id,tab);
+      runtime(task).pane=tab.activePane;
+      activateWorkAreaTab(tab);
+      return null;
+    }
     if (next && order >= 0) { area.tabOrder = [...area.tabOrder.filter(item => item !== next).slice(0, order), next, ...area.tabOrder.filter(item => item !== next).slice(order)]; }
     await closeTab(tab, { confirm: false });
     if (next?.workArea) renderWorkArea(next.workArea);
@@ -1518,7 +1664,7 @@ async function reopenTaskSession(task) {
 }
 
 // E3: 대화를 이어서 재시작(작업 세션과 일반 에이전트 터미널 모두 기존 main + prompt.ps1 검증 경로 사용).
-window.hermitRestartResumePane = async function restartResumePane(pane, { provider, sessionId } = {}) {
+window.hermitRestartResumePane = async function restartResumePane(pane, { provider, sessionId, patch } = {}) {
   if (!pane) return null;
   const task = pane.tab?.task ?? null;
   if (task) {
@@ -1539,8 +1685,8 @@ window.hermitRestartResumePane = async function restartResumePane(pane, { provid
   const launcher = hermitAgents.isAgent(provider) ? provider : pane.launcher;
   const executable = localStorage.getItem('agent-exe-' + launcher) || undefined;
   const session = sessionId && uuidPattern.test(sessionId) ? { id: sessionId } : undefined;
-  const nextPane = await openWorkspace(cwd, launcher, session, executable, area, true);
-  if (!nextPane) return null;
+  const nextPane = await openWorkspace(cwd, launcher, session, executable, area, true, tab => { tab.resumeConfig = patch; });
+  if (!nextPane?.running || nextPane.exited || nextPane.agentState==='missing') return null;
   if (tab?.customName) nextPane.tab.customName = tab.customName;
   if (area?.tabOrder && order >= 0) {
     const others = area.tabOrder.filter(item => item !== nextPane.tab && item !== tab);
@@ -1607,22 +1753,51 @@ window.hermitFlows = { items: flowMenuItems, pick: pickFlowTarget, labels: flowL
 // ── 터미널 에이전트(TUI) 상태 ─────────────────────────────────────────
 // 훅(Claude hooks·Codex notify·agy)과 터미널 마커는 main의 실행 기록(main/runs.cjs)이 받아 정상화한다.
 // 여기서는 그 결과(run-update)를 패널 배지와 작업 상태(runtime)에 옮겨 적고, 알림을 띄운다.
+function applyAgentExit(pane,details) {
+  const failure = window.hermitTerminalModel.agentFailure(details);
+  pane.failure = failure;
+  pane.hookState = failure ? 'failed' : undefined;
+  if (failure) setPaneBadge(pane, failure.label, 'error');
+  const task = pane.tab?.task;
+  // T05: 시작 실패·비정상 종료도 대상별 알림(복구 동작 포함). 표지와 실행 기록 두 경로가 같은 사건 ID라 한 번만 뜬다.
+  if (failure && failure.kind !== 'turn' && !pane.initialPromptFailed) {
+    const name = task?.name ?? pane.tab?.name ?? '터미널';
+    notifyTask(task ?? { name, paneId: pane.id }, failure.label, failure.kind === 'launch' ? 'CLI를 시작하지 못했습니다. 실행 파일 경로를 확인하세요.' : '에이전트가 비정상 종료했습니다.',
+      'exit:' + pane.id + ':' + (pane.executionStartedAt ?? pane.runId ?? ''), { failure, pane }).catch(() => {});
+  }
+  if (task && (!runtime(task).pane || runtime(task).pane === pane)) {
+    runtime(task).tuiState = pane.hookState;
+    runtime(task).workingSince = undefined;
+    updateTaskStatus(task);
+  }
+  window.scheduleTerminalList?.();
+}
 const hookLabels = { working: '작업 중', waiting: '입력 대기', done: '완료', failed: '실패' };
 api.onRunUpdate((run, change) => {
-  trackRun(run);
   const pane = panes.get(run.paneId);
-  if (!pane) return;
+  if (!pane) { trackRun(run); return; }
+  if (pane.runId === run.id && Number.isInteger(run.seq) && pane.executionSeq >= run.seq) return;
+  if (pane.runId && pane.runId !== run.id && pane.runId !== run.previousId) {
+    if (run.status === 'ended' || (pane.executionStartedAt && run.startedAt < pane.executionStartedAt)) return;
+    window.hermitDeliveries?.detach(pane.id);
+  }
+  trackRun(run);
+  pane.executionSeq = run.seq;
+  pane.executionStartedAt = run.startedAt;
+  if (pane.modelReservation && (pane.modelReservation.runId!==run.id || run.status==='ended')) delete pane.modelReservation;
   pane.runId = run.id;
+  pane.revalidateInitialPrompt?.();
   const task = pane.tab.task;
   if (run.status === 'ended') {
-    pane.hookState = undefined;
-    if (task) {
-      runtime(task).tuiState = undefined;
-      runtime(task).workingSince = undefined;
-      updateTaskStatus(task);
-    } else if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
+    applyAgentExit(pane,{missing:run.endReason === 'missing',exitCode:run.exitCode,previous:change?.from,reason:run.endReason});
+    if (!task && pane.tab.workArea) renderWorkArea(pane.tab.workArea);
     document.dispatchEvent(new CustomEvent('hermit-agent-hook', { detail: { pane, state: 'ended', event: change?.event, task, run } }));
     return;
+  }
+  if (change?.kind === 'run-start') {
+    pane.failure = null;
+    pane.hookState = undefined;
+    if (task) runtime(task).tuiState = undefined;
   }
   if (run.status === 'running' && change?.changed) {
     if (change.kind === 'turn-idle') {
@@ -1667,6 +1842,9 @@ api.onRunUpdate((run, change) => {
     // 셸 실행: 지금 보고 있는 터미널에서 끝났으면 바로 확인 처리.
     if ((hookState === 'done' || hookState === 'failed') && !document.hidden && active === pane.tab && pane.tab.activePane === pane) seeRun(run.id);
   }
+  const noticeTarget = task ?? {name:label, paneId:pane.id};
+  const eventKey = [run.id,run.turnId ?? run.seq,hookState,run.waitSeq].join('/');
+  const announce = (heading,body) => notifyTask(noticeTarget,heading,body,eventKey,{pane, failure: hookState === 'failed' ? (pane.failure ?? { kind: 'turn' }) : null});
   if (hookState === 'done' || hookState === 'failed') {
     // A7: 턴 끝 변경 요약(git diff --shortstat 1회)을 알림·툴팁에 붙인다.
     api.gitShortstat(pane.cwd).then(stat => {
@@ -1676,13 +1854,13 @@ api.onRunUpdate((run, change) => {
         updateTaskStatus(task);
       }
       const body = summary ? `${hookState === 'failed' ? '실패' : '완료'} · ${summary}` : (hookState === 'failed' ? '에이전트가 오류로 멈췄습니다.' : '에이전트가 답을 마쳤습니다.');
-      notifyTask(task ?? { name: label }, hookState === 'failed' ? '작업 실패' : '작업 완료', body);
+      announce(hookState === 'failed' ? '작업 실패' : '작업 완료', body);
     }).catch(() => {
-      notifyTask(task ?? { name: label }, hookState === 'failed' ? '작업 실패' : '작업 완료', '에이전트가 답을 마쳤습니다.');
+      announce(hookState === 'failed' ? '작업 실패' : '작업 완료', '에이전트가 답을 마쳤습니다.');
     });
     if (terminalFolderKey(reviewCwd()) === terminalFolderKey(pane.cwd)) refreshGit(!chosenPatch?.selected.size);
   }
-  if (hookState === 'waiting') notifyTask(task ?? { name: label }, '입력 대기', '에이전트가 승인이나 입력을 기다립니다.');
+  if (hookState === 'waiting') announce('입력 대기', '에이전트가 승인이나 입력을 기다립니다.');
   document.dispatchEvent(new CustomEvent('hermit-agent-hook', { detail: { pane, state: hookState, event: change.event, task, run } }));
 });
 // Codex는 턴 완료만 알려 주므로, 그 터미널에서 Enter를 누르면 턴이 시작된 것으로 실행 기록에 알린다.
@@ -1692,6 +1870,7 @@ document.addEventListener('workbench-terminal-input', event => {
   const pane = panes.get(event.detail?.id);
   const data = event.detail?.data;
   if (!pane || typeof data !== 'string') return;
+  window.hermitDeliveries?.input(pane, data, event.detail.automated, event.detail.deliveryId ?? null);
   // U4-B: 사용자 직접 키 입력의 inputDirty 판정(결정 키 판정과 같은 단일 지점).
   window.hermitModelSwitch?.recordUserInput?.(pane.id, data);
   if (pane.launcher === 'codex' && pane.agentState === 'started' && data === '\r') {
@@ -1706,17 +1885,42 @@ document.addEventListener('workbench-terminal-input', event => {
 
 // ── Windows 알림 ─────────────────────────────────────────────────────
 // 메인 프로세스가 창이 포커스되지 않았을 때만 띄운다.
-function notifyTask(task, label, body) {
-  if (!appPreferences.notifications || !label) return;
-  api.notify({ title: (task.name + ' · ' + label).slice(0, 200), body: String(body ?? '').replace(/\s+/g, ' ').trim().slice(0, 300), ...(task.id ? { taskId: task.id } : {}) })
-    .catch(() => {});
+const notifiedEvents = new Set();
+// task: 실제 작업이거나 { name, paneId }(작업 없는 셸 터미널). failure: 실패면 그 종류(launch·process·turn) — 복구 동작을 고른다.
+async function notifyTask(task,label,body,eventKey = crypto.randomUUID(),{failure = null, pane = null} = {}) {
+  if (!label || notifiedEvents.has(eventKey)) return;
+  notifiedEvents.add(eventKey);
+  if (notifiedEvents.size>500) notifiedEvents.delete(notifiedEvents.values().next().value);
+  const realTask = task.id && tasks.includes(task) ? task : null;
+  const targetPane = pane ?? panes.get(task.paneId) ?? (realTask ? runtime(realTask).pane : null);
+  const target = { ...(realTask ? { taskId: realTask.id } : {}), ...(targetPane ? { paneId: targetPane.id } : {}) };
+  const open = () => window.hermitNotices.openTarget(target);
+  const kind = failure || label.includes('실패') ? 'error' : label.includes('대기') ? 'warn' : 'info';
+  const actions = failure ? window.hermitNoticeRules?.buildActions(failure.kind ?? failure, failureHandlers(realTask, targetPane, open)) : null;
+  await notifyEvent({
+    title: (task.name + ' · ' + label).slice(0,200), body, kind, target, eventKey, enabled: appPreferences.notifications,
+    looking: !!targetPane && paneInView(targetPane),
+    action: actions?.[0] ?? { label: '작업 열기', run: open }, actions: actions?.slice(1) ?? undefined
+  });
+}
+// 오류 종류별 복구 동작에 붙일 함수(T05, renderer/core/notices.mjs recoveryActions).
+function failureHandlers(task, pane, open) {
+  const provider = task?.provider ?? pane?.launcher;
+  return {
+    open,
+    settings: () => { openAppSettings(); window.hermitSettingsHub?.selectTab('profiles'); },
+    retry: task ? () => reopenTaskSession(task) : null,
+    output: pane ? () => { selectTab(pane.tab, true); pane.terminal?.scrollToBottom?.(); } : null,
+    handoff: task && hermitAgents.isAgent(provider) ? () => openHandoff(task) : null
+  };
 }
 
 // 업데이트 준비 안내(표시줄 버튼·토스트)는 renderer/views/update-notice.mjs가 맡는다.
 
-api.onNotificationOpen(taskId => {
-  const task = tasks.find(item => item.id === taskId);
-  if (task) chooseTask(task);
+// Windows 알림을 누르면 같은 사건 ID의 이력 항목을 읽음으로 바꾸고 그 대상(작업·터미널)으로 간다.
+api.onNotificationOpen((taskId, eventKey, paneId) => {
+  const fallback = taskId || paneId ? { ...(taskId ? { taskId } : {}), ...(paneId ? { paneId } : {}) } : null;
+  window.hermitNotices.open(eventKey, fallback);
 });
 
 // ── PR 피드백 감시 ───────────────────────────────────────────────────
@@ -1895,7 +2099,7 @@ function resolveHandoffSource(source, explicitPane) {
   };
   if (source && typeof source === 'object' && 'terminal' in source) {
     const task = source.tab?.task ?? null;
-    const provider = task?.provider ?? paneProvider(source) ?? 'claude';
+    const provider = task?.provider ?? paneProvider(source) ?? 'shell';
     return {
       task,
       pane: source,
@@ -2009,9 +2213,9 @@ async function buildHandoffPromptForSource(resolved, { reason = 'manual', resetT
   const inputs = await collectHandoffInputs(resolved, { reason, resetText, toProvider });
   const quota = window.hermitQuotaWatch;
   if (quota?.formatHandoffPrompt) {
-    const selected = quota.defaultSelectedHandoffItems ? quota.defaultSelectedHandoffItems(inputs) : undefined;
-    const prepared = selected && quota.selectHandoffInputs ? quota.selectHandoffInputs(inputs, selected) : inputs;
-    return quota.formatHandoffPrompt({ ...prepared, toProvider });
+    const result = window.hermitHandoffFormat.prepareContext(inputs, quota.defaultSelectedHandoffItems(inputs), toProvider, quota);
+    resolved.manifest = result.manifest;
+    return result.text;
   }
   const { task, cwd, name } = resolved;
   const { gitSnapshot: snapshot, recentTerminal: recent } = inputs;
@@ -2029,16 +2233,21 @@ async function buildHandoffPromptForSource(resolved, { reason = 'manual', resetT
 
 function executeHandoff(resolved, provider, promptText, { migrateQueue = true } = {}) {
   const { task, cwd, name, area } = resolved;
+  promptText = window.hermitHandoffFormat.protectHandoff(promptText);
+  const hadGroup = Boolean(task?.handoffGroup);
   const groupId = task ? (task.handoffGroup ??= task.id) : crypto.randomUUID();
+  const handoffId = crypto.randomUUID();
   const next = {
-    id: crypto.randomUUID(),
+    id: handoffId,
     name: name + ' · ' + agentShortName(provider),
     provider,
     cwd,
     createdAt: Date.now(),
+    handoffFrom: task?.id,
     handoffGroup: groupId,
     handoffContext: {
-      version: 2, id: crypto.randomUUID(), source: resolved.pane?.runId ?? null,
+      manifest: resolved.manifest,
+      version: 2, id: handoffId, source: resolved.pane?.runId ?? null,
       turnId: liveRuns.get(resolved.pane?.runId)?.turnId ?? null,
       from: task?.id ?? null, to: provider,
       sourceKind: task?.provider ?? (resolved.pane ? paneAgent(resolved.pane) : 'shell'),
@@ -2052,10 +2261,15 @@ function executeHandoff(resolved, provider, promptText, { migrateQueue = true } 
   tasks.push(next);
   persist();
   const turns = window.hermitAgentTurns;
+  // T04: 인계 기록은 탭을 열기 전(준비 단계)에 만든다. 같은 ID가 준비·붙여넣기·제출·수락·완료를 모두 잇는다.
+  next.pendingDelivery = window.hermitDeliveries?.record({ id: next.id, preparing: true, kind: 'handoff', label: agentShortName(provider), task: next, from: task })?.id;
   const restore = error => {
+    if (next.pendingDelivery) window.hermitDeliveries?.update(next.pendingDelivery, 'failed', undefined, 'open-failed');
+    delete next.pendingDelivery;
     turns?.finishTransfer(next.id, false);
     const index = tasks.indexOf(next);
     if (index >= 0) tasks.splice(index, 1);
+    if (task && !hadGroup) delete task.handoffGroup;
     openTasks.delete(next.id);
     saveOpenTasks();
     persist();
@@ -2069,11 +2283,51 @@ function executeHandoff(resolved, provider, promptText, { migrateQueue = true } 
   return openTaskSession(next, { area, prompt: promptText, submit: window.hermitInitialPrompt.get() === 'submit' }).then(tab => {
     if (!tab) return restore();
     // 전달 확인(renderer/agents/deliveries.mjs): 새 에이전트가 그 뒤 턴을 시작하면 확인됨, 끝나면 실행됨.
-    next.pendingDelivery = window.hermitDeliveries?.record({ preparing: true, kind: 'handoff', label: agentShortName(provider), pane: tab.activePane, task: next, from: task })?.id;
+    if (next.pendingDelivery) window.hermitDeliveries?.attach(next.pendingDelivery, tab.activePane);
     window.attachPreviousHistory?.(tab.activePane, resolved);
     return tab;
   }, restore);
 }
+
+// T06 인계 복구 동작의 단일 경로: 토스트·상단 메뉴·세션 현황 카드가 모두 이 세 함수를 부른다.
+// 원본 대기열은 실패한 인계에서 이미 원본으로 돌아와 있다(T03 finishTransfer(false)). 다시 인계하면 새 보류가 그 항목을 다시 잡는다.
+window.hermitHandoff = {
+  sourceOf: task => (task?.handoffFrom ? tasks.find(item => item.id === task.handoffFrom) ?? null : null),
+  // 원본으로 돌아가기: 원본 작업을 열고, 인계 실패로 멈춘 원본 대기열이 있으면 재개를 묻는다.
+  returnToSource(task) {
+    const source = this.sourceOf(task);
+    if (!source) { status('원본 작업을 찾지 못했습니다(닫혔거나 지워짐).'); return null; }
+    const turns = window.hermitAgentTurns;
+    const queued = turns?.getQueue(source.id).length ?? 0;
+    const opened = chooseTask(source);
+    if (queued && turns.isPaused(source.id)) {
+      toast(source.name + ' · 대기열 ' + queued + '건이 일시정지 상태입니다.', { kind: 'info', eventKey: 'source-paused:' + source.id, target: { taskId: source.id },
+        action: { label: '대기열 재개', run: () => turns.setPaused(source.id, false) } });
+    }
+    return opened;
+  },
+  // 같은 에이전트로 다시 인계(원본 대기열 그대로 다시 보류).
+  retry(task) {
+    const source = this.sourceOf(task);
+    if (!source) { status('원본 작업을 찾지 못해 다시 인계할 수 없습니다.'); return null; }
+    return handoffToProvider(source, task.provider, { reason: 'manual', migrateQueue: true });
+  },
+  // 대상 바꾸기: 원본에서 인계 창을 다시 연다(에이전트를 고른다).
+  retarget(task) {
+    const source = this.sourceOf(task);
+    if (!source) { status('원본 작업을 찾지 못해 대상을 바꿀 수 없습니다.'); return null; }
+    return openHandoff(source, { reason: 'manual' });
+  },
+  // 받은 인계가 실패·확인 필요일 때 보일 동작([라벨, 함수]).
+  actions(task) {
+    const status = window.hermitHandoffStatus;
+    const delivery = task && status ? status.latestReceived(window.hermitDeliveries?.list() ?? [], task.id) : null;
+    const view = delivery ? status.handoffView(delivery, runtime(task).pane?.failure ?? null) : null;
+    if (!view || !['failed', 'uncertain'].includes(view.state) || !this.sourceOf(task)) return [];
+    return [['원본으로 돌아가기', () => this.returnToSource(task)], ['같은 에이전트로 다시 인계', () => this.retry(task)], ['다른 에이전트로 다시 인계…', () => this.retarget(task)]];
+  }
+};
+document.addEventListener('hermit-deliveries-change', () => scheduleSidebarRuns());
 
 async function handoffToProvider(source, provider, { reason = 'quota', resetText = '', migrateQueue = true, pane } = {}) {
   const resolved = resolveHandoffSource(source, pane);
@@ -2136,6 +2390,11 @@ async function openHandoff(source, { reason = 'manual', resetText = '', pane, ex
       ? window.hermitHandoffFormat.formatLengthBadge(input.value)
       : `예상 길이 ${input.value.length.toLocaleString()}자`;
   };
+  const ticket = crypto.randomUUID();
+  dialog.dataset.request = ticket;
+  const prepare = byId('handoff-prepare');
+  prepare.disabled = true;
+  input.readOnly = true;
   input.value = '세션 기록과 Git 변경 맥락을 수집하는 중…';
   if (lengthBadge) lengthBadge.textContent = '';
   // 옮길 맥락 고르기(07.5+E5): 항목을 켜고 끄면 내용을 다시 만든다. 직접 고친 뒤에는 덮어쓰지 않고 '다시 만들기'를 보인다.
@@ -2147,10 +2406,9 @@ async function openHandoff(source, { reason = 'manual', resetText = '', pane, ex
   const compose = () => {
     if (!inputs) return;
     const quota = window.hermitQuotaWatch;
-    input.value = quota.formatHandoffPrompt({
-      ...quota.selectHandoffInputs(inputs, selected()),
-      toProvider: select.value
-    });
+    const result = window.hermitHandoffFormat.prepareContext(inputs, selected(), select.value, quota);
+    resolved.manifest = result.manifest;
+    input.value = result.text;
     edited = false;
     rebuild.hidden = true;
     syncLength();
@@ -2169,21 +2427,23 @@ async function openHandoff(source, { reason = 'manual', resetText = '', pane, ex
   dialog.querySelector('form').onsubmit = event => {
     if (event.submitter?.value !== 'prepare') return;
     event.preventDefault();
-    if (!input.value.trim()) return;
+    if (prepare.disabled || dialog.dataset.request !== ticket || !input.value.trim()) return;
     const provider = select.value;
     const migrateQueue = Boolean(queueCheck?.checked && queuedCount > 0);
     dialog.close();
+    if (inputs) resolved.manifest = {...resolved.manifest,target:provider,edited};
     executeHandoff(resolved, provider, input.value, { migrateQueue }).catch(report);
   };
   dialog.showModal();
 
   if (!window.hermitQuotaWatch?.handoffItems) {
     const prompt = await buildHandoffPromptForSource(resolved, { reason, resetText, toProvider: select.value });
-    if (dialog.open) { input.value = prompt; syncLength(); }
+    if (dialog.open && dialog.dataset.request === ticket) { prepare.disabled = input.readOnly = false; input.value = prompt; syncLength(); }
     return;
   }
   inputs = await collectHandoffInputs(resolved, { reason, resetText, toProvider: select.value, excerpt });
-  if (!dialog.open) return;
+  if (!dialog.open || dialog.dataset.request !== ticket) return;
+  prepare.disabled = input.readOnly = false;
   const legend = document.createElement('legend');
   legend.textContent = '옮길 맥락';
   itemsBox.replaceChildren(legend, ...window.hermitQuotaWatch.handoffItems(inputs).map(item => {
@@ -2348,6 +2608,8 @@ async function restoreWorkbenchLayout() {
   try { layout = JSON.parse(localStorage.getItem(workspaceLayoutKey) ?? localStorage.getItem('agent-workspace-layout-v2') ?? 'null'); } catch { layout = null; }
   const available = new Map(tasks.filter(task => openTasks.has(task.id) && !closedTasks.has(task.id)).map(task => [task.id, task]));
   savedHistoryIds = new Set((await api.scrollbackList().catch(() => [])).map(item => item.id));
+  // T22: 실행 서비스에 살아 있는 터미널(서비스 모드가 꺼져 있으면 빈 목록).
+  await window.hermitServiceLive?.load();
   restoringLayout = true;
   let focused;
   let restoredTabs = 0;
@@ -2410,6 +2672,16 @@ async function restoreWorkbenchLayout() {
       const last = tasks.find(task => task.id === localStorage.getItem('agent-last-task'));
       showWorkAreaTab(sessionTabs.get(last?.id)?.workArea === area ? sessionTabs.get(last.id) : area.tabOrder.at(-1), area);
     } else if (area.current?.placeholder) area.current.onShow();
+  }
+  // T22: 배치에 없던(어느 탭도 가져가지 않은) 살아 있는 터미널은 셸 탭으로 다시 붙여 잃지 않게 한다.
+  // 가려진 작업 세션 탭은 볼 때 붙으므로 그 작업 ID의 터미널은 남겨 둔다.
+  for (const live of window.hermitServiceLive?.remaining(new Set(sessionTabs.keys())) ?? []) {
+    try {
+      await openWorkspace(live.cwd, ['shell', 'pwsh'].includes(live.meta?.launcher) ? live.meta.launcher : 'shell', undefined, undefined, workAreaFor(), false, next => {
+        next.attachLive = live;
+        if (uuidPattern.test(live.meta?.historyId ?? '')) next.historyId = live.meta.historyId;
+      });
+    } catch (error) { report(error); }
   }
   scrollbackReady = true;
   saveWorkbenchLayout();
@@ -2940,9 +3212,79 @@ function applyAppPreferences() {
   api.setAutoUpdate(appPreferences.autoUpdate).catch(() => {});
 }
 
-function openAppSettings() { if (!appSettings.open) appSettings.showModal(); }
+function openAppSettings() { if (!appSettings.open) appSettings.showModal(); refreshServiceSettings(); window.hermitSettingsControlRefresh?.(); }
 byId('open-app-settings').onclick = openAppSettings;
-appSettingsForm.oninput = () => {
+// T22 실행 서비스(실험): 켜고 끄기(다음 시작부터), 지금 상태, 모든 실행 끝내기. 이전 버전 서비스·저장 실패는 알림으로.
+const serviceStateLabel = state => !state.enabled ? (state.running ? '꺼짐 · 다음 시작부터 (지금은 켜져 있음)' : '꺼짐')
+  : !state.running ? '켜짐 · 다음 시작부터'
+  : state.state === 'incompatible' ? '버전이 맞지 않아 쓰지 않음 · 새 터미널은 앱이 직접 띄움'
+  : state.state === 'connected' ? '켜짐 · 연결됨' + (state.live ? ' · 붙은 실행 ' + state.live + '개' : '') + (state.mismatch ? ' · 서비스 v' + state.mismatch : '')
+  : '켜짐 · 연결 중';
+async function refreshServiceSettings() {
+  const state = await api.serviceState?.().catch(() => null);
+  if (!state) return;
+  appSettingsForm.elements['execution-service'].checked = state.enabled;
+  byId('execution-service-state').textContent = serviceStateLabel(state);
+  byId('execution-service-stop').disabled = !(state.running && state.state === 'connected');
+}
+byId('execution-service-stop').onclick = () => api.serviceStopAll?.().then(result => {
+  if (result?.stopped) toast('실행 서비스의 실행을 끝냈습니다.', { kind: 'info', timeout: 2600 });
+  refreshServiceSettings();
+}).catch(report);
+appSettings.addEventListener('toggle', () => { if (appSettings.open) refreshServiceSettings(); });
+{
+  let mismatchShown = false, warningShown = false, lostTimer = null, lostShown = false;
+  api.onServiceState?.(state => {
+    // 연결이 끊겨 다시 붙는 중이 3초를 넘기면 알리고, 다시 붙으면 한 번 더 알린다(설계 §5.2).
+    if (state?.state === 'reconnecting' && !lostTimer && !lostShown) {
+      lostTimer = setTimeout(() => { lostTimer = null; lostShown = true; toast('실행 서비스 연결이 끊겼습니다. 다시 연결하는 중입니다.', { kind: 'error', timeout: 8000 }); }, 3000);
+    } else if (state?.state === 'connected') {
+      clearTimeout(lostTimer); lostTimer = null;
+      if (lostShown) { lostShown = false; toast('실행 서비스에 다시 연결했습니다.', { kind: 'info', timeout: 3000 }); }
+    }
+    if (state?.mismatch && !mismatchShown) {
+      mismatchShown = true;
+      toast('실행 서비스가 이전 버전(v' + state.mismatch + ')으로 돌고 있습니다. 실행이 모두 끝나면 새 버전으로 바뀝니다.', { kind: 'info', timeout: 8000 });
+    }
+    if (appSettings.open) refreshServiceSettings();
+  });
+  // T24: CLI·MCP가 연 터미널을 탭으로 받는다(시작 때 살아 있던 것은 restoreWorkbenchLayout이 받는다).
+  api.onServiceAdopt?.(live => {
+    if (!live?.id || panes.has(live.id)) return;
+    openWorkspace(live.cwd, 'shell', undefined, undefined, workAreaFor(), false, next => { next.attachLive = live; })
+      .then(() => toast((live.meta?.initiator === 'mcp' ? 'MCP' : 'CLI') + '가 터미널을 열었습니다: ' + (String(live.cwd).split(/[\\/]/).filter(Boolean).at(-1) || live.cwd), { kind: 'info', timeout: 4000 }))
+      .catch(report);
+  });
+  // T23: 이전 서비스가 정리하지 못하고 끝난 실행(장애·재부팅). 자동 재실행은 없고, 탭은 저장된 기록으로 다시 연다.
+  api.onServiceRecovered?.(list => {
+    const ptys = list.filter(item => item.kind === 'pty');
+    const corrupt = list.some(item => item.kind === 'checkpoint' && item.reason === 'corrupt');
+    if (ptys.length) {
+      const reboot = ptys.every(item => item.reason === 'reboot');
+      toast((reboot ? '컴퓨터를 다시 시작해' : '실행 서비스가 비정상 종료되어') + ' 터미널 ' + ptys.length + '개가 끝났습니다. 자동으로 다시 실행하지 않습니다.', { kind: reboot ? 'info' : 'error', timeout: 10000 });
+    }
+    if (corrupt) toast('실행 서비스 상태 파일이 손상되어 따로 보관했습니다(state.json.corrupt-*).', { kind: 'error', timeout: 10000 });
+    // §5.6: 끝난 실행의 폴더에 시작 뒤 Git 변경이 있으면 결과를 확인하라고 알린다(그 탭으로 가서 변경 패널을 연다).
+    for (const item of ptys.filter(entry => entry.changed === true).slice(0, 5)) {
+      const folder = String(item.cwd || '').split(/[\\/]/).filter(Boolean).at(-1) || item.cwd;
+      toast('결과 미확인 · 변경 대조 필요: ' + folder + ' (서비스가 끝나기 전 이 폴더에 Git 변경이 있었습니다)', { kind: 'error', eventKey: 'service-changed:' + item.id, action: { label: '변경 보기', run: () => {
+        const tab = workAreaTabList().find(candidate => candidate.panes && historyIdFor(candidate) === item.meta?.historyId);
+        if (tab?.workArea) showWorkAreaTab(tab, tab.workArea);
+        openReview('changes');
+      } } });
+    }
+  });
+  api.onServiceWarning?.(warning => {
+    if (warningShown) return;
+    warningShown = true;
+    toast(warning?.code === 'disk-full' ? '실행 서비스가 기록을 저장하지 못했습니다(저장 공간 부족). 실행은 계속됩니다.' : '실행 서비스가 기록을 저장하지 못했습니다. 실행은 계속됩니다.', { kind: 'error', timeout: 8000 });
+  });
+}
+appSettingsForm.oninput = event => {
+  if (event?.target?.name === 'execution-service') {
+    api.serviceConfig?.({ enabled: event.target.checked }).then(refreshServiceSettings).catch(report);
+    return;
+  }
   const fields = appSettingsForm.elements;
   appPreferences.notifications = fields['notifications'].checked;
   appPreferences.watchPullRequests = fields['watch-pull-requests'].checked;
@@ -3128,6 +3470,8 @@ async function refreshGit(force = false) {
     if (!snapshot.files.length) noteChanges('변경된 파일이 없습니다.');
     else {
       const list = byId('changes-list');
+      const scroll = list.dataset.folder === cwd ? list.scrollTop : 0;
+      list.dataset.folder = cwd;
       list.replaceChildren();
       const appendEntryRow = (entry, kind) => {
         const row = button('', () => {
@@ -3142,10 +3486,14 @@ async function refreshGit(force = false) {
         const slash = entry.name.lastIndexOf('/');
         const name = document.createElement('span');
         name.className = 'change-name';
-        name.textContent = entry.name.slice(slash + 1);
+        const baseName = entry.name.slice(slash + 1);
+        name.textContent = baseName.length > 44 ? baseName.slice(0,19)+'…'+baseName.slice(-22) : baseName;
+        name.title = baseName;
         const folder = document.createElement('span');
         folder.className = 'change-folder';
-        folder.textContent = slash > 0 ? entry.name.slice(0, slash) : '';
+        // T09: 긴 폴더 경로는 가운데를 줄인다(앞 폴더와 바로 위 폴더가 함께 보이게). 전체는 행 툴팁.
+        const folderPath = slash > 0 ? entry.name.slice(0, slash) : '';
+        folder.textContent = folderPath.length > 40 ? folderPath.slice(0, 14) + '…' + folderPath.slice(-24) : folderPath;
         const code = document.createElement('span');
         code.className = 'change-code';
         code.textContent = kind === 'new' ? '??' : kind === 'conflict' ? 'U' : entry.code ?? 'M';
@@ -3223,8 +3571,12 @@ async function refreshGit(force = false) {
         if (collapsed) continue;
         for (const entry of entries) appendEntryRow(entry, kind);
       }
+      // T09: 경로 검색·상태 필터를 먼저 적용한 뒤 스크롤을 되돌린다(필터가 나중에 위쪽 행을 숨기면 스크롤 고정이 위치를 당긴다).
+      window.hermitChangesTree?.apply?.();
+      list.scrollTop = scroll;
     }
-    if (!preserve && chosenPatch && !snapshot.files.some(file => file.name === chosenPatch.name && file.kind === chosenPatch.kind)) {
+    if (openedChange && !snapshot.files.some(f=>f.name===openedChange.name && f.kind===openedChange.kind)) openedChange = undefined;
+    if (chosenPatch && !snapshot.files.some(file => file.name === chosenPatch.name && file.kind === chosenPatch.kind)) {
       chosenPatch = undefined;
       byId('patch-review').hidden = true;
     }
@@ -3457,7 +3809,8 @@ setInterval(() => {
   refreshGit();
 }, 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshGit(); });
-onWorkspacePanelFocus = () => {
+let panelRefreshTimer;
+onWorkspacePanelFocus = (switchOnly = false) => {
   const task = focusedPanel.workArea?.current?.task;
   if (task) {
     scheduleMarkTaskSeen(task);
@@ -3465,13 +3818,18 @@ onWorkspacePanelFocus = () => {
       selectTaskFocus(task);
     }
   }
-  tasksSidebar();
-  renderPlanner();
   if (reviewCwd() !== gitReviewCwd) resetGit();
-  updateExportButtons();
-  window.filesRootMaybeChanged?.();
-  window.hermitGitStatusbar?.refresh();
-  window.hermitReviewHeader?.render();
+  clearTimeout(panelRefreshTimer);
+  const refresh = () => {
+    tasksSidebar();
+    renderPlanner();
+    updateExportButtons();
+    window.filesRootMaybeChanged?.();
+    window.hermitGitStatusbar?.refresh();
+    window.hermitReviewHeader?.render();
+  };
+  if (switchOnly === true) panelRefreshTimer = setTimeout(refresh,130);
+  else refresh();
 };
 
 // ── 빈 패널의 시작 화면: 터미널 퍼스트 빠른 실행 + 최근 작업 + (첫 실행이거나 문제가 있으면) 환경 점검 ──────────

@@ -2,11 +2,13 @@
 //   외관 & 테마 · 터미널 · 셸 & 에이전트 프로필 · 작업공간 & Worktree · 지침 & MCP · 알림 & 업데이트 · 단축키 & 상태바
 // 터미널 설정은 renderer/core/terminal-config.mjs, 프로필은 renderer/core/profiles.mjs, 단축키는 keybindings.js가 저장한다.
 // 바꾸면 바로 반영되고(열린 터미널 포함), 따로 저장 단추가 없다.
-import { settingsQueryAlternatives, matchesSettingsQuery } from '../core/settings-search.mjs';
+import { describeSupport, settingsQueryAlternatives, matchesSettingsQuery } from '../core/settings-search.mjs';
 import { schemes, colorKeys, ansiKeys, schemeTheme } from '../core/terminal-schemes.mjs';
 import { loadPolicy, savePolicy, setRoleRule, POLICY_PERMISSIONS, PERMISSION_LABELS } from '../core/agent-policy.mjs';
 import { VALID_EFFORT_VALUES } from '../core/model-switch.mjs';
 import { loadIdentityPrefs, saveIdentityPrefs, normalizeEmails, expectedEmailFor, setExpectedEmail } from '../git/identity-prefs.mjs';
+import { buildProviderCard } from './provider-ui.mjs';
+import { buildRemoteCard } from './remote-ui.mjs';
 
 const TABS = [
   { id: 'appearance', label: '외관 & 테마' },
@@ -833,6 +835,7 @@ function buildTerminalPane() {
   const rightClick = segmented('오른쪽 단추', [['menu', '메뉴'], ['paste', '바로 붙여넣기']], 'menu', value => update({ rightClick: value }));
   const bell = segmented('벨', [['off', '끔'], ['visual', '화면 깜빡임'], ['notify', 'Windows 알림']], 'visual', value => update({ bell: value }));
   const linkModifier = toggle(true, value => update({ linkModifier: value }), '링크는 Ctrl+클릭으로 열기');
+  linkModifier.dataset.key='linkModifier';
   const altScroll = toggle(true, value => update({ altScrollArrows: value }), '전체 화면 앱에서 휠을 화살표 키로 보내기');
   const keepScrollback = toggle(false, value => update({ keepScrollback: value }), '스크롤백 보존');
   pane.append(fonts,
@@ -919,7 +922,8 @@ function buildProfilesPane() {
   const list = el('div', 'settings-hub-list');
   const editor = el('div', 'profile-editor');
   editor.hidden = true;
-  pane.append(card('프로필', list), editor);
+  // T25 외부 공급자(채팅): 등록·키·점검·사용량은 provider-ui.mjs가 만든다.
+  pane.append(card('프로필', list), editor, buildProviderCard(card));
   const launcherNames = { shell: 'Windows PowerShell 5.1', pwsh: 'PowerShell 7', wsl: 'WSL', gitbash: 'Git Bash', cmd: '명령 프롬프트', custom: '실행 파일 직접 지정', claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' };
   function render() {
     const profiles = window.hermitProfiles?.list() ?? [];
@@ -1052,8 +1056,75 @@ function buildProfilesPane() {
   return { element: pane, refresh: () => { render(); window.hermitProfiles?.refresh(); } };
 }
 
+const issues = [
+  ['스크롤 안 됨','terminal'],['링크가 안 열림','terminal'],
+  ['모델 선택·추론 수준','instructions'],['알림 안 옴','notifications']
+];
+window.hermitIssueDiagnostic = async index => {
+  const [label,tab] = issues[index];
+  let revision = 0;
+  const selected = () => {
+    const id = window.hermitSelection?.get()?.input?.paneId;
+    const pane=currentPane();
+    return !id || pane?.id===id ? pane : null;
+  };
+  const view = toolDialog(label+' · 진단');
+  const output = el('p');
+  output.setAttribute('role','status');
+  const refresh = async () => {
+    const ticket = ++revision;
+    const pane = selected();
+    const provider = window.hermitTerminalConfig.runningAgent(pane);
+    const cfg = window.hermitTerminalConfig.get();
+    const execution = pane?.runId;
+    const target = window.hermitAgents.isAgent(provider) ? provider : (pane ? '셸' : '선택한 터미널 없음');
+    const activeBuffer = pane?.terminal.buffer.active;
+    const info = [
+      activeBuffer?.type==='alternate' ? '대체 화면 · 휠은 CLI가 처리합니다.' : '스크롤 기록 '+(activeBuffer?.baseY ?? 0)+'줄',
+      cfg.linkModifier ? 'Ctrl+클릭 · 기본 브라우저' : '클릭 · 기본 브라우저',
+      'CLI 정보 확인 중…',
+      appPreferences.notifications ? '알림 켜짐 · 백그라운드에서 Windows 알림 사용' : '알림 꺼짐'
+    ];
+    output.textContent=target+' · '+info[index];
+    if (index===2) {
+      const c=window.hermitAgents.isAgent(provider) ? await api.agentCapabilities(provider,{refresh:true}).catch(()=>null) : null;
+      if (ticket!==revision || !view.isConnected) return;
+      if (pane!==selected() || execution!==pane?.runId || provider!==window.hermitTerminalConfig.runningAgent(pane)) {
+        output.textContent='대상이 변경됐습니다. 다시 조회하세요.';
+        return;
+      }
+      output.textContent=target+' · '+(!window.hermitAgents.isAgent(provider)?'에이전트를 선택하세요.':describeSupport(c));
+    }
+  };
+  const retry = el('button','','재조회'), settings = el('button','','관련 설정');
+  retry.type=settings.type='button';
+  retry.onclick=refresh;
+  settings.onclick=()=>{
+    toolsDialog.close();
+    openAppSettings();
+    selectTab(tab,true);
+    requestAnimationFrame(()=>{
+      const selector=['[data-key=scrollback]','[data-key=linkModifier]','#settings-agent-models','[name=notifications]'][index];
+      const field=document.querySelector('#app-settings '+selector);
+      if (!field) return;
+      field.scrollIntoView({block:'center'});
+      (field.querySelector('button,input') ?? field).focus({preventScroll:true});
+      (field.closest('.settings-hub-row') ?? field).animate(
+        [{outline:'2px solid currentColor'},{outline:'2px solid transparent'}],1500);
+    });
+  };
+  view.append(output,retry,settings);
+  await refresh();
+};
+
 function buildWorkspacePane() {
   const pane = section('workspace', '작업공간 & Worktree', '터미널 목록, 닫은 작업, 노트, 외부 채팅, 저장된 배치, 폴더별 도구.');
+  pane.append(card('문제 진단',...issues.map(([label],i)=>{
+    const btn = el('button','','진단');
+    btn.type='button';
+    btn.onclick=()=>{dialog.close();window.hermitIssueDiagnostic(i);};
+    return row(label,'현재 대상과 지원 상태 확인',btn);
+  })));
   const layouts = el('div', 'settings-hub-list');
   const tools = el('div', 'settings-hub-inline settings-hub-tools');
   const toolButton = (label, action) => { const item = el('button', '', label); item.type = 'button'; item.onclick = () => { dialog.close(); Promise.resolve().then(action).catch(report); }; return item; };
@@ -1156,6 +1227,74 @@ function buildWorkspacePane() {
   profileRow.append(profileText, profileValue);
   const externalControl = toggle(window.hermitStatusControl?.get() ?? false, value => window.hermitStatusControl?.set(value), '외부 제어 허용');
   const externalAgents = toggle(window.hermitStatusControl?.getAgents?.() ?? false, value => window.hermitStatusControl?.setAgents?.(value), '에이전트 터미널도 허용');
+  // T24: 제어 설정은 userData/control.json에 있어 창이 꺼져 있어도 CLI·실행 서비스에 적용된다. 환경 변수로 끈 항목은 이유를 보인다.
+  const jobsControl = toggle(window.hermitStatusControl?.state?.()?.stored?.jobs ?? true, value => window.hermitStatusControl?.setItem?.('jobs', value), '독립 작업 시작·취소 허용');
+  const startControl = toggle(window.hermitStatusControl?.state?.()?.stored?.start ?? false, value => window.hermitStatusControl?.setItem?.('start', value), '실행 시작 허용');
+  const pipelinesControl = toggle(window.hermitStatusControl?.state?.()?.stored?.pipelines ?? false, value => window.hermitStatusControl?.setItem?.('pipelines', value), '파이프라인 제어 허용');
+  // H3 Hermit MCP: 허용(control.json mcp)과 Claude Code·Codex 등록(버튼을 누를 때만 공식 명령으로).
+  const mcpControl = toggle(window.hermitStatusControl?.state?.()?.stored?.mcp ?? false, value => window.hermitStatusControl?.setItem?.('mcp', value), 'MCP 서버 허용');
+  const mcpSummary = el('span', 'settings-hub-muted', '확인 중…');
+  const mcpAdd = el('button', 'ghost', 'Claude Code·Codex에 등록');
+  mcpAdd.type = 'button';
+  const mcpRemove = el('button', 'ghost', '해제');
+  mcpRemove.type = 'button';
+  const renderMcp = status => {
+    const done = [status?.claude && 'Claude Code', status?.codex && 'Codex'].filter(Boolean);
+    mcpSummary.textContent = done.length ? '등록됨: ' + done.join(', ') : '등록 안 됨';
+    mcpRemove.hidden = !done.length;
+  };
+  const refreshMcp = () => api.mcpStatus?.().then(renderMcp).catch(() => { mcpSummary.textContent = '조회 실패'; });
+  const runMcp = action => async () => {
+    try {
+      const res = await api.mcpRegister?.(action);
+      const parts = (res?.results ?? []).map(r => r.label + ': ' + (r.skipped === 'not-installed' ? '설치 안 됨' : r.dryRun ? '미리 보기' : r.ok ? (action === 'add' ? '등록함' : '해제함') : '실패'));
+      const failed = (res?.results ?? []).some(r => !r.ok && !r.skipped);
+      toast('Hermit MCP ' + (action === 'add' ? '등록' : '해제') + ' · ' + parts.join(' · '), { kind: failed ? 'warn' : 'info', timeout: 6000 });
+      window.hermitMcpLast = res;
+      await refreshMcp();
+    } catch (error) { report(error); }
+  };
+  mcpAdd.onclick = runMcp('add');
+  mcpRemove.onclick = runMcp('remove');
+  const mcpControls = el('span', 'settings-hub-inline');
+  mcpControls.append(mcpSummary, mcpAdd, mcpRemove);
+  const controlNote = el('p', 'settings-hub-empty', '');
+  // H2: 최근 외부 제어(누가·무엇을·대상·결과)와 범위 토큰. 입력한 글은 기록에 없다.
+  // styles.css를 늘리지 않고 기존 muted 글씨에 세로 목록 배치만 준다.
+  const auditList = el('div', 'settings-hub-audit');
+  const tokenList = el('div', 'settings-hub-audit');
+  for (const box of [auditList, tokenList]) box.style.cssText = 'display:grid;gap:2px;max-width:460px;text-align:right';
+  const when = at => new Date(at).toLocaleString('ko-KR', { hour12: false, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const renderAudit = async () => {
+    const [entries, tokens] = await Promise.all([api.controlAudit?.(8) ?? [], api.controlTokens?.() ?? []]);
+    auditList.replaceChildren(...(entries.length ? entries.slice().reverse().map(e => el('div', 'settings-hub-muted settings-hub-audit-row',
+      when(e.at) + '  ' + e.origin + (e.token ? '(' + e.token + ')' : '') + '  ' + e.op + '  ' + String(e.target ?? '-').slice(0, 24) + '  ' + (e.ok ? 'ok' : '거절 ' + (e.code ?? ''))))
+      : [el('div', 'settings-hub-muted', '아직 없음')]));
+    const active = tokens.filter(t => t.status === 'active');
+    tokenList.replaceChildren(...(active.length ? active.map(t => {
+      const line = el('div', 'settings-hub-muted settings-hub-audit-row settings-hub-inline');
+      const revoke = el('button', 'ghost', '회수');
+      revoke.type = 'button';
+      revoke.onclick = async () => { await api.controlTokenRevoke?.(t.id); toast('범위 토큰 ' + t.name + '을(를) 회수했습니다.', { kind: 'info', timeout: 2400 }); renderAudit().catch(report); };
+      line.append(el('span', '', t.name + '  ' + t.allow.join(',') + '  ' + (t.project ? t.project.split(/[\\/]/).filter(Boolean).at(-1) : '모든 프로젝트') + '  ~' + when(t.expiresAt)), revoke);
+      return line;
+    }) : [el('div', 'settings-hub-muted', '없음 (hermit token create로 만듭니다)')]));
+  };
+  const showControl = state => {
+    if (!state?.stored) return;
+    externalControl.checked = state.stored.input;
+    externalAgents.checked = state.stored.agentPanes;
+    jobsControl.checked = state.stored.jobs;
+    startControl.checked = state.stored.start;
+    pipelinesControl.checked = state.stored.pipelines;
+    mcpControl.checked = state.stored.mcp;
+    const forced = Object.entries(state.reasons ?? {}).map(([key, why]) => key + ' ← ' + why);
+    controlNote.textContent = '창이 꺼져 있어도 적용됩니다(control.json). hermit control로도 바꿀 수 있습니다.' + (forced.length ? ' 환경 변수로 꺼짐: ' + forced.join(', ') : '');
+  };
+  // 설정 화면은 앱 시작 때 한 번 만들어진다. 열 때마다 control.json·감사 기록·토큰을 다시 읽는다(창 밖 CLI가 바꾼 값).
+  const refreshControl = () => { window.hermitStatusControl?.refresh?.()?.then(showControl).catch(() => {}); renderAudit().catch(() => {}); refreshMcp(); };
+  window.hermitSettingsControlRefresh = refreshControl;
+  refreshControl();
   const skillSummary = el('span', 'settings-hub-muted', '확인 중…');
   const installSkillBtn = el('button', 'ghost', 'Skill 설치');
   installSkillBtn.type = 'button';
@@ -1188,6 +1327,14 @@ function buildWorkspacePane() {
     profileRow,
     row('외부 제어 허용', 'hermit agent·send·close로 터미널에 입력을 보내거나 닫습니다. 끄면 상태 읽기·wait만 됩니다(기본).', externalControl),
     row('에이전트 터미널도 허용', '켜면 에이전트가 도는 터미널에도 입력·닫기를 받습니다. 앱 안의 에이전트도 연결 파일을 읽을 수 있어, 켜 두면 한 에이전트가 다른 에이전트의 승인 화면에 입력할 수 있습니다(기본 꺼짐).', externalAgents),
+    row('독립 작업 시작·취소 허용', 'hermit job start·submit·approve·cancel을 받습니다. 끄면 목록·조회만 됩니다(기본 켬, 예전과 같음).', jobsControl),
+    row('실행 시작 허용', 'hermit run start로 새 Hermit 터미널을 엽니다. 창이 꺼져 있으면 실행 서비스가 띄우고, 창을 켜면 탭으로 받아들입니다(기본 꺼짐).', startControl),
+    row('파이프라인 제어 허용', 'hermit pipeline cancel·approve·resume으로 파이프라인·DAG를 다룹니다. 창이 켜져 있어야 합니다(기본 꺼짐).', pipelinesControl),
+    row('MCP 서버 허용', 'Claude Code·Codex 안의 에이전트가 hermit_runs·hermit_output·hermit_wait·hermit_input 같은 도구로 터미널을 다룹니다. 입력·시작은 위 허용을 따로 따르고, 자기 터미널에는 입력할 수 없습니다(기본 꺼짐).', mcpControl),
+    row('Hermit MCP 등록', 'claude mcp add·codex mcp add로 사용자 범위에 hermit 서버를 넣습니다(누를 때만). 설정 파일을 직접 고치지 않습니다.', mcpControls),
+    controlNote,
+    row('최근 외부 제어', 'CLI·MCP·범위 토큰이 터미널·파이프라인을 건드린 기록입니다(hermit audit). 입력한 글은 남기지 않습니다.', auditList),
+    row('범위 토큰', '스크립트·에이전트에 프로젝트·권한을 좁혀 넘기는 토큰입니다(hermit token). 같은 계정의 프로그램을 막는 보안 경계는 아닙니다.', tokenList),
     row('Hermit 오케스트레이션 Skill', '에이전트가 HERMIT_ENV=1 가드를 확인하고 hermit agent prompt/wait로 협업하도록 공식 SKILL.md를 설치합니다.', skillControls),
     el('p', 'settings-hub-empty', 'Zellij(0.44 이상, Windows 지원)를 쓰면 hermit zellij가 왼쪽에 상태 목록을 둔 배치를 만듭니다(실험).')));
   // 프리셋 공유(Phase 5, F21): 파이프라인 프리셋·역할, 저장된 배치, 터미널 프로필을 JSON 파일로 내보내고 가져온다.
@@ -1229,7 +1376,8 @@ function buildWorkspacePane() {
       row('채팅 주소 연결 묻기', '창으로 돌아왔을 때 클립보드에 채팅 대화 주소가 있으면 지금 작업에 연결할지 묻습니다.', chatDetect)),
     card('저장된 터미널 배치', layouts), shareCard, card('폴더별 도구', tools));
   const gitIdentityCard = buildGitIdentityCard();
-  pane.append(gitIdentityCard.element);
+  // T26 원격 실행기(SSH): 등록·연결 확인·실행기 설치·최근 원격 실행은 remote-ui.mjs가 만든다.
+  pane.append(gitIdentityCard.element, buildRemoteCard(card));
   function render() {
     gitIdentityCard.refresh();
     const nf = window.hermitNotes?.getFolder() || '';

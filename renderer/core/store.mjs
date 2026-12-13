@@ -13,6 +13,12 @@ function initializeStore() {
   let saved = null;
   try { saved = api.readState(); } catch (error) { console.error('상태 파일을 읽지 못했습니다.', error); }
   if (saved) {
+    // A crash may interrupt the debounced file write after a queue has already been handed off.
+    const key = 'hermit-agent-queue-v2';
+    try {
+      const local = localStorage.getItem(key);
+      if (JSON.parse(local)?.revision > (JSON.parse(saved[key] ?? 'null')?.revision ?? 0)) saved[key] = local;
+    } catch { /* The queue loader reports invalid records without replaying them. */ }
     for (const key of Object.keys(stateSnapshot())) if (!Object.hasOwn(saved, key)) localStorage.removeItem(key);
     for (const [key, value] of Object.entries(saved)) localStorage.setItem(key, value);
   }

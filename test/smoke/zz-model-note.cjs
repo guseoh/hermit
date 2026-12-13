@@ -1,0 +1,48 @@
+// A3/B1/B3/C1. No real agent, user file, or model request.
+module.exports=async ({evaluate,assert,fixtures})=>{
+  const result=await evaluate(`(async()=>{
+    const strip=window.hermitAgentStrip,dock=window.hermitComposerDock;
+    const enabled=strip.isEnabled(),open=dock.isOpen();
+    dock.setOpen(false);strip.setEnabled(true);
+    const p=await newShellTab(${JSON.stringify(fixtures[0].cwd)},workAreaFor());
+    const frame=()=>new Promise(r=>requestAnimationFrame(r));
+    try {
+      Object.assign(p,{agentState:'started',agentName:'claude',nextModel:'opus',nextEffort:'xhigh'});
+      strip.syncPane(p);
+      await frame();
+      const trigger=p.section.querySelector('.agent-strip-model');
+      trigger.click();
+      const pop=p.section.querySelector('.agent-strip-popover');
+      const row=pop.querySelector('[data-model-id=sonnet]');
+      row.click();
+      const btn=pop.querySelector('.cmp-effort-btn[data-effort=low]');
+      btn.click();
+      pop.querySelector('.cmp-effort-btn[data-effort=low]').focus();
+      let lost=0;
+      for(let i=0;i<30;i++){
+        strip.syncPane(p);
+        if(document.activeElement.dataset.effort!=='low')lost++;
+      }
+      const before=panes.size;
+      paletteCommands().find(c=>c.words==='scratch markdown note').run();
+      await frame();
+      const note=scratchNotes.current;
+      const editing=()=>note.host.contains(document.activeElement) &&
+        (document.activeElement.isContentEditable || document.activeElement.tagName==='TEXTAREA');
+      const deadline=performance.now()+5000;
+      while(!editing()&&performance.now()<deadline)await frame();
+      const result={lost,extra:panes.size-before,closed:pop.hidden,editor:editing() || document.activeElement.outerHTML.slice(0,120),
+        model:p.nextModel,effort:p.nextEffort,reserved:!!p.modelReservation,terminal:!!currentPane()};
+      await scratchNotes.close(note);
+      setDrawer(false);
+      selectTab(p.tab);
+      const failed={dirty:true,file:'mock.md',text:'한글',flushSave:async()=>({ok:false})};
+      result.prevented=!await saveNoteBeforeClose(failed,()=>{});
+      return result;
+    } finally {
+      strip.setEnabled(enabled);dock.setOpen(open);
+      await closePane(p,{confirm:false});
+    }
+  })()`);
+  assert.deepEqual(result,{lost:0,extra:0,closed:true,editor:true,model:'opus',effort:'xhigh',reserved:false,terminal:false,prevented:true});
+};

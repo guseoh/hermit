@@ -73,6 +73,19 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
     assert.equal(claudeInfo.overflow, 0, 'E1: 가로 넘침 없음');
 
     await shot('e1-agent-strip');
+    const draftCheck = await evaluate(`(() => {
+      const p = panes.get(${JSON.stringify(shellPaneId)});
+      const s = p.section.querySelector('.agent-strip');
+      s.querySelector('.agent-strip-model').click();
+      const pop = s.querySelector('.agent-strip-popover');
+      const row = [...pop.querySelectorAll('.cmp-pop-row')].find(b=>b.dataset.modelId==='sonnet');
+      row?.click();
+      pop.querySelector('.cmp-effort-btn[data-effort=low]')?.click();
+      return [pop.matches(':popover-open'), p.nextModel, !!row && row.dataset.modelId==='sonnet', !!pop.querySelector('.cmp-model-summary')];
+    })()`);
+    assert.deepEqual(draftCheck,[true,'opus',true,true]);
+    await shot('t15-model-draft');
+    await evaluate("document.querySelector('.agent-strip-popover:popover-open .cmp-model-actions button').click(); true");
 
     // 넓은 폭(>= 420px) 확인을 위해 잠시 패널을 최대화해 전체 항목(권한·84k/200k·턴/입출력/어림값) 표시와 넘침 없음 확인
     await evaluate('if (leaves().length > 1) toggleMaximizedPanel(workAreaFor().panel); true');
@@ -92,7 +105,7 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
     assert.equal(wideCheck.permVisible, true);
     assert.equal(wideCheck.overflow, 0, 'E1: 넓은 폭에서도 가로 넘침 없음');
     await shot('e1-agent-strip-wide');
-    await evaluate('if (panelTree.dataset.maximized === "true") toggleMaximizedPanel(workAreaFor().panel); true');
+    await evaluate('(() => { const zoomedPanel = leaves().find(panel => panel.dataset.maximized); if (zoomedPanel) toggleMaximizedPanel(zoomedPanel); true })()');
     await sleep(120);
 
     // 3) 컨텍스트 80% 경고 / 90% 위험 표시 확인
@@ -218,6 +231,38 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
 
     await shot('e1-agent-strip-split');
 
+    const checkEffort = async provider => {
+      const result = await evaluate(`(() => {
+        const p = panes.get(${JSON.stringify(splitPaneId)});
+        const provider = ${JSON.stringify(provider)};
+        const values = provider === 'agy' ? ['none','low','medium','high','xhigh','max'] : ['low','medium','high','xhigh'];
+        const cache = window.hermitComposerBar.capsCache;
+        const before = cache.get(provider);
+        cache.set(provider,{model:{supported:true},effort:{supported:true,values}});
+        try {
+          const strip = [...document.querySelectorAll('.agent-strip')].find(s=>s.dataset.paneId===String(p.id));
+          window.hermitAgentStrip.syncPane(p);
+          strip.querySelector('.agent-strip-model').click();
+          const pop = strip.querySelector('.agent-strip-popover');
+          const effort = pop.querySelector('[data-effort=medium]');
+          if (!effort) return [provider,strip.dataset.provider,pop.hidden,pop.innerText.slice(0,240)];
+          effort.click();
+          const options = pop.querySelectorAll('.cmp-effort-btn').length;
+          const buttons = [...pop.querySelectorAll('.cmp-model-actions button')];
+          const prev = p.nextEffort;
+          buttons.find(b=>b.textContent==='다음 시작에 적용').click();
+          const saved = p.modelReservation?.effort;
+          p.nextEffort = prev;
+          delete p.modelReservation;
+          return [options,buttons.length,saved];
+        } finally {
+          if (before) cache.set(provider,before); else cache.delete(provider);
+        }
+      })()`);
+      assert.deepEqual(result,provider === 'agy' ? [7,2,'medium'] : [5,2,'medium']);
+    };
+    await checkEffort('codex');
+
     // agy: 세션 기록 미지원 표시
     await evaluate(`(() => {
       const p = panes.get(${JSON.stringify(splitPaneId)});
@@ -228,6 +273,8 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
     })()`);
     const agyUsage = await evaluate(`document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(splitPaneId)} + '"] .agent-strip-usage')?.textContent || ''`);
     assert.equal(agyUsage, '세션 기록 미지원', 'E1: agy 세션 기록 미지원 표시');
+
+    await checkEffort('agy');
 
     // 7) E2·E3 동작 표 메뉴·팔레트 및 미확인 항목 비활성 확인
     const e2Check = await evaluate(`(() => {
