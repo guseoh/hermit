@@ -1578,19 +1578,21 @@ async function openPane(tab, cwd, launcher, executable, session) {
     if (restore && saved.text) {
       // T11: 구분선 줄(화면 바로 위 스크롤백)에 표식을 단다. 새 세션 출력은 그 다음 줄부터 — 저장할 때 이전 기록과 나눈다.
       // 새 화면 첫 줄에 달면 ConPTY가 시작하며 화면을 지울 때(ED) xterm이 그 줄의 표식을 버린다.
-      // 쓰는 사이 크기 맞춤으로 행 수가 바뀔 수 있어 위치를 계산하지 않고 구분선을 찾는다. 좁은 패인에서는 구분선이
-      // 여러 줄로 접히므로 첫 줄을 찾은 뒤 접힌 마지막 줄에 단다.
-      terminal.write(restore.historyBlock(saved.text, restore.historyStamp(saved.savedAt), rows), () => {
-        if (!panes.has(pane.id)) return;
-        const buffer = terminal.buffer.normal, here = buffer.baseY + buffer.cursorY;
-        for (let row = here; row >= Math.max(0, here - 600); row--) {
-          const line = buffer.getLine(row);
-          if (line?.isWrapped || !line?.translateToString(true).startsWith('— 이전 세션 기록')) continue;
-          while (buffer.getLine(row + 1)?.isWrapped) row++;
-          pane.historyMarker = terminal.registerMarker(row - here);
-          break;
+      // DOM→WebGL 전환이나 scheduleFit으로 행 수가 몇 줄 늘어도 구분선이 보이는 화면으로 끌려 내려오지 않도록 rows+4를 쓰고,
+      // 쓰기와 표식 등록이 끝난 뒤 PTY를 시작한다.
+      await new Promise(resolve => terminal.write(restore.historyBlock(saved.text, restore.historyStamp(saved.savedAt), rows + 4), () => {
+        if (panes.has(pane.id)) {
+          const buffer = terminal.buffer.normal, here = buffer.baseY + buffer.cursorY;
+          for (let row = here; row >= Math.max(0, here - 600); row--) {
+            const line = buffer.getLine(row);
+            if (line?.isWrapped || !line?.translateToString(true).startsWith('— 이전 세션 기록')) continue;
+            while (buffer.getLine(row + 1)?.isWrapped) row++;
+            pane.historyMarker = terminal.registerMarker(row - here);
+            break;
+          }
         }
-      });
+        resolve();
+      }));
       pane.restoredHistory = { savedAt: saved.savedAt };
     }
   }
