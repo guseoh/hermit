@@ -383,3 +383,30 @@ test('작업 조정자 호스트: 서비스가 상태를 알리고, 작업이 �
   assert.equal(closed, 1, '끝날 때 조정자도 닫는다');
   fs.rmSync(a.root, { recursive: true, force: true });
 });
+
+test('창이 없을 때 받은 훅 사건은 디스크에도 남아, 서비스가 다시 시작해도 다음 창에 넘긴다', async () => {
+  const a = await boot();
+  const gui = await open(a.root, 'gui');
+  await gui.request('pty-spawn', { id: 'p1', file: 'x.exe', cwd: repo }, { scope });
+  gui.close();
+  await wait(() => a.service.inspect().connections === 0);
+  a.hooks.fire('p1', 'waiting', 'claude-notification', undefined, undefined, { kind: 'permission' });
+  const file = paths(a.root).hooks;
+  assert.equal(fs.readFileSync(file, 'utf8').trim().split('\n').length, 1);
+  fs.appendFileSync(file, '{broken\n');
+  a.service.stop('signal');
+  await wait(() => a.exits.length);
+  const b = await boot({ root: a.root });
+  try {
+    assert.equal(b.service.inspect().hookQueue, 1, '손상된 줄은 건너뛰고 1개');
+    const events = [];
+    const gui2 = await open(a.root, 'gui', events);
+    await gui2.request('subscribe', { executions: true });
+    await wait(() => events.some(([ev]) => ev === 'hook'));
+    const hook = events.find(([ev]) => ev === 'hook')[1];
+    assert.equal(hook.state, 'waiting');
+    assert.equal(hook.recovered, true);
+    assert.equal(fs.existsSync(file), false, '넘긴 뒤 지운다');
+    gui2.close();
+  } finally { cleanup(b); }
+});

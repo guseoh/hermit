@@ -122,8 +122,10 @@ async function start(root,options) {
   return spawnWorker(prepare(root,options));
 }
 function spawnWorker(spec) {
+  // Electron 실행 파일(실행 서비스·앱)이면 Node 모드로 띄운다. 아니면 작업자가 Electron 앱으로 떠 IPC를 받지 못하고 남는다.
   const child = spawn(process.execPath,[__filename,'worker'],{
-    detached:true, windowsHide:true, stdio:['ignore','ignore','ignore','ipc']
+    detached:true, windowsHide:true, stdio:['ignore','ignore','ignore','ipc'],
+    env:process.versions.electron?{...process.env,ELECTRON_RUN_AS_NODE:'1'}:process.env
   });
   return new Promise((resolve,reject)=>{
     child.once('error',reject);

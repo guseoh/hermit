@@ -12,6 +12,15 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fs, path, fixtures, 
     await waitFor(() => evaluate('api.serviceState().then(s=>s.running&&s.state==="connected")'), 'service connected', 20000);
     const info = client.locate(profile);
     assert.ok(info && info.pid, 'service connection file');
+    // 독립 작업 승인 조정자가 서비스 안에서 돈다(T22-c).
+    const jobsState = await waitFor(async () => { const c = await cli(); try { const s = await c.request('jobs-state'); return s.hosted ? s : null; } finally { c.close(); } }, 'jobs coordinator hosted in service', 15000);
+    // S2: 승인 대기 작업을 만든다. 창을 강제로 꺼도 대기가 남고 자동 승인되지 않는다(아래 다시 켠 뒤 확인).
+    const jobs = require('../../main/local-client.cjs').createClient(profile).jobs;
+    const marker = path.join(profile, 'tg6-job-result.txt');
+    const job = await jobs.schedule({ id: require('node:crypto').randomUUID(), cwd: profile, executable: process.execPath,
+      args: ['-e', `require('node:fs').writeFileSync(${JSON.stringify(marker)},'1')`] });
+    assert.equal(job.state, 'awaiting_approval');
+    assert.equal(job.service, jobsState.epoch, '서비스 안의 조정자가 받음');
     const id = await evaluate(`(async()=>{const p=await newShellTab(${JSON.stringify(fixtures[0].cwd)},workAreaFor());window.__svc=p;return p.id;})()`);
     await waitFor(() => evaluate('__svc.running&&__svc.atPrompt'), 'service shell ready', 60000);
     await evaluate(`api.input(__svc.id,'echo SVC-MARK-1\\r').then(()=>true)`);
@@ -24,6 +33,13 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fs, path, fixtures, 
     await restart();
     const after = client.locate(profile);
     assert.equal(after?.pid, info.pid, '같은 서비스 프로세스가 계속 돈다');
+    // S2: 창이 죽은 동안에도 승인 대기 유지, 자동 승인 0. 세대(순번)가 다른 승인은 거절, 맞는 승인 한 번만 실행.
+    assert.equal(jobs.inspect(job.id).state, 'awaiting_approval');
+    assert.equal(fs.existsSync(marker), false, '자동 승인 없음');
+    await assert.rejects(jobs.approve(job.id, job.seq + 1));
+    await jobs.approve(job.id, job.seq);
+    assert.equal((await jobs.wait(job.id, 15000)).state, 'done');
+    assert.equal(fs.readFileSync(marker, 'utf8'), '1');
     await waitFor(() => evaluate(`!!panes.get(${JSON.stringify(id)})?.running`), 'reattached pane', 30000);
     const reattached = await evaluate(`(()=>{const p=panes.get(${JSON.stringify(id)});return {live:p.attachedLive===true,history:historyIdFor(p.tab)};})()`);
     assert.deepEqual(reattached, { live: true, history: historyId }, '같은 패인 ID·기록 ID로 다시 붙음');

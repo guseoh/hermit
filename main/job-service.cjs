@@ -46,7 +46,8 @@ async function request(root,op,fields) {
     // Serialize cold starts using an atomic lock. Only stale, identified owners
     // can be retired. The coordinator itself claims the lock.
     const proc=spawn(process.execPath,[__filename,root],{
-      detached:true,windowsHide:true,stdio:'ignore'
+      detached:true,windowsHide:true,stdio:'ignore',
+      env:process.versions.electron?{...process.env,ELECTRON_RUN_AS_NODE:'1'}:process.env
     });
     let error;
     proc.once('error',e=>{error=e;});
@@ -136,7 +137,8 @@ function serve(root,{idleExit=true}={}) {
       }
     });
   }
-  return {epoch:info.epoch,active:()=>busy||requests>0,close};
+  // 묻는 순간의 값(주기 검사를 기다리지 않는다). 승인 대기·실행 중인 작업이 있으면 활성.
+  return {epoch:info.epoch,active:()=>requests>0||!!scheduler.sweep(),close};
 }
 if(require.main===module)serve(process.argv[2]);
 module.exports={request,serve};

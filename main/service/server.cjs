@@ -27,7 +27,7 @@ const idPattern = /^[\w-]{1,100}$/;
 function paths(root) {
   const folder = path.join(root, 'service');
   return { folder, owner: path.join(folder, 'owner'), connection: path.join(folder, 'connection.json'),
-    state: path.join(folder, 'state.json'), recovered: path.join(folder, 'recovered.json') };
+    state: path.join(folder, 'state.json'), recovered: path.join(folder, 'recovered.json'), hooks: path.join(folder, 'hooks-pending.jsonl') };
 }
 function readJson(file) { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } }
 function alive(pid) {
@@ -193,6 +193,14 @@ function createService({
       for (const e of state.executions) recovered.push({ kind: 'pty', id: e.id, generation: e.generation, cwd: e.cwd, meta: e.meta ?? null, startedAt: e.startedAt, reason, at: now() });
     }
     try { writeAtomic(files.recovered, recovered); } catch {}
+    // 이전 서비스가 창에 넘기지 못한 훅 사건(손상된 줄은 건너뛴다).
+    try {
+      for (const line of fs.readFileSync(files.hooks, 'utf8').split('\n')) {
+        if (!line.trim()) continue;
+        try { const data = JSON.parse(line); if (data && typeof data.pane === 'string') hookQueue.push({ ...data, recovered: true }); } catch {}
+      }
+      hookQueue.splice(0, Math.max(0, hookQueue.length - maxHookQueue));
+    } catch {}
   }
 
   // ── PTY ──
@@ -240,6 +248,8 @@ function createService({
     else {
       hookQueue.push(data);
       if (hookQueue.length > maxHookQueue) hookQueue.shift();
+      // 창이 없는 동안 받은 사건은 디스크에도 남긴다(서비스가 다시 시작해도 다음 창에 넘긴다). 실패해도 메모리 대기열은 남는다.
+      try { fs.appendFileSync(files.hooks, JSON.stringify(data) + '\n', { mode: 0o600 }); } catch {}
       // GUI가 없을 때 사람이 봐야 하는 사건(승인·입력 대기, 실패)이면 알린다(설계 §4.8: 트레이 전용 창을 띄운다).
       if (state === 'waiting' || state === 'failed') onAttention(data);
     }
@@ -433,6 +443,7 @@ function createService({
   function replayTo(conn, sub, after) {
     if (sub.executions && hookQueue.length && conn.kind === 'gui') {
       for (const data of hookQueue.splice(0)) send(conn, protocol.event('hook', data, { sub: sub.id, epoch: info.epoch }));
+      try { fs.rmSync(files.hooks, { force: true }); } catch {}
     }
     const ids = sub.output === '*' ? [...ptys.keys()] : sub.output;
     for (const id of ids) {

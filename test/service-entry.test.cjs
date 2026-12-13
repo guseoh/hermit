@@ -50,3 +50,29 @@ test('실제 서비스: Electron Node 모드에서 node-pty로 cmd.exe 실행, �
     setTimeout(() => { fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(cwd, { recursive: true, force: true }); }, 500);
   }
 });
+
+test('실제 서비스 안의 작업 조정자: 제출은 서비스가 받고, 승인하면 작업자가 Node 모드로 떠 작업이 끝난다', { skip: process.platform !== 'win32' || !fs.existsSync(electron) }, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-svc-jobs-'));
+  let info;
+  try {
+    ({ info } = await client.ensure({ root, appDir: path.join(__dirname, '..'), execPath: electron, appVersion: '9.9.9',
+      env: { ...process.env, HERMIT_SERVICE_IDLE_MS: '400', HERMIT_SERVICE_ATTENTION: '0' } }));
+    const cli = await client.connect(info, { kind: 'cli' });
+    const state = await wait(async () => { const s = await cli.request('jobs-state'); return s.hosted ? s : null; });
+    const jobs = require('../main/local-client.cjs').createClient(root).jobs;
+    const marker = path.join(root, 'job-ok.txt');
+    const record = await jobs.schedule({ id: require('node:crypto').randomUUID(), cwd: root, executable: process.execPath,
+      args: ['-e', `require('node:fs').writeFileSync(${JSON.stringify(marker)},'1')`] });
+    assert.equal(record.service, state.epoch);
+    assert.equal(record.worker, info.pid, '서비스 프로세스가 조정자');
+    assert.equal((await cli.request('live')).jobs, true, '승인 대기 중이면 서비스가 바쁨');
+    await jobs.approve(record.id, record.seq);
+    assert.equal((await jobs.wait(record.id, 20000)).state, 'done');
+    assert.equal(fs.readFileSync(marker, 'utf8'), '1');
+    cli.close();
+    await wait(() => client.locate(root) === null, 20000);
+  } finally {
+    if (info?.pid) { try { process.kill(info.pid); } catch {} }
+    setTimeout(() => fs.rmSync(root, { recursive: true, force: true }), 500);
+  }
+});
