@@ -29,10 +29,11 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fixtures }) => {
     assert.deepEqual(moves.fit, [true, true]);
 
     // ── 탭 12개 × 2,000줄 ──
-    await evaluate(`(async()=>{
-      const list=[];window.__t11m={list,want:new Map()};
-      for(let i=0;i<12;i++){const p=await newShellTab(${cwd},workAreaFor()); list.push(p); __t11r.panes.push(p);
-        await new Promise(r=>p.terminal.write(Array.from({length:2000},(_,n)=>'tab'+i+' '+n).join('\\r\\n')+'\\r\\n',r));}
+    // 셸 시작이 느린 PC에서 명령 하나가 12초 제한을 넘지 않게 탭마다 나눈다.
+    await evaluate('window.__t11m={list:[],want:new Map()};true');
+    for (let i = 0; i < 12; i++) await evaluate(`(async()=>{
+      const p=await newShellTab(${cwd},workAreaFor()); __t11m.list.push(p); __t11r.panes.push(p);
+      await new Promise(r=>p.terminal.write(Array.from({length:2000},(_,n)=>'tab${i} '+n).join('\\r\\n')+'\\r\\n',r));
       return true;
     })()`);
     await evaluate(`(async()=>{
@@ -60,12 +61,17 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fixtures }) => {
     await evaluate(`(async()=>{for(const p of __t11r.panes.splice(1))await closePane(p,{confirm:false});return true;})()`);
 
     // ── 이전 기록 되살림 + 새 출력 300줄 ──
-    const resumed = await evaluate(`(async()=>{
+    // 셸 열기·표식 대기·시작 출력 대기를 명령 하나에 넣으면 느린 PC에서 12초 제한을 넘긴다(5회 중 1회). 나눠서 기다린다.
+    await evaluate(`(async()=>{
       const saved={text:Array.from({length:120},(_,i)=>'old '+i).join('\\n'),savedAt:Date.now()-3600000};
       const p=await openWorkspace(${cwd},'shell',undefined,undefined,workAreaFor(),true,next=>{next.pendingHistory=saved;});
-      __t11r.panes.push(p);
-      const deadline=performance.now()+5000; while(!p.historyMarker&&performance.now()<deadline)await new Promise(r=>setTimeout(r,30));
-      await new Promise(r=>setTimeout(r,1500));   // 셸 시작 출력이 지나가게
+      __t11r.panes.push(p); __t11r.resume=p;
+      return true;
+    })()`);
+    await waitFor(() => evaluate('!!__t11r.resume.historyMarker'), 'history marker', 15000).catch(() => {});
+    await sleep(1500);   // 셸 시작 출력이 지나가게
+    const resumed = await evaluate(`(async()=>{
+      const p=__t11r.resume;
       await new Promise(r=>p.terminal.write(Array.from({length:300},(_,i)=>'new '+String(i).padStart(3,'0')).join('\\r\\n')+'\\r\\n',r));
       p.terminal.scrollToBottom(); ${frames}
       const b=p.terminal.buffer.normal, text=row=>b.getLine(row)?.translateToString(true)??'';
