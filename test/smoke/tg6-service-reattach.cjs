@@ -81,6 +81,24 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fs, path, fixtures, 
     const turn = await waitFor(async () => { const t = await evaluate(turnText); return t?.status === 'done' ? t : null; }, 'restored chat turn finished', 40000);
     const parts = turn.text.match(/part-\d+ /g) ?? [];
     assert.deepEqual(parts, Array.from({ length: 10 }, (_, i) => 'part-' + (i + 1) + ' '), '다시 켠 탭이 턴 전체를 순서대로 한 번씩 받음: ' + turn.text);
+
+    // T22-e: 설정의 상태 글자, '모든 실행 끝내기'(시험은 확인 생략), --tray-only(창 숨김·서비스 연결).
+    const shellId = await evaluate(`(async()=>{const p=await newShellTab(${JSON.stringify(fixtures[0].cwd)},workAreaFor());window.__svc2=p;return p.id;})()`);
+    await waitFor(() => evaluate('__svc2.running&&__svc2.atPrompt'), 'second service shell', 60000);
+    await evaluate('openAppSettings(); true');
+    await waitFor(() => evaluate('byId("execution-service-state").textContent.startsWith("켜짐 · 연결됨")'), 'settings show service state', 10000);
+    assert.equal(await evaluate('appSettingsForm.elements["execution-service"].checked'), true);
+    await evaluate('appSettings.close(); true');
+    const stopped = await evaluate('api.serviceStopAll({ confirm: false })');
+    assert.equal(stopped.stopped, true);
+    // 서비스 모드에서 연 터미널은 모두 서비스 것이다(보이는 작업 세션 탭의 셸 포함).
+    assert.ok(stopped.ptys >= 1, 'stop-all이 끝낸 PTY ' + stopped.ptys);
+    await waitFor(() => evaluate(`!panes.get(${JSON.stringify(shellId)})?.running`), 'stop-all ended the shell', 15000);
+    await waitFor(async () => { const c = await cli(); try { return (await c.request('live')).executions.length === 0; } finally { c.close(); } }, 'no service executions left', 15000);
+    await restart(['--tray-only']);
+    const trayState = await waitFor(() => evaluate('api.serviceState().then(s=>s.state==="connected"?s:null)'), 'tray-only service connected', 20000);
+    assert.equal(trayState.trayOnly, true);
+    assert.equal(trayState.visible, false, '--tray-only는 창을 보이지 않는다');
   } finally {
     fs.rmSync(settings, { force: true });
     // 시험 프로필의 서비스만 끈다.

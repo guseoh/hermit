@@ -3165,9 +3165,46 @@ function applyAppPreferences() {
   api.setAutoUpdate(appPreferences.autoUpdate).catch(() => {});
 }
 
-function openAppSettings() { if (!appSettings.open) appSettings.showModal(); }
+function openAppSettings() { if (!appSettings.open) appSettings.showModal(); refreshServiceSettings(); }
 byId('open-app-settings').onclick = openAppSettings;
-appSettingsForm.oninput = () => {
+// T22 실행 서비스(실험): 켜고 끄기(다음 시작부터), 지금 상태, 모든 실행 끝내기. 이전 버전 서비스·저장 실패는 알림으로.
+const serviceStateLabel = state => !state.enabled ? (state.running ? '꺼짐 · 다음 시작부터 (지금은 켜져 있음)' : '꺼짐')
+  : !state.running ? '켜짐 · 다음 시작부터'
+  : state.state === 'incompatible' ? '버전이 맞지 않아 쓰지 않음 · 새 터미널은 앱이 직접 띄움'
+  : state.state === 'connected' ? '켜짐 · 연결됨' + (state.live ? ' · 붙은 실행 ' + state.live + '개' : '') + (state.mismatch ? ' · 서비스 v' + state.mismatch : '')
+  : '켜짐 · 연결 중';
+async function refreshServiceSettings() {
+  const state = await api.serviceState?.().catch(() => null);
+  if (!state) return;
+  appSettingsForm.elements['execution-service'].checked = state.enabled;
+  byId('execution-service-state').textContent = serviceStateLabel(state);
+  byId('execution-service-stop').disabled = !(state.running && state.state === 'connected');
+}
+byId('execution-service-stop').onclick = () => api.serviceStopAll?.().then(result => {
+  if (result?.stopped) toast('실행 서비스의 실행을 끝냈습니다.', { kind: 'info', timeout: 2600 });
+  refreshServiceSettings();
+}).catch(report);
+appSettings.addEventListener('toggle', () => { if (appSettings.open) refreshServiceSettings(); });
+{
+  let mismatchShown = false, warningShown = false;
+  api.onServiceState?.(state => {
+    if (state?.mismatch && !mismatchShown) {
+      mismatchShown = true;
+      toast('실행 서비스가 이전 버전(v' + state.mismatch + ')으로 돌고 있습니다. 실행이 모두 끝나면 새 버전으로 바뀝니다.', { kind: 'info', timeout: 8000 });
+    }
+    if (appSettings.open) refreshServiceSettings();
+  });
+  api.onServiceWarning?.(warning => {
+    if (warningShown) return;
+    warningShown = true;
+    toast(warning?.code === 'disk-full' ? '실행 서비스가 기록을 저장하지 못했습니다(저장 공간 부족). 실행은 계속됩니다.' : '실행 서비스가 기록을 저장하지 못했습니다. 실행은 계속됩니다.', { kind: 'error', timeout: 8000 });
+  });
+}
+appSettingsForm.oninput = event => {
+  if (event?.target?.name === 'execution-service') {
+    api.serviceConfig?.({ enabled: event.target.checked }).then(refreshServiceSettings).catch(report);
+    return;
+  }
   const fields = appSettingsForm.elements;
   appPreferences.notifications = fields['notifications'].checked;
   appPreferences.watchPullRequests = fields['watch-pull-requests'].checked;

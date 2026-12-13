@@ -47,6 +47,7 @@ function createServiceHost({
       if (!attached.has(data.id)) return;
       attached.delete(data.id);
       onExit(data.id, { exitCode: data.exitCode, state: data.state });
+      if (mismatch) setTimeout(maybeUpgrade, 200);
     } else if (ev === 'chat') {
       const seq = message?.seq ?? null;
       if (Number.isSafeInteger(seq)) chatSeq = Math.max(chatSeq ?? 0, seq);
@@ -98,12 +99,17 @@ function createServiceHost({
   }
 
   function reconnect() {
-    if (stopped || connecting) return connecting;
+    if (stopped || connecting || state === 'incompatible') return connecting;
     setState('reconnecting');
     connecting = (async () => {
       for (let attempt = 0; !stopped; attempt++) {
         try { const hello = await connect(); connecting = null; return hello; }
-        catch (e) { log('reconnect ' + (e.code ?? e.message)); await new Promise(r => setTimeout(r, retryMs[Math.min(attempt, retryMs.length - 1)])); }
+        catch (e) {
+          log('reconnect ' + (e.code ?? e.message));
+          // 공통 프로토콜이 없는 서비스(다른 버전): 다시 붙지 않는다. 창은 새 터미널을 직접 띄운다(usable()=false).
+          if (e.code === 'unsupported-version') { setState('incompatible', { versions: e.versions ?? null }); break; }
+          await new Promise(r => setTimeout(r, retryMs[Math.min(attempt, retryMs.length - 1)]));
+        }
       }
       connecting = null;
       return null;
@@ -111,8 +117,23 @@ function createServiceHost({
     return connecting;
   }
 
+  // 옛 버전 서비스에 붙어 있다가 실행이 모두 끝나면 새 버전으로 바꾼다(설계 §4.10).
+  let upgrading = false;
+  async function maybeUpgrade() {
+    if (!mismatch || upgrading || stopped || !conn || attached.size) return false;
+    upgrading = true;
+    try {
+      const live = await conn.request('live');
+      if (live.executions.length || live.chats || live.jobs) return false;
+      await conn.request('shutdown', { mode: 'if-idle' });
+      return true;
+    } catch (e) { log('upgrade ' + (e.code ?? e.message)); return false; }
+    finally { upgrading = false; }
+  }
+
   async function ready() {
     if (conn && !conn.closed) return conn;
+    if (state === 'incompatible') throw Object.assign(new Error('실행 서비스 버전이 맞지 않습니다.'), { code: 'unsupported-version' });
     if (connecting) await connecting;
     else await (stopped ? Promise.reject(Object.assign(new Error('서비스 연결을 닫았습니다.'), { code: 'offline' })) : reconnect());
     if (!conn) throw Object.assign(new Error('실행 서비스에 연결하지 못했습니다.'), { code: 'offline' });
@@ -124,7 +145,21 @@ function createServiceHost({
     get epoch() { return epoch; },
     get mismatch() { return mismatch; },
     has: id => attached.has(id),
-    async start() { stopped = false; if (conn) return conn.hello; connecting = connect().finally(() => { connecting = null; }); return connecting; },
+    async start() {
+      stopped = false;
+      if (conn) return conn.hello;
+      connecting = connect().catch(e => { if (e.code === 'unsupported-version') setState('incompatible', { versions: e.versions ?? null }); throw e; }).finally(() => { connecting = null; });
+      return connecting;
+    },
+    // 새 터미널을 서비스에 맡겨도 되는지(버전이 맞지 않으면 창이 직접 띄운다).
+    usable: () => !stopped && state !== 'incompatible',
+    // 살아 있는 실행 요약(트레이 종료 확인·업데이트 연기 판단).
+    async summary() {
+      const c = await ready();
+      const live = await c.request('live');
+      return { ptys: live.executions.length, chats: live.chats ?? 0, jobs: !!live.jobs, executions: live.executions };
+    },
+    maybeUpgrade,
     async spawn({ id, file, args, cwd, cols, rows, env: spawnEnv, meta }) {
       const c = await ready();
       attached.set(id, { cwd, generation: null, offset: 0 });
@@ -164,6 +199,9 @@ function createServiceHost({
       replaying.set(chatId, []);
       try {
         const result = await c.request('chat-replay', { chatId });
+        if (!result.events.length) return { active: !!result.active, events: 0, trimmed: false };
+        // 맨 앞의 resume 표시를 받은 탭만 턴을 비우고 이어 받는다(그 전에 온 사건은 받을 턴이 없어 버려지고, 재생에 다시 들어 있다).
+        onChat({ chatId, type: 'resume', trimmed: !!result.trimmed, active: !!result.active });
         for (const ev of result.events) { const { seq, ...payload } = ev; onChat(payload); }
         const last = result.events.at(-1)?.seq ?? result.seq;
         for (const item of replaying.get(chatId) ?? []) if (!(item.seq <= last)) onChat(item.payload);

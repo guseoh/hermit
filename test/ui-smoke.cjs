@@ -52,9 +52,9 @@ const keepRendering = [
   '--disable-features=CalculateNativeWinOcclusion'
 ];
 
-async function launch() {
+async function launch(extraArgs = []) {
   let stderr = '';
-  app = spawn(require('electron'), [...keepRendering, '--remote-debugging-port=0', '.'], {
+  app = spawn(require('electron'), [...keepRendering, '--remote-debugging-port=0', '.', ...extraArgs], {
     // CLAUDE_CONFIG_DIR: 사용량 집계가 이 PC의 실제 Claude Code 기록(~/.claude)을 읽지 않게 빈 폴더를 준다.
     // 단, 실제 에이전트 턴 시험(HERMIT_REAL_AGENT=1, tg4)은 로그인된 실제 설정이 있어야 하므로 그대로 둔다.
     // HERMIT_LINK_LOG: 터미널·문서 링크가 실제 브라우저를 띄우지 않고 기록만 남긴다(T12). 실제 브라우저 확인(native)은 끈다.
@@ -368,7 +368,7 @@ async function run() {
     // HERMIT_SMOKE_ONLY=9d,9a: 이름이 그 접두어로 시작하는 시나리오만(본 흐름은 늘 돈다).
     .filter(file => !process.env.HERMIT_SMOKE_ONLY || process.env.HERMIT_SMOKE_ONLY.split(',').some(prefix => file.startsWith(prefix.trim()))).sort()) {
     // restart: 앱을 끄고 같은 프로필로 다시 띄운다(다시 열기 계약을 보는 시나리오용).
-    await require(path.join(scenarios, name))({ evaluate, command, waitFor, sleep, shot, assert, fs, path, fixtures, profile, errors, restart: async () => { await stop(); await launch(); } });
+    await require(path.join(scenarios, name))({ evaluate, command, waitFor, sleep, shot, assert, fs, path, fixtures, profile, errors, restart: async (extraArgs) => { await stop(); await launch(extraArgs); } });
   }
   assert.deepEqual(errors, [], JSON.stringify(errors, null, 1));
   console.log('Hermit Electron smoke passed');

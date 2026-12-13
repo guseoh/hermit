@@ -79,6 +79,7 @@ function startServiceHost() {
     log: line => console.warn('[service] ' + line)
   });
   serviceHost.start().catch(error => console.warn('[service] start ' + (error.code ?? error.message)));
+  updateTray();
   return serviceHost;
 }
 // 렌더러가 터미널 마커로 알릴 수 있는 이벤트(턴 시작은 Codex 입력 추정용)
@@ -266,7 +267,10 @@ app.setPath('userData', profileOverride ? path.resolve(profileOverride) : path.j
 
 const singleInstance = app.requestSingleInstanceLock();
 if (!singleInstance) app.quit();
-app.on('second-instance', () => showWindow());
+// --tray-only: 실행 서비스가 창이 없을 때 확인이 필요한 사건(승인·입력 대기, 실패)이 오면 이렇게 띄운다(설계 §4.8).
+// 창은 숨긴 채 시작하고(트레이·알림만), 렌더러는 평소처럼 복원·다시 붙기를 한다. 트레이에서 열면 보인다.
+const trayOnly = process.argv.includes('--tray-only');
+app.on('second-instance', (event, argv) => { if (!argv?.includes('--tray-only')) showWindow(); });
 
 // ── 트레이 상주 ──────────────────────────────────────────────────────────
 // 창을 닫아도(설정이 켜져 있으면) 앱은 트레이에 남아 에이전트 작업을 계속한다. 종료는 트레이 메뉴에서.
@@ -291,8 +295,49 @@ function updateTray() {
     { label: parts.length ? parts.join(' · ') : '진행 중인 에이전트 작업 없음', enabled: false },
     ...(pendingUpdate ? [{ type: 'separator' }, { label: '업데이트 설치 후 다시 시작 (v' + pendingUpdate + ')', click: installUpdateNow }] : []),
     { type: 'separator' },
-    { label: 'Hermit 종료 · 독립 작업 유지', click: () => { quitting = true; app.quit(); } }
+    // 실행 서비스가 켜져 있으면 종료가 둘이다: 창만 끝내고 실행은 서비스에 남기기, 모든 실행을 끝내고 서비스까지 끄기(설계 §4.7).
+    ...(serviceHost ? [
+      { label: 'Hermit 종료 · 실행 유지', click: () => { quitting = true; app.quit(); } },
+      { label: '모든 실행 끝내고 종료…', click: () => { quitStopAll().catch(error => console.warn('[service] stop-all ' + error.message)); } }
+    ] : [{ label: 'Hermit 종료 · 독립 작업 유지', click: () => { quitting = true; app.quit(); } }])
   ]));
+}
+const delayMs = ms => new Promise(resolve => setTimeout(resolve, ms));
+function describeServiceRun(item) {
+  const launcher = item.meta?.launcher && item.meta.launcher !== 'shell' ? item.meta.launcher : '셸';
+  return '· ' + launcher + ' — ' + (item.cwd || '');
+}
+// 서비스의 터미널·채팅을 끝내고, 비면 서비스도 끈다. 승인 대기 중인 독립 작업이 있으면 서비스는 남는다(false).
+async function stopServiceAll() {
+  if (!serviceHost) return true;
+  try { await serviceHost.shutdown('stop-all'); } catch {}
+  for (let i = 0; i < 50; i++) {
+    try { await serviceHost.shutdown('if-idle'); break; }
+    catch (error) { if (error.code !== 'busy') break; await delayMs(200); }
+  }
+  for (let i = 0; i < 25 && require('./main/service/client.cjs').locate(app.getPath('userData')); i++) await delayMs(200);
+  return !require('./main/service/client.cjs').locate(app.getPath('userData'));
+}
+// 끝날 실행 목록을 보이고 확인을 받는다. confirmLabel: 확인 단추 글자.
+async function confirmServiceStop(summary, { message, confirmLabel }) {
+  const total = summary.ptys + summary.chats;
+  const list = summary.executions.slice(0, 12).map(describeServiceRun);
+  if (summary.executions.length > 12) list.push('· 그 밖에 ' + (summary.executions.length - 12) + '개');
+  if (summary.chats) list.push('· 진행 중인 채팅 ' + summary.chats + '개');
+  if (summary.jobs) list.push('· 승인 대기·실행 중인 독립 작업은 끝내지 않습니다(작업은 따로 돕니다).');
+  const parent = window && !window.isDestroyed() && window.isVisible() ? window : null;
+  const options = { type: 'warning', title: 'Hermit', buttons: [confirmLabel, '취소'], defaultId: 1, cancelId: 1, noLink: true,
+    message: total ? message.replace('{n}', String(total)) : '끝낼 실행이 없습니다.', detail: list.join('\n') };
+  const { response } = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
+  return response === 0;
+}
+async function quitStopAll() {
+  const summary = await serviceHost.summary().catch(() => ({ ptys: 0, chats: 0, jobs: false, executions: [] }));
+  if (!await confirmServiceStop(summary, { message: '실행 {n}개를 끝내고 Hermit을 종료합니다.', confirmLabel: '모든 실행 끝내고 종료' })) return false;
+  await stopServiceAll();
+  quitting = true;
+  app.quit();
+  return true;
 }
 function createTray() {
   if (tray) return;
@@ -321,8 +366,22 @@ function notifyUpdateState() {
 }
 let updateQuitDecided = false;
 let systemEnding = false;
+let serviceQuitChecked = false;
 app.on('before-quit', event => {
   quitting = true;
+  // 받아 둔 업데이트가 있고 실행 서비스가 켜져 있으면: 실행이 있으면 설치를 미루고(묻지 않음), 없으면 서비스를 끈 뒤 평소대로 묻는다.
+  if (serviceHost && pendingUpdate && updater && !serviceQuitChecked && !systemEnding && !updateQuitDecided) {
+    event.preventDefault();
+    serviceQuitChecked = true;
+    serviceHost.summary().then(async summary => {
+      if (summary.ptys + summary.chats || summary.jobs) {
+        updater.autoInstallOnAppQuit = false;
+        updateQuitDecided = true;
+        if (Notification.isSupported()) new Notification({ title: 'Hermit 업데이트를 미룹니다', body: '실행 중인 터미널·채팅·작업이 있어 v' + pendingUpdate + ' 설치를 미룹니다. 실행이 끝난 뒤 설치됩니다.' }).show();
+      } else if (!await stopServiceAll()) { updater.autoInstallOnAppQuit = false; updateQuitDecided = true; }
+    }, () => { updater.autoInstallOnAppQuit = false; updateQuitDecided = true; }).finally(() => app.quit());
+    return;
+  }
   if (!updatePrompt.askOnQuit({ pending: pendingUpdate, available: !!updater, decided: updateQuitDecided, systemEnding })) return;
   event.preventDefault();
   updateQuitDecided = true;
@@ -358,10 +417,38 @@ function markUsed() { lastUsedAt = Date.now() - powerMonitor.getSystemIdleTime()
 function windowFocused() { return !!window && !window.isDestroyed() && window.isVisible() && window.isFocused(); }
 function installUpdateNow() {
   if (!updater || !pendingUpdate) return false;
+  // 실행 서비스(Hermit.exe를 Node로 돌림)가 살아 있으면 설치기가 파일을 바꾸지 못한다. 끝날 실행을 보이고 확인을 받는다.
+  if (serviceHost) { installWithService().catch(error => console.warn('[service] install ' + error.message)); return true; }
   quitting = true;
   updateQuitDecided = true;
   updater.quitAndInstall(true, true);
   return true;
+}
+async function installWithService({ confirm = true } = {}) {
+  const summary = await serviceHost.summary().catch(() => null);
+  const busy = summary ? summary.ptys + summary.chats : 0;
+  if (busy && confirm && !await confirmServiceStop(summary, { message: '업데이트를 설치하면 실행 {n}개가 끝납니다.', confirmLabel: '실행 끝내고 설치' })) {
+    quitting = false;
+    updateQuitDecided = false;
+    return false;
+  }
+  if (!await stopServiceAll()) {
+    // 승인 대기 중인 독립 작업이 있어 서비스가 남았다: 설치를 미룬다(작업이 끝나면 다시 시도).
+    quitting = false;
+    updateQuitDecided = false;
+    if (Notification.isSupported()) new Notification({ title: 'Hermit 업데이트를 미룹니다', body: '승인 대기 중인 독립 작업이 있습니다. 작업이 끝나면 설치합니다.' }).show();
+    return false;
+  }
+  quitting = true;
+  updateQuitDecided = true;
+  updater.quitAndInstall(true, true);
+  return true;
+}
+// 유휴 자동 설치·종료 시 설치 판단에 쓰는 서비스 실행 수(비동기로 갱신해 두고 읽는다). 모르면 null(설치하지 않음).
+let serviceBusyCount = null;
+function refreshServiceBusy() {
+  if (!serviceHost) { serviceBusyCount = 0; return; }
+  serviceHost.summary().then(s => { serviceBusyCount = s.ptys + s.chats + (s.jobs ? 1 : 0); }, () => { serviceBusyCount = null; });
 }
 function scheduleIdleInstall() {
   if (idleInstallTimer || !pendingUpdate) return;
@@ -373,6 +460,9 @@ function scheduleIdleInstall() {
     const idleSeconds = updatePrompt.hermitIdleSeconds({ focused, systemIdle, lastUsedAt });
     // 렌더러가 보낸 개수(열린 터미널 전체·파이프라인)에 main의 실행 기록을 더해 본다.
     const turns = updatePrompt.activeTurnRuns(runs?.list() ?? []);
+    // 실행 서비스에 살아 있는 실행이 있으면 설치하지 않는다(창이 꺼져 있어도 돌고 있는 셸·채팅·작업).
+    refreshServiceBusy();
+    if (serviceHost && serviceBusyCount !== 0) return;
     if (!updatePrompt.shouldIdleInstall({ enabled: autoUpdate, pending: pendingUpdate, ...trayState, working: trayState.working + turns, idleSeconds })) return;
     clearInterval(idleInstallTimer);
     idleInstallTimer = null;
@@ -546,7 +636,7 @@ app.whenReady().then(() => {
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#14161b', symbolColor: '#9aa4b2', height: 30 },
     icon: path.join(__dirname, 'assets', 'hermit.ico'),
-    width: 1320, height: 820, minWidth: 800, minHeight: 470, backgroundColor: '#101216',
+    width: 1320, height: 820, minWidth: 800, minHeight: 470, backgroundColor: '#101216', show: !trayOnly,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true }
   });
   // 개발 실행 창을 작업 표시줄에 고정하거나 다시 열 때도 앱 경로를 넘겨 Hermit으로 뜨게 한다(기본 Electron 창 대신).
@@ -915,7 +1005,7 @@ app.whenReady().then(() => {
       ...(statusServer ? { HERMIT_STATUS_FILE: statusServer.file } : {}),
       ...extraEnv
     };
-    if (serviceHost) return startServiceTerminal(id, { file, args, cwd, cols, rows, env, meta });
+    if (serviceHost?.usable()) return startServiceTerminal(id, { file, args, cwd, cols, rows, env, meta });
     const lease = executionRuntime.reserve('pty', id, cwd);
     let session;
     try {
@@ -991,7 +1081,16 @@ app.whenReady().then(() => {
     const described = await wireServiceTerminal(id, known.cwd, () => serviceHost.attach(id));
     return { pid: described.pid, cwd: described.cwd, meta: described.meta ?? null, cols: described.cols, rows: described.rows };
   });
-  handle('service-state', () => ({ enabled: serviceEnabled(), running: !!serviceHost, state: serviceHost?.state ?? 'offline', mismatch: serviceHost?.mismatch ?? null, live: serviceHost?.liveCount() ?? 0 }));
+  handle('service-state', () => ({ enabled: serviceEnabled(), running: !!serviceHost, state: serviceHost?.state ?? 'offline', mismatch: serviceHost?.mismatch ?? null,
+    live: serviceHost?.liveCount() ?? 0, usable: !!serviceHost?.usable(), trayOnly, visible: !!window && !window.isDestroyed() && window.isVisible() }));
+  // 설정의 '모든 실행 끝내기'(창은 그대로). 끝날 실행을 보이고 확인을 받는다. confirm:false는 시험용.
+  handle('service-stop-all', async options => {
+    if (!serviceHost) return { stopped: false };
+    const summary = await serviceHost.summary();
+    if (options?.confirm !== false && !await confirmServiceStop(summary, { message: '실행 {n}개를 끝냅니다.', confirmLabel: '모든 실행 끝내기' })) return { stopped: false };
+    await serviceHost.shutdown('stop-all');
+    return { stopped: true, ptys: summary.ptys, chats: summary.chats };
+  });
   handle('service-config', value => {
     if (value && typeof value === 'object' && typeof value.enabled === 'boolean') writeServiceSettings({ enabled: value.enabled });
     return { enabled: serviceEnabled(), env: process.env.HERMIT_SERVICE === '1', restart: serviceEnabled() !== !!serviceHost };

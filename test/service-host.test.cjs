@@ -185,8 +185,41 @@ test('채팅 재생: 재생 중 새로 온 사건은 재생 뒤에, 같은 사�
     emit({ chatId: 'c1', type: 'delta', text: '2' });
     const result = await replay;
     await wait(() => got.includes('2'));
-    assert.deepEqual(got, ['1', '2']);
+    assert.deepEqual(got, ['resume', '1', '2']);
     assert.equal(result.active, true);
     assert.deepEqual((await h.chatLive()).map(c => c.chatId), ['c1']);
   } finally { h.stop(); service.stop('test'); setTimeout(() => fs.rmSync(root, { recursive: true, force: true }), 200); }
+});
+
+test('옛 버전 서비스에 붙어 있다가 실행이 모두 끝나면 새 버전 서비스로 바꾼다', async () => {
+  const w = world('1.0.0');
+  try {
+    const old = w.host();
+    await old.h.start();
+    await old.h.spawn({ id: 'p1', file: 'x.exe', cwd: repo });
+    old.h.stop();
+    const states = [];
+    const fresh = w.track(createServiceHost({ root: w.root, appVersion: '2.0.0', ensureImpl: w.ensureImpl, retryMs: [20], onState: s => states.push(s) }));
+    await fresh.start();
+    assert.equal(fresh.mismatch, '1.0.0');
+    await fresh.attach('p1');
+    w.pty.made[0].exitCbs.forEach(cb => cb({ exitCode: 0 }));
+    await wait(() => fresh.state === 'connected' && fresh.mismatch === null, 6000);
+    assert.equal(w.services.length, 2, '새 서비스가 떴다');
+    assert.equal(client.locate(w.root).appVersion, '2.0.0');
+  } finally { w.cleanup(); }
+});
+
+test('공통 프로토콜이 없는 서비스: 다시 붙지 않고 usable()=false(새 터미널은 창이 직접)', async () => {
+  let calls = 0;
+  const connectImpl = async () => { calls++; throw Object.assign(new Error('x'), { code: 'unsupported-version', versions: [3] }); };
+  const states = [];
+  const h = createServiceHost({ root: os.tmpdir(), appVersion: '1.0.0', ensureImpl: async () => ({ info: {} }), connectImpl, retryMs: [10], onState: s => states.push(s.state) });
+  await assert.rejects(h.start(), e => e.code === 'unsupported-version');
+  assert.equal(h.state, 'incompatible');
+  assert.equal(h.usable(), false);
+  await assert.rejects(h.summary(), e => e.code === 'unsupported-version');
+  await new Promise(r => setTimeout(r, 100));
+  assert.equal(calls, 1, '다시 시도하지 않는다');
+  h.stop();
 });

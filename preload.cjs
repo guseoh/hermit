@@ -154,6 +154,7 @@ contextBridge.exposeInMainWorld('workbench', {
   serviceAttach: id => ipcRenderer.invoke('service-attach', id),
   serviceState: () => ipcRenderer.invoke('service-state'),
   serviceConfig: value => ipcRenderer.invoke('service-config', value),
+  serviceStopAll: options => ipcRenderer.invoke('service-stop-all', options),
   onServiceState: callback => ipcRenderer.on('service-state', (_, value) => callback(value)),
   onServiceWarning: callback => ipcRenderer.on('service-warning', (_, value) => callback(value)),
   copy: text => ipcRenderer.invoke('copy', text),
