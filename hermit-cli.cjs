@@ -7,6 +7,7 @@
 //     | run start <shell|claude|codex|agy> --cwd <폴더> | events [--kinds pty,chat] [--output] [--id ID]
 //     | token create [--name n] [--project 폴더] [--allow read,input,start,cancel] [--expires 1h] | token list | token revoke <ID|이름>
 //     | audit [--last n] [--origin cli|mcp|cap] | pipeline cancel|approve|resume|pause <ID> [--node 노드] | focus <대상> [--open]
+//     | mcp   (H3: stdio MCP 서버. Claude Code·Codex가 직접 띄운다. stdout에는 JSON-RPC만)
 const path = require('node:path');
 
 const VALUE_OPTIONS = new Set(['after', 'until', 'timeout', 'cwd', 'kinds', 'id', 'name', 'project', 'allow', 'expires', 'last', 'origin', 'node']);
@@ -95,6 +96,11 @@ async function main(argv, { write = line => process.stdout.write(line + '\n'), e
     return value.error.exit;
   }
   if (command === 'job') return require('./main/background.cjs').runCli(root, [sub, ...rest], write);
+  if (command === 'mcp') {
+    // 권한은 도구를 부를 때마다 control.json의 mcp를 본다(켜고 끄기가 다시 띄우지 않아도 적용).
+    const mcpApi = createLocalApi({ root, env, origin: 'mcp' });
+    return require('./main/mcp-server.cjs').runStdio({ api: mcpApi, allowed: () => mcpApi.store.allowed('mcp') });
+  }
   const api = createLocalApi({ root, env, origin: 'cli' });
   const o = opts.opts;
   let value;

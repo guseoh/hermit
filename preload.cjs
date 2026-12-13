@@ -107,6 +107,8 @@ contextBridge.exposeInMainWorld('workbench', {
   controlAudit: last => ipcRenderer.invoke('control-audit', last),
   controlTokens: () => ipcRenderer.invoke('control-tokens'),
   controlTokenRevoke: id => ipcRenderer.invoke('control-token-revoke', id),
+  mcpStatus: () => ipcRenderer.invoke('mcp-status'),
+  mcpRegister: action => ipcRenderer.invoke('mcp-register', action),
   statusInfo: () => ipcRenderer.invoke('status-info'),
   onExternalClose: callback => ipcRenderer.on('external-close', (_, id) => callback(id)),
   onExternalAction: callback => ipcRenderer.on('external-action', (_, payload) => callback(payload)),

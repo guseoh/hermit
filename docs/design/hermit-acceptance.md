@@ -511,8 +511,8 @@
 
 ### T24. GUI 없는 CLI 및 로컬 API
 
-e1d586d(T24-a), 937761d(T24-b1), T24-b2. 새 명령은 hermit.ps1 → Hermit.exe(개발 electron.exe) Node 모드 → hermit-cli.cjs → 공통 API(main/local-api.cjs). 경로는 실행 서비스 → 창 상태 파이프 → 파일 순서로 고르고 응답의 via에 적는다. 예전 v1 명령(status·agent wait 등)은 PowerShell 빠른 길에 그대로 둔다.
-시험: local-api·local-api-runs·hermit-cli·hermit-cli-service(실제 서비스·실제 PowerShell, 창 없음)·control-h2·token-store·hermit-completion·control-store·api-schema, 스모크 tg8·t24·t24b.
+e1d586d(T24-a), 937761d(T24-b1), 7d61465(T24-b2), T24-c(MCP). 새 명령은 hermit.ps1 → Hermit.exe(개발 electron.exe) Node 모드 → hermit-cli.cjs → 공통 API(main/local-api.cjs). 경로는 실행 서비스 → 창 상태 파이프 → 파일 순서로 고르고 응답의 via에 적는다. 예전 v1 명령(status·agent wait 등)은 PowerShell 빠른 길에 그대로 둔다.
+시험: local-api·local-api-runs·hermit-cli·hermit-cli-service(실제 서비스·실제 PowerShell, 창 없음)·control-h2·token-store·hermit-completion·mcp-server·control-store·api-schema, 스모크 tg8·t24·t24b·t24c.
 
 - [x] 기존 에이전트 실행과 독립 작업의 CLI 통합 · hermit runs가 실행 서비스·창·독립 작업을 합쳐 보이고, hermit job은 같은 Node 모드로 감(Node.js 설치 불필요, 예전 종료 코드 유지)
 - [x] 공통 로컬 API 클라이언트 구현 · CLI·MCP가 같은 함수·같은 모양. 응답은 api-schema(H1)를 통과(단위 시험)
@@ -527,6 +527,7 @@ e1d586d(T24-a), 937761d(T24-b1), T24-b2. 새 명령은 hermit.ps1 → Hermit.exe
 - [x] GUI 미실행 상태의 포커스 명령 처리 · hermit focus <대상> -Open: 창이 없으면 Hermit을 띄우고 대상이 보일 때까지 다시 해 봄(띄우기는 바꿔 끼운 시험만, 실제 설치본 창은 안 띄움). focus는 읽기 권한
 - [x] CLI와 API의 결과 일치 검증 · CLI --json = 공통 API 결과(단위 시험), 창 길의 예전 runtime(v1)과 hermit runs의 실행·상태 동등(control-h2)
 - [x] (H2) 범위 토큰·제어 감사 기록 · hermit token create/list/revoke(비밀값은 한 번만, 파일에는 sha256), HERMIT_TOKEN이면 서비스·창·파일 길 모두 허용·프로젝트로 좁힘(서비스는 hello에서 다시 검사, 목록·사건도 거름). runs/control-audit.jsonl에 누가(cli·mcp·cap·토큰 이름)·무엇을·대상·결과, 입력 글은 남기지 않음. hermit audit, 설정에 최근 기록·토큰 회수. 같은 계정 프로그램을 막는 보안 경계는 아님
+- [x] (H3) Hermit MCP 서버 · hermit-cli.cjs mcp(stdio, 포트 없음)가 공통 API를 도구 9개로 내보냄(hermit_runs·inspect·output·wait·input·start·cancel·events·doctor). 도구를 부를 때마다 control.json mcp(기본 꺼짐)를 보고, 그 아래는 같은 규칙(input·agentPanes·start·범위 토큰·자기 터미널 금지). 감사 기록의 누가는 mcp. 실제 stdio 시험: Electron Node 모드로 띄워 서비스의 실행 목록·입력·출력 확인. 설정의 'Claude Code·Codex에 등록'은 claude mcp add·codex mcp add(사용자 범위)를 누를 때만 부름. 시험·스모크는 미리 보기만 하고 실제 Claude Code·Codex에 등록해 도구를 불러 보는 것은 안 함(사람 확인 남음). 오케스트레이션 Skill 1.2.0에 새 명령·MCP 도구 안내
 - [x] (H4) CLI 사용성 · hermit doctor, PowerShell 자동 완성(명령·하위 명령·값·실행 ID·토큰 이름, 외부 셸·Hermit 터미널 둘 다), -Follow와 Ctrl+C. 지연(창 없음, 10회 p50/p95): 예전 길 status 1643/1817ms·pipelines 1256/1840ms, 새 길 control 1343/2469ms·runs 969/1180ms·doctor 1004/1439ms·runs(서비스) 1255/1459ms. 대부분 PowerShell 시작 시간이고 창이 켜진 상태의 예전 길은 재지 않음(scripts/cli-latency.cjs)
 
 ### T25. 외부 CLI·API 공급자 어댑터

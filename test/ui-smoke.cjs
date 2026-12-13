@@ -58,7 +58,8 @@ async function launch(extraArgs = []) {
     // CLAUDE_CONFIG_DIR: 사용량 집계가 이 PC의 실제 Claude Code 기록(~/.claude)을 읽지 않게 빈 폴더를 준다.
     // 단, 실제 에이전트 턴 시험(HERMIT_REAL_AGENT=1, tg4)은 로그인된 실제 설정이 있어야 하므로 그대로 둔다.
     // HERMIT_LINK_LOG: 터미널·문서 링크가 실제 브라우저를 띄우지 않고 기록만 남긴다(T12). 실제 브라우저 확인(native)은 끈다.
-    cwd: repo, env: { ...process.env, AGENT_WORKBENCH_PROFILE: profile,
+    // HERMIT_MCP_REGISTER_DRY: 설정의 'Hermit MCP 등록' 버튼이 실제 claude·codex 설정을 바꾸지 않고 부를 명령만 돌려준다(T24-c).
+    cwd: repo, env: { ...process.env, AGENT_WORKBENCH_PROFILE: profile, HERMIT_MCP_REGISTER_DRY: '1',
       ...(process.env.HERMIT_REAL_AGENT === '1' ? {} : { CLAUDE_CONFIG_DIR: path.join(profile, 'claude-config') }),
       ...(process.env.HERMIT_NATIVE_ACCEPTANCE === '1' ? {} : { HERMIT_LINK_LOG: path.join(profile, 'links.log') }) }, windowsHide: true
   });

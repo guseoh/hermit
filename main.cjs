@@ -1140,6 +1140,18 @@ app.whenReady().then(() => {
   // H2: 설정의 '최근 외부 제어'와 범위 토큰 목록·회수.
   handle('control-audit', last => require('./main/control-audit.cjs').read(app.getPath('userData'), { last: Number.isInteger(last) ? last : 8 }));
   handle('control-tokens', () => require('./main/token-store.cjs').createTokenStore(app.getPath('userData')).list());
+  // H3 Hermit MCP: 등록 상태(사용자 설정 파일 읽기만)와 버튼을 누를 때만 하는 등록·해제(claude·codex 공식 명령).
+  // HERMIT_MCP_REGISTER_DRY=1이면 부를 명령만 돌려준다(시험).
+  handle('mcp-status', () => {
+    const found = require('./main/agent-hub.cjs').listMcpServers(null).servers.filter(server => server.name === 'hermit');
+    return { claude: found.some(s => /claude/i.test(s.source)), codex: found.some(s => /codex/i.test(s.source)), entries: found.map(s => ({ source: s.source, target: s.target })) };
+  });
+  handle('mcp-register', action => {
+    if (!['add', 'remove'].includes(action)) throw new Error('add 또는 remove만 됩니다.');
+    const register = require('./main/mcp-register.cjs');
+    const spec = register.serverSpec({ execPath: process.execPath, appDir: app.getAppPath(), root: app.getPath('userData') });
+    return register.apply(action, spec, { dryRun: process.env.HERMIT_MCP_REGISTER_DRY === '1' });
+  });
   handle('control-token-revoke', id => typeof id === 'string' ? require('./main/token-store.cjs').createTokenStore(app.getPath('userData')).revoke(id) : null);
   handle('status-info', () => ({ file: statusServer?.file ?? null, script: script('hermit.ps1'), profile: script('hermit-profile.ps1') }));
   // 파이프라인 실행 저장(main/pipelines.cjs): 앱을 다시 켜도 단계·게이트를 복원한다.

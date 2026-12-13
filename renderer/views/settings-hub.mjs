@@ -1228,6 +1228,33 @@ function buildWorkspacePane() {
   const jobsControl = toggle(window.hermitStatusControl?.state?.()?.stored?.jobs ?? true, value => window.hermitStatusControl?.setItem?.('jobs', value), '독립 작업 시작·취소 허용');
   const startControl = toggle(window.hermitStatusControl?.state?.()?.stored?.start ?? false, value => window.hermitStatusControl?.setItem?.('start', value), '실행 시작 허용');
   const pipelinesControl = toggle(window.hermitStatusControl?.state?.()?.stored?.pipelines ?? false, value => window.hermitStatusControl?.setItem?.('pipelines', value), '파이프라인 제어 허용');
+  // H3 Hermit MCP: 허용(control.json mcp)과 Claude Code·Codex 등록(버튼을 누를 때만 공식 명령으로).
+  const mcpControl = toggle(window.hermitStatusControl?.state?.()?.stored?.mcp ?? false, value => window.hermitStatusControl?.setItem?.('mcp', value), 'MCP 서버 허용');
+  const mcpSummary = el('span', 'settings-hub-muted', '확인 중…');
+  const mcpAdd = el('button', 'ghost', 'Claude Code·Codex에 등록');
+  mcpAdd.type = 'button';
+  const mcpRemove = el('button', 'ghost', '해제');
+  mcpRemove.type = 'button';
+  const renderMcp = status => {
+    const done = [status?.claude && 'Claude Code', status?.codex && 'Codex'].filter(Boolean);
+    mcpSummary.textContent = done.length ? '등록됨: ' + done.join(', ') : '등록 안 됨';
+    mcpRemove.hidden = !done.length;
+  };
+  const refreshMcp = () => api.mcpStatus?.().then(renderMcp).catch(() => { mcpSummary.textContent = '조회 실패'; });
+  const runMcp = action => async () => {
+    try {
+      const res = await api.mcpRegister?.(action);
+      const parts = (res?.results ?? []).map(r => r.label + ': ' + (r.skipped === 'not-installed' ? '설치 안 됨' : r.dryRun ? '미리 보기' : r.ok ? (action === 'add' ? '등록함' : '해제함') : '실패'));
+      const failed = (res?.results ?? []).some(r => !r.ok && !r.skipped);
+      toast('Hermit MCP ' + (action === 'add' ? '등록' : '해제') + ' · ' + parts.join(' · '), { kind: failed ? 'warn' : 'info', timeout: 6000 });
+      window.hermitMcpLast = res;
+      await refreshMcp();
+    } catch (error) { report(error); }
+  };
+  mcpAdd.onclick = runMcp('add');
+  mcpRemove.onclick = runMcp('remove');
+  const mcpControls = el('span', 'settings-hub-inline');
+  mcpControls.append(mcpSummary, mcpAdd, mcpRemove);
   const controlNote = el('p', 'settings-hub-empty', '');
   // H2: 최근 외부 제어(누가·무엇을·대상·결과)와 범위 토큰. 입력한 글은 기록에 없다.
   // styles.css를 늘리지 않고 기존 muted 글씨에 세로 목록 배치만 준다.
@@ -1257,11 +1284,12 @@ function buildWorkspacePane() {
     jobsControl.checked = state.stored.jobs;
     startControl.checked = state.stored.start;
     pipelinesControl.checked = state.stored.pipelines;
+    mcpControl.checked = state.stored.mcp;
     const forced = Object.entries(state.reasons ?? {}).map(([key, why]) => key + ' ← ' + why);
     controlNote.textContent = '창이 꺼져 있어도 적용됩니다(control.json). hermit control로도 바꿀 수 있습니다.' + (forced.length ? ' 환경 변수로 꺼짐: ' + forced.join(', ') : '');
   };
   // 설정 화면은 앱 시작 때 한 번 만들어진다. 열 때마다 control.json·감사 기록·토큰을 다시 읽는다(창 밖 CLI가 바꾼 값).
-  const refreshControl = () => { window.hermitStatusControl?.refresh?.()?.then(showControl).catch(() => {}); renderAudit().catch(() => {}); };
+  const refreshControl = () => { window.hermitStatusControl?.refresh?.()?.then(showControl).catch(() => {}); renderAudit().catch(() => {}); refreshMcp(); };
   window.hermitSettingsControlRefresh = refreshControl;
   refreshControl();
   const skillSummary = el('span', 'settings-hub-muted', '확인 중…');
@@ -1299,6 +1327,8 @@ function buildWorkspacePane() {
     row('독립 작업 시작·취소 허용', 'hermit job start·submit·approve·cancel을 받습니다. 끄면 목록·조회만 됩니다(기본 켬, 예전과 같음).', jobsControl),
     row('실행 시작 허용', 'hermit run start로 새 Hermit 터미널을 엽니다. 창이 꺼져 있으면 실행 서비스가 띄우고, 창을 켜면 탭으로 받아들입니다(기본 꺼짐).', startControl),
     row('파이프라인 제어 허용', 'hermit pipeline cancel·approve·resume으로 파이프라인·DAG를 다룹니다. 창이 켜져 있어야 합니다(기본 꺼짐).', pipelinesControl),
+    row('MCP 서버 허용', 'Claude Code·Codex 안의 에이전트가 hermit_runs·hermit_output·hermit_wait·hermit_input 같은 도구로 터미널을 다룹니다. 입력·시작은 위 허용을 따로 따르고, 자기 터미널에는 입력할 수 없습니다(기본 꺼짐).', mcpControl),
+    row('Hermit MCP 등록', 'claude mcp add·codex mcp add로 사용자 범위에 hermit 서버를 넣습니다(누를 때만). 설정 파일을 직접 고치지 않습니다.', mcpControls),
     controlNote,
     row('최근 외부 제어', 'CLI·MCP·범위 토큰이 터미널·파이프라인을 건드린 기록입니다(hermit audit). 입력한 글은 남기지 않습니다.', auditList),
     row('범위 토큰', '스크립트·에이전트에 프로젝트·권한을 좁혀 넘기는 토큰입니다(hermit token). 같은 계정의 프로그램을 막는 보안 경계는 아닙니다.', tokenList),
