@@ -72,15 +72,16 @@ function list(root) {
   return fs.readdirSync(dir).filter(validId).map(id => inspect(root, id))
     .sort((a,b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 }
+// T24: 독립 작업 제어는 control.json(jobs)이 기준이다. 예전 jobs.disabled 파일도 계속 존중한다.
 function checkControl(root) {
-  if (process.env.HERMIT_CAP || process.env.HERMIT_JOBS==='0' || fs.existsSync(path.join(root,'jobs.disabled')))
-    throw Error('독립 실행 제어가 꺼져 있습니다.');
+  const { createControlStore } = require('./control-store.cjs');
+  if (process.env.HERMIT_CAP || process.env.HERMIT_JOBS==='0' || fs.existsSync(path.join(root,'jobs.disabled')) || !createControlStore(root).allowed('jobs'))
+    throw Object.assign(Error('독립 실행 제어가 꺼져 있습니다.'),{code:'control-off'});
 }
 function setControl(root,enabled) {
   if(process.env.HERMIT_CAP)throw Error('제한된 실행입니다.');
-  const file=path.join(root,'jobs.disabled');
-  if(enabled===true)fs.rmSync(file,{force:true});
-  else {fs.mkdirSync(root,{recursive:true});fs.writeFileSync(file,'disabled');}
+  const { createControlStore } = require('./control-store.cjs');
+  createControlStore(root).set({jobs:enabled===true},'cli');
   return {enabled:enabled===true};
 }
 function readOutput(root,id,offset=0) {
@@ -255,11 +256,8 @@ function serve(root,service) {
   return {submit,approve:approveHeld,sweep};
 }
 module.exports = {start,inspect,list,cancel,wait,readOutput,setControl,schedule,approve,serve};
-if (require.main === module) {
-  if (process.argv[2]==='worker' && process.send) process.once('message', run);
-  else (async()=>{
-    const [op,id,...args] = process.argv.slice(2);
-    const root=path.join(process.env.APPDATA,'powershell-workbench');
+// 작업 CLI(hermit job …). hermit-cli.cjs(Hermit.exe Node 모드)와 예전 node.exe 경로가 함께 쓴다. 종료 코드는 예전 그대로.
+async function cli(root,[op,id,...args]) {
     if (process.env.HERMIT_CAP) throw new Error('제한된 실행에서는 사용할 수 없습니다.');
     if (op==='control' && ['on','off'].includes(id))return setControl(root,id==='on');
     if (op==='output')return readOutput(root,id,Number(args[0]??0));
@@ -276,13 +274,25 @@ if (require.main === module) {
     }
     if (op==='result') return inspect(root,id);
     throw new Error('start | submit | approve | list | inspect | wait | result | output | cancel | control');
-  })().then(value=>{
-    console.log(JSON.stringify(value));
-    if (value.timedOut) process.exitCode=124;
-    else if (value.state==='uncertain') process.exitCode=3;
-    else if (['result','wait'].includes(process.argv[2]) && value.state!=='done') process.exitCode=2;
-  },err=>{
-    console.log(JSON.stringify({ok:false,code:err.code || 'INVALID_REQUEST',error:err.message}));
-    process.exitCode=1;
-  });
+}
+function cliExit(op,value) {
+  if (value.timedOut) return 124;
+  if (value.state==='uncertain') return 3;
+  if (['result','wait'].includes(op) && value.state!=='done') return 2;
+  return 0;
+}
+async function runCli(root,argv,write=line=>console.log(line)) {
+  try {
+    const value=await cli(root,argv);
+    write(JSON.stringify(value));
+    return cliExit(argv[0],value);
+  } catch(err) {
+    write(JSON.stringify({ok:false,code:err.code || 'INVALID_REQUEST',error:err.message}));
+    return 1;
+  }
+}
+module.exports.runCli=runCli;
+if (require.main === module) {
+  if (process.argv[2]==='worker' && process.send) process.once('message', run);
+  else runCli(path.join(process.env.APPDATA,'powershell-workbench'),process.argv.slice(2)).then(code=>{process.exitCode=code;});
 }

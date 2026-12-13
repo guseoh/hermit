@@ -42,7 +42,7 @@ test('오류표: 코드마다 재시도 가능 여부, 모르는 코드는 faile
   assert.equal(p.error('out-of-scope').retryable, false);
   assert.equal(p.error('nope').code, 'failed');
   const response = p.fail('r1', 'no-gui');
-  assert.deepEqual(response, { v: 2, re: 'r1', ok: false, error: { code: 'no-gui', message: '연결된 창이 없습니다.', retryable: true } });
+  assert.deepEqual(response, { v: 2, re: 'r1', ok: false, error: { code: 'no-gui', message: '연결된 창이 없습니다.', retryable: true, exit: 4 } });
   assert.deepEqual(p.reply('r2', { a: 1 }), { v: 2, re: 'r2', ok: true, result: { a: 1 } });
 });
 

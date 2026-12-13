@@ -23,30 +23,46 @@ function classify(op) {
 }
 
 // 오류 코드표. retryable: 같은 요청 ID로 다시 보내도 안전하고 의미가 있는가.
+// exit: 새 CLI 명령(6단계 §3.4)의 종료 코드. 0 성공 · 1 실패 · 2 사용법 · 3 결과 미확인 · 4 연결 없음 · 5 거절 · 6 충돌 · 124 시간 초과.
 const errors = Object.freeze({
-  unauthorized: { retryable: false, message: '토큰이 맞지 않습니다.' },
-  'cap-denied': { retryable: false, message: '이 능력 토큰으로는 할 수 없습니다.' },
-  'unsupported-version': { retryable: false, message: '지원하지 않는 프로토콜 버전입니다.' },
-  invalid: { retryable: false, message: '요청 형식이 맞지 않습니다.' },
-  'unknown-op': { retryable: false, message: '알 수 없는 명령입니다.' },
-  'out-of-scope': { retryable: false, message: '다른 프로젝트의 대상입니다.' },
-  'stale-target': { retryable: false, message: '대상 실행이 바뀌었습니다.' },
-  'unknown-target': { retryable: false, message: '대상을 찾을 수 없습니다.' },
-  busy: { retryable: true, message: '다른 곳이 입력 소유권을 가지고 있습니다.' },
-  'not-owner': { retryable: false, message: '입력 소유권이 없습니다.' },
-  'bad-sequence': { retryable: false, message: '요청 순서가 맞지 않습니다.' },
-  'no-gui': { retryable: true, message: '연결된 창이 없습니다.' },
-  'control-off': { retryable: false, message: '외부 제어가 꺼져 있습니다.' },
-  duplicate: { retryable: false, message: '이미 같은 대상이 실행 중입니다.' },
-  'disk-full': { retryable: true, message: '저장 공간이 부족합니다.' },
-  'service-starting': { retryable: true, message: '실행 서비스가 시작하는 중입니다.' },
-  'version-mismatch': { retryable: false, message: '서비스와 창의 버전이 맞지 않습니다.' },
-  failed: { retryable: false, message: '실행하지 못했습니다.' }
+  unauthorized: { retryable: false, exit: 5, message: '토큰이 맞지 않습니다.' },
+  'cap-denied': { retryable: false, exit: 5, message: '이 능력 토큰으로는 할 수 없습니다.' },
+  'token-denied': { retryable: false, exit: 5, message: '이 범위 토큰으로는 할 수 없습니다.' },
+  'unsupported-version': { retryable: false, exit: 4, message: '지원하지 않는 프로토콜 버전입니다.' },
+  invalid: { retryable: false, exit: 2, message: '요청 형식이 맞지 않습니다.' },
+  usage: { retryable: false, exit: 2, message: '명령 사용법이 맞지 않습니다.' },
+  'unknown-op': { retryable: false, exit: 2, message: '알 수 없는 명령입니다.' },
+  'out-of-scope': { retryable: false, exit: 5, message: '다른 프로젝트의 대상입니다.' },
+  'stale-target': { retryable: false, exit: 6, message: '대상 실행이 바뀌었습니다.' },
+  'unknown-target': { retryable: false, exit: 1, message: '대상을 찾을 수 없습니다.' },
+  busy: { retryable: true, exit: 6, message: '다른 곳이 입력 소유권을 가지고 있습니다.' },
+  'not-owner': { retryable: false, exit: 5, message: '입력 소유권이 없습니다.' },
+  'bad-sequence': { retryable: false, exit: 6, message: '요청 순서가 맞지 않습니다.' },
+  'no-gui': { retryable: true, exit: 4, message: '연결된 창이 없습니다.' },
+  offline: { retryable: true, exit: 4, message: 'Hermit 창과 실행 서비스가 모두 꺼져 있습니다.' },
+  'control-off': { retryable: false, exit: 5, message: '외부 제어가 꺼져 있습니다.' },
+  'pane-denied': { retryable: false, exit: 5, message: '이 터미널은 외부 제어를 차단했습니다.' },
+  expired: { retryable: false, exit: 5, message: '권한이 만료됐습니다.' },
+  duplicate: { retryable: false, exit: 6, message: '이미 같은 대상이 실행 중입니다.' },
+  uncertain: { retryable: false, exit: 3, message: '결과를 확인하지 못했습니다. 다시 실행하지 않았습니다.' },
+  'service-lost': { retryable: false, exit: 3, message: '실행 서비스가 끝나 결과를 확인하지 못했습니다.' },
+  timeout: { retryable: true, exit: 124, message: '시간 안에 끝나지 않았습니다.' },
+  'disk-full': { retryable: true, exit: 1, message: '저장 공간이 부족합니다.' },
+  'service-starting': { retryable: true, exit: 4, message: '실행 서비스가 시작하는 중입니다.' },
+  'version-mismatch': { retryable: false, exit: 4, message: '서비스와 창의 버전이 맞지 않습니다.' },
+  failed: { retryable: false, exit: 1, message: '실행하지 못했습니다.' }
 });
+// 상태 파이프 v1의 오류 이름 → 표의 코드(같은 뜻을 한 이름으로).
+const aliases = Object.freeze({ 'control-disabled': 'control-off', 'unknown-pane': 'unknown-target', ambiguous: 'usage', 'cap-unknown': 'expired',
+  'cap-required': 'usage', 'agent-pane': 'pane-denied', 'unknown-key': 'usage', disconnected: 'offline', 'bad-response': 'failed', 'response-limit': 'failed' });
+function canonical(code) { return errors[code] ? code : aliases[code] ?? 'failed'; }
 function error(code, extra = {}) {
-  const known = errors[code] ?? errors.failed;
-  return { code: errors[code] ? code : 'failed', message: extra.message ?? known.message, retryable: known.retryable, ...(extra.detail ? { detail: extra.detail } : {}) };
+  const name = canonical(code);
+  const known = errors[name];
+  return { code: name, message: extra.message ?? known.message, retryable: known.retryable, exit: known.exit,
+    ...(name !== code && code ? { original: String(code).slice(0, 40) } : {}), ...(extra.detail ? { detail: extra.detail } : {}) };
 }
+function exitCode(code) { return errors[canonical(code)].exit; }
 function reply(id, result) { return { v: 2, re: id, ok: true, result: result ?? null }; }
 function fail(id, code, extra) { return { v: 2, re: id ?? null, ok: false, error: error(code, extra) }; }
 function event(ev, data, { sub = null, seq = null, epoch = null } = {}) { return { v: 2, ev, sub, seq, epoch, data }; }
@@ -156,6 +172,6 @@ function lineReader(onLine, { maxLine = 1024 * 1024, onOverflow = () => {} } = {
 }
 
 module.exports = {
-  PROTOCOLS, classes, classify, errors, error, reply, fail, event, negotiate, projectKey, sameProject, validate,
+  PROTOCOLS, classes, classify, errors, error, exitCode, canonical, reply, fail, event, negotiate, projectKey, sameProject, validate,
   createReplayCache, createLeases, lineReader, newId: randomUUID, uuid
 };

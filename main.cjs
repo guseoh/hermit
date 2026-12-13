@@ -33,8 +33,9 @@ let statusServer = null;
 // U6-C: 리드 대화별 능력 토큰(메모리에만). 상태 파이프가 message.cap을 이 표로 확인한다.
 const capTokens = require('./main/cap-tokens.cjs').createCapTokens();
 let statusView = null;
-let statusControl = false;
-let statusControlAgents = false;
+// T24: 외부 제어 값은 userData/control.json이 기준이다(창·실행 서비스·CLI가 같은 파일을 읽음). 창 localStorage 값은 처음 한 번만 옮긴다.
+let controlStoreValue = null;
+const controlStore = () => (controlStoreValue ??= require('./main/control-store.cjs').createControlStore(app.getPath('userData')));
 // 터미널별 외부 제어 규칙(렌더러의 터미널 메뉴): 터미널 ID → 'allow' | 'deny'.
 let statusPaneRules = new Map();
 // 실행 기록(main/runs.cjs). 훅·터미널 마커의 이벤트를 여기서 정상화하고, 렌더러에는 run-update로 결과만 보낸다.
@@ -617,13 +618,13 @@ app.whenReady().then(() => {
       executionSnapshot: executionRuntime.inspect,
       executionRuntime,
       control: {
-        enabled: () => statusControl,
+        enabled: () => controlStore().allowed('input'),
         // 창이 닫혀 없으면(트레이로 숨긴 창은 있음) 창이 해야 하는 명령은 no-gui로 거절된다.
         hasGui: () => !!window && !window.isDestroyed(),
         isPane: id => !!writableTerminal(id),
         // 에이전트를 띄운 터미널이거나, 셸에서 에이전트가 도는 중인 터미널(훅·마커로 실행 기록이 열려 있음).
         isAgentPane: id => sessions.get(id)?.hermitAgent === true || !!runs?.activeForPane(id),
-        agentsAllowed: () => statusControlAgents,
+        agentsAllowed: () => controlStore().allowed('agentPanes'),
         paneRule: id => statusPaneRules.get(id) ?? null,
         input: (id, text) => sessions.get(id)?.lease.input(text),
         // 닫기는 렌더러가 탭과 함께 정리하게 한다(확인 없이).
@@ -1136,15 +1137,18 @@ app.whenReady().then(() => {
       statusServer?.notify?.();
     }
   });
-  // { enabled, agents }: 외부 제어 허용, 에이전트 터미널까지 허용. 예전 렌더러는 true/false만 보낸다.
+  // { enabled, agents, panes }: 터미널별 규칙(panes)은 실행 동안만이라 여기서 받는다. enabled·agents는 예전 창 값이며,
+  // control.json이 아직 옮겨지지 않았을 때 한 번만 옮긴다(그 뒤로는 control-set으로만 바뀜. 창이 꺼진 동안 CLI로 바꾼 값을 덮지 않는다).
   handle('status-control', value => {
     const options = value && typeof value === 'object' ? value : { enabled: value };
-    statusControl = options.enabled === true;
-    statusControlAgents = options.agents === true;
+    if ('enabled' in options || 'agents' in options) controlStore().migrateLegacy({ input: options.enabled === true, agentPanes: options.agents === true });
     const rules = options.panes && typeof options.panes === 'object' ? Object.entries(options.panes) : [];
     statusPaneRules = new Map(rules.filter(([id, rule]) => typeof id === 'string' && id.length <= 120 && ['allow', 'deny'].includes(rule)).slice(0, 500));
-    return { enabled: statusControl, agents: statusControlAgents, panes: statusPaneRules.size };
+    const control = controlStore().get();
+    return { enabled: control.values.input, agents: control.values.agentPanes, panes: statusPaneRules.size };
   });
+  handle('control-get', () => controlStore().get());
+  handle('control-set', patch => controlStore().set(patch, 'gui'));
   handle('status-info', () => ({ file: statusServer?.file ?? null, script: script('hermit.ps1'), profile: script('hermit-profile.ps1') }));
   // 파이프라인 실행 저장(main/pipelines.cjs): 앱을 다시 켜도 단계·게이트를 복원한다.
   const pipelines = require('./main/pipelines.cjs').createPipelineStore({ folder: path.join(app.getPath('userData'), 'runs', 'pipelines') });

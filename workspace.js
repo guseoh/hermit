@@ -1185,17 +1185,32 @@ const statusControlKey = 'hermit-status-control-v1';
 const statusControlAgentsKey = 'hermit-status-control-agents-v1';
 // 터미널별 규칙(Phase 4): 터미널 메뉴에서 이 터미널만 허용·차단. 터미널 ID는 그 실행 동안만이라 저장하지 않는다.
 const statusPaneRules = new Map();
-const syncStatusControl = () => api.statusControl?.({
+// T24: 기준은 main의 control.json. 시작할 때 예전 localStorage 값을 한 번 넘겨(옮기기) 받은 값으로 화면 값을 맞춘다.
+// 그 뒤 켜고 끄기는 control-set으로만 보내 창이 꺼진 동안 CLI로 바꾼 값을 덮지 않는다.
+let controlState = null;
+const mirrorControl = state => {
+  if (!state?.stored) return state;
+  controlState = state;
+  localStorage.setItem(statusControlKey, state.stored.input ? 'on' : 'off');
+  localStorage.setItem(statusControlAgentsKey, state.stored.agentPanes ? 'on' : 'off');
+  return state;
+};
+const syncStatusControl = () => api.statusControl?.({ panes: Object.fromEntries([...statusPaneRules].filter(([id]) => panes.has(id))) });
+api.statusControl?.({
   enabled: localStorage.getItem(statusControlKey) === 'on',
   agents: localStorage.getItem(statusControlAgentsKey) === 'on',
-  panes: Object.fromEntries([...statusPaneRules].filter(([id]) => panes.has(id)))
-});
-syncStatusControl()?.catch(() => {});
+  panes: {}
+}).then(() => api.controlGet?.()).then(mirrorControl).catch(() => {});
+const setControlItem = (key, enabled) => api.controlSet?.({ [key]: enabled === true }).then(mirrorControl);
 window.hermitStatusControl = {
   get: () => localStorage.getItem(statusControlKey) === 'on',
-  set: enabled => { localStorage.setItem(statusControlKey, enabled ? 'on' : 'off'); return syncStatusControl(); },
+  set: enabled => setControlItem('input', enabled),
   getAgents: () => localStorage.getItem(statusControlAgentsKey) === 'on',
-  setAgents: enabled => { localStorage.setItem(statusControlAgentsKey, enabled ? 'on' : 'off'); return syncStatusControl(); },
+  setAgents: enabled => setControlItem('agentPanes', enabled),
+  // 실행 시작·독립 작업 등 다른 항목. refresh는 설정 화면을 열 때 파일 값을 다시 읽는다.
+  state: () => controlState,
+  refresh: () => api.controlGet?.().then(mirrorControl),
+  setItem: setControlItem,
   paneRule: id => statusPaneRules.get(id) ?? null,
   setPaneRule: (id, rule) => {
     if (rule === 'allow' || rule === 'deny') statusPaneRules.set(id, rule); else statusPaneRules.delete(id);

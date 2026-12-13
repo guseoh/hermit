@@ -102,6 +102,8 @@ contextBridge.exposeInMainWorld('workbench', {
   pipelineSave: run => ipcRenderer.invoke('pipeline-save', run),
   statusSnapshot: view => ipcRenderer.send('status-snapshot', view),
   statusControl: enabled => ipcRenderer.invoke('status-control', enabled),
+  controlGet: () => ipcRenderer.invoke('control-get'),
+  controlSet: patch => ipcRenderer.invoke('control-set', patch),
   statusInfo: () => ipcRenderer.invoke('status-info'),
   onExternalClose: callback => ipcRenderer.on('external-close', (_, id) => callback(id)),
   onExternalAction: callback => ipcRenderer.on('external-action', (_, payload) => callback(payload)),
