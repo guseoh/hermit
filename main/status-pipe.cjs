@@ -9,6 +9,7 @@ const net = require('node:net');
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomBytes, timingSafeEqual } = require('node:crypto');
+const protocol = require('./service/protocol.cjs');
 
 const idPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const agents = new Set(['claude', 'codex', 'agy']);
@@ -91,7 +92,7 @@ function resolveTerminalTarget(terminals, query) {
 }
 
 // caps: main/cap-tokens.cjs. message.cap이 있으면 앱 토큰 대신 능력 토큰으로 묻는다(그 리드의 스레드 패인만).
-function createStatusServer({ folder, runs, snapshot, control, executionSnapshot, executionRuntime, caps = null, isAlive = alive, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
+function createStatusServer({ folder, runs, snapshot, control, executionSnapshot, executionRuntime, caps = null, service = null, isAlive = alive, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
   const token = randomBytes(24).toString('hex');
   const name = 'hermit-status-' + process.pid + '-' + randomBytes(6).toString('hex');
   const pipe = '\\\\.\\pipe\\' + name;
@@ -115,7 +116,21 @@ function createStatusServer({ folder, runs, snapshot, control, executionSnapshot
   // 능력 토큰 범위의 터미널만.
   const scopedTerminals = scope => ((snapshot() ?? {}).terminals ?? []).filter(t => scope.panes.has(t.id));
 
+  // T21 범위: 요청에 project를 주면 대상 터미널의 프로젝트(실행 세대의 cwd, 없으면 목록의 cwd)와 같아야 한다.
+  // 주지 않으면 예전(v1)처럼 검사하지 않는다. 거절은 실행 함수를 부르기 전이다.
+  function paneProject(id) {
+    const entry = executionRuntime?.inspect().executions.find(e => e.kind === 'pty' && e.id === id);
+    if (entry?.project) return entry.project;
+    return ((snapshot() ?? {}).terminals ?? []).find(t => t.id === id)?.cwd ?? null;
+  }
   function resolvePaneId(message, scope = null) {
+    const found = resolvePaneTarget(message, scope);
+    if (!found.id || message.project == null) return found;
+    if (typeof message.project !== 'string' || !protocol.sameProject(paneProject(found.id), message.project)) return { id: null, error: 'out-of-scope' };
+    return found;
+  }
+
+  function resolvePaneTarget(message, scope = null) {
     const raw = message.pane ?? message.target ?? '';
     if (scope) {
       if (typeof raw !== 'string' || !raw.trim()) return { id: null, error: 'unknown-pane' };
@@ -206,6 +221,9 @@ function createStatusServer({ folder, runs, snapshot, control, executionSnapshot
   }
 
   const owners = new Map();
+  // 이 파이프가 실제로 처리하는 명령(hello 응답의 operations).
+  const known = new Set(['hello', 'status', 'resolve', 'wait', 'pipeline', 'spaces', 'runtime', 'runtime-events', 'runtime-negotiate', 'tail',
+    'run-start', 'run-end', 'input', 'prompt', 'send-keys', 'agent-start', 'close', 'runtime-command', 'focus', 'focus-direction', 'browser', 'layout', 'rename', 'spawn']);
   function answer(message, { onAsync } = {}) {
     let scope = null;
     if (message && Object.prototype.hasOwnProperty.call(message, 'cap')) {
@@ -217,6 +235,16 @@ function createStatusServer({ folder, runs, snapshot, control, executionSnapshot
       if (given.length !== expected.length || !timingSafeEqual(given, expected)) return { ok: false, error: 'unauthorized' };
     }
     if (message.version != null && message.version !== 1) return {ok:false, error:'unsupported-version', version:1};
+    // T21 협상: 이 파이프는 요청마다 연결하는 v1이다. 지속 연결·구독(v2)은 실행 서비스가 켜져 있을 때 그쪽 연결 파일로 안내한다.
+    if (message.op === 'hello') {
+      const version = protocol.negotiate(message.versions, [1]);
+      if (!version) return { ok: false, error: 'unsupported-version', versions: [1] };
+      const svc = scope ? null : service?.() ?? null;
+      return { ok: true, version, epoch: name, operations: [...protocol.classes.read, ...protocol.classes.report, ...protocol.classes.exec, ...protocol.classes.gui].filter(op => known.has(op)).sort(),
+        control: scope ? true : control.enabled(), service: svc ? { enabled: true, protocols: [2], file: svc.file ?? null } : { enabled: false } };
+    }
+    // 창이 없으면(트레이로 숨긴 것이 아니라 창 자체가 닫힘) 창이 해야 하는 명령은 실행 전에 거절한다.
+    if (protocol.classify(message.op) === 'gui' && control.hasGui && !control.hasGui()) return { ok: false, error: 'no-gui', op: message.op };
     switch (message.op) {
       case 'runtime-negotiate': {
         if (scope || !executionRuntime) return {ok:false,error:'unavailable'};

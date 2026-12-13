@@ -481,6 +481,8 @@ app.whenReady().then(() => {
       executionRuntime,
       control: {
         enabled: () => statusControl,
+        // 창이 닫혀 없으면(트레이로 숨긴 창은 있음) 창이 해야 하는 명령은 no-gui로 거절된다.
+        hasGui: () => !!window && !window.isDestroyed(),
         isPane: id => !!writableTerminal(id),
         // 에이전트를 띄운 터미널이거나, 셸에서 에이전트가 도는 중인 터미널(훅·마커로 실행 기록이 열려 있음).
         isAgentPane: id => sessions.get(id)?.hermitAgent === true || !!runs?.activeForPane(id),
