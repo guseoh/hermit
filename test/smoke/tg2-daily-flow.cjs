@@ -99,13 +99,16 @@ module.exports=async({evaluate,command,waitFor,sleep,assert,profile,fixtures,fs,
       hermitSessions.setForTest(p.id,{provider:'claude',model:'opus',effort:'low'});
       hermitAgentStrip.syncPane(p);return true;
     })()`);
+    await evaluate('document.querySelectorAll(".toast").forEach(t=>t.remove()); hermitAgentStrip.getController(__g2.p.id)?.closeModelPopover?.(); 0');
     await sleep(300);
-    await click(await point('__g2.p.section.querySelector(".agent-strip-model")'));
+    const modelPoint=await point('__g2.p.section.querySelector(".agent-strip-model")');
+    await click(modelPoint);
+    await waitFor(()=>evaluate('!!__g2.p.section.querySelector(".agent-strip-popover:popover-open [data-model-id=sonnet]")'),'G2 model popover open',3000).catch(()=>{});
     await sleep(300);
-    const sonnetPoint=await point('__g2.p.section.querySelector("[data-model-id=sonnet]")');
+    const sonnetPoint=await evaluate(`(()=>{const el=__g2.p.section.querySelector("[data-model-id=sonnet]");el?.scrollIntoView({block:'center'});const r=el?.getBoundingClientRect()??{left:0,top:0,width:0,height:0};return {x:r.left+r.width/2,y:r.top+r.height/2,open:!!__g2.p.section.querySelector('.agent-strip-popover:popover-open')};})()`);
     await click(sonnetPoint);
     await waitFor(()=>evaluate('__g2.p.section.querySelector("[data-model-id=sonnet]")?.dataset.active==="true"'),'G2 sonnet active',3000).catch(()=>{});
-    const sonnetDiag=await evaluate(`(()=>{const el=__g2.p.section.querySelector("[data-model-id=sonnet]");const hit=document.elementFromPoint(${sonnetPoint.x},${sonnetPoint.y});return {active:el?.dataset.active,disabled:el?.disabled,open:!!__g2.p.section.querySelector('.agent-strip-popover:popover-open'),hit:hit?.className||hit?.tagName||null};})()`);
+    const sonnetDiag=await evaluate(`(()=>{const el=__g2.p.section.querySelector("[data-model-id=sonnet]");const hit=document.elementFromPoint(${sonnetPoint.x},${sonnetPoint.y});const mHit=document.elementFromPoint(${modelPoint.x},${modelPoint.y});return {active:el?.dataset.active,disabled:el?.disabled,openBefore:Boolean(${sonnetPoint.open}),openAfter:!!__g2.p.section.querySelector('.agent-strip-popover:popover-open'),sonnetPoint:{x:${sonnetPoint.x},y:${sonnetPoint.y}},hit:hit?.className||hit?.tagName||null,modelPoint:{x:${modelPoint.x},y:${modelPoint.y}},mHit:mHit?.className||mHit?.tagName||null};})()`);
     assert.equal(sonnetDiag.active,'true',JSON.stringify(sonnetDiag));
     await key('Escape',27);
     await evaluate(`(async()=>{
