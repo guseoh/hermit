@@ -25,14 +25,20 @@ module.exports = async ({ command, evaluate, waitFor, sleep, assert, fs, path, f
     selectTab(p.tab); await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
     return true;
   })()`);
-  // 버퍼에서 글자를 찾아 그 칸의 화면 좌표를 돌려준다.
+  // 버퍼에서 글자를 찾아 그 칸의 화면 좌표를 돌려준다(좁은 창에서 줄이 꺾여도 이어서 찾는다).
   const point = needle => evaluate(`(()=>{const p=__t12.p,t=p.terminal,b=t.buffer.active,screen=t.element.querySelector('.xterm-screen').getBoundingClientRect();
-    const w=screen.width/t.cols,h=screen.height/t.rows;
-    const row=[...Array(b.length).keys()].findLast(y=>(b.getLine(y)?.translateToString(true)??'').includes(${JSON.stringify(needle)}));
-    if(row!==undefined&&(row<b.viewportY||row>=b.viewportY+t.rows))t.scrollToLine(Math.max(0,row-1));
-    for(let y=b.viewportY;y<b.viewportY+t.rows;y++){const s=b.getLine(y)?.translateToString(true)??'';const x=s.indexOf(${JSON.stringify(needle)});
-      if(x>=0)return {x:screen.left+(x+3)*w+w/2,y:screen.top+(y-b.viewportY)*h+h/2};}
-    return null;})()`);
+    const w=screen.width/t.cols,h=screen.height/t.rows,needle=${JSON.stringify(needle)};
+    let hit=null;
+    for(let y=b.length-1;y>=0;y--){
+      if(b.getLine(y)?.isWrapped)continue;
+      let s='',end=y;
+      for(;;end++){const l=b.getLine(end);if(!l)break;s+=l.translateToString(true);if(!b.getLine(end+1)?.isWrapped)break;}
+      const i=s.indexOf(needle);
+      if(i>=0){const at=i+Math.min(3,needle.length-1);hit={row:y+Math.floor(at/t.cols),col:at%t.cols};break;}
+    }
+    if(!hit)return null;
+    if(hit.row<b.viewportY||hit.row>=b.viewportY+t.rows)t.scrollToLine(Math.max(0,hit.row-1));
+    return {x:screen.left+hit.col*w+w/2,y:screen.top+(hit.row-b.viewportY)*h+h/2};})()`);
   const click = async (needle, { ctrl = true, count = 1 } = {}) => {
     const at = await point(needle);
     assert.ok(at, 'on screen: ' + needle);
