@@ -16,6 +16,8 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
         p.detectedState = undefined;
         p.detectedWaitKind = undefined;
         p.detectedSummary = '';
+        p.failure = null;
+        if (p.lastResult) p.lastResult.seen = true;
         if (p.tab?.task) {
           const rt = runtime(p.tab.task);
           rt.tuiState = undefined;
@@ -166,12 +168,22 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
       pane.detectedWaitKind = 'approval';
       pane.detectedSummary = 'Do you want to proceed with deleting temp files?';
       pane.detectedWaitingSince = Date.now() - 4 * 60000;
-      // The base fixture can finish reporting its missing CLI while the new
-      // shell panels start. Keep that fixture out of the zero-count scenario.
+      // The base fixtures or earlier scenarios can finish reporting a missing CLI
+      // or background command while the new shell panels start. Keep non-scenario
+      // panes idle without hiding real PTY exits.
       for (const p of panes.values()) {
-        if (window.__u2Setup.created.includes(p.id) || p.agentState !== 'missing') continue;
+        if (window.__u2Setup.created.includes(p.id)) continue;
         p.hookState = undefined;
-        if (p.tab.task) runtime(p.tab.task).tuiState = undefined;
+        p.detectedState = undefined;
+        p.detectedWaitKind = undefined;
+        p.detectedSummary = '';
+        p.failure = null;
+        if (p.lastResult) p.lastResult.seen = true;
+        if (p.tab.task) {
+          const rt = runtime(p.tab.task);
+          rt.tuiState = undefined;
+          rt.unreadDone = false;
+        }
       }
       tasksSidebar();
       return kind;
@@ -181,7 +193,18 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
 
     // 2) B5: 0이 아닌 칩(working, waiting)만 표시되고, 0인 칩(failed, done)은 숨겨진다.
     const visibleChips = await evaluate('[...document.querySelectorAll("#terminal-state-filter .state-chip-tile")].filter(n => !n.hidden).map(n => n.dataset.filter)');
-    assert.deepEqual(visibleChips, ['working', 'waiting'], 'B5: 0인 칩 숨김');
+    if (JSON.stringify(visibleChips) !== JSON.stringify(['working', 'waiting'])) {
+      const diag = await evaluate(`terminalItems().filter(item => item.state !== 'idle').map(item => ({
+        id: item.id, name: item.name, agent: item.agent, state: item.state, text: item.text,
+        created: window.__u2Setup.created.includes(item.id),
+        agentState: item.pane?.agentState ?? null, hookState: item.pane?.hookState ?? null,
+        tuiState: item.task ? (runtime(item.task)?.tuiState ?? null) : null,
+        detectedState: item.pane?.detectedState ?? null, exited: Boolean(item.pane?.exited),
+        exitCode: item.pane?.exitCode ?? null, lastResult: item.pane?.lastResult ?? null,
+        handoffFailed: Boolean(item.handoffFailed), handoffGroup: item.task?.handoffGroup ?? null
+      }))`);
+      assert.deepEqual(visibleChips, ['working', 'waiting'], 'B5: 0인 칩 숨김 · ' + JSON.stringify(diag));
+    }
     const chipHeight = await evaluate('Math.round(document.querySelector("#terminal-state-filter .state-chip-tile:not([hidden])").getBoundingClientRect().height)');
     assert.equal(chipHeight, 42);
 

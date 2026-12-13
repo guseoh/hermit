@@ -1543,8 +1543,8 @@ function deliverInitialPrompt(pane, text, task, { submit: autoSubmit = true } = 
       window.hermitDeliveries?.update(task.pendingDelivery, 'failed', undefined, typeof reason === 'string' ? reason : 'cancelled');
       window.hermitAgentTurns?.finishTransfer(task.id, false);
       delete task.pendingDelivery;
-      tasksSidebar();
       runtime(task).tuiState = 'failed';
+      tasksSidebar();
       updateTaskStatus(task);
       const source = tasks.find(t=>t.id===task.handoffFrom);
       const why = window.hermitInitialPromptGuard?.blockLabels?.[reason] ?? '';
@@ -2234,6 +2234,7 @@ async function buildHandoffPromptForSource(resolved, { reason = 'manual', resetT
 function executeHandoff(resolved, provider, promptText, { migrateQueue = true } = {}) {
   const { task, cwd, name, area } = resolved;
   promptText = window.hermitHandoffFormat.protectHandoff(promptText);
+  const hadGroup = Boolean(task?.handoffGroup);
   const groupId = task ? (task.handoffGroup ??= task.id) : crypto.randomUUID();
   const handoffId = crypto.randomUUID();
   const next = {
@@ -2268,6 +2269,7 @@ function executeHandoff(resolved, provider, promptText, { migrateQueue = true } 
     turns?.finishTransfer(next.id, false);
     const index = tasks.indexOf(next);
     if (index >= 0) tasks.splice(index, 1);
+    if (task && !hadGroup) delete task.handoffGroup;
     openTasks.delete(next.id);
     saveOpenTasks();
     persist();

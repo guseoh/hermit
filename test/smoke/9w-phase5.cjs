@@ -101,7 +101,10 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fs, path, prof
   assert.match(await evaluate(`document.querySelector('.message-row strong').textContent`), /받음 ← Codex sample · 메시지 · 실행됨.*답 기다림/);
   await shot('9w-messages');
   await evaluate(`byId('workbench-tools-dialog').close(); 0`);
-  await evaluate(`new Promise(resolve => panes.get(${JSON.stringify(paneId)}).terminal.write("\\x1b]777;workbench-agent;returned;0\\x07", resolve)).then(() => true)`);
+  await evaluate(`new Promise(resolve => panes.get(${JSON.stringify(paneId)}).terminal.write("\\x1b]777;workbench-agent;returned;0\\x07\\x1b[?2004l", resolve)).then(() => true)`);
   await waitFor(() => evaluate(`api.runsList().then(list => list.find(r => r.id === ${JSON.stringify(runId)})?.status === 'ended')`), 'message run ended');
+  await evaluate(`api.input(${JSON.stringify(paneId)}, "Remove-Item Env:HERMIT_RUN_ID -ErrorAction SilentlyContinue\\r").then(() => true)`);
+  await waitFor(() => evaluate(`Boolean(panes.get(${JSON.stringify(paneId)})?.atPrompt)`), 'message pane back at prompt', 15000);
+  await evaluate(`(() => { const p = panes.get(${JSON.stringify(paneId)}); if (p?.lastResult) p.lastResult.seen = true; return true; })()`);
   await sleep(200);
 };

@@ -4,6 +4,7 @@ module.exports = async ({ evaluate, waitFor, assert, shot, fs, path, fixtures })
   const repo = fixtures[1].cwd;
   fs.writeFileSync(path.join(repo, 'handoff-smoke.txt'), 'handoff\n');
   const task = 'tasks.find(t => t.id === ' + JSON.stringify(fixtures[1].id) + ')';
+  const prevHandoffGroup = await evaluate(`${task}?.handoffGroup ?? null`);
   const item = id => `byId("handoff-items").querySelector('[data-item="${id}"]')`;
   try {
     await evaluate(`(() => { const t = ${task}; t.verification = { profile: "npm test", result: "실패", at: Date.now() }; persist(); openHandoff(t); return true; })()`);
@@ -82,7 +83,7 @@ module.exports = async ({ evaluate, waitFor, assert, shot, fs, path, fixtures })
     assert.equal(await submitFor('paste'), false);
     assert.equal(await submitFor('submit'), true);
   } finally {
-    await evaluate(`(() => { const t = ${task}; delete t.verification; window.hermitAgentTurns.takeQueue(t.id); persist(); localStorage.removeItem("hermit-initial-prompt-v1");
+    await evaluate(`(() => { const t = ${task}; if (t) { delete t.verification; if (${JSON.stringify(prevHandoffGroup)} === null) delete t.handoffGroup; else t.handoffGroup = ${JSON.stringify(prevHandoffGroup)}; } window.hermitAgentTurns.takeQueue(t.id); persist(); localStorage.removeItem("hermit-initial-prompt-v1");
       if (window.realOpenTaskSession) { openTaskSession = window.realOpenTaskSession; delete window.realOpenTaskSession; }
       if (byId("handoff-dialog").open) byId("handoff-dialog").close(); return true; })()`).catch(() => {});
     fs.rmSync(path.join(repo, 'handoff-smoke.txt'), { force: true });
