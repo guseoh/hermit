@@ -57,10 +57,14 @@ module.exports = async ({ command, evaluate, waitFor, sleep, assert, fixtures })
     await sleep(200);
     const hidden = await evaluate('[__t11.a.terminal.cols,__t11.a.terminal.rows]');
     await evaluate('selectTab(__t11.a.tab);0');
-    await sleep(500);
-    const shown = await evaluate(`(()=>{const a=__t11.a,d=a.fit.proposeDimensions();return {term:[a.terminal.cols,a.terminal.rows],proposed:[d.cols,d.rows],sent:[a.size?.cols,a.size?.rows]};})()`);
+    let shown;
+    await waitFor(async () => {
+      shown = await evaluate(`(()=>{const a=__t11.a,d=a.fit.proposeDimensions();return {term:[a.terminal.cols,a.terminal.rows],proposed:[d.cols,d.rows],sent:[a.size?.cols??null,a.size?.rows??null],running:a.running,exited:!!a.exited,retried:!!a.ptyResizeRetried};})()`);
+      return shown.term[0] === shown.proposed[0] && shown.term[1] === shown.proposed[1]
+        && shown.sent[0] === shown.term[0] && shown.sent[1] === shown.term[1];
+    }, 'shown tab fit and PTY size', 5000).catch(() => {});
     assert.deepEqual(shown.term, shown.proposed, 'shown tab fits real size ' + JSON.stringify({ hidden, shown }));
-    assert.deepEqual(shown.sent, shown.term, 'PTY size sent');
+    assert.deepEqual(shown.sent, shown.term, 'PTY size sent ' + JSON.stringify({ hidden, shown }));
 
     // 빠른 크기 변경(분할선 끌기와 같은 연속 변경) 뒤 마지막 크기가 셸에 닿는다.
     for (let i = 0; i < 10; i++) { await metrics(1000 + i * 37, 560 + (i % 3) * 41); await sleep(15); }
