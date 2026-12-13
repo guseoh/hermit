@@ -62,7 +62,8 @@ module.exports = async ({ command, evaluate, assert, fixtures, sleep, waitFor })
     s = await state();
     assert.deepEqual([s.open, s.focus], [true, ''], 'keyboard open focuses chosen row');
     // 모델 행까지 화살표로 이동 후 Enter(반복 포함).
-    for (let i = 0; i < models.length + 6; i++) {
+    const maxSteps = await evaluate("__t10.pane.section.querySelectorAll('.agent-strip-popover button:not(:disabled)').length");
+    for (let i = 0; i < maxSteps; i++) {
       if ((await state()).focus === models[1]) break;
       await key('ArrowDown');
     }
