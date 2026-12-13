@@ -1,0 +1,444 @@
+// T22 사용자별 실행 서비스(설계: docs/design/hermit-phase5-service-design-2026-12-13.md §4·§5).
+// GUI(Electron 창)가 꺼져도 PTY를 계속 소유한다. GUI·CLI는 v2 지속 연결로 붙어 보고·입력·승인만 한다.
+//  - 단일 인스턴스: service/owner를 wx로 만든다. 죽은 소유자는 retired-<epoch> 표식으로 한 번만 정리한다(job-service와 같은 방식).
+//  - 연결: \\.\pipe\hermit-svc-<epoch>, 연결 정보 service/connection.json(0600, 토큰). 첫 줄은 hello.
+//  - 출력: PTY → 묶음·흐름 제어(pty-pump) → 고리 버퍼(오프셋) → 구독자. 흐름 제어는 그 실행의 주 GUI 연결의 ack만 본다.
+//    주 GUI가 없으면 바로 ack해 실행이 멈추지 않는다. 느린 관찰자는 밀린 만큼 건너뛰고 gap을 받는다.
+//  - 입력 소유권: 실행 세대마다 하나. GUI 입력은 비어 있으면 자동으로 잡는다. 다른 소유자가 있으면 busy.
+//  - 훅: 서비스가 훅 파이프를 가진다(GUI가 다시 켜져도 이미 돌던 에이전트의 상태 알림이 끊기지 않게). GUI가 없으면 쌓아 둔다.
+//  - 체크포인트: service/state.json(tmp→fsync→rename, .previous, 손상 시 .corrupt-시각). 다시 시작하면 끝난 실행을 recovered로 알린다.
+//    자동 재실행은 하지 않는다(중복 실행 방지).
+//  - 유휴 종료: 실행·GUI 연결이 모두 없는 상태가 idleMs 동안 이어지면 끝낸다.
+const fs = require('node:fs');
+const os = require('node:os');
+const net = require('node:net');
+const path = require('node:path');
+const { randomBytes, randomUUID, timingSafeEqual } = require('node:crypto');
+const protocol = require('./protocol.cjs');
+const { createOutputBuffer } = require('./output-buffer.cjs');
+const { createRuntime } = require('../execution-runtime.cjs');
+const { createPtyPump } = require('../pty-pump.cjs');
+
+const SERVICE_PROTOCOL = 2;
+const maxBacklog = 8 * 1024 * 1024;
+const maxHookQueue = 500;
+const idPattern = /^[\w-]{1,100}$/;
+
+function paths(root) {
+  const folder = path.join(root, 'service');
+  return { folder, owner: path.join(folder, 'owner'), connection: path.join(folder, 'connection.json'),
+    state: path.join(folder, 'state.json'), recovered: path.join(folder, 'recovered.json') };
+}
+function readJson(file) { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } }
+function alive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+}
+// 원자적 쓰기: tmp → fsync → rename. 앞 버전은 .previous로 남긴다. 실패(디스크 부족 등)는 던진다.
+function writeAtomic(file, value, { keepPrevious = false } = {}) {
+  const text = JSON.stringify(value);
+  const tmp = file + '.tmp';
+  const fd = fs.openSync(tmp, 'w', 0o600);
+  try { fs.writeSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  if (keepPrevious && fs.existsSync(file)) { try { fs.copyFileSync(file, file + '.previous'); } catch {} }
+  fs.renameSync(tmp, file);
+}
+// 손상된 파일은 덮어쓰지 않고 .corrupt-시각으로 보관한 뒤 .previous를 읽는다.
+function readCheckpoint(file, now) {
+  if (!fs.existsSync(file)) return { state: null, corrupt: false };
+  const state = readJson(file);
+  if (state && state.version === 1 && Array.isArray(state.executions)) return { state, corrupt: false };
+  try { fs.renameSync(file, file + '.corrupt-' + now()); } catch {}
+  const previous = readJson(file + '.previous');
+  return { state: previous && previous.version === 1 && Array.isArray(previous.executions) ? previous : null, corrupt: true };
+}
+
+function claimOwner(files, info) {
+  fs.mkdirSync(files.folder, { recursive: true, mode: 0o700 });
+  const old = readJson(files.owner);
+  if (old) {
+    if (alive(old.pid)) return false;
+    if (typeof old.epoch !== 'string' || !/^[a-f0-9-]{36}$/.test(old.epoch)) { try { fs.unlinkSync(files.owner); } catch {} }
+    else {
+      // 죽은 소유자 정리는 한 번만(동시에 둘이 정리하다 새 소유자를 지우지 않게).
+      try {
+        fs.writeFileSync(path.join(files.folder, 'retired-' + old.epoch), '', { flag: 'wx', mode: 0o600 });
+        if (readJson(files.owner)?.epoch !== old.epoch) return false;
+        fs.unlinkSync(files.owner);
+      } catch { return false; }
+    }
+  }
+  try { fs.writeFileSync(files.owner, JSON.stringify({ pid: info.pid, epoch: info.epoch, version: info.version }), { flag: 'wx', mode: 0o600 }); }
+  catch (e) { if (e.code === 'EEXIST') return false; throw e; }
+  return true;
+}
+
+function createService({
+  root, appVersion = '0.0.0', ptyFactory, hookFactory = null, now = Date.now, idleMs = 10 * 60 * 1000,
+  checkpointDelay = 200, onExit = () => {}, onAttention = () => {}, pipePrefix = 'hermit-svc-', bootTime = () => Date.now() - os.uptime() * 1000,
+  log = () => {}
+}) {
+  const files = paths(root);
+  const info = { version: 1, pid: process.pid, epoch: randomUUID(), token: randomBytes(32).toString('hex'), appVersion, protocols: [SERVICE_PROTOCOL] };
+  const pipe = '\\\\.\\pipe\\' + pipePrefix + info.epoch;
+  const expected = Buffer.from(info.token);
+  const runtime = createRuntime();
+  const buffer = createOutputBuffer();
+  const leases = protocol.createLeases({ now });
+  const replay = protocol.createReplayCache({ now });
+  const ptys = new Map();
+  const connections = new Set();
+  const hookQueue = [];
+  let recovered = [];
+  let server = null, hooks = null, idleTimer = null, checkpointTimer = null, idleSince = now(), stopped = false;
+  let diskError = null;
+
+  // 출력 펌프: 묶은 출력을 버퍼에 넣고 구독자에게 보낸다. 주 GUI가 없으면 바로 ack(흐름 제어로 실행이 멈추지 않게).
+  const pump = createPtyPump({
+    leadingBytes: 1024,
+    send: (id, text) => {
+      const range = buffer.append(id, text);
+      broadcastOutput(id, range.from, text);
+      if (!primaryFor(id)) pump.ack(id, text.length);
+    }
+  });
+
+  function send(conn, message) {
+    if (conn.closed) return false;
+    try { conn.socket.write(JSON.stringify(message) + '\n'); return true; } catch { return false; }
+  }
+  function guiConnections() { return [...connections].filter(c => c.kind === 'gui' && !c.closed); }
+  function primaryFor(id) {
+    const subs = guiConnections().filter(c => c.subs.some(s => s.output === '*' || s.output?.includes?.(id)));
+    return subs.at(-1) ?? null;
+  }
+  function broadcastOutput(id, from, text) {
+    for (const conn of connections) {
+      for (const sub of conn.subs) {
+        if (!(sub.output === '*' || sub.output?.includes?.(id))) continue;
+        // 느린 관찰자: 밀린 양이 상한을 넘으면 건너뛰고, 다시 비면 gap으로 알린다.
+        if (conn.socket.writableLength > maxBacklog) { if (conn.lagging[id] == null) conn.lagging[id] = from; continue; }
+        if (conn.lagging[id] != null) {
+          send(conn, protocol.event('gap', { id, from: conn.lagging[id], to: from, reason: 'slow-observer' }, { sub: sub.id, epoch: info.epoch }));
+          delete conn.lagging[id];
+        }
+        send(conn, protocol.event('output', { id, from, to: from + text.length, text }, { sub: sub.id, epoch: info.epoch }));
+      }
+    }
+  }
+  function broadcast(ev, data, filter = () => true) {
+    for (const conn of connections) for (const sub of conn.subs) if (filter(sub, conn)) send(conn, protocol.event(ev, data, { sub: sub.id, seq: data?.seq ?? null, epoch: info.epoch }));
+  }
+  runtime.subscribe(entry => {
+    const pty = ptys.get(entry.id);
+    broadcast('execution', { ...entry, meta: pty?.meta ?? null }, sub => sub.executions);
+    scheduleCheckpoint();
+  });
+
+  function describe(pty) {
+    return { id: pty.id, generation: pty.lease.generation, pid: pty.pid, cwd: pty.cwd, cols: pty.cols, rows: pty.rows, meta: pty.meta,
+      startedAt: pty.startedAt, end: buffer.end(pty.id), start: buffer.start(pty.id), owner: leases.owner(pty.lease.generation) };
+  }
+
+  // ── 체크포인트 ──
+  function checkpoint() {
+    checkpointTimer = null;
+    const state = { version: 1, epoch: info.epoch, pid: info.pid, appVersion, savedAt: now(),
+      executions: [...ptys.values()].map(p => ({ id: p.id, generation: p.lease.generation, pid: p.pid, cwd: p.cwd, meta: p.meta, startedAt: p.startedAt })) };
+    try { writeAtomic(files.state, state, { keepPrevious: true }); diskError = null; }
+    catch (e) {
+      // 저장 공간 부족 등: 마지막 성공 상태를 두고 메모리 상태로 계속 돈다. 실행은 끊지 않는다.
+      if (!diskError) broadcast('warning', { code: e.code === 'ENOSPC' ? 'disk-full' : 'checkpoint-failed', message: String(e.message).slice(0, 200) }, sub => sub.executions);
+      diskError = e.code ?? 'EIO';
+    }
+  }
+  function scheduleCheckpoint() {
+    if (checkpointTimer || stopped) return;
+    checkpointTimer = setTimeout(checkpoint, checkpointDelay);
+  }
+  function loadRecovered() {
+    const { state, corrupt } = readCheckpoint(files.state, now);
+    const pending = readJson(files.recovered);
+    recovered = Array.isArray(pending) ? pending.slice(-200) : [];
+    if (corrupt) recovered.push({ kind: 'checkpoint', reason: 'corrupt', at: now() });
+    if (state && state.executions.length) {
+      // 이전 서비스가 정리하지 못하고 끝났다. 재부팅이면 reboot, 아니면 service-stopped.
+      const reason = state.savedAt < bootTime() ? 'reboot' : 'service-stopped';
+      for (const e of state.executions) recovered.push({ kind: 'pty', id: e.id, generation: e.generation, cwd: e.cwd, meta: e.meta ?? null, startedAt: e.startedAt, reason, at: now() });
+    }
+    try { writeAtomic(files.recovered, recovered); } catch {}
+  }
+
+  // ── PTY ──
+  function spawnPty({ id, file, args = [], cwd, cols = 80, rows = 24, env = {}, meta = null }) {
+    if (typeof id !== 'string' || !idPattern.test(id)) throw Object.assign(Error('잘못된 실행 ID'), { code: 'invalid' });
+    if (ptys.has(id)) throw Object.assign(Error('이미 실행 중'), { code: 'duplicate' });
+    if (typeof file !== 'string' || !file || !Array.isArray(args) || args.some(a => typeof a !== 'string')) throw Object.assign(Error('잘못된 실행 명령'), { code: 'invalid' });
+    const size = (v, d) => Number.isInteger(v) && v > 0 && v < 1000 ? v : d;
+    const lease = runtime.reserve('pty', id, cwd);
+    let session;
+    try {
+      const hookEnv = hooks ? hooks.env(id) : {};
+      session = ptyFactory(file, args, { cwd, cols: size(cols, 80), rows: size(rows, 24), name: 'xterm-256color', env: { ...process.env, ...env, ...hookEnv } });
+    } catch (e) { lease.finish('failed'); throw Object.assign(Error(e.message), { code: 'failed' }); }
+    const pty = { id, session, lease, pid: session.pid, cwd, cols: size(cols, 80), rows: size(rows, 24), meta: meta && typeof meta === 'object' ? JSON.parse(JSON.stringify(meta)) : null, startedAt: now() };
+    ptys.set(id, pty);
+    pump.attach(id, session);
+    lease.start(session.pid, {
+      input: text => session.write(text), resize: (c, r) => { session.resize(c, r); pty.cols = c; pty.rows = r; },
+      interrupt: () => session.write('\x03'),
+      cancel: () => { if (!lease.beginStop()) return; try { session.kill(); } catch {} }
+    });
+    session.onData(data => { if (!lease.current() || lease.stopping) return; pump.data(id, data); });
+    session.onExit(({ exitCode } = {}) => {
+      if (ptys.get(id) !== pty) return;
+      pump.detach(id);
+      ptys.delete(id);
+      const state = lease.stopping ? 'cancelled' : exitCode ? 'failed' : 'exited';
+      lease.finish(state);
+      broadcast('exit', { id, exitCode: exitCode ?? null, state, end: buffer.end(id) }, sub => sub.executions || sub.output === '*' || sub.output?.includes?.(id));
+      // 끝난 실행의 출력은 늦게 붙는 GUI가 마지막 화면을 볼 수 있게 잠시 남겼다가 지운다.
+      setTimeout(() => { if (!ptys.has(id)) buffer.drop(id); }, 60000).unref?.();
+      idleSince = now();
+      scheduleCheckpoint();
+    });
+    scheduleCheckpoint();
+    return describe(pty);
+  }
+
+  // ── 훅 ──
+  function onHook(paneId, state, event, session, run, meta) {
+    const data = { pane: paneId, state, event, session: session ?? null, run: run ?? null, meta: meta ?? null, at: now() };
+    const delivered = guiConnections().some(c => c.subs.some(s => s.executions));
+    if (delivered) broadcast('hook', data, sub => sub.executions);
+    else {
+      hookQueue.push(data);
+      if (hookQueue.length > maxHookQueue) hookQueue.shift();
+      // GUI가 없을 때 사람이 봐야 하는 사건(승인·입력 대기, 실패)이면 알린다(설계 §4.8: 트레이 전용 창을 띄운다).
+      if (state === 'waiting' || state === 'failed') onAttention(data);
+    }
+  }
+
+  // ── 요청 처리 ──
+  function ptyFor(data, expect) {
+    const pty = typeof data?.id === 'string' ? ptys.get(data.id) : null;
+    if (!pty) return { code: 'unknown-target' };
+    if (expect?.generation != null && expect.generation !== pty.lease.generation) return { code: 'stale-target' };
+    return { pty };
+  }
+  function inScope(pty, scope) { return protocol.sameProject(pty.cwd, scope?.project); }
+
+  function handle(conn, message) {
+    const id = message?.id ?? null;
+    if (!conn.ready) {
+      if (message?.op !== 'hello') return protocol.fail(id, 'invalid', { message: '첫 요청은 hello여야 합니다.' });
+      const given = Buffer.from(String(message?.auth?.token ?? ''));
+      if (given.length !== expected.length || !timingSafeEqual(given, expected)) return protocol.fail(id, 'unauthorized');
+      const version = protocol.negotiate(message.data?.versions ?? message.versions, info.protocols);
+      if (!version) return { ...protocol.fail(id, 'unsupported-version'), versions: info.protocols };
+      const client = message.data?.client ?? {};
+      conn.ready = true;
+      conn.kind = ['gui', 'cli'].includes(client.kind) ? client.kind : 'cli';
+      conn.clientVersion = typeof client.version === 'string' ? client.version.slice(0, 40) : null;
+      idleSince = now();
+      return protocol.reply(id, { version, epoch: info.epoch, pid: info.pid, serviceVersion: appVersion, leaseMs: 30000,
+        features: ['pty', 'subscribe', 'hooks', 'leases', 'checkpoint'], recovered: recovered.length, hooksQueued: hookQueue.length,
+        sameVersion: conn.clientVersion === appVersion });
+    }
+    const invalid = protocol.validate(message);
+    if (invalid) return protocol.fail(id, invalid);
+    const cached = protocol.classify(message.op) === 'exec' ? replay.get(id) : null;
+    if (cached) return cached;
+    const result = run(conn, message);
+    if (protocol.classify(message.op) === 'exec') replay.set(id, result);
+    return result;
+  }
+
+  function run(conn, { id, op, data = {}, scope, expect }) {
+    try {
+      switch (op) {
+        case 'ping': return protocol.reply(id, { at: now(), disk: diskError });
+        case 'status':
+        case 'runtime':
+        case 'live': return protocol.reply(id, { seq: runtime.inspect().seq, executions: [...ptys.values()].map(describe), gui: guiConnections().length, disk: diskError });
+        case 'recovered': {
+          const list = recovered.slice();
+          if (data.clear === true) { recovered = []; try { writeAtomic(files.recovered, recovered); } catch {} }
+          return protocol.reply(id, { recovered: list });
+        }
+        case 'subscribe': {
+          const sub = { id: protocol.newId(), executions: data.executions === true,
+            output: data.output === '*' ? '*' : Array.isArray(data.output) ? data.output.filter(x => typeof x === 'string').slice(0, 500) : [] };
+          conn.subs.push(sub);
+          const after = data.after ?? {};
+          // 응답을 먼저 보내고(구독 ID), 이어서 지나간 사건·출력을 재생한다.
+          setImmediate(() => replayTo(conn, sub, after));
+          const snapshot = runtime.reconnect(Number.isSafeInteger(after.seq) ? after.seq : -1);
+          return protocol.reply(id, { sub: sub.id, epoch: info.epoch, seq: runtime.inspect().seq, reset: !!snapshot.reset,
+            executions: [...ptys.values()].map(describe), ...(snapshot.reset ? {} : { events: snapshot.events }) });
+        }
+        case 'unsubscribe': conn.subs = conn.subs.filter(s => s.id !== data.sub); return protocol.reply(id, { ok: true });
+        case 'ack': {
+          if (primaryFor(data.id) === conn && Number.isFinite(data.count)) pump.ack(data.id, data.count);
+          return null;
+        }
+        case 'pty-spawn': {
+          if (conn.kind !== 'gui') return protocol.fail(id, 'cap-denied', { message: 'PTY는 창에서만 시작합니다.' });
+          if (!protocol.sameProject(data.cwd, scope.project)) return protocol.fail(id, 'out-of-scope');
+          const described = spawnPty(data);
+          leases.claim(described.generation, conn.owner);
+          return protocol.reply(id, described);
+        }
+        case 'pty-input':
+        case 'pty-resize':
+        case 'pty-close':
+        case 'claim':
+        case 'release': {
+          const found = ptyFor(data, expect);
+          if (found.code) return protocol.fail(id, found.code);
+          const { pty } = found;
+          if (!inScope(pty, scope)) return protocol.fail(id, 'out-of-scope');
+          const generation = pty.lease.generation;
+          if (op === 'claim') {
+            const claimed = leases.claim(generation, conn.owner, { takeover: data.takeover === true && conn.kind === 'gui' });
+            return claimed.ok ? protocol.reply(id, { until: claimed.until }) : protocol.fail(id, claimed.code);
+          }
+          if (op === 'release') return protocol.reply(id, { released: leases.release(generation, conn.owner) });
+          // 입력·크기·닫기는 소유자만. 비어 있으면 GUI는 자동으로 잡고, CLI는 먼저 claim해야 한다.
+          const held = leases.check(generation, conn.owner);
+          if (!held.ok) return protocol.fail(id, 'busy');
+          if (held.free) {
+            if (conn.kind !== 'gui') return protocol.fail(id, 'not-owner');
+            leases.claim(generation, conn.owner);
+          }
+          if (op === 'pty-input') {
+            if (typeof data.text !== 'string' || !data.text.length || data.text.length > 64 * 1024) return protocol.fail(id, 'invalid');
+            runtime.command({ kind: 'pty', id: pty.id, generation, op: 'input', args: [data.text] });
+            return protocol.reply(id, { ok: true });
+          }
+          if (op === 'pty-resize') {
+            if (!Number.isInteger(data.cols) || !Number.isInteger(data.rows) || data.cols < 1 || data.rows < 1 || data.cols > 1000 || data.rows > 1000) return protocol.fail(id, 'invalid');
+            runtime.command({ kind: 'pty', id: pty.id, generation, op: 'resize', args: [data.cols, data.rows] });
+            return protocol.reply(id, { cols: data.cols, rows: data.rows });
+          }
+          runtime.command({ kind: 'pty', id: pty.id, generation, op: 'cancel', args: [] });
+          return protocol.reply(id, { closing: true });
+        }
+        case 'shutdown': {
+          if (conn.kind !== 'gui') return protocol.fail(id, 'cap-denied');
+          if (data.mode === 'stop-all') {
+            const count = ptys.size;
+            for (const pty of [...ptys.values()]) { try { runtime.command({ kind: 'pty', id: pty.id, generation: pty.lease.generation, op: 'cancel', args: [] }); } catch {} }
+            return protocol.reply(id, { stopping: count });
+          }
+          if (data.mode === 'if-idle') {
+            if (ptys.size) return protocol.fail(id, 'busy', { message: '실행 중인 터미널이 있습니다.' });
+            setImmediate(() => stop('requested'));
+            return protocol.reply(id, { stopping: 0 });
+          }
+          return protocol.fail(id, 'invalid');
+        }
+        default: {
+          // 창이 해야 하는 명령(focus 등)은 연결된 창에 넘긴다. 없으면 no-gui.
+          if (protocol.classify(op) === 'gui') {
+            const gui = guiConnections().at(-1);
+            if (!gui) return protocol.fail(id, 'no-gui');
+            send(gui, protocol.event('gui-request', { op, data, scope }, { epoch: info.epoch }));
+            return protocol.reply(id, { forwarded: true });
+          }
+          return protocol.fail(id, 'unknown-op');
+        }
+      }
+    } catch (e) {
+      return protocol.fail(id, e.code && protocol.errors[e.code] ? e.code : 'failed', { message: String(e.message).slice(0, 200) });
+    }
+  }
+
+  function replayTo(conn, sub, after) {
+    if (sub.executions && hookQueue.length && conn.kind === 'gui') {
+      for (const data of hookQueue.splice(0)) send(conn, protocol.event('hook', data, { sub: sub.id, epoch: info.epoch }));
+    }
+    const ids = sub.output === '*' ? [...ptys.keys()] : sub.output;
+    for (const id of ids) {
+      const offset = Number.isSafeInteger(after.offsets?.[id]) ? after.offsets[id] : 0;
+      let cursor = offset;
+      for (let guard = 0; guard < 64; guard++) {
+        const read = buffer.read(id, cursor, 256 * 1024);
+        if (read.gap) send(conn, protocol.event('gap', { id, ...read.gap, reason: 'trimmed' }, { sub: sub.id, epoch: info.epoch }));
+        if (!read.data) break;
+        send(conn, protocol.event('output', { id, from: read.from, to: read.to, text: read.data, replay: true }, { sub: sub.id, epoch: info.epoch }));
+        cursor = read.to;
+      }
+    }
+  }
+
+  function onConnection(socket) {
+    const conn = { socket, ready: false, kind: 'cli', owner: protocol.newId(), subs: [], lagging: {}, closed: false };
+    connections.add(conn);
+    socket.setEncoding('utf8');
+    const read = protocol.lineReader(message => {
+      const response = handle(conn, message);
+      if (response) send(conn, response);
+      if (!conn.ready) socket.end();
+    }, { onOverflow: () => socket.destroy() });
+    socket.on('data', read);
+    socket.on('drain', () => {
+      for (const [ptyId, from] of Object.entries(conn.lagging)) {
+        const to = buffer.end(ptyId);
+        for (const sub of conn.subs) if (sub.output === '*' || sub.output?.includes?.(ptyId)) send(conn, protocol.event('gap', { id: ptyId, from, to, reason: 'slow-observer' }, { sub: sub.id, epoch: info.epoch }));
+        delete conn.lagging[ptyId];
+      }
+    });
+    const close = () => {
+      if (conn.closed) return;
+      conn.closed = true;
+      connections.delete(conn);
+      leases.drop(conn.owner);
+      idleSince = now();
+    };
+    socket.on('close', close);
+    socket.on('error', close);
+  }
+
+  function start() {
+    if (!claimOwner(files, info)) return false;
+    loadRecovered();
+    if (hookFactory) { try { hooks = hookFactory({ directory: path.join(files.folder, 'agent-hooks'), isPane: id => ptys.has(id), onEvent: onHook }); } catch (e) { log('hooks: ' + e.message); hooks = null; } }
+    return new Promise((resolve, reject) => {
+      server = net.createServer(onConnection);
+      server.on('error', reject);
+      server.listen(pipe, () => {
+        writeAtomic(files.connection, { ...info, pipe: pipePrefix + info.epoch, startedAt: now() });
+        checkpoint();
+        idleTimer = setInterval(() => {
+          if (ptys.size || guiConnections().length) { idleSince = now(); return; }
+          if (now() - idleSince >= idleMs) stop('idle');
+        }, Math.min(1000, Math.max(50, idleMs / 4)));
+        resolve(true);
+      });
+    });
+  }
+
+  function stop(reason = 'stop') {
+    if (stopped) return;
+    stopped = true;
+    clearInterval(idleTimer);
+    if (checkpointTimer) { clearTimeout(checkpointTimer); checkpointTimer = null; }
+    for (const pty of ptys.values()) { try { pty.session.kill(); } catch {} }
+    // 정상 종료(유휴·요청·신호): 실행을 스스로 끝냈으니 남은 실행이 없다고 적는다. 강제 종료·장애는 여기 오지 않아
+    // state.json에 실행이 남고, 다음 시작에서 recovered로 잡힌다.
+    { try { writeAtomic(files.state, { version: 1, epoch: info.epoch, pid: info.pid, appVersion, savedAt: now(), executions: [] }, { keepPrevious: true }); } catch {} }
+    for (const conn of connections) { try { conn.socket.destroy(); } catch {} }
+    hooks?.close?.();
+    const finish = () => {
+      if (readJson(files.connection)?.epoch === info.epoch) { try { fs.unlinkSync(files.connection); } catch {} }
+      if (readJson(files.owner)?.epoch === info.epoch) { try { fs.unlinkSync(files.owner); } catch {} }
+      onExit(reason);
+    };
+    if (server) server.close(finish); else finish();
+  }
+
+  return { start, stop, info, pipe, files, inspect: () => ({ ptys: [...ptys.values()].map(describe), connections: connections.size, recovered: recovered.slice(), hookQueue: hookQueue.length }) };
+}
+
+module.exports = { createService, paths, readCheckpoint, writeAtomic, claimOwner, SERVICE_PROTOCOL };
