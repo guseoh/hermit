@@ -169,12 +169,19 @@ export function fillProviderMenu(group, open) {
 export function buildProviderCard(card) {
   injectStyles();
   const status = node('p', 'settings-hub-muted', '확인 중…');
+  // 외부 공급자 전체 스위치(control.json providers, 기본 꺼짐). 꺼져 있으면 외부 공급자 채팅·점검을 거절한다.
+  const allow = node('input');
+  allow.type = 'checkbox';
+  allow.setAttribute('aria-label', '외부 공급자 허용');
+  allow.onchange = async () => { await window.hermitStatusControl?.setItem?.('providers', allow.checked); await refresh(); };
+  const allowRow = node('label', 'provider-approval-actions');
+  allowRow.append(allow, document.createTextNode(' 외부 공급자 허용 (기본 꺼짐 · HERMIT_PROVIDER_ADAPTER=0이면 늘 꺼짐)'));
   const list = node('div');
   const usage = node('div');
   const outbound = node('div');
   const form = buildForm(() => refresh());
   const body = node('div');
-  body.append(status, list, form, node('strong', 'provider-chip', '최근 30일 사용량(공급자별)'), usage, node('strong', 'provider-chip', '최근 바깥 전송(내용 없이 대상·크기만)'), outbound);
+  body.append(status, allowRow, list, form, node('strong', 'provider-chip', '최근 30일 사용량(공급자별)'), usage, node('strong', 'provider-chip', '최근 바깥 전송(내용 없이 대상·크기만)'), outbound);
   const box = card('외부 공급자 (채팅)', body);
   box.id = 'settings-providers';
   box.dataset.searchKeywords = '외부 공급자 provider api openai 로컬 모델 ollama 키 사용량 비용';
@@ -182,6 +189,7 @@ export function buildProviderCard(card) {
     let data;
     try { data = await api.providerList(); } catch (error) { status.textContent = '조회 실패: ' + error.message; return; }
     window.hermitProvidersLast = data;
+    allow.checked = data.allowed;
     status.textContent = `등록은 이 화면에서만 합니다. 채팅·CLI·MCP는 이름으로 고르기만 합니다. 키 암호화(safeStorage): ${data.secure ? '사용 가능' : '이 PC에서 사용 불가 — 키를 저장하지 않습니다'}.`;
     list.replaceChildren(...(data.providers.length ? data.providers.map(p => providerRow(p, refresh)) : [node('p', 'settings-hub-empty', '등록한 외부 공급자가 없습니다.')]));
     usage.replaceChildren(table(['공급자', '턴', '토큰(입력/출력)', '비용'], data.usage.map(u => [u.provider, String(u.turns), `${u.inputTokens} / ${u.outputTokens}`,

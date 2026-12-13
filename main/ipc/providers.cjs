@@ -5,7 +5,7 @@ module.exports = ({ handle, app, dialog, getWindow }) => {
   if (!app?.getPath) return;
   const host = providerHostFor(app);
   handle('provider-catalog', () => host.catalog());
-  handle('provider-list', () => ({ secure: host.store.secure(), providers: host.list(), usage: host.ledger.summary({ days: 30 }), outbound: host.ledger.readOutbound({ last: 20 }) }));
+  handle('provider-list', () => ({ allowed: host.allowed(), secure: host.store.secure(), providers: host.list(), usage: host.ledger.summary({ days: 30 }), outbound: host.ledger.readOutbound({ last: 20 }) }));
   handle('provider-save', (input, secret) => {
     const got = host.save(input && typeof input === 'object' ? input : {}, { secret: typeof secret === 'string' ? secret : undefined });
     // 키는 돌려주지 않는다.

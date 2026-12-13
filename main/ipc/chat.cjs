@@ -4,9 +4,9 @@ const { createChatRunner } = require('../chat-runner.cjs');
 const { capabilities } = require('../agent-diagnose.cjs');
 const { providerHostFor } = require('../provider-host.cjs');
 
-module.exports = ({ handle, probe, shellExe, send, app, sessionBus, capTokens = null, statusFile = null, service = () => null }) => {
-  // T25: 외부 공급자 등록·기록(창 프로세스). 시험 등 app이 없으면 쓰지 않는다.
-  const providerHost = app?.getPath ? providerHostFor(app) : null;
+module.exports = ({ handle, probe, shellExe, send, app, sessionBus, capTokens = null, statusFile = null, service = () => null, providerHost: injectedHost = null }) => {
+  // T25: 외부 공급자 등록·기록(창 프로세스). 시험은 감시용 호스트를 넣을 수 있고, app이 없으면 쓰지 않는다.
+  const providerHost = injectedHost ?? (app?.getPath ? providerHostFor(app) : null);
   const runner = createChatRunner({
     probe,
     shellExe,
@@ -37,6 +37,7 @@ module.exports = ({ handle, probe, shellExe, send, app, sessionBus, capTokens = 
     if (req?.provider && !['claude', 'codex'].includes(req.provider) && !providerHost?.isExternal(req.provider)) throw new Error('등록되지 않은 공급자입니다: ' + String(req.provider).slice(0, 48));
     // T25: 외부 공급자는 처음 보낼 때 대상과 보낼 범위를 확인받고, 서비스가 켜져 있어도 창 프로세스에서 돈다.
     if (providerHost?.isExternal(req?.provider)) {
+      if (!providerHost.allowed()) throw new Error('외부 공급자가 꺼져 있습니다. 설정 › 셸 & 에이전트 프로필 › 외부 공급자에서 켜세요(HERMIT_PROVIDER_ADAPTER=0이면 늘 꺼짐).');
       const ask = providerHost.needsConfirm(req.provider);
       if (ask) return { needsConfirm: ask };
       return runner.send({ ...req, capabilities: null, extraEnv: null });

@@ -26,7 +26,15 @@ const fail = (code, message, extra = {}) => { out({ ok: false, code, message, ..
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const runDir = id => path.join(RUNS, id);
 const readJson = file => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
-const writeJson = (file, value) => { const tmp = file + '.' + process.pid + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(value)); fs.renameSync(tmp, file); };
+// Windows(시험용 로컬 전송)에서는 다른 프로세스가 읽는 중이면 이름 바꾸기가 EPERM·EBUSY로 잠깐 실패한다 → 짧게 다시 시도.
+const writeJson = (file, value) => {
+  const tmp = file + '.' + process.pid + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(value));
+  for (let i = 0; ; i++) {
+    try { return fs.renameSync(tmp, file); }
+    catch (error) { if (i >= 40 || !['EPERM', 'EBUSY', 'EACCES'].includes(error.code)) throw error; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25); }
+  }
+};
 const expand = p => (p === '~' ? os.homedir() : p.startsWith('~/') ? path.join(os.homedir(), p.slice(2)) : p);
 function git(args, cwd, input) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', input, stdio: [input == null ? 'ignore' : 'pipe', 'pipe', 'pipe'], timeout: 30000, maxBuffer: 16 * 1024 * 1024 }).trim();
@@ -34,6 +42,19 @@ function git(args, cwd, input) {
 function alive(pid) { if (!pid) return false; try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } }
 function lineCount(file) {
   try { const text = fs.readFileSync(file, 'utf8'); return text ? text.split('\n').filter(Boolean).length : 0; } catch { return 0; }
+}
+// 사건 파일 끝의 exit 줄(감독자가 상태 파일을 쓰기 전에 사라져도 결과는 여기 남는다).
+function lastExit(file) {
+  try {
+    const fd = fs.openSync(file, 'r');
+    try {
+      const size = fs.fstatSync(fd).size, len = Math.min(size, 65536), buf = Buffer.alloc(len);
+      fs.readSync(fd, buf, 0, len, size - len);
+      const lines = buf.toString('utf8').split('\n').filter(Boolean).reverse();
+      for (const line of lines) { try { const e = JSON.parse(line); if (e.type === 'exit') return e; } catch {} }
+    } finally { fs.closeSync(fd); }
+  } catch {}
+  return null;
 }
 function expired(expiresAt) { return !Number.isSafeInteger(expiresAt) || expiresAt + SKEW_MS < Date.now(); }
 
@@ -65,8 +86,12 @@ function inspect(id) {
   const state = readJson(path.join(dir, 'state.json'));
   if (!state) return { ok: true, id, state: 'absent', seq: 0 };
   const seq = lineCount(path.join(dir, 'events.jsonl'));
-  // 감독자가 사라졌는데 끝 표시가 없으면 lost(결과 미확인).
-  if (!ENDED.has(state.state) && state.supervisorPid && !alive(state.supervisorPid)) state.state = 'lost';
+  // 감독자가 사라졌는데 상태 파일에 끝 표시가 없으면: 사건 파일에 exit 줄이 있으면 그 결과, 없으면 lost(결과 미확인).
+  if (!ENDED.has(state.state) && state.supervisorPid && !alive(state.supervisorPid)) {
+    const exit = lastExit(path.join(dir, 'events.jsonl'));
+    if (exit && ENDED.has(exit.state)) Object.assign(state, { state: exit.state, exitCode: exit.code ?? null, signal: exit.signal ?? null, endedAt: exit.at ?? null });
+    else state.state = 'lost';
+  }
   return { ok: true, ...state, seq };
 }
 
@@ -160,7 +185,8 @@ function supervise(id) {
     const cancelled = fs.existsSync(path.join(dir, 'cancel-requested'));
     const final = cancelled ? 'cancelled' : code === 0 ? 'exited' : 'failed';
     append({ type: 'exit', code, signal, state: final, dropped });
-    writeJson(statePath, { ...readJson(statePath), state: final, exitCode: code, signal, endedAt: Date.now() });
+    // 상태 파일을 못 써도 결과는 위 exit 줄에 남는다(inspect가 읽는다).
+    try { writeJson(statePath, { ...(readJson(statePath) ?? state), state: final, exitCode: code, signal, endedAt: Date.now() }); } catch {}
   });
 }
 

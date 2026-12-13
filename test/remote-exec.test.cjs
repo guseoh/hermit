@@ -187,3 +187,21 @@ test('로컬 변경 보내기(실행마다 따로 켬): 격리 작업트리에�
   assert.match(s.events.filter(e => e.type === 'output').map(e => e.data).join(''), /a changed locally/);
   assert.equal(fs.readFileSync(path.join(remoteWs, 'src', 'a.js'), 'utf8'), 'a\n', '원격 원래 체크아웃은 그대로');
 });
+
+test('감독자가 상태 파일을 못 쓰고 사라져도 사건 파일의 exit 줄로 결과를 판정하고, 없을 때만 lost', () => {
+  const { execFileSync } = require('node:child_process');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-remote-lost-'));
+  const runner = path.join(__dirname, '..', 'main', 'hermit-remote-runner.cjs');
+  const inspect = id => JSON.parse(execFileSync(process.execPath, [runner, 'inspect'], { input: JSON.stringify({ id }) + '\n', encoding: 'utf8', env: { ...process.env, HERMIT_REMOTE_HOME: home } }).trim().split('\n').at(-1));
+  const dead = 2 ** 22 + 12345; // 쓰이지 않는 PID
+  for (const [id, events, want] of [['r-exit', [{ seq: 1, type: 'output', data: 'x' }, { seq: 2, type: 'exit', code: 0, state: 'exited', at: 1 }], 'exited'],
+    ['r-none', [{ seq: 1, type: 'output', data: 'x' }], 'lost']]) {
+    const dir = path.join(home, 'runs', id);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ id, state: 'running', supervisorPid: dead }));
+    fs.writeFileSync(path.join(dir, 'events.jsonl'), events.map(e => JSON.stringify(e)).join('\n') + '\n');
+    const s = inspect(id);
+    assert.equal(s.state, want, id);
+    if (want === 'exited') assert.equal(s.exitCode, 0);
+  }
+});

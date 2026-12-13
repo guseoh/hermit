@@ -5,11 +5,18 @@ module.exports = async ({ evaluate, waitFor, assert, profile, shot, fs, path, fi
   const mockCli = path.join(__dirname, '..', 'fixtures', 'fake-provider', 'ndjson-cli.cjs');
   const server = await startMockApi();
   const cwd = fixtures?.[0]?.cwd ?? profile;
+  const { createControlStore } = require('../../main/control-store.cjs');
+  const control = createControlStore(profile, { env: {} });
+  control.set({ providers: false }, 'test');
   try {
     // 1) 설정 → 셸 & 에이전트 프로필 → 외부 공급자 카드에서 API 공급자 등록(키 포함).
     await evaluate('openAppSettings(); hermitSettingsHub.selectTab("profiles"); 0');
     await waitFor(() => evaluate('!!document.querySelector("#settings-providers")'), 'provider card');
     await waitFor(() => evaluate('/키 암호화/.test(document.querySelector("#settings-providers").textContent)'), 'provider card loaded');
+    // 외부 공급자 전체 스위치(기본 꺼짐)를 화면에서 켠다.
+    assert.equal(await evaluate('document.querySelector("#settings-providers input[aria-label=\'외부 공급자 허용\']").checked'), false);
+    await evaluate('document.querySelector("#settings-providers input[aria-label=\'외부 공급자 허용\']").click(); 0');
+    await waitFor(() => control.get().stored.providers === true, 'control.providers on');
     await evaluate(`(() => {
       const card = document.querySelector('#settings-providers');
       card.querySelector('details').open = true;
@@ -95,8 +102,14 @@ module.exports = async ({ evaluate, waitFor, assert, profile, shot, fs, path, fi
     await evaluate('document.querySelector("#settings-providers .provider-table")?.scrollIntoView({ block: "center" }); 0');
     await shot('tg9-usage');
     await evaluate('byId("app-settings").close(); 0');
+    // 외부 공급자를 끄면 보내기가 거절되고 요청이 나가지 않는다(G5 개별 기능 끄기).
+    control.set({ providers: false }, 'test');
+    const sentBefore = server.requests.length;
+    await evaluate(`${chat}.dispatchTurn('꺼진 뒤', []); 0`);
+    await waitFor(async () => /꺼져 있습니다/.test((await evaluate(`(()=>{const t=${chat}.turns.at(-1);return t?.errorMessage??'';})()`))), 'send refused when off', 10000);
+    assert.equal(server.requests.length, sentBefore, '꺼져 있으면 요청 0건');
     // 정리: 두 탭을 닫고 등록을 지운다.
     for (const id of [chatId, cliChat]) await evaluate(`(()=>{const c=hermitAgentChat.activeChats.get(${JSON.stringify(id)}); if(c) removeWorkAreaTab(c.tab); return 0;})()`);
     await evaluate(`Promise.all([api.providerRemove('mock-api'), api.providerRemove('mock-cli')])`);
-  } finally { await server.close(); }
+  } finally { control.set({ providers: false }, 'test'); await server.close(); }
 };

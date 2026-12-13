@@ -573,12 +573,50 @@ T26(이 커밋). 원격 PC의 한 파일 실행기 main/hermit-remote-runner.cjs
 
 ### G5. 외부 연동 승인
 
-- [ ] CLI·API·공급자·원격 호스트 호환성 표 작성
-- [ ] 읽기·실행·제어·승인·재개 권한 검증
-- [ ] 개별 기능 비활성화 검증
-- [ ] 연결 단절 이후 중복 실행 0건
-- [ ] 무단 데이터 전송 0건
-- [ ] 실제 검증 환경과 모의 환경 구분
+근거 시험: test/g5-gates.test.cjs(4), remote-exec(5), provider-external(6)·provider-builtin(6), local-api·execution-cli·mcp-server, 스모크 tg8·tg9·tg10. 모든 결과에 실제·모의를 적는다. **실제 SSH(WSL)와 실제 외부 API는 아직 확인하지 않았다**(사람 확인 대기).
+
+- [x] CLI·API·공급자·원격 호스트 호환성 표 작성 · 아래 표는 `node scripts/compat-table.cjs --write`가 지금 이 PC에서 점검 키트(host.check)·모의 원격 실행을 실제로 돌려 만든다(H5). 실제 SSH·실제 외부 API 행은 '실제 미확인'
+- [x] 읽기·실행·제어·승인·재개 권한 검증 · control 항목 8개마다 켬·끔, 환경 변수 끔(HERMIT_JOBS·REMOTE·PROVIDER_ADAPTER·MCP=0)이 설정보다 우선, HERMIT_CONTROL=0은 읽기 말고 모두 끔(g5-gates). 범위 토큰·자기 터미널 거절·에이전트 터미널(agentPanes)은 T24 시험. 외부 공급자 전체 스위치(control.providers, 기본 꺼짐)를 이번에 실제 차단에 연결(채팅 보내기·점검 거절, 설정 카드에 스위치, tg9)
+- [x] 개별 기능 비활성화 검증 · 원격·외부 공급자·MCP·독립 작업을 하나씩 끄면 그것만 거절되고 나머지는 그대로(g5-gates). 파이프라인은 끄면 거절(T24 시험)되고 다른 항목과 키가 따로라 서로 영향 없음(행렬 시험)
+- [x] 연결 단절 이후 중복 실행 0건 · 원격: issued.jsonl 먼저 기록·원격 멱등 시작·재연결은 같은 ID 구독만(remote-exec, tg10은 앱 재시작 뒤 다시 보내지 않음까지). 공급자: 흐름이 끊기면 STREAM_DISCONNECTED '결과 미확인'으로 끝내고 자동으로 다시 보내지 않음(재시도는 서버가 받지 않았다고 답한 408·429·503만). CLI 입력: 보내는 중 서비스가 끊기면 오류로 끝내고 다시 보내거나 창 경로로 넘기지 않음(g5-gates, PTY에 한 번만 닿음)
+- [x] 무단 데이터 전송 0건 · 시험용 감시: 모든 HTTP 호출을 기록하는 fetch로 공급자 꺼짐·처음 확인 전 0건, 확인 뒤 1건 = 바깥 전송 기록 1건. 모든 원격 전송 호출을 기록해 확인한 범위와 다르면 start 0건, 같은 확인으로 두 번 못 보냄, 꺼짐이면 cancel 0건(g5-gates). 스모크는 늘 로컬 전송·모의 서버라 실제 ssh·외부 HTTP를 부르지 않음. 바깥 전송 기록에는 내용(프롬프트) 없음(tg9·tg10)
+- [x] 실제 검증 환경과 모의 환경 구분 · 표의 '실제/모의' 칸. 실제: CLI(개발 빌드 electron RunAsNode, tg8)·내장 Claude·Codex(평소 채팅). 모의: 외부 CLI·API·원격(로컬 node 전송). 실제 미확인: WSL SSH(openssh-server·nodejs 설치 필요), 실제 외부 API(유료·사용자 승인 필요), 설치본 CLI 경로
+
+<!-- compat:start — node scripts/compat-table.cjs --write 가 만든다(2026-12-13 08:28). 손으로 고치지 않는다. -->
+
+**CLI 명령 · 로컬 API · MCP 도구** (같은 local-api 함수, 근거: 단위 시험·MCP=CLI 동등성·스모크 tg8 — 개발 빌드 electron RunAsNode로 실제 실행, 설치본 경로는 사람 확인)
+
+|대상|종류|읽기|실행|제어|승인|재개|권한(control)|
+|---|---|---|---|---|---|---|---|
+|hermit runs · executions() · hermit_runs|읽기|○|-|-|-|-|read(늘 허용)|
+|hermit run output/result/wait · output()/result()/wait() · hermit_output/wait|읽기|○|-|-|-|○ after로 이어 읽기|read|
+|hermit events · events() · hermit_events|읽기|○|-|-|-|○ after 순번|read|
+|hermit run start · start() · hermit_start|실행|-|○|-|-|-|start(기본 꺼짐)|
+|hermit run input · input() · hermit_input|제어|-|-|○|-|-|input(+에이전트 터미널은 agentPanes)|
+|hermit run cancel · cancel() · hermit_cancel|제어|-|-|○|-|-|input|
+|hermit pipeline·dag (창 켜져 있을 때)|제어|○|○|○|-|-|pipelines(기본 꺼짐)|
+|hermit token create(범위 토큰)|권한|-|-|-|-|-|토큰 범위 ⊂ control|
+|hermit-cli mcp(stdio, 도구 9개)|전체|○|○|○|-|-|mcp(기본 꺼짐) + 위 항목|
+
+**공급자** (점검 키트 host.check 결과, 실제 실행)
+
+|대상|종류|읽기(흐름)|실행|제어(취소)|승인|재개|점검 결과|실제/모의|
+|---|---|---|---|---|---|---|---|---|
+|Claude Code(내장)|채팅|○|○|○|권한 모드로 대신|○|선언 + 가짜 채팅 CLI 동등성 6건(어댑터 경로 = 예전 경로)|모의(가짜 CLI), 실제 CLI는 평소 채팅에서 씀|
+|Codex(내장)|채팅|○|○|○|권한 모드로 대신|○|선언 + 가짜 채팅 CLI 동등성 6건(어댑터 경로 = 예전 경로)|모의(가짜 CLI), 실제 CLI는 평소 채팅에서 씀|
+|Antigravity(내장)|없음|×|×|×|×|×|agy는 터미널 전용입니다. 채팅 탭은 Claude Code·Codex와 등록한 외부 공급자만 됩니다.|선언|
+|모의 외부 CLI(hermit-ndjson-v1)|채팅|○|○|○|○ 승인 카드(60초 뒤 거절)|×|응답 완료 263ms · 글 조각 2개 · 사용량 사건 받음 · 도구 사건 1개 → 승인 묻기·거절 답 보냄|모의(실제 실행)|
+|모의 API(openai-compatible)|채팅|○|○|○|×|×|응답 완료 126ms · 글 조각 2개 · 사용량 사건 받음|모의(실제 실행)|
+|실제 외부 API(openai-compatible)|채팅|?|?|?|×|×|사람 확인 대기(유료·키 필요, 로컬 서버면 비용 0)|실제 미확인|
+
+**원격 실행기** (등록 → 설치·해시 확인 → 시작 → 구독·끊김·재연결 → 결과 패치 → 취소)
+
+|대상|종류|읽기(구독)|실행|제어(취소)|승인|재개|점검 결과|실제/모의|
+|---|---|---|---|---|---|---|---|---|
+|모의 원격 실행기|원격 실행|○|○|○|× 비대화형(승인 없음)|○ 같은 ID 재연결|Node v22.17.1 · 실행기 1.0.0 해시 일치 · 끊김 뒤 재연결: 중복 0 · 결과 패치 1개 파일 · 취소: cancelled|모의(ssh 대신 로컬 node)|
+|실제 SSH 원격 실행기(WSL Ubuntu)|원격 실행|?|?|?|×|?|사람 확인 대기(WSL에 openssh-server·nodejs 설치 필요)|실제 미확인|
+
+<!-- compat:end -->
 
 ### 공통 완료 조건
 

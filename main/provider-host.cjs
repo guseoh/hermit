@@ -5,7 +5,8 @@ const { createProviderLedger } = require('./provider-ledger.cjs');
 const { cliTransport, apiTransport } = require('./provider-transports.cjs');
 const adapterModule = require('./provider-adapter.cjs');
 
-function createProviderHost({ root, secrets = null, providers = adapterModule.providers, fetchImpl, spawnImpl } = {}) {
+// control: control.json(외부 공급자 항목 providers, 기본 꺼짐·HERMIT_PROVIDER_ADAPTER=0이면 꺼짐). 없으면(단위 시험) 허용.
+function createProviderHost({ root, secrets = null, providers = adapterModule.providers, fetchImpl, spawnImpl, control = null } = {}) {
   const store = createProviderStore(root, { secrets });
   const ledger = createProviderLedger(root);
   const registered = new Map(); // 이름 → {json, off}
@@ -40,6 +41,7 @@ function createProviderHost({ root, secrets = null, providers = adapterModule.pr
   return {
     store, ledger, sync,
     isExternal: name => registered.has(String(name)),
+    allowed: () => !control || control.allowed('providers'),
     list: () => store.list().map(spec => ({ ...spec, ...scopeOf(spec), last: lastResult.get(spec.name) ?? null, suggestions: suggestionsFor(spec) })),
     catalog: () => providers.catalog(),
     // 처음 보낼 때 확인(설계 §4.3). 확인이 필요하면 화면에 보일 정보를, 아니면 null.
@@ -67,6 +69,7 @@ function createProviderHost({ root, secrets = null, providers = adapterModule.pr
     async check(name, { prompt = 'Hermit 호환성 점검입니다. ok 한 단어로만 답하세요.', timeoutMs = 60000 } = {}) {
       const provider = providers.get(name), spec = store.get(name);
       if (!provider || !spec) return { ok: false, items: [{ ok: false, text: '등록되지 않은 공급자입니다.' }] };
+      if (control && !control.allowed('providers')) return { ok: false, items: [{ ok: false, text: '외부 공급자가 꺼져 있습니다(설정에서 켜기, HERMIT_PROVIDER_ADAPTER=0이면 늘 꺼짐).' }] };
       const items = [], seen = { text: 0, usage: 0, tool: 0 };
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -82,9 +85,10 @@ function createProviderHost({ root, secrets = null, providers = adapterModule.pr
       items.push({ ok: seen.text > 0, text: seen.text > 0 ? `글 조각 ${seen.text}개` : '글 응답이 없습니다.' });
       if (provider.capabilities.usage) items.push({ ok: seen.usage > 0, text: seen.usage > 0 ? '사용량 사건 받음' : '사용량을 지원한다고 했지만 받지 못했습니다(선언에서 usage를 끄면 비용 칸이 비게 됩니다).' });
       if (seen.tool && !provider.capabilities.approval) items.push({ ok: false, text: '도구 사건이 왔지만 approval을 선언하지 않아 모두 거절됩니다.' });
+      if (seen.tool && provider.capabilities.approval) items.push({ ok: true, text: `도구 사건 ${seen.tool}개 → 승인 묻기·거절 답 보냄` });
       const ok = items.every(i => i.ok);
       lastResult.set(name, { at: new Date().toISOString(), ok, message: items[0].text });
-      return { ok, ms, items };
+      return { ok, ms, items, seen };
     }
   };
   function suggestionsFor(spec) {
@@ -103,7 +107,8 @@ function providerHostFor(app) {
   const { safeStorage } = require('electron');
   const secrets = { available: () => { try { return safeStorage.isEncryptionAvailable(); } catch { return false; } },
     encrypt: text => safeStorage.encryptString(text), decrypt: buffer => safeStorage.decryptString(buffer) };
-  shared = createProviderHost({ root: app.getPath('userData'), secrets });
+  const { createControlStore } = require('./control-store.cjs');
+  shared = createProviderHost({ root: app.getPath('userData'), secrets, control: createControlStore(app.getPath('userData')) });
   return shared;
 }
 
