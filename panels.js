@@ -19,21 +19,28 @@ let onWorkspaceLayoutChanged;
 const panelDirections = { right: '오른쪽', down: '아래', left: '왼쪽', up: '위' };
 
 // Icons come from icons.js (Lucide) or hermitIconPack (Nerd Font / ASCII).
+// 이름마다 한 번 만든 SVG를 복제한다(왼쪽 목록을 그릴 때마다 요소·속성을 새로 만들던 비용, 13행에서 약 1.7ms).
+const panelIconTemplates = new Map();
 function setPanelIconSvg(element, name) {
   const nodes = iconNodes[name];
   if (!element || !nodes) return;
-  const ns = 'http://www.w3.org/2000/svg';
-  const icon = document.createElementNS(ns, 'svg');
-  icon.setAttribute('viewBox', '0 0 24 24');
-  icon.setAttribute('aria-hidden', 'true');
-  icon.classList.add('workbench-icon');
-  icon.dataset.iconName = name;
-  for (const [tag, attributes] of nodes) {
-    const child = document.createElementNS(ns, tag);
-    for (const [key, value] of Object.entries(attributes)) child.setAttribute(key, value);
-    icon.append(child);
+  let template = panelIconTemplates.get(name);
+  if (!template || template.nodes !== nodes) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const icon = document.createElementNS(ns, 'svg');
+    icon.setAttribute('viewBox', '0 0 24 24');
+    icon.setAttribute('aria-hidden', 'true');
+    icon.classList.add('workbench-icon');
+    icon.dataset.iconName = name;
+    for (const [tag, attributes] of nodes) {
+      const child = document.createElementNS(ns, tag);
+      for (const [key, value] of Object.entries(attributes)) child.setAttribute(key, value);
+      icon.append(child);
+    }
+    template = { nodes, icon };
+    panelIconTemplates.set(name, template);
   }
-  element.replaceChildren(icon);
+  element.replaceChildren(template.icon.cloneNode(true));
 }
 window.setPanelIconSvg = setPanelIconSvg;
 function setPanelIcon(element, name) {

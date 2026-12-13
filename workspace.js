@@ -492,15 +492,34 @@ let projectSectionOpen = localStorage.getItem('hermit-project-section') !== 'clo
 let singleProjectView = false;
 let currentSplitSnapshot = { panels: [], rects: [] };
 
+// 분할 패널 위치(행의 위치 글리프용). 예전에는 목록을 그릴 때마다 getBoundingClientRect로 재서, 바로 앞에서
+// 바뀐 DOM(탭 전환·상태 칩) 때문에 레이아웃을 강제로 다시 계산했다(탭 13개에서 회당 약 10ms, U3 잔여).
+// 이제 패널 구성(순서 포함)이 바뀔 때만 바로 재고, 크기 변화는 ResizeObserver가 레이아웃 뒤에 재서 목록을 다시 그린다.
+// 같은 분할 안에서 위치만 바뀌려면 형제 패널의 크기가 바뀌므로 크기 감시로 충분하다.
+function measureSplitRects(panels) {
+  return panels.length > 1 ? panels.map(p => {
+    const r = p.getBoundingClientRect();
+    return { left: r.left, top: r.top, width: r.width, height: r.height };
+  }) : [];
+}
+const splitResizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+  const { panels, rects } = currentSplitSnapshot;
+  if (!panels.length || panels.some(p => !p.isConnected)) return;
+  const next = measureSplitRects(panels);
+  if (JSON.stringify(next) === JSON.stringify(rects)) return;
+  currentSplitSnapshot = { panels, rects: next };
+  scheduleSidebarRuns();
+}) : null;
 function captureSplitSnapshot() {
   const panels = leaves();
-  const rects = panels.length > 1
-    ? panels.map(p => {
-      const r = p.getBoundingClientRect();
-      return { left: r.left, top: r.top, width: r.width, height: r.height };
-    })
-    : [];
-  currentSplitSnapshot = { panels, rects };
+  const previous = currentSplitSnapshot.panels;
+  const same = splitResizeObserver && panels.length === previous.length && panels.every((p, i) => p === previous[i]);
+  if (same) return;
+  if (splitResizeObserver) {
+    for (const p of previous) if (!panels.includes(p)) splitResizeObserver.unobserve(p);
+    for (const p of panels) if (!previous.includes(p)) splitResizeObserver.observe(p);
+  }
+  currentSplitSnapshot = { panels, rects: measureSplitRects(panels) };
 }
 
 function terminalRow(item) {

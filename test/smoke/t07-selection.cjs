@@ -104,6 +104,20 @@ module.exports = async ({ command, evaluate, waitFor, sleep, assert, fixtures })
     })()`);
     console.log('T07 split', JSON.stringify(split));
     assert.deepEqual(split, { first: [true, true], second: [true, true], pinned: [true, true] });
+    // 4-1) 위치 글리프: 목록을 그릴 때 패널 위치를 강제로 재지 않는다(ResizeObserver로 캐시). 분할 비율만 바꿔도 글리프가 따라 바뀌어야 한다.
+    const loc = await evaluate(`(async()=>{
+      const b=window.__selSplit, split=b.tab.workArea.panel.closest('.workspace-split');
+      const width=()=>byId('terminal-rows').querySelector('[data-terminal-row="'+CSS.escape(b.id)+'"] .terminal-loc-glyph rect.loc-cell-target')?.getAttribute('width')??null;
+      tasksSidebar();
+      const before=width();
+      split.style.setProperty('--panel-ratio','25%');
+      let after=before;
+      for(let i=0;i<40 && after===before;i++){ await new Promise(r=>setTimeout(r,50)); after=width(); }
+      split.style.removeProperty('--panel-ratio');
+      return {before,after};
+    })()`);
+    console.log('T07 loc glyph', JSON.stringify(loc));
+    assert.ok(loc.before !== null && loc.after !== null && Number(loc.after) > Number(loc.before), '분할 비율을 바꾸면 위치 글리프가 따라 바뀐다: ' + JSON.stringify(loc));
     // 선택 표시 p95 목표 50ms: 로컬 측정이 47~54ms로 경계라 기본 실행(릴리스 스모크)에서는 기록만, 엄격 모드에서 단언한다.
     if (process.env.HERMIT_PERF_STRICT === '1') assert.ok(p95 <= 50, 'selection p95 ' + p95.toFixed(1) + 'ms');
   } finally {
