@@ -901,6 +901,9 @@ function typedCommand(pane) {
     if (!line) break;
     text += line.translateToString(true, row === start ? pane.prompt.column : 0);
   }
+  // 2줄 내장 프롬프트(경로·브랜치\n❯ )가 길면 경로만으로 80자를 넘어 실제 입력이 잘린다. 프롬프트 기호 뒤만 읽는다.
+  const arrow = text.lastIndexOf('❯');
+  if (arrow >= 0) text = text.slice(arrow + 1);
   return text.trim().slice(0, 80);
 }
 // 터미널을 보면 확인하지 않은 결과를 본 것으로 한다.
