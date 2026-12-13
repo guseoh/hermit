@@ -3,7 +3,7 @@ const path = require('node:path');
 const { createChatRunner } = require('../chat-runner.cjs');
 const { capabilities } = require('../agent-diagnose.cjs');
 
-module.exports = ({ handle, probe, shellExe, send, app, sessionBus, capTokens = null, statusFile = null }) => {
+module.exports = ({ handle, probe, shellExe, send, app, sessionBus, capTokens = null, statusFile = null, service = () => null }) => {
   const runner = createChatRunner({
     probe,
     shellExe,
@@ -30,8 +30,14 @@ module.exports = ({ handle, probe, shellExe, send, app, sessionBus, capTokens = 
         if (token) extraEnv = { HERMIT_CAP: token, ...(file ? { HERMIT_STATUS_FILE: file } : {}) };
       } else capTokens.revoke(req.chatId);
     }
+    // T22: 실행 서비스가 켜져 있으면 서비스가 채팅 실행을 가진다(창을 닫아도 턴이 끝까지 돈다). 사건은 main.cjs가 받아 넘긴다.
+    const host = service();
+    if (host) return host.chatSend({ ...req, capabilities: caps, extraEnv });
     return runner.send({ ...req, capabilities: caps, extraEnv });
   });
-  handle('chat-abort', chatId => runner.abort(chatId));
+  handle('chat-abort', chatId => { const host = service(); return host ? host.chatAbort(chatId) : runner.abort(chatId); });
+  // 다시 켠 창: 서비스에서 진행 중이거나 막 끝난 채팅 목록, 그 턴의 사건 재생.
+  handle('chat-live', () => service()?.chatLive().catch(() => []) ?? []);
+  handle('chat-replay', chatId => typeof chatId === 'string' ? service()?.chatReplay(chatId) ?? { active: false, events: 0 } : null);
   app?.on?.('before-quit', () => runner.shutdown());
 };

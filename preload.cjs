@@ -194,6 +194,8 @@ contextBridge.exposeInMainWorld('workbench', {
   capPaneAdd: (conversationId, paneId, runId, nodeId) => ipcRenderer.invoke('cap-pane-add', conversationId, paneId, runId, nodeId),
   capForget: conversationId => ipcRenderer.invoke('cap-forget', conversationId),
   chatAbort: chatId => ipcRenderer.invoke('chat-abort', chatId),
+  chatLive: () => ipcRenderer.invoke('chat-live'),
+  chatReplay: chatId => ipcRenderer.invoke('chat-replay', chatId),
   onChatEvent: callback => ipcRenderer.on('chat-event', (_, payload) => callback(payload)),
   sessionWatch: spec => ipcRenderer.invoke('session-watch', spec),
   sessionUnwatch: key => ipcRenderer.invoke('session-unwatch', key),

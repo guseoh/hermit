@@ -164,3 +164,29 @@ test('버전이 다르면: 실행이 없을 때 옛 서비스를 끝내고 새 �
     older.stop();
   } finally { w.cleanup(); }
 });
+
+test('채팅 재생: 재생 중 새로 온 사건은 재생 뒤에, 같은 사건은 한 번만 넘긴다', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-host-'));
+  let emit, runs = new Set();
+  const service = createService({ root, appVersion: '1.0.0', ptyFactory: fakePty().factory, checkpointDelay: 5,
+    chatFactory: ({ sendEvent }) => { emit = sendEvent; return { send: req => { runs.add(req.chatId); return { ok: true }; }, abort: () => true, shutdown() {}, activeCount: () => runs.size }; } });
+  await service.start();
+  const ensureImpl = async () => ({ info: client.locate(root) });
+  const got = [];
+  const h = createServiceHost({ root, appVersion: '1.0.0', ensureImpl, retryMs: [20], onChat: p => got.push(p.text ?? p.type) });
+  try {
+    await h.start();
+    await h.chatSend({ chatId: 'c1', cwd: repo, prompt: 'x' });
+    emit({ chatId: 'c1', type: 'delta', text: '1' });
+    await wait(() => got.length === 1);
+    got.length = 0;
+    // 재생을 요청하는 바로 그 틱에 새 사건이 온다: 재생(1) → 새 사건(2) 순서여야 한다.
+    const replay = h.chatReplay('c1');
+    emit({ chatId: 'c1', type: 'delta', text: '2' });
+    const result = await replay;
+    await wait(() => got.includes('2'));
+    assert.deepEqual(got, ['1', '2']);
+    assert.equal(result.active, true);
+    assert.deepEqual((await h.chatLive()).map(c => c.chatId), ['c1']);
+  } finally { h.stop(); service.stop('test'); setTimeout(() => fs.rmSync(root, { recursive: true, force: true }), 200); }
+});

@@ -44,6 +44,27 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fs, path, fixtures, 
     await evaluate(`closeTab(panes.get(${JSON.stringify(id)}).tab, { confirm: false }); true`);
     await waitFor(async () => !(await conn.request('live')).executions.some(e => e.id === id), 'service pty closed with tab', 15000);
     conn.close();
+
+    // 채팅(T22-c): 턴 도중 앱을 강제로 꺼도 서비스가 턴을 끝까지 돌리고, 다시 켠 탭이 그 턴을 처음부터 이어 받는다(중복 없음).
+    // 가짜 Claude CLI(네트워크·비용 없음): 600ms마다 조각 하나, 10개.
+    const fakeDir = path.join(profile, 'fake-chat');
+    fs.mkdirSync(fakeDir, { recursive: true });
+    for (const file of ['fake-chat.cjs', 'claude.cmd']) fs.copyFileSync(path.join(__dirname, '..', 'fixtures', 'fake-chat', file), path.join(fakeDir, file));
+    const chatId = await evaluate(`(async()=>{
+      localStorage.setItem('agent-exe-claude', ${JSON.stringify(path.join(fakeDir, 'claude.cmd'))});
+      const ctl = openAgentChatTab({ provider: 'claude', cwd: ${JSON.stringify(fixtures[0].cwd)} });
+      window.__chat = ctl;
+      ctl.dispatchTurn('서비스 재연결 시험', []);
+      return ctl.chatId;
+    })()`);
+    const turnText = `(()=>{const c=window.hermitAgentChat.activeChats.get(${JSON.stringify(chatId)});const t=c?.turns.at(-1);return t?{text:t.assistantText,status:t.status}:null;})()`;
+    await waitFor(async () => /part-2 /.test((await evaluate(turnText))?.text ?? ''), 'chat streaming before restart', 30000);
+    await sleep(1500);   // 대화 저장(진행 중 상태)과 배치 저장
+    await evaluate('saveWorkbenchLayout(); true');
+    await restart();
+    const turn = await waitFor(async () => { const t = await evaluate(turnText); return t?.status === 'done' ? t : null; }, 'restored chat turn finished', 40000);
+    const parts = turn.text.match(/part-\d+ /g) ?? [];
+    assert.deepEqual(parts, Array.from({ length: 10 }, (_, i) => 'part-' + (i + 1) + ' '), '다시 켠 탭이 턴 전체를 순서대로 한 번씩 받음: ' + turn.text);
   } finally {
     fs.rmSync(settings, { force: true });
     // 시험 프로필의 서비스만 끈다.

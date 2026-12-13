@@ -15,16 +15,19 @@ function gapLine({ from, to, reason }) {
 function createServiceHost({
   root, appDir, execPath, appVersion = '0.0.0', env = process.env, entry,
   ensureImpl = client.ensure, connectImpl = client.connect, locateImpl = client.locate,
-  onOutput = () => {}, onExit = () => {}, onHook = () => {}, onWarning = () => {}, onState = () => {}, onGuiRequest = () => {},
+  onOutput = () => {}, onExit = () => {}, onHook = () => {}, onWarning = () => {}, onState = () => {}, onGuiRequest = () => {}, onChat = () => {},
   log = () => {}, retryMs = [300, 600, 1200, 2500, 5000]
 }) {
   let conn = null, epoch = null, stopped = false, connecting = null, state = 'offline', mismatch = null;
   const attached = new Map();   // id → { cwd, generation, offset }
+  // 채팅: 마지막으로 받은 순번(연결만 끊겼다 다시 붙으면 그 뒤부터). 재생 중인 채팅은 새 사건을 잠시 모았다가 재생 뒤에 흘린다.
+  let chatSeq = null;
+  const replaying = new Map();  // chatId → [{seq, payload}]
 
   function setState(next, extra = {}) { state = next; onState({ state, mismatch, ...extra }); }
   const scope = id => ({ project: attached.get(id)?.cwd });
 
-  function onEvent(ev, data) {
+  function onEvent(ev, data, message) {
     if (stopped) return;
     if (ev === 'output') {
       const item = attached.get(data.id);
@@ -44,6 +47,12 @@ function createServiceHost({
       if (!attached.has(data.id)) return;
       attached.delete(data.id);
       onExit(data.id, { exitCode: data.exitCode, state: data.state });
+    } else if (ev === 'chat') {
+      const seq = message?.seq ?? null;
+      if (Number.isSafeInteger(seq)) chatSeq = Math.max(chatSeq ?? 0, seq);
+      const held = replaying.get(data?.chatId);
+      if (held) held.push({ seq, payload: data });
+      else onChat(data);
     } else if (ev === 'hook') onHook(data);
     else if (ev === 'warning') onWarning(data);
     else if (ev === 'gui-request') onGuiRequest(data);
@@ -71,7 +80,10 @@ function createServiceHost({
     const previous = epoch;
     epoch = next.hello.epoch;
     conn = next;
-    await next.request('subscribe', { executions: true });
+    // 같은 서비스에 다시 붙으면 끊긴 동안의 채팅 사건을 받는다. 처음 붙거나 서비스가 바뀌었으면 지금부터(재생은 chatReplay로).
+    const sameService = previous && previous === epoch;
+    const subscribed = await next.request('subscribe', { executions: true, chat: true, ...(sameService && chatSeq != null ? { after: { chatSeq } } : {}) });
+    if (!sameService) chatSeq = subscribed.chatSeq ?? 0;
     if (previous && previous !== epoch) {
       // 서비스가 바뀌었다: 붙어 있던 터미널은 이전 서비스와 함께 끝났다.
       for (const [id] of [...attached]) { attached.delete(id); onExit(id, { exitCode: null, state: 'failed', reason: 'service-lost' }); }
@@ -143,6 +155,21 @@ function createServiceHost({
     ack(id, count) { if (conn && attached.has(id)) conn.notify('ack', { id, count }); },
     async recovered(clear = false) { const c = await ready(); return (await c.request('recovered', { clear })).recovered; },
     async shutdown(mode) { const c = await ready(); return c.request('shutdown', { mode }); },
+    async chatSend(req) { const c = await ready(); return c.request('chat-send', { req }, { scope: { project: req?.cwd || 'none' } }); },
+    async chatAbort(chatId) { const c = await ready(); return (await c.request('chat-abort', { chatId }, { scope: { project: 'none' } })).aborted; },
+    async chatLive() { const c = await ready(); return (await c.request('chat-live')).chats; },
+    // 다시 켠 창의 채팅 탭: 진행 중(또는 막 끝난) 턴의 사건을 처음부터 순서대로 흘린다. 그 사이 새로 온 사건은 재생 뒤에.
+    async chatReplay(chatId) {
+      const c = await ready();
+      replaying.set(chatId, []);
+      try {
+        const result = await c.request('chat-replay', { chatId });
+        for (const ev of result.events) { const { seq, ...payload } = ev; onChat(payload); }
+        const last = result.events.at(-1)?.seq ?? result.seq;
+        for (const item of replaying.get(chatId) ?? []) if (!(item.seq <= last)) onChat(item.payload);
+        return { active: result.active, events: result.events.length, trimmed: !!result.trimmed };
+      } finally { replaying.delete(chatId); }
+    },
     liveCount: () => attached.size,
     stop() { stopped = true; conn?.close(); conn = null; setState('offline'); }
   };

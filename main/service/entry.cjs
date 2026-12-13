@@ -29,8 +29,28 @@ const { createHookServer } = require(path.join(appDir, 'agent-hooks.cjs'));
 const idleMs = Number(process.env.HERMIT_SERVICE_IDLE_MS) > 0 ? Number(process.env.HERMIT_SERVICE_IDLE_MS) : 10 * 60 * 1000;
 let attentionAt = 0;
 
+// 독립 작업 승인 조정자(설계 §4.3 C): 서비스가 살아 있는 동안 서비스 안에서 돈다. 작업자는 지금처럼 작업별 프로세스다.
+// 이미 따로 도는 조정자가 있으면 그것이 끝날 때(5초 유휴) 넘겨받는다. HERMIT_SERVICE_JOBS=0이면 옮기지 않는다.
+let jobs = null;
+function tryJobs() {
+  if (jobs || process.env.HERMIT_SERVICE_JOBS === '0') return;
+  try { jobs = require(path.join(appDir, 'main', 'job-service.cjs')).serve(root, { idleExit: false }); if (jobs) log('jobs coordinator ' + jobs.epoch); }
+  catch (e) { log('jobs ' + e.message); jobs = null; }
+}
+const jobsTimer = setInterval(tryJobs, 3000);
+jobsTimer.unref();
+const jobsHost = { state: () => ({ hosted: !!jobs, epoch: jobs?.epoch ?? null }), active: () => jobs ? jobs.active() : false, close: () => { clearInterval(jobsTimer); jobs?.close(); jobs = null; } };
+
+// 채팅 실행기(설계 §4.3 B): 공급자 확인(probe)은 앱과 같은 모듈을 쓴다.
+const shellExe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+const chatFactory = process.env.HERMIT_SERVICE_CHAT === '0' ? null : ({ sendEvent }) => {
+  const { probe, useProbeCache } = require(path.join(appDir, 'agent.cjs'));
+  useProbeCache(path.join(root, 'agents.json'));
+  return require(path.join(appDir, 'main', 'chat-runner.cjs')).createChatRunner({ probe, shellExe, sendEvent });
+};
+
 const service = createService({
-  root, appVersion, idleMs, log,
+  root, appVersion, idleMs, log, jobsHost, chatFactory,
   ptyFactory: (file, args, options) => pty.spawn(file, args, options),
   hookFactory: ({ directory, isPane, onEvent }) => createHookServer({ directory, script: path.join(appDir, 'agent-hook.ps1'), isPane, onEvent }),
   onAttention: () => {
@@ -51,4 +71,5 @@ process.on('SIGINT', () => service.stop('signal'));
 Promise.resolve(service.start()).then(ok => {
   if (!ok) { log('another service owns ' + root); process.exit(0); }
   log('started pid ' + process.pid + ' v' + appVersion);
+  tryJobs();
 }, e => { log('start failed ' + (e?.stack ?? e)); process.exit(1); });

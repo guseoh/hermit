@@ -61,7 +61,7 @@
 
 <!-- call-map:begin (scripts/call-map.cjs가 생성 · 손으로 고치지 않는다) -->
 
-### IPC 채널 220개
+### IPC 채널 222개
 
 |채널|종류|preload API|메인 처리|메인 발신|렌더러 호출처|
 |---|---|---|---|---|---|
@@ -96,7 +96,9 @@
 |`cap-forget`|invoke|capForget|main/ipc/cap.cjs|—|renderer/views/chat-tab.mjs|
 |`cap-pane-add`|invoke|capPaneAdd|main/ipc/cap.cjs|—|renderer/agents/dag-runner.mjs|
 |`chat-abort`|invoke|chatAbort|main/ipc/chat.cjs|—|renderer/views/chat-tab.mjs|
-|`chat-event`|event|onChatEvent|—|—|renderer/views/chat-tab.mjs|
+|`chat-event`|event|onChatEvent|—|main.cjs|renderer/views/chat-tab.mjs|
+|`chat-live`|invoke|chatLive|main/ipc/chat.cjs|—|renderer/views/chat-tab.mjs|
+|`chat-replay`|invoke|chatReplay|main/ipc/chat.cjs|—|renderer/views/chat-tab.mjs|
 |`chat-send`|invoke|chatSend|main/ipc/chat.cjs|—|renderer/views/chat-tab.mjs|
 |`checkpoint-clear`|invoke|checkpointClear|main.cjs|—|workspace.js|
 |`checkpoint-create`|invoke|checkpointCreate|main.cjs|—|renderer.js, renderer/agents/turns-queue.mjs, renderer/views/chat-tab.mjs|

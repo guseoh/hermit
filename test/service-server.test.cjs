@@ -295,8 +295,91 @@ test('GUI 전용 명령: 창이 없으면 no-gui, 있으면 창에 넘긴다. st
     await gui.request('pty-spawn', { id: 'p1', file: 'x.exe', cwd: repo }, { scope });
     await gui.request('pty-spawn', { id: 'p2', file: 'x.exe', cwd: repo }, { scope });
     await assert.rejects(cli.request('shutdown', { mode: 'stop-all' }), e => e.code === 'cap-denied');
-    assert.deepEqual(await gui.request('shutdown', { mode: 'stop-all' }), { stopping: 2 });
+    assert.deepEqual(await gui.request('shutdown', { mode: 'stop-all' }), { stopping: 2, chats: 0 });
     await wait(() => a.service.inspect().ptys.length === 0);
     cli.close(); gui.close();
   } finally { cleanup(a); }
+});
+
+function fakeChat() {
+  const runs = new Map();
+  let emit;
+  return {
+    runs,
+    factory: ({ sendEvent }) => {
+      emit = sendEvent;
+      return {
+        send: req => { if (req.prompt === 'fail') throw new Error('공급자 없음'); runs.set(req.chatId, req); return { ok: true, chatId: req.chatId }; },
+        abort: id => { if (!runs.has(id)) return false; runs.delete(id); emit({ chatId: id, type: 'aborted' }); return true; },
+        shutdown() {}, activeCount: () => runs.size
+      };
+    },
+    emit: (id, ev) => emit({ chatId: id, ...ev }),
+    finish: id => { runs.delete(id); emit({ chatId: id, type: 'done', sessionId: 's1' }); }
+  };
+}
+
+test('채팅: 창이 끊겨도 턴이 계속되고, 같은 서비스에 다시 붙으면 놓친 사건을, 새 창은 그 턴을 처음부터 받는다', async () => {
+  const chat = fakeChat();
+  const a = await boot({ options: { chatFactory: chat.factory } });
+  try {
+    const events1 = [];
+    const gui = await open(a.root, 'gui', events1);
+    assert.ok(gui.hello.features.includes('chat'));
+    const sub = await gui.request('subscribe', { chat: true });
+    await gui.request('chat-send', { req: { chatId: 'c1', cwd: repo, prompt: 'hi', provider: 'claude' } }, { scope });
+    chat.emit('c1', { type: 'delta', text: 'A' });
+    await wait(() => events1.some(([ev, d]) => ev === 'chat' && d.text === 'A'));
+    const cli = await open(a.root, 'cli');
+    await assert.rejects(cli.request('chat-send', { req: { chatId: 'c2', cwd: repo, prompt: 'x' } }, { scope }), e => e.code === 'cap-denied');
+    await assert.rejects(gui.request('chat-send', { req: { chatId: 'c2', cwd: 'C:\\Other', prompt: 'x' } }, { scope }), e => e.code === 'out-of-scope');
+    await assert.rejects(gui.request('chat-send', { req: { chatId: 'c1', cwd: repo, prompt: 'x' } }, { scope }), e => e.code === 'duplicate', '진행 중인 채팅에 두 번째 턴 없음');
+    await assert.rejects(gui.request('chat-send', { req: { chatId: 'c3', cwd: repo, prompt: 'fail' } }, { scope }), e => e.code === 'failed' && /공급자 없음/.test(e.message));
+    assert.deepEqual(chat.runs.size, 1);
+    gui.destroy();
+    await wait(() => a.service.inspect().connections === 1);
+    chat.emit('c1', { type: 'delta', text: 'B' });
+    // 같은 서비스에 다시 붙음: 마지막 순번 뒤만.
+    const lastSeq = 1;   // A가 1, B가 2
+    const events2 = [];
+    const gui2 = await open(a.root, 'gui', events2);
+    await gui2.request('subscribe', { chat: true, after: { chatSeq: lastSeq } });
+    await wait(() => events2.some(([ev, d]) => ev === 'chat' && d.text === 'B'));
+    assert.deepEqual(events2.filter(([ev]) => ev === 'chat').map(([, d]) => d.text), ['B']);
+    // 새 창: 목록과 재생(턴 처음부터).
+    const { chats } = await gui2.request('chat-live');
+    assert.deepEqual(chats.map(c => [c.chatId, c.active]), [['c1', true]], '실패한 시작(c3)은 진행 중으로 남지 않는다');
+    const replay = await gui2.request('chat-replay', { chatId: 'c1' });
+    assert.deepEqual(replay.events.map(e => e.text), ['A', 'B']);
+    assert.equal(replay.active, true);
+    // 턴이 진행 중이면 유휴 종료·if-idle 종료를 막는다.
+    await assert.rejects(gui2.request('shutdown', { mode: 'if-idle' }), e => e.code === 'busy');
+    chat.finish('c1');
+    await wait(() => events2.some(([ev, d]) => ev === 'chat' && d.type === 'done'));
+    const ended = await gui2.request('chat-replay', { chatId: 'c1' });
+    assert.equal(ended.active, false, '끝난 턴도 잠시 남아 다시 켠 창이 결과를 받는다');
+    assert.equal(ended.events.at(-1).type, 'done');
+    // 다음 턴은 지난 턴 기록을 비운다.
+    await gui2.request('chat-send', { req: { chatId: 'c1', cwd: repo, prompt: 'again' } }, { scope });
+    assert.deepEqual((await gui2.request('chat-replay', { chatId: 'c1' })).events, []);
+    assert.deepEqual(await gui2.request('chat-abort', { chatId: 'c1' }, { scope }), { aborted: true });
+    assert.equal(sub.chatSeq, 0);
+    gui2.close(); cli.close();
+  } finally { cleanup(a); }
+});
+
+test('작업 조정자 호스트: 서비스가 상태를 알리고, 작업이 돌면 유휴 종료하지 않는다', async () => {
+  let active = true, closed = 0;
+  const jobsHost = { state: () => ({ hosted: true, epoch: 'e1' }), active: () => active, close: () => { closed++; } };
+  const a = await boot({ options: { jobsHost, idleMs: 80 } });
+  const cli = await open(a.root, 'cli');
+  assert.deepEqual(await cli.request('jobs-state'), { hosted: true, epoch: 'e1' });
+  assert.ok(cli.hello.features.includes('jobs'));
+  cli.close();
+  await new Promise(r => setTimeout(r, 300));
+  assert.deepEqual(a.exits, [], '승인 대기·작업이 있으면 유지');
+  active = false;
+  await wait(() => a.exits.length, 3000);
+  assert.equal(closed, 1, '끝날 때 조정자도 닫는다');
+  fs.rmSync(a.root, { recursive: true, force: true });
 });

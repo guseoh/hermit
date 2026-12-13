@@ -75,23 +75,26 @@ async function request(root,op,fields) {
   });
 }
 
-function serve(root) {
+// idleExit=false: 실행 서비스(main/service) 안에서 돌 때. 서비스가 살아 있는 동안 조정자도 유지한다.
+// 소유권을 못 얻으면(다른 조정자가 돌고 있음) null. 얻으면 { epoch, active(), close() }.
+function serve(root,{idleExit=true}={}) {
   const {folder,file,lock}=endpoint(root);
   const info={version:1,pid:process.pid,epoch:randomUUID(),token:randomBytes(32).toString('hex')};
   const old=read(lock);
   if(old&&!alive(old.pid)){
-    if(!/^[a-f0-9-]{36}$/.test(old.epoch))return;
+    if(!/^[a-f0-9-]{36}$/.test(old.epoch))return null;
     // Claim stale ownership once. Competing cold starts must not retire
     // the new service lock after it was already replaced by another process.
     const retired=path.join(folder,'retired-'+old.epoch);
     try {
       fs.writeFileSync(retired,'',{flag:'wx',mode:0o600});
-      if(read(lock)?.epoch!==old.epoch)return;
+      if(read(lock)?.epoch!==old.epoch)return null;
       fs.unlinkSync(lock);
-    }catch{return;}
+    }catch{return null;}
   }
+  fs.mkdirSync(folder,{recursive:true,mode:0o700});
   try{fs.writeFileSync(lock,JSON.stringify({pid:info.pid,epoch:info.epoch}),{flag:'wx',mode:0o600});}
-  catch(e){if(e.code==='EEXIST')return;throw e;}
+  catch(e){if(e.code==='EEXIST')return null;throw e;}
   const scheduler=require('./background.cjs').serve(root,info.epoch);
   let idleSince=Date.now(),requests=0;
   const server=net.createServer(socket=>{
@@ -115,9 +118,16 @@ function serve(root) {
     fs.writeFileSync(file+'.tmp',JSON.stringify(info),{mode:0o600});
     fs.renameSync(file+'.tmp',file);
   });
+  let busy=false,closed=false;
   const interval=setInterval(()=>{
-    if(scheduler.sweep()||requests){idleSince=Date.now();return;}
-    if(Date.now()-idleSince<5000)return;
+    busy=!!scheduler.sweep()||requests>0;
+    if(busy){idleSince=Date.now();return;}
+    if(!idleExit||Date.now()-idleSince<5000)return;
+    close();
+  },250);
+  function close(){
+    if(closed)return;
+    closed=true;
     clearInterval(interval);
     server.close(()=>{
       if(read(lock)?.epoch===info.epoch){
@@ -125,7 +135,8 @@ function serve(root) {
         fs.unlinkSync(lock);
       }
     });
-  },250);
+  }
+  return {epoch:info.epoch,active:()=>busy||requests>0,close};
 }
 if(require.main===module)serve(process.argv[2]);
-module.exports={request};
+module.exports={request,serve};

@@ -70,6 +70,10 @@ function startServiceHost() {
     onOutput: (id, text) => remoteTerminals.get(id)?.data(text),
     onExit: (id, info) => remoteTerminals.get(id)?.exit(info),
     onHook: data => onAgentHook(data.pane, data.state, data.event, data.session ?? undefined, data.run ?? undefined, data.meta ?? undefined),
+    onChat: payload => {
+      window?.webContents.send('chat-event', payload);
+      if (payload?.type === 'done' && payload.chatId) sessionBus.emit('refresh', payload.chatId);
+    },
     onWarning: data => window?.webContents.send('service-warning', data),
     onState: data => window?.webContents.send('service-state', { state: data.state, mismatch: data.mismatch ?? null }),
     log: line => console.warn('[service] ' + line)
@@ -1137,7 +1141,7 @@ app.whenReady().then(() => {
   require('./main/ipc/index.cjs').registerAll({
     handle, app, shell, dialog, shellExe, changes, files, probe, codexHost, modelCatalog, sessionBus,
     claudeAuthStatus, agentHooksReady: () => !!agentHooks,
-    capTokens, statusFile: () => statusServer?.file ?? null,
+    capTokens, statusFile: () => statusServer?.file ?? null, service: () => serviceHost,
     updateNotesFile, checkForUpdate,
     onCodexRateLimits: listener => codexRateLimitListeners.add(listener),
     getWindow: () => window,

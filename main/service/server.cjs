@@ -74,7 +74,7 @@ function claimOwner(files, info) {
 }
 
 function createService({
-  root, appVersion = '0.0.0', ptyFactory, hookFactory = null, now = Date.now, idleMs = 10 * 60 * 1000,
+  root, appVersion = '0.0.0', ptyFactory, hookFactory = null, chatFactory = null, jobsHost = null, now = Date.now, idleMs = 10 * 60 * 1000,
   checkpointDelay = 200, onExit = () => {}, onAttention = () => {}, pipePrefix = 'hermit-svc-', bootTime = () => Date.now() - os.uptime() * 1000,
   log = () => {}
 }) {
@@ -92,6 +92,32 @@ function createService({
   let recovered = [];
   let server = null, hooks = null, idleTimer = null, checkpointTimer = null, idleSince = now(), stopped = false;
   let diskError = null;
+  // ── 채팅 실행(설계 §4.3 B) ── 채팅별 사건 기록(현재 턴만). 다시 켠 창이 진행 중인 턴을 처음부터 재생받는다.
+  // 끝난 턴의 기록은 10분 동안 남겨, 그 사이 다시 켠 창이 마지막 결과를 받게 한다.
+  const chats = new Map();      // chatId → { events:[{seq,payload}], size, active, endedAt, trimmed }
+  let chatSeq = 0;
+  const chatKeepMs = 10 * 60 * 1000, chatMaxEvents = 4000, chatMaxBytes = 2 * 1024 * 1024;
+  function onChatEvent(payload) {
+    if (!payload?.chatId) return;
+    const entry = chats.get(payload.chatId) ?? { events: [], size: 0, active: true, endedAt: null, trimmed: false };
+    chats.set(payload.chatId, entry);
+    const seq = ++chatSeq;
+    const size = JSON.stringify(payload).length;
+    entry.events.push({ seq, payload });
+    entry.size += size;
+    while (entry.events.length > chatMaxEvents || entry.size > chatMaxBytes) {
+      const dropped = entry.events.shift();
+      entry.size -= JSON.stringify(dropped.payload).length;
+      entry.trimmed = true;
+    }
+    if (['done', 'error', 'aborted'].includes(payload.type)) { entry.active = false; entry.endedAt = now(); idleSince = now(); }
+    for (const conn of connections) for (const sub of conn.subs) if (sub.chat) send(conn, protocol.event('chat', payload, { sub: sub.id, seq, epoch: info.epoch }));
+  }
+  function sweepChats() {
+    for (const [id, entry] of chats) if (!entry.active && now() - entry.endedAt > chatKeepMs) chats.delete(id);
+  }
+  const chat = chatFactory ? chatFactory({ sendEvent: onChatEvent }) : null;
+  const chatActive = () => chat ? chat.activeCount() : 0;
 
   // 출력 펌프: 묶은 출력을 버퍼에 넣고 구독자에게 보낸다. 주 GUI가 없으면 바로 ack(흐름 제어로 실행이 멈추지 않게).
   const pump = createPtyPump({
@@ -242,7 +268,7 @@ function createService({
       conn.clientVersion = typeof client.version === 'string' ? client.version.slice(0, 40) : null;
       idleSince = now();
       return protocol.reply(id, { version, epoch: info.epoch, pid: info.pid, serviceVersion: appVersion, leaseMs: 30000,
-        features: ['pty', 'subscribe', 'hooks', 'leases', 'checkpoint'], recovered: recovered.length, hooksQueued: hookQueue.length,
+        features: ['pty', 'subscribe', 'hooks', 'leases', 'checkpoint', ...(chat ? ['chat'] : []), ...(jobsHost ? ['jobs'] : [])], recovered: recovered.length, hooksQueued: hookQueue.length,
         sameVersion: conn.clientVersion === appVersion });
     }
     const invalid = protocol.validate(message);
@@ -250,7 +276,13 @@ function createService({
     const cached = protocol.classify(message.op) === 'exec' ? replay.get(id) : null;
     if (cached) return cached;
     const result = run(conn, message);
-    if (protocol.classify(message.op) === 'exec') replay.set(id, result);
+    if (protocol.classify(message.op) === 'exec') {
+      if (result && typeof result.then === 'function') {
+        // 비동기 실행 명령: 끝나기 전에 같은 요청 ID가 다시 오면 같은 결과를 기다리게 한다(두 번 실행하지 않는다).
+        replay.set(id, result);
+        result.then(value => replay.set(id, value), () => {});
+      } else replay.set(id, result);
+    }
     return result;
   }
 
@@ -260,14 +292,15 @@ function createService({
         case 'ping': return protocol.reply(id, { at: now(), disk: diskError });
         case 'status':
         case 'runtime':
-        case 'live': return protocol.reply(id, { seq: runtime.inspect().seq, executions: [...ptys.values()].map(describe), gui: guiConnections().length, disk: diskError });
+        case 'live': return protocol.reply(id, { seq: runtime.inspect().seq, executions: [...ptys.values()].map(describe), gui: guiConnections().length, disk: diskError,
+          chats: chatActive(), jobs: jobsHost ? jobsHost.active() : 0 });
         case 'recovered': {
           const list = recovered.slice();
           if (data.clear === true) { recovered = []; try { writeAtomic(files.recovered, recovered); } catch {} }
           return protocol.reply(id, { recovered: list });
         }
         case 'subscribe': {
-          const sub = { id: protocol.newId(), executions: data.executions === true,
+          const sub = { id: protocol.newId(), executions: data.executions === true, chat: data.chat === true,
             output: data.output === '*' ? '*' : Array.isArray(data.output) ? data.output.filter(x => typeof x === 'string').slice(0, 500) : [] };
           conn.subs.push(sub);
           const after = data.after ?? {};
@@ -275,7 +308,13 @@ function createService({
           // 재생보다 먼저 가서 받는 쪽이 누락으로 본다(순서: 응답 → 재생 → 새 출력).
           conn.afterReply = () => replayTo(conn, sub, after);
           const snapshot = runtime.reconnect(Number.isSafeInteger(after.seq) ? after.seq : -1);
-          return protocol.reply(id, { sub: sub.id, epoch: info.epoch, seq: runtime.inspect().seq, reset: !!snapshot.reset,
+          // 채팅: 마지막으로 받은 순번(after.chatSeq) 뒤의 사건을 재생한다(같은 세대에서 연결만 끊겼던 경우).
+          if (sub.chat && Number.isSafeInteger(after.chatSeq)) {
+            const missed = [...chats.values()].flatMap(e => e.events).filter(e => e.seq > after.chatSeq).sort((a, b) => a.seq - b.seq);
+            const previous = conn.afterReply;
+            conn.afterReply = () => { previous?.(); for (const e of missed) send(conn, protocol.event('chat', e.payload, { sub: sub.id, seq: e.seq, epoch: info.epoch })); };
+          }
+          return protocol.reply(id, { sub: sub.id, epoch: info.epoch, seq: runtime.inspect().seq, chatSeq, reset: !!snapshot.reset,
             executions: [...ptys.values()].map(describe), ...(snapshot.reset ? {} : { events: snapshot.events }) });
         }
         case 'unsubscribe': conn.subs = conn.subs.filter(s => s.id !== data.sub); return protocol.reply(id, { ok: true });
@@ -325,15 +364,51 @@ function createService({
           runtime.command({ kind: 'pty', id: pty.id, generation, op: 'cancel', args: [] });
           return protocol.reply(id, { closing: true });
         }
+        case 'chat-live': {
+          sweepChats();
+          return protocol.reply(id, { chats: [...chats].map(([chatId, e]) => ({ chatId, active: e.active, endedAt: e.endedAt, events: e.events.length, trimmed: e.trimmed })) });
+        }
+        case 'chat-replay': {
+          const entry = chats.get(data.chatId);
+          if (!entry) return protocol.reply(id, { chatId: data.chatId, active: false, events: [], seq: chatSeq });
+          return protocol.reply(id, { chatId: data.chatId, active: entry.active, trimmed: entry.trimmed, seq: chatSeq, events: entry.events.map(e => ({ seq: e.seq, ...e.payload })) });
+        }
+        case 'chat-send': {
+          if (!chat) return protocol.fail(id, 'unknown-op');
+          if (conn.kind !== 'gui') return protocol.fail(id, 'cap-denied');
+          const req = data.req ?? {};
+          if (typeof req.chatId !== 'string' || !idPattern.test(req.chatId)) return protocol.fail(id, 'invalid');
+          if (!protocol.sameProject(req.cwd || 'none', scope.project)) return protocol.fail(id, 'out-of-scope');
+          // 새 턴: 그 채팅의 지난 턴 기록을 비운다(재생은 현재 턴만).
+          const previous = chats.get(req.chatId);
+          if (previous?.active) return protocol.fail(id, 'duplicate');
+          chats.set(req.chatId, { events: [], size: 0, active: true, endedAt: null, trimmed: false });
+          idleSince = now();
+          // send는 비동기(실행기 시작). 응답은 시작 결과로 돌려준다.
+          // 실행기가 동기로 던져도 같은 실패 처리로(진행 중으로 남지 않게).
+          return new Promise(resolve => resolve(chat.send(req))).then(result => protocol.reply(id, result), e => {
+            const entry = chats.get(req.chatId);
+            if (entry && !entry.events.length) chats.delete(req.chatId);
+            else if (entry) { entry.active = false; entry.endedAt = now(); }
+            return protocol.fail(id, 'failed', { message: String(e.message).slice(0, 300) });
+          });
+        }
+        case 'chat-abort': {
+          if (!chat) return protocol.fail(id, 'unknown-op');
+          if (conn.kind !== 'gui') return protocol.fail(id, 'cap-denied');
+          return Promise.resolve(chat.abort(data.chatId)).then(result => protocol.reply(id, { aborted: result === true }));
+        }
+        case 'jobs-state': return protocol.reply(id, jobsHost ? jobsHost.state() : { hosted: false });
         case 'shutdown': {
           if (conn.kind !== 'gui') return protocol.fail(id, 'cap-denied');
           if (data.mode === 'stop-all') {
             const count = ptys.size;
             for (const pty of [...ptys.values()]) { try { runtime.command({ kind: 'pty', id: pty.id, generation: pty.lease.generation, op: 'cancel', args: [] }); } catch {} }
-            return protocol.reply(id, { stopping: count });
+            for (const [chatId, entry] of chats) if (entry.active) { try { chat?.abort(chatId); } catch {} }
+            return protocol.reply(id, { stopping: count, chats: chatActive() });
           }
           if (data.mode === 'if-idle') {
-            if (ptys.size) return protocol.fail(id, 'busy', { message: '실행 중인 터미널이 있습니다.' });
+            if (ptys.size || chatActive() || (jobsHost && jobsHost.active())) return protocol.fail(id, 'busy', { message: '실행 중인 터미널·채팅·작업이 있습니다.' });
             setImmediate(() => stop('requested'));
             return protocol.reply(id, { stopping: 0 });
           }
@@ -379,6 +454,7 @@ function createService({
     socket.setEncoding('utf8');
     const read = protocol.lineReader(message => {
       const response = handle(conn, message);
+      if (response && typeof response.then === 'function') { response.then(value => { if (value) send(conn, value); }); return; }
       if (response) send(conn, response);
       const after = conn.afterReply;
       conn.afterReply = null;
@@ -415,7 +491,8 @@ function createService({
         writeAtomic(files.connection, { ...info, pipe: pipePrefix + info.epoch, startedAt: now() });
         checkpoint();
         idleTimer = setInterval(() => {
-          if (ptys.size || guiConnections().length) { idleSince = now(); return; }
+          sweepChats();
+          if (ptys.size || guiConnections().length || chatActive() || (jobsHost && jobsHost.active())) { idleSince = now(); return; }
           if (now() - idleSince >= idleMs) stop('idle');
         }, Math.min(1000, Math.max(50, idleMs / 4)));
         resolve(true);
@@ -429,6 +506,8 @@ function createService({
     clearInterval(idleTimer);
     if (checkpointTimer) { clearTimeout(checkpointTimer); checkpointTimer = null; }
     for (const pty of ptys.values()) { try { pty.session.kill(); } catch {} }
+    try { chat?.shutdown(); } catch {}
+    try { jobsHost?.close(); } catch {}
     // 정상 종료(유휴·요청·신호): 실행을 스스로 끝냈으니 남은 실행이 없다고 적는다. 강제 종료·장애는 여기 오지 않아
     // state.json에 실행이 남고, 다음 시작에서 recovered로 잡힌다.
     { try { writeAtomic(files.state, { version: 1, epoch: info.epoch, pid: info.pid, appVersion, savedAt: now(), executions: [] }, { keepPrevious: true }); } catch {} }

@@ -1369,6 +1369,24 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           if (leadState) refreshPlanCards();
         }
         syncSessionWatch();
+        resumeLiveTurn();
+      }).catch(() => {});
+    }
+
+    // T22: 실행 서비스에서 이 대화의 턴이 아직 돌거나 창이 꺼진 사이 끝났으면 그 턴을 처음부터 다시 받는다.
+    // 서비스가 꺼져 있거나 기록이 없으면 아무것도 하지 않는다(지금처럼 저장된 내용만 보인다).
+    function resumeLiveTurn() {
+      const last = turns.at(-1);
+      if (!last || last.status !== 'streaming' || !api.chatLive || !api.chatReplay) return;
+      api.chatLive().then(list => {
+        const live = Array.isArray(list) ? list.find(item => item.chatId === chatId) : null;
+        if (!live || !activeChats.has(chatId) || currentTurn || turns.at(-1) !== last) return;
+        last.assistantText = live.trimmed ? '— 앞부분 출력 누락 —\n\n' : '';
+        last.tools = [];
+        currentTurn = last;
+        setStreaming(true);
+        scheduleTurnRender(last);
+        return api.chatReplay(chatId);
       }).catch(() => {});
     }
 
