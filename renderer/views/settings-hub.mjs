@@ -1226,16 +1226,44 @@ function buildWorkspacePane() {
   const externalAgents = toggle(window.hermitStatusControl?.getAgents?.() ?? false, value => window.hermitStatusControl?.setAgents?.(value), '에이전트 터미널도 허용');
   // T24: 제어 설정은 userData/control.json에 있어 창이 꺼져 있어도 CLI·실행 서비스에 적용된다. 환경 변수로 끈 항목은 이유를 보인다.
   const jobsControl = toggle(window.hermitStatusControl?.state?.()?.stored?.jobs ?? true, value => window.hermitStatusControl?.setItem?.('jobs', value), '독립 작업 시작·취소 허용');
+  const startControl = toggle(window.hermitStatusControl?.state?.()?.stored?.start ?? false, value => window.hermitStatusControl?.setItem?.('start', value), '실행 시작 허용');
+  const pipelinesControl = toggle(window.hermitStatusControl?.state?.()?.stored?.pipelines ?? false, value => window.hermitStatusControl?.setItem?.('pipelines', value), '파이프라인 제어 허용');
   const controlNote = el('p', 'settings-hub-empty', '');
+  // H2: 최근 외부 제어(누가·무엇을·대상·결과)와 범위 토큰. 입력한 글은 기록에 없다.
+  // styles.css를 늘리지 않고 기존 muted 글씨에 세로 목록 배치만 준다.
+  const auditList = el('div', 'settings-hub-audit');
+  const tokenList = el('div', 'settings-hub-audit');
+  for (const box of [auditList, tokenList]) box.style.cssText = 'display:grid;gap:2px;max-width:460px;text-align:right';
+  const when = at => new Date(at).toLocaleString('ko-KR', { hour12: false, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const renderAudit = async () => {
+    const [entries, tokens] = await Promise.all([api.controlAudit?.(8) ?? [], api.controlTokens?.() ?? []]);
+    auditList.replaceChildren(...(entries.length ? entries.slice().reverse().map(e => el('div', 'settings-hub-muted settings-hub-audit-row',
+      when(e.at) + '  ' + e.origin + (e.token ? '(' + e.token + ')' : '') + '  ' + e.op + '  ' + String(e.target ?? '-').slice(0, 24) + '  ' + (e.ok ? 'ok' : '거절 ' + (e.code ?? ''))))
+      : [el('div', 'settings-hub-muted', '아직 없음')]));
+    const active = tokens.filter(t => t.status === 'active');
+    tokenList.replaceChildren(...(active.length ? active.map(t => {
+      const line = el('div', 'settings-hub-muted settings-hub-audit-row settings-hub-inline');
+      const revoke = el('button', 'ghost', '회수');
+      revoke.type = 'button';
+      revoke.onclick = async () => { await api.controlTokenRevoke?.(t.id); toast('범위 토큰 ' + t.name + '을(를) 회수했습니다.', { kind: 'info', timeout: 2400 }); renderAudit().catch(report); };
+      line.append(el('span', '', t.name + '  ' + t.allow.join(',') + '  ' + (t.project ? t.project.split(/[\\/]/).filter(Boolean).at(-1) : '모든 프로젝트') + '  ~' + when(t.expiresAt)), revoke);
+      return line;
+    }) : [el('div', 'settings-hub-muted', '없음 (hermit token create로 만듭니다)')]));
+  };
   const showControl = state => {
     if (!state?.stored) return;
     externalControl.checked = state.stored.input;
     externalAgents.checked = state.stored.agentPanes;
     jobsControl.checked = state.stored.jobs;
+    startControl.checked = state.stored.start;
+    pipelinesControl.checked = state.stored.pipelines;
     const forced = Object.entries(state.reasons ?? {}).map(([key, why]) => key + ' ← ' + why);
     controlNote.textContent = '창이 꺼져 있어도 적용됩니다(control.json). hermit control로도 바꿀 수 있습니다.' + (forced.length ? ' 환경 변수로 꺼짐: ' + forced.join(', ') : '');
   };
-  window.hermitStatusControl?.refresh?.()?.then(showControl).catch(() => {});
+  // 설정 화면은 앱 시작 때 한 번 만들어진다. 열 때마다 control.json·감사 기록·토큰을 다시 읽는다(창 밖 CLI가 바꾼 값).
+  const refreshControl = () => { window.hermitStatusControl?.refresh?.()?.then(showControl).catch(() => {}); renderAudit().catch(() => {}); };
+  window.hermitSettingsControlRefresh = refreshControl;
+  refreshControl();
   const skillSummary = el('span', 'settings-hub-muted', '확인 중…');
   const installSkillBtn = el('button', 'ghost', 'Skill 설치');
   installSkillBtn.type = 'button';
@@ -1269,7 +1297,11 @@ function buildWorkspacePane() {
     row('외부 제어 허용', 'hermit agent·send·close로 터미널에 입력을 보내거나 닫습니다. 끄면 상태 읽기·wait만 됩니다(기본).', externalControl),
     row('에이전트 터미널도 허용', '켜면 에이전트가 도는 터미널에도 입력·닫기를 받습니다. 앱 안의 에이전트도 연결 파일을 읽을 수 있어, 켜 두면 한 에이전트가 다른 에이전트의 승인 화면에 입력할 수 있습니다(기본 꺼짐).', externalAgents),
     row('독립 작업 시작·취소 허용', 'hermit job start·submit·approve·cancel을 받습니다. 끄면 목록·조회만 됩니다(기본 켬, 예전과 같음).', jobsControl),
+    row('실행 시작 허용', 'hermit run start로 새 Hermit 터미널을 엽니다. 창이 꺼져 있으면 실행 서비스가 띄우고, 창을 켜면 탭으로 받아들입니다(기본 꺼짐).', startControl),
+    row('파이프라인 제어 허용', 'hermit pipeline cancel·approve·resume으로 파이프라인·DAG를 다룹니다. 창이 켜져 있어야 합니다(기본 꺼짐).', pipelinesControl),
     controlNote,
+    row('최근 외부 제어', 'CLI·MCP·범위 토큰이 터미널·파이프라인을 건드린 기록입니다(hermit audit). 입력한 글은 남기지 않습니다.', auditList),
+    row('범위 토큰', '스크립트·에이전트에 프로젝트·권한을 좁혀 넘기는 토큰입니다(hermit token). 같은 계정의 프로그램을 막는 보안 경계는 아닙니다.', tokenList),
     row('Hermit 오케스트레이션 Skill', '에이전트가 HERMIT_ENV=1 가드를 확인하고 hermit agent prompt/wait로 협업하도록 공식 SKILL.md를 설치합니다.', skillControls),
     el('p', 'settings-hub-empty', 'Zellij(0.44 이상, Windows 지원)를 쓰면 hermit zellij가 왼쪽에 상태 목록을 둔 배치를 만듭니다(실험).')));
   // 프리셋 공유(Phase 5, F21): 파이프라인 프리셋·역할, 저장된 배치, 터미널 프로필을 JSON 파일로 내보내고 가져온다.

@@ -7,6 +7,8 @@ const protocol = require('./service/protocol.cjs');
 const serviceClient = require('./service/client.cjs');
 const { createControlStore } = require('./control-store.cjs');
 const schema = require('./api-schema.cjs');
+const { createTokenStore, within } = require('./token-store.cjs');
+const controlAudit = require('./control-audit.cjs');
 
 const VERSION = require('../package.json').version;
 
@@ -14,9 +16,24 @@ function fail(via, code, message, detail) {
   return { ok: false, via, error: protocol.error(code, { ...(message ? { message } : {}), ...(detail ? { detail } : {}) }) };
 }
 
-function createLocalApi({ root, env = process.env, origin = 'cli', connectTimeoutMs = 3000, appDir = path.join(__dirname, '..') } = {}) {
+// spawnGui: focus -Open이 창을 띄우는 방법(시험에서 바꿔 끼운다). 기본은 지금 실행 파일(Hermit.exe, 개발 중 electron.exe + 앱 폴더).
+function createLocalApi({ root, env = process.env, origin = 'cli', connectTimeoutMs = 3000, appDir = path.join(__dirname, '..'), spawnGui = null, sleep = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
   if (!root) throw Error('root가 필요합니다.');
   const control = createControlStore(root, { env });
+  // H2 범위 토큰: HERMIT_TOKEN이 있으면 이 API의 모든 길(서비스·창·파일)에서 허용·프로젝트를 좁힌다.
+  // 서비스 길은 서비스가 다시 검사한다(hello의 scoped). 창·파일 길은 여기서만 검사한다.
+  const tokens = createTokenStore(root);
+  const scoped = typeof env.HERMIT_TOKEN === 'string' && env.HERMIT_TOKEN.trim() ? env.HERMIT_TOKEN.trim() : null;
+  const hello = () => ({ kind: 'cli', version: VERSION, origin, ...(scoped ? { scoped } : {}) });
+  function gate(need, project) {
+    if (!scoped) return null;
+    const token = tokens.verify(scoped);
+    if (!token) return fail('local', 'token-denied', '범위 토큰(HERMIT_TOKEN)이 없거나 만료·회수되었습니다.');
+    if (need && !token.allow.includes(need)) return fail('local', 'token-denied', '이 범위 토큰은 ' + need + '을(를) 허용하지 않습니다.');
+    if (project !== undefined && token.project && !within(token.project, project)) return fail('local', 'token-denied', '토큰 프로젝트 밖입니다.');
+    return null;
+  }
+  const tokenProject = () => (scoped ? tokens.verify(scoped)?.project ?? null : null);
   let v1 = null;
   const legacy = () => (v1 ??= require('./local-client.cjs').createClient(root));
 
@@ -26,7 +43,7 @@ function createLocalApi({ root, env = process.env, origin = 'cli', connectTimeou
     if (!info) return null;
     let conn;
     try {
-      conn = await serviceClient.connect(info, { kind: 'cli', version: VERSION, timeoutMs: connectTimeoutMs });
+      conn = await serviceClient.connect(info, { ...hello(), timeoutMs: connectTimeoutMs });
     } catch (error) {
       return { failed: error };
     }
@@ -177,7 +194,7 @@ function createLocalApi({ root, env = process.env, origin = 'cli', connectTimeou
     const done = new Promise(resolve => { finish = resolve; });
     let conn;
     try {
-      conn = await serviceClient.connect(info, { kind: 'cli', version: VERSION, timeoutMs: connectTimeoutMs, onEvent: (ev, data) => {
+      conn = await serviceClient.connect(info, { ...hello(), timeoutMs: connectTimeoutMs, onEvent: (ev, data) => {
         if (ev === 'output' && data.id === id) onChunk(data.text, { from: data.from, to: data.to });
         else if (ev === 'gap' && data.id === id) onChunk('', { gap: { from: data.from, to: data.to } });
         else if (ev === 'exit' && data.id === id) finish({ ok: true, via: 'service', id, state: data.state, exitCode: data.exitCode });
@@ -307,7 +324,7 @@ function createLocalApi({ root, env = process.env, origin = 'cli', connectTimeou
       const done = new Promise(resolve => { finish = resolve; });
       let conn;
       try {
-        conn = await serviceClient.connect(info, { kind: 'cli', version: VERSION, timeoutMs: connectTimeoutMs, onEvent: (ev, data) => {
+        conn = await serviceClient.connect(info, { ...hello(), timeoutMs: connectTimeoutMs, onEvent: (ev, data) => {
           if (ev === 'spawn') emit('pty', data.id, 'start', { cwd: data.cwd, launcher: data.meta?.launcher ?? null, initiator: data.meta?.initiator ?? null });
           else if (ev === 'exit') emit('pty', data.id, 'exit', { state: data.state, exitCode: data.exitCode });
           else if (ev === 'hook') emit('pty', data.pane, 'state', { state: data.state, event: data.event });
@@ -327,13 +344,104 @@ function createLocalApi({ root, env = process.env, origin = 'cli', connectTimeou
     signal?.addEventListener('abort', () => controller.abort(), { once: true });
     for await (const reply of legacy().events(controller.signal)) {
       if (!reply.ok) return fail('gui', reply.error ?? 'offline');
-      for (const e of reply.events ?? reply.executions ?? []) emit(e.kind === 'chat' ? 'chat' : e.kind === 'job' ? 'job' : 'pty', e.id, 'state', { state: e.state, phase: e.phase ?? null }, 'gui');
+      for (const e of reply.events ?? reply.executions ?? []) emit(e.kind === 'chat' ? 'chat' : e.kind === 'job' ? 'job' : 'pty', e.id, 'state', { state: e.state, phase: e.phase ?? null, project: e.project ?? null }, 'gui');
     }
     return { ok: true, via: 'gui', stopped: true };
   }
 
-  return { route, withService, guiHello, control: { get: controlGet, set: controlSet }, doctor, apiSchema, store: control, legacy,
-    executions, inspect, output, follow, result, wait, input, start, cancel, events };
+  // ── 창이 해야 하는 일: 파이프라인 제어·포커스 ──
+  async function pipelineControl(id, action, { node = null } = {}) {
+    if (!['cancel', 'approve', 'resume', 'pause'].includes(action) || typeof id !== 'string' || !id) return fail('local', 'usage', '사용: hermit pipeline cancel|approve|resume <ID> [-Node 노드]');
+    if (!control.allowed('pipelines')) return fail('local', 'control-off', '외부 제어(pipelines)가 꺼져 있습니다(hermit control set pipelines on).');
+    const reply = await v1Request({ op: 'pipeline-control', id, action, ...(node ? { node } : {}) });
+    if (!reply) return fail('file', 'offline', '파이프라인 제어는 Hermit 창이 켜져 있어야 합니다(실행기가 창 안에 있습니다).');
+    if (!reply.ok) return fail('gui', reply.error ?? 'failed', reply.message, reply.status ? { status: reply.status } : undefined);
+    return { ok: true, via: 'gui', id: reply.pipeline, kind: reply.kind, action, accepted: true };
+  }
+  function launchGui() {
+    if (spawnGui) return spawnGui();
+    const exe = process.execPath;
+    const name = path.basename(exe).toLowerCase();
+    if (!/^(hermit|electron)\.exe$/.test(name)) return { ok: false, message: 'Hermit.exe로 실행되지 않아 창을 띄울 수 없습니다(' + name + ').' };
+    const childEnv = { ...env };
+    delete childEnv.ELECTRON_RUN_AS_NODE;
+    require('node:child_process').spawn(exe, name === 'electron.exe' ? [appDir] : [], { detached: true, stdio: 'ignore', env: childEnv }).unref();
+    return { ok: true };
+  }
+  // 창에서 대상 터미널을 보인다. 창이 없고 open이면 Hermit을 띄우고(이미 떠 있으면 단일 실행이 창을 보인다) 다시 해 본다.
+  async function focus(target, { open = false, waitMs = 20000 } = {}) {
+    if (typeof target !== 'string' || !target) return fail('local', 'usage', '사용: hermit focus <터미널 ID|이름> [-Open]');
+    let reply = await v1Request({ op: 'focus', target });
+    if (reply?.ok) return { ok: true, via: 'gui', target: reply.pane };
+    if (reply && reply.error !== 'no-gui') return fail('gui', reply.error ?? 'failed');
+    if (!open) return fail(reply ? 'gui' : 'file', reply ? 'no-gui' : 'offline', 'Hermit 창이 없습니다(-Open을 붙이면 띄웁니다).');
+    const launched = launchGui();
+    if (!launched.ok) return fail('local', 'no-gui', launched.message);
+    const started = Date.now();
+    let last = reply;
+    while (Date.now() - started < waitMs) {
+      await sleep(400);
+      last = await v1Request({ op: 'focus', target });
+      if (last?.ok) return { ok: true, via: 'gui', target: last.pane, opened: true };
+      // 창이 뜬 뒤 세션을 되살리는 동안은 대상이 아직 없을 수 있다.
+      if (last && !['no-gui', 'unknown-pane', 'unknown-target'].includes(last.error)) return fail('gui', last.error ?? 'failed');
+    }
+    return fail(last ? 'gui' : 'file', last ? (last.error ?? 'timeout') : 'timeout', 'Hermit 창을 띄웠지만 ' + Math.round(waitMs / 1000) + '초 안에 대상을 보이지 못했습니다.');
+  }
+
+  // ── H2 범위 토큰 검사를 씌운 공개 함수 ──
+  // 대상 실행의 프로젝트를 먼저 알아내 토큰 프로젝트 안인지 본다(서비스 길은 서비스가 한 번 더 본다).
+  async function targetGate(need, id) {
+    const denied = gate(need);
+    if (denied || !tokenProject()) return denied;
+    const got = await inspect(id);
+    if (!got.ok) return got;
+    return gate(need, got.execution.cwd ?? got.execution.project ?? '');
+  }
+  // 창·파일 길의 제어도 감사 기록에 남긴다(서비스 길은 서비스가 남긴다).
+  function note(op, id, value, project = null) {
+    if (value?.via === 'service' || value?.via === 'gui') return value;  // 서비스·창이 각자 남긴다
+    controlAudit.append(root, { origin, token: scoped ? tokens.verify(scoped)?.name ?? 'invalid' : null, op, target: id, project,
+      ok: value?.ok === true, code: value?.ok ? null : value?.error?.code ?? null, via: value?.via ?? 'local' });
+    return value;
+  }
+  const guarded = {
+    async executions() {
+      const denied = gate('read');
+      if (denied) return denied;
+      const value = await executions();
+      const project = tokenProject();
+      return value.ok && project ? { ...value, executions: value.executions.filter(e => within(project, e.cwd ?? e.project ?? '')) } : value;
+    },
+    async inspect(id) { return await targetGate('read', id) ?? inspect(id); },
+    async output(id, options) { return await targetGate('read', id) ?? output(id, options); },
+    async follow(id, options) { return await targetGate('read', id) ?? follow(id, options); },
+    async result(id) { return await targetGate('read', id) ?? result(id); },
+    async wait(id, options) { return await targetGate('read', id) ?? wait(id, options); },
+    async input(id, text, options) { const denied = await targetGate('input', id); return note('input', id, denied ?? await input(id, text, options)); },
+    async start(kind, cwd) { const denied = gate('start', cwd); return note('start', null, denied ?? await start(kind, cwd), cwd); },
+    async cancel(id) { const denied = await targetGate('cancel', id); return note('cancel', id, denied ?? await cancel(id)); },
+    async events(options) {
+      const denied = gate('read');
+      if (denied) return denied;
+      const project = tokenProject();
+      if (!project) return events(options);
+      // 창 길 사건은 data.project로 거른다(서비스 길은 서비스가 거른다).
+      return events({ ...options, onEvent: event => { const where = event.data?.project ?? event.data?.cwd; if (!where || within(project, where)) options.onEvent(event); } });
+    }
+  };
+  guarded.pipelineControl = async (id, action, options) => {
+    const value = scoped ? fail('local', 'token-denied', '범위 토큰으로는 파이프라인을 다룰 수 없습니다.') : await pipelineControl(id, action, options);
+    return note('pipeline-' + action, id, value);
+  };
+  guarded.focus = async (target, options) => gate('read') ?? focus(target, options);
+  const guardedControl = {
+    get: controlGet,
+    set(patch, by) { return scoped ? fail('local', 'token-denied', '범위 토큰으로는 제어 설정을 바꿀 수 없습니다.') : controlSet(patch, by); }
+  };
+
+  return { route, withService, guiHello, control: guardedControl, doctor, apiSchema, store: control, legacy, scoped: !!scoped, tokens,
+    ...guarded };
 }
 
 module.exports = { createLocalApi, fail };

@@ -20,7 +20,12 @@ const { createRuntime } = require('../execution-runtime.cjs');
 const { createPtyPump } = require('../pty-pump.cjs');
 const { createControlStore } = require('../control-store.cjs');
 const launch = require('../terminal-launch.cjs');
+const controlAudit = require('../control-audit.cjs');
+const { createTokenStore, within } = require('../token-store.cjs');
 const AGENT_LAUNCHERS = new Set(['claude', 'codex', 'agy']);
+// H2 범위 토큰으로 할 수 있는 명령과 필요한 허용. 여기 없는 명령은 범위 토큰 연결에서 모두 거절한다.
+const TOKEN_OPS = Object.freeze({ ping: 'read', live: 'read', inspect: 'read', 'output-read': 'read', subscribe: 'read', unsubscribe: 'read',
+  claim: 'input', release: 'input', 'pty-input': 'input', 'pty-resize': 'input', 'pty-launch': 'start', 'pty-close': 'cancel' });
 const GUI_AUTO_LEASE_MS = 3000;
 
 const SERVICE_PROTOCOL = 2;
@@ -79,7 +84,7 @@ function claimOwner(files, info) {
 
 function createService({
   root, appVersion = '0.0.0', ptyFactory, hookFactory = null, chatFactory = null, jobsHost = null, evidence = null, now = Date.now, idleMs = 10 * 60 * 1000,
-  appDir = null, shellExe = null, controlStore = null,
+  appDir = null, shellExe = null, controlStore = null, tokenStore = null,
   checkpointDelay = 200, onExit = () => {}, onAttention = () => {}, pipePrefix = 'hermit-svc-', bootTime = () => Date.now() - os.uptime() * 1000,
   log = () => {}
 }) {
@@ -145,6 +150,7 @@ function createService({
   }
   function broadcastOutput(id, from, text) {
     for (const conn of connections) {
+      if (conn.token && !visible(conn, id)) continue;
       for (const sub of conn.subs) {
         if (!(sub.output === '*' || sub.output?.includes?.(id))) continue;
         // 느린 관찰자: 밀린 양이 상한을 넘으면 건너뛰고, 다시 비면 gap으로 알린다.
@@ -158,7 +164,17 @@ function createService({
     }
   }
   function broadcast(ev, data, filter = () => true) {
-    for (const conn of connections) for (const sub of conn.subs) if (filter(sub, conn)) send(conn, protocol.event(ev, data, { sub: sub.id, seq: data?.seq ?? null, epoch: info.epoch }));
+    for (const conn of connections) {
+      if (conn.token && !visible(conn, data?.id ?? data?.pane ?? null, data?.cwd)) continue;
+      for (const sub of conn.subs) if (filter(sub, conn)) send(conn, protocol.event(ev, data, { sub: sub.id, seq: data?.seq ?? null, epoch: info.epoch }));
+    }
+  }
+  // H2: 범위 토큰 연결이 이 실행을 볼 수 있는가(토큰 프로젝트 안의 cwd만). 대상이 없는 사건(경고 등)은 보이지 않는다.
+  function visible(conn, targetId, cwd) {
+    if (!conn.token) return true;
+    if (!conn.token.project) return targetId != null || cwd != null;
+    const known = (targetId != null ? ptys.get(targetId)?.cwd ?? endedEntry(targetId)?.cwd : null) ?? cwd ?? null;
+    return within(conn.token.project, known);
   }
   runtime.subscribe(entry => {
     const pty = ptys.get(entry.id);
@@ -190,14 +206,29 @@ function createService({
   // H2 감사 기록: 창이 아닌 연결의 실행 명령을 남긴다(누가·무엇을·대상·결과). 내용(입력 글)은 남기지 않는다.
   function audit(conn, message, result) {
     if (conn.kind === 'gui') return;
-    try {
-      const file = path.join(root, 'runs', 'control-audit.jsonl');
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      try { if (fs.statSync(file).size > 1024 * 1024) fs.renameSync(file, file + '.1'); } catch {}
-      fs.appendFileSync(file, JSON.stringify({ at: now(), origin: conn.origin ?? conn.kind, token: conn.token?.name ?? null, op: message.op,
-        target: message.data?.id ?? message.data?.chatId ?? null, project: message.scope?.project ?? null,
-        ok: result?.ok === true, code: result?.ok ? null : result?.error?.code ?? null }) + '\n', { mode: 0o600 });
-    } catch {}
+    controlAudit.append(root, { at: now(), origin: conn.origin ?? conn.kind, token: conn.token?.name ?? null, op: message.op,
+      target: message.data?.id ?? message.data?.chatId ?? null, project: message.scope?.project ?? message.data?.cwd ?? null,
+      ok: result?.ok === true, code: result?.ok ? null : result?.error?.code ?? null, via: 'service' });
+  }
+  // H2: 범위 토큰 연결의 명령 검사. 허용 목록 밖이거나 토큰 프로젝트 밖이면 token-denied.
+  const tokens = tokenStore ?? createTokenStore(root);
+  function tokenDenied(conn, op, data, scope) {
+    const need = TOKEN_OPS[op];
+    const deny = message => protocol.error('token-denied', { message });
+    if (!need) return deny('범위 토큰으로는 ' + op + '을(를) 할 수 없습니다.');
+    if (!conn.token.allow.includes(need)) return deny('이 범위 토큰은 ' + need + '을(를) 허용하지 않습니다.');
+    const project = conn.token.project;
+    if (!project) return null;
+    if (op === 'subscribe') {
+      if (data.chat === true) return deny('범위 토큰으로는 채팅 사건을 받을 수 없습니다.');
+      if (data.output === '*') return deny('프로젝트 범위 토큰은 출력 전체(*)를 받을 수 없습니다. 실행 ID를 적으세요.');
+      if (Array.isArray(data.output) && data.output.some(x => !visible(conn, x))) return deny('토큰 프로젝트 밖의 실행입니다.');
+      return null;
+    }
+    if (op === 'pty-launch') return within(project, data.cwd) ? null : deny('토큰 프로젝트 밖의 폴더입니다.');
+    if (scope?.project && !within(project, scope.project)) return deny('토큰 프로젝트 밖입니다.');
+    if (typeof data.id === 'string' && (ptys.has(data.id) || endedEntry(data.id)) && !visible(conn, data.id)) return deny('토큰 프로젝트 밖의 실행입니다.');
+    return null;
   }
 
   // ── 체크포인트 ──
@@ -320,6 +351,13 @@ function createService({
       conn.kind = ['gui', 'cli'].includes(client.kind) ? client.kind : 'cli';
       conn.clientVersion = typeof client.version === 'string' ? client.version.slice(0, 40) : null;
       conn.origin = conn.kind === 'gui' ? 'gui' : ['cli', 'mcp'].includes(client.origin) ? client.origin : 'cli';
+      if (message.data?.scoped != null) {
+        const token = tokens.verify(message.data.scoped);
+        if (!token) { conn.ready = false; return protocol.fail(id, 'token-denied', { message: '범위 토큰이 없거나 만료·회수되었습니다.' }); }
+        // 범위 토큰 연결은 창이 될 수 없다(창 권한·소유권 넘겨받기 없음).
+        conn.kind = 'cli';
+        conn.token = token;
+      }
       idleSince = now();
       return protocol.reply(id, { version, epoch: info.epoch, pid: info.pid, serviceVersion: appVersion, leaseMs: 30000,
         features: ['pty', 'subscribe', 'hooks', 'leases', 'checkpoint', ...(chat ? ['chat'] : []), ...(jobsHost ? ['jobs'] : [])], recovered: recovered.length, hooksQueued: hookQueue.length,
@@ -342,11 +380,15 @@ function createService({
 
   function run(conn, { id, op, data = {}, scope, expect }) {
     try {
+      if (conn.token) {
+        const denied = tokenDenied(conn, op, data ?? {}, scope);
+        if (denied) return { v: 2, re: id, ok: false, error: denied };
+      }
       switch (op) {
         case 'ping': return protocol.reply(id, { at: now(), disk: diskError });
         case 'status':
         case 'runtime':
-        case 'live': return protocol.reply(id, { seq: runtime.inspect().seq, executions: [...ptys.values()].map(describe), gui: guiConnections().length, disk: diskError,
+        case 'live': return protocol.reply(id, { seq: runtime.inspect().seq, executions: [...ptys.values()].filter(p => visible(conn, p.id)).map(describe), gui: guiConnections().length, disk: diskError,
           chats: chatActive(), jobs: jobsHost ? jobsHost.active() : 0 });
         case 'recovered': {
           const list = recovered.slice();

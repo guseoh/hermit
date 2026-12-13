@@ -616,6 +616,7 @@ app.whenReady().then(() => {
       folder: path.join(app.getPath('userData'), 'status'),
       runs,
       caps: capTokens,
+      audit: entry => require('./main/control-audit.cjs').append(app.getPath('userData'), entry),
       snapshot: () => statusView,
       executionSnapshot: executionRuntime.inspect,
       executionRuntime,
@@ -628,6 +629,8 @@ app.whenReady().then(() => {
         isAgentPane: id => sessions.get(id)?.hermitAgent === true || !!runs?.activeForPane(id),
         agentsAllowed: () => controlStore().allowed('agentPanes'),
         startAllowed: () => controlStore().allowed('start'),
+        pipelinesAllowed: () => controlStore().allowed('pipelines'),
+        pipeline: spec => window?.webContents.send('external-action', { op: 'pipeline-control', ...spec }),
         paneRule: id => statusPaneRules.get(id) ?? null,
         input: (id, text) => sessions.get(id)?.lease.input(text),
         // 닫기는 렌더러가 탭과 함께 정리하게 한다(확인 없이).
@@ -1134,6 +1137,10 @@ app.whenReady().then(() => {
   });
   handle('control-get', () => controlStore().get());
   handle('control-set', patch => controlStore().set(patch, 'gui'));
+  // H2: 설정의 '최근 외부 제어'와 범위 토큰 목록·회수.
+  handle('control-audit', last => require('./main/control-audit.cjs').read(app.getPath('userData'), { last: Number.isInteger(last) ? last : 8 }));
+  handle('control-tokens', () => require('./main/token-store.cjs').createTokenStore(app.getPath('userData')).list());
+  handle('control-token-revoke', id => typeof id === 'string' ? require('./main/token-store.cjs').createTokenStore(app.getPath('userData')).revoke(id) : null);
   handle('status-info', () => ({ file: statusServer?.file ?? null, script: script('hermit.ps1'), profile: script('hermit-profile.ps1') }));
   // 파이프라인 실행 저장(main/pipelines.cjs): 앱을 다시 켜도 단계·게이트를 복원한다.
   const pipelines = require('./main/pipelines.cjs').createPipelineStore({ folder: path.join(app.getPath('userData'), 'runs', 'pipelines') });

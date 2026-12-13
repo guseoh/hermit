@@ -21,6 +21,7 @@ const classes = {
   'main/provider-adapter.cjs': { kind: 'owned', lease: 'provider' },
   'main/job-service.cjs': { kind: 'coordinator', reason: '승인 조정자 프로세스. 작업 실행은 background.cjs 작업자가 job 소유권으로 한다' },
   'main/editors.cjs': { kind: 'external', reason: '외부 편집기를 detached로 연다. 종료·입력을 Hermit이 다루지 않는다' },
+  'main/local-api.cjs': { kind: 'external', reason: 'hermit focus -Open이 Hermit 창을 detached로 띄운다(CLI 쪽 코드, 창 안에서는 부르지 않음)' },
   'main/agent-diagnose.cjs': { kind: 'bounded', reason: 'CLI 도움말·버전 조회(timeout)' },
   'main/agy-limits.cjs': { kind: 'bounded', reason: '한도 조회' },
   'main/files.cjs': { kind: 'bounded', reason: 'git check-ignore·rg 검색(중단 가능, 결과 수 제한)' },

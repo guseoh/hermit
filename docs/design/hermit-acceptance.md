@@ -511,18 +511,23 @@
 
 ### T24. GUI 없는 CLI 및 로컬 API
 
-- [ ] 기존 에이전트 실행과 독립 작업의 CLI 통합
-- [ ] 공통 로컬 API 클라이언트 구현
-- [ ] 독립 실행 서비스와 로컬 파이프 연결
-- [x] 실행 출력 조회
-- [ ] 실행 결과 및 산출물 조회
-- [ ] 에이전트 입력 전달
-- [ ] Pipeline·DAG 실행 제어
-- [ ] 이벤트 실시간 구독
-- [ ] 구조화된 오류 및 종료 코드 통일
-- [ ] 제어 권한 비활성화 설정 통합
-- [ ] GUI 미실행 상태의 포커스 명령 처리
-- [ ] CLI와 API의 결과 일치 검증
+e1d586d(T24-a), 937761d(T24-b1), T24-b2. 새 명령은 hermit.ps1 → Hermit.exe(개발 electron.exe) Node 모드 → hermit-cli.cjs → 공통 API(main/local-api.cjs). 경로는 실행 서비스 → 창 상태 파이프 → 파일 순서로 고르고 응답의 via에 적는다. 예전 v1 명령(status·agent wait 등)은 PowerShell 빠른 길에 그대로 둔다.
+시험: local-api·local-api-runs·hermit-cli·hermit-cli-service(실제 서비스·실제 PowerShell, 창 없음)·control-h2·token-store·hermit-completion·control-store·api-schema, 스모크 tg8·t24·t24b.
+
+- [x] 기존 에이전트 실행과 독립 작업의 CLI 통합 · hermit runs가 실행 서비스·창·독립 작업을 합쳐 보이고, hermit job은 같은 Node 모드로 감(Node.js 설치 불필요, 예전 종료 코드 유지)
+- [x] 공통 로컬 API 클라이언트 구현 · CLI·MCP가 같은 함수·같은 모양. 응답은 api-schema(H1)를 통과(단위 시험)
+- [x] 독립 실행 서비스와 로컬 파이프 연결 · hermit-cli-service: 창 없이 run start → 입력 → 출력 확인 → cancel → wait(실제 node-pty·PowerShell). tg8: 창이 켜진 채 CLI가 연 터미널을 창이 탭으로 받아들임
+- [x] 실행 출력 조회 · run output(-After), -Follow는 끝날 때까지 이어 받음(서비스 경로만, 누락 구간 표시)
+- [x] 실행 결과 및 산출물 조회 · run result(종료 코드·상태, 독립 작업은 출력 명령), 끝난 실행은 서비스가 30분 보관. 산출물은 독립 작업 출력만, 파일 산출물 목록은 아직 없음
+- [x] 에이전트 입력 전달 · run input: 입력 소유권 claim → 입력 → 놓기, 에이전트 터미널은 붙여넣기 묶음 + Enter. 창이 막 입력했으면 최대 5초 기다림(창 자동 소유권 3초). 자기 터미널(HERMIT_PANE_ID) 거절
+- [x] Pipeline·DAG 실행 제어 · hermit pipeline cancel·approve·resume(순차 파이프라인과 DAG, 창 필요·외부 제어 pipelines). DAG도 hermit pipelines에 보임. 일시정지는 실행기에 없어 unsupported(2). 실제 파이프라인을 CLI로 승인·취소하는 화면 확인은 안 함(상태 파이프·렌더러 분기는 단위·스모크로 확인)
+- [x] 이벤트 실시간 구독 · hermit events(-Kinds·-Output·-Id): 공통 사건 형식, 서비스 경로는 밀어 주기, 창 경로는 v1 사건 조회
+- [x] 구조화된 오류 및 종료 코드 통일 · 새 명령: 0·1·2·3·4·5·6·124. 예전 오류 이름은 별칭으로 맞춤(control-disabled→control-off 등)
+- [x] 제어 권한 비활성화 설정 통합 · userData/control.json 한 파일(창·서비스·CLI 공통), 설정에 입력·에이전트·실행 시작·독립 작업·파이프라인 토글, 환경 변수 끔 우선. 설정을 열 때마다 파일 값을 다시 읽음
+- [x] GUI 미실행 상태의 포커스 명령 처리 · hermit focus <대상> -Open: 창이 없으면 Hermit을 띄우고 대상이 보일 때까지 다시 해 봄(띄우기는 바꿔 끼운 시험만, 실제 설치본 창은 안 띄움). focus는 읽기 권한
+- [x] CLI와 API의 결과 일치 검증 · CLI --json = 공통 API 결과(단위 시험), 창 길의 예전 runtime(v1)과 hermit runs의 실행·상태 동등(control-h2)
+- [x] (H2) 범위 토큰·제어 감사 기록 · hermit token create/list/revoke(비밀값은 한 번만, 파일에는 sha256), HERMIT_TOKEN이면 서비스·창·파일 길 모두 허용·프로젝트로 좁힘(서비스는 hello에서 다시 검사, 목록·사건도 거름). runs/control-audit.jsonl에 누가(cli·mcp·cap·토큰 이름)·무엇을·대상·결과, 입력 글은 남기지 않음. hermit audit, 설정에 최근 기록·토큰 회수. 같은 계정 프로그램을 막는 보안 경계는 아님
+- [x] (H4) CLI 사용성 · hermit doctor, PowerShell 자동 완성(명령·하위 명령·값·실행 ID·토큰 이름, 외부 셸·Hermit 터미널 둘 다), -Follow와 Ctrl+C. 지연(창 없음, 10회 p50/p95): 예전 길 status 1643/1817ms·pipelines 1256/1840ms, 새 길 control 1343/2469ms·runs 969/1180ms·doctor 1004/1439ms·runs(서비스) 1255/1459ms. 대부분 PowerShell 시작 시간이고 창이 켜진 상태의 예전 길은 재지 않음(scripts/cli-latency.cjs)
 
 ### T25. 외부 CLI·API 공급자 어댑터
 

@@ -58,7 +58,9 @@ test('창 없이 hermit.ps1로 Hermit 터미널 시작·입력·출력·끝내�
     assert.equal(r.code, 0, r.out);
     assert.equal(r.value.state, 'cancelled');
     const audit = fs.readFileSync(path.join(root, 'runs', 'control-audit.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
-    assert.deepEqual([...new Set(audit.map(a => a.op))].sort(), ['claim', 'pty-close', 'pty-input', 'pty-launch', 'release'].sort());
+    // 서비스가 남긴 실행 명령 + 공통 API가 로컬에서 거절한 첫 시작(control-off).
+    assert.deepEqual([...new Set(audit.filter(a => a.via === 'service').map(a => a.op))].sort(), ['claim', 'pty-close', 'pty-input', 'pty-launch', 'release'].sort());
+    assert.deepEqual(audit.filter(a => a.via === 'local').map(a => [a.op, a.code]), [['start', 'control-off']]);
     assert.ok(audit.every(a => a.origin === 'cli'));
     // 실행이 모두 끝났으니 if-idle 종료가 받아들여진다(유휴 시간에 기대면 부하가 클 때 중간에 꺼진다).
     const gui = await client.connect(client.locate(root), { kind: 'gui', version: require('../package.json').version });

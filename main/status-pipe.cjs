@@ -92,7 +92,8 @@ function resolveTerminalTarget(terminals, query) {
 }
 
 // caps: main/cap-tokens.cjs. message.cap이 있으면 앱 토큰 대신 능력 토큰으로 묻는다(그 리드의 스레드 패인만).
-function createStatusServer({ folder, runs, snapshot, control, executionSnapshot, executionRuntime, caps = null, service = null, isAlive = alive, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
+// audit(entry): 실행·창 명령의 결과를 제어 감사 기록에 남긴다(H2). 입력 글은 넘기지 않는다.
+function createStatusServer({ folder, runs, snapshot, control, executionSnapshot, executionRuntime, caps = null, service = null, audit = null, isAlive = alive, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
   const token = randomBytes(24).toString('hex');
   const name = 'hermit-status-' + process.pid + '-' + randomBytes(6).toString('hex');
   const pipe = '\\\\.\\pipe\\' + name;
@@ -223,7 +224,7 @@ function createStatusServer({ folder, runs, snapshot, control, executionSnapshot
   const owners = new Map();
   // 이 파이프가 실제로 처리하는 명령(hello 응답의 operations).
   const known = new Set(['hello', 'status', 'resolve', 'wait', 'pipeline', 'spaces', 'runtime', 'runtime-events', 'runtime-negotiate', 'tail',
-    'run-start', 'run-end', 'input', 'prompt', 'send-keys', 'agent-start', 'close', 'runtime-command', 'focus', 'focus-direction', 'browser', 'layout', 'rename', 'spawn']);
+    'run-start', 'run-end', 'input', 'prompt', 'send-keys', 'agent-start', 'close', 'runtime-command', 'focus', 'focus-direction', 'browser', 'layout', 'rename', 'spawn', 'pipeline-control']);
   function answer(message, { onAsync } = {}) {
     let scope = null;
     if (message && Object.prototype.hasOwnProperty.call(message, 'cap')) {
@@ -326,6 +327,30 @@ function createStatusServer({ folder, runs, snapshot, control, executionSnapshot
         const pipeline = found.find(item => item.id === id) ?? found[0];
         return pipeline ? { ok: true, at: now(), pipeline } : { ok: false, error: 'unknown-pipeline' };
       }
+      // T24-b: 파이프라인 제어(순차 파이프라인·DAG). 실행기는 창(렌더러)에 있어 창이 있어야 한다(E단계 전).
+      // 결과는 받아들임(accepted)까지만: 실제 반영은 hermit pipeline <ID>로 본다.
+      case 'pipeline-control': {
+        if (scope) return { ok: false, error: 'cap-denied', op: message.op };
+        if (!control.pipelinesAllowed?.()) return { ok: false, error: 'control-disabled', item: 'pipelines' };
+        const action = String(message.action ?? '');
+        if (!['cancel', 'approve', 'resume', 'pause'].includes(action)) return { ok: false, error: 'invalid' };
+        if (action === 'pause') return { ok: false, error: 'unsupported', message: '파이프라인 실행기에 일시정지가 없습니다(취소 뒤 다시 실행·재개를 쓰세요).' };
+        const id = String(message.id ?? '');
+        if (!id || id.length > 80) return { ok: false, error: 'invalid' };
+        const list = (snapshot() ?? {}).pipelines ?? [];
+        const found = list.filter(item => String(item.id).toLowerCase().startsWith(id.toLowerCase()));
+        if (found.length > 1 && !found.some(item => item.id === id)) return { ok: false, error: 'ambiguous' };
+        const pipeline = found.find(item => item.id === id) ?? found[0];
+        if (!pipeline) return { ok: false, error: 'unknown-pipeline' };
+        const finished = ['completed', 'aborted', 'failed'].includes(pipeline.status);
+        const ready = action === 'cancel' ? !finished
+          : action === 'approve' ? (pipeline.kind === 'dag' ? (pipeline.steps ?? []).some(step => step.status === 'blocked' && step.reason === 'gate') : pipeline.status === 'awaiting_gate')
+          : pipeline.kind === 'dag' ? false : pipeline.status === 'interrupted';
+        if (!ready) return { ok: false, error: action === 'resume' && pipeline.kind === 'dag' ? 'unsupported' : 'not-ready', status: pipeline.status };
+        const node = typeof message.node === 'string' ? message.node.slice(0, 80) : null;
+        control.pipeline?.({ id: pipeline.id, kind: pipeline.kind ?? 'pipeline', action, node });
+        return { ok: true, pipeline: pipeline.id, kind: pipeline.kind ?? 'pipeline', action, accepted: true };
+      }
       case 'run-start': {
         if (!agents.has(message.agent) || !Number.isInteger(message.shellPid) || message.shellPid <= 0) return { ok: false, error: 'invalid' };
         sweep();
@@ -368,7 +393,8 @@ function createStatusServer({ folder, runs, snapshot, control, executionSnapshot
       case 'layout': {
         if (scope) return { ok: false, error: 'cap-denied', op: message.op };
         // T24: 새 터미널 열기(spawn)는 '실행 시작' 제어로도 허용한다(hermit run start가 창에 맡길 때).
-        if (!control.enabled() && !(message.op === 'spawn' && control.startAllowed?.())) return { ok: false, error: 'control-disabled' };
+        // 포커스는 보이기만 바꾸므로 읽기 권한으로 받는다(설계 6단계 §4: hermit focus [-Open]).
+        if (!control.enabled() && message.op !== 'focus' && !(message.op === 'spawn' && control.startAllowed?.())) return { ok: false, error: 'control-disabled' };
         if (message.op === 'layout') {
           const mode = String(message.mode ?? '');
           if (!['mux', 'board', 'mission', 'review'].includes(mode)) return { ok: false, error: 'invalid' };
@@ -545,6 +571,15 @@ function createStatusServer({ folder, runs, snapshot, control, executionSnapshot
         result = { ok: false, error: String(error?.message ?? error) };
       }
       if (result !== null) sendResult(result);
+      // H2 감사: 실행·창 명령(입력·닫기·열기·포커스·파이프라인)의 결과. 읽기·보고는 남기지 않는다.
+      const kind = message && protocol.classify(message.op);
+      if (audit && result !== null && (kind === 'exec' || kind === 'gui') && message.op !== 'hello') {
+        try {
+          audit({ origin: Object.prototype.hasOwnProperty.call(message, 'cap') ? 'cap' : 'cli', op: String(message.op),
+            target: result?.pane ?? message.pane ?? message.target ?? message.id ?? null, project: typeof message.cwd === 'string' ? message.cwd : null,
+            ok: result?.ok === true, code: result?.ok ? null : protocol.canonical(result?.error ?? 'failed'), via: 'gui' });
+        } catch {}
+      }
     };
 
     socket.on('data', chunk => {

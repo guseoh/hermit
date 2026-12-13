@@ -16,6 +16,11 @@
 #   hermit run start <shell|claude|codex|agy> -Cwd <폴더>   새 Hermit 터미널(외부 제어 start). 창이 없으면 실행 서비스가 띄움
 #   hermit run cancel <ID>                       끝내기
 #   hermit events [-Kinds pty,chat] [-Output] [-Id ID] [-Json]   실시간 사건(공통 형식, 한 줄에 하나)
+#   hermit token create [-Name n] [-Project 폴더] [-Allow read,input,start,cancel] [-Expires 1h]   범위 토큰(비밀값은 한 번만 보임)
+#   hermit token list | token revoke <ID|이름>   범위 토큰 목록·회수. 쓰는 쪽은 $env:HERMIT_TOKEN
+#   hermit audit [-Last 30] [-Origin cli|mcp|cap]   제어 감사 기록(누가·무엇을·대상·결과, 입력 글은 남기지 않음)
+#   hermit pipeline cancel|approve|resume <ID> [-Node 노드]   파이프라인·DAG 제어(외부 제어 pipelines, 창 필요)
+#   hermit focus <대상> -Open                    창이 없으면 Hermit을 띄우고 대상을 보임
 #   hermit remote <SSH 별칭> [-RunId ID]                    호스트에 설치된 hermit job list를 읽는다.
 #   hermit status [-Watch] [-Interval 2] [-Json]   읽기만 한다(늘 허용).
 #   hermit send <터미널 ID> <글>                  터미널에 입력 보내기(설정 > 작업공간 '외부 제어 허용'을 켰을 때만).
@@ -66,7 +71,14 @@ param(
     [int]$After = -1,
     [string]$Kinds = '',
     [switch]$Output,
-    [string]$Id = ''
+    [string]$Id = '',
+    [switch]$Open,
+    [string]$Name = '',
+    [string]$Project = '',
+    [string]$Allow = '',
+    [string]$Expires = '',
+    [int]$Last = 30,
+    [string]$Origin = ''
 )
 
 function Get-HermitConnection {
@@ -224,6 +236,19 @@ switch ($Command) {
         Invoke-HermitCli $jobArgs
     }
     'runs' { Invoke-HermitCli @('runs') }
+    'token' {
+        $tokenArgs = @('token') + @(@($Target) + @($Rest) | Where-Object { $_ })
+        if ($Name) { $tokenArgs += @('--name', $Name) }
+        if ($Project) { $tokenArgs += @('--project', (Resolve-Path -LiteralPath $Project).Path) }
+        if ($Allow) { $tokenArgs += @('--allow', $Allow) }
+        if ($Expires) { $tokenArgs += @('--expires', $Expires) }
+        Invoke-HermitCli $tokenArgs
+    }
+    'audit' {
+        $auditArgs = @('audit', '--last', "$Last")
+        if ($Origin) { $auditArgs += @('--origin', $Origin) }
+        Invoke-HermitCli $auditArgs
+    }
     'run' {
         # 이미 있는 터미널을 건드리는 입력·닫기는 send·close와 같은 세션 보호(HERMIT_ENV=1 또는 -External)를 거친다.
         if ($Target -in @('input', 'cancel')) { Assert-HermitSessionGuard '' }
@@ -307,7 +332,15 @@ switch ($Command) {
         foreach ($run in $list) { Write-Host ("{0}  {1}  {2}" -f $run.id, $run.text, $run.goal) }
     }
     'pipeline' {
-        if (-not $Target) { Write-Host '사용: hermit pipeline <ID 앞부분> [-Json]' -ForegroundColor Yellow; exit 2 }
+        # T24-b: hermit pipeline cancel|approve|resume|pause <ID> [-Node 노드]는 새 경로(외부 제어 pipelines, 창 필요).
+        if ($Target -in @('cancel', 'approve', 'resume', 'pause')) {
+            Assert-HermitSessionGuard ''
+            $pipeArgs = @('pipeline', $Target) + @($Rest | Where-Object { $_ })
+            if ($NodeId) { $pipeArgs += @('--node', $NodeId) }
+            Invoke-HermitCli $pipeArgs
+            return
+        }
+        if (-not $Target) { Write-Host '사용: hermit pipeline <ID 앞부분> [-Json] | hermit pipeline cancel|approve|resume <ID>' -ForegroundColor Yellow; exit 2 }
         $result = Invoke-HermitPipe @{ op = 'pipeline'; id = $Target }
         if (-not $result) { Write-HermitOffline; exit 1 }
         if (-not $result.ok) {
@@ -374,7 +407,9 @@ switch ($Command) {
             if (-not $result.ok) { Write-HermitPipeError ([string]$result.error); exit 1 }
             return
         }
-        if (-not $Target) { Write-Host '사용: hermit focus <터미널 ID|이름> 또는 hermit focus -Direction <left|right|up|down>' -ForegroundColor Yellow; exit 2 }
+        if (-not $Target) { Write-Host '사용: hermit focus <터미널 ID|이름> [-Open] 또는 hermit focus -Direction <left|right|up|down>' -ForegroundColor Yellow; exit 2 }
+        # -Open: 창이 없으면 Hermit을 띄운 뒤 다시 해 본다(새 경로).
+        if ($Open) { Invoke-HermitCli @('focus', $Target, '--open'); return }
         $result = Invoke-HermitPipe @{ op = 'focus'; target = $Target }
         if (-not $result) { Write-HermitOffline; exit 1 }
         if (-not $result.ok) { Write-HermitPipeError ([string]$result.error); exit 1 }

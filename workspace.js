@@ -1143,6 +1143,16 @@ function pushStatusSnapshot(items) {
           who: step.kind === 'verify' ? (step.profileName || '테스트') : step.kind === 'parallel' ? (step.providers ?? []).join('·') : step.provider,
           attempts: step.attempts ?? 0, error: (step.error ?? '').split(/\r?\n/, 1)[0].slice(0, 200) })),
         events: (orchestrator.timeline?.(run) ?? []).slice(-15).map(row => ({ at: row.at, text: row.text })) }));
+    // T24-b: DAG 실행도 hermit pipelines·pipeline에 보이고 hermit pipeline cancel·approve를 받는다(kind:'dag').
+    const dag = window.hermitDag;
+    const dagRuns = dag?.getRuns?.() ?? [];
+    for (const run of [...dagRuns.filter(run => !finished(run)).slice(0, 20), ...dagRuns.filter(finished).slice(0, 5)]) {
+      pipelines.push({ id: run.id, kind: 'dag', goal: String(run.goal ?? '').split(/\r?\n/, 1)[0].slice(0, 80), status: run.status, text: String(dag.progress?.(run) ?? ''), cwd: run.cwd,
+        updatedAt: run.updatedAt,
+        steps: (run.nodes ?? []).map((node, index) => ({ index: index + 1, id: node.id, title: node.title, kind: 'node', status: node.status, reason: node.blockedReason ?? null,
+          who: node.provider ?? null, attempts: node.attempt ?? 0, error: '' })),
+        events: [] });
+    }
     api.statusSnapshot?.({ at: Date.now(), terminals, pipelines });
   }, 150);
 }
@@ -1168,6 +1178,26 @@ api.onExternalAction?.(action => {
       if (pane.tab?.task) renameTask(pane.tab.task, action.name);
       else if (pane.tab) renameTab(pane.tab, action.name);
     }
+  } else if (action.op === 'pipeline-control') {
+    // T24-b: hermit pipeline cancel·approve·resume. 상태 파이프가 상태를 확인한 뒤 넘긴다.
+    const label = { cancel: '취소', approve: '승인', resume: '재개' }[action.action] ?? action.action;
+    let ok = false;
+    if (action.kind === 'dag') {
+      const dag = window.hermitDag;
+      const run = dag?.getRun?.(action.id);
+      if (action.action === 'cancel') ok = !!dag?.abortRun?.(action.id);
+      else if (action.action === 'approve' && run) {
+        const gates = run.nodes.filter(node => node.status === 'blocked' && node.blockedReason === 'gate' && (!action.node || node.id === action.node));
+        ok = gates.length > 0 && gates.map(node => dag.approveGate(run.id, node.id, node.attempt)).every(Boolean);
+      }
+    } else {
+      const orchestrator = window.hermitOrchestrator;
+      if (action.action === 'cancel') orchestrator?.abortRun?.(action.id);
+      else if (action.action === 'approve') orchestrator?.approve?.(action.id);
+      else if (action.action === 'resume') orchestrator?.resume?.(action.id);
+      ok = !!orchestrator;
+    }
+    toast(ok ? `CLI가 파이프라인을 ${label}했습니다.` : `CLI의 파이프라인 ${label} 요청을 처리하지 못했습니다.`, { kind: ok ? 'info' : 'warn', timeout: 5000 });
   } else if (action.op === 'cap-spawn') {
     const result = window.hermitDag?.addCliNode?.(action.runId, action);
     if (!result?.ok) toast(`리드 CLI의 노드 추가를 거절했습니다(${result?.error ?? 'unavailable'}).`, { kind: 'warn', timeout: 6000 });
@@ -3180,7 +3210,7 @@ function applyAppPreferences() {
   api.setAutoUpdate(appPreferences.autoUpdate).catch(() => {});
 }
 
-function openAppSettings() { if (!appSettings.open) appSettings.showModal(); refreshServiceSettings(); }
+function openAppSettings() { if (!appSettings.open) appSettings.showModal(); refreshServiceSettings(); window.hermitSettingsControlRefresh?.(); }
 byId('open-app-settings').onclick = openAppSettings;
 // T22 실행 서비스(실험): 켜고 끄기(다음 시작부터), 지금 상태, 모든 실행 끝내기. 이전 버전 서비스·저장 실패는 알림으로.
 const serviceStateLabel = state => !state.enabled ? (state.running ? '꺼짐 · 다음 시작부터 (지금은 켜져 있음)' : '꺼짐')

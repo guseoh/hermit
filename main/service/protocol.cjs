@@ -15,7 +15,7 @@ const classes = Object.freeze({
   report: new Set(['run-start', 'run-end', 'ack']),
   exec: new Set(['input', 'prompt', 'send-keys', 'agent-start', 'close', 'runtime-command', 'pty-spawn', 'pty-input', 'pty-resize',
     'pty-close', 'claim', 'release', 'shutdown', 'chat-send', 'chat-abort', 'pty-launch']),
-  gui: new Set(['focus', 'focus-direction', 'browser', 'layout', 'rename', 'spawn'])
+  gui: new Set(['focus', 'focus-direction', 'browser', 'layout', 'rename', 'spawn', 'pipeline-control'])
 });
 function classify(op) {
   for (const [name, set] of Object.entries(classes)) if (set.has(op)) return name;
@@ -39,6 +39,8 @@ const errors = Object.freeze({
   'not-owner': { retryable: false, exit: 5, message: '입력 소유권이 없습니다.' },
   'bad-sequence': { retryable: false, exit: 6, message: '요청 순서가 맞지 않습니다.' },
   'no-gui': { retryable: true, exit: 4, message: '연결된 창이 없습니다.' },
+  unsupported: { retryable: false, exit: 2, message: '지원하지 않는 동작입니다.' },
+  'not-ready': { retryable: true, exit: 6, message: '지금 상태에서는 할 수 없습니다.' },
   offline: { retryable: true, exit: 4, message: 'Hermit 창과 실행 서비스가 모두 꺼져 있습니다.' },
   'control-off': { retryable: false, exit: 5, message: '외부 제어가 꺼져 있습니다.' },
   'pane-denied': { retryable: false, exit: 5, message: '이 터미널은 외부 제어를 차단했습니다.' },
@@ -53,7 +55,7 @@ const errors = Object.freeze({
   failed: { retryable: false, exit: 1, message: '실행하지 못했습니다.' }
 });
 // 상태 파이프 v1의 오류 이름 → 표의 코드(같은 뜻을 한 이름으로).
-const aliases = Object.freeze({ 'control-disabled': 'control-off', 'unknown-pane': 'unknown-target', ambiguous: 'usage', 'cap-unknown': 'expired',
+const aliases = Object.freeze({ 'control-disabled': 'control-off', 'unknown-pane': 'unknown-target', 'unknown-pipeline': 'unknown-target', ambiguous: 'usage', 'cap-unknown': 'expired',
   'cap-required': 'usage', 'agent-pane': 'pane-denied', 'unknown-key': 'usage', disconnected: 'offline', 'bad-response': 'failed', 'response-limit': 'failed' });
 function canonical(code) { return errors[code] ? code : aliases[code] ?? 'failed'; }
 function error(code, extra = {}) {

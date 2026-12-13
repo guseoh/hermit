@@ -46,7 +46,8 @@ async function ensure({ root, appDir, execPath = process.execPath, appVersion = 
 }
 
 // 연결. onEvent(ev, data, message)로 사건을 받는다. request(op, data, {scope, expect, id})는 결과를 돌려주거나 code가 붙은 Error를 던진다.
-function connect(info, { kind = 'cli', version = '0.0.0', onEvent = () => {}, onClose = () => {}, timeoutMs = 10000 } = {}) {
+// origin: 'cli'|'mcp'(감사 기록의 누가), scoped: 범위 토큰 비밀값(H2, 있으면 서비스가 권한을 좁힌다).
+function connect(info, { kind = 'cli', version = '0.0.0', origin = null, scoped = null, onEvent = () => {}, onClose = () => {}, timeoutMs = 10000 } = {}) {
   return new Promise((resolve, reject) => {
     const socket = net.connect('\\\\.\\pipe\\' + info.pipe);
     const pending = new Map();
@@ -95,7 +96,7 @@ function connect(info, { kind = 'cli', version = '0.0.0', onEvent = () => {}, on
         },
         fail: e => { ready = false; reject(e); socket.destroy(); }
       });
-      write({ v: 2, id, op: 'hello', auth: { token: info.token }, data: { versions: protocol.PROTOCOLS, client: { kind, version } } });
+      write({ v: 2, id, op: 'hello', auth: { token: info.token }, data: { versions: protocol.PROTOCOLS, client: { kind, version, ...(origin ? { origin } : {}) }, ...(scoped ? { scoped } : {}) } });
     });
   });
 }

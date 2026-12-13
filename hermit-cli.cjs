@@ -5,10 +5,12 @@
 //   hermit-cli.cjs [--root <데이터 폴더>] [--json] control [show] | control set <항목> on|off | doctor | api schema [명령] | job …
 //     | runs | run <ID> | run output <ID> [--after n] [--follow] | run result|wait|cancel <ID> | run input <ID> <글> [--no-submit]
 //     | run start <shell|claude|codex|agy> --cwd <폴더> | events [--kinds pty,chat] [--output] [--id ID]
+//     | token create [--name n] [--project 폴더] [--allow read,input,start,cancel] [--expires 1h] | token list | token revoke <ID|이름>
+//     | audit [--last n] [--origin cli|mcp|cap] | pipeline cancel|approve|resume|pause <ID> [--node 노드] | focus <대상> [--open]
 const path = require('node:path');
 
-const VALUE_OPTIONS = new Set(['after', 'until', 'timeout', 'cwd', 'kinds', 'id']);
-const FLAG_OPTIONS = new Set(['follow', 'no-submit', 'output']);
+const VALUE_OPTIONS = new Set(['after', 'until', 'timeout', 'cwd', 'kinds', 'id', 'name', 'project', 'allow', 'expires', 'last', 'origin', 'node']);
+const FLAG_OPTIONS = new Set(['follow', 'no-submit', 'output', 'open']);
 function parse(argv) {
   const out = { json: false, root: null, rest: [], opts: {} };
   for (let i = 0; i < argv.length; i++) {
@@ -52,6 +54,26 @@ function human(command, value) {
   if (command === 'run' && 'exitCode' in value) return value.state + (value.exitCode != null ? ' (종료 코드 ' + value.exitCode + ')' : '');
   if (command === 'run' && value.pending) return '시작을 창에 맡겼습니다(창이 새 탭을 엽니다).';
   if (command === 'run') return 'ok';
+  if (command === 'token' && value.secret) {
+    const t = value.token;
+    return ['범위 토큰을 만들었습니다. 이 값은 다시 볼 수 없습니다:', '  ' + value.secret,
+      '이름 ' + t.name + ' · 허용 ' + t.allow.join(',') + ' · 프로젝트 ' + (t.project ?? '(모두)') + ' · 만료 ' + new Date(t.expiresAt).toLocaleString('ko-KR', { hour12: false }),
+      "쓰는 법: $env:HERMIT_TOKEN = '<값>' 뒤에 hermit run …(이 셸에서만 좁은 권한)"].join('\n');
+  }
+  if (command === 'token' && value.tokens) {
+    if (!value.tokens.length) return '범위 토큰 없음';
+    const mark = { active: '쓸 수 있음', expired: '만료', revoked: '회수' };
+    return value.tokens.map(t => [t.id, t.name.padEnd(16), mark[t.status].padEnd(6), t.allow.join(',').padEnd(22), folder(t.project ?? '(모두)'),
+      new Date(t.expiresAt).toLocaleString('ko-KR', { hour12: false })].join('  ')).join('\n');
+  }
+  if (command === 'token' && value.revoked) return '회수했습니다: ' + value.revoked.name;
+  if (command === 'audit') {
+    if (!value.entries.length) return '제어 기록 없음';
+    return value.entries.map(e => [new Date(e.at).toLocaleString('ko-KR', { hour12: false }), (e.origin + (e.token ? '(' + e.token + ')' : '')).padEnd(14), e.op.padEnd(16),
+      String(e.target ?? '-').slice(0, 38).padEnd(38), e.ok ? 'ok' : '✗ ' + (e.code ?? '')].join(' ')).join('\n');
+  }
+  if (command === 'pipeline') return value.id + ' ' + value.action + ' 받아들임(hermit pipeline ' + value.id + '로 반영 확인)';
+  if (command === 'focus') return '창에서 보였습니다: ' + value.target + (value.opened ? ' (Hermit을 띄움)' : '');
   if (command === 'control') {
     const { ITEMS } = require('./main/control-store.cjs');
     const { values, stored, reasons } = value.control;
@@ -65,11 +87,34 @@ async function main(argv, { write = line => process.stdout.write(line + '\n'), e
   const opts = parse(argv);
   const root = resolveRoot(opts.root, env);
   const [command, sub, ...rest] = opts.rest;
-  if (command === 'job') return require('./main/background.cjs').runCli(root, [sub, ...rest], write);
   const { createLocalApi, fail } = require('./main/local-api.cjs');
+  // 범위 토큰(HERMIT_TOKEN)으로는 토큰 만들기·회수, 제어 설정 바꾸기, 독립 작업을 할 수 없다.
+  if (env.HERMIT_TOKEN && (command === 'token' || command === 'job' || (command === 'control' && sub === 'set'))) {
+    const value = fail('local', 'token-denied', '범위 토큰(HERMIT_TOKEN)이 있는 셸에서는 ' + command + (sub ? ' ' + sub : '') + '을(를) 할 수 없습니다.');
+    write(opts.json ? JSON.stringify(value) : human(command, value));
+    return value.error.exit;
+  }
+  if (command === 'job') return require('./main/background.cjs').runCli(root, [sub, ...rest], write);
   const api = createLocalApi({ root, env, origin: 'cli' });
+  const o = opts.opts;
   let value;
-  if (command === 'control') {
+  if (command === 'token') {
+    const store = api.tokens;
+    if (sub === 'create') {
+      const made = store.create({ name: o.name, project: o.project ? path.resolve(o.project) : null, allow: list(o.allow) ?? ['read'], expires: o.expires, by: 'cli' });
+      value = made.error ? fail('local', made.error.code === 'conflict' ? 'duplicate' : 'usage', made.error.message) : { ok: true, via: 'local', ...made };
+    } else if (sub === 'list' || !sub) value = { ok: true, via: 'local', tokens: store.list() };
+    else if (sub === 'revoke' && rest[0]) {
+      const revoked = store.revoke(rest[0]);
+      value = revoked ? { ok: true, via: 'local', revoked } : fail('local', 'unknown-target', '그 ID·이름의 쓸 수 있는 토큰이 없습니다.');
+    } else value = fail('local', 'usage', '사용: hermit token create [-Name n] [-Project 폴더] [-Allow read,input,start,cancel] [-Expires 1h] | token list | token revoke <ID|이름>');
+  } else if (command === 'audit') {
+    value = { ok: true, via: 'local', entries: require('./main/control-audit.cjs').read(root, { last: Number(o.last ?? 30) || 30, origin: o.origin ?? null }) };
+  } else if (command === 'pipeline') {
+    value = await api.pipelineControl(rest[0], sub, { node: o.node ?? null });
+  } else if (command === 'focus') {
+    value = await api.focus(sub, { open: !!o.open });
+  } else if (command === 'control') {
     if (!sub || sub === 'show') value = api.control.get();
     else if (sub === 'set' && rest.length === 2 && ['on', 'off'].includes(rest[1])) value = api.control.set({ [rest[0]]: rest[1] === 'on' });
     else value = fail('local', 'usage', '사용: hermit control [show] | hermit control set <항목> on|off');
@@ -78,7 +123,6 @@ async function main(argv, { write = line => process.stdout.write(line + '\n'), e
   else if (command === 'runs') value = await api.executions();
   else if (command === 'events') return streamEvents(api, opts, write);
   else if (command === 'run') {
-    const o = opts.opts;
     const target = rest[0];
     const need = (ok, usage) => ok ? null : fail('local', 'usage', '사용: ' + usage);
     if (sub === 'output') {
@@ -92,7 +136,7 @@ async function main(argv, { write = line => process.stdout.write(line + '\n'), e
     else if (sub === 'cancel') value = need(target, 'hermit run cancel <ID>') ?? await api.cancel(target);
     else value = need(sub, 'hermit run <ID> | output | result | wait | input | start | cancel') ?? await api.inspect(sub);
   }
-  else value = fail('local', 'usage', '사용: hermit runs | run … | events | control | doctor | api schema [명령] | job …');
+  else value = fail('local', 'usage', '사용: hermit runs | run … | events | control | doctor | api schema [명령] | token … | audit | pipeline … | focus … | job …');
   write(opts.json ? JSON.stringify(value) : human(command, value));
   return exitFor(command, sub, value);
 }
