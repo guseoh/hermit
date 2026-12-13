@@ -19,14 +19,15 @@ module.exports=async({evaluate,command,waitFor,sleep,assert,profile,fixtures,fs,
   const point=expr=>evaluate(`(()=>{const el=${expr};el.scrollIntoView({block:'nearest'});const r=el.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
   await command('Emulation.setDeviceMetricsOverride',{width:1000,height:480,deviceScaleFactor:1,mobile:false});
   try {
-    // 앞선 시나리오가 앱을 재시작했으면 이 작업 탭은 세션이 아직 열리지 않은 자리 표시일 수 있다. 보이게 해서 열릴 때까지 기다린다.
+    // 앞선 시나리오가 앱을 재시작했으면 이 작업 탭은 세션이 아직 열리지 않은 자리 표시일 수 있다.
+    // 셸이 열리고 초기 에이전트 시작/미설치 표지(agentState)가 도착할 때까지 기다려, 뒤쪽 모델 팝오버 클릭 중 늦은 missing 이벤트가 실행 줄을 숨기지 않게 한다.
     await evaluate(`(async()=>{
       const id=${JSON.stringify(fixtures[1].id)},deadline=performance.now()+30000;
-      while(!sessionTabs.get(id)?.activePane?.running&&performance.now()<deadline){
+      while((!sessionTabs.get(id)?.activePane?.running||!sessionTabs.get(id)?.activePane?.agentState)&&performance.now()<deadline){
         const t=sessionTabs.get(id);if(t&&t.workArea?.current!==t)activateWorkAreaTab(t);
         await new Promise(r=>setTimeout(r,100));
       }
-      return !!sessionTabs.get(id)?.activePane?.running;
+      return Boolean(sessionTabs.get(id)?.activePane?.running && sessionTabs.get(id)?.activePane?.agentState);
     })()`);
     await evaluate(`(async()=>{
       const tab=sessionTabs.get(${JSON.stringify(fixtures[1].id)}),task=tab.task,p=tab.activePane;
