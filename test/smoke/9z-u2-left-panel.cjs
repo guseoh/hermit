@@ -333,10 +333,11 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
     }
 
     // 8) B10 접근성: 행 aria-label("상태, 이유, 에이전트, 위치" 순서), 공간 헤더 aria-label, 라이트·고대비 테마 검증
-    await evaluate(`(() => {
+    const a11yCheck = await evaluate(`(() => {
       document.body.style.setProperty("--workspaces-custom", "284px");
       const pc = panes.get(${JSON.stringify(setupInfo.claudeId)});
       if (pc) {
+        window.hermitAgentDetector?.clear(pc);
         pc.hookState = 'waiting';
         pc.detectedState = 'waiting';
         pc.detectedWaitKind = 'approval';
@@ -345,14 +346,12 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
       }
       const px = panes.get(${JSON.stringify(setupInfo.codexId)});
       if (px) {
+        window.hermitAgentDetector?.clear(px);
         px.hookState = 'working';
         px.detectedState = 'working';
         px.detectedSummary = '단위 테스트 실행 중';
       }
       tasksSidebar();
-      return true;
-    })()`);
-    const a11yCheck = await evaluate(`(() => {
       const claudeMain = document.querySelector('[data-terminal-row="' + ${JSON.stringify(setupInfo.claudeId)} + '"] .terminal-row-main');
       const codexMain = document.querySelector('[data-terminal-row="' + ${JSON.stringify(setupInfo.codexId)} + '"] .terminal-row-main');
       const shellMain = document.querySelector('[data-terminal-row="' + ${JSON.stringify(setupInfo.shellId)} + '"] .terminal-row-main');
