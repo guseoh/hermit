@@ -175,7 +175,9 @@ function notify({ title, body, taskId, eventKey, paneId } = {}) {
     notified.add(eventKey);
     if (notified.size > 500) notified.delete(notified.values().next().value);
   }
-  if (!window || window.isFocused() || !Notification.isSupported()) return false;
+  // 최소화하거나 트레이로 숨긴 창은 보고 있지 않은 것이다. Windows에서 Electron은 최소화 뒤에도 isFocused()가 true로 남는다(G2 U1).
+  const looking = window && window.isFocused() && window.isVisible() && !window.isMinimized();
+  if (!window || looking || !Notification.isSupported()) return false;
   const notice = new Notification({ title, body, icon: path.join(__dirname, 'assets', 'hermit.ico') });
   notifications.add(notice);
   const forget = () => notifications.delete(notice);
