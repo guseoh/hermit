@@ -575,6 +575,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     placePopover(anchorSegment);
   };
 
+  let testLocked = false;
   async function refresh(options) {
     if (loading) return data;
     loading = true;
@@ -583,7 +584,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     rerenderOpen();
     try {
       const next = await api.agentLimitsRefresh(options);
-      if (next) {
+      if (next && !testLocked) {
         data = { ...data, ...next };
         if (next.agy?.status === 'ok') agyExhausted = null;
       }
@@ -633,7 +634,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   api.onAgentLimitsUpdated?.(next => {
-    if (next) data = { ...data, ...next };
+    if (next && !testLocked) data = { ...data, ...next };
     renderStatusBar();
     rerenderOpen();
   });
@@ -648,7 +649,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   });
 
   api.agentLimitsGet?.().then(initial => {
-    if (initial) data = { ...data, ...initial };
+    if (initial && !testLocked) data = { ...data, ...initial };
     renderStatusBar();
   }).catch(() => {});
 
@@ -674,6 +675,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     getQuotaSnapshot,
     get state() { return { data, prefs, agyExhausted, view }; },
     setDataForTest(mock) {
+      // 시험 데이터를 넣은 뒤에는 실제 조회(이 PC의 CLI 기록)가 덮어쓰지 않게 한다.
+      testLocked = true;
       data = { ...data, ...mock };
       renderStatusBar();
       rerenderOpen();

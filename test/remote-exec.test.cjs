@@ -158,6 +158,8 @@ test('취소는 프로세스째 끝내고, 만료·허용·전체 스위치를 �
   // 전체 스위치(control.remote) 끔: 시작 거절, 조회는 됨.
   s.control.on = false;
   await assert.rejects(s.remote.prepare({ alias: 'mock', cwd: local, agent: 'fake', prompt: 'x' }), /꺼져 있습니다/);
+  await assert.rejects(s.remote.install('mock'), /꺼져 있습니다/, '꺼지면 실행기 설치도 거절');
+  await assert.rejects(s.remote.cleanup('mock', p.scope.id), /꺼져 있습니다/, '꺼지면 원격 정리도 거절');
   assert.equal((await s.remote.inspect('mock', p.scope.id)).state, 'cancelled');
   s.control.on = true;
   // 로컬 만료: 시작·취소 거절, 조회·구독은 됨.
@@ -166,6 +168,7 @@ test('취소는 프로세스째 끝내고, 만료·허용·전체 스위치를 �
   fs.writeFileSync(s.remote.files.hosts, JSON.stringify(hosts));
   await assert.rejects(s.remote.prepare({ alias: 'mock', cwd: local, agent: 'fake', prompt: 'x' }), /만료/);
   await assert.rejects(s.remote.cancel('mock', p.scope.id), /만료/);
+  await assert.rejects(s.remote.cleanup('mock', p.scope.id), /만료/);
   assert.equal((await s.remote.inspect('mock', p.scope.id)).state, 'cancelled');
   // 원격 실행기도 자기 시계로 만료를 다시 본다(허용 오차 2분 밖이면 거절).
   await assert.rejects(s.transport.run('mock', 'start', { id: 'late-1', workspace: remoteWs, baseSha: p.scope.baseSha, agent: 'fake', prompt: 'x', expiresAt: Date.now() - 180000 }), /만료/);
@@ -204,4 +207,25 @@ test('감독자가 상태 파일을 못 쓰고 사라져도 사건 파일의 exi
     assert.equal(s.state, want, id);
     if (want === 'exited') assert.equal(s.exitCode, 0);
   }
+});
+
+test('시작 중(감독자가 명령을 띄우기 전)에 온 취소: 명령을 띄우지 않고 cancelled로 끝냄', () => {
+  const { execFileSync } = require('node:child_process');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-remote-startcancel-'));
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-remote-startcancel-cwd-'));
+  const runner = path.join(__dirname, '..', 'main', 'hermit-remote-runner.cjs');
+  const id = 'r-early';
+  const dir = path.join(home, 'runs', id);
+  fs.mkdirSync(dir, { recursive: true });
+  const marker = path.join(cwd, 'ran.txt');
+  const command = process.platform === 'win32' ? `echo x> "${marker}"` : `echo x > '${marker}'`;
+  fs.writeFileSync(path.join(dir, 'request.json'), JSON.stringify({ agent: 'shell', prompt: command }));
+  fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ id, state: 'starting', cwd }));
+  fs.writeFileSync(path.join(dir, 'events.jsonl'), '');
+  fs.writeFileSync(path.join(dir, 'cancel-requested'), '1');
+  const env = { ...process.env, HERMIT_REMOTE_HOME: home };
+  execFileSync(process.execPath, [runner, 'supervise', id], { env, stdio: 'ignore', timeout: 20000 });
+  const s = JSON.parse(execFileSync(process.execPath, [runner, 'inspect'], { input: JSON.stringify({ id }) + '\n', encoding: 'utf8', env }).trim().split('\n').at(-1));
+  assert.equal(s.state, 'cancelled');
+  assert.equal(fs.existsSync(marker), false, '명령이 실행되지 않음');
 });

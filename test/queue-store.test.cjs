@@ -102,3 +102,38 @@ test('인계가 시작되면 완료 뒤 예약된 자동 전송은 붙여 넣지
   assert.equal(q.enqueuePrompt('src', '세 번째'), false);
   assert.deepEqual(q.getQueue('src'), ['같은 문장', '같은 문장']);
 });
+
+test('파일이 있는데 잠깐 못 읽으면(read-failed) 다시 읽힐 때까지 쓰지 않는다(옛 사본으로 덮어쓰기 방지)', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { createQueueStore } = require('../main/queue-store.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-queue-busy-'));
+  const file = path.join(dir, 'q.json');
+  const good = { version: 2, revision: 5, queues: { t: [{ queueItemId: 'a', text: 'durable only' }] }, paused: [], holds: [] };
+  fs.writeFileSync(file, JSON.stringify(good));
+  const realRead = fs.readFileSync;
+  let busy = true;
+  fs.readFileSync = (p, ...rest) => { if (busy && p === file) { const e = new Error('busy'); e.code = 'EBUSY'; throw e; } return realRead(p, ...rest); };
+  try {
+    const store = createQueueStore(file);
+    assert.equal(store.load().error, 'read-failed');
+    const older = { version: 2, revision: 1, queues: {}, paused: [], holds: [] };
+    assert.equal(store.save(older, null).error, 'read-failed', '못 읽는 동안 쓰지 않음');
+    assert.equal(JSON.parse(realRead(file, 'utf8')).revision, 5);
+    busy = false;
+    assert.equal(store.save(older, null).error, 'conflict', '다시 읽히면 충돌로 거절(렌더러가 다시 불러옴)');
+    assert.equal(JSON.parse(realRead(file, 'utf8')).queues.t[0].text, 'durable only');
+  } finally { fs.readFileSync = realRead; }
+});
+
+test('복원: 64K자 넘는 예전 항목은 잘라 둔다(통째로 두면 이후 모든 저장이 거절됨)', async () => {
+  const { restoreQueue, queueV2Key, maxQueueText } = await import('../renderer/agents/turns-queue.mjs?restore-long');
+  const long = 'x'.repeat(maxQueueText + 500);
+  const map = new Map([[queueV2Key, JSON.stringify({ version: 2, revision: 3, queues: { t: [{ queueItemId: 'a', text: long }] }, paused: [], holds: [] })]]);
+  const storage = { getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, v), removeItem: k => map.delete(k) };
+  const state = restoreQueue(storage, { ok: true, state: null });
+  assert.equal(state.queues.t[0].text.length, maxQueueText);
+  const { validate } = require('../main/queue-store.cjs');
+  assert.doesNotThrow(() => validate({ version: 2, revision: 4, queues: state.queues, paused: state.paused, holds: [] }));
+});

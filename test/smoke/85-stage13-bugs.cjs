@@ -23,6 +23,10 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fixtures }) => {
   assert.equal(noteCheck.title, '할 일 하나', '§8: 목록 기호가 제목에서 제거돼야 한다');
   // 닫아 정리
   await evaluate('(() => { const close = document.querySelector(".floating-notes .work-tab[data-active=true] button:last-child"); if (close) close.click(); return true; })()');
+  // T13: 노트 폴더가 없는 임시 메모에 글이 있으면 닫을 때 저장할지 묻는다 → 버리기. 대화상자를 열어 둔 채 넘어가면 이후 시나리오의 키보드 포커스를 가둔다.
+  await waitFor(() => evaluate('byId("confirm-dialog").open && byId("confirm-dialog").textContent.includes("임시 메모를 저장할까요")'), 'temporary note save prompt');
+  await evaluate('byId("confirm-secondary").click(); 0');
+  await waitFor(() => evaluate('!byId("confirm-dialog").open'), 'save prompt closed');
 
   // B2: 스크래치 셸이 열린 채 작업 탭을 클릭해도 스크래치 화면이 숨지 않는다.
   await evaluate('newDockTerminal(' + JSON.stringify(repo) + ').then(() => true)');

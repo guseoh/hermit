@@ -204,3 +204,48 @@ test('동등성: 창 길에서 예전 runtime(v1)과 새 hermit runs가 같은 �
     assert.deepEqual(viaCli.value, viaApi, 'CLI JSON = API');
   } finally { server.close(); }
 });
+
+test('검토 수정: 구독 응답도 프로젝트 밖을 거름, cancel 토큰으로 끝내기, 회수하면 열린 연결도 막힘, 범위 토큰 events', async () => {
+  const svc = await bootService();
+  const projA = tmp('hermit-h2r-a-'), projB = tmp('hermit-h2r-b-');
+  const gui = await client.connect(client.locate(svc.root), { kind: 'gui', version: VERSION });
+  for (const [id, cwd] of [['a1', projA], ['b1', projB]]) {
+    await gui.request('pty-spawn', { id, file: 'x.exe', cwd, meta: { launcher: 'shell' } }, { scope: { project: cwd } });
+    await gui.request('release', { id }, { scope: { project: cwd } });
+  }
+  createControlStore(svc.root).set({ input: true });
+  const tokens = createTokenStore(svc.root);
+  const reader = tokens.create({ name: 'reader-a', project: projA, allow: ['read'] });
+  const info = client.locate(svc.root);
+  const conn = await client.connect(info, { kind: 'cli', scoped: reader.secret });
+  let closed = false;
+  try {
+    const sub = await conn.request('subscribe', { executions: true, output: ['a1'] });
+    assert.deepEqual(sub.executions.map(e => e.id), ['a1'], '구독 응답에도 프로젝트 밖 실행 없음');
+    assert.ok(!(sub.events ?? []).some(e => e.id === 'b1'), '구독 재생 사건에도 프로젝트 밖 없음');
+    // 범위 토큰으로 hermit events(기본: 채팅 포함·출력 전체) → 거절되지 않고 프로젝트 안 실행만.
+    const api = createLocalApi({ root: svc.root, env: { HERMIT_TOKEN: reader.secret } });
+    const controller = new AbortController();
+    const seen = [];
+    const done = api.events({ output: true, signal: controller.signal, onEvent: e => seen.push(e) });
+    await new Promise(r => setTimeout(r, 200));
+    svc.pty.made[0].emit('from-a');
+    svc.pty.made[1].emit('from-b');
+    await new Promise(r => setTimeout(r, 200));
+    controller.abort();
+    const result = await done;
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.ok(seen.some(e => e.id === 'a1' && e.type === 'output'));
+    assert.ok(!seen.some(e => e.id === 'b1'));
+    // 회수: 이미 열린 연결의 다음 요청이 거절되고 연결이 닫힌다.
+    tokens.revoke(reader.id ?? tokens.list().find(t => t.name === 'reader-a').id);
+    await assert.rejects(conn.request('live'), e => e.code === 'token-denied' || /closed|닫|lost/i.test(e.message));
+  } finally { if (!closed) conn.close(); }
+  // cancel만 허용한 토큰으로 끝내기(claim → pty-close).
+  const killer = tokens.create({ name: 'killer-a', project: projA, allow: ['read', 'cancel'] });
+  const api2 = createLocalApi({ root: svc.root, env: { HERMIT_TOKEN: killer.secret } });
+  const r = await api2.cancel('a1');
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal((await api2.input('a1', 'x')).ok, false, 'cancel 토큰으로 입력은 안 됨');
+  gui.close(); svc.stop();
+});

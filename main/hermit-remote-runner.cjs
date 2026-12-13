@@ -158,6 +158,12 @@ function supervise(id) {
   const eventsPath = path.join(dir, 'events.jsonl');
   let seq = lineCount(eventsPath), bytes = 0, dropped = 0;
   const append = event => { fs.appendFileSync(eventsPath, JSON.stringify({ seq: ++seq, at: Date.now(), ...event }) + '\n'); };
+  // 시작 중에 취소가 오면(감독자가 아직 명령을 띄우기 전) 띄우지 않고 취소로 끝낸다.
+  const cancelMarker = path.join(dir, 'cancel-requested');
+  if (fs.existsSync(cancelMarker)) {
+    append({ type: 'exit', code: null, signal: null, state: 'cancelled', dropped: 0 });
+    return writeJson(statePath, { ...state, state: 'cancelled', endedAt: Date.now(), supervisorPid: process.pid });
+  }
   const argv = request.agent === 'shell'
     ? (process.platform === 'win32' ? ['cmd.exe', '/d', '/s', '/c', request.prompt] : ['/bin/sh', '-c', request.prompt])
     : commandFor(request.agent);
@@ -172,6 +178,11 @@ function supervise(id) {
   child.stdin.on('error', () => {});
   child.stdin.end(request.agent === 'shell' ? '' : request.prompt);
   writeJson(statePath, { ...state, state: 'running', pid: child.pid, pgid: process.platform !== 'win32' ? child.pid : null, supervisorPid: process.pid });
+  // 띄우는 사이에 취소가 왔으면 바로 끝낸다(cancel은 pid가 생길 때까지 기다리지만, 그 틈을 여기서도 막는다).
+  if (fs.existsSync(cancelMarker)) {
+    if (process.platform === 'win32') { try { execFileSync('taskkill', ['/T', '/F', '/PID', String(child.pid)], { stdio: 'ignore' }); } catch {} }
+    else { try { process.kill(-child.pid, 'SIGTERM'); } catch {} }
+  }
   const onData = stream => chunk => {
     if (bytes >= OUTPUT_CAP) { dropped += chunk.length; return; }
     bytes += chunk.length;
@@ -198,9 +209,14 @@ async function cancel(req) {
   if (s.state === 'absent') return fail('unknown-target', '그런 실행이 없습니다.');
   if (ENDED.has(s.state)) return out(s);
   fs.writeFileSync(path.join(runDir(id), 'cancel-requested'), String(Date.now()));
+  // 아직 starting(pid 없음)이면 감독자가 표시를 보고 띄우지 않거나, 띄운 뒤 바로 끝낸다 → 그 결과를 기다린다.
+  let cur = s;
+  for (let i = 0; i < 150 && cur.state === 'starting'; i++) { await sleep(100); cur = inspect(id); }
+  if (ENDED.has(cur.state)) return out(cur);
+  if (!cur.pid) return out(cur);
   const killTree = force => {
-    if (process.platform === 'win32') { try { execFileSync('taskkill', ['/T', '/F', '/PID', String(s.pid)], { stdio: 'ignore' }); } catch {} }
-    else { try { process.kill(-s.pgid, force ? 'SIGKILL' : 'SIGTERM'); } catch {} }
+    if (process.platform === 'win32') { try { execFileSync('taskkill', ['/T', '/F', '/PID', String(cur.pid)], { stdio: 'ignore' }); } catch {} }
+    else { try { process.kill(-cur.pgid, force ? 'SIGKILL' : 'SIGTERM'); } catch {} }
   };
   killTree(false);
   for (let i = 0; i < 30; i++) { await sleep(100); if (ENDED.has(inspect(id).state)) return out(inspect(id)); }

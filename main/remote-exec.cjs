@@ -206,7 +206,8 @@ function createRemoteExec({ root, transport, control = null, ledger = null, now 
     if (op === 'read') return host;
     if (control && !control.allowed('remote')) throw coded('원격 실행이 꺼져 있습니다(설정 › 외부 제어 › 원격 실행, 또는 HERMIT_REMOTE=0).', 'control-off');
     if (host.expiresAt <= now()) throw coded('원격 실행기 권한이 만료됐습니다. 설정에서 갱신하세요(조회·구독만 됩니다).', 'expired');
-    if (!host.operations.includes(op)) throw coded(`이 원격 실행기에는 '${op}'이 허용되지 않았습니다.`, 'denied');
+    // manage(실행기 설치·정리)는 원격을 바꾸므로 전체 스위치·만료는 보지만, 허용 동작 목록과는 따로다.
+    if (op !== 'manage' && !host.operations.includes(op)) throw coded(`이 원격 실행기에는 '${op}'이 허용되지 않았습니다.`, 'denied');
     return host;
   }
 
@@ -229,7 +230,7 @@ function createRemoteExec({ root, transport, control = null, ledger = null, now 
   }
 
   async function install(alias) {
-    gate(alias, 'read');
+    gate(alias, 'manage');
     const content = fs.readFileSync(RUNNER_FILE);
     await transport.install(alias, content);
     const v = await transport.run(alias, 'version', {}, { timeoutMs: 30000 });
@@ -364,7 +365,7 @@ function createRemoteExec({ root, transport, control = null, ledger = null, now 
       return { ok: true, checked: true, applied: !check };
     } finally { fs.rmSync(file, { force: true }); }
   }
-  async function cleanup(alias, id) { gate(alias, 'read'); const r = await transport.run(alias, 'cleanup', { id }, { timeoutMs: 30000 }); const all = runs(); delete all[id]; writeJson(runsFile, all); return r; }
+  async function cleanup(alias, id) { gate(alias, 'manage'); const r = await transport.run(alias, 'cleanup', { id }, { timeoutMs: 30000 }); const all = runs(); delete all[id]; writeJson(runsFile, all); return r; }
 
   return {
     transport, hosts, hostOf, saveHost, renewHost, removeHost, sshAliases: () => sshAliases(), check, install, prepare, start, inspect, cancel,

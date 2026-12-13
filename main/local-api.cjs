@@ -206,6 +206,10 @@ function createLocalApi({ root, env = process.env, origin = 'cli', connectTimeou
         return { ok: true, via: 'service', id, state: state.execution.state, exitCode: state.execution.exitCode ?? null };
       }
       await conn.request('subscribe', { output: [id], executions: true, after: { offsets: { [id]: after } } });
+      // inspect와 subscribe 사이에 끝났으면 exit 사건을 놓친다 → 구독 뒤 한 번 더 본다.
+      // 같은 연결이라 이 응답보다 먼저 구독 재생(남은 출력)이 도착해 있다.
+      const again = await conn.request('inspect', { id });
+      if (again.execution.state !== 'running') finish({ ok: true, via: 'service', id, state: again.execution.state, exitCode: again.execution.exitCode ?? null });
       signal?.addEventListener('abort', () => finish({ ok: true, via: 'service', id, state: 'running', stopped: true }), { once: true });
       return await done;
     } catch (error) { return toError('service', error); }
@@ -333,7 +337,10 @@ function createLocalApi({ root, env = process.env, origin = 'cli', connectTimeou
           else if (ev === 'chat') emit('chat', data.chatId ?? null, String(data.type ?? 'event').slice(0, 40), null);
           else if (ev === 'warning') emit('service', null, 'warning', { code: data.code });
         }, onClose: () => finish(fail('service', 'service-lost')) });
-        await conn.request('subscribe', { executions: true, chat: want('chat'), output: withOutput ? (only ? [only] : '*') : [] });
+        // 프로젝트 범위 토큰: 채팅 사건과 출력 전체(*)는 서비스가 거절한다 → 채팅은 빼고, 출력은 지금 보이는 실행만.
+        const tokenProject = scoped ? tokens.verify(scoped)?.project ?? null : null;
+        const outputIds = !withOutput ? [] : only ? [only] : tokenProject ? (await conn.request('live')).executions.map(e => e.id) : '*';
+        await conn.request('subscribe', { executions: true, chat: tokenProject ? false : want('chat'), output: outputIds });
         signal?.addEventListener('abort', () => finish({ ok: true, via: 'service', stopped: true }), { once: true });
         return await done;
       } catch (error) { return toError('service', error); }

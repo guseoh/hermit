@@ -45,6 +45,7 @@ function parseQueueState(state) {
 }
 // T03 복원: 메인의 권위 기록(durable = api.queueLoad() 결과)과 localStorage 사본 중 버전이 높은 쪽을 쓴다.
 // 강제 종료 직전 localStorage가 디스크에 닿지 못했어도 메인 기록이 남는다. 권위 기록이 손상됐으면 사본을 쓰되 모두 멈춘다.
+export const maxQueueText = 64 * 1024; // main/queue-store.cjs의 maxText와 같다
 export function restoreQueue(storage, durable = null) {
   const raw = storage.getItem(queueV2Key);
   let local = null, localError = null;
@@ -55,10 +56,14 @@ export function restoreQueue(storage, durable = null) {
   else if (local) state = { ...local, source: 'local' };
   else if (localError) throw localError;
   else {
+    // v1에는 길이 제한이 없었다 → 64K자 넘는 항목은 앞부분만 남긴다(통째로 두면 이후 모든 저장이 거절됨).
     const queues = Object.fromEntries(Object.entries(loadQueueStore(storage)).map(([id,rows]) =>
-      [id,rows.map(text=>({queueItemId:crypto.randomUUID(),text}))]));
+      [id,rows.map(text=>({queueItemId:crypto.randomUUID(),text:String(text).slice(0,maxQueueText)}))]));
     state = {version:2, queues, paused:Object.keys(queues).filter(id=>storage.getItem(queueStorageKey+':hold:'+id)), holds:[], source:'v1'};
   }
+  // 예전 사본(v1·길이 검사 전 v2)에 64K자 넘는 항목이 있으면 잘라 둔다(통째로 두면 이후 모든 저장이 거절됨).
+  state.queues = Object.fromEntries(Object.entries(state.queues).map(([id,rows]) =>
+    [id,rows.map(row => row.text.length > maxQueueText ? {...row,text:row.text.slice(0,maxQueueText)} : row)]));
   // A process restart invalidates both PTY identities. Never replay an uncertain write.
   state.paused = [...new Set([...state.paused,...state.holds.map(([,hold])=>hold.from),...(state.pending || [])])];
   state.holds = [];
@@ -164,6 +169,11 @@ if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
   }
   function append(id,texts,front=false) {
     if (!id || !texts.length || blocked) return false;
+    // 메인 저장소가 64K자 넘는 항목을 거절하므로(그러면 이후 모든 저장이 실패) 여기서 막는다.
+    if (texts.some(text => text.length > maxQueueText)) {
+      window.toast?.('대기열 요청이 너무 깁니다(64K자 넘음). 파일로 저장해 경로를 보내세요.',{kind:'warn'});
+      return false;
+    }
     if (items(id).length+texts.length > 20 || holds.has(id) || (front && (busy(id)||sending.has(id)))) {
       window.toast?.('대기열이 가득 찼거나 이동 중입니다. 요청을 추가하지 않았습니다.',{kind:'warn'});
       return false;
@@ -207,8 +217,18 @@ if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
         const nextPrompt = head.text;
         pending.add(task.id);
         if (!commit(()=>{})) {pending.delete(task.id); return;}
-        const sent = await window.ptyBridge?.pasteToActiveTerminal(nextPrompt, {pane, guard:usable, label:'대기열 후속 요청',submit:true,waitForSubmit:true,focus:false});
+        let pasted = false;
+        const sent = await window.ptyBridge?.pasteToActiveTerminal(nextPrompt, {pane, guard:usable, label:'대기열 후속 요청',submit:true,waitForSubmit:true,focus:false,onPasted:()=>{pasted = true;}});
         pending.delete(task.id);
+        if (!sent && pasted) {
+          // 붙여 넣었지만 Enter를 확인하지 못함(사용자가 직접 Enter): 이 요청은 이미 터미널에 있으므로 대기열에서 빼고 멈춘다.
+          // 남겨 두면 다시 시작할 때 같은 요청을 한 번 더 보낸다.
+          if (!commit(()=>{
+            queues[task.id] = items(task.id).filter(row=>row.queueItemId !== head.queueItemId);
+            if (queues[task.id].length) paused.add(task.id); else {delete queues[task.id];paused.delete(task.id);}
+          },task.id)) {paused.add(task.id);emitQueueChanged(task.id);}
+          return;
+        }
         if (!sent) {
           // A failed disk write must not re-enable automatic dispatch in memory.
           // The last durable snapshot still has the pending marker for restart.

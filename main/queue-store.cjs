@@ -34,19 +34,27 @@ function validate(state) {
 
 function createQueueStore(file, { now = Date.now } = {}) {
   let revision = null; // 마지막으로 디스크에 쓴(또는 읽은) 버전
+  // 파일이 있는데 잠깐 못 읽었으면(EBUSY·EACCES 등) 다시 읽을 때까지 쓰지 않는다(옛 사본으로 덮어쓰지 않게).
+  let unreadable = false;
 
   function load() {
     let text;
     try { text = fs.readFileSync(file, 'utf8'); }
-    catch (error) { if (error.code === 'ENOENT') { revision = null; return { ok: true, state: null }; } return { ok: false, error: 'read-failed' }; }
+    catch (error) {
+      if (error.code === 'ENOENT') { revision = null; unreadable = false; return { ok: true, state: null }; }
+      unreadable = true;
+      return { ok: false, error: 'read-failed' };
+    }
     try {
       const state = validate(JSON.parse(text));
       revision = state.revision;
+      unreadable = false;
       return { ok: true, state };
     } catch {
       const kept = file + '.corrupt-' + now();
       try { fs.renameSync(file, kept); } catch {}
       revision = null;
+      unreadable = false;
       return { ok: false, error: 'corrupt', kept: path.basename(kept) };
     }
   }
@@ -54,6 +62,11 @@ function createQueueStore(file, { now = Date.now } = {}) {
   // expectedRevision: 렌더러가 마지막으로 성공했다고 아는 버전(처음이면 null).
   function save(state, expectedRevision) {
     try { validate(state); } catch (error) { return { ok: false, error: 'invalid', message: error.message }; }
+    if (unreadable) {
+      // 다시 읽어 본다. 읽히면 그 버전으로 충돌 검사를 하고(렌더러는 충돌이면 다시 불러옴), 여전히 못 읽으면 쓰지 않는다.
+      const again = load();
+      if (!again.ok && again.error === 'read-failed') return { ok: false, error: 'read-failed' };
+    }
     if (revision !== null && expectedRevision !== revision) return { ok: false, error: 'conflict', revision };
     if (state.revision <= (revision ?? -1)) return { ok: false, error: 'conflict', revision };
     const text = JSON.stringify(state);

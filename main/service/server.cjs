@@ -25,7 +25,7 @@ const { createTokenStore, within } = require('../token-store.cjs');
 const AGENT_LAUNCHERS = new Set(['claude', 'codex', 'agy']);
 // H2 범위 토큰으로 할 수 있는 명령과 필요한 허용. 여기 없는 명령은 범위 토큰 연결에서 모두 거절한다.
 const TOKEN_OPS = Object.freeze({ ping: 'read', live: 'read', inspect: 'read', 'output-read': 'read', subscribe: 'read', unsubscribe: 'read',
-  claim: 'input', release: 'input', 'pty-input': 'input', 'pty-resize': 'input', 'pty-launch': 'start', 'pty-close': 'cancel' });
+  claim: 'input|cancel', release: 'input|cancel', 'pty-input': 'input', 'pty-resize': 'input', 'pty-launch': 'start', 'pty-close': 'cancel' });
 const GUI_AUTO_LEASE_MS = 3000;
 
 const SERVICE_PROTOCOL = 2;
@@ -216,7 +216,8 @@ function createService({
     const need = TOKEN_OPS[op];
     const deny = message => protocol.error('token-denied', { message });
     if (!need) return deny('범위 토큰으로는 ' + op + '을(를) 할 수 없습니다.');
-    if (!conn.token.allow.includes(need)) return deny('이 범위 토큰은 ' + need + '을(를) 허용하지 않습니다.');
+    // claim·release는 입력(input)과 끝내기(cancel, pty-close 전 claim) 둘 다에 쓰인다.
+    if (!need.split('|').some(n => conn.token.allow.includes(n))) return deny('이 범위 토큰은 ' + need.replace('|', '·') + '을(를) 허용하지 않습니다.');
     const project = conn.token.project;
     if (!project) return null;
     if (op === 'subscribe') {
@@ -357,6 +358,7 @@ function createService({
         // 범위 토큰 연결은 창이 될 수 없다(창 권한·소유권 넘겨받기 없음).
         conn.kind = 'cli';
         conn.token = token;
+        conn.tokenSecret = message.data.scoped;
       }
       idleSince = now();
       return protocol.reply(id, { version, epoch: info.epoch, pid: info.pid, serviceVersion: appVersion, leaseMs: 30000,
@@ -381,6 +383,8 @@ function createService({
   function run(conn, { id, op, data = {}, scope, expect }) {
     try {
       if (conn.token) {
+        // 회수·만료된 토큰은 이미 열린 연결에서도 바로 막는다(요청마다 다시 확인, 열린 연결은 아래 타이머가 닫음).
+        if (!tokens.verify(conn.tokenSecret)) { setImmediate(() => { try { conn.socket.destroy(); } catch {} }); return { v: 2, re: id, ok: false, error: protocol.error('token-denied', { message: '범위 토큰이 만료·회수되었습니다.' }) }; }
         const denied = tokenDenied(conn, op, data ?? {}, scope);
         if (denied) return { v: 2, re: id, ok: false, error: denied };
       }
@@ -410,8 +414,10 @@ function createService({
             const previous = conn.afterReply;
             conn.afterReply = () => { previous?.(); for (const e of missed) send(conn, protocol.event('chat', e.payload, { sub: sub.id, seq: e.seq, epoch: info.epoch })); };
           }
+          // 범위 토큰 연결에는 토큰 프로젝트 안의 실행·사건만 보인다(live·status와 같은 기준).
+          const seen = e => !conn.token || visible(conn, e?.id ?? e?.pane ?? null, e?.cwd);
           return protocol.reply(id, { sub: sub.id, epoch: info.epoch, seq: runtime.inspect().seq, chatSeq, reset: !!snapshot.reset,
-            executions: [...ptys.values()].map(describe), ...(snapshot.reset ? {} : { events: snapshot.events }) });
+            executions: [...ptys.values()].filter(p => seen(p)).map(describe), ...(snapshot.reset ? {} : { events: snapshot.events.filter(seen) }) });
         }
         case 'unsubscribe': conn.subs = conn.subs.filter(s => s.id !== data.sub); return protocol.reply(id, { ok: true });
         case 'ack': {
@@ -632,12 +638,21 @@ function createService({
         checkpoint();
         idleTimer = setInterval(() => {
           sweepChats();
+          sweepTokens();
           if (ptys.size || guiConnections().length || chatActive() || (jobsHost && jobsHost.active())) { idleSince = now(); return; }
           if (now() - idleSince >= idleMs) stop('idle');
         }, Math.min(1000, Math.max(50, idleMs / 4)));
         resolve(true);
       });
     });
+  }
+
+  // 회수·만료된 범위 토큰의 열린 연결(오래 붙은 events·follow)을 닫는다. 2초에 한 번.
+  let tokenSweepAt = 0;
+  function sweepTokens() {
+    if (now() - tokenSweepAt < 2000) return;
+    tokenSweepAt = now();
+    for (const conn of connections) if (conn.token && !conn.closed && !tokens.verify(conn.tokenSecret)) { try { conn.socket.destroy(); } catch {} }
   }
 
   function stop(reason = 'stop') {

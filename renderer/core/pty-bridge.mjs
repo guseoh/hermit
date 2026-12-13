@@ -171,7 +171,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   // 붙여 넣었으면 true. submit이면 들어간 것을 확인한 뒤 Enter를 보내고, 확인하지 못하면 보내지 않고 알린다
   // (options.onSubmit(결과)로 'submit'·'manual'을 받는다).
   // deliveryId: 이 붙여넣기가 속한 인계·전달 ID(T04). 자동 Enter 사건에 실려 전달 기록이 제 단계만 넘긴다.
-  async function pasteToActiveTerminal(text, { label = '내용', focus = true, submit = false, pane, onSubmit, guard, waitForSubmit = false, deliveryId = null } = {}) {
+  async function pasteToActiveTerminal(text, { label = '내용', focus = true, submit = false, pane, onSubmit, onPasted, guard, waitForSubmit = false, deliveryId = null } = {}) {
     const value = pasteText(text);
     if (!value) return false;
     const target = pane ?? activePane();
@@ -197,6 +197,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     refreshTargetLabels();
     const marksBefore = submit ? marksNow(target, pasteMarker(value)) : 0;
     target.terminal.paste(value);
+    // 붙여 넣은 뒤 Enter 확인이 안 돼도(manual) 글은 이미 입력 칸에 있다 → 부른 쪽이 다시 보내지 않게 알린다.
+    onPasted?.();
     const submission = submit ? confirmSubmit(target, value, label, marksBefore, guard, deliveryId) : null;
     submission?.then(result => onSubmit?.(result), () => onSubmit?.('manual'));
     if (focus) {
