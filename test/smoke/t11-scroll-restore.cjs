@@ -82,6 +82,10 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fixtures }) => {
       const out={marker:marker>0, dividerAbove:divider>0, oldAbove:text(0).includes('old 0'),
         savedNew:saved2.includes('new 000')&&saved2.includes('new 299'), savedOld:saved2.includes('old ')||saved2.includes('이전 세션 기록'),
         bottom:b.viewportY===b.baseY};
+      if (!out.marker || !out.dividerAbove) {
+        const sample=[]; for(let r=115;r<Math.min(b.length,140);r++) sample.push([r,Boolean(b.getLine(r)?.isWrapped),b.getLine(r)?.translateToString(true)]);
+        out.__diag={hm:p.historyMarker?p.historyMarker.line:null,cols:p.terminal.cols,rows:p.terminal.rows,baseY:b.baseY,cursorY:b.cursorY,len:b.length,sample};
+      }
       // 과거(이전 기록)를 읽는 중 새 출력 50줄: 위치 유지 + '새 출력' 단추, 누르면 맨 아래.
       p.terminal.scrollToLine(5); ${frames}
       await new Promise(r=>p.terminal.write(Array.from({length:50},(_,i)=>'late '+i).join('\\r\\n')+'\\r\\n',r)); ${frames}
