@@ -375,4 +375,11 @@ async function run() {
   await stop();
 }
 
-run().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => { socket?.close(); app?.kill(); });
+// 시험 프로필의 실행 서비스(T22, 시나리오가 켰을 때만 있음)가 남았으면 끈다. 다른 프로필의 서비스는 건드리지 않는다.
+function stopProfileService() {
+  try {
+    const info = require('../main/service/client.cjs').locate(profile);
+    if (info?.pid) process.kill(info.pid);
+  } catch {}
+}
+run().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => { socket?.close(); app?.kill(); stopProfileService(); });

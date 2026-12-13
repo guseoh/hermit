@@ -196,8 +196,14 @@ async function restoreContentTab(entry, area) {
     // C1: 저장해 둔 기록이 있으면 셸은 그 기록 아래에 새로 열고, 에이전트였던 탭은 자리 표시로 둔다.
     const history = window.hermitHistory;
     const saved = history?.validId(entry.historyId) ? await api.scrollbackLoad(entry.historyId).catch(() => null) : null;
-    if (saved?.provider) tab = history.placeholder(entry, saved, area);
-    else {
+    // T22: 실행 서비스에 아직 살아 있는 터미널이면 자리 표시 없이 그 터미널에 다시 붙는다(openPane이 기록 ID로 가져간다).
+    const live = history?.validId(entry.historyId) ? window.hermitServiceLive?.peek(entry.historyId) : null;
+    if (saved?.provider && !live) tab = history.placeholder(entry, saved, area);
+    else if (live && live.meta?.launcher && !['shell', 'pwsh'].includes(live.meta.launcher) && !entry.profileId) {
+      const pane = await openWorkspace(entry.cwd, live.meta.launcher, undefined, undefined, area, false, next => { next.historyId = entry.historyId; });
+      if (pane?.tab && entry.customName) renameTab(pane.tab, entry.customName);
+      tab = pane?.tab;
+    } else {
       const setup = next => {
         if (!history?.validId(entry.historyId)) return;
         next.historyId = entry.historyId;

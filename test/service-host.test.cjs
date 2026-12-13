@@ -1,0 +1,166 @@
+// T22 GUI 쪽 서비스 어댑터: 시작·입력·출력, 연결이 끊겨도 실행 유지·이어 받기, 다시 켠 창의 attach, 서비스 교체 시 끝남 처리,
+// 누락 구간 표시, 버전이 다를 때 실행이 없으면 새 서비스로 바꾼다.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { createService } = require('../main/service/server.cjs');
+const { createServiceHost, gapLine } = require('../main/service/host.cjs');
+const client = require('../main/service/client.cjs');
+
+function fakePty() {
+  const made = [];
+  return {
+    made,
+    factory: (file, args, opts) => {
+      const p = { pid: 50000 + made.length, opts, writes: [], dataCbs: [], exitCbs: [], size: [opts.cols, opts.rows],
+        onData(cb) { this.dataCbs.push(cb); }, onExit(cb) { this.exitCbs.push(cb); }, write(t) { this.writes.push(t); },
+        resize(c, r) { this.size = [c, r]; }, pause() {}, resume() {}, kill() { setImmediate(() => this.exitCbs.forEach(cb => cb({ exitCode: 0 }))); },
+        emit(t) { this.dataCbs.forEach(cb => cb(t)); } };
+      made.push(p);
+      return p;
+    }
+  };
+}
+const wait = (cond, ms = 4000) => new Promise((resolve, reject) => {
+  const start = Date.now();
+  const tick = () => { const v = cond(); if (v) return resolve(v); if (Date.now() - start > ms) return reject(new Error('timeout')); setTimeout(tick, 10); };
+  tick();
+});
+const repo = 'C:\\Work\\Repo';
+
+function world(appVersion = '1.0.0') {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-host-'));
+  const pty = fakePty();
+  const services = [];
+  const ensureImpl = async ({ root: r, appVersion: v }) => {
+    let info = client.locate(r);
+    if (!info) {
+      const service = createService({ root: r, appVersion: v, ptyFactory: pty.factory, checkpointDelay: 5 });
+      services.push(service);
+      await service.start();
+      info = client.locate(r);
+    }
+    return { info };
+  };
+  const hosts = [];
+  const host = (extra = {}) => {
+    const out = new Map(), exits = [], states = [];
+    const h = track(createServiceHost({ root, appVersion, ensureImpl, retryMs: [20], onOutput: (id, t) => out.set(id, (out.get(id) ?? '') + t),
+      onExit: (id, info) => exits.push([id, info]), onState: s => states.push(s), ...extra }));
+    return { h, out, exits, states };
+  };
+  // 시험이 실패해도 창 쪽 연결부터 닫는다(안 닫으면 서비스를 끈 뒤 재연결이 서비스를 다시 띄운다).
+  function track(h) { hosts.push(h); return h; }
+  const cleanup = () => { for (const h of hosts) h.stop(); for (const s of services) s.stop('test'); setTimeout(() => fs.rmSync(root, { recursive: true, force: true }), 200); };
+  return { root, pty, services, host, track, cleanup, ensureImpl };
+}
+
+test('시작·입력·크기·출력·종료가 서비스를 거쳐 오간다', async () => {
+  const w = world();
+  try {
+    const { h, out, exits } = w.host();
+    await h.start();
+    const d = await h.spawn({ id: 'p1', file: 'pwsh.exe', args: [], cwd: repo, cols: 90, rows: 20, meta: { historyId: 'h1', launcher: 'shell' } });
+    assert.equal(d.pid, 50000);
+    h.input('p1', 'dir\r');
+    await h.resize('p1', 100, 30);
+    await wait(() => w.pty.made[0].writes.length === 1);
+    assert.deepEqual(w.pty.made[0].size, [100, 30]);
+    w.pty.made[0].emit('hello');
+    await wait(() => out.get('p1') === 'hello');
+    await h.close('p1');
+    await wait(() => exits.length === 1);
+    assert.equal(exits[0][1].state, 'cancelled');
+    h.stop();
+  } finally { w.cleanup(); }
+});
+
+test('연결이 끊겨도 실행은 계속되고, 다시 붙으면 끊긴 동안의 출력을 이어 받는다(중복 없음)', async () => {
+  const w = world();
+  try {
+    const conns = [];
+    const connectImpl = (info, options) => client.connect(info, options).then(c => { conns.push(c); return c; });
+    const { h, out, states } = w.host({ connectImpl });
+    await h.start();
+    await h.spawn({ id: 'p1', file: 'x.exe', cwd: repo });
+    w.pty.made[0].emit('A');
+    await wait(() => out.get('p1') === 'A');
+    const epoch = h.epoch;
+    // 연결만 끊는다(서비스·PTY는 그대로). 끊긴 동안 나온 출력을 다시 붙은 뒤 이어 받는다.
+    conns[0].destroy();
+    await wait(() => states.some(s => s.state === 'reconnecting'));
+    w.pty.made[0].emit('B');
+    await wait(() => conns.length === 2 && h.state === 'connected');
+    await wait(() => out.get('p1') === 'AB');
+    w.pty.made[0].emit('C');
+    await wait(() => out.get('p1') === 'ABC');
+    assert.equal(h.epoch, epoch, '같은 서비스');
+    assert.equal(w.services.length, 1);
+    h.stop();
+  } finally { w.cleanup(); }
+});
+
+test('창을 다시 켜면: 살아 있는 터미널 목록을 받고 attach하면 처음부터 재생, 입력이 다시 된다', async () => {
+  const w = world();
+  try {
+    const first = w.host();
+    await first.h.start();
+    await first.h.spawn({ id: 'p1', file: 'x.exe', cwd: repo, meta: { historyId: 'h1' } });
+    w.pty.made[0].emit('before-restart');
+    await wait(() => first.out.get('p1') === 'before-restart');
+    first.h.stop();
+    w.pty.made[0].emit('|while-closed');
+    const second = w.host();
+    await second.h.start();
+    const live = await second.h.live();
+    assert.deepEqual(live.map(e => [e.id, e.meta.historyId]), [['p1', 'h1']]);
+    await second.h.attach('p1');
+    await wait(() => second.out.get('p1') === 'before-restart|while-closed');
+    second.h.input('p1', 'x');
+    await wait(() => w.pty.made[0].writes.includes('x'));
+    assert.deepEqual(await second.h.live(), [], '붙은 터미널은 목록에서 빠진다');
+    await assert.rejects(second.h.attach('nope'), e => e.code === 'unknown-target');
+    second.h.stop();
+  } finally { w.cleanup(); }
+});
+
+test('서비스가 바뀌면(장애·재시작) 붙어 있던 터미널은 끝난 것으로 알리고 다시 실행하지 않는다', async () => {
+  const w = world();
+  try {
+    const { h, exits } = w.host();
+    await h.start();
+    await h.spawn({ id: 'p1', file: 'x.exe', cwd: repo });
+    const before = h.epoch;
+    w.services[0].stop('crash-sim');
+    await wait(() => exits.length === 1 && h.state === 'connected' && h.epoch !== before, 6000);
+    assert.equal(exits[0][1].reason, 'service-lost');
+    assert.equal(w.pty.made.length, 1, '다시 실행하지 않음');
+    h.stop();
+  } finally { w.cleanup(); }
+});
+
+test('누락 구간 줄: 크기와 이유를 보인다', () => {
+  assert.match(gapLine({ from: 0, to: 3 * 1024 * 1024, reason: 'trimmed' }), /출력 3\.0 MB 누락 \(보관 상한 초과\)/);
+  assert.match(gapLine({ from: 0, to: 10, reason: 'slow-observer' }), /출력 1 KB 누락 \(표시가 밀림\)/);
+});
+
+test('버전이 다르면: 실행이 없을 때 옛 서비스를 끝내고 새 버전으로, 실행이 있으면 붙은 채 알린다', async () => {
+  const w = world('1.0.0');
+  try {
+    const old = w.host();
+    await old.h.start();
+    old.h.stop();
+    const fresh = w.track(createServiceHost({ root: w.root, appVersion: '2.0.0', ensureImpl: w.ensureImpl, retryMs: [20] }));
+    const hello = await fresh.start();
+    assert.equal(hello.serviceVersion, '2.0.0');
+    assert.equal(fresh.mismatch, null);
+    await fresh.spawn({ id: 'p1', file: 'x.exe', cwd: repo });
+    fresh.stop();
+    const older = w.track(createServiceHost({ root: w.root, appVersion: '1.5.0', ensureImpl: w.ensureImpl, retryMs: [20] }));
+    await older.start();
+    assert.equal(older.mismatch, '2.0.0', '실행이 있으면 바꾸지 않고 알린다');
+    older.stop();
+  } finally { w.cleanup(); }
+});

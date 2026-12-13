@@ -149,6 +149,13 @@ contextBridge.exposeInMainWorld('workbench', {
   ptyAck: (id, count) => ipcRenderer.send('pty-ack', id, count),
   resize: (...args) => ipcRenderer.invoke('resize', ...args),
   close: id => ipcRenderer.invoke('close-terminal', id),
+  // T22 실행 서비스: 살아 있는 터미널 목록·다시 붙기·상태·켜고 끄기.
+  serviceLive: () => ipcRenderer.invoke('service-live'),
+  serviceAttach: id => ipcRenderer.invoke('service-attach', id),
+  serviceState: () => ipcRenderer.invoke('service-state'),
+  serviceConfig: value => ipcRenderer.invoke('service-config', value),
+  onServiceState: callback => ipcRenderer.on('service-state', (_, value) => callback(value)),
+  onServiceWarning: callback => ipcRenderer.on('service-warning', (_, value) => callback(value)),
   copy: text => ipcRenderer.invoke('copy', text),
   readClipboard: () => ipcRenderer.invoke('clipboard-read'),
   // 끌어 놓은 파일의 실제 경로(Electron 32부터 File.path가 없다).

@@ -8,6 +8,8 @@ const { createService } = require('./server.cjs');
 
 const [root, appDir, appVersion = '0.0.0'] = process.argv.slice(2);
 if (!root || !appDir) process.exit(2);
+// Node 모드 표시는 시작에만 필요하다. 남겨 두면 이 서비스가 띄운 셸 안에서 실행한 Electron 앱(VS Code 등)이 Node로 뜬다.
+delete process.env.ELECTRON_RUN_AS_NODE;
 process.title = 'Hermit 실행 서비스';
 
 const logFile = path.join(root, 'service', 'service.log');

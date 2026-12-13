@@ -271,8 +271,9 @@ function createService({
             output: data.output === '*' ? '*' : Array.isArray(data.output) ? data.output.filter(x => typeof x === 'string').slice(0, 500) : [] };
           conn.subs.push(sub);
           const after = data.after ?? {};
-          // 응답을 먼저 보내고(구독 ID), 이어서 지나간 사건·출력을 재생한다.
-          setImmediate(() => replayTo(conn, sub, after));
+          // 응답을 먼저 보내고(구독 ID), 같은 틱에서 지나간 출력을 재생한다. 틱을 넘기면 그 사이 새 출력이
+          // 재생보다 먼저 가서 받는 쪽이 누락으로 본다(순서: 응답 → 재생 → 새 출력).
+          conn.afterReply = () => replayTo(conn, sub, after);
           const snapshot = runtime.reconnect(Number.isSafeInteger(after.seq) ? after.seq : -1);
           return protocol.reply(id, { sub: sub.id, epoch: info.epoch, seq: runtime.inspect().seq, reset: !!snapshot.reset,
             executions: [...ptys.values()].map(describe), ...(snapshot.reset ? {} : { events: snapshot.events }) });
@@ -379,6 +380,9 @@ function createService({
     const read = protocol.lineReader(message => {
       const response = handle(conn, message);
       if (response) send(conn, response);
+      const after = conn.afterReply;
+      conn.afterReply = null;
+      after?.();
       if (!conn.ready) socket.end();
     }, { onOverflow: () => socket.destroy() });
     socket.on('data', read);

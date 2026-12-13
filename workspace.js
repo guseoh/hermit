@@ -2561,6 +2561,8 @@ async function restoreWorkbenchLayout() {
   try { layout = JSON.parse(localStorage.getItem(workspaceLayoutKey) ?? localStorage.getItem('agent-workspace-layout-v2') ?? 'null'); } catch { layout = null; }
   const available = new Map(tasks.filter(task => openTasks.has(task.id) && !closedTasks.has(task.id)).map(task => [task.id, task]));
   savedHistoryIds = new Set((await api.scrollbackList().catch(() => [])).map(item => item.id));
+  // T22: 실행 서비스에 살아 있는 터미널(서비스 모드가 꺼져 있으면 빈 목록).
+  await window.hermitServiceLive?.load();
   restoringLayout = true;
   let focused;
   let restoredTabs = 0;
@@ -2623,6 +2625,16 @@ async function restoreWorkbenchLayout() {
       const last = tasks.find(task => task.id === localStorage.getItem('agent-last-task'));
       showWorkAreaTab(sessionTabs.get(last?.id)?.workArea === area ? sessionTabs.get(last.id) : area.tabOrder.at(-1), area);
     } else if (area.current?.placeholder) area.current.onShow();
+  }
+  // T22: 배치에 없던(어느 탭도 가져가지 않은) 살아 있는 터미널은 셸 탭으로 다시 붙여 잃지 않게 한다.
+  // 가려진 작업 세션 탭은 볼 때 붙으므로 그 작업 ID의 터미널은 남겨 둔다.
+  for (const live of window.hermitServiceLive?.remaining(new Set(sessionTabs.keys())) ?? []) {
+    try {
+      await openWorkspace(live.cwd, ['shell', 'pwsh'].includes(live.meta?.launcher) ? live.meta.launcher : 'shell', undefined, undefined, workAreaFor(), false, next => {
+        next.attachLive = live;
+        if (uuidPattern.test(live.meta?.historyId ?? '')) next.historyId = live.meta.historyId;
+      });
+    } catch (error) { report(error); }
   }
   scrollbackReady = true;
   saveWorkbenchLayout();

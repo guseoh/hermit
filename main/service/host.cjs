@@ -1,0 +1,151 @@
+// T22 GUI 쪽 서비스 어댑터(main.cjs가 쓴다). 터미널 시작·입력·크기·닫기·출력을 실행 서비스로 보내고 받는다.
+//  - 붙은 터미널마다 받은 출력의 끝 오프셋을 기억한다. 연결이 끊기면 다시 붙어 그 뒤부터 이어 받는다.
+//  - 서비스 세대(epoch)가 바뀌었으면(서비스 장애·재시작) 붙어 있던 터미널은 끝난 것으로 알린다(자동 재실행 없음).
+//  - 버퍼에서 잘린 구간(gap)은 터미널에 '출력 누락' 줄로 보인다(G4 출력 누락 구간 표시).
+//  - 서비스 버전이 창과 다르면: 실행이 없으면 옛 서비스를 끝내고 새로 띄우고, 있으면 그대로 붙어 알린다.
+const client = require('./client.cjs');
+
+function gapLine({ from, to, reason }) {
+  const size = Math.max(0, to - from);
+  const amount = size >= 1024 * 1024 ? (size / 1024 / 1024).toFixed(1) + ' MB' : Math.max(1, Math.round(size / 1024)) + ' KB';
+  const why = reason === 'slow-observer' ? '표시가 밀림' : '보관 상한 초과';
+  return '\r\n\x1b[2m— 출력 ' + amount + ' 누락 (' + why + ') —\x1b[0m\r\n';
+}
+
+function createServiceHost({
+  root, appDir, execPath, appVersion = '0.0.0', env = process.env, entry,
+  ensureImpl = client.ensure, connectImpl = client.connect, locateImpl = client.locate,
+  onOutput = () => {}, onExit = () => {}, onHook = () => {}, onWarning = () => {}, onState = () => {}, onGuiRequest = () => {},
+  log = () => {}, retryMs = [300, 600, 1200, 2500, 5000]
+}) {
+  let conn = null, epoch = null, stopped = false, connecting = null, state = 'offline', mismatch = null;
+  const attached = new Map();   // id → { cwd, generation, offset }
+
+  function setState(next, extra = {}) { state = next; onState({ state, mismatch, ...extra }); }
+  const scope = id => ({ project: attached.get(id)?.cwd });
+
+  function onEvent(ev, data) {
+    if (stopped) return;
+    if (ev === 'output') {
+      const item = attached.get(data.id);
+      if (!item) return;
+      let text = data.text;
+      if (data.to <= item.offset) return;                     // 이미 받은 재생분
+      if (data.from < item.offset) text = text.slice(item.offset - data.from);
+      else if (data.from > item.offset) onOutput(data.id, gapLine({ from: item.offset, to: data.from, reason: 'trimmed' }));
+      item.offset = data.to;
+      onOutput(data.id, text);
+    } else if (ev === 'gap') {
+      const item = attached.get(data.id);
+      if (!item || data.to <= item.offset) return;
+      onOutput(data.id, gapLine(data));
+      item.offset = Math.max(item.offset, data.to);
+    } else if (ev === 'exit') {
+      if (!attached.has(data.id)) return;
+      attached.delete(data.id);
+      onExit(data.id, { exitCode: data.exitCode, state: data.state });
+    } else if (ev === 'hook') onHook(data);
+    else if (ev === 'warning') onWarning(data);
+    else if (ev === 'gui-request') onGuiRequest(data);
+  }
+
+  async function open() {
+    const { info } = await ensureImpl({ root, appDir, execPath, appVersion, env, entry });
+    const next = await connectImpl(info, { kind: 'gui', version: appVersion, onEvent, onClose: () => { if (conn === next) { conn = null; reconnect(); } } });
+    return next;
+  }
+
+  async function connect() {
+    let next = await open();
+    // 버전이 다르고 실행이 없으면 옛 서비스를 끝내고 새 버전으로 띄운다.
+    if (next.hello.serviceVersion !== appVersion) {
+      const live = await next.request('live').catch(() => ({ executions: [] }));
+      if (!live.executions.length) {
+        await next.request('shutdown', { mode: 'if-idle' }).catch(() => {});
+        next.destroy();
+        for (let i = 0; i < 100 && locateImpl(root); i++) await new Promise(r => setTimeout(r, 50));
+        next = await open();
+      }
+    }
+    mismatch = next.hello.serviceVersion !== appVersion ? next.hello.serviceVersion : null;
+    const previous = epoch;
+    epoch = next.hello.epoch;
+    conn = next;
+    await next.request('subscribe', { executions: true });
+    if (previous && previous !== epoch) {
+      // 서비스가 바뀌었다: 붙어 있던 터미널은 이전 서비스와 함께 끝났다.
+      for (const [id] of [...attached]) { attached.delete(id); onExit(id, { exitCode: null, state: 'failed', reason: 'service-lost' }); }
+    } else {
+      for (const [id, item] of attached) {
+        await next.request('subscribe', { output: [id], after: { offsets: { [id]: item.offset } } }).catch(e => log('resubscribe ' + e.message));
+        await next.request('claim', { id, takeover: true }, { scope: { project: item.cwd } }).catch(e => log('reclaim ' + (e.code ?? e.message)));
+      }
+    }
+    setState('connected', { epoch, hello: next.hello });
+    return next.hello;
+  }
+
+  function reconnect() {
+    if (stopped || connecting) return connecting;
+    setState('reconnecting');
+    connecting = (async () => {
+      for (let attempt = 0; !stopped; attempt++) {
+        try { const hello = await connect(); connecting = null; return hello; }
+        catch (e) { log('reconnect ' + (e.code ?? e.message)); await new Promise(r => setTimeout(r, retryMs[Math.min(attempt, retryMs.length - 1)])); }
+      }
+      connecting = null;
+      return null;
+    })();
+    return connecting;
+  }
+
+  async function ready() {
+    if (conn && !conn.closed) return conn;
+    if (connecting) await connecting;
+    else await (stopped ? Promise.reject(Object.assign(new Error('서비스 연결을 닫았습니다.'), { code: 'offline' })) : reconnect());
+    if (!conn) throw Object.assign(new Error('실행 서비스에 연결하지 못했습니다.'), { code: 'offline' });
+    return conn;
+  }
+
+  return {
+    get state() { return state; },
+    get epoch() { return epoch; },
+    get mismatch() { return mismatch; },
+    has: id => attached.has(id),
+    async start() { stopped = false; if (conn) return conn.hello; connecting = connect().finally(() => { connecting = null; }); return connecting; },
+    async spawn({ id, file, args, cwd, cols, rows, env: spawnEnv, meta }) {
+      const c = await ready();
+      attached.set(id, { cwd, generation: null, offset: 0 });
+      try {
+        const described = await c.request('pty-spawn', { id, file, args, cwd, cols, rows, env: spawnEnv, meta }, { scope: { project: cwd } });
+        attached.get(id).generation = described.generation;
+        await c.request('subscribe', { output: [id], after: { offsets: { [id]: 0 } } });
+        return described;
+      } catch (e) { attached.delete(id); throw e; }
+    },
+    // 앱을 다시 켰을 때: 서비스에 살아 있는 터미널에 다시 붙는다(처음부터 재생).
+    async attach(id) {
+      const c = await ready();
+      const live = (await c.request('live')).executions.find(e => e.id === id);
+      if (!live) throw Object.assign(new Error('실행 중인 터미널이 아닙니다.'), { code: 'unknown-target' });
+      if (attached.has(id)) throw Object.assign(new Error('이미 붙은 터미널입니다.'), { code: 'duplicate' });
+      attached.set(id, { cwd: live.cwd, generation: live.generation, offset: 0 });
+      await c.request('subscribe', { output: [id], after: { offsets: { [id]: 0 } } });
+      // 다시 켠 창이 입력 소유권을 넘겨받는다(끊기는 중인 옛 연결이 첫 입력을 busy로 막지 않게).
+      await c.request('claim', { id, takeover: true }, { scope: { project: live.cwd } }).catch(e => log('claim ' + (e.code ?? e.message)));
+      return live;
+    },
+    async live() { const c = await ready(); return (await c.request('live')).executions.filter(e => !attached.has(e.id)); },
+    async liveAll() { const c = await ready(); return (await c.request('live')).executions; },
+    input(id, text) { if (!attached.has(id)) return; ready().then(c => c.request('pty-input', { id, text }, { scope: scope(id) })).catch(e => log('input ' + (e.code ?? e.message))); },
+    resize(id, cols, rows) { if (!attached.has(id)) return Promise.resolve(); return ready().then(c => c.request('pty-resize', { id, cols, rows }, { scope: scope(id) })).catch(e => log('resize ' + (e.code ?? e.message))); },
+    close(id) { if (!attached.has(id)) return Promise.resolve(); return ready().then(c => c.request('pty-close', { id }, { scope: scope(id) })).catch(e => log('close ' + (e.code ?? e.message))); },
+    ack(id, count) { if (conn && attached.has(id)) conn.notify('ack', { id, count }); },
+    async recovered(clear = false) { const c = await ready(); return (await c.request('recovered', { clear })).recovered; },
+    async shutdown(mode) { const c = await ready(); return c.request('shutdown', { mode }); },
+    liveCount: () => attached.size,
+    stop() { stopped = true; conn?.close(); conn = null; setState('offline'); }
+  };
+}
+
+module.exports = { createServiceHost, gapLine };

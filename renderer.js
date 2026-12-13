@@ -1373,9 +1373,38 @@ function setPaneBadge(pane, text, kind = 'info') {
 
 // 터미널 탭 하나에는 터미널 하나만 둔다. 나란히 보려면 작업 영역을 분할한다(분할은 panels.js 트리 하나).
 // session: 작업 세션의 에이전트 대화({ id }) — Codex는 codex resume, Claude Code는 이어 열기 또는 그 ID로 새 대화.
+// T22 실행 서비스: 앱을 다시 켜면 서비스에 살아 있는 터미널을 탭 기록 ID(historyIdFor)로 찾아 새로 띄우지 않고 다시 붙는다.
+// restoreWorkbenchLayout이 시작할 때 목록을 받아 두고, 탭의 첫 패인을 열 때 하나씩 가져간다(같은 터미널에 두 번 붙지 않게).
+window.hermitServiceLive = (() => {
+  let byHistory = new Map(), rest = [];
+  return {
+    async load() {
+      const list = await api.serviceLive?.().catch(() => []) ?? [];
+      byHistory = new Map(); rest = [];
+      for (const item of list) {
+        if (item.meta?.historyId && !byHistory.has(item.meta.historyId)) byHistory.set(item.meta.historyId, item);
+        else rest.push(item);
+      }
+      return list.length;
+    },
+    peek: historyId => (historyId && byHistory.get(historyId)) || null,
+    take(historyId) { const item = this.peek(historyId); if (item) byHistory.delete(historyId); return item; },
+    // 배치에 없어 아무 탭도 가져가지 않은 터미널(배치 저장 전 꺼짐 등). keep에 든 기록 ID(나중에 붙을 작업 세션)는 남긴다.
+    remaining(keep = new Set()) {
+      const left = [...[...byHistory.values()].filter(item => !keep.has(item.meta.historyId)), ...rest];
+      byHistory = new Map([...byHistory].filter(([key]) => keep.has(key)));
+      rest = [];
+      return left;
+    }
+  };
+})();
+
 async function openPane(tab, cwd, launcher, executable, session) {
   const openedAt=performance.now();
-  const id = crypto.randomUUID();
+  // 다시 붙을 서비스 터미널: 탭의 첫 패인만(분할로 더한 패인은 새로 띄운다).
+  const live = tab.attachLive ?? (!tab.panes.length && typeof historyIdFor === 'function' ? window.hermitServiceLive.take(historyIdFor(tab)) : null);
+  delete tab.attachLive;
+  const id = live?.id ?? crypto.randomUUID();
   const section = document.createElement('section');
   section.className = 'terminal-pane';
   section.dataset.paneId = id;
@@ -1536,6 +1565,8 @@ async function openPane(tab, cwd, launcher, executable, session) {
   paneResizeObserver?.observe(pane.host);
   const { cols, rows } = terminal;
   pane.size = { cols, rows };
+  // 다시 붙는 터미널은 서비스가 출력을 처음부터 재생하므로 저장해 둔 기록을 덧쓰지 않는다.
+  if (live) delete tab.pendingHistory;
   // C1: 저장해 둔 이전 세션 기록을 새 셸보다 먼저 흐리게 쓴다(크기를 맞춘 뒤라야 구분선이 새 화면 바로 위에 온다).
   if (tab.pendingHistory) {
     const saved = tab.pendingHistory;
@@ -1570,9 +1601,17 @@ async function openPane(tab, cwd, launcher, executable, session) {
     const launchOptions = (taskCfg?.model || taskCfg?.effort || taskCfg?.permission || nextCfg?.model || nextCfg?.effort)
       ? { model: nextCfg ? nextCfg.model : taskCfg?.model ?? null, effort: nextCfg ? nextCfg.effort : taskCfg?.effort ?? null, permission: taskCfg?.permission ?? nextCfg?.permission ?? null }
       : undefined;
-    const started = await api.spawn(id, cwd, cols, rows, launcher, executable, session ?? undefined, launchOptions);
+    const meta = { historyId: typeof historyIdFor === 'function' ? historyIdFor(tab) ?? null : null, profileId: tab.profileId ?? null, taskId: tab.task?.id ?? null };
+    let started;
+    if (live) {
+      const attached = await api.serviceAttach(id);
+      started = attached.meta?.launch ?? null;
+      pane.attachedLive = true;
+      // 서비스 쪽 크기를 이 패인에 맞춘다(재생이 끝난 뒤 다시 그리게).
+      api.resize(id, cols, rows).catch(() => {});
+    } else started = await api.spawn(id, cwd, cols, rows, launcher, executable, session ?? undefined, launchOptions, meta);
     // U6-B: 실제로 붙은 시작 권한(못 붙였으면 null → 'CLI 기본 권한').
-    if (reservation && panes.has(id) && !pane.exited && taskCfg.modelReservation === reservation) {
+    if (!live && reservation && panes.has(id) && !pane.exited && taskCfg.modelReservation === reservation) {
       delete taskCfg.modelReservation;
       persist();
     }

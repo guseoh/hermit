@@ -61,7 +61,7 @@
 
 <!-- call-map:begin (scripts/call-map.cjs가 생성 · 손으로 고치지 않는다) -->
 
-### IPC 채널 215개
+### IPC 채널 220개
 
 |채널|종류|preload API|메인 처리|메인 발신|렌더러 호출처|
 |---|---|---|---|---|---|
@@ -239,6 +239,11 @@
 |`scrollback-list`|invoke|scrollbackList|main.cjs|—|workspace.js|
 |`scrollback-load`|invoke|scrollbackLoad|main.cjs|—|workbench-tools.js, workspace.js|
 |`scrollback-save`|invoke|scrollbackSave|main.cjs|—|workspace.js|
+|`service-attach`|invoke|serviceAttach|main.cjs|—|renderer.js|
+|`service-config`|invoke|serviceConfig|main.cjs|—|—|
+|`service-live`|invoke|serviceLive|main.cjs|—|renderer.js|
+|`service-state`|event, invoke|onServiceState, serviceState|main.cjs|main.cjs|—|
+|`service-warning`|event|onServiceWarning|—|main.cjs|—|
 |`session-info-update`|event|onSessionInfoUpdate|—|—|renderer/views/session-tracker.mjs|
 |`session-unwatch`|invoke|sessionUnwatch|main/ipc/session-info.cjs|—|renderer/views/session-tracker.mjs|
 |`session-watch`|invoke|sessionWatch|main/ipc/session-info.cjs|—|renderer/views/session-tracker.mjs|
