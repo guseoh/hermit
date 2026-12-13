@@ -76,7 +76,8 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fixtures }) => {
       p.terminal.scrollToBottom(); ${frames}
       const b=p.terminal.buffer.normal, text=row=>b.getLine(row)?.translateToString(true)??'';
       const marker=p.historyMarker?.line??-1; let start=marker; while(start>0&&b.getLine(start)?.isWrapped)start--;
-      const divider=marker>=0&&text(start).startsWith('— 이전 세션 기록')&&!b.getLine(marker+1)?.isWrapped?start:-1;
+      let full=''; for(let r=start;r<=marker&&marker>=0;r++) full+=b.getLine(r)?.translateToString(false)??'';
+      const divider=marker>=0&&full.trimEnd().startsWith('— 이전 세션 기록')&&!b.getLine(marker+1)?.isWrapped?start:-1;
       const saved2=paneHistoryText(p);
       const out={marker:marker>0, dividerAbove:divider>0, oldAbove:text(0).includes('old 0'),
         savedNew:saved2.includes('new 000')&&saved2.includes('new 299'), savedOld:saved2.includes('old ')||saved2.includes('이전 세션 기록'),

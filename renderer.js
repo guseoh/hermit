@@ -1585,9 +1585,11 @@ async function openPane(tab, cwd, launcher, executable, session) {
           const buffer = terminal.buffer.normal, here = buffer.baseY + buffer.cursorY;
           for (let row = here; row >= Math.max(0, here - 600); row--) {
             const line = buffer.getLine(row);
-            if (line?.isWrapped || !line?.translateToString(true).startsWith('— 이전 세션 기록')) continue;
-            while (buffer.getLine(row + 1)?.isWrapped) row++;
-            pane.historyMarker = terminal.registerMarker(row - here);
+            if (!line || line.isWrapped) continue;
+            let full = line.translateToString(false), end = row;
+            while (buffer.getLine(end + 1)?.isWrapped) { end++; full += buffer.getLine(end).translateToString(false); }
+            if (!full.trimEnd().startsWith('— 이전 세션 기록')) continue;
+            pane.historyMarker = terminal.registerMarker(end - here);
             break;
           }
         }
