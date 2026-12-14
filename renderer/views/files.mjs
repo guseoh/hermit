@@ -93,7 +93,14 @@ async function renderTree() {
   if (root !== currentRoot) currentRoot = root;
   rootLabel.textContent = root ? root.split(/[\\/]/).filter(Boolean).at(-1) ?? root : '작업 폴더 없음';
   rootLabel.title = root ?? '';
-  if (!root) { tree.replaceChildren(); return; }
+  if (!root) {
+    const note = document.createElement('p');
+    note.className = 'files-note empty';
+    note.dataset.emptyKind = 'disconnected';
+    note.textContent = '연결된 작업 폴더가 없습니다.';
+    tree.replaceChildren(note);
+    return;
+  }
   const rows = [];
   async function walk(path, depth) {
     const result = await listing(root, path);
@@ -119,6 +126,14 @@ async function renderTree() {
     return;
   }
   if (token !== renderToken) return;
+  if (!rows.length) {
+    const note = document.createElement('p');
+    note.className = 'files-note empty';
+    note.dataset.emptyKind = 'empty';
+    note.textContent = '이 폴더에 표시할 파일이 없습니다.';
+    tree.replaceChildren(note);
+    return;
+  }
   const focused = document.activeElement?.closest?.('.files-row')?.dataset.path;
   tree.replaceChildren(...rows);
   if (focused) tree.querySelector('.files-row[data-path="' + CSS.escape(focused) + '"]')?.focus({ preventScroll: true });
@@ -130,6 +145,7 @@ function refreshFilesView(force = false) {
 }
 
 byId('refresh-files').onclick = () => refreshFilesView(true);
+window.refreshFilesView = refreshFilesView;
 
 // 작업·패널을 바꾸면(검토 대상 폴더가 바뀌면) 그 폴더의 트리를 보여 준다.
 function filesRootMaybeChanged() {

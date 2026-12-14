@@ -120,32 +120,62 @@ function tick() {
     open.size = innerWidth + '/' + innerHeight;
     place(open.card, open.returnFocus);
   }
-  renderHead(item);
+  const liveRun = item.pane?.runId && typeof liveRuns !== 'undefined' ? liveRuns.get(item.pane.runId) : null;
+  const currentWaitSeq = liveRun?.waitSeq ?? 0;
+  if (open.shownWaitSeq === undefined) open.shownWaitSeq = currentWaitSeq;
   const text = screenText(item.pane);
+  const textChanged = text !== open.lastText;
+  const requestChanged = currentWaitSeq !== open.shownWaitSeq;
   // Keep the selected text stable while the header follows the actual request.
-  // Never let a user decide a new request against a stale preview.
+  // Never let a user decide a new request against a stale preview (even if screen text did not change).
   const selection = window.getSelection();
-  const held = text !== open.lastText && selection?.rangeCount && !selection.isCollapsed &&
-    selection.getRangeAt(0).intersectsNode(open.screen);
+  const hasSelection = Boolean(selection?.rangeCount && !selection.isCollapsed &&
+    selection.getRangeAt(0).intersectsNode(open.screen));
+  const held = hasSelection && (textChanged || requestChanged || open.deferred);
   if (held) {
     open.deferred = true;
-    for (const button of open.actions.querySelectorAll('[data-decision]')) {
-      button.disabled = true;
-      button.title = '선택을 해제하고 최신 출력을 확인하세요.';
+    if (textChanged || requestChanged) open.deferredEvents = (open.deferredEvents || 0) + 1;
+    for (const btn of open.actions.querySelectorAll('[data-decision]')) {
+      btn.disabled = true;
+      btn.title = requestChanged
+        ? '새 승인 요청이 도착했습니다. 최신 출력을 먼저 확인하세요.'
+        : '선택을 해제하고 최신 출력을 확인하세요.';
     }
     const meta = open.head.querySelector('.peek-meta');
-    if (meta && !meta.dataset.held) {
+    if (meta) {
       meta.dataset.held = 'true';
-      meta.append(' · 선택 중 갱신 보류');
+      let heldTag = meta.querySelector('.peek-held-tag');
+      if (!heldTag) {
+        heldTag = document.createElement('span');
+        heldTag.className = 'peek-held-tag';
+        meta.append(' · ', heldTag);
+      }
+      heldTag.textContent = `선택 중 갱신 보류${open.deferredEvents ? ` (+${open.deferredEvents})` : ''}`;
+      if (!open.actions.querySelector('.peek-jump-latest')) {
+        const jumpBtn = button('최신으로 이동', () => {
+          window.getSelection()?.removeAllRanges?.();
+          open.deferred = false;
+          open.deferredEvents = 0;
+          open.shownWaitSeq = currentWaitSeq;
+          open.lastKey = open.actionKey = null;
+          tick();
+          open.screen.scrollTop = open.screen.scrollHeight;
+        });
+        jumpBtn.className = 'peek-jump-latest ghost';
+        open.actions.prepend(jumpBtn);
+      }
     }
     return;
   }
   if (open.deferred) {
     open.deferred = false;
+    open.deferredEvents = 0;
+    open.actions.querySelector('.peek-jump-latest')?.remove();
     open.lastKey = open.actionKey = null;
-    renderHead(item);
   }
-  if (text !== open.lastText) {
+  open.shownWaitSeq = currentWaitSeq;
+  renderHead(item);
+  if (textChanged) {
     const atBottom = open.screen.scrollTop + open.screen.clientHeight >= open.screen.scrollHeight - 4;
     open.lastText = text;
     open.screen.textContent = text || '(빈 화면)';
