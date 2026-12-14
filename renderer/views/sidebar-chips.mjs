@@ -51,16 +51,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       chip.setAttribute('aria-pressed', String(pressed));
       chip.dataset.empty = String(n === 0);
       chip.querySelector('.state-chip-count').textContent = String(n);
-      let label = def.label;
-      if (def.id === 'working') {
-        const cli = items.filter(i => i.state === 'running').length;
-        if (cli) label = cli === n ? '실행 중' : '작업·실행';
-        chip.querySelector('.state-chip-label').textContent = label;
-        chip.dataset.breakdown = '작업 신호 ' + (n-cli) + ' · 실행 ' + cli;
-      }
+      const label = def.label;
+      chip.querySelector('.state-chip-label').textContent = label;
       const title = `${label} ${n}개${pressed ? ' (다시 누르면 전체)' : ''}`;
-      chip.title = [title, n && chip.dataset.breakdown].filter(Boolean).join(' · ');
-      chip.setAttribute('aria-label', chip.title);
+      chip.title = title;
+      chip.setAttribute('aria-label', title);
     }
     host.dataset.single = String(visibleCount === 1);
     host.hidden = visibleCount === 0;
@@ -78,6 +73,24 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     attention.setAttribute('aria-pressed', String(active));
     attention.title = '입력 대기 ' + counts.waiting + ' · 실패 ' + counts.failed + ' · 완료 ' + counts.done;
     attention.onclick = () => onSelect(active ? 'all' : 'attention');
+
+    // Phase 7B: 확인함(Inbox) 인라인 진입 버튼(배지는 미해결/미확인 사건 수, 필터는 세션 수로 구분).
+    let inboxBtn = document.getElementById('session-inbox-toggle');
+    if (!inboxBtn) {
+      inboxBtn = document.createElement('button');
+      inboxBtn.id = 'session-inbox-toggle';
+      inboxBtn.type = 'button';
+      inboxBtn.className = 'ghost sidebar-inbox-toggle';
+      attention.after(inboxBtn);
+    }
+    window.hermitInbox?.syncFromItems?.(items);
+    const inboxCounts = window.hermitInbox?.counts?.() ?? { badgeEvents: total };
+    const inboxOpen = Boolean(window.hermitInbox?.isOpen?.());
+    inboxBtn.hidden = !inboxOpen && inboxCounts.badgeEvents === 0;
+    inboxBtn.textContent = inboxOpen ? '트리로 돌아가기' : `확인함 (${inboxCounts.badgeEvents})`;
+    inboxBtn.setAttribute('aria-pressed', String(inboxOpen));
+    inboxBtn.title = `미해결·미확인 사건 ${inboxCounts.badgeEvents}건 (필터 세션 ${total}개)`;
+    inboxBtn.onclick = () => window.hermitInbox?.toggle?.();
   }
 
   window.hermitSidebarChips = { render };

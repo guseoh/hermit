@@ -49,3 +49,25 @@ test('E1 formatStripUsage: Claude/Codex 턴·입출력·어림값 및 agy 미지
   const screenOnly = formatStripUsage('claude', { model: 'claude-opus-5-5', modelSource: 'screen' });
   assert.equal(screenOnly.text, '');
 });
+
+test('6B·U10·A11 stripDensityForWidth & formatHudDetail: 640/440 폭 단계와 신호·근거·연결 상세', async () => {
+  const { stripDensityForWidth, formatHudDetail } = await load();
+  assert.equal(stripDensityForWidth(720), 'full');
+  assert.equal(stripDensityForWidth(640), 'full');
+  assert.equal(stripDensityForWidth(520), 'compact');
+  assert.equal(stripDensityForWidth(440), 'compact');
+  assert.equal(stripDensityForWidth(439), 'narrow');
+
+  const now = 100000;
+  const detail = formatHudDetail({
+    provider: 'agy',
+    item: { state: 'working', evidenceSource: 'hook', signalAt: now - 15000, since: now - 45000 },
+    connected: true,
+    now
+  });
+  assert.match(detail, /근거: 훅 신호/);
+  assert.match(detail, /최근 신호: 15초 전/);
+  assert.match(detail, /경과: 45초/);
+  assert.match(detail, /연결: 연결됨/);
+  assert.match(detail, /세션 기록 미지원/);
+});

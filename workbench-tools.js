@@ -549,6 +549,30 @@ window.hermitNotes = {
   listNotes: () => api.noteList()
 };
 
+const scratchDraftsKey = 'hermit-scratch-drafts-v1';
+function readScratchDrafts() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(scratchDraftsKey) || '{}');
+    return raw && typeof raw === 'object' ? raw : {};
+  } catch { return {}; }
+}
+function saveScratchDraft(tab) {
+  if (!tab?.id) return;
+  try {
+    const map = readScratchDrafts();
+    if (!tab.dirty || tab.discarded || !tab.text) delete map[tab.id];
+    else map[tab.id] = { id: tab.id, name: tab.name, text: tab.text.slice(0, 65536), file: tab.file || null, view: tab.view || 'rich', updatedAt: Date.now() };
+    localStorage.setItem(scratchDraftsKey, JSON.stringify(map));
+  } catch {}
+}
+function clearScratchDraft(id) {
+  if (!id) return;
+  try {
+    const map = readScratchDrafts();
+    if (id in map) { delete map[id]; localStorage.setItem(scratchDraftsKey, JSON.stringify(map)); }
+  } catch {}
+}
+
 function rememberNote(note) {
   // 레거시 호환: 파일로 저장되기 전에는 메모리에만 유지하고, 키 입력마다 전체 JSON.stringify 하지 않는다.
   if (note.file) rememberExternalNote(note.file, note.name);
@@ -664,6 +688,7 @@ function buildNoteTab(note) {
 
   const collapse = button('도구 접기',()=>{
     const compact = host.classList.toggle('note-compact');
+    delete host.dataset.autoCompact;
     collapse.textContent = compact ? '도구 펼치기' : '도구 접기';
     localStorage.setItem('hermit-note-compact',String(compact));
   });
@@ -673,13 +698,25 @@ function buildNoteTab(note) {
   }
   statusBar.append(collapse);
   host.append(statusBar,toolbar, fields);
-  if (compactPreference === null) requestAnimationFrame(() => {
-    if (!host.isConnected || localStorage.getItem('hermit-note-compact') !== null) return;
-    if (host.clientHeight > 0 && host.clientHeight <= 260 && !toolbar.contains(document.activeElement)) {
-      host.classList.add('note-compact');
-      collapse.textContent = '도구 펼치기';
-    }
-  });
+  const syncAutoCompact = () => {
+    if (!host.isConnected) return;
+    const pref = localStorage.getItem('hermit-note-compact');
+    if (pref !== null) return;
+    if (toolbar.contains(document.activeElement)) return;
+    const h = host.clientHeight;
+    if (h <= 0) return;
+    const compute = window.hermitTextUtils?.computeNoteCompactState;
+    const next = compute
+      ? compute({ height: h, currentCompact: host.classList.contains('note-compact'), userPref: null })
+      : { compact: h <= 260, auto: h <= 260 };
+    host.classList.toggle('note-compact', next.compact);
+    if (next.compact && next.auto) host.dataset.autoCompact = 'true';
+    else delete host.dataset.autoCompact;
+    collapse.textContent = next.compact ? '도구 펼치기' : '도구 접기';
+  };
+  if (compactPreference === null) requestAnimationFrame(syncAutoCompact);
+  const noteResizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => syncAutoCompact()) : null;
+  noteResizeObserver?.observe(host);
   const tab = { ...note, text: note.text ?? '', dirty: false, mtimeMs: note.mtimeMs ?? null, savedAt: null, host, icon: 'note' };
   let richEditor = null;
   let saveTimer = 0;
@@ -761,6 +798,7 @@ function buildNoteTab(note) {
       tab.mtimeMs = res.mtimeMs;
       tab.dirty = tab.text !== text;
       tab.savedAt = Date.now();
+      if (!tab.dirty) clearScratchDraft(tab.id);
       rememberExternalNote(tab.file, tab.name);
       renamed();
       updateStatusBar();
@@ -812,6 +850,7 @@ function buildNoteTab(note) {
       // 저장하는 동안 더 고쳤으면 아직 저장할 것이 남았다(자동 저장 타이머가 이어서 쓴다).
       tab.dirty = tab.text !== text;
       tab.savedAt = Date.now();
+      if (!tab.dirty) clearScratchDraft(tab.id);
       rememberExternalNote(tab.file, tab.name);
       renamed();
       updateStatusBar();
@@ -833,12 +872,27 @@ function buildNoteTab(note) {
     tab.dirty = true;
     renamed();
     updateStatusBar();
+    saveScratchDraft(tab);
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => flushSave(false), 1000);
   };
-  editor.oninput = () => changed(editor.value);
+  let imeComposing = false;
+  editor.addEventListener('compositionstart', () => { imeComposing = true; });
+  editor.addEventListener('compositionend', () => {
+    imeComposing = false;
+    changed(editor.value);
+  });
+  editor.oninput = () => {
+    if (imeComposing) {
+      tab.text = editor.value;
+      tab.dirty = true;
+      return;
+    }
+    changed(editor.value);
+  };
 
   host.addEventListener('keydown', event => {
+    if (event.isComposing || event.keyCode === 229) return;
     if (event.ctrlKey && !event.shiftKey && !event.altKey && (event.key === 's' || event.key === 'S')) {
       event.preventDefault();
       flushSave(false);

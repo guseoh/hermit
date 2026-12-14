@@ -1,7 +1,7 @@
 // M2/U0: 글로벌 원클릭 승인 바 (Zero-Switch Approval Dock).
 // 백그라운드/분할 에이전트가 권한 요청(waiting) 상태가 되면 현재 탭을 떠나지 않고 1클릭으로 허용·거절·이동한다.
 // 알림 종류(waitKind)와 세대(waitSeq)를 클릭 순간에 다시 확인해 끝난 요청에 키가 새는 일을 막는다.
-import { approvalActions, canSendApproval } from '../core/approval-rules.mjs';
+import { approvalActions, canSendApproval, createApprovalGuard } from '../core/approval-rules.mjs';
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const mainEl = document.querySelector('main');
@@ -15,6 +15,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     // 같은 waiting 세대에서 사용자가 ×로 숨긴 기록(paneId:waitSeq). 다음 세대가 오면 다시 보인다.
     const dismissed = new Set();
+    const approvalGuard = createApprovalGuard();
 
     function currentRunFor(pane) {
       if (!pane?.runId || typeof liveRuns === 'undefined') return null;
@@ -25,18 +26,35 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       return `${paneId}:${waitSeq ?? 0}`;
     }
 
-    function sendDecision(item, seq, label, expectedWaitSeq, keys) {
+    async function sendDecision(item, seq, label, expectedWaitSeq, keys, btnEl = null) {
       const pane = item?.pane;
       if (!pane?.running) return;
       const latestRun = currentRunFor(pane);
-      const check = canSendApproval({ run: latestRun, expectedWaitSeq, keys });
-      if (!check.ok) {
-        toast('이미 바뀐 요청이라 보내지 않았습니다.', { kind: 'warn', timeout: 2400 });
+      if (btnEl) btnEl.disabled = true;
+      const outcome = await approvalGuard.dispatch({
+        paneId: pane.id,
+        runId: pane.runId,
+        waitSeq: expectedWaitSeq,
+        run: latestRun,
+        expectedWaitSeq,
+        expectedProjectKey: item.projectFolder || null,
+        expectedGeneration: latestRun?.generation || null,
+        expectedRequestId: latestRun?.requestId || null,
+        confidence: item.confidence || null,
+        source: item.evidenceSource || null,
+        keys
+      }, () => api.input(pane.id, seq));
+      if (!outcome.ok) {
+        if (outcome.reason === 'response-lost' || outcome.reason === 'send-error') {
+          toast('응답 확인이 유실되었습니다. 중복 전송하지 않으니 터미널을 직접 확인하세요.', { kind: 'warn', timeout: 4500 });
+        } else if (!outcome.duplicate) {
+          toast('이미 바뀐 요청이라 보내지 않았습니다.', { kind: 'warn', timeout: 2400 });
+        }
         sync();
         return;
       }
-      api.input(pane.id, seq).catch(report);
       dismissed.add(dismissKey(pane.id, expectedWaitSeq));
+      window.hermitInbox?.store?.resolve?.(`${pane.runId}:${expectedWaitSeq}`, 'accepted');
       sync();
       toast(`${item.name || item.project || '에이전트'}에 ${label} 응답을 보냈습니다.`, { kind: 'info', timeout: 2000 });
     }

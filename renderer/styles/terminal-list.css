@@ -455,14 +455,113 @@
   font-size: 11.5px;
   color: var(--faint-foreground);
 }
-/* 260px 안팎 좁은 사이드바에서는 장식(컨텍스트 막대·스파크라인·포트 옆 긴 모델명)을 먼저 접어 이유·위치·포트 칩을 가리지 않는다. */
-@container (max-width: 265px) {
+/* 275px 안팎 좁은 사이드바에서는 활동 그래프 → 상세 변화량(+add/-del) → 보조 시각 순으로 줄여 제목과 상태를 남긴다(Phase 6A). */
+@container (max-width: 275px) {
+  .terminal-row-2l .terminal-sparkline,
   .terminal-row-2l .terminal-ctx-track { display: none; }
+  .space-group-head-2l .space-head-diff { display: none; }
   .terminal-row-2l .terminal-session-model { max-width: 58px; }
-  .terminal-row-2l .terminal-row-sub-right:has(.terminal-port-chip) .terminal-session-model,
-  .terminal-row-2l .terminal-row-sub-right:has(.terminal-port-chip) .terminal-sparkline { display: none; }
+  .terminal-row-2l .terminal-row-sub-right:has(.terminal-port-chip) .terminal-session-model { display: none; }
   .terminal-row-2l .terminal-row-sub:has(.terminal-row-meta) .terminal-row-sub-right:has(.terminal-ctx-mini) .terminal-session-model { display: none; }
 }
+@container (max-width: 240px) {
+  .terminal-row-2l .terminal-row-age { display: none; }
+}
+.space-group-head.space-group-head-2l,
+.space-group-head-2l .space-group-btn,
+.space-head-line1,
+.space-head-line2 {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+.space-group-head-2l .space-group-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.space-group-head-2l .space-group-branch {
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.space-group-head-2l .space-head-states {
+  flex: 0 0 auto;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.sidebar-filter-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 4px 8px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  font-size: var(--text-2xs);
+  color: var(--muted-foreground);
+}
+.sidebar-filter-notice button {
+  min-height: 20px;
+  padding: 0 6px;
+  font-size: var(--text-2xs);
+}
+.sidebar-inbox-toggle {
+  width: calc(100% - 16px);
+  margin: 0 8px 4px;
+  min-height: 24px;
+  font-size: var(--text-2xs);
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+.sidebar-inbox-view {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 8px 12px;
+}
+.sidebar-inbox-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-xs);
+}
+.sidebar-inbox-section {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.sidebar-inbox-section-title {
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  color: var(--muted-foreground);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.sidebar-inbox-row {
+  width: 100%;
+  text-align: left;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--foreground);
+  font-size: var(--text-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sidebar-inbox-row:hover { background: var(--accent); }
+.sidebar-inbox-row[data-read="true"] { opacity: 0.72; }
+.sidebar-inbox-row[aria-current="true"] { border-color: var(--pane-border-active); background: var(--accent); }
 .pipeline-group-rows .terminal-row {
   position: relative;
   padding-left: 32px;

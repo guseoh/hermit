@@ -323,7 +323,7 @@
 |`worktree-setup-apply`|invoke|worktreeSetupApply|main/ipc/worktree-setup.cjs|—|renderer/views/chat-tab.mjs, renderer/views/worktree-setup.mjs|
 |`worktree-setup-preview`|invoke|worktreeSetupPreview|main/ipc/worktree-setup.cjs|—|renderer/views/worktree-setup.mjs|
 
-### 저장 키(localStorage) 61개
+### 저장 키(localStorage) 63개
 
 |키|선언·사용 파일|
 |---|---|
@@ -346,6 +346,7 @@
 |`hermit-folded-spaces-v1`|workspace.js|
 |`hermit-git-identity-v1`|renderer/git/identity-prefs.mjs|
 |`hermit-handoff-prefs-v1`|renderer/agents/quota-watch.mjs|
+|`hermit-inbox-read-v1`|renderer/core/attention-inbox.mjs|
 |`hermit-initial-prompt-v1`|workspace.js|
 |`hermit-keybindings-v1`|renderer/core/keymap.mjs, renderer/views/settings-hub.mjs|
 |`hermit-layout-mode-v1`|renderer/views/layout-modes.mjs|
@@ -366,6 +367,7 @@
 |`hermit-review-pending-only-v1`|renderer/views/review-scope.mjs|
 |`hermit-review-scope-v1`|renderer/views/review-scope.mjs|
 |`hermit-ricing-v1`|renderer/core/ricing.mjs, renderer/views/settings-hub.mjs|
+|`hermit-scratch-drafts-v1`|workbench-tools.js|
 |`hermit-scratch-window-v1`|renderer/views/scratch-window.mjs|
 |`hermit-sidebar-mode-v1`|renderer/core/space-meta.mjs|
 |`hermit-snippets-v1`|renderer/views/settings-hub.mjs, renderer/views/snippet-palette.mjs|

@@ -145,6 +145,19 @@ export function markdownKeepsText(original, converted) {
   return letters(original) === letters(converted);
 }
 
+// Phase 6E: Scratch/note height-based compact collapse with 24px hysteresis (collapse <=260px, expand >=284px).
+// Explicit user preference ('true' | 'false') always overrides height auto-collapse.
+export const NOTE_COLLAPSE_PX = 260;
+export const NOTE_HYSTERESIS_PX = 24;
+export function computeNoteCompactState({ height = 0, currentCompact = false, userPref = null } = {}) {
+  if (userPref === 'true' || userPref === true) return { compact: true, auto: false };
+  if (userPref === 'false' || userPref === false) return { compact: false, auto: false };
+  if (!Number.isFinite(height) || height <= 0) return { compact: Boolean(currentCompact), auto: Boolean(currentCompact) };
+  if (!currentCompact && height <= NOTE_COLLAPSE_PX) return { compact: true, auto: true };
+  if (currentCompact && height >= NOTE_COLLAPSE_PX + NOTE_HYSTERESIS_PX) return { compact: false, auto: false };
+  return { compact: Boolean(currentCompact), auto: Boolean(currentCompact) };
+}
+
 if (typeof window !== 'undefined') {
-  window.hermitTextUtils = { rankFiles, continueList, fileToken, quotePath, extractNoteTitle, shortProfileName, folderBaseName, uniqueTabTitle, markdownKeepsText };
+  window.hermitTextUtils = { rankFiles, continueList, fileToken, quotePath, extractNoteTitle, shortProfileName, folderBaseName, uniqueTabTitle, markdownKeepsText, NOTE_COLLAPSE_PX, NOTE_HYSTERESIS_PX, computeNoteCompactState };
 }

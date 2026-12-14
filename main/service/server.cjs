@@ -83,7 +83,7 @@ function claimOwner(files, info) {
 }
 
 function createService({
-  root, appVersion = '0.0.0', ptyFactory, hookFactory = null, chatFactory = null, jobsHost = null, evidence = null, now = Date.now, idleMs = 10 * 60 * 1000,
+  root, appVersion = '0.0.0', ptyFactory, hookFactory = null, chatFactory = null, jobsHost = null, workflowEngine = null, evidence = null, now = Date.now, idleMs = 10 * 60 * 1000,
   appDir = null, shellExe = null, controlStore = null, tokenStore = null,
   checkpointDelay = 200, onExit = () => {}, onAttention = () => {}, pipePrefix = 'hermit-svc-', bootTime = () => Date.now() - os.uptime() * 1000,
   log = () => {}
@@ -362,7 +362,7 @@ function createService({
       }
       idleSince = now();
       return protocol.reply(id, { version, epoch: info.epoch, pid: info.pid, serviceVersion: appVersion, leaseMs: 30000,
-        features: ['pty', 'subscribe', 'hooks', 'leases', 'checkpoint', ...(chat ? ['chat'] : []), ...(jobsHost ? ['jobs'] : [])], recovered: recovered.length, hooksQueued: hookQueue.length,
+        features: ['pty', 'subscribe', 'hooks', 'leases', 'checkpoint', ...(chat ? ['chat'] : []), ...(jobsHost ? ['jobs'] : []), ...(workflowEngine ? ['workflows'] : [])], recovered: recovered.length, hooksQueued: hookQueue.length,
         sameVersion: conn.clientVersion === appVersion });
     }
     const invalid = protocol.validate(message);
@@ -515,8 +515,8 @@ function createService({
         }
         case 'chat-replay': {
           const entry = chats.get(data.chatId);
-          if (!entry) return protocol.reply(id, { chatId: data.chatId, active: false, events: [], seq: chatSeq });
-          return protocol.reply(id, { chatId: data.chatId, active: entry.active, trimmed: entry.trimmed, seq: chatSeq, events: entry.events.map(e => ({ seq: e.seq, ...e.payload })) });
+          if (!entry) return protocol.reply(id, { chatId: data.chatId, active: false, events: [], seq: chatSeq, preserveLiveChat: true });
+          return protocol.reply(id, { chatId: data.chatId, active: entry.active, trimmed: entry.trimmed, seq: chatSeq, preserveLiveChat: true, events: entry.events.map(e => ({ seq: e.seq, ...e.payload })) });
         }
         case 'chat-send': {
           if (!chat) return protocol.fail(id, 'unknown-op');
@@ -544,6 +544,28 @@ function createService({
           return Promise.resolve(chat.abort(data.chatId)).then(result => protocol.reply(id, { aborted: result === true }));
         }
         case 'jobs-state': return protocol.reply(id, jobsHost ? jobsHost.state() : { hosted: false });
+        case 'workflow-snapshot': {
+          if (!workflowEngine) return protocol.fail(id, 'unsupported');
+          return protocol.reply(id, workflowEngine.snapshot({ afterSeq: data.afterSeq, clientEpoch: data.epoch, projectKey: scope?.project ?? data.projectKey ?? null }));
+        }
+        case 'workflow-start':
+        case 'workflow-pause':
+        case 'workflow-resume':
+        case 'workflow-retry':
+        case 'workflow-cancel':
+        case 'workflow-approve': {
+          if (!workflowEngine) return protocol.fail(id, 'unsupported');
+          const fnMap = {
+            'workflow-start': 'startWorkflow',
+            'workflow-pause': 'pauseWorkflow',
+            'workflow-resume': 'resumeWorkflow',
+            'workflow-retry': 'retryWorkflow',
+            'workflow-cancel': 'cancelWorkflow',
+            'workflow-approve': 'approveWorkflow'
+          };
+          const payload = { ...data, commandId: data.commandId || id, projectKey: scope?.project ?? data.projectKey ?? null, generation: expect?.generation ?? data.generation ?? null };
+          return Promise.resolve(workflowEngine[fnMap[op]](payload)).then(res => res?.ok ? protocol.reply(id, res) : protocol.fail(id, res?.code || 'failed', { detail: res }));
+        }
         case 'shutdown': {
           if (conn.kind !== 'gui') return protocol.fail(id, 'cap-denied');
           if (data.mode === 'stop-all') {
@@ -553,7 +575,7 @@ function createService({
             return protocol.reply(id, { stopping: count, chats: chatActive() });
           }
           if (data.mode === 'if-idle') {
-            if (ptys.size || chatActive() || (jobsHost && jobsHost.active())) return protocol.fail(id, 'busy', { message: '실행 중인 터미널·채팅·작업이 있습니다.' });
+            if (ptys.size || chatActive() || (jobsHost && jobsHost.active()) || (workflowEngine && workflowEngine.hasActive())) return protocol.fail(id, 'busy', { message: '실행 중인 터미널·채팅·작업·워크플로가 있습니다.' });
             setImmediate(() => stop('requested'));
             return protocol.reply(id, { stopping: 0 });
           }

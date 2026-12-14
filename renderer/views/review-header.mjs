@@ -55,16 +55,20 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   // U4-D: 패널 머리줄(40px)이 5칸 통합 탭 줄 위에 온다.
   document.querySelector('#results-panel > .review-tabs')?.before(header);
 
-  // U4-D: 오른쪽 패널 패인 고정 상태(메모리 전용, 고정 패인이 닫히면 자동 해제).
+  // U4-D·6D: 오른쪽 패널 패인 고정 상태(닫힌 고정 패인은 마지막 스냅샷과 고정 해제 버튼을 유지하고 새 패인으로 명령을 보내지 않음).
   let pinnedPaneId = null;
+  let closedPinnedSnapshot = null;
 
   function getPinnedPane() {
     if (!pinnedPaneId) return null;
     const p = typeof panes !== 'undefined' ? panes.get(pinnedPaneId) : null;
     if (!p) {
-      pinnedPaneId = null;
+      if (!closedPinnedSnapshot) {
+        closedPinnedSnapshot = { id: pinnedPaneId, closedAt: Date.now() };
+      }
       return null;
     }
+    closedPinnedSnapshot = null;
     return p;
   }
 
@@ -73,12 +77,20 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return panel ? leaves().indexOf(panel) + 1 : 0;
   }
 
-  function unpin() {
-    if (!pinnedPaneId) return;
-    pinnedPaneId = null;
+  function syncPinnedConsumers() {
     render();
+    if (typeof syncSelectedTerminal === 'function') syncSelectedTerminal();
     if (typeof renderResults === 'function') renderResults();
     if (typeof resetGit === 'function') resetGit();
+    if (typeof window.refreshFilesView === 'function') window.refreshFilesView(false);
+    if (typeof window.refreshGitHub === 'function') window.refreshGitHub();
+  }
+
+  function unpin() {
+    if (!pinnedPaneId && !closedPinnedSnapshot) return;
+    pinnedPaneId = null;
+    closedPinnedSnapshot = null;
+    syncPinnedConsumers();
   }
 
   function togglePin(pane) {
@@ -88,14 +100,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     if (!pane?.id) return;
     pinnedPaneId = pane.id;
-    render();
-    if (typeof renderResults === 'function') renderResults();
-    if (typeof resetGit === 'function') resetGit();
+    closedPinnedSnapshot = null;
+    syncPinnedConsumers();
   }
 
   window.hermitReviewPin = {
     getPane: getPinnedPane,
     isPinned: () => Boolean(getPinnedPane()),
+    hasClosedPin: () => Boolean(closedPinnedSnapshot),
+    closedSnapshot: () => closedPinnedSnapshot,
     pinnedId: () => getPinnedPane()?.id ?? null,
     toggle: togglePin,
     unpin,
@@ -143,17 +156,21 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
   }
   // 검증 유효성: 기록한 작업 트리 지문과 지금 지문을 비교한다(10초마다 한 번만 묻는다).
-  const freshness = new Map(); // task.id → { tree, at }
+  const freshness = new Map(); // task.id → { tree, at, req }
+  let asyncReqSeq = 0;
   function verificationStale(task) {
     const verification = task.verification;
     if (!verification?.tree) return false;
     const known = freshness.get(task.id);
     if (!known || Date.now() - known.at > 10000) {
-      freshness.set(task.id, { tree: known?.tree, at: Date.now() });
-      api.workEvidence(task.cwd).then(evidence => {
-        if (!evidence?.tree) return;
-        const changed = evidence.tree !== freshness.get(task.id)?.tree;
-        freshness.set(task.id, { tree: evidence.tree, at: Date.now() });
+      const req = ++asyncReqSeq;
+      freshness.set(task.id, { tree: known?.tree, at: Date.now(), req });
+      const targetId = task.id;
+      const targetCwd = task.cwd;
+      api.workEvidence(targetCwd).then(evidence => {
+        if (freshness.get(targetId)?.req !== req || !evidence?.tree) return;
+        const changed = evidence.tree !== freshness.get(targetId)?.tree;
+        freshness.set(targetId, { tree: evidence.tree, at: Date.now(), req });
         if (changed) schedule();
       }, () => {});
     }
@@ -171,16 +188,22 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   // worktree 준비 상태(Phase 3): 브랜치·Worktree·정션·환경 단계. 작업마다 30초 동안 기억한다.
-  const readiness = new Map(); // task.id → { at, value, pending }
+  const readiness = new Map(); // task.id → { at, value, pending, req }
   function worktreeStages(task, force = false) {
     if (!task?.worktree) return null;
     const known = readiness.get(task.id);
     if (force || !known || (!known.pending && Date.now() - known.at > 30000)) {
-      readiness.set(task.id, { ...known, pending: true, at: Date.now() });
+      const req = ++asyncReqSeq;
+      const targetId = task.id;
+      readiness.set(targetId, { ...known, pending: true, at: Date.now(), req });
       api.worktreeReadiness(task.cwd).then(value => {
-        readiness.set(task.id, { value, at: Date.now(), pending: false });
+        if (readiness.get(targetId)?.req !== req) return;
+        readiness.set(targetId, { value, at: Date.now(), pending: false, req });
         schedule();
-      }, () => readiness.set(task.id, { ...readiness.get(task.id), pending: false }));
+      }, () => {
+        if (readiness.get(targetId)?.req !== req) return;
+        readiness.set(targetId, { ...readiness.get(targetId), pending: false });
+      });
     }
     return readiness.get(task.id)?.value ?? null;
   }

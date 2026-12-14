@@ -410,8 +410,9 @@ function tabDisplayState(tab, state = tabState(tab)) {
   const item = tab.activePane && typeof paneItem === 'function' ? paneItem(tab.activePane) : null;
   if (item && window.hermitGlyphs?.glyphState) return window.hermitGlyphs.glyphState(item);
   if (state === 'waiting') {
-    const sub = tab.activePane?.waitingKind ?? (tab.task ? runtime(tab.task)?.waitingKind : null);
-    return (sub === 'question' || sub === 'approval') ? sub : 'confirm';
+    const liveRun = tab.activePane?.runId && typeof liveRuns !== 'undefined' ? liveRuns.get(tab.activePane.runId) : null;
+    const sub = tab.activePane?.detectedWaitKind ?? liveRun?.waitKind ?? (tab.task ? runtime(tab.task)?.waitingKind : null);
+    return (sub === 'question' || sub === 'approval' || sub === 'permission') ? (sub === 'permission' ? 'approval' : sub) : 'confirm';
   }
   if (state === 'idle' && tab.activePane?.exited) return 'exited';
   return state;
@@ -461,6 +462,8 @@ function tabElement(item, area) {
   const tab = document.createElement('div');
   tab.className = 'work-tab';
   tab.workspaceTab = item;
+  if (item.id) tab.dataset.tabId = String(item.id);
+  if (item.activePane?.id) tab.dataset.paneId = String(item.activePane.id);
   const current = item === area.current;
   tab.dataset.active = String(current);
   const select = button('', () => activateWorkAreaTab(item));
@@ -683,6 +686,12 @@ function showTabMenu(item, x, y) {
       const row = [...area.strip.children].find(node => node.workspaceTab === item);
       renameWorkTab(item, row?.querySelector('.work-tab-label') ?? label);
     }],
+    item.customName ? ['자동 제목 복원', () => {
+      item.customName = '';
+      renderAreaTabs(area);
+      window.scheduleTerminalList?.();
+      window.saveLayout?.();
+    }] : null,
     item.task && pane?.exited ? ['에이전트 다시 열기', () => reopenTaskSession(item.task)] : null,
     // O6: 흐름 4개(이어받기·대기열·교차 검토·턴 기록)는 그 터미널의 메뉴에 둔다.
     ...(canHandoff ? [null, ...(window.hermitFlows?.items({ task: item.task ?? null, pane }) ?? []), null] : []),

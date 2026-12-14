@@ -3,7 +3,7 @@
 // Enter = 그 터미널로 이동, Esc = 닫고 원래 포커스로. 질문·승인 대기면 [이동해서 답하기].
 // 카드 안의 직접 허용·거절은 Claude 권한 요청에만 둔다(approval-dock과 같은 세대 확인).
 // 화면 글은 textContent로만 넣는다(터미널 출력은 외부 문자열).
-const refreshMs = 250;
+const refreshMs = 150;
 let open = null; // { id, card, screen, head, actions, returnFocus, timer, lastText, lastKey }
 
 function itemFor(id) {
@@ -76,7 +76,7 @@ function renderHead(item) {
   const { state, label } = stateText(item);
   const location = renderLayout(item) || item.location;
   const liveRun = item.pane?.runId && typeof liveRuns !== 'undefined' ? liveRuns.get(item.pane.runId) : null;
-  const actionKey = [state, liveRun?.waitSeq ?? 0, liveRun?.waitKind ?? item.pane?.waitingKind ?? ''].join('|');
+  const actionKey = [state, liveRun?.waitSeq ?? 0, liveRun?.waitKind ?? item.pane?.detectedWaitKind ?? ''].join('|');
   const key = [item.agent, state, item.name, item.project, location, actionKey].join('|');
   if (open.lastKey === key) return;
   open.lastKey = key;
@@ -120,32 +120,63 @@ function tick() {
     open.size = innerWidth + '/' + innerHeight;
     place(open.card, open.returnFocus);
   }
+  const liveRun = item.pane?.runId && typeof liveRuns !== 'undefined' ? liveRuns.get(item.pane.runId) : null;
+  const currentWaitSeq = liveRun?.waitSeq ?? 0;
+  if (open.shownWaitSeq === undefined) open.shownWaitSeq = currentWaitSeq;
   renderHead(item);
   const text = screenText(item.pane);
+  const textChanged = text !== open.lastText;
+  const requestChanged = currentWaitSeq !== open.shownWaitSeq;
   // Keep the selected text stable while the header follows the actual request.
-  // Never let a user decide a new request against a stale preview.
+  // Never let a user decide a new request against a stale preview (even if screen text did not change).
   const selection = window.getSelection();
-  const held = text !== open.lastText && selection?.rangeCount && !selection.isCollapsed &&
-    selection.getRangeAt(0).intersectsNode(open.screen);
+  const hasSelection = Boolean(selection?.rangeCount && !selection.isCollapsed &&
+    selection.getRangeAt(0).intersectsNode(open.screen));
+  const held = hasSelection && (textChanged || requestChanged || open.deferred);
   if (held) {
     open.deferred = true;
-    for (const button of open.actions.querySelectorAll('[data-decision]')) {
-      button.disabled = true;
-      button.title = '선택을 해제하고 최신 출력을 확인하세요.';
+    if (textChanged || requestChanged) open.deferredEvents = (open.deferredEvents || 0) + 1;
+    for (const btn of open.actions.querySelectorAll('[data-decision]')) {
+      btn.disabled = true;
+      btn.title = requestChanged
+        ? '새 승인 요청이 도착했습니다. 최신 출력을 먼저 확인하세요.'
+        : '선택을 해제하고 최신 출력을 확인하세요.';
     }
     const meta = open.head.querySelector('.peek-meta');
-    if (meta && !meta.dataset.held) {
+    if (meta) {
       meta.dataset.held = 'true';
-      meta.append(' · 선택 중 갱신 보류');
+      let heldTag = meta.querySelector('.peek-held-tag');
+      if (!heldTag) {
+        heldTag = document.createElement('span');
+        heldTag.className = 'peek-held-tag';
+        meta.append(' · ', heldTag);
+      }
+      heldTag.textContent = `선택 중 갱신 보류${open.deferredEvents ? ` (+${open.deferredEvents})` : ''}`;
+      if (!open.actions.querySelector('.peek-jump-latest')) {
+        const jumpBtn = button('최신으로 이동', () => {
+          window.getSelection()?.removeAllRanges?.();
+          open.deferred = false;
+          open.deferredEvents = 0;
+          open.shownWaitSeq = currentWaitSeq;
+          open.lastKey = open.actionKey = null;
+          tick();
+          open.screen.scrollTop = open.screen.scrollHeight;
+        });
+        jumpBtn.className = 'peek-jump-latest ghost';
+        open.actions.prepend(jumpBtn);
+      }
     }
     return;
   }
   if (open.deferred) {
     open.deferred = false;
+    open.deferredEvents = 0;
+    open.actions.querySelector('.peek-jump-latest')?.remove();
     open.lastKey = open.actionKey = null;
     renderHead(item);
   }
-  if (text !== open.lastText) {
+  open.shownWaitSeq = currentWaitSeq;
+  if (textChanged) {
     const atBottom = open.screen.scrollTop + open.screen.clientHeight >= open.screen.scrollHeight - 4;
     open.lastText = text;
     open.screen.textContent = text || '(빈 화면)';

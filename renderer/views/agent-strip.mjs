@@ -13,7 +13,44 @@ import {
 } from './composer-bar.mjs';
 
 export const AGENT_STRIP_KEY = 'hermit-agent-strip-v1';
-export const NARROW_STRIP_PX = 400;
+export const NARROW_STRIP_PX = 440;
+export const COMPACT_STRIP_PX = 640;
+
+export function stripDensityForWidth(width) {
+  if (!Number.isFinite(width) || width <= 0) return 'full';
+  if (width < NARROW_STRIP_PX) return 'narrow';
+  if (width < COMPACT_STRIP_PX) return 'compact';
+  return 'full';
+}
+
+const SOURCE_LABELS = {
+  service: '서비스 판정',
+  hook: '훅 신호',
+  osc: 'OSC 관측',
+  screen: '화면 추정',
+  process: '프로세스',
+  none: '근거 없음'
+};
+
+export function formatHudDetail({ provider = '', item = null, session = null, connected = true, now = Date.now() } = {}) {
+  const parts = [];
+  const src = item?.evidenceSource || (session?.modelSource === 'screen' ? 'screen' : 'none');
+  parts.push('근거: ' + (SOURCE_LABELS[src] || src));
+  const sigAt = item?.signalAt || item?.lastActivityAt || null;
+  if (Number.isFinite(sigAt) && sigAt > 0) {
+    const sec = Math.max(0, Math.floor((now - sigAt) / 1000));
+    parts.push('최근 신호: ' + (sec < 60 ? `${sec}초 전` : `${Math.floor(sec / 60)}분 전`));
+  } else {
+    parts.push('최근 신호: 없음');
+  }
+  if (item?.since && Number.isFinite(item.since) && ['working', 'running', 'waiting'].includes(item.state)) {
+    const elapsedSec = Math.max(0, Math.floor((now - item.since) / 1000));
+    parts.push('경과: ' + (elapsedSec < 60 ? `${elapsedSec}초` : `${Math.floor(elapsedSec / 60)}분 ${elapsedSec % 60}초`));
+  }
+  parts.push('연결: ' + (connected ? '연결됨' : '연결 끊김'));
+  if (provider === 'agy') parts.push('세션 기록 미지원(터미널 CLI 전용)');
+  return parts.join(' · ');
+}
 
 export function formatStripUsd(usd) {
   if (!Number.isFinite(usd) || usd < 0) return '';
@@ -314,14 +351,24 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     let lastProviderRendered = '';
     let lastDisplayState = '';
 
+    let resizeRaf = 0;
+    let lastWidth = -1;
     function updateNarrow() {
-      const width = pane.section.getBoundingClientRect().width;
-      if (width <= 0) return;
-      strip.dataset.narrow = String(width < NARROW_STRIP_PX);
+      const width = Math.round(pane.section.getBoundingClientRect().width);
+      if (width <= 0 || width === lastWidth) return;
+      lastWidth = width;
+      strip.dataset.narrow = String(width < 400);
       strip.dataset.density = width < 600 ? 'compact' : width < 800 ? 'medium' : 'full';
+      strip.dataset.hudTier = stripDensityForWidth(width);
     }
 
-    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => updateNarrow()) : null;
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+      if (resizeRaf) return;
+      resizeRaf = requestAnimationFrame(() => {
+        resizeRaf = 0;
+        updateNarrow();
+      });
+    }) : null;
     ro?.observe(pane.section);
 
     function sync() {
@@ -387,7 +434,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       permText.textContent = permissionShortLabel(provider, ctx.permission || 'default', caps, 'terminal');
       permBtn.title = '권한 모드 (다음 시작 때 적용)';
 
-      const mismatchNextStart = isModelMismatch(provider, ctx.model, ctx.session?.model)
+      const hudDetail = formatHudDetail({ provider, item: ctx.item, session: ctx.session, connected: !pane.exited && pane.agentState !== 'missing' });
+      strip.dataset.hudDetail = hudDetail;
+      if (stateHost.title) stateHost.title = stateHost.title + ' · ' + hudDetail;
+
+      const owner = pane.tab?.task ?? pane;
+      const hasReservation = Boolean(owner?.modelReservation && (owner.modelReservation.model || owner.modelReservation.effort));
+      const mismatchNextStart = (hasReservation || isModelMismatch(provider, ctx.model, ctx.session?.model))
         ? { text: '다음 시작 때 적용', kind: 'info' }
         : null;
       const sw = ctx.switchStatus ?? mismatchNextStart;

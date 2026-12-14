@@ -5,6 +5,7 @@
 import { VALID_MODEL_RE, VALID_EFFORT_VALUES } from './model-switch.mjs';
 import { validGlob, scopesOverlap } from './scope-glob.mjs';
 import { attemptId } from './ids.mjs';
+import { normalizeGoals } from './goal-verification.mjs';
 
 export const NODE_ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 export const DAG_PROVIDERS = Object.freeze(['claude', 'codex', 'agy']);
@@ -153,7 +154,17 @@ export function validatePlan(plan, ctx = {}) {
       }
     }
   }
-  return { ok: errors.length === 0, errors, warnings, nodes, order, levels, exclusive };
+  // Phase 8C: 목표 조건 정규화 및 허용 종류 검증(임의 셸 문자열 거부).
+  const goalCheck = normalizeGoals(plan?.goals);
+  for (const err of goalCheck.errors) fail(err);
+  if (Array.isArray(ctx.profiles)) {
+    for (const g of goalCheck.goals) {
+      if (g.type === 'profilePassed' && g.required && !ctx.profiles.includes(g.profile)) {
+        fail(`필수 목표 프로필 '${g.profile}'이 등록되어 있지 않습니다.`);
+      }
+    }
+  }
+  return { ok: errors.length === 0, errors, warnings, nodes, order, levels, exclusive, goals: goalCheck.goals };
 }
 
 // 승인한 계획으로 실행을 만든다. 검증에 실패한 계획이면 던진다.
@@ -178,6 +189,7 @@ export function createDagRun({ plan, hash = '', cwd = '', baseSha = '', baseBran
     order: checked.order,
     levels: checked.levels,
     exclusive: checked.exclusive,
+    ...(checked.goals?.length ? { goals: checked.goals } : {}),
     status: 'running',
     integration: null,
     createdAt: now,
@@ -251,14 +263,22 @@ export function deriveRunStatus(run) {
 // 의존 노드가 done·skipped여야 ready가 된다. 실행 중인 노드와 쓰기 범위가 겹치는 노드, maxParallel을 넘는 노드는 미룬다.
 export function nextRunnable(run) {
   if (!run || run.kind !== 'dag' || ['aborted', 'completed', 'failed'].includes(run.status)) return [];
+  const nowTs = Date.now();
   for (const node of run.nodes) {
     if (node.status !== 'pending') continue;
-    if (node.dependsOn.every(dep => SETTLED.has(nodeOf(run, dep)?.status))) node.status = 'ready';
+    if (node.dependsOn.every(dep => SETTLED.has(nodeOf(run, dep)?.status))) {
+      node.status = 'ready';
+      node.readyAt = nowTs;
+    }
   }
   // gate: 노드에 gate가 있거나, 자동 진행을 끈 실행의 의존 노드(계획 승인이 곧 첫 노드들의 승인이다).
   for (const node of run.nodes) {
     const gated = node.gate || (!run.autoAdvance && node.dependsOn.length > 0);
-    if (node.status === 'ready' && gated && !node.gateApproved) { node.status = 'blocked'; node.blockedReason = 'gate'; }
+    if (node.status === 'ready' && gated && !node.gateApproved) {
+      node.status = 'blocked';
+      node.blockedReason = 'gate';
+      node.gateBlockedAt = nowTs;
+    }
   }
   const active = run.nodes.filter(node => ACTIVE.has(node.status)).map(node => node.id);
   const start = [];
@@ -318,15 +338,33 @@ export function applyNodeEvent(run, event = {}) {
       resetRunFields(node);
       node.attemptId = attemptId(run.id, node.id, node.attempt);
       node.inputAttempts = Object.fromEntries(node.dependsOn.map(id=>[id,nodeOf(run,id).attempt]));
-      node.history=[...(node.history ?? []),{attempt:node.attempt,attemptId:node.attemptId,
-        inputAttempts:{...node.inputAttempts},startedAt:event.at ?? Date.now()}].slice(-32);
+      const startedAt = event.at ?? Date.now();
+      const readyAt = Number.isFinite(node.readyAt) ? node.readyAt : startedAt;
+      const slotWaitMs = Math.max(0, startedAt - readyAt);
+      const gateWaitMs = Number.isFinite(node.gateWaitMs) ? node.gateWaitMs : 0;
+      node.history = [...(node.history ?? []), {
+        attempt: node.attempt,
+        attemptId: node.attemptId,
+        inputAttempts: { ...node.inputAttempts },
+        readyAt,
+        startedAt,
+        slotWaitMs,
+        gateWaitMs
+      }].slice(-32);
+      node.gateWaitMs = 0;
       node.status = 'running';
       return finishRun(['prepare:' + node.id]);
     }
     case 'approve-gate': {
-      if ((event.attemptId && event.attemptId!==attemptId(run.id,node.id,node.attempt+1)) || node.blockedReason !== 'gate') return { ok: false, ignored: true, actions: [] };
+      if ((event.attemptId && event.attemptId !== attemptId(run.id, node.id, node.attempt + 1)) || node.blockedReason !== 'gate') return { ok: false, ignored: true, actions: [] };
+      const nowAt = event.at ?? Date.now();
+      if (Number.isFinite(node.gateBlockedAt)) {
+        node.gateWaitMs = (node.gateWaitMs || 0) + Math.max(0, nowAt - node.gateBlockedAt);
+        node.gateBlockedAt = null;
+      }
       node.gateApproved = true;
       node.status = 'ready';
+      node.readyAt = nowAt;
       node.blockedReason = null;
       return finishRun(['schedule']);
     }
@@ -362,6 +400,8 @@ export function applyNodeEvent(run, event = {}) {
     }
     case 'agent-done': {
       if (node.status !== 'running') return { ok: false, ignored: true, actions: [] };
+      const entry = node.history?.at(-1);
+      if (entry && entry.attempt === node.attempt) entry.verifyStartedAt = event.at ?? Date.now();
       node.status = 'verifying';
       return finishRun(['check:' + node.id]);
     }
@@ -404,6 +444,19 @@ export function applyNodeEvent(run, event = {}) {
     }
     case 'verify-result': {
       if (node.status !== 'verifying') return { ok: false, ignored: true, actions: [] };
+      const at = event.at ?? Date.now();
+      const entry = node.history?.at(-1);
+      if (entry && entry.attempt === node.attempt && Number.isFinite(entry.verifyStartedAt)) {
+        entry.verifyMs = Math.max(0, at - entry.verifyStartedAt);
+      }
+      node.verifyResult = {
+        profile: event.profile ?? node.verify?.profile ?? '',
+        verdict: event.verdict ?? '실패',
+        headSha: event.headSha ?? node.headSha ?? null,
+        treeHash: event.treeHash ?? null,
+        at,
+        stale: false
+      };
       if (event.verdict === '통과') node.status = 'done';
       else { node.status = 'failed'; node.error = str(event.error, 1000) || `검증 ${event.verdict ?? '실패'}`; }
       return finishRun(['report:' + node.id, 'schedule']);

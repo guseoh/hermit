@@ -447,8 +447,11 @@ function paneItem(pane) {
     tui,
     waitKind,
     waitingSince,
-    detectedSummary: pane.detectedSummary || run?.detail || '',
+    detectedSummary: pane.detectedSummary || run?.waitDetail || run?.detail || '',
     runStatus: run?.status,
+    evidenceSource: (task ? state?.tuiState : pane.hookState) ? 'hook' : (pane.detectedState ? 'screen' : (run?.status === 'running' ? 'process' : 'none')),
+    confidence: (task ? state?.tuiState : pane.hookState) ? 'authoritative' : (pane.detectedState ? 'inferred' : (run?.status === 'running' ? 'observed' : 'unknown')),
+    providerCaps: window.hermitSessionState?.getProviderCapabilities?.(paneAgent(pane)) ?? null,
     failure: pane.failure ?? null,
     handoff,
     handoffFailed: !!handoff && status.handoffBlocksState(handoff, delivery, run?.startedAt),
@@ -799,16 +802,67 @@ function renderStateFilter(counts, items = []) {
 // 목록 부분 갱신(UI-L01): 줄(터미널·파이프라인 묶음)마다 새로 만든 것과 화면에 있는 것이 같으면 화면의 것을 그대로 둔다.
 // 바뀐 줄만 갈아 끼우고 순서가 다른 줄만 옮기므로, 포커스·스크롤·호버가 갱신 때마다 흔들리지 않는다.
 const sidebarStats = window.hermitSidebarStats = { renders: 0, built: 0, reused: 0 };
+let virtualLastNodes = null;
 function sidebarRowKey(node) {
-  return node.dataset?.terminalRow ? 'row:' + node.dataset.terminalRow
-    : node.dataset?.spaceHead ? 'space:' + node.dataset.spaceHead
-      : node.dataset?.pipelineGroup ? 'group:' + node.dataset.pipelineGroup
-        : 'node:' + node.className;
+  return node.dataset?.vspacer ? 'vspacer:' + node.dataset.vspacer
+    : node.dataset?.terminalRow ? 'row:' + node.dataset.terminalRow
+      : node.dataset?.spaceHead ? 'space:' + node.dataset.spaceHead
+        : node.dataset?.pipelineGroup ? 'group:' + node.dataset.pipelineGroup
+          : node.dataset?.key ? 'key:' + node.dataset.key
+            : 'node:' + node.className;
 }
-function syncSidebarRows(host, nodes) {
-  sidebarStats.renders++;
+function applySidebarWindow(host, nodes) {
+  const vlist = window.hermitVirtualList;
+  let renderNodes = nodes;
+  if (vlist && nodes.length > vlist.VIRTUAL_THRESHOLD) {
+    virtualLastNodes = nodes;
+    if (!host.dataset.vscrollBound) {
+      host.dataset.vscrollBound = 'true';
+      host.addEventListener('scroll', () => {
+        if (virtualLastNodes && virtualLastNodes.length > vlist.VIRTUAL_THRESHOLD) {
+          applySidebarWindow(host, virtualLastNodes);
+        }
+      }, { passive: true });
+    }
+    const focused = document.activeElement?.closest?.('#terminal-rows > *');
+    const pinnedKey = focused ? sidebarRowKey(focused) : null;
+    const win = vlist.computeVirtualWindow({
+      items: nodes,
+      scrollTop: host.scrollTop || 0,
+      viewportHeight: host.clientHeight || 600,
+      getKey: n => sidebarRowKey(n),
+      getHeight: n => (n.classList?.contains('space-group-head') ? 40 : 46),
+      pinnedKey
+    });
+    if (win.virtualized) {
+      renderNodes = [];
+      if (win.topSpacer > 0) {
+        const top = document.createElement('div');
+        top.dataset.vspacer = 'top';
+        top.style.height = win.topSpacer + 'px';
+        top.setAttribute('aria-hidden', 'true');
+        renderNodes.push(top);
+      }
+      for (const idx of win.visibleIndices) renderNodes.push(nodes[idx]);
+      if (win.bottomSpacer > 0) {
+        const bot = document.createElement('div');
+        bot.dataset.vspacer = 'bottom';
+        bot.style.height = win.bottomSpacer + 'px';
+        bot.setAttribute('aria-hidden', 'true');
+        renderNodes.push(bot);
+      }
+      sidebarStats.virtualized = true;
+      sidebarStats.renderedRows = win.visibleIndices.length;
+      sidebarStats.totalRows = nodes.length;
+    }
+  } else {
+    virtualLastNodes = null;
+    sidebarStats.virtualized = false;
+    sidebarStats.renderedRows = nodes.length;
+    sidebarStats.totalRows = nodes.length;
+  }
   const previous = new Map([...host.children].map(child => [sidebarRowKey(child), child]));
-  const next = nodes.map(node => {
+  const next = renderNodes.map(node => {
     const old = previous.get(sidebarRowKey(node));
     if (old && old.isEqualNode(node)) { sidebarStats.reused++; return old; }
     sidebarStats.built++;
@@ -816,6 +870,10 @@ function syncSidebarRows(host, nodes) {
   });
   next.forEach((node, index) => { if (host.children[index] !== node) host.insertBefore(node, host.children[index] ?? null); });
   while (host.children.length > next.length) host.lastElementChild.remove();
+}
+function syncSidebarRows(host, nodes) {
+  sidebarStats.renders++;
+  applySidebarWindow(host, nodes);
 }
 
 // 목록 키보드 이동(UI-L05): 위·아래·Home·End로 줄 사이를 옮기고 Enter·Space로 연다(줄은 단추다).
@@ -921,9 +979,50 @@ function tasksSidebar() {
       : query || projectFilter ? '맞는 터미널이 없습니다.' : '열린 터미널이 없습니다. + 로 터미널을 엽니다.';
     nodes.push(empty);
   }
+  // 활성 터미널이 현재 필터 밖에 있으면 포커스를 빼앗지 않고 필터 해제 동작을 제공한다(Phase 6A).
+  if (filtering && activePane && !ordered.some(it => it.id === activePane.id)) {
+    const notice = document.createElement('div');
+    notice.className = 'sidebar-filter-notice';
+    notice.dataset.key = 'active-filtered-out';
+    const msg = document.createElement('span');
+    msg.textContent = '활성 터미널이 필터 밖에 있습니다';
+    const clearBtn = document.createElement('button');
+    clearBtn.type = 'button';
+    clearBtn.className = 'ghost';
+    clearBtn.textContent = '필터 해제';
+    clearBtn.onclick = () => {
+      projectFilter = '';
+      setTerminalStateFilter('all');
+      const searchEl = byId('project-search');
+      if (searchEl && searchEl.value) searchEl.value = '';
+      tasksSidebar();
+    };
+    notice.append(msg, clearBtn);
+    nodes.unshift(notice);
+  }
+  if (window.hermitInbox?.isOpen?.()) {
+    window.hermitInbox.syncFromItems(all);
+    window.hermitInbox.renderInboxInto(rowsHost, {
+      onClose: () => tasksSidebar(),
+      onJump: ev => {
+        const match = all.find(it => it.id === ev.sessionId);
+        if (match) goToTerminal(match);
+      }
+    });
+    return;
+  }
   syncSidebarRows(rowsHost, nodes);
   if (focusedRow && !rowsHost.contains(focusedRow)) rowsHost.querySelector('[data-terminal-row="' + CSS.escape(focusedRow.dataset.terminalRow) + '"] .terminal-row-main')?.focus({ preventScroll: true });
-  byId('terminal-count').textContent = viewMode === 'spaces' ? ('터미널 ' + all.length) : ('터미널 ' + all.length);
+  const totalProjects = new Set([
+    ...all.map(item => projectKey(item.projectFolder || item.project || '')),
+    ...[...projectFolders].filter(f => !removedProjects.has(projectKey(f))).map(f => projectKey(f))
+  ].filter(Boolean)).size;
+  const countEl = byId('terminal-count');
+  countEl.dataset.projectCount = String(totalProjects);
+  countEl.dataset.terminalCount = String(all.length);
+  countEl.textContent = viewMode === 'spaces'
+    ? ('프로젝트 ' + totalProjects + ' · 터미널 ' + all.length)
+    : ('터미널 ' + all.length);
   // §3.4: 대기 상태가 하나라도 있으면 진행 링 대비를 낮춰 대기 우선순위를 지킨다.
   document.documentElement.dataset.hasWaiting = String(all.some(item => item.state === 'waiting'));
   renderProjects(all);
@@ -959,8 +1058,10 @@ function buildSpaceTreeNodes(ordered, { filtering = false } = {}) {
     if (pinDiff !== 0) return pinDiff;
     return a.project.localeCompare(b.project, 'ko');
   });
+  const displayLabels = model.projectLabels ? model.projectLabels(groups) : groups.map(g => g.project);
   const out = [];
-  for (const group of groups) {
+  for (let gi = 0; gi < groups.length; gi++) {
+    const group = { ...groups[gi], displayLabel: displayLabels[gi] || groups[gi].project };
     const metaKey = group.folder ? projectKey(group.folder) : group.key;
     const custom = spaceApi.get(metaKey);
     const headInfo = group.folder ? gitHeadFor(group.folder) : null;
@@ -3439,8 +3540,14 @@ api.onGitChanged(() => {
 
 async function refreshGit(force = false) {
   const cwd = reviewCwd();
-  if (!cwd || byId('results-panel').dataset.review !== 'changes' ||
+  if (byId('results-panel').dataset.review !== 'changes' ||
       byId('results-panel').dataset.collapsed === 'true') return;
+  if (!cwd) {
+    byId('git-branch').textContent = '폴더 없음';
+    byId('review-changes-count').textContent = '';
+    noteChanges('연결된 폴더가 없습니다.');
+    return;
+  }
   ensureGitWatch(cwd);
   if (gitBusyFor === cwd) { gitRefreshAgain = true; return; }
   const epoch = gitEpoch;
