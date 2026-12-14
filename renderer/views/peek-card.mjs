@@ -3,7 +3,7 @@
 // Enter = 그 터미널로 이동, Esc = 닫고 원래 포커스로. 질문·승인 대기면 [이동해서 답하기].
 // 카드 안의 직접 허용·거절은 Claude 권한 요청에만 둔다(approval-dock과 같은 세대 확인).
 // 화면 글은 textContent로만 넣는다(터미널 출력은 외부 문자열).
-const refreshMs = 250;
+const refreshMs = 150;
 let open = null; // { id, card, screen, head, actions, returnFocus, timer, lastText, lastKey }
 
 function itemFor(id) {
