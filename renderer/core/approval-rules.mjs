@@ -15,15 +15,71 @@ export function approvalActions({ agent, waitKind, keys } = {}) {
   return actions;
 }
 
-// 클릭 순간에 실행 상태를 다시 확인한다. 상태가 waiting이 아니거나 세대(waitSeq)·종류가 바뀌었으면 전송하지 않는다.
-export function canSendApproval({ run, expectedWaitSeq, keys } = {}) {
+// 클릭 순간에 실행 상태를 다시 확인한다. 상태·세대(waitSeq/generation)·프로젝트·요청 ID·본문 버전·종류가 모두 맞고
+// 화면 추정 전용(inferred/screen)이 아닐 때만 전송을 허용한다(Phase 7C).
+export function canSendApproval({
+  run,
+  expectedWaitSeq,
+  expectedProjectKey = null,
+  expectedGeneration = null,
+  expectedRequestId = null,
+  expectedContentVersion = null,
+  confidence = null,
+  source = null,
+  keys
+} = {}) {
+  if (confidence === 'inferred' || source === 'screen') return { ok: false, reason: 'inferred-only' };
   if (!run || run.status !== 'waiting') return { ok: false, reason: 'not-waiting' };
   if (run.waitSeq !== expectedWaitSeq) return { ok: false, reason: 'stale-seq' };
+  if (expectedProjectKey && run.projectKey && run.projectKey !== expectedProjectKey) return { ok: false, reason: 'project-mismatch' };
+  if (expectedGeneration && run.generation && run.generation !== expectedGeneration) return { ok: false, reason: 'stale-generation' };
+  if (expectedRequestId && run.requestId && run.requestId !== expectedRequestId) return { ok: false, reason: 'request-mismatch' };
+  if (expectedContentVersion != null && run.contentVersion != null && run.contentVersion !== expectedContentVersion) return { ok: false, reason: 'content-changed' };
   if (run.waitKind !== 'permission') return { ok: false, reason: 'not-permission' };
   if (keys !== undefined && (!keys || typeof keys.allow !== 'string' || typeof keys.deny !== 'string')) {
     return { ok: false, reason: 'no-keys' };
   }
   return { ok: true };
+}
+
+// Phase 7C: 승인 전송 가드 — 확인 응답 전 버튼 잠금, 이중 클릭/중복 전송 0회, 응답 유실 시 자동 재전송 금지(uncertain).
+export function createApprovalGuard() {
+  const inflight = new Map(); // requestKey -> { state: 'sending'|'confirmed'|'uncertain'|'rejected', startedAt }
+
+  function keyOf({ paneId, runId, waitSeq, requestId }) {
+    return requestId ? `req:${requestId}` : `pane:${paneId || ''}:${runId || ''}:${waitSeq ?? 0}`;
+  }
+
+  async function dispatch(target, sendFn) {
+    const key = keyOf(target);
+    const existing = inflight.get(key);
+    if (existing) {
+      return { ok: false, reason: existing.state === 'sending' ? 'in-flight' : 'already-handled', state: existing.state, duplicate: true };
+    }
+    const check = canSendApproval(target);
+    if (!check.ok) return { ...check, duplicate: false };
+    inflight.set(key, { state: 'sending', startedAt: Date.now() });
+    try {
+      const res = await sendFn();
+      if (res && res.lostResponse) {
+        // Delivery may have reached PTY; mark uncertain and NEVER auto-retransmit!
+        inflight.set(key, { state: 'uncertain', startedAt: Date.now() });
+        return { ok: false, reason: 'response-lost', state: 'uncertain', duplicate: false };
+      }
+      inflight.set(key, { state: 'confirmed', startedAt: Date.now() });
+      return { ok: true, state: 'confirmed', duplicate: false, result: res };
+    } catch (error) {
+      inflight.set(key, { state: 'uncertain', startedAt: Date.now() });
+      return { ok: false, reason: 'send-error', state: 'uncertain', error, duplicate: false };
+    }
+  }
+
+  return {
+    dispatch,
+    isLocked: target => inflight.has(keyOf(target)),
+    statusOf: target => inflight.get(keyOf(target))?.state ?? null,
+    clear: target => inflight.delete(keyOf(target))
+  };
 }
 
 // Claude TUI에서 사용자가 권한 프롬프트에 직접 답한 단일 결정 키인지 판정한다(붙여넣기 여러 글자는 제외).

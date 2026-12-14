@@ -53,3 +53,47 @@ test('isClaudeDecisionKey: 단일 결정 키만 인정하고 붙여넣기나 일
     assert.equal(isClaudeDecisionKey(key), false, JSON.stringify(key));
   }
 });
+
+test('7C approval accuracy: inferred rejected, project/generation/request/content checked, double-click 0 dupes, lost response -> uncertain', async () => {
+  const { canSendApproval, createApprovalGuard } = await load();
+  const keys = agents.approvalKeys('claude');
+  const run = {
+    status: 'waiting', waitSeq: 5, waitKind: 'permission',
+    projectKey: 'proj/a', generation: 'gen-2', requestId: 'req-A', contentVersion: 7
+  };
+
+  // Screen-only inferred approval must be rejected
+  assert.equal(canSendApproval({ run, expectedWaitSeq: 5, confidence: 'inferred', keys }).reason, 'inferred-only');
+  assert.equal(canSendApproval({ run, expectedWaitSeq: 5, source: 'screen', keys }).reason, 'inferred-only');
+
+  // Mismatches rejected
+  assert.equal(canSendApproval({ run, expectedWaitSeq: 5, expectedProjectKey: 'proj/b', keys }).reason, 'project-mismatch');
+  assert.equal(canSendApproval({ run, expectedWaitSeq: 5, expectedGeneration: 'gen-1', keys }).reason, 'stale-generation');
+  assert.equal(canSendApproval({ run, expectedWaitSeq: 5, expectedRequestId: 'req-B', keys }).reason, 'request-mismatch');
+  assert.equal(canSendApproval({ run, expectedWaitSeq: 5, expectedContentVersion: 6, keys }).reason, 'content-changed');
+
+  // Double-click / concurrent dispatch sends at most ONCE
+  const guard = createApprovalGuard();
+  let sent = 0;
+  let release;
+  const target = {
+    paneId: 'p1', runId: 'r1', waitSeq: 5, requestId: 'req-A',
+    run, expectedWaitSeq: 5, expectedProjectKey: 'proj/a', expectedGeneration: 'gen-2', expectedRequestId: 'req-A', keys
+  };
+  const p1 = guard.dispatch(target, () => new Promise(res => { sent++; release = () => res({ ok: true }); }));
+  const p2 = guard.dispatch(target, () => { sent++; return Promise.resolve({ ok: true }); });
+  assert.equal((await p2).reason, 'in-flight');
+  release();
+  assert.equal((await p1).ok, true);
+  assert.equal(sent, 1, 'double click must send exactly once');
+
+  // Lost response marks uncertain and blocks automatic retransmit
+  const targetB = { ...target, requestId: 'req-B', expectedRequestId: 'req-B', run: { ...run, requestId: 'req-B' } };
+  let sentB = 0;
+  const lost = await guard.dispatch(targetB, async () => { sentB++; return { lostResponse: true }; });
+  assert.equal(lost.ok, false);
+  assert.equal(lost.state, 'uncertain');
+  const retryB = await guard.dispatch(targetB, async () => { sentB++; return { ok: true }; });
+  assert.equal(retryB.duplicate, true);
+  assert.equal(sentB, 1, 'lost response must never auto-retransmit');
+});
