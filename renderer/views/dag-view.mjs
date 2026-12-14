@@ -1,3 +1,4 @@
+import { showExecutionMap } from './execution-map.mjs';
 // U5-F: DAG 실행 화면(docs/design/u5-u7-design.md §5.3·5.5).
 // - 오케스트레이션 탭의 'DAG 실행' 칸: 단(levels)별 열에 노드 카드. 선은 그리지 않고 카드 안에 '← a, b'.
 // - 스레드 배너: 노드 터미널 위에 '리드 › 스레드 · 노드 n/m · 담당 · 상태 · [동작]'.
@@ -38,7 +39,7 @@ export function nodeActions(run, node) {
   }
   if (['failed', 'blocked'].includes(node.status)) list.push(['다시 실행', 'rerun']);
   if (node.status === 'failed') list.push(['다른 CLI로 다시', 'reassign']);
-  if (['pending', 'ready', 'blocked', 'failed'].includes(node.status)) list.push(['건너뛰기', 'skip']);
+  if (!node.verify?.required && ['pending', 'ready', 'blocked', 'failed'].includes(node.status)) list.push(['건너뛰기', 'skip']);
   return list;
 }
 
@@ -152,7 +153,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const model = cards.dagCardModel(run, { summaryLine: node => api.summaryLine(node), assignmentLabel: value => api.assignmentLabel(value) });
     model.progress += ` · 동시 ${run.maxParallel}`;
     const { primary, menu } = cardActions(run);
-    const extra = [];
+    const extra = [btn('의존 관계 · 실행 이력', () => showExecutionMap(run, STATUS_TEXT, api.summaryLine), 'ghost')];
     const conflictNode = run.nodes.find(node => node.status === 'blocked' && node.blockedReason === 'conflict' && node.conflictFiles?.length);
     if (conflictNode) extra.push(el('p', 'run-card-detail', '충돌: ' + conflictNode.conflictFiles.slice(0, 4).join(', ')));
     const scopeNode = run.nodes.find(node => node.status === 'blocked' && node.blockedReason === 'scope' && node.scopeViolations?.length);

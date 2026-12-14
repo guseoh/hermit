@@ -35,7 +35,7 @@ export function normalizeNode(raw = {}) {
     instruction: str(node.instruction, 4000),
     scope: { write: write.map(glob => String(glob ?? '').trim()).slice(0, 21) },
     dependsOn: [...new Set((Array.isArray(node.dependsOn) ? node.dependsOn : []).map(id => String(id ?? '').trim()))],
-    verify: profile ? { profile } : null,
+    verify: node.verify?.required === true ? { profile, required: true } : profile ? { profile } : null,
     gate: node.gate === true,
     // 계획 카드에서 사용자가 고른 담당(U6 정책보다 먼저, 대체하지 않음). 리드가 낸 값은 카드가 지운다(D17).
     pinned: node.pinned === true,
@@ -118,8 +118,10 @@ export function validatePlan(plan, ctx = {}) {
       if (dep === node.id) fail('자기 자신에 의존할 수 없습니다.', node.id);
       else if (!nodes.some(other => other.id === dep)) fail(`의존 노드 '${dep.slice(0, 40)}'가 없습니다.`, node.id);
     }
+    if (node.verify?.required && !node.verify.profile) fail('필수 검증 프로필 이름이 없습니다.', node.id);
     if (node.verify && Array.isArray(ctx.profiles) && !ctx.profiles.includes(node.verify.profile)) {
-      warn(`실행 프로필 '${node.verify.profile}'가 이 폴더에 없어 검증 없이 진행합니다.`, node.id);
+      if (node.verify.required) fail('필수 검증 프로필을 찾을 수 없습니다: ' + node.verify.profile, node.id);
+      else warn(`실행 프로필 '${node.verify.profile}'가 이 폴더에 없어 검증 없이 진행합니다.`, node.id);
     }
   }
 
@@ -328,6 +330,7 @@ export function applyNodeEvent(run, event = {}) {
       return finishRun(['schedule']);
     }
     case 'skip': {
+      if (node.verify?.required) return { ok:false, ignored:true, actions:[] };
       if (ACTIVE.has(node.status) || SETTLED.has(node.status)) return { ok: false, ignored: true, actions: [] };
       node.status = 'skipped';
       node.blockedReason = null;
@@ -394,7 +397,7 @@ export function applyNodeEvent(run, event = {}) {
         return finishRun(['report:' + node.id, 'schedule']);
       }
       node.scopeViolations = violations;
-      if (node.verify && !event.skipVerify) return finishRun(['verify:' + node.id]);
+      if (node.verify && (node.verify.required || !event.skipVerify)) return finishRun(['verify:' + node.id]);
       node.status = 'done';
       return finishRun(['report:' + node.id, 'schedule']);
     }

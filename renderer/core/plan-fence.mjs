@@ -88,6 +88,7 @@ export function leadInstructions({ providers = [], profiles = [], roles = [] } =
     '- provider·model은 꼭 필요할 때만 적는다. 생략하면 Hermit의 역할별 정책이 정한다.',
     '- 각 노드는 자기 worktree에서 일하고 끝나기 전에 커밋한다. 리뷰·분석만 하는 노드는 scope.write를 빈 배열로 둔다.',
     `쓸 수 있는 CLI: ${list(providers)}`,
+    '필수 검사에는 verify.required=true와 사용 가능한 verify.profile을 함께 지정한다. 필수 검사 노드는 건너뛸 수 없다.',
     `실행 프로필(verify.profile에 쓸 수 있는 이름): ${list(profiles)}`,
     `역할(role): ${list(roles.map(role => role.id + (role.title ? `(${role.title})` : '')))}`
   ].join('\n');
