@@ -189,6 +189,10 @@ function trackRun(run) {
   if (run.previousId) liveRuns.delete(run.previousId);
   if (run.status === 'ended' || !run.paneId || !panes.has(run.paneId)) liveRuns.delete(run.id);
   else liveRuns.set(run.id, run);
+  const target = window.hermitReviewPin?.getPane?.() ?? currentPane();
+  if (target && target.id === run.paneId && byId('commands')?.querySelector('.agent-result-summary')) {
+    renderAgentSummary(target, byId('commands'));
+  }
   scheduleSidebarRuns();
 }
 

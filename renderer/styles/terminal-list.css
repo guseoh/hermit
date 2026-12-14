@@ -1191,3 +1191,8 @@ body.compact-workspaces-panel #compact-rail { display: flex; }
 #terminal-state-filter[data-single="true"] .state-chip-tile:not([hidden]) {
   flex-direction: row; justify-content: flex-start; gap: 8px; padding-inline: 10px;
 }
+
+.agent-result-summary { padding: 12px; border-bottom: 1px solid var(--border); font-size: 12px; line-height: 1.7; }
+.agent-result-summary > div { display: grid; grid-template-columns: 72px minmax(0,1fr); overflow-wrap: anywhere; }
+.agent-result-summary strong { color: var(--muted-foreground); font-weight: 500; }
+.agent-result-summary > div:first-child { font-weight: 600; margin-bottom: 5px; }
