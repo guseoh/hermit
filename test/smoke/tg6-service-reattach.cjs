@@ -46,6 +46,8 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fs, path, fixtures, 
     await waitFor(async () => /SVC-MARK-1/.test(await paneText(id) ?? ''), 'replayed output', 15000);
     await evaluate(`api.input(${JSON.stringify(id)},'echo SVC-MARK-2\\r').then(()=>true)`);
     await waitFor(async () => /\nSVC-MARK-2\n/.test(await paneText(id) ?? ''), 'input after reattach', 20000);
+    // PowerShell 프롬프트가 다시 준비된 뒤 대량 출력 명령을 보내야 느린 CI에서 입력이 프롬프트 재그리기에 묻히지 않는다.
+    await waitFor(() => evaluate(`panes.get(${JSON.stringify(id)})?.atPrompt === true`), 'prompt ready before flood', 20000);
 
     // 많은 출력: 서비스 펌프의 흐름 제어가 창의 ack로 풀리며 끝까지 온다.
     const started = Date.now();

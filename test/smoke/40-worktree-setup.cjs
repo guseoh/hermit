@@ -49,7 +49,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, profile }) 
   // 3) 파일 복사·정션·postCreate
   assert.equal(fs.readFileSync(path.join(created.path, '.env'), 'utf8'), 'SMOKE=1\n');
   assert.ok(fs.lstatSync(path.join(created.path, 'node_modules')).isSymbolicLink(), 'node_modules는 정션');
-  await waitFor(() => fs.existsSync(path.join(created.path, 'hermit-postcreate.txt')), 'postCreate command ran in the new worktree');
+  await waitFor(() => fs.existsSync(path.join(created.path, 'hermit-postcreate.txt')), 'postCreate command ran in the new worktree', 45000);
   assert.equal(await evaluate('[...tabs.values()].some(tab => tab.name === "postCreate · " + ' + N + ')'), true);
 
   // 4) 정리: 작업 세션과 터미널을 닫고 강제 정리해도 원본 node_modules는 남는다.

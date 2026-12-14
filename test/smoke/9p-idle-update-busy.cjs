@@ -19,9 +19,17 @@ module.exports = async ({ evaluate, waitFor, assert, fixtures }) => {
     await waitFor(() => evaluate('!!' + pane + '.commandRunning'), 'command started');
     await waitFor(async () => (await sent()).busy >= 1, 'running shell command counted as busy');
 
-    // 명령이 끝나면(Ctrl+C로 프롬프트 복귀) busy가 빠진다.
-    await type('\u0003');
-    await waitFor(() => evaluate(pane + '.atPrompt === true && !' + pane + '.commandRunning'), 'command interrupted');
+    // 명령이 끝나면(Ctrl+C로 프롬프트 복귀) busy가 빠진다. 느린 Windows CI에서는 Start-Sleep 진입 직전의 첫 Ctrl+C가 씹힐 수 있어 3초마다 한 번 더 보낸다.
+    let lastInterrupt = 0;
+    await waitFor(async () => {
+      const done = await evaluate(pane + '.atPrompt === true && !' + pane + '.commandRunning');
+      if (done) return true;
+      if (Date.now() - lastInterrupt >= 3000) {
+        lastInterrupt = Date.now();
+        await type('\u0003');
+      }
+      return false;
+    }, 'command interrupted', 30000);
     await waitFor(async () => (await sent()).busy === 0, 'busy cleared after command');
     // 끊은 명령은 '확인하지 않은 실패'로 남을 수 있다(창에 포커스가 없으면 보지 않은 것으로 둔다). 그러면 아래 턴 상태보다
     // 실패가 앞서 working이 0으로 나와 시험이 간헐적으로 실패했다. 사용자가 본 것으로 두고 턴 상태만 본다.
