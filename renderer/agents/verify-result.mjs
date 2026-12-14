@@ -39,8 +39,12 @@ export function stepCheck(step) {
 // DAG 노드 하나(node.verify가 없으면 검사하지 않는 노드)
 export function nodeCheck(node) {
   if (!node?.verify) return null;
-  const base = { id: node.id, title: node.title || node.id, profile: node.verify.profile || node.verifyResult?.profile || '', stale: false };
-  const verdict = checkKind(node.verifyResult?.verdict);
+  const vr = node.verifyResult;
+  const shaChanged = Boolean(vr?.headSha && node.headSha && vr.headSha !== node.headSha);
+  const treeChanged = Boolean(vr?.treeHash && node.treeHash && vr.treeHash !== node.treeHash);
+  const stale = vr?.stale === true || shaChanged || treeChanged;
+  const base = { id: node.id, title: node.title || node.id, profile: node.verify.profile || vr?.profile || '', stale };
+  const verdict = checkKind(vr?.verdict);
   if (verdict) return { ...base, kind: verdict };
   if (node.status === 'verifying') return { ...base, kind: 'running' };
   return { ...base, kind: 'pending' };

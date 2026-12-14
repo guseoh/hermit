@@ -1,0 +1,221 @@
+// Phase 8C: Goal verification & required checks contract.
+// Only allowlisted declarative goal kinds are accepted — arbitrary shell strings are rejected.
+// Verification results are bound to the integrated commit/tree fingerprint and invalidated on any code change.
+
+export const ALLOWED_GOAL_TYPES = Object.freeze([
+  'profilePassed',
+  'artifactExists',
+  'withinWriteScope',
+  'manualReview'
+]);
+
+const FORBIDDEN_FIELDS = ['shell', 'cmd', 'command', 'script', 'exec', 'eval'];
+
+export function normalizeGoals(rawGoals) {
+  if (!Array.isArray(rawGoals)) return { ok: true, goals: [], errors: [] };
+  const goals = [];
+  const errors = [];
+  const seen = new Set();
+
+  for (let i = 0; i < rawGoals.length; i++) {
+    const g = rawGoals[i];
+    if (!g || typeof g !== 'object') {
+      errors.push(`goal[${i}] must be an object`);
+      continue;
+    }
+    for (const bad of FORBIDDEN_FIELDS) {
+      if (bad in g && g[bad] != null && g[bad] !== '') {
+        errors.push(`goal '${g.id || i}' contains forbidden shell/command field '${bad}'`);
+      }
+    }
+    const id = String(g.id ?? '').trim().slice(0, 64);
+    if (!id) { errors.push(`goal[${i}] requires id`); continue; }
+    if (seen.has(id)) { errors.push(`duplicate goal id '${id}'`); continue; }
+    seen.add(id);
+
+    const type = String(g.type ?? '').trim();
+    if (!ALLOWED_GOAL_TYPES.includes(type)) {
+      errors.push(`goal '${id}' uses unsupported type '${type}' (arbitrary shell checks are not allowed)`);
+      continue;
+    }
+    const required = g.required !== false;
+    const normalized = { id, type, required };
+    if (type === 'profilePassed') {
+      const profile = String(g.profile ?? '').trim().slice(0, 80);
+      if (!profile) { errors.push(`goal '${id}' requires profile name`); continue; }
+      normalized.profile = profile;
+    } else if (type === 'artifactExists') {
+      const artifactPath = String(g.path ?? g.artifact ?? '').trim().slice(0, 260);
+      if (!artifactPath) { errors.push(`goal '${id}' requires artifact path`); continue; }
+      normalized.path = artifactPath;
+      if (g.digest) normalized.digest = String(g.digest).trim().slice(0, 128);
+    } else if (type === 'manualReview') {
+      normalized.prompt = String(g.prompt ?? g.description ?? '사용자 검토 필요').trim().slice(0, 200);
+    }
+    goals.push(Object.freeze(normalized));
+  }
+
+  return { ok: errors.length === 0, goals, errors };
+}
+
+export function isVerificationStale(verification, currentFingerprint = {}) {
+  if (!verification) return false;
+  if (verification.stale === true) return true;
+  if (verification.treeHash && currentFingerprint.treeHash && verification.treeHash !== currentFingerprint.treeHash) return true;
+  if (verification.headSha && currentFingerprint.headSha && verification.headSha !== currentFingerprint.headSha) return true;
+  return false;
+}
+
+// Evaluates required checks + declarative goals against current fingerprint and evidence.
+// Never allows bypassing required checks, never auto-merges or auto-releases.
+export function evaluateRunGoals(run, evidence = {}) {
+  const nodes = Array.isArray(run?.nodes) ? run.nodes : [];
+  const rawGoals = Array.isArray(run?.goals) ? run.goals : [];
+  const currentFp = {
+    headSha: evidence.headSha ?? run?.integration?.headSha ?? null,
+    treeHash: evidence.treeHash ?? run?.integration?.treeHash ?? null
+  };
+  const registeredProfiles = Array.isArray(evidence.registeredProfiles) ? new Set(evidence.registeredProfiles) : null;
+  const profileResults = evidence.profileResults ?? {}; // profileName -> { verdict, headSha, treeHash, stale }
+  const artifacts = evidence.artifacts ?? {};           // path -> { exists, digest }
+  const manualReviews = evidence.manualReviews ?? {};   // goalId -> { approved: boolean }
+  const scopeViolations = Array.isArray(evidence.scopeViolations)
+    ? evidence.scopeViolations
+    : nodes.flatMap(n => (n.scopeViolations || []).map(f => ({ nodeId: n.id, file: f })));
+
+  const items = [];
+
+  // 1. Always enforce node-level verify.required (cannot be bypassed by UI/CLI/resume)
+  for (const n of nodes) {
+    if (!n?.verify?.required) continue;
+    const profile = n.verify.profile;
+    const vr = n.verifyResult;
+    const profileDeleted = registeredProfiles && !registeredProfiles.has(profile);
+    const stale = isVerificationStale(vr, {
+      headSha: n.headSha || currentFp.headSha,
+      treeHash: n.treeHash || currentFp.treeHash
+    });
+    let status = 'missing';
+    let reason = '필수 검사 근거 없음';
+    if (profileDeleted) {
+      status = 'blocked';
+      reason = `필수 프로필 '${profile}' 없음(삭제됨)`;
+    } else if (!vr) {
+      status = 'missing';
+      reason = `필수 검사 '${profile}' 미실행`;
+    } else if (stale) {
+      status = 'stale';
+      reason = `코드 변경으로 '${profile}' 검증 무효화됨`;
+    } else if (vr.verdict === '통과' || vr.verdict === 'passed') {
+      status = 'passed';
+      reason = '필수 검사 통과';
+    } else if (vr.verdict === '실패' || vr.verdict === 'failed') {
+      status = 'failed';
+      reason = `필수 검사 '${profile}' 실패`;
+    } else {
+      status = 'unknown';
+      reason = `필수 검사 '${profile}' 판정 불가`;
+    }
+    items.push({ id: `node:${n.id}:verify`, kind: 'node-verify', nodeId: n.id, profile, required: true, status, reason, autoFixForbidden: false });
+  }
+
+  // 2. Evaluate declarative goals
+  for (const g of rawGoals) {
+    const required = g.required !== false;
+    if (g.type === 'profilePassed') {
+      const profileDeleted = registeredProfiles && !registeredProfiles.has(g.profile);
+      const res = profileResults[g.profile] ?? null;
+      const stale = isVerificationStale(res, currentFp);
+      let status = 'missing', reason = `프로필 '${g.profile}' 결과 없음`;
+      if (profileDeleted) { status = 'blocked'; reason = `필수 프로필 '${g.profile}' 삭제됨`; }
+      else if (!res) { status = 'missing'; reason = `프로필 '${g.profile}' 미실행`; }
+      else if (stale) { status = 'stale'; reason = `통합 SHA/트리 변경으로 '${g.profile}' 결과 만료`; }
+      else if (res.verdict === '통과' || res.verdict === 'passed') { status = 'passed'; reason = '프로필 통과'; }
+      else if (res.verdict === '실패' || res.verdict === 'failed') { status = 'failed'; reason = `프로필 '${g.profile}' 실패`; }
+      else { status = 'unknown'; reason = `프로필 '${g.profile}' 판정 불가`; }
+      items.push({ id: g.id, kind: g.type, profile: g.profile, required, status, reason, autoFixForbidden: false });
+    } else if (g.type === 'withinWriteScope') {
+      const violated = scopeViolations.length > 0;
+      items.push({
+        id: g.id,
+        kind: g.type,
+        required,
+        status: violated ? 'failed' : 'passed',
+        reason: violated ? `쓰기 범위 위반 ${scopeViolations.length}건(자동 수정 금지)` : '쓰기 범위 준수',
+        violations: scopeViolations,
+        autoFixForbidden: violated
+      });
+    } else if (g.type === 'artifactExists') {
+      const art = artifacts[g.path];
+      const ok = Boolean(art?.exists && (!g.digest || art.digest === g.digest));
+      items.push({
+        id: g.id,
+        kind: g.type,
+        path: g.path,
+        required,
+        status: ok ? 'passed' : 'missing',
+        reason: ok ? '필수 산출물 확인됨' : `필수 산출물 누락 또는 지문 불일치: ${g.path}`,
+        autoFixForbidden: false
+      });
+    } else if (g.type === 'manualReview') {
+      const rev = manualReviews[g.id];
+      const approved = rev?.approved === true;
+      items.push({
+        id: g.id,
+        kind: g.type,
+        required,
+        status: approved ? 'passed' : 'awaiting-review',
+        reason: approved ? '사용자 검토 승인됨' : (g.prompt || '사용자 검토 대기'),
+        autoFixForbidden: false
+      });
+    }
+  }
+
+  const goalsConfigured = items.length > 0;
+  if (!goalsConfigured) {
+    return {
+      verdict: 'legacy-complete',
+      goalsConfigured: false,
+      label: '목표 미설정(기존 완료 기준)',
+      items: [],
+      optionalWarnings: [],
+      autoFixForbidden: false,
+      autoMerge: false,
+      autoRelease: false
+    };
+  }
+
+  const requiredItems = items.filter(i => i.required);
+  const optionalWarnings = items.filter(i => !i.required && i.status !== 'passed');
+  const failedRequired = requiredItems.filter(i => i.status === 'failed');
+  const blockedRequired = requiredItems.filter(i => ['blocked', 'missing', 'stale', 'unknown'].includes(i.status));
+  const reviewPending = requiredItems.filter(i => i.status === 'awaiting-review');
+  const autoFixForbidden = failedRequired.some(i => i.autoFixForbidden);
+
+  let verdict = 'satisfied';
+  let label = '목표 충족';
+  if (failedRequired.length) {
+    verdict = 'failed';
+    label = autoFixForbidden ? '목표 실패(범위 위반 · 자동 수정 금지)' : '목표 실패';
+  } else if (blockedRequired.length) {
+    verdict = 'blocked';
+    label = '목표 미확인/차단';
+  } else if (reviewPending.length) {
+    verdict = 'awaiting-review';
+    label = '사용자 검토 대기';
+  }
+
+  return {
+    verdict,
+    goalsConfigured: true,
+    label,
+    items,
+    failedRequired,
+    blockedRequired,
+    reviewPending,
+    optionalWarnings,
+    autoFixForbidden,
+    autoMerge: false,
+    autoRelease: false
+  };
+}
