@@ -189,6 +189,10 @@ function trackRun(run) {
   if (run.previousId) liveRuns.delete(run.previousId);
   if (run.status === 'ended' || !run.paneId || !panes.has(run.paneId)) liveRuns.delete(run.id);
   else liveRuns.set(run.id, run);
+  const target = window.hermitReviewPin?.getPane?.() ?? currentPane();
+  if (target && target.id === run.paneId && byId('commands')?.querySelector('.agent-result-summary')) {
+    renderAgentSummary(target, byId('commands'));
+  }
   scheduleSidebarRuns();
 }
 
@@ -919,7 +923,7 @@ function tasksSidebar() {
   }
   syncSidebarRows(rowsHost, nodes);
   if (focusedRow && !rowsHost.contains(focusedRow)) rowsHost.querySelector('[data-terminal-row="' + CSS.escape(focusedRow.dataset.terminalRow) + '"] .terminal-row-main')?.focus({ preventScroll: true });
-  byId('terminal-count').textContent = viewMode === 'spaces' ? ('Spaces · ' + all.length) : ('터미널 ' + all.length);
+  byId('terminal-count').textContent = viewMode === 'spaces' ? ('터미널 ' + all.length) : ('터미널 ' + all.length);
   // §3.4: 대기 상태가 하나라도 있으면 진행 링 대비를 낮춰 대기 우선순위를 지킨다.
   document.documentElement.dataset.hasWaiting = String(all.some(item => item.state === 'waiting'));
   renderProjects(all);

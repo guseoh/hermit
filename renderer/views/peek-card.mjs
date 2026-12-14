@@ -122,6 +122,29 @@ function tick() {
   }
   renderHead(item);
   const text = screenText(item.pane);
+  // Keep the selected text stable while the header follows the actual request.
+  // Never let a user decide a new request against a stale preview.
+  const selection = window.getSelection();
+  const held = text !== open.lastText && selection?.rangeCount && !selection.isCollapsed &&
+    selection.getRangeAt(0).intersectsNode(open.screen);
+  if (held) {
+    open.deferred = true;
+    for (const button of open.actions.querySelectorAll('[data-decision]')) {
+      button.disabled = true;
+      button.title = '선택을 해제하고 최신 출력을 확인하세요.';
+    }
+    const meta = open.head.querySelector('.peek-meta');
+    if (meta && !meta.dataset.held) {
+      meta.dataset.held = 'true';
+      meta.append(' · 선택 중 갱신 보류');
+    }
+    return;
+  }
+  if (open.deferred) {
+    open.deferred = false;
+    open.lastKey = open.actionKey = null;
+    renderHead(item);
+  }
   if (text !== open.lastText) {
     const atBottom = open.screen.scrollTop + open.screen.clientHeight >= open.screen.scrollHeight - 4;
     open.lastText = text;

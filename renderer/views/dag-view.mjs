@@ -1,3 +1,4 @@
+import { showExecutionMap } from './execution-map.mjs';
 // U5-F: DAG 실행 화면(docs/design/u5-u7-design.md §5.3·5.5).
 // - 오케스트레이션 탭의 'DAG 실행' 칸: 단(levels)별 열에 노드 카드. 선은 그리지 않고 카드 안에 '← a, b'.
 // - 스레드 배너: 노드 터미널 위에 '리드 › 스레드 · 노드 n/m · 담당 · 상태 · [동작]'.
@@ -38,7 +39,9 @@ export function nodeActions(run, node) {
   }
   if (['failed', 'blocked'].includes(node.status)) list.push(['다시 실행', 'rerun']);
   if (node.status === 'failed') list.push(['다른 CLI로 다시', 'reassign']);
-  if (['pending', 'ready', 'blocked', 'failed'].includes(node.status)) list.push(['건너뛰기', 'skip']);
+  if (!node.verify?.required && ['pending', 'ready', 'blocked', 'failed'].includes(node.status)) list.push(['건너뛰기', 'skip']);
+  if (run.status==='blocked' && node.status==='failed' && node.kind!=='cli' && node.role!=='review' &&
+      node.scope?.write?.length && run.nodes?.length<12 && !run.integration) list.push(['복구 단계 추가','repair']);
   return list;
 }
 
@@ -80,6 +83,29 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         const rect = anchor?.getBoundingClientRect?.() ?? { left: 200, bottom: 120 };
         showContextMenu(['claude', 'codex', 'agy'].filter(id => id !== current).map(id => [(PROVIDER[id] ?? id) + '로 다시 실행 (고정)', () => api.reassign(run.id, node.id, id)]),
           rect.left, rect.bottom + 4, `'${node.title}' 담당 CLI`);
+        return;
+      }
+      case 'repair': {
+        const dialog=el('dialog','');
+        dialog.setAttribute('aria-label','복구 단계 추가');
+        const label=el('label','','복구 지시 · '+node.title);
+        const input=el('textarea','');
+        input.maxLength=3000;
+        input.rows=5;
+        input.style.cssText='display:block;width:100%;box-sizing:border-box';
+        label.append(input);
+        const info=el('p','','기존 실패 폴더를 재사용하지 않습니다. 새 작업과 원래 작업은 각각 시작 승인이 필요합니다.');
+        const error=el('p','');
+        error.setAttribute('role','alert');
+        dialog.append(info,el('p','','수정 범위 · '+node.scope.write.join(', ')),label,error,
+          btn('취소',()=>dialog.close()),btn('승인 대기 단계 추가',()=>{
+            if(!input.value.trim()){ input.focus();return; }
+            if(api.repair(run.id,node.id,attempt,command,input.value)) dialog.close();
+            else error.textContent='추가할 수 없습니다. 실행 상태와 저장 여부를 확인한 뒤 다시 여세요.';
+          }));
+        dialog.onclose=()=>dialog.remove();
+        document.body.append(dialog);
+        dialog.showModal();
         return;
       }
       case 'rerun': {
@@ -152,7 +178,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const model = cards.dagCardModel(run, { summaryLine: node => api.summaryLine(node), assignmentLabel: value => api.assignmentLabel(value) });
     model.progress += ` · 동시 ${run.maxParallel}`;
     const { primary, menu } = cardActions(run);
-    const extra = [];
+    const extra = [btn('의존 관계 · 실행 이력', () => showExecutionMap(run, STATUS_TEXT, api.summaryLine), 'ghost')];
     const conflictNode = run.nodes.find(node => node.status === 'blocked' && node.blockedReason === 'conflict' && node.conflictFiles?.length);
     if (conflictNode) extra.push(el('p', 'run-card-detail', '충돌: ' + conflictNode.conflictFiles.slice(0, 4).join(', ')));
     const scopeNode = run.nodes.find(node => node.status === 'blocked' && node.blockedReason === 'scope' && node.scopeViolations?.length);

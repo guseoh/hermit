@@ -758,6 +758,49 @@ document.addEventListener('keydown', event => {
   clearSelectedResults();
 });
 
+function renderAgentSummary(pane, list) {
+  const old = list.querySelector('.agent-result-summary');
+  const current = pane && byId('results-scope').value === 'session' && !byId('results-search').value.trim();
+  const item = current && typeof paneItem === 'function' ? paneItem(pane) : null;
+  if (!item || item.agent === 'shell') { old?.remove(); return false; }
+  const box = old || document.createElement('section');
+  box.className = 'agent-result-summary';
+  const wait = { permission:'승인 필요', approval:'승인 필요', question:'답변 필요' };
+  const status = item.state === 'waiting' ? wait[item.waitKind] || '입력 확인 필요'
+    : item.state === 'running' ? '실행 중 · 작업 신호 미확인' : item.text || '대기';
+  const session = item.session;
+  const rows = [
+    [item.agent, status],
+    ['작업', item.customName || item.task?.name || item.name],
+    ['위치', [item.project,item.branch].filter(Boolean).join(' · ')],
+    [session?.modelSource === 'screen' ? '화면 기준' : '세션', [session?.model, session?.effort].filter(Boolean).join(' · ')],
+    ['인계', item.handoff?.label],
+    ['시작', item.startedAt && new Date(item.startedAt).toLocaleTimeString('ko-KR')],
+    ['최근 신호', item.signalAt && new Date(item.signalAt).toLocaleTimeString('ko-KR')]
+  ];
+  const fragment = document.createDocumentFragment();
+  for (const [key,value] of rows) if (value) {
+    const row = document.createElement('div');
+    const label = document.createElement('strong');
+    label.textContent = key;
+    row.append(label,document.createTextNode(String(value)));
+    fragment.append(row);
+  }
+  if (window.hermitPeek?.open) {
+    const peek = document.createElement('button');
+    peek.type = 'button';
+    peek.textContent = '터미널 미리보기';
+    peek.onclick = () => {
+      if (panes.get(item.id) === pane) window.hermitPeek.open(item, peek);
+    };
+    fragment.append(peek);
+  }
+  if (old && old.contains(document.activeElement)) return true;
+  box.replaceChildren(fragment);
+  if (!old) list.prepend(box);
+  return true;
+}
+
 function renderResults() {
   const list = byId('commands');
   const stickToBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
@@ -765,12 +808,13 @@ function renderResults() {
   byId('results-feedback').textContent = '';
   const pane = window.hermitReviewPin?.getPane?.() ?? currentPane();
   const records = filteredResults();
+  const hasAgent = renderAgentSummary(pane, list);
   if (!records.length) {
     const empty = document.createElement('p');
     empty.className = 'empty results-empty';
     const searching = byId('results-search').value.trim() || ['pinned', 'failed'].includes(byId('results-scope').value);
     empty.textContent = !pane ? '터미널을 열어 명령을 실행하세요.' : searching ? '조건에 맞는 결과가 없습니다.'
-      : '이 터미널에서 명령이 끝나면 여기에 쌓입니다. PowerShell 프롬프트에서 친 명령만 기록됩니다.';
+      : hasAgent ? 'PowerShell 명령 이력이 없습니다. 에이전트의 변경 파일은 변경 탭에서 확인하세요.' : '이 터미널에서 명령이 끝나면 여기에 쌓입니다. PowerShell 프롬프트에서 친 명령만 기록됩니다.';
     list.append(empty);
     // 결과가 있는 다른 터미널로 가는 길(가장 최근 것).
     const other = pane && !searching ? [...panes.values()].filter(item => item !== pane && item.records?.length)

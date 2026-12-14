@@ -141,7 +141,7 @@ export function planCardModel(text, ctx = {}, overrides = {}) {
       gate: node.gate,
       scope: scopeText(node.scope.write),
       deps: node.dependsOn,
-      verify: node.verify?.profile ?? null,
+      verify: node.verify?.required ? '필수 · ' + node.verify.profile : node.verify?.profile ?? null,
       errors: checked.errors.filter(error => error.nodeId === id).map(error => error.text)
     };
   }));
