@@ -6,9 +6,9 @@ const { pathToFileURL } = require('node:url');
 
 const load = () => import(pathToFileURL(path.join(__dirname, '..', 'renderer', 'core', 'sidebar-model.mjs')).href);
 
-test('stateChipCounts: 작업 중(working+running+progress)·입력 대기·실패·완료 개수를 정확히 센다', async () => {
+test('stateChipCounts: 작업 중(working+progress)·실행 중(running)·입력 대기·실패·완료 개수를 정확히 분리해 센다', async () => {
   const { stateChipCounts, stateChipDefs } = await load();
-  assert.deepEqual(stateChipDefs.map(d => d.id), ['working', 'waiting', 'failed', 'done']);
+  assert.deepEqual(stateChipDefs.map(d => d.id), ['working', 'running', 'waiting', 'failed', 'done']);
   const items = [
     { state: 'working' },
     { state: 'running' },
@@ -20,9 +20,9 @@ test('stateChipCounts: 작업 중(working+running+progress)·입력 대기·실�
     { state: 'idle' },
     { state: 'exited' }
   ];
-  assert.deepEqual(stateChipCounts(items), { working: 3, waiting: 2, failed: 1, done: 1 });
-  assert.deepEqual(stateChipCounts([]), { working: 0, waiting: 0, failed: 0, done: 0 });
-  assert.deepEqual(stateChipCounts(null), { working: 0, waiting: 0, failed: 0, done: 0 });
+  assert.deepEqual(stateChipCounts(items), { working: 2, running: 1, waiting: 2, failed: 1, done: 1 });
+  assert.deepEqual(stateChipCounts([]), { working: 0, running: 0, waiting: 0, failed: 0, done: 0 });
+  assert.deepEqual(stateChipCounts(null), { working: 0, running: 0, waiting: 0, failed: 0, done: 0 });
 });
 
 test('createProjectSummaryScheduler: 30초 제한·접힌 프로젝트 무시·동시 2개 제한·실패 시 이전 값 유지', async () => {

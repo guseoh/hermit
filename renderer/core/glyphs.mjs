@@ -33,7 +33,7 @@ export function glyphState(item) {
   const st = item?.state || 'idle';
   if (item?.exited && st === 'idle') return 'exited';
   if (st === 'waiting') {
-    if (item?.waitKind === 'approval') return 'approval';
+    if (item?.waitKind === 'approval' || item?.waitKind === 'permission') return 'approval';
     if (item?.waitKind === 'question') return 'question';
     return 'confirm';
   }

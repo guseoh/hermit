@@ -2,18 +2,20 @@
 // DOM 없이 node --test로 검증한다.
 
 export const stateChipDefs = Object.freeze([
-  Object.freeze({ id: 'working', icon: 'working', label: '작업 중', states: Object.freeze(['working', 'running', 'progress']) }),
+  Object.freeze({ id: 'working', icon: 'working', label: '작업 중', states: Object.freeze(['working', 'progress']) }),
+  Object.freeze({ id: 'running', icon: 'running', label: '실행 중', states: Object.freeze(['running']) }),
   Object.freeze({ id: 'waiting', icon: 'waiting', label: '입력 대기', states: Object.freeze(['waiting']) }),
   Object.freeze({ id: 'failed', icon: 'failed', label: '실패', states: Object.freeze(['failed']) }),
   Object.freeze({ id: 'done', icon: 'done', label: '완료', states: Object.freeze(['done']) })
 ]);
 
-// 상태 칩 4개(작업 중·입력 대기·실패·완료) 개수를 센다.
+// 상태 칩(작업 중·실행 중·입력 대기·실패·완료) 개수를 센다. CLI 실행만으로는 작업 수에 포함하지 않는다(Phase 7A).
 export function stateChipCounts(items) {
-  const counts = { working: 0, waiting: 0, failed: 0, done: 0 };
+  const counts = { working: 0, running: 0, waiting: 0, failed: 0, done: 0 };
   for (const item of items ?? []) {
     const st = item?.state;
-    if (st === 'working' || st === 'running' || st === 'progress') counts.working++;
+    if (st === 'working' || st === 'progress') counts.working++;
+    else if (st === 'running') counts.running++;
     else if (st === 'waiting') counts.waiting++;
     else if (st === 'failed') counts.failed++;
     else if (st === 'done') counts.done++;

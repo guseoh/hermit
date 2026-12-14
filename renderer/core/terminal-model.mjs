@@ -257,7 +257,8 @@ export const stateFilters = [
   { id: 'all', label: '전체', states: null },
   { id: 'attention', label: '주의', states: ['waiting', 'failed', 'done'] },
   { id: 'failed', label: '실패', states: ['failed'] },
-  { id: 'working', label: '작업 중', states: ['working', 'running', 'progress'] }
+  { id: 'working', label: '작업 중', states: ['working', 'progress'] },
+  { id: 'running', label: '실행 중', states: ['running'] }
 ];
 const extraStateFilters = {
   waiting: ['waiting'],

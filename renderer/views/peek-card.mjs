@@ -76,7 +76,7 @@ function renderHead(item) {
   const { state, label } = stateText(item);
   const location = renderLayout(item) || item.location;
   const liveRun = item.pane?.runId && typeof liveRuns !== 'undefined' ? liveRuns.get(item.pane.runId) : null;
-  const actionKey = [state, liveRun?.waitSeq ?? 0, liveRun?.waitKind ?? item.pane?.waitingKind ?? ''].join('|');
+  const actionKey = [state, liveRun?.waitSeq ?? 0, liveRun?.waitKind ?? item.pane?.detectedWaitKind ?? ''].join('|');
   const key = [item.agent, state, item.name, item.project, location, actionKey].join('|');
   if (open.lastKey === key) return;
   open.lastKey = key;

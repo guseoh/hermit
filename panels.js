@@ -410,8 +410,9 @@ function tabDisplayState(tab, state = tabState(tab)) {
   const item = tab.activePane && typeof paneItem === 'function' ? paneItem(tab.activePane) : null;
   if (item && window.hermitGlyphs?.glyphState) return window.hermitGlyphs.glyphState(item);
   if (state === 'waiting') {
-    const sub = tab.activePane?.waitingKind ?? (tab.task ? runtime(tab.task)?.waitingKind : null);
-    return (sub === 'question' || sub === 'approval') ? sub : 'confirm';
+    const liveRun = tab.activePane?.runId && typeof liveRuns !== 'undefined' ? liveRuns.get(tab.activePane.runId) : null;
+    const sub = tab.activePane?.detectedWaitKind ?? liveRun?.waitKind ?? (tab.task ? runtime(tab.task)?.waitingKind : null);
+    return (sub === 'question' || sub === 'approval' || sub === 'permission') ? (sub === 'permission' ? 'approval' : sub) : 'confirm';
   }
   if (state === 'idle' && tab.activePane?.exited) return 'exited';
   return state;
