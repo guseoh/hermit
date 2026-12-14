@@ -205,6 +205,18 @@ test('B6 resolveRowName & markDuplicateRowNames: 작업명 → 터미널 제목 
   assert.equal(resolveRowName({ agent: 'claude', name: 'hermit', project: 'hermit' }, label), 'claude');
   assert.equal(resolveRowName({ agent: 'shell', name: 'hermit', project: 'hermit' }, label), '셸');
   assert.equal(resolveRowName({ agent: 'shell', customName: 'api-server', project: 'hermit' }, label), 'api-server');
+  // 6A·A07: 명시적 사용자 지정 이름은 작업명보다 우선하고, 배너·비밀값·경로·셸 접두어를 정제한다.
+  assert.equal(resolveRowName({ agent: 'claude', customName: '내 작업', task: { name: 'auto-task' }, project: 'hermit' }, label), '내 작업');
+  assert.equal(resolveRowName({ agent: 'claude', firstUserPrompt: '결제 재시도 버그 수정해줘', terminalTitle: 'Claude Code v2', project: 'hermit' }, label), '결제 재시도 버그 수정해줘');
+  assert.equal(resolveRowName({ agent: 'claude', terminalTitle: '셸 · 로그인 화면 고치기', project: 'hermit' }, label), '로그인 화면 고치기');
+  assert.equal(resolveRowName({ agent: 'claude', terminalTitle: 'Claude Code 2.1.3', project: 'hermit' }, label), 'claude');
+  assert.equal(resolveRowName({ agent: 'claude', terminalTitle: 'token sk-abcdefghijklmnop12345', project: 'hermit' }, label), 'claude');
+  assert.equal(resolveRowName({ agent: 'claude', terminalTitle: 'C:\\Users\\sample\\repo', project: 'hermit' }, label), 'claude');
+
+  const { middleTruncate } = await load();
+  assert.equal(middleTruncate('feat/very-long-branch-name-verification-2026', 22).includes('…'), true);
+  assert.equal(middleTruncate('feat/very-long-branch-name-verification-2026', 22).endsWith('2026'), true);
+  assert.equal(middleTruncate('main', 22), 'main');
 
   const marked = markDuplicateRowNames([
     { id: '1', agent: 'shell', name: 'hermit', project: 'hermit' },

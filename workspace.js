@@ -924,9 +924,39 @@ function tasksSidebar() {
       : query || projectFilter ? '맞는 터미널이 없습니다.' : '열린 터미널이 없습니다. + 로 터미널을 엽니다.';
     nodes.push(empty);
   }
+  // 활성 터미널이 현재 필터 밖에 있으면 포커스를 빼앗지 않고 필터 해제 동작을 제공한다(Phase 6A).
+  if (filtering && activePane && !ordered.some(it => it.id === activePane.id)) {
+    const notice = document.createElement('div');
+    notice.className = 'sidebar-filter-notice';
+    notice.dataset.key = 'active-filtered-out';
+    const msg = document.createElement('span');
+    msg.textContent = '활성 터미널이 필터 밖에 있습니다';
+    const clearBtn = document.createElement('button');
+    clearBtn.type = 'button';
+    clearBtn.className = 'ghost';
+    clearBtn.textContent = '필터 해제';
+    clearBtn.onclick = () => {
+      projectFilter = '';
+      setTerminalStateFilter('all');
+      const searchEl = byId('project-search');
+      if (searchEl && searchEl.value) searchEl.value = '';
+      tasksSidebar();
+    };
+    notice.append(msg, clearBtn);
+    nodes.unshift(notice);
+  }
   syncSidebarRows(rowsHost, nodes);
   if (focusedRow && !rowsHost.contains(focusedRow)) rowsHost.querySelector('[data-terminal-row="' + CSS.escape(focusedRow.dataset.terminalRow) + '"] .terminal-row-main')?.focus({ preventScroll: true });
-  byId('terminal-count').textContent = viewMode === 'spaces' ? ('터미널 ' + all.length) : ('터미널 ' + all.length);
+  const totalProjects = new Set([
+    ...all.map(item => projectKey(item.projectFolder || item.project || '')),
+    ...projectFolders.filter(f => !removedProjects.has(projectKey(f))).map(f => projectKey(f))
+  ].filter(Boolean)).size;
+  const countEl = byId('terminal-count');
+  countEl.dataset.projectCount = String(totalProjects);
+  countEl.dataset.terminalCount = String(all.length);
+  countEl.textContent = viewMode === 'spaces'
+    ? ('프로젝트 ' + totalProjects + ' · 터미널 ' + all.length)
+    : ('터미널 ' + all.length);
   // §3.4: 대기 상태가 하나라도 있으면 진행 링 대비를 낮춰 대기 우선순위를 지킨다.
   document.documentElement.dataset.hasWaiting = String(all.some(item => item.state === 'waiting'));
   renderProjects(all);
@@ -962,8 +992,10 @@ function buildSpaceTreeNodes(ordered, { filtering = false } = {}) {
     if (pinDiff !== 0) return pinDiff;
     return a.project.localeCompare(b.project, 'ko');
   });
+  const displayLabels = model.projectLabels ? model.projectLabels(groups) : groups.map(g => g.project);
   const out = [];
-  for (const group of groups) {
+  for (let gi = 0; gi < groups.length; gi++) {
+    const group = { ...groups[gi], displayLabel: displayLabels[gi] || groups[gi].project };
     const metaKey = group.folder ? projectKey(group.folder) : group.key;
     const custom = spaceApi.get(metaKey);
     const headInfo = group.folder ? gitHeadFor(group.folder) : null;
@@ -3442,8 +3474,14 @@ api.onGitChanged(() => {
 
 async function refreshGit(force = false) {
   const cwd = reviewCwd();
-  if (!cwd || byId('results-panel').dataset.review !== 'changes' ||
+  if (byId('results-panel').dataset.review !== 'changes' ||
       byId('results-panel').dataset.collapsed === 'true') return;
+  if (!cwd) {
+    byId('git-branch').textContent = '폴더 없음';
+    byId('review-changes-count').textContent = '';
+    noteChanges('연결된 폴더가 없습니다.');
+    return;
+  }
   ensureGitWatch(cwd);
   if (gitBusyFor === cwd) { gitRefreshAgain = true; return; }
   const epoch = gitEpoch;

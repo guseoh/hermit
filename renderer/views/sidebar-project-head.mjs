@@ -1,5 +1,5 @@
 // U2-2·B4: 왼쪽 패널 2줄 프로젝트 머리(이름·브랜치·상태 집계·+add/-del / worktree·변경·동기화) 및 30초 제한 스케줄러.
-import { createProjectSummaryScheduler, formatProjectSyncText, summarizeSpaceStates } from '../core/sidebar-model.mjs';
+import { createProjectSummaryScheduler, formatProjectSyncText, summarizeSpaceStates, middleTruncate } from '../core/sidebar-model.mjs';
 import { stateIconSvg } from '../core/glyphs.mjs';
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
@@ -69,8 +69,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const aggSummary = agg.hasActive
       ? agg.entries.map(e => `${e.label} ${e.count}`).join(', ')
       : (agg.total > 0 ? `유휴 ${agg.total}` : '');
-    btn.setAttribute('aria-label', [group.project, branchName, aggSummary].filter(Boolean).join(', '));
-    btn.title = (group.folder || group.project) + (branchName ? '\n브랜치: ' + branchName : '') +
+    const displayProject = group.displayLabel || group.project;
+    btn.setAttribute('aria-label', [displayProject, group.folder && group.folder !== displayProject ? group.folder : '', branchName, aggSummary].filter(Boolean).join(', '));
+    btn.title = (group.folder || displayProject) + (branchName ? '\n브랜치: ' + branchName : '') +
       (aggSummary ? '\n' + aggSummary : '') +
       '\n클릭해 하위 터미널 접기/펼치기 · 우클릭해 Space 메뉴';
     btn.onclick = onToggle;
@@ -85,14 +86,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     const nm = document.createElement('span');
     nm.className = 'space-group-name';
-    nm.textContent = group.project;
+    nm.textContent = displayProject;
     if (custom?.color) nm.style.color = custom.color;
     row1.append(chev, nm);
 
     if (branchName) {
       const br = document.createElement('span');
       br.className = 'space-group-branch';
-      br.textContent = branchName;
+      br.textContent = middleTruncate(branchName, 22);
+      br.title = branchName;
       row1.append(br);
     }
 

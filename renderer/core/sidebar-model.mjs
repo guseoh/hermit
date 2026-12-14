@@ -270,7 +270,8 @@ const spaceAggDefs = Object.freeze([
   Object.freeze({ id: 'waiting', icon: 'waiting', symbol: '?', label: '입력 대기' }),
   Object.freeze({ id: 'failed', icon: 'failed', symbol: '✕', label: '실패' }),
   Object.freeze({ id: 'done', icon: 'done', symbol: '✓', label: '완료' }),
-  Object.freeze({ id: 'working', icon: 'working', symbol: '⟳', label: '작업 중' })
+  Object.freeze({ id: 'working', icon: 'working', symbol: '⟳', label: '작업 중' }),
+  Object.freeze({ id: 'running', icon: 'running', symbol: '▶', label: '실행 중' })
 ]);
 
 export function summarizeSpaceStates(items) {
@@ -286,16 +287,50 @@ export function summarizeSpaceStates(items) {
   return { total: list.length, hasActive, hasAttention, entries };
 }
 
-// B6: 행 이름 우선순위(에이전트: 작업명 → 사용자 지정/터미널 제목 → 에이전트 이름, "셸 ·" 접두어 제거).
+export function middleTruncate(text, maxLen = 24) {
+  const s = String(text ?? '');
+  if (!s || s.length <= maxLen || maxLen < 6) return s;
+  const keep = maxLen - 1;
+  const head = Math.ceil(keep * 0.58);
+  const tail = keep - head;
+  return s.slice(0, head) + '…' + s.slice(s.length - tail);
+}
+
+const UNSAFE_TITLE_PATTERNS = [
+  /^(?:claude\s*code|codex|antigravity|agy|openai|anthropic|powershell|pwsh|cmd\.exe|windows powershell)\b/i,
+  /^(?:update available|new version|npm warn|warning:|error:|handoff|인계|자동 인계|목표:|바꾼 파일:)/i,
+  /(?:sk-[a-zA-Z0-9_-]{12,}|ghp_[a-zA-Z0-9]{16,}|Bearer\s+\S+|API_KEY=|TOKEN=|SECRET=|PASSWORD=)/i,
+  /^(?:[A-Za-z]:\\|\\\\|\/(?:Users|home|etc|var|opt|tmp)\/)/
+];
+
+export function sanitizeSessionTitle(raw, maxLen = 64) {
+  if (typeof raw !== 'string') return '';
+  let s = raw
+    .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
+    .replace(/[\x00-\x1f\x7f]/g, ' ')
+    .replace(/^셸\s*·\s*/u, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!s) return '';
+  for (const re of UNSAFE_TITLE_PATTERNS) {
+    if (re.test(s)) return '';
+  }
+  return s.length > maxLen ? s.slice(0, maxLen - 1) + '…' : s;
+}
+
+// 6A·A07·B6: 표시명 우선순위: 사용자 지정(customName) > 연결된 작업·이슈 제목 > 첫 사용자 문장 > 정제된 터미널 제목 > 폴백(공급자·폴더).
 export function resolveRowName(item, agentLabelFn = a => String(a || '셸')) {
   if (!item) return '셸';
-  const taskName = String(item.task?.name ?? '').trim();
-  if (taskName) return taskName;
   const customName = String(item.customName ?? item.tab?.customName ?? '').trim();
   if (customName) return customName;
-  const termTitle = String(item.terminalTitle ?? '').trim();
+  const taskName = String(item.task?.name ?? item.issueTitle ?? '').trim();
+  if (taskName) return taskName;
+  const firstPrompt = sanitizeSessionTitle(item.firstUserPrompt ?? item.task?.firstPrompt ?? '');
+  if (firstPrompt) return firstPrompt;
+  const termTitle = sanitizeSessionTitle(item.terminalTitle ?? '');
   if (termTitle) return termTitle;
-  const rawName = String(item.name ?? '').trim();
+  const rawName = sanitizeSessionTitle(item.name ?? '');
   const project = String(item.project ?? '').trim();
   const isAgent = item.agent && item.agent !== 'shell';
   if (isAgent) {
