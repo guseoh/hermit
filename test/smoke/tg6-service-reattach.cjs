@@ -4,8 +4,8 @@
 module.exports = async ({ evaluate, waitFor, sleep, assert, fs, path, fixtures, profile, restart }) => {
   const client = require('../../main/service/client.cjs');
   const settings = path.join(profile, 'service-settings.json');
-  const paneText = id => evaluate(`(()=>{const p=panes.get(${JSON.stringify(id)});if(!p)return null;const b=p.terminal.buffer.active;let t='';for(let i=0;i<b.length;i++)t+=(b.getLine(i)?.translateToString(true)??'')+'\\n';return t;})()`);
-  const tailText = (id, count = 40) => evaluate(`(()=>{const p=panes.get(${JSON.stringify(id)});if(!p)return null;const b=p.terminal.buffer.active;let t='';for(let i=Math.max(0,b.length-${count});i<b.length;i++)t+=(b.getLine(i)?.translateToString(true)??'')+'\\n';return t;})()`);
+  const paneText = id => evaluate(`(()=>{const p=panes.get(${JSON.stringify(id)});if(!p)return null;const b=p.terminal.buffer.active;let t='';for(let i=0;i<b.length;i++)t+=(b.getLine(i)?.translateToString(true)??'').trimEnd()+'\\n';return t;})()`);
+  const tailText = (id, count = 40) => evaluate(`(()=>{const p=panes.get(${JSON.stringify(id)});if(!p)return null;const b=p.terminal.buffer.active;let t='';for(let i=Math.max(0,b.length-${count});i<b.length;i++)t+=(b.getLine(i)?.translateToString(true)??'').trimEnd()+'\\n';return t;})()`);
   const cli = async () => client.connect(client.locate(profile), { kind: 'cli' });
   fs.writeFileSync(settings, JSON.stringify({ enabled: true }));
   try {
