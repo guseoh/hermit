@@ -1183,3 +1183,11 @@ body.compact-workspaces-panel #compact-rail { display: flex; }
 .peek-state[data-state=approval], .terminal-row .terminal-glyph[data-state=approval] { color: var(--approval); }
 .peek-state[data-state=working] { color: var(--agent-working); }
 .peek-state[data-state=idle] { color: var(--idle); }
+
+/* Prefer the repository name when the branch and counters compete for width. */
+.space-group-head .space-group-branch { flex-shrink: 4; font-size: 11px; }
+.space-group-head .space-group-name { font-weight: 600; }
+#terminal-state-filter[data-single="true"] { grid-template-columns: 1fr; }
+#terminal-state-filter[data-single="true"] .state-chip-tile:not([hidden]) {
+  flex-direction: row; justify-content: flex-start; gap: 8px; padding-inline: 10px;
+}

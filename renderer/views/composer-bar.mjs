@@ -348,6 +348,12 @@ export function createModelPopoverController({
         row.title = [model, effort].filter(Boolean).join(' · ') || detail;
         summary.append(row);
       }
+      if (!ctx.session?.effort) {
+        const hint = document.createElement('div');
+        hint.className = 'cmp-pop-note';
+        hint.textContent = '현재 추론 미확인 · 기본은 CLI 설정을 따릅니다.';
+        summary.append(hint);
+      }
       if (!ctx.session?.effort) summary.title='세션 기록에서 현재 추론 수준을 확인하지 못했습니다.';
       if (reservation) {
         const reset = document.createElement('button');
@@ -698,6 +704,12 @@ export function createModelPopoverController({
       } else label.textContent = selected < 0 ? '추론 기본' : levels[0].label + ' · 고정 지원';
       seg.append(track);
       frag.append(seg);
+      if (levels.length > 1) {
+        const legend = document.createElement('div');
+        legend.className = 'cmp-pop-note';
+        legend.textContent = levels.map(level => level.label).join(' · ');
+        frag.append(legend);
+      }
     }
 
     const preview = document.createElement('div');
