@@ -510,3 +510,33 @@ export function dagProgress(run) {
   if (failed) parts.push(`실패 ${failed}`);
   return { total: nodes.length, done, active, blocked, failed, text: parts.join(' · ') };
 }
+
+// Insert a gated prerequisite. Preserve completed siblings and never reuse the failed worktree.
+export function addRepair(run, id, instruction) {
+  const target = run.nodes.find(n => n.id === id);
+  const text = String(instruction ?? '').trim();
+  if (!target || target.status !== 'failed' || target.kind === 'cli' ||
+      run.status !== 'blocked' || run.integration || !text || text.length > 3000 ||
+      run.nodes.length >= MAX_NODES || run.nodes.some(n => ACTIVE.has(n.status)) ||
+      !target.scope.write.length || target.role === 'review') return false;
+  if (dependentsOf(run,id).some(dep => nodeOf(run,dep).status !== 'pending')) return false;
+  let i = 1;
+  while (nodeOf(run,'repair-'+i)) i++;
+  const repair = normalizeNode({
+    id:'repair-'+i,title:'복구 · '+target.title, instruction:text,
+    scope:target.scope, dependsOn:target.dependsOn, gate:true,
+    provider:target.provider, model:target.model, effort:target.effort
+  });
+  const dependsOn=[...target.dependsOn,repair.id];
+  const plan = validatePlan({nodes:[...run.nodes.map(n=>n===target?{...n,dependsOn}:n),repair]});
+  if(!plan.ok) return false;
+  const entry=target.history?.at(-1);
+  if(entry && entry.attempt===target.attempt) entry.failure=String(target.error||'').slice(0,350);
+  resetRunFields(target);
+  Object.assign(target,{dependsOn,status:'pending',gateApproved:false,gate:true,assignment:null});
+  run.nodes.push({...repair,...freshRunFields()});
+  run.order=plan.order;
+  run.levels=plan.levels;
+  run.exclusive=[...run.exclusive,...run.nodes.filter(n=>n.id!==repair.id).map(n=>[n.id,repair.id])];
+  return true;
+}

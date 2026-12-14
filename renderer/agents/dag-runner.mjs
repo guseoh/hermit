@@ -6,7 +6,7 @@ import {bindAttempt,captureAttempt} from '../core/workflow-cost.mjs';
 // 단계형 파이프라인(orchestrator.mjs)과 기록·화면을 섞지 않는다: 그쪽 getRuns()·runForTask()는 run.steps를 가정한다.
 import {
   createDagRun, nextRunnable, applyNodeEvent, rerunNode, dependencyBranches, integrationBranches, dagProgress,
-  normalizeNode, NODE_STATUSES, BLOCKED_REASONS, MAX_PARALLEL, addCliNode
+  normalizeNode, NODE_STATUSES, BLOCKED_REASONS, MAX_PARALLEL, addCliNode, addRepair
 } from '../core/dag.mjs';
 import { outOfScope } from '../core/scope-glob.mjs';
 import { attemptId } from '../core/ids.mjs';
@@ -760,6 +760,22 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     commitNode,
     askCommit,
     rerun,
+    repair(runId,id,attempt,command,instruction) {
+      const record=recordOf(runId);
+      if (!record || record.removed || record.saveFailed || record.inflight.size ||
+          record.run.commands?.some(c=>['pending','unknown'].includes(c.state))) return false;
+      const run=record.run;
+      const node=nodeOf(run,id);
+      if (!node || node.attempt!==attempt || node.status!=='failed') return false;
+      const key=id+'/'+attempt;
+      const receipt=claim(run,actionCommand(run,'repair',key,command),key);
+      if (!receipt) return false;
+      const ok=addRepair(run,id,instruction);
+      receipt.state=ok?'accepted':'rejected';
+      if(ok) schedule(record);
+      else notify(record);
+      return ok;
+    },
     reassign,
     assignmentLabel,
     abortRun,

@@ -45,3 +45,22 @@ test('live chat event survives empty replay response',async t=>{
   await host.chatReplay('c');
   assert.deepEqual(seen,['delta']);
 });
+
+test('a repair preserves sibling work and gates both the fix and the next attempt',async()=>{
+  const {createDagRun,addRepair,nextRunnable}=await import('../renderer/core/dag.mjs');
+  const nodes=['a','b','c'].map(id=>({id,instruction:id,scope:{write:[id+'/**']},dependsOn:id==='c'?['b']:[]}));
+  const run=createDagRun({plan:{nodes}});
+  const [a,b,c]=run.nodes;
+  a.status='done'; b.status='failed'; run.status='blocked';
+  assert.equal(addRepair(run,'b',''),false);
+  assert.ok(addRepair(run,'b','fix test setup'));
+  assert.deepEqual(nextRunnable(run),[]);
+  assert.equal(a.status,'done');
+  assert.equal(b.status,'pending');
+  assert.equal(c.status,'pending');
+  assert.equal(run.nodes[3].blockedReason,'gate');
+  run.nodes[3].status='done';
+  assert.deepEqual(nextRunnable(run),[]);
+  assert.equal(b.blockedReason,'gate');
+  assert.equal(addRepair(run,'b','duplicate'),false);
+});
