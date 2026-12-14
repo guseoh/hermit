@@ -2,6 +2,18 @@
 module.exports = async ({ evaluate, waitFor, assert, command, fixtures, shot }) => {
   const cwd = JSON.stringify(fixtures[0].cwd);
   await evaluate(`(async () => {
+    if (document.body.classList.contains('panel-maximized')) {
+      const max = document.querySelector('.workspace-panel[data-maximized="true"]');
+      if (max) toggleMaximizedPanel(max);
+      else document.body.classList.remove('panel-maximized');
+    }
+    // 앞선 시나리오(예: tg6 재시작)가 분할 패널을 여러 개 남겼으면 1개 패인 기준으로 정리해 Peek 미니맵 셀 폭을 확보한다.
+    while (leaves().length > 1) {
+      const extra = leaves().at(-1)?.workArea;
+      if (!extra) break;
+      for (const item of [...extra.tabs]) await closeWorkAreaItem(item, { confirm: false });
+      if (leaves().at(-1)?.workArea === extra) break;
+    }
     const a = await newShellTab(${cwd}, workAreaFor());
     const b = await newSplitTerminal(a.tab.workArea.panel, 'right', ${cwd}, 'powershell');
     const c = await newSplitTerminal(b.tab.workArea.panel, 'down', ${cwd}, 'powershell');
