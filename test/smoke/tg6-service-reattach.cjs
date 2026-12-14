@@ -5,6 +5,7 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fs, path, fixtures, 
   const client = require('../../main/service/client.cjs');
   const settings = path.join(profile, 'service-settings.json');
   const paneText = id => evaluate(`(()=>{const p=panes.get(${JSON.stringify(id)});if(!p)return null;const b=p.terminal.buffer.active;let t='';for(let i=0;i<b.length;i++)t+=(b.getLine(i)?.translateToString(true)??'')+'\\n';return t;})()`);
+  const tailText = (id, count = 40) => evaluate(`(()=>{const p=panes.get(${JSON.stringify(id)});if(!p)return null;const b=p.terminal.buffer.active;let t='';for(let i=Math.max(0,b.length-${count});i<b.length;i++)t+=(b.getLine(i)?.translateToString(true)??'')+'\\n';return t;})()`);
   const cli = async () => client.connect(client.locate(profile), { kind: 'cli' });
   fs.writeFileSync(settings, JSON.stringify({ enabled: true }));
   try {
@@ -50,11 +51,21 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fs, path, fixtures, 
     await waitFor(() => evaluate(`panes.get(${JSON.stringify(id)})?.atPrompt === true`), 'prompt ready before flood', 20000);
 
     // 많은 출력: 서비스 펌프의 흐름 제어가 창의 ack로 풀리며 끝까지 온다.
+    // 대량 출력 중 매 100ms마다 전체 스크롤백을 CDP로 복사하면 느린 CI 렌더러가 굶어 120초를 넘길 수 있으므로 마지막 40줄만 400ms 간격으로 확인한다.
     const started = Date.now();
     await evaluate(`(()=>{const p=panes.get(${JSON.stringify(id)});p.atPrompt=false;return api.input(p.id,'1..30000 | % { "flood-line-$_" }; echo SVC-FLOOD-DONE\\r').then(()=>true);})()`);
-    await waitFor(async () => /\nSVC-FLOOD-DONE\n/.test(await paneText(id) ?? ''), 'flood finished', 120000);
+    try {
+      await waitFor(async () => {
+        if (/\nSVC-FLOOD-DONE\n/.test(await tailText(id, 40) ?? '')) return true;
+        await sleep(300);
+        return false;
+      }, 'flood finished', 180000);
+    } catch (err) {
+      const tail = (await tailText(id, 8).catch(() => '') ?? '').trim();
+      throw new Error(`${err.message} (tail=${JSON.stringify(tail)})`);
+    }
     console.log('tg6 flood 30000 lines ms', Date.now() - started);
-    assert.match(await paneText(id), /flood-line-30000/);
+    assert.match(await tailText(id, 80), /flood-line-30000/);
 
     // 탭을 닫으면 서비스의 PTY도 끝난다.
     const conn = await cli();
