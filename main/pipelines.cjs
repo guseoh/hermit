@@ -39,7 +39,16 @@ function createPipelineStore({ folder, keep = 30 }) {
   async function atomicWrite(file, text) {
     await fs.mkdir(path.dirname(file), { recursive: true });
     const temp = file + '.tmp';
-    await fs.writeFile(temp, text, 'utf8');
+    const handle = await fs.open(temp, 'w');
+    try {
+      await handle.writeFile(text, 'utf8');
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    try {
+      await fs.copyFile(file, file + '.previous');
+    } catch {}
     await fs.rename(temp, file);
   }
 
@@ -110,6 +119,9 @@ function createPipelineStore({ folder, keep = 30 }) {
       if (data) { runs.set(entry.name, { ...data.run, savedAt: data.savedAt }); continue; }
       await fs.rename(file, file + '.broken').catch(() => {});
       noteBroken(entry.name + '/' + runFile);
+      // Phase 9B: 손상된 최신 파일은 .broken으로 격리하고 직전 정상 스냅샷(.previous)이 있으면 복원한다.
+      const prevData = await readRun(file + '.previous', entry.name);
+      if (prevData) { runs.set(entry.name, { ...prevData.run, savedAt: prevData.savedAt, recoveredFromPrevious: true }); }
     }
     // v1 한 파일: v2 폴더로 옮긴다. 폴더가 이미 있으면(옮기다 멈춘 경우) 폴더를 따르고 옛 파일만 치운다.
     for (const entry of entries) {

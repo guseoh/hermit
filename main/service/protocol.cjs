@@ -11,10 +11,12 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // 명령 분류. 새 명령은 여기에 넣어야 받는다(분류 없는 명령은 unknown-op).
 const classes = Object.freeze({
   read: new Set(['hello', 'ping', 'status', 'resolve', 'wait', 'pipeline', 'spaces', 'runtime', 'runtime-events', 'runtime-negotiate',
-    'tail', 'subscribe', 'unsubscribe', 'live', 'recovered', 'chat-live', 'chat-replay', 'jobs-state', 'output-read', 'inspect']),
+    'tail', 'subscribe', 'unsubscribe', 'live', 'recovered', 'chat-live', 'chat-replay', 'jobs-state', 'output-read', 'inspect',
+    'workflow-snapshot', 'workflow-subscribe']),
   report: new Set(['run-start', 'run-end', 'ack']),
   exec: new Set(['input', 'prompt', 'send-keys', 'agent-start', 'close', 'runtime-command', 'pty-spawn', 'pty-input', 'pty-resize',
-    'pty-close', 'claim', 'release', 'shutdown', 'chat-send', 'chat-abort', 'pty-launch']),
+    'pty-close', 'claim', 'release', 'shutdown', 'chat-send', 'chat-abort', 'pty-launch',
+    'workflow-start', 'workflow-pause', 'workflow-resume', 'workflow-retry', 'workflow-cancel', 'workflow-approve']),
   gui: new Set(['focus', 'focus-direction', 'browser', 'layout', 'rename', 'spawn', 'pipeline-control'])
 });
 function classify(op) {

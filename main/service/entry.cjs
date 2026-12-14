@@ -5,6 +5,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { createService } = require('./server.cjs');
+const { createWorkflowEngine } = require('./workflow-engine.cjs');
+const { createPipelineStore } = require('../pipelines.cjs');
 
 const [root, appDir, appVersion = '0.0.0'] = process.argv.slice(2);
 if (!root || !appDir) process.exit(2);
@@ -49,20 +51,28 @@ const chatFactory = process.env.HERMIT_SERVICE_CHAT === '0' ? null : ({ sendEven
   return require(path.join(appDir, 'main', 'chat-runner.cjs')).createChatRunner({ probe, shellExe, sendEvent });
 };
 
+const triggerAttention = () => {
+  // 개발·시험 실행은 창을 띄우지 않는다(HERMIT_SERVICE_ATTENTION=0). 1분에 한 번만.
+  if (process.env.HERMIT_SERVICE_ATTENTION === '0' || Date.now() - attentionAt < 60000) return;
+  attentionAt = Date.now();
+  const exe = process.env.HERMIT_GUI_EXE || process.execPath;
+  const args = process.env.HERMIT_GUI_EXE || !/electron(\.exe)?$/i.test(exe) ? ['--tray-only'] : [appDir, '--tray-only'];
+  const env = { ...process.env };
+  delete env.ELECTRON_RUN_AS_NODE;
+  try { spawn(exe, args, { detached: true, stdio: 'ignore', windowsHide: false, env }).unref(); log('attention: tray-only'); } catch (e) { log('attention failed ' + e.message); }
+};
+
+const workflowStore = createPipelineStore({ folder: path.join(root, 'runs', 'pipelines') });
+const workflowEngine = createWorkflowEngine({
+  store: workflowStore,
+  notifier: { notify: () => triggerAttention() }
+});
+
 const service = createService({
-  root, appVersion, idleMs, log, jobsHost, chatFactory, evidence: require('./evidence.cjs').capture, appDir,
+  root, appVersion, idleMs, log, jobsHost, chatFactory, workflowEngine, evidence: require('./evidence.cjs').capture, appDir,
   ptyFactory: (file, args, options) => pty.spawn(file, args, options),
   hookFactory: ({ directory, isPane, onEvent }) => createHookServer({ directory, script: path.join(appDir, 'agent-hook.ps1'), isPane, onEvent }),
-  onAttention: () => {
-    // 개발·시험 실행은 창을 띄우지 않는다(HERMIT_SERVICE_ATTENTION=0). 1분에 한 번만.
-    if (process.env.HERMIT_SERVICE_ATTENTION === '0' || Date.now() - attentionAt < 60000) return;
-    attentionAt = Date.now();
-    const exe = process.env.HERMIT_GUI_EXE || process.execPath;
-    const args = process.env.HERMIT_GUI_EXE || !/electron(\.exe)?$/i.test(exe) ? ['--tray-only'] : [appDir, '--tray-only'];
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    try { spawn(exe, args, { detached: true, stdio: 'ignore', windowsHide: false, env }).unref(); log('attention: tray-only'); } catch (e) { log('attention failed ' + e.message); }
-  },
+  onAttention: triggerAttention,
   onExit: reason => { log('exit ' + reason); setTimeout(() => process.exit(0), 50); }
 });
 
