@@ -36,13 +36,19 @@ module.exports=async({evaluate,command,assert,fixtures,sleep})=>{
         for(const type of ['mousePressed','mouseReleased'])await command('Input.dispatchMouseEvent',{type,x:target.x,y:target.y,button:'left',clickCount:1});
         const checks=await evaluate(`(()=>{
           const pop=__layoutPane.section.querySelector('.agent-strip-popover');
+          pop.querySelector('.cmp-model-toggle').click();
           const controls=[...pop.querySelectorAll('.cmp-pop-row,.cmp-effort-btn')];
           return [pop.matches(':popover-open'),!!pop.querySelector('.cmp-effort-btn'),controls.filter(el=>{
             el.scrollIntoView({block:'nearest'});return !__layoutCheck(el).ok;
           }).map(el=>el.textContent)];
         })()`);
         assert.deepEqual(checks,[true,true,[]],label);
-        for(const type of ['keyDown','keyUp'])await command('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+        const escape = async () => {
+          for(const type of ['keyDown','keyUp']) await command('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+        };
+        await escape();
+        assert.ok(await evaluate('__layoutPane.section.querySelector(".cmp-model-toggle") === document.activeElement'),label+' collapse');
+        await escape();
         assert.ok(await evaluate(`(()=>{
           const p=__layoutPane,cache=hermitComposerBar.capsCache;
           if(__layoutBefore)cache.set(p.agentName,__layoutBefore);else cache.delete(p.agentName);

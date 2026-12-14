@@ -83,6 +83,10 @@ function detachWorkspacePanel(panel) {
     panel.remove();
     parent.replaceWith(sibling);
   }
+  if (panel.dataset.maximized || (document.body.classList.contains('panel-maximized') && !leaves().some(leaf => leaf.dataset.maximized))) {
+    delete panel.dataset.maximized;
+    document.body.classList.remove('panel-maximized');
+  }
   if (lastFocusedPanel === panel) lastFocusedPanel = leaves()[0] ?? null;
   if (focusedPanel === panel) {
     const visible = leaves().find(leaf => leaf.getClientRects().length);
@@ -252,16 +256,23 @@ function workArea(panel) {
   // 탭 줄 오른쪽은 ⋯ 하나(설계 §3.3): 터미널 동작·분할·탭 검색·배치 프리셋·최대화·배치 저장을 이 메뉴와 단축키로 연다.
   const tools = document.createElement('div');
   tools.className = 'pane-bar-actions';
-  const zoomBadge = document.createElement('span');
+  const zoomBadge = document.createElement('button');
+  zoomBadge.type = 'button';
   zoomBadge.className = 'pane-zoom-badge';
-  zoomBadge.textContent = 'Z';
+  zoomBadge.textContent = '복원';
+  zoomBadge.setAttribute('aria-label', '집중 모드 종료 · 패널 복원');
   zoomBadge.title = '패인 최대화 중 · 클릭하거나 Ctrl+B z로 복원';
   zoomBadge.style.cursor = 'pointer';
-  zoomBadge.onclick = () => toggleMaximizedPanel(panel);
+  zoomBadge.onclick = () => {
+    toggleMaximizedPanel(panel);
+    menu.focus({preventScroll:true});
+  };
   const menu = iconButton('more', '메뉴 (분할·배치·터미널 동작)', () => showWorkspacePanelMenu(panel, menu));
   menu.setAttribute('aria-haspopup', 'menu');
   tools.append(zoomBadge, menu);
-  bar.append(indexBadge, area.strip, addGroup, spacer, area.actions, tools);
+  area.environment = document.createElement('span');
+  area.environment.className = 'pane-environment';
+  bar.append(indexBadge, area.environment, area.strip, addGroup, spacer, area.actions, tools);
   area.empty = document.createElement('div');
   area.empty.className = 'pane-empty';
   panel.prepend(bar);
@@ -323,6 +334,16 @@ function tabEffectiveLauncher(tab) {
   const running = tab.activePane ? window.hermitTerminalConfig?.runningAgent?.(tab.activePane) : null;
   return running || (tab.task?.provider ?? tab.activePane?.launcher);
 }
+function tabEnvironmentInfo(item) {
+  if (!item?.activePane) return null;
+  const profileId = item.profileId;
+  const profile = profileId && window.hermitProfiles?.list().find(p => p.id === profileId);
+  const launcher = profile?.launcher ?? item.activePane.launcher;
+  const label = profile && !profile.builtIn ? profile.name
+    : ({ shell: 'PS', pwsh: 'PWSH', gitbash: 'BASH', cmd: 'CMD', wsl: 'WSL' })[launcher] || '';
+  if (!label) return null;
+  return { label, detail: profile?.name || label };
+}
 function tabTooltip(item) {
   const running = !item.isAgentChat && item.activePane ? window.hermitTerminalConfig?.runningAgent?.(item.activePane) : null;
   const where = item.task?.worktree?.branch ?? item.activePane?.promptDirectory ?? item.activePane?.cwd ?? item.cwd;
@@ -334,12 +355,13 @@ function tabTooltip(item) {
   const modelLabel = effectiveAgent && modelRaw
     ? (window.hermitAgents?.displayModel?.(effectiveAgent, modelRaw, { resolved: resolvedAlias }) || modelRaw)
     : '';
+  const env = tabEnvironmentInfo(item);
   const kind = item.isAgentChat
     ? [hermitAgents.name(item.provider) || item.provider, modelLabel, '채팅'].filter(Boolean).join(' · ')
     : effectiveAgent
       ? [hermitAgents.name(effectiveAgent) || effectiveAgent, modelLabel, '터미널'].filter(Boolean).join(' · ')
       : item.activePane ? paneTitle(item.activePane.launcher) : '';
-  const meta = [kind, where].filter(Boolean).join(' · ');
+  const meta = [kind, env ? '시작 환경 · ' + env.detail : '', where].filter(Boolean).join(' · ');
   return tabLabel(item) + (meta ? '\n' + meta : '') + '\n가운데 클릭으로 닫기 · 두 번 클릭으로 이름 변경 · 끌어서 이동·분할';
 }
 function tabIcon(tab) {
@@ -408,6 +430,9 @@ function refreshTabGlyphs() {
     if (select && element.workspaceTab) {
       const nextTitle = tabTooltip(element.workspaceTab);
       if (select.title !== nextTitle) select.title = nextTitle;
+      const env = tabEnvironmentInfo(element.workspaceTab);
+      if (env) select.setAttribute('aria-description', '시작 환경 · ' + env.detail);
+      else select.removeAttribute('aria-description');
     }
   }
 }
@@ -415,12 +440,16 @@ function refreshTabGlyphs() {
 function renderWorkArea(area) {
   const ordered = orderedAreaTabs(area);
   area.tabOrder = ordered;
+  const env = tabEnvironmentInfo(area.current);
+  area.strip.parentElement.dataset.terminal = String(!!area.current?.activePane);
+  area.environment.textContent = env?.label || '';
+  area.environment.title = env ? '시작 환경 · ' + env.detail : '';
   area.strip.replaceChildren(...ordered.map(item => tabElement(item, area)));
   const allLeaves = leaves();
   area.panel.dataset.empty = String(!area.tabs.size);
   area.panel.dataset.singleTab = String(allLeaves.length > 1 && ordered.length <= 1);
   allLeaves.forEach((leaf, idx) => {
-    if (leaf.workArea?.indexBadge) leaf.workArea.indexBadge.textContent = allLeaves.length > 1 ? '#' + (idx + 1) : '';
+    if (leaf.workArea?.indexBadge) leaf.workArea.indexBadge.textContent = allLeaves.length > 1 ? String(idx + 1).padStart(2, '0') : '';
   });
   area.empty.hidden = !!area.tabs.size;
   if (!area.tabs.size) window.renderWelcome?.(area);
@@ -443,6 +472,8 @@ function tabElement(item, area) {
   label.className = 'work-tab-label';
   label.textContent = tabLabel(item);
   select.title = tabTooltip(item);
+  const env = tabEnvironmentInfo(item);
+  if (env) select.setAttribute('aria-description', '시작 환경 · ' + env.detail);
   const st = tabState(item);
   select.append(tabIcon(item), label, stateGlyph(st, tabDisplayState(item, st)));
   if (item.task) {

@@ -202,3 +202,41 @@ test('취소 후 실제 CLI 자식 프로세스와 실행 소유권이 모두 �
   assert.equal(runner.activeCount(),0);
   assert.deepEqual(events.map(e=>e.type),['aborted']);
 });
+
+test('D08: parseClaudeStreamEvent·parseCodexJsonEvent는 명시적 부모 도구 ID가 있을 때만 parentId를 전달한다', () => {
+  // Claude stream_event / assistant: parent_tool_use_id가 명시된 하위 도구만 parentId 포함
+  const cStreamRoot = parseClaudeStreamEvent(JSON.stringify({
+    type: 'stream_event',
+    parent_tool_use_id: null,
+    event: { type: 'content_block_start', content_block: { type: 'tool_use', id: 'tu-root', name: 'Agent' } }
+  }));
+  assert.equal(cStreamRoot[0].id, 'tu-root');
+  assert.equal(Object.hasOwn(cStreamRoot[0], 'parentId'), false, 'parent_tool_use_id가 null이면 parentId를 만들지 않는다');
+
+  const cStreamChild = parseClaudeStreamEvent(JSON.stringify({
+    type: 'stream_event',
+    parent_tool_use_id: 'tu-root',
+    event: { type: 'content_block_start', content_block: { type: 'tool_use', id: 'tu-child-1', name: 'Read' } }
+  }));
+  assert.equal(cStreamChild[0].parentId, 'tu-root');
+
+  const cAsstChild = parseClaudeStreamEvent(JSON.stringify({
+    type: 'assistant',
+    parent_tool_use_id: 'tu-root',
+    message: { content: [{ type: 'tool_use', id: 'tu-child-2', name: 'Bash', input: { command: 'npm test' } }] }
+  }));
+  assert.equal(cAsstChild[0].parentId, 'tu-root');
+
+  // Codex item.started: 명시적 parent_call_id / parent_item_id가 있을 때만 parentId 포함
+  const xRoot = parseCodexJsonEvent(JSON.stringify({
+    type: 'item.started',
+    item: { id: 'cx-1', type: 'command_execution', command: 'git status' }
+  }));
+  assert.equal(Object.hasOwn(xRoot[0], 'parentId'), false, '부모 ID가 없는 Codex 항목은 평탄 유지');
+
+  const xChild = parseCodexJsonEvent(JSON.stringify({
+    type: 'item.started',
+    item: { id: 'cx-2', type: 'mcp_tool_call', tool: 'search', parent_call_id: 'cx-1', arguments: '{}' }
+  }));
+  assert.equal(xChild[0].parentId, 'cx-1');
+});

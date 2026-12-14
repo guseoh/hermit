@@ -75,13 +75,13 @@
   gap: 0;
 }
 .workspace-panel {
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
   overflow: hidden;
   transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
 }
 .workspace-panel[data-focused="true"] {
-  border-color: color-mix(in srgb, var(--pane-border-active) 52%, var(--border-strong));
+  border-color: transparent;
 }
 .workspace-panel:not([data-focused="true"]) .terminal-pane {
   opacity: calc(1 - var(--inactive-dim));

@@ -87,6 +87,40 @@ export function latestPlanTurnId(turns) {
   return null;
 }
 
+const PLAN_STEP_SYMBOLS = Object.freeze({
+  done: '✓', running: '◌', verifying: '◌', failed: '×', blocked: '!', skipped: '–', pending: '○', ready: '○'
+});
+
+// D09 (§5.3·§5.7): 입력창 위 계획 체크리스트 요약.
+// 실제 실행 노드가 있을 때만 보이고, 완료 수는 오직 status === 'done'만 센다(실패·건너뜀 제외).
+export function formatPlanChecklist(run) {
+  const nodes = Array.isArray(run?.nodes) ? run.nodes : [];
+  if (!nodes.length) return { visible: false, summary: '', steps: '', detail: '' };
+  const done = nodes.filter(node => node.status === 'done').length;
+  const active = nodes.filter(node => node.status === 'running' || node.status === 'verifying');
+  const attention = !active.length && done < nodes.length
+    ? nodes.filter(node => node.status === 'failed' || node.status === 'blocked')
+    : [];
+  const labelFor = node => {
+    const retry = Number.isFinite(node.attempt) && node.attempt > 1 ? ` (#${node.attempt})` : '';
+    return `${node.title || node.id}${retry}`;
+  };
+  const summaryParts = [`${done}/${nodes.length} 완료`];
+  for (const node of active) {
+    summaryParts.push((node.status === 'verifying' ? '검증 중 ' : '실행 중 ') + labelFor(node));
+  }
+  for (const node of attention) {
+    summaryParts.push((node.status === 'failed' ? '실패 ' : '막힘 ') + labelFor(node));
+  }
+  const summary = summaryParts.join(' · ');
+  const steps = nodes.map(node => {
+    const symbol = PLAN_STEP_SYMBOLS[node.status] || '○';
+    return `${symbol} ${labelFor(node)}`;
+  }).join('   ');
+  const detail = [summary, steps].filter(Boolean).join(' · ');
+  return { visible: true, summary, steps, detail };
+}
+
 // 계획 카드 모양. overrides: { [nodeId]: { provider?, gate? } } (카드에서 고른 값, 고정).
 export function planCardModel(text, ctx = {}, overrides = {}) {
   const parsed = parsePlanFence(text);

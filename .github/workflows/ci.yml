@@ -30,5 +30,5 @@ jobs:
         run: npx --no install-electron
       - name: Test Electron workspace (core smoke)
         env:
-          HERMIT_SMOKE_ONLY: 10-shell-profiles,11-terminal-webgl,80-commit-box,9z7-pr-tab-usage-bar,t09-git-layout,t11-scroll-restore
+          HERMIT_SMOKE_ONLY: 10-shell-profiles,11-terminal-webgl,80-commit-box,9z7-pr-tab-usage-bar,t09-git-layout,t11-scroll-restore,zz-deep-charcoal
         run: node test/ui-smoke.cjs

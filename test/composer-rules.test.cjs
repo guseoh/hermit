@@ -100,3 +100,47 @@ test('모델 ID 검증·추론 옵션·컨텍스트 포맷·셸 패인 선택 �
   assert.equal(shouldShowSelectorRow({ mode: 'terminal', provider: 'claude' }), true);
   assert.equal(shouldShowSelectorRow({ mode: 'chat', provider: 'claude' }), true);
 });
+
+test('S5 V07: 세션 상세 통계에서 미조회(—), 실제 0, 0.01달러 미만, 추정(≈)을 구분한다', async () => {
+  const { formatEstimatedUsd, formatSessionPopoverStats, formatContextChip } = await load();
+
+  // 비용: 미조회 / 0 / 0.005 / 0.42
+  assert.equal(formatEstimatedUsd(undefined), '—');
+  assert.equal(formatEstimatedUsd(null), '—');
+  assert.equal(formatEstimatedUsd(-1), '—');
+  assert.equal(formatEstimatedUsd(0), '≈$0.00');
+  assert.equal(formatEstimatedUsd(0.005), '≈<$0.01');
+  assert.equal(formatEstimatedUsd(0.42), '≈$0.42');
+
+  // 세션 기록 객체는 있으나 턴·입출력 없음 -> 0턴으로 단정하지 않음
+  assert.deepEqual(
+    formatSessionPopoverStats({ provider: 'claude', model: 'claude-sonnet-4-6' }),
+    { hasTranscript: true, turns: '—', io: '—', cache: null, cost: '—' }
+  );
+
+  // 입력 0, 출력 미제공, 캐시 읽기만 128 -> 입력 0, 출력 '—', 캐시 쓰기 '—'
+  assert.deepEqual(
+    formatSessionPopoverStats({ provider: 'claude', input: 0, cacheRead: 128, estimatedCostUsd: 0 }),
+    { hasTranscript: true, turns: '—', io: '0 / —', cache: '128 / —', cost: '≈$0.00' }
+  );
+
+  // 화면 출처 전용 -> 기록 없음
+  assert.deepEqual(
+    formatSessionPopoverStats({ provider: 'claude', model: 'claude-sonnet-4-6', modelSource: 'screen' }),
+    { hasTranscript: false, turns: '기록 없음', io: '—', cache: null, cost: '—' }
+  );
+
+  // 실제 0턴·0.005달러
+  assert.deepEqual(
+    formatSessionPopoverStats({ provider: 'claude', turns: 0, input: 100, output: 0, estimatedCostUsd: 0.005 }),
+    { hasTranscript: true, turns: '0턴', io: '100 / 0', cache: null, cost: '≈<$0.01' }
+  );
+
+  // 컨텍스트 토큰만 있음 vs 창 크기도 있음
+  const noWin = formatContextChip({ contextTokens: 12000, contextWindow: null });
+  assert.equal(noWin.pct, null);
+  assert.equal(noWin.label, '12k');
+  const withWin = formatContextChip({ contextTokens: 12000, contextWindow: 200000 });
+  assert.equal(withWin.pct, 6);
+  assert.equal(withWin.label, '6%');
+});

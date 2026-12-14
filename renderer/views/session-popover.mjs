@@ -1,7 +1,7 @@
 // U4-C: 채팅·터미널 공통 세션 팝오버(폭 290px, 컨텍스트 원 클릭 시 열림).
 // 모델·컨텍스트 막대·턴/입력/출력 토큰·API 환산 어림값·출처/갱신 시각(추정 포함)·ID 복사.
 // 5시간·주간 한도는 상태 바에 이미 있으므로 넣지 않는다.
-import { formatShortTokens } from '../core/composer-rules.mjs';
+import { formatShortTokens, formatSessionPopoverStats } from '../core/composer-rules.mjs';
 import { computeQuotaDelta } from './session-tracker.mjs';
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
@@ -33,12 +33,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const h = Math.floor(mins / 60);
     const m = mins % 60;
     return m ? `${h}시간 ${m}분` : `${h}시간`;
-  }
-
-  function formatUsd(usd) {
-    if (!Number.isFinite(usd) || usd < 0) return '—';
-    if (usd < 0.01) return '< $0.01';
-    return '$' + usd.toFixed(2);
   }
 
   function close() {
@@ -106,7 +100,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     modelRow.append(mLbl, mVal);
     ctxSec.append(modelRow);
 
-    const hasCtx = Number.isFinite(session?.contextTokens);
+    const hasCtx = Number.isFinite(session?.contextTokens) && session.contextTokens >= 0;
     const hasWin = Number.isFinite(session?.contextWindow) && session.contextWindow > 0;
     const pct = hasCtx && hasWin ? Math.min(100, Math.round((session.contextTokens / session.contextWindow) * 100)) : null;
 
@@ -123,20 +117,22 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     barRow.append(cLbl, cVal);
     ctxSec.append(barRow);
 
-    const track = document.createElement('div');
-    track.className = 'sp-bar-track';
-    const fill = document.createElement('div');
-    fill.className = 'sp-bar-fill';
-    fill.style.width = (pct != null ? pct : 0) + '%';
-    if (pct != null && pct >= 80) fill.dataset.level = 'warn';
-    track.append(fill);
-    ctxSec.append(track);
+    if (pct != null) {
+      const track = document.createElement('div');
+      track.className = 'sp-bar-track';
+      const fill = document.createElement('div');
+      fill.className = 'sp-bar-fill';
+      fill.style.width = pct + '%';
+      if (pct >= 80) fill.dataset.level = 'warn';
+      track.append(fill);
+      ctxSec.append(track);
+    }
     frag.append(ctxSec);
 
     // E4: 이 세션이 쓴 한도(어림) + 세션 단위 기록(시작·경과·턴·입출력·캐시·어림값·모델 변경 이력)
     const statSec = document.createElement('div');
     statSec.className = 'sp-section';
-    const hasTranscript = Boolean(session && session.modelSource !== 'screen');
+    const stats = formatSessionPopoverStats(session);
     const isAgy = provider === 'agy';
     const currentQuota = window.hermitAgentUsage?.getQuotaSnapshot?.(provider) ?? null;
     const quotaDelta = computeQuotaDelta(session?.quotaAtStart, currentQuota, { concurrent: Boolean(session?.concurrentOtherSession) });
@@ -150,12 +146,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         const elapsed = formatElapsed(session.startedAt);
         rows.push(['시작 / 경과', elapsed ? `${startedText} · ${elapsed}` : startedText]);
       }
-      rows.push(['이 세션', hasTranscript ? `${session.turns ?? 0}턴` : '기록 없음']);
-      rows.push(['입력 / 출력', hasTranscript ? `${formatShortTokens(session.input ?? 0)} / ${formatShortTokens(session.output ?? 0)}` : '—']);
-      if (hasTranscript && ((session.cacheRead ?? 0) > 0 || (session.cacheWrite ?? 0) > 0)) {
-        rows.push(['캐시 읽기 / 쓰기', `${formatShortTokens(session.cacheRead ?? 0)} / ${formatShortTokens(session.cacheWrite ?? 0)}`]);
+      rows.push(['이 세션', stats.turns]);
+      rows.push(['입력 / 출력', stats.io]);
+      if (stats.cache) {
+        rows.push(['캐시 읽기 / 쓰기', stats.cache]);
       }
-      rows.push(['API 환산 어림값', hasTranscript && Number.isFinite(session?.estimatedCostUsd) ? formatUsd(session.estimatedCostUsd) : '—']);
+      rows.push(['API 환산 어림값', stats.cost]);
       rows.push(['이 세션이 쓴 한도(어림)', quotaDelta ? quotaDelta.text : '변화 없음']);
     }
     if (Array.isArray(session?.modelSwitches) && session.modelSwitches.length > 0) {

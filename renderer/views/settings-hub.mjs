@@ -811,7 +811,7 @@ function buildTerminalPane() {
   sizeRange.oninput = () => { update({ fontSize: Number(sizeRange.value) }); size.value = String(config().fontSize); };
   sizeWrap.append(sizeMinus, sizeRange, size, sizePlus);
   const autoCompactSplit = toggle(false, value => update({ autoCompactSplit: value }), '2분할 이상 시 자동 -1px 축소');
-  const lineHeight = numberInput(1, { min: 1, max: 1.8, step: 0.05 }, value => update({ lineHeight: value }), '줄 간격');
+  const lineHeight = numberInput(1, { min: 1, max: 1.8, step: 0.01 }, value => update({ lineHeight: value }), '줄 간격');
   lineHeight.dataset.key = 'lineHeight';
   const letterSpacing = numberInput(0, { min: -1, max: 3, step: 0.5 }, value => update({ letterSpacing: value }), '자간');
   letterSpacing.dataset.key = 'letterSpacing';
@@ -838,8 +838,56 @@ function buildTerminalPane() {
   linkModifier.dataset.key='linkModifier';
   const altScroll = toggle(true, value => update({ altScrollArrows: value }), '전체 화면 앱에서 휠을 화살표 키로 보내기');
   const keepScrollback = toggle(false, value => update({ keepScrollback: value }), '스크롤백 보존');
+  const presets = [
+    ['Balanced · 권장', 'JetBrains Mono', 14, 1.20],
+    ['Windows Native', 'Cascadia Mono', 14, 1.18],
+    ['Compact', 'Consolas', 13, 1.12],
+    ['Readable', 'JetBrains Mono', 15, 1.30],
+    ['Classic', 'D2Coding', 14, 1.20]
+  ].map(([name, fontFamily, fontSize, lineHeight]) => ({
+    name, patch: { fontFamily, fallbackFamily: 'D2Coding', fontSize, lineHeight }
+  }));
+  const combination = select([['','Custom'], ...presets.map(p => [p.name,p.name])], '', name => {
+    const preset = presets.find(p => p.name === name);
+    if (preset) update(preset.patch);
+    refresh();
+  }, '글꼴 조합');
+  combination.options[0].disabled = true;
+  const sample = el('div','terminal-font-sample');
+  const lines = [
+    '영문  0123456789  ABCD  0O  1lI  {} [] () =>',
+    '혼합  Hermit · 한글 · workspace.js · 53%',
+    '폭    |1234567890|', '      |가나다라마|', '      |AB한글1234|',
+    '┌────┬─────────┬──────┐', '│ ID │ 작업명  │ 상태 │',
+    '├────┼─────────┼──────┤', '│ 01 │ 검증    │ 완료 │', '└────┴─────────┴──────┘',
+    '조합  ㅎ → 하 → 한 → 한글    기호  ✓ ◌ ├─ └─'
+  ];
+  let preview;
+  let previewUnicode11 = null;
+  function syncSample() {
+    const value = config();
+    combination.value = presets.find(p => Object.entries(p.patch).every(([k,v]) => value[k] === v))?.name ?? '';
+    if (!sample.getClientRects().length) return;
+    const options = window.hermitTerminalConfig.options();
+    if (!preview) {
+      preview = new Terminal({ ...options, cols: 48, rows: lines.length, disableStdin: true, scrollback: 0, allowProposedApi: true });
+      preview.open(sample);
+      preview.write('\x1b[?25l' + lines.join('\r\n'));
+      window.hermitTerminalAddons?.load?.('unicode11').then(Addon => {
+        if (!Addon || !preview || previewUnicode11) return;
+        previewUnicode11 = new Addon();
+        preview.loadAddon(previewUnicode11);
+        preview.unicode.activeVersion = config().unicode11 ? '11' : '6';
+      }).catch(() => {});
+    } else {
+      preview.options = options;
+      if (previewUnicode11) preview.unicode.activeVersion = value.unicode11 ? '11' : '6';
+    }
+  }
+  window.hermitTerminalConfig.onChange(syncSample);
   pane.append(fonts,
     card('글꼴',
+      row('글꼴 조합', '설치 및 실제 적용 여부는 미리보기에서 확인 필요', combination),
       row('글꼴', '고정폭 글꼴 이름. 비우면 기본 글꼴.', font),
       row('한글 폴백', '영문 글꼴에 없는 한글을 그릴 글꼴. 고정폭 한글 글꼴(D2Coding 등)이 좋습니다.', fallback),
       row('크기', '상태바 Aa 칩, Ctrl+=·Ctrl+-·Ctrl+0, Ctrl+휠, 패인 개별(Ctrl+Alt+-/=)로도 바꿉니다.', sizeWrap),
@@ -847,6 +895,7 @@ function buildTerminalPane() {
       row('줄 간격', '1.0~1.8', lineHeight),
       row('자간', '-1~3px', letterSpacing),
       row('굵기', '보통 글자와 굵은 글자', (() => { const wrap = el('span', 'settings-hub-inline'); wrap.append(weight, boldWeight); return wrap; })())),
+    card('한글 정렬 미리보기', sample),
     card('커서와 화면',
       row('커서 모양', '', cursor),
       row('커서 깜빡임', '', blink),
@@ -867,6 +916,7 @@ function buildTerminalPane() {
       row('벨', '', bell)));
   function refresh() {
     const value = config();
+    requestAnimationFrame(syncSample);
     font.value = value.fontFamily;
     fallback.value = value.fallbackFamily;
     size.value = value.fontSize;

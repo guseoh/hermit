@@ -26,10 +26,58 @@ function stateText(item) {
   return { state, label };
 }
 
+function renderLayout(item) {
+  const { panels, rects } = currentSplitSnapshot;
+  const area = item.tab?.workArea;
+  const index = panels.indexOf(area?.panel);
+  const visible = area?.current === item.tab;
+  const { layout, card } = open;
+  const height = Math.min(120, Math.floor(card.clientHeight / 3), card.clientHeight - open.actions.offsetHeight - open.head.offsetHeight - 140);
+  const width = card.clientWidth - 24;
+  const names = panels.map((p,i) => i === index ? item.resolvedName || item.name : p.workArea.current?.name);
+  const focus = panels.findIndex(p => p.dataset.focused === 'true');
+  const key = JSON.stringify([rects, index, visible, focus, names, width, height]);
+  if (key === open.layoutKey) return open.location;
+  open.layoutKey = key;
+  layout.hidden = true;
+  layout.replaceChildren();
+  open.location = '';
+  if (index < 0 || rects.length < 2 || rects.some(r => !r.width || !r.height)) return '';
+  open.location = window.hermitSidebarModel?.computeLocationGlyph(rects, index, { visible })?.tooltip
+    || [item.location, visible ? '보이는 중' : '가려짐'].filter(Boolean).join(' · ');
+  if (height < 72 || width <= 0) return open.location;
+  const left = Math.min(...rects.map(r => r.left)), top = Math.min(...rects.map(r => r.top));
+  const w = Math.max(...rects.map(r => r.left + r.width)) - left;
+  const h = Math.max(...rects.map(r => r.top + r.height)) - top;
+  const scale = Math.min(width / w, height / h);
+  const x = v => Math.round((width - w * scale) / 2 + (v - left) * scale);
+  const y = v => Math.round((height - h * scale) / 2 + (v - top) * scale);
+  const cells = [];
+  for (const [i,r] of rects.entries()) {
+    const cw = x(r.left + r.width) - x(r.left), ch = y(r.top + r.height) - y(r.top);
+    if (cw < 26 || ch < 20) return open.location;
+    const cell = document.createElement('span');
+    cell.className = 'peek-cell';
+    cell.dataset.compact = String(cw < 56);
+    cell.dataset.input = String(i === focus);
+    if (i === index) cell.dataset.preview = visible ? 'visible' : 'hidden';
+    Object.assign(cell.style, { left: x(r.left)+'px', top: y(r.top)+'px', width: cw+'px', height: ch+'px' });
+    cell.textContent = String(i+1).padStart(2,'0') + (cw >= 56 && names[i] ? ' ' + names[i] : '');
+    cells.push(cell);
+  }
+  layout.style.height = height+'px';
+  layout.append(...cells);
+  layout.hidden = false;
+  return open.location;
+}
+
 function renderHead(item) {
   const head = open.head;
   const { state, label } = stateText(item);
-  const key = [item.agent, state, item.name, item.project].join('|');
+  const location = renderLayout(item) || item.location;
+  const liveRun = item.pane?.runId && typeof liveRuns !== 'undefined' ? liveRuns.get(item.pane.runId) : null;
+  const actionKey = [state, liveRun?.waitSeq ?? 0, liveRun?.waitKind ?? item.pane?.waitingKind ?? ''].join('|');
+  const key = [item.agent, state, item.name, item.project, location, actionKey].join('|');
   if (open.lastKey === key) return;
   open.lastKey = key;
   const glyphs = window.hermitGlyphs;
@@ -43,10 +91,13 @@ function renderHead(item) {
   name.textContent = item.resolvedName || item.name || window.hermitTerminalModel?.agentLabel?.(item.agent) || '터미널';
   const meta = document.createElement('small');
   meta.className = 'peek-meta';
-  meta.textContent = [label, item.project, item.location].filter(Boolean).join(' · ');
+  meta.textContent = [label, item.project, location].filter(Boolean).join(' · ');
   head.replaceChildren(icon, tile, name, meta);
   open.card.setAttribute('aria-label', '미리보기: ' + name.textContent + (label ? ' · ' + label : ''));
-  renderActions(item);
+  if (open.actionKey !== actionKey) {
+    open.actionKey = actionKey;
+    renderActions(item);
+  }
 }
 
 function renderActions(item) {
@@ -65,6 +116,10 @@ function tick() {
   if (!open) return;
   const item = itemFor(open.id);
   if (!item?.pane || !panes.has(item.pane.id)) { close(false); return; }
+  if (open.size !== innerWidth + '/' + innerHeight) {
+    open.size = innerWidth + '/' + innerHeight;
+    place(open.card, open.returnFocus);
+  }
   renderHead(item);
   const text = screenText(item.pane);
   if (text !== open.lastText) {
@@ -129,15 +184,17 @@ function openPeek(item, anchor) {
   screen.setAttribute('aria-label', '터미널 화면(읽기 전용)');
   const actions = document.createElement('footer');
   actions.className = 'peek-actions';
-  card.append(head, screen, actions);
+  const layout = document.createElement('div');
+  layout.className = 'peek-layout';
+  layout.setAttribute('aria-hidden', 'true');
+  card.append(head, layout, screen, actions);
   card.addEventListener('keydown', event => {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
     else if (event.key === 'Enter' && !event.target.closest('button')) { event.preventDefault(); event.stopPropagation(); goTo(); }
     else if (event.key === ' ' && event.target === screen) { event.preventDefault(); close(); }
   });
   document.body.append(card);
-  open = { id: item.id, card, screen, head, actions, returnFocus: anchor ?? document.activeElement, timer: 0, lastText: null, lastKey: null };
-  place(card, anchor);
+  open = { id: item.id, card, layout, screen, head, actions, returnFocus: anchor ?? document.activeElement, timer: 0, lastText: null, lastKey: null };
   tick();
   open.screen.scrollTop = open.screen.scrollHeight;
   open.timer = setInterval(tick, refreshMs);

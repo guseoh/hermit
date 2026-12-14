@@ -104,7 +104,9 @@ module.exports=async({evaluate,command,waitFor,sleep,assert,profile,fixtures,fs,
     await sleep(300);
     const modelPoint=await point('__g2.p.section.querySelector(".agent-strip-model")');
     await click(modelPoint);
-    await waitFor(()=>evaluate('!!__g2.p.section.querySelector(".agent-strip-popover:popover-open [data-model-id=sonnet]")'),'G2 model popover open',3000).catch(()=>{});
+    await waitFor(()=>evaluate('!!__g2.p.section.querySelector(".agent-strip-popover:popover-open .cmp-model-toggle")'),'G2 model popover open',3000).catch(()=>{});
+    await click(await point('__g2.p.section.querySelector(".cmp-model-toggle")'));
+    await waitFor(()=>evaluate('!!__g2.p.section.querySelector(".agent-strip-popover:popover-open [data-model-id=sonnet]")'),'G2 model list open',3000).catch(()=>{});
     await sleep(300);
     const sonnetPoint=await evaluate(`(()=>{const el=__g2.p.section.querySelector("[data-model-id=sonnet]");el?.scrollIntoView({block:'center'});const r=el?.getBoundingClientRect()??{left:0,top:0,width:0,height:0};return {x:r.left+r.width/2,y:r.top+r.height/2,open:!!__g2.p.section.querySelector('.agent-strip-popover:popover-open')};})()`);
     await click(sonnetPoint);

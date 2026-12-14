@@ -1,6 +1,6 @@
 // T10: 모델·추론 메뉴를 실제 마우스·키보드 사건으로 고른다. 두 경로가 같은 결과를 내고, 더블클릭·연타·누르고 있는 Enter에도
 // 설정 적용은 한 번만 나간다. 메뉴는 열릴 때 고른 항목에 초점을 두고, 적용·Esc 뒤 초점은 원래 단추로 돌아온다.
-module.exports = async ({ command, evaluate, assert, fixtures, sleep, waitFor }) => {
+module.exports = async ({ command, evaluate, assert, fixtures, sleep, waitFor, shot }) => {
   const cwd = JSON.stringify(fixtures[0].cwd);
   const click = async (point, count = 1) => {
     for (let n = 1; n <= count; n++) for (const type of ['mousePressed', 'mouseReleased'])
@@ -8,7 +8,7 @@ module.exports = async ({ command, evaluate, assert, fixtures, sleep, waitFor })
   };
   const key = async (name, { repeat = 0 } = {}) => {
     const info = { Enter: { code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' }, ' ': { code: 'Space', windowsVirtualKeyCode: 32, text: ' ' },
-      ArrowDown: { code: 'ArrowDown', windowsVirtualKeyCode: 40 }, Escape: { code: 'Escape', windowsVirtualKeyCode: 27 } }[name];
+      ArrowRight: { code:'ArrowRight', windowsVirtualKeyCode:39 }, ArrowDown: { code: 'ArrowDown', windowsVirtualKeyCode: 40 }, Escape: { code: 'Escape', windowsVirtualKeyCode: 27 } }[name];
     await command('Input.dispatchKeyEvent', { type: 'keyDown', key: name, ...info });
     for (let i = 0; i < repeat; i++) await command('Input.dispatchKeyEvent', { type: 'keyDown', key: name, autoRepeat: true, ...info });
     await command('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code: info.code, windowsVirtualKeyCode: info.windowsVirtualKeyCode });
@@ -39,14 +39,25 @@ module.exports = async ({ command, evaluate, assert, fixtures, sleep, waitFor })
     await loaded();
     let s = await state();
     assert.equal(s.open, true, 'mouse open');
+    await shot('v3-model-summary');
+    assert.equal(s.focus, 'cmp-model-toggle');
+    await click(await at('.cmp-model-toggle'));
+    s = await state();
     assert.equal(s.focus, '', 'mouse open focuses chosen row (CLI 기본값 행 data-model-id="")');
+    await shot('v3-model-list');
     await click(await at('.cmp-effort-btn[data-effort=high]'), 2);                 // 더블클릭
     const models = await evaluate(`[...__t10.pane.section.querySelectorAll('.agent-strip-popover [data-model-id]')].map(r=>r.dataset.modelId).filter(Boolean)`);
     assert.ok(models.length >= 2, 'models ' + models);
-    await click(await at(`[data-model-id="${models[0]}"]`), 2);
+    // 행 선택 직후 목록이 접히므로 같은 좌표는 터미널을 가리킨다. 다시 펼쳐 동일 ID를 재선택한다.
+    for (let n = 0; n < 2; n++) {
+      if (n) await click(await at('.cmp-model-toggle'));
+      await click(await at(`[data-model-id="${models[0]}"]`));
+      assert.equal((await state()).focus, 'cmp-model-toggle');
+    }
     s = await state();
     assert.deepEqual([s.model, s.effort, s.calls], [models[0], 'high', 0], 'mouse draft');
-    const apply = await evaluate(`(()=>{const b=[...__t10.pane.section.querySelectorAll('.cmp-model-actions button')].find(b=>b.textContent==='다음 시작에 적용'); b.scrollIntoView({block:'nearest'}); const r=__t10.vis(b); return {x:r.x,y:r.y};})()`);
+    const apply = await evaluate(`(()=>{const b=[...__t10.pane.section.querySelectorAll('.cmp-model-actions button')].find(b=>b.textContent==='다음 시작에 적용'); b.scrollIntoView({block:'nearest'}); return __t10.vis(b);})()`);
+    assert.ok(apply.ok, JSON.stringify(apply));
     await click(apply);
     await sleep(60);
     s = await state();
@@ -60,6 +71,9 @@ module.exports = async ({ command, evaluate, assert, fixtures, sleep, waitFor })
     await key('Enter', { repeat: 3 });                                               // 누르고 있어도 한 번만 열림
     await loaded();
     s = await state();
+    assert.equal(s.focus, 'cmp-model-toggle');
+    await key('Enter');
+    s = await state();
     assert.deepEqual([s.open, s.focus], [true, ''], 'keyboard open focuses chosen row');
     // 모델 행까지 화살표로 이동 후 Enter(반복 포함).
     const maxSteps = await evaluate("__t10.pane.section.querySelectorAll('.agent-strip-popover button:not(:disabled)').length");
@@ -69,8 +83,9 @@ module.exports = async ({ command, evaluate, assert, fixtures, sleep, waitFor })
     }
     assert.equal((await state()).focus, models[1], 'arrow reaches model row');
     await key('Enter', { repeat: 4 });
-    await evaluate(`__t10.pane.section.querySelector('.cmp-effort-btn[data-effort=medium]').focus(); 0`);
-    await key(' ');
+    await evaluate(`__t10.pane.section.querySelector('.cmp-effort-track').focus(); 0`);
+    await key('ArrowRight');
+    await key('ArrowRight');
     s = await state();
     assert.deepEqual([s.model, s.effort, s.calls], [models[1], 'medium', 1], 'keyboard draft');
     await evaluate(`[...__t10.pane.section.querySelectorAll('.cmp-model-actions button')].find(b=>b.textContent==='다음 시작에 적용').focus(); 0`);
