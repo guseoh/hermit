@@ -631,85 +631,51 @@ export function createModelPopoverController({
       const selected = levels.findIndex(opt => opt.value === ctx.effort);
       const track = document.createElement('div');
       track.className = 'cmp-effort-track';
-      const tick = opt => {
+      const tick = (opt, isRadio = false) => {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'cmp-effort-btn';
         b.dataset.effort = opt.value ?? 'default';
-        b.setAttribute('aria-pressed', String((ctx.effort ?? null) === opt.value));
+        const isSelected = (ctx.effort ?? null) === opt.value;
+        b.setAttribute('aria-pressed', String(isSelected));
+        if (isRadio) {
+          b.setAttribute('role', 'radio');
+          b.setAttribute('aria-checked', String(isSelected));
+        }
         b.textContent = opt.label;
         b.title = opt.value ? opt.label : 'CLI 기본값 (추가 인수 없음)' + (cliConfig?.effort ? ' · '+cliConfig.effort : '');
-        b.onclick = event => {
-          // Multi-step pointer input is owned by the track. A click can still follow Esc + release.
-          if (opt.value != null && levels.length > 1 && event.detail > 0) return;
-          choose({effort:opt.value});
-        };
+        b.onclick = () => choose({effort:opt.value});
         return b;
       };
-      seg.append(tick(efforts[0]));
+      seg.append(tick(efforts[0], false));
       for (const opt of levels) {
-        const b = tick(opt);
-        if (levels.length > 1) b.tabIndex = -1;
+        const b = tick(opt, levels.length > 1);
         track.append(b);
       }
       const paint = i => {
         label.textContent = levels[i]?.label ?? (ctx.effort ? '추론 수준 재선택' : '추론 기본');
-        track.style.setProperty('--fill', (i < 0 ? 0 : 100*i/(levels.length-1))+'%');
-        for (const [n,b] of [...track.children].entries()) b.dataset.thumb = String(i === n);
-        track.setAttribute('aria-valuenow', String(i+1));
-        track.setAttribute('aria-valuetext', label.textContent + (i < 0 ? '' : ' · '+levels.length+'단계 중 '+(i+1)));
+        for (const [n,b] of [...track.children].entries()) {
+          const on = i === n;
+          b.dataset.thumb = String(on);
+          b.setAttribute('aria-pressed', String(on));
+          if (levels.length > 1) b.setAttribute('aria-checked', String(on));
+        }
       };
       if (levels.length > 1) {
         track.tabIndex = 0;
-        track.setAttribute('role','slider');
+        track.setAttribute('role','radiogroup');
         track.setAttribute('aria-label','추론 강도');
-        track.setAttribute('aria-valuemin','0');
-        track.setAttribute('aria-valuemax',String(levels.length));
-        track.style.setProperty('--inset', (50/levels.length)+'%');
         track.onkeydown = e => {
           if (e.isComposing || !['ArrowLeft','ArrowRight'].includes(e.key)) return;
           e.preventDefault();
           e.stopPropagation();
-          if (cancelDrag) return;
           const i = selected < 0 ? 0 : selected + (e.key === 'ArrowLeft' ? -1 : 1);
           if (levels[i]) choose({effort:levels[i].value});
-        };
-        track.onpointerdown = e => {
-          if (e.button !== 0 || cancelDrag) return;
-          e.preventDefault();
-          track.focus({preventScroll:true});
-          track.setPointerCapture(e.pointerId);
-          const position = event => {
-            const r = track.getBoundingClientRect();
-            return Math.min(levels.length-1,Math.max(0,Math.floor((event.clientX-r.left)*levels.length/r.width)));
-          };
-          cancelDrag = () => {
-            cancelDrag = null;
-            track.onpointermove = track.onpointerup = track.onpointercancel = track.onlostpointercapture = null;
-            if (track.hasPointerCapture(e.pointerId)) track.releasePointerCapture(e.pointerId);
-            paint(selected);
-          };
-          track.onpointercancel = track.onlostpointercapture = cancelDrag;
-          track.onpointermove = event => { if (event.pointerId === e.pointerId) paint(position(event)); };
-          track.onpointerup = event => {
-            if (event.pointerId !== e.pointerId) return;
-            const opt = levels[position(event)];
-            cancelDrag();
-            render();
-            if (open && track.isConnected) choose({effort:opt.value});
-          };
-          paint(position(e));
         };
         paint(selected);
       } else label.textContent = selected < 0 ? '추론 기본' : levels[0].label + ' · 고정 지원';
       seg.append(track);
       frag.append(seg);
-      if (levels.length > 1) {
-        const legend = document.createElement('div');
-        legend.className = 'cmp-pop-note';
-        legend.textContent = levels.map(level => level.label).join(' · ');
-        frag.append(legend);
-      }
     }
 
     const preview = document.createElement('div');
@@ -738,7 +704,11 @@ export function createModelPopoverController({
         selected.textContent='선택 중  '+(ctx.model ? resolveDisplayWithAlias(provider,ctx.model) : '기본')+' · '+(effortShortLabel(ctx.effort)||'기본');
         frag.insertBefore(selected,preview);
       }
-      if (invalid) preview.textContent = removed ? '제거된 모델입니다. 다른 모델을 선택하세요.' : '이 모델에 맞는 추론 수준을 선택하세요.';
+      if (invalid) {
+        preview.textContent = removed
+          ? '제거된 모델입니다. 다른 모델을 선택하세요.'
+          : `기존 추론 단계(${effortShortLabel(ctx.effort)})는 선택한 모델에서 지원하지 않아 재선택이 필요합니다.`;
+      }
       const action = (text,fn,disabled=false) => {
         const button = document.createElement('button');
         button.type = 'button';
@@ -764,7 +734,7 @@ export function createModelPopoverController({
       action('다음 시작에 적용',()=>commit(true),disabled);
       const pane = current.pane;
       const session = current.session;
-      const busy = ['working','waiting'].includes(pane?.hookState) || pane?.commandRunning || window.hermitModelSwitch?.isInputDirty(pane?.id);
+      const busy = ['working','waiting'].includes(pane?.hookState) || ['working','waiting'].includes(pane?.detectedState) || pane?.commandRunning || window.hermitModelSwitch?.isInputDirty(pane?.id);
       const resume = canRestartResume({provider,actions:window.hermitAgents.actions(provider),
         sessionId:session?.sessionId || pane?.session?.id || pane?.tab?.task?.sessionId || pane?.tab?.task?.threadId,
         hasTranscript:!!(session && session.modelSource!=='screen' && (session.turns || session.model || session.sessionId)),
