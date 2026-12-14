@@ -52,7 +52,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       chip.dataset.empty = String(n === 0);
       chip.querySelector('.state-chip-count').textContent = String(n);
       let label = def.label;
-      if (def.id === 'working' && n) {
+      if (def.id === 'working') {
         const cli = items.filter(i => i.state === 'running').length;
         if (cli) label = cli === n ? '실행 중' : '작업·실행';
         chip.querySelector('.state-chip-label').textContent = label;
@@ -64,6 +64,20 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     host.dataset.single = String(visibleCount === 1);
     host.hidden = visibleCount === 0;
+    let attention = document.getElementById('session-attention-filter');
+    if (!attention) {
+      attention = document.createElement('button');
+      attention.id = 'session-attention-filter';
+      attention.type = 'button';
+      host.before(attention);
+    }
+    const total = counts.waiting + counts.failed + counts.done;
+    const active = activeFilter === 'attention';
+    attention.hidden = !active && total === 0;
+    attention.textContent = active ? '전체로 돌아가기 · 확인 대상 ' + total : '확인할 항목 ' + total + '개 모아보기';
+    attention.setAttribute('aria-pressed', String(active));
+    attention.title = '입력 대기 ' + counts.waiting + ' · 실패 ' + counts.failed + ' · 완료 ' + counts.done;
+    attention.onclick = () => onSelect(active ? 'all' : 'attention');
   }
 
   window.hermitSidebarChips = { render };

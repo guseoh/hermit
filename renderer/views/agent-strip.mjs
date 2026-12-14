@@ -375,7 +375,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const cliConfig = ensureCliConfig(provider, () => sync());
       const modelUnsupported = caps?.model?.supported === false;
       const effectiveEffort = ctx.session?.effort || ctx.effort;
-      const effPart = ctx.session?.effort ? effortShortLabel(effectiveEffort) : ctx.effort ? '설정 ' + effortShortLabel(ctx.effort) : '기본 · 실측 미확인';
+      const effPart = ctx.session?.effort ? effortShortLabel(effectiveEffort) : ctx.effort ? '설정 ' + effortShortLabel(ctx.effort) : '기본 · 현재 미확인';
       const mLabel = modelDisplayLabel(provider, modelUnsupported ? null : ctx.model, ctx.session, cliConfig);
       renderModelLabel(modelText, mLabel, effPart);
       modelBtn.disabled = false;

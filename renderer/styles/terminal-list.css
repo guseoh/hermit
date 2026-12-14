@@ -1187,12 +1187,19 @@ body.compact-workspaces-panel #compact-rail { display: flex; }
 /* Prefer the repository name when the branch and counters compete for width. */
 .space-group-head .space-group-branch { flex-shrink: 4; font-size: 11px; }
 .space-group-head .space-group-name { font-weight: 600; }
-#terminal-state-filter[data-single="true"] { grid-template-columns: 1fr; }
+#session-attention-filter:not([hidden]) {
+  margin: 3px 8px; padding: 6px 10px; font-size: 12px; text-align: left;
+  color: var(--foreground); border-radius: 6px;
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+#session-attention-filter:hover, #session-attention-filter[aria-pressed="true"] { text-decoration: underline; }
 #terminal-state-filter[data-single="true"] .state-chip-tile:not([hidden]) {
-  flex-direction: row; justify-content: flex-start; gap: 8px; padding-inline: 10px;
+  max-width: none; height: 32px; min-height: 32px; flex-direction: row; justify-content: flex-start; gap: 8px; padding-inline: 10px;
 }
 
 .agent-result-summary { padding: 12px; border-bottom: 1px solid var(--border); font-size: 12px; line-height: 1.7; }
 .agent-result-summary > div { display: grid; grid-template-columns: 72px minmax(0,1fr); overflow-wrap: anywhere; }
 .agent-result-summary strong { color: var(--muted-foreground); font-weight: 500; }
 .agent-result-summary > div:first-child { font-weight: 600; margin-bottom: 5px; }
+
+dialog[aria-label="의존 관계와 실행 이력"] button[aria-pressed="true"] { outline: 2px solid var(--ring); outline-offset: 1px; }

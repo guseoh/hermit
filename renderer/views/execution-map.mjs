@@ -17,6 +17,11 @@ export function showExecutionMap(run, labels, summary) {
   add(dialog,'strong','실행 이력 · '+new Date().toLocaleTimeString('ko-KR')+' 기준');
   const nodes=run.nodes, path=executionPath(nodes);
   add(dialog,'p',path.ms ? '최장 경로 · '+path.ids.join(' → ')+' · '+(path.ms/1000).toFixed(1)+'초 (현재 시도 중 종료 시각이 있는 구간 합계)' : '종료된 시도의 시간이 기록되면 최장 경로를 표시합니다.');
+  const pending=nodes.filter(n=>n.status==='pending');
+  const impact=nodes.filter(n=>!['done','skipped'].includes(n.status)).map(n=>({
+    n,count:pending.filter(child=>child.dependsOn?.includes(n.id)).length
+  })).sort((a,b)=>b.count-a.count)[0];
+  if(impact?.count) add(dialog,'p','직접 대기 작업이 가장 많은 단계 · '+impact.n.title+' ('+impact.count+'개)');
   const grid=add(dialog,'div','');
   grid.style.cssText='position:relative;overflow:auto;padding:4px 0 10px';
   const positions=new Map();
@@ -37,6 +42,8 @@ export function showExecutionMap(run, labels, summary) {
     add(detail,'div','후속 작업 · '+(nodes.filter(v=>v.dependsOn?.includes(n.id)).map(v=>v.title).join(', ') || '없음'));
     add(detail,'div','담당 · '+[n.assignment?.provider||n.provider,n.assignment?.model||n.model].filter(Boolean).join(' / ')+ ' · 변경 파일 '+(n.changed?.length??0)+'개');
     if(n.verify) add(detail,'div',(n.verify.required?'필수':'선택')+' 검사 · '+n.verify.profile+' · '+(n.verifyResult?.verdict||'기록 없음'));
+    if(n.worktreePath) add(detail,'div','작업 폴더 · '+n.worktreePath);
+    if(n.changed?.length) add(detail,'div','변경 · '+n.changed.slice(0,8).join(', ')+(n.changed.length>8?' 외 '+(n.changed.length-8)+'개':''));
     if(n.error) add(detail,'div',String(n.error).slice(0,350));
     for(const b of canvas.querySelectorAll('button')) b.setAttribute('aria-pressed',String(b.dataset.id===n.id));
   }

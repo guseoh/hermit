@@ -667,11 +667,19 @@ function buildNoteTab(note) {
     collapse.textContent = compact ? '도구 펼치기' : '도구 접기';
     localStorage.setItem('hermit-note-compact',String(compact));
   });
-  if (localStorage.getItem('hermit-note-compact') === 'true') {
+  const compactPreference = localStorage.getItem('hermit-note-compact');
+  if (compactPreference === 'true') {
     host.classList.add('note-compact');collapse.textContent = '도구 펼치기';
   }
   statusBar.append(collapse);
   host.append(statusBar,toolbar, fields);
+  if (compactPreference === null) requestAnimationFrame(() => {
+    if (!host.isConnected || localStorage.getItem('hermit-note-compact') !== null) return;
+    if (host.clientHeight > 0 && host.clientHeight <= 260 && !toolbar.contains(document.activeElement)) {
+      host.classList.add('note-compact');
+      collapse.textContent = '도구 펼치기';
+    }
+  });
   const tab = { ...note, text: note.text ?? '', dirty: false, mtimeMs: note.mtimeMs ?? null, savedAt: null, host, icon: 'note' };
   let richEditor = null;
   let saveTimer = 0;

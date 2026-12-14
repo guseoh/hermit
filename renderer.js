@@ -786,6 +786,16 @@ function renderAgentSummary(pane, list) {
     row.append(label,document.createTextNode(String(value)));
     fragment.append(row);
   }
+  if (window.hermitPeek?.open) {
+    const peek = document.createElement('button');
+    peek.type = 'button';
+    peek.textContent = '터미널 미리보기';
+    peek.onclick = () => {
+      if (panes.get(item.id) === pane) window.hermitPeek.open(item, peek);
+    };
+    fragment.append(peek);
+  }
+  if (old && old.contains(document.activeElement)) return true;
   box.replaceChildren(fragment);
   if (!old) list.prepend(box);
   return true;
