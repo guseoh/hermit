@@ -73,6 +73,24 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     attention.setAttribute('aria-pressed', String(active));
     attention.title = '입력 대기 ' + counts.waiting + ' · 실패 ' + counts.failed + ' · 완료 ' + counts.done;
     attention.onclick = () => onSelect(active ? 'all' : 'attention');
+
+    // Phase 7B: 확인함(Inbox) 인라인 진입 버튼(배지는 미해결/미확인 사건 수, 필터는 세션 수로 구분).
+    let inboxBtn = document.getElementById('session-inbox-toggle');
+    if (!inboxBtn) {
+      inboxBtn = document.createElement('button');
+      inboxBtn.id = 'session-inbox-toggle';
+      inboxBtn.type = 'button';
+      inboxBtn.className = 'ghost sidebar-inbox-toggle';
+      attention.after(inboxBtn);
+    }
+    window.hermitInbox?.syncFromItems?.(items);
+    const inboxCounts = window.hermitInbox?.counts?.() ?? { badgeEvents: total };
+    const inboxOpen = Boolean(window.hermitInbox?.isOpen?.());
+    inboxBtn.hidden = !inboxOpen && inboxCounts.badgeEvents === 0;
+    inboxBtn.textContent = inboxOpen ? '트리로 돌아가기' : `확인함 (${inboxCounts.badgeEvents})`;
+    inboxBtn.setAttribute('aria-pressed', String(inboxOpen));
+    inboxBtn.title = `미해결·미확인 사건 ${inboxCounts.badgeEvents}건 (필터 세션 ${total}개)`;
+    inboxBtn.onclick = () => window.hermitInbox?.toggle?.();
   }
 
   window.hermitSidebarChips = { render };

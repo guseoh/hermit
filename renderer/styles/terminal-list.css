@@ -511,6 +511,57 @@
   padding: 0 6px;
   font-size: var(--text-2xs);
 }
+.sidebar-inbox-toggle {
+  width: calc(100% - 16px);
+  margin: 0 8px 4px;
+  min-height: 24px;
+  font-size: var(--text-2xs);
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+.sidebar-inbox-view {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 8px 12px;
+}
+.sidebar-inbox-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-xs);
+}
+.sidebar-inbox-section {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.sidebar-inbox-section-title {
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  color: var(--muted-foreground);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.sidebar-inbox-row {
+  width: 100%;
+  text-align: left;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--foreground);
+  font-size: var(--text-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sidebar-inbox-row:hover { background: var(--accent); }
+.sidebar-inbox-row[data-read="true"] { opacity: 0.72; }
+.sidebar-inbox-row[aria-current="true"] { border-color: var(--pane-border-active); background: var(--accent); }
 .pipeline-group-rows .terminal-row {
   position: relative;
   padding-left: 32px;

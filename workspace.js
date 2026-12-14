@@ -945,6 +945,17 @@ function tasksSidebar() {
     notice.append(msg, clearBtn);
     nodes.unshift(notice);
   }
+  if (window.hermitInbox?.isOpen?.()) {
+    window.hermitInbox.syncFromItems(all);
+    window.hermitInbox.renderInboxInto(rowsHost, {
+      onClose: () => tasksSidebar(),
+      onJump: ev => {
+        const match = all.find(it => it.id === ev.sessionId);
+        if (match) goToTerminal(match);
+      }
+    });
+    return;
+  }
   syncSidebarRows(rowsHost, nodes);
   if (focusedRow && !rowsHost.contains(focusedRow)) rowsHost.querySelector('[data-terminal-row="' + CSS.escape(focusedRow.dataset.terminalRow) + '"] .terminal-row-main')?.focus({ preventScroll: true });
   const totalProjects = new Set([
