@@ -41,7 +41,7 @@ function createServiceHost({
     } else if (ev === 'gap') {
       const item = attached.get(data.id);
       if (!item || data.to <= item.offset) return;
-      onOutput(data.id, gapLine(data));
+      onOutput(data.id, gapLine({ ...data, from: item.offset }));
       item.offset = Math.max(item.offset, data.to);
     } else if (ev === 'exit') {
       if (!attached.has(data.id)) return;
@@ -64,7 +64,11 @@ function createServiceHost({
 
   async function open() {
     const { info } = await ensureImpl({ root, appDir, execPath, appVersion, env, entry });
-    const next = await connectImpl(info, { kind: 'gui', version: appVersion, onEvent, onClose: () => { if (conn === next) { conn = null; reconnect(); } } });
+    let next;
+    next = await connectImpl(info, { kind: 'gui', version: appVersion,
+      // A late event from the disconnected transport cannot finish its replacement.
+      onEvent: (...args) => { if (next && conn === next) onEvent(...args); },
+      onClose: () => { if (next && conn === next) { conn = null; reconnect(); } } });
     return next;
   }
 
@@ -212,7 +216,11 @@ function createServiceHost({
       replaying.set(chatId, []);
       try {
         const result = await c.request('chat-replay', { chatId });
-        if (!result.events.length) return { active: !!result.active, events: 0, trimmed: false };
+        if (!result.events.length) {
+          // A live delta may have arrived while the empty snapshot was in flight.
+          for (const item of replaying.get(chatId) ?? []) onChat(item.payload);
+          return { active: !!result.active, events: 0, trimmed: !!result.trimmed };
+        }
         // 맨 앞의 resume 표시를 받은 탭만 턴을 비우고 이어 받는다(그 전에 온 사건은 받을 턴이 없어 버려지고, 재생에 다시 들어 있다).
         onChat({ chatId, type: 'resume', trimmed: !!result.trimmed, active: !!result.active });
         for (const ev of result.events) { const { seq, ...payload } = ev; onChat(payload); }

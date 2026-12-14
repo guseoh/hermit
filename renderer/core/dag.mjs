@@ -286,6 +286,7 @@ const resetRunFields = node => {
   node.conflictFiles = [];
   node.scopeViolations = [];
   node.acceptScope = false;
+  node.verifyResult = null;
   node.summaryLine = '';
 };
 
