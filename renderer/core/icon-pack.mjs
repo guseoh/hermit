@@ -50,7 +50,17 @@ export const nerdIcons = {
   'arrow-up': '\uf062',
   'arrow-down': '\uf063',
   upload: '\uf093',
-  code: '\uf121'
+  code: '\uf121',
+  'worktree-shell': '\ue725',
+  'shield-alert': '\uf132',
+  'message-circle-question': '\uf059',
+  eye: '\uf06e',
+  workflow: '\uf0e8',
+  gauge: '\uf0e4',
+  'file-text': '\uf15c',
+  'square-terminal': '\uf489',
+  'file-pen': '\uf044',
+  wrench: '\uf0ad'
 };
 
 export const asciiIcons = {
@@ -101,7 +111,17 @@ export const asciiIcons = {
   'arrow-up': '^',
   'arrow-down': 'v',
   upload: '^',
-  code: '<>'
+  code: '<>',
+  'worktree-shell': 'wt',
+  'shield-alert': '!?',
+  'message-circle-question': '?',
+  eye: 'oo',
+  workflow: 'dg',
+  gauge: 'ms',
+  'file-text': 'tx',
+  'square-terminal': '>_',
+  'file-pen': 'ed',
+  wrench: 'fx'
 };
 
 export const launcherGlyphs = {

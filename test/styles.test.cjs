@@ -61,3 +61,46 @@ test('styles.css의 클래스·ID 선택자는 모두 앱 코드 어딘가에서
   const unused = [...names].filter(name => !generated.test(name) && !code.includes(name));
   assert.deepEqual(unused, []);
 });
+
+test('5A: 자기참조 CSS 토큰(--x: var(--x))이 없고, 다크·라이트 핵심 글자 대비가 4.5:1 이상이다', () => {
+  const selfRefs = [...css.matchAll(/(--[\w-]+)\s*:\s*var\(\1\)/g)].map(m => m[1]);
+  assert.deepEqual(selfRefs, [], '자기참조 CSS 토큰 금지');
+
+  function hexToRgb(hex) {
+    const clean = hex.replace('#', '');
+    const n = parseInt(clean, 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  function lum([r, g, b]) {
+    const lin = v => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  }
+  function ratio(a, b) {
+    const l1 = lum(hexToRgb(a)), l2 = lum(hexToRgb(b));
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  }
+  function readTokens(sel) {
+    const map = {};
+    for (const m of block(sel).matchAll(/^\s+(--[\w-]+)\s*:\s*(#[0-9a-fA-F]{6})\s*;/gm)) map[m[1]] = m[2];
+    return map;
+  }
+  for (const [label, sel] of [['dark', ':root'], ['light', ':root[data-theme="light"]']]) {
+    const t = readTokens(sel);
+    for (const bg of ['--background', '--card', '--sidebar', '--popover']) {
+      for (const fg of ['--foreground', '--muted-foreground', '--faint-foreground']) {
+        const c = ratio(t[fg], t[bg]);
+        assert.ok(c >= 4.5, `${label} ${fg}(${t[fg]}) on ${bg}(${t[bg]}) contrast ${c.toFixed(2)} < 4.5`);
+      }
+    }
+  }
+});
+
+test('5B SHD-0002: 보호된 푸터 토큰과 execution-map 인라인 스타일 제거를 유지한다', () => {
+  const dark = block(':root');
+  assert.match(dark, /--status-h:\s*24px;/);
+  assert.match(dark, /--card:\s*#151516;/);
+  assert.match(dark, /--border-strong:\s*#5a5a60;/);
+  const execMap = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'views', 'execution-map.mjs'), 'utf8');
+  assert.equal(execMap.includes('style.cssText'), false, 'execution-map.mjs에 style.cssText 금지');
+  assert.equal(execMap.includes('#46bda8'), false, 'execution-map.mjs에 하드코딩 hex 금지');
+});
