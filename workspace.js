@@ -1015,7 +1015,7 @@ function tasksSidebar() {
   if (focusedRow && !rowsHost.contains(focusedRow)) rowsHost.querySelector('[data-terminal-row="' + CSS.escape(focusedRow.dataset.terminalRow) + '"] .terminal-row-main')?.focus({ preventScroll: true });
   const totalProjects = new Set([
     ...all.map(item => projectKey(item.projectFolder || item.project || '')),
-    ...projectFolders.filter(f => !removedProjects.has(projectKey(f))).map(f => projectKey(f))
+    ...[...projectFolders].filter(f => !removedProjects.has(projectKey(f))).map(f => projectKey(f))
   ].filter(Boolean)).size;
   const countEl = byId('terminal-count');
   countEl.dataset.projectCount = String(totalProjects);

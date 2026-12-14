@@ -644,7 +644,10 @@ export function createModelPopoverController({
         }
         b.textContent = opt.label;
         b.title = opt.value ? opt.label : 'CLI 기본값 (추가 인수 없음)' + (cliConfig?.effort ? ' · '+cliConfig.effort : '');
-        b.onclick = () => choose({effort:opt.value});
+        b.onclick = event => {
+          if (opt.value != null && levels.length > 1 && event.detail > 0) return;
+          choose({effort:opt.value});
+        };
         return b;
       };
       seg.append(tick(efforts[0], false));
@@ -669,8 +672,35 @@ export function createModelPopoverController({
           if (e.isComposing || !['ArrowLeft','ArrowRight'].includes(e.key)) return;
           e.preventDefault();
           e.stopPropagation();
+          if (cancelDrag) return;
           const i = selected < 0 ? 0 : selected + (e.key === 'ArrowLeft' ? -1 : 1);
           if (levels[i]) choose({effort:levels[i].value});
+        };
+        track.onpointerdown = e => {
+          if (e.button !== 0 || cancelDrag) return;
+          e.preventDefault();
+          track.focus({preventScroll:true});
+          track.setPointerCapture(e.pointerId);
+          const position = event => {
+            const r = track.getBoundingClientRect();
+            return Math.min(levels.length-1,Math.max(0,Math.floor((event.clientX-r.left)*levels.length/r.width)));
+          };
+          cancelDrag = () => {
+            cancelDrag = null;
+            track.onpointermove = track.onpointerup = track.onpointercancel = track.onlostpointercapture = null;
+            if (track.hasPointerCapture(e.pointerId)) track.releasePointerCapture(e.pointerId);
+            paint(selected);
+          };
+          track.onpointercancel = track.onlostpointercapture = cancelDrag;
+          track.onpointermove = event => { if (event.pointerId === e.pointerId) paint(position(event)); };
+          track.onpointerup = event => {
+            if (event.pointerId !== e.pointerId) return;
+            const opt = levels[position(event)];
+            cancelDrag();
+            render();
+            if (open && track.isConnected) choose({effort:opt.value});
+          };
+          paint(position(e));
         };
         paint(selected);
       } else label.textContent = selected < 0 ? '추론 기본' : levels[0].label + ' · 고정 지원';

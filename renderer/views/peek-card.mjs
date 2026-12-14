@@ -123,6 +123,7 @@ function tick() {
   const liveRun = item.pane?.runId && typeof liveRuns !== 'undefined' ? liveRuns.get(item.pane.runId) : null;
   const currentWaitSeq = liveRun?.waitSeq ?? 0;
   if (open.shownWaitSeq === undefined) open.shownWaitSeq = currentWaitSeq;
+  renderHead(item);
   const text = screenText(item.pane);
   const textChanged = text !== open.lastText;
   const requestChanged = currentWaitSeq !== open.shownWaitSeq;
@@ -172,9 +173,9 @@ function tick() {
     open.deferredEvents = 0;
     open.actions.querySelector('.peek-jump-latest')?.remove();
     open.lastKey = open.actionKey = null;
+    renderHead(item);
   }
   open.shownWaitSeq = currentWaitSeq;
-  renderHead(item);
   if (textChanged) {
     const atBottom = open.screen.scrollTop + open.screen.clientHeight >= open.screen.scrollHeight - 4;
     open.lastText = text;

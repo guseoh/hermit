@@ -357,9 +357,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const width = Math.round(pane.section.getBoundingClientRect().width);
       if (width <= 0 || width === lastWidth) return;
       lastWidth = width;
-      const density = stripDensityForWidth(width);
-      strip.dataset.narrow = String(density === 'narrow');
-      strip.dataset.density = density;
+      strip.dataset.narrow = String(width < 400);
+      strip.dataset.density = width < 600 ? 'compact' : width < 800 ? 'medium' : 'full';
+      strip.dataset.hudTier = stripDensityForWidth(width);
     }
 
     const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
