@@ -802,16 +802,67 @@ function renderStateFilter(counts, items = []) {
 // 목록 부분 갱신(UI-L01): 줄(터미널·파이프라인 묶음)마다 새로 만든 것과 화면에 있는 것이 같으면 화면의 것을 그대로 둔다.
 // 바뀐 줄만 갈아 끼우고 순서가 다른 줄만 옮기므로, 포커스·스크롤·호버가 갱신 때마다 흔들리지 않는다.
 const sidebarStats = window.hermitSidebarStats = { renders: 0, built: 0, reused: 0 };
+let virtualLastNodes = null;
 function sidebarRowKey(node) {
-  return node.dataset?.terminalRow ? 'row:' + node.dataset.terminalRow
-    : node.dataset?.spaceHead ? 'space:' + node.dataset.spaceHead
-      : node.dataset?.pipelineGroup ? 'group:' + node.dataset.pipelineGroup
-        : 'node:' + node.className;
+  return node.dataset?.vspacer ? 'vspacer:' + node.dataset.vspacer
+    : node.dataset?.terminalRow ? 'row:' + node.dataset.terminalRow
+      : node.dataset?.spaceHead ? 'space:' + node.dataset.spaceHead
+        : node.dataset?.pipelineGroup ? 'group:' + node.dataset.pipelineGroup
+          : node.dataset?.key ? 'key:' + node.dataset.key
+            : 'node:' + node.className;
 }
-function syncSidebarRows(host, nodes) {
-  sidebarStats.renders++;
+function applySidebarWindow(host, nodes) {
+  const vlist = window.hermitVirtualList;
+  let renderNodes = nodes;
+  if (vlist && nodes.length > vlist.VIRTUAL_THRESHOLD) {
+    virtualLastNodes = nodes;
+    if (!host.dataset.vscrollBound) {
+      host.dataset.vscrollBound = 'true';
+      host.addEventListener('scroll', () => {
+        if (virtualLastNodes && virtualLastNodes.length > vlist.VIRTUAL_THRESHOLD) {
+          applySidebarWindow(host, virtualLastNodes);
+        }
+      }, { passive: true });
+    }
+    const focused = document.activeElement?.closest?.('#terminal-rows > *');
+    const pinnedKey = focused ? sidebarRowKey(focused) : null;
+    const win = vlist.computeVirtualWindow({
+      items: nodes,
+      scrollTop: host.scrollTop || 0,
+      viewportHeight: host.clientHeight || 600,
+      getKey: n => sidebarRowKey(n),
+      getHeight: n => (n.classList?.contains('space-group-head') ? 40 : 46),
+      pinnedKey
+    });
+    if (win.virtualized) {
+      renderNodes = [];
+      if (win.topSpacer > 0) {
+        const top = document.createElement('div');
+        top.dataset.vspacer = 'top';
+        top.style.height = win.topSpacer + 'px';
+        top.setAttribute('aria-hidden', 'true');
+        renderNodes.push(top);
+      }
+      for (const idx of win.visibleIndices) renderNodes.push(nodes[idx]);
+      if (win.bottomSpacer > 0) {
+        const bot = document.createElement('div');
+        bot.dataset.vspacer = 'bottom';
+        bot.style.height = win.bottomSpacer + 'px';
+        bot.setAttribute('aria-hidden', 'true');
+        renderNodes.push(bot);
+      }
+      sidebarStats.virtualized = true;
+      sidebarStats.renderedRows = win.visibleIndices.length;
+      sidebarStats.totalRows = nodes.length;
+    }
+  } else {
+    virtualLastNodes = null;
+    sidebarStats.virtualized = false;
+    sidebarStats.renderedRows = nodes.length;
+    sidebarStats.totalRows = nodes.length;
+  }
   const previous = new Map([...host.children].map(child => [sidebarRowKey(child), child]));
-  const next = nodes.map(node => {
+  const next = renderNodes.map(node => {
     const old = previous.get(sidebarRowKey(node));
     if (old && old.isEqualNode(node)) { sidebarStats.reused++; return old; }
     sidebarStats.built++;
@@ -819,6 +870,10 @@ function syncSidebarRows(host, nodes) {
   });
   next.forEach((node, index) => { if (host.children[index] !== node) host.insertBefore(node, host.children[index] ?? null); });
   while (host.children.length > next.length) host.lastElementChild.remove();
+}
+function syncSidebarRows(host, nodes) {
+  sidebarStats.renders++;
+  applySidebarWindow(host, nodes);
 }
 
 // 목록 키보드 이동(UI-L05): 위·아래·Home·End로 줄 사이를 옮기고 Enter·Space로 연다(줄은 단추다).
