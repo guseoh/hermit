@@ -87,3 +87,13 @@ test('서식 편집기를 거친 Markdown이 원문 글자를 모두 담았는�
   assert.equal(markdownKeepsText('# 제목\n\n| 열 | 값 |\n| --- | --- |\n| 가 | 1 |\n', '# 제목\n'), false, '표가 빠졌다');
   assert.equal(markdownKeepsText('', ''), true);
 });
+
+test('6E computeNoteCompactState: 260px 자동 접기, 24px 여유(284px) 자동 펼침, 명시 설정 우선', async () => {
+  const { computeNoteCompactState } = await load('text-utils.mjs');
+  assert.deepEqual(computeNoteCompactState({ height: 250, currentCompact: false, userPref: null }), { compact: true, auto: true });
+  assert.deepEqual(computeNoteCompactState({ height: 270, currentCompact: true, userPref: null }), { compact: true, auto: true });
+  assert.deepEqual(computeNoteCompactState({ height: 270, currentCompact: false, userPref: null }), { compact: false, auto: false });
+  assert.deepEqual(computeNoteCompactState({ height: 284, currentCompact: true, userPref: null }), { compact: false, auto: false });
+  assert.deepEqual(computeNoteCompactState({ height: 220, currentCompact: false, userPref: 'false' }), { compact: false, auto: false });
+  assert.deepEqual(computeNoteCompactState({ height: 420, currentCompact: false, userPref: 'true' }), { compact: true, auto: false });
+});
