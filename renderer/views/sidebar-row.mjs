@@ -200,7 +200,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const spaceHeadBranch = gitHeadFor(item.projectFolder)?.branch;
       if (spaceHeadBranch && item.branch === spaceHeadBranch) fields = fields.filter(f => f !== 'branch');
     }
-    if (locGlyph || leavesCount === 1) fields = fields.filter(f => f !== 'location');
+    if ((locGlyph && !item.duplicateName) || leavesCount === 1) fields = fields.filter(f => f !== 'location');
     const baseMeta = model.secondLine(item, fields);
 
     const trailingShell = (!isAgent && shellSummary && reasonText !== shellSummary && !reasonText.includes(shellSummary))

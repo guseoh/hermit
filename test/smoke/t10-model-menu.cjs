@@ -56,7 +56,7 @@ module.exports = async ({ command, evaluate, assert, fixtures, sleep, waitFor, s
     }
     s = await state();
     assert.deepEqual([s.model, s.effort, s.calls], [models[0], 'high', 0], 'mouse draft');
-    const apply = await evaluate(`(()=>{const b=[...__t10.pane.section.querySelectorAll('.cmp-model-actions button')].find(b=>b.textContent==='다음 시작에 적용'); b.scrollIntoView({block:'nearest'}); return __t10.vis(b);})()`);
+    const apply = await evaluate(`(()=>{const b=[...__t10.pane.section.querySelectorAll('.cmp-model-actions button')].find(b=>['다음 시작에 적용','적용'].includes(b.textContent)); b.scrollIntoView({block:'nearest'}); return __t10.vis(b);})()`);
     assert.ok(apply.ok, JSON.stringify(apply));
     await click(apply);
     await sleep(60);
@@ -88,7 +88,7 @@ module.exports = async ({ command, evaluate, assert, fixtures, sleep, waitFor, s
     await key('ArrowRight');
     s = await state();
     assert.deepEqual([s.model, s.effort, s.calls], [models[1], 'medium', 1], 'keyboard draft');
-    await evaluate(`[...__t10.pane.section.querySelectorAll('.cmp-model-actions button')].find(b=>b.textContent==='다음 시작에 적용').focus(); 0`);
+    await evaluate(`[...__t10.pane.section.querySelectorAll('.cmp-model-actions button')].find(b=>['다음 시작에 적용','적용'].includes(b.textContent)).focus(); 0`);
     await key('Enter', { repeat: 5 });                                               // 누르고 있는 Enter
     await sleep(120);
     s = await state();

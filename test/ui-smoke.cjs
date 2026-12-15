@@ -175,7 +175,7 @@ async function run() {
   const [from, edge] = await evaluate('(() => {const tab = document.querySelector(".work-tab[data-task-id=\\"' + fixtures[1].id + '\\"] .work-tab-select").getBoundingClientRect();const panel = sessionTabs.get(tasks[1].id).workArea.panel.getBoundingClientRect();return [[tab.left+tab.width/2, tab.top+tab.height/2],[panel.right-10,panel.top+panel.height/2]]})()');
   await drag(from, edge);
   await waitFor(() => evaluate('document.querySelectorAll("#panel-tree .workspace-panel").length === 2'), 'dragged task tab into a split');
-  assert.deepEqual(await evaluate('(()=>{const bars=[...document.querySelectorAll("#panel-tree .pane-tabbar")].map(bar=>bar.getBoundingClientRect()); return [bars.length, new Set(bars.map(rect=>Math.round(rect.top))).size, new Set(bars.map(rect=>Math.round(rect.height))).size, Math.round(bars[0].height)];})()'), [2, 1, 1, 32]);
+  assert.deepEqual(await evaluate('(()=>{const bars=[...document.querySelectorAll("#panel-tree .pane-tabbar")].map(bar=>bar.getBoundingClientRect()); return [bars.length, new Set(bars.map(rect=>Math.round(rect.top))).size, new Set(bars.map(rect=>Math.round(rect.height))).size, Math.round(bars[0].height)];})()'), [2, 1, 1, 44]);
   await shot('split-tabbars');
   assert.equal(await evaluate('reviewCwd()'), fixtures[1].cwd);
   // 아래로 분할한 패널도 같은 높이의 탭바를 갖는다.
@@ -314,10 +314,12 @@ async function run() {
   assert.equal(await evaluate('taskNameFromPrompt("## `로그인` 오류를   고쳐 줘\\n자세한 내용")'), '로그인 오류를 고쳐 줘');
   assert.equal(await evaluate('taskNameFromPrompt("/plan " + "가나다라마 ".repeat(10))'), Array(6).fill('가나다라마').join(' ') + '…');
 
-  // 터미널 열기: 왼쪽 패널의 +가 도구·위치·폴더·worktree를 고르는 화면을 연다(새 작업 세션 대화상자는 없앴다).
+  // 터미널 열기: 왼쪽 패널의 +가 중앙 새 세션 런처를 열고, 상세 열기에서 도구·위치·폴더·worktree를 고른다.
   assert.equal(await evaluate('!!byId("task-dialog") || !!byId("nav-new-task")'), false);
   await evaluate('byId("nav-new-terminal").click(); 0');
-  await waitFor(() => evaluate('byId("launch-dialog").open'), 'launch dialog opened from the sidebar +');
+  await waitFor(() => evaluate('byId("new-tab-menu").matches(":popover-open")'), 'new session launcher opened from the sidebar +');
+  await evaluate('byId("menu-launch-dialog").click(); 0');
+  await waitFor(() => evaluate('byId("launch-dialog").open'), 'launch dialog opened from the launcher');
   assert.deepEqual(await evaluate('[[...byId("launch-kind").options].map(o => o.value), byId("launch-worktree").checked, byId("launch-worktree-note").hidden]'),
     [['shell', 'codex', 'claude', 'agy'], false, true]);
   await evaluate('byId("launch-worktree").checked = true; byId("launch-worktree").dispatchEvent(new Event("change")); 0');

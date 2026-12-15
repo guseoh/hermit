@@ -841,7 +841,7 @@ export function createModelPopoverController({
       if (known && (resume.ok || slash) && !busy) {
         action(slash ? '지금 적용' : '재시작 적용',()=>commit(false),disabled);
       }
-      frag.append(controls);
+      if (Object.keys(patch).length || customModelMode) frag.append(controls);
     }
 
     const focused = popoverEl.contains(document.activeElement) ? document.activeElement : null;

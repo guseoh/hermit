@@ -173,7 +173,7 @@ module.exports = async ({ evaluate, waitFor, assert, command, fixtures, shot }) 
       return { out, permAnchoredNearMore, permMenuLeft: Math.round(permMenuRect.left), moreLeft: Math.round(moreRect.left) };
     })()`);
     for (const row of widthChecks.out) {
-      assert.equal(row.height, 24, `S5 ${row.w}px 높이 24px`);
+      assert.equal(row.height, 40, `S5 ${row.w}px 높이 40px`);
       assert.equal(row.overflow, 0, `S5 ${row.w}px 가로 넘침 없음`);
       assert.equal(row.narrow, String(row.w < 400), `S5 ${row.w}px narrow`);
       assert.equal(row.density, row.w < 600 ? 'compact' : row.w < 800 ? 'medium' : 'full', `S5 ${row.w}px density`);
@@ -503,18 +503,24 @@ module.exports = async ({ evaluate, waitFor, assert, command, fixtures, shot }) 
       toggleMaximizedPanel(extra.tab.workArea.panel);
       await closePane(extra, { confirm: false });
       hermitReviewHeader.render();
+      const closedPinShown = hermitReviewPin.hasClosedPin()
+        && (document.querySelector('#review-task-header .review-task-name')?.textContent || '').startsWith('닫힘 · ');
+      document.querySelector('#review-task-header button')?.click();
+      hermitReviewHeader.render();
       return {
         restored,
         maxClearedOnClose: !document.body.classList.contains('panel-maximized'),
         visibleLeavesAfterClose: leaves().filter(l => l.offsetWidth > 0).length,
-        pinClearedOnClose: !hermitReviewPin.isPinned(),
+        closedPinShown,
+        pinClearedOnClose: !hermitReviewPin.isPinned() && !hermitReviewPin.hasClosedPin(),
         followText: document.querySelector('#review-task-header .review-follow-state')?.textContent || ''
       };
     })()`);
     assert.equal(s8Exit.restored, true, 'S8: 복원 후 초안·첨부·고정 모두 유지');
     assert.equal(s8Exit.maxClearedOnClose, true, 'S8: 최대화 대상 종료 시 panel-maximized 해제');
     assert.ok(s8Exit.visibleLeavesAfterClose >= 2, 'S8: 최대화 대상 종료 후 남은 패널들이 정상 표시됨');
-    assert.equal(s8Exit.pinClearedOnClose, true, 'S2 V06: 고정 대상 종료 시 고정 자동 해제');
+    assert.equal(s8Exit.closedPinShown, true, 'S2 V06·Q11: 고정 대상 종료 시 닫힘 스냅샷·고정 해제 버튼 표시');
+    assert.equal(s8Exit.pinClearedOnClose, true, 'S2 V06: 고정 해제 후 고정 상태 정리');
     assert.equal(s8Exit.followText, '활성 패인을 따라감', 'S2 V06: 고정 해제 후 활성 패인 따라감 복귀');
 
     // V10b: 직접 입력 오류 문구, 최근 5개 상한, 새로고침 응답 역전 폐기

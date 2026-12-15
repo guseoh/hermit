@@ -40,6 +40,19 @@
   color: var(--state-working);
   font-weight: 500;
 }
+.agent-strip .agent-strip-switch-status {
+  min-width: 36px;
+}
+.agent-strip[data-density="medium"],
+.agent-strip[data-density="compact"] {
+  padding: 0 10px;
+  gap: 5px;
+}
+.agent-strip[data-density="medium"] .agent-strip-chip,
+.agent-strip[data-density="compact"] .agent-strip-chip {
+  padding: 0 5px;
+  font-size: 12px;
+}
 
 /* ── Context Bar (Single Row, Never Wraps) ───────────────────────────── */
 .workspace-context {

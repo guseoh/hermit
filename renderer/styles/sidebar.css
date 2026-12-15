@@ -361,6 +361,21 @@
   display: none;
 }
 
+@container project-panel (max-width: 270px) {
+  #terminal-rows:not([data-one-line=true]) .terminal-row-2l {
+    margin-left: 10px;
+  }
+  #terminal-rows:not([data-one-line=true]) .terminal-row-2l .terminal-row-main {
+    padding: 5px 8px 5px 40px;
+  }
+  #terminal-rows .terminal-row-line .agent-tile {
+    left: 8px;
+  }
+  #terminal-rows .terminal-row-2l .terminal-row-sub:has(.terminal-port-chip) :is(.terminal-session-model, .terminal-ctx-mini, .terminal-provider) {
+    display: none;
+  }
+}
+
 /* Recent Activity Feed (quiet matte styling) */
 #workspaces-panel #sidebar-activity {
   margin: 0 10px;

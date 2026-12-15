@@ -19,7 +19,7 @@
   /* ── Ink Scale ───────────────────────────────────────────────────────── */
   --ink-primary: #e6e6ea;       /* primary text (>= 13:1 on L0/L1) */
   --ink-secondary: #a1a1aa;     /* secondary labels & metadata (>= 6:1 on L0/L1) */
-  --ink-muted: #84848e;         /* timestamps, kbd, subtle captions (>= 4.5:1 on L0/L1) */
+  --ink-muted: #8e8e98;         /* timestamps, kbd, subtle captions (>= 4.7:1 on L0..L3) */
 
   /* ── Unified State Colors (Global, never inverted) ───────────────────── */
   --state-working: #7db4ff;     /* active work, spinner, selected edge, slider fill */
@@ -60,7 +60,7 @@
 
 /* Map legacy variable names globally for default dark mode & Hermit Dark */
 :root:not([data-theme=light]):not([data-sync-chrome=true]),
-:root[data-theme=dark][data-hermit-dark=true] {
+:root[data-theme=dark][data-hermit-dark=true]:not([data-sync-chrome=true]) {
   --background: var(--surface-canvas);
   --canvas: var(--surface-canvas);
   --editor-surface: var(--surface-canvas);
@@ -79,7 +79,7 @@
   --faint-foreground: var(--ink-muted);
   --primary: var(--ink-primary);
   --primary-foreground: #111113;
-  --ring: var(--state-working);
+  --ring: var(--ink-primary);
 
   /* Unified state aliases */
   --agent-working: var(--state-working);
