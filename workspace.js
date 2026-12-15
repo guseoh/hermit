@@ -3496,7 +3496,10 @@ byId('show-changes').onclick = () => {
 byId('show-agents').onclick = () => openAgentsBoard();
 byId('nav-new-terminal').onclick = () => openNewTabMenu(byId('nav-new-terminal'));
 const menuLaunchDialog = byId('menu-launch-dialog');
-if (menuLaunchDialog) menuLaunchDialog.onclick = () => { tabMenu.hidePopover(); openLaunchDialog(); };
+if (menuLaunchDialog) {
+  menuLaunchDialog.dataset.search = 'worktree branch 새 브랜치 상세 열기 터미널';
+  menuLaunchDialog.onclick = () => { tabMenu.hidePopover(); openLaunchDialog(); };
+}
 byId('nav-floating-terminal').onclick = () => toggleTerminalPanel().catch(report);
 byId('refresh-github').onclick = refreshGitHub;
 byId('github-state').onchange = byId('github-scope').onchange = refreshGitHub;
