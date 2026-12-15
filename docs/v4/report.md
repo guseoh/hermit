@@ -1,0 +1,5 @@
+# Hermit V4 검수 기록
+
+## 0 기준선
+Hermit 0.1.2 · Electron 45.3.3 · Node 22.17.1 · Windows. origin/main 5a13dc43a649af61899b942d18ecb302b1f87f0f와 설계 기준 동일. AGENT_WORKBENCH_PROFILE 격리. 설계서 §08의 node --test 10개 파일 63/63.
+키맵은 keybindings.js와 renderer/core/keymap.mjs에서 Alt+1/2, Ctrl+Shift+F/G, Ctrl+B o 확인 대상. 설정은 앱 설정과 Local Storage, 결과는 renderer.js, 파일·검색·PR·메모는 workspace.js 및 기존 뷰, 분할·복원은 panels.js, 사용량은 #agent-usage에서 전후 비교한다. 단계 번호가 같은 PNG는 Electron capturePage 원본이다.
