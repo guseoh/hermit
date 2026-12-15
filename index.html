@@ -156,6 +156,7 @@
     <span class="window-emblem" aria-hidden="true"></span>
     <span>Hermit</span>
     <button id="window-project-toggle" class="icon-button" type="button" aria-controls="workspaces-panel"></button>
+    <button id="nav-new-terminal" class="icon-button" type="button" title="터미널 열기 (도구·위치·worktree)" aria-label="터미널 열기" data-icon="plus"></button>
   </div>
   <div class="window-center">
     <button id="window-palette-trigger" type="button" class="window-palette" aria-haspopup="dialog" title="명령·탭·파일 검색 (Ctrl+Shift+P / Ctrl+B g)"><span data-icon="search" aria-hidden="true"></span><span class="window-palette-label">명령 · 탭 · 파일 검색</span><kbd>Ctrl+Shift+P</kbd></button>
@@ -193,7 +194,7 @@
 <aside id="workspaces-panel" aria-label="작업공간">
   <div id="compact-rail" aria-label="작업공간 축약 레일"></div>
   <div class="project-search" data-sidebar-content>
-    <span aria-hidden="true" data-icon="search"></span><input id="project-search" type="search" placeholder="프로젝트 및 세션 검색" aria-label="터미널과 프로젝트 검색">
+    <span aria-hidden="true" data-icon="search"></span><input id="project-search" type="search" placeholder="프로젝트 및 세션 검색" aria-label="터미널과 프로젝트 검색"><button id="search-tasks" type="button" title="작업으로 이동" aria-label="작업으로 이동"></button>
   </div>
   <div id="task-list" data-sidebar-content>
     <div id="terminal-view">
@@ -209,7 +210,6 @@
         <strong id="terminal-count">Spaces</strong>
         <button type="button" id="toggle-space-view" class="text-toggle" aria-pressed="true" title="Spaces 트리 보기 ↔ 긴급 상태 우선순위 보기 전환">트리</button>
         <button id="nav-add-space" class="icon-button tree-add-space" type="button" title="프로젝트 폴더 추가" aria-label="프로젝트 폴더 추가" data-icon="folder-plus"></button>
-        <button id="nav-new-terminal" class="icon-button" type="button" title="터미널 열기 (도구·위치·worktree)" aria-label="터미널 열기" data-icon="plus"></button>
       </header>
       <nav id="session-views" aria-label="세션 보기">
         <button type="button" data-view="projects" aria-pressed="true">프로젝트</button>

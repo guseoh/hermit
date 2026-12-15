@@ -30,3 +30,33 @@ test('turn events merge and retain latest timestamp',async()=>{
   const turns=[{id:'a',startedAt:1,endedAt:3},{id:'a',startedAt:1}];
   assert.deepEqual(activityRows({turns},[]).map(e=>e.at),[3]);
 });
+test('direct edge highlight and parallel level layout rules', async () => {
+  const { directEdgeHighlight, levelLayout } = await progress;
+  assert.equal(directEdgeHighlight('a', 'b', 'a'), true);
+  assert.equal(directEdgeHighlight('a', 'b', 'b'), true);
+  assert.equal(directEdgeHighlight('a', 'b', 'c'), false);
+  assert.equal(directEdgeHighlight('a', 'b', null), false);
+  assert.equal(levelLayout([{ id: '1' }], false), 'single');
+  assert.equal(levelLayout([{ id: '1' }, { id: '2' }], false), 'pair');
+  assert.equal(levelLayout([{ id: '1' }, { id: '2' }, { id: '3' }], false), 'list');
+  assert.equal(levelLayout([{ id: '1' }, { id: '2' }], true), 'list');
+});
+test('activityRows merges tool start/end events from run and chat turns in descending time', async () => {
+  const { activityRows } = await progress;
+  const run = {
+    tools: [
+      { id: 't1', name: 'Read', target: 'a.js', startedAt: 10, done: false },
+      { id: 't1', name: 'Read', target: 'a.js', startedAt: 10, endedAt: 25, done: true }
+    ]
+  };
+  const chatTurns = [
+    { id: 'c1', startedAt: 5, tools: [{ id: 'ct1', name: 'Edit', startedAt: 15, endedAt: 30, done: true }] }
+  ];
+  const records = [{ id: 'r1', at: 20, label: 'npm test' }];
+  const rows = activityRows(run, records, chatTurns);
+  assert.equal(rows.length, 3);
+  assert.deepEqual(rows.map(r => r.at), [30, 25, 20]);
+  assert.match(rows[0].text, /Edit · 완료/);
+  assert.match(rows[1].text, /a\.js · 완료/);
+  assert.equal(rows[2].result, true);
+});

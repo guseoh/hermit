@@ -22,8 +22,9 @@ const foldedProjectsKey = 'hermit-folded-spaces-v1';
 let foldedProjects;
 try { foldedProjects = new Set(JSON.parse(localStorage.getItem(foldedProjectsKey) ?? '[]')); }
 catch { foldedProjects = new Set(); }
+const projectFolds = foldedProjects;
 function saveFoldedProjects() {
-  try { localStorage.setItem(foldedProjectsKey, JSON.stringify([...foldedProjects])); } catch {}
+  try { localStorage.setItem(foldedProjectsKey, JSON.stringify([...projectFolds])); } catch {}
 }
 const projectFoldersKey = 'agent-project-folders';
 let projectFolders;
@@ -831,7 +832,7 @@ function applySidebarWindow(host, nodes) {
       scrollTop: host.scrollTop || 0,
       viewportHeight: host.clientHeight || 600,
       getKey: n => sidebarRowKey(n),
-      getHeight: n => (n.classList?.contains('space-group-head') ? 40 : 46),
+      getHeight: n => n.classList?.contains('space-group-head') ? 64 : (host.dataset.oneLine === 'true' ? 34 : 58),
       pinnedKey
     });
     if (win.virtualized) {
@@ -916,9 +917,10 @@ for (const control of byId('session-views').children) {
   control.onclick = () => {
     const search = byId('project-search');
     const host = byId('terminal-rows');
-    sessionViews.set(sessionView, { query:search.value, top:host.scrollTop, projectFilter });
+    sessionViews.set(sessionView, { query:search.value, top:host.scrollTop, projectFilter, folds:foldedProjects });
     sessionView = control.dataset.view;
     const saved = sessionViews.get(sessionView);
+    foldedProjects = saved?.folds ?? new Set();
     search.value = saved?.query ?? '';
     projectFilter = saved?.projectFilter ?? '';
     for (const btn of control.parentElement.children) btn.setAttribute('aria-pressed',String(btn === control));
@@ -941,6 +943,13 @@ function tasksSidebar() {
   const rowsHost = byId('terminal-rows');
   const query = byId('project-search').value.trim().toLowerCase();
   const all = terminalItems();
+  for (const item of all) {
+    const strip = item.pane && window.hermitAgentStrip?.getController(item.pane.id)?.el;
+    if (strip && strip.dataset.sessionState !== item.state) {
+      strip.dataset.sessionState = item.state;
+      window.hermitAgentStrip.syncPane(item.pane,{onlyIfVisible:true});
+    }
+  }
   // 설정 '터미널 목록'의 일반 셸 거르기. 머리줄 개수(터미널 N)는 거르기 전 전체다.
   let items = model.filterTerminals(all, model.listPrefs.get()).filter(item => !projectFilter || projectKey(item.projectFolder || '') === projectFilter);
   if (sessionView !== 'projects') items = items.filter(item => (item.agent === 'shell') === (sessionView === 'shells'));
@@ -1044,9 +1053,13 @@ function tasksSidebar() {
   const countEl = byId('terminal-count');
   countEl.dataset.projectCount = String(totalProjects);
   countEl.dataset.terminalCount = String(all.length);
-  countEl.textContent = viewMode === 'spaces'
-    ? ('프로젝트 ' + totalProjects + ' · 터미널 ' + all.length)
-    : ('터미널 ' + all.length);
+  countEl.textContent = viewMode === 'spaces' ? '프로젝트   ' + totalProjects : '터미널   ' + all.length;
+  countEl.title = '터미널 ' + all.length + '개 · 채팅 ' + (window.hermitAgentChat?.activeChats.size || 0) + '개';
+  const filter = byId('terminal-state-filter');
+  const heading = countEl.parentElement;
+  if (filter.dataset.single === 'true' && !filter.hidden) {
+    if (filter.parentElement !== heading) countEl.after(filter);
+  } else if (filter.parentElement === heading) rowsHost.before(filter);
   // §3.4: 대기 상태가 하나라도 있으면 진행 링 대비를 낮춰 대기 우선순위를 지킨다.
   document.documentElement.dataset.hasWaiting = String(all.some(item => item.state === 'waiting'));
   renderProjects(all);
@@ -2252,6 +2265,20 @@ byId('add-workspace').onclick = async () => {
     renderSidebar();
   } catch (error) { report(error); }
 };
+async function copyTerminalDraft(text) {
+  await api.copy(text);
+  toast('초안을 복사했습니다. 터미널에 직접 붙여 넣을 수 있습니다.',{kind:'info',timeout:2400});
+}
+
+function syncTaskShortcut() {
+  const shortcut = window.hermitKeybindings?.keysFor('task.switch');
+  byId('search-tasks').textContent = shortcut || '';
+  byId('search-tasks').hidden = !shortcut;
+}
+byId('search-tasks').onclick = () => openPalette('tasks');
+document.addEventListener('hermit-keybindings-change',syncTaskShortcut);
+document.addEventListener('DOMContentLoaded',syncTaskShortcut,{once:true});
+syncTaskShortcut();
 byId('project-search').oninput = () => { tasksSidebar(); renderSidebar(); };
 // ── 결과 비교: renderer/views/compare.mjs로 옮겼다(Phase 4 대형 모듈 분리). openCompare는 window에 있다. ──
 // ── 이어받기: 지금 작업(또는 일반 에이전트 터미널 탭)의 맥락(세션 JSONL·Git 변경·터미널 최근 출력·플래너 메모·대기열)을 다른 에이전트의 새 작업 세션에 넘긴다 ─────

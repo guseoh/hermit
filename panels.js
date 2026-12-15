@@ -332,7 +332,17 @@ function orderedAreaTabs(area) {
 }
 
 // 탭 이름·아이콘·상태: 작업 세션은 에이전트 마크와 작업 이름, 터미널은 실행 중인 에이전트가 있으면 그 마크를 우선한다(A6).
-function tabLabel(tab) { return tab.task?.name ?? tab.name; }
+function tabLabel(tab) {
+  if (tab.customName || tab.task?.name) return tab.customName || tab.task.name;
+  if (!tab.activePane || tab.profileId) return tab.name;
+  const launcher = tabEffectiveLauncher(tab);
+  if (!launcher || launcher === 'custom') return tab.name;
+  const provider = paneTitle(launcher);
+  const peers = [...panes.values()].filter(p => p.tab?.activePane === p && !p.tab.customName &&
+    !p.tab.task?.name && tabEffectiveLauncher(p.tab) === launcher);
+  const index = peers.indexOf(tab.activePane);
+  return peers.length > 1 && index >= 0 ? provider + ' ' + (index + 1) : provider;
+}
 function tabEffectiveLauncher(tab) {
   if (tab.isAgentChat) return tab.provider;
   const running = tab.activePane ? window.hermitTerminalConfig?.runningAgent?.(tab.activePane) : null;

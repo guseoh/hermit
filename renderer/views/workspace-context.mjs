@@ -79,9 +79,30 @@ function mount(area) {
   });
   const zoom = control('expand','','집중 모드 전환', () => toggleMaximizedPanel(area.panel));
   control('search','','작업 폴더 검색', () => openReview('search'));
+  const more = control('more','','세션 도구', () => {
+    const tab = area.current;
+    if (tab.isAgentChat) {
+      const header = tab.host.querySelector('.chat-tab-header');
+      if (header) {
+        header.hidden = !header.hidden;
+        more.setAttribute('aria-expanded',String(!header.hidden));
+      }
+      return;
+    }
+    const rect = more.getBoundingClientRect();
+    const choices = [
+      ['코드 리뷰', '현재 변경 사항을 검토하고 파일과 줄 번호를 근거로 문제를 알려줘.'],
+      ['실패 분석', '최근 실패의 원인과 재현 방법을 분석해 줘.'],
+      ['프로젝트 구조 파악', '프로젝트의 진입점과 주요 모듈의 관계를 설명해 줘.']
+    ];
+    showContextMenu(choices.map(([label,text]) => [label + ' 초안 복사', async () => {
+      try { await copyTerminalDraft(text); }
+      catch (error) { report(error); }
+    }]), rect.left, rect.bottom, '클립보드에만 복사');
+  });
   row.append(location,branch,tools);
   area.strip.closest('.pane-tabbar').after(row);
-  const view = { row, location, folder, branch, ref, terminal, chat, zoom };
+  const view = { row, location, folder, branch, ref, terminal, chat, zoom, more };
   controls.set(area, view);
   return view;
 }
@@ -106,6 +127,10 @@ function sync(area) {
   v.chat.setAttribute('aria-pressed', String(Boolean(tab.isAgentChat)));
   v.terminal.setAttribute('aria-pressed', String(!tab.isAgentChat));
   v.zoom.hidden = leaves().length < 2;
+  v.more.hidden = !tab.isAgentChat && !hermitAgents.isAgent(provider);
+  v.more.title = v.more.ariaLabel = tab.isAgentChat ? '대화 정보 및 도구' : '요청 초안 복사';
+  if (tab.isAgentChat) v.more.setAttribute('aria-expanded',String(!tab.host.querySelector('.chat-tab-header')?.hidden));
+  else v.more.removeAttribute('aria-expanded');
 }
 window.hermitWorkspaceContext = { sync };
 for (const panel of leaves()) sync(panel.workArea);

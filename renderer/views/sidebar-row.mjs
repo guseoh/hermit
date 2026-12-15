@@ -133,7 +133,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     const tile = glyphs ? glyphs.agentTile(item.agent, { size: 18 }) : document.createElement('span');
 
-    const resolvedName = item.resolvedName || resolveRowName(item, model.agentLabel);
+    const resolvedName = item.tab && typeof tabLabel === 'function'
+      ? tabLabel(item.tab) : item.resolvedName || resolveRowName(item, model.agentLabel);
     const agent = document.createElement('span');
     agent.className = 'terminal-agent';
     agent.textContent = resolvedName === item.agent ? window.hermitAgents?.name(item.agent) || resolvedName : resolvedName;
@@ -190,15 +191,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const provider = document.createElement('span');
     provider.className = 'terminal-provider';
     provider.textContent = isAgent ? (window.hermitAgents?.name(item.agent) || model.agentLabel(item.agent)) : paneTitle(item.pane?.launcher || 'shell');
-    metaLine.append(provider, status);
+    if (!resolvedName.startsWith(provider.textContent)) metaLine.append(provider);
+    metaLine.append(status);
 
     // 중복 이름 구분 메타(브랜치·위치): 기본 설정에서 켠 항목은 중복 이름일 때 유지한다.
     let fields = singleProjectView ? rawFields.filter(f => f !== 'project') : [...rawFields];
-    if (singleProjectView && item.projectFolder && !item.duplicateName) {
+    if (singleProjectView && item.projectFolder) {
       const spaceHeadBranch = gitHeadFor(item.projectFolder)?.branch;
       if (spaceHeadBranch && item.branch === spaceHeadBranch) fields = fields.filter(f => f !== 'branch');
     }
-    if (locGlyph && !item.duplicateName) fields = fields.filter(f => f !== 'location');
+    if (locGlyph || leavesCount === 1) fields = fields.filter(f => f !== 'location');
     const baseMeta = model.secondLine(item, fields);
 
     const trailingShell = (!isAgent && shellSummary && reasonText !== shellSummary && !reasonText.includes(shellSummary))

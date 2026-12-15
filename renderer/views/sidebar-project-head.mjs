@@ -165,7 +165,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const icon = document.createElement('span');
       icon.className = 'space-branch-icon';
       window.setPanelIconSvg?.(icon, 'branch');
-      row2.prepend(icon,branch);
+      if (row2.textContent && row2.textContent !== '—') btn.title += '\n' + row2.textContent;
+      row2.replaceChildren(icon,branch);
     }
     if (diff) row2.append(diff);
     const count = document.createElement('span');
