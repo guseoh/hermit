@@ -392,7 +392,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
       const ctx = buildContext(pane);
       const glyphs = window.hermitGlyphs;
-      const displayState = glyphs ? glyphs.glyphState(ctx.item) : (ctx.item?.state || 'idle');
+      const displayState = ctx.item?.state === 'running' ? 'running' :
+        glyphs ? glyphs.glyphState(ctx.item) : (ctx.item?.state || 'idle');
 
       // 상태 아이콘(B1 공용 세트)
       if (displayState !== lastDisplayState) {
@@ -422,8 +423,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const cliConfig = ensureCliConfig(provider, () => sync());
       const modelUnsupported = caps?.model?.supported === false;
       const effectiveEffort = ctx.session?.effort || ctx.effort;
-      const effPart = ctx.session?.effort ? effortShortLabel(effectiveEffort) : ctx.effort ? '설정 ' + effortShortLabel(ctx.effort) : '기본 · 현재 미확인';
-      const mLabel = modelDisplayLabel(provider, modelUnsupported ? null : ctx.model, ctx.session, cliConfig);
+      const effPart = ctx.session?.effort ? effortShortLabel(effectiveEffort) : ctx.effort ? '설정 ' + effortShortLabel(ctx.effort) : '추론 미확인';
+      const rawLabel = modelDisplayLabel(provider, modelUnsupported ? null : ctx.model, ctx.session, cliConfig);
+      const mLabel = rawLabel.replace(/^기본 · (?=.+)/, '');
       renderModelLabel(modelText, mLabel, effPart);
       modelBtn.disabled = false;
       const rawModelId = ctx.session?.model || ctx.model || cliConfig?.model || '';
@@ -436,7 +438,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
       const hudDetail = formatHudDetail({ provider, item: ctx.item, session: ctx.session, connected: !pane.exited && pane.agentState !== 'missing' });
       strip.dataset.hudDetail = hudDetail;
-      if (stateHost.title) stateHost.title = stateHost.title + ' · ' + hudDetail;
+      stateHost.title = [glyphs?.stateDisplayLabel?.(displayState), hudDetail].filter(Boolean).join(' · ');
+      const stateText = pane.exited ? '연결 종료' : displayState === 'running' ? '실행 중' : displayState === 'idle' ? '대기' :
+        glyphs?.stateDisplayLabel?.(displayState) || '';
+      stateHost.dataset.label = stateText;
+      stateHost.hidden = !stateText;
+      stateHost.setAttribute('aria-label',stateText);
+      stateHost.removeAttribute('aria-hidden');
 
       const owner = pane.tab?.task ?? pane;
       const hasReservation = Boolean(owner?.modelReservation && (owner.modelReservation.model || owner.modelReservation.effort));

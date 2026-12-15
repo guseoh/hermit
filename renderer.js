@@ -49,7 +49,7 @@ document.addEventListener('focusin', () => {
   const model = window.hermitSelectionModel;
   if (!model || !selectionState) return;
   const input = model.computeSelection({ viewTab: { panes: selectionState.view?.kind === 'terminal' ? [] : null }, pane: null, focus: focusTarget() }).input;
-  if (input.kind && JSON.stringify(input) !== JSON.stringify(selectionState.input)) {
+  if (JSON.stringify(input) !== JSON.stringify(selectionState.input)) {
     selectionState = { ...selectionState, input };
     document.dispatchEvent(new CustomEvent('hermit-selection', { detail: { paneId: currentPane()?.id, selection: selectionState } }));
   }
@@ -471,17 +471,16 @@ try {
 } catch {}
 
 function availableResults() {
-  const pane = currentPane();
-  if (!pane) return [];
-  const saved = resultPins.filter(record => record.cwd === terminalFolderKey(pane.cwd));
-  const ids = new Set(pane.records.map(record => record.id));
-  return [...saved.filter(record => !ids.has(record.id)), ...pane.records];
+  const activeRecords = [...panes.values()].flatMap(pane => pane.records ?? []);
+  const ids = new Set(activeRecords.map(record => record.id));
+  return [...resultPins.filter(pin => !ids.has(pin.id)), ...activeRecords].sort((a,b) => a.at - b.at);
 }
 
 function filteredResults() {
   const scope = byId('results-scope').value;
   const query = byId('results-search').value.trim().toLowerCase();
-  const targetPane = window.hermitReviewPin?.getPane?.() ?? currentPane();
+  const targetPane = window.hermitReviewPin?.getPane?.() ?? (window.hermitReviewPin?.hasClosedPin() ? null : currentPane());
+  if (window.hermitReviewPin?.hasClosedPin()) return [];
   const records = scope === 'session' ? targetPane?.records ?? [] : availableResults();
   return records.filter(record => (scope !== 'pinned' || resultPins.some(pin => pin.id === record.id)) &&
     (scope !== 'failed' || record.ok === false) &&
@@ -584,7 +583,7 @@ function resultRow(pane, record) {
       formatDuration,
       showSource,
       deleteRecord: () => {
-        const owner = pane ?? currentPane();
+        const owner = [...panes.values()].find(p => p.records?.includes(record));
         if (owner?.records) {
           const idx = owner.records.indexOf(record);
           if (idx >= 0) {
@@ -844,7 +843,7 @@ function renderResults() {
     }
   } else {
     // Oldest first, matching the order selected results are copied in.
-    for (const record of records) list.append(resultRow(pane, record));
+    for (const record of records) list.append(resultRow([...panes.values()].find(p => p.records?.includes(record)) ?? pane, record));
     if (stickToBottom) list.scrollTop = list.scrollHeight;
   }
   updateExportButtons();
@@ -1096,6 +1095,23 @@ function recordCommand(pane, encodedCommand, outcome = {}) {
     // 블록 끝(이 프롬프트 줄). 고정 헤더가 블록 범위를 안다. 커서가 그대로라 marker와 같은 줄이다.
     endMarker: terminal.registerMarker()
   };
+  // ConPTY가 마지막 출력 행을 그리기 전에 OSC를 보내는 경우, 내장 두 줄 프롬프트가
+  // 완성된 뒤에만 누락된 행을 복원한다. 입력·프롬프트 자체는 기록하지 않는다.
+  if (pane.prompt.column === 0 && entered >= 0) {
+    const prompt = pane.prompt;
+    setTimeout(() => {
+      if (pane.prompt !== prompt || !pane.records.includes(record) || prompt.marker.line < 0) return;
+      const row = prompt.marker.line;
+      if (buffer.getLine(row + 2)?.translateToString(true) !== '❯' || buffer.baseY + buffer.cursorY !== row + 2) return;
+      const line = buffer.getLine(row);
+      const tail = line?.translateToString(true);
+      if (!tail) return;
+      const extra = (line.isWrapped || !record.output ? '' : '\n') + tail;
+      record.output = clipRecord(record.output + extra);
+      record.text = clipRecord(record.text + (record.output === tail ? '\n' : '') + extra);
+      if (byId('results-panel').dataset.review === 'results') renderResults();
+    }, 100);
+  }
   pane.records.push(record);
   decorateRecord(pane, record);
   pane.syncSticky?.();
@@ -1175,6 +1191,32 @@ function canRerun(pane) {
   return pane.running && (pane.launcher === 'shell' || pane.launcher === 'pwsh') && pane.agentState !== 'started';
 }
 
+function emptyPrompt(pane) {
+  const buf = pane.terminal.buffer.active;
+  const prompt = pane.prompt;
+  return panes.get(pane.id) === pane && currentPane() === pane && canRerun(pane) &&
+    pane.atPrompt && !pane.commandRunning && buf.type === 'normal' &&
+    prompt?.marker?.line >= 0 && buf.baseY + buf.cursorY >= prompt.marker.line &&
+    buf.cursorX === 2 && buf.getLine(buf.baseY + buf.cursorY)?.translateToString(true) === '❯' &&
+    !window.hermitModelSwitch?.isInputDirty(pane.id);
+}
+
+async function prepareCommand(pane,record) {
+  const command = record.command || record.label;
+  const cwd = pane.promptDirectory || pane.cwd;
+  const prompt = pane.prompt;
+  const safe = emptyPrompt(pane) && !/[\x00-\x1f\x7f]/.test(command);
+  if (!await confirmAction({
+    title:'명령 다시 실행 준비', target:pane.tab.name + ' · ' + cwd,
+    result:command, note:safe ? '입력 후 직접 Enter를 누르세요.' : '빈 프롬프트를 확인할 수 없어 복사만 가능합니다.',
+    confirmLabel:safe ? '입력란에 넣기' : '명령 복사'
+  })) return;
+  if (!safe) return api.copy(command);
+  if (pane.prompt !== prompt || !emptyPrompt(pane) || cwd !== (pane.promptDirectory || pane.cwd)) return;
+  await api.input(pane.id, command);
+  pane.terminal.focus();
+}
+
 function showRecordMenu(pane, record, anchor) {
   if (recordMenu.matches(':popover-open')) recordMenu.hidePopover();
   const title = document.createElement('strong');
@@ -1184,7 +1226,7 @@ function showRecordMenu(pane, record, anchor) {
     ['명령 복사', async () => { await api.copy(record.command ?? record.label); terminalMessage(pane, '명령을 복사했습니다.'); }, false],
     ['출력 복사', async () => { await api.copy(record.output ?? ''); terminalMessage(pane, '명령 출력을 복사했습니다.'); }, !record.output],
     ['명령과 출력 복사', async () => { await api.copy(record.text); terminalMessage(pane, '명령과 출력을 복사했습니다.'); }, false],
-    ['다시 실행', () => { api.input(pane.id, record.label + String.fromCharCode(13)).catch(report); pane.terminal.focus(); }, !canRerun(pane)],
+    ['다시 실행', () => prepareCommand(pane, record).catch(report), !canRerun(pane)],
     ['채팅으로 보내기', () => window.hermitChat?.sendRecord(pane, record), !window.hermitChat],
     ['줄바꿈 없이 보기', () => window.hermitTextViewer?.open({ title: record.label, source: '명령 블록', text: record.text, area: pane.tab.workArea ?? workAreaFor() }), !window.hermitTextViewer],
     ['인계에 이 블록만', () => openHandoff(pane, { pane, excerpt: { label: record.label, text: record.text } }), typeof openHandoff !== 'function'],
@@ -1768,7 +1810,7 @@ function disposePane(pane) {
   pane.historyMarker?.dispose();
   window.hermitDeliveries?.detach(pane.id);
   panes.delete(pane.id);
-  if (window.hermitReviewPin?.pinnedId?.() === pane.id) window.hermitReviewPin.unpin();
+  if (window.hermitReviewPin?.pinnedId?.() === pane.id) window.hermitReviewPin.onClose();
   window.hermitModelSwitch?.clearPane?.(pane.id);
   pane.prompt?.marker.dispose();
   pane.records.forEach(disposeRecord);
@@ -2162,7 +2204,8 @@ byId('save').onclick = async () => {
   } catch (error) { report(error); }
 };
 byId('clear-results')?.addEventListener('click', () => {
-  const pane = currentPane();
+  const pane = window.hermitReviewPin?.getPane() ?? currentPane();
+  if (window.hermitReviewPin?.hasClosedPin()) return;
   if (!pane?.records?.length) return;
   for (const record of pane.records) disposeRecord(record);
   pane.records = [];

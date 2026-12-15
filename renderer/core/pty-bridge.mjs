@@ -96,6 +96,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   function activePane() {
     const focused = typeof focusedPanel !== 'undefined' ? focusedPanel?.terminalTab?.activePane : null;
+    if (!focused && ['document','chat'].includes(window.hermitSelection?.get()?.view?.kind)) return null;
     const lastSent = lastSentId ? panes.get(lastSentId) : null;
     const preferred = lastSent && lastSent.running && !lastSent.exited ? lastSent : null;
     const recent = recentId ? panes.get(recentId) : null;

@@ -7,6 +7,8 @@
 <title>Hermit</title>
 <link rel="stylesheet" href="node_modules/@xterm/xterm/css/xterm.css">
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="renderer/styles/tokens.css">
+<link rel="stylesheet" href="renderer/styles/primitives.css">
 <link rel="stylesheet" href="renderer/styles/terminal-list.css">
 <link rel="stylesheet" href="renderer/styles/glyphs.css">
 <link rel="stylesheet" href="renderer/styles/review-panel.css">
@@ -23,6 +25,13 @@
 <link rel="stylesheet" href="renderer/styles/git-overview.css">
 <link rel="stylesheet" href="renderer/styles/pr-tab.css">
 <link rel="stylesheet" href="renderer/styles/execution-map.css">
+<link rel="stylesheet" href="renderer/styles/review-workspace.css">
+<link rel="stylesheet" href="renderer/styles/workspace-v4.css">
+<link rel="stylesheet" href="renderer/styles/shell.css">
+<link rel="stylesheet" href="renderer/styles/sidebar.css">
+<link rel="stylesheet" href="renderer/styles/overlays.css">
+<link rel="stylesheet" href="renderer/styles/dock.css">
+<link rel="stylesheet" href="renderer/styles/workspace.css">
 <script defer src="node_modules/@xterm/xterm/lib/xterm.js"></script>
 <script defer src="node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
 <script defer src="icons.js"></script>
@@ -142,6 +151,7 @@
 <script type="module" src="renderer/views/composer-dock.mjs"></script>
 <script type="module" src="renderer/views/agent-strip.mjs"></script>
 <script type="module" src="renderer/views/chat-tab.mjs"></script>
+<script type="module" src="renderer/views/workspace-context.mjs"></script>
 <script type="module" src="renderer/views/welcome-tui.mjs"></script>
 <script type="module" src="renderer/core/prefix-keys.mjs"></script>
 <script type="module" src="renderer/views/layout-modes.mjs"></script>
@@ -153,6 +163,7 @@
     <span class="window-emblem" aria-hidden="true"></span>
     <span>Hermit</span>
     <button id="window-project-toggle" class="icon-button" type="button" aria-controls="workspaces-panel"></button>
+    <button id="nav-new-terminal" class="icon-button" type="button" title="터미널 열기 (도구·위치·worktree)" aria-label="터미널 열기" data-icon="plus"></button>
   </div>
   <div class="window-center">
     <button id="window-palette-trigger" type="button" class="window-palette" aria-haspopup="dialog" title="명령·탭·파일 검색 (Ctrl+Shift+P / Ctrl+B g)"><span data-icon="search" aria-hidden="true"></span><span class="window-palette-label">명령 · 탭 · 파일 검색</span><kbd>Ctrl+Shift+P</kbd></button>
@@ -163,9 +174,17 @@
     <button id="show-changes" class="icon-button" type="button" aria-controls="results-panel"></button>
   </div>
 </header>
-<div id="new-tab-menu" popover="auto" role="dialog" aria-label="새 탭">
+<div id="new-tab-menu" popover="auto" role="dialog" aria-label="새 세션">
+  <header class="tab-menu-head">
+    <strong>새 세션</strong>
+    <button type="button" id="new-tab-close" class="h-icon-btn" title="닫기 (Esc)" aria-label="닫기" data-icon="close"></button>
+  </header>
   <p id="new-tab-target" class="tab-menu-target"></p>
-  <input id="new-tab-search" type="search" aria-label="새 탭 동작 검색" placeholder="셸, 에이전트, Markdown 검색…">
+  <div class="tab-menu-search-wrap">
+    <span aria-hidden="true" data-icon="search"></span>
+    <input id="new-tab-search" type="search" aria-label="에이전트, 셸, 도구 검색" placeholder="에이전트, 셸, 도구 검색…">
+  </div>
+  <div class="tab-menu-scroll">
   <div class="tab-menu-group" id="agent-launch-menu" aria-label="에이전트">
     <button type="button" id="menu-codex"><span class="agent-mark" data-provider="codex" data-icon="openai-logo" aria-hidden="true"></span><span>Codex (터미널)</span></button>
     <button type="button" id="menu-codex-chat"><span class="agent-mark" data-provider="codex" data-icon="openai-logo" aria-hidden="true"></span><span>Codex (채팅 UI)</span></button>
@@ -176,7 +195,8 @@
   <div class="tab-menu-group" id="shell-launch-menu" aria-label="셸">
     <button type="button" id="menu-shell"><span aria-hidden="true" data-icon="terminal"></span><span>Windows PowerShell 5.1</span> <kbd>Ctrl+T</kbd></button>
   </div>
-  <div class="tab-menu-group">
+  <div class="tab-menu-group" aria-label="도구">
+    <button type="button" id="menu-launch-dialog"><span aria-hidden="true" data-icon="worktree-shell"></span><span>새 Worktree · 상세 열기…</span></button>
     <button type="button" id="menu-note"><span class="note-icon" aria-hidden="true"></span><span>새 Markdown 노트</span></button>
     <button type="button" id="menu-scratch-note"><span data-icon="note"></span><span>새 스크래치 메모</span></button>
     <button type="button" id="menu-scratch-open"><span data-icon="folder-open"></span><span>스크래치에서 Markdown 열기</span></button>
@@ -184,13 +204,13 @@
     <button type="button" id="menu-preview"><span class="preview-icon" aria-hidden="true"></span><span>웹 미리보기</span></button>
     <button type="button" id="menu-planner"><span aria-hidden="true" data-icon="list"></span><span>작업 메모</span></button>
   </div>
-
+  </div>
   <p id="new-tab-no-results" hidden>일치하는 동작이 없습니다.</p>
 </div>
 <aside id="workspaces-panel" aria-label="작업공간">
   <div id="compact-rail" aria-label="작업공간 축약 레일"></div>
   <div class="project-search" data-sidebar-content>
-    <span aria-hidden="true" data-icon="search"></span><input id="project-search" type="search" placeholder="검색…" aria-label="터미널과 프로젝트 검색">
+    <span aria-hidden="true" data-icon="search"></span><input id="project-search" type="search" placeholder="프로젝트 및 세션 검색" aria-label="터미널과 프로젝트 검색"><button id="search-tasks" type="button" title="작업으로 이동" aria-label="작업으로 이동"></button>
   </div>
   <div id="task-list" data-sidebar-content>
     <div id="terminal-view">
@@ -206,8 +226,12 @@
         <strong id="terminal-count">Spaces</strong>
         <button type="button" id="toggle-space-view" class="text-toggle" aria-pressed="true" title="Spaces 트리 보기 ↔ 긴급 상태 우선순위 보기 전환">트리</button>
         <button id="nav-add-space" class="icon-button tree-add-space" type="button" title="프로젝트 폴더 추가" aria-label="프로젝트 폴더 추가" data-icon="folder-plus"></button>
-        <button id="nav-new-terminal" class="icon-button" type="button" title="터미널 열기 (도구·위치·worktree)" aria-label="터미널 열기" data-icon="plus"></button>
       </header>
+      <nav id="session-views" aria-label="세션 보기">
+        <button type="button" data-view="projects" aria-pressed="true">프로젝트</button>
+        <button type="button" data-view="agents" aria-pressed="false">에이전트</button>
+        <button type="button" data-view="shells" aria-pressed="false">셸</button>
+      </nav>
       <div id="terminal-state-filter" role="toolbar" aria-label="터미널 상태 거르기"></div>
       <div id="terminal-rows" role="list" aria-label="열린 터미널"></div>
     </div>
@@ -221,7 +245,7 @@
       <button type="button" id="show-agents" class="icon-button" title="세션 현황판" aria-label="세션 현황" data-icon="agents"></button>
       <button type="button" id="nav-floating-terminal" class="icon-button" title="스크래치 터미널 (Ctrl+`)" aria-label="스크래치 터미널" aria-controls="floating-terminal" aria-expanded="false" data-icon="terminal"></button>
       <button type="button" id="quick-scratch-note" class="icon-button" title="스크래치 메모 작성" aria-label="스크래치 메모 작성" data-icon="note"></button>
-      <button type="button" id="show-history" class="text-toggle" aria-pressed="false" title="닫은 작업·고정·아카이브">기록</button>
+      <button type="button" id="show-history" class="text-toggle" aria-pressed="false" title="닫은 작업·고정·아카이브"><svg class="sidebar-footer-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg><span>기록</span></button>
     </div>
     <div class="sidebar-footer-group">
       <button id="open-app-settings" class="icon-button" type="button" title="설정 (Ctrl+,)" aria-label="설정" aria-haspopup="dialog"></button>
@@ -266,15 +290,18 @@
 <div id="panel-menu" popover="auto" aria-label="패널 배치"></div>
 <aside id="results-panel" class="results" data-review="results" aria-label="명령 결과">
   <nav class="review-tabs" data-sidebar-content aria-label="검토 도구">
+    <button id="review-execution" type="button">실행</button>
+    <button id="review-activity" type="button">활동</button>
     <button id="review-results" type="button" aria-pressed="true" title="이 터미널의 명령 결과">결과<span class="review-tab-count" id="review-results-count"></span></button>
     <button id="review-changes" type="button" aria-pressed="false" title="변경사항">변경<span class="review-tab-count" id="review-changes-count"></span></button>
     <button id="review-files" type="button" aria-pressed="false" title="파일">파일</button>
     <button id="review-search" type="button" aria-pressed="false" title="내용 검색 (Ctrl+Shift+F)">검색</button>
     <button id="review-github" type="button" aria-pressed="false" title="GitHub Pull Requests">PR<span class="review-tab-count" id="review-github-count"></span></button>
   </nav>
+  <section id="progress-view" data-sidebar-content aria-label="실행과 활동"></section>
   <section id="changes-view" data-sidebar-content>
     <div id="changes-ratio-bar" class="changes-ratio-bar" hidden></div>
-    <div class="changes-toolbar"><span id="git-branch"></span><button id="refresh-git" class="icon-button" title="새로고침" aria-label="새로고침"></button></div>
+    <div class="changes-toolbar"><button id="progress-back" hidden>실행으로 돌아가기</button><span id="git-branch"></span><button id="refresh-git" class="icon-button" title="새로고침" aria-label="새로고침"></button></div>
     <div id="changes-switch" hidden><button type="button">목록</button><button type="button">차이</button></div>
     <div id="changes-list"></div>
     <details id="review-notes" hidden open>
@@ -309,7 +336,7 @@
       </div>
       <div id="line-attribution" role="status"></div>
       <details id="file-history"><summary>파일 커밋 이력</summary><div id="file-commits"></div></details>
-      <footer><button id="add-review-note" disabled title="선택한 줄에 리뷰 노트를 답니다">노트 추가</button><button id="attach-diff" disabled title="선택한 줄을 경로:줄 참조와 함께 활성 터미널에 붙여 넣습니다" data-paste-target>터미널에 붙여넣기<span class="paste-target"></span></button></footer>
+      <footer><button id="attach-chat" disabled>대화에 첨부</button><button id="add-review-note" disabled title="선택한 줄에 리뷰 노트를 답니다">노트 추가</button><button id="attach-diff" disabled title="선택한 줄을 경로:줄 참조와 함께 활성 터미널에 붙여 넣습니다" data-paste-target>터미널에 붙여넣기<span class="paste-target"></span></button></footer>
     </div>
   </section>
   <section id="planner-view" data-sidebar-content aria-label="작업별 플래너 메모">
@@ -347,7 +374,7 @@
     <div id="github-pulls" aria-live="polite"></div>
   </section>
   <div id="results-filter" data-sidebar-content>
-    <input id="results-search" type="search" placeholder="찾기…" aria-label="명령 및 출력 검색">
+    <input id="results-search" type="search" placeholder="명령 및 출력 검색" aria-label="명령 및 출력 검색">
     <select id="results-scope" aria-label="명령 결과 범위"><option value="session">현재 터미널</option><option value="all">전체</option><option value="failed">실패</option><option value="pinned">고정</option></select>
     <button id="clear-results" type="button" class="ghost" hidden title="현재 터미널의 명령 결과 모두 지우기">비우기</button>
   </div>

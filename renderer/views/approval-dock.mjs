@@ -28,9 +28,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     async function sendDecision(item, seq, label, expectedWaitSeq, keys, btnEl = null) {
       const pane = item?.pane;
-      if (!pane?.running) return;
+      if (!pane?.running) return false;
       const latestRun = currentRunFor(pane);
-      if (btnEl) btnEl.disabled = true;
+      const originalText = btnEl?.textContent;
+      if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.textContent = '처리 결과 확인 중…';
+      }
       const outcome = await approvalGuard.dispatch({
         paneId: pane.id,
         runId: pane.runId,
@@ -45,18 +49,38 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         keys
       }, () => api.input(pane.id, seq));
       if (!outcome.ok) {
+        if (btnEl && outcome.reason === 'response-lost') {
+          btnEl.textContent = '처리 결과 확인 중';
+        } else if (btnEl && originalText) {
+          btnEl.textContent = originalText;
+        }
         if (outcome.reason === 'response-lost' || outcome.reason === 'send-error') {
           toast('응답 확인이 유실되었습니다. 중복 전송하지 않으니 터미널을 직접 확인하세요.', { kind: 'warn', timeout: 4500 });
         } else if (!outcome.duplicate) {
           toast('이미 바뀐 요청이라 보내지 않았습니다.', { kind: 'warn', timeout: 2400 });
         }
         sync();
-        return;
+        return false;
       }
       dismissed.add(dismissKey(pane.id, expectedWaitSeq));
       window.hermitInbox?.store?.resolve?.(`${pane.runId}:${expectedWaitSeq}`, 'accepted');
       sync();
       toast(`${item.name || item.project || '에이전트'}에 ${label} 응답을 보냈습니다.`, { kind: 'info', timeout: 2000 });
+      return true;
+    }
+
+    function directApprovalAllowed(item, run, keys) {
+      if (!item?.pane?.running || !run) return false;
+      return canSendApproval({
+        run,
+        expectedWaitSeq: run.waitSeq ?? 0,
+        expectedProjectKey: item.projectFolder || null,
+        expectedGeneration: run.generation || null,
+        expectedRequestId: run.requestId || null,
+        confidence: item.confidence || null,
+        source: item.evidenceSource || null,
+        keys
+      }).ok;
     }
 
     function sync() {
@@ -106,10 +130,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
         const actionsEl = document.createElement('div');
         actionsEl.className = 'approval-dock-actions';
-        const specs = approvalActions({ agent: item.agent, waitKind, keys });
+        const allowDirect = directApprovalAllowed(item, run, keys);
+        const specs = approvalActions({ agent: item.agent, waitKind: allowDirect ? waitKind : null, keys: allowDirect ? keys : null });
         for (const spec of specs) {
           if (spec.id === 'allow' || spec.id === 'deny') {
-            const btn = button(spec.label, () => sendDecision(item, spec.seq, spec.label, waitSeq, keys));
+            const btn = button(spec.label, () => sendDecision(item, spec.seq, spec.label, waitSeq, keys, btn));
             btn.className = spec.primary ? 'approval-btn primary' : 'approval-btn';
             btn.title = spec.title;
             actionsEl.append(btn);
@@ -143,16 +168,20 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       dock.replaceChildren(...rows);
     }
 
-    // C2 Peek이 카드 안에 같은 허용·거절 단추를 둔다(Claude 권한 요청일 때만). 클릭 순간 세대 확인은 승인 바와 같다.
+    // C2 Peek이 카드 안에 같은 허용·거절 단추를 둔다(유효한 hook/service 권한 요청일 때만). 화면 추정 전용이면 비운다.
     function decisionButtons(item, { onSent } = {}) {
       if (!item?.pane?.running) return [];
       const run = currentRunFor(item.pane);
       const keys = window.hermitAgents?.approvalKeys?.(item.agent) ?? null;
+      if (!directApprovalAllowed(item, run, keys)) return [];
       const waitSeq = run?.waitSeq ?? 0;
       return approvalActions({ agent: item.agent, waitKind: run?.waitKind ?? null, keys })
         .filter(spec => spec.id === 'allow' || spec.id === 'deny')
         .map(spec => {
-          const btn = button(spec.label, () => { sendDecision(item, spec.seq, spec.label, waitSeq, keys); onSent?.(spec.id); });
+          const btn = button(spec.label, async () => {
+            const ok = await sendDecision(item, spec.seq, spec.label, waitSeq, keys, btn);
+            if (ok) onSent?.(spec.id);
+          });
           btn.className = spec.primary ? 'approval-btn primary' : 'approval-btn';
           btn.title = spec.title;
           btn.dataset.decision = spec.id;

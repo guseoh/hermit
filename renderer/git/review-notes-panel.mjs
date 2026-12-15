@@ -154,23 +154,33 @@ function editReviewNote(card, note) {
   // 앞서 연 입력칸이 닫히면서(같은 카드면) 카드를 다시 보이게 하므로, 숨기기는 새 입력칸을 연 뒤에 한다.
   reviewNoteEditor(card, note.body, body => {
     const updated = reviewNotes.createNote({ ...note, body, now: note.at });
+    if (note.patchHash) Object.assign(updated,{patchHash:note.patchHash,base:note.base,target:note.target});
     saveReviewNotes(notesRoot(), notesFor().map(item => item.id === note.id ? updated : item));
   }, () => { card.hidden = false; });
   card.hidden = true;
 }
 
-byId('add-review-note').onclick = () => {
+async function patchHash(text) {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(bytes), n => n.toString(16).padStart(2,'0')).join('');
+}
+
+byId('add-review-note').onclick = async () => {
   const patch = chosenPatch;
   const root = notesRoot();
   if (!patch?.selected.size) return;
   if (!root) { status('Git 저장소에서만 리뷰 노트를 달 수 있습니다.'); return; }
+  const version = await patchHash(patch.content);
+  if (!await freshSelection(patch).catch(report)) return;
   const selected = [...patch.selected].sort((a, b) => a[0] - b[0]).map(([, value]) => value);
   reviewNoteEditor(selected.at(-1).row, '', body => {
     const note = reviewNotes.createNote({ file: patch.name, kind: patch.kind, lines: selected, body, compare: noteCompare() });
+    note.patchHash = version;
+    if (patch.kind === 'base') Object.assign(note,{base:patch.base,target:patch.target});
     saveReviewNotes(root, reviewNotes.addNote(notesFor(root), note));
     for (const value of selected) value.row.setAttribute('aria-pressed', 'false');
     patch.selected.clear();
-    byId('attach-diff').disabled = true;
+    byId('attach-chat').disabled = byId('attach-diff').disabled = true;
     byId('add-review-note').disabled = true;
   });
 };
@@ -183,7 +193,11 @@ byId('publish-review-notes').onclick = async () => {
   reviewNotesPublishing = true;
   renderReviewNotes();
   try {
-    const target = await api.githubReviewTarget(root);
+    const versions = () => Promise.all(notes.map(note => readReviewPatch(root,note)));
+    const before = await versions();
+    const hashes = await Promise.all(before.map(patchHash));
+    if (notes.some((note,i) => note.patchHash && note.patchHash !== hashes[i])) throw new Error('노트의 변경이 달라졌습니다. 최신 변경을 다시 확인하세요.');
+        const target = await api.githubReviewTarget(root);
     const accepted = await confirmAction({
       title: 'PR에 리뷰 코멘트를 올릴까요?',
       target: target.repository + ' #' + target.number + ' · ' + target.title + '\n' + target.branch,
@@ -192,6 +206,9 @@ byId('publish-review-notes').onclick = async () => {
       confirmLabel: '게시'
     });
     if (!accepted) return;
+    if (root !== notesRoot() || JSON.stringify(before) !== JSON.stringify(await versions())) {
+      throw new Error('변경이 갱신됐습니다. 최신 변경을 다시 확인하세요.');
+    }
     const result = await api.githubReviewPublish(root, target.number, notes);
     toast('PR #' + target.number + '에 리뷰 노트 ' + result.comments + '개를 ' + (result.inline ? '줄 코멘트로' : '리뷰 본문으로') + ' 올렸습니다.', {
       kind: 'success', action: { label: 'GitHub에서 보기', run: () => api.githubOpen(target.repository, target.number) }

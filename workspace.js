@@ -22,8 +22,9 @@ const foldedProjectsKey = 'hermit-folded-spaces-v1';
 let foldedProjects;
 try { foldedProjects = new Set(JSON.parse(localStorage.getItem(foldedProjectsKey) ?? '[]')); }
 catch { foldedProjects = new Set(); }
+const projectFolds = foldedProjects;
 function saveFoldedProjects() {
-  try { localStorage.setItem(foldedProjectsKey, JSON.stringify([...foldedProjects])); } catch {}
+  try { localStorage.setItem(foldedProjectsKey, JSON.stringify([...projectFolds])); } catch {}
 }
 const projectFoldersKey = 'agent-project-folders';
 let projectFolders;
@@ -123,13 +124,13 @@ function setDrawer(show) {
   select('diff');
 }
 
-function setReview(mode) {
-  byId('results-panel').dataset.review = mode;
-  // 글자 탭(결과·변경·파일·검색·PR). 작업 메모(planner)는 탭이 아니라 머리줄 ⋯ 메뉴에서 연다.
-  for (const name of ['results', 'changes', 'files', 'search', 'github']) {
-    byId('review-' + name).setAttribute('aria-pressed', String(mode === name));
+function setReview(mode, manual = true) {
+  const panel = byId('results-panel');
+  panel.dataset.review = mode;
+  for (const button of panel.querySelectorAll('.review-tabs button')) {
+    button.setAttribute('aria-pressed', String(button.id === 'review-' + mode));
   }
-  if (mode !== 'planner') localStorage.setItem('hermit-review-tab', mode);
+  if (manual && mode !== 'planner') localStorage.setItem('hermit-review-tab', mode);
   if (mode === 'results') renderResults();
   if (mode === 'files') window.refreshFilesView?.();
   if (mode === 'search') requestAnimationFrame(() => byId('search-query').focus());
@@ -831,7 +832,7 @@ function applySidebarWindow(host, nodes) {
       scrollTop: host.scrollTop || 0,
       viewportHeight: host.clientHeight || 600,
       getKey: n => sidebarRowKey(n),
-      getHeight: n => (n.classList?.contains('space-group-head') ? 40 : 46),
+      getHeight: n => n.classList?.contains('space-group-head') ? 64 : (host.dataset.oneLine === 'true' ? 34 : 58),
       pinnedKey
     });
     if (win.virtualized) {
@@ -910,6 +911,24 @@ window.hermitSeePane = pane => {
   if (pane.runId && liveRuns.get(pane.runId)?.unseen) seeRun(pane.runId);
 };
 
+let sessionView = 'projects';
+const sessionViews = new Map();
+for (const control of byId('session-views').children) {
+  control.onclick = () => {
+    const search = byId('project-search');
+    const host = byId('terminal-rows');
+    sessionViews.set(sessionView, { query:search.value, top:host.scrollTop, projectFilter, folds:foldedProjects });
+    sessionView = control.dataset.view;
+    const saved = sessionViews.get(sessionView);
+    foldedProjects = saved?.folds ?? new Set();
+    search.value = saved?.query ?? '';
+    projectFilter = saved?.projectFilter ?? '';
+    for (const btn of control.parentElement.children) btn.setAttribute('aria-pressed',String(btn === control));
+    tasksSidebar();
+    host.scrollTop = saved?.top ?? 0;
+  };
+}
+
 function tasksSidebar() {
   scheduleTrayState();
   refreshTabGlyphs();
@@ -924,8 +943,16 @@ function tasksSidebar() {
   const rowsHost = byId('terminal-rows');
   const query = byId('project-search').value.trim().toLowerCase();
   const all = terminalItems();
+  for (const item of all) {
+    const strip = item.pane && window.hermitAgentStrip?.getController(item.pane.id)?.el;
+    if (strip && strip.dataset.sessionState !== item.state) {
+      strip.dataset.sessionState = item.state;
+      window.hermitAgentStrip.syncPane(item.pane,{onlyIfVisible:true});
+    }
+  }
   // 설정 '터미널 목록'의 일반 셸 거르기. 머리줄 개수(터미널 N)는 거르기 전 전체다.
   let items = model.filterTerminals(all, model.listPrefs.get()).filter(item => !projectFilter || projectKey(item.projectFolder || '') === projectFilter);
+  if (sessionView !== 'projects') items = items.filter(item => (item.agent === 'shell') === (sessionView === 'shells'));
   if (query) items = items.filter(item => [model.agentLabel(item.agent), item.text, item.name, item.project, item.branch, item.location, item.cwd]
     .join(' ').toLowerCase().includes(query));
   // 상태 칩 4개(작업 중·입력 대기·실패·완료): 개수는 검색·프로젝트 거르기까지 한 뒤의 목록 기준.
@@ -964,13 +991,18 @@ function tasksSidebar() {
     toggleBtn.textContent = viewMode === 'spaces' ? '트리' : '우선순위';
   }
   const distinctProjects = new Set(ordered.map(item => projectKey(item.projectFolder || item.project || ''))).size;
-  const filtering = Boolean(projectFilter || terminalStateFilter !== 'all' || query);
+  const activePane = currentPane();
+  const filtering = Boolean(sessionView !== 'projects' || projectFilter || terminalStateFilter !== 'all' || query);
   singleProjectView = Boolean(projectFilter || viewMode === 'spaces' || distinctProjects <= 1);
   captureSplitSnapshot();
+  const chats = sessionView === 'shells' || terminalStateFilter !== 'all' ? [] :
+    [...(window.hermitAgentChat?.activeChats.values() || [])].map(c => c.tab).filter(tab =>
+      (!projectFilter || projectKey(tab.cwd || '') === projectFilter) &&
+      [tab.name,tab.provider,tab.cwd].join(' ').toLowerCase().includes(query));
   const nodes = (viewMode === 'spaces' && spaceApi)
-    ? buildSpaceTreeNodes(ordered, { filtering })
-    : groupPipelineRows(ordered);
-  if (!ordered.length && (!nodes.length || filtering)) {
+    ? buildSpaceTreeNodes(ordered, { filtering, chats })
+    : [...groupPipelineRows(ordered), ...chats.map(chatSidebarRow)];
+  if (!ordered.length && !chats.length && (!nodes.length || filtering)) {
     const empty = document.createElement('p');
     empty.className = 'empty sidebar-empty';
     const filterLabel = window.hermitSidebarModel?.stateChipDefs?.find(d => d.id === terminalStateFilter)?.label
@@ -991,6 +1023,7 @@ function tasksSidebar() {
     clearBtn.className = 'ghost';
     clearBtn.textContent = '필터 해제';
     clearBtn.onclick = () => {
+      if (sessionView !== 'projects') byId('session-views').firstElementChild.click();
       projectFilter = '';
       setTerminalStateFilter('all');
       const searchEl = byId('project-search');
@@ -1020,9 +1053,13 @@ function tasksSidebar() {
   const countEl = byId('terminal-count');
   countEl.dataset.projectCount = String(totalProjects);
   countEl.dataset.terminalCount = String(all.length);
-  countEl.textContent = viewMode === 'spaces'
-    ? ('프로젝트 ' + totalProjects + ' · 터미널 ' + all.length)
-    : ('터미널 ' + all.length);
+  countEl.textContent = viewMode === 'spaces' ? '프로젝트   ' + totalProjects : '터미널   ' + all.length;
+  countEl.title = '터미널 ' + all.length + '개 · 채팅 ' + (window.hermitAgentChat?.activeChats.size || 0) + '개';
+  const filter = byId('terminal-state-filter');
+  const heading = countEl.parentElement;
+  if (filter.dataset.single === 'true' && !filter.hidden) {
+    if (filter.parentElement !== heading) countEl.after(filter);
+  } else if (filter.parentElement === heading) rowsHost.before(filter);
   // §3.4: 대기 상태가 하나라도 있으면 진행 링 대비를 낮춰 대기 우선순위를 지킨다.
   document.documentElement.dataset.hasWaiting = String(all.some(item => item.state === 'waiting'));
   renderProjects(all);
@@ -1034,10 +1071,44 @@ function tasksSidebar() {
   window.hermitComposerDock?.onStateChange?.();
 }
 
-function buildSpaceTreeNodes(ordered, { filtering = false } = {}) {
+function chatSidebarRow(tab) {
+  const row = document.createElement('div');
+  row.className = 'terminal-row terminal-row-2l';
+  row.dataset.key = tab.id;
+  row.dataset.current = String(workAreaFor()?.current === tab);
+  const main = button('', () => activateWorkAreaTab(tab));
+  main.className = 'terminal-row-main';
+  const line = document.createElement('span');
+  line.className = 'terminal-row-line';
+  const title = document.createElement('span');
+  title.className = 'terminal-agent';
+  title.textContent = tab.name.split(' · ')[0];
+  main.title = tab.name;
+  const icon = window.hermitGlyphs?.agentTile(tab.provider,{size:18,tile:true,chat:true});
+  if (icon) line.append(icon);
+  line.append(title);
+  const sub = document.createElement('span');
+  sub.className = 'terminal-row-sub';
+  sub.textContent = hermitAgents.name(tab.provider) + ' · 네이티브 채팅';
+  main.append(line,sub);
+  row.append(main);
+  return row;
+}
+
+function buildSpaceTreeNodes(ordered, { filtering = false, chats = [] } = {}) {
   const spaceApi = window.hermitSpaceMeta;
   const model = window.hermitTerminalModel;
   const groups = spaceApi.groupBySpace(ordered);
+  for (const tab of chats) {
+    const folder = tab.cwd || '';
+    const key = projectKey(folder);
+    let group = groups.find(g => projectKey(g.folder || '') === key);
+    if (!group) {
+      group = { key:'folder:' + key, project:projectNameOf(folder) || '채팅', folder, items:[], counts:{}, topRank:99 };
+      groups.push(group);
+    }
+    (group.chats ??= []).push(tab);
+  }
   // 필터가 없을 때는 등록해 둔 빈 프로젝트 폴더도 Spaces 트리에 함께 보여 [+]로 바로 터미널을 열 수 있게 한다.
   if (!filtering) {
     const seenKeys = new Set(groups.map(g => g.folder ? projectKey(g.folder) : g.key));
@@ -1096,6 +1167,7 @@ function buildSpaceTreeNodes(ordered, { filtering = false } = {}) {
       })();
     out.push(head);
     if (!folded) {
+      for (const chat of group.chats || []) out.push(chatSidebarRow(chat));
       for (const node of groupPipelineRows(group.items)) {
         if (node.classList?.contains('terminal-row')) node.dataset.inSpace = 'true';
         out.push(node);
@@ -2193,6 +2265,20 @@ byId('add-workspace').onclick = async () => {
     renderSidebar();
   } catch (error) { report(error); }
 };
+async function copyTerminalDraft(text) {
+  await api.copy(text);
+  toast('초안을 복사했습니다. 터미널에 직접 붙여 넣을 수 있습니다.',{kind:'info',timeout:2400});
+}
+
+function syncTaskShortcut() {
+  const shortcut = window.hermitKeybindings?.keysFor('task.switch');
+  byId('search-tasks').textContent = shortcut || '';
+  byId('search-tasks').hidden = !shortcut;
+}
+byId('search-tasks').onclick = () => openPalette('tasks');
+document.addEventListener('hermit-keybindings-change',syncTaskShortcut);
+document.addEventListener('DOMContentLoaded',syncTaskShortcut,{once:true});
+syncTaskShortcut();
 byId('project-search').oninput = () => { tasksSidebar(); renderSidebar(); };
 // ── 결과 비교: renderer/views/compare.mjs로 옮겼다(Phase 4 대형 모듈 분리). openCompare는 window에 있다. ──
 // ── 이어받기: 지금 작업(또는 일반 에이전트 터미널 탭)의 맥락(세션 JSONL·Git 변경·터미널 최근 출력·플래너 메모·대기열)을 다른 에이전트의 새 작업 세션에 넘긴다 ─────
@@ -3165,17 +3251,18 @@ function openNewTabMenu(trigger, panel = focusedPanel) {
   const target = byId('new-tab-target');
   if (target) { target.textContent = hint.text; target.title = hint.folder || ''; }
   filterTabMenu();
-  tabMenu.style.left = '0px';
-  tabMenu.style.top = '0px';
+  tabMenu.style.removeProperty('left');
+  tabMenu.style.removeProperty('top');
   tabMenu.showPopover();
-  // 아래 공간이 모자라면 위로 띄운다(아래쪽 분할 패널에서도 잘리지 않게).
-  const anchor = (trigger ?? tabMenuArea.strip).getBoundingClientRect();
-  const size = tabMenu.getBoundingClientRect();
-  tabMenu.style.left = Math.max(4, Math.min(anchor.left, innerWidth - size.width - 4)) + 'px';
-  tabMenu.style.top = (anchor.bottom + 4 + size.height > innerHeight ? Math.max(4, anchor.top - size.height - 4) : anchor.bottom + 4) + 'px';
   tabSearch.focus();
 }
-tabMenu.addEventListener('toggle', () => tabMenuTrigger?.setAttribute('aria-expanded', String(tabMenu.matches(':popover-open'))));
+const tabMenuClose = byId('new-tab-close');
+if (tabMenuClose) tabMenuClose.onclick = () => tabMenu.hidePopover();
+tabMenu.addEventListener('toggle', () => {
+  const open = tabMenu.matches(':popover-open');
+  tabMenuTrigger?.setAttribute('aria-expanded', String(open));
+  if (!open && document.activeElement === document.body) tabMenuTrigger?.focus();
+});
 async function newDockTerminal(folder) {
   // The floating terminal is task-independent, so new shells start in the home folder (Orca's default).
   scratchChoosing = false;
@@ -3406,20 +3493,13 @@ byId('show-changes').onclick = () => {
   if (panel.dataset.collapsed === 'false') toggleSidebar('results-panel', true);
   else openReview(panel.dataset.review || 'results');
 };
-byId('review-changes').onclick = () => setReview('changes');
-byId('review-results').onclick = () => setReview('results');
-byId('review-github').onclick = () => setReview('github');
-byId('review-files').onclick = () => setReview('files');
-byId('review-search').onclick = () => setReview('search');
-// 시작 탭: 마지막으로 연 탭, 처음이면 결과(설계 §3.6). 여기서는 표시만 맞추고 불러오기는 탭을 열 때 한다.
-{
-  const saved = localStorage.getItem('hermit-review-tab');
-  const mode = ['results', 'changes', 'files', 'search', 'github'].includes(saved) ? saved : 'results';
-  byId('results-panel').dataset.review = mode;
-  for (const name of ['results', 'changes', 'files', 'search', 'github']) byId('review-' + name).setAttribute('aria-pressed', String(mode === name));
-}
 byId('show-agents').onclick = () => openAgentsBoard();
-byId('nav-new-terminal').onclick = () => openLaunchDialog();
+byId('nav-new-terminal').onclick = () => openNewTabMenu(byId('nav-new-terminal'));
+const menuLaunchDialog = byId('menu-launch-dialog');
+if (menuLaunchDialog) {
+  menuLaunchDialog.dataset.search = 'worktree branch 새 브랜치 상세 열기 터미널';
+  menuLaunchDialog.onclick = () => { tabMenu.hidePopover(); openLaunchDialog(); };
+}
 byId('nav-floating-terminal').onclick = () => toggleTerminalPanel().catch(report);
 byId('refresh-github').onclick = refreshGitHub;
 byId('github-state').onchange = byId('github-scope').onchange = refreshGitHub;
@@ -3444,6 +3524,8 @@ function reviewCwd() {
   // U4-D: 오른쪽 패널이 특정 패인에 고정돼 있으면 그 패인의 폴더를 따른다.
   const pinned = window.hermitReviewPin?.getPane?.();
   if (pinned?.cwd) return pinned.cwd;
+  if (!pinned && !window.hermitReviewPin?.hasClosedPin() && ['document','chat'].includes(window.hermitSelection?.get()?.view?.kind)) return focusedPanel.workArea?.current?.cwd || null;
+  if (window.hermitReviewPin?.hasClosedPin()) return null;
   // 터미널을 연 폴더(작업 세션이면 그 worktree)를 기준으로 본다. 셸 안에서 cd해도 검토 대상은 바뀌지 않는다.
   return focusedPanel.terminalTab?.activePane?.cwd || focusedPanel.previewCwd || actionTask()?.cwd || currentPane()?.cwd;
 }
@@ -3451,6 +3533,7 @@ function reviewCwd() {
 function resetGit() {
   gitReviewCwd = reviewCwd();
   gitEpoch++;
+  window.hermitChangesSession?.renderSummary(null);
   chosenPatch = undefined;
   openedChange = undefined;
   lastSnapshot = undefined;
@@ -3554,7 +3637,7 @@ async function refreshGit(force = false) {
   gitBusyFor = cwd;
   try {
     const visible = chosenPatch;
-    const target = visible?.content !== undefined ? { name: visible.name, kind: visible.kind } : undefined;
+    const target = visible?.content !== undefined && visible.kind !== 'base' ? { name: visible.name, kind: visible.kind } : undefined;
     const { patch: content, ...snapshot } = await api.gitStatus(cwd, target);
     if (epoch !== gitEpoch || cwd !== reviewCwd()) return;
     const key = JSON.stringify(snapshot);
@@ -3572,7 +3655,7 @@ async function refreshGit(force = false) {
     byId('git-branch').textContent = snapshot.root ? '파일 ' + fileCount +
       (snapshot.files.length > fileCount ? ' · 변경 ' + snapshot.files.length + '건' : '') : 'Git 저장소가 아님';
     byId('review-changes-count').textContent = snapshot.root && fileCount ? String(fileCount) : '';
-    window.hermitChangesSession?.renderSummary?.(snapshot);
+    if (!window.hermitReviewScope) window.hermitChangesSession?.renderSummary?.(snapshot);
     renderCommitBox(cwd, snapshot);
     renderReviewNotes();
     if (!snapshot.root) { noteChanges('Git 저장소가 아닙니다.'); return; }
@@ -3617,6 +3700,7 @@ async function refreshGit(force = false) {
           const removed = document.createElement('del');
           removed.textContent = '−' + entry.removed;
           stat.append(added, removed);
+          if (window.hermitDiffMeter) stat.append(window.hermitDiffMeter(entry.added, entry.removed));
         } else if (entry.added === null) stat.textContent = '바이너리';
         row.append(code, name, folder, stat);
         const current = chosenPatch ?? openedChange;
@@ -3644,7 +3728,7 @@ async function refreshGit(force = false) {
 
       if (partitioned.hasSessionGroup) {
         const collapsed = collapsedChangeGroups.has('session');
-        const heading = button('이 세션이 바꾼 파일 ' + partitioned.sessionFiles.length, () => {
+        const heading = button('세션 기준점 이후 ' + partitioned.sessionFiles.length, () => {
           if (collapsedChangeGroups.has('session')) collapsedChangeGroups.delete('session'); else collapsedChangeGroups.add('session');
           lastSnapshot = undefined;
           refreshGit(true);
@@ -3687,7 +3771,7 @@ async function refreshGit(force = false) {
       list.scrollTop = scroll;
     }
     if (openedChange && !snapshot.files.some(f=>f.name===openedChange.name && f.kind===openedChange.kind)) openedChange = undefined;
-    if (chosenPatch && !snapshot.files.some(file => file.name === chosenPatch.name && file.kind === chosenPatch.kind)) {
+    if (chosenPatch && chosenPatch.kind !== 'base' && !snapshot.files.some(file => file.name === chosenPatch.name && file.kind === chosenPatch.kind)) {
       chosenPatch = undefined;
       byId('patch-review').hidden = true;
     }
@@ -3720,12 +3804,12 @@ async function openPatch(cwd, entry, row, currentContent) {
   byId('file-history').open = false;
   byId('file-commits').replaceChildren();
   byId('line-attribution').textContent = '';
-  byId('attach-diff').disabled = true;
+  byId('attach-chat').disabled = byId('attach-diff').disabled = true;
   byId('add-review-note').disabled = true;
   for (const file of byId('changes-list').querySelectorAll('.change-file')) file.setAttribute('aria-current', String(file === row));
   byId('patch-title').textContent = entry.name + ' · ' + ({ staged: '스테이징됨', unstaged: '작업 트리', new: '새 파일', conflict: '충돌' }[entry.kind] ?? '');
   let content;
-  try { content = currentContent ?? await api.gitDiff(cwd, entry.name, entry.kind); patch.content = content; }
+  try { content = currentContent ?? await readReviewPatch(cwd,entry); patch.content = content; }
   catch (error) { if (chosenPatch === patch) area.textContent = error.message; return; }
   if (chosenPatch !== patch || cwd !== reviewCwd()) return;
   if (!/^@@ /m.test(content)) {
@@ -3785,7 +3869,7 @@ async function openPatch(cwd, entry, row, currentContent) {
         else patch.selected.set(index, choice);
         patch.anchor = index;
         for (const item of patch.order) item.row.setAttribute('aria-pressed', String(patch.selected.has(item.index)));
-        byId('attach-diff').disabled = !patch.selected.size;
+        byId('attach-chat').disabled = byId('attach-diff').disabled = !patch.selected.size;
         byId('add-review-note').disabled = !patch.selected.size;
         placePatchActions(patch, line);
         inspectPatchLine(patch, number, code);
@@ -3830,7 +3914,7 @@ byId('patch-float-clear').onclick = () => {
   if (!patch) return;
   patch.selected.clear();
   for (const item of patch.order) item.row.setAttribute('aria-pressed', 'false');
-  byId('attach-diff').disabled = byId('add-review-note').disabled = true;
+  byId('attach-chat').disabled = byId('attach-diff').disabled = byId('add-review-note').disabled = true;
   placePatchActions(patch);
 };
 byId('patch-lines').addEventListener('scroll', () => { if (chosenPatch) placePatchActions(chosenPatch, chosenPatch.order.find(item => item.index === chosenPatch.anchor)?.row); });
@@ -3897,8 +3981,54 @@ function selectedDiffReference(patch) {
   return { range: patch.name + range, excerpt: lines.map(line => line.label).join('\n') };
 }
 
-byId('attach-diff').onclick = () => {
-  if (!chosenPatch?.selected.size) return;
+function readWorkspaceChanges(cwd) {
+  return api.gitStatus(cwd);
+}
+
+function readReviewPatch(cwd, entry) {
+  if (entry.kind === 'base') return window.readBaseDiff(cwd,entry);
+  return api.gitDiff(cwd,entry.name ?? entry.file,entry.kind);
+}
+
+async function freshSelection(patch) {
+  if (!patch?.selected.size || patch !== chosenPatch) return false;
+  const version = gitEpoch;
+  const selection = [...patch.selected.keys()].join(',');
+  const text = await readReviewPatch(patch.cwd,patch);
+  if (patch !== chosenPatch || version !== gitEpoch || patch.cwd !== reviewCwd() ||
+      selection !== [...patch.selected.keys()].join(',')) return false;
+  if (text === patch.content) return true;
+  byId('reload-patch').hidden = false;
+  toast('선택한 변경이 달라졌습니다. 최신 변경을 다시 보세요.', {kind:'warn'});
+  return false;
+}
+
+byId('attach-chat').onclick = event => {
+  const patch = chosenPatch;
+  if (!patch?.selected.size) return;
+  const {left,top} = event.currentTarget.getBoundingClientRect();
+  const chats = window.hermitAgentChat.activeChats;
+  const matches = chat => terminalFolderKey(chat.getState().cwd) === terminalFolderKey(patch.cwd) && !chat.getState().worktree;
+  const entries = [...chats.values()].filter(matches).map(chat => [
+    (chat.tab.name || chat.getState().provider) + ' · ' + patch.cwd, async () => {
+      try {
+        if (!await freshSelection(patch) || chats.get(chat.chatId) !== chat || !matches(chat)) return;
+        const {range,excerpt} = selectedDiffReference(patch);
+        const bar = chat.composerBar;
+        const before = bar.getValue();
+        bar.setValue((before ? before + '\n\n' : '') + range + '\n\x60\x60\x60diff\n' + excerpt + '\n\x60\x60\x60');
+        bar.textarea.dispatchEvent(new Event('input', {bubbles:true}));
+        activateWorkAreaTab(chat.tab);
+        bar.focus();
+      } catch (error) { report(error); }
+    }
+  ]);
+  if (!entries.length) return toast('같은 작업 폴더의 채팅을 먼저 여세요. · ' + patch.cwd, {kind:'info'});
+  showContextMenu(entries,left,top,'첨부할 대화');
+};
+
+byId('attach-diff').onclick = async () => {
+  if (!await freshSelection(chosenPatch).catch(report)) return;
   const { range, excerpt } = selectedDiffReference(chosenPatch);
   const kind = { staged: '스테이징됨', unstaged: '작업 트리', new: '새 파일', conflict: '충돌' }[chosenPatch.kind];
   window.ptyBridge.pasteToActiveTerminal('검토 대상: ' + range + (kind ? ' (' + kind + ')' : '') + '\n```diff\n' + excerpt + '\n```\n\n검토 메모: ',
@@ -3907,7 +4037,7 @@ byId('attach-diff').onclick = () => {
 
 // diff 크게 보기: 선택한 파일의 diff를 편집 영역의 diff 탭(한 줄·좌우, hunk 이동)으로 연다. 검토 패널은 그대로 둔다.
 byId('expand-diff').onclick = () => {
-  if (chosenPatch) window.openDiffTab(chosenPatch.cwd, { name: chosenPatch.name, kind: chosenPatch.kind }).catch(report);
+  if (chosenPatch) window.openDiffTab(chosenPatch.cwd, chosenPatch).catch(report);
 };
 byId('refresh-git').onclick = () => refreshGit(true);
 // 감시 중이면 30초마다(놓친 변경 대비), 감시할 수 없으면 5초마다 확인한다. 창이 안 보이면 건너뛴다.
@@ -3920,7 +4050,7 @@ setInterval(() => {
   refreshGit();
 }, 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshGit(); });
-let panelRefreshTimer;
+let panelRefreshTimer, reviewOwner;
 onWorkspacePanelFocus = (switchOnly = false) => {
   const task = focusedPanel.workArea?.current?.task;
   if (task) {
@@ -3929,7 +4059,11 @@ onWorkspacePanelFocus = (switchOnly = false) => {
       selectTaskFocus(task);
     }
   }
-  if (reviewCwd() !== gitReviewCwd) resetGit();
+  const owner = window.hermitReviewPin?.pinnedId() ?? focusedPanel.terminalTab?.activePane?.id ?? focusedPanel.workArea?.current;
+  if (reviewOwner !== owner || reviewCwd() !== gitReviewCwd) {
+    reviewOwner = owner;
+    resetGit();
+  }
   clearTimeout(panelRefreshTimer);
   const refresh = () => {
     tasksSidebar();

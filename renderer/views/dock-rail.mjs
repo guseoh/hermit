@@ -1,6 +1,11 @@
-// U4-D: 오른쪽 패널 통합 5칸 탭 줄(.review-tabs)과 접힘 시 36px 도크 레일(#right-dock-rail).
+// U4-D: 오른쪽 패널 통합 공통 탭 줄(.review-tabs)과 접힘 시 36px 도크 레일(#right-dock-rail).
 // 둘 다 같은 dockTabs 정의와 toolIcon(16px)에서 만든다. 패널이 열리면 탭 줄 하나로 합치고, 닫히면 레일을 보인다.
+const extended = typeof window === 'undefined' || localStorage.getItem('hermit-disable-progress') !== 'true';
 export const dockTabs = [
+  ...(extended ? [
+    { id: 'execution', buttonId: 'review-execution', icon: 'pipeline', shortLabel: '실행', label: '실행' },
+    { id: 'activity', buttonId: 'review-activity', icon: 'session', shortLabel: '활동', label: '활동' }
+  ] : []),
   { id: 'results', buttonId: 'review-results', icon: 'results', shortLabel: '결과', label: '명령 결과', shortcut: 'Ctrl+B o', countId: 'review-results-count' },
   { id: 'changes', buttonId: 'review-changes', icon: 'changes', shortLabel: '변경', label: '변경사항', shortcut: 'Ctrl+Shift+G', countId: 'review-changes-count' },
   { id: 'files', buttonId: 'review-files', icon: 'files', shortLabel: '파일', label: '파일 탐색', shortcut: '' },
@@ -13,6 +18,51 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const panel = document.getElementById('results-panel');
   const tabsNav = panel?.querySelector('.review-tabs');
 
+  for (const button of [...tabsNav.children]) {
+    if (!dockTabs.some(item => item.buttonId === button.id)) button.remove();
+  }
+  const saved = localStorage.getItem('hermit-review-tab');
+  const valid = dockTabs.some(item => item.id === saved);
+  if (!valid) localStorage.removeItem('hermit-review-tab');
+  const history = [];
+  let target;
+  const back = document.getElementById('progress-back');
+  back.onclick = () => window.hermitDock.back();
+  function clearHistory() { history.length = 0; back.hidden = true; }
+  function follow() {
+    const pane = window.hermitReviewPin?.getPane() ?? currentPane();
+    const closed = window.hermitReviewPin?.hasClosedPin();
+    panel.classList.toggle('closed-target', Boolean(closed));
+    if (closed) { clearHistory(); return; }
+    const tab = workAreaFor()?.current;
+    const chat = !window.hermitReviewPin?.isPinned() && tab?.isAgentChat ? tab : null;
+    if (target !== (chat || pane)) clearHistory();
+    target = chat || pane;
+    if (!history.length && !localStorage.getItem('hermit-review-tab') && panel.dataset.review !== 'planner') {
+      const mode = extended && (chat || (pane && (isAgentLauncher(pane.launcher) || pane.agentName))) ? 'execution' : 'results';
+      if (mode !== panel.dataset.review) setReview(mode, false);
+    }
+  }
+  window.hermitDock = {
+    follow() { clearHistory(); localStorage.removeItem('hermit-review-tab'); panel.dataset.review = ''; follow(); },
+    visit(mode) {
+      back.hidden = false;
+      history.push({ mode: panel.dataset.review, top: document.getElementById('progress-view').scrollTop });
+      setReview(mode, false);
+    },
+    back() {
+      const entry = history.pop();
+      back.hidden = !history.length;
+      if (!entry) return;
+      setReview(entry.mode, false);
+      requestAnimationFrame(() => { document.getElementById('progress-view').scrollTop = entry.top; });
+    }
+  };
+  if (extended) import('./review-execution.mjs').catch(report);
+  if (valid) setReview(saved, false);
+  document.addEventListener('hermit-selection', follow);
+  follow();
+
   function makeIcon(iconKey, size = 16) {
     if (window.hermitGlyphs?.toolIcon) return window.hermitGlyphs.toolIcon(iconKey, { size });
     const wrap = document.createElement('span');
@@ -22,7 +72,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return wrap;
   }
 
-  // ── 1) 통합 5칸 탭 줄(.review-tabs): 아이콘 16px + 이름 11px + 오른쪽 위 배지 ──
+  // ── 1) 통합 공통 탭 줄(.review-tabs): 아이콘 16px + 이름 11px + 오른쪽 위 배지 ──
   if (tabsNav) {
     for (const item of dockTabs) {
       const btn = document.getElementById(item.buttonId);
@@ -35,6 +85,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
       if (countSpan && item.badgeKind) countSpan.dataset.kind = item.badgeKind;
 
+      btn.onclick = () => { clearHistory(); setReview(item.id); };
       btn.classList.add('review-tab-btn');
       btn.dataset.dockTab = item.id;
       btn.title = item.label + (item.shortcut ? ' (' + item.shortcut + ')' : '');

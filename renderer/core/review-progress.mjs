@@ -1,0 +1,96 @@
+import { buildExecutionMapModel } from '../views/execution-map.mjs';
+import { dagCardModel, pipelineCardModel } from '../views/run-card.mjs';
+import { selectSessionView } from './session-state.mjs';
+
+export function linkedRuns(runs, taskId) {
+  if (!taskId) return [];
+  return runs.filter(run => (run.nodes ?? run.steps ?? []).some(step =>
+    step.taskId === taskId || step.lanes?.some(lane => lane.taskId === taskId)));
+}
+
+export function progressModel(run) {
+  if (!run.nodes) return pipelineCardModel(run);
+  const nodes = run.nodes;
+  const ids = new Set(nodes.map(n => n.id));
+  const invalid = ids.size !== nodes.length || nodes.some(n => !n.id ||
+    !Array.isArray(n.dependsOn ?? []) || n.dependsOn?.some(id => !ids.has(id)));
+  const map = invalid ? null : buildExecutionMapModel(run);
+  const error = invalid ? '단계 참조 오류' : map.error || (map.cycleDetected && '순환 의존 관계');
+  const levels = error ? nodes.map(n => [n.id]) : map.levels;
+  return { ...dagCardModel({ ...run, levels }), error, nodes };
+}
+
+export function signal(item, now = Date.now()) {
+  const screen = item.evidenceSource === 'screen';
+  const view = selectSessionView({
+    provider:item.agent, connected:!item.exited,
+    lifecycle:item.exited ? 'ended' : item.state === 'failed' ? 'failed' : 'running',
+    activity:item.state, evidenceSource:item.evidenceSource, confidence:item.confidence,
+    inferredState:screen ? { lastAt:item.pane.detectedAt ?? 0, kind:item.waitKind } : null,
+    attention:item.state === 'done' ? 'done' : null, unseen:item.unseen
+  }, now);
+  if (view.isWaiting) return screen ? '입력 확인 필요 · 화면 추정' : '입력 확인 필요 · 터미널 확인';
+  if (view.isRunning) return '실행 중 · 작업 신호 없음';
+  return ({ working:'작업 중', failed:'실패', exited:'연결 종료', done:'완료', idle:'대기' })[view.state];
+}
+
+export function directEdgeHighlight(parentId, childId, selectedId) {
+  return Boolean(selectedId && (parentId === selectedId || childId === selectedId));
+}
+
+export function levelLayout(level, error = false) {
+  if (error || !Array.isArray(level) || level.length > 2) return 'list';
+  return level.length === 2 ? 'pair' : 'single';
+}
+
+export function diffMeterCounts(added = 0, removed = 0, slots = 5) {
+  const a = Math.max(0, Number(added) || 0);
+  const d = Math.max(0, Number(removed) || 0);
+  const total = a + d;
+  if (!total) return { add: 0, del: 0, rest: slots };
+  const filled = Math.min(slots, Math.max(1, Math.round(Math.log2(total + 1))));
+  let add = a ? Math.round((a / total) * filled) : 0;
+  let del = d ? filled - add : 0;
+  if (a && !add) { add = 1; del = Math.max(0, filled - 1); }
+  if (d && !del && filled >= 2) { del = 1; add = Math.max(0, filled - 1); }
+  const clampedAdd = Math.min(slots, add);
+  const clampedDel = Math.min(slots - clampedAdd, del);
+  return { add: clampedAdd, del: clampedDel, rest: Math.max(0, slots - clampedAdd - clampedDel) };
+}
+
+export function activityRows(run, records, chatTurns = []) {
+  const events = new Map();
+  const upsert = (key, entry) => {
+    if (!entry?.at) return;
+    const prev = events.get(key);
+    if (!prev || entry.at >= prev.at) events.set(key, entry);
+  };
+  for (const turn of [...(run?.turns ?? []), run?.turn].filter(Boolean)) {
+    const at = turn.endedAt ?? turn.startedAt;
+    const id = 'turn:' + (turn.id ?? turn.turnId ?? turn.startedAt);
+    upsert(id, { at, source: turn.source || '세션', text: turn.status || '실행' });
+  }
+  for (const tool of run?.tools ?? []) {
+    if (!tool) continue;
+    const at = tool.endedAt ?? tool.startedAt;
+    const id = 'tool:' + (tool.id ?? tool.callId ?? `${tool.name || 'tool'}:${tool.startedAt || 0}`);
+    const state = tool.done ? (tool.isError ? '실패' : '완료') : '진행 중';
+    const target = tool.target || tool.file || tool.name || '도구';
+    upsert(id, { at, source: tool.source || tool.name || '도구', text: `${target} · ${state}`, file: tool.file || null });
+  }
+  for (const turn of chatTurns ?? []) {
+    if (!turn) continue;
+    for (const tool of turn.tools ?? []) {
+      if (!tool) continue;
+      const at = tool.endedAt ?? tool.startedAt ?? turn.startedAt ?? turn.at;
+      const id = 'chat-tool:' + (tool.id ?? tool.callId ?? `${turn.id || ''}:${tool.name || 'tool'}:${tool.startedAt || 0}`);
+      const state = tool.done ? (tool.isError ? '실패' : '완료') : '진행 중';
+      const label = [tool.name || '도구', state].join(' · ');
+      upsert(id, { at, source: '도구', text: label });
+    }
+  }
+  for (const record of records ?? []) {
+    upsert('shell:' + record.id, { at: record.at, source: 'PowerShell', text: record.label, result: true });
+  }
+  return [...events.values()].sort((a, b) => b.at - a.at).slice(0, 100);
+}

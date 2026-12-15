@@ -1,0 +1,62 @@
+/* Surface and state tokens now live globally in renderer/styles/tokens.css */
+.work-tab .work-tab-select { font-size:12px; }
+.work-tab:not([data-active=true]):not(:hover) button.work-tab-close,
+.work-tab button.work-tab-close { display:inline-flex; flex-basis:28px; height:28px; border-radius:4px; }
+:is(.workspace-panel,#terminal-rows,#results-panel) .icon-button { min-width:28px; min-height:28px; border-radius:4px; }
+:is(.workspace-panel,#terminal-rows,#results-panel) .icon-button svg { width:16px; height:16px; }
+:is(.context-menu,.settings-hub-nav,#launch-dialog,.welcome-actions) button { min-height:32px; border-radius:4px; }
+:is(#app-settings,#launch-dialog) button.primary { min-height:32px; font-weight:600; }
+:is(#app-settings,#launch-dialog) [aria-pressed=true] { box-shadow:inset 0 -2px var(--foreground); }
+.context-menu button.danger { color:var(--status-failed); border-top:1px solid var(--border); }
+#terminal-rows .terminal-row[data-current=true] { box-shadow:inset 2px 0 var(--foreground); }
+:is(.work-tab,.context-menu,#terminal-rows,#results-panel,#launch-dialog,#app-settings,#right-dock-rail) button:focus-visible {
+  outline:2px solid var(--foreground); outline-offset:-2px;
+}
+@media (forced-colors:active) {
+  :is(.work-tab,.terminal-row,.review-tab-btn):is([data-current=true],[data-active=true],[aria-pressed=true]) { border-bottom:2px solid Highlight; }
+}
+@media (prefers-reduced-motion:reduce) {
+  :is(.work-tab,#terminal-rows,#results-panel) * { animation:none !important; transition:none !important; }
+}
+#results-panel .review-tabs { overflow-x:auto; scrollbar-width:thin; }
+#results-panel .review-tabs .review-tab-label { display:block; }
+#results-panel:not([data-review=results]) :is(#commands,#results-actions,#select-all),
+#results-panel:not(:is([data-review=execution],[data-review=activity])) #progress-view,
+#results-panel.closed-target > :not(.review-task-header,.review-tabs,.sidebar-resizer) { display:none !important; }
+#progress-view { overflow:auto; min-height:0; flex:1; padding:16px; overflow-wrap:anywhere; }
+#progress-view { font-size:13px; line-height:1.55; }
+#progress-view h2 { font-size:18px; margin:0; }
+#progress-view h3 { font-size:14px; border-top:1px solid var(--border); padding-top:16px; }
+#progress-view :is(p,small) { color:var(--muted-foreground); }
+#progress-view button { min-height:30px; height:auto; white-space:pre-wrap; text-align:left; margin:4px 4px 4px 0; }
+#progress-view .new-activity { position:sticky; top:0; background:var(--card); }
+#progress-view .progress-graph { background:radial-gradient(var(--border) 1px,transparent 1px) 0 0/14px 14px; }
+.progress-graph > div { display:grid; gap:8px; }
+.progress-graph .pair { grid-template-columns:repeat(2,minmax(0,1fr)); }
+#progress-view .progress-graph button { display:block; margin:6px 0; padding:10px; background:var(--card); border:1px solid var(--border); border-radius:6px; }
+#progress-view button[aria-pressed=true] { border-color:var(--agent-working); background:var(--accent); }
+#progress-view [data-state=failed] { color:var(--status-failed); }
+#progress-view [data-state=done] { color:var(--state-done); }
+.chat-starters { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin-top:16px; }
+.chat-starters button { min-height:32px; border-radius:6px; }
+.agent-chat-tab .composer-bar { border-radius:8px; }
+.cmp-effort-track[role=slider] {
+  cursor:pointer; padding-top:17px; touch-action:none;
+  background:linear-gradient(to right,#1887ed var(--effort-fill),var(--border) var(--effort-fill)) center 6px / 100% 6px no-repeat;
+}
+.cmp-effort-track[role=slider]::before {
+  content:''; position:absolute; width:14px; height:14px; border-radius:50%; top:2px;
+  left:clamp(0px,calc(var(--effort-fill) - 7px),calc(100% - 14px));
+  background:var(--foreground); outline:1px solid var(--border);
+}
+.cmp-effort-track[role=slider] .cmp-effort-btn { flex:1 1 0; padding:0 2px; border:0; }
+.cmp-effort-track[role=slider]:focus-visible { outline:2px solid var(--ring); }
+.result-card .result-location { color:var(--agent-working); }
+#session-views { display:flex; padding:0 8px; border-bottom:1px solid var(--border); }
+#session-views button { flex:1; min-width:0; font-size:12px; height:34px; background:transparent; color:var(--muted-foreground); border:none; border-radius:0; }
+#session-views button[aria-pressed=true] { color:var(--foreground); box-shadow:inset 0 -2px currentColor; }
+#session-views button:hover, #new-tab-menu button:hover { background:var(--accent); }
+#new-tab-menu .tab-menu-group button { min-height:34px; border-radius:4px; }
+#progress-view pre { font:12px/1.6 var(--mono); overflow:auto; padding:8px; background:var(--terminal); }
+#progress-view select { max-width:100%; }
+#results-panel .changes-toolbar #progress-back { flex:none; }

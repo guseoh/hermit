@@ -1,0 +1,507 @@
+import { linkedRuns, progressModel, signal, activityRows, directEdgeHighlight, levelLayout, diffMeterCounts } from '../core/review-progress.mjs';
+import { stateText } from './run-card.mjs';
+import { showExecutionMap } from './execution-map.mjs';
+import { nodeActions } from './dag-view.mjs';
+
+const panel = document.getElementById('results-panel');
+const host = document.getElementById('progress-view');
+const el = (tag, text = '') => {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  return node;
+};
+function action(label, click) {
+  const button = el('button', label);
+  button.type = 'button';
+  button.onclick = click;
+  return button;
+}
+const time = at => new Date(at).toLocaleTimeString('ko-KR');
+let previewKey, previewText;
+async function excerpt(node, name, output) {
+  const entry = { kind:'base', base:node.startSha, target:node.headSha, name };
+  const version = JSON.stringify([key, node.id, node.attempt, node.worktreePath, entry]);
+  if (version !== previewKey) {
+    previewKey = version;
+    previewText = '변경 확인 중…';
+    try {
+      const text = await window.readBaseDiff(node.worktreePath,entry);
+      if (version !== previewKey) return;
+      previewText = String(text).split('\n').filter(s => /^[+-]/.test(s) && !/^(\+\+\+|---) /.test(s))
+        .slice(0,6).join('\n') || '텍스트 발췌 없음';
+    } catch {
+      if (version !== previewKey) return;
+      previewText = '변경을 불러오지 못했습니다.';
+    }
+  }
+  if (version === previewKey && output.isConnected) paintDiff(output,previewText);
+}
+
+function diffMeterEl(added, removed) {
+  const { add, del, rest } = diffMeterCounts(added, removed, 5);
+  const meter = document.createElement('span');
+  meter.className = 'diff-meter';
+  meter.setAttribute('aria-hidden', 'true');
+  for (let i = 0; i < add; i++) { const b = document.createElement('i'); b.className = 'add'; meter.append(b); }
+  for (let i = 0; i < del; i++) { const b = document.createElement('i'); b.className = 'del'; meter.append(b); }
+  for (let i = 0; i < rest; i++) meter.append(document.createElement('i'));
+  return meter;
+}
+window.hermitDiffMeter = diffMeterEl;
+
+function paintDiff(output, text) {
+  output.replaceChildren();
+  for (const line of text.split('\n')) {
+    const span = el('span', line.slice(0,240));
+    span.className = line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : '';
+    output.append(span);
+  }
+}
+
+function changes(cwd) {
+  const box = el('section');
+  box.className = 'progress-changes';
+  const heading = el('h3','작업 폴더 변경');
+  const headRight = el('span');
+  headRight.className = 'progress-changes-head-right';
+  const totals = el('span');
+  totals.className = 'progress-changes-totals';
+  const list = el('div');
+  const refresh = action('새로고침', load);
+  headRight.append(totals, refresh);
+  heading.append(headRight);
+  box.append(heading,list);
+  async function load() {
+    if (!box.isConnected || refresh.disabled || !cwd) return;
+    refresh.disabled = true;
+    try {
+      const snapshot = await readWorkspaceChanges(cwd);
+      if (!box.isConnected) return;
+      list.replaceChildren();
+      totals.replaceChildren();
+      const files = snapshot.files || [];
+      let totalAdd = 0, totalDel = 0;
+      for (const entry of files) {
+        if (Number.isFinite(entry.added)) totalAdd += entry.added;
+        if (Number.isFinite(entry.removed)) totalDel += entry.removed;
+      }
+      if (totalAdd > 0) totals.append(el('b', '+' + totalAdd));
+      if (totalDel > 0) totals.append(el('i', '−' + totalDel));
+      if (!files.length) list.append(el('p',snapshot.root ? '변경된 파일이 없습니다.' : 'Git 저장소가 아닙니다.'));
+      for (const entry of files.slice(0,4)) {
+        const file = action('', () => openDiffTab(cwd,entry).catch(report));
+        file.title = entry.name + ' · ' + entry.kind;
+        window.setPanelIconSvg(file,'file');
+        file.append(el('span',entry.name));
+        if (Number.isFinite(entry.added)) {
+          file.append(el('b','+' + entry.added), el('i','−' + entry.removed), diffMeterEl(entry.added, entry.removed));
+        }
+        list.append(file);
+      }
+      if (files.length > 4) list.append(el('small','외 ' + (files.length - 4) + '건'));
+      if (files.length) {
+        const diff = await readReviewPatch(cwd,files[0]);
+        if (!box.isConnected) return;
+        const lines = String(diff).split('\n').filter(s => /^[+-]/.test(s) && !/^(\+\+\+|---) /.test(s)).slice(0,4);
+        if (lines.length) {
+          const output = el('pre');
+          paintDiff(output,lines.join('\n'));
+          list.append(output);
+        }
+      }
+    } catch {
+      list.append(el('p','변경을 확인할 수 없습니다.'));
+    } finally { refresh.disabled = false; }
+  }
+  queueMicrotask(load);
+  return box;
+}
+
+const BLOCKED_LABELS = {
+  gate: '단계 시작 승인 대기',
+  uncommitted: '커밋되지 않은 변경이 있어 대기 중',
+  scope: '허용된 수정 범위를 벗어나 확인 필요',
+  conflict: '병합 충돌 해결 필요',
+  'provider-unavailable': '담당 CLI를 사용할 수 없어 대기 중'
+};
+
+async function runDockNodeAction(run, node, actionId, anchor) {
+  const api = window.hermitDag;
+  if (!api || !run || !node) return;
+  if (anchor) anchor.disabled = true;
+  try {
+    switch (actionId) {
+      case 'open': {
+        const info = window.taskSessionInfo?.(node.taskId);
+        if (info?.tab) window.activateWorkAreaTab?.(info.tab);
+        else await window.resumeTaskSession?.(node.taskId);
+        return;
+      }
+      case 'approve': api.approveGate?.(run.id, node.id, node.attempt); return;
+      case 'commit': await api.commitNode?.(run.id, node.id); return;
+      case 'ask-commit': api.askCommit?.(run.id, node.id); return;
+      case 'accept-scope': api.acceptScope?.(run.id, node.id); return;
+      case 'resolved': await api.resolveConflict?.(run.id, node.id); return;
+      case 'skip': api.skipNode?.(run.id, node.id); return;
+      case 'rerun': {
+        const result = api.rerun?.(run.id, node.id, { attempt: node.attempt });
+        if (result && !result.ok) {
+          const reason = { running: '노드가 아직 돌고 있습니다.', 'running-dependents': '뒤 노드가 돌고 있습니다. 끝난 뒤 다시 실행하세요.', 'not-started': '아직 시작하지 않은 노드입니다.' }[result.error];
+          if (reason) toast(reason, { kind: 'info', timeout: 4000 });
+        }
+        return;
+      }
+      case 'reassign': {
+        const current = node.assignment?.provider ?? node.provider;
+        const rect = anchor?.getBoundingClientRect?.() ?? { left: 200, bottom: 120 };
+        const names = { claude: 'Claude', codex: 'Codex', agy: 'agy' };
+        showContextMenu(
+          ['claude', 'codex', 'agy'].filter(id => id !== current).map(id => [(names[id] ?? id) + '로 다시 실행 (고정)', () => api.reassign?.(run.id, node.id, id)]),
+          rect.left, rect.bottom + 4, `'${node.title}' 담당 CLI`
+        );
+        return;
+      }
+      case 'repair':
+        window.openOrchestration?.();
+        window.hermitOrchestrationView?.reveal?.(run.id);
+        return;
+      default:
+    }
+  } catch (error) {
+    report(error);
+  } finally {
+    if (anchor?.isConnected) anchor.disabled = false;
+  }
+}
+
+// Each connector spans one row gap. Highlight only direct relationships of the selected node.
+function connectors(before, after, nodes, selectedId) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns,'svg');
+  svg.setAttribute('viewBox','0 0 100 20');
+  svg.setAttribute('preserveAspectRatio','none');
+  svg.setAttribute('aria-hidden','true');
+  after.forEach((step,i) => {
+    for (const id of nodes.get(step.id)?.dependsOn || []) {
+      const j = before.findIndex(parent => parent.id === id);
+      if (j < 0) continue;
+      const x = 100 * (j + .5) / before.length;
+      const y = 100 * (i + .5) / after.length;
+      const path = document.createElementNS(ns,'path');
+      path.setAttribute('d', 'M' + x + ' 0 V6 Q' + x + ' 10 ' + (x + Math.sign(y-x)) + ' 10 H' + (y - Math.sign(y-x)) + ' Q' + y + ' 10 ' + y + ' 14 V20');
+      path.setAttribute('vector-effect','non-scaling-stroke');
+      if (directEdgeHighlight(id, step.id, selectedId)) path.dataset.highlight = 'true';
+      svg.append(path);
+    }
+  });
+  return svg;
+}
+
+let folderBox;
+let timer, key, picked, selected, previous, lastRows = [];
+function draw(force = false) {
+  const pane = window.hermitReviewPin?.getPane() ?? currentPane();
+  const mode = panel.dataset.review;
+  const active = workAreaFor()?.current;
+  const chat = !window.hermitReviewPin?.isPinned() && active?.isAgentChat ? active : null;
+  const cwd = chat?.cwd || pane?.promptDirectory || pane?.cwd;
+  const next = JSON.stringify([mode, chat?.id, cwd, pane?.id, pane?.runId, pane?.cwd, pane?.tab?.task?.id]);
+  if (key !== next) {
+    key = next;
+    folderBox = null;
+    previous = picked = selected = null;
+    lastRows = [];
+    host.scrollTop = 0;
+  }
+  if (chat) {
+    const turns = window.hermitAgentChat?.activeChats.get(chat.chatId)?.turns || [];
+    const chatActivity = activityRows(null, null, turns);
+    const signature = JSON.stringify([key,mode,turns.length,turns.at(-1)?.status,chatActivity.length,chatActivity[0]?.at]);
+    if (!force && previous === signature) return;
+    previous = signature;
+    const folderName = (cwd || '').split(/[\\/]/).filter(Boolean).at(-1) || '';
+    const branchName = (typeof gitHeadFor === 'function' ? gitHeadFor(cwd)?.branch : '') || '';
+    if (mode === 'activity') {
+      const actHead = el('div');
+      actHead.className = 'progress-activity-head';
+      const who = el('span', chat.name);
+      const icon = window.hermitGlyphs?.agentTile?.(chat.provider, { size:14, tile:false });
+      if (icon) who.prepend(icon);
+      actHead.append(el('strong','세션 활동'), who);
+      const timeline = el('div');
+      timeline.className = 'progress-timeline';
+      for (const row of chatActivity.slice(0, 100)) {
+        const event = el('div');
+        event.className = 'progress-event';
+        event.append(el('small',time(row.at)),el('strong',row.source),el('span',row.text));
+        timeline.append(event);
+      }
+      host.replaceChildren(actHead, chatActivity.length ? timeline : el('p','확인된 실행 기록이 없습니다.'));
+      return;
+    }
+    const label = el('small', launcherName(chat.provider,true));
+    label.className = 'progress-provider-label';
+    const icon = window.hermitGlyphs?.agentTile?.(chat.provider, { size:14, tile:false });
+    if (icon) label.prepend(icon);
+    const heading = el('h2',chat.name);
+    const sub = el('small', [folderName, branchName].filter(Boolean).join(' · '));
+    const stateBox = el('section');
+    stateBox.className = 'progress-state-box';
+    stateBox.append(
+      el('h3','현재 상태'),
+      el('p', turns.length ? '대화 ' + turns.length + '건' : '입력 준비'),
+      el('small','연결된 실행 계획이 없습니다.'),
+      action('세션 활동 보기 ›', () => setReview('activity'))
+    );
+    host.replaceChildren(label, heading, ...(sub.textContent ? [sub] : []), stateBox);
+    if (cwd) host.append(folderBox ??= changes(cwd));
+    const actHeading = el('h3','최근 활동');
+    actHeading.append(action('전체 보기 ›', () => setReview('activity')));
+    host.append(actHeading);
+    for (const row of chatActivity.slice(0, 4)) {
+      const event = el('div');
+      event.className = 'progress-event';
+      event.append(el('small',time(row.at)),el('strong',row.source),el('span',row.text));
+      host.append(event);
+    }
+    if (!chatActivity.length) {
+      for (const turn of turns.slice(-4).reverse()) host.append(el('p',String(turn.userText || turn.status || '').slice(0,120)));
+      if (!turns.length) host.append(el('p','아직 보낸 메시지가 없습니다.'));
+    }
+    return;
+  }
+  if (!pane) {
+    previous = null;
+    host.replaceChildren(el('p','연결된 터미널이 없습니다.'), action('세션 선택', () => openReview('agents')));
+    return;
+  }
+  const item = paneItem(pane);
+  const runs = linkedRuns([...(window.hermitDag?.getRuns() ?? []), ...(window.hermitOrchestrator?.getRuns() ?? [])], item.task?.id);
+  const run = runs.find(r => r.id === picked) ?? runs[0];
+  const model = run && progressModel(run);
+  const rows = activityRows(liveRuns.get(pane.runId), pane.records);
+  const status = signal(item);
+  const signature = JSON.stringify([key, mode, status, item.signalAt, rows, runs.map(r => r.id), model, selected]);
+  if (!force && previous === signature) return;
+  if (!force && mode === 'activity' && host.scrollTop > 12 && lastRows.length) {
+    const count = rows.filter(r => r.at > lastRows[0].at).length;
+    if (count) {
+      const more = host.querySelector('.new-activity') ?? action('', () => { host.scrollTop = 0; draw(true); });
+      more.className = 'new-activity';
+      more.textContent = '새 활동 ' + count + '개';
+      host.prepend(more);
+      return;
+    }
+  }
+  previous = signature;
+  lastRows = rows;
+  const body = document.createDocumentFragment();
+  const buttons = el('div');
+  buttons.className = 'progress-quick-links';
+  const go = action('터미널로', () => { if (panes.get(pane.id) === pane) goToTerminal(item); });
+  buttons.append(go, action('변경 전체 보기', () => window.hermitDock.visit('changes')));
+  if (mode === 'execution' && model) {
+    if (runs.length > 1) {
+      const choice = el('select');
+      choice.ariaLabel = '실행 선택';
+      for (const r of runs) choice.add(new Option(r.goal || r.id, r.id, false, r === run));
+      choice.onchange = () => { picked = choice.value; selected = null; draw(true); };
+      body.append(choice);
+    }
+    const planHead = el('div');
+    planHead.className = 'progress-plan-head';
+    planHead.append(el('small','실행 계획 / ' + ((cwd || '').split(/[\\/]/).filter(Boolean).at(-1) || '')));
+    if (!model.error && run.nodes) {
+      const expandBtn = action('', () => showExecutionMap(run));
+      expandBtn.className = 'icon-button progress-map-btn';
+      expandBtn.title = expandBtn.ariaLabel = '실행 지도 열기';
+      window.setPanelIconSvg?.(expandBtn, 'expand');
+      planHead.append(expandBtn);
+    }
+    body.append(planHead, el('h2',model.title));
+    const planMeta = el('div');
+    planMeta.className = 'progress-plan-meta';
+    const metaLeft = el('span');
+    metaLeft.textContent = [model.stateLabel, model.progress + ' 완료'].filter(Boolean).join('  ');
+    const blockedCount = (run.nodes ?? []).filter(n => n.status === 'blocked').length;
+    if (blockedCount > 0) {
+      const badge = el('span', '승인 대기 ' + blockedCount);
+      badge.className = 'progress-blocked-badge';
+      metaLeft.append(' ', badge);
+    }
+    planMeta.append(metaLeft);
+    if (model.elapsed) planMeta.append(el('small', model.elapsed));
+    body.append(planMeta);
+    if (model.reason) body.append(el('p',model.reason.text));
+    if (model.error) body.append(el('p',model.error + ' · 읽기 전용'));
+    const steps = model.levels.flat();
+    const chosen = steps.find(s => s.id === selected) ?? steps.find(s => s.current) ?? steps[0];
+    const nodes = new Map(run.nodes?.map(n => [n.id,n]));
+    const meter = el('div');
+    meter.className = 'progress-segments';
+    for (const step of steps) {
+      const segment = el('span');
+      segment.dataset.state = step.state;
+      segment.title = step.title;
+      meter.append(segment);
+    }
+    body.append(meter);
+    const graph = el('div');
+    graph.className = 'progress-graph';
+    let prior;
+    for (const level of model.levels) {
+      const layout = levelLayout(level, Boolean(model.error));
+      if (run.nodes && !model.error && prior && prior.length <= 2 && level.length <= 2) {
+        graph.append(connectors(prior, level, nodes, chosen?.id));
+      }
+      prior = level;
+      const row = el('div');
+      row.className = layout === 'pair' ? 'pair linked' : layout === 'single' ? 'linked' : 'parallel-list';
+      for (const step of level) {
+        const deps = nodes.get(step.id)?.dependsOn ?? [];
+        const depNames = Array.isArray(deps) ? deps.map(id => nodes.get(id)?.title || id) : [];
+        const depLine = depNames.length ? (layout === 'list' ? '선행 ' + depNames.length + ' · ' : '← ') + depNames.join(', ') : '';
+        const label = [step.title, [step.providers.join(', '),stateText(step.state)].filter(Boolean).join(' · ')];
+        if (depLine) label.push(depLine);
+        const b = action(label.join('\n'), () => { selected = step.id; draw(true); });
+        b.title = label.join('\n');
+        const title = el('strong',step.title);
+        const symbol = window.hermitGlyphs?.stateIconSvg?.(step.state, { size:14 });
+        if (symbol) title.prepend(symbol);
+        const detail = el('small',label[1]);
+        if (step.providers.length === 1) {
+          const icon = window.hermitGlyphs?.agentTile?.(step.providers[0],{size:14,tile:false});
+          if (icon) detail.prepend(icon);
+        }
+        b.replaceChildren(title,detail);
+        if (label[2]) b.append(el('small',label[2]));
+        b.dataset.state = step.state;
+        b.setAttribute('aria-pressed', String(step === chosen));
+        row.append(b);
+      }
+      graph.append(row);
+    }
+    body.append(graph);
+    if (chosen) {
+      const n = nodes.get(chosen.id);
+      const stepIndex = steps.indexOf(chosen);
+      const detailHead = el('h3','');
+      const headTitle = el('span', chosen.title);
+      if (chosen.providers.length === 1) {
+        const icon = window.hermitGlyphs?.agentTile?.(chosen.providers[0],{size:15,tile:false});
+        if (icon) headTitle.prepend(icon);
+      }
+      detailHead.append(headTitle);
+      if (stepIndex >= 0) {
+        const pad = num => String(num).padStart(2, '0');
+        detailHead.append(el('small', pad(stepIndex + 1) + ' / ' + pad(steps.length)));
+      }
+      body.append(detailHead);
+      const blockedText = n?.blockedReason ? (BLOCKED_LABELS[n.blockedReason] || n.blockedReason) : '';
+      body.append(el('p', n?.summaryLine || blockedText || chosen.tip || chosen.detail));
+      if (n?.verifyResult) body.append(el('p',n.verifyResult.profile + ' · ' + n.verifyResult.verdict));
+      if (run.nodes && n && !model.error) {
+        const allowed = nodeActions(run, n);
+        if (allowed.length) {
+          const actionRow = el('div');
+          actionRow.className = 'progress-node-actions';
+          for (const [actLabel, actId] of allowed) {
+            const btn = action(actLabel, () => runDockNodeAction(run, n, actId, btn));
+            if (actId === 'approve') btn.className = 'primary';
+            actionRow.append(btn);
+          }
+          body.append(actionRow);
+        }
+      }
+      if (!model.error && n?.changed?.length && n.worktreePath && n.startSha && n.headSha) {
+        body.append(el('small','이 단계에 연결된 변경 · ' + n.changed.length));
+        for (const name of n.changed) {
+          const entry = {name,kind:'base',base:n.startSha,target:n.headSha,scopeLabel:chosen.title};
+          const folder = n.worktreePath;
+          body.append(action(name, () => openDiffTab(folder,entry).catch(report)));
+        }
+        const output = el('pre');
+        body.append(output);
+        queueMicrotask(() => excerpt(n,n.changed[0],output));
+      }
+    }
+    if (!model.error) {
+      if (run.nodes) buttons.append(action('실행 지도', () => showExecutionMap(run)));
+      buttons.append(action('상세 열기', () => { window.openOrchestration(); window.hermitOrchestrationView?.reveal(run.id); }));
+    }
+  } else if (mode === 'execution') {
+    const folderName = (cwd || '').split(/[\\/]/).filter(Boolean).at(-1) || '터미널';
+    const branchName = item.task?.worktree?.branch || (typeof gitHeadFor === 'function' ? gitHeadFor(cwd)?.branch : '') || '';
+    const providerName = item.agent && item.agent !== 'shell'
+      ? (window.hermitAgents?.name?.(item.agent) || launcherName(item.agent, true))
+      : paneTitle(pane.launcher || 'shell');
+    const provLabel = el('small', providerName);
+    provLabel.className = 'progress-provider-label';
+    const provIcon = window.hermitGlyphs?.agentTile?.(item.agent || pane.launcher || 'shell', { size:14, tile:false });
+    if (provIcon) provLabel.prepend(provIcon);
+    const sub = el('small', [folderName, branchName].filter(Boolean).join(' · '));
+    const stateBox = el('section');
+    stateBox.className = 'progress-state-box';
+    stateBox.append(
+      el('h3','현재 상태'),
+      el('p', status),
+      el('small', item.signalAt ? '마지막 신호 · ' + time(item.signalAt) : '연결된 실행 계획이 없습니다.'),
+      action('세션 활동 보기 ›', () => setReview('activity'))
+    );
+    body.append(provLabel, el('h2',item.customName || item.task?.name || item.name), sub, stateBox);
+    if (item.state === 'waiting') {
+      const decisionBtns = window.hermitApprovalDock?.decisionButtons?.(item, { onSent: () => draw(true) }) ?? [];
+      if (decisionBtns.length) {
+        const approvalBox = el('section');
+        approvalBox.className = 'progress-approval-box';
+        const waitDetail = liveRuns.get(pane.runId)?.waitDetail || item.pane?.detectedSummary;
+        if (waitDetail) approvalBox.append(el('pre', waitDetail));
+        const row = el('div');
+        row.className = 'progress-node-actions';
+        row.append(...decisionBtns);
+        approvalBox.append(row);
+        body.append(approvalBox);
+      }
+    }
+  } else {
+    const actHead = el('div');
+    actHead.className = 'progress-activity-head';
+    const who = el('span', item.customName || item.task?.name || item.name);
+    const icon = window.hermitGlyphs?.agentTile?.(item.agent || pane.launcher || 'shell', { size:14, tile:false });
+    if (icon) who.prepend(icon);
+    actHead.append(el('strong','세션 활동'), who);
+    body.append(actHead);
+  }
+  if (mode === 'execution') body.append(buttons);
+  if (!model && mode === 'execution' && cwd) body.append(folderBox ??= changes(cwd));
+  if (mode === 'execution') {
+    const heading = el('h3','최근 활동');
+    heading.append(action('전체 보기 ›', () => setReview('activity')));
+    body.append(heading);
+  }
+  const eventHost = mode === 'activity' ? el('div') : body;
+  if (mode === 'activity') eventHost.className = 'progress-timeline';
+  for (const row of rows.slice(0,mode === 'activity' ? 100 : 4)) {
+    const event = row.result ? action('', () => setReview('results')) : el('div');
+    event.className = 'progress-event';
+    event.append(el('small',time(row.at)),el('strong',row.source),el('span',row.text));
+    eventHost.append(event);
+  }
+  if (mode === 'activity' && rows.length) body.append(eventHost);
+  if (!rows.length) body.append(el('p','확인된 실행 기록이 없습니다.'));
+  const index = [...host.querySelectorAll('button,select')].indexOf(document.activeElement);
+  const top = host.scrollTop;
+  host.replaceChildren(body);
+  host.querySelectorAll('button,select')[index]?.focus({ preventScroll:true });
+  host.scrollTop = top;
+}
+function sync() {
+  clearInterval(timer);
+  if (document.hidden || panel.dataset.collapsed === 'true' || panel.classList.contains('closed-target') ||
+    !['execution','activity'].includes(panel.dataset.review)) return;
+  draw();
+  timer = setInterval(draw, 1000);
+}
+new MutationObserver(sync).observe(panel, { attributes:true, attributeFilter:['data-review','data-collapsed','class'] });
+for (const event of ['visibilitychange','hermit-selection','hermit-dag-change','hermit-pipeline-change']) document.addEventListener(event, sync);
+sync();

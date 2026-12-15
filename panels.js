@@ -68,6 +68,10 @@ function focusWorkspacePanel(panel) {
   focusedPanel = panel;
   if (panelTree.contains(panel)) lastFocusedPanel = panel;
   for (const leaf of leaves()) leaf.dataset.focused = String(leaf === panel);
+  if (changed && panel.workArea?.current && !panel.terminalTab) {
+    active = null;
+    syncSelectedTerminal();
+  }
   if (changed) onWorkspacePanelFocus?.();
   if (changed && panelTree.contains(panel)) onWorkspaceLayoutChanged?.();
 }
@@ -328,7 +332,17 @@ function orderedAreaTabs(area) {
 }
 
 // 탭 이름·아이콘·상태: 작업 세션은 에이전트 마크와 작업 이름, 터미널은 실행 중인 에이전트가 있으면 그 마크를 우선한다(A6).
-function tabLabel(tab) { return tab.task?.name ?? tab.name; }
+function tabLabel(tab) {
+  if (tab.customName || tab.task?.name) return tab.customName || tab.task.name;
+  if (!tab.activePane || tab.profileId) return tab.name;
+  const launcher = tabEffectiveLauncher(tab);
+  if (!launcher || launcher === 'custom') return tab.name;
+  const provider = paneTitle(launcher);
+  const peers = [...panes.values()].filter(p => p.tab?.activePane === p && !p.tab.customName &&
+    !p.tab.task?.name && tabEffectiveLauncher(p.tab) === launcher);
+  const index = peers.indexOf(tab.activePane);
+  return peers.length > 1 && index >= 0 ? provider + ' ' + (index + 1) : provider;
+}
 function tabEffectiveLauncher(tab) {
   if (tab.isAgentChat) return tab.provider;
   const running = tab.activePane ? window.hermitTerminalConfig?.runningAgent?.(tab.activePane) : null;
@@ -370,7 +384,7 @@ function tabIcon(tab) {
   const useCustomPack = tab.panes && launcher && window.hermitIconPack && window.hermitIconPack.getPack() !== 'sharp-svg';
   let icon;
   if ((tab.isAgentChat || hermitAgents.isAgent(launcher) || (tab.panes && !useCustomPack)) && glyphs?.agentTile) {
-    icon = glyphs.agentTile(launcher || 'shell', { size: 16, tile: true, chat: Boolean(tab.isAgentChat) });
+    icon = glyphs.agentTile(launcher || 'shell', { size: 18, tile: true, chat: false });
   } else {
     icon = document.createElement('span');
     icon.className = 'work-tab-icon';
@@ -420,6 +434,7 @@ function tabDisplayState(tab, state = tabState(tab)) {
 
 // 목록이 다시 그려질 때 탭 기호와 툴팁(모델 버전 포함)을 맞춘다(탭 줄 전체를 다시 그리지 않는다).
 function refreshTabGlyphs() {
+  for (const leaf of leaves()) window.hermitWorkspaceContext?.sync(leaf.workArea);
   for (const element of panelTree.querySelectorAll('.work-tab')) {
     const glyph = element.querySelector('.state-glyph');
     const state = element.workspaceTab && tabState(element.workspaceTab);
@@ -439,6 +454,7 @@ function refreshTabGlyphs() {
 }
 
 function renderWorkArea(area) {
+  window.hermitWorkspaceContext?.sync(area);
   const ordered = orderedAreaTabs(area);
   area.tabOrder = ordered;
   const env = tabEnvironmentInfo(area.current);
@@ -478,7 +494,15 @@ function tabElement(item, area) {
   const env = tabEnvironmentInfo(item);
   if (env) select.setAttribute('aria-description', '시작 환경 · ' + env.detail);
   const st = tabState(item);
-  select.append(tabIcon(item), label, stateGlyph(st, tabDisplayState(item, st)));
+  select.append(tabIcon(item));
+  if (item.isAgentChat || (item.panes && hermitAgents.isAgent(tabEffectiveLauncher(item)))) {
+    const mode = document.createElement('span');
+    mode.className = 'work-tab-mode';
+    mode.title = item.isAgentChat ? '채팅' : '터미널';
+    setPanelIcon(mode, item.isAgentChat ? 'message-square' : 'square-terminal');
+    select.append(mode);
+  }
+  select.append(label, stateGlyph(st, tabDisplayState(item, st)));
   if (item.task) {
     tab.dataset.taskId = item.task.id;
     if (typeof runtimes !== 'undefined' && runtimes.has(item.task.id) && runtime(item.task).unreadDone) tab.dataset.unread = 'true';
@@ -496,9 +520,15 @@ function tabElement(item, area) {
       showTabMenu(item, rect.left, rect.bottom);
     }
   };
-  const close = button('', () => closeWorkAreaItem(item));
+  const close = button('', async () => {
+    const keyboard = close.matches(':focus-visible');
+    const strip = tab.parentElement;
+    await closeWorkAreaItem(item);
+    if (keyboard && !tab.isConnected && !document.querySelector('dialog[open]')) {
+      (strip?.querySelector('[aria-selected=true]') ?? byId('nav-new-terminal')).focus();
+    }
+  });
   close.className = 'work-tab-close';
-  close.tabIndex = -1;
   close.title = close.ariaLabel = tabLabel(item) + ' 닫기';
   setPanelIcon(close, 'close');
   tab.append(select, close);
@@ -1021,6 +1051,12 @@ function showWorkAreaTab(tab, area = tab?.workArea) {
     revealActiveWorkTab(area.strip);
   } else renderWorkArea(area);
   tab?.onShow?.();
+  window.hermitWorkspaceContext?.sync(area);
+  if (focusedPanel === panel && tab && !tab.panes) {
+    active = null;
+    syncSelectedTerminal();
+    renderResults();
+  }
   if (focusedPanel === panel) onWorkspacePanelFocus?.(true);
   window.hermitTerminalRenderer?.syncVisibility?.();
   scheduleFit();

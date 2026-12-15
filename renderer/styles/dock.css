@@ -1,0 +1,496 @@
+/* Hermit Design Contract · Layer 3c: Right Review Dock (All 7 Tabs Unified)
+ * Overhauls Changes tab (5-6 stacked toolbars -> crisp 2-tier layout), unifies Results,
+ * Execution DAG, Activity timeline, Files, Search, and PR with solid-matte surfaces.
+ */
+
+/* ── 1. Changes Tab (#changes-view) Overhaul ─────────────────────────── */
+#changes-view {
+  background: var(--surface-shell);
+}
+/* Hide redundant neon ratio bar when changes-toolbar already holds count + actions */
+#changes-view #changes-ratio-bar {
+  padding: 6px 12px 2px;
+  border: 0;
+  background: var(--surface-shell);
+}
+#changes-view #changes-ratio-bar .changes-ratio-nums {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 12px var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+#changes-view #changes-ratio-bar .changes-ratio-track,
+#changes-view #changes-ratio-bar .ratio-track {
+  display: none;
+}
+/* Compress main toolbar + scope + tree bars into a clean 2-row header */
+#changes-view > .changes-toolbar {
+  padding: 2px 12px 5px;
+  min-height: 28px;
+  gap: 6px;
+  border-bottom: 1px solid var(--line-subtle);
+  background: var(--surface-shell);
+}
+#changes-view > .changes-toolbar #git-branch {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+#changes-view .review-scope-bar {
+  padding: 4px 12px;
+  gap: 6px;
+  border-bottom: 1px solid var(--line-subtle);
+  background: var(--surface-shell);
+}
+#changes-view .review-scope-info:not(:has(.review-scope-warn)) {
+  display: none;
+}
+#changes-view .review-scope-bar .review-scope-select {
+  height: 24px;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-card);
+  color: var(--ink-primary);
+  font-size: 11.5px;
+}
+#changes-view .review-scope-info {
+  padding: 3px 12px 5px;
+  font-size: 11px;
+  color: var(--ink-muted);
+  border-bottom: 1px solid var(--line-subtle);
+  background: var(--surface-shell);
+}
+#changes-view .changes-tree-bar {
+  padding: 4px 10px;
+  gap: 4px;
+  border-bottom: 1px solid var(--line-subtle);
+  background: var(--surface-shell);
+}
+#changes-view .changes-tree-bar input,
+#changes-view .changes-tree-bar select {
+  height: 26px;
+  min-height: 26px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r-sm);
+  background: var(--surface-card);
+  color: var(--ink-primary);
+  font-size: 11.5px;
+}
+#changes-view .changes-tree-bar button {
+  height: 26px;
+  min-height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  box-shadow: none;
+}
+#changes-view .changes-tree-bar button[aria-pressed=true] {
+  background: var(--surface-active);
+  color: var(--ink-primary);
+}
+
+/* File list rows with 5-block diff meter */
+#changes-list {
+  padding: 6px 8px;
+}
+#changes-list .change-group {
+  margin: 8px 0 4px;
+  padding: 2px 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+#changes-list .change-row {
+  min-height: 32px;
+  padding: 0 6px;
+  margin: 1px 0;
+  border-radius: var(--r-sm);
+  border: 0;
+  background: transparent;
+}
+#changes-list .change-row:hover {
+  background: var(--surface-hover);
+}
+#changes-list .change-row:has([aria-current=true]) {
+  background: var(--surface-active);
+}
+#changes-list .change-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: 11.5px var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+#changes-list .change-stat ins {
+  color: var(--state-done);
+  text-decoration: none;
+}
+#changes-list .change-stat del {
+  color: var(--state-failed);
+  text-decoration: none;
+}
+
+/* Diff Preview Card (#patch-review) */
+#patch-review {
+  margin: 8px 10px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-card);
+  overflow: hidden;
+}
+#patch-review > .changes-toolbar {
+  padding: 7px 10px;
+  background: var(--surface-card);
+  border-bottom: 1px solid var(--line-subtle);
+}
+#patch-review #patch-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+#patch-review .patch-body {
+  background: var(--surface-canvas);
+}
+#patch-review .patch-row {
+  font: 12px/1.65 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+#patch-review .patch-row.add {
+  background: var(--diff-add-bg);
+}
+#patch-review .patch-row.remove {
+  background: var(--diff-del-bg);
+}
+#patch-review .patch-row[aria-pressed=true] {
+  background: var(--diff-sel-bg);
+  outline: 0;
+}
+#patch-review #line-attribution,
+#patch-review #file-history {
+  padding: 4px 10px;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  border-top: 1px solid var(--line-subtle);
+  background: var(--surface-shell);
+}
+#patch-review > footer {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--line-subtle);
+  background: var(--surface-card);
+}
+/* Single Primary button: '대화에 첨부', secondary quiet buttons on one crisp row */
+#patch-review > footer #attach-chat {
+  order: 3;
+  margin-left: auto;
+  flex: none;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--ink-primary);
+  color: var(--surface-canvas);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: none;
+}
+#patch-review > footer #attach-chat:disabled {
+  opacity: 0.35;
+}
+#patch-review > footer #add-review-note,
+#patch-review > footer #attach-diff {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  box-shadow: none;
+}
+#patch-review > footer #attach-diff .paste-target {
+  display: none;
+}
+#patch-review > footer #add-review-note:hover:not(:disabled),
+#patch-review > footer #attach-diff:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--ink-primary);
+}
+
+/* Compact 1-row Commit Footer Bar */
+#commit-box {
+  padding: 8px 10px;
+  border-top: 1px solid var(--line-subtle);
+  background: var(--surface-shell);
+}
+#commit-box:has(#commit-compose[hidden]) .commit-head {
+  display: none;
+}
+#commit-box .commit-split {
+  height: 34px;
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-card);
+}
+#commit-box .commit-split button {
+  height: 32px;
+  min-height: 32px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: none;
+}
+#commit-box .commit-split button:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+/* ── 2. Results Tab (#results-filter & #commands) ────────────────────── */
+#results-panel #results-filter {
+  padding: 10px 12px;
+  gap: 8px;
+  border-bottom: 1px solid var(--line-subtle);
+  background: var(--surface-shell);
+}
+#results-panel #results-search {
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r-sm);
+  background: var(--surface-card);
+  color: var(--ink-primary);
+  font-size: 12.5px;
+}
+#results-panel #results-scope {
+  height: 30px;
+  min-height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r-sm);
+  background: var(--surface-card);
+  color: var(--ink-secondary);
+  font-size: 12px;
+}
+#commands .result-card {
+  padding: 12px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--line-subtle);
+  border-radius: 0;
+  background: transparent;
+}
+#commands .result-card:hover {
+  background: color-mix(in srgb, var(--surface-hover) 50%, transparent);
+}
+#commands .result-card input[type=checkbox] {
+  opacity: 0;
+  transition: opacity 120ms var(--ease);
+}
+#commands .result-card:hover input[type=checkbox],
+#commands .result-card:focus-within input[type=checkbox],
+#commands .result-card input[type=checkbox]:checked {
+  opacity: 1;
+}
+#commands .result-card .result-card-output {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r-sm);
+  background: var(--surface-canvas);
+  font: 12px/1.65 var(--mono);
+}
+#commands .result-card .result-location {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 4px 8px;
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--state-working) 10%, var(--surface-card));
+  color: var(--state-working);
+  font: 12px var(--mono);
+  border: 0;
+}
+#commands .result-card .result-location:hover {
+  background: color-mix(in srgb, var(--state-working) 18%, var(--surface-card));
+}
+
+/* ── 3. Files, Search & PR Tabs Unified ──────────────────────────────── */
+#files-view, #search-view, #github-view {
+  background: var(--surface-shell);
+}
+#files-view .changes-toolbar,
+#github-view .changes-toolbar {
+  padding: 8px 14px;
+  min-height: 36px;
+  border-bottom: 1px solid var(--line-subtle);
+  background: var(--surface-shell);
+}
+#files-view #files-root {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+#files-view .files-tree {
+  padding: 6px 8px;
+}
+#files-view .files-tree button,
+#files-view .file-tree-row {
+  min-height: 30px;
+  border-radius: var(--r-sm);
+  font-size: 12.5px;
+}
+#files-view .file-tree-row:hover {
+  background: var(--surface-hover);
+}
+
+#search-view .search-form {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line-subtle);
+  background: var(--surface-shell);
+}
+#search-view #search-query {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-card);
+  color: var(--ink-primary);
+  font-size: 12.5px;
+}
+#search-view .search-results {
+  padding: 6px 10px;
+}
+#search-view .search-file-group {
+  margin-bottom: 10px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r-md);
+  background: var(--surface-card);
+  overflow: hidden;
+}
+#search-view .search-hit {
+  font: 12px/1.6 var(--mono);
+  padding: 5px 10px;
+  background: var(--surface-canvas);
+}
+
+#github-view .github-controls {
+  padding: 8px 12px;
+  gap: 8px;
+  border-bottom: 1px solid var(--line-subtle);
+  background: var(--surface-shell);
+}
+#github-view select {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r-sm);
+  background: var(--surface-card);
+  color: var(--ink-primary);
+  font-size: 12px;
+}
+#github-view #github-pulls {
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#github-view .pr-card,
+#github-view .github-pull-row {
+  padding: 10px 12px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r-md);
+  background: var(--surface-card);
+}
+#github-view .pr-card:hover,
+#github-view .github-pull-row:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-hover);
+}
+
+/* ── 4. Execution & Activity Tab Polish ──────────────────────────────── */
+#progress-view {
+  padding: 14px 16px 20px;
+  background: var(--surface-shell);
+}
+#progress-view .progress-graph {
+  margin: 10px -16px 4px;
+  padding: 14px 16px;
+  background-color: var(--surface-canvas);
+  background-image: radial-gradient(var(--line-strong) 1px, transparent 1px);
+  background-size: 14px 14px;
+  border-block: 1px solid var(--line-subtle);
+}
+#progress-view .progress-graph button {
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface-card);
+  border: 1px solid var(--line-strong);
+  box-shadow: none;
+}
+#progress-view .progress-graph button:hover {
+  background: var(--surface-hover);
+}
+#progress-view .progress-graph button[aria-pressed=true] {
+  border-color: var(--state-working);
+  background: color-mix(in srgb, var(--state-working) 10%, var(--surface-card));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--state-working) 14%, transparent);
+}
+#progress-view .progress-graph > svg path[data-highlight=true] {
+  stroke: var(--state-working);
+  stroke-width: 1.8;
+  opacity: 1;
+}
+#progress-view .progress-segments {
+  gap: 4px;
+  margin-block: 12px;
+}
+#progress-view .progress-segments span {
+  height: 4px;
+  border-radius: 999px;
+  color: var(--line-strong);
+}
+#progress-view .progress-changes div button {
+  min-height: 30px;
+  padding: 4px 6px;
+  border-radius: var(--r-sm);
+}
+#progress-view .progress-quick-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 2px;
+}
+#progress-view .progress-quick-links button {
+  height: 26px;
+  min-height: 26px;
+  padding: 0 8px;
+  margin: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--surface-card);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  box-shadow: none;
+}
+#progress-view .progress-quick-links button:hover {
+  background: var(--surface-hover);
+  color: var(--ink-primary);
+}

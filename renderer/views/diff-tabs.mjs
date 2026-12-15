@@ -287,4 +287,6 @@ async function openDiffTab(cwd, entry, area = workAreaFor(), saved) {
 }
 
 window.openDiffTab = openDiffTab;
+window.readBaseDiff = (cwd,entry) => api.reviewDiff(cwd,entry.base,entry.name ?? entry.file,
+  entry.target ? { target:entry.target } : {});
 window.hermitDiffTabs = { render: renderDiff };

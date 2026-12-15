@@ -652,9 +652,9 @@ app.whenReady().then(() => {
     title: 'Hermit',
     autoHideMenuBar: true,
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#14161b', symbolColor: '#9aa4b2', height: 30 },
+    titleBarOverlay: { color: '#141416', symbolColor: '#a1a1aa', height: 44 },
     icon: path.join(__dirname, 'assets', 'hermit.ico'),
-    width: 1320, height: 820, minWidth: 800, minHeight: 470, backgroundColor: '#101216', show: !trayOnly,
+    width: 1320, height: 820, minWidth: 800, minHeight: 470, backgroundColor: '#0e0e10', show: !trayOnly,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true }
   });
   // 개발 실행 창을 작업 표시줄에 고정하거나 다시 열 때도 앱 경로를 넘겨 Hermit으로 뜨게 한다(기본 Electron 창 대신).
