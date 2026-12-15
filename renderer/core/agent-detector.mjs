@@ -449,6 +449,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       || pane.detectedSummary !== committed.summary
       || pane.detectedWaitingSince !== committed.waitingSince;
 
+    pane.detectedAt = Date.now();
     pane.detectedState = committed.state ?? undefined;
     pane.detectedWaitKind = committed.waitKind;
     pane.detectedWaitingSince = committed.waitingSince;

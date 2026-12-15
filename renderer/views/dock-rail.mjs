@@ -51,6 +51,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       requestAnimationFrame(() => { document.getElementById('progress-view').scrollTop = entry.top; });
     }
   };
+  if (extended) import('./review-execution.mjs').catch(report);
   if (valid) setReview(saved, false);
   document.addEventListener('hermit-selection', follow);
   follow();

@@ -7,3 +7,5 @@ Hermit 0.1.2 · Electron 45.3.3 · Node 22.17.1 · Windows. origin/main 5a13dc43
 저장 폭 우선, 기본 폭과 버튼·탭·상태 스타일 조정. panels.js 문법과 런처 Esc 확인. 1.png.
 ## 2 도크
 2.png. Windows Electron에서 접힘 레일을 통해 실행·활동·결과·변경·파일·검색·PR을 각각 열어 실제 요소 높이 확인. 작업 메모는 별도. 저장값이 없으면 자동 모드.
+## 3 실행과 활동
+3.png. 실제 taskId·lane 연결과 실행 모델, turn 및 PowerShell 기록 사용. node --test test/review-progress.test.cjs 3/3. 승인 전송은 추가하지 않고 터미널과 기존 상세로 연결. 도구별 파일 이벤트와 개별 패치 발췌는 미완.

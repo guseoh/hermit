@@ -29,3 +29,16 @@
 #results-panel:not(:is([data-review=execution],[data-review=activity])) #progress-view,
 #results-panel.closed-target > :not(.review-task-header,.review-tabs,.sidebar-resizer) { display:none !important; }
 #progress-view { overflow:auto; min-height:0; flex:1; padding:16px; overflow-wrap:anywhere; }
+#progress-view { font-size:13px; line-height:1.55; }
+#progress-view h2 { font-size:18px; margin:0; }
+#progress-view h3 { font-size:14px; border-top:1px solid var(--border); padding-top:16px; }
+#progress-view :is(p,small) { color:var(--muted-foreground); }
+#progress-view button { min-height:30px; height:auto; white-space:pre-wrap; text-align:left; margin:4px 4px 4px 0; }
+#progress-view .new-activity { position:sticky; top:0; background:var(--card); }
+#progress-view .progress-graph { background:radial-gradient(var(--border) 1px,transparent 1px) 0 0/14px 14px; }
+.progress-graph > div { display:grid; gap:8px; }
+.progress-graph .pair { grid-template-columns:repeat(2,minmax(0,1fr)); }
+#progress-view .progress-graph button { display:block; margin:6px 0; padding:10px; background:var(--card); border:1px solid var(--border); border-radius:6px; }
+#progress-view button[aria-pressed=true] { border-color:var(--agent-working); background:var(--accent); }
+#progress-view [data-state=failed] { color:var(--status-failed); }
+#progress-view [data-state=done] { color:var(--state-done); }
