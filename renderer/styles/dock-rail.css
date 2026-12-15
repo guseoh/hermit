@@ -1,4 +1,4 @@
-/* U4-D: 오른쪽 패널 머리(40px·고정), 통합 공통 탭 줄(44px·<260px 이름 숨김), 접힘 시 36px 레일, 결과 카드, 변경 요약 비율 막대 */
+/* U4-D: 오른쪽 패널 머리(40px·고정), 검토 탭 줄(56px), 접힘 시 36px 레일, 결과 카드, 변경 요약 비율 막대 */
 
 /* ── 전체 레이아웃 그리드: 패널이 열려 있으면 레일은 0px(탭 줄로 합침), 닫히면 36px 레일 노출 ── */
 body {
@@ -178,10 +178,11 @@ body.collapsed-results-panel #right-dock-rail {
 }
 .review-pin-btn:disabled { opacity: 0.4; cursor: default; }
 
-/* ── 통합 공통 탭 줄 (.review-tabs: 높이 44px, 아이콘 16px, 이름 11px) ── */
+/* ── 검토 탭 줄 (.review-tabs: 높이 56px, 아이콘 16px, 이름 11px) ── */
 #results-panel .review-tabs {
   display: grid;
-  grid-template-columns: none; grid-auto-flow:column; grid-auto-columns:minmax(44px,1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(44px, 1fr);
   height: 56px;
   min-height: 56px;
   padding: 0;

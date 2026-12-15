@@ -910,6 +910,23 @@ window.hermitSeePane = pane => {
   if (pane.runId && liveRuns.get(pane.runId)?.unseen) seeRun(pane.runId);
 };
 
+let sessionView = 'projects';
+const sessionViews = new Map();
+for (const control of byId('session-views').children) {
+  control.onclick = () => {
+    const search = byId('project-search');
+    const host = byId('terminal-rows');
+    sessionViews.set(sessionView, { query:search.value, top:host.scrollTop, projectFilter });
+    sessionView = control.dataset.view;
+    const saved = sessionViews.get(sessionView);
+    search.value = saved?.query ?? '';
+    projectFilter = saved?.projectFilter ?? '';
+    for (const btn of control.parentElement.children) btn.setAttribute('aria-pressed',String(btn === control));
+    tasksSidebar();
+    host.scrollTop = saved?.top ?? 0;
+  };
+}
+
 function tasksSidebar() {
   scheduleTrayState();
   refreshTabGlyphs();
@@ -926,6 +943,7 @@ function tasksSidebar() {
   const all = terminalItems();
   // 설정 '터미널 목록'의 일반 셸 거르기. 머리줄 개수(터미널 N)는 거르기 전 전체다.
   let items = model.filterTerminals(all, model.listPrefs.get()).filter(item => !projectFilter || projectKey(item.projectFolder || '') === projectFilter);
+  if (sessionView !== 'projects') items = items.filter(item => (item.agent === 'shell') === (sessionView === 'shells'));
   if (query) items = items.filter(item => [model.agentLabel(item.agent), item.text, item.name, item.project, item.branch, item.location, item.cwd]
     .join(' ').toLowerCase().includes(query));
   // 상태 칩 4개(작업 중·입력 대기·실패·완료): 개수는 검색·프로젝트 거르기까지 한 뒤의 목록 기준.
@@ -964,7 +982,8 @@ function tasksSidebar() {
     toggleBtn.textContent = viewMode === 'spaces' ? '트리' : '우선순위';
   }
   const distinctProjects = new Set(ordered.map(item => projectKey(item.projectFolder || item.project || ''))).size;
-  const filtering = Boolean(projectFilter || terminalStateFilter !== 'all' || query);
+  const activePane = currentPane();
+  const filtering = Boolean(sessionView !== 'projects' || projectFilter || terminalStateFilter !== 'all' || query);
   singleProjectView = Boolean(projectFilter || viewMode === 'spaces' || distinctProjects <= 1);
   captureSplitSnapshot();
   const nodes = (viewMode === 'spaces' && spaceApi)
@@ -991,6 +1010,7 @@ function tasksSidebar() {
     clearBtn.className = 'ghost';
     clearBtn.textContent = '필터 해제';
     clearBtn.onclick = () => {
+      if (sessionView !== 'projects') byId('session-views').firstElementChild.click();
       projectFilter = '';
       setTerminalStateFilter('all');
       const searchEl = byId('project-search');
@@ -3175,7 +3195,11 @@ function openNewTabMenu(trigger, panel = focusedPanel) {
   tabMenu.style.top = (anchor.bottom + 4 + size.height > innerHeight ? Math.max(4, anchor.top - size.height - 4) : anchor.bottom + 4) + 'px';
   tabSearch.focus();
 }
-tabMenu.addEventListener('toggle', () => tabMenuTrigger?.setAttribute('aria-expanded', String(tabMenu.matches(':popover-open'))));
+tabMenu.addEventListener('toggle', () => {
+  const open = tabMenu.matches(':popover-open');
+  tabMenuTrigger?.setAttribute('aria-expanded', String(open));
+  if (!open && document.activeElement === document.body) tabMenuTrigger?.focus();
+});
 async function newDockTerminal(folder) {
   // The floating terminal is task-independent, so new shells start in the home folder (Orca's default).
   scratchChoosing = false;
@@ -3441,6 +3465,7 @@ function reviewCwd() {
 function resetGit() {
   gitReviewCwd = reviewCwd();
   gitEpoch++;
+  window.hermitChangesSession?.renderSummary(null);
   chosenPatch = undefined;
   openedChange = undefined;
   lastSnapshot = undefined;
@@ -3544,7 +3569,7 @@ async function refreshGit(force = false) {
   gitBusyFor = cwd;
   try {
     const visible = chosenPatch;
-    const target = visible?.content !== undefined ? { name: visible.name, kind: visible.kind } : undefined;
+    const target = visible?.content !== undefined && visible.kind !== 'base' ? { name: visible.name, kind: visible.kind } : undefined;
     const { patch: content, ...snapshot } = await api.gitStatus(cwd, target);
     if (epoch !== gitEpoch || cwd !== reviewCwd()) return;
     const key = JSON.stringify(snapshot);
@@ -3562,7 +3587,7 @@ async function refreshGit(force = false) {
     byId('git-branch').textContent = snapshot.root ? '파일 ' + fileCount +
       (snapshot.files.length > fileCount ? ' · 변경 ' + snapshot.files.length + '건' : '') : 'Git 저장소가 아님';
     byId('review-changes-count').textContent = snapshot.root && fileCount ? String(fileCount) : '';
-    window.hermitChangesSession?.renderSummary?.(snapshot);
+    if (!window.hermitReviewScope) window.hermitChangesSession?.renderSummary?.(snapshot);
     renderCommitBox(cwd, snapshot);
     renderReviewNotes();
     if (!snapshot.root) { noteChanges('Git 저장소가 아닙니다.'); return; }
@@ -3634,7 +3659,7 @@ async function refreshGit(force = false) {
 
       if (partitioned.hasSessionGroup) {
         const collapsed = collapsedChangeGroups.has('session');
-        const heading = button('이 세션이 바꾼 파일 ' + partitioned.sessionFiles.length, () => {
+        const heading = button('세션 기준점 이후 ' + partitioned.sessionFiles.length, () => {
           if (collapsedChangeGroups.has('session')) collapsedChangeGroups.delete('session'); else collapsedChangeGroups.add('session');
           lastSnapshot = undefined;
           refreshGit(true);
@@ -3677,7 +3702,7 @@ async function refreshGit(force = false) {
       list.scrollTop = scroll;
     }
     if (openedChange && !snapshot.files.some(f=>f.name===openedChange.name && f.kind===openedChange.kind)) openedChange = undefined;
-    if (chosenPatch && !snapshot.files.some(file => file.name === chosenPatch.name && file.kind === chosenPatch.kind)) {
+    if (chosenPatch && chosenPatch.kind !== 'base' && !snapshot.files.some(file => file.name === chosenPatch.name && file.kind === chosenPatch.kind)) {
       chosenPatch = undefined;
       byId('patch-review').hidden = true;
     }
@@ -3715,7 +3740,7 @@ async function openPatch(cwd, entry, row, currentContent) {
   for (const file of byId('changes-list').querySelectorAll('.change-file')) file.setAttribute('aria-current', String(file === row));
   byId('patch-title').textContent = entry.name + ' · ' + ({ staged: '스테이징됨', unstaged: '작업 트리', new: '새 파일', conflict: '충돌' }[entry.kind] ?? '');
   let content;
-  try { content = currentContent ?? await api.gitDiff(cwd, entry.name, entry.kind); patch.content = content; }
+  try { content = currentContent ?? await readReviewPatch(cwd,entry); patch.content = content; }
   catch (error) { if (chosenPatch === patch) area.textContent = error.message; return; }
   if (chosenPatch !== patch || cwd !== reviewCwd()) return;
   if (!/^@@ /m.test(content)) {
@@ -3887,11 +3912,16 @@ function selectedDiffReference(patch) {
   return { range: patch.name + range, excerpt: lines.map(line => line.label).join('\n') };
 }
 
+function readReviewPatch(cwd, entry) {
+  if (entry.kind === 'base') return window.readBaseDiff(cwd,entry);
+  return api.gitDiff(cwd,entry.name ?? entry.file,entry.kind);
+}
+
 async function freshSelection(patch) {
   if (!patch?.selected.size || patch !== chosenPatch) return false;
   const version = gitEpoch;
   const selection = [...patch.selected.keys()].join(',');
-  const text = await api.gitDiff(patch.cwd, patch.name, patch.kind);
+  const text = await readReviewPatch(patch.cwd,patch);
   if (patch !== chosenPatch || version !== gitEpoch || patch.cwd !== reviewCwd() ||
       selection !== [...patch.selected.keys()].join(',')) return false;
   if (text === patch.content) return true;
@@ -3934,7 +3964,7 @@ byId('attach-diff').onclick = async () => {
 
 // diff 크게 보기: 선택한 파일의 diff를 편집 영역의 diff 탭(한 줄·좌우, hunk 이동)으로 연다. 검토 패널은 그대로 둔다.
 byId('expand-diff').onclick = () => {
-  if (chosenPatch) window.openDiffTab(chosenPatch.cwd, { name: chosenPatch.name, kind: chosenPatch.kind }).catch(report);
+  if (chosenPatch) window.openDiffTab(chosenPatch.cwd, chosenPatch).catch(report);
 };
 byId('refresh-git').onclick = () => refreshGit(true);
 // 감시 중이면 30초마다(놓친 변경 대비), 감시할 수 없으면 5초마다 확인한다. 창이 안 보이면 건너뛴다.
@@ -3947,7 +3977,7 @@ setInterval(() => {
   refreshGit();
 }, 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshGit(); });
-let panelRefreshTimer;
+let panelRefreshTimer, reviewOwner;
 onWorkspacePanelFocus = (switchOnly = false) => {
   const task = focusedPanel.workArea?.current?.task;
   if (task) {
@@ -3956,7 +3986,11 @@ onWorkspacePanelFocus = (switchOnly = false) => {
       selectTaskFocus(task);
     }
   }
-  if (reviewCwd() !== gitReviewCwd) resetGit();
+  const owner = window.hermitReviewPin?.pinnedId() ?? focusedPanel.terminalTab?.activePane?.id ?? focusedPanel.workArea?.current;
+  if (reviewOwner !== owner || reviewCwd() !== gitReviewCwd) {
+    reviewOwner = owner;
+    resetGit();
+  }
   clearTimeout(panelRefreshTimer);
   const refresh = () => {
     tasksSidebar();

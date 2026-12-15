@@ -14,7 +14,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (firstRef) return { taskId: activeTab.chatId, ref: firstRef };
     }
     const pane = pinned ?? (typeof currentPane === 'function' ? currentPane() : null);
-    const task = pane?.tab?.task ?? (typeof actionTask === 'function' ? actionTask() : null);
+    const task = pane?.tab?.task ?? (!pinned ? activeTab?.task : null);
     if (task?.id) {
       const turns = window.hermitAgentTurns?.getTurns?.(task.id) ?? [];
       if (turns[0]?.ref) return { taskId: task.id, ref: turns[0].ref };
@@ -70,7 +70,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (!baseline || !cwd || !window.workbench?.checkpointPreview) {
       return { hasSessionGroup: false, sessionFiles: [], otherFiles: files };
     }
-    const cacheKey = `${baseline.taskId}|${baseline.ref}|${snapshotKey || ''}`;
+    const cacheKey = JSON.stringify([cwd, baseline.taskId, baseline.ref, snapshotKey]);
     let changedSet = previewCache.get(cacheKey);
     if (!changedSet) {
       try {

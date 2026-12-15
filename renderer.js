@@ -1095,6 +1095,23 @@ function recordCommand(pane, encodedCommand, outcome = {}) {
     // 블록 끝(이 프롬프트 줄). 고정 헤더가 블록 범위를 안다. 커서가 그대로라 marker와 같은 줄이다.
     endMarker: terminal.registerMarker()
   };
+  // ConPTY가 마지막 출력 행을 그리기 전에 OSC를 보내는 경우, 내장 두 줄 프롬프트가
+  // 완성된 뒤에만 누락된 행을 복원한다. 입력·프롬프트 자체는 기록하지 않는다.
+  if (pane.prompt.column === 0 && entered >= 0) {
+    const prompt = pane.prompt;
+    setTimeout(() => {
+      if (pane.prompt !== prompt || !pane.records.includes(record) || prompt.marker.line < 0) return;
+      const row = prompt.marker.line;
+      if (buffer.getLine(row + 2)?.translateToString(true) !== '❯' || buffer.baseY + buffer.cursorY !== row + 2) return;
+      const line = buffer.getLine(row);
+      const tail = line?.translateToString(true);
+      if (!tail) return;
+      const extra = (line.isWrapped || !record.output ? '' : '\n') + tail;
+      record.output = clipRecord(record.output + extra);
+      record.text = clipRecord(record.text + (record.output === tail ? '\n' : '') + extra);
+      if (byId('results-panel').dataset.review === 'results') renderResults();
+    }, 100);
+  }
   pane.records.push(record);
   decorateRecord(pane, record);
   pane.syncSticky?.();
@@ -1793,7 +1810,7 @@ function disposePane(pane) {
   pane.historyMarker?.dispose();
   window.hermitDeliveries?.detach(pane.id);
   panes.delete(pane.id);
-  if (window.hermitReviewPin?.pinnedId?.() === pane.id) window.hermitReviewPin.unpin();
+  if (window.hermitReviewPin?.pinnedId?.() === pane.id) window.hermitReviewPin.onClose();
   window.hermitModelSwitch?.clearPane?.(pane.id);
   pane.prompt?.marker.dispose();
   pane.records.forEach(disposeRecord);
@@ -2187,7 +2204,8 @@ byId('save').onclick = async () => {
   } catch (error) { report(error); }
 };
 byId('clear-results')?.addEventListener('click', () => {
-  const pane = currentPane();
+  const pane = window.hermitReviewPin?.getPane() ?? currentPane();
+  if (window.hermitReviewPin?.hasClosedPin()) return;
   if (!pane?.records?.length) return;
   for (const record of pane.records) disposeRecord(record);
   pane.records = [];

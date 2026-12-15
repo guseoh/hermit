@@ -33,7 +33,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const pane = window.hermitReviewPin?.getPane() ?? currentPane();
     const closed = window.hermitReviewPin?.hasClosedPin();
     panel.classList.toggle('closed-target', Boolean(closed));
-    if (closed) return;
+    if (closed) { clearHistory(); return; }
     if (target !== pane) clearHistory();
     target = pane;
     if (!history.length && !localStorage.getItem('hermit-review-tab') && panel.dataset.review !== 'planner') {
@@ -42,7 +42,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
   }
   window.hermitDock = {
-    follow() { history.length = 0; localStorage.removeItem('hermit-review-tab'); panel.dataset.review = ''; follow(); },
+    follow() { clearHistory(); localStorage.removeItem('hermit-review-tab'); panel.dataset.review = ''; follow(); },
     visit(mode) {
       back.hidden = false;
       history.push({ mode: panel.dataset.review, top: document.getElementById('progress-view').scrollTop });

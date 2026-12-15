@@ -209,6 +209,11 @@
         <button id="nav-add-space" class="icon-button tree-add-space" type="button" title="프로젝트 폴더 추가" aria-label="프로젝트 폴더 추가" data-icon="folder-plus"></button>
         <button id="nav-new-terminal" class="icon-button" type="button" title="터미널 열기 (도구·위치·worktree)" aria-label="터미널 열기" data-icon="plus"></button>
       </header>
+      <nav id="session-views" aria-label="세션 보기">
+        <button type="button" data-view="projects" aria-pressed="true">프로젝트</button>
+        <button type="button" data-view="agents" aria-pressed="false">에이전트</button>
+        <button type="button" data-view="shells" aria-pressed="false">셸</button>
+      </nav>
       <div id="terminal-state-filter" role="toolbar" aria-label="터미널 상태 거르기"></div>
       <div id="terminal-rows" role="list" aria-label="열린 터미널"></div>
     </div>

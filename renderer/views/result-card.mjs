@@ -123,12 +123,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           link.textContent = label;
           link.onclick = async () => {
             try {
-              const snapshot = await api.gitListFiles(cwd);
+              const snapshot = await projectFiles(cwd);
               const paths = candidates(cwd, location.path, snapshot);
               const open = async path => {
-                const file = await api.filesRead(cwd, path);
-                if (location.line > file.text.split('\n').length) throw new Error('파일의 줄 범위를 벗어났습니다.');
-                if (link.isConnected) await window.openSourceTab(cwd, path, location.line, workAreaFor());
+                if (link.isConnected) await window.openSourceTab(cwd, path, location.line, workAreaFor(), undefined, { strict:true });
               };
               if (!link.isConnected) return;
               if (!paths.length) throw new Error('작업 폴더 밖의 위치입니다.');

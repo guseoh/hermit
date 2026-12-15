@@ -16,6 +16,26 @@ function action(label, click) {
   return button;
 }
 const time = at => new Date(at).toLocaleTimeString('ko-KR');
+let previewKey, previewText;
+async function excerpt(node, name, output) {
+  const entry = { kind:'base', base:node.startSha, target:node.headSha, name };
+  const version = JSON.stringify([key, node.id, node.attempt, node.worktreePath, entry]);
+  if (version !== previewKey) {
+    previewKey = version;
+    previewText = '변경 확인 중…';
+    try {
+      const text = await window.readBaseDiff(node.worktreePath,entry);
+      if (version !== previewKey) return;
+      previewText = String(text).split('\n').filter(s => /^[+-]/.test(s) && !/^(\+\+\+|---) /.test(s))
+        .slice(0,6).join('\n') || '텍스트 발췌 없음';
+    } catch {
+      if (version !== previewKey) return;
+      previewText = '변경을 불러오지 못했습니다.';
+    }
+  }
+  if (version === previewKey && output.isConnected) output.textContent = previewText;
+}
+
 let timer, key, picked, selected, previous, lastRows = [];
 function draw(force = false) {
   const pane = window.hermitReviewPin?.getPane() ?? currentPane();
@@ -90,6 +110,18 @@ function draw(force = false) {
     if (chosen) {
       const n = nodes.get(chosen.id);
       body.append(el('h3',chosen.title), el('p',n?.summaryLine || n?.blockedReason || chosen.tip || chosen.detail));
+      if (n?.verifyResult) body.append(el('p',n.verifyResult.profile + ' · ' + n.verifyResult.verdict));
+      if (!model.error && n?.changed?.length && n.worktreePath && n.startSha && n.headSha) {
+        body.append(el('small','이 단계에 연결된 변경 · ' + n.changed.length));
+        for (const name of n.changed) {
+          const entry = {name,kind:'base',base:n.startSha,target:n.headSha,scopeLabel:chosen.title};
+          const folder = n.worktreePath;
+          body.append(action(name, () => openDiffTab(folder,entry).catch(report)));
+        }
+        const output = el('pre');
+        body.append(output);
+        queueMicrotask(() => excerpt(n,n.changed[0],output));
+      }
     }
     if (!model.error) {
       if (run.nodes) buttons.append(action('실행 지도', () => showExecutionMap(run)));

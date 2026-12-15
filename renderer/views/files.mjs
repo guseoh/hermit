@@ -279,7 +279,11 @@ const isMarkdownPath = path => /\.(md|markdown)$/i.test(path);
 // 제목으로 가는 링크(#제목): 제목 글자를 GitHub 방식에 가깝게 줄인 값끼리 맞춘다.
 const headingSlug = text => String(text ?? '').trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s+/g, '-');
 
-async function openSourceTab(root, path, line, area = workAreaFor(), saved) {
+async function openSourceTab(root, path, line, area = workAreaFor(), saved, { strict = false } = {}) {
+  const checked = strict ? await api.filesRead(root,path) : null;
+  if (strict && (!Number.isSafeInteger(line) || line < 1 || line > checked.text.split('\n').length)) {
+    throw new Error('파일의 줄 범위를 벗어났습니다.');
+  }
   const key = root + '|' + path;
   const existing = sourceTabs.get(key);
   if (existing?.workArea) {
@@ -289,7 +293,7 @@ async function openSourceTab(root, path, line, area = workAreaFor(), saved) {
     revealLine(existing, line);
     return existing;
   }
-  const file = await api.filesRead(root, path);
+  const file = checked ?? await api.filesRead(root, path);
   const host = document.createElement('section');
   host.className = 'work-document source-document';
   const header = document.createElement('header');

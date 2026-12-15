@@ -154,7 +154,7 @@ function editReviewNote(card, note) {
   // 앞서 연 입력칸이 닫히면서(같은 카드면) 카드를 다시 보이게 하므로, 숨기기는 새 입력칸을 연 뒤에 한다.
   reviewNoteEditor(card, note.body, body => {
     const updated = reviewNotes.createNote({ ...note, body, now: note.at });
-    if (note.patchHash) updated.patchHash = note.patchHash;
+    if (note.patchHash) Object.assign(updated,{patchHash:note.patchHash,base:note.base,target:note.target});
     saveReviewNotes(notesRoot(), notesFor().map(item => item.id === note.id ? updated : item));
   }, () => { card.hidden = false; });
   card.hidden = true;
@@ -176,6 +176,7 @@ byId('add-review-note').onclick = async () => {
   reviewNoteEditor(selected.at(-1).row, '', body => {
     const note = reviewNotes.createNote({ file: patch.name, kind: patch.kind, lines: selected, body, compare: noteCompare() });
     note.patchHash = version;
+    if (patch.kind === 'base') Object.assign(note,{base:patch.base,target:patch.target});
     saveReviewNotes(root, reviewNotes.addNote(notesFor(root), note));
     for (const value of selected) value.row.setAttribute('aria-pressed', 'false');
     patch.selected.clear();
@@ -192,7 +193,7 @@ byId('publish-review-notes').onclick = async () => {
   reviewNotesPublishing = true;
   renderReviewNotes();
   try {
-    const versions = () => Promise.all(notes.map(note => api.gitDiff(root, note.file, note.kind)));
+    const versions = () => Promise.all(notes.map(note => readReviewPatch(root,note)));
     const before = await versions();
     const hashes = await Promise.all(before.map(patchHash));
     if (notes.some((note,i) => note.patchHash && note.patchHash !== hashes[i])) throw new Error('노트의 변경이 달라졌습니다. 최신 변경을 다시 확인하세요.');

@@ -111,6 +111,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     isPinned: () => Boolean(getPinnedPane()),
     hasClosedPin: () => Boolean(closedPinnedSnapshot),
     closedSnapshot: () => closedPinnedSnapshot,
+    onClose: syncPinnedConsumers,
     pinnedId: () => pinnedPaneId,
     toggle: togglePin,
     unpin,
@@ -271,7 +272,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (closedPinnedSnapshot || ['document','chat'].includes(window.hermitSelection?.get()?.view?.kind)) return null;
     // 포커스한 패널의 터미널이 먼저다(전역 active는 스크래치·다른 패널을 가리킬 수 있다).
     const inScratch = document.getElementById('floating-terminal')?.contains(document.activeElement);
-    const pane = (inScratch ? currentPane() : null) ?? focusedPanel?.terminalTab?.activePane ?? lastFocusedPanel?.terminalTab?.activePane ?? currentPane();
+    const pane = inScratch ? currentPane() : focusedPanel?.terminalTab?.activePane ?? currentPane();
     const task = actionTask();
     return items.find(item => item.pane && item.pane === pane) ??
       (task ? items.find(item => item.task === task) : null) ?? null;
