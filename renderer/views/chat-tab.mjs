@@ -4,6 +4,7 @@ import { parseMarkdownBlocks, renderInlineNodes, computeBlockPatch, isNearBottom
 import { classifyToolStep, formatWorkBlockSummary, tailLines, deliveryStatusLabel, resolveToolHierarchy } from '../core/chat-workblock.mjs';
 import { formatShortTokens } from '../core/composer-rules.mjs';
 import { composePayload, createPromptQueue } from '../core/composer-queue.mjs';
+import { UUID_RE } from '../core/agent-actions.mjs';
 import { createComposerBar } from './composer-bar.mjs';
 import { chatProviderKind, describeProvider, unsupportedNotes, approvalCard, expire as expireApproval, confirmFirstSend } from './provider-ui.mjs';
 const chatProviderName = name => name === 'codex' ? 'Codex' : name === 'claude' || !name ? 'Claude' : (describeProvider(name)?.label ?? name);
@@ -210,6 +211,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     let tabTitle = name || (leadState ? (issueState ? `리드 · #${issueState.number}` : `리드 · ${spaceName || providerLabel}`) : `${providerLabel} 채팅` + (spaceName ? ` · ${spaceName}` : ''));
 
     let currentSessionId = sessionId;
+    let sessionFolder = sessionId ? workCwd : null;
     let permissionMode = leadState ? 'plan' : 'default'; // 'default' | 'plan' | 'acceptEdits' | 'claude-auto' | 'auto'
     let selectedModel = null;
     let selectedEffort = null;
@@ -320,15 +322,32 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     switchBtn.textContent = '터미널로 전환';
     switchBtn.title = '같은 세션 ID를 유지한 채 터미널(TUI) 모드로 전환';
     switchBtn.onclick = async () => {
-      if (streaming) await api.chatAbort?.(chatId).catch(() => {});
+      if (streaming || queue.list(chatId).length) {
+        toast('진행 중인 요청과 대기열을 먼저 확인하세요.', {kind:'info'});
+        return;
+      }
       const targetArea = tab.workArea ?? workAreaFor();
+      const folder = workCwd;
+      const id = currentSessionId;
+      const resume = folder && sessionFolder === folder && UUID_RE.test(id ?? '') && ['claude','codex'].includes(provider);
+      const keep = !resume || composerBar.getValue() || composerBar.getAttachments().length;
+      switchBtn.disabled = true;
       try {
-        const resumeSpec = currentSessionId ? { id: currentSessionId } : undefined;
+        const accepted = await confirmAction({
+          title:resume ? '세션을 터미널로 이어서 열까요?' : '새 터미널을 열까요?',
+          target:providerLabel + ' · ' + (folder || '기본 폴더'),
+          result:keep ? '채팅과 미전송 초안을 유지합니다. 입력은 전달하지 않습니다.' : '현재 채팅 탭을 터미널로 전환합니다.',
+          confirmLabel:resume ? '이어서 열기' : '새로 열기'
+        });
+        if (!accepted || streaming || currentSessionId !== id || workCwd !== folder || queue.list(chatId).length || !activeChats.has(chatId)) return;
+        const resumeSpec = resume ? { id } : undefined;
         await openWorkspace(workCwd || undefined, provider, resumeSpec, undefined, targetArea);
+        if (keep || composerBar.getValue() || composerBar.getAttachments().length) return;
         removeWorkAreaTab(tab);
         activeChats.delete(chatId);
         toast(`${providerLabel} 터미널(TUI) 모드로 전환했습니다.`, { kind: 'info', timeout: 2200 });
       } catch (error) { report(error); }
+      finally { switchBtn.disabled = false; }
     };
 
     const handoffBtn = document.createElement('button');
@@ -426,6 +445,28 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       notes.className = 'provider-notes';
       for (const text of unsupportedNotes(provider)) { const li = document.createElement('li'); li.textContent = text; notes.append(li); }
       emptyState.append(notes);
+    }
+    if (!leadState) {
+      const starters = document.createElement('div');
+      starters.className = 'chat-starters';
+      for (const [label,prompt] of [
+        ['코드 리뷰','현재 작업 폴더의 변경을 검토하고 파일과 줄 번호를 근거로 문제를 알려줘.'],
+        ['실패 분석','최근 실패의 원인과 재현 방법을 분석해 줘.\n'],
+        ['프로젝트 구조','프로젝트의 진입점과 주요 모듈의 관계를 설명해 줘.']
+      ]) {
+        const start = document.createElement('button');
+        start.type = 'button';
+        start.textContent = label;
+        start.onclick = () => {
+          if (!composerBar.getValue()) {
+            composerBar.setValue(prompt);
+            composerBar.textarea.dispatchEvent(new Event('input', {bubbles:true}));
+          }
+          composerBar.focus();
+        };
+        starters.append(start);
+      }
+      emptyState.append(starters);
     }
     timeline.append(emptyState);
 
@@ -1131,7 +1172,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         return;
       }
       if (ev.type === 'session' && ev.sessionId) {
-        currentSessionId = ev.sessionId;
+        currentSessionId = ev.sessionId; sessionFolder = workCwd;
         syncSessionPill();
         syncSessionWatch();
         scheduleConversationSave();
@@ -1193,7 +1234,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         }
         scheduleTurnRender(turn);
       } else if (ev.type === 'done') {
-        if (ev.sessionId) { currentSessionId = ev.sessionId; syncSessionPill(); }
+        if (ev.sessionId) { currentSessionId = ev.sessionId; sessionFolder = workCwd; syncSessionPill(); }
         if (!turn.assistantText && ev.resultText) turn.assistantText = ev.resultText;
         turn.status = 'done';
         turn.durationMs = ev.durationMs ?? (Date.now() - turn.startedAt);
@@ -1452,7 +1493,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (conversationId && api.conversationLoad) {
       api.conversationLoad(conversationId).then(saved => {
         if (!saved || !activeChats.has(chatId)) return;
-        if (saved.sessionId) { currentSessionId = saved.sessionId; syncSessionPill(); }
+        if (saved.sessionId) { sessionFolder = saved.provider === provider ? saved.cwd : null; currentSessionId = saved.sessionId; syncSessionPill(); }
         if (saved.permission) { permissionMode = saved.permission; }
         if (saved.lead) { leadState = normalizeLead(saved.lead); syncLeadUi(); }
         if (saved.issue) { issueState = normalizeIssueState(saved.issue); }

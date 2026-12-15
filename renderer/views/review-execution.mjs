@@ -28,6 +28,7 @@ function draw(force = false) {
     host.scrollTop = 0;
   }
   if (!pane) {
+    previous = null;
     host.replaceChildren(el('p','연결된 터미널이 없습니다.'), action('세션 선택', () => openReview('agents')));
     return;
   }

@@ -68,6 +68,10 @@ function focusWorkspacePanel(panel) {
   focusedPanel = panel;
   if (panelTree.contains(panel)) lastFocusedPanel = panel;
   for (const leaf of leaves()) leaf.dataset.focused = String(leaf === panel);
+  if (changed && panel.workArea?.current && !panel.terminalTab) {
+    active = null;
+    syncSelectedTerminal();
+  }
   if (changed) onWorkspacePanelFocus?.();
   if (changed && panelTree.contains(panel)) onWorkspaceLayoutChanged?.();
 }
@@ -1027,6 +1031,11 @@ function showWorkAreaTab(tab, area = tab?.workArea) {
     revealActiveWorkTab(area.strip);
   } else renderWorkArea(area);
   tab?.onShow?.();
+  if (focusedPanel === panel && tab && !tab.panes) {
+    active = null;
+    syncSelectedTerminal();
+    renderResults();
+  }
   if (focusedPanel === panel) onWorkspacePanelFocus?.(true);
   window.hermitTerminalRenderer?.syncVisibility?.();
   scheduleFit();

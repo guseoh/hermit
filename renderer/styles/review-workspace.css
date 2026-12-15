@@ -42,3 +42,18 @@
 #progress-view button[aria-pressed=true] { border-color:var(--agent-working); background:var(--accent); }
 #progress-view [data-state=failed] { color:var(--status-failed); }
 #progress-view [data-state=done] { color:var(--state-done); }
+.chat-starters { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin-top:16px; }
+.chat-starters button { min-height:32px; border-radius:6px; }
+.agent-chat-tab .composer-bar { border-radius:8px; }
+.cmp-effort-track[role=slider] {
+  cursor:pointer; padding-top:17px; touch-action:none;
+  background:linear-gradient(to right,#1887ed var(--effort-fill),var(--border) var(--effort-fill)) center 6px / 100% 6px no-repeat;
+}
+.cmp-effort-track[role=slider]::before {
+  content:''; position:absolute; width:14px; height:14px; border-radius:50%; top:2px;
+  left:clamp(0px,calc(var(--effort-fill) - 7px),calc(100% - 14px));
+  background:var(--foreground); outline:1px solid var(--border);
+}
+.cmp-effort-track[role=slider] .cmp-effort-btn { flex:1 1 0; padding:0 2px; border:0; }
+.cmp-effort-track[role=slider]:focus-visible { outline:2px solid var(--ring); }
+.result-card .result-location { color:var(--agent-working); }

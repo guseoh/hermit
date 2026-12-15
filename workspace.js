@@ -3432,6 +3432,7 @@ function reviewCwd() {
   // U4-D: 오른쪽 패널이 특정 패인에 고정돼 있으면 그 패인의 폴더를 따른다.
   const pinned = window.hermitReviewPin?.getPane?.();
   if (pinned?.cwd) return pinned.cwd;
+  if (!pinned && !window.hermitReviewPin?.hasClosedPin() && ['document','chat'].includes(window.hermitSelection?.get()?.view?.kind)) return focusedPanel.workArea?.current?.cwd || null;
   if (window.hermitReviewPin?.hasClosedPin()) return null;
   // 터미널을 연 폴더(작업 세션이면 그 worktree)를 기준으로 본다. 셸 안에서 cd해도 검토 대상은 바뀌지 않는다.
   return focusedPanel.terminalTab?.activePane?.cwd || focusedPanel.previewCwd || actionTask()?.cwd || currentPane()?.cwd;

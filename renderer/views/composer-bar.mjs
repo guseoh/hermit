@@ -208,6 +208,11 @@ export function createModelPopoverController({
     if (!open || committed) return;
     const live = getContext?.();
     if (live?.pane !== original.pane || live?.provider !== original.provider || live?.pane?.runId !== original.runId || live?.pane?.exited) return close();
+    if ('model' in patch) {
+      const allowed = window.hermitAgents?.visibleModels?.(live.provider,catalog)?.find(m => m.id === patch.model)?.efforts;
+      const effort = staging ? draft.effort : live.effort;
+      if (effort && Array.isArray(allowed) && !allowed.includes(effort)) patch.effort = null;
+    }
     if (staging && 'model' in patch) {
       Object.assign(draft, patch);
       setExpanded(false);
@@ -260,7 +265,7 @@ export function createModelPopoverController({
       maxHeight:Math.min(540, Math.max(up, down))+'px',
       ...(up >= down ? {bottom:innerHeight-r.top+6+'px'} : {top:r.bottom+6+'px'}) });
   }
-  const selection = e => { if (open && target && e.detail.paneId !== target) close(); };
+  const selection = e => { if (open && ((target && e.detail.paneId !== target) || !triggerEl?.getClientRects().length)) close(); };
   function close() {
     cancelDrag?.();
     if (popoverEl?.matches(':popover-open')) popoverEl.hidePopover();
@@ -657,6 +662,9 @@ export function createModelPopoverController({
       }
       const paint = i => {
         label.textContent = levels[i]?.label ?? (ctx.effort ? '추론 수준 재선택' : '추론 기본');
+        track.setAttribute('aria-valuenow', String(i + 1));
+        track.setAttribute('aria-valuetext', label.textContent);
+        track.style.setProperty('--effort-fill', i < 0 ? '0%' : (i + .5) / levels.length * 100 + '%');
         for (const [n,b] of [...track.children].entries()) {
           const on = i === n;
           b.dataset.thumb = String(on);
@@ -666,15 +674,22 @@ export function createModelPopoverController({
       };
       if (levels.length > 1) {
         track.tabIndex = 0;
-        track.setAttribute('role','radiogroup');
-        track.setAttribute('aria-label','추론 강도');
+        track.setAttribute('role','slider');
+        track.setAttribute('aria-label', staging ? '다음 실행 추론 강도' : '다음 요청 추론 강도');
+        track.setAttribute('aria-valuemin','0');
+        track.setAttribute('aria-valuemax',String(levels.length));
+        for (const b of track.children) {
+          b.tabIndex = -1;
+          b.setAttribute('aria-hidden','true');
+        }
         track.onkeydown = e => {
-          if (e.isComposing || !['ArrowLeft','ArrowRight'].includes(e.key)) return;
+          if (e.isComposing || !['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(e.key)) return;
           e.preventDefault();
           e.stopPropagation();
           if (cancelDrag) return;
-          const i = selected < 0 ? 0 : selected + (e.key === 'ArrowLeft' ? -1 : 1);
-          if (levels[i]) choose({effort:levels[i].value});
+          const delta = ['ArrowLeft','ArrowDown'].includes(e.key) ? -1 : 1;
+          const i = e.key === 'Home' ? -1 : e.key === 'End' ? levels.length - 1 : Math.max(-1,selected + delta);
+          if (i < levels.length) choose({effort:levels[i]?.value ?? null});
         };
         track.onpointerdown = e => {
           if (e.button !== 0 || cancelDrag) return;
