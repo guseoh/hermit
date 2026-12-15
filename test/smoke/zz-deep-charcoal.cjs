@@ -506,6 +506,7 @@ module.exports = async ({ evaluate, waitFor, assert, command, fixtures, shot }) 
       const closedPinShown = hermitReviewPin.hasClosedPin()
         && (document.querySelector('#review-task-header .review-task-name')?.textContent || '').startsWith('닫힘 · ');
       document.querySelector('#review-task-header button')?.click();
+      selectTab(a.tab, true);
       hermitReviewHeader.render();
       return {
         restored,
