@@ -159,6 +159,20 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       row2.textContent = '—';
     }
 
+    const branch = row1.querySelector('.space-group-branch');
+    const diff = row1.querySelector('.space-head-diff');
+    if (branch) {
+      const icon = document.createElement('span');
+      icon.className = 'space-branch-icon';
+      window.setPanelIconSvg?.(icon, 'branch');
+      row2.prepend(icon,branch);
+    }
+    if (diff) row2.append(diff);
+    const count = document.createElement('span');
+    count.className = 'space-session-count';
+    count.textContent = String(agg.total + (group.chats?.length || 0));
+    count.title = '세션 ' + count.textContent + '개';
+    row1.append(count);
     btn.append(row1, row2);
     head.append(btn);
 

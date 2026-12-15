@@ -131,12 +131,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       glyph.append(glyphText);
     }
 
-    const tile = glyphs ? glyphs.agentTile(item.agent, { size: 14 }) : document.createElement('span');
+    const tile = glyphs ? glyphs.agentTile(item.agent, { size: 18 }) : document.createElement('span');
 
     const resolvedName = item.resolvedName || resolveRowName(item, model.agentLabel);
     const agent = document.createElement('span');
     agent.className = 'terminal-agent';
-    agent.textContent = resolvedName;
+    agent.textContent = resolvedName === item.agent ? window.hermitAgents?.name(item.agent) || resolvedName : resolvedName;
 
     const age = document.createElement('span');
     age.className = 'terminal-age';
@@ -187,7 +187,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     status.dataset.state = item.state;
     status.dataset.displayState = displayState;
     status.textContent = reasonText;
-    metaLine.append(status);
+    const provider = document.createElement('span');
+    provider.className = 'terminal-provider';
+    provider.textContent = isAgent ? (window.hermitAgents?.name(item.agent) || model.agentLabel(item.agent)) : paneTitle(item.pane?.launcher || 'shell');
+    metaLine.append(provider, status);
 
     // 중복 이름 구분 메타(브랜치·위치): 기본 설정에서 켠 항목은 중복 이름일 때 유지한다.
     let fields = singleProjectView ? rawFields.filter(f => f !== 'project') : [...rawFields];

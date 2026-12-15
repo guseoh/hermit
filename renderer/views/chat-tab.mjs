@@ -466,6 +466,22 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         };
         starters.append(start);
       }
+      const mark = document.createElement('div');
+      mark.className = 'chat-start-brand';
+      mark.append(brand.cloneNode(true));
+      emptyTitle.textContent = providerLabel + '와 새 작업 시작';
+      emptySub.textContent = workCwd || '작업 폴더 미지정';
+      emptySub.title = emptySub.textContent;
+      const symbols = ['changes','results','files'];
+      [...starters.children].forEach((item,index) => {
+        const icon = window.hermitGlyphs?.toolIcon(symbols[index]);
+        if (icon) item.prepend(icon);
+        const plus = document.createElement('span');
+        plus.textContent = '+';
+        plus.ariaHidden = 'true';
+        item.append(plus);
+      });
+      emptyState.prepend(mark);
       emptyState.append(starters);
     }
     timeline.append(emptyState);
@@ -523,6 +539,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (patch.cwd !== undefined) {
           workCwd = patch.cwd;
           tab.cwd = workCwd;
+          window.hermitWorkspaceContext?.sync(tab.workArea);
           metaEl.textContent = workCwd.split(/[\\/]/).filter(Boolean).at(-1) || workCwd;
           metaEl.title = workCwd;
           selectedBranch = '';
@@ -544,6 +561,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
     });
     const textarea = composerBar.textarea;
+    textarea.placeholder = providerLabel + '에게 메시지 보내기…';
     const queueBar = composerBar.queueBar;
     const checklist = document.createElement('div');
     checklist.className = 'chat-plan-checklist';
@@ -1084,6 +1102,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             selectedBranch = created.branch || selectedBranch;
             worktreeCreated = true;
             tab.cwd = workCwd;
+          window.hermitWorkspaceContext?.sync(tab.workArea);
             metaEl.textContent = workCwd.split(/[\\/]/).filter(Boolean).at(-1) || workCwd;
             metaEl.title = workCwd;
             composerBar.sync();
@@ -1464,6 +1483,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       cwd: workCwd,
       host,
       isAgentChat: true,
+      openTerminal: () => switchBtn.click(),
       chatId,
       conversationId: chatId,
       provider,

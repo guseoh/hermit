@@ -986,10 +986,14 @@ function tasksSidebar() {
   const filtering = Boolean(sessionView !== 'projects' || projectFilter || terminalStateFilter !== 'all' || query);
   singleProjectView = Boolean(projectFilter || viewMode === 'spaces' || distinctProjects <= 1);
   captureSplitSnapshot();
+  const chats = sessionView === 'shells' || terminalStateFilter !== 'all' ? [] :
+    [...(window.hermitAgentChat?.activeChats.values() || [])].map(c => c.tab).filter(tab =>
+      (!projectFilter || projectKey(tab.cwd || '') === projectFilter) &&
+      [tab.name,tab.provider,tab.cwd].join(' ').toLowerCase().includes(query));
   const nodes = (viewMode === 'spaces' && spaceApi)
-    ? buildSpaceTreeNodes(ordered, { filtering })
-    : groupPipelineRows(ordered);
-  if (!ordered.length && (!nodes.length || filtering)) {
+    ? buildSpaceTreeNodes(ordered, { filtering, chats })
+    : [...groupPipelineRows(ordered), ...chats.map(chatSidebarRow)];
+  if (!ordered.length && !chats.length && (!nodes.length || filtering)) {
     const empty = document.createElement('p');
     empty.className = 'empty sidebar-empty';
     const filterLabel = window.hermitSidebarModel?.stateChipDefs?.find(d => d.id === terminalStateFilter)?.label
@@ -1054,10 +1058,44 @@ function tasksSidebar() {
   window.hermitComposerDock?.onStateChange?.();
 }
 
-function buildSpaceTreeNodes(ordered, { filtering = false } = {}) {
+function chatSidebarRow(tab) {
+  const row = document.createElement('div');
+  row.className = 'terminal-row terminal-row-2l';
+  row.dataset.key = tab.id;
+  row.dataset.current = String(workAreaFor()?.current === tab);
+  const main = button('', () => activateWorkAreaTab(tab));
+  main.className = 'terminal-row-main';
+  const line = document.createElement('span');
+  line.className = 'terminal-row-line';
+  const title = document.createElement('span');
+  title.className = 'terminal-agent';
+  title.textContent = tab.name.split(' · ')[0];
+  main.title = tab.name;
+  const icon = window.hermitGlyphs?.agentTile(tab.provider,{size:18,tile:true,chat:true});
+  if (icon) line.append(icon);
+  line.append(title);
+  const sub = document.createElement('span');
+  sub.className = 'terminal-row-sub';
+  sub.textContent = hermitAgents.name(tab.provider) + ' · 네이티브 채팅';
+  main.append(line,sub);
+  row.append(main);
+  return row;
+}
+
+function buildSpaceTreeNodes(ordered, { filtering = false, chats = [] } = {}) {
   const spaceApi = window.hermitSpaceMeta;
   const model = window.hermitTerminalModel;
   const groups = spaceApi.groupBySpace(ordered);
+  for (const tab of chats) {
+    const folder = tab.cwd || '';
+    const key = projectKey(folder);
+    let group = groups.find(g => projectKey(g.folder || '') === key);
+    if (!group) {
+      group = { key:'folder:' + key, project:projectNameOf(folder) || '채팅', folder, items:[], counts:{}, topRank:99 };
+      groups.push(group);
+    }
+    (group.chats ??= []).push(tab);
+  }
   // 필터가 없을 때는 등록해 둔 빈 프로젝트 폴더도 Spaces 트리에 함께 보여 [+]로 바로 터미널을 열 수 있게 한다.
   if (!filtering) {
     const seenKeys = new Set(groups.map(g => g.folder ? projectKey(g.folder) : g.key));
@@ -1116,6 +1154,7 @@ function buildSpaceTreeNodes(ordered, { filtering = false } = {}) {
       })();
     out.push(head);
     if (!folded) {
+      for (const chat of group.chats || []) out.push(chatSidebarRow(chat));
       for (const node of groupPipelineRows(group.items)) {
         if (node.classList?.contains('terminal-row')) node.dataset.inSpace = 'true';
         out.push(node);
@@ -3910,6 +3949,10 @@ function selectedDiffReference(patch) {
   const numbers = lines.filter(line => line.side === 'new').map(line => Number(line.line)).filter(Number.isFinite);
   const range = numbers.length ? ':L' + Math.min(...numbers) + (numbers.length > 1 ? '-L' + Math.max(...numbers) : '') : '';
   return { range: patch.name + range, excerpt: lines.map(line => line.label).join('\n') };
+}
+
+function readWorkspaceChanges(cwd) {
+  return api.gitStatus(cwd);
 }
 
 function readReviewPatch(cwd, entry) {

@@ -99,7 +99,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     took.textContent = durMs >= 1000 ? formatDuration(durMs) : (durMs > 0 ? `${Math.round(durMs)}ms` : '');
     metaRight.append(exit, took);
 
-    body.append(glyphHost, line, metaRight);
+    const stateLabel = document.createElement('span');
+    stateLabel.className = 'result-verdict';
+    stateLabel.textContent = isFailed ? '실패' : isOk ? '성공' : '결과';
+    body.append(glyphHost, stateLabel, metaRight, line);
     label.append(checkbox, body);
     head.append(label);
     row.append(head);

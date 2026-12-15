@@ -34,10 +34,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const closed = window.hermitReviewPin?.hasClosedPin();
     panel.classList.toggle('closed-target', Boolean(closed));
     if (closed) { clearHistory(); return; }
-    if (target !== pane) clearHistory();
-    target = pane;
+    const tab = workAreaFor()?.current;
+    const chat = !window.hermitReviewPin?.isPinned() && tab?.isAgentChat ? tab : null;
+    if (target !== (chat || pane)) clearHistory();
+    target = chat || pane;
     if (!history.length && !localStorage.getItem('hermit-review-tab') && panel.dataset.review !== 'planner') {
-      const mode = extended && pane && (isAgentLauncher(pane.launcher) || pane.agentName) ? 'execution' : 'results';
+      const mode = extended && (chat || (pane && (isAgentLauncher(pane.launcher) || pane.agentName))) ? 'execution' : 'results';
       if (mode !== panel.dataset.review) setReview(mode, false);
     }
   }

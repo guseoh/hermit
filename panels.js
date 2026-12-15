@@ -374,7 +374,7 @@ function tabIcon(tab) {
   const useCustomPack = tab.panes && launcher && window.hermitIconPack && window.hermitIconPack.getPack() !== 'sharp-svg';
   let icon;
   if ((tab.isAgentChat || hermitAgents.isAgent(launcher) || (tab.panes && !useCustomPack)) && glyphs?.agentTile) {
-    icon = glyphs.agentTile(launcher || 'shell', { size: 16, tile: true, chat: Boolean(tab.isAgentChat) });
+    icon = glyphs.agentTile(launcher || 'shell', { size: 18, tile: true, chat: false });
   } else {
     icon = document.createElement('span');
     icon.className = 'work-tab-icon';
@@ -424,6 +424,7 @@ function tabDisplayState(tab, state = tabState(tab)) {
 
 // 목록이 다시 그려질 때 탭 기호와 툴팁(모델 버전 포함)을 맞춘다(탭 줄 전체를 다시 그리지 않는다).
 function refreshTabGlyphs() {
+  for (const leaf of leaves()) window.hermitWorkspaceContext?.sync(leaf.workArea);
   for (const element of panelTree.querySelectorAll('.work-tab')) {
     const glyph = element.querySelector('.state-glyph');
     const state = element.workspaceTab && tabState(element.workspaceTab);
@@ -443,6 +444,7 @@ function refreshTabGlyphs() {
 }
 
 function renderWorkArea(area) {
+  window.hermitWorkspaceContext?.sync(area);
   const ordered = orderedAreaTabs(area);
   area.tabOrder = ordered;
   const env = tabEnvironmentInfo(area.current);
@@ -482,7 +484,15 @@ function tabElement(item, area) {
   const env = tabEnvironmentInfo(item);
   if (env) select.setAttribute('aria-description', '시작 환경 · ' + env.detail);
   const st = tabState(item);
-  select.append(tabIcon(item), label, stateGlyph(st, tabDisplayState(item, st)));
+  select.append(tabIcon(item));
+  if (item.isAgentChat || (item.panes && hermitAgents.isAgent(tabEffectiveLauncher(item)))) {
+    const mode = document.createElement('span');
+    mode.className = 'work-tab-mode';
+    mode.title = item.isAgentChat ? '채팅' : '터미널';
+    setPanelIcon(mode, item.isAgentChat ? 'message-square' : 'square-terminal');
+    select.append(mode);
+  }
+  select.append(label, stateGlyph(st, tabDisplayState(item, st)));
   if (item.task) {
     tab.dataset.taskId = item.task.id;
     if (typeof runtimes !== 'undefined' && runtimes.has(item.task.id) && runtime(item.task).unreadDone) tab.dataset.unread = 'true';
@@ -1031,6 +1041,7 @@ function showWorkAreaTab(tab, area = tab?.workArea) {
     revealActiveWorkTab(area.strip);
   } else renderWorkArea(area);
   tab?.onShow?.();
+  window.hermitWorkspaceContext?.sync(area);
   if (focusedPanel === panel && tab && !tab.panes) {
     active = null;
     syncSelectedTerminal();
