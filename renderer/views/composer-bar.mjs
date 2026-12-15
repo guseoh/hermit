@@ -916,6 +916,17 @@ export function createModelPopoverController({
       const i=buttons.indexOf(e.target),delta=['ArrowDown','ArrowRight'].includes(e.key)?1:-1;
       buttons[(i+buttons.length+delta)%buttons.length]?.focus();
     }
+    if (open && e.key === 'Tab' && popoverEl.contains(e.target)) {
+      const focusables = [...popoverEl.querySelectorAll('button:enabled, summary, input:enabled, [tabindex="0"]')]
+        .filter(el => el.offsetParent !== null && el.tabIndex >= 0);
+      if (focusables.length) {
+        const idx = focusables.indexOf(document.activeElement);
+        e.preventDefault();
+        const next = idx < 0 ? 0 : (idx + focusables.length + (e.shiftKey ? -1 : 1)) % focusables.length;
+        focusables[next]?.focus();
+        return;
+      }
+    }
     if (open && e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
