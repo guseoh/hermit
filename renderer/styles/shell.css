@@ -13,8 +13,8 @@
 }
 
 body {
-  --workspaces-width: var(--workspaces-custom, clamp(264px, 19vw, 304px));
-  --results-width: var(--results-custom, clamp(369px, 27vw, 432px));
+  --workspaces-width: var(--workspaces-custom, clamp(220px, 19vw, 304px));
+  --results-width: var(--results-custom, clamp(280px, 27vw, 432px));
   --dock-rail-w: 0px;
   grid-template-areas:
     "chrome chrome terminal caption caption"
