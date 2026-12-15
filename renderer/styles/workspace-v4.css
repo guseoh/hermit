@@ -1,11 +1,4 @@
-/* Keep terminal palettes, custom chrome and the usage bar independent. */
-:root[data-theme=dark]:is([data-hermit-dark=true], [data-sync-chrome=false])
-:is(#window-bar,#workspaces-panel,#workspace,#results-panel,#right-dock-rail,.workspace-panel,#new-tab-menu,.context-menu,.composer-model-popover) {
-  --canvas:#101011; --sidebar:#161617; --card:#141415; --border:#2b2b2e;
-  --border-strong:#39393e; --secondary:#1e1e20; --accent:#262729;
-  --foreground:#e1e1e4; --muted-foreground:#a9a9b0; --faint-foreground:#95959c;
-  --agent-working:#8bbaff; --state-done:#6fdab1; --agent-question:#f2bb70; --status-failed:#f19a9e;
-}
+/* Global surface and state tokens live in renderer/styles/tokens.css. */
 #window-bar { background:var(--card); }
 #window-bar .window-project { font-size:15px; gap:10px; padding-inline:18px 12px; }
 #window-bar .window-emblem { width:21px; height:21px; background-size:contain; }
@@ -103,7 +96,6 @@
 #new-tab-menu .tab-menu-target { font-size:12px; padding:8px 10px; color:var(--muted-foreground); }
 
 
-#workspaces-panel .project-search input#project-search { padding-inline:34px 10px !important; background:var(--secondary) !important; }
 #workspaces-panel .project-search > span { z-index:1; }
 .agent-chat-tab .chat-tab-header { background:var(--canvas); border-bottom:0; padding:6px 16px; }
 .chat-tab-header button { border-color:transparent; background:transparent; color:var(--muted-foreground); }
@@ -236,37 +228,7 @@
 .chat-composer .composer-bar:has(.composer-textarea:focus-visible):before { border-color:var(--agent-working); }
 #terminal-rows .space-head-line2:has(.space-group-branch) .space-wt-icon + span { max-width:70px; }
 
-/* Keep the Windows caption controls in their native exclusion zone. */
-@media (min-width:1100px) {
-  body:not(.collapsed-results-panel):not(.collapsed-workspaces-panel):not(.compact-workspaces-panel) {
-    --header-h:44px;
-    grid-template-areas:"chrome chrome terminal caption caption" "activity workspaces terminal results dock" "usage usage usage usage usage";
-  }
-  body:not(.collapsed-results-panel):not(.collapsed-workspaces-panel):not(.compact-workspaces-panel) #window-bar {
-    position:relative; grid-area:1 / 1 / 2 / -1;
-    grid-template-columns:var(--workspaces-width) minmax(0,1fr) auto auto;
-    background:none; border:0; pointer-events:none; -webkit-app-region:no-drag;
-  }
-  body:not(.collapsed-results-panel):not(.collapsed-workspaces-panel):not(.compact-workspaces-panel) #window-bar > * {
-    pointer-events:auto; z-index:2; background:var(--sidebar); height:44px; border-bottom:1px solid var(--border);
-  }
-  body:not(.collapsed-results-panel):not(.collapsed-workspaces-panel):not(.compact-workspaces-panel) .window-center {
-    grid-column:3; padding-inline:5px; width:max(28px,calc(var(--results-width) - (100vw - env(titlebar-area-width,100vw)) - 98px));
-    justify-content:flex-start;
-  }
-  #window-bar .window-palette { min-width:28px; width:100%; padding-left:9px; gap:7px; }
-  #window-bar .window-palette kbd { display:none; }
-  #window-bar .window-palette-label { font-size:12px; }
-}
-#window-bar .window-project { font-size:18px; letter-spacing:-.5px; padding-left:20px; border-right:1px solid var(--border); }
-#window-bar .window-project #nav-new-terminal { margin-left:0; }
-#window-bar .window-project .icon-button { background:transparent; }
-#window-bar .window-project .icon-button:hover { background:var(--accent); }
-#window-bar .window-project svg { width:17px; height:17px; }
-#workspaces-panel .project-search #search-tasks { position:absolute; right:24px; top:19px; height:19px; min-height:0; padding:0 5px; border-radius:4px; font:11px var(--mono); color:var(--muted-foreground); background:var(--sidebar); border:1px solid var(--border-strong); }
-#workspaces-panel .project-search:focus-within #search-tasks { display:none; }
-#workspaces-panel .project-search:not(:focus-within) input#project-search { padding-right:64px !important; }
-#workspaces-panel .project-search input#project-search { font-size:13px; }
+/* Window bar, top shell, and sidebar search/footer rules moved to shell.css and sidebar.css */
 #workspaces-panel #terminal-view #session-views { margin:4px 14px 8px; }
 #terminal-view #session-views button { font-size:14px; height:41px; }
 #terminal-view #session-views button[aria-pressed=true] { box-shadow:none; position:relative; }

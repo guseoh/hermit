@@ -43,6 +43,21 @@ export function levelLayout(level, error = false) {
   return level.length === 2 ? 'pair' : 'single';
 }
 
+export function diffMeterCounts(added = 0, removed = 0, slots = 5) {
+  const a = Math.max(0, Number(added) || 0);
+  const d = Math.max(0, Number(removed) || 0);
+  const total = a + d;
+  if (!total) return { add: 0, del: 0, rest: slots };
+  const filled = Math.min(slots, Math.max(1, Math.round(Math.log2(total + 1))));
+  let add = a ? Math.round((a / total) * filled) : 0;
+  let del = d ? filled - add : 0;
+  if (a && !add) { add = 1; del = Math.max(0, filled - 1); }
+  if (d && !del && filled >= 2) { del = 1; add = Math.max(0, filled - 1); }
+  const clampedAdd = Math.min(slots, add);
+  const clampedDel = Math.min(slots - clampedAdd, del);
+  return { add: clampedAdd, del: clampedDel, rest: Math.max(0, slots - clampedAdd - clampedDel) };
+}
+
 export function activityRows(run, records, chatTurns = []) {
   const events = new Map();
   const upsert = (key, entry) => {

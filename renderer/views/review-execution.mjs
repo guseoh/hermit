@@ -1,4 +1,4 @@
-import { linkedRuns, progressModel, signal, activityRows, directEdgeHighlight, levelLayout } from '../core/review-progress.mjs';
+import { linkedRuns, progressModel, signal, activityRows, directEdgeHighlight, levelLayout, diffMeterCounts } from '../core/review-progress.mjs';
 import { stateText } from './run-card.mjs';
 import { showExecutionMap } from './execution-map.mjs';
 import { nodeActions } from './dag-view.mjs';
@@ -36,6 +36,18 @@ async function excerpt(node, name, output) {
   }
   if (version === previewKey && output.isConnected) paintDiff(output,previewText);
 }
+
+function diffMeterEl(added, removed) {
+  const { add, del, rest } = diffMeterCounts(added, removed, 5);
+  const meter = document.createElement('span');
+  meter.className = 'diff-meter';
+  meter.setAttribute('aria-hidden', 'true');
+  for (let i = 0; i < add; i++) { const b = document.createElement('i'); b.className = 'add'; meter.append(b); }
+  for (let i = 0; i < del; i++) { const b = document.createElement('i'); b.className = 'del'; meter.append(b); }
+  for (let i = 0; i < rest; i++) meter.append(document.createElement('i'));
+  return meter;
+}
+window.hermitDiffMeter = diffMeterEl;
 
 function paintDiff(output, text) {
   output.replaceChildren();
@@ -81,7 +93,9 @@ function changes(cwd) {
         file.title = entry.name + ' · ' + entry.kind;
         window.setPanelIconSvg(file,'file');
         file.append(el('span',entry.name));
-        if (Number.isFinite(entry.added)) file.append(el('b','+' + entry.added),el('i','−' + entry.removed));
+        if (Number.isFinite(entry.added)) {
+          file.append(el('b','+' + entry.added), el('i','−' + entry.removed), diffMeterEl(entry.added, entry.removed));
+        }
         list.append(file);
       }
       if (files.length > 4) list.append(el('small','외 ' + (files.length - 4) + '건'));

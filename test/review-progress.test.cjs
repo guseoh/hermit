@@ -60,3 +60,12 @@ test('activityRows merges tool start/end events from run and chat turns in desce
   assert.match(rows[1].text, /a\.js · 완료/);
   assert.equal(rows[2].result, true);
 });
+test('diffMeterCounts produces 5-slot proportional add/del/rest bars', async () => {
+  const { diffMeterCounts } = await progress;
+  assert.deepEqual(diffMeterCounts(0, 0), { add: 0, del: 0, rest: 5 });
+  const m1 = diffMeterCounts(12, 3);
+  assert.equal(m1.add + m1.del + m1.rest, 5);
+  assert.ok(m1.add >= 1 && m1.del >= 1);
+  const m2 = diffMeterCounts(200, 0);
+  assert.deepEqual(m2, { add: 5, del: 0, rest: 0 });
+});

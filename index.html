@@ -7,6 +7,8 @@
 <title>Hermit</title>
 <link rel="stylesheet" href="node_modules/@xterm/xterm/css/xterm.css">
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="renderer/styles/tokens.css">
+<link rel="stylesheet" href="renderer/styles/primitives.css">
 <link rel="stylesheet" href="renderer/styles/terminal-list.css">
 <link rel="stylesheet" href="renderer/styles/glyphs.css">
 <link rel="stylesheet" href="renderer/styles/review-panel.css">
@@ -25,6 +27,11 @@
 <link rel="stylesheet" href="renderer/styles/execution-map.css">
 <link rel="stylesheet" href="renderer/styles/review-workspace.css">
 <link rel="stylesheet" href="renderer/styles/workspace-v4.css">
+<link rel="stylesheet" href="renderer/styles/shell.css">
+<link rel="stylesheet" href="renderer/styles/sidebar.css">
+<link rel="stylesheet" href="renderer/styles/overlays.css">
+<link rel="stylesheet" href="renderer/styles/dock.css">
+<link rel="stylesheet" href="renderer/styles/workspace.css">
 <script defer src="node_modules/@xterm/xterm/lib/xterm.js"></script>
 <script defer src="node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
 <script defer src="icons.js"></script>
@@ -167,9 +174,14 @@
     <button id="show-changes" class="icon-button" type="button" aria-controls="results-panel"></button>
   </div>
 </header>
-<div id="new-tab-menu" popover="auto" role="dialog" aria-label="새 탭">
+<div id="new-tab-menu" popover="auto" role="dialog" aria-label="새 세션">
+  <header class="tab-menu-head">
+    <strong>새 세션</strong>
+    <button type="button" id="new-tab-close" class="h-icon-btn" title="닫기 (Esc)" aria-label="닫기" data-icon="close"></button>
+  </header>
   <p id="new-tab-target" class="tab-menu-target"></p>
-  <input id="new-tab-search" type="search" aria-label="새 탭 동작 검색" placeholder="셸, 에이전트, Markdown 검색…">
+  <input id="new-tab-search" type="search" aria-label="에이전트, 셸, 도구 검색" placeholder="에이전트, 셸, 도구 검색…">
+  <div class="tab-menu-scroll">
   <div class="tab-menu-group" id="agent-launch-menu" aria-label="에이전트">
     <button type="button" id="menu-codex"><span class="agent-mark" data-provider="codex" data-icon="openai-logo" aria-hidden="true"></span><span>Codex (터미널)</span></button>
     <button type="button" id="menu-codex-chat"><span class="agent-mark" data-provider="codex" data-icon="openai-logo" aria-hidden="true"></span><span>Codex (채팅 UI)</span></button>
@@ -179,8 +191,9 @@
   </div>
   <div class="tab-menu-group" id="shell-launch-menu" aria-label="셸">
     <button type="button" id="menu-shell"><span aria-hidden="true" data-icon="terminal"></span><span>Windows PowerShell 5.1</span> <kbd>Ctrl+T</kbd></button>
+    <button type="button" id="menu-launch-dialog"><span aria-hidden="true" data-icon="worktree-shell"></span><span>새 Worktree · 상세 열기…</span></button>
   </div>
-  <div class="tab-menu-group">
+  <div class="tab-menu-group" aria-label="도구">
     <button type="button" id="menu-note"><span class="note-icon" aria-hidden="true"></span><span>새 Markdown 노트</span></button>
     <button type="button" id="menu-scratch-note"><span data-icon="note"></span><span>새 스크래치 메모</span></button>
     <button type="button" id="menu-scratch-open"><span data-icon="folder-open"></span><span>스크래치에서 Markdown 열기</span></button>
@@ -188,7 +201,7 @@
     <button type="button" id="menu-preview"><span class="preview-icon" aria-hidden="true"></span><span>웹 미리보기</span></button>
     <button type="button" id="menu-planner"><span aria-hidden="true" data-icon="list"></span><span>작업 메모</span></button>
   </div>
-
+  </div>
   <p id="new-tab-no-results" hidden>일치하는 동작이 없습니다.</p>
 </div>
 <aside id="workspaces-panel" aria-label="작업공간">

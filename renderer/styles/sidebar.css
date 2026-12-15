@@ -1,0 +1,321 @@
+/* Hermit Design Contract · Layer 3a: Left Sidebar
+ * Clean V4 3-view tree × omher calm solid-matte density.
+ * Row-2 search aligns cleanly at y=44..84px; sparkline hidden by default; 3-item footer.
+ */
+
+#workspaces-panel {
+  container: project-panel / inline-size;
+  background: var(--surface-shell);
+  border-right: 1px solid var(--line-subtle);
+}
+
+/* ── Row 2 (y=44..84px): Aligned Search Bar ──────────────────────────── */
+#workspaces-panel .project-search {
+  flex: 0 0 var(--subbar-h);
+  height: var(--subbar-h);
+  padding: 5px 12px;
+  margin: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+  border: 0;
+  border-bottom: 1px solid var(--line-subtle);
+  background: var(--surface-shell);
+}
+#workspaces-panel .project-search:hover,
+#workspaces-panel .project-search:focus-within {
+  background: var(--surface-shell);
+  border-bottom-color: var(--line-subtle);
+}
+#workspaces-panel .project-search > span[data-icon=search] {
+  position: absolute;
+  left: 22px;
+  z-index: 1;
+  color: var(--ink-muted);
+  pointer-events: none;
+}
+#workspaces-panel .project-search input#project-search {
+  width: 100%;
+  height: 28px;
+  padding: 0 58px 0 30px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r-sm);
+  background: var(--surface-card);
+  color: var(--ink-primary);
+  font-size: 12.5px;
+}
+#workspaces-panel .project-search input#project-search:focus {
+  border-color: var(--line-strong);
+  outline: none;
+}
+#workspaces-panel .project-search input#project-search::placeholder {
+  color: var(--ink-muted);
+}
+#workspaces-panel .project-search #search-tasks {
+  position: absolute;
+  right: 18px;
+  top: 50%;
+  transform: translateY(-50%);
+  height: 20px;
+  min-height: 20px;
+  padding: 0 6px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--line-strong);
+  background: var(--surface-shell);
+  color: var(--ink-muted);
+  font: 11px/18px var(--mono);
+  box-shadow: none;
+}
+#workspaces-panel .project-search #search-tasks:hover {
+  color: var(--ink-primary);
+  background: var(--surface-hover);
+}
+#workspaces-panel .project-search:focus-within #search-tasks {
+  display: none;
+}
+
+/* ── 3-View Switcher (프로젝트 | 에이전트 | 셸) ──────────────────────── */
+#workspaces-panel #terminal-view #session-views {
+  order: -2;
+  display: flex;
+  margin: 0 12px;
+  padding: 0;
+  border-bottom: 1px solid var(--line-subtle);
+}
+#workspaces-panel #terminal-view #session-views button {
+  flex: 1;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: none;
+  position: relative;
+}
+#workspaces-panel #terminal-view #session-views button:hover {
+  color: var(--ink-primary);
+  background: transparent;
+}
+#workspaces-panel #terminal-view #session-views button[aria-pressed=true] {
+  color: var(--ink-primary);
+  font-weight: 600;
+  box-shadow: none;
+}
+#workspaces-panel #terminal-view #session-views button[aria-pressed=true]::after {
+  content: "";
+  position: absolute;
+  left: 16%;
+  right: 16%;
+  bottom: -1px;
+  height: 2px;
+  background: var(--ink-primary);
+  border-radius: 2px;
+}
+
+/* ── Compact Approval Banner ─────────────────────────────────────────── */
+#workspaces-panel #terminal-view .sidebar-inbox-toggle {
+  order: -1;
+  margin: 8px 12px 2px;
+  padding: 0 10px;
+  height: 32px;
+  min-height: 32px;
+  border: 1px solid color-mix(in srgb, var(--state-waiting) 28%, var(--line-subtle));
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--state-waiting) 8%, var(--surface-card));
+  color: var(--state-waiting);
+  font-size: 12px;
+  font-weight: 500;
+  justify-content: flex-start;
+  box-shadow: none;
+}
+#workspaces-panel #terminal-view .sidebar-inbox-toggle:hover {
+  background: color-mix(in srgb, var(--state-waiting) 14%, var(--surface-card));
+}
+
+/* ── Section Heading (프로젝트 N · 진행 중 · +폴더) ──────────────────── */
+#workspaces-panel #terminal-view .terminal-list-heading {
+  height: 34px;
+  padding: 0 12px;
+  margin-top: 4px;
+  gap: 6px;
+  border: 0;
+}
+#workspaces-panel #terminal-count {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  letter-spacing: 0.01em;
+}
+/* Quietly fold legacy '트리' toggle out of primary clutter; keep folder-plus clean */
+#workspaces-panel #toggle-space-view {
+  display: none;
+}
+#workspaces-panel #nav-add-space {
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  min-height: 24px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-muted);
+  box-shadow: none;
+}
+#workspaces-panel #nav-add-space:hover {
+  background: var(--surface-hover);
+  color: var(--ink-primary);
+}
+
+/* ── Project & Session Rows ──────────────────────────────────────────── */
+#terminal-rows {
+  padding: 0 8px 14px;
+}
+#terminal-rows .space-group-head-2l {
+  min-height: 52px;
+  height: auto;
+  margin: 8px 0 2px;
+  padding: 6px 0 2px;
+  border-top: 1px solid var(--line-subtle);
+  border-radius: 0;
+}
+#terminal-rows .space-group-head-2l:first-child {
+  border-top: 0;
+  margin-top: 2px;
+}
+#terminal-rows .space-group-head-2l .space-group-btn {
+  padding: 3px 8px;
+  gap: 3px;
+  min-height: 44px;
+}
+#terminal-rows .space-group-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--ink-primary);
+  letter-spacing: -0.015em;
+}
+#terminal-rows .space-head-line2 {
+  padding-left: 19px;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+#terminal-rows .space-head-diff {
+  font: 11.5px var(--mono);
+  font-variant-numeric: tabular-nums;
+  gap: 4px;
+}
+#terminal-rows .space-session-count {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+#terminal-rows:not([data-one-line=true]) .terminal-row-2l {
+  margin: 2px 0 2px 14px;
+  height: 50px;
+  min-height: 50px;
+  border-radius: var(--r-sm);
+  background: transparent;
+}
+#terminal-rows:not([data-one-line=true]) .terminal-row-2l::before {
+  content: "";
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  left: -6px;
+  width: 1px;
+  background: var(--line-subtle);
+}
+#terminal-rows:not([data-one-line=true]) .terminal-row-2l:hover {
+  background: var(--surface-hover);
+}
+#terminal-rows:not([data-one-line=true]) .terminal-row-2l[data-current=true] {
+  background: var(--surface-active);
+}
+#terminal-rows:not([data-one-line=true]) .terminal-row-2l[data-current=true]::after {
+  content: "";
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 0;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--ink-primary);
+}
+#terminal-rows:not([data-one-line=true]) .terminal-row-2l .terminal-row-main {
+  min-height: 50px;
+  padding: 6px 10px 6px 40px;
+  gap: 2px;
+}
+#terminal-rows .terminal-row-line .agent-tile {
+  left: 10px;
+  top: calc(50% - 9px);
+}
+#terminal-rows .terminal-row-2l .terminal-agent {
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 18px;
+  color: var(--ink-primary);
+}
+#terminal-rows .terminal-row-2l .terminal-age {
+  font-size: 11px;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+#terminal-rows .terminal-row-2l :is(.terminal-status, .terminal-provider, .terminal-row-sub) {
+  font-size: 11.5px;
+  line-height: 16px;
+}
+#terminal-rows .terminal-row-2l[data-state=working] :is(.terminal-provider, .terminal-status),
+#terminal-rows .terminal-row-2l[data-state=running] :is(.terminal-provider, .terminal-status) {
+  color: var(--state-working);
+}
+#terminal-rows .terminal-row-2l[data-state=waiting] :is(.terminal-provider, .terminal-status) {
+  color: var(--state-waiting);
+}
+#terminal-rows .terminal-row-2l[data-state=failed] :is(.terminal-provider, .terminal-status) {
+  color: var(--state-failed);
+}
+
+/* Hide noisy sparkline bars by default unless explicitly opted in */
+:root:not([data-show-sparkline=true]) #terminal-rows .terminal-sparkline {
+  display: none;
+}
+
+/* ── Clean 3-Item Sidebar Footer (기록 · 스크래치 | 설정) ────────────── */
+#workspaces-panel .sidebar-footer {
+  height: 40px;
+  min-height: 40px;
+  margin: 0 10px;
+  padding: 0 2px;
+  border-top: 1px solid var(--line-subtle);
+  background: var(--surface-shell);
+}
+/* Move secondary utility icons out of primary footer clutter (still reachable via shortcuts & launcher) */
+#workspaces-panel .sidebar-footer :is(#show-agents, #nav-floating-terminal, #open-command-palette) {
+  display: none;
+}
+#workspaces-panel .sidebar-footer :is(#show-history, #quick-scratch-note, #open-app-settings) {
+  height: 28px;
+  min-height: 28px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  box-shadow: none;
+}
+#workspaces-panel .sidebar-footer :is(#show-history, #quick-scratch-note, #open-app-settings):hover {
+  background: var(--surface-hover);
+  color: var(--ink-primary);
+}
+#workspaces-panel .sidebar-footer #open-app-settings {
+  width: 28px;
+  min-width: 28px;
+  padding: 0;
+}

@@ -103,7 +103,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const row = document.createElement('span');
       const sign = line.match(/^(?:[+−-]?\d+  )?([+-])(?!\1\1 )/)?.[1];
       if (sign) row.className = sign === '+' ? 'line-add' : 'line-del';
-      row.textContent = line + (index < lines.length - 1 ? '\n' : '');
+      const ln = document.createElement('em');
+      ln.className = 'code-ln';
+      ln.textContent = String(index + 1);
+      row.append(ln, document.createTextNode(line + (index < lines.length - 1 ? '\n' : '')));
       fragment.append(row);
     });
     code.replaceChildren(fragment);
@@ -896,20 +899,35 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
               labelEl.textContent = change.file;
               labelEl.title = change.file;
             }
-            if (head && (change.added || change.removed)) {
-              const stat = document.createElement('span');
-              stat.className = 'chat-code-stat';
-              if (change.added) {
-                const a = document.createElement('b');
-                a.textContent = '+' + change.added;
-                stat.append(a);
+            if (head) {
+              const fileIcon = window.hermitGlyphs?.toolIcon?.('files', { size: 14 });
+              if (fileIcon) head.prepend(fileIcon);
+              if (change.added || change.removed) {
+                const stat = document.createElement('span');
+                stat.className = 'chat-code-stat';
+                if (change.added) {
+                  const a = document.createElement('b');
+                  a.textContent = '+' + change.added;
+                  stat.append(a);
+                }
+                if (change.removed) {
+                  const r = document.createElement('i');
+                  r.textContent = '−' + change.removed;
+                  stat.append(r);
+                }
+                head.querySelector('.chat-code-copy')?.before(stat);
               }
-              if (change.removed) {
-                const r = document.createElement('i');
-                r.textContent = '−' + change.removed;
-                stat.append(r);
-              }
-              head.querySelector('.chat-code-copy')?.before(stat);
+              const openBtn = document.createElement('button');
+              openBtn.type = 'button';
+              openBtn.className = 'chat-code-open';
+              openBtn.title = '변경 패널에서 보기';
+              openBtn.setAttribute('aria-label', '변경 패널에서 보기');
+              openBtn.textContent = '↗';
+              openBtn.onclick = () => {
+                if (typeof openReview === 'function') openReview('changes');
+                if (typeof refreshGit === 'function') refreshGit(true);
+              };
+              head.querySelector('.chat-code-copy')?.before(openBtn);
             }
             turn.toolsHost.append(preview);
             entry.preview = preview;

@@ -3251,16 +3251,13 @@ function openNewTabMenu(trigger, panel = focusedPanel) {
   const target = byId('new-tab-target');
   if (target) { target.textContent = hint.text; target.title = hint.folder || ''; }
   filterTabMenu();
-  tabMenu.style.left = '0px';
-  tabMenu.style.top = '0px';
+  tabMenu.style.removeProperty('left');
+  tabMenu.style.removeProperty('top');
   tabMenu.showPopover();
-  // 아래 공간이 모자라면 위로 띄운다(아래쪽 분할 패널에서도 잘리지 않게).
-  const anchor = (trigger ?? tabMenuArea.strip).getBoundingClientRect();
-  const size = tabMenu.getBoundingClientRect();
-  tabMenu.style.left = Math.max(4, Math.min(anchor.left, innerWidth - size.width - 4)) + 'px';
-  tabMenu.style.top = (anchor.bottom + 4 + size.height > innerHeight ? Math.max(4, anchor.top - size.height - 4) : anchor.bottom + 4) + 'px';
   tabSearch.focus();
 }
+const tabMenuClose = byId('new-tab-close');
+if (tabMenuClose) tabMenuClose.onclick = () => tabMenu.hidePopover();
 tabMenu.addEventListener('toggle', () => {
   const open = tabMenu.matches(':popover-open');
   tabMenuTrigger?.setAttribute('aria-expanded', String(open));
@@ -3497,7 +3494,9 @@ byId('show-changes').onclick = () => {
   else openReview(panel.dataset.review || 'results');
 };
 byId('show-agents').onclick = () => openAgentsBoard();
-byId('nav-new-terminal').onclick = () => openLaunchDialog();
+byId('nav-new-terminal').onclick = () => openNewTabMenu(byId('nav-new-terminal'));
+const menuLaunchDialog = byId('menu-launch-dialog');
+if (menuLaunchDialog) menuLaunchDialog.onclick = () => { tabMenu.hidePopover(); openLaunchDialog(); };
 byId('nav-floating-terminal').onclick = () => toggleTerminalPanel().catch(report);
 byId('refresh-github').onclick = refreshGitHub;
 byId('github-state').onchange = byId('github-scope').onchange = refreshGitHub;
@@ -3698,6 +3697,7 @@ async function refreshGit(force = false) {
           const removed = document.createElement('del');
           removed.textContent = '−' + entry.removed;
           stat.append(added, removed);
+          if (window.hermitDiffMeter) stat.append(window.hermitDiffMeter(entry.added, entry.removed));
         } else if (entry.added === null) stat.textContent = '바이너리';
         row.append(code, name, folder, stat);
         const current = chosenPatch ?? openedChange;

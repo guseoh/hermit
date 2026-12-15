@@ -1,0 +1,164 @@
+/* Hermit Design Contract · Layer 1: Primitives & Micro-Graphics
+ * Standardized 5 control primitives, 5-block diff meter, dot-grid canvas, and accessibility guarantees.
+ */
+
+.h-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.h-eyebrow {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--ink-muted);
+}
+
+/* ── Primitive 1: Borderless Icon Button (28x28, 16px SVG) ───────────── */
+.h-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink-secondary);
+  box-shadow: none;
+  cursor: pointer;
+}
+.h-icon-btn:hover {
+  background: var(--surface-hover);
+  color: var(--ink-primary);
+}
+.h-icon-btn[aria-pressed=true],
+.h-icon-btn[aria-expanded=true] {
+  background: var(--surface-active);
+  color: var(--ink-primary);
+}
+.h-icon-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* ── Primitive 2: Primary Action (1 per region) ──────────────────────── */
+.h-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--ink-primary);
+  color: #111113;
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: none;
+  cursor: pointer;
+}
+.h-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+.h-btn-primary:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+/* ── Primitive 3: Quiet Ghost Button ─────────────────────────────────── */
+.h-btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  box-shadow: none;
+  cursor: pointer;
+}
+.h-btn-ghost:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--ink-primary);
+}
+
+/* ── Primitive 4: Solid-Matte Card (Flat over Boxed) ─────────────────── */
+.h-card {
+  background: var(--surface-card);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+}
+
+/* ── Primitive 5: Floating Popover / Modal Surface ───────────────────── */
+.h-popover {
+  background: var(--surface-float);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  box-shadow: var(--elev-popover);
+}
+
+/* ── Micro-Graphic: 5-Block Diff Meter (■■■■□) ───────────────────────── */
+.diff-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  margin-left: 4px;
+}
+.diff-meter i {
+  display: block;
+  width: 4px;
+  height: 8px;
+  border-radius: 1px;
+  background: var(--line-strong);
+}
+.diff-meter i.add {
+  background: var(--state-done);
+}
+.diff-meter i.del {
+  background: var(--state-failed);
+}
+
+/* ── Micro-Graphic: Dot-Grid Canvas (DAG / Execution Graph) ──────────── */
+.h-dot-canvas {
+  background-color: var(--surface-shell);
+  background-image: radial-gradient(var(--line-strong) 1px, transparent 1px);
+  background-size: 14px 14px;
+}
+
+/* ── Global Accessibility: Focus, High-Contrast, Reduced Motion ──────── */
+:focus-visible {
+  outline: 2px solid var(--state-working);
+  outline-offset: -1px;
+}
+
+@media (forced-colors: active) {
+  .h-btn-primary,
+  .h-card,
+  .h-popover {
+    border: 1px solid CanvasText;
+  }
+  .diff-meter i.add,
+  .diff-meter i.del {
+    background: Highlight;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

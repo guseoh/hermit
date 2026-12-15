@@ -1,0 +1,120 @@
+/* Hermit Design Contract · Layer 0: Tokens
+ * Single Source of Truth for the V4 3-column architecture × omher solid-matte surface system.
+ * Preserves user terminal palettes, light theme, and data-sync-chrome overrides.
+ */
+
+:root {
+  /* ── Solid-Matte Surface Hierarchy (4 steps) ─────────────────────────── */
+  --surface-canvas: #0e0e10;    /* L0: terminal body, GUI chat canvas, code/diff body */
+  --surface-shell: #141416;     /* L1: 44px top header, left sidebar, right dock, footer */
+  --surface-card: #1b1b1e;      /* L2: DAG node cards, diff headers, composer, inputs */
+  --surface-float: #222226;     /* L3: model popover, launcher modal, context menus */
+  --surface-hover: #26272b;     /* quiet interactive hover fill */
+  --surface-active: #2d2e34;    /* selected tab / active row fill */
+
+  /* ── Borders & Dividers (Flat over Boxed) ────────────────────────────── */
+  --line-subtle: #242428;       /* 1px pane & section dividers */
+  --line-strong: #34343b;       /* card / popover / input boundaries */
+
+  /* ── Ink Scale ───────────────────────────────────────────────────────── */
+  --ink-primary: #e6e6ea;       /* primary text (>= 13:1 on L0/L1) */
+  --ink-secondary: #a1a1aa;     /* secondary labels & metadata (>= 6:1 on L0/L1) */
+  --ink-muted: #84848e;         /* timestamps, kbd, subtle captions (>= 4.5:1 on L0/L1) */
+
+  /* ── Unified State Colors (Global, never inverted) ───────────────────── */
+  --state-working: #7db4ff;     /* active work, spinner, selected edge, slider fill */
+  --state-done: #63d6aa;        /* completed, diff add */
+  --state-waiting: #f0b866;     /* approval / gate / input needed */
+  --state-failed: #ef8a90;      /* failure, diff delete */
+
+  /* ── Provider Brand Marks (Icons only, never chrome decoration) ──────── */
+  --brand-claude: #e58962;
+  --brand-codex: #e6e6ea;
+  --brand-agy: #99aaff;
+
+  /* ── Spacing, Radii & Layout Metrics ─────────────────────────────────── */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 10px;
+  --r-xl: 12px;
+  --shell-header-h: 44px;
+  --shell-context-h: 38px;
+  --shell-footer-h: 24px;
+  --dock-rail-w: 36px;
+
+  /* ── Diff Tints ──────────────────────────────────────────────────────── */
+  --diff-add-bg: color-mix(in srgb, var(--state-done) 12%, var(--surface-canvas));
+  --diff-del-bg: color-mix(in srgb, var(--state-failed) 15%, var(--surface-canvas));
+  --diff-sel-bg: color-mix(in srgb, var(--state-working) 22%, var(--surface-canvas));
+
+  /* ── Shadows (Minimal, floating layers only) ─────────────────────────── */
+  --elev-popover: 0 12px 32px rgb(0 0 0 / 0.45), 0 0 0 1px var(--line-strong);
+  --elev-modal: 0 24px 64px rgb(0 0 0 / 0.62), 0 0 0 1px var(--line-strong);
+}
+
+/* Map legacy variable names globally for default dark mode & Hermit Dark */
+:root:not([data-theme=light]):not([data-sync-chrome=true]),
+:root[data-theme=dark][data-hermit-dark=true] {
+  --background: var(--surface-canvas);
+  --canvas: var(--surface-canvas);
+  --editor-surface: var(--surface-canvas);
+  --sidebar: var(--surface-shell);
+  --card: var(--surface-shell);
+  --secondary: var(--surface-card);
+  --muted: var(--surface-card);
+  --popover: var(--surface-float);
+  --dialog-surface: var(--surface-float);
+  --accent: var(--surface-hover);
+  --border: var(--line-subtle);
+  --border-strong: var(--line-strong);
+  --divider: var(--line-subtle);
+  --foreground: var(--ink-primary);
+  --muted-foreground: var(--ink-secondary);
+  --faint-foreground: var(--ink-muted);
+  --primary: var(--ink-primary);
+  --primary-foreground: #111113;
+  --ring: var(--state-working);
+
+  /* Unified state aliases */
+  --agent-working: var(--state-working);
+  --running-accent: var(--state-working);
+  --agent-question: var(--state-waiting);
+  --agent-question-text: var(--state-waiting);
+  --approval: var(--state-waiting);
+  --unread: var(--state-waiting);
+  --status-done: var(--state-done);
+  --diff-added: var(--state-done);
+  --diff-new: var(--state-done);
+  --status-failed: var(--state-failed);
+  --diff-removed: var(--state-failed);
+  --destructive: var(--state-failed);
+  --claude: var(--brand-claude);
+  --diff-added-background: var(--diff-add-bg);
+  --diff-removed-background: var(--diff-del-bg);
+  --shadow-floating: var(--elev-popover);
+}
+
+/* Respect light theme if user explicitly selected it */
+:root[data-theme=light]:not([data-sync-chrome=true]) {
+  --surface-canvas: #ffffff;
+  --surface-shell: #f5f5f7;
+  --surface-card: #ececef;
+  --surface-float: #ffffff;
+  --surface-hover: #e4e4e8;
+  --surface-active: #dcdce2;
+  --line-subtle: #dcdce0;
+  --line-strong: #c4c4cc;
+  --ink-primary: #18181b;
+  --ink-secondary: #52525b;
+  --ink-muted: #71717a;
+  --state-working: #1d6fe2;
+  --state-done: #15803d;
+  --state-waiting: #b45309;
+  --state-failed: #dc2626;
+}

@@ -424,7 +424,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const modelUnsupported = caps?.model?.supported === false;
       const effectiveEffort = ctx.session?.effort || ctx.effort;
       const effPart = ctx.session?.effort ? effortShortLabel(effectiveEffort) : ctx.effort ? '설정 ' + effortShortLabel(ctx.effort) : '추론 미확인';
-      const mLabel = modelDisplayLabel(provider, modelUnsupported ? null : ctx.model, ctx.session, cliConfig);
+      const rawLabel = modelDisplayLabel(provider, modelUnsupported ? null : ctx.model, ctx.session, cliConfig);
+      const mLabel = rawLabel.replace(/^기본 · (?=.+)/, '');
       renderModelLabel(modelText, mLabel, effPart);
       modelBtn.disabled = false;
       const rawModelId = ctx.session?.model || ctx.model || cliConfig?.model || '';
