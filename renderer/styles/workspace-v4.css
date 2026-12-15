@@ -161,11 +161,16 @@
 .progress-event span { order:2; grid-column:1/-1; white-space:pre-wrap; }
 .progress-segments { display:flex; gap:3px; margin-block:14px; }
 .progress-segments span { flex:1; background:currentColor; color:var(--border-strong); height:3px; }
-#progress-view [data-state=running] { color:var(--agent-working); }
-#progress-view [data-state=blocked] { color:var(--agent-question); }
+#progress-view [data-state=working] { color:var(--agent-working); }
+#progress-view :is([data-state=blocked],[data-state=approval],[data-state=confirm],[data-state=question]) { color:var(--agent-question); }
 #progress-view .progress-graph { padding:10px 16px; margin-inline:-16px; border-block:1px solid var(--border); background-color:var(--card); }
 #progress-view .progress-graph button { min-width:0; background:var(--secondary); }
 #progress-view .progress-graph :is(strong,small) { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#progress-view .progress-graph > svg { display:block; width:100%; height:20px; fill:none; stroke:var(--muted-foreground); opacity:.65; }
+#progress-view .progress-graph .linked button { margin:0; }
+#progress-view .progress-graph .linked:not(.pair) button { width:60%; justify-self:center; }
+#progress-view .progress-graph button[data-state=idle] { border-style:dashed; }
+#progress-view .progress-graph :is(strong,small) > * { margin-right:6px; vertical-align:middle; }
 #progress-view .progress-graph strong { margin-bottom:4px; font-size:13px; }
 #progress-view .progress-graph button[aria-pressed=true] { border-color:var(--agent-working); background:color-mix(in srgb,var(--agent-working) 10%,var(--card)); }
 

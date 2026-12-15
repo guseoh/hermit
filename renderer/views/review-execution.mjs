@@ -89,6 +89,29 @@ function changes(cwd) {
   return box;
 }
 
+// Each connector spans one row gap. Longer dependencies stay in the text
+// to avoid drawing through unrelated cards. Pipelines remain ordered lists.
+function connectors(before, after, nodes) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns,'svg');
+  svg.setAttribute('viewBox','0 0 100 20');
+  svg.setAttribute('preserveAspectRatio','none');
+  svg.setAttribute('aria-hidden','true');
+  after.forEach((step,i) => {
+    for (const id of nodes.get(step.id)?.dependsOn || []) {
+      const j = before.findIndex(parent => parent.id === id);
+      if (j < 0) continue;
+      const x = 100 * (j + .5) / before.length;
+      const y = 100 * (i + .5) / after.length;
+      const path = document.createElementNS(ns,'path');
+      path.setAttribute('d', 'M' + x + ' 0 V6 Q' + x + ' 10 ' + (x + Math.sign(y-x)) + ' 10 H' + (y - Math.sign(y-x)) + ' Q' + y + ' 10 ' + y + ' 14 V20');
+      path.setAttribute('vector-effect','non-scaling-stroke');
+      svg.append(path);
+    }
+  });
+  return svg;
+}
+
 let folderBox;
 let timer, key, picked, selected, previous, lastRows = [];
 function draw(force = false) {
@@ -175,16 +198,28 @@ function draw(force = false) {
     body.append(meter);
     const graph = el('div');
     graph.className = 'progress-graph';
+    const compact = run.nodes && !model.error && model.levels.every(level => level.length <= 2);
+    let prior;
     for (const level of model.levels) {
+      if (compact && prior) graph.append(connectors(prior,level,nodes));
+      prior = level;
       const row = el('div');
-      if (level.length === 2) row.className = 'pair';
+      if (compact) row.className = level.length === 2 ? 'pair linked' : 'linked';
       for (const step of level) {
         const deps = nodes.get(step.id)?.dependsOn ?? [];
         const label = [step.title, [step.providers.join(', '),stateText(step.state)].filter(Boolean).join(' · ')];
         if (Array.isArray(deps) && deps.length) label.push('← ' + deps.map(id => nodes.get(id)?.title || id).join(', '));
         const b = action(label.join('\n'), () => { selected = step.id; draw(true); });
         b.title = label.join('\n');
-        b.replaceChildren(el('strong',step.title),el('small',label[1]));
+        const title = el('strong',step.title);
+        const symbol = window.hermitGlyphs?.stateIconSvg?.(step.state, { size:14 });
+        if (symbol) title.prepend(symbol);
+        const detail = el('small',label[1]);
+        if (step.providers.length === 1) {
+          const icon = window.hermitGlyphs?.agentTile?.(step.providers[0],{size:14,tile:false});
+          if (icon) detail.prepend(icon);
+        }
+        b.replaceChildren(title,detail);
         if (label[2]) b.append(el('small',label[2]));
         b.dataset.state = step.state;
         b.setAttribute('aria-pressed', String(step === chosen));
