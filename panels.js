@@ -496,9 +496,15 @@ function tabElement(item, area) {
       showTabMenu(item, rect.left, rect.bottom);
     }
   };
-  const close = button('', () => closeWorkAreaItem(item));
+  const close = button('', async () => {
+    const keyboard = close.matches(':focus-visible');
+    const strip = tab.parentElement;
+    await closeWorkAreaItem(item);
+    if (keyboard && !tab.isConnected && !document.querySelector('dialog[open]')) {
+      (strip?.querySelector('[aria-selected=true]') ?? byId('nav-new-terminal')).focus();
+    }
+  });
   close.className = 'work-tab-close';
-  close.tabIndex = -1;
   close.title = close.ariaLabel = tabLabel(item) + ' 닫기';
   setPanelIcon(close, 'close');
   tab.append(select, close);

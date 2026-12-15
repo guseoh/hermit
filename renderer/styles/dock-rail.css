@@ -2,8 +2,8 @@
 
 /* ── 전체 레이아웃 그리드: 패널이 열려 있으면 레일은 0px(탭 줄로 합침), 닫히면 36px 레일 노출 ── */
 body {
-  --workspaces-width: var(--workspaces-custom, clamp(210px, 19vw, 256px));
-  --results-width: var(--results-custom, clamp(260px, 24vw, 340px));
+  --workspaces-width: var(--workspaces-custom, clamp(210px, 21.1vw, 304px));
+  --results-width: var(--results-custom, clamp(260px, 27vw, 484px));
   --dock-rail-w: 0px;
   grid-template-areas:
     "chrome chrome chrome chrome chrome"
