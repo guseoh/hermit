@@ -198,7 +198,7 @@
   border: 0;
   border-radius: var(--r-sm);
   background: var(--ink-primary);
-  color: #111113;
+  color: var(--surface-canvas);
   font-size: 12px;
   font-weight: 600;
   box-shadow: none;

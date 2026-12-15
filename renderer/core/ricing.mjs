@@ -168,9 +168,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     } else {
       for (const k of chromeTokenNames) root.style.removeProperty(k);
       window.workbench?.windowChromeSet?.({
-        background: appTheme === 'light' ? '#ffffff' : '#101011',
-        titleBarColor: appTheme === 'light' ? '#f0f0f0' : '#151516',
-        symbolColor: appTheme === 'light' ? '#171717' : '#a9a9b1',
+        background: appTheme === 'light' ? '#ffffff' : '#0e0e10',
+        titleBarColor: appTheme === 'light' ? '#f5f5f7' : '#141416',
+        symbolColor: appTheme === 'light' ? '#18181b' : '#a1a1aa',
+        height: 44,
         material: config.windowMaterial
       }).catch?.(() => {});
     }

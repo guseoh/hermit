@@ -164,7 +164,7 @@
   min-height: 30px;
   border-radius: 50%;
   background: var(--ink-primary);
-  color: #111113;
+  color: var(--surface-canvas);
 }
 .agent-chat-tab .chat-composer .composer-loc-group {
   min-height: 24px;

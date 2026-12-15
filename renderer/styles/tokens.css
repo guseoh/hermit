@@ -118,3 +118,18 @@
   --state-waiting: #b45309;
   --state-failed: #dc2626;
 }
+
+/* Respect terminal-scheme chrome sync when explicitly opted in */
+:root[data-sync-chrome=true] {
+  --surface-canvas: var(--background);
+  --surface-shell: var(--sidebar, var(--card));
+  --surface-card: var(--secondary, var(--muted));
+  --surface-float: var(--popover, var(--card));
+  --surface-hover: var(--accent);
+  --surface-active: color-mix(in srgb, var(--foreground) 12%, var(--sidebar, var(--card)));
+  --line-subtle: var(--border);
+  --line-strong: var(--border-strong, var(--border));
+  --ink-primary: var(--foreground);
+  --ink-secondary: var(--muted-foreground);
+  --ink-muted: var(--faint-foreground, var(--muted-foreground));
+}

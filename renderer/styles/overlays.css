@@ -373,7 +373,7 @@
 }
 .composer-model-popover .cmp-model-actions button.primary {
   background: var(--ink-primary);
-  color: #111113;
+  color: var(--surface-canvas);
   font-weight: 600;
 }
 .composer-model-popover .cmp-model-actions button.primary:disabled {
