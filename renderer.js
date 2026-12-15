@@ -49,7 +49,7 @@ document.addEventListener('focusin', () => {
   const model = window.hermitSelectionModel;
   if (!model || !selectionState) return;
   const input = model.computeSelection({ viewTab: { panes: selectionState.view?.kind === 'terminal' ? [] : null }, pane: null, focus: focusTarget() }).input;
-  if (input.kind && JSON.stringify(input) !== JSON.stringify(selectionState.input)) {
+  if (JSON.stringify(input) !== JSON.stringify(selectionState.input)) {
     selectionState = { ...selectionState, input };
     document.dispatchEvent(new CustomEvent('hermit-selection', { detail: { paneId: currentPane()?.id, selection: selectionState } }));
   }
@@ -481,7 +481,7 @@ function availableResults() {
 function filteredResults() {
   const scope = byId('results-scope').value;
   const query = byId('results-search').value.trim().toLowerCase();
-  const targetPane = window.hermitReviewPin?.getPane?.() ?? currentPane();
+  const targetPane = window.hermitReviewPin?.getPane?.() ?? (window.hermitReviewPin?.hasClosedPin() ? null : currentPane());
   const records = scope === 'session' ? targetPane?.records ?? [] : availableResults();
   return records.filter(record => (scope !== 'pinned' || resultPins.some(pin => pin.id === record.id)) &&
     (scope !== 'failed' || record.ok === false) &&

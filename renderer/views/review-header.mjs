@@ -58,17 +58,19 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   // U4-D·6D: 오른쪽 패널 패인 고정 상태(닫힌 고정 패인은 마지막 스냅샷과 고정 해제 버튼을 유지하고 새 패인으로 명령을 보내지 않음).
   let pinnedPaneId = null;
   let closedPinnedSnapshot = null;
+  let lastPinned;
 
   function getPinnedPane() {
     if (!pinnedPaneId) return null;
     const p = typeof panes !== 'undefined' ? panes.get(pinnedPaneId) : null;
     if (!p) {
       if (!closedPinnedSnapshot) {
-        closedPinnedSnapshot = { id: pinnedPaneId, closedAt: Date.now() };
+        closedPinnedSnapshot = { id: pinnedPaneId, closedAt: Date.now(), ...lastPinned };
       }
       return null;
     }
     closedPinnedSnapshot = null;
+    lastPinned = { name: p.tab?.name || p.launcher, cwd: p.cwd };
     return p;
   }
 
@@ -109,7 +111,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     isPinned: () => Boolean(getPinnedPane()),
     hasClosedPin: () => Boolean(closedPinnedSnapshot),
     closedSnapshot: () => closedPinnedSnapshot,
-    pinnedId: () => getPinnedPane()?.id ?? null,
+    pinnedId: () => pinnedPaneId,
     toggle: togglePin,
     unpin,
     paneIndexOf
@@ -266,6 +268,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const found = items.find(item => item.pane === pinned);
       if (found) return found;
     }
+    if (closedPinnedSnapshot || ['document','chat'].includes(window.hermitSelection?.get()?.view?.kind)) return null;
     // 포커스한 패널의 터미널이 먼저다(전역 active는 스크래치·다른 패널을 가리킬 수 있다).
     const inScratch = document.getElementById('floating-terminal')?.contains(document.activeElement);
     const pane = (inScratch ? currentPane() : null) ?? focusedPanel?.terminalTab?.activePane ?? lastFocusedPanel?.terminalTab?.activePane ?? currentPane();
@@ -276,7 +279,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   function menuEntries(item) {
     const task = item.task;
-    const entries = [['이 터미널로 이동', () => goToTerminal(item)]];
+    const entries = [['이 터미널로 이동', () => goToTerminal(item)], ['자동 전환 복원', () => window.hermitDock.follow()]];
     if (task) {
       const notes = noteEntries(task);
       entries.push(null,
@@ -314,6 +317,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   function render() {
     const item = shownItem();
+    if (closedPinnedSnapshot) {
+      header.hidden = false;
+      const release = el('button', '', '고정 해제');
+      release.onclick = unpin;
+      header.replaceChildren(el('span', 'review-task-name', '닫힘 · ' + lastPinned.name + ' · ' + lastPinned.cwd), release);
+      return;
+    }
     const model = window.hermitTerminalModel;
     header.hidden = !item || !model;
     if (header.hidden) { header.replaceChildren(); return; }

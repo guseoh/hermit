@@ -123,13 +123,13 @@ function setDrawer(show) {
   select('diff');
 }
 
-function setReview(mode) {
-  byId('results-panel').dataset.review = mode;
-  // 글자 탭(결과·변경·파일·검색·PR). 작업 메모(planner)는 탭이 아니라 머리줄 ⋯ 메뉴에서 연다.
-  for (const name of ['results', 'changes', 'files', 'search', 'github']) {
-    byId('review-' + name).setAttribute('aria-pressed', String(mode === name));
+function setReview(mode, manual = true) {
+  const panel = byId('results-panel');
+  panel.dataset.review = mode;
+  for (const button of panel.querySelectorAll('.review-tabs button')) {
+    button.setAttribute('aria-pressed', String(button.id === 'review-' + mode));
   }
-  if (mode !== 'planner') localStorage.setItem('hermit-review-tab', mode);
+  if (manual && mode !== 'planner') localStorage.setItem('hermit-review-tab', mode);
   if (mode === 'results') renderResults();
   if (mode === 'files') window.refreshFilesView?.();
   if (mode === 'search') requestAnimationFrame(() => byId('search-query').focus());
@@ -3406,18 +3406,6 @@ byId('show-changes').onclick = () => {
   if (panel.dataset.collapsed === 'false') toggleSidebar('results-panel', true);
   else openReview(panel.dataset.review || 'results');
 };
-byId('review-changes').onclick = () => setReview('changes');
-byId('review-results').onclick = () => setReview('results');
-byId('review-github').onclick = () => setReview('github');
-byId('review-files').onclick = () => setReview('files');
-byId('review-search').onclick = () => setReview('search');
-// 시작 탭: 마지막으로 연 탭, 처음이면 결과(설계 §3.6). 여기서는 표시만 맞추고 불러오기는 탭을 열 때 한다.
-{
-  const saved = localStorage.getItem('hermit-review-tab');
-  const mode = ['results', 'changes', 'files', 'search', 'github'].includes(saved) ? saved : 'results';
-  byId('results-panel').dataset.review = mode;
-  for (const name of ['results', 'changes', 'files', 'search', 'github']) byId('review-' + name).setAttribute('aria-pressed', String(mode === name));
-}
 byId('show-agents').onclick = () => openAgentsBoard();
 byId('nav-new-terminal').onclick = () => openLaunchDialog();
 byId('nav-floating-terminal').onclick = () => toggleTerminalPanel().catch(report);
@@ -3444,6 +3432,7 @@ function reviewCwd() {
   // U4-D: 오른쪽 패널이 특정 패인에 고정돼 있으면 그 패인의 폴더를 따른다.
   const pinned = window.hermitReviewPin?.getPane?.();
   if (pinned?.cwd) return pinned.cwd;
+  if (window.hermitReviewPin?.hasClosedPin()) return null;
   // 터미널을 연 폴더(작업 세션이면 그 worktree)를 기준으로 본다. 셸 안에서 cd해도 검토 대상은 바뀌지 않는다.
   return focusedPanel.terminalTab?.activePane?.cwd || focusedPanel.previewCwd || actionTask()?.cwd || currentPane()?.cwd;
 }

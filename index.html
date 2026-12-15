@@ -267,12 +267,15 @@
 <div id="panel-menu" popover="auto" aria-label="패널 배치"></div>
 <aside id="results-panel" class="results" data-review="results" aria-label="명령 결과">
   <nav class="review-tabs" data-sidebar-content aria-label="검토 도구">
+    <button id="review-execution" type="button">실행</button>
+    <button id="review-activity" type="button">활동</button>
     <button id="review-results" type="button" aria-pressed="true" title="이 터미널의 명령 결과">결과<span class="review-tab-count" id="review-results-count"></span></button>
     <button id="review-changes" type="button" aria-pressed="false" title="변경사항">변경<span class="review-tab-count" id="review-changes-count"></span></button>
     <button id="review-files" type="button" aria-pressed="false" title="파일">파일</button>
     <button id="review-search" type="button" aria-pressed="false" title="내용 검색 (Ctrl+Shift+F)">검색</button>
     <button id="review-github" type="button" aria-pressed="false" title="GitHub Pull Requests">PR<span class="review-tab-count" id="review-github-count"></span></button>
   </nav>
+  <section id="progress-view" data-sidebar-content aria-label="실행과 활동"></section>
   <section id="changes-view" data-sidebar-content>
     <div id="changes-ratio-bar" class="changes-ratio-bar" hidden></div>
     <div class="changes-toolbar"><span id="git-branch"></span><button id="refresh-git" class="icon-button" title="새로고침" aria-label="새로고침"></button></div>

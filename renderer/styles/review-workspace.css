@@ -23,3 +23,9 @@
 @media (prefers-reduced-motion:reduce) {
   :is(.work-tab,#terminal-rows,#results-panel) * { animation:none !important; transition:none !important; }
 }
+#results-panel .review-tabs { overflow-x:auto; scrollbar-width:thin; }
+#results-panel .review-tabs .review-tab-label { display:block; }
+#results-panel:not([data-review=results]) :is(#commands,#results-actions,#select-all),
+#results-panel:not(:is([data-review=execution],[data-review=activity])) #progress-view,
+#results-panel.closed-target > :not(.review-task-header,.review-tabs,.sidebar-resizer) { display:none !important; }
+#progress-view { overflow:auto; min-height:0; flex:1; padding:16px; overflow-wrap:anywhere; }

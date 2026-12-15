@@ -5,3 +5,5 @@ Hermit 0.1.2 · Electron 45.3.3 · Node 22.17.1 · Windows. origin/main 5a13dc43
 키맵은 keybindings.js와 renderer/core/keymap.mjs에서 Alt+1/2, Ctrl+Shift+F/G, Ctrl+B o 확인 대상. 설정은 앱 설정과 Local Storage, 결과는 renderer.js, 파일·검색·PR·메모는 workspace.js 및 기존 뷰, 분할·복원은 panels.js, 사용량은 #agent-usage에서 전후 비교한다. 단계 번호가 같은 PNG는 Electron capturePage 원본이다.
 ## 1 공통 스타일
 저장 폭 우선, 기본 폭과 버튼·탭·상태 스타일 조정. panels.js 문법과 런처 Esc 확인. 1.png.
+## 2 도크
+2.png. Windows Electron에서 접힘 레일을 통해 실행·활동·결과·변경·파일·검색·PR을 각각 열어 실제 요소 높이 확인. 작업 메모는 별도. 저장값이 없으면 자동 모드.
