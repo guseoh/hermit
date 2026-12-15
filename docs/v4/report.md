@@ -9,3 +9,5 @@ Hermit 0.1.2 · Electron 45.3.3 · Node 22.17.1 · Windows. origin/main 5a13dc43
 2.png. Windows Electron에서 접힘 레일을 통해 실행·활동·결과·변경·파일·검색·PR을 각각 열어 실제 요소 높이 확인. 작업 메모는 별도. 저장값이 없으면 자동 모드.
 ## 3 실행과 활동
 3.png. 실제 taskId·lane 연결과 실행 모델, turn 및 PowerShell 기록 사용. node --test test/review-progress.test.cjs 3/3. 승인 전송은 추가하지 않고 터미널과 기존 상세로 연결. 도구별 파일 이벤트와 개별 패치 발췌는 미완.
+## 4 변경 검토
+4.png. 별도 Git 폴더에서 스테이징과 추가 수정, Codex 네이티브 채팅 첨부, 재수정 뒤 기존 초안 보존 및 최신 변경 버튼 확인. 기존 노트는 생성 시점 해시가 없어 게시 확인 전후만 비교한다.

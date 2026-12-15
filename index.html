@@ -278,7 +278,7 @@
   <section id="progress-view" data-sidebar-content aria-label="실행과 활동"></section>
   <section id="changes-view" data-sidebar-content>
     <div id="changes-ratio-bar" class="changes-ratio-bar" hidden></div>
-    <div class="changes-toolbar"><span id="git-branch"></span><button id="refresh-git" class="icon-button" title="새로고침" aria-label="새로고침"></button></div>
+    <div class="changes-toolbar"><button id="progress-back" hidden>실행으로 돌아가기</button><span id="git-branch"></span><button id="refresh-git" class="icon-button" title="새로고침" aria-label="새로고침"></button></div>
     <div id="changes-switch" hidden><button type="button">목록</button><button type="button">차이</button></div>
     <div id="changes-list"></div>
     <details id="review-notes" hidden open>
@@ -306,14 +306,14 @@
       <p id="commit-status" role="status"></p>
     </form>
     <div id="patch-review" hidden>
-      <div class="changes-toolbar"><span id="patch-title"></span><button id="reload-patch" type="button" hidden>파일이 변경됨 · 새 diff 보기</button><button id="expand-diff" class="icon-button" title="편집 영역의 diff 탭으로 크게 보기" aria-label="편집 영역의 diff 탭으로 크게 보기"></button></div>
+      <div class="changes-toolbar"><button id="progress-back" hidden>실행으로 돌아가기</button><span id="patch-title"></span><button id="reload-patch" type="button" hidden>파일이 변경됨 · 새 diff 보기</button><button id="expand-diff" class="icon-button" title="편집 영역의 diff 탭으로 크게 보기" aria-label="편집 영역의 diff 탭으로 크게 보기"></button></div>
       <div class="patch-body">
         <div id="patch-lines" aria-label="diff 줄 선택 (Shift+클릭으로 범위 선택)"></div>
         <div id="patch-float" class="patch-float" role="toolbar" aria-label="선택한 줄" hidden><span id="patch-float-count"></span><button id="patch-float-attach" type="button" title="선택한 줄을 활성 터미널에 붙여 넣습니다">터미널에</button><button id="patch-float-note" type="button">노트</button><button id="patch-float-clear" type="button" class="ghost">해제</button></div>
       </div>
       <div id="line-attribution" role="status"></div>
       <details id="file-history"><summary>파일 커밋 이력</summary><div id="file-commits"></div></details>
-      <footer><button id="add-review-note" disabled title="선택한 줄에 리뷰 노트를 답니다">노트 추가</button><button id="attach-diff" disabled title="선택한 줄을 경로:줄 참조와 함께 활성 터미널에 붙여 넣습니다" data-paste-target>터미널에 붙여넣기<span class="paste-target"></span></button></footer>
+      <footer><button id="attach-chat" disabled>대화에 첨부</button><button id="add-review-note" disabled title="선택한 줄에 리뷰 노트를 답니다">노트 추가</button><button id="attach-diff" disabled title="선택한 줄을 경로:줄 참조와 함께 활성 터미널에 붙여 넣습니다" data-paste-target>터미널에 붙여넣기<span class="paste-target"></span></button></footer>
     </div>
   </section>
   <section id="planner-view" data-sidebar-content aria-label="작업별 플래너 메모">
@@ -322,7 +322,7 @@
     <div id="planner-preview" class="chat-message" aria-label="플래너 Markdown 미리보기"></div>
   </section>
   <section id="files-view" data-sidebar-content aria-label="파일 탐색">
-    <div class="changes-toolbar"><span id="files-root" class="files-root"></span><button id="refresh-files" type="button" class="icon-button" aria-label="파일 목록 새로고침" title="파일 목록 새로고침" data-icon="refresh"></button></div>
+    <div class="changes-toolbar"><button id="progress-back" hidden>실행으로 돌아가기</button><span id="files-root" class="files-root"></span><button id="refresh-files" type="button" class="icon-button" aria-label="파일 목록 새로고침" title="파일 목록 새로고침" data-icon="refresh"></button></div>
     <div id="files-tree" class="files-tree" role="tree" aria-label="파일"></div>
   </section>
   <section id="search-view" data-sidebar-content aria-label="내용 검색">
@@ -337,7 +337,7 @@
     <div id="search-results" class="search-results"></div>
   </section>
   <section id="github-view" data-sidebar-content aria-label="GitHub 저장소와 Pull Requests">
-    <div class="changes-toolbar"><button id="github-repository" hidden></button><button id="refresh-github" type="button" class="icon-button" aria-label="GitHub 새로고침" title="GitHub 새로고침"></button></div>
+    <div class="changes-toolbar"><button id="progress-back" hidden>실행으로 돌아가기</button><button id="github-repository" hidden></button><button id="refresh-github" type="button" class="icon-button" aria-label="GitHub 새로고침" title="GitHub 새로고침"></button></div>
     <div class="github-controls">
       <div id="github-view-switch" class="segmented github-view-switch" role="group" aria-label="PR·Issue 전환">
         <button type="button" data-github-view="pr" aria-pressed="true">PR</button>

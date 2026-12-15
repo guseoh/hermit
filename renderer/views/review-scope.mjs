@@ -175,7 +175,9 @@ function setup() {
   function setScope(value, force = false) {
     if (!scopeValues.includes(value)) value = 'uncommitted';
     if (value === scope && !force) return;
-    scope = value;
+chosenPatch = openedChange = undefined;
+    byId('patch-review').hidden = true;
+        scope = value;
     localStorage.setItem(scopeKey, scope);
     current = undefined;
     epoch++;
@@ -358,8 +360,18 @@ function setup() {
   }
 
   // D3: 에이전트 줄 메뉴의 '이 실행의 변경 보기'. 그 패인을 검토 대상으로 고정하고 세션 기준점 비교로 연다.
-  function showRun(pane, task) {
-    if (!pane?.id) return false;
+  async function allowTarget(pane) {
+    const pinned = window.hermitReviewPin?.pinnedId();
+    if (!pinned || pinned === pane.id) return true;
+    const ok = await window.confirmAction({
+      title: '고정 대상을 바꿀까요?', target: pane.tab?.name + ' · ' + pane.cwd,
+      result: '현재 고정이 해제됩니다.', confirmLabel: '고정 대상을 바꾸고 열기', danger: true
+    });
+    return ok && window.hermitReviewPin.pinnedId() === pinned && panes.get(pane.id) === pane;
+  }
+
+  async function showRun(pane, task) {
+    if (!pane?.id || !await allowTarget(pane)) return false;
     const turns = task?.id ? window.hermitAgentTurns?.getTurns?.(task.id) ?? [] : [];
     const checkpoint = turns[0]?.ref ? { taskId: task.id, ref: turns[0].ref }
       : pane.baselineCheckpoint?.ref && pane.baselineCheckpoint.taskId ? { taskId: pane.baselineCheckpoint.taskId, ref: pane.baselineCheckpoint.ref } : null;
@@ -373,7 +385,7 @@ function setup() {
 
   // G5(레인 B)의 '이 커밋과 비교' 진입점: { kind: 'commit', from, to: 'worktree' | 커밋·브랜치, cwd }.
   // cwd가 지금 검토 폴더(저장소) 밖이면 그 저장소에 열린 패인을 검토 대상으로 고정한다. 그런 패인이 없으면 false(부른 쪽이 대신 보여 준다).
-  function compareWith(request) {
+  async function compareWith(request) {
     if (!request || typeof request.from !== 'string' || !request.from.trim()) return false;
     if (request.kind !== undefined && request.kind !== 'commit') return false;
     if (typeof request.cwd === 'string' && request.cwd) {
@@ -383,6 +395,7 @@ function setup() {
       if (!within(reviewCwd())) {
         const pane = typeof panes === 'undefined' ? null : [...panes.values()].find(item => within(item.cwd));
         if (!pane || !window.hermitReviewPin) return false;
+        if (!await allowTarget(pane)) return true;
         if (window.hermitReviewPin.pinnedId() !== pane.id) window.hermitReviewPin.toggle(pane);
         if (!within(reviewCwd())) return false;
       }

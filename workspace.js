@@ -3709,7 +3709,7 @@ async function openPatch(cwd, entry, row, currentContent) {
   byId('file-history').open = false;
   byId('file-commits').replaceChildren();
   byId('line-attribution').textContent = '';
-  byId('attach-diff').disabled = true;
+  byId('attach-chat').disabled = byId('attach-diff').disabled = true;
   byId('add-review-note').disabled = true;
   for (const file of byId('changes-list').querySelectorAll('.change-file')) file.setAttribute('aria-current', String(file === row));
   byId('patch-title').textContent = entry.name + ' · ' + ({ staged: '스테이징됨', unstaged: '작업 트리', new: '새 파일', conflict: '충돌' }[entry.kind] ?? '');
@@ -3774,7 +3774,7 @@ async function openPatch(cwd, entry, row, currentContent) {
         else patch.selected.set(index, choice);
         patch.anchor = index;
         for (const item of patch.order) item.row.setAttribute('aria-pressed', String(patch.selected.has(item.index)));
-        byId('attach-diff').disabled = !patch.selected.size;
+        byId('attach-chat').disabled = byId('attach-diff').disabled = !patch.selected.size;
         byId('add-review-note').disabled = !patch.selected.size;
         placePatchActions(patch, line);
         inspectPatchLine(patch, number, code);
@@ -3819,7 +3819,7 @@ byId('patch-float-clear').onclick = () => {
   if (!patch) return;
   patch.selected.clear();
   for (const item of patch.order) item.row.setAttribute('aria-pressed', 'false');
-  byId('attach-diff').disabled = byId('add-review-note').disabled = true;
+  byId('attach-chat').disabled = byId('attach-diff').disabled = byId('add-review-note').disabled = true;
   placePatchActions(patch);
 };
 byId('patch-lines').addEventListener('scroll', () => { if (chosenPatch) placePatchActions(chosenPatch, chosenPatch.order.find(item => item.index === chosenPatch.anchor)?.row); });
@@ -3886,8 +3886,45 @@ function selectedDiffReference(patch) {
   return { range: patch.name + range, excerpt: lines.map(line => line.label).join('\n') };
 }
 
-byId('attach-diff').onclick = () => {
-  if (!chosenPatch?.selected.size) return;
+async function freshSelection(patch) {
+  if (!patch?.selected.size || patch !== chosenPatch) return false;
+  const version = gitEpoch;
+  const selection = [...patch.selected.keys()].join(',');
+  const text = await api.gitDiff(patch.cwd, patch.name, patch.kind);
+  if (patch !== chosenPatch || version !== gitEpoch || patch.cwd !== reviewCwd() ||
+      selection !== [...patch.selected.keys()].join(',')) return false;
+  if (text === patch.content) return true;
+  byId('reload-patch').hidden = false;
+  toast('선택한 변경이 달라졌습니다. 최신 변경을 다시 보세요.', {kind:'warn'});
+  return false;
+}
+
+byId('attach-chat').onclick = event => {
+  const patch = chosenPatch;
+  if (!patch?.selected.size) return;
+  const {left,top} = event.currentTarget.getBoundingClientRect();
+  const chats = window.hermitAgentChat.activeChats;
+  const matches = chat => terminalFolderKey(chat.getState().cwd) === terminalFolderKey(patch.cwd) && !chat.getState().worktree;
+  const entries = [...chats.values()].filter(matches).map(chat => [
+    (chat.tab.name || chat.getState().provider) + ' · ' + patch.cwd, async () => {
+      try {
+        if (!await freshSelection(patch) || chats.get(chat.chatId) !== chat || !matches(chat)) return;
+        const {range,excerpt} = selectedDiffReference(patch);
+        const bar = chat.composerBar;
+        const before = bar.getValue();
+        bar.setValue((before ? before + '\n\n' : '') + range + '\n\x60\x60\x60diff\n' + excerpt + '\n\x60\x60\x60');
+        bar.textarea.dispatchEvent(new Event('input', {bubbles:true}));
+        activateWorkAreaTab(chat.tab);
+        bar.focus();
+      } catch (error) { report(error); }
+    }
+  ]);
+  if (!entries.length) return toast('같은 작업 폴더의 채팅을 먼저 여세요. · ' + patch.cwd, {kind:'info'});
+  showContextMenu(entries,left,top,'첨부할 대화');
+};
+
+byId('attach-diff').onclick = async () => {
+  if (!await freshSelection(chosenPatch).catch(report)) return;
   const { range, excerpt } = selectedDiffReference(chosenPatch);
   const kind = { staged: '스테이징됨', unstaged: '작업 트리', new: '새 파일', conflict: '충돌' }[chosenPatch.kind];
   window.ptyBridge.pasteToActiveTerminal('검토 대상: ' + range + (kind ? ' (' + kind + ')' : '') + '\n```diff\n' + excerpt + '\n```\n\n검토 메모: ',

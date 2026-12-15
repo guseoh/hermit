@@ -26,12 +26,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   if (!valid) localStorage.removeItem('hermit-review-tab');
   const history = [];
   let target;
+  const back = document.getElementById('progress-back');
+  back.onclick = () => window.hermitDock.back();
+  function clearHistory() { history.length = 0; back.hidden = true; }
   function follow() {
     const pane = window.hermitReviewPin?.getPane() ?? currentPane();
     const closed = window.hermitReviewPin?.hasClosedPin();
     panel.classList.toggle('closed-target', Boolean(closed));
     if (closed) return;
-    if (target !== pane) history.length = 0;
+    if (target !== pane) clearHistory();
     target = pane;
     if (!history.length && !localStorage.getItem('hermit-review-tab') && panel.dataset.review !== 'planner') {
       const mode = extended && pane && (isAgentLauncher(pane.launcher) || pane.agentName) ? 'execution' : 'results';
@@ -41,11 +44,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   window.hermitDock = {
     follow() { history.length = 0; localStorage.removeItem('hermit-review-tab'); panel.dataset.review = ''; follow(); },
     visit(mode) {
+      back.hidden = false;
       history.push({ mode: panel.dataset.review, top: document.getElementById('progress-view').scrollTop });
       setReview(mode, false);
     },
     back() {
       const entry = history.pop();
+      back.hidden = !history.length;
       if (!entry) return;
       setReview(entry.mode, false);
       requestAnimationFrame(() => { document.getElementById('progress-view').scrollTop = entry.top; });
@@ -78,7 +83,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
       if (countSpan && item.badgeKind) countSpan.dataset.kind = item.badgeKind;
 
-      btn.onclick = () => { history.length = 0; setReview(item.id); };
+      btn.onclick = () => { clearHistory(); setReview(item.id); };
       btn.classList.add('review-tab-btn');
       btn.dataset.dockTab = item.id;
       btn.title = item.label + (item.shortcut ? ' (' + item.shortcut + ')' : '');
