@@ -297,6 +297,7 @@ function draw(force = false) {
   lastRows = rows;
   const body = document.createDocumentFragment();
   const buttons = el('div');
+  buttons.className = 'progress-quick-links';
   const go = action('터미널로', () => { if (panes.get(pane.id) === pane) goToTerminal(item); });
   buttons.append(go, action('변경 전체 보기', () => window.hermitDock.visit('changes')));
   if (mode === 'execution' && model) {

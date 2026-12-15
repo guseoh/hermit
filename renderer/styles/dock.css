@@ -7,46 +7,47 @@
 #changes-view {
   background: var(--surface-shell);
 }
-/* Compress ratio bar into a quiet 1-line summary header without thick neon track */
+/* Hide redundant neon ratio bar when changes-toolbar already holds count + actions */
 #changes-view #changes-ratio-bar {
-  padding: 10px 14px 4px;
+  padding: 6px 12px 2px;
   border: 0;
   background: var(--surface-shell);
-  gap: 8px;
+}
+#changes-view #changes-ratio-bar .changes-ratio-nums {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 12px var(--mono);
+  font-variant-numeric: tabular-nums;
 }
 #changes-view #changes-ratio-bar .changes-ratio-track,
 #changes-view #changes-ratio-bar .ratio-track {
   display: none;
 }
-#changes-view #changes-ratio-bar .ratio-stats {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-/* Compress main toolbar + scope + tree bars into quiet low-profile strips */
-#changes-view .changes-toolbar {
-  padding: 4px 12px 6px;
-  min-height: 30px;
+/* Compress main toolbar + scope + tree bars into a clean 2-row header */
+#changes-view > .changes-toolbar {
+  padding: 2px 12px 5px;
+  min-height: 28px;
   gap: 6px;
   border-bottom: 1px solid var(--line-subtle);
   background: var(--surface-shell);
 }
-#changes-view .changes-toolbar #git-branch {
-  font-size: 12px;
-  color: var(--ink-secondary);
+#changes-view > .changes-toolbar #git-branch {
+  font-size: 11.5px;
+  color: var(--ink-muted);
 }
 #changes-view .review-scope-bar {
-  padding: 5px 12px;
+  padding: 4px 12px;
   gap: 6px;
   border-bottom: 1px solid var(--line-subtle);
   background: var(--surface-shell);
 }
+#changes-view .review-scope-info:not(:has(.review-scope-warn)) {
+  display: none;
+}
 #changes-view .review-scope-bar .review-scope-select {
-  height: 26px;
-  min-height: 26px;
+  height: 24px;
+  min-height: 24px;
   padding: 0 8px;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-sm);
@@ -62,8 +63,8 @@
   background: var(--surface-shell);
 }
 #changes-view .changes-tree-bar {
-  padding: 5px 12px;
-  gap: 6px;
+  padding: 4px 10px;
+  gap: 4px;
   border-bottom: 1px solid var(--line-subtle);
   background: var(--surface-shell);
 }
@@ -179,19 +180,20 @@
 }
 #patch-review > footer {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 6px;
   padding: 8px 10px;
   border-top: 1px solid var(--line-subtle);
   background: var(--surface-card);
 }
-/* Single Primary button: '대화에 첨부', secondary quiet buttons beside it */
+/* Single Primary button: '대화에 첨부', secondary quiet buttons on one crisp row */
 #patch-review > footer #attach-chat {
   order: 3;
   margin-left: auto;
-  height: 30px;
-  min-height: 30px;
+  flex: none;
+  height: 28px;
+  min-height: 28px;
   padding: 0 12px;
   border: 0;
   border-radius: var(--r-sm);
@@ -206,6 +208,10 @@
 }
 #patch-review > footer #add-review-note,
 #patch-review > footer #attach-diff {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   height: 28px;
   min-height: 28px;
   padding: 0 8px;
@@ -216,17 +222,23 @@
   font-size: 11.5px;
   box-shadow: none;
 }
+#patch-review > footer #attach-diff .paste-target {
+  display: none;
+}
 #patch-review > footer #add-review-note:hover:not(:disabled),
 #patch-review > footer #attach-diff:hover:not(:disabled) {
   background: var(--surface-hover);
   color: var(--ink-primary);
 }
 
-/* Compact Commit Footer Bar */
+/* Compact 1-row Commit Footer Bar */
 #commit-box {
-  padding: 8px 12px 10px;
+  padding: 8px 10px;
   border-top: 1px solid var(--line-subtle);
   background: var(--surface-shell);
+}
+#commit-box:has(#commit-compose[hidden]) .commit-head {
+  display: none;
 }
 #commit-box .commit-split {
   height: 34px;
@@ -459,4 +471,26 @@
   min-height: 30px;
   padding: 4px 6px;
   border-radius: var(--r-sm);
+}
+#progress-view .progress-quick-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 2px;
+}
+#progress-view .progress-quick-links button {
+  height: 26px;
+  min-height: 26px;
+  padding: 0 8px;
+  margin: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--surface-card);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  box-shadow: none;
+}
+#progress-view .progress-quick-links button:hover {
+  background: var(--surface-hover);
+  color: var(--ink-primary);
 }

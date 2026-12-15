@@ -180,7 +180,10 @@
     <button type="button" id="new-tab-close" class="h-icon-btn" title="닫기 (Esc)" aria-label="닫기" data-icon="close"></button>
   </header>
   <p id="new-tab-target" class="tab-menu-target"></p>
-  <input id="new-tab-search" type="search" aria-label="에이전트, 셸, 도구 검색" placeholder="에이전트, 셸, 도구 검색…">
+  <div class="tab-menu-search-wrap">
+    <span aria-hidden="true" data-icon="search"></span>
+    <input id="new-tab-search" type="search" aria-label="에이전트, 셸, 도구 검색" placeholder="에이전트, 셸, 도구 검색…">
+  </div>
   <div class="tab-menu-scroll">
   <div class="tab-menu-group" id="agent-launch-menu" aria-label="에이전트">
     <button type="button" id="menu-codex"><span class="agent-mark" data-provider="codex" data-icon="openai-logo" aria-hidden="true"></span><span>Codex (터미널)</span></button>
@@ -242,7 +245,7 @@
       <button type="button" id="show-agents" class="icon-button" title="세션 현황판" aria-label="세션 현황" data-icon="agents"></button>
       <button type="button" id="nav-floating-terminal" class="icon-button" title="스크래치 터미널 (Ctrl+`)" aria-label="스크래치 터미널" aria-controls="floating-terminal" aria-expanded="false" data-icon="terminal"></button>
       <button type="button" id="quick-scratch-note" class="icon-button" title="스크래치 메모 작성" aria-label="스크래치 메모 작성" data-icon="note"></button>
-      <button type="button" id="show-history" class="text-toggle" aria-pressed="false" title="닫은 작업·고정·아카이브">기록</button>
+      <button type="button" id="show-history" class="text-toggle" aria-pressed="false" title="닫은 작업·고정·아카이브"><svg class="sidebar-footer-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg><span>기록</span></button>
     </div>
     <div class="sidebar-footer-group">
       <button id="open-app-settings" class="icon-button" type="button" title="설정 (Ctrl+,)" aria-label="설정" aria-haspopup="dialog"></button>

@@ -40,3 +40,25 @@ e19b91a 화면과 18774b8 실행 그래프 보완에 이어 57b824b에서 결과
 - 5a13dc4와 e19b91a에서 1600×960, 실제 PowerShell 1만 줄 출력 중 오른쪽 패널 접기와 펴기를 한 쌍으로 20회씩 두 번 측정했다. 두 프레임을 포함한 중앙값/p95/최대 ms는 기준 87.5/121/121 및 80.5/93/146, 변경 후 78/101/114 및 66/107/128이다. 변경 후 refreshGit 호출은 1회와 0회, GC 후 리스너 수는 682→682 및 680→680이었다. 직접 입력 지연은 측정하지 않았다.
 - 55b3e37에서 npm test 805건 중 803건 통과. agent-probe의 프로세스 시간 초과와 임시 폴더 정리 EBUSY 발생. node --test test/agent-probe.test.cjs 단독 재검사 3/3. 전체 통과로 간주하지 않는다. 이후 UI 관련 call-map, composer-rules, glyphs, review-progress, sidebar-model, terminal-model, review-links 40/40, 그래프 관련 review-progress, run-card, glyphs 16/16, 최종 review-links 2/2. 일부 중복이다.
 - 제품 빌드 SHA 57b824b07b122bf8cc02d8a80211a2d919d5eaed. electron-builder --win --dir --publish never Windows x64 빌드 성공. 미서명, 배포하지 않음. 격리 프로필에서만 기능을 검사했다. 실행·활동 탭을 끄려면 해당 프로필의 localStorage에 hermit-disable-progress 값을 true로 저장하고 재시작한다. 전체 UI의 롤백은 검증하지 않았다.
+
+## 8 시각 리디자인 및 재검증 (Redesign R0–R6 + 좌측 패널 재정비)
+
+시안(Hermit-V4-Final)과 `oh-my-hermes`의 솔리드 매트 밀도를 결합해 CSS 4계층(`tokens.css` → `primitives.css` → `shell.css` → `sidebar.css`/`workspace.css`/`dock.css`/`overlays.css`)을 재구축하고, Phase 7 후속 기능(`070e6f0`) 및 좌측 패널 재정비를 반영했다.
+
+### 주요 시각·구조 개선
+- **토큰·상태색 통일**: `--agent-working`(#7db4ff 파랑)과 `--agent-question`(#f0b866 황색) 역전 수정, Windows `titleBarOverlay` 높이를 44px(`#141416`)로 동기화, 하단 사용량 바(`#agent-usage`, SHD-0002)는 기존 기능·표시 유지.
+- **3열 수평 정렬**: `#panel-tree` 4px 패딩과 1px 테두리 오차를 제거해 좌·중·우 Row 1(`44px`)과 Row 2(`84px`) 경계선을 0px 오차로 정렬.
+- **좌측 패널 재정비**: `프로젝트 | 에이전트 | 셸`을 음각 세그먼트 필 컨트롤로 교체하고, 프로젝트 브랜치 필·원형 세션 카운트, 26px 스쿼클 아이콘 배지·분리형 트리 가이드선·상태색 인셋 바를 적용한 세션 카드, 실패 시 중복 배너(`#session-attention-filter`) 숨김, 하단 `기록` 유니코드(`☷`) 제거 후 SVG 아이콘 적용.
+- **중앙 런처·모델 팝오버·도크**: `#new-tab-menu`를 중앙 모달(480×680, 검색창 아이콘 패딩 34px)로 개편하고, 모델·추론 강도 팝오버를 30px 파랑 필 슬라이더·모노크롬 SVG 번개·접힘형 `실행 상세 ▾` 카드로 압축. 우측 도크에 5칸 diff 미터, 1줄 패치 툴바(45px), 1줄 작업 헤더(`.review-follow-state` 정리), GUI 채팅 줄번호 diff 미리보기 카드를 적용.
+
+### 실측 검증 결과 (Windows Electron 격리 프로필)
+- **단위 테스트**: `node --test` UI·그래프·승인·채팅·사이드바 15개 파일 **80/80 통과**(`0 fail`).
+- **1600×960 레이아웃 실측**: `row1Bottoms: [44, 44, 44]`, `row2Bottoms: [84, 84, 84]`, `rightEdgeAligned: true`, `taskHeaderHeight: 35px`.
+- **핵심 상호작용 실측**:
+  - 런처 모달(`Q07`): `480×680`, 검색 입력 `padding-left: 34px`, 열림·닫힘 확인.
+  - 변경→채팅 초안 첨부(`Q28`): 5칸 diff 미터 8개, 패치 툴바 `45px`, 2줄 선택 후 Codex 채팅 첨부 시 `draftLen: 102`, `diff` 코드 펜스 및 `전송 전 변경 미리보기` 카드 1개 생성, 자동 전송 0건.
+  - 모델 슬라이더(`Q39`): 키보드 `End` → `매우 높음`, `Home + 2×Right` → `낮음` 전환 확인.
+  - 결과·활동·검색(`Q30`/`Q23`/`Q34`): 실제 PowerShell `git status --short` 및 `Write-Error 'index.html:12 sample failure'` 실행 후 결과 카드 2개(`index.html:12` 위치 칩 1개), 활동 세로 타임라인 2건, `diffMeterCounts` 검색 `파일 3개 · 8곳` 확인.
+  - 분할·레일(`Q10`) 및 1366×768(`Q42`): 2패인 분할 + 36px 7탭 도크 레일 뷰포트 내 정렬 확인, 1366×768에서 `304 / 631 / 432px`(가로 넘침 없음, 중복 확인 배너 미노출) 확인.
+- **여전히 BLOCKED(18건)**: 실제 외부 에이전트(Claude/Codex) 다중 DAG·승인 경합·만료(`Q16`~`Q22`), 스트리밍 활동 스크롤 유지(`Q23`), Windows 고대비(`Q06`)·한글 IME 조합(`Q35`)·100/150% 배율(`Q42`), 별도 Worktree 생성(`Q08`), 재시작 복구·기존 원본 프로필 전체 조합·설치 업그레이드/롤백(`Q02`, `Q36`, `Q38`, `Q40`, `Q41`, `Q44`)은 실환경 미검증 상태로 유지한다.
+

@@ -28,6 +28,9 @@ body.collapsed-results-panel {
   --results-width: 0px;
   --dock-rail-w: 36px;
 }
+body.collapsed-results-panel #results-panel {
+  border-left: 0;
+}
 
 /* ── Row 1 (0..44px): Unified Top Shell ──────────────────────────────── */
 #window-bar {
@@ -155,8 +158,15 @@ body.collapsed-workspaces-panel .workspace-panel:first-child > .pane-tabbar {
 }
 
 /* ── Center Tab Bar (y=0..44px) ──────────────────────────────────────── */
+#panel-tree {
+  padding: 0;
+  gap: 1px;
+  background: var(--line-subtle);
+}
 .workspace-panel {
   --tabbar-h: var(--header-h);
+  border: 0;
+  border-radius: 0;
   background: var(--surface-canvas);
 }
 .workspace-panel .pane-tabbar {
@@ -197,7 +207,8 @@ body.collapsed-workspaces-panel .workspace-panel:first-child > .pane-tabbar {
 .workspace-panel[data-focused=true] .pane-tabs .work-tab[data-active=true] {
   box-shadow: inset 0 -2px 0 var(--ink-primary);
 }
-.workspace-panel .pane-index-badge {
+.workspace-panel .pane-index-badge,
+.workspace-panel .pane-environment {
   display: none;
 }
 .workspace-panel[data-focused=true]:not(:only-child) {
@@ -281,21 +292,41 @@ body.collapsed-workspaces-panel .workspace-panel:first-child > .pane-tabbar {
   display: none;
 }
 
-/* Compact review target strip (quiet 32px single line) */
+/* Compact review target strip (quiet 30px single line with pin + more) */
 #results-panel .review-task-header {
   order: -1;
-  min-height: 32px;
-  padding: 3px 12px;
+  min-height: 30px;
+  height: auto;
+  padding: 3px 10px;
   background: var(--surface-shell);
   border-bottom: 1px solid var(--line-subtle);
 }
-#results-panel .review-task-sub {
-  display: none;
+#results-panel .review-follow-state {
+  display: none !important;
 }
-#results-panel .review-task-name {
+#results-panel .review-task-top {
+  min-height: 24px;
+  align-items: center;
+}
+#results-panel .review-task-header .review-task-name {
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 550;
   color: var(--ink-secondary);
+}
+#results-panel .review-task-header .review-task-branch {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+#results-panel .review-pin-btn {
+  height: 22px;
+  min-height: 22px;
+  padding: 0 6px;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+#results-panel .review-pin-btn[aria-pressed=true] {
+  color: var(--ink-primary);
+  background: var(--surface-active);
 }
 
 /* ── Bottom Usage Footer (SHD-0002 preserved; surface token aligned only) ─ */

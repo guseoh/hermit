@@ -633,7 +633,19 @@ export function createModelPopoverController({
       const bolt = document.createElement('span');
       bolt.className = 'cmp-effort-bolt';
       bolt.setAttribute('aria-hidden', 'true');
-      bolt.textContent = '⚡';
+      const boltSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      boltSvg.setAttribute('viewBox', '0 0 24 24');
+      boltSvg.setAttribute('width', '15');
+      boltSvg.setAttribute('height', '15');
+      boltSvg.setAttribute('fill', 'none');
+      boltSvg.setAttribute('stroke', 'currentColor');
+      boltSvg.setAttribute('stroke-width', '1.8');
+      boltSvg.setAttribute('stroke-linecap', 'round');
+      boltSvg.setAttribute('stroke-linejoin', 'round');
+      const boltPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      boltPath.setAttribute('d', 'M13 2 3 14h9l-1 8 10-12h-9l1-8z');
+      boltSvg.append(boltPath);
+      bolt.append(boltSvg);
       const label = document.createElement('strong');
       label.className = 'cmp-effort-label';
       const resetBtn = document.createElement('button');
@@ -1564,7 +1576,7 @@ export function createComposerBar({
     const effectiveEffort = ctx.session?.effort || ctx.effort;
     const effPart = effortShortLabel(effectiveEffort);
     if (modelUnsupported) {
-      const agyLabel = modelDisplayLabel(provider, null, ctx.session, cliConfig);
+      const agyLabel = modelDisplayLabel(provider, null, ctx.session, cliConfig).replace(/^기본 · (?=.+)/, '');
       renderModelLabel(modelText, agyLabel, effPart);
       modelChip.disabled = false;
       const rawTip = ctx.session?.model
@@ -1573,7 +1585,7 @@ export function createComposerBar({
       modelChip.title = rawTip;
     } else {
       modelChip.disabled = false;
-      const mLabel = modelDisplayLabel(provider, ctx.model, ctx.session, cliConfig);
+      const mLabel = modelDisplayLabel(provider, ctx.model, ctx.session, cliConfig).replace(/^기본 · (?=.+)/, '');
       renderModelLabel(modelText, mLabel, effPart);
       const rawModelId = ctx.session?.model || ctx.model || cliConfig?.model || '';
       const previewStr = formatArgsPreview({

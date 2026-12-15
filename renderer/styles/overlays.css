@@ -8,7 +8,7 @@
   inset: 0;
   margin: auto;
   width: min(480px, calc(100vw - 32px));
-  max-height: min(620px, calc(100vh - 64px));
+  max-height: min(680px, calc(100vh - 56px));
   padding: 0;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-xl);
@@ -49,12 +49,29 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-#new-tab-menu #new-tab-search {
+#new-tab-menu .tab-menu-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
   flex: none;
-  margin: 4px 16px 8px;
-  width: calc(100% - 32px);
-  height: 36px;
-  padding: 0 12px;
+  margin: 4px 16px 6px;
+}
+#new-tab-menu .tab-menu-search-wrap > span[data-icon=search] {
+  position: absolute;
+  left: 11px;
+  color: var(--ink-muted);
+  pointer-events: none;
+}
+#new-tab-menu .tab-menu-search-wrap > span[data-icon=search] svg {
+  width: 14px;
+  height: 14px;
+}
+#new-tab-menu .tab-menu-search-wrap input#new-tab-search {
+  flex: 1 1 auto;
+  margin: 0;
+  width: 100%;
+  height: 34px;
+  padding: 0 12px 0 34px;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
   background: var(--surface-canvas);
@@ -75,8 +92,8 @@
 #new-tab-menu .tab-menu-group {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 6px 0;
+  gap: 1px;
+  padding: 4px 0;
   border: 0;
 }
 #new-tab-menu .tab-menu-group + .tab-menu-group {
@@ -85,7 +102,7 @@
 #new-tab-menu .tab-menu-group[aria-label]::before {
   content: attr(aria-label);
   display: block;
-  padding: 4px 8px 6px;
+  padding: 3px 8px 4px;
   font-size: 11px;
   font-weight: 600;
   color: var(--ink-muted);
@@ -95,13 +112,14 @@
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-height: 38px;
+  min-height: 33px;
+  height: 33px;
   padding: 0 10px;
   border: 0;
   border-radius: var(--r-md);
   background: transparent;
   color: var(--ink-primary);
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 500;
   text-align: left;
   box-shadow: none;

@@ -1647,7 +1647,7 @@ button.run-chip:hover { background: var(--muted); }
 .tab-menu-sub-toggle[aria-expanded=true] .tab-menu-sub-caret { transform: rotate(90deg); }
 .tab-menu-sub { padding-left: 14px; }
 .tab-menu-group .tab-menu-rescan { color: var(--muted-foreground); font-size: var(--text-xs); min-height: 28px; }
-#new-tab-search { width: 100%; min-height: 32px; padding: 0 8px !important; background: transparent !important; border: 0 !important; box-shadow: none !important; font-size: var(--text-sm); }
+#new-tab-search { width: 100%; min-height: 32px; padding: 0 8px; background: transparent; border: 0; box-shadow: none; font-size: var(--text-sm); }
 .tab-menu-group { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 4px; }
 .tab-menu-group button, #panel-menu button, .status-menu button:not(.resource-header button), .record-menu button {
   display: flex; justify-content: flex-start; gap: 8px; width: 100%; min-height: 32px; padding: 0 8px;
