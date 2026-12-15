@@ -2,6 +2,7 @@
 // 머리(☐ [stateIconSvg 14] 명령 …… 종료 코드 · 시간) · 본문(#111111 3~6줄, 실패면 끝부분)
 // · 바닥(복사 · 고정 · (실패면) <에이전트>에 보내기 …… 시각).
 // 보내기는 반드시 pasteToActiveTerminal(..., { submit: false })로 붙여넣기만 한다.
+import { outputLocations, candidates } from '../core/review-links.mjs';
 import { buildResultSendText, extractCardPreviewLines } from '../core/review-rules.mjs';
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
@@ -113,6 +114,32 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       outBox.textContent = snippet;
       row.append(outBox);
 
+      if (isFailed && record.sourceCwd) {
+        const cwd = record.sourceCwd;
+        for (const [label, location] of outputLocations(rawOutput)) {
+          const link = document.createElement('button');
+          link.type = 'button';
+          link.className = 'result-location';
+          link.textContent = label;
+          link.onclick = async () => {
+            try {
+              const snapshot = await api.gitListFiles(cwd);
+              const paths = candidates(cwd, location.path, snapshot);
+              const open = async path => {
+                const file = await api.filesRead(cwd, path);
+                if (location.line > file.text.split('\n').length) throw new Error('파일의 줄 범위를 벗어났습니다.');
+                if (link.isConnected) await window.openSourceTab(cwd, path, location.line, workAreaFor());
+              };
+              if (!link.isConnected) return;
+              if (!paths.length) throw new Error('작업 폴더 밖의 위치입니다.');
+              if (paths.length === 1) return await open(paths[0]);
+              const rect = link.getBoundingClientRect();
+              showContextMenu(paths.map(path => [path, () => open(path).catch(report)]),rect.left,rect.top,'파일 선택');
+            } catch (error) { report(error); }
+          };
+          row.append(link);
+        }
+      }
       const totalLines = rawOutput.split('\n').length;
       if (totalLines > 6 || (isFailed && record.sourceCwd)) {
         const preview = document.createElement('details');
@@ -125,21 +152,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           if (!preview.open || populated) return;
           populated = true;
           const shown = rawOutput.split('\n');
-          if (isFailed && record.sourceCwd) {
-            const locations = new Map();
-            for (const textLine of shown) {
-              const match = textLine.match(/(?:^|\s|\()((?:[A-Za-z]:[\\/]|\.{1,2}[\\/]|[\w.-]+[\\/])[^<>:"|?*\r\n]*?\.[\w]+|[\w.-]+\.[\w]+):(\d+)(?=[:)\s,]|$)/);
-              if (match) locations.set(match[1] + ':' + match[2], match);
-              if (locations.size >= 20) break;
-            }
-            for (const [locLabel, match] of locations) {
-              const locBtn = document.createElement('button');
-              locBtn.type = 'button';
-              locBtn.textContent = locLabel;
-              locBtn.onclick = () => showSource(record.sourceCwd, match[1], Number(match[2]));
-              preview.append(locBtn);
-            }
-          }
           const full = document.createElement('pre');
           full.textContent = shown.slice(0, 200).join('\n') + (shown.length > 200 ? '\n… ' + (shown.length - 200) + '줄 더 있음 (복사하면 모두 포함)' : '');
           preview.append(full);
@@ -192,6 +204,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     pinBtn.onclick = () => toggleResultPin(pane, record);
 
     quick.append(copyBtn, copyMenuBtn, pinBtn);
+    const owner = typeof panes !== 'undefined' && [...panes.values()].find(p => p.records?.includes(record));
+    if (owner && canRerun(owner)) {
+      const prepare = document.createElement('button');
+      prepare.type = 'button';
+      prepare.textContent = '다시 실행…';
+      prepare.onclick = () => prepareCommand(owner,record).catch(report);
+      quick.append(prepare);
+    }
 
     // 실패 카드에만 '<에이전트>에 보내기' 버튼(붙여넣기만, Enter 절대 금지!)
     if (isFailed) {
