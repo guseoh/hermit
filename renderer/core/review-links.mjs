@@ -1,8 +1,19 @@
 export function outputLocations(text) {
   const locations = new Map();
-  for (const line of text.split('\n')) {
+  const lines = text.split(/\r?\n/);
+  for (const [index,line] of lines.entries()) {
     const match = line.match(/(?:^|\s|\()((?:[a-zA-Z]:[\\/])?(?:[\p{L}\d_.-]+[\\/])*[\p{L}\d_.-]+\.\w+):([1-9]\d{0,6})(?=[:)\s,]|$)/u);
     if (!match || match[1].split(/[\\/]/).some(s => s === '..' || s.toLowerCase() === '.git')) continue;
+    // PowerShell repeats the invocation before the message. Only rejoin a
+    // hard wrap when the invocation independently contains the whole token.
+    if (index && match.index === 0) {
+      const previous = lines[index-1];
+      const prefix = previous.match(/\s:\s+([^\s'"]+)$/)?.[1];
+      if (prefix && previous.includes(prefix + match[1] + ':' + match[2])) {
+        match[1] = prefix + match[1];
+        if (match[1].split(/[\\/]/).some(s => s === '..' || s.toLowerCase() === '.git')) continue;
+      }
+    }
     locations.set(match[1]+':'+match[2], {path:match[1], line:Number(match[2])});
     if (locations.size === 20) break;
   }

@@ -120,6 +120,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (isFailed && record.sourceCwd) {
         const cwd = record.sourceCwd;
         for (const [label, location] of outputLocations(rawOutput)) {
+          if (!candidates(cwd, location.path).length) continue;
           const link = document.createElement('button');
           link.type = 'button';
           link.className = 'result-location';
