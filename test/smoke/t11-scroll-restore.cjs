@@ -5,8 +5,12 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fixtures }) => {
   const frames = 'await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));';
   try {
     // ── 분할·병합·가장자리 이동 ──
+    // 프롬프트가 뜬 뒤에 2,000줄을 쓴다. 셸의 첫 출력(화면 지우기·프롬프트)이 이동 도중에 늦게 닿으면
+    // 읽던 위치가 20줄 밀려 들쭉날쭉하게 실패했다(릴리스 CI 0.1.84 첫 시도, edge 780).
+    await evaluate(`newShellTab(${cwd},workAreaFor()).then(p=>{window.__t11r={panes:[p]}; return true;})`);
+    await waitFor(() => evaluate('__t11r.panes[0].running && __t11r.panes[0].atPrompt === true'), 'T11 shell prompt');
     const moves = await evaluate(`(async()=>{
-      const p=await newShellTab(${cwd},workAreaFor()); window.__t11r={panes:[p]};
+      const p=__t11r.panes[0];
       const lines=Array.from({length:2000},(_,i)=>'row '+String(i).padStart(4,'0')).join('\\r\\n')+'\\r\\n';
       await new Promise(r=>p.terminal.write(lines,r));
       selectTab(p.tab); ${frames}
@@ -48,7 +52,10 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fixtures }) => {
         const {list,want}=__t11m,p=list[${i}];
         selectTab(p.tab); ${frames}
         // U3: 숨어서 WebGL을 뗀 패인은 다시 붙은 뒤에 한 번만 맞춘다(DOM 칸 폭으로 먼저 맞추지 않는다). 붙을 때까지 기다린다.
-        for(let k=0;k<40&&p.webglParked;k++) await new Promise(r=>setTimeout(r,25));
+        // 읽던 위치가 있는 탭은 붙기를 기다리지 않고 DOM 칸 폭으로 먼저 맞춘 뒤 webglParked를 내린다(fitPane).
+        // 그 뒤 약 160ms에 WebGL이 붙어 다시 맞추므로, 표시만 보지 말고 실제로 붙을 때까지 기다린다.
+        // 두 렌더러의 칸 폭이 다른 PC에서 열 수가 25↔26으로 어긋나 들쭉날쭉하게 실패했다.
+        for(let k=0;k<40&&(p.webglParked||(hermitTerminalRenderer.state==='ready'&&hermitTerminalConfig.get().webgl!==false&&!p.webgl));k++) await new Promise(r=>setTimeout(r,25));
         ${frames}
         const b=p.terminal.buffer.active,w=want.get(p),d=p.fit.proposeDimensions();
         const ok=(w==='bottom'?b.viewportY===b.baseY:b.viewportY===w)&&p.terminal.cols===d.cols&&p.terminal.rows===d.rows;

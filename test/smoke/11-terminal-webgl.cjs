@@ -6,7 +6,9 @@ module.exports = async ({ evaluate, waitFor, assert }) => {
   const loader = await evaluate('({ state: hermitTerminalRenderer.state, reason: hermitTerminalRenderer.reason })');
   console.log('terminal renderer:', loader.state, loader.reason);
   const id = await evaluate('newShellTab().then(pane => pane.id)');
-  await waitFor(() => evaluate(`panes.get(${JSON.stringify(id)})?.running === true`), 'shell for renderer check');
+  // 프롬프트가 뜰 때까지 기다린다. 셸이 처음 화면을 그리기 전에 쓴 글은 셸의 첫 출력(화면 지우기)에 지워져,
+  // 아래 확인이 45초를 기다리다 들쭉날쭉하게 실패했다(릴리스 CI 0.1.81·0.1.82).
+  await waitFor(() => evaluate(`panes.get(${JSON.stringify(id)})?.running === true && panes.get(${JSON.stringify(id)}).atPrompt === true`), 'shell prompt for renderer check');
   const pane = await evaluate(`(()=>{const p=panes.get(${JSON.stringify(id)}); return { renderer: p.renderer, reason: p.rendererReason, canvases: p.host.querySelectorAll('canvas').length };})()`);
   console.log('new pane renderer:', pane.renderer, pane.reason);
   assert.ok(['webgl', 'dom'].includes(pane.renderer));
