@@ -80,8 +80,8 @@
 }
 #new-tab-menu #new-tab-search:focus {
   outline: none;
-  border-color: var(--state-working);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--state-working) 20%, transparent);
+  border-color: var(--accent-line);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-line) 20%, transparent);
 }
 #new-tab-menu .tab-menu-scroll {
   overflow-y: auto;

@@ -58,7 +58,7 @@
   border-color: var(--line-strong);
 }
 #workspaces-panel .project-search input#project-search:focus {
-  border-color: color-mix(in srgb, var(--state-working) 65%, var(--line-strong));
+  border-color: color-mix(in srgb, var(--accent-line) 65%, var(--line-strong));
   background: var(--surface-canvas);
   outline: none;
 }
@@ -298,7 +298,7 @@
   left: 3px;
   width: 2.5px;
   border-radius: 999px;
-  background: var(--ink-primary);
+  background: var(--accent-line);
 }
 #terminal-rows:not([data-one-line=true]) .terminal-row-2l[data-current=true][data-state=working]::after,
 #terminal-rows:not([data-one-line=true]) .terminal-row-2l[data-current=true][data-state=running]::after {

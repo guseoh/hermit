@@ -9,6 +9,9 @@ import { VALID_EFFORT_VALUES } from '../core/model-switch.mjs';
 import { loadIdentityPrefs, saveIdentityPrefs, normalizeEmails, expectedEmailFor, setExpectedEmail } from '../git/identity-prefs.mjs';
 import { buildProviderCard } from './provider-ui.mjs';
 import { buildRemoteCard } from './remote-ui.mjs';
+// 꾸미기 엔진을 먼저 평가한다. index.html에서 이 파일이 ricing.mjs보다 앞에 있어, 이 줄이 없으면 외관 탭을 만들 때
+// window.hermitRicing이 아직 없어 꾸미기(Ricing Studio) 카드가 통째로 빠졌다.
+import '../core/ricing.mjs';
 
 const TABS = [
   { id: 'appearance', label: '외관 & 테마' },
@@ -721,6 +724,45 @@ function buildAppearancePane() {
       ['Ctrl+A', 'Ctrl+A']
     ], currentPrefix(), v => window.hermitPrefix?.update?.(v ? { key: v, enabled: true } : { enabled: false }), '리더(Prefix) 키');
 
+    // 색 세트 카드: 누르면 앱 전체에 바로 반영된다. 각 카드는 data-palette로 자기 세트의 --accent-1..3을 받아 작은 화면 그림을 그린다.
+    const paletteCards = el('div', 'ricing-palettes');
+    paletteCards.setAttribute('role', 'radiogroup');
+    paletteCards.setAttribute('aria-label', '색 세트');
+    const syncPaletteCards = current => {
+      for (const item of paletteCards.children) {
+        item.setAttribute('aria-checked', String(item.dataset.palette === current));
+        item.tabIndex = item.dataset.palette === current ? 0 : -1;
+      }
+      const schemeCard = paletteCards.querySelector('[data-palette=scheme]');
+      if (schemeCard) for (const [k, v] of Object.entries(window.hermitRicing.schemeAccent?.() ?? {})) schemeCard.style.setProperty(k, v);
+    };
+    for (const id of window.hermitRicing.palettes) {
+      const item = el('button', 'ricing-palette-card');
+      item.type = 'button';
+      item.dataset.palette = id;
+      item.setAttribute('role', 'radio');
+      const mini = el('span', 'ricing-palette-mini');
+      mini.setAttribute('aria-hidden', 'true');
+      mini.append(el('span', 'mini-rail'), el('span', 'mini-tab'), el('span', 'mini-row'), el('span', 'mini-send'));
+      item.append(mini, el('span', 'ricing-palette-name', window.hermitRicing.paletteLabels[id]));
+      item.onclick = () => { setR({ palette: id }); syncPaletteCards(id); };
+      item.onkeydown = event => {
+        const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+        if (!step) return;
+        event.preventDefault();
+        const items = [...paletteCards.children];
+        const next = items[(items.indexOf(item) + step + items.length) % items.length];
+        next.focus();
+        next.click();
+      };
+      paletteCards.append(item);
+    }
+    syncPaletteCards(ricing().palette);
+    const paletteCard = card(el('span', '', '색 세트'),
+      el('p', 'settings-hub-muted ricing-palettes-hint', '강조색은 활성 탭 밑줄, 선택한 줄, 포커스 테두리, 보내기 단추에만 쓰입니다. 작업 중·완료·대기·실패 같은 상태색은 그대로입니다.'),
+      paletteCards);
+    pane.append(paletteCard);
+
     const resetRicing = el('button', 'ghost', '꾸미기 기본값');
     resetRicing.type = 'button';
     resetRicing.onclick = () => { window.hermitRicing.reset(); syncRicingControls(); };
@@ -736,7 +778,7 @@ function buildAppearancePane() {
       row('비활성 패인 디밍 (%)', '포커스되지 않은 패인의 명도를 살짝 낮춥니다 (0~25%).', dimInput),
       row('Windows 11 창 재질', 'Mica 또는 Acrylic 반투명 배경 효과.', matSeg),
       row('터미널 불투명도 (%)', '터미널 화면 불투명도 (80~100%).', opacityInput),
-      row('하단 상태줄 스킨', '모드 배지와 상태줄 구분 스타일.', statusSeg),
+      row('하단 상태줄 스킨', '상태줄 항목 전체의 모양: 세로 선, Powerline 화살표, 괄호, 알약.', statusSeg),
       row('내장 PowerShell 프롬프트', '새로 여는 PowerShell 5.1/7에 적용되는 프롬프트 테마.', promptSel),
       row('시작 화면 ASCII 배너', '빈 패널에 표시되는 터미널 아트 배너.', bannerSel),
       row('리더(Prefix) 키', '에이전트 CLI와 충돌 없이 패인·탭을 제어하는 2타 리더 키.', prefixSel)
@@ -747,6 +789,7 @@ function buildAppearancePane() {
     function syncRicingControls() {
       const r = ricing();
       syncChrome.checked = r.syncChrome;
+      syncPaletteCards(r.palette);
       emblemSel.value = r.emblem;
       iconPackSeg.sync(r.iconPack);
       chromeFontSeg.sync(r.chromeFont);

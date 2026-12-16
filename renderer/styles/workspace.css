@@ -37,7 +37,7 @@
   color: var(--ink-secondary);
 }
 .agent-strip .cmp-model-level {
-  color: var(--state-working);
+  color: var(--accent-line);
   font-weight: 500;
 }
 .agent-strip .agent-strip-switch-status {
@@ -168,7 +168,7 @@
   inset: 0 0 26px;
 }
 .agent-chat-tab .chat-composer .composer-bar:focus-within:before {
-  border-color: var(--state-working);
+  border-color: var(--accent-line);
 }
 .agent-chat-tab .chat-composer .composer-send-btn {
   width: 30px;
@@ -176,8 +176,14 @@
   min-width: 30px;
   min-height: 30px;
   border-radius: 50%;
-  background: var(--ink-primary);
-  color: var(--surface-canvas);
+  /* 보내기는 강조색 그라데이션을 쓰는 몇 안 되는 곳이다(화면의 5% 이하). 글자는 세트의 --accent-ink. */
+  background: var(--accent-gradient);
+  color: var(--accent-ink);
+  border: 0;
+}
+.agent-chat-tab .chat-composer .composer-send-btn:disabled {
+  background: var(--surface-active);
+  color: var(--ink-muted);
 }
 .agent-chat-tab .chat-composer .composer-loc-group {
   min-height: 24px;
@@ -191,5 +197,5 @@
   background: var(--line-subtle);
 }
 .panel-split > .panel-resizer:hover {
-  background: var(--state-working);
+  background: var(--accent-line);
 }

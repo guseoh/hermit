@@ -135,3 +135,48 @@
   --ink-secondary: var(--muted-foreground);
   --ink-muted: var(--faint-foreground, var(--muted-foreground));
 }
+
+/* ── Accent Colour Sets (색 세트) ─────────────────────────────────────────
+ * 강조색은 상태색과 다른 축이다. 작업 중 파랑(--state-working)은 상태에만, 강조색은 포커스·선택·활성 탭·보내기·브랜드에만 쓴다.
+ * --accent-1..3: 세트의 세 단(그라데이션 정지점). --accent-line: 선·글자로 쓰는 단색(면 위 4.5:1 이상).
+ * --accent-fill / --accent-ink: 채운 단추와 그 위 글자(4.5:1 이상). --accent-gradient: 화면의 5% 이하 장식에만.
+ * 옛 이름 --accent는 호버 채움(회색)이라 이름이 다르다. 기본 세트는 진주(nacre).
+ * 세트를 바꾸면 ricing.mjs가 <html data-palette>를 단다. 꾸미기 화면의 미리보기 카드도 같은 속성으로 그 세트의 --accent-1..3을 받는다. 'scheme'은 터미널 스킴에서 뽑아 인라인으로 넣는다.
+ * test/ui-accent-palettes.test.cjs가 모든 세트 × 다크/라이트의 대비를 검사한다. */
+:root,
+[data-palette=nacre] {
+  --accent-1: #b69cff;
+  --accent-2: #f0a6ca;
+  --accent-3: #ffc9a8;
+  --accent-ink: #141022;
+}
+:root[data-palette=graphite],
+[data-palette=graphite] { --accent-1: #d4d4d8; --accent-2: #a1a1aa; --accent-3: #8e8e98; }
+:root[data-palette=ocean],
+[data-palette=ocean] { --accent-1: #5ccfcf; --accent-2: #6cb6ee; --accent-3: #a3d9ff; }
+:root[data-palette=forest],
+[data-palette=forest] { --accent-1: #7fd6a4; --accent-2: #a8d77e; --accent-3: #d4e08a; }
+:root[data-palette=sunset],
+[data-palette=sunset] { --accent-1: #ffa36b; --accent-2: #ff8f80; --accent-3: #ffc76b; }
+:root[data-palette=rose],
+[data-palette=rose] { --accent-1: #f590b6; --accent-2: #ff9fc2; --accent-3: #ffc2d7; }
+:root[data-theme=light],
+:root[data-theme=light] [data-palette=nacre] { --accent-1: #6a4bd0; --accent-2: #b03e7a; --accent-3: #a65a2c; --accent-ink: #ffffff; }
+:root[data-theme=light][data-palette=graphite],
+:root[data-theme=light] [data-palette=graphite] { --accent-1: #3f3f46; --accent-2: #52525b; --accent-3: #5f5f68; }
+:root[data-theme=light][data-palette=ocean],
+:root[data-theme=light] [data-palette=ocean] { --accent-1: #0d7480; --accent-2: #1c66ad; --accent-3: #1f7aa8; }
+:root[data-theme=light][data-palette=forest],
+:root[data-theme=light] [data-palette=forest] { --accent-1: #1b7148; --accent-2: #43731c; --accent-3: #5d6b10; }
+:root[data-theme=light][data-palette=sunset],
+:root[data-theme=light] [data-palette=sunset] { --accent-1: #b04d1c; --accent-2: #b33c36; --accent-3: #8f6100; }
+:root[data-theme=light][data-palette=rose],
+:root[data-theme=light] [data-palette=rose] { --accent-1: #ad2b5f; --accent-2: #b93a6f; --accent-3: #b8507b; }
+:root {
+  --accent-line: var(--accent-1);
+  --accent-fill: var(--accent-1);
+  --accent-gradient: linear-gradient(120deg, var(--accent-1), var(--accent-2) 55%, var(--accent-3));
+  --accent-soft: color-mix(in srgb, var(--accent-1) 14%, transparent);
+  /* 옛 이름: 포커스·선택·활성 탭 강조선. 이제 강조색을 따른다(작업 중 파랑과 분리). */
+  --pane-border-active: var(--accent-line);
+}
