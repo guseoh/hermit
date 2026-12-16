@@ -285,10 +285,9 @@
 #terminal-rows:not([data-one-line=true]) .terminal-row-2l:hover {
   background: color-mix(in srgb, var(--surface-hover) 72%, transparent);
 }
+/* 현재 줄은 한 겹: 옅은 강조 채움 + 왼쪽 막대(::after). 예전의 카드·진한 테두리·그림자는 뺐다(상자 안 상자). */
 #terminal-rows:not([data-one-line=true]) .terminal-row-2l[data-current=true] {
-  background: var(--surface-card);
-  border-color: var(--line-strong);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.28);
+  background: color-mix(in srgb, var(--accent-line) 9%, var(--surface-shell));
 }
 #terminal-rows:not([data-one-line=true]) .terminal-row-2l[data-current=true]::after {
   content: "";
@@ -338,20 +337,20 @@
   top: calc(50% + 2px);
 }
 #terminal-rows .terminal-row-2l .terminal-agent {
-  font-size: 12.8px;
+  font-size: 13px;
   font-weight: 560;
   line-height: 17px;
   color: var(--ink-primary);
   letter-spacing: -0.01em;
 }
 #terminal-rows .terminal-row-2l .terminal-age {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--ink-muted);
   font-variant-numeric: tabular-nums;
 }
 #terminal-rows .terminal-row-2l :is(.terminal-status, .terminal-provider, .terminal-row-sub) {
-  font-size: 11px;
-  line-height: 15px;
+  font-size: 12px;
+  line-height: 16px;
   color: var(--ink-muted);
 }
 #terminal-rows .terminal-row-2l[data-state=working] :is(.terminal-provider, .terminal-status),
@@ -446,4 +445,11 @@
   width: 28px;
   min-width: 28px;
   padding: 0;
+}
+
+/* 줄 아이콘 색: 셸 프로필 탭 색 또는 Space 색(sidebar-row.mjs rowTint). 없으면 기본 회색 상자. */
+#terminal-rows .terminal-row-line .agent-tile[data-tinted=true] {
+  background: color-mix(in srgb, var(--row-tint) 16%, var(--surface-canvas));
+  border-color: color-mix(in srgb, var(--row-tint) 48%, var(--line-subtle));
+  color: var(--row-tint);
 }

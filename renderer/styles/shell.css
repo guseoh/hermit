@@ -1,13 +1,14 @@
 /* Hermit Design Contract · Layer 2: App Shell
  * Unified 44px Row-1 header across Left (brand), Center (work tabs), and Right (window tools + native caption).
- * Unified 40px Row-2 bar across Left (search), Center (context bar), and Right (7 review tabs).
+ * Unified 32px Row-2 bar across Left (search), Center (context bar), and Right (7 review tabs).
+ * (꾸미기 분석 PR 3: 터미널 위 크롬 92px을 줄이려고 40px에서 32px로. 세 열이 같은 값을 써서 y=76px 선이 이어진다.)
  * Continuous 1px horizontal alignment at y=44px and y=84px regardless of panel collapse state.
  */
 
 :root {
   --header-h: 44px;
   --tabbar-h: 44px;
-  --subbar-h: 40px;
+  --subbar-h: 32px;
   --status-h: 24px;
   --caption-w: calc(100vw - env(titlebar-area-width, 100vw));
 }

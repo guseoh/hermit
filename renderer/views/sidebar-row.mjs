@@ -85,6 +85,23 @@ export function buildContextMiniBar(doc, session) {
   return wrap;
 }
 
+// 줄 아이콘 색(꾸미기 분석 PR 3): 셸 프로필의 탭 색이 있으면 그것, 없으면 그 폴더(또는 위 폴더) Space의 색.
+// 둘 다 없으면 빈 문자열이고 아이콘은 지금처럼 회색이다.
+export function rowTint(item, { profiles = [], spaceColorFor = () => '' } = {}) {
+  const profileId = item?.tab?.profileId;
+  const accent = profileId ? profiles.find(profile => profile.id === profileId)?.accent : '';
+  if (accent) return accent;
+  let folder = String(item?.cwd ?? '').replace(/\//g, '\\').replace(/\\+$/, '');
+  for (let depth = 0; folder && depth < 8; depth++) {
+    const color = spaceColorFor(folder.toLowerCase());
+    if (color) return color;
+    const cut = folder.lastIndexOf('\\');
+    if (cut <= 2) break;
+    folder = folder.slice(0, cut);
+  }
+  return '';
+}
+
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   function renderTerminalRow(item, deps) {
     const {
@@ -132,6 +149,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
 
     const tile = glyphs ? glyphs.agentTile(item.agent, { size: 18 }) : document.createElement('span');
+    const tint = rowTint(item, {
+      profiles: window.hermitProfiles?.list?.() ?? [],
+      spaceColorFor: key => window.hermitSpaceMeta?.get?.(key)?.color ?? ''
+    });
+    if (tint) { tile.dataset.tinted = 'true'; tile.style.setProperty('--row-tint', tint); }
 
     const resolvedName = item.tab && typeof tabLabel === 'function'
       ? tabLabel(item.tab) : item.resolvedName || resolveRowName(item, model.agentLabel);
