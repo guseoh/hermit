@@ -207,7 +207,7 @@ body.collapsed-workspaces-panel .workspace-panel:first-child > .pane-tabbar {
   background: var(--surface-hover);
 }
 /* 활성 탭 표시는 여기 한 곳에서 정한다(옛 styles.css·top-bar.css·workspace-v4.css 규칙은 지웠다).
- * 밑줄 하나가 포커스까지 말한다: 패널이 하나면 글자색, 나뉘었으면 포커스 패널은 강조선, 나머지는 흐린 선.
+ * 밑줄 하나가 포커스까지 말한다: 패널이 하나면 강조선, 나뉘었으면 포커스 패널은 강조선, 나머지는 흐린 선.
  * 탭 줄 전체에 긋던 파란 밑줄은 활성 탭의 흰 밑줄과 한 줄에서 두 색으로 끊겨 보여 없앴다. */
 /* 작업 영역 밖의 탭 줄(떠 있는 노트 등)은 카드 면으로만 구분한다. */
 .work-tab[data-active=true] {
@@ -215,7 +215,7 @@ body.collapsed-workspaces-panel .workspace-panel:first-child > .pane-tabbar {
 }
 .workspace-panel .pane-tabs .work-tab[data-active=true] {
   background: var(--surface-canvas);
-  box-shadow: inset 0 -2px 0 var(--ink-primary);
+  box-shadow: inset 0 -2px 0 var(--accent-line);
 }
 .workspace-split .workspace-panel .pane-tabs .work-tab[data-active=true] {
   box-shadow: inset 0 -2px 0 var(--line-strong);

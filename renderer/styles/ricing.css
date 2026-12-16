@@ -187,21 +187,77 @@
 body.broadcast-input .workspace-panel {
   border-color: color-mix(in srgb, var(--agent-question) 65%, var(--border));
 }
-:root[data-statusbar-style="powerline"] .status-mode-badge {
-  border-radius: 0;
-  padding: 0 10px 0 8px;
-  clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 50%, calc(100% - 6px) 100%, 0 100%);
+/* 상태줄 스킨 4종: 예전에는 ^B 배지 하나만 바꿔 평소에는 차이가 보이지 않았다. 이제 상태줄 항목 전체의 모양을 바꾼다.
+ * 항목: 사용량(에이전트별), git 칩, 명령 칩, 컴포저·글자 크기·절전·리소스 단추. 리더 키 배지는 강조색을 받는다. */
+#agent-usage .status-mode-badge {
+  color: var(--accent-line);
 }
-:root[data-statusbar-style="bracket"] .status-mode-badge {
+/* pipe: 항목 사이에 세로 선 */
+:root[data-statusbar-style="pipe"] #agent-usage :is(.usage-agent, .git-chip-btn, #composer-toggle-button, #zoom-control-button, .system-segments > button) + :is(.usage-agent, .git-chip-btn, #composer-toggle-button, #zoom-control-button, .system-segments > button),
+:root[data-statusbar-style="pipe"] #agent-usage .system-segments {
+  border-left: 1px solid var(--line-strong);
+}
+:root[data-statusbar-style="pipe"] #agent-usage :is(.usage-agent, .system-segments > button) {
+  padding-inline: 8px;
+}
+/* powerline: 칸마다 면 색을 번갈아 깔고 오른쪽 끝을 화살표로 자른다. 리더 키 배지는 강조색 칸. */
+:root[data-statusbar-style="powerline"] #agent-usage {
+  gap: 0;
+}
+:root[data-statusbar-style="powerline"] #agent-usage .status-mode-badge {
+  height: 100%;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 0 14px 0 10px;
+  background: var(--accent-fill);
+  color: var(--accent-ink);
+  font-weight: 700;
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 0 100%);
+}
+:root[data-statusbar-style="powerline"] #agent-usage :is(.usage-agent, .git-chip-btn, #composer-toggle-button, #zoom-control-button, .system-segments > button) {
+  align-self: stretch;
+  height: auto;
+  margin: 0 0 0 -4px;
+  padding: 0 14px 0 12px;
+  border: 0;
+  border-radius: 0;
+  /* 상태줄 면(--surface-shell)과 확실히 갈리도록 글자색을 섞어 칸을 깐다. 짝수 칸은 한 단 더 밝게. */
+  background: color-mix(in srgb, var(--ink-primary) 8%, var(--surface-shell));
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 0 100%, 8px 50%);
+}
+:root[data-statusbar-style="powerline"] #agent-usage :is(.usage-agent, .git-chip-btn, .system-segments > button):nth-child(even) {
+  background: color-mix(in srgb, var(--ink-primary) 14%, var(--surface-shell));
+}
+/* bracket: 항목마다 [ ] 괄호, 괄호는 강조색 */
+:root[data-statusbar-style="bracket"] #agent-usage .status-mode-badge {
   background: transparent;
-  color: var(--pane-border-active);
   padding: 0 2px;
 }
-:root[data-statusbar-style="bracket"] .status-mode-badge::before { content: "["; }
-:root[data-statusbar-style="bracket"] .status-mode-badge::after { content: "]"; }
-:root[data-statusbar-style="capsule"] .status-mode-badge {
+:root[data-statusbar-style="bracket"] #agent-usage :is(.status-mode-badge, .usage-agent, .git-chip-btn, #composer-toggle-button, #zoom-control-button, .system-segments > button)::before {
+  content: "[";
+  color: var(--accent-line);
+  margin-right: 3px;
+}
+:root[data-statusbar-style="bracket"] #agent-usage :is(.status-mode-badge, .usage-agent, .git-chip-btn, #composer-toggle-button, #zoom-control-button, .system-segments > button)::after {
+  content: "]";
+  color: var(--accent-line);
+  margin-left: 3px;
+}
+/* capsule: 항목마다 알약 바탕 */
+:root[data-statusbar-style="capsule"] #agent-usage .status-mode-badge {
   border-radius: 999px;
   padding: 0 8px;
+  background: var(--accent-soft);
+}
+:root[data-statusbar-style="capsule"] #agent-usage :is(.usage-agent, .git-chip-btn, #composer-toggle-button, #zoom-control-button, .system-segments > button) {
+  height: 18px;
+  min-height: 18px;
+  margin-block: auto;
+  padding: 0 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface-card);
 }
 
 .status-cmd-chip {
@@ -376,4 +432,91 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
 .settings-backup-btn + .settings-backup-btn {
   margin-right: auto;
   margin-left: 4px;
+}
+
+/* 꾸미기 화면 색 세트 카드: 작은 화면 그림(사이드바·활성 탭·선택 줄·보내기)으로 세트를 미리 보인다. */
+.ricing-palettes-hint {
+  padding: 10px 16px 0;
+  margin: 0;
+}
+.ricing-palettes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 10px;
+  padding: 12px 16px 16px;
+}
+#app-settings .ricing-palette-card {
+  display: grid;
+  align-content: start;
+  justify-items: stretch;
+  grid-template-columns: minmax(0, 1fr); /* 설정 단추 공통의 justify-content: center가 열을 글자 폭으로 줄이지 않게 */
+  width: auto;
+  height: auto;
+  min-height: 0;
+  gap: 7px;
+  padding: 7px 7px 8px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r-lg);
+  background: var(--surface-canvas);
+  color: var(--ink-secondary);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--t-fast, 120ms) ease, transform var(--t-fast, 120ms) ease;
+}
+#app-settings .ricing-palette-card:hover {
+  border-color: var(--line-strong);
+}
+#app-settings .ricing-palette-card[aria-checked=true] {
+  border-color: var(--accent-1);
+  box-shadow: 0 0 0 1px var(--accent-1);
+  color: var(--ink-primary);
+}
+.ricing-palette-name {
+  font-size: 12px;
+  font-weight: 600;
+  padding-left: 2px;
+}
+.ricing-palette-mini {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 54px;
+  border-radius: var(--r-sm);
+  background: var(--surface-shell);
+  overflow: hidden;
+}
+.ricing-palette-mini .mini-rail {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 26%;
+  background: var(--surface-card);
+}
+.ricing-palette-mini .mini-tab {
+  position: absolute;
+  top: 6px;
+  left: 32%;
+  width: 34%;
+  height: 8px;
+  border-radius: 2px 2px 0 0;
+  background: var(--surface-canvas);
+  box-shadow: inset 0 -2px 0 var(--accent-1);
+}
+.ricing-palette-mini .mini-row {
+  position: absolute;
+  top: 12px;
+  left: 3px;
+  width: calc(26% - 6px);
+  height: 7px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent-1) 22%, transparent);
+  box-shadow: inset 2px 0 0 var(--accent-1);
+}
+.ricing-palette-mini .mini-send {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: linear-gradient(120deg, var(--accent-1), var(--accent-2) 55%, var(--accent-3));
 }

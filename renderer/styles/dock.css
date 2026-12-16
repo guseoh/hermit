@@ -322,13 +322,13 @@
   margin-top: 6px;
   padding: 4px 8px;
   border-radius: var(--r-sm);
-  background: color-mix(in srgb, var(--state-working) 10%, var(--surface-card));
-  color: var(--state-working);
+  background: color-mix(in srgb, var(--accent-line) 10%, var(--surface-card));
+  color: var(--accent-line);
   font: 12px var(--mono);
   border: 0;
 }
 #commands .result-card .result-location:hover {
-  background: color-mix(in srgb, var(--state-working) 18%, var(--surface-card));
+  background: color-mix(in srgb, var(--accent-line) 18%, var(--surface-card));
 }
 
 /* ── 3. Files, Search & PR Tabs Unified ──────────────────────────────── */
@@ -449,12 +449,12 @@
   background: var(--surface-hover);
 }
 #progress-view .progress-graph button[aria-pressed=true] {
-  border-color: var(--state-working);
-  background: color-mix(in srgb, var(--state-working) 10%, var(--surface-card));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--state-working) 14%, transparent);
+  border-color: var(--accent-line);
+  background: color-mix(in srgb, var(--accent-line) 10%, var(--surface-card));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-line) 14%, transparent);
 }
 #progress-view .progress-graph > svg path[data-highlight=true] {
-  stroke: var(--state-working);
+  stroke: var(--accent-line);
   stroke-width: 1.8;
   opacity: 1;
 }

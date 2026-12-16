@@ -17,8 +17,14 @@ export const statusbarStyles = ['pipe', 'powerline', 'bracket', 'capsule'];
 export const promptThemes = ['hermit', 'powerline', 'compact', 'profile'];
 export const bannerPresets = ['crab', 'hermit-block', 'minimal', 'custom'];
 export const paneGaps = [0, 4, 8];
+// 색 세트(강조색). 값은 renderer/styles/tokens.css에 있고, 'scheme'만 터미널 스킴에서 뽑아 인라인으로 넣는다.
+export const palettes = ['nacre', 'graphite', 'ocean', 'forest', 'sunset', 'rose', 'scheme'];
+export const paletteLabels = Object.freeze({
+  nacre: '진주', graphite: '그래파이트', ocean: '오션', forest: '포레스트', sunset: '선셋', rose: '로즈', scheme: '스킴 따르기'
+});
 
 export const defaults = Object.freeze({
+  palette: 'nacre',
   syncChrome: true,
   iconPack: 'sharp-svg',
   chromeFont: 'sans',
@@ -66,6 +72,7 @@ export function normalizeRicing(raw) {
   const opacity = Number(input.terminalOpacity);
   const zoom = Number(input.uiZoom);
   return {
+    palette: palettes.includes(input.palette) ? input.palette : defaults.palette,
     syncChrome: typeof input.syncChrome === 'boolean' ? input.syncChrome : defaults.syncChrome,
     iconPack: normalizeIconPack(input.iconPack ?? defaults.iconPack),
     chromeFont: chromeFonts.includes(input.chromeFont) ? input.chromeFont : defaults.chromeFont,
@@ -100,8 +107,6 @@ export function deriveChromeTokens(schemeColors, dark = true) {
   const faintFg = mixHex(fg, bg, 0.56);
   const border = mixHex(bg, fg, dark ? 0.10 : 0.13);
   const borderStrong = mixHex(bg, fg, dark ? 0.18 : 0.22);
-  // 순수 다크·스킴 조화 활성 강조: 과한 색조 없이 포커스만 선명하게 구분한다.
-  const activeBorder = mixHex(accentHue, borderStrong, dark ? 0.28 : 0.12);
   return {
     '--background': sidebar,
     '--foreground': fg,
@@ -117,7 +122,6 @@ export function deriveChromeTokens(schemeColors, dark = true) {
     '--accent': accent,
     '--border': border,
     '--border-strong': borderStrong,
-    '--pane-border-active': activeBorder,
     '--terminal': bg,
     '--text': fg,
     '--terminal-selection': schemeColors?.selectionBackground || accent
@@ -125,6 +129,37 @@ export function deriveChromeTokens(schemeColors, dark = true) {
 }
 
 const chromeTokenNames = Object.keys(deriveChromeTokens({}, true));
+
+function luminance(hex) {
+  const rgb = parseHex(hex);
+  if (!rgb) return 0;
+  const lin = v => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
+}
+export function contrastRatio(a, b) {
+  const la = luminance(a), lb = luminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+function chroma(hex) {
+  const rgb = parseHex(hex);
+  return rgb ? Math.max(...rgb) - Math.min(...rgb) : 0;
+}
+
+// '스킴 따르기' 색 세트: 스킴의 커서가 색이 있으면 그것, 아니면 파랑·자홍·청록 중 가장 선명한 것을 강조색으로 쓴다.
+// 바탕 위 4.5:1에 못 미치면 흰색(어두운 스킴)·검정(밝은 스킴) 쪽으로 끌어올린다. 세 단은 같은 스킴의 이웃 색(자홍·청록)으로 채운다.
+export function deriveSchemeAccent(schemeColors, dark = true) {
+  const bg = schemeColors?.background || (dark ? '#111113' : '#fafafa');
+  const candidates = [schemeColors?.cursor, schemeColors?.blue, schemeColors?.magenta, schemeColors?.cyan].filter(c => parseHex(c));
+  let line = candidates.find(c => chroma(c) >= 60) || candidates.sort((a, b) => chroma(b) - chroma(a))[0] || (dark ? '#b69cff' : '#6a4bd0');
+  // 스킴 글자색 자체가 4.5:1에 못 미치는 스킴(solarized)도 있어 글자색이 아니라 흰색·검정 쪽으로 끌어올린다.
+  const lift = contrastRatio('#ffffff', bg) >= contrastRatio('#000000', bg) ? '#ffffff' : '#000000';
+  for (let step = 0; step < 20 && contrastRatio(line, bg) < 4.5; step++) line = mixHex(line, lift, 0.1);
+  const second = parseHex(schemeColors?.magenta) ? mixHex(schemeColors.magenta, line, 0.35) : line;
+  const third = parseHex(schemeColors?.cyan) ? mixHex(schemeColors.cyan, line, 0.35) : line;
+  const ink = contrastRatio('#ffffff', line) >= contrastRatio('#111113', line) ? '#ffffff' : '#111113';
+  return { '--accent-1': line, '--accent-2': second, '--accent-3': third, '--accent-ink': ink };
+}
+const accentTokenNames = ['--accent-1', '--accent-2', '--accent-3', '--accent-ink'];
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   let config;
@@ -159,6 +194,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     // tokens.css가 v4 면 토큰을 옛 styles.css 값으로 덮는다(--line-strong이 #5a5a60이 되는 등).
     const synced = config.syncChrome && !(appTheme === 'dark' && scheme.id === 'hermit-dark');
     root.dataset.syncChrome = String(synced);
+    root.dataset.palette = config.palette;
+    if (config.palette === 'scheme') {
+      for (const [k, v] of Object.entries(deriveSchemeAccent(scheme.colors, scheme.dark))) root.style.setProperty(k, v);
+    } else {
+      for (const k of accentTokenNames) root.style.removeProperty(k);
+    }
     if (synced) {
       const tokens = deriveChromeTokens(scheme.colors, scheme.dark);
       for (const [k, v] of Object.entries(tokens)) root.style.setProperty(k, v);
@@ -215,10 +256,18 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     uiDensities,
     windowMaterials,
     statusbarStyles,
+    palettes,
+    paletteLabels,
     promptThemes,
     bannerPresets,
     paneGaps,
     get: () => ({ ...config }),
+    // 꾸미기 화면의 '스킴 따르기' 카드 미리보기용: 지금 터미널 스킴에서 뽑은 강조색.
+    schemeAccent: () => {
+      const theme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+      const scheme = resolveScheme(window.hermitTerminalConfig?.get?.()?.scheme ?? 'auto', theme);
+      return deriveSchemeAccent(scheme.colors, scheme.dark);
+    },
     update,
     reset,
     apply,

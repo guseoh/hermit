@@ -126,6 +126,18 @@ UI/UX 개선안(`hermit_ui_redesign_analysis.md`, `implementation_plan.md`)을 1
 
 - **Claude 모델**: 고정 별칭 목록을 쓰지 않는다. CLI 초기화 응답의 값을 그대로 보내야 `[1m]` 같은 옵션이 보존된다.
 
+## 꾸미기 분석 PR 2: 강조색·색 세트·상태줄 스킨·꾸미기 화면 (2026-12-17)
+
+`docs/design/hermit-ui-ricing-analysis.md` 5장 B의 P1·P2·P3·P5(모두 추천안으로 결정)와 C1 일부, C2 일부를 반영했다.
+
+- **강조색과 상태색 분리.** 강조색 토큰 `--accent-1..3`, `--accent-line`, `--accent-fill`, `--accent-ink`, `--accent-gradient`, `--accent-soft`를 `renderer/styles/tokens.css`에 두었다. 옛 이름 `--pane-border-active`는 이제 `--accent-line`을 따른다(예전에는 작업 중 파랑 `#7db4ff`이고, 동기화 중에는 스킴에서 뽑았다). 진행 막대와 채팅 작업 아이콘은 `--state-working`으로 옮겼다. 포커스 테두리, 결과 위치 칩, 진행 그래프 선택, 새 탭 검색 포커스, 패널 나눔 선 호버, 현재 줄 막대, 활성 탭 밑줄(패널 하나일 때도)이 강조색이다. 옛 `--accent`는 회색 호버 채움이라 이름이 다르다.
+- **색 세트 7종.** 진주(기본), 그래파이트, 오션, 포레스트, 선셋, 로즈, 스킴 따르기. 설정 키는 `hermit-ricing-v1`의 `palette`이고 `<html data-palette>`로 단다. 스킴 따르기는 `deriveSchemeAccent`(`ricing.mjs`)가 커서·파랑·자홍·청록 중 채도 있는 색을 고르고, 바탕 위 4.5:1까지 흰색·검정 쪽으로 끌어올린 값을 인라인으로 넣는다. 보내기 단추만 그라데이션을 쓴다.
+- **상태줄 스킨.** 예전에는 `^B` 배지만 바꿔 평소에는 차이가 없었다. 이제 사용량·git 칩·컴포저·글자 크기·절전·리소스 단추 전체가 바뀐다(pipe 세로 선, powerline 화살표 칸, bracket 괄호, capsule 알약).
+- **꾸미기 화면.** 외관 탭 맨 위에 색 세트 카드(라디오 묶음, 방향키 이동)와 미니 화면 그림을 두었다.
+- **결함 하나 더.** `index.html`에서 `settings-hub.mjs`가 `ricing.mjs`보다 먼저 와서 외관 탭을 만들 때 `window.hermitRicing`이 없었다. 그래서 꾸미기(Ricing Studio) 카드가 설치본에서 통째로 보이지 않았다. `settings-hub.mjs`가 엔진을 직접 import한다.
+- 시험: `test/ui-accent-palettes.test.cjs`(세트 × 다크/라이트 대비, 모든 스킴의 스킴 따르기 대비, 축 분리, 상태줄 규칙, 카드), 실제 창 `test/smoke/zzz-ui-accent-palettes.cjs`.
+- 남은 것: 면 세트 축과 `styles.css` 옛 토큰 걷어내기(C1 나머지), 터미널 실시간 미리보기(C2 나머지), PR 3·4.
+
 ## 꾸미기 분석 PR 1: 결함과 토큰 정리 (2026-12-16)
 
 `docs/design/hermit-ui-ricing-analysis.md`(omher 대비 GUI·TUI 영역별 분석)의 5장 A를 반영했다. B(정책)·C(큰 기능)는 PR 2~4로 남았다.

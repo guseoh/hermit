@@ -213,7 +213,7 @@
   flex: 0 0 auto;
   color: var(--muted-foreground);
 }
-.chat-work-block[data-state="working"] .chat-work-state-ico { color: var(--pane-border-active); }
+.chat-work-block[data-state="working"] .chat-work-state-ico { color: var(--state-working); }
 .chat-work-block[data-state="done"] .chat-work-state-ico { color: var(--state-done); }
 .chat-work-block[data-state="failed"] .chat-work-state-ico { color: var(--status-failed); }
 .chat-work-summary-text {

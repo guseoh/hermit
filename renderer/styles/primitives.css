@@ -145,7 +145,7 @@
 
 /* ── Global Accessibility: Focus, High-Contrast, Reduced Motion ──────── */
 :focus-visible {
-  outline: 2px solid var(--state-working);
+  outline: 2px solid var(--accent-line);
   outline-offset: -1px;
 }
 
