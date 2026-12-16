@@ -32,7 +32,7 @@
   border-bottom: 1px solid var(--line-subtle);
 }
 #new-tab-menu .tab-menu-head strong {
-  font-size: 15px;
+  font-size: var(--text-lg);
   font-weight: 600;
   letter-spacing: -0.015em;
 }
@@ -41,7 +41,7 @@
   height: auto;
   margin: 0;
   padding: 10px 16px 4px;
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   line-height: 1.4;
   color: var(--ink-muted);
   white-space: nowrap;
@@ -75,7 +75,7 @@
   border-radius: var(--r-md);
   background: var(--surface-canvas);
   color: var(--ink-primary);
-  font-size: 13px;
+  font-size: var(--text-sm);
   box-shadow: none;
 }
 #new-tab-menu #new-tab-search:focus {
@@ -102,7 +102,7 @@
   content: attr(aria-label);
   display: block;
   padding: 3px 8px 4px;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 600;
   color: var(--ink-muted);
 }
@@ -118,7 +118,7 @@
   border-radius: var(--r-md);
   background: transparent;
   color: var(--ink-primary);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   text-align: left;
   box-shadow: none;
@@ -134,13 +134,13 @@
   border: 1px solid var(--line-strong);
   background: var(--surface-card);
   color: var(--ink-muted);
-  font-size: 11px;
+  font-size: var(--text-2xs);
 }
 #new-tab-menu #new-tab-no-results {
   margin: 16px;
   text-align: center;
   color: var(--ink-muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 /* ── Compact Model & Reasoning Effort Popover (V4-Model.png) ─────────── */
@@ -171,11 +171,11 @@
   width: 28px;
   height: 28px;
   color: var(--ink-secondary);
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 .composer-model-popover .cmp-effort-label {
   text-align: center;
-  font-size: 18px;
+  font-size: var(--text-xl);
   font-weight: 650;
   letter-spacing: -0.02em;
   color: var(--ink-primary);
@@ -191,7 +191,7 @@
   border-radius: var(--r-sm);
   background: transparent;
   color: var(--ink-secondary);
-  font-size: 14px;
+  font-size: var(--text-base);
   box-shadow: none;
 }
 .composer-model-popover .cmp-effort-reset:hover:not(:disabled) {
@@ -208,7 +208,7 @@
   border-radius: var(--r-sm);
   background: transparent;
   color: var(--ink-secondary);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 500;
   box-shadow: none;
 }
@@ -289,7 +289,7 @@
   width: 100%;
   display: flex;
   justify-content: space-between;
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   color: var(--ink-muted);
   padding: 0 2px;
 }
@@ -298,7 +298,7 @@
 .composer-model-popover .cmp-pop-details {
   border-top: 1px solid var(--line-subtle);
   padding-top: 8px;
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   color: var(--ink-muted);
 }
 .composer-model-popover .cmp-pop-details summary {
@@ -323,7 +323,7 @@
   background: var(--surface-card);
   display: grid;
   gap: 4px;
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 .composer-model-popover .cmp-model-summary > div {
   display: flex;
@@ -335,7 +335,7 @@
   padding: 6px 8px;
   border-radius: var(--r-xs);
   background: var(--surface-canvas);
-  font: 11px/1.4 var(--mono);
+  font: var(--text-2xs)/1.4 var(--mono);
   color: var(--ink-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -352,7 +352,7 @@
 }
 .composer-model-popover .cmp-model-actions .cmp-apply-scope {
   margin-right: auto;
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   color: var(--ink-muted);
 }
 .composer-model-popover .cmp-model-actions button {
@@ -360,7 +360,7 @@
   min-height: 30px;
   padding: 0 12px;
   border-radius: var(--r-sm);
-  font-size: 12px;
+  font-size: var(--text-xs);
   border: 0;
   background: transparent;
   color: var(--ink-secondary);
@@ -400,7 +400,7 @@
   border-radius: var(--r-sm);
   background: transparent;
   color: var(--ink-primary);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   box-shadow: none;
 }
 .composer-model-popover .cmp-pop-row:hover {

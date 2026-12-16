@@ -42,7 +42,7 @@
 
 .tui-glyph {
   font-family: var(--nerd-font);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1;
   display: inline-grid;
   place-items: center;
@@ -55,12 +55,12 @@
 }
 .tui-glyph-ascii {
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: var(--text-3xs);
   letter-spacing: -0.04em;
   font-weight: 600;
 }
 .file-devicon {
-  font-size: 12px;
+  font-size: var(--text-xs);
   min-width: 15px;
   opacity: 0.92;
 }
@@ -140,7 +140,7 @@
 /* 한글 라벨(절전 허용·리소스·컴포저)은 본문 글꼴로, 숫자·배지·브랜치만 고정폭으로 쓴다. */
 #agent-usage {
   font-family: var(--font);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   gap: 0 6px;
   padding: 0 0 0 6px;
 }
@@ -154,7 +154,7 @@
   height: 17px;
   padding: 0 5px;
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: var(--text-3xs);
   font-weight: 500;
   letter-spacing: 0.03em;
   color: var(--faint-foreground);
@@ -193,7 +193,7 @@
   background: var(--agent-question);
   color: var(--ink-on-state);
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: var(--text-3xs);
   font-weight: 700;
   cursor: pointer;
   flex: 0 0 auto;
@@ -286,7 +286,7 @@ body.broadcast-input .workspace-panel {
   background: transparent;
   color: var(--muted-foreground);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   border-radius: var(--radius-sm);
   max-width: 240px;
   overflow: hidden;
@@ -300,7 +300,7 @@ body.broadcast-input .workspace-panel {
 #terminal-state-filter .state-chip {
   border-radius: var(--radius-sm);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--text-2xs);
 }
 button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea {
   box-shadow: none;
@@ -309,7 +309,7 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
 /* ── 상태바 Aa 퀵 줌 칩 & 미니 팝오버 ──────────────────────────────── */
 .zoom-control-chip {
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--muted-foreground);
   padding: 0 6px !important;
 }
@@ -344,7 +344,7 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
   border: 0;
   justify-content: center !important;
   color: var(--muted-foreground);
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 1;
 }
 #zoom-control-popover .zoom-pop-close:hover { color: var(--foreground); background: var(--accent); }
@@ -364,12 +364,12 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--muted-foreground);
 }
 .zoom-pop-val {
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--foreground);
   font-weight: 600;
 }
@@ -389,7 +389,7 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
   min-height: 24px;
   height: 24px;
   padding: 0 7px;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-family: var(--mono);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
@@ -420,7 +420,7 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--muted-foreground);
   cursor: pointer;
   margin-top: 2px;
@@ -433,7 +433,7 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
   height: 28px;
   margin-bottom: 6px;
   padding: 0 8px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--canvas);
@@ -441,7 +441,7 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
 }
 .settings-backup-btn {
   margin-right: auto;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .settings-backup-btn + .settings-backup-btn {
   margin-right: auto;
@@ -486,7 +486,7 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
   color: var(--ink-primary);
 }
 .ricing-palette-name {
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
   padding-left: 2px;
 }
