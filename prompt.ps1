@@ -116,6 +116,20 @@ function global:Format-HermitBuiltinPrompt([string]$Theme, [string]$Directory, [
     $branch = Get-HermitFastGitBranch $Directory
     $durText = if ($ElapsedMs -ge 1000) { " $dim$([math]::Round($ElapsedMs / 1000.0, 1))s$reset" } elseif ($ElapsedMs -ge 500) { " $dim${ElapsedMs}ms$reset" } else { '' }
     $arrowColor = if ($Succeeded) { $green } else { $red }
+    if ($Theme -eq 'sora') {
+        # '소라'(기본): 앱 색 세트의 강조색 두 단을 truecolor로 쓴다(HERMIT_PROMPT_ACCENT='r;g;b|r;g;b', 새 터미널부터).
+        # 경로는 첫 단, 브랜치는 둘째 단과 브랜치 글리프(앱에 넣은 Symbols Nerd Font Mono), 실패하면 화살표만 빨강.
+        $c1 = $cyan; $c2 = $magenta
+        $accent = $env:HERMIT_PROMPT_ACCENT
+        if ($accent -match '^\d{1,3};\d{1,3};\d{1,3}\|\d{1,3};\d{1,3};\d{1,3}$') {
+            $stops = $accent.Split('|')
+            $c1 = "$e[38;2;$($stops[0])m"; $c2 = "$e[38;2;$($stops[1])m"
+        }
+        $glyph = [char]0xE0A0
+        $brText = if ($branch) { " $c2$glyph $branch$reset" } else { '' }
+        $soraArrow = if ($Succeeded) { $c1 } else { $red }
+        return "$e[1m$c1$displayPath$reset$brText$durText`n$soraArrow❯ $reset"
+    }
     if ($Theme -eq 'compact') {
         $br = if ($branch) { ":$magenta$branch$cyan" } else { '' }
         return "$dim[$cyan$displayPath$br$dim]$durText $arrowColor>$([char]32)$reset"
@@ -151,7 +165,7 @@ function global:prompt {
     }
     $directory = if ((Get-Location).Provider.Name -eq 'FileSystem') { (Get-Location).ProviderPath } else { '' }
     $promptTheme = $env:HERMIT_PROMPT_THEME
-    if ($promptTheme -in @('hermit', 'powerline', 'compact')) {
+    if ($promptTheme -in @('sora', 'hermit', 'powerline', 'compact')) {
         $rendered = Format-HermitBuiltinPrompt $promptTheme $directory ([bool]$WorkbenchSucceeded) $elapsed
     } else {
         $rendered = & $global:WorkbenchOriginalPrompt

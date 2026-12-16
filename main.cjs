@@ -1003,8 +1003,9 @@ app.whenReady().then(() => {
   function startTerminal(id, file, args, { cwd, cols, rows }, extraEnv = {}, meta = null) {
     const term = 'xterm-256color';
     // 터미널 환경(HERMIT_ENV·HERMIT_PANE_ID·HERMIT_SPACE·HERMIT_STATUS_FILE…)은 main/terminal-launch.cjs와 같은 모양.
-    const promptTheme = windowChrome.getPromptTheme?.() || 'hermit';
-    const env = require('./main/terminal-launch.cjs').terminalEnv({ id, cwd, promptTheme, statusFile: statusServer?.file ?? null, extra: extraEnv });
+    const promptTheme = windowChrome.getPromptTheme?.() || 'sora';
+    const promptAccent = windowChrome.getPromptAccent?.() || '';
+    const env = require('./main/terminal-launch.cjs').terminalEnv({ id, cwd, promptTheme, promptAccent, statusFile: statusServer?.file ?? null, extra: extraEnv });
     if (serviceHost?.usable()) return startServiceTerminal(id, { file, args, cwd, cols, rows, env, meta });
     const lease = executionRuntime.reserve('pty', id, cwd);
     let session;

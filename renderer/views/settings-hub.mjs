@@ -701,6 +701,7 @@ function buildAppearancePane() {
     const opacityInput = numberInput(ricing().terminalOpacity, { min: 80, max: 100, step: 5 }, v => setR({ terminalOpacity: v }), '터미널 불투명도(%)');
     const statusSeg = segmented('상태줄 스킨', [['pipe', '파이프'], ['powerline', 'Powerline'], ['bracket', '브래킷'], ['capsule', '캡슐']], ricing().statusbarStyle, v => setR({ statusbarStyle: v }));
     const promptSel = select([
+      ['sora', '소라 (강조색 2줄)'],
       ['hermit', 'Hermit 2줄 클린'],
       ['powerline', 'Powerline 배지'],
       ['compact', '컴팩트 1줄'],
@@ -862,6 +863,8 @@ function buildTerminalPane() {
   const boldWeight = select([['bold', '굵게'], ['500', '500'], ['600', '600'], ['700', '700'], ['800', '800'], ['normal', '보통']], 'bold', value => update({ fontWeightBold: value }), '굵은 글자 굵기');
   const cursor = segmented('커서 모양', [['block', '블록'], ['bar', '막대'], ['underline', '밑줄']], 'block', value => update({ cursorStyle: value }));
   const blink = toggle(true, value => update({ cursorBlink: value }), '커서 깜빡임');
+  const accentCursor = toggle(true, value => update({ accentCursor: value }), '커서를 강조색으로');
+  const contrastBoost = toggle(true, value => update({ contrastBoost: value }), '글자 대비 보정');
   const inactive = select([['outline', '테두리'], ['block', '블록'], ['bar', '막대'], ['underline', '밑줄'], ['none', '숨김']], 'outline', value => update({ cursorInactiveStyle: value }), '포커스 없을 때 커서');
   const padding = segmented('안쪽 여백', [['compact', '컴팩트'], ['normal', '기본'], ['relaxed', '여유']], 'normal', value => update({ padding: value }));
   const scrollback = numberInput(20000, { min: 5000, max: 100000, step: 1000 }, value => update({ scrollback: value }), '스크롤백 줄 수');
@@ -942,6 +945,8 @@ function buildTerminalPane() {
     card('커서와 화면',
       row('커서 모양', '', cursor),
       row('커서 깜빡임', '', blink),
+      row('커서를 강조색으로', '꾸미기 색 세트의 강조색을 커서에 씁니다. 커서 색을 직접 바꿨으면 그 색이 먼저입니다.', accentCursor),
+      row('글자 대비 보정', '흐린 글자를 바탕 위에서 읽히게(4.5:1) 밝기만 끌어올립니다. 끄면 스킴 색 그대로입니다.', contrastBoost),
       row('포커스 없을 때 커서', '', inactive),
       row('안쪽 여백', '', padding),
       row('스크롤백', '터미널이 기억하는 줄 수(5,000~100,000)', scrollback),
@@ -971,6 +976,8 @@ function buildTerminalPane() {
     boldWeight.value = value.fontWeightBold;
     cursor.sync(value.cursorStyle);
     blink.checked = value.cursorBlink;
+    accentCursor.checked = value.accentCursor;
+    contrastBoost.checked = value.contrastBoost;
     inactive.value = value.cursorInactiveStyle;
     padding.sync(value.padding);
     scrollback.value = value.scrollback;

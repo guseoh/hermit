@@ -279,7 +279,7 @@ contextBridge.exposeInMainWorld('workbench', {
   themeGet: () => ipcRenderer.invoke('theme-get'),
   themeSet: source => ipcRenderer.invoke('theme-set', source),
   windowChromeSet: payload => ipcRenderer.invoke('window-chrome-set', payload),
-  setPromptTheme: theme => ipcRenderer.invoke('prompt-theme-set', theme),
+  setPromptTheme: (theme, accent) => ipcRenderer.invoke('prompt-theme-set', theme, accent),
   onThemeChanged: callback => {
     const listener = (_event, state) => callback(state);
     ipcRenderer.on('theme-changed', listener);

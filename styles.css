@@ -22,6 +22,29 @@
   font-style: normal;
   font-display: swap;
 }
+/* 터미널 글꼴(꾸미기 분석 PR 4): 한글 고정폭 D2Coding(OFL)과 아이콘 전용 Symbols Nerd Font Mono(MIT)를 앱에 넣는다.
+ * 설치된 같은 글꼴이 있으면 그것을 먼저 쓴다(local). 라이선스는 assets/fonts/LICENSE-*.txt. */
+@font-face {
+  font-family: 'D2Coding';
+  src: local('D2Coding'), url('assets/fonts/D2Coding-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'D2Coding';
+  src: local('D2Coding Bold'), local('D2CodingBold'), url('assets/fonts/D2Coding-Bold.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Symbols Nerd Font Mono';
+  src: local('Symbols Nerd Font Mono'), url('assets/fonts/SymbolsNerdFontMono-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
 
 /* ── 2. Tokens ────────────────────────────────────────────────────────────── */
 :root {
@@ -118,7 +141,8 @@
   /* Type: 14 body/dialogs · 13 dense rows · 12 sub text · 11 captions · 10 badges */
   --font: 'Geist', 'Pretendard Variable', 'Segoe UI Variable Text', 'Segoe UI', 'Malgun Gothic', sans-serif;
   --mono: 'Cascadia Mono', 'Cascadia Code', 'D2Coding', 'Pretendard Variable', Consolas, monospace; /* Pretendard covers Hangul */
-  --terminal-font: 'MesloLGS Nerd Font', 'Cascadia Mono', Consolas, monospace;
+  /* 영문은 설치된 Meslo → Cascadia → Consolas, 아이콘(사설 영역 글리프)은 앱에 넣은 Symbols Nerd Font Mono. 한글은 fontStack이 D2Coding을 붙인다. */
+  --terminal-font: 'MesloLGS Nerd Font', 'Cascadia Mono', Consolas, 'Symbols Nerd Font Mono', monospace;
   --text-base: 14px;
   --text-sm: 13px;
   --text-xs: 12px;
