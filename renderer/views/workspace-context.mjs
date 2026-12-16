@@ -102,23 +102,43 @@ function mount(area) {
   });
   row.append(location,branch,tools);
   area.strip.closest('.pane-tabbar').after(row);
-  const view = { row, location, folder, branch, ref, terminal, chat, zoom, more };
+  const view = { row, location, folder, branch, ref, tools, terminal, chat, zoom, more };
   controls.set(area, view);
   return view;
+}
+
+// 경로 줄 접기(꾸미기 contextBar): 접으면 도구 묶음을 탭 줄의 오른쪽(⋯ 앞)으로 옮긴다.
+const collapsed = () => window.hermitRicing?.get?.().contextBar === 'collapsed';
+
+function placeTools(area, v, show) {
+  const bar = area.strip.closest('.pane-tabbar');
+  if (collapsed()) {
+    v.row.hidden = true;
+    if (v.tools.parentElement !== bar) bar.insertBefore(v.tools, area.actions);
+    v.tools.hidden = !show;
+  } else {
+    v.tools.hidden = false;
+    if (v.tools.parentElement !== v.row) v.row.append(v.tools);
+    v.row.hidden = !show;
+  }
 }
 
 function sync(area) {
   if (!area?.strip?.isConnected || !area.strip.closest('.pane-tabbar')) return;
   const v = controls.get(area) ?? mount(area);
   const tab = area.current;
-  v.row.hidden = !tab?.activePane && !tab?.isAgentChat;
-  if (v.row.hidden) return;
+  const show = Boolean(tab?.activePane || tab?.isAgentChat);
+  placeTools(area, v, show);
+  if (!show) return;
   const cwd = tab.activePane?.promptDirectory || tab.activePane?.cwd || tab.cwd || '';
   const provider = tabEffectiveLauncher(tab);
   const branch = tab.task?.worktree?.branch || gitHeadFor(cwd)?.branch;
   const name = cwd.split(/[\\/]/).filter(Boolean).at(-1) || '작업 폴더 미지정';
   if (v.folder.textContent !== name) v.folder.textContent = name;
   v.location.title = cwd;
+  // 탭 제목에 이미 같은 폴더 이름이 보이면 경로 줄에서는 빼고 브랜치·도구만 남긴다(같은 이름이 화면에 겹겹이 나오던 것).
+  const tabTitle = area.strip.querySelector('.work-tab[data-active=true] .work-tab-label')?.textContent?.trim().toLowerCase() ?? '';
+  v.location.hidden = Boolean(cwd) && tabTitle !== '' && tabTitle.includes(name.toLowerCase());
   v.branch.hidden = !branch;
   if (v.ref.textContent !== (branch || '')) v.ref.textContent = branch || '';
   v.branch.title = branch || '';
@@ -133,4 +153,5 @@ function sync(area) {
   else v.more.removeAttribute('aria-expanded');
 }
 window.hermitWorkspaceContext = { sync };
+document.addEventListener('hermit-ricing-change', () => { for (const panel of leaves()) sync(panel.workArea); });
 for (const panel of leaves()) sync(panel.workArea);

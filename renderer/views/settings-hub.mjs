@@ -699,6 +699,8 @@ function buildAppearancePane() {
     const dimInput = numberInput(ricing().inactiveDim, { min: 0, max: 25, step: 5 }, v => setR({ inactiveDim: v }), '비활성 패인 디밍(%)');
     const matSeg = segmented('창 재질', [['none', '기본'], ['mica', 'Mica'], ['acrylic', 'Acrylic']], ricing().windowMaterial, v => setR({ windowMaterial: v }));
     const opacityInput = numberInput(ricing().terminalOpacity, { min: 80, max: 100, step: 5 }, v => setR({ terminalOpacity: v }), '터미널 불투명도(%)');
+    const contextSeg = segmented('경로 줄', [['full', '펼침'], ['collapsed', '접기']], ricing().contextBar, v => setR({ contextBar: v }));
+    const motionToggle = toggle(ricing().motion === 'on', v => setR({ motion: v ? 'on' : 'off' }), '상태 움직임');
     const statusSeg = segmented('상태줄 스킨', [['pipe', '파이프'], ['powerline', 'Powerline'], ['bracket', '브래킷'], ['capsule', '캡슐']], ricing().statusbarStyle, v => setR({ statusbarStyle: v }));
     const promptSel = select([
       ['hermit', 'Hermit 2줄 클린'],
@@ -778,6 +780,8 @@ function buildAppearancePane() {
       row('비활성 패인 디밍 (%)', '포커스되지 않은 패인의 명도를 살짝 낮춥니다 (0~25%).', dimInput),
       row('Windows 11 창 재질', 'Mica 또는 Acrylic 반투명 배경 효과.', matSeg),
       row('터미널 불투명도 (%)', '터미널 화면 불투명도 (80~100%).', opacityInput),
+      row('패널 경로 줄', '접으면 탭 줄 아래 줄을 숨기고 터미널·채팅·분할 같은 도구를 탭 줄 오른쪽에 둡니다.', contextSeg),
+      row('상태 움직임', '작업 중·승인 대기·안 본 완료 표시와 메뉴 열림에만 움직임을 씁니다. Windows의 애니메이션 끄기 설정을 따릅니다.', motionToggle),
       row('하단 상태줄 스킨', '상태줄 항목 전체의 모양: 세로 선, Powerline 화살표, 괄호, 알약.', statusSeg),
       row('내장 PowerShell 프롬프트', '새로 여는 PowerShell 5.1/7에 적용되는 프롬프트 테마.', promptSel),
       row('시작 화면 ASCII 배너', '빈 패널에 표시되는 터미널 아트 배너.', bannerSel),
@@ -801,6 +805,8 @@ function buildAppearancePane() {
       matSeg.sync(r.windowMaterial);
       opacityInput.value = r.terminalOpacity;
       statusSeg.sync(r.statusbarStyle);
+      contextSeg.sync(r.contextBar);
+      motionToggle.checked = r.motion === 'on';
       promptSel.value = r.promptTheme;
       bannerSel.value = r.bannerPreset;
       if (window.hermitPrefix) prefixSel.value = currentPrefix();

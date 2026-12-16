@@ -83,6 +83,20 @@
 .workspace-panel[data-focused="true"] {
   border-color: transparent;
 }
+/* 나뉜 화면의 포커스 패널(꾸미기 분석 PR 3): 위 가장자리 2px 강조선과 둘레의 옅은 강조 1px. 본문은 덮지 않는다.
+ * 패널이 하나일 때는 표시하지 않는다(입력이 갈 곳이 하나뿐). */
+.workspace-split .workspace-panel[data-focused="true"] {
+  border-color: color-mix(in srgb, var(--accent-line) 38%, var(--line-subtle));
+}
+.workspace-split .workspace-panel[data-focused="true"]::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  background: var(--accent-line);
+  z-index: 3;
+  pointer-events: none;
+}
 /* 터미널 불투명도는 바탕색 알파로 처리한다(terminal-config.mjs의 backgroundAlpha). 예전에는 화면 전체에 opacity를 걸어 글자까지 옅어졌다. */
 .workspace-panel:not([data-focused="true"]) .terminal-pane {
   opacity: calc(1 - var(--inactive-dim));
@@ -519,4 +533,46 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
   height: 14px;
   border-radius: 50%;
   background: linear-gradient(120deg, var(--accent-1), var(--accent-2) 55%, var(--accent-3));
+}
+
+/* ── 상태 움직임(꾸미기 분석 PR 3, 설정 motion) ─────────────────────────────
+ * 움직임은 상태 신호에만 쓴다: 작업 중(줄 상태 글자를 훑는 빛), 승인 대기(왼쪽 막대 맥박),
+ * 안 본 완료(점 두 번 맥박), 메뉴 열림(짧게 떠오름). 장식용 움직임은 넣지 않는다.
+ * data-motion=off이거나 OS의 '애니메이션 효과 끄기'(prefers-reduced-motion)면 모두 멈춘다. */
+@keyframes hermit-text-sweep {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+@keyframes hermit-bar-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+@keyframes hermit-dot-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--unread) 55%, transparent); }
+  100% { box-shadow: 0 0 0 6px transparent; }
+}
+@keyframes hermit-pop-in {
+  from { opacity: 0; transform: translateY(-3px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-motion=on] #terminal-rows .terminal-row-2l:is([data-state=working], [data-state=running]) .terminal-status {
+    background: linear-gradient(90deg, var(--state-working) 0%, var(--state-working) 40%,
+      color-mix(in srgb, var(--state-working) 35%, var(--ink-primary)) 50%, var(--state-working) 60%, var(--state-working) 100%);
+    background-size: 200% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: hermit-text-sweep 2.4s linear infinite;
+  }
+  :root[data-motion=on] #terminal-rows:not([data-one-line=true]) .terminal-row-2l[data-current=true][data-state=waiting]::after {
+    animation: hermit-bar-pulse 1.6s ease-in-out infinite;
+  }
+  :root[data-motion=on] #terminal-rows .terminal-row-2l[data-unread=true] .terminal-unread-dot {
+    animation: hermit-dot-pulse 1.2s ease-out 2;
+  }
+  :root[data-motion=on] :is(.context-menu, .status-menu, #new-tab-menu):popover-open,
+  :root[data-motion=on] #new-tab-menu[open] {
+    animation: hermit-pop-in 120ms var(--ease, ease-out);
+  }
 }
