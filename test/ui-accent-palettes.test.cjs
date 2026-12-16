@@ -7,7 +7,8 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 const root = path.join(__dirname, '..');
-const read = rel => fs.readFileSync(path.join(root, rel), 'utf8');
+// 릴리스 CI(Windows)는 CRLF로 체크아웃한다. 여러 줄 선택자를 찾으므로 줄 끝을 LF로 맞춘다.
+const read = rel => fs.readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n');
 const tokens = read('renderer/styles/tokens.css');
 const load = rel => import(pathToFileURL(path.join(root, rel)).href);
 
