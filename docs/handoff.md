@@ -126,6 +126,12 @@ UI/UX 개선안(`hermit_ui_redesign_analysis.md`, `implementation_plan.md`)을 1
 
 - **Claude 모델**: 고정 별칭 목록을 쓰지 않는다. CLI 초기화 응답의 값을 그대로 보내야 `[1m]` 같은 옵션이 보존된다.
 
+## 꾸미기 분석 C6: 글자 크기 단계 정리 (2026-12-17)
+
+- CSS(`styles.css`, `renderer/styles/*.css`)의 `font-size`와 `font` 단축 표기에 숫자로 쓴 글자 크기 395곳을 토큰으로 바꿨다. 토큰은 `--text-xl` 20, `--text-lg` 16(새로 추가), `--text-base` 14, `--text-sm` 13, `--text-xs` 12, `--text-2xs` 11, `--text-3xs` 10px다.
+- 바꾸는 규칙(사용자 결정): 반 단계는 한 단 위로(10.5→11, 11.5→12, 12.5→13, 13.5→14), 9·9.5px는 10px, 15·16px는 16px, 18~22px는 20px. 메모 마크다운 제목은 단계가 겹치지 않게 h1 20 / h2 16 / h3 14로 따로 맞췄다. `font` 단축 표기의 줄 높이(`/18px`)는 건드리지 않았다.
+- `test/ui-type-scale.test.cjs`가 숫자로 직접 쓴 글자 크기가 다시 생기면 실패한다(`var(--text-xs, 12px)` 같은 대체값은 허용). JS가 인라인으로 넣는 글자 크기는 대상이 아니다.
+
 ## 꾸미기 분석 PR 4: 터미널 글꼴·대비·커서·소라 프롬프트·배너 (2026-12-17)
 
 `docs/design/hermit-ui-ricing-analysis.md` 5장의 P6·P7·P9(추천안으로 결정)와 C5 일부를 반영했다.

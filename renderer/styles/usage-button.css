@@ -15,7 +15,7 @@
   column-gap: 4px; row-gap: 2px; line-height: 1;
 }
 .usage-agent .usage-pct { font-family: var(--mono); font-size: var(--text-2xs); font-weight: 600; color: var(--foreground); font-variant-numeric: tabular-nums; }
-.usage-agent .usage-label { font-family: var(--mono); font-size: 10px; color: var(--faint-foreground); }
+.usage-agent .usage-label { font-family: var(--mono); font-size: var(--text-3xs); color: var(--faint-foreground); }
 .usage-mini-bar {
   display: flex;
   grid-row: 2;

@@ -35,9 +35,10 @@ test('사이드바: 현재 줄 한 겹, 글자 크기는 토큰 단계, 아이�
   const css = read('renderer/styles/sidebar.css');
   const current = /\.terminal-row-2l\[data-current=true\] \{([^}]*)\}/.exec(css)[1];
   assert.doesNotMatch(current, /box-shadow|border-color/, '현재 줄에 테두리·그림자를 다시 겹치지 않는다');
-  for (const m of css.matchAll(/#terminal-rows \.terminal-row-2l[^{]*\{[^}]*font-size: ([\d.]+)px/g)) {
-    assert.ok([10, 11, 12, 13, 14].includes(Number(m[1])), '줄 글자 크기 ' + m[1] + 'px는 토큰 단계가 아니다');
-  }
+  // 줄 글자 크기는 토큰 단계(C6 뒤로는 --text-*)만 쓴다.
+  const sizes = [...css.matchAll(/#terminal-rows \.terminal-row-2l[^{]*\{[^}]*font-size: ([^;]+);/g)].map(m => m[1]);
+  assert.ok(sizes.length >= 3, JSON.stringify(sizes));
+  for (const value of sizes) assert.match(value, /^var\(--text-(sm|xs|2xs)\)$/, '줄 글자 크기 ' + value);
   const { rowTint } = await load('renderer/views/sidebar-row.mjs');
   const profiles = [{ id: 'p', accent: '#f43f5e' }];
   const spaces = { 'c:\\work': '#4ade80' };
