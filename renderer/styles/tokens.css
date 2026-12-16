@@ -26,6 +26,7 @@
   --state-done: #63d6aa;        /* completed, diff add */
   --state-waiting: #f0b866;     /* approval / gate / input needed */
   --state-failed: #ef8a90;      /* failure, diff delete */
+  --ink-on-state: #111113;      /* text on a filled amber/yellow state badge, both themes */
 
   /* ── Provider Brand Marks (Icons only, never chrome decoration) ──────── */
   --brand-claude: #e58962;
@@ -121,7 +122,8 @@
 
 /* Respect terminal-scheme chrome sync when explicitly opted in */
 :root[data-sync-chrome=true] {
-  --surface-canvas: var(--background);
+  /* 본문 면은 스킴 바탕(--canvas)을 따른다. --background에는 동기화가 사이드바 색을 넣어 본문과 크롬이 같은 색이 됐다. */
+  --surface-canvas: var(--canvas, var(--background));
   --surface-shell: var(--sidebar, var(--card));
   --surface-card: var(--secondary, var(--muted));
   --surface-float: var(--popover, var(--card));

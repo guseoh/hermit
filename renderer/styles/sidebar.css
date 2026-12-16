@@ -88,6 +88,15 @@
 #workspaces-panel .project-search:focus-within #search-tasks {
   display: none;
 }
+/* 좁은 사이드바(기본 228px 포함)에서는 단축키 칩을 숨겨 안내문이 잘리지 않게 한다(칩 자리 54px를 늘 비워 `검ㅅ`로 잘렸다). */
+@container project-panel (max-width: 270px) {
+  #workspaces-panel .project-search #search-tasks {
+    display: none;
+  }
+  #workspaces-panel .project-search input#project-search {
+    padding-right: 10px;
+  }
+}
 
 /* ── 3-View Recessed Segmented Pill Control (프로젝트 | 에이전트 | 셸) ── */
 #workspaces-panel #terminal-view #session-views {

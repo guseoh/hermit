@@ -96,7 +96,13 @@ export function effectiveFontSize(config, { override, splitCount = 1 } = {}) {
 }
 
 // xterm Terminal 옵션. scheme은 프로필이 정한 스킴(있으면)이 설정보다 앞선다.
-export function terminalOptions(config, { appTheme = 'dark', baseFont, scheme, fontSizeOverride, splitCount = 1 } = {}) {
+// backgroundAlpha(꾸미기의 터미널 불투명도, 0.8~1): 1보다 작으면 바탕색에만 알파를 넣는다. 예전에는 CSS opacity로
+// 화면 전체를 흐려 글자까지 옅어졌다. xterm은 allowTransparency가 켜져야 알파 바탕을 그린다.
+export function terminalOptions(config, { appTheme = 'dark', baseFont, scheme, fontSizeOverride, splitCount = 1, backgroundAlpha = 1 } = {}) {
+  const theme = withScrollbarColors(schemeTheme(scheme ?? config.scheme, appTheme, scheme ? {} : config.overrides));
+  const alpha = Number.isFinite(backgroundAlpha) ? Math.max(0, Math.min(1, backgroundAlpha)) : 1;
+  const translucent = alpha < 1 && Boolean(withAlpha(theme.background, alpha));
+  if (translucent) theme.background = withAlpha(theme.background, alpha);
   return {
     fontFamily: fontStack(config, baseFont),
     fontSize: effectiveFontSize(config, { override: fontSizeOverride, splitCount }),
@@ -109,7 +115,8 @@ export function terminalOptions(config, { appTheme = 'dark', baseFont, scheme, f
     cursorInactiveStyle: config.cursorInactiveStyle,
     scrollback: config.scrollback,
     overviewRuler: { width: scrollbarWidths[config.scrollbar] ?? scrollbarWidths.thin },
-    theme: withScrollbarColors(schemeTheme(scheme ?? config.scheme, appTheme, scheme ? {} : config.overrides))
+    allowTransparency: translucent,
+    theme
   };
 }
 
@@ -274,7 +281,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       baseFont: baseFont(),
       scheme: paneScheme(pane),
       fontSizeOverride: pane?.fontSizeOverride,
-      splitCount
+      splitCount,
+      backgroundAlpha: (window.hermitRicing?.get?.().terminalOpacity ?? 100) / 100
     });
   }
 
@@ -298,6 +306,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (typeof scheduleFit === 'function') scheduleFit();
     for (const listener of listeners) listener(config);
   }
+
+  // 꾸미기의 터미널 불투명도가 바뀌면 바탕 알파를 다시 넣는다.
+  let lastOpacity = null;
+  document.addEventListener('hermit-ricing-change', event => {
+    const opacity = event.detail?.terminalOpacity;
+    if (opacity === lastOpacity) return;
+    lastOpacity = opacity;
+    for (const pane of allPanes()) applyToPane(pane);
+  });
 
   function update(patch) {
     config = normalizeConfig({ ...config, ...patch, overrides: { ...config.overrides, ...(patch?.overrides ?? {}) } });

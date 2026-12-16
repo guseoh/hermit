@@ -365,11 +365,7 @@ body:not(.collapsed-results-panel) #show-changes, body:not(.collapsed-workspaces
   position: relative; display: flex; min-width: 80px; height: 100%;
   background: transparent; border-right: 1px solid var(--border);
 }
-.work-tab[data-active=true] { background: var(--canvas); }
-.work-tab[data-active=true]::after { content: ""; position: absolute; inset: auto 0 -1px; height: 1px; background: var(--canvas); }
-.workspace-panel[data-focused=true] .work-tab[data-active=true]::before {
-  content: ""; position: absolute; inset: 0 0 auto; height: 2px; background: var(--foreground); opacity: .85;
-}
+/* 활성 탭의 바탕·밑줄·포커스 표시는 renderer/styles/shell.css 한 곳에서 정한다. */
 .work-tab button {
   min-height: 0; height: 100%; padding: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent;
   color: var(--muted-foreground); font-weight: 400;
@@ -1766,7 +1762,7 @@ dialog {
   width: min(400px, calc(100vw - 32px)); padding: 24px; color: var(--foreground); font-size: var(--text-base);
   background: var(--dialog-surface); border: 1px solid var(--border-strong); border-radius: var(--radius-xl); box-shadow: var(--shadow-notice);
 }
-dialog::backdrop { background: var(--overlay); backdrop-filter: blur(2px); }
+dialog::backdrop { background: var(--overlay); } /* 솔리드 매트: 흐림 없이 막만 깐다 */
 dialog form { display: grid; gap: 12px; }
 dialog h2 { margin: 0 0 2px; font-size: 16px; font-weight: 600; }
 dialog p { margin: 0; }

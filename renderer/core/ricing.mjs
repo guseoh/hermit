@@ -145,7 +145,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     root.dataset.uiDensity = config.uiDensity;
     root.dataset.statusbarStyle = config.statusbarStyle;
     root.dataset.windowMaterial = config.windowMaterial;
-    root.dataset.syncChrome = String(config.syncChrome);
     root.style.setProperty('--pane-gap', config.paneGap + 'px');
     root.style.setProperty('--inactive-dim', (config.inactiveDim / 100).toFixed(2));
     root.style.setProperty('--terminal-opacity', (config.terminalOpacity / 100).toFixed(2));
@@ -156,7 +155,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const scheme = resolveScheme(termCfg?.scheme ?? 'auto', appTheme);
 
     root.dataset.hermitDark = String(scheme.id === 'hermit-dark');
-    if (config.syncChrome && !(appTheme === 'dark' && scheme.id === 'hermit-dark')) {
+    // 실제로 스킴 색을 크롬에 입힐 때만 동기화 표시를 단다. hermit-dark처럼 건너뛰는 경우에 달면
+    // tokens.css가 v4 면 토큰을 옛 styles.css 값으로 덮는다(--line-strong이 #5a5a60이 되는 등).
+    const synced = config.syncChrome && !(appTheme === 'dark' && scheme.id === 'hermit-dark');
+    root.dataset.syncChrome = String(synced);
+    if (synced) {
       const tokens = deriveChromeTokens(scheme.colors, scheme.dark);
       for (const [k, v] of Object.entries(tokens)) root.style.setProperty(k, v);
       window.workbench?.windowChromeSet?.({

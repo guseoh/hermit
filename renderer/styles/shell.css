@@ -147,7 +147,8 @@ body.compact-workspaces-panel #window-bar .window-project > span:nth-child(2) {
 
 /* Collapsed right panel: reserve space on rightmost tabbar so tabs never sit under right tools/caption */
 body.collapsed-results-panel #panel-tree > .workspace-panel > .pane-tabbar,
-body.collapsed-results-panel #panel-tree > .panel-split.horizontal > :last-child .pane-tabbar {
+body.collapsed-results-panel #panel-tree > .workspace-split[data-axis=horizontal] > .workspace-panel:last-child > .pane-tabbar,
+body.collapsed-results-panel #panel-tree > .workspace-split[data-axis=horizontal] > .workspace-split[data-axis=vertical]:last-child > :first-child .pane-tabbar {
   padding-right: calc(var(--caption-w) + 122px);
 }
 body.collapsed-workspaces-panel #window-bar {
@@ -181,6 +182,11 @@ body.collapsed-workspaces-panel .workspace-panel:first-child > .pane-tabbar {
 .workspace-panel .pane-tabbar .work-tab {
   -webkit-app-region: no-drag;
 }
+/* 맨 위 줄에 닿지 않는 패널(아래로 나눈 쪽)의 탭 줄은 창 끌기 영역이 아니다. 끌기 영역은 운영체제가 마우스를 가져가
+ * 화면 가운데를 끌면 창이 움직이고, 빈 곳 두 번 클릭(패널 최대화·새 탭, panels.js)이 창 최대화로 바뀌었다. */
+.workspace-split[data-axis=vertical] > :last-child .pane-tabbar {
+  -webkit-app-region: no-drag;
+}
 .workspace-panel .pane-tabs {
   gap: 0;
   padding: 0;
@@ -200,19 +206,26 @@ body.collapsed-workspaces-panel .workspace-panel:first-child > .pane-tabbar {
 .workspace-panel .pane-tabs .work-tab:hover {
   background: var(--surface-hover);
 }
+/* 활성 탭 표시는 여기 한 곳에서 정한다(옛 styles.css·top-bar.css·workspace-v4.css 규칙은 지웠다).
+ * 밑줄 하나가 포커스까지 말한다: 패널이 하나면 글자색, 나뉘었으면 포커스 패널은 강조선, 나머지는 흐린 선.
+ * 탭 줄 전체에 긋던 파란 밑줄은 활성 탭의 흰 밑줄과 한 줄에서 두 색으로 끊겨 보여 없앴다. */
+/* 작업 영역 밖의 탭 줄(떠 있는 노트 등)은 카드 면으로만 구분한다. */
+.work-tab[data-active=true] {
+  background: var(--surface-card);
+}
 .workspace-panel .pane-tabs .work-tab[data-active=true] {
   background: var(--surface-canvas);
   box-shadow: inset 0 -2px 0 var(--ink-primary);
 }
-.workspace-panel[data-focused=true] .pane-tabs .work-tab[data-active=true] {
-  box-shadow: inset 0 -2px 0 var(--ink-primary);
+.workspace-split .workspace-panel .pane-tabs .work-tab[data-active=true] {
+  box-shadow: inset 0 -2px 0 var(--line-strong);
+}
+.workspace-split .workspace-panel[data-focused=true] .pane-tabs .work-tab[data-active=true] {
+  box-shadow: inset 0 -2px 0 var(--pane-border-active);
 }
 .workspace-panel .pane-index-badge,
 .workspace-panel .pane-environment {
   display: none;
-}
-.workspace-panel[data-focused=true]:not(:only-child) {
-  box-shadow: inset 0 2px 0 var(--state-working);
 }
 
 /* ── Row 2 (y=44..84px): Continuous 40px Sub-Header across Center & Right ─ */

@@ -57,7 +57,8 @@ UI/UX 개선안(`hermit_ui_redesign_analysis.md`, `implementation_plan.md`)을 1
 | #27 | 재분석 V2 로드맵 Phase 4(협업·성능·구조, 아래 "Phase 4" 참고) |
 | #28 | 결과 기록: 명령 줄이 터미널 폭에 꼭 맞으면 ConPTY가 줄바꿈 없이 출력을 잇고 xterm이 이어진 줄로 봐서 '출력만'에 프롬프트가 섞이던 것(#27 릴리스 CI의 9t 실패. 실패한 빌드도 버전 번호를 써서 0.1.37은 없다) |
 | #29 | 재분석 V2 로드맵 Phase 5(선택 확장, 아래 "Phase 5" 참고) |
-| #30 | Phase 5 뒤 `agent:live`(새 협업 장면)에서 나온 Codex 0.174 결함: 붙여 넣은 글의 줄바꿈('')을 Enter로 세어 Codex 턴 시작을 일찍 남김 → Enter 하나만 센다(자동 제출 Enter도 같게 알린다). Codex가 답을 `output_text`·`task_complete`로 쓰고 첫 줄(session_meta)이 길어 답장·위임 반환이 빈 결과 → 기록 읽기 고침. 여러 줄 글을 Claude·Codex에 붙여 넣기 전에 bracketed paste 모드가 켜지길 기다림(켜기 전엔 줄바꿈이 Enter로 들어가 앞부분만 보내짐, 첫 요청은 모드가 켜진 뒤 보냄, 5초 안에 안 켜지면 클립보드로) |
+| #30 | Phase 5 뒤 `agent:live`(새 협업 장면)에서 나온 Codex 0.174 결함: 붙여 넣은 글의 줄바꿈('
+')을 Enter로 세어 Codex 턴 시작을 일찍 남김 → Enter 하나만 센다(자동 제출 Enter도 같게 알린다). Codex가 답을 `output_text`·`task_complete`로 쓰고 첫 줄(session_meta)이 길어 답장·위임 반환이 빈 결과 → 기록 읽기 고침. 여러 줄 글을 Claude·Codex에 붙여 넣기 전에 bracketed paste 모드가 켜지길 기다림(켜기 전엔 줄바꿈이 Enter로 들어가 앞부분만 보내짐, 첫 요청은 모드가 켜진 뒤 보냄, 5초 안에 안 켜지면 클립보드로) |
 
 - 코드 주석의 `설계 §N`(§3.x, §7.2, §14 등)과 `main/runs.cjs`가 가리키는 `docs/design/terminal-workspace-implementation-plan.md`는 **저장소에 없다**(PR #17의 설계 문서가 커밋되지 않음). 원본을 찾으면 그 이름으로 넣는다. 그 전까지 절 번호는 PR #17 본문의 단계 구분으로 읽는다.
 - #20에서 미뤘던 정책 두 가지는 #21에서 이렇게 정했다.
@@ -124,6 +125,19 @@ UI/UX 개선안(`hermit_ui_redesign_analysis.md`, `implementation_plan.md`)을 1
 - 하지 않은 것: ACP 실험, 지속 PTY 호스트 PoC, 실제 에이전트로 메시지 답장 왕복(9w는 실제 agent-hook.ps1로 턴 시작·끝을 흉내 내고 답이 없으면 보내지 않는 것까지), 프리셋 내보내기의 저장 대화상자(스모크는 가져오기만), 오케스트레이터 검증 단계의 산출물 보존. 성능 회귀 시험은 출력 경로를 건드리지 않아 다시 돌리지 않았다.
 
 - **Claude 모델**: 고정 별칭 목록을 쓰지 않는다. CLI 초기화 응답의 값을 그대로 보내야 `[1m]` 같은 옵션이 보존된다.
+
+## 꾸미기 분석 PR 1: 결함과 토큰 정리 (2026-12-16)
+
+`docs/design/hermit-ui-ricing-analysis.md`(omher 대비 GUI·TUI 영역별 분석)의 5장 A를 반영했다. B(정책)·C(큰 기능)는 PR 2~4로 남았다.
+
+- **탭 줄 끌기 영역**: 아래로 나눈 패널의 탭 줄은 창 끌기 영역에서 뺐다(`shell.css`). 끌기 영역은 운영체제가 마우스를 가져가 화면 가운데를 끌면 창이 움직이고, 빈 곳 두 번 클릭(패널 최대화)이 창 최대화로 바뀌었다. 맨 위 줄 탭 줄의 두 번 클릭은 Windows 제목줄 관례대로 창 최대화다. 없는 클래스(`.panel-split.horizontal`)로 써서 적용되지 않던 "오른쪽 패널 접힘 시 캡션 자리 비우기" 선택자도 고쳤다.
+- **동기화 면 매핑**: 동기화 중 `--surface-canvas`가 사이드바 색(`--background`)을 따라 본문과 크롬이 같은 색이 됐다. 이제 스킴 바탕(`--canvas`)을 따른다. hermit-dark처럼 동기화를 건너뛸 때는 `data-sync-chrome`을 달지 않아 v4 토큰이 옛 값에 덮이지 않는다(`--line-strong`이 `#34343b`로 돌아옴).
+- **포커스 표시 하나로**: 활성 탭 규칙을 `shell.css` 한 곳으로 모으고(옛 `styles.css`·`top-bar.css`·`workspace-v4.css` 규칙 제거), 탭 줄 전체 파란 밑줄을 없앴다. 패널이 하나면 글자색 밑줄, 나뉘었으면 포커스 패널은 `--pane-border-active`, 나머지는 `--line-strong`.
+- **터미널 불투명도**: CSS `opacity`로 글자까지 흐리던 것을 바탕색 알파(`allowTransparency`)로 바꿨다(`terminal-config.mjs`의 `backgroundAlpha`).
+- **사이드바·상태줄**: 좁은 사이드바에서 검색 단축키 칩을 숨겨 안내문이 잘리지 않는다. 보이는 이름 `Spaces`를 `프로젝트`로 맞췄다. 상태줄 한글 라벨은 본문 글꼴, 배지 글자색은 `--ink-on-state` 토큰.
+- **기타**: 한국어 어절 줄바꿈(`keep-all`) 전역, 남은 `backdrop-filter` 2곳 제거.
+- **시험**: `test/ui-ricing-defects.test.cjs`(v4 토큰 대비·동기화 매핑·흐림 금지·끌기 영역·활성 탭 단일화·바탕 알파), `test/smoke/zzz-ui-ricing-defects.cjs`(실제 창에서 끌기 영역·두 번 클릭·밑줄·동기화·알파·안내문).
+- **하지 않은 것**: 비활성 패널 흐리기는 흐려 보이는 것이 목적이라 그대로 뒀다. 숨긴 `트리` 버튼과 중복 폴더 추가 버튼은 다른 코드가 id로 부르고 화면에 보이지 않아 두었다. Mica 실제 효과는 확인하지 않았다.
 
 ## 검증 현황
 

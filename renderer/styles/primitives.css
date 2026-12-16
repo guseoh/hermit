@@ -137,6 +137,12 @@
   background-size: 14px 14px;
 }
 
+/* 한국어 줄바꿈: 어절 단위로 끊고, 긴 경로·URL은 그래도 접는다(좁은 라벨이 음절 하나씩 끊기지 않게). */
+:root:lang(ko) body {
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
 /* ── Global Accessibility: Focus, High-Contrast, Reduced Motion ──────── */
 :focus-visible {
   outline: 2px solid var(--state-working);
