@@ -55,7 +55,6 @@
   border-radius:0; background:transparent; box-shadow:none;
 }
 .workspace-panel .pane-tabs .work-tab:hover { background:var(--secondary); }
-.workspace-panel .pane-tabs .work-tab[data-active=true] { background:var(--secondary); box-shadow:inset 0 -2px var(--foreground); }
 .workspace-panel .work-tab .work-tab-select { gap:7px; padding:0 0 0 13px; min-width:0; font-weight:500; }
 .workspace-panel .work-tab[data-active=true] .work-tab-label { font-weight:650; }
 .work-tab-mode { display:inline-flex; flex:none; color:var(--muted-foreground); }
@@ -261,7 +260,6 @@
 #workspaces-panel .sidebar-footer #show-history { order:-1; font-size:13px; padding-inline:6px; }
 #workspaces-panel .sidebar-footer #quick-scratch-note { width:auto; gap:6px; padding-inline:5px; }
 #quick-scratch-note::after { content:'스크래치'; font-size:13px; }
-.workspace-panel[data-focused=true]:only-child > .pane-tabbar { box-shadow:none; }
 .workspace-panel .pane-tabbar .work-tab-label { font-size:13px; }
 .workspace-panel .pane-tabs .work-tab { min-width:145px; }
 .terminal-pane .pane-screen { padding:22px 24px 10px; }

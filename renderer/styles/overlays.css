@@ -23,7 +23,6 @@
 }
 #new-tab-menu::backdrop {
   background: rgb(0 0 0 / 0.58);
-  backdrop-filter: blur(3px);
 }
 #new-tab-menu .tab-menu-head {
   display: flex;
