@@ -14,7 +14,7 @@ export const uiZooms = [85, 90, 95, 100, 105, 110, 125];
 export const uiDensities = ['compact', 'normal', 'relaxed'];
 export const windowMaterials = ['none', 'mica', 'acrylic'];
 export const statusbarStyles = ['pipe', 'powerline', 'bracket', 'capsule'];
-export const promptThemes = ['hermit', 'powerline', 'compact', 'profile'];
+export const promptThemes = ['sora', 'hermit', 'powerline', 'compact', 'profile'];
 export const bannerPresets = ['crab', 'hermit-block', 'minimal', 'custom'];
 export const paneGaps = [0, 4, 8];
 // 경로 줄: 'full'은 탭 줄 아래 한 줄, 'collapsed'는 경로 줄을 숨기고 도구를 탭 줄로 옮긴다.
@@ -43,7 +43,7 @@ export const defaults = Object.freeze({
   windowMaterial: 'none',
   terminalOpacity: 100,
   statusbarStyle: 'pipe',
-  promptTheme: 'hermit',
+  promptTheme: 'sora',
   bannerPreset: 'crab',
   customBanner: ''
 });
@@ -236,7 +236,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       window.hermitIconPack.setPack(config.iconPack);
     }
     applyEmblem(config.emblem);
-    window.workbench?.setPromptTheme?.(config.promptTheme).catch?.(() => {});
+    // '소라' 프롬프트는 색 세트 강조색 두 단을 truecolor로 쓴다(새로 여는 터미널부터).
+    const accentStops = ['--accent-1', '--accent-2'].map(name => getComputedStyle(root).getPropertyValue(name).trim());
+    window.workbench?.setPromptTheme?.(config.promptTheme, accentStops).catch?.(() => {});
   }
 
   function update(patch) {

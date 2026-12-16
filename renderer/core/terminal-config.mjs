@@ -15,14 +15,18 @@ export const scrollbarWidths = { thin: 6, normal: 14 };
 export const limits = { fontSize: [10, 28], lineHeight: [1, 1.8], letterSpacing: [-1, 3], scrollback: [5000, 100000] };
 export const defaults = Object.freeze({
   scheme: 'auto', overrides: {},
-  fontFamily: '', fallbackFamily: '', fontSize: 14, lineHeight: 1, letterSpacing: 0, fontWeight: 'normal', fontWeightBold: 'bold',
+  // lineHeight 1.1: 한글이 위아래로 빽빽하지 않게(꾸미기 분석 PR 4). 1.0은 영문 Meslo에만 맞았다.
+  fontFamily: '', fallbackFamily: '', fontSize: 14, lineHeight: 1.1, letterSpacing: 0, fontWeight: 'normal', fontWeightBold: 'bold',
   cursorStyle: 'block', cursorBlink: true, cursorInactiveStyle: 'outline',
   padding: 'normal', scrollback: 10000, webgl: true, unicode11: true,
   copyOnSelect: false, rightClick: 'menu', smartCopy: true, ctrlVPaste: true, bell: 'visual', linkModifier: true,
   // altScrollArrows: 대체 화면(전체 화면 TUI)에서 마우스를 쓰지 않는 앱이면 휠을 위·아래 화살표로 보낸다(xterm 기본).
   // keepScrollback: 앱이 보낸 스크롤백 지우기(CSI 3 J)를 무시한다(실험). 계획 03.3 S3·S4.
   altScrollArrows: true, keepScrollback: false, autoCompactSplit: false,
-  scrollbar: 'thin'
+  scrollbar: 'thin',
+  // contrastBoost: 흐린 글자(90m 회색 등)를 바탕 위 4.5:1까지 끌어올린다(xterm minimumContrastRatio, VS Code 터미널 기본과 같다).
+  // accentCursor: 커서 색을 꾸미기 색 세트의 강조색으로(스킴 커서 대신). 커서 색을 직접 덮어쓰면 그것이 먼저다.
+  contrastBoost: true, accentCursor: true
 });
 const choices = {
   cursorStyle: ['block', 'underline', 'bar'],
@@ -66,7 +70,7 @@ export function normalizeConfig(raw) {
   config.letterSpacing = clamp(input.letterSpacing, limits.letterSpacing, defaults.letterSpacing, 0.5);
   config.scrollback = clamp(input.scrollback, limits.scrollback, defaults.scrollback, 1000);
   for (const [key, list] of Object.entries(choices)) config[key] = list.includes(String(input[key])) ? String(input[key]) : defaults[key];
-  for (const key of ['cursorBlink', 'webgl', 'unicode11', 'copyOnSelect', 'smartCopy', 'ctrlVPaste', 'linkModifier', 'altScrollArrows', 'keepScrollback', 'autoCompactSplit']) {
+  for (const key of ['cursorBlink', 'webgl', 'unicode11', 'copyOnSelect', 'smartCopy', 'ctrlVPaste', 'linkModifier', 'altScrollArrows', 'keepScrollback', 'autoCompactSplit', 'contrastBoost', 'accentCursor']) {
     config[key] = typeof input[key] === 'boolean' ? input[key] : defaults[key];
   }
   // 소수 계산 찌꺼기(1.1500000000000001)를 없앤다.
@@ -98,8 +102,13 @@ export function effectiveFontSize(config, { override, splitCount = 1 } = {}) {
 // xterm Terminal 옵션. scheme은 프로필이 정한 스킴(있으면)이 설정보다 앞선다.
 // backgroundAlpha(꾸미기의 터미널 불투명도, 0.8~1): 1보다 작으면 바탕색에만 알파를 넣는다. 예전에는 CSS opacity로
 // 화면 전체를 흐려 글자까지 옅어졌다. xterm은 allowTransparency가 켜져야 알파 바탕을 그린다.
-export function terminalOptions(config, { appTheme = 'dark', baseFont, scheme, fontSizeOverride, splitCount = 1, backgroundAlpha = 1 } = {}) {
+// accentColor(꾸미기 색 세트의 --accent-1): accentCursor가 켜져 있고 커서 색을 직접 덮어쓰지 않았으면 커서에 쓴다.
+export function terminalOptions(config, { appTheme = 'dark', baseFont, scheme, fontSizeOverride, splitCount = 1, backgroundAlpha = 1, accentColor } = {}) {
   const theme = withScrollbarColors(schemeTheme(scheme ?? config.scheme, appTheme, scheme ? {} : config.overrides));
+  if (config.accentCursor && colorPattern.test(String(accentColor ?? '')) && !config.overrides?.cursor) {
+    theme.cursor = accentColor.toLowerCase();
+    theme.cursorAccent = theme.background;
+  }
   const alpha = Number.isFinite(backgroundAlpha) ? Math.max(0, Math.min(1, backgroundAlpha)) : 1;
   const translucent = alpha < 1 && Boolean(withAlpha(theme.background, alpha));
   if (translucent) theme.background = withAlpha(theme.background, alpha);
@@ -116,6 +125,7 @@ export function terminalOptions(config, { appTheme = 'dark', baseFont, scheme, f
     scrollback: config.scrollback,
     overviewRuler: { width: scrollbarWidths[config.scrollbar] ?? scrollbarWidths.thin },
     allowTransparency: translucent,
+    minimumContrastRatio: config.contrastBoost ? 4.5 : 1,
     theme
   };
 }
@@ -282,7 +292,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       scheme: paneScheme(pane),
       fontSizeOverride: pane?.fontSizeOverride,
       splitCount,
-      backgroundAlpha: (window.hermitRicing?.get?.().terminalOpacity ?? 100) / 100
+      backgroundAlpha: (window.hermitRicing?.get?.().terminalOpacity ?? 100) / 100,
+      accentColor: getComputedStyle(document.documentElement).getPropertyValue('--accent-1').trim()
     });
   }
 
@@ -295,6 +306,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     pane.host.style.padding = paddings[config.padding];
     pane.section.dataset.scrollbar = config.scrollbar;
     pane.section.style.background = next.theme.background;
+    // 여백 이음새: 터미널 둘레(탭 영역)도 xterm 바탕과 같은 색으로. 예전에는 패널 면(#0e0e10)과 xterm 바탕(#101011)이 한 단 달랐다.
+    const holder = pane.section.closest('.terminal-tab');
+    if (holder) holder.style.background = next.theme.background;
     if (config.unicode11 && pane.unicode11 && pane.terminal.unicode.activeVersion !== '11') pane.terminal.unicode.activeVersion = '11';
     if (!config.unicode11 && pane.terminal.unicode.activeVersion === '11') pane.terminal.unicode.activeVersion = '6';
     if (config.webgl && pane.renderer !== 'webgl') window.hermitTerminalRenderer?.attach(pane);
@@ -307,13 +321,26 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     for (const listener of listeners) listener(config);
   }
 
-  // 꾸미기의 터미널 불투명도가 바뀌면 바탕 알파를 다시 넣는다.
-  let lastOpacity = null;
+  // 꾸미기의 터미널 불투명도·색 세트가 바뀌면 바탕 알파와 커서 색을 다시 넣는다.
+  let lastRicing = null;
   document.addEventListener('hermit-ricing-change', event => {
-    const opacity = event.detail?.terminalOpacity;
-    if (opacity === lastOpacity) return;
-    lastOpacity = opacity;
+    const key = JSON.stringify([event.detail?.terminalOpacity, event.detail?.palette, getComputedStyle(document.documentElement).getPropertyValue('--accent-1').trim()]);
+    if (key === lastRicing) return;
+    lastRicing = key;
     for (const pane of allPanes()) applyToPane(pane);
+  });
+  // 앱에 넣은 글꼴(D2Coding·Symbols Nerd Font Mono)은 웹 글꼴이라 늦게 올 수 있다. 다 오면 글자 칸을 다시 잰다.
+  Promise.all([
+    document.fonts?.load?.("14px 'D2Coding'", '가'),
+    document.fonts?.load?.("14px 'Symbols Nerd Font Mono'", '\ue0a0')
+  ]).catch(() => {}).then(() => {
+    for (const pane of allPanes()) {
+      if (!pane.terminal) continue;
+      const family = pane.terminal.options.fontFamily;
+      pane.terminal.options.fontFamily = family + ' ';
+      pane.terminal.options.fontFamily = family;
+    }
+    if (typeof scheduleFit === 'function') scheduleFit();
   });
 
   function update(patch) {

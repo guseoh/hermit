@@ -36,7 +36,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         : cols < 64 || rows < 16 ? 'minimal'
         : bannerPreset === 'crab' && (cols < 100 || rows < 24) ? 'hermit-block' : bannerPreset;
       const text = preset === 'minimal' && cols < 48 ? '>_ hermit' : resolveBanner(preset, customBanner);
-      if (pre.textContent !== text) pre.textContent = text;
+      const art = pre.querySelector('.welcome-ascii-art') ?? pre;
+      if (art.textContent !== text) art.textContent = text;
     }
   });
   function renderWelcomeTui(area, { refresh = false } = {}) {
@@ -47,7 +48,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     const pre = document.createElement('pre');
     pre.className = 'welcome-ascii';
-    pre.textContent = resolveBanner(ricing.bannerPreset, ricing.customBanner);
+    // 글자에만 색 세트 그라데이션을 칠하려고 안쪽 span에 넣는다(상자 바탕은 pre에 남는다).
+    const art = document.createElement('span');
+    art.className = 'welcome-ascii-art';
+    art.textContent = resolveBanner(ricing.bannerPreset, ricing.customBanner);
+    pre.append(art);
 
     const sub = document.createElement('p');
     sub.className = 'welcome-tui-sub';

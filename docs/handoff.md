@@ -126,6 +126,17 @@ UI/UX 개선안(`hermit_ui_redesign_analysis.md`, `implementation_plan.md`)을 1
 
 - **Claude 모델**: 고정 별칭 목록을 쓰지 않는다. CLI 초기화 응답의 값을 그대로 보내야 `[1m]` 같은 옵션이 보존된다.
 
+## 꾸미기 분석 PR 4: 터미널 글꼴·대비·커서·소라 프롬프트·배너 (2026-12-17)
+
+`docs/design/hermit-ui-ricing-analysis.md` 5장의 P6·P7·P9(추천안으로 결정)와 C5 일부를 반영했다.
+
+- **글꼴 번들.** `assets/fonts/`에 D2Coding 보통·굵게(naver/d2codingfont VER1.4.0, OFL)와 Symbols Nerd Font Mono(ryanoasis/nerd-fonts v3.5.1, MIT)를 woff2로 넣었다(합 4.2MB). `styles.css`의 `@font-face`는 `local()`을 먼저 써서 설치본이 있으면 그것을 쓴다. 터미널 기본 목록은 Meslo → Cascadia → Consolas → Symbols Nerd Font Mono이고, 한글은 `fontStack`이 D2Coding을 붙인다. 웹 글꼴이 늦게 오면 `terminal-config.mjs`가 글자 칸을 다시 잰다.
+- **터미널 옵션.** 대비 보정 `contrastBoost`(기본 켬 → `minimumContrastRatio` 4.5), 강조색 커서 `accentCursor`(기본 켬, 커서 색을 직접 덮어쓰면 그것이 먼저), 기본 줄 간격 1.0 → 1.1. 터미널 둘레(`.terminal-tab`) 바탕을 xterm 바탕과 같게 칠해 여백 이음새를 없앴다. 터미널 설정 화면에 두 항목을 더했다. 저장된 설정이 있는 사용자는 저장된 줄 간격을 그대로 쓴다.
+- **소라 프롬프트.** 새 기본 `sora`다(`ricing.mjs`, `window-chrome.cjs`, `prompt.ps1`). 렌더러가 색 세트 `--accent-1`, `--accent-2`를 `prompt-theme-set`으로 넘기면 메인이 `HERMIT_PROMPT_ACCENT='r;g;b|r;g;b'`로 새 터미널 환경에 넣는다. 경로는 굵은 첫 단, 브랜치는 둘째 단과 브랜치 글리프(U+E0A0), 실패하면 화살표만 빨강. 값이 없으면 ANSI 청록·자홍으로 그린다. 기존 hermit·powerline·compact·profile은 그대로다.
+- **배너.** 빈 패널 ASCII 배너 글자를 색 세트 그라데이션으로 칠한다(`.welcome-ascii-art`).
+- 시험: `test/ui-terminal-fonts.test.cjs`, 실제 창 `test/smoke/zzz-ui-terminal-fonts.cjs`(글꼴 로드, 옵션, 소라 프롬프트 truecolor 색, 끄기).
+- 남은 것: 시작 룩 프리셋, 기본 스킴을 색 세트와 짝 맞추기(C5 나머지), C6·C7.
+
 ## 꾸미기 분석 PR 3: 패널 머리·포커스 패널·사이드바·상태 움직임 (2026-12-17)
 
 `docs/design/hermit-ui-ricing-analysis.md` 5장의 P4·P8(추천안으로 결정)과 C4 일부를 반영했다.

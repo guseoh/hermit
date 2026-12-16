@@ -1,12 +1,25 @@
 // 창 크롬(타이틀바 오버레이 색상, 배경색, Windows 11 Mica/Acrylic 재질) 및 내장 프롬프트 테마 동기화 IPC.
 const HEX = /^#[0-9a-f]{6}$/i;
 const MATERIALS = new Set(['none', 'mica', 'acrylic']);
-const PROMPT_THEMES = new Set(['hermit', 'powerline', 'compact', 'profile']);
+const PROMPT_THEMES = new Set(['sora', 'hermit', 'powerline', 'compact', 'profile']);
 
-let currentPromptTheme = 'hermit';
+let currentPromptTheme = 'sora';
+// '소라' 프롬프트 색: 렌더러의 색 세트 강조색 두 단(#rrggbb). 새 터미널의 HERMIT_PROMPT_ACCENT로 넘긴다.
+let currentPromptAccent = '';
 
 function getPromptTheme() {
   return currentPromptTheme;
+}
+
+// '#b69cff', '#f0a6ca' → '182;156;255|240;166;202' (prompt.ps1이 truecolor 이스케이프로 쓴다). 형식이 틀리면 빈 문자열.
+function promptAccentValue(accent) {
+  const list = Array.isArray(accent) ? accent : [];
+  if (list.length < 2 || !list.slice(0, 2).every(c => HEX.test(String(c)))) return '';
+  return list.slice(0, 2).map(c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)).join(';')).join('|');
+}
+
+function getPromptAccent() {
+  return currentPromptAccent;
 }
 
 function register({ handle, getWindow }) {
@@ -32,11 +45,14 @@ function register({ handle, getWindow }) {
     }
   });
 
-  handle('prompt-theme-set', theme => {
-    currentPromptTheme = PROMPT_THEMES.has(theme) ? theme : 'hermit';
+  handle('prompt-theme-set', (theme, accent) => {
+    currentPromptTheme = PROMPT_THEMES.has(theme) ? theme : 'sora';
+    currentPromptAccent = promptAccentValue(accent);
     return currentPromptTheme;
   });
 }
 
 register.getPromptTheme = getPromptTheme;
+register.getPromptAccent = getPromptAccent;
+register.promptAccentValue = promptAccentValue;
 module.exports = register;
