@@ -66,8 +66,8 @@
   gap: 2px;
 }
 .workspace-context .context-tools button {
-  height: 28px;
-  min-height: 28px;
+  height: 24px;
+  min-height: 24px;
   padding: 0 8px;
   border: 0;
   border-radius: var(--r-sm);
@@ -198,4 +198,43 @@
 }
 .panel-split > .panel-resizer:hover {
   background: var(--accent-line);
+}
+
+/* 경로 줄 접기(꾸미기 설정 contextBar=collapsed): 경로 줄을 숨기고 도구(터미널·채팅·분할·집중·검색·⋯)를 탭 줄 오른쪽에 둔다.
+ * 폴더·브랜치는 탭 제목·사이드바·상태줄에 이미 있다. */
+.pane-tabbar > .context-tools {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+  margin-right: 2px;
+  -webkit-app-region: no-drag;
+}
+.pane-tabbar > .context-tools button {
+  height: 26px;
+  min-height: 26px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 12px;
+}
+.pane-tabbar > .context-tools button span:last-child:not(:first-child) { display: none; }
+.pane-tabbar > .context-tools button:hover { background: var(--surface-hover); color: var(--ink-primary); }
+.pane-tabbar > .context-tools button[aria-pressed=true] { background: var(--surface-active); color: var(--ink-primary); }
+.pane-tabbar > .context-tools [hidden] { display: none; }
+/* 탭이 먼저다. 좁은 패널에서는 분할·집중·검색(탭 줄 ⋯ 메뉴에도 있다)부터 빼고, 더 좁으면 터미널/채팅 전환만 남긴다.
+ * 도구 순서: 터미널, 채팅, 분할, 집중, 검색, ⋯(workspace-context.mjs). */
+.workspace-panel > .pane-tabbar {
+  container: tabbar / inline-size;
+}
+.pane-tabbar:has(> .context-tools) > .pane-tabs {
+  min-width: min(45%, 200px);
+}
+@container tabbar (max-width: 560px) {
+  .pane-tabbar > .context-tools button:nth-child(n+3):nth-child(-n+5) { display: none; }
+}
+@container tabbar (max-width: 400px) {
+  .pane-tabbar > .context-tools button:nth-child(n+3) { display: none; }
 }

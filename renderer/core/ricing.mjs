@@ -17,6 +17,10 @@ export const statusbarStyles = ['pipe', 'powerline', 'bracket', 'capsule'];
 export const promptThemes = ['sora', 'hermit', 'powerline', 'compact', 'profile'];
 export const bannerPresets = ['crab', 'hermit-block', 'minimal', 'custom'];
 export const paneGaps = [0, 4, 8];
+// 경로 줄: 'full'은 탭 줄 아래 한 줄, 'collapsed'는 경로 줄을 숨기고 도구를 탭 줄로 옮긴다.
+export const contextBars = ['full', 'collapsed'];
+// 상태 움직임(작업 중·승인 대기·안 본 완료·메뉴 열림): 'on'이어도 OS의 '애니메이션 효과 끄기'(prefers-reduced-motion)를 따른다.
+export const motions = ['on', 'off'];
 // 색 세트(강조색). 값은 renderer/styles/tokens.css에 있고, 'scheme'만 터미널 스킴에서 뽑아 인라인으로 넣는다.
 export const palettes = ['nacre', 'graphite', 'ocean', 'forest', 'sunset', 'rose', 'scheme'];
 export const paletteLabels = Object.freeze({
@@ -25,6 +29,8 @@ export const paletteLabels = Object.freeze({
 
 export const defaults = Object.freeze({
   palette: 'nacre',
+  contextBar: 'full',
+  motion: 'on',
   syncChrome: true,
   iconPack: 'sharp-svg',
   chromeFont: 'sans',
@@ -73,6 +79,8 @@ export function normalizeRicing(raw) {
   const zoom = Number(input.uiZoom);
   return {
     palette: palettes.includes(input.palette) ? input.palette : defaults.palette,
+    contextBar: contextBars.includes(input.contextBar) ? input.contextBar : defaults.contextBar,
+    motion: motions.includes(input.motion) ? input.motion : defaults.motion,
     syncChrome: typeof input.syncChrome === 'boolean' ? input.syncChrome : defaults.syncChrome,
     iconPack: normalizeIconPack(input.iconPack ?? defaults.iconPack),
     chromeFont: chromeFonts.includes(input.chromeFont) ? input.chromeFont : defaults.chromeFont,
@@ -179,6 +187,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     root.dataset.chromeFont = config.chromeFont;
     root.dataset.uiDensity = config.uiDensity;
     root.dataset.statusbarStyle = config.statusbarStyle;
+    root.dataset.contextBar = config.contextBar;
+    root.dataset.motion = config.motion;
     root.dataset.windowMaterial = config.windowMaterial;
     root.style.setProperty('--pane-gap', config.paneGap + 'px');
     root.style.setProperty('--inactive-dim', (config.inactiveDim / 100).toFixed(2));
@@ -260,6 +270,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     statusbarStyles,
     palettes,
     paletteLabels,
+    contextBars,
+    motions,
     promptThemes,
     bannerPresets,
     paneGaps,

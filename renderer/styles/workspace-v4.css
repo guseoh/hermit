@@ -63,7 +63,7 @@
 .workspace-context,.context-location,.context-branch,.context-tools,.context-tools button,.workspace-context span:first-child {
   display:flex; align-items:center; gap:7px; min-width:0;
 }
-.workspace-context { flex:0 0 40px; background:var(--card); border-bottom:1px solid var(--border); padding:0 14px; gap:12px; color:var(--muted-foreground); font-size:12px; }
+.workspace-context { flex:0 0 var(--subbar-h); background:var(--card); border-bottom:1px solid var(--border); padding:0 14px; gap:12px; color:var(--muted-foreground); font-size:12px; }
 .workspace-context [hidden],.workspace-context[hidden] { display:none; }
 .workspace-context svg { width:15px; height:15px; }
 .workspace-context span:first-child { flex:none; }
@@ -71,7 +71,7 @@
 .context-branch::before { content:'›'; margin-right:4px; }
 .context-location span:last-child,.context-branch span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .context-tools { margin-left:auto; flex:none; gap:3px; }
-.context-tools button { height:28px; min-height:28px; padding:0 8px; font-size:12px; background:transparent; border:none; border-radius:4px; color:var(--muted-foreground); white-space:nowrap; }
+.context-tools button { height:24px; min-height:24px; padding:0 8px; font-size:12px; background:transparent; border:none; border-radius:4px; color:var(--muted-foreground); white-space:nowrap; }
 .context-tools button:is([aria-pressed=true],:hover,:focus-visible) { color:var(--foreground); background:var(--accent); }
 .workspace-panel[data-focused=true] .context-tools button[aria-pressed=true] { font-weight:600; }
 .terminal-pane .pane-screen { padding:14px 16px 8px; }

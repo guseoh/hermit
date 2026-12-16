@@ -137,6 +137,17 @@ UI/UX 개선안(`hermit_ui_redesign_analysis.md`, `implementation_plan.md`)을 1
 - 시험: `test/ui-terminal-fonts.test.cjs`, 실제 창 `test/smoke/zzz-ui-terminal-fonts.cjs`(글꼴 로드, 옵션, 소라 프롬프트 truecolor 색, 끄기).
 - 남은 것: 시작 룩 프리셋, 기본 스킴을 색 세트와 짝 맞추기(C5 나머지), C6·C7.
 
+## 꾸미기 분석 PR 3: 패널 머리·포커스 패널·사이드바·상태 움직임 (2026-12-17)
+
+`docs/design/hermit-ui-ricing-analysis.md` 5장의 P4·P8(추천안으로 결정)과 C4 일부를 반영했다.
+
+- **경로 줄.** 두 번째 줄(`--subbar-h`)을 40px에서 32px로 줄였다. 왼쪽 검색, 가운데 경로 줄, 오른쪽 도크 탭이 같은 값을 써서 아래 선이 이어진다. 터미널 위 크롬은 92px에서 84px이 된다. 활성 탭 제목에 같은 폴더 이름이 보이면 경로 줄의 폴더는 숨긴다(`workspace-context.mjs`). 꾸미기 설정 `contextBar`(`full`/`collapsed`)로 접으면 경로 줄을 숨기고 도구 묶음을 탭 줄 ⋯ 앞으로 옮긴다. 좁은 패널에서는 분할·집중·검색(⋯ 메뉴에도 있음)부터 빠지고, 400px 아래에서는 터미널/채팅 전환만 남는다.
+- **포커스 패널.** 나뉜 화면에서만 포커스 패널 위 가장자리에 2px 강조선(`::before`)과 옅은 강조 둘레 선을 둔다(`ricing.css`).
+- **사이드바.** 현재 줄은 옅은 강조 채움과 왼쪽 막대 한 겹이다(카드·진한 테두리·그림자 제거). 줄 아이콘은 셸 프로필 탭 색, 없으면 그 폴더나 위 폴더 Space 색을 받는다(`sidebar-row.mjs`의 `rowTint`). 줄 글자 크기는 13/12/11px로 맞췄다.
+- **상태 움직임.** 꾸미기 설정 `motion`(`on`/`off`, 기본 on)이다. 작업 중 줄 상태 글자를 훑는 빛, 현재 줄이 승인 대기면 막대 맥박, 안 본 완료 점 두 번 맥박, 메뉴 열림을 넣었다. 모두 `prefers-reduced-motion: no-preference` 안에 있어 Windows '애니메이션 효과 끄기'를 따른다. 이 PC는 그 설정이 켜져 있어 움직임이 보이지 않는다.
+- 시험: `test/ui-panel-sidebar.test.cjs`, 실제 창 `test/smoke/zzz-ui-panel-sidebar.cjs`.
+- 남은 것: 패널 머리를 한 줄로 합치기(C3), 분할 미니맵 카드(C4 나머지), PR 4.
+
 ## 꾸미기 분석 PR 2: 강조색·색 세트·상태줄 스킨·꾸미기 화면 (2026-12-17)
 
 `docs/design/hermit-ui-ricing-analysis.md` 5장 B의 P1·P2·P3·P5(모두 추천안으로 결정)와 C1 일부, C2 일부를 반영했다.
