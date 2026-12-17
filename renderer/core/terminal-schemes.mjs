@@ -92,6 +92,110 @@ export const schemes = {
 
 export const colorPattern = /^#[0-9a-f]{6}$/i;
 
+// ── 사용자 스킴(꾸미기 분석 C7) ─────────────────────────────────────────
+// 내장 스킴 ID는 처음 그대로 두고, 사용자 스킴은 'custom-'으로 시작하는 ID로 같은 schemes 표에 더한다.
+// 그래서 스킴을 고르는 화면·프로필·크롬 동기화가 따로 고치지 않아도 사용자 스킴을 본다.
+export const builtinSchemeIds = Object.freeze(Object.keys(schemes));
+const builtinIds = new Set(builtinSchemeIds);
+export const customSchemeLimit = 30;
+export const customSchemePattern = /^custom-[a-z0-9-]{1,48}$/;
+export const isCustomSchemeId = id => typeof id === 'string' && customSchemePattern.test(id) && !builtinIds.has(id);
+
+function hexColor(value) {
+  const text = String(value ?? '').trim().toLowerCase();
+  if (/^#[0-9a-f]{6}$/.test(text)) return text;
+  const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/.exec(text);
+  return short ? '#' + short[1] + short[1] + short[2] + short[2] + short[3] + short[3] : null;
+}
+const channels = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+const mix = (a, b, ratio) => '#' + channels(a).map((v, i) => Math.round(v + (channels(b)[i] - v) * ratio).toString(16).padStart(2, '0')).join('');
+// 상대 휘도(WCAG). 바탕이 0.4보다 어두우면 어두운 스킴으로 본다.
+const luminance = hex => {
+  const [r, g, b] = channels(hex).map(v => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+
+// 사용자 스킴 하나를 검사한다. 이름과 바탕·글자·ANSI 16색은 꼭 있어야 하고, 커서·선택 색은 없으면 만든다.
+export function normalizeCustomScheme(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const name = typeof raw.name === 'string' ? raw.name.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 60) : '';
+  const input = raw.colors && typeof raw.colors === 'object' ? raw.colors : {};
+  const colors = {};
+  for (const key of ['background', 'foreground', ...ansiKeys]) {
+    const value = hexColor(input[key]);
+    if (!value) return null;
+    colors[key] = value;
+  }
+  colors.cursor = hexColor(input.cursor) ?? colors.foreground;
+  colors.cursorAccent = hexColor(input.cursorAccent) ?? colors.background;
+  colors.selectionBackground = hexColor(input.selectionBackground) ?? mix(colors.background, colors.foreground, 0.25);
+  if (!name) return null;
+  return { name, dark: luminance(colors.background) < 0.4, custom: true, colors };
+}
+
+export function normalizeCustomSchemes(raw) {
+  const out = {};
+  for (const [id, value] of Object.entries(raw && typeof raw === 'object' ? raw : {})) {
+    if (!isCustomSchemeId(id)) continue;
+    const scheme = normalizeCustomScheme(value);
+    if (scheme) out[id] = scheme;
+  }
+  return Object.fromEntries(Object.entries(out).slice(-customSchemeLimit));
+}
+
+// 지금 가진 사용자 스킴에 새 스킴을 더한다. 같은 ID는 새것으로 바꾸고, 한도를 넘으면 오래된 것부터 뺀다.
+export function mergeCustomSchemes(current, incoming) {
+  const add = normalizeCustomSchemes(incoming);
+  const kept = Object.entries(normalizeCustomSchemes(current)).filter(([id]) => !Object.hasOwn(add, id));
+  return Object.fromEntries([...kept, ...Object.entries(add)].slice(-customSchemeLimit));
+}
+
+// 터미널 설정을 불러오거나 바꿀 때 부른다. 이전 사용자 스킴은 지우고 받은 것으로 채운다.
+export function setCustomSchemes(map) {
+  for (const id of Object.keys(schemes)) if (!builtinIds.has(id)) delete schemes[id];
+  Object.assign(schemes, normalizeCustomSchemes(map));
+}
+
+// 이름으로 ID를 만든다. 영문·숫자만 남기고, 비면(한글 이름 등) 해시를 쓴다. taken과 겹치면 뒤에 숫자를 붙인다.
+export function customSchemeId(name, taken = {}) {
+  let slug = String(name ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  if (!slug) {
+    let hash = 0;
+    for (const ch of String(name ?? '')) hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
+    slug = 'scheme-' + hash.toString(36);
+  }
+  let id = 'custom-' + slug;
+  for (let n = 2; Object.hasOwn(taken, id) || builtinIds.has(id); n++) id = 'custom-' + slug + '-' + n;
+  return id;
+}
+
+// Windows Terminal 스킴 JSON을 읽는다. 스킴 하나, 스킴 배열, settings.json 전체({ "schemes": [...] }) 모두 받는다.
+// Windows Terminal은 magenta를 purple로 부르고 커서 색을 cursorColor라 한다. Hermit 스킴 형식({ name, colors })도 받는다.
+const wtNames = { magenta: 'purple', brightMagenta: 'brightPurple' };
+export function parseWindowsTerminalSchemes(text, taken = {}) {
+  let data;
+  // settings.json에는 // 주석이 있을 수 있다. 문자열 안이 아닌 줄 주석만 뺀다.
+  const stripped = String(text ?? '').replace(/("(?:[^"\\]|\\.)*")|\/\/[^\n]*/g, (m, str) => str ?? '');
+  try { data = JSON.parse(stripped); } catch { throw new Error('JSON을 읽지 못했습니다. Windows Terminal의 스킴 JSON을 그대로 붙여 넣으세요.'); }
+  const list = Array.isArray(data) ? data : Array.isArray(data?.schemes) ? data.schemes : [data];
+  const out = {};
+  const used = { ...taken };
+  for (const item of list.slice(0, customSchemeLimit)) {
+    if (!item || typeof item !== 'object') continue;
+    const source = item.colors && typeof item.colors === 'object' ? item.colors : item;
+    const colors = { background: source.background, foreground: source.foreground,
+      cursor: source.cursor ?? source.cursorColor, cursorAccent: source.cursorAccent, selectionBackground: source.selectionBackground };
+    for (const key of ansiKeys) colors[key] = source[key] ?? source[wtNames[key]];
+    const scheme = normalizeCustomScheme({ name: item.name, colors });
+    if (!scheme) continue;
+    const id = customSchemeId(scheme.name, used);
+    used[id] = true;
+    out[id] = scheme;
+  }
+  if (!Object.keys(out).length) throw new Error('스킴을 찾지 못했습니다. name, background, foreground와 16색(black~brightWhite)이 있어야 합니다.');
+  return out;
+}
+
 // 스킴 이름이 'auto'면 앱 테마(어둡게·밝게)를 따른다. 덮어쓴 색(overrides)은 올바른 #rrggbb만 받는다.
 export function resolveScheme(id, appTheme = 'dark') {
   const key = id === 'auto' || !schemes[id] ? (appTheme === 'light' ? 'hermit-light' : 'hermit-dark') : id;

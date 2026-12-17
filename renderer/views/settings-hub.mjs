@@ -3,7 +3,8 @@
 // 터미널 설정은 renderer/core/terminal-config.mjs, 프로필은 renderer/core/profiles.mjs, 단축키는 keybindings.js가 저장한다.
 // 바꾸면 바로 반영되고(열린 터미널 포함), 따로 저장 단추가 없다.
 import { describeSupport, settingsQueryAlternatives, matchesSettingsQuery } from '../core/settings-search.mjs';
-import { schemes, colorKeys, ansiKeys, schemeTheme } from '../core/terminal-schemes.mjs';
+import { schemes, colorKeys, ansiKeys, schemeTheme, isCustomSchemeId, parseWindowsTerminalSchemes, mergeCustomSchemes } from '../core/terminal-schemes.mjs';
+import { buildTheme, parseTheme } from '../core/theme-bundle.mjs';
 import { loadPolicy, savePolicy, setRoleRule, POLICY_PERMISSIONS, PERMISSION_LABELS } from '../core/agent-policy.mjs';
 import { VALID_EFFORT_VALUES } from '../core/model-switch.mjs';
 import { loadIdentityPrefs, saveIdentityPrefs, normalizeEmails, expectedEmailFor, setExpectedEmail } from '../git/identity-prefs.mjs';
@@ -631,6 +632,31 @@ function schemePreview(colors) {
   return preview;
 }
 
+// Windows Terminal 스킴 가져오기(C7). 붙여 넣은 JSON의 스킴을 사용자 스킴으로 더하고, 첫 스킴을 고른다.
+function openSchemeImport(onDone) {
+  const content = toolDialog('터미널 스킴 가져오기');
+  const area = el('textarea', 'settings-hub-text scheme-import-text');
+  area.rows = 12;
+  area.spellcheck = false;
+  area.placeholder = '{ "name": "Dracula", "background": "#282A36", "foreground": "#F8F8F2", "black": "#21222C", ... "brightWhite": "#FFFFFF" }';
+  const apply = el('button', 'primary', '스킴 더하기');
+  apply.type = 'button';
+  apply.onclick = () => {
+    try {
+      const added = parseWindowsTerminalSchemes(area.value);
+      const ids = Object.keys(added);
+      window.hermitTerminalConfig.replace({ ...config(), customSchemes: mergeCustomSchemes(config().customSchemes, added), scheme: ids[0] });
+      byId('workbench-tools-dialog')?.close();
+      onDone?.();
+      toast(`스킴 ${ids.length}개를 더했습니다: ${ids.map(id => added[id].name).slice(0, 4).join(', ')}${ids.length > 4 ? ' 외' : ''}`, { kind: 'info', timeout: 4000 });
+    } catch (error) {
+      toast('스킴 가져오기: ' + (error?.message || error), { kind: 'warn', timeout: 5000 });
+    }
+  };
+  content.append(el('p', 'tool-muted', 'Windows Terminal 스킴 JSON(스킴 하나, 여러 개의 배열, 또는 settings.json 전체)을 붙여 넣으세요. 이름이 같은 사용자 스킴은 새것으로 바뀝니다. 사용자 스킴은 30개까지 둡니다.'), area, apply);
+  area.focus();
+}
+
 function buildAppearancePane() {
   const pane = section('appearance', '외관 & 테마', '앱 테마와 터미널 컬러 스킴. 스킴을 "앱 테마 따르기"로 두면 어둡게·밝게에 맞춰 바뀝니다.');
   const appearance = byId('appearance-settings');
@@ -654,9 +680,11 @@ function buildAppearancePane() {
       option.setAttribute('role', 'radio');
       option.setAttribute('aria-checked', String(id === current));
       option.append(schemePreview(schemeTheme(id, appTheme())), el('span', 'scheme-name', id === 'auto' ? '앱 테마 따르기' : schemes[id].name));
+      if (isCustomSchemeId(id)) { option.dataset.custom = 'true'; option.title = '가져온 사용자 스킴'; }
       option.onclick = () => { update({ scheme: id }); render(); };
       return option;
     }));
+    removeScheme.hidden = !isCustomSchemeId(current);
     // 색 하나씩 덮어쓰기: 지금 스킴의 색을 보여 주고, 바꾼 색은 표시한다.
     const theme = schemeTheme(current, appTheme(), config().overrides);
     colorsBox.replaceChildren(...colorKeys.map(key => {
@@ -670,12 +698,30 @@ function buildAppearancePane() {
       return label;
     }));
   };
+  // 사용자 스킴(C7): Windows Terminal 스킴 JSON을 붙여 넣어 더하고, 지금 고른 사용자 스킴을 지운다.
+  const importScheme = el('button', 'ghost scheme-import-btn', '스킴 가져오기…');
+  importScheme.type = 'button';
+  importScheme.onclick = () => openSchemeImport(render);
+  const removeScheme = el('button', 'ghost scheme-remove-btn', '이 사용자 스킴 지우기');
+  removeScheme.type = 'button';
+  removeScheme.onclick = () => {
+    const id = config().scheme;
+    if (!isCustomSchemeId(id)) return;
+    const name = schemes[id]?.name ?? id;
+    const rest = { ...config().customSchemes };
+    delete rest[id];
+    window.hermitTerminalConfig.replace({ ...config(), scheme: 'auto', customSchemes: rest });
+    render();
+    toast(`사용자 스킴 '${name}'을 지웠습니다. 스킴은 '앱 테마 따르기'로 돌아갑니다.`, { kind: 'info', timeout: 3000 });
+  };
+  const schemeTools = el('div', 'settings-hub-card-head scheme-tools');
+  schemeTools.append(el('span', 'settings-hub-muted', 'Windows Terminal 스킴 JSON을 가져와 목록에 더할 수 있습니다.'), importScheme, removeScheme);
   const resetColors = el('button', 'ghost', '바꾼 색 되돌리기');
   resetColors.type = 'button';
   resetColors.onclick = () => { update({ overrides: null }); render(); };
   const colorsHead = el('div', 'settings-hub-card-head');
   colorsHead.append(el('strong', '', '색 직접 고르기 (ANSI 16색)'), resetColors);
-  palette.append(grid, colorsHead, colorsBox);
+  palette.append(schemeTools, grid, colorsHead, colorsBox);
   pane.append(palette);
 
   // ── Phase 5: 터미널 꾸미기(Ricing Studio) 카드 ─────────────────────────
@@ -790,6 +836,71 @@ function buildAppearancePane() {
     );
     ricingCard.querySelector('.settings-hub-card-head')?.append(resetRicing);
     pane.append(ricingCard);
+
+    // 테마 공유(꾸미기 분석 C7): 꾸미기 전부 + 터미널 모양을 파일 또는 클립보드로 주고받는다. 가져오면 바로 바뀌고 알림에서 되돌린다.
+    const themeButton = (label, cls, run) => {
+      const button = el('button', 'ghost ' + cls, label);
+      button.type = 'button';
+      button.onclick = () => Promise.resolve().then(run).catch(error => toast('테마: ' + (error?.message || error), { kind: 'warn', timeout: 4000 }));
+      return button;
+    };
+    const currentTheme = () => buildTheme({ ricing: ricing(), terminal: config() });
+    const themeActions = el('div', 'theme-share-actions');
+    themeActions.append(
+      themeButton('파일로 저장…', 'theme-save-btn', async () => {
+        const bundle = currentTheme();
+        const saved = await api.themeExport(JSON.stringify(bundle, null, 2), bundle.name);
+        if (saved) toast(`테마 '${bundle.name}'을 저장했습니다.`, { kind: 'info', timeout: 3000 });
+      }),
+      themeButton('파일 열기…', 'theme-open-btn', async () => {
+        const file = await api.themeImport();
+        if (file) applyThemeText(file.text);
+      }),
+      themeButton('복사', 'theme-copy-btn', async () => {
+        const bundle = currentTheme();
+        await api.copy(JSON.stringify(bundle, null, 2));
+        toast(`테마 '${bundle.name}' JSON을 클립보드에 복사했습니다.`, { kind: 'info', timeout: 2500 });
+      }),
+      themeButton('붙여넣기…', 'theme-paste-btn', () => {
+        const content = toolDialog('테마 붙여넣기');
+        const area = el('textarea', 'settings-hub-text theme-paste-text');
+        area.rows = 10;
+        area.spellcheck = false;
+        area.placeholder = '{ "format": "hermit-theme", "version": 1, ... }';
+        const apply = el('button', 'primary', '테마 적용');
+        apply.type = 'button';
+        apply.onclick = () => { try { if (applyThemeText(area.value)) byId('workbench-tools-dialog')?.close(); } catch (error) { toast('테마: ' + (error?.message || error), { kind: 'warn', timeout: 4000 }); } };
+        content.append(el('p', 'tool-muted', '내보낸 Hermit 테마 JSON을 붙여 넣으세요. 적용하면 바로 바뀌고, 알림에서 되돌릴 수 있습니다.'), area, apply);
+        area.focus();
+      })
+    );
+    const themeCard = card(el('span', '', '테마 공유'),
+      el('p', 'settings-hub-muted', '색 세트·상태줄·프롬프트·배너 같은 꾸미기 전부와 터미널 스킴·색·글꼴·크기·줄 간격·커서를 묶습니다. 셸 경로·단축키·스니펫은 담지 않습니다.'),
+      themeActions);
+    themeCard.classList.add('theme-share-card');
+    pane.append(themeCard);
+
+    // 묶음을 적용하고 되돌리기를 단 알림을 띄운다. 형식이 틀리면 던진다.
+    function applyThemeText(text) {
+      const before = { ricing: { ...ricing() }, terminal: JSON.parse(JSON.stringify(config())) };
+      const next = parseTheme(text, before);
+      window.hermitRicing.update(next.ricing);
+      window.hermitTerminalConfig.replace(next.terminal);
+      syncRicingControls();
+      render();
+      const extra = [next.addedSchemes && `사용자 스킴 ${next.addedSchemes}개 추가`, next.schemeMissing && '묶음의 스킴이 없어 앱 테마를 따릅니다'].filter(Boolean).join(' · ');
+      toast(`테마 '${next.name}'을 적용했습니다.` + (extra ? ' (' + extra + ')' : ''), {
+        kind: 'info', timeout: 10000, eventKey: 'theme-apply-' + Date.now(),
+        action: { label: '되돌리기', run: () => {
+          window.hermitRicing.update(before.ricing);
+          window.hermitTerminalConfig.replace(before.terminal);
+          syncRicingControls();
+          render();
+          toast('이전 테마로 되돌렸습니다.', { kind: 'info', timeout: 2500 });
+        } }
+      });
+      return true;
+    }
 
     function syncRicingControls() {
       const r = ricing();
