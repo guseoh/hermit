@@ -80,13 +80,21 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fs, path, fixtures, 
     for (let i = 0; i < 40 && client.locate(profile); i++) await sleep(100);
     await restart();
     assert.equal((await evaluate('api.serviceState()')).running, false, '서비스를 쓰지 않는다');
+    // 'if-idle' 종료는 서비스가 정리 중이면 늦어진다. 옛 앱(서비스 주인)이 살아 있을 때 끝내면 다시 띄우므로, 새 앱이 뜬 뒤
+    // 남은 옛 서비스를 기다렸다 끝낸다. 그래야 마지막 확인이 '새 터미널이 서비스를 띄우지 않음'을 본다.
+    for (let i = 0; i < 100 && client.locate(profile); i++) await sleep(100);
+    { const left = client.locate(profile); if (left) { try { process.kill(left.pid); } catch {} for (let i = 0; i < 50 && client.locate(profile); i++) await sleep(100); } }
     const restored = await waitFor(() => evaluate(`[...panes.values()].find(p => historyIdFor(p.tab) === ${JSON.stringify(historyId)} && p.running)?.id ?? null`), 'restored tab from service mode', 30000);
     // 저장 기록은 마지막 1,000줄이라 앞의 표식은 긴 출력에 밀려났다. 서비스 때 마지막 출력과 구분선이 보이면 된다.
     await waitFor(async () => { const text = await paneText(restored) ?? ''; return /crash-line-\d+/.test(text) && text.includes('— 이전 세션 기록'); }, 'saved history kept after rollback', 15000);
     const local = await evaluate(`(async()=>{const p=await newShellTab(${JSON.stringify(fixtures[0].cwd)},workAreaFor());window.__loc=p;return p.id;})()`);
     await waitFor(() => evaluate('__loc.running&&__loc.atPrompt'), 'local shell ready', 60000);
-    await evaluate(`api.input(__loc.id,'echo LOCAL-MARK\\r').then(()=>true)`);
-    await waitFor(async () => /\nLOCAL-MARK\n/.test(await paneText(local) ?? ''), 'local shell works', 20000);
+    // 재시작 직후에는 프롬프트 신호가 PSReadLine이 입력을 받기 전에 올 수 있어, 첫 입력이 사라지면 한 번 더 보낸다.
+    const marked = async () => /\nLOCAL-MARK\r?\n/.test(await paneText(local) ?? '');
+    for (let attempt = 0; attempt < 3 && !await marked(); attempt++) {
+      await evaluate(`api.input(__loc.id,'echo LOCAL-MARK\\r').then(()=>true)`);
+      try { await waitFor(marked, 'local shell works', 8000); } catch (error) { if (attempt === 2) throw error; }
+    }
     assert.equal(client.locate(profile), null, '새 터미널은 앱이 직접 띄움(서비스 없음)');
   } finally {
     fs.rmSync(settings, { force: true });

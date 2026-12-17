@@ -35,8 +35,12 @@ module.exports = async ({ evaluate, waitFor, assert, shot }) => {
   assert.deepEqual(await headInfo(0), ['0 0 16 16', 'cmd-0', 'exit 0', '120ms', 'HH:MM']);
   assert.deepEqual(await headInfo(5), ['0 0 16 16', 'cmd-5', 'exit 0', '3.2s', 'HH:MM']);
   assert.deepEqual(await headInfo(6), ['0 0 16 16', 'cmd-6', 'exit 2', '120ms', 'HH:MM']);
-  const lineHeights = await evaluate('[...byId("commands").querySelectorAll(".command-body")].map(n => Math.round(n.getBoundingClientRect().height))');
-  assert.ok(lineHeights.every(h => h <= 22), '한 줄 높이: ' + lineHeights);
+  // 결과 카드(v4): 머리줄(상태 기호·판정·exit·시간)이 한 줄, 그 아래 명령 한 줄이다. 머리줄이 감겨 세 줄 이상이 되면 안 된다.
+  const cards = await evaluate(`[...byId("commands").querySelectorAll(".command-body")].map(n => {
+    const tops = [".result-card-glyph", ".result-verdict", ".result-card-head-meta"].map(s => n.querySelector(s)?.getBoundingClientRect().top ?? 0);
+    return { h: Math.round(n.getBoundingClientRect().height), headSpread: Math.round(Math.max(...tops) - Math.min(...tops)) };
+  })`);
+  assert.ok(cards.every(c => c.h <= 48 && c.headSpread <= 6), '카드는 머리줄 한 줄 + 명령 한 줄: ' + JSON.stringify(cards));
   // 두 개를 고르면 아래 선택 막대가 나타난다(스크린샷용). 다음 확인 전에 풀어 둔다.
   const pick = on => evaluate('(() => { const pane = currentPane() ?? [...panes.values()][0]; pane.records.forEach((r, i) => { r.selected = ' + on + ' && (i === 1 || i === 2); }); renderResults(); return !byId("results-actions").hidden; })()');
   assert.equal(await pick(true), true, '고르면 선택 막대');

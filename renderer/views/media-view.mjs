@@ -271,6 +271,12 @@ function imageView({ tab, body, file, url }) {
 
   let scale = 1;
   let fit = state.zoom === undefined || state.zoom === 'fit';
+  // 크기를 바꾼 직후에는 배치가 몇 프레임 옛 크기로 읽힐 수 있어(넘침 0) 그림·무대 크기가 실제로 바뀔 때 다시 본다.
+  const markPannable = () => { stage.dataset.pannable = String(stage.scrollWidth > stage.clientWidth + 1 || stage.scrollHeight > stage.clientHeight + 1); };
+  const pannableObserver = new ResizeObserver(markPannable);
+  pannableObserver.observe(image);
+  pannableObserver.observe(stage);
+  tab.disposers.push(() => pannableObserver.disconnect());
   const natural = () => [image.naturalWidth || 1, image.naturalHeight || 1];
   const fitScale = () => {
     const [width, height] = natural();
@@ -292,7 +298,7 @@ function imageView({ tab, body, file, url }) {
       stage.scrollTop = contentY * scale + canvas.offsetTop - point.y;
     }
     zoomLabel.textContent = (fit ? '맞춤 · ' : '') + Math.round(scale * 100) + '%';
-    stage.dataset.pannable = String(stage.scrollWidth > stage.clientWidth + 1 || stage.scrollHeight > stage.clientHeight + 1);
+    markPannable();
     modes.select(fit ? 'fit' : Math.abs(scale - 1) < 0.001 ? '100' : '');
     state.zoom = fit ? 'fit' : Math.round(scale * 1000) / 1000;
     tab.imageScale = scale;

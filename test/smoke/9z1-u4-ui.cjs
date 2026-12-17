@@ -83,6 +83,9 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fs, path, fixt
     const taskTab = sessionTabs.get(${JSON.stringify(fixtures[1].id)});
     activateWorkAreaTab(taskTab, true);
     selectPane(taskTab.activePane, true);
+    // 픽스처 터미널에는 진짜 에이전트가 뜨지 않아, 오래 돌면 'missing'이 되어 에이전트 터미널로 보이지 않는다. 이 단계에서만 실행 중으로 둔다.
+    window.__u4PrevAgentState = taskTab.activePane.agentState;
+    taskTab.activePane.agentState = 'started';
     hermitComposerDock.setOpen(true);
     hermitComposerDock.sync();
     return true;
@@ -90,6 +93,7 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fs, path, fixt
   assert.equal(await evaluate('document.querySelector("#composer-dock .composer-selectors")?.hidden'), false, '에이전트 터미널에서는 선택 줄 노출');
   assert.equal(await evaluate('document.querySelector("#composer-dock .loc-folder")?.dataset.readonly'), 'true', '터미널 위치 칩은 읽기 전용');
   await shot('u4-terminal-composer');
+  await evaluate(`(() => { const p = sessionTabs.get(${JSON.stringify(fixtures[1].id)})?.activePane; if (p) p.agentState = window.__u4PrevAgentState; delete window.__u4PrevAgentState; hermitComposerDock.sync(); return true; })()`);
 
   // 셸 패인에서는 선택 줄 숨김 확인
   const shellHidden = await evaluate(`(() => {
@@ -118,7 +122,8 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fs, path, fixt
     window.hermitReviewHeader.render();
     return true;
   })()`);
-  assert.equal(await evaluate('Math.round(document.querySelector("#results-panel .review-tabs").getBoundingClientRect().height)'), 44, '통합 탭 줄 높이 44px');
+  // 셸 재설계(shell.css)에서 오른쪽 탭 줄은 보조 막대 높이(--subbar-h)를 따른다.
+  assert.equal(await evaluate('Math.round(document.querySelector("#results-panel .review-tabs").getBoundingClientRect().height) === Math.round(parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--subbar-h")))'), true, '통합 탭 줄 높이는 --subbar-h');
   assert.equal(await evaluate('!!document.querySelector("#commands .result-card[data-status=failed] [data-send-to-agent=true]")'), true, '실패 카드에 에이전트 보내기 버튼 표시');
 
   // 패인 고정 확인
@@ -126,11 +131,12 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fs, path, fixt
   assert.ok(await evaluate('document.querySelector("#review-task-header .review-follow-state")?.textContent.startsWith("고정됨: #")'), '고정 문구 표시');
   await shot('u4-right-panel-results');
 
-  // 좁은 폭(<260px)에서 탭 이름 숨김 확인
+  // 좁은 폭(<260px)에서도 탭 이름은 보이고, 넘치면 탭 줄을 가로로 넘긴다(review-workspace.css).
   const savedW = await evaluate('document.body.style.getPropertyValue("--results-custom")');
   await evaluate('document.body.style.setProperty("--results-custom", "230px"); true');
   await sleep(120);
-  assert.equal(await evaluate('getComputedStyle(document.querySelector("#results-panel .review-tab-label")).display'), 'none', '260px 미만이면 탭 이름 숨김');
+  assert.equal(await evaluate('getComputedStyle(document.querySelector("#results-panel .review-tab-label")).display'), 'block', '좁아도 탭 이름은 보인다');
+  assert.equal(await evaluate('getComputedStyle(document.querySelector("#results-panel .review-tabs")).overflowX'), 'auto', '넘치면 가로로 넘긴다');
   await shot('u4-right-panel-narrow');
 
   // 원복

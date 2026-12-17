@@ -8,13 +8,14 @@ module.exports = async ({ evaluate, waitFor, assert, fixtures, path, shot }) => 
   await waitFor(() => evaluate('!!' + pane + '?.running && ' + pane + '.atPrompt === true'), 'scratch shell at prompt');
   const write = text => evaluate(`new Promise(resolve => ${pane}.terminal.write(${JSON.stringify(text)}, resolve)).then(() => true)`);
   const row = 'byId("terminal-rows").querySelector("[data-terminal-row=" + JSON.stringify(' + pane + '.id) + "]")';
-  const rowText = () => evaluate('(() => { const r = ' + row + '; return r && [r.dataset.state, r.querySelector(".terminal-agent").textContent.split(" · ")[0], r.querySelector(".terminal-status").textContent, r.querySelector(".terminal-row-meta").textContent.endsWith("스크래치")]; })()');
+  // 줄 이름(.terminal-agent)은 이제 터미널 제목(폴더 이름)이라, 에이전트 종류는 줄 아이콘(agent-tile)의 data-agent로 본다.
+  const rowText = () => evaluate('(() => { const r = ' + row + '; return r && [r.dataset.state, r.querySelector(".agent-tile")?.dataset.agent, r.querySelector(".terminal-status").textContent, r.querySelector(".terminal-row-meta").textContent.endsWith("스크래치")]; })()');
   const projectKey = JSON.stringify(fixtures[0].cwd.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase());
   const counts = `byId("project-rows").querySelector('[data-project-key="' + CSS.escape(${projectKey}) + '"] .project-row-counts')?.textContent ?? ""`;
   const same = expected => async () => JSON.stringify(await rowText()) === JSON.stringify(expected);
   try {
     // 스크래치 셸도 한 줄이다(위치 '스크래치').
-    await waitFor(same(['idle', '셸', '유휴', true]), 'scratch shell row');
+    await waitFor(same(['idle', 'shell', '유휴', true]), 'scratch shell row');
 
     // 셸에서 직접 친 에이전트: 턴 신호 전에는 실행 중.
     await write('\x1b]777;workbench-agent;started;claude;' + runId + '\x07');
@@ -38,7 +39,7 @@ module.exports = async ({ evaluate, waitFor, assert, fixtures, path, shot }) => 
 
     // 에이전트가 끝나면 셸 줄로 돌아간다.
     await write('\x1b]777;workbench-agent;returned;0\x07');
-    await waitFor(async () => (await rowText())?.[1] === '셸', 'back to shell row');
+    await waitFor(async () => (await rowText())?.[1] === 'shell', 'back to shell row');
     assert.doesNotMatch(await evaluate(counts), /\?/);
   } finally {
     await evaluate(`api.input(${pane}.id, "Remove-Item Env:HERMIT_RUN_ID -ErrorAction SilentlyContinue\\r").catch(() => {}); closeWorkAreaItems(dockTabs()).then(() => { setDrawer(false); return true; })`);

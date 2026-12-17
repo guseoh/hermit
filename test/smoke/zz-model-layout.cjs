@@ -37,7 +37,7 @@ module.exports=async({evaluate,command,assert,fixtures,sleep})=>{
         const checks=await evaluate(`(()=>{
           const pop=__layoutPane.section.querySelector('.agent-strip-popover');
           pop.querySelector('.cmp-model-toggle').click();
-          const controls=[...pop.querySelectorAll('.cmp-pop-row,.cmp-effort-btn')];
+          const controls=[...pop.querySelectorAll('.cmp-pop-row,.cmp-effort-btn:not(.cmp-effort-seg>[data-effort=default]),.cmp-effort-reset')];
           return [pop.matches(':popover-open'),!!pop.querySelector('.cmp-effort-btn'),controls.filter(el=>{
             el.scrollIntoView({block:'nearest'});return !__layoutCheck(el).ok;
           }).map(el=>el.textContent)];

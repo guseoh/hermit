@@ -3631,6 +3631,9 @@ async function refreshGit(force = false) {
     noteChanges('연결된 폴더가 없습니다.');
     return;
   }
+  // 기록한 검토 폴더가 지금 그릴 폴더와 다르면(예: 노트 탭을 닫는 순간 선택 정보가 늦어 null로 기록됨) 먼저 맞춘다.
+  // 그대로 두면 다음 포커스 확인에서 폴더가 바뀐 것으로 보아 검토 상태를 지웠다(9d 뒤 9e: 방금 연 파일의 선택 표시가 사라짐).
+  if (cwd !== gitReviewCwd) { resetGit(); return; }
   ensureGitWatch(cwd);
   if (gitBusyFor === cwd) { gitRefreshAgain = true; return; }
   const epoch = gitEpoch;
@@ -4059,7 +4062,10 @@ onWorkspacePanelFocus = (switchOnly = false) => {
       selectTaskFocus(task);
     }
   }
-  const owner = window.hermitReviewPin?.pinnedId() ?? focusedPanel.terminalTab?.activePane?.id ?? focusedPanel.workArea?.current;
+  // 변경 목록에서 연 diff 탭이 앞에 오면 터미널 탭이 아니어서 주인이 그 diff 탭으로 바뀌었고, 검토 상태를 지워(resetGit)
+  // 방금 연 파일의 선택 표시와 목록이 사라졌다(9e-review-views). diff 탭은 주인을 바꾸지 않는다(폴더가 바뀌면 아래에서 여전히 지운다).
+  const currentTab = focusedPanel.workArea?.current;
+  const owner = window.hermitReviewPin?.pinnedId() ?? focusedPanel.terminalTab?.activePane?.id ?? (currentTab?.diffEntry && reviewOwner ? reviewOwner : currentTab);
   if (reviewOwner !== owner || reviewCwd() !== gitReviewCwd) {
     reviewOwner = owner;
     resetGit();

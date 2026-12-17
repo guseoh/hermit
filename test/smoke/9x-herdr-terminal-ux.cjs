@@ -10,7 +10,8 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
   const beforeCount = await evaluate('panes.size');
   await evaluate('newShellTab().then(() => true)');
   await waitFor(() => evaluate('panes.size > ' + beforeCount), 'new shell pane opened');
-  await waitFor(() => evaluate('new RegExp("^(?:Spaces · |터미널 )" + terminalItems().length + "$").test(byId("terminal-count").textContent)'), 'sidebar count synced immediately');
+  // 머리줄 글자는 보기에 따라 '프로젝트 N'·'터미널 N'이라, 터미널 개수는 data-terminal-count로 본다.
+  await waitFor(() => evaluate('byId("terminal-count").dataset.terminalCount === String(terminalItems().length)'), 'sidebar count synced immediately');
 
   // 2) 탭 순서 키보드 이동(reorderWorkTab) 및 단일 탭에서도 + 버튼 표시 확인 + 실제 포인터 드래그 분할/병합
   await evaluate('newShellTab().then(() => true)');
@@ -60,7 +61,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
   await waitFor(() => evaluate('leaves().length === ' + leavesBeforeDrag), 'tab dragged to center merges back');
 
   // 3) U4-D 통합 5칸 탭 줄(열림 시 레일 숨김) + 접힘 시 36px 도크 레일 1클릭 복원 + 결과 카드 1클릭 복사
-  assert.equal(await evaluate('document.querySelectorAll("#results-panel .review-tabs button").length'), 5, '열린 패널 상단 통합 5칸 탭 줄');
+  assert.equal(await evaluate('document.querySelectorAll("#results-panel .review-tabs button").length'), 7, '열린 패널 상단 통합 탭 줄(실행·활동 포함 7칸)');
   await evaluate('toggleSidebar("results-panel", true); true');
   assert.equal(await evaluate('byId("results-panel").dataset.collapsed'), 'true');
   assert.equal(await evaluate('Math.round(byId("right-dock-rail").getBoundingClientRect().width)'), 36, '서랍을 접으면 36px 레일 노출');

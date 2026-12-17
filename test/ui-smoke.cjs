@@ -8,6 +8,7 @@ const { once } = require('node:events');
 const { setTimeout: sleep } = require('node:timers/promises');
 
 // CI의 임시 폴더는 짧은 이름(RUNNER~1)이라 셸이 알려 주는 긴 경로와 다르다. 실제 경로로 맞춘다.
+require('./temp-scope.cjs').isolateTemp();
 const profile = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-ui-')));
 const repo = path.resolve(__dirname, '..');
 const stateFile = path.join(profile, 'workbench-state.json');
@@ -28,6 +29,7 @@ fs.writeFileSync(stateFile, JSON.stringify({ version: 1, values: {
 let app;
 let socket;
 let serial = 0;
+const failedScenarios = [];
 const errors = [];
 
 // 시간으로 기다린다(시도 횟수가 아니라). 부하가 큰 PC에서 셸 시작·토스트가 늦어도 45초까지는 기다린다.
@@ -129,10 +131,10 @@ async function shot(name) {
 }
 
 async function stop() {
-  socket.close();
+  socket?.close();
+  if (!app?.pid || app.exitCode !== null || app.signalCode !== null) return;
   const stopped = once(app, 'exit');
-  app.kill();
-  await stopped;
+  if (app.kill()) await stopped;
 }
 
 async function drag(from, target) {
@@ -373,8 +375,14 @@ async function run() {
     // HERMIT_SMOKE_ONLY=9d,9a: 이름이 그 접두어로 시작하는 시나리오만(본 흐름은 늘 돈다).
     .filter(file => !process.env.HERMIT_SMOKE_ONLY || process.env.HERMIT_SMOKE_ONLY.split(',').some(prefix => file.startsWith(prefix.trim()))).sort()) {
     // restart: 앱을 끄고 같은 프로필로 다시 띄운다(다시 열기 계약을 보는 시나리오용).
-    await require(path.join(scenarios, name))({ evaluate, command, waitFor, sleep, shot, assert, fs, path, fixtures, profile, errors, restart: async (extraArgs) => { await stop(); await launch(extraArgs); } });
+    const scenario = () => require(path.join(scenarios, name))({ evaluate, command, waitFor, sleep, shot, assert, fs, path, fixtures, profile, errors, restart: async (extraArgs) => { await stop(); await launch(extraArgs); } });
+    // HERMIT_SMOKE_KEEP_GOING=1: 실패한 시나리오를 적어 두고 다음 시나리오로 간다(실패 목록을 한 번에 모을 때). 앞 시나리오가 남긴 상태 때문에
+    // 뒤 시나리오가 덩달아 실패할 수 있으니, 고친 뒤에는 기본 방식(첫 실패에서 멈춤)으로 다시 확인한다.
+    if (!process.env.HERMIT_SMOKE_KEEP_GOING) { await scenario(); continue; }
+    try { await scenario(); console.log('SMOKE-OK ' + name); }
+    catch (error) { failedScenarios.push(name); console.log('SMOKE-FAIL ' + name + ' :: ' + String(error?.message ?? error).split('\n')[0].slice(0, 300) + ' @ ' + (String(error?.stack ?? '').split('\n').find(line => /smoke[\\/]/.test(line)) ?? '').trim().replace(/^at /, '')); errors.length = 0; }
   }
+  if (failedScenarios.length) throw new Error('실패한 시나리오 ' + failedScenarios.length + '개: ' + failedScenarios.join(', '));
   assert.deepEqual(errors, [], JSON.stringify(errors, null, 1));
   console.log('Hermit Electron smoke passed');
   await stop();
@@ -387,4 +395,6 @@ function stopProfileService() {
     if (info?.pid) process.kill(info.pid);
   } catch {}
 }
-run().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => { socket?.close(); app?.kill(); stopProfileService(); });
+run().finally(async () => {
+  try { await stop(); } finally { stopProfileService(); }
+}).catch(error => { console.error(error); process.exitCode = 1; });

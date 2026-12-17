@@ -7,17 +7,26 @@ module.exports = async ({ evaluate, waitFor, assert, command, fixtures, shot }) 
       if (max) toggleMaximizedPanel(max);
       else document.body.classList.remove('panel-maximized');
     }
-    // 앞선 시나리오(예: tg6 재시작)가 분할 패널을 여러 개 남겼으면 1개 패인 기준으로 정리해 Peek 미니맵 셀 폭을 확보한다.
-    while (leaves().length > 1) {
+    return true;
+  })()`);
+  // 앞선 시나리오(예: tg6 재시작)가 분할 패널을 여러 개 남겼으면 1개 패인 기준으로 정리해 Peek 미니맵 셀 폭을 확보한다.
+  // 한 번의 evaluate는 12초를 넘기면 끊기므로(긴 전체 실행 끝에는 느려진다) 패널 하나씩, 터미널 하나씩 나눠 한다.
+  for (let guard = 0; guard < 12 && await evaluate('leaves().length > 1'); guard++) {
+    const closed = await evaluate(`(async () => {
       const extra = leaves().at(-1)?.workArea;
-      if (!extra) break;
+      if (!extra) return false;
       for (const item of [...extra.tabs]) await closeWorkAreaItem(item, { confirm: false });
-      if (leaves().at(-1)?.workArea === extra) break;
-    }
-    const a = await newShellTab(${cwd}, workAreaFor());
-    const b = await newSplitTerminal(a.tab.workArea.panel, 'right', ${cwd}, 'powershell');
-    const c = await newSplitTerminal(b.tab.workArea.panel, 'down', ${cwd}, 'powershell');
-    const d = await newShellTab(${cwd}, b.tab.workArea);
+      return leaves().at(-1)?.workArea !== extra;
+    })()`);
+    if (!closed) break;
+  }
+  await evaluate(`newShellTab(${cwd}, workAreaFor()).then(p => { window.__charcoalNew = { a: p }; return true; })`);
+  await evaluate(`newSplitTerminal(__charcoalNew.a.tab.workArea.panel, 'right', ${cwd}, 'powershell').then(p => { __charcoalNew.b = p; return true; })`);
+  await evaluate(`newSplitTerminal(__charcoalNew.b.tab.workArea.panel, 'down', ${cwd}, 'powershell').then(p => { __charcoalNew.c = p; return true; })`);
+  await evaluate(`newShellTab(${cwd}, __charcoalNew.b.tab.workArea).then(p => { __charcoalNew.d = p; return true; })`);
+  await evaluate(`(async () => {
+    const { a, b, c, d } = __charcoalNew;
+    delete window.__charcoalNew;
     window.__charcoal = { a, b, c, d, strip: hermitAgentStrip.isEnabled(), dock: hermitComposerDock.isOpen(),
       caps: hermitComposerBar.capsCache.get('codex'), pin: hermitReviewPin.getPane() };
     hermitReviewPin.toggle(c);

@@ -62,7 +62,8 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
       };
     })()`);
     assert.equal(claudeInfo.hidden, false, 'E1: 에이전트 패인에 실행 줄 표시');
-    assert.equal(claudeInfo.height, 24, 'E1: 높이 24px');
+    // v4 디자인(workspace-v4.css)에서 실행 줄은 40px이다.
+    assert.equal(claudeInfo.height, 40, 'E1: 높이 40px');
     assert.match(claudeInfo.modelText, /Opus 5\.5.*매우 높음/, 'E1: A5 모델 버전 + 추론 수준 표시: ' + claudeInfo.modelText);
     assert.equal(claudeInfo.ctxPct, '42%');
     assert.equal(claudeInfo.ctxDetail, '84k/200k');
@@ -253,7 +254,7 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
           const options = pop.querySelectorAll('.cmp-effort-btn').length;
           const buttons = [...pop.querySelectorAll('.cmp-model-actions button')];
           const prev = p.nextEffort;
-          buttons.find(b=>b.textContent==='다음 시작에 적용').click();
+          buttons.find(b=>b.textContent==='적용').click();  // '다음 실행에 적용'은 옆 안내 글자
           const saved = p.modelReservation?.effort;
           p.nextEffort = prev;
           delete p.modelReservation;
