@@ -52,7 +52,8 @@ module.exports = async ({ evaluate, command, waitFor, shot, assert, fs, path, fi
   // 3) 배율: 100%, Ctrl+=, 폭 맞춤.
   await evaluate(`[...${current}.host.querySelectorAll('.file-view-tools [data-value]')].find(b => b.dataset.value === '100').click(); 0`);
   assert.equal(await evaluate(`${current}.pdfScale`), 1);
-  assert.equal(await evaluate(`Math.round(${current}.host.querySelector('.pdf-page[data-page="9"]').getBoundingClientRect().width)`), 612);
+  // 배율을 바꾼 직후에는 배치가 한 박자 늦을 수 있어 기다린다.
+  await waitFor(async () => (await evaluate(`Math.round(${current}.host.querySelector('.pdf-page[data-page="9"]').getBoundingClientRect().width)`)) === 612, 'page 9 width 612 at 100%', 5000);
   // 실제 키: 전역 단축키(터미널 글자 크기)가 아니라 PDF 확대로 간다.
   await evaluate(`${view}.scroller.focus(); 0`);
   await command('Input.dispatchKeyEvent', { type: 'keyDown', key: '=', code: 'Equal', modifiers: 2, windowsVirtualKeyCode: 187 });

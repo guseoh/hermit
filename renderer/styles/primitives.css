@@ -165,6 +165,9 @@
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    /* 0이어야 한다. 0.01ms면 전환이 없던 모든 요소에 'all' 전환이 생겨, 스타일을 바꾼 뒤 1~2프레임 동안
+       크기·위치를 옛 값으로 읽는다(PDF 확대 뒤 다른 쪽으로 튐, 그림 끌기 판정, 조작 가시성 판정이 틀림). */
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
   }
 }

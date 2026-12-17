@@ -169,7 +169,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
 
     // C2 Peek이 카드 안에 같은 허용·거절 단추를 둔다(유효한 hook/service 권한 요청일 때만). 화면 추정 전용이면 비운다.
-    function decisionButtons(item, { onSent } = {}) {
+    // onSent: 보냈을 때. onSettled: 보냈거나, 이미 바뀐 요청이라 거른 때(엿보기 카드는 둘 다 닫는다).
+    function decisionButtons(item, { onSent, onSettled } = {}) {
       if (!item?.pane?.running) return [];
       const run = currentRunFor(item.pane);
       const keys = window.hermitAgents?.approvalKeys?.(item.agent) ?? null;
@@ -181,6 +182,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           const btn = button(spec.label, async () => {
             const ok = await sendDecision(item, spec.seq, spec.label, waitSeq, keys, btn);
             if (ok) onSent?.(spec.id);
+            if (ok || btn.textContent !== '처리 결과 확인 중') onSettled?.(spec.id, ok);
           });
           btn.className = spec.primary ? 'approval-btn primary' : 'approval-btn';
           btn.title = spec.title;

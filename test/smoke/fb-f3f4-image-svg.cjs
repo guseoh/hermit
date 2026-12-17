@@ -61,7 +61,8 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fs, p
   // 2) 100%·Ctrl+=·Ctrl+−·Ctrl+0·더블클릭 전환. 넘치면 끌어서 이동할 수 있다.
   await evaluate(`[...${current}.host.querySelectorAll('.file-view-tools [data-value]')].find(b => b.textContent === '100%').click(); 0`);
   assert.equal(await evaluate(`${current}.imageScale`), 1);
-  assert.equal(await evaluate(`${current}.host.querySelector('.image-stage').dataset.pannable`), 'true');
+  // 배율을 바꾼 직후에는 배치가 한 박자 늦을 수 있어 기다린다.
+  await waitFor(() => evaluate(`${current}.host.querySelector('.image-stage').dataset.pannable === 'true'`), 'image pannable at 100%', 5000);
   const key = k => evaluate(`${current}.host.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(k)}, ctrlKey: true, bubbles: true, cancelable: true })); ${current}.imageScale`);
   assert.equal(await key('='), 1.25);
   assert.equal(await key('-'), 1);

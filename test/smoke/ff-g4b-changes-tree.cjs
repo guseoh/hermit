@@ -80,12 +80,13 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, profile, co
   await evaluate(`orderedAreaTabs(workAreaFor()).find(item => item.diffEntry?.name === 'src/views/a.mjs').host.querySelector('.diff-tab-body').focus(); 0`);
   await press('ArrowDown');
   await waitFor(async () => (await activeDiff()) === 'src/views/b.mjs', 'next file b.mjs', 10000);
-  assert.equal(await evaluate("document.activeElement?.classList.contains('diff-tab-body')"), true, '옮겨 간 탭 본문에 포커스');
+  // 포커스는 탭이 보이게 된 다음 프레임에 옮겨진다(diff-tabs.mjs focusBody).
+  await waitFor(() => evaluate("document.activeElement?.classList.contains('diff-tab-body')"), '옮겨 간 탭 본문에 포커스', 3000);
   await press('ArrowDown');
   await waitFor(async () => (await activeDiff()) === 'README.md', 'next file README.md', 10000);
   await press('ArrowUp');
   await waitFor(async () => (await activeDiff()) === 'src/views/b.mjs', 'previous file b.mjs', 10000);
-  assert.equal(await evaluate("document.activeElement?.classList.contains('diff-tab-body') && document.activeElement.closest('.diff-tab').offsetParent !== null"), true, '옮겨 간 탭 본문에 포커스');
+  await waitFor(() => evaluate("document.activeElement?.classList.contains('diff-tab-body') && document.activeElement.closest('.diff-tab').offsetParent !== null"), '옮겨 간 탭 본문에 포커스(뒤로)', 3000);
   assert.equal(await evaluate("byId('changes-list').querySelector('.change-file[aria-current=true]')?.dataset.file"), 'src/views/b.mjs', '목록의 현재 행도 따라간다');
   await shot('ff-g4b-next-file');
   await evaluate(`byId('changes-list').querySelector('.change-file[data-file="docs/guide.md"]').click(); 0`);

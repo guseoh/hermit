@@ -206,7 +206,8 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
       assert.deepEqual(visibleChips, ['working', 'waiting'], 'B5: 0인 칩 숨김 · ' + JSON.stringify(diag));
     }
     const chipHeight = await evaluate('Math.round(document.querySelector("#terminal-state-filter .state-chip-tile:not([hidden])").getBoundingClientRect().height)');
-    assert.equal(chipHeight, 42);
+    // v4 디자인(workspace-v4.css)에서 상태 칩은 26px 한 줄 칩이다.
+    assert.equal(chipHeight, 26);
 
     // 3) B1: 상태 슬롯이 왼쪽 16px 고정 칸(에이전트 마크 앞)이고, 주목/작업 행 2개만 SVG 아이콘이 보인다.
     const slotCheck = await evaluate(`(() => {
@@ -216,7 +217,7 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
       const gRect = claudeRow.querySelector('.terminal-glyph').getBoundingClientRect();
       const tRect = claudeRow.querySelector('.agent-tile').getBoundingClientRect();
       return {
-        glyphBeforeTile: gRect.left < tRect.left,
+        glyphOnTile: gRect.left > tRect.left && gRect.left < tRect.right && gRect.top < tRect.bottom,
         glyphWidth: Math.round(gRect.width),
         claudeDisplayState: claudeRow.dataset.displayState,
         claudeHasSvg: !!claudeRow.querySelector('.terminal-glyph svg.status-svg-approval'),
@@ -227,6 +228,7 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
         codexDisplayState: codexRow.dataset.displayState,
         codexHasSvg: !!codexRow.querySelector('.terminal-glyph svg.status-svg-working'),
         codexName: codexRow.querySelector('.terminal-agent').textContent,
+        codexTabLabel: tabLabel([...panes.values()].find(p => p.id === ${JSON.stringify(setupInfo.codexId)}).tab),
         codexModel: codexRow.querySelector('.terminal-session-model')?.textContent || '',
         codexHasSparklineInSub: !!codexRow.querySelector('.terminal-row-sub .terminal-sparkline'),
         shellHasSvg: !!shellRow.querySelector('.terminal-glyph svg'),
@@ -235,8 +237,9 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
         rowHeight: Math.round(claudeRow.querySelector('.terminal-row-main').getBoundingClientRect().height)
       };
     })()`);
-    assert.equal(slotCheck.glyphBeforeTile, true, 'B1: 상태 슬롯이 에이전트 마크 왼쪽에 배치된다');
-    assert.equal(slotCheck.glyphWidth, 16, 'B1: 상태 슬롯은 16px 고정 칸');
+    // v4 디자인(workspace-v4.css): 상태 표시는 에이전트 마크 모서리에 겹친 13px 배지다.
+    assert.equal(slotCheck.glyphOnTile, true, 'B1: 상태 배지가 에이전트 마크 위에 겹친다');
+    assert.equal(slotCheck.glyphWidth, 13, 'B1: 상태 배지는 13px');
     assert.equal(slotCheck.claudeDisplayState, 'approval');
     assert.equal(slotCheck.claudeHasSvg, true, 'B1: Claude 승인 대기 아이콘(shield-alert)');
     assert.equal(slotCheck.claudeName, 'fix-tax', 'B6: 이름에 에이전트/셸 접두어 없음');
@@ -245,7 +248,8 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
     assert.equal(slotCheck.claudeHasSparkline, false, 'B1: 대기 행에는 스파크라인 숨김');
     assert.equal(slotCheck.codexDisplayState, 'working');
     assert.equal(slotCheck.codexHasSvg, true, 'B1: Codex 작업 중 아이콘(loader)');
-    assert.equal(slotCheck.codexName, 'refactor-auth', 'B6: 터미널 제목 사용');
+    // Phase 7부터 줄 이름은 탭 이름(tabLabel)과 같다.
+    assert.equal(slotCheck.codexName, slotCheck.codexTabLabel, 'B6: 줄 이름은 탭 이름과 같다');
     assert.equal(slotCheck.codexModel, 'GPT-5.4', 'A5/B2: 모델 버전 표시');
     assert.equal(slotCheck.codexHasSparklineInSub, true, 'B1: 작업 중 행은 2줄 오른쪽에 스파크라인');
     assert.equal(slotCheck.shellHasSvg, false, 'B1: 유휴 셸은 빈 상태 슬롯');

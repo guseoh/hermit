@@ -36,7 +36,8 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, fixtures })
     assert.ok(Number(tabCount) >= 2, tabCount);
     assert.match(toolbar, new RegExp('^파일 ' + tabCount + '( |$)'));
     // 좁은 패널에서도 탭 글자를 줄이지 않는다(넘치면 가로로 넘긴다).
-    assert.deepEqual(await evaluate('[...document.querySelectorAll(".review-tabs button")].map(b => b.scrollWidth <= b.clientWidth + 1)'), [true, true, true, true, true]);
+    const fits = await evaluate('[...document.querySelectorAll(".review-tabs button")].map(b => b.scrollWidth <= b.clientWidth + 1)');
+    assert.ok(fits.length >= 7 && fits.every(Boolean), '탭 글자가 잘리지 않는다(실행·활동 포함 7칸): ' + JSON.stringify(fits));
     await evaluate('document.body.style.setProperty("--results-custom", "520px"); true');
     await shot('9e-review-views');
   } finally {

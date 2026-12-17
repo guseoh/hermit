@@ -23,7 +23,8 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
     assert.equal(await flip('유휴 셸 숨기기'), true);
     await waitFor(async () => (await evaluate(rows + '.length')) === before - idle, 'idle shells hidden');
     const totalCount = await evaluate('terminalItems().length');
-    assert.match(await evaluate('byId("terminal-count").textContent'), new RegExp('^(?:Spaces · |터미널 )' + totalCount + '$'), '머리줄 개수는 거르기 전 전체');
+    // 머리줄 글자는 보기에 따라 '프로젝트 N' 또는 '터미널 N'이다. 터미널 개수는 data-terminal-count에 늘 거르기 전 전체로 남는다.
+    assert.equal(await evaluate('byId("terminal-count").dataset.terminalCount'), String(totalCount), '머리줄 개수는 거르기 전 전체');
     await flip('유휴 셸 숨기기');
     await waitFor(async () => (await evaluate(rows + '.length')) === before, 'idle shells back');
 

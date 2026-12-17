@@ -30,7 +30,8 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fixtures }) => {
       const tile = row?.querySelector('.agent-tile');
       return { agent: tile?.dataset?.agent ?? null, hasChatBadge: Boolean(tile?.querySelector('.agent-tile-chat')) };
     })()`);
-    assert.deepEqual(chatInfo, { agent: 'claude', hasChatBadge: true }, '채팅 탭은 에이전트 마크 + 말풍선 배지');
+    // Phase 7부터 탭 아이콘은 에이전트 마크만 쓴다(말풍선 배지는 채팅 화면 안에만).
+    assert.deepEqual(chatInfo, { agent: 'claude', hasChatBadge: false }, '채팅 탭은 에이전트 마크');
 
     // 원래 셸 탭을 활성화해 에이전트 3종(claude, codex, agy)의 시작·종료 OSC 777을 검증한다.
     await evaluate(`(() => { const p = panes.get(${JSON.stringify(paneId)}); activateWorkAreaTab(p.tab); selectPane(p, true); return true; })()`);

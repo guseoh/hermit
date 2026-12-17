@@ -15,8 +15,8 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, fixtures })
   const choose = label => evaluate(`[...document.querySelectorAll(".context-menu button")].find(b => b.textContent === ${JSON.stringify(label)}).click(); true`);
   const profiles = await evaluate('localStorage.getItem(runProfilesKey)');
   try {
-    // 통합 5칸 탭과 순서
-    assert.deepEqual(await evaluate('[...document.querySelectorAll("#results-panel .review-tabs button")].map(b => b.querySelector(".review-tab-label")?.textContent ?? b.firstChild.textContent)'), ['결과', '변경', '파일', '검색', 'PR']);
+    // 통합 탭과 순서(Phase 2~3에서 실행·활동을 앞에 더해 7칸)
+    assert.deepEqual(await evaluate('[...document.querySelectorAll("#results-panel .review-tabs button")].map(b => b.querySelector(".review-tab-label")?.textContent ?? b.firstChild.textContent)'), ['실행', '활동', '결과', '변경', '파일', '검색', 'PR']);
     assert.equal(await evaluate('byId("results-scope").value'), 'session', '결과의 기본 범위는 현재 터미널');
 
     await evaluate('window.hermitNotes.setFolder(' + JSON.stringify(vault) + ').then(() => true)');
@@ -24,7 +24,11 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, fixtures })
       const tab = sessionTabs.get(t.id); activateWorkAreaTab(tab, false); focusWorkspacePanel(tab.workArea.panel); selectPane(tab.activePane, true); openReview("results");
       window.hermitReviewHeader.render(); return true; })()`);
     const expected = await evaluate(`(() => { const item = terminalItems().find(i => i.task === ${task}); return [hermitTerminalModel.agentLabel(item.agent), [item.project, item.branch].filter(Boolean).join(" · ")]; })()`);
-    await waitFor(async () => JSON.stringify(await evaluate(`[${header}.querySelector(".review-task-name")?.textContent, ${header}.querySelector(".review-task-branch")?.textContent]`)) === JSON.stringify(expected), 'header follows terminal');
+    // 이름 칸은 '에이전트 · 탭 이름'(예: claude · Claude sample)이다. 에이전트로 시작하는지와 프로젝트·브랜치를 본다.
+    await waitFor(async () => {
+      const [name, branch] = await evaluate(`[${header}.querySelector(".review-task-name")?.textContent ?? "", ${header}.querySelector(".review-task-branch")?.textContent]`);
+      return (name === expected[0] || name.startsWith(expected[0] + ' · ')) && branch === expected[1];
+    }, 'header follows terminal');
     assert.equal(await evaluate(header + '.querySelector(".review-task-verification")'), null, '검증 기록이 없으면 둘째 줄이 없다');
     // 선택 막대는 고른 것이 없으면 숨는다.
     assert.equal(await evaluate('byId("results-actions").hidden'), true);

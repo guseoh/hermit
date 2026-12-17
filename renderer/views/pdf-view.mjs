@@ -133,6 +133,7 @@ async function pdfView(context) {
   const releaseAll = () => { for (const number of [...rendered.keys()]) release(number); };
   tab.disposers.push(releaseAll);
 
+  let pendingAnchor = null; // 확대 뒤 배치가 반영되면 맞출 { 쪽, 쪽 안 위치, 배율 비 }
   const applyScale = (next, which = 'custom', anchorPage) => {
     const keep = anchorPage ?? currentPage();
     const within = scroller.scrollTop - (slots[keep - 1]?.offsetTop ?? 0);
@@ -141,7 +142,10 @@ async function pdfView(context) {
     scale = Math.min(maxScale, Math.max(minScale, next));
     layoutPages();
     releaseAll();
-    scroller.scrollTop = (slots[keep - 1]?.offsetTop ?? 0) + within * (scale / before);
+    // 쪽 크기를 바꾼 직후에는 배치가 한두 프레임 옛 크기로 읽힐 수 있다. 그때 offsetTop으로 스크롤을 맞추면
+    // 보던 쪽에서 벗어난다(100%·확대 뒤 9쪽 → 5쪽). 새 크기가 배치에 반영된 뒤 맞추고, 그 전에는 현재 쪽을 다시 재지 않는다.
+    pendingAnchor = { keep, within, ratio: scale / before, tries: 0 };
+    restoreAnchor();
     zoomLabel.textContent = (mode === 'width' ? '폭 맞춤 · ' : mode === 'page' ? '쪽 맞춤 · ' : '') + Math.round(scale * 100) + '%';
     modes.select(mode === 'custom' ? (Math.abs(scale - 1) < 0.001 ? '100' : '') : mode);
     state.zoom = mode === 'custom' ? Math.round(scale * 1000) / 1000 : mode;
@@ -151,6 +155,18 @@ async function pdfView(context) {
   const step = direction => applyScale(scale * (direction > 0 ? 1.2 : 1 / 1.2));
 
   // ── 그리기: 지금 쪽 ± 2만 ───────────────────────────────────────────────────
+  function restoreAnchor() {
+    if (!pendingAnchor) return true;
+    const { keep, within, ratio } = pendingAnchor;
+    const slot = slots[keep - 1];
+    const want = slot ? Math.floor(sizes[keep - 1][0] * scale) : 0;
+    const settled = !slot || Math.abs(slot.getBoundingClientRect().width - want) < 1.5;
+    if (!settled && ++pendingAnchor.tries <= 10) return false;
+    pendingAnchor = null;
+    scroller.scrollTop = (slot?.offsetTop ?? 0) + within * ratio;
+    return true;
+  }
+
   function currentPage() {
     const probe = scroller.scrollTop + Math.min(scroller.clientHeight / 3, 120);
     let low = 0;
@@ -246,6 +262,7 @@ async function pdfView(context) {
     if (destroyed) return;
     // 탭이 가려지면(크기 0) 그린 쪽을 모두 놓는다. 다시 보이면 ResizeObserver가 부른다.
     if (!scroller.clientHeight) { releaseAll(); return; }
+    if (!restoreAnchor()) { schedule(); return; }
     if (mode !== 'custom') {
       const next = fitScale(mode);
       if (Math.abs(next - scale) > 0.002) { applyScale(next, mode); return; }

@@ -361,6 +361,7 @@ function setup() {
       if (mine !== epoch || cwd !== reviewCwd() || owner !== (window.hermitReviewPin?.pinnedId() ?? currentPane()?.id ?? workAreaFor().current)) { again = true; return; }
       if (!result.root || result.error) {
         info.textContent = result.error || 'Git 저장소가 아닙니다.';
+        info.dataset.error = 'true';  // 거부된 참조·저장소 아님도 오류로 표시한다(renderInfo의 오류 줄과 같게).
         progress.textContent = '';
         current = undefined;
         if (scope !== 'uncommitted') {

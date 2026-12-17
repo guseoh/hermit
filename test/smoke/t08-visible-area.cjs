@@ -57,7 +57,7 @@ module.exports = async ({ command, evaluate, assert, fixtures, sleep }) => {
       const pop=pane.section.querySelector('.agent-strip-popover');
       pop.querySelector('.cmp-model-toggle').click();
       const open=pop.matches(':popover-open');
-      const bad=[...pop.querySelectorAll('.cmp-pop-row,.cmp-effort-btn')].filter(el=>{el.scrollIntoView({block:'nearest'});return !__vis(el).ok;}).map(el=>el.textContent);
+      const bad=[...pop.querySelectorAll('.cmp-pop-row,.cmp-effort-btn:not(.cmp-effort-seg>[data-effort=default]),.cmp-effort-reset')].filter(el=>{el.scrollIntoView({block:'nearest'});return !__vis(el).ok;}).map(el=>el.textContent);
       if(open) pop.hidePopover();
       if(before)cache.set('codex',before);else cache.delete('codex');
       hermitAgentStrip.setEnabled(prior);

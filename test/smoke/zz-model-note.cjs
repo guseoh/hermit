@@ -6,6 +6,9 @@ module.exports=async ({evaluate,assert,fixtures})=>{
     dock.setOpen(false);strip.setEnabled(true);
     const p=await newShellTab(${JSON.stringify(fixtures[0].cwd)},workAreaFor());
     const frame=()=>new Promise(r=>requestAnimationFrame(r));
+    // 추론 단추가 있는지는 이 PC의 Claude CLI 진단 결과(기능 캐시)에 달려 있다. 시험이 환경을 타지 않게 정해 두고 끝에 되돌린다.
+    const caps=hermitComposerBar.capsCache,capsBefore=caps.get('claude');
+    caps.set('claude',{model:{supported:true},effort:{supported:true,values:['low','medium','high','xhigh']}});
     try {
       Object.assign(p,{agentState:'started',agentName:'claude',nextModel:'opus',nextEffort:'xhigh'});
       strip.syncPane(p);
@@ -42,6 +45,7 @@ module.exports=async ({evaluate,assert,fixtures})=>{
       return result;
     } finally {
       strip.setEnabled(enabled);dock.setOpen(open);
+      if(capsBefore)caps.set('claude',capsBefore);else caps.delete('claude');
       await closePane(p,{confirm:false});
     }
   })()`);
