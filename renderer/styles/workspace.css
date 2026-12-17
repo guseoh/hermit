@@ -232,6 +232,30 @@
 .pane-tabbar:has(> .context-tools) > .pane-tabs {
   min-width: min(45%, 200px);
 }
+/* 한 줄 패널 머리의 브랜치 칩(꾸미기 분석 C3). 폴더는 탭 제목에 있어 브랜치만 둔다. 좁으면 도구보다 먼저 숨긴다. */
+.pane-tabbar > .context-branch {
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  gap: 5px;
+  min-width: 0;
+  max-width: 160px;
+  height: 22px;
+  margin-right: 6px;
+  padding: 0 8px;
+  border: 1px solid var(--line-subtle);
+  border-radius: 999px;
+  color: var(--ink-secondary);
+  font: var(--text-2xs)/1 var(--mono);
+  -webkit-app-region: no-drag;
+}
+.pane-tabbar > .context-branch[hidden] { display: none; }
+.pane-tabbar > .context-branch::before { content: none; }
+.pane-tabbar > .context-branch svg { width: 12px; height: 12px; flex: none; }
+.pane-tabbar > .context-branch span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container tabbar (max-width: 720px) {
+  .pane-tabbar > .context-branch { display: none; }
+}
 @container tabbar (max-width: 560px) {
   .pane-tabbar > .context-tools button:nth-child(n+3):nth-child(-n+5) { display: none; }
 }
