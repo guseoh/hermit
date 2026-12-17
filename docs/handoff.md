@@ -126,6 +126,21 @@ UI/UX 개선안(`hermit_ui_redesign_analysis.md`, `implementation_plan.md`)을 1
 
 - **Claude 모델**: 고정 별칭 목록을 쓰지 않는다. CLI 초기화 응답의 값을 그대로 보내야 `[1m]` 같은 옵션이 보존된다.
 
+## 꾸미기 분석 C7: 테마 공유와 외부 스킴 가져오기 (2026-12-17)
+
+- 사용자 결정: 담을 범위는 꾸미기 전부 + 터미널 모양, 전달은 파일·클립보드 둘 다, 가져오면 바로 적용하고 알림의 '되돌리기'로 돌린다, 스킴 확장은 Windows Terminal 스킴 가져오기.
+- `renderer/core/theme-bundle.mjs`(순수 함수): `buildTheme`·`parseTheme`. 형식은 `{ format: 'hermit-theme', version: 1, name, ricing, terminal, schemes? }`.
+  - `terminal`에는 `themeTerminalKeys`(스킴·덮어쓴 색·글꼴·크기·줄 간격·자간·굵기·커서·여백·스크롤바·대비 보정·강조색 커서)만 담는다. 스크롤백·복사·벨·WebGL 같은 동작 설정은 받는 쪽 것을 둔다.
+  - 지금 스킴이 사용자 스킴이면 `schemes`에 정의를 함께 담는다. 가져올 때 정의가 없는 사용자 스킴을 가리키면 앱 테마를 따르고 알림에 적는다.
+  - 덮어쓴 색은 합치지 않고 묶음 것으로 바꾼다. 그래서 터미널 설정에 `replace()`(통째로 바꾸기)를 더했다. 되돌리기도 이것을 쓴다.
+- 사용자 스킴(`renderer/core/terminal-schemes.mjs`): ID는 `custom-…`이고, 터미널 설정(`hermit-terminal-config-v1`)의 `customSchemes`에 함께 저장한다. 30개까지 두며, 넘으면 오래된 것부터 뺀다. 터미널 설정 초기화로는 지워지지 않는다.
+  - `setCustomSchemes`가 내장 `schemes` 표에 사용자 스킴을 더하므로, 스킴 고르기 화면·프로필·크롬 동기화가 따로 고치지 않아도 사용자 스킴을 본다.
+  - 프로필이 사용자 스킴을 쓰려면 터미널 설정이 프로필보다 먼저 불러와져야 한다. 지금은 그 순서를 따로 보장하지 않는다.
+  - `parseWindowsTerminalSchemes`: 스킴 하나·배열·settings.json 전체(// 주석 포함)를 받는다. purple→magenta, cursorColor→cursor로 옮기고, 이름이 같으면 같은 ID라 다시 가져오면 바뀐다.
+- 화면: 외관 › 터미널 색상표에 '스킴 가져오기…'·'이 사용자 스킴 지우기', 꾸미기 카드 아래에 '테마 공유' 카드(파일로 저장·파일 열기·복사·붙여넣기). 파일은 `main/ipc/presets.cjs`의 `theme-export`·`theme-import`(256KB까지).
+- 시험: `test/ui-theme-share.test.cjs`, 스모크 `zzz-ui-theme-share.cjs`.
+- 한 번 본 들쭉날쭉한 실패: `zzz-ui-terminal-fonts`가 `atPrompt` 직후 '❯' 줄을 못 찾고 한 번 실패했다(그 뒤 세 번 통과). 프롬프트 신호(OSC)가 프롬프트 글자보다 먼저 닿는 경쟁으로 보인다.
+
 ## 릴리스 CI의 들쭉날쭉한 스모크 실패 정리 (2026-12-17)
 
 릴리스 0.1.81·0.1.82·0.1.84가 첫 시도에서 스모크로 실패하고 다시 돌리면 통과했다. 원인은 모두 시험 쪽 경쟁이었다(제품 코드는 그대로).

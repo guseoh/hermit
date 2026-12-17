@@ -276,6 +276,8 @@ contextBridge.exposeInMainWorld('workbench', {
   artifactOpen: id => ipcRenderer.invoke('artifact-open', id),
   presetExport: text => ipcRenderer.invoke('preset-export', text),
   presetImport: () => ipcRenderer.invoke('preset-import'),
+  themeExport: (text, name) => ipcRenderer.invoke('theme-export', text, name),
+  themeImport: () => ipcRenderer.invoke('theme-import'),
   themeGet: () => ipcRenderer.invoke('theme-get'),
   themeSet: source => ipcRenderer.invoke('theme-set', source),
   windowChromeSet: payload => ipcRenderer.invoke('window-chrome-set', payload),

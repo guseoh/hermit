@@ -5,7 +5,7 @@
 //  - 상호작용(window.hermitTerminalFeatures.attach): 터미널 안 찾기(Ctrl+F·Ctrl+Shift+F), URL·file:줄 링크,
 //    스마트 Ctrl+C/Ctrl+V, Ctrl+=/-/0·Ctrl+휠 글자 크기, 선택 시 복사, 오른쪽 단추 메뉴·붙여넣기, 벨.
 // 위쪽의 export 함수는 DOM 없이 node --test로 검사한다.
-import { schemeTheme, colorKeys, colorPattern, schemes } from './terminal-schemes.mjs';
+import { schemeTheme, colorKeys, colorPattern, builtinSchemeIds, normalizeCustomSchemes, setCustomSchemes } from './terminal-schemes.mjs';
 import { wheelAction, wheelLines } from './terminal-scroll.mjs';
 
 export const configKey = 'hermit-terminal-config-v1';
@@ -56,7 +56,9 @@ export function cleanFontList(value) {
 export function normalizeConfig(raw) {
   const input = raw && typeof raw === 'object' ? raw : {};
   const config = { ...defaults, overrides: {} };
-  config.scheme = input.scheme === 'auto' || Object.hasOwn(schemes, input.scheme) ? input.scheme : defaults.scheme;
+  // 사용자 스킴(C7, Windows Terminal에서 가져온 스킴)은 설정 안에 함께 저장한다. 초기화(reset)해도 남는다.
+  config.customSchemes = normalizeCustomSchemes(input.customSchemes);
+  config.scheme = input.scheme === 'auto' || builtinSchemeIds.includes(input.scheme) || Object.hasOwn(config.customSchemes, input.scheme) ? input.scheme : defaults.scheme;
   for (const key of colorKeys) {
     const value = input.overrides?.[key];
     if (typeof value === 'string' && colorPattern.test(value)) config.overrides[key] = value.toLowerCase();
@@ -278,6 +280,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   let config;
   try { config = normalizeConfig(JSON.parse(localStorage.getItem(configKey) ?? 'null')); }
   catch { config = normalizeConfig(null); }
+  setCustomSchemes(config.customSchemes);
 
   const appTheme = () => document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
   const baseFont = () => getComputedStyle(document.documentElement).getPropertyValue('--terminal-font').trim() || undefined;
@@ -346,6 +349,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   function update(patch) {
     config = normalizeConfig({ ...config, ...patch, overrides: { ...config.overrides, ...(patch?.overrides ?? {}) } });
     if (patch?.overrides === null) config.overrides = {};
+    return commit();
+  }
+
+  // 통째로 바꾼다(테마 가져오기·되돌리기). update와 달리 덮어쓴 색을 합치지 않는다.
+  function replace(next) {
+    config = normalizeConfig(next);
+    return commit();
+  }
+
+  function commit() {
+    setCustomSchemes(config.customSchemes);
     localStorage.setItem(configKey, JSON.stringify(config));
     applyAll();
     document.dispatchEvent(new CustomEvent('hermit-terminal-config-change', { detail: config }));
@@ -380,6 +394,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   window.hermitTerminalConfig = {
     get: () => config,
     update,
+    replace,
     reset: () => update({ ...defaults, overrides: null }),
     options,
     effectiveFontSize,

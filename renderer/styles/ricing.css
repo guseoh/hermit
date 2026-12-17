@@ -448,6 +448,13 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
   margin-left: 4px;
 }
 
+/* 테마 공유·사용자 스킴(꾸미기 분석 C7) */
+.theme-share-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.scheme-tools { gap: 8px; }
+.scheme-tools .settings-hub-muted { flex: 1 1 auto; min-width: 0; }
+.scheme-card[data-custom=true] .scheme-name::after { content: '사용자'; margin-left: 6px; padding: 0 5px; border-radius: 4px; font-size: var(--text-3xs); color: var(--accent-ink, var(--foreground)); background: var(--accent-soft, var(--surface-2)); }
+
+
 /* 꾸미기 화면 색 세트 카드: 작은 화면 그림(사이드바·활성 탭·선택 줄·보내기)으로 세트를 미리 보인다. */
 .ricing-palettes-hint {
   padding: 10px 16px 0;
