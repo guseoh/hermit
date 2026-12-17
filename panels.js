@@ -51,7 +51,7 @@ function setPanelIcon(element, name) {
 window.setPanelIcon = setPanelIcon;
 for (const [id, name] of Object.entries({
   'window-project-toggle': 'project', 'show-changes': 'panel-right', 'open-terminal': 'plus',
-  'open-app-settings': 'settings', 'window-split-right': 'split', 'window-split-down': 'down',
+  'open-app-settings': 'settings',
   'split-terminal-right': 'split', 'split-terminal-down': 'down', rename: 'rename',
   close: 'close', 'expand-terminal': 'expand', 'minimize-terminal': 'minus',
   'refresh-git': 'refresh', 'refresh-github': 'refresh', 'expand-diff': 'expand', save: 'download'
@@ -1305,7 +1305,6 @@ async function newSplitTerminal(anchor, direction, folder, profileId) {
   return pane;
 }
 
-byId('window-split-right').onclick = () => splitArea(workAreaFor(), 'right');
-byId('window-split-down').onclick = () => splitArea(workAreaFor(), 'down');
+// 꾸미기 분석 C3: 맨 위 바의 분할 단추 둘은 뺐다. 분할은 패널 도구의 '분할'(그 패널 기준), 탭 줄 ⋯ 메뉴, Ctrl+Shift+D·E로 한다.
 focusWorkspacePanel(primaryPanel);
 window.addEventListener('resize', scheduleFit);

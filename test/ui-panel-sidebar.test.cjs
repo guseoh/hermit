@@ -16,7 +16,7 @@ test('경로 줄: 두 번째 줄 높이는 세 열이 같은 32px, 접기 설정
   const { normalizeRicing, defaults, contextBars, motions } = await load('renderer/core/ricing.mjs');
   assert.deepEqual(contextBars, ['full', 'collapsed']);
   assert.deepEqual(motions, ['on', 'off']);
-  assert.equal(defaults.contextBar, 'full');
+  assert.equal(defaults.contextBar, 'collapsed', 'C3부터 한 줄이 기본(test/ui-panel-header.test.cjs)');
   assert.equal(defaults.motion, 'on');
   assert.equal(normalizeRicing({ contextBar: 'collapsed', motion: 'off' }).contextBar, 'collapsed');
   assert.equal(normalizeRicing({ contextBar: 'tiny', motion: 'wild' }).motion, 'on');

@@ -107,17 +107,21 @@ function mount(area) {
   return view;
 }
 
-// 경로 줄 접기(꾸미기 contextBar): 접으면 도구 묶음을 탭 줄의 오른쪽(⋯ 앞)으로 옮긴다.
+// 패널 머리 한 줄(꾸미기 contextBar=collapsed, C3부터 기본): 경로 줄을 숨기고 브랜치 칩과 도구 묶음을 탭 줄의 오른쪽(⋯ 앞)으로 옮긴다.
+// 폴더는 탭 제목에 있다. 두 줄(full)이면 둘 다 경로 줄로 돌려놓는다.
 const collapsed = () => window.hermitRicing?.get?.().contextBar === 'collapsed';
 
 function placeTools(area, v, show) {
   const bar = area.strip.closest('.pane-tabbar');
   if (collapsed()) {
     v.row.hidden = true;
+    if (v.branch.parentElement !== bar) bar.insertBefore(v.branch, area.actions);
     if (v.tools.parentElement !== bar) bar.insertBefore(v.tools, area.actions);
     v.tools.hidden = !show;
+    if (!show) v.branch.hidden = true;
   } else {
     v.tools.hidden = false;
+    if (v.branch.parentElement !== v.row) v.row.insertBefore(v.branch, v.location.nextSibling);
     if (v.tools.parentElement !== v.row) v.row.append(v.tools);
     v.row.hidden = !show;
   }

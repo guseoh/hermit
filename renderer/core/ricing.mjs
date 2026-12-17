@@ -29,7 +29,10 @@ export const paletteLabels = Object.freeze({
 
 export const defaults = Object.freeze({
   palette: 'nacre',
-  contextBar: 'full',
+  // 패널 머리(꾸미기 분석 C3): 기본은 한 줄(collapsed). 두 줄(full)은 사용자가 직접 고른 경우(contextBarSet)에만 남긴다.
+  // PR 3(0.1.82~)은 기본이 full이라 모두의 저장값에 full이 들어 있어, 고른 것과 기본값을 이 표시로 가른다.
+  contextBar: 'collapsed',
+  contextBarSet: false,
   motion: 'on',
   syncChrome: true,
   iconPack: 'sharp-svg',
@@ -79,7 +82,8 @@ export function normalizeRicing(raw) {
   const zoom = Number(input.uiZoom);
   return {
     palette: palettes.includes(input.palette) ? input.palette : defaults.palette,
-    contextBar: contextBars.includes(input.contextBar) ? input.contextBar : defaults.contextBar,
+    contextBar: input.contextBarSet === true && contextBars.includes(input.contextBar) ? input.contextBar : defaults.contextBar,
+    contextBarSet: input.contextBarSet === true,
     motion: motions.includes(input.motion) ? input.motion : defaults.motion,
     syncChrome: typeof input.syncChrome === 'boolean' ? input.syncChrome : defaults.syncChrome,
     iconPack: normalizeIconPack(input.iconPack ?? defaults.iconPack),
@@ -242,6 +246,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   function update(patch) {
+    // 패널 머리를 직접 바꾸면 고른 것으로 친다(기본값이 바뀌어도 그대로 둔다).
+    if (patch && Object.hasOwn(patch, 'contextBar') && !Object.hasOwn(patch, 'contextBarSet')) patch = { ...patch, contextBarSet: true };
     config = normalizeRicing({ ...config, ...patch });
     localStorage.setItem(storageKey, JSON.stringify(config));
     apply();
