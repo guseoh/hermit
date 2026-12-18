@@ -15,8 +15,12 @@ function block(selector) {
   return css.slice(start, css.indexOf('\n}', start));
 }
 
+// 토큰은 renderer/styles(tokens.css·shell.css 등)로 옮겨 가는 중이라, 정의는 모든 스타일 파일에서 찾는다.
+const stylesDir = path.join(__dirname, '..', 'renderer', 'styles');
+const allCss = [css, ...fs.readdirSync(stylesDir).filter(f => f.endsWith('.css')).map(f => fs.readFileSync(path.join(stylesDir, f), 'utf8'))].join('\n');
+
 test('쓰는 CSS 변수는 모두 정의되어 있다', () => {
-  const defined = new Set([...css.matchAll(/(--[\w-]+)\s*:/g)].map(m => m[1]));
+  const defined = new Set([...allCss.matchAll(/(--[\w-]+)\s*:/g)].map(m => m[1]));
   const missing = [...new Set([...css.matchAll(/var\((--[\w-]+)/g)].map(m => m[1]))]
     .filter(name => !defined.has(name) && !runtime.has(name));
   assert.deepEqual(missing, []);
@@ -84,10 +88,20 @@ test('5A: 자기참조 CSS 토큰(--x: var(--x))이 없고, 다크·라이트 �
     for (const m of block(sel).matchAll(/^\s+(--[\w-]+)\s*:\s*(#[0-9a-fA-F]{6})\s*;/gm)) map[m[1]] = m[2];
     return map;
   }
-  for (const [label, sel] of [['dark', ':root'], ['light', ':root[data-theme="light"]']]) {
-    const t = readTokens(sel);
-    for (const bg of ['--background', '--card', '--sidebar', '--popover']) {
-      for (const fg of ['--foreground', '--muted-foreground', '--faint-foreground']) {
+  // 면·글자 색의 원본은 renderer/styles/tokens.css다(꾸미기 2차 분석에서 styles.css 옛 값을 걷어냈다).
+  // 어둡게(:root)와 밝게 블록의 v4 토큰으로 본다. 면 세트 4종은 test/ui-ricing-round2.test.cjs가 본다.
+  const tokensCss = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'styles', 'tokens.css'), 'utf8');
+  const tokenMap = selector => {
+    const start = tokensCss.indexOf(selector + ' {');
+    assert.ok(start >= 0, selector);
+    const map = {};
+    for (const m of tokensCss.slice(start, tokensCss.indexOf('\n}', start)).matchAll(/^\s+(--[\w-]+)\s*:\s*(#[0-9a-fA-F]{6})\s*;/gm)) map[m[1]] = m[2];
+    return map;
+  };
+  const darkT = tokenMap(':root');
+  for (const [label, t] of [['dark', darkT], ['light', { ...darkT, ...tokenMap(':root[data-theme=light]:not([data-sync-chrome=true])') }]]) {
+    for (const bg of ['--surface-canvas', '--surface-shell', '--surface-card', '--surface-float']) {
+      for (const fg of ['--ink-primary', '--ink-secondary', '--ink-muted']) {
         const c = ratio(t[fg], t[bg]);
         assert.ok(c >= 4.5, `${label} ${fg}(${t[fg]}) on ${bg}(${t[bg]}) contrast ${c.toFixed(2)} < 4.5`);
       }
@@ -98,8 +112,8 @@ test('5A: 자기참조 CSS 토큰(--x: var(--x))이 없고, 다크·라이트 �
 test('5B SHD-0002: 보호된 푸터 토큰과 execution-map 인라인 스타일 제거를 유지한다', () => {
   const dark = block(':root');
   assert.match(dark, /--status-h:\s*24px;/);
-  assert.match(dark, /--card:\s*#151516;/);
-  assert.match(dark, /--border-strong:\s*#5a5a60;/);
+  // 옛 면 값(--card #151516, --border-strong #5a5a60)은 tokens.css의 매핑에 늘 덮여 쓰이지 않았다. 이제 styles.css에 두지 않는다.
+  assert.doesNotMatch(dark, /^\s+--(card|border-strong|background|sidebar|popover)\s*:/m);
   const execMap = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'views', 'execution-map.mjs'), 'utf8');
   assert.equal(execMap.includes('style.cssText'), false, 'execution-map.mjs에 style.cssText 금지');
   assert.equal(execMap.includes('#46bda8'), false, 'execution-map.mjs에 하드코딩 hex 금지');

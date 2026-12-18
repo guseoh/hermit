@@ -34,7 +34,7 @@ test('ricing.normalizeRicing은 잘못된 입력을 안전한 기본값으로 �
     promptTheme: 'compact',
     bannerPreset: 'minimal'
   });
-  assert.equal(normalized.syncChrome, false);
+  assert.equal(normalized.surface, 'charcoal', '예전 syncChrome: false는 차콜 면 세트로 옮긴다');
   assert.equal(normalized.iconPack, 'ascii');
   assert.equal(normalized.emblem, 'amber-crt');
   assert.equal(normalized.paneGap, 8);

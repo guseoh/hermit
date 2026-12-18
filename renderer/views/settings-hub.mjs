@@ -728,7 +728,9 @@ function buildAppearancePane() {
   if (window.hermitRicing) {
     const ricing = () => window.hermitRicing.get();
     const setR = patch => window.hermitRicing.update(patch);
-    const syncChrome = toggle(ricing().syncChrome, v => setR({ syncChrome: v }), '터미널 스킴에 앱 크롬 색 동기화');
+    // 면 세트(꾸미기 2차 분석): 예전 '스킴 ↔ 앱 크롬 동기화' 켜고 끄기를 다섯 갈래로 넓혔다.
+    const surfaceLabels = window.hermitRicing.surfaceLabels ?? {};
+    const surfaceSeg = segmented('면 세트', (window.hermitRicing.surfaces ?? []).map(id => [id, surfaceLabels[id] ?? id]), ricing().surface, v => setR({ surface: v }));
     const emblemSel = select([
       ['pixel-crab', '픽셀 소라게 (>_)'],
       ['phosphor-green', '포스퍼 그린 CRT'],
@@ -742,7 +744,7 @@ function buildAppearancePane() {
     const uiDensitySeg = segmented('UI 밀도', [['compact', '컴팩트'], ['normal', '기본'], ['relaxed', '여유']], ricing().uiDensity, v => setR({ uiDensity: v }));
     const gapSeg = segmented('패인 간격', [['0', '0px'], ['4', '4px'], ['8', '8px']], String(ricing().paneGap), v => setR({ paneGap: Number(v) }));
     const borderSeg = segmented('패인 테두리', [['line', '실선'], ['box', '직각'], ['rounded', '둥근'], ['glow', '광채']], ricing().borderStyle, v => setR({ borderStyle: v }));
-    const dimInput = numberInput(ricing().inactiveDim, { min: 0, max: 25, step: 5 }, v => setR({ inactiveDim: v }), '비활성 패인 디밍(%)');
+    const dimInput = numberInput(ricing().inactiveDim, { min: 0, max: 25, step: 5 }, v => setR({ inactiveDim: v }), '비활성 패인 흐리기(%)');
     const matSeg = segmented('창 재질', [['none', '기본'], ['mica', 'Mica'], ['acrylic', 'Acrylic']], ricing().windowMaterial, v => setR({ windowMaterial: v }));
     const opacityInput = numberInput(ricing().terminalOpacity, { min: 80, max: 100, step: 5 }, v => setR({ terminalOpacity: v }), '터미널 불투명도(%)');
     const contextSeg = segmented('패널 머리', [['collapsed', '한 줄'], ['full', '두 줄']], ricing().contextBar, v => setR({ contextBar: v }));
@@ -816,15 +818,15 @@ function buildAppearancePane() {
     resetRicing.type = 'button';
     resetRicing.onclick = () => { window.hermitRicing.reset(); syncRicingControls(); };
     const ricingCard = card(el('span', '', '터미널 꾸미기 & 아이콘 (Ricing Studio)'),
-      row('스킴 ↔ 앱 크롬 동기화', '선택한 터미널 컬러 스킴으로 사이드바·상단바·패인 테두리 색을 맞춥니다.', syncChrome),
+      row('면 세트', '바탕·사이드바·패널 면 색입니다. 스킴 따르기는 터미널 컬러 스킴에서 면을 뽑습니다. 강조색(색 세트)과 따로 고릅니다.', surfaceSeg),
       row('타이틀바 엠블럼', '왼쪽 상단 시그니처 아이콘 스타일.', emblemSel),
       row('UI 아이콘 팩', '깨짐 없는 직선 벡터 SVG(기본), Nerd Font 글리프, 또는 순수 ASCII 기호.', iconPackSeg),
       row('UI 크롬 글꼴', '사이드바·탭·버튼 글꼴을 깔끔한 산세리프 또는 터미널 고정폭으로 전환합니다.', chromeFontSeg),
       row('앱 UI 전체 배율', '사이드바·패널·탭 전체 크기를 조절합니다 (85%~125%).', uiZoomSeg),
       row('UI 밀도', '목록 행 높이와 여백 밀도를 조절합니다.', uiDensitySeg),
-      row('패인 간격 (Pane Gaps)', '분할된 터미널 패인 사이의 여백.', gapSeg),
+      row('패인 간격', '분할된 터미널 패인 사이의 여백.', gapSeg),
       row('패인 테두리 스타일', '활성 패인 강조 및 모서리 조형.', borderSeg),
-      row('비활성 패인 디밍 (%)', '포커스되지 않은 패인의 명도를 살짝 낮춥니다 (0~25%).', dimInput),
+      row('비활성 패인 흐리기 (%)', '포커스되지 않은 패인의 명도를 살짝 낮춥니다 (0~25%).', dimInput),
       row('Windows 11 창 재질', 'Mica 또는 Acrylic 반투명 배경 효과.', matSeg),
       row('터미널 불투명도 (%)', '터미널 화면 불투명도 (80~100%).', opacityInput),
       row('패널 머리', '한 줄(기본)은 탭 줄 오른쪽에 브랜치와 터미널·채팅·분할 같은 도구를 둡니다. 두 줄은 탭 줄 아래에 폴더·브랜치·도구 줄을 따로 둡니다.', contextSeg),
@@ -904,7 +906,7 @@ function buildAppearancePane() {
 
     function syncRicingControls() {
       const r = ricing();
-      syncChrome.checked = r.syncChrome;
+      surfaceSeg.sync(r.surface);
       syncPaletteCards(r.palette);
       emblemSel.value = r.emblem;
       iconPackSeg.sync(r.iconPack);
@@ -1010,7 +1012,7 @@ function buildTerminalPane() {
   ].map(([name, fontFamily, fontSize, lineHeight]) => ({
     name, patch: { fontFamily, fallbackFamily: 'D2Coding', fontSize, lineHeight }
   }));
-  const combination = select([['','Custom'], ...presets.map(p => [p.name,p.name])], '', name => {
+  const combination = select([['','직접 입력'], ...presets.map(p => [p.name,p.name])], '', name => {
     const preset = presets.find(p => p.name === name);
     if (preset) update(preset.patch);
     refresh();
@@ -1334,8 +1336,9 @@ window.hermitIssueDiagnostic = async index => {
   await refresh();
 };
 
-function buildWorkspacePane() {
+function buildWorkspacePane(serviceFieldset) {
   const pane = section('workspace', '작업공간 & Worktree', '터미널 목록, 닫은 작업, 노트, 외부 채팅, 저장된 배치, 폴더별 도구.');
+  if (serviceFieldset) pane.append(serviceFieldset);
   pane.append(card('문제 진단',...issues.map(([label],i)=>{
     const btn = el('button','','진단');
     btn.type='button';
@@ -2085,6 +2088,8 @@ function initSettingsHub() {
   if (!dialog || !form || dialog.classList.contains('settings-hub')) return;
   dialog.classList.add('settings-hub');
   const notificationsFieldset = form.elements['notifications']?.closest('fieldset');
+  // 실행 서비스(실험) 묶음은 예전에 탭 묶음 위에 그대로 남아 설정 창 높이의 3분의 1을 차지했다. 작업공간 탭으로 옮긴다.
+  const serviceFieldset = form.elements['execution-service']?.closest('fieldset');
   const actionsBar = form.querySelector(':scope > .actions');
   const shell = el('div', 'settings-hub-shell');
   const nav = el('nav', 'settings-hub-nav');
@@ -2130,7 +2135,7 @@ function initSettingsHub() {
   add('appearance', buildAppearancePane());
   add('terminal', buildTerminalPane());
   add('profiles', buildProfilesPane());
-  add('workspace', buildWorkspacePane());
+  add('workspace', buildWorkspacePane(serviceFieldset));
   add('instructions', buildInstructionsTab());
   add('notifications', buildNotificationsPane(notificationsFieldset));
   add('shortcuts', buildShortcutsPane());

@@ -9,8 +9,6 @@
   --radius-md: 6px;
   --radius-lg: 8px;
   --radius-xl: 10px;
-  --header-h: 34px;
-  --tabbar-h: 32px;
   --status-h: 24px;
   --pane-gap: 4px;
   --inactive-dim: 0.08;
@@ -440,9 +438,9 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
   color: var(--foreground);
 }
 .settings-backup-btn {
-  margin-right: auto;
   font-size: var(--text-xs);
 }
+/* 내보내기·가져오기는 왼쪽에 붙여 두고, 남는 자리는 가져오기 뒤로 보낸다(예전에는 둘 다 auto라 가져오기가 가운데 떴다). */
 .settings-backup-btn + .settings-backup-btn {
   margin-right: auto;
   margin-left: 4px;

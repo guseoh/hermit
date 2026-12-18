@@ -44,9 +44,6 @@
   --r-md: 8px;
   --r-lg: 10px;
   --r-xl: 12px;
-  --shell-header-h: 44px;
-  --shell-context-h: 38px;
-  --shell-footer-h: 24px;
   --dock-rail-w: 36px;
 
   /* ── Diff Tints ──────────────────────────────────────────────────────── */
@@ -113,11 +110,95 @@
   --line-strong: #c4c4cc;
   --ink-primary: #18181b;
   --ink-secondary: #52525b;
-  --ink-muted: #71717a;
+  --ink-muted: #66666f;          /* 면 세트 4종 L1·L2 위에서도 4.5:1 이상(예전 #71717a는 4.1~4.4) */
   --state-working: #1d6fe2;
   --state-done: #15803d;
   --state-waiting: #b45309;
   --state-failed: #dc2626;
+}
+
+/* 밝게에서도 옛 이름을 v4 면 토큰에 잇는다(예전에는 styles.css의 옛 밝은 값이 따로 남아 면 세트가 닿지 않았다).
+ * 글자·면·선만 잇는다. 상태색·주 단추 글자는 styles.css의 밝은 값을 그대로 쓴다. */
+:root[data-theme=light]:not([data-sync-chrome=true]) {
+  --background: var(--surface-canvas);
+  --canvas: var(--surface-canvas);
+  --editor-surface: var(--surface-canvas);
+  --sidebar: var(--surface-shell);
+  --card: var(--surface-shell);
+  --secondary: var(--surface-card);
+  --muted: var(--surface-card);
+  --popover: var(--surface-float);
+  --accent: var(--surface-hover);
+  --border: var(--line-subtle);
+  --border-strong: var(--line-strong);
+  --foreground: var(--ink-primary);
+  --muted-foreground: var(--ink-secondary);
+  --faint-foreground: var(--ink-muted);
+}
+
+/* ── 면 세트 (꾸미기 2차 분석, C1 나머지) ─────────────────────────────────
+ * 강조색(색 세트)과 다른 축이다. <html data-surface>: scheme(스킴 따르기) · charcoal · black · slate · warm.
+ * scheme은 터미널 스킴에서 면을 뽑는다(data-sync-chrome=true, 아래 블록). 나머지는 v4 면 토큰만 바꾼다.
+ * charcoal은 위 :root·밝게 값 그대로다. 글자 대비는 test/ui-ricing-round2.test.cjs가 지킨다. */
+:root:not([data-theme=light])[data-surface=black]:not([data-sync-chrome=true]) {
+  --surface-canvas: #050506;
+  --surface-shell: #0a0a0b;
+  --surface-card: #121214;
+  --surface-float: #18181b;
+  --surface-hover: #1e1e22;
+  --surface-active: #26262b;
+  --line-subtle: #1c1c20;
+  --line-strong: #2c2c32;
+}
+:root:not([data-theme=light])[data-surface=slate]:not([data-sync-chrome=true]) {
+  --surface-canvas: #0d1117;
+  --surface-shell: #12171f;
+  --surface-card: #19202a;
+  --surface-float: #1f2733;
+  --surface-hover: #253040;
+  --surface-active: #2c3848;
+  --line-subtle: #222b36;
+  --line-strong: #334052;
+}
+:root:not([data-theme=light])[data-surface=warm]:not([data-sync-chrome=true]) {
+  --surface-canvas: #110f0e;
+  --surface-shell: #171413;
+  --surface-card: #1f1b19;
+  --surface-float: #26211f;
+  --surface-hover: #2c2724;
+  --surface-active: #342e2a;
+  --line-subtle: #2a2522;
+  --line-strong: #3d3531;
+}
+:root[data-theme=light][data-surface=black]:not([data-sync-chrome=true]) {
+  --surface-canvas: #ffffff;
+  --surface-shell: #fafafa;
+  --surface-card: #f1f1f2;
+  --surface-float: #ffffff;
+  --surface-hover: #e8e8ea;
+  --surface-active: #dededf;
+  --line-subtle: #e2e2e4;
+  --line-strong: #bdbdc2;
+}
+:root[data-theme=light][data-surface=slate]:not([data-sync-chrome=true]) {
+  --surface-canvas: #f8fafc;
+  --surface-shell: #eef2f7;
+  --surface-card: #e5eaf1;
+  --surface-float: #ffffff;
+  --surface-hover: #dde4ee;
+  --surface-active: #d2dbe7;
+  --line-subtle: #d6dee8;
+  --line-strong: #b8c4d3;
+}
+:root[data-theme=light][data-surface=warm]:not([data-sync-chrome=true]) {
+  --surface-canvas: #fffdfa;
+  --surface-shell: #f6f2ec;
+  --surface-card: #eee8e0;
+  --surface-float: #fffdfa;
+  --surface-hover: #e7e0d6;
+  --surface-active: #ddd4c8;
+  --line-subtle: #e2dbd1;
+  --line-strong: #c9bfb2;
 }
 
 /* Respect terminal-scheme chrome sync when explicitly opted in */

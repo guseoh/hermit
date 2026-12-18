@@ -17,6 +17,14 @@ export const statusbarStyles = ['pipe', 'powerline', 'bracket', 'capsule'];
 export const promptThemes = ['sora', 'hermit', 'powerline', 'compact', 'profile'];
 export const bannerPresets = ['crab', 'hermit-block', 'minimal', 'custom'];
 export const paneGaps = [0, 4, 8];
+// 맨 위 줄(브랜드·작업 탭 줄·창 단추) 높이: UI 밀도를 따른다(꾸미기 2차 분석). shell.css의 --header-h와 같은 값이다.
+export const headerHeights = Object.freeze({ compact: 32, normal: 36, relaxed: 44 });
+// Windows 창 단추(titleBarOverlay)는 화면 배율을 모르므로 CSS 높이에 배율을 곱해 넘긴다.
+export function headerHeight(config = {}) {
+  const base = headerHeights[config.uiDensity] ?? headerHeights.normal;
+  const zoom = Number(config.uiZoom) > 0 ? Number(config.uiZoom) / 100 : 1;
+  return Math.round(base * zoom);
+}
 // 경로 줄: 'full'은 탭 줄 아래 한 줄, 'collapsed'는 경로 줄을 숨기고 도구를 탭 줄로 옮긴다.
 export const contextBars = ['full', 'collapsed'];
 // 상태 움직임(작업 중·승인 대기·안 본 완료·메뉴 열림): 'on'이어도 OS의 '애니메이션 효과 끄기'(prefers-reduced-motion)를 따른다.
@@ -27,6 +35,11 @@ export const paletteLabels = Object.freeze({
   nacre: '진주', graphite: '그래파이트', ocean: '오션', forest: '포레스트', sunset: '선셋', rose: '로즈', scheme: '스킴 따르기'
 });
 
+// 면 세트(꾸미기 2차 분석, C1 나머지): 바탕·사이드바·패널 면 색. 강조색(palette)과 다른 축이다.
+// 'scheme'은 터미널 스킴에서 면을 뽑는다(예전 syncChrome 켬). 나머지 값은 renderer/styles/tokens.css에 있다.
+export const surfaces = ['scheme', 'charcoal', 'black', 'slate', 'warm'];
+export const surfaceLabels = Object.freeze({ scheme: '스킴 따르기', charcoal: '차콜', black: '블랙', slate: '슬레이트', warm: '웜' });
+
 export const defaults = Object.freeze({
   palette: 'nacre',
   // 패널 머리(꾸미기 분석 C3): 기본은 한 줄(collapsed). 두 줄(full)은 사용자가 직접 고른 경우(contextBarSet)에만 남긴다.
@@ -34,7 +47,7 @@ export const defaults = Object.freeze({
   contextBar: 'collapsed',
   contextBarSet: false,
   motion: 'on',
-  syncChrome: true,
+  surface: 'scheme',
   iconPack: 'sharp-svg',
   chromeFont: 'sans',
   uiZoom: 100,
@@ -85,7 +98,8 @@ export function normalizeRicing(raw) {
     contextBar: input.contextBarSet === true && contextBars.includes(input.contextBar) ? input.contextBar : defaults.contextBar,
     contextBarSet: input.contextBarSet === true,
     motion: motions.includes(input.motion) ? input.motion : defaults.motion,
-    syncChrome: typeof input.syncChrome === 'boolean' ? input.syncChrome : defaults.syncChrome,
+    // 예전 저장값·테마 묶음의 syncChrome(false)은 차콜로 옮긴다.
+    surface: surfaces.includes(input.surface) ? input.surface : (input.syncChrome === false ? 'charcoal' : defaults.surface),
     iconPack: normalizeIconPack(input.iconPack ?? defaults.iconPack),
     chromeFont: chromeFonts.includes(input.chromeFont) ? input.chromeFont : defaults.chromeFont,
     uiZoom: uiZooms.includes(zoom) ? zoom : defaults.uiZoom,
@@ -206,8 +220,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     root.dataset.hermitDark = String(scheme.id === 'hermit-dark');
     // 실제로 스킴 색을 크롬에 입힐 때만 동기화 표시를 단다. hermit-dark처럼 건너뛰는 경우에 달면
     // tokens.css가 v4 면 토큰을 옛 styles.css 값으로 덮는다(--line-strong이 #5a5a60이 되는 등).
-    const synced = config.syncChrome && !(appTheme === 'dark' && scheme.id === 'hermit-dark');
+    const synced = config.surface === 'scheme' && !(appTheme === 'dark' && scheme.id === 'hermit-dark');
     root.dataset.syncChrome = String(synced);
+    root.dataset.surface = config.surface;
     root.dataset.palette = config.palette;
     if (config.palette === 'scheme') {
       for (const [k, v] of Object.entries(deriveSchemeAccent(scheme.colors, scheme.dark))) root.style.setProperty(k, v);
@@ -221,15 +236,19 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         background: tokens['--background'],
         titleBarColor: tokens['--card'],
         symbolColor: tokens['--muted-foreground'],
+        height: headerHeight(config),
         material: config.windowMaterial
       }).catch?.(() => {});
     } else {
       for (const k of chromeTokenNames) root.style.removeProperty(k);
+      // 창 단추 줄 색은 지금 면 세트의 면 토큰을 읽어 맞춘다(예전에는 차콜 값을 박아 두었다).
+      const css = getComputedStyle(root);
+      const pick = (name, fallback) => { const v = css.getPropertyValue(name).trim(); return /^#[0-9a-f]{6}$/i.test(v) ? v : fallback; };
       window.workbench?.windowChromeSet?.({
-        background: appTheme === 'light' ? '#ffffff' : '#0e0e10',
-        titleBarColor: appTheme === 'light' ? '#f5f5f7' : '#141416',
-        symbolColor: appTheme === 'light' ? '#18181b' : '#a1a1aa',
-        height: 44,
+        background: pick('--surface-canvas', appTheme === 'light' ? '#ffffff' : '#0e0e10'),
+        titleBarColor: pick('--surface-shell', appTheme === 'light' ? '#f5f5f7' : '#141416'),
+        symbolColor: pick('--ink-secondary', appTheme === 'light' ? '#18181b' : '#a1a1aa'),
+        height: headerHeight(config),
         material: config.windowMaterial
       }).catch?.(() => {});
     }
@@ -248,6 +267,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   function update(patch) {
     // 패널 머리를 직접 바꾸면 고른 것으로 친다(기본값이 바뀌어도 그대로 둔다).
     if (patch && Object.hasOwn(patch, 'contextBar') && !Object.hasOwn(patch, 'contextBarSet')) patch = { ...patch, contextBarSet: true };
+    // 예전 이름(syncChrome)으로 부르면 면 세트로 옮긴다.
+    if (patch && Object.hasOwn(patch, 'syncChrome') && !Object.hasOwn(patch, 'surface')) patch = { ...patch, surface: patch.syncChrome ? 'scheme' : 'charcoal' };
     config = normalizeRicing({ ...config, ...patch });
     localStorage.setItem(storageKey, JSON.stringify(config));
     apply();
@@ -276,11 +297,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     statusbarStyles,
     palettes,
     paletteLabels,
+    surfaces,
+    surfaceLabels,
     contextBars,
     motions,
     promptThemes,
     bannerPresets,
     paneGaps,
+    headerHeights,
+    headerHeight: () => headerHeight(config),
     get: () => ({ ...config }),
     // 꾸미기 화면의 '스킴 따르기' 카드 미리보기용: 지금 터미널 스킴에서 뽑은 강조색.
     schemeAccent: () => {

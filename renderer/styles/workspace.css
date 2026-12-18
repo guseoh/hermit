@@ -262,3 +262,18 @@
 @container tabbar (max-width: 400px) {
   .pane-tabbar > .context-tools button:nth-child(n+3) { display: none; }
 }
+/* 좁은 패널(1280px 창의 세 칸 등)에서 상태 칩('시작 실패' 등)이 줄지 않아 맨 끝 ⋯ 메뉴가 잘렸다(꾸미기 2차 분석).
+ * 칩은 말줄임으로 줄고, ⋯ 메뉴는 늘 보인다. */
+.pane-tabbar > .pane-tab-actions {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+.pane-tabbar > .pane-tab-actions button:not(.icon-button) {
+  flex: 0 1 auto;
+  min-width: 24px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pane-tabbar > .pane-bar-actions { flex: none; }

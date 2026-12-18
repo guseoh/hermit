@@ -47,8 +47,7 @@
 #terminal-rows [data-state=waiting] :is(.terminal-provider,.terminal-status) { color:var(--agent-question); }
 #workspaces-panel .sidebar-footer { min-height:43px; margin:0 12px; padding:0; border-top:1px solid var(--border); }
 
-.workspace-panel { --tabbar-h:44px; }
-.workspace-panel .pane-tabbar { height:44px; padding:0 8px 0 0; background:var(--card); }
+.workspace-panel .pane-tabbar { padding:0 8px 0 0; background:var(--card); }
 .workspace-panel .pane-tabs { gap:0; padding:0; }
 .workspace-panel .pane-tabs .work-tab {
   flex:0 0 auto; min-width:128px; max-width:218px; height:100%; border:none; border-right:1px solid var(--border);
