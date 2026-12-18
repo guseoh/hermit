@@ -11,14 +11,22 @@ module.exports = async ({ evaluate, waitFor, assert, command, fixtures, shot }) 
   })()`);
   // 앞선 시나리오(예: tg6 재시작)가 분할 패널을 여러 개 남겼으면 1개 패인 기준으로 정리해 Peek 미니맵 셀 폭을 확보한다.
   // 한 번의 evaluate는 12초를 넘기면 끊기므로(긴 전체 실행 끝에는 느려진다) 패널 하나씩, 터미널 하나씩 나눠 한다.
-  for (let guard = 0; guard < 12 && await evaluate('leaves().length > 1'); guard++) {
-    const closed = await evaluate(`(async () => {
+  // 탭 하나 닫기가 8초를 넘으면 무엇이 멈췄는지 남기고 다음으로 간다(긴 전체 실행 끝에서만 한 번 보였다).
+  for (let guard = 0; guard < 60 && await evaluate('leaves().length > 1'); guard++) {
+    const step = await evaluate(`(async () => {
       const extra = leaves().at(-1)?.workArea;
-      if (!extra) return false;
-      for (const item of [...extra.tabs]) await closeWorkAreaItem(item, { confirm: false });
-      return leaves().at(-1)?.workArea !== extra;
+      const item = extra && [...extra.tabs][0];
+      if (!item) return { done: true };
+      const info = { name: item.name, kind: item.panes ? 'terminal' : item.diffEntry ? 'diff' : item.isAgentChat ? 'chat' : item.file ? 'note' : 'other',
+        panes: item.panes ? [...item.panes].map(p => ({ running: p.running, exited: !!p.exited, launcher: p.launcher, remote: !!p.remote })) : [] };
+      // worktree 작업 탭은 닫을 때 정리 확인 대화상자를 연다. 시험 정리에서는 탭만 닫는다(폴더는 둔다).
+      const closing = item.task ? closeWorkTab(item.task, { confirm: false }) : closeWorkAreaItem(item, { confirm: false });
+      const result = await Promise.race([Promise.resolve(closing).then(() => 'closed'), new Promise(r => setTimeout(() => r('stuck'), 8000))]);
+      if (result === 'stuck') removeWorkAreaTab?.(item);
+      return { ...info, result };
     })()`);
-    if (!closed) break;
+    if (step.done) break;
+    if (step.result === 'stuck') console.log('note: 탭 닫기가 멈춤 ' + JSON.stringify(step));
   }
   await evaluate(`newShellTab(${cwd}, workAreaFor()).then(p => { window.__charcoalNew = { a: p }; return true; })`);
   await evaluate(`newSplitTerminal(__charcoalNew.a.tab.workArea.panel, 'right', ${cwd}, 'powershell').then(p => { __charcoalNew.b = p; return true; })`);
