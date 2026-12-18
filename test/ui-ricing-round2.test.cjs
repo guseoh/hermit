@@ -174,3 +174,9 @@ test('터미널 둘레: 여백 칸(.pane-screen)도 xterm 바탕색이라 테가
   const config = read('renderer/core/terminal-config.mjs');
   assert.match(config, /pane\.section\.style\.background = next\.theme\.background;\n[^\n]*\n    pane\.host\.style\.background = next\.theme\.background;/);
 });
+
+test('변경 보기: 350px 어림값을 넘어도 커밋 상자가 밀리면 좁은 모드로 바꾼다', () => {
+  const ws = read('workspace.js');
+  assert.match(ws, /if \(view\.clientHeight - reserved < 350\) \{ setCompact\(true\); return; \}/);
+  assert.match(ws, /setCompact\(commitBox\.getBoundingClientRect\(\)\.bottom > view\.getBoundingClientRect\(\)\.bottom \+ 0\.5\);/);
+});
