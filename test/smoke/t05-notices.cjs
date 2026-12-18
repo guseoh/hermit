@@ -21,6 +21,8 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => 
   for (const buttons of rows) assert.deepEqual(buttons, ['이동', '해결']);
 
   // 3) 정책: 보고 있는 대상의 정보 알림은 이력만, 오류는 토스트(같은 사건 ID는 한 줄).
+  // 이 정책은 창 포커스를 본다. 시험 중 사용자가 다른 창을 쓰면 '자리 비움'으로 판정되므로 이 확인 동안만 포커스를 흉내 낸다.
+  await command('Emulation.setFocusEmulationEnabled', { enabled: true });
   const policy = await evaluate(`(async () => {
     const pane = tasks[0] && sessionTabs.get(tasks[0].id)?.activePane;
     const before = document.querySelectorAll('#toasts .toast').length;
@@ -30,6 +32,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => 
     return { quiet, loud, inHistory: !!hermitNotices.find('t05-look'), errCount: hermitNotices.find('t05-err').count,
       toasts: [...document.querySelectorAll('#toasts .toast')].filter(n => n.dataset.noticeId === 't05-err').length };
   })()`);
+  await command('Emulation.setFocusEmulationEnabled', { enabled: false });
   assert.deepEqual(policy.quiet, { native: false, toast: false });
   assert.equal(policy.loud.toast, true);
   assert.equal(policy.inHistory, true);

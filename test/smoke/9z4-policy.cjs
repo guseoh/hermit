@@ -48,4 +48,6 @@ module.exports = async ({ evaluate, waitFor, assert, fs, path, profile }) => {
   await waitFor(() => evaluate(`/^(편집 허용|CLI 기본 권한)$/.test(${implBanner}?.querySelector('.dag-permission')?.textContent ?? '')`), 'permission chip on banner', 30000);
 
   await evaluate(`hermitDag.abortRun(${JSON.stringify(runId)}); localStorage.removeItem('hermit-agent-policy-v1'); hermitAgentUsage.setDataForTest({ claude: null, codex: null, agy: null }); true`);
+  // 이 시험이 띄운 worktree 작업 탭을 탭만 닫는다. 남겨 두면 뒤 시나리오가 닫을 때 정리 확인 대화상자가 열려 멈춘다.
+  await evaluate(`(async () => { const task = findTaskById(${node('impl')}.taskId); if (task && openTasks.has(task.id)) await closeWorkTab(task, { confirm: false }); return true; })()`);
 };
