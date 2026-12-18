@@ -108,15 +108,24 @@ function setDrawer(show) {
   };
   toggle.firstElementChild.onclick = () => select('list');
   toggle.lastElementChild.onclick = () => select('diff');
+  const commitBox = byId('commit-box');
+  const setCompact = compact => {
+    toggle.hidden = !compact;
+    view.classList.toggle('compact-changes', compact);
+  };
   const fit = () => {
+    if (patch.hidden) { setCompact(false); return; }
     const reserved = [...view.children].filter(el => ![toggle,patch,byId('changes-list')].includes(el))
       .reduce((sum, el) => sum + el.offsetHeight, 0);
-    toggle.hidden = patch.hidden || view.clientHeight - reserved >= 350;
-    view.classList.toggle('compact-changes', !toggle.hidden);
+    if (view.clientHeight - reserved < 350) { setCompact(true); return; }
+    // 350px는 어림값이라 글꼴 크기에 따라 넘칠 수 있다(CI 1024×620에서 커밋 상자가 상태줄 아래로 11px 밀렸다).
+    // 목록·패치를 함께 둔 모양을 실제로 놓아 보고, 커밋 상자가 보기 밖으로 밀리면 좁은 모드로 바꾼다.
+    setCompact(false);
+    setCompact(commitBox.getBoundingClientRect().bottom > view.getBoundingClientRect().bottom + 0.5);
   };
   const observer = new ResizeObserver(fit);
   observer.observe(view);
-  observer.observe(byId('commit-box'));
+  observer.observe(commitBox);
   new MutationObserver(() => { select('diff'); fit(); }).observe(patch, {attributes:true, attributeFilter:['hidden']});
   byId('changes-list').addEventListener('click', event => {
     if (event.target.closest('.diff-preview')) select('diff');
