@@ -145,5 +145,10 @@ module.exports = async ({ evaluate, waitFor, assert, shot }) => {
   await evaluate('hermitKeybindings.reset("panel.splitRight"); 0');
   assert.equal(await evaluate('hermitKeybindings.keysFor("panel.splitRight")'), 'Ctrl+Shift+D');
 
-  await evaluate('byId("app-settings").close(); 0');
+  // '완료'는 다른 탭에 있는 칸의 값과 상관없이 닫는다. 예전에는 비활성 패인 흐리기 기본값 8이 5단위에 맞지 않아,
+  // 다른 탭에서 '완료'를 누르면 경고 말풍선도 없이 닫히지 않았다(설정에서 업데이트 확인 뒤 '멈춤'으로 보고됨).
+  await evaluate('hermitSettingsHub.selectTab("notifications"); 0');
+  assert.equal(await evaluate('[...byId("app-settings").querySelectorAll("input")].filter(input => !input.checkValidity()).map(input => input.getAttribute("aria-label") || input.name || input.id).join(",")'), '');
+  await evaluate('byId("app-settings").querySelector("form > .actions button[type=submit]").click(); 0');
+  await waitFor(() => evaluate('byId("app-settings").open === false'), 'settings closed by 완료');
 };

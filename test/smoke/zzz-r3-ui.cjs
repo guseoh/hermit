@@ -1,0 +1,67 @@
+// 3차 분석 체감 UI(C1~C5)와 출력 중 DOM 쓰기 줄이기(A1·A2·B4) 스모크.
+module.exports = async ({ evaluate, waitFor, assert, fixtures }) => {
+  const cwd = JSON.stringify(fixtures[0].cwd);
+  try {
+    await evaluate(`newShellTab(${cwd}, workAreaFor()).then(p => { window.__r3ui = p; return true; })`);
+    await waitFor(() => evaluate('__r3ui.running && __r3ui.atPrompt === true'), 'r3 ui shell');
+    await evaluate('selectTab(__r3ui.tab, true); tasksSidebar(); 0');
+
+    // C2: 도크 기본 접힘 이전 기록을 한 번 지웠다는 표시가 남는다.
+    assert.equal(await evaluate('localStorage.getItem("hermit-dock-default-v3")'), '1');
+
+    // C5: 도크를 펼치면 맨 위에 지금 터미널 카드(이름·상태·폴더·프로그램·실행 시간).
+    await evaluate('openReview("results"); hermitDockSessionCard.sync(); 0');
+    const card = await evaluate(`(() => { const c = byId('dock-session-card'); return { hidden: c.hidden, name: c.querySelector('.dock-session-name').textContent, meta: c.querySelector('.dock-session-meta').textContent, tile: !!c.querySelector('.agent-tile'), state: c.dataset.state }; })()`);
+    assert.equal(card.hidden, false);
+    assert.equal(card.tile, true);
+    assert.equal(card.name, await evaluate('tabLabel(__r3ui.tab)'));
+    assert.match(card.meta, /PowerShell · (방금 시작|\d+분째)/);
+    // 도크를 접으면 카드도 숨는다.
+    await evaluate('toggleSidebar("results-panel", true); 0');
+    await waitFor(() => evaluate('byId("dock-session-card").hidden === true'), 'card hidden with dock');
+    await evaluate('toggleSidebar("results-panel", false); 0');
+
+    // C1: 연결된 폴더가 없으면 변경 보기의 범위·필터 도구줄을 숨기고 안내만 보인다.
+    await evaluate('setReview("changes"); noteChanges("연결된 폴더가 없습니다.", "no-folder", "안내"); 0');
+    const empty = await evaluate(`(() => { const v = byId('changes-view'); const shown = sel => { const n = v.querySelector(sel); return !!n && getComputedStyle(n).display !== 'none'; };
+      return { kind: v.dataset.empty, toolbar: shown(':scope > .changes-toolbar'), scope: shown('.review-scope-bar'), hint: v.querySelector('#changes-list .empty-hint')?.textContent }; })()`);
+    assert.deepEqual(empty, { kind: 'no-folder', toolbar: false, scope: false, hint: '안내' });
+    await evaluate('refreshGit(true); setReview("results"); 0');
+
+    // C3: 같은 group의 알림은 한 장에 묶이고 '모아 보기'로 바뀐다.
+    const grouped = await evaluate(`(() => {
+      const group = name => ({ key: 'r3-test', item: name, summary: names => names.length + '개 터미널 · 시작 실패 · ' + names.join(', '), open: () => {} });
+      toast('가 · 시작 실패', { kind: 'error', action: { label: '작업 열기', run: () => {} }, group: group('가') });
+      toast('나 · 시작 실패', { kind: 'error', action: { label: '작업 열기', run: () => {} }, group: group('나') });
+      const nodes = [...document.querySelectorAll('#toasts .toast[data-group="r3-test"]')];
+      const out = { count: nodes.length, text: nodes[0]?.querySelector('.toast-text').textContent, action: nodes[0]?.querySelector('.toast-action').textContent };
+      nodes.forEach(n => n.remove());
+      return out;
+    })()`);
+    assert.deepEqual(grouped, { count: 1, text: '2개 터미널 · 시작 실패 · 가, 나', action: '모아 보기' });
+
+    // C4: 왼쪽 목록의 에이전트 마크는 28px 타일이고, 상태 배지는 타일 위에 겹친다.
+    const tile = await evaluate(`(() => { const row = document.querySelector('#terminal-rows [data-terminal-row="' + __r3ui.id + '"]'); const t = row.querySelector('.agent-tile').getBoundingClientRect();
+      return { w: Math.round(t.width), h: Math.round(t.height) }; })()`);
+    assert.deepEqual(tile, { w: 28, h: 28 });
+
+    // A1·A2·B4: 가려진 터미널이 출력하는 동안 '새 출력' 단추·도크 레일·상태 칩·작업 탭 설명을 같은 값으로 다시 쓰지 않는다.
+    await evaluate(`newShellTab(${cwd}, workAreaFor()).then(p => { window.__r3bg = p; return true; })`);
+    await waitFor(() => evaluate('__r3bg.running && __r3bg.atPrompt === true'), 'r3 background shell');
+    await evaluate('selectTab(__r3ui.tab, true); 0');
+    const churn = await evaluate(`(async () => {
+      const counts = {};
+      const observer = new MutationObserver(list => { for (const m of list) { if (m.target.closest?.('.xterm')) continue; const key = (m.target.id || m.target.className || m.target.nodeName) + ':' + (m.attributeName || m.type); counts[key] = (counts[key] || 0) + 1; } });
+      observer.observe(document.body, { subtree: true, attributes: true, childList: true, characterData: true });
+      for (let i = 0; i < 40; i++) { __r3bg.terminal.write('line ' + i + '\\r\\n'); await new Promise(r => setTimeout(r, 25)); }
+      await new Promise(r => setTimeout(r, 300));
+      observer.disconnect();
+      const newOutput = Object.entries(counts).filter(([k]) => k.startsWith('terminal-new-output')).reduce((s, [, v]) => s + v, 0);
+      return { newOutput, total: Object.values(counts).reduce((a, b) => a + b, 0) };
+    })()`);
+    console.log('R3 hidden-output mutations', JSON.stringify(churn));
+    assert.ok(churn.newOutput <= 2, '가려진 출력 중 새 출력 단추 쓰기: ' + JSON.stringify(churn));
+  } finally {
+    await evaluate(`(async () => { for (const p of [window.__r3ui, window.__r3bg]) if (p && panes.has(p.id)) await closePane(p, { confirm: false }); delete window.__r3ui; delete window.__r3bg; return true; })()`).catch(() => {});
+  }
+};

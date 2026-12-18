@@ -936,6 +936,9 @@ app.whenReady().then(() => {
       profileId: typeof paneMeta.profileId === 'string' && paneMeta.profileId.length <= 100 ? paneMeta.profileId : null,
       taskId: typeof paneMeta.taskId === 'string' && paneMeta.taskId.length <= 100 ? paneMeta.taskId : null,
       launcher } : { launcher };
+    // '프로필 없이 다시 열기'(3차 분석 B1): 사용자 PowerShell 프로필이 멈추거나 느릴 때 -NoProfile로 연다. PowerShell 셸에만.
+    const noProfile = paneMeta?.noProfile === true && ['shell', 'pwsh'].includes(launcher);
+    const skipProfile = args => { if (noProfile && !args.includes('-NoProfile')) args.splice(args.indexOf('-NoLogo') + 1, 0, '-NoProfile'); return args; };
     if (sessions.has(id)) throw new Error('The terminal is already open.');
     if (!['shell', 'codex', 'claude', 'agy', 'claude-login', 'pwsh', 'wsl', 'gitbash', 'cmd', 'custom'].includes(launcher)) throw new Error('Unknown terminal launcher.');
     if (session != null) {
@@ -948,6 +951,7 @@ app.whenReady().then(() => {
     // PowerShell 7은 prompt.ps1을 쓰므로, 직접 친 에이전트 CLI에 상태 알림을 붙이도록 훅 정보를 준다.
     if (['pwsh', 'wsl', 'gitbash', 'cmd'].includes(launcher)) {
       const { file, args } = shells.launchSpec(launcher, executable, script('prompt.ps1'), await shells.detectShells());
+      skipProfile(args);
       if (launcher === 'pwsh' && agentHooks) args.push('-WorkbenchHookSettings', agentHooks.settingsFile);
       return startTerminal(id, file, args, { cwd, cols, rows }, launcher === 'pwsh' && agentHooks ? agentHooks.env(id) : {}, meta);
     }
@@ -961,6 +965,7 @@ app.whenReady().then(() => {
     // 기본 인수는 main/terminal-launch.cjs(실행 서비스가 CLI 요청으로 띄울 때도 같은 모양). 그룹 정책으로 정한 실행 정책은 Bypass보다 우선한다.
     const args = require('./main/terminal-launch.cjs').promptArgs({ launcher, promptScript: script('prompt.ps1'),
       hookSettingsFile: agentHooks?.settingsFile ?? null, executable: login ? null : executable });
+    skipProfile(args);
     if (login) {
       const installed = await probe(shellExe, 'claude', cwd);
       if (!installed) throw new Error('Claude Code CLI를 찾지 못했습니다.');

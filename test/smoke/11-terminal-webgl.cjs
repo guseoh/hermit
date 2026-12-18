@@ -4,6 +4,8 @@
 module.exports = async ({ evaluate, waitFor, assert }) => {
   await waitFor(() => evaluate('window.hermitTerminalRenderer && hermitTerminalRenderer.state !== "loading"'), 'WebGL addon load attempt');
   const loader = await evaluate('({ state: hermitTerminalRenderer.state, reason: hermitTerminalRenderer.reason })');
+  // 기본은 일반 렌더러다. WebGL 경로(컨텍스트 잃음 → DOM)를 보려고 켜고, 끝나면 되돌린다.
+  const wasWebgl = await evaluate('(() => { const was = hermitTerminalConfig.get().webgl; hermitTerminalConfig.update({ webgl: true }); return was; })()');
   console.log('terminal renderer:', loader.state, loader.reason);
   const id = await evaluate('newShellTab().then(pane => pane.id)');
   // 프롬프트가 뜰 때까지 기다린다. 셸이 처음 화면을 그리기 전에 쓴 글은 셸의 첫 출력(화면 지우기)에 지워져,
@@ -26,5 +28,5 @@ module.exports = async ({ evaluate, waitFor, assert }) => {
     assert.equal(await evaluate(`panes.get(${JSON.stringify(id)}).webgl`), null);
     assert.ok(await evaluate(`!!panes.get(${JSON.stringify(id)}).host.querySelector('.xterm-rows')`), 'DOM renderer rows are back');
   }
-  await evaluate(`(()=>{const p=panes.get(${JSON.stringify(id)}); if (p) closeTab(p.tab); return 0;})()`);
+  await evaluate(`(()=>{const p=panes.get(${JSON.stringify(id)}); if (p) closeTab(p.tab); hermitTerminalConfig.update({ webgl: ${wasWebgl} }); return 0;})()`);
 };

@@ -4,6 +4,8 @@ module.exports = async ({ command, evaluate, waitFor, sleep, assert, fixtures })
   const dir = fixtures[1].cwd;
   await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   try {
+    // 숨은 탭에서 WebGL을 떼는 경로를 보므로 GPU 가속을 켜고 시작한다(기본은 일반 렌더러). 끝나면 되돌린다.
+    await evaluate('window.__t07Webgl=hermitTerminalConfig.get().webgl;hermitTerminalConfig.update({webgl:true});true');
     await evaluate('terminalView="terminals";projectFilter="";tasksSidebar();window.__sel=[];true');
     for (let i = 0; i < 13; i++) await evaluate(`newShellTab(${JSON.stringify(dir)},workAreaFor()).then(p=>{__sel.push(p);return p.id;})`);
     await waitFor(() => evaluate('__sel.every(p=>p.running && p.atPrompt)'), 'all shells ready', 60000);
@@ -122,6 +124,6 @@ module.exports = async ({ command, evaluate, waitFor, sleep, assert, fixtures })
     if (process.env.HERMIT_PERF_STRICT === '1') assert.ok(p95 <= 50, 'selection p95 ' + p95.toFixed(1) + 'ms');
   } finally {
     await command('Emulation.clearDeviceMetricsOverride', {});
-    await evaluate(`(async()=>{for(const p of [...(window.__sel??[]), ...(window.__selSplit?[window.__selSplit]:[])]) for(const pane of [...(p.tab.panes??[])]) await closePane(pane,{confirm:false}); delete window.__sel; delete window.__selSplit; return true;})()`).catch(() => {});
+    await evaluate(`(async()=>{for(const p of [...(window.__sel??[]), ...(window.__selSplit?[window.__selSplit]:[])]) for(const pane of [...(p.tab.panes??[])]) await closePane(pane,{confirm:false}); delete window.__sel; delete window.__selSplit; if (window.__t07Webgl !== undefined) hermitTerminalConfig.update({webgl:window.__t07Webgl}); delete window.__t07Webgl; return true;})()`).catch(() => {});
   }
 };

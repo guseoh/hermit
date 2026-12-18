@@ -38,7 +38,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         host.append(chip);
       }
     }
-    host.dataset.activeFilter = activeFilter || 'all';
+    // 출력 중 자주 불리므로 바뀐 값만 쓴다.
+    const setAttr = (node, name, value) => { if (node.getAttribute(name) !== value) node.setAttribute(name, value); };
+    const setText = (node, value) => { if (node && node.textContent !== value) node.textContent = value; };
+    setAttr(host, 'data-active-filter', activeFilter || 'all');
     let visibleCount = 0;
     for (const def of stateChipDefs) {
       const chip = host.querySelector(`.state-chip[data-filter="${def.id}"]`);
@@ -46,19 +49,19 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const n = counts[def.id] ?? 0;
       const pressed = activeFilter === def.id;
       const show = n > 0 || pressed;
-      chip.hidden = !show;
+      if (chip.hidden !== !show) chip.hidden = !show;
       if (show) visibleCount++;
-      chip.setAttribute('aria-pressed', String(pressed));
-      chip.dataset.empty = String(n === 0);
-      chip.querySelector('.state-chip-count').textContent = String(n);
+      setAttr(chip, 'aria-pressed', String(pressed));
+      setAttr(chip, 'data-empty', String(n === 0));
+      setText(chip.querySelector('.state-chip-count'), String(n));
       const label = def.label;
-      chip.querySelector('.state-chip-label').textContent = label;
+      setText(chip.querySelector('.state-chip-label'), label);
       const title = `${label} ${n}개${pressed ? ' (다시 누르면 전체)' : ''}`;
-      chip.title = title;
-      chip.setAttribute('aria-label', title);
+      setAttr(chip, 'title', title);
+      setAttr(chip, 'aria-label', title);
     }
-    host.dataset.single = String(visibleCount === 1);
-    host.hidden = visibleCount === 0;
+    setAttr(host, 'data-single', String(visibleCount === 1));
+    if (host.hidden !== (visibleCount === 0)) host.hidden = visibleCount === 0;
     let attention = document.getElementById('session-attention-filter');
     if (!attention) {
       attention = document.createElement('button');
@@ -68,10 +71,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     const total = counts.waiting + counts.failed + counts.done;
     const active = activeFilter === 'attention';
-    attention.hidden = !active && total === 0;
-    attention.textContent = active ? '전체로 돌아가기 · 확인 대상 ' + total : '확인할 항목 ' + total + '개 모아보기';
-    attention.setAttribute('aria-pressed', String(active));
-    attention.title = '입력 대기 ' + counts.waiting + ' · 실패 ' + counts.failed + ' · 완료 ' + counts.done;
+    if (attention.hidden !== (!active && total === 0)) attention.hidden = !active && total === 0;
+    setText(attention, active ? '전체로 돌아가기 · 확인 대상 ' + total : '확인할 항목 ' + total + '개 모아보기');
+    setAttr(attention, 'aria-pressed', String(active));
+    setAttr(attention, 'title', '입력 대기 ' + counts.waiting + ' · 실패 ' + counts.failed + ' · 완료 ' + counts.done);
     attention.onclick = () => onSelect(active ? 'all' : 'attention');
 
     // Phase 7B: 확인함(Inbox) 인라인 진입 버튼(배지는 미해결/미확인 사건 수, 필터는 세션 수로 구분).
@@ -86,10 +89,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     window.hermitInbox?.syncFromItems?.(items);
     const inboxCounts = window.hermitInbox?.counts?.() ?? { badgeEvents: total };
     const inboxOpen = Boolean(window.hermitInbox?.isOpen?.());
-    inboxBtn.hidden = !inboxOpen && inboxCounts.badgeEvents === 0;
-    inboxBtn.textContent = inboxOpen ? '트리로 돌아가기' : `확인함 (${inboxCounts.badgeEvents})`;
-    inboxBtn.setAttribute('aria-pressed', String(inboxOpen));
-    inboxBtn.title = `미해결·미확인 사건 ${inboxCounts.badgeEvents}건 (필터 세션 ${total}개)`;
+    if (inboxBtn.hidden !== (!inboxOpen && inboxCounts.badgeEvents === 0)) inboxBtn.hidden = !inboxOpen && inboxCounts.badgeEvents === 0;
+    setText(inboxBtn, inboxOpen ? '트리로 돌아가기' : `확인함 (${inboxCounts.badgeEvents})`);
+    setAttr(inboxBtn, 'aria-pressed', String(inboxOpen));
+    setAttr(inboxBtn, 'title', `미해결·미확인 사건 ${inboxCounts.badgeEvents}건 (필터 세션 ${total}개)`);
     inboxBtn.onclick = () => window.hermitInbox?.toggle?.();
   }
 

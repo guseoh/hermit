@@ -138,7 +138,7 @@ window.hermitNotices = {
 
 // T05 알림 하나를 정책에 따라 보낸다: Windows 알림(창을 보지 않을 때)과 토스트·이력은 같은 사건 ID를 쓴다.
 // looking: 사용자가 지금 그 대상을 보고 있는가. 반환: { native, toast } 실제로 보인 경로.
-async function notifyEvent({ title, body = '', kind = 'info', target = null, eventKey, action, actions, looking = false, enabled = true }) {
+async function notifyEvent({ title, body = '', kind = 'info', target = null, eventKey, action, actions, looking = false, enabled = true, group }) {
   const rules = window.hermitNoticeRules;
   const id = rules?.noticeKey({ eventKey, text: title, target }) ?? eventKey ?? null;
   const policy = rules?.noticePolicy({ enabled, focused: document.hasFocus(), hidden: document.hidden, looking, kind }) ?? { native: enabled, toast: true };
@@ -150,12 +150,14 @@ async function notifyEvent({ title, body = '', kind = 'info', target = null, eve
   }
   // Windows 알림이 실제로 떴으면 토스트는 이력에만. 메인이 '창이 포커스됨'으로 거절했으면 토스트로 보인다.
   const showToast = policy.toast || (policy.native && !native);
-  toast(summary ? title + ' · ' + summary : title, { kind, eventKey: id ?? undefined, target, action, actions, historyOnly: !showToast });
+  toast(summary ? title + ' · ' + summary : title, { kind, eventKey: id ?? undefined, target, action, actions, historyOnly: !showToast, group });
   return { native, toast: showToast };
 }
 window.notifyEvent = notifyEvent;
 
-function toast(message, { kind = 'info', timeout, action, actions, eventKey, target, historyOnly = false } = {}) {
+// group(3차 분석 C3): { key, item, summary(items), open } — 같은 key의 알림이 떠 있으면 새 상자를 띄우지 않고 그 상자에 묶는다.
+// 이력(recentNotices)에는 하나씩 남고, 화면에는 'N개 터미널 · 시작 실패 · 이름, 이름' 한 장만 보인다.
+function toast(message, { kind = 'info', timeout, action, actions, eventKey, target, historyOnly = false, group } = {}) {
   const text = String(message ?? '').trim();
   if (!text) return null;
   // 사건 ID: 준 eventKey, 없으면 대상+문구(대상이 다르면 같은 문구라도 다른 사건), 둘 다 없으면 예전처럼 동작·문구.
@@ -186,6 +188,21 @@ function toast(message, { kind = 'info', timeout, action, actions, eventKey, tar
   recentNotices.unshift(node.notice);
   recentNotices.length = Math.min(50, recentNotices.length);
   if (historyOnly) return null;
+  const grouped = group?.key ? [...toastHost.children].find(n => !n.dataset.leaving && n.dataset.group === group.key) : null;
+  if (grouped) {
+    grouped.groupItems.push(group.item ?? text);
+    const label = grouped.querySelector('.toast-text');
+    label.textContent = group.summary ? group.summary(grouped.groupItems) : grouped.groupItems.length + '개 알림 · ' + grouped.groupItems.join(', ');
+    label.title = grouped.groupItems.join('\n');
+    if (group.open) {
+      grouped.notice.action = { label: '모아 보기', run: group.open };
+      const primary = grouped.querySelector('.toast-action:not(.toast-action-secondary)');
+      if (primary) primary.textContent = '모아 보기';
+    }
+    grouped.restartTimer();
+    return grouped;
+  }
+  if (group?.key) { node.dataset.group = group.key; node.groupItems = [group.item ?? text]; }
   node.dataset.kind = kind;
   node.dataset.text = text;
   node.dataset.noticeId = node.notice.id;
@@ -1501,8 +1518,50 @@ window.hermitServiceLive = (() => {
   };
 })();
 
+// 셸 시작 진단(3차 분석 B1). PowerShell은 사용자 프로필을 다 읽은 뒤에야 프롬프트를 띄운다.
+// 느리면(3초) 한 번 이유를 알리고, 멈추면(10초째 프롬프트 없음) '프로필 없이 다시 열기'를 제안한다. 시간은 스모크가 줄인다.
+const shellStart = window.hermitShellStart = { slowMs: 3000, stuckMs: 10000, slowShown: false };
+function watchShellStart(pane, noProfile) {
+  pane.shellStart = { noProfile, timer: setTimeout(() => {
+    if (!panes.has(pane.id) || pane.exited || pane.promptLatencyMs != null) return;
+    pane.shellStart.toast = toast(paneTitle(pane.launcher) + ' 터미널이 ' + Math.round(shellStart.stuckMs / 1000) + '초째 프롬프트를 띄우지 못했습니다. '
+      + (noProfile ? '프로필 없이 열었는데도 멈췄습니다.' : 'PowerShell 프로필(oh-my-posh·모듈 불러오기 등)이 멈췄을 수 있습니다.'),
+      { kind: 'warn', timeout: 30000, eventKey: 'shell-start-stuck:' + pane.id,
+        ...(noProfile ? {} : { action: { label: '프로필 없이 다시 열기', run: () => reopenWithoutProfile(pane) } }) });
+  }, shellStart.stuckMs) };
+  if (noProfile) setPaneBadge(pane, '프로필 없이 열림');
+}
+function shellStartReady(pane) {
+  const watch = pane.shellStart;
+  if (!watch) return;
+  clearTimeout(watch.timer);
+  // 멈췄다고 알린 뒤에 프롬프트가 떴으면 그 알림은 거둔다.
+  watch.toast?.querySelector('.toast-close')?.click();
+  if (watch.noProfile || shellStart.slowShown || pane.promptLatencyMs < shellStart.slowMs) return;
+  shellStart.slowShown = true;
+  toast('새 터미널이 프롬프트까지 ' + (pane.promptLatencyMs / 1000).toFixed(1) + '초 걸렸습니다. 대부분 PowerShell 프로필(oh-my-posh·명령 완성 불러오기 등) 때문입니다.',
+    { kind: 'info', timeout: 12000, eventKey: 'shell-start-slow',
+      action: { label: '프로필 없이 새 터미널', run: () => openWorkspace(pane.promptDirectory || pane.cwd || '', pane.launcher, undefined, undefined, pane.tab?.workArea ?? workAreaFor(), true, tab => { tab.noProfile = true; }) } });
+}
+async function reopenWithoutProfile(pane) {
+  const tab = pane.tab;
+  const area = tab?.workArea ?? workAreaFor();
+  const order = area?.tabOrder ? area.tabOrder.indexOf(tab) : -1;
+  const next = await openWorkspace(pane.promptDirectory || pane.cwd || '', pane.launcher, undefined, undefined, area, true, nextTab => { nextTab.noProfile = true; });
+  if (!next) return null;
+  if (area?.tabOrder && order >= 0) {
+    const others = area.tabOrder.filter(item => item !== next.tab && item !== tab);
+    area.tabOrder = [...others.slice(0, order), next.tab, ...others.slice(order)];
+  }
+  if (tab && tabs.has(tab.id)) await closeTab(tab, { confirm: false });
+  if (next.tab?.workArea) renderWorkArea(next.tab.workArea);
+  return next;
+}
+window.hermitReopenWithoutProfile = reopenWithoutProfile;
+
 async function openPane(tab, cwd, launcher, executable, session) {
   const openedAt=performance.now();
+  const openedWallAt=Date.now();
   // 다시 붙을 서비스 터미널: 탭의 첫 패인만(분할로 더한 패인은 새로 띄운다).
   const live = tab.attachLive ?? (!tab.panes.length && typeof historyIdFor === 'function' ? window.hermitServiceLive.take(historyIdFor(tab)) : null);
   delete tab.attachLive;
@@ -1542,7 +1601,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
   });
   const fit = new FitAddon.FitAddon();
   terminal.loadAddon(fit);
-  const pane = { id, tab, cwd, launcher, section, host, terminal, fit, badge, actions, records: [], running: false, session };
+  const pane = { id, tab, cwd, launcher, section, host, terminal, fit, badge, actions, records: [], running: false, session, openedAt: openedWallAt };
   // U3: 맞춤을 미룬 패인(fitPane 참고)은 렌더러와 열·행 수가 어긋나 있어 특정 줄로 옮기면 1줄 밀린다.
   // 기록·검색 이동처럼 위치를 정해 옮길 때는 미뤘던 맞춤을 먼저 한다. 휠처럼 상대 이동은 그대로 둔다.
   const scrollToLine = terminal.scrollToLine.bind(terminal);
@@ -1626,7 +1685,10 @@ async function openPane(tab, cwd, launcher, executable, session) {
     // 프롬프트가 그려졌다 = PSReadLine이 입력을 기다린다. Enter를 보내면(아래 onData) 명령이 돌기 시작한 것으로 본다.
     // Shift+Enter가 PSReadLine 줄 추가와 TUI 줄바꿈 중 무엇을 보낼지 이 값으로 고른다(terminal-config.mjs).
     if (type === 'workbench-prompt') {
-      pane.promptLatencyMs ??= Math.round(performance.now()-openedAt);
+      if (pane.promptLatencyMs == null) {
+        pane.promptLatencyMs = Math.round(performance.now()-openedAt);
+        shellStartReady(pane);
+      }
       pane.atPrompt = true;
       if (pane.commandRunning) { pane.commandRunning = null; window.scheduleTerminalList?.(); }
     }
@@ -1707,7 +1769,8 @@ async function openPane(tab, cwd, launcher, executable, session) {
     const launchOptions = (taskCfg?.model || taskCfg?.effort || taskCfg?.permission || nextCfg?.model || nextCfg?.effort)
       ? { model: nextCfg ? nextCfg.model : taskCfg?.model ?? null, effort: nextCfg ? nextCfg.effort : taskCfg?.effort ?? null, permission: taskCfg?.permission ?? nextCfg?.permission ?? null }
       : undefined;
-    const meta = { historyId: typeof historyIdFor === 'function' ? historyIdFor(tab) ?? null : null, profileId: tab.profileId ?? null, taskId: tab.task?.id ?? null };
+    const meta = { historyId: typeof historyIdFor === 'function' ? historyIdFor(tab) ?? null : null, profileId: tab.profileId ?? null, taskId: tab.task?.id ?? null,
+      ...(tab.noProfile ? { noProfile: true } : {}) };
     let started;
     if (live) {
       const attached = await api.serviceAttach(id);
@@ -1735,6 +1798,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
         api.runReport({ kind: 'run-start', paneId: id, agent: 'custom', label: executable.label, cwd, taskId: pane.tab.task?.id }).catch(() => {});
       }
       if (!pane.agentState) setPaneBadge(pane, ['shell', 'pwsh', 'wsl'].includes(launcher) ? null : launcherName(launcher, true) + ' 시작 중');
+      if (!live && ['shell', 'pwsh'].includes(launcher)) watchShellStart(pane, !!tab.noProfile);
       if (active === pane.tab) fitPane(pane);
     }
   } catch (error) {
@@ -2321,8 +2385,14 @@ for (const id of ['workspaces-panel', 'results-panel']) {
     scheduleFit();
     if (id === 'results-panel') updateExportButtons();
   };
+  // 3차 분석 C2: 오른쪽 도크는 처음에 접힌 레일로 시작한다(첫 화면 단추를 덜어 낸다). 예전 설치본의 '펼침' 기록은 한 번 접는다.
+  // 그 뒤 사용자가 펼치면 그 상태를 기억한다.
+  if (id === 'results-panel' && !localStorage.getItem('hermit-dock-default-v3')) {
+    localStorage.setItem('hermit-dock-default-v3', '1');
+    localStorage.removeItem(key);
+  }
   const saved = localStorage.getItem(key);
-  setCollapsed(saved === null ? false : saved === 'true');
+  setCollapsed(saved === null ? id === 'results-panel' : saved === 'true');
   sidebarCollapse[id] = (collapsed = panel.dataset.collapsed !== 'true') => {
     setCollapsed(collapsed);
     localStorage.setItem(key, String(collapsed));

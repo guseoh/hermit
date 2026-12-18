@@ -18,7 +18,9 @@ export const defaults = Object.freeze({
   // lineHeight 1.1: 한글이 위아래로 빽빽하지 않게(꾸미기 분석 PR 4). 1.0은 영문 Meslo에만 맞았다.
   fontFamily: '', fallbackFamily: '', fontSize: 14, lineHeight: 1.1, letterSpacing: 0, fontWeight: 'normal', fontWeightBold: 'bold',
   cursorStyle: 'block', cursorBlink: true, cursorInactiveStyle: 'outline',
-  padding: 'normal', scrollback: 10000, webgl: true, unicode11: true,
+  // webgl: 기본은 끔(일반 렌더러). 3차 분석 실측에서 보통 TUI는 두 렌더러가 같고, 색이 많은 전체 화면 다시 그리기는
+  // WebGL이 약 50% 느렸다(글리프 아틀라스). rendererPolicy 2: 이 기본값을 정한 뒤의 설정이라는 표시(아래 normalizeConfig).
+  padding: 'normal', scrollback: 10000, webgl: false, rendererPolicy: 2, unicode11: true,
   copyOnSelect: false, rightClick: 'menu', smartCopy: true, ctrlVPaste: true, bell: 'visual', linkModifier: true,
   // altScrollArrows: 대체 화면(전체 화면 TUI)에서 마우스를 쓰지 않는 앱이면 휠을 위·아래 화살표로 보낸다(xterm 기본).
   // keepScrollback: 앱이 보낸 스크롤백 지우기(CSI 3 J)를 무시한다(실험). 계획 03.3 S3·S4.
@@ -72,9 +74,12 @@ export function normalizeConfig(raw) {
   config.letterSpacing = clamp(input.letterSpacing, limits.letterSpacing, defaults.letterSpacing, 0.5);
   config.scrollback = clamp(input.scrollback, limits.scrollback, defaults.scrollback, 1000);
   for (const [key, list] of Object.entries(choices)) config[key] = list.includes(String(input[key])) ? String(input[key]) : defaults[key];
-  for (const key of ['cursorBlink', 'webgl', 'unicode11', 'copyOnSelect', 'smartCopy', 'ctrlVPaste', 'linkModifier', 'altScrollArrows', 'keepScrollback', 'autoCompactSplit', 'contrastBoost', 'accentCursor']) {
+  for (const key of ['cursorBlink', 'unicode11', 'copyOnSelect', 'smartCopy', 'ctrlVPaste', 'linkModifier', 'altScrollArrows', 'keepScrollback', 'autoCompactSplit', 'contrastBoost', 'accentCursor']) {
     config[key] = typeof input[key] === 'boolean' ? input[key] : defaults[key];
   }
+  // 예전 설정의 webgl: true는 그때 기본값이 저장된 것이라 새 기본값(끔)으로 한 번 옮긴다. 그 뒤 사용자가 고른 값은 그대로 둔다.
+  config.webgl = input.rendererPolicy === 2 && typeof input.webgl === 'boolean' ? input.webgl : defaults.webgl;
+  config.rendererPolicy = 2;
   // 소수 계산 찌꺼기(1.1500000000000001)를 없앤다.
   config.lineHeight = Number(config.lineHeight.toFixed(2));
   return config;
@@ -654,8 +659,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const value = String(buffer.type === 'normal' && buffer.baseY > 0);
       if (pane.section.dataset.scrollable !== value) pane.section.dataset.scrollable = value;
       const up = scrolledUp();
-      if (!up) newOutput.hidden = true;
-      else if (writeSeen) newOutput.hidden = false;
+      // 출력마다 도는 자리라 바뀔 때만 쓴다(가려진 터미널 출력 중 DOM 변경의 대부분이 여기서 나왔다).
+      if (!up) { if (!newOutput.hidden) newOutput.hidden = true; }
+      else if (writeSeen && newOutput.hidden) newOutput.hidden = false;
       writeSeen = false;
     };
     const queueScrollable = () => { if (!scrollFrame) scrollFrame = requestAnimationFrame(syncScrollable); };
