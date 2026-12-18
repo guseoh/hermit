@@ -540,6 +540,116 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
   background: linear-gradient(120deg, var(--accent-1), var(--accent-2) 55%, var(--accent-3));
 }
 
+/* 룩 프리셋 카드(꾸미기 2차 분석): 그 룩의 터미널 스킴 바탕 위에 프롬프트처럼 보이는 줄과 강조색 점. */
+.look-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 10px;
+  padding: 12px 16px 16px;
+}
+#app-settings .look-preset-card {
+  display: grid;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+  width: auto;
+  height: auto;
+  min-height: 0;
+  gap: 4px;
+  padding: 7px 7px 8px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r-lg);
+  background: var(--surface-canvas);
+  color: var(--ink-secondary);
+  text-align: left;
+  cursor: pointer;
+}
+#app-settings .look-preset-card:hover { border-color: var(--line-strong); }
+#app-settings .look-preset-card[aria-checked=true] {
+  border-color: var(--accent-1);
+  box-shadow: 0 0 0 1px var(--accent-1);
+  color: var(--ink-primary);
+}
+.look-preset-mini {
+  position: relative;
+  display: grid;
+  align-content: center;
+  gap: 5px;
+  height: 58px;
+  margin-bottom: 3px;
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  overflow: hidden;
+}
+.look-preset-mini .look-line { display: block; height: 4px; border-radius: 2px; opacity: 0.85; }
+.look-preset-mini .look-accent {
+  position: absolute;
+  right: 7px;
+  bottom: 7px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: linear-gradient(120deg, var(--accent-1), var(--accent-2) 55%, var(--accent-3));
+}
+.look-preset-name { font-size: var(--text-xs); font-weight: 600; color: inherit; padding-left: 2px; }
+.look-preset-hint { font-size: var(--text-2xs); line-height: 1.35; color: var(--ink-muted); padding-left: 2px; white-space: normal; overflow-wrap: anywhere; }
+
+/* 터미널 실시간 미리보기: 터미널 설정 탭의 글꼴 견본처럼 진짜 xterm 하나(입력 없음). */
+.ricing-terminal-preview {
+  margin: 12px 16px 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r-md);
+  overflow: hidden;
+  pointer-events: none;
+}
+.ricing-terminal-preview .xterm-viewport { overflow: hidden !important; }
+
+/* 분할 미니맵 카드(꾸미기 2차 분석, C4 나머지): 사이드바 줄 옆에 뜨는 패널 배치 그림. */
+.split-minimap {
+  position: fixed;
+  z-index: 60;
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px 10px;
+  border-radius: var(--r-md);
+  background: var(--surface-float);
+  box-shadow: var(--elev-popover);
+  color: var(--ink-secondary);
+  font-size: var(--text-2xs);
+}
+.split-minimap[hidden] { display: none; }
+.split-minimap-head { font-weight: 600; color: var(--ink-primary); }
+.split-minimap-map { position: relative; }
+.split-minimap .split-minimap-cell {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: var(--surface-card);
+  color: var(--ink-muted);
+  font: 600 var(--text-2xs)/1 var(--mono);
+  cursor: pointer;
+  overflow: hidden;
+}
+.split-minimap-cell:hover { background: var(--surface-hover); color: var(--ink-primary); }
+.split-minimap-cell[data-state=working] { box-shadow: inset 0 -2px 0 var(--state-working); }
+.split-minimap-cell[data-state=waiting] { box-shadow: inset 0 -2px 0 var(--state-waiting); }
+.split-minimap-cell[data-state=done] { box-shadow: inset 0 -2px 0 var(--state-done); }
+.split-minimap-cell[data-state=failed] { box-shadow: inset 0 -2px 0 var(--state-failed); }
+.split-minimap-cell[data-focused=true] { color: var(--ink-primary); }
+.split-minimap-cell[data-target=true] {
+  border-color: var(--accent-line);
+  background: color-mix(in srgb, var(--accent-1) 16%, var(--surface-card));
+  color: var(--ink-primary);
+}
+/* 작업 중인 칸은 가장자리 빛이 돈다(아래 '상태 움직임' 블록, 설정·OS 움직임 줄이기를 따른다). */
+@property --minimap-spin { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@keyframes minimap-spin { to { --minimap-spin: 360deg; } }
+
 /* ── 상태 움직임(꾸미기 분석 PR 3, 설정 motion) ─────────────────────────────
  * 움직임은 상태 신호에만 쓴다: 작업 중(줄 상태 글자를 훑는 빛), 승인 대기(왼쪽 막대 맥박),
  * 안 본 완료(점 두 번 맥박), 메뉴 열림(짧게 떠오름). 장식용 움직임은 넣지 않는다.
@@ -561,6 +671,19 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
   to { opacity: 1; transform: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
+  :root[data-motion=on] .split-minimap-cell[data-state=working]::after {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    padding: 1px;
+    background: conic-gradient(from var(--minimap-spin, 0deg), transparent 0 70%, var(--state-working) 85%, transparent);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    animation: minimap-spin 1.6s linear infinite;
+    pointer-events: none;
+  }
   :root[data-motion=on] #terminal-rows .terminal-row-2l:is([data-state=working], [data-state=running]) .terminal-status {
     background: linear-gradient(90deg, var(--state-working) 0%, var(--state-working) 40%,
       color-mix(in srgb, var(--state-working) 35%, var(--ink-primary)) 50%, var(--state-working) 60%, var(--state-working) 100%);

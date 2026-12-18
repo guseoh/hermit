@@ -5,6 +5,8 @@
 import { describeSupport, settingsQueryAlternatives, matchesSettingsQuery } from '../core/settings-search.mjs';
 import { schemes, colorKeys, ansiKeys, schemeTheme, isCustomSchemeId, parseWindowsTerminalSchemes, mergeCustomSchemes } from '../core/terminal-schemes.mjs';
 import { buildTheme, parseTheme } from '../core/theme-bundle.mjs';
+import { lookPresets, applyLookPreset, matchLookPreset } from '../core/look-presets.mjs';
+import { previewText, previewRows } from '../core/terminal-preview.mjs';
 import { loadPolicy, savePolicy, setRoleRule, POLICY_PERMISSIONS, PERMISSION_LABELS } from '../core/agent-policy.mjs';
 import { VALID_EFFORT_VALUES } from '../core/model-switch.mjs';
 import { loadIdentityPrefs, saveIdentityPrefs, normalizeEmails, expectedEmailFor, setExpectedEmail } from '../git/identity-prefs.mjs';
@@ -812,7 +814,93 @@ function buildAppearancePane() {
     const paletteCard = card(el('span', '', '색 세트'),
       el('p', 'settings-hub-muted ricing-palettes-hint', '강조색은 활성 탭 밑줄, 선택한 줄, 포커스 테두리, 보내기 단추에만 쓰입니다. 작업 중·완료·대기·실패 같은 상태색은 그대로입니다.'),
       paletteCards);
-    pane.append(paletteCard);
+
+    // 시작 룩 프리셋(꾸미기 2차 분석, C5 나머지): 색 세트·면 세트·터미널 스킴·프롬프트·배너·상태줄을 한 번에. 알림에서 되돌린다.
+    // 스킴과 색 세트의 짝은 여기서만 맞춘다(색 세트만 바꾸면 스킴은 그대로).
+    const lookCards = el('div', 'look-presets');
+    lookCards.setAttribute('role', 'radiogroup');
+    lookCards.setAttribute('aria-label', '룩 프리셋');
+    const syncLookCards = () => {
+      const current = matchLookPreset({ ricing: ricing(), terminal: config() });
+      for (const item of lookCards.children) item.setAttribute('aria-checked', String(item.dataset.look === current));
+    };
+    const rerenderWelcome = () => { for (const leaf of leaves()) if (!leaf.workArea.tabs.size) window.renderWelcome?.(leaf.workArea); };
+    for (const preset of lookPresets) {
+      const item = el('button', 'look-preset-card');
+      item.type = 'button';
+      item.dataset.look = preset.id;
+      item.dataset.palette = preset.ricing.palette;
+      item.setAttribute('role', 'radio');
+      item.title = preset.hint;
+      const colors = schemeTheme(preset.terminal.scheme, appTheme());
+      const mini = el('span', 'look-preset-mini');
+      mini.setAttribute('aria-hidden', 'true');
+      mini.style.background = colors.background;
+      for (const [width, color] of [[58, colors.blue], [34, colors.magenta], [72, colors.foreground], [44, colors.green]]) {
+        const bar = el('span', 'look-line');
+        bar.style.width = width + '%';
+        bar.style.background = color;
+        mini.append(bar);
+      }
+      mini.append(el('span', 'look-accent'));
+      item.append(mini, el('span', 'look-preset-name', preset.name), el('span', 'look-preset-hint', preset.hint));
+      item.onclick = () => {
+        const before = { ricing: { ...ricing() }, terminal: JSON.parse(JSON.stringify(config())) };
+        const next = applyLookPreset(preset.id, before);
+        window.hermitRicing.update(next.ricing);
+        window.hermitTerminalConfig.replace(next.terminal);
+        rerenderWelcome();
+        syncRicingControls();
+        render();
+        toast(`룩 '${preset.name}'을 적용했습니다. 새로 여는 터미널부터 프롬프트가 바뀝니다.`, {
+          kind: 'info', timeout: 10000, eventKey: 'look-apply-' + Date.now(),
+          action: { label: '되돌리기', run: () => {
+            window.hermitRicing.update(before.ricing);
+            window.hermitTerminalConfig.replace(before.terminal);
+            rerenderWelcome();
+            syncRicingControls();
+            render();
+            toast('이전 모양으로 되돌렸습니다.', { kind: 'info', timeout: 2500 });
+          } }
+        });
+      };
+      lookCards.append(item);
+    }
+    const lookCard = card(el('span', '', '룩 프리셋'),
+      el('p', 'settings-hub-muted ricing-palettes-hint', '색 세트·면 세트·터미널 스킴·프롬프트·배너·상태줄을 한 번에 바꿉니다. 글꼴·크기·밀도는 그대로 둡니다.'),
+      lookCards);
+    lookCard.classList.add('look-preset-card-wrap');
+    pane.append(lookCard, paletteCard);
+
+    // 터미널 실시간 미리보기(꾸미기 2차 분석, C2 나머지): 지금 스킴·글꼴·커서·프롬프트·강조색으로 xterm 하나에 그린다.
+    // 터미널 설정 탭의 글꼴 견본과 같은 방식(진짜 xterm, 입력 없음). 화면에 보일 때만 만들고 고친다.
+    const previewHost = el('div', 'ricing-terminal-preview');
+    let livePreview = null;
+    let livePromptTheme = '';
+    const syncLivePreview = () => {
+      if (!previewHost.getClientRects().length || typeof Terminal !== 'function') return;
+      const r = ricing();
+      const accent = ['--accent-1', '--accent-2'].map(name => getComputedStyle(document.documentElement).getPropertyValue(name).trim());
+      const options = window.hermitTerminalConfig.options();
+      const rows = previewRows(r.promptTheme);
+      if (!livePreview) {
+        livePreview = new Terminal({ ...options, cols: 64, rows, disableStdin: true, scrollback: 0, allowProposedApi: true });
+        livePreview.open(previewHost);
+      } else {
+        livePreview.options = options;
+        if (livePreview.rows !== rows || livePromptTheme !== r.promptTheme) livePreview.resize(64, rows);
+      }
+      livePromptTheme = r.promptTheme;
+      // reset()은 바로 지우지만 쓰기는 줄을 서서 처리돼, 잇달아 부르면 앞 글이 남아 두 벌이 겹쳤다. 지우기도 같은 줄(ESC c)로 보낸다.
+      livePreview.write('\x1bc' + previewText({ promptTheme: r.promptTheme, accent }));
+      previewHost.style.background = options.theme?.background ?? '';
+    };
+    for (const name of ['hermit-ricing-change', 'hermit-terminal-config-change', 'hermit-theme-change']) document.addEventListener(name, () => { syncLivePreview(); syncLookCards(); });
+    const previewCard = card(el('span', '', '터미널 미리보기'),
+      el('p', 'settings-hub-muted ricing-palettes-hint', '지금 스킴·글꼴·커서·프롬프트·강조색으로 그립니다. 프롬프트는 새로 여는 터미널부터 바뀝니다.'),
+      previewHost);
+    previewCard.classList.add('ricing-terminal-preview-card');
+    pane.append(previewCard);
 
     const resetRicing = el('button', 'ghost', '꾸미기 기본값');
     resetRicing.type = 'button';
@@ -907,6 +995,8 @@ function buildAppearancePane() {
     function syncRicingControls() {
       const r = ricing();
       surfaceSeg.sync(r.surface);
+      syncLookCards();
+      requestAnimationFrame(syncLivePreview);
       syncPaletteCards(r.palette);
       emblemSel.value = r.emblem;
       iconPackSeg.sync(r.iconPack);

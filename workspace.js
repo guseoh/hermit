@@ -985,11 +985,6 @@ function tasksSidebar() {
   const viewMode = spaceApi?.getMode?.().view ?? 'spaces';
   const terminalViewEl = byId('terminal-view');
   if (terminalViewEl) terminalViewEl.dataset.view = viewMode;
-  const toggleBtn = byId('toggle-space-view');
-  if (toggleBtn) {
-    toggleBtn.setAttribute('aria-pressed', String(viewMode === 'spaces'));
-    toggleBtn.textContent = viewMode === 'spaces' ? '트리' : '우선순위';
-  }
   const distinctProjects = new Set(ordered.map(item => projectKey(item.projectFolder || item.project || ''))).size;
   const activePane = currentPane();
   const filtering = Boolean(sessionView !== 'projects' || projectFilter || terminalStateFilter !== 'all' || query);
@@ -1260,13 +1255,15 @@ function openSpaceCustomizer(key, name) {
   content.append(h1, iconGrid, h2, colorRow);
 }
 
-byId('toggle-space-view')?.addEventListener('click', () => {
+// 사이드바 트리 보기 ↔ 긴급 상태 우선순위 보기. 예전에는 숨긴 '트리' 단추에만 있어 닿을 수 없었다(꾸미기 2차 분석). 명령 팔레트에서 부른다.
+function toggleSidebarView() {
   const spaceApi = window.hermitSpaceMeta;
   if (!spaceApi) return;
   const next = spaceApi.getMode().view === 'spaces' ? 'priority' : 'spaces';
   spaceApi.setMode({ view: next });
   tasksSidebar();
-});
+  toast(next === 'spaces' ? '사이드바: 프로젝트 트리 보기' : '사이드바: 긴급 상태 우선순위 보기', { kind: 'info', timeout: 1800 });
+}
 
 function cycleSidebarRail() {
   const panel = byId('workspaces-panel');
@@ -2251,8 +2248,10 @@ async function openWorktreeTerminal({ folder, launcher, area = workAreaFor(), po
   return task;
 }
 
-byId('nav-add-space')?.addEventListener('click', () => byId('add-workspace')?.click());
-byId('add-workspace').onclick = async () => {
+// 프로젝트 폴더 추가: 사이드바 머리의 단추 하나(#nav-add-space)와 명령 팔레트·빈 화면이 이 함수를 부른다.
+// 예전에는 프로젝트 영역 머리에도 같은 단추(#add-workspace)가 있어 에이전트·셸 보기에서 두 개가 보였다.
+byId('nav-add-space')?.addEventListener('click', () => addProjectFolder());
+async function addProjectFolder() {
   try {
     const folder = await api.folder();
     if (!folder) return;
@@ -2264,7 +2263,7 @@ byId('add-workspace').onclick = async () => {
     tasksSidebar();
     renderSidebar();
   } catch (error) { report(error); }
-};
+}
 async function copyTerminalDraft(text) {
   await api.copy(text);
   toast('초안을 복사했습니다. 터미널에 직접 붙여 넣을 수 있습니다.',{kind:'info',timeout:2400});
@@ -4120,7 +4119,7 @@ function renderWelcome(area, { refresh = false, checklist = false } = {}) {
   actions.append(
     quickAction('terminal', '터미널 열기', '도구·위치·worktree 선택', () => openLaunchDialog(area), true),
     quickAction('terminal', '셸 바로 열기', 'Ctrl+T · 기본 셸', () => newShellTab(undefined, area)),
-    quickAction('folder-plus', '프로젝트 폴더 추가', '사이드바에 고정', () => byId('add-workspace').click())
+    quickAction('folder-plus', '프로젝트 폴더 추가', '사이드바에 고정', () => addProjectFolder())
   );
   for (const provider of hermitAgents.ids) {
     const tile = window.hermitGlyphs ? window.hermitGlyphs.agentTile(provider, { size: 18 }) : agentMark(provider);

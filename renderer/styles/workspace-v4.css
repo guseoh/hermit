@@ -233,8 +233,6 @@
 #session-views button[aria-pressed=true]::after { content:""; position:absolute; height:2px; bottom:-1px; left:20%; right:20%; background:currentColor; }
 #terminal-view #terminal-count { letter-spacing:.2px; white-space:pre; font-size:var(--text-xs); color:var(--muted-foreground); }
 #terminal-view .terminal-list-heading #terminal-state-filter { margin:0; padding:0; }
-#workspaces-panel #toggle-space-view { font-size:var(--text-2xs); border:0; padding:0 6px; background:transparent; color:var(--muted-foreground); }
-#workspaces-panel #toggle-space-view:hover { background:var(--accent); }
 #terminal-rows .space-group-head-2l { height:56px; margin:6px 0 2px; }
 #terminal-rows .space-group-head-2l .space-group-btn { padding-inline:7px 14px; gap:4px; }
 #terminal-rows .space-group-name { font-size:var(--text-lg); letter-spacing:-.25px; }
@@ -342,7 +340,6 @@
 #terminal-view .terminal-list-heading #terminal-state-filter .state-chip-icon { display:none; }
 #terminal-view .terminal-list-heading #terminal-count { font-family:inherit; letter-spacing:0; }
 #terminal-view .terminal-list-heading #terminal-state-filter { flex:0 1 auto; }
-#terminal-view .terminal-list-heading #toggle-space-view { min-width:0; }
 @container project-panel (max-width:275px) {
   #terminal-view .terminal-list-heading #terminal-state-filter .state-chip-icon { display:flex; }
   #terminal-view .terminal-list-heading #terminal-state-filter .state-chip-label { display:none; }

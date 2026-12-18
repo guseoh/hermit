@@ -176,10 +176,6 @@
   color: var(--ink-muted);
   letter-spacing: 0.02em;
 }
-/* Quietly fold legacy '트리' toggle out of primary clutter; keep folder-plus clean */
-#workspaces-panel #toggle-space-view {
-  display: none;
-}
 #workspaces-panel #nav-add-space {
   width: 24px;
   height: 24px;

@@ -309,6 +309,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     pane.host.style.padding = paddings[config.padding];
     pane.section.dataset.scrollbar = config.scrollbar;
     pane.section.style.background = next.theme.background;
+    // 여백(padding) 자리인 .pane-screen도 같은 색으로. 예전에는 이 칸만 패널 면 색이라 터미널 둘레에 한 단 다른 테가 보였다(꾸미기 2차 분석).
+    pane.host.style.background = next.theme.background;
     // 여백 이음새: 터미널 둘레(탭 영역)도 xterm 바탕과 같은 색으로. 예전에는 패널 면(#0e0e10)과 xterm 바탕(#101011)이 한 단 달랐다.
     const holder = pane.section.closest('.terminal-tab');
     if (holder) holder.style.background = next.theme.background;
