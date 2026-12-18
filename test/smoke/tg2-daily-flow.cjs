@@ -75,16 +75,29 @@ module.exports=async({evaluate,command,waitFor,sleep,assert,profile,fixtures,fs,
       }
       return null;
     })()`),'G2 visible link');
-      await click(url,2);
+      // xterm은 누르는 순간 마우스 아래 링크를 이미 알아봤을 때만 연다(Linkifier의 _currentLink). 알아보기는 마우스가 다른 칸으로
+      // 옮겨 갈 때만 다시 돈다. 예전 시험은 옮기고 150ms 뒤에 눌렀고, 2026-12-18 릴리스 CI에서 세 번 모두 열리지 않았는데
+      // 왜인지 남은 기록이 없었다. 이제 링크 밖에서 들어오게 옮겨 늘 다시 알아보게 하고, 링크 표시(xterm-cursor-pointer)가
+      // 붙을 때까지(최대 5초) 기다린 뒤 누른다. 못 열면 그 순간의 상태를 linkMisses에 남겨 실패 메시지에 싣는다.
+      await mouse('mouseMoved',{x:url.x,y:url.y-40},{modifiers:2});
+      await sleep(50);
+      await mouse('mouseMoved',url,{modifiers:2});
+      const pointer=()=>evaluate('(e=>e.matches(".xterm-cursor-pointer")||!!e.querySelector(".xterm-cursor-pointer"))(__g2.p.terminal.element)');
+      let hovered=false;
+      for(const until=Date.now()+5000;!(hovered=await pointer())&&Date.now()<until;)await sleep(50);
+      for(const type of ['mousePressed','mouseReleased'])await mouse(type,url,{button:'left',clickCount:1,modifiers:2});
       const deadline=Date.now()+2500;
       while(Date.now()<deadline&&!(fs.existsSync(log)&&fs.readFileSync(log,'utf8').includes('g2.test')))await sleep(100);
       if(fs.existsSync(log)&&fs.readFileSync(log,'utf8').includes('g2.test'))break;
-      // 실패한 시도: 그 순간 화면에 링크 줄이 남아 있었는지 기록한다(지워졌으면 ConPTY 다시 그리기, 남았으면 앱 문제).
-      linkMisses.push(await evaluate(`(()=>{const t=__g2.p.terminal,b=t.buffer.active;
-        for(let i=0;i<t.rows;i++)if((b.getLine(i+b.viewportY)?.translateToString()??'').includes('https://g2'))return 'link-still-visible';
-        return 'link-erased';})()`));
+      // 실패한 시도: 그 순간 화면에 링크 줄이 남아 있었는지(지워졌으면 ConPTY 다시 그리기), 링크를 알아봤는지(hover),
+      // 렌더러·칸 크기(0이면 마우스 위치를 칸으로 못 바꾼다)를 남긴다.
+      linkMisses.push(await evaluate(`(()=>{const t=__g2.p.terminal,b=t.buffer.active;let seen=false;
+        for(let i=0;i<t.rows;i++)if((b.getLine(i+b.viewportY)?.translateToString()??'').includes('https://g2'))seen=true;
+        const cell=t._core?._renderService?.dimensions?.css?.cell;
+        return {link:seen?'visible':'erased',hover:${hovered},renderer:__g2.p.renderer??null,cell:cell?[+cell.width.toFixed(2),+cell.height.toFixed(2)]:null,
+          size:[t.cols,t.rows],at:document.elementFromPoint(${url.x},${url.y})?.className?.toString().slice(0,40)??null};})()`));
     }
-    assert.ok(linkAttempts<3,'G2 link');
+    assert.ok(linkAttempts<3,'G2 link '+JSON.stringify(linkMisses));
     linkAttempts++;
     await evaluate("newNote('scratch').setView('source').then(()=>true)");
     await command('Input.insertText',{text:'G2 메모'});
