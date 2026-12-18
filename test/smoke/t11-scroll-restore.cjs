@@ -75,12 +75,23 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fixtures }) => {
       __t11r.panes.push(p); __t11r.resume=p;
       return true;
     })()`);
-    await waitFor(() => evaluate('!!__t11r.resume.historyMarker'), 'history marker', 15000).catch(() => {});
+    const markerSeen = await waitFor(() => evaluate('!!__t11r.resume.historyMarker'), 'history marker', 15000).then(() => true, () => false);
     await sleep(1500);   // 셸 시작 출력이 지나가게
+    // 이 단계는 CI에서 한 번 25초 동안 답이 없었다(2026-12-18). 쓰기 콜백·그리기 대기 중 하나가 끝나지 않으면 DevTools 명령 전체가
+    // 시간 초과로 끝나 어디서 멈췄는지 남지 않았다. 이제 기다림마다 상한을 두고, 넘으면 그 이름을 stalls에 남겨 결과와 함께 싣는다.
+    // (쓰기가 끝나지 않았으면 뒤의 내용 확인이 실패하므로 시험이 느슨해지지는 않는다.)
     const resumed = await evaluate(`(async()=>{
-      const p=__t11r.resume;
-      await new Promise(r=>p.terminal.write(Array.from({length:300},(_,i)=>'new '+String(i).padStart(3,'0')).join('\\r\\n')+'\\r\\n',r));
-      p.terminal.scrollToBottom(); ${frames}
+      const p=__t11r.resume, stalls=[];
+      const bounded=(label,ms,start)=>new Promise(r=>{let done=false;const end=late=>{if(done)return;done=true;if(late)stalls.push(label);r();};
+        start(()=>end(false));setTimeout(()=>end(true),ms);});
+      const frame=label=>bounded(label,1500,ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)));
+      const write=(label,text)=>bounded(label,5000,ok=>p.terminal.write(text,ok));
+      // 그리기 뒤에 바뀌는 상태(새 출력 단추 등)는 두 프레임 뒤 한 번 보지 않고, 될 때까지(최대 2.5초) 본다. 느린 CI에서 프레임이 밀려도 견딘다.
+      // 상한을 모두 더해도 21초로, 하네스의 DevTools 명령 제한(25초) 안에서 끝나 멈춘 곳이 결과에 남는다.
+      const until=(label,test)=>bounded(label,2500,ok=>{const tick=()=>test()?ok():setTimeout(tick,50);tick();});
+      __t11r.state={disposed:!!p.terminal._core?._isDisposed,running:!!p.running,connected:p.section?.isConnected??false};
+      await write('write300',Array.from({length:300},(_,i)=>'new '+String(i).padStart(3,'0')).join('\\r\\n')+'\\r\\n');
+      p.terminal.scrollToBottom(); await frame('frame-bottom');
       const b=p.terminal.buffer.normal, text=row=>b.getLine(row)?.translateToString(true)??'';
       const marker=p.historyMarker?.line??-1; let start=marker; while(start>0&&b.getLine(start)?.isWrapped)start--;
       let full=''; for(let r=start;r<=marker&&marker>=0;r++) full+=b.getLine(r)?.translateToString(true)??'';
@@ -90,16 +101,20 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fixtures }) => {
         savedNew:saved2.includes('new 000')&&saved2.includes('new 299'), savedOld:saved2.includes('old ')||saved2.includes('이전 세션 기록'),
         bottom:b.viewportY===b.baseY};
       // 과거(이전 기록)를 읽는 중 새 출력 50줄: 위치 유지 + '새 출력' 단추, 누르면 맨 아래.
-      p.terminal.scrollToLine(5); ${frames}
-      await new Promise(r=>p.terminal.write(Array.from({length:50},(_,i)=>'late '+i).join('\\r\\n')+'\\r\\n',r)); ${frames}
+      p.terminal.scrollToLine(5); await frame('frame-scrolled');
+      await write('write50',Array.from({length:50},(_,i)=>'late '+i).join('\\r\\n')+'\\r\\n'); await frame('frame-late');
       const button=p.section.querySelector('.terminal-new-output');
+      await until('button-shown',()=>!button.hidden);
       out.kept=b.viewportY===5; out.button=!button.hidden;
-      button.click(); ${frames}
+      button.click(); await frame('frame-after');
+      await until('back-to-bottom',()=>b.viewportY===b.baseY&&button.hidden);
       out.after=b.viewportY===b.baseY&&button.hidden;
-      return out;
+      return {out,stalls,state:__t11r.state};
     })()`);
-    assert.deepEqual(resumed, { marker: true, dividerAbove: true, oldAbove: true, savedNew: true, savedOld: false, bottom: true, kept: true, button: true, after: true });
-    console.log('T11 restore', JSON.stringify({ moves, many, resumed }));
+    const detail = JSON.stringify({ markerSeen, stalls: resumed.stalls, state: resumed.state });
+    if (resumed.stalls.length || !markerSeen) console.log('T11 restore waits', detail);
+    assert.deepEqual(resumed.out, { marker: true, dividerAbove: true, oldAbove: true, savedNew: true, savedOld: false, bottom: true, kept: true, button: true, after: true }, detail);
+    console.log('T11 restore', JSON.stringify({ moves, many, resumed: resumed.out, stalls: resumed.stalls }));
   } finally {
     await evaluate(`(async()=>{for(const p of (window.__t11r?.panes??[]))await closePane(p,{confirm:false});delete window.__t11r;return true;})()`).catch(() => {});
   }
