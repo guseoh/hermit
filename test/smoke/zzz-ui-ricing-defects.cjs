@@ -55,7 +55,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert, sleep }) => {
 
   // 기본 스킴: 동기화 표시 없음, v4 --line-strong 그대로.
   const base = await evaluate(`(() => { const s = getComputedStyle(document.documentElement);
-    return { scheme: hermitTerminalConfig.get().scheme, sync: document.documentElement.dataset.syncChrome, sync0: hermitRicing.get().syncChrome,
+    return { scheme: hermitTerminalConfig.get().scheme, sync: document.documentElement.dataset.syncChrome, sync0: hermitRicing.get().surface === 'scheme',
       line: s.getPropertyValue('--line-strong').trim(), dark: document.documentElement.dataset.hermitDark }; })()`);
   if (base.dark === 'true' && base.sync0) {
     assert.equal(base.sync, 'false', JSON.stringify(base));
@@ -64,15 +64,15 @@ module.exports = async ({ evaluate, waitFor, shot, assert, sleep }) => {
 
   // 다른 스킴으로 동기화: 본문 면과 크롬 면이 달라야 한다.
   const scheme = await evaluate(`(() => {
-    const prev = hermitTerminalConfig.get().scheme, prevSync = hermitRicing.get().syncChrome;
-    hermitRicing.update({ syncChrome: true });
+    const prev = hermitTerminalConfig.get().scheme, prevSurface = hermitRicing.get().surface;
+    hermitRicing.update({ surface: 'scheme' });
     hermitTerminalConfig.update({ scheme: 'tokyo-night' });
     const probe = document.createElement('span'); document.body.append(probe);
     const col = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim().toLowerCase();
     const out = { sync: document.documentElement.dataset.syncChrome, canvas: col('--surface-canvas'), shell: col('--surface-shell'), term: col('--terminal') };
     probe.remove();
     hermitTerminalConfig.update({ scheme: prev });
-    hermitRicing.update({ syncChrome: prevSync });
+    hermitRicing.update({ surface: prevSurface });
     return out;
   })()`);
   assert.equal(scheme.sync, 'true', JSON.stringify(scheme));

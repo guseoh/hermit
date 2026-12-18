@@ -34,7 +34,8 @@ function register({ handle, getWindow }) {
       const overlay = {};
       if (typeof payload.titleBarColor === 'string' && HEX.test(payload.titleBarColor)) overlay.color = payload.titleBarColor;
       if (typeof payload.symbolColor === 'string' && HEX.test(payload.symbolColor)) overlay.symbolColor = payload.symbolColor;
-      if (Number.isInteger(payload.height) && payload.height >= 24 && payload.height <= 48) overlay.height = payload.height;
+      // 맨 위 줄 높이(UI 밀도 32/36/44px × 화면 배율 85~125%).
+      if (Number.isInteger(payload.height) && payload.height >= 24 && payload.height <= 64) overlay.height = payload.height;
       if (Object.keys(overlay).length) win.setTitleBarOverlay?.(overlay);
       if (process.platform === 'win32' && typeof payload.material === 'string' && MATERIALS.has(payload.material)) {
         win.setBackgroundMaterial?.(payload.material);

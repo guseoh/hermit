@@ -50,23 +50,10 @@
 :root {
   color-scheme: dark;
 
-  /* Surfaces: aligned with Layer 0 tokens.css (solid-matte 4-step elevation). */
-  --background: #0e0e10;            /* L0: app canvas behind everything */
-  --foreground: #e6e6ea;
-  --card: #151516;                  /* SHD-0002 base card; Layer 0 tokens.css refines surfaces */
-  --popover: #222226;               /* L3: floating menus & modals */
-  --sidebar: #141416;
-  --editor-surface: #0e0e10;        /* notes and diff documents */
-  --canvas: #0e0e10;
+  /* 면·글자·선(--background·--card·--border 등)은 renderer/styles/tokens.css가 정한다(꾸미기 2차 분석, 옛 값 걷어냄).
+   * 어둡게·밝게는 v4 면 토큰에, 스킴 따르기는 ricing.mjs가 스킴에서 뽑아 넣는다. */
   --primary: #e6e6ea;               /* the single affirmative action */
   --primary-foreground: #111113;
-  --secondary: #1b1b1e;             /* L2: cards, inputs, composer */
-  --muted: #1b1b1e;
-  --muted-foreground: #a1a1aa;
-  --faint-foreground: #8e8e98;      /* placeholders, secondary mono metadata (>=4.7:1 on popover) */
-  --accent: #26272b;                /* quiet hover fill */
-  --border: #242428;
-  --border-strong: #5a5a60;
   /* --pane-border-active: renderer/styles/tokens.css의 색 세트(강조색)를 따른다 */
   --input: rgb(255 255 255 / 0.12);
   --ring: #e6e6ea;
@@ -154,8 +141,6 @@
   --text-3xs: 10px;
 
   /* Chrome metrics (Orca) */
-  --header-h: 34px;
-  --tabbar-h: 32px;
   --status-h: 24px;
   --row-h: 28px;
   --ease: cubic-bezier(.2, .8, .2, 1);
@@ -2074,24 +2059,10 @@ textarea.settings-hub-text { font-family: var(--mono); resize: vertical; }
 /* ── 라이트 테마 토큰 (:root[data-theme="light"]) ── */
 :root[data-theme="light"] {
   color-scheme: light;
-  --background: #f5f5f5;
-  --foreground: #171717;
-  --card: #f0f0f0;
   --approval: var(--warning);
   --idle: var(--muted-foreground);
-  --popover: #ffffff;
-  --sidebar: #f7f7f7;
-  --editor-surface: #ffffff;
-  --canvas: #ffffff;
   --primary: #171717;
   --primary-foreground: #fafafa;
-  --secondary: #ebebeb;
-  --muted: #ebebeb;
-  --muted-foreground: #525252;
-  --faint-foreground: #666666;
-  --accent: #e5e5e5;
-  --border: rgb(0 0 0 / 0.10);
-  --border-strong: rgb(0 0 0 / 0.16);
   /* --pane-border-active: renderer/styles/tokens.css의 색 세트(강조색)를 따른다 */
   --input: rgb(0 0 0 / 0.18);
   --ring: #525252;

@@ -1,13 +1,15 @@
 /* Hermit Design Contract · Layer 2: App Shell
- * Unified 44px Row-1 header across Left (brand), Center (work tabs), and Right (window tools + native caption).
+ * Unified Row-1 header across Left (brand), Center (work tabs), and Right (window tools + native caption).
  * Unified 32px Row-2 bar across Left (search), Center (context bar), and Right (7 review tabs).
- * (꾸미기 분석 PR 3: 터미널 위 크롬 92px을 줄이려고 40px에서 32px로. 세 열이 같은 값을 써서 y=76px 선이 이어진다.)
- * Continuous 1px horizontal alignment at y=44px and y=84px regardless of panel collapse state.
+ * (꾸미기 분석 PR 3: 터미널 위 크롬 92px을 줄이려고 40px에서 32px로. 세 열이 같은 값을 써서 아래 선이 이어진다.)
+ * 맨 위 줄 높이는 UI 밀도를 따른다(꾸미기 2차 분석): 컴팩트 32px · 기본 36px · 여유 44px.
+ * Windows 창 단추(titleBarOverlay)도 ricing.mjs의 headerHeight()로 같은 높이를 받는다.
  */
 
 :root {
-  --header-h: 44px;
-  --tabbar-h: 44px;
+  --header-h: 36px;
+  --tabbar-h: 36px;
+  --header-btn: 28px;
   --subbar-h: 32px;
   --status-h: 24px;
   --caption-w: calc(100vw - env(titlebar-area-width, 100vw));
@@ -25,6 +27,15 @@ body {
   grid-template-rows: var(--header-h) minmax(0, 1fr) var(--status-h);
   background: var(--surface-canvas);
 }
+:root[data-ui-density="compact"] {
+  --header-h: 32px;
+  --tabbar-h: 32px;
+  --header-btn: 26px;
+}
+:root[data-ui-density="relaxed"] {
+  --header-h: 44px;
+  --tabbar-h: 44px;
+}
 body.collapsed-results-panel {
   --results-width: 0px;
   --dock-rail-w: 36px;
@@ -33,7 +44,7 @@ body.collapsed-results-panel #results-panel {
   border-left: 0;
 }
 
-/* ── Row 1 (0..44px): Unified Top Shell ──────────────────────────────── */
+/* ── Row 1 (0..--header-h): Unified Top Shell ──────────────────────────────── */
 #window-bar {
   position: relative;
   grid-area: 1 / 1 / 2 / -1;
@@ -79,10 +90,10 @@ body.collapsed-results-panel #results-panel {
 }
 #window-bar .window-project button {
   -webkit-app-region: no-drag;
-  width: 28px;
-  height: 28px;
-  min-width: 28px;
-  min-height: 28px;
+  width: var(--header-btn);
+  height: var(--header-btn);
+  min-width: var(--header-btn);
+  min-height: var(--header-btn);
   border: 0;
   border-radius: var(--r-sm);
   background: transparent;
@@ -119,10 +130,10 @@ body:not(.collapsed-results-panel) #window-bar .window-tools {
 }
 #window-bar .window-tools button {
   -webkit-app-region: no-drag;
-  width: 28px;
-  height: 28px;
-  min-width: 28px;
-  min-height: 28px;
+  width: var(--header-btn);
+  height: var(--header-btn);
+  min-width: var(--header-btn);
+  min-height: var(--header-btn);
   border: 0;
   border-radius: var(--r-sm);
   background: transparent;
@@ -159,7 +170,7 @@ body.collapsed-workspaces-panel .workspace-panel:first-child > .pane-tabbar {
   padding-left: 108px;
 }
 
-/* ── Center Tab Bar (y=0..44px) ──────────────────────────────────────── */
+/* ── Center Tab Bar (y=0..--header-h) ──────────────────────────────────────── */
 #panel-tree {
   padding: 0;
   gap: 1px;

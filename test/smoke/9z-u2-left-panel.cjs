@@ -284,13 +284,14 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
       const h = document.querySelector('#terminal-rows .space-group-head-2l[data-attention="true"]');
       return {
         exists: !!h,
-        hasLine2: !!h?.querySelector('.space-head-line2'),
+        line2: h?.querySelector('.space-head-line2')?.textContent ?? null,
         statesText: h?.querySelector('.space-head-states')?.textContent || '',
         aggIds: [...(h?.querySelectorAll('.space-agg-item') ?? [])].map(el => el.dataset.aggState + ':' + el.querySelector('.space-agg-count').textContent)
       };
     })()`);
     assert.equal(headBefore.exists, true, 'B4: 주목 상태 공간에 data-attention=true');
-    assert.equal(headBefore.hasLine2, true, '프로젝트 머리 2줄 유지');
+    // 2줄은 git 저장소일 때만 둔다(꾸미기 2차 분석). 있으면 뜻 없는 '—'가 아니다.
+    assert.notEqual(headBefore.line2?.trim(), '—', '프로젝트 머리 2줄에 뜻 없는 — 없음');
     assert.ok(headBefore.aggIds.includes('waiting:1') && headBefore.aggIds.includes('working:1'), 'B4: ?1 ⟳1 집계: ' + JSON.stringify(headBefore.aggIds));
 
     // 최근 활동 추가 후 메인 스크린샷

@@ -71,7 +71,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       ['x', 'Codex CLI', 'agent', () => launchAgent('codex')],
       ['a', 'Antigravity', 'agent', () => launchAgent('agy')],
       ['t', '터미널 상세 열기…', 'worktree', () => openLaunchDialog(area)],
-      ['o', '프로젝트 폴더 추가', 'space', () => byId('add-workspace').click()]
+      ['o', '프로젝트 폴더 추가', 'space', () => window.addProjectFolder?.()]
     ];
     for (const [key, label, hint, run] of items) {
       const btn = button('', run);

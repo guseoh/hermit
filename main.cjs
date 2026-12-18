@@ -652,7 +652,7 @@ app.whenReady().then(() => {
     title: 'Hermit',
     autoHideMenuBar: true,
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#141416', symbolColor: '#a1a1aa', height: 44 },
+    titleBarOverlay: { color: '#141416', symbolColor: '#a1a1aa', height: 36 },
     icon: path.join(__dirname, 'assets', 'hermit.ico'),
     width: 1320, height: 820, minWidth: 800, minHeight: 470, backgroundColor: '#0e0e10', show: !trayOnly,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true }

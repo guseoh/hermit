@@ -21,12 +21,11 @@ test('패널 머리: 기본은 한 줄, 두 줄은 직접 고른 경우(contextB
   assert.match(read('renderer/core/ricing.mjs'), /Object\.hasOwn\(patch, 'contextBar'\) && !Object\.hasOwn\(patch, 'contextBarSet'\)\) patch = \{ \.\.\.patch, contextBarSet: true \}/);
 });
 
-test('한 줄 머리는 44px 탭 줄에 브랜치 칩과 도구를 둔다', () => {
+test('한 줄 머리는 탭 줄에 브랜치 칩과 도구를 둔다', () => {
   const ctx = read('renderer/views/workspace-context.mjs');
   assert.match(ctx, /bar\.insertBefore\(v\.branch, area\.actions\)/);
   assert.match(ctx, /bar\.insertBefore\(v\.tools, area\.actions\)/);
   assert.match(ctx, /v\.row\.insertBefore\(v\.branch, v\.location\.nextSibling\)/, '두 줄이면 브랜치를 경로 줄로 돌려놓는다');
-  assert.match(read('renderer/styles/shell.css'), /--header-h: 44px;/);
   const css = read('renderer/styles/workspace.css');
   assert.match(css, /\.pane-tabbar > \.context-branch \{/);
   assert.match(css, /@container tabbar \(max-width: 720px\) \{\n  \.pane-tabbar > \.context-branch \{ display: none; \}/);
@@ -36,4 +35,24 @@ test('분할 진입점: 맨 위 바의 분할 단추는 없고, 패널 도구의
   assert.doesNotMatch(read('index.html'), /window-split-(right|down)/);
   assert.doesNotMatch(read('panels.js'), /byId\('window-split-/);
   assert.match(read('renderer/views/workspace-context.mjs'), /control\('split','분할'/);
+});
+
+test('맨 위 줄 높이는 UI 밀도를 따른다: 컴팩트 32 · 기본 36 · 여유 44px, 창 단추도 같은 높이', async () => {
+  const shell = read('renderer/styles/shell.css');
+  assert.match(shell, /:root \{\n  --header-h: 36px;\n  --tabbar-h: 36px;/);
+  assert.match(shell, /:root\[data-ui-density="compact"\] \{\n  --header-h: 32px;\n  --tabbar-h: 32px;\n  --header-btn: 26px;/);
+  assert.match(shell, /:root\[data-ui-density="relaxed"\] \{\n  --header-h: 44px;\n  --tabbar-h: 44px;/);
+  // 다른 파일이 높이를 다시 정하지 않는다(예전에는 styles.css·ricing.css 34/32px, workspace-v4.css 44px가 남아 있었다).
+  for (const file of ['styles.css', 'renderer/styles/ricing.css', 'renderer/styles/workspace-v4.css', 'renderer/styles/tokens.css']) {
+    assert.doesNotMatch(read(file), /--(header|tabbar)-h\s*:/, file);
+    assert.doesNotMatch(read(file), /\.pane-tabbar \{[^}]*height:\s*\d+px/, file);
+  }
+  const { headerHeight, headerHeights } = await load('renderer/core/ricing.mjs');
+  assert.deepEqual({ ...headerHeights }, { compact: 32, normal: 36, relaxed: 44 });
+  assert.equal(headerHeight({ uiDensity: 'normal', uiZoom: 100 }), 36);
+  assert.equal(headerHeight({ uiDensity: 'compact', uiZoom: 125 }), 40, '창 단추는 화면 배율을 곱한다');
+  assert.equal(headerHeight({ uiDensity: 'relaxed', uiZoom: 125 }), 55);
+  assert.doesNotMatch(read('renderer/core/ricing.mjs'), /height: 44,/);
+  assert.match(read('main.cjs'), /titleBarOverlay: \{[^}]*height: 36 \}/);
+  assert.match(read('main/ipc/window-chrome.cjs'), /payload\.height <= 64/);
 });

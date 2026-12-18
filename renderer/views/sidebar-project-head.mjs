@@ -142,11 +142,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       row1.append(diffEl);
     }
 
-    // 2줄(11.5px 흐림): [worktree-shell] N · 변경 N · ↑a ↓b | 동기화됨 | 원격 없음 (읽기 전은 —)
+    // 2줄(11.5px 흐림): [worktree-shell] N · 변경 N · ↑a ↓b | 동기화됨 | 원격 없음.
+    // 읽기 전에는 높이만 잡아 두고(읽고 나서 줄이 밀리지 않게), git 저장소가 아니면 2줄을 아예 두지 않는다
+    // (예전에는 뜻 없는 '—'가 늘 남았다 · 꾸미기 2차 분석).
     const row2 = document.createElement('span');
     row2.className = 'space-head-line2';
     if (summary === undefined && group.folder) {
-      row2.textContent = '—';
+      row2.textContent = '\u00a0';
+      row2.dataset.pending = 'true';
     } else if (summary) {
       const wtIcon = document.createElement('span');
       wtIcon.className = 'space-wt-icon';
@@ -155,8 +158,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const wtText = document.createElement('span');
       wtText.textContent = `${summary.worktrees} · 변경 ${summary.dirty} · ${formatProjectSyncText(summary)}`;
       row2.append(wtIcon, wtText);
-    } else {
-      row2.textContent = '—';
     }
 
     const branch = row1.querySelector('.space-group-branch');
@@ -165,7 +166,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const icon = document.createElement('span');
       icon.className = 'space-branch-icon';
       window.setPanelIconSvg?.(icon, 'branch');
-      if (row2.textContent && row2.textContent !== '—') btn.title += '\n' + row2.textContent;
+      if (row2.textContent.trim() && !row2.dataset.pending) btn.title += '\n' + row2.textContent;
+      delete row2.dataset.pending;
       row2.replaceChildren(icon,branch);
     }
     if (diff) row2.append(diff);
@@ -174,7 +176,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     count.textContent = String(agg.total + (group.chats?.length || 0));
     count.title = '세션 ' + count.textContent + '개';
     row1.append(count);
-    btn.append(row1, row2);
+    btn.append(row1);
+    if (row2.childElementCount || row2.textContent.trim() || row2.dataset.pending) btn.append(row2);
     head.append(btn);
 
     if (group.folder) {
