@@ -8,6 +8,7 @@ const { once } = require('node:events');
 const { setTimeout: sleep } = require('node:timers/promises');
 
 // CI의 임시 폴더는 짧은 이름(RUNNER~1)이라 셸이 알려 주는 긴 경로와 다르다. 실제 경로로 맞춘다.
+require('./temp-scope.cjs').isolateTemp();
 const profile = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-ui-')));
 const repo = path.resolve(__dirname, '..');
 const stateFile = path.join(profile, 'workbench-state.json');
@@ -130,10 +131,10 @@ async function shot(name) {
 }
 
 async function stop() {
-  socket.close();
+  socket?.close();
+  if (!app?.pid || app.exitCode !== null || app.signalCode !== null) return;
   const stopped = once(app, 'exit');
-  app.kill();
-  await stopped;
+  if (app.kill()) await stopped;
 }
 
 async function drag(from, target) {
@@ -394,4 +395,6 @@ function stopProfileService() {
     if (info?.pid) process.kill(info.pid);
   } catch {}
 }
-run().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => { socket?.close(); app?.kill(); stopProfileService(); });
+run().finally(async () => {
+  try { await stop(); } finally { stopProfileService(); }
+}).catch(error => { console.error(error); process.exitCode = 1; });

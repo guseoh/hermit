@@ -5,7 +5,7 @@
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "test": "node --test --test-timeout=180000 \"test/*.test.cjs\"",
+    "test": "node --require ./test/temp-scope.cjs --test --test-timeout=180000 \"test/*.test.cjs\"",
     "perf": "node test/perf-probe.cjs",
     "perf:regression": "node test/perf-regression.cjs",
     "agent:live": "node test/agent-live-check.cjs",
