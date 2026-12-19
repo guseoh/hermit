@@ -1,11 +1,12 @@
 // 3차 분석 B5: 성능 래칫. 가려진 셸 N개가 0.1초마다 한 줄씩 내는 동안 보이는 화면이 하는 일을 재고,
 // 한번 줄인 숫자가 되돌아가지 않게 상한을 건다(oh-my-hermes bench/many·ratchet.mjs 방식).
-// - 사이드바 다시 그리기·가려진 터미널 그리기: 0이어야 한다(출력은 목록 줄 하나만 고친다).
+// - 가려진 터미널 그리기 0, 사이드바 다시 그리기는 주기 갱신 한 번까지(출력은 목록 줄 하나만 고친다).
 // - 터미널 밖 DOM 변경: 상한(3차 분석 전 8초 892~960번, 그중 '새 출력' 단추가 682번).
 // - 50ms 넘는 프레임: 상한. 키 에코 시간은 러너마다 달라 기록만 한다(HERMIT_PERF_STRICT=1이면 단언).
 const HIDDEN = 4;
 const SECONDS = 4;
-const limits = { sidebarRenders: 0, hiddenRenders: 0, domMutOutsideXterm: 160, newOutputWrites: 0, longFrames: 3 };
+// sidebarRenders 1: 주기 갱신(시간 표시 등) 한 번은 정당하다. 출력 때문이라면 수십 번이 된다.
+const limits = { sidebarRenders: 1, hiddenRenders: 0, domMutOutsideXterm: 100, newOutputWrites: 0, longFrames: 3 };
 
 module.exports = async ({ evaluate, waitFor, sleep, assert, fixtures }) => {
   const cwd = JSON.stringify(fixtures[0].cwd);
@@ -16,6 +17,10 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fixtures }) => {
     await sleep(800);
     const result = await evaluate(`(async () => {
       const shown = __r3p.at(-1), hidden = __r3p.slice(0, -1);
+      // 가려진 셸마다 0.1초마다 한 줄(에이전트 상태 줄처럼). PowerShell 반복은 실제 PTY 출력이다.
+      // 명령이 시작되며 목록 줄이 '실행 중'으로 바뀌는 것은 정당한 갱신이라, 시작한 뒤부터 잰다.
+      for (const p of hidden) api.input(p.id, '1..' + (${SECONDS} * 10 + 10) + ' | % { "perf $_"; Start-Sleep -Milliseconds 100 }\\r');
+      await new Promise(r => setTimeout(r, 900));
       const stats = window.hermitSidebarStats, renders0 = stats.renders;
       let hiddenRenders = 0;
       const subs = hidden.map(p => p.terminal.onRender(() => { hiddenRenders++; }));
@@ -25,8 +30,6 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fixtures }) => {
       let longFrames = 0, last = performance.now(), run = true;
       const tick = now => { if (now - last > 50) longFrames++; last = now; if (run) requestAnimationFrame(tick); };
       requestAnimationFrame(tick);
-      // 가려진 셸마다 0.1초마다 한 줄(에이전트 상태 줄처럼). PowerShell 반복은 실제 PTY 출력이다.
-      for (const p of hidden) api.input(p.id, '1..' + (${SECONDS} * 10) + ' | % { "perf $_"; Start-Sleep -Milliseconds 100 }\\r');
       // 그동안 보이는 셸의 키 에코: 한 글자를 보내고 커서가 움직여 그려질 때까지.
       const echo = [];
       const t = shown.terminal;

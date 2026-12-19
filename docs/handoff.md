@@ -292,5 +292,5 @@ CI·릴리스는 핵심 시나리오 몇 개만 돌리고, 130개 전체는 수�
 - 렌더러 기본값 일반(DOM). 예전 설정의 `webgl: true`는 `rendererPolicy: 2` 표시로 한 번 옮긴다. WebGL 전용 스모크(11·t07·zz-webgl-idle)는 켜고 시작해 되돌린다.
 - 셸 시작 진단(renderer.js `hermitShellStart`): 3초 넘으면 한 번 알림, 10초째 프롬프트 없으면 '프로필 없이 다시 열기'(main.cjs `paneMeta.noProfile` → `-NoProfile`). 스모크 하네스는 기준을 1e9로 미룬다.
 - 체감 UI(renderer/styles/round3.css): 28px 에이전트 타일·상태 고리, 도크 기본 접힘(한 번 옮김 `hermit-dock-default-v3`), 도크 '지금 터미널' 카드(dock-session-card.mjs), 변경 보기 빈 상태 도구줄 숨김, 같은 실패 알림 묶기(toast `group`).
-- 성능 래칫: test/smoke/zzz-r3-perf.cjs. 남은 반복 쓰기: `command-sticky` hidden 24번/4초(다음 후보).
-- 남은 일: 전체 스모크 한 번, PR·병합·배포.
+- 성능 래칫: test/smoke/zzz-r3-perf.cjs. 명령 고정 머리(command-sticky)도 바뀔 때만 쓴다. 가려진 출력 4초 터미널 밖 DOM 변경 7번. 낮은 창(600px 이하)에서는 지금 터미널 카드를 숨긴다(t09).
+- 전체 스모크 통과(2026-12-19).

@@ -1340,15 +1340,18 @@ function attachCommandSticky(pane) {
       ? window.hermitCommandBlocks?.stickyBlock(commandBlocksFor(pane), buffer.viewportY) ?? null
       : null;
     pane.stickyBlock = block;
-    sticky.hidden = !block;
+    // 출력·스크롤마다 도는 자리라 바뀐 값만 쓴다(3차 분석 성능 래칫에서 가장 많이 남은 쓰기).
+    if (sticky.hidden !== !block) sticky.hidden = !block;
     if (!block) return;
     const record = block.record;
     const text = record?.label ?? block.label;
-    sticky.dataset.status = record ? (record.ok === false ? 'failed' : record.ok ? 'ok' : 'unknown') : 'running';
-    state.textContent = record ? recordStatusText(record) : '…';
-    label.textContent = text;
-    sticky.title = text + '\n눌러서 이 명령의 시작으로 이동';
-    sticky.setAttribute('aria-label', '고정된 명령: ' + text + ' · 눌러서 시작으로 이동');
+    const put = (node, key, value) => { if (node.getAttribute(key) !== value) node.setAttribute(key, value); };
+    const putText = (node, value) => { if (node.textContent !== value) node.textContent = value; };
+    put(sticky, 'data-status', record ? (record.ok === false ? 'failed' : record.ok ? 'ok' : 'unknown') : 'running');
+    putText(state, record ? recordStatusText(record) : '…');
+    putText(label, text);
+    put(sticky, 'title', text + '\n눌러서 이 명령의 시작으로 이동');
+    put(sticky, 'aria-label', '고정된 명령: ' + text + ' · 눌러서 시작으로 이동');
   };
   pane.syncSticky = () => { if (!frame) frame = requestAnimationFrame(sync); };
   pane.terminal.onScroll(pane.syncSticky);

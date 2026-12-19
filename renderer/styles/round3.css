@@ -54,6 +54,8 @@
   background: var(--surface-card, var(--card));
 }
 .dock-session-card[hidden], #results-panel[data-collapsed="true"] .dock-session-card { display: none; }
+/* 낮은 창(600px 이하)에서는 카드가 변경 보기의 커밋 상자를 밀어내므로 숨긴다(t09 1000×480). */
+@media (max-height: 600px) { .dock-session-card { display: none; } }
 .dock-session-avatar .agent-tile {
   width: 34px;
   height: 34px;
@@ -102,6 +104,7 @@
 
 /* ── C3: 알림 줄이기 ─────────────────────────────────────────────────
  * 문구는 두 줄까지(전체는 툴팁), 여백을 줄인다. 같은 실패는 renderer.js toast(group)가 한 장에 묶는다. */
-.toast { padding: 8px 6px 8px 12px; gap: 8px; max-width: min(380px, calc(100vw - 32px)); }
+.toast { padding: 8px 6px 8px 12px; gap: 8px; }
+@media (min-width: 641px) { .toast { max-width: min(380px, calc(100vw - 32px)); } }
 .toast-text { -webkit-line-clamp: 2; }
 .toast[data-group] .toast-text { -webkit-line-clamp: 2; font-weight: 500; }
