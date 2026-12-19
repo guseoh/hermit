@@ -281,3 +281,16 @@ CI·릴리스는 핵심 시나리오 몇 개만 돌리고, 130개 전체는 수�
 - 이 PC 설치본 교체: `gh release download v<버전> --repo guseoh/hermit-releases`로 `Hermit-Setup-<버전>.exe`와 `latest.yml`을 받아 sha512(base64)가 같은지 확인한 뒤 `/S /currentuser`로 조용히 설치한다. 실행 중인 Hermit은 닫혀 열린 터미널이 끝나므로 사용자에게 먼저 알린다.
 - 원격 주소는 아직 옛 이름(`guseoh/powershell-workbench`)이고 GitHub가 `guseoh/hermit`으로 넘겨 준다. `main`은 브랜치이자 폴더 이름이라 git 명령에서는 `refs/heads/main`처럼 적는다.
 - 설치본을 재시작·교체하기 전에 Hermit에서 에이전트 턴이 진행 중인지 확인한다(현황판 또는 프로세스 CPU 사용).
+
+
+## 3차 분석 반영 (2026-12-19, 브랜치 feat/round3-perf-ui)
+
+분석: `docs/design/hermit-analysis-round3.md`. 사용자가 고른 정책: 일반 렌더러 기본, 셸 시작 시간 표시 + 프로필 없이 다시 열기, 덜어내기·도크 기본 접힘·실패 알림 묶기·에이전트 마크 키우기.
+
+- 설정 '완료'가 안 닫히던 원인(업데이트 확인과 무관): 비활성 패인 흐리기 기본값 8이 `step 5`에 맞지 않아 폼 검사가 닫기를 막았다. 다른 탭에서는 경고도 안 보였다. 설정 폼 `novalidate`, 흐리기·불투명도 `step 1`. 스모크 30에 회귀 확인.
+- 출력 중 같은 값 다시 쓰기 제거: '새 출력' 단추(terminal-config.mjs), 도크 레일, 상태 칩, 작업 탭 설명. 가려진 출력 4초 터미널 밖 DOM 변경 31번(전: 8초 892~960번).
+- 렌더러 기본값 일반(DOM). 예전 설정의 `webgl: true`는 `rendererPolicy: 2` 표시로 한 번 옮긴다. WebGL 전용 스모크(11·t07·zz-webgl-idle)는 켜고 시작해 되돌린다.
+- 셸 시작 진단(renderer.js `hermitShellStart`): 3초 넘으면 한 번 알림, 10초째 프롬프트 없으면 '프로필 없이 다시 열기'(main.cjs `paneMeta.noProfile` → `-NoProfile`). 스모크 하네스는 기준을 1e9로 미룬다.
+- 체감 UI(renderer/styles/round3.css): 28px 에이전트 타일·상태 고리, 도크 기본 접힘(한 번 옮김 `hermit-dock-default-v3`), 도크 '지금 터미널' 카드(dock-session-card.mjs), 변경 보기 빈 상태 도구줄 숨김, 같은 실패 알림 묶기(toast `group`).
+- 성능 래칫: test/smoke/zzz-r3-perf.cjs. 명령 고정 머리(command-sticky)도 바뀔 때만 쓴다. 가려진 출력 4초 터미널 밖 DOM 변경 7번. 낮은 창(600px 이하)에서는 지금 터미널 카드를 숨긴다(t09).
+- 전체 스모크 통과(2026-12-19).

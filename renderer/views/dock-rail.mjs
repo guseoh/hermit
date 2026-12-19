@@ -175,6 +175,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     rail.replaceChildren(group, spacer, quickCopy);
 
+    // 같은 값을 다시 쓰지 않는다: 출력 중 배지 수가 바뀔 때마다 불린다.
+    const setAttr = (node, name, value) => { if (node.getAttribute(name) !== value) node.setAttribute(name, value); };
+    const setText = (node, value) => { if (node.textContent !== value) node.textContent = value; };
+    const setHidden = (node, value) => { if (node.hidden !== value) node.hidden = value; };
     function sync() {
       const collapsed = panel.dataset.collapsed === 'true';
       const activeTab = panel.dataset.review || 'results';
@@ -183,24 +187,25 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         const badge = badges.get(item.id);
         if (!btn) continue;
         const active = !collapsed && activeTab === item.id;
-        btn.setAttribute('aria-pressed', String(active));
-        btn.dataset.active = String(active);
+        setAttr(btn, 'aria-pressed', String(active));
+        setAttr(btn, 'data-active', String(active));
         if (item.countId && badge) {
           const raw = document.getElementById(item.countId)?.textContent?.trim() ?? '';
           const num = Number(raw);
           if (raw && (!Number.isFinite(num) || num > 0)) {
-            badge.textContent = Number.isFinite(num) && num > 99 ? '99+' : raw;
-            badge.hidden = false;
+            setText(badge, Number.isFinite(num) && num > 99 ? '99+' : raw);
+            setHidden(badge, false);
           } else {
-            badge.textContent = '';
-            badge.hidden = true;
+            setText(badge, '');
+            setHidden(badge, true);
           }
         }
       }
       const last = typeof currentPane === 'function' ? currentPane()?.records?.at(-1) : null;
-      quickCopy.hidden = !last;
+      setHidden(quickCopy, !last);
       if (last) {
-        quickCopy.title = '마지막 명령 출력 1클릭 복사\n' + (last.command || last.label);
+        const title = '마지막 명령 출력 1클릭 복사\n' + (last.command || last.label);
+        if (quickCopy.title !== title) quickCopy.title = title;
       }
     }
 

@@ -1946,7 +1946,11 @@ function applyAgentExit(pane,details) {
   if (failure && failure.kind !== 'turn' && !pane.initialPromptFailed) {
     const name = task?.name ?? pane.tab?.name ?? '터미널';
     notifyTask(task ?? { name, paneId: pane.id }, failure.label, failure.kind === 'launch' ? 'CLI를 시작하지 못했습니다. 실행 파일 경로를 확인하세요.' : '에이전트가 비정상 종료했습니다.',
-      'exit:' + pane.id + ':' + (pane.executionStartedAt ?? pane.runId ?? ''), { failure, pane }).catch(() => {});
+      'exit:' + pane.id + ':' + (pane.executionStartedAt ?? pane.runId ?? ''), { failure, pane,
+        // 3차 분석 C3: 같은 종류의 실패가 여럿이면 알림 한 장에 묶는다(예: 시작 실패 2개).
+        group: { key: 'failure:' + (failure.kind ?? 'other'), item: name,
+          summary: names => names.length + '개 터미널 · ' + failure.label + ' · ' + names.join(', '),
+          open: () => { if (!window.hermitInbox?.isOpen?.()) window.hermitInbox?.toggle?.(); } } }).catch(() => {});
   }
   if (task && (!runtime(task).pane || runtime(task).pane === pane)) {
     runtime(task).tuiState = pane.hookState;
@@ -2070,7 +2074,7 @@ document.addEventListener('workbench-terminal-input', event => {
 // 메인 프로세스가 창이 포커스되지 않았을 때만 띄운다.
 const notifiedEvents = new Set();
 // task: 실제 작업이거나 { name, paneId }(작업 없는 셸 터미널). failure: 실패면 그 종류(launch·process·turn) — 복구 동작을 고른다.
-async function notifyTask(task,label,body,eventKey = crypto.randomUUID(),{failure = null, pane = null} = {}) {
+async function notifyTask(task,label,body,eventKey = crypto.randomUUID(),{failure = null, pane = null, group} = {}) {
   if (!label || notifiedEvents.has(eventKey)) return;
   notifiedEvents.add(eventKey);
   if (notifiedEvents.size>500) notifiedEvents.delete(notifiedEvents.values().next().value);
@@ -2083,7 +2087,7 @@ async function notifyTask(task,label,body,eventKey = crypto.randomUUID(),{failur
   await notifyEvent({
     title: (task.name + ' · ' + label).slice(0,200), body, kind, target, eventKey, enabled: appPreferences.notifications,
     looking: !!targetPane && paneInView(targetPane),
-    action: actions?.[0] ?? { label: '작업 열기', run: open }, actions: actions?.slice(1) ?? undefined
+    action: actions?.[0] ?? { label: '작업 열기', run: open }, actions: actions?.slice(1) ?? undefined, group
   });
 }
 // 오류 종류별 복구 동작에 붙일 함수(T05, renderer/core/notices.mjs recoveryActions).
@@ -3607,10 +3611,18 @@ async function refreshGitHub() {
 window.refreshGitHub = refreshGitHub;
 window.reviewCwd = reviewCwd;
 
-function noteChanges(message) {
+// kind(3차 분석 C1): no-folder·not-repo·clean·error. 보이는 도구줄을 상태에 맞게 줄인다(renderer/styles/round3.css).
+function noteChanges(message, kind = 'error', hint = '') {
   const note = document.createElement('p');
   note.className = 'empty';
   note.textContent = message;
+  if (hint) {
+    const small = document.createElement('small');
+    small.className = 'empty-hint';
+    small.textContent = hint;
+    note.append(small);
+  }
+  byId('changes-view').dataset.empty = kind;
   byId('changes-list').replaceChildren(note);
 }
 
@@ -3636,7 +3648,7 @@ async function refreshGit(force = false) {
   if (!cwd) {
     byId('git-branch').textContent = '폴더 없음';
     byId('review-changes-count').textContent = '';
-    noteChanges('연결된 폴더가 없습니다.');
+    noteChanges('연결된 폴더가 없습니다.', 'no-folder', '프로젝트 폴더에서 연 터미널을 고르면 그 폴더의 변경이 여기에 보입니다.');
     return;
   }
   // 기록한 검토 폴더가 지금 그릴 폴더와 다르면(예: 노트 탭을 닫는 순간 선택 정보가 늦어 null로 기록됨) 먼저 맞춘다.
@@ -3669,10 +3681,11 @@ async function refreshGit(force = false) {
     if (!window.hermitReviewScope) window.hermitChangesSession?.renderSummary?.(snapshot);
     renderCommitBox(cwd, snapshot);
     renderReviewNotes();
-    if (!snapshot.root) { noteChanges('Git 저장소가 아닙니다.'); return; }
+    if (!snapshot.root) { noteChanges('Git 저장소가 아닙니다.', 'not-repo'); return; }
+    delete byId('changes-view').dataset.empty;
     // '기준 대비' 범위는 review-scope.mjs가 목록을 그린다(커밋한 변경도 포함하므로 git status와 다르다).
     if (window.hermitReviewScope && window.hermitReviewScope.scope() !== 'uncommitted') { window.hermitReviewScope.refresh(cwd); return; }
-    if (!snapshot.files.length) noteChanges('변경된 파일이 없습니다.');
+    if (!snapshot.files.length) noteChanges('변경된 파일이 없습니다.', 'clean');
     else {
       const list = byId('changes-list');
       const scroll = list.dataset.folder === cwd ? list.scrollTop : 0;

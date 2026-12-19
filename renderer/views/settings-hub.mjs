@@ -746,9 +746,9 @@ function buildAppearancePane() {
     const uiDensitySeg = segmented('UI 밀도', [['compact', '컴팩트'], ['normal', '기본'], ['relaxed', '여유']], ricing().uiDensity, v => setR({ uiDensity: v }));
     const gapSeg = segmented('패인 간격', [['0', '0px'], ['4', '4px'], ['8', '8px']], String(ricing().paneGap), v => setR({ paneGap: Number(v) }));
     const borderSeg = segmented('패인 테두리', [['line', '실선'], ['box', '직각'], ['rounded', '둥근'], ['glow', '광채']], ricing().borderStyle, v => setR({ borderStyle: v }));
-    const dimInput = numberInput(ricing().inactiveDim, { min: 0, max: 25, step: 5 }, v => setR({ inactiveDim: v }), '비활성 패인 흐리기(%)');
+    const dimInput = numberInput(ricing().inactiveDim, { min: 0, max: 25, step: 1 }, v => setR({ inactiveDim: v }), '비활성 패인 흐리기(%)');
     const matSeg = segmented('창 재질', [['none', '기본'], ['mica', 'Mica'], ['acrylic', 'Acrylic']], ricing().windowMaterial, v => setR({ windowMaterial: v }));
-    const opacityInput = numberInput(ricing().terminalOpacity, { min: 80, max: 100, step: 5 }, v => setR({ terminalOpacity: v }), '터미널 불투명도(%)');
+    const opacityInput = numberInput(ricing().terminalOpacity, { min: 80, max: 100, step: 1 }, v => setR({ terminalOpacity: v }), '터미널 불투명도(%)');
     const contextSeg = segmented('패널 머리', [['collapsed', '한 줄'], ['full', '두 줄']], ricing().contextBar, v => setR({ contextBar: v }));
     const motionToggle = toggle(ricing().motion === 'on', v => setR({ motion: v ? 'on' : 'off' }), '상태 움직임');
     const statusSeg = segmented('상태줄 스킨', [['pipe', '파이프'], ['powerline', 'Powerline'], ['bracket', '브래킷'], ['capsule', '캡슐']], ricing().statusbarStyle, v => setR({ statusbarStyle: v }));
@@ -1080,7 +1080,7 @@ function buildTerminalPane() {
   scrollback.dataset.key = 'scrollback';
   const scrollbar = segmented('스크롤바', [['thin', '얇게'], ['normal', '보통']], 'thin', value => update({ scrollbar: value }));
   const renderer = el('span', 'settings-hub-badge');
-  const webgl = toggle(true, value => { update({ webgl: value }); refresh(); }, 'GPU 가속(WebGL)');
+  const webgl = toggle(false, value => { update({ webgl: value }); refresh(); }, 'GPU 가속(WebGL)');
   const webglControl = el('span', 'settings-hub-inline');
   webglControl.append(renderer, webgl);
   const unicode = toggle(true, value => update({ unicode11: value }), 'Unicode 11 글자 폭');
@@ -1160,7 +1160,7 @@ function buildTerminalPane() {
       row('안쪽 여백', '', padding),
       row('스크롤백', '터미널이 기억하는 줄 수(5,000~100,000)', scrollback),
       row('스크롤바', '얇게는 6px이고, 마우스를 올리면 넓어집니다.', scrollbar),
-      row('GPU 가속(WebGL)', '끄면 DOM 렌더러로 그립니다. 그래픽 문제가 있을 때 끄세요.', webglControl),
+      row('GPU 가속(WebGL)', '켜면 GPU로 그립니다. 기본 렌더러가 대부분 같은 속도이고, 색이 많은 전체 화면 TUI는 오히려 더 빠릅니다.', webglControl),
       row('Unicode 11 글자 폭', '한글·이모지·상자 글자가 겹치거나 밀리지 않게 합니다.', unicode),
       row('전체 화면 앱에서 휠', '켜면 마우스를 쓰지 않는 전체 화면 앱에 휠을 위·아래 화살표로 보냅니다. 휠을 굴릴 때 입력창 내용이 바뀌면 끄세요.', altScroll),
       row('스크롤백 보존 (실험)', '앱이 스크롤백 지우기를 보내도 무시합니다. 위로 올려 읽던 내용이 사라질 때 켜 보세요.', keepScrollback)),
@@ -1202,7 +1202,7 @@ function buildTerminalPane() {
     altScroll.checked = value.altScrollArrows;
     keepScrollback.checked = value.keepScrollback;
     const state = window.hermitTerminalRenderer?.state;
-    renderer.textContent = !value.webgl ? 'DOM (꺼 둠)' : state === 'ready' ? 'WebGL 사용 가능' : state === 'loading' ? '확인 중' : 'DOM 폴백 · ' + (window.hermitTerminalRenderer?.reason || '사용 불가');
+    renderer.textContent = !value.webgl ? '기본 렌더러' : state === 'ready' ? 'WebGL 사용 가능' : state === 'loading' ? '확인 중' : 'DOM 폴백 · ' + (window.hermitTerminalRenderer?.reason || '사용 불가');
     renderer.dataset.state = value.webgl && state === 'ready' ? 'ok' : 'muted';
   }
   reset.onclick = async () => {

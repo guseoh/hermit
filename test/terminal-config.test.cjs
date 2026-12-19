@@ -44,13 +44,24 @@ test('설정 정규화: 모르는 키는 버리고, 숫자는 범위 안으로, 
   assert.equal(config.padding, 'relaxed');
   assert.equal(config.scheme, 'tokyo-night');
   assert.deepEqual(config.overrides, { red: '#ff0000' });
-  assert.equal(config.webgl, true, '불리언이 아니면 기본값');
+  assert.equal(config.webgl, false, '불리언이 아니면 기본값(일반 렌더러)');
   assert.deepEqual([config.copyOnSelect, config.rightClick, config.bell], [true, 'paste', 'notify']);
   assert.equal(config.fontFamily, 'JetBrains Mono, "D2Coding"');
   assert.equal(config.fallbackFamily, '', 'CSS를 깨는 글자가 든 글꼴 이름은 버린다');
   assert.equal('evil' in config, false);
   assert.deepEqual([config.altScrollArrows, config.keepScrollback], [true, false], '스크롤 설정 기본값');
   assert.deepEqual([normalizeConfig({ altScrollArrows: false, keepScrollback: true }).altScrollArrows, normalizeConfig({ keepScrollback: true }).keepScrollback], [false, true]);
+});
+
+test('렌더러 기본값: 예전 설정의 webgl: true는 일반 렌더러로 한 번 옮기고, 그 뒤 고른 값은 지킨다', async () => {
+  const { normalizeConfig } = await load('terminal-config.mjs');
+  // 3차 분석 전 설정에는 rendererPolicy가 없다. 그때의 webgl: true는 기본값이 저장된 것이다.
+  assert.equal(normalizeConfig({ webgl: true }).webgl, false);
+  assert.equal(normalizeConfig({ webgl: true }).rendererPolicy, 2);
+  // 옮긴 뒤 사용자가 켠 값은 다시 저장·불러와도 남는다.
+  const chosen = normalizeConfig({ ...normalizeConfig({ webgl: true }), webgl: true });
+  assert.equal(chosen.webgl, true);
+  assert.equal(normalizeConfig(JSON.parse(JSON.stringify(chosen))).webgl, true);
 });
 
 test('글꼴 목록은 사용자 글꼴 → 기본 글꼴 → 한글 폴백 → monospace 순서이고 같은 이름은 한 번만', async () => {

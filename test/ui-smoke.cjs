@@ -146,6 +146,9 @@ async function drag(from, target) {
 
 async function run() {
   await launch();
+  // 셸 시작 진단 알림(3차 분석 B1)은 그 시나리오(zzz-r3-shell-start)만 본다. 느린 러너에서 다른 시나리오의 알림을 흔들지 않게 미룬다.
+  // (setTimeout은 2^31ms를 넘으면 바로 불리므로 Infinity가 아니라 큰 수를 쓴다.)
+  await evaluate('Object.assign(window.hermitShellStart, { slowMs: 1e9, stuckMs: 1e9 }); 0');
   await evaluate('byId("resource-menu").showPopover()');
   await waitFor(() => evaluate('byId("resource-rows").rows.length >= 2'), 'app-only memory snapshot');
   assert.match(await evaluate('byId("resource-rows").rows[0].cells[1].textContent'), /^[1-9]\d*\.\d MiB$/);

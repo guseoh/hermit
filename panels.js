@@ -447,8 +447,12 @@ function refreshTabGlyphs() {
       const nextTitle = tabTooltip(element.workspaceTab);
       if (select.title !== nextTitle) select.title = nextTitle;
       const env = tabEnvironmentInfo(element.workspaceTab);
-      if (env) select.setAttribute('aria-description', '시작 환경 · ' + env.detail);
-      else select.removeAttribute('aria-description');
+      // 출력 때마다 불리므로 값이 바뀔 때만 쓴다(같은 값을 다시 써도 DOM 변경이 생긴다).
+      const description = env ? '시작 환경 · ' + env.detail : null;
+      if (select.getAttribute('aria-description') !== description) {
+        if (description) select.setAttribute('aria-description', description);
+        else select.removeAttribute('aria-description');
+      }
     }
   }
 }

@@ -325,7 +325,7 @@
 |`worktree-setup-apply`|invoke|worktreeSetupApply|main/ipc/worktree-setup.cjs|—|renderer/views/chat-tab.mjs, renderer/views/worktree-setup.mjs|
 |`worktree-setup-preview`|invoke|worktreeSetupPreview|main/ipc/worktree-setup.cjs|—|renderer/views/worktree-setup.mjs|
 
-### 저장 키(localStorage) 63개
+### 저장 키(localStorage) 64개
 
 |키|선언·사용 파일|
 |---|---|
@@ -344,6 +344,7 @@
 |`hermit-composer-open-v1`|renderer/views/composer-dock.mjs|
 |`hermit-composer-presets-v1`|renderer/core/composer-queue.mjs|
 |`hermit-deliveries-v1`|renderer/agents/deliveries.mjs|
+|`hermit-dock-default-v3`|renderer.js|
 |`hermit-floating-notes-rect-v1`|workbench-tools.js|
 |`hermit-folded-spaces-v1`|workspace.js|
 |`hermit-git-identity-v1`|renderer/git/identity-prefs.mjs|
