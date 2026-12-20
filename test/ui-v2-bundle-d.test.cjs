@@ -40,3 +40,48 @@ test('D1: paneItem이 화면 신호를 넘기고 감지기는 변경 때 목록�
   assert.match(det, /committed\.state !== 'working' && committed\.state !== 'waiting'/);
   assert.match(read('renderer/views/sidebar-row.mjs'), /if \(item\.signal\) status\.dataset\.signal = item\.signal;/);
 });
+
+test('D2: 파이프라인 단계는 선형 DAG로, 병렬 단계는 갈래(fork)와 합류(join)로 바뀐다', async () => {
+  const { stepsToGraph, graphOf, graphProgress, liveRun, progressLine } = await import('../renderer/core/task-graph.mjs');
+  const run = { id: 'p1', goal: '로그인 고치기', status: 'running', updatedAt: 2, steps: [
+    { id: 'design', title: '설계', kind: 'agent', provider: 'agy', status: 'completed' },
+    { id: 'par', title: '병렬 구현', kind: 'parallel', status: 'running', lanes: [{ provider: 'claude', status: 'done' }, { provider: 'codex', status: 'running' }] },
+    { id: 'review', title: '리뷰', kind: 'agent', provider: 'codex', status: 'pending' },
+    { id: 'verify', title: '검증', kind: 'verify', status: 'pending' }
+  ] };
+  const g = stepsToGraph(run);
+  assert.deepEqual(g.order, ['design', 'par:claude', 'par:codex', 'review', 'verify']);
+  assert.deepEqual(g.nodes.map(n => n.dependsOn), [[], ['design'], ['design'], ['par:claude', 'par:codex'], ['review']]);
+  assert.deepEqual(g.nodes.map(n => n.status), ['done', 'done', 'running', 'pending', 'pending']);
+  assert.equal(g.nodes.at(-1).kind, 'verify');
+  // 도는 검증은 '검사 중', 고르는 중(choosing)은 막힘으로.
+  assert.equal(stepsToGraph({ steps: [{ id: 'v', kind: 'verify', status: 'running' }] }).nodes[0].status, 'verifying');
+  assert.equal(stepsToGraph({ steps: [{ id: 'c', kind: 'agent', status: 'choosing' }] }).nodes[0].status, 'blocked');
+  // DAG 실행은 그대로 둔다.
+  const dag = { nodes: [{ id: 'a', status: 'done' }], status: 'completed' };
+  assert.equal(graphOf(dag), dag);
+  const p = graphProgress(run);
+  assert.equal(p.label, '2/5');
+  assert.equal(p.activeTitle, '병렬 구현 · codex');
+  assert.equal(progressLine(run), '[2/5] 병렬 구현 · codex');
+  assert.equal(liveRun([{ status: 'completed', updatedAt: 9 }, run, { status: 'awaiting_gate', updatedAt: 1 }]), run);
+  assert.equal(liveRun([{ status: 'failed' }]), null);
+  // 노드 한도를 넘으면 자르고 표시한다.
+  const many = stepsToGraph({ steps: Array.from({ length: 14 }, (_, i) => ({ id: 's' + i, kind: 'agent', status: 'pending' })) });
+  assert.equal(many.nodes.length, 12);
+  assert.equal(many.truncated, true);
+});
+
+test('D2·D3: 실행 지도는 파이프라인에도 열리고, 진행 배지는 실행 탭 개수 자리에, 채팅 요약은 실행 탭을 연다', () => {
+  const review = read('renderer/views/review-execution.mjs');
+  assert.match(review, /showExecutionMap\(graphOf\(run\)\)/);
+  assert.doesNotMatch(review, /if \(run\.nodes\) buttons\.append\(action\('실행 지도'/);
+  const rail = read('renderer/views/dock-rail.mjs');
+  assert.match(rail, /id: 'execution'[^}]*countId: 'review-execution-count', badgeKind: 'progress'/);
+  assert.match(rail, /'review-execution-count', 'review-results-count'/);
+  const progress = read('renderer/views/run-progress.mjs');
+  assert.match(progress, /hermit-dag-change/);
+  assert.match(progress, /hermit-pipeline-change/);
+  assert.match(read('index.html'), /renderer\/views\/run-progress\.mjs/);
+  assert.match(read('renderer/views/chat-tab.mjs'), /openReview\('execution'\)/);
+});

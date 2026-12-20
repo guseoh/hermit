@@ -659,6 +659,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const checklist = document.createElement('div');
     checklist.className = 'chat-plan-checklist';
     checklist.hidden = true;
+    // v2 D3: 한 줄 요약을 누르면 오른쪽 '실행' 탭(작업 흐름)을 연다.
+    checklist.setAttribute('role', 'button');
+    checklist.tabIndex = 0;
+    const openFlow = () => { if (typeof openReview === 'function') openReview('execution'); };
+    checklist.addEventListener('click', openFlow);
+    checklist.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openFlow(); } });
     const modelMark = window.hermitGlyphs?.agentTile(provider,{size:16,tile:false});
     if (modelMark) composerBar.el.querySelector('.run-model')?.prepend(modelMark);
     footer.append(checklist, composerBar.el);

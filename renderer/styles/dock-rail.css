@@ -539,3 +539,14 @@ body.collapsed-results-panel #right-dock-rail {
 .result-diff-line[data-kind="same"] {
   color: var(--muted-foreground);
 }
+
+/* v2 D3: 도는 실행의 진행 'N/M' 배지. 작업 중 상태색, 글자가 길어 오른쪽으로 조금 더 뺀다. */
+.dock-rail-badge[data-kind="progress"] {
+  right: -6px;
+  background: color-mix(in srgb, var(--state-working) 20%, var(--canvas));
+  color: var(--state-working);
+}
+#results-panel .review-tabs .review-tab-count[data-kind="progress"] {
+  border-color: color-mix(in srgb, var(--state-working) 55%, var(--border));
+  color: var(--state-working);
+}

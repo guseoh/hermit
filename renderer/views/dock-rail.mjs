@@ -3,7 +3,7 @@
 const extended = typeof window === 'undefined' || localStorage.getItem('hermit-disable-progress') !== 'true';
 export const dockTabs = [
   ...(extended ? [
-    { id: 'execution', buttonId: 'review-execution', icon: 'pipeline', shortLabel: '실행', label: '실행' },
+    { id: 'execution', buttonId: 'review-execution', icon: 'pipeline', shortLabel: '실행', label: '실행', countId: 'review-execution-count', badgeKind: 'progress' },
     { id: 'activity', buttonId: 'review-activity', icon: 'session', shortLabel: '활동', label: '활동' }
   ] : []),
   { id: 'results', buttonId: 'review-results', icon: 'results', shortLabel: '결과', label: '명령 결과', shortcut: '', prefixSeq: 'o', countId: 'review-results-count' },
@@ -266,7 +266,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     const observer = new MutationObserver(sync);
     observer.observe(panel, { attributes: true, attributeFilter: ['data-review', 'data-collapsed'] });
-    for (const countId of ['review-results-count', 'review-changes-count', 'review-github-count']) {
+    for (const countId of ['review-execution-count', 'review-results-count', 'review-changes-count', 'review-github-count']) {
       const target = document.getElementById(countId);
       if (target) observer.observe(target, { childList: true, characterData: true, subtree: true });
     }
