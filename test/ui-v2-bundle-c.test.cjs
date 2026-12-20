@@ -37,3 +37,30 @@ test('C1: 위치 줄은 입력 카드 안에 있고 전송 단추는 확정 색'
   assert.match(css, /0 6px 20px rgba\(0, 0, 0, 0\.28\);\r?\n  inset: 0;/);
   assert.match(css, /border-radius: 50%;\r?\n  background: var\(--primary\);\r?\n  color: var\(--primary-foreground\);/);
 });
+
+test('C2: 여백 선 범위는 화면에 보이는 부분만, 다음 블록 앞에서 끊는다', async () => {
+  const { visibleSpans, blockStatus } = await import('../renderer/views/command-gutter.mjs');
+  const record = ok => ({ ok });
+  const blocks = [
+    { start: 0, end: 3, record: record(true) },
+    { start: 3, end: 5, record: record(false) },
+    { start: 5, end: null }
+  ];
+  const spans = visibleSpans(blocks, { viewportY: 0, rows: 24, cursorLine: 9 });
+  assert.deepEqual(spans.map(s => [s.row, s.rows]), [[0, 3], [3, 2], [5, 5]]);
+  // 시작이 화면 위로 나간 긴 블록도 보이는 부분만큼 남는다.
+  const long = visibleSpans([{ start: 10, end: 200, record: record(true) }], { viewportY: 50, rows: 30, cursorLine: 200 });
+  assert.deepEqual(long.map(s => [s.row, s.rows, s.clippedTop]), [[0, 30, true]]);
+  assert.deepEqual(visibleSpans([{ start: 10, end: 20, record: record(true) }], { viewportY: 40, rows: 30, cursorLine: 90 }), []);
+  assert.deepEqual(blocks.map(blockStatus), ['ok', 'failed', 'running']);
+});
+
+test('C2: renderer.js는 패인마다 여백 선을 붙이고, 스타일은 상태색만 쓴다', () => {
+  assert.match(read('renderer.js'), /attachCommandSticky\(pane\);\r?\n  window\.hermitCommandGutter\?\.attach\(pane\);/);
+  assert.match(read('index.html'), /renderer\/views\/command-gutter\.mjs/);
+  const css = read('renderer/styles/ricing.css');
+  const block = css.slice(css.indexOf('/* v2 C2'));
+  assert.match(block, /\[data-status="failed"\]::before \{ background: var\(--state-failed\)/);
+  assert.match(block, /\[data-status="running"\]::before \{ background: var\(--state-working\)/);
+  assert.doesNotMatch(block, /#[0-9a-f]{3,6}\b/i);
+});
