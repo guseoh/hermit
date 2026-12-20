@@ -126,6 +126,14 @@ function paletteCommands() {
     ['검토', '터미널 명령 결과 보기', '', 'results command output 결과 복사', () => openReview('results')],
     ['검토', '작업 메모 열기', '', 'planner memo 플래너 작업 메모 노트', () => showPlanner()],
     ['검토', 'GitHub Pull Request 보기', '', 'github pr pull request', () => openReview('github')],
+    // v2 D5(Tier 2): 보조 기능은 기본 크롬 대신 팔레트에서 찾는다.
+    ['검토', 'GitHub 이슈 목록', '', 'github issue 이슈 목록 issues', () => openReview('github')],
+    ['검토', 'Git 활동 히트맵', '', 'git activity heatmap 히트맵 잔디 활동 기여', () => window.openGitOverview?.()],
+    ['새로 만들기', '감지한 포트를 웹 미리보기로 열기 (지금 터미널)', '', 'port localhost preview dev server 포트 미리보기 서버', () => {
+      const pane = currentPane(); const ports = window.hermitPortBanner?.listForPane(pane) ?? [];
+      if (!ports.length) return toast('지금 터미널에서 감지한 포트가 없습니다.', { kind: 'info', timeout: 2200 });
+      window.hermitPortBanner.openPreview(pane, ports.at(-1));
+    }],
     ['검토', '세션 현황 보기', '', 'agents sessions status 에이전트 세션 현황', () => openAgentsBoard()],
     ['도구', 'Git worktree…', '', 'git worktree branch 브랜치', async () => showWorktrees(reviewCwd() ?? await api.home())],
     ['도구', '실행 프로필…', '', 'run profile script 실행', async () => showRunProfiles(await reviewFolder())],

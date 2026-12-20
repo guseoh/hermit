@@ -99,3 +99,16 @@ test('D4: 경쟁 실행 진입점, 합치기 전 체크포인트, 안 고른 wor
   assert.match(compare, /for \(const item of unchosen\) await requestCloseTask\(item\)/);
   assert.match(read('renderer/agents/orchestrator.mjs'), /id: 'parallel-compare-verify'/);
 });
+
+test('D5: 세대 CSS 파일은 늘지 않고, 채팅 컴포저 포커스는 강조색, 보조 기능은 팔레트에서 찾는다', () => {
+  const lines = file => read(file).split(/\r?\n/).length;
+  assert.ok(lines('renderer/styles/round3.css') <= 111, 'round3.css는 동결(새 규칙 금지)');
+  assert.ok(lines('renderer/styles/workspace-v4.css') <= 344, 'workspace-v4.css는 동결(새 규칙 금지)');
+  assert.match(read('docs/STYLEGUIDE.md'), /\*\*세대 파일 동결\.\*\*/);
+  const v4 = read('renderer/styles/workspace-v4.css');
+  assert.doesNotMatch(v4, /composer-textarea:focus-visible\):before \{ border-color:var\(--agent-working\)/, '포커스 테두리는 작업 중 파랑이 아니라 강조색');
+  assert.match(v4, /composer-textarea:focus-visible\):before \{ border-color:var\(--accent-line\)/);
+  assert.match(read('renderer/styles/chat-tab.css'), /\.chat-recent-row \{/);
+  const palette = read('palette.js');
+  for (const label of ['GitHub 이슈 목록', 'Git 활동 히트맵', '감지한 포트를 웹 미리보기로 열기']) assert.ok(palette.includes(label), label);
+});
