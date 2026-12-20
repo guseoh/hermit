@@ -1,4 +1,4 @@
-// docs/design/hermit-ui-ricing-analysis.md PR 3(패널 머리·포커스 패널·사이드바·상태 움직임)를 지키는 시험.
+// 꾸미기 분석 PR 3(패널 머리·포커스 패널·사이드바·상태 움직임)를 지키는 시험.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

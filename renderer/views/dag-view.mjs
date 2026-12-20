@@ -1,5 +1,5 @@
 import { showExecutionMap } from './execution-map.mjs';
-// U5-F: DAG 실행 화면(docs/design/u5-u7-design.md §5.3·5.5).
+// U5-F: DAG 실행 화면.
 // - 오케스트레이션 탭의 'DAG 실행' 칸: 단(levels)별 열에 노드 카드. 선은 그리지 않고 카드 안에 '← a, b'.
 // - 스레드 배너: 노드 터미널 위에 '리드 › 스레드 · 노드 n/m · 담당 · 상태 · [동작]'.
 // - 왼쪽 목록 묶음 머리(workspace.js groupPipelineRows)가 쓰는 리드 줄 정보.

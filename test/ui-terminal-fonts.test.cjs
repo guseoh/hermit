@@ -1,4 +1,4 @@
-// docs/design/hermit-ui-ricing-analysis.md PR 4(터미널 글꼴·대비·커서·줄 간격·소라 프롬프트·배너)를 지키는 시험.
+// 꾸미기 분석 PR 4(터미널 글꼴·대비·커서·줄 간격·소라 프롬프트·배너)를 지키는 시험.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

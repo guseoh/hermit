@@ -1,4 +1,4 @@
-// docs/design/hermit-ui-ricing-analysis.md PR 1(결함과 토큰 한 벌)이 되돌아가지 않게 지키는 시험.
+// 꾸미기 분석 PR 1(결함과 토큰 한 벌)이 되돌아가지 않게 지키는 시험.
 // v4 토큰(renderer/styles/tokens.css) 대비, 동기화 면 매핑, 흐림 금지, 탭 줄 끌기 영역, 활성 탭 규칙 단일화, 터미널 바탕 알파.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');

@@ -1,7 +1,7 @@
 # Hermit UI 스타일 가이드
 
 화면을 바꿀 때 지키는 규칙이다. 값은 `styles.css`의 `:root`(정본)에 있고, 이 문서는 **역할과 규칙**을 적는다.
-디자인 체계는 Orca(MIT, `THIRD_PARTY_NOTICES.txt`)의 스타일 가이드를 이 앱(바닐라 JS + CSS 한 파일)에 맞게 옮긴 것이다. 분석: `docs/design/orca-analysis.md`.
+디자인 체계는 Orca(MIT, `THIRD_PARTY_NOTICES.txt`)의 스타일 가이드를 이 앱(바닐라 JS + CSS 한 파일)에 맞게 옮긴 것이다. 분석: `orca-analysis.md`(2026-12-21 docs 정리로 삭제).
 
 정체성은 **단색이고 조용하다**. 회색이 화면 틀을 맡고, 색은 상태에만 쓴다. 이 앱은 터미널·채팅·diff를 담는 틀이므로 틀은 물러나고 내용이 앞에 선다.
 

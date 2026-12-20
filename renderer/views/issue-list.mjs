@@ -1,4 +1,4 @@
-// U7-B: PR 탭의 PR | Issue 전환과 Issue 목록·[리드로 시작] 대화상자(docs/design/handoff-U7-release.md §3.B).
+// U7-B: PR 탭의 PR | Issue 전환과 Issue 목록·[리드로 시작] 대화상자.
 // 외부 데이터(Issue 제목·라벨·작성자)는 반드시 textContent로만 넣고, 브라우저 열기는 githubOpen(repo, number, 'issues')만 쓴다.
 import { issueKey, relativeAge, issuePrompt, findLeadForIssue } from '../core/issue-rules.mjs';
 

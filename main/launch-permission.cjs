@@ -1,4 +1,4 @@
-// U6-B: 터미널 에이전트 시작 권한(docs/design/u5-u7-design.md §6.2).
+// U6-B: 터미널 에이전트 시작 권한.
 // 정책·계획에서 오는 값은 default|plan|acceptEdits|auto뿐이다. bypassPermissions·danger-full-access로 가는 길은 없다.
 // main(여기)과 prompt.ps1(WorkbenchLaunchArgs) 두 곳에서 같은 허용 목록으로 검증한다.
 const PERMISSIONS = ['plan', 'acceptEdits', 'auto']; // default는 CLI 기본이라 인수를 붙이지 않는다.

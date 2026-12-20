@@ -1,6 +1,6 @@
 # 인수인계: Hermit (0.1.32)
 
-2026-12-05 기준이다. 12-04 이후의 변경은 아래 "개편과 후속(PR #17~)" 절에 있고, 그 앞 절("UI 개편" 등)은 당시 기준 그대로 둔다. 다음 작업자는 이 문서, `docs/design/hermit-master-plan.md`(Stage A~D 결정과 진행 기록), `docs/STYLEGUIDE.md`(디자인 규칙), `docs/release.md`(빌드·배포)를 먼저 읽는다. 0.1.7 이전의 개선 내역은 `docs/history.md`와 이 문서의 git 이력에 있다.
+2026-12-05 기준이다. 12-04 이후의 변경은 아래 "개편과 후속(PR #17~)" 절에 있고, 그 앞 절("UI 개편" 등)은 당시 기준 그대로 둔다. 다음 작업자는 이 문서, `hermit-master-plan.md`(2026-12-21 docs 정리로 삭제)(Stage A~D 결정과 진행 기록), `docs/STYLEGUIDE.md`(디자인 규칙), `docs/release.md`(빌드·배포)를 먼저 읽는다. 0.1.7 이전의 개선 내역은 `docs/history.md`와 이 문서의 git 이력에 있다.
 
 ## 현재 상태
 
@@ -60,7 +60,7 @@ UI/UX 개선안(`hermit_ui_redesign_analysis.md`, `implementation_plan.md`)을 1
 | #30 | Phase 5 뒤 `agent:live`(새 협업 장면)에서 나온 Codex 0.174 결함: 붙여 넣은 글의 줄바꿈('
 ')을 Enter로 세어 Codex 턴 시작을 일찍 남김 → Enter 하나만 센다(자동 제출 Enter도 같게 알린다). Codex가 답을 `output_text`·`task_complete`로 쓰고 첫 줄(session_meta)이 길어 답장·위임 반환이 빈 결과 → 기록 읽기 고침. 여러 줄 글을 Claude·Codex에 붙여 넣기 전에 bracketed paste 모드가 켜지길 기다림(켜기 전엔 줄바꿈이 Enter로 들어가 앞부분만 보내짐, 첫 요청은 모드가 켜진 뒤 보냄, 5초 안에 안 켜지면 클립보드로) |
 
-- 코드 주석의 `설계 §N`(§3.x, §7.2, §14 등)과 `main/runs.cjs`가 가리키는 `docs/design/terminal-workspace-implementation-plan.md`는 **저장소에 없다**(PR #17의 설계 문서가 커밋되지 않음). 원본을 찾으면 그 이름으로 넣는다. 그 전까지 절 번호는 PR #17 본문의 단계 구분으로 읽는다.
+- 코드 주석의 `설계 §N`(§3.x, §7.2, §14 등)과 `main/runs.cjs`가 가리키는 `terminal-workspace-implementation-plan.md`(2026-12-21 docs 정리로 삭제)는 **저장소에 없다**(PR #17의 설계 문서가 커밋되지 않음). 원본을 찾으면 그 이름으로 넣는다. 그 전까지 절 번호는 PR #17 본문의 단계 구분으로 읽는다.
 - #20에서 미뤘던 정책 두 가지는 #21에서 이렇게 정했다.
   1. **첫 요청 자동 제출**: 이어받기(인계) 첫 요청은 설정(에이전트 탭 > 한도 소진 시 에이전트 이어받기 > 이어받은 에이전트의 첫 요청, 키 `hermit-initial-prompt-v1`)에서 '붙여 넣기만'(#23부터 기본, 붙여 넣고 초점만 옮김, 사용자가 Enter)과 '준비되면 보내기' 중 고른다. 파이프라인 단계는 사용자가 시작한 자동화이고 승인 게이트가 있으므로 설정과 무관하게 보낸다(`openTaskSession`의 `submit`).
   2. **외부 제어와 에이전트 터미널**: 토큰 파일(`status\connection.json`)은 같은 사용자의 프로세스면 읽을 수 있어(Windows에서 `mode: 0o600`은 효과 없음) 파일 권한으로는 막지 못한다. 대신 대상을 나눴다: 외부 제어를 켜도 에이전트 터미널(에이전트로 띄운 터미널, 또는 셸에서 에이전트 실행 기록이 열린 터미널)은 '에이전트 터미널도 허용'(기본 꺼짐, `hermit-status-control-agents-v1`)을 켜야 `input`·`close`를 받는다. 거절하면 `agent-pane` 오류. 판정 함수가 없으면 막는다(`main/status-pipe.cjs`). 셸 터미널은 앱 안 에이전트도 계속 제어할 수 있지만, 에이전트가 직접 셸 명령을 돌릴 수 있는 것과 같은 수준이라 그대로 둔다.
@@ -128,7 +128,7 @@ UI/UX 개선안(`hermit_ui_redesign_analysis.md`, `implementation_plan.md`)을 1
 
 ## 꾸미기 2차 분석: 얇은 맨 위 줄·면 세트·룩 프리셋·미니맵 (2026-12-18)
 
-`docs/design/hermit-ui-ricing-analysis.md` 7장(2차 분석)과 1차의 남은 항목 다섯을 한 PR로 반영했다. 정책은 모두 추천안으로 정했다.
+`hermit-ui-ricing-analysis.md`(2026-12-21 docs 정리로 삭제) 7장(2차 분석)과 1차의 남은 항목 다섯을 한 PR로 반영했다. 정책은 모두 추천안으로 정했다.
 
 - **맨 위 줄 높이.** 사용자 요청("맨 위 헤더를 얇게"). 브랜드·작업 탭 줄·창 단추 줄이 UI 밀도를 따른다: 컴팩트 32 · 기본 36 · 여유 44px(`shell.css`의 `--header-h`·`--tabbar-h`·`--header-btn`). Windows 창 단추(`titleBarOverlay`)는 `ricing.mjs`의 `headerHeight()`가 화면 배율을 곱해 넘긴다(처음 창은 `main.cjs` 36px, IPC 허용 24~64). 다른 파일에 남아 있던 옛 높이(`styles.css`·`ricing.css` 34/32px, `workspace-v4.css` 44px)와 안 쓰는 `--shell-*` 토큰을 지웠다. C3의 '44px 유지'는 이 결정으로 바뀌었다.
 - **면 세트(C1 나머지).** `hermit-ricing-v1`의 `surface`: 스킴 따르기(기본, 예전 `syncChrome` 켬) · 차콜 · 블랙 · 슬레이트 · 웜. `<html data-surface>`로 달고 값은 `tokens.css`. 예전 저장값·테마 묶음의 `syncChrome: false`는 차콜로, `update({ syncChrome })`도 면 세트로 옮긴다. 창 단추 줄 색은 지금 면 토큰을 읽는다.
@@ -202,7 +202,7 @@ CI·릴리스는 핵심 시나리오 몇 개만 돌리고, 130개 전체는 수�
 
 ## 꾸미기 분석 PR 4: 터미널 글꼴·대비·커서·소라 프롬프트·배너 (2026-12-17)
 
-`docs/design/hermit-ui-ricing-analysis.md` 5장의 P6·P7·P9(추천안으로 결정)와 C5 일부를 반영했다.
+`hermit-ui-ricing-analysis.md`(2026-12-21 docs 정리로 삭제) 5장의 P6·P7·P9(추천안으로 결정)와 C5 일부를 반영했다.
 
 - **글꼴 번들.** `assets/fonts/`에 D2Coding 보통·굵게(naver/d2codingfont VER1.4.0, OFL)와 Symbols Nerd Font Mono(ryanoasis/nerd-fonts v3.5.1, MIT)를 woff2로 넣었다(합 4.2MB). `styles.css`의 `@font-face`는 `local()`을 먼저 써서 설치본이 있으면 그것을 쓴다. 터미널 기본 목록은 Meslo → Cascadia → Consolas → Symbols Nerd Font Mono이고, 한글은 `fontStack`이 D2Coding을 붙인다. 웹 글꼴이 늦게 오면 `terminal-config.mjs`가 글자 칸을 다시 잰다.
 - **터미널 옵션.** 대비 보정 `contrastBoost`(기본 켬 → `minimumContrastRatio` 4.5), 강조색 커서 `accentCursor`(기본 켬, 커서 색을 직접 덮어쓰면 그것이 먼저), 기본 줄 간격 1.0 → 1.1. 터미널 둘레(`.terminal-tab`) 바탕을 xterm 바탕과 같게 칠해 여백 이음새를 없앴다. 터미널 설정 화면에 두 항목을 더했다. 저장된 설정이 있는 사용자는 저장된 줄 간격을 그대로 쓴다.
@@ -213,7 +213,7 @@ CI·릴리스는 핵심 시나리오 몇 개만 돌리고, 130개 전체는 수�
 
 ## 꾸미기 분석 PR 3: 패널 머리·포커스 패널·사이드바·상태 움직임 (2026-12-17)
 
-`docs/design/hermit-ui-ricing-analysis.md` 5장의 P4·P8(추천안으로 결정)과 C4 일부를 반영했다.
+`hermit-ui-ricing-analysis.md`(2026-12-21 docs 정리로 삭제) 5장의 P4·P8(추천안으로 결정)과 C4 일부를 반영했다.
 
 - **경로 줄.** 두 번째 줄(`--subbar-h`)을 40px에서 32px로 줄였다. 왼쪽 검색, 가운데 경로 줄, 오른쪽 도크 탭이 같은 값을 써서 아래 선이 이어진다. 터미널 위 크롬은 92px에서 84px이 된다. 활성 탭 제목에 같은 폴더 이름이 보이면 경로 줄의 폴더는 숨긴다(`workspace-context.mjs`). 꾸미기 설정 `contextBar`(`full`/`collapsed`)로 접으면 경로 줄을 숨기고 도구 묶음을 탭 줄 ⋯ 앞으로 옮긴다. 좁은 패널에서는 분할·집중·검색(⋯ 메뉴에도 있음)부터 빠지고, 400px 아래에서는 터미널/채팅 전환만 남는다.
 - **포커스 패널.** 나뉜 화면에서만 포커스 패널 위 가장자리에 2px 강조선(`::before`)과 옅은 강조 둘레 선을 둔다(`ricing.css`).
@@ -224,7 +224,7 @@ CI·릴리스는 핵심 시나리오 몇 개만 돌리고, 130개 전체는 수�
 
 ## 꾸미기 분석 PR 2: 강조색·색 세트·상태줄 스킨·꾸미기 화면 (2026-12-17)
 
-`docs/design/hermit-ui-ricing-analysis.md` 5장 B의 P1·P2·P3·P5(모두 추천안으로 결정)와 C1 일부, C2 일부를 반영했다.
+`hermit-ui-ricing-analysis.md`(2026-12-21 docs 정리로 삭제) 5장 B의 P1·P2·P3·P5(모두 추천안으로 결정)와 C1 일부, C2 일부를 반영했다.
 
 - **강조색과 상태색 분리.** 강조색 토큰 `--accent-1..3`, `--accent-line`, `--accent-fill`, `--accent-ink`, `--accent-gradient`, `--accent-soft`를 `renderer/styles/tokens.css`에 두었다. 옛 이름 `--pane-border-active`는 이제 `--accent-line`을 따른다(예전에는 작업 중 파랑 `#7db4ff`이고, 동기화 중에는 스킴에서 뽑았다). 진행 막대와 채팅 작업 아이콘은 `--state-working`으로 옮겼다. 포커스 테두리, 결과 위치 칩, 진행 그래프 선택, 새 탭 검색 포커스, 패널 나눔 선 호버, 현재 줄 막대, 활성 탭 밑줄(패널 하나일 때도)이 강조색이다. 옛 `--accent`는 회색 호버 채움이라 이름이 다르다.
 - **색 세트 7종.** 진주(기본), 그래파이트, 오션, 포레스트, 선셋, 로즈, 스킴 따르기. 설정 키는 `hermit-ricing-v1`의 `palette`이고 `<html data-palette>`로 단다. 스킴 따르기는 `deriveSchemeAccent`(`ricing.mjs`)가 커서·파랑·자홍·청록 중 채도 있는 색을 고르고, 바탕 위 4.5:1까지 흰색·검정 쪽으로 끌어올린 값을 인라인으로 넣는다. 보내기 단추만 그라데이션을 쓴다.
@@ -236,7 +236,7 @@ CI·릴리스는 핵심 시나리오 몇 개만 돌리고, 130개 전체는 수�
 
 ## 꾸미기 분석 PR 1: 결함과 토큰 정리 (2026-12-16)
 
-`docs/design/hermit-ui-ricing-analysis.md`(omher 대비 GUI·TUI 영역별 분석)의 5장 A를 반영했다. B(정책)·C(큰 기능)는 PR 2~4로 남았다.
+`hermit-ui-ricing-analysis.md`(2026-12-21 docs 정리로 삭제)(omher 대비 GUI·TUI 영역별 분석)의 5장 A를 반영했다. B(정책)·C(큰 기능)는 PR 2~4로 남았다.
 
 - **탭 줄 끌기 영역**: 아래로 나눈 패널의 탭 줄은 창 끌기 영역에서 뺐다(`shell.css`). 끌기 영역은 운영체제가 마우스를 가져가 화면 가운데를 끌면 창이 움직이고, 빈 곳 두 번 클릭(패널 최대화)이 창 최대화로 바뀌었다. 맨 위 줄 탭 줄의 두 번 클릭은 Windows 제목줄 관례대로 창 최대화다. 없는 클래스(`.panel-split.horizontal`)로 써서 적용되지 않던 "오른쪽 패널 접힘 시 캡션 자리 비우기" 선택자도 고쳤다.
 - **동기화 면 매핑**: 동기화 중 `--surface-canvas`가 사이드바 색(`--background`)을 따라 본문과 크롬이 같은 색이 됐다. 이제 스킴 바탕(`--canvas`)을 따른다. hermit-dark처럼 동기화를 건너뛸 때는 `data-sync-chrome`을 달지 않아 v4 토큰이 옛 값에 덮이지 않는다(`--line-strong`이 `#34343b`로 돌아옴).
@@ -285,7 +285,7 @@ CI·릴리스는 핵심 시나리오 몇 개만 돌리고, 130개 전체는 수�
 
 ## 3차 분석 반영 (2026-12-19, 브랜치 feat/round3-perf-ui)
 
-분석: `docs/design/hermit-analysis-round3.md`. 사용자가 고른 정책: 일반 렌더러 기본, 셸 시작 시간 표시 + 프로필 없이 다시 열기, 덜어내기·도크 기본 접힘·실패 알림 묶기·에이전트 마크 키우기.
+분석: `hermit-analysis-round3.md`(2026-12-21 docs 정리로 삭제). 사용자가 고른 정책: 일반 렌더러 기본, 셸 시작 시간 표시 + 프로필 없이 다시 열기, 덜어내기·도크 기본 접힘·실패 알림 묶기·에이전트 마크 키우기.
 
 - 설정 '완료'가 안 닫히던 원인(업데이트 확인과 무관): 비활성 패인 흐리기 기본값 8이 `step 5`에 맞지 않아 폼 검사가 닫기를 막았다. 다른 탭에서는 경고도 안 보였다. 설정 폼 `novalidate`, 흐리기·불투명도 `step 1`. 스모크 30에 회귀 확인.
 - 출력 중 같은 값 다시 쓰기 제거: '새 출력' 단추(terminal-config.mjs), 도크 레일, 상태 칩, 작업 탭 설명. 가려진 출력 4초 터미널 밖 DOM 변경 31번(전: 8초 892~960번).

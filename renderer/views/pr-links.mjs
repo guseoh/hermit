@@ -1,4 +1,4 @@
-// U7-C: PR 줄의 리드 배지(branch 정확 비교)와 [리뷰 스레드] 시작(docs/design/handoff-U7-release.md §3.C).
+// U7-C: PR 줄의 리드 배지(branch 정확 비교)와 [리뷰 스레드] 시작.
 // 외부 데이터(PR 제목)는 textContent와 인용 블록으로만 다룬다.
 import { linkPullsToRuns, buildPrReviewPlan } from '../core/issue-rules.mjs';
 

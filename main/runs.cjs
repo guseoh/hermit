@@ -3,7 +3,7 @@
 //  - 같은 실행에서 다시 온 이벤트는 상태가 같으면 바꾸지 않는다(중복 알림 없음).
 //  - 끝난 실행에 늦게 온 이벤트는 버린다(새 실행을 바꾸지 않는다).
 //  - 앱을 다시 켜면 이전 세션의 Hermit 터미널 실행은 끝난 것으로, 외부 셸 실행은 상태 미확인으로 읽는다.
-// 설계: docs/design/terminal-workspace-implementation-plan.md의 D1~D3, 01.1~01.3
+// 설계 문서(D1~D3, 01.1~01.3)는 남아 있지 않다.
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');

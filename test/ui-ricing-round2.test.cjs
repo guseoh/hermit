@@ -1,4 +1,4 @@
-// 꾸미기 2차 분석(docs/design/hermit-ui-ricing-analysis.md 7장)이 되돌아가지 않게 지키는 시험.
+// 꾸미기 2차 분석이 되돌아가지 않게 지키는 시험.
 // 면 세트 5종, styles.css 옛 면 값 걷어내기, 터미널 미리보기, 룩 프리셋, 분할 미니맵, 설정 창·사이드바 결함.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');

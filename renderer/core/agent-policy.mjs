@@ -1,4 +1,4 @@
-// U6-A: 역할별 담당 정책(docs/design/u5-u7-design.md §6.1).
+// U6-A: 역할별 담당 정책.
 // 노드(또는 파이프라인 단계)를 어느 CLI·모델·권한으로 돌릴지 정한다. 우선순위:
 //   1 계획 카드에서 사용자가 고른 값(pinned) → 2 프로젝트 역할 정책 → 3 전역 역할 정책 → 4 계획의 provider 제안 → 5 defaults
 // 고정한 담당은 바꾸지 않는다(못 쓰면 blocked). 고정하지 않은 담당만 fallback.order로 바꾸고 사유(from·reason)를 남긴다.
