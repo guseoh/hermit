@@ -72,8 +72,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return wrap;
   }
 
-  // ── 1) 통합 공통 탭 줄(.review-tabs): 아이콘 16px + 이름 11px + 오른쪽 위 배지 ──
+  // ── 1) 통합 공통 탭 줄(.review-tabs): 32px 높이, 실측 기반 이름 축약(icons / active / all) + 키보드 탐색 ──
   if (tabsNav) {
+    tabsNav.setAttribute('role', 'tablist');
+    const tabButtons = [];
     for (const item of dockTabs) {
       const btn = document.getElementById(item.buttonId);
       if (!btn) continue;
@@ -85,10 +87,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
       if (countSpan && item.badgeKind) countSpan.dataset.kind = item.badgeKind;
 
-      btn.onclick = () => { clearHistory(); setReview(item.id); };
+      btn.onclick = () => { clearHistory(); setReview(item.id); updateTabLabelMode(); };
       btn.classList.add('review-tab-btn');
       btn.dataset.dockTab = item.id;
       btn.title = item.label + (item.shortcut ? ' (' + item.shortcut + ')' : '');
+      btn.setAttribute('aria-label', item.label);
 
       const iconWrap = document.createElement('span');
       iconWrap.className = 'review-tab-icon';
@@ -100,7 +103,55 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       labelEl.textContent = item.shortLabel;
 
       btn.replaceChildren(iconWrap, labelEl);
+      tabButtons.push(btn);
     }
+
+    // D03.1: 280~319px 아이콘, 320~399px 선택 명칭만, 400px+ 실제 여유 시 전체 명칭 (넘치면 단계 축약)
+    function updateTabLabelMode() {
+      const w = Math.floor(tabsNav.clientWidth || panel?.getBoundingClientRect?.().width || 0);
+      if (w <= 0) return;
+      if (w < 320) {
+        tabsNav.dataset.labelMode = 'icons';
+        return;
+      }
+      if (w < 400) {
+        tabsNav.dataset.labelMode = 'active';
+        if (tabsNav.scrollWidth > tabsNav.clientWidth + 1) tabsNav.dataset.labelMode = 'icons';
+        return;
+      }
+      tabsNav.dataset.labelMode = 'all';
+      if (tabsNav.scrollWidth > tabsNav.clientWidth + 1) {
+        tabsNav.dataset.labelMode = 'active';
+        if (tabsNav.scrollWidth > tabsNav.clientWidth + 1) tabsNav.dataset.labelMode = 'icons';
+      }
+    }
+
+    tabsNav.addEventListener('keydown', event => {
+      const idx = tabButtons.indexOf(document.activeElement);
+      if (idx < 0) return;
+      let nextIdx = -1;
+      if (event.key === 'ArrowRight') nextIdx = (idx + 1) % tabButtons.length;
+      else if (event.key === 'ArrowLeft') nextIdx = (idx - 1 + tabButtons.length) % tabButtons.length;
+      else if (event.key === 'Home') nextIdx = 0;
+      else if (event.key === 'End') nextIdx = tabButtons.length - 1;
+      if (nextIdx >= 0) {
+        event.preventDefault();
+        tabButtons[nextIdx]?.focus();
+      }
+    });
+
+    if (typeof ResizeObserver === 'function') {
+      let labelRaf = 0;
+      const navRo = new ResizeObserver(() => {
+        if (labelRaf) return;
+        labelRaf = requestAnimationFrame(() => { labelRaf = 0; updateTabLabelMode(); });
+      });
+      navRo.observe(tabsNav);
+    }
+    const tabAttrObserver = new MutationObserver(() => updateTabLabelMode());
+    tabAttrObserver.observe(panel, { attributes: true, attributeFilter: ['data-review', 'data-collapsed'] });
+    requestAnimationFrame(updateTabLabelMode);
+    window.hermitDockLabelMode = updateTabLabelMode;
   }
 
   // ── 2) 접힘 시 36px 레일(#right-dock-rail): 같은 dockTabs에서 생성 ──

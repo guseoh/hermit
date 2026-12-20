@@ -995,6 +995,27 @@ export function createComposerBar({
   const box = document.createElement('div');
   box.className = 'composer-box';
 
+  // V05.3: 실제 실행(streaming) 중인 활성 입력창 하나에만 나타나는 2.6초 주기 파형 SVG
+  const waveWrap = document.createElement('div');
+  waveWrap.className = 'composer-active-wave';
+  waveWrap.setAttribute('aria-hidden', 'true');
+  waveWrap.hidden = true;
+  const nsWave = 'http://www.w3.org/2000/svg';
+  const waveSvg = document.createElementNS(nsWave, 'svg');
+  waveSvg.setAttribute('viewBox', '0 0 600 28');
+  waveSvg.setAttribute('preserveAspectRatio', 'none');
+  for (let i = 0; i < 6; i++) {
+    const p = document.createElementNS(nsWave, 'path');
+    p.setAttribute('d', `M0 28 Q75 ${20 - i} 140 28 C215 ${28 + i} 225 ${6 + i * 2} 310 24 S435 ${i * 3 - 2} 495 14 S545 29 600 28`);
+    p.setAttribute('stroke', i < 3 ? '#8cc6ff' : '#e1e4e6');
+    p.setAttribute('stroke-opacity', '0.45');
+    p.setAttribute('stroke-width', '1');
+    p.setAttribute('fill', 'none');
+    waveSvg.append(p);
+  }
+  waveWrap.append(waveSvg);
+  box.append(waveWrap);
+
   const attachBtn = document.createElement('button');
   attachBtn.type = 'button';
   attachBtn.className = 'composer-icon-btn composer-attach-btn';
@@ -1436,17 +1457,26 @@ export function createComposerBar({
   ctxChip.onclick = () => onOpenSession?.(ctxChip);
 
   // ── 제출 / 입력 이벤트 ───────────────────────────────────────────────
+  let submitLock = false;
   function doSubmit(forceQueue = false) {
+    if (submitLock) return;
+    const ctx = getContext?.() ?? {};
+    if (ctx.disabled || ctx.offline) return;
     const raw = textarea.value.trim();
     if (!raw && !attachments.length) return;
-    const payload = { text: raw, attachments: [...attachments], forceQueue };
-    const handler = forceQueue && onQueue ? onQueue : onSubmit;
-    const ok = handler?.(payload);
-    if (ok !== false) {
-      textarea.value = '';
-      attachments.length = 0;
-      renderAttachBar();
-      hideSuggest();
+    submitLock = true;
+    try {
+      const payload = { text: raw, attachments: [...attachments], forceQueue };
+      const handler = forceQueue && onQueue ? onQueue : onSubmit;
+      const ok = handler?.(payload);
+      if (ok !== false) {
+        textarea.value = '';
+        attachments.length = 0;
+        renderAttachBar();
+        hideSuggest();
+      }
+    } finally {
+      queueMicrotask(() => { submitLock = false; });
     }
   }
 
@@ -1455,7 +1485,7 @@ export function createComposerBar({
 
   textarea.addEventListener('input', () => { updateSuggest(); });
   textarea.addEventListener('keydown', event => {
-    if (event.isComposing || event.keyCode === 229) return;
+    if (event.isComposing || event.keyCode === 229 || event.repeat) return;
     if (!suggestPop.hidden && suggestItems.length) {
       if (event.key === 'ArrowDown') { event.preventDefault(); suggestIndex = (suggestIndex + 1) % suggestItems.length; renderSuggest(); return; }
       if (event.key === 'ArrowUp') { event.preventDefault(); suggestIndex = (suggestIndex - 1 + suggestItems.length) % suggestItems.length; renderSuggest(); return; }
@@ -1521,12 +1551,20 @@ export function createComposerBar({
     selectors.hidden = !showSel;
 
     const streaming = Boolean(ctx.streaming);
-    const disabled = Boolean(ctx.disabled);
+    const offline = Boolean(ctx.offline);
+    const disabled = Boolean(ctx.disabled) || offline;
+    const activeWave = streaming && !offline && !disabled && !ctx.waiting;
+    waveWrap.hidden = !activeWave;
+    box.dataset.streaming = String(activeWave);
+    box.dataset.offline = String(offline);
     stopBtn.hidden = !streaming;
     sendBtn.hidden = mode === 'chat' && streaming;
     sendBtn.disabled = disabled;
     queueBtn.disabled = disabled;
-    if (ctx.busy) {
+    if (offline) {
+      sendBtn.title = '연결 대기 중 · 초안은 보존됩니다';
+      delete sendBtn.dataset.queued;
+    } else if (ctx.busy) {
       sendBtn.title = '대기열에 추가 (Enter)';
       sendBtn.dataset.queued = 'true';
     } else {

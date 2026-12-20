@@ -13,6 +13,7 @@ import {
 } from './composer-bar.mjs';
 
 export const AGENT_STRIP_KEY = 'hermit-agent-strip-v1';
+export const AGENT_STRIP_COMPACT_KEY = 'hermit-agent-strip-compact-v1';
 export const NARROW_STRIP_PX = 440;
 export const COMPACT_STRIP_PX = 640;
 
@@ -21,6 +22,72 @@ export function stripDensityForWidth(width) {
   if (width < NARROW_STRIP_PX) return 'narrow';
   if (width < COMPACT_STRIP_PX) return 'compact';
   return 'full';
+}
+
+// V03·C01: 구조화된 활동 이벤트에서 최근 3건을 요약한다.
+// - 같은 도구의 연속 호출은 1건으로 묶고 count를 기록한다.
+// - 질문/승인 요청은 활동 목록에는 포함하되 toolCallCount에는 합산하지 않는다.
+// - 일반 셸 명령 텍스트를 도구 호출로 임의 변환하지 않는다.
+export function summarizeRecentActivities(events = [], { maxItems = 3 } = {}) {
+  const list = Array.isArray(events) ? events.filter(Boolean) : [];
+  let toolCallCount = 0;
+  let questionCount = 0;
+  const grouped = [];
+  for (const ev of list) {
+    const kind = ev.kind || (ev.isQuestion || ev.isApproval ? 'request' : 'tool');
+    if (kind === 'shell') continue;
+    const isRequest = kind === 'request' || kind === 'question' || kind === 'approval';
+    if (isRequest) questionCount++;
+    else toolCallCount++;
+    const tool = String(ev.tool || ev.name || (isRequest ? '질문 대기' : '도구'));
+    const target = String(ev.file || ev.target || ev.detail || '');
+    const status = ev.status || (isRequest ? 'waiting' : 'done');
+    const prev = grouped.at(-1);
+    if (!isRequest && prev && !prev.isRequest && prev.tool === tool && prev.status === status) {
+      prev.count += 1;
+      if (target && !prev.targets.includes(target)) prev.targets.push(target);
+      if (Number.isFinite(ev.durationMs)) prev.durationMs = (prev.durationMs ?? 0) + ev.durationMs;
+      prev.at = Math.max(prev.at ?? 0, ev.at ?? 0);
+    } else {
+      grouped.push({
+        id: ev.id || null,
+        tool,
+        isRequest,
+        targets: target ? [target] : [],
+        status,
+        count: 1,
+        durationMs: Number.isFinite(ev.durationMs) ? ev.durationMs : null,
+        at: Number.isFinite(ev.at) ? ev.at : null,
+        paneNum: ev.paneNum ?? null
+      });
+    }
+  }
+  const recent = grouped.slice(-maxItems);
+  return {
+    totalActivities: toolCallCount + questionCount,
+    toolCallCount,
+    questionCount,
+    groupedTotal: grouped.length,
+    recent,
+    hasMore: grouped.length > maxItems
+  };
+}
+
+export function formatShellStripStatus(readiness) {
+  if (!readiness) return { primary: '', primaryKind: 'idle', exitText: '', showResults: false };
+  let primary = '';
+  let primaryKind = 'idle';
+  if (readiness.phase === 'exited') { primary = '종료됨'; primaryKind = 'exited'; }
+  else if (readiness.phase === 'running') { primary = '명령 실행 중'; primaryKind = 'running'; }
+  else if (readiness.phase === 'delayed') { primary = `첫 프롬프트 대기 ${(readiness.elapsedMs / 1000).toFixed(1)}초`; primaryKind = 'waiting'; }
+  else if (readiness.phase === 'starting') { primary = '시작 중'; primaryKind = 'starting'; }
+  else if (readiness.inputReady) { primary = '입력 가능'; primaryKind = 'ready'; }
+  else { primary = '준비 확인 중'; primaryKind = 'unknown'; }
+
+  const exitText = Number.isInteger(readiness.lastExitCode)
+    ? (readiness.lastFailed ? `직전 종료 ${readiness.lastExitCode}` : `직전 종료 0`)
+    : '';
+  return { primary, primaryKind, exitText, lastFailed: Boolean(readiness.lastFailed), showResults: readiness.lastExitCode !== null };
 }
 
 const SOURCE_LABELS = {
@@ -107,6 +174,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   function setEnabled(on) {
     try { localStorage.setItem(AGENT_STRIP_KEY, on ? '1' : '0'); } catch {}
+    syncAll();
+    window.scheduleFit?.();
+  }
+
+  function isCompactMode() {
+    try { return localStorage.getItem(AGENT_STRIP_COMPACT_KEY) === '1'; } catch { return false; }
+  }
+
+  function setCompactMode(on) {
+    try { localStorage.setItem(AGENT_STRIP_COMPACT_KEY, on ? '1' : '0'); } catch {}
     syncAll();
     window.scheduleFit?.();
   }
@@ -266,6 +343,26 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     usageBtn.setAttribute('aria-haspopup', 'dialog');
     usageBtn.hidden = true;
 
+    // V03·C01: 구조화된 활동 3건 펼치기 토글 및 결과 바로가기(일반 셸용)
+    const activityBtn = document.createElement('button');
+    activityBtn.type = 'button';
+    activityBtn.className = 'agent-strip-chip agent-strip-activity-btn';
+    activityBtn.setAttribute('aria-expanded', 'false');
+    activityBtn.hidden = true;
+
+    const shellStatusEl = document.createElement('span');
+    shellStatusEl.className = 'shell-strip-status';
+    shellStatusEl.hidden = true;
+
+    const shellExitBtn = document.createElement('button');
+    shellExitBtn.type = 'button';
+    shellExitBtn.className = 'agent-strip-chip shell-strip-exit';
+    shellExitBtn.hidden = true;
+    shellExitBtn.onclick = e => {
+      e.stopPropagation();
+      window.openReview?.('results');
+    };
+
     const moreBtn = document.createElement('button');
     moreBtn.type = 'button';
     moreBtn.className = 'agent-strip-more';
@@ -274,8 +371,96 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     moreBtn.setAttribute('aria-haspopup', 'menu');
     window.setPanelIconSvg?.(moreBtn, 'more');
 
-    strip.append(modelPopover, leftGroup, sepCtx, ctxBtn, sepUsage, usageBtn, moreBtn);
-    pane.section.append(strip);
+    const drawer = document.createElement('div');
+    drawer.className = 'agent-strip-drawer';
+    drawer.setAttribute('role', 'region');
+    drawer.setAttribute('aria-label', '최근 도구 활동');
+    drawer.hidden = true;
+    let drawerExpanded = false;
+    let altScreenActive = false;
+
+    activityBtn.onclick = e => {
+      e.stopPropagation();
+      if (altScreenActive) return;
+      drawerExpanded = !drawerExpanded;
+      activityBtn.setAttribute('aria-expanded', String(drawerExpanded));
+      renderDrawer();
+      window.scheduleFit?.();
+    };
+
+    strip.append(modelPopover, leftGroup, shellStatusEl, sepCtx, ctxBtn, sepUsage, usageBtn, activityBtn, shellExitBtn, moreBtn);
+    pane.section.append(drawer, strip);
+
+    const altBufferDisp = pane.terminal?.buffer?.onBufferChange?.(buf => {
+      const nextAlt = buf?.type === 'alternate';
+      if (nextAlt === altScreenActive) return;
+      altScreenActive = nextAlt;
+      strip.dataset.altScreen = String(altScreenActive);
+      renderDrawer();
+      window.scheduleFit?.();
+    });
+
+    function collectPaneActivities() {
+      const run = pane.runId && typeof liveRuns !== 'undefined' ? liveRuns.get(pane.runId) : null;
+      const evs = [];
+      for (const t of run?.tools ?? []) {
+        evs.push({ id: t.id, kind: 'tool', tool: t.tool || t.name || '도구', file: t.target || t.file || '', status: t.status || 'done', durationMs: t.durationMs, at: t.at });
+      }
+      const ctx = buildContext(pane);
+      if (ctx.item?.state === 'waiting') {
+        const pNum = window.hermitReviewPin?.paneIndexOf?.(pane) || 0;
+        evs.push({ kind: 'request', tool: ctx.item.waitKind === 'approval' ? '승인 대기' : '질문 대기', detail: ctx.item.detectedSummary || '응답 필요', status: 'waiting', at: ctx.item.waitingSince || Date.now(), paneNum: pNum || null });
+      }
+      return evs;
+    }
+
+    function renderDrawer() {
+      const provider = resolveProvider(pane);
+      if (!provider || !drawerExpanded || altScreenActive || strip.hidden) {
+        drawer.hidden = true;
+        return;
+      }
+      const summary = summarizeRecentActivities(collectPaneActivities(), { maxItems: 3 });
+      drawer.hidden = false;
+      const head = document.createElement('div');
+      head.className = 'agent-strip-drawer-head';
+      const title = document.createElement('strong');
+      title.textContent = summary.totalActivities > 0
+        ? `활동 ${summary.totalActivities}건 (도구 ${summary.toolCallCount}건)`
+        : '활동 미확인';
+      const openAll = document.createElement('button');
+      openAll.type = 'button';
+      openAll.className = 'agent-strip-drawer-link';
+      openAll.textContent = '활동 보기 →';
+      openAll.onclick = e => { e.stopPropagation(); window.openReview?.('activity'); };
+      head.append(title, openAll);
+      const list = document.createElement('div');
+      list.className = 'agent-strip-drawer-list';
+      if (!summary.recent.length) {
+        const empty = document.createElement('p');
+        empty.className = 'agent-strip-drawer-empty';
+        empty.textContent = '활성 CLI에서 확인된 구조화 활동이 없습니다.';
+        list.append(empty);
+      } else {
+        for (const item of summary.recent) {
+          const row = document.createElement('div');
+          row.className = 'agent-strip-drawer-row';
+          row.dataset.status = item.status;
+          const label = document.createElement('span');
+          label.className = 'agent-strip-drawer-tool';
+          label.textContent = item.tool + (item.count > 1 ? ` ×${item.count}` : '') + (item.paneNum ? ` #${item.paneNum}` : '');
+          const tgt = document.createElement('span');
+          tgt.className = 'agent-strip-drawer-target';
+          tgt.textContent = item.targets.join(', ');
+          const meta = document.createElement('span');
+          meta.className = 'agent-strip-drawer-meta';
+          meta.textContent = Number.isFinite(item.durationMs) ? `${(item.durationMs / 1000).toFixed(1)}초` : (item.isRequest ? '응답 대기' : '');
+          row.append(label, tgt, meta);
+          list.append(row);
+        }
+      }
+      drawer.replaceChildren(head, list);
+    }
 
     const modelPopCtl = createModelPopoverController({
       popoverEl: modelPopover,
@@ -336,10 +521,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           null,
           [window.hermitComposerDock?.isOpen?.() ? '스마트 컴포저 닫기' : '스마트 컴포저 열기', () => window.hermitComposerDock?.toggle?.()]
         ];
-      // D3: 이 패인(에이전트 실행)의 세션 기준점 이후 변경을 검토 패널에서 본다(터미널 줄 메뉴와 같은 동작).
+      const compactOption = [isCompactMode() ? '기본 활동 줄 (36px)' : '간결 모드 (24px)', () => setCompactMode(!isCompactMode())];
       const shown = window.hermitReviewScope?.showRun
-        ? [...entries, null, ['이 실행의 변경 보기', () => window.hermitReviewScope.showRun(pane, pane.tab?.task ?? null)]]
-        : entries;
+        ? [...entries, null, compactOption, ['이 실행의 변경 보기', () => window.hermitReviewScope.showRun(pane, pane.tab?.task ?? null)]]
+        : [...entries, null, compactOption];
       window.showContextMenu?.(
         shown,
         Math.max(8, rect.right - 210),
@@ -376,19 +561,69 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const provider = resolveProvider(pane);
       const activePane = typeof currentPane === 'function' ? currentPane() : null;
       const composerMerged = Boolean(window.hermitComposerDock?.isOpen?.() && activePane === pane);
-      const shouldShow = Boolean(isEnabled() && provider && !composerMerged);
+      const isPlainShell = !provider && (pane.launcher === 'shell' || pane.launcher === 'pwsh');
+      const shouldShow = Boolean(isEnabled() && (provider || isPlainShell) && !composerMerged);
       const wasHidden = strip.hidden;
 
       if (!shouldShow) {
         strip.hidden = true;
+        drawer.hidden = true;
         if (modelPopCtl.isOpen()) modelPopCtl.close();
         if (!wasHidden) window.scheduleFit?.();
         return;
       }
 
       strip.hidden = false;
-      strip.dataset.provider = provider;
+      strip.dataset.compact = String(isCompactMode() || altScreenActive);
+      strip.dataset.altScreen = String(altScreenActive);
+      strip.dataset.mode = provider ? 'agent' : 'shell';
+      strip.dataset.provider = provider || 'shell';
       updateNarrow();
+
+      // 일반 셸: 준비 상태와 직전 종료 코드를 분리해 PTY 밖에 표시(도구 호출로 집계하지 않음)
+      if (!provider) {
+        leftGroup.hidden = true;
+        sepCtx.hidden = true;
+        ctxBtn.hidden = true;
+        sepUsage.hidden = true;
+        usageBtn.hidden = true;
+        activityBtn.hidden = true;
+        moreBtn.hidden = true;
+        drawer.hidden = true;
+        const readiness = window.hermitTerminalModel?.shellReadiness?.({
+          exited: Boolean(pane.exited),
+          commandRunning: pane.commandRunning ?? null,
+          shellReady: Boolean(pane.shellReady),
+          shellStartPending: Boolean(pane.shellStartPending && !pane.shellReady),
+          shellStartElapsedMs: pane.shellStartElapsedMs ?? 0,
+          atPrompt: Boolean(pane.atPrompt),
+          lastResult: pane.lastResult ?? null,
+          noProfile: Boolean(pane.noProfile)
+        });
+        const fmt = formatShellStripStatus(readiness);
+        shellStatusEl.hidden = false;
+        shellStatusEl.dataset.phase = fmt.primaryKind;
+        shellStatusEl.textContent = altScreenActive ? '대체 화면 · 원본 키 입력' : fmt.primary;
+        if (fmt.showResults && !altScreenActive) {
+          shellExitBtn.hidden = false;
+          shellExitBtn.dataset.failed = String(fmt.lastFailed);
+          shellExitBtn.textContent = fmt.exitText + ' · 결과 보기';
+        } else {
+          shellExitBtn.hidden = true;
+        }
+        if (wasHidden) window.scheduleFit?.();
+        return;
+      }
+
+      leftGroup.hidden = false;
+      moreBtn.hidden = false;
+      shellStatusEl.hidden = true;
+      shellExitBtn.hidden = true;
+      const actSummary = summarizeRecentActivities(collectPaneActivities(), { maxItems: 3 });
+      activityBtn.hidden = altScreenActive;
+      activityBtn.textContent = actSummary.totalActivities > 0 ? `활동 ${actSummary.totalActivities}` : '활동 미확인';
+      activityBtn.setAttribute('aria-expanded', String(drawerExpanded && !altScreenActive));
+      renderDrawer();
 
       const ctx = buildContext(pane);
       const glyphs = window.hermitGlyphs;
@@ -508,8 +743,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
 
     function destroy() {
+      altBufferDisp?.dispose?.();
       ro?.disconnect();
       modelPopCtl.destroy();
+      drawer.remove();
       strip.remove();
       controllers.delete(pane.id);
       dirtyPanes.delete(pane.id);
@@ -567,15 +804,21 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   window.hermitAgentStrip = {
     AGENT_STRIP_KEY,
+    AGENT_STRIP_COMPACT_KEY,
     NARROW_STRIP_PX,
+    COMPACT_STRIP_PX,
     attach,
     detach,
     syncPane,
     syncAll,
     isEnabled,
     setEnabled,
+    isCompactMode,
+    setCompactMode,
     formatStripContext,
     formatStripUsage,
+    summarizeRecentActivities,
+    formatShellStripStatus,
     getController: paneId => controllers.get(paneId) ?? null
   };
 }

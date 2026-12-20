@@ -108,6 +108,45 @@ function setWorkspaceRatio(split, ratio) {
   split.children[1]?.setAttribute('aria-valuenow', String(Math.round(ratio)));
 }
 
+function syncCornerPanelFlags() {
+  const all = leaves();
+  for (const leaf of all) {
+    delete leaf.dataset.cornerTopLeft;
+    delete leaf.dataset.cornerTopRight;
+  }
+  const maximized = all.find(leaf => leaf.dataset.maximized === 'true');
+  if (maximized) {
+    maximized.dataset.cornerTopLeft = 'true';
+    maximized.dataset.cornerTopRight = 'true';
+  } else {
+    const walk = pickRight => {
+      let node = panelTree.firstElementChild;
+      while (node && node.classList.contains('workspace-split')) {
+        const horizontal = node.dataset.axis === 'horizontal';
+        const children = [...node.children].filter(el => el.matches('.workspace-panel, .workspace-split'));
+        node = (pickRight && horizontal) ? children.at(-1) : children[0];
+      }
+      return node?.classList?.contains('workspace-panel') ? node : null;
+    };
+    const tl = walk(false);
+    const tr = walk(true);
+    if (tl) tl.dataset.cornerTopLeft = 'true';
+    if (tr) tr.dataset.cornerTopRight = 'true';
+  }
+  // Sync exact width of collapsed left/right chrome clusters so pane-tabbar margin matches without overlap
+  const leftCluster = document.querySelector('#window-bar .window-project');
+  if (leftCluster && document.body.classList.contains('collapsed-workspaces-panel')) {
+    const w = Math.ceil(leftCluster.getBoundingClientRect().width);
+    if (w > 0) document.documentElement.style.setProperty('--collapsed-left-w', w + 'px');
+  }
+  const rightCluster = document.querySelector('#window-bar .window-tools');
+  if (rightCluster && document.body.classList.contains('collapsed-results-panel')) {
+    const w = Math.ceil(rightCluster.getBoundingClientRect().width);
+    if (w > 0) document.documentElement.style.setProperty('--collapsed-right-w', w + 'px');
+  }
+}
+window.syncCornerPanelFlags = syncCornerPanelFlags;
+
 function balanceWorkspaceSplits() {
   function count(panel, axis) {
     if (panel?.dataset.axis !== axis) return 1;
@@ -118,6 +157,7 @@ function balanceWorkspaceSplits() {
     const last = count(split.lastElementChild, split.dataset.axis);
     setWorkspaceRatio(split, 100 * first / (first + last));
   }
+  syncCornerPanelFlags();
 }
 
 // 구분선: 보이는 선은 1px, 잡는 영역은 6px. 끌거나 방향키(±5%)로 비율을 바꾸고, 두 번 누르면 균등하게 되돌린다.
@@ -1021,6 +1061,7 @@ function toggleMaximizedPanel(panel) {
   for (const leaf of leaves()) delete leaf.dataset.maximized;
   if (on) panel.dataset.maximized = 'true';
   document.body.classList.toggle('panel-maximized', on);
+  syncCornerPanelFlags();
   scheduleFit();
 }
 
@@ -1311,4 +1352,5 @@ async function newSplitTerminal(anchor, direction, folder, profileId) {
 
 // 꾸미기 분석 C3: 맨 위 바의 분할 단추 둘은 뺐다. 분할은 패널 도구의 '분할'(그 패널 기준), 탭 줄 ⋯ 메뉴, Ctrl+Shift+D·E로 한다.
 focusWorkspacePanel(primaryPanel);
-window.addEventListener('resize', scheduleFit);
+syncCornerPanelFlags();
+window.addEventListener('resize', () => { syncCornerPanelFlags(); scheduleFit(); });

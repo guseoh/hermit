@@ -58,6 +58,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     head.dataset.spaceHead = metaKey;
     head.dataset.folded = String(folded);
     head.dataset.state = topState;
+    if (agg.total + (group.chats?.length || 0) === 0) head.dataset.emptyProject = 'true';
     if (agg.hasAttention) head.dataset.attention = 'true';
     if (custom?.pinned) head.dataset.pinned = 'true';
 

@@ -260,11 +260,23 @@ if ($WorkbenchStartup) {
 # 파이프 입력이 있을 때만 넘긴다(없는데 넘기면 CLI의 stdin이 리디렉션돼 대화형 화면이 뜨지 않는다).
 $global:WorkbenchAgentCommands = @{}
 if ($env:WORKBENCH_HOOK_PIPE) {
+    $pathDirs = if ($env:PATH) { $env:PATH.Split(';') } else { @() }
+    $pathExts = @('.exe', '.cmd', '.bat', '.ps1', '.com')
     foreach ($name in 'claude', 'codex') {
-        if (Get-Command $name -CommandType Function, Alias -ErrorAction Ignore) { continue }
-        $target = Get-Command $name -CommandType Application, ExternalScript -ErrorAction Ignore | Select-Object -First 1
-        if (-not $target) { continue }
-        $global:WorkbenchAgentCommands[$name] = $target.Source
+        if ((Test-Path -LiteralPath "Function:$name") -or (Test-Path -LiteralPath "Alias:$name")) { continue }
+        $resolved = $null
+        foreach ($rawDir in $pathDirs) {
+            if (-not $rawDir) { continue }
+            $dir = $rawDir.Trim().Trim('"')
+            if (-not $dir) { continue }
+            foreach ($ext in $pathExts) {
+                $cand = [IO.Path]::Combine($dir, $name + $ext)
+                if ([IO.File]::Exists($cand)) { $resolved = $cand; break }
+            }
+            if ($resolved) { break }
+        }
+        if (-not $resolved) { continue }
+        $global:WorkbenchAgentCommands[$name] = $resolved
         Set-Item -Path "Function:global:$name" -Value {
             $agent = $MyInvocation.MyCommand.Name
             $hookArgs = @(WorkbenchHookArgs $agent $args)

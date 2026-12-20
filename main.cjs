@@ -652,9 +652,9 @@ app.whenReady().then(() => {
     title: 'Hermit',
     autoHideMenuBar: true,
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#141416', symbolColor: '#a1a1aa', height: 36 },
+    titleBarOverlay: { color: '#171819', symbolColor: '#babdc0', height: 36 },
     icon: path.join(__dirname, 'assets', 'hermit.ico'),
-    width: 1320, height: 820, minWidth: 800, minHeight: 470, backgroundColor: '#0e0e10', show: !trayOnly,
+    width: 1320, height: 820, minWidth: 800, minHeight: 470, backgroundColor: '#101112', show: !trayOnly,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true }
   });
   // 개발 실행 창을 작업 표시줄에 고정하거나 다시 열 때도 앱 경로를 넘겨 Hermit으로 뜨게 한다(기본 Electron 창 대신).
@@ -950,8 +950,8 @@ app.whenReady().then(() => {
     // executable 자리는 WSL 배포판 이름이다. 기본 셸('shell')은 그대로 Windows PowerShell 5.1이다.
     // PowerShell 7은 prompt.ps1을 쓰므로, 직접 친 에이전트 CLI에 상태 알림을 붙이도록 훅 정보를 준다.
     if (['pwsh', 'wsl', 'gitbash', 'cmd'].includes(launcher)) {
-      const { file, args } = shells.launchSpec(launcher, executable, script('prompt.ps1'), await shells.detectShells());
-      skipProfile(args);
+      const { file, args } = shells.launchSpec(launcher, executable, script('prompt.ps1'), await shells.detectShells(), { noProfile: launchOptions?.noProfile === true });
+      if (!args.includes('-NoProfile')) skipProfile(args);
       if (launcher === 'pwsh' && agentHooks) args.push('-WorkbenchHookSettings', agentHooks.settingsFile);
       return startTerminal(id, file, args, { cwd, cols, rows }, launcher === 'pwsh' && agentHooks ? agentHooks.env(id) : {}, meta);
     }
@@ -964,8 +964,9 @@ app.whenReady().then(() => {
     const login = launcher === 'claude-login';
     // 기본 인수는 main/terminal-launch.cjs(실행 서비스가 CLI 요청으로 띄울 때도 같은 모양). 그룹 정책으로 정한 실행 정책은 Bypass보다 우선한다.
     const args = require('./main/terminal-launch.cjs').promptArgs({ launcher, promptScript: script('prompt.ps1'),
-      hookSettingsFile: agentHooks?.settingsFile ?? null, executable: login ? null : executable });
-    skipProfile(args);
+      hookSettingsFile: agentHooks?.settingsFile ?? null, executable: login ? null : executable,
+      noProfile: launcher === 'shell' && launchOptions?.noProfile === true });
+    if (!args.includes('-NoProfile')) skipProfile(args);
     if (login) {
       const installed = await probe(shellExe, 'claude', cwd);
       if (!installed) throw new Error('Claude Code CLI를 찾지 못했습니다.');
@@ -1102,10 +1103,14 @@ app.whenReady().then(() => {
     if (value && typeof value === 'object' && typeof value.enabled === 'boolean') writeServiceSettings({ enabled: value.enabled });
     return { enabled: serviceEnabled(), env: process.env.HERMIT_SERVICE === '1', restart: serviceEnabled() !== !!serviceHost };
   });
-  handle('input', (id, value) => writableTerminal(id)?.input(value));
+  handle('input', (id, value) => {
+    ptyPump?.noteInput?.(id);
+    return writableTerminal(id)?.input(value);
+  });
   // 키 입력은 응답을 기다리지 않는 단방향 전송(타건마다 invoke 왕복을 나르지 않는다). 순서는 한 채널 안에서 지켜진다.
   ipcMain.on('terminal-input', (event, id, value) => {
     if (!trusted(event) || typeof id !== 'string' || typeof value !== 'string') return;
+    ptyPump?.noteInput?.(id);
     try { sessions.get(id)?.lease.input(value); } catch {}
   });
   // 렌더러가 xterm에 다 쓴 양(흐름 제어). 응답이 필요 없으므로 send로 받는다.

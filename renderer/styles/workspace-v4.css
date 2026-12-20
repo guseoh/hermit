@@ -47,7 +47,7 @@
 #terminal-rows [data-state=waiting] :is(.terminal-provider,.terminal-status) { color:var(--agent-question); }
 #workspaces-panel .sidebar-footer { min-height:43px; margin:0 12px; padding:0; border-top:1px solid var(--border); }
 
-.workspace-panel .pane-tabbar { padding:0 8px 0 0; background:var(--card); }
+.workspace-panel .pane-tabbar { padding:0 6px 0 0; background:var(--surface-shell, var(--card)); }
 .workspace-panel .pane-tabs { gap:0; padding:0; }
 .workspace-panel .pane-tabs .work-tab {
   flex:0 0 auto; min-width:128px; max-width:218px; height:100%; border:none; border-right:1px solid var(--border);
@@ -250,8 +250,8 @@
 #terminal-rows .terminal-row-sub { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 #terminal-rows .terminal-row-2l[data-current=true] { background:color-mix(in srgb,var(--foreground) 8%,var(--sidebar)); }
 #terminal-rows .terminal-row-2l[data-state=working] .terminal-status { color:var(--agent-working); }
-#terminal-rows .terminal-row-2l .agent-tile { background:none; border:0; box-shadow:none; }
-#terminal-rows .terminal-row-2l .agent-tile-icon svg { width:18px; height:18px; }
+#terminal-rows .terminal-row-2l .agent-tile { border-radius: 10px; box-shadow: none; }
+#terminal-rows .terminal-row-2l .agent-tile-icon svg { width: 20px; height: 20px; }
 #terminal-rows[data-one-line=true] .terminal-row-2l,#terminal-rows[data-one-line=true] .terminal-row-main { min-height:30px; height:30px; }
 #workspaces-panel .sidebar-footer-group { gap:6px; }
 #workspaces-panel .sidebar-footer #show-history { order:-1; font-size:var(--text-sm); padding-inline:6px; }

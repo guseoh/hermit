@@ -1,9 +1,7 @@
-/* Hermit Design Contract · Layer 2: App Shell
- * Unified Row-1 header across Left (brand), Center (work tabs), and Right (window tools + native caption).
- * Unified 32px Row-2 bar across Left (search), Center (context bar), and Right (7 review tabs).
- * (꾸미기 분석 PR 3: 터미널 위 크롬 92px을 줄이려고 40px에서 32px로. 세 열이 같은 값을 써서 아래 선이 이어진다.)
- * 맨 위 줄 높이는 UI 밀도를 따른다(꾸미기 2차 분석): 컴팩트 32px · 기본 36px · 여유 44px.
- * Windows 창 단추(titleBarOverlay)도 ricing.mjs의 headerHeight()로 같은 높이를 받는다.
+/* Hermit Design Contract · Layer 2: App Shell (V08 & V07 v2.3)
+ * Unified 32px Row-1 header across Left (brand), Center (work tabs), and Right (window tools + native caption).
+ * Collapsed sidebar separates drag vs no-drag via margin-left on ONLY the top-left corner pane's tabbar.
+ * Right panel width 280..480px (default 360..392px), collapsed 36px rail, 32px dock tabs + 32px target strip.
  */
 
 :root {
@@ -11,13 +9,15 @@
   --tabbar-h: 36px;
   --header-btn: 28px;
   --subbar-h: 32px;
+  --review-tabs-h: 32px;
+  --review-target-h: 32px;
   --status-h: 24px;
   --caption-w: calc(100vw - env(titlebar-area-width, 100vw));
 }
 
 body {
-  --workspaces-width: var(--workspaces-custom, clamp(220px, 19vw, 304px));
-  --results-width: var(--results-custom, clamp(280px, 27vw, 432px));
+  --workspaces-width: var(--workspaces-custom, clamp(260px, 20.8vw, 292px));
+  --results-width: var(--results-custom, clamp(280px, 27.8vw, 392px));
   --dock-rail-w: 0px;
   grid-template-areas:
     "chrome chrome terminal caption caption"
@@ -44,7 +44,7 @@ body.collapsed-results-panel #results-panel {
   border-left: 0;
 }
 
-/* ── Row 1 (0..--header-h): Unified Top Shell ──────────────────────────────── */
+/* ── Row 1 (0..32px): Unified Top Shell ──────────────────────────────── */
 #window-bar {
   position: relative;
   grid-area: 1 / 1 / 2 / -1;
@@ -68,12 +68,12 @@ body.collapsed-results-panel #results-panel {
   align-items: center;
   width: 100%;
   height: var(--header-h);
-  padding: 0 10px 0 16px;
-  gap: 8px;
+  padding: 0 8px 0 12px;
+  gap: 6px;
   background: var(--surface-shell);
   border-bottom: 1px solid var(--line-subtle);
   border-right: 1px solid var(--line-subtle);
-  font-size: var(--text-lg);
+  font-size: var(--text-lg, 15px);
   font-weight: 650;
   letter-spacing: -0.025em;
   color: var(--ink-primary);
@@ -99,10 +99,14 @@ body.collapsed-results-panel #results-panel {
   background: transparent;
   color: var(--ink-secondary);
   box-shadow: none;
+  transition: background var(--t-hover, 90ms) ease, color var(--t-hover, 90ms) ease;
 }
 #window-bar .window-project button:hover {
   background: var(--surface-hover);
   color: var(--ink-primary);
+}
+#window-bar .window-project button:active {
+  transition-duration: var(--t-press, 60ms);
 }
 
 /* Hide legacy mid-bar search trigger; palette lives in Ctrl+K / sidebar search chip */
@@ -117,7 +121,7 @@ body.collapsed-results-panel #results-panel {
   align-items: center;
   justify-content: flex-end;
   height: var(--header-h);
-  padding: 0 calc(var(--caption-w) + 8px) 0 10px;
+  padding: 0 calc(var(--caption-w) + 6px) 0 8px;
   gap: 2px;
   background: var(--surface-shell);
   border-bottom: 1px solid var(--line-subtle);
@@ -139,38 +143,46 @@ body:not(.collapsed-results-panel) #window-bar .window-tools {
   background: transparent;
   color: var(--ink-secondary);
   box-shadow: none;
+  transition: background var(--t-hover, 90ms) ease, color var(--t-hover, 90ms) ease;
 }
 #window-bar .window-tools button:hover {
   background: var(--surface-hover);
   color: var(--ink-primary);
 }
 
-/* Collapsed/compact left sidebar: keep brand toggle compact without jumping rows */
+/* Collapsed/compact left sidebar: keep brand + toggle + plus compact, no-drag completely clear of pane-tabbar */
 body.collapsed-workspaces-panel #window-bar .window-project,
 body.compact-workspaces-panel #window-bar .window-project {
   width: auto;
   min-width: 0;
-  padding-inline: 10px 8px;
+  padding-inline: 8px 6px;
+  gap: 4px;
+  -webkit-app-region: no-drag;
 }
 body.collapsed-workspaces-panel #window-bar .window-project > span:nth-child(2),
 body.compact-workspaces-panel #window-bar .window-project > span:nth-child(2) {
   display: none;
 }
 
-/* Collapsed right panel: reserve space on rightmost tabbar so tabs never sit under right tools/caption */
-body.collapsed-results-panel #panel-tree > .workspace-panel > .pane-tabbar,
-body.collapsed-results-panel #panel-tree > .workspace-split[data-axis=horizontal] > .workspace-panel:last-child > .pane-tabbar,
-body.collapsed-results-panel #panel-tree > .workspace-split[data-axis=horizontal] > .workspace-split[data-axis=vertical]:last-child > :first-child .pane-tabbar {
-  padding-right: calc(var(--caption-w) + 122px);
-}
 body.collapsed-workspaces-panel #window-bar {
   grid-template-columns: auto minmax(0, 1fr) auto;
 }
-body.collapsed-workspaces-panel .workspace-panel:first-child > .pane-tabbar {
-  padding-left: 108px;
+
+/* Step 01: Use margin-left / margin-right ONLY on top-left and top-right corner panes so
+ * .pane-tabbar (-webkit-app-region: drag) NEVER overlaps window-project or window-tools buttons,
+ * and nested lower/right split panes never receive spurious indentation. */
+body.collapsed-workspaces-panel #panel-tree > .workspace-panel > .pane-tabbar,
+body.collapsed-workspaces-panel .workspace-panel[data-corner-top-left="true"] > .pane-tabbar {
+  margin-left: var(--collapsed-left-w, 96px);
+  padding-left: 0;
+}
+body.collapsed-results-panel #panel-tree > .workspace-panel > .pane-tabbar,
+body.collapsed-results-panel .workspace-panel[data-corner-top-right="true"] > .pane-tabbar {
+  margin-right: var(--collapsed-right-w, calc(var(--caption-w) + 104px));
+  padding-right: 4px;
 }
 
-/* ── Center Tab Bar (y=0..--header-h) ──────────────────────────────────────── */
+/* ── Center Tab Bar (y=0..32px, top/bottom padding 6px, 13/20px label) ── */
 #panel-tree {
   padding: 0;
   gap: 1px;
@@ -185,35 +197,62 @@ body.collapsed-workspaces-panel .workspace-panel:first-child > .pane-tabbar {
 .workspace-panel .pane-tabbar {
   flex: 0 0 var(--header-h);
   height: var(--header-h);
-  padding: 0 8px 0 0;
+  min-height: var(--header-h);
+  padding: 0 6px 0 0;
   background: var(--surface-shell);
   border-bottom: 1px solid var(--line-subtle);
   -webkit-app-region: drag;
 }
 .workspace-panel .pane-tabbar button,
-.workspace-panel .pane-tabbar .work-tab {
+.workspace-panel .pane-tabbar .work-tab,
+.workspace-panel .pane-tabbar .pane-add-group,
+.workspace-panel .pane-tabbar .pane-tab-actions {
   -webkit-app-region: no-drag;
 }
-/* 맨 위 줄에 닿지 않는 패널(아래로 나눈 쪽)의 탭 줄은 창 끌기 영역이 아니다. 끌기 영역은 운영체제가 마우스를 가져가
- * 화면 가운데를 끌면 창이 움직이고, 빈 곳 두 번 클릭(패널 최대화·새 탭, panels.js)이 창 최대화로 바뀌었다. */
+/* 맨 위 줄에 닿지 않는 패널(아래로 나눈 쪽)의 탭 줄은 창 끌기 영역이 아니다. */
 .workspace-split[data-axis=vertical] > :last-child .pane-tabbar {
   -webkit-app-region: no-drag;
+}
+.workspace-panel .pane-tabbar .pane-add,
+.workspace-panel .pane-tabbar .pane-add-more,
+.workspace-panel .pane-tabbar .pane-tab-actions button {
+  min-width: 28px;
+  min-height: 28px;
+  height: 28px;
 }
 .workspace-panel .pane-tabs {
   gap: 0;
   padding: 0;
   height: 100%;
+  align-items: stretch;
 }
 .workspace-panel .pane-tabs .work-tab {
   flex: 0 0 auto;
-  min-width: 132px;
-  max-width: 216px;
+  min-width: 120px;
+  max-width: 224px;
   height: 100%;
   border: 0;
   border-right: 1px solid var(--line-subtle);
   border-radius: 0;
   background: transparent;
   box-shadow: none;
+  transition: background var(--t-hover, 90ms) ease, color var(--t-select, 120ms) ease;
+}
+.workspace-panel .pane-tabs .work-tab .work-tab-select {
+  height: 100%;
+  padding: 6px 4px 6px 12px;
+  font-size: var(--text-sub-size, 13px);
+  line-height: var(--text-sub-lh, 20px);
+}
+.workspace-panel .pane-tabs .work-tab .work-tab-label {
+  font-size: var(--text-sub-size, 13px);
+  line-height: var(--text-sub-lh, 20px);
+}
+.workspace-panel .pane-tabs .work-tab .work-tab-close {
+  min-width: 28px;
+  min-height: 28px;
+  width: 28px;
+  height: 28px;
 }
 .workspace-panel .pane-tabs .work-tab:hover {
   background: var(--surface-hover);
@@ -226,7 +265,8 @@ body.collapsed-workspaces-panel .workspace-panel:first-child > .pane-tabbar {
   background: var(--surface-card);
 }
 .workspace-panel .pane-tabs .work-tab[data-active=true] {
-  background: var(--surface-canvas);
+  background: var(--surface-active);
+  color: var(--ink-primary);
   box-shadow: inset 0 -2px 0 var(--accent-line);
 }
 .workspace-split .workspace-panel .pane-tabs .work-tab[data-active=true] {
@@ -235,17 +275,38 @@ body.collapsed-workspaces-panel .workspace-panel:first-child > .pane-tabbar {
 .workspace-split .workspace-panel[data-focused=true] .pane-tabs .work-tab[data-active=true] {
   box-shadow: inset 0 -2px 0 var(--pane-border-active);
 }
-.workspace-panel .pane-index-badge,
+.workspace-panel .pane-index-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 6px;
+  padding: 0 5px;
+  height: 18px;
+  border-radius: 4px;
+  background: var(--surface-card);
+  border: 1px solid var(--line-subtle);
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--ink-secondary);
+}
+.workspace-panel:only-child .pane-index-badge {
+  display: none;
+}
 .workspace-panel .pane-environment {
   display: none;
 }
+.workspace-panel[data-focused=true]:not(:only-child) {
+  box-shadow: inset 0 2px 0 var(--accent-indicator, var(--pane-border-active, #e1e4e6));
+}
 
-/* ── Row 2 (y=44..84px): Continuous 40px Sub-Header across Center & Right ─ */
+/* ── Row 2: Center Context Bar (36px) & Right Dock Tabs (32px) + Target Strip (32px) ─ */
 .workspace-context {
   flex: 0 0 var(--subbar-h);
   height: var(--subbar-h);
   min-height: var(--subbar-h);
-  padding: 0 14px;
+  padding: 0 12px;
   background: var(--surface-shell);
   border-bottom: 1px solid var(--line-subtle);
 }
@@ -253,36 +314,43 @@ body.collapsed-workspaces-panel .workspace-panel:first-child > .pane-tabbar {
 #results-panel {
   background: var(--surface-shell);
   border-left: 1px solid var(--line-subtle);
+  min-width: 0;
 }
 #results-panel .review-tabs {
   order: -2;
-  flex: 0 0 var(--subbar-h);
-  height: var(--subbar-h);
-  min-height: var(--subbar-h);
+  display: flex;
+  flex-wrap: nowrap;
+  flex: 0 0 var(--review-tabs-h, 32px);
+  height: var(--review-tabs-h, 32px);
+  min-height: var(--review-tabs-h, 32px);
   padding: 0 6px;
   gap: 2px;
   align-items: center;
   background: var(--surface-shell);
   border-bottom: 1px solid var(--line-subtle);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-#results-panel .review-tabs::-webkit-scrollbar {
-  display: none;
+  overflow: hidden;
 }
 #results-panel .review-tabs .review-tab-btn {
-  flex: 1 0 auto;
-  min-width: 44px;
-  height: 32px;
-  min-height: 32px;
-  padding: 0 6px;
+  flex: 1 0 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 4px;
+  display: inline-flex;
   flex-direction: row;
-  gap: 5px;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   border: 0;
   border-radius: var(--r-sm);
   background: transparent;
   color: var(--ink-secondary);
   box-shadow: none;
+  white-space: nowrap;
+  transition: background var(--t-hover, 90ms) ease, color var(--t-select, 120ms) ease;
+}
+#results-panel .review-tabs .review-tab-btn::after {
+  display: none;
 }
 #results-panel .review-tabs .review-tab-btn:hover {
   background: var(--surface-hover);
@@ -291,25 +359,38 @@ body.collapsed-workspaces-panel .workspace-panel:first-child > .pane-tabbar {
 #results-panel .review-tabs .review-tab-btn[aria-pressed=true] {
   background: var(--surface-active);
   color: var(--ink-primary);
-  box-shadow: none;
+  font-weight: 600;
+  flex-basis: auto;
+  padding-inline: 7px;
+  box-shadow: inset 0 -2px 0 var(--accent-indicator, #e1e4e6);
+}
+/* Width-measured label mode driven by dock-rail.mjs ResizeObserver (icons | active | all) */
+#results-panel .review-tabs[data-label-mode="icons"] .review-tab-label {
+  display: none;
+}
+#results-panel .review-tabs[data-label-mode="active"] .review-tab-btn[aria-pressed="false"] .review-tab-label {
+  display: none;
+}
+#results-panel .review-tabs[data-label-mode="all"] .review-tab-btn {
+  flex-basis: auto;
 }
 #results-panel .review-tabs .review-tab-label {
   font-size: var(--text-xs);
   font-weight: 500;
-  line-height: 1;
+  line-height: 18px;
 }
 #results-panel .review-tabs .review-tab-icon {
   position: relative;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
 }
 #results-panel .review-tabs .review-tab-count {
   position: static;
   inset: auto;
-  top: auto;
-  right: auto;
-  bottom: auto;
-  left: auto;
   transform: none;
   display: none;
 }
@@ -317,12 +398,11 @@ body.collapsed-workspaces-panel .workspace-panel:first-child > .pane-tabbar {
   display: none;
 }
 
-/* Compact review target strip (quiet 30px single line with pin + more) */
+/* Compact review target strip (32px single line with pin + active/review split indicator + more) */
 #results-panel .review-task-header {
   order: -1;
-  min-height: 30px;
-  height: auto;
-  padding: 3px 10px;
+  min-height: var(--review-target-h, 32px);
+  padding: 2px 10px;
   background: var(--surface-shell);
   border-bottom: 1px solid var(--line-subtle);
 }
@@ -330,28 +410,32 @@ body.collapsed-workspaces-panel .workspace-panel:first-child > .pane-tabbar {
   display: none !important;
 }
 #results-panel .review-task-top {
-  min-height: 24px;
+  min-height: 28px;
   align-items: center;
+  gap: 6px;
 }
 #results-panel .review-task-header .review-task-name {
-  font-size: var(--text-xs);
-  font-weight: 550;
-  color: var(--ink-secondary);
+  font-size: var(--text-xs, 12px);
+  font-weight: 600;
+  color: var(--ink-primary);
 }
 #results-panel .review-task-header .review-task-branch {
-  font-size: var(--text-xs);
+  font-size: var(--text-xs, 12px);
   color: var(--ink-muted);
 }
 #results-panel .review-pin-btn {
-  height: 22px;
-  min-height: 22px;
-  padding: 0 6px;
-  font-size: var(--text-xs);
-  color: var(--ink-muted);
+  height: 24px;
+  min-height: 24px;
+  padding: 0 7px;
+  font-size: var(--text-xs, 11.5px);
+  color: var(--ink-secondary);
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
 }
 #results-panel .review-pin-btn[aria-pressed=true] {
   color: var(--ink-primary);
   background: var(--surface-active);
+  border-color: var(--line-strong);
 }
 
 /* ── Bottom Usage Footer (SHD-0002 preserved; surface token aligned only) ─ */
@@ -360,12 +444,3 @@ body.collapsed-workspaces-panel .workspace-panel:first-child > .pane-tabbar {
   border-top: 1px solid var(--line-subtle);
 }
 
-@media (max-width: 1400px) {
-  #results-panel .review-tabs .review-tab-btn {
-    padding: 0 4px;
-    gap: 3px;
-  }
-  #results-panel .review-tabs .review-tab-label {
-    font-size: var(--text-2xs);
-  }
-}

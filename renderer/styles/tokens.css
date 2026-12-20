@@ -1,54 +1,84 @@
-/* Hermit Design Contract · Layer 0: Tokens
- * Single Source of Truth for the V4 3-column architecture × omher solid-matte surface system.
- * Preserves user terminal palettes, light theme, and data-sync-chrome overrides.
+/* Hermit Design Contract · Layer 0: Tokens (V08 Charcoal Dark v2.3)
+ * Single Source of Truth for Charcoal Dark surface hierarchy, typography scale,
+ * radii, spacing, and semantic states. Preserves user terminal palettes, light theme,
+ * and data-sync-chrome overrides.
  */
 
 :root {
-  /* ── Solid-Matte Surface Hierarchy (4 steps) ─────────────────────────── */
-  --surface-canvas: #0e0e10;    /* L0: terminal body, GUI chat canvas, code/diff body */
-  --surface-shell: #141416;     /* L1: 44px top header, left sidebar, right dock, footer */
-  --surface-card: #1b1b1e;      /* L2: DAG node cards, diff headers, composer, inputs */
-  --surface-float: #222226;     /* L3: model popover, launcher modal, context menus */
-  --surface-hover: #26272b;     /* quiet interactive hover fill */
-  --surface-active: #2d2e34;    /* selected tab / active row fill */
+  /* ── Charcoal Dark Surface Hierarchy ─────────────────────────────────── */
+  --surface-canvas: #101112;    /* L0: terminal body, GUI chat canvas, code/diff body */
+  --surface-shell: #171819;     /* L1: 32px top header, left sidebar, right dock, footer */
+  --surface-card: #202123;      /* L2: DAG node cards, diff headers, composer, inputs */
+  --surface-float: #292b2d;     /* L3: popover, launcher modal, context menus, selection */
+  --surface-hover: #252729;     /* quiet interactive hover fill */
+  --surface-active: #292b2d;    /* selected tab / active row fill */
 
-  /* ── Borders & Dividers (Flat over Boxed) ────────────────────────────── */
-  --line-subtle: #242428;       /* 1px pane & section dividers */
-  --line-strong: #34343b;       /* card / popover / input boundaries */
+  /* ── Borders & Active Indicator ──────────────────────────────────────── */
+  --line-subtle: #323436;       /* 1px pane & section dividers */
+  --line-strong: #434548;       /* card / popover / input boundaries */
+  --accent-indicator: #e1e4e6;  /* active tab bar / 3px selection stripe */
 
-  /* ── Ink Scale ───────────────────────────────────────────────────────── */
-  --ink-primary: #e6e6ea;       /* primary text (>= 13:1 on L0/L1) */
-  --ink-secondary: #a1a1aa;     /* secondary labels & metadata (>= 6:1 on L0/L1) */
-  --ink-muted: #8e8e98;         /* timestamps, kbd, subtle captions (>= 4.7:1 on L0..L3) */
+  /* ── Ink Scale (>= 4.5:1 on all surfaces) ────────────────────────────── */
+  --ink-primary: #f2f3f4;       /* primary text */
+  --ink-secondary: #babdc0;     /* secondary labels & metadata */
+  --ink-muted: #a0a4a8;         /* timestamps, kbd, subtle captions */
+  --text-primary: var(--ink-primary);
+  --text-secondary: var(--ink-secondary);
+  --danger: var(--state-failed);
 
   /* ── Unified State Colors (Global, never inverted) ───────────────────── */
-  --state-working: #7db4ff;     /* active work, spinner, selected edge, slider fill */
-  --state-done: #63d6aa;        /* completed, diff add */
-  --state-waiting: #f0b866;     /* approval / gate / input needed */
-  --state-failed: #ef8a90;      /* failure, diff delete */
+  --state-working: #8cc6ff;     /* active work, spinner, active edge */
+  --state-done: #77dfbd;        /* completed, diff add */
+  --state-waiting: #ffd08a;     /* approval / gate / input needed */
+  --state-failed: #ff99a3;      /* failure, diff delete */
   --ink-on-state: #111113;      /* text on a filled amber/yellow state badge, both themes */
 
-  /* ── Provider Brand Marks (Icons only, never chrome decoration) ──────── */
-  --brand-claude: #e58962;
-  --brand-codex: #e6e6ea;
-  --brand-agy: #99aaff;
+  /* ── Provider Brand Marks (Icons/tiles only, never chrome decoration) ── */
+  --brand-claude: #ffaa80;
+  --brand-codex: #f5f6f7;
+  --brand-agy: #92c6e8;
+  --brand-shell: #8be4c4;
 
-  /* ── Spacing, Radii & Layout Metrics ─────────────────────────────────── */
+  /* ── Typography Scale (V08.3) ────────────────────────────────────────── */
+  --font-ui: "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
+  --font-code: "Cascadia Mono", Consolas, "Malgun Gothic", monospace;
+  --text-title-size: 18px;
+  --text-title-lh: 26px;
+  --text-row-size: 14px;
+  --text-row-lh: 21px;
+  --text-sub-size: 13px;
+  --text-sub-lh: 20px;
+  --text-meta-size: 12px;
+  --text-meta-lh: 18px;
+  --text-code-size: 14px;
+  --text-code-lh: 24px;
+  --text-chat-size: 15px;
+  --text-chat-lh: 26px;
+
+  /* ── Spacing (4px grid), Radii (6/10/16px) & Layout Metrics ──────────── */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
   --space-5: 20px;
-  --r-xs: 4px;
+  --r-xs: 6px;
   --r-sm: 6px;
-  --r-md: 8px;
+  --r-md: 10px;
   --r-lg: 10px;
-  --r-xl: 12px;
+  --r-xl: 16px;
   --dock-rail-w: 36px;
 
+  /* ── V07 Micro-interaction Timing Caps ───────────────────────────────── */
+  --t-press: 60ms;
+  --t-hover: 90ms;
+  --t-select: 120ms;
+  --t-panel: 160ms;
+  --t-popover: 180ms;
+  --focus-ring: 2px solid #8cc6ff;
+
   /* ── Diff Tints ──────────────────────────────────────────────────────── */
-  --diff-add-bg: color-mix(in srgb, var(--state-done) 12%, var(--surface-canvas));
-  --diff-del-bg: color-mix(in srgb, var(--state-failed) 15%, var(--surface-canvas));
+  --diff-add-bg: #17332c;
+  --diff-del-bg: #372327;
   --diff-sel-bg: color-mix(in srgb, var(--state-working) 22%, var(--surface-canvas));
 
   /* ── Shadows (Minimal, floating layers only) ─────────────────────────── */
@@ -56,28 +86,30 @@
   --elev-modal: 0 24px 64px rgb(0 0 0 / 0.62), 0 0 0 1px var(--line-strong);
 }
 
-/* Map legacy variable names globally for default dark mode & Hermit Dark */
+/* Map legacy variable names globally for default Charcoal Dark mode */
 :root:not([data-theme=light]):not([data-sync-chrome=true]),
 :root[data-theme=dark][data-hermit-dark=true]:not([data-sync-chrome=true]) {
+  --font: var(--font-ui);
+  --mono: var(--font-code);
   --background: var(--surface-canvas);
   --canvas: var(--surface-canvas);
   --editor-surface: var(--surface-canvas);
   --sidebar: var(--surface-shell);
-  --card: var(--surface-shell);
+  --card: var(--surface-card);
   --secondary: var(--surface-card);
   --muted: var(--surface-card);
   --popover: var(--surface-float);
   --dialog-surface: var(--surface-float);
-  --accent: var(--surface-hover);
+  --accent: var(--surface-active);
   --border: var(--line-subtle);
   --border-strong: var(--line-strong);
   --divider: var(--line-subtle);
   --foreground: var(--ink-primary);
   --muted-foreground: var(--ink-secondary);
   --faint-foreground: var(--ink-muted);
-  --primary: var(--ink-primary);
-  --primary-foreground: #111113;
-  --ring: var(--ink-primary);
+  --primary: var(--accent-indicator);
+  --primary-foreground: #101112;
+  --ring: var(--accent-indicator);
 
   /* Unified state aliases */
   --agent-working: var(--state-working);
@@ -98,7 +130,7 @@
   --shadow-floating: var(--elev-popover);
 }
 
-/* Respect light theme if user explicitly selected it */
+/* Respect light theme whenever user selected it */
 :root[data-theme=light]:not([data-sync-chrome=true]) {
   --surface-canvas: #ffffff;
   --surface-shell: #f5f5f7;
@@ -108,13 +140,17 @@
   --surface-active: #dcdce2;
   --line-subtle: #dcdce0;
   --line-strong: #c4c4cc;
+  --accent-indicator: #18181b;
   --ink-primary: #18181b;
   --ink-secondary: #52525b;
-  --ink-muted: #66666f;          /* 면 세트 4종 L1·L2 위에서도 4.5:1 이상(예전 #71717a는 4.1~4.4) */
+  --ink-muted: #5b5b64;          /* 면 세트 4종 L1·L2 위에서도 4.5:1 이상 */
   --state-working: #1d6fe2;
   --state-done: #15803d;
   --state-waiting: #b45309;
   --state-failed: #dc2626;
+  --diff-add-bg: #e6f7ee;
+  --diff-del-bg: #fdecef;
+  --focus-ring: 2px solid #1d6fe2;
 }
 
 /* 밝게에서도 옛 이름을 v4 면 토큰에 잇는다(예전에는 styles.css의 옛 밝은 값이 따로 남아 면 세트가 닿지 않았다).
@@ -212,6 +248,7 @@
   --surface-active: color-mix(in srgb, var(--foreground) 12%, var(--sidebar, var(--card)));
   --line-subtle: var(--border);
   --line-strong: var(--border-strong, var(--border));
+  --accent-indicator: var(--foreground);
   --ink-primary: var(--foreground);
   --ink-secondary: var(--muted-foreground);
   --ink-muted: var(--faint-foreground, var(--muted-foreground));
@@ -260,4 +297,29 @@
   --accent-soft: color-mix(in srgb, var(--accent-1) 14%, transparent);
   /* 옛 이름: 포커스·선택·활성 탭 강조선. 이제 강조색을 따른다(작업 중 파랑과 분리). */
   --pane-border-active: var(--accent-line);
+}
+
+/* V07.1: Independent 2px focus ring preserved alongside selection/error states */
+:where(button, [role="tab"], [role="treeitem"], [role="option"], input, select, textarea, a):focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+/* V07.4 & VIS.2: Stop all decorative animations when reduced motion, disabled, or inactive window */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+:root[data-disable-animations="true"] *,
+:root[data-disable-animations="true"] *::before,
+:root[data-disable-animations="true"] *::after,
+:root[data-window-active="false"] *,
+:root[data-window-active="false"] *::before,
+:root[data-window-active="false"] *::after {
+  animation-play-state: paused !important;
+  animation-name: none !important;
+  transition-duration: 0ms !important;
 }

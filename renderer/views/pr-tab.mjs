@@ -112,11 +112,21 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     box.dataset.current = 'true';
   }
 
+  function classifyPrError(error) {
+    const msg = String(error?.message || error || '');
+    if (/401|auth|login|token|인증|만료/i.test(msg)) return { kind: 'auth', text: 'GitHub 인증이 만료되었습니다. 다시 로그인한 뒤 새로고침하세요.' };
+    if (/403|forbidden|permission|권한/i.test(msg)) return { kind: 'permission', text: '이 저장소의 PR을 조회할 권한이 부족합니다.' };
+    if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|network|offline|연결/i.test(msg)) return { kind: 'offline', text: '네트워크 연결을 확인할 수 없습니다. 연결 복구 후 다시 시도하세요.' };
+    return { kind: 'error', text: msg || 'PR 정보를 불러오지 못했습니다.' };
+  }
+
   function renderDetail(tab, detail) {
+    const syncStamp = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    tab.headSha = detail.headRefOid || detail.headSha || null;
     tab.titleNode.textContent = `#${tab.number} ${detail.title ?? tab.titleText ?? ''}`.trim();
     tab.titleNode.title = tab.repository + '\n' + tab.titleNode.textContent;
     const meta = [stateLabel(detail), detail.author?.login, `${detail.headRefName} → ${detail.baseRefName}`,
-      reviewLabel(detail.reviewDecision), Number.isFinite(detail.additions) ? `+${detail.additions} −${detail.deletions}` : null].filter(Boolean);
+      reviewLabel(detail.reviewDecision), Number.isFinite(detail.additions) ? `+${detail.additions} −${detail.deletions}` : null, `마지막 확인 ${syncStamp}`].filter(Boolean);
     tab.metaNode.textContent = meta.join(' · ');
     if (detail.state) tab.host.dataset.state = detail.isDraft && detail.state === 'OPEN' ? 'DRAFT' : detail.state;
 
@@ -184,8 +194,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       renderDetail(tab, detail);
     } catch (error) {
       if (epoch !== tab.epoch) return;
-      tab.metaNode.textContent = '조회 실패';
-      tab.contentNode.replaceChildren(el('p', 'pr-tab-error', error?.message || String(error)));
+      const errInfo = classifyPrError(error);
+      tab.metaNode.textContent = '조회 실패 · ' + new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      const errEl = el('p', 'pr-tab-error', errInfo.text);
+      errEl.dataset.errorKind = errInfo.kind;
+      tab.contentNode.replaceChildren(errEl);
     } finally {
       if (epoch === tab.epoch) tab.refreshButton.disabled = false;
     }

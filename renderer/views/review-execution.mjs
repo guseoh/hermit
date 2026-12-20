@@ -174,34 +174,61 @@ async function runDockNodeAction(run, node, actionId, anchor) {
   }
 }
 
-// Each connector spans one row gap. Highlight only direct relationships of the selected node.
+// Each connector spans one row gap (30px height, 1.5px stroke). Animate 1.25s glide ONLY on edge entering active running node.
 function connectors(before, after, nodes, selectedId) {
   const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns,'svg');
-  svg.setAttribute('viewBox','0 0 100 20');
-  svg.setAttribute('preserveAspectRatio','none');
-  svg.setAttribute('aria-hidden','true');
-  after.forEach((step,i) => {
-    for (const id of nodes.get(step.id)?.dependsOn || []) {
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 100 30');
+  svg.setAttribute('preserveAspectRatio', 'none');
+  svg.setAttribute('aria-hidden', 'true');
+  let flowApplied = false;
+  after.forEach((step, i) => {
+    const stepNode = nodes.get(step.id);
+    const isRunning = step.state === 'working' || step.state === 'running';
+    for (const id of stepNode?.dependsOn || []) {
       const j = before.findIndex(parent => parent.id === id);
       if (j < 0) continue;
-      const x = 100 * (j + .5) / before.length;
-      const y = 100 * (i + .5) / after.length;
-      const path = document.createElementNS(ns,'path');
-      path.setAttribute('d', 'M' + x + ' 0 V6 Q' + x + ' 10 ' + (x + Math.sign(y-x)) + ' 10 H' + (y - Math.sign(y-x)) + ' Q' + y + ' 10 ' + y + ' 14 V20');
-      path.setAttribute('vector-effect','non-scaling-stroke');
+      const x = 100 * (j + 0.5) / before.length;
+      const y = 100 * (i + 0.5) / after.length;
+      const path = document.createElementNS(ns, 'path');
+      path.setAttribute('d', `M${x} 0 V9 Q${x} 15 ${x + Math.sign(y - x)} 15 H${y - Math.sign(y - x)} Q${y} 15 ${y} 21 V30`);
+      path.setAttribute('vector-effect', 'non-scaling-stroke');
       if (directEdgeHighlight(id, step.id, selectedId)) path.dataset.highlight = 'true';
+      if (isRunning && !flowApplied) {
+        path.dataset.flow = 'true';
+        flowApplied = true;
+      }
       svg.append(path);
     }
   });
   return svg;
 }
 
+let activityFilter = 'all'; // R02: all | tool | file | error
+function filterActivityRows(rows, filter) {
+  if (!filter || filter === 'all') return rows;
+  return rows.filter(r => {
+    const text = String(r.text || '').toLowerCase();
+    const src = String(r.source || '').toLowerCase();
+    if (filter === 'error') return r.failed || r.status === 'failed' || /실패|오류|error|fail|종료 [1-9]/.test(text);
+    if (filter === 'file') return /파일|읽기|수정|편집|read|edit|write|\.(js|mjs|cjs|ts|kt|py|css|html|md|json)/.test(text + ' ' + src);
+    if (filter === 'tool') return !r.result || /도구|실행|tool|read|edit|bash|grep|search/.test(src + ' ' + text);
+    return true;
+  });
+}
+
 let folderBox;
 let timer, key, picked, selected, previous, lastRows = [];
+let pendingDraw = false;
 function draw(force = false) {
-  const pane = window.hermitReviewPin?.getPane() ?? currentPane();
   const mode = panel.dataset.review;
+  // 07·09.5·D07.1: 접힌 패널이나 다른 도크 탭에서는 DOM/DAG 재계산을 멈춘다(원본 이벤트 수집은 유지).
+  if (panel.dataset.collapsed === 'true' || (mode !== 'execution' && mode !== 'activity')) {
+    pendingDraw = true;
+    return;
+  }
+  pendingDraw = false;
+  const pane = window.hermitReviewPin?.getPane() ?? currentPane();
   const active = workAreaFor()?.current;
   const chat = !window.hermitReviewPin?.isPinned() && active?.isAgentChat ? active : null;
   const cwd = chat?.cwd || pane?.promptDirectory || pane?.cwd;
@@ -348,10 +375,14 @@ function draw(force = false) {
     body.append(meter);
     const graph = el('div');
     graph.className = 'progress-graph';
+    // 09.2·V06.1·R01.1: 360px 이상, 노드 6개 이하, 단계별 최대 2개일 때만 간략 그래프, 그 외에는 같은 ID·순서의 키보드 목록.
+    const panelWidth = Math.floor(panel.getBoundingClientRect?.().width || 392);
+    const useGraph = panelWidth >= 360 && steps.length <= 6 && !model.error && model.levels.every(lv => lv.length <= 2);
+    graph.dataset.layout = useGraph ? 'graph' : 'list';
     let prior;
     for (const level of model.levels) {
-      const layout = levelLayout(level, Boolean(model.error));
-      if (run.nodes && !model.error && prior && prior.length <= 2 && level.length <= 2) {
+      const layout = useGraph ? levelLayout(level, Boolean(model.error)) : 'list';
+      if (useGraph && run.nodes && prior && prior.length <= 2 && level.length <= 2) {
         graph.append(connectors(prior, level, nodes, chosen?.id));
       }
       prior = level;
@@ -360,17 +391,18 @@ function draw(force = false) {
       for (const step of level) {
         const deps = nodes.get(step.id)?.dependsOn ?? [];
         const depNames = Array.isArray(deps) ? deps.map(id => nodes.get(id)?.title || id) : [];
-        const depLine = depNames.length ? (layout === 'list' ? '선행 ' + depNames.length + ' · ' : '← ') + depNames.join(', ') : '';
+        const depLine = depNames.length ? '선행: ' + depNames.join(', ') : '';
         const label = [step.title, [step.providers.join(', '),stateText(step.state)].filter(Boolean).join(' · ')];
         if (depLine) label.push(depLine);
         const b = action(label.join('\n'), () => { selected = step.id; draw(true); });
+        b.dataset.nodeId = step.id;
         b.title = label.join('\n');
         const title = el('strong',step.title);
         const symbol = window.hermitGlyphs?.stateIconSvg?.(step.state, { size:14 });
         if (symbol) title.prepend(symbol);
         const detail = el('small',label[1]);
         if (step.providers.length === 1) {
-          const icon = window.hermitGlyphs?.agentTile?.(step.providers[0],{size:14,tile:false});
+          const icon = window.hermitGlyphs?.agentTile?.(step.providers[0],{size:22,tile:true});
           if (icon) detail.prepend(icon);
         }
         b.replaceChildren(title,detail);
@@ -400,6 +432,16 @@ function draw(force = false) {
       const blockedText = n?.blockedReason ? (BLOCKED_LABELS[n.blockedReason] || n.blockedReason) : '';
       body.append(el('p', n?.summaryLine || blockedText || chosen.tip || chosen.detail));
       if (n?.verifyResult) body.append(el('p',n.verifyResult.profile + ' · ' + n.verifyResult.verdict));
+      // V06.4: 시도 이력(이전 실패 근거와 현재 시도를 구분해 표시)
+      if (n && (Number(n.attempt) > 1 || (Array.isArray(n.attempts) && n.attempts.length > 0))) {
+        const hist = el('div');
+        hist.className = 'progress-attempt-history';
+        hist.append(el('small', `시도 이력 · 현재 #${n.attempt ?? 1}회`));
+        for (const att of (n.attempts ?? []).slice(-3)) {
+          hist.append(el('div', `#${att.attempt ?? '?'} · ${att.verdict || att.status || '기록'}${att.summary ? ' · ' + att.summary : ''}`));
+        }
+        body.append(hist);
+      }
       if (run.nodes && n && !model.error) {
         const allowed = nodeActions(run, n);
         if (allowed.length) {
@@ -471,6 +513,17 @@ function draw(force = false) {
     if (icon) who.prepend(icon);
     actHead.append(el('strong','세션 활동'), who);
     body.append(actHead);
+    // R02: 전체·도구·파일·오류 필터 줄
+    const filterBar = el('div');
+    filterBar.className = 'progress-activity-filters';
+    filterBar.setAttribute('role', 'group');
+    filterBar.setAttribute('aria-label', '활동 필터');
+    for (const [fid, flabel] of [['all', '전체'], ['tool', '도구'], ['file', '파일'], ['error', '오류']]) {
+      const fbtn = action(flabel, () => { activityFilter = fid; draw(true); });
+      fbtn.setAttribute('aria-pressed', String(activityFilter === fid));
+      filterBar.append(fbtn);
+    }
+    body.append(filterBar);
   }
   if (mode === 'execution') body.append(buttons);
   if (!model && mode === 'execution' && cwd) body.append(folderBox ??= changes(cwd));
@@ -479,16 +532,25 @@ function draw(force = false) {
     heading.append(action('전체 보기 ›', () => setReview('activity')));
     body.append(heading);
   }
+  const shownRows = mode === 'activity' ? filterActivityRows(rows, activityFilter) : rows;
   const eventHost = mode === 'activity' ? el('div') : body;
   if (mode === 'activity') eventHost.className = 'progress-timeline';
-  for (const row of rows.slice(0,mode === 'activity' ? 100 : 4)) {
+  for (const row of shownRows.slice(0, mode === 'activity' ? 100 : 4)) {
     const event = row.result ? action('', () => setReview('results')) : el('div');
     event.className = 'progress-event';
     event.append(el('small',time(row.at)),el('strong',row.source),el('span',row.text));
     eventHost.append(event);
   }
-  if (mode === 'activity' && rows.length) body.append(eventHost);
-  if (!rows.length) body.append(el('p','확인된 실행 기록이 없습니다.'));
+  if (mode === 'activity' && shownRows.length) body.append(eventHost);
+  if (!shownRows.length) {
+    const emptyWrap = el('div');
+    emptyWrap.className = 'progress-empty';
+    emptyWrap.append(el('p', mode === 'activity' && activityFilter !== 'all' ? '선택한 필터에 맞는 활동이 없습니다.' : '확인된 실행 기록이 없습니다.'));
+    if (mode === 'activity' && activityFilter !== 'all') {
+      emptyWrap.append(action('필터 해제', () => { activityFilter = 'all'; draw(true); }));
+    }
+    body.append(emptyWrap);
+  }
   const index = [...host.querySelectorAll('button,select')].indexOf(document.activeElement);
   const top = host.scrollTop;
   host.replaceChildren(body);

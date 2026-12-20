@@ -987,6 +987,7 @@ function markPaneSeen(pane) {
 }
 
 function selectPane(pane, focus = false) {
+  flushHiddenPaneAll(pane);
   const tab = pane.tab;
   const changed = tab.activePane !== pane;
   tab.activePane = pane;
@@ -1693,22 +1694,31 @@ async function openPane(tab, cwd, launcher, executable, session) {
         shellStartReady(pane);
       }
       pane.atPrompt = true;
+      shellStartReady(pane);
       if (pane.commandRunning) { pane.commandRunning = null; window.scheduleTerminalList?.(); }
+      window.hermitAgentStrip?.syncPane?.(pane, { onlyIfVisible: true });
     }
-    return type === 'workbench-prompt' && recordCommand(pane, encodedCommand, {
+    const recorded = type === 'workbench-prompt' && recordCommand(pane, encodedCommand, {
       ok: succeeded === undefined ? undefined : succeeded === '1',
       duration: Number.isFinite(Number(elapsed)) && elapsed !== undefined ? Number(elapsed) : undefined,
       // 네이티브 명령의 종료 코드(prompt.ps1이 바뀌었을 때만 보낸다). 없으면 성공 0으로 본다.
       exitCode: /^-?\d+$/.test(exitCode ?? '') ? Number(exitCode) : undefined
     });
+    if (recorded) window.hermitAgentStrip?.syncPane?.(pane, { onlyIfVisible: true });
+    return recorded;
   });
   terminal.onData(data => {
-    if (data !== '\x1b[I' && data !== '\x1b[O') pane.inputRevision = (pane.inputRevision ?? 0) + 1;
+    if (data !== '\x1b[I' && data !== '\x1b[O') {
+      pane.inputRevision = (pane.inputRevision ?? 0) + 1;
+      pane.collapseShellStartBanner?.();
+      if (pane === currentPane()) noteActiveInputGrace();
+    }
     if (pane.atPrompt && data.includes('\r')) {
       pane.atPrompt = false;
       // 터미널 모델의 "프로세스" 축: 프롬프트에서 Enter를 눌렀다 = 이 명령이 돌기 시작했다(끝나면 workbench-prompt가 지운다).
       pane.commandRunning = { text: typedCommand(pane), at: Date.now() };
       window.scheduleTerminalList?.();
+      window.hermitAgentStrip?.syncPane?.(pane, { onlyIfVisible: true });
     }
     if (pane.running) {
       api.input(pane.id, data).catch(report);
@@ -1769,9 +1779,12 @@ async function openPane(tab, cwd, launcher, executable, session) {
     const nextCfg = pane.tab?.resumeConfig ?? reservation;
     delete pane.tab.resumeConfig;
     if (nextCfg) { pane.nextModel = nextCfg.model; pane.nextEffort = nextCfg.effort; }
-    const launchOptions = (taskCfg?.model || taskCfg?.effort || taskCfg?.permission || nextCfg?.model || nextCfg?.effort)
-      ? { model: nextCfg ? nextCfg.model : taskCfg?.model ?? null, effort: nextCfg ? nextCfg.effort : taskCfg?.effort ?? null, permission: taskCfg?.permission ?? nextCfg?.permission ?? null }
+    const launchOptions = (taskCfg?.model || taskCfg?.effort || taskCfg?.permission || nextCfg?.model || nextCfg?.effort || tab.noProfile)
+      ? { model: nextCfg ? nextCfg.model : taskCfg?.model ?? null, effort: nextCfg ? nextCfg.effort : taskCfg?.effort ?? null, permission: taskCfg?.permission ?? nextCfg?.permission ?? null, ...(tab.noProfile ? { noProfile: true } : {}) }
       : undefined;
+    pane.noProfile = Boolean(tab.noProfile);
+    const localShell = !live && (launcher === 'shell' || launcher === 'pwsh');
+    if (localShell && !pane.shellReady) watchShellStart(pane);
     const meta = { historyId: typeof historyIdFor === 'function' ? historyIdFor(tab) ?? null : null, profileId: tab.profileId ?? null, taskId: tab.task?.id ?? null,
       ...(tab.noProfile ? { noProfile: true } : {}) };
     let started;
@@ -1871,8 +1884,116 @@ function openWorkspace(path, launcher = 'shell', session, executable, area, acti
   return openTab(group, path, launcher, executable, session, area, activate, setup);
 }
 
+function shellStartReady(pane) {
+  if (!pane) return;
+  pane.shellReady = true;
+  pane.shellStartPending = false;
+  pane.cancelShellStart?.();
+  window.scheduleTerminalList?.();
+}
+
+function watchShellStart(pane) {
+  if (!pane || pane.shellReady || pane.exited) return;
+  pane.shellStartPending = true;
+  pane.shellStartAt = Date.now();
+  pane.shellStartElapsedMs = 0;
+  let banner = null;
+  let msgEl = null;
+  let actionsEl = null;
+  let showTimer = 0;
+  let elapsedTimer = 0;
+  let dismissed = false;
+
+  const ensureBanner = () => {
+    if (banner || !pane.section?.isConnected || pane.shellReady || pane.exited || dismissed) return;
+    banner = document.createElement('div');
+    banner.className = 'shell-start-banner';
+    banner.setAttribute('role', 'status');
+    banner.setAttribute('aria-live', 'polite');
+    msgEl = document.createElement('span');
+    msgEl.className = 'shell-start-msg';
+    msgEl.textContent = '셸 시작 중… 첫 프롬프트를 기다리는 중입니다.';
+    actionsEl = document.createElement('span');
+    actionsEl.className = 'shell-start-actions';
+    actionsEl.hidden = true;
+    const waitBtn = document.createElement('button');
+    waitBtn.type = 'button';
+    waitBtn.className = 'shell-start-btn';
+    waitBtn.textContent = '계속 기다리기';
+    waitBtn.onclick = () => { dismissed = true; cleanup(); };
+    actionsEl.append(waitBtn);
+    if (!pane.noProfile) {
+      const noProfBtn = document.createElement('button');
+      noProfBtn.type = 'button';
+      noProfBtn.className = 'shell-start-btn primary';
+      noProfBtn.textContent = '프로필 없이 새 셸 열기';
+      noProfBtn.onclick = () => {
+        window.newShellTabNoProfile?.(pane.cwd, pane.tab?.workArea, pane.launcher);
+      };
+      actionsEl.append(noProfBtn);
+    }
+    banner.append(msgEl, actionsEl);
+    const strip = pane.section.querySelector('.agent-strip');
+    if (strip) strip.before(banner);
+    else pane.section.append(banner);
+  };
+
+  const cleanup = () => {
+    if (showTimer) { clearTimeout(showTimer); showTimer = 0; }
+    if (elapsedTimer) { clearInterval(elapsedTimer); elapsedTimer = 0; }
+    if (banner) { banner.remove(); banner = null; }
+    pane.cancelShellStart = null;
+    pane.collapseShellStartBanner = null;
+  };
+
+  pane.cancelShellStart = cleanup;
+  pane.collapseShellStartBanner = () => {
+    if (banner) banner.dataset.compact = 'true';
+  };
+
+  showTimer = setTimeout(() => {
+    showTimer = 0;
+    if (pane.shellReady || pane.exited || !panes.has(pane.id)) { cleanup(); return; }
+    ensureBanner();
+    elapsedTimer = setInterval(() => {
+      if (pane.shellReady || pane.exited || !panes.has(pane.id)) { cleanup(); return; }
+      const elapsed = Date.now() - pane.shellStartAt;
+      const prevPhase = pane.shellStartElapsedMs >= 10000 ? 2 : pane.shellStartElapsedMs >= 3000 ? 1 : 0;
+      pane.shellStartElapsedMs = elapsed;
+      const nextPhase = elapsed >= 10000 ? 2 : elapsed >= 3000 ? 1 : 0;
+      if (elapsed >= 3000 && msgEl) {
+        const sec = (elapsed / 1000).toFixed(1);
+        msgEl.textContent = elapsed >= 10000
+          ? `첫 프롬프트 대기 ${sec}초 · 프로필 로딩 중일 수 있습니다. 현재 셸은 유지합니다.`
+          : `첫 프롬프트 대기 중 (${sec}초)`;
+      }
+      if (elapsed >= 10000 && actionsEl) actionsEl.hidden = false;
+      if (nextPhase !== prevPhase) {
+        window.scheduleTerminalList?.();
+        window.hermitAgentStrip?.syncPane?.(pane, { onlyIfVisible: true });
+      }
+    }, 500);
+  }, 300);
+}
+
+window.newShellTabNoProfile = async (cwd, area = workAreaFor(), launcher = 'shell') => {
+  const safeLauncher = launcher === 'pwsh' ? 'pwsh' : 'shell';
+  const targetCwd = cwd || currentPane()?.promptDirectory || currentPane()?.cwd || await api.home();
+  return openWorkspace(targetCwd, safeLauncher, undefined, undefined, area, true, tab => {
+    tab.noProfile = true;
+    tab.customName = (safeLauncher === 'pwsh' ? 'PowerShell 7' : 'PowerShell') + ' (프로필 생략)';
+  });
+};
+
 function disposePane(pane) {
+  pane.cancelShellStart?.();
   pane.cancelInitialPrompt?.();
+  if (pane._bgChunks?.length) {
+    const dropped = pane._bgChunks.reduce((n, s) => n + s.length, 0);
+    pane._bgChunks.length = 0;
+    if (dropped) api.ptyAck?.(pane.id, dropped);
+  }
+  hiddenOutputPanes.delete(pane);
   paneResizeObserver?.unobserve(pane.host);
   pane.historyMarker?.dispose();
   window.hermitDeliveries?.detach(pane.id);
@@ -1947,10 +2068,11 @@ const outputFeedQueue = new Map();
 let outputFeedTimer = 0;
 function flushOutputFeeds() {
   outputFeedTimer = 0;
-  const entries = [...outputFeedQueue];
-  outputFeedQueue.clear();
-  for (const [pane, text] of entries) {
-    if (!panes.has(pane.id)) continue;
+  const iter = outputFeedQueue.entries().next();
+  if (iter.done) return;
+  const [pane, text] = iter.value;
+  outputFeedQueue.delete(pane);
+  if (panes.has(pane.id)) {
     try {
       window.hermitPortBanner?.feed(pane, text);
       window.hermitOutputWatcher?.feed(pane, text);
@@ -1959,28 +2081,143 @@ function flushOutputFeeds() {
       if ((window.hermitTerminalConfig?.runningAgent(pane) ?? pane.launcher) === 'agy') window.hermitAgentUsage?.feedAgyOutput(pane, text);
     } catch (error) { console.error(error); }
   }
+  if (outputFeedQueue.size) outputFeedTimer = setTimeout(flushOutputFeeds, 24);
 }
 function queueOutputFeed(pane, data) {
   const previous = outputFeedQueue.get(pane);
   let next = previous ? previous + data : data;
-  if (next.length > 131072) next = next.slice(-131072);
+  if (next.length > 32768) next = next.slice(-32768);
   outputFeedQueue.set(pane, next);
   if (!outputFeedTimer) outputFeedTimer = setTimeout(flushOutputFeeds, 40);
+}
+
+// 06: 숨은 패인의 대량 출력을 32KB 이하 안전한 조각(UTF-16 서로게이트·ESC 보존)으로 나눠
+// 라운드로빈으로 공정하게 공급해 메인 스레드 정지와 활성 입력 에코 지연을 막는다.
+const hiddenOutputPanes = new Set();
+let bgFlushTimer = 0;
+let activeInputGraceUntil = 0;
+
+function noteActiveInputGrace() {
+  activeInputGraceUntil = performance.now() + 40;
+}
+
+function isPaneVisible(pane) {
+  if (!pane) return false;
+  if (pane === currentPane()) return true;
+  const tab = pane.tab;
+  if (!tab || tab.activePane !== pane) return false;
+  return !tab.workArea || tab.workArea.active === tab;
+}
+
+function safeSliceLimit(str, limit = 32768) {
+  if (str.length <= limit) return str.length;
+  let cut = limit;
+  const lastEsc = str.lastIndexOf('\x1b', cut - 1);
+  if (lastEsc > cut - 32 && lastEsc > 0) cut = lastEsc;
+  const code = str.charCodeAt(cut - 1);
+  if (code >= 0xD800 && code <= 0xDBFF) cut -= 1;
+  return cut > 0 ? cut : limit;
+}
+
+function takeHiddenSlice(pane, limit = 32768) {
+  if (!pane?._bgChunks?.length) return '';
+  let head = pane._bgChunks[0];
+  if (head.length <= limit) {
+    let out = pane._bgChunks.shift();
+    while (pane._bgChunks.length && out.length + pane._bgChunks[0].length <= limit) {
+      out += pane._bgChunks.shift();
+    }
+    return out;
+  }
+  const cut = safeSliceLimit(head, limit);
+  pane._bgChunks[0] = head.slice(cut);
+  return head.slice(0, cut);
+}
+
+function flushHiddenPaneAll(pane) {
+  if (!pane?._bgChunks?.length) return;
+  const id = pane.id;
+  const buf = pane.terminal?.buffer?.active;
+  const atBottom = buf ? buf.viewportY >= buf.baseY : false;
+  const joined = pane._bgChunks.length === 1 ? pane._bgChunks[0] : pane._bgChunks.join('');
+  pane._bgChunks.length = 0;
+  hiddenOutputPanes.delete(pane);
+  if (!joined) return;
+  pane.terminal.write(joined, () => {
+    api.ptyAck?.(id, joined.length);
+    if (atBottom && pane.terminal) pane.terminal.scrollToBottom();
+  });
+  pane.lastOutputAt = Date.now();
+  pane.outputCount = (pane.outputCount ?? 0) + 1;
+  queueOutputFeed(pane, joined);
+}
+window.flushHiddenPaneOutput = flushHiddenPaneAll;
+
+function scheduleBgFlush(delayMs = 0) {
+  if (bgFlushTimer || !hiddenOutputPanes.size) return;
+  bgFlushTimer = setTimeout(() => {
+    bgFlushTimer = 0;
+    if (!hiddenOutputPanes.size) return;
+    const now = performance.now();
+    if (activeInputGraceUntil > now) {
+      scheduleBgFlush(Math.min(20, Math.ceil(activeInputGraceUntil - now)));
+      return;
+    }
+    const queue = [...hiddenOutputPanes];
+    const pane = queue[0];
+    hiddenOutputPanes.delete(pane);
+    if (!panes.has(pane.id) || !pane._bgChunks?.length) {
+      if (hiddenOutputPanes.size) scheduleBgFlush(0);
+      return;
+    }
+    if (isPaneVisible(pane)) {
+      flushHiddenPaneAll(pane);
+      if (hiddenOutputPanes.size) scheduleBgFlush(0);
+      return;
+    }
+    const slice = takeHiddenSlice(pane, 32768);
+    if (pane._bgChunks.length) hiddenOutputPanes.add(pane);
+    if (slice) {
+      const id = pane.id;
+      pane.terminal.write(slice, () => api.ptyAck?.(id, slice.length));
+      pane.lastOutputAt = Date.now();
+      pane.outputCount = (pane.outputCount ?? 0) + 1;
+      queueOutputFeed(pane, slice);
+    }
+    if (hiddenOutputPanes.size) scheduleBgFlush(4);
+  }, delayMs);
 }
 
 api.onData((id, data) => {
   const pane = panes.get(id);
   // xterm이 다 쓴 뒤 main에 알린다(PTY 흐름 제어, main/pty-pump.cjs). 닫힌 터미널 몫은 바로 갚는다.
   if (!pane) { api.ptyAck?.(id, data.length); return; }
-  pane.terminal.write(data, () => api.ptyAck?.(id, data.length));
-  pane.lastOutputAt = Date.now();
-  pane.outputCount = (pane.outputCount ?? 0) + 1;   // 붙여 넣은 뒤 출력이 왔는지(pty-bridge 자동 제출 확인)
-  window.hermitSidebarSparkline?.record(id, data.length);
-  queueOutputFeed(pane, data);
+  const visible = isPaneVisible(pane);
+  if (visible) {
+    if (pane._bgChunks?.length) flushHiddenPaneAll(pane);
+    pane.terminal.write(data, () => api.ptyAck?.(id, data.length));
+    pane.lastOutputAt = Date.now();
+    pane.outputCount = (pane.outputCount ?? 0) + 1;   // 붙여 넣은 뒤 출력이 왔는지(pty-bridge 자동 제출 확인)
+    window.hermitSidebarSparkline?.record(id, data.length);
+    queueOutputFeed(pane, data);
+    if (pane.shellStartPending && data.trim().length > 0) pane.collapseShellStartBanner?.();
+    if (pane === currentPane() && activeInputGraceUntil > 0) {
+      activeInputGraceUntil = 0;
+      if (hiddenOutputPanes.size) scheduleBgFlush(0);
+    }
+  } else {
+    (pane._bgChunks ??= []).push(data);
+    hiddenOutputPanes.add(pane);
+    window.hermitSidebarSparkline?.record(id, data.length);
+    scheduleBgFlush(0);
+  }
 });
 api.onExit((id, code, reason) => {
   const pane = panes.get(id);
   if (!pane) return;
+  flushHiddenPaneAll(pane);
+  pane.cancelShellStart?.();
+  pane.shellStartPending = false;
   pane.running = false;
   pane.exited = true;
   pane.cancelInitialPrompt?.();
@@ -2329,7 +2566,9 @@ for (const [id, variable] of [['workspaces-panel', '--workspaces-custom'], ['res
     else document.body.style.setProperty(variable, width + 'px');
     scheduleFit();
   };
-  const clamp = width => Math.round(Math.min(Math.max(width, 220), left ? 500 : Math.max(260, innerWidth * 0.45)));
+  const clamp = width => Math.round(left
+    ? Math.min(Math.max(width, 220), 420)
+    : Math.min(Math.max(width, 280), Math.min(480, Math.max(280, Math.floor(innerWidth * 0.45)))));
   const saved = Number(localStorage.getItem(key));
   if (saved) apply(clamp(saved));
   const handle = document.createElement('div');
@@ -2378,6 +2617,7 @@ for (const id of ['workspaces-panel', 'results-panel']) {
   const label = id === 'workspaces-panel' ? '왼쪽 패널' : '오른쪽 패널';
   const shortcut = id === 'workspaces-panel' ? ' (Alt+1)' : ' (Alt+2)';
   const setCollapsed = collapsed => {
+    const hadFocusInside = collapsed && panel.contains(document.activeElement);
     panel.dataset.collapsed = String(collapsed);
     for (const element of content) element.hidden = collapsed;
     document.body.classList.toggle(key, collapsed);
@@ -2385,6 +2625,8 @@ for (const id of ['workspaces-panel', 'results-panel']) {
     const description = label + (collapsed ? ' 펼치기' : ' 접기') + shortcut;
     toggle.setAttribute('aria-label', description);
     toggle.title = description;
+    if (hadFocusInside) toggle.focus({ preventScroll: true });
+    window.syncCornerPanelFlags?.();
     scheduleFit();
     if (id === 'results-panel') updateExportButtons();
   };

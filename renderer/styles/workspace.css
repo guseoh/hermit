@@ -2,22 +2,128 @@
  * Clean L0 canvas, 1-line context bar, sleek TUI bottom strip, V4-GUI diff cards & compact composer.
  */
 
-/* ── Terminal Pane & TUI Bottom Strip ────────────────────────────────── */
+/* ── Terminal Pane, Shell Start Banner & V03/C01 TUI Strip (36px / 24px compact) ── */
 .terminal-pane {
+  position: relative;
   background: var(--surface-canvas);
 }
 .terminal-pane .pane-screen {
   padding: 12px 16px 8px;
   background: var(--surface-canvas);
 }
+.terminal-pane .shell-start-banner {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 42px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--state-waiting) 10%, var(--surface-card));
+  border: 1px solid color-mix(in srgb, var(--state-waiting) 38%, var(--line-subtle));
+  color: var(--ink-primary);
+  font-size: var(--text-xs);
+  line-height: 18px;
+  box-shadow: var(--elev-popover);
+}
+.terminal-pane .shell-start-banner[data-compact="true"] {
+  padding: 3px 12px;
+}
+.terminal-pane .shell-start-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.terminal-pane .shell-start-btn {
+  height: 24px;
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line-strong);
+  background: var(--surface-card);
+  color: var(--ink-primary);
+  font-size: var(--text-xs);
+}
+.terminal-pane .shell-start-btn.primary {
+  background: var(--accent-indicator, #e1e4e6);
+  color: #101112;
+  border-color: transparent;
+  font-weight: 600;
+}
 .terminal-pane .agent-strip {
-  flex: 0 0 40px;
-  height: 40px;
-  min-height: 40px;
-  padding: 0 14px;
+  flex: 0 0 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 12px;
   gap: 8px;
   background: var(--surface-shell);
   border-top: 1px solid var(--line-subtle);
+}
+.terminal-pane .agent-strip[data-compact="true"] {
+  flex: 0 0 24px;
+  height: 24px;
+  min-height: 24px;
+  font-size: var(--text-xs);
+}
+.terminal-pane .agent-strip .shell-strip-status {
+  font-size: var(--text-xs);
+  color: var(--ink-secondary);
+  margin-right: auto;
+}
+.terminal-pane .agent-strip .shell-strip-status[data-phase="ready"] {
+  color: var(--state-done);
+}
+.terminal-pane .agent-strip .shell-strip-status[data-phase="waiting"],
+.terminal-pane .agent-strip .shell-strip-status[data-phase="starting"] {
+  color: var(--state-waiting);
+}
+.terminal-pane .agent-strip .shell-strip-status[data-phase="running"] {
+  color: var(--state-working);
+}
+.terminal-pane .agent-strip .shell-strip-exit[data-failed="true"] {
+  color: var(--state-failed);
+}
+.terminal-pane .agent-strip-drawer {
+  padding: 8px 12px;
+  background: var(--surface-card);
+  border-top: 1px solid var(--line-subtle);
+  font-size: var(--text-xs);
+  flex: none;
+}
+.terminal-pane .agent-strip-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  color: var(--ink-primary);
+}
+.terminal-pane .agent-strip-drawer-link {
+  border: 0;
+  background: transparent;
+  color: var(--state-working);
+  font-size: var(--text-xs);
+  padding: 2px 6px;
+  border-radius: var(--r-sm);
+}
+.terminal-pane .agent-strip-drawer-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  color: var(--ink-secondary);
+}
+.terminal-pane .agent-strip-drawer-row[data-status="waiting"] .agent-strip-drawer-tool {
+  color: var(--state-waiting);
+}
+.terminal-pane .agent-strip-drawer-meta {
+  margin-left: auto;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
 }
 .agent-strip .agent-strip-chip {
   height: 28px;
@@ -86,31 +192,46 @@
   font-weight: 600;
 }
 
-/* ── GUI Chat Timeline & Diff Cards (V4-GUI.png / V4-Chat.png) ───────── */
+/* ── GUI Chat Timeline & Diff Cards (V04 & C02) ──────────────────────── */
 .agent-chat-tab {
   background: var(--surface-canvas);
 }
 .agent-chat-tab .chat-timeline {
   background: var(--surface-canvas);
-  padding: 20px clamp(16px, 4%, 48px);
+  padding: 20px clamp(16px, 4%, 34px);
   gap: 24px;
 }
+.agent-chat-tab .chat-timeline .chat-turn {
+  width: min(100%, 760px);
+  margin-inline: auto;
+}
 .agent-chat-tab .chat-user-band {
-  max-width: min(78%, 560px);
+  max-width: 90%;
   padding: 12px 16px;
   border: 1px solid var(--line-strong);
-  border-radius: 14px 14px 4px 14px;
-  background: var(--surface-card);
+  border-radius: 16px 16px 4px 16px;
+  background: var(--surface-active);
   color: var(--ink-primary);
-  font-size: var(--text-base);
-  line-height: 1.68;
+  font-size: var(--text-chat-size, var(--text-base, 15px));
+  line-height: var(--text-chat-lh, 26px);
+}
+.agent-chat-tab .chat-md-para {
+  font-size: var(--text-chat-size, var(--text-base, 15px));
+  line-height: var(--text-chat-lh, 26px);
 }
 .chat-timeline .chat-code-block {
   border: 1px solid var(--line-strong);
-  border-radius: var(--r-lg);
-  background: var(--surface-canvas);
+  border-radius: var(--r-md);
+  background: var(--surface-shell);
   overflow: hidden;
   margin-block: 14px;
+  max-width: 100%;
+}
+.chat-timeline .chat-code-block pre {
+  font-size: var(--text-code-size, 14px);
+  line-height: var(--text-code-lh, 24px);
+  overflow-x: auto;
+  max-width: 100%;
 }
 .chat-timeline .chat-code-head {
   display: flex;
@@ -129,10 +250,10 @@
   min-height: 24px;
   padding: 0 7px;
   border: 0;
-  border-radius: var(--r-xs);
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--ink-secondary);
-  font-size: var(--text-xs);
+  font-size: var(--text-xs, 12px);
   box-shadow: none;
 }
 .chat-timeline .chat-code-head :is(.chat-code-open, .chat-code-copy):hover {
@@ -145,6 +266,10 @@
 .chat-code-block .line-del {
   background: var(--diff-del-bg);
 }
+.chat-code-block .line-picked,
+.chat-code-block [aria-pressed="true"] {
+  box-shadow: inset 3px 0 0 var(--accent-indicator, #e1e4e6);
+}
 .chat-code-block code > span em.code-ln {
   display: inline-block;
   width: 34px;
@@ -156,27 +281,63 @@
   text-align: right;
 }
 
-/* ── Compact Sleek Chat Composer (V4-GUI.png) ────────────────────────── */
+/* ── V05 & C03 Composer Depth, 16px Radius, 96px Min-Height, 2.6s Wave ── */
 .agent-chat-tab .chat-composer {
   background: var(--surface-canvas);
-  padding: 8px clamp(16px, 4%, 48px) 14px;
+  padding: 10px clamp(16px, 4%, 34px) 14px;
+}
+.agent-chat-tab .chat-composer .composer-bar {
+  width: min(100%, 760px);
+  margin-inline: auto;
+  min-height: 96px;
 }
 .agent-chat-tab .chat-composer .composer-bar:before {
-  border-radius: var(--r-xl);
+  border-radius: var(--r-xl, 16px);
   border: 1px solid var(--line-strong);
-  background: var(--surface-card);
+  background: linear-gradient(175deg, #242628, var(--surface-card));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 6px 20px rgba(0, 0, 0, 0.28);
   inset: 0 0 26px;
 }
 .agent-chat-tab .chat-composer .composer-bar:focus-within:before {
-  border-color: var(--accent-line);
+  border-color: var(--accent-indicator, var(--accent-line, #e1e4e6));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--state-working) 25%, transparent);
+}
+.agent-chat-tab .chat-composer .composer-box .composer-textarea {
+  max-height: 140px;
+}
+.composer-active-wave {
+  position: absolute;
+  left: 3%;
+  right: 3%;
+  top: -22px;
+  height: 22px;
+  pointer-events: none;
+  z-index: 2;
+  overflow: visible;
+}
+.composer-active-wave[hidden] {
+  display: none;
+}
+.composer-active-wave svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+@keyframes hermit-wave-breathe {
+  from { transform: scaleY(0.72); opacity: 0.62; }
+  to { transform: scaleY(1); opacity: 1; }
+}
+.composer-active-wave path {
+  transform-origin: 50% 100%;
+  transform-box: fill-box;
+  animation: hermit-wave-breathe 2.6s ease-in-out infinite alternate;
 }
 .agent-chat-tab .chat-composer .composer-send-btn {
-  width: 30px;
-  height: 30px;
-  min-width: 30px;
-  min-height: 30px;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
   border-radius: 50%;
-  /* 보내기는 강조색 그라데이션을 쓰는 몇 안 되는 곳이다(화면의 5% 이하). 글자는 세트의 --accent-ink. */
   background: var(--accent-gradient);
   color: var(--accent-ink);
   border: 0;
@@ -188,8 +349,31 @@
 .agent-chat-tab .chat-composer .composer-loc-group {
   min-height: 24px;
   padding: 2px 4px 0;
-  font-size: var(--text-xs);
+  font-size: var(--text-xs, 12px);
   color: var(--ink-muted);
+}
+
+/* ── V09 Delayed Skeleton (1.6s × 2 cycles max, never in PTY) & Offline ─ */
+@keyframes hermit-skeleton-soften {
+  to { opacity: 0.52; }
+}
+.hermit-skeleton {
+  border-radius: var(--r-sm);
+  height: 12px;
+  background: #373839;
+  animation: hermit-skeleton-soften 1.6s ease-in-out 2 alternate;
+}
+.hermit-offline-banner {
+  margin: 10px 12px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  border: 1px solid color-mix(in srgb, var(--state-waiting) 45%, var(--line-subtle));
+  background: #221e19;
+  color: var(--ink-primary);
+  font-size: var(--text-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 /* ── Split Panel Dividers ────────────────────────────────────────────── */

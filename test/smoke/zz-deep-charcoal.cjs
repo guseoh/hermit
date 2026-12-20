@@ -190,7 +190,7 @@ module.exports = async ({ evaluate, waitFor, assert, command, fixtures, shot }) 
       return { out, permAnchoredNearMore, permMenuLeft: Math.round(permMenuRect.left), moreLeft: Math.round(moreRect.left) };
     })()`);
     for (const row of widthChecks.out) {
-      assert.equal(row.height, 40, `S5 ${row.w}px 높이 40px`);
+      assert.equal(row.height, 36, `S5 ${row.w}px 높이 36px`);
       assert.equal(row.overflow, 0, `S5 ${row.w}px 가로 넘침 없음`);
       assert.equal(row.narrow, String(row.w < 400), `S5 ${row.w}px narrow`);
       assert.equal(row.density, row.w < 600 ? 'compact' : row.w < 800 ? 'medium' : 'full', `S5 ${row.w}px density`);

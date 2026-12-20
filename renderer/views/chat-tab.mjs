@@ -961,7 +961,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
 
     function renderTurnDom(turn, { forceScroll = false, fromStream = false } = {}) {
-      const stickToBottom = forceScroll || isNearBottom(timeline, 40);
+      const hasSelection = (() => {
+        const sel = window.getSelection?.();
+        return Boolean(sel && !sel.isCollapsed && timeline.contains(sel.anchorNode));
+      })();
+      const stickToBottom = forceScroll || (!hasSelection && isNearBottom(timeline, 40));
       if (turn.role === 'system') {
         emptyState.hidden = true;
         const row = renderSystemTurn(turn, { onShow: () => showReceiptNode(turn), onContract: () => showReceiptReport(turn) });
@@ -1330,7 +1334,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
       // T25 도구 승인 카드(외부 공급자): 기본 거절, 시간이 지나면 거절.
       if (ev.type === 'approval') {
-        const follow = isNearBottom(timeline, 40);
+        const hasSelection = (() => {
+          const sel = window.getSelection?.();
+          return Boolean(sel && !sel.isCollapsed && timeline.contains(sel.anchorNode));
+        })();
+        const follow = !hasSelection && isNearBottom(timeline, 40);
         timeline.append(approvalCard(ev, allowed => api.chatApprove(chatId, ev.requestId, allowed)));
         if (follow) timeline.scrollTop = timeline.scrollHeight;
         return;

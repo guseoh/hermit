@@ -196,6 +196,11 @@
   <div class="tab-menu-group" id="shell-launch-menu" aria-label="셸">
     <button type="button" id="menu-shell"><span aria-hidden="true" data-icon="terminal"></span><span>Windows PowerShell 5.1</span> <kbd>Ctrl+T</kbd></button>
   </div>
+  <div class="tab-menu-group" id="goal-preset-menu" aria-label="목적별 작업">
+    <button type="button" id="menu-goal-review"><span aria-hidden="true" data-icon="workflow"></span><span>구현 후 다른 에이전트 검토…</span></button>
+    <button type="button" id="menu-goal-plan"><span aria-hidden="true" data-icon="list"></span><span>리드와 계획 세우기…</span></button>
+    <button type="button" id="menu-goal-test"><span aria-hidden="true" data-icon="list-checks"></span><span>실패한 테스트 분석…</span></button>
+  </div>
   <div class="tab-menu-group" aria-label="도구">
     <button type="button" id="menu-launch-dialog"><span aria-hidden="true" data-icon="worktree-shell"></span><span>새 Worktree · 상세 열기…</span></button>
     <button type="button" id="menu-note"><span class="note-icon" aria-hidden="true"></span><span>새 Markdown 노트</span></button>
@@ -352,6 +357,7 @@
       <input id="search-query" type="search" placeholder="작업 폴더에서 찾기" aria-label="검색어" spellcheck="false" maxlength="500">
       <div class="search-options">
         <label title="대소문자 구분"><input id="search-case" type="checkbox"><span>Aa</span></label>
+        <label title="단어 단위 일치"><input id="search-word" type="checkbox"><span>ab</span></label>
         <label title="정규식"><input id="search-regex" type="checkbox"><span>.*</span></label>
       </div>
     </form>

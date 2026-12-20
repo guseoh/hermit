@@ -245,9 +245,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const css = getComputedStyle(root);
       const pick = (name, fallback) => { const v = css.getPropertyValue(name).trim(); return /^#[0-9a-f]{6}$/i.test(v) ? v : fallback; };
       window.workbench?.windowChromeSet?.({
-        background: pick('--surface-canvas', appTheme === 'light' ? '#ffffff' : '#0e0e10'),
-        titleBarColor: pick('--surface-shell', appTheme === 'light' ? '#f5f5f7' : '#141416'),
-        symbolColor: pick('--ink-secondary', appTheme === 'light' ? '#18181b' : '#a1a1aa'),
+        background: pick('--surface-canvas', appTheme === 'light' ? '#ffffff' : '#101112'),
+        titleBarColor: pick('--surface-shell', appTheme === 'light' ? '#f5f5f7' : '#171819'),
+        symbolColor: pick('--ink-secondary', appTheme === 'light' ? '#18181b' : '#babdc0'),
         height: headerHeight(config),
         material: config.windowMaterial
       }).catch?.(() => {});

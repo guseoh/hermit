@@ -119,6 +119,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     row.dataset.terminalRow = item.id;
     row.dataset.state = item.state;
     row.dataset.displayState = displayState;
+    if (Number.isFinite(item.since) && item.since > 0) row.dataset.since = String(item.since);
     if (isCurrent) { row.dataset.current = 'true'; row.setAttribute('aria-current','true'); }
     if (item.unseen) row.dataset.unread = 'true';
 
@@ -148,7 +149,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       glyph.append(glyphText);
     }
 
-    const tile = glyphs ? glyphs.agentTile(item.agent, { size: 18 }) : document.createElement('span');
+    const tile = glyphs ? glyphs.agentTile(item.agent, { size: 34 }) : document.createElement('span');
     const tint = rowTint(item, {
       profiles: window.hermitProfiles?.list?.() ?? [],
       spaceColorFor: key => window.hermitSpaceMeta?.get?.(key)?.color ?? ''
@@ -161,6 +162,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     agent.className = 'terminal-agent';
     agent.textContent = resolvedName === item.agent ? window.hermitAgents?.name(item.agent) || resolvedName : resolvedName;
 
+    const paneNum = panelIndex >= 0 ? panelIndex + 1 : (window.hermitReviewPin?.paneIndexOf?.(item.pane) || 0);
+    const numEl = paneNum > 0 ? document.createElement('span') : null;
+    if (numEl) {
+      numEl.className = 'terminal-pane-num';
+      numEl.textContent = '#' + paneNum;
+    }
+
     const age = document.createElement('span');
     age.className = 'terminal-age';
     age.textContent = formatRowAge(item.since, now, { waiting: item.state === 'waiting' });
@@ -169,6 +177,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const line = document.createElement('span');
     line.className = 'terminal-row-line';
     line.append(glyph, tile, agent);
+    if (numEl) line.append(numEl);
     if (locGlyph) {
       const locEl = buildLocationGlyphEl(document, locGlyph);
       if (locEl) line.append(locEl);
@@ -204,7 +213,18 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
 
     const baseReason = formatReasonText(item, { displayState, now });
-    const reasonText = (!isAgent && item.state === 'idle' && shellSummary) ? shellSummary : baseReason;
+    // L03.1: 셸에서 직전 종료 1과 현재 입력 가능이 동시에 관찰되면 둘 다 함께 표시한다.
+    let reasonText = (!isAgent && item.state === 'idle' && shellSummary) ? shellSummary : baseReason;
+    if (!isAgent && model.shellReadiness) {
+      const sr = model.shellReadiness(item);
+      if (sr.inputReady && sr.lastFailed) {
+        reasonText = `입력 가능 · 직전 종료 ${sr.lastExitCode ?? 1}`;
+      } else if (sr.starting) {
+        reasonText = sr.delayed ? `첫 프롬프트 대기 ${(sr.elapsedMs / 1000).toFixed(1)}초` : '시작 중';
+      } else if (sr.inputReady && item.state === 'idle' && !shellSummary) {
+        reasonText = '입력 가능';
+      }
+    }
     const status = document.createElement('span');
     status.className = 'terminal-status';
     status.dataset.state = item.state;
