@@ -6,6 +6,14 @@
 
 Windows에서 Codex 또는 Claude Code 작업을 시작하고 코드 변경을 나란히 검토하는 Electron 작업공간이다. 하단 터미널에서는 Windows PowerShell 5.1, Codex CLI, 공식 Claude Code CLI를 실행할 수 있다.
 
+![프로젝트·셸 목록, 나란히 분할한 PowerShell 두 개, 오른쪽 변경 패널](docs/images/workspace.png)
+
+| 변경 diff | 명령 팔레트 |
+| --- | --- |
+| ![변경 파일을 연 한 줄 diff 탭](docs/images/diff.png) | ![명령 팔레트](docs/images/palette.png) |
+
+<sub>화면: v0.1.99, 2026-12-21</sub>
+
 ## 실행
 
 1. 프로젝트 폴더에서 npm ci를 실행한다.
