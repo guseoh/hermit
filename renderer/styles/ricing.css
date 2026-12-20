@@ -722,6 +722,26 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
   from { opacity: 0; transform: translateY(-3px) scale(0.98); }
   to { opacity: 1; transform: none; }
 }
+/* v2 C2: 명령 블록 왼쪽 여백 선과 마우스 올림 도구(command-gutter.mjs). 색은 상태에만 쓴다. */
+.command-gutter { position: absolute; inset: 0 auto 0 0; width: 8px; z-index: 5; pointer-events: none; }
+.command-gutter-bar { position: absolute; left: 0; width: 8px; pointer-events: auto; cursor: pointer; }
+.command-gutter-bar[hidden] { display: none; }
+.command-gutter-bar::before { content: ""; position: absolute; left: 2px; top: 1px; bottom: 0; width: 2px; border-radius: 1px;
+  background: color-mix(in srgb, var(--ink-secondary) 28%, transparent); transition: background-color .12s; }
+.command-gutter-bar[data-status="failed"]::before { background: var(--state-failed); }
+.command-gutter-bar[data-status="running"]::before { background: var(--state-working); }
+.command-gutter-bar:hover::before { background: var(--ink-secondary); }
+.command-gutter-bar[data-status="failed"]:hover::before { background: var(--state-failed); width: 3px; }
+.command-gutter-tools { position: absolute; right: 120px; z-index: 7; display: inline-flex; gap: 2px; padding: 2px;
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--popover, var(--surface-card)); box-shadow: 0 4px 14px rgb(0 0 0 / .32); }
+.command-gutter-tools[hidden] { display: none; }
+.command-gutter-tool { display: inline-grid; place-items: center; width: 24px; height: 22px; min-height: 22px; padding: 0; border: 0;
+  background: transparent; color: var(--muted-foreground); box-shadow: none; }
+.command-gutter-tool svg { width: 14px; height: 14px; }
+.command-gutter-tool:hover:not(:disabled) { background: var(--accent); color: var(--foreground); }
+.command-gutter-tool:disabled { opacity: .4; }
+.command-gutter-tool:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 1px; }
+
 @media (prefers-reduced-motion: no-preference) {
   :root[data-motion=on] .split-minimap-cell[data-state=working]::after {
     content: "";
@@ -756,23 +776,3 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
     animation: hermit-pop-in 120ms var(--ease, ease-out);
   }
 }
-
-/* v2 C2: 명령 블록 왼쪽 여백 선과 마우스 올림 도구(command-gutter.mjs). 색은 상태에만 쓴다. */
-.command-gutter { position: absolute; inset: 0 auto 0 0; width: 8px; z-index: 5; pointer-events: none; }
-.command-gutter-bar { position: absolute; left: 0; width: 8px; pointer-events: auto; cursor: pointer; }
-.command-gutter-bar[hidden] { display: none; }
-.command-gutter-bar::before { content: ""; position: absolute; left: 2px; top: 1px; bottom: 0; width: 2px; border-radius: 1px;
-  background: color-mix(in srgb, var(--ink-secondary) 28%, transparent); transition: background-color .12s; }
-.command-gutter-bar[data-status="failed"]::before { background: var(--state-failed); }
-.command-gutter-bar[data-status="running"]::before { background: var(--state-working); }
-.command-gutter-bar:hover::before { background: var(--ink-secondary); }
-.command-gutter-bar[data-status="failed"]:hover::before { background: var(--state-failed); width: 3px; }
-.command-gutter-tools { position: absolute; right: 120px; z-index: 7; display: inline-flex; gap: 2px; padding: 2px;
-  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--popover, var(--surface-card)); box-shadow: 0 4px 14px rgb(0 0 0 / .32); }
-.command-gutter-tools[hidden] { display: none; }
-.command-gutter-tool { display: inline-grid; place-items: center; width: 24px; height: 22px; min-height: 22px; padding: 0; border: 0;
-  background: transparent; color: var(--muted-foreground); box-shadow: none; }
-.command-gutter-tool svg { width: 14px; height: 14px; }
-.command-gutter-tool:hover:not(:disabled) { background: var(--accent); color: var(--foreground); }
-.command-gutter-tool:disabled { opacity: .4; }
-.command-gutter-tool:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 1px; }

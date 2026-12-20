@@ -59,7 +59,8 @@ test('C2: renderer.js는 패인마다 여백 선을 붙이고, 스타일은 상�
   assert.match(read('renderer.js'), /attachCommandSticky\(pane\);\r?\n  window\.hermitCommandGutter\?\.attach\(pane\);/);
   assert.match(read('index.html'), /renderer\/views\/command-gutter\.mjs/);
   const css = read('renderer/styles/ricing.css');
-  const block = css.slice(css.indexOf('/* v2 C2'));
+  const from = css.indexOf('/* v2 C2');
+  const block = css.slice(from, css.indexOf('@media (prefers-reduced-motion', from));
   assert.match(block, /\[data-status="failed"\]::before \{ background: var\(--state-failed\)/);
   assert.match(block, /\[data-status="running"\]::before \{ background: var\(--state-working\)/);
   assert.doesNotMatch(block, /#[0-9a-f]{3,6}\b/i);
