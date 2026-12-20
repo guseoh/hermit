@@ -268,7 +268,7 @@
 }
 .chat-code-block .line-picked,
 .chat-code-block [aria-pressed="true"] {
-  box-shadow: inset 3px 0 0 var(--accent-indicator, #e1e4e6);
+  box-shadow: inset 3px 0 0 var(--accent-line);
 }
 .chat-code-block code > span em.code-ln {
   display: inline-block;
@@ -299,7 +299,7 @@
   inset: 0 0 26px;
 }
 .agent-chat-tab .chat-composer .composer-bar:focus-within:before {
-  border-color: var(--accent-indicator, var(--accent-line, #e1e4e6));
+  border-color: var(--accent-line);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--state-working) 25%, transparent);
 }
 .agent-chat-tab .chat-composer .composer-box .composer-textarea {

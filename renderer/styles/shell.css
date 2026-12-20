@@ -150,14 +150,15 @@ body:not(.collapsed-results-panel) #window-bar .window-tools {
   color: var(--ink-primary);
 }
 
-/* Collapsed/compact left sidebar: keep brand + toggle + plus compact, no-drag completely clear of pane-tabbar */
+/* 왼쪽 패널을 접거나 줄여도 브랜드·토글·+는 좁게 남긴다. 탭 줄은 이 폭만큼 띄운다(panels.js의 --collapsed-left-w).
+ * 빈 곳은 창 끌기·두 번 클릭(최대화/복원) 자리로 남기고, 안의 버튼만 no-drag다(위 .window-project button). */
 body.collapsed-workspaces-panel #window-bar .window-project,
 body.compact-workspaces-panel #window-bar .window-project {
   width: auto;
   min-width: 0;
   padding-inline: 8px 6px;
   gap: 4px;
-  -webkit-app-region: no-drag;
+  -webkit-app-region: drag;
 }
 body.collapsed-workspaces-panel #window-bar .window-project > span:nth-child(2),
 body.compact-workspaces-panel #window-bar .window-project > span:nth-child(2) {
@@ -212,6 +213,14 @@ body.collapsed-results-panel .workspace-panel[data-corner-top-right="true"] > .p
 /* 맨 위 줄에 닿지 않는 패널(아래로 나눈 쪽)의 탭 줄은 창 끌기 영역이 아니다. */
 .workspace-split[data-axis=vertical] > :last-child .pane-tabbar {
   -webkit-app-region: no-drag;
+}
+/* 맨 위 줄 탭 줄의 빈 곳은 창 끌기·두 번 클릭(최대화/복원) 자리다. 탭이 많아도 이만큼은 남기고 탭 쪽이 가로로 넘긴다.
+ * 아래로 나눈 패널은 끌기 영역이 아니므로 예전 폭(4px) 그대로다. */
+.workspace-panel .pane-tabbar .pane-tabbar-spacer {
+  min-width: clamp(48px, 6vw, 96px);
+}
+.workspace-split[data-axis=vertical] > :last-child .pane-tabbar .pane-tabbar-spacer {
+  min-width: 4px;
 }
 .workspace-panel .pane-tabbar .pane-add,
 .workspace-panel .pane-tabbar .pane-add-more,
@@ -298,7 +307,7 @@ body.collapsed-results-panel .workspace-panel[data-corner-top-right="true"] > .p
   display: none;
 }
 .workspace-panel[data-focused=true]:not(:only-child) {
-  box-shadow: inset 0 2px 0 var(--accent-indicator, var(--pane-border-active, #e1e4e6));
+  box-shadow: inset 0 2px 0 var(--accent-line);
 }
 
 /* ── Row 2: Center Context Bar (36px) & Right Dock Tabs (32px) + Target Strip (32px) ─ */
@@ -362,7 +371,7 @@ body.collapsed-results-panel .workspace-panel[data-corner-top-right="true"] > .p
   font-weight: 600;
   flex-basis: auto;
   padding-inline: 7px;
-  box-shadow: inset 0 -2px 0 var(--accent-indicator, #e1e4e6);
+  box-shadow: inset 0 -2px 0 var(--accent-line);
 }
 /* Width-measured label mode driven by dock-rail.mjs ResizeObserver (icons | active | all) */
 #results-panel .review-tabs[data-label-mode="icons"] .review-tab-label {

@@ -1000,7 +1000,21 @@ function updateAttentionBanner(all) {
     attentionExpanded = !attentionExpanded;
     updateAttentionBanner(all);
   };
-  const children = [head];
+  // 응답 필요가 보이는 동안 따로 있던 '확인함 (N)' 버튼은 숨기고(sidebar.css), 같은 줄 오른쪽에서 연다(배너 한 겹).
+  const row = document.createElement('div');
+  row.className = 'sidebar-attention-row';
+  row.append(head);
+  const inboxEvents = window.hermitInbox?.counts?.()?.badgeEvents ?? 0;
+  if (window.hermitInbox?.toggle && inboxEvents > 0) {
+    const inbox = document.createElement('button');
+    inbox.type = 'button';
+    inbox.className = 'sidebar-attention-inbox';
+    inbox.textContent = `확인함 ${inboxEvents}`;
+    inbox.title = `미해결·미확인 사건 ${inboxEvents}건 · 확인함 열기`;
+    inbox.onclick = () => window.hermitInbox.toggle();
+    row.append(inbox);
+  }
+  const children = [row];
   if (attentionExpanded) {
     const list = document.createElement('div');
     list.className = 'sidebar-attention-list';

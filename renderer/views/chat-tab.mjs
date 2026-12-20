@@ -607,7 +607,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
     });
     const textarea = composerBar.textarea;
-    textarea.placeholder = providerLabel + '에게 메시지 보내기…';
+    textarea.placeholder = providerLabel + '에게 메시지 보내기 · / 프리셋 · @ 첨부';
     const queueBar = composerBar.queueBar;
     const checklist = document.createElement('div');
     checklist.className = 'chat-plan-checklist';

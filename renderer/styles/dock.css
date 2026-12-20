@@ -493,9 +493,9 @@
   background: var(--surface-hover);
 }
 #progress-view .progress-graph button[aria-pressed=true] {
-  border-color: var(--accent-indicator, var(--accent-line, #e1e4e6));
+  border-color: var(--accent-line);
   background: var(--surface-active);
-  box-shadow: inset 3px 0 0 var(--accent-indicator, var(--accent-line, #e1e4e6));
+  box-shadow: inset 3px 0 0 var(--accent-line);
 }
 #progress-view .progress-graph > svg {
   height: 30px;
