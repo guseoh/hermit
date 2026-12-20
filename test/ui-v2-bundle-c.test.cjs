@@ -64,3 +64,17 @@ test('C2: renderer.js는 패인마다 여백 선을 붙이고, 스타일은 상�
   assert.match(block, /\[data-status="running"\]::before \{ background: var\(--state-working\)/);
   assert.doesNotMatch(block, /#[0-9a-f]{3,6}\b/i);
 });
+
+test('C3: 런치패드는 최근 작업 카드 4개와 아이콘 CLI 칩(agy 포함)을 보인다', () => {
+  const src = read('renderer/views/welcome-tui.mjs');
+  assert.match(src, /function renderRecentWork\(area\)/);
+  assert.match(src, /\.slice\(0, 4\)/);
+  assert.match(src, /openTaskSession\(task, \{ area \}\)/);
+  assert.match(src, /setPanelIcon\?\.\(icon, ok \? 'check' : 'alert'\)/);
+  assert.match(src, /chip\('agy'/);
+  assert.doesNotMatch(src, /'✓ ' : '! '/);
+  const css = read('renderer/styles/top-bar.css');
+  const block = css.slice(css.indexOf('/* v2 C3'));
+  assert.match(block, /\.welcome-recent-card \{/);
+  assert.doesNotMatch(block.slice(0, block.indexOf('/* Mission')), /#[0-9a-f]{3,6}\b|gradient/i);
+});
