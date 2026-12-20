@@ -200,6 +200,25 @@ export function detectScreenState(lines, { agent = 'custom', manifests = default
   return { state: null, waitKind: null, summary: '' };
 }
 
+// v2 D1: 상태와 따로 읽는 두 신호. 마지막 몇 줄에서만, 인용·코드 줄은 빼고 본다.
+//   interrupted: 사용자가 진행 중인 턴을 끊었다(Claude 'Interrupted', Codex 'Conversation interrupted').
+//   background:  에이전트가 입력을 받는 동안 뒤에서 도는 작업 수(Claude 바닥줄 'N background task(s)/shell(s)').
+// 실패도 대기도 아니므로 정렬 상태는 바꾸지 않고, 목록 글자만 정직하게 바꾼다.
+const INTERRUPTED_RE = /^(?:[⎿└│]\s*)?(?:Interrupted(?:\s+by user)?\b|■?\s*Conversation interrupted\b)/i;
+const BACKGROUND_RE = /\b(\d{1,3})\s+(?:background\s+(?:tasks?|shells?|jobs?)|bash(?:es)?\s+running|shells?\s+running)\b/i;
+export function detectScreenSignals(lines) {
+  const tail = (Array.isArray(lines) ? lines : []).map(line => String(line ?? '').replace(ANSI_RE, '').trim()).filter(Boolean).slice(-8);
+  let interrupted = false;
+  let background = 0;
+  for (const line of tail) {
+    if (isQuotedLine(line)) continue;
+    if (INTERRUPTED_RE.test(line)) interrupted = true;
+    const m = BACKGROUND_RE.exec(line);
+    if (m) background = Math.max(background, Number(m[1]) || 0);
+  }
+  return { interrupted, background };
+}
+
 // 화면 행을 논리 줄로 합친다. rows: [{ text, wrapped }] — wrapped는 xterm의 isWrapped(앞 행이 폭에 걸려 이어진 행).
 // 좁은 패인에서 승인 질문이 두 행으로 접히면 행마다 따로 맞춰 승인 문구를 놓치므로(B9) 합친 줄로 판정한다.
 export function joinWrappedRows(rows) {
@@ -420,6 +439,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         pane.detectedWaitKind = null;
         pane.detectedWaitingSince = null;
         pane.detectedSummary = '';
+        pane.screenInterrupted = false;
+        pane.screenBackground = 0;
         window.scheduleTerminalList?.();
       }
       return;
@@ -433,6 +454,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         pane.detectedWaitKind = null;
         pane.detectedWaitingSince = null;
         pane.detectedSummary = '';
+        pane.screenInterrupted = false;
+        pane.screenBackground = 0;
         window.scheduleTerminalList?.();
       }
       return;
@@ -448,6 +471,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       || pane.detectedWaitKind !== committed.waitKind
       || pane.detectedSummary !== committed.summary
       || pane.detectedWaitingSince !== committed.waitingSince;
+
+    // v2 D1: 끊김·백그라운드 신호. 작업 중·대기 중이면 끊김 표시는 지난 일이므로 버린다.
+    const signals = detectScreenSignals(lines);
+    const interrupted = signals.interrupted && committed.state !== 'working' && committed.state !== 'waiting';
+    const signalChanged = Boolean(pane.screenInterrupted) !== interrupted || (pane.screenBackground ?? 0) !== signals.background;
+    pane.screenInterrupted = interrupted;
+    pane.screenBackground = signals.background;
 
     pane.detectedAt = Date.now();
     pane.detectedState = committed.state ?? undefined;
@@ -470,7 +500,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
     }
 
-    if (paneChanged) {
+    if (paneChanged || signalChanged) {
       window.scheduleTerminalList?.();
       window.hermitApprovalDock?.sync?.();
       window.hermitComposerDock?.onStateChange?.(pane);

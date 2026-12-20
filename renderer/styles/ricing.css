@@ -95,6 +95,28 @@
   z-index: 3;
   pointer-events: none;
 }
+/* 사람이 응답해야 하는 패인(승인·질문 대기, 실패): 위 가장자리 2px 상태색 선. 포커스 강조선보다 앞서고, 패널이 하나여도 보인다.
+ * 움직이지 않는다(외곽선 색·애니메이션으로 상태를 보이지 않는다, STYLEGUIDE '패인 상태'). data-attention은 panels.js refreshTabGlyphs가 단다. */
+.workspace-panel[data-attention]::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  z-index: 3;
+  pointer-events: none;
+}
+.workspace-panel[data-attention="waiting"]::before,
+.workspace-split .workspace-panel[data-focused="true"][data-attention="waiting"]::before {
+  background: var(--state-waiting);
+}
+.workspace-panel[data-attention="failed"]::before,
+.workspace-split .workspace-panel[data-focused="true"][data-attention="failed"]::before {
+  background: var(--state-failed);
+}
+.workspace-panel[data-focused=true][data-attention]:not(:only-child) {
+  box-shadow: none;
+}
+
 /* 터미널 불투명도는 바탕색 알파로 처리한다(terminal-config.mjs의 backgroundAlpha). 예전에는 화면 전체에 opacity를 걸어 글자까지 옅어졌다. */
 .workspace-panel:not([data-focused="true"]) .terminal-pane {
   opacity: calc(1 - var(--inactive-dim));
@@ -293,6 +315,36 @@ body.broadcast-input .workspace-panel {
 .status-cmd-chip:hover { background: var(--accent); color: var(--foreground); }
 .status-cmd-chip[data-ok="false"] { color: var(--status-failed); }
 .status-cmd-chip[data-ok="true"] { color: var(--success); }
+
+/* v2 B2: 상황별 키힌트(status-keyhints.mjs). 시스템 칸 앞, 오른쪽으로 붙는다. 장식 없이 키캡 + 회색 글자. */
+.status-keyhints {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+  padding: 0 8px;
+  color: var(--ink-secondary);
+  font-size: var(--text-2xs);
+  white-space: nowrap;
+}
+.status-keyhints[hidden] { display: none; }
+#agent-usage .status-keyhints:not([hidden]) + .system-segments { margin-left: 0; }
+.status-keyhint { display: inline-flex; align-items: center; gap: 4px; }
+.status-keyhint kbd {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--surface-card);
+  color: var(--ink-primary);
+  font-family: var(--mono);
+  font-size: var(--text-3xs);
+  line-height: 14px;
+  text-align: center;
+}
+/* 공간이 가장 모자란 단계(agent-usage.mjs의 data-squeeze=tight)에서는 키힌트를 먼저 뺀다. */
+#agent-usage[data-squeeze="tight"] .status-keyhints { display: none; }
 
 /* ── 평면 터미널 칩 & 버튼 밀도 조정 ──────────────────────────────── */
 #terminal-state-filter .state-chip {
@@ -670,6 +722,26 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
   from { opacity: 0; transform: translateY(-3px) scale(0.98); }
   to { opacity: 1; transform: none; }
 }
+/* v2 C2: 명령 블록 왼쪽 여백 선과 마우스 올림 도구(command-gutter.mjs). 색은 상태에만 쓴다. */
+.command-gutter { position: absolute; inset: 0 auto 0 0; width: 8px; z-index: 5; pointer-events: none; }
+.command-gutter-bar { position: absolute; left: 0; width: 8px; pointer-events: auto; cursor: pointer; }
+.command-gutter-bar[hidden] { display: none; }
+.command-gutter-bar::before { content: ""; position: absolute; left: 2px; top: 1px; bottom: 0; width: 2px; border-radius: 1px;
+  background: color-mix(in srgb, var(--ink-secondary) 28%, transparent); transition: background-color .12s; }
+.command-gutter-bar[data-status="failed"]::before { background: var(--state-failed); }
+.command-gutter-bar[data-status="running"]::before { background: var(--state-working); }
+.command-gutter-bar:hover::before { background: var(--ink-secondary); }
+.command-gutter-bar[data-status="failed"]:hover::before { background: var(--state-failed); width: 3px; }
+.command-gutter-tools { position: absolute; right: 120px; z-index: 7; display: inline-flex; gap: 2px; padding: 2px;
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--popover, var(--surface-card)); box-shadow: 0 4px 14px rgb(0 0 0 / .32); }
+.command-gutter-tools[hidden] { display: none; }
+.command-gutter-tool { display: inline-grid; place-items: center; width: 24px; height: 22px; min-height: 22px; padding: 0; border: 0;
+  background: transparent; color: var(--muted-foreground); box-shadow: none; }
+.command-gutter-tool svg { width: 14px; height: 14px; }
+.command-gutter-tool:hover:not(:disabled) { background: var(--accent); color: var(--foreground); }
+.command-gutter-tool:disabled { opacity: .4; }
+.command-gutter-tool:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 1px; }
+
 @media (prefers-reduced-motion: no-preference) {
   :root[data-motion=on] .split-minimap-cell[data-state=working]::after {
     content: "";

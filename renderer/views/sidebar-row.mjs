@@ -229,6 +229,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     status.className = 'terminal-status';
     status.dataset.state = item.state;
     status.dataset.displayState = displayState;
+    if (item.signal) status.dataset.signal = item.signal;
     status.textContent = reasonText;
     const provider = document.createElement('span');
     provider.className = 'terminal-provider';

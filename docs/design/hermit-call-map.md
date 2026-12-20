@@ -102,7 +102,7 @@
 |`chat-replay`|invoke|chatReplay|main/ipc/chat.cjs|—|renderer/views/chat-tab.mjs|
 |`chat-send`|invoke|chatSend|main/ipc/chat.cjs|—|renderer/views/chat-tab.mjs|
 |`checkpoint-clear`|invoke|checkpointClear|main.cjs|—|workspace.js|
-|`checkpoint-create`|invoke|checkpointCreate|main.cjs|—|renderer.js, renderer/agents/turns-queue.mjs, renderer/views/chat-tab.mjs|
+|`checkpoint-create`|invoke|checkpointCreate|main.cjs|—|renderer.js, renderer/agents/turns-queue.mjs, renderer/views/chat-tab.mjs, renderer/views/compare.mjs|
 |`checkpoint-preview`|invoke|checkpointPreview|main.cjs|—|renderer/agents/turns-queue.mjs, renderer/views/changes-session.mjs, renderer/views/chat-tab.mjs, workspace.js|
 |`checkpoint-restore`|invoke|checkpointRestore|main.cjs|—|renderer/agents/turns-queue.mjs, renderer/git/changes-extra.mjs, renderer/git/hunk-stage.mjs, renderer/views/chat-tab.mjs|
 |`claude-help`|invoke|claudeHelp|main.cjs|—|renderer.js|
@@ -123,7 +123,7 @@
 |`conversation-list`|invoke|conversationList|main/ipc/conversations.cjs|—|renderer/views/chat-tab.mjs, renderer/views/issue-list.mjs|
 |`conversation-load`|invoke|conversationLoad|main/ipc/conversations.cjs|—|renderer/views/chat-tab.mjs, renderer/views/dag-view.mjs, renderer/views/issue-list.mjs, renderer/views/pr-links.mjs|
 |`conversation-save`|invoke|conversationSave|main/ipc/conversations.cjs|—|renderer/views/chat-tab.mjs|
-|`copy`|invoke|copy|main.cjs|—|panels.js, renderer.js, renderer/core/chat-bridge.mjs, renderer/core/markdown.mjs 외 17|
+|`copy`|invoke|copy|main.cjs|—|panels.js, renderer.js, renderer/core/chat-bridge.mjs, renderer/core/markdown.mjs 외 18|
 |`dag-fetch-pr-head`|invoke|dagFetchPrHead|main/ipc/dag.cjs|—|renderer/views/pr-links.mjs|
 |`dag-inspect-merge`|invoke|dagInspectMerge|main/ipc/dag.cjs|—|renderer/agents/dag-runner.mjs|
 |`dag-integrate`|invoke|dagIntegrate|main/ipc/dag.cjs|—|renderer/agents/dag-runner.mjs|

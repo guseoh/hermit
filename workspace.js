@@ -469,6 +469,8 @@ function paneItem(pane) {
     exited: !!pane.exited, exitCode: pane.exitCode,
     commandRunning: pane.commandRunning ?? null,
     lastResult: pane.lastResult ?? null,
+    interrupted: Boolean(pane.screenInterrupted),
+    backgroundTasks: pane.screenBackground ?? 0,
     shellStartPending: Boolean(pane.shellStartPending && !pane.shellReady),
     shellReady: Boolean(pane.shellReady),
     shellStartElapsedMs: pane.shellStartElapsedMs ?? 0,
@@ -1000,7 +1002,21 @@ function updateAttentionBanner(all) {
     attentionExpanded = !attentionExpanded;
     updateAttentionBanner(all);
   };
-  const children = [head];
+  // 응답 필요가 보이는 동안 따로 있던 '확인함 (N)' 버튼은 숨기고(sidebar.css), 같은 줄 오른쪽에서 연다(배너 한 겹).
+  const row = document.createElement('div');
+  row.className = 'sidebar-attention-row';
+  row.append(head);
+  const inboxEvents = window.hermitInbox?.counts?.()?.badgeEvents ?? 0;
+  if (window.hermitInbox?.toggle && inboxEvents > 0) {
+    const inbox = document.createElement('button');
+    inbox.type = 'button';
+    inbox.className = 'sidebar-attention-inbox';
+    inbox.textContent = `확인함 ${inboxEvents}`;
+    inbox.title = `미해결·미확인 사건 ${inboxEvents}건 · 확인함 열기`;
+    inbox.onclick = () => window.hermitInbox.toggle();
+    row.append(inbox);
+  }
+  const children = [row];
   if (attentionExpanded) {
     const list = document.createElement('div');
     list.className = 'sidebar-attention-list';
@@ -1364,6 +1380,7 @@ function buildSpaceTreeNodes(ordered, { filtering = false, chats = [] } = {}) {
           tasksSidebar();
         },
         onSpawn: () => newShellTab(group.folder, workAreaFor()),
+        onWorktree: () => openLaunchDialog(workAreaFor(), group.folder, { worktree: true }),
         onMore: moreEl => {
           const rect = moreEl.getBoundingClientRect();
           showProjectMenu(metaKey, group.folder, group.project, rect.right - 200, rect.bottom + 2);
@@ -1802,11 +1819,14 @@ function showProjectMenu(key, folder, name, x, y) {
     ['Claude Code 열기', () => openAgent('claude')],
     ['Codex CLI 열기', () => openAgent('codex')],
     ['새 worktree에서 터미널 열기…', () => openLaunchDialog(workAreaFor(), folder, { worktree: true })],
+    ['경쟁 실행 (Claude vs Codex)…', () => window.openOrchestration?.({ compose: true, cwd: folder, presetId: 'parallel-compare-verify' })],
     ['리드로 시작 (계획 → 스레드)…', () => window.hermitAgentChat?.chooseLead?.({ cwd: folder, x, y })],
     null,
     [isPinned ? '상단 고정 해제' : '상단에 고정', () => { spaceApi?.set(key, { pinned: !isPinned }); tasksSidebar(); }],
     ['아이콘·색상 꾸미기…', () => openSpaceCustomizer(key, name)],
     ['worktree 환경 설정…', () => showWorktreeSetup(folder)],
+    // v2 C4: 명령이 돌지 않고 보이지 않는 셸만 묻고 닫는다(sidebar-cleanup.mjs).
+    ...(window.hermitSidebarCleanup ? [[`유휴 셸 닫기 (${window.hermitSidebarCleanup.candidates(folder).length})`, () => window.hermitSidebarCleanup.closeIdle(folder, name)]] : []),
     ['실행 프로필…', () => showRunProfiles(folder)],
     null,
     ['폴더 경로 복사', async () => { await api.copy(folder); toast('경로를 복사했습니다.', { kind: 'info', timeout: 2000 }); }],

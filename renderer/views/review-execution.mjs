@@ -2,6 +2,7 @@ import { linkedRuns, progressModel, signal, activityRows, directEdgeHighlight, l
 import { stateText } from './run-card.mjs';
 import { showExecutionMap } from './execution-map.mjs';
 import { nodeActions } from './dag-view.mjs';
+import { graphOf } from '../core/task-graph.mjs';
 
 const panel = document.getElementById('results-panel');
 const host = document.getElementById('progress-view');
@@ -338,8 +339,9 @@ function draw(force = false) {
     const planHead = el('div');
     planHead.className = 'progress-plan-head';
     planHead.append(el('small','실행 계획 / ' + ((cwd || '').split(/[\\/]/).filter(Boolean).at(-1) || '')));
-    if (!model.error && run.nodes) {
-      const expandBtn = action('', () => showExecutionMap(run));
+    // v2 D2: 파이프라인도 선형 DAG로 바꿔 같은 실행 지도로 연다.
+    if (!model.error) {
+      const expandBtn = action('', () => showExecutionMap(graphOf(run)));
       expandBtn.className = 'icon-button progress-map-btn';
       expandBtn.title = expandBtn.ariaLabel = '실행 지도 열기';
       window.setPanelIconSvg?.(expandBtn, 'expand');
@@ -468,7 +470,7 @@ function draw(force = false) {
       }
     }
     if (!model.error) {
-      if (run.nodes) buttons.append(action('실행 지도', () => showExecutionMap(run)));
+      buttons.append(action('실행 지도', () => showExecutionMap(graphOf(run))));
       buttons.append(action('상세 열기', () => { window.openOrchestration(); window.hermitOrchestrationView?.reveal(run.id); }));
     }
   } else if (mode === 'execution') {

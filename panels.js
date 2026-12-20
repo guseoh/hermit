@@ -495,6 +495,18 @@ function refreshTabGlyphs() {
       }
     }
   }
+  // 사람이 응답해야 하는 상태(승인·질문 대기, 실패)인 패인만 위에 움직이지 않는 상태색 선을 긋는다(STYLEGUIDE '패인 상태').
+  // 보이는 탭 기준이다. 가려진 탭은 탭 기호로 알린다.
+  for (const leaf of leaves()) {
+    const tab = leaf.querySelector(':scope > .pane-tabbar .work-tab[data-active=true]')?.workspaceTab;
+    const state = tab ? tabState(tab) : null;
+    const attention = state === 'waiting' || state === 'failed' ? state : '';
+    if ((leaf.dataset.attention ?? '') !== attention) {
+      if (attention) leaf.dataset.attention = attention;
+      else delete leaf.dataset.attention;
+    }
+  }
+  window.hermitStatusKeyhints?.schedule();
 }
 
 function renderWorkArea(area) {

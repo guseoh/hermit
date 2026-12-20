@@ -58,6 +58,14 @@ export function classify(entry = {}) {
   else if (state === 'idle' && entry.exited) text = '종료됨';
   else text = stateLabels[state];
 
+  // v2 D1: 정렬 상태는 그대로 두고 두 신호만 글자로 알린다. 백그라운드 작업이 끊김 표시보다 앞선다(아직 일이 돈다).
+  //   bgwait: 에이전트가 입력을 받는 중이지만 뒤에서 작업이 돈다. interrupted: 사용자가 턴을 끊었다(실패 아님).
+  let signal = null;
+  if (!isShell && live && (state === 'idle' || state === 'running')) {
+    if ((entry.backgroundTasks ?? 0) > 0) { signal = 'bgwait'; text = '백그라운드 작업 ' + entry.backgroundTasks; }
+    else if (entry.interrupted) { signal = 'interrupted'; text = '중단됨'; }
+  }
+
   // 시간: 도는 중이면 시작부터 경과, 대기 중이면 대기 시작부터, 아니면 마지막 활동부터.
   const elapsed = state === 'working' || state === 'running' || state === 'waiting' || state === 'starting';
   const since = elapsed
@@ -65,7 +73,7 @@ export function classify(entry = {}) {
       ? (entry.waitingSince ?? entry.turnStartedAt ?? entry.startedAt ?? entry.lastActivityAt ?? null)
       : (entry.commandRunning?.at ?? entry.turnStartedAt ?? entry.startedAt ?? entry.lastActivityAt ?? null))
     : (entry.lastActivityAt ?? result?.at ?? entry.startedAt ?? null);
-  return { state, text, since, timeKind: elapsed ? 'elapsed' : 'activity' };
+  return { state, text, since, timeKind: elapsed ? 'elapsed' : 'activity', ...(signal ? { signal } : {}) };
 }
 
 // 02·L03·C01: 셸 준비 신호, 명령 실행 여부, 직전 종료 코드를 독립 축으로 분리한다.

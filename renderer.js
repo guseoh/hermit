@@ -1592,6 +1592,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
   setPaneBadge(pane, '연결 중');
   terminal.open(host);
   attachCommandSticky(pane);
+  window.hermitCommandGutter?.attach(pane);
   // WebGL 렌더러(renderer/core/terminal-webgl.mjs). 없거나 실패하면 DOM 렌더러 그대로.
   window.hermitTerminalRenderer?.attach(pane);
   window.hermitTerminalFeatures?.attach(pane);

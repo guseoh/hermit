@@ -99,7 +99,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       item.type='button'; item.textContent=label; item.onclick=action;
       quick.append(item);
     }
-    card.append(pre, sub, keys, quick, cliLine);
+    const recent = renderRecentWork(area);
+    card.append(pre, sub, keys, ...(recent ? [recent] : []), quick, cliLine);
     area.empty.replaceChildren(card);
     bannerSizes.unobserve(area.empty);
     bannerSizes.observe(area.empty);
@@ -107,19 +108,73 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const epoch = renderWelcomeTui.epoch = (renderWelcomeTui.epoch ?? 0) + 1;
     api.onboardingStatus(refresh).then(status => {
       if (epoch !== renderWelcomeTui.epoch || !card.isConnected) return;
-      const chip = (name, ok, detail) => {
+      // v2 C3: CLI 상태 칩. 글자 기호(✓/!) 대신 Lucide 아이콘, 설치된 판은 버전을 흐리게 붙인다.
+      const chip = (name, ok, detail, version) => {
         const span = document.createElement('span');
         span.className = 'welcome-cli-item';
         span.dataset.state = ok ? 'ok' : 'todo';
-        span.textContent = (ok ? '✓ ' : '! ') + name + (detail ? ' ' + detail : '');
+        const icon = document.createElement('span');
+        icon.className = 'welcome-cli-ico';
+        window.setPanelIcon?.(icon, ok ? 'check' : 'alert');
+        const label = document.createElement('span');
+        label.textContent = name + (detail ? ' ' + detail : '');
+        span.append(icon, label);
+        const shortVersion = String(version ?? '').match(/\d+(?:\.\d+){1,2}/)?.[0];
+        if (ok && shortVersion) {
+          const ver = document.createElement('span');
+          ver.className = 'welcome-cli-ver';
+          ver.textContent = shortVersion;
+          span.append(ver);
+        }
+        span.title = name + ' · ' + (ok ? '사용 가능' : (detail || '확인 필요'));
         return span;
       };
       cliLine.replaceChildren(
-        chip('claude', status.claude.installed && status.claude.loggedIn !== false, status.claude.installed ? (status.claude.loggedIn === false ? '로그인 필요' : '') : '미설치'),
-        chip('codex', status.codex.installed, status.codex.installed ? '' : '미설치'),
+        chip('claude', status.claude.installed && status.claude.loggedIn !== false, status.claude.installed ? (status.claude.loggedIn === false ? '로그인 필요' : '') : '미설치', status.claude.version),
+        chip('codex', status.codex.installed, status.codex.installed ? '' : '미설치', status.codex.version),
+        ...(status.agy ? [chip('agy', status.agy.installed, status.agy.installed ? '' : '미설치', status.agy.version)] : []),
         chip('gh', status.github.installed && status.github.loggedIn, status.github.installed ? (status.github.loggedIn ? status.github.user || '' : '로그인 필요') : '미설치')
       );
     }, () => { if (epoch === renderWelcomeTui.epoch) cliLine.textContent = ''; });
+  }
+
+  // v2 C3: 최근 작업 카드(열려 있지 않은 작업 중 최근 활동 순 4개). 누르면 그 패널에서 작업 세션을 연다.
+  function renderRecentWork(area) {
+    if (typeof tasks === 'undefined' || !Array.isArray(tasks) || typeof openTaskSession !== 'function') return null;
+    const open = typeof sessionTabs !== 'undefined' ? sessionTabs : new Map();
+    const recent = tasks.filter(task => !open.has(task.id))
+      .sort((a, b) => (b.activeAt ?? b.createdAt ?? 0) - (a.activeAt ?? a.createdAt ?? 0)).slice(0, 4);
+    if (!recent.length) return null;
+    const section = document.createElement('section');
+    section.className = 'welcome-recent';
+    const head = document.createElement('div');
+    head.className = 'welcome-recent-head';
+    head.textContent = '최근 작업';
+    const grid = document.createElement('div');
+    grid.className = 'welcome-recent-grid';
+    for (const task of recent) {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'welcome-recent-card';
+      card.title = task.cwd;
+      const tile = window.hermitGlyphs?.agentTile?.(task.provider, { size: 18 });
+      const text = document.createElement('span');
+      text.className = 'welcome-recent-text';
+      const name = document.createElement('strong');
+      name.textContent = task.name;
+      const where = document.createElement('span');
+      where.className = 'welcome-recent-where';
+      const folder = task.cwd.split(/[\\/]/).filter(Boolean).at(-1) ?? task.cwd;
+      const age = typeof timeAgo === 'function' ? timeAgo(task.activeAt ?? task.createdAt) : '';
+      where.textContent = [task.worktree?.branch ?? folder, age].filter(Boolean).join(' · ');
+      text.append(name, where);
+      if (tile) card.append(tile);
+      card.append(text);
+      card.onclick = () => openTaskSession(task, { area });
+      grid.append(card);
+    }
+    section.append(head, grid);
+    return section;
   }
 
   // 빈 화면 단일 키 런처
