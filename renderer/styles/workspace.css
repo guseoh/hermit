@@ -296,7 +296,7 @@
   border: 1px solid var(--line-strong);
   background: linear-gradient(175deg, #242628, var(--surface-card));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 6px 20px rgba(0, 0, 0, 0.28);
-  inset: 0 0 26px;
+  inset: 0;
 }
 .agent-chat-tab .chat-composer .composer-bar:focus-within:before {
   border-color: var(--accent-line);
@@ -338,8 +338,8 @@
   min-width: 32px;
   min-height: 32px;
   border-radius: 50%;
-  background: var(--accent-gradient);
-  color: var(--accent-ink);
+  background: var(--primary);
+  color: var(--primary-foreground);
   border: 0;
 }
 .agent-chat-tab .chat-composer .composer-send-btn:disabled {
@@ -348,7 +348,8 @@
 }
 .agent-chat-tab .chat-composer .composer-loc-group {
   min-height: 24px;
-  padding: 2px 4px 0;
+  padding: 4px 12px 6px;
+  border-top: 1px solid var(--line-subtle);
   font-size: var(--text-xs, 12px);
   color: var(--ink-muted);
 }

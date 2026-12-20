@@ -173,9 +173,30 @@
   border-color: transparent;
   cursor: default;
 }
-.composer-sel-chip.loc-worktree[data-active="true"] {
-  border-color: var(--border-strong);
-  color: var(--foreground);
+/* v2 C1: [로컬 | Worktree] 두 칸 선택. 선택 줄 칩과 같은 높이로 둔다. */
+.composer-loc-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.composer-loc-mode button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 20px;
+  height: 20px;
+  padding: 0 8px;
+  font-size: var(--text-2xs);
+}
+.composer-loc-mode button:disabled { opacity: .45; cursor: default; }
+.composer-loc-mode button[data-value="worktree"][aria-pressed="true"] { color: var(--state-working); }
+.composer-loc-mode button[data-value="worktree"][aria-pressed="true"] .composer-chip-ico { color: var(--state-working); }
+/* Worktree를 고르면(다음 턴 전에 격리 폴더를 만든다) 입력 상자 둘레를 작업 중 계열로 바꿔 지금 상태를 알린다. */
+.chat-composer:has(.composer-loc-mode[data-active="true"]) .composer-bar::before {
+  border-color: color-mix(in srgb, var(--state-working) 55%, var(--border-strong));
 }
 
 .composer-chip-ico {
@@ -198,10 +219,6 @@
   margin-left: 1px;
 }
 .composer-chip-caret[hidden] { display: none; }
-.composer-wt-check {
-  font-size: var(--text-2xs);
-  line-height: 1;
-}
 
 .composer-ctx-ring-host {
   display: inline-flex;

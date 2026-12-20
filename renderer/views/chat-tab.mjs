@@ -484,51 +484,98 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       emptyState.append(notes);
     }
     if (!leadState) {
+      // v2 C1: 2×2 시작 카드(제목 + 한 줄 설명) + 바로 이어 열 최근 대화 3개. 폴더·브랜치·변경 수는 제목 아래 한 줄에만 둔다.
       const starters = document.createElement('div');
       starters.className = 'chat-starters';
-      for (const [label,prompt] of [
-        ['변경된 코드 리뷰','현재 작업 폴더의 변경을 검토하고 파일과 줄 번호를 근거로 문제를 알려줘.'],
-        ['실패한 테스트 분석','최근 실패의 원인과 재현 방법을 분석해 줘.\n'],
-        ['프로젝트 구조 파악','프로젝트의 진입점과 주요 모듈의 관계를 설명해 줘.']
+      const fillPrompt = prompt => {
+        if (!composerBar.getValue()) {
+          composerBar.setValue(prompt);
+          composerBar.textarea.dispatchEvent(new Event('input', {bubbles:true}));
+        }
+        composerBar.focus();
+      };
+      const changedHint = document.createElement('span');
+      for (const [label, hint, symbol, action] of [
+        ['변경된 코드 리뷰', changedHint, 'changes', () => fillPrompt('현재 작업 폴더의 변경을 검토하고 파일과 줄 번호를 근거로 문제를 알려줘.')],
+        ['실패한 테스트 분석', '원인과 재현 방법', 'results', () => fillPrompt('최근 실패의 원인과 재현 방법을 분석해 줘.\n')],
+        ['프로젝트 구조 파악', '진입점과 주요 모듈', 'files', () => fillPrompt('프로젝트의 진입점과 주요 모듈의 관계를 설명해 줘.')],
+        ['다른 에이전트로 인계', '대화를 이어 맡기기', 'activity', event => handoffBtn.onclick?.(event)]
       ]) {
-        const start = document.createElement('button');
-        start.type = 'button';
-        start.textContent = label;
-        start.onclick = () => {
-          if (!composerBar.getValue()) {
-            composerBar.setValue(prompt);
-            composerBar.textarea.dispatchEvent(new Event('input', {bubbles:true}));
-          }
-          composerBar.focus();
-        };
-        starters.append(start);
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'chat-starter-card';
+        const icon = window.hermitGlyphs?.toolIcon(symbol);
+        if (icon) card.append(icon);
+        const text = document.createElement('span');
+        text.className = 'chat-starter-text';
+        const title = document.createElement('strong');
+        title.textContent = label;
+        const sub = typeof hint === 'string' ? document.createElement('span') : hint;
+        sub.className = 'chat-starter-sub';
+        if (typeof hint === 'string') sub.textContent = hint;
+        text.append(title, sub);
+        card.append(text);
+        card.onclick = action;
+        starters.append(card);
       }
+      changedHint.textContent = '작업 폴더의 변경';
       const mark = document.createElement('div');
       mark.className = 'chat-start-brand';
       mark.append(brand.cloneNode(true));
       emptyTitle.textContent = providerLabel + '와 새 작업 시작';
       const folderLabel = (workCwd || '').split(/[\\/]/).filter(Boolean).at(-1) || '작업 폴더 미지정';
       const branchLabel = selectedBranch || (typeof gitHeadFor === 'function' ? gitHeadFor(workCwd)?.branch : '');
-      emptySub.textContent = branchLabel ? `${folderLabel} · ${branchLabel}` : folderLabel;
+      const briefing = [folderLabel, branchLabel].filter(Boolean);
+      emptySub.textContent = briefing.join(' · ');
       emptySub.title = workCwd || '작업 폴더 미지정';
-      const symbols = ['changes','results','files'];
-      [...starters.children].forEach((item,index) => {
-        const icon = window.hermitGlyphs?.toolIcon(symbols[index]);
-        if (icon) item.prepend(icon);
-        const arrow = document.createElement('span');
-        arrow.textContent = '↑';
-        arrow.ariaHidden = 'true';
-        item.append(arrow);
-      });
+      // 변경 파일 수는 git 상태를 한 번 읽어 채운다(실패하면 그대로 둔다).
+      if (workCwd && api.gitStatus) {
+        api.gitStatus(workCwd).then(snapshot => {
+          const count = new Set((snapshot?.files ?? []).map(file => file.name)).size;
+          if (!snapshot?.root) return;
+          emptySub.textContent = [...briefing, count ? `변경 ${count}파일` : '변경 없음'].join(' · ');
+          changedHint.textContent = count ? `${count}개 파일 검토` : '변경 없음';
+        }).catch(() => {});
+      }
       emptyState.prepend(mark);
-      const history = document.createElement('button');
-      history.type = 'button';
-      history.className = 'chat-resume';
-      const historyIcon = window.hermitGlyphs?.toolIcon('activity');
-      if (historyIcon) history.append(historyIcon);
-      history.append('최근 대화 이어보기');
-      history.onclick = recentBtn.onclick;
-      emptyState.append(starters,history);
+      const recent = document.createElement('section');
+      recent.className = 'chat-recent';
+      recent.hidden = true;
+      const recentHead = document.createElement('div');
+      recentHead.className = 'chat-recent-head';
+      const recentTitle = document.createElement('span');
+      recentTitle.textContent = '최근 대화';
+      const recentAll = document.createElement('button');
+      recentAll.type = 'button';
+      recentAll.className = 'ghost chat-recent-all';
+      recentAll.textContent = '모두 보기';
+      recentAll.onclick = () => showRecentChatsDialog();
+      recentHead.append(recentTitle, recentAll);
+      const recentList = document.createElement('div');
+      recentList.className = 'chat-recent-list';
+      recent.append(recentHead, recentList);
+      (api.conversationList?.() ?? Promise.resolve([])).then(list => {
+        const items = (Array.isArray(list) ? list : []).filter(it => it?.id && it.id !== chatId).slice(0, 3);
+        if (!items.length) return;
+        recentList.replaceChildren(...items.map(it => {
+          const row = document.createElement('button');
+          row.type = 'button';
+          row.className = 'chat-recent-row';
+          const name = document.createElement('span');
+          name.className = 'chat-recent-name';
+          name.textContent = it.title || '새 대화';
+          const meta = document.createElement('span');
+          meta.className = 'chat-recent-meta';
+          const folder = (it.cwd || '').split(/[\\/]/).filter(Boolean).at(-1) || '';
+          meta.textContent = [chatProviderName(it.provider), folder].filter(Boolean).join(' · ');
+          row.title = it.cwd || '';
+          row.append(name, meta);
+          row.onclick = () => openAgentChatTab({ conversationId: it.id, provider: it.provider, cwd: it.cwd, name: it.title });
+          return row;
+        }));
+        recent.hidden = false;
+      }).catch(() => {});
+      emptyState.append(starters, recent);
     }
     timeline.append(emptyState);
 
@@ -1077,7 +1124,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       // U4-C 턴 바닥 줄(고정폭 11px): 입력 18.2k · 출력 1.1k · 이 턴 전으로 · 답 복사
       const inTok = turn.usage?.input ?? turn.usage?.input_tokens ?? null;
       const outTok = turn.usage?.output ?? turn.usage?.output_tokens ?? null;
-      const footSig = `${turn.tools.findLast(tool => !tool.done)?.id || ''}|${turn.tools.length}|${turn.status}|${inTok ?? ''}|${outTok ?? ''}|${Boolean(turn.assistantText)}|${Boolean(turn.checkpoint?.ref)}`;
+      const footSig = `${turn.tools.findLast(tool => !tool.done)?.id || ''}|${turn.tools.length}|${turn.status}|${inTok ?? ''}|${outTok ?? ''}|${Boolean(turn.assistantText)}|${Boolean(turn.checkpoint?.ref)}|${turn === turns.at(-1)}`;
       if (turn.footSig !== footSig) {
         turn.footSig = footSig;
         turn.foot.replaceChildren();
@@ -1132,6 +1179,27 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             toast('답변을 복사했습니다.', { kind: 'info', timeout: 1800 });
           };
           items.push(copyResp);
+        }
+        // v2 C1: 마지막 답에는 다음 할 일 두 개(변경 보기 · 인계)를 바로 둔다. 예전에는 머리줄 메뉴에만 있었다.
+        if (turn === turns.at(-1) && turn.status === 'done' && !leadState) {
+          if (turn.checkpoint?.ref && typeof openReview === 'function') {
+            const diffBtn = document.createElement('button');
+            diffBtn.type = 'button';
+            diffBtn.className = 'chat-foot-link';
+            diffBtn.textContent = '변경 보기';
+            diffBtn.title = '오른쪽 패널의 변경 목록을 엽니다';
+            diffBtn.onclick = () => openReview('changes');
+            items.push(diffBtn);
+          }
+          if (!handoffBtn.hidden) {
+            const passBtn = document.createElement('button');
+            passBtn.type = 'button';
+            passBtn.className = 'chat-foot-link';
+            passBtn.textContent = '인계';
+            passBtn.title = '이 대화를 다른 에이전트에게 이어 맡깁니다';
+            passBtn.onclick = event => handoffBtn.onclick?.(event);
+            items.push(passBtn);
+          }
         }
         for (let i = 0; i < items.length; i++) {
           if (i > 0) {
@@ -1270,7 +1338,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         startedAt: Date.now(),
         durationMs: 0
       };
+      const previousTurn = turns.at(-1);
       turns.push(turn);
+      // 앞 턴의 "변경 보기 · 인계"는 마지막 답에만 두므로 앞 턴 하단 바를 다시 그린다.
+      if (previousTurn) renderTurnDom(previousTurn);
       currentTurn = turn;
       setStreaming(true);
       flushTurnRender(turn, { forceScroll: true });
@@ -1604,7 +1675,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     function addSystemTurn(turn, run) {
       if (turns.some(t => t.id === turn.id)) return;
+      const previousTurn = turns.at(-1);
       turns.push(turn);
+      if (previousTurn) renderTurnDom(previousTurn);
       renderTurnDom(turn);
       refreshPlanCards();
       scheduleConversationSave();

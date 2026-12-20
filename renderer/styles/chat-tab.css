@@ -107,7 +107,7 @@
 .chat-scroll-jump[hidden] { display: none; }
 .chat-empty {
   margin: auto;
-  max-width: 440px;
+  max-width: 660px;
   text-align: center;
   color: var(--muted-foreground);
   font-size: var(--text-xs);
