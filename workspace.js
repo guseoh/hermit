@@ -469,6 +469,8 @@ function paneItem(pane) {
     exited: !!pane.exited, exitCode: pane.exitCode,
     commandRunning: pane.commandRunning ?? null,
     lastResult: pane.lastResult ?? null,
+    interrupted: Boolean(pane.screenInterrupted),
+    backgroundTasks: pane.screenBackground ?? 0,
     shellStartPending: Boolean(pane.shellStartPending && !pane.shellReady),
     shellReady: Boolean(pane.shellReady),
     shellStartElapsedMs: pane.shellStartElapsedMs ?? 0,
