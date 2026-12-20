@@ -85,3 +85,17 @@ test('D2·D3: 실행 지도는 파이프라인에도 열리고, 진행 배지는
   assert.match(read('index.html'), /renderer\/views\/run-progress\.mjs/);
   assert.match(read('renderer/views/chat-tab.mjs'), /openReview\('execution'\)/);
 });
+
+test('D4: 경쟁 실행 진입점, 합치기 전 체크포인트, 안 고른 worktree 정리', () => {
+  assert.match(read('palette.js'), /경쟁 실행 \(Claude vs Codex\)…'[^\n]*presetId: 'parallel-compare-verify'/);
+  assert.match(read('workspace.js'), /\['경쟁 실행 \(Claude vs Codex\)…', \(\) => window\.openOrchestration\?\.\(\{ compose: true, cwd: folder, presetId: 'parallel-compare-verify' \}\)\]/);
+  const compare = read('renderer/views/compare.mjs');
+  const checkpointAt = compare.indexOf('await api.checkpointCreate(targetCwd, checkpointKey');
+  assert.match(compare, /const checkpointKey = \/\^\[0-9a-f\]\{8\}/, '체크포인트 ID는 UUID');
+  const mergeAt = compare.indexOf('await api.compareMergeFiles(targetCwd, picked)');
+  assert.ok(checkpointAt > 0 && checkpointAt < mergeAt, '체크포인트를 합치기보다 먼저 남긴다');
+  assert.match(compare, /'그래도 합치기', danger: true/);
+  assert.match(compare, /item\.worktree && !used\.has\(item\.cwd\) && item\.cwd !== targetCwd/);
+  assert.match(compare, /for \(const item of unchosen\) await requestCloseTask\(item\)/);
+  assert.match(read('renderer/agents/orchestrator.mjs'), /id: 'parallel-compare-verify'/);
+});

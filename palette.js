@@ -63,6 +63,8 @@ function paletteCommands() {
     ['새로 만들기', '새 스크래치 셸 탭', 'Ctrl+Shift+`', 'powershell terminal floating scratch 터미널 플로팅 스크래치', () => newDockTerminal()],
     ['새로 만들기', '새 Markdown 노트', '', 'markdown note 노트 메모', () => newNote()],
     ['새로 만들기', '웹 미리보기 열기', '', 'web preview localhost 웹 미리보기', () => openPreviewPanel()],
+    // v2 D4: 같은 목표를 두 에이전트가 각자 worktree에서 → 비교 화면에서 파일 단위로 골라 합치기.
+    ['새로 만들기', '경쟁 실행 (Claude vs Codex)…', '', 'compete compare parallel worktree 경쟁 비교 병렬 선별 병합', () => window.openOrchestration?.({ compose: true, presetId: 'parallel-compare-verify' })],
     ['채팅', '채팅으로 보내기 (지금 터미널·노트·diff)', 'Ctrl+Shift+M', 'chat chatgpt gemini send 채팅 보내기 복사', () => window.hermitChat?.sendCurrent()],
     ['채팅', '채팅 답을 터미널에 붙이기', '', 'chat chatgpt gemini paste import 채팅 답 붙이기 코드', () => window.hermitChat?.importToTerminal()],
     ['채팅', '채팅 답을 노트에 붙이기', '', 'chat chatgpt gemini note import 채팅 답 노트', () => window.hermitChat?.importToNote()],

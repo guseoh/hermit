@@ -1819,6 +1819,7 @@ function showProjectMenu(key, folder, name, x, y) {
     ['Claude Code 열기', () => openAgent('claude')],
     ['Codex CLI 열기', () => openAgent('codex')],
     ['새 worktree에서 터미널 열기…', () => openLaunchDialog(workAreaFor(), folder, { worktree: true })],
+    ['경쟁 실행 (Claude vs Codex)…', () => window.openOrchestration?.({ compose: true, cwd: folder, presetId: 'parallel-compare-verify' })],
     ['리드로 시작 (계획 → 스레드)…', () => window.hermitAgentChat?.chooseLead?.({ cwd: folder, x, y })],
     null,
     [isPinned ? '상단 고정 해제' : '상단에 고정', () => { spaceApi?.set(key, { pinned: !isPinned }); tasksSidebar(); }],
