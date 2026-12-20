@@ -1524,46 +1524,9 @@ window.hermitServiceLive = (() => {
   };
 })();
 
-// 셸 시작 진단(3차 분석 B1). PowerShell은 사용자 프로필을 다 읽은 뒤에야 프롬프트를 띄운다.
-// 느리면(3초) 한 번 이유를 알리고, 멈추면(10초째 프롬프트 없음) '프로필 없이 다시 열기'를 제안한다. 시간은 스모크가 줄인다.
-const shellStart = window.hermitShellStart = { slowMs: 3000, stuckMs: 10000, slowShown: false };
-function watchShellStart(pane, noProfile) {
-  pane.shellStart = { noProfile, timer: setTimeout(() => {
-    if (!panes.has(pane.id) || pane.exited || pane.promptLatencyMs != null) return;
-    pane.shellStart.toast = toast(paneTitle(pane.launcher) + ' 터미널이 ' + Math.round(shellStart.stuckMs / 1000) + '초째 프롬프트를 띄우지 못했습니다. '
-      + (noProfile ? '프로필 없이 열었는데도 멈췄습니다.' : 'PowerShell 프로필(oh-my-posh·모듈 불러오기 등)이 멈췄을 수 있습니다.'),
-      { kind: 'warn', timeout: 30000, eventKey: 'shell-start-stuck:' + pane.id,
-        ...(noProfile ? {} : { action: { label: '프로필 없이 다시 열기', run: () => reopenWithoutProfile(pane) } }) });
-  }, shellStart.stuckMs) };
-  if (noProfile) setPaneBadge(pane, '프로필 없이 열림');
-}
-function shellStartReady(pane) {
-  const watch = pane.shellStart;
-  if (!watch) return;
-  clearTimeout(watch.timer);
-  // 멈췄다고 알린 뒤에 프롬프트가 떴으면 그 알림은 거둔다.
-  watch.toast?.querySelector('.toast-close')?.click();
-  if (watch.noProfile || shellStart.slowShown || pane.promptLatencyMs < shellStart.slowMs) return;
-  shellStart.slowShown = true;
-  toast('새 터미널이 프롬프트까지 ' + (pane.promptLatencyMs / 1000).toFixed(1) + '초 걸렸습니다. 대부분 PowerShell 프로필(oh-my-posh·명령 완성 불러오기 등) 때문입니다.',
-    { kind: 'info', timeout: 12000, eventKey: 'shell-start-slow',
-      action: { label: '프로필 없이 새 터미널', run: () => openWorkspace(pane.promptDirectory || pane.cwd || '', pane.launcher, undefined, undefined, pane.tab?.workArea ?? workAreaFor(), true, tab => { tab.noProfile = true; }) } });
-}
-async function reopenWithoutProfile(pane) {
-  const tab = pane.tab;
-  const area = tab?.workArea ?? workAreaFor();
-  const order = area?.tabOrder ? area.tabOrder.indexOf(tab) : -1;
-  const next = await openWorkspace(pane.promptDirectory || pane.cwd || '', pane.launcher, undefined, undefined, area, true, nextTab => { nextTab.noProfile = true; });
-  if (!next) return null;
-  if (area?.tabOrder && order >= 0) {
-    const others = area.tabOrder.filter(item => item !== next.tab && item !== tab);
-    area.tabOrder = [...others.slice(0, order), next.tab, ...others.slice(order)];
-  }
-  if (tab && tabs.has(tab.id)) await closeTab(tab, { confirm: false });
-  if (next.tab?.workArea) renderWorkArea(next.tab.workArea);
-  return next;
-}
-window.hermitReopenWithoutProfile = reopenWithoutProfile;
+// 셸 시작 진단: 첫 프롬프트를 기다리는 동안 패인 안 배너로 알린다(아래 watchShellStart). 기준 시간은 시험에서 줄일 수 있게 여기 둔다.
+// (예전 3차 분석 B1의 알림 방식은 Charcoal 재설계의 배너로 바뀌었는데, 옛 함수가 같은 이름으로 남아 있었다.)
+window.hermitShellStart = { showMs: 300, slowMs: 3000, stuckMs: 10000 };
 
 async function openPane(tab, cwd, launcher, executable, session) {
   const openedAt=performance.now();
@@ -1816,7 +1779,6 @@ async function openPane(tab, cwd, launcher, executable, session) {
         api.runReport({ kind: 'run-start', paneId: id, agent: 'custom', label: executable.label, cwd, taskId: pane.tab.task?.id }).catch(() => {});
       }
       if (!pane.agentState) setPaneBadge(pane, ['shell', 'pwsh', 'wsl'].includes(launcher) ? null : launcherName(launcher, true) + ' 시작 중');
-      if (!live && ['shell', 'pwsh'].includes(launcher)) watchShellStart(pane, !!tab.noProfile);
       if (active === pane.tab) fitPane(pane);
     }
   } catch (error) {
@@ -1953,6 +1915,7 @@ function watchShellStart(pane) {
     if (banner) banner.dataset.compact = 'true';
   };
 
+  const limits = window.hermitShellStart;
   showTimer = setTimeout(() => {
     showTimer = 0;
     if (pane.shellReady || pane.exited || !panes.has(pane.id)) { cleanup(); return; }
@@ -1960,22 +1923,23 @@ function watchShellStart(pane) {
     elapsedTimer = setInterval(() => {
       if (pane.shellReady || pane.exited || !panes.has(pane.id)) { cleanup(); return; }
       const elapsed = Date.now() - pane.shellStartAt;
-      const prevPhase = pane.shellStartElapsedMs >= 10000 ? 2 : pane.shellStartElapsedMs >= 3000 ? 1 : 0;
+      const phase = ms => ms >= limits.stuckMs ? 2 : ms >= limits.slowMs ? 1 : 0;
+      const prevPhase = phase(pane.shellStartElapsedMs);
       pane.shellStartElapsedMs = elapsed;
-      const nextPhase = elapsed >= 10000 ? 2 : elapsed >= 3000 ? 1 : 0;
-      if (elapsed >= 3000 && msgEl) {
+      const nextPhase = phase(elapsed);
+      if (elapsed >= limits.slowMs && msgEl) {
         const sec = (elapsed / 1000).toFixed(1);
-        msgEl.textContent = elapsed >= 10000
+        msgEl.textContent = elapsed >= limits.stuckMs
           ? `첫 프롬프트 대기 ${sec}초 · 프로필 로딩 중일 수 있습니다. 현재 셸은 유지합니다.`
           : `첫 프롬프트 대기 중 (${sec}초)`;
       }
-      if (elapsed >= 10000 && actionsEl) actionsEl.hidden = false;
+      if (elapsed >= limits.stuckMs && actionsEl) actionsEl.hidden = false;
       if (nextPhase !== prevPhase) {
         window.scheduleTerminalList?.();
         window.hermitAgentStrip?.syncPane?.(pane, { onlyIfVisible: true });
       }
-    }, 500);
-  }, 300);
+    }, Math.min(500, Math.max(50, limits.slowMs)));
+  }, limits.showMs);
 }
 
 window.newShellTabNoProfile = async (cwd, area = workAreaFor(), launcher = 'shell') => {

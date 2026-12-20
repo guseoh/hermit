@@ -2054,7 +2054,7 @@ function deliverInitialPrompt(pane, text, task, { submit: autoSubmit = true } = 
     const pasteReady = !/[\r\n]/.test(text) || !['claude', 'codex'].includes(pane.launcher) || pane.terminal?.modes?.bracketedPasteMode;
     const ready = !agent || (pane.agentState === 'started' && quiet && pasteReady && Date.now() - started > 2500);
     if (ready && !banner) { sendNow(false); return; }
-    if (Date.now() - started < 30000) { timer = setTimeout(check, 300); return; }
+    if (Date.now() - started < handoffWait.bannerMs) { timer = setTimeout(check, 300); return; }
     showPendingBanner();
     timer = setTimeout(() => {
       if (unavailable()) fail(blockReason() ?? 'cancelled');
@@ -2687,6 +2687,8 @@ async function buildHandoffPromptForSource(resolved, { reason = 'manual', resetT
   ].filter(Boolean).join('\n\n');
 }
 
+// 인계 첫 요청: 에이전트가 준비되지 않은 채 이 시간이 지나면 '지금 보내기' 대기 배너로 바꾼다. 시험에서 줄일 수 있게 밖에 둔다.
+const handoffWait = window.hermitHandoffWait = { bannerMs: 30000 };
 function executeHandoff(resolved, provider, promptText, { migrateQueue = true } = {}) {
   const { task, cwd, name, area } = resolved;
   promptText = window.hermitHandoffFormat.protectHandoff(promptText);

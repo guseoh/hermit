@@ -1,6 +1,8 @@
 // Disposable profile: missing CLI, real wait and grouped notification actions.
+// 대기 배너 기준(30초)을 3초로 줄여, 기준을 넘긴 뒤에도 배너 없이 실패로 남는지 짧게 본다.
 module.exports = async ({evaluate,assert,sleep})=>{
   const start=await evaluate(`(async()=>{
+    hermitHandoffWait.bannerMs = 3000;
     const source = tasks.find(t=>t.provider==='claude');
     const q = hermitAgentTurns;
     if (!source || q.getQueue(source.id).length) throw Error('requires clean fixture');
@@ -15,7 +17,7 @@ module.exports = async ({evaluate,assert,sleep})=>{
   })()`);
   assert.deepEqual(start,[['B',1],['A',10]]);
   try {
-    await sleep(30500);
+    await sleep(3500);
     const result = await evaluate(`(()=>{
       const {source,target,tab}=window.__deliveryFixture;
       return [hermitAgentTurns.getQueue(source.id).length, hermitAgentTurns.getQueue(target.id).length,
@@ -24,6 +26,7 @@ module.exports = async ({evaluate,assert,sleep})=>{
     assert.deepEqual(result,[2,0,'failed',0]);
   } finally {
     await evaluate(`(async()=>{
+      hermitHandoffWait.bannerMs = 30000;
       const {source,target,tab,prevHandoffGroup}=window.__deliveryFixture;
       hermitAgentTurns.clearQueue(source.id);
       if (prevHandoffGroup === null) delete source.handoffGroup;
