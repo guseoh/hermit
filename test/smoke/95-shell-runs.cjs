@@ -10,7 +10,7 @@ module.exports = async ({ evaluate, waitFor, assert, fixtures, fs, path, profile
   fs.writeFileSync(fake, callHook('claude-prompt') + '@ping -n 2 127.0.0.1 >nul\r\n' + callHook('claude-stop') + '@exit /b 0\r\n');
 
   await evaluate('newDockTerminal(' + JSON.stringify(repo) + ').then(() => true)');
-  const pane = 'dockTabs()[0]?.activePane';
+  const pane = 'scratchShellTabs()[0]?.activePane';
   await waitFor(() => evaluate('!!' + pane + '?.running && ' + pane + '.atPrompt === true'), 'scratch shell at prompt');
   const paneId = await evaluate(pane + '.id');
   const runs = () => evaluate('api.runsList().then(list => list.filter(r => r.paneId === ' + JSON.stringify(paneId) + '))');
@@ -24,7 +24,7 @@ module.exports = async ({ evaluate, waitFor, assert, fixtures, fs, path, profile
     assert.equal(run.lastEvent, 'claude-stop');
     assert.deepEqual([run.exitCode, run.endReason], [0, 'exited']);
   } finally {
-    await evaluate('closeWorkAreaItems(dockTabs()).then(() => { setDrawer(false); return true; })');
-    await waitFor(() => evaluate('dockTabs().length === 0'), 'scratch cleaned');
+    await evaluate('closeWorkAreaItems(scratchShellTabs()).then(() => { setDrawer(false); return true; })');
+    await waitFor(() => evaluate('scratchShellTabs().length === 0'), 'scratch cleaned');
   }
 };

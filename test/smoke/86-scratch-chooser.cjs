@@ -1,7 +1,8 @@
 // UI 13단계-2: 스크래치 + 새 탭 선택 화면(§6.1)과 칩 아이콘·글꼴(§6.3).
+// 새 스크래치 셸은 2026-12-20부터 일반 탭으로 열린다. 서랍은 '스크래치로 내리기'나 영역 없는 셸로만 채워지므로 영역 없이 연다.
 module.exports = async ({ evaluate, waitFor, shot, assert, fixtures }) => {
   const repo = fixtures[0].cwd;
-  await evaluate('newDockTerminal(' + JSON.stringify(repo) + ').then(() => true)');
+  await evaluate('(setDrawer(true), openProfileTerminal(' + JSON.stringify(repo) + ', undefined, null)).then(() => true)');
   await waitFor(() => evaluate('dockTabs().length === 1 && !byId("floating-terminal").hidden'), 'scratch shell 1');
 
   // 칩에 종류 아이콘이 있고, 글꼴이 고정폭(--mono)이 아닌 UI 글꼴이다.

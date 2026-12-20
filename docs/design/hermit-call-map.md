@@ -426,8 +426,8 @@
 |`tab.stepNext`|탭·패널|오른쪽 탭으로|Ctrl+PageDown|always|
 |`tab.moveLeft`|탭·패널|현재 탭 왼쪽으로 이동|Ctrl+Shift+PageUp|always|
 |`tab.moveRight`|탭·패널|현재 탭 오른쪽으로 이동|Ctrl+Shift+PageDown|always|
-|`scratch.toggle`|터미널|스크래치 터미널 열기·닫기|Ctrl+`|always|
-|`scratch.newShell`|터미널|스크래치 터미널에 새 셸|Ctrl+Shift+`|always|
+|`scratch.toggle`|터미널|스크래치 셸 탭으로 가기·돌아오기|Ctrl+`|always|
+|`scratch.newShell`|터미널|새 스크래치 셸 탭|Ctrl+Shift+`|always|
 |`sidebar.projects`|일반|왼쪽 패널 접기·펼치기|Alt+1|always|
 |`sidebar.review`|일반|오른쪽 패널 접기·펼치기|Alt+2|always|
 |`layout.cycleMode`|보기|레이아웃 모드 전환 (Mux/Board/Mission/Review)|Ctrl+Shift+L|always|

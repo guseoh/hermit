@@ -30,14 +30,15 @@ module.exports=async ({evaluate,assert,fixtures})=>{
       const before=panes.size;
       paletteCommands().find(c=>c.words==='scratch markdown note').run();
       await frame();
-      const note=scratchNotes.current;
+      const note=[...noteTabs.values()].at(-1);
       const editing=()=>note.host.contains(document.activeElement) &&
         (document.activeElement.isContentEditable || document.activeElement.tagName==='TEXTAREA');
       const deadline=performance.now()+5000;
       while(!editing()&&performance.now()<deadline)await frame();
       const result={lost,extra:panes.size-before,closed:pop.hidden,editor:editing() || document.activeElement.outerHTML.slice(0,120),
         model:p.nextModel,effort:p.nextEffort,reserved:!!p.modelReservation,terminal:!!currentPane()};
-      await scratchNotes.close(note);
+      note.dirty=false;
+      await closeDocumentTab(note);
       setDrawer(false);
       selectTab(p.tab);
       const failed={dirty:true,file:'mock.md',text:'한글',flushSave:async()=>({ok:false})};

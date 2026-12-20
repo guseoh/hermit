@@ -34,7 +34,7 @@ module.exports=async({evaluate,assert,fs,path,fixtures,command,waitFor})=>{
       for(const type of ['keyDown','char','keyUp'])await command('Input.dispatchKeyEvent',{type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,...(type==='char'?{text:'\r'}:{})});
       await command('Input.insertText',{text:'두 번째 줄'});
       const saved=await evaluate(`(async()=>{
-        const t=scratchNotes.current;
+        const t=__mixed.notes.at(-1);
         t.host.querySelector('.note-source').setSelectionRange(2,2);
         const result=await t.flushSave();
         return [result?.ok,t.file];
@@ -43,13 +43,13 @@ module.exports=async({evaluate,assert,fs,path,fixtures,command,waitFor})=>{
       assert.equal(fs.readFileSync(saved[1],'utf8').replaceAll('\r',''),'한글 메모 '+i+'\n두 번째 줄');
     }
     assert.deepEqual(await evaluate(`(()=>{
-      const positions=__mixed.notes.map(t=>{scratchNotes.show(t);return t.host.querySelector('.note-source').selectionStart;});
+      const positions=__mixed.notes.map(t=>{activateWorkAreaTab(t);return t.host.querySelector('.note-source').selectionStart;});
       const scroll=__mixed.shells.map(p=>{selectTab(p.tab);return p.terminal.buffer.active.viewportY;});
       return [positions,scroll,__mixed.input];
     })()`),[[2,2,2],[37,37],[]]);
   }finally{
     await evaluate(`(async()=>{
-      for(const t of __mixed.notes)await scratchNotes.close(t);
+      await closeWorkAreaItems(__mixed.notes);
       for(const p of __mixed.shells)await closePane(p,{confirm:false});
       await api.notesFolderSet(__mixed.folder);
       cachedNotesFolder=__mixed.folder;

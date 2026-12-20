@@ -154,11 +154,12 @@ async function run() {
   assert.match(await evaluate('byId("resource-rows").rows[0].cells[1].textContent'), /^[1-9]\d*\.\d MiB$/);
   await evaluate('byId("resource-menu").hidePopover()');
 
-  // 스크래치 터미널: 사이드바 단추와 Ctrl+`로 열고 닫는다.
+  // 스크래치 셸: 사이드바 단추(Ctrl+`)는 아래 서랍이 아니라 지금 작업 영역의 일반 탭으로 연다.
   await evaluate('byId("nav-floating-terminal").click()');
-  await waitFor(() => evaluate('!byId("floating-terminal").hidden'), 'scratch terminal opened');
-  await evaluate('document.activeElement?.blur(); setDrawer(false); 0');
-  assert.equal(await evaluate('byId("floating-terminal").hidden'), true);
+  await waitFor(() => evaluate('scratchShellTabs().some(t => t === active)'), 'scratch shell tab opened');
+  assert.equal(await evaluate('byId("floating-terminal").hidden'), true, '아래 서랍은 열리지 않는다');
+  await evaluate('closeWorkAreaItems(scratchShellTabs()).then(() => true)');
+  await waitFor(() => evaluate('scratchShellTabs().length === 0'), 'scratch shell closed');
 
   // 작업 세션: 작업을 고르면 그 작업 폴더에서 에이전트 CLI를 실행하는 터미널 탭이 열린다.
   // (시험에서는 에이전트 실행 파일을 없는 경로로 두어 실제 CLI는 뜨지 않고, PowerShell만 남는다.)

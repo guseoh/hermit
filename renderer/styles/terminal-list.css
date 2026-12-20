@@ -456,7 +456,8 @@
   color: var(--faint-foreground);
 }
 /* 275px 안팎 좁은 사이드바에서는 활동 그래프 → 상세 변화량(+add/-del) → 보조 시각 순으로 줄여 제목과 상태를 남긴다(Phase 6A). */
-@container (max-width: 247px) {
+/* 줄 안 정보를 숨기는 기준은 내용이 들어갈 폭 기준이라 컴팩트 재설계 뒤에도 예전 값을 쓴다(낮추면 260px에서 포트 칩이 잘렸다). */
+@container (max-width: 275px) {
   .terminal-row-2l .terminal-sparkline,
   .terminal-row-2l .terminal-ctx-track { display: none; }
   .space-group-head-2l .space-head-diff { display: none; }
@@ -464,7 +465,7 @@
   .terminal-row-2l .terminal-row-sub-right:has(.terminal-port-chip) .terminal-session-model { display: none; }
   .terminal-row-2l .terminal-row-sub:has(.terminal-row-meta) .terminal-row-sub-right:has(.terminal-ctx-mini) .terminal-session-model { display: none; }
 }
-@container (max-width: 216px) {
+@container (max-width: 240px) {
   .terminal-row-2l .terminal-row-age { display: none; }
 }
 .space-group-head.space-group-head-2l,

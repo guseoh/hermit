@@ -2,7 +2,7 @@
 // 위로 올려 읽는 중 새 출력 표시(S5), 스크롤백 보존 설정(S4).
 module.exports = async ({ evaluate, waitFor, sleep, assert, fixtures }) => {
   await evaluate('newDockTerminal(' + JSON.stringify(fixtures[0].cwd) + ').then(() => true)');
-  const pane = 'dockTabs()[0]?.activePane';
+  const pane = 'scratchShellTabs()[0]?.activePane';
   await waitFor(() => evaluate('!!' + pane + '?.running && ' + pane + '.atPrompt === true'), 'scratch shell at prompt');
   const write = text => evaluate(`new Promise(resolve => ${pane}.terminal.write(${JSON.stringify(text)}, resolve)).then(() => true)`);
 
@@ -46,7 +46,7 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fixtures }) => {
     await write('\x1b[3J');
     assert.equal(await evaluate(pane + '.terminal.buffer.active.baseY'), 0, '끄면 기본 동작(지움)');
   } finally {
-    await evaluate('window.hermitTerminalConfig.update({ keepScrollback: false }); closeWorkAreaItems(dockTabs()).then(() => { setDrawer(false); return true; })');
-    await waitFor(() => evaluate('dockTabs().length === 0'), 'scratch cleaned');
+    await evaluate('window.hermitTerminalConfig.update({ keepScrollback: false }); closeWorkAreaItems(scratchShellTabs()).then(() => { setDrawer(false); return true; })');
+    await waitFor(() => evaluate('scratchShellTabs().length === 0'), 'scratch cleaned');
   }
 };

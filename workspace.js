@@ -3390,20 +3390,21 @@ async function closeWorkTab(task, { confirm = true } = {}) {
 //  - 스크래치에 포커스가 있으면 숨기고 작업 영역의 지금 탭으로 포커스를 돌려준다.
 //  - 열려 있지만 포커스가 없으면 마지막 셸로 포커스를 옮긴다.
 //  - 스크래치가 하나도 없으면 선택 화면 없이 기본 셸을 연다(지금 작업의 worktree → 작업 영역의 폴더 → 홈).
+// Ctrl+`: 스크래치 셸 탭으로 가고, 이미 그 탭이면 직전 탭으로 돌아간다. 없으면 새로 연다.
+// 예전 서랍이 열려 있으면(다른 경로로 서랍에 열린 셸) 먼저 닫는다.
+let scratchReturnTab = null;
 async function toggleTerminalPanel() {
-  if (window.scratchNotes?.current) {
-    if (byId('floating-terminal').hidden) window.scratchNotes.show(window.scratchNotes.current);
-    else { setDrawer(false); returnToWorkArea(); }
+  if (!byId('floating-terminal').hidden) { setDrawer(false); returnToWorkArea(); return; }
+  const shells = scratchShellTabs();
+  const here = shells.find(tab => tab === active);
+  if (here) {
+    const back = scratchReturnTab && scratchReturnTab !== here && (tabs.has(scratchReturnTab.id) || noteTabs.has(scratchReturnTab.id)) ? scratchReturnTab : null;
+    if (back?.workArea) activateWorkAreaTab(back);
     return;
   }
-  const panel = byId('floating-terminal');
-  if (!panel.hidden) {
-    if (panel.contains(document.activeElement)) { setDrawer(false); returnToWorkArea(); return; }
-    const pane = dockPane() ?? dockTabs().at(-1)?.activePane;
-    if (pane) { selectTab(pane.tab, true); return; }
-  }
-  const tab = active && !active.workArea ? active : dockTabs().at(-1);
-  if (tab) { setDrawer(true); selectTab(tab); return; }
+  scratchReturnTab = workAreaFor()?.current ?? null;
+  const tab = shells.at(-1);
+  if (tab) { activateWorkAreaTab(tab); return; }
   await newDockTerminal(scratchFolder());
 }
 function scratchFolder() {
@@ -3417,7 +3418,7 @@ function returnToWorkArea() {
 }
 async function openWorkspaceShell(createNew = false) {
   try {
-    const match = createNew ? null : dockTabs().at(-1)?.activePane;
+    const match = createNew ? null : scratchShellTabs().at(-1)?.activePane;
     if (match) {
       selectTab(match.tab, false);
       selectPane(match, true);
@@ -3528,12 +3529,15 @@ tabMenu.addEventListener('toggle', () => {
   tabMenuTrigger?.setAttribute('aria-expanded', String(open));
   if (!open && document.activeElement === document.body) tabMenuTrigger?.focus();
 });
+// 스크래치 셸: 작업과 무관한 셸을 지금 작업 영역의 일반 탭으로 연다(2026-12-20, 예전에는 아래 서랍).
+// 폴더를 주지 않으면 홈 폴더에서 시작한다(Orca 기본값). tab.scratch로 Ctrl+`가 다시 찾는다.
 async function newDockTerminal(folder) {
-  // The floating terminal is task-independent, so new shells start in the home folder (Orca's default).
   scratchChoosing = false;
   const cwd = folder ?? await api.home();
-  setDrawer(true);
-  return openProfileTerminal(cwd, undefined, null);
+  return openProfileTerminal(cwd, undefined, workAreaFor(), true, tab => { tab.scratch = true; });
+}
+function scratchShellTabs() {
+  return [...tabs.values()].filter(tab => tab.scratch && tab.workArea && tabs.has(tab.id));
 }
 
 function menuArea() {

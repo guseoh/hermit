@@ -501,7 +501,7 @@
 }
 
 /* V02.3 & L00.3: <280px hides elapsed time, diff stats, and shortcut kbd first while keeping #num & status */
-@container project-panel (max-width: 249px) {
+@container project-panel (max-width: 279px) {
   #workspaces-panel .project-search #search-tasks,
   #terminal-rows .terminal-row-2l .terminal-age,
   #terminal-rows .space-head-diff {

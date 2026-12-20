@@ -3,7 +3,7 @@
 module.exports = async ({ evaluate, waitFor, sleep, assert, fixtures }) => {
   const original = await evaluate('api.readClipboard()');
   await evaluate('newDockTerminal(' + JSON.stringify(fixtures[0].cwd) + ').then(() => true)');
-  const pane = 'dockTabs()[0]?.activePane';
+  const pane = 'scratchShellTabs()[0]?.activePane';
   await waitFor(() => evaluate('!!' + pane + '?.running && ' + pane + '.atPrompt === true'), 'scratch shell at prompt');
   const task = 'tasks.find(t => t.id === ' + JSON.stringify(fixtures[0].id) + ')';
   try {
@@ -38,7 +38,7 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fixtures }) => {
   } finally {
     await evaluate(`(() => { const t = ${task}; if (t) { delete t.chatLinks; persist(); } contextMenu.hidePopover?.(); return true; })()`).catch(() => {});
     await evaluate('api.copy(' + JSON.stringify(original ?? '') + ')');
-    await evaluate('closeWorkAreaItems(dockTabs()).then(() => { setDrawer(false); return true; })');
-    await waitFor(() => evaluate('dockTabs().length === 0'), 'scratch cleaned');
+    await evaluate('closeWorkAreaItems(scratchShellTabs()).then(() => { setDrawer(false); return true; })');
+    await waitFor(() => evaluate('scratchShellTabs().length === 0'), 'scratch cleaned');
   }
 };
