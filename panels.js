@@ -1067,7 +1067,8 @@ function toggleMaximizedPanel(panel) {
 
 function showWorkAreaTab(tab, area = tab?.workArea) {
   if (!area) return;
-  if (area.current === tab) { renderWorkArea(area); return; }
+  // 이미 현재 탭이어도 숨김은 푼다(어떤 경로로든 현재 탭이 숨겨졌을 때 탭을 눌러 되살릴 수 있게).
+  if (area.current === tab) { if (tab) tab.host.hidden = false; renderWorkArea(area); return; }
   // T07: 가려지는 탭 안에 입력 초점이 있으면 푼다(보이지 않는 터미널로 키가 가지 않게).
   if (area.current?.host.contains(document.activeElement)) document.activeElement.blur();
   if (area.current) area.current.host.hidden = true;

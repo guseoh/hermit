@@ -9,9 +9,9 @@ const read = rel => fs.readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/
 const stylesDir = path.join(root, 'renderer', 'styles');
 const files = ['styles.css', ...fs.readdirSync(stylesDir).filter(n => n.endsWith('.css')).map(n => 'renderer/styles/' + n)];
 
-test('글자 크기 토큰 일곱 단계: 20/16/14/13/12/11/10px', () => {
+test('글자 크기 토큰 일곱 단계(컴팩트): 18/15/13/12/11/10.5/10px', () => {
   const css = read('styles.css');
-  const want = { xl: 20, lg: 16, base: 14, sm: 13, xs: 12, '2xs': 11, '3xs': 10 };
+  const want = { xl: 18, lg: 15, base: 13, sm: 12, xs: 11, '2xs': 10.5, '3xs': 10 };
   for (const [name, px] of Object.entries(want)) assert.match(css, new RegExp(`--text-${name}: ${px}px;`));
 });
 

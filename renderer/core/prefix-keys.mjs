@@ -80,6 +80,14 @@ export function findNeighborPane(rects, currentIndex, direction) {
   return best;
 }
 
+// 접두 키 단축키 안내를 지금 설정에 맞춘다. 접두 키가 꺼져 있으면(기본값) 'Ctrl+B o' 같은 안내를 빼고,
+// 다른 키로 바꿨으면 그 키로 보여 준다. shortcut은 접두 키와 상관없는 단축키(예: Ctrl+Shift+P)다.
+export function prefixHintTitle(base, seq, config, shortcut = '') {
+  const prefix = config?.enabled && config?.key && seq ? config.key + ' ' + seq : '';
+  const keys = [shortcut, prefix].filter(Boolean).join(' / ');
+  return keys ? base + ' (' + keys + ')' : base;
+}
+
 export const prefixHelpRows = [
   ['h / j / k / l', '인접 패인으로 이동'],
   ['| 또는 %', '오른쪽으로 패인 분할'],
@@ -149,7 +157,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     hud.replaceChildren(head, grid);
   }
 
+  // data-prefix-seq가 있는 요소의 title을 지금 접두 키 설정으로 다시 쓴다(data-title-base + data-shortcut).
+  function refreshHints(root = document) {
+    for (const el of root.querySelectorAll('[data-prefix-seq]')) {
+      el.title = prefixHintTitle(el.dataset.titleBase ?? '', el.dataset.prefixSeq, config, el.dataset.shortcut ?? '');
+    }
+  }
+
   function syncBadge() {
+    refreshHints();
     const badge = document.getElementById('status-mode-badge');
     if (!badge) return;
     badge.dataset.mode = mode;
@@ -316,6 +332,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     validKeys,
     defaults,
     get: () => ({ ...config }),
+    refreshHints,
     update(patch) {
       config = normalizePrefixConfig({ ...config, ...patch });
       localStorage.setItem(storageKey, JSON.stringify(config));

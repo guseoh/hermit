@@ -5,9 +5,9 @@
  */
 
 :root {
-  --header-h: 36px;
-  --tabbar-h: 36px;
-  --header-btn: 28px;
+  --header-h: 32px;
+  --tabbar-h: 32px;
+  --header-btn: 26px;
   --subbar-h: 32px;
   --review-tabs-h: 32px;
   --review-target-h: 32px;
@@ -16,8 +16,8 @@
 }
 
 body {
-  --workspaces-width: var(--workspaces-custom, clamp(260px, 20.8vw, 292px));
-  --results-width: var(--results-custom, clamp(280px, 27.8vw, 392px));
+  --workspaces-width: var(--workspaces-custom, clamp(228px, 18.5vw, 268px));
+  --results-width: var(--results-custom, clamp(260px, 25vw, 360px));
   --dock-rail-w: 0px;
   grid-template-areas:
     "chrome chrome terminal caption caption"
@@ -28,13 +28,13 @@ body {
   background: var(--surface-canvas);
 }
 :root[data-ui-density="compact"] {
-  --header-h: 32px;
-  --tabbar-h: 32px;
-  --header-btn: 26px;
+  --header-h: 28px;
+  --tabbar-h: 28px;
+  --header-btn: 24px;
 }
 :root[data-ui-density="relaxed"] {
-  --header-h: 44px;
-  --tabbar-h: 44px;
+  --header-h: 40px;
+  --tabbar-h: 40px;
 }
 body.collapsed-results-panel {
   --results-width: 0px;

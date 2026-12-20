@@ -6,7 +6,7 @@ export const dockTabs = [
     { id: 'execution', buttonId: 'review-execution', icon: 'pipeline', shortLabel: '실행', label: '실행' },
     { id: 'activity', buttonId: 'review-activity', icon: 'session', shortLabel: '활동', label: '활동' }
   ] : []),
-  { id: 'results', buttonId: 'review-results', icon: 'results', shortLabel: '결과', label: '명령 결과', shortcut: 'Ctrl+B o', countId: 'review-results-count' },
+  { id: 'results', buttonId: 'review-results', icon: 'results', shortLabel: '결과', label: '명령 결과', shortcut: '', prefixSeq: 'o', countId: 'review-results-count' },
   { id: 'changes', buttonId: 'review-changes', icon: 'changes', shortLabel: '변경', label: '변경사항', shortcut: 'Ctrl+Shift+G', countId: 'review-changes-count' },
   { id: 'files', buttonId: 'review-files', icon: 'files', shortLabel: '파일', label: '파일 탐색', shortcut: '' },
   { id: 'search', buttonId: 'review-search', icon: 'search', shortLabel: '검색', label: '내용 검색', shortcut: 'Ctrl+Shift+F' },
@@ -91,6 +91,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       btn.classList.add('review-tab-btn');
       btn.dataset.dockTab = item.id;
       btn.title = item.label + (item.shortcut ? ' (' + item.shortcut + ')' : '');
+      if (item.prefixSeq) Object.assign(btn.dataset, { titleBase: item.label, prefixSeq: item.prefixSeq, shortcut: item.shortcut });
       btn.setAttribute('aria-label', item.label);
 
       const iconWrap = document.createElement('span');
@@ -105,6 +106,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       btn.replaceChildren(iconWrap, labelEl);
       tabButtons.push(btn);
     }
+    window.hermitPrefix?.refreshHints?.(tabsNav);
 
     // D03.1: 280~319px 아이콘, 320~399px 선택 명칭만, 400px+ 실제 여유 시 전체 명칭 (넘치면 단계 축약)
     function updateTabLabelMode() {
@@ -168,6 +170,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       btn.className = 'dock-rail-btn';
       btn.dataset.dockTab = item.id;
       btn.title = item.label + (item.shortcut ? ' (' + item.shortcut + ')' : '');
+      if (item.prefixSeq) Object.assign(btn.dataset, { titleBase: item.label, prefixSeq: item.prefixSeq, shortcut: item.shortcut });
       btn.setAttribute('aria-label', item.label);
       btn.setAttribute('aria-pressed', 'false');
 
@@ -225,6 +228,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     };
 
     rail.replaceChildren(group, spacer, quickCopy);
+    window.hermitPrefix?.refreshHints?.(rail);
 
     // 같은 값을 다시 쓰지 않는다: 출력 중 배지 수가 바뀔 때마다 불린다.
     const setAttr = (node, name, value) => { if (node.getAttribute(name) !== value) node.setAttribute(name, value); };

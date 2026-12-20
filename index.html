@@ -33,6 +33,7 @@
 <link rel="stylesheet" href="renderer/styles/dock.css">
 <link rel="stylesheet" href="renderer/styles/workspace.css">
 <link rel="stylesheet" href="renderer/styles/round3.css">
+<link rel="stylesheet" href="renderer/styles/compact.css">
 <script defer src="node_modules/@xterm/xterm/lib/xterm.js"></script>
 <script defer src="node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
 <script defer src="icons.js"></script>
@@ -169,7 +170,7 @@
     <button id="nav-new-terminal" class="icon-button" type="button" title="터미널 열기 (도구·위치·worktree)" aria-label="터미널 열기" data-icon="plus"></button>
   </div>
   <div class="window-center">
-    <button id="window-palette-trigger" type="button" class="window-palette" aria-haspopup="dialog" title="명령·탭·파일 검색 (Ctrl+Shift+P / Ctrl+B g)"><span data-icon="search" aria-hidden="true"></span><span class="window-palette-label">명령 · 탭 · 파일 검색</span><kbd>Ctrl+Shift+P</kbd></button>
+    <button id="window-palette-trigger" type="button" class="window-palette" aria-haspopup="dialog" title="명령·탭·파일 검색 (Ctrl+Shift+P)" data-title-base="명령·탭·파일 검색" data-shortcut="Ctrl+Shift+P" data-prefix-seq="g"><span data-icon="search" aria-hidden="true"></span><span class="window-palette-label">명령 · 탭 · 파일 검색</span><kbd>Ctrl+Shift+P</kbd></button>
   </div>
   <div class="icon-actions window-tools">
     <button id="show-changes" class="icon-button" type="button" aria-controls="results-panel"></button>
@@ -395,7 +396,7 @@
 <footer id="agent-usage" aria-label="사용량 및 시스템 상태">
   <button type="button" id="status-mode-badge" class="status-mode-badge" data-mode="normal" title="리더 키 안내 (Ctrl+B ?)">^B</button>
   <button type="button" id="status-broadcast-badge" class="status-broadcast-badge" hidden title="멀티 패인 동시 입력 중 · 클릭하거나 Ctrl+B B로 해제">BROADCAST</button>
-  <button type="button" id="status-cmd-chip" class="status-cmd-chip" hidden title="최근 명령 결과 보기 (Ctrl+B o)"></button>
+  <button type="button" id="status-cmd-chip" class="status-cmd-chip" hidden title="최근 명령 결과 보기"></button>
   <button type="button" id="usage-button" class="usage-segment usage-all" data-statusbar-widget="usage" aria-haspopup="dialog" aria-expanded="false" aria-label="에이전트 사용량"></button>
   <div class="system-segments">
     <button id="sleep-button" data-statusbar-widget="sleep" type="button" popovertarget="sleep-menu"><span id="sleep-icon"></span><span id="sleep-label">절전 허용</span></button>

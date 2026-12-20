@@ -1009,7 +1009,9 @@ function selectTab(tab, focus = true) {
   if (tab && !tab.workArea) {
     window.scratchNotes?.hide();
     scratchChoosing = false;
-    if (scratchCurrent && scratchCurrent !== tab) scratchCurrent.host.hidden = true;
+    // 분할 터미널은 패널에 붙기 전에 여기를 지나 scratchCurrent가 될 수 있다. 이미 작업 영역에 붙은 탭은 숨기지 않는다
+    // (숨기면 그 패널이 빈 화면이 되고, 현재 탭이라 눌러도 돌아오지 않았다).
+    if (scratchCurrent && scratchCurrent !== tab && !scratchCurrent.workArea) scratchCurrent.host.hidden = true;
     scratchCurrent = tab;
   }
   active = tab ?? null;

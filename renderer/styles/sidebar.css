@@ -87,7 +87,7 @@
   display: none;
 }
 /* 좁은 사이드바(기본 228px 포함)에서는 단축키 칩을 숨겨 안내문이 잘리지 않게 한다(칩 자리 54px를 늘 비워 `검ㅅ`로 잘렸다). */
-@container project-panel (max-width: 270px) {
+@container project-panel (max-width: 243px) {
   #workspaces-panel .project-search #search-tasks {
     display: none;
   }
@@ -501,7 +501,7 @@
 }
 
 /* V02.3 & L00.3: <280px hides elapsed time, diff stats, and shortcut kbd first while keeping #num & status */
-@container project-panel (max-width: 279px) {
+@container project-panel (max-width: 249px) {
   #workspaces-panel .project-search #search-tasks,
   #terminal-rows .terminal-row-2l .terminal-age,
   #terminal-rows .space-head-diff {

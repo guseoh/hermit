@@ -18,7 +18,7 @@ export const promptThemes = ['sora', 'hermit', 'powerline', 'compact', 'profile'
 export const bannerPresets = ['crab', 'hermit-block', 'minimal', 'custom'];
 export const paneGaps = [0, 4, 8];
 // 맨 위 줄(브랜드·작업 탭 줄·창 단추) 높이: UI 밀도를 따른다(꾸미기 2차 분석). shell.css의 --header-h와 같은 값이다.
-export const headerHeights = Object.freeze({ compact: 32, normal: 36, relaxed: 44 });
+export const headerHeights = Object.freeze({ compact: 28, normal: 32, relaxed: 40 });
 // Windows 창 단추(titleBarOverlay)는 화면 배율을 모르므로 CSS 높이에 배율을 곱해 넘긴다.
 export function headerHeight(config = {}) {
   const base = headerHeights[config.uiDensity] ?? headerHeights.normal;
@@ -129,8 +129,18 @@ export function deriveChromeTokens(schemeColors, dark = true) {
   const popover = mixHex(bg, fg, dark ? 0.06 : 0.03);
   const secondary = mixHex(bg, fg, dark ? 0.08 : 0.07);
   const accent = mixHex(bg, fg, dark ? 0.13 : 0.11);
-  const mutedFg = mixHex(fg, bg, 0.38);
-  const faintFg = mixHex(fg, bg, 0.56);
+  // 흐린 글자는 카드 면(--secondary, 글자가 놓이는 가장 진한 면) 위에서 4.5:1을 넘을 때까지 글자색 쪽으로 당긴다.
+  // 밝은 스킴에서 고정 비율(0.38·0.56)만 쓰면 2~4.3:1로 떨어졌다(2026-12-20 점검).
+  const readable = color => {
+    let out = color;
+    for (let i = 0; i < 24 && contrastRatio(out, secondary) < 4.5; i++) out = mixHex(out, fg, 0.12);
+    // 글자색 자체가 모자란 스킴(예: Solarized Dark)은 흰색·검정 쪽으로 더 당긴다.
+    const ink = dark ? '#ffffff' : '#000000';
+    for (let i = 0; i < 24 && contrastRatio(out, secondary) < 4.5; i++) out = mixHex(out, ink, 0.12);
+    return out;
+  };
+  const mutedFg = readable(mixHex(fg, bg, 0.38));
+  const faintFg = readable(mixHex(fg, bg, 0.56));
   const border = mixHex(bg, fg, dark ? 0.10 : 0.13);
   const borderStrong = mixHex(bg, fg, dark ? 0.18 : 0.22);
   return {

@@ -61,3 +61,20 @@ test('findNeighborPane은 2x2 분할 그리드에서 상하좌우 인접 패인�
   assert.equal(findNeighborPane(rects, 3, 'left'), 2);
   assert.equal(findNeighborPane(rects, 3, 'up'), 1);
 });
+
+test('접두 키 안내: 꺼져 있으면 빼고, 켜면 지금 키로 보여 준다(2026-12-20 점검)', async () => {
+  const { prefixHintTitle, defaults } = await load('renderer/core/prefix-keys.mjs');
+  assert.equal(prefixHintTitle('명령 결과', 'o', defaults), '명령 결과');
+  assert.equal(prefixHintTitle('명령 결과', 'o', { enabled: true, key: 'Ctrl+B' }), '명령 결과 (Ctrl+B o)');
+  assert.equal(prefixHintTitle('검색', 'g', { enabled: true, key: 'Alt+Space' }, 'Ctrl+Shift+P'), '검색 (Ctrl+Shift+P / Alt+Space g)');
+  assert.equal(prefixHintTitle('검색', 'g', { enabled: false, key: 'Ctrl+B' }, 'Ctrl+Shift+P'), '검색 (Ctrl+Shift+P)');
+});
+
+test('정적 안내에 Ctrl+B를 박아 두지 않는다: 접두 키 설정을 따르는 data-prefix-seq로 쓴다', () => {
+  const fs = require('node:fs');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert.doesNotMatch(html, /title="[^"]*\(Ctrl\+B o\)"/);
+  assert.match(html, /data-prefix-seq="g"/);
+  const rail = fs.readFileSync(path.join(__dirname, '..', 'renderer/views/dock-rail.mjs'), 'utf8');
+  assert.doesNotMatch(rail, /shortcut: 'Ctrl\+B/);
+});

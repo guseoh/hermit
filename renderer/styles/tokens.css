@@ -42,18 +42,19 @@
   /* ── Typography Scale (V08.3) ────────────────────────────────────────── */
   --font-ui: "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
   --font-code: "Cascadia Mono", Consolas, "Malgun Gothic", monospace;
-  --text-title-size: 18px;
-  --text-title-lh: 26px;
-  --text-row-size: 14px;
-  --text-row-lh: 21px;
-  --text-sub-size: 13px;
-  --text-sub-lh: 20px;
-  --text-meta-size: 12px;
-  --text-meta-lh: 18px;
-  --text-code-size: 14px;
-  --text-code-lh: 24px;
-  --text-chat-size: 15px;
-  --text-chat-lh: 26px;
+  /* 컴팩트 재설계(2026-12-20): 예전 18/14/13/12/14/15px에서 한 단계씩 줄였다. */
+  --text-title-size: 16px;
+  --text-title-lh: 23px;
+  --text-row-size: 13px;
+  --text-row-lh: 19px;
+  --text-sub-size: 12px;
+  --text-sub-lh: 18px;
+  --text-meta-size: 11px;
+  --text-meta-lh: 16px;
+  --text-code-size: 13px;
+  --text-code-lh: 21px;
+  --text-chat-size: 14px;
+  --text-chat-lh: 23px;
 
   /* ── Spacing (4px grid), Radii (6/10/16px) & Layout Metrics ──────────── */
   --space-1: 4px;
@@ -144,13 +145,19 @@
   --ink-primary: #18181b;
   --ink-secondary: #52525b;
   --ink-muted: #5b5b64;          /* 면 세트 4종 L1·L2 위에서도 4.5:1 이상 */
+  --diff-add-bg: #e6f7ee;
+  --diff-del-bg: #fdecef;
+  --focus-ring: 2px solid #1d6fe2;
+}
+
+/* 밝게의 상태색은 크롬 동기화(data-sync-chrome, 기본 면 세트 '스킴 따르기')와 상관없이 적용한다.
+ * 동기화는 면·글자 토큰만 스킴에서 뽑고 상태색은 건드리지 않아서, 예전처럼 위 블록(:not(sync))에만 두면
+ * 기본 설정의 밝게에서 다크 값(#ff99a3·#ffd08a)이 남아 대비가 1.4~2:1까지 떨어졌다(2026-12-20 점검). */
+:root[data-theme=light] {
   --state-working: #1d6fe2;
   --state-done: #15803d;
   --state-waiting: #b45309;
   --state-failed: #dc2626;
-  --diff-add-bg: #e6f7ee;
-  --diff-del-bg: #fdecef;
-  --focus-ring: 2px solid #1d6fe2;
 }
 
 /* 밝게에서도 옛 이름을 v4 면 토큰에 잇는다(예전에는 styles.css의 옛 밝은 값이 따로 남아 면 세트가 닿지 않았다).
