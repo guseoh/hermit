@@ -1378,6 +1378,7 @@ function buildSpaceTreeNodes(ordered, { filtering = false, chats = [] } = {}) {
           tasksSidebar();
         },
         onSpawn: () => newShellTab(group.folder, workAreaFor()),
+        onWorktree: () => openLaunchDialog(workAreaFor(), group.folder, { worktree: true }),
         onMore: moreEl => {
           const rect = moreEl.getBoundingClientRect();
           showProjectMenu(metaKey, group.folder, group.project, rect.right - 200, rect.bottom + 2);
@@ -1821,6 +1822,8 @@ function showProjectMenu(key, folder, name, x, y) {
     [isPinned ? '상단 고정 해제' : '상단에 고정', () => { spaceApi?.set(key, { pinned: !isPinned }); tasksSidebar(); }],
     ['아이콘·색상 꾸미기…', () => openSpaceCustomizer(key, name)],
     ['worktree 환경 설정…', () => showWorktreeSetup(folder)],
+    // v2 C4: 명령이 돌지 않고 보이지 않는 셸만 묻고 닫는다(sidebar-cleanup.mjs).
+    ...(window.hermitSidebarCleanup ? [[`유휴 셸 닫기 (${window.hermitSidebarCleanup.candidates(folder).length})`, () => window.hermitSidebarCleanup.closeIdle(folder, name)]] : []),
     ['실행 프로필…', () => showRunProfiles(folder)],
     null,
     ['폴더 경로 복사', async () => { await api.copy(folder); toast('경로를 복사했습니다.', { kind: 'info', timeout: 2000 }); }],

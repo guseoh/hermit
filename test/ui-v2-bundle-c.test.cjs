@@ -78,3 +78,35 @@ test('C3: 런치패드는 최근 작업 카드 4개와 아이콘 CLI 칩(agy 포
   assert.match(block, /\.welcome-recent-card \{/);
   assert.doesNotMatch(block.slice(0, block.indexOf('/* Mission')), /#[0-9a-f]{3,6}\b|gradient/i);
 });
+
+test('C4: 유휴 셸 정리는 보이는 탭·에이전트·실행 중·미확인 결과·작업 세션을 빼고 고른다', async () => {
+  const { idleShellTabs, isUnder } = await import('../renderer/views/sidebar-cleanup.mjs');
+  const shell = (extra = {}) => ({ launcher: 'shell', cwd: 'C:\\work\\app', ...extra });
+  const tab = (name, panes, extra = {}) => ({ name, panes, ...extra });
+  const list = [
+    tab('idle', [shell()]),
+    tab('sub', [shell({ promptDirectory: 'C:/work/app/src' })]),
+    tab('visible', [shell()], { visibleNow: true }),
+    tab('agent', [shell({ agentState: 'started' })]),
+    tab('claude', [{ launcher: 'claude', cwd: 'C:\\work\\app' }]),
+    tab('running', [shell({ commandRunning: { text: 'npm test' } })]),
+    tab('unseen', [shell({ lastResult: { ok: false, seen: false } })]),
+    tab('task', [shell()], { task: { id: 't' } }),
+    tab('other', [shell({ cwd: 'C:\\work\\apple' })]),
+    tab('exited-agent', [{ launcher: 'codex', exited: true, cwd: 'C:\\work\\app' }])
+  ];
+  const picked = idleShellTabs(list, 'c:/work/app/', { visible: t => Boolean(t.visibleNow) }).map(t => t.name);
+  assert.deepEqual(picked, ['idle', 'sub', 'exited-agent']);
+  assert.equal(isUnder('C:\\work\\apple', 'C:\\work\\app'), false);
+});
+
+test('C4: 프로젝트 머리줄에 worktree 단추, 메뉴에 유휴 셸 닫기를 둔다', () => {
+  const head = read('renderer/views/sidebar-project-head.mjs');
+  assert.match(head, /space-group-worktree/);
+  assert.match(head, /head\.append\(wt, spawn, more\)/);
+  const ws = read('workspace.js');
+  assert.match(ws, /onWorktree: \(\) => openLaunchDialog\(workAreaFor\(\), group\.folder, \{ worktree: true \}\)/);
+  assert.match(ws, /유휴 셸 닫기 \(/);
+  assert.match(read('index.html'), /renderer\/views\/sidebar-cleanup\.mjs/);
+  assert.match(read('renderer/styles/terminal-list.css'), /\.space-group-worktree \{ right: 48px; \}/);
+});
