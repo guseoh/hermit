@@ -23,8 +23,8 @@ test('D2: 배지는 비었거나 0이면 숨기고 99를 넘으면 99+', async (
   assert.equal(badgeText('120'), '99+');
   assert.equal(badgeText('2/5'), '2/5', '진행 N/M은 그대로');
   const shell = read('renderer/styles/shell.css');
-  assert.match(shell, /\.review-tab-count\[data-show="false"\] \{\n  display: none;/);
-  assert.doesNotMatch(shell, /\.review-tab-count \{\n  position: static;\n  inset: auto;\n  transform: none;\n  display: none;/, '배지를 통째로 숨기던 규칙은 없어야 한다');
+  assert.match(shell, /\.review-tab-count\[data-show="false"\] \{\r?\n  display: none;/);
+  assert.doesNotMatch(shell, /\.review-tab-count \{\r?\n  position: static;\r?\n  inset: auto;\r?\n  transform: none;\r?\n  display: none;/, '배지를 통째로 숨기던 규칙은 없어야 한다');
 });
 
 test('V4: 대기·실패 줄에만 옅은 상태색 배경', () => {
