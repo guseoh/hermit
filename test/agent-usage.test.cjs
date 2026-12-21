@@ -122,3 +122,21 @@ test('한도 의미(Phase 4): 출처는 에이전트마다 적고, 15분 넘은 
   for (const provider of ['claude', 'codex', 'agy']) assert.ok(limitSources[provider]);
   assert.match(limitSources.claude, /로컬 토큰 기록은 별도/);
 });
+
+test('Ricing v2 Phase 2: formatBlockGauge 및 formatCompactUsageWindow 블록 게이지·리셋 결합', async () => {
+  const { formatBlockGauge, formatCompactUsageWindow } = await load();
+  assert.equal(formatBlockGauge(100, 5), '█████');
+  assert.equal(formatBlockGauge(71, 5), '███▓░');
+  assert.equal(formatBlockGauge(18, 5), '█░░░░');
+  assert.equal(formatBlockGauge(0, 5), '░░░░░');
+  const nowMs = 1000 * 1000;
+  const reset3d = 1000 + 3 * 86400 + 60;
+  assert.equal(
+    formatCompactUsageWindow({ label: 'wk', usedPercent: 29, resetsAtSec: reset3d, mode: 'remaining', gaugeStyle: 'block', showReset: true, nowMs }),
+    'wk ███▓░ 71% (3d)'
+  );
+  assert.equal(
+    formatCompactUsageWindow({ label: 'wk', usedPercent: 29, resetsAtSec: reset3d, mode: 'remaining', gaugeStyle: 'text', showReset: false, nowMs }),
+    'wk 71%'
+  );
+});

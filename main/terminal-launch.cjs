@@ -21,16 +21,22 @@ function promptArgs({ launcher = 'shell', promptScript, hookSettingsFile = null,
 }
 
 // HERMIT_ENV=1 / HERMIT_PANE_ID / HERMIT_SPACE: 관리 터미널 표식과 자기 자신 식별(세션 오조작 방지).
+// HERMIT_THEME / HERMIT_SCHEME / HERMIT_ACCENT: CLI 내부 테마 브리지(Ricing v2).
 // HERMIT_STATUS_FILE: 터미널 안의 hermit 명령이 이 앱(개발 실행이면 그 데이터 폴더)의 상태 파이프를 찾게 한다.
 // HERMIT_PROMPT_ACCENT: '소라' 프롬프트의 강조색 두 단('r;g;b|r;g;b', window-chrome.cjs promptAccentValue). 없으면 ANSI 색으로 그린다.
-function terminalEnv({ id, cwd, promptTheme = 'sora', promptAccent = '', statusFile = null, base = process.env, extra = {} }) {
+function terminalEnv({ id, cwd, promptTheme = 'sora', promptAccent = '', appTheme = 'dark', scheme = 'auto', statusFile = null, base = process.env, extra = {} }) {
   const spaceName = cwd ? path.basename(String(cwd).replace(/[\\/]+$/, '')) : '';
+  const safeTheme = appTheme === 'light' ? 'light' : 'dark';
+  const safeScheme = typeof scheme === 'string' && /^[a-z0-9_-]{1,40}$/i.test(scheme) ? scheme : 'auto';
   return {
     ...base,
     TERM: 'xterm-256color',
     COLORTERM: 'truecolor',
     HERMIT_ENV: '1',
     HERMIT_PANE_ID: id,
+    HERMIT_THEME: safeTheme,
+    HERMIT_SCHEME: safeScheme,
+    ...(promptAccent ? { HERMIT_ACCENT: promptAccent } : {}),
     ...(spaceName ? { HERMIT_SPACE: spaceName } : {}),
     HERMIT_PROMPT_THEME: promptTheme,
     ...(promptAccent ? { HERMIT_PROMPT_ACCENT: promptAccent } : {}),

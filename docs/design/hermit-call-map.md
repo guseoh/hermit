@@ -61,7 +61,7 @@
 
 <!-- call-map:begin (scripts/call-map.cjs가 생성 · 손으로 고치지 않는다) -->
 
-### IPC 채널 259개
+### IPC 채널 266개
 
 |채널|종류|preload API|메인 처리|메인 발신|렌더러 호출처|
 |---|---|---|---|---|---|
@@ -123,7 +123,7 @@
 |`conversation-list`|invoke|conversationList|main/ipc/conversations.cjs|—|renderer/views/chat-tab.mjs, renderer/views/issue-list.mjs|
 |`conversation-load`|invoke|conversationLoad|main/ipc/conversations.cjs|—|renderer/views/chat-tab.mjs, renderer/views/dag-view.mjs, renderer/views/issue-list.mjs, renderer/views/pr-links.mjs|
 |`conversation-save`|invoke|conversationSave|main/ipc/conversations.cjs|—|renderer/views/chat-tab.mjs|
-|`copy`|invoke|copy|main.cjs|—|panels.js, renderer.js, renderer/core/chat-bridge.mjs, renderer/core/markdown.mjs 외 18|
+|`copy`|invoke|copy|main.cjs|—|panels.js, renderer.js, renderer/core/chat-bridge.mjs, renderer/core/markdown.mjs 외 19|
 |`dag-fetch-pr-head`|invoke|dagFetchPrHead|main/ipc/dag.cjs|—|renderer/views/pr-links.mjs|
 |`dag-inspect-merge`|invoke|dagInspectMerge|main/ipc/dag.cjs|—|renderer/agents/dag-runner.mjs|
 |`dag-integrate`|invoke|dagIntegrate|main/ipc/dag.cjs|—|renderer/agents/dag-runner.mjs|
@@ -222,6 +222,7 @@
 |`open-link`|invoke|openLink|main.cjs|—|renderer/core/chat-bridge.mjs, renderer/core/markdown.mjs, renderer/core/terminal-config.mjs, renderer/views/pdf-view.mjs|
 |`open-local-preview`|invoke|openLocalPreview|main.cjs|—|renderer/views/port-banner.mjs, workbench-tools.js|
 |`open-markdown-note`|invoke|openMarkdownNote|main.cjs|—|workbench-tools.js|
+|`output-read`|invoke|outputRead|main.cjs|—|renderer/views/scroll-overlay.mjs|
 |`pipeline-list`|invoke|pipelineList|main.cjs|—|renderer/agents/dag-runner.mjs, renderer/agents/orchestrator.mjs|
 |`pipeline-problems`|invoke|pipelineProblems|main.cjs|—|renderer/agents/orchestrator.mjs|
 |`pipeline-receipt-add`|invoke|pipelineReceiptAdd|main.cjs|—|renderer/agents/dag-runner.mjs|
@@ -271,7 +272,7 @@
 |`save`|invoke|save|main.cjs|—|renderer.js|
 |`save-markdown-note`|invoke|saveMarkdownNote|main.cjs|—|workbench-tools.js|
 |`scrollback-list`|invoke|scrollbackList|main.cjs|—|workspace.js|
-|`scrollback-load`|invoke|scrollbackLoad|main.cjs|—|workbench-tools.js, workspace.js|
+|`scrollback-load`|invoke|scrollbackLoad|main.cjs|—|renderer/views/scroll-overlay.mjs, workbench-tools.js, workspace.js|
 |`scrollback-save`|invoke|scrollbackSave|main.cjs|—|workspace.js|
 |`service-adopt`|event|onServiceAdopt|—|main.cjs|workspace.js|
 |`service-attach`|invoke|serviceAttach|main.cjs|—|renderer.js|
@@ -306,6 +307,12 @@
 |`theme-get`|invoke|themeGet|main/ipc/theme.cjs|—|—|
 |`theme-import`|invoke|themeImport|main/ipc/presets.cjs|—|renderer/views/settings-hub.mjs|
 |`theme-set`|invoke|themeSet|main/ipc/theme.cjs|—|renderer/core/theme.mjs|
+|`theme:clearBackground`|invoke|clearBackground|main/ipc/theme.cjs|—|renderer/views/settings-hub.mjs|
+|`theme:openUserCssDir`|invoke|openUserCssDir|main/ipc/theme.cjs|—|renderer/views/settings-hub.mjs|
+|`theme:pickBackground`|invoke|pickBackground|main/ipc/theme.cjs|—|renderer/views/settings-hub.mjs|
+|`theme:readBackground`|invoke|readBackground|main/ipc/theme.cjs|—|renderer/core/ricing.mjs|
+|`theme:readUserCss`|invoke|readUserCss|main/ipc/theme.cjs|—|renderer/core/ricing.mjs, renderer/views/settings-hub.mjs|
+|`theme:writeUserCss`|invoke|writeUserCss|main/ipc/theme.cjs|—|renderer/views/settings-hub.mjs|
 |`tray-state`|invoke|setTrayState|main.cjs|—|workspace.js|
 |`tree-report`|invoke|treeReport|main.cjs|—|renderer/views/compare.mjs|
 |`update-check`|invoke|checkForUpdate|main/ipc/updates.cjs|—|renderer/views/settings-hub.mjs|

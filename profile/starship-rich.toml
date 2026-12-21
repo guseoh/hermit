@@ -1,0 +1,63 @@
+# Hermit 내장 Nerd Font Starship 프리셋 (SymbolsNerdFontMono-Regular.woff2 번들 전제)
+# HERMIT_THEME / HERMIT_SCHEME / HERMIT_ACCENT / HERMIT_PANE_ID 환경 변수와 함께 사용한다.
+"$schema" = 'https://starship.rs/config-schema.json'
+
+add_newline = false
+command_timeout = 800
+format = "$os$directory$git_branch$git_status$nodejs$java$python$rust$cmd_duration$line_break$character"
+
+[os]
+disabled = false
+style = "bold blue"
+
+[os.symbols]
+Windows = " "
+Macos = " "
+Linux = " "
+
+[directory]
+truncation_length = 4
+truncate_to_repo = true
+read_only = " 󰌾"
+format = "[ $path]($style)[$read_only]($read_only_style) "
+style = "bold cyan"
+
+[git_branch]
+symbol = " "
+format = "[$symbol$branch]($style) "
+style = "bold purple"
+
+[git_status]
+format = '([$all_status$ahead_behind]($style) )'
+style = "yellow"
+
+[nodejs]
+symbol = " "
+format = "[$symbol$version]($style) "
+detect_files = ["package.json"]
+detect_extensions = []
+style = "green"
+
+[java]
+symbol = " "
+format = "[$symbol$version]($style) "
+style = "red"
+
+[python]
+symbol = " "
+format = "[$symbol$version]($style) "
+style = "yellow"
+
+[rust]
+symbol = " "
+format = "[$symbol$version]($style) "
+style = "bold red"
+
+[cmd_duration]
+min_time = 1500
+format = "[󰔟 $duration]($style) "
+style = "dimmed white"
+
+[character]
+success_symbol = "[❯](bold green)"
+error_symbol = "[❯](bold red)"

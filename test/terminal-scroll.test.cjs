@@ -38,3 +38,28 @@ test('이전 기록 경계: 표식(구분선) 다음 줄부터, 잘려 나갔으
   assert.equal(historyStartRow({ line: -1, isDisposed: true }, 40), 40);
   assert.equal(historyStartRow(null, 0), 0);
 });
+
+test('Ricing v2: 대체 화면 altScrollMode=copy-overlay 휠 진입 규칙 및 레일·하단 탈출 계산', async () => {
+  const { wheelAction, railMetrics, nextBottomWheelExit } = await load();
+  assert.equal(wheelAction({ buffer: 'alternate', shift: true, altScrollMode: 'copy-overlay' }), 'copy-overlay');
+  assert.equal(wheelAction({ buffer: 'alternate', shift: true, mouseTracking: 'any', altScrollMode: 'copy-overlay' }), 'copy-overlay');
+  assert.equal(wheelAction({ buffer: 'alternate', altScrollMode: 'copy-overlay', deltaY: -120 }), 'copy-overlay');
+  assert.equal(wheelAction({ buffer: 'alternate', altScrollMode: 'copy-overlay', altScrollArrows: true, deltaY: 120 }), 'arrows');
+  assert.equal(wheelAction({ buffer: 'alternate', mouseTracking: 'vt200', altScrollMode: 'copy-overlay', deltaY: -120 }), 'app');
+  assert.equal(wheelAction({ buffer: 'alternate', altScrollMode: 'arrows', deltaY: -120 }), 'arrows');
+  assert.equal(wheelAction({ buffer: 'alternate', altScrollMode: 'app', deltaY: -120 }), 'block');
+  assert.equal(wheelAction({ buffer: 'alternate', mouseTracking: 'any', altScrollMode: 'app', deltaY: -120 }), 'app');
+
+  const mid = railMetrics({ scrollTop: 500, scrollHeight: 1500, viewportHeight: 500, trackHeight: 200 });
+  assert.equal(mid.scrollable, true);
+  assert.equal(mid.percent, 50);
+  assert.ok(mid.thumbHeight >= 24 && mid.thumbTop > 0);
+  const flat = railMetrics({ scrollTop: 0, scrollHeight: 300, viewportHeight: 500, trackHeight: 200 });
+  assert.equal(flat.scrollable, false);
+  assert.equal(flat.percent, 100);
+
+  assert.deepEqual(nextBottomWheelExit(0, { atBottom: true, deltaY: 100 }), { count: 1, exit: false });
+  assert.deepEqual(nextBottomWheelExit(1, { atBottom: true, deltaY: 100 }), { count: 2, exit: true });
+  assert.deepEqual(nextBottomWheelExit(1, { atBottom: false, deltaY: 100 }), { count: 0, exit: false });
+  assert.deepEqual(nextBottomWheelExit(1, { atBottom: true, deltaY: -100 }), { count: 0, exit: false });
+});

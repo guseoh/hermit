@@ -47,6 +47,45 @@ export function limitSeverity(usedPercent) {
   return 'normal';
 }
 
+// 상태바 블록 게이지(순수 함수): 100% → █████, 71% → ███▓░, 18% → █░░░░.
+export function formatBlockGauge(percent, width = 5) {
+  if (!Number.isFinite(percent)) return '';
+  const w = Math.max(1, Math.round(width));
+  const clamped = Math.max(0, Math.min(100, percent));
+  const exact = (clamped / 100) * w;
+  let full = Math.floor(exact);
+  const rem = exact - full;
+  let partial = '';
+  if (full < w) {
+    if (rem >= 0.75) full += 1;
+    else if (rem >= 0.3) partial = '▓';
+  }
+  const empty = Math.max(0, w - full - (partial ? 1 : 0));
+  return '█'.repeat(full) + partial + '░'.repeat(empty);
+}
+
+export function formatCompactUsageWindow({
+  label = '5h',
+  usedPercent,
+  resetsAtSec,
+  mode = 'remaining',
+  gaugeStyle = 'block',
+  showReset = true,
+  nowMs = Date.now(),
+  width = 5
+} = {}) {
+  const pct = displayPercent(usedPercent, mode);
+  if (pct === null) return `${label} —`;
+  const parts = [label];
+  if (gaugeStyle === 'block') parts.push(formatBlockGauge(pct, width));
+  parts.push(`${pct}%`);
+  if (showReset) {
+    const rel = formatResetRelative(resetsAtSec, nowMs, true);
+    if (rel) parts.push(`(${rel})`);
+  }
+  return parts.join(' ');
+}
+
 export function formatResetRelative(resetsAtSec, nowMs = Date.now(), compact = false) {
   if (!Number.isFinite(resetsAtSec) || resetsAtSec <= 0) return '';
   const diffMin = Math.max(0, Math.round((resetsAtSec * 1000 - nowMs) / 60000));
@@ -223,6 +262,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   function agentPart(provider, active) {
     const meta = PROVIDER_META[provider];
     const entry = effectiveEntry(provider);
+    const sbCfg = window.hermitStatusbar?.getConfig?.() ?? { gaugeStyle: 'block', showReset: true };
     const part = el('span', 'usage-agent');
     part.dataset.provider = provider;
     if (provider === active) part.dataset.active = 'true';
@@ -231,24 +271,32 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     mark.setAttribute('aria-hidden', 'true');
     setPanelIcon(mark, provider === 'claude' ? 'claude-logo' : provider === 'codex' ? 'openai-logo' : 'sparkles');
     part.append(mark, el('span', 'usage-name', provider === 'agy' ? 'agy' : meta.name));
+    const renderWin = (cls, label, win) => {
+      const info = windowText(win);
+      const node = el('span', cls);
+      node.append(el('span', 'usage-label', label));
+      if (info.pct !== null) {
+        const block = el('span', 'usage-block-gauge', formatBlockGauge(info.pct, 5));
+        block.setAttribute('aria-hidden', 'true');
+        if (info.severity) block.dataset.severity = info.severity;
+        node.append(block);
+      }
+      node.append(miniBar(info.pct, info.severity));
+      node.append(el('span', 'usage-pct', info.text));
+      const rel = sbCfg.showReset && win?.resetsAt ? formatResetRelative(win.resetsAt, Date.now(), true) : '';
+      if (rel) node.append(el('span', 'usage-reset', `(${rel})`));
+      if (info.severity) node.dataset.severity = info.severity;
+      return { node, info, rel };
+    };
     let summary;
     if (entry.status === 'ok') {
-      const session = windowText(entry.session);
-      const weekly = windowText(entry.weekly);
-      const five = el('span', 'usage-5h');
-      five.append(el('span', 'usage-label', '5h'));
-      five.append(miniBar(session.pct, session.severity));
-      five.append(el('span', 'usage-pct', session.text));
-      if (session.severity) five.dataset.severity = session.severity;
-      const week = el('span', 'usage-week');
-      week.append(el('span', 'usage-label', '주'));
-      week.append(miniBar(weekly.pct, weekly.severity));
-      week.append(el('span', 'usage-pct', weekly.text));
-      if (weekly.severity) week.dataset.severity = weekly.severity;
-      part.append(five, week);
+      const five = renderWin('usage-5h', '5h', entry.session);
+      const week = renderWin('usage-week', '주', entry.weekly);
+      part.append(five.node, week.node);
       const tight = tightestWindow(entry);
       if (tight) part.dataset.severity = limitSeverity(tight.usedPercent);
-      summary = '5시간 ' + session.text + ' · 주간 ' + weekly.text + ' ' + modeSuffix();
+      const weekReset = week.rel ? ` (${week.rel})` : '';
+      summary = '5시간 ' + five.info.text + ' · 주간 ' + week.info.text + weekReset + ' ' + modeSuffix();
       // 오래된 조회 값은 흐리게 하고 언제 값인지 알린다(지금 값처럼 보이지 않게).
       const fresh = freshness(entry.updatedAt);
       if (fresh) summary += ' · ' + fresh.text;
@@ -303,6 +351,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   let activeFrame = 0;
   const scheduleActive = () => { cancelAnimationFrame(activeFrame); activeFrame = requestAnimationFrame(renderStatusBar); };
   document.addEventListener('focusin', scheduleActive);
+  document.addEventListener('hermit-statusbar-change', () => renderStatusBar());
   api.onRunUpdate?.(scheduleActive);
 
   function renderPopover({ resetScroll = false } = {}) {

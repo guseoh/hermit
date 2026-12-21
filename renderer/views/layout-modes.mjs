@@ -1,11 +1,17 @@
-// Phase 5: Herdr식 4종 워크스페이스 레이아웃 모드(1:mux · 2:board · 3:mission · 4:review).
+// Phase 5 + Ricing v2: 워크스페이스 레이아웃 모드(mux · board · mission · review · deck).
 export const storageKey = 'hermit-layout-mode-v1';
-export const modes = ['mux', 'board', 'mission', 'review'];
+export const modes = ['mux', 'board', 'mission', 'review', 'deck'];
 
 export const modeLabels = Object.freeze({ mux: '터미널', board: '세션 현황판', mission: '미션', review: '검토' });
 
 export function normalizeLayoutMode(value) {
   return modes.includes(value) ? value : 'mux';
+}
+
+export function nextDeckIndex(currentIndex = 0, delta = 1, total = 0) {
+  if (!Number.isInteger(total) || total <= 0) return -1;
+  const idx = Number.isInteger(currentIndex) && currentIndex >= 0 ? currentIndex : 0;
+  return (idx + delta + total) % total;
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
@@ -67,10 +73,44 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     } else if (current === 'review') {
       document.body.classList.add('diff-wide');
       if (typeof openReview === 'function') openReview('changes');
+    } else if (current === 'deck') {
+      document.body.classList.remove('diff-wide');
+      const area = workAreaFor?.();
+      if (area?.current?.agentsBoard) {
+        const termTab = orderedAreaTabs(area).find(t => t.panes);
+        if (termTab) activateWorkAreaTab(termTab);
+      }
     }
     scheduleFit?.();
     return current;
   }
+
+  function stepDeck(delta) {
+    if (current !== 'deck' || typeof leaves !== 'function') return;
+    const all = leaves();
+    if (all.length < 2) return;
+    const curPanel = workAreaFor?.()?.panel;
+    const curIdx = all.indexOf(curPanel);
+    const nextIdx = nextDeckIndex(curIdx, delta, all.length);
+    const target = all[nextIdx];
+    if (!target) return;
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches || document.documentElement.dataset.motion === 'off';
+    target.scrollIntoView?.({ behavior: reduced ? 'auto' : 'smooth', inline: 'start', block: 'nearest' });
+    focusWorkspacePanel?.(target);
+    target.workArea?.current?.activePane?.terminal?.focus?.();
+  }
+
+  window.addEventListener('keydown', event => {
+    if (current !== 'deck' || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (document.querySelector('dialog[open]')) return;
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      stepDeck(-1);
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      stepDeck(1);
+    }
+  });
 
   function cycle() {
     const next = modes[(modes.indexOf(current) + 1) % modes.length];
@@ -83,5 +123,5 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   setInterval(() => { if (!document.hidden && current === 'mission') renderMissionBar(); }, 2000);
   syncButtons();
 
-  window.hermitLayoutModes = { storageKey, modes, modeLabels, get: () => current, set: setMode, cycle, renderMissionBar };
+  window.hermitLayoutModes = { storageKey, modes, modeLabels, get: () => current, set: setMode, cycle, stepDeck, renderMissionBar };
 }

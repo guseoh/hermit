@@ -5,7 +5,7 @@ import {
   ensureCapabilities,
   ensureCliConfig,
   makeContextRingSvg,
-  modelDisplayLabel, renderModelLabel,
+  modelDisplayLabel,
   isModelMismatch,
   effortShortLabel,
   createModelPopoverController,
@@ -16,6 +16,41 @@ export const AGENT_STRIP_KEY = 'hermit-agent-strip-v1';
 export const AGENT_STRIP_COMPACT_KEY = 'hermit-agent-strip-compact-v1';
 export const NARROW_STRIP_PX = 440;
 export const COMPACT_STRIP_PX = 640;
+
+export const NOISE_LABELS = new Set(['추론 미확인', '세션 기록 미지원', '활동 미확인']);
+export function isNoiseLabel(text) {
+  return NOISE_LABELS.has(String(text ?? '').trim());
+}
+
+export function formatMiniGauge(pct, width = 5) {
+  if (!Number.isFinite(pct)) return '';
+  const w = Math.max(1, Math.round(width));
+  const clamped = Math.max(0, Math.min(100, pct));
+  const exact = (clamped / 100) * w;
+  let full = Math.floor(exact);
+  const rem = exact - full;
+  let partial = '';
+  if (full < w) {
+    if (rem >= 0.75) full += 1;
+    else if (rem >= 0.3) partial = '▓';
+  }
+  const empty = Math.max(0, w - full - (partial ? 1 : 0));
+  return '█'.repeat(full) + partial + '░'.repeat(empty);
+}
+
+export function formatElapsedShort(since, now = Date.now()) {
+  if (!Number.isFinite(since) || since <= 0) return '';
+  const sec = Math.max(0, Math.floor((now - since) / 1000));
+  if (sec < 60) return `${sec}s`;
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min}m${String(sec % 60).padStart(2, '0')}s`;
+  return `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}m`;
+}
+
+export function effortTone(effort) {
+  const key = String(effort ?? '').trim().toLowerCase();
+  return ['high', 'xhigh', 'max'].includes(key) ? 'high' : 'active';
+}
 
 export function stripDensityForWidth(width) {
   if (!Number.isFinite(width) || width <= 0) return 'full';
@@ -115,6 +150,7 @@ export function formatHudDetail({ provider = '', item = null, session = null, co
     parts.push('경과: ' + (elapsedSec < 60 ? `${elapsedSec}초` : `${Math.floor(elapsedSec / 60)}분 ${elapsedSec % 60}초`));
   }
   parts.push('연결: ' + (connected ? '연결됨' : '연결 끊김'));
+  if (!session?.effort) parts.push('추론 미확인');
   if (provider === 'agy') parts.push('세션 기록 미지원(터미널 CLI 전용)');
   return parts.join(' · ');
 }
@@ -137,7 +173,7 @@ export function formatStripContext(session) {
   const title = win
     ? `컨텍스트 ${pct}% (${tokens.toLocaleString()} / ${win.toLocaleString()}) · 클릭해 세션 정보 보기`
     : `컨텍스트 ${tokens.toLocaleString()} 토큰 · 클릭해 세션 정보 보기`;
-  return { pct, shortLabel, detailLabel, level, title };
+  return { pct, gauge: formatMiniGauge(pct, 5), shortLabel, detailLabel, level, title };
 }
 
 export function formatStripUsage(provider, session) {
@@ -145,6 +181,7 @@ export function formatStripUsage(provider, session) {
     return {
       text: '세션 기록 미지원',
       muted: true,
+      hidden: true,
       tooltip: 'agy는 로컬 세션 기록을 제공하지 않습니다'
     };
   }
@@ -291,10 +328,26 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     modelBtn.setAttribute('aria-expanded', 'false');
     const modelText = document.createElement('span');
     modelText.className = 'agent-strip-label';
+    const modelNameEl = document.createElement('span');
+    modelNameEl.className = 'cmp-model-name';
+    const effortChipEl = document.createElement('span');
+    effortChipEl.className = 'cmp-model-level agent-strip-effort';
+    effortChipEl.hidden = true;
+    modelText.append(modelNameEl, effortChipEl);
     const modelCaret = document.createElement('span');
     modelCaret.className = 'agent-strip-caret';
     modelCaret.textContent = '▾';
     modelBtn.append(modelText, modelCaret);
+
+    const branchChip = document.createElement('span');
+    branchChip.className = 'agent-strip-branch';
+    branchChip.hidden = true;
+    const branchIcon = document.createElement('span');
+    branchIcon.className = 'agent-strip-ico';
+    window.setPanelIconSvg?.(branchIcon, 'branch');
+    const branchText = document.createElement('span');
+    branchText.className = 'agent-strip-branch-label';
+    branchChip.append(branchIcon, branchText);
 
     const permBtn = document.createElement('button');
     permBtn.type = 'button';
@@ -314,7 +367,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     statusBadge.className = 'agent-strip-switch-status';
     statusBadge.hidden = true;
 
-    leftGroup.append(stateHost, brandHost, modelBtn, permBtn, statusBadge);
+    leftGroup.append(stateHost, brandHost, modelBtn, branchChip, permBtn, statusBadge);
 
     const sepCtx = document.createElement('span');
     sepCtx.className = 'agent-strip-sep agent-strip-sep-ctx';
@@ -327,11 +380,18 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     ctxBtn.hidden = true;
     const ctxRingHost = document.createElement('span');
     ctxRingHost.className = 'agent-strip-ring-host';
+    const ctxGaugeEl = document.createElement('span');
+    ctxGaugeEl.className = 'agent-strip-ctx-gauge';
+    ctxGaugeEl.setAttribute('aria-hidden', 'true');
     const ctxPctEl = document.createElement('span');
     ctxPctEl.className = 'agent-strip-ctx-pct';
     const ctxDetailEl = document.createElement('span');
     ctxDetailEl.className = 'agent-strip-ctx-detail';
-    ctxBtn.append(ctxRingHost, ctxPctEl, ctxDetailEl);
+    ctxBtn.append(ctxRingHost, ctxGaugeEl, ctxPctEl, ctxDetailEl);
+
+    const elapsedEl = document.createElement('span');
+    elapsedEl.className = 'agent-strip-elapsed';
+    elapsedEl.hidden = true;
 
     const sepUsage = document.createElement('span');
     sepUsage.className = 'agent-strip-sep agent-strip-sep-usage';
@@ -342,6 +402,18 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     usageBtn.className = 'agent-strip-chip agent-strip-usage';
     usageBtn.setAttribute('aria-haspopup', 'dialog');
     usageBtn.hidden = true;
+
+    const scrollBadge = document.createElement('button');
+    scrollBadge.type = 'button';
+    scrollBadge.className = 'agent-strip-scroll-mode';
+    scrollBadge.dataset.mode = 'live';
+    scrollBadge.textContent = 'LIVE';
+    scrollBadge.title = '클릭하여 Copy-Mode 스크롤 오버레이 전환';
+    scrollBadge.hidden = true;
+    scrollBadge.onclick = e => {
+      e.stopPropagation();
+      window.hermitScrollOverlay?.toggle?.(pane);
+    };
 
     // V03·C01: 구조화된 활동 3건 펼치기 토글 및 결과 바로가기(일반 셸용)
     const activityBtn = document.createElement('button');
@@ -388,7 +460,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       window.scheduleFit?.();
     };
 
-    strip.append(modelPopover, leftGroup, shellStatusEl, sepCtx, ctxBtn, sepUsage, usageBtn, activityBtn, shellExitBtn, moreBtn);
+    strip.append(modelPopover, leftGroup, shellStatusEl, sepCtx, ctxBtn, elapsedEl, sepUsage, usageBtn, activityBtn, shellExitBtn, scrollBadge, moreBtn);
     pane.section.append(drawer, strip);
 
     const altBufferDisp = pane.terminal?.buffer?.onBufferChange?.(buf => {
@@ -521,10 +593,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           null,
           [window.hermitComposerDock?.isOpen?.() ? '스마트 컴포저 닫기' : '스마트 컴포저 열기', () => window.hermitComposerDock?.toggle?.()]
         ];
+      // D3: 이 패인(에이전트 실행)의 세션 기준점 이후 변경을 검토 패널에서 본다(터미널 줄 메뉴와 같은 동작).
+      const detail = strip.dataset.hudDetail || '';
       const compactOption = [isCompactMode() ? '기본 활동 줄 (36px)' : '간결 모드 (24px)', () => setCompactMode(!isCompactMode())];
-      const shown = window.hermitReviewScope?.showRun
+      const withRun = window.hermitReviewScope?.showRun
         ? [...entries, null, compactOption, ['이 실행의 변경 보기', () => window.hermitReviewScope.showRun(pane, pane.tab?.task ?? null)]]
         : [...entries, null, compactOption];
+      const shown = detail
+        ? [...withRun, ['상태 상세 보기', () => window.toast?.(detail, { kind: 'info', timeout: 5000 })]]
+        : withRun;
       window.showContextMenu?.(
         shown,
         Math.max(8, rect.right - 210),
@@ -658,10 +735,29 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const cliConfig = ensureCliConfig(provider, () => sync());
       const modelUnsupported = caps?.model?.supported === false;
       const effectiveEffort = ctx.session?.effort || ctx.effort;
-      const effPart = ctx.session?.effort ? effortShortLabel(effectiveEffort) : ctx.effort ? '설정 ' + effortShortLabel(ctx.effort) : '추론 미확인';
+      const effPart = ctx.session?.effort ? effortShortLabel(effectiveEffort) : ctx.effort ? '설정 ' + effortShortLabel(ctx.effort) : '';
       const rawLabel = modelDisplayLabel(provider, modelUnsupported ? null : ctx.model, ctx.session, cliConfig);
       const mLabel = rawLabel.replace(/^기본 · (?=.+)/, '');
-      renderModelLabel(modelText, mLabel, effPart);
+      modelNameEl.textContent = mLabel;
+      modelText.dataset.model = mLabel;
+      modelText.dataset.level = effPart;
+      if (effPart && !isNoiseLabel(effPart)) {
+        effortChipEl.textContent = effPart;
+        effortChipEl.dataset.effortTone = effortTone(effectiveEffort);
+        effortChipEl.hidden = false;
+      } else {
+        effortChipEl.textContent = '';
+        delete effortChipEl.dataset.effortTone;
+        effortChipEl.hidden = true;
+      }
+      if (ctx.branch) {
+        branchText.textContent = ctx.branch;
+        branchChip.title = ctx.branch;
+        branchChip.hidden = false;
+      } else {
+        branchText.textContent = '';
+        branchChip.hidden = true;
+      }
       modelBtn.disabled = false;
       const rawModelId = ctx.session?.model || ctx.model || cliConfig?.model || '';
       modelBtn.title = rawModelId
@@ -676,9 +772,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       stateHost.title = [glyphs?.stateDisplayLabel?.(displayState), hudDetail].filter(Boolean).join(' · ');
       const stateText = pane.exited ? '연결 종료' : displayState === 'running' ? '실행 중' : displayState === 'idle' ? '대기' :
         glyphs?.stateDisplayLabel?.(displayState) || '';
-      stateHost.dataset.label = stateText;
-      stateHost.hidden = !stateText;
-      stateHost.setAttribute('aria-label',stateText);
+      const visibleState = stateText && !isNoiseLabel(stateText) ? stateText : '';
+      stateHost.dataset.label = visibleState;
+      stateHost.hidden = !visibleState;
+      stateHost.setAttribute('aria-label', visibleState);
       stateHost.removeAttribute('aria-hidden');
 
       const owner = pane.tab?.task ?? pane;
@@ -702,7 +799,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         statusBadge.onclick = null;
       }
 
-      // 가운데: 컨텍스트 원 + 사용 토큰/창 크기
+      // 가운데: 컨텍스트 게이지 + 사용 토큰/창 크기 + 경과 시간
       const ctxFmt = provider === 'agy' ? null : formatStripContext(ctx.session);
       if (ctxFmt) {
         ctxBtn.hidden = false;
@@ -710,6 +807,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         ctxBtn.dataset.level = ctxFmt.level;
         ctxBtn.title = ctxFmt.title;
         ctxRingHost.replaceChildren(makeContextRingSvg(ctxFmt.pct));
+        ctxGaugeEl.textContent = ctxFmt.gauge || '';
+        ctxGaugeEl.hidden = !ctxFmt.gauge;
         ctxPctEl.textContent = ctxFmt.shortLabel;
         ctxDetailEl.textContent = ctxFmt.detailLabel;
         ctxDetailEl.hidden = !ctxFmt.detailLabel;
@@ -718,9 +817,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         sepCtx.hidden = true;
       }
 
-      // 오른쪽: 세션 턴·입출력·어림값 (agy는 "세션 기록 미지원")
+      const elapsed = ['working', 'running', 'waiting'].includes(displayState)
+        ? formatElapsedShort(ctx.item?.since)
+        : '';
+      elapsedEl.textContent = elapsed;
+      elapsedEl.hidden = !elapsed;
+
+      // 오른쪽: 세션 턴·입출력·어림값 (미확인/미지원 문구는 본문에서 숨기고 ··· 상세에서만 확인)
       const usageFmt = formatStripUsage(provider, ctx.session);
-      if (usageFmt.text) {
+      const showUsage = Boolean(usageFmt.text && !usageFmt.hidden && !isNoiseLabel(usageFmt.text));
+      if (showUsage) {
         usageBtn.hidden = false;
         sepUsage.hidden = false;
         const [numbers, estimate] = usageFmt.text.split(' 어림값');
@@ -736,6 +842,18 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       } else {
         usageBtn.hidden = true;
         sepUsage.hidden = true;
+      }
+
+      // 스크롤 모드 배지 (대체 화면 또는 COPY_OVERLAY에서 LIVE / SCROLL 표시)
+      const scrollState = window.hermitScrollOverlay?.getState?.(pane) ?? { mode: pane.scrollMode || 'LIVE', percent: 100 };
+      const isAlt = pane.terminal?.buffer?.active?.type === 'alternate';
+      const showScrollBadge = scrollState.mode === 'COPY_OVERLAY' || isAlt;
+      scrollBadge.hidden = !showScrollBadge;
+      if (showScrollBadge) {
+        const badgeMode = scrollState.mode === 'COPY_OVERLAY' ? 'copy' : 'live';
+        scrollBadge.dataset.mode = badgeMode;
+        scrollBadge.textContent = window.hermitScrollOverlay?.formatScrollBadge?.(scrollState)
+          ?? (badgeMode === 'copy' ? `SCROLL (${Math.round(scrollState.percent ?? 0)}%)` : 'LIVE');
       }
 
       if (modelPopCtl.isOpen()) modelPopCtl.render();
@@ -801,6 +919,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   });
   document.addEventListener('hermit-model-switch-change', () => syncAll({ onlyIfVisible: true }));
   document.addEventListener('hermit-composer-open-change', () => syncAll());
+  document.addEventListener('hermit-scroll-mode-change', event => {
+    const paneId = event.detail?.paneId;
+    if (!paneId || typeof panes === 'undefined') return;
+    const pane = panes.get(paneId);
+    if (pane) syncPane(pane, { onlyIfVisible: true });
+  });
 
   window.hermitAgentStrip = {
     AGENT_STRIP_KEY,
@@ -817,6 +941,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     setCompactMode,
     formatStripContext,
     formatStripUsage,
+    formatMiniGauge,
+    formatElapsedShort,
+    isNoiseLabel,
+    effortTone,
     summarizeRecentActivities,
     formatShellStripStatus,
     getController: paneId => controllers.get(paneId) ?? null

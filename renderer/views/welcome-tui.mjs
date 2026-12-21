@@ -1,4 +1,8 @@
-// Phase 2: TUI 스타일 ASCII 아트 시작 화면(프리셋 3종 + 커스텀 배너 + 단일 키 런처).
+// Phase 2 + Ricing v2: TUI 스타일 ASCII 아트 시작 화면(프리셋 3종 + 커스텀 배너 + 단일 키 런처 + fastfetch 2열 요약).
+import { resolveScheme } from '../core/terminal-schemes.mjs';
+
+export const WIDE_WELCOME_COLS = 92;
+
 export const asciiBanners = {
   crab: [
     '    ▄▄▄▄▄▄▄▄',
@@ -19,9 +23,111 @@ export function resolveBanner(preset, customText = '') {
   return asciiBanners[preset] ?? asciiBanners.crab;
 }
 
+export function isWideWelcomeCols(cols) {
+  return Number.isFinite(cols) && cols >= WIDE_WELCOME_COLS;
+}
+
+export function buildWelcomeSummary({
+  host = 'Windows',
+  shell = 'PowerShell',
+  themeName = 'Auto',
+  projects = 0,
+  worktrees = 0,
+  dirtyCount = null,
+  agents = [],
+  todaySessions = null,
+  usageLabel = '',
+  paletteColors = []
+} = {}) {
+  const rows = [
+    { key: 'Host / Shell', value: [host, shell, themeName].filter(Boolean).join(' · ') },
+    { key: 'Worktrees', value: `프로젝트 ${projects} · 워크트리 ${worktrees}` + (Number.isFinite(dirtyCount) ? ` · 변경 ${dirtyCount}` : '') },
+    { key: 'Agents', value: agents.length ? agents.map(a => `${a.name}${a.detail ? ' ' + a.detail : ''}`).join(' · ') : '확인 중…' }
+  ];
+  const todayParts = [];
+  if (Number.isFinite(todaySessions)) todayParts.push(`세션 ${todaySessions}`);
+  if (usageLabel) todayParts.push(usageLabel);
+  rows.push({ key: 'Today', value: todayParts.length ? todayParts.join(' · ') : '집계 대기' });
+  const swatches = paletteColors.slice(0, 8);
+  return { rows, swatches };
+}
+
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  const ANSI_8_KEYS = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'];
+
+  function readWelcomeContext(status = null) {
+    const root = document.documentElement;
+    const appTheme = root.dataset.theme === 'light' ? 'light' : 'dark';
+    const termCfg = window.hermitTerminalConfig?.get?.();
+    const scheme = resolveScheme(termCfg?.scheme ?? 'auto', appTheme);
+    const paletteColors = ANSI_8_KEYS.map(k => scheme.colors?.[k]).filter(Boolean);
+    const projectCount = typeof spaces !== 'undefined' && Array.isArray(spaces) ? spaces.length : 0;
+    const worktreeCount = typeof tasks !== 'undefined' && Array.isArray(tasks)
+      ? tasks.filter(t => t?.worktree).length
+      : 0;
+    const agentItems = [];
+    if (status) {
+      agentItems.push({ name: 'claude', ok: status.claude.installed && status.claude.loggedIn !== false, detail: status.claude.installed ? (status.claude.loggedIn === false ? '로그인 필요' : '준비') : '미설치' });
+      agentItems.push({ name: 'codex', ok: status.codex.installed, detail: status.codex.installed ? '준비' : '미설치' });
+      if (status.agy) agentItems.push({ name: 'agy', ok: status.agy.installed, detail: status.agy.installed ? '준비' : '미설치' });
+      agentItems.push({ name: 'gh', ok: status.github.installed && status.github.loggedIn, detail: status.github.installed ? (status.github.loggedIn ? (status.github.user || '연결') : '로그인 필요') : '미설치' });
+    }
+    const usageParts = [];
+    for (const p of ['claude', 'codex', 'agy']) {
+      const snap = window.hermitAgentUsage?.getQuotaSnapshot?.(p);
+      if (!snap) continue;
+      const tight = Math.max(snap.fiveHourPct ?? -1, snap.weeklyPct ?? -1);
+      if (tight >= 0) {
+        const rem = Math.max(0, Math.round(100 - tight));
+        const gauge = window.hermitAgentStrip?.formatMiniGauge?.(rem, 5) || '';
+        usageParts.push(`${p} ${gauge} ${rem}%`.trim());
+      }
+    }
+    const todayCount = typeof panes !== 'undefined' && panes?.size != null ? panes.size : null;
+    return buildWelcomeSummary({
+      host: navigator.platform?.includes('Win') ? 'Windows' : (navigator.platform || 'Desktop'),
+      shell: 'PowerShell',
+      themeName: scheme.name || scheme.id,
+      projects: projectCount,
+      worktrees: worktreeCount,
+      agents: agentItems,
+      todaySessions: todayCount,
+      usageLabel: usageParts.join(' · '),
+      paletteColors
+    });
+  }
+
+  function renderSummaryBox(box, summary) {
+    const title = document.createElement('div');
+    title.className = 'welcome-ff-title';
+    title.textContent = 'HERMIT // SYSTEM SUMMARY';
+    const dl = document.createElement('dl');
+    dl.className = 'welcome-ff-grid';
+    for (const row of summary.rows) {
+      const dt = document.createElement('dt');
+      dt.textContent = row.key;
+      const dd = document.createElement('dd');
+      dd.textContent = row.value;
+      dl.append(dt, dd);
+    }
+    const palDt = document.createElement('dt');
+    palDt.textContent = 'Palette';
+    const palDd = document.createElement('dd');
+    palDd.className = 'welcome-ff-palette';
+    for (const color of summary.swatches) {
+      const block = document.createElement('span');
+      block.className = 'welcome-ff-swatch';
+      block.style.backgroundColor = color;
+      block.title = color;
+      palDd.append(block);
+    }
+    dl.append(palDt, palDd);
+    box.replaceChildren(title, dl);
+  }
+
   const bannerSizes = new ResizeObserver(entries => {
-    for (const {target, contentRect} of entries) {
+    for (const { target, contentRect } of entries) {
+      const card = target.querySelector('.welcome-tui');
       const pre = target.querySelector('.welcome-ascii');
       if (!pre || !contentRect.width) continue;
       const style = getComputedStyle(pre);
@@ -31,7 +137,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const lh = parseFloat(style.lineHeight) || (parseFloat(style.fontSize) * 1.2) || 16;
       const cols = Math.floor(contentRect.width / cw);
       const rows = Math.floor(contentRect.height / lh);
-      const {bannerPreset,customBanner} = window.hermitRicing.get();
+      if (card) card.dataset.layout = isWideWelcomeCols(cols) ? 'fastfetch' : 'compact';
+      const { bannerPreset, customBanner } = window.hermitRicing.get();
       const preset = bannerPreset === 'custom' && customBanner.trim() ? 'custom'
         : cols < 64 || rows < 16 ? 'minimal'
         : bannerPreset === 'crab' && (cols < 100 || rows < 24) ? 'hermit-block' : bannerPreset;
@@ -40,11 +147,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (art.textContent !== text) art.textContent = text;
     }
   });
+
   function renderWelcomeTui(area, { refresh = false } = {}) {
     if (!area?.empty || area.tabs.size) return;
     const ricing = window.hermitRicing?.get?.() ?? { bannerPreset: 'crab', customBanner: '' };
     const card = document.createElement('section');
     card.className = 'welcome-tui';
+    card.dataset.layout = 'compact';
+
+    const leftCol = document.createElement('div');
+    leftCol.className = 'welcome-tui-main';
 
     const pre = document.createElement('pre');
     pre.className = 'welcome-ascii';
@@ -94,13 +206,22 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     cliLine.textContent = 'CLI 환경 확인 중…';
     const quick = document.createElement('div');
     quick.className = 'scratch-quick';
-    for (const [label,action] of [['새 스크래치 메모',()=>newNote('scratch')],['Markdown 열기',()=>showMarkdownNotes('scratch')],['새 스크래치 셸',()=>newDockTerminal()]]) {
+    for (const [label, action] of [['새 스크래치 메모', () => newNote('scratch')], ['Markdown 열기', () => showMarkdownNotes('scratch')], ['새 스크래치 셸', () => newDockTerminal()]]) {
       const item = document.createElement('button');
-      item.type='button'; item.textContent=label; item.onclick=action;
+      item.type = 'button';
+      item.textContent = label;
+      item.onclick = action;
       quick.append(item);
     }
     const recent = renderRecentWork(area);
-    card.append(pre, sub, keys, ...(recent ? [recent] : []), quick, cliLine);
+    leftCol.append(pre, sub, keys, ...(recent ? [recent] : []), quick, cliLine);
+
+    const summaryBox = document.createElement('aside');
+    summaryBox.className = 'welcome-ff-box';
+    summaryBox.setAttribute('aria-label', '시스템 요약');
+    renderSummaryBox(summaryBox, readWelcomeContext(null));
+
+    card.append(leftCol, summaryBox);
     area.empty.replaceChildren(card);
     bannerSizes.unobserve(area.empty);
     bannerSizes.observe(area.empty);
@@ -108,6 +229,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const epoch = renderWelcomeTui.epoch = (renderWelcomeTui.epoch ?? 0) + 1;
     api.onboardingStatus(refresh).then(status => {
       if (epoch !== renderWelcomeTui.epoch || !card.isConnected) return;
+      renderSummaryBox(summaryBox, readWelcomeContext(status));
       // v2 C3: CLI 상태 칩. 글자 기호(✓/!) 대신 Lucide 아이콘, 설치된 판은 버전을 흐리게 붙인다.
       const chip = (name, ok, detail, version) => {
         const span = document.createElement('span');
@@ -191,5 +313,5 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     btn.click();
   });
 
-  window.hermitWelcomeTui = { asciiBanners, resolveBanner, render: renderWelcomeTui };
+  window.hermitWelcomeTui = { asciiBanners, resolveBanner, isWideWelcomeCols, buildWelcomeSummary, render: renderWelcomeTui };
 }

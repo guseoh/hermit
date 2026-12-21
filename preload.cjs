@@ -141,6 +141,7 @@ contextBridge.exposeInMainWorld('workbench', {
   queueSave: (state, expectedRevision) => ipcRenderer.sendSync('queue-save', state, expectedRevision),
   scrollbackLoad: id => ipcRenderer.invoke('scrollback-load', id),
   scrollbackList: () => ipcRenderer.invoke('scrollback-list'),
+  outputRead: (id, after = 0, limit = 512 * 1024) => ipcRenderer.invoke('output-read', id, after, limit),
   taskWorktreeCreate: (cwd, name, id, start) => ipcRenderer.invoke('task-worktree-create', cwd, name, id, start),
   taskWorktreeRemove: (id, directory, branch, force, base) => ipcRenderer.invoke('task-worktree-remove', id, directory, branch, force, base),
   openLocalPreview: address => ipcRenderer.invoke('open-local-preview', address),
@@ -280,8 +281,14 @@ contextBridge.exposeInMainWorld('workbench', {
   themeImport: () => ipcRenderer.invoke('theme-import'),
   themeGet: () => ipcRenderer.invoke('theme-get'),
   themeSet: source => ipcRenderer.invoke('theme-set', source),
+  readUserCss: () => ipcRenderer.invoke('theme:readUserCss'),
+  writeUserCss: text => ipcRenderer.invoke('theme:writeUserCss', text),
+  openUserCssDir: () => ipcRenderer.invoke('theme:openUserCssDir'),
+  pickBackground: () => ipcRenderer.invoke('theme:pickBackground'),
+  readBackground: name => ipcRenderer.invoke('theme:readBackground', name),
+  clearBackground: name => ipcRenderer.invoke('theme:clearBackground', name),
   windowChromeSet: payload => ipcRenderer.invoke('window-chrome-set', payload),
-  setPromptTheme: (theme, accent) => ipcRenderer.invoke('prompt-theme-set', theme, accent),
+  setPromptTheme: (theme, accent, meta) => ipcRenderer.invoke('prompt-theme-set', theme, accent, meta),
   onThemeChanged: callback => {
     const listener = (_event, state) => callback(state);
     ipcRenderer.on('theme-changed', listener);

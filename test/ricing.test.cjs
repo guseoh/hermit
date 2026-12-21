@@ -59,6 +59,45 @@ test('deriveChromeTokens는 다크·라이트 스킴에서 유효한 HEX 크롬 
   }
 });
 
+test('Ricing v2 Phase 2: agentAccent, canvasTexture, tui-frame, paneGap 6px, statusbar-config 하위 호환, fastfetch 요약 및 대비 검사', async () => {
+  const fs = require('node:fs');
+  const { normalizeRicing, defaults, contrastRatio } = await load('renderer/core/ricing.mjs');
+  assert.equal(defaults.agentAccent, 'on');
+  assert.equal(defaults.canvasTexture, 'none');
+  const r = normalizeRicing({ borderStyle: 'tui-frame', agentAccent: 'off', canvasTexture: 'scanline', paneGap: 6 });
+  assert.deepEqual([r.borderStyle, r.agentAccent, r.canvasTexture, r.paneGap], ['tui-frame', 'off', 'scanline', 6]);
+  const bad = normalizeRicing({ borderStyle: 'nope', agentAccent: 'nope', canvasTexture: 'nope', paneGap: 7 });
+  assert.deepEqual([bad.borderStyle, bad.agentAccent, bad.canvasTexture, bad.paneGap], ['line', 'on', 'none', 4]);
+
+  const { normalizeStatusbarConfig, normalizeHidden } = await load('renderer/core/statusbar-config.mjs');
+  assert.deepEqual(normalizeHidden({ hidden: ['agy', 'bogus'] }), ['agy']);
+  const sb = normalizeStatusbarConfig({ hidden: ['agy'] });
+  assert.deepEqual(sb.hidden, ['agy']);
+  assert.equal(sb.gaugeStyle, 'block');
+  assert.equal(sb.showReset, true);
+  assert.deepEqual(sb.left, ['claude', 'codex', 'agy']);
+  assert.equal(normalizeStatusbarConfig({ gaugeStyle: 'invalid', showReset: false }).gaugeStyle, 'block');
+  assert.equal(normalizeStatusbarConfig({ showReset: false }).showReset, false);
+
+  const { isWideWelcomeCols, buildWelcomeSummary } = await load('renderer/views/welcome-tui.mjs');
+  assert.equal(isWideWelcomeCols(91), false);
+  assert.equal(isWideWelcomeCols(92), true);
+  const sum = buildWelcomeSummary({ host: 'Windows', shell: 'PowerShell', themeName: 'Tokyo Night', projects: 2, worktrees: 3, paletteColors: ['#000000', '#111111'] });
+  assert.equal(sum.rows.length, 4);
+  assert.equal(sum.swatches.length, 2);
+
+  const ricingCss = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'styles', 'ricing.css'), 'utf8');
+  const phase2End = ricingCss.indexOf('/* ── 상태 움직임');
+  const phase2Css = ricingCss.slice(ricingCss.indexOf('Ricing v2 Phase 2'), phase2End > 0 ? phase2End : undefined);
+  assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(phase2Css), false, 'ricing.css Phase 2 규칙에 hex 직접 기재 금지');
+
+  // 신규 시그니처 컬러 WCAG 4.5:1 대비 검증 (다크/라이트)
+  assert.ok(contrastRatio('#77dfbd', '#0e0e10') >= 4.5, '다크 --agent-codex-accent 대비');
+  assert.ok(contrastRatio('#8be4c4', '#0e0e10') >= 4.5, '다크 --brand-shell 대비');
+  assert.ok(contrastRatio('#0f766e', '#ffffff') >= 4.5, '라이트 --agent-codex-accent 대비');
+  assert.ok(contrastRatio('#15803d', '#ffffff') >= 4.5, '라이트 --brand-shell 대비');
+});
+
 test('동기화 크롬의 흐린 글자는 모든 스킴에서 카드 면 위 4.5:1 이상이다(2026-12-20 점검)', async () => {
   const { deriveChromeTokens, contrastRatio } = await load('renderer/core/ricing.mjs');
   const { schemes } = await load('renderer/core/terminal-schemes.mjs');

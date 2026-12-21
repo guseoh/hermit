@@ -3,7 +3,7 @@
 //  - 지금 스킴이 사용자 스킴(custom-…)이면 그 정의도 함께 담아, 받는 쪽에 그 스킴이 없어도 같은 색이 나온다.
 //  - 가져올 때는 각 저장소의 정규화 함수(normalizeRicing·normalizeConfig)로 다시 검사한다. 모르는 키는 버린다.
 // 순수 함수만 있다(DOM 없이 node --test로 검사). 파일 고르기는 main/ipc/presets.cjs, 화면은 renderer/views/settings-hub.mjs.
-import { normalizeRicing, paletteLabels } from './ricing.mjs';
+import { normalizeRicing, paletteLabels, sanitizeUserCss } from './ricing.mjs';
 import { normalizeConfig } from './terminal-config.mjs';
 import { schemes, isCustomSchemeId, normalizeCustomSchemes, mergeCustomSchemes } from './terminal-schemes.mjs';
 
@@ -22,12 +22,16 @@ export function themeName(ricing, terminal) {
   return [palette, scheme].filter(Boolean).join(' · ') || 'Hermit 테마';
 }
 
-export function buildTheme({ ricing, terminal, name, now = Date.now() } = {}) {
+export function buildTheme({ ricing, terminal, name, includeUserCss = false, userCss = '', now = Date.now() } = {}) {
   const r = normalizeRicing(ricing);
   const t = normalizeConfig(terminal);
   const bundle = { format: themeFormat, version: 1, name: cleanName(name) || themeName(r, t), exportedAt: new Date(now).toISOString(), ricing: r, terminal: {} };
   for (const key of themeTerminalKeys) bundle.terminal[key] = t[key];
   if (isCustomSchemeId(t.scheme) && t.customSchemes[t.scheme]) bundle.schemes = { [t.scheme]: t.customSchemes[t.scheme] };
+  if (includeUserCss === true && typeof userCss === 'string' && userCss.trim()) {
+    const clean = sanitizeUserCss(userCss);
+    if (clean) bundle.userCss = clean;
+  }
   return bundle;
 }
 
@@ -48,5 +52,13 @@ export function parseTheme(text, { ricing: currentRicing, terminal: currentTermi
   // 꾸미기는 묶음에 없는 키만 지금 값을 둔다.
   const ricing = normalizeRicing({ ...normalizeRicing(currentRicing), ...(data.ricing && typeof data.ricing === 'object' ? data.ricing : {}) });
   const name = cleanName(data.name) || themeName(ricing, terminal);
-  return { name, ricing, terminal, addedSchemes: Object.keys(added).filter(id => !Object.hasOwn(current.customSchemes, id)).length, schemeMissing: Object.hasOwn(patch, 'scheme') && terminal.scheme !== patch.scheme };
+  const userCss = typeof data.userCss === 'string' ? sanitizeUserCss(data.userCss) : undefined;
+  return {
+    name,
+    ricing,
+    terminal,
+    ...(userCss !== undefined ? { userCss } : {}),
+    addedSchemes: Object.keys(added).filter(id => !Object.hasOwn(current.customSchemes, id)).length,
+    schemeMissing: Object.hasOwn(patch, 'scheme') && terminal.scheme !== patch.scheme
+  };
 }

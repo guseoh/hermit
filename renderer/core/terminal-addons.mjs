@@ -4,7 +4,8 @@
 export const addonScripts = {
   search: { src: 'node_modules/@xterm/addon-search/lib/addon-search.js', global: 'SearchAddon' },
   webLinks: { src: 'node_modules/@xterm/addon-web-links/lib/addon-web-links.js', global: 'WebLinksAddon' },
-  unicode11: { src: 'node_modules/@xterm/addon-unicode11/lib/addon-unicode11.js', global: 'Unicode11Addon' }
+  unicode11: { src: 'node_modules/@xterm/addon-unicode11/lib/addon-unicode11.js', global: 'Unicode11Addon' },
+  image: { src: 'node_modules/@xterm/addon-image/lib/addon-image.js', global: 'ImageAddon' }
 };
 
 // UMD 번들은 window.<이름>.<이름>으로 클래스를 내보낸다.

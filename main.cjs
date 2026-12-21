@@ -115,11 +115,14 @@ async function findAgent(provider, cwd) {
 const state = require('./state.cjs');
 const resourceSnapshot = require('./resources.cjs');
 const { runtime: executionRuntime } = require('./main/execution-runtime.cjs');
+const { createOutputBuffer } = require('./main/service/output-buffer.cjs');
+const outputBuffer = createOutputBuffer({ perExecution: 2 * 1024 * 1024, total: 64 * 1024 * 1024 });
 const sessions = new Map();
 const sessionTails = new Map();
 const MAX_TAIL_CHARS = 24 * 1024;
 function appendSessionTail(id, chunk) {
   if (!chunk) return;
+  outputBuffer.append(id, chunk);
   let next = (sessionTails.get(id) ?? '') + chunk;
   if (next.length > MAX_TAIL_CHARS) next = next.slice(-MAX_TAIL_CHARS);
   sessionTails.set(id, next);
@@ -211,6 +214,7 @@ function releaseTerminal(id,session,state,exitCode) {
 }
 
 function close(id) {
+  outputBuffer.drop(id);
   sessions.get(id)?.lease.dispose();
 }
 
@@ -1012,7 +1016,9 @@ app.whenReady().then(() => {
     // 터미널 환경(HERMIT_ENV·HERMIT_PANE_ID·HERMIT_SPACE·HERMIT_STATUS_FILE…)은 main/terminal-launch.cjs와 같은 모양.
     const promptTheme = windowChrome.getPromptTheme?.() || 'sora';
     const promptAccent = windowChrome.getPromptAccent?.() || '';
-    const env = require('./main/terminal-launch.cjs').terminalEnv({ id, cwd, promptTheme, promptAccent, statusFile: statusServer?.file ?? null, extra: extraEnv });
+    const appTheme = windowChrome.getAppTheme?.() || 'dark';
+    const scheme = windowChrome.getScheme?.() || 'auto';
+    const env = require('./main/terminal-launch.cjs').terminalEnv({ id, cwd, promptTheme, promptAccent, appTheme, scheme, statusFile: statusServer?.file ?? null, extra: extraEnv });
     if (serviceHost?.usable()) return startServiceTerminal(id, { file, args, cwd, cols, rows, env, meta });
     const lease = executionRuntime.reserve('pty', id, cwd);
     let session;
@@ -1029,6 +1035,7 @@ app.whenReady().then(() => {
     } catch (error) { lease.finish('failed'); throw error; }
     sessions.set(id, session);
     sessionTails.set(id, '');
+    outputBuffer.drop(id);
     updateSleepBlocker();
     if (ptyPump) {
       ptyPump.attach(id, session);
@@ -1055,6 +1062,7 @@ app.whenReady().then(() => {
         interrupt: () => session.write('\x03'), cancel: () => { if (!lease.beginStop()) return; session.kill(); } });
       sessions.set(id, session);
       sessionTails.set(id, '');
+      outputBuffer.drop(id);
       updateSleepBlocker();
       const handlers = {
         data: text => { if (!lease.current() || lease.stopping) return; appendSessionTail(id, text); window?.webContents.send('terminal-data', id, text); },
@@ -1178,6 +1186,13 @@ app.whenReady().then(() => {
   handle('runs-list', () => runs?.list() ?? []);
   handle('resize', (id, cols, rows) => writableTerminal(id)?.resize(cols, rows));
   handle('close-terminal', close);
+  handle('output-read', (id, after = 0, limit = 512 * 1024) => {
+    if (typeof id !== 'string' || !id || id.length > 120) return { id: '', start: 0, from: 0, to: 0, text: '', gap: null, end: 0 };
+    const safeAfter = Number.isSafeInteger(after) && after >= 0 ? after : 0;
+    const safeLimit = Number.isSafeInteger(limit) && limit > 0 ? Math.min(limit, 2 * 1024 * 1024) : 512 * 1024;
+    const read = outputBuffer.read(id, safeAfter, safeLimit);
+    return { id, start: outputBuffer.start(id), from: read.from, to: read.to, text: read.data, gap: read.gap, end: read.end };
+  });
   handle('copy', text => clipboard.writeText(text));
   handle('clipboard-read', () => clipboard.readText());
   handle('save', async text => {

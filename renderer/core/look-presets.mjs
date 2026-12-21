@@ -22,7 +22,16 @@ export const lookPresets = Object.freeze([
     terminal: { scheme: 'gruvbox-dark' } },
   { id: 'rose', name: '로즈', hint: '스킴 면 · Rosé Pine',
     ricing: { palette: 'rose', surface: 'scheme', promptTheme: 'sora', bannerPreset: 'crab', statusbarStyle: 'capsule', emblem: 'pixel-crab' },
-    terminal: { scheme: 'rose-pine' } }
+    terminal: { scheme: 'rose-pine' } },
+  { id: 'cockpit', name: '콕핏 TUI', hint: 'TUI 프레임 · Tokyo Night · 앰비언트 글로우',
+    ricing: { palette: 'ocean', surface: 'charcoal', borderStyle: 'tui-frame', statusbarStyle: 'capsule', canvasTexture: 'ambient-glow', chromeFont: 'mono', promptTheme: 'sora', bannerPreset: 'hermit-block', emblem: 'pixel-crab' },
+    terminal: { scheme: 'tokyo-night' } },
+  { id: 'cyber-crt', name: '사이버 CRT', hint: '포스퍼 그린 · 주사선 · 브래킷 상태줄',
+    ricing: { palette: 'forest', surface: 'black', borderStyle: 'box', statusbarStyle: 'bracket', canvasTexture: 'scanline', chromeFont: 'mono', promptTheme: 'compact', bannerPreset: 'crab', emblem: 'amber-crt' },
+    terminal: { scheme: 'phosphor-green' } },
+  { id: 'zen-mono', name: '젠 모노', hint: 'Vesper · 도트 그리드 · 고정폭 크롬',
+    ricing: { palette: 'graphite', surface: 'black', borderStyle: 'box', statusbarStyle: 'pipe', canvasTexture: 'dot-grid', chromeFont: 'mono', promptTheme: 'compact', bannerPreset: 'minimal', emblem: 'pixel-crab' },
+    terminal: { scheme: 'vesper' } }
 ]);
 
 export function findLookPreset(id) {
@@ -40,10 +49,58 @@ export function applyLookPreset(id, { ricing, terminal } = {}) {
   };
 }
 
-// 지금 설정이 어느 프리셋과 같은지(카드에 '사용 중' 표시). 같은 것이 없으면 null.
+// 지금 설정이 어느 프리셋과 같은지(카드에 '사용 중' 표시). 더 구체적인 프리셋(키가 많은 쪽)을 먼저 고른다.
 export function matchLookPreset({ ricing, terminal } = {}) {
   const r = normalizeRicing(ricing);
   const t = normalizeConfig(terminal);
-  return lookPresets.find(preset => Object.entries(preset.ricing).every(([k, v]) => r[k] === v)
+  const sorted = [...lookPresets].sort((a, b) => Object.keys(b.ricing).length - Object.keys(a.ricing).length);
+  return sorted.find(preset => Object.entries(preset.ricing).every(([k, v]) => r[k] === v)
     && Object.entries(preset.terminal).every(([k, v]) => t[k] === v))?.id ?? null;
+}
+
+// Ctrl+K 프리셋 라이브 프리뷰 상태 머신(순수 함수): Enter는 확정, Esc/blur는 진입 직전 스냅샷으로 원복한다.
+export function createPresetPreviewController({ getSnapshot, applyPreview, commitState } = {}) {
+  let snapshot = null;
+  let activePresetId = null;
+
+  function preview(presetId) {
+    const preset = findLookPreset(presetId);
+    if (!preset) return null;
+    if (!snapshot) snapshot = getSnapshot?.() ?? null;
+    if (!snapshot) return null;
+    activePresetId = preset.id;
+    const next = applyLookPreset(preset.id, snapshot);
+    applyPreview?.(next);
+    return next;
+  }
+
+  function commit() {
+    if (!snapshot || !activePresetId) return null;
+    const next = applyLookPreset(activePresetId, snapshot);
+    snapshot = null;
+    activePresetId = null;
+    commitState?.(next);
+    return next;
+  }
+
+  function cancel() {
+    if (!snapshot) return false;
+    const prev = snapshot;
+    snapshot = null;
+    activePresetId = null;
+    applyPreview?.(prev);
+    return true;
+  }
+
+  return {
+    preview,
+    commit,
+    cancel,
+    isActive: () => snapshot !== null,
+    activePresetId: () => activePresetId
+  };
+}
+
+if (typeof window !== 'undefined') {
+  window.hermitLookPresets = { lookPresets, findLookPreset, applyLookPreset, matchLookPreset, createPresetPreviewController };
 }
