@@ -1,6 +1,6 @@
 import { claim, restoreCommands, externalWrite, actionCommand, reconcileMerge } from './run-command.mjs';
 import {bindAttempt,captureAttempt} from '../core/workflow-cost.mjs';
-// U5-D: DAG 실행기(window.hermitDag). docs/design/u5-u7-design.md §3–5.
+// U5-D: DAG 실행기(window.hermitDag).
 // 결정은 renderer/core/dag.mjs가 하고, 여기서는 그 동작(prepare·launch·check·verify·report·schedule)을
 // main/dag-git.cjs IPC, 터미널 작업 세션(createPipelineTaskSession), 실행 프로필 검증으로 옮긴다.
 // 단계형 파이프라인(orchestrator.mjs)과 기록·화면을 섞지 않는다: 그쪽 getRuns()·runForTask()는 run.steps를 가정한다.

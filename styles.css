@@ -132,12 +132,13 @@
   --terminal-font: 'MesloLGS Nerd Font', 'Cascadia Mono', Consolas, 'Symbols Nerd Font Mono', monospace;
   /* 글자 크기 단계(꾸미기 분석 C6): CSS의 글자 크기는 이 일곱 단계만 쓴다. 반 단계(10.5·11.5·12.5)는 한 단 위로 맞췄다.
    * test/ui-type-scale.test.cjs가 숫자로 직접 쓴 글자 크기가 다시 생기지 않게 막는다. */
-  --text-xl: 20px;
-  --text-lg: 16px;
-  --text-base: 14px;
-  --text-sm: 13px;
-  --text-xs: 12px;
-  --text-2xs: 11px;
+  /* 컴팩트 재설계(2026-12-20): 한 단계씩 줄였다(예전 20/16/14/13/12/11/10). 상태줄(#agent-usage)은 예전 값을 그대로 쓴다. */
+  --text-xl: 18px;
+  --text-lg: 15px;
+  --text-base: 13px;
+  --text-sm: 12px;
+  --text-xs: 11px;
+  --text-2xs: 10.5px;
   --text-3xs: 10px;
 
   /* Chrome metrics (Orca) */
@@ -464,6 +465,8 @@ header, footer { display: flex; align-items: center; justify-content: space-betw
 }aside[data-collapsed=true] .sidebar-heading { justify-content: center; padding-inline: 0; }
 
 /* Status bar (24px): usage on the left, system segments on the right */
+/* 상태줄은 보호 대상(SHD-0002)이라 컴팩트 재설계 전 글자 단계를 그대로 쓴다. */
+#agent-usage { --text-xl: 20px; --text-lg: 16px; --text-base: 14px; --text-sm: 13px; --text-xs: 12px; --text-2xs: 11px; --text-3xs: 10px; }
 [data-statusbar-widget][hidden] { display: none !important; }
 #agent-usage {
   grid-area: usage; display: flex; align-items: center; justify-content: flex-start; gap: 0 10px; min-height: var(--status-h);

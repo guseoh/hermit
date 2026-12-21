@@ -1,4 +1,4 @@
-// U6-C: 능력 토큰(F9, docs/design/u5-u7-design.md §6.3).
+// U6-C: 능력 토큰.
 // 리드 대화마다 그 대화가 띄운 스레드 패인만 다룰 수 있는 토큰. 메모리에만 두고(앱을 끄면 사라짐) 파일에 쓰지 않는다.
 // 토큰은 리드의 'CLI로 스레드를 다룸'(D4, 기본 끔)을 켰을 때만 발급하고, 리드 채팅 프로세스 env HERMIT_CAP으로만 건넨다.
 const { randomBytes, timingSafeEqual } = require('node:crypto');

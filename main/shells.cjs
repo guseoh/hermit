@@ -116,10 +116,10 @@ function profileEntries(found) {
 }
 
 // spawn에 넘길 실행 파일과 인자. option은 WSL 배포판 이름이고, 찾은 목록에 있어야 한다.
-function launchSpec(launcher, option, promptScript, found) {
+function launchSpec(launcher, option, promptScript, found, { noProfile = false } = {}) {
   if (launcher === 'pwsh') {
     if (!found?.pwsh) throw new Error('PowerShell 7(pwsh)을 찾지 못했습니다.');
-    return { file: found.pwsh.file, args: ['-NoLogo', '-ExecutionPolicy', 'Bypass', '-NoExit', '-File', promptScript] };
+    return { file: found.pwsh.file, args: ['-NoLogo', ...(noProfile ? ['-NoProfile'] : []), '-ExecutionPolicy', 'Bypass', '-NoExit', '-File', promptScript] };
   }
   if (launcher === 'wsl') {
     if (!found?.wsl) throw new Error('WSL 배포판을 찾지 못했습니다.');

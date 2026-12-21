@@ -2,6 +2,8 @@
 export const storageKey = 'hermit-layout-mode-v1';
 export const modes = ['mux', 'board', 'mission', 'review', 'deck'];
 
+export const modeLabels = Object.freeze({ mux: '터미널', board: '세션 현황판', mission: '미션', review: '검토' });
+
 export function normalizeLayoutMode(value) {
   return modes.includes(value) ? value : 'mux';
 }
@@ -43,9 +45,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   function syncButtons() {
     document.documentElement.dataset.layoutMode = current;
-    for (const btn of document.querySelectorAll('#layout-mode-bar [data-layout-mode]')) {
-      btn.setAttribute('aria-pressed', String(btn.dataset.layoutMode === current));
-    }
     renderMissionBar();
   }
 
@@ -115,15 +114,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   function cycle() {
     const next = modes[(modes.indexOf(current) + 1) % modes.length];
-    return setMode(next);
-  }
-
-  for (const btn of document.querySelectorAll('#layout-mode-bar [data-layout-mode]')) {
-    btn.addEventListener('click', () => setMode(btn.dataset.layoutMode));
+    const mode = setMode(next);
+    // B6: 전환 막대(#layout-mode-bar)는 만들어진 적이 없어 단축키로 바꿔도 지금 모드를 알 수 없었다. 바뀐 모드를 알린다.
+    window.toast?.('레이아웃: ' + modeLabels[mode] + ` (${modes.indexOf(mode) + 1}/${modes.length})`, { kind: 'info', timeout: 1800 });
+    return mode;
   }
 
   setInterval(() => { if (!document.hidden && current === 'mission') renderMissionBar(); }, 2000);
   syncButtons();
 
-  window.hermitLayoutModes = { storageKey, modes, get: () => current, set: setMode, cycle, stepDeck, renderMissionBar };
+  window.hermitLayoutModes = { storageKey, modes, modeLabels, get: () => current, set: setMode, cycle, stepDeck, renderMissionBar };
 }

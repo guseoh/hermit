@@ -108,6 +108,45 @@ function setWorkspaceRatio(split, ratio) {
   split.children[1]?.setAttribute('aria-valuenow', String(Math.round(ratio)));
 }
 
+function syncCornerPanelFlags() {
+  const all = leaves();
+  for (const leaf of all) {
+    delete leaf.dataset.cornerTopLeft;
+    delete leaf.dataset.cornerTopRight;
+  }
+  const maximized = all.find(leaf => leaf.dataset.maximized === 'true');
+  if (maximized) {
+    maximized.dataset.cornerTopLeft = 'true';
+    maximized.dataset.cornerTopRight = 'true';
+  } else {
+    const walk = pickRight => {
+      let node = panelTree.firstElementChild;
+      while (node && node.classList.contains('workspace-split')) {
+        const horizontal = node.dataset.axis === 'horizontal';
+        const children = [...node.children].filter(el => el.matches('.workspace-panel, .workspace-split'));
+        node = (pickRight && horizontal) ? children.at(-1) : children[0];
+      }
+      return node?.classList?.contains('workspace-panel') ? node : null;
+    };
+    const tl = walk(false);
+    const tr = walk(true);
+    if (tl) tl.dataset.cornerTopLeft = 'true';
+    if (tr) tr.dataset.cornerTopRight = 'true';
+  }
+  // Sync exact width of collapsed left/right chrome clusters so pane-tabbar margin matches without overlap
+  const leftCluster = document.querySelector('#window-bar .window-project');
+  if (leftCluster && document.body.classList.contains('collapsed-workspaces-panel')) {
+    const w = Math.ceil(leftCluster.getBoundingClientRect().width);
+    if (w > 0) document.documentElement.style.setProperty('--collapsed-left-w', w + 'px');
+  }
+  const rightCluster = document.querySelector('#window-bar .window-tools');
+  if (rightCluster && document.body.classList.contains('collapsed-results-panel')) {
+    const w = Math.ceil(rightCluster.getBoundingClientRect().width);
+    if (w > 0) document.documentElement.style.setProperty('--collapsed-right-w', w + 'px');
+  }
+}
+window.syncCornerPanelFlags = syncCornerPanelFlags;
+
 function balanceWorkspaceSplits() {
   function count(panel, axis) {
     if (panel?.dataset.axis !== axis) return 1;
@@ -118,6 +157,7 @@ function balanceWorkspaceSplits() {
     const last = count(split.lastElementChild, split.dataset.axis);
     setWorkspaceRatio(split, 100 * first / (first + last));
   }
+  syncCornerPanelFlags();
 }
 
 // 구분선: 보이는 선은 1px, 잡는 영역은 6px. 끌거나 방향키(±5%)로 비율을 바꾸고, 두 번 누르면 균등하게 되돌린다.
@@ -235,6 +275,8 @@ function workArea(panel) {
   area.strip.className = 'pane-tabs';
   area.strip.setAttribute('role', 'tablist');
   area.strip.setAttribute('aria-label', '이 영역의 탭');
+  area.strip.addEventListener('scroll', () => syncTabOverflow(area.strip), { passive: true });
+  tabOverflowObserver()?.observe(area.strip);
   const addGroup = document.createElement('div');
   addGroup.className = 'pane-add-group';
   const add = iconButton('plus', '새 터미널 (Ctrl+T)', () => newShellTab(undefined, area));
@@ -321,9 +363,23 @@ function revealActiveWorkTab(strip) {
   pendingReveals.add(strip);
   requestAnimationFrame(() => {
     pendingReveals.delete(strip);
-    if (!strip.isConnected || strip.scrollWidth <= strip.clientWidth) return;
-    strip.querySelector('.work-tab[data-active=true]')?.scrollIntoView({block:'nearest', inline:'nearest'});
+    if (!strip.isConnected) return;
+    if (strip.scrollWidth > strip.clientWidth) strip.querySelector('.work-tab[data-active=true]')?.scrollIntoView({block:'nearest', inline:'nearest'});
+    syncTabOverflow(strip);
   });
+}
+
+// B15: 탭이 넘치면 첫 탭 이름이 아무 표시 없이 잘렸다. 가려진 쪽 끝을 흐리게 해 더 있다는 것을 보인다(CSS: shell.css).
+function syncTabOverflow(strip) {
+  const max = strip.scrollWidth - strip.clientWidth;
+  const start = max > 1 && strip.scrollLeft > 1;
+  const end = max > 1 && strip.scrollLeft < max - 1;
+  if ((strip.dataset.overflowStart === 'true') !== start) strip.dataset.overflowStart = String(start);
+  if ((strip.dataset.overflowEnd === 'true') !== end) strip.dataset.overflowEnd = String(end);
+}
+function tabOverflowObserver() {
+  if (typeof ResizeObserver !== 'function') return null;
+  return (window.__hermitTabOverflowObserver ??= new ResizeObserver(entries => { for (const entry of entries) syncTabOverflow(entry.target); }));
 }
 
 function orderedAreaTabs(area) {
@@ -346,7 +402,8 @@ function tabLabel(tab) {
 function tabEffectiveLauncher(tab) {
   if (tab.isAgentChat) return tab.provider;
   const running = tab.activePane ? window.hermitTerminalConfig?.runningAgent?.(tab.activePane) : null;
-  return running || (tab.task?.provider ?? tab.activePane?.launcher);
+  // B3: 복원 자리 표시 탭(기록 복원)은 패인이 없으므로 저장해 둔 공급자로 에이전트 마크를 고른다.
+  return running || (tab.task?.provider ?? tab.activePane?.launcher ?? tab.historyMeta?.provider);
 }
 function tabEnvironmentInfo(item) {
   if (!item?.activePane) return null;
@@ -409,6 +466,8 @@ function tabIcon(tab) {
 function tabState(tab) {
   const item = tab.activePane && typeof paneItem === 'function' ? paneItem(tab.activePane) : null;
   if (item) return item.state;
+  // B10: 채팅 탭은 채팅 컨트롤러의 상태(작업 중·승인 대기·완료·실패)를 탭 기호로 보인다.
+  if (tab.isAgentChat) return window.hermitAgentChat?.activeChats?.get?.(tab.chatId)?.status?.().state ?? 'idle';
   if (tab.task) return taskState(runtime(tab.task));
   const pane = tab.activePane;
   if (!pane) return 'idle';
@@ -423,6 +482,7 @@ function tabState(tab) {
 function tabDisplayState(tab, state = tabState(tab)) {
   const item = tab.activePane && typeof paneItem === 'function' ? paneItem(tab.activePane) : null;
   if (item && window.hermitGlyphs?.glyphState) return window.hermitGlyphs.glyphState(item);
+  if (tab.isAgentChat && state === 'waiting') return 'approval';
   if (state === 'waiting') {
     const liveRun = tab.activePane?.runId && typeof liveRuns !== 'undefined' ? liveRuns.get(tab.activePane.runId) : null;
     const sub = tab.activePane?.detectedWaitKind ?? liveRun?.waitKind ?? (tab.task ? runtime(tab.task)?.waitingKind : null);
@@ -455,6 +515,18 @@ function refreshTabGlyphs() {
       }
     }
   }
+  // 사람이 응답해야 하는 상태(승인·질문 대기, 실패)인 패인만 위에 움직이지 않는 상태색 선을 긋는다(STYLEGUIDE '패인 상태').
+  // 보이는 탭 기준이다. 가려진 탭은 탭 기호로 알린다.
+  for (const leaf of leaves()) {
+    const tab = leaf.querySelector(':scope > .pane-tabbar .work-tab[data-active=true]')?.workspaceTab;
+    const state = tab ? tabState(tab) : null;
+    const attention = state === 'waiting' || state === 'failed' ? state : '';
+    if ((leaf.dataset.attention ?? '') !== attention) {
+      if (attention) leaf.dataset.attention = attention;
+      else delete leaf.dataset.attention;
+    }
+  }
+  window.hermitStatusKeyhints?.schedule();
 }
 
 function renderWorkArea(area) {
@@ -1028,12 +1100,14 @@ function toggleMaximizedPanel(panel) {
   for (const leaf of leaves()) delete leaf.dataset.maximized;
   if (on) panel.dataset.maximized = 'true';
   document.body.classList.toggle('panel-maximized', on);
+  syncCornerPanelFlags();
   scheduleFit();
 }
 
 function showWorkAreaTab(tab, area = tab?.workArea) {
   if (!area) return;
-  if (area.current === tab) { renderWorkArea(area); return; }
+  // 이미 현재 탭이어도 숨김은 푼다(어떤 경로로든 현재 탭이 숨겨졌을 때 탭을 눌러 되살릴 수 있게).
+  if (area.current === tab) { if (tab) tab.host.hidden = false; renderWorkArea(area); return; }
   // T07: 가려지는 탭 안에 입력 초점이 있으면 푼다(보이지 않는 터미널로 키가 가지 않게).
   if (area.current?.host.contains(document.activeElement)) document.activeElement.blur();
   if (area.current) area.current.host.hidden = true;
@@ -1095,6 +1169,9 @@ function removeWorkAreaTab(tab) {
   tab.workArea = tab.workspacePanel = null;
   tab.host.remove();
   if (!area.tabs.size && detachWorkspacePanel(area.panel)) {
+    // 뗀 패널의 현재 탭도 비운다. 남겨 두면 closeTab이 닫은 탭을 '다음 탭'으로 다시 골라
+    // (작업 영역이 없으니) 닫힌 아래 서랍으로 포커스가 가고 어느 패널에도 포커스 표시가 없었다.
+    if (area.current === tab) area.current = null;
     onWorkspaceLayoutChanged?.();
     return;
   }
@@ -1318,4 +1395,5 @@ async function newSplitTerminal(anchor, direction, folder, profileId) {
 
 // 꾸미기 분석 C3: 맨 위 바의 분할 단추 둘은 뺐다. 분할은 패널 도구의 '분할'(그 패널 기준), 탭 줄 ⋯ 메뉴, Ctrl+Shift+D·E로 한다.
 focusWorkspacePanel(primaryPanel);
-window.addEventListener('resize', scheduleFit);
+syncCornerPanelFlags();
+window.addEventListener('resize', () => { syncCornerPanelFlags(); scheduleFit(); });

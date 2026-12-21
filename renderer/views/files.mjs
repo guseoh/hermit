@@ -103,7 +103,28 @@ async function renderTree() {
   }
   const rows = [];
   async function walk(path, depth) {
-    const result = await listing(root, path);
+    let result;
+    try {
+      result = await listing(root, path);
+    } catch (err) {
+      // R05.1: 접근 불가 하위 폴더는 해당 폴더 위치에만 오류·재시도를 표시하고 형제 폴더 탐색을 막지 않는다.
+      if (depth > 0) {
+        const errRow = document.createElement('div');
+        errRow.className = 'files-note files-folder-error';
+        errRow.style.setProperty('--depth', depth);
+        const msg = document.createElement('span');
+        msg.textContent = '접근 불가: ' + ipcMessage(err);
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'ghost';
+        retry.textContent = '다시 시도';
+        retry.onclick = () => { listings.delete(root + '|' + path); renderTree().catch(report); };
+        errRow.append(msg, retry);
+        rows.push(errRow);
+        return;
+      }
+      throw err;
+    }
     for (const entry of result.entries) {
       rows.push(rowFor(root, entry, depth));
       if (entry.dir && expanded.get(root)?.has(entry.path)) await walk(entry.path, depth + 1);
@@ -134,8 +155,10 @@ async function renderTree() {
     tree.replaceChildren(note);
     return;
   }
+  const prevScroll = tree.scrollTop;
   const focused = document.activeElement?.closest?.('.files-row')?.dataset.path;
   tree.replaceChildren(...rows);
+  tree.scrollTop = prevScroll;
   if (focused) tree.querySelector('.files-row[data-path="' + CSS.escape(focused) + '"]')?.focus({ preventScroll: true });
 }
 
@@ -145,6 +168,23 @@ function refreshFilesView(force = false) {
 }
 
 byId('refresh-files').onclick = () => refreshFilesView(true);
+// R05: 전체 접기 버튼(30px 도구 줄)
+(() => {
+  const toolbar = byId('refresh-files')?.parentElement;
+  if (!toolbar || byId('collapse-all-files')) return;
+  const collapseBtn = document.createElement('button');
+  collapseBtn.id = 'collapse-all-files';
+  collapseBtn.type = 'button';
+  collapseBtn.className = 'icon-button';
+  collapseBtn.title = collapseBtn.ariaLabel = '모든 폴더 접기';
+  setPanelIcon(collapseBtn, 'minus');
+  collapseBtn.onclick = () => {
+    const root = filesRoot();
+    if (root) expanded.get(root)?.clear();
+    renderTree().catch(report);
+  };
+  toolbar.append(collapseBtn);
+})();
 window.refreshFilesView = refreshFilesView;
 
 // 작업·패널을 바꾸면(검토 대상 폴더가 바뀌면) 그 폴더의 트리를 보여 준다.
@@ -178,31 +218,54 @@ function highlightMatch(text, query, options) {
   return fragment;
 }
 
+let searchComposing = false;
 async function runSearch() {
   const root = filesRoot();
   const query = searchInput.value;
-  const options = { caseSensitive: byId('search-case').checked, regex: byId('search-regex').checked };
+  const wordOpt = byId('search-word')?.checked === true;
+  const options = { caseSensitive: byId('search-case').checked, regex: byId('search-regex').checked, wholeWord: wordOpt };
   const serial = ++searchSerial;
   if (!root || !query.trim()) {
+    searchSummary.dataset.state = 'idle';
     searchSummary.textContent = root ? '' : '작업을 열면 그 폴더에서 찾습니다.';
     searchResults.replaceChildren();
     return;
   }
+  // R06.2: 잘못된 정규식을 검색 전에 명시적으로 구분한다.
+  if (options.regex) {
+    try { new RegExp(query); }
+    catch (err) {
+      searchSummary.dataset.state = 'error';
+      searchSummary.textContent = '정규식 오류: ' + (err?.message || '구문이 올바르지 않습니다.');
+      searchResults.replaceChildren();
+      return;
+    }
+  }
+  const effectiveQuery = (!options.regex && options.wholeWord)
+    ? '\\b' + query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b'
+    : query;
+  const effectiveOptions = (!options.regex && options.wholeWord)
+    ? { ...options, regex: true }
+    : options;
+  searchSummary.dataset.state = 'loading';
   searchSummary.textContent = '찾는 중…';
   let result;
-  try { result = await api.filesSearch(root, query, options); }
+  try { result = await api.filesSearch(root, effectiveQuery, effectiveOptions); }
   catch (error) {
-    if (serial !== searchSerial) return;
+    if (serial !== searchSerial || filesRoot() !== root || searchInput.value !== query) return;
+    searchSummary.dataset.state = 'error';
     searchSummary.textContent = ipcMessage(error);
     searchResults.replaceChildren();
     return;
   }
-  if (serial !== searchSerial) return;
+  // R06.1: 루트·검색어·옵션·요청 세대가 모두 일치할 때만 반영하고 늦은 이전 응답은 폐기한다.
+  if (serial !== searchSerial || filesRoot() !== root || searchInput.value !== query) return;
   const groups = new Map();
   for (const match of result.matches) {
     if (!groups.has(match.path)) groups.set(match.path, []);
     groups.get(match.path).push(match);
   }
+  searchSummary.dataset.state = result.matches.length ? 'ok' : 'empty';
   searchSummary.textContent = result.matches.length
     ? '파일 ' + groups.size + '개 · ' + result.matches.length + '곳' + (result.truncated ? ' (처음 ' + result.matches.length + '곳만)' : '') + (result.engine === 'git' ? ' · git grep' : '')
     : '일치하는 내용이 없습니다.';
@@ -232,7 +295,7 @@ async function runSearch() {
       line.textContent = match.line;
       const text = document.createElement('span');
       text.className = 'search-text';
-      text.append(highlightMatch(match.text.trimStart(), query, options));
+      text.append(highlightMatch(match.text.trimStart(), effectiveQuery, effectiveOptions));
       row.append(line, text);
       row.title = path + ':' + match.line;
       return row;
@@ -241,9 +304,12 @@ async function runSearch() {
   }));
 }
 
-byId('search-form').onsubmit = event => { event.preventDefault(); clearTimeout(searchTimer); runSearch(); };
-searchInput.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 300); });
-for (const id of ['search-case', 'search-regex']) byId(id).addEventListener('change', runSearch);
+// R06.1: IME 조합 중에는 검색을 시작하지 않고, 확정 후 200ms 입력 정지 시 요청한다.
+searchInput.addEventListener('compositionstart', () => { searchComposing = true; clearTimeout(searchTimer); });
+searchInput.addEventListener('compositionend', () => { searchComposing = false; clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 200); });
+byId('search-form').onsubmit = event => { event.preventDefault(); if (searchComposing) return; clearTimeout(searchTimer); runSearch(); };
+searchInput.addEventListener('input', () => { if (searchComposing) return; clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 200); });
+for (const id of ['search-case', 'search-regex', 'search-word']) byId(id)?.addEventListener('change', runSearch);
 
 // ── 소스 탭: 줄 번호와 구문 강조가 있는 읽기 전용 보기 ──────────────────────────────
 const sourceTabs = new Map(); // root|path → tab

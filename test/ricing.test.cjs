@@ -97,3 +97,15 @@ test('Ricing v2 Phase 2: agentAccent, canvasTexture, tui-frame, paneGap 6px, sta
   assert.ok(contrastRatio('#0f766e', '#ffffff') >= 4.5, '라이트 --agent-codex-accent 대비');
   assert.ok(contrastRatio('#15803d', '#ffffff') >= 4.5, '라이트 --brand-shell 대비');
 });
+
+test('동기화 크롬의 흐린 글자는 모든 스킴에서 카드 면 위 4.5:1 이상이다(2026-12-20 점검)', async () => {
+  const { deriveChromeTokens, contrastRatio } = await load('renderer/core/ricing.mjs');
+  const { schemes } = await load('renderer/core/terminal-schemes.mjs');
+  for (const [id, scheme] of Object.entries(schemes)) {
+    const t = deriveChromeTokens(scheme.colors, scheme.dark);
+    for (const key of ['--muted-foreground', '--faint-foreground']) {
+      const ratio = contrastRatio(t[key], t['--secondary']);
+      assert.ok(ratio >= 4.5, `${id} ${key} ${t[key]} on ${t['--secondary']} = ${ratio.toFixed(2)}`);
+    }
+  }
+});

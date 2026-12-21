@@ -10,7 +10,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert, sleep }) => {
     await evaluate('hermitRicing.update({ palette: "nacre", statusbarStyle: "pipe" }); true');
     assert.equal(await evaluate('document.documentElement.dataset.palette'), 'nacre');
     assert.equal(await prop('--accent-1'), '#b69cff');
-    assert.equal(await prop('--state-working'), '#7db4ff', '작업 중 파랑은 색 세트와 무관해야 한다');
+    assert.equal(await prop('--state-working'), '#8cc6ff', '작업 중 파랑은 색 세트와 무관해야 한다(tokens.css 값)');
     const tabShadow = await evaluate(`getComputedStyle(document.querySelector('.workspace-panel[data-focused=true] .work-tab[data-active=true]') ?? document.querySelector('.work-tab[data-active=true]')).boxShadow`);
     assert.match(tabShadow, /rgb\(182, 156, 255\)/, '활성 탭 밑줄이 진주 강조색이어야 한다: ' + tabShadow);
 

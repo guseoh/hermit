@@ -8,17 +8,18 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
   try {
     await evaluate('window.hermitComposerDock?.setOpen?.(false); window.hermitAgentStrip?.setEnabled?.(true); true');
 
-    // 1) 일반 셸 패인에는 실행 줄이 숨겨진다.
+    // 1) 일반 셸 패인에는 에이전트 정보 대신 셸 상태(입력 가능·직전 종료 코드)만 보이는 셸 모드 줄이 뜬다(Charcoal 재설계).
     const shellPaneId = await evaluate(`(async () => {
       const p = await newShellTab(${JSON.stringify(cwd)}, workAreaFor());
       return p?.id ?? null;
     })()`);
     if (shellPaneId) createdPaneIds.push(shellPaneId);
     await sleep(150);
-    assert.equal(
-      await evaluate(`document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(shellPaneId)} + '"]')?.hidden`),
-      true,
-      'E1: 셸 패인에는 에이전트 실행 줄을 숨긴다'
+    assert.deepEqual(
+      await evaluate(`(() => { const s = document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(shellPaneId)} + '"]');
+        return { hidden: s?.hidden, mode: s?.dataset.mode, agentPart: s?.querySelector('.agent-strip-left')?.hidden ?? true }; })()`),
+      { hidden: false, mode: 'shell', agentPart: true },
+      'E1: 셸 패인은 셸 모드 줄만 보이고 에이전트 정보는 숨긴다'
     );
 
     // 2) Claude 실행 중 패인: 모델·추론·컨텍스트(경고/위험)·세션 사용량·어림값·상태 아이콘 표시
@@ -62,8 +63,8 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
       };
     })()`);
     assert.equal(claudeInfo.hidden, false, 'E1: 에이전트 패인에 실행 줄 표시');
-    // v4 디자인(workspace-v4.css)에서 실행 줄은 40px이다.
-    assert.equal(claudeInfo.height, 40, 'E1: 높이 40px');
+    // Charcoal 재설계에서 실행 줄은 36px이다(zz-deep-charcoal S5와 같은 값).
+    assert.equal(claudeInfo.height, 36, 'E1: 높이 36px');
     assert.match(claudeInfo.modelText, /Opus 5\.5.*매우 높음/, 'E1: A5 모델 버전 + 추론 수준 표시: ' + claudeInfo.modelText);
     assert.equal(claudeInfo.ctxPct, '42%');
     assert.equal(claudeInfo.ctxDetail, '84k/200k');
@@ -91,7 +92,8 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
 
     // 넓은 폭(>= 420px) 확인을 위해 잠시 패널을 최대화해 전체 항목(권한·84k/200k·턴/입출력/어림값) 표시와 넘침 없음 확인
     await evaluate('if (leaves().length > 1) toggleMaximizedPanel(workAreaFor().panel); true');
-    await sleep(160);
+    // 폭 판정은 ResizeObserver → rAF 뒤에 바뀐다. 정해진 시간 대신 바뀔 때까지 기다린다.
+    await waitFor(() => evaluate(`document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(shellPaneId)} + '"]')?.dataset.narrow === 'false'`), 'wide strip');
     const wideCheck = await evaluate(`(() => {
       const s = document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(shellPaneId)} + '"]');
       if (!s) return null;

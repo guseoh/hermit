@@ -37,22 +37,22 @@ test('분할 진입점: 맨 위 바의 분할 단추는 없고, 패널 도구의
   assert.match(read('renderer/views/workspace-context.mjs'), /control\('split','분할'/);
 });
 
-test('맨 위 줄 높이는 UI 밀도를 따른다: 컴팩트 32 · 기본 36 · 여유 44px, 창 단추도 같은 높이', async () => {
+test('맨 위 줄 높이는 UI 밀도를 따른다: 컴팩트 28 · 기본 32 · 여유 40px, 창 단추도 같은 높이', async () => {
   const shell = read('renderer/styles/shell.css');
-  assert.match(shell, /:root \{\n  --header-h: 36px;\n  --tabbar-h: 36px;/);
-  assert.match(shell, /:root\[data-ui-density="compact"\] \{\n  --header-h: 32px;\n  --tabbar-h: 32px;\n  --header-btn: 26px;/);
-  assert.match(shell, /:root\[data-ui-density="relaxed"\] \{\n  --header-h: 44px;\n  --tabbar-h: 44px;/);
+  assert.match(shell, /:root \{\n  --header-h: 32px;\n  --tabbar-h: 32px;/);
+  assert.match(shell, /:root\[data-ui-density="compact"\] \{\n  --header-h: 28px;\n  --tabbar-h: 28px;\n  --header-btn: 24px;/);
+  assert.match(shell, /:root\[data-ui-density="relaxed"\] \{\n  --header-h: 40px;\n  --tabbar-h: 40px;/);
   // 다른 파일이 높이를 다시 정하지 않는다(예전에는 styles.css·ricing.css 34/32px, workspace-v4.css 44px가 남아 있었다).
   for (const file of ['styles.css', 'renderer/styles/ricing.css', 'renderer/styles/workspace-v4.css', 'renderer/styles/tokens.css']) {
     assert.doesNotMatch(read(file), /--(header|tabbar)-h\s*:/, file);
     assert.doesNotMatch(read(file), /\.pane-tabbar \{[^}]*height:\s*\d+px/, file);
   }
   const { headerHeight, headerHeights } = await load('renderer/core/ricing.mjs');
-  assert.deepEqual({ ...headerHeights }, { compact: 32, normal: 36, relaxed: 44 });
-  assert.equal(headerHeight({ uiDensity: 'normal', uiZoom: 100 }), 36);
-  assert.equal(headerHeight({ uiDensity: 'compact', uiZoom: 125 }), 40, '창 단추는 화면 배율을 곱한다');
-  assert.equal(headerHeight({ uiDensity: 'relaxed', uiZoom: 125 }), 55);
+  assert.deepEqual({ ...headerHeights }, { compact: 28, normal: 32, relaxed: 40 });
+  assert.equal(headerHeight({ uiDensity: 'normal', uiZoom: 100 }), 32);
+  assert.equal(headerHeight({ uiDensity: 'compact', uiZoom: 125 }), 35, '창 단추는 화면 배율을 곱한다');
+  assert.equal(headerHeight({ uiDensity: 'relaxed', uiZoom: 125 }), 50);
   assert.doesNotMatch(read('renderer/core/ricing.mjs'), /height: 44,/);
-  assert.match(read('main.cjs'), /titleBarOverlay: \{[^}]*height: 36 \}/);
+  assert.match(read('main.cjs'), /titleBarOverlay: \{[^}]*height: 32 \}/);
   assert.match(read('main/ipc/window-chrome.cjs'), /payload\.height <= 64/);
 });

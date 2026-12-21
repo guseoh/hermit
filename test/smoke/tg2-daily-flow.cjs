@@ -101,11 +101,11 @@ module.exports=async({evaluate,command,waitFor,sleep,assert,profile,fixtures,fs,
     linkAttempts++;
     await evaluate("newNote('scratch').setView('source').then(()=>true)");
     await command('Input.insertText',{text:'G2 메모'});
-    assert.equal(await evaluate('scratchNotes.current.text'),'G2 메모');
+    assert.equal(await evaluate('[...noteTabs.values()].at(-1).text'),'G2 메모');
     await evaluate(`(async()=>{
-      const t=scratchNotes.current,e=t.host.querySelector('.note-source');
-      e.value='';e.dispatchEvent(new Event('input',{bubbles:true}));
-      await scratchNotes.close(t);setDrawer(false);
+      const t=[...noteTabs.values()].at(-1),e=t.host.querySelector('.note-source');
+      e.value='';e.dispatchEvent(new Event('input',{bubbles:true}));t.dirty=false;
+      await closeDocumentTab(t);setDrawer(false);
       const {p,tab}=__g2;
       activateWorkAreaTab(tab);
       hermitAgentStrip.setEnabled(true);hermitComposerDock.setOpen(false);

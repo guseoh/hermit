@@ -124,6 +124,19 @@ export function filterIgnoredLines(lines, manifests = defaultManifests, agent = 
     .filter(line => Boolean(line) && !ignoreRes.some(re => re.test(line)));
 }
 
+const TRUST_PROMPT_RE = /\bTrust this folder\?|\bYes, I trust this folder\b|^(?:[›❯>]\s*)?1\.\s*Trust and continue\b/i;
+
+export const TRUST_SUMMARY = '폴더 신뢰 확인';
+// Codex는 신뢰 질문을 화면 위쪽에 그리고 아래를 빈 줄로 채우므로, 감지 루프가 화면 전체로 한 번 더 부른다.
+export function detectTrustPrompt(lines, agent) {
+  if (agent !== 'claude' && agent !== 'codex') return null;
+  const hit = (Array.isArray(lines) ? lines : []).some(raw => {
+    const line = String(raw ?? '').replace(ANSI_RE, '').trim();
+    return line && TRUST_PROMPT_RE.test(line) && !isQuotedLine(line);
+  });
+  return hit ? { state: 'waiting', waitKind: 'question', summary: TRUST_SUMMARY } : null;
+}
+
 // B9: 프롬프트 위 마지막 12줄만 근거로 삼고, 인용된 승인 문구를 무시하며, 대기를 approval/question/waiting 3종으로 나눈다.
 // Codex·agy는 실측 전까지 'waiting'(확인 필요)으로만 표시한다(T-D5).
 export function detectScreenState(lines, { agent = 'custom', manifests = defaultManifests } = {}) {
@@ -177,6 +190,10 @@ export function detectScreenState(lines, { agent = 'custom', manifests = default
     return null;
   };
 
+  // B11: 새 폴더에서 처음 열 때 Claude·Codex가 묻는 '이 폴더를 신뢰하시겠습니까?'(둘 다 실측). 사용자가 골라야 하는 화면이다.
+  const trust = detectTrustPrompt(cleanLines, agentKey);
+  if (trust) return trust;
+
   // 우선순위: 입력 대기(승인 > 질문 > 확인 필요) > 실패 > 작업 중
   if (agentKey === 'claude') {
     const approvalHit = matchGroup('approval', { rejectQuoted: true });
@@ -198,6 +215,29 @@ export function detectScreenState(lines, { agent = 'custom', manifests = default
   const workHit = matchGroup('working');
   if (workHit) return { state: 'working', waitKind: null, summary: workHit.line };
   return { state: null, waitKind: null, summary: '' };
+}
+
+// v2 D1: 상태와 따로 읽는 두 신호. 마지막 몇 줄에서만, 인용·코드 줄은 빼고 본다.
+//   interrupted: 사용자가 진행 중인 턴을 끊었다(Claude 'Interrupted', Codex 'Conversation interrupted').
+//   background:  에이전트가 입력을 받는 동안 뒤에서 도는 작업 수(Claude 바닥줄 'N background task(s)/shell(s)').
+// 실패도 대기도 아니므로 정렬 상태는 바꾸지 않고, 목록 글자만 정직하게 바꾼다.
+const INTERRUPTED_RE = /^(?:[⎿└│]\s*)?(?:Interrupted(?:\s+by user)?\b|■?\s*Conversation interrupted\b)/i;
+// B12·B13: 'esc to interrupt'는 Claude·Codex가 턴이 도는 동안에만 바닥에 보이는 문구다(둘 다 실측).
+const BUSY_RE = /\besc to interrupt\b/i;
+const BACKGROUND_RE = /\b(\d{1,3})\s+(?:background\s+(?:tasks?|shells?|jobs?)|bash(?:es)?\s+running|shells?\s+running)\b/i;
+export function detectScreenSignals(lines) {
+  const tail = (Array.isArray(lines) ? lines : []).map(line => String(line ?? '').replace(ANSI_RE, '').trim()).filter(Boolean).slice(-8);
+  let interrupted = false;
+  let background = 0;
+  let busy = false;
+  for (const line of tail) {
+    if (isQuotedLine(line)) continue;
+    if (INTERRUPTED_RE.test(line)) interrupted = true;
+    if (BUSY_RE.test(line)) busy = true;
+    const m = BACKGROUND_RE.exec(line);
+    if (m) background = Math.max(background, Number(m[1]) || 0);
+  }
+  return { interrupted, background, busy };
 }
 
 // 화면 행을 논리 줄로 합친다. rows: [{ text, wrapped }] — wrapped는 xterm의 isWrapped(앞 행이 폭에 걸려 이어진 행).
@@ -292,7 +332,9 @@ const EFFORT_NORMALIZE = Object.freeze({
 
 const AGY_BANNER_RE = /^([A-Za-z][A-Za-z0-9 ._/-]{1,48}?)\s*\((Low|Medium|High|Very High|Extra High|xhigh|Max|Minimal|낮음|중간|높음|매우 높음|최대)\)$/;
 const AGY_BOTTOM_RE = /^[^·•|]{1,32}\s*[·•]\s*([A-Za-z][A-Za-z0-9 ._/-]{1,48}?)\s*[·•]\s*(Low|Medium|High|Very High|Extra High|xhigh|Max|Minimal|낮음|중간|높음|매우 높음|최대)$/i;
-const CLAUDE_SET_MODEL_RE = /\bSet model to\s+([A-Za-z0-9._\-\[\] ]{2,48}?)(?=\s*\(|\s*,\s*|…|\.(?:\s|$)|\r|\n|$)/i;
+// Claude /model 출력: "Set model to Opus 5.5 (…)", "Set model to `Sonnet 5.5` and saved as your default…", "Set model to `claude-opus-5-5`".
+// main/session-info.cjs의 같은 이름 정규식과 맞춘다.
+const CLAUDE_SET_MODEL_RE = /\bSet model to\s+(?:`([^`\r\n]{2,64})`|([A-Za-z0-9._\-\[\] ]{2,48}?)(?=\s+and saved\b|\s*\(|\s*,|…|\.(?:\s|$)|\r|\n|$))/i;
 
 export function normalizeEffortName(raw) {
   const key = String(raw ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -335,7 +377,7 @@ export function detectModelSwitchOutput(text) {
   const clean = String(text ?? '').replace(ANSI_RE, '');
   const m = CLAUDE_SET_MODEL_RE.exec(clean);
   if (!m) return null;
-  return m[1].trim();
+  return (m[1] ?? m[2]).trim() || null;
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
@@ -397,6 +439,19 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return joinWrappedRows(rows);
   }
 
+  // B12·B13: Claude는 커서를 입력줄에 두고 그 아래에 상태줄('… · esc to interrupt')을 그린다.
+  // 커서까지만 읽는 readLastBufferLines로는 그 줄을 못 보므로, 신호는 화면 맨 아래까지 읽는다.
+  function readBottomBufferLines(pane, count = 12) {
+    const buffer = pane?.terminal?.buffer?.active;
+    if (!buffer) return [];
+    const out = [];
+    for (let i = Math.max(0, buffer.length - count); i < buffer.length; i++) {
+      const line = buffer.getLine(i);
+      if (line) out.push(line.translateToString(true));
+    }
+    return out;
+  }
+
   function readHeadBufferLines(pane, count = 24) {
     const buffer = pane?.terminal?.buffer?.active;
     if (!buffer) return [];
@@ -420,6 +475,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         pane.detectedWaitKind = null;
         pane.detectedWaitingSince = null;
         pane.detectedSummary = '';
+        pane.screenInterrupted = false;
+        pane.screenBackground = 0;
+        pane.screenBusy = false;
         window.scheduleTerminalList?.();
       }
       return;
@@ -433,6 +491,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         pane.detectedWaitKind = null;
         pane.detectedWaitingSince = null;
         pane.detectedSummary = '';
+        pane.screenInterrupted = false;
+        pane.screenBackground = 0;
+        pane.screenBusy = false;
         window.scheduleTerminalList?.();
       }
       return;
@@ -440,7 +501,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const agent = window.hermitTerminalConfig?.runningAgent?.(pane) ?? pane.launcher ?? 'custom';
     // TUI 안내 문구를 제외한 마지막 12줄을 충분히 확보하기 위해 20줄 읽어 영역 제한(12줄)을 적용한다.
     const lines = readLastBufferLines(pane, 20);
-    const detected = detectScreenState(lines, { agent, manifests: allManifests() });
+    let detected = detectScreenState(lines, { agent, manifests: allManifests() });
+    if (detected.state !== 'waiting') detected = detectTrustPrompt(readBottomBufferLines(pane, pane.terminal?.rows ?? 40), agent) ?? detected;
     const { committed, changed, needsRecheckInMs } = hysteresisOf(pane.id).update(detected, { now: Date.now(), exited: false });
 
     const paneChanged = changed
@@ -448,6 +510,18 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       || pane.detectedWaitKind !== committed.waitKind
       || pane.detectedSummary !== committed.summary
       || pane.detectedWaitingSince !== committed.waitingSince;
+
+    // v2 D1: 끊김·백그라운드 신호. 작업 중·대기 중이면 끊김 표시는 지난 일이므로 버린다.
+    const bottom = detectScreenSignals(readBottomBufferLines(pane));
+    const signals = { ...detectScreenSignals(lines), busy: bottom.busy };
+    const interrupted = signals.interrupted && committed.state !== 'working' && committed.state !== 'waiting';
+    const busyChanged = Boolean(pane.screenBusy) !== signals.busy;
+    const signalChanged = Boolean(pane.screenInterrupted) !== interrupted || (pane.screenBackground ?? 0) !== signals.background || busyChanged;
+    pane.screenInterrupted = interrupted;
+    pane.screenBackground = signals.background;
+    pane.screenBusy = signals.busy;
+    if (busyChanged) pane.screenBusySince = Date.now();
+    window.hermitScreenBusy?.(pane, busyChanged);
 
     pane.detectedAt = Date.now();
     pane.detectedState = committed.state ?? undefined;
@@ -470,7 +544,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
     }
 
-    if (paneChanged) {
+    if (paneChanged || signalChanged) {
       window.scheduleTerminalList?.();
       window.hermitApprovalDock?.sync?.();
       window.hermitComposerDock?.onStateChange?.(pane);

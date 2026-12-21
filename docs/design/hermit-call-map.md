@@ -102,7 +102,7 @@
 |`chat-replay`|invoke|chatReplay|main/ipc/chat.cjs|—|renderer/views/chat-tab.mjs|
 |`chat-send`|invoke|chatSend|main/ipc/chat.cjs|—|renderer/views/chat-tab.mjs|
 |`checkpoint-clear`|invoke|checkpointClear|main.cjs|—|workspace.js|
-|`checkpoint-create`|invoke|checkpointCreate|main.cjs|—|renderer.js, renderer/agents/turns-queue.mjs, renderer/views/chat-tab.mjs|
+|`checkpoint-create`|invoke|checkpointCreate|main.cjs|—|renderer.js, renderer/agents/turns-queue.mjs, renderer/views/chat-tab.mjs, renderer/views/compare.mjs|
 |`checkpoint-preview`|invoke|checkpointPreview|main.cjs|—|renderer/agents/turns-queue.mjs, renderer/views/changes-session.mjs, renderer/views/chat-tab.mjs, workspace.js|
 |`checkpoint-restore`|invoke|checkpointRestore|main.cjs|—|renderer/agents/turns-queue.mjs, renderer/git/changes-extra.mjs, renderer/git/hunk-stage.mjs, renderer/views/chat-tab.mjs|
 |`claude-help`|invoke|claudeHelp|main.cjs|—|renderer.js|
@@ -123,7 +123,7 @@
 |`conversation-list`|invoke|conversationList|main/ipc/conversations.cjs|—|renderer/views/chat-tab.mjs, renderer/views/issue-list.mjs|
 |`conversation-load`|invoke|conversationLoad|main/ipc/conversations.cjs|—|renderer/views/chat-tab.mjs, renderer/views/dag-view.mjs, renderer/views/issue-list.mjs, renderer/views/pr-links.mjs|
 |`conversation-save`|invoke|conversationSave|main/ipc/conversations.cjs|—|renderer/views/chat-tab.mjs|
-|`copy`|invoke|copy|main.cjs|—|panels.js, renderer.js, renderer/core/chat-bridge.mjs, renderer/core/markdown.mjs 외 18|
+|`copy`|invoke|copy|main.cjs|—|panels.js, renderer.js, renderer/core/chat-bridge.mjs, renderer/core/markdown.mjs 외 19|
 |`dag-fetch-pr-head`|invoke|dagFetchPrHead|main/ipc/dag.cjs|—|renderer/views/pr-links.mjs|
 |`dag-inspect-merge`|invoke|dagInspectMerge|main/ipc/dag.cjs|—|renderer/agents/dag-runner.mjs|
 |`dag-integrate`|invoke|dagIntegrate|main/ipc/dag.cjs|—|renderer/agents/dag-runner.mjs|
@@ -332,7 +332,7 @@
 |`worktree-setup-apply`|invoke|worktreeSetupApply|main/ipc/worktree-setup.cjs|—|renderer/views/chat-tab.mjs, renderer/views/worktree-setup.mjs|
 |`worktree-setup-preview`|invoke|worktreeSetupPreview|main/ipc/worktree-setup.cjs|—|renderer/views/worktree-setup.mjs|
 
-### 저장 키(localStorage) 64개
+### 저장 키(localStorage) 65개
 
 |키|선언·사용 파일|
 |---|---|
@@ -342,6 +342,7 @@
 |`hermit-agent-policy-v1`|renderer/core/agent-policy.mjs|
 |`hermit-agent-queue-v1`|renderer/agents/turns-queue.mjs|
 |`hermit-agent-queue-v2`|renderer/agents/turns-queue.mjs, renderer/core/store.mjs|
+|`hermit-agent-strip-compact-v1`|renderer/views/agent-strip.mjs|
 |`hermit-agent-strip-v1`|renderer/views/agent-strip.mjs|
 |`hermit-auto-archive-days-v1`|renderer/views/task-manager.mjs|
 |`hermit-changes-status-v1`|renderer/views/changes-tree.mjs|
@@ -432,8 +433,8 @@
 |`tab.stepNext`|탭·패널|오른쪽 탭으로|Ctrl+PageDown|always|
 |`tab.moveLeft`|탭·패널|현재 탭 왼쪽으로 이동|Ctrl+Shift+PageUp|always|
 |`tab.moveRight`|탭·패널|현재 탭 오른쪽으로 이동|Ctrl+Shift+PageDown|always|
-|`scratch.toggle`|터미널|스크래치 터미널 열기·닫기|Ctrl+`|always|
-|`scratch.newShell`|터미널|스크래치 터미널에 새 셸|Ctrl+Shift+`|always|
+|`scratch.toggle`|터미널|스크래치 셸 탭으로 가기·돌아오기|Ctrl+`|always|
+|`scratch.newShell`|터미널|새 스크래치 셸 탭|Ctrl+Shift+`|always|
 |`sidebar.projects`|일반|왼쪽 패널 접기·펼치기|Alt+1|always|
 |`sidebar.review`|일반|오른쪽 패널 접기·펼치기|Alt+2|always|
 |`layout.cycleMode`|보기|레이아웃 모드 전환 (Mux/Board/Mission/Review)|Ctrl+Shift+L|always|

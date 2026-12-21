@@ -1,4 +1,4 @@
-// U5: DAG 실행의 순수 로직(docs/design/u5-u7-design.md §2–3).
+// U5: DAG 실행의 순수 로직.
 // 계획 검증(validatePlan) → 실행 만들기(createDagRun) → 시작할 노드 고르기(nextRunnable) → 이벤트로 상태 바꾸기(applyNodeEvent).
 // 실제 실행(worktree·merge·터미널)은 오케스트레이터와 main/dag-git.cjs가 하고, 여기는 결정만 한다.
 // DOM 없이 node --test로 검증한다.

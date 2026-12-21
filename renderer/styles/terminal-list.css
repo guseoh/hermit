@@ -456,6 +456,7 @@
   color: var(--faint-foreground);
 }
 /* 275px 안팎 좁은 사이드바에서는 활동 그래프 → 상세 변화량(+add/-del) → 보조 시각 순으로 줄여 제목과 상태를 남긴다(Phase 6A). */
+/* 줄 안 정보를 숨기는 기준은 내용이 들어갈 폭 기준이라 컴팩트 재설계 뒤에도 예전 값을 쓴다(낮추면 260px에서 포트 칩이 잘렸다). */
 @container (max-width: 275px) {
   .terminal-row-2l .terminal-sparkline,
   .terminal-row-2l .terminal-ctx-track { display: none; }
@@ -1117,6 +1118,7 @@
   color: var(--faint-foreground);
   font-variant-numeric: tabular-nums;
 }
+.space-group-worktree,
 .space-group-spawn,
 .space-group-more {
   position: absolute;
@@ -1129,8 +1131,12 @@
   opacity: 0;
   background: var(--sidebar);
 }
+.space-group-worktree { right: 48px; }
+.space-group-worktree[hidden] { display: none; }
 .space-group-spawn { right: 26px; }
 .space-group-more { right: 4px; }
+.space-group-head:hover .space-group-worktree,
+.space-group-worktree:focus-visible,
 .space-group-head:hover .space-group-spawn,
 .space-group-head:hover .space-group-more,
 .space-group-spawn:focus-visible,
@@ -1138,6 +1144,7 @@
 .space-group-head:hover .space-group-rollup,
 .space-group-head:hover .space-head-states,
 .space-group-head:hover .space-head-diff { visibility: hidden; }
+.space-group-worktree .workbench-icon,
 .space-group-spawn .workbench-icon,
 .space-group-more .workbench-icon { width: 13px; height: 13px; }
 .terminal-row[data-in-space="true"] {

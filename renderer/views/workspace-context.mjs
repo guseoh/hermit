@@ -3,6 +3,25 @@
 const pairs = new WeakMap();
 const controls = new WeakMap();
 
+function paired(tab) {
+  const link = pairs.get(tab);
+  if (!link?.workArea || tabEffectiveLauncher(link) !== tabEffectiveLauncher(tab)) return null;
+  const cwd = t => terminalFolderKey(t.activePane?.promptDirectory || t.activePane?.cwd || t.cwd);
+  return cwd(tab) === cwd(link) ? link : null;
+}
+
+function resumableSessionId(tab, provider, cwd) {
+  if (!tab || !['codex', 'claude'].includes(provider) || !cwd) return null;
+  const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const pane = tab.activePane;
+  const session = pane ? window.hermitSessions?.get?.(pane.id) : null;
+  const id = session?.sessionId || pane?.session?.id || tab.task?.sessionId || null;
+  if (!id || !uuidRe.test(String(id))) return null;
+  const sessionCwd = session?.cwd || tab.task?.cwd || pane?.cwd || '';
+  if (sessionCwd && terminalFolderKey(sessionCwd) !== terminalFolderKey(cwd)) return null;
+  return String(id);
+}
+
 function caption(parent, name, text) {
   const icon = document.createElement('span');
   window.setPanelIconSvg(icon, name);
@@ -35,13 +54,6 @@ function mount(area) {
     return b;
   };
 
-  function paired(tab) {
-    const link = pairs.get(tab);
-    if (!link?.workArea || tabEffectiveLauncher(link) !== tabEffectiveLauncher(tab)) return null;
-    const cwd = t => terminalFolderKey(t.activePane?.promptDirectory || t.activePane?.cwd || t.cwd);
-    return cwd(tab) === cwd(link) ? link : null;
-  }
-
   const terminal = control('square-terminal','터미널','터미널로', () => {
     const tab = area.current;
     const linked = paired(tab);
@@ -49,6 +61,7 @@ function mount(area) {
     else if (tab.isAgentChat) tab.openTerminal?.();
     else tab.activePane?.terminal.focus();
   });
+
   const chat = control('message-square','채팅','채팅으로',async () => {
     const tab = area.current;
     if (tab.isAgentChat) return tab.focusEditor();
@@ -57,18 +70,27 @@ function mount(area) {
     const provider = tabEffectiveLauncher(tab);
     const cwd = tab.activePane?.promptDirectory || tab.activePane?.cwd;
     if (!['codex','claude'].includes(provider) || !cwd) return;
+    const resumeId = resumableSessionId(tab, provider, cwd);
     const ok = await confirmAction({
-      title:'새 채팅을 열까요?', target:launcherName(provider,true) + ' · ' + cwd,
-      result:'기존 터미널을 유지합니다. 터미널 대화와 입력은 복사하지 않습니다.',
-      confirmLabel:'새 채팅 열기'
+      title: resumeId ? '이 대화를 채팅으로 이어 열까요?' : '이 폴더에서 새 채팅을 열까요?',
+      target: launcherName(provider,true) + ' · ' + cwd,
+      result: resumeId
+        ? `확인된 세션 ID(${resumeId.slice(0, 8)}…)로 이어 엽니다. 기존 터미널은 유지합니다.`
+        : '현재 터미널의 재개 세션 ID를 확인할 수 없어 새 대화가 시작됩니다. 기존 터미널과 초안은 그대로 유지합니다.',
+      confirmLabel: resumeId ? '이 대화 이어 열기' : '새 채팅 열기'
     });
-    if (!ok || area.current !== tab || tabEffectiveLauncher(tab) !== provider ||
-        (tab.activePane?.promptDirectory || tab.activePane?.cwd) !== cwd) return;
-    const controller = window.openAgentChatTab({ provider, cwd, area });
-    if (controller?.tab) {
-      pairs.set(tab, controller.tab);
-      pairs.set(controller.tab, tab);
-      sync(area);
+    if (!ok || area.current !== tab || !tab.workArea || tab.activePane?.exited || tabEffectiveLauncher(tab) !== provider ||
+        (tab.activePane?.promptDirectory || tab.activePane?.cwd) !== cwd ||
+        resumableSessionId(tab, provider, cwd) !== resumeId) return;
+    try {
+      const controller = window.openAgentChatTab({ provider, cwd, area, ...(resumeId ? { resumeSessionId: resumeId } : {}) });
+      if (controller?.tab) {
+        pairs.set(tab, controller.tab);
+        pairs.set(controller.tab, tab);
+        sync(area);
+      }
+    } catch (error) {
+      report(error);
     }
   });
   const split = control('split','분할','현재 작업 폴더에서 분할', () => {
@@ -150,6 +172,16 @@ function sync(area) {
   v.terminal.hidden = tab.isAgentChat && !['codex','claude'].includes(provider);
   v.chat.setAttribute('aria-pressed', String(Boolean(tab.isAgentChat)));
   v.terminal.setAttribute('aria-pressed', String(!tab.isAgentChat));
+  if (!tab.isAgentChat && !v.chat.hidden) {
+    const linked = paired(tab);
+    const hasResume = !linked && Boolean(resumableSessionId(tab, provider, cwd));
+    const chatTitle = linked ? '연결된 채팅 보기' : (hasResume ? '이 대화 이어 열기' : '이 폴더에서 새 채팅');
+    v.chat.title = v.chat.ariaLabel = chatTitle;
+    v.chat.dataset.switchMode = linked ? 'paired' : (hasResume ? 'resume' : 'new');
+  } else {
+    v.chat.title = v.chat.ariaLabel = '채팅';
+    v.chat.dataset.switchMode = 'current';
+  }
   v.zoom.hidden = leaves().length < 2;
   v.more.hidden = !tab.isAgentChat && !hermitAgents.isAgent(provider);
   v.more.title = v.more.ariaLabel = tab.isAgentChat ? '대화 정보 및 도구' : '요청 초안 복사';

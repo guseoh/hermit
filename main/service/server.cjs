@@ -1,4 +1,4 @@
-// T22 사용자별 실행 서비스(설계: docs/design/hermit-phase5-service-design-2026-12-13.md §4·§5).
+// T22 사용자별 실행 서비스.
 // GUI(Electron 창)가 꺼져도 PTY를 계속 소유한다. GUI·CLI는 v2 지속 연결로 붙어 보고·입력·승인만 한다.
 //  - 단일 인스턴스: service/owner를 wx로 만든다. 죽은 소유자는 retired-<epoch> 표식으로 한 번만 정리한다(job-service와 같은 방식).
 //  - 연결: \\.\pipe\hermit-svc-<epoch>, 연결 정보 service/connection.json(0600, 토큰). 첫 줄은 hello.

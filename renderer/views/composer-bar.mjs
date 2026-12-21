@@ -995,6 +995,27 @@ export function createComposerBar({
   const box = document.createElement('div');
   box.className = 'composer-box';
 
+  // V05.3: 실제 실행(streaming) 중인 활성 입력창 하나에만 나타나는 2.6초 주기 파형 SVG
+  const waveWrap = document.createElement('div');
+  waveWrap.className = 'composer-active-wave';
+  waveWrap.setAttribute('aria-hidden', 'true');
+  waveWrap.hidden = true;
+  const nsWave = 'http://www.w3.org/2000/svg';
+  const waveSvg = document.createElementNS(nsWave, 'svg');
+  waveSvg.setAttribute('viewBox', '0 0 600 28');
+  waveSvg.setAttribute('preserveAspectRatio', 'none');
+  for (let i = 0; i < 6; i++) {
+    const p = document.createElementNS(nsWave, 'path');
+    p.setAttribute('d', `M0 28 Q75 ${20 - i} 140 28 C215 ${28 + i} 225 ${6 + i * 2} 310 24 S435 ${i * 3 - 2} 495 14 S545 29 600 28`);
+    p.setAttribute('stroke', i < 3 ? '#8cc6ff' : '#e1e4e6');
+    p.setAttribute('stroke-opacity', '0.45');
+    p.setAttribute('stroke-width', '1');
+    p.setAttribute('fill', 'none');
+    waveSvg.append(p);
+  }
+  waveWrap.append(waveSvg);
+  box.append(waveWrap);
+
   const attachBtn = document.createElement('button');
   attachBtn.type = 'button';
   attachBtn.className = 'composer-icon-btn composer-attach-btn';
@@ -1090,16 +1111,23 @@ export function createComposerBar({
   branchCaret.textContent = '▾';
   branchChip.append(branchIcon, branchText, branchCaret);
 
-  const wtChip = document.createElement('button');
-  wtChip.type = 'button';
-  wtChip.className = 'composer-sel-chip loc-chip loc-worktree';
-  const wtCheck = document.createElement('span');
-  wtCheck.className = 'composer-wt-check';
-  wtCheck.textContent = '☐';
-  const wtText = document.createElement('span');
-  wtText.className = 'composer-chip-text';
-  wtText.textContent = 'worktree';
-  wtChip.append(wtCheck, wtText);
+  // v2 C1: 체크 상자 대신 [로컬 | Worktree] 두 칸 선택(STYLEGUIDE: 선택지 2~4개는 .segmented).
+  const wtChip = document.createElement('div');
+  wtChip.className = 'segmented composer-loc-mode loc-worktree';
+  wtChip.setAttribute('role', 'group');
+  wtChip.setAttribute('aria-label', '작업 위치');
+  const wtLocal = document.createElement('button');
+  wtLocal.type = 'button';
+  wtLocal.dataset.value = 'local';
+  wtLocal.textContent = '로컬';
+  const wtIsolated = document.createElement('button');
+  wtIsolated.type = 'button';
+  wtIsolated.dataset.value = 'worktree';
+  const wtIcon = document.createElement('span');
+  wtIcon.className = 'composer-chip-ico';
+  setIcon(wtIcon, 'branch');
+  wtIsolated.append(wtIcon, document.createTextNode('Worktree'));
+  wtChip.append(wtLocal, wtIsolated);
 
   locGroup.append(folderChip, branchChip, wtChip);
 
@@ -1426,27 +1454,39 @@ export function createComposerBar({
     window.showContextMenu?.(entries, rect.left, Math.max(12, rect.top - Math.min(entries.length, 12) * 28 - 20), '브랜치');
   };
 
-  wtChip.onclick = () => {
-    if (mode !== 'chat') return;
-    const ctx = getContext?.() ?? {};
-    onConfigChange?.({ worktree: !ctx.worktree, source: 'user' });
-    sync();
-  };
+  for (const option of [wtLocal, wtIsolated]) {
+    option.onclick = () => {
+      if (mode !== 'chat') return;
+      const want = option.dataset.value === 'worktree';
+      const ctx = getContext?.() ?? {};
+      if (Boolean(ctx.worktree) !== want) onConfigChange?.({ worktree: want, source: 'user' });
+      sync();
+    };
+  }
 
   ctxChip.onclick = () => onOpenSession?.(ctxChip);
 
   // ── 제출 / 입력 이벤트 ───────────────────────────────────────────────
+  let submitLock = false;
   function doSubmit(forceQueue = false) {
+    if (submitLock) return;
+    const ctx = getContext?.() ?? {};
+    if (ctx.disabled || ctx.offline) return;
     const raw = textarea.value.trim();
     if (!raw && !attachments.length) return;
-    const payload = { text: raw, attachments: [...attachments], forceQueue };
-    const handler = forceQueue && onQueue ? onQueue : onSubmit;
-    const ok = handler?.(payload);
-    if (ok !== false) {
-      textarea.value = '';
-      attachments.length = 0;
-      renderAttachBar();
-      hideSuggest();
+    submitLock = true;
+    try {
+      const payload = { text: raw, attachments: [...attachments], forceQueue };
+      const handler = forceQueue && onQueue ? onQueue : onSubmit;
+      const ok = handler?.(payload);
+      if (ok !== false) {
+        textarea.value = '';
+        attachments.length = 0;
+        renderAttachBar();
+        hideSuggest();
+      }
+    } finally {
+      queueMicrotask(() => { submitLock = false; });
     }
   }
 
@@ -1455,7 +1495,7 @@ export function createComposerBar({
 
   textarea.addEventListener('input', () => { updateSuggest(); });
   textarea.addEventListener('keydown', event => {
-    if (event.isComposing || event.keyCode === 229) return;
+    if (event.isComposing || event.keyCode === 229 || event.repeat) return;
     if (!suggestPop.hidden && suggestItems.length) {
       if (event.key === 'ArrowDown') { event.preventDefault(); suggestIndex = (suggestIndex + 1) % suggestItems.length; renderSuggest(); return; }
       if (event.key === 'ArrowUp') { event.preventDefault(); suggestIndex = (suggestIndex - 1 + suggestItems.length) % suggestItems.length; renderSuggest(); return; }
@@ -1521,12 +1561,20 @@ export function createComposerBar({
     selectors.hidden = !showSel;
 
     const streaming = Boolean(ctx.streaming);
-    const disabled = Boolean(ctx.disabled);
+    const offline = Boolean(ctx.offline);
+    const disabled = Boolean(ctx.disabled) || offline;
+    const activeWave = streaming && !offline && !disabled && !ctx.waiting;
+    waveWrap.hidden = !activeWave;
+    box.dataset.streaming = String(activeWave);
+    box.dataset.offline = String(offline);
     stopBtn.hidden = !streaming;
     sendBtn.hidden = mode === 'chat' && streaming;
     sendBtn.disabled = disabled;
     queueBtn.disabled = disabled;
-    if (ctx.busy) {
+    if (offline) {
+      sendBtn.title = '연결 대기 중 · 초안은 보존됩니다';
+      delete sendBtn.dataset.queued;
+    } else if (ctx.busy) {
       sendBtn.title = '대기열에 추가 (Enter)';
       sendBtn.dataset.queued = 'true';
     } else {
@@ -1556,12 +1604,18 @@ export function createComposerBar({
     branchChip.dataset.readonly = String(readOnlyLoc);
     branchCaret.hidden = readOnlyLoc;
 
-    wtCheck.textContent = ctx.worktree ? '☑' : '☐';
-    wtChip.dataset.active = String(Boolean(ctx.worktree));
-    wtChip.dataset.readonly = String(readOnlyLoc);
-    wtChip.title = mode === 'chat'
-      ? (ctx.worktree ? '다음 턴 전에 새 worktree에서 이어갑니다' : '켜면 다음 턴 전에 새 worktree를 만듭니다')
-      : (ctx.worktree ? 'worktree 작업 폴더' : '기본 작업 폴더');
+    const isolated = Boolean(ctx.worktree);
+    wtChip.dataset.active = String(isolated);
+    wtChip.dataset.readonly = String(readOnlyLoc || mode !== 'chat');
+    for (const option of [wtLocal, wtIsolated]) {
+      const on = (option.dataset.value === 'worktree') === isolated;
+      option.setAttribute('aria-pressed', String(on));
+      option.disabled = mode !== 'chat' && !on;
+    }
+    wtLocal.title = mode === 'chat' ? '지금 작업 폴더에서 이어갑니다' : '기본 작업 폴더';
+    wtIsolated.title = mode === 'chat'
+      ? (isolated ? '다음 턴 전에 새 worktree(격리 브랜치)에서 이어갑니다' : '고르면 다음 턴 전에 새 worktree(격리 브랜치)를 만듭니다')
+      : 'worktree 작업 폴더';
 
     // 오른쪽 실행 설정 칩
     const mismatchNextStart = mode === 'terminal' && isModelMismatch(provider, ctx.model, ctx.session?.model)

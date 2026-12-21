@@ -320,11 +320,18 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const item = shownItem();
     if (closedPinnedSnapshot) {
       header.hidden = false;
-      const release = el('button', '', '고정 해제');
+      header.dataset.closedPin = 'true';
+      const top = el('div', 'review-task-top');
+      const label = el('span', 'review-task-name', '닫힘 · ' + (lastPinned?.name || '고정 대상'));
+      label.title = [lastPinned?.name, lastPinned?.cwd, '고정한 대상이 종료되어 자동 대체하지 않습니다.'].filter(Boolean).join('\n');
+      const release = el('button', 'review-pin-btn', '고정 해제');
+      release.type = 'button';
       release.onclick = unpin;
-      header.replaceChildren(el('span', 'review-task-name', '닫힘 · ' + lastPinned.name + ' · ' + lastPinned.cwd), release);
+      top.append(label, release);
+      header.replaceChildren(top);
       return;
     }
+    delete header.dataset.closedPin;
     const model = window.hermitTerminalModel;
     header.hidden = !item || !model;
     if (header.hidden) { header.replaceChildren(); return; }
@@ -346,9 +353,19 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       ? glyphs.agentTile(item.agent, { size: 18, tile: true })
       : el('span', 'terminal-glyph', '·');
 
+    const activePane = typeof currentPane === 'function' ? currentPane() : null;
+    const activeNum = activePane ? paneIndexOf(activePane) : 0;
+    const splitTarget = isPinned && activePane && item.pane && activePane.id !== item.pane.id;
+
     const titleBlock = el('div', 'review-task-title-block');
     const line1 = el('div', 'review-task-line1');
-    if (num > 0) line1.append(el('span', 'review-pane-num', '#' + num));
+    if (splitTarget && activeNum > 0 && num > 0) {
+      const splitBadge = el('span', 'review-pane-num review-target-split', `입력 #${activeNum} · 검토 #${num}`);
+      splitBadge.title = `현재 입력은 #${activeNum}, 오른쪽 검토는 #${num}에 고정되어 있습니다.`;
+      line1.append(splitBadge);
+    } else if (num > 0) {
+      line1.append(el('span', 'review-pane-num', '#' + num));
+    }
     const provider = model.agentLabel(item.agent);
     const sessionName = task?.name || item.resolvedName || item.name;
     const name = el('strong', 'review-task-name', [provider, sessionName !== provider && sessionName].filter(Boolean).join(' · '));

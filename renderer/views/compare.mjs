@@ -51,13 +51,30 @@ async function openCompare(task) {
     const ok = await confirmAction({
       title: '선택한 파일 합치기',
       details: [['대상 폴더', targetCwd], ['선택 파일', picked.length + '개']],
-      note: '선택한 파일들을 대상 폴더로 복사(또는 삭제 반영)합니다.',
+      note: '합치기 전에 대상 폴더의 Git 체크포인트를 남긴 뒤, 선택한 파일들을 복사(또는 삭제 반영)합니다.',
       confirmLabel: '합치기'
     });
     if (!ok) return;
     try {
+      // v2 D4: 합치기 전 자동 체크포인트(채팅 턴과 같은 저장소 체크포인트). 남기지 못하면 합치지 않는다.
+      let checkpoint = null;
+      if (api.checkpointCreate) {
+        // 체크포인트 ID는 UUID여야 한다(checkpoints.cjs). 비교를 연 작업의 ID를 쓴다.
+        const checkpointKey = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(task.id) ? task.id : crypto.randomUUID();
+        try { checkpoint = await api.checkpointCreate(targetCwd, checkpointKey, '선별 병합 전 · ' + (task.comparePrompt || '').slice(0, 60)); }
+        catch (error) {
+          if (!await confirmAction({ title: '체크포인트를 남기지 못했습니다', target: targetCwd, result: String(error?.message ?? error),
+            note: '체크포인트 없이 합치면 되돌리기 어렵습니다.', confirmLabel: '그래도 합치기', danger: true })) return;
+        }
+      }
       const merged = await api.compareMergeFiles(targetCwd, picked);
-      toast(`선별 병합 완료: 복사 ${merged.copied.length}개` + (merged.deleted.length ? ` · 삭제 ${merged.deleted.length}개` : ''), { kind: 'info' });
+      // v2 D4: 고르지 않은 후보(원본으로 쓰이지 않았고 대상도 아닌 worktree)를 바로 정리할 수 있게 한다.
+      const used = new Set(picked.map(entry => entry.sourceCwd));
+      const unchosen = group.filter(item => item.worktree && !used.has(item.cwd) && item.cwd !== targetCwd);
+      toast(`선별 병합 완료: 복사 ${merged.copied.length}개` + (merged.deleted.length ? ` · 삭제 ${merged.deleted.length}개` : '') + (checkpoint ? ' · 체크포인트 남김' : ''), {
+        kind: 'info', timeout: unchosen.length ? 12000 : undefined,
+        ...(unchosen.length ? { action: { label: `안 고른 worktree ${unchosen.length}개 정리`, run: async () => { for (const item of unchosen) await requestCloseTask(item); } } } : {})
+      });
       // 병렬 단계의 고르기를 기다리는 파이프라인이 이 기록을 반영 근거로 쓴다(orchestrator.mjs).
       document.dispatchEvent(new CustomEvent('hermit-compare-merged', { detail: { targetCwd, copied: merged.copied, deleted: merged.deleted, at: Date.now() } }));
       refreshGit();

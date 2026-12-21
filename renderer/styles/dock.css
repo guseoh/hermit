@@ -137,11 +137,15 @@
 
 /* Diff Preview Card (#patch-review) */
 #patch-review {
-  margin: 8px 10px 10px;
+  margin: 4px 10px 6px;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
   background: var(--surface-card);
   overflow: hidden;
+}
+#changes-view #patch-review:not([hidden]) {
+  min-height: 220px;
+  flex: 1 1 220px;
 }
 #patch-review > .changes-toolbar {
   padding: 7px 10px;
@@ -335,29 +339,47 @@
 #files-view, #search-view, #github-view {
   background: var(--surface-shell);
 }
+/* R05: 30px toolbar, 26px rows, 14px depth indent */
 #files-view .changes-toolbar,
 #github-view .changes-toolbar {
-  padding: 8px 14px;
-  min-height: 36px;
+  padding: 0 10px;
+  min-height: 30px;
+  height: 30px;
   border-bottom: 1px solid var(--line-subtle);
   background: var(--surface-shell);
 }
 #files-view #files-root {
-  font-size: var(--text-sm);
+  font-size: var(--text-sm, 12.5px);
   font-weight: 600;
   color: var(--ink-primary);
 }
 #files-view .files-tree {
   padding: 6px 8px;
 }
-#files-view .files-tree button,
+#files-view .files-tree .files-row,
 #files-view .file-tree-row {
-  min-height: 30px;
+  min-height: 26px;
+  height: 26px;
+  padding-left: calc(8px + var(--depth, 0) * 14px);
   border-radius: var(--r-sm);
   font-size: var(--text-sm);
 }
+#files-view .files-tree .files-row[data-ignored="true"] {
+  color: var(--ink-muted);
+  opacity: 0.72;
+}
+#files-view .files-tree .files-row:hover,
 #files-view .file-tree-row:hover {
   background: var(--surface-hover);
+}
+#files-view .files-folder-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 8px 4px calc(12px + var(--depth, 0) * 14px);
+  color: var(--state-failed);
+  font-size: var(--text-xs);
 }
 
 #search-view .search-form {
@@ -425,18 +447,21 @@
   background: var(--surface-hover);
 }
 
-/* ── 4. Execution & Activity Tab Polish ──────────────────────────────── */
+/* ── 4. V06 & R01/R02 Execution DAG & Activity Timeline Polish ─────────── */
 #progress-view {
-  padding: 14px 16px 20px;
+  padding: 12px 14px 20px;
   background: var(--surface-shell);
 }
 #progress-view .progress-graph {
-  margin: 10px -16px 4px;
-  padding: 14px 16px;
+  margin: 10px -14px 6px;
+  padding: 14px 14px;
   background-color: var(--surface-canvas);
-  background-image: radial-gradient(var(--line-strong) 1px, transparent 1px);
-  background-size: 14px 14px;
   border-block: 1px solid var(--line-subtle);
+}
+#progress-view .progress-graph .linked.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
 }
 #progress-view .progress-graph button {
   padding: 10px 12px;
@@ -444,19 +469,83 @@
   background: var(--surface-card);
   border: 1px solid var(--line-strong);
   box-shadow: none;
+  transition: background var(--t-hover, 90ms) ease, border-color var(--t-select, 120ms) ease;
+}
+#progress-view .progress-graph button[data-state="working"],
+#progress-view .progress-graph button[data-state="running"] {
+  border-color: color-mix(in srgb, var(--state-working) 70%, var(--line-strong));
+}
+#progress-view .progress-graph button[data-state="blocked"],
+#progress-view .progress-graph button[data-state="approval"],
+#progress-view .progress-graph button[data-state="waiting"] {
+  border-color: color-mix(in srgb, var(--state-waiting) 70%, var(--line-strong));
+  background: #2d261d;
+}
+#progress-view .progress-graph button[data-state="failed"] {
+  border-color: color-mix(in srgb, var(--state-failed) 75%, var(--line-strong));
+  background: #332227;
+}
+#progress-view .progress-graph button[data-state="idle"] {
+  border-style: dashed;
+  background: transparent;
 }
 #progress-view .progress-graph button:hover {
   background: var(--surface-hover);
 }
 #progress-view .progress-graph button[aria-pressed=true] {
   border-color: var(--accent-line);
-  background: color-mix(in srgb, var(--accent-line) 10%, var(--surface-card));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-line) 14%, transparent);
+  background: var(--surface-active);
+  box-shadow: inset 3px 0 0 var(--accent-line);
+}
+#progress-view .progress-graph > svg {
+  height: 30px;
+  stroke: #6a6b6c;
+  stroke-width: 1.5;
+  opacity: 1;
 }
 #progress-view .progress-graph > svg path[data-highlight=true] {
-  stroke: var(--accent-line);
-  stroke-width: 1.8;
+  stroke: var(--state-working);
+  stroke-width: 1.5;
   opacity: 1;
+}
+@keyframes hermit-dag-flow {
+  to { stroke-dashoffset: -24; }
+}
+#progress-view .progress-graph > svg path[data-flow=true] {
+  stroke: var(--state-working);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 7;
+  animation: hermit-dag-flow 1.25s linear infinite;
+}
+#progress-view .progress-attempt-history {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface-card);
+  border: 1px solid var(--line-subtle);
+  font-size: var(--text-xs);
+  color: var(--ink-secondary);
+}
+#progress-view .progress-activity-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 8px 0 12px;
+}
+#progress-view .progress-activity-filters button {
+  height: 24px;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: var(--text-xs);
+}
+#progress-view .progress-activity-filters button[aria-pressed="true"] {
+  background: var(--surface-active);
+  color: var(--ink-primary);
+  font-weight: 600;
 }
 #progress-view .progress-segments {
   gap: 4px;

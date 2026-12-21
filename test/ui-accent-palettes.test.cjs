@@ -1,4 +1,4 @@
-// docs/design/hermit-ui-ricing-analysis.md PR 2(강조색·색 세트·상태줄 스킨·꾸미기 화면)를 지키는 시험.
+// 꾸미기 분석 PR 2(강조색·색 세트·상태줄 스킨·꾸미기 화면)를 지키는 시험.
 // 모든 색 세트 × 다크/라이트에서 강조선이 면 위 4.5:1, 채운 단추 글자가 4.5:1 이상인지, '스킴 따르기'가 모든 스킴에서 4.5:1을 맞추는지 본다.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -62,7 +62,8 @@ test('강조색과 상태색은 다른 축: 강조선 토큰이 작업 중 파�
   // 선택·포커스는 강조색을 쓴다.
   assert.match(read('renderer/styles/primitives.css'), /:focus-visible \{\s*outline: 2px solid var\(--accent-line\)/);
   assert.match(read('renderer/styles/shell.css'), /\.workspace-panel \.pane-tabs \.work-tab\[data-active=true\] \{[^}]*inset 0 -2px 0 var\(--accent-line\)/);
-  assert.match(read('renderer/styles/workspace.css'), /\.composer-send-btn \{[^}]*background: var\(--accent-gradient\)/);
+  // v2 결정: 강조색은 포커스 표시에만. 채팅 전송 단추는 확정 색(--primary)을 쓴다.
+  assert.match(read('renderer/styles/workspace.css'), /\.composer-send-btn \{[^}]*background: var\(--primary\)/);
 });
 
 test("'스킴 따르기'는 모든 터미널 스킴에서 바탕 위 4.5:1과 단추 글자 4.5:1을 맞춘다", async () => {

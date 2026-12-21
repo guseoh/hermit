@@ -33,6 +33,7 @@
 <link rel="stylesheet" href="renderer/styles/dock.css">
 <link rel="stylesheet" href="renderer/styles/workspace.css">
 <link rel="stylesheet" href="renderer/styles/round3.css">
+<link rel="stylesheet" href="renderer/styles/compact.css">
 <script defer src="node_modules/@xterm/xterm/lib/xterm.js"></script>
 <script defer src="node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
 <script defer src="icons.js"></script>
@@ -50,6 +51,7 @@
 <script type="module" src="renderer/core/sidebar-model.mjs"></script>
 <script type="module" src="renderer/views/sidebar-chips.mjs"></script>
 <script type="module" src="renderer/views/sidebar-project-head.mjs"></script>
+<script type="module" src="renderer/views/sidebar-cleanup.mjs"></script>
 <script type="module" src="renderer/views/sidebar-sparkline.mjs"></script>
 <script type="module" src="renderer/views/sidebar-row.mjs"></script>
 <script type="module" src="renderer/views/sidebar-activity.mjs"></script>
@@ -152,6 +154,9 @@
 <script type="module" src="renderer/views/zoom-control.mjs"></script>
 <script type="module" src="renderer/core/agent-detector.mjs"></script>
 <script type="module" src="renderer/views/approval-dock.mjs"></script>
+<script type="module" src="renderer/views/status-keyhints.mjs"></script>
+<script type="module" src="renderer/views/command-gutter.mjs"></script>
+<script type="module" src="renderer/views/run-progress.mjs"></script>
 <script type="module" src="renderer/views/peek-card.mjs"></script>
 <script type="module" src="renderer/views/split-minimap.mjs"></script>
 <script type="module" src="renderer/views/composer-dock.mjs"></script>
@@ -172,7 +177,7 @@
     <button id="nav-new-terminal" class="icon-button" type="button" title="터미널 열기 (도구·위치·worktree)" aria-label="터미널 열기" data-icon="plus"></button>
   </div>
   <div class="window-center">
-    <button id="window-palette-trigger" type="button" class="window-palette" aria-haspopup="dialog" title="명령·탭·파일 검색 (Ctrl+Shift+P / Ctrl+B g)"><span data-icon="search" aria-hidden="true"></span><span class="window-palette-label">명령 · 탭 · 파일 검색</span><kbd>Ctrl+Shift+P</kbd></button>
+    <button id="window-palette-trigger" type="button" class="window-palette" aria-haspopup="dialog" title="명령·탭·파일 검색 (Ctrl+Shift+P)" data-title-base="명령·탭·파일 검색" data-shortcut="Ctrl+Shift+P" data-prefix-seq="g"><span data-icon="search" aria-hidden="true"></span><span class="window-palette-label">명령 · 탭 · 파일 검색</span><kbd>Ctrl+Shift+P</kbd></button>
   </div>
   <div class="icon-actions window-tools">
     <button id="show-changes" class="icon-button" type="button" aria-controls="results-panel"></button>
@@ -198,6 +203,11 @@
   </div>
   <div class="tab-menu-group" id="shell-launch-menu" aria-label="셸">
     <button type="button" id="menu-shell"><span aria-hidden="true" data-icon="terminal"></span><span>Windows PowerShell 5.1</span> <kbd>Ctrl+T</kbd></button>
+  </div>
+  <div class="tab-menu-group" id="goal-preset-menu" aria-label="목적별 작업">
+    <button type="button" id="menu-goal-review"><span aria-hidden="true" data-icon="workflow"></span><span>구현 후 다른 에이전트 검토…</span></button>
+    <button type="button" id="menu-goal-plan"><span aria-hidden="true" data-icon="list"></span><span>리드와 계획 세우기…</span></button>
+    <button type="button" id="menu-goal-test"><span aria-hidden="true" data-icon="list-checks"></span><span>실패한 테스트 분석…</span></button>
   </div>
   <div class="tab-menu-group" aria-label="도구">
     <button type="button" id="menu-launch-dialog"><span aria-hidden="true" data-icon="worktree-shell"></span><span>새 Worktree · 상세 열기…</span></button>
@@ -245,7 +255,7 @@
   <footer class="sidebar-footer" data-sidebar-content>
     <div class="sidebar-footer-group">
       <button type="button" id="show-agents" class="icon-button" title="세션 현황판" aria-label="세션 현황" data-icon="agents"></button>
-      <button type="button" id="nav-floating-terminal" class="icon-button" title="스크래치 터미널 (Ctrl+`)" aria-label="스크래치 터미널" aria-controls="floating-terminal" aria-expanded="false" data-icon="terminal"></button>
+      <button type="button" id="nav-floating-terminal" class="icon-button" title="스크래치 셸 탭 (Ctrl+`)" aria-label="스크래치 셸 탭" aria-controls="floating-terminal" aria-expanded="false" data-icon="terminal"></button>
       <button type="button" id="quick-scratch-note" class="icon-button" title="스크래치 메모 작성" aria-label="스크래치 메모 작성" data-icon="note"></button>
       <button type="button" id="show-history" class="text-toggle" aria-pressed="false" title="닫은 작업·고정·아카이브"><svg class="sidebar-footer-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg><span>기록</span></button>
     </div>
@@ -293,7 +303,6 @@
 <aside id="results-panel" class="results" data-review="results" aria-label="명령 결과">
   <nav class="review-tabs" data-sidebar-content aria-label="검토 도구">
     <button id="review-execution" type="button">실행</button>
-    <button id="review-activity" type="button">활동</button>
     <button id="review-results" type="button" aria-pressed="true" title="이 터미널의 명령 결과">결과<span class="review-tab-count" id="review-results-count"></span></button>
     <button id="review-changes" type="button" aria-pressed="false" title="변경사항">변경<span class="review-tab-count" id="review-changes-count"></span></button>
     <button id="review-files" type="button" aria-pressed="false" title="파일">파일</button>
@@ -355,6 +364,7 @@
       <input id="search-query" type="search" placeholder="작업 폴더에서 찾기" aria-label="검색어" spellcheck="false" maxlength="500">
       <div class="search-options">
         <label title="대소문자 구분"><input id="search-case" type="checkbox"><span>Aa</span></label>
+        <label title="단어 단위 일치"><input id="search-word" type="checkbox"><span>ab</span></label>
         <label title="정규식"><input id="search-regex" type="checkbox"><span>.*</span></label>
       </div>
     </form>
@@ -392,7 +402,7 @@
 <footer id="agent-usage" aria-label="사용량 및 시스템 상태">
   <button type="button" id="status-mode-badge" class="status-mode-badge" data-mode="normal" title="리더 키 안내 (Ctrl+B ?)">^B</button>
   <button type="button" id="status-broadcast-badge" class="status-broadcast-badge" hidden title="멀티 패인 동시 입력 중 · 클릭하거나 Ctrl+B B로 해제">BROADCAST</button>
-  <button type="button" id="status-cmd-chip" class="status-cmd-chip" hidden title="최근 명령 결과 보기 (Ctrl+B o)"></button>
+  <button type="button" id="status-cmd-chip" class="status-cmd-chip" hidden title="최근 명령 결과 보기"></button>
   <button type="button" id="usage-button" class="usage-segment usage-all" data-statusbar-widget="usage" aria-haspopup="dialog" aria-expanded="false" aria-label="에이전트 사용량"></button>
   <div class="system-segments">
     <button id="sleep-button" data-statusbar-widget="sleep" type="button" popovertarget="sleep-menu"><span id="sleep-icon"></span><span id="sleep-label">절전 허용</span></button>

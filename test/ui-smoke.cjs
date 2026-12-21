@@ -154,11 +154,12 @@ async function run() {
   assert.match(await evaluate('byId("resource-rows").rows[0].cells[1].textContent'), /^[1-9]\d*\.\d MiB$/);
   await evaluate('byId("resource-menu").hidePopover()');
 
-  // 스크래치 터미널: 사이드바 단추와 Ctrl+`로 열고 닫는다.
+  // 스크래치 셸: 사이드바 단추(Ctrl+`)는 아래 서랍이 아니라 지금 작업 영역의 일반 탭으로 연다.
   await evaluate('byId("nav-floating-terminal").click()');
-  await waitFor(() => evaluate('!byId("floating-terminal").hidden'), 'scratch terminal opened');
-  await evaluate('document.activeElement?.blur(); setDrawer(false); 0');
-  assert.equal(await evaluate('byId("floating-terminal").hidden'), true);
+  await waitFor(() => evaluate('scratchShellTabs().some(t => t === active)'), 'scratch shell tab opened');
+  assert.equal(await evaluate('byId("floating-terminal").hidden'), true, '아래 서랍은 열리지 않는다');
+  await evaluate('closeWorkAreaItems(scratchShellTabs()).then(() => true)');
+  await waitFor(() => evaluate('scratchShellTabs().length === 0'), 'scratch shell closed');
 
   // 작업 세션: 작업을 고르면 그 작업 폴더에서 에이전트 CLI를 실행하는 터미널 탭이 열린다.
   // (시험에서는 에이전트 실행 파일을 없는 경로로 두어 실제 CLI는 뜨지 않고, PowerShell만 남는다.)
@@ -180,7 +181,7 @@ async function run() {
   const [from, edge] = await evaluate('(() => {const tab = document.querySelector(".work-tab[data-task-id=\\"' + fixtures[1].id + '\\"] .work-tab-select").getBoundingClientRect();const panel = sessionTabs.get(tasks[1].id).workArea.panel.getBoundingClientRect();return [[tab.left+tab.width/2, tab.top+tab.height/2],[panel.right-10,panel.top+panel.height/2]]})()');
   await drag(from, edge);
   await waitFor(() => evaluate('document.querySelectorAll("#panel-tree .workspace-panel").length === 2'), 'dragged task tab into a split');
-  assert.deepEqual(await evaluate('(()=>{const bars=[...document.querySelectorAll("#panel-tree .pane-tabbar")].map(bar=>bar.getBoundingClientRect()); return [bars.length, new Set(bars.map(rect=>Math.round(rect.top))).size, new Set(bars.map(rect=>Math.round(rect.height))).size, Math.round(bars[0].height)];})()'), [2, 1, 1, 36], '탭 줄 높이 = 맨 위 줄(기본 밀도 36px)');
+  assert.deepEqual(await evaluate('(()=>{const bars=[...document.querySelectorAll("#panel-tree .pane-tabbar")].map(bar=>bar.getBoundingClientRect()); return [bars.length, new Set(bars.map(rect=>Math.round(rect.top))).size, new Set(bars.map(rect=>Math.round(rect.height))).size, Math.round(bars[0].height)];})()'), [2, 1, 1, 32], '탭 줄 높이 = 맨 위 줄(기본 밀도 32px)');
   await shot('split-tabbars');
   assert.equal(await evaluate('reviewCwd()'), fixtures[1].cwd);
   // 아래로 분할한 패널도 같은 높이의 탭바를 갖는다.

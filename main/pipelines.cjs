@@ -1,4 +1,4 @@
-// 파이프라인 실행 저장소 v2(docs/design/u5-u7-design.md §2.4, F10).
+// 파이프라인 실행 저장소 v2.
 //   runs\pipelines\<runId>\run.json                       실행 하나(단계형 steps[] 또는 DAG nodes[])
 //   runs\pipelines\<runId>\receipts\<nodeId>-<attempt>.json  DAG 노드 시도 하나의 결과(덮어쓰지 않는다)
 //   runs\pipelines\<runId>.json                            v1 한 파일. 읽을 때 v2 폴더로 옮기고 .migrated로 남긴다

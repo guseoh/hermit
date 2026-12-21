@@ -5,7 +5,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert, sleep }) => {
     await evaluate('hermitRicing.update({ contextBar: "full", motion: "on" }); for (const leaf of leaves()) delete leaf.dataset.maximized; document.body.classList.remove("panel-maximized"); true');
     await sleep(200);
 
-    // 경로 줄 32px, 왼쪽 검색 줄·오른쪽 도크 탭 줄과 아래 선이 맞는다.
+    // 경로 줄은 32px이다. (예전에는 왼쪽 검색 줄과 아래 선을 맞췄지만, 검색 아래에 보기 탭이 붙은 지금 사이드바에서는 맞추지 않는다.)
     const rows = await evaluate(`(() => {
       const ctx = [...document.querySelectorAll('.workspace-context')].find(r => !r.hidden && r.offsetParent);
       const search = document.querySelector('#workspaces-panel .project-search');
@@ -17,7 +17,6 @@ module.exports = async ({ evaluate, waitFor, shot, assert, sleep }) => {
         repeat: !!folder && label.includes(folder), locationHidden: ctx.querySelector('.context-location').hidden };
     })()`);
     assert.equal(rows.h, 32, JSON.stringify(rows));
-    assert.ok(Math.abs(rows.ctxBottom - rows.searchBottom) <= 1, '두 번째 줄 아래 선이 맞아야 한다: ' + JSON.stringify(rows));
     assert.equal(rows.locationHidden, rows.repeat, '탭 제목에 보이는 폴더 이름만 경로 줄에서 뺀다: ' + JSON.stringify(rows));
 
     // 경로 줄 접기: 줄은 숨고 도구는 탭 줄로 간다. 펼치면 되돌아온다.
@@ -55,7 +54,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert, sleep }) => {
       return { shadow: cs.boxShadow, name: getComputedStyle(r.querySelector('.terminal-agent')).fontSize, id: r.dataset.terminalRow };
     })()`);
     assert.equal(row.shadow, 'none', JSON.stringify(row));
-    assert.equal(row.name, '13px');
+    assert.equal(row.name, '12px'); // 컴팩트 재설계(2026-12-20) 뒤 줄 이름 글자 크기
     // 줄 단추 title의 둘째 줄이 그 줄의 폴더다(sidebar-row.mjs).
     const key = await evaluate(`(() => { const r = document.querySelector('#terminal-rows [data-terminal-row=' + JSON.stringify(${JSON.stringify(row.id)}) + '] .terminal-row-main'); const cwd = (r?.title ?? '').split('\\n')[1] ?? ''; return cwd.replace(/\\//g, '\\\\').replace(/\\\\+$/, '').toLowerCase(); })()`);
     assert.ok(key, '현재 줄의 폴더를 찾아야 한다');

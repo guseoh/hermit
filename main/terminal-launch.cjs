@@ -6,10 +6,11 @@ const BASIC_LAUNCHERS = Object.freeze(['shell', 'claude', 'codex', 'agy']);
 const defaultShell = () => path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 
 // launcher: shell | claude | codex | agy | claude-login. executable은 에이전트 CLI 경로(찾은 경우).
-function promptArgs({ launcher = 'shell', promptScript, hookSettingsFile = null, executable = null }) {
+function promptArgs({ launcher = 'shell', promptScript, hookSettingsFile = null, executable = null, noProfile = false }) {
   const login = launcher === 'claude-login';
   // 실행 정책이 Restricted/AllSigned여도 앱 스크립트(prompt.ps1)가 막히지 않게 이 프로세스에만 Bypass를 준다.
   const args = ['-NoLogo', '-ExecutionPolicy', 'Bypass'];
+  if (noProfile) args.push('-NoProfile');
   if (!login) args.push('-NoExit');
   args.push('-File', promptScript);
   if (launcher !== 'shell') args.push('-WorkbenchStartup', login ? 'claude' : launcher);

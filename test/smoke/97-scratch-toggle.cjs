@@ -1,29 +1,32 @@
-// Task 03.2: Ctrl+`(toggleTerminalPanel) — 스크래치가 없으면 선택 화면 없이 셸을 열고,
-// 포커스가 있을 때 누르면 숨기며(PTY 유지), 다시 누르면 같은 셸로 돌아온다.
+// Ctrl+`(toggleTerminalPanel): 스크래치 셸은 지금 작업 영역의 일반 탭으로 열린다(2026-12-20, 예전에는 아래 서랍).
+// 없으면 새로 열고, 그 탭에서 다시 누르면 직전 탭으로 돌아가며(PTY 유지), 또 누르면 같은 셸로 돌아온다.
 module.exports = async ({ evaluate, waitFor, assert }) => {
-  await evaluate('closeWorkAreaItems(dockTabs()).then(() => { setDrawer(false); return true; })');
-  await waitFor(() => evaluate('dockTabs().length === 0 && byId("floating-terminal").hidden'), 'no scratch');
+  await evaluate('closeWorkAreaItems(scratchShellTabs()).then(() => { setDrawer(false); return true; })');
+  await waitFor(() => evaluate('scratchShellTabs().length === 0'), 'no scratch');
+  // 돌아갈 탭이 있어야 하므로, 작업 영역이 비어 있으면 셸 탭을 하나 연다.
+  const opened = await evaluate('(async () => { if (workAreaFor().current) return null; const pane = await newShellTab(); return pane?.tab?.id ?? null; })()');
+  await waitFor(() => evaluate('!!workAreaFor().current'), 'work tab');
+  const before = await evaluate('workAreaFor().current.id');
   try {
     await evaluate('toggleTerminalPanel().then(() => true)');
-    await waitFor(() => evaluate('dockTabs().length === 1 && !byId("floating-terminal").hidden'), 'scratch opened');
-    assert.equal(await evaluate('byId("empty-terminal").hidden'), true, '선택 화면을 거치지 않는다');
-    const pane = 'dockTabs()[0].activePane';
+    await waitFor(() => evaluate('scratchShellTabs().length === 1 && scratchShellTabs()[0] === active'), 'scratch tab opened');
+    assert.equal(await evaluate('byId("floating-terminal").hidden'), true, '아래 서랍을 열지 않는다');
+    assert.equal(await evaluate('scratchShellTabs()[0].workArea === workAreaFor()'), true, '지금 작업 영역의 탭이다');
+    const pane = 'scratchShellTabs()[0].activePane';
     await waitFor(() => evaluate(pane + '.running && ' + pane + '.atPrompt === true'), 'scratch at prompt');
     const id = await evaluate(pane + '.id');
 
-    await evaluate(pane + '.terminal.focus(); true');
-    await waitFor(() => evaluate('byId("floating-terminal").contains(document.activeElement)'), 'scratch focused');
     await evaluate('toggleTerminalPanel().then(() => true)');
-    await waitFor(() => evaluate('byId("floating-terminal").hidden'), 'scratch hidden');
-    assert.equal(await evaluate('byId("floating-terminal").contains(document.activeElement)'), false, '포커스를 작업 영역에 돌려준다');
-    assert.equal(await evaluate(pane + '.running'), true, '숨겨도 셸은 돈다');
+    await waitFor(() => evaluate('workAreaFor().current?.id === ' + JSON.stringify(before)), 'back to previous tab');
+    assert.equal(await evaluate(pane + '.running'), true, '돌아가도 셸은 돈다');
 
     await evaluate('toggleTerminalPanel().then(() => true)');
-    await waitFor(() => evaluate('!byId("floating-terminal").hidden'), 'scratch shown again');
-    assert.equal(await evaluate('dockTabs().length'), 1);
+    await waitFor(() => evaluate('scratchShellTabs()[0] === active'), 'scratch shown again');
+    assert.equal(await evaluate('scratchShellTabs().length'), 1);
     assert.equal(await evaluate(pane + '.id'), id, '같은 셸로 돌아온다');
   } finally {
-    await evaluate('closeWorkAreaItems(dockTabs()).then(() => { setDrawer(false); return true; })');
-    await waitFor(() => evaluate('dockTabs().length === 0'), 'scratch cleaned');
+    await evaluate('closeWorkAreaItems(scratchShellTabs()).then(() => { setDrawer(false); return true; })');
+    await waitFor(() => evaluate('scratchShellTabs().length === 0'), 'scratch cleaned');
+    if (opened) await evaluate('closeWorkAreaItems([tabs.get(' + JSON.stringify(opened) + ')]).then(() => true)');
   }
 };

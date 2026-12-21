@@ -1,4 +1,4 @@
-// U5: DAG 실행의 Git 규칙(F7, docs/design/u5-u7-design.md §4).
+// U5: DAG 실행의 Git 규칙.
 //  - 노드 하나 = worktree 하나·브랜치 하나(changes.createTaskWorktree, 시작은 실행의 baseSha).
 //  - 의존 노드의 결과는 그 브랜치를 위상 순서로 merge --no-ff 해서 받는다. 충돌하면 merge를 되돌리고 알린다(자동 해결 없음).
 //  - 노드의 결과는 커밋뿐이다. 끝 검사는 커밋 안 한 변경, HEAD, startSha 이후 바뀐 파일과 줄 수를 사실로만 돌려준다

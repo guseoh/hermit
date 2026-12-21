@@ -4,7 +4,7 @@
 module.exports = async ({ evaluate, waitFor, assert, fixtures }) => {
   const repo = fixtures[0].cwd;
   await evaluate('newDockTerminal(' + JSON.stringify(repo) + ').then(() => true)');
-  const pane = 'dockTabs()[0]?.activePane';
+  const pane = 'scratchShellTabs()[0]?.activePane';
   await waitFor(() => evaluate('!!' + pane + '?.running && ' + pane + '.atPrompt === true'), 'scratch shell at prompt');
   const paneId = JSON.stringify(await evaluate(pane + '.id'));
   // 마지막으로 main에 보낸 값(workspace.js의 scheduleTrayState가 남긴다).
@@ -42,7 +42,7 @@ module.exports = async ({ evaluate, waitFor, assert, fixtures }) => {
     await waitFor(async () => { const value = await sent(); return value.waiting >= 1 && value.working === 0; }, 'non-task agent waiting counted');
   } finally {
     await evaluate(`(() => { const p = panes.get(${paneId}); if (p) p.hookState = undefined; window.scheduleTerminalList(); return true; })()`);
-    await evaluate('closeWorkAreaItems(dockTabs()).then(() => { setDrawer(false); return true; })');
-    await waitFor(() => evaluate('dockTabs().length === 0'), 'scratch cleaned');
+    await evaluate('closeWorkAreaItems(scratchShellTabs()).then(() => { setDrawer(false); return true; })');
+    await waitFor(() => evaluate('scratchShellTabs().length === 0'), 'scratch cleaned');
   }
 };

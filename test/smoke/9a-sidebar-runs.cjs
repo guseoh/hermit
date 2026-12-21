@@ -4,18 +4,18 @@ module.exports = async ({ evaluate, waitFor, assert, fixtures, path, shot }) => 
   const runId = '7d6c5b4a-3f2e-4d1c-8b0a-9f8e7d6c5b4a';
   const hook = path.join(__dirname, '..', '..', 'agent-hook.ps1').replace(/'/g, "''");
   await evaluate('newDockTerminal(' + JSON.stringify(fixtures[0].cwd) + ').then(() => true)');
-  const pane = 'dockTabs()[0]?.activePane';
+  const pane = 'scratchShellTabs()[0]?.activePane';
   await waitFor(() => evaluate('!!' + pane + '?.running && ' + pane + '.atPrompt === true'), 'scratch shell at prompt');
   const write = text => evaluate(`new Promise(resolve => ${pane}.terminal.write(${JSON.stringify(text)}, resolve)).then(() => true)`);
   const row = 'byId("terminal-rows").querySelector("[data-terminal-row=" + JSON.stringify(' + pane + '.id) + "]")';
   // 줄 이름(.terminal-agent)은 이제 터미널 제목(폴더 이름)이라, 에이전트 종류는 줄 아이콘(agent-tile)의 data-agent로 본다.
-  const rowText = () => evaluate('(() => { const r = ' + row + '; return r && [r.dataset.state, r.querySelector(".agent-tile")?.dataset.agent, r.querySelector(".terminal-status").textContent, r.querySelector(".terminal-row-meta").textContent.endsWith("스크래치")]; })()');
+  const rowText = () => evaluate('(() => { const r = ' + row + '; return r && [r.dataset.state, r.querySelector(".agent-tile")?.dataset.agent, r.querySelector(".terminal-status").textContent, !(r.querySelector(".terminal-row-meta")?.textContent ?? "").endsWith("스크래치")]; })()');
   const projectKey = JSON.stringify(fixtures[0].cwd.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase());
   const counts = `byId("project-rows").querySelector('[data-project-key="' + CSS.escape(${projectKey}) + '"] .project-row-counts')?.textContent ?? ""`;
   const same = expected => async () => JSON.stringify(await rowText()) === JSON.stringify(expected);
   try {
-    // 스크래치 셸도 한 줄이다(위치 '스크래치').
-    await waitFor(same(['idle', 'shell', '유휴', true]), 'scratch shell row');
+    // 스크래치 셸도 한 줄이다. 일반 탭이라 위치가 '스크래치'로 붙지 않는다(패널이 하나면 위치는 생략된다).
+    await waitFor(same(['idle', 'shell', '입력 가능', true]), 'scratch shell row');
 
     // 셸에서 직접 친 에이전트: 턴 신호 전에는 실행 중.
     await write('\x1b]777;workbench-agent;started;claude;' + runId + '\x07');
@@ -33,16 +33,17 @@ module.exports = async ({ evaluate, waitFor, assert, fixtures, path, shot }) => 
     await evaluate(row + '.querySelector(".terminal-row-main").focus(); tasksSidebar(); true');
     assert.equal(await evaluate('document.activeElement?.closest("[data-terminal-row]")?.dataset.terminalRow === ' + pane + '.id'), true);
 
-    // 줄을 누르면 그 터미널(스크래치)로 간다.
-    await evaluate('setDrawer(false); ' + row + '.querySelector(".terminal-row-main").click(); true');
-    await waitFor(() => evaluate('!byId("floating-terminal").hidden && dockPane() === ' + pane), 'moved to the terminal');
+    // 줄을 누르면 그 터미널(스크래치 셸 탭)로 간다. 다른 탭으로 옮겨 둔 뒤 누른다.
+    await evaluate('(() => { const other = workAreaFor().tabOrder.find(t => t !== ' + pane + '.tab); if (other) activateWorkAreaTab(other, false); return true; })()');
+    await evaluate(row + '.querySelector(".terminal-row-main").click(); true');
+    await waitFor(() => evaluate('currentPane() === ' + pane + ' && byId("floating-terminal").hidden'), 'moved to the terminal');
 
     // 에이전트가 끝나면 셸 줄로 돌아간다.
     await write('\x1b]777;workbench-agent;returned;0\x07');
     await waitFor(async () => (await rowText())?.[1] === 'shell', 'back to shell row');
     assert.doesNotMatch(await evaluate(counts), /\?/);
   } finally {
-    await evaluate(`api.input(${pane}.id, "Remove-Item Env:HERMIT_RUN_ID -ErrorAction SilentlyContinue\\r").catch(() => {}); closeWorkAreaItems(dockTabs()).then(() => { setDrawer(false); return true; })`);
-    await waitFor(() => evaluate('dockTabs().length === 0'), 'scratch cleaned');
+    await evaluate(`api.input(${pane}.id, "Remove-Item Env:HERMIT_RUN_ID -ErrorAction SilentlyContinue\\r").catch(() => {}); closeWorkAreaItems(scratchShellTabs()).then(() => { setDrawer(false); return true; })`);
+    await waitFor(() => evaluate('scratchShellTabs().length === 0'), 'scratch cleaned');
   }
 };

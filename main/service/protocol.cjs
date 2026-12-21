@@ -1,4 +1,4 @@
-// T21 로컬 명령·사건 프로토콜(설계: docs/design/hermit-phase5-service-design-2026-12-13.md §3).
+// T21 로컬 명령·사건 프로토콜.
 // Electron 없이 도는 순수 모듈이다. 상태 파이프(v1, GUI 안)와 실행 서비스(v2, 사용자별 프로세스)가 함께 쓴다.
 //  - 형식: 요청 {v:2,id,op,auth,scope,expect,data} / 응답 {v:2,re,ok,result|error:{code,message,retryable}} / 사건 {v:2,ev,sub,seq,epoch,data}
 //  - 협상: hello에서 가장 높은 공통 버전을 고른다. v1(hermit.ps1)은 그대로 받는다.

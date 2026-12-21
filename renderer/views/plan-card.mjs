@@ -1,4 +1,4 @@
-// U5-E: 리드 답의 ```hermit-plan 펜스를 계획 카드로 보인다(docs/design/u5-u7-design.md §5.2).
+// U5-E: 리드 답의 ```hermit-plan 펜스를 계획 카드로 보인다.
 // 카드 모양은 renderer/core/lead-chat.mjs planCardModel이 만들고, 여기서는 DOM만 그린다.
 // 승인 전에는 아무것도 실행하지 않는다. 고칠 수 있는 것은 노드별 담당 CLI(고르면 고정)와 시작 승인(gate)뿐이다.
 const PROVIDER_LABEL = { '': '정책', claude: 'Claude', codex: 'Codex', agy: 'agy' };

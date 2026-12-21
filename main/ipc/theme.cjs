@@ -20,10 +20,10 @@ function applyWindowChrome(window, resolved) {
   try {
     if (resolved === 'light') {
       window.setBackgroundColor('#ffffff');
-      window.setTitleBarOverlay?.({ color: '#f5f5f7', symbolColor: '#18181b', height: 44 });
+      window.setTitleBarOverlay?.({ color: '#f5f5f7', symbolColor: '#18181b', height: 32 });
     } else {
-      window.setBackgroundColor('#0e0e10');
-      window.setTitleBarOverlay?.({ color: '#141416', symbolColor: '#a1a1aa', height: 44 });
+      window.setBackgroundColor('#101112');
+      window.setTitleBarOverlay?.({ color: '#171819', symbolColor: '#babdc0', height: 32 });
     }
   } catch { /* 테스트나 비지원 플랫폼 */ }
 }

@@ -47,7 +47,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
   });
 
-  function renderSpaceHead({ group, metaKey, custom, headInfo, topState, folded, onToggle, onSpawn, onMore, onContextMenu }) {
+  function renderSpaceHead({ group, metaKey, custom, headInfo, topState, folded, onToggle, onSpawn, onWorktree, onMore, onContextMenu }) {
     if (group.folder) requestIfExpanded(group.folder, !folded);
     const summary = group.folder ? scheduler.get(group.folder) : null;
 
@@ -58,6 +58,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     head.dataset.spaceHead = metaKey;
     head.dataset.folded = String(folded);
     head.dataset.state = topState;
+    if (agg.total + (group.chats?.length || 0) === 0) head.dataset.emptyProject = 'true';
     if (agg.hasAttention) head.dataset.attention = 'true';
     if (custom?.pinned) head.dataset.pinned = 'true';
 
@@ -195,7 +196,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       window.setPanelIcon?.(more, 'more');
       more.onclick = () => onMore(more);
 
-      head.append(spawn, more);
+      // v2 C4: 새 worktree에서 바로 시작(격리 브랜치). 마우스를 올리면 + 왼쪽에 보인다.
+      const wt = document.createElement('button');
+      wt.type = 'button';
+      wt.className = 'icon-button space-group-worktree';
+      wt.title = wt.ariaLabel = group.project + '에서 새 worktree로 시작';
+      window.setPanelIconSvg?.(wt, 'branch');
+      wt.onclick = () => onWorktree?.();
+      wt.hidden = typeof onWorktree !== 'function';
+
+      head.append(wt, spawn, more);
     }
 
     head.oncontextmenu = onContextMenu;

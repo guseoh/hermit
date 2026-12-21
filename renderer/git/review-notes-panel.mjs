@@ -235,12 +235,51 @@ byId('send-review-notes').onclick = async () => {
   const root = notesRoot();
   const notes = notesFor(root).filter(note => !note.status);
   if (!root || !notes.length || reviewNotesSending) return;
-  const message = reviewNotes.composeMessage(notes);
+  if (window.hermitReviewPin?.hasClosedPin?.()) {
+    toast('고정된 검토 대상이 종료되었습니다. 대상을 다시 확인하세요.', { kind: 'warn', timeout: 4000 });
+    return;
+  }
+  const targetPane = window.ptyBridge?.activePane?.();
+  const targetCwd = targetPane?.promptDirectory || targetPane?.cwd || '';
+  const norm = p => String(p ?? '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
+  if (targetPane && targetCwd && norm(targetCwd) !== norm(root) && !norm(targetCwd).startsWith(norm(root) + '\\')) {
+    toast('현재 활성 터미널의 작업 폴더(worktree)가 리뷰 대상 저장소와 다릅니다. 대상을 확인한 뒤 다시 보내세요.', { kind: 'warn', timeout: 4500 });
+    return;
+  }
   reviewNotesSending = true;
   renderReviewNotes();
   try {
-    // 활성 터미널(에이전트 TUI)에 붙여 넣는다. Enter는 사용자가 확인한 뒤 누른다.
-    const delivered = await window.ptyBridge.pasteToActiveTerminal(message, { label: '리뷰 노트 ' + notes.length + '개' });
+    // 10.3·R04.2: 파일이 수정됐으면 전송을 보류하고 재검토를 요구한다.
+    const latestPatches = await Promise.all(notes.map(note => readReviewPatch(root, note).catch(() => null)));
+    const latestHashes = await Promise.all(latestPatches.map(text => text == null ? null : patchHash(text)));
+    if (notes.some((note, i) => note.patchHash && latestHashes[i] && note.patchHash !== latestHashes[i])) {
+      toast('선택한 파일의 변경 내용이 달라졌습니다. 최신 Diff를 다시 검토한 뒤 전달하세요.', { kind: 'warn', timeout: 4500 });
+      return;
+    }
+    const message = reviewNotes.composeMessage(notes);
+    // 10.2·C02.2: 활성 채팅/컴포저에 기존 초안이 있으면 조용히 덮어쓰지 않고 뒤에 추가·취소를 선택하게 한다.
+    const activeTab = typeof workAreaFor === 'function' ? workAreaFor()?.current : null;
+    const activeChat = activeTab?.isAgentChat ? window.hermitAgentChat?.activeChats?.get?.(activeTab.chatId) : null;
+    if (activeChat?.composerBar) {
+      const existing = activeChat.composerBar.getValue?.() || '';
+      if (existing.trim()) {
+        const ok = await confirmAction({
+          title: '기존 초안 뒤에 리뷰 의견을 추가할까요?',
+          target: activeTab.name || '현재 대화',
+          result: `기존 초안을 유지하고 뒤에 리뷰 노트 ${notes.length}개를 한 번만 덧붙입니다. 자동 전송하지 않습니다.`,
+          confirmLabel: '뒤에 추가'
+        });
+        if (!ok) return;
+        activeChat.composerBar.setValue?.(existing.trimEnd() + '\n\n' + message);
+      } else {
+        activeChat.composerBar.setValue?.(message);
+      }
+      activeChat.composerBar.focus?.();
+      toast(`리뷰 초안 ${notes.length}개를 입력창에 담았습니다. 확인 후 직접 전송하세요.`, { kind: 'info', timeout: 3000 });
+      return;
+    }
+    // 활성 터미널(에이전트 TUI)에 붙여 넣는다. 자동 Enter는 절대 붙이지 않는다(10.4).
+    const delivered = await window.ptyBridge.pasteToActiveTerminal(message, { label: '리뷰 노트 ' + notes.length + '개', submit: false });
     if (delivered) {
       const sent = new Set(notes.map(note => note.id));
       saveReviewNotes(root, notesFor(root).map(note => sent.has(note.id) ? { ...note, status: '확인 대기' } : note));

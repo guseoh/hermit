@@ -28,8 +28,9 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fixtures }) => {
   await evaluate('byId("confirm-secondary").click(); 0');
   await waitFor(() => evaluate('!byId("confirm-dialog").open'), 'save prompt closed');
 
-  // B2: 스크래치 셸이 열린 채 작업 탭을 클릭해도 스크래치 화면이 숨지 않는다.
-  await evaluate('newDockTerminal(' + JSON.stringify(repo) + ').then(() => true)');
+  // B2: 서랍에 셸이 열린 채 작업 탭을 클릭해도 서랍 화면이 숨지 않는다.
+  // (새 스크래치 셸은 일반 탭으로 열리므로, 서랍은 영역 없이 연 셸로 채운다.)
+  await evaluate('(setDrawer(true), openProfileTerminal(' + JSON.stringify(repo) + ', undefined, null)).then(() => true)');
   await waitFor(() => evaluate('dockTabs().length > 0 && !byId("floating-terminal").hidden'), 'scratch shell open');
   await evaluate('(() => { const tab = sessionTabs.get(' + JSON.stringify(fixtures[0].id) + '); if (tab?.workArea) activateWorkAreaTab(tab); return true; })()');
   const b2 = await evaluate(`(() => {

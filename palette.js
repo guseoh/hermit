@@ -60,9 +60,11 @@ function paletteCommands() {
     ['새로 만들기', '터미널 열기 (도구·위치 선택)…', '', 'terminal launch codex claude agy 터미널 열기', () => openLaunchDialog()],
     ['새로 만들기', '스크래치 메모 작성', '', 'scratch markdown note', () => newNote('scratch')],
     ['새로 만들기', '스크래치에서 Markdown 열기', '', 'scratch markdown open', () => showMarkdownNotes('scratch')],
-    ['새로 만들기', '스크래치 터미널에 새 셸', 'Ctrl+Shift+`', 'powershell terminal floating scratch 터미널 플로팅 스크래치', () => newDockTerminal()],
+    ['새로 만들기', '새 스크래치 셸 탭', 'Ctrl+Shift+`', 'powershell terminal floating scratch 터미널 플로팅 스크래치', () => newDockTerminal()],
     ['새로 만들기', '새 Markdown 노트', '', 'markdown note 노트 메모', () => newNote()],
     ['새로 만들기', '웹 미리보기 열기', '', 'web preview localhost 웹 미리보기', () => openPreviewPanel()],
+    // v2 D4: 같은 목표를 두 에이전트가 각자 worktree에서 → 비교 화면에서 파일 단위로 골라 합치기.
+    ['새로 만들기', '경쟁 실행 (Claude vs Codex)…', '', 'compete compare parallel worktree 경쟁 비교 병렬 선별 병합', () => window.openOrchestration?.({ compose: true, presetId: 'parallel-compare-verify' })],
     ['채팅', '채팅으로 보내기 (지금 터미널·노트·diff)', 'Ctrl+Shift+M', 'chat chatgpt gemini send 채팅 보내기 복사', () => window.hermitChat?.sendCurrent()],
     ['채팅', '채팅 답을 터미널에 붙이기', '', 'chat chatgpt gemini paste import 채팅 답 붙이기 코드', () => window.hermitChat?.importToTerminal()],
     ['채팅', '채팅 답을 노트에 붙이기', '', 'chat chatgpt gemini note import 채팅 답 노트', () => window.hermitChat?.importToNote()],
@@ -89,7 +91,7 @@ function paletteCommands() {
     ['보기', '오른쪽 패널 표시/숨기기', 'Alt+2', 'review right panel toggle 검토 오른쪽', () => toggleSidebar('results-panel')],
     ['보기', '최근 알림', '', 'toast notifications 알림 이력', () => window.showRecentNotices()],
     ['보기', '사이드바: 트리 보기 ↔ 우선순위 보기', '', 'sidebar tree priority view 사이드바 트리 우선순위 긴급', () => toggleSidebarView()],
-    ['보기', '스크래치 터미널 열기/닫기', 'Ctrl+`', 'terminal floating scratch toggle 터미널 플로팅 스크래치', () => toggleTerminalPanel().catch(report)],
+    ['보기', '스크래치 셸 탭으로 가기·돌아오기', 'Ctrl+`', 'terminal floating scratch toggle 터미널 플로팅 스크래치', () => toggleTerminalPanel().catch(report)],
     ['보기', '스크래치 터미널을 탭으로 옮기기', '', 'terminal maximize tab dock 탭 도킹', click('expand-terminal')],
     ['에이전트', '다음 입력 대기 작업으로', 'Ctrl+Shift+Y', 'waiting input 입력 대기', focusWaitingTask],
     ['에이전트', '스니펫 팔레트…', 'Ctrl+Shift+S', 'snippet template prompt 스니펫 템플릿 요청 파일', () => window.hermitSnippets?.open()],
@@ -124,6 +126,14 @@ function paletteCommands() {
     ['검토', '터미널 명령 결과 보기', '', 'results command output 결과 복사', () => openReview('results')],
     ['검토', '작업 메모 열기', '', 'planner memo 플래너 작업 메모 노트', () => showPlanner()],
     ['검토', 'GitHub Pull Request 보기', '', 'github pr pull request', () => openReview('github')],
+    // v2 D5(Tier 2): 보조 기능은 기본 크롬 대신 팔레트에서 찾는다.
+    ['검토', 'GitHub 이슈 목록', '', 'github issue 이슈 목록 issues', () => openReview('github')],
+    ['검토', 'Git 활동 히트맵', '', 'git activity heatmap 히트맵 잔디 활동 기여', () => window.openGitOverview?.()],
+    ['새로 만들기', '감지한 포트를 웹 미리보기로 열기 (지금 터미널)', '', 'port localhost preview dev server 포트 미리보기 서버', () => {
+      const pane = currentPane(); const ports = window.hermitPortBanner?.listForPane(pane) ?? [];
+      if (!ports.length) return toast('지금 터미널에서 감지한 포트가 없습니다.', { kind: 'info', timeout: 2200 });
+      window.hermitPortBanner.openPreview(pane, ports.at(-1));
+    }],
     ['검토', '세션 현황 보기', '', 'agents sessions status 에이전트 세션 현황', () => openAgentsBoard()],
     ['도구', 'Git worktree…', '', 'git worktree branch 브랜치', async () => showWorktrees(reviewCwd() ?? await api.home())],
     ['도구', '실행 프로필…', '', 'run profile script 실행', async () => showRunProfiles(await reviewFolder())],

@@ -1058,7 +1058,8 @@ function buildNoteTab(note) {
     host.tabIndex = -1;
     host.focus({preventScroll:true});
     ready.then(() => {
-      if (window.scratchNotes?.current !== tab || !host.offsetHeight || document.activeElement !== host) return;
+      // 서랍·작업 영역 어디에 있든, 모듈을 불러오는 동안 포커스가 그대로 메모에 있었을 때만 편집기로 옮긴다.
+      if (!host.offsetHeight || document.activeElement !== host) return;
       if (host.dataset.view === 'source') editor.focus();
       else richEditor?.focus();
     });
@@ -1181,21 +1182,15 @@ window.scratchNotes = (() => {
 })();
 
 function showNote(note, area) {
+  // 스크래치 메모는 아래 서랍이 아니라 지금 작업 영역의 일반 탭으로 연다(2026-12-20). 이름만 '제목 없는 메모 n'으로 다르다.
+  if (area === 'scratch') area = workAreaFor();
   const existing = noteTabs.get(note.id) ?? [...noteTabs.values()].find(t => note.file && t.file && terminalFolderKey(t.file) === terminalFolderKey(note.file));
   if (existing) {
     revealNote(existing);
-    if (area === 'scratch' && !window.scratchNotes.has(existing)) {
-      toast('다른 위치에서 편집 중입니다.',{action:{label:'스크래치로 이동',run:()=>{
-        if (!noteTabs.has(existing.id)) return;
-        if (existing.workArea) removeWorkAreaTab(existing); else floatingNotes.remove(existing);
-        window.scratchNotes.show(existing);
-      }}});
-    }
     return;
   }
   const tab = buildNoteTab(note);
-  if (area === 'scratch') window.scratchNotes.show(tab);
-  else if (area?.panel && panelTree.contains(area.panel)) {
+  if (area?.panel && panelTree.contains(area.panel)) {
     attachWorkAreaTab(tab, area);
     activateWorkAreaTab(tab);
   } else {

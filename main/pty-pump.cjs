@@ -14,6 +14,34 @@ function createPtyPump({
   setTimer = setTimeout, clearTimer = clearTimeout
 }) {
   const states = new Map();
+  let activeId = null;
+  let lastInputAt = new Map();
+  let inputGraceUntil = 0;
+
+  function setActive(id) {
+    activeId = id ?? null;
+  }
+
+  function releaseDeferred() {
+    if (!inputGraceUntil) return;
+    inputGraceUntil = 0;
+    let stagger = 0;
+    for (const [id, st] of states) {
+      if (id === activeId || !st.size) continue;
+      if (!st.timer) {
+        stagger += 4;
+        st.timer = setTimer(() => flush(id), stagger);
+      }
+    }
+  }
+
+  function noteInput(id) {
+    if (!id) return;
+    activeId = id;
+    const t = now();
+    lastInputAt.set(id, t);
+    inputGraceUntil = t + 40;
+  }
 
   function attach(id, session) {
     states.set(id, { session, chunks: [], size: 0, timer: null, pending: 0, forgiven: 0, paused: false, watchdog: null, pauses: 0, lastSent: -Infinity, immediate: 0 });
@@ -22,13 +50,25 @@ function createPtyPump({
   function data(id, text) {
     const state = states.get(id);
     if (!state) return;
+    const t = now();
+    const recentInput = lastInputAt.has(id) && (t - lastInputAt.get(id)) <= 150;
+    const isActive = activeId === id;
+    const fastEcho = (isActive && recentInput && !state.paused && text.length <= Math.max(leadingBytes, 2048));
     const quiet = leadingBytes > 0 && !state.timer && !state.size && !state.paused &&
-      text.length <= leadingBytes && now() - state.lastSent >= quietMs;
+      text.length <= leadingBytes && t - state.lastSent >= quietMs;
     state.chunks.push(text);
     state.size += text.length;
-    if (quiet) { state.immediate++; flush(id); return; }
+    if (fastEcho || quiet) {
+      state.immediate++;
+      flush(id);
+      if (fastEcho) releaseDeferred();
+      return;
+    }
     if (state.size >= maxBatch) flush(id);
-    else if (!state.timer) state.timer = setTimer(() => flush(id), delay);
+    else if (!state.timer) {
+      const wait = (!isActive && inputGraceUntil > t) ? Math.max(delay, Math.min(40, inputGraceUntil - t)) : delay;
+      state.timer = setTimer(() => flush(id), wait);
+    }
   }
 
   function flush(id) {
@@ -76,6 +116,8 @@ function createPtyPump({
     flush(id);
     if (state.watchdog) clearTimer(state.watchdog);
     states.delete(id);
+    lastInputAt.delete(id);
+    if (activeId === id) activeId = null;
   }
 
   // 렌더러를 다시 불러오면 ack가 끊기므로 모두 다시 흐르게 한다.
@@ -83,7 +125,7 @@ function createPtyPump({
     for (const state of states.values()) { state.pending = 0; state.forgiven = 0; resume(state); }
   }
 
-  return { attach, data, flush, ack, detach, reset, state: id => states.get(id) };
+  return { attach, data, flush, ack, detach, reset, setActive, noteInput, state: id => states.get(id) };
 }
 
 module.exports = { createPtyPump };

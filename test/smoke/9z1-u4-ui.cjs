@@ -131,12 +131,13 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fs, path, fixt
   assert.ok(await evaluate('document.querySelector("#review-task-header .review-follow-state")?.textContent.startsWith("고정됨: #")'), '고정 문구 표시');
   await shot('u4-right-panel-results');
 
-  // 좁은 폭(<260px)에서도 탭 이름은 보이고, 넘치면 탭 줄을 가로로 넘긴다(review-workspace.css).
+  // 좁은 폭(<320px)에서는 탭 이름을 숨기고 아이콘만 보인다(dock-rail.mjs 이름 모드). 그래서 탭 줄이 넘치지 않는다.
   const savedW = await evaluate('document.body.style.getPropertyValue("--results-custom")');
   await evaluate('document.body.style.setProperty("--results-custom", "230px"); true');
   await sleep(120);
-  assert.equal(await evaluate('getComputedStyle(document.querySelector("#results-panel .review-tab-label")).display'), 'block', '좁아도 탭 이름은 보인다');
-  assert.equal(await evaluate('getComputedStyle(document.querySelector("#results-panel .review-tabs")).overflowX'), 'auto', '넘치면 가로로 넘긴다');
+  await waitFor(() => evaluate('document.querySelector("#results-panel .review-tabs").dataset.labelMode === "icons"'), 'icon label mode');
+  assert.equal(await evaluate('getComputedStyle(document.querySelector("#results-panel .review-tab-label")).display'), 'none', '좁으면 탭 이름 대신 아이콘만 보인다');
+  assert.equal(await evaluate('(() => { const n = document.querySelector("#results-panel .review-tabs"); return n.scrollWidth <= n.clientWidth + 1; })()'), true, '아이콘 모드에서는 탭 줄이 넘치지 않는다');
   await shot('u4-right-panel-narrow');
 
   // 원복

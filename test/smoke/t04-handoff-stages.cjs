@@ -6,7 +6,8 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, profile }) => {
   const fake = setupFakeAgent(profile, 'fake-t04');
   const exe = JSON.stringify(fake.executable('claude'));
   const prior = await evaluate(`({ exe: localStorage.getItem('agent-exe-claude'), mode: hermitInitialPrompt.get() })`);
-  await evaluate(`localStorage.setItem('agent-exe-claude', ${exe}); hermitInitialPrompt.set('submit'); 0`);
+  // 대기 배너 기준(30초)을 3초로 줄여 '기준을 넘겨도 배너가 없다'를 짧게 본다.
+  await evaluate(`localStorage.setItem('agent-exe-claude', ${exe}); hermitInitialPrompt.set('submit'); hermitHandoffWait.bannerMs = 3000; 0`);
   const handoff = (body, items) => evaluate(`(async () => {
     const source = tasks.find(t => t.name === 'Claude sample');
     const q = hermitAgentTurns;
@@ -52,11 +53,11 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, profile }) => {
     assert.deepEqual([seen.source, seen.target], [0, 0]);
     await cleanup();
 
-    // 2) 시작 실패: CLI가 곧바로 끝난다. 30초를 넘겨도 원본 2·대상 0, 붙여넣기 0, 대기 배너 0.
+    // 2) 시작 실패: CLI가 곧바로 끝난다. 배너 기준을 넘겨도 원본 2·대상 0, 붙여넣기 0, 대기 배너 0.
     fake.config({ mode: 'fail-start' }).reset();
     await handoff('보내면 안 되는 본문', ['남을 1', '남을 2']);
     await waitFor(async () => (await view()).state === 'failed', 'start failure recorded', 30000);
-    await sleep(31000);
+    await sleep(3500);
     seen = await view();
     assert.equal(seen.reason, 'cli-exited');
     assert.deepEqual([seen.source, seen.target, seen.banners], [2, 0, 0]);
@@ -77,6 +78,6 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, profile }) => {
     assert.equal(await evaluate(`typeof panes.get(${JSON.stringify(third.pane)})?.revalidateInitialPrompt`), 'undefined', '재확인 훅도 해제');
   } finally {
     await cleanup().catch(() => {});
-    await evaluate(`localStorage.setItem('agent-exe-claude', ${JSON.stringify(prior.exe)}); hermitInitialPrompt.set(${JSON.stringify(prior.mode)}); 0`);
+    await evaluate(`localStorage.setItem('agent-exe-claude', ${JSON.stringify(prior.exe)}); hermitInitialPrompt.set(${JSON.stringify(prior.mode)}); hermitHandoffWait.bannerMs = 30000; 0`);
   }
 };

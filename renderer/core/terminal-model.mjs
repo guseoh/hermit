@@ -6,10 +6,10 @@
 //   결과:     lastResult(셸에서 마지막으로 끝난 명령 { ok, at, duration, seen })
 // 이 파일은 DOM 없이 node --test로 검사한다. 앱에서는 window.hermitTerminalModel로 쓴다.
 
-// 정렬 순서: 입력 대기 → 실패 → 완료(안 봄) → 작업 중 → 실행 중 → 유휴(사용자 결정: 유휴 셸은 맨 아래).
-export const stateOrder = ['waiting', 'failed', 'done', 'working', 'running', 'idle'];
+// 정렬 순서: 입력 대기 → 실패 → 완료(안 봄) → 작업 중 → 실행 중 → 시작 중 → 유휴(사용자 결정: 유휴 셸은 맨 아래).
+export const stateOrder = ['waiting', 'failed', 'done', 'working', 'running', 'starting', 'idle'];
 export const SORT_DWELL_MS = 700;
-export const stateLabels = { waiting: '입력 대기', failed: '실패', done: '완료', working: '작업 중', running: '실행 중', idle: '유휴' };
+export const stateLabels = { waiting: '입력 대기', failed: '실패', done: '완료', working: '작업 중', running: '실행 중', starting: '시작 중', idle: '유휴' };
 // 셸에서 이만큼 넘게 돈 명령이 보지 않는 사이 끝나면 완료(안 봄)로 알린다. 짧은 명령까지 알리면 목록이 늘 흔들린다.
 export const longCommandMs = 10000;
 
@@ -42,6 +42,7 @@ export function classify(entry = {}) {
   else if (isShell && !entry.commandRunning && resultUnseen && result.ok !== false && (result.duration ?? 0) >= longCommandMs) state = 'done';
   else if (live && entry.tui === 'working') state = 'working';
   else if (entry.commandRunning || (!isShell && entry.runStatus === 'running' && !entry.tui)) state = 'running';
+  else if (live && isShell && entry.shellStartPending && !entry.shellReady) state = 'starting';
 
   // T06: 받은 인계가 실패했으면(그 뒤 새 실행이 없으면) 셸이 살아 있어도 실패다. 문구는 인계 표시 규칙(handoff-status.mjs) 그대로.
   if (entry.handoffFailed) state = 'failed';
@@ -52,18 +53,48 @@ export function classify(entry = {}) {
     else if (isShell && result && result.ok === false) text = '명령 실패' + (result.command ? ' · ' + result.command : '');
     else text = stateLabels.failed;
   } else if (state === 'running') text = entry.commandRunning?.text || (isShell ? '명령 실행 중' : 'CLI 실행 중');
+  else if (state === 'starting') text = (entry.shellStartElapsedMs ?? 0) >= 3000 ? '첫 프롬프트 대기' : stateLabels.starting;
   else if (state === 'done' && isShell) text = '완료' + (result?.command ? ' · ' + result.command : '');
   else if (state === 'idle' && entry.exited) text = '종료됨';
   else text = stateLabels[state];
 
+  // v2 D1: 정렬 상태는 그대로 두고 두 신호만 글자로 알린다. 백그라운드 작업이 끊김 표시보다 앞선다(아직 일이 돈다).
+  //   bgwait: 에이전트가 입력을 받는 중이지만 뒤에서 작업이 돈다. interrupted: 사용자가 턴을 끊었다(실패 아님).
+  let signal = null;
+  if (!isShell && live && (state === 'idle' || state === 'running')) {
+    if ((entry.backgroundTasks ?? 0) > 0) { signal = 'bgwait'; text = '백그라운드 작업 ' + entry.backgroundTasks; }
+    else if (entry.interrupted) { signal = 'interrupted'; text = '중단됨'; }
+  }
+
   // 시간: 도는 중이면 시작부터 경과, 대기 중이면 대기 시작부터, 아니면 마지막 활동부터.
-  const elapsed = state === 'working' || state === 'running' || state === 'waiting';
+  const elapsed = state === 'working' || state === 'running' || state === 'waiting' || state === 'starting';
   const since = elapsed
     ? (state === 'waiting'
       ? (entry.waitingSince ?? entry.turnStartedAt ?? entry.startedAt ?? entry.lastActivityAt ?? null)
       : (entry.commandRunning?.at ?? entry.turnStartedAt ?? entry.startedAt ?? entry.lastActivityAt ?? null))
     : (entry.lastActivityAt ?? result?.at ?? entry.startedAt ?? null);
-  return { state, text, since, timeKind: elapsed ? 'elapsed' : 'activity' };
+  return { state, text, since, timeKind: elapsed ? 'elapsed' : 'activity', ...(signal ? { signal } : {}) };
+}
+
+// 02·L03·C01: 셸 준비 신호, 명령 실행 여부, 직전 종료 코드를 독립 축으로 분리한다.
+// 직전 종료 1과 현재 입력 가능이 동시에 참일 수 있으며, 종료 코드로 입력 가능 여부를 추론하지 않는다.
+export function shellReadiness(entry = {}) {
+  const exited = Boolean(entry.exited);
+  const running = Boolean(entry.commandRunning);
+  const hasPrompt = Boolean(entry.shellReady || entry.atPrompt);
+  const starting = !exited && !running && Boolean(entry.shellStartPending && !entry.shellReady);
+  const elapsedMs = Number.isFinite(entry.shellStartElapsedMs) ? Math.max(0, entry.shellStartElapsedMs) : 0;
+  const inputReady = !exited && !running && Boolean(entry.atPrompt);
+  const result = entry.lastResult ?? null;
+  const lastExitCode = Number.isInteger(result?.exitCode) ? result.exitCode : (result?.ok === false ? 1 : (result?.ok === true ? 0 : null));
+  const lastFailed = Boolean(result && (result.ok === false || (Number.isInteger(result.exitCode) && result.exitCode !== 0)));
+  let phase = 'unknown';
+  if (exited) phase = 'exited';
+  else if (running) phase = 'running';
+  else if (starting) phase = elapsedMs >= 3000 ? 'delayed' : 'starting';
+  else if (inputReady) phase = 'ready';
+  else if (hasPrompt) phase = 'ready';
+  return { phase, inputReady, hasPrompt, starting, delayed: starting && elapsedMs >= 3000, recoverReady: starting && elapsedMs >= 10000, elapsedMs, lastExitCode, lastFailed, noProfile: Boolean(entry.noProfile) };
 }
 
 // 상태 순, 같은 상태는 최근 신호 순. 같으면 원래 순서(패널 순)를 지킨다.
@@ -198,7 +229,7 @@ export function normalizeMotionPrefs(raw) {
 export function filterTerminals(items, prefs = listDefaults) {
   return items.filter(item => {
     if (item.agent !== 'shell') return true;
-    if (!prefs.showShells) return ['failed', 'done', 'running', 'waiting'].includes(item.state);
+    if (!prefs.showShells) return ['failed', 'done', 'running', 'waiting', 'starting'].includes(item.state);
     return !(prefs.hideIdleShells && item.state === 'idle');
   });
 }
@@ -348,7 +379,7 @@ if (typeof window !== 'undefined') {
     },
     onChange: listener => motionListeners.add(listener)
   };
-  window.hermitTerminalModel = { agentFailure, stateOrder, stateLabels, SORT_DWELL_MS, classify, sortTerminals, createSortStabilizer, keepOrder, distinguish, secondLine, projectSummary, projectLabels, folderKey, shortAge, agentLabel, filterTerminals, activityCounts, listPrefs,
+  window.hermitTerminalModel = { agentFailure, stateOrder, stateLabels, SORT_DWELL_MS, classify, shellReadiness, sortTerminals, createSortStabilizer, keepOrder, distinguish, secondLine, projectSummary, projectLabels, folderKey, shortAge, agentLabel, filterTerminals, activityCounts, listPrefs,
     motionPrefsKey, motionDefaults, normalizeMotionPrefs, motionPrefs,
     stateFilters, normalizeStateFilter, filterByState, stateFilterCounts, nextAttention };
 }

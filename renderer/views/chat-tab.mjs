@@ -5,6 +5,7 @@ import { classifyToolStep, formatWorkBlockSummary, tailLines, deliveryStatusLabe
 import { formatShortTokens } from '../core/composer-rules.mjs';
 import { composePayload, createPromptQueue } from '../core/composer-queue.mjs';
 import { UUID_RE } from '../core/agent-actions.mjs';
+import { mergeMessageText } from '../core/chat-turn-text.mjs';
 import { createComposerBar } from './composer-bar.mjs';
 import { chatProviderKind, describeProvider, unsupportedNotes, approvalCard, expire as expireApproval, confirmFirstSend } from './provider-ui.mjs';
 const chatProviderName = name => name === 'codex' ? 'Codex' : name === 'claude' || !name ? 'Claude' : (describeProvider(name)?.label ?? name);
@@ -484,51 +485,98 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       emptyState.append(notes);
     }
     if (!leadState) {
+      // v2 C1: 2×2 시작 카드(제목 + 한 줄 설명) + 바로 이어 열 최근 대화 3개. 폴더·브랜치·변경 수는 제목 아래 한 줄에만 둔다.
       const starters = document.createElement('div');
       starters.className = 'chat-starters';
-      for (const [label,prompt] of [
-        ['변경된 코드 리뷰','현재 작업 폴더의 변경을 검토하고 파일과 줄 번호를 근거로 문제를 알려줘.'],
-        ['실패한 테스트 분석','최근 실패의 원인과 재현 방법을 분석해 줘.\n'],
-        ['프로젝트 구조 파악','프로젝트의 진입점과 주요 모듈의 관계를 설명해 줘.']
+      const fillPrompt = prompt => {
+        if (!composerBar.getValue()) {
+          composerBar.setValue(prompt);
+          composerBar.textarea.dispatchEvent(new Event('input', {bubbles:true}));
+        }
+        composerBar.focus();
+      };
+      const changedHint = document.createElement('span');
+      for (const [label, hint, symbol, action] of [
+        ['변경된 코드 리뷰', changedHint, 'changes', () => fillPrompt('현재 작업 폴더의 변경을 검토하고 파일과 줄 번호를 근거로 문제를 알려줘.')],
+        ['실패한 테스트 분석', '원인과 재현 방법', 'results', () => fillPrompt('최근 실패의 원인과 재현 방법을 분석해 줘.\n')],
+        ['프로젝트 구조 파악', '진입점과 주요 모듈', 'files', () => fillPrompt('프로젝트의 진입점과 주요 모듈의 관계를 설명해 줘.')],
+        ['다른 에이전트로 인계', '대화를 이어 맡기기', 'activity', event => handoffBtn.onclick?.(event)]
       ]) {
-        const start = document.createElement('button');
-        start.type = 'button';
-        start.textContent = label;
-        start.onclick = () => {
-          if (!composerBar.getValue()) {
-            composerBar.setValue(prompt);
-            composerBar.textarea.dispatchEvent(new Event('input', {bubbles:true}));
-          }
-          composerBar.focus();
-        };
-        starters.append(start);
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'chat-starter-card';
+        const icon = window.hermitGlyphs?.toolIcon(symbol);
+        if (icon) card.append(icon);
+        const text = document.createElement('span');
+        text.className = 'chat-starter-text';
+        const title = document.createElement('strong');
+        title.textContent = label;
+        const sub = typeof hint === 'string' ? document.createElement('span') : hint;
+        sub.className = 'chat-starter-sub';
+        if (typeof hint === 'string') sub.textContent = hint;
+        text.append(title, sub);
+        card.append(text);
+        card.onclick = action;
+        starters.append(card);
       }
+      changedHint.textContent = '작업 폴더의 변경';
       const mark = document.createElement('div');
       mark.className = 'chat-start-brand';
       mark.append(brand.cloneNode(true));
       emptyTitle.textContent = providerLabel + '와 새 작업 시작';
       const folderLabel = (workCwd || '').split(/[\\/]/).filter(Boolean).at(-1) || '작업 폴더 미지정';
       const branchLabel = selectedBranch || (typeof gitHeadFor === 'function' ? gitHeadFor(workCwd)?.branch : '');
-      emptySub.textContent = branchLabel ? `${folderLabel} · ${branchLabel}` : folderLabel;
+      const briefing = [folderLabel, branchLabel].filter(Boolean);
+      emptySub.textContent = briefing.join(' · ');
       emptySub.title = workCwd || '작업 폴더 미지정';
-      const symbols = ['changes','results','files'];
-      [...starters.children].forEach((item,index) => {
-        const icon = window.hermitGlyphs?.toolIcon(symbols[index]);
-        if (icon) item.prepend(icon);
-        const arrow = document.createElement('span');
-        arrow.textContent = '↑';
-        arrow.ariaHidden = 'true';
-        item.append(arrow);
-      });
+      // 변경 파일 수는 git 상태를 한 번 읽어 채운다(실패하면 그대로 둔다).
+      if (workCwd && api.gitStatus) {
+        api.gitStatus(workCwd).then(snapshot => {
+          const count = new Set((snapshot?.files ?? []).map(file => file.name)).size;
+          if (!snapshot?.root) return;
+          emptySub.textContent = [...briefing, count ? `변경 ${count}파일` : '변경 없음'].join(' · ');
+          changedHint.textContent = count ? `${count}개 파일 검토` : '변경 없음';
+        }).catch(() => {});
+      }
       emptyState.prepend(mark);
-      const history = document.createElement('button');
-      history.type = 'button';
-      history.className = 'chat-resume';
-      const historyIcon = window.hermitGlyphs?.toolIcon('activity');
-      if (historyIcon) history.append(historyIcon);
-      history.append('최근 대화 이어보기');
-      history.onclick = recentBtn.onclick;
-      emptyState.append(starters,history);
+      const recent = document.createElement('section');
+      recent.className = 'chat-recent';
+      recent.hidden = true;
+      const recentHead = document.createElement('div');
+      recentHead.className = 'chat-recent-head';
+      const recentTitle = document.createElement('span');
+      recentTitle.textContent = '최근 대화';
+      const recentAll = document.createElement('button');
+      recentAll.type = 'button';
+      recentAll.className = 'ghost chat-recent-all';
+      recentAll.textContent = '모두 보기';
+      recentAll.onclick = () => showRecentChatsDialog();
+      recentHead.append(recentTitle, recentAll);
+      const recentList = document.createElement('div');
+      recentList.className = 'chat-recent-list';
+      recent.append(recentHead, recentList);
+      (api.conversationList?.() ?? Promise.resolve([])).then(list => {
+        const items = (Array.isArray(list) ? list : []).filter(it => it?.id && it.id !== chatId).slice(0, 3);
+        if (!items.length) return;
+        recentList.replaceChildren(...items.map(it => {
+          const row = document.createElement('button');
+          row.type = 'button';
+          row.className = 'chat-recent-row';
+          const name = document.createElement('span');
+          name.className = 'chat-recent-name';
+          name.textContent = it.title || '새 대화';
+          const meta = document.createElement('span');
+          meta.className = 'chat-recent-meta';
+          const folder = (it.cwd || '').split(/[\\/]/).filter(Boolean).at(-1) || '';
+          meta.textContent = [chatProviderName(it.provider), folder].filter(Boolean).join(' · ');
+          row.title = it.cwd || '';
+          row.append(name, meta);
+          row.onclick = () => openAgentChatTab({ conversationId: it.id, provider: it.provider, cwd: it.cwd, name: it.title });
+          return row;
+        }));
+        recent.hidden = false;
+      }).catch(() => {});
+      emptyState.append(starters, recent);
     }
     timeline.append(emptyState);
 
@@ -607,11 +655,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
     });
     const textarea = composerBar.textarea;
-    textarea.placeholder = providerLabel + '에게 메시지 보내기…';
+    textarea.placeholder = providerLabel + '에게 메시지 보내기 · / 프리셋 · @ 첨부';
     const queueBar = composerBar.queueBar;
     const checklist = document.createElement('div');
     checklist.className = 'chat-plan-checklist';
     checklist.hidden = true;
+    // v2 D3: 한 줄 요약을 누르면 오른쪽 '실행' 탭(작업 흐름)을 연다.
+    checklist.setAttribute('role', 'button');
+    checklist.tabIndex = 0;
+    const openFlow = () => { if (typeof openReview === 'function') openReview('execution'); };
+    checklist.addEventListener('click', openFlow);
+    checklist.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openFlow(); } });
     const modelMark = window.hermitGlyphs?.agentTile(provider,{size:16,tile:false});
     if (modelMark) composerBar.el.querySelector('.run-model')?.prepend(modelMark);
     footer.append(checklist, composerBar.el);
@@ -961,7 +1015,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
 
     function renderTurnDom(turn, { forceScroll = false, fromStream = false } = {}) {
-      const stickToBottom = forceScroll || isNearBottom(timeline, 40);
+      const hasSelection = (() => {
+        const sel = window.getSelection?.();
+        return Boolean(sel && !sel.isCollapsed && timeline.contains(sel.anchorNode));
+      })();
+      const stickToBottom = forceScroll || (!hasSelection && isNearBottom(timeline, 40));
       if (turn.role === 'system') {
         emptyState.hidden = true;
         const row = renderSystemTurn(turn, { onShow: () => showReceiptNode(turn), onContract: () => showReceiptReport(turn) });
@@ -1073,7 +1131,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       // U4-C 턴 바닥 줄(고정폭 11px): 입력 18.2k · 출력 1.1k · 이 턴 전으로 · 답 복사
       const inTok = turn.usage?.input ?? turn.usage?.input_tokens ?? null;
       const outTok = turn.usage?.output ?? turn.usage?.output_tokens ?? null;
-      const footSig = `${turn.tools.findLast(tool => !tool.done)?.id || ''}|${turn.tools.length}|${turn.status}|${inTok ?? ''}|${outTok ?? ''}|${Boolean(turn.assistantText)}|${Boolean(turn.checkpoint?.ref)}`;
+      const footSig = `${turn.tools.findLast(tool => !tool.done)?.id || ''}|${turn.tools.length}|${turn.status}|${inTok ?? ''}|${outTok ?? ''}|${Boolean(turn.assistantText)}|${Boolean(turn.checkpoint?.ref)}|${turn === turns.at(-1)}`;
       if (turn.footSig !== footSig) {
         turn.footSig = footSig;
         turn.foot.replaceChildren();
@@ -1128,6 +1186,27 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             toast('답변을 복사했습니다.', { kind: 'info', timeout: 1800 });
           };
           items.push(copyResp);
+        }
+        // v2 C1: 마지막 답에는 다음 할 일 두 개(변경 보기 · 인계)를 바로 둔다. 예전에는 머리줄 메뉴에만 있었다.
+        if (turn === turns.at(-1) && turn.status === 'done' && !leadState) {
+          if (turn.checkpoint?.ref && typeof openReview === 'function') {
+            const diffBtn = document.createElement('button');
+            diffBtn.type = 'button';
+            diffBtn.className = 'chat-foot-link';
+            diffBtn.textContent = '변경 보기';
+            diffBtn.title = '오른쪽 패널의 변경 목록을 엽니다';
+            diffBtn.onclick = () => openReview('changes');
+            items.push(diffBtn);
+          }
+          if (!handoffBtn.hidden) {
+            const passBtn = document.createElement('button');
+            passBtn.type = 'button';
+            passBtn.className = 'chat-foot-link';
+            passBtn.textContent = '인계';
+            passBtn.title = '이 대화를 다른 에이전트에게 이어 맡깁니다';
+            passBtn.onclick = event => handoffBtn.onclick?.(event);
+            items.push(passBtn);
+          }
         }
         for (let i = 0; i < items.length; i++) {
           if (i > 0) {
@@ -1216,6 +1295,31 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     function setStreaming(on) {
       streaming = on;
       composerBar.sync();
+      notifyChatState();
+    }
+
+    // B10: 채팅도 터미널과 같은 상태(작업 중·승인 대기·완료·실패)로 사이드바·탭 기호·현황판·응답 필요에 보인다.
+    // 완료·실패는 그 탭을 보고 있지 않을 때만 '확인 안 함'으로 남기고, 탭을 열면(onShow) 지운다.
+    let unseenResult = null;
+    let resultAt = 0;
+    function chatStatus() {
+      const last = turns.filter(t => t.role !== 'system').at(-1);
+      if (streaming) {
+        if (timeline.querySelector('.provider-approval[data-state="waiting"]')) return { state: 'waiting', waitKind: 'approval', since: last?.startedAt ?? null };
+        return { state: 'working', since: last?.startedAt ?? null };
+      }
+      if (unseenResult) return { state: unseenResult, since: resultAt || null, unseen: true };
+      return { state: 'idle', since: resultAt || last?.startedAt || null };
+    }
+    function notifyChatState() {
+      window.scheduleTerminalList?.();
+      if (typeof window.refreshTabGlyphs === 'function') requestAnimationFrame(() => window.refreshTabGlyphs());
+    }
+    function markResult(kind) {
+      resultAt = Date.now();
+      const visible = !document.hidden && tab.workArea?.current === tab;
+      unseenResult = visible ? null : kind;
+      notifyChatState();
     }
 
     async function dispatchTurn(rawText, turnAttachments) {
@@ -1266,7 +1370,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         startedAt: Date.now(),
         durationMs: 0
       };
+      const previousTurn = turns.at(-1);
       turns.push(turn);
+      // 앞 턴의 "변경 보기 · 인계"는 마지막 답에만 두므로 앞 턴 하단 바를 다시 그린다.
+      if (previousTurn) renderTurnDom(previousTurn);
       currentTurn = turn;
       setStreaming(true);
       flushTurnRender(turn, { forceScroll: true });
@@ -1316,6 +1423,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (!last || last.status !== 'streaming' || currentTurn) return;
         last.assistantText = ev.trimmed ? '— 앞부분 출력 누락 —\n\n' : '';
         last.tools = [];
+        last.sawDelta = false;
         currentTurn = last;
         setStreaming(true);
         scheduleTurnRender(last);
@@ -1330,22 +1438,29 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
       // T25 도구 승인 카드(외부 공급자): 기본 거절, 시간이 지나면 거절.
       if (ev.type === 'approval') {
-        const follow = isNearBottom(timeline, 40);
-        timeline.append(approvalCard(ev, allowed => api.chatApprove(chatId, ev.requestId, allowed)));
+        const hasSelection = (() => {
+          const sel = window.getSelection?.();
+          return Boolean(sel && !sel.isCollapsed && timeline.contains(sel.anchorNode));
+        })();
+        const follow = !hasSelection && isNearBottom(timeline, 40);
+        timeline.append(approvalCard(ev, allowed => { const sent = api.chatApprove(chatId, ev.requestId, allowed); queueMicrotask(notifyChatState); return sent; }));
+        notifyChatState();
         if (follow) timeline.scrollTop = timeline.scrollHeight;
         return;
       }
       if (ev.type === 'approval-expired') {
         expireApproval(timeline.querySelector(`.provider-approval[data-request-id="${CSS.escape(ev.requestId)}"]`));
+        notifyChatState();
         return;
       }
       const turn = currentTurn;
       if (!turn) return;
       if (ev.type === 'delta') {
         turn.assistantText += ev.text;
+        turn.sawDelta = true;
         scheduleTurnRender(turn);
       } else if (ev.type === 'message-text') {
-        if (!turn.assistantText) turn.assistantText = ev.text;
+        turn.assistantText = mergeMessageText(turn.assistantText, ev.text, turn.sawDelta);
         scheduleTurnRender(turn);
       } else if (ev.type === 'tool-start') {
         const existing = turn.tools.find(t => t.id === ev.id);
@@ -1388,6 +1503,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (!turn.assistantText && ev.resultText) turn.assistantText = ev.resultText;
         turn.status = 'done';
         turn.durationMs = ev.durationMs ?? (Date.now() - turn.startedAt);
+        markResult('done');
         setStreaming(false);
         currentTurn = null;
         flushTurnRender(turn);
@@ -1398,6 +1514,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       } else if (ev.type === 'error') {
         turn.status = 'error';
         turn.errorMessage = ev.message || '실행 오류';
+        markResult('failed');
         setStreaming(false);
         currentTurn = null;
         queue.nextReady(chatId, 'failed');
@@ -1596,7 +1713,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     function addSystemTurn(turn, run) {
       if (turns.some(t => t.id === turn.id)) return;
+      const previousTurn = turns.at(-1);
       turns.push(turn);
+      if (previousTurn) renderTurnDom(previousTurn);
       renderTurnDom(turn);
       refreshPlanCards();
       scheduleConversationSave();
@@ -1619,6 +1738,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       conversationId: chatId,
       provider,
       focusEditor: () => composerBar.focus(),
+      onShow: () => { if (unseenResult) { unseenResult = null; notifyChatState(); } },
       onClose: () => {
         if (renderRafId !== null) { cancelAnimationFrame(renderRafId); renderRafId = null; }
         pendingRenderTurns.clear();
@@ -1629,6 +1749,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         window.hermitSessions?.unwatch?.(chatId);
         if (leadState) api.capForget?.(chatId).catch(() => {});
         activeChats.delete(chatId);
+        notifyChatState();
       }
     };
 
@@ -1688,6 +1809,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       issue: () => issueState,
       addSystemTurn,
       refreshPlanCards,
+      status: chatStatus,
       getState: () => ({ provider, cwd: workCwd, branch: selectedBranch, sessionId: currentSessionId, permissionMode, model: selectedModel, effort: selectedEffort, worktree: useWorktree, issue: issueState }),
       setConfig: patch => {
         if (patch.model !== undefined) selectedModel = patch.model;
