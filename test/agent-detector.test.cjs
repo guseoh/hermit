@@ -63,6 +63,10 @@ test('detectAgyScreenModel & detectModelSwitchOutput: agy 시작 배너·하단 
   // Claude /model 결과 파싱
   assert.equal(detectModelSwitchOutput('\x1b[32mSet model to Opus 5.5 (claude-opus-5-5)\x1b[0m'), 'Opus 5.5');
   assert.equal(detectModelSwitchOutput('Set model to claude-opus-5-5.'), 'claude-opus-5-5');
+  assert.equal(detectModelSwitchOutput('Set model to `Sonnet 5.5` and saved as your default for new sessions'), 'Sonnet 5.5', 'B1: 백틱과 and saved 꼬리');
+  assert.equal(detectModelSwitchOutput('Set model to `claude-opus-5-5`'), 'claude-opus-5-5');
+  assert.equal(detectModelSwitchOutput('Set model to Opus 5.5…'), 'Opus 5.5');
+  assert.equal(detectModelSwitchOutput('Set model to …'), null);
   assert.equal(detectModelSwitchOutput('normal output'), null);
 });
 

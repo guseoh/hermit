@@ -5,6 +5,7 @@ import { classifyToolStep, formatWorkBlockSummary, tailLines, deliveryStatusLabe
 import { formatShortTokens } from '../core/composer-rules.mjs';
 import { composePayload, createPromptQueue } from '../core/composer-queue.mjs';
 import { UUID_RE } from '../core/agent-actions.mjs';
+import { mergeMessageText } from '../core/chat-turn-text.mjs';
 import { createComposerBar } from './composer-bar.mjs';
 import { chatProviderKind, describeProvider, unsupportedNotes, approvalCard, expire as expireApproval, confirmFirstSend } from './provider-ui.mjs';
 const chatProviderName = name => name === 'codex' ? 'Codex' : name === 'claude' || !name ? 'Claude' : (describeProvider(name)?.label ?? name);
@@ -1397,6 +1398,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (!last || last.status !== 'streaming' || currentTurn) return;
         last.assistantText = ev.trimmed ? '— 앞부분 출력 누락 —\n\n' : '';
         last.tools = [];
+        last.sawDelta = false;
         currentTurn = last;
         setStreaming(true);
         scheduleTurnRender(last);
@@ -1428,9 +1430,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (!turn) return;
       if (ev.type === 'delta') {
         turn.assistantText += ev.text;
+        turn.sawDelta = true;
         scheduleTurnRender(turn);
       } else if (ev.type === 'message-text') {
-        if (!turn.assistantText) turn.assistantText = ev.text;
+        turn.assistantText = mergeMessageText(turn.assistantText, ev.text, turn.sawDelta);
         scheduleTurnRender(turn);
       } else if (ev.type === 'tool-start') {
         const existing = turn.tools.find(t => t.id === ev.id);

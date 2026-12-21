@@ -9,6 +9,15 @@ const { findClaudeTranscript, findCodexTranscript } = require('./handoff-context
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// Claude /model 출력에서 모델 이름만 뽑는다(renderer/core/agent-detector.mjs의 CLAUDE_SET_MODEL_RE와 같은 규칙).
+// "Set model to `Sonnet 5.5` and saved as your default…"를 통째로 모델 이름으로 읽던 문제(B1)를 막는다.
+const ANSI_RE = /\x1b\[[0-?]*[ -/]*[@-~]/g;
+const CLAUDE_SET_MODEL_RE = /\bSet model to\s+(?:`([^`\r\n]{2,64})`|([A-Za-z0-9._\-\[\] ]{2,48}?)(?=\s+and saved\b|\s*\(|\s*,|…|\.(?:\s|$)|\r|\n|$))/i;
+function parseSetModel(text) {
+  const m = CLAUDE_SET_MODEL_RE.exec(String(text ?? '').replace(ANSI_RE, ''));
+  return m ? ((m[1] ?? m[2]).trim() || null) : null;
+}
+
 const nonNeg = v => (Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
 
 function emptyAccumulator() {
@@ -253,4 +262,4 @@ function createSessionInfoReader({ claudeDir, codexHome, chunkSize = DEFAULT_CHU
   return { read, resolveFile, clear, cacheSize: () => cache.size };
 }
 
-module.exports = { createSessionInfoReader, applyClaudeLine, applyCodexLine };
+module.exports = { createSessionInfoReader, applyClaudeLine, applyCodexLine, parseSetModel };

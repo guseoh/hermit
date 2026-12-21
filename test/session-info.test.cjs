@@ -174,3 +174,12 @@ test('E4: startedAt·modelSwitches[] 기록 및 computeQuotaDelta(한도 변화�
   assert.equal(afterReset.weeklyDelta, 2);
   assert.equal(afterReset.text, '주간 +2%p');
 });
+
+test('B1: /model 출력의 "and saved as your default" 꼬리를 모델 이름에 넣지 않는다', () => {
+  const { parseSetModel } = require('../main/session-info.cjs');
+  assert.equal(parseSetModel('Set model to `Sonnet 5.5` and saved as your default for new sessions'), 'Sonnet 5.5');
+  assert.equal(parseSetModel('Set model to \x1b[1mOpus 5.5\x1b[22m and saved as your default'), 'Opus 5.5');
+  assert.equal(parseSetModel('Set model to `claude-opus-5-5`'), 'claude-opus-5-5');
+  assert.equal(parseSetModel('Set model to opus'), 'opus');
+  assert.equal(parseSetModel('Set model to …'), null);
+});
