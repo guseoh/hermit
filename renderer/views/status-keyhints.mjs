@@ -24,9 +24,12 @@ export function keyhintsFor(item, agents) {
       if (allow && deny) return [{ key: allow, label: '허용' }, { key: deny, label: '거절' }];
       return [{ key: '', label: '터미널에서 승인 응답' }];
     }
+    // 선택형 질문(Claude 질문 UI, B11 폴더 신뢰 확인)은 화살표로 고르고 Enter로 정한다(둘 다 실측).
+    if (kind === 'question') return [{ key: '↑↓', label: '고르기' }, { key: 'Enter', label: '확인' }];
     return [{ key: '', label: '터미널에서 답하기' }];
   }
-  if (state === 'working' || state === 'running') {
+  // 'running'(CLI만 떠 있고 턴 없음)에는 끊을 것이 없으므로 중단 키를 보이지 않는다(B11에서 함께 확인).
+  if (state === 'working') {
     const abort = agents?.actions?.(item.agent)?.abort;
     if (abort?.method === 'key' && abort.label) return [{ key: abort.label, label: '중단' }];
   }

@@ -201,3 +201,28 @@ test('B9: 좁은 패인에서 접힌 승인 질문을 한 줄로 합쳐 승인 �
   assert.deepEqual(joinWrappedRows([{ text: 'want to ', wrapped: false }, { text: 'proceed', wrapped: true }]), ['want to proceed']);
   assert.deepEqual(joinWrappedRows([{ text: 'x', wrapped: true }]), ['x'], '첫 행이 이어진 행이어도 버리지 않는다');
 });
+
+test('B11: Claude·Codex의 폴더 신뢰 질문은 선택형 입력 대기다(실측 화면)', async () => {
+  const { detectScreenState } = await load();
+  const claude = [
+    ' Accessing workspace:', ' C:\\scratch\\agent-play', '',
+    ' Quick safety check: Is this a project you created or one you trust?', '',
+    ' Trust this folder?', ' ❯ 1. No, exit', '   2. Yes, I trust this folder', '',
+    ' Enter to confirm · Esc to cancel'
+  ];
+  assert.deepEqual(detectScreenState(claude, { agent: 'claude' }), { state: 'waiting', waitKind: 'question', summary: '폴더 신뢰 확인' });
+  const codex = [
+    '  Folder access', '  C:\\scratch\\agent-play', '',
+    '  Trust this folder? Codex can read, edit, and run files here, subject to your permission settings.', '',
+    '› 1. Trust and continue', '  2. Back to Agent Command Center', '', '  enter continue · esc back · ctrl+c quit'
+  ];
+  assert.deepEqual(detectScreenState(codex, { agent: 'codex' }), { state: 'waiting', waitKind: 'question', summary: '폴더 신뢰 확인' });
+  assert.equal(detectScreenState(['> "Trust this folder?" 문구를 찾아 줘'], { agent: 'claude' }).state, null, '인용된 문구는 무시');
+});
+
+test('B12·B13: esc to interrupt가 바닥에 보이면 busy 신호', async () => {
+  const { detectScreenSignals } = await load();
+  assert.equal(detectScreenSignals(['• 요약하겠습니다.', '', 'Working (7s • esc to interrupt)', '› Ask Codex to do anything']).busy, true);
+  assert.equal(detectScreenSignals(['✻ Churning… (3s · ↑ 120 tokens · esc to interrupt)']).busy, true);
+  assert.equal(detectScreenSignals(['● 끝났습니다.', '✻ Churned for 7s', '❯ ', '⏸ manual mode on · ? for shortcuts']).busy, false);
+});

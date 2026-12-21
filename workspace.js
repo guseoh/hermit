@@ -430,6 +430,7 @@ function terminalItems() {
 }
 
 // 터미널 하나를 모델 값으로(왼쪽 목록·탭 기호·세션 현황이 같은 상태를 읽는다).
+const isScreenBusyAgent = agent => agent === 'claude' || agent === 'codex';
 function paneItem(pane) {
   const model = window.hermitTerminalModel;
   const tab = pane?.tab;
@@ -440,7 +441,9 @@ function paneItem(pane) {
   const cwd = pane.promptDirectory || pane.cwd || task?.cwd || '';
   const head = gitHeadFor(cwd);
   const projectFolder = task ? taskProjectFolder(task) : folderProject(cwd, head);
-  const tui = (task ? state.tuiState : pane.hookState) ?? pane.detectedState;
+  const hookTui = (task ? state.tuiState : pane.hookState) ?? pane.detectedState;
+  // B13: 훅이 '완료'를 먼저 보냈어도 화면 바닥에 'esc to interrupt'가 보이면 아직 턴이 도는 중이다(Codex 실측).
+  const tui = pane.screenBusy && (hookTui === 'done' || hookTui == null) && isScreenBusyAgent(paneAgent(pane)) ? 'working' : hookTui;
   const waitKind = tui === 'waiting'
     ? (pane.detectedWaitKind ?? (paneAgent(pane) === 'claude' ? run?.waitKind : null) ?? 'waiting')
     : null;
@@ -2231,6 +2234,22 @@ function applyAgentExit(pane,details) {
   }
   window.scheduleTerminalList?.();
 }
+// 턴 끝(완료·실패) 알림과 Git 새로고침. B13: 화면이 아직 돌면 window.hermitScreenBusy가 나중에 부른다.
+function announceDone(pane, hookState, task, announce) {
+  // A7: 턴 끝 변경 요약(git diff --shortstat 1회)을 알림·툴팁에 붙인다.
+  api.gitShortstat(pane.cwd).then(stat => {
+    const summary = stat?.summary || '';
+    if (task && summary) {
+      runtime(task).lastDiffSummary = summary;
+      updateTaskStatus(task);
+    }
+    const body = summary ? `${hookState === 'failed' ? '실패' : '완료'} · ${summary}` : (hookState === 'failed' ? '에이전트가 오류로 멈췄습니다.' : '에이전트가 답을 마쳤습니다.');
+    announce(hookState === 'failed' ? '작업 실패' : '작업 완료', body);
+  }).catch(() => {
+    announce(hookState === 'failed' ? '작업 실패' : '작업 완료', '에이전트가 답을 마쳤습니다.');
+  });
+  if (terminalFolderKey(reviewCwd()) === terminalFolderKey(pane.cwd)) refreshGit(!chosenPatch?.selected.size);
+}
 const hookLabels = { working: '작업 중', waiting: '입력 대기', done: '완료', failed: '실패' };
 api.onRunUpdate((run, change) => {
   const pane = panes.get(run.paneId);
@@ -2304,24 +2323,36 @@ api.onRunUpdate((run, change) => {
   const noticeTarget = task ?? {name:label, paneId:pane.id};
   const eventKey = [run.id,run.turnId ?? run.seq,hookState,run.waitSeq].join('/');
   const announce = (heading,body) => notifyTask(noticeTarget,heading,body,eventKey,{pane, failure: hookState === 'failed' ? (pane.failure ?? { kind: 'turn' }) : null});
-  if (hookState === 'done' || hookState === 'failed') {
-    // A7: 턴 끝 변경 요약(git diff --shortstat 1회)을 알림·툴팁에 붙인다.
-    api.gitShortstat(pane.cwd).then(stat => {
-      const summary = stat?.summary || '';
-      if (task && summary) {
-        runtime(task).lastDiffSummary = summary;
-        updateTaskStatus(task);
-      }
-      const body = summary ? `${hookState === 'failed' ? '실패' : '완료'} · ${summary}` : (hookState === 'failed' ? '에이전트가 오류로 멈췄습니다.' : '에이전트가 답을 마쳤습니다.');
-      announce(hookState === 'failed' ? '작업 실패' : '작업 완료', body);
-    }).catch(() => {
-      announce(hookState === 'failed' ? '작업 실패' : '작업 완료', '에이전트가 답을 마쳤습니다.');
-    });
-    if (terminalFolderKey(reviewCwd()) === terminalFolderKey(pane.cwd)) refreshGit(!chosenPatch?.selected.size);
-  }
+  pane.deferredDone = null;
+  if (hookState === 'done' && pane.screenBusy && isScreenBusyAgent(run.agent)) {
+    // B13: 화면이 아직 돌고 있으면 완료 알림을 화면이 멈출 때로 미룬다(window.hermitScreenBusy).
+    pane.deferredDone = () => announceDone(pane, hookState, task, announce);
+  } else if (hookState === 'done' || hookState === 'failed') announceDone(pane, hookState, task, announce);
   if (hookState === 'waiting') announce('입력 대기', '에이전트가 승인이나 입력을 기다립니다.');
   document.dispatchEvent(new CustomEvent('hermit-agent-hook', { detail: { pane, state: hookState, event: change.event, task, run } }));
 });
+// B12·B13: 화면 바닥의 'esc to interrupt'(작업 중 표지)가 사라질 때 부른다(renderer/core/agent-detector.mjs).
+const SCREEN_IDLE_MS = 5000;
+const ESC_IDLE_WINDOW_MS = 10 * 60_000;
+function scheduleScreenIdleCheck(pane) {
+  clearTimeout(pane.screenIdleTimer);
+  pane.screenIdleTimer = setTimeout(() => {
+    pane.screenIdleTimer = null;
+    const run = pane.runId ? liveRuns.get(pane.runId) : null;
+    if (!run || run.agent !== 'claude' || run.status !== 'working' || pane.screenBusy || pane.exited) return;
+    if (!pane.escAt || Date.now() - pane.escAt > ESC_IDLE_WINDOW_MS) return;
+    api.runReport({ kind: 'turn-idle', paneId: pane.id, runId: run.id, source: 'screen' }).catch(() => {});
+  }, SCREEN_IDLE_MS);
+}
+window.hermitScreenBusy = (pane, changed) => {
+  if (!changed || pane.screenBusy) return;
+  if (pane.deferredDone) {
+    const announceLater = pane.deferredDone;
+    pane.deferredDone = null;
+    announceLater();
+  }
+  if (pane.escAt) scheduleScreenIdleCheck(pane);
+};
 // Codex는 턴 완료만 알려 주므로, 그 터미널에서 Enter를 누르면 턴이 시작된 것으로 실행 기록에 알린다.
 // Claude는 권한 요청(waiting)에 사용자가 TUI에서 직접 결정 키(Enter·Esc·1-9·y·n)를 치면 waiting을 풀고 turn-start를 알린다.
 // 둘 다 단일 키 입력만 세며 붙여넣기(여러 글자)는 세지 않는다.
@@ -2332,11 +2363,17 @@ document.addEventListener('workbench-terminal-input', event => {
   window.hermitDeliveries?.input(pane, data, event.detail.automated, event.detail.deliveryId ?? null);
   // U4-B: 사용자 직접 키 입력의 inputDirty 판정(결정 키 판정과 같은 단일 지점).
   window.hermitModelSwitch?.recordUserInput?.(pane.id, data);
-  if (pane.launcher === 'codex' && pane.agentState === 'started' && data === '\r') {
+  // B11: 폴더 신뢰 질문에 답하는 Enter는 턴 시작이 아니다.
+  if (pane.launcher === 'codex' && pane.agentState === 'started' && data === '\r' && pane.detectedSummary !== '폴더 신뢰 확인') {
     api.runReport({ kind: 'turn-start', paneId: pane.id }).catch(() => {});
     return;
   }
   const run = pane.runId ? liveRuns.get(pane.runId) : null;
+  // B12: Claude는 승인 거절·턴 중단(Esc) 뒤에 Stop 훅을 보내지 않는다. 화면이 멈춰 있으면 유휴로 돌린다.
+  if (run && run.agent === 'claude' && data === '\x1b' && (run.status === 'waiting' || run.status === 'working')) {
+    pane.escAt = Date.now();
+    scheduleScreenIdleCheck(pane);
+  }
   if (run && run.agent === 'claude' && run.status === 'waiting' && data.length === 1 && (data === '\r' || data === '\x1b' || /^[1-9yn]$/i.test(data))) {
     api.runReport({ kind: 'turn-start', paneId: pane.id, runId: run.id, source: 'input' }).catch(() => {});
   }
