@@ -235,6 +235,10 @@ body.collapsed-results-panel .workspace-panel[data-corner-top-right="true"] > .p
   height: 100%;
   align-items: stretch;
 }
+/* B15: 탭이 넘치면 가려진 쪽 끝을 흐린다(panels.js syncTabOverflow). 잘린 첫 탭이 원래 이름처럼 보이지 않게 한다. */
+.workspace-panel .pane-tabs[data-overflow-start="true"] { mask-image: linear-gradient(to right, transparent 0, #000 28px); }
+.workspace-panel .pane-tabs[data-overflow-end="true"] { mask-image: linear-gradient(to left, transparent 0, #000 28px); }
+.workspace-panel .pane-tabs[data-overflow-start="true"][data-overflow-end="true"] { mask-image: linear-gradient(to right, transparent 0, #000 28px, #000 calc(100% - 28px), transparent 100%); }
 .workspace-panel .pane-tabs .work-tab {
   flex: 0 0 auto;
   min-width: 120px;

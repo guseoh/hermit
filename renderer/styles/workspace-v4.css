@@ -333,7 +333,7 @@
 #terminal-view .terminal-list-heading #terminal-state-filter .state-chip-label { font-size:var(--text-2xs); }
 #terminal-view .terminal-list-heading #terminal-state-filter .state-chip-top { gap:3px; }
 #terminal-view .terminal-list-heading #terminal-state-filter .state-chip-count { font-size:var(--text-xs); }
-#terminal-view .terminal-list-heading #terminal-state-filter .state-chip-tile { padding:2px; }
+#terminal-view .terminal-list-heading #terminal-state-filter .state-chip-tile { padding:2px 5px; flex-direction:row; height:auto; min-height:0; gap:3px; white-space:nowrap; }
 #terminal-view .terminal-list-heading #terminal-state-filter .state-chip-icon { display:none; }
 #terminal-view .terminal-list-heading #terminal-count { font-family:inherit; letter-spacing:0; }
 #terminal-view .terminal-list-heading #terminal-state-filter { flex:0 1 auto; }

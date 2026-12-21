@@ -221,6 +221,7 @@ function filterActivityRows(rows, filter) {
 let folderBox;
 let timer, key, picked, selected, previous, lastRows = [];
 let pendingDraw = false;
+let lastTerminalPane = null;
 function draw(force = false) {
   const mode = panel.dataset.review;
   // 07·09.5·D07.1: 접힌 패널이나 다른 도크 탭에서는 DOM/DAG 재계산을 멈춘다(원본 이벤트 수집은 유지).
@@ -229,8 +230,11 @@ function draw(force = false) {
     return;
   }
   pendingDraw = false;
-  const pane = window.hermitReviewPin?.getPane() ?? currentPane();
+  let pane = window.hermitReviewPin?.getPane() ?? currentPane();
   const active = workAreaFor()?.current;
+  // B2: 현황판·복원 카드·문서처럼 터미널이 아닌 탭에 포커스가 가면 패널이 통째로 비었다. 마지막으로 본 터미널을 계속 보인다.
+  if (pane) lastTerminalPane = pane;
+  else if (!active?.isAgentChat && lastTerminalPane && typeof panes !== 'undefined' && panes.get(lastTerminalPane.id) === lastTerminalPane && !lastTerminalPane.exited) pane = lastTerminalPane;
   const chat = !window.hermitReviewPin?.isPinned() && active?.isAgentChat ? active : null;
   const cwd = chat?.cwd || pane?.promptDirectory || pane?.cwd;
   const next = JSON.stringify([mode, chat?.id, cwd, pane?.id, pane?.runId, pane?.cwd, pane?.tab?.task?.id]);
@@ -300,7 +304,7 @@ function draw(force = false) {
   }
   if (!pane) {
     previous = null;
-    host.replaceChildren(el('p','연결된 터미널이 없습니다.'), action('세션 선택', () => openReview('agents')));
+    host.replaceChildren(el('p','열린 터미널이 없습니다. 새 세션을 열거나 목록에서 고르면 그 실행이 여기에 보입니다.'), action('세션 선택', () => openReview('agents')));
     return;
   }
   const item = paneItem(pane);
@@ -566,6 +570,12 @@ function sync() {
   draw();
   timer = setInterval(draw, 1000);
 }
+// B2: 패널이 접혀 있거나 다른 탭일 때도 마지막으로 고른 터미널을 기억해 둔다.
+document.addEventListener('hermit-selection', event => {
+  const id = event.detail?.paneId;
+  const pane = id && typeof panes !== 'undefined' ? panes.get(id) : null;
+  if (pane) lastTerminalPane = pane;
+});
 new MutationObserver(sync).observe(panel, { attributes:true, attributeFilter:['data-review','data-collapsed','class'] });
 for (const event of ['visibilitychange','hermit-selection','hermit-dag-change','hermit-pipeline-change']) document.addEventListener(event, sync);
 sync();

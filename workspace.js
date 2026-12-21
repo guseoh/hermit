@@ -1264,11 +1264,15 @@ function tasksSidebar() {
       ?? model.stateFilters.find(filter => filter.id === terminalStateFilter)?.label ?? terminalStateFilter;
     empty.textContent = terminalStateFilter !== 'all' ? '‘' + filterLabel + '’에 맞는 항목이 없습니다.'
       : query || projectFilter ? '일치하는 항목이 없습니다.'
-      : sessionView === 'shells' ? '열린 셸이 없습니다. + 로 셸을 엽니다.' : '열린 터미널이 없습니다. + 로 터미널을 엽니다.';
+      : sessionView === 'shells' ? '열린 셸이 없습니다. + 로 셸을 엽니다.'
+      : sessionView === 'agents' ? '실행 중인 에이전트가 없습니다. + 로 Claude·Codex 세션을 엽니다.'
+      : '열린 터미널이 없습니다. + 로 터미널을 엽니다.';
     nodes.push(empty);
   }
   // 활성 터미널이 현재 필터 밖에 있으면 포커스를 빼앗지 않고 필터 해제 동작을 제공한다(Phase 6A).
-  if (filtering && activePane && !ordered.some(it => it.id === activePane.id)) {
+  // B7: 보기 전환(에이전트·셸)만으로 빠진 것은 '필터 밖' 안내를 띄우지 않는다(빈 상태 문구와 함께 모순되게 나왔다).
+  const userFiltering = Boolean(projectFilter || terminalStateFilter !== 'all' || query);
+  if (userFiltering && activePane && !ordered.some(it => it.id === activePane.id)) {
     const notice = document.createElement('div');
     notice.className = 'sidebar-filter-notice';
     notice.dataset.key = 'active-filtered-out';
@@ -1306,13 +1310,20 @@ function tasksSidebar() {
     ...all.map(item => projectKey(item.projectFolder || item.project || '')),
     ...[...projectFolders].filter(f => !removedProjects.has(projectKey(f))).map(f => projectKey(f))
   ].filter(Boolean)).size;
-  updateSessionViewCounts(all, allActiveChats, totalProjects);
+  // 채팅 항목(B10)은 응답 필요·프로젝트 집계에는 들어가지만, 터미널 개수·외부 상태 목록·좁은 막대에서는 뺀다(채팅은 따로 센다).
+  const termAll = all.filter(item => !item.isChat);
+  updateSessionViewCounts(termAll, allActiveChats, totalProjects);
   updateAttentionBanner(all);
   const countEl = byId('terminal-count');
   countEl.dataset.projectCount = String(totalProjects);
-  countEl.dataset.terminalCount = String(all.length);
-  countEl.textContent = viewMode === 'spaces' ? '프로젝트   ' + totalProjects : '터미널   ' + all.length;
-  countEl.title = '터미널 ' + all.length + '개 · 채팅 ' + (window.hermitAgentChat?.activeChats.size || 0) + '개';
+  countEl.dataset.terminalCount = String(termAll.length);
+  // B7: 에이전트·셸 보기에서도 구역 제목이 '프로젝트 N'으로 남던 문제. 보기에 맞는 제목과 개수를 보인다.
+  const viewCount = sessionView === 'agents' ? termAll.filter(item => item.agent !== 'shell').length + allActiveChats.length
+    : sessionView === 'shells' ? termAll.filter(item => item.agent === 'shell').length : 0;
+  countEl.textContent = sessionView === 'agents' ? '에이전트   ' + viewCount
+    : sessionView === 'shells' ? '셸   ' + viewCount
+    : viewMode === 'spaces' ? '프로젝트   ' + totalProjects : '터미널   ' + termAll.length;
+  countEl.title = '터미널 ' + termAll.length + '개 · 채팅 ' + (window.hermitAgentChat?.activeChats.size || 0) + '개';
   const filter = byId('terminal-state-filter');
   const heading = countEl.parentElement;
   if (filter.dataset.single === 'true' && !filter.hidden) {
@@ -1321,8 +1332,8 @@ function tasksSidebar() {
   // §3.4: 대기 상태가 하나라도 있으면 진행 링 대비를 낮춰 대기 우선순위를 지킨다.
   document.documentElement.dataset.hasWaiting = String(all.some(item => item.state === 'waiting'));
   renderProjects(all);
-  renderCompactRail(all);
-  pushStatusSnapshot(model.sortTerminals(model.filterTerminals(all, model.listPrefs.get())));
+  renderCompactRail(termAll);
+  pushStatusSnapshot(model.sortTerminals(model.filterTerminals(termAll, model.listPrefs.get())));
   // 오른쪽 머리줄·글로벌 승인 바·컴포저 큐도 같은 상태를 본다.
   window.hermitReviewHeader?.schedule();
   window.hermitApprovalDock?.sync?.();
