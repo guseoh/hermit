@@ -8,6 +8,16 @@ import { emblemIds, emblemSvg } from './emblems.mjs';
 
 export const storageKey = 'hermit-ricing-v1';
 
+// 면 세트 '스킴 따르기'일 때 크롬 면을 터미널 스킴에서 뽑을지.
+// hermit-dark(어두운 앱)는 v4 면 토큰을 그대로 쓴다(동기화 표시를 달면 tokens.css가 옛 값으로 덮는다).
+// B8: '밝게'를 골랐는데 터미널 스킴이 어두운 스킴이면 면이 그 스킴을 따라 앱 본체가 어둡게 남고 설정 창만 밝아졌다.
+// 스킴 밝기가 앱 테마와 같을 때만 따른다(반대면 앱 테마의 면 토큰을 쓰고 터미널만 스킴 색으로 둔다).
+export function shouldSyncChrome(surface, appTheme, scheme) {
+  if (surface !== 'scheme' || !scheme) return false;
+  if (appTheme === 'dark' && scheme.id === 'hermit-dark') return false;
+  return Boolean(scheme.dark) === (appTheme === 'dark');
+}
+
 export const borderStyles = ['line', 'box', 'rounded', 'glow'];
 export const chromeFonts = ['sans', 'mono'];
 export const uiZooms = [85, 90, 95, 100, 105, 110, 125];
@@ -230,7 +240,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     root.dataset.hermitDark = String(scheme.id === 'hermit-dark');
     // 실제로 스킴 색을 크롬에 입힐 때만 동기화 표시를 단다. hermit-dark처럼 건너뛰는 경우에 달면
     // tokens.css가 v4 면 토큰을 옛 styles.css 값으로 덮는다(--line-strong이 #5a5a60이 되는 등).
-    const synced = config.surface === 'scheme' && !(appTheme === 'dark' && scheme.id === 'hermit-dark');
+    const synced = shouldSyncChrome(config.surface, appTheme, scheme);
     root.dataset.syncChrome = String(synced);
     root.dataset.surface = config.surface;
     root.dataset.palette = config.palette;
