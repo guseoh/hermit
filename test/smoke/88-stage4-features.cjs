@@ -1,7 +1,9 @@
 // 기능 1차(G1·G2·G4·N2) 스모크 검증: 상태바 Git 칩·브랜치 팝오버·동기화 팝오버·stash·변경 버리기+되돌리기·Ctrl+Shift+T.
 module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, fixtures }) => {
   const repo = fixtures[1].cwd;
-  await evaluate('(() => { const tab = sessionTabs.get(' + JSON.stringify(fixtures[1].id) + '); if (tab?.workArea) { activateWorkAreaTab(tab, false); focusWorkspacePanel(tab.workArea.panel); } return true; })()');
+  // 키보드 포커스까지 이 탭으로 옮긴다. 패널만 바꾸고 포커스를 앞 시나리오의 다른 패널 터미널에 두면, 아래 팝오버가 닫힐 때
+  // 브라우저가 그 터미널로 포커스를 되돌려 포커스 패널(검토 대상 폴더)이 다른 패널로 넘어간다.
+  await evaluate('(() => { const tab = sessionTabs.get(' + JSON.stringify(fixtures[1].id) + '); if (tab?.workArea) { activateWorkAreaTab(tab); focusWorkspacePanel(tab.workArea.panel); } return true; })()');
   await evaluate('window.hermitGitStatusbar.refresh(true).then(() => true)');
   await waitFor(() => evaluate('!byId("git-status-chip").hidden && byId("git-status-chip").querySelector(".git-chip-label").textContent.length > 0'), 'git status chip visible');
 

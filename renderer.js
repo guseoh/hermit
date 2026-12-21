@@ -1122,7 +1122,12 @@ function recordCommand(pane, encodedCommand, outcome = {}) {
     setTimeout(() => {
       if (pane.prompt !== prompt || !pane.records.includes(record) || prompt.marker.line < 0) return;
       const row = prompt.marker.line;
-      if (buffer.getLine(row + 2)?.translateToString(true) !== '❯' || buffer.baseY + buffer.cursorY !== row + 2) return;
+      const cursorRow = buffer.baseY + buffer.cursorY;
+      if (cursorRow < row + 2 || buffer.getLine(cursorRow)?.translateToString(true) !== '❯') return;
+      // 경로 줄은 row 다음 행에서 새로 시작해(isWrapped 아님) ❯ 행 바로 위까지 꺾여 이어진다. 좁은 터미널에서
+      // 경로가 두 행으로 꺾이면 row가 경로의 첫 행이 되므로(row+1이 이어진 행), 그 행을 빠진 출력으로 붙이지 않는다.
+      if (buffer.getLine(row + 1)?.isWrapped) return;
+      for (let index = row + 2; index < cursorRow; index++) if (!buffer.getLine(index)?.isWrapped) return;
       const line = buffer.getLine(row);
       const tail = line?.translateToString(true);
       if (!tail) return;
