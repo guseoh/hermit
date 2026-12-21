@@ -97,7 +97,8 @@ function startServiceHost() {
   return serviceHost;
 }
 // 렌더러가 터미널 마커로 알릴 수 있는 이벤트(턴 시작은 Codex 입력 추정용)
-const rendererRunKinds = new Set(['run-start', 'run-end', 'run-missing', 'turn-start']);
+// turn-idle: Claude가 Esc(승인 거절·턴 중단) 뒤 Stop 훅 없이 멈춘 것을 화면으로 확인했을 때(B12).
+const rendererRunKinds = new Set(['run-start', 'run-end', 'run-missing', 'turn-start', 'turn-idle']);
 const { createGitWatcher } = require('./git-watch.cjs');
 const gitWatcher = createGitWatcher(changes.repositoryPaths, root => window?.webContents.send('git-changed', root));
 const generatingMessages = new Set();

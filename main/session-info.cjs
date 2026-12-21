@@ -8,6 +8,16 @@ const { DEFAULT_CHUNK_SIZE, readJsonlIncremental } = require('./jsonl-chunk-read
 const { findClaudeTranscript, findCodexTranscript } = require('./handoff-context.cjs');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TRAILING_UUID_RE = /(?:^|[^0-9a-f])([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+
+// Claude /model 출력에서 모델 이름만 뽑는다(renderer/core/agent-detector.mjs의 CLAUDE_SET_MODEL_RE와 같은 규칙).
+// "Set model to `Sonnet 5.5` and saved as your default…"를 통째로 모델 이름으로 읽던 문제(B1)를 막는다.
+const ANSI_RE = /\x1b\[[0-?]*[ -/]*[@-~]/g;
+const CLAUDE_SET_MODEL_RE = /\bSet model to\s+(?:`([^`\r\n]{2,64})`|([A-Za-z0-9._\-\[\] ]{2,48}?)(?=\s+and saved\b|\s*\(|\s*,|…|\.(?:\s|$)|\r|\n|$))/i;
+function parseSetModel(text) {
+  const m = CLAUDE_SET_MODEL_RE.exec(String(text ?? '').replace(ANSI_RE, ''));
+  return m ? ((m[1] ?? m[2]).trim() || null) : null;
+}
 
 const nonNeg = v => (Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
 
@@ -180,9 +190,11 @@ function createSessionInfoReader({ claudeDir, codexHome, chunkSize = DEFAULT_CHU
     // 세션 ID를 몰라 최근 파일로 추정할 때는, 그 파일의 mtime이 패인 시작 시각보다 앞서면 쓰지 않는다.
     if (sessionGuess && Number.isFinite(startedAt) && stat.mtimeMs < startedAt) return null;
 
+    // B4: Codex 기록 파일 이름은 'rollout-<시각>-<uuid>.jsonl'이라 앞에 맞춘 UUID_RE로는 ID를 못 뽑았다.
+    // 그래서 셸에서 친 Codex는 세션 ID가 비어 복원 카드에 '대화 재개'가 없었다. 이름 끝의 UUID를 읽는다.
     const inferredId = exactMatch
       ? sessionId
-      : (UUID_RE.exec(path.basename(file, '.jsonl'))?.[0] ?? null);
+      : (TRAILING_UUID_RE.exec(path.basename(file, '.jsonl'))?.[1] ?? null);
     return { file, stat, sessionId: inferredId, sessionGuess };
   }
 
@@ -253,4 +265,4 @@ function createSessionInfoReader({ claudeDir, codexHome, chunkSize = DEFAULT_CHU
   return { read, resolveFile, clear, cacheSize: () => cache.size };
 }
 
-module.exports = { createSessionInfoReader, applyClaudeLine, applyCodexLine };
+module.exports = { createSessionInfoReader, applyClaudeLine, applyCodexLine, parseSetModel };

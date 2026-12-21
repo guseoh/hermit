@@ -55,7 +55,7 @@ test('면 세트 설정: 기본은 스킴 따르기, 예전 syncChrome(false)은
   assert.equal(normalizeRicing({ syncChrome: false, surface: 'slate' }).surface, 'slate', '면 세트가 있으면 그것이 먼저');
   assert.equal(normalizeRicing({ surface: 'neon' }).surface, 'scheme');
   const ricing = read('renderer/core/ricing.mjs');
-  assert.match(ricing, /const synced = config\.surface === 'scheme' && !\(appTheme === 'dark' && scheme\.id === 'hermit-dark'\);/);
+  assert.match(ricing, /const synced = shouldSyncChrome\(config\.surface, appTheme, scheme\);/);
   assert.match(ricing, /root\.dataset\.surface = config\.surface;/);
   assert.match(ricing, /Object\.hasOwn\(patch, 'syncChrome'\) && !Object\.hasOwn\(patch, 'surface'\)/);
   // 창 단추 줄 색은 면 세트를 따른다(박아 둔 차콜 값 대신).
@@ -179,4 +179,15 @@ test('변경 보기: 350px 어림값을 넘어도 커밋 상자가 밀리면 좁
   const ws = read('workspace.js');
   assert.match(ws, /if \(view\.clientHeight - reserved < 350\) \{ setCompact\(true\); return; \}/);
   assert.match(ws, /setCompact\(commitBox\.getBoundingClientRect\(\)\.bottom > view\.getBoundingClientRect\(\)\.bottom \+ 0\.5\);/);
+});
+
+test('B8: 스킴 따르기는 스킴 밝기가 앱 테마와 같을 때만 면을 스킴에서 뽑는다', async () => {
+  const { shouldSyncChrome } = await import('../renderer/core/ricing.mjs');
+  const { resolveScheme } = await import('../renderer/core/terminal-schemes.mjs');
+  assert.equal(shouldSyncChrome('scheme', 'light', resolveScheme('hermit-dark', 'light')), false, '밝게 + 어두운 스킴: 앱 본체는 밝은 면');
+  assert.equal(shouldSyncChrome('scheme', 'dark', resolveScheme('hermit-dark', 'dark')), false, 'hermit-dark는 v4 면 토큰 그대로');
+  assert.equal(shouldSyncChrome('scheme', 'light', resolveScheme('auto', 'light')), true, '앱 테마 따르기면 밝은 스킴 면');
+  assert.equal(shouldSyncChrome('scheme', 'dark', resolveScheme('tokyo-night', 'dark')), true);
+  assert.equal(shouldSyncChrome('scheme', 'light', resolveScheme('tokyo-night', 'light')), false);
+  assert.equal(shouldSyncChrome('charcoal', 'dark', resolveScheme('tokyo-night', 'dark')), false);
 });

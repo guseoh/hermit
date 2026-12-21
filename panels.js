@@ -275,6 +275,8 @@ function workArea(panel) {
   area.strip.className = 'pane-tabs';
   area.strip.setAttribute('role', 'tablist');
   area.strip.setAttribute('aria-label', '이 영역의 탭');
+  area.strip.addEventListener('scroll', () => syncTabOverflow(area.strip), { passive: true });
+  tabOverflowObserver()?.observe(area.strip);
   const addGroup = document.createElement('div');
   addGroup.className = 'pane-add-group';
   const add = iconButton('plus', '새 터미널 (Ctrl+T)', () => newShellTab(undefined, area));
@@ -361,9 +363,23 @@ function revealActiveWorkTab(strip) {
   pendingReveals.add(strip);
   requestAnimationFrame(() => {
     pendingReveals.delete(strip);
-    if (!strip.isConnected || strip.scrollWidth <= strip.clientWidth) return;
-    strip.querySelector('.work-tab[data-active=true]')?.scrollIntoView({block:'nearest', inline:'nearest'});
+    if (!strip.isConnected) return;
+    if (strip.scrollWidth > strip.clientWidth) strip.querySelector('.work-tab[data-active=true]')?.scrollIntoView({block:'nearest', inline:'nearest'});
+    syncTabOverflow(strip);
   });
+}
+
+// B15: 탭이 넘치면 첫 탭 이름이 아무 표시 없이 잘렸다. 가려진 쪽 끝을 흐리게 해 더 있다는 것을 보인다(CSS: shell.css).
+function syncTabOverflow(strip) {
+  const max = strip.scrollWidth - strip.clientWidth;
+  const start = max > 1 && strip.scrollLeft > 1;
+  const end = max > 1 && strip.scrollLeft < max - 1;
+  if ((strip.dataset.overflowStart === 'true') !== start) strip.dataset.overflowStart = String(start);
+  if ((strip.dataset.overflowEnd === 'true') !== end) strip.dataset.overflowEnd = String(end);
+}
+function tabOverflowObserver() {
+  if (typeof ResizeObserver !== 'function') return null;
+  return (window.__hermitTabOverflowObserver ??= new ResizeObserver(entries => { for (const entry of entries) syncTabOverflow(entry.target); }));
 }
 
 function orderedAreaTabs(area) {
@@ -386,7 +402,8 @@ function tabLabel(tab) {
 function tabEffectiveLauncher(tab) {
   if (tab.isAgentChat) return tab.provider;
   const running = tab.activePane ? window.hermitTerminalConfig?.runningAgent?.(tab.activePane) : null;
-  return running || (tab.task?.provider ?? tab.activePane?.launcher);
+  // B3: 복원 자리 표시 탭(기록 복원)은 패인이 없으므로 저장해 둔 공급자로 에이전트 마크를 고른다.
+  return running || (tab.task?.provider ?? tab.activePane?.launcher ?? tab.historyMeta?.provider);
 }
 function tabEnvironmentInfo(item) {
   if (!item?.activePane) return null;
@@ -449,6 +466,8 @@ function tabIcon(tab) {
 function tabState(tab) {
   const item = tab.activePane && typeof paneItem === 'function' ? paneItem(tab.activePane) : null;
   if (item) return item.state;
+  // B10: 채팅 탭은 채팅 컨트롤러의 상태(작업 중·승인 대기·완료·실패)를 탭 기호로 보인다.
+  if (tab.isAgentChat) return window.hermitAgentChat?.activeChats?.get?.(tab.chatId)?.status?.().state ?? 'idle';
   if (tab.task) return taskState(runtime(tab.task));
   const pane = tab.activePane;
   if (!pane) return 'idle';
@@ -463,6 +482,7 @@ function tabState(tab) {
 function tabDisplayState(tab, state = tabState(tab)) {
   const item = tab.activePane && typeof paneItem === 'function' ? paneItem(tab.activePane) : null;
   if (item && window.hermitGlyphs?.glyphState) return window.hermitGlyphs.glyphState(item);
+  if (tab.isAgentChat && state === 'waiting') return 'approval';
   if (state === 'waiting') {
     const liveRun = tab.activePane?.runId && typeof liveRuns !== 'undefined' ? liveRuns.get(tab.activePane.runId) : null;
     const sub = tab.activePane?.detectedWaitKind ?? liveRun?.waitKind ?? (tab.task ? runtime(tab.task)?.waitingKind : null);

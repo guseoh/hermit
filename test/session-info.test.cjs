@@ -174,3 +174,30 @@ test('E4: startedAt·modelSwitches[] 기록 및 computeQuotaDelta(한도 변화�
   assert.equal(afterReset.weeklyDelta, 2);
   assert.equal(afterReset.text, '주간 +2%p');
 });
+
+test('B1: /model 출력의 "and saved as your default" 꼬리를 모델 이름에 넣지 않는다', () => {
+  const { parseSetModel } = require('../main/session-info.cjs');
+  assert.equal(parseSetModel('Set model to `Sonnet 5.5` and saved as your default for new sessions'), 'Sonnet 5.5');
+  assert.equal(parseSetModel('Set model to \x1b[1mOpus 5.5\x1b[22m and saved as your default'), 'Opus 5.5');
+  assert.equal(parseSetModel('Set model to `claude-opus-5-5`'), 'claude-opus-5-5');
+  assert.equal(parseSetModel('Set model to opus'), 'opus');
+  assert.equal(parseSetModel('Set model to …'), null);
+});
+
+test('B4: 세션 ID 없이 찾은 Codex 기록도 rollout 파일 이름 끝에서 ID를 읽는다(대화 재개)', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-sinfo-codex-guess-'));
+  try {
+    const cwd = 'C:\\work\\codex-guess';
+    const tid = '019b1a2c-3d4e-7f80-9a1b-2c3d4e5f6a7b';
+    const dayDir = path.join(root, 'sessions', '2026', '12', '21');
+    fs.mkdirSync(dayDir, { recursive: true });
+    fs.writeFileSync(path.join(dayDir, `rollout-2026-12-21T12-34-56-${tid}.jsonl`),
+      JSON.stringify({ type: 'session_meta', payload: { id: tid, cwd } }) + '\n', 'utf8');
+    const reader = createSessionInfoReader({ codexHome: root });
+    const info = await reader.read({ provider: 'codex', sessionId: null, cwd });
+    assert.equal(info.sessionId, tid);
+    assert.equal(info.sessionGuess, true);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

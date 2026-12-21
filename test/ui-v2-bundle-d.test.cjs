@@ -7,12 +7,12 @@ const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 
 test('D1: 화면 신호는 끊김과 백그라운드 작업 수를 마지막 줄에서만 읽는다', async () => {
   const { detectScreenSignals } = await import('../renderer/core/agent-detector.mjs');
-  assert.deepEqual(detectScreenSignals(['> 고쳐 줘', '  ⎿  Interrupted · What should Claude do instead?', '', '> ']), { interrupted: true, background: 0 });
-  assert.deepEqual(detectScreenSignals(['■ Conversation interrupted - tell the model what to do differently']), { interrupted: true, background: 0 });
-  assert.deepEqual(detectScreenSignals(['> ', '  ⏵⏵ accept edits on · 2 background tasks']), { interrupted: false, background: 2 });
-  assert.deepEqual(detectScreenSignals(['> ', '  1 shell running']), { interrupted: false, background: 1 });
+  assert.deepEqual(detectScreenSignals(['> 고쳐 줘', '  ⎿  Interrupted · What should Claude do instead?', '', '> ']), { interrupted: true, background: 0, busy: false });
+  assert.deepEqual(detectScreenSignals(['■ Conversation interrupted - tell the model what to do differently']), { interrupted: true, background: 0, busy: false });
+  assert.deepEqual(detectScreenSignals(['> ', '  ⏵⏵ accept edits on · 2 background tasks']), { interrupted: false, background: 2, busy: false });
+  assert.deepEqual(detectScreenSignals(['> ', '  1 shell running']), { interrupted: false, background: 1, busy: false });
   // 인용된 줄과 오래된 줄은 근거가 아니다.
-  assert.deepEqual(detectScreenSignals(['> Interrupted by user 라고 나오면 어떻게 해?']), { interrupted: false, background: 0 });
+  assert.deepEqual(detectScreenSignals(['> Interrupted by user 라고 나오면 어떻게 해?']), { interrupted: false, background: 0, busy: false });
   const old = ['  ⎿  Interrupted', ...Array.from({ length: 10 }, (_, i) => 'line ' + i)];
   assert.equal(detectScreenSignals(old).interrupted, false);
 });

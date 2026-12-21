@@ -25,10 +25,11 @@ test('B2 키힌트: Claude 승인 대기는 실측 키(Enter 허용 · Esc 거�
   assert.deepEqual(keyhintsFor({ agent: 'claude', state: 'waiting', waitKind: 'permission' }, agents).map(h => h.key), ['Enter', 'Esc']);
 });
 
-test('B2 키힌트: 실측 키가 없으면 키 없이 안내만, 질문은 답하기 안내', async () => {
+test('B2 키힌트: 실측 키가 없으면 키 없이 안내만, 선택형 질문은 고르기·확인', async () => {
   const { keyhintsFor } = await load('renderer/views/status-keyhints.mjs');
   assert.deepEqual(keyhintsFor({ agent: 'codex', state: 'waiting', waitKind: 'approval' }, agents), [{ key: '', label: '터미널에서 승인 응답' }]);
-  assert.deepEqual(keyhintsFor({ agent: 'claude', state: 'waiting', waitKind: 'question' }, agents), [{ key: '', label: '터미널에서 답하기' }]);
+  assert.deepEqual(keyhintsFor({ agent: 'claude', state: 'waiting', waitKind: 'question' }, agents), [{ key: '↑↓', label: '고르기' }, { key: 'Enter', label: '확인' }]);
+  assert.deepEqual(keyhintsFor({ agent: 'codex', state: 'waiting', waitKind: 'waiting' }, agents), [{ key: '', label: '터미널에서 답하기' }]);
 });
 
 test('B2 키힌트: 작업 중에는 중단 키, 실측 안 된 agy·셸·유휴는 없음', async () => {
@@ -37,6 +38,7 @@ test('B2 키힌트: 작업 중에는 중단 키, 실측 안 된 agy·셸·유휴
   assert.deepEqual(keyhintsFor({ agent: 'agy', state: 'working' }, agents), []);
   assert.deepEqual(keyhintsFor({ agent: 'shell', state: 'working' }, agents), []);
   assert.deepEqual(keyhintsFor({ agent: 'claude', state: 'idle' }, agents), []);
+  assert.deepEqual(keyhintsFor({ agent: 'claude', state: 'running' }, agents), [], 'CLI만 떠 있으면 끊을 턴이 없다');
   assert.deepEqual(keyhintsFor(null, agents), []);
 });
 

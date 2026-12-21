@@ -423,13 +423,45 @@ function terminalItems() {
       state: 'idle', text: '열지 않음', since: task.activeAt ?? task.createdAt ?? null, timeKind: 'activity', signalAt: 0
     });
   }
+  items.push(...chatItems());
   const distinguished = model.distinguish(items);
   return window.hermitSidebarModel?.markDuplicateRowNames
     ? window.hermitSidebarModel.markDuplicateRowNames(distinguished, model.agentLabel)
     : distinguished;
 }
 
+// B10: 채팅 UI 탭도 같은 항목(작업 중·승인 대기·완료·실패)으로 넣어 응답 필요·현황판·분할 지도가 함께 읽는다.
+// 패인이 없으므로(pane: null) 키 보내기·중단 같은 터미널 동작은 붙지 않는다. 사이드바 줄은 chatSidebarRow가 그린다.
+const chatStateTexts = { working: '작업 중', waiting: '승인 대기', done: '완료', failed: '실패', idle: '대기' };
+function chatItems() {
+  const out = [];
+  for (const ctl of window.hermitAgentChat?.activeChats?.values?.() ?? []) {
+    const tab = ctl.tab;
+    if (!tab?.workArea) continue;
+    const status = ctl.status?.() ?? { state: 'idle' };
+    const info = ctl.getState?.() ?? {};
+    const cwd = info.cwd || tab.cwd || '';
+    const head = cwd ? gitHeadFor(cwd) : null;
+    const projectFolder = cwd ? folderProject(cwd, head) : '';
+    out.push({
+      id: 'chat:' + ctl.chatId, isChat: true, pane: null, tab, task: null, cwd,
+      agent: info.provider || tab.provider || 'custom',
+      project: projectFolder ? projectNameOf(projectFolder) : '', projectFolder,
+      branch: info.branch || head?.branch || '', location: terminalLocation(tab), name: tab.name || '',
+      state: status.state, waitKind: status.waitKind ?? null, text: chatStateTexts[status.state] ?? '',
+      since: status.since ?? null, timeKind: status.state === 'working' || status.state === 'waiting' ? 'elapsed' : 'activity',
+      waitingSince: status.state === 'waiting' ? status.since ?? null : null,
+      unseen: Boolean(status.unseen), signalAt: status.since ?? 0
+    });
+  }
+  return out;
+}
+function chatItemFor(tab) {
+  return chatItems().find(item => item.tab === tab) ?? null;
+}
+
 // 터미널 하나를 모델 값으로(왼쪽 목록·탭 기호·세션 현황이 같은 상태를 읽는다).
+const isScreenBusyAgent = agent => agent === 'claude' || agent === 'codex';
 function paneItem(pane) {
   const model = window.hermitTerminalModel;
   const tab = pane?.tab;
@@ -440,7 +472,9 @@ function paneItem(pane) {
   const cwd = pane.promptDirectory || pane.cwd || task?.cwd || '';
   const head = gitHeadFor(cwd);
   const projectFolder = task ? taskProjectFolder(task) : folderProject(cwd, head);
-  const tui = (task ? state.tuiState : pane.hookState) ?? pane.detectedState;
+  const hookTui = (task ? state.tuiState : pane.hookState) ?? pane.detectedState;
+  // B13: 훅이 '완료'를 먼저 보냈어도 화면 바닥에 'esc to interrupt'가 보이면 아직 턴이 도는 중이다(Codex 실측).
+  const tui = pane.screenBusy && (hookTui === 'done' || hookTui == null) && isScreenBusyAgent(paneAgent(pane)) ? 'working' : hookTui;
   const waitKind = tui === 'waiting'
     ? (pane.detectedWaitKind ?? (paneAgent(pane) === 'claude' ? run?.waitKind : null) ?? 'waiting')
     : null;
@@ -1097,7 +1131,7 @@ function tasksSidebar() {
   const effectivePrefs = (sessionView === 'shells' && showHiddenIdleShells)
     ? { ...rawPrefs, showShells: true, hideIdleShells: false }
     : rawPrefs;
-  const scopedAll = all.filter(item => !projectFilter || projectKey(item.projectFolder || '') === projectFilter);
+  const scopedAll = all.filter(item => !item.isChat && (!projectFilter || projectKey(item.projectFolder || '') === projectFilter));
   const queryMatches = item => !query || [model.agentLabel(item.agent), item.text, item.name, item.project, item.branch, item.location, item.cwd]
     .join(' ').toLowerCase().includes(query);
   const shellsInQuery = scopedAll.filter(item => item.agent === 'shell' && queryMatches(item));
@@ -1145,9 +1179,8 @@ function tasksSidebar() {
   const allActiveChats = [...(window.hermitAgentChat?.activeChats.values() || [])];
   const chatMatchesFilter = ctl => {
     if (terminalStateFilter === 'all') return true;
-    const lastTurn = ctl.turns?.at?.(-1);
-    const st = ctl.streaming ? 'working' : (lastTurn?.status === 'error' ? 'failed' : (lastTurn?.status === 'done' ? 'done' : 'unknown'));
-    if (st === 'unknown') return false;
+    // B10: 채팅 컨트롤러가 계산한 상태로 거른다(예전에는 없는 값 ctl.streaming을 읽어 늘 '알 수 없음'이었다).
+    const st = ctl.status?.().state ?? 'idle';
     return model.filterByState([{ state: st }], terminalStateFilter).length > 0;
   };
   const chats = sessionView === 'shells' ? [] :
@@ -1231,11 +1264,15 @@ function tasksSidebar() {
       ?? model.stateFilters.find(filter => filter.id === terminalStateFilter)?.label ?? terminalStateFilter;
     empty.textContent = terminalStateFilter !== 'all' ? '‘' + filterLabel + '’에 맞는 항목이 없습니다.'
       : query || projectFilter ? '일치하는 항목이 없습니다.'
-      : sessionView === 'shells' ? '열린 셸이 없습니다. + 로 셸을 엽니다.' : '열린 터미널이 없습니다. + 로 터미널을 엽니다.';
+      : sessionView === 'shells' ? '열린 셸이 없습니다. + 로 셸을 엽니다.'
+      : sessionView === 'agents' ? '실행 중인 에이전트가 없습니다. + 로 Claude·Codex 세션을 엽니다.'
+      : '열린 터미널이 없습니다. + 로 터미널을 엽니다.';
     nodes.push(empty);
   }
   // 활성 터미널이 현재 필터 밖에 있으면 포커스를 빼앗지 않고 필터 해제 동작을 제공한다(Phase 6A).
-  if (filtering && activePane && !ordered.some(it => it.id === activePane.id)) {
+  // B7: 보기 전환(에이전트·셸)만으로 빠진 것은 '필터 밖' 안내를 띄우지 않는다(빈 상태 문구와 함께 모순되게 나왔다).
+  const userFiltering = Boolean(projectFilter || terminalStateFilter !== 'all' || query);
+  if (userFiltering && activePane && !ordered.some(it => it.id === activePane.id)) {
     const notice = document.createElement('div');
     notice.className = 'sidebar-filter-notice';
     notice.dataset.key = 'active-filtered-out';
@@ -1273,13 +1310,20 @@ function tasksSidebar() {
     ...all.map(item => projectKey(item.projectFolder || item.project || '')),
     ...[...projectFolders].filter(f => !removedProjects.has(projectKey(f))).map(f => projectKey(f))
   ].filter(Boolean)).size;
-  updateSessionViewCounts(all, allActiveChats, totalProjects);
+  // 채팅 항목(B10)은 응답 필요·프로젝트 집계에는 들어가지만, 터미널 개수·외부 상태 목록·좁은 막대에서는 뺀다(채팅은 따로 센다).
+  const termAll = all.filter(item => !item.isChat);
+  updateSessionViewCounts(termAll, allActiveChats, totalProjects);
   updateAttentionBanner(all);
   const countEl = byId('terminal-count');
   countEl.dataset.projectCount = String(totalProjects);
-  countEl.dataset.terminalCount = String(all.length);
-  countEl.textContent = viewMode === 'spaces' ? '프로젝트   ' + totalProjects : '터미널   ' + all.length;
-  countEl.title = '터미널 ' + all.length + '개 · 채팅 ' + (window.hermitAgentChat?.activeChats.size || 0) + '개';
+  countEl.dataset.terminalCount = String(termAll.length);
+  // B7: 에이전트·셸 보기에서도 구역 제목이 '프로젝트 N'으로 남던 문제. 보기에 맞는 제목과 개수를 보인다.
+  const viewCount = sessionView === 'agents' ? termAll.filter(item => item.agent !== 'shell').length + allActiveChats.length
+    : sessionView === 'shells' ? termAll.filter(item => item.agent === 'shell').length : 0;
+  countEl.textContent = sessionView === 'agents' ? '에이전트   ' + viewCount
+    : sessionView === 'shells' ? '셸   ' + viewCount
+    : viewMode === 'spaces' ? '프로젝트   ' + totalProjects : '터미널   ' + termAll.length;
+  countEl.title = '터미널 ' + termAll.length + '개 · 채팅 ' + (window.hermitAgentChat?.activeChats.size || 0) + '개';
   const filter = byId('terminal-state-filter');
   const heading = countEl.parentElement;
   if (filter.dataset.single === 'true' && !filter.hidden) {
@@ -1288,8 +1332,8 @@ function tasksSidebar() {
   // §3.4: 대기 상태가 하나라도 있으면 진행 링 대비를 낮춰 대기 우선순위를 지킨다.
   document.documentElement.dataset.hasWaiting = String(all.some(item => item.state === 'waiting'));
   renderProjects(all);
-  renderCompactRail(all);
-  pushStatusSnapshot(model.sortTerminals(model.filterTerminals(all, model.listPrefs.get())));
+  renderCompactRail(termAll);
+  pushStatusSnapshot(model.sortTerminals(model.filterTerminals(termAll, model.listPrefs.get())));
   // 오른쪽 머리줄·글로벌 승인 바·컴포저 큐도 같은 상태를 본다.
   window.hermitReviewHeader?.schedule();
   window.hermitApprovalDock?.sync?.();
@@ -1312,9 +1356,15 @@ function chatSidebarRow(tab) {
   const icon = window.hermitGlyphs?.agentTile(tab.provider,{size:18,tile:true,chat:true});
   if (icon) line.append(icon);
   line.append(title);
+  // B10: 터미널 줄처럼 상태 기호와 상태 글자를 보인다('네이티브 채팅'만 보이던 것).
+  const item = chatItemFor(tab);
+  const state = item?.state ?? 'idle';
+  row.dataset.state = state;
+  if (item?.unseen) row.dataset.unseen = 'true';
+  if (state !== 'idle' && typeof stateGlyph === 'function') line.append(stateGlyph(state, state === 'waiting' ? 'approval' : state));
   const sub = document.createElement('span');
   sub.className = 'terminal-row-sub';
-  sub.textContent = hermitAgents.name(tab.provider) + ' · 네이티브 채팅';
+  sub.textContent = [hermitAgents.name(tab.provider), '채팅', state !== 'idle' ? chatStateTexts[state] : ''].filter(Boolean).join(' · ');
   main.append(line,sub);
   row.append(main);
   return row;
@@ -2191,7 +2241,7 @@ function pickFlowTarget(index) {
   const currentPane = currentTab?.activePane ?? null;
   const currentTask = currentTab?.task ?? actionTask();
   const agentOf = item => item.pane ? (window.hermitTerminalConfig?.runningAgent?.(item.pane) ?? item.pane.launcher) : item.task?.provider;
-  const candidates = terminalItems().filter(item => item.task || hermitAgents.isAgent(agentOf(item)));
+  const candidates = terminalItems().filter(item => !item.isChat && (item.task || hermitAgents.isAgent(agentOf(item))));
   const isCurrent = item => (currentPane && item.pane === currentPane) || (!currentPane && currentTask && item.task === currentTask);
   candidates.sort((a, b) => Number(isCurrent(b)) - Number(isCurrent(a)));
   if (!candidates.length) { status('에이전트가 실행 중인 터미널이나 작업 세션이 없습니다.'); return; }
@@ -2230,6 +2280,22 @@ function applyAgentExit(pane,details) {
     updateTaskStatus(task);
   }
   window.scheduleTerminalList?.();
+}
+// 턴 끝(완료·실패) 알림과 Git 새로고침. B13: 화면이 아직 돌면 window.hermitScreenBusy가 나중에 부른다.
+function announceDone(pane, hookState, task, announce) {
+  // A7: 턴 끝 변경 요약(git diff --shortstat 1회)을 알림·툴팁에 붙인다.
+  api.gitShortstat(pane.cwd).then(stat => {
+    const summary = stat?.summary || '';
+    if (task && summary) {
+      runtime(task).lastDiffSummary = summary;
+      updateTaskStatus(task);
+    }
+    const body = summary ? `${hookState === 'failed' ? '실패' : '완료'} · ${summary}` : (hookState === 'failed' ? '에이전트가 오류로 멈췄습니다.' : '에이전트가 답을 마쳤습니다.');
+    announce(hookState === 'failed' ? '작업 실패' : '작업 완료', body);
+  }).catch(() => {
+    announce(hookState === 'failed' ? '작업 실패' : '작업 완료', '에이전트가 답을 마쳤습니다.');
+  });
+  if (terminalFolderKey(reviewCwd()) === terminalFolderKey(pane.cwd)) refreshGit(!chosenPatch?.selected.size);
 }
 const hookLabels = { working: '작업 중', waiting: '입력 대기', done: '완료', failed: '실패' };
 api.onRunUpdate((run, change) => {
@@ -2304,24 +2370,36 @@ api.onRunUpdate((run, change) => {
   const noticeTarget = task ?? {name:label, paneId:pane.id};
   const eventKey = [run.id,run.turnId ?? run.seq,hookState,run.waitSeq].join('/');
   const announce = (heading,body) => notifyTask(noticeTarget,heading,body,eventKey,{pane, failure: hookState === 'failed' ? (pane.failure ?? { kind: 'turn' }) : null});
-  if (hookState === 'done' || hookState === 'failed') {
-    // A7: 턴 끝 변경 요약(git diff --shortstat 1회)을 알림·툴팁에 붙인다.
-    api.gitShortstat(pane.cwd).then(stat => {
-      const summary = stat?.summary || '';
-      if (task && summary) {
-        runtime(task).lastDiffSummary = summary;
-        updateTaskStatus(task);
-      }
-      const body = summary ? `${hookState === 'failed' ? '실패' : '완료'} · ${summary}` : (hookState === 'failed' ? '에이전트가 오류로 멈췄습니다.' : '에이전트가 답을 마쳤습니다.');
-      announce(hookState === 'failed' ? '작업 실패' : '작업 완료', body);
-    }).catch(() => {
-      announce(hookState === 'failed' ? '작업 실패' : '작업 완료', '에이전트가 답을 마쳤습니다.');
-    });
-    if (terminalFolderKey(reviewCwd()) === terminalFolderKey(pane.cwd)) refreshGit(!chosenPatch?.selected.size);
-  }
+  pane.deferredDone = null;
+  if (hookState === 'done' && pane.screenBusy && isScreenBusyAgent(run.agent)) {
+    // B13: 화면이 아직 돌고 있으면 완료 알림을 화면이 멈출 때로 미룬다(window.hermitScreenBusy).
+    pane.deferredDone = () => announceDone(pane, hookState, task, announce);
+  } else if (hookState === 'done' || hookState === 'failed') announceDone(pane, hookState, task, announce);
   if (hookState === 'waiting') announce('입력 대기', '에이전트가 승인이나 입력을 기다립니다.');
   document.dispatchEvent(new CustomEvent('hermit-agent-hook', { detail: { pane, state: hookState, event: change.event, task, run } }));
 });
+// B12·B13: 화면 바닥의 'esc to interrupt'(작업 중 표지)가 사라질 때 부른다(renderer/core/agent-detector.mjs).
+const SCREEN_IDLE_MS = 5000;
+const ESC_IDLE_WINDOW_MS = 10 * 60_000;
+function scheduleScreenIdleCheck(pane) {
+  clearTimeout(pane.screenIdleTimer);
+  pane.screenIdleTimer = setTimeout(() => {
+    pane.screenIdleTimer = null;
+    const run = pane.runId ? liveRuns.get(pane.runId) : null;
+    if (!run || run.agent !== 'claude' || run.status !== 'working' || pane.screenBusy || pane.exited) return;
+    if (!pane.escAt || Date.now() - pane.escAt > ESC_IDLE_WINDOW_MS) return;
+    api.runReport({ kind: 'turn-idle', paneId: pane.id, runId: run.id, source: 'screen' }).catch(() => {});
+  }, SCREEN_IDLE_MS);
+}
+window.hermitScreenBusy = (pane, changed) => {
+  if (!changed || pane.screenBusy) return;
+  if (pane.deferredDone) {
+    const announceLater = pane.deferredDone;
+    pane.deferredDone = null;
+    announceLater();
+  }
+  if (pane.escAt) scheduleScreenIdleCheck(pane);
+};
 // Codex는 턴 완료만 알려 주므로, 그 터미널에서 Enter를 누르면 턴이 시작된 것으로 실행 기록에 알린다.
 // Claude는 권한 요청(waiting)에 사용자가 TUI에서 직접 결정 키(Enter·Esc·1-9·y·n)를 치면 waiting을 풀고 turn-start를 알린다.
 // 둘 다 단일 키 입력만 세며 붙여넣기(여러 글자)는 세지 않는다.
@@ -2332,11 +2410,17 @@ document.addEventListener('workbench-terminal-input', event => {
   window.hermitDeliveries?.input(pane, data, event.detail.automated, event.detail.deliveryId ?? null);
   // U4-B: 사용자 직접 키 입력의 inputDirty 판정(결정 키 판정과 같은 단일 지점).
   window.hermitModelSwitch?.recordUserInput?.(pane.id, data);
-  if (pane.launcher === 'codex' && pane.agentState === 'started' && data === '\r') {
+  // B11: 폴더 신뢰 질문에 답하는 Enter는 턴 시작이 아니다.
+  if (pane.launcher === 'codex' && pane.agentState === 'started' && data === '\r' && pane.detectedSummary !== '폴더 신뢰 확인') {
     api.runReport({ kind: 'turn-start', paneId: pane.id }).catch(() => {});
     return;
   }
   const run = pane.runId ? liveRuns.get(pane.runId) : null;
+  // B12: Claude는 승인 거절·턴 중단(Esc) 뒤에 Stop 훅을 보내지 않는다. 화면이 멈춰 있으면 유휴로 돌린다.
+  if (run && run.agent === 'claude' && data === '\x1b' && (run.status === 'waiting' || run.status === 'working')) {
+    pane.escAt = Date.now();
+    scheduleScreenIdleCheck(pane);
+  }
   if (run && run.agent === 'claude' && run.status === 'waiting' && data.length === 1 && (data === '\r' || data === '\x1b' || /^[1-9yn]$/i.test(data))) {
     api.runReport({ kind: 'turn-start', paneId: pane.id, runId: run.id, source: 'input' }).catch(() => {});
   }
