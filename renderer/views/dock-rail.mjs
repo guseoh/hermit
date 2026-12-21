@@ -1,10 +1,11 @@
 // U4-D: 오른쪽 패널 통합 공통 탭 줄(.review-tabs)과 접힘 시 36px 도크 레일(#right-dock-rail).
 // 둘 다 같은 dockTabs 정의와 toolIcon(16px)에서 만든다. 패널이 열리면 탭 줄 하나로 합치고, 닫히면 레일을 보인다.
 const extended = typeof window === 'undefined' || localStorage.getItem('hermit-disable-progress') !== 'true';
+// 2026-12-21 결정(D2): '활동'은 따로 탭을 두지 않고 '실행' 안의 하위 화면이다(review-execution.mjs). 그래서 탭은 6개다.
+// 활동 화면(mode 'activity')에서도 '실행' 탭이 눌린 것으로 보인다(dockTabFor).
 export const dockTabs = [
   ...(extended ? [
-    { id: 'execution', buttonId: 'review-execution', icon: 'pipeline', shortLabel: '실행', label: '실행', countId: 'review-execution-count', badgeKind: 'progress' },
-    { id: 'activity', buttonId: 'review-activity', icon: 'session', shortLabel: '활동', label: '활동' }
+    { id: 'execution', buttonId: 'review-execution', icon: 'pipeline', shortLabel: '실행', label: '실행과 활동', countId: 'review-execution-count', badgeKind: 'progress' }
   ] : []),
   { id: 'results', buttonId: 'review-results', icon: 'results', shortLabel: '결과', label: '명령 결과', shortcut: '', prefixSeq: 'o', countId: 'review-results-count' },
   { id: 'changes', buttonId: 'review-changes', icon: 'changes', shortLabel: '변경', label: '변경사항', shortcut: 'Ctrl+Shift+G', countId: 'review-changes-count' },
@@ -12,6 +13,21 @@ export const dockTabs = [
   { id: 'search', buttonId: 'review-search', icon: 'search', shortLabel: '검색', label: '내용 검색', shortcut: 'Ctrl+Shift+F' },
   { id: 'github', buttonId: 'review-github', icon: 'pr', shortLabel: 'PR', label: 'GitHub PR', shortcut: '', countId: 'review-github-count', badgeKind: 'pr' }
 ];
+
+// 하위 화면이 속한 탭. 'activity'는 '실행' 탭에 속한다.
+export function dockTabFor(mode) {
+  return mode === 'activity' ? 'execution' : mode;
+}
+
+// 탭 배지에 보일 글자. 비었거나 0이면 숨긴다(빈 문자열).
+export function badgeText(raw) {
+  const text = String(raw ?? '').trim();
+  if (!text) return '';
+  const num = Number(text);
+  if (!Number.isFinite(num)) return text;
+  if (num <= 0) return '';
+  return num > 99 ? '99+' : text;
+}
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const rail = document.getElementById('right-dock-rail');
@@ -22,7 +38,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (!dockTabs.some(item => item.buttonId === button.id)) button.remove();
   }
   const saved = localStorage.getItem('hermit-review-tab');
-  const valid = dockTabs.some(item => item.id === saved);
+  const valid = dockTabs.some(item => item.id === saved) || (extended && saved === 'activity');
   if (!valid) localStorage.removeItem('hermit-review-tab');
   const history = [];
   let target;
@@ -108,17 +124,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     window.hermitPrefix?.refreshHints?.(tabsNav);
 
-    // D03.1: 280~319px 아이콘, 320~399px 선택 명칭만, 400px+ 실제 여유 시 전체 명칭 (넘치면 단계 축약)
+    // 이름 모드(icons / active / all): 들어가는 만큼 보인다.
     function updateTabLabelMode() {
       const w = Math.floor(tabsNav.clientWidth || panel?.getBoundingClientRect?.().width || 0);
       if (w <= 0) return;
-      if (w < 320) {
+      // D2(2026-12-21): 탭을 6개로 줄여 기본 폭에서도 이름이 다 들어갈 수 있다. 폭 문턱 대신 실제로 들어가는지 재서
+      // 전체 → 선택 탭만 → 아이콘 순으로 줄인다. 아주 좁으면(260px 미만, CSS 컨테이너 규칙과 같은 값) 바로 아이콘만.
+      if (w < 260) {
         tabsNav.dataset.labelMode = 'icons';
-        return;
-      }
-      if (w < 400) {
-        tabsNav.dataset.labelMode = 'active';
-        if (tabsNav.scrollWidth > tabsNav.clientWidth + 1) tabsNav.dataset.labelMode = 'icons';
         return;
       }
       tabsNav.dataset.labelMode = 'all';
@@ -186,7 +199,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       btn.append(iconWrap, badge);
       btn.onclick = () => {
         const collapsed = panel.dataset.collapsed === 'true';
-        const activeTab = panel.dataset.review || 'results';
+        const activeTab = dockTabFor(panel.dataset.review || 'results');
         if (!collapsed && activeTab === item.id) {
           if (typeof toggleSidebar === 'function') toggleSidebar('results-panel', true);
         } else {
@@ -236,7 +249,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const setHidden = (node, value) => { if (node.hidden !== value) node.hidden = value; };
     function sync() {
       const collapsed = panel.dataset.collapsed === 'true';
-      const activeTab = panel.dataset.review || 'results';
+      const activeTab = dockTabFor(panel.dataset.review || 'results');
       for (const item of dockTabs) {
         const btn = buttons.get(item.id);
         const badge = badges.get(item.id);
@@ -245,15 +258,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         setAttr(btn, 'aria-pressed', String(active));
         setAttr(btn, 'data-active', String(active));
         if (item.countId && badge) {
-          const raw = document.getElementById(item.countId)?.textContent?.trim() ?? '';
-          const num = Number(raw);
-          if (raw && (!Number.isFinite(num) || num > 0)) {
-            setText(badge, Number.isFinite(num) && num > 99 ? '99+' : raw);
-            setHidden(badge, false);
-          } else {
-            setText(badge, '');
-            setHidden(badge, true);
-          }
+          const count = document.getElementById(item.countId);
+          const text = badgeText(count?.textContent);
+          setText(badge, text);
+          setHidden(badge, !text);
+          // 탭 줄의 배지도 같은 규칙: 0이면 숨긴다(D2). 원래 글자는 다른 코드가 읽으므로 두고 표시만 바꾼다.
+          if (count) setAttr(count, 'data-show', String(Boolean(text)));
         }
       }
       const last = typeof currentPane === 'function' ? currentPane()?.records?.at(-1) : null;

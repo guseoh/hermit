@@ -454,6 +454,19 @@
 #terminal-rows:not([data-one-line=true]) .terminal-row-2l[data-current=true] {
   background: var(--surface-active);
 }
+/* V4(2026-12-21 사용자 결정): 승인·입력 대기와 실패 줄에만 옅은 상태색을 깐다. 다른 상태는 기호와 글자색만 둔다.
+   패인 쪽 '대기·실패만 2px 선' 원칙을 사이드바 줄까지 넓힌 것이다. 현재 줄이면 현재 줄 채움 위에 섞는다. */
+#terminal-rows .terminal-row-2l[data-state=waiting] { --row-state-tint: var(--state-waiting); }
+#terminal-rows .terminal-row-2l[data-state=failed] { --row-state-tint: var(--state-failed); }
+#terminal-rows:not([data-one-line=true]) .terminal-row-2l:is([data-state=waiting], [data-state=failed]) {
+  background: color-mix(in srgb, var(--row-state-tint) 9%, transparent);
+}
+#terminal-rows:not([data-one-line=true]) .terminal-row-2l:is([data-state=waiting], [data-state=failed]):hover {
+  background: color-mix(in srgb, var(--row-state-tint) 13%, transparent);
+}
+#terminal-rows:not([data-one-line=true]) .terminal-row-2l:is([data-state=waiting], [data-state=failed])[data-current=true] {
+  background: color-mix(in srgb, var(--row-state-tint) 14%, var(--surface-active));
+}
 #terminal-rows:not([data-one-line=true]) .terminal-row-2l[data-current=true]::after {
   content: "";
   position: absolute;

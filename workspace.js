@@ -136,8 +136,10 @@ function setDrawer(show) {
 function setReview(mode, manual = true) {
   const panel = byId('results-panel');
   panel.dataset.review = mode;
+  // '활동'은 '실행' 탭 안의 하위 화면이라 그때도 '실행' 탭이 눌린 것으로 보인다(dock-rail.mjs dockTabFor).
+  const tabMode = mode === 'activity' ? 'execution' : mode;
   for (const button of panel.querySelectorAll('.review-tabs button')) {
-    button.setAttribute('aria-pressed', String(button.id === 'review-' + mode));
+    button.setAttribute('aria-pressed', String(button.id === 'review-' + tabMode));
   }
   if (manual && mode !== 'planner') localStorage.setItem('hermit-review-tab', mode);
   if (mode === 'results') renderResults();
