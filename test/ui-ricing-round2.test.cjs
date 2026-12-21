@@ -95,16 +95,18 @@ test('터미널 미리보기: 소라는 색 세트 강조색 truecolor, 값이 �
 
 test('룩 프리셋: 여섯 가지, 값이 모두 유효하고, 프리셋에 없는 설정은 그대로 두며, 지금 룩을 알아본다', async () => {
   const { lookPresets, applyLookPreset, matchLookPreset } = await load('renderer/core/look-presets.mjs');
-  const { palettes, surfaces, promptThemes, bannerPresets, statusbarStyles } = await load('renderer/core/ricing.mjs');
+  const { palettes, surfaces, promptThemes, bannerPresets, statusbarStyles, borderStyles, canvasTextures } = await load('renderer/core/ricing.mjs');
   const { schemes } = await load('renderer/core/terminal-schemes.mjs');
-  assert.equal(lookPresets.length, 6);
-  assert.equal(new Set(lookPresets.map(p => p.id)).size, 6);
+  assert.equal(lookPresets.length, 9);
+  assert.equal(new Set(lookPresets.map(p => p.id)).size, 9);
   for (const preset of lookPresets) {
     assert.ok(palettes.includes(preset.ricing.palette), preset.id);
     assert.ok(surfaces.includes(preset.ricing.surface), preset.id);
     assert.ok(promptThemes.includes(preset.ricing.promptTheme), preset.id);
     assert.ok(bannerPresets.includes(preset.ricing.bannerPreset), preset.id);
     assert.ok(statusbarStyles.includes(preset.ricing.statusbarStyle), preset.id);
+    if (preset.ricing.borderStyle) assert.ok(borderStyles.includes(preset.ricing.borderStyle), preset.id);
+    if (preset.ricing.canvasTexture) assert.ok(canvasTextures.includes(preset.ricing.canvasTexture), preset.id);
     assert.ok(preset.terminal.scheme === 'auto' || schemes[preset.terminal.scheme], preset.id + ' 스킴');
     const next = applyLookPreset(preset.id, { ricing: { uiDensity: 'compact', uiZoom: 110 }, terminal: { fontSize: 16 } });
     assert.equal(next.ricing.uiDensity, 'compact', '밀도는 그대로');

@@ -50,6 +50,9 @@ test('설정 정규화: 모르는 키는 버리고, 숫자는 범위 안으로, 
   assert.equal(config.fallbackFamily, '', 'CSS를 깨는 글자가 든 글꼴 이름은 버린다');
   assert.equal('evil' in config, false);
   assert.deepEqual([config.altScrollArrows, config.keepScrollback], [true, false], '스크롤 설정 기본값');
+  assert.deepEqual([config.altScrollMode, config.scrollRail], ['copy-overlay', 'always'], 'Ricing v2 스크롤 기본값');
+  assert.deepEqual([normalizeConfig({ altScrollMode: 'app', scrollRail: 'hidden' }).altScrollMode, normalizeConfig({ altScrollMode: 'app', scrollRail: 'hidden' }).scrollRail], ['app', 'hidden']);
+  assert.deepEqual([normalizeConfig({ altScrollMode: 'bogus', scrollRail: 'bogus' }).altScrollMode, normalizeConfig({ altScrollMode: 'bogus', scrollRail: 'bogus' }).scrollRail], ['copy-overlay', 'always']);
   assert.deepEqual([normalizeConfig({ altScrollArrows: false, keepScrollback: true }).altScrollArrows, normalizeConfig({ keepScrollback: true }).keepScrollback], [false, true]);
 });
 
@@ -96,8 +99,9 @@ test('스크롤바 막대 색은 글자색에 투명도를 준 값(스킴이 정
   assert.equal(withAlpha('rgb(1, 2, 3)', 0.6), 'rgba(1, 2, 3, 0.6)');
   assert.equal(withAlpha('var(--x)', 0.3), null);
   const theme = terminalOptions(normalizeConfig({ scheme: 'dracula' }), { appTheme: 'dark' }).theme;
-  assert.equal(theme.scrollbarSliderBackground, withAlpha(theme.foreground, 0.3));
-  assert.equal(theme.scrollbarSliderHoverBackground, withAlpha(theme.foreground, 0.5));
+  assert.equal(theme.scrollbarSliderBackground, withAlpha(theme.foreground, 0.42));
+  assert.equal(theme.scrollbarSliderHoverBackground, withAlpha(theme.foreground, 0.68));
+  assert.equal(theme.scrollbarSliderActiveBackground, withAlpha(theme.foreground, 0.78));
 });
 
 test('Shift+Enter: PowerShell 프롬프트에서는 진짜 Shift+Enter(win32-input-mode), 그 밖(에이전트 TUI)에서는 ESC CR', async () => {

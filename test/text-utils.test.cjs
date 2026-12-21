@@ -50,7 +50,7 @@ test('xterm 애드온 경로는 설치된 UMD 파일을 가리키고, 클래스�
   for (const { src, global } of Object.values(addonScripts)) {
     assert.ok(fs.existsSync(path.join(__dirname, '..', src)), src);
     const scope = {};
-    require('node:vm').runInNewContext(fs.readFileSync(path.join(__dirname, '..', src), 'utf8'), Object.assign(scope, { self: scope, window: scope, queueMicrotask, setTimeout, clearTimeout }));
+    require('node:vm').runInNewContext(fs.readFileSync(path.join(__dirname, '..', src), 'utf8'), Object.assign(scope, { self: scope, window: scope, queueMicrotask, setTimeout, clearTimeout, atob, btoa }));
     assert.equal(typeof addonClass(scope, global), 'function', global);
   }
   assert.equal(addonClass({}, 'SearchAddon'), null);

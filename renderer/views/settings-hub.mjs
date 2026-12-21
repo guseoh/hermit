@@ -3,7 +3,7 @@
 // 터미널 설정은 renderer/core/terminal-config.mjs, 프로필은 renderer/core/profiles.mjs, 단축키는 keybindings.js가 저장한다.
 // 바꾸면 바로 반영되고(열린 터미널 포함), 따로 저장 단추가 없다.
 import { describeSupport, settingsQueryAlternatives, matchesSettingsQuery } from '../core/settings-search.mjs';
-import { schemes, colorKeys, ansiKeys, schemeTheme, isCustomSchemeId, parseWindowsTerminalSchemes, mergeCustomSchemes } from '../core/terminal-schemes.mjs';
+import { schemes, colorKeys, baseKeys, ansiKeys, schemeTheme, isCustomSchemeId, customSchemeId, normalizeCustomScheme, parseWindowsTerminalSchemes, mergeCustomSchemes } from '../core/terminal-schemes.mjs';
 import { buildTheme, parseTheme } from '../core/theme-bundle.mjs';
 import { lookPresets, applyLookPreset, matchLookPreset } from '../core/look-presets.mjs';
 import { previewText, previewRows } from '../core/terminal-preview.mjs';
@@ -687,18 +687,48 @@ function buildAppearancePane() {
       return option;
     }));
     removeScheme.hidden = !isCustomSchemeId(current);
-    // 색 하나씩 덮어쓰기: 지금 스킴의 색을 보여 주고, 바꾼 색은 표시한다.
+    // 색 하나씩 덮어쓰기(baseKeys 5색 + ansiKeys 16색): 스워치 + hex 입력 + 개별 초기화.
     const theme = schemeTheme(current, appTheme(), config().overrides);
-    colorsBox.replaceChildren(...colorKeys.map(key => {
+    const makeSwatchRow = key => {
+      const wrap = el('div', 'scheme-swatch-item');
       const label = el('label', 'scheme-color');
       const input = el('input');
       input.type = 'color';
       input.value = theme[key];
-      input.onchange = () => { update({ overrides: { [key]: input.value } }); render(); };
-      label.dataset.changed = String(Object.hasOwn(config().overrides, key));
+      const hex = el('input', 'scheme-hex-input');
+      hex.type = 'text';
+      hex.maxLength = 7;
+      hex.spellcheck = false;
+      hex.value = theme[key];
+      hex.setAttribute('aria-label', `${colorLabels[key]} HEX`);
+      const applyHex = raw => {
+        if (/^#[0-9a-f]{6}$/i.test(raw)) { update({ overrides: { [key]: raw.toLowerCase() } }); render(); }
+      };
+      input.onchange = () => applyHex(input.value);
+      hex.onchange = () => applyHex(hex.value.trim());
+      const changed = Object.hasOwn(config().overrides, key);
+      label.dataset.changed = String(changed);
       label.append(input, el('span', '', colorLabels[key]));
-      return label;
-    }));
+      wrap.append(label, hex);
+      if (changed) {
+        const resetOne = el('button', 'icon-button scheme-reset-one');
+        resetOne.type = 'button';
+        resetOne.title = `${colorLabels[key]} 초기화`;
+        resetOne.setAttribute('aria-label', `${colorLabels[key]} 초기화`);
+        window.setPanelIconSvg?.(resetOne, 'close');
+        resetOne.onclick = () => {
+          const next = { ...config().overrides };
+          delete next[key];
+          window.hermitTerminalConfig.replace({ ...config(), overrides: next });
+          render();
+        };
+        wrap.append(resetOne);
+      }
+      return wrap;
+    };
+    const baseTitle = el('div', 'scheme-colors-group-title', '기본 5색');
+    const ansiTitle = el('div', 'scheme-colors-group-title', 'ANSI 16색');
+    colorsBox.replaceChildren(baseTitle, ...baseKeys.map(makeSwatchRow), ansiTitle, ...ansiKeys.map(makeSwatchRow));
   };
   // 사용자 스킴(C7): Windows Terminal 스킴 JSON을 붙여 넣어 더하고, 지금 고른 사용자 스킴을 지운다.
   const importScheme = el('button', 'ghost scheme-import-btn', '스킴 가져오기…');
@@ -721,8 +751,25 @@ function buildAppearancePane() {
   const resetColors = el('button', 'ghost', '바꾼 색 되돌리기');
   resetColors.type = 'button';
   resetColors.onclick = () => { update({ overrides: null }); render(); };
+  const saveAsCustomScheme = el('button', 'ghost', '사용자 스킴으로 저장');
+  saveAsCustomScheme.type = 'button';
+  saveAsCustomScheme.onclick = () => {
+    const baseName = (schemes[config().scheme]?.name ?? 'Custom') + ' 편집';
+    const colors = schemeTheme(config().scheme, appTheme(), config().overrides);
+    const created = normalizeCustomScheme({ name: baseName, colors });
+    if (!created) return;
+    const id = customSchemeId(created.name, config().customSchemes);
+    window.hermitTerminalConfig.replace({
+      ...config(),
+      scheme: id,
+      overrides: {},
+      customSchemes: mergeCustomSchemes(config().customSchemes, { [id]: created })
+    });
+    render();
+    toast(`사용자 스킴 '${created.name}'으로 저장했습니다.`, { kind: 'info', timeout: 3000 });
+  };
   const colorsHead = el('div', 'settings-hub-card-head');
-  colorsHead.append(el('strong', '', '색 직접 고르기 (ANSI 16색)'), resetColors);
+  colorsHead.append(el('strong', '', '색 직접 고르기 (기본 5색 · ANSI 16색)'), saveAsCustomScheme, resetColors);
   palette.append(schemeTools, grid, colorsHead, colorsBox);
   pane.append(palette);
 
@@ -744,21 +791,54 @@ function buildAppearancePane() {
     const chromeFontSeg = segmented('UI 크롬 글꼴', [['sans', '산세리프'], ['mono', '고정폭']], ricing().chromeFont, v => setR({ chromeFont: v }));
     const uiZoomSeg = segmented('앱 UI 배율', [['85', '85%'], ['90', '90%'], ['100', '100%'], ['110', '110%'], ['125', '125%']], String(ricing().uiZoom), v => setR({ uiZoom: Number(v) }));
     const uiDensitySeg = segmented('UI 밀도', [['compact', '컴팩트'], ['normal', '기본'], ['relaxed', '여유']], ricing().uiDensity, v => setR({ uiDensity: v }));
-    const gapSeg = segmented('패인 간격', [['0', '0px'], ['4', '4px'], ['8', '8px']], String(ricing().paneGap), v => setR({ paneGap: Number(v) }));
-    const borderSeg = segmented('패인 테두리', [['line', '실선'], ['box', '직각'], ['rounded', '둥근'], ['glow', '광채']], ricing().borderStyle, v => setR({ borderStyle: v }));
+    const gapSeg = segmented('패인 간격', [['0', '0px'], ['4', '4px'], ['6', '6px'], ['8', '8px']], String(ricing().paneGap), v => setR({ paneGap: Number(v) }));
+    const borderSeg = segmented('패인 테두리', [['line', '실선'], ['box', '직각'], ['rounded', '둥근'], ['glow', '광채'], ['tui-frame', 'TUI']], ricing().borderStyle, v => setR({ borderStyle: v }));
+    const agentAccentToggle = toggle(ricing().agentAccent === 'on', v => setR({ agentAccent: v ? 'on' : 'off' }), '에이전트 시그니처 컬러');
+    const textureSeg = segmented('캔버스 텍스처', [['none', '없음'], ['dot-grid', '도트'], ['scanline', '주사선'], ['ambient-glow', '글로우']], ricing().canvasTexture, v => setR({ canvasTexture: v }));
     const dimInput = numberInput(ricing().inactiveDim, { min: 0, max: 25, step: 1 }, v => setR({ inactiveDim: v }), '비활성 패인 흐리기(%)');
     const matSeg = segmented('창 재질', [['none', '기본'], ['mica', 'Mica'], ['acrylic', 'Acrylic']], ricing().windowMaterial, v => setR({ windowMaterial: v }));
     const opacityInput = numberInput(ricing().terminalOpacity, { min: 80, max: 100, step: 1 }, v => setR({ terminalOpacity: v }), '터미널 불투명도(%)');
+    const bgWatermarkSeg = segmented('배경 워터마크', [['none', '없음'], ['crab', '프롬프트'], ['image', '이미지']], ricing().bgWatermark ?? 'none', v => setR({ bgWatermark: v }));
+    const bgFitSeg = segmented('배경 맞춤', [['cover', '채우기'], ['contain', '맞추기'], ['bottom-right', '우하단']], ricing().bgImageFit ?? 'cover', v => setR({ bgImageFit: v }));
+    const bgOpacityInput = numberInput(ricing().bgImageOpacity ?? 12, { min: 5, max: 35, step: 1 }, v => setR({ bgImageOpacity: v }), '배경 불투명도(%)');
+    const bgBlurInput = numberInput(ricing().bgImageBlur ?? 2, { min: 0, max: 16, step: 1 }, v => setR({ bgImageBlur: v }), '배경 블러(px)');
+    const bgPickWrap = el('span', 'settings-hub-inline');
+    const bgPickBtn = el('button', 'ghost', '이미지 선택…');
+    bgPickBtn.type = 'button';
+    bgPickBtn.onclick = async () => {
+      try {
+        const picked = await api.pickBackground?.();
+        if (picked?.name) { setR({ bgWatermark: 'image', bgImagePath: picked.name }); syncRicingControls(); }
+      } catch (error) { toast('배경 이미지: ' + (error?.message || error), { kind: 'warn', timeout: 4000 }); }
+    };
+    const bgClearBtn = el('button', 'ghost', '제거');
+    bgClearBtn.type = 'button';
+    bgClearBtn.onclick = async () => {
+      const old = ricing().bgImagePath;
+      if (old) await api.clearBackground?.(old).catch(() => {});
+      setR({ bgWatermark: 'none', bgImagePath: '' });
+      syncRicingControls();
+    };
+    bgPickWrap.append(bgPickBtn, bgClearBtn);
     const contextSeg = segmented('패널 머리', [['collapsed', '한 줄'], ['full', '두 줄']], ricing().contextBar, v => setR({ contextBar: v }));
     const motionToggle = toggle(ricing().motion === 'on', v => setR({ motion: v ? 'on' : 'off' }), '상태 움직임');
     const statusSeg = segmented('상태줄 스킨', [['pipe', '파이프'], ['powerline', 'Powerline'], ['bracket', '브래킷'], ['capsule', '캡슐']], ricing().statusbarStyle, v => setR({ statusbarStyle: v }));
+    const recapSeg = segmented('패인 Recap 바', [['auto', '자동'], ['always', '항상'], ['off', '끔']], ricing().recapBar ?? 'auto', v => setR({ recapBar: v }));
     const promptSel = select([
       ['sora', '소라 (강조색 2줄)'],
       ['hermit', 'Hermit 2줄 클린'],
       ['powerline', 'Powerline 배지'],
       ['compact', '컴팩트 1줄'],
+      ['starship-rich', 'Starship Nerd Font (starship-rich.toml)'],
       ['profile', '내 PowerShell $PROFILE 유지']
     ], ricing().promptTheme, v => setR({ promptTheme: v }), '내장 프롬프트 테마');
+    const claudeStatusLineBtn = el('button', 'ghost', 'Claude statusLine 스니펫 복사');
+    claudeStatusLineBtn.type = 'button';
+    claudeStatusLineBtn.onclick = () => {
+      const snippet = window.hermitRicing?.claudeStatusLineSnippet?.() ?? '';
+      if (!snippet) return;
+      api.copy(snippet).then(() => toast('Claude statusLine 설정 스니펫을 클립보드에 복사했습니다.', { kind: 'info', timeout: 2500 })).catch(() => {});
+    };
     const bannerSel = select([
       ['crab', '소라게 ASCII 아트'],
       ['hermit-block', 'HERMIT 블록 로고'],
@@ -914,13 +994,22 @@ function buildAppearancePane() {
       row('UI 밀도', '목록 행 높이와 여백 밀도를 조절합니다.', uiDensitySeg),
       row('패인 간격', '분할된 터미널 패인 사이의 여백.', gapSeg),
       row('패인 테두리 스타일', '활성 패인 강조 및 모서리 조형.', borderSeg),
+      row('에이전트 시그니처 컬러', 'Claude·Codex·agy·Shell별 포커스 선·번호 배지 색상(대기/실패 시 상태색 우선).', agentAccentToggle),
+      row('터미널 캔버스 텍스처', '입력·선택을 방해하지 않는 은은한 도트·주사선·글로우 질감.', textureSeg),
       row('비활성 패인 흐리기 (%)', '포커스되지 않은 패인의 명도를 살짝 낮춥니다 (0~25%).', dimInput),
       row('Windows 11 창 재질', 'Mica 또는 Acrylic 반투명 배경 효과.', matSeg),
       row('터미널 불투명도 (%)', '터미널 화면 불투명도 (80~100%).', opacityInput),
+      row('배경 워터마크', 'userData/backgrounds 폴더로 복사해 안전하게 표시합니다.', bgWatermarkSeg),
+      row('배경 이미지', 'PNG·JPEG·WebP·GIF (8MB 이하).', bgPickWrap),
+      row('배경 불투명도 (%)', '5~35% (가독성 보호).', bgOpacityInput),
+      row('배경 블러 (px)', '0~16px.', bgBlurInput),
+      row('배경 맞춤', '배치 방식.', bgFitSeg),
       row('패널 머리', '한 줄(기본)은 탭 줄 오른쪽에 브랜치와 터미널·채팅·분할 같은 도구를 둡니다. 두 줄은 탭 줄 아래에 폴더·브랜치·도구 줄을 따로 둡니다.', contextSeg),
       row('상태 움직임', '작업 중·승인 대기·안 본 완료 표시와 메뉴 열림에만 움직임을 씁니다. Windows의 애니메이션 끄기 설정을 따릅니다.', motionToggle),
       row('하단 상태줄 스킨', '상태줄 항목 전체의 모양: 세로 선, Powerline 화살표, 괄호, 알약.', statusSeg),
+      row('패인 Recap / Action Required 바', '승인 대기·실패 또는 턴 완료 요약을 agent-strip 바로 위에 표시합니다.', recapSeg),
       row('내장 PowerShell 프롬프트', '새로 여는 PowerShell 5.1/7에 적용되는 프롬프트 테마.', promptSel),
+      row('CLI 테마 브리지', '새 터미널에 HERMIT_THEME·HERMIT_SCHEME·HERMIT_ACCENT·HERMIT_PANE_ID 환경 변수를 전달합니다.', claudeStatusLineBtn),
       row('시작 화면 ASCII 배너', '빈 패널에 표시되는 터미널 아트 배너.', bannerSel),
       row('리더(Prefix) 키', '에이전트 CLI와 충돌 없이 패인·탭을 제어하는 2타 리더 키.', prefixSel)
     );
@@ -934,11 +1023,23 @@ function buildAppearancePane() {
       button.onclick = () => Promise.resolve().then(run).catch(error => toast('테마: ' + (error?.message || error), { kind: 'warn', timeout: 4000 }));
       return button;
     };
-    const currentTheme = () => buildTheme({ ricing: ricing(), terminal: config() });
+    const includeUserCssLabel = el('label', 'user-css-include-label');
+    const includeUserCssBox = el('input');
+    includeUserCssBox.type = 'checkbox';
+    includeUserCssBox.checked = false;
+    includeUserCssLabel.append(includeUserCssBox, el('span', '', 'Custom CSS 포함'));
+    const currentTheme = async () => {
+      let userCss = '';
+      if (includeUserCssBox.checked) {
+        const res = await api.readUserCss?.().catch(() => null);
+        userCss = res?.text ?? '';
+      }
+      return buildTheme({ ricing: ricing(), terminal: config(), includeUserCss: includeUserCssBox.checked, userCss });
+    };
     const themeActions = el('div', 'theme-share-actions');
     themeActions.append(
       themeButton('파일로 저장…', 'theme-save-btn', async () => {
-        const bundle = currentTheme();
+        const bundle = await currentTheme();
         const saved = await api.themeExport(JSON.stringify(bundle, null, 2), bundle.name);
         if (saved) toast(`테마 '${bundle.name}'을 저장했습니다.`, { kind: 'info', timeout: 3000 });
       }),
@@ -947,7 +1048,7 @@ function buildAppearancePane() {
         if (file) applyThemeText(file.text);
       }),
       themeButton('복사', 'theme-copy-btn', async () => {
-        const bundle = currentTheme();
+        const bundle = await currentTheme();
         await api.copy(JSON.stringify(bundle, null, 2));
         toast(`테마 '${bundle.name}' JSON을 클립보드에 복사했습니다.`, { kind: 'info', timeout: 2500 });
       }),
@@ -966,9 +1067,54 @@ function buildAppearancePane() {
     );
     const themeCard = card(el('span', '', '테마 공유'),
       el('p', 'settings-hub-muted', '색 세트·상태줄·프롬프트·배너 같은 꾸미기 전부와 터미널 스킴·색·글꼴·크기·줄 간격·커서를 묶습니다. 셸 경로·단축키·스니펫은 담지 않습니다.'),
+      includeUserCssLabel,
       themeActions);
     themeCard.classList.add('theme-share-card');
     pane.append(themeCard);
+
+    // Custom CSS(user.css) 편집기 카드(보안 정화: @import·외부 url() 제거, 64KB 상한, --no-user-css 안전 모드).
+    const cssToggle = toggle(Boolean(ricing().customCssEnabled), v => setR({ customCssEnabled: v }), 'Custom CSS 활성화');
+    const cssArea = el('textarea', 'user-css-editor');
+    cssArea.spellcheck = false;
+    cssArea.placeholder = '/* @import 및 외부 url()은 보안상 자동 제거됩니다 (최대 64KB) */';
+    const cssActions = el('div', 'user-css-actions');
+    const cssApply = el('button', 'primary', '적용');
+    cssApply.type = 'button';
+    cssApply.onclick = async () => {
+      try {
+        const clean = window.hermitRicing?.sanitizeUserCss?.(cssArea.value) ?? cssArea.value;
+        await api.writeUserCss?.(clean);
+        cssArea.value = clean;
+        setR({ customCssEnabled: true });
+        window.hermitRicing?.applyUserCssText?.(clean);
+        syncRicingControls();
+        toast('Custom CSS를 저장하고 적용했습니다.', { kind: 'info', timeout: 2500 });
+      } catch (error) { toast('Custom CSS: ' + (error?.message || error), { kind: 'warn', timeout: 4000 }); }
+    };
+    const cssDisable = el('button', 'ghost', '비활성화');
+    cssDisable.type = 'button';
+    cssDisable.onclick = () => { setR({ customCssEnabled: false }); syncRicingControls(); };
+    const cssReset = el('button', 'ghost', '초기화');
+    cssReset.type = 'button';
+    cssReset.onclick = async () => {
+      cssArea.value = '';
+      await api.writeUserCss?.('').catch(() => {});
+      setR({ customCssEnabled: false });
+      syncRicingControls();
+    };
+    const cssOpenDir = el('button', 'ghost', '파일 폴더 열기');
+    cssOpenDir.type = 'button';
+    cssOpenDir.onclick = () => api.openUserCssDir?.().catch(() => {});
+    const cssSafeBadge = el('span', 'settings-hub-muted', '');
+    cssActions.append(cssApply, cssDisable, cssReset, cssOpenDir, cssSafeBadge);
+    const userCssCard = card(el('span', '', 'Custom CSS (user.css)'),
+      row('Custom CSS 활성화', 'userData/user.css를 <head> 끝에 주입합니다(@import·외부 url() 제거, 64KB 상한, --no-user-css 안전 모드).', cssToggle),
+      cssArea, cssActions);
+    pane.append(userCssCard);
+    api.readUserCss?.().then(res => {
+      if (res?.text && !cssArea.value) cssArea.value = res.text;
+      if (res?.safeMode) cssSafeBadge.textContent = '안전 모드(--no-user-css) 적용 중';
+    }).catch(() => {});
 
     // 묶음을 적용하고 되돌리기를 단 알림을 띄운다. 형식이 틀리면 던진다.
     function applyThemeText(text) {
@@ -1005,10 +1151,18 @@ function buildAppearancePane() {
       uiDensitySeg.sync(r.uiDensity);
       gapSeg.sync(String(r.paneGap));
       borderSeg.sync(r.borderStyle);
+      agentAccentToggle.checked = r.agentAccent === 'on';
+      textureSeg.sync(r.canvasTexture);
       dimInput.value = r.inactiveDim;
       matSeg.sync(r.windowMaterial);
       opacityInput.value = r.terminalOpacity;
+      bgWatermarkSeg.sync(r.bgWatermark ?? 'none');
+      bgFitSeg.sync(r.bgImageFit ?? 'cover');
+      bgOpacityInput.value = r.bgImageOpacity ?? 12;
+      bgBlurInput.value = r.bgImageBlur ?? 2;
+      cssToggle.checked = Boolean(r.customCssEnabled);
       statusSeg.sync(r.statusbarStyle);
+      recapSeg.sync(r.recapBar ?? 'auto');
       contextSeg.sync(r.contextBar);
       motionToggle.checked = r.motion === 'on';
       promptSel.value = r.promptTheme;
@@ -1084,6 +1238,7 @@ function buildTerminalPane() {
   const webglControl = el('span', 'settings-hub-inline');
   webglControl.append(renderer, webgl);
   const unicode = toggle(true, value => update({ unicode11: value }), 'Unicode 11 글자 폭');
+  const inlineImages = toggle(true, value => update({ inlineImages: value }), '인라인 이미지');
   const copyOnSelect = toggle(false, value => update({ copyOnSelect: value }), '선택하면 복사');
   const smartCopy = toggle(true, value => update({ smartCopy: value }), '스마트 Ctrl+C');
   const ctrlV = toggle(true, value => update({ ctrlVPaste: value }), 'Ctrl+V 붙여넣기');
@@ -1162,6 +1317,7 @@ function buildTerminalPane() {
       row('스크롤바', '얇게는 6px이고, 마우스를 올리면 넓어집니다.', scrollbar),
       row('GPU 가속(WebGL)', '켜면 GPU로 그립니다. 기본 렌더러가 대부분 같은 속도이고, 색이 많은 전체 화면 TUI는 오히려 더 빠릅니다.', webglControl),
       row('Unicode 11 글자 폭', '한글·이모지·상자 글자가 겹치거나 밀리지 않게 합니다.', unicode),
+      row('인라인 이미지 (Sixel · iTerm2)', '@xterm/addon-image 지연 로드(미설치 시 자동 폴백, 캐시 32MB · 단일 16MP 상한).', inlineImages),
       row('전체 화면 앱에서 휠', '켜면 마우스를 쓰지 않는 전체 화면 앱에 휠을 위·아래 화살표로 보냅니다. 휠을 굴릴 때 입력창 내용이 바뀌면 끄세요.', altScroll),
       row('스크롤백 보존 (실험)', '앱이 스크롤백 지우기를 보내도 무시합니다. 위로 올려 읽던 내용이 사라질 때 켜 보세요.', keepScrollback)),
     card('복사·붙여넣기와 마우스',
@@ -1193,6 +1349,7 @@ function buildTerminalPane() {
     scrollbar.sync(value.scrollbar);
     webgl.checked = value.webgl;
     unicode.checked = value.unicode11;
+    inlineImages.checked = value.inlineImages !== false;
     copyOnSelect.checked = value.copyOnSelect;
     smartCopy.checked = value.smartCopy;
     ctrlV.checked = value.ctrlVPaste;

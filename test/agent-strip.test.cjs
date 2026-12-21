@@ -16,6 +16,7 @@ test('E1 formatStripContext: 사용률·토큰 요약 및 80% 경고·90% 위험
   assert.equal(ok.shortLabel, '42%');
   assert.equal(ok.detailLabel, '84k/200k');
   assert.equal(ok.level, 'ok');
+  assert.equal(ok.gauge.length, 5);
 
   const warn = formatStripContext({ contextTokens: 164000, contextWindow: 200000 });
   assert.equal(warn.pct, 82);
@@ -45,6 +46,7 @@ test('E1 formatStripUsage: Claude/Codex 턴·입출력·어림값 및 agy 미지
   const agy = formatStripUsage('agy', { model: 'Gemini 4 Neon', modelSource: 'screen' });
   assert.equal(agy.text, '세션 기록 미지원');
   assert.equal(agy.muted, true);
+  assert.equal(agy.hidden, true, '스트립 본문에서는 미지원 문구를 숨기고 상세에서만 표시');
 
   const screenOnly = formatStripUsage('claude', { model: 'claude-opus-5-5', modelSource: 'screen' });
   assert.equal(screenOnly.text, '');
@@ -70,4 +72,27 @@ test('6B·U10·A11 stripDensityForWidth & formatHudDetail: 640/440 폭 단계와
   assert.match(detail, /경과: 45초/);
   assert.match(detail, /연결: 연결됨/);
   assert.match(detail, /세션 기록 미지원/);
+});
+
+test('Ricing v2: 노이즈 라벨 판정, 미니 게이지, 경과 시간, effort 시맨틱 톤', async () => {
+  const { isNoiseLabel, formatMiniGauge, formatElapsedShort, effortTone } = await load();
+  assert.equal(isNoiseLabel('추론 미확인'), true);
+  assert.equal(isNoiseLabel('세션 기록 미지원'), true);
+  assert.equal(isNoiseLabel('활동 미확인'), true);
+  assert.equal(isNoiseLabel('23턴'), false);
+
+  assert.equal(formatMiniGauge(100, 5), '█████');
+  assert.equal(formatMiniGauge(71, 5), '███▓░');
+  assert.equal(formatMiniGauge(18, 5), '█░░░░');
+  assert.equal(formatMiniGauge(0, 5), '░░░░░');
+
+  assert.equal(formatElapsedShort(1000, 46000), '45s');
+  assert.equal(formatElapsedShort(1000, 126000), '2m05s');
+  assert.equal(formatElapsedShort(1000, 3666000), '1h01m');
+  assert.equal(formatElapsedShort(0, 125000), '');
+
+  assert.equal(effortTone('low'), 'active');
+  assert.equal(effortTone('high'), 'high');
+  assert.equal(effortTone('xhigh'), 'high');
+  assert.equal(effortTone('max'), 'high');
 });

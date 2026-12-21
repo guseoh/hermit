@@ -8,15 +8,42 @@ import { emblemIds, emblemSvg } from './emblems.mjs';
 
 export const storageKey = 'hermit-ricing-v1';
 
-export const borderStyles = ['line', 'box', 'rounded', 'glow'];
+export const borderStyles = ['line', 'box', 'rounded', 'glow', 'tui-frame'];
+export const agentAccents = ['on', 'off'];
+export const canvasTextures = ['none', 'dot-grid', 'scanline', 'ambient-glow'];
+export const bgWatermarks = ['none', 'crab', 'image'];
+export const bgImageFits = ['cover', 'contain', 'bottom-right'];
+export const USER_CSS_MAX_BYTES = 64 * 1024;
+export const bgImageNamePattern = /^[a-z0-9._-]{1,80}\.(png|jpe?g|webp|gif)$/i;
+
+// Custom CSS(user.css) 보안 정화: 주석·@import·외부 url() 제거 및 UTF-8 64KB 상한 적용.
+export function sanitizeUserCss(text, { maxBytes = USER_CSS_MAX_BYTES } = {}) {
+  let css = String(text ?? '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/@import\b[^;\n]*(?:;|$)/gi, '')
+    .replace(/url\(\s*(['"]?)\s*(?:https?:|\/\/|ftp:|javascript:)[^)]*\)/gi, 'none');
+  css = css.trim();
+  const limit = Math.max(0, Number(maxBytes) || USER_CSS_MAX_BYTES);
+  const enc = new TextEncoder();
+  if (enc.encode(css).length <= limit) return css;
+  let lo = 0;
+  let hi = css.length;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (enc.encode(css.slice(0, mid)).length <= limit) lo = mid;
+    else hi = mid - 1;
+  }
+  return css.slice(0, lo);
+}
 export const chromeFonts = ['sans', 'mono'];
 export const uiZooms = [85, 90, 95, 100, 105, 110, 125];
 export const uiDensities = ['compact', 'normal', 'relaxed'];
 export const windowMaterials = ['none', 'mica', 'acrylic'];
 export const statusbarStyles = ['pipe', 'powerline', 'bracket', 'capsule'];
-export const promptThemes = ['sora', 'hermit', 'powerline', 'compact', 'profile'];
+export const recapBars = ['auto', 'always', 'off'];
+export const promptThemes = ['sora', 'hermit', 'powerline', 'compact', 'starship-rich', 'profile'];
 export const bannerPresets = ['crab', 'hermit-block', 'minimal', 'custom'];
-export const paneGaps = [0, 4, 8];
+export const paneGaps = [0, 4, 6, 8];
 // 맨 위 줄(브랜드·작업 탭 줄·창 단추) 높이: UI 밀도를 따른다(꾸미기 2차 분석). shell.css의 --header-h와 같은 값이다.
 export const headerHeights = Object.freeze({ compact: 32, normal: 36, relaxed: 44 });
 // Windows 창 단추(titleBarOverlay)는 화면 배율을 모르므로 CSS 높이에 배율을 곱해 넘긴다.
@@ -55,10 +82,19 @@ export const defaults = Object.freeze({
   emblem: 'pixel-crab',
   paneGap: 4,
   borderStyle: 'line',
+  agentAccent: 'on',
+  canvasTexture: 'none',
+  bgWatermark: 'none',
+  bgImagePath: '',
+  bgImageOpacity: 12,
+  bgImageBlur: 2,
+  bgImageFit: 'cover',
+  customCssEnabled: false,
   inactiveDim: 8,
   windowMaterial: 'none',
   terminalOpacity: 100,
   statusbarStyle: 'pipe',
+  recapBar: 'auto',
   promptTheme: 'sora',
   bannerPreset: 'crab',
   customBanner: ''
@@ -107,10 +143,19 @@ export function normalizeRicing(raw) {
     emblem: emblemIds.includes(input.emblem) ? input.emblem : defaults.emblem,
     paneGap: paneGaps.includes(gap) ? gap : defaults.paneGap,
     borderStyle: borderStyles.includes(input.borderStyle) ? input.borderStyle : defaults.borderStyle,
+    agentAccent: agentAccents.includes(input.agentAccent) ? input.agentAccent : defaults.agentAccent,
+    canvasTexture: canvasTextures.includes(input.canvasTexture) ? input.canvasTexture : defaults.canvasTexture,
+    bgWatermark: bgWatermarks.includes(input.bgWatermark) ? input.bgWatermark : defaults.bgWatermark,
+    bgImagePath: typeof input.bgImagePath === 'string' && bgImageNamePattern.test(input.bgImagePath) ? input.bgImagePath : '',
+    bgImageOpacity: Number.isFinite(Number(input.bgImageOpacity)) ? Math.max(5, Math.min(35, Math.round(Number(input.bgImageOpacity)))) : defaults.bgImageOpacity,
+    bgImageBlur: Number.isFinite(Number(input.bgImageBlur)) ? Math.max(0, Math.min(16, Math.round(Number(input.bgImageBlur)))) : defaults.bgImageBlur,
+    bgImageFit: bgImageFits.includes(input.bgImageFit) ? input.bgImageFit : defaults.bgImageFit,
+    customCssEnabled: typeof input.customCssEnabled === 'boolean' ? input.customCssEnabled : defaults.customCssEnabled,
     inactiveDim: Number.isFinite(dim) ? Math.max(0, Math.min(25, Math.round(dim))) : defaults.inactiveDim,
     windowMaterial: windowMaterials.includes(input.windowMaterial) ? input.windowMaterial : defaults.windowMaterial,
     terminalOpacity: Number.isFinite(opacity) ? Math.max(80, Math.min(100, Math.round(opacity))) : defaults.terminalOpacity,
     statusbarStyle: statusbarStyles.includes(input.statusbarStyle) ? input.statusbarStyle : defaults.statusbarStyle,
+    recapBar: recapBars.includes(input.recapBar) ? input.recapBar : defaults.recapBar,
     promptTheme: promptThemes.includes(input.promptTheme) ? input.promptTheme : defaults.promptTheme,
     bannerPreset: bannerPresets.includes(input.bannerPreset) ? input.bannerPreset : defaults.bannerPreset,
     customBanner: typeof input.customBanner === 'string' ? input.customBanner.slice(0, 1200) : ''
@@ -185,6 +230,15 @@ export function deriveSchemeAccent(schemeColors, dark = true) {
   const ink = contrastRatio('#ffffff', line) >= contrastRatio('#111113', line) ? '#ffffff' : '#111113';
   return { '--accent-1': line, '--accent-2': second, '--accent-3': third, '--accent-ink': ink };
 }
+export function claudeStatusLineSnippet() {
+  return JSON.stringify({
+    statusLine: {
+      type: 'command',
+      command: 'powershell -NoProfile -Command "$s=$env:HERMIT_SCHEME; $p=$env:HERMIT_PANE_ID; if(!$s){$s=\'auto\'}; Write-Output \"[hermit:$s] pane=$p\""'
+    }
+  }, null, 2);
+}
+
 const accentTokenNames = ['--accent-1', '--accent-2', '--accent-3', '--accent-ink'];
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
@@ -202,6 +256,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   function apply() {
     const root = document.documentElement;
     root.dataset.borderStyle = config.borderStyle;
+    root.dataset.agentAccent = config.agentAccent;
+    root.dataset.canvasTexture = config.canvasTexture;
+    root.dataset.bgWatermark = config.bgWatermark;
+    root.dataset.bgImageFit = config.bgImageFit;
+    root.style.setProperty('--bg-image-opacity', (config.bgImageOpacity / 100).toFixed(2));
+    root.style.setProperty('--bg-image-blur', config.bgImageBlur + 'px');
     root.dataset.chromeFont = config.chromeFont;
     root.dataset.uiDensity = config.uiDensity;
     root.dataset.statusbarStyle = config.statusbarStyle;
@@ -259,9 +319,65 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       window.hermitIconPack.setPack(config.iconPack);
     }
     applyEmblem(config.emblem);
-    // '소라' 프롬프트는 색 세트 강조색 두 단을 truecolor로 쓴다(새로 여는 터미널부터).
+    syncBackgroundImage(config);
+    syncUserCss(config);
+    // '소라' 프롬프트는 색 세트 강조색 두 단을 truecolor로 쓰고, CLI 브리지용 테마·스킴 정보를 함께 전달한다(새로 여는 터미널부터).
     const accentStops = ['--accent-1', '--accent-2'].map(name => getComputedStyle(root).getPropertyValue(name).trim());
-    window.workbench?.setPromptTheme?.(config.promptTheme, accentStops).catch?.(() => {});
+    window.workbench?.setPromptTheme?.(config.promptTheme, accentStops, { appTheme, scheme: scheme.id }).catch?.(() => {});
+  }
+
+  let bgLoadSeq = 0;
+  function syncBackgroundImage(cfg) {
+    const root = document.documentElement;
+    if (cfg.bgWatermark !== 'image' || !cfg.bgImagePath || !window.workbench?.readBackground) {
+      root.style.removeProperty('--bg-image-url');
+      return;
+    }
+    const seq = ++bgLoadSeq;
+    window.workbench.readBackground(cfg.bgImagePath).then(res => {
+      if (seq !== bgLoadSeq) return;
+      if (res?.dataUrl && /^data:image\/(png|jpeg|webp|gif);base64,/i.test(res.dataUrl)) {
+        root.style.setProperty('--bg-image-url', `url("${res.dataUrl}")`);
+      } else {
+        root.style.removeProperty('--bg-image-url');
+      }
+    }).catch(() => { if (seq === bgLoadSeq) root.style.removeProperty('--bg-image-url'); });
+  }
+
+  let cssLoadSeq = 0;
+  function applyUserCssText(rawText) {
+    const existing = document.getElementById('hermit-user-css');
+    const clean = sanitizeUserCss(rawText);
+    if (!clean) {
+      existing?.remove();
+      return '';
+    }
+    const style = existing ?? document.createElement('style');
+    style.id = 'hermit-user-css';
+    style.textContent = clean;
+    document.head.append(style);
+    return clean;
+  }
+  function syncUserCss(cfg) {
+    if (!cfg.customCssEnabled || !window.workbench?.readUserCss) {
+      document.getElementById('hermit-user-css')?.remove();
+      return;
+    }
+    const seq = ++cssLoadSeq;
+    window.workbench.readUserCss().then(res => {
+      if (seq !== cssLoadSeq) return;
+      if (res?.safeMode) {
+        document.getElementById('hermit-user-css')?.remove();
+        return;
+      }
+      applyUserCssText(res?.text ?? '');
+    }).catch(() => { if (seq === cssLoadSeq) document.getElementById('hermit-user-css')?.remove(); });
+  }
+
+  function preview(patch) {
+    config = normalizeRicing({ ...config, ...patch });
+    apply();
+    return config;
   }
 
   function update(patch) {
@@ -290,11 +406,19 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     storageKey,
     defaults,
     borderStyles,
+    agentAccents,
+    canvasTextures,
+    bgWatermarks,
+    bgImageFits,
+    USER_CSS_MAX_BYTES,
+    sanitizeUserCss,
+    applyUserCssText,
     chromeFonts,
     uiZooms,
     uiDensities,
     windowMaterials,
     statusbarStyles,
+    recapBars,
     palettes,
     paletteLabels,
     surfaces,
@@ -314,9 +438,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       return deriveSchemeAccent(scheme.colors, scheme.dark);
     },
     update,
+    preview,
     reset,
     apply,
     deriveChromeTokens,
+    claudeStatusLineSnippet,
     onChange: listener => { listeners.add(listener); return () => listeners.delete(listener); }
   };
 }

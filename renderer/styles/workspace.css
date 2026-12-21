@@ -277,3 +277,234 @@
   white-space: nowrap;
 }
 .pane-tabbar > .pane-bar-actions { flex: none; }
+
+/* ── Ricing v2 Phase 1: agent-strip 시맨틱 컬러 슬롯 & 반응형 밀도 ────── */
+.agent-strip .agent-strip-left {
+  order: 1;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+.agent-strip .cmp-model-name {
+  color: var(--ink-primary);
+  font-weight: 700;
+}
+.agent-strip .cmp-model-level,
+.agent-strip .agent-strip-effort {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  border-radius: var(--r-xs);
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  color: var(--state-working);
+  background: color-mix(in srgb, var(--state-working) 12%, transparent);
+}
+.agent-strip .agent-strip-effort[data-effort-tone="high"] {
+  color: var(--state-waiting);
+  background: color-mix(in srgb, var(--state-waiting) 14%, transparent);
+}
+.agent-strip .agent-strip-effort[hidden] {
+  display: none;
+}
+.agent-strip .agent-strip-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 140px;
+  padding: 0 6px;
+  color: var(--brand-agy);
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.agent-strip .agent-strip-branch[hidden] { display: none; }
+.agent-strip .agent-strip-branch-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.agent-strip .agent-strip-sep-ctx,
+.agent-strip .agent-strip-ctx {
+  order: 2;
+}
+.agent-strip .agent-strip-ctx[data-level="ok"] { color: var(--state-done); }
+.agent-strip .agent-strip-ctx[data-level="warn"] { color: var(--state-waiting); }
+.agent-strip .agent-strip-ctx[data-level="crit"] { color: var(--state-failed); font-weight: 600; }
+.agent-strip .agent-strip-ctx-gauge {
+  font-family: var(--mono);
+  font-size: var(--text-3xs);
+  letter-spacing: -0.02em;
+}
+.agent-strip .agent-strip-ctx-gauge[hidden] { display: none; }
+.agent-strip .agent-strip-elapsed {
+  order: 3;
+  flex: 0 0 auto;
+  color: var(--ink-muted);
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.agent-strip .agent-strip-elapsed[hidden] { display: none; }
+.agent-strip .agent-strip-sep-usage,
+.agent-strip .agent-strip-usage {
+  order: 4;
+}
+.agent-strip .agent-strip-state {
+  order: 5;
+  align-items: center;
+}
+.agent-strip .agent-strip-state:not([hidden])::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--ink-muted);
+  flex: 0 0 6px;
+}
+.agent-strip .agent-strip-state[data-state="working"]::before,
+.agent-strip .agent-strip-state[data-state="running"]::before { background: var(--state-working); }
+.agent-strip .agent-strip-state[data-state="waiting"]::before,
+.agent-strip .agent-strip-state[data-state="approval"]::before { background: var(--state-waiting); }
+.agent-strip .agent-strip-state[data-state="done"]::before { background: var(--state-done); }
+.agent-strip .agent-strip-state[data-state="failed"]::before { background: var(--state-failed); }
+.agent-strip .agent-strip-state[data-state="working"],
+.agent-strip .agent-strip-state[data-state="running"] { color: var(--state-working); }
+.agent-strip .agent-strip-state[data-state="waiting"],
+.agent-strip .agent-strip-state[data-state="approval"] { color: var(--state-waiting); }
+.agent-strip .agent-strip-state[data-state="done"] { color: var(--state-done); }
+.agent-strip .agent-strip-state[data-state="failed"] { color: var(--state-failed); }
+.agent-strip .agent-strip-state[data-state="idle"] { color: var(--ink-muted); }
+.agent-strip .agent-strip-scroll-mode {
+  order: 6;
+  flex: 0 0 auto;
+  height: 18px;
+  min-height: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-family: var(--mono);
+  font-size: var(--text-3xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  box-shadow: none;
+}
+.agent-strip .agent-strip-scroll-mode[hidden] { display: none; }
+.agent-strip .agent-strip-scroll-mode[data-mode="copy"] {
+  color: var(--state-working);
+  border-color: color-mix(in srgb, var(--state-working) 48%, var(--line-strong));
+  background: color-mix(in srgb, var(--state-working) 12%, transparent);
+}
+.agent-strip .agent-strip-scroll-mode:hover {
+  background: var(--surface-hover);
+  color: var(--ink-primary);
+}
+.agent-strip .agent-strip-more {
+  order: 7;
+  margin-left: 0;
+}
+.agent-strip[data-hud-tier="compact"] :is(.agent-strip-elapsed, .agent-strip-ctx-detail, .agent-strip-usage, .agent-strip-sep-usage) {
+  display: none;
+}
+.agent-strip[data-hud-tier="narrow"] :is(.agent-strip-branch, .agent-strip-elapsed, .agent-strip-ctx-gauge, .agent-strip-ctx-detail, .agent-strip-usage, .agent-strip-sep-usage, .agent-strip-perm) {
+  display: none;
+}
+
+/* ── Ricing v2 Phase 2: tui-frame 24px 고정폭 압축 헤더 ─────────────── */
+:root[data-border-style="tui-frame"] .workspace-panel > .pane-tabbar {
+  height: 24px;
+  min-height: 24px;
+  padding-block: 0;
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  border-bottom: 1px solid var(--line-strong);
+}
+
+/* ── Ricing v2 Phase 3: 접이식 Recap / Action Required 바 & Deck 가로 스크롤 ─ */
+.pane-recap-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 4px 8px 4px 12px;
+  border-top: 1px solid var(--line-subtle);
+  background: var(--surface-card);
+  color: var(--ink-primary);
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+}
+.pane-recap-bar[hidden] { display: none; }
+.pane-recap-bar[data-level="waiting"] {
+  background: color-mix(in srgb, var(--state-waiting) 12%, var(--surface-card));
+  border-top-color: color-mix(in srgb, var(--state-waiting) 55%, var(--line-subtle));
+}
+.pane-recap-bar[data-level="failed"] {
+  background: color-mix(in srgb, var(--state-failed) 12%, var(--surface-card));
+  border-top-color: color-mix(in srgb, var(--state-failed) 55%, var(--line-subtle));
+}
+.pane-recap-bar[data-level="done"] {
+  background: color-mix(in srgb, var(--state-done) 8%, var(--surface-card));
+  border-top-color: color-mix(in srgb, var(--state-done) 40%, var(--line-subtle));
+}
+.pane-recap-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+}
+.pane-recap-icon .workbench-icon { width: 13px; height: 13px; }
+.pane-recap-bar[data-level="waiting"] .pane-recap-icon,
+.pane-recap-bar[data-level="waiting"] .pane-recap-title { color: var(--state-waiting); }
+.pane-recap-bar[data-level="failed"] .pane-recap-icon,
+.pane-recap-bar[data-level="failed"] .pane-recap-title { color: var(--state-failed); }
+.pane-recap-bar[data-level="done"] .pane-recap-icon,
+.pane-recap-bar[data-level="done"] .pane-recap-title { color: var(--state-done); }
+.pane-recap-title {
+  flex: 0 0 auto;
+  font-weight: 700;
+}
+.pane-recap-detail {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pane-recap-close {
+  flex: 0 0 20px;
+  width: 20px;
+  min-width: 20px;
+  height: 20px;
+  min-height: 20px;
+  padding: 0;
+}
+.pane-recap-close .workbench-icon { width: 12px; height: 12px; }
+
+:root[data-layout-mode="deck"] #panel-tree {
+  display: flex;
+  flex-direction: row;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x proximity;
+}
+:root[data-layout-mode="deck"] #panel-tree .workspace-split {
+  display: contents;
+}
+:root[data-layout-mode="deck"] #panel-tree .workspace-split > .panel-resizer {
+  display: none;
+}
+:root[data-layout-mode="deck"] #panel-tree .workspace-panel {
+  min-width: 460px;
+  flex: 0 0 auto;
+  scroll-snap-align: start;
+}

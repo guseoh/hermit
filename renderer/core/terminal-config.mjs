@@ -6,7 +6,7 @@
 //    스마트 Ctrl+C/Ctrl+V, Ctrl+=/-/0·Ctrl+휠 글자 크기, 선택 시 복사, 오른쪽 단추 메뉴·붙여넣기, 벨.
 // 위쪽의 export 함수는 DOM 없이 node --test로 검사한다.
 import { schemeTheme, colorKeys, colorPattern, builtinSchemeIds, normalizeCustomSchemes, setCustomSchemes } from './terminal-schemes.mjs';
-import { wheelAction, wheelLines } from './terminal-scroll.mjs';
+import { wheelAction, wheelLines, altScrollModes, scrollRailModes } from './terminal-scroll.mjs';
 
 export const configKey = 'hermit-terminal-config-v1';
 export const paddings = { compact: '4px 4px 2px 6px', normal: '8px 6px 4px 10px', relaxed: '14px 12px 8px 16px' };
@@ -23,12 +23,15 @@ export const defaults = Object.freeze({
   padding: 'normal', scrollback: 10000, webgl: false, rendererPolicy: 2, unicode11: true,
   copyOnSelect: false, rightClick: 'menu', smartCopy: true, ctrlVPaste: true, bell: 'visual', linkModifier: true,
   // altScrollArrows: 대체 화면(전체 화면 TUI)에서 마우스를 쓰지 않는 앱이면 휠을 위·아래 화살표로 보낸다(xterm 기본).
+  // altScrollMode: 대체 화면 휠 동작(copy-overlay: Copy-Mode 스크롤 오버레이, arrows: 화살표, app: 앱 전달).
+  // scrollRail: 상시 슬림 스크롤 레일 표시(always | auto | hidden).
   // keepScrollback: 앱이 보낸 스크롤백 지우기(CSI 3 J)를 무시한다(실험). 계획 03.3 S3·S4.
-  altScrollArrows: true, keepScrollback: false, autoCompactSplit: false,
+  altScrollArrows: true, altScrollMode: 'copy-overlay', scrollRail: 'always', keepScrollback: false, autoCompactSplit: false,
   scrollbar: 'thin',
   // contrastBoost: 흐린 글자(90m 회색 등)를 바탕 위 4.5:1까지 끌어올린다(xterm minimumContrastRatio, VS Code 터미널 기본과 같다).
   // accentCursor: 커서 색을 꾸미기 색 세트의 강조색으로(스킴 커서 대신). 커서 색을 직접 덮어쓰면 그것이 먼저다.
-  contrastBoost: true, accentCursor: true
+  // inlineImages: @xterm/addon-image로 Sixel·iTerm2(OSC 1337) 인라인 이미지를 표시한다(미설치 시 자동 폴백).
+  contrastBoost: true, accentCursor: true, inlineImages: true
 });
 const choices = {
   cursorStyle: ['block', 'underline', 'bar'],
@@ -38,7 +41,9 @@ const choices = {
   bell: ['off', 'visual', 'notify'],
   fontWeight: ['normal', 'bold', '300', '400', '500', '600', '700'],
   fontWeightBold: ['normal', 'bold', '500', '600', '700', '800'],
-  scrollbar: Object.keys(scrollbarWidths)
+  scrollbar: Object.keys(scrollbarWidths),
+  altScrollMode: [...altScrollModes],
+  scrollRail: [...scrollRailModes]
 };
 
 const clamp = (value, [min, max], fallback, step) => {
@@ -74,7 +79,7 @@ export function normalizeConfig(raw) {
   config.letterSpacing = clamp(input.letterSpacing, limits.letterSpacing, defaults.letterSpacing, 0.5);
   config.scrollback = clamp(input.scrollback, limits.scrollback, defaults.scrollback, 1000);
   for (const [key, list] of Object.entries(choices)) config[key] = list.includes(String(input[key])) ? String(input[key]) : defaults[key];
-  for (const key of ['cursorBlink', 'unicode11', 'copyOnSelect', 'smartCopy', 'ctrlVPaste', 'linkModifier', 'altScrollArrows', 'keepScrollback', 'autoCompactSplit', 'contrastBoost', 'accentCursor']) {
+  for (const key of ['cursorBlink', 'unicode11', 'copyOnSelect', 'smartCopy', 'ctrlVPaste', 'linkModifier', 'altScrollArrows', 'keepScrollback', 'autoCompactSplit', 'contrastBoost', 'accentCursor', 'inlineImages']) {
     config[key] = typeof input[key] === 'boolean' ? input[key] : defaults[key];
   }
   // 예전 설정의 webgl: true는 그때 기본값이 저장된 것이라 새 기본값(끔)으로 한 번 옮긴다. 그 뒤 사용자가 고른 값은 그대로 둔다.
@@ -181,10 +186,10 @@ export function withAlpha(color, alpha) {
   return rgb ? `rgba(${rgb.join(', ')}, ${alpha})` : null;
 }
 
-// 스크롤바 막대: xterm 기본(글자색 20%)은 어두운 배경에서 거의 보이지 않아 조금 진하게 한다. 스킴이 정했으면 그대로.
+// 스크롤바 막대: xterm 기본(글자색 20%)은 어두운 배경에서 거의 보이지 않아 대비를 상향한다(0.42 / 호버 0.68 / 활성 0.78). 스킴이 정했으면 그대로.
 function withScrollbarColors(theme) {
   const next = { ...theme };
-  for (const [key, alpha] of [['scrollbarSliderBackground', 0.3], ['scrollbarSliderHoverBackground', 0.5], ['scrollbarSliderActiveBackground', 0.6]]) {
+  for (const [key, alpha] of [['scrollbarSliderBackground', 0.42], ['scrollbarSliderHoverBackground', 0.68], ['scrollbarSliderActiveBackground', 0.78]]) {
     if (next[key]) continue;
     const color = withAlpha(next.foreground, alpha);
     if (color) next[key] = color;
@@ -313,6 +318,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     pane.host.style.padding = paddings[config.padding];
     pane.section.dataset.scrollbar = config.scrollbar;
+    pane.section.dataset.scrollRail = config.scrollRail;
+    pane.syncScrollRail?.();
     pane.section.style.background = next.theme.background;
     // 여백(padding) 자리인 .pane-screen도 같은 색으로. 예전에는 이 칸만 패널 면 색이라 터미널 둘레에 한 단 다른 테가 보였다(꾸미기 2차 분석).
     pane.host.style.background = next.theme.background;
@@ -365,6 +372,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return commit();
   }
 
+  // Ctrl+K 프리셋 라이브 프리뷰용: localStorage를 건드리지 않고 현재 열린 터미널에만 임시 적용한다.
+  function preview(next) {
+    config = normalizeConfig(next);
+    setCustomSchemes(config.customSchemes);
+    applyAll();
+    return config;
+  }
+
   function commit() {
     setCustomSchemes(config.customSchemes);
     localStorage.setItem(configKey, JSON.stringify(config));
@@ -402,6 +417,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     get: () => config,
     update,
     replace,
+    preview,
     reset: () => update({ ...defaults, overrides: null }),
     options,
     effectiveFontSize,
@@ -516,6 +532,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       ['복사', async () => { await copySelection(pane); pane.terminal.clearSelection(); }, !selected],
       ['붙여넣기', () => pasteClipboard(pane)],
       ['모두 선택', () => pane.terminal.selectAll()],
+      ['스크롤 오버레이 (Copy-Mode)', () => window.hermitScrollOverlay?.open?.(pane, { reason: 'menu' })],
       ...(pane.openPreviousHistory ? [['이전 터미널 기록 보기', pane.openPreviousHistory]] : []),
       ['터미널에서 찾기', () => searchBar(pane).open()],
       ['화면 지우기', () => { pane.terminal.clear(); pane.terminal.focus(); }],
@@ -539,6 +556,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   // 터미널이 키를 받기 전에 앱 동작으로 가로챌 키. false를 돌려주면 xterm이 그 키를 터미널로 보내지 않는다.
   function keyHandler(pane, event) {
+    if (pane?.scrollMode === 'COPY_OVERLAY') return false;
     // Shift+Enter → 줄바꿈(shiftEnterSequence 설명 참고). keydown에서 기본 동작을 막아 keypress의 \r도 나가지 않게 한다.
     if (event.key === 'Enter' && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
       if (event.type !== 'keydown') return false;
@@ -637,8 +655,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }};
     if (pane.featuresAttached) return;
     pane.featuresAttached = true;
+    pane.scrollMode ??= 'LIVE';
     applyToPane(pane);
     window.ptyBridge?.attach(pane);
+    window.hermitScrollOverlay?.attach?.(pane);
+    window.hermitRecapBar?.attach?.(pane);
     pane.terminal.attachCustomKeyEventHandler(event => keyHandler(pane, event));
     // xterm 6 스크롤바는 스크롤하는 순간·마우스를 올렸을 때만 보였다가 사라진다.
     // 올려 볼 줄이 있으면(일반 화면 + 스크롤백) data-scrollable로 알려 CSS가 늘 보이게 한다.
@@ -658,11 +679,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const buffer = pane.terminal.buffer.active;
       const value = String(buffer.type === 'normal' && buffer.baseY > 0);
       if (pane.section.dataset.scrollable !== value) pane.section.dataset.scrollable = value;
+      if (pane.section.dataset.buffer !== buffer.type) pane.section.dataset.buffer = buffer.type;
       const up = scrolledUp();
       // 출력마다 도는 자리라 바뀔 때만 쓴다(가려진 터미널 출력 중 DOM 변경의 대부분이 여기서 나왔다).
       if (!up) { if (!newOutput.hidden) newOutput.hidden = true; }
       else if (writeSeen && newOutput.hidden) newOutput.hidden = false;
       writeSeen = false;
+      pane.syncScrollRail?.();
     };
     const queueScrollable = () => { if (!scrollFrame) scrollFrame = requestAnimationFrame(syncScrollable); };
     pane.terminal.onResize(queueScrollable);
@@ -671,18 +694,35 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     pane.terminal.onWriteParsed(() => { if (scrolledUp()) writeSeen = true; queueScrollable(); });
     pane.terminal.buffer.onBufferChange(queueScrollable);
     queueScrollable();
-    // C5: 대체 화면(TUI)에서 휠을 처음 쓸 때 한 번만 안내한다. 휠은 앱으로 가고 기록 스크롤은 그 앱이 맡는다.
+    // C5: 대체 화면(TUI)에서 휠을 처음 쓸 때 한 번만 안내한다(Copy-Mode가 꺼져 있을 때만).
     pane.section.addEventListener('wheel', event => {
-      if (event.ctrlKey || pane.terminal.buffer.active.type !== 'alternate' || localStorage.getItem(tuiWheelHintKey)) return;
+      if (event.ctrlKey || config.altScrollMode === 'copy-overlay' || pane.terminal.buffer.active.type !== 'alternate' || localStorage.getItem(tuiWheelHintKey)) return;
       localStorage.setItem(tuiWheelHintKey, String(Date.now()));
       showTuiWheelHint(pane);
     }, { passive: true });
-    // T11 휠 정책(terminal-scroll.mjs): 일반 버퍼는 스크롤백(마우스 추적 앱에는 넘기되 Shift+휠은 스크롤백),
-    // 대체 화면은 마우스 추적이면 앱, 아니면 화살표 변환(설정) 또는 막음. 결정은 pane.lastWheel에 남긴다(진단·시험).
+    // T11 + Ricing v2 휠 정책(terminal-scroll.mjs): 일반 버퍼는 스크롤백(마우스 추적 앱에는 넘기되 Shift+휠은 스크롤백),
+    // 대체 화면은 altScrollMode에 따라 Copy-Mode 오버레이·화살표·앱 전달. 결정은 pane.lastWheel에 남긴다(진단·시험).
     pane.terminal.attachCustomWheelEventHandler(event => {
-      const action = wheelAction({ ctrl: event.ctrlKey, shift: event.shiftKey, buffer: pane.terminal.buffer.active.type,
-        mouseTracking: pane.terminal.modes.mouseTrackingMode, altScrollArrows: config.altScrollArrows });
+      const rawDelta = event.deltaY || (event.shiftKey ? event.deltaX : 0);
+      const action = wheelAction({
+        ctrl: event.ctrlKey,
+        shift: event.shiftKey,
+        buffer: pane.terminal.buffer.active.type,
+        mouseTracking: pane.terminal.modes.mouseTrackingMode,
+        altScrollArrows: config.altScrollArrows,
+        altScrollMode: config.altScrollMode,
+        deltaY: rawDelta
+      });
       pane.lastWheel = action;
+      if (action === 'copy-overlay') {
+        if (event.shiftKey && rawDelta > 0) {
+          event.preventDefault();
+          return false;
+        }
+        window.hermitScrollOverlay?.open?.(pane, { reason: 'wheel' });
+        event.preventDefault();
+        return false;
+      }
       if (action === 'scrollback' && event.shiftKey) {
         // Shift+휠은 xterm이 앱에 넘기거나 가로 스크롤로 읽으므로 직접 줄 단위로 움직인다.
         const rowHeight = pane.host.clientHeight / Math.max(1, pane.terminal.rows);
@@ -740,6 +780,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     if (addons.search) {
       try { pane.search = new addons.search(); pane.terminal.loadAddon(pane.search); } catch { pane.search = null; }
+    }
+    if (addons.image && config.inlineImages) {
+      try {
+        pane.imageAddon = new addons.image({
+          storageLimit: 32,       // MB 단위 FIFO 캐시 상한(@xterm/addon-image)
+          pixelLimit: 16777216,   // 단일 이미지 최대 픽셀 상한(16MP)
+          sixelSupport: true,
+          iipSupport: true
+        });
+        pane.terminal.loadAddon(pane.imageAddon);
+      } catch { pane.imageAddon = null; }
     }
     applyToPane(pane);
   }

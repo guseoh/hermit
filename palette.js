@@ -138,9 +138,17 @@ function paletteCommands() {
     ['설정', '테마: 어둡게', '', 'theme dark 테마 어둡게', () => window.hermitTheme?.set('dark')],
     ['설정', '테마: 밝게', '', 'theme light 테마 밝게', () => window.hermitTheme?.set('light')],
     ['설정', '테마: 시스템 따르기', '', 'theme system 테마 시스템', () => window.hermitTheme?.set('system')],
+    ...(window.hermitLookPresets?.lookPresets ?? []).map(preset => [
+      '테마 / 룩 프리셋',
+      `룩 프리셋: ${preset.name}`,
+      preset.id,
+      `theme look preset ricing 룩 프리셋 테마 ${preset.id} ${preset.name} ${preset.hint}`,
+      () => applyLookPresetCommand(preset.id),
+      preset.id
+    ]),
     ['설정', '절전 방지 설정…', '', 'sleep power 절전', () => byId('sleep-menu').showPopover()],
     ['설정', '리소스 관리자', '', 'memory resource 메모리 리소스', () => byId('resource-menu').showPopover()]
-  ].map(([group, label, keys, words, run]) => ({ group, label, keys, words, run }));
+  ].map(([group, label, keys, words, run, previewPreset]) => ({ group, label, keys, words, run, ...(previewPreset ? { previewPreset } : {}) }));
   for (const task of tasks) {
     commands.push({
       group: '작업으로 이동', taskId: task.id, label: task.name, keys: agentName(task),
@@ -153,6 +161,52 @@ function paletteCommands() {
 
 let paletteItems = [];
 let paletteIndex = 0;
+let presetPreview = null;
+function getPresetPreview() {
+  if (presetPreview) return presetPreview;
+  if (!window.hermitLookPresets?.createPresetPreviewController || !window.hermitRicing || !window.hermitTerminalConfig) return null;
+  presetPreview = window.hermitLookPresets.createPresetPreviewController({
+    getSnapshot: () => ({
+      ricing: { ...window.hermitRicing.get() },
+      terminal: JSON.parse(JSON.stringify(window.hermitTerminalConfig.get()))
+    }),
+    applyPreview: next => {
+      window.hermitRicing.preview?.(next.ricing);
+      window.hermitTerminalConfig.preview?.(next.terminal);
+    },
+    commitState: next => {
+      window.hermitRicing.update(next.ricing);
+      window.hermitTerminalConfig.replace(next.terminal);
+    }
+  });
+  return presetPreview;
+}
+function applyLookPresetCommand(presetId) {
+  const ctl = getPresetPreview();
+  if (ctl?.isActive() && ctl.activePresetId() === presetId) {
+    ctl.commit();
+    return;
+  }
+  const before = {
+    ricing: { ...window.hermitRicing.get() },
+    terminal: JSON.parse(JSON.stringify(window.hermitTerminalConfig.get()))
+  };
+  const next = window.hermitLookPresets?.applyLookPreset?.(presetId, before);
+  if (!next) return;
+  window.hermitRicing.update(next.ricing);
+  window.hermitTerminalConfig.replace(next.terminal);
+}
+function syncPalettePresetPreview() {
+  const ctl = getPresetPreview();
+  if (!ctl) return;
+  const cmd = paletteItems[paletteIndex];
+  if (cmd?.previewPreset) ctl.preview(cmd.previewPreset);
+  else if (ctl.isActive()) ctl.cancel();
+}
+function cancelPalettePresetPreview() {
+  const ctl = getPresetPreview();
+  if (ctl?.isActive()) ctl.cancel();
+}
 // 최근에 실행한 명령(작업 이동 제외) 8개를 기억해, 검색어가 없을 때 '최근' 묶음으로 맨 위에 보인다.
 const paletteRecentKey = 'hermit-palette-recent-v1';
 function paletteRecent() {
@@ -339,11 +393,14 @@ function renderPalette() {
   paletteInput.setAttribute('aria-activedescendant', paletteItems.length ? 'palette-item-' + paletteIndex : '');
   byId('palette-item-' + paletteIndex)?.scrollIntoView({ block: 'nearest' });
   renderPalettePreview();
+  if (palette.matches(':popover-open')) syncPalettePresetPreview();
 }
 
 function runPaletteCommand(index) {
   const command = paletteItems[index];
   if (!command) return;
+  if (command.previewPreset) getPresetPreview()?.commit();
+  else cancelPalettePresetPreview();
   palette.hidePopover();
   rememberPaletteCommand(command.recentOf ?? command);
   Promise.resolve().then(command.run).catch(report);
@@ -387,6 +444,7 @@ paletteInput.onkeydown = event => {
     runPaletteCommand(paletteIndex);
   } else if (event.key === 'Escape') {
     event.preventDefault();
+    cancelPalettePresetPreview();
     palette.hidePopover();
     if (paletteReturnFocus?.isConnected) paletteReturnFocus.focus();
   }
@@ -394,7 +452,13 @@ paletteInput.onkeydown = event => {
 // 목록의 스크롤바나 빈 곳을 눌러도 입력창 포커스를 잃지 않게 한다(눌렀다고 팔레트가 닫히지 않게).
 palette.addEventListener('mousedown', event => { if (event.target !== paletteInput) event.preventDefault(); });
 paletteInput.onblur = () => requestAnimationFrame(() => {
-  if (!palette.contains(document.activeElement)) palette.hidePopover();
+  if (!palette.contains(document.activeElement)) {
+    cancelPalettePresetPreview();
+    palette.hidePopover();
+  }
+});
+palette.addEventListener('toggle', event => {
+  if (event.newState === 'closed') cancelPalettePresetPreview();
 });
 
 const paletteButton = byId('open-command-palette');
