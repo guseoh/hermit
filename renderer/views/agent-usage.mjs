@@ -262,7 +262,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   function agentPart(provider, active) {
     const meta = PROVIDER_META[provider];
     const entry = effectiveEntry(provider);
-    const sbCfg = window.hermitStatusbar?.getConfig?.() ?? { gaugeStyle: 'block', showReset: true };
+    const sbCfg = window.hermitStatusbar?.getConfig?.() ?? { gaugeStyle: 'text', showReset: true };
     const part = el('span', 'usage-agent');
     part.dataset.provider = provider;
     if (provider === active) part.dataset.active = 'true';

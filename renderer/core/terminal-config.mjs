@@ -786,7 +786,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         pane.imageAddon = new addons.image({
           storageLimit: 32,       // MB 단위 FIFO 캐시 상한(@xterm/addon-image)
           pixelLimit: 16777216,   // 단일 이미지 최대 픽셀 상한(16MP)
-          sixelSupport: true,
+          // 엄격한 CSP(script-src 'self', wasm-unsafe-eval 미허용)에서 Sixel WASM 컴파일 오류를 피하고
+          // 순수 JS 기반 iTerm2 Inline Images(OSC 1337)만 활성화한다.
+          sixelSupport: false,
           iipSupport: true
         });
         pane.terminal.loadAddon(pane.imageAddon);

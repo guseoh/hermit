@@ -73,10 +73,11 @@ test('Ricing v2 Phase 2: agentAccent, canvasTexture, tui-frame, paneGap 6px, sta
   assert.deepEqual(normalizeHidden({ hidden: ['agy', 'bogus'] }), ['agy']);
   const sb = normalizeStatusbarConfig({ hidden: ['agy'] });
   assert.deepEqual(sb.hidden, ['agy']);
-  assert.equal(sb.gaugeStyle, 'block');
+  assert.equal(sb.gaugeStyle, 'text');
   assert.equal(sb.showReset, true);
   assert.deepEqual(sb.left, ['claude', 'codex', 'agy']);
-  assert.equal(normalizeStatusbarConfig({ gaugeStyle: 'invalid', showReset: false }).gaugeStyle, 'block');
+  assert.equal(normalizeStatusbarConfig({ gaugeStyle: 'invalid', showReset: false }).gaugeStyle, 'text');
+  assert.equal(normalizeStatusbarConfig({ gaugeStyle: 'block', showReset: false }).gaugeStyle, 'block');
   assert.equal(normalizeStatusbarConfig({ showReset: false }).showReset, false);
 
   const { isWideWelcomeCols, buildWelcomeSummary } = await load('renderer/views/welcome-tui.mjs');
