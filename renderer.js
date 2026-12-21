@@ -2009,7 +2009,7 @@ async function closeTab(tab, { confirm = true } = {}) {
   }
   if (neighbor?.icon === 'note') window.scratchNotes.show(neighbor);
   else if (wasActive) {
-    const current = area?.current;
+    const current = area?.current === tab ? null : area?.current;
     if (current && !current.panes) { selectTab(null); activateWorkAreaTab(current); }
     else selectTab(current ?? (area ? [...tabs.values()].reverse().find(item => item.workArea?.current === item) : scratchCurrent) ?? null);
   } else {
@@ -2112,7 +2112,8 @@ function flushHiddenPaneAll(pane) {
   if (!joined) return;
   pane.terminal.write(joined, () => {
     api.ptyAck?.(id, joined.length);
-    if (atBottom && pane.terminal) pane.terminal.scrollToBottom();
+    // 쓰기가 끝나기 전에 패인이 닫혔으면(panes에서 빠짐) 해제된 xterm을 건드리지 않는다.
+    if (atBottom && panes.get(id) === pane) pane.terminal.scrollToBottom();
   });
   pane.lastOutputAt = Date.now();
   pane.outputCount = (pane.outputCount ?? 0) + 1;
