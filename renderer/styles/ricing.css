@@ -1085,6 +1085,10 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
 }
 
 /* 상태바 블록 게이지 + 초기화 시간 표시 */
+.usage-5h:has(.usage-reset),
+.usage-week:has(.usage-reset) {
+  grid-template-columns: auto auto auto;
+}
 .usage-block-gauge {
   font-family: var(--mono);
   font-size: var(--text-3xs);
@@ -1102,6 +1106,11 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
 #agent-usage[data-squeeze="tight"] .usage-block-gauge,
 #agent-usage:is([data-squeeze="week"], [data-squeeze="others"], [data-squeeze="tight"]) .usage-reset {
   display: none;
+}
+:root[data-gauge-style="block"] #agent-usage:not([data-squeeze="tight"]) :is(.usage-5h, .usage-week) {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
 }
 :root[data-gauge-style="block"] #agent-usage:not([data-squeeze="tight"]) .usage-mini-bar {
   display: none;

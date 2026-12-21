@@ -13,7 +13,7 @@ export const defaultConfig = Object.freeze({
   hidden: [],
   left: ['claude', 'codex', 'agy'],
   right: ['sleep', 'resource'],
-  gaugeStyle: 'block',
+  gaugeStyle: 'text',
   showReset: true
 });
 
