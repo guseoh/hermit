@@ -423,10 +423,41 @@ function terminalItems() {
       state: 'idle', text: '열지 않음', since: task.activeAt ?? task.createdAt ?? null, timeKind: 'activity', signalAt: 0
     });
   }
+  items.push(...chatItems());
   const distinguished = model.distinguish(items);
   return window.hermitSidebarModel?.markDuplicateRowNames
     ? window.hermitSidebarModel.markDuplicateRowNames(distinguished, model.agentLabel)
     : distinguished;
+}
+
+// B10: 채팅 UI 탭도 같은 항목(작업 중·승인 대기·완료·실패)으로 넣어 응답 필요·현황판·분할 지도가 함께 읽는다.
+// 패인이 없으므로(pane: null) 키 보내기·중단 같은 터미널 동작은 붙지 않는다. 사이드바 줄은 chatSidebarRow가 그린다.
+const chatStateTexts = { working: '작업 중', waiting: '승인 대기', done: '완료', failed: '실패', idle: '대기' };
+function chatItems() {
+  const out = [];
+  for (const ctl of window.hermitAgentChat?.activeChats?.values?.() ?? []) {
+    const tab = ctl.tab;
+    if (!tab?.workArea) continue;
+    const status = ctl.status?.() ?? { state: 'idle' };
+    const info = ctl.getState?.() ?? {};
+    const cwd = info.cwd || tab.cwd || '';
+    const head = cwd ? gitHeadFor(cwd) : null;
+    const projectFolder = cwd ? folderProject(cwd, head) : '';
+    out.push({
+      id: 'chat:' + ctl.chatId, isChat: true, pane: null, tab, task: null, cwd,
+      agent: info.provider || tab.provider || 'custom',
+      project: projectFolder ? projectNameOf(projectFolder) : '', projectFolder,
+      branch: info.branch || head?.branch || '', location: terminalLocation(tab), name: tab.name || '',
+      state: status.state, waitKind: status.waitKind ?? null, text: chatStateTexts[status.state] ?? '',
+      since: status.since ?? null, timeKind: status.state === 'working' || status.state === 'waiting' ? 'elapsed' : 'activity',
+      waitingSince: status.state === 'waiting' ? status.since ?? null : null,
+      unseen: Boolean(status.unseen), signalAt: status.since ?? 0
+    });
+  }
+  return out;
+}
+function chatItemFor(tab) {
+  return chatItems().find(item => item.tab === tab) ?? null;
 }
 
 // 터미널 하나를 모델 값으로(왼쪽 목록·탭 기호·세션 현황이 같은 상태를 읽는다).
@@ -1100,7 +1131,7 @@ function tasksSidebar() {
   const effectivePrefs = (sessionView === 'shells' && showHiddenIdleShells)
     ? { ...rawPrefs, showShells: true, hideIdleShells: false }
     : rawPrefs;
-  const scopedAll = all.filter(item => !projectFilter || projectKey(item.projectFolder || '') === projectFilter);
+  const scopedAll = all.filter(item => !item.isChat && (!projectFilter || projectKey(item.projectFolder || '') === projectFilter));
   const queryMatches = item => !query || [model.agentLabel(item.agent), item.text, item.name, item.project, item.branch, item.location, item.cwd]
     .join(' ').toLowerCase().includes(query);
   const shellsInQuery = scopedAll.filter(item => item.agent === 'shell' && queryMatches(item));
@@ -1148,9 +1179,8 @@ function tasksSidebar() {
   const allActiveChats = [...(window.hermitAgentChat?.activeChats.values() || [])];
   const chatMatchesFilter = ctl => {
     if (terminalStateFilter === 'all') return true;
-    const lastTurn = ctl.turns?.at?.(-1);
-    const st = ctl.streaming ? 'working' : (lastTurn?.status === 'error' ? 'failed' : (lastTurn?.status === 'done' ? 'done' : 'unknown'));
-    if (st === 'unknown') return false;
+    // B10: 채팅 컨트롤러가 계산한 상태로 거른다(예전에는 없는 값 ctl.streaming을 읽어 늘 '알 수 없음'이었다).
+    const st = ctl.status?.().state ?? 'idle';
     return model.filterByState([{ state: st }], terminalStateFilter).length > 0;
   };
   const chats = sessionView === 'shells' ? [] :
@@ -1315,9 +1345,15 @@ function chatSidebarRow(tab) {
   const icon = window.hermitGlyphs?.agentTile(tab.provider,{size:18,tile:true,chat:true});
   if (icon) line.append(icon);
   line.append(title);
+  // B10: 터미널 줄처럼 상태 기호와 상태 글자를 보인다('네이티브 채팅'만 보이던 것).
+  const item = chatItemFor(tab);
+  const state = item?.state ?? 'idle';
+  row.dataset.state = state;
+  if (item?.unseen) row.dataset.unseen = 'true';
+  if (state !== 'idle' && typeof stateGlyph === 'function') line.append(stateGlyph(state, state === 'waiting' ? 'approval' : state));
   const sub = document.createElement('span');
   sub.className = 'terminal-row-sub';
-  sub.textContent = hermitAgents.name(tab.provider) + ' · 네이티브 채팅';
+  sub.textContent = [hermitAgents.name(tab.provider), '채팅', state !== 'idle' ? chatStateTexts[state] : ''].filter(Boolean).join(' · ');
   main.append(line,sub);
   row.append(main);
   return row;
@@ -2194,7 +2230,7 @@ function pickFlowTarget(index) {
   const currentPane = currentTab?.activePane ?? null;
   const currentTask = currentTab?.task ?? actionTask();
   const agentOf = item => item.pane ? (window.hermitTerminalConfig?.runningAgent?.(item.pane) ?? item.pane.launcher) : item.task?.provider;
-  const candidates = terminalItems().filter(item => item.task || hermitAgents.isAgent(agentOf(item)));
+  const candidates = terminalItems().filter(item => !item.isChat && (item.task || hermitAgents.isAgent(agentOf(item))));
   const isCurrent = item => (currentPane && item.pane === currentPane) || (!currentPane && currentTask && item.task === currentTask);
   candidates.sort((a, b) => Number(isCurrent(b)) - Number(isCurrent(a)));
   if (!candidates.length) { status('에이전트가 실행 중인 터미널이나 작업 세션이 없습니다.'); return; }

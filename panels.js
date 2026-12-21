@@ -449,6 +449,8 @@ function tabIcon(tab) {
 function tabState(tab) {
   const item = tab.activePane && typeof paneItem === 'function' ? paneItem(tab.activePane) : null;
   if (item) return item.state;
+  // B10: 채팅 탭은 채팅 컨트롤러의 상태(작업 중·승인 대기·완료·실패)를 탭 기호로 보인다.
+  if (tab.isAgentChat) return window.hermitAgentChat?.activeChats?.get?.(tab.chatId)?.status?.().state ?? 'idle';
   if (tab.task) return taskState(runtime(tab.task));
   const pane = tab.activePane;
   if (!pane) return 'idle';
@@ -463,6 +465,7 @@ function tabState(tab) {
 function tabDisplayState(tab, state = tabState(tab)) {
   const item = tab.activePane && typeof paneItem === 'function' ? paneItem(tab.activePane) : null;
   if (item && window.hermitGlyphs?.glyphState) return window.hermitGlyphs.glyphState(item);
+  if (tab.isAgentChat && state === 'waiting') return 'approval';
   if (state === 'waiting') {
     const liveRun = tab.activePane?.runId && typeof liveRuns !== 'undefined' ? liveRuns.get(tab.activePane.runId) : null;
     const sub = tab.activePane?.detectedWaitKind ?? liveRun?.waitKind ?? (tab.task ? runtime(tab.task)?.waitingKind : null);

@@ -1295,6 +1295,31 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     function setStreaming(on) {
       streaming = on;
       composerBar.sync();
+      notifyChatState();
+    }
+
+    // B10: 채팅도 터미널과 같은 상태(작업 중·승인 대기·완료·실패)로 사이드바·탭 기호·현황판·응답 필요에 보인다.
+    // 완료·실패는 그 탭을 보고 있지 않을 때만 '확인 안 함'으로 남기고, 탭을 열면(onShow) 지운다.
+    let unseenResult = null;
+    let resultAt = 0;
+    function chatStatus() {
+      const last = turns.filter(t => t.role !== 'system').at(-1);
+      if (streaming) {
+        if (timeline.querySelector('.provider-approval[data-state="waiting"]')) return { state: 'waiting', waitKind: 'approval', since: last?.startedAt ?? null };
+        return { state: 'working', since: last?.startedAt ?? null };
+      }
+      if (unseenResult) return { state: unseenResult, since: resultAt || null, unseen: true };
+      return { state: 'idle', since: resultAt || last?.startedAt || null };
+    }
+    function notifyChatState() {
+      window.scheduleTerminalList?.();
+      if (typeof window.refreshTabGlyphs === 'function') requestAnimationFrame(() => window.refreshTabGlyphs());
+    }
+    function markResult(kind) {
+      resultAt = Date.now();
+      const visible = !document.hidden && tab.workArea?.current === tab;
+      unseenResult = visible ? null : kind;
+      notifyChatState();
     }
 
     async function dispatchTurn(rawText, turnAttachments) {
@@ -1418,12 +1443,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           return Boolean(sel && !sel.isCollapsed && timeline.contains(sel.anchorNode));
         })();
         const follow = !hasSelection && isNearBottom(timeline, 40);
-        timeline.append(approvalCard(ev, allowed => api.chatApprove(chatId, ev.requestId, allowed)));
+        timeline.append(approvalCard(ev, allowed => { const sent = api.chatApprove(chatId, ev.requestId, allowed); queueMicrotask(notifyChatState); return sent; }));
+        notifyChatState();
         if (follow) timeline.scrollTop = timeline.scrollHeight;
         return;
       }
       if (ev.type === 'approval-expired') {
         expireApproval(timeline.querySelector(`.provider-approval[data-request-id="${CSS.escape(ev.requestId)}"]`));
+        notifyChatState();
         return;
       }
       const turn = currentTurn;
@@ -1476,6 +1503,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (!turn.assistantText && ev.resultText) turn.assistantText = ev.resultText;
         turn.status = 'done';
         turn.durationMs = ev.durationMs ?? (Date.now() - turn.startedAt);
+        markResult('done');
         setStreaming(false);
         currentTurn = null;
         flushTurnRender(turn);
@@ -1486,6 +1514,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       } else if (ev.type === 'error') {
         turn.status = 'error';
         turn.errorMessage = ev.message || '실행 오류';
+        markResult('failed');
         setStreaming(false);
         currentTurn = null;
         queue.nextReady(chatId, 'failed');
@@ -1709,6 +1738,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       conversationId: chatId,
       provider,
       focusEditor: () => composerBar.focus(),
+      onShow: () => { if (unseenResult) { unseenResult = null; notifyChatState(); } },
       onClose: () => {
         if (renderRafId !== null) { cancelAnimationFrame(renderRafId); renderRafId = null; }
         pendingRenderTurns.clear();
@@ -1719,6 +1749,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         window.hermitSessions?.unwatch?.(chatId);
         if (leadState) api.capForget?.(chatId).catch(() => {});
         activeChats.delete(chatId);
+        notifyChatState();
       }
     };
 
@@ -1778,6 +1809,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       issue: () => issueState,
       addSystemTurn,
       refreshPlanCards,
+      status: chatStatus,
       getState: () => ({ provider, cwd: workCwd, branch: selectedBranch, sessionId: currentSessionId, permissionMode, model: selectedModel, effort: selectedEffort, worktree: useWorktree, issue: issueState }),
       setConfig: patch => {
         if (patch.model !== undefined) selectedModel = patch.model;
