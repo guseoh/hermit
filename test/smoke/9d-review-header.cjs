@@ -15,8 +15,8 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, fixtures })
   const choose = label => evaluate(`[...document.querySelectorAll(".context-menu button")].find(b => b.textContent === ${JSON.stringify(label)}).click(); true`);
   const profiles = await evaluate('localStorage.getItem(runProfilesKey)');
   try {
-    // 통합 탭과 순서(Phase 2~3에서 실행·활동을 앞에 더해 7칸)
-    assert.deepEqual(await evaluate('[...document.querySelectorAll("#results-panel .review-tabs button")].map(b => b.querySelector(".review-tab-label")?.textContent ?? b.firstChild.textContent)'), ['실행', '활동', '결과', '변경', '파일', '검색', 'PR']);
+    // 통합 탭과 순서. 2026-12-21 결정(D2)으로 '활동'은 '실행' 안의 하위 화면이 되어 6칸이다.
+    assert.deepEqual(await evaluate('[...document.querySelectorAll("#results-panel .review-tabs button")].map(b => b.querySelector(".review-tab-label")?.textContent ?? b.firstChild.textContent)'), ['실행', '결과', '변경', '파일', '검색', 'PR']);
     assert.equal(await evaluate('byId("results-scope").value'), 'session', '결과의 기본 범위는 현재 터미널');
 
     await evaluate('window.hermitNotes.setFolder(' + JSON.stringify(vault) + ').then(() => true)');

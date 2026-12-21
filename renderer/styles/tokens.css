@@ -40,8 +40,10 @@
   --brand-shell: #8be4c4;
 
   /* ── Typography Scale (V08.3) ────────────────────────────────────────── */
-  --font-ui: "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
-  --font-code: "Cascadia Mono", Consolas, "Malgun Gothic", monospace;
+  /* V2(2026-12-21 사용자 결정): 글꼴 정본은 번들한 Geist(라틴) + Pretendard(한글). 어두운 테마도 밝은 테마(styles.css --font)와 같은 글꼴을 쓴다.
+     고정폭은 styles.css --mono와 같게 두어 한글을 Pretendard로 채운다. */
+  --font-ui: "Geist", "Pretendard Variable", "Segoe UI Variable Text", "Segoe UI", "Malgun Gothic", sans-serif;
+  --font-code: "Cascadia Mono", "Cascadia Code", "D2Coding", "Pretendard Variable", Consolas, monospace;
   /* 컴팩트 재설계(2026-12-20): 예전 18/14/13/12/14/15px에서 한 단계씩 줄였다. */
   --text-title-size: 16px;
   --text-title-lh: 23px;

@@ -401,14 +401,62 @@ body.collapsed-results-panel .workspace-panel[data-corner-top-right="true"] > .p
   height: 16px;
   flex: none;
 }
+/* D2(2026-12-21): 개수 배지를 보인다. 아이콘 오른쪽 위 작은 알약, 0이거나 비면 숨긴다(dock-rail.mjs가 data-show를 단다). */
 #results-panel .review-tabs .review-tab-count {
-  position: static;
-  inset: auto;
+  position: absolute;
+  top: -5px;
+  right: -8px;
+  inset-inline-start: auto;
   transform: none;
+  display: inline-block;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 3px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-active);
+  color: var(--ink-primary);
+  font-family: var(--mono);
+  font-size: var(--text-3xs);
+  font-weight: 600;
+  line-height: 13px;
+  text-align: center;
+  pointer-events: none;
+}
+#results-panel .review-tabs .review-tab-count:empty,
+#results-panel .review-tabs .review-tab-count[data-show="false"] {
   display: none;
 }
-#results-panel .review-tabs .review-tab-count:empty {
-  display: none;
+#results-panel .review-tabs .review-tab-count[data-kind="pr"] {
+  background: color-mix(in srgb, var(--pr-open) 22%, var(--surface-shell));
+  color: var(--pr-open);
+}
+#results-panel .review-tabs .review-tab-count[data-kind="progress"] {
+  background: color-mix(in srgb, var(--state-working) 20%, var(--surface-shell));
+  color: var(--state-working);
+}
+/* 배지가 있는 탭은 이름과 배지가 겹치지 않게 아이콘 뒤를 조금 띄운다. */
+#results-panel .review-tabs .review-tab-btn:has(.review-tab-count[data-show="true"]) .review-tab-icon {
+  margin-inline-end: 6px;
+}
+/* 활동 하위 화면 머리줄: '‹ 실행' 돌아가기 + 제목. */
+#progress-view .progress-activity-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+#progress-view .progress-activity-back {
+  padding: 1px 6px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: var(--text-xs);
+}
+#progress-view .progress-activity-back:hover {
+  background: var(--surface-hover);
+  color: var(--ink-primary);
 }
 
 /* Compact review target strip (32px single line with pin + active/review split indicator + more) */

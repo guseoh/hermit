@@ -18,6 +18,22 @@ function action(label, click) {
   return button;
 }
 const time = at => new Date(at).toLocaleTimeString('ko-KR');
+// D2(2026-12-21): '활동'은 '실행' 탭 안의 하위 화면이다. 머리줄 왼쪽에 '‹ 실행'을 두어 돌아간다.
+function activityHead(name, provider) {
+  const head = el('div');
+  head.className = 'progress-activity-head';
+  const title = el('div');
+  title.className = 'progress-activity-title';
+  const back = action('‹ 실행', () => setReview('execution'));
+  back.className = 'progress-activity-back';
+  back.title = '실행 화면으로 돌아가기';
+  title.append(back, el('strong', '세션 활동'));
+  const who = el('span', name);
+  const icon = window.hermitGlyphs?.agentTile?.(provider, { size:14, tile:false });
+  if (icon) who.prepend(icon);
+  head.append(title, who);
+  return head;
+}
 let previewKey, previewText;
 async function excerpt(node, name, output) {
   const entry = { kind:'base', base:node.startSha, target:node.headSha, name };
@@ -254,12 +270,7 @@ function draw(force = false) {
     const folderName = (cwd || '').split(/[\\/]/).filter(Boolean).at(-1) || '';
     const branchName = (typeof gitHeadFor === 'function' ? gitHeadFor(cwd)?.branch : '') || '';
     if (mode === 'activity') {
-      const actHead = el('div');
-      actHead.className = 'progress-activity-head';
-      const who = el('span', chat.name);
-      const icon = window.hermitGlyphs?.agentTile?.(chat.provider, { size:14, tile:false });
-      if (icon) who.prepend(icon);
-      actHead.append(el('strong','세션 활동'), who);
+      const actHead = activityHead(chat.name, chat.provider);
       const timeline = el('div');
       timeline.className = 'progress-timeline';
       for (const row of chatActivity.slice(0, 100)) {
@@ -512,13 +523,7 @@ function draw(force = false) {
       }
     }
   } else {
-    const actHead = el('div');
-    actHead.className = 'progress-activity-head';
-    const who = el('span', item.customName || item.task?.name || item.name);
-    const icon = window.hermitGlyphs?.agentTile?.(item.agent || pane.launcher || 'shell', { size:14, tile:false });
-    if (icon) who.prepend(icon);
-    actHead.append(el('strong','세션 활동'), who);
-    body.append(actHead);
+    body.append(activityHead(item.customName || item.task?.name || item.name, item.agent || pane.launcher || 'shell'));
     // R02: 전체·도구·파일·오류 필터 줄
     const filterBar = el('div');
     filterBar.className = 'progress-activity-filters';
