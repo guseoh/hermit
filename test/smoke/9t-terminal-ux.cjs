@@ -151,4 +151,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => 
       return true; })()`).catch(() => {});
     await sleep(300);
   }
+  // 분할 패널의 마지막 탭을 닫아 패널이 떨어져도 포커스는 남은 패널로 간다(닫힌 탭을 다시 골라 닫힌 아래 서랍으로 가던 회귀).
+  const after = JSON.parse(await evaluate(`JSON.stringify({ focused: leaves().filter(leaf => leaf.dataset.focused === "true").length, docked: focusedPanel === terminalDock && byId("floating-terminal").hidden, stale: !!active && !tabs.has(active.id) })`));
+  assert.deepEqual(after, { focused: 1, docked: false, stale: false }, "분할을 닫은 뒤 포커스 패널: " + JSON.stringify(after));
 };

@@ -1142,6 +1142,9 @@ function removeWorkAreaTab(tab) {
   tab.workArea = tab.workspacePanel = null;
   tab.host.remove();
   if (!area.tabs.size && detachWorkspacePanel(area.panel)) {
+    // 뗀 패널의 현재 탭도 비운다. 남겨 두면 closeTab이 닫은 탭을 '다음 탭'으로 다시 골라
+    // (작업 영역이 없으니) 닫힌 아래 서랍으로 포커스가 가고 어느 패널에도 포커스 표시가 없었다.
+    if (area.current === tab) area.current = null;
     onWorkspaceLayoutChanged?.();
     return;
   }
