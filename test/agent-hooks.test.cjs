@@ -23,9 +23,10 @@ before(() => {
 });
 after(() => { server.close(); fs.rmSync(directory, { recursive: true, force: true }); });
 
+// 바쁜 CI에서는 첫 PowerShell을 띄우는 데 20초를 넘기도 한다. 시간이 넘어 끊긴 것은 정상 종료(0)와 구별한다.
 function runHook(event, env, extra = []) {
   return new Promise(resolve => execFile(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, event, ...extra],
-    { env: { ...process.env, ...env }, windowsHide: true, timeout: 20000 }, (error, stdout) => resolve({ code: error?.code ?? 0, stdout })));
+    { env: { ...process.env, ...env }, windowsHide: true, timeout: 60000 }, (error, stdout) => resolve({ code: error ? error.code ?? error.signal ?? 'killed' : 0, stdout })));
 }
 const until = async (check, limit = 4000) => { const start = Date.now(); while (!check() && Date.now() - start < limit) await new Promise(r => setTimeout(r, 50)); return check(); };
 
