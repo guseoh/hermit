@@ -1,70 +1,345 @@
+<div align="center">
+
+<img src="assets/hermit-256.png" alt="Hermit 로고" width="88" height="88" />
+
 # Hermit
 
-<img src="assets/hermit-256.png" alt="" width="64">
+**Git worktree 단위로 AI 에이전트와 Windows 터미널을 오케스트레이션하는 데스크톱 워크벤치**
 
-소라게(hermit crab)가 껍데기(shell)를 바꿔 가며 살듯, 작업마다 worktree를 바꿔 가며 Codex·Claude Code에 일을 맡기는 Windows PowerShell 작업공간이다. (예전 이름: Agent Workbench)
+소라게(*hermit crab*)가 껍데기(*shell*)를 바꿔 가며 살듯,<br />
+작업마다 격리된 worktree와 셸을 오가며 **Claude Code · Codex · Antigravity**에 일을 맡기고, 코드 변경을 한곳에서 검토하세요.
 
-Windows에서 Codex 또는 Claude Code 작업을 시작하고 코드 변경을 나란히 검토하는 Electron 작업공간이다. 터미널 탭에서는 Windows PowerShell 5.1, Codex CLI, 공식 Claude Code CLI를 실행할 수 있다.
+<p>
+  <a href="https://github.com/guseoh/hermit-releases/releases/latest">
+    <img src="https://img.shields.io/github/v/release/guseoh/hermit-releases?label=release&style=flat-square&color=3f3f46" alt="Latest Release" />
+  </a>
+  <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-18181b?style=flat-square" alt="Platform Windows x64" />
+  <img src="https://img.shields.io/badge/shell-PowerShell%205.1%20%7C%207%20%7C%20WSL%20%7C%20Bash-18181b?style=flat-square" alt="Supported Shells" />
+  <img src="https://img.shields.io/badge/agents-Claude%20Code%20%7C%20Codex%20%7C%20agy-18181b?style=flat-square" alt="Supported Agents" />
+  <img src="https://img.shields.io/badge/Electron-45-27272a?style=flat-square&logo=electron&logoColor=fafafa" alt="Electron 45" />
+</p>
 
-![프로젝트·셸 목록, 나란히 분할한 PowerShell 두 개, 오른쪽 변경 패널](docs/images/workspace.png)
+<p>
+  <a href="#주요-기능">주요 기능</a> ·
+  <a href="#시작하기">시작하기</a> ·
+  <a href="#cli--mcp-연동">CLI &amp; MCP</a> ·
+  <a href="#단축키">단축키</a> ·
+  <a href="#아키텍처">아키텍처</a> ·
+  <a href="#개발-및-빌드">개발 · 빌드</a>
+</p>
 
-| 변경 diff | 명령 팔레트 |
-| --- | --- |
+<sub>예전 이름: Agent Workbench</sub>
+
+</div>
+
+<br />
+
+![Hermit 워크스페이스 — 프로젝트·셸 목록, 나란히 분할한 PowerShell 터미널, 오른쪽 Git 변경 검토 패널](docs/images/workspace.png)
+
+| 변경 Diff 검토 | 명령 팔레트 (`Ctrl+Shift+P`) |
+| :---: | :---: |
 | ![변경 파일을 연 한 줄 diff 탭](docs/images/diff.png) | ![명령 팔레트](docs/images/palette.png) |
 
-<sub>화면: v0.1.99, 2026-12-21</sub>
+<p align="center"><sub>화면 기준: v0.1.99 · 2026-12-21</sub></p>
 
-## 실행
+---
 
-1. 프로젝트 폴더에서 npm ci를 실행한다.
-2. npm start로 앱을 연다.
-3. **새 작업**에서 에이전트와 폴더 또는 기존 Git worktree를 선택한다. Codex는 로컬 App Server를 사용하고 Claude 채팅은 설치·로그인된 공식 Windows Claude Code 실행 파일을 사용한다.
-4. 오른쪽 **변경사항**에서 스테이징된 변경, 작업 트리 변경, 새 파일을 열어본다. diff 줄을 선택해 **대화에 첨부**하고 검토 내용을 직접 전송한다.
+## 왜 Hermit인가?
 
-명령 팔레트(`Ctrl+Shift+P`)의 **지난 대화 보기**나 프로젝트 우클릭 메뉴에서 Claude Code·Codex가 이 PC에 남긴 대화를 찾아 읽고, 그 대화를 원래 폴더에서 이어 열 수 있다. 기록은 읽기만 한다.
+여러 AI 코딩 에이전트를 동시에 돌릴 때 생기는 **터미널 파편화**, **브랜치 충돌**, **승인 대기 누락**, **검토 컨텍스트 손실**을 하나의 Windows 네이티브 워크플로우로 정리합니다.
 
-프로젝트·작업 이름·작업 폴더는 로컬에 저장한다. Codex에 첫 요청을 보내기 전에도 작업은 다시 열 수 있다. 요청을 시작한 세션은 Codex가 저장한 대화를 다시 연결하며 최근 30턴을 불러온다. Git 변경사항은 선택 작업 폴더의 로컬 미커밋 변경 기준이다. 여러 세션이 같은 폴더를 쓰면 변경 목록에 함께 나타난다.
+| 단계 | 기존 방식 | Hermit |
+| --- | --- | --- |
+| **격리 실행** | 여러 창을 열어 같은 폴더를 수정하다 충돌 | 프로젝트·작업별 **Git worktree**와 전용 셸/세션 관리 |
+| **상태 파악** | 창을 일일이 눌러 승인 대기·실패 확인 | 사이드바 배지, 상태선, `Ctrl+Shift+J`로 **대기·실패 터미널 즉시 이동** |
+| **코드 검토** | 터미널과 Git GUI·에디터를 왕복 | 우측 패널에서 **스테이징·작업 트리·새 파일 diff** 확인 후 변경 줄을 대화에 첨부 |
+| **자동화·연동** | 셸 출력 긁기·수동 복사/붙여넣기 | 구조화된 **`hermit` CLI** 및 **stdio MCP 서버**로 실행 제어·감사 기록 |
 
-Claude 채팅은 최근 항목 100개를 로컬에 저장하고 이후 요청에서 같은 Claude Code 세션을 재개한다. Claude Code가 도구 승인을 요청하면 채팅에서 이번 실행을 승인하거나 거절할 수 있다. 하단 상태 바는 Codex 한도 사용률과 리셋 시각, Claude가 제공하는 한도 정보와 최근 요청의 토큰 수를 표시한다.
+---
 
-## 터미널
+## 주요 기능
 
-- 탭 줄의 **+** 옆 ▾(새 세션 메뉴)에서 셸이나 에이전트를 고른다. 에이전트 옆에는 남은 한도가 보이고, 눈에 띄게 여유로운 에이전트에는 '추천'이 붙는다. Claude는 PATH와 Windows 기본 설치 위치를 확인한다. 다른 위치에는 **실행 파일 선택**을 사용한다.
-- 탭이나 패널 제목을 가장자리로 끌면 분할할 수 있다. 분할선을 끌거나 방향키로 크기를 조절한다.
-- 터미널 헤더의 **최근 화면** 아이콘에서 활성 화면을 미리 보고 복사한다.
-- 오른쪽 **터미널 결과**에서 완료된 PowerShell 명령을 선택해 복사하거나 TXT로 저장한다. 명령 결과는 패널마다 최근 50개를 메모리에 보관한다.
-- 앱 종료 시 관리 중인 터미널 프로세스가 종료된다. 작업 폴더를 열 때 기존 CLI 인증과 권한 정책이 적용된다.
+### 🤖 멀티 에이전트 워크스페이스 & 채팅
 
-## 여러 프로젝트를 한눈에
+- **Claude Code & Codex 채팅 통합**: Codex는 로컬 App Server를, Claude 채팅은 설치·로그인된 공식 Windows Claude Code 실행 파일을 사용합니다.
+- **Antigravity (`agy`) 터미널 지원**: 터미널 전용 프로필로 `agy` CLI를 나란히 실행하고 상태를 함께 추적합니다.
+- **세션 복원 및 승인 흐름**: 프로젝트·작업 이름·작업 폴더를 로컬에 저장합니다. Codex는 저장된 대화를 다시 연결해 최근 30턴을 불러오고, Claude 채팅은 최근 100개를 로컬에 저장한 뒤 같은 세션을 재개하며 도구 승인·거절을 채팅 안에서 처리할 수 있습니다.
+- **오케스트레이션 & 파이프라인**: 여러 단계의 작업을 선형 DAG 흐름으로 구성·실행하고, 승인·일시정지·재개·취소 상태를 추적할 수 있습니다.
+- **실시간 한도·토큰 상태바**: 하단 상태바에서 Codex 한도 사용률 및 리셋 시각, Claude가 제공하는 한도 정보와 최근 요청의 토큰 수를 한눈에 확인합니다.
+- **기존 CLI 인증 존중**: 작업 폴더를 열 때 로컬에 이미 설정된 CLI 인증과 권한 정책을 그대로 따릅니다.
 
-왼쪽 목록은 열린 터미널을 프로젝트별로 묶어 상태(입력 대기·실패·완료·작업 중)와 함께 보인다. 명령 팔레트의 **세션 현황 보기**를 열면 모든 터미널이 상태별 카드로 나오고, 프로젝트가 둘 이상이면 맨 위에 프로젝트별 요약이 나온다. 요약을 누르면 그 프로젝트의 카드만 남는다.
+### 🖥️ Windows 멀티플렉스 터미널
 
-## 에이전트끼리 이어서 일하기
+- **다양한 셸 자동 감지**: **Windows PowerShell 5.1**, **PowerShell 7 (`pwsh`)**, **WSL** 배포판(Docker 내부 배포판 제외), **Git Bash**, **cmd** 중 설치된 프로필을 자동 탐지합니다. Claude 실행 파일은 PATH와 기본 설치 위치를 확인하며, **실행 파일 선택**으로 직접 지정할 수도 있습니다.
+- **xterm.js + WebGL 가속**: 부드러운 스크롤, 유니코드 11, 검색, 링크(OSC 8/WebLinks), Sixel/이미지 렌더링을 지원합니다.
+- **자유로운 분할과 스크래치 셸**: 상단 터미널 아이콘 또는 <kbd>Ctrl</kbd>+<kbd>`</kbd> 로 하단 도크를 열고, 탭이나 제목을 가장자리로 끌어 분할하거나 방향키·분할선으로 크기를 조절합니다.
+- **명령 블록 & 결과 보관**: PowerShell(5.1 / 7) 프롬프트 통합을 통해 명령 경계 이동, 실패 명령 점프, **최근 화면 미리보기·복사**를 지원합니다. 우측 **터미널 결과** 탭은 완료된 명령을 패널마다 최근 50개까지 메모리에 보관하며 복사·TXT 저장을 제공합니다.
+- **프로세스 생명주기 관리**: 앱 종료 시 관리 중인 터미널 프로세스를 함께 정리합니다.
 
-- **이어받기:** 터미널 메뉴나 팔레트의 **다른 에이전트로 이어받기…**가 원래 요청, 진행 요약, 메모, 최근 검증, Git 변경, 최근 출력, 대기열을 모아 다른 에이전트의 새 세션에 넘긴다. 넘길 항목은 보내기 전에 고르고 고칠 수 있다. 한도가 소진되면 터미널에 전환 단추가 나온다.
-- **검토 맡기기:** 새 세션 메뉴의 **구현 후 다른 에이전트 검토…**나 팔레트의 **다른 에이전트에게 검토 맡기기…**.
-- **오케스트레이션:** 팔레트의 **다단계 오케스트레이션 파이프라인…**에서 여러 단계를 차례로 돌린다. 기본 구성은 구현 → 리뷰, 설계 → 구현 → 리뷰, 구현 → 리뷰 → 테스트 검증, 두 worktree 병렬 구현 → 비교 → 검증이다.
+### 🔍 코드 검토, Git & 내장 뷰어
 
-## 밖에서 다루기: `hermit` 명령과 MCP
+- **오른쪽 6개 검토 탭**: `실행` · `결과` · `변경` · `파일` · `검색` · `PR` 탭과 개수 배지(0이면 숨김)를 제공합니다.
+- **정밀 Diff 검토**: 스테이징된 변경, 작업 트리 변경, 새 파일을 한 줄 / 좌우 보기로 비교하고, diff 줄을 선택해 **대화에 첨부**할 수 있습니다. Git 변경사항은 선택 작업 폴더의 로컬 미커밋 변경 기준이므로 같은 폴더를 공유하는 여러 세션의 변경이 함께 표시됩니다.
+- **PR & Worktree 관리**: Git 브랜치 메뉴, 커밋 박스, PR 탭, 작업 전 체크포인트와 worktree 정리를 지원합니다.
+- **문서·미디어 내장 보기**:
+  - **Markdown 노트**: TipTap 기반 서식(WYSIWYG) 모드와 원본 모드 전환, 플로팅 창 ↔ 메인 탭 최대화
+  - **PDF & 이미지 뷰어**: `pdfjs-dist` 기반 문서 검색·쪽 이동, 이미지 확대·축소·맞춤 전환
 
-설정의 **작업공간 & Worktree → 외부 PowerShell 연결**에서 켠다. 아래 두 권한은 켜기 전에는 꺼져 있다.
+### 🗂️ 5가지 레이아웃 모드
 
-- **외부 제어 허용:** 다른 PowerShell에서 `hermit` 명령으로 터미널에 입력을 보내거나 닫는다. 끈 상태에서는 상태 읽기와 기다리기만 된다.
-- **MCP 서버 허용:** Claude Code·Codex 안의 에이전트가 `hermit_runs`, `hermit_output`, `hermit_wait`, `hermit_input` 같은 도구로 다른 터미널을 다룬다. **Hermit MCP 등록** 단추가 두 CLI에 서버를 등록한다.
+`Ctrl+Shift+L`로 작업 흐름에 맞는 레이아웃을 즉시 전환합니다.
 
-## 자주 쓰는 단축키
-
-| 키 | 동작 |
+| 모드 | 설명 |
 | --- | --- |
-| `Ctrl+Shift+P` / `F1` | 명령 팔레트 |
-| `Ctrl+T` | 새 터미널 탭 |
-| `Ctrl+Shift+D` / `Ctrl+Shift+E` | 오른쪽 / 아래로 분할 |
-| `Ctrl+Shift+A` | 열린 탭 검색 |
-| `Ctrl+Shift+T` | 닫은 탭 다시 열기 |
-| `Ctrl+Shift+Y` | 입력 대기 중인 작업으로 |
-| `Ctrl+Shift+J` | 다음 실패·입력 대기 터미널로 |
-| `Ctrl+Shift+S` | 스니펫 팔레트 |
-| `Ctrl+Shift+Space` | 스마트 컴포저 |
-| `Alt+1` / `Alt+2` | 왼쪽 / 오른쪽 패널 접기 |
+| **Mux** | 분할 터미널 중심의 멀티플렉스 작업 화면 (기본) |
+| **Board** | 실행 중인 전체 에이전트 세션을 한눈에 보는 현황판 |
+| **Mission** | 상단 상태 요약 바와 그리드 배치로 다중 세션·파이프라인 감시 |
+| **Review** | 변경 패널과 diff 탭을 넓게 펼친 코드 검토 집중 모드 |
+| **Deck** | 가로 스크롤 카드형 패인 전환 |
 
-전체 목록과 재지정은 설정의 **단축키 & 상태바**에 있다. 에이전트 CLI가 쓰는 키(`Ctrl+T` 등)는 그 터미널에 포커스가 있을 때 CLI로 간다.
+### 🎨 라이싱 & 커스터마이징
+
+단색·저소음 디자인 원칙([`docs/STYLEGUIDE.md`](docs/STYLEGUIDE.md))을 기본으로 하면서, 원하는 분위기로 폭넓게 꾸밀 수 있습니다.
+
+- **20종 내장 터미널 스킴**: Hermit 어둡게/밝게, Vesper, Tokyo Night, Catppuccin Mocha/Latte, Rosé Pine/Moon, Kanagawa Wave, Everforest Dark, Nord, Ayu Mirage, Poimandres, Dracula, One Dark, Gruvbox Dark, Solarized Dark/Light, Phosphor Green CRT, Amber CRT
+- **9종 룩 프리셋**: 진주 · 그래파이트 · 오션 나이트 · 포레스트 · 선셋 레트로 · 로즈 · 콕핏 TUI · 사이버 CRT · 젠 모노
+- **축 분리 커스터마이징**: 색 세트(7종), 면 세트(5종), 테두리 스타일(line · box · rounded · glow · tui-frame), 캔버스 텍스처, UI 밀도(컴팩트 · 기본 · 여유), 창 재질(Mica · Acrylic), 상태줄 스킨(pipe · powerline · bracket · capsule), PowerShell 프롬프트 테마, 시작 ASCII 배너
+- **정본 글꼴 내장**: `Geist` + `Pretendard Variable` + `D2Coding` + `Symbols Nerd Font`가 앱에 포함되어 있어 별도 설치가 필요 없습니다.
+- **Custom CSS (`user.css`)**: 주석·`@import`·외부 `url()`을 제거하고 64KB 상한으로 정화해 안전하게 적용합니다.
+
+### 🔄 자동 업데이트
+
+- 설치본은 공개 릴리스 저장소([`guseoh/hermit-releases`](https://github.com/guseoh/hermit-releases))를 주기적으로 확인해(시작 10초 뒤, 1시간마다, 복귀·절전 해제 시 최대 15분 간격) 새 버전을 백그라운드로 내려받습니다.
+- 에이전트가 작업 중이거나 승인 대기 중이지 않고 실행 중인 명령·파이프라인이 없으며 **10분 이상 유휴 상태**일 때 조용히 설치 후 재시작합니다.
+- 토스트의 **지금 설치**, 트레이 메뉴의 **업데이트 설치 후 다시 시작**, 또는 앱 종료 시에도 설치할 수 있습니다. 설정에서 자동 업데이트를 끌 수 있으며, `npm start` 개발 실행에서는 확인하지 않습니다.
+
+---
+
+## 시작하기
+
+### 시스템 요구사항
+
+| 항목 | 요구사항 |
+| --- | --- |
+| **OS** | Windows 10 / 11 (x64) |
+| **기본 셸** | Windows PowerShell 5.1 (기본 내장) · PowerShell 7 / WSL / Git Bash (선택) |
+| **에이전트 CLI** | 사용하려는 도구가 로컬에 설치·로그인되어 있어야 함 (Claude Code, Codex, `agy`) |
+| **소스 실행 시** | Node.js 22+ 및 npm |
+
+### 방법 1: 설치 파일로 설치 (권장)
+
+1. [**최신 릴리스 (`guseoh/hermit-releases`)**](https://github.com/guseoh/hermit-releases/releases/latest)에서 `Hermit-Setup-<버전>.exe`를 내려받아 실행합니다.
+   - 사용자 단위 설치라 관리자 권한이 필요 없으며, 설치 경로 변경과 바탕 화면 바로 가기 생성을 지원합니다.
+   > [!NOTE]
+   > 현재 설치 파일에는 코드 서명이 적용되어 있지 않습니다. 처음 실행할 때 Windows SmartScreen이 "알 수 없는 게시자" 경고를 띄우면 **추가 정보 → 실행**을 눌러 진행하세요. 자동 업데이트는 서명 없이도 동작합니다.
+2. 앱이 열리면 **새 작업**에서 에이전트와 폴더(또는 기존 Git worktree)를 선택합니다.
+3. 오른쪽 **변경사항** 탭에서 변경 파일을 열고, 필요한 diff 줄을 선택해 **대화에 첨부**합니다.
+
+### 방법 2: 소스에서 실행
+
+```powershell
+npm ci
+npm start
+```
+
+1. **새 작업**에서 에이전트와 프로젝트 폴더 또는 Git worktree를 선택합니다.
+2. 상단 터미널 아이콘 또는 <kbd>Ctrl</kbd>+<kbd>`</kbd> 로 하단 터미널을 열고 **+** 버튼에서 셸·에이전트와 배치 위치를 고릅니다.
+3. 오른쪽 **변경사항** 탭에서 스테이징·작업 트리·새 파일을 검토하고 바로 대화에 첨부합니다.
+
+---
+
+## CLI & MCP 연동
+
+Hermit은 `ELECTRON_RUN_AS_NODE=1` 모드로 내장 실행되므로 **사용자 PC에 별도 Node.js가 없어도** `hermit` CLI와 stdio MCP 서버를 사용할 수 있습니다. `--json` 옵션을 붙이면 로컬 API 응답을 한 줄 JSON으로 출력합니다.
+
+### 주요 `hermit` CLI 명령
+
+```powershell
+# 연결·실행 서비스·제어 설정 진단
+hermit doctor
+
+# 실행 목록 조회 / 상세 / 출력 스트림 / 대기 / 입력 / 시작 / 취소
+hermit runs
+hermit run <ID>
+hermit run output <ID> --follow
+hermit run wait <ID>
+hermit run input <ID> "npm test"
+hermit run start claude --cwd C:\path\to\repo
+hermit run cancel <ID>
+
+# 사건 구독 · 파이프라인 제어 · 창 포커스
+hermit events --kinds pty,chat --output
+hermit pipeline approve <ID> --node <노드>
+hermit focus <대상> --open
+
+# 권한 제어 · 범위 토큰 · 감사 로그 · 스키마
+hermit control show
+hermit control set mcp on
+hermit token create --name ci-helper --project C:\path\to\repo --allow read,input --expires 1h
+hermit token list
+hermit audit --last 20 --origin mcp
+hermit api schema
+```
+
+> **종료 코드**: `0` 성공 · `1` 실패 · `2` 사용법 · `3` 결과 미확인 · `4` 연결 없음 · `5` 거절 · `6` 충돌 · `124` 시간 초과
+
+### MCP 서버 (`hermit mcp`)
+
+stdio(포트 없음, 줄 단위 JSON-RPC 2.0)로 동작하며 Claude Code·Codex 같은 에이전트가 형제 터미널을 구조화된 도구로 다룰 수 있게 합니다. **기본값은 꺼짐**이며, Hermit 설정 또는 `hermit control set mcp on`으로 켤 때만 도구 호출이 허용됩니다.
+
+| MCP 도구 | 설명 |
+| --- | --- |
+| `hermit_runs` | 터미널·채팅·독립 작업의 실행 목록 조회 |
+| `hermit_inspect` | 특정 실행의 상태 및 종료 코드 확인 |
+| `hermit_output` | 위치 기반(`after`, `limit`) 실행 출력 읽기 |
+| `hermit_wait` | `exit` · `done` · `idle` · `waiting` · `failed` 상태까지 대기 (최대 120초) |
+| `hermit_input` | 실행 중인 터미널에 텍스트 전송 (`input`·`agentPanes` 권한 필요, 자기 자신 제외) |
+| `hermit_start` | 새 `shell` · `claude` · `codex` · `agy` 터미널 열기 (`start` 권한 필요) |
+| `hermit_cancel` | 실행 종료 (자기 자신 제외) |
+| `hermit_events` | 최대 30초 동안 시작·상태·종료·출력 사건 수집 |
+| `hermit_doctor` | 연결·실행 서비스·제어 설정 진단 |
+
+---
+
+## 단축키
+
+모든 단축키는 `keybindings.js`를 단일 소스로 사용하며, **설정 → 단축키 & 상태바**에서 재지정할 수 있습니다. 한글 IME 조합 중이거나 대화상자가 열려 있을 때는 앱 단축키를 가로채지 않습니다.
+
+### 자주 쓰는 단축키
+
+| 단축키 | 동작 | 문맥 |
+| --- | --- | --- |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> / <kbd>F1</kbd> | 명령 팔레트 | 항상 |
+| <kbd>Ctrl</kbd>+<kbd>K</kbd> | 작업으로 이동 | 터미널 외 |
+| <kbd>Ctrl</kbd>+<kbd>T</kbd> | 새 터미널 탭 | 에이전트 CLI 외 |
+| <kbd>Ctrl</kbd>+<kbd>`</kbd> | 스크래치 셸 탭으로 가기·돌아오기 | 항상 |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> / <kbd>E</kbd> | 오른쪽으로 / 아래로 분할 | 항상 |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd> / <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd> | 다음 / 이전 실패·입력 대기 터미널 | 항상 |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Y</kbd> | 입력 대기 중인 작업으로 이동 | 항상 |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> | 지금 터미널·노트·diff를 채팅으로 보내기 | 항상 |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | 레이아웃 모드 전환 | 항상 |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> / <kbd>B</kbd> | Git 변경사항 탭 / 브랜치 메뉴 | 터미널 외 / 항상 |
+| <kbd>Ctrl</kbd>+<kbd>,</kbd> | 설정 허브 열기 | 항상 |
+
+<details>
+<summary><b>더 많은 단축키 보기</b> (탭 이동 · 검토 · 스크롤 · 컨텍스트 키)</summary>
+
+<br />
+
+| 단축키 | 동작 | 문맥 |
+| --- | --- | --- |
+| <kbd>Ctrl</kbd>+<kbd>W</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> | 현재 탭 닫기 (터미널 안에서는 Shift 포함) | 터미널 외 / 항상 |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> | 닫은 탭 다시 열기 | 항상 |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> | 열린 탭 검색 | 항상 |
+| <kbd>Ctrl</kbd>+<kbd>Tab</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd> | 최근 탭 순환 (MRU) | 항상 |
+| <kbd>Ctrl</kbd>+<kbd>1</kbd>~<kbd>9</kbd> | 1~8번째 탭 / 마지막 탭 | 항상 |
+| <kbd>Ctrl</kbd>+<kbd>PageUp</kbd> / <kbd>PageDown</kbd> | 왼쪽 / 오른쪽 탭 (`Shift`로 순서 이동) | 항상 |
+| <kbd>Ctrl</kbd>+<kbd>P</kbd> | 파일 빠른 열기 | 터미널 외 |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> | 작업 폴더 내용 검색 (터미널 안에서는 찾기) | 터미널 외 |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> | 스니펫 팔레트 (`@`로 파일 경로) | 항상 |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> | 스마트 컴포저 열기·닫기 | 항상 |
+| <kbd>Alt</kbd>+<kbd>1</kbd> / <kbd>Alt</kbd>+<kbd>2</kbd> | 왼쪽 / 오른쪽 패널 접기·펼치기 | 항상 |
+| <kbd>Ctrl</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> | 이전 / 다음 명령으로 스크롤 (`Shift`로 실패 명령) | 셸 터미널 |
+| <kbd>F7</kbd> / <kbd>Shift</kbd>+<kbd>F7</kbd> | diff 탭 다음 / 이전 변경 묶음 | diff 탭 |
+| <kbd>Alt</kbd>+<kbd>←</kbd> | 실행 알림·카드로 이동하기 전 자리로 돌아가기 | 이동 직후 |
+
+</details>
+
+---
+
+## 아키텍처
+
+```mermaid
+flowchart LR
+  subgraph UI["Renderer (Vanilla JS + CSS + xterm.js)"]
+    WS["Workspace · Panels · Review"]
+    CORE["renderer/core (State · Ricing · Keymap)"]
+    VIEWS["renderer/views (Chat · Diff · DAG · PDF)"]
+  end
+
+  subgraph MAIN["Electron Main Process"]
+    IPC["main.cjs · preload.cjs"]
+    RT["execution-runtime · agent-hub"]
+    PTY["node-pty · pty-pump · shells"]
+    GIT["git-worktrees · changes · PR"]
+    API["local-api · control-store · audit"]
+  end
+
+  subgraph EXT["Local Tools & External"]
+    SH["PowerShell 5.1/7 · WSL · Git Bash · cmd"]
+    AG["Claude Code · Codex · agy"]
+    CLI["hermit-cli.cjs · mcp-server.cjs"]
+  end
+
+  UI <-->|IPC| MAIN
+  PTY <--> SH
+  RT <--> AG
+  CLI <-->|"Local API / stdio JSON-RPC"| API
+  API <--> RT
+```
+
+### 저장소 구조
+
+```text
+.
+├── main.cjs, preload.cjs       # Electron 메인 프로세스 및 IPC 브리지
+├── main/                       # 실행 런타임, 에이전트 허브, Git/worktree, 원격·MCP·로컬 API
+├── renderer/
+│   ├── core/                   # 순수 상태·규칙 로직 (DOM 없이 node --test로 검증)
+│   ├── views/                  # 채팅, diff, PR, PDF, 설정 허브, 레이아웃 모드 등 화면 모듈
+│   └── styles/                 # 토큰·셸·사이드바·라이싱 등 영역별 스타일시트
+├── hermit-cli.cjs, hermit.ps1  # 외부 CLI 및 PowerShell 진입점
+├── prompt.ps1, agent-hook.ps1  # PowerShell 프롬프트 통합 및 에이전트 훅
+├── vendor-src/ → vendor/       # TipTap 리치 에디터 esbuild 번들
+├── assets/                     # 앱 아이콘 및 내장 글꼴(Geist, Pretendard, D2Coding, Nerd)
+├── test/                       # 단위 시험(190개 파일) 및 Electron UI 스모크
+├── scripts/                    # 아이콘 빌드, 호출 지도, 릴리스 검증·노트 생성 스크립트
+└── docs/                       # 스타일 가이드, 릴리스 문서, 설계·검증 기록
+```
+
+---
+
+## 개발 및 빌드
+
+### npm 스크립트
+
+| 명령 | 설명 |
+| --- | --- |
+| `npm start` | Electron 개발 실행 (`npm ci` 후 사용) |
+| `npm test` | `node --test` 기반 단위 시험 실행 (`test/*.test.cjs`) |
+| `npm run pack` | 설치 파일 없이 `dist/win-unpacked/`에 풀린 형태로 빌드 |
+| `npm run dist` | `dist/Hermit-Setup-<버전>.exe` 설치 파일과 `latest.yml` 생성 |
+| `npm run build:vendor` | `vendor-src/rich-editor.mjs`를 `vendor/rich-editor.js`로 번들링 |
+| `npm run build:icon` | 앱 아이콘 재생성 |
+| `npm run perf` / `perf:regression` | 성능 프로브 및 회귀 점검 |
+| `npm run call-map` | 모듈 호출 지도 갱신 |
+
+### CI & 릴리스 파이프라인
+
+- **PR 검증** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): `windows-latest` / Node 22 환경에서 `npm ci` → `npm test` 자동 실행
+- **자동 릴리스** ([`.github/workflows/release.yml`](.github/workflows/release.yml)): `main` 푸시 시 단위 시험 → 핵심 Electron 스모크 → 버전 자동 증가(`0.1.<run_number + 2>`) → NSIS 설치 파일 빌드·검증 → 공개 저장소 `guseoh/hermit-releases` 배포 (`docs/`, `*.md`, `profile/`만 바뀐 푸시는 제외)
+- **전체 스모크** ([`.github/workflows/smoke-full.yml`](.github/workflows/smoke-full.yml)): 수동 실행용 전체 시나리오 검증
+
+자세한 패키징·자동 업데이트·코드 서명 절차는 [`docs/release.md`](docs/release.md)를 참고하세요.
+
+---
+
+## 데이터 저장 및 보안
+
+- **로컬 데이터 경로**: 앱 데이터와 상태 파일은 `%APPDATA%\powershell-workbench`에 저장됩니다.
+- **권한 기본값**: 외부 제어(`mcp` 포함)는 기본적으로 비활성화되어 있으며, 필요할 때만 설정 또는 `hermit control set`으로 켭니다. 범위 토큰(`HERMIT_TOKEN`)으로 허용 작업·프로젝트·만료 시각을 제한할 수 있고 모든 제어 내역은 `hermit audit`에 기록됩니다.
+- **설치 방식**: `node-pty` 출력 워커와 PowerShell 스크립트(`.ps1`) 호환을 위해 `asar: false`로 패키징하며, `npmRebuild: false`로 prebuild 바이너리를 사용합니다.
+
+---
+
+## 문서 및 고지
+
+- UI 디자인 토큰·컴포넌트·UX 규칙: [`docs/STYLEGUIDE.md`](docs/STYLEGUIDE.md)
+- 패키징·자동 업데이트·코드 서명 가이드: [`docs/release.md`](docs/release.md)
+- 서드파티 라이선스 고지: [`THIRD_PARTY_NOTICES.txt`](THIRD_PARTY_NOTICES.txt) (Orca 디자인 체계 MIT · Lucide icons ISC · Geist / Pretendard SIL OFL 1.1)
+
+<br />
+
+<div align="center">
+  <sub>Private source repository · Public releases via <a href="https://github.com/guseoh/hermit-releases">guseoh/hermit-releases</a></sub>
+</div>
