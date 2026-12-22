@@ -115,10 +115,14 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
   assert.equal(await evaluate('document.querySelector("#terminal-rows .space-group-head")?.dataset.folded'), 'false', 'Space 재클릭으로 펼침');
 
   assert.ok(await evaluate('!!document.querySelector("#terminal-rows .agent-tile svg") && !!document.querySelector("#terminal-rows .terminal-glyph")'), '왼쪽 패널 도구 SVG와 상태 슬롯 렌더링');
-  assert.ok(await evaluate('byId("zoom-control-button")?.textContent.startsWith("Aa ")'), '상태바 Aa 퀵 줌 칩 표시');
+  assert.ok(await evaluate('byId("zoom-control-button")?.textContent.startsWith("Aa ")'), '상태바 Aa 퀵 줌 칩 텍스트 유지');
   assert.equal(await evaluate('getComputedStyle(byId("zoom-control-popover")).display'), 'none', 'Aa 팝오버 닫힘 시 display:none');
-  await evaluate('byId("zoom-control-button").click(); true');
-  assert.ok(await evaluate('byId("zoom-control-popover").matches(":popover-open") && byId("zoom-control-popover").getBoundingClientRect().right <= innerWidth + 1'), 'Aa 팝오버 열림 및 우측 잘림 없음');
+  // Stage 1: 시스템 도구 팝오버(#status-system-button) 또는 직접 showPopover로 글자 크기 팝오버 열기
+  await evaluate('byId("status-system-button").click(); true');
+  await waitFor(() => evaluate('byId("status-system-menu").matches(":popover-open")'), 'system tools menu open');
+  await evaluate('byId("status-system-menu").querySelector(".status-sys-item").click(); true');
+  await waitFor(() => evaluate('byId("zoom-control-popover").matches(":popover-open")'), 'zoom popover open from system menu');
+  assert.ok(await evaluate('byId("zoom-control-popover").getBoundingClientRect().right <= innerWidth + 1'), 'Aa 팝오버 우측 잘림 없음');
   await evaluate('byId("zoom-control-popover").querySelector(".zoom-pop-close").click(); true');
   assert.equal(await evaluate('byId("zoom-control-popover").matches(":popover-open") || getComputedStyle(byId("zoom-control-popover")).display !== "none"'), false, 'Aa 팝오버 X 버튼으로 닫힘');
 
