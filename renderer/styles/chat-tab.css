@@ -58,7 +58,6 @@
   gap: 6px;
   flex: 0 0 auto;
 }
-.chat-perm-select,
 .chat-hdr-btn {
   min-height: 24px;
   height: 24px;
@@ -153,13 +152,6 @@
 }
 :root[data-theme="light"] .chat-user-band {
   background: #eceef2;
-}
-.chat-user-prompt-mark {
-  flex: 0 0 auto;
-  color: var(--muted-foreground);
-  font-family: var(--mono);
-  font-weight: 700;
-  line-height: 1.45;
 }
 .chat-user-content {
   flex: 1 1 140px;

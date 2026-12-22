@@ -415,7 +415,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   document.addEventListener('hermit-agent-hook', event => {
-    const { pane, state, event: hookEvent } = event.detail ?? {};
+    const detail = event instanceof CustomEvent ? event.detail : null;
+    const { pane, state, event: hookEvent } = detail ?? {};
     if (!pane) return;
     if (hookEvent === 'agy-quota') {
       triggerQuotaHit(pane, { provider: 'agy', matched: 'agy-quota', resetText: '' });

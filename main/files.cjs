@@ -41,7 +41,7 @@ async function listDirectory(root, relative = '') {
     .slice(0, maxEntries);
   const items = entries.map(entry => {
     const itemPath = (rel ? rel.split(path.sep).join('/') + '/' : '') + entry.name;
-    return { name: entry.name, path: itemPath, dir: entry.isDirectory() };
+    return { name: entry.name, path: itemPath, dir: entry.isDirectory(), ignored: false };
   });
   const ignored = await ignoredSet(base, items.map(item => item.path + (item.dir ? '/' : '')));
   for (const item of items) item.ignored = ignored.has(item.path) || ignored.has(item.path + '/');

@@ -171,3 +171,33 @@ test('Stage 1 글로벌 상태바 다이어트: pickSummaryUsage 및 statusbar-c
   assert.equal(normalizeStatusbarConfig({ compactUsage: false, showSystemChips: true }).compactUsage, false);
   assert.equal(normalizeStatusbarConfig({ compactUsage: false, showSystemChips: true }).showSystemChips, true);
 });
+
+test('사용량 즉시 표시: 직전 한도 캐시 직렬화·복원 및 초기 빈 상태(updatedAt=0) 덮어쓰기 방지', async () => {
+  const { createInitialLimitsState, mergeLimitsData, readUsageCache, serializeUsageCache } = await load();
+  const now = Date.UTC(2026, 11, 22, 9, 0);
+  const cached = {
+    claude: { provider: 'claude', installed: true, plan: 'Pro', session: { usedPercent: 25, resetsAt: 100 }, weekly: { usedPercent: 40, resetsAt: 200 }, status: 'ok', reason: '', updatedAt: now },
+    codex: { provider: 'codex', installed: true, plan: 'Plus', session: null, weekly: null, status: 'failed', reason: '조회 실패', updatedAt: now },
+    agy: { provider: 'agy', installed: true, plan: null, session: { usedPercent: 10, resetsAt: 300 }, weekly: null, status: 'ok', reason: '', updatedAt: now }
+  };
+  const serialized = serializeUsageCache(cached);
+  const restored = readUsageCache(serialized);
+  assert.equal(restored.claude.status, 'ok');
+  assert.equal(restored.agy.status, 'ok');
+  assert.equal(restored.codex, undefined, '일시 실패 상태는 캐시하지 않는다');
+
+  const hydrated = mergeLimitsData(createInitialLimitsState(), restored);
+  assert.equal(hydrated.claude.session.usedPercent, 25);
+  assert.equal(hydrated.agy.installed, true);
+
+  // 메인 프로세스의 시작 직후 빈 상태(updatedAt: 0)가 캐시 값을 지우지 않아야 한다.
+  const afterInitialGet = mergeLimitsData(hydrated, createInitialLimitsState());
+  assert.equal(afterInitialGet.claude.session.usedPercent, 25);
+  assert.equal(afterInitialGet.claude.updatedAt, now);
+
+  // 새 조회 결과(updatedAt > 0)는 정상적으로 갱신한다.
+  const updated = mergeLimitsData(afterInitialGet, {
+    claude: { provider: 'claude', installed: true, plan: 'Pro', session: { usedPercent: 30, resetsAt: 100 }, weekly: { usedPercent: 42, resetsAt: 200 }, status: 'ok', reason: '', updatedAt: now + 5000 }
+  });
+  assert.equal(updated.claude.session.usedPercent, 30);
+});

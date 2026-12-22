@@ -468,10 +468,10 @@ function createChatRunner({ probe, shellExe, sendEvent, providers=require('./pro
     // .cmd/.bat은 Node 보안 패치(CVE-2024-27980) 때문에 shell: true로 띄운다. 경로는 따옴표로 감싸고(cmd-shell),
     // args에는 고정 플래그와 검사한 값(UUID·허용 문자 모델명)만 넣는다.
     const launch = cmdShellSpawn(spec.command);
-    const child = spawn(launch.command, spec.args, {
+    const child = /** @type {any} */ (spawn(launch.command, spec.args, {
       cwd, windowsHide: true, shell: launch.shell,
       env: { ...process.env, HERMIT_ENV: '1', NO_COLOR: '1', ...pickChatEnv(extraEnv) }
-    });
+    }));
     if (child.stdin) {
       child.stdin.on('error', () => {});
       child.stdin.end(spec.stdin, 'utf8');

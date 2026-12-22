@@ -24,7 +24,7 @@ function locate(root) {
 }
 
 // 서비스 실행: Hermit.exe(개발 실행이면 electron.exe)를 Node로(ELECTRON_RUN_AS_NODE) 분리 실행한다. 이미 있으면 그대로.
-async function ensure({ root, appDir, execPath = process.execPath, appVersion = '0.0.0', env = process.env, timeoutMs = 10000, spawnImpl = spawn, entry } = {}) {
+async function ensure({ root = '', appDir = undefined, execPath = process.execPath, appVersion = '0.0.0', env = process.env, timeoutMs = 10000, spawnImpl = spawn, entry = undefined } = {}) {
   const found = locate(root);
   if (found) return { info: found, started: false };
   fs.mkdirSync(paths(root).folder, { recursive: true, mode: 0o700 });
@@ -55,7 +55,7 @@ function connect(info, { kind = 'cli', version = '0.0.0', origin = null, scoped 
     socket.setEncoding('utf8');
     socket.setNoDelay?.(true);
     const write = message => { if (!closed) socket.write(JSON.stringify(message) + '\n'); };
-    function request(op, data = {}, { scope, expect, id = protocol.newId(), timeout = timeoutMs } = {}) {
+    function request(op, data = {}, { scope = undefined, expect = undefined, id = protocol.newId(), timeout = timeoutMs } = {}) {
       if (closed) return Promise.reject(Object.assign(new Error('연결이 끊겼습니다.'), { code: 'disconnected' }));
       return new Promise((done, fail) => {
         const timer = timeout ? setTimeout(() => { pending.delete(id); fail(Object.assign(new Error('응답 시간 초과'), { code: 'timeout', id })); }, timeout) : null;

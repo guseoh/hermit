@@ -2,188 +2,43 @@
 // 둥근 입력 상자(+ 첨부 / 입력 / ↑ 전송·■ 중단) + 아래 선택 줄(폴더·브랜치·worktree | 모델·추론·권한·컨텍스트 원형 게이지)
 // + 위로 열리는 모델·추론 팝오버(폭 280px) + @멘션·/프리셋·이미지 붙여넣기.
 import { canRestartResume } from '../core/agent-actions.mjs';
-import { defaultSlashPresets, detectTrigger } from '../core/composer-queue.mjs';
 import {
   isValidModelId,
   shouldShowSelectorRow,
   effortOptionsFor,
-  permissionOptionsFor,
   permissionShortLabel,
   formatArgsPreview,
   formatContextChip
 } from '../core/composer-rules.mjs';
+import {
+  capsCache,
+  cliConfigCache,
+  ensureCapabilities,
+  ensureCliConfig,
+  setIcon,
+  makeContextRingSvg,
+  folderBaseName,
+  resolveDisplayWithAlias,
+  modelDisplayLabel,
+  isModelMismatch,
+  effortShortLabel,
+  renderModelLabel,
+  openPermissionMenu
+} from './composer-helpers.mjs';
+import { createComposerSuggest } from './composer-suggest.mjs';
 
-const capsCache = new Map(); // provider -> caps object
-const capsPending = new Map(); // provider -> Promise
-const cliConfigCache = new Map(); // provider -> { at, data }
-const cliConfigPending = new Map(); // provider -> Promise
-const CLI_CONFIG_TTL_MS = 30 * 1000;
-const fileCache = new Map(); // cwd -> { at, files }
+export {
+  ensureCapabilities,
+  ensureCliConfig,
+  makeContextRingSvg,
+  modelDisplayLabel,
+  isModelMismatch,
+  effortShortLabel,
+  renderModelLabel,
+  openPermissionMenu
+};
+
 const branchCache = new Map(); // cwd -> { at, branch }
-
-export function ensureCapabilities(provider, onLoaded) {
-  if (!provider || !['claude', 'codex', 'agy'].includes(provider)) return null;
-  if (capsCache.has(provider)) return capsCache.get(provider);
-  if (!capsPending.has(provider) && typeof window !== 'undefined' && window.workbench?.agentCapabilities) {
-    const p = window.workbench.agentCapabilities(provider).then(res => {
-      capsPending.delete(provider);
-      if (res) capsCache.set(provider, res);
-      onLoaded?.(res);
-      return res;
-    }).catch(() => { capsPending.delete(provider); return null; });
-    capsPending.set(provider, p);
-  }
-  return null;
-}
-
-export function ensureCliConfig(provider, onLoaded) {
-  if (!provider || !['claude', 'codex', 'agy'].includes(provider)) return null;
-  const cached = cliConfigCache.get(provider);
-  if (cached && Date.now() - cached.at < CLI_CONFIG_TTL_MS) return cached.data;
-  if (!cliConfigPending.has(provider) && typeof window !== 'undefined' && window.workbench?.agentCliConfig) {
-    const p = window.workbench.agentCliConfig(provider).then(res => {
-      cliConfigPending.delete(provider);
-      if (res) cliConfigCache.set(provider, { at: Date.now(), data: res });
-      onLoaded?.(res);
-      return res;
-    }).catch(() => { cliConfigPending.delete(provider); return null; });
-    cliConfigPending.set(provider, p);
-  }
-  return cached?.data ?? null;
-}
-
-function setIcon(el, name) {
-  if (typeof window !== 'undefined' && typeof window.setPanelIconSvg === 'function') {
-    window.setPanelIconSvg(el, name);
-  }
-}
-
-export function makeContextRingSvg(pct) {
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', '0 0 16 16');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.classList.add('composer-ctx-ring');
-  const r = 5.5;
-  const c = 2 * Math.PI * r;
-  const track = document.createElementNS(ns, 'circle');
-  track.setAttribute('cx', '8');
-  track.setAttribute('cy', '8');
-  track.setAttribute('r', String(r));
-  track.setAttribute('fill', 'none');
-  track.setAttribute('stroke', 'currentColor');
-  track.setAttribute('stroke-opacity', '0.24');
-  track.setAttribute('stroke-width', '2');
-  svg.append(track);
-  if (Number.isFinite(pct)) {
-    const fill = document.createElementNS(ns, 'circle');
-    fill.setAttribute('cx', '8');
-    fill.setAttribute('cy', '8');
-    fill.setAttribute('r', String(r));
-    fill.setAttribute('fill', 'none');
-    fill.setAttribute('stroke', 'currentColor');
-    fill.setAttribute('stroke-width', '2');
-    fill.setAttribute('stroke-linecap', 'round');
-    const dash = Number(((c * Math.max(0, Math.min(100, pct))) / 100).toFixed(2));
-    fill.setAttribute('stroke-dasharray', `${dash} ${c.toFixed(2)}`);
-    fill.setAttribute('transform', 'rotate(-90 8 8)');
-    svg.append(fill);
-  }
-  return svg;
-}
-
-function folderBaseName(cwd) {
-  if (!cwd) return '폴더 없음';
-  return String(cwd).split(/[\\/]/).filter(Boolean).at(-1) || cwd;
-}
-
-function resolveDisplayWithAlias(provider, modelId, sessionModel = null) {
-  const agents = typeof window !== 'undefined' ? window.hermitAgents : null;
-  const sessions = typeof window !== 'undefined' ? window.hermitSessions : null;
-  let resolved = null;
-  if (agents?.isModelAlias?.(provider, modelId)) {
-    if (sessionModel && agents.inferAliasFromModel?.(provider, sessionModel) === String(modelId).toLowerCase()) {
-      resolved = sessionModel;
-    } else {
-      resolved = sessions?.resolveAlias?.(provider, modelId) ?? null;
-    }
-  }
-  return agents?.displayModel?.(provider, modelId, { resolved }) || modelId;
-}
-
-export function modelDisplayLabel(provider, modelId, session = null, cliConfig = null) {
-  const agents = typeof window !== 'undefined' ? window.hermitAgents : null;
-  const sessionModel = session?.model || null;
-  // A4: 실행 중에는 세션 기록(session.model)을 우선한다.
-  if (sessionModel) {
-    return resolveDisplayWithAlias(provider, sessionModel, sessionModel);
-  }
-  if (!modelId) {
-    if (cliConfig?.model) {
-      return '기본 · ' + resolveDisplayWithAlias(provider, cliConfig.model);
-    }
-    return provider === 'agy' ? 'agy' : 'CLI 기본값';
-  }
-  if (agents?.displayModel) {
-    return resolveDisplayWithAlias(provider, modelId, sessionModel);
-  }
-  const list = agents?.models?.(provider) ?? [];
-  const found = list.find(m => m.id === modelId);
-  return found ? found.label : modelId;
-}
-
-export function isModelMismatch(provider, selectedModel, sessionModel) {
-  if (!selectedModel || !sessionModel) return false;
-  const sel = String(selectedModel).trim().toLowerCase();
-  const ses = String(sessionModel).trim().toLowerCase();
-  if (sel === ses) return false;
-  const agents = typeof window !== 'undefined' ? window.hermitAgents : null;
-  if (agents?.isModelAlias?.(provider, sel)) {
-    return agents.inferAliasFromModel?.(provider, ses) !== sel;
-  }
-  return true;
-}
-
-export function effortShortLabel(effort) {
-  const map = { none: '없음', low: '낮음', medium: '중간', high: '높음', xhigh: '매우 높음', max: '최대' };
-  return effort ? (map[effort] || effort) : '';
-}
-
-export function renderModelLabel(host, label, effort) {
-  const level = effort || '추론 기본';
-  if (host.dataset.model === label && host.dataset.level === level) return;
-  host.dataset.model = label;
-  host.dataset.level = level;
-  const name = document.createElement('span');
-  name.className = 'cmp-model-name';
-  name.textContent = label;
-  const badge = document.createElement('span');
-  badge.className = 'cmp-model-level';
-  badge.textContent = level;
-  host.replaceChildren(name,badge);
-}
-
-// E1: 컴포저 바·에이전트 실행 줄 공용 권한 모드 메뉴.
-export function openPermissionMenu({ anchorEl, mode = 'terminal', getContext, onConfigChange, onSync } = {}) {
-  const ctx = getContext?.() ?? {};
-  const provider = ctx.provider || 'claude';
-  const caps = ensureCapabilities(provider, () => onSync?.());
-  const opts = permissionOptionsFor(provider, caps, mode);
-  const rect = anchorEl?.getBoundingClientRect?.() ?? { left: 120, top: 200 };
-  const entries = opts.map(o => [
-    (ctx.permission === o.value ? '✓ ' : '   ') + o.label + (o.note ? ` (${o.note})` : ''),
-    () => {
-      onConfigChange?.({ permission: o.value, source: 'user' });
-      onSync?.();
-    }
-  ]);
-  window.showContextMenu?.(
-    entries,
-    Math.max(8, rect.left - 80),
-    Math.max(12, rect.top - entries.length * 30 - 16),
-    mode === 'terminal' ? '권한 · 다음 시작 때 적용' : '권한 모드'
-  );
-}
 
 // E1: 컴포저 바·에이전트 실행 줄 공용 모델·추론 팝오버 컨트롤러.
 export function createModelPopoverController({
@@ -1062,9 +917,6 @@ export function createComposerBar({
   placeholder = ''
 } = {}) {
   const attachments = []; // { name, path, kind }
-  let suggestItems = [];
-  let suggestIndex = 0;
-  let activeTrigger = null;
   let localSwitchStatus = null; // { text, kind }
 
   const el = document.createElement('div');
@@ -1309,127 +1161,10 @@ export function createComposerBar({
   }
 
   // ── @멘션 / /슬래시 자동완성 ─────────────────────────────────────────
-  function hideSuggest() {
-    suggestPop.hidden = true;
-    suggestItems = [];
-    activeTrigger = null;
-  }
-
-  async function loadProjectFiles(cwd) {
-    if (!cwd || !window.workbench?.gitListFiles) return [];
-    const cached = fileCache.get(cwd);
-    if (cached && Date.now() - cached.at < 15000) return cached.files;
-    try {
-      const res = await window.workbench.gitListFiles(cwd);
-      const files = Array.isArray(res) ? res : (Array.isArray(res?.files) ? res.files : []);
-      fileCache.set(cwd, { at: Date.now(), files });
-      return files;
-    } catch { return []; }
-  }
-
-  async function resolveDynamicMention(kind, meta) {
-    const ctx = getContext?.() ?? {};
-    const pane = ctx.pane;
-    if (kind === 'diff') {
-      const cwd = ctx.cwd || pane?.promptDirectory || pane?.cwd;
-      if (!cwd || !window.workbench?.gitDiff) return '';
-      try {
-        const res = await window.workbench.gitDiff(cwd);
-        const diffText = String(typeof res === 'string' ? res : (res?.diff ?? res?.text ?? '')).trim();
-        if (!diffText) { window.toast?.('현재 Git 변경사항이 없습니다.', { kind: 'info', timeout: 1800 }); return ''; }
-        return '\n```diff\n' + diffText.slice(0, 4000) + (diffText.length > 4000 ? '\n... (truncated)' : '') + '\n```\n';
-      } catch { return ''; }
-    }
-    if (kind === 'error') {
-      const failed = (pane?.records ?? []).slice().reverse().find(r => r.ok === false && r.output);
-      if (!failed) { window.toast?.('최근 실패한 명령 기록이 없습니다.', { kind: 'info', timeout: 1800 }); return ''; }
-      const summary = window.hermitResultUtils?.extractErrorSummary?.(failed.output) || failed.output.slice(-2000);
-      return `\n\`\`\`text\n# ${failed.label}\n${summary.slice(0, 2500)}\n\`\`\`\n`;
-    }
-    if (kind === 'pane' && meta?.pane) {
-      const buf = meta.pane.terminal?.buffer?.active;
-      if (!buf) return '';
-      const end = buf.baseY + buf.cursorY;
-      const start = Math.max(0, end - 29);
-      const lines = [];
-      for (let i = start; i <= end; i++) {
-        const l = buf.getLine(i);
-        if (l) lines.push(l.translateToString(true));
-      }
-      return `\n\`\`\`text\n# pane: ${meta.label}\n${lines.join('\n').trim()}\n\`\`\`\n`;
-    }
-    return '';
-  }
-
-  async function applySuggestion(item) {
-    if (!activeTrigger) return;
-    const before = textarea.value.slice(0, activeTrigger.start);
-    const after = textarea.value.slice(activeTrigger.end);
-    let insert = item.insert ?? '';
-    if (item.dynamic) insert = await resolveDynamicMention(item.dynamic, item);
-    if (activeTrigger.kind === 'slash') {
-      textarea.value = insert + (after ? ' ' + after : '');
-      textarea.selectionStart = textarea.selectionEnd = textarea.value.length;
-    } else {
-      textarea.value = before + insert + (insert && !insert.endsWith('\n') ? ' ' : '') + after;
-      const nextPos = (before + insert).length + (insert && !insert.endsWith('\n') ? 1 : 0);
-      textarea.selectionStart = textarea.selectionEnd = nextPos;
-    }
-    hideSuggest();
-    textarea.focus();
-  }
-
-  function renderSuggest() {
-    if (!suggestItems.length) { suggestPop.hidden = true; return; }
-    suggestPop.hidden = false;
-    suggestPop.replaceChildren(...suggestItems.map((item, idx) => {
-      const row = document.createElement('button');
-      row.type = 'button';
-      row.className = 'composer-suggest-item';
-      row.setAttribute('role', 'option');
-      row.setAttribute('aria-selected', String(idx === suggestIndex));
-      const k = document.createElement('strong');
-      k.textContent = item.title;
-      const d = document.createElement('span');
-      d.textContent = item.desc || '';
-      row.append(k, d);
-      row.onmousedown = e => { e.preventDefault(); applySuggestion(item); };
-      return row;
-    }));
-  }
-
-  async function updateSuggest() {
-    const trig = detectTrigger(textarea.value, textarea.selectionStart);
-    if (!trig) { hideSuggest(); return; }
-    activeTrigger = trig;
-    const q = trig.query.toLowerCase();
-    if (trig.kind === 'slash') {
-      suggestItems = defaultSlashPresets
-        .filter(p => !q || p.command.toLowerCase().includes(q) || p.label.toLowerCase().includes(q))
-        .map(p => ({ title: p.command, desc: p.label + ' — ' + p.desc, insert: p.prompt }));
-    } else {
-      const ctx = getContext?.() ?? {};
-      const specials = [
-        { title: '@diff', desc: '현재 Git 변경사항 첨부', dynamic: 'diff' },
-        { title: '@error', desc: '최근 실패한 명령 에러 요약 첨부', dynamic: 'error' }
-      ];
-      const cur = ctx.pane;
-      const otherPanes = typeof panes !== 'undefined'
-        ? [...panes.values()].filter(p => p !== cur && p.running).slice(0, 4).map(p => {
-          const label = p.tab?.task?.name ?? p.tab?.name ?? '터미널';
-          return { title: '@pane:' + label, desc: '다른 패인의 최근 30줄 출력 첨부', dynamic: 'pane', pane: p, label };
-        })
-        : [];
-      const cwd = ctx.cwd || cur?.promptDirectory || cur?.cwd;
-      const files = (await loadProjectFiles(cwd))
-        .filter(f => !q || f.toLowerCase().includes(q))
-        .slice(0, 8)
-        .map(f => ({ title: '@' + f, desc: '프로젝트 파일 경로', insert: '@' + f }));
-      suggestItems = [...specials, ...otherPanes].filter(s => !q || s.title.toLowerCase().includes(q)).concat(files).slice(0, 10);
-    }
-    suggestIndex = 0;
-    renderSuggest();
-  }
+  const suggest = createComposerSuggest({ textarea, suggestPop, getContext });
+  const hideSuggest = suggest.hide;
+  const updateSuggest = suggest.update;
+  const resolveDynamicMention = suggest.resolveDynamicMention;
 
   attachBtn.onclick = () => {
     const rect = attachBtn.getBoundingClientRect();
@@ -1589,12 +1324,7 @@ export function createComposerBar({
   textarea.addEventListener('input', () => { updateSuggest(); });
   textarea.addEventListener('keydown', event => {
     if (event.isComposing || event.keyCode === 229 || event.repeat) return;
-    if (!suggestPop.hidden && suggestItems.length) {
-      if (event.key === 'ArrowDown') { event.preventDefault(); suggestIndex = (suggestIndex + 1) % suggestItems.length; renderSuggest(); return; }
-      if (event.key === 'ArrowUp') { event.preventDefault(); suggestIndex = (suggestIndex - 1 + suggestItems.length) % suggestItems.length; renderSuggest(); return; }
-      if (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey)) { event.preventDefault(); applySuggestion(suggestItems[suggestIndex]); return; }
-      if (event.key === 'Escape') { event.preventDefault(); hideSuggest(); return; }
-    }
+    if (suggest.handleKeydown(event)) return;
     if (event.key === 'Escape' && modelPopCtl.isOpen()) {
       event.preventDefault();
       closeModelPopover();

@@ -170,7 +170,7 @@ export function stateIconSvg(state, opts = {}) {
     svg.style.height = opts.size + 'px';
   }
   for (const [tag, attrs] of stateIconNodes(normalized, opts)) {
-    const el = document.createElementNS(ns, tag);
+    const el = document.createElementNS(ns, String(tag));
     for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
     svg.append(el);
   }

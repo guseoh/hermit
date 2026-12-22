@@ -168,7 +168,7 @@ function applyCodexLine(acc, text) {
   }
 }
 
-function createSessionInfoReader({ claudeDir, codexHome, chunkSize = DEFAULT_CHUNK_SIZE } = {}) {
+function createSessionInfoReader({ claudeDir = undefined, codexHome = undefined, chunkSize = DEFAULT_CHUNK_SIZE } = {}) {
   const cache = new Map(); // file -> { size, mtimeMs, offset, acc }
 
   async function resolveFile({ provider, sessionId, cwd, startedAt }) {
@@ -198,7 +198,7 @@ function createSessionInfoReader({ claudeDir, codexHome, chunkSize = DEFAULT_CHU
     return { file, stat, sessionId: inferredId, sessionGuess };
   }
 
-  async function read({ provider, sessionId = null, cwd = '', startedAt = null } = {}) {
+  async function read({ provider = undefined, sessionId = null, cwd = '', startedAt = null } = {}) {
     if (provider !== 'claude' && provider !== 'codex') return null;
     const found = await resolveFile({ provider, sessionId, cwd, startedAt });
     if (!found) return null;

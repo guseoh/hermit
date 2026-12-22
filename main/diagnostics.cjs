@@ -18,7 +18,7 @@ function dataFiles(root) {
   });
 }
 
-function buildReport({ app = {}, versions = process.versions, state = {}, metrics = [], gpu = {}, dataRoot = null, log = '', now = new Date(), home } = {}) {
+function buildReport({ app = /** @type {{ version?: string, packaged?: boolean }} */ ({}), versions = process.versions, state = {}, metrics = [], gpu = {}, dataRoot = null, log = '', now = new Date(), home = undefined } = {}) {
   const lines = (title, items) => ['', '## ' + title, ...items];
   const list = value => Object.entries(value ?? {}).map(([key, item]) => key + ': ' + (item ?? '—'));
   const text = [

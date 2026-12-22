@@ -42,7 +42,7 @@ function createAdapter(provider, registry = runtime, {owner = 'provider', doneSt
   // 정책(설계 §4.4): 출력을 하나라도 받았으면 다시 보내지 않는다. 받기 전 명시적 거절(NOT_ACCEPTED, HTTP 408·429·503)만
   // retry일 때 최대 maxRetries번, 지수 대기(retry-after가 있으면 그만큼, 최대 60초). 끊기면 reconnect(예전 선언 resume 포함)를
   // 지원할 때 마지막 순번부터 최대 maxReconnects번(대기 1·2·4초) 다시 붙고, 아니면 STREAM_DISCONNECTED(결과 미확인)로 끝낸다.
-  async function execute({id, input, session, signal, onEvent, approve, retry=false, maxRetries=2, maxReconnects=3, backoffMs=1000,
+  async function execute({id, input = undefined, session = undefined, signal = undefined, onEvent = undefined, approve = undefined, retry=false, maxRetries=2, maxReconnects=3, backoffMs=1000,
     project=null, sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))}) {
     if (process.env.HERMIT_PROVIDER_ADAPTER === '0') throw new Error('공급자 어댑터가 꺼져 있습니다.');
     if (!id || !capabilities.stream || (session && !capabilities.resume) ||

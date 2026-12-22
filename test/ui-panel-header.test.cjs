@@ -75,3 +75,13 @@ test('Stage 1 크롬 다이어트: 한 줄 패널 머리 오른쪽 도구는 최
   assert.match(panels, /작업 폴더 검색/);
   assert.match(panels, /요청 초안 복사…/);
 });
+
+test('탭 2개 이상일 때 이전 탭이 밀려 사라지지 않도록 유연 축소·최소 폭·스크롤 복원을 유지한다', () => {
+  const shell = read('renderer/styles/shell.css');
+  assert.match(shell, /\.workspace-panel \.pane-tabs \.work-tab \{[^}]*flex: 0 1 auto;[^}]*min-width: 72px;[^}]*max-width: 196px;/);
+  assert.match(shell, /\.workspace-panel \.pane-tabs \.work-tab \.work-tab-select \{[^}]*flex: 1 1 auto;/);
+  const ws = read('renderer/styles/workspace.css');
+  assert.match(ws, /\.pane-tabbar:has\(> \.context-tools\) > \.pane-tabs:has\(\.work-tab:nth-child\(2\)\) \{\s*min-width: min\(55%, 280px\);/);
+  const panels = read('panels.js');
+  assert.match(panels, /if \(max <= 1 && strip\.scrollLeft > 0\) strip\.scrollLeft = 0;/);
+});

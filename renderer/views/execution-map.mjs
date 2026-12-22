@@ -109,7 +109,7 @@ export function showExecutionMap(run, labels = {}, summary = n => n.status) {
   close.onclick = () => dialog.close();
   dialog.onclose = () => {
     dialog.remove();
-    opener?.focus?.();
+    if (opener instanceof HTMLElement) opener.focus();
   };
 
   if (!model.ok) {

@@ -2,6 +2,7 @@
 // Codex(app-server 한도·planType), Claude(OAuth 5h/7d 한도 + 세부 화면의 로컬 기록), Antigravity(소진 감지).
 // 상태바 세그먼트를 누르면 그 에이전트의 탭이 열린다. '전체' 탭은 모든 에이전트를 한눈에 보여 준다.
 export const prefsStorageKey = 'hermit-usage-prefs-v1';
+export const cacheStorageKey = 'hermit-usage-cache-v1';
 
 const AGY_QUOTA_PATTERN = /(?:Individual quota reached|exhausted your quota|RESOURCE_EXHAUSTED|quota exceeded|quota_exceeded)/i;
 const AGY_EXHAUSTED_TTL_MS = 15 * 60 * 1000;
@@ -170,6 +171,62 @@ function compactTokens(value) {
 }
 const formatUsd = value => '$' + Number(value ?? 0).toFixed(value >= 100 ? 0 : 2);
 
+export function createInitialLimitsState() {
+  return {
+    codex: { provider: 'codex', installed: true, plan: null, session: null, weekly: null, status: 'unsupported', reason: '조회 대기 중', updatedAt: 0 },
+    claude: { provider: 'claude', installed: true, plan: null, session: null, weekly: null, status: 'unsupported', reason: '조회 대기 중', updatedAt: 0 },
+    agy: { provider: 'agy', installed: false, plan: null, session: null, weekly: null, status: 'unsupported', reason: '한도 정보 없음', updatedAt: 0 }
+  };
+}
+
+export function mergeLimitsData(current, incoming) {
+  const next = { ...current };
+  if (!incoming || typeof incoming !== 'object') return next;
+  for (const provider of PROVIDERS) {
+    const entry = incoming[provider];
+    if (!entry || typeof entry !== 'object') continue;
+    const prev = next[provider];
+    const incomingAt = Number(entry.updatedAt) || 0;
+    const prevAt = Number(prev?.updatedAt) || 0;
+    // 시작 직후 메인 프로세스의 초기 빈 상태(updatedAt=0)가 직전 캐시 값을 덮어쓰지 않게 지킨다.
+    if (incomingAt === 0 && prevAt > 0) continue;
+    next[provider] = entry;
+  }
+  return next;
+}
+
+export function readUsageCache(raw) {
+  if (!raw) return null;
+  let parsed = raw;
+  if (typeof raw === 'string') {
+    try { parsed = JSON.parse(raw); } catch { return null; }
+  }
+  if (!parsed || typeof parsed !== 'object') return null;
+  const out = {};
+  let found = false;
+  for (const provider of PROVIDERS) {
+    const entry = parsed[provider];
+    if (!entry || typeof entry !== 'object') continue;
+    const updatedAt = Number(entry.updatedAt);
+    if (!Number.isFinite(updatedAt) || updatedAt <= 0) continue;
+    out[provider] = { ...entry, provider, updatedAt };
+    found = true;
+  }
+  return found ? out : null;
+}
+
+export function serializeUsageCache(data) {
+  const out = {};
+  for (const provider of PROVIDERS) {
+    const entry = data?.[provider];
+    if (!entry || !Number.isFinite(entry.updatedAt) || entry.updatedAt <= 0) continue;
+    if (entry.status === 'ok' || entry.status === 'signed-out' || entry.status === 'stale-token' || entry.status === 'missing') {
+      out[provider] = entry;
+    }
+  }
+  return JSON.stringify(out);
+}
+
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const api = window.workbench;
   const popover = document.getElementById('agent-usage-popover');
@@ -181,14 +238,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   } catch {}
   const savePrefs = () => localStorage.setItem(prefsStorageKey, JSON.stringify(prefs));
 
-  let data = {
-    codex: { provider: 'codex', installed: true, plan: null, session: null, weekly: null, status: 'unsupported', reason: '조회 대기 중', updatedAt: 0 },
-    claude: { provider: 'claude', installed: true, plan: null, session: null, weekly: null, status: 'unsupported', reason: '조회 대기 중', updatedAt: 0 },
-    agy: { provider: 'agy', installed: false, plan: null, session: null, weekly: null, status: 'unsupported', reason: '한도 정보 없음', updatedAt: 0 }
+  let data = mergeLimitsData(createInitialLimitsState(), readUsageCache(localStorage.getItem(cacheStorageKey)));
+  const saveCache = () => {
+    try { localStorage.setItem(cacheStorageKey, serializeUsageCache(data)); } catch {}
   };
   let claudeLocal = null;
   let agyExhausted = null; // { model, at }
-  let loading = false;
+  const pendingProviders = new Set();
+  const isLoading = (target = 'all') => (target === 'all' ? pendingProviders.size > 0 : pendingProviders.has(target));
+  let hasAutoRefreshed = false;
   let view = 'all'; // 'all' | 'claude' | 'codex' | 'agy'
   let anchorSegment = null;
   let closedAt = 0;
@@ -445,10 +503,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       renderPopover();
     };
     const refreshBtn = el('button', 'icon-button usage-refresh-btn');
+    const viewLoading = isLoading(view);
     refreshBtn.type = 'button';
     refreshBtn.title = refreshBtn.ariaLabel = view === 'all' ? '모두 다시 조회' : PROVIDER_META[view].name + ' 다시 조회';
-    refreshBtn.disabled = loading;
-    refreshBtn.dataset.spinning = String(loading);
+    refreshBtn.disabled = viewLoading;
+    refreshBtn.dataset.spinning = String(viewLoading);
     if (typeof window.setPanelIcon === 'function') window.setPanelIcon(refreshBtn, 'refresh');
     refreshBtn.onclick = () => refresh(view === 'all' ? { manual: true } : { providers: [view], manual: true });
 
@@ -467,7 +526,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       ? Math.max(0, ...providers.map(provider => effectiveEntry(provider).updatedAt || 0))
       : effectiveEntry(view).updatedAt;
     const ago = formatAgo(latest);
-    if (loading || ago) actions.append(el('span', 'usage-detail-updated', loading ? '조회 중…' : ago + ' 조회'));
+    if (viewLoading || ago) actions.append(el('span', 'usage-detail-updated', viewLoading ? '조회 중…' : ago + ' 조회'));
     actions.append(modeBtn, refreshBtn);
     sub.append(subTitle, actions);
     head.append(tabs);
@@ -650,6 +709,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     placePopover(trigger);
     renderStatusBar();
+    // 아직 한 번도 조회되지 않은 상태면 팝오버를 열 때 즉시 조회를 시작한다.
+    if (!testLocked && PROVIDERS.some(p => effectiveEntry(p).installed !== false && !(effectiveEntry(p).updatedAt > 0))) {
+      refresh();
+    }
   }
 
   popover?.addEventListener('toggle', event => {
@@ -673,21 +736,25 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   let testLocked = false;
   async function refresh(options) {
-    if (loading) return data;
-    loading = true;
-    const refreshingAgy = !options?.providers || options.providers.includes('agy');
-    if (refreshingAgy && options?.manual) agyExhausted = null;
+    const requested = Array.isArray(options?.providers) && options.providers.length
+      ? options.providers.filter(p => PROVIDERS.includes(p))
+      : PROVIDERS;
+    const targets = requested.filter(p => !pendingProviders.has(p));
+    if (!targets.length) return data;
+    for (const p of targets) pendingProviders.add(p);
+    if (targets.includes('agy') && options?.manual) agyExhausted = null;
     rerenderOpen();
     try {
-      const next = await api.agentLimitsRefresh(options);
+      const next = await api.agentLimitsRefresh({ ...(options ?? {}), providers: targets });
       if (next && !testLocked) {
-        data = { ...data, ...next };
+        data = mergeLimitsData(data, next);
         if (next.agy?.status === 'ok') agyExhausted = null;
+        saveCache();
       }
-      await refreshClaudeLocal();
+      if (targets.includes('claude')) await refreshClaudeLocal();
     } catch {}
     finally {
-      loading = false;
+      for (const p of targets) pendingProviders.delete(p);
       renderStatusBar();
       rerenderOpen();
     }
@@ -730,7 +797,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   api.onAgentLimitsUpdated?.(next => {
-    if (next && !testLocked) data = { ...data, ...next };
+    if (next && !testLocked) {
+      data = mergeLimitsData(data, next);
+      saveCache();
+    }
     renderStatusBar();
     rerenderOpen();
   });
@@ -745,12 +815,25 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   });
 
   api.agentLimitsGet?.().then(initial => {
-    if (initial && !testLocked) data = { ...data, ...initial };
+    if (initial && !testLocked) {
+      data = mergeLimitsData(data, initial);
+      saveCache();
+    }
     renderStatusBar();
   }).catch(() => {});
 
-  setTimeout(() => { if (!document.hidden) refresh(); }, 4000);
-  setInterval(() => { if (!document.hidden) refresh(); }, 5 * 60 * 1000);
+  // 시작 직후 바로 조회해 상태바 사용량이 지체 없이 채워지게 한다(이전 4초 고정 지연 제거).
+  // 시작 순간 창이 가려져(hidden) 건너뛴 경우에는 다시 보일 때 바로 조회한다.
+  function triggerInitialRefresh() {
+    if (hasAutoRefreshed || document.hidden || testLocked) return;
+    hasAutoRefreshed = true;
+    refresh();
+  }
+  setTimeout(triggerInitialRefresh, 150);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && !hasAutoRefreshed) triggerInitialRefresh();
+  });
+  setInterval(() => { if (!document.hidden && !testLocked) refresh(); }, 5 * 60 * 1000);
   // 남은 시간 표기("2h", "3분 전")가 낡지 않게 1분마다 다시 그린다.
   setInterval(() => { if (!document.hidden) { renderStatusBar(); rerenderOpen(); } }, 60 * 1000);
 

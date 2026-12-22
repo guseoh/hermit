@@ -16,7 +16,7 @@ const taskPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 const identity = { GIT_AUTHOR_NAME: 'Agent Workbench', GIT_AUTHOR_EMAIL: 'workbench@localhost',
   GIT_COMMITTER_NAME: 'Agent Workbench', GIT_COMMITTER_EMAIL: 'workbench@localhost' };
 
-async function git(cwd, args, { env = {}, input, timeout = 60000 } = {}) {
+async function git(cwd, args, { env = {}, input = undefined, timeout = 60000 } = {}) {
   const options = { env: { ...process.env, GIT_LITERAL_PATHSPECS: '1', ...env }, windowsHide: true, timeout, maxBuffer: 16 * 1024 * 1024 };
   if (input === undefined) return (await exec('git', ['-c', 'core.fsmonitor=false', '-C', cwd, ...args], options)).stdout;
   return new Promise((resolve, reject) => {

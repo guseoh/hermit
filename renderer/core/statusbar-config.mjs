@@ -54,7 +54,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   function apply() {
     for (const node of document.querySelectorAll('[data-statusbar-widget]')) {
-      node.hidden = config.hidden.includes(node.dataset.statusbarWidget);
+      if (node instanceof HTMLElement) node.hidden = config.hidden.includes(node.dataset.statusbarWidget);
     }
     document.documentElement.dataset.gaugeStyle = config.gaugeStyle;
     const bar = document.getElementById('agent-usage');

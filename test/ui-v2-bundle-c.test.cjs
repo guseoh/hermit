@@ -57,7 +57,7 @@ test('C2: 여백 선 범위는 화면에 보이는 부분만, 다음 블록 앞�
 
 test('C2: renderer.js는 패인마다 여백 선을 붙이고, 스타일은 상태색만 쓴다', () => {
   assert.match(read('renderer.js'), /attachCommandSticky\(pane\);\r?\n  window\.hermitCommandGutter\?\.attach\(pane\);/);
-  assert.match(read('index.html'), /renderer\/views\/command-gutter\.mjs/);
+  assert.match(read('renderer/entries/shell.mjs'), /\.\.\/views\/command-gutter\.mjs/);
   const css = read('renderer/styles/ricing.css');
   const from = css.indexOf('/* v2 C2');
   const block = css.slice(from, css.indexOf('@media (prefers-reduced-motion', from));
@@ -108,6 +108,6 @@ test('C4: 프로젝트 머리줄에 worktree 단추, 메뉴에 유휴 셸 닫기
   const ws = require('./workspace-source.cjs').source();
   assert.match(ws, /onWorktree: \(\) => openLaunchDialog\(workAreaFor\(\), group\.folder, \{ worktree: true \}\)/);
   assert.match(ws, /유휴 셸 닫기 \(/);
-  assert.match(read('index.html'), /renderer\/views\/sidebar-cleanup\.mjs/);
+  assert.match(read('renderer/entries/boot.mjs'), /\.\.\/views\/sidebar-cleanup\.mjs/);
   assert.match(read('renderer/styles/terminal-list.css'), /\.space-group-worktree \{ right: 48px; \}/);
 });

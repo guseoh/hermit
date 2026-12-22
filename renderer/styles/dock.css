@@ -4,8 +4,8 @@
  */
 
 /* ── 기본 모양 ── 아래쪽 규칙이 이 묶음을 덮는다. 순서를 바꾸지 않는다. */
-#progress-view h2 { margin-top:10px; letter-spacing:-.4px; }
-#progress-view h3 { display:flex; align-items:center; justify-content:space-between; margin:18px -16px 6px; padding:12px 16px 0; font-size:var(--text-sm); }
+#progress-view h2 { margin-top: 6px; letter-spacing: -.4px; }
+#progress-view h3 { display:flex; align-items:center; justify-content:space-between; margin: 12px -12px 4px; padding: 8px 12px 0; font-size:var(--text-sm); }
 #progress-view h3 button,#progress-view .progress-changes div button,#progress-view .progress-event { background:transparent; border:none; margin:0; padding:4px; }
 #progress-view h3 button { color:var(--muted-foreground); font-size:var(--text-xs); }
 #progress-view .progress-changes div button { display:flex; align-items:center; width:100%; gap:7px; font-size:var(--text-xs); }
@@ -82,7 +82,7 @@
 #results-panel #results-search { border:1px solid var(--border-strong); background:var(--card); border-radius:5px; padding:6px 10px; min-width:0; height:32px; }
 #results-panel .changes-toolbar { padding:6px 12px; }
 #results-panel .change-group { font-size:var(--text-xs); font-weight:600; }
-#results-panel .change-row { min-height:32px; padding-inline:6px; }
+#results-panel .change-row { min-height: 28px; height: auto; padding-inline: 6px; }
 #results-panel .patch-row { font:var(--text-xs)/1.65 var(--mono); }
 #results-panel .patch-row.add { background:color-mix(in srgb,var(--state-done) 13%,var(--canvas)); }
 #results-panel .patch-row.remove { background:color-mix(in srgb,var(--status-failed) 17%,var(--canvas)); }
@@ -147,37 +147,6 @@
   border-bottom: 1px solid var(--line-subtle);
   background: var(--surface-shell);
 }
-#changes-view .changes-tree-bar {
-  padding: 4px 10px;
-  gap: 4px;
-  border-bottom: 1px solid var(--line-subtle);
-  background: var(--surface-shell);
-}
-#changes-view .changes-tree-bar input,
-#changes-view .changes-tree-bar select {
-  height: 26px;
-  min-height: 26px;
-  border: 1px solid var(--line-subtle);
-  border-radius: var(--r-sm);
-  background: var(--surface-card);
-  color: var(--ink-primary);
-  font-size: var(--text-xs);
-}
-#changes-view .changes-tree-bar button {
-  height: 26px;
-  min-height: 26px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--r-xs);
-  background: transparent;
-  color: var(--ink-secondary);
-  font-size: var(--text-xs);
-  box-shadow: none;
-}
-#changes-view .changes-tree-bar button[aria-pressed=true] {
-  background: var(--surface-active);
-  color: var(--ink-primary);
-}
 
 /* File list rows with 5-block diff meter */
 #changes-list {
@@ -191,7 +160,8 @@
   color: var(--ink-secondary);
 }
 #changes-list .change-row {
-  min-height: 32px;
+  min-height: 28px;
+  height: auto;
   padding: 0 6px;
   margin: 1px 0;
   border-radius: var(--r-sm);
@@ -441,8 +411,7 @@
 #files-view .files-tree {
   padding: 6px 8px;
 }
-#files-view .files-tree .files-row,
-#files-view .file-tree-row {
+#files-view .files-tree .files-row {
   min-height: 26px;
   height: 26px;
   padding-left: calc(8px + var(--depth, 0) * 14px);
@@ -453,8 +422,7 @@
   color: var(--ink-muted);
   opacity: 0.72;
 }
-#files-view .files-tree .files-row:hover,
-#files-view .file-tree-row:hover {
+#files-view .files-tree .files-row:hover {
   background: var(--surface-hover);
 }
 #files-view .files-folder-error {
@@ -484,18 +452,6 @@
 #search-view .search-results {
   padding: 6px 10px;
 }
-#search-view .search-file-group {
-  margin-bottom: 10px;
-  border: 1px solid var(--line-subtle);
-  border-radius: var(--r-md);
-  background: var(--surface-card);
-  overflow: hidden;
-}
-#search-view .search-hit {
-  font: var(--text-xs)/1.6 var(--mono);
-  padding: 5px 10px;
-  background: var(--surface-canvas);
-}
 
 #github-view .github-controls {
   padding: 8px 12px;
@@ -519,27 +475,17 @@
   flex-direction: column;
   gap: 8px;
 }
-#github-view .pr-card,
-#github-view .github-pull-row {
-  padding: 10px 12px;
-  border: 1px solid var(--line-subtle);
-  border-radius: var(--r-md);
-  background: var(--surface-card);
-}
-#github-view .pr-card:hover,
-#github-view .github-pull-row:hover {
-  border-color: var(--line-strong);
-  background: var(--surface-hover);
-}
 
 /* ── 4. V06 & R01/R02 Execution DAG & Activity Timeline Polish ─────────── */
+/* 안쪽 여백과 h3·그래프의 음수 여백을 같은 12px로 맞춘다(2px 가로 스크롤 방지). */
 #progress-view {
-  padding: 12px 14px 20px;
+  padding: 8px 12px 16px;
   background: var(--surface-shell);
 }
 #progress-view .progress-graph {
-  margin: 10px -14px 6px;
-  padding: 14px 14px;
+  margin: 10px -12px 6px;
+  margin-inline: -12px;
+  padding: 8px 12px;
   background-color: var(--surface-canvas);
   border-block: 1px solid var(--line-subtle);
 }

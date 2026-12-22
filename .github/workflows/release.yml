@@ -52,6 +52,9 @@ jobs:
       - name: Install
         run: npm ci
 
+      - name: Build renderer bundle
+        run: npm run build:renderer
+
       - name: Test
         run: npm test
 

@@ -18,12 +18,14 @@ export function computePanelDropZone(bodyRect, point, { samePanel = false, sourc
   const nx = Math.max(0, Math.min(1, (point.x - bodyRect.left) / bodyRect.width));
   const ny = Math.max(0, Math.min(1, (point.y - bodyRect.top) / bodyRect.height));
 
+  /** @type {Array<[string, number]>} */
   const distances = [
     ['left', nx / EDGE_X],
     ['right', (1 - nx) / EDGE_X],
     ['up', ny / EDGE_Y],
     ['down', (1 - ny) / EDGE_Y]
-  ].sort((a, b) => a[1] - b[1]);
+  ];
+  distances.sort((a, b) => a[1] - b[1]);
 
   const [closestDir, closestNorm] = distances[0];
   if (closestNorm <= 1) {

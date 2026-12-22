@@ -1,0 +1,172 @@
+// 컴포저 바·에이전트 실행 줄 공용 순수 헬퍼·캐시·권한 메뉴.
+import { permissionOptionsFor } from '../core/composer-rules.mjs';
+
+export const capsCache = new Map(); // provider -> caps object
+const capsPending = new Map(); // provider -> Promise
+export const cliConfigCache = new Map(); // provider -> { at, data }
+const cliConfigPending = new Map(); // provider -> Promise
+const CLI_CONFIG_TTL_MS = 30 * 1000;
+
+export function ensureCapabilities(provider, onLoaded) {
+  if (!provider || !['claude', 'codex', 'agy'].includes(provider)) return null;
+  if (capsCache.has(provider)) return capsCache.get(provider);
+  if (!capsPending.has(provider) && typeof window !== 'undefined' && window.workbench?.agentCapabilities) {
+    const p = window.workbench.agentCapabilities(provider).then(res => {
+      capsPending.delete(provider);
+      if (res) capsCache.set(provider, res);
+      onLoaded?.(res);
+      return res;
+    }).catch(() => { capsPending.delete(provider); return null; });
+    capsPending.set(provider, p);
+  }
+  return null;
+}
+
+export function ensureCliConfig(provider, onLoaded) {
+  if (!provider || !['claude', 'codex', 'agy'].includes(provider)) return null;
+  const cached = cliConfigCache.get(provider);
+  if (cached && Date.now() - cached.at < CLI_CONFIG_TTL_MS) return cached.data;
+  if (!cliConfigPending.has(provider) && typeof window !== 'undefined' && window.workbench?.agentCliConfig) {
+    const p = window.workbench.agentCliConfig(provider).then(res => {
+      cliConfigPending.delete(provider);
+      if (res) cliConfigCache.set(provider, { at: Date.now(), data: res });
+      onLoaded?.(res);
+      return res;
+    }).catch(() => { cliConfigPending.delete(provider); return null; });
+    cliConfigPending.set(provider, p);
+  }
+  return cached?.data ?? null;
+}
+
+export function setIcon(el, name) {
+  if (typeof window !== 'undefined' && typeof window.setPanelIconSvg === 'function') {
+    window.setPanelIconSvg(el, name);
+  }
+}
+
+export function makeContextRingSvg(pct) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.classList.add('composer-ctx-ring');
+  const r = 5.5;
+  const c = 2 * Math.PI * r;
+  const track = document.createElementNS(ns, 'circle');
+  track.setAttribute('cx', '8');
+  track.setAttribute('cy', '8');
+  track.setAttribute('r', String(r));
+  track.setAttribute('fill', 'none');
+  track.setAttribute('stroke', 'currentColor');
+  track.setAttribute('stroke-opacity', '0.24');
+  track.setAttribute('stroke-width', '2');
+  svg.append(track);
+  if (Number.isFinite(pct)) {
+    const fill = document.createElementNS(ns, 'circle');
+    fill.setAttribute('cx', '8');
+    fill.setAttribute('cy', '8');
+    fill.setAttribute('r', String(r));
+    fill.setAttribute('fill', 'none');
+    fill.setAttribute('stroke', 'currentColor');
+    fill.setAttribute('stroke-width', '2');
+    fill.setAttribute('stroke-linecap', 'round');
+    const dash = Number(((c * Math.max(0, Math.min(100, pct))) / 100).toFixed(2));
+    fill.setAttribute('stroke-dasharray', `${dash} ${c.toFixed(2)}`);
+    fill.setAttribute('transform', 'rotate(-90 8 8)');
+    svg.append(fill);
+  }
+  return svg;
+}
+
+export function folderBaseName(cwd) {
+  if (!cwd) return '폴더 없음';
+  return String(cwd).split(/[\\/]/).filter(Boolean).at(-1) || cwd;
+}
+
+export function resolveDisplayWithAlias(provider, modelId, sessionModel = null) {
+  const agents = typeof window !== 'undefined' ? window.hermitAgents : null;
+  const sessions = typeof window !== 'undefined' ? window.hermitSessions : null;
+  let resolved = null;
+  if (agents?.isModelAlias?.(provider, modelId)) {
+    if (sessionModel && agents.inferAliasFromModel?.(provider, sessionModel) === String(modelId).toLowerCase()) {
+      resolved = sessionModel;
+    } else {
+      resolved = sessions?.resolveAlias?.(provider, modelId) ?? null;
+    }
+  }
+  return agents?.displayModel?.(provider, modelId, { resolved }) || modelId;
+}
+
+export function modelDisplayLabel(provider, modelId, session = null, cliConfig = null) {
+  const agents = typeof window !== 'undefined' ? window.hermitAgents : null;
+  const sessionModel = session?.model || null;
+  // A4: 실행 중에는 세션 기록(session.model)을 우선한다.
+  if (sessionModel) {
+    return resolveDisplayWithAlias(provider, sessionModel, sessionModel);
+  }
+  if (!modelId) {
+    if (cliConfig?.model) {
+      return '기본 · ' + resolveDisplayWithAlias(provider, cliConfig.model);
+    }
+    return provider === 'agy' ? 'agy' : 'CLI 기본값';
+  }
+  if (agents?.displayModel) {
+    return resolveDisplayWithAlias(provider, modelId, sessionModel);
+  }
+  const list = agents?.models?.(provider) ?? [];
+  const found = list.find(m => m.id === modelId);
+  return found ? found.label : modelId;
+}
+
+export function isModelMismatch(provider, selectedModel, sessionModel) {
+  if (!selectedModel || !sessionModel) return false;
+  const sel = String(selectedModel).trim().toLowerCase();
+  const ses = String(sessionModel).trim().toLowerCase();
+  if (sel === ses) return false;
+  const agents = typeof window !== 'undefined' ? window.hermitAgents : null;
+  if (agents?.isModelAlias?.(provider, sel)) {
+    return agents.inferAliasFromModel?.(provider, ses) !== sel;
+  }
+  return true;
+}
+
+export function effortShortLabel(effort) {
+  const map = { none: '없음', low: '낮음', medium: '중간', high: '높음', xhigh: '매우 높음', max: '최대' };
+  return effort ? (map[effort] || effort) : '';
+}
+
+export function renderModelLabel(host, label, effort) {
+  const level = effort || '추론 기본';
+  if (host.dataset.model === label && host.dataset.level === level) return;
+  host.dataset.model = label;
+  host.dataset.level = level;
+  const name = document.createElement('span');
+  name.className = 'cmp-model-name';
+  name.textContent = label;
+  const badge = document.createElement('span');
+  badge.className = 'cmp-model-level';
+  badge.textContent = level;
+  host.replaceChildren(name, badge);
+}
+
+// E1: 컴포저 바·에이전트 실행 줄 공용 권한 모드 메뉴.
+export function openPermissionMenu({ anchorEl, mode = 'terminal', getContext, onConfigChange, onSync } = {}) {
+  const ctx = getContext?.() ?? {};
+  const provider = ctx.provider || 'claude';
+  const caps = ensureCapabilities(provider, () => onSync?.());
+  const opts = permissionOptionsFor(provider, caps, mode);
+  const rect = anchorEl?.getBoundingClientRect?.() ?? { left: 120, top: 200 };
+  const entries = opts.map(o => [
+    (ctx.permission === o.value ? '✓ ' : '   ') + o.label + (o.note ? ` (${o.note})` : ''),
+    () => {
+      onConfigChange?.({ permission: o.value, source: 'user' });
+      onSync?.();
+    }
+  ]);
+  window.showContextMenu?.(
+    entries,
+    Math.max(8, rect.left - 80),
+    Math.max(12, rect.top - entries.length * 30 - 16),
+    mode === 'terminal' ? '권한 · 다음 시작 때 적용' : '권한 모드'
+  );
+}

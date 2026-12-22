@@ -73,7 +73,7 @@ function formatLocalTime(ts) {
 }
 
 // 리드 입력창에 채울 Issue 프롬프트(외부 데이터 경고 + 출처 + 전체 "> " 인용 + 펜스 무력화 + 24KB 상한).
-export function issuePrompt(issue, { fetchedAt } = {}) {
+export function issuePrompt(issue, { fetchedAt = undefined } = {}) {
   const data = issue && typeof issue === 'object' ? issue : {};
   const ts = Number.isFinite(fetchedAt) ? fetchedAt : (Number.isFinite(data.fetchedAt) ? data.fetchedAt : Date.now());
   const sourceUrl = sanitizeInline(data.url || '');

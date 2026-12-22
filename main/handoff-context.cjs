@@ -338,8 +338,8 @@ async function collectHandoffContext({
   sessionId = '',
   threadId = '',
   baseBranch = '',
-  claudeConfigDir,
-  codexHomeDir
+  claudeConfigDir = undefined,
+  codexHomeDir = undefined
 } = {}) {
   const git = await collectGitSummary(cwd, baseBranch);
   const omissions=[];

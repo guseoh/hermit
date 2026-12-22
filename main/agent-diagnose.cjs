@@ -72,8 +72,8 @@ function verdict(row) {
 const isFile = file => { try { return fs.statSync(file).isFile(); } catch { return false; } };
 
 // profiles: [{ name, launcher, executable }] (에이전트 프로필 중 실행 파일을 적은 것), activity: { claude: { runs, hooks, lastHookAt } }.
-async function diagnose({ probe, shellExe, home = os.homedir(), env = process.env, profiles = [], activity = {}, hookServer = true,
-  claudeAuthStatus, agyHooksStatus, refresh = false } = {}) {
+async function diagnose({ probe = undefined, shellExe = undefined, home = os.homedir(), env = process.env, profiles = [], activity = {}, hookServer = true,
+  claudeAuthStatus = undefined, agyHooksStatus = undefined, refresh = false } = {}) {
   const rows = [];
   for (const id of agents.ids) {
     const found = await probe(shellExe, id, home, undefined, { refresh }).catch(() => null);
@@ -257,7 +257,7 @@ function writeCapabilitiesCache(cacheFile, data) {
   } catch {}
 }
 
-async function capabilities(provider, { probe, shellExe, home = os.homedir(), cacheFile = null, execHelp = defaultExecHelp, refresh = false } = {}) {
+async function capabilities(provider, { probe = undefined, shellExe = undefined, home = os.homedir(), cacheFile = null, execHelp = defaultExecHelp, refresh = false } = {}) {
   if (!agents.isAgent(provider)) {
     return { provider, installed: false, version: '', file: '', ...unknownCapabilities(), checkedAt: Date.now() };
   }
