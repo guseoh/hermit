@@ -191,13 +191,13 @@ function parseAgyStreamEvent(line) {
   if (step?.step_type !== 'tool') return [];
   const id = 'agy-' + step.step_index;
   const info = step.tool_info ?? {};
-  const events = [{ type: 'tool-start', id, name: step.tool_name || info.name || 'tool',
-    input: JSON.stringify(info.parameters ?? {}).slice(0, 2000) }];
+  const start = { type: 'tool-start', id, name: step.tool_name || info.name || 'tool',
+    input: JSON.stringify(info.parameters ?? {}).slice(0, 2000) };
   if (['DONE','ERROR','FAILED','CANCELLED'].includes(step.state)) {
-    events.push({ type: 'tool-result', id, isError: step.state !== 'DONE' || Boolean(info.error),
-      output: String(info.error || info.output || step.error || '').slice(0, 8000) });
+    return [start, { type: 'tool-result', id, isError: step.state !== 'DONE' || Boolean(info.error),
+      output: String(info.error || info.output || step.error || '').slice(0, 8000) }];
   }
-  return events;
+  return [start];
 }
 
 const streamParsers = { claude: parseClaudeStreamEvent, codex: parseCodexJsonEvent, agy: parseAgyStreamEvent };
@@ -288,6 +288,7 @@ function pickChatEnv(extra) {
 }
 
 function chatProcessEnv(provider, extra, base = process.env, platform = process.platform) {
+  /** @type {NodeJS.ProcessEnv} */
   const env = { ...base, HERMIT_ENV: '1', NO_COLOR: '1', ...pickChatEnv(extra) };
   // 독립 codex exec에는 Desktop 전용 프로비저닝 연결이 없다. 샌드박스 정책과 CLI 인수는 유지한다.
   if (platform === 'win32' && provider === 'codex') delete env.CODEX_WINDOWS_REGISTERED_CORE;
