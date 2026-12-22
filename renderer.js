@@ -788,8 +788,6 @@ function renderAgentSummary(pane, list) {
   const session = item.session;
   const rows = [
     [item.agent, status],
-    ['작업', item.customName || item.task?.name || item.name],
-    ['위치', [item.project,item.branch].filter(Boolean).join(' · ')],
     [session?.modelSource === 'screen' ? '화면 기준' : '세션', [session?.model, session?.effort].filter(Boolean).join(' · ')],
     ['인계', item.handoff?.label],
     ['시작', item.startedAt && new Date(item.startedAt).toLocaleTimeString('ko-KR')],

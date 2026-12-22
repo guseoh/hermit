@@ -42,12 +42,7 @@
 /* ── 가운데: 작업 탭 폭 ──────────────────────────────────────────────── */
 .workspace-panel .pane-tabs .work-tab { min-width: 112px; max-width: 196px; }
 
-/* ── 오른쪽: 세션 카드·실행 보기 ─────────────────────────────────────── */
-#dock-session-card { margin: 6px 8px 2px; padding: 8px 10px; }
-#dock-session-card .dock-session-avatar,
-#dock-session-card .dock-session-avatar .agent-tile { width: 28px; height: 28px; min-width: 28px; }
-#dock-session-card .agent-tile-icon,
-#dock-session-card .agent-tile-icon svg { width: 15px; height: 15px; }
+/* ── 오른쪽: 실행 보기 ─────────────────────────────────────── */
 /* 안쪽 여백과 h3·그래프의 음수 여백을 같은 12px로 맞춘다(예전 14px 대 -16px라 2px 가로 스크롤이 생겼다). */
 #progress-view { padding: 8px 12px 16px; }
 #progress-view h2 { margin-top: 6px; }

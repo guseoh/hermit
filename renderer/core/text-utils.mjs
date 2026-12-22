@@ -129,6 +129,23 @@ export function folderBaseName(cwd, homeDir = '') {
 }
 
 // 같은 탭바에서 이름이 겹칠 때만 가장 작은 빈 번호를 붙인다(예: 'Claude', 'Claude 2').
+// 이름이 같은 탭끼리 구별할 짧은 말. 상위 폴더 → 브랜치 → 에이전트 → 패널 순으로, 자기만 다른 첫 값을 쓴다.
+// items: [{ label, folder, branch, agent, panel }]. 겹치지 않으면 ''.
+export function tabHints(items) {
+  const parentOf = folder => String(folder ?? '').split(/[\\/]/).filter(Boolean).at(-2) ?? '';
+  const groups = new Map();
+  for (const item of items) groups.set(item.label, [...(groups.get(item.label) ?? []), item]);
+  return items.map(item => {
+    const peers = groups.get(item.label);
+    if (peers.length < 2) return '';
+    for (const read of [peer => parentOf(peer.folder), peer => peer.branch, peer => peer.agent, peer => peer.panel]) {
+      const value = read(item);
+      if (value && peers.every(peer => peer === item || read(peer) !== value)) return value;
+    }
+    return item.panel ?? '';
+  });
+}
+
 export function uniqueTabTitle(base, existingNames = []) {
   const label = String(base ?? '').trim() || '터미널';
   const taken = new Set(existingNames);
@@ -159,5 +176,5 @@ export function computeNoteCompactState({ height = 0, currentCompact = false, us
 }
 
 if (typeof window !== 'undefined') {
-  window.hermitTextUtils = { rankFiles, continueList, fileToken, quotePath, extractNoteTitle, shortProfileName, folderBaseName, uniqueTabTitle, markdownKeepsText, NOTE_COLLAPSE_PX, NOTE_HYSTERESIS_PX, computeNoteCompactState };
+  window.hermitTextUtils = { rankFiles, continueList, fileToken, quotePath, extractNoteTitle, shortProfileName, folderBaseName, uniqueTabTitle, tabHints, markdownKeepsText, NOTE_COLLAPSE_PX, NOTE_HYSTERESIS_PX, computeNoteCompactState };
 }

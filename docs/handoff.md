@@ -1,17 +1,30 @@
-# 인수인계: Hermit (0.1.32)
+# 인수인계: Hermit
 
-2026-12-05 기준이다. 12-04 이후의 변경은 아래 "개편과 후속(PR #17~)" 절에 있고, 그 앞 절("UI 개편" 등)은 당시 기준 그대로 둔다. 다음 작업자는 이 문서, `hermit-master-plan.md`(2026-12-21 docs 정리로 삭제)(Stage A~D 결정과 진행 기록), `docs/STYLEGUIDE.md`(디자인 규칙), `docs/release.md`(빌드·배포)를 먼저 읽는다. 0.1.7 이전의 개선 내역은 `docs/history.md`와 이 문서의 git 이력에 있다.
+2026-12-22 기준이다. 버전과 릴리스는 [`guseoh/hermit-releases`](https://github.com/guseoh/hermit-releases/releases)가 정본이다. 12-04 이후의 변경은 아래 "개편과 후속(PR #17~)" 절에 있고, 그 앞 절("UI 개편" 등)은 당시 기준 그대로 둔다. 다음 작업자는 이 문서, `hermit-master-plan.md`(2026-12-21 docs 정리로 삭제)(Stage A~D 결정과 진행 기록), `docs/STYLEGUIDE.md`(디자인 규칙), `docs/release.md`(빌드·배포)를 먼저 읽는다. 0.1.7 이전의 개선 내역은 `docs/history.md`와 이 문서의 git 이력에 있다.
 
 ## 현재 상태
 
 | 항목 | 값 |
 |---|---|
-| 배포 버전 | **0.1.32** ([릴리스](https://github.com/guseoh/hermit-releases/releases/tag/v0.1.32)) |
-| 기준 커밋 | `d46303e` PR #21 병합(외부 제어 에이전트 터미널 분리, 이어받은 첫 요청 설정) |
+| 배포 버전 | [최신 릴리스](https://github.com/guseoh/hermit-releases/releases/latest) |
 | 설치 위치 | `%LOCALAPPDATA%\Programs\Hermit` (사용자 단위 NSIS 설치, 소스 아님) |
-| 소스 저장소 | `C:\Users\guseo\IdeaProjects\powershell-workbench` → `guseoh/hermit`(비공개, 옛 이름 `powershell-workbench` 주소는 GitHub가 넘겨 준다). 릴리스는 공개 `guseoh/hermit-releases` |
+| 소스 저장소 | `C:\Users\guseo\IdeaProjects\powershell-workbench` → `guseoh/hermit`(공개, 옛 이름 `powershell-workbench` 주소는 GitHub가 넘겨 준다). 릴리스는 공개 `guseoh/hermit-releases` |
 | 앱 데이터 | `%APPDATA%\powershell-workbench` (`workbench-state.json`, `claude-history/`, `attachments/` 등). 경로와 appId(`com.guseoh.agent-workbench`), `asar: false`는 바꾸지 않는다 |
 | 커밋 작성자 | `guseoh <81723538+guseoh@users.noreply.github.com>` (다른 이메일 사용 금지) |
+
+## 8단계 정비 (2026-12-22, PR #86~)
+
+| PR | 핵심 |
+|---|---|
+| #86 | 핵심 스모크를 PR 검사로(`test/smoke-core.cjs`), 에이전트 TUI 스크롤 |
+| #87 | 화면 결함 6건과 화면 검사(`zzzz-visual-layout`) |
+| #88 | 렌더러 복구, 오류 로그, 앱 진단 내보내기 |
+| #89 | 터미널 다시 그리기와 시작 직후 조회 비용 |
+| #90 | 지난 대화 보기(`main/transcripts.cjs`, `renderer/views/transcripts.mjs`) |
+| #91 | `workspace.js`·채팅 그리기·세대 CSS 분리, ESLint, 타입 검사 |
+| #92 | 같은 이름 탭 구분, 오른쪽 패널 중복 제거, 설정의 '고급' 묶음, 현황판 프로젝트 요약, 한도 기반 추천, README |
+
+남은 확장 후보: 작업 템플릿, 에이전트 성과 기록, 웹 채팅 왕복.
 
 ## 제품 요약
 
@@ -291,6 +304,6 @@ CI·릴리스는 핵심 시나리오 몇 개만 돌리고, 130개 전체는 수�
 - 출력 중 같은 값 다시 쓰기 제거: '새 출력' 단추(terminal-config.mjs), 도크 레일, 상태 칩, 작업 탭 설명. 가려진 출력 4초 터미널 밖 DOM 변경 31번(전: 8초 892~960번).
 - 렌더러 기본값 일반(DOM). 예전 설정의 `webgl: true`는 `rendererPolicy: 2` 표시로 한 번 옮긴다. WebGL 전용 스모크(11·t07·zz-webgl-idle)는 켜고 시작해 되돌린다.
 - 셸 시작 진단(renderer.js `hermitShellStart`): 3초 넘으면 한 번 알림, 10초째 프롬프트 없으면 '프로필 없이 다시 열기'(main.cjs `paneMeta.noProfile` → `-NoProfile`). 스모크 하네스는 기준을 1e9로 미룬다.
-- 체감 UI(renderer/styles/round3.css): 28px 에이전트 타일·상태 고리, 도크 기본 접힘(한 번 옮김 `hermit-dock-default-v3`), 도크 '지금 터미널' 카드(dock-session-card.mjs), 변경 보기 빈 상태 도구줄 숨김, 같은 실패 알림 묶기(toast `group`).
+- 체감 UI(renderer/styles/round3.css): 28px 에이전트 타일·상태 고리, 도크 기본 접힘(한 번 옮김 `hermit-dock-default-v3`), 도크 '지금 터미널' 카드(2026-12-22에 검토 패널 머리줄로 합침), 변경 보기 빈 상태 도구줄 숨김, 같은 실패 알림 묶기(toast `group`).
 - 성능 래칫: test/smoke/zzz-r3-perf.cjs. 명령 고정 머리(command-sticky)도 바뀔 때만 쓴다. 가려진 출력 4초 터미널 밖 DOM 변경 7번. 낮은 창(600px 이하)에서는 지금 터미널 카드를 숨긴다(t09).
 - 전체 스모크 통과(2026-12-19).

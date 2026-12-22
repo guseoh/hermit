@@ -72,6 +72,13 @@ function card(title, ...children) {
   return box;
 }
 
+// 가끔 바꾸는 항목은 카드 아래 '고급'에 접어 둔다. 설정 검색은 접힌 항목도 찾아 펼친다(applySettingsSearch).
+function advanced(...rows) {
+  const box = el('details', 'settings-hub-advanced');
+  box.append(el('summary', '', '고급 설정 ' + rows.length + '개'), ...rows);
+  return box;
+}
+
 // 이름·설명 + 오른쪽 조절기 한 줄.
 function row(label, hint, control) {
   const line = el('label', 'settings-hub-row settings-hub-field');
@@ -986,30 +993,31 @@ function buildAppearancePane() {
     resetRicing.onclick = () => { window.hermitRicing.reset(); syncRicingControls(); };
     const ricingCard = card(el('span', '', '터미널 꾸미기 & 아이콘 (Ricing Studio)'),
       row('면 세트', '바탕·사이드바·패널 면 색입니다. 스킴 따르기는 터미널 컬러 스킴에서 면을 뽑습니다. 강조색(색 세트)과 따로 고릅니다.', surfaceSeg),
-      row('타이틀바 엠블럼', '왼쪽 상단 시그니처 아이콘 스타일.', emblemSel),
-      row('UI 아이콘 팩', '깨짐 없는 직선 벡터 SVG(기본), Nerd Font 글리프, 또는 순수 ASCII 기호.', iconPackSeg),
       row('UI 크롬 글꼴', '사이드바·탭·버튼 글꼴을 깔끔한 산세리프 또는 터미널 고정폭으로 전환합니다.', chromeFontSeg),
       row('앱 UI 전체 배율', '사이드바·패널·탭 전체 크기를 조절합니다 (85%~125%).', uiZoomSeg),
       row('UI 밀도', '목록 행 높이와 여백 밀도를 조절합니다.', uiDensitySeg),
       row('패인 간격', '분할된 터미널 패인 사이의 여백.', gapSeg),
       row('패인 테두리 스타일', '활성 패인 강조 및 모서리 조형.', borderSeg),
-      row('터미널 캔버스 텍스처', '입력·선택을 방해하지 않는 은은한 도트·주사선·글로우 질감.', textureSeg),
-      row('비활성 패인 흐리기 (%)', '포커스되지 않은 패인의 명도를 살짝 낮춥니다 (0~25%).', dimInput),
-      row('Windows 11 창 재질', 'Mica 또는 Acrylic 반투명 배경 효과.', matSeg),
-      row('터미널 불투명도 (%)', '터미널 화면 불투명도 (80~100%).', opacityInput),
-      row('배경 워터마크', 'userData/backgrounds 폴더로 복사해 안전하게 표시합니다.', bgWatermarkSeg),
-      row('배경 이미지', 'PNG·JPEG·WebP·GIF (8MB 이하).', bgPickWrap),
-      row('배경 불투명도 (%)', '5~35% (가독성 보호).', bgOpacityInput),
-      row('배경 블러 (px)', '0~16px.', bgBlurInput),
-      row('배경 맞춤', '배치 방식.', bgFitSeg),
       row('패널 머리', '한 줄(기본)은 탭 줄 오른쪽에 브랜치와 터미널·채팅·분할 같은 도구를 둡니다. 두 줄은 탭 줄 아래에 폴더·브랜치·도구 줄을 따로 둡니다.', contextSeg),
       row('상태 움직임', '작업 중·승인 대기·안 본 완료 표시와 메뉴 열림에만 움직임을 씁니다. Windows의 애니메이션 끄기 설정을 따릅니다.', motionToggle),
       row('하단 상태줄 스킨', '상태줄 항목 전체의 모양: 세로 선, Powerline 화살표, 괄호, 알약.', statusSeg),
       row('패인 Recap / Action Required 바', '승인 대기·실패 또는 턴 완료 요약을 agent-strip 바로 위에 표시합니다.', recapSeg),
-      row('내장 PowerShell 프롬프트', '새로 여는 PowerShell 5.1/7에 적용되는 프롬프트 테마.', promptSel),
-      row('CLI 테마 브리지', '새 터미널에 HERMIT_THEME·HERMIT_SCHEME·HERMIT_ACCENT·HERMIT_PANE_ID 환경 변수를 전달합니다.', claudeStatusLineBtn),
-      row('시작 화면 ASCII 배너', '빈 패널에 표시되는 터미널 아트 배너.', bannerSel),
-      row('리더(Prefix) 키', '에이전트 CLI와 충돌 없이 패인·탭을 제어하는 2타 리더 키.', prefixSel)
+      advanced(
+        row('타이틀바 엠블럼', '왼쪽 상단 시그니처 아이콘 스타일.', emblemSel),
+        row('UI 아이콘 팩', '깨짐 없는 직선 벡터 SVG(기본), Nerd Font 글리프, 또는 순수 ASCII 기호.', iconPackSeg),
+        row('터미널 캔버스 텍스처', '입력·선택을 방해하지 않는 은은한 도트·주사선·글로우 질감.', textureSeg),
+        row('비활성 패인 흐리기 (%)', '포커스되지 않은 패인의 명도를 살짝 낮춥니다 (0~25%).', dimInput),
+        row('Windows 11 창 재질', 'Mica 또는 Acrylic 반투명 배경 효과.', matSeg),
+        row('터미널 불투명도 (%)', '터미널 화면 불투명도 (80~100%).', opacityInput),
+        row('배경 워터마크', 'userData/backgrounds 폴더로 복사해 안전하게 표시합니다.', bgWatermarkSeg),
+        row('배경 이미지', 'PNG·JPEG·WebP·GIF (8MB 이하).', bgPickWrap),
+        row('배경 불투명도 (%)', '5~35% (가독성 보호).', bgOpacityInput),
+        row('배경 블러 (px)', '0~16px.', bgBlurInput),
+        row('배경 맞춤', '배치 방식.', bgFitSeg),
+        row('내장 PowerShell 프롬프트', '새로 여는 PowerShell 5.1/7에 적용되는 프롬프트 테마.', promptSel),
+        row('CLI 테마 브리지', '새 터미널에 HERMIT_THEME·HERMIT_SCHEME·HERMIT_ACCENT·HERMIT_PANE_ID 환경 변수를 전달합니다.', claudeStatusLineBtn),
+        row('시작 화면 ASCII 배너', '빈 패널에 표시되는 터미널 아트 배너.', bannerSel),
+        row('리더(Prefix) 키', '에이전트 CLI와 충돌 없이 패인·탭을 제어하는 2타 리더 키.', prefixSel))
     );
     ricingCard.querySelector('.settings-hub-card-head')?.append(resetRicing);
     pane.append(ricingCard);
@@ -1309,16 +1317,17 @@ function buildTerminalPane() {
       row('커서 깜빡임', '', blink),
       row('커서를 강조색으로', '꾸미기 색 세트의 강조색을 커서에 씁니다. 커서 색을 직접 바꿨으면 그 색이 먼저입니다.', accentCursor),
       row('글자 대비 보정', '흐린 글자를 바탕 위에서 읽히게(4.5:1) 밝기만 끌어올립니다. 끄면 스킴 색 그대로입니다.', contrastBoost),
-      row('포커스 없을 때 커서', '', inactive),
       row('안쪽 여백', '', padding),
       row('스크롤백', '터미널이 기억하는 줄 수(5,000~100,000)', scrollback),
       row('스크롤바', '얇게는 6px이고, 마우스를 올리면 넓어집니다.', scrollbar),
-      row('GPU 가속(WebGL)', '켜면 GPU로 그립니다. 기본 렌더러가 대부분 같은 속도이고, 색이 많은 전체 화면 TUI는 오히려 더 빠릅니다.', webglControl),
-      row('Unicode 11 글자 폭', '한글·이모지·상자 글자가 겹치거나 밀리지 않게 합니다.', unicode),
-      row('인라인 이미지 (Sixel · iTerm2)', '@xterm/addon-image 지연 로드(미설치 시 자동 폴백, 캐시 32MB · 단일 16MP 상한).', inlineImages),
-      row('전체 화면 앱에서 휠', '켜면 마우스를 쓰지 않는 전체 화면 앱에 휠을 위·아래 화살표로 보냅니다. 휠을 굴릴 때 입력창 내용이 바뀌면 끄세요.', altScroll),
       row('Claude·Codex 휠 속도', 'Hermit 맞춤은 휠 한 칸에 약 3줄로 맞추고 Claude의 휠 가속을 끕니다. CLI에 직접 정한 값을 쓰려면 CLI 설정 그대로를 고르세요. 새로 여는 터미널부터 적용됩니다.', agentWheel),
-      row('스크롤백 보존 (실험)', '앱이 스크롤백 지우기를 보내도 무시합니다. 위로 올려 읽던 내용이 사라질 때 켜 보세요.', keepScrollback)),
+      advanced(
+        row('포커스 없을 때 커서', '', inactive),
+        row('GPU 가속(WebGL)', '켜면 GPU로 그립니다. 기본 렌더러가 대부분 같은 속도이고, 색이 많은 전체 화면 TUI는 오히려 더 빠릅니다.', webglControl),
+        row('Unicode 11 글자 폭', '한글·이모지·상자 글자가 겹치거나 밀리지 않게 합니다.', unicode),
+        row('인라인 이미지 (Sixel · iTerm2)', '@xterm/addon-image 지연 로드(미설치 시 자동 폴백, 캐시 32MB · 단일 16MP 상한).', inlineImages),
+        row('전체 화면 앱에서 휠', '켜면 마우스를 쓰지 않는 전체 화면 앱에 휠을 위·아래 화살표로 보냅니다. 휠을 굴릴 때 입력창 내용이 바뀌면 끄세요.', altScroll),
+        row('스크롤백 보존 (실험)', '앱이 스크롤백 지우기를 보내도 무시합니다. 위로 올려 읽던 내용이 사라질 때 켜 보세요.', keepScrollback))),
     card('복사·붙여넣기와 마우스',
       row('선택하면 복사', '', copyOnSelect),
       row('스마트 Ctrl+C', '선택한 글이 있으면 복사, 없으면 중단 신호', smartCopy),
@@ -1815,16 +1824,17 @@ function buildWorkspacePane(serviceFieldset) {
   pane.append(card('외부 PowerShell 연결',
     profileRow,
     row('외부 제어 허용', 'hermit agent·send·close로 터미널에 입력을 보내거나 닫습니다. 끄면 상태 읽기·wait만 됩니다(기본).', externalControl),
-    row('에이전트 터미널도 허용', '켜면 에이전트가 도는 터미널에도 입력·닫기를 받습니다. 앱 안의 에이전트도 연결 파일을 읽을 수 있어, 켜 두면 한 에이전트가 다른 에이전트의 승인 화면에 입력할 수 있습니다(기본 꺼짐).', externalAgents),
-    row('독립 작업 시작·취소 허용', 'hermit job start·submit·approve·cancel을 받습니다. 끄면 목록·조회만 됩니다(기본 켬, 예전과 같음).', jobsControl),
-    row('실행 시작 허용', 'hermit run start로 새 Hermit 터미널을 엽니다. 창이 꺼져 있으면 실행 서비스가 띄우고, 창을 켜면 탭으로 받아들입니다(기본 꺼짐).', startControl),
-    row('파이프라인 제어 허용', 'hermit pipeline cancel·approve·resume으로 파이프라인·DAG를 다룹니다. 창이 켜져 있어야 합니다(기본 꺼짐).', pipelinesControl),
     row('MCP 서버 허용', 'Claude Code·Codex 안의 에이전트가 hermit_runs·hermit_output·hermit_wait·hermit_input 같은 도구로 터미널을 다룹니다. 입력·시작은 위 허용을 따로 따르고, 자기 터미널에는 입력할 수 없습니다(기본 꺼짐).', mcpControl),
     row('Hermit MCP 등록', 'claude mcp add·codex mcp add로 사용자 범위에 hermit 서버를 넣습니다(누를 때만). 설정 파일을 직접 고치지 않습니다.', mcpControls),
     controlNote,
-    row('최근 외부 제어', 'CLI·MCP·범위 토큰이 터미널·파이프라인을 건드린 기록입니다(hermit audit). 입력한 글은 남기지 않습니다.', auditList),
-    row('범위 토큰', '스크립트·에이전트에 프로젝트·권한을 좁혀 넘기는 토큰입니다(hermit token). 같은 계정의 프로그램을 막는 보안 경계는 아닙니다.', tokenList),
-    row('Hermit 오케스트레이션 Skill', '에이전트가 HERMIT_ENV=1 가드를 확인하고 hermit agent prompt/wait로 협업하도록 공식 SKILL.md를 설치합니다.', skillControls),
+    advanced(
+      row('에이전트 터미널도 허용', '켜면 에이전트가 도는 터미널에도 입력·닫기를 받습니다. 앱 안의 에이전트도 연결 파일을 읽을 수 있어, 켜 두면 한 에이전트가 다른 에이전트의 승인 화면에 입력할 수 있습니다(기본 꺼짐).', externalAgents),
+      row('독립 작업 시작·취소 허용', 'hermit job start·submit·approve·cancel을 받습니다. 끄면 목록·조회만 됩니다(기본 켬, 예전과 같음).', jobsControl),
+      row('실행 시작 허용', 'hermit run start로 새 Hermit 터미널을 엽니다. 창이 꺼져 있으면 실행 서비스가 띄우고, 창을 켜면 탭으로 받아들입니다(기본 꺼짐).', startControl),
+      row('파이프라인 제어 허용', 'hermit pipeline cancel·approve·resume으로 파이프라인·DAG를 다룹니다. 창이 켜져 있어야 합니다(기본 꺼짐).', pipelinesControl),
+      row('최근 외부 제어', 'CLI·MCP·범위 토큰이 터미널·파이프라인을 건드린 기록입니다(hermit audit). 입력한 글은 남기지 않습니다.', auditList),
+      row('범위 토큰', '스크립트·에이전트에 프로젝트·권한을 좁혀 넘기는 토큰입니다(hermit token). 같은 계정의 프로그램을 막는 보안 경계는 아닙니다.', tokenList),
+      row('Hermit 오케스트레이션 Skill', '에이전트가 HERMIT_ENV=1 가드를 확인하고 hermit agent prompt/wait로 협업하도록 공식 SKILL.md를 설치합니다.', skillControls)),
     el('p', 'settings-hub-empty', 'Zellij(0.44 이상, Windows 지원)를 쓰면 hermit zellij가 왼쪽에 상태 목록을 둔 배치를 만듭니다(실험).')));
   // 프리셋 공유(Phase 5, F21): 파이프라인 프리셋·역할, 저장된 배치, 터미널 프로필을 JSON 파일로 내보내고 가져온다.
   const shareBox = el('div', 'settings-hub-inline preset-share');
@@ -2418,9 +2428,11 @@ function initSettingsHub() {
       for (const paneEl of elements) {
         const rows = paneEl.querySelectorAll('.settings-hub-row, .app-setting-row');
         const cards = paneEl.querySelectorAll('.settings-hub-card, fieldset');
+        const folds = paneEl.querySelectorAll('.settings-hub-advanced');
         if (!tokens.length) {
           for (const r of rows) r.hidden = false;
           for (const c of cards) c.hidden = false;
+          for (const box of folds) { box.hidden = false; if (box.dataset.searchOpened) { box.open = false; delete box.dataset.searchOpened; } }
           paneEl.hidden = id !== activeTab;
           continue;
         }
@@ -2432,6 +2444,11 @@ function initSettingsHub() {
           const hit = matchesSettingsQuery(haystack, alternatives);
           r.hidden = !hit;
           if (hit) anyInPane = true;
+        }
+        // 접힌 '고급'에서 찾았으면 펼쳐 보이고, 검색을 지우면 다시 접는다.
+        for (const box of folds) {
+          box.hidden = ![...box.querySelectorAll('.settings-hub-row')].some(r => !r.hidden);
+          if (!box.hidden && !box.open) { box.open = true; box.dataset.searchOpened = 'true'; }
         }
         for (const c of cards) {
           const cardRows = [...c.querySelectorAll('.settings-hub-row, .app-setting-row')];

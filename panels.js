@@ -549,8 +549,28 @@ function renderWorkArea(area) {
   });
   area.empty.hidden = !!area.tabs.size;
   if (!area.tabs.size) window.renderWelcome?.(area);
+  syncTabHints(allLeaves);
   revealActiveWorkTab(area.strip);
   window.hermitTopBar?.schedule?.();
+}
+
+// 패널을 나누면 이름이 같은 탭이 여러 개 보인다(같은 폴더의 셸, 이름이 같은 폴더). 겹치는 탭에만 구별할 말을 붙인다.
+function syncTabHints(panels = leaves()) {
+  const rows = panels.flatMap((panel, index) => [...(panel.workArea?.strip.children ?? [])].filter(row => row.workspaceTab).map(row => ({ row, tab: row.workspaceTab, panel: '패널 ' + (index + 1) })));
+  const hints = window.hermitTextUtils?.tabHints(rows.map(({ tab, panel }) => {
+    const folder = tabFolder(tab), launcher = tabEffectiveLauncher(tab);
+    return { label: tabLabel(tab), folder, branch: tab.task?.worktree?.branch ?? '', agent: launcher ? paneTitle(launcher) : '', panel };
+  })) ?? [];
+  rows.forEach(({ row }, index) => {
+    let hint = row.querySelector('.work-tab-hint');
+    if (!hints[index]) { hint?.remove(); return; }
+    if (!hint) {
+      hint = document.createElement('small');
+      hint.className = 'work-tab-hint';
+      row.querySelector('.work-tab-label').after(hint);
+    }
+    if (hint.textContent !== hints[index]) hint.textContent = hints[index];
+  });
 }
 
 function tabElement(item, area) {

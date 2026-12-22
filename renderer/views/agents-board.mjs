@@ -184,12 +184,61 @@ function card(item) {
 
 document.addEventListener('hermit-pipeline-change', () => scheduleAgentsBoard());
 
+// 프로젝트별 한 줄 요약(프로젝트가 둘 이상일 때). 누르면 그 프로젝트의 카드만 보이고, 다시 누르면 모두 보인다.
+// 급한 프로젝트가 앞에 온다: 입력 대기 → 실패 → 완료 → 작업 중 → 유휴.
+let boardProject = '';
+const projectOf = item => projectKey(item.projectFolder || item.project || '');
+function boardProjects(items) {
+  const projects = window.hermitTerminalModel.projectSummary(items).map(({ project, folder, total, counts: { running = 0, ...counts } }) => {
+    if (running) counts.working = (counts.working ?? 0) + running;
+    const idle = total - Object.values(counts).reduce((sum, count) => sum + count, 0);
+    return { key: projectKey(folder || project), project, folder, counts: idle ? { ...counts, idle } : counts };
+  }).filter(entry => entry.key);
+  const rank = entry => lanes.findIndex(([kind]) => entry.counts[kind]);
+  return projects.sort((x, y) => rank(x) - rank(y));
+}
+function renderBoardProjects(board, items) {
+  const projects = boardProjects(items);
+  if (projects.length < 2 || !projects.some(entry => entry.key === boardProject)) boardProject = '';
+  let strip = board.querySelector(':scope > .agent-board-projects');
+  if (projects.length < 2) { strip?.remove(); return; }
+  if (!strip) {
+    strip = element('div', 'agent-board-projects');
+    strip.setAttribute('role', 'group');
+    strip.setAttribute('aria-label', '프로젝트별 요약');
+    board.prepend(strip);
+  }
+  const labels = window.hermitTerminalModel.projectLabels(projects);
+  const rows = projects.map((entry, index) => ({ entry, label: labels[index], changed: entry.folder ? changeSummary(entry.folder) : '' }));
+  const key = JSON.stringify([boardProject, rows]);
+  if (strip.dataset.key === key) return;
+  const focused = strip.contains(document.activeElement) ? document.activeElement.dataset.boardProject : null;
+  strip.dataset.key = key;
+  strip.replaceChildren(...rows.map(({ entry, label, changed }) => {
+    const row = button('', () => { boardProject = boardProject === entry.key ? '' : entry.key; renderAgentsBoard(); });
+    row.className = 'agent-board-project';
+    row.dataset.boardProject = entry.key;
+    row.setAttribute('aria-pressed', String(boardProject === entry.key));
+    row.title = [entry.folder, '누르면 이 프로젝트의 터미널만 봅니다'].filter(Boolean).join('\n');
+    const facts = element('span', 'agent-board-project-facts');
+    for (const [kind, name] of lanes) if (entry.counts[kind]) {
+      const count = element('span', '', name + ' ' + entry.counts[kind]);
+      count.dataset.state = kind;
+      facts.append(count);
+    }
+    if (changed) facts.append(element('span', '', changed));
+    row.append(element('strong', '', label), facts);
+    return row;
+  }));
+  if (focused) [...strip.children].find(row => row.dataset.boardProject === focused)?.focus();
+}
+
 function renderAgentsBoard() {
   if (!boardOpen()) return;
   const model = window.hermitTerminalModel;
   if (!model) return;
   const host = boardTab.host;
-  const items = model.sortTerminals(model.filterTerminals(terminalItems(), model.listPrefs.get()));
+  const all = model.sortTerminals(model.filterTerminals(terminalItems(), model.listPrefs.get()));
   let board = host.querySelector(':scope > .agent-board');
   if (!board) {
     board = element('div', 'agent-board');
@@ -202,6 +251,8 @@ function renderAgentsBoard() {
     }
     host.replaceChildren(board);
   }
+  renderBoardProjects(board, all);
+  const items = boardProject ? all.filter(item => projectOf(item) === boardProject) : all;
   const seen = new Set();
   const laneGlyphKind = { waiting: 'confirm', failed: 'failed', done: 'done', working: 'working', idle: 'idle' };
   for (const [kind, label] of lanes) {
