@@ -292,15 +292,16 @@ body.collapsed-results-panel .workspace-panel[data-corner-top-right="true"] > .p
 .workspace-panel .pane-tabbar .pane-add,
 .workspace-panel .pane-tabbar .pane-add-more,
 .workspace-panel .pane-tabbar .pane-tab-actions button {
-  min-width: 28px;
-  min-height: 28px;
-  height: 28px;
+  min-width: 24px;
+  min-height: 24px;
+  height: 24px;
+  border-radius: var(--r-sm);
 }
 .workspace-panel .pane-tabs {
-  gap: 0;
-  padding: 0;
+  gap: 3px;
+  padding: 3px 4px;
   height: 100%;
-  align-items: stretch;
+  align-items: center;
 }
 /* B15: 탭이 넘치면 가려진 쪽 끝을 흐린다(panels.js syncTabOverflow). 잘린 첫 탭이 원래 이름처럼 보이지 않게 한다. */
 .workspace-panel .pane-tabs[data-overflow-start="true"] { mask-image: linear-gradient(to right, transparent 0, #000 28px); }
@@ -308,34 +309,36 @@ body.collapsed-results-panel .workspace-panel[data-corner-top-right="true"] > .p
 .workspace-panel .pane-tabs[data-overflow-start="true"][data-overflow-end="true"] { mask-image: linear-gradient(to right, transparent 0, #000 28px, #000 calc(100% - 28px), transparent 100%); }
 .workspace-panel .pane-tabs .work-tab {
   flex: 0 0 auto;
-  min-width: 120px;
-  max-width: 224px;
-  height: 100%;
-  border: 0;
-  border-right: 1px solid var(--line-subtle);
-  border-radius: 0;
+  min-width: 112px;
+  max-width: 216px;
+  height: calc(var(--header-h) - 6px);
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
   background: transparent;
   box-shadow: none;
-  transition: background var(--t-hover, 90ms) ease, color var(--t-select, 120ms) ease;
+  color: var(--ink-secondary);
+  transition: background var(--t-hover, 90ms) ease, color var(--t-select, 120ms) ease, border-color var(--t-hover, 90ms) ease;
 }
 .workspace-panel .pane-tabs .work-tab .work-tab-select {
   height: 100%;
-  padding: 6px 4px 6px 12px;
-  font-size: var(--text-sub-size, 13px);
-  line-height: var(--text-sub-lh, 20px);
+  padding: 0 4px 0 8px;
+  font-size: var(--text-xs);
+  line-height: 1.25;
 }
 .workspace-panel .pane-tabs .work-tab .work-tab-label {
-  font-size: var(--text-sub-size, 13px);
-  line-height: var(--text-sub-lh, 20px);
+  font-size: var(--text-xs);
+  line-height: 1.25;
 }
 .workspace-panel .pane-tabs .work-tab .work-tab-close {
-  min-width: 28px;
-  min-height: 28px;
-  width: 28px;
-  height: 28px;
+  min-width: 22px;
+  min-height: 22px;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--r-sm);
 }
 .workspace-panel .pane-tabs .work-tab:hover {
   background: var(--surface-hover);
+  color: var(--ink-primary);
 }
 /* 활성 탭 표시는 여기 한 곳에서 정한다(옛 styles.css·top-bar.css 규칙은 지웠다).
  * 밑줄 하나가 포커스까지 말한다: 패널이 하나면 강조선, 나뉘었으면 포커스 패널은 강조선, 나머지는 흐린 선.
@@ -345,15 +348,20 @@ body.collapsed-results-panel .workspace-panel[data-corner-top-right="true"] > .p
   background: var(--surface-card);
 }
 .workspace-panel .pane-tabs .work-tab[data-active=true] {
-  background: var(--surface-active);
+  background: color-mix(in srgb, var(--surface-card) 92%, var(--accent-line) 8%);
+  border-color: color-mix(in srgb, var(--line-strong) 75%, var(--accent-line) 25%);
   color: var(--ink-primary);
-  box-shadow: inset 0 -2px 0 var(--accent-line);
+  box-shadow: var(--sheen-top), inset 0 -2px 0 var(--accent-line);
 }
 .workspace-split .workspace-panel .pane-tabs .work-tab[data-active=true] {
-  box-shadow: inset 0 -2px 0 var(--line-strong);
+  background: var(--surface-card);
+  border-color: var(--line-subtle);
+  box-shadow: var(--sheen-top), inset 0 -2px 0 var(--line-strong);
 }
 .workspace-split .workspace-panel[data-focused=true] .pane-tabs .work-tab[data-active=true] {
-  box-shadow: inset 0 -2px 0 var(--pane-border-active);
+  background: color-mix(in srgb, var(--surface-card) 90%, var(--pane-border-active) 10%);
+  border-color: color-mix(in srgb, var(--line-strong) 70%, var(--pane-border-active) 30%);
+  box-shadow: var(--sheen-top), inset 0 -2px 0 var(--pane-border-active);
 }
 .workspace-panel .pane-index-badge {
   display: inline-flex;
@@ -437,12 +445,12 @@ body.collapsed-results-panel .workspace-panel[data-corner-top-right="true"] > .p
   color: var(--ink-primary);
 }
 #results-panel .review-tabs .review-tab-btn[aria-pressed=true] {
-  background: var(--surface-active);
+  background: color-mix(in srgb, var(--surface-active) 88%, var(--accent-line) 12%);
   color: var(--ink-primary);
   font-weight: 600;
   flex-basis: auto;
-  padding-inline: 7px;
-  box-shadow: inset 0 -2px 0 var(--accent-line);
+  padding-inline: 8px;
+  box-shadow: var(--sheen-top), inset 0 -2px 0 var(--accent-line);
 }
 /* Width-measured label mode driven by dock-rail.mjs ResizeObserver (icons | active | all) */
 #results-panel .review-tabs[data-label-mode="icons"] .review-tab-label {
@@ -526,14 +534,107 @@ body.collapsed-results-panel .workspace-panel[data-corner-top-right="true"] > .p
   color: var(--ink-primary);
 }
 
-/* Compact review target strip (32px single line with pin + active/review split indicator + more) */
+/* Compact review target strip + Multi-Agent Scope Switcher */
 #results-panel .review-task-header {
   order: -1;
   min-height: var(--review-target-h, 32px);
-  padding: 2px 10px;
+  padding: 6px 10px;
+  gap: 6px;
   background: var(--surface-shell);
   border-bottom: 1px solid var(--line-subtle);
 }
+#results-panel .review-fleet-bar {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+#results-panel .review-fleet-pills {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px;
+  border-radius: var(--r-md);
+  background: var(--surface-canvas);
+  border: 1px solid var(--line-subtle);
+}
+#results-panel .review-fleet-pills::-webkit-scrollbar { display: none; }
+#results-panel .review-fleet-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  min-height: 24px;
+  max-width: 146px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: calc(var(--r-md) - 3px);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  box-shadow: none;
+  transition: background var(--t-hover, 90ms) ease, color var(--t-hover, 90ms) ease, border-color var(--t-hover, 90ms) ease;
+}
+#results-panel .review-fleet-pill:hover {
+  background: var(--surface-hover);
+  color: var(--ink-primary);
+}
+#results-panel .review-fleet-pill[aria-selected="true"] {
+  background: var(--surface-active);
+  border-color: color-mix(in srgb, var(--accent-line) 32%, var(--line-strong));
+  color: var(--ink-primary);
+  font-weight: 620;
+  box-shadow: var(--sheen-top);
+}
+#results-panel .review-fleet-ico {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: var(--accent-line);
+}
+#results-panel .review-fleet-ico .workbench-icon { width: 12px; height: 12px; }
+#results-panel .review-fleet-num {
+  font-family: var(--mono);
+  font-size: var(--text-3xs);
+  color: var(--ink-muted);
+}
+#results-panel .review-fleet-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#results-panel .review-fleet-count {
+  padding: 0 5px;
+  height: 15px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink-primary) 10%, transparent);
+  color: var(--ink-secondary);
+  font-family: var(--mono);
+  font-size: var(--text-3xs);
+  line-height: 15px;
+  font-variant-numeric: tabular-nums;
+}
+#results-panel .review-fleet-pill[aria-selected="true"] .review-fleet-count {
+  background: color-mix(in srgb, var(--accent-line) 20%, transparent);
+  color: var(--accent-line);
+}
+#results-panel .review-fleet-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex: none;
+  background: var(--ink-muted);
+}
+#results-panel .review-fleet-dot[data-state="working"],
+#results-panel .review-fleet-dot[data-state="running"] { background: var(--state-working); }
+#results-panel .review-fleet-dot[data-state="waiting"] { background: var(--state-waiting); }
+#results-panel .review-fleet-dot[data-state="done"] { background: var(--state-done); }
+#results-panel .review-fleet-dot[data-state="failed"] { background: var(--state-failed); }
 #results-panel .review-follow-state {
   display: none !important;
 }

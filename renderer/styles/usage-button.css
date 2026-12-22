@@ -40,12 +40,34 @@
 .usage-mini-bar[data-severity=critical] .usage-mini-fill { background: var(--destructive); }
 .usage-agent [data-severity=warn] .usage-pct { color: var(--warning); }
 .usage-agent [data-severity=critical] .usage-pct, .usage-agent[data-severity=critical] > .usage-pct { color: var(--destructive); }
-/* 지금 터미널의 에이전트를 밝게(다른 에이전트는 흐리게) */
-#agent-usage .usage-all:has(.usage-agent[data-active=true]) .usage-agent:not([data-active=true]) { opacity: .6; }
+/* 지금 터미널의 에이전트를 중심으로 상세 표시하고, 비활성 에이전트는 아이콘 + 핵심 %로 콤팩트 압축해 하단 바 여유 확보 */
+#agent-usage .usage-all:has(.usage-agent[data-active=true]) .usage-agent:not([data-active=true]) {
+  opacity: .72;
+  gap: 4px;
+}
+#agent-usage .usage-all:has(.usage-agent[data-active=true]) .usage-agent:not([data-active=true]) :is(.usage-name, .usage-week, .usage-reset, .usage-block-gauge) {
+  display: none;
+}
+#agent-usage .usage-all .usage-agent:not([data-active=true]) .usage-reset {
+  display: none;
+}
+#agent-usage .usage-all:hover .usage-agent:not([data-active=true]) {
+  opacity: .92;
+}
 .usage-agent[data-active=true] .usage-name { color: var(--foreground); font-weight: 600; }
 #agent-usage[data-squeeze] .usage-week { display: none; }
 #agent-usage:is([data-squeeze=others], [data-squeeze=tight]) .usage-agent:not([data-keep=true]) { display: none; }
 #agent-usage[data-squeeze=tight] .usage-mini-bar { display: none; }
+/* 저빈도 시스템 제어 경량화: 절전 방지가 꺼져 있을 때는 아이콘만, Aa 칩은 저시각 톤으로 유지 */
+#agent-usage #sleep-button:not([data-active=true]) #sleep-label { display: none; }
+#agent-usage #zoom-control-button {
+  opacity: .68;
+  padding-inline: 5px;
+  transition: opacity var(--t-hover, 90ms) ease, color var(--t-hover, 90ms) ease;
+}
+#agent-usage #zoom-control-button:is(:hover, [data-overridden=true]) { opacity: 1; }
+#agent-usage:is([data-squeeze=others], [data-squeeze=tight]) #zoom-control-button:not([data-overridden=true]) { display: none; }
+#agent-usage:is([data-squeeze=others], [data-squeeze=tight]) #resource-button > span:not(#resource-icon) { display: none; }
 #agent-usage[data-squeeze=tight] #resource-button > span:not(#resource-icon),
 #agent-usage[data-squeeze=tight] #sleep-button:not([data-active=true]) #sleep-label { display: none; }
 /* 가장 좁을 때는 Git 칩도 줄인다: 동기화 글자(게시 안 됨 등)를 숨기고 브랜치 이름을 자른다. */

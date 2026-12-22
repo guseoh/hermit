@@ -136,7 +136,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const syncParts = [];
     if (info.ahead) syncParts.push(`↑${info.ahead}`);
     if (info.behind) syncParts.push(`↓${info.behind}`);
-    syncBtn.textContent = syncParts.length ? syncParts.join(' ') : (info.hasUpstream ? '⇅' : '게시 안 됨');
+    if (syncParts.length) {
+      syncBtn.textContent = syncParts.join(' ');
+    } else if (info.hasUpstream) {
+      syncBtn.textContent = '';
+      if (typeof window.setPanelIcon === 'function') window.setPanelIcon(syncBtn, 'arrow-up-down');
+      else syncBtn.textContent = '⇅';
+    } else {
+      syncBtn.textContent = '게시 안 됨';
+    }
     syncBtn.hidden = !!info.inProgress;
 
     dirtyBtn.hidden = !info.dirtyCount;

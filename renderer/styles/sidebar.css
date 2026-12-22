@@ -202,28 +202,27 @@
   }
 }
 
-/* ── L00: 3-View Underline Tab Bar (34px height, independent tab counts) ── */
+/* ── L00: Recessed Segmented View Switcher (프로젝트 | 에이전트 | 셸) ── */
 #workspaces-panel #terminal-view #session-views {
   order: -3;
   display: flex;
   gap: 2px;
-  margin: 0 10px 4px;
-  padding: 0;
-  border-radius: 0;
-  background: transparent;
-  border: 0;
-  border-bottom: 1px solid var(--line-subtle);
+  margin: 4px 10px 6px;
+  padding: 3px;
+  border-radius: var(--r-md);
+  background: var(--surface-canvas);
+  border: 1px solid var(--line-subtle);
 }
 #workspaces-panel #terminal-view #session-views button {
   flex: 1 1 0;
-  height: 34px;
-  min-height: 34px;
+  height: 26px;
+  min-height: 26px;
   padding: 0 4px;
   border: 0;
-  border-radius: 0;
+  border-radius: calc(var(--r-md) - 3px);
   background: transparent;
   color: var(--ink-secondary);
-  font-size: var(--text-xs, 12px);
+  font-size: var(--text-xs);
   font-weight: 500;
   display: inline-flex;
   align-items: center;
@@ -231,29 +230,34 @@
   gap: 4px;
   box-shadow: none;
   position: relative;
-  transition: color var(--t-hover, 90ms) ease;
+  transition: background var(--t-hover, 90ms) ease, color var(--t-hover, 90ms) ease;
 }
 #workspaces-panel #terminal-view #session-views button:hover {
   color: var(--ink-primary);
-  background: color-mix(in srgb, var(--surface-hover) 65%, transparent);
+  background: color-mix(in srgb, var(--surface-hover) 70%, transparent);
 }
 #workspaces-panel #terminal-view #session-views button[aria-pressed=true] {
-  background: transparent;
+  background: var(--surface-active);
   color: var(--ink-primary);
-  font-weight: 650;
-  box-shadow: inset 0 -2px 0 var(--accent-line);
+  font-weight: 620;
+  box-shadow: var(--sheen-top), 0 1px 2px rgb(0 0 0 / 0.2);
 }
 #workspaces-panel #terminal-view #session-views button[aria-pressed=true]::after {
   display: none;
 }
 #workspaces-panel #session-views .sidebar-tab-cnt {
-  background: var(--surface-card);
-  border-radius: 5px;
-  padding: 0 4px;
-  font-size: var(--text-2xs);
-  line-height: 16px;
-  color: var(--ink-secondary);
+  background: color-mix(in srgb, var(--ink-primary) 8%, transparent);
+  border-radius: 999px;
+  padding: 0 5px;
+  font-family: var(--mono);
+  font-size: var(--text-3xs);
+  line-height: 15px;
+  color: var(--ink-muted);
   font-variant-numeric: tabular-nums;
+}
+#workspaces-panel #session-views button[aria-pressed=true] .sidebar-tab-cnt {
+  background: color-mix(in srgb, var(--accent-line) 18%, transparent);
+  color: var(--accent-line);
 }
 
 /* ── V02.1: Attention Needed Banner (approvals & questions ONLY, hidden at 0) ─ */
@@ -300,8 +304,8 @@
   flex: 1 1 auto;
   min-width: 0;
   width: 100%;
-  min-height: 34px;
-  padding: 6px 10px;
+  min-height: 32px;
+  padding: 5px 10px;
   border: 0;
   background: transparent;
   color: var(--state-waiting);
@@ -313,16 +317,40 @@
   font-weight: 650;
   text-align: left;
 }
+#workspaces-panel .sidebar-attention-ico,
+#workspaces-panel .sidebar-attention-caret {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+}
+#workspaces-panel .sidebar-attention-ico .workbench-icon { width: 13px; height: 13px; }
+#workspaces-panel .sidebar-attention-caret {
+  margin-left: auto;
+  transition: transform var(--t-hover, 90ms) ease;
+}
+#workspaces-panel .sidebar-attention-caret .workbench-icon { width: 12px; height: 12px; }
+#workspaces-panel .sidebar-attention-head[aria-expanded="true"] .sidebar-attention-caret {
+  transform: rotate(90deg);
+}
 #workspaces-panel .sidebar-attention-list {
   display: flex;
   flex-direction: column;
-  border-top: 1px solid color-mix(in srgb, var(--state-waiting) 25%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--state-waiting) 22%, transparent);
+}
+#workspaces-panel .sidebar-attention-card {
+  border-bottom: 1px solid color-mix(in srgb, var(--state-waiting) 14%, transparent);
+}
+#workspaces-panel .sidebar-attention-card:last-child { border-bottom: 0; }
+#workspaces-panel .sidebar-attention-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 0 10px 7px;
 }
 #workspaces-panel .sidebar-attention-item {
   width: 100%;
   padding: 6px 10px;
   border: 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--state-waiting) 15%, transparent);
   background: transparent;
   color: color-mix(in srgb, var(--state-waiting) 55%, var(--ink-primary));
   font-size: var(--text-xs);
@@ -346,25 +374,40 @@
   text-align: right;
 }
 
-/* ── Compact Approval Banner ─────────────────────────────────────────── */
+/* ── Compact Quiet Inbox Pill (풀-폭 검색창 스타일 대신 컴팩트 인라인 칩) ── */
 #workspaces-panel #terminal-view .sidebar-inbox-toggle {
   order: -1;
-  margin: 6px 12px 2px;
-  padding: 0 10px;
-  height: 28px;
-  min-height: 28px;
+  align-self: flex-start;
+  width: auto;
+  margin: 2px 10px 2px;
+  padding: 0 9px;
+  height: 24px;
+  min-height: 24px;
+  gap: 5px;
   border: 1px solid var(--line-subtle);
-  border-radius: var(--r-md);
-  background: var(--surface-card);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface-card) 75%, transparent);
   color: var(--ink-secondary);
-  font-size: var(--text-xs);
+  font-size: var(--text-2xs);
   font-weight: 550;
   justify-content: flex-start;
   box-shadow: none;
 }
+#workspaces-panel .sidebar-inbox-ico {
+  display: inline-grid;
+  place-items: center;
+  color: var(--ink-muted);
+}
+#workspaces-panel .sidebar-inbox-ico .workbench-icon { width: 12px; height: 12px; }
 /* 이 버튼은 응답 필요가 없을 때만 보인다(실패·완료 사건). 주황은 기다림 상태에만 쓰므로 회색으로 둔다. */
 #workspaces-panel #terminal-view .sidebar-inbox-toggle:hover {
   background: var(--surface-hover);
+  border-color: var(--line-strong);
+  color: var(--ink-primary);
+}
+#workspaces-panel #terminal-view .sidebar-inbox-toggle[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent-line) 14%, var(--surface-card));
+  border-color: color-mix(in srgb, var(--accent-line) 35%, var(--line-strong));
   color: var(--ink-primary);
 }
 /* Avoid duplicate stacked attention banner when inbox button + inline chip already show count */
@@ -469,17 +512,89 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* 0-session projects stay compact 1 row until clicked */
+/* 0-session projects stay borderless & airy under dormant drawer */
 #terminal-rows .space-group-head-2l[data-empty-project="true"] {
-  min-height: 36px;
-  padding: 2px 0;
+  min-height: 30px;
+  margin: 1px 0;
+  padding: 0;
+  border-top: 0;
 }
 #terminal-rows .space-group-head-2l[data-empty-project="true"] .space-group-btn {
-  min-height: 34px;
-  padding: 4px 6px;
+  min-height: 28px;
+  padding: 3px 6px;
+}
+#terminal-rows .space-group-head-2l[data-empty-project="true"] .space-group-name {
+  color: var(--ink-secondary);
+  font-weight: 500;
+}
+#terminal-rows .space-group-head-2l[data-empty-project="true"]:hover .space-group-name {
+  color: var(--ink-primary);
 }
 #terminal-rows .space-group-head-2l[data-empty-project="true"] .space-head-line2 {
   display: none;
+}
+#terminal-rows .sidebar-dormant-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 28px;
+  height: 28px;
+  margin: 12px 0 3px;
+  padding: 0 6px;
+  border: 0;
+  border-top: 1px solid var(--line-subtle);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-align: left;
+  box-shadow: none;
+}
+#terminal-rows .sidebar-dormant-toggle:hover {
+  color: var(--ink-primary);
+}
+#terminal-rows .sidebar-dormant-chev {
+  display: inline-grid;
+  place-items: center;
+  transition: transform var(--t-hover, 90ms) ease;
+}
+#terminal-rows .sidebar-dormant-chev .workbench-icon { width: 11px; height: 11px; }
+#terminal-rows .sidebar-dormant-toggle[aria-expanded="true"] .sidebar-dormant-chev {
+  transform: rotate(90deg);
+}
+#terminal-rows .sidebar-dormant-count {
+  margin-left: auto;
+  padding: 0 6px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--surface-card);
+  color: var(--ink-muted);
+  font-family: var(--mono);
+  font-size: var(--text-3xs);
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+#terminal-rows .space-quick-launch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r-sm);
+  background: var(--surface-shell);
+  color: var(--ink-secondary);
+  font-size: var(--text-2xs);
+  font-weight: 500;
+}
+#terminal-rows .space-quick-launch-btn:hover {
+  background: var(--surface-hover);
+  border-color: var(--line-strong);
+  color: var(--ink-primary);
 }
 #terminal-rows .space-empty-actions,
 #terminal-rows .shell-selected-card,
@@ -687,17 +802,17 @@
   color: var(--ink-primary);
 }
 
-/* ── Clean 3-Item SVG Sidebar Footer (기록 · 스크래치 | 설정) ────────── */
+/* ── Multi-Agent Sidebar Footer (현황판 · 기록 · 스크래치 | 설정) ────── */
 #workspaces-panel .sidebar-footer {
-  height: 40px;
-  min-height: 40px;
+  height: 38px;
+  min-height: 38px;
   margin: 0 10px;
   padding: 0 2px;
   border-top: 1px solid var(--line-subtle);
   background: var(--surface-shell);
 }
-/* Move secondary utility icons out of primary footer clutter (still reachable via shortcuts & launcher) */
-#workspaces-panel .sidebar-footer :is(#show-agents, #nav-floating-terminal, #open-command-palette) {
+/* 현황판(#show-agents)을 멀티 에이전트 진입점으로 복원, 나머지 보조 도구만 숨김 */
+#workspaces-panel .sidebar-footer :is(#nav-floating-terminal, #open-command-palette) {
   display: none;
 }
 #workspaces-panel .sidebar-footer #show-history::before {
@@ -705,23 +820,39 @@
   display: none;
 }
 #workspaces-panel .sidebar-footer .sidebar-footer-svg {
+  display: inline-grid;
+  place-items: center;
   flex: none;
   color: currentColor;
 }
-#workspaces-panel .sidebar-footer :is(#show-history, #quick-scratch-note, #open-app-settings) {
-  height: 28px;
-  min-height: 28px;
-  padding: 0 8px;
+#workspaces-panel .sidebar-footer :is(#show-agents, #show-history, #quick-scratch-note, #open-app-settings) {
+  height: 26px;
+  min-height: 26px;
+  padding: 0 7px;
   border: 0;
   border-radius: var(--r-sm);
   background: transparent;
   color: var(--ink-secondary);
   font-size: var(--text-xs);
   font-weight: 500;
-  gap: 6px;
+  gap: 5px;
   box-shadow: none;
 }
-#workspaces-panel .sidebar-footer :is(#show-history, #quick-scratch-note, #open-app-settings):hover {
+#workspaces-panel .sidebar-footer #show-agents {
+  width: auto;
+  min-width: 26px;
+}
+#workspaces-panel .sidebar-footer #show-agents::after {
+  content: '현황판';
+  font-size: var(--text-xs);
+}
+@container project-panel (max-width: 256px) {
+  #workspaces-panel .sidebar-footer #show-agents::after,
+  #workspaces-panel .sidebar-footer #quick-scratch-note::after {
+    display: none;
+  }
+}
+#workspaces-panel .sidebar-footer :is(#show-agents, #show-history, #quick-scratch-note, #open-app-settings):hover {
   background: var(--surface-hover);
   color: var(--ink-primary);
 }
@@ -730,8 +861,8 @@
   color: var(--ink-primary);
 }
 #workspaces-panel .sidebar-footer #open-app-settings {
-  width: 28px;
-  min-width: 28px;
+  width: 26px;
+  min-width: 26px;
   padding: 0;
 }
 
@@ -747,6 +878,7 @@
  * 작업 중은 기존 회전 링(glyphs.css)이 같은 둘레를 돈다. 상태 배지(13px)는 타일 오른쪽 아래에 겹친다. */
 #terminal-rows:not([data-one-line=true]) .terminal-row-2l .terminal-row-main { padding-left: 50px; }
 #terminal-rows:not([data-one-line=true]) .terminal-row-2l .terminal-row-line .agent-tile {
+  --tile-size: 28px;
   left: 12px;
   top: calc(50% - 14px);
   width: 28px;
@@ -754,15 +886,17 @@
   border-radius: 8px;
   display: grid;
   place-items: center;
-  background: color-mix(in srgb, var(--foreground) 7%, var(--sidebar));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--foreground) 8%, transparent);
 }
-#terminal-rows:not([data-one-line=true]) .terminal-row-2l .agent-tile[data-agent="claude"] { background: color-mix(in srgb, var(--claude) 18%, var(--sidebar)); }
-#terminal-rows:not([data-one-line=true]) .terminal-row-2l .agent-tile[data-agent="codex"] { background: color-mix(in srgb, var(--foreground) 12%, var(--sidebar)); }
-#terminal-rows:not([data-one-line=true]) .terminal-row-2l .agent-tile[data-agent="agy"] { background: color-mix(in srgb, #8ab4f8 18%, var(--sidebar)); }
-#terminal-rows:not([data-one-line=true]) .terminal-row-2l .agent-tile[data-tinted="true"] { background: color-mix(in srgb, var(--row-tint) 20%, var(--sidebar)); }
-#terminal-rows:not([data-one-line=true]) .terminal-row-2l .agent-tile-icon svg { width: 16px; height: 16px; }
-#terminal-rows:not([data-one-line=true]) .terminal-row-2l .terminal-row-line .terminal-glyph { left: 32px; top: calc(50% + 3px); }
+#terminal-rows:not([data-one-line=true]) .terminal-row-2l .agent-tile[data-tinted="true"] {
+  background: color-mix(in srgb, var(--row-tint) 18%, var(--surface-card));
+  border-color: color-mix(in srgb, var(--row-tint) 42%, transparent);
+}
+#terminal-rows:not([data-one-line=true]) .terminal-row-2l .terminal-row-line .terminal-glyph { left: 31px; top: calc(50% + 2px); }
+#terminal-rows:not([data-one-line=true]) .terminal-row-2l .terminal-row-line .terminal-glyph svg {
+  background: var(--surface-shell);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--surface-shell);
+}
 #terminal-rows:not([data-one-line=true]) .terminal-row-2l .agent-tile::after { border-radius: 10px; }
 /* 상태 고리: 바탕과 1.5px 띄운 2px 고리. 대기(주황)·실패(빨강)·완료(초록, 확인 전까지). */
 #terminal-rows:not([data-one-line=true]) .terminal-row-2l[data-state="waiting"] .agent-tile {

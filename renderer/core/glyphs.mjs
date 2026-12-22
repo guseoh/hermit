@@ -41,48 +41,54 @@ export function glyphState(item) {
 }
 
 // 16x16 viewBox 상태 아이콘 요소 목록([[tag, attrs], ...]). 색은 currentColor 기준.
+// 정제된 Line + Soft-Tint Ring/Dot 체계(1.5px~1.75px 통일, 투박한 신호등 원형 배지 제거).
 export function stateIconNodes(state, { variant = 'solid', value = 0.5 } = {}) {
   const isLine = variant === 'line';
-  const ink = isLine ? 'currentColor' : '#111111';
-  const badgeCircle = isLine
-    ? ['circle', { cx: '8', cy: '8', r: '6.2', fill: 'currentColor', 'fill-opacity': '0.16', stroke: 'currentColor', 'stroke-width': '1.5', class: 'status-badge-bg', ...STROKE_CAPS }]
-    : ['circle', { cx: '8', cy: '8', r: '7', fill: 'currentColor', class: 'status-badge-bg' }];
+  const ring = isLine
+    ? ['circle', { cx: '8', cy: '8', r: '6', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.45', class: 'status-badge-bg', ...STROKE_CAPS }]
+    : ['circle', { cx: '8', cy: '8', r: '6.2', fill: 'currentColor', 'fill-opacity': '0.16', stroke: 'currentColor', 'stroke-opacity': '0.68', 'stroke-width': '1.35', class: 'status-badge-bg', ...STROKE_CAPS }];
 
   switch (state) {
     case 'working':
-      // Lucide loader (16x16): 회전하는 열린 원호 + 흐린 트랙
+      // 정밀 회전 원호 + 은은한 트랙
       return [
-        ['circle', { cx: '8', cy: '8', r: '5.8', fill: 'none', stroke: 'currentColor', 'stroke-opacity': isLine ? '0.16' : '0.2', 'stroke-width': '1.8', ...STROKE_CAPS }],
-        ['path', { d: 'M13.8 8a5.8 5.8 0 1 1-4-5.5', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.9', ...STROKE_CAPS }]
+        ['circle', { cx: '8', cy: '8', r: '5.6', fill: 'none', stroke: 'currentColor', 'stroke-opacity': isLine ? '0.15' : '0.2', 'stroke-width': '1.6', ...STROKE_CAPS }],
+        ['path', { d: 'M13.6 8a5.6 5.6 0 1 1-3.8-5.3', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.75', ...STROKE_CAPS }]
       ];
     case 'progress': {
       const clamped = Number.isFinite(Number(value)) ? Math.max(0, Math.min(1, Number(value))) : 0.5;
       const dash = Number((CIRCUMFERENCE * clamped).toFixed(2));
       return [
-        ['circle', { cx: '8', cy: '8', r: '6', fill: 'none', stroke: '#3a3a3a', 'stroke-width': '2', ...STROKE_CAPS }],
+        ['circle', { cx: '8', cy: '8', r: '6', fill: 'none', stroke: 'currentColor', 'stroke-opacity': '0.2', 'stroke-width': '1.75', ...STROKE_CAPS }],
         ['circle', {
-          cx: '8', cy: '8', r: '6', fill: 'none', stroke: 'currentColor', 'stroke-width': '2',
+          cx: '8', cy: '8', r: '6', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.75',
           'stroke-dasharray': `${dash} ${CIRCUMFERENCE}`, transform: 'rotate(-90 8 8)', ...STROKE_CAPS
         }]
       ];
     }
     case 'running':
-      return [
-        badgeCircle,
-        ['path', { d: 'M6.5 5.2v5.6L11 8z', fill: ink, class: 'status-badge-ink-fill' }]
-      ];
+      // 활성 라이브 도트 + 은은한 헤일로(미디어 재생 삼각형 대신 세련된 라이브 인디케이터)
+      return isLine
+        ? [
+          ['circle', { cx: '8', cy: '8', r: '5.8', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-opacity': '0.55', class: 'status-badge-bg' }],
+          ['circle', { cx: '8', cy: '8', r: '2.3', fill: 'currentColor', class: 'status-badge-ink-fill' }]
+        ]
+        : [
+          ['circle', { cx: '8', cy: '8', r: '6.2', fill: 'currentColor', 'fill-opacity': '0.18', stroke: 'currentColor', 'stroke-opacity': '0.5', 'stroke-width': '1.2', class: 'status-badge-bg' }],
+          ['circle', { cx: '8', cy: '8', r: '2.7', fill: 'currentColor', class: 'status-badge-ink-fill' }]
+        ];
     case 'waiting':
       return [
-        badgeCircle,
-        ['path', { d: 'M6.2 6.3a1.9 1.9 0 1 1 2.7 1.7c-.6.3-.9.7-.9 1.4', fill: 'none', stroke: ink, 'stroke-width': '1.7', class: 'status-badge-ink-stroke', ...STROKE_CAPS }],
-        ['circle', { cx: '8', cy: '11.6', r: '1', fill: ink, class: 'status-badge-ink-fill' }]
+        ring,
+        ['path', { d: 'M6.3 6.3a1.8 1.8 0 1 1 2.6 1.6c-.55.3-.9.7-.9 1.35', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.55', class: 'status-badge-ink-stroke', ...STROKE_CAPS }],
+        ['circle', { cx: '8', cy: '11.4', r: '0.9', fill: 'currentColor', class: 'status-badge-ink-fill' }]
       ];
     case 'question':
       // Lucide message-circle-question (16x16)
       return [
         ['path', {
           d: 'M5.3 13.3A6 6 0 1 0 2.7 10.7L1.4 14.6Z',
-          fill: 'currentColor', 'fill-opacity': isLine ? '0.08' : '0.16',
+          fill: 'currentColor', 'fill-opacity': isLine ? '0.06' : '0.15',
           stroke: 'currentColor', 'stroke-width': '1.45', ...STROKE_CAPS
         }],
         ['path', { d: 'M6.2 6.2a1.9 1.9 0 0 1 3.6.7c0 1.2-1.8 1.8-1.8 1.8', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5', ...STROKE_CAPS }],
@@ -93,10 +99,10 @@ export function stateIconNodes(state, { variant = 'solid', value = 0.5 } = {}) {
       return [
         ['path', {
           d: 'M13.3 8.7c0 3.3-2.3 4.9-5.1 5.9a.7.7 0 0 1-.4 0C5 13.6 2.7 12 2.7 8.7V4a.7.7 0 0 1 .7-.7c1.3 0 3-.8 4.1-1.8a.8.8 0 0 1 1 0c1.1 1 2.8 1.8 4.1 1.8a.7.7 0 0 1 .7.7z',
-          fill: 'currentColor', 'fill-opacity': isLine ? '0.08' : '0.18',
+          fill: 'currentColor', 'fill-opacity': isLine ? '0.06' : '0.16',
           stroke: 'currentColor', 'stroke-width': '1.45', ...STROKE_CAPS
         }],
-        ['path', { d: 'M8 5.2v3.1', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6', ...STROKE_CAPS }],
+        ['path', { d: 'M8 5.2v3.1', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.55', ...STROKE_CAPS }],
         ['circle', { cx: '8', cy: '10.8', r: '0.85', fill: 'currentColor' }]
       ];
     case 'confirm':
@@ -104,35 +110,35 @@ export function stateIconNodes(state, { variant = 'solid', value = 0.5 } = {}) {
       return [
         ['path', {
           d: 'M1.4 8.2a.7.7 0 0 1 0-.4 7 7 0 0 1 13.2 0 .7.7 0 0 1 0 .4 7 7 0 0 1-13.2 0',
-          fill: 'currentColor', 'fill-opacity': isLine ? '0.08' : '0.14',
+          fill: 'currentColor', 'fill-opacity': isLine ? '0.06' : '0.14',
           stroke: 'currentColor', 'stroke-width': '1.45', ...STROKE_CAPS
         }],
         ['circle', { cx: '8', cy: '8', r: '2.1', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5' }]
       ];
     case 'failed':
       return [
-        badgeCircle,
-        ['path', { d: 'M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8', fill: 'none', stroke: ink, 'stroke-width': '1.8', class: 'status-badge-ink-stroke', ...STROKE_CAPS }]
+        ring,
+        ['path', { d: 'M5.7 5.7l4.6 4.6M10.3 5.7l-4.6 4.6', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6', class: 'status-badge-ink-stroke', ...STROKE_CAPS }]
       ];
     case 'done':
       return [
-        badgeCircle,
-        ['path', { d: 'M5 8.2l2 2 4-4.2', fill: 'none', stroke: ink, 'stroke-width': '1.8', class: 'status-badge-ink-stroke', ...STROKE_CAPS }]
+        ring,
+        ['path', { d: 'M5.2 8.2l1.9 1.9 3.8-4', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.65', class: 'status-badge-ink-stroke', ...STROKE_CAPS }]
       ];
     case 'blocked':
       return [
-        ['circle', { cx: '8', cy: '8', r: '6.2', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-dasharray': '2.4 2', ...STROKE_CAPS }],
-        ['path', { d: 'M6.6 5.8v4.4M9.4 5.8v4.4', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6', ...STROKE_CAPS }]
+        ['circle', { cx: '8', cy: '8', r: '6', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.45', 'stroke-dasharray': '2.4 2', ...STROKE_CAPS }],
+        ['path', { d: 'M6.6 5.8v4.4M9.4 5.8v4.4', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.55', ...STROKE_CAPS }]
       ];
     case 'exited':
       return [
-        ['circle', { cx: '8', cy: '8', r: '6.2', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5', ...STROKE_CAPS }],
-        ['rect', { x: '5.8', y: '5.8', width: '4.4', height: '4.4', rx: '0.8', fill: 'currentColor' }]
+        ['circle', { cx: '8', cy: '8', r: '6', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.45', ...STROKE_CAPS }],
+        ['rect', { x: '5.8', y: '5.8', width: '4.4', height: '4.4', rx: '0.9', fill: 'currentColor' }]
       ];
     case 'idle':
     default:
       return [
-        ['circle', { cx: '8', cy: '8', r: '3.8', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6', ...STROKE_CAPS }]
+        ['circle', { cx: '8', cy: '8', r: '3.4', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5', ...STROKE_CAPS }]
       ];
   }
 }

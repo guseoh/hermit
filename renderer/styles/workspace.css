@@ -59,22 +59,65 @@
   font-weight: 600;
 }
 .terminal-pane .agent-strip {
-  flex: 0 0 36px;
-  height: 36px;
-  min-height: 36px;
-  padding: 0 12px;
-  gap: 8px;
-  background: var(--surface-shell);
-  border-top: 1px solid var(--line-subtle);
-}
-.terminal-pane .agent-strip[data-compact="true"] {
   flex: 0 0 24px;
   height: 24px;
   min-height: 24px;
-  font-size: var(--text-xs);
+  padding: 0 16px;
+  gap: 6px;
+  background: transparent;
+  border-top: 1px solid color-mix(in srgb, var(--ink-muted) 12%, transparent);
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--ink-muted);
+}
+.terminal-pane .agent-strip[data-compact="true"] {
+  flex: 0 0 22px;
+  height: 22px;
+  min-height: 22px;
+  font-size: var(--text-2xs);
+}
+.terminal-pane .agent-strip .agent-strip-chip {
+  height: 18px;
+  min-height: 18px;
+  padding: 0 5px;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+}
+.terminal-pane .agent-strip .agent-strip-chip:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--ink-primary);
+}
+.terminal-pane .agent-strip .agent-strip-model {
+  min-width: 0;
+  background: transparent;
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  gap: 5px;
+}
+.terminal-pane .agent-strip .agent-strip-brand,
+.terminal-pane .agent-strip .agent-strip-brand svg {
+  width: 13px;
+  height: 13px;
+}
+.terminal-pane .agent-strip .agent-strip-sep {
+  height: 10px;
+  background: color-mix(in srgb, var(--ink-muted) 22%, transparent);
+}
+.terminal-pane .agent-strip .agent-strip-state::after {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+}
+.terminal-pane .agent-strip .agent-strip-more {
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
 }
 .terminal-pane .agent-strip .shell-strip-status {
-  font-size: var(--text-xs);
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
   color: var(--ink-secondary);
   margin-right: auto;
 }
@@ -475,16 +518,22 @@
 }
 .agent-strip .cmp-model-name {
   color: var(--ink-primary);
-  font-weight: 700;
+  font-weight: 600;
+}
+.agent-strip .agent-strip-model[data-readonly="true"] .cmp-model-name {
+  color: var(--ink-secondary);
+  font-weight: 500;
 }
 .agent-strip .cmp-model-level,
 .agent-strip .agent-strip-effort {
   display: inline-flex;
   align-items: center;
-  padding: 0 5px;
+  padding: 0 4px;
+  margin-left: 4px;
+  border-left: 0;
   border-radius: var(--r-xs);
   font-family: var(--mono);
-  font-size: var(--text-2xs);
+  font-size: var(--text-3xs);
   font-weight: 600;
   color: var(--state-working);
   background: color-mix(in srgb, var(--state-working) 12%, transparent);
@@ -539,27 +588,25 @@
 }
 .agent-strip .agent-strip-elapsed[hidden] { display: none; }
 .agent-strip .agent-strip-sep-usage,
-.agent-strip .agent-strip-usage {
+.agent-strip .agent-strip-usage,
+.agent-strip .agent-strip-activity-btn {
   order: 4;
+}
+.agent-strip .agent-strip-caret {
+  display: inline-grid;
+  place-items: center;
+}
+.agent-strip .agent-strip-caret[hidden] {
+  display: none;
+}
+.agent-strip .agent-strip-caret .workbench-icon {
+  width: 11px;
+  height: 11px;
 }
 .agent-strip .agent-strip-state {
   order: 5;
   align-items: center;
 }
-.agent-strip .agent-strip-state:not([hidden])::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: var(--radius-full);
-  background: var(--ink-muted);
-  flex: 0 0 6px;
-}
-.agent-strip .agent-strip-state[data-state="working"]::before,
-.agent-strip .agent-strip-state[data-state="running"]::before { background: var(--state-working); }
-.agent-strip .agent-strip-state[data-state="waiting"]::before,
-.agent-strip .agent-strip-state[data-state="approval"]::before { background: var(--state-waiting); }
-.agent-strip .agent-strip-state[data-state="done"]::before { background: var(--state-done); }
-.agent-strip .agent-strip-state[data-state="failed"]::before { background: var(--state-failed); }
 .agent-strip .agent-strip-state[data-state="working"],
 .agent-strip .agent-strip-state[data-state="running"] { color: var(--state-working); }
 .agent-strip .agent-strip-state[data-state="waiting"],

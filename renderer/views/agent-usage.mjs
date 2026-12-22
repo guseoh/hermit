@@ -9,7 +9,7 @@ const CODE_OR_TEST_LINE_RE = /(?:^\s*(?:const|let|var|export|return|\/\/|\*|\+|-
 const PROVIDER_META = {
   claude: { name: 'Claude', icon: 'claude-logo' },
   codex: { name: 'Codex', icon: 'openai-logo' },
-  agy: { name: 'Antigravity', icon: 'sparkles' }
+  agy: { name: 'Antigravity', icon: 'agy-mark' }
 };
 const PROVIDERS = ['claude', 'codex', 'agy'];
 
@@ -269,7 +269,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const mark = el('span', 'agent-mark');
     mark.dataset.provider = provider;
     mark.setAttribute('aria-hidden', 'true');
-    setPanelIcon(mark, provider === 'claude' ? 'claude-logo' : provider === 'codex' ? 'openai-logo' : 'sparkles');
+    setPanelIcon(mark, provider === 'claude' ? 'claude-logo' : provider === 'codex' ? 'openai-logo' : 'agy-mark');
     part.append(mark, el('span', 'usage-name', provider === 'agy' ? 'agy' : meta.name));
     const renderWin = (cls, label, win) => {
       const info = windowText(win);

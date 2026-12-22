@@ -90,7 +90,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const inboxCounts = window.hermitInbox?.counts?.() ?? { badgeEvents: total };
     const inboxOpen = Boolean(window.hermitInbox?.isOpen?.());
     if (inboxBtn.hidden !== (!inboxOpen && inboxCounts.badgeEvents === 0)) inboxBtn.hidden = !inboxOpen && inboxCounts.badgeEvents === 0;
-    setText(inboxBtn, inboxOpen ? '트리로 돌아가기' : `확인함 (${inboxCounts.badgeEvents})`);
+    const inboxLabel = inboxOpen ? '트리로 돌아가기' : `확인함 ${inboxCounts.badgeEvents}`;
+    if (inboxBtn.dataset.label !== inboxLabel) {
+      inboxBtn.dataset.label = inboxLabel;
+      const ico = document.createElement('span');
+      ico.className = 'sidebar-inbox-ico';
+      ico.setAttribute('aria-hidden', 'true');
+      window.setPanelIconSvg?.(ico, inboxOpen ? 'chevron' : 'bell');
+      const txt = document.createElement('span');
+      txt.textContent = inboxLabel;
+      inboxBtn.replaceChildren(ico, txt);
+    }
     setAttr(inboxBtn, 'aria-pressed', String(inboxOpen));
     setAttr(inboxBtn, 'title', `미해결·미확인 사건 ${inboxCounts.badgeEvents}건 (필터 세션 ${total}개)`);
     inboxBtn.onclick = () => window.hermitInbox?.toggle?.();

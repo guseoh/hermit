@@ -619,6 +619,7 @@ let sessionView = 'projects';
 let showHiddenIdleShells = false;
 let openEmptyProjectKey = null;
 let attentionExpanded = false;
+let dormantProjectsOpen = localStorage.getItem('hermit-dormant-projects-open') === '1';
 const sessionViews = new Map();
 for (const control of byId('session-views').children) {
   control.onclick = () => {

@@ -101,7 +101,7 @@ function mount(area) {
   });
   const zoom = control('expand','','집중 모드 전환', () => toggleMaximizedPanel(area.panel));
   control('search','','작업 폴더 검색', () => openReview('search'));
-  const more = control('more','','세션 도구', () => {
+  const more = control('sparkles','','세션 도구', () => {
     const tab = area.current;
     if (tab.isAgentChat) {
       const header = tab.host.querySelector('.chat-tab-header');
@@ -165,11 +165,12 @@ function sync(area) {
   // 탭 제목에 이미 같은 폴더 이름이 보이면 경로 줄에서는 빼고 브랜치·도구만 남긴다(같은 이름이 화면에 겹겹이 나오던 것).
   const tabTitle = area.strip.querySelector('.work-tab[data-active=true] .work-tab-label')?.textContent?.trim().toLowerCase() ?? '';
   v.location.hidden = Boolean(cwd) && tabTitle !== '' && tabTitle.includes(name.toLowerCase());
-  v.branch.hidden = !branch;
+  // 단일 패인 한 줄 머리에서는 하단 상태바 Git 칩과 중복되므로 브랜치 알약을 숨기고, 분할(2개 이상)일 때만 패인별 브랜치를 구분 표시한다.
+  v.branch.hidden = !branch || (collapsed() && leaves().length <= 1);
   if (v.ref.textContent !== (branch || '')) v.ref.textContent = branch || '';
   v.branch.title = branch || '';
   v.chat.hidden = !tab.isAgentChat && !['codex','claude'].includes(provider);
-  v.terminal.hidden = tab.isAgentChat && !['codex','claude'].includes(provider);
+  v.terminal.hidden = tab.isAgentChat ? !['codex','claude'].includes(provider) : v.chat.hidden;
   v.chat.setAttribute('aria-pressed', String(Boolean(tab.isAgentChat)));
   v.terminal.setAttribute('aria-pressed', String(!tab.isAgentChat));
   if (!tab.isAgentChat && !v.chat.hidden) {

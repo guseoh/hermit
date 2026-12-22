@@ -64,10 +64,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   // U4-D: 패널 머리줄(40px)이 5칸 통합 탭 줄 위에 온다.
   document.querySelector('#results-panel > .review-tabs')?.before(header);
 
-  // U4-D·6D: 오른쪽 패널 패인 고정 상태(닫힌 고정 패인은 마지막 스냅샷과 고정 해제 버튼을 유지하고 새 패인으로 명령을 보내지 않음).
+  // U4-D·6D·멀티 에이전트 스코프: 전체 플릿 모드(fleetMode) ↔ 개별 패인 고정/추적 모드 전환.
   let pinnedPaneId = null;
   let closedPinnedSnapshot = null;
   let lastPinned;
+  let fleetMode = false;
 
   function getPinnedPane() {
     if (!pinnedPaneId) return null;
@@ -90,11 +91,40 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   function syncPinnedConsumers() {
     render();
+    document.dispatchEvent(new CustomEvent('hermit-review-scope-change', { detail: { fleetMode, pinnedPaneId } }));
     if (typeof syncSelectedTerminal === 'function') syncSelectedTerminal();
     if (typeof renderResults === 'function') renderResults();
     if (typeof resetGit === 'function') resetGit();
     if (typeof window.refreshFilesView === 'function') window.refreshFilesView(false);
     if (typeof window.refreshGitHub === 'function') window.refreshGitHub();
+  }
+
+  function setFleetMode(on) {
+    const next = Boolean(on);
+    const hadPin = Boolean(pinnedPaneId || closedPinnedSnapshot);
+    if (next) {
+      pinnedPaneId = null;
+      closedPinnedSnapshot = null;
+    }
+    if (fleetMode === next && !hadPin) return;
+    fleetMode = next;
+    syncPinnedConsumers();
+  }
+
+  function selectPaneScope(pane) {
+    if (!pane?.id) return;
+    fleetMode = false;
+    closedPinnedSnapshot = null;
+    const activePane = typeof currentPane === 'function' ? currentPane() : null;
+    // 이미 포커스된 패인을 눌렀을 때는 추적 모드로, 다른 패인을 눌렀을 때는 자동 고정한다.
+    if (activePane && activePane.id === pane.id && pinnedPaneId === pane.id) {
+      pinnedPaneId = null;
+    } else if (activePane && activePane.id !== pane.id) {
+      pinnedPaneId = pane.id;
+    } else {
+      pinnedPaneId = null;
+    }
+    syncPinnedConsumers();
   }
 
   function unpin() {
@@ -105,6 +135,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   function togglePin(pane) {
+    fleetMode = false;
     if (pinnedPaneId && (!pane || pinnedPaneId === pane.id)) {
       unpin();
       return;
@@ -118,6 +149,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   window.hermitReviewPin = {
     getPane: getPinnedPane,
     isPinned: () => Boolean(getPinnedPane()),
+    isFleetMode: () => Boolean(fleetMode),
+    setFleetMode,
+    selectPaneScope,
     hasClosedPin: () => Boolean(closedPinnedSnapshot),
     closedSnapshot: () => closedPinnedSnapshot,
     onClose: syncPinnedConsumers,
@@ -345,11 +379,80 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (line.textContent !== text) line.textContent = text;
   }, 5000);
 
+  // 상단 멀티 에이전트 스코프 필 스위처: [전체 (N)] [#1 ✦ ...] [#2 ✳ ...]
+  function buildFleetSwitcher(currentItem) {
+    const items = typeof terminalItems === 'function' ? terminalItems().filter(it => it.pane && !it.pane.exited) : [];
+    const bar = el('div', 'review-fleet-bar');
+    bar.setAttribute('role', 'tablist');
+    bar.setAttribute('aria-label', '검토 대상 에이전트 전환');
+
+    const pills = el('div', 'review-fleet-pills');
+    const allBtn = el('button', 'review-fleet-pill review-fleet-all');
+    allBtn.type = 'button';
+    allBtn.setAttribute('role', 'tab');
+    allBtn.setAttribute('aria-selected', String(fleetMode));
+    allBtn.setAttribute('aria-pressed', String(fleetMode));
+    allBtn.title = '모든 활성 에이전트의 관제·변경·결과를 통합 보기';
+    const allIco = el('span', 'review-fleet-ico');
+    window.setPanelIconSvg?.(allIco, 'layers');
+    const allLabel = el('span', 'review-fleet-label', '전체');
+    const allCount = el('span', 'review-fleet-count', String(items.length));
+    allBtn.append(allIco, allLabel, allCount);
+    const hasWaiting = items.some(it => it.state === 'waiting');
+    const hasFailed = items.some(it => it.state === 'failed');
+    if (hasWaiting || hasFailed) {
+      const alertDot = el('span', 'review-fleet-dot');
+      alertDot.dataset.state = hasWaiting ? 'waiting' : 'failed';
+      allBtn.append(alertDot);
+    }
+    allBtn.onclick = () => setFleetMode(true);
+    pills.append(allBtn);
+
+    const activePane = typeof currentPane === 'function' ? currentPane() : null;
+    const pinnedPane = getPinnedPane();
+    for (const it of items.slice(0, 8)) {
+      const num = paneIndexOf(it.pane);
+      const selected = !fleetMode && currentItem && currentItem.pane === it.pane;
+      const isPinnedThis = Boolean(pinnedPane && pinnedPane === it.pane);
+      const pill = el('button', 'review-fleet-pill');
+      pill.type = 'button';
+      pill.setAttribute('role', 'tab');
+      pill.setAttribute('aria-selected', String(selected));
+      pill.setAttribute('aria-pressed', String(selected));
+      pill.dataset.state = it.state || 'idle';
+      if (isPinnedThis) pill.dataset.pinned = 'true';
+      const labelName = it.customName || it.task?.name || it.project || window.hermitTerminalModel?.agentLabel(it.agent) || it.name;
+      pill.title = `${num ? '#' + num + ' ' : ''}${labelName}${it.branch ? ' · ' + it.branch : ''}\n클릭: 이 세션 검토 · 더블클릭: 터미널로 이동`;
+      const mark = window.hermitGlyphs?.agentTile?.(it.agent, { size: 13, tile: false });
+      if (mark) pill.append(mark);
+      if (num > 0) pill.append(el('span', 'review-fleet-num', '#' + num));
+      pill.append(el('span', 'review-fleet-label', middle(labelName, 16)));
+      if (it.state && it.state !== 'idle') {
+        const dot = el('span', 'review-fleet-dot');
+        dot.dataset.state = it.state;
+        pill.append(dot);
+      }
+      pill.onclick = () => {
+        if (it.pane === activePane && !fleetMode && !pinnedPane) {
+          // 이미 추적 중인 활성 패인을 다시 누르면 고정 토글
+          togglePin(it.pane);
+        } else {
+          selectPaneScope(it.pane);
+        }
+      };
+      pill.ondblclick = () => { if (typeof goToTerminal === 'function') goToTerminal(it); };
+      pills.append(pill);
+    }
+    bar.append(pills);
+    return bar;
+  }
+
   function render() {
     const item = shownItem();
     if (closedPinnedSnapshot) {
       header.hidden = false;
       header.dataset.closedPin = 'true';
+      delete header.dataset.fleetMode;
       const top = el('div', 'review-task-top');
       const label = el('span', 'review-task-name', '닫힘 · ' + (lastPinned?.name || '고정 대상'));
       label.title = [lastPinned?.name, lastPinned?.cwd, '고정한 대상이 종료되어 자동 대체하지 않습니다.'].filter(Boolean).join('\n');
@@ -357,13 +460,21 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       release.type = 'button';
       release.onclick = unpin;
       top.append(label, release);
-      header.replaceChildren(top);
+      header.replaceChildren(top, buildFleetSwitcher(null));
       return;
     }
     delete header.dataset.closedPin;
     const model = window.hermitTerminalModel;
-    header.hidden = !item || !model;
+    const liveCount = typeof terminalItems === 'function' ? terminalItems().filter(it => it.pane && !it.pane.exited).length : 0;
+    header.hidden = (!item && !fleetMode && liveCount === 0) || !model;
     if (header.hidden) { header.replaceChildren(); return; }
+
+    header.dataset.fleetMode = String(Boolean(fleetMode));
+    const switcher = buildFleetSwitcher(item);
+    if (fleetMode || !item) {
+      header.replaceChildren(switcher);
+      return;
+    }
     const task = item.task;
     const pinnedPane = getPinnedPane();
     const isPinned = Boolean(pinnedPane && item.pane === pinnedPane);
@@ -427,7 +538,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     };
     if (stateEl) top.append(stateEl, tile, titleBlock, pinBtn, more);
     else top.append(tile, titleBlock, pinBtn, more);
-    const parts = [top];
+    const parts = [switcher, top];
     const facts = el('p', 'review-task-facts');
     if (task?.verification) {
       const stale = verificationStale(task);

@@ -495,7 +495,8 @@ function availableResults() {
 }
 
 function filteredResults() {
-  const scope = byId('results-scope').value;
+  const fleet = Boolean(window.hermitReviewPin?.isFleetMode?.());
+  const scope = fleet ? 'all' : byId('results-scope').value;
   const query = byId('results-search').value.trim().toLowerCase();
   const targetPane = window.hermitReviewPin?.getPane?.() ?? (window.hermitReviewPin?.hasClosedPin() ? null : currentPane());
   if (window.hermitReviewPin?.hasClosedPin()) return [];

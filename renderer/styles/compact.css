@@ -7,9 +7,9 @@
 #workspaces-panel .project-search > span[data-icon=search] { left: 17px; }
 #workspaces-panel .project-search input#project-search { height: 28px; padding-left: 28px; }
 #workspaces-panel .project-search #search-tasks { right: 14px; }
-#workspaces-panel #terminal-view #session-views { margin: 0 8px 4px; }
-#workspaces-panel #terminal-view #session-views button { height: 28px; min-height: 28px; }
-#workspaces-panel #terminal-view .sidebar-inbox-toggle { height: 26px; min-height: 26px; }
+#workspaces-panel #terminal-view #session-views { margin: 4px 8px 4px; }
+#workspaces-panel #terminal-view #session-views button { height: 24px; min-height: 24px; }
+#workspaces-panel #terminal-view .sidebar-inbox-toggle { height: 24px; min-height: 24px; }
 
 /* ── 왼쪽: 프로젝트 머리 ─────────────────────────────────────────────── */
 #terminal-rows .space-group-head-2l { min-height: 36px; margin: 6px 0 2px; padding: 4px 0 0; }
@@ -17,20 +17,19 @@
 #terminal-rows .space-group-head-2l .space-group-btn { min-height: 32px; padding: 2px 6px; }
 #terminal-rows .space-group-head-2l .icon-button { width: 24px; height: 24px; min-width: 24px; min-height: 24px; }
 
-/* ── 왼쪽: 세션 카드 64→46px, 타일 28→24px(상태 고리 3.5px가 글자에 닿지 않게 왼쪽 44px) ─────────────────────────────── */
+/* ── 왼쪽: 세션 카드 64→46px, 타일 28→26px(--tile-size로 비례 축소해 SVG 깨짐 방지) ─────────────────── */
 #terminal-rows:not([data-one-line=true]) .terminal-row-2l { min-height: 46px; margin-top: 1px; margin-bottom: 1px; }
-#terminal-rows:not([data-one-line=true]) .terminal-row-2l .terminal-row-main { min-height: 46px; padding: 4px 8px 4px 44px; gap: 1px; }
+#terminal-rows:not([data-one-line=true]) .terminal-row-2l .terminal-row-main { min-height: 46px; padding: 4px 8px 4px 46px; gap: 1px; }
 #terminal-rows:not([data-one-line=true]) .terminal-row-2l .terminal-row-line .agent-tile {
+  --tile-size: 26px;
   left: 10px;
-  top: calc(50% - 12px);
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
+  top: calc(50% - 13px);
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
 }
-#terminal-rows:not([data-one-line=true]) .terminal-row-2l .agent-tile::after { border-radius: 9px; }
-#terminal-rows:not([data-one-line=true]) .terminal-row-2l .agent-tile-icon,
-#terminal-rows:not([data-one-line=true]) .terminal-row-2l .agent-tile-icon svg { width: 14px; height: 14px; }
-#terminal-rows:not([data-one-line=true]) .terminal-row-2l .terminal-row-line .terminal-glyph { left: 27px; top: calc(50% + 1px); }
+#terminal-rows:not([data-one-line=true]) .terminal-row-2l .agent-tile::after { border-radius: 10px; }
+#terminal-rows:not([data-one-line=true]) .terminal-row-2l .terminal-row-line .terminal-glyph { left: 28px; top: calc(50% + 1px); }
 #terminal-rows .terminal-row-2l .terminal-agent { line-height: var(--text-row-lh, 19px); }
 #terminal-rows .terminal-row-2l :is(.terminal-status, .terminal-provider, .terminal-row-sub) { line-height: 16px; }
 #terminal-rows .terminal-row-2l :is(.terminal-row-peek, .terminal-row-close, .terminal-row-more) { width: 24px; height: 24px; min-width: 24px; min-height: 24px; }

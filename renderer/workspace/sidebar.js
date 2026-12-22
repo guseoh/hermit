@@ -34,10 +34,17 @@ function updateAttentionBanner(all) {
   head.type = 'button';
   head.className = 'sidebar-attention-head';
   head.setAttribute('aria-expanded', String(attentionExpanded));
-  head.textContent = `응답 필요 ${deduped.length}`;
+  const headIcon = document.createElement('span');
+  headIcon.className = 'sidebar-attention-ico';
+  headIcon.setAttribute('aria-hidden', 'true');
+  window.setPanelIconSvg?.(headIcon, 'shield-alert');
+  const headText = document.createElement('span');
+  headText.textContent = `응답 필요 ${deduped.length}`;
   const caret = document.createElement('span');
-  caret.textContent = attentionExpanded ? '▾' : '▸';
-  head.append(caret);
+  caret.className = 'sidebar-attention-caret';
+  caret.setAttribute('aria-hidden', 'true');
+  window.setPanelIconSvg?.(caret, 'chevron');
+  head.append(headIcon, headText, caret);
   head.onclick = () => {
     attentionExpanded = !attentionExpanded;
     updateAttentionBanner(all);
@@ -61,6 +68,8 @@ function updateAttentionBanner(all) {
     const list = document.createElement('div');
     list.className = 'sidebar-attention-list';
     for (const item of deduped.slice(0, 3)) {
+      const card = document.createElement('div');
+      card.className = 'sidebar-attention-card';
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'sidebar-attention-item';
@@ -74,7 +83,15 @@ function updateAttentionBanner(all) {
       btn.append(line1, line2);
       // 08.2: 클릭은 원문 이동만 수행한다(열람만으로 해결되지 않음).
       btn.onclick = () => goToTerminal(item);
-      list.append(btn);
+      card.append(btn);
+      const decisions = window.hermitApprovalDock?.decisionButtons?.(item, { onSent: () => tasksSidebar() }) ?? [];
+      if (decisions.length) {
+        const actRow = document.createElement('div');
+        actRow.className = 'sidebar-attention-actions';
+        actRow.append(...decisions);
+        card.append(actRow);
+      }
+      list.append(card);
     }
     if (deduped.length > 3) {
       const more = document.createElement('button');
@@ -328,12 +345,16 @@ function tasksSidebar() {
   const countEl = byId('terminal-count');
   countEl.dataset.projectCount = String(totalProjects);
   countEl.dataset.terminalCount = String(termAll.length);
-  // B7: 에이전트·셸 보기에서도 구역 제목이 '프로젝트 N'으로 남던 문제. 보기에 맞는 제목과 개수를 보인다.
-  const viewCount = sessionView === 'agents' ? termAll.filter(item => item.agent !== 'shell').length + allActiveChats.length
+  // B7·멀티 에이전트 플릿 우선: 상단 세그먼트 탭의 '프로젝트 N'을 중복 반복하지 않고 활성 세션 요약을 보인다.
+  const activeAgentCount = termAll.filter(item => item.agent !== 'shell').length + allActiveChats.length;
+  const activeTotalCount = termAll.length + allActiveChats.length;
+  const viewCount = sessionView === 'agents' ? activeAgentCount
     : sessionView === 'shells' ? termAll.filter(item => item.agent === 'shell').length : 0;
-  countEl.textContent = sessionView === 'agents' ? '에이전트   ' + viewCount
-    : sessionView === 'shells' ? '셸   ' + viewCount
-    : viewMode === 'spaces' ? '프로젝트   ' + totalProjects : '터미널   ' + termAll.length;
+  countEl.textContent = sessionView === 'agents' ? '실행 중인 에이전트 ' + viewCount
+    : sessionView === 'shells' ? '열린 셸 ' + viewCount
+    : viewMode === 'spaces'
+      ? (activeTotalCount > 0 ? `활성 플릿 ${activeTotalCount}` : `워크스페이스 ${totalProjects}`)
+      : '터미널 ' + termAll.length;
   countEl.title = '터미널 ' + termAll.length + '개 · 채팅 ' + (window.hermitAgentChat?.activeChats.size || 0) + '개';
   const filter = byId('terminal-state-filter');
   const heading = countEl.parentElement;
@@ -416,20 +437,27 @@ function buildSpaceTreeNodes(ordered, { filtering = false, chats = [] } = {}) {
     return a.project.localeCompare(b.project, 'ko');
   });
   const displayLabels = model.projectLabels ? model.projectLabels(groups) : groups.map(g => g.project);
-  const out = [];
+  const activeEntries = [];
+  const dormantEntries = [];
   for (let gi = 0; gi < groups.length; gi++) {
     const group = { ...groups[gi], displayLabel: displayLabels[gi] || groups[gi].project };
+    const isEmpty = group.items.length === 0 && !(group.chats?.length);
+    if (isEmpty) dormantEntries.push(group);
+    else activeEntries.push(group);
+  }
+  const out = [];
+  const renderGroupNode = (group, { isEmpty = false } = {}) => {
     const metaKey = group.folder ? projectKey(group.folder) : group.key;
     const custom = spaceApi.get(metaKey);
     const headInfo = group.folder ? gitHeadFor(group.folder) : null;
     const topState = model.stateOrder.find(st => group.counts[st]) ?? 'idle';
-    const folded = !filtering && foldedProjects.has(metaKey);
+    // 0-세션 프로젝트는 닫혀 있을 때 '>' 화살표(folded=true), 눌러 빠른 시작을 열었을 때만 'v'(folded=false)로 표시한다.
+    const folded = isEmpty ? openEmptyProjectKey !== metaKey : (!filtering && foldedProjects.has(metaKey));
 
     const head = window.hermitSidebarProjectHead
       ? window.hermitSidebarProjectHead.renderSpaceHead({
         group, metaKey, custom, headInfo, topState, folded,
         onToggle: () => {
-          const isEmpty = group.items.length === 0 && !(group.chats?.length);
           if (isEmpty) {
             openEmptyProjectKey = openEmptyProjectKey === metaKey ? null : metaKey;
             tasksSidebar();
@@ -459,36 +487,75 @@ function buildSpaceTreeNodes(ordered, { filtering = false, chats = [] } = {}) {
         return el;
       })();
     out.push(head);
-    const isEmpty = group.items.length === 0 && !(group.chats?.length);
     if (isEmpty && openEmptyProjectKey === metaKey && group.folder) {
       const box = document.createElement('div');
       box.className = 'space-empty-actions';
       box.dataset.key = 'empty-actions-' + metaKey;
       const cap = document.createElement('span');
-      cap.textContent = '열린 세션 없음 · 이 폴더에서 바로 시작';
+      cap.textContent = '이 워크스페이스에서 바로 시작';
       const rowBtns = document.createElement('div');
       rowBtns.className = 'space-empty-actions-row';
-      const shBtn = document.createElement('button');
-      shBtn.type = 'button';
-      shBtn.textContent = '새 셸';
-      shBtn.onclick = () => newShellTab(group.folder, workAreaFor());
-      const codexBtn = document.createElement('button');
-      codexBtn.type = 'button';
-      codexBtn.textContent = 'Codex';
-      codexBtn.onclick = () => openWorkspace(group.folder, 'codex', undefined, localStorage.getItem('agent-exe-codex') || undefined, workAreaFor());
-      const claudeBtn = document.createElement('button');
-      claudeBtn.type = 'button';
-      claudeBtn.textContent = 'Claude Code';
-      claudeBtn.onclick = () => openWorkspace(group.folder, 'claude', undefined, localStorage.getItem('agent-exe-claude') || undefined, workAreaFor());
-      rowBtns.append(shBtn, codexBtn, claudeBtn);
+      const makeLaunchBtn = (label, provider, onClick) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'space-quick-launch-btn';
+        if (provider && window.hermitGlyphs?.agentTile) {
+          b.append(window.hermitGlyphs.agentTile(provider, { size: 14, tile: false }));
+        }
+        const span = document.createElement('span');
+        span.textContent = label;
+        b.append(span);
+        b.onclick = onClick;
+        return b;
+      };
+      rowBtns.append(
+        makeLaunchBtn('Claude', 'claude', () => openWorkspace(group.folder, 'claude', undefined, localStorage.getItem('agent-exe-claude') || undefined, workAreaFor())),
+        makeLaunchBtn('Codex', 'codex', () => openWorkspace(group.folder, 'codex', undefined, localStorage.getItem('agent-exe-codex') || undefined, workAreaFor())),
+        makeLaunchBtn('Antigravity', 'agy', () => openWorkspace(group.folder, 'agy', undefined, localStorage.getItem('agent-exe-agy') || undefined, workAreaFor())),
+        makeLaunchBtn('셸', 'shell', () => newShellTab(group.folder, workAreaFor())),
+        makeLaunchBtn('Worktree', null, () => openLaunchDialog(workAreaFor(), group.folder, { worktree: true }))
+      );
       box.append(cap, rowBtns);
       out.push(box);
-    } else if (!folded) {
+    } else if (!isEmpty && !folded) {
       for (const chat of group.chats || []) out.push(chatSidebarRow(chat));
       for (const node of groupPipelineRows(group.items)) {
         if (node.classList?.contains('terminal-row')) node.dataset.inSpace = 'true';
         out.push(node);
       }
+    }
+  };
+  // 1) 활성 에이전트·세션이 있는 프로젝트를 최상단에 먼저 배치(플릿 우선).
+  for (const group of activeEntries) renderGroupNode(group, { isEmpty: false });
+  // 2) 0-세션 프로젝트는 하단 접이식 '워크스페이스' 구역으로 정리(활성 세션이 있을 때 기본 접힘).
+  if (dormantEntries.length) {
+    const hasActive = activeEntries.length > 0;
+    const dormantOpen = !hasActive || Boolean(dormantProjectsOpen);
+    if (hasActive) {
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'sidebar-dormant-toggle';
+      toggle.dataset.key = 'dormant-projects-toggle';
+      toggle.setAttribute('aria-expanded', String(dormantOpen));
+      const chev = document.createElement('span');
+      chev.className = 'sidebar-dormant-chev';
+      chev.setAttribute('aria-hidden', 'true');
+      window.setPanelIconSvg?.(chev, 'chevron');
+      const label = document.createElement('span');
+      label.textContent = '대기 중인 워크스페이스';
+      const cnt = document.createElement('span');
+      cnt.className = 'sidebar-dormant-count';
+      cnt.textContent = String(dormantEntries.length);
+      toggle.append(chev, label, cnt);
+      toggle.onclick = () => {
+        dormantProjectsOpen = !dormantProjectsOpen;
+        try { localStorage.setItem('hermit-dormant-projects-open', dormantProjectsOpen ? '1' : '0'); } catch {}
+        tasksSidebar();
+      };
+      out.push(toggle);
+    }
+    if (dormantOpen) {
+      for (const group of dormantEntries) renderGroupNode(group, { isEmpty: true });
     }
   }
   return out;

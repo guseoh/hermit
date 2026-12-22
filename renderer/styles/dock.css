@@ -688,3 +688,262 @@
   text-align: center;
 }
 #changes-view[data-empty] #changes-list > .empty .empty-hint { color: var(--muted-foreground); font-size: var(--text-xs); line-height: 1.5; }
+
+/* ── Multi-Agent Fleet Hub & Compact Status Card (Right Sidebar) ─────── */
+#progress-view .progress-status-card {
+  margin: 4px 0 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r-md);
+  background: var(--surface-card);
+  box-shadow: var(--sheen-top);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+#progress-view .progress-state-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--text-sm);
+  color: var(--ink-primary);
+}
+#progress-view .progress-status-card small {
+  font-size: var(--text-2xs);
+  color: var(--ink-muted);
+}
+
+#progress-view .fleet-overview-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+#progress-view .fleet-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+#progress-view .fleet-metric {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 4px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r-md);
+  background: var(--surface-card);
+  box-shadow: var(--sheen-top);
+}
+#progress-view .fleet-metric strong {
+  font-family: var(--mono);
+  font-size: var(--text-base);
+  font-weight: 700;
+  color: var(--ink-primary);
+  font-variant-numeric: tabular-nums;
+}
+#progress-view .fleet-metric span {
+  font-size: var(--text-3xs);
+  color: var(--ink-muted);
+}
+#progress-view .fleet-metric[data-state="working"] strong { color: var(--state-working); }
+#progress-view .fleet-metric[data-state="waiting"] strong { color: var(--state-waiting); }
+#progress-view .fleet-metric[data-state="failed"] strong { color: var(--state-failed); }
+#progress-view .fleet-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#progress-view .fleet-quick-actions button {
+  height: 26px;
+  min-height: 26px;
+  padding: 0 9px;
+  margin: 0;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r-sm);
+  background: var(--surface-card);
+  color: var(--ink-secondary);
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  box-shadow: none;
+}
+#progress-view .fleet-quick-actions button:hover {
+  background: var(--surface-hover);
+  border-color: var(--line-strong);
+  color: var(--ink-primary);
+}
+#progress-view .fleet-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+#progress-view .fleet-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r-md);
+  background: var(--surface-card);
+  box-shadow: var(--sheen-top);
+}
+#progress-view .fleet-card-waiting {
+  border-color: color-mix(in srgb, var(--state-waiting) 42%, var(--line-subtle));
+  background: color-mix(in srgb, var(--state-waiting) 8%, var(--surface-card));
+}
+#progress-view .fleet-card[data-state="failed"] {
+  border-color: color-mix(in srgb, var(--state-failed) 42%, var(--line-subtle));
+}
+#progress-view .fleet-card-top {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+#progress-view .fleet-card-info {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+#progress-view .fleet-card-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+#progress-view .fleet-card-name > span:first-child {
+  font-family: var(--mono);
+  font-size: var(--text-3xs);
+  color: var(--ink-muted);
+}
+#progress-view .fleet-card-name strong {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#progress-view .fleet-card-state {
+  margin-left: auto;
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink-primary) 8%, transparent);
+  color: var(--ink-secondary);
+  font-size: var(--text-3xs);
+  font-weight: 600;
+}
+#progress-view .fleet-card-state[data-state="working"],
+#progress-view .fleet-card-state[data-state="running"] {
+  background: color-mix(in srgb, var(--state-working) 16%, transparent);
+  color: var(--state-working);
+}
+#progress-view .fleet-card-state[data-state="waiting"] {
+  background: color-mix(in srgb, var(--state-waiting) 18%, transparent);
+  color: var(--state-waiting);
+}
+#progress-view .fleet-card-state[data-state="done"] {
+  background: color-mix(in srgb, var(--state-done) 16%, transparent);
+  color: var(--state-done);
+}
+#progress-view .fleet-card-state[data-state="failed"] {
+  background: color-mix(in srgb, var(--state-failed) 16%, transparent);
+  color: var(--state-failed);
+}
+#progress-view .fleet-card-info small {
+  font-size: var(--text-2xs);
+  color: var(--ink-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#progress-view .fleet-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+#progress-view .fleet-card-actions button {
+  height: 24px;
+  min-height: 24px;
+  padding: 0 8px;
+  margin: 0;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r-sm);
+  background: var(--surface-shell);
+  color: var(--ink-secondary);
+  font-size: var(--text-2xs);
+  box-shadow: none;
+}
+#progress-view .fleet-card-actions button:hover {
+  background: var(--surface-hover);
+  border-color: var(--line-strong);
+  color: var(--ink-primary);
+}
+#progress-view .fleet-run-row {
+  width: 100%;
+  padding: 7px 10px;
+  margin: 0;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r-sm);
+  background: var(--surface-card);
+  color: var(--ink-primary);
+  font-size: var(--text-xs);
+}
+#progress-view .fleet-run-row:hover {
+  background: var(--surface-hover);
+  border-color: var(--line-strong);
+}
+
+/* Multi-Worktree Changes Matrix in Fleet Mode */
+.fleet-changes-overview {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line-subtle);
+  background: var(--surface-shell);
+}
+.fleet-changes-overview[hidden] { display: none; }
+.fleet-changes-head {
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  color: var(--ink-muted);
+  margin-bottom: 2px;
+}
+.fleet-change-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r-sm);
+  background: var(--surface-card);
+  color: var(--ink-primary);
+  font-size: var(--text-xs);
+  box-shadow: none;
+}
+.fleet-change-row:hover {
+  background: var(--surface-hover);
+  border-color: var(--line-strong);
+}
+.fleet-change-meta {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.fleet-change-row .change-stat {
+  flex: none;
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--ink-muted);
+}

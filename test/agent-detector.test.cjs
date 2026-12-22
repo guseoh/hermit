@@ -39,12 +39,22 @@ test('detectScreenState: 권한 대기 > 실패 > 작업 중 우선순위 감지
 test('detectAgyScreenModel & detectModelSwitchOutput: agy 시작 배너·하단 줄(마지막 12줄 제한)과 Claude /model 결과를 읽는다', async () => {
   const { detectAgyScreenModel, detectModelSwitchOutput } = await load();
 
-  // 하단 줄: 마지막 12줄 안에 있으면 읽는다.
+  // 하단 줄: 마지막 12줄 안에 있으면 읽는다(오른쪽 메타·단축키가 붙어도 인식).
   const bottom = detectAgyScreenModel([
     'some log line',
     'Planning · Gemini 4 Neon · High'
   ]);
   assert.deepEqual(bottom, { model: 'Gemini 4 Neon', effort: 'high', source: 'screen', from: 'bottom' });
+
+  const bottomXhigh = detectAgyScreenModel([
+    'auto · Gemini Neon · xhigh   12%'
+  ]);
+  assert.deepEqual(bottomXhigh, { model: 'Gemini Neon', effort: 'xhigh', source: 'screen', from: 'bottom' });
+
+  const bottomSep = detectAgyScreenModel([
+    'auto · Gemini Neon · xhigh · /help'
+  ]);
+  assert.deepEqual(bottomSep, { model: 'Gemini Neon', effort: 'xhigh', source: 'screen', from: 'bottom' });
 
   // 마지막 12줄 바깥에 있는 하단 줄 패턴은 무시한다(영역 제한).
   const outOfRange = [

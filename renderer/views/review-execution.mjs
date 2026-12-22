@@ -241,6 +241,192 @@ function draw(force = false) {
   const mode = panel.dataset.review;
   // 07·09.5·D07.1: 접힌 패널이나 다른 도크 탭에서는 DOM/DAG 재계산을 멈춘다(원본 이벤트 수집은 유지).
   if (panel.dataset.collapsed === 'true' || (mode !== 'execution' && mode !== 'activity')) return;
+
+  // 멀티 에이전트 '전체' 플릿 관제 뷰
+  if (window.hermitReviewPin?.isFleetMode?.()) {
+    const items = typeof terminalItems === 'function' ? terminalItems().filter(it => it.pane && !it.pane.exited) : [];
+    const activeRuns = [...(window.hermitDag?.getRuns() ?? []), ...(window.hermitOrchestrator?.getRuns() ?? [])]
+      .filter(r => !['completed', 'cancelled'].includes(r.status));
+    const mergedRows = [];
+    for (const it of items) {
+      for (const r of activityRows(liveRuns.get(it.pane.runId), it.pane.records)) {
+        mergedRows.push({ ...r, agent: it.agent, sessionName: it.customName || it.task?.name || it.project || it.name, item: it });
+      }
+    }
+    mergedRows.sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+    const fleetSig = JSON.stringify(['fleet', mode, activityFilter, items.map(it => [it.id, it.state, it.signalAt, it.detectedSummary, it.branch]), activeRuns.map(r => [r.id, r.status]), mergedRows.slice(0, 12).map(r => r.at)]);
+    if (!force && previous === fleetSig) return;
+    previous = fleetSig;
+
+    const body = document.createDocumentFragment();
+    if (mode === 'activity') {
+      const head = el('div');
+      head.className = 'progress-activity-head';
+      const title = el('div');
+      title.className = 'progress-activity-title';
+      const back = action('‹ 실행', () => setReview('execution'));
+      back.className = 'progress-activity-back';
+      title.append(back, el('strong', '전체 에이전트 활동'));
+      head.append(title, el('span', items.length + '개 세션'));
+      body.append(head);
+      const filterBar = el('div');
+      filterBar.className = 'progress-activity-filters';
+      for (const [fid, flabel] of [['all', '전체'], ['tool', '도구'], ['file', '파일'], ['error', '오류']]) {
+        const fbtn = action(flabel, () => { activityFilter = fid; draw(true); });
+        fbtn.setAttribute('aria-pressed', String(activityFilter === fid));
+        filterBar.append(fbtn);
+      }
+      body.append(filterBar);
+      const shown = filterActivityRows(mergedRows, activityFilter);
+      if (shown.length) {
+        const tl = el('div');
+        tl.className = 'progress-timeline';
+        for (const r of shown.slice(0, 80)) {
+          const ev = action('', () => goToTerminal(r.item));
+          ev.className = 'progress-event';
+          ev.append(el('small', time(r.at)), el('strong', r.sessionName + ' · ' + r.source), el('span', r.text));
+          tl.append(ev);
+        }
+        body.append(tl);
+      } else {
+        body.append(el('p', '확인된 통합 활동 기록이 없습니다.'));
+      }
+      host.replaceChildren(body);
+      return;
+    }
+
+    // 1) 상단 요약 & 멀티 액션
+    const summaryBar = el('div');
+    summaryBar.className = 'fleet-overview-head';
+    const waiting = items.filter(it => it.state === 'waiting');
+    const working = items.filter(it => it.state === 'working' || it.state === 'running');
+    const failed = items.filter(it => it.state === 'failed');
+    const metrics = el('div');
+    metrics.className = 'fleet-metrics';
+    const addMetric = (labelText, valueText, stateKind) => {
+      const m = el('div');
+      m.className = 'fleet-metric';
+      if (stateKind) m.dataset.state = stateKind;
+      m.append(el('strong', String(valueText)), el('span', labelText));
+      metrics.append(m);
+    };
+    addMetric('활성', items.length, items.length ? 'working' : 'idle');
+    addMetric('작업/실행', working.length, working.length ? 'working' : 'idle');
+    addMetric('응답 대기', waiting.length, waiting.length ? 'waiting' : 'idle');
+    addMetric('실패', failed.length, failed.length ? 'failed' : 'idle');
+    summaryBar.append(metrics);
+
+    const quickRow = el('div');
+    quickRow.className = 'fleet-quick-actions';
+    quickRow.append(
+      action('현황판 열기', () => window.openAgentsBoard?.()),
+      action('파이프라인 실행', () => window.openOrchestration?.({ compose: true })),
+      action('전체 변경 보기', () => window.hermitDock?.visit('changes'))
+    );
+    summaryBar.append(quickRow);
+    body.append(summaryBar);
+
+    // 2) 응답 필요 / 승인 대기 카드
+    if (waiting.length) {
+      const waitSec = el('section');
+      waitSec.className = 'fleet-section';
+      waitSec.append(el('h3', `응답 대기 (${waiting.length})`));
+      for (const it of waiting) {
+        const card = el('div');
+        card.className = 'fleet-card fleet-card-waiting';
+        const top = el('div');
+        top.className = 'fleet-card-top';
+        const tile = window.hermitGlyphs?.agentTile?.(it.agent, { size: 22, tile: true });
+        if (tile) top.append(tile);
+        const info = el('div');
+        info.className = 'fleet-card-info';
+        info.append(el('strong', it.customName || it.task?.name || it.project || it.name), el('small', it.detectedSummary || '응답 필요'));
+        top.append(info);
+        card.append(top);
+        const acts = el('div');
+        acts.className = 'fleet-card-actions';
+        const decisions = window.hermitApprovalDock?.decisionButtons?.(it, { onSent: () => draw(true) }) ?? [];
+        acts.append(...decisions, action('이동', () => goToTerminal(it)));
+        card.append(acts);
+        waitSec.append(card);
+      }
+      body.append(waitSec);
+    }
+
+    // 3) 활성 에이전트 플릿 카드 목록
+    const roster = el('section');
+    roster.className = 'fleet-section';
+    roster.append(el('h3', `활성 세션 (${items.length})`));
+    if (!items.length) {
+      roster.append(el('p', '실행 중인 세션이 없습니다. 왼쪽 상단 + 버튼으로 에이전트를 시작하세요.'));
+    } else {
+      for (const it of items) {
+        const card = el('div');
+        card.className = 'fleet-card';
+        card.dataset.state = it.state || 'idle';
+        const num = window.hermitReviewPin?.paneIndexOf?.(it.pane) || 0;
+        const top = el('div');
+        top.className = 'fleet-card-top';
+        const tile = window.hermitGlyphs?.agentTile?.(it.agent, { size: 24, tile: true });
+        if (tile) top.append(tile);
+        const info = el('div');
+        info.className = 'fleet-card-info';
+        const nameRow = el('div');
+        nameRow.className = 'fleet-card-name';
+        if (num > 0) nameRow.append(el('span', '#' + num));
+        nameRow.append(el('strong', it.customName || it.task?.name || it.project || it.name));
+        const stBadge = el('span', window.hermitGlyphs?.stateDisplayLabel?.(window.hermitGlyphs?.glyphState?.(it) || it.state) || it.state);
+        stBadge.className = 'fleet-card-state';
+        stBadge.dataset.state = it.state || 'idle';
+        nameRow.append(stBadge);
+        const subText = [it.project, it.branch, it.detectedSummary || it.text].filter(Boolean).join(' · ');
+        info.append(nameRow, el('small', subText));
+        top.append(info);
+        card.append(top);
+
+        const acts = el('div');
+        acts.className = 'fleet-card-actions';
+        acts.append(
+          action('상세 검토', () => window.hermitReviewPin?.selectPaneScope?.(it.pane)),
+          action('터미널로', () => goToTerminal(it))
+        );
+        card.append(acts);
+        roster.append(card);
+      }
+    }
+    body.append(roster);
+
+    // 4) 진행 중인 오케스트레이션/DAG
+    if (activeRuns.length) {
+      const pipeSec = el('section');
+      pipeSec.className = 'fleet-section';
+      pipeSec.append(el('h3', `실행 중인 흐름 (${activeRuns.length})`));
+      for (const r of activeRuns.slice(0, 4)) {
+        const btn = action(r.goal || r.id, () => { window.openOrchestration?.(); window.hermitOrchestrationView?.reveal?.(r.id); });
+        btn.className = 'fleet-run-row';
+        pipeSec.append(btn);
+      }
+      body.append(pipeSec);
+    }
+
+    // 5) 통합 최근 활동
+    const actHead = el('h3', '통합 최근 활동');
+    actHead.append(action('전체 보기 ›', () => setReview('activity')));
+    body.append(actHead);
+    if (mergedRows.length) {
+      for (const r of mergedRows.slice(0, 5)) {
+        const ev = action('', () => goToTerminal(r.item));
+        ev.className = 'progress-event';
+        ev.append(el('small', time(r.at)), el('strong', r.sessionName + ' · ' + r.source), el('span', r.text));
+        body.append(ev);
+      }
+    } else {
+      body.append(el('p', '아직 기록된 활동이 없습니다.'));
+    }
+    host.replaceChildren(body);
+    return;
+  }
+
   let pane = window.hermitReviewPin?.getPane() ?? currentPane();
   const active = workAreaFor()?.current;
   // B2: 현황판·복원 카드·문서처럼 터미널이 아닌 탭에 포커스가 가면 패널이 통째로 비었다. 마지막으로 본 터미널을 계속 보인다.
@@ -336,8 +522,17 @@ function draw(force = false) {
   const body = document.createDocumentFragment();
   const buttons = el('div');
   buttons.className = 'progress-quick-links';
-  const go = action('터미널로', () => { if (panes.get(pane.id) === pane) goToTerminal(item); });
-  buttons.append(go, action('변경 전체 보기', () => window.hermitDock.visit('changes')));
+  const activeFocused = typeof currentPane === 'function' ? currentPane() : null;
+  // 이미 포커스 중인 터미널이면 중복 '터미널로' 버튼을 생략하고, 다른 패인에 고정돼 있을 때만 보인다.
+  if (!activeFocused || activeFocused !== pane) {
+    const go = action('터미널로', () => { if (panes.get(pane.id) === pane) goToTerminal(item); });
+    buttons.append(go);
+  }
+  buttons.append(
+    action('변경 보기', () => window.hermitDock.visit('changes')),
+    action('세션 활동', () => setReview('activity')),
+    action('전체 관제', () => window.hermitReviewPin?.setFleetMode?.(true))
+  );
   if (mode === 'execution' && model) {
     if (runs.length > 1) {
       const choice = el('select');
@@ -484,25 +679,20 @@ function draw(force = false) {
       buttons.append(action('상세 열기', () => { window.openOrchestration(); window.hermitOrchestrationView?.reveal(run.id); }));
     }
   } else if (mode === 'execution') {
-    const folderName = (cwd || '').split(/[\\/]/).filter(Boolean).at(-1) || '터미널';
-    const branchName = item.task?.worktree?.branch || (typeof gitHeadFor === 'function' ? gitHeadFor(cwd)?.branch : '') || '';
-    const providerName = item.agent && item.agent !== 'shell'
-      ? (window.hermitAgents?.name?.(item.agent) || launcherName(item.agent, true))
-      : paneTitle(pane.launcher || 'shell');
-    const provLabel = el('small', providerName);
-    provLabel.className = 'progress-provider-label';
-    const provIcon = window.hermitGlyphs?.agentTile?.(item.agent || pane.launcher || 'shell', { size:14, tile:false });
-    if (provIcon) provLabel.prepend(provIcon);
-    const sub = el('small', [folderName, branchName].filter(Boolean).join(' · '));
+    // 상단 .review-task-header에 이미 에이전트·이름·브랜치가 표시되므로 이중 큰 제목을 생략하고 상태 카드로 바로 시작한다.
     const stateBox = el('section');
-    stateBox.className = 'progress-state-box';
+    stateBox.className = 'progress-state-box progress-status-card';
+    const stateRow = el('div');
+    stateRow.className = 'progress-state-row';
+    const stGlyph = window.hermitGlyphs?.stateIconSvg?.(window.hermitGlyphs?.glyphState?.(item) || item.state, { size: 15 });
+    if (stGlyph) stateRow.append(stGlyph);
+    const stText = el('strong', status);
+    stateRow.append(stText);
     stateBox.append(
-      el('h3','현재 상태'),
-      el('p', status),
-      el('small', item.signalAt ? '마지막 신호 · ' + time(item.signalAt) : '연결된 실행 계획이 없습니다.'),
-      action('세션 활동 보기 ›', () => setReview('activity'))
+      stateRow,
+      el('small', item.signalAt ? '마지막 신호 · ' + time(item.signalAt) : '실시간 활동 대기 중')
     );
-    body.append(provLabel, el('h2',item.customName || item.task?.name || item.name), sub, stateBox);
+    body.append(stateBox);
     if (item.state === 'waiting') {
       const decisionBtns = window.hermitApprovalDock?.decisionButtons?.(item, { onSent: () => draw(true) }) ?? [];
       if (decisionBtns.length) {
@@ -577,5 +767,5 @@ document.addEventListener('hermit-selection', event => {
   if (pane) lastTerminalPane = pane;
 });
 new MutationObserver(sync).observe(panel, { attributes:true, attributeFilter:['data-review','data-collapsed','class'] });
-for (const event of ['visibilitychange','hermit-selection','hermit-dag-change','hermit-pipeline-change']) document.addEventListener(event, sync);
+for (const event of ['visibilitychange','hermit-selection','hermit-dag-change','hermit-pipeline-change','hermit-review-scope-change']) document.addEventListener(event, sync);
 sync();

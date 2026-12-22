@@ -2,8 +2,8 @@
 .work-tab .work-tab-select { font-size:var(--text-xs); }
 .work-tab:not([data-active=true]):not(:hover) button.work-tab-close,
 .work-tab button.work-tab-close { display:inline-flex; flex-basis:28px; height:28px; border-radius:4px; }
-:is(.workspace-panel,#terminal-rows,#results-panel) .icon-button { min-width:28px; min-height:28px; border-radius:4px; }
-:is(.workspace-panel,#terminal-rows,#results-panel) .icon-button svg { width:16px; height:16px; }
+:where(.workspace-panel, #terminal-rows, #results-panel) .icon-button { min-width: 28px; min-height: 28px; border-radius: 6px; }
+:where(.workspace-panel, #terminal-rows, #results-panel) .icon-button svg { width: 14px; height: 14px; }
 :is(.context-menu,.settings-hub-nav,#launch-dialog,.welcome-actions) button { min-height:32px; border-radius:4px; }
 :is(#app-settings,#launch-dialog) button.primary { min-height:32px; font-weight:600; }
 :is(#app-settings,#launch-dialog) [aria-pressed=true] { box-shadow:inset 0 -2px var(--foreground); }

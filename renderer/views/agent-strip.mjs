@@ -336,7 +336,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     modelText.append(modelNameEl, effortChipEl);
     const modelCaret = document.createElement('span');
     modelCaret.className = 'agent-strip-caret';
-    modelCaret.textContent = '▾';
+    modelCaret.setAttribute('aria-hidden', 'true');
+    if (typeof window.setPanelIconSvg === 'function') window.setPanelIconSvg(modelCaret, 'chevron-down');
+    else modelCaret.textContent = '▾';
     modelBtn.append(modelText, modelCaret);
 
     const branchChip = document.createElement('span');
@@ -360,7 +362,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     permText.className = 'agent-strip-label';
     const permCaret = document.createElement('span');
     permCaret.className = 'agent-strip-caret';
-    permCaret.textContent = '▾';
+    permCaret.setAttribute('aria-hidden', 'true');
+    if (typeof window.setPanelIconSvg === 'function') window.setPanelIconSvg(permCaret, 'chevron-down');
+    else permCaret.textContent = '▾';
     permBtn.append(permIcon, permText, permCaret);
 
     const statusBadge = document.createElement('span');
@@ -639,6 +643,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
 
       strip.hidden = false;
+      strip.dataset.tuiFused = 'true';
       strip.dataset.compact = String(isCompactMode() || altScreenActive);
       strip.dataset.altScreen = String(altScreenActive);
       strip.dataset.mode = provider ? 'agent' : 'shell';
@@ -685,9 +690,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       shellStatusEl.hidden = true;
       shellExitBtn.hidden = true;
       const actSummary = summarizeRecentActivities(collectPaneActivities(), { maxItems: 3 });
-      activityBtn.hidden = altScreenActive;
-      activityBtn.textContent = actSummary.totalActivities > 0 ? `활동 ${actSummary.totalActivities}` : '활동 미확인';
-      activityBtn.setAttribute('aria-expanded', String(drawerExpanded && !altScreenActive));
+      activityBtn.hidden = altScreenActive || actSummary.totalActivities === 0;
+      activityBtn.textContent = actSummary.totalActivities > 0 ? `활동 ${actSummary.totalActivities}` : '';
+      activityBtn.setAttribute('aria-expanded', String(drawerExpanded && !altScreenActive && actSummary.totalActivities > 0));
       renderDrawer();
 
       const ctx = buildContext(pane);
@@ -738,21 +743,21 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         delete effortChipEl.dataset.effortTone;
         effortChipEl.hidden = true;
       }
-      if (ctx.branch) {
-        branchText.textContent = ctx.branch;
-        branchChip.title = ctx.branch;
-        branchChip.hidden = false;
-      } else {
-        branchText.textContent = '';
-        branchChip.hidden = true;
-      }
+      // 브랜치는 최하단 상태바(및 분할 시 패인 헤더)에 단일화하므로 실행 줄에서는 중복 노출하지 않는다.
+      branchText.textContent = '';
+      branchChip.hidden = true;
+      const isReadOnlyModel = provider === 'agy' || modelUnsupported;
+      modelCaret.hidden = isReadOnlyModel;
+      modelBtn.dataset.readonly = String(isReadOnlyModel);
       modelBtn.disabled = false;
       const rawModelId = ctx.session?.model || ctx.model || cliConfig?.model || '';
       modelBtn.title = rawModelId
         ? rawModelId + (ctx.session?.modelSource === 'screen' ? ' · 화면 기준' : '')
         : (modelUnsupported ? `${provider}는 모델 선택 인수를 지원하지 않습니다` : '모델 및 추론 수준 변경');
 
-      permText.textContent = permissionShortLabel(provider, ctx.permission || 'default', caps, 'terminal');
+      const permUnsupported = provider === 'agy' || caps?.permission?.supported === false;
+      permBtn.hidden = permUnsupported;
+      permText.textContent = permUnsupported ? '' : permissionShortLabel(provider, ctx.permission || 'default', caps, 'terminal');
       permBtn.title = '권한 모드 (다음 시작 때 적용)';
 
       const hudDetail = formatHudDetail({ provider, item: ctx.item, session: ctx.session, connected: !pane.exited && pane.agentState !== 'missing' });

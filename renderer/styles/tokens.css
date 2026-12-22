@@ -5,23 +5,24 @@
  */
 
 :root {
-  /* ── Charcoal Dark Surface Hierarchy ─────────────────────────────────── */
-  --surface-canvas: #101112;    /* L0: terminal body, GUI chat canvas, code/diff body */
-  --surface-shell: #171819;     /* L1: 32px top header, left sidebar, right dock, footer */
-  --surface-card: #202123;      /* L2: DAG node cards, diff headers, composer, inputs */
-  --surface-float: #292b2d;     /* L3: popover, launcher modal, context menus, selection */
-  --surface-hover: #252729;     /* quiet interactive hover fill */
-  --surface-active: #292b2d;    /* selected tab / active row fill */
+  /* ── Obsidian Charcoal Surface Hierarchy (Conductor/Zed Craft) ───────── */
+  --surface-canvas: #0d0e11;    /* L0: terminal body, GUI chat canvas, code/diff body */
+  --surface-shell: #131519;     /* L1: 32px top header, left sidebar, right dock, footer */
+  --surface-card: #1b1e24;      /* L2: cards, pill controls, diff headers, composer, inputs */
+  --surface-float: #22262e;     /* L3: popover, launcher modal, context menus, selection */
+  --surface-hover: #1e222a;     /* quiet interactive hover fill */
+  --surface-active: #242933;    /* selected tab / active row fill */
 
-  /* ── Borders & Active Indicator ──────────────────────────────────────── */
-  --line-subtle: #323436;       /* 1px pane & section dividers */
-  --line-strong: #434548;       /* card / popover / input boundaries */
-  --accent-indicator: #e1e4e6;  /* active tab bar / 3px selection stripe */
+  /* ── Borders & Active Indicator (Soft Hairlines) ─────────────────────── */
+  --line-subtle: #22252c;       /* quiet 1px pane & section hairlines */
+  --line-strong: #313640;       /* card / popover / input boundaries */
+  --sheen-top: inset 0 1px 0 color-mix(in srgb, var(--ink-primary) 6%, transparent);
+  --accent-indicator: #e4e7ee;  /* active tab bar / 3px selection stripe */
 
   /* ── Ink Scale (>= 4.5:1 on all surfaces) ────────────────────────────── */
-  --ink-primary: #f2f3f4;       /* primary text */
-  --ink-secondary: #babdc0;     /* secondary labels & metadata */
-  --ink-muted: #a0a4a8;         /* timestamps, kbd, subtle captions */
+  --ink-primary: #f1f3f7;       /* primary text */
+  --ink-secondary: #aeb5c2;     /* secondary labels & metadata */
+  --ink-muted: #9199a8;         /* timestamps, kbd, subtle captions (5.2:1 on L3) */
   --text-primary: var(--ink-primary);
   --text-secondary: var(--ink-secondary);
   --danger: var(--state-failed);
@@ -136,17 +137,17 @@
 /* Respect light theme whenever user selected it */
 :root[data-theme=light]:not([data-sync-chrome=true]) {
   --surface-canvas: #ffffff;
-  --surface-shell: #f5f5f7;
-  --surface-card: #ececef;
+  --surface-shell: #f5f6f8;
+  --surface-card: #ebedf2;
   --surface-float: #ffffff;
-  --surface-hover: #e4e4e8;
-  --surface-active: #dcdce2;
-  --line-subtle: #dcdce0;
-  --line-strong: #c4c4cc;
+  --surface-hover: #e3e6ed;
+  --surface-active: #dadfe8;
+  --line-subtle: #e2e5ec;
+  --line-strong: #cbd0dc;
   --accent-indicator: #18181b;
-  --ink-primary: #18181b;
-  --ink-secondary: #52525b;
-  --ink-muted: #5b5b64;          /* 면 세트 4종 L1·L2 위에서도 4.5:1 이상 */
+  --ink-primary: #16181d;
+  --ink-secondary: #4c5260;
+  --ink-muted: #585f6e;          /* 면 세트 4종 L1·L2 위에서도 4.5:1 이상 */
   --diff-add-bg: #e6f7ee;
   --diff-del-bg: #fdecef;
   --focus-ring: 2px solid #1d6fe2;

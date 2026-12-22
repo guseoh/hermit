@@ -204,8 +204,10 @@ a { color: var(--foreground); text-underline-offset: 3px; }
 }
 [data-icon], .note-icon, .preview-icon { display: inline-grid; place-items: center; }
 /* Brand marks are filled shapes, not strokes. */
-.workbench-icon[data-icon-name$="-logo"] { fill: currentColor; stroke: none; }
+.workbench-icon[data-icon-name$="-logo"],
+.workbench-icon[data-icon-name="agy-mark"] { fill: currentColor; stroke: none; }
 .workbench-icon[data-icon-name=claude-logo] { color: var(--claude); }
+.workbench-icon[data-icon-name=agy-mark] { color: var(--brand-agy); }
 
 /* ── 4. Primitives ────────────────────────────────────────────────────────── */
 
@@ -300,10 +302,11 @@ kbd {
 /* Split chat: per-panel task header (branch · compare · PR · terminal · chat/TUI) *//* 기본 패널은 패널 머리줄이 같은 정보를 보여 주므로 대화 안의 머리줄을 숨긴다. */
 /* Chip / badge (persistent status next to a title) */
 
-/* Agent marks: Claude in its orange, Codex in plain foreground */
+/* Agent marks: Claude in its orange, Antigravity in its blue, Codex in plain foreground */
 .agent-mark { display: inline-grid; place-items: center; flex: 0 0 auto; color: var(--foreground); }
 .agent-mark .workbench-icon { width: 14px; height: 14px; }
 .agent-mark[data-provider=claude] { color: var(--claude); }
+.agent-mark[data-provider=agy] { color: var(--brand-agy); }
 
 /* Agent state indicator: fixed 12px box rendered by glyphs.mjs stateIconSvg */
 .state-glyph { flex: 0 0 12px; width: 12px; height: 12px; display: inline-grid; place-items: center; color: #8a8a8a; }
@@ -393,7 +396,7 @@ body:not(.collapsed-results-panel) #show-changes, body:not(.collapsed-workspaces
 .work-tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .work-tab-hint { flex: 0 1 auto; min-width: 28px; max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-size: var(--text-2xs); font-weight: 400; }
 .work-tab[data-active=true] .work-tab-select { color: var(--foreground); }
-.work-tab .work-tab-select .workbench-icon { width: 14px; height: 14px; }
+.work-tab .work-tab-select > .work-tab-icon .workbench-icon { width: 14px; height: 14px; }
 .work-tab-icon { display: inline-grid; place-items: center; flex: 0 0 auto; }
 /* 프로필 탭 색: 아이콘 아래 2px 막대 */
 .has-accent { position: relative; }

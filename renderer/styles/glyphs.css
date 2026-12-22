@@ -1,4 +1,4 @@
-/* U1: 공용 상태 아이콘(9종)과 에이전트 타일 표식(.agent-tile). 상태 바의 .agent-mark와는 별개다. */
+/* U1: 공용 상태 아이콘(12종)과 에이전트 타일 표식(.agent-tile). 반투명 틴트 스쿼클 + 정밀 1.75px 벡터 규격. */
 
 .agent-tile {
   position: relative;
@@ -7,11 +7,12 @@
   flex: 0 0 auto;
   width: var(--tile-size, 18px);
   height: var(--tile-size, 18px);
-  border-radius: calc(var(--tile-size, 18px) * 0.29);
-  background: #2b2c2d;
-  color: #f5f6f7;
-  border: 1px solid #494a4b;
-  box-shadow: none;
+  border-radius: calc(var(--tile-size, 18px) * 0.3);
+  background: color-mix(in srgb, var(--ink-primary) 7%, var(--surface-card));
+  color: var(--ink-primary);
+  border: 1px solid color-mix(in srgb, var(--ink-primary) 12%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink-primary) 6%, transparent);
+  overflow: visible;
 }
 .agent-tile[data-tile="false"] {
   background: transparent;
@@ -19,26 +20,56 @@
   box-shadow: none;
   border-radius: 0;
 }
-.agent-tile[data-agent="claude"] { background: #372823; color: #ffaa80; border-color: #573c31; }
-.agent-tile[data-agent="codex"] { background: #2b2c2d; color: #f5f6f7; border-color: #494a4b; }
-.agent-tile[data-agent="agy"] { background: #252c34; color: #92c6e8; border-color: #3b4958; }
-.agent-tile[data-agent="shell"] { background: #1b302e; color: #8be4c4; border-color: #2e4746; }
-.agent-tile[data-agent="custom"] { background: #272829; color: #e7e8e9; border-color: #404142; }
-.agent-tile[data-tile="false"][data-agent] { background: transparent; border-color: transparent; }
+.agent-tile[data-agent="claude"] {
+  background: color-mix(in srgb, var(--brand-claude) 14%, var(--surface-card));
+  color: var(--brand-claude);
+  border-color: color-mix(in srgb, var(--brand-claude) 28%, transparent);
+}
+.agent-tile[data-agent="codex"] {
+  background: color-mix(in srgb, var(--brand-codex) 10%, var(--surface-card));
+  color: var(--brand-codex);
+  border-color: color-mix(in srgb, var(--brand-codex) 18%, transparent);
+}
+.agent-tile[data-agent="agy"] {
+  background: color-mix(in srgb, var(--brand-agy) 15%, var(--surface-card));
+  color: var(--brand-agy);
+  border-color: color-mix(in srgb, var(--brand-agy) 30%, transparent);
+}
+.agent-tile[data-agent="shell"] {
+  background: color-mix(in srgb, var(--brand-shell) 12%, var(--surface-card));
+  color: var(--brand-shell);
+  border-color: color-mix(in srgb, var(--brand-shell) 24%, transparent);
+}
+.agent-tile[data-agent="custom"] {
+  background: color-mix(in srgb, var(--ink-primary) 8%, var(--surface-card));
+  color: var(--ink-primary);
+  border-color: color-mix(in srgb, var(--ink-primary) 16%, transparent);
+}
+.agent-tile[data-tile="false"][data-agent] {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
 
-.agent-tile-icon {
+.agent-tile .agent-tile-icon {
   display: inline-grid;
   place-items: center;
-  width: calc(var(--tile-size, 18px) * 0.61);
-  height: calc(var(--tile-size, 18px) * 0.61);
+  width: calc(var(--tile-size, 18px) * 0.62);
+  height: calc(var(--tile-size, 18px) * 0.62);
+  line-height: 0;
+  pointer-events: none;
 }
 .agent-tile[data-tile="false"] .agent-tile-icon {
   width: var(--tile-size, 18px);
   height: var(--tile-size, 18px);
 }
-.agent-tile-icon .workbench-icon {
-  width: 100%;
-  height: 100%;
+/* 부모 버튼/탭의 일반 .workbench-icon 크기 규칙이 타일 내부 SVG를 밀어내 깨지지 않도록 격리 */
+.agent-tile .agent-tile-icon .workbench-icon,
+.agent-tile .agent-tile-icon svg {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: 100%;
+  max-height: 100%;
   display: block;
 }
 .workbench-icon[data-icon-name="agy-mark"] {
@@ -46,7 +77,7 @@
   stroke: none;
 }
 .workbench-icon[data-icon-name="shell-mark"] .mark-accent {
-  stroke: #4ade80;
+  stroke: var(--brand-shell, #4ade80);
 }
 
 .agent-tile-chat {
@@ -91,23 +122,24 @@
 :root[data-theme="light"] .agent-tile[data-agent="custom"] {
   background: var(--secondary);
   color: var(--foreground);
-  box-shadow: inset 0 0 0 1px var(--border);
+  border-color: var(--line-subtle);
+  box-shadow: none;
 }
 :root[data-theme="light"] .agent-tile[data-agent="claude"] {
-  background: color-mix(in srgb, var(--claude) 14%, var(--canvas));
+  background: color-mix(in srgb, var(--claude) 13%, var(--canvas));
   color: var(--claude);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--claude) 28%, transparent);
+  border-color: color-mix(in srgb, var(--claude) 26%, transparent);
+  box-shadow: none;
 }
 :root[data-theme="light"] .agent-tile[data-agent="agy"] {
-  background: color-mix(in srgb, var(--unread) 12%, var(--canvas));
-  color: var(--unread);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--unread) 24%, transparent);
+  background: color-mix(in srgb, #2563eb 11%, var(--canvas));
+  color: #2563eb;
+  border-color: color-mix(in srgb, #2563eb 24%, transparent);
+  box-shadow: none;
 }
-:root[data-theme="light"] .status-badge-ink-stroke {
-  stroke: #ffffff;
-}
-:root[data-theme="light"] .status-badge-ink-fill {
-  fill: #ffffff;
+:root[data-theme="light"] .agent-tile[data-tile="false"][data-agent] {
+  background: transparent;
+  border-color: transparent;
 }
 @media (forced-colors: active) {
   .status-svg {

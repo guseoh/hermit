@@ -189,10 +189,87 @@ api.onGitChanged(() => {
   else refreshGit();
 });
 
+async function renderFleetChangesOverview() {
+  const view = byId('changes-view');
+  if (!view) return;
+  let host = byId('fleet-changes-overview');
+  const isFleet = Boolean(window.hermitReviewPin?.isFleetMode?.());
+  if (!isFleet) {
+    if (host) host.hidden = true;
+    return;
+  }
+  if (!host) {
+    host = document.createElement('section');
+    host.id = 'fleet-changes-overview';
+    host.className = 'fleet-changes-overview';
+    host.setAttribute('aria-label', '에이전트별 변경 요약');
+    view.prepend(host);
+  }
+  const live = typeof terminalItems === 'function' ? terminalItems().filter(it => it.pane && !it.pane.exited && it.cwd) : [];
+  const byFolder = new Map();
+  for (const it of live) {
+    const k = terminalFolderKey(it.cwd);
+    if (!byFolder.has(k)) byFolder.set(k, { cwd: it.cwd, items: [] });
+    byFolder.get(k).items.push(it);
+  }
+  if (!byFolder.size) {
+    host.hidden = true;
+    return;
+  }
+  host.hidden = false;
+  const entries = [...byFolder.values()].slice(0, 6);
+  const snapshots = await Promise.all(entries.map(e => api.gitStatus(e.cwd).catch(() => null)));
+  if (!window.hermitReviewPin?.isFleetMode?.()) return;
+  const frag = document.createDocumentFragment();
+  const title = document.createElement('div');
+  title.className = 'fleet-changes-head';
+  title.textContent = `워크트리별 변경 (${entries.length})`;
+  frag.append(title);
+  entries.forEach((entry, idx) => {
+    const snap = snapshots[idx];
+    const files = snap?.files ?? [];
+    const fileCount = new Set(files.map(f => f.name)).size;
+    let add = 0, del = 0;
+    for (const f of files) {
+      if (Number.isFinite(f.added)) add += f.added;
+      if (Number.isFinite(f.removed)) del += f.removed;
+    }
+    const primary = entry.items[0];
+    const row = button('', () => window.hermitReviewPin?.selectPaneScope?.(primary.pane));
+    row.className = 'fleet-change-row';
+    const tile = window.hermitGlyphs?.agentTile?.(primary.agent, { size: 16, tile: false });
+    if (tile) row.append(tile);
+    const meta = document.createElement('span');
+    meta.className = 'fleet-change-meta';
+    meta.textContent = [primary.project || primary.name, primary.branch].filter(Boolean).join(' · ');
+    const stat = document.createElement('span');
+    stat.className = 'change-stat';
+    if (!snap?.root) {
+      stat.textContent = 'Git 아님';
+    } else if (!fileCount) {
+      stat.textContent = '변경 없음';
+    } else {
+      const ins = document.createElement('ins');
+      ins.textContent = '+' + add;
+      const d = document.createElement('del');
+      d.textContent = '−' + del;
+      stat.append(document.createTextNode(fileCount + '파일 '), ins, d);
+    }
+    row.append(meta, stat);
+    frag.append(row);
+  });
+  host.replaceChildren(frag);
+}
+
 async function refreshGit(force = false) {
-  const cwd = reviewCwd();
   if (byId('results-panel').dataset.review !== 'changes' ||
-      byId('results-panel').dataset.collapsed === 'true') return;
+      byId('results-panel').dataset.collapsed === 'true') {
+    const host = byId('fleet-changes-overview');
+    if (host && !window.hermitReviewPin?.isFleetMode?.()) host.hidden = true;
+    return;
+  }
+  renderFleetChangesOverview().catch(() => {});
+  const cwd = reviewCwd();
   if (!cwd) {
     byId('git-branch').textContent = '폴더 없음';
     byId('review-changes-count').textContent = '';

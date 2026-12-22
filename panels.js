@@ -594,11 +594,12 @@ function tabElement(item, area) {
   if (env) select.setAttribute('aria-description', '시작 환경 · ' + env.detail);
   const st = tabState(item);
   select.append(tabIcon(item));
-  if (item.isAgentChat || (item.panes && hermitAgents.isAgent(tabEffectiveLauncher(item)))) {
+  // 터미널 탭은 기본 모드이므로 중복 [>_] 아이콘을 생략하고, 채팅 탭일 때만 모드 표시를 붙인다.
+  if (item.isAgentChat) {
     const mode = document.createElement('span');
     mode.className = 'work-tab-mode';
-    mode.title = item.isAgentChat ? '채팅' : '터미널';
-    setPanelIcon(mode, item.isAgentChat ? 'message-square' : 'square-terminal');
+    mode.title = '채팅';
+    setPanelIcon(mode, 'message-square');
     select.append(mode);
   }
   select.append(label, stateGlyph(st, tabDisplayState(item, st)));
