@@ -32,6 +32,31 @@ test('짧게 모아 한 번에 보낸다. 많이 모이면 바로 보낸다', ()
   assert.equal(sent.length, 2, '모르는 터미널은 무시');
 });
 
+test('연속 대량 출력만 16ms로 묶고 입력 에코는 즉시 보낸다', () => {
+  let clock = 0;
+  const { pump, sent, fire } = harness({ now: () => clock });
+  const block = 'x'.repeat(8192);
+  pump.setActive('a');
+  pump.data('a', block);
+  fire(8);
+  pump.data('a', block);
+  fire(8);
+  assert.equal(sent.length, 1);
+  fire(16);
+  assert.equal(sent.length, 2);
+  pump.noteInput('a');
+  pump.data('a', 'a');
+  assert.deepEqual(sent.at(-1), ['a', 'a']);
+  clock = 200;
+  pump.data('a', block);
+  fire(8);
+  assert.equal(sent.length, 4);
+  pump.setActive('b');
+  pump.data('a', block);
+  fire(8);
+  assert.equal(sent.length, 5);
+});
+
 test('그리지 못한 양이 high를 넘으면 멈추고, low 아래로 내려오면 다시 흐른다', () => {
   const { pump, session } = harness({ maxBatch: 1, high: 10, low: 4 });
   pump.data('a', '123456');

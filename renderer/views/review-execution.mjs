@@ -236,7 +236,7 @@ function filterActivityRows(rows, filter) {
 
 let folderBox;
 let timer, key, picked, selected, previous, lastRows = [];
-let lastTerminalPane = null;
+let lastTerminalPaneId = null;
 function draw(force = false) {
   const mode = panel.dataset.review;
   // 07·09.5·D07.1: 접힌 패널이나 다른 도크 탭에서는 DOM/DAG 재계산을 멈춘다(원본 이벤트 수집은 유지).
@@ -430,8 +430,11 @@ function draw(force = false) {
   let pane = window.hermitReviewPin?.getPane() ?? currentPane();
   const active = workAreaFor()?.current;
   // B2: 현황판·복원 카드·문서처럼 터미널이 아닌 탭에 포커스가 가면 패널이 통째로 비었다. 마지막으로 본 터미널을 계속 보인다.
-  if (pane) lastTerminalPane = pane;
-  else if (!active?.isAgentChat && lastTerminalPane && typeof panes !== 'undefined' && panes.get(lastTerminalPane.id) === lastTerminalPane && !lastTerminalPane.exited) pane = lastTerminalPane;
+  if (pane) lastTerminalPaneId = pane.id;
+  else if (!active?.isAgentChat && lastTerminalPaneId && typeof panes !== 'undefined') {
+    const last = panes.get(lastTerminalPaneId);
+    if (last && !last.exited) pane = last;
+  }
   const chat = !window.hermitReviewPin?.isPinned() && active?.isAgentChat ? active : null;
   const cwd = chat?.cwd || pane?.promptDirectory || pane?.cwd;
   const next = JSON.stringify([mode, chat?.id, cwd, pane?.id, pane?.runId, pane?.cwd, pane?.tab?.task?.id]);
@@ -764,7 +767,7 @@ function sync() {
 document.addEventListener('hermit-selection', event => {
   const id = event.detail?.paneId;
   const pane = id && typeof panes !== 'undefined' ? panes.get(id) : null;
-  if (pane) lastTerminalPane = pane;
+  if (pane) lastTerminalPaneId = pane.id;
 });
 new MutationObserver(sync).observe(panel, { attributes:true, attributeFilter:['data-review','data-collapsed','class'] });
 for (const event of ['visibilitychange','hermit-selection','hermit-dag-change','hermit-pipeline-change','hermit-review-scope-change']) document.addEventListener(event, sync);

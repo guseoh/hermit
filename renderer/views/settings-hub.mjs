@@ -1237,6 +1237,7 @@ function buildTerminalPane() {
   const padding = segmented('안쪽 여백', [['compact', '컴팩트'], ['normal', '기본'], ['relaxed', '여유']], 'normal', value => update({ padding: value }));
   const scrollback = numberInput(20000, { min: 5000, max: 100000, step: 1000 }, value => update({ scrollback: value }), '스크롤백 줄 수');
   scrollback.dataset.key = 'scrollback';
+  const fastShell = toggle(false, value => update({ skipPowerShellProfile: value }), 'PowerShell 빠른 시작');
   const scrollbar = segmented('스크롤바', [['thin', '얇게'], ['normal', '보통']], 'thin', value => update({ scrollbar: value }));
   const renderer = el('span', 'settings-hub-badge');
   const webgl = toggle(false, value => { update({ webgl: value }); refresh(); }, 'GPU 가속(WebGL)');
@@ -1319,6 +1320,7 @@ function buildTerminalPane() {
       row('글자 대비 보정', '흐린 글자를 바탕 위에서 읽히게(4.5:1) 밝기만 끌어올립니다. 끄면 스킴 색 그대로입니다.', contrastBoost),
       row('안쪽 여백', '', padding),
       row('스크롤백', '터미널이 기억하는 줄 수(5,000~100,000)', scrollback),
+      row('PowerShell 빠른 시작', '새 PowerShell 셸에서 프로필을 건너뜁니다. 프로필에 등록한 별칭과 모듈은 자동으로 로드되지 않습니다.', fastShell),
       row('스크롤바', '얇게는 6px이고, 마우스를 올리면 넓어집니다.', scrollbar),
       row('Claude·Codex 휠 속도', 'Hermit 맞춤은 휠 한 칸에 약 3줄로 맞추고 Claude의 휠 가속을 끕니다. CLI에 직접 정한 값을 쓰려면 CLI 설정 그대로를 고르세요. 새로 여는 터미널부터 적용됩니다.', agentWheel),
       advanced(
@@ -1354,6 +1356,7 @@ function buildTerminalPane() {
     inactive.value = value.cursorInactiveStyle;
     padding.sync(value.padding);
     scrollback.value = value.scrollback;
+    fastShell.checked = value.skipPowerShellProfile;
     scrollbar.sync(value.scrollbar);
     webgl.checked = value.webgl;
     unicode.checked = value.unicode11;

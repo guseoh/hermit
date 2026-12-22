@@ -125,12 +125,9 @@ const sessions = new Map();
 const sessionTails = new Map();
 const sessionModes = new Map();
 const terminalReplay = require('./main/terminal-replay.cjs');
-const MAX_TAIL_CHARS = 24 * 1024;
 function appendSessionTail(id, chunk) {
   if (!chunk) return;
-  let next = (sessionTails.get(id) ?? '') + chunk;
-  if (next.length > MAX_TAIL_CHARS) next = next.slice(-MAX_TAIL_CHARS);
-  sessionTails.set(id, next);
+  sessionTails.get(id)?.append(chunk);
   let modes = sessionModes.get(id);
   if (!modes) sessionModes.set(id, modes = terminalReplay.createModes());
   terminalReplay.trackModes(modes, chunk);
@@ -141,7 +138,7 @@ const detachedTerminals = new Set();
 function detachTerminals() { for (const id of sessions.keys()) detachedTerminals.add(id); }
 function sendTerminal(channel, id, ...args) { if (!detachedTerminals.has(id)) window?.webContents.send(channel, id, ...args); }
 function readSessionTail(id, lines = 25) {
-  const raw = sessionTails.get(id) ?? '';
+  const raw = sessionTails.get(id)?.read() ?? '';
   if (!raw) return '';
   return raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n').slice(-Math.max(1, lines)).join('\n');
 }
@@ -1116,7 +1113,7 @@ app.whenReady().then(() => {
       });
     } catch (error) { lease.finish('failed'); throw error; }
     sessions.set(id, session);
-    sessionTails.set(id, '');
+    sessionTails.set(id, terminalReplay.createTail());
     updateSleepBlocker();
     if (ptyPump) {
       ptyPump.attach(id, session);
@@ -1144,7 +1141,7 @@ app.whenReady().then(() => {
       lease.start(session.pid, { input: text => session.write(text), resize: (c, r) => { session.size = { cols: c, rows: r }; return session.resize(c, r); },
         interrupt: () => session.write('\x03'), cancel: () => { if (!lease.beginStop()) return; session.kill(); } });
       sessions.set(id, session);
-      sessionTails.set(id, '');
+      sessionTails.set(id, terminalReplay.createTail());
       updateSleepBlocker();
       const handlers = {
         data: text => { if (!lease.current() || lease.stopping) return; appendSessionTail(id, text); sendTerminal('terminal-data', id, text); },
@@ -1193,7 +1190,7 @@ app.whenReady().then(() => {
       // 아직 묶여 있는 출력은 이미 sessionTails에 있으므로 떼어 둔 채로 비우고, 그 뒤부터 새 화면으로 보낸다.
       ptyPump?.flush(id);
       detachedTerminals.delete(id);
-      sendTerminal('terminal-data', id, terminalReplay.replay(sessionModes.get(id) ?? terminalReplay.createModes(), sessionTails.get(id)));
+      sendTerminal('terminal-data', id, terminalReplay.replay(sessionModes.get(id) ?? terminalReplay.createModes(), sessionTails.get(id)?.read() ?? ''));
       if (terminalReplay.fullScreen(sessionModes.get(id))) redrawTerminal(id, session);
       return { pid: session.pid, cwd: session.info?.cwd, meta: session.info?.meta ?? null, ...session.size };
     }

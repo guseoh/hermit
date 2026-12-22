@@ -2,10 +2,10 @@
 // 애드온이 설치돼 있고 WebGL을 쓸 수 있으면 새 터미널은 WebGL, 아니면 DOM 렌더러로 열리고 앱은 그대로 동작해야 한다.
 // WebGL이면 컨텍스트를 일부러 잃게 해 DOM으로 돌아가는지 본다(애드온은 복구를 3초 기다린 뒤 onContextLoss를 낸다).
 module.exports = async ({ evaluate, waitFor, assert }) => {
-  await waitFor(() => evaluate('window.hermitTerminalRenderer && hermitTerminalRenderer.state !== "loading"'), 'WebGL addon load attempt');
-  const loader = await evaluate('({ state: hermitTerminalRenderer.state, reason: hermitTerminalRenderer.reason })');
   // 기본은 일반 렌더러다. WebGL 경로(컨텍스트 잃음 → DOM)를 보려고 켜고, 끝나면 되돌린다.
   const wasWebgl = await evaluate('(() => { const was = hermitTerminalConfig.get().webgl; hermitTerminalConfig.update({ webgl: true }); return was; })()');
+  await waitFor(() => evaluate('["ready", "unavailable"].includes(hermitTerminalRenderer.state)'), 'WebGL addon load attempt');
+  const loader = await evaluate('({ state: hermitTerminalRenderer.state, reason: hermitTerminalRenderer.reason })');
   console.log('terminal renderer:', loader.state, loader.reason);
   const id = await evaluate('newShellTab().then(pane => pane.id)');
   // 프롬프트가 뜰 때까지 기다린다. 셸이 처음 화면을 그리기 전에 쓴 글은 셸의 첫 출력(화면 지우기)에 지워져,

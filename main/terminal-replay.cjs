@@ -5,9 +5,36 @@ const MODES = new Set([1, 6, 7, 25, 47, 1000, 1002, 1003, 1004, 1006, 1015, 1047
 const DEFAULT_ON = new Set([7, 25]);
 const ALT = [1049, 1047, 47];
 
+// 기존 slice(-24576)과 같은 UTF-16 코드 단위로 보관한다. 읽을 때만 문자열로 복원한다.
+function createTail() {
+  const capacity = 24 * 1024;
+  const buffer = Buffer.alloc(capacity * 2);
+  let end = 0, size = 0;
+  return {
+    append(chunk) {
+      if (chunk.length >= capacity) {
+        buffer.write(chunk.slice(-capacity), 0, 'utf16le');
+        end = 0;
+        size = capacity;
+        return;
+      }
+      const first = Math.min(chunk.length, capacity - end);
+      buffer.write(chunk, end * 2, first * 2, 'utf16le');
+      if (first < chunk.length) buffer.write(chunk.slice(first), 0, 'utf16le');
+      end = (end + chunk.length) % capacity;
+      size = Math.min(capacity, size + chunk.length);
+    },
+    read() {
+      const prefix = size === capacity ? buffer.toString('utf16le', end * 2) : '';
+      return prefix + buffer.toString('utf16le', 0, end * 2);
+    }
+  };
+}
+
 function createModes() { return { on: new Map(), carry: '' }; }
 
 function trackModes(state, chunk) {
+  if (!state.carry && !chunk.includes('\x1b')) return;
   const text = state.carry + chunk;
   if (text.includes('\x1bc')) state.on.clear();
   if (text.includes('\x1b[?')) {
@@ -39,4 +66,4 @@ function replay(state, tail) {
 // 앞이 잘린 출력은 첫 줄(색·이동 시퀀스가 반쪽일 수 있음)을 버린다.
 function fromLine(text) { const at = text.indexOf('\n'); return at >= 0 ? text.slice(at + 1) : text; }
 
-module.exports = { createModes, trackModes, replay, fullScreen };
+module.exports = { createTail, createModes, trackModes, replay, fullScreen };

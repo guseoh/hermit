@@ -101,12 +101,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const paneId = document.activeElement?.closest?.('.terminal-pane')?.dataset.paneId ?? tab?.activePane?.id ?? null;
     const element = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
     if (!tab && !element) return null;
-    return { tab, paneId, element, key: (tab?.name ?? '') + '|' + (paneId ?? '') + '|' + (element?.id ?? ''), at: Date.now() };
+    // 복귀 기록이 닫힌 탭이나 분리된 입력 요소의 수명을 연장하지 않게 한다.
+    return { tabRef: tab && new WeakRef(tab), paneId, elementRef: element && new WeakRef(element),
+      key: (tab?.name ?? '') + '|' + (paneId ?? '') + '|' + (element?.id ?? ''), at: Date.now() };
   }
 
   function restore(point) {
     if (!point) return false;
-    const tab = point.tab;
+    const tab = point.tabRef?.deref() ?? point.tab;
     let moved = false;
     try {
       if (tab?.workArea && panelTree.contains(tab.workArea.panel)) {
@@ -117,7 +119,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     } catch { /* 탭이 사라졌다 */ }
     const pane = point.paneId ? panes.get(point.paneId) : null;
     if (pane?.terminal && pane.host?.isConnected) { pane.terminal.focus(); return true; }
-    if (point.element?.isConnected) { point.element.focus(); return true; }
+    const element = point.elementRef?.deref() ?? point.element;
+    if (element?.isConnected) { element.focus(); return true; }
     return moved;
   }
 

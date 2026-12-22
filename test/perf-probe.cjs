@@ -32,7 +32,12 @@ function procs(rootPid) {
   const target = await waitFor(async () => (await (await fetch('http://127.0.0.1:' + port + '/json/list')).json()).find(e => e.url.endsWith('/index.html')));
   socket = new WebSocket(target.webSocketDebuggerUrl); await once(socket, 'open');
   socket.addEventListener('message', ({ data }) => { const m = JSON.parse(data); pending.get(m.id)?.(m); pending.delete(m.id); });
-  await waitFor(() => evaluate('document.readyState === "complete" && (typeof restoringLayout === "boolean" ? !restoringLayout : typeof restoringChatLayout === "boolean" && !restoringChatLayout)'));
+  // restoringLayout은 비동기 초기화 전에도 false다. 완료 신호가 없는 이전 버전만 기존 판정을 쓴다.
+  const hasRestoreSignal = fs.existsSync(path.join(repo, 'renderer/workspace/start.js')) &&
+    fs.readFileSync(path.join(repo, 'renderer/workspace/start.js'), 'utf8').includes('hermitLayoutRestored');
+  const restored = hasRestoreSignal ? 'window.hermitLayoutRestored === true'
+    : '(typeof restoringLayout === "boolean" ? !restoringLayout : typeof restoringChatLayout === "boolean" && !restoringChatLayout)';
+  await waitFor(() => evaluate('document.readyState === "complete" && ' + restored));
   const ready = Date.now() - t0;
   const nav = await evaluate('(() => { const n = performance.getEntriesByType("navigation")[0]; return JSON.stringify({ domContentLoaded: Math.round(n.domContentLoadedEventEnd), load: Math.round(n.loadEventEnd), scripts: document.scripts.length }); })()');
   await sleep(15000);

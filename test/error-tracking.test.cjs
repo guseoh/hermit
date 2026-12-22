@@ -5,7 +5,20 @@ const os = require('node:os');
 const path = require('node:path');
 const { createAppLog, redact } = require('../main/app-log.cjs');
 const { createCrashRecovery } = require('../main/crash-recovery.cjs');
-const { createModes, trackModes, replay } = require('../main/terminal-replay.cjs');
+const { createTail, createModes, trackModes, replay } = require('../main/terminal-replay.cjs');
+
+test('터미널 재생 버퍼는 순환 경계와 이모지 분할에서도 최근 24K 코드 단위를 보존한다', () => {
+  const tail = createTail();
+  const limit = 24 * 1024;
+  let expected = '';
+  assert.equal(tail.read(), expected);
+  for (const chunk of ['x'.repeat(limit - 1), '😀한글', '\ud83d', '\ude80', 'a'.repeat(limit),
+    '가'.repeat(limit + 5), ...Array(70).fill('\x1b[31m출력😀'.repeat(123))]) {
+    tail.append(chunk);
+    expected = (expected + chunk).slice(-limit);
+    assert.equal(tail.read() === expected, true);
+  }
+});
 const { buildReport } = require('../main/diagnostics.cjs');
 
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-log-'));
