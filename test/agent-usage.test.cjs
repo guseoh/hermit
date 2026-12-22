@@ -140,3 +140,34 @@ test('Ricing v2 Phase 2: formatBlockGauge 및 formatCompactUsageWindow 블록 �
     'wk 71%'
   );
 });
+
+test('Stage 1 글로벌 상태바 다이어트: pickSummaryUsage 및 statusbar-config 기본값(요약 1개·시스템 도구 통합)', async () => {
+  const { pickSummaryUsage } = await load();
+  const entries = {
+    claude: { status: 'ok', session: { usedPercent: 40 } },
+    codex: { status: 'ok', session: { usedPercent: 82 } },
+    agy: { status: 'ok', session: { usedPercent: 20 } }
+  };
+  assert.deepEqual(pickSummaryUsage(['claude', 'codex', 'agy'], entries, 'claude'), {
+    primary: 'claude',
+    othersCount: 2,
+    otherSeverity: 'warn'
+  });
+  assert.deepEqual(pickSummaryUsage(['claude', 'codex', 'agy'], entries, null), {
+    primary: 'codex',
+    othersCount: 2,
+    otherSeverity: 'normal'
+  });
+  assert.deepEqual(
+    pickSummaryUsage(['claude', 'agy'], { claude: { status: 'ok', session: { usedPercent: 30 } }, agy: { status: 'exhausted' } }, 'claude'),
+    { primary: 'claude', othersCount: 1, otherSeverity: 'critical' }
+  );
+  assert.deepEqual(pickSummaryUsage([], entries, null), { primary: null, othersCount: 0, otherSeverity: 'normal' });
+
+  const { normalizeStatusbarConfig, defaultConfig } = await import(pathToFileURL(path.join(__dirname, '..', 'renderer', 'core', 'statusbar-config.mjs')).href);
+  assert.equal(defaultConfig.compactUsage, true);
+  assert.equal(defaultConfig.showSystemChips, false);
+  assert.equal(normalizeStatusbarConfig({}).compactUsage, true);
+  assert.equal(normalizeStatusbarConfig({ compactUsage: false, showSystemChips: true }).compactUsage, false);
+  assert.equal(normalizeStatusbarConfig({ compactUsage: false, showSystemChips: true }).showSystemChips, true);
+});

@@ -10,7 +10,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const openKey = 'hermit-composer-open-v1';
     const queue = createPromptQueue();
 
-    // 하단 상태바 토글 칩(동작은 기존 그대로 유지)
+    // 하단 상태바 토글 칩: 닫혀 있고 대기열도 비어 있으면 숨겨 바닥을 비워 두고, 열려 있거나 대기열이 있을 때만 표시한다.
     let toggleBtn = null;
     if (sysGroup) {
       toggleBtn = document.createElement('button');
@@ -20,6 +20,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       toggleBtn.textContent = '컴포저';
       toggleBtn.title = '스마트 컴포저 열기·닫기 (Ctrl+Shift+Space)';
       toggleBtn.setAttribute('aria-pressed', 'false');
+      toggleBtn.hidden = true;
       toggleBtn.onclick = () => toggle();
       sysGroup.prepend(toggleBtn);
     }
@@ -184,10 +185,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         queueBar.hidden = true;
         queueBar.replaceChildren();
         queueBar.title = '';
-        if (toggleBtn) toggleBtn.textContent = '컴포저';
+        if (toggleBtn) {
+          toggleBtn.textContent = '컴포저';
+          toggleBtn.hidden = dock.hidden;
+        }
         return;
       }
-      if (toggleBtn) toggleBtn.textContent = `컴포저 (${items.length})`;
+      if (toggleBtn) {
+        toggleBtn.textContent = `컴포저 (${items.length})`;
+        toggleBtn.hidden = false;
+      }
       queueBar.hidden = false;
       queueBar.title = useTurns ? '작업 세션 대기열(자동 저장)' : '앱을 다시 켜면 사라집니다';
       const paused = useTurns ? window.hermitAgentTurns.isPaused(taskId) : queue.isPaused(pane.id);
@@ -286,7 +293,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     function setOpen(open) {
       dock.hidden = !open;
-      if (toggleBtn) toggleBtn.setAttribute('aria-pressed', String(open));
+      if (toggleBtn) {
+        toggleBtn.setAttribute('aria-pressed', String(open));
+        const pane = activePane();
+        const useTurns = pane && queueOwnerForPane(pane) === 'turns-queue' && window.hermitAgentTurns;
+        const count = !pane ? 0 : (useTurns ? window.hermitAgentTurns.getQueue(pane.tab.task.id).length : queue.list(pane.id).length);
+        toggleBtn.hidden = !open && count === 0;
+      }
       try { localStorage.setItem(openKey, open ? '1' : '0'); } catch {}
       if (open) {
         syncTarget();

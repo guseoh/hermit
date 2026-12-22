@@ -56,3 +56,22 @@ test('맨 위 줄 높이는 UI 밀도를 따른다: 컴팩트 28 · 기본 32 ·
   assert.match(read('main.cjs'), /titleBarOverlay: \{[^}]*height: 32 \}/);
   assert.match(read('main/ipc/window-chrome.cjs'), /payload\.height <= 64/);
 });
+
+test('Stage 1 크롬 다이어트: 한 줄 패널 머리 오른쪽 도구는 최대 3개 아이콘(상황별 1차 + 분할 + ⋯)', async () => {
+  const { visibleCollapsedToolIds } = await load('renderer/views/workspace-context.mjs');
+  assert.deepEqual(visibleCollapsedToolIds({ isAgentChat: false, provider: 'claude' }), ['chat', 'split']);
+  assert.deepEqual(visibleCollapsedToolIds({ isAgentChat: false, provider: 'codex' }), ['chat', 'split']);
+  assert.deepEqual(visibleCollapsedToolIds({ isAgentChat: true, provider: 'claude' }), ['terminal', 'split']);
+  assert.deepEqual(visibleCollapsedToolIds({ isAgentChat: false, provider: 'agy' }), ['preview', 'split']);
+  assert.deepEqual(visibleCollapsedToolIds({ isAgentChat: false, provider: 'shell' }), ['preview', 'split']);
+  for (const args of [
+    { isAgentChat: false, provider: 'claude' },
+    { isAgentChat: true, provider: 'codex' },
+    { isAgentChat: false, provider: 'shell' }
+  ]) {
+    assert.ok(visibleCollapsedToolIds(args).length <= 2, 'context-tools 최대 2개 + ⋯ 1개 = 최대 3개');
+  }
+  const panels = read('panels.js');
+  assert.match(panels, /작업 폴더 검색/);
+  assert.match(panels, /요청 초안 복사…/);
+});
