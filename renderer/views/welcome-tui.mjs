@@ -52,6 +52,14 @@ export function buildWelcomeSummary({
   return { rows, swatches };
 }
 
+// 폭(글자 수)에 들어가는 배너: 고른 것 → hermit-block → minimal → 한 줄. 사용자가 만든 배너는 바꾸지 않는다.
+export function fitBanner(preset, customText, cols) {
+  if (preset === 'custom') return resolveBanner(preset, customText);
+  const width = text => Math.max(...text.split('\n').map(line => line.length));
+  const order = [preset, 'hermit-block', 'minimal'];
+  return order.slice(order.lastIndexOf(preset)).map(name => resolveBanner(name)).find(text => width(text) <= cols) ?? '>_ hermit';
+}
+
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const ANSI_8_KEYS = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'];
 
@@ -142,7 +150,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const preset = bannerPreset === 'custom' && customBanner.trim() ? 'custom'
         : cols < 64 || rows < 16 ? 'minimal'
         : bannerPreset === 'crab' && (cols < 100 || rows < 24) ? 'hermit-block' : bannerPreset;
-      const text = preset === 'minimal' && cols < 48 ? '>_ hermit' : resolveBanner(preset, customBanner);
+      // 두 열이면 그림이 들어갈 폭은 왼쪽 열뿐이다. 잰 폭에 안 들어가는 그림은 더 작은 것으로 바꾼다(직접 만든 배너는 그대로 가로로 넘긴다).
+      const artCols = Math.floor((pre.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)) / cw);
+      const text = fitBanner(preset, customBanner, artCols);
       const art = pre.querySelector('.welcome-ascii-art') ?? pre;
       if (art.textContent !== text) art.textContent = text;
     }
@@ -313,5 +323,5 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     btn.click();
   });
 
-  window.hermitWelcomeTui = { asciiBanners, resolveBanner, isWideWelcomeCols, buildWelcomeSummary, render: renderWelcomeTui };
+  window.hermitWelcomeTui = { asciiBanners, resolveBanner, fitBanner, isWideWelcomeCols, buildWelcomeSummary, render: renderWelcomeTui };
 }

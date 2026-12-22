@@ -79,6 +79,16 @@ test('Ricing v2 Phase 2: canvasTexture, tui-frame, paneGap 6px, statusbar-config
   assert.equal(normalizeStatusbarConfig({ gaugeStyle: 'block', showReset: false }).gaugeStyle, 'block');
   assert.equal(normalizeStatusbarConfig({ showReset: false }).showReset, false);
 
+  const { fitBanner, resolveBanner } = await load('renderer/views/welcome-tui.mjs');
+  const widthOf = name => Math.max(...resolveBanner(name).split('\n').map(line => line.length));
+  assert.equal(fitBanner('crab', '', 200), resolveBanner('crab'));
+  assert.equal(fitBanner('crab', '', widthOf('crab') - 1), resolveBanner(widthOf('hermit-block') < widthOf('crab') ? 'hermit-block' : 'minimal'), '안 들어가면 더 작은 배너');
+  for (const cols of [10, 30, 50, 80]) for (const preset of ['crab', 'hermit-block', 'minimal']) {
+    const text = fitBanner(preset, '', cols);
+    assert.ok(Math.max(...text.split('\n').map(line => line.length)) <= Math.max(cols, 9), preset + ' ' + cols);
+  }
+  assert.equal(fitBanner('custom', 'x'.repeat(90), 40), 'x'.repeat(90), '직접 만든 배너는 바꾸지 않는다');
+
   const { isWideWelcomeCols, buildWelcomeSummary } = await load('renderer/views/welcome-tui.mjs');
   assert.equal(isWideWelcomeCols(91), false);
   assert.equal(isWideWelcomeCols(92), true);

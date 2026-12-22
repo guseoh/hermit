@@ -793,9 +793,10 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
 .welcome-tui[data-layout="fastfetch"] {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(240px, 340px);
-  align-items: center;
+  align-items: start;
   gap: 24px;
-  max-width: 980px;
+  /* 한 줄 배치의 560px(top-bar.css)을 물려받으면 왼쪽 열이 200px 남짓으로 눌려 단추가 요약 상자와 겹친다. */
+  width: min(980px, 100%);
 }
 .welcome-tui[data-layout="compact"] {
   display: flex;
@@ -805,6 +806,7 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
   min-width: 0;
   display: flex;
   flex-direction: column;
+  gap: 14px;
 }
 .welcome-ff-box {
   min-width: 0;
