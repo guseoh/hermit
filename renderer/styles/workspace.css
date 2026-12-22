@@ -635,41 +635,63 @@
   border-bottom: 1px solid var(--line-strong);
 }
 
-/* ── Ricing v2 Phase 3: 접이식 Recap / Action Required 바 & Deck 가로 스크롤 ─ */
+/* ── Ricing v2 Phase 3 + Stage 3: 패인 상단 통합 접이식 진행 리본 & 단계 카드 ── */
 .pane-recap-bar {
   flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--line-subtle);
+  background: var(--surface-shell);
+  color: var(--ink-primary);
+  font-size: var(--text-2xs);
+}
+.pane-recap-bar[hidden] { display: none; }
+.pane-recap-bar[data-level="working"] {
+  background: color-mix(in srgb, var(--state-working) 7%, var(--surface-shell));
+  border-bottom-color: color-mix(in srgb, var(--state-working) 32%, var(--line-subtle));
+}
+.pane-recap-bar[data-level="waiting"] {
+  background: color-mix(in srgb, var(--state-waiting) 11%, var(--surface-shell));
+  border-bottom-color: color-mix(in srgb, var(--state-waiting) 48%, var(--line-subtle));
+}
+.pane-recap-bar[data-level="failed"] {
+  background: color-mix(in srgb, var(--state-failed) 11%, var(--surface-shell));
+  border-bottom-color: color-mix(in srgb, var(--state-failed) 48%, var(--line-subtle));
+}
+.pane-recap-bar[data-level="done"] {
+  background: color-mix(in srgb, var(--state-done) 7%, var(--surface-shell));
+  border-bottom-color: color-mix(in srgb, var(--state-done) 35%, var(--line-subtle));
+}
+.pane-ribbon-head {
   display: flex;
   align-items: center;
   gap: 8px;
   min-height: 28px;
-  padding: 4px 8px 4px 12px;
-  border-top: 1px solid var(--line-subtle);
+  padding: 2px 8px 2px 10px;
+}
+.pane-ribbon-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
   background: var(--surface-card);
-  color: var(--ink-primary);
+  border: 1px solid var(--line-subtle);
   font-family: var(--mono);
-  font-size: var(--text-2xs);
-}
-.pane-recap-bar[hidden] { display: none; }
-.pane-recap-bar[data-level="waiting"] {
-  background: color-mix(in srgb, var(--state-waiting) 12%, var(--surface-card));
-  border-top-color: color-mix(in srgb, var(--state-waiting) 55%, var(--line-subtle));
-}
-.pane-recap-bar[data-level="failed"] {
-  background: color-mix(in srgb, var(--state-failed) 12%, var(--surface-card));
-  border-top-color: color-mix(in srgb, var(--state-failed) 55%, var(--line-subtle));
-}
-.pane-recap-bar[data-level="done"] {
-  background: color-mix(in srgb, var(--state-done) 8%, var(--surface-card));
-  border-top-color: color-mix(in srgb, var(--state-done) 40%, var(--line-subtle));
+  font-variant-numeric: tabular-nums;
 }
 .pane-recap-icon {
   display: inline-grid;
   place-items: center;
-  width: 14px;
-  height: 14px;
-  flex: 0 0 14px;
+  width: 13px;
+  height: 13px;
+  flex: 0 0 13px;
 }
-.pane-recap-icon .workbench-icon { width: 13px; height: 13px; }
+.pane-recap-icon .workbench-icon { width: 12px; height: 12px; }
+.pane-recap-bar[data-level="working"] .pane-recap-icon,
+.pane-recap-bar[data-level="working"] .pane-recap-title { color: var(--state-working); }
 .pane-recap-bar[data-level="waiting"] .pane-recap-icon,
 .pane-recap-bar[data-level="waiting"] .pane-recap-title { color: var(--state-waiting); }
 .pane-recap-bar[data-level="failed"] .pane-recap-icon,
@@ -678,16 +700,51 @@
 .pane-recap-bar[data-level="done"] .pane-recap-title { color: var(--state-done); }
 .pane-recap-title {
   flex: 0 0 auto;
-  font-weight: 700;
+  font-weight: 650;
 }
 .pane-recap-detail {
   flex: 1 1 auto;
   min-width: 0;
   color: var(--ink-secondary);
+  font-family: var(--mono);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.pane-ribbon-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+.pane-ribbon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  min-height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-xs);
+  background: var(--surface-card);
+  color: var(--ink-primary);
+  font-family: var(--mono);
+  font-size: var(--text-3xs);
+  font-weight: 550;
+}
+.pane-ribbon-btn:hover {
+  background: var(--surface-hover);
+  border-color: var(--accent-line);
+}
+.pane-ribbon-btn[hidden] { display: none; }
+.pane-ribbon-btn-ico {
+  display: inline-grid;
+  place-items: center;
+  width: 11px;
+  height: 11px;
+}
+.pane-ribbon-btn-ico .workbench-icon { width: 11px; height: 11px; }
+.pane-ribbon-expand,
 .pane-recap-close {
   flex: 0 0 20px;
   width: 20px;
@@ -696,7 +753,216 @@
   min-height: 20px;
   padding: 0;
 }
+.pane-ribbon-expand[hidden],
+.pane-recap-close[hidden] { display: none; }
+.pane-ribbon-expand .workbench-icon,
 .pane-recap-close .workbench-icon { width: 12px; height: 12px; }
+.pane-ribbon-expand[aria-expanded="true"] .workbench-icon {
+  transform: rotate(90deg);
+}
+.pane-ribbon-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 10px 8px;
+  border-top: 1px solid var(--line-subtle);
+  background: var(--surface-card);
+}
+.pane-ribbon-drawer[hidden] { display: none; }
+.pane-ribbon-drawer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.pane-ribbon-drawer-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 20px;
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--ink-secondary);
+}
+.pane-ribbon-drawer-tool {
+  flex: 0 0 auto;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+.pane-ribbon-drawer-target {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pane-ribbon-drawer-meta {
+  flex: 0 0 auto;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+.pane-ribbon-drawer-more {
+  align-self: flex-end;
+  border: 0;
+  background: transparent;
+  color: var(--state-working);
+  font-size: var(--text-2xs);
+  padding: 2px 4px;
+}
+
+/* Stage 3: DAG / 파이프라인 접이식 리본 & 단계 카드 */
+.pane-pipeline-banner.pane-workflow-ribbon {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+  background: var(--surface-shell);
+  border-bottom: 1px solid var(--line-strong);
+}
+.pane-workflow-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-height: 28px;
+  padding: 3px 8px 3px 8px;
+}
+.pane-workflow-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  min-height: 20px;
+  padding: 0 6px 0 4px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r-xs);
+  background: var(--surface-card);
+  color: var(--ink-secondary);
+  font-family: var(--mono);
+  font-size: var(--text-3xs);
+  font-variant-numeric: tabular-nums;
+}
+.pane-workflow-toggle:hover {
+  background: var(--surface-hover);
+  color: var(--ink-primary);
+}
+.pane-workflow-chev {
+  display: inline-grid;
+  place-items: center;
+  width: 11px;
+  height: 11px;
+  transition: transform var(--t-hover, 90ms) ease;
+}
+.pane-workflow-chev .workbench-icon { width: 11px; height: 11px; }
+.pane-workflow-toggle[aria-expanded="true"] .pane-workflow-chev {
+  transform: rotate(90deg);
+}
+.pane-workflow-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 8px 8px;
+  border-top: 1px solid var(--line-subtle);
+  background: var(--surface-canvas);
+}
+.pane-step-card {
+  flex: 1 1 150px;
+  max-width: 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r-sm);
+  background: var(--surface-card);
+  overflow: hidden;
+}
+.pane-step-card[data-current="true"] {
+  border-color: var(--accent-line);
+}
+.pane-step-card[data-status="blocked"] {
+  border-color: color-mix(in srgb, var(--state-waiting) 55%, var(--line-subtle));
+}
+.pane-step-card[data-status="failed"] {
+  border-color: color-mix(in srgb, var(--state-failed) 55%, var(--line-subtle));
+}
+.pane-step-card[data-status="done"] {
+  border-color: color-mix(in srgb, var(--state-done) 40%, var(--line-subtle));
+}
+.pane-step-card-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-primary);
+  text-align: left;
+}
+.pane-step-card-main:hover {
+  background: var(--surface-hover);
+}
+.pane-step-card-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.pane-step-card-glyph {
+  flex: 0 0 auto;
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  color: var(--ink-muted);
+}
+.pane-step-card[data-status="running"] .pane-step-card-glyph,
+.pane-step-card[data-status="verifying"] .pane-step-card-glyph { color: var(--state-working); }
+.pane-step-card[data-status="done"] .pane-step-card-glyph { color: var(--state-done); }
+.pane-step-card[data-status="blocked"] .pane-step-card-glyph { color: var(--state-waiting); }
+.pane-step-card[data-status="failed"] .pane-step-card-glyph { color: var(--state-failed); }
+.pane-step-card-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pane-step-card-chip {
+  flex: 0 0 auto;
+  padding: 0 5px;
+  height: 15px;
+  border-radius: 4px;
+  background: var(--surface-shell);
+  border: 1px solid var(--line-subtle);
+  color: var(--ink-secondary);
+  font-family: var(--mono);
+  font-size: var(--text-3xs);
+  line-height: 14px;
+}
+.pane-step-card-sub {
+  color: var(--ink-secondary);
+  font-size: var(--text-2xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pane-step-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 8px 6px;
+}
+.pane-step-card-act {
+  height: 20px;
+  min-height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-xs);
+  background: var(--surface-shell);
+  color: var(--ink-primary);
+  font-size: var(--text-3xs);
+}
 
 :root[data-layout-mode="deck"] #panel-tree {
   display: flex;

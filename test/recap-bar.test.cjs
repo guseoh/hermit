@@ -102,3 +102,60 @@ test('CLI 테마 브리지: HERMIT_THEME·HERMIT_SCHEME·HERMIT_ACCENT·HERMIT_P
   const phase3Css = wsCss.slice(wsCss.indexOf('Ricing v2 Phase 3'));
   assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(phase3Css), false, 'workspace.css Phase 3 규칙에 hex 직접 기재 금지');
 });
+
+test('Stage 3 progressRibbonState & summarizeWorkflowSteps: 실측 지표만 노출(가짜 0 금지), Diff·양보·단계 카드 정규화', async () => {
+  const { progressRibbonState } = await load('renderer/views/recap-bar.mjs');
+  const now = 100000;
+  // 작업 중 + 실측 지표 있음
+  const working = progressRibbonState({
+    mode: 'auto',
+    state: 'working',
+    isAgent: true,
+    since: now - 43000,
+    now,
+    toolCalls: 4,
+    changedFiles: 3,
+    verification: 'pending'
+  });
+  assert.equal(working.visible, true);
+  assert.equal(working.level, 'working');
+  assert.equal(working.badge, '작업 중 43s');
+  assert.equal(working.detail, '도구 4회 · 변경 3파일 · 검증 대기');
+  assert.equal(working.showDiff, true);
+
+  // 미관측 CLI(예: agy): toolCalls=0, changedFiles=0이면 가짜 "0회"를 만들지 않는다.
+  const unobserved = progressRibbonState({
+    mode: 'auto',
+    state: 'working',
+    isAgent: true,
+    since: now - 12000,
+    now,
+    toolCalls: 0,
+    changedFiles: 0,
+    summary: '코드 분석 중'
+  });
+  assert.equal(unobserved.visible, true);
+  assert.equal(unobserved.detail, '코드 분석 중');
+  assert.doesNotMatch(unobserved.detail, /도구 0회|변경 0파일/);
+  assert.equal(unobserved.showDiff, false);
+
+  // 워크플로우(DAG/파이프라인) 배너가 있으면 일반 리본은 자동 양보
+  assert.equal(
+    progressRibbonState({ mode: 'auto', state: 'working', isAgent: true, hasWorkflowBanner: true }).visible,
+    false
+  );
+
+  // DAG / 파이프라인 접이식 단계 카드 정규화
+  const { summarizeWorkflowSteps } = await load('renderer/views/dag-view.mjs');
+  const wf = summarizeWorkflowSteps([
+    { id: 'design', title: '설계', status: 'done', provider: 'claude', model: 'claude-opus-5-5' },
+    { id: 'impl', title: '구현', status: 'running', provider: 'codex', model: 'gpt-5.3-codex', taskId: 't2' },
+    { id: 'verify', title: '검증', status: 'pending', kind: 'verify' }
+  ], 'impl');
+  assert.equal(wf.total, 3);
+  assert.equal(wf.doneCount, 1);
+  assert.equal(wf.progressText, '1/3');
+  assert.equal(wf.items[1].isCurrent, true);
+  assert.equal(wf.items[0].glyph, '✓');
+  assert.equal(wf.items[1].glyph, '◐');
+});

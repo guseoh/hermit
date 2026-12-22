@@ -451,6 +451,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     activityBtn.onclick = e => {
       e.stopPropagation();
       if (altScreenActive) return;
+      // Stage 3: 상단 진행 요약 리본이 활성화된 경우 중복 하단 서랍 대신 상단 리본의 활동 상세를 토글한다.
+      const ribbon = pane.section.querySelector(':scope > .pane-progress-ribbon:not([hidden])');
+      if (ribbon && window.hermitRecapBar?.toggleDrawer) {
+        window.hermitRecapBar.toggleDrawer(pane);
+        return;
+      }
       drawerExpanded = !drawerExpanded;
       activityBtn.setAttribute('aria-expanded', String(drawerExpanded));
       renderDrawer();

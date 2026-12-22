@@ -789,15 +789,42 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   function renderRunBanners(record) {
     const { run, banners } = record;
+    const doneSteps = run.steps.filter(s => s.status === 'completed' || s.status === 'skipped').length;
     for (const [pane, banner] of [...banners.entries()]) {
       if (!pane.host?.isConnected) {
         banner.remove();
         banners.delete(pane);
         continue;
       }
+      const expanded = banner.dataset.expanded === 'true';
+      banner.classList.add('pane-workflow-ribbon');
       banner.replaceChildren();
+
+      const headRow = document.createElement('div');
+      headRow.className = 'pane-workflow-head';
+
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'pane-workflow-toggle';
+      toggle.setAttribute('aria-expanded', String(expanded));
+      toggle.title = expanded ? '단계 카드 접기' : '전체 단계 카드 펼치기';
+      const chev = document.createElement('span');
+      chev.className = 'pane-workflow-chev';
+      chev.setAttribute('aria-hidden', 'true');
+      window.setPanelIconSvg?.(chev, 'chevron');
+      const prog = document.createElement('span');
+      prog.className = 'pane-workflow-progress';
+      prog.textContent = `${doneSteps}/${run.steps.length}`;
+      toggle.append(chev, prog);
+      toggle.onclick = () => {
+        banner.dataset.expanded = String(!expanded);
+        renderRunBanners(record);
+        window.scheduleFit?.();
+      };
+
       const stepsWrap = document.createElement('div');
       stepsWrap.className = 'pane-pipeline-steps';
+      stepsWrap.append(toggle);
       run.steps.forEach((step, index) => stepsWrap.append(stepChip(run, step, index)));
       const actions = document.createElement('div');
       actions.className = 'pane-pipeline-actions';
@@ -806,13 +833,54 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       state.textContent = pipelineStatusText(run);
       actions.append(state, ...runActions(record));
       if (FINISHED.includes(run.status)) {
-        const closeBtn = makeButton('', 'icon-button', () => { banner.remove(); banners.delete(pane); window.scheduleFit?.(); });
+        const closeBtn = makeButton('', 'icon-button', () => { banner.remove(); banners.delete(pane); window.scheduleFit?.(); window.hermitRecapBar?.syncPane?.(pane); });
         closeBtn.title = '배너 닫기';
         closeBtn.setAttribute('aria-label', '배너 닫기');
         if (typeof window.setPanelIcon === 'function') window.setPanelIcon(closeBtn, 'close'); else closeBtn.textContent = '×';
         actions.append(closeBtn);
       }
-      banner.append(stepsWrap, actions);
+      headRow.append(stepsWrap, actions);
+      banner.append(headRow);
+
+      if (expanded) {
+        const cards = document.createElement('div');
+        cards.className = 'pane-workflow-cards';
+        run.steps.forEach((step, index) => {
+          const card = document.createElement('div');
+          card.className = 'pane-step-card';
+          card.dataset.status = step.status === 'completed' ? 'done' : step.status;
+          if (index === run.currentIndex && !FINISHED.includes(run.status)) card.dataset.current = 'true';
+          const btnEl = document.createElement('button');
+          btnEl.type = 'button';
+          btnEl.className = 'pane-step-card-main';
+          btnEl.onclick = () => {
+            if (step.taskId) {
+              const info = window.taskSessionInfo?.(step.taskId);
+              if (info?.tab) window.activateWorkAreaTab?.(info.tab);
+            }
+          };
+          const top = document.createElement('div');
+          top.className = 'pane-step-card-top';
+          const glyph = document.createElement('span');
+          glyph.className = 'pane-step-card-glyph';
+          glyph.textContent = step.status === 'completed' ? '✓' : step.status === 'failed' ? '✗' : index === run.currentIndex && !FINISHED.includes(run.status) ? '◐' : '·';
+          const ttl = document.createElement('strong');
+          ttl.className = 'pane-step-card-title';
+          ttl.textContent = `${index + 1}. ${step.title}`;
+          const chip = document.createElement('span');
+          chip.className = 'pane-step-card-chip';
+          chip.textContent = step.kind === 'verify' ? (step.profileName || '검증') : step.kind === 'parallel' ? step.providers.map(label).join('·') : label(step.provider);
+          top.append(glyph, ttl, chip);
+          const sub = document.createElement('span');
+          sub.className = 'pane-step-card-sub';
+          sub.textContent = step.error || (step.status === 'completed' ? '완료' : step.status === 'running' ? '진행 중' : step.status === 'failed' ? '실패' : '대기');
+          btnEl.append(top, sub);
+          card.append(btnEl);
+          cards.append(card);
+        });
+        banner.append(cards);
+      }
+      window.hermitRecapBar?.syncPane?.(pane);
     }
   }
 
