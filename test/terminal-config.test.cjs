@@ -33,6 +33,9 @@ test('auto는 앱 테마를 따르고, 덮어쓴 색은 올바른 값만 반영�
 test('설정 정규화: 모르는 키는 버리고, 숫자는 범위 안으로, 잘못된 선택지는 기본값', async () => {
   const { normalizeConfig, defaults } = await load('terminal-config.mjs');
   assert.deepEqual(normalizeConfig(null), { ...defaults, overrides: {}, customSchemes: {} });
+  assert.equal(normalizeConfig({}).skipPowerShellProfile, false);
+  assert.equal(normalizeConfig({ skipPowerShellProfile: 'true' }).skipPowerShellProfile, false);
+  assert.equal(normalizeConfig({ skipPowerShellProfile: true }).skipPowerShellProfile, true);
   const config = normalizeConfig({ fontSize: 99, lineHeight: 1.234, letterSpacing: -5, scrollback: 123, cursorStyle: 'blink', padding: 'relaxed',
     scheme: 'tokyo-night', overrides: { red: '#FF0000', blue: 'x' }, webgl: 'yes', copyOnSelect: true, rightClick: 'paste', bell: 'notify',
     fontFamily: 'JetBrains Mono, "D2Coding"', fallbackFamily: 'x; } body { color: red', evil: 1 });

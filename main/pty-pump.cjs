@@ -66,7 +66,10 @@ function createPtyPump({
     }
     if (state.size >= maxBatch) flush(id);
     else if (!state.timer) {
-      const wait = (!isActive && inputGraceUntil > t) ? Math.max(delay, Math.min(40, inputGraceUntil - t)) : delay;
+      // 직전 묶음이 크고 연속 출력 중이면 한 프레임까지 모은다. 입력 직후와 짧은 출력은 기존 지연을 유지한다.
+      const streaming = isActive && !recentInput && state.lastSize >= 8192 && t - state.lastSent < quietMs;
+      const batchDelay = streaming ? Math.max(delay, 16) : delay;
+      const wait = (!isActive && inputGraceUntil > t) ? Math.max(batchDelay, Math.min(40, inputGraceUntil - t)) : batchDelay;
       state.timer = setTimer(() => flush(id), wait);
     }
   }
@@ -77,10 +80,11 @@ function createPtyPump({
     if (state.timer) { clearTimer(state.timer); state.timer = null; }
     if (!state.size) return;
     const text = state.chunks.length === 1 ? state.chunks[0] : state.chunks.join('');
-    state.chunks = [];
+    state.chunks.length = 0;
     state.size = 0;
     state.pending += text.length;
     state.lastSent = now();
+    state.lastSize = text.length;
     send(id, text);
     if (!state.paused && state.pending > high) pause(state);
   }

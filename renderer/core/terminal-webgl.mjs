@@ -2,7 +2,7 @@
 // 애드온 파일이 없거나(설치 전), WebGL을 만들 수 없거나, 컨텍스트를 잃으면 그 터미널은 xterm 기본 DOM 렌더러로 남는다.
 // 브라우저는 WebGL 컨텍스트 수를 제한하므로(약 16개) 터미널이 많으면 오래된 것부터 컨텍스트를 잃고 DOM으로 돌아간다.
 const addonScript = 'node_modules/@xterm/addon-webgl/lib/addon-webgl.js';
-let state = 'loading';   // loading → ready | unavailable
+let state = 'idle';   // idle → loading → ready | unavailable
 let reason = '';
 const waiting = new Set();
 
@@ -48,6 +48,7 @@ function attach(pane) {
   if (!pane?.terminal || pane.webgl || pane.renderer === 'webgl') return pane?.renderer;
   // 터미널 설정에서 GPU 가속을 끄면 DOM 렌더러로 둔다.
   if (window.hermitTerminalConfig?.get().webgl === false) { useDom(pane, '설정에서 끔'); return 'dom'; }
+  if (state === 'idle') load();
   if (state === 'loading') { waiting.add(pane); useDom(pane, '불러오는 중'); return 'dom'; }
   if (state !== 'ready') { useDom(pane, reason); return 'dom'; }
   if (!pane.terminal.element) { useDom(pane, '터미널이 아직 열리지 않음'); return 'dom'; }
@@ -85,6 +86,8 @@ function finish(next, why = '') {
 }
 
 function load() {
+  if (state !== 'idle') return;
+  state = 'loading';
   if (globalThis.WebglAddon?.WebglAddon) { finish('ready'); return; }
   const probe = document.createElement('canvas').getContext('webgl2');
   if (!probe) { finish('unavailable', '이 환경에서 WebGL2를 쓸 수 없음'); return; }
@@ -98,7 +101,7 @@ function load() {
 
 // 이 모듈보다 먼저 열린 터미널(재시작 복원)에도 붙인다.
 if (typeof panes !== 'undefined') for (const pane of panes.values()) attach(pane);
-load();
+if (window.hermitTerminalConfig?.get().webgl) load();
 
 // 설정에서 WebGL을 끄면 붙어 있던 애드온을 떼고 DOM 렌더러로 다시 그린다.
 function detach(pane, why = '설정에서 끔') {
@@ -113,6 +116,7 @@ function detach(pane, why = '설정에서 끔') {
 
 // 터미널을 닫기 직전(terminal.dispose 전): 다시 그리지 않고 문맥만 놓는다.
 function release(pane) {
+  waiting.delete(pane);
   const addon = pane?.webgl;
   if (!addon) return;
   pane.webgl = null;
@@ -150,6 +154,7 @@ function applyVisibility() {
 }
 
 window.hermitTerminalRenderer = {
+  load,
   attach,
   detach,
   release,

@@ -700,6 +700,13 @@ setInterval(() => {
 }, 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshGit(); });
 let panelRefreshTimer, reviewOwner;
+// 탭 객체의 동일성은 유지하되 닫힌 탭의 터미널 버퍼를 붙잡지 않는다.
+const reviewTabKeys = new WeakMap();
+function reviewTabKey(tab) {
+  if (!tab) return null;
+  if (!reviewTabKeys.has(tab)) reviewTabKeys.set(tab, Symbol());
+  return reviewTabKeys.get(tab);
+}
 onWorkspacePanelFocus = (switchOnly = false) => {
   const task = focusedPanel.workArea?.current?.task;
   if (task) {
@@ -711,7 +718,7 @@ onWorkspacePanelFocus = (switchOnly = false) => {
   // 변경 목록에서 연 diff 탭이 앞에 오면 터미널 탭이 아니어서 주인이 그 diff 탭으로 바뀌었고, 검토 상태를 지워(resetGit)
   // 방금 연 파일의 선택 표시와 목록이 사라졌다(9e-review-views). diff 탭은 주인을 바꾸지 않는다(폴더가 바뀌면 아래에서 여전히 지운다).
   const currentTab = focusedPanel.workArea?.current;
-  const owner = window.hermitReviewPin?.pinnedId() ?? focusedPanel.terminalTab?.activePane?.id ?? (currentTab?.diffEntry && reviewOwner ? reviewOwner : currentTab);
+  const owner = window.hermitReviewPin?.pinnedId() ?? focusedPanel.terminalTab?.activePane?.id ?? (currentTab?.diffEntry && reviewOwner ? reviewOwner : reviewTabKey(currentTab));
   if (reviewOwner !== owner || reviewCwd() !== gitReviewCwd) {
     reviewOwner = owner;
     resetGit();

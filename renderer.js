@@ -1755,14 +1755,14 @@ async function openPane(tab, cwd, launcher, executable, session) {
     const nextCfg = pane.tab?.resumeConfig ?? reservation;
     delete pane.tab.resumeConfig;
     if (nextCfg) { pane.nextModel = nextCfg.model; pane.nextEffort = nextCfg.effort; }
-    const launchOptions = (taskCfg?.model || taskCfg?.effort || taskCfg?.permission || nextCfg?.model || nextCfg?.effort || tab.noProfile)
-      ? { model: nextCfg ? nextCfg.model : taskCfg?.model ?? null, effort: nextCfg ? nextCfg.effort : taskCfg?.effort ?? null, permission: taskCfg?.permission ?? nextCfg?.permission ?? null, ...(tab.noProfile ? { noProfile: true } : {}) }
-      : undefined;
-    pane.noProfile = Boolean(tab.noProfile);
     const localShell = !live && (launcher === 'shell' || launcher === 'pwsh');
+    pane.noProfile = localShell && Boolean(tab.noProfile || window.hermitTerminalConfig?.get().skipPowerShellProfile);
+    const launchOptions = (taskCfg?.model || taskCfg?.effort || taskCfg?.permission || nextCfg?.model || nextCfg?.effort || pane.noProfile)
+      ? { model: nextCfg ? nextCfg.model : taskCfg?.model ?? null, effort: nextCfg ? nextCfg.effort : taskCfg?.effort ?? null, permission: taskCfg?.permission ?? nextCfg?.permission ?? null, ...(pane.noProfile ? { noProfile: true } : {}) }
+      : undefined;
     if (localShell && !pane.shellReady) watchShellStart(pane);
     const meta = { historyId: typeof historyIdFor === 'function' ? historyIdFor(tab) ?? null : null, profileId: tab.profileId ?? null, taskId: tab.task?.id ?? null,
-      ...(tab.noProfile ? { noProfile: true } : {}) };
+      ...(pane.noProfile ? { noProfile: true } : {}) };
     let started;
     if (live) {
       const attached = await api.serviceAttach(id);
@@ -1971,7 +1971,10 @@ function disposePane(pane) {
     if (dropped) api.ptyAck?.(pane.id, dropped);
   }
   hiddenOutputPanes.delete(pane);
+  outputFeedQueue.delete(pane);
+  paneResizeQueue.delete(pane);
   paneResizeObserver?.unobserve(pane.host);
+  delete pane.host.hermitPane;
   pane.historyMarker?.dispose();
   window.hermitDeliveries?.detach(pane.id);
   panes.delete(pane.id);
