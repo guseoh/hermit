@@ -40,7 +40,7 @@ test('왼쪽 사이드바 멀티 에이전트 플릿 우선: 활성 최상단, �
   assert.match(sidebar, /window\.hermitApprovalDock\?\.decisionButtons\?\.\(item/);
   const sidebarCss = read('renderer/styles/sidebar.css');
   assert.doesNotMatch(sidebarCss, /#workspaces-panel \.sidebar-footer :is\([^)]*#show-agents[^)]*\)\s*\{\s*display:\s*none/);
-  assert.match(sidebarCss, /#workspaces-panel \.sidebar-footer #show-agents::after \{/);
+  assert.doesNotMatch(sidebarCss, /#workspaces-panel \.sidebar-footer #show-agents::after \{/);
 });
 
 test('오른쪽 사이드바 멀티 에이전트 스코프 스위처: 전체 플릿 모드 ↔ 개별 패인 전환 및 통합 변경·결과·관제', () => {
@@ -74,7 +74,7 @@ test('상단 탭바·브랜치 단일화·agent-strip TUI 캔버스 동화(A안)
   const stripJs = read('renderer/views/agent-strip.mjs');
   assert.match(stripJs, /strip\.dataset\.tuiFused = 'true';/);
   assert.match(stripJs, /branchChip\.hidden = true;/);
-  assert.match(stripJs, /const isReadOnlyModel = provider === 'agy' \|\| modelUnsupported;/);
+  assert.match(stripJs, /const isReadOnlyModel = modelUnsupported;/);
   assert.match(stripJs, /permBtn\.hidden = permUnsupported;/);
 
   const wsCss = read('renderer/styles/workspace.css');
@@ -82,6 +82,25 @@ test('상단 탭바·브랜치 단일화·agent-strip TUI 캔버스 동화(A안)
   assert.match(wsCss, /\.agent-strip \.agent-strip-caret\[hidden\] \{\s*display: none;\s*\}/);
 
   const usageCss = read('renderer/styles/usage-button.css');
-  assert.match(usageCss, /#agent-usage \.usage-all:has\(\.usage-agent\[data-active=true\]\) \.usage-agent:not\(\[data-active=true\]\) :is\(\.usage-name, \.usage-week/);
+  assert.match(usageCss, /#agent-usage \.usage-all:has\(\.usage-agent\[data-active=true\]\) \.usage-agent:not\(\[data-active=true\]\) :is\(\.usage-name, \.usage-reset, \.usage-block-gauge\)/);
   assert.match(usageCss, /#agent-usage #sleep-button:not\(\[data-active=true\]\) #sleep-label \{ display: none; \}/);
+
+  const sidebarCss = read('renderer/styles/sidebar.css');
+  assert.match(sidebarCss, /#terminal-view #terminal-state-filter \.state-chip-tile:not\(\[hidden\]\) \{[^}]*flex-direction:row;/);
+});
+
+test('모델·추론 수준 팝오버 UI/UX 개편: UI 폰트 복원, 모델→목록→추론 순서, 라벨 눈금, agy 배지 분리', () => {
+  const overlays = read('renderer/styles/overlays.css');
+  assert.match(overlays, /\.composer-model-popover \{[^}]*font-family: var\(--font\);/);
+  assert.match(overlays, /\.composer-model-popover \.cmp-model-toggle \{[^}]*order: 1;/);
+  assert.match(overlays, /\.composer-model-popover \.cmp-model-list \{[^}]*order: 2;/);
+  assert.match(overlays, /\.composer-model-popover \.cmp-effort-card \{[^}]*order: 3;/);
+  assert.match(overlays, /\.composer-model-popover \.cmp-effort-step-label/);
+
+  const composer = read('renderer/views/composer-bar.mjs');
+  assert.match(composer, /cmp-model-toggle-kicker/);
+  assert.match(composer, /cmp-row-badge/);
+  assert.match(composer, /cmp-effort-card/);
+  assert.match(composer, /cmp-effort-step-label/);
+  assert.match(composer, /선택한 agy 모델에 추론 강도/);
 });

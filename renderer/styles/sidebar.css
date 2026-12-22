@@ -86,11 +86,29 @@
 #quick-scratch-note::after { content:'스크래치'; font-size:var(--text-sm); }
 
 #workspaces-panel #terminal-view { position:relative; }
-#terminal-view #terminal-state-filter { padding:0 14px; display:flex; flex-wrap:wrap; gap:4px 8px; }
-#terminal-view #terminal-state-filter .state-chip-tile:not([hidden]) { display:flex; align-items:center; min-height:26px; height:26px; gap:4px; background:transparent; padding:0 5px; border:0; }
-#terminal-view #terminal-state-filter .state-chip-tile:is(:hover,[aria-pressed=true]) { background:var(--accent); }
-#terminal-view #terminal-state-filter .state-chip-label { font-size:var(--text-xs); }
-#terminal-view #terminal-state-filter .state-chip-top { gap:5px; }
+#terminal-view #terminal-state-filter { padding:2px 12px 4px; display:flex; flex-wrap:wrap; gap:5px; }
+#terminal-view #terminal-state-filter .state-chip-tile:not([hidden]) {
+  display:inline-flex;
+  flex:0 1 auto;
+  flex-direction:row;
+  align-items:center;
+  justify-content:center;
+  max-width:none;
+  min-height:24px;
+  height:24px;
+  gap:5px;
+  padding:0 8px;
+  border:1px solid var(--line-subtle);
+  border-radius:999px;
+  background:var(--surface-card);
+  white-space:nowrap;
+}
+#terminal-view #terminal-state-filter .state-chip-tile:is(:hover,[aria-pressed=true]) {
+  background:var(--surface-active);
+  border-color:var(--line-strong);
+}
+#terminal-view #terminal-state-filter .state-chip-label { font-size:var(--text-2xs); line-height:1.2; }
+#terminal-view #terminal-state-filter .state-chip-top { gap:4px; }
 #workspaces-panel .sidebar-footer #quick-scratch-note { display:flex; align-items:center; flex-wrap:nowrap; white-space:nowrap; }
 #workspaces-panel .sidebar-footer-group { gap:2px; }
 #workspaces-panel .sidebar-footer #show-history { display:flex; gap:6px; align-items:center; }
@@ -751,6 +769,19 @@
   line-height: 18px;
   color: var(--ink-secondary);
 }
+#terminal-rows .terminal-row-2l .terminal-row-sub-right {
+  min-width: 0;
+  max-width: 44%;
+  overflow: hidden;
+}
+#terminal-rows .terminal-row-2l .terminal-session-model {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 #terminal-rows .terminal-row-2l[data-state=working] :is(.terminal-provider, .terminal-status),
 #terminal-rows .terminal-row-2l[data-state=running] :is(.terminal-provider, .terminal-status) {
   color: var(--state-working);
@@ -839,15 +870,13 @@
   box-shadow: none;
 }
 #workspaces-panel .sidebar-footer #show-agents {
-  width: auto;
+  width: 26px;
   min-width: 26px;
-}
-#workspaces-panel .sidebar-footer #show-agents::after {
-  content: '현황판';
-  font-size: var(--text-xs);
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
 }
 @container project-panel (max-width: 256px) {
-  #workspaces-panel .sidebar-footer #show-agents::after,
   #workspaces-panel .sidebar-footer #quick-scratch-note::after {
     display: none;
   }

@@ -40,12 +40,12 @@
 .usage-mini-bar[data-severity=critical] .usage-mini-fill { background: var(--destructive); }
 .usage-agent [data-severity=warn] .usage-pct { color: var(--warning); }
 .usage-agent [data-severity=critical] .usage-pct, .usage-agent[data-severity=critical] > .usage-pct { color: var(--destructive); }
-/* 지금 터미널의 에이전트를 중심으로 상세 표시하고, 비활성 에이전트는 아이콘 + 핵심 %로 콤팩트 압축해 하단 바 여유 확보 */
+/* 지금 터미널의 에이전트를 중심으로 상세 표시하고, 비활성 에이전트는 아이콘 + 5h/주간 핵심 %로 정리(주간 유지) */
 #agent-usage .usage-all:has(.usage-agent[data-active=true]) .usage-agent:not([data-active=true]) {
-  opacity: .72;
-  gap: 4px;
+  opacity: .76;
+  gap: 5px;
 }
-#agent-usage .usage-all:has(.usage-agent[data-active=true]) .usage-agent:not([data-active=true]) :is(.usage-name, .usage-week, .usage-reset, .usage-block-gauge) {
+#agent-usage .usage-all:has(.usage-agent[data-active=true]) .usage-agent:not([data-active=true]) :is(.usage-name, .usage-reset, .usage-block-gauge) {
   display: none;
 }
 #agent-usage .usage-all .usage-agent:not([data-active=true]) .usage-reset {

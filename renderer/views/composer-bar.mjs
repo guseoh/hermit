@@ -323,8 +323,29 @@ export function createModelPopoverController({
     toggleModel.type = 'button';
     toggleModel.className = 'cmp-model-toggle';
     toggleModel.setAttribute('aria-expanded', String(expanded));
-    toggleModel.textContent = modelDisplayLabel(provider, ctx.model, null, cliConfig).replace(/^기본 · (?=.+)/, '');
-    toggleModel.title = ctx.model || (cliConfig?.model ? 'CLI 기본값 · ' + cliConfig.model : 'CLI 기본값');
+    const toggleMeta = document.createElement('span');
+    toggleMeta.className = 'cmp-model-toggle-main';
+    const toggleTile = window.hermitGlyphs?.agentTile?.(provider, { size: 16, tile: false });
+    if (toggleTile) toggleMeta.append(toggleTile);
+    const toggleTexts = document.createElement('span');
+    toggleTexts.className = 'cmp-model-toggle-texts';
+    const toggleCaption = document.createElement('span');
+    toggleCaption.className = 'cmp-model-toggle-kicker';
+    toggleCaption.textContent = (window.hermitAgents?.short?.(provider) || provider) + ' · 모델';
+    const toggleVal = document.createElement('strong');
+    toggleVal.className = 'cmp-model-toggle-value';
+    const rawToggleLabel = modelDisplayLabel(provider, ctx.model, ctx.model ? null : ctx.session, cliConfig).replace(/^기본 · (?=.+)/, '');
+    toggleVal.textContent = (!ctx.model && !cliConfig?.model && ctx.session?.model)
+      ? rawToggleLabel + ' (기본)'
+      : rawToggleLabel;
+    toggleTexts.append(toggleCaption, toggleVal);
+    toggleMeta.append(toggleTexts);
+    const toggleChevron = document.createElement('span');
+    toggleChevron.className = 'cmp-model-toggle-chevron';
+    toggleChevron.setAttribute('aria-hidden', 'true');
+    toggleChevron.textContent = expanded ? '▴' : '▾';
+    toggleModel.append(toggleMeta, toggleChevron);
+    toggleModel.title = ctx.model || (cliConfig?.model ? 'CLI 기본값 · ' + cliConfig.model : (ctx.session?.model ? '현재 화면 · ' + ctx.session.model : 'CLI 기본값'));
     toggleModel.onclick = () => setExpanded(!expanded);
     let summaryEl = null;
     if (staging) {
@@ -378,15 +399,22 @@ export function createModelPopoverController({
     }
     const head = document.createElement('div');
     head.className = 'cmp-pop-title';
-    head.textContent = '모델';
+    const headLabel = document.createElement('span');
+    headLabel.className = 'cmp-pop-title-text';
+    headLabel.textContent = '모델';
+    head.append(headLabel);
     listSec.append(head);
     if (window.hermitAgents?.isAgent?.(provider)) {
       const source = metadata?.source === 'cli' ? 'CLI 목록' : metadata?.source === 'config' ? '별칭·설정'
-        : metadata?.fetchedAt ? '조회 실패 · 이전 목록' : catalog ? '조회 실패 · 기본 목록' : '조회 중';
-      head.textContent = '모델 · '+source+(metadata?.fetchedAt ? ' · '+new Date(metadata.fetchedAt).toLocaleTimeString() : '');
-      if (metadata?.expiresAt) head.title = '만료 '+new Date(metadata.expiresAt).toLocaleString();
+        : metadata?.fetchedAt ? '이전 목록' : catalog ? '기본 목록' : '조회 중';
+      headLabel.textContent = '모델 · ' + source;
+      const tipParts = [];
+      if (metadata?.fetchedAt) tipParts.push('조회 ' + new Date(metadata.fetchedAt).toLocaleTimeString());
+      if (metadata?.expiresAt) tipParts.push('만료 ' + new Date(metadata.expiresAt).toLocaleString());
+      if (tipParts.length) head.title = tipParts.join(' · ');
       const refresh = document.createElement('button');
       refresh.type = 'button';
+      refresh.className = 'cmp-pop-refresh';
       refresh.textContent = '새로고침';
       refresh.onclick = () => { refreshCatalog(true); render(); };
       head.append(refresh);
@@ -404,6 +432,7 @@ export function createModelPopoverController({
       note.textContent = caps?.model?.supported !== false ? (caps ? '모델 지원 여부를 확인할 수 없습니다. CLI 설치 상태를 확인하세요.' : '모델 지원 여부 확인 중…') : '이 CLI는 모델 선택 인수를 지원하지 않아 CLI 기본값으로 고정됩니다.';
       listSec.append(note);
     } else {
+      const agyEffortTailRe = /\s*\((Low|Medium|High|Very High|Extra High|XHigh|Max|Minimal)\)\s*$/i;
       const listedIds = new Set();
       for (const m of models) {
         listedIds.add(m.id);
@@ -415,19 +444,33 @@ export function createModelPopoverController({
         row.dataset.active = String(active);
         const textWrap = document.createElement('span');
         textWrap.className = 'cmp-pop-row-text';
+        const titleLine = document.createElement('span');
+        titleLine.className = 'cmp-pop-row-head';
         const name = document.createElement('strong');
-        name.textContent = m.label+(m.removed?' · 제거됨':'');
+        const agyTail = provider === 'agy' ? agyEffortTailRe.exec(m.label || '') : null;
+        const cleanLabel = agyTail ? m.label.slice(0, agyTail.index).trim() : m.label;
+        name.textContent = cleanLabel + (m.removed ? ' · 제거됨' : '');
+        titleLine.append(name);
         row.disabled = !!m.removed;
-        const desc = document.createElement('small');
         const cachedAliasId = window.hermitAgents?.isModelAlias?.(provider, m.id)
           ? window.hermitSessions?.resolveAlias?.(provider, m.id)
           : null;
         const cachedLabel = cachedAliasId ? window.hermitAgents?.displayModel?.(provider, cachedAliasId) : null;
-        desc.textContent = cachedLabel
-          ? [m.desc, `지난 실행 기준 ${cachedLabel}`].filter(Boolean).join(' · ')
-          : (m.desc === 'Codex 목록' ? '' : m.desc || '');
+        const rowBadgeText = agyTail ? agyTail[1] : cachedLabel;
+        if (rowBadgeText) {
+          const badge = document.createElement('span');
+          badge.className = 'cmp-row-badge';
+          if (agyTail) {
+            const norm = agyTail[1].toLowerCase();
+            badge.dataset.tone = (norm === 'xhigh' || norm === 'high' || norm === 'max' || norm === 'very high' || norm === 'extra high') ? 'high' : 'normal';
+          }
+          badge.textContent = rowBadgeText;
+          titleLine.append(badge);
+        }
+        const desc = document.createElement('small');
+        desc.textContent = (m.desc === 'Codex 목록' ? '' : m.desc || '');
         row.title = cachedAliasId || m.id;
-        textWrap.append(name, desc);
+        textWrap.append(titleLine, desc);
         const check = document.createElement('span');
         check.className = 'cmp-pop-check';
         check.textContent = active ? '✓' : '';
@@ -475,9 +518,14 @@ export function createModelPopoverController({
       const defDesc = document.createElement('small');
       if (cliConfig?.model) {
         const resolvedLabel = resolveDisplayWithAlias(provider, cliConfig.model);
-        defName.textContent = `CLI 기본값: 지금 ${resolvedLabel}`;
-        defDesc.textContent = `${cliConfig.source || 'CLI 설정'}의 ${cliConfig.model}`;
+        defName.textContent = `CLI 기본값 · ${resolvedLabel}`;
+        defDesc.textContent = `${cliConfig.source || 'CLI 설정'} (${cliConfig.model})`;
         defRow.title = `CLI 기본값: 지금 ${resolvedLabel} (${cliConfig.source || 'CLI 설정'}의 ${cliConfig.model})`;
+      } else if (ctx.session?.model) {
+        const curLabel = resolveDisplayWithAlias(provider, ctx.session.model);
+        defName.textContent = `CLI 기본값 · ${curLabel}`;
+        defDesc.textContent = 'CLI 자체 설정 모델을 그대로 사용';
+        defRow.title = `CLI 기본값 (현재 ${curLabel})`;
       } else {
         defName.textContent = 'CLI 기본값';
         defDesc.textContent = 'CLI 자체 설정 모델을 그대로 사용';
@@ -628,15 +676,24 @@ export function createModelPopoverController({
       frag.append(hint);
     }
     if (efforts.length) {
+      const effortCard = document.createElement('div');
+      effortCard.className = 'cmp-effort-card';
+      const embeddedAgyEffort = provider === 'agy' && ctx.model
+        ? /\((Low|Medium|High|Very High|Extra High|XHigh|Max|Minimal)\)\s*$/i.exec(modelEntry?.label || '')?.[1] ?? null
+        : null;
+      if (embeddedAgyEffort) effortCard.dataset.embeddedEffort = 'true';
+
       const hero = document.createElement('div');
       hero.className = 'cmp-effort-hero';
+      const heroLeft = document.createElement('div');
+      heroLeft.className = 'cmp-effort-hero-left';
       const bolt = document.createElement('span');
       bolt.className = 'cmp-effort-bolt';
       bolt.setAttribute('aria-hidden', 'true');
       const boltSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       boltSvg.setAttribute('viewBox', '0 0 24 24');
-      boltSvg.setAttribute('width', '15');
-      boltSvg.setAttribute('height', '15');
+      boltSvg.setAttribute('width', '14');
+      boltSvg.setAttribute('height', '14');
       boltSvg.setAttribute('fill', 'none');
       boltSvg.setAttribute('stroke', 'currentColor');
       boltSvg.setAttribute('stroke-width', '1.8');
@@ -646,6 +703,10 @@ export function createModelPopoverController({
       boltPath.setAttribute('d', 'M13 2 3 14h9l-1 8 10-12h-9l1-8z');
       boltSvg.append(boltPath);
       bolt.append(boltSvg);
+      const heroTitle = document.createElement('span');
+      heroTitle.className = 'cmp-effort-kicker';
+      heroTitle.textContent = '추론 수준';
+      heroLeft.append(bolt, heroTitle);
       const label = document.createElement('strong');
       label.className = 'cmp-effort-label';
       const resetBtn = document.createElement('button');
@@ -656,8 +717,9 @@ export function createModelPopoverController({
       resetBtn.setAttribute('aria-label', '기본값으로 되돌리기');
       resetBtn.disabled = !ctx.effort;
       resetBtn.onclick = () => choose({ effort: null });
-      hero.append(bolt, label, resetBtn);
-      frag.insertBefore(hero, toggleModel);
+      hero.append(heroLeft, label, resetBtn);
+      effortCard.append(hero);
+
       const seg = document.createElement('div');
       seg.className = 'cmp-effort-seg';
       const levels = efforts.filter(opt => opt.value != null);
@@ -676,10 +738,10 @@ export function createModelPopoverController({
           b.setAttribute('aria-checked', String(isSelected));
         }
         b.textContent = opt.label;
-        b.title = opt.value ? opt.label : 'CLI 기본값 (추가 인수 없음)' + (cliConfig?.effort ? ' · '+cliConfig.effort : '');
+        b.title = opt.value ? opt.label : 'CLI 기본값 (추가 인수 없음)' + (cliConfig?.effort ? ' · ' + cliConfig.effort : '');
         b.onclick = event => {
           if (opt.value != null && levels.length > 1 && event.detail > 0) return;
-          choose({effort:opt.value});
+          choose({ effort: opt.value });
         };
         return b;
       };
@@ -688,45 +750,51 @@ export function createModelPopoverController({
         const b = tick(opt, levels.length > 1);
         track.append(b);
       }
+      const scaleNodes = [];
       const paint = i => {
-        label.textContent = levels[i]?.label ?? (ctx.effort ? '추론 수준 재선택' : '추론 기본');
+        label.textContent = levels[i]?.label ?? (ctx.effort ? '추론 수준 재선택' : '기본');
+        label.dataset.custom = String(i >= 0);
         track.setAttribute('aria-valuenow', String(i + 1));
         track.setAttribute('aria-valuetext', label.textContent);
         track.style.setProperty('--effort-fill', i < 0 ? '0%' : (i + .5) / levels.length * 100 + '%');
-        for (const [n,b] of [...track.children].entries()) {
+        track.dataset.active = String(i >= 0);
+        for (const [n, b] of [...track.children].entries()) {
           const on = i === n;
           b.dataset.thumb = String(on);
           b.setAttribute('aria-pressed', String(on));
           if (levels.length > 1) b.setAttribute('aria-checked', String(on));
         }
+        for (let n = 0; n < scaleNodes.length; n++) {
+          scaleNodes[n].dataset.active = String(i === n);
+        }
       };
       if (levels.length > 1) {
         track.tabIndex = 0;
-        track.setAttribute('role','slider');
+        track.setAttribute('role', 'slider');
         track.setAttribute('aria-label', staging ? '다음 실행 추론 강도' : '다음 요청 추론 강도');
-        track.setAttribute('aria-valuemin','0');
-        track.setAttribute('aria-valuemax',String(levels.length));
+        track.setAttribute('aria-valuemin', '0');
+        track.setAttribute('aria-valuemax', String(levels.length));
         for (const b of track.children) {
           b.tabIndex = -1;
-          b.setAttribute('aria-hidden','true');
+          b.setAttribute('aria-hidden', 'true');
         }
         track.onkeydown = e => {
-          if (e.isComposing || !['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(e.key)) return;
+          if (e.isComposing || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
           e.preventDefault();
           e.stopPropagation();
           if (cancelDrag) return;
-          const delta = ['ArrowLeft','ArrowDown'].includes(e.key) ? -1 : 1;
-          const i = e.key === 'Home' ? -1 : e.key === 'End' ? levels.length - 1 : Math.max(-1,selected + delta);
-          if (i < levels.length) choose({effort:levels[i]?.value ?? null});
+          const delta = ['ArrowLeft', 'ArrowDown'].includes(e.key) ? -1 : 1;
+          const i = e.key === 'Home' ? -1 : e.key === 'End' ? levels.length - 1 : Math.max(-1, selected + delta);
+          if (i < levels.length) choose({ effort: levels[i]?.value ?? null });
         };
         track.onpointerdown = e => {
           if (e.button !== 0 || cancelDrag) return;
           e.preventDefault();
-          track.focus({preventScroll:true});
+          track.focus({ preventScroll: true });
           track.setPointerCapture(e.pointerId);
           const position = event => {
             const r = track.getBoundingClientRect();
-            return Math.min(levels.length-1,Math.max(0,Math.floor((event.clientX-r.left)*levels.length/r.width)));
+            return Math.min(levels.length - 1, Math.max(0, Math.floor((event.clientX - r.left) * levels.length / r.width)));
           };
           cancelDrag = () => {
             cancelDrag = null;
@@ -741,24 +809,39 @@ export function createModelPopoverController({
             const opt = levels[position(event)];
             cancelDrag();
             render();
-            if (open && track.isConnected) choose({effort:opt.value});
+            if (open && track.isConnected) choose({ effort: opt.value });
           };
           paint(position(e));
         };
-        paint(selected);
-      } else label.textContent = selected < 0 ? '추론 기본' : levels[0].label + ' · 고정 지원';
+      } else {
+        label.textContent = selected < 0 ? '기본' : levels[0].label + ' · 고정 지원';
+      }
       seg.append(track);
       if (levels.length > 1) {
         const scale = document.createElement('div');
         scale.className = 'cmp-effort-scale';
-        const minL = document.createElement('span');
-        minL.textContent = efforts[0]?.label || '기본';
-        const maxL = document.createElement('span');
-        maxL.textContent = levels.at(-1)?.label || '';
-        scale.append(minL, maxL);
+        scale.style.gridTemplateColumns = `repeat(${levels.length}, minmax(0, 1fr))`;
+        for (let idx = 0; idx < levels.length; idx++) {
+          const opt = levels[idx];
+          const stepLabel = document.createElement('span');
+          stepLabel.className = 'cmp-effort-step-label';
+          stepLabel.textContent = opt.label === '매우 높음' ? '최상' : opt.label;
+          stepLabel.title = opt.label;
+          stepLabel.onclick = () => choose({ effort: opt.value });
+          scaleNodes.push(stepLabel);
+          scale.append(stepLabel);
+        }
         seg.append(scale);
+        paint(selected);
       }
-      frag.append(seg);
+      effortCard.append(seg);
+      if (embeddedAgyEffort) {
+        const embNote = document.createElement('p');
+        embNote.className = 'cmp-pop-note cmp-effort-embedded-note';
+        embNote.textContent = `선택한 agy 모델에 추론 강도(${embeddedAgyEffort})가 이미 포함되어 있습니다.`;
+        effortCard.append(embNote);
+      }
+      frag.append(effortCard);
     }
 
     const preview = document.createElement('div');
@@ -821,8 +904,6 @@ export function createModelPopoverController({
         onSync?.();
       };
       const disabled = !!invalid || !Object.keys(patch).length || customModelMode;
-      action('취소',()=>{ close(); triggerEl?.focus(); });
-      action('적용',()=>commit(true),disabled,'primary');
       const pane = current.pane;
       const session = current.session;
       const busy = ['working','waiting'].includes(pane?.hookState) || ['working','waiting'].includes(pane?.detectedState) || pane?.commandRunning || window.hermitModelSwitch?.isInputDirty(pane?.id);
@@ -832,14 +913,22 @@ export function createModelPopoverController({
         isIdle:!busy,hasRunningTool:!!pane?.commandRunning});
       const slash = provider === 'claude' && patch.model && !('effort' in patch);
       const known = (!ctx.model || caps?.model?.supported===true) && (!ctx.effort || caps?.effort?.supported===true);
+      const canApplyNow = known && (resume.ok || slash) && !busy;
+      if (canApplyNow) {
+        scopeHint.textContent = slash ? '지금 바로 적용 가능' : '재시작 또는 다음 실행';
+      }
       if (!disabled && (!known || busy || (!slash && !resume.ok))) {
         const reason = document.createElement('p');
         reason.className = 'cmp-pop-note';
         reason.textContent = !known ? '지원 미확인 · CLI 진단 필요' : busy ? '작업·입력 대기 중 · 예약만 가능' : resume.reason;
         details.append(reason);
       }
-      if (known && (resume.ok || slash) && !busy) {
-        action(slash ? '지금 적용' : '재시작 적용',()=>commit(false),disabled);
+      action('취소',()=>{ close(); triggerEl?.focus(); });
+      if (canApplyNow) {
+        action('다음 시작에 적용',()=>commit(true),disabled);
+        action(slash ? '지금 적용' : '재시작 적용',()=>commit(false),disabled,'primary');
+      } else {
+        action('적용',()=>commit(true),disabled,'primary');
       }
       if (Object.keys(patch).length || customModelMode) frag.append(controls);
     }
@@ -875,8 +964,12 @@ export function createModelPopoverController({
 
   function show() {
     const ctx = getContext?.() ?? {};
+    const owner = ctx.pane?.tab?.task ?? ctx.pane;
+    const res = owner?.modelReservation?.provider === ctx.provider && (owner !== ctx.pane || owner.modelReservation.runId === ctx.pane?.runId)
+      ? owner.modelReservation
+      : null;
     original = {pane:ctx.pane,provider:ctx.provider,runId:ctx.pane?.runId};
-    draft = {model:ctx.model ?? null,effort:ctx.effort ?? null};
+    draft = {model:res ? (res.model ?? null) : (ctx.model ?? null),effort:res ? (res.effort ?? null) : (ctx.effort ?? null)};
     committed = false;
     expanded = false;
     open = true;

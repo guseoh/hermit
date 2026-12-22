@@ -316,6 +316,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const stateHost = document.createElement('span');
     stateHost.className = 'agent-strip-state';
     stateHost.setAttribute('aria-hidden', 'true');
+    stateHost.style.cursor = 'pointer';
+    stateHost.onclick = e => {
+      e.stopPropagation();
+      openSessionPopoverFor(pane, stateHost);
+    };
 
     const brandHost = document.createElement('span');
     brandHost.className = 'agent-strip-brand';
@@ -587,7 +592,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         ];
       // D3: 이 패인(에이전트 실행)의 세션 기준점 이후 변경을 검토 패널에서 본다(터미널 줄 메뉴와 같은 동작).
       const detail = strip.dataset.hudDetail || '';
-      const compactOption = [isCompactMode() ? '기본 활동 줄 (36px)' : '간결 모드 (24px)', () => setCompactMode(!isCompactMode())];
+      const compactOption = [isCompactMode() ? '기본 실행 줄 (24px)' : '간결 모드 (22px)', () => setCompactMode(!isCompactMode())];
       const withRun = window.hermitReviewScope?.showRun
         ? [...entries, null, compactOption, ['이 실행의 변경 보기', () => window.hermitReviewScope.showRun(pane, pane.tab?.task ?? null)]]
         : [...entries, null, compactOption];
@@ -746,7 +751,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       // 브랜치는 최하단 상태바(및 분할 시 패인 헤더)에 단일화하므로 실행 줄에서는 중복 노출하지 않는다.
       branchText.textContent = '';
       branchChip.hidden = true;
-      const isReadOnlyModel = provider === 'agy' || modelUnsupported;
+      const isReadOnlyModel = modelUnsupported;
       modelCaret.hidden = isReadOnlyModel;
       modelBtn.dataset.readonly = String(isReadOnlyModel);
       modelBtn.disabled = false;
@@ -772,18 +777,33 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       stateHost.removeAttribute('aria-hidden');
 
       const owner = pane.tab?.task ?? pane;
-      const hasReservation = Boolean(owner?.modelReservation && (owner.modelReservation.model || owner.modelReservation.effort));
-      const mismatchNextStart = (hasReservation || isModelMismatch(provider, ctx.model, ctx.session?.model))
-        ? { text: '다음 시작 때 적용', kind: 'info' }
+      const resObj = owner?.modelReservation?.provider === provider && (owner !== pane || owner.modelReservation.runId === pane.runId)
+        ? owner.modelReservation
         : null;
+      const hasReservation = Boolean(resObj && (resObj.model || resObj.effort));
+      const resSummary = hasReservation
+        ? [
+          resObj.model ? (window.hermitAgents?.displayModel?.(provider, resObj.model) || resObj.model) : '',
+          resObj.effort ? effortShortLabel(resObj.effort) : ''
+        ].filter(Boolean).join(' · ')
+        : '';
+      const mismatchNextStart = hasReservation
+        ? { text: resSummary ? `예약 · ${resSummary}` : '다음 시작 때 적용', kind: 'info', openModel: true }
+        : isModelMismatch(provider, ctx.model, ctx.session?.model)
+          ? { text: '다음 시작 때 적용', kind: 'info', openModel: true }
+          : null;
       const sw = ctx.switchStatus ?? mismatchNextStart;
       if (sw?.text) {
         statusBadge.textContent = sw.text;
-        statusBadge.title = sw.text;
+        statusBadge.title = sw.openModel ? `${sw.text} · 클릭해서 예약 확인/새 탭 실행` : sw.text;
         statusBadge.dataset.kind = sw.kind || 'info';
         statusBadge.hidden = false;
-        statusBadge.style.cursor = sw.openSession ? 'pointer' : '';
-        statusBadge.onclick = sw.openSession ? e => { e.stopPropagation(); openSessionPopoverFor(pane, statusBadge); } : null;
+        statusBadge.style.cursor = (sw.openSession || sw.openModel) ? 'pointer' : '';
+        statusBadge.onclick = sw.openSession
+          ? e => { e.stopPropagation(); openSessionPopoverFor(pane, statusBadge); }
+          : sw.openModel
+            ? e => { e.stopPropagation(); if (!modelBtn.disabled) modelPopCtl.open(); }
+            : null;
         modelBtn.title = [modelBtn.title, sw.text].filter(Boolean).join(' · ');
       } else {
         statusBadge.textContent = '';
@@ -851,7 +871,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       dirtyPanes.delete(pane.id);
     }
 
-    const ctl = { el: strip, sync, destroy, openModelPopover: () => modelPopCtl.open(), closeModelPopover: () => modelPopCtl.close() };
+    function tickElapsed() {
+      if (strip.hidden || !pane.section?.offsetParent) return;
+      if (!['working', 'running', 'waiting'].includes(lastDisplayState)) return;
+      const item = typeof paneItem === 'function' ? paneItem(pane) : null;
+      const next = formatElapsedShort(item?.since);
+      if (elapsedEl.textContent !== next) elapsedEl.textContent = next;
+      elapsedEl.hidden = !next;
+    }
+
+    const ctl = { el: strip, sync, destroy, tickElapsed, openModelPopover: () => modelPopCtl.open(), closeModelPopover: () => modelPopCtl.close() };
     controllers.set(pane.id, ctl);
     sync();
     return ctl;
@@ -900,6 +929,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   });
   document.addEventListener('hermit-model-switch-change', () => syncAll({ onlyIfVisible: true }));
   document.addEventListener('hermit-composer-open-change', () => syncAll());
+  // 보이는 실행 중 패인의 경과 시간(elapsedEl)만 5초마다 조용히 갱신한다(DOM 재구성 없음).
+  setInterval(() => {
+    if (document.hidden) return;
+    for (const ctl of controllers.values()) ctl.tickElapsed?.();
+  }, 5000);
   window.hermitAgentStrip = {
     AGENT_STRIP_KEY,
     AGENT_STRIP_COMPACT_KEY,
