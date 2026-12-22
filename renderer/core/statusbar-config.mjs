@@ -1,5 +1,5 @@
-// 하단 상태바 위젯 켜고 끄기 및 게이지/리셋 표시 설정.
-// 설정은 hermit-statusbar-v1({ hidden, left, right, gaugeStyle, showReset })에 하위 호환으로 저장한다.
+// 하단 상태바 위젯 켜고 끄기 및 게이지/리셋/최소화 표시 설정.
+// 설정은 hermit-statusbar-v1({ hidden, left, right, gaugeStyle, showReset, compactUsage, showSystemChips })에 하위 호환으로 저장한다.
 export const storageKey = 'hermit-statusbar-v1';
 export const gaugeStyles = Object.freeze(['text', 'block']);
 export const widgets = [
@@ -14,7 +14,9 @@ export const defaultConfig = Object.freeze({
   left: ['claude', 'codex', 'agy'],
   right: ['sleep', 'resource'],
   gaugeStyle: 'text',
-  showReset: true
+  showReset: true,
+  compactUsage: true,
+  showSystemChips: false
 });
 
 export function normalizeHidden(raw) {
@@ -34,7 +36,9 @@ export function normalizeStatusbarConfig(raw) {
     left: cleanList(input.left, defaultConfig.left),
     right: cleanList(input.right, defaultConfig.right),
     gaugeStyle: gaugeStyles.includes(input.gaugeStyle) ? input.gaugeStyle : defaultConfig.gaugeStyle,
-    showReset: typeof input.showReset === 'boolean' ? input.showReset : defaultConfig.showReset
+    showReset: typeof input.showReset === 'boolean' ? input.showReset : defaultConfig.showReset,
+    compactUsage: typeof input.compactUsage === 'boolean' ? input.compactUsage : defaultConfig.compactUsage,
+    showSystemChips: typeof input.showSystemChips === 'boolean' ? input.showSystemChips : defaultConfig.showSystemChips
   };
 }
 
@@ -53,6 +57,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       node.hidden = config.hidden.includes(node.dataset.statusbarWidget);
     }
     document.documentElement.dataset.gaugeStyle = config.gaugeStyle;
+    const bar = document.getElementById('agent-usage');
+    if (bar) bar.dataset.minimalSystem = String(!config.showSystemChips);
   }
 
   function notify() {
@@ -79,6 +85,81 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   const isVisible = id => !config.hidden.includes(id);
 
+  // 우측 끝 통합 시스템 도구 버튼(#status-system-button) 및 메뉴(#status-system-menu)
+  const sysIcon = document.getElementById('status-system-icon');
+  if (sysIcon && typeof window.setPanelIcon === 'function') window.setPanelIcon(sysIcon, 'gauge');
+  const sysMenu = document.getElementById('status-system-menu');
+
+  function openTargetPopover(id) {
+    sysMenu?.hidePopover?.();
+    requestAnimationFrame(() => {
+      const target = document.getElementById(id);
+      if (target && typeof target.showPopover === 'function') target.showPopover();
+    });
+  }
+
+  function renderSystemMenu() {
+    if (!sysMenu) return;
+    const mk = (tag, cls, text) => {
+      const node = document.createElement(tag);
+      if (cls) node.className = cls;
+      if (text != null) node.textContent = text;
+      return node;
+    };
+    const item = (icon, label, meta, onClick, pressed = null) => {
+      const btn = mk('button', 'status-sys-item');
+      btn.type = 'button';
+      btn.setAttribute('role', pressed === null ? 'menuitem' : 'menuitemcheckbox');
+      if (pressed !== null) btn.setAttribute('aria-checked', String(Boolean(pressed)));
+      const ico = mk('span', 'status-sys-icon');
+      if (typeof window.setPanelIcon === 'function') window.setPanelIcon(ico, icon);
+      const name = mk('span', 'status-sys-label', label);
+      const val = mk('span', 'status-sys-meta', meta || '');
+      btn.append(ico, name, val);
+      btn.onclick = onClick;
+      return btn;
+    };
+
+    const zoomText = document.getElementById('zoom-control-button')?.textContent?.trim() || 'Aa';
+    const uiZoom = window.hermitRicing?.get?.().uiZoom ?? 100;
+    const sleepLabel = document.getElementById('sleep-label')?.textContent?.trim() || '절전 허용';
+    const sleepActive = document.getElementById('sleep-button')?.dataset?.active === 'true';
+    const composerOpen = Boolean(window.hermitComposerDock?.isOpen?.());
+
+    sysMenu.replaceChildren(
+      mk('strong', '', '화면 및 시스템 도구'),
+      item('eye', '글자 크기 · 화면 배율', `${zoomText} · ${uiZoom}%`, () => openTargetPopover('zoom-control-popover')),
+      item('message-square', '스마트 컴포저', composerOpen ? '열림' : 'Ctrl+Shift+Space', () => {
+        sysMenu.hidePopover?.();
+        window.hermitComposerDock?.toggle?.();
+      }),
+      item(sleepActive ? 'coffee' : 'moon', '절전 방지', sleepLabel, () => openTargetPopover('sleep-menu')),
+      item('resource', '리소스 관리자', '메모리', () => openTargetPopover('resource-menu')),
+      item('terminal', '리더 키 단축키 안내', '^B ?', () => {
+        sysMenu.hidePopover?.();
+        window.hermitPrefix?.toggleHelp?.();
+      }),
+      document.createElement('hr'),
+      item('check', '한도 요약 1개로 표시', config.compactUsage ? '켜짐' : '모두 펼침', () => {
+        update({ compactUsage: !config.compactUsage });
+        renderSystemMenu();
+      }, config.compactUsage),
+      item('pin', '상태바에 시스템 버튼 고정', config.showSystemChips ? '켜짐' : '꺼짐', () => {
+        update({ showSystemChips: !config.showSystemChips });
+        renderSystemMenu();
+      }, config.showSystemChips),
+      item('settings', '상태바 설정…', '', () => {
+        sysMenu.hidePopover?.();
+        window.openAppSettings?.();
+        window.hermitSettingsHub?.selectTab('shortcuts', true);
+      })
+    );
+  }
+
+  sysMenu?.addEventListener('toggle', event => {
+    if (event.newState === 'open') renderSystemMenu();
+  });
+
   // 설정 > 단축키 & 상태바의 '상태바 위젯' 카드.
   window.renderStatusbarSettings = container => {
     const widgetRows = widgets.map(widget => {
@@ -93,6 +174,26 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       row.append(text, box);
       return row;
     });
+    const compactRow = document.createElement('label');
+    compactRow.className = 'settings-hub-row';
+    const compactText = document.createElement('span');
+    compactText.textContent = '한도 요약 1개만 표시 (클릭 시 전체 팝오버)';
+    const compactBox = document.createElement('input');
+    compactBox.type = 'checkbox';
+    compactBox.checked = config.compactUsage;
+    compactBox.onchange = () => update({ compactUsage: compactBox.checked });
+    compactRow.append(compactText, compactBox);
+
+    const sysChipsRow = document.createElement('label');
+    sysChipsRow.className = 'settings-hub-row';
+    const sysChipsText = document.createElement('span');
+    sysChipsText.textContent = '시스템 버튼(Aa·절전·리소스) 상태바에 직접 표시';
+    const sysChipsBox = document.createElement('input');
+    sysChipsBox.type = 'checkbox';
+    sysChipsBox.checked = config.showSystemChips;
+    sysChipsBox.onchange = () => update({ showSystemChips: sysChipsBox.checked });
+    sysChipsRow.append(sysChipsText, sysChipsBox);
+
     const gaugeRow = document.createElement('label');
     gaugeRow.className = 'settings-hub-row';
     const gaugeText = document.createElement('span');
@@ -119,12 +220,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     resetBox.onchange = () => update({ showReset: resetBox.checked });
     resetRow.append(resetText, resetBox);
 
-    container.replaceChildren(...widgetRows, gaugeRow, resetRow);
+    container.replaceChildren(compactRow, sysChipsRow, ...widgetRows, gaugeRow, resetRow);
   };
 
   document.getElementById('agent-usage')?.addEventListener('contextmenu', event => {
     event.preventDefault();
     showContextMenu([
+      [(config.compactUsage ? '✓ ' : '　 ') + '한도 요약 1개로 표시', () => update({ compactUsage: !config.compactUsage })],
+      [(config.showSystemChips ? '✓ ' : '　 ') + '시스템 버튼 상태바에 고정', () => update({ showSystemChips: !config.showSystemChips })],
+      null,
       ...widgets.map(widget => [(isVisible(widget.id) ? '✓ ' : '　 ') + widget.label, () => setVisible(widget.id, !isVisible(widget.id))]),
       null,
       [(config.gaugeStyle === 'block' ? '✓ ' : '　 ') + '블록 게이지', () => update({ gaugeStyle: config.gaugeStyle === 'block' ? 'text' : 'block' })],

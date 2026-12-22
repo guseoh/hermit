@@ -47,6 +47,38 @@ export function limitSeverity(usedPercent) {
   return 'normal';
 }
 
+function entrySeverity(entry) {
+  if (!entry) return 'normal';
+  if (entry.status === 'exhausted') return 'critical';
+  const tight = entry.status === 'ok' ? tightestWindow(entry) : null;
+  return tight ? limitSeverity(tight.usedPercent) : 'normal';
+}
+
+const severityRank = { normal: 0, warn: 1, critical: 2 };
+
+// 글로벌 상태바 총괄 한도 요약 1개 선택(순수 함수):
+// 활성 터미널의 에이전트를 우선하되, 활성 에이전트가 없으면 가장 빠듯한 에이전트를 대표로 고른다.
+// 숨겨진 나머지 에이전트 중 경고/위험 상태가 있으면 otherSeverity로 알려 놓치지 않게 한다.
+export function pickSummaryUsage(shown = [], entries = {}, active = null) {
+  if (!Array.isArray(shown) || !shown.length) return { primary: null, othersCount: 0, otherSeverity: 'normal' };
+  const primary = active && shown.includes(active)
+    ? active
+    : shown.slice().sort((a, b) => {
+      const rankDiff = severityRank[entrySeverity(entries[b])] - severityRank[entrySeverity(entries[a])];
+      if (rankDiff !== 0) return rankDiff;
+      const usedA = entries[a]?.status === 'ok' ? (tightestWindow(entries[a])?.usedPercent ?? -1) : -1;
+      const usedB = entries[b]?.status === 'ok' ? (tightestWindow(entries[b])?.usedPercent ?? -1) : -1;
+      return usedB - usedA;
+    })[0];
+  let otherSeverity = 'normal';
+  for (const id of shown) {
+    if (id === primary) continue;
+    const sev = entrySeverity(entries[id]);
+    if (severityRank[sev] > severityRank[otherSeverity]) otherSeverity = sev;
+  }
+  return { primary, othersCount: Math.max(0, shown.length - 1), otherSeverity };
+}
+
 // 상태바 블록 게이지(순수 함수): 100% → █████, 71% → ███▓░, 18% → █░░░░.
 export function formatBlockGauge(percent, width = 5) {
   if (!Number.isFinite(percent)) return '';
@@ -323,26 +355,41 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       window.hermitStatusbar.onChange(renderStatusBar);
     }
     const active = activeAgent();
+    const sbCfg = window.hermitStatusbar?.getConfig?.() ?? { compactUsage: true };
     const shown = PROVIDERS.filter(provider => {
       const hiddenByUser = window.hermitStatusbar && !window.hermitStatusbar.isVisible(provider);
       return !hiddenByUser && effectiveEntry(provider).installed !== false;
     });
-    // 지금 에이전트가 없으면 가장 빠듯한 에이전트를 좁을 때 남긴다.
-    const keep = shown.includes(active) ? active : shown.slice().sort((a, b) =>
-      (tightestWindow(effectiveEntry(b))?.usedPercent ?? -1) - (tightestWindow(effectiveEntry(a))?.usedPercent ?? -1))[0];
-    const parts = shown.map(provider => {
+    const entryMap = Object.fromEntries(shown.map(provider => [provider, effectiveEntry(provider)]));
+    const summaryPick = pickSummaryUsage(shown, entryMap, active);
+    const allParts = shown.map(provider => {
       const part = agentPart(provider, active);
-      if (provider === keep) part.dataset.keep = 'true';
+      if (provider === summaryPick.primary) part.dataset.keep = 'true';
       return part;
     });
+    const compact = sbCfg.compactUsage !== false && shown.length > 0;
+    let rendered;
+    if (compact) {
+      const primaryPart = allParts.find(part => part.dataset.provider === summaryPick.primary) ?? allParts[0];
+      primaryPart.dataset.compactSummary = 'true';
+      rendered = [primaryPart];
+      if (summaryPick.othersCount > 0) {
+        const more = el('span', 'usage-summary-more', '+' + summaryPick.othersCount);
+        if (summaryPick.otherSeverity !== 'normal') more.dataset.severity = summaryPick.otherSeverity;
+        rendered.push(more);
+      }
+    } else {
+      rendered = allParts;
+    }
     // 내용이 같으면 DOM을 갈아끼우지 않는다: 누르는 도중(focusin → rAF 갱신) 자식이 바뀌면 click이 사라졌다.
     const current = [...usageButton.children];
-    const same = current.length === parts.length && parts.every((part, index) => current[index].isEqualNode(part));
-    if (!same) usageButton.replaceChildren(...parts);
-    usageButton.hidden = !parts.length;
+    const same = current.length === rendered.length && rendered.every((node, index) => current[index].isEqualNode(node));
+    if (!same) usageButton.replaceChildren(...rendered);
+    usageButton.dataset.compact = String(compact);
+    usageButton.hidden = !allParts.length;
     usageButton.setAttribute('aria-expanded', String(!!popover?.matches(':popover-open')));
-    const lines = parts.map(part => part.dataset.summary + (part.dataset.active ? ' · 지금 터미널' : ''));
-    usageButton.title = lines.join('\n') + '\n클릭해서 세 에이전트 사용량 자세히 보기';
+    const lines = allParts.map(part => part.dataset.summary + (part.dataset.active ? ' · 지금 터미널' : ''));
+    usageButton.title = lines.join('\n') + '\n클릭해서 모든 에이전트 한도 자세히 보기';
     usageButton.setAttribute('aria-label', '에이전트 사용량: ' + lines.join(', '));
     scheduleFit();
   }

@@ -77,3 +77,78 @@
 .usage-agent[data-stale=true] .usage-pct,
 .usage-agent[data-stale=true] .usage-mini-bar { opacity: 0.55; }
 .usage-agent[data-stale=true] .usage-pct { font-style: italic; }
+
+/* Stage 1 글로벌 상태바 다이어트: 총괄 한도 요약 1개 + 우측 시스템 도구 팝오버 통합 */
+#agent-usage #usage-button[data-compact="true"] { gap: 6px; }
+#agent-usage .usage-agent[data-compact-summary="true"] .usage-week { display: none; }
+#agent-usage .usage-summary-more {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  height: 15px;
+  border-radius: 999px;
+  background: var(--surface-card);
+  border: 1px solid var(--line-subtle);
+  color: var(--ink-muted);
+  font-family: var(--mono);
+  font-size: var(--text-3xs);
+  line-height: 1;
+}
+#agent-usage .usage-summary-more[data-severity="warn"] {
+  color: var(--state-waiting);
+  border-color: color-mix(in srgb, var(--state-waiting) 50%, var(--line-subtle));
+}
+#agent-usage .usage-summary-more[data-severity="critical"] {
+  color: var(--state-failed);
+  border-color: color-mix(in srgb, var(--state-failed) 55%, var(--line-subtle));
+}
+#agent-usage[data-minimal-system="true"] #zoom-control-button:not([data-overridden="true"]),
+#agent-usage[data-minimal-system="true"] #sleep-button:not([data-active="true"]),
+#agent-usage[data-minimal-system="true"] #resource-button {
+  display: none;
+}
+#status-system-button {
+  width: 28px;
+  min-width: 28px;
+  padding: 0;
+  justify-content: center;
+}
+#status-system-menu {
+  width: min(280px, calc(100vw - 16px));
+}
+#status-system-menu .status-sys-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 8px;
+  font-size: var(--text-xs);
+  color: var(--ink-primary);
+}
+#status-system-menu .status-sys-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  color: var(--ink-secondary);
+}
+#status-system-menu .status-sys-icon .workbench-icon {
+  width: 13px;
+  height: 13px;
+}
+#status-system-menu .status-sys-item[aria-checked="true"] .status-sys-icon {
+  color: var(--state-done);
+}
+#status-system-menu .status-sys-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+}
+#status-system-menu .status-sys-meta {
+  flex: 0 0 auto;
+  font-family: var(--mono);
+  font-size: var(--text-3xs);
+  color: var(--ink-muted);
+}

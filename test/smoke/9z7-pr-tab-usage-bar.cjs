@@ -1,6 +1,8 @@
 // 푸터 사용량 막대(수치 바로 아래, 남음/사용 전환 시 길이도 바뀜)와 PR 상세 작업 탭(재사용·저장소별 분리·파일 → diff 위치·조회 실패).
 module.exports = async ({ evaluate, waitFor, sleep, shot, assert, profile }) => {
   // ── 푸터 사용량 막대 ──
+  const prevSb = await evaluate('JSON.stringify(window.hermitStatusbar.getConfig())');
+  await evaluate('window.hermitStatusbar.update({ compactUsage: false }); true');
   const nowSec = Math.floor(Date.now() / 1000);
   await evaluate(`window.hermitAgentUsage.setDataForTest({
     codex: { provider: 'codex', installed: true, plan: 'Plus', session: { usedPercent: 30, resetsAt: ${nowSec + 9000} }, weekly: { usedPercent: 80, resetsAt: ${nowSec + 300000} }, status: 'ok', reason: '', updatedAt: Date.now() },
@@ -35,6 +37,7 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, profile }) => 
   await evaluate('byId("agent-usage-popover").querySelector(".usage-mode-btn").click(); 0');
   assert.deepEqual(await fills('codex'), [expect(30, mode), expect(80, mode)]);
   await evaluate('byId("agent-usage-popover").hidePopover(); 0');
+  await evaluate(`window.hermitStatusbar.update(${prevSb}); true`);
 
   // ── PR 상세 작업 탭 ──
   const cwd = JSON.stringify(profile);

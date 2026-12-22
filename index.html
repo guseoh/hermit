@@ -408,16 +408,18 @@
 </aside>
 <aside id="right-dock-rail" class="right-dock-rail" aria-label="도구 도크"></aside>
 <footer id="agent-usage" aria-label="사용량 및 시스템 상태">
-  <button type="button" id="status-mode-badge" class="status-mode-badge" data-mode="normal" title="리더 키 안내 (Ctrl+B ?)">^B</button>
+  <button type="button" id="status-mode-badge" class="status-mode-badge" data-mode="normal" hidden title="리더 키 안내 (Ctrl+B ?)">^B</button>
   <button type="button" id="status-broadcast-badge" class="status-broadcast-badge" hidden title="멀티 패인 동시 입력 중 · 클릭하거나 Ctrl+B B로 해제">BROADCAST</button>
   <button type="button" id="status-cmd-chip" class="status-cmd-chip" hidden title="최근 명령 결과 보기"></button>
   <button type="button" id="usage-button" class="usage-segment usage-all" data-statusbar-widget="usage" aria-haspopup="dialog" aria-expanded="false" aria-label="에이전트 사용량"></button>
   <div class="system-segments">
     <button id="sleep-button" data-statusbar-widget="sleep" type="button" popovertarget="sleep-menu"><span id="sleep-icon"></span><span id="sleep-label">절전 허용</span></button>
     <button id="resource-button" data-statusbar-widget="resource" type="button" popovertarget="resource-menu"><span id="resource-icon"></span><span>리소스</span></button>
+    <button id="status-system-button" type="button" popovertarget="status-system-menu" aria-label="화면 및 시스템 도구" title="화면·시스템 도구 (글자 크기 · 컴포저 · 절전 · 리소스)"><span id="status-system-icon"></span></button>
   </div>
 </footer>
 <div id="agent-usage-popover" popover="auto" class="usage-popover" role="dialog" aria-label="에이전트 사용량"></div>
+<div id="status-system-menu" popover="auto" class="status-menu status-system-menu" role="menu" aria-label="화면 및 시스템 도구"></div>
 
 <dialog id="workbench-tools-dialog" aria-labelledby="workbench-tools-title">
   <header><strong id="workbench-tools-title"></strong><form method="dialog"><button aria-label="닫기">닫기</button></form></header>

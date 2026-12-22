@@ -4,7 +4,9 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => 
   const nowSec = Math.floor(Date.now() / 1000);
   const seg = id => `byId("usage-button").querySelector(".usage-agent[data-provider=${id}]")`;
   const original = await evaluate('window.hermitTerminalConfig.runningAgent.toString()');
+  const prevSb = await evaluate('JSON.stringify(window.hermitStatusbar.getConfig())');
   try {
+    await evaluate('window.hermitStatusbar.update({ compactUsage: false, showSystemChips: true }); true');
     await evaluate(`window.hermitAgentUsage.setDataForTest({
       claude: { provider: 'claude', installed: true, plan: 'Pro', session: { usedPercent: 100, resetsAt: ${nowSec + 3600} }, weekly: { usedPercent: 40, resetsAt: ${nowSec + 400000} }, status: 'ok', reason: '', updatedAt: Date.now() },
       codex: { provider: 'codex', installed: true, plan: null, session: null, weekly: null, status: 'error', reason: '조회 실패', updatedAt: Date.now() },
@@ -56,7 +58,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => 
     assert.equal(await evaluate('getComputedStyle(' + seg('claude') + ').display !== "none"'), true);
   } finally {
     await command('Emulation.clearDeviceMetricsOverride', {}).catch(() => {});
-    await evaluate(`window.hermitTerminalConfig.runningAgent = (${original}); window.hermitStatusbar.setVisible("agy", true);
+    await evaluate(`window.hermitTerminalConfig.runningAgent = (${original}); window.hermitStatusbar.update(${prevSb});
       toggleSidebar("workspaces-panel", false); toggleSidebar("results-panel", false); true`);
   }
 };

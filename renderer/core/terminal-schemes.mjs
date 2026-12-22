@@ -11,7 +11,7 @@ export const schemes = {
   'hermit-dark': { name: 'Hermit 어둡게', dark: true, colors: palette(
     ['#18181b', '#f87171', '#4ade80', '#facc15', '#60a5fa', '#c084fc', '#22d3ee', '#d4d4d8',
       '#52525b', '#fca5a5', '#86efac', '#fde047', '#93c5fd', '#d8b4fe', '#67e8f9', '#fafafa'],
-    { background: '#101011', foreground: '#ececef', cursor: '#d4d4d8', cursorAccent: '#101011', selectionBackground: '#27272a' }) },
+    { background: '#090a0d', foreground: '#ececef', cursor: '#d4d4d8', cursorAccent: '#090a0d', selectionBackground: '#27272a' }) },
   'hermit-light': { name: 'Hermit 밝게', dark: false, colors: palette(
     ['#000000', '#cd3131', '#00a000', '#8f8f00', '#0451a5', '#bc05bc', '#0598bc', '#555555',
       '#666666', '#cd3131', '#14ae14', '#a5a800', '#0451a5', '#bc05bc', '#0598bc', '#a5a5a5'],

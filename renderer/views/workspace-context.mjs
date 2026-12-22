@@ -3,6 +3,14 @@
 const pairs = new WeakMap();
 const controls = new WeakMap();
 
+// Stage 1 크롬 다이어트: 한 줄 패널 머리(collapsed)의 오른쪽 도구는 최대 3개 아이콘
+// (상황별 1차 버튼 [채팅/터미널 또는 최근 화면] + [분할] + 패널 [⋯] 메뉴)로 제한한다.
+export function visibleCollapsedToolIds({ isAgentChat = false, provider = '' } = {}) {
+  const canSwitchChat = isAgentChat || ['codex', 'claude'].includes(provider);
+  const primary = isAgentChat ? 'terminal' : (canSwitchChat ? 'chat' : 'preview');
+  return [primary, 'split'];
+}
+
 function paired(tab) {
   const link = pairs.get(tab);
   if (!link?.workArea || tabEffectiveLauncher(link) !== tabEffectiveLauncher(tab)) return null;
@@ -31,6 +39,27 @@ function caption(parent, name, text) {
   return label;
 }
 
+function openDraftMenu(anchor) {
+  const rect = anchor?.getBoundingClientRect?.() ?? { left: innerWidth - 260, bottom: 40 };
+  const choices = [
+    ['코드 리뷰', '현재 변경 사항을 검토하고 파일과 줄 번호를 근거로 문제를 알려줘.'],
+    ['실패 분석', '최근 실패의 원인과 재현 방법을 분석해 줘.'],
+    ['프로젝트 구조 파악', '프로젝트의 진입점과 주요 모듈의 관계를 설명해 줘.']
+  ];
+  showContextMenu(choices.map(([label, text]) => [label + ' 초안 복사', async () => {
+    try { await copyTerminalDraft(text); }
+    catch (error) { report(error); }
+  }]), rect.left, rect.bottom, '클립보드에만 복사');
+}
+
+function toggleChatHeader(tab) {
+  if (!tab?.isAgentChat) return false;
+  const header = tab.host?.querySelector('.chat-tab-header');
+  if (!header) return false;
+  header.hidden = !header.hidden;
+  return !header.hidden;
+}
+
 function mount(area) {
   const row = document.createElement('div');
   row.className = 'workspace-context';
@@ -44,10 +73,11 @@ function mount(area) {
   const ref = caption(branch, 'branch', '');
   const tools = document.createElement('div');
   tools.className = 'context-tools';
-  const control = (icon, text, title, click) => {
+  const control = (icon, text, title, click, id = '') => {
     const b = document.createElement('button');
     b.type = 'button';
     b.title = b.ariaLabel = title;
+    if (id) b.dataset.toolId = id;
     caption(b, icon, text);
     b.onclick = click;
     tools.append(b);
@@ -60,7 +90,7 @@ function mount(area) {
     if (linked) activateWorkAreaTab(linked);
     else if (tab.isAgentChat) tab.openTerminal?.();
     else tab.activePane?.terminal.focus();
-  });
+  }, 'terminal');
 
   const chat = control('message-square','채팅','채팅으로',async () => {
     const tab = area.current;
@@ -92,39 +122,34 @@ function mount(area) {
     } catch (error) {
       report(error);
     }
-  });
+  }, 'chat');
+
+  const preview = control('eye','최근 화면','최근 화면 미리보기', () => {
+    const pane = area.current?.activePane;
+    if (pane && typeof showRecentContext === 'function') showRecentContext(pane);
+  }, 'preview');
+
   const split = control('split','분할','현재 작업 폴더에서 분할', () => {
     const rect = split.getBoundingClientRect();
     const choices = [['오른쪽으로 분할', () => splitArea(area,'right')], ['아래로 분할', () => splitArea(area,'down')]];
     if (area.panel.clientWidth < 960) choices.reverse();
     showContextMenu(choices,rect.left,rect.bottom,'새 셸로 분할');
-  });
-  const zoom = control('expand','','집중 모드 전환', () => toggleMaximizedPanel(area.panel));
-  control('search','','작업 폴더 검색', () => openReview('search'));
+  }, 'split');
+
+  const zoom = control('expand','','집중 모드 전환', () => toggleMaximizedPanel(area.panel), 'zoom');
+  const search = control('search','','작업 폴더 검색', () => openReview('search'), 'search');
   const more = control('sparkles','','세션 도구', () => {
     const tab = area.current;
     if (tab.isAgentChat) {
-      const header = tab.host.querySelector('.chat-tab-header');
-      if (header) {
-        header.hidden = !header.hidden;
-        more.setAttribute('aria-expanded',String(!header.hidden));
-      }
+      const expanded = toggleChatHeader(tab);
+      more.setAttribute('aria-expanded', String(expanded));
       return;
     }
-    const rect = more.getBoundingClientRect();
-    const choices = [
-      ['코드 리뷰', '현재 변경 사항을 검토하고 파일과 줄 번호를 근거로 문제를 알려줘.'],
-      ['실패 분석', '최근 실패의 원인과 재현 방법을 분석해 줘.'],
-      ['프로젝트 구조 파악', '프로젝트의 진입점과 주요 모듈의 관계를 설명해 줘.']
-    ];
-    showContextMenu(choices.map(([label,text]) => [label + ' 초안 복사', async () => {
-      try { await copyTerminalDraft(text); }
-      catch (error) { report(error); }
-    }]), rect.left, rect.bottom, '클립보드에만 복사');
-  });
+    openDraftMenu(more);
+  }, 'more');
   row.append(location,branch,tools);
   area.strip.closest('.pane-tabbar').after(row);
-  const view = { row, location, folder, branch, ref, tools, terminal, chat, zoom, more };
+  const view = { row, location, folder, branch, ref, tools, terminal, chat, preview, split, zoom, search, more };
   controls.set(area, view);
   return view;
 }
@@ -169,8 +194,28 @@ function sync(area) {
   v.branch.hidden = !branch || (collapsed() && leaves().length <= 1);
   if (v.ref.textContent !== (branch || '')) v.ref.textContent = branch || '';
   v.branch.title = branch || '';
-  v.chat.hidden = !tab.isAgentChat && !['codex','claude'].includes(provider);
-  v.terminal.hidden = tab.isAgentChat ? !['codex','claude'].includes(provider) : v.chat.hidden;
+
+  const isCollapsed = collapsed();
+  if (isCollapsed) {
+    // 한 줄 패인 머리: 상황별 1차 버튼(채팅/터미널 전환 또는 최근 화면) + 분할 + (⋯) = 최대 3개 아이콘.
+    const visible = new Set(visibleCollapsedToolIds({ isAgentChat: Boolean(tab.isAgentChat), provider }));
+    v.terminal.hidden = !visible.has('terminal');
+    v.chat.hidden = !visible.has('chat');
+    v.preview.hidden = !visible.has('preview') || !tab.activePane;
+    v.split.hidden = false;
+    v.zoom.hidden = true;
+    v.search.hidden = true;
+    v.more.hidden = true;
+  } else {
+    v.preview.hidden = true;
+    v.chat.hidden = !tab.isAgentChat && !['codex','claude'].includes(provider);
+    v.terminal.hidden = tab.isAgentChat ? !['codex','claude'].includes(provider) : v.chat.hidden;
+    v.split.hidden = false;
+    v.zoom.hidden = leaves().length < 2;
+    v.search.hidden = false;
+    v.more.hidden = !tab.isAgentChat && !hermitAgents.isAgent(provider);
+  }
+
   v.chat.setAttribute('aria-pressed', String(Boolean(tab.isAgentChat)));
   v.terminal.setAttribute('aria-pressed', String(!tab.isAgentChat));
   if (!tab.isAgentChat && !v.chat.hidden) {
@@ -183,12 +228,13 @@ function sync(area) {
     v.chat.title = v.chat.ariaLabel = '채팅';
     v.chat.dataset.switchMode = 'current';
   }
-  v.zoom.hidden = leaves().length < 2;
-  v.more.hidden = !tab.isAgentChat && !hermitAgents.isAgent(provider);
   v.more.title = v.more.ariaLabel = tab.isAgentChat ? '대화 정보 및 도구' : '요청 초안 복사';
   if (tab.isAgentChat) v.more.setAttribute('aria-expanded',String(!tab.host.querySelector('.chat-tab-header')?.hidden));
   else v.more.removeAttribute('aria-expanded');
 }
-window.hermitWorkspaceContext = { sync };
-document.addEventListener('hermit-ricing-change', () => { for (const panel of leaves()) sync(panel.workArea); });
-for (const panel of leaves()) sync(panel.workArea);
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  window.hermitWorkspaceContext = { sync, openDraftMenu, toggleChatHeader };
+  document.addEventListener('hermit-ricing-change', () => { for (const panel of leaves()) sync(panel.workArea); });
+  for (const panel of leaves()) sync(panel.workArea);
+}

@@ -171,10 +171,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     badge.dataset.mode = mode;
     const activeKey = config.enabled && config.key ? config.key : '';
     const shortKey = activeKey ? activeKey.replace('Ctrl+', '^').replace('Alt+', 'A-') : 'OFF';
-    badge.hidden = mode === 'normal' && !activeKey;
+    // 평소(normal)에는 바닥 상태바 노이즈를 줄이기 위해 숨기고, prefix/goto/resize 진입 시에만 드러낸다.
+    badge.hidden = mode === 'normal';
     badge.textContent = mode === 'prefix' ? 'PREFIX ' + shortKey
-      : mode === 'resize' ? 'RESIZE (h/j/k/l · Esc)'
-        : shortKey;
+      : mode === 'goto' ? 'GO (o: Git)'
+        : mode === 'resize' ? 'RESIZE (h/j/k/l · Esc)'
+          : shortKey;
   }
 
   function setMode(next, showHud = false) {

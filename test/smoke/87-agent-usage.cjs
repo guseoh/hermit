@@ -1,12 +1,21 @@
 // 상태바 사용량 단추 하나(설계 §6): 세 에이전트의 5시간·주간을 함께 보이고, 누르면 전체 보기가 열린다.
 // 에이전트별 상세는 그 안의 탭에서 본다.
 module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => {
+  const prevSb = await evaluate('JSON.stringify(window.hermitStatusbar.getConfig())');
   const nowSec = Math.floor(Date.now() / 1000);
   await evaluate(`window.hermitAgentUsage.setDataForTest({
     codex: { provider: 'codex', installed: true, plan: 'Plus', session: { usedPercent: 95, resetsAt: ${nowSec + 11580} }, weekly: { usedPercent: 50, resetsAt: ${nowSec + 300000} }, status: 'ok', reason: '', updatedAt: Date.now() },
     claude: { provider: 'claude', installed: true, plan: 'Pro', session: { usedPercent: 52, resetsAt: ${nowSec + 11640} }, weekly: { usedPercent: 91, resetsAt: ${nowSec + 400000} }, status: 'ok', reason: '', updatedAt: Date.now() },
     agy: { provider: 'agy', installed: true, plan: null, session: null, weekly: null, status: 'unsupported', reason: '한도 정보 없음', updatedAt: Date.now() }
   }); true`);
+  // Stage 1 기본(총괄 한도 요약 1개): 대표 에이전트 1개 + '+2' 배지(숨긴 에이전트 경고 전달), 클릭 시 전체 팝오버.
+  assert.equal(await evaluate('byId("usage-button").dataset.compact'), 'true', '기본은 총괄 한도 요약 1개');
+  assert.equal(await evaluate('byId("usage-button").querySelectorAll(".usage-agent").length'), 1, '요약 모드 에이전트 1개');
+  assert.equal(await evaluate('byId("usage-button").querySelector(".usage-summary-more")?.textContent'), '+2', '나머지 에이전트 수 배지');
+  assert.equal(await evaluate('byId("usage-button").querySelector(".usage-summary-more")?.dataset.severity'), 'critical', '숨긴 에이전트 경고 전달');
+
+  // 펼침 모드(compactUsage: false)에서도 세 에이전트 5h·주간을 함께 표시한다.
+  await evaluate('window.hermitStatusbar.update({ compactUsage: false }); true');
   const part = id => `byId("usage-button").querySelector(".usage-agent[data-provider=${id}]")`;
   const values = id => evaluate(`[...${part(id)}.querySelectorAll(".usage-pct")].map(node => node.textContent)`);
 
@@ -136,7 +145,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => 
     await sleep(200);
   }
 
-  await evaluate('byId("agent-usage-popover").hidePopover(); 0');
+  await evaluate(`byId("agent-usage-popover").hidePopover(); window.hermitStatusbar.update(${prevSb}); 0`);
   // 뒤 시나리오(9z4-policy 등)에 agy 소진 상태가 남지 않도록 초기화한다(CI에는 agy가 없어 자동 refresh로 지워지지 않음).
   await waitFor(() => evaluate('window.hermitAgentUsage.refresh({ providers: ["agy"], manual: true }).then(() => !window.hermitAgentUsage.state.agyExhausted)'), 'agyExhausted cleared', 15000);
 };

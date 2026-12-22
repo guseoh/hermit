@@ -6,23 +6,23 @@
 
 :root {
   /* ── Obsidian Charcoal Surface Hierarchy (Conductor/Zed Craft) ───────── */
-  --surface-canvas: #0d0e11;    /* L0: terminal body, GUI chat canvas, code/diff body */
-  --surface-shell: #131519;     /* L1: 32px top header, left sidebar, right dock, footer */
-  --surface-card: #1b1e24;      /* L2: cards, pill controls, diff headers, composer, inputs */
-  --surface-float: #22262e;     /* L3: popover, launcher modal, context menus, selection */
-  --surface-hover: #1e222a;     /* quiet interactive hover fill */
-  --surface-active: #242933;    /* selected tab / active row fill */
+  --surface-canvas: #090a0d;    /* L0: terminal body, GUI chat canvas, code/diff body */
+  --surface-shell: #14171d;     /* L1: 32px top header, left sidebar, right dock, footer */
+  --surface-card: #1d212a;      /* L2: cards, pill controls, diff headers, composer, inputs */
+  --surface-float: #242934;     /* L3: popover, launcher modal, context menus, selection */
+  --surface-hover: #212630;     /* quiet interactive hover fill */
+  --surface-active: #272d39;    /* selected tab / active row fill */
 
   /* ── Borders & Active Indicator (Soft Hairlines) ─────────────────────── */
-  --line-subtle: #22252c;       /* quiet 1px pane & section hairlines */
-  --line-strong: #313640;       /* card / popover / input boundaries */
-  --sheen-top: inset 0 1px 0 color-mix(in srgb, var(--ink-primary) 6%, transparent);
+  --line-subtle: #262b36;       /* quiet 1px pane & section hairlines */
+  --line-strong: #363d4c;       /* card / popover / input boundaries */
+  --sheen-top: inset 0 1px 0 color-mix(in srgb, var(--ink-primary) 7%, transparent);
   --accent-indicator: #e4e7ee;  /* active tab bar / 3px selection stripe */
 
   /* ── Ink Scale (>= 4.5:1 on all surfaces) ────────────────────────────── */
   --ink-primary: #f1f3f7;       /* primary text */
-  --ink-secondary: #aeb5c2;     /* secondary labels & metadata */
-  --ink-muted: #9199a8;         /* timestamps, kbd, subtle captions (5.2:1 on L3) */
+  --ink-secondary: #b4bcc9;     /* secondary labels & metadata */
+  --ink-muted: #9ca4b5;         /* timestamps, kbd, subtle captions (>= 5.4:1 on L3) */
   --text-primary: var(--ink-primary);
   --text-secondary: var(--ink-secondary);
   --danger: var(--state-failed);
@@ -137,17 +137,17 @@
 /* Respect light theme whenever user selected it */
 :root[data-theme=light]:not([data-sync-chrome=true]) {
   --surface-canvas: #ffffff;
-  --surface-shell: #f5f6f8;
-  --surface-card: #ebedf2;
+  --surface-shell: #f1f3f7;
+  --surface-card: #e6e9f0;
   --surface-float: #ffffff;
-  --surface-hover: #e3e6ed;
-  --surface-active: #dadfe8;
-  --line-subtle: #e2e5ec;
-  --line-strong: #cbd0dc;
+  --surface-hover: #dce0ea;
+  --surface-active: #d2d8e4;
+  --line-subtle: #d8dde7;
+  --line-strong: #bfc6d4;
   --accent-indicator: #18181b;
   --ink-primary: #16181d;
-  --ink-secondary: #4c5260;
-  --ink-muted: #585f6e;          /* 면 세트 4종 L1·L2 위에서도 4.5:1 이상 */
+  --ink-secondary: #484e5c;
+  --ink-muted: #525968;          /* 면 세트 4종 L1·L2 위에서도 4.5:1 이상 */
   --diff-add-bg: #e6f7ee;
   --diff-del-bg: #fdecef;
   --focus-ring: 2px solid #1d6fe2;

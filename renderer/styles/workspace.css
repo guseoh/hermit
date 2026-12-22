@@ -487,11 +487,11 @@
 @container tabbar (max-width: 720px) {
   .pane-tabbar > .context-branch { display: none; }
 }
-@container tabbar (max-width: 560px) {
-  .pane-tabbar > .context-tools button:nth-child(n+3):nth-child(-n+5) { display: none; }
+@container tabbar (max-width: 460px) {
+  .pane-tabbar > .context-tools button[data-tool-id="preview"] { display: none; }
 }
-@container tabbar (max-width: 400px) {
-  .pane-tabbar > .context-tools button:nth-child(n+3) { display: none; }
+@container tabbar (max-width: 360px) {
+  .pane-tabbar > .context-tools button[data-tool-id="split"] { display: none; }
 }
 /* 좁은 패널(1280px 창의 세 칸 등)에서 상태 칩('시작 실패' 등)이 줄지 않아 맨 끝 ⋯ 메뉴가 잘렸다(꾸미기 2차 분석).
  * 칩은 말줄임으로 줄고, ⋯ 메뉴는 늘 보인다. */
