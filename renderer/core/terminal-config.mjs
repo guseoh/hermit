@@ -5,6 +5,7 @@
 //  - 상호작용(window.hermitTerminalFeatures.attach): 터미널 안 찾기(Ctrl+F·Ctrl+Shift+F), URL·file:줄 링크,
 //    스마트 Ctrl+C/Ctrl+V, Ctrl+=/-/0·Ctrl+휠 글자 크기, 선택 시 복사, 오른쪽 단추 메뉴·붙여넣기, 벨.
 // 위쪽의 export 함수는 DOM 없이 node --test로 검사한다.
+import { tune } from './xterm-tuning.mjs';
 import { schemeTheme, colorKeys, colorPattern, builtinSchemeIds, normalizeCustomSchemes, setCustomSchemes } from './terminal-schemes.mjs';
 import { wheelAction, wheelLines, altPageSequence } from './terminal-scroll.mjs';
 
@@ -282,6 +283,8 @@ export function createWebActivator({modifier, toast, report, open, confirm, prev
     finally { pending.delete(url.href); recent.set(url.href, now()); }
   };
 }
+
+const STREAM_QUIET_MS = 600;
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const listeners = new Set();
@@ -656,6 +659,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (pane.featuresAttached) return;
     pane.featuresAttached = true;
     applyToPane(pane);
+    tune(pane.terminal);
     window.ptyBridge?.attach(pane);
     window.hermitRecapBar?.attach?.(pane);
     pane.terminal.attachCustomKeyEventHandler(event => keyHandler(pane, event));
@@ -690,6 +694,21 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     pane.terminal.onWriteParsed(() => { if (scrolledUp()) writeSeen = true; queueScrollable(); });
     pane.terminal.buffer.onBufferChange(queueScrollable);
     queueScrollable();
+    // 출력이 이어지는 동안에는 커서를 깜빡이지 않고 켜 둔다(styles.css data-streaming). DOM 렌더러는 커서 줄을 그릴 때마다
+    // 커서 요소를 새로 만들어 깜빡임 애니메이션이 처음부터 다시 시작하고, 그때마다 화면을 한 번 더 합성했다.
+    let lastWriteAt = 0, streamTimer = 0;
+    const settle = () => {
+      const quiet = performance.now() - lastWriteAt;
+      if (quiet < STREAM_QUIET_MS) { streamTimer = setTimeout(settle, STREAM_QUIET_MS - quiet + 10); return; }
+      streamTimer = 0;
+      delete pane.section.dataset.streaming;
+    };
+    pane.terminal.onWriteParsed(() => {
+      lastWriteAt = performance.now();
+      if (streamTimer) return;
+      pane.section.dataset.streaming = 'true';
+      streamTimer = setTimeout(settle, STREAM_QUIET_MS);
+    });
     // C5: 대체 화면(TUI)에서 휠을 처음 쓸 때 한 번만 안내한다. 휠은 앱으로 가고 기록 스크롤은 그 앱이 맡는다.
     pane.section.addEventListener('wheel', event => {
       if (event.ctrlKey || pane.terminal.buffer.active.type !== 'alternate' || localStorage.getItem(tuiWheelHintKey)) return;

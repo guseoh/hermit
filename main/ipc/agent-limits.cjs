@@ -39,8 +39,8 @@ function normalizeCodexLimits(data, installed = true, now = Date.now()) {
 
 module.exports = context => {
   const { handle, app, shellExe, probe, send, codexHost, onCodexRateLimits } = context;
-  const claudeFetcher = createClaudeLimitsFetcher();
-  const agyFetcher = createAgyLimitsFetcher();
+  const claudeFetcher = context.claudeFetcher ?? createClaudeLimitsFetcher();
+  const agyFetcher = context.agyFetcher ?? createAgyLimitsFetcher();
   const state = {
     codex: { provider: 'codex', installed: true, plan: null, session: null, weekly: null, status: 'unsupported', reason: '조회 대기 중', updatedAt: 0 },
     claude: { provider: 'claude', installed: true, plan: null, session: null, weekly: null, status: 'unsupported', reason: '조회 대기 중', updatedAt: 0 },
@@ -88,8 +88,11 @@ module.exports = context => {
       })());
     }
 
+    // 가벼운 조회(Codex·Claude)를 먼저 끝내 보여 준다. agy는 CLI를 통째로 띄워(약 140MB, 몇 초) 묻기 때문에 그 뒤에 따로 돈다.
     if (providers.includes('agy')) {
-      tasks.push((async () => {
+      await Promise.all(tasks);
+      if (tasks.length) send('agent-limits-updated', { ...state });
+      await (async () => {
         try {
           const installed = await probe(shellExe, 'agy', home);
           if (!installed?.file) {
@@ -120,7 +123,7 @@ module.exports = context => {
             updatedAt: Date.now()
           };
         }
-      })());
+      })();
     }
 
     await Promise.all(tasks);

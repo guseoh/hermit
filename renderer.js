@@ -1196,13 +1196,17 @@ function decorateRecord(pane, record) {
   if (!decoration) return;
   record.decoration = decoration;
   decoration.onRender(element => {
-    element.classList.add('command-chip');
-    element.dataset.status = record.ok === false ? 'failed' : record.ok ? 'ok' : 'unknown';
-    element.dataset.selected = String(record.selected);
-    element.textContent = recordStatusText(record);
-    element.dataset.covered = String(chipCovered(pane.terminal, record.marker.line, element.textContent.length));
-    element.title = record.label + '\n' + (record.ok === false ? '실패' : record.ok ? '성공' : '상태 알 수 없음') +
+    // 출력마다 도는 자리라 바뀐 값만 쓴다.
+    const text = recordStatusText(record);
+    const put = (key, value) => { if (element.dataset[key] !== value) element.dataset[key] = value; };
+    if (!element.classList.contains('command-chip')) element.classList.add('command-chip');
+    put('status', record.ok === false ? 'failed' : record.ok ? 'ok' : 'unknown');
+    put('selected', String(record.selected));
+    put('covered', String(chipCovered(pane.terminal, record.marker.line, text.length)));
+    if (element.textContent !== text) element.textContent = text;
+    const title = record.label + '\n' + (record.ok === false ? '실패' : record.ok ? '성공' : '상태 알 수 없음') +
       (Number.isFinite(record.duration) ? ' · ' + formatDuration(record.duration) : '') + '\n클릭해 복사할 결과로 선택';
+    if (element.title !== title) element.title = title;
     if (element.dataset.bound) return;
     element.dataset.bound = 'true';
     element.addEventListener('mousedown', event => event.stopPropagation());
