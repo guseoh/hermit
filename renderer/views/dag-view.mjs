@@ -12,6 +12,32 @@ const RUN_TEXT = { running: '진행 중', blocked: '막힘', integrating: '통�
 const PROVIDER = { claude: 'Claude', codex: 'Codex', agy: 'agy' };
 
 export const nodeGlyph = status => GLYPH[status] ?? '·';
+
+// Stage 3: DAG 노드 / 파이프라인 단계를 접이식 단계 카드 모델로 정규화한다.
+export function summarizeWorkflowSteps(nodes = [], currentId = null) {
+  const list = Array.isArray(nodes) ? nodes : [];
+  let doneCount = 0;
+  const items = list.map((node, index) => {
+    const rawStatus = node?.status || 'pending';
+    const status = rawStatus === 'completed' ? 'done' : rawStatus;
+    if (status === 'done' || status === 'skipped') doneCount += 1;
+    const who = node?.assignment?.provider ?? node?.provider ?? (node?.kind === 'verify' ? 'verify' : '');
+    const model = node?.assignment?.model ?? node?.model ?? '';
+    return {
+      id: node?.id || String(index),
+      title: node?.title || `단계 ${index + 1}`,
+      status,
+      glyph: GLYPH[status] ?? '·',
+      statusText: STATUS_TEXT[status] ?? status,
+      provider: who,
+      model,
+      taskId: node?.taskId || null,
+      isCurrent: Boolean(currentId && node?.id === currentId),
+      summary: node?.summaryLine || node?.error || ''
+    };
+  });
+  return { total: items.length, doneCount, progressText: `${doneCount}/${items.length}`, items };
+}
 const PERMISSION_TEXT = { plan: '읽기 전용', acceptEdits: '편집 허용', auto: '자동' };
 // 배너 권한 칩: 붙은 권한 → 그 이름, 원했는데 못 붙임 → 'CLI 기본 권한', 원하지 않음 → 없음.
 export function permissionText(applied, wanted) {
@@ -320,8 +346,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }));
   }
 
-  // ── 스레드 배너 ───────────────────────────────────────────────────
-  const banners = new Map(); // pane -> { el, runId, nodeId }
+  // ── 스레드 배너 (Stage 3: 1줄 접이식 진행 리본 + 단계 카드 서랍) ────────
+  const banners = new Map(); // pane -> { el, runId, nodeId, expanded }
   function syncBanners() {
     const api = dag();
     if (!api) return;
@@ -344,27 +370,44 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     for (const [pane, { run, node }] of wanted) {
       let entry = banners.get(pane);
       if (!entry) {
-        const bannerEl = el('div', 'pane-pipeline-banner dag-thread-banner');
+        const bannerEl = el('div', 'pane-pipeline-banner dag-thread-banner pane-workflow-ribbon');
         bannerEl.setAttribute('role', 'region');
         bannerEl.setAttribute('aria-label', 'DAG 스레드');
         pane.host.before(bannerEl);
-        entry = { el: bannerEl };
+        entry = { el: bannerEl, expanded: false };
         banners.set(pane, entry);
         changed = true;
       }
-      renderBanner(entry.el, run, node);
+      renderBanner(entry, run, node);
     }
     if (changed || removed) window.scheduleFit?.();
   }
 
-  function renderBanner(bannerEl, run, node) {
+  function renderBanner(entry, run, node) {
+    const bannerEl = entry.el;
     const api = dag();
     const index = run.order.indexOf(node.id) + 1;
     const who = node.assignment?.provider ?? node.provider;
+    const orderedNodes = (run.order ?? []).map(id => run.nodes.find(n => n.id === id)).filter(Boolean);
+    const wf = summarizeWorkflowSteps(orderedNodes, node.id);
+
+    const headRow = el('div', 'pane-workflow-head');
+    const toggle = btn('', () => {
+      entry.expanded = !entry.expanded;
+      renderBanner(entry, run, node);
+      window.scheduleFit?.();
+    }, 'pane-workflow-toggle');
+    toggle.setAttribute('aria-expanded', String(Boolean(entry.expanded)));
+    toggle.title = entry.expanded ? '단계 카드 접기' : '전체 단계 카드 펼치기';
+    const chev = el('span', 'pane-workflow-chev');
+    chev.setAttribute('aria-hidden', 'true');
+    window.setPanelIconSvg?.(chev, 'chevron');
+    toggle.append(chev, el('span', 'pane-workflow-progress', wf.progressText));
+
     const crumbs = el('div', 'pane-pipeline-steps dag-thread-crumbs');
     const lead = btn('리드', () => openLead(run), 'dag-crumb');
     lead.disabled = !run.parentConversationId;
-    crumbs.append(lead, el('span', 'dag-crumb-sep', '›'), el('span', 'dag-crumb-node', `스레드 ${index}/${run.nodes.length} · ${node.title}`));
+    crumbs.append(toggle, lead, el('span', 'dag-crumb-sep', '›'), el('span', 'dag-crumb-node', `스레드 ${index}/${run.nodes.length} · ${node.title}`));
     if (who) crumbs.append(el('span', 'dag-chip', node.assignment ? api.assignmentLabel(node.assignment) : PROVIDER[who] ?? who));
     // U6-B: 실제로 붙은 시작 권한. 정책이 권한을 정했는데 CLI가 받지 못했으면 'CLI 기본 권한'.
     const pane = node.taskId ? window.taskSessionInfo?.(node.taskId)?.pane : null;
@@ -373,8 +416,51 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const actions = el('div', 'pane-pipeline-actions');
     const state = el('span', 'pane-pipeline-status', `${nodeGlyph(node.status)} ${node.summaryLine || api.summaryLine(node)}`);
     actions.append(state, ...actionButtons(run, node, '').filter(button => button.dataset.action !== 'open'), btn('실행 보기', () => show(run.id), 'ghost'));
+    headRow.append(crumbs, actions);
+
     bannerEl.dataset.status = node.status;
-    bannerEl.replaceChildren(crumbs, actions);
+    bannerEl.dataset.expanded = String(Boolean(entry.expanded));
+
+    if (!entry.expanded) {
+      bannerEl.replaceChildren(headRow);
+      return;
+    }
+
+    const cards = el('div', 'pane-workflow-cards');
+    for (const step of wf.items) {
+      const targetNode = orderedNodes.find(n => n.id === step.id);
+      const card = el('div', 'pane-step-card');
+      card.dataset.status = step.status;
+      if (step.isCurrent) card.dataset.current = 'true';
+      const cardBtn = btn('', () => {
+        if (targetNode?.taskId) {
+          const info = window.taskSessionInfo?.(targetNode.taskId);
+          if (info?.tab) window.activateWorkAreaTab?.(info.tab);
+          else window.resumeTaskSession?.(targetNode.taskId)?.catch?.(window.report);
+        } else {
+          show(run.id);
+        }
+      }, 'pane-step-card-main');
+      const top = el('div', 'pane-step-card-top');
+      top.append(el('span', 'pane-step-card-glyph', step.glyph), el('strong', 'pane-step-card-title', step.title));
+      const chipLabel = step.model
+        ? (window.hermitAgents?.displayModelChip?.(step.provider, step.model) || step.model)
+        : (PROVIDER[step.provider] ?? step.provider);
+      if (chipLabel) top.append(el('span', 'pane-step-card-chip', chipLabel));
+      const sub = el('span', 'pane-step-card-sub', (targetNode ? api.summaryLine(targetNode) : '') || step.statusText);
+      cardBtn.append(top, sub);
+      card.append(cardBtn);
+      if (targetNode && (targetNode.status === 'blocked' || targetNode.status === 'failed')) {
+        const inlineActs = actionButtons(run, targetNode, 'pane-step-card-act').filter(b => b.dataset.action !== 'open').slice(0, 2);
+        if (inlineActs.length) {
+          const actWrap = el('div', 'pane-step-card-actions');
+          actWrap.append(...inlineActs);
+          card.append(actWrap);
+        }
+      }
+      cards.append(card);
+    }
+    bannerEl.replaceChildren(headRow, cards);
   }
 
   // ── 왼쪽 목록 묶음 머리 ──────────────────────────────────────────
