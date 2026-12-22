@@ -50,9 +50,8 @@ test('설정 정규화: 모르는 키는 버리고, 숫자는 범위 안으로, 
   assert.equal(config.fallbackFamily, '', 'CSS를 깨는 글자가 든 글꼴 이름은 버린다');
   assert.equal('evil' in config, false);
   assert.deepEqual([config.altScrollArrows, config.keepScrollback], [true, false], '스크롤 설정 기본값');
-  assert.deepEqual([config.altScrollMode, config.scrollRail], ['copy-overlay', 'always'], 'Ricing v2 스크롤 기본값');
-  assert.deepEqual([normalizeConfig({ altScrollMode: 'app', scrollRail: 'hidden' }).altScrollMode, normalizeConfig({ altScrollMode: 'app', scrollRail: 'hidden' }).scrollRail], ['app', 'hidden']);
-  assert.deepEqual([normalizeConfig({ altScrollMode: 'bogus', scrollRail: 'bogus' }).altScrollMode, normalizeConfig({ altScrollMode: 'bogus', scrollRail: 'bogus' }).scrollRail], ['copy-overlay', 'always']);
+  assert.deepEqual([config.agentWheel, normalizeConfig({ agentWheel: 'cli' }).agentWheel, normalizeConfig({ agentWheel: 'bogus' }).agentWheel], ['hermit', 'cli', 'hermit'], 'Claude·Codex 휠 속도');
+  assert.equal(Object.hasOwn(normalizeConfig({ altScrollMode: 'copy-overlay', scrollRail: 'always' }), 'altScrollMode'), false, '없앤 오버레이 설정은 버린다');
   assert.deepEqual([normalizeConfig({ altScrollArrows: false, keepScrollback: true }).altScrollArrows, normalizeConfig({ keepScrollback: true }).keepScrollback], [false, true]);
 });
 

@@ -106,7 +106,6 @@ export const prefixHelpRows = [
   ['b', '사이드바 (펼침·레일·숨김)'],
   ['B', '멀티 패인 동시 입력(Broadcast) 토글'],
   ['m', '레이아웃 모드 전환'],
-  ['[', '스크롤 오버레이 (Copy-Mode)'],
   ['d / o', 'Diff / 명령 결과 Peek'],
   ['`', '스크래치 터미널 토글'],
   ['?', '이 단축키 안내 열기·닫기']
@@ -263,11 +262,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (k === 'b') { window.cycleSidebarRail?.(); return true; }
     if (k === 'B') { window.hermitBroadcast?.toggle?.(); return true; }
     if (k === 'm' || k === 'M') { window.hermitLayoutModes?.cycle?.(); return true; }
-    if (k === '[') {
-      const pane = typeof currentPane === 'function' ? currentPane() : null;
-      if (pane) window.hermitScrollOverlay?.open?.(pane, { reason: 'prefix' });
-      return true;
-    }
     if (k === 'd') { openReview('changes'); return true; }
     if (k === 'D') { window.hermitWorktreePicker?.openDelete?.(); return true; }
     if (k === 'o' || k === 'O') { openReview('results'); return true; }

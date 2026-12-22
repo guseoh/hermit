@@ -1740,7 +1740,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
         }
         resolve();
       }));
-      pane.restoredHistory = { savedAt: saved.savedAt, historyId: typeof historyIdFor === 'function' ? historyIdFor(tab) ?? null : null };
+      pane.restoredHistory = { savedAt: saved.savedAt };
     }
   }
   terminal.onWriteParsed(() => { pane.historyDirty = true; });
@@ -1979,7 +1979,6 @@ function disposePane(pane) {
   window.hermitQuotaWatch?.clear(pane);
   window.hermitAgentStrip?.detach?.(pane);
   window.hermitRecapBar?.detach?.(pane);
-  window.hermitScrollOverlay?.detach?.(pane);
   window.hermitTerminalRenderer?.release?.(pane);
   pane.terminal.dispose();
   pane.actions.remove();
@@ -2174,7 +2173,6 @@ api.onData((id, data) => {
     pane.lastOutputAt = Date.now();
     pane.outputCount = (pane.outputCount ?? 0) + 1;   // 붙여 넣은 뒤 출력이 왔는지(pty-bridge 자동 제출 확인)
     window.hermitSidebarSparkline?.record(id, data.length);
-    window.hermitScrollOverlay?.notifyOutput?.(pane, data);
     queueOutputFeed(pane, data);
     if (pane.shellStartPending && data.trim().length > 0) pane.collapseShellStartBanner?.();
     if (pane === currentPane() && activeInputGraceUntil > 0) {
@@ -2185,7 +2183,6 @@ api.onData((id, data) => {
     (pane._bgChunks ??= []).push(data);
     hiddenOutputPanes.add(pane);
     window.hermitSidebarSparkline?.record(id, data.length);
-    window.hermitScrollOverlay?.notifyOutput?.(pane, data);
     scheduleBgFlush(0);
   }
 });

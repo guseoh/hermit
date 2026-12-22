@@ -375,9 +375,8 @@ async function run() {
   await evaluate('byId("workbench-tools-dialog").close(); 0');
   // 기능별 시나리오(test/smoke/*.cjs): 이름순으로 같은 앱에서 이어서 돈다. 새 기능은 이 파일 대신 시나리오 파일을 더한다.
   const scenarios = path.join(__dirname, 'smoke');
-  for (const name of (fs.existsSync(scenarios) ? fs.readdirSync(scenarios) : []).filter(file => file.endsWith('.cjs'))
-    // HERMIT_SMOKE_ONLY=9d,9a: 이름이 그 접두어로 시작하는 시나리오만(본 흐름은 늘 돈다).
-    .filter(file => !process.env.HERMIT_SMOKE_ONLY || process.env.HERMIT_SMOKE_ONLY.split(',').some(prefix => file.startsWith(prefix.trim()))).sort()) {
+  // HERMIT_SMOKE_ONLY=9d,9a: 이름이 그 접두어로 시작하는 시나리오만(본 흐름은 늘 돈다). core는 핵심 목록(smoke-core.cjs).
+  for (const name of require('./smoke-core.cjs').selectScenarios(fs.existsSync(scenarios) ? fs.readdirSync(scenarios) : [], process.env.HERMIT_SMOKE_ONLY)) {
     // restart: 앱을 끄고 같은 프로필로 다시 띄운다(다시 열기 계약을 보는 시나리오용).
     const scenario = () => require(path.join(scenarios, name))({ evaluate, command, waitFor, sleep, shot, assert, fs, path, fixtures, profile, errors, restart: async (extraArgs) => { await stop(); await launch(extraArgs); } });
     // HERMIT_SMOKE_KEEP_GOING=1: 실패한 시나리오를 적어 두고 다음 시나리오로 간다(실패 목록을 한 번에 모을 때). 앞 시나리오가 남긴 상태 때문에

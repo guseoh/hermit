@@ -793,7 +793,6 @@ function buildAppearancePane() {
     const uiDensitySeg = segmented('UI 밀도', [['compact', '컴팩트'], ['normal', '기본'], ['relaxed', '여유']], ricing().uiDensity, v => setR({ uiDensity: v }));
     const gapSeg = segmented('패인 간격', [['0', '0px'], ['4', '4px'], ['6', '6px'], ['8', '8px']], String(ricing().paneGap), v => setR({ paneGap: Number(v) }));
     const borderSeg = segmented('패인 테두리', [['line', '실선'], ['box', '직각'], ['rounded', '둥근'], ['glow', '광채'], ['tui-frame', 'TUI']], ricing().borderStyle, v => setR({ borderStyle: v }));
-    const agentAccentToggle = toggle(ricing().agentAccent === 'on', v => setR({ agentAccent: v ? 'on' : 'off' }), '에이전트 시그니처 컬러');
     const textureSeg = segmented('캔버스 텍스처', [['none', '없음'], ['dot-grid', '도트'], ['scanline', '주사선'], ['ambient-glow', '글로우']], ricing().canvasTexture, v => setR({ canvasTexture: v }));
     const dimInput = numberInput(ricing().inactiveDim, { min: 0, max: 25, step: 1 }, v => setR({ inactiveDim: v }), '비활성 패인 흐리기(%)');
     const matSeg = segmented('창 재질', [['none', '기본'], ['mica', 'Mica'], ['acrylic', 'Acrylic']], ricing().windowMaterial, v => setR({ windowMaterial: v }));
@@ -994,7 +993,6 @@ function buildAppearancePane() {
       row('UI 밀도', '목록 행 높이와 여백 밀도를 조절합니다.', uiDensitySeg),
       row('패인 간격', '분할된 터미널 패인 사이의 여백.', gapSeg),
       row('패인 테두리 스타일', '활성 패인 강조 및 모서리 조형.', borderSeg),
-      row('에이전트 시그니처 컬러', 'Claude·Codex·agy·Shell별 포커스 선·번호 배지 색상(대기/실패 시 상태색 우선).', agentAccentToggle),
       row('터미널 캔버스 텍스처', '입력·선택을 방해하지 않는 은은한 도트·주사선·글로우 질감.', textureSeg),
       row('비활성 패인 흐리기 (%)', '포커스되지 않은 패인의 명도를 살짝 낮춥니다 (0~25%).', dimInput),
       row('Windows 11 창 재질', 'Mica 또는 Acrylic 반투명 배경 효과.', matSeg),
@@ -1151,7 +1149,6 @@ function buildAppearancePane() {
       uiDensitySeg.sync(r.uiDensity);
       gapSeg.sync(String(r.paneGap));
       borderSeg.sync(r.borderStyle);
-      agentAccentToggle.checked = r.agentAccent === 'on';
       textureSeg.sync(r.canvasTexture);
       dimInput.value = r.inactiveDim;
       matSeg.sync(r.windowMaterial);
@@ -1247,6 +1244,7 @@ function buildTerminalPane() {
   const linkModifier = toggle(true, value => update({ linkModifier: value }), '링크는 Ctrl+클릭으로 열기');
   linkModifier.dataset.key='linkModifier';
   const altScroll = toggle(true, value => update({ altScrollArrows: value }), '전체 화면 앱에서 휠을 화살표 키로 보내기');
+  const agentWheel = segmented('Claude·Codex 휠 속도', [['hermit', 'Hermit 맞춤'], ['cli', 'CLI 설정 그대로']], 'hermit', value => update({ agentWheel: value }));
   const keepScrollback = toggle(false, value => update({ keepScrollback: value }), '스크롤백 보존');
   const presets = [
     ['Balanced · 권장', 'JetBrains Mono', 14, 1.20],
@@ -1319,6 +1317,7 @@ function buildTerminalPane() {
       row('Unicode 11 글자 폭', '한글·이모지·상자 글자가 겹치거나 밀리지 않게 합니다.', unicode),
       row('인라인 이미지 (Sixel · iTerm2)', '@xterm/addon-image 지연 로드(미설치 시 자동 폴백, 캐시 32MB · 단일 16MP 상한).', inlineImages),
       row('전체 화면 앱에서 휠', '켜면 마우스를 쓰지 않는 전체 화면 앱에 휠을 위·아래 화살표로 보냅니다. 휠을 굴릴 때 입력창 내용이 바뀌면 끄세요.', altScroll),
+      row('Claude·Codex 휠 속도', 'Hermit 맞춤은 휠 한 칸에 약 3줄로 맞추고 Claude의 휠 가속을 끕니다. CLI에 직접 정한 값을 쓰려면 CLI 설정 그대로를 고르세요. 새로 여는 터미널부터 적용됩니다.', agentWheel),
       row('스크롤백 보존 (실험)', '앱이 스크롤백 지우기를 보내도 무시합니다. 위로 올려 읽던 내용이 사라질 때 켜 보세요.', keepScrollback)),
     card('복사·붙여넣기와 마우스',
       row('선택하면 복사', '', copyOnSelect),
@@ -1357,6 +1356,7 @@ function buildTerminalPane() {
     bell.sync(value.bell);
     linkModifier.checked = value.linkModifier;
     altScroll.checked = value.altScrollArrows;
+    agentWheel.sync(value.agentWheel);
     keepScrollback.checked = value.keepScrollback;
     const state = window.hermitTerminalRenderer?.state;
     renderer.textContent = !value.webgl ? '기본 렌더러' : state === 'ready' ? 'WebGL 사용 가능' : state === 'loading' ? '확인 중' : 'DOM 폴백 · ' + (window.hermitTerminalRenderer?.reason || '사용 불가');

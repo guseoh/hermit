@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
-const { createHookServer, claudeSettings, sanitizeNotificationMeta } = require('../agent-hooks.cjs');
+const { createHookServer, claudeSettings, wheelSettingsFile, sanitizeNotificationMeta } = require('../agent-hooks.cjs');
 
 const script = path.join(__dirname, '..', 'agent-hook.ps1');
 const powershell = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
@@ -34,6 +34,9 @@ test('Claude 설정 파일에 세 가지 hook이 들어가고, 작업 폴더가 
   assert.deepEqual(Object.keys(settings.hooks).sort(), ['Notification', 'Stop', 'UserPromptSubmit']);
   assert.match(settings.hooks.Stop[0].hooks[0].command, /agent-hook\.ps1" claude-stop$/);
   assert.equal(path.dirname(server.settingsFile), directory);
+  // 휠을 맞추는 터미널용 짝 파일: 같은 훅 + 휠 가속 끔. 기본 파일은 휠을 건드리지 않는다.
+  assert.deepEqual(JSON.parse(fs.readFileSync(wheelSettingsFile(server.settingsFile), 'utf8')), { ...settings, wheelScrollAccelerationEnabled: false });
+  assert.equal(Object.hasOwn(settings, 'wheelScrollAccelerationEnabled'), false);
   assert.deepEqual(claudeSettings('C:\\a b\\hook.ps1').hooks.Stop[0].hooks[0].command,
     'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "C:/a b/hook.ps1" claude-stop');
 });

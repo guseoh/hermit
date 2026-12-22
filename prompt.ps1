@@ -54,14 +54,25 @@ function global:WorkbenchHookArgs([string]$Agent, [object[]]$Arguments = @()) {
         if (-not $global:WorkbenchHookSettings) { return }
         if ($text | Where-Object { $_ -eq '--settings' -or $_ -like '--settings=*' }) { return }
         if ($text.Count -and $global:WorkbenchClaudeCommands -contains $text[0]) { return }
-        return @('--settings', $global:WorkbenchHookSettings)
+        # 휠을 맞추는 터미널: 휠 가속을 끈 짝 파일(agent-hooks.cjs wheelSettingsFile)이 있으면 그것을 쓴다.
+        $settings = $global:WorkbenchHookSettings
+        if ($env:HERMIT_AGENT_WHEEL -ceq 'hermit') {
+            $wheel = $settings -replace '\.json$', '-wheel.json'
+            if (Test-Path -LiteralPath $wheel) { $settings = $wheel }
+        }
+        return @('--settings', $settings)
     }
     if ($Agent -eq 'codex') {
-        if ($text | Where-Object { $_ -match '^notify\s*=' }) { return }
+        # Codex 휠은 기본이 칸마다 1줄이라 3줄로 맞춘다. 사용자가 같은 설정을 직접 넘기면 붙이지 않는다.
+        $wheelArgs = @()
+        if ($env:HERMIT_AGENT_WHEEL -ceq 'hermit' -and -not ($text | Where-Object { $_ -match '^tui\.mouse_scroll_speed\s*=' })) {
+            $wheelArgs = @('-c', 'tui.mouse_scroll_speed=3')
+        }
+        if ($text | Where-Object { $_ -match '^notify\s*=' }) { return $wheelArgs }
         $hook = (Join-Path $global:WorkbenchScriptRoot 'agent-hook.ps1') -replace '\\', '/'
         # TOML 작은따옴표 문자열은 작은따옴표를 담을 수 없다. 경로에 있으면 상태 알림 없이 실행한다.
-        if ($hook -match "'") { return }
-        return @('-c', "notify=['powershell.exe','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File','$hook','codex-turn']")
+        if ($hook -match "'") { return $wheelArgs }
+        return $wheelArgs + @('-c', "notify=['powershell.exe','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File','$hook','codex-turn']")
     }
 }
 

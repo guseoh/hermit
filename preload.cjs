@@ -141,7 +141,6 @@ contextBridge.exposeInMainWorld('workbench', {
   queueSave: (state, expectedRevision) => ipcRenderer.sendSync('queue-save', state, expectedRevision),
   scrollbackLoad: id => ipcRenderer.invoke('scrollback-load', id),
   scrollbackList: () => ipcRenderer.invoke('scrollback-list'),
-  outputRead: (id, after = 0, limit = 512 * 1024) => ipcRenderer.invoke('output-read', id, after, limit),
   taskWorktreeCreate: (cwd, name, id, start) => ipcRenderer.invoke('task-worktree-create', cwd, name, id, start),
   taskWorktreeRemove: (id, directory, branch, force, base) => ipcRenderer.invoke('task-worktree-remove', id, directory, branch, force, base),
   openLocalPreview: address => ipcRenderer.invoke('open-local-preview', address),

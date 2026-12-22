@@ -8,6 +8,8 @@ let currentPromptTheme = 'sora';
 let currentPromptAccent = '';
 let currentAppTheme = 'dark';
 let currentScheme = 'auto';
+// 새 터미널의 Claude·Codex 휠: 'hermit'(칸마다 약 3줄로 맞춤) | 'cli'(각 CLI 설정 그대로). 터미널 설정 agentWheel.
+let currentAgentWheel = 'hermit';
 
 function getPromptTheme() {
   return currentPromptTheme;
@@ -17,6 +19,9 @@ function getAppTheme() {
 }
 function getScheme() {
   return currentScheme;
+}
+function getAgentWheel() {
+  return currentAgentWheel;
 }
 
 // '#b69cff', '#f0a6ca' → '182;156;255|240;166;202' (prompt.ps1이 truecolor 이스케이프로 쓴다). 형식이 틀리면 빈 문자열.
@@ -60,6 +65,7 @@ function register({ handle, getWindow }) {
     if (meta && typeof meta === 'object') {
       if (meta.appTheme === 'light' || meta.appTheme === 'dark') currentAppTheme = meta.appTheme;
       if (typeof meta.scheme === 'string' && /^[a-z0-9_-]{1,40}$/i.test(meta.scheme)) currentScheme = meta.scheme;
+      if (meta.agentWheel === 'hermit' || meta.agentWheel === 'cli') currentAgentWheel = meta.agentWheel;
     }
     return currentPromptTheme;
   });
@@ -69,5 +75,6 @@ register.getPromptTheme = getPromptTheme;
 register.getPromptAccent = getPromptAccent;
 register.getAppTheme = getAppTheme;
 register.getScheme = getScheme;
+register.getAgentWheel = getAgentWheel;
 register.promptAccentValue = promptAccentValue;
 module.exports = register;

@@ -403,18 +403,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     usageBtn.setAttribute('aria-haspopup', 'dialog');
     usageBtn.hidden = true;
 
-    const scrollBadge = document.createElement('button');
-    scrollBadge.type = 'button';
-    scrollBadge.className = 'agent-strip-scroll-mode';
-    scrollBadge.dataset.mode = 'live';
-    scrollBadge.textContent = 'LIVE';
-    scrollBadge.title = '클릭하여 Copy-Mode 스크롤 오버레이 전환';
-    scrollBadge.hidden = true;
-    scrollBadge.onclick = e => {
-      e.stopPropagation();
-      window.hermitScrollOverlay?.toggle?.(pane);
-    };
-
     // V03·C01: 구조화된 활동 3건 펼치기 토글 및 결과 바로가기(일반 셸용)
     const activityBtn = document.createElement('button');
     activityBtn.type = 'button';
@@ -460,7 +448,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       window.scheduleFit?.();
     };
 
-    strip.append(modelPopover, leftGroup, shellStatusEl, sepCtx, ctxBtn, elapsedEl, sepUsage, usageBtn, activityBtn, shellExitBtn, scrollBadge, moreBtn);
+    strip.append(modelPopover, leftGroup, shellStatusEl, sepCtx, ctxBtn, elapsedEl, sepUsage, usageBtn, activityBtn, shellExitBtn, moreBtn);
     pane.section.append(drawer, strip);
 
     const altBufferDisp = pane.terminal?.buffer?.onBufferChange?.(buf => {
@@ -844,18 +832,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         sepUsage.hidden = true;
       }
 
-      // 스크롤 모드 배지 (대체 화면 또는 COPY_OVERLAY에서 LIVE / SCROLL 표시)
-      const scrollState = window.hermitScrollOverlay?.getState?.(pane) ?? { mode: pane.scrollMode || 'LIVE', percent: 100 };
-      const isAlt = pane.terminal?.buffer?.active?.type === 'alternate';
-      const showScrollBadge = scrollState.mode === 'COPY_OVERLAY' || isAlt;
-      scrollBadge.hidden = !showScrollBadge;
-      if (showScrollBadge) {
-        const badgeMode = scrollState.mode === 'COPY_OVERLAY' ? 'copy' : 'live';
-        scrollBadge.dataset.mode = badgeMode;
-        scrollBadge.textContent = window.hermitScrollOverlay?.formatScrollBadge?.(scrollState)
-          ?? (badgeMode === 'copy' ? `SCROLL (${Math.round(scrollState.percent ?? 0)}%)` : 'LIVE');
-      }
-
       if (modelPopCtl.isOpen()) modelPopCtl.render();
       if (wasHidden) window.scheduleFit?.();
     }
@@ -919,13 +895,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   });
   document.addEventListener('hermit-model-switch-change', () => syncAll({ onlyIfVisible: true }));
   document.addEventListener('hermit-composer-open-change', () => syncAll());
-  document.addEventListener('hermit-scroll-mode-change', event => {
-    const paneId = event.detail?.paneId;
-    if (!paneId || typeof panes === 'undefined') return;
-    const pane = panes.get(paneId);
-    if (pane) syncPane(pane, { onlyIfVisible: true });
-  });
-
   window.hermitAgentStrip = {
     AGENT_STRIP_KEY,
     AGENT_STRIP_COMPACT_KEY,

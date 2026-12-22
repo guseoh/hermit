@@ -541,10 +541,6 @@ function renderWorkArea(area) {
   const allLeaves = leaves();
   area.panel.dataset.empty = String(!area.tabs.size);
   area.panel.dataset.singleTab = String(allLeaves.length > 1 && ordered.length <= 1);
-  const curPane = area.current?.activePane;
-  const rawAgent = curPane ? (window.hermitTerminalConfig?.runningAgent?.(curPane) || curPane.launcher || 'shell') : (area.current?.provider || '');
-  const agentKey = ['claude', 'codex', 'agy'].includes(rawAgent) ? rawAgent : (curPane ? 'shell' : '');
-  if (agentKey) area.panel.dataset.agent = agentKey; else delete area.panel.dataset.agent;
   const curState = area.current ? tabState(area.current) : '';
   const attention = curState === 'waiting' || curState === 'approval' ? 'waiting' : (curState === 'failed' || curState === 'error' ? 'failed' : '');
   if (attention) area.panel.dataset.attention = attention; else delete area.panel.dataset.attention;

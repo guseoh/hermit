@@ -59,15 +59,14 @@ test('deriveChromeTokens는 다크·라이트 스킴에서 유효한 HEX 크롬 
   }
 });
 
-test('Ricing v2 Phase 2: agentAccent, canvasTexture, tui-frame, paneGap 6px, statusbar-config 하위 호환, fastfetch 요약 및 대비 검사', async () => {
+test('Ricing v2 Phase 2: canvasTexture, tui-frame, paneGap 6px, statusbar-config 하위 호환, fastfetch 요약 및 대비 검사', async () => {
   const fs = require('node:fs');
   const { normalizeRicing, defaults, contrastRatio } = await load('renderer/core/ricing.mjs');
-  assert.equal(defaults.agentAccent, 'on');
   assert.equal(defaults.canvasTexture, 'none');
-  const r = normalizeRicing({ borderStyle: 'tui-frame', agentAccent: 'off', canvasTexture: 'scanline', paneGap: 6 });
-  assert.deepEqual([r.borderStyle, r.agentAccent, r.canvasTexture, r.paneGap], ['tui-frame', 'off', 'scanline', 6]);
-  const bad = normalizeRicing({ borderStyle: 'nope', agentAccent: 'nope', canvasTexture: 'nope', paneGap: 7 });
-  assert.deepEqual([bad.borderStyle, bad.agentAccent, bad.canvasTexture, bad.paneGap], ['line', 'on', 'none', 4]);
+  const r = normalizeRicing({ borderStyle: 'tui-frame', canvasTexture: 'scanline', paneGap: 6 });
+  assert.deepEqual([r.borderStyle, r.canvasTexture, r.paneGap], ['tui-frame', 'scanline', 6]);
+  const bad = normalizeRicing({ borderStyle: 'nope', canvasTexture: 'nope', paneGap: 7 });
+  assert.deepEqual([bad.borderStyle, bad.canvasTexture, bad.paneGap], ['line', 'none', 4]);
 
   const { normalizeStatusbarConfig, normalizeHidden } = await load('renderer/core/statusbar-config.mjs');
   assert.deepEqual(normalizeHidden({ hidden: ['agy', 'bogus'] }), ['agy']);
@@ -92,10 +91,12 @@ test('Ricing v2 Phase 2: agentAccent, canvasTexture, tui-frame, paneGap 6px, sta
   const phase2Css = ricingCss.slice(ricingCss.indexOf('Ricing v2 Phase 2'), phase2End > 0 ? phase2End : undefined);
   assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(phase2Css), false, 'ricing.css Phase 2 규칙에 hex 직접 기재 금지');
 
-  // 신규 시그니처 컬러 WCAG 4.5:1 대비 검증 (다크/라이트)
-  assert.ok(contrastRatio('#77dfbd', '#0e0e10') >= 4.5, '다크 --agent-codex-accent 대비');
+  // 포커스 선은 강조색 하나다. 예전에 저장한 에이전트별 색 설정은 버린다(2026-12-22 결정).
+  assert.equal(Object.hasOwn(normalizeRicing({ agentAccent: 'on' }), 'agentAccent'), false);
+  assert.doesNotMatch(ricingCss, /agent-accent/);
+
+  // 신규 색 WCAG 4.5:1 대비 검증 (다크/라이트)
   assert.ok(contrastRatio('#8be4c4', '#0e0e10') >= 4.5, '다크 --brand-shell 대비');
-  assert.ok(contrastRatio('#0f766e', '#ffffff') >= 4.5, '라이트 --agent-codex-accent 대비');
   assert.ok(contrastRatio('#15803d', '#ffffff') >= 4.5, '라이트 --brand-shell 대비');
 });
 
