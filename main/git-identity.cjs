@@ -111,10 +111,14 @@ function summaryLine(identity) {
 
 function createIdentityService({ runner = run, now = () => Date.now(), env = process.env } = {}) {
   let ghCache = null;
+  let ghRunning = null; // 시작할 때 여러 화면이 함께 물어도 gh는 한 번만 띄운다.
   const repoCache = new Map();
 
   async function ghStatus(refresh = false) {
     if (!refresh && ghCache && now() - ghCache.at < CACHE_MS) return ghCache.value;
+    return ghRunning ??= askGh().finally(() => { ghRunning = null; });
+  }
+  async function askGh() {
     const result = await runner('gh', ['auth', 'status', '--hostname', 'github.com'], { timeout: 15000 });
     const value = result.missing ? { installed: false, loggedIn: false, account: null, protocol: null, scopes: null }
       : { installed: true, ...parseGhAuthStatus(result.stdout + '\n' + result.stderr, result.code) };

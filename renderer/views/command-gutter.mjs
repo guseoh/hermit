@@ -52,18 +52,25 @@ if (typeof document !== 'undefined') {
 
     const keyOf = block => block.record ?? 'running';
 
+    // 화면 위치는 크기가 바뀔 때만 다시 잰다. 출력마다 재면 그때마다 배치 계산이 강제된다.
+    let metricsCache = null;
+    let watched = null;
+    const resized = new ResizeObserver(() => { metricsCache = null; schedule(); });
+    resized.observe(pane.host);
     function cellMetrics() {
       const screen = pane.terminal.element?.querySelector('.xterm-screen');
       if (!screen) return null;
+      if (screen !== watched) { if (watched) resized.unobserve(watched); watched = screen; resized.observe(screen); metricsCache = null; }
+      if (metricsCache?.rows === pane.terminal.rows) return metricsCache;
       const box = screen.getBoundingClientRect();
       const host = pane.host.getBoundingClientRect();
       if (!box.height || !pane.terminal.rows) return null;
-      return { offset: box.top - host.top, cell: box.height / pane.terminal.rows, left: Math.max(0, box.left - host.left) };
+      return metricsCache = { rows: pane.terminal.rows, offset: box.top - host.top, cell: box.height / pane.terminal.rows, left: Math.max(0, box.left - host.left) };
     }
 
     function sync() {
-      frame = 0;
-      if (typeof panes !== 'undefined' && !panes.has(pane.id)) return;
+      if (frame) { cancelAnimationFrame(frame); frame = 0; }
+      if (typeof panes !== 'undefined' && !panes.has(pane.id)) { resized.disconnect(); return; }
       const buffer = pane.terminal.buffer.active;
       const metrics = buffer.type === 'normal' ? cellMetrics() : null;
       const blocks = metrics && typeof commandBlocksFor === 'function' ? commandBlocksFor(pane) : [];
@@ -193,10 +200,11 @@ if (typeof document !== 'undefined') {
     pane.host.addEventListener('mouseleave', () => { pointerY = null; scheduleHide(); });
 
     pane.terminal.onScroll(schedule);
-    pane.terminal.onRender(schedule);
+    // onRender는 xterm이 그리는 프레임 안에서 온다. 여기서 다시 프레임을 예약하면 갱신 한 번에 화면을 두 번 그리게 된다.
+    pane.terminal.onRender(sync);
     pane.terminal.onResize(schedule);
     pane.terminal.buffer.onBufferChange(schedule);
-    pane.syncGutter = schedule;
+    pane.syncGutter = () => { metricsCache = null; schedule(); };
     schedule();
   }
 
