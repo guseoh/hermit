@@ -21,12 +21,21 @@ test('sanitizeUserCss: @import 및 외부 url() 제거, 주석 우회 차단, 64
   assert.doesNotMatch(clean, /@import/i);
   assert.doesNotMatch(clean, /evil\.example|cdn\.example|javascript:/i);
   assert.match(clean, /\.ok\s*\{\s*color:\s*var\(--ink-primary\);/);
-  assert.match(clean, /url\(.*?\)/i === false ? /.*/ : /none/);
+  assert.match(clean, /none/);
+  assert.doesNotMatch(clean, /url\(/i);
 
   const huge = 'a { color: red; }\n'.repeat(6000);
   const capped = sanitizeUserCss(huge);
   assert.ok(Buffer.byteLength(capped, 'utf8') <= USER_CSS_MAX_BYTES);
   assert.ok(USER_CSS_MAX_BYTES === 64 * 1024);
+});
+
+test('claudeStatusLineSnippet: 상태줄 명령은 cmd와 Git Bash 어느 쪽이 실행해도 같은 뜻이다', async () => {
+  const { claudeStatusLineSnippet } = await load('renderer/core/ricing.mjs');
+  const { command } = JSON.parse(claudeStatusLineSnippet()).statusLine;
+  // bash는 큰따옴표 안의 $·`·\\를 먼저 풀고, cmd는 %이름%을 푼다. 안쪽 큰따옴표는 둘의 해석이 갈린다.
+  assert.doesNotMatch(command, /[$`\\%]/);
+  assert.equal(command.match(/"/g).length, 2);
 });
 
 test('createPresetPreviewController: ↑/↓ 프리뷰 중 스냅샷 유지, Esc 원복, Enter 확정', async () => {

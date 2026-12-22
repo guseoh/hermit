@@ -2,6 +2,11 @@
  * Matches V4-Launcher.png and V4-Model.png with solid-matte L3 floating surfaces.
  */
 
+/* ── 기본 모양 ── 아래쪽 규칙이 이 묶음을 덮는다. 순서를 바꾸지 않는다. */
+#new-tab-menu { width:min(370px,calc(100vw - 12px)); padding:8px; border-radius:8px; }
+#new-tab-menu .tab-menu-group button { min-height:36px; padding-inline:10px; font-size:var(--text-sm); }
+#new-tab-menu .tab-menu-target { font-size:var(--text-xs); padding:8px 10px; color:var(--muted-foreground); }
+
 /* ── Central New-Session Launcher Modal (#new-tab-menu) ──────────────── */
 #new-tab-menu {
   position: fixed;
@@ -409,3 +414,10 @@
 .composer-model-popover .cmp-pop-row[data-active=true] {
   background: var(--surface-active);
 }
+
+/* ── C3: 알림 줄이기 ─────────────────────────────────────────────────
+ * 문구는 두 줄까지(전체는 툴팁), 여백을 줄인다. 같은 실패는 renderer.js toast(group)가 한 장에 묶는다. */
+.toast { padding: 8px 6px 8px 12px; gap: 8px; }
+@media (min-width: 641px) { .toast { max-width: min(380px, calc(100vw - 32px)); } }
+.toast-text { -webkit-line-clamp: 2; }
+.toast[data-group] .toast-text { -webkit-line-clamp: 2; font-weight: 500; }

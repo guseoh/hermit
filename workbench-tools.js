@@ -166,7 +166,7 @@ function layoutSize(node) {
   return !node ? 0 : node.cwd ? 1 : layoutSize(node.first) + layoutSize(node.last);
 }
 
-// 작업 영역 배치(workspace.js)를 복원할 때 쓰는 탭 하나 되살리기.
+// 작업 영역 배치(renderer/workspace)를 복원할 때 쓰는 탭 하나 되살리기.
 async function restoreContentTab(entry, area) {
   let tab;
   if (entry.type === 'note' && entry.file && !noteTabs.has(entry.id)) {

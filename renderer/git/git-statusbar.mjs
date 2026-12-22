@@ -1,5 +1,5 @@
 // 상태바 Git 칩 + 브랜치 메뉴(G1) + 동기화 메뉴(G2).
-// workspace.js를 키우지 않고 독립 ES 모듈로 둔다.
+// renderer/workspace를 키우지 않고 독립 ES 모듈로 둔다.
 const AUTO_FETCH_MS = 10 * 60 * 1000;
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {

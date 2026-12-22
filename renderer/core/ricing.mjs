@@ -173,7 +173,6 @@ export function normalizeRicing(raw) {
 export function deriveChromeTokens(schemeColors, dark = true) {
   const bg = schemeColors?.background || (dark ? '#111113' : '#fafafa');
   const fg = schemeColors?.foreground || (dark ? '#ececef' : '#171717');
-  const accentHue = schemeColors?.cursor || schemeColors?.blue || (dark ? '#d4d4d8' : '#0451a5');
   const floor = dark ? '#000000' : '#ffffff';
   const sidebar = mixHex(bg, floor, dark ? 0.24 : 0.03);
   const card = mixHex(bg, floor, dark ? 0.14 : 0.05);
@@ -247,11 +246,12 @@ export function deriveSchemeAccent(schemeColors, dark = true) {
   const ink = contrastRatio('#ffffff', line) >= contrastRatio('#111113', line) ? '#ffffff' : '#111113';
   return { '--accent-1': line, '--accent-2': second, '--accent-3': third, '--accent-ink': ink };
 }
+// Claude Code는 이 명령을 Git Bash나 cmd로 돌린다. 어느 쪽에서도 바뀌지 않게 $와 안쪽 큰따옴표를 쓰지 않는다.
 export function claudeStatusLineSnippet() {
   return JSON.stringify({
     statusLine: {
       type: 'command',
-      command: 'powershell -NoProfile -Command "$s=$env:HERMIT_SCHEME; $p=$env:HERMIT_PANE_ID; if(!$s){$s=\'auto\'}; Write-Output \"[hermit:$s] pane=$p\""'
+      command: `powershell -NoProfile -Command "'[hermit:{0}] pane={1}' -f [Environment]::GetEnvironmentVariable('HERMIT_SCHEME'),[Environment]::GetEnvironmentVariable('HERMIT_PANE_ID')"`
     }
   }, null, 2);
 }

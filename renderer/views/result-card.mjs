@@ -41,7 +41,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       refreshRecordChip,
       updateExportButtons,
       formatDuration,
-      showSource,
       deleteRecord
     } = helpers;
 

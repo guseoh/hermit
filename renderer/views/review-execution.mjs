@@ -236,16 +236,11 @@ function filterActivityRows(rows, filter) {
 
 let folderBox;
 let timer, key, picked, selected, previous, lastRows = [];
-let pendingDraw = false;
 let lastTerminalPane = null;
 function draw(force = false) {
   const mode = panel.dataset.review;
   // 07·09.5·D07.1: 접힌 패널이나 다른 도크 탭에서는 DOM/DAG 재계산을 멈춘다(원본 이벤트 수집은 유지).
-  if (panel.dataset.collapsed === 'true' || (mode !== 'execution' && mode !== 'activity')) {
-    pendingDraw = true;
-    return;
-  }
-  pendingDraw = false;
+  if (panel.dataset.collapsed === 'true' || (mode !== 'execution' && mode !== 'activity')) return;
   let pane = window.hermitReviewPin?.getPane() ?? currentPane();
   const active = workAreaFor()?.current;
   // B2: 현황판·복원 카드·문서처럼 터미널이 아닌 탭에 포커스가 가면 패널이 통째로 비었다. 마지막으로 본 터미널을 계속 보인다.

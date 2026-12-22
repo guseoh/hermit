@@ -12,7 +12,7 @@ const load = rel => import(pathToFileURL(path.join(root, rel)).href);
 
 test('경로 줄: 두 번째 줄 높이는 세 열이 같은 32px, 접기 설정은 full/collapsed', async () => {
   assert.match(read('renderer/styles/shell.css'), /--subbar-h: 32px;/);
-  assert.match(read('renderer/styles/workspace-v4.css'), /\.workspace-context \{ flex:0 0 var\(--subbar-h\);/);
+  assert.match(read('renderer/styles/shell.css'), /\.workspace-context \{ flex:0 0 var\(--subbar-h\);/);
   const { normalizeRicing, defaults, contextBars, motions } = await load('renderer/core/ricing.mjs');
   assert.deepEqual(contextBars, ['full', 'collapsed']);
   assert.deepEqual(motions, ['on', 'off']);
@@ -33,7 +33,8 @@ test('나뉜 화면의 포커스 패널: 위 2px 강조선과 옅은 둘레 선'
 
 test('사이드바: 현재 줄 한 겹, 글자 크기는 토큰 단계, 아이콘 색은 프로필 → Space 순', async () => {
   const css = read('renderer/styles/sidebar.css');
-  const current = /\.terminal-row-2l\[data-current=true\] \{([^}]*)\}/.exec(css)[1];
+  // 앞쪽 '기본 모양'의 같은 규칙은 뒤 규칙이 덮으므로 마지막 것을 본다.
+  const current = [...css.matchAll(/\.terminal-row-2l\[data-current=true\] \{([^}]*)\}/g)].at(-1)[1];
   assert.doesNotMatch(current, /box-shadow|border-color/, '현재 줄에 테두리·그림자를 다시 겹치지 않는다');
   // 줄 글자 크기는 토큰 단계(C6 뒤로는 --text-*)만 쓴다.
   const sizes = [...css.matchAll(/#terminal-rows \.terminal-row-2l[^{]*\{[^}]*font-size: ([^;]+);/g)].map(m => m[1]);

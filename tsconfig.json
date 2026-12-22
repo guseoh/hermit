@@ -1,0 +1,9 @@
+{
+  // 빌드는 하지 않는다. JavaScript를 그대로 두고 타입만 본다(npm run typecheck).
+  "compilerOptions": {
+    "allowJs": true, "checkJs": true, "noEmit": true, "skipLibCheck": true,
+    "target": "ES2024", "lib": ["ES2024", "ESNext", "DOM", "DOM.Iterable"], "module": "NodeNext", "moduleResolution": "NodeNext",
+    "types": ["node"], "strict": false, "noImplicitAny": false, "maxNodeModuleJsDepth": 0
+  },
+  "include": ["types/*.d.ts", "main/**/*.cjs", "*.cjs", "renderer/core/**/*.mjs"]
+}

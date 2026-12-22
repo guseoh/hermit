@@ -1,0 +1,610 @@
+// 왼쪽 목록 그리기: 알림 띠, 프로젝트 묶음, 좁은 막대, 꾸미기. (3/10)
+function updateAttentionBanner(all) {
+  const host = byId('terminal-view');
+  if (!host) return;
+  let box = byId('sidebar-attention-box');
+  if (!box) {
+    box = document.createElement('section');
+    box.id = 'sidebar-attention-box';
+    box.className = 'sidebar-attention-box';
+    box.setAttribute('aria-label', '응답 필요');
+    byId('session-views')?.after(box);
+  }
+  // 08.1: 승인과 질문(state === 'waiting')만 응답 필요에 합친다. 실패·완료·편집 경고는 제외.
+  window.hermitInbox?.syncFromItems?.(all);
+  const waitingItems = all
+    .filter(item => item.state === 'waiting')
+    .sort((a, b) => (a.waitingSince || a.signalAt || 0) - (b.waitingSince || b.signalAt || 0));
+  // 이벤트 키 기준 중복 제거
+  const seenKeys = new Set();
+  const deduped = [];
+  for (const item of waitingItems) {
+    const key = window.hermitInbox?.store ? (item.pane?.runId ? `req:${item.id}:${item.pane.runId}:${item.waitSeq ?? 0}` : `ev:${item.id}:waiting`) : item.id;
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    deduped.push(item);
+  }
+  if (!deduped.length) {
+    box.hidden = true;
+    box.replaceChildren();
+    return;
+  }
+  box.hidden = false;
+  const head = document.createElement('button');
+  head.type = 'button';
+  head.className = 'sidebar-attention-head';
+  head.setAttribute('aria-expanded', String(attentionExpanded));
+  head.textContent = `응답 필요 ${deduped.length}`;
+  const caret = document.createElement('span');
+  caret.textContent = attentionExpanded ? '▾' : '▸';
+  head.append(caret);
+  head.onclick = () => {
+    attentionExpanded = !attentionExpanded;
+    updateAttentionBanner(all);
+  };
+  // 응답 필요가 보이는 동안 따로 있던 '확인함 (N)' 버튼은 숨기고(sidebar.css), 같은 줄 오른쪽에서 연다(배너 한 겹).
+  const row = document.createElement('div');
+  row.className = 'sidebar-attention-row';
+  row.append(head);
+  const inboxEvents = window.hermitInbox?.counts?.()?.badgeEvents ?? 0;
+  if (window.hermitInbox?.toggle && inboxEvents > 0) {
+    const inbox = document.createElement('button');
+    inbox.type = 'button';
+    inbox.className = 'sidebar-attention-inbox';
+    inbox.textContent = `확인함 ${inboxEvents}`;
+    inbox.title = `미해결·미확인 사건 ${inboxEvents}건 · 확인함 열기`;
+    inbox.onclick = () => window.hermitInbox.toggle();
+    row.append(inbox);
+  }
+  const children = [row];
+  if (attentionExpanded) {
+    const list = document.createElement('div');
+    list.className = 'sidebar-attention-list';
+    for (const item of deduped.slice(0, 3)) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'sidebar-attention-item';
+      const pNum = window.hermitReviewPin?.paneIndexOf?.(item.pane) || 0;
+      const kindLabel = item.waitKind === 'approval' || item.waitKind === 'permission' ? '승인' : '질문';
+      const age = window.hermitSidebarModel?.formatRowAge?.(item.waitingSince || item.signalAt || Date.now(), Date.now(), { waiting: true }) || '';
+      const line1 = document.createElement('strong');
+      line1.textContent = `${pNum ? '#' + pNum + ' ' : ''}${item.project || item.name || '세션'} · ${kindLabel}`;
+      const line2 = document.createElement('span');
+      line2.textContent = [item.detectedSummary || '원문 확인 필요', age].filter(Boolean).join(' · ');
+      btn.append(line1, line2);
+      // 08.2: 클릭은 원문 이동만 수행한다(열람만으로 해결되지 않음).
+      btn.onclick = () => goToTerminal(item);
+      list.append(btn);
+    }
+    if (deduped.length > 3) {
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'sidebar-attention-more';
+      more.textContent = `모두 보기 (${deduped.length}건) →`;
+      more.onclick = () => window.hermitInbox?.open?.();
+      list.append(more);
+    }
+    children.push(list);
+  }
+  box.replaceChildren(...children);
+}
+
+function updateSessionViewCounts(all, activeChatsList, totalProjects) {
+  const nav = byId('session-views');
+  if (!nav) return;
+  const agentCount = all.filter(it => it.agent !== 'shell').length + activeChatsList.length;
+  const shellCount = all.filter(it => it.agent === 'shell').length;
+  const counts = { projects: totalProjects, agents: agentCount, shells: shellCount };
+  const labels = { projects: '프로젝트', agents: '에이전트', shells: '셸' };
+  for (const btn of nav.children) {
+    const view = btn.dataset.view;
+    if (!view || !(view in labels)) continue;
+    let cnt = btn.querySelector('.sidebar-tab-cnt');
+    if (!cnt) {
+      btn.textContent = labels[view];
+      cnt = document.createElement('span');
+      cnt.className = 'sidebar-tab-cnt';
+      btn.append(cnt);
+    }
+    const nextText = String(counts[view] ?? 0);
+    if (cnt.textContent !== nextText) cnt.textContent = nextText;
+  }
+}
+
+// 프로젝트 수: 열린 터미널의 프로젝트와 등록한 프로젝트. 왼쪽 목록과 시작 화면이 같은 수를 보인다.
+function countProjects(items = terminalItems()) {
+  return new Set([
+    ...items.map(item => projectKey(item.projectFolder || item.project || '')),
+    ...[...projectFolders].filter(f => !removedProjects.has(projectKey(f))).map(f => projectKey(f))
+  ].filter(Boolean)).size;
+}
+
+function tasksSidebar() {
+  scheduleTrayState();
+  refreshTabGlyphs();
+  window.scheduleAgentsBoard?.();
+  const history = terminalView === 'history';
+  byId('terminal-view').hidden = history;
+  byId('history-panel').hidden = !history;
+  byId('show-history').setAttribute('aria-pressed', String(history));
+  if (history) { renderHistory(); return; }
+  const model = window.hermitTerminalModel;
+  if (!model) return;
+  const rowsHost = byId('terminal-rows');
+  const query = byId('project-search').value.trim().toLowerCase();
+  const all = terminalItems();
+  for (const item of all) {
+    const strip = item.pane && window.hermitAgentStrip?.getController(item.pane.id)?.el;
+    if (strip && strip.dataset.sessionState !== item.state) {
+      strip.dataset.sessionState = item.state;
+      window.hermitAgentStrip.syncPane(item.pane,{onlyIfVisible:true});
+    }
+  }
+  // L00·L03: 전역 일반 셸 숨김 설정으로 제외된 수를 검색 범위 안에서 계산한다(이번 보기에서만 임시 표시 가능).
+  const rawPrefs = model.listPrefs.get();
+  const effectivePrefs = (sessionView === 'shells' && showHiddenIdleShells)
+    ? { ...rawPrefs, showShells: true, hideIdleShells: false }
+    : rawPrefs;
+  const scopedAll = all.filter(item => !item.isChat && (!projectFilter || projectKey(item.projectFolder || '') === projectFilter));
+  const queryMatches = item => !query || [model.agentLabel(item.agent), item.text, item.name, item.project, item.branch, item.location, item.cwd]
+    .join(' ').toLowerCase().includes(query);
+  const shellsInQuery = scopedAll.filter(item => item.agent === 'shell' && queryMatches(item));
+  const shownShellsInQuery = model.filterTerminals(shellsInQuery, effectivePrefs);
+  const hiddenIdleShellCount = Math.max(0, shellsInQuery.length - shownShellsInQuery.length);
+
+  let items = model.filterTerminals(scopedAll, effectivePrefs);
+  if (sessionView !== 'projects') items = items.filter(item => (item.agent === 'shell') === (sessionView === 'shells'));
+  if (query) items = items.filter(queryMatches);
+  // 상태 칩 4개(작업 중·입력 대기·실패·완료): 개수는 검색·프로젝트 거르기까지 한 뒤의 목록 기준.
+  renderStateFilter(model.stateFilterCounts(items), items);
+  items = model.filterByState(items, terminalStateFilter);
+  // B8: 상태가 700ms 이상 유지되어야 행 순서를 바꾼다(유휴는 맨 아래 유지).
+  if (!window.__hermitSortStabilizer && model.createSortStabilizer) {
+    window.__hermitSortStabilizer = model.createSortStabilizer();
+  }
+  let ordered;
+  if (window.__hermitSortStabilizer) {
+    const res = window.__hermitSortStabilizer.stabilize(items);
+    ordered = res.ordered;
+    clearTimeout(window.__hermitSortDwellTimer);
+    window.__hermitSortDwellTimer = 0;
+    if (res.nextDueMs !== null) {
+      window.__hermitSortDwellTimer = setTimeout(() => {
+        window.__hermitSortDwellTimer = 0;
+        scheduleTerminalList();
+      }, Math.max(16, Math.ceil(res.nextDueMs)));
+    }
+  } else {
+    ordered = model.sortTerminals(items);
+  }
+  // 목록에 포커스가 있으면 순서를 지킨다(눈앞에서 줄이 뛰지 않게). 포커스가 나가면 다시 정렬한다.
+  const focusedRow = document.activeElement?.closest?.('#terminal-rows [data-terminal-row]');
+  if (focusedRow && lastTerminalOrder) ordered = model.keepOrder(ordered, lastTerminalOrder);
+  lastTerminalOrder = ordered.map(item => item.id);
+  const spaceApi = window.hermitSpaceMeta;
+  const viewMode = spaceApi?.getMode?.().view ?? 'spaces';
+  const terminalViewEl = byId('terminal-view');
+  if (terminalViewEl) terminalViewEl.dataset.view = viewMode;
+  const distinctProjects = new Set(ordered.map(item => projectKey(item.projectFolder || item.project || ''))).size;
+  const activePane = currentPane();
+  const filtering = Boolean(sessionView !== 'projects' || projectFilter || terminalStateFilter !== 'all' || query);
+  singleProjectView = Boolean(projectFilter || viewMode === 'spaces' || distinctProjects <= 1);
+  captureSplitSnapshot();
+  const allActiveChats = [...(window.hermitAgentChat?.activeChats.values() || [])];
+  const chatMatchesFilter = ctl => {
+    if (terminalStateFilter === 'all') return true;
+    // B10: 채팅 컨트롤러가 계산한 상태로 거른다(예전에는 없는 값 ctl.streaming을 읽어 늘 '알 수 없음'이었다).
+    const st = ctl.status?.().state ?? 'idle';
+    return model.filterByState([{ state: st }], terminalStateFilter).length > 0;
+  };
+  const chats = sessionView === 'shells' ? [] :
+    allActiveChats.filter(ctl => {
+      const tab = ctl.tab;
+      if (!tab) return false;
+      if (projectFilter && projectKey(tab.cwd || '') !== projectFilter) return false;
+      if (query && ![tab.name, tab.provider, tab.cwd].join(' ').toLowerCase().includes(query)) return false;
+      return chatMatchesFilter(ctl);
+    }).map(c => c.tab);
+  const nodes = (viewMode === 'spaces' && spaceApi && sessionView === 'projects')
+    ? buildSpaceTreeNodes(ordered, { filtering, chats })
+    : [...groupPipelineRows(ordered), ...chats.map(chatSidebarRow)];
+  // L03.3·L03.4: 셸 탭에서 선택된 셸의 최근 결과·지연 카드와 숨겨진 유휴 셸 안내를 표시한다.
+  if (sessionView === 'shells') {
+    const selectedShell = activePane ? ordered.find(it => it.id === activePane.id) : null;
+    if (selectedShell) {
+      const sr = model.shellReadiness ? model.shellReadiness(selectedShell) : null;
+      const card = document.createElement('div');
+      card.className = 'shell-selected-card';
+      card.dataset.key = 'shell-selected-' + selectedShell.id;
+      if (sr?.starting && sr.delayed) {
+        const title = document.createElement('strong');
+        title.textContent = '첫 프롬프트 대기 중';
+        const p = document.createElement('span');
+        p.textContent = `${(sr.elapsedMs / 1000).toFixed(1)}초 경과 · 프로필 로딩 중일 수 있습니다. 현재 셸은 유지합니다.`;
+        card.append(title, p);
+        if (!sr.noProfile) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = '프로필 없이 새 셸 열기';
+          btn.onclick = () => window.newShellTabNoProfile?.(selectedShell.cwd, selectedShell.tab?.workArea, selectedShell.pane?.launcher);
+          card.append(btn);
+        }
+        nodes.push(card);
+      } else if (selectedShell.lastResult && sr?.lastFailed) {
+        const title = document.createElement('strong');
+        title.textContent = (sr.inputReady ? '입력 가능 · ' : '') + `직전 종료 ${sr.lastExitCode ?? 1}`;
+        const code = document.createElement('div');
+        code.className = 'shell-selected-code';
+        code.textContent = (selectedShell.lastResult.command || '최근 명령 실패').slice(0, 120);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = '결과에서 보기 →';
+        btn.onclick = () => {
+          // L03.4: 오른쪽이 다른 대상(#2)에 고정돼 있으면 고정을 유지한 채 중앙에서 #3 결과를 미리 본다.
+          const pinned = window.hermitReviewPin?.getPane?.();
+          if (pinned && pinned.id !== selectedShell.id && window.hermitTextViewer?.open) {
+            window.hermitTextViewer.open({
+              title: `결과 미리보기 · ${selectedShell.name || 'PowerShell'}`,
+              source: `직전 종료 ${sr.lastExitCode ?? 1} · 고정 검토 대상 유지`,
+              text: String(selectedShell.lastResult.output || selectedShell.lastResult.command || '(출력 없음)'),
+              area: workAreaFor()
+            });
+          } else {
+            openReview('results');
+          }
+        };
+        card.append(title, code, btn);
+        nodes.push(card);
+      }
+    }
+    if (hiddenIdleShellCount > 0) {
+      const notice = document.createElement('div');
+      notice.className = 'shell-hidden-notice';
+      notice.dataset.key = 'hidden-idle-shells';
+      const msg = document.createElement('span');
+      msg.textContent = `설정으로 유휴 셸 ${hiddenIdleShellCount}개 숨김`;
+      const showBtn = document.createElement('button');
+      showBtn.type = 'button';
+      showBtn.textContent = '이번 보기에서 표시';
+      showBtn.onclick = () => { showHiddenIdleShells = true; tasksSidebar(); };
+      notice.append(msg, showBtn);
+      nodes.push(notice);
+    }
+  }
+  if (!ordered.length && !chats.length && (!nodes.length || filtering)) {
+    const empty = document.createElement('p');
+    empty.className = 'empty sidebar-empty';
+    const filterLabel = window.hermitSidebarModel?.stateChipDefs?.find(d => d.id === terminalStateFilter)?.label
+      ?? model.stateFilters.find(filter => filter.id === terminalStateFilter)?.label ?? terminalStateFilter;
+    empty.textContent = terminalStateFilter !== 'all' ? '‘' + filterLabel + '’에 맞는 항목이 없습니다.'
+      : query || projectFilter ? '일치하는 항목이 없습니다.'
+      : sessionView === 'shells' ? '열린 셸이 없습니다. + 로 셸을 엽니다.'
+      : sessionView === 'agents' ? '실행 중인 에이전트가 없습니다. + 로 Claude·Codex 세션을 엽니다.'
+      : '열린 터미널이 없습니다. + 로 터미널을 엽니다.';
+    nodes.push(empty);
+  }
+  // 활성 터미널이 현재 필터 밖에 있으면 포커스를 빼앗지 않고 필터 해제 동작을 제공한다(Phase 6A).
+  // B7: 보기 전환(에이전트·셸)만으로 빠진 것은 '필터 밖' 안내를 띄우지 않는다(빈 상태 문구와 함께 모순되게 나왔다).
+  const userFiltering = Boolean(projectFilter || terminalStateFilter !== 'all' || query);
+  if (userFiltering && activePane && !ordered.some(it => it.id === activePane.id)) {
+    const notice = document.createElement('div');
+    notice.className = 'sidebar-filter-notice';
+    notice.dataset.key = 'active-filtered-out';
+    const msg = document.createElement('span');
+    msg.textContent = '활성 터미널이 필터 밖에 있습니다';
+    const clearBtn = document.createElement('button');
+    clearBtn.type = 'button';
+    clearBtn.className = 'ghost';
+    clearBtn.textContent = '필터 해제';
+    clearBtn.onclick = () => {
+      if (sessionView !== 'projects') byId('session-views').firstElementChild.click();
+      projectFilter = '';
+      setTerminalStateFilter('all');
+      const searchEl = byId('project-search');
+      if (searchEl && searchEl.value) searchEl.value = '';
+      tasksSidebar();
+    };
+    notice.append(msg, clearBtn);
+    nodes.unshift(notice);
+  }
+  if (window.hermitInbox?.isOpen?.()) {
+    window.hermitInbox.syncFromItems(all);
+    window.hermitInbox.renderInboxInto(rowsHost, {
+      onClose: () => tasksSidebar(),
+      onJump: ev => {
+        const match = all.find(it => it.id === ev.sessionId);
+        if (match) goToTerminal(match);
+      }
+    });
+    return;
+  }
+  syncSidebarRows(rowsHost, nodes);
+  if (focusedRow && !rowsHost.contains(focusedRow)) rowsHost.querySelector('[data-terminal-row="' + CSS.escape(focusedRow.dataset.terminalRow) + '"] .terminal-row-main')?.focus({ preventScroll: true });
+  const totalProjects = countProjects(all);
+  // 채팅 항목(B10)은 응답 필요·프로젝트 집계에는 들어가지만, 터미널 개수·외부 상태 목록·좁은 막대에서는 뺀다(채팅은 따로 센다).
+  const termAll = all.filter(item => !item.isChat);
+  updateSessionViewCounts(termAll, allActiveChats, totalProjects);
+  updateAttentionBanner(all);
+  const countEl = byId('terminal-count');
+  countEl.dataset.projectCount = String(totalProjects);
+  countEl.dataset.terminalCount = String(termAll.length);
+  // B7: 에이전트·셸 보기에서도 구역 제목이 '프로젝트 N'으로 남던 문제. 보기에 맞는 제목과 개수를 보인다.
+  const viewCount = sessionView === 'agents' ? termAll.filter(item => item.agent !== 'shell').length + allActiveChats.length
+    : sessionView === 'shells' ? termAll.filter(item => item.agent === 'shell').length : 0;
+  countEl.textContent = sessionView === 'agents' ? '에이전트   ' + viewCount
+    : sessionView === 'shells' ? '셸   ' + viewCount
+    : viewMode === 'spaces' ? '프로젝트   ' + totalProjects : '터미널   ' + termAll.length;
+  countEl.title = '터미널 ' + termAll.length + '개 · 채팅 ' + (window.hermitAgentChat?.activeChats.size || 0) + '개';
+  const filter = byId('terminal-state-filter');
+  const heading = countEl.parentElement;
+  if (filter.dataset.single === 'true' && !filter.hidden) {
+    if (filter.parentElement !== heading) countEl.after(filter);
+  } else if (filter.parentElement === heading) rowsHost.before(filter);
+  // §3.4: 대기 상태가 하나라도 있으면 진행 링 대비를 낮춰 대기 우선순위를 지킨다.
+  document.documentElement.dataset.hasWaiting = String(all.some(item => item.state === 'waiting'));
+  renderProjects(all);
+  renderCompactRail(termAll);
+  pushStatusSnapshot(model.sortTerminals(model.filterTerminals(termAll, model.listPrefs.get())));
+  // 오른쪽 머리줄·글로벌 승인 바·컴포저 큐도 같은 상태를 본다.
+  window.hermitReviewHeader?.schedule();
+  window.hermitApprovalDock?.sync?.();
+  window.hermitComposerDock?.onStateChange?.();
+}
+
+function chatSidebarRow(tab) {
+  const row = document.createElement('div');
+  row.className = 'terminal-row terminal-row-2l';
+  row.dataset.key = tab.id;
+  row.dataset.current = String(workAreaFor()?.current === tab);
+  const main = button('', () => activateWorkAreaTab(tab));
+  main.className = 'terminal-row-main';
+  const line = document.createElement('span');
+  line.className = 'terminal-row-line';
+  const title = document.createElement('span');
+  title.className = 'terminal-agent';
+  title.textContent = tab.name.split(' · ')[0];
+  main.title = tab.name;
+  const icon = window.hermitGlyphs?.agentTile(tab.provider,{size:18,tile:true,chat:true});
+  if (icon) line.append(icon);
+  line.append(title);
+  // B10: 터미널 줄처럼 상태 기호와 상태 글자를 보인다('네이티브 채팅'만 보이던 것).
+  const item = chatItemFor(tab);
+  const state = item?.state ?? 'idle';
+  row.dataset.state = state;
+  if (item?.unseen) row.dataset.unseen = 'true';
+  if (state !== 'idle' && typeof stateGlyph === 'function') line.append(stateGlyph(state, state === 'waiting' ? 'approval' : state));
+  const sub = document.createElement('span');
+  sub.className = 'terminal-row-sub';
+  sub.textContent = [hermitAgents.name(tab.provider), '채팅', state !== 'idle' ? chatStateTexts[state] : ''].filter(Boolean).join(' · ');
+  main.append(line,sub);
+  row.append(main);
+  return row;
+}
+
+function buildSpaceTreeNodes(ordered, { filtering = false, chats = [] } = {}) {
+  const spaceApi = window.hermitSpaceMeta;
+  const model = window.hermitTerminalModel;
+  const groups = spaceApi.groupBySpace(ordered);
+  for (const tab of chats) {
+    const folder = tab.cwd || '';
+    const key = projectKey(folder);
+    let group = groups.find(g => projectKey(g.folder || '') === key);
+    if (!group) {
+      group = { key:'folder:' + key, project:projectNameOf(folder) || '채팅', folder, items:[], counts:{}, topRank:99 };
+      groups.push(group);
+    }
+    (group.chats ??= []).push(tab);
+  }
+  // 필터가 없을 때는 등록해 둔 빈 프로젝트 폴더도 Spaces 트리에 함께 보여 [+]로 바로 터미널을 열 수 있게 한다.
+  if (!filtering) {
+    const seenKeys = new Set(groups.map(g => g.folder ? projectKey(g.folder) : g.key));
+    for (const folder of projectFolders) {
+      const k = projectKey(folder);
+      if (removedProjects.has(k) || seenKeys.has(k)) continue;
+      seenKeys.add(k);
+      groups.push({ key: 'folder:' + k, project: projectNameOf(folder), folder, items: [], counts: {}, topRank: 99 });
+    }
+  }
+  // 긴급 상태(대기·실패 등 topRank)를 최우선으로 유지하고, 같은 등급 안에서는 고정(★)된 Space를 먼저 배치한다.
+  groups.sort((a, b) => {
+    const ka = a.folder ? projectKey(a.folder) : a.key;
+    const kb = b.folder ? projectKey(b.folder) : b.key;
+    const rankDiff = a.topRank - b.topRank;
+    if (rankDiff !== 0) return rankDiff;
+    const pinDiff = Number(Boolean(spaceApi.get(kb)?.pinned)) - Number(Boolean(spaceApi.get(ka)?.pinned));
+    if (pinDiff !== 0) return pinDiff;
+    return a.project.localeCompare(b.project, 'ko');
+  });
+  const displayLabels = model.projectLabels ? model.projectLabels(groups) : groups.map(g => g.project);
+  const out = [];
+  for (let gi = 0; gi < groups.length; gi++) {
+    const group = { ...groups[gi], displayLabel: displayLabels[gi] || groups[gi].project };
+    const metaKey = group.folder ? projectKey(group.folder) : group.key;
+    const custom = spaceApi.get(metaKey);
+    const headInfo = group.folder ? gitHeadFor(group.folder) : null;
+    const topState = model.stateOrder.find(st => group.counts[st]) ?? 'idle';
+    const folded = !filtering && foldedProjects.has(metaKey);
+
+    const head = window.hermitSidebarProjectHead
+      ? window.hermitSidebarProjectHead.renderSpaceHead({
+        group, metaKey, custom, headInfo, topState, folded,
+        onToggle: () => {
+          const isEmpty = group.items.length === 0 && !(group.chats?.length);
+          if (isEmpty) {
+            openEmptyProjectKey = openEmptyProjectKey === metaKey ? null : metaKey;
+            tasksSidebar();
+            return;
+          }
+          if (foldedProjects.has(metaKey)) foldedProjects.delete(metaKey);
+          else foldedProjects.add(metaKey);
+          saveFoldedProjects();
+          tasksSidebar();
+        },
+        onSpawn: () => newShellTab(group.folder, workAreaFor()),
+        onWorktree: () => openLaunchDialog(workAreaFor(), group.folder, { worktree: true }),
+        onMore: moreEl => {
+          const rect = moreEl.getBoundingClientRect();
+          showProjectMenu(metaKey, group.folder, group.project, rect.right - 200, rect.bottom + 2);
+        },
+        onContextMenu: event => {
+          event.preventDefault();
+          if (group.folder) showProjectMenu(metaKey, group.folder, group.project, event.clientX, event.clientY);
+        }
+      })
+      : (() => {
+        const el = document.createElement('div');
+        el.className = 'space-group-head';
+        el.dataset.spaceHead = metaKey;
+        el.dataset.folded = String(folded);
+        return el;
+      })();
+    out.push(head);
+    const isEmpty = group.items.length === 0 && !(group.chats?.length);
+    if (isEmpty && openEmptyProjectKey === metaKey && group.folder) {
+      const box = document.createElement('div');
+      box.className = 'space-empty-actions';
+      box.dataset.key = 'empty-actions-' + metaKey;
+      const cap = document.createElement('span');
+      cap.textContent = '열린 세션 없음 · 이 폴더에서 바로 시작';
+      const rowBtns = document.createElement('div');
+      rowBtns.className = 'space-empty-actions-row';
+      const shBtn = document.createElement('button');
+      shBtn.type = 'button';
+      shBtn.textContent = '새 셸';
+      shBtn.onclick = () => newShellTab(group.folder, workAreaFor());
+      const codexBtn = document.createElement('button');
+      codexBtn.type = 'button';
+      codexBtn.textContent = 'Codex';
+      codexBtn.onclick = () => openWorkspace(group.folder, 'codex', undefined, localStorage.getItem('agent-exe-codex') || undefined, workAreaFor());
+      const claudeBtn = document.createElement('button');
+      claudeBtn.type = 'button';
+      claudeBtn.textContent = 'Claude Code';
+      claudeBtn.onclick = () => openWorkspace(group.folder, 'claude', undefined, localStorage.getItem('agent-exe-claude') || undefined, workAreaFor());
+      rowBtns.append(shBtn, codexBtn, claudeBtn);
+      box.append(cap, rowBtns);
+      out.push(box);
+    } else if (!folded) {
+      for (const chat of group.chats || []) out.push(chatSidebarRow(chat));
+      for (const node of groupPipelineRows(group.items)) {
+        if (node.classList?.contains('terminal-row')) node.dataset.inSpace = 'true';
+        out.push(node);
+      }
+    }
+  }
+  return out;
+}
+
+function renderCompactRail(allItems) {
+  const rail = byId('compact-rail');
+  const spaceApi = window.hermitSpaceMeta;
+  if (!rail || !spaceApi) return;
+  const pack = window.hermitIconPack?.getPack?.() ?? 'sharp-svg';
+  const groups = spaceApi.groupBySpace(allItems);
+  const current = currentPane();
+  const nodes = groups.map(group => {
+    const metaKey = group.folder ? projectKey(group.folder) : group.key;
+    const custom = spaceApi.get(metaKey);
+    const btn = button('', () => {
+      const first = group.items[0];
+      if (first) goToTerminal(first);
+    });
+    btn.className = 'compact-rail-btn';
+    if (pack === 'sharp-svg') setPanelIconSvg(btn, spaceApi.resolveSpaceIcon(custom, 'sharp-svg'));
+    else btn.textContent = spaceApi.resolveSpaceIcon(custom, pack);
+    if (custom?.color) btn.style.color = custom.color;
+    btn.dataset.active = String(group.items.some(it => it.pane && it.pane === current));
+    btn.title = group.project + ' (' + group.items.length + ')';
+    const topState = group.items[0]?.state;
+    if (topState && topState !== 'idle') {
+      const dot = document.createElement('span');
+      dot.className = 'compact-rail-dot';
+      dot.dataset.state = topState;
+      btn.append(dot);
+    }
+    return btn;
+  });
+  const addBtn = button('', () => {
+    if (typeof window.openQuickLauncher === 'function') window.openQuickLauncher();
+    else openLaunchDialog();
+  });
+  addBtn.className = 'compact-rail-btn';
+  setPanelIcon(addBtn, 'plus');
+  addBtn.title = '새 터미널 열기';
+  nodes.push(addBtn);
+  rail.replaceChildren(...nodes);
+}
+
+function openSpaceCustomizer(key, name) {
+  const spaceApi = window.hermitSpaceMeta;
+  if (!spaceApi) return;
+  const pack = window.hermitIconPack?.getPack?.() ?? 'sharp-svg';
+  const content = toolDialog('Space 꾸미기 · ' + name);
+  const iconGrid = document.createElement('div');
+  iconGrid.className = 'space-picker-grid';
+  const renderIcons = () => {
+    const current = spaceApi.get(key)?.icon || 'folder';
+    iconGrid.replaceChildren(...spaceApi.spaceIcons.map(entry => {
+      const btn = button('', () => { spaceApi.set(key, { icon: entry.id }); renderIcons(); tasksSidebar(); });
+      if (pack === 'sharp-svg') setPanelIconSvg(btn, entry.svg || 'folder');
+      else btn.textContent = pack === 'ascii' ? entry.ascii : entry.glyph;
+      btn.className = 'space-picker-cell';
+      btn.title = entry.label;
+      btn.setAttribute('aria-pressed', String(current === entry.id));
+      return btn;
+    }));
+  };
+  const colorRow = document.createElement('div');
+  colorRow.className = 'space-color-row';
+  const renderColors = () => {
+    const current = spaceApi.get(key)?.color || '';
+    colorRow.replaceChildren(...spaceApi.spaceColors.map(hex => {
+      const btn = button(hex ? '' : '×', () => { spaceApi.set(key, { color: hex }); renderColors(); tasksSidebar(); });
+      btn.className = 'space-color-dot';
+      btn.title = hex || '기본 색';
+      if (hex) btn.style.background = hex;
+      btn.setAttribute('aria-pressed', String(current === hex));
+      return btn;
+    }));
+  };
+  renderIcons();
+  renderColors();
+  const h1 = document.createElement('p');
+  h1.className = 'tool-muted';
+  h1.textContent = '아이콘';
+  const h2 = document.createElement('p');
+  h2.className = 'tool-muted';
+  h2.textContent = '배지 색상';
+  content.append(h1, iconGrid, h2, colorRow);
+}
+
+// 사이드바 트리 보기 ↔ 긴급 상태 우선순위 보기. 예전에는 숨긴 '트리' 단추에만 있어 닿을 수 없었다(꾸미기 2차 분석). 명령 팔레트에서 부른다.
+function toggleSidebarView() {
+  const spaceApi = window.hermitSpaceMeta;
+  if (!spaceApi) return;
+  const next = spaceApi.getMode().view === 'spaces' ? 'priority' : 'spaces';
+  spaceApi.setMode({ view: next });
+  tasksSidebar();
+  toast(next === 'spaces' ? '사이드바: 프로젝트 트리 보기' : '사이드바: 긴급 상태 우선순위 보기', { kind: 'info', timeout: 1800 });
+}
+
+function cycleSidebarRail() {
+  const panel = byId('workspaces-panel');
+  const collapsed = panel.dataset.collapsed === 'true';
+  const compact = document.body.classList.contains('compact-workspaces-panel');
+  if (!collapsed && !compact) {
+    document.body.classList.add('compact-workspaces-panel');
+    window.hermitSpaceMeta?.setMode({ rail: 'compact' });
+    scheduleFit();
+  } else if (compact) {
+    document.body.classList.remove('compact-workspaces-panel');
+    toggleSidebar('workspaces-panel', true);
+    window.hermitSpaceMeta?.setMode({ rail: 'hidden' });
+  } else {
+    document.body.classList.remove('compact-workspaces-panel');
+    toggleSidebar('workspaces-panel', false);
+    window.hermitSpaceMeta?.setMode({ rail: 'expanded' });
+  }
+}
+window.cycleSidebarRail = cycleSidebarRail;
+window.scheduleTerminalList = () => scheduleSidebarRuns();
+// 앱 밖 `hermit status`(main/status-pipe.cjs)가 읽을 목록: 왼쪽 목록과 같은 항목·순서(목록 설정의 거르기까지, 검색·프로젝트 거르기는 빼고).

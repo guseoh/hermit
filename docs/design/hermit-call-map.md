@@ -92,7 +92,7 @@
 |`artifact-remove`|invoke|artifactRemove|main/ipc/artifacts.cjs|—|renderer/views/artifacts.mjs|
 |`artifact-save`|invoke|artifactSave|main/ipc/artifacts.cjs|—|renderer/views/artifacts.mjs|
 |`attachment-save`|invoke|saveAttachment|main.cjs|—|renderer/core/pty-bridge.mjs, renderer/views/composer-bar.mjs, renderer/views/media-view.mjs|
-|`auto-update`|invoke|setAutoUpdate|main.cjs|—|workspace.js|
+|`auto-update`|invoke|setAutoUpdate|main.cjs|—|renderer/workspace/menus.js|
 |`cap-forget`|invoke|capForget|main/ipc/cap.cjs|—|renderer/views/chat-tab.mjs|
 |`cap-pane-add`|invoke|capPaneAdd|main/ipc/cap.cjs|—|renderer/agents/dag-runner.mjs|
 |`chat-abort`|invoke|chatAbort|main/ipc/chat.cjs|—|renderer/views/chat-tab.mjs|
@@ -101,29 +101,29 @@
 |`chat-live`|invoke|chatLive|main/ipc/chat.cjs|—|—|
 |`chat-replay`|invoke|chatReplay|main/ipc/chat.cjs|—|renderer/views/chat-tab.mjs|
 |`chat-send`|invoke|chatSend|main/ipc/chat.cjs|—|renderer/views/chat-tab.mjs|
-|`checkpoint-clear`|invoke|checkpointClear|main.cjs|—|workspace.js|
+|`checkpoint-clear`|invoke|checkpointClear|main.cjs|—|renderer/workspace/layout.js|
 |`checkpoint-create`|invoke|checkpointCreate|main.cjs|—|renderer.js, renderer/agents/turns-queue.mjs, renderer/views/chat-tab.mjs, renderer/views/compare.mjs|
-|`checkpoint-preview`|invoke|checkpointPreview|main.cjs|—|renderer/agents/turns-queue.mjs, renderer/views/changes-session.mjs, renderer/views/chat-tab.mjs, workspace.js|
+|`checkpoint-preview`|invoke|checkpointPreview|main.cjs|—|renderer/agents/turns-queue.mjs, renderer/views/changes-session.mjs, renderer/views/chat-tab.mjs, renderer/workspace/handoff.js|
 |`checkpoint-restore`|invoke|checkpointRestore|main.cjs|—|renderer/agents/turns-queue.mjs, renderer/git/changes-extra.mjs, renderer/git/hunk-stage.mjs, renderer/views/chat-tab.mjs|
 |`claude-help`|invoke|claudeHelp|main.cjs|—|renderer.js|
 |`claude-usage-scan`|invoke|claudeUsageScan|main/ipc/claude-usage.cjs|—|renderer/views/agent-usage.mjs|
 |`clipboard-read`|invoke|readClipboard|main.cjs|—|renderer/core/chat-bridge.mjs, renderer/core/terminal-config.mjs|
 |`close-terminal`|invoke|close|main.cjs|—|renderer.js|
-|`close-to-tray`|invoke|setCloseToTray|main.cjs|—|workspace.js|
+|`close-to-tray`|invoke|setCloseToTray|main.cjs|—|renderer/workspace/menus.js|
 |`codex-models`|invoke|codexModels|main.cjs|—|—|
 |`codex-rate-limits`|event|onCodexRateLimits|—|main.cjs|—|
 |`codex-usage`|invoke|codexUsage|main.cjs|—|—|
 |`compare-merge-files`|invoke|compareMergeFiles|main/ipc/compare-merge.cjs|—|renderer/views/compare.mjs|
 |`control-audit`|invoke|controlAudit|main.cjs|—|renderer/views/settings-hub.mjs|
-|`control-get`|invoke|controlGet|main.cjs|—|workspace.js|
-|`control-set`|invoke|controlSet|main.cjs|—|workspace.js|
+|`control-get`|invoke|controlGet|main.cjs|—|renderer/workspace/sidebar-status.js|
+|`control-set`|invoke|controlSet|main.cjs|—|renderer/workspace/sidebar-status.js|
 |`control-token-revoke`|invoke|controlTokenRevoke|main.cjs|—|renderer/views/settings-hub.mjs|
 |`control-tokens`|invoke|controlTokens|main.cjs|—|renderer/views/settings-hub.mjs|
 |`conversation-delete`|invoke|conversationDelete|main/ipc/conversations.cjs|—|renderer/views/chat-tab.mjs|
 |`conversation-list`|invoke|conversationList|main/ipc/conversations.cjs|—|renderer/views/chat-tab.mjs, renderer/views/issue-list.mjs|
 |`conversation-load`|invoke|conversationLoad|main/ipc/conversations.cjs|—|renderer/views/chat-tab.mjs, renderer/views/dag-view.mjs, renderer/views/issue-list.mjs, renderer/views/pr-links.mjs|
 |`conversation-save`|invoke|conversationSave|main/ipc/conversations.cjs|—|renderer/views/chat-tab.mjs|
-|`copy`|invoke|copy|main.cjs|—|panels.js, renderer.js, renderer/core/chat-bridge.mjs, renderer/core/markdown.mjs 외 19|
+|`copy`|invoke|copy|main.cjs|—|panels.js, renderer.js, renderer/core/chat-bridge.mjs, renderer/core/markdown.mjs 외 23|
 |`dag-fetch-pr-head`|invoke|dagFetchPrHead|main/ipc/dag.cjs|—|renderer/views/pr-links.mjs|
 |`dag-inspect-merge`|invoke|dagInspectMerge|main/ipc/dag.cjs|—|renderer/agents/dag-runner.mjs|
 |`dag-integrate`|invoke|dagIntegrate|main/ipc/dag.cjs|—|renderer/agents/dag-runner.mjs|
@@ -137,8 +137,8 @@
 |`diagnostics-text`|invoke|diagnosticsText|main/ipc/diagnostics.cjs|—|renderer/views/settings-hub.mjs|
 |`editor-open`|invoke|editorOpen|main.cjs|—|renderer/views/files.mjs|
 |`editors-list`|invoke|editorsList|main.cjs|—|renderer/views/files.mjs|
-|`external-action`|event|onExternalAction|—|main.cjs|workspace.js|
-|`external-close`|event|onExternalClose|—|main.cjs|workspace.js|
+|`external-action`|event|onExternalAction|—|main.cjs|renderer/workspace/sidebar-status.js|
+|`external-close`|event|onExternalClose|—|main.cjs|renderer/workspace/sidebar-status.js|
 |`files-list`|invoke|filesList|main.cjs|—|renderer/views/files.mjs|
 |`files-open-default`|invoke|filesOpenDefault|main.cjs|—|renderer/views/media-view.mjs|
 |`files-read`|invoke|filesRead|main.cjs|—|renderer/views/files.mjs|
@@ -152,32 +152,32 @@
 |`git-blob`|invoke|gitBlob|main/ipc/git-extra.cjs|—|renderer/views/binary-diff.mjs, renderer/views/media-view.mjs|
 |`git-branch-commits`|invoke|gitBranchCommits|main/ipc/git-extra.cjs|—|—|
 |`git-branches`|invoke|gitBranches|main/ipc/git-extra.cjs|—|renderer/git/git-statusbar.mjs, renderer/views/composer-bar.mjs|
-|`git-changed`|event|onGitChanged|—|main.cjs|renderer/git/git-statusbar.mjs, workspace.js|
+|`git-changed`|event|onGitChanged|—|main.cjs|renderer/git/git-statusbar.mjs, renderer/workspace/review.js, renderer/workspace/sidebar-rows.js|
 |`git-checkout`|invoke|gitCheckout|main/ipc/git-extra.cjs|—|renderer/git/git-statusbar.mjs|
 |`git-commit`|invoke|gitCommit|main.cjs|—|renderer/git/commit-box.mjs|
 |`git-commit-details`|invoke|gitCommitDetails|main.cjs|—|workbench-tools.js|
 |`git-create-worktree`|invoke|gitCreateWorktree|main.cjs|—|workbench-tools.js|
-|`git-diff`|invoke|gitDiff|main.cjs|—|renderer/views/composer-bar.mjs, renderer/views/diff-tabs.mjs, workspace.js|
+|`git-diff`|invoke|gitDiff|main.cjs|—|renderer/views/composer-bar.mjs, renderer/views/diff-tabs.mjs, renderer/workspace/review.js|
 |`git-discard`|invoke|gitDiscard|main/ipc/git-extra.cjs|—|renderer/git/changes-extra.mjs|
 |`git-fetch`|invoke|gitFetch|main/ipc/git-extra.cjs|—|renderer/git/git-statusbar.mjs|
-|`git-file-history`|invoke|gitFileHistory|main.cjs|—|workspace.js|
+|`git-file-history`|invoke|gitFileHistory|main.cjs|—|renderer/workspace/review.js|
 |`git-graph-apply`|invoke|gitGraphApply|main/ipc/git-overview.cjs|—|renderer/git/commit-graph.mjs|
 |`git-graph-branch`|invoke|gitGraphBranch|main/ipc/git-overview.cjs|—|renderer/git/commit-graph.mjs|
 |`git-graph-compare`|invoke|gitGraphCompare|main/ipc/git-overview.cjs|—|renderer/git/commit-graph.mjs|
 |`git-graph-log`|invoke|gitGraphLog|main/ipc/git-overview.cjs|—|renderer/git/commit-graph.mjs|
-|`git-head`|invoke|gitHead|main/ipc/git-head.cjs|—|workspace.js|
+|`git-head`|invoke|gitHead|main/ipc/git-head.cjs|—|renderer/workspace/sidebar-rows.js|
 |`git-identity`|invoke|gitIdentity|main/ipc/git-overview.cjs|—|renderer/git/commit-box.mjs, renderer/git/git-overview.mjs, renderer/git/git-statusbar.mjs, renderer/views/settings-hub.mjs|
 |`git-issue-view`|invoke|gitIssueView|main/ipc/git-issues.cjs|—|renderer/views/issue-list.mjs|
 |`git-issues`|invoke|gitIssues|main/ipc/git-issues.cjs|—|renderer/views/issue-list.mjs|
-|`git-line-blame`|invoke|gitLineBlame|main.cjs|—|workspace.js|
+|`git-line-blame`|invoke|gitLineBlame|main.cjs|—|renderer/workspace/review.js|
 |`git-list-files`|invoke|gitListFiles|main.cjs|—|renderer/views/composer-bar.mjs, renderer/views/snippet-palette.mjs, workbench-tools.js|
 |`git-project-summary`|invoke|gitProjectSummary|main/ipc/git-extra.cjs|—|renderer/views/sidebar-project-head.mjs|
 |`git-pull-ff`|invoke|gitPullFf|main/ipc/git-extra.cjs|—|renderer/git/git-statusbar.mjs|
 |`git-push`|invoke|gitPush|main.cjs|—|renderer/agents/dag-runner.mjs, renderer/git/commit-box.mjs, renderer/git/git-statusbar.mjs|
-|`git-repo-prs`|invoke|gitRepoPrs|main/ipc/git-extra.cjs|—|workspace.js|
-|`git-shortstat`|invoke|gitShortstat|main/ipc/git-extra.cjs|—|workspace.js|
+|`git-repo-prs`|invoke|gitRepoPrs|main/ipc/git-extra.cjs|—|renderer/workspace/sessions.js|
+|`git-shortstat`|invoke|gitShortstat|main/ipc/git-extra.cjs|—|renderer/workspace/sessions.js|
 |`git-ssh-check`|invoke|gitSshCheck|main/ipc/git-overview.cjs|—|renderer/git/git-overview.mjs|
-|`git-stage`|invoke|gitStage|main.cjs|—|workspace.js|
+|`git-stage`|invoke|gitStage|main.cjs|—|renderer/workspace/review.js|
 |`git-stage-all`|invoke|gitStageAll|main.cjs|—|renderer/git/commit-box.mjs|
 |`git-staged-diff`|invoke|gitStagedDiff|main/ipc/git-overview.cjs|—|renderer/git/commit-box.mjs|
 |`git-stash-apply`|invoke|gitStashApply|main/ipc/git-extra.cjs|—|renderer/git/changes-extra.mjs|
@@ -185,25 +185,25 @@
 |`git-stash-list`|invoke|gitStashList|main/ipc/git-extra.cjs|—|renderer/git/changes-extra.mjs|
 |`git-stash-pop`|invoke|gitStashPop|main/ipc/git-extra.cjs|—|renderer/git/changes-extra.mjs|
 |`git-stash-push`|invoke|gitStashPush|main/ipc/git-extra.cjs|—|renderer/git/changes-extra.mjs, renderer/git/git-statusbar.mjs|
-|`git-status`|invoke|gitStatus|main.cjs|—|renderer/views/agents-board.mjs, renderer/views/chat-tab.mjs, renderer/views/compare.mjs, renderer/views/composer-bar.mjs 외 2|
+|`git-status`|invoke|gitStatus|main.cjs|—|renderer/views/agents-board.mjs, renderer/views/chat-tab.mjs, renderer/views/compare.mjs, renderer/views/composer-bar.mjs 외 4|
 |`git-undo-last-commit`|invoke|gitUndoLastCommit|main/ipc/git-extra.cjs|—|—|
-|`git-unstage`|invoke|gitUnstage|main.cjs|—|workspace.js|
-|`git-watch`|invoke|gitWatch|main.cjs|—|workspace.js|
+|`git-unstage`|invoke|gitUnstage|main.cjs|—|renderer/workspace/review.js|
+|`git-watch`|invoke|gitWatch|main.cjs|—|renderer/workspace/review.js|
 |`git-worktree-ff`|invoke|gitWorktreeFf|main/ipc/git-overview.cjs|—|renderer/git/worktree-table.mjs|
 |`git-worktree-prune`|invoke|gitWorktreePrune|main/ipc/git-overview.cjs|—|renderer/git/worktree-table.mjs|
 |`git-worktree-remove`|invoke|gitRemoveWorktree|main/ipc/git-overview.cjs|—|renderer/git/worktree-table.mjs, renderer/views/worktree-setup.mjs|
 |`git-worktrees`|invoke|gitWorktreeDetails, gitWorktrees|main.cjs|—|renderer/git/worktree-table.mjs, renderer/views/worktree-setup.mjs, workbench-tools.js|
-|`github-check-log`|invoke|githubCheckLog|main.cjs|—|workspace.js|
+|`github-check-log`|invoke|githubCheckLog|main.cjs|—|renderer/workspace/sessions.js|
 |`github-open`|invoke|githubOpen|main.cjs|—|renderer/git/commit-box.mjs, renderer/git/review-notes-panel.mjs, renderer/views/dag-view.mjs, renderer/views/issue-list.mjs 외 5|
 |`github-pr-create`|invoke|githubPrCreate|main.cjs|—|renderer/agents/dag-runner.mjs, renderer/git/commit-box.mjs|
 |`github-pr-details`|invoke|githubDetails|main.cjs|—|renderer/views/pr-tab.mjs, workbench-tools.js|
 |`github-pr-draft`|invoke|githubPrDraft|main.cjs|—|renderer/git/commit-box.mjs|
-|`github-pr-feedback`|invoke|githubPrFeedback|main.cjs|—|workbench-tools.js, workspace.js|
-|`github-pulls`|invoke|githubPulls|main.cjs|—|renderer/views/pr-links.mjs, workspace.js|
+|`github-pr-feedback`|invoke|githubPrFeedback|main.cjs|—|renderer/workspace/sessions.js, workbench-tools.js|
+|`github-pulls`|invoke|githubPulls|main.cjs|—|renderer/views/pr-links.mjs, renderer/workspace/review.js|
 |`github-review-publish`|invoke|githubReviewPublish|main.cjs|—|renderer/git/review-notes-panel.mjs|
 |`github-review-target`|invoke|githubReviewTarget|main.cjs|—|renderer/git/review-notes-panel.mjs|
 |`handoff-context`|invoke|handoffContext|main/ipc/handoff.cjs|—|renderer/agents/dag-runner.mjs, renderer/agents/delegate.mjs, renderer/agents/messages.mjs, renderer/agents/orchestrator.mjs 외 1|
-|`home`|invoke|home|main.cjs|—|palette.js, panels.js, renderer.js, renderer/views/settings-hub.mjs 외 4|
+|`home`|invoke|home|main.cjs|—|palette.js, panels.js, renderer.js, renderer/views/settings-hub.mjs 외 5|
 |`log-error`|send|logError|main.cjs|—|renderer/core/error-log.js|
 |`logs-open`|invoke|logsOpen|main/ipc/diagnostics.cjs|—|renderer/views/settings-hub.mjs|
 |`mcp-register`|invoke|mcpRegister|main.cjs|—|renderer/views/settings-hub.mjs|
@@ -212,16 +212,16 @@
 |`note-allow-external`|invoke|noteAllowExternal|main/ipc/notes.cjs|—|workbench-tools.js|
 |`note-list`|invoke|noteList|main/ipc/notes.cjs|—|workbench-tools.js|
 |`note-migrate-drafts`|invoke|noteMigrateDrafts|main/ipc/notes.cjs|—|workbench-tools.js|
-|`note-read`|invoke|noteRead|main/ipc/notes.cjs|—|workbench-tools.js, workspace.js|
+|`note-read`|invoke|noteRead|main/ipc/notes.cjs|—|renderer/workspace/handoff.js, renderer/workspace/menus.js, workbench-tools.js|
 |`note-rename`|invoke|noteRename|main/ipc/notes.cjs|—|workbench-tools.js|
 |`note-trash`|invoke|noteTrash|main/ipc/notes.cjs|—|workbench-tools.js|
-|`note-write`|invoke|noteWrite|main/ipc/notes.cjs|—|workbench-tools.js, workspace.js|
+|`note-write`|invoke|noteWrite|main/ipc/notes.cjs|—|renderer/workspace/menus.js, workbench-tools.js|
 |`notes-folder-get`|invoke|notesFolderGet|main/ipc/notes.cjs|—|workbench-tools.js|
 |`notes-folder-pick`|invoke|notesFolderPick|main/ipc/notes.cjs|—|workbench-tools.js|
 |`notes-folder-set`|invoke|notesFolderSet|main/ipc/notes.cjs|—|workbench-tools.js|
-|`notification-open`|event|onNotificationOpen|—|main.cjs|renderer/agents/return-flow.mjs, workspace.js|
+|`notification-open`|event|onNotificationOpen|—|main.cjs|renderer/agents/return-flow.mjs, renderer/workspace/sessions.js|
 |`notify`|invoke|notify|main.cjs|—|renderer.js, renderer/core/output-watcher.mjs|
-|`onboarding-status`|invoke|onboardingStatus|main.cjs|—|renderer/views/settings-hub.mjs, renderer/views/welcome-tui.mjs, workspace.js|
+|`onboarding-status`|invoke|onboardingStatus|main.cjs|—|renderer/views/settings-hub.mjs, renderer/views/welcome-tui.mjs, renderer/workspace/start.js|
 |`open-in-explorer`|invoke|openInExplorer|main/ipc/sessions.cjs|—|panels.js, renderer/core/terminal-config.mjs, renderer/views/files.mjs, renderer/views/settings-hub.mjs 외 3|
 |`open-link`|invoke|openLink|main.cjs|—|renderer/core/chat-bridge.mjs, renderer/core/markdown.mjs, renderer/core/terminal-config.mjs, renderer/views/pdf-view.mjs|
 |`open-local-preview`|invoke|openLocalPreview|main.cjs|—|renderer/views/port-banner.mjs, workbench-tools.js|
@@ -264,45 +264,45 @@
 |`remote-state`|invoke|remoteState|main/ipc/remote.cjs|—|renderer/views/remote-ui.mjs|
 |`remote-test-drop`|invoke|remoteTestDrop|main/ipc/remote.cjs|—|—|
 |`remote-unfollow`|invoke|remoteUnfollow|main/ipc/remote.cjs|—|renderer/views/remote-ui.mjs|
-|`renderer-recovered`|event|onRendererRecovered|—|main.cjs|workspace.js|
+|`renderer-recovered`|event|onRendererRecovered|—|main.cjs|renderer/workspace/menus.js|
 |`resize`|invoke|resize|main.cjs|—|renderer.js|
 |`resource-snapshot`|invoke|resources|main.cjs|—|renderer/views/resources.mjs|
 |`review-diff`|invoke|reviewDiff|main/ipc/review-scope.cjs|—|renderer/views/diff-tabs.mjs|
 |`review-scope`|invoke|reviewScope|main/ipc/review-scope.cjs|—|renderer/views/review-scope.mjs|
-|`run-report`|invoke|runReport|main.cjs|—|renderer.js, workspace.js|
-|`run-seen`|invoke|runSeen|main.cjs|—|workspace.js|
+|`run-report`|invoke|runReport|main.cjs|—|renderer.js, renderer/workspace/sessions.js|
+|`run-seen`|invoke|runSeen|main.cjs|—|renderer/workspace/tasks.js|
 |`run-update`|event|onRunUpdate|—|main.cjs|renderer/agents/deliveries.mjs, renderer/views/agent-usage.mjs, renderer/views/review-header.mjs, renderer/views/settings-hub.mjs 외 1|
 |`runs-list`|invoke|runsList|main.cjs|—|—|
 |`save`|invoke|save|main.cjs|—|renderer.js|
 |`save-markdown-note`|invoke|saveMarkdownNote|main.cjs|—|workbench-tools.js|
-|`scrollback-list`|invoke|scrollbackList|main.cjs|—|workspace.js|
-|`scrollback-load`|invoke|scrollbackLoad|main.cjs|—|workbench-tools.js, workspace.js|
-|`scrollback-save`|invoke|scrollbackSave|main.cjs|—|workspace.js|
-|`service-adopt`|event|onServiceAdopt|—|main.cjs|workspace.js|
+|`scrollback-list`|invoke|scrollbackList|main.cjs|—|renderer/workspace/layout.js|
+|`scrollback-load`|invoke|scrollbackLoad|main.cjs|—|renderer/workspace/layout.js, workbench-tools.js|
+|`scrollback-save`|invoke|scrollbackSave|main.cjs|—|renderer/workspace/layout.js|
+|`service-adopt`|event|onServiceAdopt|—|main.cjs|renderer/workspace/menus.js|
 |`service-attach`|invoke|serviceAttach|main.cjs|—|renderer.js|
-|`service-config`|invoke|serviceConfig|main.cjs|—|workspace.js|
+|`service-config`|invoke|serviceConfig|main.cjs|—|renderer/workspace/menus.js|
 |`service-live`|invoke|serviceLive|main.cjs|—|renderer.js|
-|`service-recovered`|event|onServiceRecovered|—|main.cjs|workspace.js|
-|`service-state`|event, invoke|onServiceState, serviceState|main.cjs|main.cjs|workspace.js|
-|`service-stop-all`|invoke|serviceStopAll|main.cjs|—|workspace.js|
-|`service-warning`|event|onServiceWarning|—|main.cjs|workspace.js|
+|`service-recovered`|event|onServiceRecovered|—|main.cjs|renderer/workspace/menus.js|
+|`service-state`|event, invoke|onServiceState, serviceState|main.cjs|main.cjs|renderer/workspace/menus.js|
+|`service-stop-all`|invoke|serviceStopAll|main.cjs|—|renderer/workspace/menus.js|
+|`service-warning`|event|onServiceWarning|—|main.cjs|renderer/workspace/menus.js|
 |`session-info-update`|event|onSessionInfoUpdate|—|—|renderer/views/session-tracker.mjs|
 |`session-unwatch`|invoke|sessionUnwatch|main/ipc/session-info.cjs|—|renderer/views/session-tracker.mjs|
 |`session-watch`|invoke|sessionWatch|main/ipc/session-info.cjs|—|renderer/views/session-tracker.mjs|
 |`shell-profiles`|invoke|shellProfiles|main/ipc/shells.cjs|—|renderer/core/profiles.mjs|
-|`sleep-mode`|invoke|sleepMode|main.cjs|—|workspace.js|
-|`sleep-state`|event|onSleepState|—|main.cjs|workspace.js|
+|`sleep-mode`|invoke|sleepMode|main.cjs|—|renderer/workspace/start.js|
+|`sleep-state`|event|onSleepState|—|main.cjs|renderer/workspace/start.js|
 |`source-file`|invoke|sourceFile|main.cjs|—|workbench-tools.js|
 |`spawn`|invoke|spawn|main.cjs|—|renderer.js|
 |`state-flush`|invoke|flushState|main.cjs|—|renderer/core/store.mjs|
 |`state-read`|invoke|readState|main.cjs|—|renderer/core/store.mjs|
 |`state-write`|invoke|writeState|main.cjs|—|renderer/core/store.mjs|
-|`status-control`|invoke|statusControl|main.cjs|—|workspace.js|
+|`status-control`|invoke|statusControl|main.cjs|—|renderer/workspace/sidebar-status.js|
 |`status-info`|invoke|statusInfo|main.cjs|—|renderer/views/settings-hub.mjs|
-|`status-snapshot`|send|statusSnapshot|main.cjs|—|workspace.js|
-|`task-legacy-session`|invoke|taskLegacySession|main/ipc/sessions.cjs|—|workspace.js|
-|`task-worktree-create`|invoke|taskWorktreeCreate|main.cjs|—|renderer/views/chat-tab.mjs, workspace.js|
-|`task-worktree-remove`|invoke|taskWorktreeRemove|main.cjs|—|renderer/views/task-manager.mjs, workspace.js|
+|`status-snapshot`|send|statusSnapshot|main.cjs|—|renderer/workspace/sidebar-status.js|
+|`task-legacy-session`|invoke|taskLegacySession|main/ipc/sessions.cjs|—|renderer/workspace/sessions.js|
+|`task-worktree-create`|invoke|taskWorktreeCreate|main.cjs|—|renderer/views/chat-tab.mjs, renderer/workspace/handoff.js, renderer/workspace/sessions.js|
+|`task-worktree-remove`|invoke|taskWorktreeRemove|main.cjs|—|renderer/views/task-manager.mjs, renderer/workspace/layout.js|
 |`terminal-data`|event|onData|—|—|renderer.js|
 |`terminal-exit`|event|onExit|—|main.cjs|renderer.js|
 |`terminal-input`|send|input|main.cjs|—|renderer.js, renderer/core/agent-actions.mjs, renderer/core/prefix-keys.mjs, renderer/core/pty-bridge.mjs 외 8|
@@ -319,7 +319,7 @@
 |`theme:writeUserCss`|invoke|writeUserCss|main/ipc/theme.cjs|—|renderer/views/settings-hub.mjs|
 |`transcript-list`|invoke|transcriptList|main/ipc/transcripts.cjs|—|renderer/views/transcripts.mjs|
 |`transcript-read`|invoke|transcriptRead|main/ipc/transcripts.cjs|—|renderer/views/transcripts.mjs|
-|`tray-state`|invoke|setTrayState|main.cjs|—|workspace.js|
+|`tray-state`|invoke|setTrayState|main.cjs|—|renderer/workspace/tasks.js|
 |`tree-report`|invoke|treeReport|main.cjs|—|renderer/views/compare.mjs|
 |`update-check`|invoke|checkForUpdate|main/ipc/updates.cjs|—|renderer/views/settings-hub.mjs|
 |`update-info`|invoke|updateInfo|main/ipc/updates.cjs|—|renderer/views/settings-hub.mjs, renderer/views/update-notice.mjs|
@@ -343,7 +343,7 @@
 |키|선언·사용 파일|
 |---|---|
 |`agent-workbench-spaces-v1`|renderer/views/composer-bar.mjs|
-|`agent-workbench-tasks-v1`|workspace.js|
+|`agent-workbench-tasks-v1`|renderer/workspace/tasks.js|
 |`hermit-agent-manifests-v1`|renderer/core/agent-detector.mjs|
 |`hermit-agent-policy-v1`|renderer/core/agent-policy.mjs|
 |`hermit-agent-queue-v1`|renderer/agents/turns-queue.mjs|
@@ -360,11 +360,11 @@
 |`hermit-deliveries-v1`|renderer/agents/deliveries.mjs|
 |`hermit-dock-default-v3`|renderer.js|
 |`hermit-floating-notes-rect-v1`|workbench-tools.js|
-|`hermit-folded-spaces-v1`|workspace.js|
+|`hermit-folded-spaces-v1`|renderer/workspace/tasks.js|
 |`hermit-git-identity-v1`|renderer/git/identity-prefs.mjs|
 |`hermit-handoff-prefs-v1`|renderer/agents/quota-watch.mjs|
 |`hermit-inbox-read-v1`|renderer/core/attention-inbox.mjs|
-|`hermit-initial-prompt-v1`|workspace.js|
+|`hermit-initial-prompt-v1`|renderer/workspace/sidebar-status.js|
 |`hermit-keybindings-v1`|renderer/core/keymap.mjs, renderer/views/settings-hub.mjs|
 |`hermit-layout-mode-v1`|renderer/views/layout-modes.mjs|
 |`hermit-long-cmd-v1`|renderer.js|
@@ -389,18 +389,18 @@
 |`hermit-sidebar-mode-v1`|renderer/core/space-meta.mjs|
 |`hermit-snippets-v1`|renderer/views/settings-hub.mjs, renderer/views/snippet-palette.mjs|
 |`hermit-space-meta-v1`|renderer/core/space-meta.mjs, renderer/views/settings-hub.mjs|
-|`hermit-status-control-agents-v1`|workspace.js|
-|`hermit-status-control-v1`|workspace.js|
+|`hermit-status-control-agents-v1`|renderer/workspace/sidebar-status.js|
+|`hermit-status-control-v1`|renderer/workspace/sidebar-status.js|
 |`hermit-statusbar-v1`|renderer/core/statusbar-config.mjs|
 |`hermit-task-meta-v1`|renderer/core/task-meta.mjs|
 |`hermit-terminal-config-v1`|renderer/core/terminal-config.mjs, renderer/views/settings-hub.mjs|
 |`hermit-terminal-list-v1`|renderer/core/terminal-model.mjs, renderer/views/settings-hub.mjs|
-|`hermit-terminal-state-filter-v1`|workspace.js|
+|`hermit-terminal-state-filter-v1`|renderer/workspace/sidebar-rows.js|
 |`hermit-theme-v1`|renderer/core/theme.mjs|
 |`hermit-tui-wheel-hint-v1`|renderer/core/terminal-config.mjs|
 |`hermit-usage-prefs-v1`|renderer/views/agent-usage.mjs|
 |`hermit-watchers-v1`|renderer/core/output-watcher.mjs, renderer/views/settings-hub.mjs|
-|`workbench-chat-settings-v1`|workspace.js|
+|`workbench-chat-settings-v1`|renderer/workspace/menus.js|
 |`workbench-last-terminal-layout-v1`|workbench-tools.js|
 |`workbench-markdown-notes-v1`|workbench-tools.js|
 |`workbench-review-notes-v1`|renderer/git/review-notes-panel.mjs|

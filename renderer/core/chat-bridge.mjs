@@ -238,7 +238,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   // 창으로 돌아왔을 때 클립보드에 새 채팅 주소가 있으면 지금 작업에 연결할지 묻는다(같은 주소는 한 번만).
   let offered = sessionStorage.getItem('hermit-chat-offered') ?? '';
   window.addEventListener('focus', async () => {
-    // 이 모듈은 workspace.js보다 먼저 실행되므로, 시작 중에 온 focus에서는 아직 작업 함수가 없을 수 있다.
+    // 이 모듈은 renderer/workspace보다 먼저 실행되므로, 시작 중에 온 focus에서는 아직 작업 함수가 없을 수 있다.
     if (!settings.detectLinks || typeof window.actionTask !== 'function') return;
     const task = window.actionTask();
     if (!task) return;

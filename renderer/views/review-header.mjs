@@ -1,6 +1,6 @@
 // 오른쪽 검토 패널 맨 위 머리줄(설계 §3.6): 지금 포커스한 터미널 한 줄(상태 기호 · 에이전트 · 프로젝트 · 브랜치)과 ⋯ 메뉴.
 // 메뉴에 노트·작업 메모·검증·채팅·PR·이어받기·경로 복사를 모은다. 검증 결과가 있을 때만 둘째 줄에 보인다.
-// 전역 스크립트(workspace.js·workbench-tools.js)의 함수(actionTask, runtime, chooseTask, openReview, newNote 등)를 쓴다.
+// 전역 스크립트(renderer/workspace·workbench-tools.js)의 함수(actionTask, runtime, chooseTask, openReview, newNote 등)를 쓴다.
 
 // 검증 결과 한 줄. 기록이 없으면 '검증 기록 없음'.
 // stale: 검증한 뒤 작업 트리가 바뀌었으면 true(결과가 지금 코드의 근거가 아니다).

@@ -69,7 +69,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const termCfg = window.hermitTerminalConfig?.get?.();
     const scheme = resolveScheme(termCfg?.scheme ?? 'auto', appTheme);
     const paletteColors = ANSI_8_KEYS.map(k => scheme.colors?.[k]).filter(Boolean);
-    const projectCount = typeof spaces !== 'undefined' && Array.isArray(spaces) ? spaces.length : 0;
+    const projectCount = typeof countProjects === 'function' ? countProjects() : 0;
     const worktreeCount = typeof tasks !== 'undefined' && Array.isArray(tasks)
       ? tasks.filter(t => t?.worktree).length
       : 0;

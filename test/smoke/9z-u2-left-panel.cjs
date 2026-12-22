@@ -206,7 +206,7 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
       assert.deepEqual(visibleChips, ['working', 'waiting'], 'B5: 0인 칩 숨김 · ' + JSON.stringify(diag));
     }
     const chipHeight = await evaluate('Math.round(document.querySelector("#terminal-state-filter .state-chip-tile:not([hidden])").getBoundingClientRect().height)');
-    // v4 디자인(workspace-v4.css)에서 상태 칩은 26px 한 줄 칩이다.
+    // v4 디자인(sidebar.css)에서 상태 칩은 26px 한 줄 칩이다.
     assert.equal(chipHeight, 26);
 
     // 3) B1: 상태 슬롯이 왼쪽 16px 고정 칸(에이전트 마크 앞)이고, 주목/작업 행 2개만 SVG 아이콘이 보인다.
@@ -237,7 +237,7 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
         rowHeight: Math.round(claudeRow.querySelector('.terminal-row-main').getBoundingClientRect().height)
       };
     })()`);
-    // v4 디자인(workspace-v4.css): 상태 표시는 에이전트 마크 모서리에 겹친 13px 배지다.
+    // v4 디자인(sidebar.css): 상태 표시는 에이전트 마크 모서리에 겹친 13px 배지다.
     assert.equal(slotCheck.glyphOnTile, true, 'B1: 상태 배지가 에이전트 마크 위에 겹친다');
     assert.equal(slotCheck.glyphWidth, 13, 'B1: 상태 배지는 13px');
     assert.equal(slotCheck.claudeDisplayState, 'approval');

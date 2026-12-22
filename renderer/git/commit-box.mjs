@@ -1,5 +1,5 @@
 // 커밋 상자: 스테이지, AI 커밋 메시지, 커밋, 푸시, PR 만들기(변경 검토 패널 아래).
-// workspace.js에서 옮겼다. 기존 전역 스크립트의 함수(byId, api, refreshGit, confirmAction 등)를 그대로 쓰고,
+// renderer/workspace에서 옮겼다. 기존 전역 스크립트의 함수(byId, api, refreshGit, confirmAction 등)를 그대로 쓰고,
 // 바깥에서 부르는 함수만 window로 내보낸다. 상태(commitState)는 이 모듈 안에만 두고 읽기 함수로 알려 준다.
 const commitDrafts = new Map();
 // 커밋 메시지 칸을 펼친 저장소. 요청할 때만 펼치고, 접었다 열거나 작업을 바꿔도 초안(commitDrafts)은 남는다.
@@ -443,7 +443,7 @@ function renderCommitChecks() {
 }
 document.addEventListener('hermit-git-identity-prefs', () => refreshCommitIdentity(true));
 
-// workspace.js의 refreshGit·변경 목록 스테이지 버튼·리뷰 노트가 쓴다.
+// renderer/workspace의 refreshGit·변경 목록 스테이지 버튼·리뷰 노트가 쓴다.
 window.renderCommitBox = renderCommitBox;
 window.runGitAction = runGitAction;
 window.currentCommitState = () => commitState;

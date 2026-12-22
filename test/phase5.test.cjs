@@ -161,7 +161,7 @@ test('에이전트 간 메시지: 붙여 넣는 글, 답장 글, 받은 턴이 �
 
 test('Codex 0.174 세션 기록: output_text 답, task_complete 마지막 답, 4KB 넘는 첫 줄의 cwd로 세션 찾기', async () => {
   const { parseCodexJsonlText, findCodexTranscript, collectHandoffContext } = require('../main/handoff-context.cjs');
-  const cwd = 'C:\work\demo';
+  const cwd = 'C:\\work\\demo';
   const thread = '01a245f7-ca9d-7d23-a4f5-5e866fc99724';
   const lines = [
     { type: 'session_meta', payload: { id: thread, cwd, base_instructions: 'x'.repeat(9000) } },
@@ -180,7 +180,7 @@ test('Codex 0.174 세션 기록: output_text 답, task_complete 마지막 답, 4
   const file = path.join(dir, `rollout-2026-12-05T20-29-57-${thread}.jsonl`);
   fs.writeFileSync(file, lines + '\n');
   assert.equal(await findCodexTranscript(cwd, '', home), file, '첫 줄이 4KB를 넘어도 cwd로 찾는다');
-  assert.equal(await findCodexTranscript('C:\other', '', home), null);
+  assert.equal(await findCodexTranscript('C:\\other', '', home), null);
   const context = await collectHandoffContext({ cwd, provider: 'codex', threadId: thread, codexHomeDir: home });
   assert.equal(context.lastAssistantSummary, '답 하나');
   fs.rmSync(home, { recursive: true, force: true });

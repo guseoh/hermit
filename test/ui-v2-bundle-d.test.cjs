@@ -32,7 +32,7 @@ test('D1: 분류는 정렬 상태를 지키고 글자만 바꾼다(백그라운�
 });
 
 test('D1: paneItem이 화면 신호를 넘기고 감지기는 변경 때 목록을 다시 그린다', () => {
-  const ws = read('workspace.js');
+  const ws = require('./workspace-source.cjs').source();
   assert.match(ws, /interrupted: Boolean\(pane\.screenInterrupted\),/);
   assert.match(ws, /backgroundTasks: pane\.screenBackground \?\? 0,/);
   const det = read('renderer/core/agent-detector.mjs');
@@ -88,7 +88,7 @@ test('D2·D3: 실행 지도는 파이프라인에도 열리고, 진행 배지는
 
 test('D4: 경쟁 실행 진입점, 합치기 전 체크포인트, 안 고른 worktree 정리', () => {
   assert.match(read('palette.js'), /경쟁 실행 \(Claude vs Codex\)…'[^\n]*presetId: 'parallel-compare-verify'/);
-  assert.match(read('workspace.js'), /\['경쟁 실행 \(Claude vs Codex\)…', \(\) => window\.openOrchestration\?\.\(\{ compose: true, cwd: folder, presetId: 'parallel-compare-verify' \}\)\]/);
+  assert.match(require('./workspace-source.cjs').source(), /\['경쟁 실행 \(Claude vs Codex\)…', \(\) => window\.openOrchestration\?\.\(\{ compose: true, cwd: folder, presetId: 'parallel-compare-verify' \}\)\]/);
   const compare = read('renderer/views/compare.mjs');
   const checkpointAt = compare.indexOf('await api.checkpointCreate(targetCwd, checkpointKey');
   assert.match(compare, /const checkpointKey = \/\^\[0-9a-f\]\{8\}/, '체크포인트 ID는 UUID');
@@ -100,14 +100,13 @@ test('D4: 경쟁 실행 진입점, 합치기 전 체크포인트, 안 고른 wor
   assert.match(read('renderer/agents/orchestrator.mjs'), /id: 'parallel-compare-verify'/);
 });
 
-test('D5: 세대 CSS 파일은 늘지 않고, 채팅 컴포저 포커스는 강조색, 보조 기능은 팔레트에서 찾는다', () => {
-  const lines = file => read(file).split(/\r?\n/).length;
-  assert.ok(lines('renderer/styles/round3.css') <= 111, 'round3.css는 동결(새 규칙 금지)');
-  assert.ok(lines('renderer/styles/workspace-v4.css') <= 344, 'workspace-v4.css는 동결(새 규칙 금지)');
-  assert.match(read('docs/STYLEGUIDE.md'), /\*\*세대 파일 동결\.\*\*/);
-  const v4 = read('renderer/styles/workspace-v4.css');
-  assert.doesNotMatch(v4, /composer-textarea:focus-visible\):before \{ border-color:var\(--agent-working\)/, '포커스 테두리는 작업 중 파랑이 아니라 강조색');
-  assert.match(v4, /composer-textarea:focus-visible\):before \{ border-color:var\(--accent-line\)/);
+test('D5: 세대 CSS 파일은 없고, 채팅 컴포저 포커스는 강조색, 보조 기능은 팔레트에서 찾는다', () => {
+  // 지난 세대를 통째로 덮어쓰던 파일은 영역 파일로 흩었다. 이름에 버전·회차가 붙은 CSS를 다시 만들지 않는다.
+  assert.deepEqual(fs.readdirSync(path.join(__dirname, '../renderer/styles')).filter(name => /round\d|v\d/.test(name)), []);
+  assert.match(read('docs/STYLEGUIDE.md'), /\*\*세대 파일을 만들지 않는다\.\*\*/);
+  const chat = read('renderer/styles/chat-tab.css');
+  assert.doesNotMatch(chat, /composer-textarea:focus-visible\):before \{ border-color:var\(--agent-working\)/, '포커스 테두리는 작업 중 파랑이 아니라 강조색');
+  assert.match(chat, /composer-textarea:focus-visible\):before \{ border-color:var\(--accent-line\)/);
   assert.match(read('renderer/styles/chat-tab.css'), /\.chat-recent-row \{/);
   const palette = read('palette.js');
   for (const label of ['GitHub 이슈 목록', 'Git 활동 히트맵', '감지한 포트를 웹 미리보기로 열기']) assert.ok(palette.includes(label), label);

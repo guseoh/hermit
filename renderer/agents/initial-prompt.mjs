@@ -1,4 +1,4 @@
-// T04 첫 요청(인계 본문) 전달의 차단 판정. workspace.js deliverInitialPrompt가 매 확인·붙여넣기 직전에 부른다.
+// T04 첫 요청(인계 본문) 전달의 차단 판정. renderer/workspace deliverInitialPrompt가 매 확인·붙여넣기 직전에 부른다.
 // 대상 터미널·작업·에이전트·실행이 처음 기대와 다르면 사유를 돌려주고, 호출한 쪽은 타이머·배너를 정리한 뒤 실패로 기록한다.
 //   expected: { launcher, agent(에이전트 실행 여부), runId(처음 본 실행 ID, 없으면 null) }
 export function initialPromptBlock(pane, expected, { live = true, task = null } = {}) {

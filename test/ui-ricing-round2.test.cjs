@@ -165,7 +165,7 @@ test('사이드바: git 아닌 폴더에 뜻 없는 \'—\' 줄이 없고, 숨�
   const html = read('index.html');
   assert.doesNotMatch(html, /toggle-space-view|id="add-workspace"/);
   assert.match(html, /id="nav-add-space"/);
-  const ws = read('workspace.js');
+  const ws = require('./workspace-source.cjs').source();
   assert.match(ws, /^async function addProjectFolder\(\) \{/m);
   assert.match(ws, /^function toggleSidebarView\(\) \{/m);
   assert.doesNotMatch(ws + read('palette.js') + read('renderer/views/welcome-tui.mjs'), /byId\('add-workspace'\)|click\('add-workspace'\)/);
@@ -178,7 +178,7 @@ test('터미널 둘레: 여백 칸(.pane-screen)도 xterm 바탕색이라 테가
 });
 
 test('변경 보기: 350px 어림값을 넘어도 커밋 상자가 밀리면 좁은 모드로 바꾼다', () => {
-  const ws = read('workspace.js');
+  const ws = require('./workspace-source.cjs').source();
   assert.match(ws, /if \(view\.clientHeight - reserved < 350\) \{ setCompact\(true\); return; \}/);
   assert.match(ws, /setCompact\(commitBox\.getBoundingClientRect\(\)\.bottom > view\.getBoundingClientRect\(\)\.bottom \+ 0\.5\);/);
 });

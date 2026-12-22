@@ -4,8 +4,6 @@ const { execFile, spawn } = require('node:child_process');
 const fs = require('node:fs/promises');
 const fsSync = require('node:fs');
 const path = require('node:path');
-const { promisify } = require('node:util');
-const exec = promisify(execFile);
 
 const maxEntries = 2000;
 const maxMatches = 500;

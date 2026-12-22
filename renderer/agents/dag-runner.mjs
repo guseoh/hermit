@@ -314,7 +314,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   const currentPolicy = () => loadPolicy(localStorage, { seedOrder: window.hermitQuotaWatch?.getPrefs?.()?.fallbackOrder ?? null });
-  // workspace.js projectKey와 같은 키(설정의 프로젝트별 덮어쓰기).
+  // renderer/workspace projectKey와 같은 키(설정의 프로젝트별 덮어쓰기).
   const projectKeyOf = cwd => String(cwd ?? '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
 
   async function prepareNode(record, node, attempt) {

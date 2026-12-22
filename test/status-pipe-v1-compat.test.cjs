@@ -42,7 +42,6 @@ function setup() {
   return { folder, server, calls };
 }
 
-const web = 'bbbbbbbb-1111-2222-3333-444444444444';
 const cases = [
   ['status', { op: 'status' }],
   ['resolve', { op: 'resolve', target: 'web' }],

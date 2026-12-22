@@ -2,7 +2,7 @@
 // 순수 함수(detectQuotaLimit, pickFallbackProvider, formatHandoffPrompt, normalizePrefs)는 DOM 없이 단위 테스트 가능.
 import { parseContract, hasContract } from './handoff-contract.mjs';
 import { stripAdminScreens } from '../core/admin-screens.mjs';
-import { formatHandoffV2, isNoiseGoalMessage, estimateTokens, formatLengthBadge } from './handoff-format.mjs';
+import { formatHandoffV2, isNoiseGoalMessage, estimateTokens } from './handoff-format.mjs';
 export const handoffPrefsKey = 'hermit-handoff-prefs-v1';
 export const PROVIDERS = ['claude', 'codex', 'agy'];
 export const DEFAULT_PREFS = {

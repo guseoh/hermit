@@ -11,7 +11,7 @@ test('D2: 오른쪽 탭은 6개이고 활동은 실행 탭에 속한다', async 
   assert.equal(dockTabFor('activity'), 'execution');
   assert.equal(dockTabFor('changes'), 'changes');
   assert.doesNotMatch(read('index.html'), /id="review-activity"/);
-  assert.match(read('workspace.js'), /const tabMode = mode === 'activity' \? 'execution' : mode;/);
+  assert.match(require('./workspace-source.cjs').source(), /const tabMode = mode === 'activity' \? 'execution' : mode;/);
   assert.match(read('renderer/views/review-execution.mjs'), /action\('‹ 실행', \(\) => setReview\('execution'\)\)/);
 });
 

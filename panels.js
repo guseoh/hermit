@@ -797,9 +797,9 @@ function showTabMenu(item, x, y) {
     }],
     item.customName ? ['자동 제목 복원', () => {
       item.customName = '';
-      renderAreaTabs(area);
+      renderWorkArea(area);
       window.scheduleTerminalList?.();
-      window.saveLayout?.();
+      onWorkspaceLayoutChanged?.();
     }] : null,
     item.task && pane?.exited ? ['에이전트 다시 열기', () => reopenTaskSession(item.task)] : null,
     // O6: 흐름 4개(이어받기·대기열·교차 검토·턴 기록)는 그 터미널의 메뉴에 둔다.

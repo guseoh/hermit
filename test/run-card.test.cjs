@@ -132,7 +132,7 @@ test('O4 경과 시간 표기', async () => {
 test('O8: 카드 읽기 이름은 "상태, 이름, 다음 동작" 순서다', async () => {
   const { cardAriaLabel, pipelineCardModel } = await load();
   const model = pipelineCardModel({
-    id: 'p1', goal: '로그인 리팩터링', cwd: 'C:\work\app', status: 'awaiting_gate', currentIndex: 1, createdAt: 0,
+    id: 'p1', goal: '로그인 리팩터링', cwd: 'C:\\work\\app', status: 'awaiting_gate', currentIndex: 1, createdAt: 0,
     steps: [{ title: '구현', kind: 'agent', provider: 'claude', status: 'completed' }, { title: '리뷰', kind: 'agent', provider: 'codex', status: 'pending' }]
   }, { now: 60000 });
   assert.equal(cardAriaLabel(model, '다음: 리뷰(Codex) 시작'), '승인 대기, 로그인 리팩터링, 다음 동작: 다음: 리뷰(Codex) 시작');

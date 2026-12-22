@@ -1,6 +1,6 @@
 // diff 줄별 리뷰 노트: 변경 검토 패널에서 고른 줄에 노트를 달고, 목록·줄 아래 카드로 보여 주며,
 // 에이전트 작업에 보내거나 현재 브랜치의 GitHub PR에 줄 코멘트로 올린다. 노트 형식·정렬은 review-notes.js.
-// workspace.js에서 옮겼다. 바깥(refreshGit·openPatch)이 쓰는 함수만 window로 내보낸다.
+// renderer/workspace에서 옮겼다. 바깥(refreshGit·openPatch)이 쓰는 함수만 window로 내보낸다.
 // 저장소(root)별로 노트를 모은다. 'workbench-' 키라서 상태 파일에도 저장된다.
 const reviewNotesKey = 'workbench-review-notes-v1';
 let reviewNoteStore = reviewNotes.load(localStorage.getItem(reviewNotesKey));

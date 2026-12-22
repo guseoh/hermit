@@ -2,7 +2,6 @@
 // 끝나면 셸(>_ ) 아이콘으로 돌아온다. 채팅 탭과는 말풍선 배지(.agent-tile-chat) 유무로 구분된다.
 module.exports = async ({ evaluate, waitFor, shot, assert, fixtures }) => {
   const cwd = fixtures[0].cwd;
-  let chatTab = false;
   const paneId = await evaluate(`newShellTab(${JSON.stringify(cwd)}).then(() => workAreaFor().current.activePane.id)`);
   try {
     await waitFor(() => evaluate(`Boolean(panes.get(${JSON.stringify(paneId)})?.running && panes.get(${JSON.stringify(paneId)})?.atPrompt)`), 'shell prompt ready for A6');
@@ -24,7 +23,6 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fixtures }) => {
 
     // 채팅 탭을 나란히 열어 시각적 구분(말풍선 배지)을 함께 확인한다.
     await evaluate(`(() => { window.__a6Chat = openAgentChatTab({ provider: 'claude', cwd: ${JSON.stringify(cwd)} }); return true; })()`);
-    chatTab = true;
     const chatInfo = await evaluate(`(() => {
       const row = [...document.querySelectorAll('.work-tab')].find(el => el.workspaceTab === window.__a6Chat?.tab);
       const tile = row?.querySelector('.agent-tile');
@@ -61,6 +59,14 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fixtures }) => {
       await evaluate(`api.input(${JSON.stringify(paneId)}, ${JSON.stringify(endCmd)}).then(() => true)`);
       await waitFor(async () => (await tabInfo()).agent === 'shell', `tab icon reverted to shell after ${c.agent}`, 10000);
     }
+
+    // 직접 붙인 이름은 탭 메뉴의 '자동 제목 복원'으로 되돌린다(예전에는 없는 함수를 불러 이름이 그대로 남았다).
+    const label = () => evaluate(`[...document.querySelectorAll('.work-tab')].find(el => el.workspaceTab === panes.get(${JSON.stringify(paneId)}).tab)?.querySelector('.work-tab-label')?.textContent`);
+    await evaluate(`(() => { const p = panes.get(${JSON.stringify(paneId)}); p.tab.customName = '직접 붙인 이름'; renderWorkArea(p.tab.workArea); return true; })()`);
+    assert.equal(await label(), '직접 붙인 이름');
+    await evaluate(`(() => { const row = [...document.querySelectorAll('.work-tab')].find(el => el.workspaceTab === panes.get(${JSON.stringify(paneId)}).tab).querySelector('.work-tab-select'); row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 60 })); return true; })()`);
+    await waitFor(() => evaluate(`(() => { const item = [...document.querySelectorAll('[role=menuitem], .context-menu button')].find(el => el.textContent.trim() === '자동 제목 복원'); item?.click(); return !!item; })()`), 'restore title menu item', 5000);
+    await waitFor(async () => (await label()) !== '직접 붙인 이름', 'tab title restored', 5000);
   } finally {
     await evaluate(`(async () => {
       window.hermitSessions?.setForTest?.(${JSON.stringify(paneId)}, null);

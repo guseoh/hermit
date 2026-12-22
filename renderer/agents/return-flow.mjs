@@ -198,7 +198,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return { ok: true, pane: info.pane.id };
   }
 
-  // 에이전트 훅(완료·실패·대기)이 오면 그 작업의 실행·노드·시도를 적어 둔다. workspace.js가 같은 훅으로 Windows 알림을 보낸다.
+  // 에이전트 훅(완료·실패·대기)이 오면 그 작업의 실행·노드·시도를 적어 둔다. renderer/workspace가 같은 훅으로 Windows 알림을 보낸다.
   function targetForTask(taskId) {
     const dag = window.hermitDag?.nodeForTask?.(taskId);
     if (dag?.node) return { kind: 'dag', runId: dag.run.id, nodeId: dag.node.id, attempt: dag.node.attempt };
@@ -213,7 +213,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (target) { targets.set(task.id, { ...target, at: Date.now() }); if (targets.size > 200) targets.delete(targets.keys().next().value); }
   });
   window.addEventListener('blur', () => { blurPoint = snapshot(); });
-  // workspace.js의 같은 이벤트 처리(작업 열기) 뒤에 돈다. 실행에 속한 작업이면 run·node·attempt를 확인하고 이동하거나 기록을 연다.
+  // renderer/workspace의 같은 이벤트 처리(작업 열기) 뒤에 돈다. 실행에 속한 작업이면 run·node·attempt를 확인하고 이동하거나 기록을 연다.
   api?.onNotificationOpen?.(taskId => {
     const target = targets.get(taskId);
     if (!target) return;

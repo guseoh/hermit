@@ -83,11 +83,6 @@ test('5A: 자기참조 CSS 토큰(--x: var(--x))이 없고, 다크·라이트 �
     const l1 = lum(hexToRgb(a)), l2 = lum(hexToRgb(b));
     return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
   }
-  function readTokens(sel) {
-    const map = {};
-    for (const m of block(sel).matchAll(/^\s+(--[\w-]+)\s*:\s*(#[0-9a-fA-F]{6})\s*;/gm)) map[m[1]] = m[2];
-    return map;
-  }
   // 면·글자 색의 원본은 renderer/styles/tokens.css다(꾸미기 2차 분석에서 styles.css 옛 값을 걷어냈다).
   // 어둡게(:root)와 밝게 블록의 v4 토큰으로 본다. 면 세트 4종은 test/ui-ricing-round2.test.cjs가 본다.
   const tokensCss = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'styles', 'tokens.css'), 'utf8');

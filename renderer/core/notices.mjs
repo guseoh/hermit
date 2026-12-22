@@ -28,7 +28,7 @@ export function noticePolicy({ enabled = true, focused = true, hidden = false, l
   return { native: false, toast: true };
 }
 
-// 오류 종류별 복구 동작(순서 = 화면 순서). 실제 동작은 부른 쪽(workspace.js)이 ID에 함수를 붙인다.
+// 오류 종류별 복구 동작(순서 = 화면 순서). 실제 동작은 부른 쪽(renderer/workspace)이 ID에 함수를 붙인다.
 export const recoveryActions = {
   launch: ['open', 'settings', 'retry'],          // 시작 실패: CLI를 찾지 못함·곧바로 종료
   process: ['open', 'output', 'retry'],           // 실행 중 비정상 종료

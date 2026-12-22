@@ -1,7 +1,7 @@
 // worktree 환경 설정 화면과 작업 런처 연결(Stage C 트랙 2).
 // - 프로젝트(저장소 루트)별: node_modules 등 정션 공유, 공유 폴더 목록, 만든 뒤 실행할 명령(postCreate)
 // - 작업 런처: "새 브랜치와 worktree에서 작업" 아래에 이 저장소에 적용될 내용을 한 줄로 보여 준다.
-// - workspace.js가 worktree를 만든 직후 prepare(created)를, 작업을 연 뒤 afterCreate(tasks)를 부른다.
+// - renderer/workspace가 worktree를 만든 직후 prepare(created)를, 작업을 연 뒤 afterCreate(tasks)를 부른다.
 import { configFor, saveConfig, parseDirs, validCommand, launcherSummary, resultSummary } from '../core/worktree-config.mjs';
 
 const previews = new Map();
