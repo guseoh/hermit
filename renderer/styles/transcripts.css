@@ -1,0 +1,62 @@
+/* 지난 대화 탭(transcripts.mjs): 왼쪽 목록, 오른쪽 대화. */
+.transcripts { display: grid; grid-template-columns: clamp(160px, 32%, 300px) minmax(0, 1fr); min-height: 0; overflow: hidden; }
+.transcripts-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--border); background: var(--card); }
+.transcripts-search { flex: none; margin: 8px 8px 0; width: auto; min-height: 28px; height: 28px; padding: 0 8px; font-size: var(--text-xs); }
+.transcripts-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 8px 0; }
+.transcripts-filters .segmented { margin: 0; }
+.transcripts-filters .segmented button { padding: 0 8px; }
+.transcripts-filters > .icon-button { min-width: 24px; height: 24px; min-height: 24px; padding: 0; margin-left: auto; }
+.transcripts-folder { min-height: 24px; max-width: 100%; padding: 0 8px; font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); }
+.transcripts-folder[aria-pressed=true] { background: var(--accent); color: var(--foreground); }
+.transcripts-count { flex: none; margin: 0; padding: 6px 12px 4px; color: var(--muted-foreground); font-size: var(--text-2xs); }
+.transcripts-list { flex: 1; min-height: 0; overflow: auto; overflow-anchor: none; padding: 0 4px 8px; }
+.transcripts-row { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 8px; border-radius: var(--radius-sm); cursor: pointer; }
+.transcripts-row:hover { background: color-mix(in srgb, var(--accent) 50%, transparent); }
+.transcripts-row[aria-selected=true] { background: var(--accent); }
+.transcripts-row .agent-mark { flex: none; width: 16px; height: 16px; }
+.transcripts-row-text { display: grid; gap: 2px; min-width: 0; }
+.transcripts-row-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.transcripts-row-title { font-size: var(--text-xs); }
+.transcripts-row-text small { color: var(--muted-foreground); font-size: var(--text-2xs); }
+.transcripts-list:focus-visible, .transcripts-reader:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+
+.transcripts-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--canvas); }
+.transcripts-header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 10px 6px 16px; border-bottom: 1px solid var(--border); }
+.transcripts-heading { display: grid; flex: 1 1 140px; min-width: 0; }
+.transcripts-heading > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.transcripts-heading strong { font-size: var(--text-sm); font-weight: 600; }
+.transcripts-heading small { color: var(--muted-foreground); font-size: var(--text-2xs); }
+.transcripts-header > button { min-height: 26px; font-size: var(--text-xs); }
+.transcripts-find { display: flex; flex: 0 1 220px; align-items: center; gap: 2px; min-width: 0; }
+.transcripts-find input { flex: 1 1 0; width: 0; min-width: 60px; min-height: 26px; height: 26px; padding: 0 8px; font-size: var(--text-xs); }
+.transcripts-find small { flex: none; padding: 0 4px; color: var(--muted-foreground); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; }
+.transcripts-find .icon-button { flex: none; width: 24px; min-width: 24px; height: 24px; min-height: 24px; padding: 0; }
+.transcripts-note { padding: 10px 16px; color: var(--muted-foreground); font-size: var(--text-xs); }
+.transcripts-note:empty { display: none; }
+.transcripts-reader { flex: 1; min-height: 0; overflow: auto; overflow-anchor: none; padding: 8px 16px 24px; user-select: text; }
+
+/* 줄 높이를 재어 자리를 잡으므로 줄 사이는 margin이 아니라 padding으로 벌린다. */
+.transcript-item { max-width: 88ch; padding: 6px 0; font-size: var(--text-sm); line-height: 20px; overflow-wrap: anywhere; }
+.transcript-item[data-role=user] > .transcript-body { padding: 8px 12px; border-radius: var(--radius-lg); background: var(--muted); white-space: pre-wrap; }
+.transcript-item[data-role=note] { color: var(--muted-foreground); font-size: var(--text-xs); }
+.transcript-head { display: flex; align-items: center; gap: 8px; min-height: 24px; color: var(--muted-foreground); font-size: var(--text-2xs); white-space: nowrap; }
+.transcript-head > span { color: var(--foreground); font-weight: 600; }
+.transcript-head > .icon-button { min-width: 22px; height: 22px; min-height: 22px; padding: 0; opacity: 0; }
+.transcript-item:hover .transcript-head > .icon-button, .transcript-head > .icon-button:focus-visible { opacity: 1; }
+.transcript-body :is(h1, h2, h3, h4) { margin: 12px 0 4px; font-size: var(--text-sm); line-height: 20px; }
+.transcript-body h1 { font-size: var(--text-base); }
+.transcript-body > :first-child { margin-top: 0; }
+.transcript-body > :last-child { margin-bottom: 0; }
+.transcript-body pre { max-width: 100%; overflow-x: auto; }
+.transcript-tools-toggle { display: flex; align-items: center; gap: 6px; max-width: 100%; min-height: 24px; padding: 0 6px 0 2px; color: var(--muted-foreground); font-size: var(--text-xs); }
+.transcript-tools-names { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--text-2xs); }
+.transcript-arrow { flex: none; width: 14px; height: 14px; transform: rotate(-90deg); }
+.transcript-arrow .workbench-icon { display: block; width: 14px; height: 14px; }
+[aria-expanded=true] > .transcript-arrow { transform: none; }
+.transcript-tools-failed { flex: none; color: var(--destructive); font-size: var(--text-2xs); }
+.transcript-tool { padding: 6px 0 2px 22px; }
+.transcript-tool-name { display: flex; gap: 8px; font-family: var(--mono); font-size: var(--text-2xs); color: var(--muted-foreground); }
+.transcript-tool pre { margin: 2px 0 0; padding: 6px 8px; max-height: 260px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); white-space: pre-wrap; font: var(--text-xs)/1.5 var(--mono); }
+.transcript-tool .transcript-tool-output { color: var(--muted-foreground); }
+::highlight(transcript-find) { background-color: color-mix(in srgb, var(--warning) 30%, transparent); }
+::highlight(transcript-find-current) { background-color: var(--warning); color: var(--background); }

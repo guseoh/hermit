@@ -61,7 +61,7 @@
 
 <!-- call-map:begin (scripts/call-map.cjs가 생성 · 손으로 고치지 않는다) -->
 
-### IPC 채널 270개
+### IPC 채널 272개
 
 |채널|종류|preload API|메인 처리|메인 발신|렌더러 호출처|
 |---|---|---|---|---|---|
@@ -123,7 +123,7 @@
 |`conversation-list`|invoke|conversationList|main/ipc/conversations.cjs|—|renderer/views/chat-tab.mjs, renderer/views/issue-list.mjs|
 |`conversation-load`|invoke|conversationLoad|main/ipc/conversations.cjs|—|renderer/views/chat-tab.mjs, renderer/views/dag-view.mjs, renderer/views/issue-list.mjs, renderer/views/pr-links.mjs|
 |`conversation-save`|invoke|conversationSave|main/ipc/conversations.cjs|—|renderer/views/chat-tab.mjs|
-|`copy`|invoke|copy|main.cjs|—|panels.js, renderer.js, renderer/core/chat-bridge.mjs, renderer/core/markdown.mjs 외 18|
+|`copy`|invoke|copy|main.cjs|—|panels.js, renderer.js, renderer/core/chat-bridge.mjs, renderer/core/markdown.mjs 외 19|
 |`dag-fetch-pr-head`|invoke|dagFetchPrHead|main/ipc/dag.cjs|—|renderer/views/pr-links.mjs|
 |`dag-inspect-merge`|invoke|dagInspectMerge|main/ipc/dag.cjs|—|renderer/agents/dag-runner.mjs|
 |`dag-integrate`|invoke|dagIntegrate|main/ipc/dag.cjs|—|renderer/agents/dag-runner.mjs|
@@ -317,6 +317,8 @@
 |`theme:readBackground`|invoke|readBackground|main/ipc/theme.cjs|—|renderer/core/ricing.mjs|
 |`theme:readUserCss`|invoke|readUserCss|main/ipc/theme.cjs|—|renderer/core/ricing.mjs, renderer/views/settings-hub.mjs|
 |`theme:writeUserCss`|invoke|writeUserCss|main/ipc/theme.cjs|—|renderer/views/settings-hub.mjs|
+|`transcript-list`|invoke|transcriptList|main/ipc/transcripts.cjs|—|renderer/views/transcripts.mjs|
+|`transcript-read`|invoke|transcriptRead|main/ipc/transcripts.cjs|—|renderer/views/transcripts.mjs|
 |`tray-state`|invoke|setTrayState|main.cjs|—|workspace.js|
 |`tree-report`|invoke|treeReport|main.cjs|—|renderer/views/compare.mjs|
 |`update-check`|invoke|checkForUpdate|main/ipc/updates.cjs|—|renderer/views/settings-hub.mjs|
