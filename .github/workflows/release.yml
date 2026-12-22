@@ -9,7 +9,7 @@ name: Release
 on:
   push:
     branches: [main]
-    paths-ignore: ['docs/**', '**/*.md', 'profile/**']
+    paths-ignore: ['docs/**', '**/*.md', 'profile/**', '.github/workflows/ci.yml', '.github/workflows/release.yml']
   workflow_dispatch:
 
 concurrency:
