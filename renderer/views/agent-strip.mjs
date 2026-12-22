@@ -206,7 +206,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const dirtyPanes = new Set();
 
   function isEnabled() {
-    try { return localStorage.getItem(AGENT_STRIP_KEY) !== '0'; } catch { return true; }
+    try { return localStorage.getItem(AGENT_STRIP_KEY) === '1'; } catch { return false; }
   }
 
   function setEnabled(on) {

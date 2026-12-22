@@ -134,8 +134,8 @@ test('7A replay determinism, stale generation, late idle, long silent work, disc
   ended = reduceSessionEvent(ended, { kind: 'turn-start', generation: 'g1', attemptId: 'a1', turnId: 't2', source: 'hook', at: 321000 }, 321000);
   assert.equal(selectSessionView(ended, 321000).state, 'exited');
 
-  // Provider capability matrix: agy is NOT a chat provider; only Claude allows directApproval
-  assert.equal(getProviderCapabilities('agy').chatProvider, false);
+  // Antigravity streams chat but cannot approve terminal prompts directly.
+  assert.equal(getProviderCapabilities('agy').chatProvider, true);
   assert.equal(getProviderCapabilities('agy').directApproval, false);
   assert.equal(getProviderCapabilities('codex').directApproval, false);
   assert.equal(getProviderCapabilities('claude').directApproval, true);

@@ -7,6 +7,8 @@ import '../core/terminal-addons.mjs';
 import '../views/shell-profiles.mjs';
 import '../views/port-banner.mjs';
 import '../views/settings-hub.mjs';
+import { mapTerminalOutput } from '../core/cli-colors.mjs';
+window.hermitMapTerminalOutput = mapTerminalOutput;
 import '../core/statusbar-config.mjs';
 import '../views/worktree-setup.mjs';
 import '../core/theme.mjs';

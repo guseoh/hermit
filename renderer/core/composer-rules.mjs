@@ -51,6 +51,14 @@ export function permissionOptionsFor(provider, caps, mode = 'chat') {
   const vals = Array.isArray(caps?.permissionModes?.values) ? caps.permissionModes.values : [];
   const known = caps?.permissionModes?.supported === true;
 
+  if (provider === 'agy' && mode === 'chat') {
+    return [
+      { value: 'plan', shortLabel: '계획', label: '계획 · 분석과 계획 수립' },
+      { value: 'acceptEdits', shortLabel: '편집 허용', label: '편집 허용 · 파일 변경 자동 승인' },
+      { value: 'auto', shortLabel: '자동', label: '자동 · CLI가 도구 실행과 편집을 판단' }
+    ];
+  }
+
   if (provider === 'claude') {
     const opts = [];
     if (!known || vals.includes('plan')) {

@@ -94,7 +94,8 @@ function normalizeConversation(raw) {
     version: VERSION,
     id,
     title: String(raw.title ?? '').trim().slice(0, 160) || '새 대화',
-    provider: ['claude', 'codex'].includes(raw.provider) ? raw.provider : 'claude',
+    provider: ['claude', 'codex', 'agy'].includes(raw.provider) ? raw.provider : 'claude',
+    ...(raw.tui === true ? { tui: true } : {}),
     model: typeof raw.model === 'string' && raw.model.trim() ? raw.model.trim().slice(0, 64) : null,
     effort: typeof raw.effort === 'string' && raw.effort.trim() ? raw.effort.trim().slice(0, 32) : null,
     permission: typeof raw.permission === 'string' ? raw.permission.slice(0, 32) : 'default',
@@ -234,6 +235,7 @@ function createConversationStore({ folder = '', maxBytes = MAX_BYTES } = {}) {
           id: data.id,
           title: data.title || '새 대화',
           provider: data.provider || 'claude',
+          ...(data.tui === true ? { tui: true } : {}),
           cwd: data.cwd || '',
           updatedAt: Number.isFinite(data.updatedAt) ? data.updatedAt : 0,
           ...(issue ? { issue } : {})

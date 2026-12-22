@@ -1096,6 +1096,7 @@ app.whenReady().then(() => {
     const scheme = windowChrome.getScheme?.() || 'auto';
     const agentWheel = windowChrome.getAgentWheel?.() || 'hermit';
     const env = require('./main/terminal-launch.cjs').terminalEnv({ id, cwd, promptTheme, promptAccent, appTheme, scheme, agentWheel, statusFile: statusServer?.file ?? null, extra: extraEnv });
+    env.HERMIT_STATUS_DIR = path.join(app.getPath('userData'), 'cli-status');
     if (serviceHost?.usable()) return startServiceTerminal(id, { file, args, cwd, cols, rows, env, meta });
     const lease = executionRuntime.reserve('pty', id, cwd);
     let session;

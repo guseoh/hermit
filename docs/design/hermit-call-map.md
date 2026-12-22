@@ -61,7 +61,7 @@
 
 <!-- call-map:begin (scripts/call-map.cjs가 생성 · 손으로 고치지 않는다) -->
 
-### IPC 채널 272개
+### IPC 채널 276개
 
 |채널|종류|preload API|메인 처리|메인 발신|렌더러 호출처|
 |---|---|---|---|---|---|
@@ -307,15 +307,19 @@
 |`terminal-exit`|event|onExit|—|main.cjs|renderer.js|
 |`terminal-input`|send|input|main.cjs|—|renderer.js, renderer/core/agent-actions.mjs, renderer/core/prefix-keys.mjs, renderer/core/pty-bridge.mjs 외 8|
 |`theme-changed`|event|—|—|—|—|
-|`theme-export`|invoke|themeExport|main/ipc/presets.cjs|—|renderer/views/settings-hub.mjs|
+|`theme-export`|invoke|themeExport|main/ipc/presets.cjs|—|renderer/views/settings-hub.mjs, renderer/views/settings/cli-presets.mjs|
 |`theme-get`|invoke|themeGet|main/ipc/theme.cjs|—|—|
-|`theme-import`|invoke|themeImport|main/ipc/presets.cjs|—|renderer/views/settings-hub.mjs|
+|`theme-import`|invoke|themeImport|main/ipc/presets.cjs|—|renderer/views/settings-hub.mjs, renderer/views/settings/cli-presets.mjs|
 |`theme-set`|invoke|themeSet|main/ipc/theme.cjs|—|renderer/core/theme.mjs|
 |`theme:clearBackground`|invoke|clearBackground|main/ipc/theme.cjs|—|renderer/views/settings-hub.mjs|
 |`theme:openUserCssDir`|invoke|openUserCssDir|main/ipc/theme.cjs|—|renderer/views/settings-hub.mjs|
 |`theme:pickBackground`|invoke|pickBackground|main/ipc/theme.cjs|—|renderer/views/settings-hub.mjs|
 |`theme:readBackground`|invoke|readBackground|main/ipc/theme.cjs|—|renderer/core/ricing.mjs|
+|`theme:readCli`|invoke|readCliTheme|main/ipc/theme.cjs|—|renderer/views/settings/cli-themes.mjs|
+|`theme:readStatus`|invoke|readCliStatus|main/ipc/theme.cjs|—|renderer/views/cli-status.mjs|
 |`theme:readUserCss`|invoke|readUserCss|main/ipc/theme.cjs|—|renderer/core/ricing.mjs, renderer/views/settings-hub.mjs|
+|`theme:saveCli`|invoke|saveCliTheme|main/ipc/theme.cjs|—|renderer/views/settings/cli-themes.mjs|
+|`theme:saveStatus`|invoke|saveCliStatus|main/ipc/theme.cjs|—|renderer/views/cli-status.mjs|
 |`theme:writeUserCss`|invoke|writeUserCss|main/ipc/theme.cjs|—|renderer/views/settings-hub.mjs|
 |`transcript-list`|invoke|transcriptList|main/ipc/transcripts.cjs|—|renderer/views/transcripts.mjs|
 |`transcript-read`|invoke|transcriptRead|main/ipc/transcripts.cjs|—|renderer/views/transcripts.mjs|
@@ -338,7 +342,7 @@
 |`worktree-setup-apply`|invoke|worktreeSetupApply|main/ipc/worktree-setup.cjs|—|renderer/views/chat-tab.mjs, renderer/views/worktree-setup.mjs|
 |`worktree-setup-preview`|invoke|worktreeSetupPreview|main/ipc/worktree-setup.cjs|—|renderer/views/worktree-setup.mjs|
 
-### 저장 키(localStorage) 66개
+### 저장 키(localStorage) 69개
 
 |키|선언·사용 파일|
 |---|---|
@@ -355,6 +359,8 @@
 |`hermit-changes-tree-v1`|renderer/views/changes-tree.mjs|
 |`hermit-chat-queue-v1`|renderer/views/chat-tab.mjs|
 |`hermit-chat-v1`|renderer/core/chat-bridge.mjs|
+|`hermit-cli-colors-v1`|renderer/core/cli-colors.mjs|
+|`hermit-cli-presets-v1`|renderer/views/settings/cli-presets.mjs|
 |`hermit-composer-open-v1`|renderer/views/composer-dock.mjs|
 |`hermit-composer-presets-v1`|renderer/core/composer-queue.mjs|
 |`hermit-deliveries-v1`|renderer/agents/deliveries.mjs|
@@ -372,6 +378,7 @@
 |`hermit-model-alias-cache-v1`|renderer/views/session-tracker.mjs|
 |`hermit-model-list-prefs-v1`|agents.js|
 |`hermit-motion-prefs-v1`|renderer/core/terminal-model.mjs|
+|`hermit-native-tui-v1`|renderer/views/hermit-tui.mjs|
 |`hermit-palette-recent-v1`|palette.js|
 |`hermit-pipeline-presets-v1`|renderer/agents/orchestrator.mjs|
 |`hermit-port-autosplit-v1`|renderer/views/port-banner.mjs|

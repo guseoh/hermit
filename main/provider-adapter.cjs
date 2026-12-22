@@ -24,13 +24,14 @@ async function* ordered(stream,after=0) {
 const CAPABILITY_KEYS = Object.freeze(['stream','cancel','approval','usage','resume','reconnect','tools','models','effort','images']);
 const capabilitiesOf = declared => Object.freeze(Object.fromEntries(CAPABILITY_KEYS.map(k => [k, declared?.[k] === true])));
 // 내장 공급자: 실행은 지금 채팅 경로(CLI + stream-json 파서, chat-runner.launch)가 그대로 맡고, 여기서는 기능만 선언한다.
-// approval은 권한 모드로 대신하고 tools는 CLI 안에서 돈다. agy는 터미널 전용이라 채팅을 지원하지 않는다.
+// approval은 권한 모드로 대신하고 tools는 CLI 안에서 돈다.
 const BUILTIN = Object.freeze({
   claude: Object.freeze({ name: 'claude', kind: 'builtin', label: 'Claude Code', capabilities: capabilitiesOf({ stream: true, cancel: true, usage: true, resume: true, models: true, effort: true, images: true }),
     notes: Object.freeze({ approval: '권한 모드로 대신', tools: 'CLI 안에서 실행' }) }),
   codex: Object.freeze({ name: 'codex', kind: 'builtin', label: 'Codex', capabilities: capabilitiesOf({ stream: true, cancel: true, usage: true, resume: true, models: true, effort: true }),
     notes: Object.freeze({ approval: '권한 모드로 대신', tools: 'CLI 안에서 실행' }) }),
-  agy: Object.freeze({ name: 'agy', kind: 'builtin', label: 'Antigravity', capabilities: capabilitiesOf({}), reason: 'agy는 터미널 전용입니다. 채팅 탭은 Claude Code·Codex와 등록한 외부 공급자만 됩니다.' })
+  agy: Object.freeze({ name: 'agy', kind: 'builtin', label: 'Antigravity', capabilities: capabilitiesOf({ stream: true, cancel: true, resume: true }),
+    notes: Object.freeze({ approval: '계획·편집 허용·자동 모드', tools: 'CLI 안에서 실행' }) })
 });
 
 // owner: 소유권 종류. 외부 공급자는 'provider', 내장 claude·codex는 지금처럼 'chat'(실행 목록·hermit runs가 같은 이름을 본다).

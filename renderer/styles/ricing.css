@@ -904,6 +904,59 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
   letter-spacing: 0.05em;
   margin-top: 6px;
 }
+.cli-status-body p { padding: 0 16px 12px; }
+.cli-status-preview {
+  margin: 12px 16px;
+  background: var(--canvas);
+  color: var(--muted-foreground);
+  padding: 12px;
+  border-radius: var(--radius-md);
+  font: var(--text-code-size)/1.6 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cli-status-items { padding: 4px 16px; }
+.cli-status-item, .cli-status-item label { display: flex; align-items: center; gap: 8px; }
+.cli-status-item label { flex: 1; font-size: var(--text-sm); }
+.cli-status-item button { padding: 2px 8px; min-height: 26px; }
+.cli-status-item:has(input:not(:checked)[type=checkbox]) { opacity: .7; }
+.hermit-codex-line:not([hidden]) {
+  position: absolute;
+  inset-inline: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  padding-inline: 2ch;
+  white-space: pre;
+  overflow: hidden;
+  pointer-events: none;
+  color: var(--muted-foreground);
+}
+.hermit-codex-line span { flex-shrink: 0; }
+.cli-theme-body p { padding: 8px 16px; overflow-wrap: anywhere; }
+.cli-theme-body .scheme-colors { grid-template-columns: repeat(auto-fit, minmax(min(208px, 100%), 1fr)); }
+.cli-theme-body .scheme-swatch-item { justify-content: space-between; }
+.cli-theme-body .scheme-hex-input { width: 94px; }
+.cli-theme-body .cli-preset-actions { justify-content: flex-start; flex-wrap: wrap; }
+.cli-preset-actions :is(input, select) { min-width: 0; max-width: 170px; }
+.cli-color-rules {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(215px, 100%), 1fr));
+  gap: 12px;
+  padding: 0 16px;
+  font-size: var(--text-xs);
+}
+.cli-color-rules textarea { display: block; width: 100%; margin-top: 6px; }
+.cli-theme-preview {
+  max-height: 180px;
+  overflow: auto;
+  margin: 4px 16px;
+  padding: 12px;
+  border-radius: var(--r-xs);
+  font: var(--text-code-size)/1.7 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .scheme-swatch-item {
   display: flex;
   align-items: center;

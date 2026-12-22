@@ -20,7 +20,7 @@ function describeWorkTab(tab) {
   if (tab.fileView) return window.hermitMediaView.describe(tab);
   if (tab.sourceFile) return { type: 'source', root: tab.sourceFile.root, path: tab.sourceFile.path, line: tab.sourceLine, ...(tab.sourceMode ? { mode: tab.sourceMode } : {}) };
   if (tab.diffEntry) return { type: 'diff', ...tab.diffEntry };
-  if (tab.isAgentChat) return { type: 'agent-chat', conversationId: tab.conversationId || tab.chatId, provider: tab.provider, cwd: tab.cwd, name: tab.name };
+  if (tab.isAgentChat) return { type: 'agent-chat', conversationId: tab.conversationId || tab.chatId, provider: tab.provider, cwd: tab.cwd, name: tab.name, ...(tab.hermitTui ? { tui: true } : {}) };
   return null;
 }
 
@@ -92,6 +92,7 @@ async function restoreWorkbenchLayout() {
             tab = window.openAgentChatTab({
               conversationId: entry.conversationId,
               provider: entry.provider || 'claude',
+              tui: entry.tui === true,
               cwd: entry.cwd,
               name: entry.name,
               area

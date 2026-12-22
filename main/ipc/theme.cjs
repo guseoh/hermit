@@ -41,6 +41,15 @@ module.exports = ({ handle, app, dialog, shell, getWindow, send }) => {
   });
 
   handle('theme-get', () => current());
+  const cliThemes = require('../cli-themes.cjs').createCliThemes();
+  handle('theme:readCli', cliThemes.read);
+  handle('theme:saveCli', cliThemes.save);
+  const studio = require('../status-studio.cjs').createStudio(path.join(userDataDir() || '.', 'cli-status'));
+  if (userDataDir()) {
+    try { studio.initialize(); } catch (error) { console.warn('CLI 상태줄 초기화 실패', error.message); }
+  }
+  handle('theme:readStatus', studio.read);
+  handle('theme:saveStatus', studio.save);
 
   handle('theme-set', source => {
     if (!VALID.has(source)) throw new Error('지원하지 않는 테마 설정입니다: ' + source);

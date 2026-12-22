@@ -154,7 +154,8 @@ function syncTurnTools(view, turn) {
     const det = document.createElement('details');
     det.className = 'chat-tools-details chat-work-block';
     det.dataset.turnId = turn.id;
-    det.open = isRunning || hasError;
+    const mode = turn.toolsHost.closest('.hermit-tui')?.dataset.tools;
+    det.open = hasError || (mode ? mode !== 'summary' : isRunning);
     const sum = document.createElement('summary');
     sum.className = 'chat-work-summary';
     const iconSlot = document.createElement('span');
@@ -182,7 +183,7 @@ function syncTurnTools(view, turn) {
   }
 
   // 턴이 끝나면(오류가 없고 사용자가 직접 연 적 없으면) 요약 1줄로 자동 접는다.
-  if (!isRunning && !turn._autoCollapsed && !hasError && !turn._userToggledWork) {
+  if (!isRunning && !turn._autoCollapsed && !hasError && !turn._userToggledWork && !turn.toolsHost.closest('.hermit-tui')) {
     turn.toolsDetails.open = false;
     turn._autoCollapsed = true;
   }

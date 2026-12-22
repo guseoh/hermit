@@ -245,6 +245,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   let claudeLocal = null;
   let agyExhausted = null; // { model, at }
   const pendingProviders = new Set();
+  let claudeRefreshQueued = false;
   const isLoading = (target = 'all') => (target === 'all' ? pendingProviders.size > 0 : pendingProviders.has(target));
   let hasAutoRefreshed = false;
   let view = 'all'; // 'all' | 'claude' | 'codex' | 'agy'
@@ -755,6 +756,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     } catch {}
     finally {
       for (const p of targets) pendingProviders.delete(p);
+      if (targets.includes('claude') && claudeRefreshQueued) {
+        claudeRefreshQueued = false;
+        void refresh({ providers: ['claude'] });
+      }
       renderStatusBar();
       rerenderOpen();
     }
@@ -800,6 +805,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (next && !testLocked) {
       data = mergeLimitsData(data, next);
       saveCache();
+      window.hermitCliStatus?.refresh?.();
     }
     renderStatusBar();
     rerenderOpen();
@@ -811,7 +817,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   document.addEventListener('hermit-agent-hook', event => {
     if ((event.detail?.run?.agent ?? event.detail?.pane?.launcher) !== 'claude' || event.detail?.state !== 'done') return;
     clearTimeout(hookTimer);
-    hookTimer = setTimeout(() => refresh({ providers: ['claude'] }), 1500);
+    hookTimer = setTimeout(() => {
+      // 시작 시 세 CLI를 함께 조회하는 동안 끝난 턴도 한 번 더 반영한다.
+      if (pendingProviders.has('claude')) claudeRefreshQueued = true;
+      else void refresh({ providers: ['claude'] });
+    }, 1500);
   });
 
   api.agentLimitsGet?.().then(initial => {

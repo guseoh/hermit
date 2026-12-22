@@ -50,12 +50,25 @@ function global:WorkbenchLaunchArgs([string]$Agent, [string]$Model, [string]$Eff
 function global:WorkbenchHookArgs([string]$Agent, [object[]]$Arguments = @()) {
     if (-not $env:WORKBENCH_HOOK_PIPE) { return }
     $text = @($Arguments | ForEach-Object { [string]$_ })
+    $studio = $false
+    if ($env:HERMIT_STATUS_DIR -and $Agent -in 'claude','codex','agy') {
+        try {
+            $statusPath = Join-Path $env:HERMIT_STATUS_DIR "$Agent.json"
+            $studio = ([IO.File]::ReadAllText($statusPath) | ConvertFrom-Json).enabled -eq $true
+        } catch { $studio = $false }
+    }
+    if ($Agent -eq 'agy' -and $studio) {
+        if ($text | Where-Object { $_ -match '^(--settings(=|$)|--print(=|$)|-p$|--input-format|--output-format|--help$|--version$)' }) { return }
+        if ($text.Count -and $text[0] -notlike '-*') { return }
+        return @('--settings', (Join-Path $env:HERMIT_STATUS_DIR 'agy-settings.json'))
+    }
     if ($Agent -eq 'claude') {
         if (-not $global:WorkbenchHookSettings) { return }
         if ($text | Where-Object { $_ -eq '--settings' -or $_ -like '--settings=*' }) { return }
         if ($text.Count -and $global:WorkbenchClaudeCommands -contains $text[0]) { return }
         # 휠을 맞추는 터미널: 휠 가속을 끈 짝 파일(agent-hooks.cjs wheelSettingsFile)이 있으면 그것을 쓴다.
         $settings = $global:WorkbenchHookSettings
+        if ($studio) { $settings = Join-Path $env:HERMIT_STATUS_DIR 'claude-settings.json' }
         if ($env:HERMIT_AGENT_WHEEL -ceq 'hermit') {
             $wheel = $settings -replace '\.json$', '-wheel.json'
             if (Test-Path -LiteralPath $wheel) { $settings = $wheel }
@@ -67,6 +80,9 @@ function global:WorkbenchHookArgs([string]$Agent, [object[]]$Arguments = @()) {
         $wheelArgs = @()
         if ($env:HERMIT_AGENT_WHEEL -ceq 'hermit' -and -not ($text | Where-Object { $_ -match '^tui\.mouse_scroll_speed\s*=' })) {
             $wheelArgs = @('-c', 'tui.mouse_scroll_speed=3')
+        }
+        if ($studio -and -not ($text | Where-Object { $_ -match 'tui\.status_line\s*=' })) {
+            $wheelArgs += @('-c', "tui.status_line=['model-with-reasoning','context-used','total-input-tokens','total-output-tokens','git-branch','five-hour-limit','weekly-limit']")
         }
         if ($text | Where-Object { $_ -match '^notify\s*=' }) { return $wheelArgs }
         $hook = (Join-Path $global:WorkbenchScriptRoot 'agent-hook.ps1') -replace '\\', '/'
@@ -273,7 +289,7 @@ $global:WorkbenchAgentCommands = @{}
 if ($env:WORKBENCH_HOOK_PIPE) {
     $pathDirs = if ($env:PATH) { $env:PATH.Split(';') } else { @() }
     $pathExts = @('.exe', '.cmd', '.bat', '.ps1', '.com')
-    foreach ($name in 'claude', 'codex') {
+    foreach ($name in 'claude', 'codex', 'agy') {
         if ((Test-Path -LiteralPath "Function:$name") -or (Test-Path -LiteralPath "Alias:$name")) { continue }
         $resolved = $null
         foreach ($rawDir in $pathDirs) {

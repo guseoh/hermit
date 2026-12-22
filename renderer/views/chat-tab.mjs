@@ -5,6 +5,7 @@ import { composePayload, createPromptQueue } from '../core/composer-queue.mjs';
 import { UUID_RE } from '../core/agent-actions.mjs';
 import { mergeMessageText } from '../core/chat-turn-text.mjs';
 import { createComposerBar } from './composer-bar.mjs';
+import { mountHermitTui } from './hermit-tui.mjs';
 import { chatProviderKind, describeProvider, unsupportedNotes, approvalCard, expire as expireApproval, confirmFirstSend } from './provider-ui.mjs';
 const chatProviderName = name => name === 'codex' ? 'Codex' : name === 'claude' || !name ? 'Claude' : (describeProvider(name)?.label ?? name);
 import { renderPlanCard } from './plan-card.mjs';
@@ -57,7 +58,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       openBtn.title = item.cwd || '';
       openBtn.onclick = () => {
         window.toolsDialog?.close();
-        openAgentChatTab({ conversationId: item.id, provider: item.provider, cwd: item.cwd, name: item.title });
+        openAgentChatTab({ conversationId: item.id, provider: item.provider, cwd: item.cwd, name: item.title, tui: item.tui });
       };
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
@@ -90,14 +91,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return { repo, number, url, fetchedAt };
   }
 
-  function openAgentChatTab({ conversationId = null, provider = 'claude', cwd, sessionId = null, name, area = workAreaFor(), initialPrompt = '', lead = null, issue = null } = {}) {
-    // T25: 내장 claude·codex와 설정에서 등록한 외부 공급자. agy는 터미널 전용이라 이유를 보인다.
+  function openAgentChatTab({ conversationId = null, provider = 'claude', cwd, sessionId = null, name, area = workAreaFor(), initialPrompt = '', lead = null, issue = null, tui = false } = {}) {
     const providerKind = chatProviderKind(provider);
     if (!providerKind) {
-      toast(describeProvider('agy')?.reason ?? '네이티브 채팅 UI는 Claude Code·Codex와 등록한 외부 공급자를 지원합니다. (agy 등은 터미널 + 스마트 컴포저를 사용하세요)', { kind: 'info', timeout: 3500 });
+      toast('지원하지 않는 채팅 공급자입니다.', { kind: 'info', timeout: 3500 });
       return null;
     }
     const external = providerKind === 'external';
+    const hermitTui = !external && !lead && (tui || provider === 'agy');
     // 이미 같은 대화가 열려 있으면 그 탭으로 이동한다.
     if (conversationId && activeChats.has(conversationId)) {
       const existing = activeChats.get(conversationId);
@@ -107,16 +108,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     let workCwd = cwd || currentPane()?.promptDirectory || currentPane()?.cwd || '';
     const chatId = conversationId || crypto.randomUUID();
     const createdAt = Date.now();
-    const providerLabel = provider === 'claude' ? 'Claude Code' : provider === 'codex' ? 'Codex' : (describeProvider(provider)?.label ?? provider);
+    const providerLabel = provider === 'claude' ? 'Claude Code' : provider === 'codex' ? 'Codex' : provider === 'agy' ? 'Antigravity' : (describeProvider(provider)?.label ?? provider);
     const spaceName = workCwd ? workCwd.split(/[\\/]/).filter(Boolean).at(-1) : '';
     // U5-E 리드: 계획만 내는 채팅. 권한 기본값은 plan(읽기 전용), 결과는 시스템 턴으로 돌아온다.
     let leadState = lead ? normalizeLead(lead === true ? {} : lead) : null;
     let issueState = normalizeIssueState(issue);
-    let tabTitle = name || (leadState ? (issueState ? `리드 · #${issueState.number}` : `리드 · ${spaceName || providerLabel}`) : `${providerLabel} 채팅` + (spaceName ? ` · ${spaceName}` : ''));
+    let tabTitle = name || (leadState ? (issueState ? `리드 · #${issueState.number}` : `리드 · ${spaceName || providerLabel}`) : `${providerLabel} ${hermitTui ? 'TUI' : '채팅'}` + (spaceName ? ` · ${spaceName}` : ''));
 
     let currentSessionId = sessionId;
     let sessionFolder = sessionId ? workCwd : null;
-    let permissionMode = leadState ? 'plan' : 'default'; // 'default' | 'plan' | 'acceptEdits' | 'claude-auto' | 'auto'
+    let permissionMode = leadState || provider === 'agy' ? 'plan' : 'default';
     let selectedModel = null;
     let selectedEffort = null;
     let selectedBranch = '';
@@ -136,6 +137,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         id: chatId,
         title: name || firstTitle || tabTitle,
         provider,
+        ...(hermitTui ? { tui: true } : {}),
         model: selectedModel,
         effort: selectedEffort,
         permission: permissionMode,
@@ -281,7 +283,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const list = await api.conversationList?.().catch(() => []) ?? [];
       const entries = list.slice(0, 10).map(it => [
         `${it.title || '새 대화'} (${chatProviderName(it.provider)})`,
-        () => openAgentChatTab({ conversationId: it.id, provider: it.provider, cwd: it.cwd, name: it.title })
+        () => openAgentChatTab({ conversationId: it.id, provider: it.provider, cwd: it.cwd, name: it.title, tui: it.tui })
       ]);
       if (!entries.length) {
         toast('저장된 최근 채팅이 없습니다.', { kind: 'info', timeout: 2000 });
@@ -439,7 +441,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           meta.textContent = [chatProviderName(it.provider), folder].filter(Boolean).join(' · ');
           row.title = it.cwd || '';
           row.append(name, meta);
-          row.onclick = () => openAgentChatTab({ conversationId: it.id, provider: it.provider, cwd: it.cwd, name: it.title });
+          row.onclick = () => openAgentChatTab({ conversationId: it.id, provider: it.provider, cwd: it.cwd, name: it.title, tui: it.tui });
           return row;
         }));
         recent.hidden = false;
@@ -560,6 +562,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     composerBar.textarea.addEventListener('input',syncDraftPreview);
     host.append(header, timelineWrap, footer);
+    const tuiView = hermitTui ? mountHermitTui({ host, emptyState, footer, textarea, provider, providerLabel }) : null;
 
     async function restoreTurnCheckpoint(turn, btn) {
       if (!turn.checkpoint?.ref || !workCwd) return;
@@ -722,6 +725,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     function setStreaming(on) {
       streaming = on;
+      tuiView?.setBusy(on);
       composerBar.sync();
       notifyChatState();
     }
@@ -1161,6 +1165,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       cwd: workCwd,
       host,
       isAgentChat: true,
+      hermitTui,
       openTerminal: () => switchBtn.click(),
       chatId,
       conversationId: chatId,
@@ -1172,6 +1177,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         pendingRenderTurns.clear();
         document.removeEventListener('hermit-session-update', onSessionUpdate);
         composerBar.destroy();
+        tuiView?.destroy();
         if (streaming) api.chatAbort?.(chatId).catch(() => {});
         saveConversationNow();
         window.hermitSessions?.unwatch?.(chatId);

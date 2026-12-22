@@ -17,10 +17,10 @@ export const providerCatalog = () => catalog;
 export function describeProvider(name) {
   return catalog.find(p => p.name === name) ?? null;
 }
-// 채팅 탭에서 열 수 있는 공급자: 내장 claude·codex 또는 등록 이름 규칙에 맞는 외부 공급자(agy 제외).
+// 채팅 탭에서 열 수 있는 내장 CLI와 등록한 외부 공급자.
 export function chatProviderKind(name) {
-  if (name === 'claude' || name === 'codex') return 'builtin';
-  if (name === 'agy' || !NAME.test(String(name ?? ''))) return null;
+  if (['claude', 'codex', 'agy'].includes(name)) return 'builtin';
+  if (!NAME.test(String(name ?? ''))) return null;
   return 'external';
 }
 // 지원하지 않는 기능과 이유(화면에서 끄는 대상).

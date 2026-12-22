@@ -160,7 +160,7 @@ function parseCodexJsonEvent(line) {
         type: 'tool-result',
         id: it.id || '',
         output: String(it.aggregated_output ?? it.output ?? it.result ?? '').slice(0, 4000),
-        isError: Number.isInteger(it.exit_code) && it.exit_code !== 0
+        isError: (Number.isInteger(it.exit_code) && it.exit_code !== 0) || ['failed', 'declined', 'cancelled'].includes(it.status)
       });
     }
     return out;
@@ -174,6 +174,33 @@ function parseCodexJsonEvent(line) {
   }
   return out;
 }
+
+// Antigravity는 같은 step_index로 도구 시작과 종료를 보낸다.
+function parseAgyStreamEvent(line) {
+  let obj;
+  try { obj = JSON.parse(line); } catch { return []; }
+  if (obj?.event === 'init' && obj.conversation_id) return [{ type: 'session', sessionId: obj.conversation_id }];
+  if (obj?.event === 'result' && obj.result) {
+    const r = obj.result;
+    if (r.status !== 'SUCCESS') return [{ type: 'error', message: String(r.error || r.status || 'Antigravity 실행 오류') }];
+    return [{ type: 'done', sessionId: r.conversation_id || null, resultText: r.response || '',
+      durationMs: Number.isFinite(r.duration_seconds) ? Math.round(r.duration_seconds * 1000) : null }];
+  }
+  const step = obj?.event === 'step_update' && obj.step_update;
+  if (step?.step_type === 'agent_response' && typeof step.text_delta === 'string') return [{ type: 'delta', text: step.text_delta }];
+  if (step?.step_type !== 'tool') return [];
+  const id = 'agy-' + step.step_index;
+  const info = step.tool_info ?? {};
+  const events = [{ type: 'tool-start', id, name: step.tool_name || info.name || 'tool',
+    input: JSON.stringify(info.parameters ?? {}).slice(0, 2000) }];
+  if (['DONE','ERROR','FAILED','CANCELLED'].includes(step.state)) {
+    events.push({ type: 'tool-result', id, isError: step.state !== 'DONE' || Boolean(info.error),
+      output: String(info.error || info.output || step.error || '').slice(0, 8000) });
+  }
+  return events;
+}
+
+const streamParsers = { claude: parseClaudeStreamEvent, codex: parseCodexJsonEvent, agy: parseAgyStreamEvent };
 
 // .ps1 래퍼는 PowerShell 5.1에서 UTF-8 stdin 전달이 멈추거나 깨진다. 같은 폴더의 .exe·.cmd·.bat을 먼저 고른다.
 function resolveChatExecutable(file) {
@@ -193,6 +220,13 @@ function buildSpawnSpec(provider, executable, { prompt, sessionId, permissionMod
   const stdin = String(prompt ?? '');
   const safeModel = capabilities?.model?.supported === true ? validateModel(provider, model) : null;
   const safeEffort = capabilities?.effort?.supported === true ? validateEffort(effort, capabilities) : null;
+
+  if (provider === 'agy') {
+    const mode = permissionMode === 'acceptEdits' ? 'accept-edits' : permissionMode === 'auto' ? 'auto' : 'plan';
+    const args = ['--no-server', '--mode', mode, '--input-format', 'stream-json', '--output-format', 'stream-json'];
+    if (safeSession) args.push('--conversation', safeSession);
+    return { command: executable, args, stdin: JSON.stringify({ event: 'user', message: { content: stdin } }) + '\n' };
+  }
 
   if (provider === 'claude') {
     // 프롬프트는 명령줄(argv)이 아니라 stdin으로 넘긴다(-p는 프롬프트 인수가 없으면 stdin을 읽는다).
@@ -251,6 +285,13 @@ function pickChatEnv(extra) {
   if (/^[0-9a-f]{64}$/.test(String(extra.HERMIT_CAP ?? ''))) out.HERMIT_CAP = extra.HERMIT_CAP;
   if (typeof extra.HERMIT_STATUS_FILE === 'string' && extra.HERMIT_STATUS_FILE.length < 500) out.HERMIT_STATUS_FILE = extra.HERMIT_STATUS_FILE;
   return out;
+}
+
+function chatProcessEnv(provider, extra, base = process.env, platform = process.platform) {
+  const env = { ...base, HERMIT_ENV: '1', NO_COLOR: '1', ...pickChatEnv(extra) };
+  // 독립 codex exec에는 Desktop 전용 프로비저닝 연결이 없다. 샌드박스 정책과 CLI 인수는 유지한다.
+  if (platform === 'win32' && provider === 'codex') delete env.CODEX_WINDOWS_REGISTERED_CORE;
+  return env;
 }
 
 function createChatRunner({ probe, shellExe, sendEvent, providers=require('./provider-adapter.cjs').providers, onUsage=null }) {
@@ -377,10 +418,10 @@ function createChatRunner({ probe, shellExe, sendEvent, providers=require('./pro
           permissionMode: req.permissionMode ?? 'default', model: req.model ?? null, effort: req.effort ?? null, capabilities: req.capabilities ?? null });
         const shell = cmdShellSpawn(spec.command);
         const child = spawn(shell.command, spec.args, { cwd: req.cwd, windowsHide: true, shell: shell.shell,
-          env: { ...process.env, HERMIT_ENV: '1', NO_COLOR: '1', ...pickChatEnv(req.extraEnv) } });
+          env: chatProcessEnv(provider, req.extraEnv) });
         if (child.stdin) { child.stdin.on('error', () => {}); child.stdin.end(spec.stdin, 'utf8'); }
         const queue = channel();
-        const parser = provider === 'claude' ? parseClaudeStreamEvent : parseCodexJsonEvent;
+        const parser = streamParsers[provider];
         let sawDone = false, stderrBuf = '', closed = false;
         const closedP = new Promise(resolve => child.once('close', resolve));
         // 취소: 프로세스 트리를 끝내고 닫힘이 확인될 때 끝난다(그 전까지 소유권 유지 — 예전 stopChild와 같다).
@@ -388,7 +429,11 @@ function createChatRunner({ probe, shellExe, sendEvent, providers=require('./pro
         signal?.addEventListener('abort', stop, { once: true });
         createInterface({ input: child.stdout, crlfDelay: Infinity }).on('line', line => {
           if (signal?.aborted) return;
-          for (const ev of parser(line)) { if (ev.type === 'done') sawDone = true; queue.push({ type: 'passthrough', value: ev }); }
+          for (const ev of parser(line)) {
+            if (provider !== 'codex' && ev.type === 'error') return queue.end(new Error(ev.message));
+            if (ev.type === 'done') sawDone = true;
+            queue.push({ type: 'passthrough', value: ev });
+          }
         });
         child.stderr.on('data', chunk => { stderrBuf = (stderrBuf + chunk).slice(-4000); });
         child.on('error', err => queue.end(new Error(String(err?.message ?? err))));
@@ -398,6 +443,7 @@ function createChatRunner({ probe, shellExe, sendEvent, providers=require('./pro
           if (code !== 0 && !sawDone) return queue.end(new Error(stderrBuf.trim() || `${provider} 종료 코드 ${code}`));
           // 끝 표시 뒤 0이 아닌 코드: 예전처럼 소유권은 failed, 화면 사건은 더 내지 않는다.
           if (code !== 0) return queue.end(Object.assign(new Error(`${provider} 종료 코드 ${code}`), { code: 'EXIT_AFTER_DONE' }));
+          if (!sawDone && provider === 'agy') return queue.end(new Error('Antigravity 결과가 도착하기 전에 종료되었습니다.'));
           if (!sawDone) queue.push({ type: 'passthrough', value: { type: 'done', sessionId: req.sessionId || null, resultText: '' } });
           queue.end();
         });
@@ -414,7 +460,7 @@ function createChatRunner({ probe, shellExe, sendEvent, providers=require('./pro
   const builtinOn = () => process.env.HERMIT_PROVIDER_BUILTIN !== '0' && process.env.HERMIT_PROVIDER_ADAPTER !== '0';
   function sendBuiltin(req) {
     const { chatId, provider } = req;
-    if (!chatId || !['claude', 'codex'].includes(provider)) throw new Error('잘못된 채팅 요청입니다.');
+    if (!chatId || !Object.hasOwn(streamParsers, provider)) throw new Error('잘못된 채팅 요청입니다.');
     if (!String(req.prompt ?? '').trim()) throw new Error('프롬프트를 입력하세요.');
     if (streams.has(chatId) || active.has(chatId) || pending.has(chatId)) throw new Error('이미 응답을 생성 중입니다.');
     let spawned = null, failStart = null, didStart = false;
@@ -442,7 +488,7 @@ function createChatRunner({ probe, shellExe, sendEvent, providers=require('./pro
   }
 
   async function send(req) {
-    if (['claude', 'codex'].includes(req?.provider) && builtinOn()) return sendBuiltin(req);
+    if (req?.provider === 'agy' || (['claude', 'codex'].includes(req?.provider) && builtinOn())) return sendBuiltin(req);
     const provider=providers.get(req.provider);
     if(provider)return sendStream(req,provider);
     if(streams.has(req.chatId))throw Error('이미 실행 중인 대상입니다.');
@@ -470,7 +516,7 @@ function createChatRunner({ probe, shellExe, sendEvent, providers=require('./pro
     const launch = cmdShellSpawn(spec.command);
     const child = /** @type {any} */ (spawn(launch.command, spec.args, {
       cwd, windowsHide: true, shell: launch.shell,
-      env: { ...process.env, HERMIT_ENV: '1', NO_COLOR: '1', ...pickChatEnv(extraEnv) }
+      env: chatProcessEnv(provider, extraEnv)
     }));
     if (child.stdin) {
       child.stdin.on('error', () => {});
@@ -527,4 +573,4 @@ function createChatRunner({ probe, shellExe, sendEvent, providers=require('./pro
   return { send, abort, approve, shutdown, activeCount: () => active.size+streams.size };
 }
 
-module.exports = { parseClaudeStreamEvent, parseCodexJsonEvent, buildSpawnSpec, resolveChatExecutable, createChatRunner, pickChatEnv };
+module.exports = { parseClaudeStreamEvent, parseCodexJsonEvent, parseAgyStreamEvent, buildSpawnSpec, resolveChatExecutable, createChatRunner, pickChatEnv, chatProcessEnv };

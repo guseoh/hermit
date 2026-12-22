@@ -1607,6 +1607,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
   window.hermitTerminalRenderer?.attach(pane);
   window.hermitTerminalFeatures?.attach(pane);
   window.hermitAgentStrip?.attach?.(pane);
+  window.hermitCliStatus?.attach(pane);
 
   section.addEventListener('focusin', () => selectPane(pane));
   terminal.onTitleChange(title => {
@@ -1988,6 +1989,7 @@ function disposePane(pane) {
   window.hermitAgentStrip?.detach?.(pane);
   window.hermitRecapBar?.detach?.(pane);
   window.hermitTerminalRenderer?.release?.(pane);
+  pane.disposeCliStatus?.();
   pane.terminal.dispose();
   pane.actions.remove();
   pane.section.remove();
@@ -2124,7 +2126,7 @@ function flushHiddenPaneAll(pane) {
   pane._bgChunks.length = 0;
   hiddenOutputPanes.delete(pane);
   if (!joined) return;
-  pane.terminal.write(joined, () => {
+  pane.terminal.write(window.hermitMapTerminalOutput?.(pane, joined) ?? joined, () => {
     api.ptyAck?.(id, joined.length);
     // 쓰기가 끝나기 전에 패인이 닫혔으면(panes에서 빠짐) 해제된 xterm을 건드리지 않는다.
     if (atBottom && panes.get(id) === pane) pane.terminal.scrollToBottom();
@@ -2161,7 +2163,7 @@ function scheduleBgFlush(delayMs = 0) {
     if (pane._bgChunks.length) hiddenOutputPanes.add(pane);
     if (slice) {
       const id = pane.id;
-      pane.terminal.write(slice, () => api.ptyAck?.(id, slice.length));
+      pane.terminal.write(window.hermitMapTerminalOutput?.(pane, slice) ?? slice, () => api.ptyAck?.(id, slice.length));
       pane.lastOutputAt = Date.now();
       pane.outputCount = (pane.outputCount ?? 0) + 1;
       queueOutputFeed(pane, slice);
@@ -2177,7 +2179,7 @@ api.onData((id, data) => {
   const visible = isPaneVisible(pane);
   if (visible) {
     if (pane._bgChunks?.length) flushHiddenPaneAll(pane);
-    pane.terminal.write(data, () => api.ptyAck?.(id, data.length));
+    pane.terminal.write(window.hermitMapTerminalOutput?.(pane, data) ?? data, () => api.ptyAck?.(id, data.length));
     pane.lastOutputAt = Date.now();
     pane.outputCount = (pane.outputCount ?? 0) + 1;   // 붙여 넣은 뒤 출력이 왔는지(pty-bridge 자동 제출 확인)
     window.hermitSidebarSparkline?.record(id, data.length);

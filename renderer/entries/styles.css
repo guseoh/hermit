@@ -16,6 +16,7 @@
 @import "../styles/composer-bar.css";
 @import "../styles/file-view.css";
 @import "../styles/chat-tab.css";
+@import "../styles/hermit-tui.css";
 @import "../styles/git-overview.css";
 @import "../styles/pr-tab.css";
 @import "../styles/transcripts.css";

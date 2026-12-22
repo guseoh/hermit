@@ -8,6 +8,9 @@ import { buildTheme, parseTheme } from '../core/theme-bundle.mjs';
 import { lookPresets, applyLookPreset, matchLookPreset } from '../core/look-presets.mjs';
 import { previewText, previewRows } from '../core/terminal-preview.mjs';
 import { buildRemoteCard } from './remote-ui.mjs';
+import { buildCliThemeCard } from './settings/cli-themes.mjs';
+import { buildCliStatusCard } from './cli-status.mjs';
+import { buildTuiCard } from './hermit-tui.mjs';
 import { el, section, card, advanced, row, segmented, toggle, numberInput, select } from './settings/controls.mjs';
 import { buildInstructionsTab, buildGitIdentityCard } from './settings/agents-tab.mjs';
 import { buildTerminalPane, buildProfilesPane, buildShortcutsPane, buildNotificationsPane } from './settings/terminal-tab.mjs';
@@ -210,6 +213,8 @@ function buildAppearancePane() {
   colorsHead.append(el('strong', '', '색 직접 고르기 (기본 5색 · ANSI 16색)'), saveAsCustomScheme, resetColors);
   palette.append(schemeTools, grid, colorsHead, colorsBox);
   pane.append(palette);
+  pane.append(buildCliStatusCard(), buildCliThemeCard());
+  pane.append(buildTuiCard());
 
   // ── Phase 5: 터미널 꾸미기(Ricing Studio) 카드 ─────────────────────────
   if (window.hermitRicing) {
@@ -773,7 +778,7 @@ function buildWorkspacePane(serviceFieldset) {
   fieldsRow.append(fieldsText, fieldBoxes);
   const wideOneLine = toggle(listNow().wideOneLine, value => listPrefs?.update({ wideOneLine: value }), '넓을 때 한 줄');
   const sparkToggle = toggle(window.hermitSidebarSparkline?.isEnabled?.() ?? true, value => window.hermitSidebarSparkline?.setEnabled?.(value), '활동 스파크라인');
-  const stripToggle = toggle(window.hermitAgentStrip?.isEnabled?.() ?? true, value => window.hermitAgentStrip?.setEnabled?.(value), '에이전트 실행 줄 보이기');
+  const stripToggle = toggle(window.hermitAgentStrip?.isEnabled?.() ?? false, value => window.hermitAgentStrip?.setEnabled?.(value), '에이전트 실행 줄 보이기');
   const motionPrefs = window.hermitTerminalModel?.motionPrefs;
   const motionNow = () => motionPrefs?.get?.() ?? { progressRing: true, strongProgress: false, disableAnimations: false };
   const ringToggle = toggle(motionNow().progressRing, value => motionPrefs?.update?.({ progressRing: value }), '진행 링');

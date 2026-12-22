@@ -451,6 +451,7 @@ function createService({
           const ptyId = typeof data.id === 'string' && idPattern.test(data.id) ? data.id : 'cli-' + randomUUID();
           const args = launch.promptArgs({ launcher, promptScript: path.join(appDir, 'prompt.ps1'), hookSettingsFile: hooks?.settingsFile ?? null });
           const env = launch.terminalEnv({ id: ptyId, cwd: data.cwd, statusFile: path.join(root, 'status', 'connection.json'), base: {} });
+          env.HERMIT_STATUS_DIR = path.join(root, 'cli-status');
           try {
             const described = spawnPty({ id: ptyId, file: shellExe ?? launch.defaultShell(), args, cwd: data.cwd, cols: data.cols, rows: data.rows, env,
               meta: { launcher, initiator: conn.origin ?? conn.kind, historyId: null } });

@@ -269,6 +269,13 @@ for (const [id, action, keywords] of [
   ['menu-claude', () => launchAgentFromMenu('claude'), 'claude agent cli terminal 에이전트 터미널'],
   ['menu-claude-chat', () => window.openAgentChatTab?.({ provider: 'claude', cwd: currentPane()?.promptDirectory || currentPane()?.cwd, area: workAreaFor() }), 'claude chat ui 채팅 에이전트'],
   ['menu-agy', () => launchAgentFromMenu('agy'), 'antigravity agy gemini google agent cli terminal 에이전트 터미널'],
+  ['menu-hermit-tui', () => {
+    const area = workAreaFor();
+    const cwd = currentPane()?.promptDirectory || currentPane()?.cwd;
+    const entries = [['claude', 'Claude Code'], ['codex', 'Codex'], ['agy', 'Antigravity']];
+    showContextMenu(entries.map(([provider, label]) => [label, () =>
+      window.openAgentChatTab({ provider, cwd, area, tui: true })]), 180, 64, 'Hermit TUI');
+  }, 'hermit tui claude codex antigravity agy 자체 채팅'],
   ['menu-goal-review', () => openGoalPresetPreview('review'), '구현 후 다른 에이전트 검토 review preset 목적별'],
   ['menu-goal-plan', () => openGoalPresetPreview('plan'), '리드와 계획 세우기 lead plan preset 목적별'],
   ['menu-goal-test', () => openGoalPresetPreview('test'), '실패한 테스트 분석 failed test preset 목적별']

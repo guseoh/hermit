@@ -14,7 +14,7 @@ export const EVIDENCE_PRIORITY = Object.freeze({
   none: 0
 });
 
-// Provider support & fallback matrix (agy is explicitly NOT assumed to be a chat provider).
+// Provider support & fallback matrix.
 export const PROVIDER_CAPABILITIES = Object.freeze({
   claude: Object.freeze({
     provider: 'claude',
@@ -33,7 +33,7 @@ export const PROVIDER_CAPABILITIES = Object.freeze({
     osc: true,
     screenFallback: true,
     directApproval: false,
-    chatProvider: false,
+    chatProvider: true,
     liveModelSwitch: false,
     sessionResume: true,
     fallbackNote: 'notify 훅 · 화면 보조(승인은 터미널 이동)'
@@ -44,10 +44,10 @@ export const PROVIDER_CAPABILITIES = Object.freeze({
     osc: true,
     screenFallback: true,
     directApproval: false,
-    chatProvider: false,
+    chatProvider: true,
     liveModelSwitch: false,
     sessionResume: false,
-    fallbackNote: '터미널 CLI 전용(채팅 공급자 아님 · 승인은 터미널 이동)'
+    fallbackNote: 'Hermit TUI 권한 모드 선택 · 대화형 승인은 터미널에서'
   }),
   shell: Object.freeze({
     provider: 'shell',

@@ -53,7 +53,8 @@ test('renderer/entries/*.mjs와 styles.css의 모든 import가 실제 파일이�
   }
   const cssEntry = fs.readFileSync(path.join(entriesDir, 'styles.css'), 'utf8');
   const cssImports = [...cssEntry.matchAll(/^@import "([^"]+)";$/gm)].map(m => m[1]);
-  assert.equal(cssImports.length, 27);
+  assert.equal(cssImports.length, 28);
+  assert.ok(cssImports.includes('../styles/hermit-tui.css'));
   for (const rel of cssImports) {
     assert.ok(fs.existsSync(path.resolve(entriesDir, rel)), `styles.css -> ${rel}`);
   }

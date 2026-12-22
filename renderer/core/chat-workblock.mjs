@@ -27,7 +27,7 @@ function extractPrimaryTarget(input) {
   if (input.startsWith('{')) {
     try {
       const obj = JSON.parse(input);
-      const val = obj.file_path || obj.path || obj.command || obj.pattern || obj.query || obj.url || obj.cmd;
+      const val = obj.file_path || obj.path || obj.Path || obj.command || obj.CommandLine || obj.pattern || obj.query || obj.url || obj.cmd;
       if (typeof val === 'string' && val.trim()) return val.trim().split(/\r?\n/, 1)[0].slice(0, 120);
     } catch {}
   }
