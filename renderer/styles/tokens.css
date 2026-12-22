@@ -36,7 +36,6 @@
   /* ── Provider Brand Marks (Icons/tiles only, never chrome decoration) ── */
   --brand-claude: #ffaa80;
   --brand-codex: #f5f6f7;
-  --agent-codex-accent: #77dfbd;
   --brand-agy: #92c6e8;
   --brand-shell: #8be4c4;
 
@@ -161,7 +160,6 @@
   --state-done: #15803d;
   --state-waiting: #b45309;
   --state-failed: #dc2626;
-  --agent-codex-accent: #0f766e;
   --brand-shell: #15803d;
 }
 

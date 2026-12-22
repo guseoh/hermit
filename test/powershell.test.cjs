@@ -89,7 +89,7 @@ function withFakeAgents(body, env = {}) {
   const command = '$env:PATH = $env:FAKE_BIN + ";" + $env:SystemRoot + "\\System32"; ' + body;
   try {
     return execFileSync(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', command], {
-      cwd: root, encoding: 'utf8', windowsHide: true, env: { ...process.env, FAKE_BIN: bin, ...env }
+      cwd: root, encoding: 'utf8', windowsHide: true, env: { ...process.env, HERMIT_AGENT_WHEEL: '', FAKE_BIN: bin, ...env }
     });
   } finally { fs.rmSync(bin, { recursive: true, force: true }); }
 }
@@ -106,6 +106,27 @@ test('앱 셸에서 직접 친 claude·codex에 상태 알림 인자를 붙인�
   assert.match(lines[3], /^codex ARGS:-c notify=\['powershell\.exe',.*agent-hook\.ps1','codex-turn'\] resume t1$/);
   assert.equal(lines[4], 'codex ARGS:-c notify=[]', '사용자가 넘긴 notify를 덮지 않는다');
   assert.equal(lines[5], 'claude ARGS:--settings C:\\hooks\\claude-hooks.json -p', '파이프 입력도 그대로 넘긴다');
+});
+
+test('휠 맞춤(HERMIT_AGENT_WHEEL=hermit): Codex는 칸당 3줄, Claude는 가속을 끈 설정 파일. 사용자가 넘긴 값은 덮지 않는다', { skip: !windows && 'Windows PowerShell 5.1이 없습니다' }, () => {
+  const os = require('node:os');
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-wheel-'));
+  const settings = path.join(directory, 'claude-hooks.json');
+  for (const file of [settings, path.join(directory, 'claude-hooks-wheel.json')]) fs.writeFileSync(file, '{}');
+  const run = wheel => withFakeAgents(`. .\\prompt.ps1 -WorkbenchHookSettings '${settings}'; ` +
+    'claude -c; claude --settings mine.json; codex resume t1; codex -c "tui.mouse_scroll_speed=9"; codex -c "notify=[]"', { WORKBENCH_HOOK_PIPE: 'test-pipe', HERMIT_AGENT_WHEEL: wheel })
+    .replace(/\x1b\][^\x07]*\x07/g, '').split(/\r?\n/).filter(line => /ARGS:/.test(line));
+  try {
+    const on = run('hermit');
+    assert.match(on[0], /^claude ARGS:--settings .*claude-hooks-wheel\.json -c$/);
+    assert.equal(on[1], 'claude ARGS:--settings mine.json');
+    assert.match(on[2], /^codex ARGS:-c tui\.mouse_scroll_speed=3 -c notify=\[.*\] resume t1$/);
+    assert.match(on[3], /^codex ARGS:-c notify=\[.*\] -c tui\.mouse_scroll_speed=9$/, '사용자가 넘긴 속도를 덮지 않는다');
+    assert.equal(on[4], 'codex ARGS:-c tui.mouse_scroll_speed=3 -c notify=[]');
+    const off = run('cli');
+    assert.match(off[0], /^claude ARGS:--settings .*claude-hooks\.json -c$/);
+    assert.doesNotMatch(off.slice(0, 3).join('\n'), /mouse_scroll_speed/);
+  } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });
 
 test('훅 파이프가 없거나 같은 이름의 사용자 함수가 있으면 래퍼를 만들지 않는다', { skip: !windows && 'Windows PowerShell 5.1이 없습니다' }, () => {

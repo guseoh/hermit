@@ -69,12 +69,13 @@ test('CLI 테마 브리지: HERMIT_THEME·HERMIT_SCHEME·HERMIT_ACCENT·HERMIT_P
   const chrome = require('../main/ipc/window-chrome.cjs');
   const handlers = {};
   chrome({ handle: (name, fn) => { handlers[name] = fn; }, getWindow: () => null });
-  assert.equal(handlers['prompt-theme-set']('starship-rich', ['#77dfbd', '#99aaff'], { appTheme: 'light', scheme: 'tokyo-night' }), 'starship-rich');
+  assert.equal(handlers['prompt-theme-set']('starship-rich', ['#77dfbd', '#99aaff'], { appTheme: 'light', scheme: 'tokyo-night', agentWheel: 'cli' }), 'starship-rich');
   assert.equal(chrome.getAppTheme(), 'light');
   assert.equal(chrome.getScheme(), 'tokyo-night');
+  assert.equal(chrome.getAgentWheel(), 'cli');
 
   // 다른 테스트에 영향을 주지 않게 기본값 복원
-  handlers['prompt-theme-set']('sora', null, { appTheme: 'dark', scheme: 'auto' });
+  handlers['prompt-theme-set']('sora', null, { appTheme: 'dark', scheme: 'auto', agentWheel: 'hermit' });
 
   const { terminalEnv } = require('../main/terminal-launch.cjs');
   const env = terminalEnv({
@@ -88,6 +89,8 @@ test('CLI 테마 브리지: HERMIT_THEME·HERMIT_SCHEME·HERMIT_ACCENT·HERMIT_P
   });
   assert.equal(env.HERMIT_PANE_ID, 'pane-42');
   assert.equal(env.HERMIT_THEME, 'dark');
+  assert.equal(env.HERMIT_AGENT_WHEEL, 'hermit', '기본은 Hermit 맞춤');
+  assert.equal(terminalEnv({ id: 'p', cwd: '', agentWheel: 'cli', base: {} }).HERMIT_AGENT_WHEEL, 'cli');
   assert.equal(env.HERMIT_SCHEME, 'phosphor-green');
   assert.equal(env.HERMIT_ACCENT, '119;223;189|153;170;255');
 

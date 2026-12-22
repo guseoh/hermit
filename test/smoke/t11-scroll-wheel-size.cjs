@@ -43,11 +43,21 @@ module.exports = async ({ command, evaluate, waitFor, sleep, assert, fixtures })
     await write('\x1b[?1002h\x1b[?1006h');
     s = await wheel(-300);
     results.alternateApp = [s.action, /\x1b\[<64;/.test(s.sent)];
+    // Shift+휠도 보통 휠과 똑같이 앱으로 간다(Shift가 붙은 신호 68·가로 스크롤이 아니다).
+    s = await wheel(-300, 8);
+    results.alternateShift = [s.action, /\x1b\[<64;/.test(s.sent), /\x1b\[<(?!64;)/.test(s.sent)];
+    // Shift+PageUp/PageDown은 앱의 페이지 이동으로 간다.
+    await evaluate('__t11.a.terminal.focus();__t11.sent.length=0;0');
+    for (const [key, code] of [['PageUp', 33], ['PageDown', 34]]) for (const type of ['rawKeyDown', 'keyUp'])
+      await command('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code, modifiers: 8 });
+    await sleep(120);
+    results.shiftPage = await evaluate(`__t11.sent.join('').replace(/\\x1b\\[[IO]/g,'')`);
     await write('\x1b[?1002l\x1b[?1006l\x1b[?1049l');
     await evaluate('document.querySelector(".terminal-tui-hint")?.remove();0');
     assert.deepEqual(results, {
       normal: ['native', true, ''], tracking: ['app', true, true], shift: ['scrollback', true, ''],
-      alternate: ['alternate', 'block', ''], alternateApp: ['app', true]
+      alternate: ['alternate', 'block', ''], alternateApp: ['app', true],
+      alternateShift: ['app', true, false], shiftPage: '\x1b[5~\x1b[6~'
     });
 
     // 숨은 탭을 다시 보일 때 실제 크기로: b를 앞에 두고 창 크기를 바꾼 뒤 a를 다시 보인다.

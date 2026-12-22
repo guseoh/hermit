@@ -19,7 +19,6 @@ export function shouldSyncChrome(surface, appTheme, scheme) {
 }
 
 export const borderStyles = ['line', 'box', 'rounded', 'glow', 'tui-frame'];
-export const agentAccents = ['on', 'off'];
 export const canvasTextures = ['none', 'dot-grid', 'scanline', 'ambient-glow'];
 export const bgWatermarks = ['none', 'crab', 'image'];
 export const bgImageFits = ['cover', 'contain', 'bottom-right'];
@@ -92,7 +91,6 @@ export const defaults = Object.freeze({
   emblem: 'pixel-crab',
   paneGap: 4,
   borderStyle: 'line',
-  agentAccent: 'on',
   canvasTexture: 'none',
   bgWatermark: 'none',
   bgImagePath: '',
@@ -153,7 +151,6 @@ export function normalizeRicing(raw) {
     emblem: emblemIds.includes(input.emblem) ? input.emblem : defaults.emblem,
     paneGap: paneGaps.includes(gap) ? gap : defaults.paneGap,
     borderStyle: borderStyles.includes(input.borderStyle) ? input.borderStyle : defaults.borderStyle,
-    agentAccent: agentAccents.includes(input.agentAccent) ? input.agentAccent : defaults.agentAccent,
     canvasTexture: canvasTextures.includes(input.canvasTexture) ? input.canvasTexture : defaults.canvasTexture,
     bgWatermark: bgWatermarks.includes(input.bgWatermark) ? input.bgWatermark : defaults.bgWatermark,
     bgImagePath: typeof input.bgImagePath === 'string' && bgImageNamePattern.test(input.bgImagePath) ? input.bgImagePath : '',
@@ -276,7 +273,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   function apply() {
     const root = document.documentElement;
     root.dataset.borderStyle = config.borderStyle;
-    root.dataset.agentAccent = config.agentAccent;
     root.dataset.canvasTexture = config.canvasTexture;
     root.dataset.bgWatermark = config.bgWatermark;
     root.dataset.bgImageFit = config.bgImageFit;
@@ -343,7 +339,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     syncUserCss(config);
     // '소라' 프롬프트는 색 세트 강조색 두 단을 truecolor로 쓰고, CLI 브리지용 테마·스킴 정보를 함께 전달한다(새로 여는 터미널부터).
     const accentStops = ['--accent-1', '--accent-2'].map(name => getComputedStyle(root).getPropertyValue(name).trim());
-    window.workbench?.setPromptTheme?.(config.promptTheme, accentStops, { appTheme, scheme: scheme.id }).catch?.(() => {});
+    window.workbench?.setPromptTheme?.(config.promptTheme, accentStops,
+      { appTheme, scheme: scheme.id, agentWheel: window.hermitTerminalConfig?.get?.()?.agentWheel }).catch?.(() => {});
   }
 
   let bgLoadSeq = 0;
@@ -426,7 +423,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     storageKey,
     defaults,
     borderStyles,
-    agentAccents,
     canvasTextures,
     bgWatermarks,
     bgImageFits,

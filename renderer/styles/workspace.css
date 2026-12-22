@@ -567,33 +567,6 @@
 .agent-strip .agent-strip-state[data-state="done"] { color: var(--state-done); }
 .agent-strip .agent-strip-state[data-state="failed"] { color: var(--state-failed); }
 .agent-strip .agent-strip-state[data-state="idle"] { color: var(--ink-muted); }
-.agent-strip .agent-strip-scroll-mode {
-  order: 6;
-  flex: 0 0 auto;
-  height: 18px;
-  min-height: 18px;
-  padding: 0 6px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: var(--ink-secondary);
-  font-family: var(--mono);
-  font-size: var(--text-3xs);
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  cursor: pointer;
-  box-shadow: none;
-}
-.agent-strip .agent-strip-scroll-mode[hidden] { display: none; }
-.agent-strip .agent-strip-scroll-mode[data-mode="copy"] {
-  color: var(--state-working);
-  border-color: color-mix(in srgb, var(--state-working) 48%, var(--line-strong));
-  background: color-mix(in srgb, var(--state-working) 12%, transparent);
-}
-.agent-strip .agent-strip-scroll-mode:hover {
-  background: var(--surface-hover);
-  color: var(--ink-primary);
-}
 .agent-strip .agent-strip-more {
   order: 7;
   margin-left: 0;

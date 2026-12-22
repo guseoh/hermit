@@ -9,6 +9,7 @@
     "perf": "node test/perf-probe.cjs",
     "perf:regression": "node test/perf-regression.cjs",
     "agent:live": "node test/agent-live-check.cjs",
+    "scroll:check": "node test/cli-scroll-check.cjs",
     "build:icon": "electron scripts/build-icon.cjs",
     "build:vendor": "esbuild vendor-src/rich-editor.mjs --bundle --minify --format=iife --target=chrome140 --legal-comments=eof --outfile=vendor/rich-editor.js",
     "pack": "electron-builder --win --dir",
