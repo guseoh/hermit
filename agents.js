@@ -156,21 +156,70 @@
     return s.length > 24 ? s.slice(0, 24) : s;
   }
 
+  function displayClaudeChip(raw, { resolved = null } = {}) {
+    const full = displayClaudeModel(raw, { compact: true, resolved });
+    const first = full.replace(/\s*·.*$/, '').trim().split(/\s+/)[0];
+    return first || full.slice(0, 8);
+  }
+
+  function displayCodexChip(raw) {
+    const s = raw.trim().toLowerCase();
+    if (/^o\d+$/i.test(s)) return s;
+    const oMini = /^(o\d+)-mini$/i.exec(s);
+    if (oMini) return oMini[1] + 'm';
+    if (s.startsWith('gpt-')) {
+      const parts = s.slice(4).split('-').filter(Boolean);
+      const ver = parts[0] || '';
+      const rest = parts.slice(1);
+      if (!ver) return 'GPT';
+      if (rest.includes('codex') && rest.includes('max')) return `${ver}c+`;
+      if (rest.includes('codex')) return `${ver}c`;
+      if (rest.includes('mini')) return `${ver}m`;
+      if (rest.includes('nano')) return `${ver}n`;
+      if (rest.includes('pro')) return `${ver}p`;
+      return ver;
+    }
+    return s.length > 8 ? s.slice(0, 8) : s;
+  }
+
+  function displayAgyChip(raw) {
+    const full = displayAgyModel(raw);
+    if (!full) return '';
+    const codename = /\b(Neon|Carbon|Helium|Hydrogen|Orchestrator)\b/i.exec(full);
+    if (codename) return capitalize(codename[1]);
+    const verMatch = /(\d+(?:\.\d+)?)\s*(pro|flash\s*lite|flash|ultra)\b/i.exec(full);
+    if (verMatch) {
+      const tier = verMatch[2].toLowerCase().replace(/\s+/g, '');
+      const suffix = tier === 'pro' ? 'p' : tier === 'flashlite' ? 'fl' : tier === 'flash' ? 'f' : 'u';
+      return verMatch[1] + suffix;
+    }
+    const tokens = full.split(/\s+/).filter(Boolean);
+    const tail = tokens.at(-1) || full;
+    return tail.length > 8 ? tail.slice(0, 8) : tail;
+  }
+
   // A5: 모든 화면에서 모델 표시 이름을 하나로 통일한다(원래 ID는 호출부가 툴팁으로 유지).
+  // chip: true일 때는 사이드바 카드에서 말줄임 없이 고정 표시할 짧은 모델 칩(Opus, 5.3c, 5.4, Neon 등)을 돌려준다.
   function displayModel(provider, raw, options = {}) {
     const s = String(raw ?? '').trim();
     if (!s) return '';
     const p = String(provider ?? '').trim().toLowerCase();
+    const chip = Boolean(options?.chip);
     if (p === 'claude' || (!p && (/^claude-/i.test(s) || CLAUDE_ALIASES.has(s.toLowerCase())))) {
-      return displayClaudeModel(s, options);
+      return chip ? displayClaudeChip(s, options) : displayClaudeModel(s, options);
     }
     if (p === 'codex' || (!p && (/^gpt-/i.test(s) || /^o\d(?:-|$)/i.test(s)))) {
-      return displayCodexModel(s);
+      return chip ? displayCodexChip(s) : displayCodexModel(s);
     }
     if (p === 'agy' || (!p && /^gemini(?:[-\s]|$)/i.test(s))) {
-      return displayAgyModel(s);
+      return chip ? displayAgyChip(s) : displayAgyModel(s);
     }
+    if (chip) return s.length > 8 ? s.slice(0, 8) : s;
     return s.length > 24 ? s.slice(0, 24) : s;
+  }
+
+  function displayModelChip(provider, raw, options = {}) {
+    return displayModel(provider, raw, { ...(options || {}), chip: true });
   }
 
   const MODEL_PREFS_KEY = 'hermit-model-list-prefs-v1';
@@ -320,6 +369,7 @@
     rememberCustomModel,
     contextWindowFor,
     displayModel,
+    displayModelChip,
     isModelAlias,
     inferAliasFromModel
   });

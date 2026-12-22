@@ -1,4 +1,4 @@
-// 왼쪽 목록 그리기: 알림 띠, 프로젝트 묶음, 좁은 막대, 꾸미기. (3/10)
+// 왼쪽 목록 그리기: 통합 '확인이 필요한 작업' 띠, 프로젝트 묶음, 좁은 막대, 꾸미기. (3/10)
 function updateAttentionBanner(all) {
   const host = byId('terminal-view');
   if (!host) return;
@@ -7,39 +7,36 @@ function updateAttentionBanner(all) {
     box = document.createElement('section');
     box.id = 'sidebar-attention-box';
     box.className = 'sidebar-attention-box';
-    box.setAttribute('aria-label', '응답 필요');
+    box.setAttribute('aria-label', '확인이 필요한 작업');
     byId('session-views')?.after(box);
   }
-  // 08.1: 승인과 질문(state === 'waiting')만 응답 필요에 합친다. 실패·완료·편집 경고는 제외.
   window.hermitInbox?.syncFromItems?.(all);
-  const waitingItems = all
-    .filter(item => item.state === 'waiting')
-    .sort((a, b) => (a.waitingSince || a.signalAt || 0) - (b.waitingSince || b.signalAt || 0));
-  // 이벤트 키 기준 중복 제거
-  const seenKeys = new Set();
-  const deduped = [];
-  for (const item of waitingItems) {
-    const key = window.hermitInbox?.store ? (item.pane?.runId ? `req:${item.id}:${item.pane.runId}:${item.waitSeq ?? 0}` : `ev:${item.id}:waiting`) : item.id;
-    if (seenKeys.has(key)) continue;
-    seenKeys.add(key);
-    deduped.push(item);
-  }
-  if (!deduped.length) {
+  const dagRuns = window.hermitDag?.runs?.() ?? [];
+  const summary = window.hermitSidebarModel?.collectNeedsYouItems
+    ? window.hermitSidebarModel.collectNeedsYouItems(all, dagRuns)
+    : { total: 0, waitingCount: 0, blockedCount: 0, failedCount: 0, summaryText: '', items: [] };
+
+  if (!summary.total) {
+    attentionShowAll = false;
     box.hidden = true;
     box.replaceChildren();
     return;
   }
   box.hidden = false;
+  box.dataset.tone = (summary.waitingCount + summary.blockedCount) > 0 ? 'waiting' : 'failed';
+
   const head = document.createElement('button');
   head.type = 'button';
   head.className = 'sidebar-attention-head';
   head.setAttribute('aria-expanded', String(attentionExpanded));
+  head.title = '클릭해서 확인이 필요한 작업 펼치기 · 접기';
   const headIcon = document.createElement('span');
   headIcon.className = 'sidebar-attention-ico';
   headIcon.setAttribute('aria-hidden', 'true');
-  window.setPanelIconSvg?.(headIcon, 'shield-alert');
+  window.setPanelIconSvg?.(headIcon, (summary.waitingCount + summary.blockedCount) > 0 ? 'shield-alert' : 'alert');
   const headText = document.createElement('span');
-  headText.textContent = `응답 필요 ${deduped.length}`;
+  headText.className = 'sidebar-attention-title';
+  headText.textContent = summary.summaryText;
   const caret = document.createElement('span');
   caret.className = 'sidebar-attention-caret';
   caret.setAttribute('aria-hidden', 'true');
@@ -47,58 +44,76 @@ function updateAttentionBanner(all) {
   head.append(headIcon, headText, caret);
   head.onclick = () => {
     attentionExpanded = !attentionExpanded;
+    if (!attentionExpanded) attentionShowAll = false;
     updateAttentionBanner(all);
   };
-  // 응답 필요가 보이는 동안 따로 있던 '확인함 (N)' 버튼은 숨기고(sidebar.css), 같은 줄 오른쪽에서 연다(배너 한 겹).
+
   const row = document.createElement('div');
   row.className = 'sidebar-attention-row';
   row.append(head);
-  const inboxEvents = window.hermitInbox?.counts?.()?.badgeEvents ?? 0;
-  if (window.hermitInbox?.toggle && inboxEvents > 0) {
-    const inbox = document.createElement('button');
-    inbox.type = 'button';
-    inbox.className = 'sidebar-attention-inbox';
-    inbox.textContent = `확인함 ${inboxEvents}`;
-    inbox.title = `미해결·미확인 사건 ${inboxEvents}건 · 확인함 열기`;
-    inbox.onclick = () => window.hermitInbox.toggle();
-    row.append(inbox);
-  }
   const children = [row];
+
   if (attentionExpanded) {
     const list = document.createElement('div');
     list.className = 'sidebar-attention-list';
-    for (const item of deduped.slice(0, 3)) {
+    const limit = attentionShowAll ? summary.items.length : 3;
+    for (const entry of summary.items.slice(0, limit)) {
       const card = document.createElement('div');
       card.className = 'sidebar-attention-card';
+      card.dataset.kind = entry.kind;
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'sidebar-attention-item';
-      const pNum = window.hermitReviewPin?.paneIndexOf?.(item.pane) || 0;
-      const kindLabel = item.waitKind === 'approval' || item.waitKind === 'permission' ? '승인' : '질문';
-      const age = window.hermitSidebarModel?.formatRowAge?.(item.waitingSince || item.signalAt || Date.now(), Date.now(), { waiting: true }) || '';
+      const pNum = entry.item?.pane ? (window.hermitReviewPin?.paneIndexOf?.(entry.item.pane) || 0) : 0;
+      const age = entry.at
+        ? (window.hermitSidebarModel?.formatRowAge?.(entry.at, Date.now(), { waiting: entry.kind === 'waiting' }) || '')
+        : '';
+      const top = document.createElement('div');
+      top.className = 'sidebar-attention-item-head';
+      const badgeEl = document.createElement('span');
+      badgeEl.className = 'sidebar-attention-badge';
+      badgeEl.dataset.kind = entry.kind;
+      badgeEl.textContent = entry.badge;
       const line1 = document.createElement('strong');
-      line1.textContent = `${pNum ? '#' + pNum + ' ' : ''}${item.project || item.name || '세션'} · ${kindLabel}`;
+      line1.textContent = `${pNum ? '#' + pNum + ' ' : ''}${entry.title}`;
+      top.append(badgeEl, line1);
       const line2 = document.createElement('span');
-      line2.textContent = [item.detectedSummary || '원문 확인 필요', age].filter(Boolean).join(' · ');
-      btn.append(line1, line2);
-      // 08.2: 클릭은 원문 이동만 수행한다(열람만으로 해결되지 않음).
-      btn.onclick = () => goToTerminal(item);
+      line2.className = 'sidebar-attention-item-desc';
+      line2.textContent = [entry.summary, age].filter(Boolean).join(' · ');
+      btn.append(top, line2);
+      btn.onclick = () => {
+        if (entry.item) {
+          goToTerminal(entry.item);
+        } else if (entry.dagNode?.taskId) {
+          const info = window.taskSessionInfo?.(entry.dagNode.taskId);
+          if (info?.tab) activateWorkAreaTab(info.tab);
+          else window.openOrchestration?.({ area: workAreaFor() });
+        } else {
+          window.openOrchestration?.({ area: workAreaFor() });
+        }
+      };
       card.append(btn);
-      const decisions = window.hermitApprovalDock?.decisionButtons?.(item, { onSent: () => tasksSidebar() }) ?? [];
-      if (decisions.length) {
-        const actRow = document.createElement('div');
-        actRow.className = 'sidebar-attention-actions';
-        actRow.append(...decisions);
-        card.append(actRow);
+      if (entry.item && entry.kind === 'waiting') {
+        const item = entry.item;
+        const decisions = window.hermitApprovalDock?.decisionButtons?.(item, { onSent: () => tasksSidebar() }) ?? [];
+        if (decisions.length) {
+          const actRow = document.createElement('div');
+          actRow.className = 'sidebar-attention-actions';
+          actRow.append(...decisions);
+          card.append(actRow);
+        }
       }
       list.append(card);
     }
-    if (deduped.length > 3) {
+    if (!attentionShowAll && summary.items.length > 3) {
       const more = document.createElement('button');
       more.type = 'button';
       more.className = 'sidebar-attention-more';
-      more.textContent = `모두 보기 (${deduped.length}건) →`;
-      more.onclick = () => window.hermitInbox?.open?.();
+      more.textContent = `+${summary.items.length - 3}건 더 보기`;
+      more.onclick = () => {
+        attentionShowAll = true;
+        updateAttentionBanner(all);
+      };
       list.append(more);
     }
     children.push(list);

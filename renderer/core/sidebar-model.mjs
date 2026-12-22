@@ -411,6 +411,94 @@ export function formatReasonText(item, { displayState = item?.state, now = Date.
   return item.text || '';
 }
 
+// Stage 2: 통합 "확인이 필요한 작업(Needs you)" 수집기.
+// waiting(승인·질문) + failed(실패) + DAG/파이프라인 blocked 노드만 모으고, 완료(done)는 알림 피로 방지를 위해 제외한다.
+export function collectNeedsYouItems(items = [], dagRuns = []) {
+  const list = Array.isArray(items) ? items : [];
+  const runs = Array.isArray(dagRuns) ? dagRuns : [];
+  const out = [];
+  const seenKeys = new Set();
+  const seenTaskIds = new Set();
+
+  for (const item of list) {
+    if (!item || (item.state !== 'waiting' && item.state !== 'failed')) continue;
+    const key = item.state === 'waiting' && item.pane?.runId
+      ? `req:${item.id}:${item.pane.runId}:${item.waitSeq ?? 0}`
+      : `item:${item.id}:${item.state}`;
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    if (item.task?.id) seenTaskIds.add(item.task.id);
+    const kind = item.state === 'waiting' ? 'waiting' : 'failed';
+    const badge = kind === 'waiting'
+      ? (item.waitKind === 'approval' || item.waitKind === 'permission' ? '승인' : '질문')
+      : '실패';
+    const at = kind === 'waiting'
+      ? (item.waitingSince || item.signalAt || item.since || 0)
+      : (item.signalAt || item.since || 0);
+    const summary = kind === 'waiting'
+      ? (item.detectedSummary || item.text || '승인 또는 입력 대기')
+      : (item.detectedSummary || item.text || (item.exitCode ? `종료 코드 ${item.exitCode}` : '실행 실패'));
+    out.push({
+      key,
+      kind,
+      badge,
+      priority: kind === 'waiting' ? 0 : 1,
+      at,
+      title: item.project || item.resolvedName || item.name || '세션',
+      summary,
+      item,
+      dagRun: null,
+      dagNode: null
+    });
+  }
+
+  for (const run of runs) {
+    if (!run || !Array.isArray(run.nodes) || ['completed', 'aborted'].includes(run.status)) continue;
+    for (const node of run.nodes) {
+      if (!node || (node.status !== 'blocked' && node.status !== 'failed')) continue;
+      if (node.taskId && seenTaskIds.has(node.taskId)) continue;
+      const key = `dag:${run.id}:${node.id}:${node.status}`;
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      const kind = node.status === 'blocked' ? 'blocked' : 'failed';
+      const badge = kind === 'blocked' ? '단계 대기' : '단계 실패';
+      const reasonMap = {
+        gate: '시작 승인 대기',
+        uncommitted: '커밋 필요',
+        scope: '수정 범위 확인 필요',
+        conflict: '통합 충돌 해결 필요',
+        'provider-unavailable': '다른 CLI 지정 필요'
+      };
+      out.push({
+        key,
+        kind,
+        badge,
+        priority: kind === 'blocked' ? 0 : 1,
+        at: node.updatedAt || run.updatedAt || 0,
+        title: node.title || run.goal?.split(/\r?\n/, 1)[0]?.slice(0, 32) || '파이프라인',
+        summary: reasonMap[node.blockedReason] || node.error || (kind === 'blocked' ? '개입이 필요합니다' : '단계 실행 실패'),
+        item: null,
+        dagRun: run,
+        dagNode: node
+      });
+    }
+  }
+
+  // 대기/차단(priority 0) 먼저, 오래 기다린 것 우선; 실패(priority 1)는 최근 실패 우선.
+  out.sort((a, b) => a.priority - b.priority || (a.priority === 0 ? a.at - b.at : b.at - a.at));
+  const waitingCount = out.filter(e => e.kind === 'waiting').length;
+  const blockedCount = out.filter(e => e.kind === 'blocked').length;
+  const failedCount = out.filter(e => e.kind === 'failed').length;
+  const total = out.length;
+  const breakdown = [];
+  if (waitingCount + blockedCount > 0) breakdown.push(`대기 ${waitingCount + blockedCount}`);
+  if (failedCount > 0) breakdown.push(`실패 ${failedCount}`);
+  const summaryText = total > 0
+    ? `확인 필요 ${total}${breakdown.length ? ' · ' + breakdown.join(' · ') : ''}`
+    : '';
+  return { total, waitingCount, blockedCount, failedCount, summaryText, items: out };
+}
+
 // B10: 행 접근성 라벨("상태, 이유, 에이전트, 위치" 순서).
 export function formatRowAriaLabel({ stateLabel = '', reasonText = '', agentLabel = '', locationLabel = '' } = {}) {
   const cleanState = String(stateLabel ?? '').trim();
@@ -447,6 +535,7 @@ if (typeof window !== 'undefined') {
     formatRowAge,
     formatElapsedBrief,
     formatReasonText,
-    formatRowAriaLabel
+    formatRowAriaLabel,
+    collectNeedsYouItems
   };
 }

@@ -619,32 +619,46 @@ let sessionView = 'projects';
 let showHiddenIdleShells = false;
 let openEmptyProjectKey = null;
 let attentionExpanded = false;
+let attentionShowAll = false;
 let dormantProjectsOpen = localStorage.getItem('hermit-dormant-projects-open') === '1';
 const sessionViews = new Map();
-for (const control of byId('session-views').children) {
-  control.onclick = () => {
-    const search = byId('project-search');
-    const host = byId('terminal-rows');
-    sessionViews.set(sessionView, {
-      query: search.value,
-      top: host.scrollTop,
-      projectFilter,
-      stateFilter: terminalStateFilter,
-      folds: new Set(foldedProjects),
-      showHiddenIdleShells,
-      openEmptyProjectKey
-    });
-    sessionView = control.dataset.view;
-    const saved = sessionViews.get(sessionView);
-    foldedProjects = saved?.folds ? new Set(saved.folds) : new Set();
-    search.value = saved?.query ?? '';
-    projectFilter = saved?.projectFilter ?? '';
-    terminalStateFilter = saved?.stateFilter ?? 'all';
-    showHiddenIdleShells = Boolean(saved?.showHiddenIdleShells);
-    openEmptyProjectKey = saved?.openEmptyProjectKey ?? null;
-    for (const btn of control.parentElement.children) btn.setAttribute('aria-pressed', String(btn === control));
-    tasksSidebar();
-    host.scrollTop = saved?.top ?? 0;
-  };
+function switchSessionView(nextView) {
+  const search = byId('project-search');
+  const host = byId('terminal-rows');
+  sessionViews.set(sessionView, {
+    query: search.value,
+    top: host.scrollTop,
+    projectFilter,
+    stateFilter: terminalStateFilter,
+    folds: new Set(foldedProjects),
+    showHiddenIdleShells,
+    openEmptyProjectKey
+  });
+  sessionView = nextView;
+  const saved = sessionViews.get(sessionView);
+  foldedProjects = saved?.folds ? new Set(saved.folds) : new Set();
+  search.value = saved?.query ?? '';
+  projectFilter = saved?.projectFilter ?? '';
+  terminalStateFilter = saved?.stateFilter ?? 'all';
+  showHiddenIdleShells = Boolean(saved?.showHiddenIdleShells);
+  openEmptyProjectKey = saved?.openEmptyProjectKey ?? null;
+  for (const btn of byId('session-views')?.children ?? []) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.view === sessionView));
+  }
+  const scopeBtn = byId('sidebar-scope-toggle');
+  if (scopeBtn) {
+    const agentsOnly = sessionView === 'agents';
+    scopeBtn.setAttribute('aria-pressed', String(agentsOnly));
+    scopeBtn.title = agentsOnly ? '전체 프로젝트 보기로 돌아가기' : '에이전트 세션만 보기';
+  }
+  tasksSidebar();
+  host.scrollTop = saved?.top ?? 0;
+}
+for (const control of byId('session-views')?.children ?? []) {
+  control.onclick = () => switchSessionView(control.dataset.view);
+}
+const scopeToggleBtn = byId('sidebar-scope-toggle');
+if (scopeToggleBtn) {
+  scopeToggleBtn.onclick = () => switchSessionView(sessionView === 'agents' ? 'projects' : 'agents');
 }
 

@@ -61,7 +61,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       setAttr(chip, 'aria-label', title);
     }
     setAttr(host, 'data-single', String(visibleCount === 1));
-    if (host.hidden !== (visibleCount === 0)) host.hidden = visibleCount === 0;
+    // Stage 2 평탄화: 기본(전체 보기)에서는 중복 상태 칩 줄을 숨기고, 명시적 상태 필터를 걸었을 때만 해제용 칩을 보인다.
+    const filterActive = Boolean(activeFilter && activeFilter !== 'all');
+    const shouldHideHost = !filterActive || visibleCount === 0;
+    if (host.hidden !== shouldHideHost) host.hidden = shouldHideHost;
     let attention = document.getElementById('session-attention-filter');
     if (!attention) {
       attention = document.createElement('button');
@@ -71,13 +74,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     const total = counts.waiting + counts.failed + counts.done;
     const active = activeFilter === 'attention';
-    if (attention.hidden !== (!active && total === 0)) attention.hidden = !active && total === 0;
+    if (attention.hidden !== !active) attention.hidden = !active;
     setText(attention, active ? '전체로 돌아가기 · 확인 대상 ' + total : '확인할 항목 ' + total + '개 모아보기');
     setAttr(attention, 'aria-pressed', String(active));
     setAttr(attention, 'title', '입력 대기 ' + counts.waiting + ' · 실패 ' + counts.failed + ' · 완료 ' + counts.done);
     attention.onclick = () => onSelect(active ? 'all' : 'attention');
 
-    // Phase 7B: 확인함(Inbox) 인라인 진입 버튼(배지는 미해결/미확인 사건 수, 필터는 세션 수로 구분).
+    // Stage 2: 통합 Needs-you 배너(#sidebar-attention-box)가 주의 요소를 일원화하므로, 확인함 토글은 열려 있을 때('트리로 돌아가기')만 표시한다.
     let inboxBtn = document.getElementById('session-inbox-toggle');
     if (!inboxBtn) {
       inboxBtn = document.createElement('button');
@@ -89,7 +92,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     window.hermitInbox?.syncFromItems?.(items);
     const inboxCounts = window.hermitInbox?.counts?.() ?? { badgeEvents: total };
     const inboxOpen = Boolean(window.hermitInbox?.isOpen?.());
-    if (inboxBtn.hidden !== (!inboxOpen && inboxCounts.badgeEvents === 0)) inboxBtn.hidden = !inboxOpen && inboxCounts.badgeEvents === 0;
+    if (inboxBtn.hidden !== !inboxOpen) inboxBtn.hidden = !inboxOpen;
     const inboxLabel = inboxOpen ? '트리로 돌아가기' : `확인함 ${inboxCounts.badgeEvents}`;
     if (inboxBtn.dataset.label !== inboxLabel) {
       inboxBtn.dataset.label = inboxLabel;

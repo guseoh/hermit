@@ -232,7 +232,7 @@
 <aside id="workspaces-panel" aria-label="작업공간">
   <div id="compact-rail" aria-label="작업공간 축약 레일"></div>
   <div class="project-search" data-sidebar-content>
-    <span aria-hidden="true" data-icon="search"></span><input id="project-search" type="search" placeholder="프로젝트 및 세션 검색" aria-label="터미널과 프로젝트 검색"><button id="search-tasks" type="button" title="작업으로 이동" aria-label="작업으로 이동"></button>
+    <span aria-hidden="true" data-icon="search"></span><input id="project-search" type="search" placeholder="프로젝트 · 세션 검색" aria-label="터미널과 프로젝트 검색"><button id="search-tasks" type="button" title="작업으로 이동" aria-label="작업으로 이동"></button><button id="sidebar-scope-toggle" class="sidebar-scope-toggle" type="button" aria-pressed="false" title="에이전트 세션만 보기 전환">에이전트</button><button id="nav-add-space" class="icon-button tree-add-space" type="button" title="프로젝트 폴더 추가" aria-label="프로젝트 폴더 추가" data-icon="folder-plus"></button>
   </div>
   <div id="task-list" data-sidebar-content>
     <div id="terminal-view">
@@ -243,11 +243,10 @@
         <div id="project-rows"></div>
         <div id="space-run-bar" class="space-run-bar" hidden aria-label="빠른 실행 프로필"></div>
       </section>
-      <header class="sidebar-heading terminal-list-heading">
+      <header class="sidebar-heading terminal-list-heading" hidden>
         <strong id="terminal-count">프로젝트</strong>
-        <button id="nav-add-space" class="icon-button tree-add-space" type="button" title="프로젝트 폴더 추가" aria-label="프로젝트 폴더 추가" data-icon="folder-plus"></button>
       </header>
-      <nav id="session-views" aria-label="세션 보기">
+      <nav id="session-views" aria-label="세션 보기" hidden>
         <button type="button" data-view="projects" aria-pressed="true">프로젝트</button>
         <button type="button" data-view="agents" aria-pressed="false">에이전트</button>
         <button type="button" data-view="shells" aria-pressed="false">셸</button>

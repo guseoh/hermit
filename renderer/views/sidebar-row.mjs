@@ -17,14 +17,15 @@ function formatDurationShort(ms) {
   return Math.floor(sec / 60) + 'm' + Math.round(sec % 60) + 's';
 }
 
-function formatRowModel(provider, model) {
+function formatRowModel(provider, model, { chip = false } = {}) {
   const s = String(model ?? '').trim();
   if (!s) return '';
   if (typeof window !== 'undefined' && typeof window.hermitAgents?.displayModel === 'function') {
     const resolved = window.hermitSessions?.resolveAlias?.(provider, s) ?? null;
-    return window.hermitAgents.displayModel(provider, s, { resolved });
+    return window.hermitAgents.displayModel(provider, s, { resolved, chip });
   }
-  return s.length > 24 ? s.slice(0, 24) : s;
+  const limit = chip ? 8 : 24;
+  return s.length > limit ? s.slice(0, limit) : s;
 }
 
 export function buildLocationGlyphEl(doc, glyphData) {
@@ -254,14 +255,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     meta.textContent = metaText;
     if (metaText) metaLine.append(meta);
 
-    // 2줄 오른쪽 끝: 대기(질문·승인)는 이유 줄 전체 폭을 쓰고, 작업 중 등은 모델 + 컨텍스트 미니막대 + 작업 중 스파크라인
+    // 2줄 오른쪽 끝: 대기(질문·승인)는 이유 줄 전체 폭을 쓰고, 작업 중 등은 짧은 고정 모델 칩(Opus, 5.3c, 5.4, Neon) + 컨텍스트 미니막대 + 스파크라인
     const rightSlot = document.createElement('span');
     rightSlot.className = 'terminal-row-sub-right';
+    const fullModelLabel = isAgent && session?.model ? formatRowModel(item.agent, session.model, { chip: false }) : '';
     if (isAgent && item.state !== 'waiting' && session?.model) {
       const mEl = document.createElement('span');
       mEl.className = 'terminal-session-model';
-      mEl.textContent = formatRowModel(item.agent, session.model);
-      mEl.title = session.model + (session.modelSource === 'screen' ? ' · 화면 기준' : '');
+      mEl.textContent = formatRowModel(item.agent, session.model, { chip: true });
+      mEl.dataset.fullModel = fullModelLabel || session.model;
+      mEl.title = [fullModelLabel || session.model, session.model !== fullModelLabel ? `(${session.model})` : '', session.modelSource === 'screen' ? '화면 기준' : ''].filter(Boolean).join(' ');
       rightSlot.append(mEl);
     }
     if (isAgent && item.state !== 'waiting' && session) {
@@ -289,7 +292,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     main.append(line, metaLine);
     const locationLabel = locGlyph?.label || item.location || '';
-    main.title = [resolvedName, item.cwd, locGlyph?.tooltip, item.task?.worktree ? 'worktree · ' + item.task.worktree.branch : ''].filter(Boolean).join('\n');
+    const fullBranch = item.task?.worktree?.branch || item.branch || '';
+    // 2번째 줄은 반드시 폴더 경로(item.cwd)로 유지하고, 그 아래에 전체 브랜치·전체 모델명을 호버 툴팁으로 제공한다.
+    main.title = [
+      resolvedName,
+      item.cwd,
+      fullBranch ? (item.task?.worktree ? 'worktree · ' + fullBranch : '브랜치 · ' + fullBranch) : '',
+      fullModelLabel ? '모델 · ' + fullModelLabel : '',
+      locGlyph?.tooltip
+    ].filter(Boolean).join('\n');
     main.setAttribute('aria-label', formatRowAriaLabel({
       stateLabel,
       reasonText,
