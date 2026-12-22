@@ -297,7 +297,7 @@
 .agent-chat-tab .chat-composer .composer-bar:before {
   border-radius: var(--r-xl, 16px);
   border: 1px solid var(--line-strong);
-  background: linear-gradient(175deg, #242628, var(--surface-card));
+  background: linear-gradient(175deg, color-mix(in srgb, var(--ink-primary) 3%, var(--surface-card)), var(--surface-card));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 6px 20px rgba(0, 0, 0, 0.28);
   inset: 0;
 }

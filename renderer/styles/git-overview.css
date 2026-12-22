@@ -111,7 +111,7 @@
 /* G5 커밋 기록과 그래프. 레인은 단색으로 두고 투명도만 달리한다. */
 .cg-toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .cg-toolbar select, .cg-toolbar input, .cg-toolbar button { min-height: 26px; height: 26px; font-size: var(--text-xs); }
-.cg-toolbar select { max-width: 200px; }
+.cg-toolbar select { max-width: 200px; padding-block: 0; }
 .cg-filter { width: 120px; min-width: 0; padding: 0 8px; }
 .cg-filter[data-filter="search"] { flex: 1 1 180px; width: auto; }
 .cg-status { margin: 0 0 6px; }

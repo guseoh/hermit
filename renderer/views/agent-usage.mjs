@@ -296,7 +296,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const tight = tightestWindow(entry);
       if (tight) part.dataset.severity = limitSeverity(tight.usedPercent);
       const weekReset = week.rel ? ` (${week.rel})` : '';
-      summary = '5시간 ' + five.info.text + ' · 주간 ' + week.info.text + weekReset + ' ' + modeSuffix();
+      summary = '5시간 ' + five.info.text + ' · 주간 ' + week.info.text + ' ' + modeSuffix() + weekReset;
       // 오래된 조회 값은 흐리게 하고 언제 값인지 알린다(지금 값처럼 보이지 않게).
       const fresh = freshness(entry.updatedAt);
       if (fresh) summary += ' · ' + fresh.text;

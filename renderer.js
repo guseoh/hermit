@@ -1179,6 +1179,12 @@ function recordStatusText(record) {
   return (record.ok === false ? '✕' : record.ok ? '✓' : '•') + (Number.isFinite(record.duration) ? ' ' + formatDuration(record.duration) : '');
 }
 
+// 칩이 놓일 오른쪽 칸에 이미 글자가 있는지(긴 경로로 프롬프트 줄이 끝까지 찬 경우).
+function chipCovered(terminal, row, length) {
+  const line = terminal.buffer.normal.getLine(row);
+  return !!line?.translateToString(false, Math.max(0, terminal.cols - length - 1), terminal.cols).trim();
+}
+
 // A chip at the right end of each command's prompt line marks the block in the terminal itself.
 // Clicking it selects the result for copying, like ticking it in the results panel.
 function decorateRecord(pane, record) {
@@ -1193,6 +1199,7 @@ function decorateRecord(pane, record) {
     element.dataset.status = record.ok === false ? 'failed' : record.ok ? 'ok' : 'unknown';
     element.dataset.selected = String(record.selected);
     element.textContent = recordStatusText(record);
+    element.dataset.covered = String(chipCovered(pane.terminal, record.marker.line, element.textContent.length));
     element.title = record.label + '\n' + (record.ok === false ? '실패' : record.ok ? '성공' : '상태 알 수 없음') +
       (Number.isFinite(record.duration) ? ' · ' + formatDuration(record.duration) : '') + '\n클릭해 복사할 결과로 선택';
     if (element.dataset.bound) return;
