@@ -312,7 +312,6 @@
 .chat-code-block .line-del {
   background: var(--diff-del-bg);
 }
-.chat-code-block .line-picked,
 .chat-code-block [aria-pressed="true"] {
   box-shadow: inset 3px 0 0 var(--accent-line);
 }
@@ -400,37 +399,6 @@
   color: var(--ink-muted);
 }
 
-/* ── V09 Delayed Skeleton (1.6s × 2 cycles max, never in PTY) & Offline ─ */
-@keyframes hermit-skeleton-soften {
-  to { opacity: 0.52; }
-}
-.hermit-skeleton {
-  border-radius: var(--r-sm);
-  height: 12px;
-  background: #373839;
-  animation: hermit-skeleton-soften 1.6s ease-in-out 2 alternate;
-}
-.hermit-offline-banner {
-  margin: 10px 12px;
-  padding: 12px 14px;
-  border-radius: var(--r-md);
-  border: 1px solid color-mix(in srgb, var(--state-waiting) 45%, var(--line-subtle));
-  background: #221e19;
-  color: var(--ink-primary);
-  font-size: var(--text-sm);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-/* ── Split Panel Dividers ────────────────────────────────────────────── */
-.panel-split > .panel-resizer {
-  background: var(--line-subtle);
-}
-.panel-split > .panel-resizer:hover {
-  background: var(--accent-line);
-}
-
 /* 경로 줄 접기(꾸미기 설정 contextBar=collapsed): 경로 줄을 숨기고 도구(터미널·채팅·분할·집중·검색·⋯)를 탭 줄 오른쪽에 둔다.
  * 폴더·브랜치는 탭 제목·사이드바·상태줄에 이미 있다. */
 .pane-tabbar > .context-tools {
@@ -460,8 +428,8 @@
 .workspace-panel > .pane-tabbar {
   container: tabbar / inline-size;
 }
-.pane-tabbar:has(> .context-tools) > .pane-tabs {
-  min-width: min(45%, 200px);
+.pane-tabbar:has(> .context-tools) > .pane-tabs:has(.work-tab:nth-child(2)) {
+  min-width: min(55%, 280px);
 }
 /* 한 줄 패널 머리의 브랜치 칩(꾸미기 분석 C3). 폴더는 탭 제목에 있어 브랜치만 둔다. 좁으면 도구보다 먼저 숨긴다. */
 .pane-tabbar > .context-branch {
@@ -974,7 +942,7 @@
 :root[data-layout-mode="deck"] #panel-tree .workspace-split {
   display: contents;
 }
-:root[data-layout-mode="deck"] #panel-tree .workspace-split > .panel-resizer {
+:root[data-layout-mode="deck"] #panel-tree .workspace-split > .workspace-divider {
   display: none;
 }
 :root[data-layout-mode="deck"] #panel-tree .workspace-panel {

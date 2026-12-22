@@ -32,7 +32,7 @@ function clean(value, max = 260) {
   return typeof value === 'string' && value && value.length <= max && !/[\x00-\x1f]/.test(value) ? value : undefined;
 }
 
-function createRunStore({ file, now = Date.now, newId = randomUUID, onChange = () => {}, saveDelay = 500 } = {}) {
+function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, onChange = () => {}, saveDelay = 500 } = {}) {
   const runs = new Map();
   let saveTimer = null;
 
@@ -76,7 +76,7 @@ function createRunStore({ file, now = Date.now, newId = randomUUID, onChange = (
     return found;
   }
 
-  function end(run, { at, exitCode, reason }) {
+  function end(run, { at, exitCode = undefined, reason }) {
     if (!active(run.status)) return null;
     const from = run.status;
     // 실행이 끝나면 열린 턴도 끝낸다(CLI 없음은 실패, 나머지는 끝나지 못한 턴).

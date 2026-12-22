@@ -136,7 +136,7 @@ test('분할 미니맵: 패널 2개 이상에서만, 칸 비율·강조·상태�
   assert.equal(minimapState('confirm'), 'waiting');
   assert.equal(minimapState('running'), 'working');
   assert.equal(minimapState('exited'), 'idle');
-  assert.match(read('index.html'), /<script type="module" src="renderer\/views\/split-minimap\.mjs"><\/script>/);
+  assert.match(read('renderer/entries/shell.mjs'), /import '\.\.\/views\/split-minimap\.mjs';/);
   const css = read('renderer/styles/ricing.css');
   assert.match(css, /@media \(prefers-reduced-motion: no-preference\) \{\n  :root\[data-motion=on\] \.split-minimap-cell\[data-state=working\]::after/, '움직임은 설정·OS를 따른다');
 });

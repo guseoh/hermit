@@ -82,7 +82,7 @@ test('D2·D3: 실행 지도는 파이프라인에도 열리고, 진행 배지는
   const progress = read('renderer/views/run-progress.mjs');
   assert.match(progress, /hermit-dag-change/);
   assert.match(progress, /hermit-pipeline-change/);
-  assert.match(read('index.html'), /renderer\/views\/run-progress\.mjs/);
+  assert.match(read('renderer/entries/shell.mjs'), /\.\.\/views\/run-progress\.mjs/);
   assert.match(read('renderer/views/chat-tab.mjs'), /openReview\('execution'\)/);
 });
 

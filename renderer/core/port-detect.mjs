@@ -83,7 +83,7 @@ export function detectLocalUrls(chunk) {
   return [...found.values()];
 }
 
-export function createPortDetector({ onDetect, maxCarry = 256 } = {}) {
+export function createPortDetector({ onDetect = undefined, maxCarry = 256 } = {}) {
   let carry = '';
   const detected = new Map();
   const dismissed = new Set();

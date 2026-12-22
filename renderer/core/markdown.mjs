@@ -262,7 +262,7 @@ function codeBlock(block) {
 
 function listElement(block, options = {}) {
   const root = document.createElement(block.ordered ? 'ol' : 'ul');
-  if (block.ordered && block.items[0]?.start > 1) root.start = block.items[0].start;
+  if (root instanceof HTMLOListElement && block.items[0]?.start > 1) root.start = block.items[0].start;
   const stack = [{ depth: 0, list: root }];
   for (const item of block.items) {
     while (stack.length > 1 && item.depth < stack.at(-1).depth) stack.pop();
@@ -332,8 +332,9 @@ export function renderMarkdown(node, text, options = {}) {
 if (typeof document !== 'undefined') {
   // 링크는 앱 창 안에서 열지 않고 기본 브라우저로 연다.
   document.addEventListener('click', event => {
-    const link = event.target.closest?.('a.md-link');
-    if (!link || link.classList.contains('md-local-link')) return;
+    const target = event.target instanceof Element ? event.target : null;
+    const link = target?.closest('a.md-link');
+    if (!(link instanceof HTMLAnchorElement) || link.classList.contains('md-local-link')) return;
     event.preventDefault();
     window.workbench?.openLink(link.href).catch(error => window.report?.(error));
   });

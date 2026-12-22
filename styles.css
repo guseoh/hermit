@@ -149,8 +149,8 @@
   --t-mid: 180ms;
 
   /* Read by xterm in renderer.js: keep these names and plain color values. */
-  --terminal: #101011;
-  --text: #f0f0f0;
+  --terminal: #090a0d;
+  --text: #f1f3f7;
   --terminal-selection: #3a3a3a;
 
   font: var(--text-sm)/1.5 var(--font);
@@ -1745,7 +1745,7 @@ button.run-chip:hover { background: var(--muted); }
 /* 터미널에 파일을 끌어 오는 중 */
 .terminal-pane[data-drop-files] { box-shadow: inset 0 0 0 2px var(--ring); }
 .palette-group { padding: 10px 10px 4px; color: var(--muted-foreground); font-size: var(--text-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
-.palette-item { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 10px; font-size: var(--text-sm); cursor: pointer; border-radius: var(--radius-sm); }
+.palette-item { display: flex; align-items: center; gap: 10px; min-height: 28px; padding: 0 10px; font-size: var(--text-sm); cursor: pointer; border-radius: var(--radius-sm); }
 .palette-item span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .palette-item small { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font: var(--text-2xs) var(--mono); }
 .palette-item kbd { flex: 0 0 auto; }

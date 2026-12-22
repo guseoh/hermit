@@ -225,7 +225,7 @@ function createStatusServer({ folder, runs, snapshot, control, executionSnapshot
   // 이 파이프가 실제로 처리하는 명령(hello 응답의 operations).
   const known = new Set(['hello', 'status', 'resolve', 'wait', 'pipeline', 'spaces', 'runtime', 'runtime-events', 'runtime-negotiate', 'tail',
     'run-start', 'run-end', 'input', 'prompt', 'send-keys', 'agent-start', 'close', 'runtime-command', 'focus', 'focus-direction', 'browser', 'layout', 'rename', 'spawn', 'pipeline-control']);
-  function answer(message, { onAsync } = {}) {
+  function answer(message, { onAsync = undefined } = {}) {
     let scope = null;
     if (message && Object.prototype.hasOwnProperty.call(message, 'cap')) {
       scope = caps?.lookup?.(message.cap) ?? null;

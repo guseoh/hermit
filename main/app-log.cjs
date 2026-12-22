@@ -10,6 +10,7 @@ const REPEAT_MS = 10000;
 const MAX_KEYS = 200;
 const LEVELS = new Set(['info', 'warn', 'error']);
 
+/** @type {Array<[RegExp, string]>} */
 const secrets = [
   [/\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{16,}|xox[a-z]-[A-Za-z0-9-]{10,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,})/g, '<토큰>'],
   [/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]*/g, '<토큰>'],
@@ -42,7 +43,7 @@ function describe(value) {
   try { return JSON.stringify(value) ?? String(value); } catch { return String(value); }
 }
 
-function createAppLog({ directory, limit = LIMIT, now = Date.now, home } = {}) {
+function createAppLog({ directory = undefined, limit = LIMIT, now = Date.now, home = undefined } = {}) {
   const file = path.join(directory, 'hermit.log');
   const seen = new Map();
   let ready = false;

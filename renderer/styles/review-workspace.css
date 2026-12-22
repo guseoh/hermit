@@ -1,7 +1,6 @@
 /* Surface and state tokens now live globally in renderer/styles/tokens.css */
 .work-tab .work-tab-select { font-size:var(--text-xs); }
-.work-tab:not([data-active=true]):not(:hover) button.work-tab-close,
-.work-tab button.work-tab-close { display:inline-flex; flex-basis:28px; height:28px; border-radius:4px; }
+.work-tab button.work-tab-close { display:inline-flex; flex-basis:20px; height:20px; border-radius:4px; }
 :where(.workspace-panel, #terminal-rows, #results-panel) .icon-button { min-width: 28px; min-height: 28px; border-radius: 6px; }
 :where(.workspace-panel, #terminal-rows, #results-panel) .icon-button svg { width: 14px; height: 14px; }
 :is(.context-menu,.settings-hub-nav,#launch-dialog,.welcome-actions) button { min-height:32px; border-radius:4px; }

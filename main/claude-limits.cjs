@@ -58,7 +58,7 @@ function parseWindow(entry) {
   };
 }
 
-function createClaudeLimitsFetcher({ configDir, endpoint = DEFAULT_ENDPOINT, fetchImpl = globalThis.fetch, timeoutMs = TIMEOUT_MS } = {}) {
+function createClaudeLimitsFetcher({ configDir = undefined, endpoint = DEFAULT_ENDPOINT, fetchImpl = globalThis.fetch, timeoutMs = TIMEOUT_MS } = {}) {
   let backoffUntil = 0;
   let lastResult = null;
 

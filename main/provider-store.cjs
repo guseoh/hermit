@@ -75,7 +75,7 @@ function createProviderStore(root, { secrets = null } = {}) {
     },
     get: read,
     // secret: undefined면 그대로, ''면 지움, 글이면 암호화해 저장(암호화를 못 쓰면 거절).
-    save(input, { secret } = {}) {
+    save(input, { secret = undefined } = {}) {
       const got = validate(input);
       if (got.error) return got;
       if (typeof secret === 'string' && secret && !secrets?.available?.()) return { error: '이 PC에서 자격 증명 암호화(safeStorage)를 쓸 수 없어 키를 저장하지 않았습니다.' };

@@ -1,17 +1,6 @@
 /* Hermit Design Contract · Layer 1: Primitives & Micro-Graphics
- * Standardized 5 control primitives, 5-block diff meter, dot-grid canvas, and accessibility guarantees.
+ * Standardized control primitives, 5-block diff meter, and accessibility guarantees.
  */
-
-.h-tabular {
-  font-variant-numeric: tabular-nums;
-}
-
-.h-eyebrow {
-  font-size: var(--text-2xs);
-  font-weight: 500;
-  letter-spacing: 0.02em;
-  color: var(--ink-muted);
-}
 
 /* ── Primitive 1: Borderless Icon Button (28x28, 16px SVG) ───────────── */
 .h-icon-btn {
@@ -44,63 +33,7 @@
   height: 16px;
 }
 
-/* ── Primitive 2: Primary Action (1 per region) ──────────────────────── */
-.h-btn-primary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 32px;
-  min-height: 32px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: var(--ink-primary);
-  color: var(--surface-canvas);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  box-shadow: none;
-  cursor: pointer;
-}
-.h-btn-primary:hover:not(:disabled) {
-  filter: brightness(1.06);
-}
-.h-btn-primary:disabled {
-  opacity: 0.42;
-  cursor: not-allowed;
-}
-
-/* ── Primitive 3: Quiet Ghost Button ─────────────────────────────────── */
-.h-btn-ghost {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 28px;
-  min-height: 28px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--ink-secondary);
-  font-size: var(--text-xs);
-  font-weight: 500;
-  box-shadow: none;
-  cursor: pointer;
-}
-.h-btn-ghost:hover:not(:disabled) {
-  background: var(--surface-hover);
-  color: var(--ink-primary);
-}
-
-/* ── Primitive 4: Solid-Matte Card (Flat over Boxed) ─────────────────── */
-.h-card {
-  background: var(--surface-card);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-md);
-}
-
-/* ── Primitive 5: Floating Popover / Modal Surface ───────────────────── */
+/* ── Floating Popover / Modal Surface ────────────────────────────────── */
 .h-popover {
   background: var(--surface-float);
   border: 1px solid var(--line-strong);
@@ -130,13 +63,6 @@
   background: var(--state-failed);
 }
 
-/* ── Micro-Graphic: Dot-Grid Canvas (DAG / Execution Graph) ──────────── */
-.h-dot-canvas {
-  background-color: var(--surface-shell);
-  background-image: radial-gradient(var(--line-strong) 1px, transparent 1px);
-  background-size: 14px 14px;
-}
-
 /* 한국어 줄바꿈: 어절 단위로 끊고, 긴 경로·URL은 그래도 접는다(좁은 라벨이 음절 하나씩 끊기지 않게). */
 :root:lang(ko) body {
   word-break: keep-all;
@@ -150,8 +76,6 @@
 }
 
 @media (forced-colors: active) {
-  .h-btn-primary,
-  .h-card,
   .h-popover {
     border: 1px solid CanvasText;
   }

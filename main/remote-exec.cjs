@@ -147,7 +147,7 @@ function sshTransport({ sshPath = 'ssh', spawnImpl = spawn, env = process.env } 
 }
 
 // 시험용 전송: ssh 없이 로컬 node(Electron이면 Node 모드)로 '원격 홈'의 실행기를 바로 띄운다. 나머지 사슬은 실제와 같다.
-function localTransport({ home, spawnImpl = spawn, env = process.env, fakeAgent = null } = {}) {
+function localTransport({ home = undefined, spawnImpl = spawn, env = process.env, fakeAgent = null } = {}) {
   const runnerAt = path.join(home, `runner-${VERSION}.cjs`);
   const extra = { HERMIT_REMOTE_HOME: home, ELECTRON_RUN_AS_NODE: '1', ...(fakeAgent ? { HERMIT_REMOTE_TEST: '1', HERMIT_REMOTE_FAKE_AGENT: fakeAgent } : {}) };
   const argvFor = (alias, op) => {
@@ -166,7 +166,7 @@ function gitLocal(cwd, args) {
     (error, stdout, stderr) => error ? reject(coded(String(stderr || error.message).trim().slice(0, 300), 'git')) : resolve(stdout)));
 }
 
-function createRemoteExec({ root, transport, control = null, ledger = null, now = Date.now, allowLocalPaths = false, onEvent = () => {} } = {}) {
+function createRemoteExec({ root = undefined, transport = undefined, control = null, ledger = null, now = Date.now, allowLocalPaths = false, onEvent = () => {} } = {}) {
   const dir = path.join(root, 'remote');
   const hostsFile = path.join(dir, 'hosts.json');
   const runsDir = path.join(root, 'runs', 'remote');

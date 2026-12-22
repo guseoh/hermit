@@ -165,7 +165,7 @@ function createAgyLimitsFetcher({ execFileImpl = execFile, timeoutMs = TIMEOUT_M
     });
   }
 
-  async function fetchLimits({ executable, cwd, now = Date.now() } = {}) {
+  async function fetchLimits({ executable = undefined, cwd = undefined, now = Date.now() } = {}) {
     if (!executable) {
       return {
         provider: 'agy',

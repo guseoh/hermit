@@ -88,7 +88,7 @@ export function createReuseStore({ maxEntries = 200, ttlMs = 7 * 24 * 60 * 60 * 
     }
   }
 
-  function lookup(node, ctx, { verifyDigest, applyToIsolatedWorktree, runRequiredVerify } = {}) {
+  function lookup(node, ctx, { verifyDigest = undefined, applyToIsolatedWorktree = undefined, runRequiredVerify = undefined } = {}) {
     const computed = computeReuseKey(node, ctx);
     if (!computed.ok) return { hit: false, reason: computed.reason, providerCalls: 0, verifyRuns: 0 };
 

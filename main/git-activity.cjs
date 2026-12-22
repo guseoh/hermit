@@ -135,7 +135,7 @@ function createActivityService({ runner = run, now = () => Date.now(), cacheFile
     const chosen = [...roots.values()].slice(0, MAX_REPOS);
     const extra = normalizeEmails(emails);
     const errors = [];
-    const perRepo = await Promise.all(chosen.map(info => readRepo(info, extra, since).catch(error => { errors.push({ repo: info.root, message: error.message }); return { repo: info.root, commits: [] }; })));
+    const perRepo = await Promise.all(chosen.map(info => readRepo(info, extra, since).catch(error => { errors.push({ repo: info.root, message: error.message }); return { repo: info.root, commits: [], email: '', cached: false }; })));
     if (perRepo.some(item => !item.cached)) saveCache();
     const commits = mergeCommits(perRepo).filter(commit => commit.time >= since);
     return {

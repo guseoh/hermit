@@ -39,7 +39,7 @@ export function nextInputDirty(prev, data) {
 // U3 세션 리더의 대화 기록에서 모델 변경이 확인됐는지 판정한다.
 // ① 로컬 명령 출력("Set model to …")이 전송 시각 이후 기록됨
 // ② assistant의 model이 기준 모델에서 대상 모델로 바뀜
-export function didModelSwitchConfirm({ targetModel, baselineModel = null, baselineSwitchAt = 0, session = null } = {}) {
+export function didModelSwitchConfirm({ targetModel = '', baselineModel = null, baselineSwitchAt = 0, session = null } = {}) {
   if (!session || typeof targetModel !== 'string' || !targetModel.trim()) return false;
   const target = targetModel.trim().toLowerCase();
   const sw = session.lastModelSwitch;

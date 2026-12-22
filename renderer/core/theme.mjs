@@ -21,11 +21,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   // 설정의 [어둡게 | 밝게 | 시스템] 버튼(index.html #theme-setting)
   const syncRadios = source => {
     for (const choice of document.querySelectorAll('[data-theme-choice]')) {
-      choice.setAttribute('aria-pressed', String(choice.dataset.themeChoice === source));
+      if (choice instanceof HTMLElement) choice.setAttribute('aria-pressed', String(choice.dataset.themeChoice === source));
     }
   };
   for (const choice of document.querySelectorAll('[data-theme-choice]')) {
-    choice.addEventListener('click', () => setTheme(choice.dataset.themeChoice));
+    if (choice instanceof HTMLElement) choice.addEventListener('click', () => setTheme(choice.dataset.themeChoice));
   }
 
   const applyDOM = (source, resolved) => {

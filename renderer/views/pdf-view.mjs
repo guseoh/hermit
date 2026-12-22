@@ -5,7 +5,10 @@
 // - 텍스트 레이어(선택·복사), Ctrl+F 검색(개수·이동), 쪽 이동(입력·PgUp/PgDn), 맞춤 폭·맞춤 쪽·확대, 목차·썸네일 열.
 // - 외부 링크는 확인 대화상자를 거쳐 open-link(http·https만)로, 내부 링크는 쪽 이동.
 const media = () => window.hermitMediaView;
-const base = new URL('../../node_modules/pdfjs-dist/', import.meta.url).href;
+const base = new URL(
+  'node_modules/pdfjs-dist/',
+  typeof document !== 'undefined' ? document.baseURI : new URL('../../', import.meta.url)
+).href;
 const KEEP_AROUND = 2;
 const MAX_CANVAS_PIXELS = 16 * 1024 * 1024;
 const minScale = 0.1;

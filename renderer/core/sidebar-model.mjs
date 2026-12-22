@@ -34,7 +34,7 @@ export function formatProjectSyncText(summary) {
 
 // 프로젝트 요약 스케줄러: 접힌 프로젝트는 읽지 않고, 프로젝트마다 30초에 1회까지, 동시 2개까지만 실행한다.
 export function createProjectSummaryScheduler({
-  fetchSummary,
+  fetchSummary = undefined,
   now = Date.now,
   minIntervalMs = 30000,
   maxConcurrent = 2,
@@ -161,7 +161,7 @@ export const activityOpenKey = 'hermit-sidebar-activity-open';
 export function createActivityFeed({ limit = 20, dedupeMs = 5000 } = {}) {
   const entries = []; // 최신이 앞(index 0)
 
-  function push({ paneId, state, project = '', text = '', at = Date.now() } = {}) {
+  function push({ paneId = undefined, state = undefined, project = '', text = '', at = Date.now() } = {}) {
     if (!paneId || !state) return null;
     const existingIdx = entries.findIndex(e => e.paneId === paneId && e.state === state && Math.abs(at - e.at) <= dedupeMs);
     if (existingIdx >= 0) {

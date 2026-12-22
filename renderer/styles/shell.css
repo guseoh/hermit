@@ -4,22 +4,11 @@
  * Right panel width 280..480px (default 360..392px), collapsed 36px rail, 32px dock tabs + 32px target strip.
  */
 
-/* ── 기본 모양 ── 아래쪽 규칙이 이 묶음을 덮는다. 순서를 바꾸지 않는다. */
-#window-bar { background:var(--card); }
-#window-bar .window-project { font-size:var(--text-lg); gap:10px; padding-inline:18px 12px; }
-#window-bar .window-emblem { width:21px; height:21px; background-size:contain; }
+/* ── 기본 모양 ── 아래쪽 규칙이 덮는 값은 제외하고 필요한 기본 배치만 남긴다. */
 #window-bar .window-palette { background:transparent; border-color:transparent; color:var(--muted-foreground); }
 #window-bar .window-palette:hover { background:var(--accent); }
-#workspaces-panel,#results-panel { background:var(--sidebar); }
 
-.workspace-panel .pane-tabbar { padding:0 6px 0 0; background:var(--surface-shell, var(--card)); }
-.workspace-panel .pane-tabs { gap:0; padding:0; }
-.workspace-panel .pane-tabs .work-tab {
-  flex:0 0 auto; min-width:128px; max-width:218px; height:100%; border:none; border-right:1px solid var(--border);
-  border-radius:0; background:transparent; box-shadow:none;
-}
-.workspace-panel .pane-tabs .work-tab:hover { background:var(--secondary); }
-.workspace-panel .work-tab .work-tab-select { gap:7px; padding:0 0 0 13px; min-width:0; font-weight:500; }
+.workspace-panel .work-tab .work-tab-select { gap:7px; min-width:0; font-weight:500; }
 .workspace-panel .work-tab[data-active=true] .work-tab-label { font-weight:650; }
 .work-tab-mode { display:inline-flex; flex:none; color:var(--muted-foreground); }
 .workspace-panel .work-tab .work-tab-mode svg { height:14px; width:14px; }
@@ -38,33 +27,16 @@
 .context-tools button { height:24px; min-height:24px; padding:0 8px; font-size:var(--text-xs); background:transparent; border:none; border-radius:4px; color:var(--muted-foreground); white-space:nowrap; }
 .context-tools button:is([aria-pressed=true],:hover,:focus-visible) { color:var(--foreground); background:var(--accent); }
 .workspace-panel[data-focused=true] .context-tools button[aria-pressed=true] { font-weight:600; }
-.terminal-pane .pane-screen { padding:14px 16px 8px; }
-.terminal-pane .agent-strip { height:40px; flex-basis:40px; min-height:40px; padding:0 12px; font-size:var(--text-xs); background:var(--card); gap:8px; }
-.agent-strip .agent-strip-chip { height:28px; min-height:28px; font-size:var(--text-xs); padding:0 7px; }
 .agent-strip .agent-strip-left { flex:1; }
 .agent-strip .agent-strip-perm { margin-left:auto; }
 .agent-strip .agent-strip-state { order:5; }
-#results-panel .review-tabs { order:-1; background:var(--sidebar); }
-#results-panel .review-tabs button { gap:5px; }
-#results-panel .review-tabs button[aria-pressed=true] { background:var(--accent); }
-#results-panel .review-tab-label { font-size:var(--text-xs); }
-#results-panel .review-task-header { padding:5px 12px; border-bottom:1px solid var(--border); }
 #results-panel .review-task-title-block { gap:1px; }
-#results-panel .review-task-name { font-size:var(--text-sm); }
-#results-panel .review-pin-btn { border:0; background:transparent; }
-#results-panel .review-pin-btn[aria-pressed=true] { background:var(--accent); }
 .workspace-context { container:context / inline-size; }
 @container context (max-width:530px) {
   .context-tools button span:last-child { display:none; }
   .context-tools button { padding-inline:6px; }
   .context-branch { display:none; }
 }
-.workspace-panel .pane-tabbar .work-tab-label { font-size:var(--text-sm); }
-.workspace-panel .pane-tabs .work-tab { min-width:145px; }
-.terminal-pane .pane-screen { padding:22px 24px 10px; }
-.terminal-pane .agent-strip { background:var(--card); padding:0 16px; min-height:43px; flex:0 0 43px; gap:10px; }
-.agent-strip .agent-strip-model { background:none; font-size:var(--text-sm); gap:8px; }
-.agent-strip .agent-strip-brand,.agent-strip .agent-strip-brand svg { width:17px; height:17px; }
 .agent-strip .agent-strip-state:not([hidden]) { display:inline-flex; flex:0 0 auto; width:auto; gap:6px; margin-inline:6px; }
 .agent-strip .agent-strip-state::after { content:attr(data-label); font-size:var(--text-xs); white-space:nowrap; }
 .agent-strip[data-narrow=true] .agent-strip-state::after { display:none; }
@@ -284,7 +256,7 @@ body.collapsed-results-panel .workspace-panel[data-corner-top-right="true"] > .p
 /* 맨 위 줄 탭 줄의 빈 곳은 창 끌기·두 번 클릭(최대화/복원) 자리다. 탭이 많아도 이만큼은 남기고 탭 쪽이 가로로 넘긴다.
  * 아래로 나눈 패널은 끌기 영역이 아니므로 예전 폭(4px) 그대로다. */
 .workspace-panel .pane-tabbar .pane-tabbar-spacer {
-  min-width: clamp(48px, 6vw, 96px);
+  min-width: clamp(28px, 4vw, 60px);
 }
 .workspace-split[data-axis=vertical] > :last-child .pane-tabbar .pane-tabbar-spacer {
   min-width: 4px;
@@ -304,22 +276,24 @@ body.collapsed-results-panel .workspace-panel[data-corner-top-right="true"] > .p
   align-items: center;
 }
 /* B15: 탭이 넘치면 가려진 쪽 끝을 흐린다(panels.js syncTabOverflow). 잘린 첫 탭이 원래 이름처럼 보이지 않게 한다. */
-.workspace-panel .pane-tabs[data-overflow-start="true"] { mask-image: linear-gradient(to right, transparent 0, #000 28px); }
-.workspace-panel .pane-tabs[data-overflow-end="true"] { mask-image: linear-gradient(to left, transparent 0, #000 28px); }
-.workspace-panel .pane-tabs[data-overflow-start="true"][data-overflow-end="true"] { mask-image: linear-gradient(to right, transparent 0, #000 28px, #000 calc(100% - 28px), transparent 100%); }
+.workspace-panel .pane-tabs[data-overflow-start="true"] { mask-image: linear-gradient(to right, transparent 0, #000 16px); }
+.workspace-panel .pane-tabs[data-overflow-end="true"] { mask-image: linear-gradient(to left, transparent 0, #000 16px); }
+.workspace-panel .pane-tabs[data-overflow-start="true"][data-overflow-end="true"] { mask-image: linear-gradient(to right, transparent 0, #000 16px, #000 calc(100% - 16px), transparent 100%); }
 .workspace-panel .pane-tabs .work-tab {
-  flex: 0 0 auto;
-  min-width: 112px;
-  max-width: 216px;
+  flex: 0 1 auto;
+  min-width: 72px;
+  max-width: 196px;
   height: calc(var(--header-h) - 6px);
-  border: 1px solid transparent;
+  border: 1px solid color-mix(in srgb, var(--line-subtle) 75%, transparent);
   border-radius: var(--r-md);
-  background: transparent;
+  background: color-mix(in srgb, var(--surface-card) 38%, transparent);
   box-shadow: none;
   color: var(--ink-secondary);
   transition: background var(--t-hover, 90ms) ease, color var(--t-select, 120ms) ease, border-color var(--t-hover, 90ms) ease;
 }
 .workspace-panel .pane-tabs .work-tab .work-tab-select {
+  flex: 1 1 auto;
+  min-width: 0;
   height: 100%;
   padding: 0 4px 0 8px;
   font-size: var(--text-xs);
@@ -330,14 +304,16 @@ body.collapsed-results-panel .workspace-panel[data-corner-top-right="true"] > .p
   line-height: 1.25;
 }
 .workspace-panel .pane-tabs .work-tab .work-tab-close {
-  min-width: 22px;
-  min-height: 22px;
-  width: 22px;
-  height: 22px;
+  flex: 0 0 20px;
+  min-width: 20px;
+  min-height: 20px;
+  width: 20px;
+  height: 20px;
   border-radius: var(--r-sm);
 }
 .workspace-panel .pane-tabs .work-tab:hover {
   background: var(--surface-hover);
+  border-color: var(--line-subtle);
   color: var(--ink-primary);
 }
 /* 활성 탭 표시는 여기 한 곳에서 정한다(옛 styles.css·top-bar.css 규칙은 지웠다).

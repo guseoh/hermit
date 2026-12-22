@@ -11,7 +11,7 @@ export function targetKey(target) {
 }
 
 // 사건 ID: 부른 쪽이 준 eventKey가 있으면 그것, 없으면 대상+문구. 대상도 없으면 null(문구로 모은다).
-export function noticeKey({ eventKey, text, target } = {}) {
+export function noticeKey({ eventKey = undefined, text = undefined, target = undefined } = {}) {
   if (typeof eventKey === 'string' && eventKey) return eventKey.slice(0, 256);
   const scope = targetKey(target);
   return scope ? (scope + ':' + String(text ?? '')).slice(0, 256) : null;

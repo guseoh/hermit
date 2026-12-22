@@ -54,7 +54,7 @@ function createTokenStore(root, { now = Date.now } = {}) {
   return {
     file: target,
     // { name, project, allow:[...], expires:'1h' } → { token:보기, secret } 또는 { error:{code,message} }
-    create({ name, project = null, allow = ['read'], expires = '1h', by = 'cli' } = {}) {
+    create({ name = undefined, project = null, allow = ['read'], expires = '1h', by = 'cli' } = {}) {
       const list = Array.isArray(allow) ? [...new Set(allow)] : [];
       if (!list.length || list.some(a => !ALLOW.includes(a))) return { error: { code: 'usage', message: '허용은 ' + ALLOW.join('·') + ' 중에서 고르세요.' } };
       if (project != null && (!path.isAbsolute(project) || !fs.existsSync(project) || !fs.statSync(project).isDirectory()))

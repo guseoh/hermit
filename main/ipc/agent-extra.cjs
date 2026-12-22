@@ -52,7 +52,7 @@ function stableHookScript(userData, source = path.join(__dirname, '..', '..', 'a
 }
 
 // 앱을 시작할 때: 묶음이 설치돼 있으면 고정 사본을 최신으로 맞추고, 예전 경로(설치 폴더·저장소)를 가리키면 고정 경로로 다시 쓴다.
-function refreshAgyHooks({ filePath = defaultHooksPath(), userData, source } = {}) {
+function refreshAgyHooks({ filePath = defaultHooksPath(), userData = undefined, source = undefined } = {}) {
   const data = readHooksFile(filePath);
   const installed = Object.hasOwn(data, BUNDLE_KEY);
   if (!installed || !userData) return { installed, rewritten: false };

@@ -45,7 +45,7 @@ test('B2 키힌트: 작업 중에는 중단 키, 실측 안 된 agy·셸·유휴
 test('B2 키힌트: 상태줄 사용량 파일은 건드리지 않고 시스템 칸 앞에 한 칸만 더한다', () => {
   const mod = read('renderer/views/status-keyhints.mjs');
   assert.match(mod, /bar\.insertBefore\(host, sysGroup\)/);
-  assert.match(read('index.html'), /renderer\/views\/status-keyhints\.mjs/);
+  assert.match(read('renderer/entries/shell.mjs'), /\.\.\/views\/status-keyhints\.mjs/);
   const css = read('renderer/styles/ricing.css');
   assert.match(css, /#agent-usage\[data-squeeze="tight"\] \.status-keyhints \{ display: none; \}/);
 });

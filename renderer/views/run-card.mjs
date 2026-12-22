@@ -185,7 +185,7 @@ export function dagReason(run, summaryLine = node => node.summaryLine ?? '') {
   return null;
 }
 
-export function dagCardModel(run, { now = Date.now(), summaryLine, assignmentLabel = null } = {}) {
+export function dagCardModel(run, { now = Date.now(), summaryLine = undefined, assignmentLabel = null } = {}) {
   const state = dagRunState(run);
   const finished = ['completed', 'failed', 'aborted'].includes(run.status);
   const byId = new Map((run.nodes ?? []).map(node => [node.id, node]));

@@ -8,11 +8,12 @@ const idleShutdownMs = 10 * 60 * 1000;
 class CodexHost {
   // start(): Promise<[command, args, env]> — 서버 실행 명령, clientInfo: initialize에 보낼 정보,
   // broadcast(event): 한도 갱신(account/rateLimits/updated) 알림을 받을 곳
-  constructor({ start, clientInfo, broadcast = () => {}, home }) {
+  constructor({ start, clientInfo, broadcast = () => {}, home, idleShutdownMs: shutdownMs = idleShutdownMs }) {
     this.start = start;
     this.clientInfo = clientInfo;
     this.broadcast = broadcast;
     this.home = home;
+    this.idleShutdownMs = shutdownMs;
     this.session = null;
     this.starting = null;
     this.idleTimer = null;

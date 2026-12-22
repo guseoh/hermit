@@ -372,6 +372,7 @@ function revealActiveWorkTab(strip) {
 // B15: 탭이 넘치면 첫 탭 이름이 아무 표시 없이 잘렸다. 가려진 쪽 끝을 흐리게 해 더 있다는 것을 보인다(CSS: shell.css).
 function syncTabOverflow(strip) {
   const max = strip.scrollWidth - strip.clientWidth;
+  if (max <= 1 && strip.scrollLeft > 0) strip.scrollLeft = 0;
   const start = max > 1 && strip.scrollLeft > 1;
   const end = max > 1 && strip.scrollLeft < max - 1;
   if ((strip.dataset.overflowStart === 'true') !== start) strip.dataset.overflowStart = String(start);

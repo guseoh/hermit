@@ -12,6 +12,7 @@ const colorPattern = /^#[0-9a-f]{6}$/i;
 
 // main/shells.cjs가 찾은 셸(profileEntries)로 내장 프로필 목록을 만든다.
 export function builtInProfiles(detected = []) {
+  /** @type {Array<Record<string, any>>} */
   const list = [{ id: 'powershell', name: 'Windows PowerShell 5.1', shortName: 'PowerShell', launcher: 'shell', builtIn: true, icon: 'terminal' }];
   for (const entry of detected) {
     if (entry.launcher === 'pwsh') list.push({ id: 'pwsh', name: 'PowerShell 7', shortName: 'PowerShell 7', detail: entry.detail, launcher: 'pwsh', builtIn: true, icon: 'terminal' });

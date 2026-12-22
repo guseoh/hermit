@@ -24,7 +24,7 @@ function log(line) {
   } catch {}
 }
 process.on('uncaughtException', e => { log('uncaught ' + (e?.stack ?? e)); });
-process.on('unhandledRejection', e => { log('unhandled ' + (e?.stack ?? e)); });
+process.on('unhandledRejection', e => { log('unhandled ' + (e instanceof Error ? (e.stack ?? e.message) : e)); });
 
 const pty = require('node-pty');
 const { createHookServer } = require(path.join(appDir, 'agent-hooks.cjs'));

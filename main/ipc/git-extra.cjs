@@ -119,7 +119,7 @@ async function validateBranchName(cwd, branch) {
   return name;
 }
 
-async function gitCheckout(cwd, { branch, create = false, startPoint, trackRemote } = {}) {
+async function gitCheckout(cwd, { branch = undefined, create = false, startPoint = undefined, trackRemote = undefined } = {}) {
   const root = await repoRoot(cwd);
   if (!root) throw new Error('Git 저장소가 아닙니다.');
   if (trackRemote) {

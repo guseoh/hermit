@@ -194,7 +194,7 @@ function shouldShowWhatsNew({ currentVersion, record } = {}) {
   return typeof record.notes === 'string' && record.notes.trim().length > 0;
 }
 
-function createUpdateNotesRecord({ version, notes, shown = false } = {}) {
+function createUpdateNotesRecord({ version = '', notes = '', shown = false } = {}) {
   return {
     version: typeof version === 'string' ? version.trim().replace(/^v/i, '') : '',
     notes: normalizeReleaseNotes(notes),

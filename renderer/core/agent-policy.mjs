@@ -127,7 +127,7 @@ export function stepFallback(policy) {
 //   blocked: 'quota' | 'unavailable' — 고정한 담당(또는 대체할 곳이 없음)을 쓸 수 없다. 노드를 provider-unavailable로 막는다.
 // exhaustedModels: ['claude:opus', ...] 이 실행에서 한도가 소진된 모델(D4). 규칙의 모델 순서에서 건너뛴다(고정한 담당은 바꾸지 않는다).
 //   모델만 바꾸면 substitution(대체 실행) { from, to, reason: 'model-quota' }, CLI를 바꾸면 from·reason 'fallback:*'(담당자 변경)로 따로 남긴다.
-export function resolveAssignment(node, { policy, projectKey = '', remaining = () => null, available = null, failed = [], exhaustedModels = [] } = {}) {
+export function resolveAssignment(node, { policy = undefined, projectKey = '', remaining = () => null, available = null, failed = [], exhaustedModels = [] } = {}) {
   const p = normalizePolicy(policy);
   const role = String(node?.role ?? '');
   const projectRule = p.projects[projectKey]?.roles?.[role] ?? null;

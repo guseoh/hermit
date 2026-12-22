@@ -25,8 +25,8 @@ test('밝게의 상태색은 크롬 동기화와 상관없이 적용된다', () 
 });
 
 test('실행 보기 안쪽 여백과 h3·그래프 음수 여백이 같다(2px 가로 스크롤 방지)', () => {
-  const css = read('renderer/styles/compact.css');
-  assert.match(css, /#progress-view \{ padding: 8px 12px 16px; \}/);
-  assert.match(css, /#progress-view h3 \{ margin: 12px -12px 4px;/);
-  assert.match(css, /#progress-view \.progress-graph \{ margin-inline: -12px;/);
+  const css = read('renderer/styles/dock.css');
+  assert.match(css, /#progress-view \{\s*padding: 8px 12px 16px;/);
+  assert.match(css, /#progress-view h3 \{[^}]*margin: 12px -12px 4px;/);
+  assert.match(css, /#progress-view \.progress-graph \{[^}]*margin-inline: -12px;/);
 });

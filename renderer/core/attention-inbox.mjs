@@ -219,7 +219,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
   }
 
-  function renderInboxInto(host, { onClose, onJump } = {}) {
+  function renderInboxInto(host, { onClose = undefined, onJump = undefined } = {}) {
     if (!host) return;
     const { approval, failure, done } = store.sortedItems();
     const c = store.counts();

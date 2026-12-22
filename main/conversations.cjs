@@ -161,7 +161,7 @@ async function renameWithRetry(from, to, { tries = 8, wait = ms => new Promise(r
   }
 }
 
-function createConversationStore({ folder, maxBytes = MAX_BYTES } = {}) {
+function createConversationStore({ folder = '', maxBytes = MAX_BYTES } = {}) {
   // 파일마다 읽기·쓰기를 한 줄로 세운다(같은 프로세스 안의 읽기가 rename을 막지 않게). writes: 대기 중인 저장 수.
   const lanes = new Map();
   const writes = new Map();

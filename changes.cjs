@@ -61,6 +61,12 @@ async function pullRequests(cwd, state = 'open', scope = 'all') {
 
 // patch: false = 상세 JSON, true = 커밋별 패치(mbox), 'combined' = 파일마다 한 번씩 나오는 통합 diff(PR 탭이 파일 위치로 이동할 때 쓴다).
 // expected: 부른 쪽이 아는 저장소(owner/name). cwd의 origin과 다르면 다른 저장소의 같은 번호 PR을 보여 주지 않도록 거절한다.
+/**
+ * @param {string} cwd
+ * @param {number} number
+ * @param {boolean | 'combined'} [patch]
+ * @param {string | null} [expected]
+ */
 async function pullDetails(cwd, number, patch = false, expected) {
   if (!Number.isSafeInteger(number) || number < 1) throw new Error('잘못된 PR 번호입니다.');
   if (![false, true, 'combined'].includes(patch)) throw new Error('잘못된 PR 보기 형식입니다.');

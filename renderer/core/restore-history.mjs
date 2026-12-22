@@ -23,7 +23,7 @@ export function historyBlock(text, stamp, rows) {
 }
 
 // 에이전트 자리 표시의 버튼: [대화 재개]는 검증된 세션 ID가 있는 Claude·Codex에만(agy는 재개를 지원하지 않는다).
-export function restoreActions({ provider, sessionId } = {}) {
+export function restoreActions({ provider = undefined, sessionId = undefined } = {}) {
   const actions = [];
   if (['claude', 'codex'].includes(provider) && uuid.test(String(sessionId ?? ''))) actions.push('resume');
   actions.push('new', 'view');

@@ -244,7 +244,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     document.documentElement.dataset.iconPack = currentPack;
     if (typeof svgRenderer === 'function') {
       for (const el of document.querySelectorAll('[data-icon-key]')) {
-        applyPackToElement(el, el.dataset.iconKey, svgRenderer);
+        if (el instanceof HTMLElement) applyPackToElement(el, el.dataset.iconKey, svgRenderer);
       }
     }
   }
