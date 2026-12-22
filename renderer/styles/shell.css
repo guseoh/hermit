@@ -538,8 +538,8 @@ body.collapsed-results-panel .workspace-panel[data-corner-top-right="true"] > .p
 #results-panel .review-task-header {
   order: -1;
   min-height: var(--review-target-h, 32px);
-  padding: 6px 10px;
-  gap: 6px;
+  padding: 4px 10px;
+  gap: 4px;
   background: var(--surface-shell);
   border-bottom: 1px solid var(--line-subtle);
 }
@@ -551,7 +551,7 @@ body.collapsed-results-panel .workspace-panel[data-corner-top-right="true"] > .p
 #results-panel .review-fleet-pills {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   min-width: 0;
   width: 100%;
   overflow-x: auto;
@@ -567,10 +567,10 @@ body.collapsed-results-panel .workspace-panel[data-corner-top-right="true"] > .p
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 24px;
-  min-height: 24px;
+  height: 22px;
+  min-height: 22px;
   max-width: 146px;
-  padding: 0 8px;
+  padding: 0 7px;
   border: 1px solid transparent;
   border-radius: calc(var(--r-md) - 3px);
   background: transparent;
@@ -639,9 +639,18 @@ body.collapsed-results-panel .workspace-panel[data-corner-top-right="true"] > .p
   display: none !important;
 }
 #results-panel .review-task-top {
-  min-height: 28px;
+  min-height: 24px;
   align-items: center;
   gap: 6px;
+}
+@media (max-height: 540px) {
+  #results-panel .review-task-header {
+    padding: 3px 8px;
+    gap: 2px;
+  }
+  #results-panel .review-task-header .review-task-status {
+    display: none;
+  }
 }
 #results-panel .review-task-header .review-task-name {
   font-size: var(--text-xs, 12px);
