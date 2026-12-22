@@ -9,17 +9,13 @@ module.exports = async ({ evaluate, waitFor, assert, fixtures }) => {
     // C2: 도크 기본 접힘 이전 기록을 한 번 지웠다는 표시가 남는다.
     assert.equal(await evaluate('localStorage.getItem("hermit-dock-default-v3")'), '1');
 
-    // C5: 도크를 펼치면 맨 위에 지금 터미널 카드(이름·상태·폴더·프로그램·실행 시간).
-    await evaluate('openReview("results"); hermitDockSessionCard.sync(); 0');
-    const card = await evaluate(`(() => { const c = byId('dock-session-card'); return { hidden: c.hidden, name: c.querySelector('.dock-session-name').textContent, meta: c.querySelector('.dock-session-meta').textContent, tile: !!c.querySelector('.agent-tile'), state: c.dataset.state }; })()`);
-    assert.equal(card.hidden, false);
-    assert.equal(card.tile, true);
-    assert.equal(card.name, await evaluate('tabLabel(__r3ui.tab)'));
-    assert.match(card.meta, /PowerShell · (방금 시작|\d+분째)/);
-    // 도크를 접으면 카드도 숨는다.
-    await evaluate('toggleSidebar("results-panel", true); 0');
-    await waitFor(() => evaluate('byId("dock-session-card").hidden === true'), 'card hidden with dock');
-    await evaluate('toggleSidebar("results-panel", false); 0');
+    // C5(2026-12-22부터 머리줄로 합침).
+    // 지금 터미널의 상태와 실행 시간은 머리줄 둘째 줄에 있고, 같은 정보를 되풀이하던 카드는 없다.
+    await evaluate('openReview("results"); hermitReviewHeader.render(); 0');
+    const line = await evaluate(`(() => { const n = document.querySelector('#review-task-header .review-task-status'); return { text: n?.textContent, shown: !!n && n.getBoundingClientRect().height > 0, card: !!byId('dock-session-card') }; })()`);
+    assert.match(line.text, /·? ?(방금 시작|\d+분째)$/);
+    assert.equal(line.shown, true);
+    assert.equal(line.card, false);
 
     // C1: 연결된 폴더가 없으면 변경 보기의 범위·필터 도구줄을 숨기고 안내만 보인다.
     await evaluate('setReview("changes"); noteChanges("연결된 폴더가 없습니다.", "no-folder", "안내"); 0');

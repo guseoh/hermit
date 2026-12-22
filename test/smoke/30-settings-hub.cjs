@@ -103,9 +103,9 @@ module.exports = async ({ evaluate, waitFor, assert, shot }) => {
         await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
         return pre.textContent.split('\\n').length;
       };
+      const lines120x24 = await measureAt(120, 24);
+      const lines120x23 = await measureAt(120, 23);
       const lines100x24 = await measureAt(100, 24);
-      const lines99x24 = await measureAt(99, 24);
-      const lines100x23 = await measureAt(100, 23);
       const lines64x16 = await measureAt(64, 16);
       const lines63x16 = await measureAt(63, 16);
       const lines64x15 = await measureAt(64, 15);
@@ -115,7 +115,7 @@ module.exports = async ({ evaluate, waitFor, assert, shot }) => {
       box.style.height = '180px';
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
       const customText = box.querySelector('.welcome-ascii')?.textContent;
-      return { keyHint, lines100x24, lines99x24, lines100x23, lines64x16, lines63x16, lines64x15, customText };
+      return { keyHint, lines120x24, lines120x23, lines100x24, lines64x16, lines63x16, lines64x15, customText };
     } finally {
       box.remove();
       hermitRicing.update(prevRicing);
@@ -124,9 +124,10 @@ module.exports = async ({ evaluate, waitFor, assert, shot }) => {
     }
   })()`);
   assert.equal(welcomeCheck.keyHint, 'Ctrl+Alt+T', 'S7 D06: 사용자 지정 단축키 우선 표시');
-  assert.equal(welcomeCheck.lines100x24, 5, '100x24 -> crab(5줄)');
-  assert.equal(welcomeCheck.lines99x24, 2, '99x24 -> hermit-block(2줄)');
-  assert.equal(welcomeCheck.lines100x23, 2, '100x23 -> hermit-block(2줄)');
+  // 두 열(92칸 이상)에서는 그림 자리가 왼쪽 열뿐이라, 창이 넓어도 그 열에 안 들어가면 작은 그림을 쓴다.
+  assert.equal(welcomeCheck.lines120x24, 5, '120x24 -> crab(5줄)');
+  assert.equal(welcomeCheck.lines120x23, 2, '120x23 -> hermit-block(2줄)');
+  assert.equal(welcomeCheck.lines100x24, 1, '100x24 -> 왼쪽 열에 들어가는 한 줄');
   assert.equal(welcomeCheck.lines64x16, 2, '64x16 -> hermit-block(2줄)');
   assert.equal(welcomeCheck.lines63x16, 1, '63x16 -> minimal(1줄)');
   assert.equal(welcomeCheck.lines64x15, 1, '64x15 -> minimal(1줄)');

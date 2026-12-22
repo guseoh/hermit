@@ -1,6 +1,7 @@
 // 오른쪽 검토 패널 맨 위 머리줄(설계 §3.6): 지금 포커스한 터미널 한 줄(상태 기호 · 에이전트 · 프로젝트 · 브랜치)과 ⋯ 메뉴.
 // 메뉴에 노트·작업 메모·검증·채팅·PR·이어받기·경로 복사를 모은다. 검증 결과가 있을 때만 둘째 줄에 보인다.
 // 전역 스크립트(renderer/workspace·workbench-tools.js)의 함수(actionTask, runtime, chooseTask, openReview, newNote 등)를 쓴다.
+import { formatReasonText } from '../core/sidebar-model.mjs';
 
 // 검증 결과 한 줄. 기록이 없으면 '검증 기록 없음'.
 // stale: 검증한 뒤 작업 트리가 바뀌었으면 true(결과가 지금 코드의 근거가 아니다).
@@ -36,6 +37,14 @@ export function verificationFailureMessage(verification, maxOutput = 4000) {
   const output = String(verification?.output ?? '').trim();
   const tail = output.length > maxOutput ? '…\n' + output.slice(-maxOutput) : output;
   return '검증이 실패했습니다. 원인을 찾아 고쳐 주세요.\n\n' + verificationEvidence(verification) + '\n\n```\n' + (tail || '(출력 없음)') + '\n```\n';
+}
+
+export function formatRunning(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return '';
+  const minutes = Math.floor(ms / 60000);
+  if (minutes < 1) return '방금 시작';
+  if (minutes < 60) return minutes + '분째';
+  return Math.floor(minutes / 60) + '시간 ' + (minutes % 60) + '분째';
 }
 
 // 작업에 연결한 노트 목록에 더한다(같은 파일은 한 번, 최근 것이 앞, 최대 20개).
@@ -316,6 +325,26 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return entries;
   }
 
+  // 둘째 줄: 상태(또는 이유) · 실행 시간. 예전에는 아래에 '지금 터미널' 카드가 따로 있어 이름·폴더를 두 번 보였다.
+  function statusText(item, displayState) {
+    const label = window.hermitGlyphs?.stateDisplayLabel?.(displayState) ?? item.state ?? '';
+    return [formatReasonText(item, { displayState, now: Date.now() }) || label, item.pane && formatRunning(Date.now() - (item.pane.openedAt ?? Date.now()))].filter(Boolean).join(' · ');
+  }
+  function statusLine(item, displayState) {
+    const line = el('span', 'review-task-status', statusText(item, displayState));
+    line.dataset.state = item.state ?? 'idle';
+    return line;
+  }
+  // 5초마다 글자만 바꾼다(메뉴·고정 단추의 포커스를 건드리지 않는다). 상태가 바뀌었으면 머리줄을 다시 그린다.
+  setInterval(() => {
+    if (document.hidden || header.hidden || document.getElementById('results-panel')?.dataset.collapsed === 'true') return;
+    const line = header.querySelector('.review-task-status'), item = line && shownItem();
+    if (!item) return;
+    if (line.dataset.state !== (item.state ?? 'idle')) { schedule(); return; }
+    const text = statusText(item, window.hermitGlyphs?.glyphState ? window.hermitGlyphs.glyphState(item) : item.state);
+    if (line.textContent !== text) line.textContent = text;
+  }, 5000);
+
   function render() {
     const item = shownItem();
     if (closedPinnedSnapshot) {
@@ -370,13 +399,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const sessionName = task?.name || item.resolvedName || item.name;
     const name = el('strong', 'review-task-name', [provider, sessionName !== provider && sessionName].filter(Boolean).join(' · '));
     name.title = [task?.name ?? item.name, item.cwd].filter(Boolean).join('\n');
-    const where = el('span', 'review-task-branch', middle([item.project, item.branch].filter(Boolean).join(' · '), 40));
+    const where = el('span', 'review-task-branch', middle([item.project !== sessionName && item.project, item.branch].filter(Boolean).join(' · '), 40));
     where.title = [item.project, item.branch, item.cwd].filter(Boolean).join('\n');
     line1.append(name, where);
 
     const follow = el('span', 'review-follow-state', isPinned ? (num ? `고정됨: #${num}` : '고정됨') : '활성 패인을 따라감');
     if (isPinned) follow.dataset.pinned = 'true';
-    titleBlock.append(line1, follow);
+    titleBlock.append(line1, follow, statusLine(item, displayState));
 
     const pinBtn = el('button', 'review-pin-btn');
     pinBtn.type = 'button';

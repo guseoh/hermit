@@ -141,6 +141,15 @@ body.collapsed-results-panel #right-dock-rail {
   font-size: var(--text-2xs);
   color: var(--faint-foreground);
 }
+.review-task-status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-2xs);
+  color: var(--muted-foreground);
+}
+.review-task-status[data-state="waiting"] { color: var(--agent-question-text, var(--agent-question)); }
+.review-task-status[data-state="failed"] { color: var(--status-failed); }
 .review-follow-state {
   font-size: var(--text-2xs);
   color: var(--faint-foreground);

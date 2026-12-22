@@ -97,3 +97,13 @@ test('6E computeNoteCompactState: 260px 자동 접기, 24px 여유(284px) 자동
   assert.deepEqual(computeNoteCompactState({ height: 220, currentCompact: false, userPref: 'false' }), { compact: false, auto: false });
   assert.deepEqual(computeNoteCompactState({ height: 420, currentCompact: false, userPref: 'true' }), { compact: true, auto: false });
 });
+
+test('tabHints: 이름이 겹치는 탭만 상위 폴더 → 브랜치 → 에이전트 → 패널 순으로 구별한다', async () => {
+  const { tabHints } = await load('text-utils.mjs');
+  const tab = (label, folder, agent, panel, branch = '') => ({ label, folder, agent, panel, branch });
+  assert.deepEqual(tabHints([tab('api', 'C:/a/api', 'PowerShell', '패널 1'), tab('web', 'C:/a/web', 'PowerShell', '패널 2')]), ['', '']);
+  assert.deepEqual(tabHints([tab('api', 'C:/shop/api', 'PowerShell', '패널 1'), tab('api', 'D:\\blog\\api\\', 'PowerShell', '패널 1')]), ['shop', 'blog']);
+  assert.deepEqual(tabHints([tab('api', 'C:/a/api', 'Codex', '패널 1'), tab('api', 'C:/a/api', 'Claude Code', '패널 1')]), ['Codex', 'Claude Code']);
+  assert.deepEqual(tabHints([tab('로그인', 'C:/a', 'Codex', '패널 1', 'fix-1'), tab('로그인', 'C:/a', 'Codex', '패널 1', 'fix-2')]), ['fix-1', 'fix-2']);
+  assert.deepEqual(tabHints([tab('api', 'C:/a/api', 'PowerShell', '패널 1'), tab('api', 'C:/a/api', 'PowerShell', '패널 2')]), ['패널 1', '패널 2']);
+});

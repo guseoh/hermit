@@ -122,6 +122,22 @@ tabMenu.addEventListener('keydown', event => {
 });
 let tabMenuArea;
 let tabMenuTrigger;
+// 에이전트 줄 오른쪽에 남은 한도(가장 빠듯한 창 기준)를 보이고, 눈에 띄게 여유로운 에이전트를 추천한다.
+function syncTabMenuQuota() {
+  const usage = window.hermitAgentUsage?.state ?? {};
+  const { rows = [], recommended = null } = window.hermitQuotaWatch?.quotaAdvice?.(usage.data, usage.agyExhausted) ?? {};
+  for (const id of ['codex', 'claude', 'agy']) {
+    const entry = byId('menu-' + id), row = rows.find(item => item.id === id);
+    entry.querySelector('.tab-menu-quota')?.remove();
+    if (!row) continue;
+    const quota = document.createElement('small');
+    quota.className = 'tab-menu-quota';
+    if (recommended === id) quota.dataset.recommended = 'true';
+    quota.textContent = (recommended === id ? '추천 · ' : '') + '남음 ' + row.remaining + '%' + (row.fresh ? '' : ' (오래된 값)');
+    quota.title = '5시간·주간 한도 가운데 적게 남은 쪽입니다.' + (recommended === id ? ' 지금 가장 여유로운 에이전트입니다.' : '');
+    entry.append(quota);
+  }
+}
 function openNewTabMenu(trigger, panel = focusedPanel) {
   if (tabMenu.matches(':popover-open')) { tabMenu.hidePopover(); return; }
   tabMenuArea = workAreaFor(panel);
@@ -131,6 +147,7 @@ function openNewTabMenu(trigger, panel = focusedPanel) {
   const hint = newTerminalHint(tabMenuArea);
   const target = byId('new-tab-target');
   if (target) { target.textContent = hint.text; target.title = hint.folder || ''; }
+  syncTabMenuQuota();
   filterTabMenu();
   tabMenu.style.removeProperty('left');
   tabMenu.style.removeProperty('top');
