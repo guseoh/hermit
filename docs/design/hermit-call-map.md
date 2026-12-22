@@ -61,7 +61,7 @@
 
 <!-- call-map:begin (scripts/call-map.cjs가 생성 · 손으로 고치지 않는다) -->
 
-### IPC 채널 265개
+### IPC 채널 270개
 
 |채널|종류|preload API|메인 처리|메인 발신|렌더러 호출처|
 |---|---|---|---|---|---|
@@ -133,6 +133,8 @@
 |`dag-node-prepare`|invoke|dagNodePrepare|main/ipc/dag.cjs|—|renderer/agents/dag-runner.mjs|
 |`dag-node-resume`|invoke|dagNodeResume|main/ipc/dag.cjs|—|renderer/agents/dag-runner.mjs|
 |`dag-run-start`|invoke|dagRunStart|main/ipc/dag.cjs|—|renderer/agents/dag-runner.mjs|
+|`diagnostics-save`|invoke|diagnosticsSave|main/ipc/diagnostics.cjs|—|renderer/views/settings-hub.mjs|
+|`diagnostics-text`|invoke|diagnosticsText|main/ipc/diagnostics.cjs|—|renderer/views/settings-hub.mjs|
 |`editor-open`|invoke|editorOpen|main.cjs|—|renderer/views/files.mjs|
 |`editors-list`|invoke|editorsList|main.cjs|—|renderer/views/files.mjs|
 |`external-action`|event|onExternalAction|—|main.cjs|workspace.js|
@@ -202,6 +204,8 @@
 |`github-review-target`|invoke|githubReviewTarget|main.cjs|—|renderer/git/review-notes-panel.mjs|
 |`handoff-context`|invoke|handoffContext|main/ipc/handoff.cjs|—|renderer/agents/dag-runner.mjs, renderer/agents/delegate.mjs, renderer/agents/messages.mjs, renderer/agents/orchestrator.mjs 외 1|
 |`home`|invoke|home|main.cjs|—|palette.js, panels.js, renderer.js, renderer/views/settings-hub.mjs 외 4|
+|`log-error`|send|logError|main.cjs|—|renderer/core/error-log.js|
+|`logs-open`|invoke|logsOpen|main/ipc/diagnostics.cjs|—|renderer/views/settings-hub.mjs|
 |`mcp-register`|invoke|mcpRegister|main.cjs|—|renderer/views/settings-hub.mjs|
 |`mcp-status`|invoke|mcpStatus|main.cjs|—|renderer/views/settings-hub.mjs|
 |`model-catalog`|invoke|modelCatalog|main/ipc/agent-diagnose.cjs|—|renderer/views/composer-bar.mjs|
@@ -260,6 +264,7 @@
 |`remote-state`|invoke|remoteState|main/ipc/remote.cjs|—|renderer/views/remote-ui.mjs|
 |`remote-test-drop`|invoke|remoteTestDrop|main/ipc/remote.cjs|—|—|
 |`remote-unfollow`|invoke|remoteUnfollow|main/ipc/remote.cjs|—|renderer/views/remote-ui.mjs|
+|`renderer-recovered`|event|onRendererRecovered|—|main.cjs|workspace.js|
 |`resize`|invoke|resize|main.cjs|—|renderer.js|
 |`resource-snapshot`|invoke|resources|main.cjs|—|renderer/views/resources.mjs|
 |`review-diff`|invoke|reviewDiff|main/ipc/review-scope.cjs|—|renderer/views/diff-tabs.mjs|
@@ -298,7 +303,7 @@
 |`task-legacy-session`|invoke|taskLegacySession|main/ipc/sessions.cjs|—|workspace.js|
 |`task-worktree-create`|invoke|taskWorktreeCreate|main.cjs|—|renderer/views/chat-tab.mjs, workspace.js|
 |`task-worktree-remove`|invoke|taskWorktreeRemove|main.cjs|—|renderer/views/task-manager.mjs, workspace.js|
-|`terminal-data`|event|onData|—|main.cjs|renderer.js|
+|`terminal-data`|event|onData|—|—|renderer.js|
 |`terminal-exit`|event|onExit|—|main.cjs|renderer.js|
 |`terminal-input`|send|input|main.cjs|—|renderer.js, renderer/core/agent-actions.mjs, renderer/core/prefix-keys.mjs, renderer/core/pty-bridge.mjs 외 8|
 |`theme-changed`|event|—|—|—|—|

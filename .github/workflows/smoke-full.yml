@@ -1,7 +1,10 @@
 name: Full UI smoke
 
+# 매주 월요일 04:00(한국 시각)에 main을 전체 시나리오로 돌린다. 실패 알림은 GitHub의 Actions 알림 설정을 따른다.
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '0 19 * * 0'
 
 permissions:
   contents: read
@@ -21,5 +24,8 @@ jobs:
       - run: npm ci
       - name: Install Electron runtime
         run: npx --no install-electron
+      # KEEP_GOING: 첫 실패에서 멈추지 않고 실패 목록을 한 번에 모은다(실패가 있으면 작업도 실패한다).
       - name: Test Electron workspace (full smoke)
+        env:
+          HERMIT_SMOKE_KEEP_GOING: '1'
         run: node test/ui-smoke.cjs

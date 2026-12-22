@@ -39,6 +39,14 @@
     "electron-builder": "26.18.0",
     "esbuild": "0.25.12"
   },
+  "overrides": {
+    "electron-updater": {
+      "semver": "7.8.6"
+    },
+    "app-builder-lib": {
+      "semver": "7.8.6"
+    }
+  },
   "productName": "Hermit",
   "description": "Codex·Claude Code 에이전트 작업공간(Windows PowerShell 5.1)",
   "author": "guseoh",
