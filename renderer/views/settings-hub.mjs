@@ -1583,6 +1583,28 @@ window.hermitIssueDiagnostic = async index => {
   await refresh();
 };
 
+// 앱 진단: 버전·상태·로그를 모은 글을 보고, 파일로 저장한다(main/diagnostics.cjs). 자동으로 보내지 않는다.
+window.hermitDiagnostics = async () => {
+  const text = await api.diagnosticsText();
+  const view = toolDialog('앱 진단');
+  const pre = el('pre', 'error-detail', text);
+  const action = (label, run) => { const btn = el('button', '', label); btn.type = 'button'; btn.onclick = () => Promise.resolve().then(run).catch(report); return btn; };
+  const bar = el('div', 'settings-hub-inline');
+  bar.append(
+    action('파일로 저장…', async () => { const file = await api.diagnosticsSave(); if (file) toast('진단 파일을 저장했습니다: ' + file, { kind: 'info', timeout: 5000 }); }),
+    action('복사', () => api.copy(text).then(() => toast('진단 내용을 복사했습니다.'))),
+    action('로그 폴더 열기', () => api.logsOpen())
+  );
+  view.append(bar, pre);
+};
+function diagnosticsRow() {
+  const btn = el('button', '', '열기');
+  btn.type = 'button';
+  btn.dataset.setting = 'app-diagnostics';
+  btn.onclick = () => { dialog.close(); window.hermitDiagnostics().catch(report); };
+  return row('앱 진단과 로그', '버전·상태·오류 기록을 보고 파일로 저장. 자동으로 보내지 않습니다', btn);
+}
+
 function buildWorkspacePane(serviceFieldset) {
   const pane = section('workspace', '작업공간 & Worktree', '터미널 목록, 닫은 작업, 노트, 외부 채팅, 저장된 배치, 폴더별 도구.');
   if (serviceFieldset) pane.append(serviceFieldset);
@@ -1591,7 +1613,7 @@ function buildWorkspacePane(serviceFieldset) {
     btn.type='button';
     btn.onclick=()=>{dialog.close();window.hermitIssueDiagnostic(i);};
     return row(label,'현재 대상과 지원 상태 확인',btn);
-  })));
+  }), diagnosticsRow()));
   const layouts = el('div', 'settings-hub-list');
   const tools = el('div', 'settings-hub-inline settings-hub-tools');
   const toolButton = (label, action) => { const item = el('button', '', label); item.type = 'button'; item.onclick = () => { dialog.close(); Promise.resolve().then(action).catch(report); }; return item; };

@@ -3820,6 +3820,9 @@ appSettings.addEventListener('toggle', () => { if (appSettings.open) refreshServ
     }
     if (appSettings.open) refreshServiceSettings();
   });
+  // 화면 프로세스가 죽어 다시 떴을 때(main.cjs watchRenderer). 터미널은 restoreWorkbenchLayout이 다시 붙인다.
+  api.onRendererRecovered?.(info => toast('화면이 멈춰 다시 열었습니다.' + (info?.terminals ? ' 실행 중이던 터미널 ' + info.terminals + '개는 이어집니다.' : ''),
+    { kind: 'info', timeout: 10000, action: { label: '진단 보기', run: () => window.hermitDiagnostics?.() } }));
   // T24: CLI·MCP가 연 터미널을 탭으로 받는다(시작 때 살아 있던 것은 restoreWorkbenchLayout이 받는다).
   api.onServiceAdopt?.(live => {
     if (!live?.id || panes.has(live.id)) return;

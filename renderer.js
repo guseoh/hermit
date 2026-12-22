@@ -267,6 +267,7 @@ function status(message, kind = 'info') {
 function report(error) {
   const message = String(error?.message ?? error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
   byId('status').textContent = message ?? '';
+  window.hermitErrorLog?.report(error);
   // T05: 앱 오류는 같은 문구끼리 한 사건으로 모으고, 잘린 문구·스택은 '상세 보기'에서 본다.
   toast(message, { kind: 'error', eventKey: 'error:' + message.slice(0, 200),
     action: { label: '상세 보기', run: () => showErrorDetail(message, error?.stack) } });
@@ -1720,7 +1721,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
   paneResizeObserver?.observe(pane.host);
   const { cols, rows } = terminal;
   pane.size = { cols, rows };
-  // 다시 붙는 터미널은 서비스가 출력을 처음부터 재생하므로 저장해 둔 기록을 덧쓰지 않는다.
+  // 다시 붙는 터미널은 메인 프로세스나 서비스가 출력을 재생하므로 저장해 둔 기록을 덧쓰지 않는다.
   if (live) delete tab.pendingHistory;
   // C1: 저장해 둔 이전 세션 기록을 새 셸보다 먼저 흐리게 쓴다(크기를 맞춘 뒤라야 구분선이 새 화면 바로 위에 온다).
   if (tab.pendingHistory) {

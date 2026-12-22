@@ -6,6 +6,12 @@ const pty = require('node-pty');
 
 const { probe, useProbeCache, serverCommand, codexCommand, claudeAuthStatus } = require('./agent.cjs');
 const attachments = require('./main/attachments.cjs');
+// 앱 로그(userData/logs/hermit.log). 폴더는 처음 쓸 때 정해진다(시험 프로필은 아래에서 userData를 바꾼다).
+let appLogValue = null;
+const appLog = () => (appLogValue ??= require('./main/app-log.cjs').createAppLog({ directory: path.join(app.getPath('userData'), 'logs'), home: app.getPath('home') }));
+// 기본 동작(오류 창)은 그대로 두고 기록만 한다.
+process.on('uncaughtExceptionMonitor', error => appLog().error('main', error));
+process.on('unhandledRejection', reason => { console.warn('[main] unhandledRejection', reason); appLog().error('main-rejection', reason); });
 const files = require('./main/files.cjs');
 const reviewNotes = require('./review-notes.js');
 const editors = require('./main/editors.cjs');
@@ -90,9 +96,9 @@ function startServiceHost() {
         }).catch(() => {});
       }
     },
-    log: line => console.warn('[service] ' + line)
+    log: line => { console.warn('[service] ' + line); appLog().warn('service', line); }
   });
-  serviceHost.start().catch(error => console.warn('[service] start ' + (error.code ?? error.message)));
+  serviceHost.start().catch(error => { console.warn('[service] start ' + (error.code ?? error.message)); appLog().error('service-start', error); });
   updateTray();
   return serviceHost;
 }
@@ -117,13 +123,23 @@ const resourceSnapshot = require('./resources.cjs');
 const { runtime: executionRuntime } = require('./main/execution-runtime.cjs');
 const sessions = new Map();
 const sessionTails = new Map();
+const sessionModes = new Map();
+const terminalReplay = require('./main/terminal-replay.cjs');
 const MAX_TAIL_CHARS = 24 * 1024;
 function appendSessionTail(id, chunk) {
   if (!chunk) return;
   let next = (sessionTails.get(id) ?? '') + chunk;
   if (next.length > MAX_TAIL_CHARS) next = next.slice(-MAX_TAIL_CHARS);
   sessionTails.set(id, next);
+  let modes = sessionModes.get(id);
+  if (!modes) sessionModes.set(id, modes = terminalReplay.createModes());
+  terminalReplay.trackModes(modes, chunk);
 }
+// 화면이 죽었거나 다시 불러오는 중이라 어느 탭에도 붙어 있지 않은 터미널. 출력은 sessionTails에만 쌓고, 화면이 다시 뜨면
+// service-live·service-attach(실행 서비스와 같은 길)로 붙는다. PTY와 그 안의 에이전트는 계속 돈다.
+const detachedTerminals = new Set();
+function detachTerminals() { for (const id of sessions.keys()) detachedTerminals.add(id); }
+function sendTerminal(channel, id, ...args) { if (!detachedTerminals.has(id)) window?.webContents.send(channel, id, ...args); }
 function readSessionTail(id, lines = 25) {
   const raw = sessionTails.get(id) ?? '';
   if (!raw) return '';
@@ -134,7 +150,8 @@ const ptyPump = process.env.HERMIT_PTY_PUMP === '0' ? null
   : require('./main/pty-pump.cjs').createPtyPump({
     // 키 에코처럼 조용하다 온 작은 출력은 기다리지 않고 바로 보낸다(HERMIT_PTY_LEADING=0이면 예전처럼 모두 묶는다).
     leadingBytes: process.env.HERMIT_PTY_LEADING === '0' ? 0 : 1024,
-    send: (id, data) => window?.webContents.send('terminal-data', id, data)
+    // 떼어 둔 터미널은 그릴 화면이 없으니 바로 다 그린 것으로 친다(흐름 제어가 PTY를 멈추지 않게).
+    send: (id, data) => { if (detachedTerminals.has(id)) ptyPump.ack(id, data.length); else sendTerminal('terminal-data', id, data); }
   });
 const agentSessionPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 let sleepMode = 'off';
@@ -170,11 +187,11 @@ function handle(channel, action) {
 const stateFile = () => path.join(app.getPath('userData'), 'workbench-state.json');
 ipcMain.on('state-read', event => {
   try { event.returnValue = trusted(event) ? state.read(stateFile()) : null; }
-  catch { event.returnValue = null; }
+  catch (error) { appLog().error('state-read', error); event.returnValue = null; }
 });
 ipcMain.on('state-flush', (event, values) => {
   try { event.returnValue = trusted(event) ? state.write(stateFile(), values) : false; }
-  catch { event.returnValue = false; }
+  catch (error) { appLog().error('state-flush', error); event.returnValue = false; }
 });
 
 // C1 스크롤백 보존: 창을 닫을 때도 끝까지 써야 하므로 저장은 동기 IPC다. 읽기는 비동기.
@@ -182,7 +199,7 @@ const scrollbackStore = require('./main/scrollback-store.cjs');
 const scrollbackDirectory = () => path.join(app.getPath('userData'), 'scrollback');
 ipcMain.on('scrollback-save', (event, entries, keep) => {
   try { event.returnValue = trusted(event) ? scrollbackStore.save(scrollbackDirectory(), entries, { keep }) : 0; }
-  catch { event.returnValue = 0; }
+  catch (error) { appLog().error('scrollback-save', error); event.returnValue = 0; }
 });
 handle('scrollback-load', id => scrollbackStore.load(scrollbackDirectory(), id));
 
@@ -191,11 +208,11 @@ let queueStore = null;
 const queueStoreFor = () => (queueStore ??= require('./main/queue-store.cjs').createQueueStore(path.join(app.getPath('userData'), 'runs', 'handoffs-v2.json')));
 ipcMain.on('queue-load', event => {
   try { event.returnValue = trusted(event) ? queueStoreFor().load() : { ok: false, error: 'untrusted' }; }
-  catch { event.returnValue = { ok: false, error: 'read-failed' }; }
+  catch (error) { appLog().error('queue-load', error); event.returnValue = { ok: false, error: 'read-failed' }; }
 });
 ipcMain.on('queue-save', (event, state, expectedRevision) => {
   try { event.returnValue = trusted(event) ? queueStoreFor().save(state, expectedRevision ?? null) : { ok: false, error: 'untrusted' }; }
-  catch { event.returnValue = { ok: false, error: 'write-failed' }; }
+  catch (error) { appLog().error('queue-save', error); event.returnValue = { ok: false, error: 'write-failed' }; }
 });
 handle('scrollback-list', () => scrollbackStore.list(scrollbackDirectory()));
 
@@ -203,8 +220,10 @@ function releaseTerminal(id,session,state,exitCode) {
   if (sessions.get(id)!==session) return;
   sessions.delete(id);
   capTokens.removePane(id);
-  sessionTails.delete(id);
   ptyPump?.detach(id);
+  sessionTails.delete(id);
+  sessionModes.delete(id);
+  detachedTerminals.delete(id);
   updateSleepBlocker();
   runs?.endPane(id,exitCode);
   session.lease.finish(state);
@@ -325,7 +344,7 @@ function describeServiceRun(item) {
 // 서비스의 터미널·채팅을 끝내고, 비면 서비스도 끈다. 승인 대기 중인 독립 작업이 있으면 서비스는 남는다(false).
 async function stopServiceAll() {
   if (!serviceHost) return true;
-  try { await serviceHost.shutdown('stop-all'); } catch {}
+  try { await serviceHost.shutdown('stop-all'); } catch (error) { appLog().warn('service-stop', error); }
   for (let i = 0; i < 50; i++) {
     try { await serviceHost.shutdown('if-idle'); break; }
     catch (error) { if (error.code !== 'busy') break; await delayMs(200); }
@@ -486,7 +505,7 @@ function scheduleIdleInstall() {
 }
 function initUpdater() {
   if (!app.isPackaged || updater) return !!updater;
-  try { ({ autoUpdater: updater } = require('electron-updater')); } catch { return false; }
+  try { ({ autoUpdater: updater } = require('electron-updater')); } catch (error) { appLog().error('updater', error); return false; }
   updater.autoDownload = true;
   updater.autoInstallOnAppQuit = true;
   updater.on('update-available', info => {
@@ -516,6 +535,7 @@ function initUpdater() {
     scheduleIdleInstall();
   });
   updater.on('error', error => {
+    appLog().warn('updater', error);
     updatePrompt.state.checkStatus = 'error';
     updatePrompt.state.checkMessage = updatePrompt.formatCheckError(error);
     notifyUpdateState();
@@ -580,8 +600,68 @@ async function checkForUpdate({ manual = false } = {}) {
   return updateInfoSnapshot();
 }
 
+// ── 화면 프로세스가 죽거나 멈췄을 때 ─────────────────────────────────────────
+// 죽으면 기록하고 화면만 다시 띄운다. 터미널은 이 프로세스가 가지고 있어 계속 돌고, 새 화면이 다시 붙는다.
+const crashRecovery = require('./main/crash-recovery.cjs').createCrashRecovery();
+let recovering = null;
+function watchRenderer(target) {
+  const contents = target.webContents;
+  const reopen = () => { if (!target.isDestroyed()) contents.reload(); };
+  contents.on('render-process-gone', (_, details) => {
+    const action = crashRecovery.decide(details.reason, { quitting });
+    if (action === 'ignore') return;
+    detachTerminals();
+    recovering = { reason: details.reason, terminals: sessions.size };
+    appLog().error('renderer-gone', details.reason + ' · 종료 코드 ' + details.exitCode + ' · 터미널 ' + sessions.size + '개 · ' + action);
+    if (action === 'reload') { setTimeout(reopen, 300); return; }
+    dialog.showMessageBox(target, {
+      type: 'error', title: 'Hermit', message: '화면이 여러 번 멈춰 자동으로 다시 열지 않았습니다.',
+      detail: '실행 중인 터미널 ' + sessions.size + '개는 그대로 돌고 있습니다. 로그는 ' + appLog().file + '에 있습니다.',
+      buttons: ['화면 다시 열기', 'Hermit 종료'], defaultId: 0, cancelId: 0, noLink: true
+    }).then(({ response }) => {
+      if (response === 1) { app.quit(); return; }
+      crashRecovery.reset();
+      reopen();
+    }).catch(error => appLog().error('renderer-gone', error));
+  });
+  contents.on('did-finish-load', () => {
+    if (!recovering) return;
+    contents.send('renderer-recovered', recovering);
+    recovering = null;
+  });
+  // 응답 없음: 기다릴지 다시 열지 묻는다. 묻는 동안 다시 움직이면 창을 닫는다.
+  let hang = null;
+  target.on('unresponsive', () => {
+    if (hang || quitting) return;
+    appLog().warn('renderer-hang', '화면이 응답하지 않음 · 터미널 ' + sessions.size + '개');
+    hang = new AbortController();
+    dialog.showMessageBox(target, {
+      type: 'warning', title: 'Hermit', message: '화면이 응답하지 않습니다.',
+      detail: '화면만 다시 열면 실행 중인 터미널은 끝나지 않습니다. 저장하지 않은 메모는 잃을 수 있습니다.',
+      buttons: ['기다리기', '화면 다시 열기'], defaultId: 0, cancelId: 0, noLink: true, signal: hang.signal
+    }).then(({ response }) => { if (response === 1 && !target.isDestroyed()) contents.forcefullyCrashRenderer(); })
+      .catch(error => appLog().warn('renderer-hang', error)).finally(() => { hang = null; });
+  });
+  target.on('responsive', () => { hang?.abort(); });
+}
+app.on('child-process-gone', (_, details) => {
+  if (details.reason !== 'clean-exit') appLog().error('child-gone', [details.type, details.name, details.reason, '종료 코드 ' + details.exitCode].filter(Boolean).join(' · '));
+});
+// 진단 파일의 '상태' 칸(main/ipc/diagnostics.cjs). 이름·경로는 넣지 않는다.
+function diagnosticState() {
+  return {
+    '켜져 있던 시간': Math.round(process.uptime() / 60) + '분',
+    터미널: sessions.size + '개 (떼어 둔 것 ' + detachedTerminals.size + ')',
+    '에이전트 상태 알림': agentHooks ? '켜짐' : '꺼짐(시작 실패)',
+    '상태 파이프': statusServer ? '켜짐' : '꺼짐(시작 실패)',
+    '실행 서비스': serviceHost ? serviceHost.state : '꺼짐',
+    업데이트: [updatePrompt.state.checkStatus, updatePrompt.state.checkMessage, pendingUpdate && '대기 v' + pendingUpdate].filter(Boolean).join(' · ') || '확인 전'
+  };
+}
+
 app.whenReady().then(() => {
   if (!singleInstance) return;
+  appLog().info('start', 'Hermit ' + app.getVersion() + ' · Electron ' + process.versions.electron + ' · Windows ' + process.getSystemVersion());
   createTray();
   useProbeCache(path.join(app.getPath('userData'), 'agents.json'));
   const savedUpdateNotes = updateNotesStore.readUpdateNotes(updateNotesFile());
@@ -601,7 +681,7 @@ app.whenReady().then(() => {
       window?.webContents.send('run-update', run, change);
     }
   });
-  try { runs.load(); } catch {}
+  try { runs.load(); } catch (error) { appLog().error('runs-load', error); }
   // 터미널 에이전트(TUI) 상태 알림을 받는 파이프. 받은 상태는 실행 기록에 반영한다.
   try {
     agentHooks = createHookServer({
@@ -610,7 +690,7 @@ app.whenReady().then(() => {
       isPane: id => sessions.has(id),
       onEvent: onAgentHook
     });
-  } catch { agentHooks = null; }
+  } catch (error) { agentHooks = null; appLog().error('agent-hooks', error); }
   if (serviceEnabled()) startServiceHost();
   try {
     statusServer = require('./main/status-pipe.cjs').createStatusServer({
@@ -647,7 +727,7 @@ app.whenReady().then(() => {
         layout: mode => window?.webContents.send('external-action', { op: 'layout', mode })
       }
     });
-  } catch { statusServer = null; }
+  } catch (error) { statusServer = null; appLog().error('status-pipe', error); }
   nativeTheme.themeSource = 'dark';
   window = new BrowserWindow({
     title: 'Hermit',
@@ -671,6 +751,9 @@ app.whenReady().then(() => {
   window.webContents.on('will-navigate', event => event.preventDefault());
   // 렌더러를 다시 불러오면(F5) ack가 끊기므로 멈춘 PTY를 모두 다시 흐르게 한다.
   window.webContents.on('did-start-loading', () => ptyPump?.reset());
+  // 화면을 다시 불러오면 예전 화면의 터미널은 주인이 없다. 셸을 끝내지 않고 떼어 두었다가 새 화면이 다시 붙는다.
+  window.webContents.on('did-start-navigation', details => { if (details.isMainFrame && !details.isSameDocument) detachTerminals(); });
+  watchRenderer(window);
   // Electron's hidden default menu turns Ctrl+R into "reload", which steals PowerShell's history search.
   // No app menu at all; the development run (npm start) reloads with F5 / Ctrl+Shift+R and opens DevTools
   // with Ctrl+Shift+I, keys the terminal does not use. The installed app has neither.
@@ -1022,8 +1105,10 @@ app.whenReady().then(() => {
     try {
       session = pty.spawn(file, args, { cwd, cols, rows, name: term, env });
       session.lease = lease;
+      session.info = { cwd, meta };
+      session.size = { cols, rows };
       lease.start(session.pid,{
-        input: text=>session.write(text),resize:(cols,rows)=>session.resize(cols,rows),
+        input: text=>session.write(text),resize:(cols,rows)=>{session.size={cols,rows};return session.resize(cols,rows);},
         interrupt:()=>session.write('\x03'),cancel:()=>{
           if (!lease.beginStop()) return;
           session.kill();
@@ -1036,7 +1121,7 @@ app.whenReady().then(() => {
     if (ptyPump) {
       ptyPump.attach(id, session);
       session.onData(data => { if (!lease.current() || lease.stopping) return; appendSessionTail(id, data); ptyPump.data(id, data); });
-    } else session.onData(data => { if (!lease.current() || lease.stopping) return; appendSessionTail(id, data); window?.webContents.send('terminal-data', id, data); });
+    } else session.onData(data => { if (!lease.current() || lease.stopping) return; appendSessionTail(id, data); sendTerminal('terminal-data', id, data); });
     session.onExit(({ exitCode }) => {
       if (sessions.get(id)!==session) return;
       if (lease.stopping) return releaseTerminal(id,session,'cancelled',exitCode);
@@ -1054,13 +1139,15 @@ app.whenReady().then(() => {
       const session = { pid: described.pid, remote: true, write: text => serviceHost?.input(id, text),
         resize: (c, r) => serviceHost?.resize(id, c, r), kill: () => serviceHost?.close(id) };
       session.lease = lease;
-      lease.start(session.pid, { input: text => session.write(text), resize: (c, r) => session.resize(c, r),
+      session.info = { cwd, meta: described.meta ?? null };
+      session.size = { cols: described.cols, rows: described.rows };
+      lease.start(session.pid, { input: text => session.write(text), resize: (c, r) => { session.size = { cols: c, rows: r }; return session.resize(c, r); },
         interrupt: () => session.write('\x03'), cancel: () => { if (!lease.beginStop()) return; session.kill(); } });
       sessions.set(id, session);
       sessionTails.set(id, '');
       updateSleepBlocker();
       const handlers = {
-        data: text => { if (!lease.current() || lease.stopping) return; appendSessionTail(id, text); window?.webContents.send('terminal-data', id, text); },
+        data: text => { if (!lease.current() || lease.stopping) return; appendSessionTail(id, text); sendTerminal('terminal-data', id, text); },
         exit: ({ exitCode = null, reason = null } = {}) => {
           remoteTerminals.delete(id);
           if (sessions.get(id) !== session) return;
@@ -1084,8 +1171,32 @@ app.whenReady().then(() => {
     return lease?.stopping ? null : lease;
   }
   // 다시 켠 창: 서비스에 살아 있는 터미널 목록(아직 붙지 않은 것)과 다시 붙기.
-  handle('service-live', async () => serviceHost ? serviceHost.live().catch(() => []) : []);
+  // 화면 전체를 그리는 프로그램은 크기가 바뀌어야 다시 그린다. 새 화면이 자기 크기를 알린 뒤 한 줄 줄였다가 되돌린다.
+  // 바로 이어서 두 번 바꾸면 프로그램이 마지막 크기를 놓칠 수 있어 간격을 둔다.
+  function redrawTerminal(id, session) {
+    const resize = change => {
+      const { cols, rows } = session.size ?? {};
+      if (sessions.get(id) !== session || session.lease.stopping || !cols || rows < 3) return;
+      try { session.resize(cols, rows - change); } catch (error) { appLog().warn('reattach', error); }
+    };
+    setTimeout(() => resize(1), 250);
+    setTimeout(() => resize(0), 450);
+  }
+  // 화면이 다시 뜬 경우에는 이 프로세스가 가진(떼어 둔) 터미널도 함께 돌려준다.
+  handle('service-live', async () => [
+    ...[...detachedTerminals].filter(id => sessions.has(id)).map(id => ({ id, cwd: sessions.get(id).info?.cwd, meta: sessions.get(id).info?.meta ?? null, pid: sessions.get(id).pid })),
+    ...(serviceHost ? await serviceHost.live().catch(() => []) : [])
+  ]);
   handle('service-attach', async id => {
+    if (typeof id === 'string' && detachedTerminals.has(id) && sessions.has(id)) {
+      const session = sessions.get(id);
+      // 아직 묶여 있는 출력은 이미 sessionTails에 있으므로 떼어 둔 채로 비우고, 그 뒤부터 새 화면으로 보낸다.
+      ptyPump?.flush(id);
+      detachedTerminals.delete(id);
+      sendTerminal('terminal-data', id, terminalReplay.replay(sessionModes.get(id) ?? terminalReplay.createModes(), sessionTails.get(id)));
+      if (terminalReplay.fullScreen(sessionModes.get(id))) redrawTerminal(id, session);
+      return { pid: session.pid, cwd: session.info?.cwd, meta: session.info?.meta ?? null, ...session.size };
+    }
     if (!serviceHost || typeof id !== 'string' || sessions.has(id)) throw new Error('붙을 수 없는 터미널입니다.');
     // 임대의 프로젝트(cwd)는 서비스가 아는 값을 쓴다(상태 파이프 범위 검사가 이 값을 본다).
     const known = (await serviceHost.liveAll()).find(item => item.id === id);
@@ -1118,6 +1229,11 @@ app.whenReady().then(() => {
     try { sessions.get(id)?.lease.input(value); } catch {}
   });
   // 렌더러가 xterm에 다 쓴 양(흐름 제어). 응답이 필요 없으므로 send로 받는다.
+  ipcMain.on('log-error', (event, entry) => {
+    if (!trusted(event) || !entry || typeof entry !== 'object') return;
+    const text = (value, max) => typeof value === 'string' ? value.slice(0, max) : '';
+    appLog().error('renderer-' + (text(entry.kind, 20).replace(/[^a-z]/g, '') || 'error'), { message: text(entry.message, 1000), stack: text(entry.stack, 3000) });
+  });
   ipcMain.on('pty-ack', (event, id, count) => {
     if (!trusted(event)) return;
     if (sessions.get(id)?.remote) serviceHost?.ack(id, count);
@@ -1276,7 +1392,7 @@ app.whenReady().then(() => {
     handle, app, shell, dialog, shellExe, changes, files, probe, codexHost, modelCatalog, sessionBus,
     claudeAuthStatus, agentHooksReady: () => !!agentHooks,
     capTokens, statusFile: () => statusServer?.file ?? null, service: () => serviceHost,
-    updateNotesFile, checkForUpdate,
+    updateNotesFile, checkForUpdate, appLog: appLog(), diagnosticState,
     onCodexRateLimits: listener => codexRateLimitListeners.add(listener),
     getWindow: () => window,
     send: (channel, ...args) => window?.webContents.send(channel, ...args)
