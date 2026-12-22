@@ -83,6 +83,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }).ok;
     }
 
+    function isSidebarAttentionVisible() {
+      const panel = document.getElementById('workspaces-panel');
+      if (!panel) return false;
+      if (panel.dataset.collapsed === 'true') return false;
+      if (document.body.classList.contains('compact-workspaces-panel')) return false;
+      if (document.body.classList.contains('panel-maximized')) return false;
+      const historyPanel = document.getElementById('history-panel');
+      if (historyPanel && !historyPanel.hidden) return false;
+      return true;
+    }
+
     function sync() {
       if (typeof terminalItems !== 'function') return;
       const items = terminalItems();
@@ -92,7 +103,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (!activeKeys.has(key)) dismissed.delete(key);
       }
       const visible = waitingNow.filter(item => !dismissed.has(dismissKey(item.id, currentRunFor(item.pane)?.waitSeq)));
-      if (!visible.length) {
+      // Stage 2: 왼쪽 사이드바의 통합 "확인이 필요한 작업" 블록이 보이면 상단 approval-dock 중복 노출을 생략하고,
+      // 사이드바가 접혔거나 축약 레일/집중 모드일 때만 백업으로 노출한다.
+      if (!visible.length || isSidebarAttentionVisible()) {
         dock.hidden = true;
         dock.replaceChildren();
         return;
@@ -192,6 +205,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
 
     document.addEventListener('hermit-agent-hook', () => sync());
+    const wsPanel = document.getElementById('workspaces-panel');
+    if (wsPanel && typeof MutationObserver === 'function') {
+      new MutationObserver(() => sync()).observe(wsPanel, { attributes: true, attributeFilter: ['data-collapsed'] });
+      new MutationObserver(() => sync()).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    }
     window.hermitApprovalDock = { sync, decisionButtons };
   }
 }

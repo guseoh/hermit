@@ -191,7 +191,10 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
     assert.equal(detectedApproval, 'approval', 'B9: 승인 화면을 읽어 승인 대기로 판정');
     await sleep(150);
 
-    // 2) B5: 0이 아닌 칩(working, waiting)만 표시되고, 0인 칩(failed, done)은 숨겨진다.
+    // 2) Stage 2 평탄화: 기본 보기에서는 중복 상태 칩 줄을 숨기고 통합 Needs-you 배너(#sidebar-attention-box)로 대기를 일원화한다.
+    assert.equal(await evaluate('byId("terminal-state-filter").hidden'), true, 'Stage 2: 필터 미적용 시 중복 상태 칩 줄 숨김');
+    assert.equal(await evaluate('byId("sidebar-attention-box").hidden'), false, 'Stage 2: 통합 확인 필요 배너 표시');
+    assert.match(await evaluate('byId("sidebar-attention-box").textContent'), /확인 필요 1 · 대기 1/, 'Stage 2: 1줄 요약 텍스트');
     const visibleChips = await evaluate('[...document.querySelectorAll("#terminal-state-filter .state-chip-tile")].filter(n => !n.hidden).map(n => n.dataset.filter)');
     if (JSON.stringify(visibleChips) !== JSON.stringify(['working', 'waiting'])) {
       const diag = await evaluate(`terminalItems().filter(item => item.state !== 'idle').map(item => ({
@@ -205,9 +208,6 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
       }))`);
       assert.deepEqual(visibleChips, ['working', 'waiting'], 'B5: 0인 칩 숨김 · ' + JSON.stringify(diag));
     }
-    const chipHeight = await evaluate('Math.round(document.querySelector("#terminal-state-filter .state-chip-tile:not([hidden])").getBoundingClientRect().height)');
-    // v4 디자인(sidebar.css)에서 상태 칩은 26px 한 줄 칩이다.
-    assert.equal(chipHeight, 26);
 
     // 3) B1: 상태 슬롯이 왼쪽 16px 고정 칸(에이전트 마크 앞)이고, 주목/작업 행 2개만 SVG 아이콘이 보인다.
     const slotCheck = await evaluate(`(() => {
@@ -230,6 +230,7 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
         codexName: codexRow.querySelector('.terminal-agent').textContent,
         codexTabLabel: tabLabel([...panes.values()].find(p => p.id === ${JSON.stringify(setupInfo.codexId)}).tab),
         codexModel: codexRow.querySelector('.terminal-session-model')?.textContent || '',
+        codexFullModel: codexRow.querySelector('.terminal-session-model')?.dataset.fullModel || '',
         codexHasSparklineInSub: !!codexRow.querySelector('.terminal-row-sub .terminal-sparkline'),
         shellHasSvg: !!shellRow.querySelector('.terminal-glyph svg'),
         shellHasSparkline: !!shellRow.querySelector('.terminal-sparkline'),
@@ -250,7 +251,8 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
     assert.equal(slotCheck.codexHasSvg, true, 'B1: Codex 작업 중 아이콘(loader)');
     // Phase 7부터 줄 이름은 탭 이름(tabLabel)과 같다.
     assert.equal(slotCheck.codexName, slotCheck.codexTabLabel, 'B6: 줄 이름은 탭 이름과 같다');
-    assert.equal(slotCheck.codexModel, 'GPT-5.4', 'A5/B2: 모델 버전 표시');
+    assert.equal(slotCheck.codexModel, '5.4', 'Stage 2: 짧은 고정 모델 칩 표시');
+    assert.equal(slotCheck.codexFullModel, 'GPT-5.4', 'Stage 2: 전체 모델명은 툴팁·데이터에 보존');
     assert.equal(slotCheck.codexHasSparklineInSub, true, 'B1: 작업 중 행은 2줄 오른쪽에 스파크라인');
     assert.equal(slotCheck.shellHasSvg, false, 'B1: 유휴 셸은 빈 상태 슬롯');
     assert.equal(slotCheck.shellHasSparkline, false, 'B1: 유휴 셸에는 스파크라인 숨김');
@@ -323,12 +325,16 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
     // 다시 펼치기
     await evaluate('document.querySelector("#terminal-rows .space-group-head-2l[data-attention=true] .space-group-btn").click(); true');
 
-    // 6) B5: 칩 클릭 필터 동작 확인
-    await evaluate('document.querySelector("#terminal-state-filter [data-filter=working]").click(); true');
+    // 6) B5 + Stage 2: 상태 필터 활성화 시 칩 줄이 나타나고 다시 누르면 해제된다.
+    await evaluate('setTerminalStateFilter("working"); true');
+    assert.equal(await evaluate('byId("terminal-state-filter").hidden'), false, '필터 활성화 시 칩 줄 노출');
     assert.equal(await evaluate('document.querySelector("#terminal-state-filter [data-filter=working]").getAttribute("aria-pressed")'), 'true');
+    const chipHeight = await evaluate('Math.round(document.querySelector("#terminal-state-filter .state-chip-tile:not([hidden])").getBoundingClientRect().height)');
+    assert.equal(chipHeight, 26);
     await shot('u2-filtered-working');
     await evaluate('document.querySelector("#terminal-state-filter [data-filter=working]").click(); true');
     assert.equal(await evaluate('document.querySelector("#terminal-state-filter [data-filter=working]").getAttribute("aria-pressed")'), 'false');
+    assert.equal(await evaluate('byId("terminal-state-filter").hidden'), true, '필터 해제 시 칩 줄 다시 숨김');
 
     // 7) 왼쪽 폭 240, 284, 420px 캡처
     for (const w of [240, 284, 420]) {

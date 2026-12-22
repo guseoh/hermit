@@ -281,3 +281,34 @@ test('B10 formatRowAriaLabel: "상태, 이유, 에이전트, 위치" 순서를 �
     '작업 중, 단위 테스트 실행 중 · 12s, codex'
   );
 });
+
+test('Stage 2 collectNeedsYouItems: waiting·failed·DAG blocked만 모으고 done은 제외하며 1줄 요약을 만든다', async () => {
+  const { collectNeedsYouItems } = await load();
+  const res = collectNeedsYouItems([
+    { id: 'p1', state: 'done', project: 'app', text: '완료됨' },
+    { id: 'p2', state: 'working', project: 'app', text: '작업 중' },
+    { id: 'p3', state: 'failed', project: 'api', text: '테스트 실패', signalAt: 2000 },
+    { id: 'p4', state: 'waiting', waitKind: 'approval', project: 'web', detectedSummary: 'rm 허용?', waitingSince: 1000, task: { id: 't4' } }
+  ], [
+    {
+      id: 'run1',
+      status: 'blocked',
+      goal: '결제 리팩터링',
+      nodes: [
+        { id: 'n1', title: '설계 검토', status: 'blocked', blockedReason: 'gate', updatedAt: 1500 },
+        { id: 'n2', title: '중복 노드', status: 'failed', taskId: 't4', updatedAt: 1800 }
+      ]
+    }
+  ]);
+  assert.equal(res.total, 3, 'done·working 및 중복 taskId는 제외');
+  assert.equal(res.waitingCount, 1);
+  assert.equal(res.blockedCount, 1);
+  assert.equal(res.failedCount, 1);
+  assert.equal(res.summaryText, '확인 필요 3 · 대기 2 · 실패 1');
+  assert.deepEqual(res.items.map(i => [i.kind, i.badge]), [
+    ['waiting', '승인'],
+    ['blocked', '단계 대기'],
+    ['failed', '실패']
+  ]);
+  assert.equal(collectNeedsYouItems([{ id: 'p1', state: 'done' }], []).total, 0);
+});

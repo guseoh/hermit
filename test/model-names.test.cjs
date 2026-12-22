@@ -36,6 +36,21 @@ test('displayModel: Claude·Codex·agy·알 수 없는 모델 표의 모든 예�
   assert.equal(agents.displayModel('unknown', 'custom-experimental-model-v999999'), 'custom-experimental-mode');
   assert.equal(agents.displayModel('unknown', 'custom-experimental-model-v999999').length, 24);
   assert.equal(agents.displayModel('claude', ''), '');
+
+  // Stage 2: 짧은 고정 모델 칩(말줄임 방지)
+  assert.equal(agents.displayModel('claude', 'claude-opus-5-5', { chip: true }), 'Opus');
+  assert.equal(agents.displayModel('claude', 'claude-sonnet-5-5[1m]', { chip: true }), 'Sonnet');
+  assert.equal(agents.displayModel('claude', 'claude-3-haiku-20240307', { chip: true }), 'Haiku');
+  assert.equal(agents.displayModel('claude', 'opus', { chip: true }), 'Opus');
+  assert.equal(agents.displayModel('codex', 'gpt-5.3-codex', { chip: true }), '5.3c');
+  assert.equal(agents.displayModel('codex', 'gpt-5.3-codex-max', { chip: true }), '5.3c+');
+  assert.equal(agents.displayModel('codex', 'gpt-5.4', { chip: true }), '5.4');
+  assert.equal(agents.displayModel('codex', 'gpt-5.4-pro', { chip: true }), '5.4p');
+  assert.equal(agents.displayModel('codex', 'gpt-5-mini', { chip: true }), '5m');
+  assert.equal(agents.displayModel('codex', 'o4-mini', { chip: true }), 'o4m');
+  assert.equal(agents.displayModel('agy', 'Gemini 4 Neon (High)', { chip: true }), 'Neon');
+  assert.equal(agents.displayModel('agy', 'gemini-2.5-pro', { chip: true }), '2.5p');
+  assert.equal(agents.displayModelChip('agy', 'gemini-2.5-flash'), '2.5f');
 });
 
 test('isModelAlias & inferAliasFromModel: 별칭 판별과 실제 ID에서 별칭 역추론', () => {
