@@ -101,7 +101,6 @@ export function showExecutionMap(run, labels = {}, summary = n => n.status) {
 
   let zoom = 1;
   let viewMode = 'graph'; // 'graph' | 'list'
-  let selectedId = null;
 
   const model = buildExecutionMapModel(run);
   const header = add(dialog, 'header', '', 'exec-map-header');
@@ -192,7 +191,6 @@ export function showExecutionMap(run, labels = {}, summary = n => n.status) {
 
   function select(n) {
     if (!n) return;
-    selectedId = n.id;
     detail.replaceChildren();
     add(detail, 'strong', n.title + ' · ' + summary(n));
     add(detail, 'div', '노드 ID · ' + n.id + ' · 시도 ' + (n.attempt || 0) + '회');

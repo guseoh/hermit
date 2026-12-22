@@ -70,7 +70,7 @@ function parseWslList(output) {
     : String(output ?? '');
   return [...new Set(text.replace(/^\uFEFF/, '').replace(/\0/g, '').split(/\r?\n/)
     .map(line => line.trim())
-    .filter(name => name && /^[\w.\-]{1,64}$/.test(name) && !/^docker-desktop(?:-data)?$/i.test(name)))];
+    .filter(name => name && /^[\w.-]{1,64}$/.test(name) && !/^docker-desktop(?:-data)?$/i.test(name)))];
 }
 
 function run(file, args, options = {}) {

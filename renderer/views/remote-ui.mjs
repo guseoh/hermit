@@ -261,7 +261,7 @@ export function openRemoteRunTab({ alias, id, workspace = '', prompt = '', local
   const result = node('div', 'remote-result');
   result.hidden = true;
   host.append(head, note, output, result);
-  let seen = 0, finalState = null;
+  let seen = 0;
   const setState = (state, text) => { stateChip.dataset.state = state; stateChip.textContent = text ?? state; };
   const append = (text, cls) => {
     const follow = output.scrollHeight - output.scrollTop - output.clientHeight < 40;
@@ -275,7 +275,7 @@ export function openRemoteRunTab({ alias, id, workspace = '', prompt = '', local
       else if (event.type === 'gap') append(`\n— 순번 ${event.from}~${event.to} 누락(원격 출력 상한 또는 기록 손실) —\n`, 'remote-gap');
       else if (event.type === 'truncated') append(`\n— 원격 출력 상한(${Math.round(event.limit / 1048576)}MB) 넘음, 이후 출력은 원격에도 남지 않음 —\n`, 'remote-gap');
       else if (event.type === 'exit') append(`\n[끝: ${event.state}${event.code != null ? ' · 코드 ' + event.code : ''}]\n`, 'remote-gap');
-      else if (event.type === 'end') { finalState = event.state; setState(event.state, { exited: '끝남', failed: '실패', cancelled: '취소됨', lost: '결과 미확인' }[event.state] ?? event.state); cancelBtn.disabled = true; }
+      else if (event.type === 'end') { setState(event.state, { exited: '끝남', failed: '실패', cancelled: '취소됨', lost: '결과 미확인' }[event.state] ?? event.state); cancelBtn.disabled = true; }
       else if (event.type === 'status') {
         if (event.state === 'connected') setState('connected', '실행 중 · 연결됨');
         else if (event.state === 'disconnected') setState('disconnected', `연결 끊김 · 원격 실행은 계속될 수 있음 · ${Math.round(event.retryInMs / 1000)}초 뒤 같은 ID로 다시 붙음`);

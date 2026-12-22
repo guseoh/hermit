@@ -941,7 +941,6 @@ function scheduleFit() {
     for (const tab of tabs.values()) {
       if (!tab.host.hidden && tab.host.getClientRects().length) tab.panes.forEach(fitPane);
     }
-    refreshDockSummary();
   });
 }
 
@@ -952,11 +951,6 @@ function refreshPaneControls(tab) {
   const host = tab.workArea ? (tab.workArea.current === tab ? tab.workArea.actions : null) : byId('dock-pane-actions');
   if (host && pane.actions.parentElement !== host) host.replaceChildren(pane.actions);
   pane.section.dataset.active = 'true';
-  refreshDockSummary();
-}
-
-function refreshDockSummary() {
-  const pane = dockPane();
 }
 
 // 지금 사용자가 보고 있는 터미널인가(창이 보이고, 그 탭이 앞에 있고, 창에 포커스가 있다).

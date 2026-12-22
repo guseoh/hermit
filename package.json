@@ -14,6 +14,8 @@
     "build:vendor": "esbuild vendor-src/rich-editor.mjs --bundle --minify --format=iife --target=chrome140 --legal-comments=eof --outfile=vendor/rich-editor.js",
     "pack": "electron-builder --win --dir",
     "dist": "electron-builder --win",
+    "lint": "eslint .",
+    "typecheck": "node scripts/typecheck.cjs",
     "call-map": "node scripts/call-map.cjs"
   },
   "dependencies": {
@@ -29,15 +31,21 @@
     "pdfjs-dist": "6.5.438"
   },
   "devDependencies": {
+    "@eslint/js": "9.39.5",
     "@tiptap/core": "3.31.3",
     "@tiptap/extension-list": "3.31.3",
     "@tiptap/extension-placeholder": "3.31.3",
     "@tiptap/markdown": "3.31.3",
     "@tiptap/pm": "3.31.3",
     "@tiptap/starter-kit": "3.31.3",
+    "@types/node": "22.20.8",
     "electron": "45.3.3",
     "electron-builder": "26.18.0",
-    "esbuild": "0.25.12"
+    "esbuild": "0.25.12",
+    "eslint": "9.39.5",
+    "espree": "10.4.0",
+    "globals": "17.15.1",
+    "typescript": "5.9.3"
   },
   "overrides": {
     "electron-updater": {
@@ -67,6 +75,9 @@
       "!output/**",
       "!tauri-bench/**",
       "!vendor-src/**",
+      "!types/**",
+      "!eslint.config.mjs",
+      "!tsconfig.json",
       "!**/*.md",
       "!.claude/**",
       "!.github/**",

@@ -13,7 +13,7 @@ const TRAILING_UUID_RE = /(?:^|[^0-9a-f])([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0
 // Claude /model 출력에서 모델 이름만 뽑는다(renderer/core/agent-detector.mjs의 CLAUDE_SET_MODEL_RE와 같은 규칙).
 // "Set model to `Sonnet 5.5` and saved as your default…"를 통째로 모델 이름으로 읽던 문제(B1)를 막는다.
 const ANSI_RE = /\x1b\[[0-?]*[ -/]*[@-~]/g;
-const CLAUDE_SET_MODEL_RE = /\bSet model to\s+(?:`([^`\r\n]{2,64})`|([A-Za-z0-9._\-\[\] ]{2,48}?)(?=\s+and saved\b|\s*\(|\s*,|…|\.(?:\s|$)|\r|\n|$))/i;
+const CLAUDE_SET_MODEL_RE = /\bSet model to\s+(?:`([^`\r\n]{2,64})`|([A-Za-z0-9._\-[\] ]{2,48}?)(?=\s+and saved\b|\s*\(|\s*,|…|\.(?:\s|$)|\r|\n|$))/i;
 function parseSetModel(text) {
   const m = CLAUDE_SET_MODEL_RE.exec(String(text ?? '').replace(ANSI_RE, ''));
   return m ? ((m[1] ?? m[2]).trim() || null) : null;

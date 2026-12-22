@@ -1,4 +1,4 @@
-// G4c 헝크·줄 단위 스테이징(T-D15): 검토 패널 diff(workspace.js openPatch)에서
+// G4c 헝크·줄 단위 스테이징(T-D15): 검토 패널 diff(renderer/workspace openPatch)에서
 // - 고른 줄: 떠 있는 줄 동작 막대(#patch-float)에 [스테이지]·[버리기](작업 트리) 또는 [스테이지 취소](스테이징됨)
 // - 헝크: 헝크 머리 줄 오른쪽에 같은 단추
 // patch는 diff.mjs의 selectionPatch(순수 함수)로 만들고, main의 git-apply-patch가 --check를 거쳐 적용한다.

@@ -10,7 +10,7 @@ export function keyLabel(seq) {
   return keyNames[seq] ?? (seq.length === 1 && seq >= ' ' ? seq : '');
 }
 
-// item: workspace.js paneItem()이 돌려주는 모델 값. agents: window.hermitAgents(approvalKeys·actions).
+// item: renderer/workspace paneItem()이 돌려주는 모델 값. agents: window.hermitAgents(approvalKeys·actions).
 // 돌려주는 값: [{ key, label }]. key가 빈 문자열이면 안내 글만 보인다.
 export function keyhintsFor(item, agents) {
   if (!item || !item.agent || item.agent === 'shell') return [];
@@ -83,7 +83,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     let frame = 0;
     const schedule = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(sync); };
-    // 상태가 바뀌면 workspace.js가 목록을 다시 그리며 refreshTabGlyphs를 부른다(거기서 sync). 포커스 이동은 여기서 받는다.
+    // 상태가 바뀌면 renderer/workspace가 목록을 다시 그리며 refreshTabGlyphs를 부른다(거기서 sync). 포커스 이동은 여기서 받는다.
     document.addEventListener('focusin', schedule);
     document.addEventListener('pointerdown', schedule);
     window.hermitStatusKeyhints = { sync, schedule };

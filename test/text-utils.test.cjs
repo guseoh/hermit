@@ -10,7 +10,7 @@ test('파일 후보는 이름이 검색어로 시작하는 것부터, 같으면 
   const { rankFiles } = await load('text-utils.mjs');
   const files = ['src/app/main.js', 'main.js', 'docs/domain.md', 'test/main.test.js', 'lib/xmain.js'];
   assert.deepEqual(rankFiles(files, 'main'), ['main.js', 'src/app/main.js', 'test/main.test.js', 'lib/xmain.js', 'docs/domain.md']);
-  assert.deepEqual(rankFiles(files, 'SRC\APP'), ['src/app/main.js'], '역슬래시·대소문자를 가리지 않는다');
+  assert.deepEqual(rankFiles(files, 'SRC\\APP'), ['src/app/main.js'], '역슬래시·대소문자를 가리지 않는다');
   assert.deepEqual(rankFiles(files, 'dmd'), ['docs/domain.md'], '글자 순서대로 들어 있으면 후보');
   assert.equal(rankFiles(files, '', 2).length, 2);
 });
@@ -28,8 +28,8 @@ test('@파일 토큰과 터미널용 경로 인용', async () => {
   const { fileToken, quotePath } = await load('text-utils.mjs');
   assert.deepEqual(fileToken('이것 좀 @src/ma'), { query: 'src/ma', start: 5, end: 12 });
   assert.equal(fileToken('mail@host'), null);
-  assert.equal(quotePath('C:\work\a.png'), 'C:\work\a.png');
-  assert.equal(quotePath('C:\My Files\a.png'), '"C:\My Files\a.png"');
+  assert.equal(quotePath('C:\\work\\a.png'), 'C:\\work\\a.png');
+  assert.equal(quotePath('C:\\My Files\\a.png'), '"C:\\My Files\\a.png"');
   assert.equal(quotePath('a"b c'), '"a""b c"');
 });
 

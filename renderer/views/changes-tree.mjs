@@ -1,5 +1,5 @@
 // G4b: 변경 패널의 폴더 트리·상태 필터·경로 검색과, diff 탭에서 다음·이전 파일로 옮겨 가기(Alt+Shift+↓/↑).
-// 목록은 workspace.js(미커밋)와 review-scope.mjs(기준 대비)가 그린다. 이 모듈은 그려진 행(.change-row)을 고치지 않고
+// 목록은 renderer/workspace(미커밋)와 review-scope.mjs(기준 대비)가 그린다. 이 모듈은 그려진 행(.change-row)을 고치지 않고
 // 그 사이에 폴더 머리 행을 끼우고, 필터에 맞지 않는 행을 숨기기만 한다. 그래서 두 목록 모두에 같은 방식으로 붙는다.
 const modeKey = 'hermit-changes-tree-v1';
 const statusKey = 'hermit-changes-status-v1';

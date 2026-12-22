@@ -6,21 +6,21 @@ const path = require('node:path');
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 
 test('C1: 채팅 빈 화면은 2×2 시작 카드와 최근 대화 3개를 바로 보인다', () => {
-  const src = read('renderer/views/chat-tab.mjs');
+  const src = read('renderer/views/chat-tab.mjs') + read('renderer/views/chat-turn-view.mjs');
   assert.match(src, /chat-starter-card/);
   assert.match(src, /다른 에이전트로 인계/);
   assert.match(src, /it\.id !== chatId\)\.slice\(0, 3\)/);
   assert.doesNotMatch(src, /chat-resume/, '최근 대화는 메뉴 단추가 아니라 목록으로 바로 보인다');
-  const css = read('renderer/styles/workspace-v4.css');
+  const css = read('renderer/styles/chat-tab.css');
   assert.match(css, /\.chat-empty \.chat-starters \{ display:grid; grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
   assert.match(read('renderer/styles/chat-tab.css'), /\.chat-empty \{[^}]*max-width: 660px/);
 });
 
 test('C1: 마지막 답에만 변경 보기·인계를 둔다', () => {
-  const src = read('renderer/views/chat-tab.mjs');
-  assert.match(src, /turn === turns\.at\(-1\) && turn\.status === 'done' && !leadState/);
+  const src = read('renderer/views/chat-tab.mjs') + read('renderer/views/chat-turn-view.mjs');
+  assert.match(src, /turn === view\.turns\.at\(-1\) && turn\.status === 'done' && !view\.leadState/);
   assert.match(src, /openReview\('changes'\)/);
-  assert.match(src, /\|\$\{turn === turns\.at\(-1\)\}`/, '하단 바 서명에 마지막 턴 여부가 들어가 앞 턴이 다시 그려진다');
+  assert.match(src, /\|\$\{turn === view\.turns\.at\(-1\)\}`/, '하단 바 서명에 마지막 턴 여부가 들어가 앞 턴이 다시 그려진다');
 });
 
 test('C1: worktree는 체크 상자가 아니라 [로컬 | Worktree] 두 칸 선택', () => {
@@ -105,7 +105,7 @@ test('C4: 프로젝트 머리줄에 worktree 단추, 메뉴에 유휴 셸 닫기
   const head = read('renderer/views/sidebar-project-head.mjs');
   assert.match(head, /space-group-worktree/);
   assert.match(head, /head\.append\(wt, spawn, more\)/);
-  const ws = read('workspace.js');
+  const ws = require('./workspace-source.cjs').source();
   assert.match(ws, /onWorktree: \(\) => openLaunchDialog\(workAreaFor\(\), group\.folder, \{ worktree: true \}\)/);
   assert.match(ws, /유휴 셸 닫기 \(/);
   assert.match(read('index.html'), /renderer\/views\/sidebar-cleanup\.mjs/);

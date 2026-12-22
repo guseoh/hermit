@@ -334,7 +334,7 @@ const AGY_BANNER_RE = /^([A-Za-z][A-Za-z0-9 ._/-]{1,48}?)\s*\((Low|Medium|High|V
 const AGY_BOTTOM_RE = /^[^·•|]{1,32}\s*[·•]\s*([A-Za-z][A-Za-z0-9 ._/-]{1,48}?)\s*[·•]\s*(Low|Medium|High|Very High|Extra High|xhigh|Max|Minimal|낮음|중간|높음|매우 높음|최대)$/i;
 // Claude /model 출력: "Set model to Opus 5.5 (…)", "Set model to `Sonnet 5.5` and saved as your default…", "Set model to `claude-opus-5-5`".
 // main/session-info.cjs의 같은 이름 정규식과 맞춘다.
-const CLAUDE_SET_MODEL_RE = /\bSet model to\s+(?:`([^`\r\n]{2,64})`|([A-Za-z0-9._\-\[\] ]{2,48}?)(?=\s+and saved\b|\s*\(|\s*,|…|\.(?:\s|$)|\r|\n|$))/i;
+const CLAUDE_SET_MODEL_RE = /\bSet model to\s+(?:`([^`\r\n]{2,64})`|([A-Za-z0-9._\-[\] ]{2,48}?)(?=\s+and saved\b|\s*\(|\s*,|…|\.(?:\s|$)|\r|\n|$))/i;
 
 export function normalizeEffortName(raw) {
   const key = String(raw ?? '').trim().toLowerCase().replace(/\s+/g, ' ');

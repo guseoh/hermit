@@ -24,6 +24,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
       - run: npm test
 
   # 핵심 창 스모크: 예전에는 병합 뒤 release.yml에서만 돌아 실패가 main에서야 드러났다. 단위 시험과 동시에 돌린다.

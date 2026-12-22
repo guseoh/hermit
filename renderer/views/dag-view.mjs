@@ -2,9 +2,9 @@ import { showExecutionMap } from './execution-map.mjs';
 // U5-F: DAG 실행 화면.
 // - 오케스트레이션 탭의 'DAG 실행' 칸: 단(levels)별 열에 노드 카드. 선은 그리지 않고 카드 안에 '← a, b'.
 // - 스레드 배너: 노드 터미널 위에 '리드 › 스레드 · 노드 n/m · 담당 · 상태 · [동작]'.
-// - 왼쪽 목록 묶음 머리(workspace.js groupPipelineRows)가 쓰는 리드 줄 정보.
+// - 왼쪽 목록 묶음 머리(renderer/workspace groupPipelineRows)가 쓰는 리드 줄 정보.
 // 상태와 동작은 renderer/agents/dag-runner.mjs(window.hermitDag)가 맡는다.
-/* global showContextMenu, toast, report, activateWorkAreaTab, workAreaFor */
+/* global showContextMenu, toast, report, activateWorkAreaTab */
 import { defaultRunPrDraft, parsePrUrl } from '../core/issue-rules.mjs';
 const GLYPH = { pending: '·', ready: '·', running: '◐', verifying: '◐', blocked: '?', failed: '✗', done: '✓', skipped: '–' };
 const STATUS_TEXT = { pending: '대기', ready: '대기', running: '작업 중', verifying: '검사 중', blocked: '막힘', failed: '실패', done: '완료', skipped: '건너뜀' };
@@ -378,7 +378,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   // ── 왼쪽 목록 묶음 머리 ──────────────────────────────────────────
-  // workspace.js groupPipelineRows가 부른다: 노드 터미널을 실행별로 묶고, 머리줄은 리드 줄이다.
+  // renderer/workspace groupPipelineRows가 부른다: 노드 터미널을 실행별로 묶고, 머리줄은 리드 줄이다.
   function leftGroupHead(run) {
     const api = dag();
     const head = el('div', 'terminal-group-head dag-group-head');

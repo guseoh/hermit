@@ -524,8 +524,6 @@ async function openFileTab(root, path, options = {}) {
   const fk = window.hermitFileKinds;
   const kind = (fk && fk.KINDS.includes(saved?.kind) ? saved.kind : fk?.kindFromPath(path)) ?? 'text';
   const media = window.hermitMediaView;
-  const viewer = !ref && window.hermitFileViewers?.[kind];
-  if (viewer) return viewer({ root, path, kind, area, saved, line });
   if (!media || (!ref && (fk?.isTextKind(kind) ?? true))) {
     try {
       return await openSourceTab(root, path, line, area, saved?.type === 'source' ? saved : undefined);

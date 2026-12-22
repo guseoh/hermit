@@ -1232,7 +1232,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     handleStepCompletion(record, { ok: true, summary: choiceSummary(record.run, { changed }) }).catch(window.report);
   }
 
-  // 비교 화면에서 선택한 파일을 합치면(workspace.js) 고르기를 기다리는 같은 폴더의 실행에 적는다.
+  // 비교 화면에서 선택한 파일을 합치면(renderer/workspace) 고르기를 기다리는 같은 폴더의 실행에 적는다.
   document.addEventListener('hermit-compare-merged', event => {
     const detail = event.detail ?? {};
     (async () => {

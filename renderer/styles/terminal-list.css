@@ -1012,7 +1012,7 @@
 /* 설정 > 작업공간 > 터미널 목록: 둘째 줄 칸 체크 상자 */
 .settings-hub-check { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-xs); cursor: pointer; }
 
-/* 파이프라인 묶음(workspace.js groupPipelineRows) */
+/* 파이프라인 묶음(renderer/workspace groupPipelineRows) */
 .terminal-group { border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); margin: 4px 0; }
 .terminal-group + .terminal-group { border-top: 0; }
 .terminal-group-head { display: flex; align-items: center; min-width: 0; padding: 2px 6px 0 6px; }

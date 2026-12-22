@@ -60,8 +60,8 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
   assert.equal(mergeOverlayShown, true, '다른 패널 중앙 드래그 시 병합 오버레이 표시');
   await waitFor(() => evaluate('leaves().length === ' + leavesBeforeDrag), 'tab dragged to center merges back');
 
-  // 3) U4-D 통합 5칸 탭 줄(열림 시 레일 숨김) + 접힘 시 36px 도크 레일 1클릭 복원 + 결과 카드 1클릭 복사
-  assert.equal(await evaluate('document.querySelectorAll("#results-panel .review-tabs button").length'), 7, '열린 패널 상단 통합 탭 줄(실행·활동 포함 7칸)');
+  // 3) U4-D 통합 6칸 탭 줄(열림 시 레일 숨김) + 접힘 시 36px 도크 레일 1클릭 복원 + 결과 카드 1클릭 복사
+  assert.equal(await evaluate('document.querySelectorAll("#results-panel .review-tabs button").length'), 6, '열린 패널 상단 통합 탭 줄(활동은 실행 안에 있어 6칸)');
   await evaluate('toggleSidebar("results-panel", true); true');
   assert.equal(await evaluate('byId("results-panel").dataset.collapsed'), 'true');
   assert.equal(await evaluate('Math.round(byId("right-dock-rail").getBoundingClientRect().width)'), 36, '서랍을 접으면 36px 레일 노출');

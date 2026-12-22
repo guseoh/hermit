@@ -312,7 +312,7 @@ function buildForm(onSaved) {
   return details;
 }
 
-// 새 탭 메뉴(index.html #new-tab-menu)의 에이전트 묶음 바로 뒤에 외부 공급자 묶음을 붙인다(workspace.js의 검색 필터가 그대로 다룬다).
+// 새 탭 메뉴(index.html #new-tab-menu)의 에이전트 묶음 바로 뒤에 외부 공급자 묶음을 붙인다(renderer/workspace의 검색 필터가 그대로 다룬다).
 function mountMenu() {
   const menu = document.getElementById('new-tab-menu');
   const agents = document.getElementById('agent-launch-menu');

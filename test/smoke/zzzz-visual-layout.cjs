@@ -85,6 +85,16 @@ module.exports = async ({ command, evaluate, waitFor, sleep, shot, assert, fixtu
       return evaluate('workAreaTabList().length === 0');
     }, 'all tabs closed');
     await waitFor(() => evaluate('!!document.querySelector(".welcome-tui") && !/확인 중/.test(document.querySelector(".welcome-cli-line").textContent)'), 'welcome screen', 60000);
+    // 프로젝트 수는 왼쪽 목록에 있는 프로젝트를 센다(예전에는 늘 0이었다).
+    const counted = await evaluate(`(() => {
+      const folder = 'C:\\\\hermit-smoke-project', before = countProjects();
+      projectFolders.add(folder); renderWelcome(workAreaFor());
+      const result = { before, after: countProjects(), text: document.querySelector('.welcome-tui').textContent };
+      projectFolders.delete(folder);
+      return result;
+    })()`);
+    assert.equal(counted.after, counted.before + 1);
+    assert.ok(counted.text.includes('프로젝트 ' + counted.after + ' ·'), '시작 화면의 프로젝트 수: ' + JSON.stringify(counted));
     await sweep('welcome', '.workspace-panel');
 
     // 채팅 빈 화면 + 터미널 나누기.
