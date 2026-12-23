@@ -1,5 +1,5 @@
 // 창 전체 하단 상태바 — 양쪽 패널을 접어도 창 폭 그대로, 확인된 0%와 미조회(—) 구별,
-// 지금 터미널 에이전트 강조, 좁은 창에서 주간을 숨기고 지금 에이전트만 남기며 다시 넓히면 복원, 사용자 숨김 설정 유지.
+// 지금 터미널 에이전트 강조, 좁은 창에서도 가장 부족한 값이 남고 다시 넓히면 복원, 사용자 숨김 설정 유지.
 module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => {
   const nowSec = Math.floor(Date.now() / 1000);
   const seg = id => `byId("usage-button").querySelector(".usage-agent[data-provider=${id}]")`;
@@ -34,10 +34,10 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => 
       throw error;
     });
 
-    // 좁은 창: 주간을 숨기고, 그래도 모자라면 지금 에이전트(Codex)만 남긴다. 절전·리소스도 남는다. 단추를 누르면 전체 사용량이 열린다.
+    // 좁은 창: 단계별로 줄이고, 지금 에이전트가 Codex여도 가장 부족한 Claude(0%)가 남는다(F-21). 절전·리소스도 남는다. 단추를 누르면 전체 사용량이 열린다.
     await command('Emulation.setDeviceMetricsOverride', { width: 300, height: 600, deviceScaleFactor: 1, mobile: false });
     const shownParts = '[...byId("usage-button").querySelectorAll(".usage-agent")].filter(n => getComputedStyle(n).display !== "none").map(n => n.dataset.provider)';
-    await waitFor(() => evaluate('["others", "tight"].includes(byId("agent-usage").dataset.squeeze) && JSON.stringify(' + shownParts + ') === JSON.stringify(["codex"])'), 'only the active agent').catch(async error => {
+    await waitFor(() => evaluate('(byId("agent-usage").dataset.squeeze ?? "").includes("tight") && ' + shownParts + '.includes("claude") && [...' + seg('claude') + '.querySelectorAll(".usage-pct")].some(n => n.getClientRects().length && n.textContent === "0%")'), 'the scarcest value stays').catch(async error => {
       error.message += ' ' + await evaluate('(() => { const bar = byId("agent-usage"); return JSON.stringify({ inner: innerWidth, scroll: bar.scrollWidth, client: bar.clientWidth, squeeze: bar.dataset.squeeze ?? null, shown: ' + shownParts + ', kids: [...bar.children].map(n => (n.dataset.statusbarWidget || n.className) + ":" + Math.round(n.getBoundingClientRect().width) + (n.hidden ? "h" : "")) }); })()');
       throw error;
     });

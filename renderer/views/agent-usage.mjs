@@ -57,12 +57,13 @@ function entrySeverity(entry) {
 
 const severityRank = { normal: 0, warn: 1, critical: 2 };
 
-// 글로벌 상태바 총괄 한도 요약 1개 선택(순수 함수):
-// 활성 터미널의 에이전트를 우선하되, 활성 에이전트가 없으면 가장 빠듯한 에이전트를 대표로 고른다.
+// 하나만 보일 때(요약 설정, 가장 좁은 창)의 대표(순수 함수): 가장 부족한 에이전트.
+// 위험한 정도(소진·10% 아래 → 25% 아래)가 같으면 지금 터미널의 에이전트를 먼저 고른다.
 // 숨겨진 나머지 에이전트 중 경고/위험 상태가 있으면 otherSeverity로 알려 놓치지 않게 한다.
 export function pickSummaryUsage(shown = [], entries = {}, active = null) {
   if (!Array.isArray(shown) || !shown.length) return { primary: null, othersCount: 0, otherSeverity: 'normal' };
-  const primary = active && shown.includes(active)
+  const worst = Math.max(...shown.map(id => severityRank[entrySeverity(entries[id])]));
+  const primary = active && shown.includes(active) && severityRank[entrySeverity(entries[active])] === worst
     ? active
     : shown.slice().sort((a, b) => {
       const rankDiff = severityRank[entrySeverity(entries[b])] - severityRank[entrySeverity(entries[a])];
@@ -133,6 +134,15 @@ export function formatResetRelative(resetsAtSec, nowMs = Date.now(), compact = f
   if (days > 0) return `${days}일 ${hours}시간 후 초기화`;
   if (hours > 0) return mins > 0 ? `${hours}시간 ${mins}분 후 초기화` : `${hours}시간 후 초기화`;
   return `${mins}분 후 초기화`;
+}
+
+// 상태바에 적는 채워지는 때: '50분 뒤' · '3시간 뒤' · '4일 뒤'.
+export function formatResetShort(resetsAtSec, nowMs = Date.now()) {
+  if (!Number.isFinite(resetsAtSec) || resetsAtSec <= 0) return '';
+  const minutes = Math.max(0, Math.round((resetsAtSec * 1000 - nowMs) / 60000));
+  if (minutes >= 1440) return Math.floor(minutes / 1440) + '일 뒤';
+  if (minutes >= 60) return Math.floor(minutes / 60) + '시간 뒤';
+  return minutes + '분 뒤';
 }
 
 // 초기화 시각을 "오후 3:20"(오늘) 또는 "12. 4. (목) 오후 3:20"(다른 날)로 적는다.
@@ -297,7 +307,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return meter;
   }
 
-  // 지금 터미널(또는 고른 작업)의 에이전트. 상태바에서 이 에이전트만 밝게 보이고, 좁을 때 마지막까지 남는다.
+  // 지금 터미널(또는 고른 작업)의 에이전트. 상태바에서 이름을 밝게 한다(다른 에이전트를 흐리게 하지는 않는다).
   function activeAgent() {
     // currentPane·panes는 renderer.js의 최상위 const라 window 속성이 아니다(모듈에서 이름으로 읽는다).
     // 포커스가 있는 터미널(스크래치 포함)을 먼저, 없으면 지금 탭의 터미널.
@@ -310,13 +320,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return PROVIDERS.includes(provider) ? provider : null;
   }
 
-  // 사용량 단추 하나(설계 §6): `Claude 5h 42% · 주 18%  Codex 5h 79% · 주 61%  agy …`.
-  // 공간이 모자라면 ① 주간을 숨기고(5h만) ② 지금 에이전트만 남기고 ③ 시스템 라벨을 줄인다.
+  // 사용량 단추 하나(설계 H-5): 쓰는 에이전트 모두의 5시간·주간 막대와 남은 양, 채워지는 때.
+  // 공간이 모자라면 아래 단계를 차례로 써 본다. 어느 단계에서도 가장 부족한 값은 남는다.
+  //   noname 이름 · trim 저빈도 시스템 단추 · noreset 채워지는 때 · single 더 부족한 쪽만 · tight Git·키힌트 줄임 · mini 막대·라벨 · worst 가장 부족한 에이전트만
   // 에이전트별 숨김(설정의 상태바 위젯)은 단추 안의 그 에이전트 칸에만 적용한다.
   const bar = document.getElementById('agent-usage');
   const usageButton = document.getElementById('usage-button');
   const overflowing = () => bar.scrollWidth > bar.clientWidth + 1;
-  const squeezeLevels = ['week', 'others', 'tight'];
+  const squeezeLevels = ['noname', 'noname trim', 'noname trim noreset', 'noname trim single', 'noname trim single noreset',
+    'noname trim single noreset tight', 'noname trim single noreset tight mini', 'noname trim single noreset tight mini worst'];
   function fitBar() {
     if (!bar) return;
     delete bar.dataset.squeeze;
@@ -374,17 +386,19 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
       node.append(miniBar(info.pct, info.severity));
       node.append(el('span', 'usage-pct', info.text));
-      const rel = sbCfg.showReset && win?.resetsAt ? formatResetRelative(win.resetsAt, Date.now(), true) : '';
-      if (rel) node.append(el('span', 'usage-reset', `(${rel})`));
+      const rel = sbCfg.showReset && win?.resetsAt ? formatResetShort(win.resetsAt) : '';
+      if (rel) node.append(el('span', 'usage-reset', rel));
       if (info.severity) node.dataset.severity = info.severity;
       return { node, info, rel };
     };
     let summary;
     if (entry.status === 'ok') {
-      const five = renderWin('usage-5h', '5h', entry.session);
-      const week = renderWin('usage-week', '주', entry.weekly);
+      const five = renderWin('usage-5h', '5시간', entry.session);
+      const week = renderWin('usage-week', '주간', entry.weekly);
       part.append(five.node, week.node);
       const tight = tightestWindow(entry);
+      // 하나만 보일 때 남길 쪽(더 부족한 쪽).
+      (tight && tight === entry.weekly ? week : five).node.dataset.tightest = 'true';
       if (tight) part.dataset.severity = limitSeverity(tight.usedPercent);
       const weekReset = week.rel ? ` (${week.rel})` : '';
       summary = '5시간 ' + five.info.text + ' · 주간 ' + week.info.text + ' ' + modeSuffix() + weekReset;

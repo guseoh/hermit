@@ -82,7 +82,8 @@ test('상단 탭바·브랜치 단일화·agent-strip TUI 캔버스 동화(A안)
   assert.match(wsCss, /\.agent-strip \.agent-strip-caret\[hidden\] \{\s*display: none;\s*\}/);
 
   const usageCss = read('renderer/styles/usage-button.css');
-  assert.match(usageCss, /#agent-usage \.usage-all:has\(\.usage-agent\[data-active=true\]\) \.usage-agent:not\(\[data-active=true\]\) :is\(\.usage-name, \.usage-reset, \.usage-block-gauge\)/);
+  // F-21: 지금 쓰지 않는 에이전트라고 흐리게 하거나 정보를 빼지 않는다.
+  assert.doesNotMatch(usageCss, /\.usage-agent:not\(\[data-active=true\]\)/);
   assert.match(usageCss, /#agent-usage #sleep-button:not\(\[data-active=true\]\) #sleep-label \{ display: none; \}/);
 
   const sidebarCss = read('renderer/styles/sidebar.css');

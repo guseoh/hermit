@@ -1,32 +1,36 @@
-/* 하단 상태바의 사용량 단추 하나(설계 §6). 에이전트 칸 = 표시 · 이름 · [5h N% / 막대] · [주 N% / 막대].
-   막대는 수치 바로 아래에 그 칸 너비로 깐다(남음/사용 전환 시 숫자와 함께 길이가 바뀐다).
-   좁으면 bar의 data-squeeze가 단계별로 줄인다: week(주간 숨김) → others(지금 에이전트만) → tight(막대·시스템 라벨도). */
-#agent-usage .usage-all { gap: 12px; }
+/* 하단 상태바의 사용량 단추 하나(설계 H-5). 에이전트 칸 = 표시 · 이름 · [5시간 막대 N% 때] · [주간 막대 N% 때].
+   남은 양이 한눈에 보이게 막대를 수치 앞에 나란히 둔다(남음/사용 전환 시 숫자와 함께 길이가 바뀐다).
+   좁으면 bar의 data-squeeze(낱말 목록)가 단계별로 줄인다. 단계의 뜻과 순서는 agent-usage.mjs의 squeezeLevels. */
+#agent-usage .usage-all { gap: 6px; }
 /* 클릭 대상은 언제나 단추 자체: 자식(아이콘·막대·%)이 갱신되어도 click이 사라지지 않는다. 상태바 높이 전체를 누를 수 있다. */
 #usage-button * { pointer-events: none; }
-#agent-usage #usage-button { align-self: stretch; height: auto; min-height: 20px; margin: 1px 0; padding: 0 10px; }
+#agent-usage #usage-button { align-self: stretch; height: auto; min-height: 20px; margin: 1px 0; padding: 0 4px; }
 #agent-usage #usage-button:active { background: color-mix(in srgb, var(--accent) 80%, var(--foreground) 8%); }
 #agent-usage .usage-all[hidden] { display: none; }
-.usage-agent { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted-foreground); }
+.usage-agent {
+  display: inline-flex; align-items: center; gap: 8px; min-width: 0; height: 18px; padding: 0 7px;
+  border: 1px solid transparent; border-radius: 5px;
+  background: color-mix(in srgb, var(--foreground) 5%, transparent); color: var(--muted-foreground);
+}
+/* 10% 아래거나 소진: 숫자만이 아니라 칸 전체로 알린다. */
+.usage-agent[data-severity=critical] {
+  border-color: color-mix(in srgb, var(--destructive) 55%, transparent);
+  background: color-mix(in srgb, var(--destructive) 16%, transparent);
+}
 .usage-agent .agent-mark .workbench-icon { width: 13px; height: 13px; }
 .usage-agent .usage-name { font-size: var(--text-2xs); }
-.usage-5h, .usage-week {
-  display: inline-grid; grid-template-columns: auto auto; justify-content: start; align-items: baseline;
-  column-gap: 4px; row-gap: 2px; line-height: 1;
-}
+.usage-agent[data-active=true] .usage-name { color: var(--foreground); font-weight: 600; }
+.usage-5h, .usage-week { display: inline-flex; align-items: center; gap: 5px; line-height: 1; }
 .usage-agent .usage-pct { font-family: var(--mono); font-size: var(--text-2xs); font-weight: 600; color: var(--foreground); font-variant-numeric: tabular-nums; }
-.usage-agent .usage-label { font-family: var(--mono); font-size: var(--text-3xs); color: var(--faint-foreground); }
+.usage-agent .usage-label, .usage-agent .usage-reset { font-size: var(--text-3xs); color: var(--muted-foreground); }
 .usage-mini-bar {
   display: flex;
-  grid-row: 2;
-  grid-column: 1 / -1;
-  width: 100%;
-  min-width: 34px;
-  height: 3px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--foreground) 14%, transparent);
-  overflow: hidden;
   flex: 0 0 auto;
+  width: 40px;
+  height: 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--foreground) 16%, transparent);
+  overflow: hidden;
 }
 .usage-mini-bar[data-empty] { opacity: .5; }
 .usage-mini-fill {
@@ -40,24 +44,12 @@
 .usage-mini-bar[data-severity=critical] .usage-mini-fill { background: var(--destructive); }
 .usage-agent [data-severity=warn] .usage-pct { color: var(--warning); }
 .usage-agent [data-severity=critical] .usage-pct, .usage-agent[data-severity=critical] > .usage-pct { color: var(--destructive); }
-/* 지금 터미널의 에이전트를 중심으로 상세 표시하고, 비활성 에이전트는 아이콘 + 5h/주간 핵심 %로 정리(주간 유지) */
-#agent-usage .usage-all:has(.usage-agent[data-active=true]) .usage-agent:not([data-active=true]) {
-  opacity: .76;
-  gap: 5px;
-}
-#agent-usage .usage-all:has(.usage-agent[data-active=true]) .usage-agent:not([data-active=true]) :is(.usage-name, .usage-reset, .usage-block-gauge) {
-  display: none;
-}
-#agent-usage .usage-all .usage-agent:not([data-active=true]) .usage-reset {
-  display: none;
-}
-#agent-usage .usage-all:hover .usage-agent:not([data-active=true]) {
-  opacity: .92;
-}
-.usage-agent[data-active=true] .usage-name { color: var(--foreground); font-weight: 600; }
-#agent-usage[data-squeeze] .usage-week { display: none; }
-#agent-usage:is([data-squeeze=others], [data-squeeze=tight]) .usage-agent:not([data-keep=true]) { display: none; }
-#agent-usage[data-squeeze=tight] .usage-mini-bar { display: none; }
+#agent-usage[data-squeeze~=noname] .usage-name,
+#agent-usage[data-squeeze~=noreset] .usage-reset,
+#agent-usage[data-squeeze~=mini] :is(.usage-mini-bar, .usage-label),
+#agent-usage[data-squeeze~=worst] .usage-agent:not([data-keep=true]) { display: none; }
+#agent-usage[data-squeeze~=single] :is(.usage-5h, .usage-week):not([data-tightest]) { display: none; }
+#agent-usage[data-squeeze~=mini] .usage-agent { gap: 4px; padding: 0 5px; }
 /* 저빈도 시스템 제어 경량화: 절전 방지가 꺼져 있을 때는 아이콘만, Aa 칩은 저시각 톤으로 유지 */
 #agent-usage #sleep-button:not([data-active=true]) #sleep-label { display: none; }
 #agent-usage #zoom-control-button {
@@ -66,13 +58,12 @@
   transition: opacity var(--t-hover, 90ms) ease, color var(--t-hover, 90ms) ease;
 }
 #agent-usage #zoom-control-button:is(:hover, [data-overridden=true]) { opacity: 1; }
-#agent-usage:is([data-squeeze=others], [data-squeeze=tight]) #zoom-control-button:not([data-overridden=true]) { display: none; }
-#agent-usage:is([data-squeeze=others], [data-squeeze=tight]) #resource-button > span:not(#resource-icon) { display: none; }
-#agent-usage[data-squeeze=tight] #resource-button > span:not(#resource-icon),
-#agent-usage[data-squeeze=tight] #sleep-button:not([data-active=true]) #sleep-label { display: none; }
+#agent-usage[data-squeeze~=trim] #zoom-control-button:not([data-overridden=true]) { display: none; }
+#agent-usage[data-squeeze~=trim] #resource-button > span:not(#resource-icon),
+#agent-usage[data-squeeze~=tight] #sleep-button:not([data-active=true]) #sleep-label { display: none; }
 /* 가장 좁을 때는 Git 칩도 줄인다: 동기화 글자(게시 안 됨 등)를 숨기고 브랜치 이름을 자른다. */
-#agent-usage[data-squeeze=tight] .git-chip-sync { display: none; }
-#agent-usage[data-squeeze=tight] .git-chip-label { display: inline-block; max-width: 72px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+#agent-usage[data-squeeze~=tight] .git-chip-sync { display: none; }
+#agent-usage[data-squeeze~=tight] .git-chip-label { display: inline-block; max-width: 72px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 /* 오래된 조회 값(15분 넘음): 지금 값처럼 보이지 않게 흐리게 */
 .usage-agent[data-stale=true] .usage-pct,
 .usage-agent[data-stale=true] .usage-mini-bar { opacity: 0.55; }
@@ -80,7 +71,7 @@
 
 /* Stage 1 글로벌 상태바 다이어트: 총괄 한도 요약 1개 + 우측 시스템 도구 팝오버 통합 */
 #agent-usage #usage-button[data-compact="true"] { gap: 6px; }
-#agent-usage .usage-agent[data-compact-summary="true"] .usage-week { display: none; }
+#agent-usage .usage-agent[data-compact-summary="true"] :is(.usage-5h, .usage-week):not([data-tightest]) { display: none; }
 #agent-usage .usage-summary-more {
   display: inline-flex;
   align-items: center;

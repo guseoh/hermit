@@ -108,7 +108,26 @@ export function sortTerminals(items) {
     .map(({ item }) => item);
 }
 
-// B8 정렬 흔들림 방지: 상태순과 '유휴는 맨 아래'를 유지하되, 상태가 dwellMs(기본 700ms) 이상 유지되어야
+// 왼쪽 목록의 기본 순서(F-22): 만든 순서. 상태가 바뀌어도 줄이 움직이지 않는다(급한 것은 위쪽 상자가 맡는다).
+// 작업은 만든 때, 그 밖의 터미널은 이 목록에 처음 나타난 때를 쓴다. 잠든 작업을 열거나 다시 열어도 같은 자리다.
+export function createFixedOrder() {
+  const seen = new Map(); // 항목 → 처음 나타난 차례
+  return (items, now = Date.now()) => {
+    const keyOf = item => (item.task?.id ? 'task:' + item.task.id : item.id);
+    const present = new Set(items.map(keyOf));
+    for (const key of seen.keys()) if (!present.has(key)) seen.delete(key);
+    items.forEach((item, index) => {
+      const key = keyOf(item);
+      if (!seen.has(key)) seen.set(key, { at: item.task?.createdAt ?? now, index });
+    });
+    return items
+      .map((item, index) => ({ item, index, first: seen.get(keyOf(item)) }))
+      .sort((a, b) => a.first.at - b.first.at || a.first.index - b.first.index || a.index - b.index)
+      .map(({ item }) => item);
+  };
+}
+
+// '긴급 상태 우선순위 보기'(사용자가 고른 보기)에서만 쓴다. B8 정렬 흔들림 방지: 상태순과 '유휴는 맨 아래'를 유지하되, 상태가 dwellMs(기본 700ms) 이상 유지되어야
 // 행의 정렬 순위를 바꾼다. 각 행의 아이콘·이유 표시는 즉시 반영되고, 순서만 700ms 유예한다.
 export function createSortStabilizer({ dwellMs = SORT_DWELL_MS } = {}) {
   const waitMs = Math.max(0, Number(dwellMs) || 0);
@@ -379,7 +398,7 @@ if (typeof window !== 'undefined') {
     },
     onChange: listener => motionListeners.add(listener)
   };
-  window.hermitTerminalModel = { agentFailure, stateOrder, stateLabels, SORT_DWELL_MS, classify, shellReadiness, sortTerminals, createSortStabilizer, keepOrder, distinguish, secondLine, projectSummary, projectLabels, folderKey, shortAge, agentLabel, filterTerminals, activityCounts, listPrefs,
+  window.hermitTerminalModel = { agentFailure, stateOrder, stateLabels, SORT_DWELL_MS, classify, shellReadiness, sortTerminals, createFixedOrder, createSortStabilizer, keepOrder, distinguish, secondLine, projectSummary, projectLabels, folderKey, shortAge, agentLabel, filterTerminals, activityCounts, listPrefs,
     motionPrefsKey, motionDefaults, normalizeMotionPrefs, motionPrefs,
     stateFilters, normalizeStateFilter, filterByState, stateFilterCounts, nextAttention };
 }

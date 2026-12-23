@@ -144,6 +144,8 @@ function paneItem(pane) {
     agent: paneAgent(pane),
     tui,
     waitKind,
+    // 승인 바·확인함·왼쪽 상자가 같은 요청을 같은 번호로 부른다(main/runs.cjs가 기다림마다 올린다).
+    waitSeq: tui === 'waiting' ? run?.waitSeq ?? 0 : null,
     waitingSince,
     detectedSummary: pane.detectedSummary || run?.waitDetail || run?.detail || '',
     runStatus: run?.status,

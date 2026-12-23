@@ -1963,6 +1963,14 @@ window.newShellTabNoProfile = async (cwd, area = workAreaFor(), launcher = 'shel
   });
 };
 
+// 터미널의 에이전트가 더는 답할 수 없게 되었다(CLI 종료·셸 종료·터미널 닫기). 오케스트레이션 단계가 이 신호로 끝난다(F-19).
+function announceAgentGone(pane, reason, exitCode = null) {
+  const task = pane.tab?.task;
+  // 작업을 새 탭으로 다시 연 뒤 예전 탭을 닫는 경우: 작업은 새 탭에서 이어지므로 끝난 것이 아니다.
+  const current = task && window.taskSessionInfo?.(task.id)?.pane;
+  if (task && (!current || current === pane)) document.dispatchEvent(new CustomEvent('hermit-agent-gone', { detail: { pane, task, reason, exitCode } }));
+}
+
 function disposePane(pane) {
   pane.cancelShellStart?.();
   pane.cancelInitialPrompt?.();
@@ -1979,6 +1987,7 @@ function disposePane(pane) {
   pane.historyMarker?.dispose();
   window.hermitDeliveries?.detach(pane.id);
   panes.delete(pane.id);
+  announceAgentGone(pane, 'closed');
   if (window.hermitReviewPin?.pinnedId?.() === pane.id) window.hermitReviewPin.onClose();
   window.hermitModelSwitch?.clearPane?.(pane.id);
   pane.prompt?.marker.dispose();
@@ -2208,6 +2217,7 @@ api.onExit((id, code, reason) => {
   window.hermitDeliveries?.detach(pane.id);
   pane.exitCode = code;
   pane.exitReason = reason ?? null;
+  announceAgentGone(pane, reason === 'service-lost' ? 'service-lost' : 'shell-exited', code);
   // T23: 실행 서비스가 비정상 종료되어 끝난 터미널. 자동으로 다시 실행하지 않는다.
   const lost = reason === 'service-lost';
   setPaneBadge(pane, lost ? '서비스 장애로 끝남' : '종료 ' + code, lost || code ? 'error' : 'info');
@@ -2593,6 +2603,8 @@ for (const [id, variable] of [['workspaces-panel', '--workspaces-custom'], ['res
 // 좌우 사이드바 접기: 제목줄의 토글 한 쌍(Alt+1·Alt+2, 터미널 안에서도 앱이 받는다)이 맡는다. window.toggleSidebar(id)로도 부른다.
 const sidebarToggles = { 'workspaces-panel': 'window-project-toggle', 'results-panel': 'show-changes' };
 const sidebarCollapse = {};
+const sidebarAuto = {}; // id → { wanted: 사용자가 펼쳐 두기로 했나, set: 저장하지 않고 접기·펼치기 }
+let forcedSidebar = null; // 좁은 창에서 사용자가 직접 펼친 패널
 for (const id of ['workspaces-panel', 'results-panel']) {
   const panel = byId(id);
   const toggle = byId(sidebarToggles[id]);
@@ -2621,13 +2633,52 @@ for (const id of ['workspaces-panel', 'results-panel']) {
     localStorage.removeItem(key);
   }
   const saved = localStorage.getItem(key);
-  setCollapsed(saved === null ? id === 'results-panel' : saved === 'true');
+  const initial = saved === null ? id === 'results-panel' : saved === 'true';
+  setCollapsed(initial);
+  sidebarAuto[id] = { wanted: !initial, set: setCollapsed };
   sidebarCollapse[id] = (collapsed = panel.dataset.collapsed !== 'true') => {
+    sidebarAuto[id].wanted = !collapsed;
     setCollapsed(collapsed);
     localStorage.setItem(key, String(collapsed));
+    // 좁은 창에서 직접 펼친 쪽을 남기고 다른 쪽을 접는다. 접을 때는 자동으로 접어 둔 반대쪽을 펼치지 않는다.
+    if (!collapsed) forcedSidebar = id;
+    else if (forcedSidebar === id) forcedSidebar = null;
+    fitSidebars({ reopen: false });
   };
 }
 function toggleSidebar(id, collapsed) { sidebarCollapse[id](collapsed); }
+
+// 화면 분할·작은 창(F-20): 터미널이 80칸을 지키도록 옆 패널을 접고, 창이 넓어지면 되돌린다.
+// 자동으로 접은 것은 저장하지 않는다(사용자가 정한 펼침·접힘은 그대로 남는다).
+function sidebarWidth(id) {
+  const custom = Number.parseFloat(document.body.style.getPropertyValue(id === 'workspaces-panel' ? '--workspaces-custom' : '--results-custom'));
+  if (Number.isFinite(custom)) return custom;
+  const [min, ratio, max] = id === 'workspaces-panel' ? [228, 0.185, 268] : [260, 0.25, 360]; // shell.css의 기본 너비와 같다
+  return Math.min(max, Math.max(min, innerWidth * ratio));
+}
+function fitSidebars({ reopen = true } = {}) {
+  const fit = window.hermitPanelFit;
+  if (!fit) return;
+  const terminal = currentPane()?.terminal;
+  const screen = terminal?.element?.querySelector('.xterm-screen');
+  const minTerminal = fit.minTerminalWidth(screen?.clientWidth ? screen.clientWidth / terminal.cols : 0);
+  // 38px 좁은 줄(compact)은 자리를 거의 쓰지 않으므로 사용자가 고른 대로 둔다.
+  const compact = document.body.classList.contains('compact-workspaces-panel');
+  const sizes = { width: innerWidth, minTerminal, left: compact ? 0 : sidebarWidth('workspaces-panel'), right: sidebarWidth('results-panel'), rail: 36,
+    wantLeft: sidebarAuto['workspaces-panel'].wanted, wantRight: sidebarAuto['results-panel'].wanted };
+  const free = fit.fitPanels(sizes);
+  // 다시 다 들어가면 '직접 펼친 쪽'을 잊는다(다음에 좁아질 때는 처음 순서대로).
+  if (free.left === sizes.wantLeft && free.right === sizes.wantRight) forcedSidebar = null;
+  const shown = forcedSidebar ? fit.fitPanels({ ...sizes, forced: forcedSidebar === 'workspaces-panel' ? 'left' : 'right' }) : free;
+  if (compact) shown.left = sizes.wantLeft;
+  for (const [id, show] of [['results-panel', shown.right], ['workspaces-panel', shown.left]]) {
+    const collapsed = byId(id).dataset.collapsed === 'true';
+    if (collapsed !== show || (show && !reopen)) continue;
+    sidebarAuto[id].set(!show);
+  }
+}
+addEventListener('resize', () => fitSidebars());
+fitSidebars();
 
 // Phase C: 멀티 패인 동시 입력(Broadcast Input) 제어
 let broadcastActive = false;

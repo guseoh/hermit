@@ -35,11 +35,12 @@
   gap: 4px;
   padding: 5px 10px;
   background: color-mix(in srgb, var(--agent-question) 10%, var(--sidebar));
-  border-bottom: 1px solid color-mix(in srgb, var(--agent-question) 38%, var(--border));
+  border-top: 1px solid color-mix(in srgb, var(--agent-question) 38%, var(--border));
 }
 .approval-dock[hidden] { display: none; }
 .approval-dock-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   min-width: 0;
@@ -56,12 +57,16 @@
   display: flex;
   align-items: baseline;
   gap: 8px;
-  flex: 1 1 0;
+  flex: 1 1 80px;
   min-width: 0;
   font-size: var(--text-xs);
 }
 .approval-dock-title strong {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--foreground);
   font-weight: 600;
 }
@@ -77,9 +82,10 @@
 }
 .approval-dock-actions {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
 }
 .approval-btn {
   min-height: 22px;
@@ -265,6 +271,6 @@
 .composer-suggest-item:hover {
   background: var(--accent);
 }
-#agent-usage:is([data-squeeze=others], [data-squeeze=tight]) #composer-toggle-button {
+#agent-usage[data-squeeze~=trim] #composer-toggle-button {
   display: none;
 }

@@ -316,3 +316,25 @@ test('O5: 단계 모델·추론은 형식을 검사하고, 다른 에이전트�
   assert.equal(normalizeStep({ kind: 'verify', model: 'gpt-5.4' }).model, undefined, '검증 단계는 모델이 없다');
   assert.equal(normalizeStep({ kind: 'agent', provider: 'claude', model: 'claude-opus-5-5[1m]' }).model, 'claude-opus-5-5[1m]');
 });
+
+test('F-19: CLI가 끝나거나 터미널이 닫히면 대체 에이전트로 저절로 넘기지 않고 실패로 멈춘다', async () => {
+  const { createPipelineRun, advancePipelineStep } = await load('orchestrator.mjs');
+  const make = () => {
+    const run = createPipelineRun({ presetId: 'implement-review-verify', goal: '로그인 고치기', cwd: 'C:\\repo', autoAdvance: true });
+    run.allowFallback = true;
+    run.status = 'running';
+    return run;
+  };
+  const gone = make();
+  const result = advancePipelineStep(gone, { ok: false, gone: true, error: '단계 터미널이 닫혔습니다.' });
+  assert.equal(result.action, 'failed');
+  assert.equal(gone.status, 'failed');
+  assert.equal(gone.steps[0].error, '단계 터미널이 닫혔습니다.');
+  // 한도 소진 같은 실행 실패는 예전처럼 대체 에이전트로 이어간다.
+  assert.equal(advancePipelineStep(make(), { ok: false, error: '한도 소진' }).action, 'fallback');
+
+  const { agentGoneMessage } = await import(pathToFileURL(path.join(__dirname, '..', 'renderer', 'core', 'agent-gone.mjs')).href);
+  assert.match(agentGoneMessage({ reason: 'exited', exitCode: 0 }), /완료를 알리지 않고 끝났습니다\(종료 코드 0\)/);
+  assert.match(agentGoneMessage({ reason: 'exited', exitCode: 3 }), /오류로 끝났습니다\(종료 코드 3\)/);
+  assert.match(agentGoneMessage({ reason: 'missing' }), /강제로/);
+});

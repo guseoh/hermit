@@ -3,6 +3,7 @@ import '../core/emblems.mjs';
 import '../core/icon-pack.mjs';
 import '../core/store.mjs';
 import '../core/space-meta.mjs';
+import '../core/panel-fit.mjs';
 import '../core/terminal-model.mjs';
 import '../core/session-state.mjs';
 import '../core/attention-inbox.mjs';

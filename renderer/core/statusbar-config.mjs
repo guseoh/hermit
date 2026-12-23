@@ -1,5 +1,8 @@
 // 하단 상태바 위젯 켜고 끄기 및 게이지/리셋/최소화 표시 설정.
-// 설정은 hermit-statusbar-v1({ hidden, left, right, gaugeStyle, showReset, compactUsage, showSystemChips })에 하위 호환으로 저장한다.
+// 설정은 hermit-statusbar-v1({ hidden, left, right, gaugeStyle, showReset, compactUsage, showSystemChips, usageLayout })에 하위 호환으로 저장한다.
+// usageLayout: 사용량 기본 모양의 판. 1판(요약 1개)은 기본값도 true로 저장해 사용자가 고른 것과 구별되지 않으므로,
+// 2판(모두 보이기)이 되면서 요약 설정을 한 번 새 기본값으로 되돌린다. 그 뒤 다시 켜면 그대로 지킨다.
+export const usageLayout = 2;
 export const storageKey = 'hermit-statusbar-v1';
 export const gaugeStyles = Object.freeze(['text', 'block']);
 export const widgets = [
@@ -15,8 +18,9 @@ export const defaultConfig = Object.freeze({
   right: ['sleep', 'resource'],
   gaugeStyle: 'text',
   showReset: true,
-  compactUsage: true,
-  showSystemChips: false
+  compactUsage: false,
+  showSystemChips: false,
+  usageLayout
 });
 
 export function normalizeHidden(raw) {
@@ -37,8 +41,9 @@ export function normalizeStatusbarConfig(raw) {
     right: cleanList(input.right, defaultConfig.right),
     gaugeStyle: gaugeStyles.includes(input.gaugeStyle) ? input.gaugeStyle : defaultConfig.gaugeStyle,
     showReset: typeof input.showReset === 'boolean' ? input.showReset : defaultConfig.showReset,
-    compactUsage: typeof input.compactUsage === 'boolean' ? input.compactUsage : defaultConfig.compactUsage,
-    showSystemChips: typeof input.showSystemChips === 'boolean' ? input.showSystemChips : defaultConfig.showSystemChips
+    compactUsage: typeof input.compactUsage === 'boolean' && input.usageLayout >= usageLayout ? input.compactUsage : defaultConfig.compactUsage,
+    showSystemChips: typeof input.showSystemChips === 'boolean' ? input.showSystemChips : defaultConfig.showSystemChips,
+    usageLayout
   };
 }
 
@@ -140,7 +145,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         window.hermitPrefix?.toggleHelp?.();
       }),
       document.createElement('hr'),
-      item('check', '한도 요약 1개로 표시', config.compactUsage ? '켜짐' : '모두 펼침', () => {
+      item('check', '가장 부족한 한도 하나만', config.compactUsage ? '켜짐' : '모두 보임', () => {
         update({ compactUsage: !config.compactUsage });
         renderSystemMenu();
       }, config.compactUsage),
@@ -177,7 +182,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const compactRow = document.createElement('label');
     compactRow.className = 'settings-hub-row';
     const compactText = document.createElement('span');
-    compactText.textContent = '한도 요약 1개만 표시 (클릭 시 전체 팝오버)';
+    compactText.textContent = '가장 부족한 한도 하나만 표시(누르면 모두 보임)';
     const compactBox = document.createElement('input');
     compactBox.type = 'checkbox';
     compactBox.checked = config.compactUsage;
@@ -226,7 +231,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   document.getElementById('agent-usage')?.addEventListener('contextmenu', event => {
     event.preventDefault();
     showContextMenu([
-      [(config.compactUsage ? '✓ ' : '　 ') + '한도 요약 1개로 표시', () => update({ compactUsage: !config.compactUsage })],
+      [(config.compactUsage ? '✓ ' : '　 ') + '가장 부족한 한도 하나만', () => update({ compactUsage: !config.compactUsage })],
       [(config.showSystemChips ? '✓ ' : '　 ') + '시스템 버튼 상태바에 고정', () => update({ showSystemChips: !config.showSystemChips })],
       null,
       ...widgets.map(widget => [(isVisible(widget.id) ? '✓ ' : '　 ') + widget.label, () => setVisible(widget.id, !isVisible(widget.id))]),

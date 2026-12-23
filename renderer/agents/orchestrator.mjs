@@ -13,11 +13,14 @@ import { buildContract, formatContract, contractRequest } from './handoff-contra
 import { loadPolicy, stepFallback } from '../core/agent-policy.mjs';
 import { noteLateResult, normalizeLateResults, verifyResult } from './verify-result.mjs';
 import { attemptId } from '../core/ids.mjs';
+import { agentGoneMessage } from '../core/agent-gone.mjs';
 
 export const STEP_KINDS = ['agent', 'verify', 'parallel'];
 const RUN_STATUSES = ['pending', 'running', 'awaiting_gate', 'awaiting_choice', 'interrupted', 'completed', 'failed', 'aborted'];
 const STEP_STATUSES = ['pending', 'running', 'choosing', 'completed', 'failed', 'skipped'];
 export const FINISHED = ['completed', 'failed', 'aborted'];
+// 전체 중단할 것이 남아 있지 않은 상태. 실패는 다시 실행할 수 있으므로 여기에 넣지 않는다.
+const CLOSED = ['completed', 'aborted'];
 
 // 재사용 역할 템플릿(단계 하나의 틀). 사용자가 만든 역할은 같은 저장소(presetStoreKey)의 roles에 더한다.
 export const ROLE_TEMPLATES = [
@@ -435,7 +438,8 @@ export function advancePipelineStep(run, outcome = {}) {
     return { action: 'failed', stepIndex: run.currentIndex, error: step.error };
   }
 
-  if (step.kind === 'agent' && !step.model && run.allowFallback) {
+  // CLI가 끝나거나 터미널이 닫힌 것은 한도 문제가 아니므로 다른 에이전트로 저절로 넘기지 않고 사용자에게 묻는다.
+  if (step.kind === 'agent' && !step.model && run.allowFallback && !outcome.gone) {
     const remainingOrder = run.fallbackOrder.filter(p => !step.triedProviders.includes(p));
     if (remainingOrder.length) {
       const { recommended, hasAvailable } = pickFallbackProvider(step.provider, {
@@ -658,6 +662,7 @@ export { buildContract };
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const api = window.workbench;
   const records = new Map(); // runId -> { run, banners: Map<pane, HTMLElement>, timer, countdownLabel, launching }
+  const earlyGone = []; // 단계를 시작하는 사이에 온 hermit-agent-gone
   const taskToRun = new Map(); // taskId -> { runId, stepIndex, lane? }
   const shortGoal = run => run.goal.split(/\r?\n/, 1)[0].slice(0, 28) || run.presetName;
   // U6: 대체 여부·순서·여유 기준은 역할 정책(agent-policy.mjs)에서 읽는다. 정책이 아직 없으면 이어받기 설정의 순서로 시작한다.
@@ -739,6 +744,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       spec('이 단계 다시 실행', !resumable, 'rerun', () => rerun(run.id));
     } else if (run.status === 'failed') {
       spec('이 단계 다시 실행', true, 'rerun', () => rerun(run.id));
+      if (step?.kind === 'agent') spec('다른 에이전트로', false, 'rerun-other', event => pickOtherAgent(run.id, event));
     } else if (run.status === 'running' && record.countdownLabel) {
       specs.push({ countdown: record.countdownLabel });
       spec('일시정지', false, 'pause', () => {
@@ -752,7 +758,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     // 단계 중단(이 단계만 멈추고 재개·다시 실행할 수 있게)과 전체 중단(파이프라인 끝, 확인 후)을 나눈다.
     if (run.status === 'running' && step) spec('이 단계 중단', false, 'stop-step', () => stopStep(run.id));
-    if (!FINISHED.includes(run.status)) spec('전체 중단', false, 'abort', () => confirmAbort(run.id).catch(window.report));
+    if (!CLOSED.includes(run.status)) spec('전체 중단', false, 'abort', () => confirmAbort(run.id).catch(window.report));
     return specs;
   }
 
@@ -949,7 +955,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
       // 재시도: 같은 에이전트 터미널이 살아 있으면 그 세션에 이어서 보낸다(맥락 유지).
       const reuse = run.retry?.stepIndex === run.currentIndex && info?.alive && step.triedProviders.at(-1) === step.provider;
-      if (!reuse) {
+      const chosen = record.chosen;
+      record.chosen = false;
+      if (!reuse && !chosen) {
         const usage = window.hermitAgentUsage?.state ?? {};
         const pick = providerForStart(run, step, { usageData: usage.data, agyExhausted: usage.agyExhausted, reserve: policyFallback().reserve });
         if (pick.switched) {
@@ -989,6 +997,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       return null;
     } finally {
       record.launching = false;
+      earlyGone.splice(0).forEach(onAgentGone);
     }
   }
 
@@ -1088,7 +1097,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     } catch { return []; }
   }
 
+  // 에이전트 단계의 끝 처리는 근거를 모으느라 잠깐 걸린다. 그 사이의 종료 신호가 결과를 뒤집지 않게 처리 중임을 적어 둔다.
   async function handleStepCompletion(record, outcome = {}) {
+    record.settling = (record.settling ?? 0) + 1;
+    try { await settleStep(record, outcome); }
+    finally { record.settling -= 1; }
+  }
+
+  async function settleStep(record, outcome) {
     const { run } = record;
     if (run.status !== 'running') return;
     const step = run.steps[run.currentIndex];
@@ -1190,7 +1206,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   function abortRun(runId,command) {
     const record = recordOf(runId);
-    if (!record || FINISHED.includes(record.run.status)) return;
+    if (!record || CLOSED.includes(record.run.status)) return;
     const {run}=record;
     const receipt=claim(run,command ?? actionCommand(run,'abort',run.status),run.status);
     if (!receipt) return;
@@ -1205,7 +1221,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   // 전체 중단은 되돌리기 어렵다(다시 실행만 가능): 확인한 뒤 끝낸다. 단계 터미널은 닫지 않는다.
   async function confirmAbort(runId) {
     const record = recordOf(runId);
-    if (!record || FINISHED.includes(record.run.status)) return false;
+    if (!record || CLOSED.includes(record.run.status)) return false;
     const step = record.run.steps[record.run.currentIndex];
     const command=actionCommand(record.run,'abort',record.run.status);
     const ok = await window.confirmAction?.({
@@ -1238,6 +1254,21 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return true;
   }
 
+  // 실패한 단계를 맡길 다른 에이전트를 고른다(남은 한도가 있는 쪽 먼저).
+  function pickOtherAgent(runId, event) {
+    const record = recordOf(runId);
+    const step = record?.run.steps[record.run.currentIndex];
+    if (!step || step.kind !== 'agent') return;
+    const usage = window.hermitAgentUsage?.state ?? {};
+    const { candidates } = pickFallbackProvider(step.provider, { fallbackOrder: record.run.fallbackOrder, usageData: usage.data, agyExhausted: usage.agyExhausted });
+    const box = event?.currentTarget?.getBoundingClientRect?.();
+    const at = box?.width ? { x: box.left, y: box.bottom + 2 } : { x: innerWidth / 2, y: innerHeight / 2 };
+    window.showContextMenu(candidates.map(item => [
+      label(item.id) + (item.exhausted ? ' · 한도 소진' : item.remaining === null ? '' : ` · ${Math.round(item.remaining)}% 남음`),
+      () => rerun(runId, { provider: item.id })
+    ]), at.x, at.y, '이 단계를 맡길 에이전트');
+  }
+
   function rerun(runId,options={}) {
     const record = recordOf(runId);
     if (!record || !['failed', 'interrupted', 'aborted'].includes(record.run.status)) return;
@@ -1247,6 +1278,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (!receipt) return;
     receipt.state='accepted';
     resetCurrentStep(record.run);
+    const step = run.steps[run.currentIndex];
+    if (options.provider && step?.kind === 'agent' && options.provider !== step.provider) {
+      // 모델은 에이전트마다 다르므로 고정한 모델을 풀고, 사용자가 고른 에이전트를 한도 때문에 다시 바꾸지 않는다.
+      Object.assign(step, { provider: options.provider, model: null, effort: null });
+      record.chosen = true;
+    }
     launchCurrentStep(record).catch(window.report);
   }
 
@@ -1390,24 +1427,47 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     // 끊긴 것으로 읽었던 단계가 다시 열려 끝났다면 이어서 처리한다.
     if (record.run.status === 'interrupted') record.run.status = 'running';
     if (ref.lane !== undefined) {
-      const settled = settleParallelLane(record.run, ref.stepIndex, ref.lane, ok);
-      if (settled.ignored) return;
-      const lane=record.run.steps[ref.stepIndex].lanes[ref.lane];
-      captureAttempt(lane.metrics,lane.taskId);
-      if (settled.allDone && !settled.anyOk) {
-        handleStepCompletion(record, { ok: false, error: '병렬 단계의 두 에이전트가 모두 실패했습니다.' }).catch(window.report);
-        return;
-      }
-      notify(record);
-      if (settled.allDone) {
-        window.toast?.('병렬 단계 완료 · 비교 화면에서 결과를 고르세요', { kind: 'info', timeout: 7000, action: { label: '비교 열기', run: () => openChoice(record.run.id) } });
-      }
+      settleLane(record, ref, ok, '병렬 단계의 두 에이전트가 모두 실패했습니다.');
       return;
     }
     if (record.run.status !== 'running') return;
     if (ok) handleStepCompletion(record, { ok: true }).catch(window.report);
     else handleStepCompletion(record, { ok: false, error: hookEvent === 'agy-quota' ? '한도 소진' : '에이전트 실행 실패' }).catch(window.report);
   });
+
+  // CLI 종료·터미널 닫기: 완료 신호 없이 끝난 단계를 실패로 바꾼다(F-19). 예전에는 '진행 중'에 영원히 머물렀다.
+  // 시작하는 사이에 온 신호는 아직 단계와 이어지지 않았을 수 있어, 시작이 끝난 뒤 다시 본다.
+  function onAgentGone(detail) {
+    const { task, reason, exitCode } = detail ?? {};
+    const ref = task?.id ? taskToRun.get(task.id) : null;
+    const record = ref && records.get(ref.runId);
+    if (record ? record.launching : [...records.values()].some(item => item.launching)) { earlyGone.push(detail); return; }
+    if (!record || record.settling || record.run.status !== 'running' || record.run.currentIndex !== ref.stepIndex) return;
+    const step = record.run.steps[ref.stepIndex];
+    const error = agentGoneMessage({ reason, exitCode });
+    if (ref.lane === undefined) {
+      if (step.taskId === task.id && step.status === 'running') handleStepCompletion(record, { ok: false, error, gone: true }).catch(window.report);
+      return;
+    }
+    if (step.lanes?.[ref.lane]?.taskId === task.id) settleLane(record, ref, false, `병렬 단계의 두 에이전트가 모두 끝나지 못했습니다. ${error}`);
+  }
+  document.addEventListener('hermit-agent-gone', event => onAgentGone(event.detail));
+
+  // 병렬 단계의 한 갈래가 끝났다. 모두 실패했으면 단계도 실패, 하나라도 됐으면 결과를 고르게 한다.
+  function settleLane(record, ref, ok, error) {
+    const settled = settleParallelLane(record.run, ref.stepIndex, ref.lane, ok);
+    if (settled.ignored) return;
+    const lane = record.run.steps[ref.stepIndex].lanes[ref.lane];
+    captureAttempt(lane.metrics, lane.taskId);
+    if (settled.allDone && !settled.anyOk) {
+      handleStepCompletion(record, { ok: false, error }).catch(window.report);
+      return;
+    }
+    notify(record);
+    if (settled.allDone) {
+      window.toast?.('병렬 단계 완료 · 비교 화면에서 결과를 고르세요', { kind: 'info', timeout: 7000, action: { label: '비교 열기', run: () => openChoice(record.run.id) } });
+    }
+  }
 
   function onQuotaHit(task, hit) {
     if (!task?.id) return false;

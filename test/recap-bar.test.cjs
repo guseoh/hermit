@@ -32,7 +32,18 @@ test('recapBarState: attention-inbox 미해결 승인/실패, unreadDone, auto/a
   inbox.upsert({ sessionId: 'p1', category: 'approval', summary: 'Allow npm test?', requestId: 'r1', at: 1 });
   const inboxItems = inbox.sortedItems().approval;
 
-  const waitModel = recapBarState({ mode: 'auto', state: 'idle', inboxItems });
+  // 확인함에 기록이 남아 있어도 지금 상태가 대기가 아니면 보이지 않는다(답한 뒤 띠가 남던 결함 F-01).
+  assert.equal(recapBarState({ mode: 'auto', state: 'idle', inboxItems }).visible, false);
+  const { progressRibbonState } = await load('renderer/views/recap-bar.mjs');
+  const failedItems = [{ category: 'failure', summary: '실패', resolved: false }];
+  for (const state of ['idle', 'done', 'starting']) {
+    assert.equal(progressRibbonState({ mode: 'auto', state, isAgent: true, inboxItems }).visible, false, state);
+    assert.equal(progressRibbonState({ mode: 'auto', state, isAgent: true, inboxItems: failedItems }).visible, false, state);
+  }
+  assert.equal(progressRibbonState({ mode: 'auto', state: 'working', isAgent: true, inboxItems }).level, 'working');
+  assert.equal(progressRibbonState({ mode: 'auto', state: 'waiting', isAgent: true, inboxItems }).detail, 'Allow npm test?');
+
+  const waitModel = recapBarState({ mode: 'auto', state: 'waiting', inboxItems });
   assert.equal(waitModel.visible, true);
   assert.equal(waitModel.kind, 'action');
   assert.equal(waitModel.level, 'waiting');

@@ -44,7 +44,8 @@ export function recapBarState({
   if (mode === 'off' || dismissed) return { visible: false, kind: 'none', level: '', title: '', detail: '' };
   const unresolvedApproval = inboxItems.find(i => i?.category === 'approval' && !i.resolved);
   const unresolvedFailure = inboxItems.find(i => i?.category === 'failure' && !i.resolved);
-  if (state === 'waiting' || state === 'approval' || unresolvedApproval) {
+  // 보일지는 지금 상태만으로 정한다. 확인함의 기록은 문구로만 쓴다(답한 뒤에도 띠가 남던 것).
+  if (state === 'waiting' || state === 'approval') {
     return {
       visible: true,
       kind: 'action',
@@ -53,7 +54,7 @@ export function recapBarState({
       detail: unresolvedApproval?.summary || '승인 또는 입력 대기 중입니다.'
     };
   }
-  if (state === 'failed' || state === 'error' || unresolvedFailure) {
+  if (state === 'failed' || state === 'error') {
     return {
       visible: true,
       kind: 'action',
@@ -119,7 +120,8 @@ export function progressRibbonState({
     return out;
   };
 
-  if (state === 'waiting' || state === 'approval' || unresolvedApproval) {
+  // 보일지는 지금 상태만으로 정한다. 확인함의 기록은 문구로만 쓴다.
+  if (state === 'waiting' || state === 'approval') {
     return {
       visible: true,
       kind: 'action',
@@ -131,7 +133,7 @@ export function progressRibbonState({
       dismissible: false
     };
   }
-  if (state === 'failed' || state === 'error' || unresolvedFailure) {
+  if (state === 'failed' || state === 'error') {
     return {
       visible: true,
       kind: 'action',

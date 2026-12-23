@@ -65,6 +65,26 @@ export function createInboxStore({ readKeys = [] } = {}) {
     return changed;
   }
 
+  // 세션의 지금 상태에 맞춘다: 기다림이 끝났거나 다음 요청으로 넘어간 승인, 벗어난 실패는 해결된 것으로 바꾼다.
+  // 어디서 답했든(터미널·왼쪽·승인 바) 상태 하나만 보고 지운다. 기록은 남긴다(확인함의 지난 항목).
+  function reconcile(sessions = [], { complete = false } = {}) {
+    const live = new Map(sessions.map(session => [session.sessionId, session]));
+    let changed = 0;
+    for (const item of events.values()) {
+      if (item.resolved || item.category === 'done' || !item.sessionId) continue;
+      const now = live.get(item.sessionId);
+      if (!now && !complete) continue;
+      const open = item.category === 'approval'
+        ? now?.state === 'waiting' && (now.requestId ?? null) === item.requestId
+        : now?.state === 'failed';
+      if (open) continue;
+      item.resolved = true;
+      item.resolvedReason = now ? 'state-changed' : 'closed';
+      changed++;
+    }
+    return changed;
+  }
+
   function markRead(key) {
     const item = events.get(key);
     if (!item) return false;
@@ -151,6 +171,7 @@ export function createInboxStore({ readKeys = [] } = {}) {
   return {
     upsert,
     resolve,
+    reconcile,
     markRead,
     markAllDoneRead,
     select,
@@ -175,7 +196,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     try { localStorage.setItem(INBOX_READ_KEY, JSON.stringify(store.exportReadKeys())); } catch {}
   }
 
-  function syncFromItems(items = []) {
+  const requestIdOf = item => (item.state === 'waiting' && item.pane?.runId ? `${item.pane.runId}:${item.waitSeq ?? 0}` : null);
+  // complete: items가 열린 세션 전부일 때만 true. 목록에 없는(닫힌) 세션의 기록도 해결로 바꾼다.
+  function syncFromItems(items = [], { complete = false } = {}) {
+    store.reconcile(items.map(item => ({ sessionId: item.id, state: item.state, requestId: requestIdOf(item) })), { complete });
     for (const item of items) {
       if (item.state === 'waiting') {
         store.upsert({
@@ -186,7 +210,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           summary: item.detectedSummary || item.text || '입력/승인 대기',
           category: 'approval',
           kind: item.waitKind === 'approval' || item.waitKind === 'permission' ? 'approval' : 'input',
-          requestId: item.pane?.runId ? `${item.pane.runId}:${item.waitSeq ?? 0}` : null,
+          requestId: requestIdOf(item),
           waitSeq: item.waitSeq ?? 0,
           at: item.waitingSince || item.signalAt || Date.now(),
           resolved: false

@@ -67,3 +67,35 @@ test('7B Inbox: done bulk mark-read only affects done, failure record preserved,
   assert.equal(inbox.counts().unresolvedFailures, 1);
   assert.equal(inbox.counts().unreadDone, 0);
 });
+
+test('F-01 reconcile: 기다림이 끝나거나 다음 요청으로 넘어가면 승인 기록이 해결되고, 닫힌 세션은 전체 목록일 때만 해결된다', async () => {
+  const { createInboxStore } = await load();
+  const inbox = createInboxStore();
+  const wait = (sessionId, requestId) => inbox.upsert({ sessionId, category: 'approval', requestId, resolved: false });
+  const a1 = wait('a', 'run:1');
+  const b1 = wait('b', 'run:1b');
+  const c1 = inbox.upsert({ sessionId: 'c', category: 'failure', resolved: false });
+
+  // 같은 요청을 아직 기다린다 → 그대로. 거른 목록에 없는 세션도 그대로.
+  assert.equal(inbox.reconcile([{ sessionId: 'a', state: 'waiting', requestId: 'run:1' }]), 0);
+  // 다음 요청으로 넘어갔다 → 앞 요청만 해결.
+  assert.equal(inbox.reconcile([{ sessionId: 'a', state: 'waiting', requestId: 'run:2' }]), 1);
+  assert.equal(inbox.get(a1.key).resolvedReason, 'state-changed');
+  const a2 = wait('a', 'run:2');
+  // 터미널에서 직접 답해 작업 중이 됐다 → 해결. 실패는 실패 상태인 동안만 남는다.
+  assert.equal(inbox.reconcile([{ sessionId: 'a', state: 'working' }, { sessionId: 'c', state: 'failed' }]), 1);
+  assert.equal(inbox.get(a2.key).resolved, true);
+  assert.equal(inbox.get(c1.key).resolved, false);
+  assert.equal(inbox.reconcile([{ sessionId: 'c', state: 'working' }]), 1);
+  // 닫힌 세션(목록 전체에 없음).
+  assert.equal(inbox.reconcile([], { complete: true }), 1);
+  assert.equal(inbox.get(b1.key).resolvedReason, 'closed');
+  assert.equal(inbox.counts().unresolvedApprovals + inbox.counts().unresolvedFailures, 0);
+
+  // 번호 없는(화면에서 읽은) 기다림이 다시 오면 다시 열린다.
+  const s = inbox.upsert({ sessionId: 's', category: 'approval', resolved: false });
+  inbox.reconcile([{ sessionId: 's', state: 'idle' }]);
+  assert.equal(inbox.get(s.key).resolved, true);
+  inbox.upsert({ sessionId: 's', category: 'approval', resolved: false });
+  assert.equal(inbox.get(s.key).resolved, false);
+});

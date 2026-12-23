@@ -10,7 +10,6 @@ function updateAttentionBanner(all) {
     box.setAttribute('aria-label', '확인이 필요한 작업');
     byId('session-views')?.after(box);
   }
-  window.hermitInbox?.syncFromItems?.(all);
   const dagRuns = window.hermitDag?.runs?.() ?? [];
   const summary = window.hermitSidebarModel?.collectNeedsYouItems
     ? window.hermitSidebarModel.collectNeedsYouItems(all, dagRuns)
@@ -164,7 +163,9 @@ function tasksSidebar() {
   if (!model) return;
   const rowsHost = byId('terminal-rows');
   const query = byId('project-search').value.trim().toLowerCase();
-  const all = terminalItems();
+  window.__hermitFixedOrder ??= model.createFixedOrder();
+  const all = window.__hermitFixedOrder(terminalItems());
+  window.hermitInbox?.syncFromItems?.(all, { complete: true });
   for (const item of all) {
     const strip = item.pane && window.hermitAgentStrip?.getController(item.pane.id)?.el;
     if (strip && strip.dataset.sessionState !== item.state) {
@@ -190,12 +191,14 @@ function tasksSidebar() {
   // 상태 칩 4개(작업 중·입력 대기·실패·완료): 개수는 검색·프로젝트 거르기까지 한 뒤의 목록 기준.
   renderStateFilter(model.stateFilterCounts(items), items);
   items = model.filterByState(items, terminalStateFilter);
-  // B8: 상태가 700ms 이상 유지되어야 행 순서를 바꾼다(유휴는 맨 아래 유지).
-  if (!window.__hermitSortStabilizer && model.createSortStabilizer) {
-    window.__hermitSortStabilizer = model.createSortStabilizer();
-  }
-  let ordered;
-  if (window.__hermitSortStabilizer) {
+  const spaceApi = window.hermitSpaceMeta;
+  const viewMode = spaceApi?.getMode?.().view ?? 'spaces';
+  // 기본 보기는 만든 순서 그대로 둔다(F-22). 상태순은 사용자가 '긴급 상태 우선순위 보기'를 골랐을 때만,
+  // 그때도 상태가 700ms 이상 유지되어야 행 순서를 바꾼다(B8, 유휴는 맨 아래 유지).
+  let ordered = items;
+  const focusedRow = document.activeElement?.closest?.('#terminal-rows [data-terminal-row]');
+  if (viewMode === 'priority') {
+    window.__hermitSortStabilizer ??= model.createSortStabilizer();
     const res = window.__hermitSortStabilizer.stabilize(items);
     ordered = res.ordered;
     clearTimeout(window.__hermitSortDwellTimer);
@@ -206,15 +209,10 @@ function tasksSidebar() {
         scheduleTerminalList();
       }, Math.max(16, Math.ceil(res.nextDueMs)));
     }
-  } else {
-    ordered = model.sortTerminals(items);
+    // 목록에 포커스가 있으면 순서를 지킨다(눈앞에서 줄이 뛰지 않게). 포커스가 나가면 다시 정렬한다.
+    if (focusedRow && lastTerminalOrder) ordered = model.keepOrder(ordered, lastTerminalOrder);
+    lastTerminalOrder = ordered.map(item => item.id);
   }
-  // 목록에 포커스가 있으면 순서를 지킨다(눈앞에서 줄이 뛰지 않게). 포커스가 나가면 다시 정렬한다.
-  const focusedRow = document.activeElement?.closest?.('#terminal-rows [data-terminal-row]');
-  if (focusedRow && lastTerminalOrder) ordered = model.keepOrder(ordered, lastTerminalOrder);
-  lastTerminalOrder = ordered.map(item => item.id);
-  const spaceApi = window.hermitSpaceMeta;
-  const viewMode = spaceApi?.getMode?.().view ?? 'spaces';
   const terminalViewEl = byId('terminal-view');
   if (terminalViewEl) terminalViewEl.dataset.view = viewMode;
   const distinctProjects = new Set(ordered.map(item => projectKey(item.projectFolder || item.project || ''))).size;
@@ -340,7 +338,6 @@ function tasksSidebar() {
     nodes.unshift(notice);
   }
   if (window.hermitInbox?.isOpen?.()) {
-    window.hermitInbox.syncFromItems(all);
     window.hermitInbox.renderInboxInto(rowsHost, {
       onClose: () => tasksSidebar(),
       onJump: ev => {
@@ -417,6 +414,8 @@ function chatSidebarRow(tab) {
   return row;
 }
 
+const pinnedSpace = group => window.hermitSpaceMeta.get(group.folder ? projectKey(group.folder) : group.key)?.pinned;
+
 function buildSpaceTreeNodes(ordered, { filtering = false, chats = [] } = {}) {
   const spaceApi = window.hermitSpaceMeta;
   const model = window.hermitTerminalModel;
@@ -426,7 +425,7 @@ function buildSpaceTreeNodes(ordered, { filtering = false, chats = [] } = {}) {
     const key = projectKey(folder);
     let group = groups.find(g => projectKey(g.folder || '') === key);
     if (!group) {
-      group = { key:'folder:' + key, project:projectNameOf(folder) || '채팅', folder, items:[], counts:{}, topRank:99 };
+      group = { key:'folder:' + key, project:projectNameOf(folder) || '채팅', folder, items:[], counts:{} };
       groups.push(group);
     }
     (group.chats ??= []).push(tab);
@@ -438,19 +437,11 @@ function buildSpaceTreeNodes(ordered, { filtering = false, chats = [] } = {}) {
       const k = projectKey(folder);
       if (removedProjects.has(k) || seenKeys.has(k)) continue;
       seenKeys.add(k);
-      groups.push({ key: 'folder:' + k, project: projectNameOf(folder), folder, items: [], counts: {}, topRank: 99 });
+      groups.push({ key: 'folder:' + k, project: projectNameOf(folder), folder, items: [], counts: {} });
     }
   }
-  // 긴급 상태(대기·실패 등 topRank)를 최우선으로 유지하고, 같은 등급 안에서는 고정(★)된 Space를 먼저 배치한다.
-  groups.sort((a, b) => {
-    const ka = a.folder ? projectKey(a.folder) : a.key;
-    const kb = b.folder ? projectKey(b.folder) : b.key;
-    const rankDiff = a.topRank - b.topRank;
-    if (rankDiff !== 0) return rankDiff;
-    const pinDiff = Number(Boolean(spaceApi.get(kb)?.pinned)) - Number(Boolean(spaceApi.get(ka)?.pinned));
-    if (pinDiff !== 0) return pinDiff;
-    return a.project.localeCompare(b.project, 'ko');
-  });
+  // 고정(★) → 이름 순. 상태가 바뀌어도 프로젝트 줄은 움직이지 않는다(F-22). 급한 것은 머리줄의 개수와 위쪽 상자가 알린다.
+  spaceApi.sortSpaces(groups, pinnedSpace);
   const displayLabels = model.projectLabels ? model.projectLabels(groups) : groups.map(g => g.project);
   const activeEntries = [];
   const dormantEntries = [];
@@ -581,14 +572,15 @@ function renderCompactRail(allItems) {
   const spaceApi = window.hermitSpaceMeta;
   if (!rail || !spaceApi) return;
   const pack = window.hermitIconPack?.getPack?.() ?? 'sharp-svg';
-  const groups = spaceApi.groupBySpace(allItems);
+  const groups = spaceApi.sortSpaces(spaceApi.groupBySpace(allItems), pinnedSpace);
   const current = currentPane();
   const nodes = groups.map(group => {
     const metaKey = group.folder ? projectKey(group.folder) : group.key;
     const custom = spaceApi.get(metaKey);
+    // 누르면 그 프로젝트에서 가장 급한 터미널로 간다(단추의 자리는 상태로 바뀌지 않는다).
+    const urgent = window.hermitTerminalModel.sortTerminals(group.items)[0];
     const btn = button('', () => {
-      const first = group.items[0];
-      if (first) goToTerminal(first);
+      if (urgent) goToTerminal(urgent);
     });
     btn.className = 'compact-rail-btn';
     if (pack === 'sharp-svg') setPanelIconSvg(btn, spaceApi.resolveSpaceIcon(custom, 'sharp-svg'));
@@ -596,7 +588,7 @@ function renderCompactRail(allItems) {
     if (custom?.color) btn.style.color = custom.color;
     btn.dataset.active = String(group.items.some(it => it.pane && it.pane === current));
     btn.title = group.project + ' (' + group.items.length + ')';
-    const topState = group.items[0]?.state;
+    const topState = urgent?.state;
     if (topState && topState !== 'idle') {
       const dot = document.createElement('span');
       dot.className = 'compact-rail-dot';
