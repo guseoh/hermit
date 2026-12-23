@@ -86,6 +86,7 @@ test('9B protocol ops, atomic pipelines .previous recovery, save-error halt, and
   let saveCalls = 0;
   const notices = [];
   const engine = createWorkflowEngine({
+    simulate: true,
     store: {
       save: async () => {
         saveCalls++;
@@ -110,6 +111,7 @@ test('9C headless DAG & step-pipeline execution (GUI closed), single tray notify
   const launchedNodes = [];
   const trayNotices = [];
   const engine = createWorkflowEngine({
+    simulate: true, // 실행기만 대역으로 넣는다
     launcher: {
       launchNode: async (_run, nodeId) => {
         launchedNodes.push(nodeId);

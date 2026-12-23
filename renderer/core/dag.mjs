@@ -455,9 +455,11 @@ export function applyNodeEvent(run, event = {}) {
         headSha: event.headSha ?? node.headSha ?? null,
         treeHash: event.treeHash ?? null,
         at,
-        stale: false
+        stale: false,
+        ...(event.simulated ? { simulated: true } : {})
       };
-      if (event.verdict === '통과') node.status = 'done';
+      // 선택 검사는 돌리지 않았어도 진행한다. 판정은 '건너뜀'으로 남는다(통과로 바꾸지 않는다).
+      if (event.verdict === '통과' || (event.verdict === '건너뜀' && !node.verify?.required)) node.status = 'done';
       else { node.status = 'failed'; node.error = str(event.error, 1000) || `검증 ${event.verdict ?? '실패'}`; }
       return finishRun(['report:' + node.id, 'schedule']);
     }

@@ -103,6 +103,9 @@ export function evaluateRunGoals(run, evidence = {}) {
     } else if (!vr) {
       status = 'missing';
       reason = `필수 검사 '${profile}' 미실행`;
+    } else if (vr.simulated) {
+      status = 'unknown';
+      reason = `모의 실행 결과라 '${profile}' 근거로 쓸 수 없음`;
     } else if (stale) {
       status = 'stale';
       reason = `코드 변경으로 '${profile}' 검증 무효화됨`;
@@ -129,6 +132,7 @@ export function evaluateRunGoals(run, evidence = {}) {
       let status = 'missing', reason = `프로필 '${g.profile}' 결과 없음`;
       if (profileDeleted) { status = 'blocked'; reason = `필수 프로필 '${g.profile}' 삭제됨`; }
       else if (!res) { status = 'missing'; reason = `프로필 '${g.profile}' 미실행`; }
+      else if (res.simulated) { status = 'unknown'; reason = `모의 실행 결과라 '${g.profile}' 근거로 쓸 수 없음`; }
       else if (stale) { status = 'stale'; reason = `통합 SHA/트리 변경으로 '${g.profile}' 결과 만료`; }
       else if (res.verdict === '통과' || res.verdict === 'passed') { status = 'passed'; reason = '프로필 통과'; }
       else if (res.verdict === '실패' || res.verdict === 'failed') { status = 'failed'; reason = `프로필 '${g.profile}' 실패`; }

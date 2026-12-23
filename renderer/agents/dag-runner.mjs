@@ -425,8 +425,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         dispatch(record, { type:'verify-result', nodeId:node.id, attempt, verdict:'판정 불가', error:'필수 검증 프로필 누락 · ' + node.verify.profile });
         return;
       }
-      node.verifyResult = { profile: node.verify.profile, verdict: '건너뜀', durationMs: null };
-      dispatch(record, { type: 'verify-result', nodeId: node.id, attempt, verdict: '통과' });
+      dispatch(record, { type: 'verify-result', nodeId: node.id, attempt, verdict: '건너뜀' });
       return;
     }
     let result;

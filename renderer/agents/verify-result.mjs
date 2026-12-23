@@ -46,7 +46,7 @@ export function nodeCheck(node) {
   const treeChanged = Boolean(vr?.treeHash && node.treeHash && vr.treeHash !== node.treeHash);
   const stale = vr?.stale === true || shaChanged || treeChanged;
   const base = { id: node.id, title: node.title || node.id, profile: node.verify.profile || vr?.profile || '', stale };
-  const verdict = checkKind(vr?.verdict);
+  const verdict = vr?.simulated ? 'unknown' : checkKind(vr?.verdict);
   if (verdict) return { ...base, kind: verdict };
   if (node.status === 'verifying') return { ...base, kind: 'running' };
   return { ...base, kind: 'pending' };
