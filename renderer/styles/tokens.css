@@ -159,8 +159,9 @@
 :root[data-theme=light] {
   --state-working: #1d6fe2;
   --state-done: #15803d;
-  --state-waiting: #b45309;
-  --state-failed: #dc2626;
+  /* 옅게 물든 면(대기·실패 머리, 기다리는 일) 위에서도 글자 대비 4.5:1을 지킨다(zz-6-looks). */
+  --state-waiting: #9f4a07;
+  --state-failed: #b91c1c;
   --brand-shell: #15803d;
 }
 

@@ -182,19 +182,31 @@
 :root[data-ui=next] .nx-icon .workbench-icon { width: 14px; height: 14px; }
 :root[data-ui=next] :is(.nx-btn, .nx-icon, .sidebar-footer button, #window-bar button):focus-visible { outline: 2px solid var(--accent-line); outline-offset: 1px; box-shadow: none; }
 
-/* 프로젝트 타일: 프로젝트 색은 여기에만 쓴다. */
+/* 프로젝트 타일: 아이콘은 회색이고, 프로젝트 색은 모서리의 6px 점에만 쓴다(v3 H-9). 상태색과 섞이지 않는다. */
 .nx-tile {
+  position: relative;
   display: inline-grid;
   place-items: center;
   flex: none;
   width: 20px;
   height: 20px;
   border-radius: 6px;
-  background: var(--p, #8293ad);
-  color: #0b0e14;
+  background: var(--surface-active);
+  color: var(--ink-secondary);
   font-size: var(--text-3xs);
 }
-.nx-tile .workbench-icon { width: 12px; height: 12px; stroke-width: 2.4; }
+.nx-tile::after {
+  content: '';
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--p, #8293ad);
+  box-shadow: 0 0 0 1.5px var(--surface-shell);
+}
+.nx-tile .workbench-icon { width: 12px; height: 12px; stroke-width: 2; }
 .nx-tile[data-size=s] { width: 14px; height: 14px; border-radius: 4px; }
 .nx-tile[data-size=s] .workbench-icon { width: 9px; height: 9px; }
 

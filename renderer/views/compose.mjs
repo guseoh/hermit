@@ -90,7 +90,9 @@ function detailBox() {
   return el('div', { class: 'cp-details' },
     choice('저장된 순서', presets().map(preset => [preset.id, preset.name + (preset.builtin ? '' : ' (내 프리셋)')]), draft.presetId, id => { composePart.loadPreset(id); selected = null; render(); }),
     choice('검증이 실패하면', [['0', '멈춤'], ['1', '1번 되돌려 다시'], ['2', '2번까지'], ['3', '3번까지']], String(draft.maxRetries), value => { draft.maxRetries = Number(value); }),
-    check('승인 없는 단계는 5초 뒤 저절로 시작', 'autoAdvance'), check('한도가 떨어지거나 실패하면 다른 에이전트로', 'allowFallback'));
+    check('승인 없는 단계는 5초 뒤 저절로 시작', 'autoAdvance'), check('한도가 떨어지거나 실패하면 다른 에이전트로', 'allowFallback'),
+    el('div', { class: 'cp-share' }, el('button', { class: 'nx-btn', onclick: () => window.hermitPresetShare?.importBundle().then(() => render()).catch(report) }, '순서 가져오기…'),
+      el('button', { class: 'nx-btn', onclick: () => window.hermitPresetShare?.exportBundle().catch(report) }, '순서 내보내기…')));
 }
 function folderPicker() {
   const options = composePart.folderOptions();
@@ -132,6 +134,7 @@ function render(focus = null) {
     goal,
     el('div', { class: 'cp-bar' }, folderPicker(), el('div', { class: 'ct-seg', role: 'group', 'aria-label': '방식' }, MODES.map(item => el('button', { 'aria-pressed': String(item.id === mode), data: { mode: item.id }, onclick: () => { setMode(item.id); card.querySelector(`[data-mode="${item.id}"]`)?.focus(); } }, item.title)))),
     lead ? el('p', { class: 'cp-lead' }, '리드와 대화로 일을 나누고, 나눈 계획을 보고 승인하면 동시에 진행합니다. 적은 내용은 입력 칸에 채워 두기만 하고 보내지 않습니다.') : [stepsRow(), editor()],
+    lead ? null : el('p', { class: 'cp-about' }, presets().find(preset => preset.id === draft.presetId)?.description ?? ''),
     lead ? null : notes(),
     !lead && details ? detailBox() : null,
     feedback,

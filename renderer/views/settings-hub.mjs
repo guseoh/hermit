@@ -6,7 +6,7 @@ import { observeSummary } from '../core/state-observer.mjs';
 import { describeSupport, settingsQueryAlternatives, matchesSettingsQuery } from '../core/settings-search.mjs';
 import { schemes, baseKeys, ansiKeys, schemeTheme, isCustomSchemeId, customSchemeId, normalizeCustomScheme, parseWindowsTerminalSchemes, mergeCustomSchemes } from '../core/terminal-schemes.mjs';
 import { buildTheme, parseTheme } from '../core/theme-bundle.mjs';
-import { lookPresets, applyLookPreset, matchLookPreset } from '../core/look-presets.mjs';
+import { lookPresets, mainLookIds, applyLookPreset, matchLookPreset } from '../core/look-presets.mjs';
 import { previewText, previewRows } from '../core/terminal-preview.mjs';
 import { buildRemoteCard } from './remote-ui.mjs';
 import { buildCliThemeCard } from './settings/cli-themes.mjs';
@@ -345,9 +345,18 @@ function buildAppearancePane() {
     const lookCards = el('div', 'look-presets');
     lookCards.setAttribute('role', 'radiogroup');
     lookCards.setAttribute('aria-label', '룩 프리셋');
+    const moreLooks = el('details', 'look-more');
+    const moreCards = el('div', 'look-presets');
+    moreCards.setAttribute('role', 'radiogroup');
+    moreCards.setAttribute('aria-label', '다른 룩');
+    moreLooks.append(el('summary', '', `다른 룩 ${lookPresets.length - mainLookIds.length}개`), moreCards);
+    let lookSeen = null;
     const syncLookCards = () => {
       const current = matchLookPreset({ ricing: ricing(), terminal: config() });
-      for (const item of lookCards.children) item.setAttribute('aria-checked', String(item.dataset.look === current));
+      for (const item of [...lookCards.children, ...moreCards.children]) item.setAttribute('aria-checked', String(item.dataset.look === current));
+      // 쓰는 룩이 접힌 쪽에 있으면 펼쳐 보인다. 사용자가 접은 뒤에는 룩을 바꿀 때까지 그대로 둔다.
+      if (current !== lookSeen && current && !mainLookIds.includes(current)) moreLooks.open = true;
+      lookSeen = current;
     };
     const rerenderWelcome = () => { for (const leaf of leaves()) if (!leaf.workArea.tabs.size) window.renderWelcome?.(leaf.workArea); };
     for (const preset of lookPresets) {
@@ -389,11 +398,11 @@ function buildAppearancePane() {
           } }
         });
       };
-      lookCards.append(item);
+      (mainLookIds.includes(preset.id) ? lookCards : moreCards).append(item);
     }
     const lookCard = card(el('span', '', '룩 프리셋'),
       el('p', 'settings-hub-muted ricing-palettes-hint', '색 세트·면 세트·터미널 스킴·프롬프트·배너·상태줄을 한 번에 바꿉니다. 글꼴·크기·밀도는 그대로 둡니다.'),
-      lookCards);
+      lookCards, moreLooks);
     lookCard.classList.add('look-preset-card-wrap');
     pane.append(lookCard, paletteCard);
 

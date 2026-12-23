@@ -546,7 +546,7 @@
   stroke: var(--state-working);
   stroke-width: 1.5;
   stroke-dasharray: 5 7;
-  animation: hermit-dag-flow 1.25s linear infinite;
+  animation: hermit-dag-flow 1.25s steps(12) infinite;
 }
 #progress-view .progress-attempt-history {
   margin: 8px 0;

@@ -374,7 +374,7 @@
 .composer-active-wave path {
   transform-origin: 50% 100%;
   transform-box: fill-box;
-  animation: hermit-wave-breathe 2.6s ease-in-out infinite alternate;
+  animation: hermit-wave-breathe 2.6s steps(26) infinite alternate;
 }
 .agent-chat-tab .chat-composer .composer-send-btn {
   width: 32px;

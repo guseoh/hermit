@@ -137,6 +137,9 @@ body:is(.collapsed-results-panel, [data-overlay=right]) > main > #control-overla
 .cp-field { display: grid; gap: 4px; color: var(--ink-secondary); }
 .cp-field select { height: 28px; font-size: var(--text-xs); }
 .cp-check { display: flex; align-items: center; gap: 7px; color: var(--ink-primary); }
+.cp-share { display: flex; gap: 6px; align-items: end; }
+.cp-about { margin: 0; color: var(--ink-muted); font-size: var(--text-xs); }
+.cp-about:empty { display: none; }
 .cp-lead { margin: 0; color: var(--ink-secondary); font-size: var(--text-xs); line-height: 1.6; }
 .cp-feedback { margin: 0; color: var(--state-failed); font-size: var(--text-xs); }
 .cp-foot { display: flex; align-items: center; gap: 8px; }

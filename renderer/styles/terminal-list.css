@@ -762,10 +762,6 @@
   border: 0;
 }
 @keyframes hermit-spin { to { transform: rotate(360deg); } }
-.status-svg-working { animation: hermit-spin 1.1s linear infinite; }
-@media (prefers-reduced-motion: reduce) {
-  .status-svg-working { animation: none; }
-}
 .terminal-glyph[data-state=waiting],
 .terminal-glyph[data-state=question],
 .terminal-glyph[data-state=approval],

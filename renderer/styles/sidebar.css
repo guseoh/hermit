@@ -936,7 +936,7 @@
   box-shadow: 0 0 0 1.5px var(--sidebar), 0 0 0 3.5px var(--state-done);
 }
 @media (prefers-reduced-motion: no-preference) {
-  #terminal-rows:not([data-one-line=true]) .terminal-row-2l[data-state="waiting"] .agent-tile { animation: hermit-r3-waiting 1.8s ease-in-out infinite; }
+  #terminal-rows:not([data-one-line=true]) .terminal-row-2l[data-state="waiting"] .agent-tile { animation: hermit-r3-waiting 1.8s steps(9) infinite; }
 }
 @keyframes hermit-r3-waiting {
   50% { box-shadow: 0 0 0 1.5px var(--sidebar), 0 0 0 3.5px color-mix(in srgb, var(--agent-question) 45%, transparent); }

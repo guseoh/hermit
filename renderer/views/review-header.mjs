@@ -673,7 +673,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const schedule = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => { if (!header.contains(document.activeElement)) render(); }); };
   document.addEventListener('focusin', schedule);
   api.onRunUpdate?.(schedule);
-  setInterval(() => { if (!document.hidden && !header.contains(document.activeElement)) render(); }, 60 * 1000);
+  setInterval(() => { if (!document.hidden && document.getElementById('results-panel')?.dataset.collapsed !== 'true' && !header.contains(document.activeElement)) render(); }, 60 * 1000);
 
   window.hermitReviewHeader = {
     render,

@@ -20,7 +20,7 @@
 .pane-osc-progress[data-state="error"] .pane-osc-progress-fill { background: var(--status-failed); }
 .pane-osc-progress[data-state="paused"] .pane-osc-progress-fill { background: var(--agent-question); }
 .pane-osc-progress[data-state="indeterminate"] .pane-osc-progress-fill {
-  animation: hermit-osc-indeterminate 1.2s ease-in-out infinite;
+  animation: hermit-osc-indeterminate 1.2s steps(12) infinite;
 }
 @keyframes hermit-osc-indeterminate {
   0% { transform: translateX(-100%); }
@@ -51,7 +51,6 @@
   height: 8px;
   border-radius: 50%;
   background: var(--agent-question);
-  animation: hermit-pulse 1.6s ease-in-out infinite;
 }
 .approval-dock-title {
   display: flex;

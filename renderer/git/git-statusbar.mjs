@@ -406,6 +406,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     placePopover(syncPopover, syncBtn);
   };
 
+  let askedAt = 0;
   async function refresh(force = false) {
     const cwd = activeCwd();
     if (!cwd) { info = null; currentCwd = null; renderChip(); return; }
@@ -413,6 +414,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     // 다른 폴더로 옮겼으면 조회가 끝날 때까지 이전 작업의 브랜치를 지금 값처럼 보이지 않는다.
     if (cwd !== currentCwd) { info = null; renderChip(); }
     currentCwd = cwd;
+    askedAt = Date.now();
     try {
       const next = await api.gitBranches(cwd);
       if (cwd !== activeCwd()) return;
@@ -431,7 +433,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   let focusTimer = 0;
   document.addEventListener('focusin', () => { clearTimeout(focusTimer); focusTimer = setTimeout(() => refresh(), 150); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(true); });
-  setInterval(() => { if (!document.hidden) refresh(true); }, 8000);
+  // 검토 패널이 같은 폴더를 감시 중이면 바뀔 때 알림이 온다. 놓친 변경만 30초마다 확인한다(그때마다 Git을 띄운다).
+  const watched = () => typeof gitWatching !== 'undefined' && gitWatching && typeof gitReviewCwd !== 'undefined' && gitReviewCwd === currentCwd;
+  setInterval(() => { if (!document.hidden && Date.now() - askedAt >= (watched() ? 30000 : 8000) - 500) refresh(true); }, 8000);
   // 10분마다 자동 원격 확인(창이 보일 때, 현재 저장소 하나만)
   setInterval(() => {
     if (!document.hidden && currentCwd && info?.root && Date.now() - lastFetchAt >= AUTO_FETCH_MS) {

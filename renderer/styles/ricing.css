@@ -593,6 +593,9 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
 }
 
 /* 룩 프리셋 카드(꾸미기 2차 분석): 그 룩의 터미널 스킴 바탕 위에 프롬프트처럼 보이는 줄과 강조색 점. */
+.look-more { margin: 0 20px 14px; }
+.look-more > summary { width: fit-content; padding: 4px 2px; color: var(--ink-secondary); font-size: var(--text-xs); cursor: pointer; }
+.look-more > .look-presets { margin-top: 6px; }
 .look-presets {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
@@ -1046,7 +1049,7 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
     -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
     -webkit-mask-composite: xor;
     mask-composite: exclude;
-    animation: minimap-spin 1.6s linear infinite;
+    animation: minimap-spin 1.6s steps(16) infinite;
     pointer-events: none;
   }
   :root[data-motion=on] #terminal-rows .terminal-row-2l:is([data-state=working], [data-state=running]) .terminal-status {
@@ -1056,10 +1059,10 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
-    animation: hermit-text-sweep 2.4s linear infinite;
+    animation: hermit-text-sweep 2.4s steps(24) infinite;
   }
   :root[data-motion=on] #terminal-rows:not([data-one-line=true]) .terminal-row-2l[data-current=true][data-state=waiting]::after {
-    animation: hermit-bar-pulse 1.6s ease-in-out infinite;
+    animation: hermit-bar-pulse 1.6s steps(8) infinite;
   }
   :root[data-motion=on] #terminal-rows .terminal-row-2l[data-unread=true] .terminal-unread-dot {
     animation: hermit-dot-pulse 1.2s ease-out 2;

@@ -864,6 +864,16 @@ function presetCard(titleText, description, content, onOpen, id) {
 }
 
 function welcome() {
+  // 새 화면: 여기에는 끝난 실행만 둔다. 순서(프리셋) 고르기와 설명은 여러 단계로 시키는 창에 있다(v3 6.3).
+  if (window.hermitUi?.isNext()) {
+    const empty = el('section', 'orch-runs orch-welcome');
+    const start = button('여러 단계로 시키기…', () => window.hermitCompose.open());
+    start.className = 'ghost orch-welcome-link';
+    const links = el('div', 'orch-welcome-links');
+    links.append(start);
+    empty.append(el('p', 'orch-welcome-text', '끝난 실행이 여기에 남습니다.'), links);
+    return empty;
+  }
   const box = el('section', 'orch-runs orch-welcome');
   box.append(el('p', 'orch-welcome-text', '여러 에이전트에게 단계를 나눠 맡기고, 단계 사이에서 승인하거나 검사합니다.'),
     el('p', 'orch-welcome-text', '리드 계획은 리드 에이전트가 작업 그래프를 짭니다.'));

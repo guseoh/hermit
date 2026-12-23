@@ -94,6 +94,7 @@
 #side-next .sn-when { display: inline-flex; align-items: center; justify-content: flex-end; gap: 5px; align-self: start; height: 18px; margin-top: 7px; color: var(--ink-muted); font-size: var(--text-3xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
 #side-next .sn-row[data-shape=plain] .sn-when, #side-next .sn-row[data-shape=stage] .sn-when { align-self: center; margin-top: 0; }
 #side-next .sn-row[data-shape=selected] .sn-when { margin-top: 0; }
+#side-next .sn-row:is([data-current], [data-shape=selected], :hover) .sn-when { color: var(--ink-secondary); }
 #side-next .sn-meta { display: flex; gap: 9px; overflow: hidden; color: var(--ink-muted); font-size: var(--text-3xs); line-height: 13px; white-space: nowrap; }
 #side-next .sn-meta [data-tone=done] { color: var(--state-done); }
 #side-next .sn-meta [data-tone=failed] { color: var(--state-failed); }
