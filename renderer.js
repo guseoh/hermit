@@ -2719,11 +2719,18 @@ for (const [id, variable] of [['workspaces-panel', '--workspaces-custom'], ['res
     else document.body.style.setProperty(variable, width + 'px');
     scheduleFit();
   };
-  const clamp = width => Math.round(left
+  const side = left ? 'left' : 'right';
+  const nextUi = () => Boolean(window.hermitUi?.isNext() && window.hermitPanelFit);
+  const widthKey = () => (nextUi() ? 'hermit-next-width-' + side : key); // 새 화면의 너비는 따로 둔다
+  const clamp = width => nextUi() ? window.hermitPanelFit.clampPanelWidth(side, width, innerWidth) : Math.round(left
     ? Math.min(Math.max(width, 220), 420)
     : Math.min(Math.max(width, 280), Math.min(480, Math.max(280, Math.floor(innerWidth * 0.45)))));
-  const saved = Number(localStorage.getItem(key));
-  if (saved) apply(clamp(saved));
+  const restore = () => {
+    const saved = nextUi() ? window.hermitPanelFit.savedPanelWidth(side, localStorage.getItem(widthKey()), localStorage.getItem(key)) : Number(localStorage.getItem(key));
+    apply(saved ? clamp(saved) : null);
+  };
+  restore();
+  document.addEventListener('hermit-ui-change', restore);
   const handle = document.createElement('div');
   handle.className = 'sidebar-resizer';
   handle.tabIndex = 0;
@@ -2733,8 +2740,9 @@ for (const [id, variable] of [['workspaces-panel', '--workspaces-custom'], ['res
   handle.title = '끌어서 너비 조절 · 두 번 클릭하면 기본 너비';
   const store = width => {
     apply(width);
-    if (width === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, String(width));
+    if (width !== null) localStorage.setItem(widthKey(), String(width));
+    else if (nextUi()) localStorage.setItem(widthKey(), String(window.hermitPanelFit.nextWidthLimits[side].base)); // 옛 너비가 되살아나지 않게 기본값을 적는다
+    else localStorage.removeItem(key);
   };
   handle.addEventListener('pointerdown', event => {
     if (event.button !== 0 || !event.isPrimary) return;
@@ -2747,9 +2755,10 @@ for (const [id, variable] of [['workspaces-panel', '--workspaces-custom'], ['res
     }, () => {
       delete handle.dataset.resizing;
       document.body.classList.remove('resizing-sidebar');
+      if (nextUi()) fitSidebars(); // 끄는 동안에는 배치를 바꾸지 않고 놓은 뒤 한 번 정한다
     });
   });
-  handle.ondblclick = () => store(null);
+  handle.ondblclick = () => { store(null); if (nextUi()) fitSidebars(); };
   handle.onkeydown = event => {
     const step = { ArrowLeft: left ? -16 : 16, ArrowRight: left ? 16 : -16 }[event.key];
     if (!step) return;
@@ -2769,7 +2778,7 @@ for (const id of ['workspaces-panel', 'results-panel']) {
   const toggle = byId(sidebarToggles[id]);
   const key = 'collapsed-' + id;
   const content = panel.querySelectorAll('[data-sidebar-content]');
-  const label = id === 'workspaces-panel' ? '왼쪽 패널' : '오른쪽 패널';
+  const label = id === 'workspaces-panel' ? '왼쪽 목록' : '검토 패널';
   const shortcut = id === 'workspaces-panel' ? ' (Alt+1)' : ' (Alt+2)';
   const setCollapsed = collapsed => {
     const hadFocusInside = collapsed && panel.contains(document.activeElement);
@@ -2844,11 +2853,25 @@ function fitSidebars({ reopen = true } = {}) {
 // 좁을 때 연 패널은 터미널 위에 겹쳐 편다. 터미널의 칸 수는 바뀌지 않는다. Esc나 바깥을 누르면 닫힌다.
 let panelOverlay = null;
 let autoMaximized = null; // 창이 좁아 한 칸만 크게 보이게 한 패널(넓어지면 되돌린다)
+let lastCellWidth = 0;
+let lastNextFit = null; // 직전 배치와 그때의 열 수
+function panelColumns() {
+  if (document.body.classList.contains('panel-maximized')) return 1;
+  const tree = node => (node?.classList.contains('workspace-split')
+    ? { axis: node.dataset.axis, children: [...node.children].filter(child => child.matches('.workspace-split, .workspace-panel')).map(tree) } : null);
+  return window.hermitPanelFit.columnsOf(tree(byId('panel-tree').firstElementChild));
+}
+// 칸을 나누거나 합치면 옆 패널을 다시 정한다(panels.js syncCornerPanelFlags가 부른다).
+window.panelColumnsChanged = () => {
+  if (!window.hermitUi?.isNext() || !lastNextFit || panelColumns() === lastNextFit.columns) return;
+  fitNextSidebars();
+};
 function nextPanelSizes(extra = {}) {
-  const fit = window.hermitPanelFit;
   const terminal = currentPane()?.terminal;
   const screen = terminal?.element?.querySelector('.xterm-screen');
-  return { width: innerWidth, minTerminal: fit.minTerminalWidth(screen?.clientWidth && !panelOverlay ? screen.clientWidth / terminal.cols : 0),
+  if (screen?.clientWidth && terminal.cols) lastCellWidth = screen.clientWidth / terminal.cols;
+  const columns = panelColumns();
+  return { width: innerWidth, cell: lastCellWidth || undefined, columns, previous: lastNextFit?.columns === columns ? lastNextFit : null,
     left: sidebarWidth('workspaces-panel'), right: sidebarWidth('results-panel'), dock: 36,
     wantLeft: sidebarAuto['workspaces-panel'].wanted, wantRight: sidebarAuto['results-panel'].wanted,
     compact: document.body.classList.contains('compact-workspaces-panel'),
@@ -2863,10 +2886,13 @@ function setPanelOverlay(id) {
   if (id === 'workspaces-panel') window.scheduleTerminalList?.();
 }
 function fitNextSidebars() {
-  const shown = window.hermitPanelFit.fitNextPanels(nextPanelSizes());
+  const sizes = nextPanelSizes();
+  const shown = window.hermitPanelFit.fitNextPanels(sizes);
+  lastNextFit = { ...shown, columns: sizes.columns };
   // 넓어져 제자리에 펼 수 있으면 겹친 것을 거둔다.
   if (panelOverlay && (panelOverlay === 'workspaces-panel' ? shown.left === 'open' : shown.right)) { panelOverlay = null; delete document.body.dataset.overlay; }
   document.body.dataset.left = shown.left;
+  document.body.dataset.dock = shown.dock ? 'shown' : 'hidden';
   for (const [id, show] of [['results-panel', shown.right || panelOverlay === 'results-panel'], ['workspaces-panel', shown.left !== 'hidden' || panelOverlay === 'workspaces-panel']]) {
     if ((byId(id).dataset.collapsed === 'true') === show) sidebarAuto[id].set(!show);
   }
@@ -2918,6 +2944,8 @@ document.addEventListener('hermit-ui-change', () => {
   panelOverlay = null;
   delete document.body.dataset.overlay;
   delete document.body.dataset.left;
+  delete document.body.dataset.dock;
+  lastNextFit = null;
   fitSidebars();
   scheduleFit();
 });

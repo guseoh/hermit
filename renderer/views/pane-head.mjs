@@ -46,6 +46,7 @@ function create(area) {
   zoom.onclick = () => { toggleMaximizedPanel(area.panel); sync(area); };
   menu.onclick = () => showWorkspacePanelMenu(area.panel, menu);
   swap.onclick = () => window.hermitWorkspaceContext?.switchView(area);
+  text.onclick = () => { if (head.dataset.kind === 'approval') window.hermitApprovalDock?.detailFor(view.item); };
   acts.addEventListener('click', event => act(view, event.target.closest('[data-act]')));
   name.ondblclick = () => { const tab = area.current; if (tab) renameWorkTab(tab, name); };
   head.addEventListener('dblclick', event => { if (event.target === head || event.target === text) if (leaves().length > 1) toggleMaximizedPanel(area.panel); });
@@ -53,18 +54,24 @@ function create(area) {
   registerTabDragSource(head, () => area.current);
   heads.set(area, view);
   widthObserver?.observe(area.panel);
+  widthObserver?.observe(area.strip.closest('.pane-tabbar'));
   return view;
 }
 
 // 창 크기가 같아도 분할선을 끌면 패널마다 너비 단계가 바뀐다(S16). 단계가 그대로면 아무것도 쓰지 않는다.
 function setWidth(view) {
-  const step = widthStep(view.area.panel.clientWidth);
+  // 합친 머리는 탭과 줄을 나눠 쓰므로 그 몫(70%, next-pane.css)으로 단계를 정한다.
+  const bar = view.area.strip.closest('.pane-tabbar'), merged = view.head.dataset.merged === 'true';
+  const step = widthStep(merged ? bar.clientWidth * 0.7 : view.area.panel.clientWidth);
   if (view.head.dataset.width !== step) view.head.dataset.width = step;
+  // 맨 오른쪽 위 칸은 창 단추만큼 탭 줄이 짧다. 자리가 모자라면 고른 탭과 ▾가 먼저 줄고 +는 남는다(▾의 일은 + 우클릭과 ⋯에 있다).
+  const tight = String(bar.clientWidth < (merged ? 400 : 260));
+  if (bar.dataset.tight !== tight) bar.dataset.tight = tight;
 }
 const widthObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {
   for (const { target } of entries) {
     if (!target.isConnected) { widthObserver.unobserve(target); continue; }
-    const view = heads.get(target.workArea);
+    const view = heads.get((target.closest('.workspace-panel') ?? target).workArea);
     if (view && target.clientWidth) setWidth(view);
   }
 }) : null;
@@ -115,8 +122,10 @@ function sync(area) {
   }
   const view = heads.get(area) ?? create(area);
   const tab = area.current;
-  // 창이 낮으면(560px 미만) 머리를 탭 줄에 합쳐 터미널 한 줄을 돌려준다.
-  const merged = innerHeight < 560;
+  // 아래 칸은 탭과 상태를 한 줄(36px)에 합친다. 창이 낮으면(560px 미만) 위 칸도 합쳐 터미널 한 줄을 돌려준다.
+  // 탭 수와는 상관없다: 탭을 더하거나 닫아도 터미널 높이는 그대로다(S1).
+  // 위 칸의 탭 줄은 창 단추와 자리를 나눈다. 단추가 들어갈 폭이 없으면 합치지 않는다.
+  const merged = area.panel.dataset.top === 'false' || (innerHeight < 560 && bar.clientWidth >= 420);
   const home = merged ? bar : area.panel;
   if (view.head.parentElement !== home) {
     if (merged) bar.insertBefore(view.head, bar.querySelector('.pane-bar-actions'));
@@ -131,7 +140,7 @@ function sync(area) {
   const item = pane ? paneItem(pane) : tab.isAgentChat ? chatItemFor(tab) : null;
   const run = pane?.runId ? liveRuns.get(pane.runId) ?? null : null;
   Object.assign(view, { pane, item, run });
-  const decisions = item?.state === 'waiting' && pane ? window.hermitApprovalDock?.decisionButtons?.(item, { onSent: () => window.scheduleTerminalList?.() }) ?? [] : [];
+  const decisions = item?.state === 'waiting' && pane ? window.hermitApprovalDock?.decisionButtons?.(item, { shown: () => view.text, onSent: () => window.scheduleTerminalList?.() }) ?? [] : [];
   const model = paneHeadModel({ item, run, canApprove: decisions.length > 0, canRestart: Boolean(item && window.hermitSidePanel?.canRestart(item)) });
   view.head.dataset.kind = model.kind;
 
@@ -165,7 +174,7 @@ function sync(area) {
   // 파이프라인이 사람을 기다리면 그 결정을 여기서 바로 한다.
   const specs = flow && !flow.dag && ['awaiting_gate', 'awaiting_choice'].includes(flow.run.status) ? window.hermitOrchestrator.runActions(flow.run.id).filter(node => node.tagName === 'BUTTON').slice(0, 1) : [];
   for (const button of specs) { button.className = 'nx-btn'; made.push(button); }
-  const live = [model.actions.join(), item?.id, item?.waitSeq, flow?.run.status, flow?.run.currentIndex].join('|');
+  const live = [model.actions.join(), decisions.map(button => button.dataset.decision).join(), item?.id, item?.waitSeq, flow?.run.status, flow?.run.currentIndex].join('|');
   if (view.acts.dataset.live !== live) { view.acts.dataset.live = live; view.acts.replaceChildren(...made); }
 
   // 모델·추론·컨텍스트: 에이전트가 떠 있을 때만.
@@ -217,7 +226,10 @@ function markTop() {
   for (const leaf of leaves()) {
     const path = [];
     for (let node = leaf; node.parentElement && node.parentElement.id !== 'panel-tree'; node = node.parentElement) if (node.parentElement.classList.contains('workspace-split')) path.push({ axis: node.parentElement.dataset.axis, first: node === node.parentElement.firstElementChild });
-    leaf.dataset.top = String(leaf.dataset.maximized === 'true' || touchesTop(path));
+    const top = String(leaf.dataset.maximized === 'true' || touchesTop(path));
+    if (leaf.dataset.top === top) continue;
+    leaf.dataset.top = top;
+    if (leaf.workArea) schedule();
   }
 }
 function closeAll() { for (const panel of leaves()) if (panel.workArea) sync(panel.workArea); }

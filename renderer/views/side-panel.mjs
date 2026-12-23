@@ -385,10 +385,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     } else if (entry.dagNode?.status === 'blocked' && entry.dagNode.blockedReason === 'gate') {
       actions.push(el('button', { class: 'nx-btn primary', data: { act: 'need-approve' } }, '시작 승인'));
     } else if (item && entry.kind === 'waiting') {
-      const buttons = window.hermitApprovalDock?.decisionButtons?.(item, { onSent: () => tasksSidebar() }) ?? [];
+      const buttons = window.hermitApprovalDock?.decisionButtons?.(item, { shown: button => button.closest('.sn-need-row')?.querySelector('.sn-cmd'), onSent: () => tasksSidebar() }) ?? [];
       for (const button of buttons) button.className = 'nx-btn ' + (button.classList.contains('primary') ? 'primary' : '');
       actions.push(...buttons);
-      if (buttons.length) live = key;
+      if (buttons.length) live = key + ':' + buttons.map(button => button.dataset.decision).join();
     }
     if (item && entry.kind === 'failed' && canRestart(item)) actions.push(el('button', { class: 'nx-btn', data: { act: 'need-restart' } }, item.task || item.session?.sessionId ? '같은 대화로 다시 시작' : '다시 시작'));
     actions.push(el('button', { class: 'nx-btn quiet', data: { act: 'need-go' } }, entry.kind === 'failed' && item ? '출력 보기' : '이동'));

@@ -10,6 +10,7 @@ const TEXT_MAX = 200;
 const TARGET_MAX = 160;
 const TOOL_MAX = 30;
 const FILE_MAX = 40;
+const REQUEST_MAX = 4000;
 const HIDDEN = '(비밀 값이 있어 가림)';
 
 function emptyWork() {
@@ -74,9 +75,17 @@ function commandTarget(command) {
   return hasSecret(command) ? HIDDEN : firstLine(command, TARGET_MAX);
 }
 
-function startTool(work, { id, name, target = '', command = null, files = [], at }) {
+// 승인할 때 볼 원문. 도구가 도는 동안만 메모리에 두고 끝나면 지운다(파일에는 쓰지 않는다).
+function requestText(value) {
+  const text = String(value ?? '').replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ' ').trim();
+  if (!text) return null;
+  if (hasSecret(text)) return { text: null, hidden: true };
+  return text.length > REQUEST_MAX ? { text: text.slice(0, REQUEST_MAX), cut: true } : { text };
+}
+
+function startTool(work, { id, name, target = '', command = null, files = [], request = null, at }) {
   if (!id || work.tools.some(tool => tool.id === id)) return;
-  work.tools.push({ id: String(id).slice(0, 80), name: String(name || '도구').slice(0, 60), target, command, file: files.at(-1) ?? null, startedAt: at, endedAt: null, done: false, isError: null });
+  work.tools.push({ id: String(id).slice(0, 80), name: String(name || '도구').slice(0, 60), target, command, file: files.at(-1) ?? null, startedAt: at, endedAt: null, done: false, isError: null, request: requestText(request) });
   if (work.tools.length > TOOL_MAX) work.tools.splice(0, work.tools.length - TOOL_MAX);
   if (/^(?:Edit|Write|MultiEdit|NotebookEdit)$/.test(name)) for (const file of files) addFile(work, file);
 }
@@ -86,13 +95,14 @@ function endTool(work, id, { at, isError = null }) {
   const tool = work.tools.find(item => item.id === id);
   if (!tool || tool.done) return;
   tool.done = true;
+  delete tool.request;
   tool.isError = isError;
   tool.endedAt = at;
 }
 
 // 턴이 끝나면 닫히지 않은 도구는 돌고 있지 않다(중단하면 결과 줄이 오지 않는다).
 function endOpenTools(work, at) {
-  for (const tool of work.tools) if (!tool.done) { tool.done = true; tool.endedAt = at; }
+  for (const tool of work.tools) if (!tool.done) { tool.done = true; delete tool.request; tool.endedAt = at; }
 }
 
 const toolName = name => {
@@ -125,7 +135,8 @@ function applyClaudeWork(work, rec, { cwd = '' } = {}) {
       const file = shortPath(input.file_path ?? input.notebook_path, cwd);
       const target = file || (typeof input.command === 'string' ? commandTarget(input.description || input.command)
         : commandTarget(input.pattern ?? input.query ?? input.url ?? input.description ?? ''));
-      startTool(work, { id: block.id, name: toolName(block.name), target, command: typeof input.command === 'string' ? commandTarget(input.command) : null, files: file ? [file] : [], at });
+      startTool(work, { id: block.id, name: toolName(block.name), target, command: typeof input.command === 'string' ? commandTarget(input.command) : null, files: file ? [file] : [],
+        request: input.command ?? input.file_path ?? input.notebook_path ?? input.url ?? input.pattern ?? input.query ?? null, at });
     }
   }
 }
@@ -142,14 +153,17 @@ function codexCall(payload, cwd) {
   const input = String(payload.input ?? payload.arguments ?? '');
   if (/\*\*\* Begin Patch/.test(input)) {
     const files = patchFiles(input, cwd);
-    return { name: 'Edit', target: files.join(', ').slice(0, TARGET_MAX), files };
+    return { name: 'Edit', target: files.join(', ').slice(0, TARGET_MAX), files, request: files.join('\n') };
   }
   let args = null;
   try { args = JSON.parse(input); } catch { /* exec의 입력은 JS 글이다 */ }
   const direct = args && (args.cmd ?? args.command);
-  if (direct) return { name: 'Bash', target: commandTarget(Array.isArray(direct) ? direct.at(-1) : direct), files: [] };
+  if (direct) return { name: 'Bash', target: commandTarget(Array.isArray(direct) ? direct.at(-1) : direct), files: [], request: Array.isArray(direct) ? direct.join(' ') : direct };
   const command = /\bcmd["']?\s*:\s*(["'`])((?:\\.|(?!\1)[^\\])*)\1/.exec(input);
-  if (command) return { name: 'Bash', target: commandTarget(command[2].replace(/\\n/g, '\n').replace(/\\(.)/g, '$1')), files: [] };
+  if (command) {
+    const text = command[2].replace(/\\n/g, '\n').replace(/\\(.)/g, '$1');
+    return { name: 'Bash', target: commandTarget(text), files: [], request: text };
+  }
   const tool = /\btools\.(\w+)/.exec(input)?.[1];
   return { name: toolName(tool || payload.name), target: commandTarget(args?.title ?? ''), files: [] };
 }

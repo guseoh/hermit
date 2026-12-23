@@ -145,6 +145,7 @@ function syncCornerPanelFlags() {
     const w = Math.ceil(rightCluster.getBoundingClientRect().width);
     if (w > 0) document.documentElement.style.setProperty('--collapsed-right-w', w + 'px');
   }
+  window.panelColumnsChanged?.();
 }
 window.syncCornerPanelFlags = syncCornerPanelFlags;
 

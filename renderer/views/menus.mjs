@@ -34,10 +34,19 @@ function openRightMenu(area, cwd) {
     ['웹 미리보기 탭', () => openPreviewPanel(area)]]];
 }
 
-function layoutMenu(area) {
+// + 옆 화살표와 같은 일을 ⋯에서도 한다. 좁은 칸에서도 종류를 고를 길이 남는다(S2).
+function newTabMenu(area, cwd, trigger) {
+  const profiles = window.hermitProfiles?.list().filter(profile => profile.available !== false) ?? [];
+  const entry = profile => [profile.name, () => openProfileTerminal(cwd || areaFolder(area), profile.id, area)];
+  return ['이 칸에 새 탭', [...profiles.filter(profile => !profile.agent).map(entry), null, ...profiles.filter(profile => profile.agent).map(entry), null,
+    ['다른 종류 고르기…', () => openNewTabMenu(trigger, area.panel)]]];
+}
+
+function layoutMenu(area, cwd) {
   const many = leaves().length > 1;
   const zoomed = document.body.classList.contains('panel-maximized') && area.panel.dataset.maximized;
   return ['분할과 배치', [
+    openRightMenu(area, cwd),
     ['오른쪽으로 분할', () => splitArea(area, 'right'), { key: 'panel.splitRight' }],
     ['아래로 분할', () => splitArea(area, 'down'), { key: 'panel.splitDown' }],
     [zoomed ? '최대화 풀기' : '이 패널 최대화', () => toggleMaximizedPanel(area.panel), !many],
@@ -96,8 +105,8 @@ export function panelEntries(area, trigger) {
     ...(tab?.isAgentChat ? chatView(tab) : []),
     ...(pane ? [flow.handoff, flow.queue, flow.history, ['결과 보기', () => { selectTab(tab, false); selectPane(pane); openReview('results'); }],
       agentTools(pane), null, copyMenu(pane, trigger)] : []),
-    openRightMenu(area, cwd),
-    layoutMenu(area),
+    newTabMenu(area, cwd, trigger),
+    layoutMenu(area, cwd),
     orchestrationMenu(area, cwd, flow.review),
     findMenu(area, pane),
     control.length ? ['외부 제어', control] : false,

@@ -120,14 +120,59 @@ test('패널 머리: 상황마다 글과 단추가 다르다', async () => {
   assert.equal(touchesTop([{ axis: 'horizontal', first: false }, { axis: 'vertical', first: true }]), true);
 });
 
-test('옆 패널: 넓으면 둘 다, 좁으면 왼쪽은 좁은 줄, 760px 미만이면 숨긴다', async () => {
-  const { fitNextPanels } = await load('renderer/core/panel-fit.mjs');
-  const fit = (width, extra = {}) => fitNextPanels({ width, minTerminal: 640, left: 320, right: 360, dock: 36, wantLeft: true, wantRight: true, compact: false, forced: null, ...extra });
-  assert.deepEqual(fit(1440), { left: 'open', right: true });
-  assert.equal([fit(1280).left === 'open', fit(1280).right].filter(Boolean).length, 1, '한쪽만 편다');
-  assert.deepEqual(fit(960), { left: 'rail', right: false });
-  assert.deepEqual(fit(700), { left: 'hidden', right: false });
-  assert.deepEqual(fit(1440, { wantLeft: false }), { left: 'hidden', right: true });
+const panelFit = () => load('renderer/core/panel-fit.mjs');
+const both = { left: 320, right: 360, dock: 36, wantLeft: true, wantRight: true };
+
+test('옆 패널 1열: 오른쪽 → 왼쪽 좁은 줄 → 오른쪽 레일 → 왼쪽 순서로 비워 80셀을 지킨다', async () => {
+  const { fitNextPanels, columnCells } = await panelFit();
+  const fit = (width, extra = {}) => fitNextPanels({ ...both, width, cell: 8.4, ...extra });
+  assert.deepEqual(fit(1536), { left: 'open', right: true, dock: true });
+  assert.deepEqual(fit(1280), { left: 'open', right: false, dock: true });
+  assert.deepEqual(fit(960), { left: 'rail', right: false, dock: true });
+  assert.deepEqual(fit(768), { left: 'rail', right: false, dock: false }, '레일을 남기면 78셀이라 80셀에 못 미친다');
+  assert.equal(columnCells(768 - 48 - 36, 1, 8.4), 78);
+  assert.equal(columnCells(768 - 48, 1, 8.4), 82);
+  assert.deepEqual(fit(700), { left: 'hidden', right: false, dock: false });
+  assert.deepEqual(fit(1536, { wantLeft: false }), { left: 'hidden', right: true, dock: true });
+  assert.deepEqual(fit(1200, { forced: 'right' }), { left: 'rail', right: true, dock: true }, '직접 연 오른쪽은 남기고 왼쪽을 줄인다');
+});
+
+test('옆 패널 여러 열: 1536px 배치 예상표(v3 6.1)와 같다', async () => {
+  const { fitNextPanels } = await panelFit();
+  const fit = (columns, cell) => { const { left, right } = fitNextPanels({ ...both, width: 1536, columns, cell }); return left + (right ? '+right' : ''); };
+  assert.deepEqual([1, 2, 3, 4].map(columns => fit(columns, 8.4)), ['open+right', 'open', 'rail', 'rail']);
+  assert.deepEqual([1, 2, 3, 4].map(columns => fit(columns, 6.5)), ['open+right', 'open+right', 'open', 'rail']);
+});
+
+test('옆 패널: 접힌 쪽은 더 넓어져야 펴서 경계에서 되풀이하지 않는다', async () => {
+  const { fitNextPanels, columnCells } = await panelFit();
+  let previous = null, changes = 0;
+  const at = width => { const next = fitNextPanels({ ...both, width, columns: 2, cell: 8.4, previous }); if (previous && (previous.left !== next.left || previous.right !== next.right)) changes++; previous = next; return next; };
+  const width = cells => Math.ceil((cells * 8.4 + 28) * 2 + 6 + 320 + 360);
+  assert.equal(columnCells(width(60) - 680, 2, 8.4), 60);
+  assert.equal(at(width(60)).right, true);
+  assert.equal(at(width(60) - 20).right, false);
+  for (let turn = 0; turn < 6; turn++) { at(width(60) + 10); at(width(60) - 10); }
+  assert.equal(changes, 1, '60셀 언저리를 오가도 한 번만 바뀐다');
+  assert.equal(at(width(64)).right, true);
+});
+
+test('나란한 칸 수: 위아래로 나눈 것은 넓은 쪽만 센다', async () => {
+  const { columnsOf } = await panelFit();
+  const split = (axis, ...children) => ({ axis, children });
+  assert.equal(columnsOf(null), 1);
+  assert.equal(columnsOf(split('vertical', null, null)), 1);
+  assert.equal(columnsOf(split('horizontal', null, split('vertical', null, split('horizontal', null, null)))), 3);
+});
+
+test('새 화면 너비: 이전 화면에서 좁힌 값은 물려받지 않고, 오른쪽은 320px 밑으로 줄지 않는다', async () => {
+  const { savedPanelWidth, clampPanelWidth } = await panelFit();
+  assert.equal(savedPanelWidth('left', null, '240'), null);
+  assert.equal(savedPanelWidth('right', null, '290'), null);
+  assert.equal(savedPanelWidth('right', null, '420'), 420);
+  assert.equal(savedPanelWidth('left', '260', '400'), 260, '새 화면에서 정한 값이 먼저다');
+  assert.equal(clampPanelWidth('right', 200, 1536), 320);
+  assert.equal(clampPanelWidth('right', 900, 1000), 450);
 });
 
 test('프로젝트 색: 여덟을 차례로 주고 고른 색은 지킨다', async () => {

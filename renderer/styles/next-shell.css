@@ -49,10 +49,8 @@
 :root[data-ui=next] body[data-left=rail] { --workspaces-width: 48px; }
 :root[data-ui=next] body[data-left=hidden] { --workspaces-width: 0px; }
 :root[data-ui=next] body:is(.collapsed-results-panel, [data-overlay=right]) { --results-width: 0px; --dock-rail-w: 36px; }
-@media (max-width: 759px) {
-  :root[data-ui=next] body:is(.collapsed-results-panel, [data-overlay=right]) { --dock-rail-w: 0px; }
-  :root[data-ui=next] #right-dock-rail { display: none; }
-}
+:root[data-ui=next] body[data-dock=hidden]:is(.collapsed-results-panel, [data-overlay=right]) { --dock-rail-w: 0px; }
+:root[data-ui=next] body[data-dock=hidden] #right-dock-rail { display: none; }
 
 /* ── 겹쳐 편 패널: 터미널 위에 뜨고 칸 수를 바꾸지 않는다 ── */
 :root[data-ui=next] body[data-overlay=left] #workspaces-panel,
