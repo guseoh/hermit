@@ -157,6 +157,8 @@ function executeHandoff(resolved, provider, promptText, { migrateQueue = true } 
   const handoffId = crypto.randomUUID();
   const next = {
     id: handoffId,
+    // 이어받아도 목표는 같다(설계 4.1).
+    workId: task ? window.hermitWorkIds.idsOf(task).workId : handoffId,
     // 이름은 원래 작업 그대로다. 누가 이어받았는지는 표식과 전달 기록이 말한다(F9).
     name, ...(task?.named || (!task && resolved.pane?.tab?.customName) ? { named: true } : {}),
     provider,

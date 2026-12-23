@@ -35,12 +35,40 @@ export function createAutoRepairState(saved = null) {
     spentUsd: Number.isFinite(s.spentUsd) ? s.spentUsd : 0,
     halted: Boolean(s.halted),
     haltReason: s.haltReason ?? null,
+    // 더한 고침 단계 { id, nodeId(원래 단계), signature, chargedAt }. 한도는 chargedAt이 찍힐 때 한 번만 준다.
+    repairs: Array.isArray(s.repairs) ? s.repairs.filter(entry => entry && typeof entry.id === 'string' && typeof entry.nodeId === 'string').map(entry => ({ ...entry })) : [],
     pendingTimers: [],
     auditTrail: Array.isArray(s.auditTrail) ? s.auditTrail.slice(-100) : []
   };
 }
 
 export const repairsUsed = state => Object.values(state?.repairCountByNode ?? {}).reduce((sum, count) => sum + count, 0);
+
+/**
+ * 고침 단계가 실제로 시작했으면 한도를 한 번 쓴 것으로 적고, 시작하지 않고 건너뛰었으면 잡아 둔 몫을 돌려준다.
+ * 실행에 저장된 단계만 보고 셈하므로 앱을 다시 켜거나 같은 신호가 두 번 와도 두 번 줄지 않는다.
+ */
+export function settleRepairs(run, state) {
+  if (!state) return;
+  state.repairs = state.repairs.filter(entry => {
+    if (entry.chargedAt) return true;
+    const node = run.nodes.find(item => item.id === entry.id);
+    if (node?.attempt > 0) {
+      entry.chargedAt = node.history?.[0]?.startedAt ?? node.startedAt ?? 1;
+      state.repairCountByNode[entry.nodeId] = (state.repairCountByNode[entry.nodeId] ?? 0) + 1;
+      if (entry.signature) state.lastFailureSigByNode[entry.nodeId] = entry.signature;
+      if (Number.isFinite(entry.costUsd)) state.spentUsd += entry.costUsd;
+      return true;
+    }
+    return Boolean(node) && node.status !== 'skipped';
+  });
+}
+/** 고침 한도를 얼마나 썼고 몇 개가 승인을 기다리는가. */
+export function repairUse(run) {
+  const state = createAutoRepairState(run?.repairState);
+  if (run?.nodes) settleRepairs(run, state);
+  return { used: repairsUsed(state), waiting: state.repairs.filter(entry => !entry.chargedAt).length };
+}
 
 export function decideAutoRecovery({
   run,
@@ -59,6 +87,7 @@ export function decideAutoRecovery({
   };
 
   if (!run || !node) return record({ action: 'halt', reason: 'unknown-node', manualFallback: true });
+  settleRepairs(run, st);
   if (run.status === 'aborted' || policy.cancelled) {
     st.halted = true;
     st.haltReason = 'cancelled';
@@ -86,7 +115,7 @@ export function decideAutoRecovery({
     st.pendingTimers = [];
     return record({ action: 'halt', reason: 'repeated-same-failure', timersCleared: true, manualFallback: true });
   }
-  // 지문은 정말 다시 시도하거나 고침 단계를 더했을 때만 남긴다. 미루거나 거절한 것까지 남기면 다음 시도가 '같은 실패'로 멈춘다(F4).
+  // 지문은 정말 다시 시도하거나 고침 단계가 시작했을 때만 남긴다. 미루거나 거절한 것까지 남기면 다음 시도가 '같은 실패'로 멈춘다(F4).
   const noteTried = () => { if (failureSignature) st.lastFailureSigByNode[nodeId] = failureSignature; };
 
   // Cost / time budget cap check: if cap is required but cost cannot be estimated, NEVER make automatic paid calls!
@@ -137,11 +166,16 @@ export function decideAutoRecovery({
     if (!policy.autoRepairAuthorized) {
       return record({ action: 'manual-only', reason: 'auto-repair-not-authorized', manualFallback: true });
     }
-    const usedRepairs = st.repairCountByNode[nodeId] ?? 0;
+    // 고침 단계가 실패하면 원래 단계의 몫을 쓴다.
+    const origin = st.repairs.find(entry => entry.id === nodeId)?.nodeId ?? nodeId;
+    const waiting = st.repairs.filter(entry => !entry.chargedAt);
     const shared = Number.isInteger(policy.maxRepairs);
-    if (shared ? repairsUsed(st) >= policy.maxRepairs : usedRepairs >= MAX_AUTO_REPAIR_NODES) {
-      st.halted = true;
-      st.haltReason = 'repair-budget-exhausted';
+    // 승인을 기다리는 고침도 자리를 차지한다. 한도보다 많이 더해 두면 다 승인했을 때 넘는다.
+    const taken = shared ? repairsUsed(st) + waiting.length : (st.repairCountByNode[origin] ?? 0) + waiting.filter(entry => entry.nodeId === origin).length;
+    if (taken >= (shared ? policy.maxRepairs : MAX_AUTO_REPAIR_NODES)) {
+      // 기다리는 고침을 건너뛰면 자리가 다시 난다. 정말 다 썼을 때만 멈춤을 굳힌다.
+      st.halted = !waiting.length;
+      st.haltReason = st.halted ? 'repair-budget-exhausted' : null;
       return record({ action: 'halt', reason: 'repair-budget-exhausted', manualFallback: true });
     }
     // Defer if any sibling node is currently running/verifying
@@ -162,9 +196,7 @@ export function decideAutoRecovery({
       return record({ action: 'manual-only', reason: 'add-repair-rejected', manualFallback: true });
     }
     const repairNode = run.nodes.at(-1);
-    st.repairCountByNode[nodeId] = usedRepairs + 1;
-    noteTried();
-    if (Number.isFinite(policy.estimatedCallUsd)) st.spentUsd += policy.estimatedCallUsd;
+    st.repairs.push({ id: repairNode.id, nodeId: origin, signature: failureSignature, chargedAt: null, ...(Number.isFinite(policy.estimatedCallUsd) ? { costUsd: policy.estimatedCallUsd } : {}) });
     return record({
       action: 'repair-node-added',
       repairNodeId: repairNode?.id ?? null,

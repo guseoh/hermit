@@ -13,6 +13,7 @@ if (!Array.isArray(tasks)) tasks = [];
 // 예전 채팅 작업의 필드(items·approvals·queue·draft·handoffSchedule 등)는 읽지 않고 그대로 둔다(지우지 않는다).
 tasks = tasks.filter(task => task && typeof task.id === 'string' && typeof task.cwd === 'string');
 window.hermitWorkName.cleanTaskNames(tasks);
+window.hermitWorkIds.ensureWorkIds(tasks);
 const runtimes = new Map();
 const openTasksKey = 'agent-open-tasks';
 let openTasks;
@@ -70,6 +71,7 @@ let gitBusyFor;
 let lastSnapshot;
 
 function persist() {
+  window.hermitWorkIds.ensureWorkIds(tasks); // 어디서 만든 작업이든 저장할 때는 작업 번호가 있다
   localStorage.setItem(taskKey, JSON.stringify(tasks));
   if (selectedTask) localStorage.setItem('agent-last-task', selectedTask.id);
 }

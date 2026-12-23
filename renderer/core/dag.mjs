@@ -192,6 +192,7 @@ export function createDagRun({ plan, hash = '', cwd = '', baseSha = '', baseBran
     ...(checked.goals?.length ? { goals: checked.goals } : {}),
     status: 'running',
     integration: null,
+    owner: 'hermit',
     createdAt: now,
     updatedAt: now,
     events: [],

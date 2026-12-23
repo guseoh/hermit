@@ -1579,6 +1579,12 @@ button.run-chip:hover { background: var(--muted); }
 .run-card-reason .run-card-glyph { width: 12px; height: 12px; }
 .run-card-reason[data-tone=info] { color: var(--muted-foreground); }
 .run-card-detail { margin: 0; padding-left: 20px; color: var(--muted-foreground); font: var(--text-2xs)/1.45 var(--mono); overflow-wrap: anywhere; }
+.run-rules { padding-left: 20px; color: var(--muted-foreground); font-size: var(--text-xs); }
+.run-rules > summary { width: max-content; cursor: pointer; }
+.run-rules-list { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: 3px 12px; margin: 6px 0 2px; }
+.run-rules-list dt { max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-rules-list dd { margin: 0; color: var(--foreground); overflow-wrap: anywhere; }
+.run-rules-list .run-rules-note { color: var(--muted-foreground); }
 .run-card-actions { padding-left: 20px; }
 .orch-actions .run-card-more { min-width: 26px; padding: 0 6px; }
 .run-usage { width: 100%; border-collapse: collapse; font-size: var(--text-xs); }

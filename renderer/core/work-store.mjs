@@ -10,9 +10,10 @@ export const MISMATCH_DWELL_MS = 2000;
 const MISMATCH_MAX = 50;
 
 // 실행 기록(main/runs.cjs의 snapshot) 하나가 말하는 것을 사건으로 바꾼다. 상태 전체를 읽으므로 중간 사건을 놓쳐도 맞춰진다.
-export function runEvents(run, { previousRunId = null } = {}) {
+// generation은 이 프로세스, attemptId는 이 프로세스가 맡은 단계의 시도다. 단계가 아니면 시도는 프로세스와 같다.
+export function runEvents(run, { previousRunId = null, attemptId = null } = {}) {
   if (!run) return [];
-  const base = { generation: run.id, attemptId: run.id, source: run.hook ? 'hook' : 'process', at: run.lastEventAt ?? run.startedAt };
+  const base = { generation: run.id, attemptId: attemptId ?? run.id, source: run.hook ? 'hook' : 'process', at: run.lastEventAt ?? run.startedAt };
   const events = [];
   if (previousRunId !== run.id) events.push({ ...base, kind: 'process-start', provider: run.agent, at: run.startedAt });
   const turn = { ...base, source: 'hook' };
@@ -43,11 +44,11 @@ export function createWorkStore({ now = Date.now, onMismatch = () => {}, observe
     entry.state = reduceSessionEvent(entry.state, { at: now(), ...event }, now());
   }
 
-  function run(id, snapshot, change = null) {
+  function run(id, snapshot, change = null, { attemptId = null } = {}) {
     if (!snapshot || snapshot.status === 'ended') return;
     const entry = record(id);
     if (change?.kind === 'work' && entry.runId === snapshot.id) return;
-    for (const event of runEvents(snapshot, { previousRunId: entry.runId })) signal(id, event);
+    for (const event of runEvents(snapshot, { previousRunId: entry.runId, attemptId })) signal(id, event);
     entry.runId = snapshot.id;
   }
 

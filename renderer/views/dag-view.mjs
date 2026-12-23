@@ -1,5 +1,6 @@
 import { goalsOf } from '../core/goal-verification.mjs';
 import { showExecutionMap } from './execution-map.mjs';
+import { assignmentSource, enforcedText, runRules } from '../core/run-contract.mjs';
 // U5-F: DAG 실행 화면.
 // - 오케스트레이션 탭의 'DAG 실행' 칸: 단(levels)별 열에 노드 카드. 선은 그리지 않고 카드 안에 '← a, b'.
 // - 스레드 배너: 노드 터미널 위에 '리드 › 스레드 · 노드 n/m · 담당 · 상태 · [동작]'.
@@ -207,6 +208,20 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return { primary, menu };
   }
 
+  // 적용 규칙(설계 3.6): 이 실행이 지켜야 하는 것과 Hermit이 실제로 강제하는 것. 카드를 다시 그려도 펼친 채로 둔다.
+  const openRules = new Set();
+  function rulesBox(run) {
+    const box = el('details', 'run-rules');
+    box.open = openRules.has(run.id);
+    box.addEventListener('toggle', () => { if (box.open) openRules.add(run.id); else openRules.delete(run.id); });
+    const list = el('dl', 'run-rules-list');
+    const row = (label, value, note = '') => list.append(el('dt', '', label), el('dd', '', value), el('dd', 'run-rules-note', note));
+    for (const rule of runRules(run)) row(rule.label, rule.value, enforcedText(rule.enforced));
+    for (const node of run.nodes) if (node.kind !== 'cli') row(node.title, PROVIDER[node.assignment?.provider ?? node.provider] ?? '정하지 않음', assignmentSource(node));
+    box.append(el('summary', '', '적용 규칙'), list);
+    return box;
+  }
+
   function runCard(run) {
     const api = dag();
     const cards = window.hermitRunCard;
@@ -214,6 +229,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     model.progress += ` · 동시 ${run.maxParallel}`;
     const { primary, menu } = cardActions(run);
     const extra = [btn('의존 관계 · 실행 이력', () => showExecutionMap(run, STATUS_TEXT, api.summaryLine), 'ghost')];
+    extra.push(rulesBox(run));
     const goals = run.goals?.length ? goalsOf(run) : null;
     if (goals) extra.push(el('p', 'run-card-detail', [goals.label, ...goals.items.filter(item => item.status !== 'passed').slice(0, 4).map(item => item.reason)].join(' · ')));
     const conflictNode = run.nodes.find(node => node.status === 'blocked' && node.blockedReason === 'conflict' && node.conflictFiles?.length);

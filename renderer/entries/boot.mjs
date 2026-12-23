@@ -4,6 +4,7 @@ import '../core/time-format.mjs';
 import '../core/check-report.mjs';
 import '../core/work-state.mjs';
 import '../core/run-attention.mjs';
+import '../core/work-ids.mjs';
 import '../core/work-name.mjs';
 import '../core/emblems.mjs';
 import '../core/icon-pack.mjs';

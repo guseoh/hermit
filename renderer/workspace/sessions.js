@@ -402,7 +402,7 @@ api.onRunUpdate((run, change) => {
     window.hermitDeliveries?.detach(pane.id);
   }
   trackRun(run);
-  window.hermitWork?.run(pane.id, run, change);
+  window.hermitWork?.run(pane.id, run, change, { attemptId: pane.workflowAttemptId ?? null });
   pane.executionSeq = run.seq;
   pane.executionStartedAt = run.startedAt;
   if (pane.modelReservation && (pane.modelReservation.runId!==run.id || run.status==='ended')) delete pane.modelReservation;
@@ -761,7 +761,7 @@ async function openWorktreeTerminal({ folder, launcher, area = workAreaFor(), po
   const entry = { id, name, provider, cwd: created.path, worktree };
   // .worktreeinclude 복사·정션 공유(renderer/views/worktree-setup.mjs)
   if (window.worktreeSetup) entry.setup = await window.worktreeSetup.prepare(created);
-  const task = { id, name, cwd: created.path, provider, createdAt: Date.now(), worktree,
+  const task = { id, workId: id, name, cwd: created.path, provider, createdAt: Date.now(), worktree,
     ...(provider === 'claude' ? { sessionId: crypto.randomUUID() } : {}) };
   setProjectRemoved(projectKey(worktree.root), false);
   tasks.push(task);

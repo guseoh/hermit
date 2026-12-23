@@ -150,6 +150,30 @@ test('F4: 한도는 단계들이 함께 쓰고, 앱을 다시 켜도 이어진�
   assert.deepEqual([second.action, second.reason, second.nodeId], ['halt', 'repair-budget-exhausted', 'c']);
 });
 
+test('자동 고침 한도는 고침 단계가 실제로 시작할 때 한 번만 준다', async () => {
+  const { repairAfterFailure, repairUse } = await load('core/auto-repair.mjs');
+  const { applyNodeEvent } = await load('core/dag.mjs');
+  const { run, go } = await repairRun(1);
+  const use = () => { const { used, waiting } = repairUse(run); return [used, waiting]; };
+  go('b', '실패', '오류 가');
+  const first = repairAfterFailure(run, NOW);
+  assert.deepEqual(use(), [0, 1], '승인 전에는 쓰지 않았다');
+  // 시작하지 않고 건너뛰면 몫이 돌아온다.
+  assert.equal(applyNodeEvent(run, { nodeId: first.repairNodeId, type: 'skip', attempt: 0 }).ok, true);
+  assert.deepEqual(use(), [0, 0]);
+  go('b', '실패', '오류 가');
+  const second = repairAfterFailure(run, NOW + 1);
+  assert.equal(second?.action, 'repair-node-added', '고친 적이 없으므로 같은 실패의 되풀이가 아니다');
+  go(second.repairNodeId, '통과');
+  assert.deepEqual(use(), [1, 0]);
+  // 다시 읽고 여러 번 셈해도 그대로다.
+  run.repairState = JSON.parse(JSON.stringify(run.repairState));
+  for (let i = 0; i < 3; i++) assert.equal(repairAfterFailure(run, NOW + 2 + i), null);
+  assert.deepEqual(use(), [1, 0]);
+  go('b', '실패', '다른 오류');
+  assert.equal(repairAfterFailure(run, NOW + 9).reason, 'repair-budget-exhausted');
+});
+
 test('F4: 같은 실패가 되풀이되면 한도가 남아도 멈춘다', async () => {
   const { repairAfterFailure } = await load('core/auto-repair.mjs');
   const { run, go } = await repairRun(3);

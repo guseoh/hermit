@@ -16,6 +16,7 @@ import { goalsAllowMerge, goalsOf, normalizeGoalEvidence, normalizeGoals } from 
 import { attemptId } from '../core/ids.mjs';
 import { agentOutcome, nodeEndEvent } from '../core/step-end.mjs';
 import { buildContract, formatContract, contractRequest } from './handoff-contract.mjs';
+import { commands, ownerOf } from '../core/run-contract.mjs';
 import { resolveAssignment, assignmentLabel, blockedLabel, loadPolicy, noteExhaustedModel } from '../core/agent-policy.mjs';
 import { providerRemainingPercent } from './quota-watch.mjs';
 import { isValidPrUrl, defaultRunPrDraft } from '../core/issue-rules.mjs';
@@ -153,6 +154,7 @@ export function normalizeSavedDagRun(raw) {
     version: 3,
     kind: 'dag',
     id: raw.id,
+    owner: ownerOf(raw),
     commandVersion:Number.isSafeInteger(raw.commandVersion)?raw.commandVersion:0,
     commands: restoreCommands(raw.commands),
     goal: text(raw.goal, 2000),
@@ -303,7 +305,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   // 검증이 실패한 노드에 고침 단계를 더한다(계획을 승인할 때 고른 횟수까지). 시작은 사용자가 승인한다.
   function autoRepair(record) {
-    if (record.removed || record.saveFailed || !record.run.repairLimit) return;
+    if (record.removed || record.saveFailed || !record.run.repairLimit || !commands(record.run)) return;
     // 함께 실패한 단계도 한도 안에서 차례로 본다. 한 번 본 실패는 표시해 두므로 되풀이하지 않는다.
     const results = [];
     for (let done; (done = repairAfterFailure(record.run));) results.push(done);
@@ -328,7 +330,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   function schedule(record) {
-    if (record.removed || record.saveFailed) return;
+    if (record.removed || record.saveFailed || !commands(record.run)) return; // 남이 지휘하는 실행의 단계는 시작하지 않는다
     const { run } = record;
     if (FINISHED_RUN.includes(run.status)) return;
     for (const id of nextRunnable(run)) {
