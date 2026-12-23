@@ -61,7 +61,7 @@
 
 <!-- call-map:begin (scripts/call-map.cjs가 생성 · 손으로 고치지 않는다) -->
 
-### IPC 채널 281개
+### IPC 채널 283개
 
 |채널|종류|preload API|메인 처리|메인 발신|렌더러 호출처|
 |---|---|---|---|---|---|
@@ -146,7 +146,7 @@
 |`files-read-bytes`|invoke|filesReadBytes|main.cjs|—|renderer/views/binary-diff.mjs, renderer/views/files.mjs, renderer/views/media-view.mjs|
 |`files-reveal`|invoke|filesReveal|main.cjs|—|renderer/views/media-view.mjs|
 |`files-search`|invoke|filesSearch|main.cjs|—|renderer/views/files.mjs|
-|`folder`|invoke|folder|main.cjs|—|renderer.js, renderer/views/composer-bar.mjs, renderer/views/issue-list.mjs, renderer/views/settings/terminal-tab.mjs 외 3|
+|`folder`|invoke|folder|main.cjs|—|renderer.js, renderer/views/composer-bar.mjs, renderer/views/issue-list.mjs, renderer/views/knowledge.mjs 외 4|
 |`folder-key`|invoke|folderKey|main/ipc/folder-key.cjs|—|renderer/agents/orchestrator.mjs|
 |`git-activity`|invoke|gitActivity|main/ipc/git-overview.cjs|—|renderer/git/git-overview.mjs|
 |`git-apply-patch`|invoke|gitApplyPatch|main/ipc/git-extra.cjs|—|renderer/git/hunk-stage.mjs|
@@ -207,6 +207,8 @@
 |`github-review-target`|invoke|githubReviewTarget|main.cjs|—|renderer/git/review-notes-panel.mjs|
 |`handoff-context`|invoke|handoffContext|main/ipc/handoff.cjs|—|renderer/agents/dag-runner.mjs, renderer/agents/delegate.mjs, renderer/agents/messages.mjs, renderer/agents/orchestrator.mjs 외 1|
 |`home`|invoke|home|main.cjs|—|palette.js, panels.js, renderer.js, renderer/views/shell-profiles.mjs 외 4|
+|`instruction-trace`|invoke|instructionTrace|main/ipc/transcripts.cjs|—|renderer/views/instruction-box.mjs|
+|`knowledge-search`|invoke|knowledgeSearch|main/ipc/knowledge.cjs|—|renderer/views/knowledge.mjs|
 |`log-error`|send|logError|main.cjs|—|renderer/core/error-log.js, renderer/core/work-store.mjs|
 |`logs-open`|invoke|logsOpen|main/ipc/diagnostics.cjs|—|renderer/views/settings-hub.mjs|
 |`mcp-register`|invoke|mcpRegister|main.cjs|—|renderer/views/settings-hub.mjs|
@@ -347,7 +349,7 @@
 |`worktree-setup-apply`|invoke|worktreeSetupApply|main/ipc/worktree-setup.cjs|—|renderer/views/chat-tab.mjs, renderer/views/worktree-setup.mjs|
 |`worktree-setup-preview`|invoke|worktreeSetupPreview|main/ipc/worktree-setup.cjs|—|renderer/views/worktree-setup.mjs|
 
-### 저장 키(localStorage) 76개
+### 저장 키(localStorage) 79개
 
 |키|선언·사용 파일|
 |---|---|
@@ -371,6 +373,7 @@
 |`hermit-control-view-v1`|renderer/views/control.mjs|
 |`hermit-deliveries-v1`|renderer/agents/deliveries.mjs|
 |`hermit-dock-default-v3`|renderer.js|
+|`hermit-features-v1`|renderer/core/optional-features.mjs|
 |`hermit-floating-notes-rect-v1`|workbench-tools.js|
 |`hermit-folded-spaces-v1`|renderer/workspace/tasks.js|
 |`hermit-git-identity-v1`|renderer/git/identity-prefs.mjs|
@@ -378,6 +381,7 @@
 |`hermit-inbox-read-v1`|renderer/core/attention-inbox.mjs|
 |`hermit-initial-prompt-v1`|renderer/workspace/sidebar-status.js|
 |`hermit-keybindings-v1`|renderer/core/keymap.mjs, renderer/views/settings-hub.mjs|
+|`hermit-knowledge-v1`|renderer/core/knowledge.mjs|
 |`hermit-layout-mode-v1`|renderer/views/layout-modes.mjs|
 |`hermit-long-cmd-v1`|renderer.js|
 |`hermit-messages-v1`|renderer/agents/messages.mjs|
@@ -420,6 +424,7 @@
 |`hermit-usage-cache-v1`|renderer/views/agent-usage.mjs|
 |`hermit-usage-prefs-v1`|renderer/views/agent-usage.mjs|
 |`hermit-watchers-v1`|renderer/core/output-watcher.mjs, renderer/views/settings-hub.mjs|
+|`hermit-work-groups-v1`|renderer/core/work-groups.mjs|
 |`workbench-chat-settings-v1`|renderer/workspace/menus.js|
 |`workbench-last-terminal-layout-v1`|workbench-tools.js|
 |`workbench-markdown-notes-v1`|workbench-tools.js|

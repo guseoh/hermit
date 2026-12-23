@@ -6,6 +6,7 @@ import { showExecutionMap } from './execution-map.mjs';
 import { nodeActions } from './dag-view.mjs';
 import { graphOf } from '../core/task-graph.mjs';
 import { answerBox, failureBox, handleRunAct, mergeBox, requestBox, workBox } from './run-panel.mjs';
+import { instructionBox } from './instruction-box.mjs';
 import { summarizeDiffTotals } from '../core/review-rules.mjs';
 import { morphChildren } from '../ui/morph.mjs';
 
@@ -783,7 +784,7 @@ function drawRun({ pane, item, live, model, body, cwd, rows }) {
     if (folderBox.dataset.seen !== undefined && folderBox.dataset.seen !== seen) folderBox.querySelector('h3 button')?.click();
     folderBox.dataset.seen = seen;
   }
-  nodes.push(mergeBox(item));
+  nodes.push(mergeBox(item), instructionBox(item, () => draw(true)));
   if (!live?.prompt && !live?.tools?.length && !model) {
     const empty = el('p', item.agent === 'shell' ? '셸입니다. 실행한 명령은 결과 탭에 쌓입니다.' : item.agent === 'agy' ? '이 CLI는 대화 기록을 남기지 않아 요청과 도구를 보여 줄 수 없습니다.' : '터미널에 요청을 보내면 요청과 한 일이 여기에 보입니다.');
     empty.className = 'rp-empty';
@@ -816,6 +817,7 @@ function sync() {
   draw();
   timer = setInterval(draw, 1000);
 }
+document.addEventListener('hermit-features-change', () => draw(true));
 // B2: 패널이 접혀 있거나 다른 탭일 때도 마지막으로 고른 터미널을 기억해 둔다.
 document.addEventListener('hermit-selection', event => {
   const id = event.detail?.paneId;

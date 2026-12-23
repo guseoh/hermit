@@ -292,7 +292,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const text = document.createElement('span');
     text.className = 'pane-quota-text';
     const name = PROVIDER_LABELS[hit.provider] ?? hit.provider;
-    text.textContent = `${name} 사용량 한도에 도달했습니다${hit.resetText ? ` (${hit.resetText} 초기화)` : ''}`;
+    text.textContent = `${name} 사용량 한도에 도달했습니다${hit.resetText ? ` (${hit.resetText} 초기화)` : ''}${window.hermitFeatures?.isOn('limitResume') ? ' · 풀리면 알립니다' : ''}`;
     info.append(text);
 
     const countdownEl = document.createElement('span');
@@ -402,6 +402,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (pane.tab?.task) window.hermitDag?.onQuotaHit?.(pane.tab.task, hit);
     if (pane.tab?.task && window.hermitOrchestrator?.onQuotaHit?.(pane.tab.task, hit)) return;
     renderBanner(pane, hit);
+    document.dispatchEvent(new CustomEvent('hermit-quota-hit', { detail: { pane, hit } }));
   }
 
   function feed(pane, chunk) {

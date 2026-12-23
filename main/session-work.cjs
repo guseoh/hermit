@@ -14,7 +14,7 @@ const REQUEST_MAX = 4000;
 const HIDDEN = '(비밀 값이 있어 가림)';
 
 function emptyWork() {
-  return { prompt: null, reply: null, tools: [], files: [], pr: null };
+  return { prompt: null, reply: null, tools: [], files: [], edits: [], pr: null };
 }
 
 const timeOf = value => {
@@ -60,6 +60,16 @@ function addFile(work, file) {
   work.files = [...work.files.filter(item => item !== file), file].slice(-FILE_MAX);
 }
 
+// 어느 파일을 언제 고쳤는지(동시 수정 경고). 폴더 밖 파일도 구별해야 해서 전체 경로를 쓴다.
+// 실행 기록 파일에는 쓰지 않고 메모리에만 둔다. 요청이 바뀌어도 지우지 않는다(최근 10분을 본다).
+function addEdit(work, file, cwd, at, tool = null) {
+  const value = String(file ?? '').trim();
+  if (!value || !at) return;
+  const full = path.win32.isAbsolute(value) ? path.win32.normalize(value) : cwd ? path.win32.resolve(cwd, value) : null;
+  if (!full || full.length > 400) return;
+  work.edits = [...work.edits.filter(item => item.path !== full), { path: full, at, tool }].slice(-FILE_MAX);
+}
+
 function shortPath(file, cwd) {
   const value = String(file ?? '').trim();
   if (!value) return '';
@@ -83,11 +93,13 @@ function requestText(value) {
   return text.length > REQUEST_MAX ? { text: text.slice(0, REQUEST_MAX), cut: true } : { text };
 }
 
+const EDIT_TOOL = /^(?:Edit|Write|MultiEdit|NotebookEdit)$/;
+
 function startTool(work, { id, name, target = '', command = null, files = [], request = null, at }) {
   if (!id || work.tools.some(tool => tool.id === id)) return;
   work.tools.push({ id: String(id).slice(0, 80), name: String(name || '도구').slice(0, 60), target, command, file: files.at(-1) ?? null, startedAt: at, endedAt: null, done: false, isError: null, request: requestText(request) });
   if (work.tools.length > TOOL_MAX) work.tools.splice(0, work.tools.length - TOOL_MAX);
-  if (/^(?:Edit|Write|MultiEdit|NotebookEdit)$/.test(name)) for (const file of files) addFile(work, file);
+  if (EDIT_TOOL.test(name)) for (const file of files) addFile(work, file);
 }
 
 // isError: 기록이 성공·실패를 알려 주지 않으면 null(모름)이다. 완료를 통과로 읽지 않게 한다.
@@ -97,6 +109,7 @@ function endTool(work, id, { at, isError = null }) {
   tool.done = true;
   delete tool.request;
   tool.isError = isError;
+  if (isError === true) work.edits = work.edits.filter(edit => edit.tool !== id); // 실패한 수정은 파일을 바꾸지 않았다
   tool.endedAt = at;
 }
 
@@ -137,17 +150,19 @@ function applyClaudeWork(work, rec, { cwd = '' } = {}) {
         : commandTarget(input.pattern ?? input.query ?? input.url ?? input.description ?? ''));
       startTool(work, { id: block.id, name: toolName(block.name), target, command: typeof input.command === 'string' ? commandTarget(input.command) : null, files: file ? [file] : [],
         request: input.command ?? input.file_path ?? input.notebook_path ?? input.url ?? input.pattern ?? input.query ?? null, at });
+      if (EDIT_TOOL.test(toolName(block.name))) addEdit(work, input.file_path ?? input.notebook_path, cwd, at, block.id);
     }
   }
 }
 
 // "*** Update File: a.js" — 패치가 그대로 오거나(옛 CLI) JS 문자열 안에 \n으로 묶여 온다(새 CLI의 exec).
-function patchFiles(text, cwd) {
+function patchPaths(text) {
   const value = String(text ?? '');
   const escaped = /\*\*\* Begin Patch\\n/.test(value);
   const regex = escaped ? /\*\*\* (?:Update|Add|Delete) File: ((?:\\\\|[^\\\r\n"'`])+)/g : /\*\*\* (?:Update|Add|Delete) File: ([^\r\n]+)/g;
-  return [...new Set([...value.matchAll(regex)].map(match => shortPath(escaped ? match[1].replace(/\\\\/g, '\\') : match[1], cwd)).filter(Boolean))];
+  return [...value.matchAll(regex)].map(match => (escaped ? match[1].replace(/\\\\/g, '\\') : match[1]).trim());
 }
+const patchFiles = (text, cwd) => [...new Set(patchPaths(text).map(file => shortPath(file, cwd)).filter(Boolean))];
 
 function codexCall(payload, cwd) {
   const input = String(payload.input ?? payload.arguments ?? '');
@@ -177,6 +192,7 @@ function applyCodexWork(work, rec, { cwd = '' } = {}) {
     if (type === 'custom_tool_call' || type === 'function_call') {
       const call = codexCall(payload, cwd);
       startTool(work, { id: payload.call_id, ...call, command: call.name === 'Bash' ? call.target : null, at });
+      if (call.name === 'Edit') for (const file of patchPaths(payload.input ?? payload.arguments)) addEdit(work, file, cwd, at, payload.call_id);
     } else if (type === 'custom_tool_call_output' || type === 'function_call_output') endTool(work, payload.call_id, { at });
     return;
   }
@@ -188,13 +204,13 @@ function applyCodexWork(work, rec, { cwd = '' } = {}) {
     const texts = Array.isArray(item.content) ? item.content.map(part => part?.text).filter(text => typeof text === 'string') : [];
     if (item.type === 'UserMessage') setPrompt(work, texts.map(text => promptText(text)).filter(Boolean).join('\n'), at);
     else if (item.type === 'AgentMessage') setReply(work, texts.join('\n'), at);
-    else if (item.type === 'FileChange' && item.changes && typeof item.changes === 'object') for (const file of Object.keys(item.changes)) addFile(work, shortPath(file, cwd));
+    else if (item.type === 'FileChange' && item.changes && typeof item.changes === 'object') for (const file of Object.keys(item.changes)) { addFile(work, shortPath(file, cwd)); addEdit(work, file, cwd, at); }
   } else if (type === 'task_complete') {
     if (payload.last_agent_message) setReply(work, payload.last_agent_message, at);
     endOpenTools(work, at);
   } else if (type === 'turn_aborted') endOpenTools(work, at);
 }
 
-const snapshotWork = work => ({ prompt: work.prompt, reply: work.reply, pr: work.pr, files: [...work.files], tools: work.tools.map(tool => ({ ...tool })) });
+const snapshotWork = work => ({ prompt: work.prompt, reply: work.reply, pr: work.pr, files: [...work.files], edits: work.edits.map(({ path: file, at }) => ({ path: file, at })), tools: work.tools.map(tool => ({ ...tool })) });
 
 module.exports = { emptyWork, applyClaudeWork, applyCodexWork, snapshotWork, promptText, patchFiles, TEXT_MAX };

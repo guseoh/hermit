@@ -19,7 +19,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert, sleep }) => {
       const ink = rgba(getComputedStyle(node).color); ink[3] *= opacity;
       const a = lum(mix(ink, back)), b = lum(back), ratio = (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
       seen++;
-      if (ratio < 4.5) out.push(ratio.toFixed(2) + ' ' + (node.className || node.tagName) + ' "' + node.textContent.trim().slice(0, 18) + '"');
+      if (ratio < 4.5) out.push(ratio.toFixed(2) + ' ' + (node.className || node.tagName + '<' + (node.closest('[class]')?.className || '')) + (node.closest('[data-shape], [data-state]') ? JSON.stringify({ ...node.closest('[data-shape], [data-state]').dataset }) : '') + ' "' + node.textContent.trim().slice(0, 18) + '"');
     }
     return { seen, low: [...new Set(out)] };
   })()`);

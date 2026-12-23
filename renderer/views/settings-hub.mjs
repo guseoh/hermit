@@ -725,6 +725,13 @@ function diagnosticsRow() {
 function buildWorkspacePane(...fieldsets) {
   const pane = section('workspace', '작업공간 & Worktree', '터미널 목록, 닫은 작업, 작업 기록, 노트, 외부 채팅, 저장된 배치, 폴더별 도구.');
   pane.append(...fieldsets.filter(Boolean).map(node => (node.querySelector('[name=execution-service]') ? onPage('service', node) : node)));
+  // 선택 기능(v3 7단계): 하나씩 켜고 끈다. 꺼진 기능은 화면과 주기 작업에 아무것도 남기지 않는다.
+  const featureBox = window.hermitFeatures;
+  if (featureBox) pane.append(onPage('work', card('선택 기능', ...featureBox.list.map(feature => {
+    const input = toggle(featureBox.isOn(feature.id), on => featureBox.set(feature.id, on), feature.name);
+    input.dataset.feature = feature.id;
+    return row(feature.name, feature.hint, input);
+  }))));
   pane.append(onPage('service', card('문제 진단',...issues.map(([label],i)=>{
     const btn = el('button','','진단');
     btn.type='button';
@@ -945,6 +952,7 @@ function buildWorkspacePane(...fieldsets) {
   };
   const skillControls = el('span', 'settings-hub-inline');
   skillControls.append(skillSummary, installSkillBtn, removeSkillBtn);
+  if (window.hermitKnowledge) pane.append(onPage('connect', card('참고 자료', window.hermitKnowledge.settingsRows())));
   pane.append(onPage('connect', card('외부 PowerShell 연결',
     profileRow,
     row('외부 제어 허용', 'hermit agent·send·close로 터미널에 입력을 보내거나 닫습니다. 끄면 상태 읽기·wait만 됩니다(기본).', externalControl),

@@ -32,7 +32,7 @@ function build() {
   search.oninput = () => { state.query = search.value; pickFirst(); renderList(); };
   dialog.addEventListener('keydown', onKey);
   // close 알림은 늦게 온다. 그사이 다시 열었으면 새로 연 것의 상태를 지우지 않는다.
-  dialog.addEventListener('close', () => { if (!dialog.open) { session++; state = null; } });
+  dialog.addEventListener('close', () => { if (!dialog.open) { session++; state?.refs?.stop(); state = null; } });
   dialog.addEventListener('click', event => { if (event.target === dialog && !state?.busy) dialog.close(); });
   dialog.addEventListener('cancel', event => { if (state?.busy) event.preventDefault(); });
   list.addEventListener('click', event => {
@@ -54,13 +54,14 @@ function folderOptions() {
   return [...new Map(folders.map(folder => [projectKey(folder), folder])).values()];
 }
 async function chooseFolder(value) {
-  if (value !== '__pick__') { state.folder = value; clearProblem(); renderWhere(); return; }
+  if (value !== '__pick__') { state.folder = value; clearProblem(); renderWhere(); renderOptions(null); return; }
   parts.folder.value = state.folder;
   const mine = session, picked = await api.folder().catch(error => { showProblem(error.message); return null; });
   if (mine !== session || !picked) return;
   state.folder = picked;
   clearProblem();
   renderWhere();
+  renderOptions(null);
 }
 
 function flowItems() {
@@ -144,10 +145,18 @@ function optionsFor(item) {
     el('button', { 'aria-pressed': String(state.view === id), data: { view: id }, onclick: () => { state.view = id; renderOptions('view'); } }, name)));
   const request = el('textarea', { rows: '2', maxlength: '8000', placeholder: '비워 두면 빈 대화로 엽니다', 'aria-label': '첫 요청' });
   request.value = state.request;
-  request.oninput = () => { state.request = request.value; };
+  // 참고 자료는 연결한 폴더가 있는 프로젝트에서만, 요청을 글로 보내는 때만 고른다.
+  // 모델을 바꾸는 것 같은 다시 그리기에서는 고른 것을 지킨다.
+  if (state.refsFolder !== state.folder) {
+    state.refs?.stop();
+    state.refsFolder = state.folder;
+    state.refs = state.surface === 'task' ? window.hermitKnowledge?.picker(state.folder) ?? null : null;
+    if (state.request.trim()) state.refs?.update(state.request);
+  }
+  request.oninput = () => { state.request = request.value; state.refs?.update(state.request); };
   return el('div', { class: 'sd-options' }, views, el('div', { class: 'sd-pair' }, modelOptions(item)), el('p', { class: 'sd-model-note', hidden: true }),
     item.provider === 'agy' && state.view === 'chat' ? el('p', { class: 'sd-note' }, 'Antigravity 채팅은 읽기 전용(계획) 권한으로 시작합니다. 파일을 고치려면 터미널로 여세요.') : null,
-    state.surface === 'task' ? field('첫 요청', request) : null, canWorktree(item) ? worktreeCheck() : null);
+    state.surface === 'task' ? field('첫 요청', request) : null, state.refs?.node ?? null, canWorktree(item) ? worktreeCheck() : null);
 }
 function worktreeCheck() {
   const input = el('input', { type: 'checkbox' });
@@ -160,7 +169,7 @@ function renderOptions(focus) {
   if (old && next) old.replaceWith(next);
   noteModel();
   renderStart();
-  parts.list.querySelector(focus === 'view' ? `.sd-options [data-view=${state.view}]` : '.sd-options select[aria-label=모델]')?.focus();
+  if (focus) parts.list.querySelector(focus === 'view' ? `.sd-options [data-view=${state.view}]` : '.sd-options select[aria-label=모델]')?.focus();
 }
 
 // ── 그리기 ──
@@ -242,7 +251,8 @@ async function run() {
   if (!state || state.busy) return;
   const item = current(), mine = session;
   if (!item) return;
-  const { folder, view, model, effort } = state, target = area(), request = state.surface === 'task' ? state.request.trim() : '';
+  const { folder, view, model, effort, onStarted } = state, target = area(), typed = state.surface === 'task' ? state.request.trim() : '';
+  const request = typed && item.kind === 'agent' ? typed + (state.refs?.text() ?? '') : typed;
   const worktree = state.worktree && canWorktree(item);
   clearProblem();
   busy('확인하는 중…');
@@ -254,14 +264,16 @@ async function run() {
     // worktree는 만드는 데 실패할 수 있어 창을 열어 둔 채 만든다.
     if (worktree || (item.kind === 'agent' && view === 'terminal' && request)) {
       busy(worktree ? 'worktree 만드는 중…' : '여는 중…');
-      if (item.kind === 'agent') await window.createPipelineTaskSession({ name: request ? request.split(/\r?\n/, 1)[0].slice(0, 60) : `${projectNameOf(folder)} · ${item.name}`, provider: item.provider, cwd: folder, prompt: request || undefined, worktree, model, effort, area: target });
-      else await openWorktreeTerminal({ folder, launcher: 'shell', area: target });
+      const made = item.kind === 'agent' ? await window.createPipelineTaskSession({ name: request ? request.split(/\r?\n/, 1)[0].slice(0, 60) : `${projectNameOf(folder)} · ${item.name}`, provider: item.provider, cwd: folder, prompt: request || undefined, worktree, model, effort, area: target })
+        : await openWorktreeTerminal({ folder, launcher: 'shell', area: target });
+      onStarted?.(made);
       if (mine === session) dialog.close();
       currentPane()?.terminal?.focus();
       return;
     }
     dialog.close();
-    await launch(item, { folder, view, model, effort, request, target });
+    const made = await launch(item, { folder, view, model, effort, request, target });
+    if (['agent', 'shell', 'external'].includes(item.kind)) onStarted?.(made);
   } catch (error) {
     if (mine === session) showProblem(window.ipcMessage?.(error) ?? error.message); else window.report?.(error);
   } finally { if (mine === session && state) busy(''); }
@@ -296,12 +308,13 @@ function onKey(event) {
   else if (event.key === 'Enter') { event.preventDefault(); if (!event.repeat) run(); }
 }
 
-export function open({ surface = 'task', area: target = workAreaFor(), folder = null } = {}) {
+// onStarted: 시작한 터미널·탭을 돌려준다(작업에 세션을 붙일 때). title: 창 제목을 바꾼다.
+export function open({ surface = 'task', area: target = workAreaFor(), folder = null, title = null, onStarted = null } = {}) {
   if (!dialog) build();
   if (dialog.open) return;
   session++;
-  state = { surface, area: target, folder: folder ?? areaFolder(target) ?? workFolder() ?? null, query: '', choice: 'agent:' + prefs.agent, view: prefs.view, model: null, effort: null, request: '', worktree: false, catalog: null, allShells: false, busy: '', groups: [], hiddenShells: 0, recheck: false };
-  parts.title.textContent = surface === 'tab' ? '새 탭' : '새 작업';
+  state = { surface, onStarted, area: target, folder: folder ?? areaFolder(target) ?? workFolder() ?? null, query: '', choice: 'agent:' + prefs.agent, view: prefs.view, model: null, effort: null, request: '', worktree: false, catalog: null, allShells: false, busy: '', groups: [], hiddenShells: 0, recheck: false };
+  parts.title.textContent = title ?? (surface === 'tab' ? '새 탭' : '새 작업');
   parts.search.value = '';
   parts.search.placeholder = surface === 'tab' ? '에이전트, 셸, 도구 찾기' : '에이전트, 셸, 워크플로 찾기';
   parts.search.setAttribute('aria-label', parts.search.placeholder);

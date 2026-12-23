@@ -251,6 +251,8 @@ contextBridge.exposeInMainWorld('workbench', {
   conversationDelete: id => ipcRenderer.invoke('conversation-delete', id),
   transcriptList: () => ipcRenderer.invoke('transcript-list'),
   transcriptRead: spec => ipcRenderer.invoke('transcript-read', spec),
+  knowledgeSearch: spec => ipcRenderer.invoke('knowledge-search', spec),
+  instructionTrace: spec => ipcRenderer.invoke('instruction-trace', spec),
   // ── Stage C 트랙 1 끝 ──
   // ── Stage C 트랙 2(worktree) ──
   worktreeSetupPreview: cwd => ipcRenderer.invoke('worktree-setup-preview', cwd),

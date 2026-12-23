@@ -7,6 +7,8 @@ import { attentionLabel, runNeeds, runSummary, stepGlyph } from '../core/run-att
 import { stepsOf } from '../core/task-graph.mjs';
 import { createProjectSummaryScheduler } from '../core/sidebar-model.mjs';
 import { sameFolderWorking } from '../core/control-model.mjs';
+import { editOverlaps } from '../core/edit-overlap.mjs';
+import { workSummary } from '../core/work-groups.mjs';
 import { createBroadcast } from './broadcast.mjs';
 import { ciTag } from '../core/pull-model.mjs';
 import { lineCountText, summaryOf } from '../core/review-rules.mjs';
@@ -50,6 +52,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const { cwd, snapshot } = event.detail ?? {};
     if (snapshot?.totals) summaries.accept(cwd, summaryOf(snapshot));
   });
+  document.addEventListener('hermit-features-change', () => window.scheduleTerminalList?.());
   document.addEventListener('hermit-agent-hook', event => {
     if (!['done', 'failed'].includes(event.detail?.state)) return;
     const item = event.detail.pane && typeof paneItem === 'function' ? paneItem(event.detail.pane) : null;
@@ -117,6 +120,25 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const lines = 1 + (parts.now && root.dataset.width !== 'narrow' ? 1 : 0) + (strip ? 1 : 0) + (parts.meta ? 1 : 0);
     return { ...parts, lines };
   }
+  // 같은 파일 수정 경고(v3 6.3): 두 세션 모두의 이름 옆에 보인다. 막지는 않는다.
+  let overlaps = new Map();
+  const overlapLines = item => (overlaps.get(item.id) ?? []).map(edit => {
+    const names = edit.others.map(id => terminalItemsNow.find(other => other.id === id)).filter(Boolean).map(title);
+    return `${edit.file.split(/[\\/]/).slice(-2).join('/')} · ${names.join(', ')}${edit.sure ? '' : ' (추정)'}`;
+  });
+  function overlapMark(item) {
+    const lines = overlapLines(item);
+    return lines.length ? el('span', { class: 'sn-overlap', role: 'img', title: '10분 안에 다른 세션도 같은 파일을 고쳤습니다\n' + lines.join('\n'), 'aria-label': `같은 파일 수정 ${lines.length}개` }, icon('alert')) : null;
+  }
+  function overlapTag(group) {
+    const files = new Map();
+    for (const item of group.items) for (const edit of overlaps.get(item.id) ?? []) files.set(edit.file.toLowerCase(), edit);
+    if (!files.size) return null;
+    const guess = [...files.values()].every(edit => !edit.sure);
+    return el('button', { class: 'sn-tag', data: { act: 'overlap', tone: 'waiting' }, 'aria-haspopup': 'menu', title: '두 세션이 10분 안에 같은 파일을 고쳤습니다. 서로의 변경을 덮어쓰지 않았는지 확인하세요\n' + [...files.values()].map(edit => edit.file).join('\n') }, icon('alert'), `같은 파일 ${files.size}${guess ? ' 추정' : ''}`);
+  }
+  let terminalItemsNow = [];
+
   function row(item, { dense = false, project = false, kind = '' } = {}) {
     const key = 'row:' + item.id;
     rows.set(key, { item });
@@ -132,7 +154,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       'aria-label': [name, info.name, info.time, item.project].filter(Boolean).join(', ') },
       el('span', { class: 'sn-mark' }, mark(item.agent, { chat: Boolean(item.isChat) })),
       el('span', { class: 'sn-body' },
-        el('span', { class: 'sn-name' }, name),
+        el('span', { class: 'sn-name' }, name, overlapMark(item)),
         text ? el('span', { class: 'sn-now' }, text) : null,
         shape === 'plain' ? null : picked ? picked.strip : lane(item) ?? (project ? null : el('span', { class: 'sn-now' }, now || info.name)),
         picked?.meta),
@@ -191,6 +213,34 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     return nodes;
   }
+  // 작업 하나에 붙은 세션들: 이름 · 세션 수와 상태, 펼치면 역할과 함께 한 줄씩.
+  const worksClosed = new Set();
+  function workBox(workId, members) {
+    const key = 'work:' + workId;
+    const name = window.hermitWorkGroups.nameOf(workId, members), { total, counts, top } = workSummary(members, statusOf);
+    rows.set(key, { workId, members });
+    const open = !worksClosed.has(workId);
+    const states = counts.map(([state, count]) => `${window.hermitStateNames.stateName(state === 'waiting' ? 'input' : state)} ${count}`);
+    const box = el('div', { class: 'sn-run sn-work', role: 'listitem', data: { key, state: top } },
+      el('div', { class: 'sn-row', data: { shape: 'plain', state: top } },
+        el('button', { class: 'sn-row-main', data: { act: 'work' }, 'aria-expanded': String(open), title: [name, `세션 ${total}개`, ...states, '누르면 세션을 펼치거나 접습니다'].join('\n'), 'aria-label': [name, `세션 ${total}개`, ...states].join(', ') },
+          el('span', { class: 'sn-mark' }, icon('layers')),
+          el('span', { class: 'sn-body' }, el('span', { class: 'sn-name' }, el('span', { class: 'sn-text' }, name), el('small', {}, `세션 ${total}`))),
+          el('span', { class: 'sn-when' }, open ? null : counts.map(([state, count]) => el('span', { class: 'sn-count', data: { state } }, window.hermitGlyphs?.stateIconSvg(state, { size: 12 }), String(count))))),
+        el('button', { class: 'nx-icon sn-more', data: { act: 'work-menu' }, title: name + ' 메뉴', 'aria-label': name + ' 메뉴', 'aria-haspopup': 'menu' }, icon('more'))));
+    if (open) for (const item of members) {
+      const itemKey = 'row:' + item.id, role = window.hermitWorkGroups.roleName(window.hermitWorkGroups.roleOf(item)), label = title(item), info = when(item);
+      rows.set(itemKey, { item });
+      box.append(el('div', { class: 'sn-row sn-stage', data: { key: itemKey, shape: 'stage', state: info.state, current: isCurrent(item) || null, unseen: item.unseen || null, terminalRow: item.id } },
+        el('button', { class: 'sn-row-main', data: { act: 'go' }, 'aria-current': isCurrent(item) ? 'true' : null, title: [label, nowText(item, runOf(item)), item.cwd].filter(Boolean).join('\n'), 'aria-label': [role, label, info.name, info.time].filter(Boolean).join(', ') },
+          el('span', { class: 'sn-mark' }, mark(item.agent, { chat: Boolean(item.isChat) })),
+          el('span', { class: 'sn-body' }, el('span', { class: 'sn-name' }, role ? el('small', { class: 'sn-role' }, role) : null, el('span', { class: 'sn-text' }, label), overlapMark(item))),
+          whenEl(item)),
+        el('button', { class: 'nx-icon sn-more', data: { act: 'more' }, title: label + ' 메뉴', 'aria-label': label + ' 메뉴', 'aria-haspopup': 'menu' }, icon('more'))));
+    }
+    return box;
+  }
+
   // 묶음 안의 줄: 같은 실행의 터미널은 하나로 모은다.
   function bundle(items, { idleKey, dense, filtering }) {
     const nodes = [], shapes = [], placed = new Set(), loose = [];
@@ -206,12 +256,27 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     // 오래전에 끝난 파이프라인은 유휴 줄과 함께 접는다. 지금 고른 터미널이 들어 있으면 접지 않는다.
     const settled = filtering ? [] : [...found.values()].filter(group => !group.items.some(isCurrent) && runSettled(group.run, group.items));
     for (const group of settled) found.delete(group.run.id);
-    const split = filtering ? { shown: loose, idle: [] } : splitIdle(loose, isCurrent);
+    // 같은 작업의 세션은 한 묶음으로. 모두 쉬고 있으면 묶지 않고 유휴로 접는다.
+    const works = window.hermitWorkGroups?.groups(loose) ?? new Map();
+    for (const [id, members] of works) {
+      if (!filtering && members.every(item => statusOf(item) === 'idle' && !isCurrent(item) && !item.unseen)) { works.delete(id); continue; }
+      for (const item of members) loose.splice(loose.indexOf(item), 1);
+    }
+    const split = filtering ? { shown: loose, idle: [] } : splitIdle(loose, item => isCurrent(item) || overlaps.has(item.id)); // 경고가 붙은 줄은 접지 않는다
     // 접을 것이 파이프라인뿐이어도 유휴 하나를 함께 넣어 줄 수를 아낀다.
     const idle = settled.length && !split.idle.length ? loose.filter(item => statusOf(item) === 'idle' && !isCurrent(item) && !item.unseen) : split.idle;
     const shown = loose.filter(item => !idle.includes(item));
     const opened = idleOpen.has(idleKey);
     for (const item of items) {
+      const work = [...works].find(([, members]) => members.includes(item));
+      if (work) {
+        if (placed.has(work[0])) continue;
+        placed.add(work[0]);
+        const node = workBox(...work);
+        nodes.push(node);
+        shapes.push('plain', ...Array(node.childElementCount - 1).fill('stage'));
+        continue;
+      }
       const group = [...found.values()].find(entry => entry.items.includes(item));
       if (group) {
         if (placed.has(group.run.id)) continue;
@@ -291,7 +356,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const summary = group.folder ? summaries.get(group.folder) : null;
     const branch = head?.branch || summary?.branch || '';
     const counts = countedGroups.map(state => [state, group.items.filter(item => statusOf(item) === state).length]).filter(([, count]) => count);
-    const tags = !folded && group.items.length ? [branch ? el('span', { class: 'sn-tag', title: '브랜치 ' + branch + (summary?.hasUpstream && (summary.ahead || summary.behind) ? `\n앞섬 ${summary.ahead} · 뒤처짐 ${summary.behind}` : '') }, icon('branch'), el('span', {}, branch)) : null, sharedTag(group), prTag(group)].filter(Boolean) : [];
+    const tags = !folded && group.items.length ? [branch ? el('span', { class: 'sn-tag', title: '브랜치 ' + branch + (summary?.hasUpstream && (summary.ahead || summary.behind) ? `\n앞섬 ${summary.ahead} · 뒤처짐 ${summary.behind}` : '') }, icon('branch'), el('span', {}, branch)) : null, overlapTag(group) ?? sharedTag(group), prTag(group)].filter(Boolean) : [];
     const body = bundle(folded ? [] : group.items, { idleKey: group.metaKey, dense: false, filtering });
     const todos = folded || filtering ? [] : todoNodes(group);
     const children = group.items.length + (group.folder ? window.hermitTodos?.list(group.folder).length ?? 0 : 0);
@@ -479,6 +544,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const prefsNow = window.hermitTerminalModel.listPrefs.get();
     const items = window.hermitTerminalModel.filterTerminals(all, prefsNow);
     rows = new Map();
+    terminalItemsNow = all;
+    overlaps = window.hermitFeatures?.isOn('editOverlap') ? editOverlaps(all.map(item => ({ id: item.id, cwd: item.cwd, run: runOf(item) }))) : new Map();
     const entries = renderNeed(all);
     if (document.body.dataset.left === 'rail') renderRail(items, entries);
     if (!history) {
@@ -530,10 +597,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     list.scrollTop = 0;
     tasksSidebar();
   }
+  // 이름을 고칠 글자만. 옆에 붙은 역할·세션 수는 뺀다.
+  const nameEl = node => { const row = node.closest('.sn-row'); return row.querySelector('.sn-text') ?? row.querySelector('.sn-name'); };
   const acts = {
     view: button => setView(button.dataset.view),
     go: (button, entry) => entry.item && go(entry.item),
-    more: (button, entry) => { const rect = button.getBoundingClientRect(); showTerminalMenu(entry.item, rect.right - 200, rect.bottom + 2, button.closest('.sn-row').querySelector('.sn-name')); },
+    more: (button, entry) => { const rect = button.getBoundingClientRect(); showTerminalMenu(entry.item, rect.right - 200, rect.bottom + 2, nameEl(button)); },
     restart: (button, entry) => { button.disabled = true; return Promise.resolve(restart(entry.item)).finally(() => { button.disabled = false; }); },
     reopen: (button, entry) => chooseTask(entry.task),
     'task-menu': (button, entry) => { const rect = button.getBoundingClientRect(); showContextMenu(window.hermitTaskMeta?.taskMenuItems(entry.task) ?? [['다시 열기', () => chooseTask(entry.task)]], rect.right - 200, rect.bottom + 2, entry.task.name); },
@@ -553,6 +622,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       return openReview('github');
     },
     shared: (button, entry) => { const rect = button.getBoundingClientRect(); showContextMenu(entry.group.items.filter(item => sameFolderWorking(entry.group.items, item.cwd, item.id).length && sameFolderWorking([item], item.cwd).length).map(item => [title(item), () => go(item)]), rect.left, rect.bottom + 2, '같은 폴더에서 함께 도는 작업'); },
+    overlap: (button, entry) => {
+      const rect = button.getBoundingClientRect();
+      showContextMenu(entry.group.items.filter(item => overlaps.has(item.id)).flatMap(item => [[title(item), () => go(item)], ...overlapLines(item).slice(0, 6).map(line => ['  ' + line, null, true])]), rect.left, rect.bottom + 4, '같은 파일을 고친 세션');
+    },
+    work: (button, entry) => { if (worksClosed.has(entry.workId)) worksClosed.delete(entry.workId); else worksClosed.add(entry.workId); tasksSidebar(); },
+    'work-menu': (button, entry) => {
+      const rect = button.getBoundingClientRect(), label = nameEl(button);
+      const add = window.hermitWorkGroups.menu(entry.members[0])[1].slice(0, 3);
+      showContextMenu([['이름 바꾸기', () => editInline(label, name => window.hermitWorkGroups.rename(entry.workId, name))], null, ...add], rect.right - 200, rect.bottom + 2, '작업');
+    },
     'need-more': () => { needAll = !needAll; tasksSidebar(); },
     'need-go': button => { const entry = needRows.get(button.closest('.sn-need-row').dataset.key); if (entry.item) return go(entry.item); if (entry.flow) { window.openOrchestration?.(); return window.hermitOrchestrationView?.reveal?.(entry.flow.id); } return window.hermitDagView?.show?.(entry.dagRun?.id); },
     'need-approve': button => { const { dagRun, dagNode } = needRows.get(button.closest('.sn-need-row').dataset.key); button.disabled = true; if (!window.hermitDag?.approveGate?.(dagRun.id, dagNode.id, dagNode.attempt)) window.toast?.('이미 처리됐거나 상태가 바뀌었습니다.', { kind: 'warn' }); tasksSidebar(); },
@@ -581,7 +660,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (!button || button.closest('[data-live]') && !button.dataset.act) return;
     const act = acts[button.dataset.act];
     if (!act) return;
-    const holder = button.closest('[data-key^="row:"], [data-key^="step:"], [data-key^="run:"], [data-key^="closed:"], [data-key^="todo:"], [data-key^="proj:"]');
+    const holder = button.closest('[data-key^="row:"], [data-key^="step:"], [data-key^="run:"], [data-key^="work:"], [data-key^="closed:"], [data-key^="todo:"], [data-key^="proj:"]');
     const entry = holder ? rows.get(holder.dataset.key) : null;
     if (holder && !entry) return;
     Promise.resolve().then(() => act(button, entry)).catch(window.report);
@@ -594,7 +673,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const entry = rows.get(line.dataset.key === 'head' ? line.parentElement.dataset.key : line.dataset.key);
     if (!entry) return;
     event.preventDefault();
-    if (entry.item) showTerminalMenu(entry.item, event.clientX, event.clientY, line.querySelector('.sn-name'));
+    if (entry.item) showTerminalMenu(entry.item, event.clientX, event.clientY, nameEl(line));
     else if (entry.task) showContextMenu(window.hermitTaskMeta?.taskMenuItems(entry.task) ?? [], event.clientX, event.clientY, entry.task.name);
     else if (entry.group?.folder) showProjectMenu(entry.group.metaKey, entry.group.folder, entry.group.label, event.clientX, event.clientY);
   });
@@ -617,7 +696,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   // 위·아래·Home·End로 줄을 옮기고, Alt+Shift+위·아래로 순서를 바꾼다(끌기와 같은 일).
   list.addEventListener('keydown', event => {
     if (event.altKey && event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) { if (reorderByKey(event.target, event.key === 'ArrowDown')) event.preventDefault(); return; }
-    if (event.key === 'F2') { const line = event.target.closest('.sn-row'); const entry = rows.get(line?.dataset.key); if (entry?.item && !entry.item.isChat) { event.preventDefault(); editInline(line.querySelector('.sn-name'), name => entry.item.task ? renameTask(entry.item.task, name) : renameTab(entry.item.tab, name)); } return; }
+    if (event.key === 'F2') { const line = event.target.closest('.sn-row'); const entry = rows.get(line?.dataset.key); if (entry?.item && !entry.item.isChat) { event.preventDefault(); editInline(nameEl(line), name => entry.item.task ? renameTask(entry.item.task, name) : renameTab(entry.item.tab, name)); } return; }
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) || event.altKey || event.ctrlKey || event.target.matches('input')) return;
     const buttons = [...list.querySelectorAll('.sn-row-main, .sn-head-main, .sn-fold')].filter(node => node.offsetParent);
     const at = buttons.indexOf(event.target.closest('.sn-row-main, .sn-head-main, .sn-fold'));

@@ -176,6 +176,8 @@ export function rowEntries(item, labelElement) {
     pr.pullRequest && ['PR #' + pr.pullRequest.number + ' 열기', () => window.hermitReviewHeader.goPullRequest(task)],
     pr.prFeedback && ['PR 피드백을 터미널에 붙여넣기', () => sendPullRequestFeedback(task)],
     task && ['웹 채팅', [...(window.hermitChat?.chatMenuEntries(task) ?? []), ['클립보드의 채팅 주소 연결', () => window.hermitChat?.linkFromClipboard(task)]]],
+    window.hermitWorkGroups?.menu(item) ?? undefined,
+    window.hermitSessionSleep?.menu(item),
     task && ['정리', window.hermitTaskMeta?.organizeItems(task) ?? []],
     folderMenu(item.cwd),
     null,

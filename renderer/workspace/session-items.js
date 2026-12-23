@@ -77,16 +77,16 @@ function terminalItems() {
       id: 'task:' + task.id, pane: null, tab, task, cwd: task.cwd, agent: task.provider || 'shell',
       project: projectNameOf(projectFolder), projectFolder, branch: task.worktree?.branch ?? '',
       location: terminalLocation(tab), name: task.name,
-      state: 'idle', text: '열지 않음', since: task.activeAt ?? task.createdAt ?? null, timeKind: 'activity', signalAt: 0
+      state: 'idle', text: tab.slept ? '재움' : '열지 않음', since: task.activeAt ?? task.createdAt ?? null, timeKind: 'activity', signalAt: 0
     });
   }
   // F10: 아직 띄우지 않은 셸 탭도 줄로 보인다(누르면 그때 뜬다).
   for (const tab of workAreaTabList()) {
-    if (!tab.shellEntry) continue;
+    if (!tab.shellEntry && !(tab.slept && tab.historyPlaceholder)) continue;
     const head = gitHeadFor(tab.cwd), projectFolder = folderProject(tab.cwd, head);
-    items.push({ id: 'tab:' + (tab.shellEntry.historyId ?? tab.cwd + tab.name), pane: null, tab, task: null, cwd: tab.cwd, agent: 'shell',
+    items.push({ id: 'tab:' + (tab.shellEntry?.historyId ?? tab.historyId ?? tab.cwd + tab.name), pane: null, tab, task: null, cwd: tab.cwd, agent: tab.historyMeta?.provider ?? 'shell',
       project: projectNameOf(projectFolder), projectFolder, branch: head?.branch ?? '', location: terminalLocation(tab), name: tab.name,
-      state: 'idle', text: '열지 않음', since: null, timeKind: 'activity', signalAt: 0 });
+      state: 'idle', text: tab.slept ? '재움' : '열지 않음', since: tab.slept ?? null, timeKind: 'activity', signalAt: 0 });
   }
   items.push(...chatItems());
   const distinguished = model.distinguish(items);

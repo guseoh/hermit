@@ -4,6 +4,7 @@ import { el, icon, morphChildren } from '../ui/morph.mjs';
 import { spanText, toolText } from '../core/side-model.mjs';
 import * as resultModel from '../core/result-model.mjs';
 import { verificationLine } from './review-header.mjs';
+import { handleInstructionAct } from './instruction-box.mjs';
 import { conflictPrompt, mergeBlocker, mergeMethodNames, pullStep } from '../core/pull-model.mjs';
 
 const ago = at => (Number.isFinite(at) ? spanText(Date.now() - at, { ago: true }) : '');
@@ -71,6 +72,7 @@ export function handleRunAct(event, item, redraw) {
   const button = event.target.closest('[data-act]');
   if (!button || !item) return;
   const act = button.dataset.act;
+  if (handleInstructionAct(act, item, redraw)) return;
   if (act === 'restart') { button.disabled = true; Promise.resolve(window.hermitSidePanel.restart(item)).catch(window.report).finally(redraw); }
   else if (act === 'verify') window.hermitReviewHeader.verify(item.task, button);
   else if (act === 'pr') window.hermitReviewHeader.goPullRequest(item.task);

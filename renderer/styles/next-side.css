@@ -95,6 +95,8 @@
 #side-next .sn-row[data-shape=plain] .sn-when, #side-next .sn-row[data-shape=stage] .sn-when { align-self: center; margin-top: 0; }
 #side-next .sn-row[data-shape=selected] .sn-when { margin-top: 0; }
 #side-next .sn-row:is([data-current], [data-shape=selected], :hover) .sn-when { color: var(--ink-secondary); }
+/* 고른 줄은 바탕이 짙어 밝은 화면에서 한 단계 진한 글자를 쓴다. */
+#side-next .sn-row[data-current] .sn-when { color: color-mix(in srgb, var(--ink-primary) 80%, transparent); }
 #side-next .sn-meta { display: flex; gap: 9px; overflow: hidden; color: var(--ink-muted); font-size: var(--text-3xs); line-height: 13px; white-space: nowrap; }
 #side-next .sn-meta [data-tone=done] { color: var(--state-done); }
 #side-next .sn-meta [data-tone=failed] { color: var(--state-failed); }
@@ -114,6 +116,9 @@
 #side-next .sn-steps b[data-k=work] { background: var(--lane-work); }
 #side-next .sn-steps b[data-k=wait] { background: var(--lane-wait); }
 #side-next .sn-steps b[data-k=fail] { background: var(--lane-fail); }
+#side-next .sn-overlap { display: inline-flex; flex: none; margin-left: 5px; color: var(--state-waiting); vertical-align: -1px; }
+#side-next .sn-overlap .workbench-icon { width: 11px; height: 11px; }
+#side-next .sn-role { margin: 0 6px 0 0; color: var(--ink-muted); }
 #side-next .sn-stage > .sn-row-main { padding-left: 28px; }
 #side-next .sn-stage { border-top: 0; }
 #side-next .sn-stage::before { content: ''; position: absolute; left: 19px; top: 0; width: 8px; height: 17px; border-left: 1px solid var(--line-strong); border-bottom: 1px solid var(--line-strong); border-bottom-left-radius: 4px; }

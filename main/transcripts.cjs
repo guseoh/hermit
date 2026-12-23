@@ -264,7 +264,15 @@ function createTranscripts({ claudeDir, codexHome } = {}) {
     return { provider, id, updatedAt: Math.round(stat.mtimeMs), size: stat.size, ...builder.finish() };
   }
 
-  return { list, read };
+  /** 대화 하나의 파일만 찾는다. 목록을 만들지 않으므로 기록이 많아도 빠르다. 없으면 null. */
+  async function locate({ provider, id } = {}) {
+    if (!Object.hasOwn(WANTED, provider) || !ID_RE.test(String(id ?? ''))) return null;
+    const same = (provider === 'claude' ? await claudeFiles() : await codexFiles()).filter(entry => entry.id === id);
+    const dated = await Promise.all(same.map(async entry => ({ file: entry.file, at: (await fs.stat(entry.file).catch(() => null))?.mtimeMs ?? 0 })));
+    return dated.sort((a, b) => b.at - a.at)[0]?.file ?? null;
+  }
+
+  return { list, read, locate };
 }
 
 module.exports = { createTranscripts, createBuilder, userText };

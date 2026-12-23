@@ -238,7 +238,7 @@ async function viewSavedHistory(id, name, area) {
   window.hermitTextViewer.open({ title: name, source: '이전 세션 기록 · ' + restore.historyStamp(saved.savedAt), text: saved.text, area: area ?? workAreaFor() });
 }
 
-function createHistoryPlaceholder(entry, saved, area) {
+function createHistoryPlaceholder(entry, saved, area, { wake = false } = {}) {
   const restore = window.hermitRestoreHistory;
   const provider = saved.provider;
   const cwd = saved.cwd || entry.cwd;
@@ -274,6 +274,11 @@ function createHistoryPlaceholder(entry, saved, area) {
     removeWorkAreaTab(tab);
     renderWorkArea(target);
   };
+  if (wake) tab.onShow = () => {
+    if (!tab.workArea || tab.opening) return;
+    tab.opening = true;
+    replace({ id: saved.sessionId }).catch(report).finally(() => { tab.opening = false; });
+  };
   for (const action of restore.restoreActions(saved)) {
     if (action === 'resume') {
       const resume = button('대화 재개', () => replace({ id: saved.sessionId }).catch(report));
@@ -285,6 +290,28 @@ function createHistoryPlaceholder(entry, saved, area) {
   host.append(tile, title, detail, divider, actions);
   attachWorkAreaTab(tab, area, false);
   return tab;
+}
+
+// 재우기(renderer/agents/session-sleep.mjs): 에이전트를 끝내고 같은 자리에 자리 표시를 둔다. 볼 때 같은 대화로 이어 연다.
+// 기록 저장과 재워도 되는지는 부르는 쪽이 먼저 확인한다. 초점과 앞에 둔 탭은 바꾸지 않는다.
+async function putToSleep(pane, conversationId) {
+  const { tab } = pane, area = tab.workArea, task = tab.task ?? null;
+  if (!area || area.current === tab) return false;
+  const order = area.tabOrder.indexOf(tab), historyId = historyIdFor(tab), cwd = pane.promptDirectory || pane.cwd;
+  const saved = { provider: pane.launcher, sessionId: conversationId, cwd, name: tab.customName || tab.name, savedAt: Date.now(), text: window.paneHistoryText(pane) };
+  const entry = { type: 'shell', cwd, launcher: pane.launcher, profileId: tab.profileId, historyId, ...(tab.customName ? { customName: tab.customName } : {}) };
+  if (task) { if (task.provider === 'claude') task.sessionId = conversationId; else task.threadId = conversationId; persist(); }
+  if (!await closeTab(tab, { confirm: false })) return false;
+  savedHistoryIds.add(historyId);
+  if (task) Object.assign(runtime(task), { pane: null, tuiState: undefined });
+  const next = task ? createSessionPlaceholder(task, area) : createHistoryPlaceholder(entry, saved, area, { wake: true });
+  next.slept = Date.now();
+  const others = area.tabOrder.filter(item => item !== next);
+  area.tabOrder = [...others.slice(0, order), next, ...others.slice(order)];
+  renderWorkArea(area);
+  onWorkspaceLayoutChanged?.();
+  window.scheduleTerminalList?.();
+  return true;
 }
 
 // F10: 가려진 일반 셸은 자리만 잡아 두고(프로세스 0개), 처음 볼 때 한 번만 띄운다. 탭 순서·이름·기록 ID는 그대로 잇는다.
