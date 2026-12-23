@@ -380,7 +380,7 @@ function syncTabOverflow(strip) {
 }
 function tabOverflowObserver() {
   if (typeof ResizeObserver !== 'function') return null;
-  return (window.__hermitTabOverflowObserver ??= new ResizeObserver(entries => { for (const entry of entries) syncTabOverflow(entry.target); }));
+  return (window.__hermitTabOverflowObserver ??= new ResizeObserver(entries => { for (const entry of entries) revealActiveWorkTab(entry.target); }));
 }
 
 function orderedAreaTabs(area) {

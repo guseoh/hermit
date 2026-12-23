@@ -11,7 +11,18 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     dock.className = 'approval-dock';
     dock.setAttribute('aria-label', '에이전트 승인 대기');
     dock.hidden = true;
-    mainEl.prepend(dock);
+    // 터미널 아래에 둔다. 맨 위에 두면 상단 줄(브랜드·창 단추)이 단추를 덮어 누를 수 없었다(F-02).
+    const tree = document.getElementById('panel-tree');
+    if (tree) tree.after(dock);
+    else mainEl.append(dock);
+    // 오른쪽 아래 알림이 단추를 덮지 않게, 바가 보이는 동안 알림을 그 위로 올린다.
+    const clearNotices = () => document.documentElement.style.setProperty('--approval-dock-clear',
+      (dock.hidden ? 0 : Math.max(0, Math.round(mainEl.getBoundingClientRect().bottom - dock.getBoundingClientRect().top))) + 'px');
+    if (typeof ResizeObserver === 'function') {
+      const observer = new ResizeObserver(clearNotices);
+      observer.observe(dock);
+      observer.observe(mainEl);
+    }
 
     // 같은 waiting 세대에서 사용자가 ×로 숨긴 기록(paneId:waitSeq). 다음 세대가 오면 다시 보인다.
     const dismissed = new Set();

@@ -167,6 +167,27 @@ test('다음 주의 터미널: 실패 → 대기 → 안 본 완료 순으로 �
   assert.equal(nextAttention(null, null), null);
 });
 
+test('F-22 createFixedOrder: 상태 여덟 가지를 모두 돌려도 만든 순서 그대로이고, 잠든 작업을 열어도 같은 자리다', async () => {
+  const { createFixedOrder } = await load();
+  const fixed = createFixedOrder();
+  const ids = items => items.map(item => item.id);
+  const task = (id, createdAt) => ({ id, createdAt });
+  const make = state => [
+    { id: 'p2', state: 'idle', task: task('t2', 200) },
+    { id: 'shell', state: 'idle', signalAt: 5 },
+    { id: 'p1', state, signalAt: 9999, task: task('t1', 100) },
+    { id: 'task:t3', state: 'idle', task: task('t3', 300) }
+  ];
+  const first = ids(fixed(make('idle'), 1000));
+  assert.deepEqual(first, ['p1', 'p2', 'task:t3', 'shell']);
+  for (const state of ['waiting', 'failed', 'done', 'working', 'running', 'starting', 'idle', undefined]) {
+    assert.deepEqual(ids(fixed(make(state), 2000)), first, String(state));
+  }
+  // 잠든 작업(t3)을 열면 항목 ID가 패인 ID로 바뀌고 목록 앞쪽에서 오지만 자리는 그대로다. 새 셸은 맨 뒤.
+  const opened = [{ id: 'new', state: 'idle' }, { id: 'p3', state: 'working', task: task('t3', 300) }, ...make('waiting').slice(0, 3)];
+  assert.deepEqual(ids(fixed(opened, 3000)), ['p1', 'p2', 'p3', 'shell', 'new']);
+});
+
 test('B8 createSortStabilizer: 상태가 바뀔 때 700ms 안에 행이 다시 정렬되지 않고, 700ms 유지 후 상태순(유휴 맨 아래)으로 정렬된다', async () => {
   const { createSortStabilizer, SORT_DWELL_MS } = await load();
   assert.equal(SORT_DWELL_MS, 700);

@@ -89,7 +89,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       inboxBtn.className = 'ghost sidebar-inbox-toggle';
       attention.after(inboxBtn);
     }
-    window.hermitInbox?.syncFromItems?.(items);
     const inboxCounts = window.hermitInbox?.counts?.() ?? { badgeEvents: total };
     const inboxOpen = Boolean(window.hermitInbox?.isOpen?.());
     if (inboxBtn.hidden !== !inboxOpen) inboxBtn.hidden = !inboxOpen;

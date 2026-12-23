@@ -148,11 +148,14 @@ test('Stage 1 글로벌 상태바 다이어트: pickSummaryUsage 및 statusbar-c
     codex: { status: 'ok', session: { usedPercent: 82 } },
     agy: { status: 'ok', session: { usedPercent: 20 } }
   };
+  // 지금 터미널이 Claude여도 더 부족한 Codex(18% 남음)를 보인다(F-21).
   assert.deepEqual(pickSummaryUsage(['claude', 'codex', 'agy'], entries, 'claude'), {
-    primary: 'claude',
+    primary: 'codex',
     othersCount: 2,
-    otherSeverity: 'warn'
+    otherSeverity: 'normal'
   });
+  // 위험한 정도가 같으면 지금 터미널의 에이전트가 먼저다.
+  assert.equal(pickSummaryUsage(['claude', 'agy'], entries, 'agy').primary, 'agy');
   assert.deepEqual(pickSummaryUsage(['claude', 'codex', 'agy'], entries, null), {
     primary: 'codex',
     othersCount: 2,
@@ -160,14 +163,17 @@ test('Stage 1 글로벌 상태바 다이어트: pickSummaryUsage 및 statusbar-c
   });
   assert.deepEqual(
     pickSummaryUsage(['claude', 'agy'], { claude: { status: 'ok', session: { usedPercent: 30 } }, agy: { status: 'exhausted' } }, 'claude'),
-    { primary: 'claude', othersCount: 1, otherSeverity: 'critical' }
+    { primary: 'agy', othersCount: 1, otherSeverity: 'normal' }
   );
   assert.deepEqual(pickSummaryUsage([], entries, null), { primary: null, othersCount: 0, otherSeverity: 'normal' });
 
   const { normalizeStatusbarConfig, defaultConfig } = await import(pathToFileURL(path.join(__dirname, '..', 'renderer', 'core', 'statusbar-config.mjs')).href);
-  assert.equal(defaultConfig.compactUsage, true);
+  assert.equal(defaultConfig.compactUsage, false);
   assert.equal(defaultConfig.showSystemChips, false);
-  assert.equal(normalizeStatusbarConfig({}).compactUsage, true);
+  assert.equal(normalizeStatusbarConfig({}).compactUsage, false);
+  // 1판 설정의 요약 켜짐은 기본값과 구별되지 않아 한 번 새 기본값으로 바꾸고, 그 뒤 다시 켠 것은 지킨다.
+  assert.equal(normalizeStatusbarConfig({ compactUsage: true }).compactUsage, false);
+  assert.equal(normalizeStatusbarConfig({ ...normalizeStatusbarConfig({ compactUsage: true }), compactUsage: true }).compactUsage, true);
   assert.equal(normalizeStatusbarConfig({ compactUsage: false, showSystemChips: true }).compactUsage, false);
   assert.equal(normalizeStatusbarConfig({ compactUsage: false, showSystemChips: true }).showSystemChips, true);
 });

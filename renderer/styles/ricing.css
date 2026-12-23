@@ -343,8 +343,8 @@ body.broadcast-input .workspace-panel {
   line-height: 14px;
   text-align: center;
 }
-/* 공간이 가장 모자란 단계(agent-usage.mjs의 data-squeeze=tight)에서는 키힌트를 먼저 뺀다. */
-#agent-usage[data-squeeze="tight"] .status-keyhints { display: none; }
+/* 공간이 가장 모자란 단계(agent-usage.mjs의 data-squeeze의 tight)에서는 키힌트를 먼저 뺀다. */
+#agent-usage[data-squeeze~="tight"] .status-keyhints { display: none; }
 
 /* ── 평면 터미널 칩 & 버튼 밀도 조정 ──────────────────────────────── */
 #terminal-state-filter .state-chip {
@@ -366,7 +366,7 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
 .zoom-control-chip[data-overridden="true"] {
   color: var(--foreground);
 }
-#agent-usage:is([data-squeeze=others], [data-squeeze=tight]) #zoom-control-button {
+#agent-usage[data-squeeze~=trim] #zoom-control-button {
   display: none;
 }
 /* display는 열렸을 때만 준다. 무조건 display:flex를 주면 [popover]:not(:popover-open){display:none}을 덮어써 닫혀도 화면에 남는다. */
@@ -758,10 +758,6 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
 }
 
 /* 상태바 블록 게이지 + 초기화 시간 표시 */
-.usage-5h:has(.usage-reset),
-.usage-week:has(.usage-reset) {
-  grid-template-columns: auto auto auto;
-}
 .usage-block-gauge {
   font-family: var(--mono);
   font-size: var(--text-3xs);
@@ -770,22 +766,11 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
 }
 .usage-block-gauge[data-severity="warn"] { color: var(--state-waiting); }
 .usage-block-gauge[data-severity="critical"] { color: var(--state-failed); }
-.usage-reset {
-  font-family: var(--mono);
-  font-size: var(--text-3xs);
-  color: var(--ink-muted);
-}
 :root[data-gauge-style="text"] #agent-usage .usage-block-gauge,
-#agent-usage[data-squeeze="tight"] .usage-block-gauge,
-#agent-usage:is([data-squeeze="week"], [data-squeeze="others"], [data-squeeze="tight"]) .usage-reset {
+#agent-usage[data-squeeze~="mini"] .usage-block-gauge {
   display: none;
 }
-:root[data-gauge-style="block"] #agent-usage:not([data-squeeze="tight"]) :is(.usage-5h, .usage-week) {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
-}
-:root[data-gauge-style="block"] #agent-usage:not([data-squeeze="tight"]) .usage-mini-bar {
+:root[data-gauge-style="block"] #agent-usage .usage-mini-bar {
   display: none;
 }
 

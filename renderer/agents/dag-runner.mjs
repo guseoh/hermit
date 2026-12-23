@@ -10,6 +10,7 @@ import {
 } from '../core/dag.mjs';
 import { outOfScope } from '../core/scope-glob.mjs';
 import { attemptId } from '../core/ids.mjs';
+import { agentGoneMessage } from '../core/agent-gone.mjs';
 import { buildContract, formatContract, contractRequest } from './handoff-contract.mjs';
 import { resolveAssignment, assignmentLabel, blockedLabel, loadPolicy, noteExhaustedModel } from '../core/agent-policy.mjs';
 import { providerRemainingPercent } from './quota-watch.mjs';
@@ -706,6 +707,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       noteFailedProvider(node);
       dispatch(record, { type: 'agent-failed', nodeId: node.id, attempt: node.attempt, error: hookEvent === 'agy-quota' ? '한도 소진' : '에이전트 실행 실패' });
     }
+  });
+
+  // 완료 신호 없이 CLI가 끝나거나 노드 터미널이 닫혔다(F-19): '진행 중'에 머물지 않고 실패로 바꿔 다시 실행할 수 있게 한다.
+  document.addEventListener('hermit-agent-gone', event => {
+    const { task, reason, exitCode } = event.detail ?? {};
+    const ref = task?.id ? taskToNode.get(task.id) : null;
+    const record = ref && recordOf(ref.runId);
+    const node = record && nodeOf(record.run, ref.nodeId);
+    if (!node || node.taskId !== task.id || node.status !== 'running') return;
+    dispatch(record, { type: 'agent-failed', nodeId: node.id, attempt: node.attempt, error: agentGoneMessage({ reason, exitCode }) });
   });
 
   // D4: 실행 기록 한 줄(대체 실행·담당자 변경·한도 소진을 따로).

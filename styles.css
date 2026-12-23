@@ -142,7 +142,7 @@
   --text-3xs: 10px;
 
   /* Chrome metrics (Orca) */
-  --status-h: 24px;
+  --status-h: 24px; --approval-dock-clear: 0px;
   --row-h: 28px;
   --ease: cubic-bezier(.2, .8, .2, 1);
   --t-fast: 120ms;
@@ -1759,7 +1759,7 @@ button.run-chip:hover { background: var(--muted); }
 .record-menu button:disabled { opacity: .45; }
 
 /* Toasts: notice surface, bottom right, above everything */
-#toasts { position: fixed; right: 16px; bottom: calc(var(--status-h) + 16px); z-index: 1000; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
+#toasts { position: fixed; right: 16px; bottom: calc(var(--status-h) + var(--approval-dock-clear) + 16px); z-index: 1000; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
 .toast {
   pointer-events: auto; display: flex; align-items: flex-start; gap: 10px; max-width: min(400px, calc(100vw - 32px)); padding: 10px 8px 10px 14px;
   color: var(--foreground); background: var(--notice-surface); border: 1px solid var(--notice-border); border-radius: var(--radius-lg);

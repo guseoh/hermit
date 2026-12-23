@@ -407,6 +407,8 @@ api.onRunUpdate((run, change) => {
     applyAgentExit(pane,{missing:run.endReason === 'missing',exitCode:run.exitCode,previous:change?.from,reason:run.endReason});
     if (!task && pane.tab.workArea) renderWorkArea(pane.tab.workArea);
     document.dispatchEvent(new CustomEvent('hermit-agent-hook', { detail: { pane, state: 'ended', event: change?.event, task, run } }));
+    // 'replaced'는 같은 터미널에서 새 실행이 이어받은 것이라 끝난 것이 아니다.
+    if (run.endReason !== 'replaced') announceAgentGone(pane, run.endReason, run.exitCode);
     return;
   }
   if (change?.kind === 'run-start') {

@@ -8,8 +8,14 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => 
     claude: { provider: 'claude', installed: true, plan: 'Pro', session: { usedPercent: 52, resetsAt: ${nowSec + 11640} }, weekly: { usedPercent: 91, resetsAt: ${nowSec + 400000} }, status: 'ok', reason: '', updatedAt: Date.now() },
     agy: { provider: 'agy', installed: true, plan: null, session: null, weekly: null, status: 'unsupported', reason: '한도 정보 없음', updatedAt: Date.now() }
   }); true`);
-  // Stage 1 기본(총괄 한도 요약 1개): 대표 에이전트 1개 + '+2' 배지(숨긴 에이전트 경고 전달), 클릭 시 전체 팝오버.
-  assert.equal(await evaluate('byId("usage-button").dataset.compact'), 'true', '기본은 총괄 한도 요약 1개');
+  // 기본은 쓰는 에이전트를 모두 보인다(F-21).
+  await evaluate('window.hermitStatusbar.update({ compactUsage: window.hermitStatusbar.defaultConfig?.compactUsage ?? false }); true');
+  assert.equal(await evaluate('byId("usage-button").querySelectorAll(".usage-agent").length'), 3, '기본은 세 에이전트 모두');
+
+  // 요약 설정: 가장 부족한 에이전트 1개 + '+2' 배지(숨긴 에이전트 경고 전달), 클릭 시 전체 팝오버.
+  await evaluate('window.hermitStatusbar.update({ compactUsage: true }); true');
+  assert.equal(await evaluate('byId("usage-button").dataset.compact'), 'true', '요약 1개 설정');
+  assert.equal(await evaluate('byId("usage-button").querySelector(".usage-agent").dataset.provider'), 'codex', '가장 부족한 에이전트');
   assert.equal(await evaluate('byId("usage-button").querySelectorAll(".usage-agent").length'), 1, '요약 모드 에이전트 1개');
   assert.equal(await evaluate('byId("usage-button").querySelector(".usage-summary-more")?.textContent'), '+2', '나머지 에이전트 수 배지');
   assert.equal(await evaluate('byId("usage-button").querySelector(".usage-summary-more")?.dataset.severity'), 'critical', '숨긴 에이전트 경고 전달');

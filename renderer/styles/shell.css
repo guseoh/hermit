@@ -218,7 +218,8 @@ body.collapsed-workspaces-panel .workspace-panel[data-corner-top-left="true"] > 
 }
 body.collapsed-results-panel #panel-tree > .workspace-panel > .pane-tabbar,
 body.collapsed-results-panel .workspace-panel[data-corner-top-right="true"] > .pane-tabbar {
-  margin-right: var(--collapsed-right-w, calc(var(--caption-w) + 104px));
+  /* 가운데 칸은 오른쪽 도구 줄 앞에서 끝나므로 그 너비를 뺀다(빼지 않으면 탭 줄 끝에 36px 빈칸이 생긴다). */
+  margin-right: max(0px, calc(var(--collapsed-right-w, calc(var(--caption-w) + 104px)) - var(--dock-rail-w, 0px)));
   padding-right: 4px;
 }
 

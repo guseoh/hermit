@@ -1,6 +1,6 @@
 // 2단계 터미널 목록: 스크래치 셸도 한 줄이고, 셸에서 직접 친 에이전트는 그 줄의 상태로 보인다.
-// 입력 대기는 맨 위로 오고 프로젝트 줄에 개수가 붙으며, 줄을 누르면 그 터미널로 간다.
-module.exports = async ({ evaluate, waitFor, assert, fixtures, path, shot }) => {
+// 입력 대기가 되어도 줄은 제자리이고(F-22) 위쪽 상자와 프로젝트 줄의 개수로 알리며, 줄을 누르면 그 터미널로 간다.
+module.exports = async ({ evaluate, waitFor, sleep, assert, fixtures, path, shot }) => {
   const runId = '7d6c5b4a-3f2e-4d1c-8b0a-9f8e7d6c5b4a';
   const hook = path.join(__dirname, '..', '..', 'agent-hook.ps1').replace(/'/g, "''");
   await evaluate('newDockTerminal(' + JSON.stringify(fixtures[0].cwd) + ').then(() => true)');
@@ -21,11 +21,15 @@ module.exports = async ({ evaluate, waitFor, assert, fixtures, path, shot }) => 
     await write('\x1b]777;workbench-agent;started;claude;' + runId + '\x07');
     await waitFor(same(['running', 'claude', 'CLI 실행 중', true]), 'agent row running');
 
-    // 입력 대기 → 즉시 기호 ? 표시, B8(700ms 유지) 후 맨 위, 프로젝트 줄에 개수
+    // 입력 대기 → 즉시 기호 ? 표시, 줄 순서는 그대로, 위쪽 상자와 프로젝트 줄에 개수
+    const order = () => evaluate('[...byId("terminal-rows").querySelectorAll("[data-terminal-row], [data-space-head]")].map(n => n.dataset.terminalRow ?? n.dataset.spaceHead)');
+    const before = await order();
     await evaluate(`api.input(${pane}.id, "$env:HERMIT_RUN_ID='${runId}'; & '${hook.replace(/\\/g, '\\\\')}' claude-notification\\r").then(() => true)`);
     await waitFor(async () => (await rowText())?.[0] === 'waiting', 'waiting row');
     assert.equal(await evaluate(row + '.querySelector(".terminal-glyph").textContent'), '?');
-    await waitFor(() => evaluate('byId("terminal-rows").querySelector("[data-terminal-row]") === ' + row), '입력 대기가 700ms 유지 후 맨 위', 4000);
+    await sleep(1200);
+    assert.deepEqual(await order(), before, '입력 대기가 되어도 목록 순서가 그대로다');
+    assert.ok(await evaluate('hermitInbox.store.sortedItems().approval.some(item => item.sessionId === ' + pane + '.id && !item.resolved)'), '급한 일은 위쪽 상자에 있다');
     assert.match(await evaluate(counts), /\? 1/);
     await shot('9a-sidebar-runs');
 

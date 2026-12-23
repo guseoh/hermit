@@ -464,6 +464,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return out;
   }
 
+  // 화면에서 읽은 상태가 바뀌면 그 상태를 보이는 곳을 함께 다시 그린다(하나라도 빠지면 옛 상태가 남는다).
+  function screenStateChanged(pane) {
+    window.scheduleTerminalList?.();
+    window.hermitApprovalDock?.sync?.();
+    window.hermitRecapBar?.syncPane?.(pane);
+    window.hermitComposerDock?.onStateChange?.(pane);
+  }
+
   function scanPane(pane) {
     if (!pane) return;
     if (!pane.running || pane.exited) {
@@ -478,7 +486,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         pane.screenInterrupted = false;
         pane.screenBackground = 0;
         pane.screenBusy = false;
-        window.scheduleTerminalList?.();
+        screenStateChanged(pane);
       }
       return;
     }
@@ -494,7 +502,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         pane.screenInterrupted = false;
         pane.screenBackground = 0;
         pane.screenBusy = false;
-        window.scheduleTerminalList?.();
+        screenStateChanged(pane);
       }
       return;
     }
@@ -544,11 +552,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
     }
 
-    if (paneChanged || signalChanged) {
-      window.scheduleTerminalList?.();
-      window.hermitApprovalDock?.sync?.();
-      window.hermitComposerDock?.onStateChange?.(pane);
-    }
+    if (paneChanged || signalChanged) screenStateChanged(pane);
   }
 
   function feed(pane, chunk) {

@@ -47,7 +47,7 @@ test('B2 키힌트: 상태줄 사용량 파일은 건드리지 않고 시스템 
   assert.match(mod, /bar\.insertBefore\(host, sysGroup\)/);
   assert.match(read('renderer/entries/shell.mjs'), /\.\.\/views\/status-keyhints\.mjs/);
   const css = read('renderer/styles/ricing.css');
-  assert.match(css, /#agent-usage\[data-squeeze="tight"\] \.status-keyhints \{ display: none; \}/);
+  assert.match(css, /#agent-usage\[data-squeeze~="tight"\] \.status-keyhints \{ display: none; \}/);
 });
 
 test('B1 패인 선: 승인 대기·실패만, 정적(애니메이션 없음), 포커스 선보다 앞선다', () => {

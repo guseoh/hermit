@@ -1,4 +1,4 @@
-// 푸터 사용량 막대(수치 바로 아래, 남음/사용 전환 시 길이도 바뀜)와 PR 상세 작업 탭(재사용·저장소별 분리·파일 → diff 위치·조회 실패).
+// 푸터 사용량 막대(수치 바로 앞, 남음/사용 전환 시 길이도 바뀜)와 PR 상세 작업 탭(재사용·저장소별 분리·파일 → diff 위치·조회 실패).
 module.exports = async ({ evaluate, waitFor, sleep, shot, assert, profile }) => {
   // ── 푸터 사용량 막대 ──
   const prevSb = await evaluate('JSON.stringify(window.hermitStatusbar.getConfig())');
@@ -13,12 +13,12 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, profile }) => 
   const mode = await evaluate('window.hermitAgentUsage.state.prefs.mode');
   const expect = (used, current) => (current === 'remaining' ? 100 - used : used) + '%';
   assert.deepEqual(await fills('codex'), [expect(30, mode), expect(80, mode)]);
-  // 막대는 수치 아래: 막대 위쪽이 % 글자 아래쪽보다 아래(같은 칸 안).
+  // 막대는 수치 바로 앞, 같은 줄(같은 칸 안).
   const layout = await evaluate(`(() => { const five = ${part('codex')}.querySelector('.usage-5h');
     const pct = five.querySelector('.usage-pct').getBoundingClientRect(); const bar = five.querySelector('.usage-mini-bar').getBoundingClientRect();
     const footer = byId('agent-usage').getBoundingClientRect();
-    return { below: bar.top >= pct.bottom - 0.5, inside: bar.bottom <= footer.bottom + 0.5 && pct.top >= footer.top - 0.5, width: bar.width }; })()`);
-  assert.ok(layout.below, '막대가 수치 아래에 있다 ' + JSON.stringify(layout));
+    return { before: bar.right <= pct.left + 0.5 && bar.top >= pct.top - 0.5 && bar.bottom <= pct.bottom + 0.5, inside: bar.bottom <= footer.bottom + 0.5 && pct.top >= footer.top - 0.5, width: bar.width }; })()`);
+  assert.ok(layout.before, '막대가 수치 바로 앞, 같은 줄에 있다 ' + JSON.stringify(layout));
   assert.ok(layout.inside, '막대와 수치가 상태바 높이 안에 있다 ' + JSON.stringify(layout));
   assert.ok(layout.width >= 30, '막대 너비 ' + layout.width);
   // 주간 미조회(—)는 빈 트랙.

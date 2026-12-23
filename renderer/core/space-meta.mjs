@@ -25,8 +25,6 @@ export const spaceColors = [
 ];
 
 const colorPattern = /^#[0-9a-f]{6}$/i;
-const stateRank = { waiting: 0, failed: 1, done: 2, working: 3, running: 4, idle: 5 };
-
 export function folderKey(folder) {
   return String(folder ?? '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
 }
@@ -58,6 +56,12 @@ export function normalizeSidebarMode(raw) {
   };
 }
 
+// 프로젝트 줄의 순서(F-22): 고정(★) → 이름. 상태로는 옮기지 않는다.
+export function sortSpaces(groups, isPinned = () => false) {
+  return groups.sort((a, b) => Number(Boolean(isPinned(b))) - Number(Boolean(isPinned(a)))
+    || a.project.localeCompare(b.project, 'ko') || a.key.localeCompare(b.key));
+}
+
 // 열린 터미널 목록을 프로젝트(Space) 단위로 묶고 상태 롤업 카운트를 계산한다.
 export function groupBySpace(items = []) {
   const map = new Map();
@@ -66,15 +70,13 @@ export function groupBySpace(items = []) {
     const name = item.project || '기타';
     const key = folder ? 'folder:' + folderKey(folder) : 'name:' + name;
     if (!map.has(key)) {
-      map.set(key, { key, project: name, folder, items: [], counts: {}, topRank: 99 });
+      map.set(key, { key, project: name, folder, items: [], counts: {} });
     }
     const group = map.get(key);
     group.items.push(item);
-    const rank = stateRank[item.state] ?? 9;
-    if (rank < group.topRank) group.topRank = rank;
     if (item.state && item.state !== 'idle') group.counts[item.state] = (group.counts[item.state] ?? 0) + 1;
   }
-  return [...map.values()].sort((a, b) => a.topRank - b.topRank || a.project.localeCompare(b.project, 'ko'));
+  return sortSpaces([...map.values()]);
 }
 
 export function resolveSpaceIcon(metaEntry, pack = 'sharp-svg') {
@@ -116,6 +118,7 @@ if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
     spaceIcons,
     spaceColors,
     groupBySpace,
+    sortSpaces,
     resolveSpaceIcon,
     get: key => meta[key] ?? null,
     set(key, patch) {
