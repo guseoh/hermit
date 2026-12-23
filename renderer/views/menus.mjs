@@ -23,7 +23,7 @@ function copyMenu(pane, trigger) {
     copy('마지막 명령 출력', pane.records.at(-1)?.output),
     null,
     ['전체 선택', () => { pane.terminal.selectAll(); pane.terminal.focus(); }],
-    hermitAgents.isAgent(agentOf(pane)) && ['요청 초안…', () => window.hermitWorkspaceContext?.openDraftMenu?.(trigger)]
+    hermitAgents.isAgent(agentOf(pane)) && ['요청 초안…', () => window.hermitAreaView?.openDraftMenu?.(trigger)]
   ])];
 }
 
@@ -92,7 +92,7 @@ function closeTabsMenu(item, area) {
 function chatView(tab) {
   if (!tab.setTui) return [];
   return [[tab.hermitTui ? '채팅 모양으로 보기' : '터미널 모양으로 보기', () => tab.setTui(!tab.hermitTui)],
-    [tab.host.querySelector('.chat-tab-header')?.hidden ? '대화 정보 헤더 보기' : '대화 정보 헤더 숨기기', () => window.hermitWorkspaceContext?.toggleChatHeader?.(tab)], null];
+    [tab.host.querySelector('.chat-tab-header')?.hidden ? '대화 정보 헤더 보기' : '대화 정보 헤더 숨기기', () => window.hermitAreaView?.toggleChatHeader?.(tab)], null];
 }
 
 export function panelEntries(area, trigger) {

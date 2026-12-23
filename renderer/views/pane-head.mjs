@@ -3,11 +3,12 @@
 import { el, icon } from '../ui/morph.mjs';
 import { paneHeadModel, touchesTop, widthStep } from '../core/pane-head-model.mjs';
 import { createModelPopoverController, ensureCapabilities, ensureCliConfig, modelDisplayLabel, effortShortLabel } from './composer-bar.mjs';
+import { formatStripContext } from '../core/session-format.mjs';
 import { stepsOf } from '../core/task-graph.mjs';
 
 const heads = new WeakMap();
 const isNext = () => window.hermitUi?.isNext() ?? false;
-const strip = () => window.hermitAgentStrip;
+const strip = () => window.hermitAgentControls;
 
 function create(area) {
   const head = el('header', { class: 'pane-head', role: 'group', 'aria-label': '패널 머리' });
@@ -45,8 +46,8 @@ function create(area) {
   };
   zoom.onclick = () => { toggleMaximizedPanel(area.panel); sync(area); };
   menu.onclick = () => showWorkspacePanelMenu(area.panel, menu);
-  swap.onclick = () => window.hermitWorkspaceContext?.switchView(area);
-  text.onclick = () => { if (head.dataset.kind === 'approval') window.hermitApprovalDock?.detailFor(view.item); };
+  swap.onclick = () => window.hermitAreaView?.switchView(area);
+  text.onclick = () => { if (head.dataset.kind === 'approval') window.hermitApprovals?.detailFor(view.item); };
   acts.addEventListener('click', event => act(view, event.target.closest('[data-act]')));
   name.ondblclick = () => { const tab = area.current; if (tab) renameWorkTab(tab, name); };
   head.addEventListener('dblclick', event => { if (event.target === head || event.target === text) if (leaves().length > 1) toggleMaximizedPanel(area.panel); });
@@ -140,7 +141,7 @@ function sync(area) {
   const item = pane ? paneItem(pane) : tab.isAgentChat ? chatItemFor(tab) : null;
   const run = pane?.runId ? liveRuns.get(pane.runId) ?? null : null;
   Object.assign(view, { pane, item, run });
-  const decisions = item?.state === 'waiting' && pane ? window.hermitApprovalDock?.decisionButtons?.(item, { shown: () => view.text, onSent: () => window.scheduleTerminalList?.() }) ?? [] : [];
+  const decisions = item?.state === 'waiting' && pane ? window.hermitApprovals?.decisionButtons?.(item, { shown: () => view.text, onSent: () => window.scheduleTerminalList?.() }) ?? [] : [];
   const model = paneHeadModel({ item, run, canApprove: decisions.length > 0, canRestart: Boolean(item && window.hermitSidePanel?.canRestart(item)) });
   view.head.dataset.kind = model.kind;
 
@@ -194,7 +195,7 @@ function sync(area) {
     const who = window.hermitAgents?.name?.(agent) ?? agent;
     view.model.title = `모델 변경 · ${who} ${view.modelName.textContent}`;
     view.model.setAttribute('aria-label', who + ' 모델 변경, 지금 ' + view.modelName.textContent + (level ? ', 추론 ' + view.effort.textContent : ''));
-    const used = strip()?.formatStripContext(context.session);
+    const used = formatStripContext(context.session);
     view.context.hidden = !used;
     if (used) {
       view.context.dataset.level = used.level;
@@ -206,7 +207,7 @@ function sync(area) {
     }
   } else if (view.models.isOpen?.()) view.models.close();
 
-  const target = window.hermitWorkspaceContext?.switchTarget?.(area) ?? null;
+  const target = window.hermitAreaView?.switchTarget?.(area) ?? null;
   view.swap.hidden = !target;
   if (target && view.swap.dataset.icon !== target.icon + target.title) {
     view.swap.dataset.icon = target.icon + target.title;

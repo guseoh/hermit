@@ -103,7 +103,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const verdict = window.hermitReviewHeader?.checkOf(item.task) ?? { state: 'unknown', label: '확인 불가' };
       parts.push(el('span', { data: { tone: { passed: 'done', failed: 'failed' }[verdict.state] ?? null }, title: verdict.detail }, `${check.profile || '검증'} ${verdict.label}`));
     }
-    const context = window.hermitAgentStrip?.formatStripContext?.(item.session);
+    const context = window.hermitSessionFormat?.formatStripContext?.(item.session);
     if (context?.pct != null) parts.push(el('span', { data: { tone: context.level === 'ok' ? null : context.level === 'crit' ? 'failed' : 'waiting' } }, '컨텍스트 ' + context.shortLabel));
     if (item.agent === 'shell' && item.lastResult) parts.push(el('span', { data: { tone: item.lastResult.ok === false ? 'failed' : null } }, '종료 코드 ' + (item.lastResult.exitCode ?? (item.lastResult.ok === false ? 1 : 0))));
     return el('span', { class: 'sn-meta' }, parts);
@@ -397,7 +397,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     } else if (entry.dagNode?.status === 'blocked' && entry.dagNode.blockedReason === 'gate') {
       actions.push(el('button', { class: 'nx-btn primary', data: { act: 'need-approve' } }, '시작 승인'));
     } else if (item && entry.kind === 'waiting') {
-      const buttons = window.hermitApprovalDock?.decisionButtons?.(item, { shown: button => button.closest('.sn-need-row')?.querySelector('.sn-cmd'), onSent: () => tasksSidebar() }) ?? [];
+      const buttons = window.hermitApprovals?.decisionButtons?.(item, { shown: button => button.closest('.sn-need-row')?.querySelector('.sn-cmd'), onSent: () => tasksSidebar() }) ?? [];
       for (const button of buttons) button.className = 'nx-btn ' + (button.classList.contains('primary') ? 'primary' : '');
       actions.push(...buttons);
       if (buttons.length) live = key + ':' + buttons.map(button => button.dataset.decision).join();

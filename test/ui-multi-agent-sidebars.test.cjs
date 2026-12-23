@@ -37,7 +37,7 @@ test('왼쪽 사이드바 멀티 에이전트 플릿 우선: 활성 최상단, �
   assert.match(sidebar, /const folded = isEmpty \? openEmptyProjectKey !== metaKey : \(!filtering && foldedProjects\.has\(metaKey\)\);/);
   assert.match(sidebar, /className = 'sidebar-dormant-toggle'/);
   assert.match(sidebar, /makeLaunchBtn\('Antigravity', 'agy'/);
-  assert.match(sidebar, /window\.hermitApprovalDock\?\.decisionButtons\?\.\(item/);
+  assert.match(sidebar, /window\.hermitApprovals\?\.decisionButtons\?\.\(item/);
   const sidebarCss = read('renderer/styles/sidebar.css');
   assert.doesNotMatch(sidebarCss, /#workspaces-panel \.sidebar-footer :is\([^)]*#show-agents[^)]*\)\s*\{\s*display:\s*none/);
   assert.doesNotMatch(sidebarCss, /#workspaces-panel \.sidebar-footer #show-agents::after \{/);

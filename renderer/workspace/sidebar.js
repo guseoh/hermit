@@ -94,7 +94,7 @@ function updateAttentionBanner(all) {
       card.append(btn);
       if (entry.item && entry.kind === 'waiting') {
         const item = entry.item;
-        const decisions = window.hermitApprovalDock?.decisionButtons?.(item, { onSent: () => tasksSidebar() }) ?? [];
+        const decisions = window.hermitApprovals?.decisionButtons?.(item, { onSent: () => tasksSidebar() }) ?? [];
         if (decisions.length) {
           const actRow = document.createElement('div');
           actRow.className = 'sidebar-attention-actions';

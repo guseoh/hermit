@@ -105,7 +105,7 @@ function laneNode(blocks, label) {
 }
 function rowEnd(item) {
   if (item.state === 'waiting') {
-    const buttons = window.hermitApprovalDock?.decisionButtons?.(item, { onSent: () => schedule() }) ?? [];
+    const buttons = window.hermitApprovals?.decisionButtons?.(item, { onSent: () => schedule() }) ?? [];
     for (const button of buttons) button.className = 'nx-btn ' + (button.classList.contains('primary') ? 'primary' : '');
     if (buttons.length) return el('span', { class: 'ct-end', data: { live: `${item.id}:${side().runOf(item)?.waitSeq ?? ''}:${buttons.map(button => button.dataset.decision).join()}` } }, buttons);
     return el('span', { class: 'ct-end' }, el('button', { class: 'nx-btn', data: { act: 'go' } }, '답하기'));

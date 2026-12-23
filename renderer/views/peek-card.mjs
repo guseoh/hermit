@@ -105,7 +105,7 @@ function renderActions(item) {
   const go = button(waiting ? '이동해서 답하기' : '이동', () => goTo());
   go.className = waiting ? 'peek-go primary' : 'peek-go';
   go.title = '그 터미널로 이동 (Enter)';
-  const extra = waiting && item.agent === 'claude' ? window.hermitApprovalDock?.decisionButtons?.(item, { onSettled: () => close() }) ?? [] : [];
+  const extra = waiting && item.agent === 'claude' ? window.hermitApprovals?.decisionButtons?.(item, { onSettled: () => close() }) ?? [] : [];
   const closeButton = button('닫기', () => close());
   closeButton.className = 'peek-close';
   closeButton.title = '닫기 (Esc)';

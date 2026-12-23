@@ -1079,9 +1079,9 @@ function showWorkspacePanelMenu(panel, trigger) {
   const entries = pane ? [...terminalMenuEntries(pane), null] : [];
   if (area.current?.isAgentChat) {
     const headerHidden = area.current.host?.querySelector('.chat-tab-header')?.hidden;
-    entries.push([headerHidden ? '대화 정보 헤더 보기' : '대화 정보 헤더 숨기기', () => window.hermitWorkspaceContext?.toggleChatHeader?.(area.current)], null);
+    entries.push([headerHidden ? '대화 정보 헤더 보기' : '대화 정보 헤더 숨기기', () => window.hermitAreaView?.toggleChatHeader?.(area.current)], null);
   } else if (pane && hermitAgents.isAgent(provider)) {
-    entries.push(['요청 초안 복사…', () => window.hermitWorkspaceContext?.openDraftMenu?.(trigger)], null);
+    entries.push(['요청 초안 복사…', () => window.hermitAreaView?.openDraftMenu?.(trigger)], null);
   }
   entries.push(
     ['작업 폴더 검색', () => { focusWorkspacePanel(panel); openReview('search'); }],

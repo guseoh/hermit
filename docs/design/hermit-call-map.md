@@ -153,7 +153,7 @@
 |`git-blob`|invoke|gitBlob|main/ipc/git-extra.cjs|—|renderer/views/binary-diff.mjs, renderer/views/media-view.mjs|
 |`git-branch-commits`|invoke|gitBranchCommits|main/ipc/git-extra.cjs|—|—|
 |`git-branches`|invoke|gitBranches|main/ipc/git-extra.cjs|—|renderer/git/git-statusbar.mjs, renderer/views/composer-bar.mjs|
-|`git-changed`|event|onGitChanged|—|main.cjs|renderer/git/git-statusbar.mjs, renderer/workspace/review.js, renderer/workspace/sidebar-rows.js|
+|`git-changed`|event|onGitChanged|—|main.cjs|renderer/git/git-statusbar.mjs, renderer/workspace/review.js, renderer/workspace/session-items.js|
 |`git-checkout`|invoke|gitCheckout|main/ipc/git-extra.cjs|—|renderer/git/git-statusbar.mjs|
 |`git-commit`|invoke|gitCommit|main.cjs|—|renderer/git/commit-box.mjs|
 |`git-commit-details`|invoke|gitCommitDetails|main.cjs|—|workbench-tools.js|
@@ -166,7 +166,7 @@
 |`git-graph-branch`|invoke|gitGraphBranch|main/ipc/git-overview.cjs|—|renderer/git/commit-graph.mjs|
 |`git-graph-compare`|invoke|gitGraphCompare|main/ipc/git-overview.cjs|—|renderer/git/commit-graph.mjs|
 |`git-graph-log`|invoke|gitGraphLog|main/ipc/git-overview.cjs|—|renderer/git/commit-graph.mjs|
-|`git-head`|invoke|gitHead|main/ipc/git-head.cjs|—|renderer/workspace/sidebar-rows.js|
+|`git-head`|invoke|gitHead|main/ipc/git-head.cjs|—|renderer/workspace/session-items.js|
 |`git-identity`|invoke|gitIdentity|main/ipc/git-overview.cjs|—|renderer/git/commit-box.mjs, renderer/git/git-overview.mjs, renderer/git/git-statusbar.mjs, renderer/views/settings/agents-tab.mjs|
 |`git-issue-view`|invoke|gitIssueView|main/ipc/git-issues.cjs|—|renderer/views/issue-list.mjs|
 |`git-issues`|invoke|gitIssues|main/ipc/git-issues.cjs|—|renderer/views/issue-list.mjs|

@@ -338,7 +338,7 @@ function draw(force = false) {
         card.append(top);
         const acts = el('div');
         acts.className = 'fleet-card-actions';
-        const decisions = window.hermitApprovalDock?.decisionButtons?.(it, { onSent: () => draw(true) }) ?? [];
+        const decisions = window.hermitApprovals?.decisionButtons?.(it, { onSent: () => draw(true) }) ?? [];
         acts.append(...decisions, action('이동', () => goToTerminal(it)));
         card.append(acts);
         waitSec.append(card);
@@ -704,7 +704,7 @@ function draw(force = false) {
     );
     body.append(stateBox);
     if (item.state === 'waiting') {
-      const decisionBtns = window.hermitApprovalDock?.decisionButtons?.(item, { onSent: () => draw(true) }) ?? [];
+      const decisionBtns = window.hermitApprovals?.decisionButtons?.(item, { onSent: () => draw(true) }) ?? [];
       if (decisionBtns.length) {
         const approvalBox = el('section');
         approvalBox.className = 'progress-approval-box';
