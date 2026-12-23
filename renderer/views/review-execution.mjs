@@ -503,7 +503,7 @@ function draw(force = false) {
   }
   if (!pane) {
     previous = null;
-    host.replaceChildren(el('p','열린 터미널이 없습니다. 새 세션을 열거나 목록에서 고르면 그 실행이 여기에 보입니다.'), action('세션 선택', () => openReview('agents')));
+    host.replaceChildren(el('p','열린 터미널이 없습니다. 새 작업을 열거나 목록에서 고르면 그 실행이 여기에 보입니다.'), action('세션 선택', () => openReview('agents')));
     return;
   }
   const item = paneItem(pane);

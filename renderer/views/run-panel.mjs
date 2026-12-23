@@ -2,6 +2,7 @@
 // 값은 실행 기록(liveRuns)과 작업에 남은 검증·PR에서만 읽는다. 모르는 것은 칸을 만들지 않는다.
 import { el, icon, morphChildren } from '../ui/morph.mjs';
 import { spanText, toolText } from '../core/side-model.mjs';
+import * as resultModel from '../core/result-model.mjs';
 import { verificationLine } from './review-header.mjs';
 import { conflictPrompt, mergeBlocker, mergeMethodNames, pullStep } from '../core/pull-model.mjs';
 
@@ -111,11 +112,12 @@ export function renderAgentResult(pane, list) {
   if (!item || item.agent === 'shell') { old?.remove(); return false; }
   const run = pane.runId ? liveRuns.get(pane.runId) ?? null : null;
   const boxes = [failureBox(item), answerBox(run), mergeBox(item, { stale: item.task ? window.hermitReviewHeader?.verificationStale(item.task) : false })].filter(Boolean);
-  if (!boxes.length) boxes.push(el('p', { class: 'rp-empty', data: { key: 'empty' } }, run?.prompt ? '아직 답이 없습니다. 턴이 끝나면 답과 검증이 여기에 보입니다.' : '터미널에 요청을 보내면 답과 검증이 여기에 보입니다.'));
+  if (!boxes.length) boxes.push(el('p', { class: 'rp-empty', data: { key: 'empty' } }, resultModel.emptyResultText({ agent: true, prompted: Boolean(run?.prompt), working: ['working', 'waiting', 'starting'].includes(item.state) })));
   const host = old ?? el('div', { class: 'rp-result' });
   host.onclick = event => handleRunAct(event, item, () => renderAgentResult(pane, list));
   morphChildren(host, boxes);
   if (!old) list.prepend(host);
   return true;
 }
+if (typeof window !== 'undefined') window.hermitResultModel = resultModel;
 if (typeof window !== 'undefined') window.hermitRunPanel = { renderAgentResult };

@@ -167,7 +167,25 @@ function layoutSize(node) {
 }
 
 // 작업 영역 배치(renderer/workspace)를 복원할 때 쓰는 탭 하나 되살리기.
-async function restoreContentTab(entry, area) {
+// 저장해 둔 셸 탭 하나를 띄운다: 옛 기록 아래에 새 셸을 연다. 숨은 탭의 자리 표시(layout.js)도 처음 볼 때 이 길로 연다.
+async function openShellEntry(entry, area, { saved = null, activate = false, onTab } = {}) {
+  const setup = next => {
+    if (window.hermitHistory?.validId(entry.historyId)) {
+      next.historyId = entry.historyId;
+      if (saved) next.pendingHistory = saved;
+    }
+    onTab?.(next);
+  };
+  const profile = entry.profileId && window.hermitProfiles?.list().find(item => item.id === entry.profileId);
+  const pane = profile && !profile.agent
+    ? await openProfileTerminal(entry.cwd, profile.id, area, activate, setup)
+    : await openWorkspace(entry.cwd, ['shell', 'pwsh'].includes(entry.launcher) ? entry.launcher : 'shell', undefined, undefined, area, activate, setup);
+  if (pane?.tab && entry.customName) renameTab(pane.tab, entry.customName);
+  return pane;
+}
+
+// hidden: 가려진 탭으로 되살린다. 일반 셸은 프로세스를 띄우지 않고 자리만 잡는다(F10).
+async function restoreContentTab(entry, area, { hidden = false } = {}) {
   let tab;
   if (entry.type === 'note' && entry.file && !noteTabs.has(entry.id)) {
     try {
@@ -203,22 +221,13 @@ async function restoreContentTab(entry, area) {
     // T22: 실행 서비스에 아직 살아 있는 터미널이면 자리 표시 없이 그 터미널에 다시 붙는다(openPane이 기록 ID로 가져간다).
     const live = history?.validId(entry.historyId) ? window.hermitServiceLive?.peek(entry.historyId) : null;
     if (saved?.provider && !live) tab = history.placeholder(entry, saved, area);
+    else if (!live && hidden && history?.shellPlaceholder) tab = history.shellPlaceholder(entry, area);
     else if (live && live.meta?.launcher && !['shell', 'pwsh'].includes(live.meta.launcher) && !entry.profileId) {
       const pane = await openWorkspace(entry.cwd, live.meta.launcher, undefined, undefined, area, false, next => { next.historyId = entry.historyId; });
       if (pane?.tab && entry.customName) renameTab(pane.tab, entry.customName);
       tab = pane?.tab;
     } else {
-      const setup = next => {
-        if (!history?.validId(entry.historyId)) return;
-        next.historyId = entry.historyId;
-        if (saved) next.pendingHistory = saved;
-      };
-      const profile = entry.profileId && window.hermitProfiles?.list().find(item => item.id === entry.profileId);
-      const pane = profile && !profile.agent
-        ? await openProfileTerminal(entry.cwd, profile.id, area, false, setup)
-        : await openWorkspace(entry.cwd, ['shell', 'pwsh'].includes(entry.launcher) ? entry.launcher : 'shell', undefined, undefined, area, false, setup);
-      if (pane?.tab && entry.customName) renameTab(pane.tab, entry.customName);
-      tab = pane?.tab;
+      tab = (await openShellEntry(entry, area, { saved }))?.tab;
     }
   }
   if (tab && !tab.workArea) attachWorkAreaTab(tab, area, false);
@@ -721,8 +730,9 @@ function buildNoteTab(note) {
     collapse.textContent = next.compact ? '도구 펼치기' : '도구 접기';
   };
   if (compactPreference === null) requestAnimationFrame(syncAutoCompact);
-  const noteResizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => syncAutoCompact()) : null;
+  const noteResizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { syncAutoCompact(); fitTools(); }) : null;
   noteResizeObserver?.observe(host);
+  noteResizeObserver?.observe(richTools);
   const tab = { ...note, text: note.text ?? '', dirty: false, mtimeMs: note.mtimeMs ?? null, savedAt: null, host, icon: 'note' };
   let richEditor = null;
   let saveTimer = 0;
@@ -927,6 +937,31 @@ function buildNoteTab(note) {
     else item.textContent = glyph;
     toolButtons.push(item);
     richTools.append(item);
+  }
+  // 좁으면 넘친 도구를 '더 보기' 메뉴로 옮긴다(S4). 모두 보인 상태에서 한 번만 재고, 들어가지 않는 것만 숨긴다.
+  const overflow = button('', () => {
+    const rect = overflow.getBoundingClientRect();
+    showContextMenu(toolButtons.filter(item => item.hidden).map(item => [(item.ariaPressed === 'true' ? '✓ ' : '') + item.title, () => item.click(), item.disabled]), rect.left, rect.bottom + 4, '서식 도구 더 보기');
+  });
+  overflow.className = 'note-tool note-tool-more';
+  overflow.title = overflow.ariaLabel = '서식 도구 더 보기';
+  overflow.setAttribute('aria-haspopup', 'menu');
+  overflow.hidden = true;
+  setPanelIcon(overflow, 'chevron-down');
+  richTools.append(overflow);
+  function fitTools() {
+    const parts = [...richTools.children].filter(node => node !== overflow);
+    for (const node of [...parts, overflow]) node.hidden = false;
+    const room = richTools.clientWidth, left = richTools.getBoundingClientRect().left;
+    if (!room) { overflow.hidden = true; return; }
+    const ends = parts.map(node => node.getBoundingClientRect().right - left);
+    const fits = ends.at(-1) <= room;
+    overflow.hidden = fits;
+    if (fits) return;
+    const limit = room - 28;
+    let last = -1;
+    for (const [index, node] of parts.entries()) { node.hidden = index > 0 && ends[index] > limit; if (!node.hidden) last = index; }
+    if (parts[last]?.classList.contains('note-toolbar-sep')) parts[last].hidden = true; // 줄 끝에 구분선만 남기지 않는다
   }
 
   // 서식 | 원본 + ⋯ 메뉴를 같은 도구 줄 오른쪽에 배치

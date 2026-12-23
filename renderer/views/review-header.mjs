@@ -569,14 +569,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const chevron = el('span', 'review-target-chevron');
     setPanelIcon(chevron, 'chevron-down');
     const document = item.pane && !isPinned && !workAreaFor()?.current?.panes;
-    const note = splitTarget && activeNum > 0 && num > 0 ? `입력은 #${activeNum}` : document ? '마지막 터미널' : item.branch;
+    // 검토를 고정해 두고 다른 칸에 입력하면 두 대상을 함께 적는다(U13).
+    const note = splitTarget && activeNum > 0 && num > 0 ? `입력 #${activeNum} · 검토 #${num}` : isPinned ? (num ? `고정 · #${num}` : '고정') : document ? '마지막 터미널' : item.branch;
     pick.append(window.hermitGlyphs?.agentTile?.(item.agent, { size: 14, tile: false }) ?? '', el('strong', '', name), ...(note ? [el('small', '', note)] : []), ...(stateEl ? [stateEl] : []), chevron);
     pick.onclick = () => showTargetMenu(pick);
-    const pin = el('button', 'icon-button review-target-pin');
+    if (splitTarget) pick.dataset.split = 'true';
+    const pin = el('button', isPinned ? 'nx-btn review-target-pin' : 'icon-button review-target-pin', isPinned ? '고정 해제' : '');
     pin.type = 'button';
     pin.setAttribute('aria-pressed', String(isPinned));
-    pin.title = pin.ariaLabel = isPinned ? '고정 풀기(고른 터미널을 다시 따라갑니다)' : '이 터미널에 고정';
-    setPanelIcon(pin, 'pin');
+    pin.title = pin.ariaLabel = isPinned ? '고정 해제(현재 칸을 다시 따라갑니다)' : '검토 대상을 이 터미널에 고정';
+    if (!isPinned) setPanelIcon(pin, 'pin');
     pin.disabled = !item.pane;
     pin.onclick = () => togglePin(item.pane);
     line.append(pick, pin, more);

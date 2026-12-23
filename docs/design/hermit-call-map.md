@@ -345,7 +345,7 @@
 |`worktree-setup-apply`|invoke|worktreeSetupApply|main/ipc/worktree-setup.cjs|—|renderer/views/chat-tab.mjs, renderer/views/worktree-setup.mjs|
 |`worktree-setup-preview`|invoke|worktreeSetupPreview|main/ipc/worktree-setup.cjs|—|renderer/views/worktree-setup.mjs|
 
-### 저장 키(localStorage) 73개
+### 저장 키(localStorage) 75개
 
 |키|선언·사용 파일|
 |---|---|
@@ -397,10 +397,12 @@
 |`hermit-ricing-v1`|renderer/core/ricing.mjs, renderer/views/settings-hub.mjs|
 |`hermit-scratch-drafts-v1`|workbench-tools.js|
 |`hermit-scratch-window-v1`|renderer/views/scratch-window.mjs|
+|`hermit-shell-records-v1`|renderer.js|
 |`hermit-side-v1`|renderer/views/side-panel.mjs|
 |`hermit-sidebar-mode-v1`|renderer/core/space-meta.mjs|
 |`hermit-snippets-v1`|renderer/views/settings-hub.mjs, renderer/views/snippet-palette.mjs|
 |`hermit-space-meta-v1`|renderer/core/space-meta.mjs, renderer/views/settings-hub.mjs|
+|`hermit-state-observe-v1`|renderer/core/work-store.mjs|
 |`hermit-status-control-agents-v1`|renderer/workspace/sidebar-status.js|
 |`hermit-status-control-v1`|renderer/workspace/sidebar-status.js|
 |`hermit-statusbar-v1`|renderer/core/statusbar-config.mjs|

@@ -1,7 +1,7 @@
 // 패널 머리 32px(설계 H-3, 결정 D9). 진행 띠(D1)·파이프라인 띠·위쪽 승인 바(D2)가 하던 말을 이 한 줄이 한다.
 // 무엇을 보일지는 core/pane-head-model.mjs가 정하고, 여기는 그리기와 누름만 맡는다.
 import { el, icon } from '../ui/morph.mjs';
-import { paneHeadModel, touchesTop } from '../core/pane-head-model.mjs';
+import { paneHeadModel, touchesTop, widthStep } from '../core/pane-head-model.mjs';
 import { createModelPopoverController, ensureCapabilities, ensureCliConfig, modelDisplayLabel, effortShortLabel } from './composer-bar.mjs';
 import { stepsOf } from '../core/task-graph.mjs';
 
@@ -52,8 +52,22 @@ function create(area) {
   head.addEventListener('contextmenu', event => { if (event.target.closest('button')) return; event.preventDefault(); if (area.current) showTabMenu(area.current, event.clientX, event.clientY); });
   registerTabDragSource(head, () => area.current);
   heads.set(area, view);
+  widthObserver?.observe(area.panel);
   return view;
 }
+
+// 창 크기가 같아도 분할선을 끌면 패널마다 너비 단계가 바뀐다(S16). 단계가 그대로면 아무것도 쓰지 않는다.
+function setWidth(view) {
+  const step = widthStep(view.area.panel.clientWidth);
+  if (view.head.dataset.width !== step) view.head.dataset.width = step;
+}
+const widthObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {
+  for (const { target } of entries) {
+    if (!target.isConnected) { widthObserver.unobserve(target); continue; }
+    const view = heads.get(target.workArea);
+    if (view && target.clientWidth) setWidth(view);
+  }
+}) : null;
 
 function act(view, button) {
   if (!button) return;
@@ -191,7 +205,7 @@ function sync(area) {
   // 파일·변경·노트 탭이 자기 단추를 두던 자리도 이 줄이다.
   if (area.actions.parentElement !== view.own) view.own.append(area.actions);
   view.own.hidden = Boolean(pane); // 터미널의 옛 상태 글자는 이 머리와 같은 말이라 보이지 않는다
-  view.head.dataset.width = area.panel.clientWidth < 340 ? 'xs' : area.panel.clientWidth < 480 ? 's' : area.panel.clientWidth < 680 ? 'm' : 'l';
+  setWidth(view);
 }
 
 let queued = 0;
@@ -229,11 +243,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const label = palette.querySelector('.window-palette-label');
     if (isNext()) document.querySelector('.window-tools')?.prepend(palette); else document.querySelector('.window-center')?.append(palette);
     if (label) label.textContent = isNext() ? '찾거나 시키기' : '명령 · 탭 · 파일 검색';
+    window.syncCornerPanelFlags?.();
   };
   placePalette();
   document.addEventListener('hermit-ui-change', placePalette);
   let wide = '';
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => { const next = innerWidth + 'x' + innerHeight; if (next !== wide) { wide = next; schedule(); } }).observe(document.getElementById('panel-tree'));
+  // 오른쪽 위 단추 묶음의 폭이 바뀔 때마다 탭 줄이 비켜야 할 폭을 다시 잰다(S3).
+  const tools = document.querySelector('.window-tools');
+  if (tools && typeof ResizeObserver === 'function') new ResizeObserver(() => window.syncCornerPanelFlags?.()).observe(tools);
   markTop();
   for (const panel of leaves()) if (panel.workArea?.tabs.size) renderWorkArea(panel.workArea);
 }

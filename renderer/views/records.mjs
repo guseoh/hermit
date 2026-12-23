@@ -17,11 +17,14 @@ function createView(area) {
   const state = { rows: [], shown: [], kind: 'all', query: '', agent: '', folder: null, taskId: null, archived: false, tag: '', current: null, open: false, loading: false, runs: [], conversations: [], chats: [] };
   const search = el('input', { type: 'search', class: 'rc-search', placeholder: '요청, 대화, 파일, 폴더 찾기', 'aria-label': '기록 찾기', spellcheck: 'false' });
   const kinds = el('div', { class: 'ct-seg rc-kinds', role: 'group', 'aria-label': '기록 종류' });
+  // 좁으면 여섯 단추 대신 선택 상자(S11). 고른 종류는 state.kind 하나라 어느 쪽에서 바꿔도 같다.
+  const kindPick = el('select', { class: 'rc-kind-pick', 'aria-label': '기록 종류' });
+  kindPick.onchange = () => { state.kind = kindPick.value; apply(); };
   const chips = el('div', { class: 'rc-chips' });
   const refresh = iconBtn('refresh', '다시 읽기', () => load());
   const count = el('p', { class: 'rc-count', role: 'status' });
   const list = el('div', { class: 'rc-list', role: 'listbox', tabindex: '0', 'aria-label': '기록 목록' });
-  const side = el('div', { class: 'rc-side' }, el('div', { class: 'rc-find' }, search, refresh), kinds, chips, count, list);
+  const side = el('div', { class: 'rc-side' }, el('div', { class: 'rc-find' }, search, refresh), kinds, kindPick, chips, count, list);
   const detail = el('div', { class: 'rc-detail' });
   const reader = createReader({ area: () => tab.workArea ?? workAreaFor() });
   const back = lineBtn('목록으로', () => { state.open = false; host.dataset.open = 'false'; list.focus(); });
@@ -54,6 +57,8 @@ function createView(area) {
   function apply({ keep = false } = {}) {
     const filter = { query: state.query, folder: state.folder, agent: state.agent, taskId: state.taskId, archived: state.archived, tag: state.tag };
     const counts = countKinds(state.rows, filter), here = reviewCwd() || null;
+    kindPick.replaceChildren(...recordKinds.map(kind => new Option(kind.label + ' ' + counts[kind.id].toLocaleString(), kind.id)));
+    kindPick.value = state.kind;
     kinds.replaceChildren(...recordKinds.map(kind => {
       const node = button('', () => { state.kind = kind.id; apply(); });
       node.dataset.kind = kind.id;

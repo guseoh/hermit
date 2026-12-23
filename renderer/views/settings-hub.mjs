@@ -2,6 +2,7 @@
 //   외관 & 테마 · 터미널 · 셸 & 에이전트 프로필 · 작업공간 & Worktree · 지침 & MCP · 알림 & 업데이트 · 단축키 & 상태바
 // 터미널 설정은 renderer/core/terminal-config.mjs, 프로필은 renderer/core/profiles.mjs, 단축키는 keybindings.js가 저장한다.
 // 바꾸면 바로 반영되고(열린 터미널 포함), 따로 저장 단추가 없다.
+import { observeSummary } from '../core/state-observer.mjs';
 import { describeSupport, settingsQueryAlternatives, matchesSettingsQuery } from '../core/settings-search.mjs';
 import { schemes, baseKeys, ansiKeys, schemeTheme, isCustomSchemeId, customSchemeId, normalizeCustomScheme, parseWindowsTerminalSchemes, mergeCustomSchemes } from '../core/terminal-schemes.mjs';
 import { buildTheme, parseTheme } from '../core/theme-bundle.mjs';
@@ -692,7 +693,7 @@ window.hermitIssueDiagnostic = async index => {
 
 // 앱 진단: 버전·상태·로그를 모은 글을 보고, 파일로 저장한다(main/diagnostics.cjs). 자동으로 보내지 않는다.
 window.hermitDiagnostics = async () => {
-  const text = await api.diagnosticsText();
+  const text = [await api.diagnosticsText(), observeSummary(window.hermitWork?.report())].filter(Boolean).join('\n\n');
   const view = toolDialog('앱 진단');
   const pre = el('pre', 'error-detail', text);
   const action = (label, run) => { const btn = el('button', '', label); btn.type = 'button'; btn.onclick = () => Promise.resolve().then(run).catch(report); return btn; };
@@ -909,22 +910,28 @@ function buildWorkspacePane(...fieldsets) {
   const renderSkillStatus = list => {
     if (!Array.isArray(list)) { skillSummary.textContent = '지원되지 않음'; return; }
     const done = list.filter(item => item.installed).map(item => item.label);
-    skillSummary.textContent = done.length ? '설치됨: ' + done.join(', ') : '미설치';
+    const edited = list.filter(item => item.modified).map(item => item.label);
+    skillSummary.textContent = (done.length ? '설치됨: ' + done.join(', ') : '미설치') + (edited.length ? ' · 직접 고친 파일은 그대로 둡니다: ' + edited.join(', ') : '');
     removeSkillBtn.hidden = !done.length;
   };
   api.agentSkillStatus?.().then(renderSkillStatus).catch(() => { skillSummary.textContent = '조회 실패'; });
+  // 못 한 것과 일부러 남긴 것을 성공과 나눠 알린다.
+  const skillToast = (res, done) => {
+    if (res?.errors?.length) return toast('Skill 처리에 실패한 곳이 있습니다: ' + res.errors.map(item => item.id + ' ' + item.message).join(' / '), { kind: 'error' });
+    return toast(res?.kept?.length ? '직접 고친 파일은 그대로 두었습니다: ' + res.kept.map(item => item.file).join(', ') : done, { kind: 'info', timeout: res?.kept?.length ? 6000 : 2600 });
+  };
   installSkillBtn.onclick = async () => {
     try {
       const res = await api.agentSkillInstall?.();
       renderSkillStatus(res?.status);
-      toast('hermit-orchestrator Skill을 Claude·Codex·agy 경로에 설치했습니다.', { kind: 'info', timeout: 2600 });
+      skillToast(res, 'hermit-orchestrator Skill을 설치했습니다.');
     } catch (error) { report(error); }
   };
   removeSkillBtn.onclick = async () => {
     try {
       const res = await api.agentSkillUninstall?.();
       renderSkillStatus(res?.status);
-      toast('hermit-orchestrator Skill을 제거했습니다.', { kind: 'info', timeout: 2200 });
+      skillToast(res, 'hermit-orchestrator Skill을 제거했습니다.');
     } catch (error) { report(error); }
   };
   const skillControls = el('span', 'settings-hub-inline');

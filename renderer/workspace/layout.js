@@ -6,6 +6,7 @@ let restoringLayout = false;
 
 function describeWorkTab(tab) {
   if (tab.task) return { type: 'session', id: tab.task.id };
+  if (tab.shellEntry) { const { customName: _old, ...entry } = tab.shellEntry; return { ...entry, ...(tab.customName ? { customName: tab.customName } : {}) }; }
   if (tab.historyPlaceholder) {
     return { type: 'shell', cwd: tab.cwd, launcher: tab.historyMeta.launcher, profileId: tab.profileId, historyId: tab.historyId, ...(tab.customName ? { customName: tab.customName } : {}) };
   }
@@ -82,7 +83,7 @@ async function restoreWorkbenchLayout() {
       panelParking.append(panel);
       const area = workArea(panel);
       const restored = [];
-      for (const entry of entries) {
+      for (const [index, entry] of entries.entries()) {
         if (++restoredTabs > 120) break;
         let tab = null;
         try {
@@ -98,7 +99,7 @@ async function restoreWorkbenchLayout() {
               name: entry.name,
               area
             })?.tab ?? null;
-          } else if (entry) tab = await restoreContentTab(entry, area);
+          } else if (entry) tab = await restoreContentTab(entry, area, { hidden: index !== node.active });
         } catch (error) { report(error); }
         restored.push(tab);
       }
@@ -179,6 +180,7 @@ function collectScrollback() {
         provider, sessionId: provider === 'agy' ? '' : verifiedSessionId(pane)
       } });
     } else if (tab.historyPlaceholder) keep.push(tab.historyId);
+    else if (tab.shellEntry) { if (tab.shellEntry.historyId) keep.push(tab.shellEntry.historyId); }
     else if (tab.placeholder && tab.task) keep.push(tab.task.id);
   }
   return { entries, keep };
@@ -258,7 +260,49 @@ function createHistoryPlaceholder(entry, saved, area) {
   return tab;
 }
 
-window.hermitHistory = { placeholder: createHistoryPlaceholder, flush: flushScrollback, view: viewSavedHistory, validId: id => uuidPattern.test(id ?? '') };
+// F10: 가려진 일반 셸은 자리만 잡아 두고(프로세스 0개), 처음 볼 때 한 번만 띄운다. 탭 순서·이름·기록 ID는 그대로 잇는다.
+function createShellPlaceholder(entry, area) {
+  const host = document.createElement('section');
+  host.className = 'work-document session-placeholder shell-placeholder';
+  const title = document.createElement('strong');
+  const detail = document.createElement('p');
+  detail.textContent = entry.cwd;
+  const tab = { name: '', host, icon: 'terminal', cwd: entry.cwd, profileId: entry.profileId, placeholder: true, shellEntry: entry, ...(entry.customName ? { customName: entry.customName } : {}), onShow: () => open() };
+  tab.baseName = computeTabBaseName(tab, entry.cwd, entry.launcher || 'shell');
+  tab.name = window.hermitTextUtils.uniqueTabTitle(tab.baseName, [...area.tabs].map(other => other.task?.name ?? other.name));
+  title.textContent = tab.name;
+  // 새 탭이 붙은 뒤에 자리 표시를 지운다(먼저 지우면 그 패널이 사라질 수 있다).
+  const swap = next => {
+    const target = next.workArea;
+    if (!target || tab.workArea !== target) return;
+    const order = target.tabOrder.indexOf(tab);
+    const others = target.tabOrder.filter(item => item !== next && item !== tab);
+    if (order >= 0) target.tabOrder = [...others.slice(0, order), next, ...others.slice(order)];
+    if (target.current === tab) showWorkAreaTab(next, target);
+    removeWorkAreaTab(tab);
+    if (next.workArea) renderWorkArea(next.workArea);
+  };
+  function open() {
+    if (!tab.workArea || tab.opening || restoringLayout) return;
+    tab.opening = true;
+    scheduleRestore(async () => {
+      try {
+        const target = tab.workArea;
+        if (target?.current !== tab) return; // 기다리는 사이 다른 탭으로 갔으면 다음에 볼 때 연다
+        const saved = window.hermitHistory.validId(entry.historyId) ? await api.scrollbackLoad(entry.historyId).catch(() => null) : null;
+        if (tab.workArea?.current !== tab) return;
+        await openShellEntry({ ...entry, customName: tab.customName }, tab.workArea, { saved, activate: focusedPanel === tab.workArea.panel, onTab: next => queueMicrotask(() => swap(next)) });
+      } finally { tab.opening = false; }
+    });
+  }
+  const start = button('셸 열기', open);
+  start.className = 'primary';
+  host.append(title, detail, start);
+  attachWorkAreaTab(tab, area, false);
+  return tab;
+}
+
+window.hermitHistory = { placeholder: createHistoryPlaceholder, shellPlaceholder: createShellPlaceholder, flush: flushScrollback, view: viewSavedHistory, validId: id => uuidPattern.test(id ?? '') };
 
 onWorkspaceLayoutChanged = saveWorkbenchLayout;
 

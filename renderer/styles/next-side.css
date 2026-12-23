@@ -59,8 +59,10 @@
 #side-next .sn-diff b { color: var(--state-done); font-weight: 500; }
 #side-next .sn-diff i { color: var(--state-failed); font-style: normal; font-weight: 500; }
 #side-next .sn-count { display: inline-flex; align-items: center; gap: 3px; color: var(--ink-secondary); font-size: var(--text-2xs); }
-#side-next .sn-chev { margin-left: auto; color: var(--ink-muted); }
-#side-next [aria-expanded=true] > .sn-chev, #side-next .sn-fold[aria-expanded=true] .nx-i { transform: rotate(90deg); }
+#side-next .sn-chev-slot { display: grid; flex: 0 0 12px; place-items: center; width: 12px; height: 12px; margin-left: auto; }
+#side-next .sn-diff + .sn-chev-slot { margin-left: 0; }
+#side-next .sn-chev { color: var(--ink-muted); }
+#side-next [aria-expanded=true] > .sn-chev-slot > .sn-chev, #side-next .sn-fold[aria-expanded=true] .nx-i { transform: rotate(90deg); }
 #side-next .sn-head-tools { position: absolute; top: 6px; right: 6px; display: flex; opacity: 0; background: var(--surface-card); }
 #side-next .sn-head:hover .sn-head-tools, #side-next .sn-head:focus-within .sn-head-tools { opacity: 1; }
 #side-next .sn-tags { display: flex; grid-column: 1 / -1; gap: 5px; min-width: 0; padding: 0 10px 7px 38px; margin-top: -4px; }
@@ -114,9 +116,11 @@
 #side-next .sn-stage > .sn-row-main { padding-left: 28px; }
 #side-next .sn-stage { border-top: 0; }
 #side-next .sn-stage::before { content: ''; position: absolute; left: 19px; top: 0; width: 8px; height: 17px; border-left: 1px solid var(--line-strong); border-bottom: 1px solid var(--line-strong); border-bottom-left-radius: 4px; }
-/* 아직 적을 것이 없으면(파일·검증·컨텍스트) 그 줄만큼 낮춘다. */
-#side-next .sn-row[data-shape=selected]:has(.sn-meta:empty) > .sn-row-main { height: 62px; }
-#side-next .sn-row[data-shape=selected]:not(:has(.sn-lane)):has(.sn-meta:empty) > .sn-row-main { height: 48px; }
+/* 담은 줄 수만큼만 높다(S5). 이름뿐이면 다른 한 줄짜리와 같은 32px. */
+#side-next .sn-row[data-shape=selected][data-lines="3"] > .sn-row-main { height: 62px; }
+#side-next .sn-row[data-shape=selected][data-lines="2"] > .sn-row-main { height: 48px; }
+#side-next .sn-row[data-shape=selected][data-lines="1"] > .sn-row-main { height: 32px; align-items: center; padding-top: 0; }
+#side-next .sn-row[data-shape=selected][data-lines="1"] .sn-when { align-self: center; }
 /* 줄 끝 단추: 마우스나 포커스가 있을 때만 시간 자리에 겹쳐 보인다(줄 폭이 흔들리지 않게). */
 #side-next .sn-more { position: absolute; right: 5px; bottom: 4px; opacity: 0; background: var(--surface-hover); }
 #side-next .sn-inline { position: absolute; right: 32px; bottom: 4px; opacity: 0; }
@@ -147,7 +151,6 @@
 .sr-gap { flex: 1; }
 /* 240~299px: "지금 하는 일"을 뺀다. */
 #side-next[data-width=narrow] .sn-row[data-shape=selected] .sn-body > .sn-now, #side-next[data-width=narrow] .sn-name small { display: none; }
-#side-next[data-width=narrow] .sn-row[data-shape=selected] > .sn-row-main { height: 62px; }
 #side-next[data-width=narrow] .sn-foot-btn { padding: 0 5px; }
 
 /* 48px 좁은 줄 */

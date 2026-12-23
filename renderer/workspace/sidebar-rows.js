@@ -77,6 +77,14 @@ function terminalItems() {
       state: 'idle', text: '열지 않음', since: task.activeAt ?? task.createdAt ?? null, timeKind: 'activity', signalAt: 0
     });
   }
+  // F10: 아직 띄우지 않은 셸 탭도 줄로 보인다(누르면 그때 뜬다).
+  for (const tab of workAreaTabList()) {
+    if (!tab.shellEntry) continue;
+    const head = gitHeadFor(tab.cwd), projectFolder = folderProject(tab.cwd, head);
+    items.push({ id: 'tab:' + (tab.shellEntry.historyId ?? tab.cwd + tab.name), pane: null, tab, task: null, cwd: tab.cwd, agent: 'shell',
+      project: projectNameOf(projectFolder), projectFolder, branch: head?.branch ?? '', location: terminalLocation(tab), name: tab.name,
+      state: 'idle', text: '열지 않음', since: null, timeKind: 'activity', signalAt: 0 });
+  }
   items.push(...chatItems());
   const distinguished = model.distinguish(items);
   return window.hermitSidebarModel?.markDuplicateRowNames
@@ -92,6 +100,7 @@ function chatItems() {
     const tab = ctl.tab;
     if (!tab?.workArea) continue;
     const status = ctl.status?.() ?? { state: 'idle' };
+    window.hermitWork?.compare('chat:' + ctl.chatId, status, undefined, () => (window.hermitAgentChat?.activeChats?.has(ctl.chatId) ? ctl.status?.() ?? null : null), { kind: 'chat' });
     const info = ctl.getState?.() ?? {};
     const cwd = info.cwd || tab.cwd || '';
     const head = cwd ? gitHeadFor(cwd) : null;
@@ -118,10 +127,19 @@ const isScreenBusyAgent = agent => agent === 'claude' || agent === 'codex';
 function paneItem(pane) {
   const item = readPaneItem(pane);
   // 옛 판정(이 함수)과 작업 저장소의 판정을 견준다. 어긋남이 이어지면 저장소가 앱 로그에 남긴다.
-  if (item) window.hermitWork?.compare(pane.id, item.state,
+  if (item) window.hermitWork?.compare(pane.id, { state: item.state, waitKind: item.waitKind, since: item.since },
     { handoff: item.handoff, handoffFailed: item.handoffFailed || (pane.agentState === 'missing' && !!item.task?.handoffGroup), shellStartElapsedMs: item.shellStartElapsedMs },
-    () => (panes.has(pane.id) ? readPaneItem(pane)?.state ?? null : null));
+    () => { const again = panes.has(pane.id) ? readPaneItem(pane) : null; return again && { state: again.state, waitKind: again.waitKind, since: again.since }; });
+  const step = item?.task ? stepOfTask(item.task.id) : null;
+  if (step) window.hermitWork?.compareStep(pane.id, step, () => (panes.has(pane.id) ? stepOfTask(item.task.id) : null));
   return item;
+}
+function stepOfTask(taskId) {
+  const dag = window.hermitDag?.nodeForTask?.(taskId);
+  if (dag?.node) return { key: dag.run.id + ':' + dag.node.id, status: dag.node.status };
+  const flow = window.hermitOrchestrator?.runForTask?.(taskId);
+  const step = flow?.run?.steps?.[flow.stepIndex];
+  return step ? { key: flow.run.id + ':' + step.id, status: flow.run.status === 'interrupted' ? 'interrupted' : step.status } : null;
 }
 function readPaneItem(pane) {
   const model = window.hermitTerminalModel;

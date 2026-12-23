@@ -95,3 +95,99 @@ test('어긋남은 이어질 때만 한 번 남긴다', async () => {
   assert.equal(w.logged.length, 1);
   assert.deepEqual(Object.keys(w.logged[0]).sort(), ['agent', 'at', 'next', 'old', 'screen', 'turn'], '이름·폴더·글은 남기지 않는다');
 });
+
+// ── 1C: 비교 범위와 집계 ──
+async function watched() {
+  const { createWorkStore } = await load();
+  const { createStateObserver } = await import('../renderer/core/state-observer.mjs');
+  const timers = [], w = { clock: new Date(2026, 11, 23, 9).getTime(), logged: [] };
+  w.observer = createStateObserver({ now: () => w.clock });
+  w.store = createWorkStore({ now: () => w.clock, observer: w.observer, onMismatch: item => w.logged.push(item), wait: fn => timers.push(fn),
+    intended: item => (item.old === 'done' && item.next === 'idle' ? '알고 바꾼 것' : null) });
+  w.flush = () => { for (const fn of timers.splice(0)) fn(); };
+  w.total = kind => w.observer.report().kinds[kind];
+  return w;
+}
+
+test('기록이 없는 대상은 같다고 치지 않고 누락으로 센다', async () => {
+  const w = await watched();
+  assert.equal(w.store.compare('x', 'idle', undefined, () => 'idle'), null);
+  w.store.compare('x', 'idle', undefined, () => 'idle');
+  w.flush();
+  assert.deepEqual([w.total('terminal').missing, w.total('terminal').compared, w.total('terminal').targets], [1, 0, 1]);
+  // 첫 신호가 곧 온 터미널과 그새 닫힌 터미널은 누락이 아니다.
+  w.store.compare('y', 'idle', undefined, () => 'idle'); w.store.signal('y', { kind: 'shell-ready' });
+  w.store.compare('z', 'idle', undefined, () => null);
+  w.flush();
+  assert.equal(w.total('terminal').missing, 1);
+});
+
+test('상태가 같아도 기다리는 까닭과 시작 시각이 다르면 어긋남이다', async () => {
+  const w = await watched();
+  w.store.signal('p', { kind: 'process-start', provider: 'claude', at: w.clock - 60000 });
+  w.store.signal('p', { kind: 'turn-wait', source: 'hook', waitKind: 'permission', at: w.clock - 5000 });
+  const same = { state: 'waiting', waitKind: 'approval', since: w.clock - 5000 };
+  assert.equal(w.store.compare('p', same, undefined, () => same), true, 'permission과 approval은 같은 말이다');
+  assert.equal(w.store.compare('p', same, undefined, () => same), true);
+  assert.deepEqual([w.total('terminal').matched, w.total('terminal').compared], [1, 1], '같은 상태를 여러 번 읽어도 한 번만 센다');
+  const kind = { ...same, waitKind: 'question' }, since = { ...same, since: w.clock - 60000 };
+  assert.equal(w.store.compare('p', kind, undefined, () => kind), false); w.flush();
+  assert.equal(w.store.compare('p', since, undefined, () => since), false); w.flush();
+  assert.deepEqual(w.logged.map(item => item.fields), [['waitKind'], ['since']]);
+  assert.equal(w.total('terminal').unknown, 2);
+});
+
+test('의도한 차이는 원인 미상과 나눠 세고 로그에 남기지 않는다', async () => {
+  const w = await watched();
+  w.store.signal('p', { kind: 'process-start', provider: 'claude', at: w.clock - 60000 });
+  w.store.compare('p', 'done', undefined, () => 'done'); w.flush();
+  assert.deepEqual([w.total('terminal').intended, w.total('terminal').unknown, w.logged.length], [1, 0, 0]);
+});
+
+test('채팅과 파이프라인 단계도 센다', async () => {
+  const w = await watched();
+  w.store.signal('chat:1', { kind: 'process-start', provider: 'codex', at: 1 });
+  w.store.signal('chat:1', { kind: 'turn-start', source: 'hook', at: w.clock });
+  assert.equal(w.store.compare('chat:1', { state: 'working', since: w.clock }, undefined, () => null, { kind: 'chat' }), true);
+  w.store.signal('chat:1', { kind: 'turn-wait', source: 'hook', waitKind: 'approval', requestId: 'r', at: w.clock + 100 });
+  assert.equal(w.store.compare('chat:1', { state: 'waiting', waitKind: 'approval', since: w.clock + 100 }, undefined, () => null, { kind: 'chat' }), true);
+  w.store.signal('chat:1', { kind: 'request-resolved', requestId: 'r', resumeWorking: true });
+  assert.equal(w.store.view('chat:1').state, 'working');
+  w.store.signal('chat:1', { kind: 'turn-idle', source: 'hook', settled: true });
+  assert.equal(w.store.compare('chat:1', { state: 'idle', since: null }, undefined, () => null, { kind: 'chat' }), true);
+  assert.equal(w.total('chat').matched, 3);
+
+  const step = { key: 'run:s1', status: 'running' };
+  w.store.signal('p', { kind: 'process-start', provider: 'claude', at: w.clock - 60000 });
+  assert.equal(w.store.compareStep('p', step, () => step), false); w.flush();
+  assert.equal(w.total('pipeline').intended, 1, '첫 요청을 보내기 전의 유휴는 정상이다');
+  w.store.signal('p', { kind: 'turn-start', source: 'hook', at: w.clock });
+  assert.equal(w.store.compareStep('p', step, () => step), true);
+  const next = { key: 'run:s2', status: 'running' };
+  w.store.signal('p', { kind: 'turn-done', source: 'hook', at: w.clock + 1 });
+  assert.equal(w.store.compareStep('p', next, () => next), false); w.flush();
+  assert.equal(w.total('pipeline').unknown, 1);
+  assert.equal(w.store.compareStep('p', { ...step, status: 'done' }, () => null), null);
+});
+
+test('전환 조건: 일주일 동안 세 종류를 모두 비교하고 누락·원인 미상이 0이어야 한다', async () => {
+  const { createStateObserver, observeSummary } = await import('../renderer/core/state-observer.mjs');
+  const start = new Date(2026, 11, 1, 9).getTime();
+  let clock = start;
+  const empty = createStateObserver({ now: () => clock });
+  assert.equal(empty.report().ready, false, '비교한 것이 없으면 검증 미완료다');
+  let observer = empty;
+  for (let day = 0; day < 7; day++) {
+    clock = start + day * 86400000;
+    for (const kind of ['terminal', 'chat', 'pipeline']) observer.count(kind, 'a', 'matched');
+    if (day < 6) assert.equal(observer.report().ready, false);
+    observer = createStateObserver({ now: () => clock, saved: observer.serialize() }); // 껐다 켜도 이어 센다
+  }
+  assert.deepEqual([observer.report().ready, observer.report().activeDays], [true, 7]);
+  observer.count('chat', 'b', 'missing', 'chat idle');
+  assert.equal(observer.report().ready, false);
+  assert.match(observeSummary(observer.report()), /비교 누락 1건/);
+  clock += 40 * 86400000;
+  assert.equal(createStateObserver({ now: () => clock, saved: observer.serialize() }).report().activeDays, 0, '오래된 기록은 근거로 쓰지 않는다');
+  assert.equal(createStateObserver({ now: () => clock, saved: '{깨짐' }).report().ready, false);
+});

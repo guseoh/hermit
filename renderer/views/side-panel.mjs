@@ -2,7 +2,7 @@
 // 상태와 항목은 terminalItems() 하나에서 읽고, 셈은 core/side-model.mjs가 한다. 여기는 그리기와 누름만 맡는다.
 // 누름은 #side-next 하나에서 위임으로 받는다(다시 그려도 단추가 끊기지 않게).
 import { el, icon, morphChildren } from '../ui/morph.mjs';
-import { applyOrder, askText, groupByStatus, lanePercents, laneSegments, laneText, matches, moveKey, normalizeSidePrefs, nowText, pickDensity, recentGroups, rowTitle, runSettled, sideViews, spanText, splitIdle, statusOf, toolText } from '../core/side-model.mjs';
+import { applyOrder, askText, groupByStatus, lanePercents, laneSegments, laneText, matches, moveKey, normalizeSidePrefs, nowText, pickDensity, recentGroups, recentStamp, rowTitle, runSettled, selectedShape, sideViews, spanText, splitIdle, statusOf, toolText } from '../core/side-model.mjs';
 import { attentionLabel, runNeeds, runSummary, stepGlyph } from '../core/run-attention.mjs';
 import { stepsOf } from '../core/task-graph.mjs';
 import { createProjectSummaryScheduler } from '../core/sidebar-model.mjs';
@@ -100,6 +100,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return el('span', { class: 'sn-meta' }, parts);
   }
 
+  // 고른 줄이 담는 것(S5). 높이는 줄 수로 정하므로 빈 줄이 남지 않는다.
+  function selectedParts(item) {
+    const now = nowText(item, runOf(item)), strip = lane(item), meta = metaEl(item);
+    const parts = { now: now && now !== title(item) ? now : '', strip, meta: meta.childElementCount ? meta : null };
+    const lines = 1 + (parts.now && root.dataset.width !== 'narrow' ? 1 : 0) + (strip ? 1 : 0) + (parts.meta ? 1 : 0);
+    return { ...parts, lines };
+  }
   function row(item, { dense = false, project = false, kind = '' } = {}) {
     const key = 'row:' + item.id;
     rows.set(key, { item });
@@ -109,17 +116,18 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const plain = !current && (dense || info.state === 'idle');
     const now = nowText(item, runOf(item));
     const shape = kind || (current ? 'selected' : plain ? 'plain' : 'normal');
-    const text = current ? now : project ? [item.project, item.branch].filter(Boolean).join(' · ') : '';
+    const picked = current ? selectedParts(item) : null;
+    const text = picked ? picked.now : project ? [item.project, item.branch].filter(Boolean).join(' · ') : '';
     const main = el('button', { class: 'sn-row-main', data: { act: 'go' }, 'aria-current': current ? 'true' : null, title: [name, now && now !== name ? now : '', item.cwd].filter(Boolean).join('\n'),
       'aria-label': [name, info.name, info.time, item.project].filter(Boolean).join(', ') },
       el('span', { class: 'sn-mark' }, mark(item.agent, { chat: Boolean(item.isChat) })),
       el('span', { class: 'sn-body' },
         el('span', { class: 'sn-name' }, name),
         text ? el('span', { class: 'sn-now' }, text) : null,
-        shape === 'plain' ? null : lane(item) ?? (project || current ? null : el('span', { class: 'sn-now' }, now || info.name)),
-        current ? metaEl(item) : null),
+        shape === 'plain' ? null : picked ? picked.strip : lane(item) ?? (project ? null : el('span', { class: 'sn-now' }, now || info.name)),
+        picked?.meta),
       whenEl(item));
-    const node = el('div', { class: 'sn-row', role: 'listitem', draggable: prefs.view === 'project' ? 'true' : null, data: { key, state: info.state, shape, current: current || null, unseen: item.unseen || null, terminalRow: item.id } }, main);
+    const node = el('div', { class: 'sn-row', role: 'listitem', draggable: prefs.view === 'project' ? 'true' : null, data: { key, state: info.state, shape, lines: picked?.lines ?? null, current: current || null, unseen: item.unseen || null, terminalRow: item.id } }, main);
     if (info.state === 'failed' && canRestart(item)) node.append(el('button', { class: 'nx-btn sn-inline', data: { act: 'restart' } }, '다시 시작'));
     node.append(el('button', { class: 'nx-icon sn-more', data: { act: 'more' }, title: name + ' 메뉴', 'aria-label': name + ' 메뉴', 'aria-haspopup': 'menu' }, icon('more')));
     return node;
@@ -203,7 +211,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         shapes.push('normal', ...Array(node.childElementCount - 1).fill('stage'));
       } else if (shown.includes(item)) {
         nodes.push(row(item, { dense }));
-        shapes.push(isCurrent(item) ? 'selected' : statusOf(item) === 'idle' ? 'plain' : 'normal');
+        shapes.push(isCurrent(item) ? selectedShape(selectedParts(item).lines) : statusOf(item) === 'idle' ? 'plain' : 'normal');
       }
     }
     if (idle.length + settled.length) {
@@ -273,6 +281,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const tags = !folded && group.items.length ? [branch ? el('span', { class: 'sn-tag', title: '브랜치 ' + branch + (summary?.hasUpstream && (summary.ahead || summary.behind) ? `\n앞섬 ${summary.ahead} · 뒤처짐 ${summary.behind}` : '') }, icon('branch'), el('span', {}, branch)) : null, sharedTag(group), prTag(group)].filter(Boolean) : [];
     const body = bundle(folded ? [] : group.items, { idleKey: group.metaKey, dense: false, filtering });
     const todos = folded || filtering ? [] : todoNodes(group);
+    const children = group.items.length + (group.folder ? window.hermitTodos?.list(group.folder).length ?? 0 : 0);
     return {
       tags: tags.length > 0, rows: [...body.shapes, ...todos.map(() => 'idle')],
       build: dense => {
@@ -285,7 +294,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
               custom?.pinned ? icon('pin', 'sn-pin') : null,
               folded ? counts.map(([state, count]) => el('span', { class: 'sn-count', data: { state } }, window.hermitGlyphs?.stateIconSvg(state, { size: 12 }), String(count))) : null,
               folded ? null : diffEl(summary),
-              folded || !group.items.length ? icon('chevron', 'sn-chev') : null),
+              // 화살표 자리는 늘 비워 두어, 펼칠 것이 있든 없든 변경 수가 같은 자리에 선다(S6·S7).
+              el('span', { class: 'sn-chev-slot' }, children ? icon('chevron', 'sn-chev') : null)),
             el('span', { class: 'sn-head-tools' },
               group.folder ? el('button', { class: 'nx-icon', data: { act: 'spawn' }, title: group.label + '에서 열기', 'aria-label': group.label + '에서 열기', 'aria-haspopup': 'menu' }, icon('plus')) : null,
               group.folder ? el('button', { class: 'nx-icon', data: { act: 'project-menu' }, title: group.label + ' 메뉴', 'aria-label': group.label + ' 메뉴', 'aria-haspopup': 'menu' }, icon('more')) : null),
@@ -324,7 +334,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           if (!entry.task) return row(entry.item, { project: true });
           const key = 'closed:' + entry.task.id;
           rows.set(key, { task: entry.task });
-          const time = new Date(entry.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false });
+          const time = recentStamp(entry.at, now);
           return el('div', { class: 'sn-row', role: 'listitem', data: { key, shape: 'normal', state: 'closed', taskRow: entry.task.id } },
             el('button', { class: 'sn-row-main', data: { act: 'reopen' }, title: entry.task.name + '\n누르면 같은 대화로 이어서 엽니다' , 'aria-label': `${entry.task.name}, 닫은 작업, 이어서 하기` },
               el('span', { class: 'sn-mark' }, mark(entry.task.provider)),

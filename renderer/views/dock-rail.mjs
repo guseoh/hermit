@@ -1,3 +1,4 @@
+import { resultCountLabel } from '../core/result-model.mjs';
 // U4-D: 오른쪽 패널 통합 공통 탭 줄(.review-tabs)과 접힘 시 36px 도크 레일(#right-dock-rail).
 // 둘 다 같은 dockTabs 정의와 toolIcon(16px)에서 만든다. 패널이 열리면 탭 줄 하나로 합치고, 닫히면 레일을 보인다.
 const extended = typeof window === 'undefined' || localStorage.getItem('hermit-disable-progress') !== 'true';
@@ -7,7 +8,7 @@ export const dockTabs = [
   ...(extended ? [
     { id: 'execution', buttonId: 'review-execution', icon: 'pipeline', shortLabel: '실행', label: '실행과 활동', countId: 'review-execution-count', badgeKind: 'progress' }
   ] : []),
-  { id: 'results', buttonId: 'review-results', icon: 'results', shortLabel: '결과', label: '명령 결과', shortcut: '', prefixSeq: 'o', countId: 'review-results-count' },
+  { id: 'results', buttonId: 'review-results', icon: 'results', shortLabel: '결과', label: '결과', shortcut: '', prefixSeq: 'o', countId: 'review-results-count' },
   { id: 'changes', buttonId: 'review-changes', icon: 'changes', shortLabel: '변경', label: '변경사항', shortcut: 'Ctrl+Shift+G', countId: 'review-changes-count' },
   { id: 'files', buttonId: 'review-files', icon: 'files', shortLabel: '파일', label: '파일 탐색', shortcut: '' },
   { id: 'search', buttonId: 'review-search', icon: 'search', shortLabel: '검색', label: '내용 검색', shortcut: 'Ctrl+Shift+F' },
@@ -113,13 +114,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const iconWrap = document.createElement('span');
       iconWrap.className = 'review-tab-icon';
       iconWrap.append(makeIcon(item.icon, 16));
-      if (countSpan) iconWrap.append(countSpan);
 
       const labelEl = document.createElement('span');
       labelEl.className = 'review-tab-label';
       labelEl.textContent = item.shortLabel;
 
-      btn.replaceChildren(iconWrap, labelEl);
+      // 숫자는 아이콘 위에 포개지 않고 오른쪽에 나란히 둔다(S9).
+      btn.replaceChildren(iconWrap, ...(countSpan ? [countSpan] : []), labelEl);
       tabButtons.push(btn);
     }
     window.hermitPrefix?.refreshHints?.(tabsNav);
@@ -245,7 +246,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     // 같은 값을 다시 쓰지 않는다: 출력 중 배지 수가 바뀔 때마다 불린다.
     const setAttr = (node, name, value) => { if (node.getAttribute(name) !== value) node.setAttribute(name, value); };
-    const setText = (node, value) => { if (node.textContent !== value) node.textContent = value; };
     const setHidden = (node, value) => { if (node.hidden !== value) node.hidden = value; };
     function sync() {
       const collapsed = panel.dataset.collapsed === 'true';
@@ -260,8 +260,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (item.countId && badge) {
           const count = document.getElementById(item.countId);
           const text = badgeText(count?.textContent);
-          setText(badge, text);
+          // 36px 레일에는 숫자 자리가 없다. 점만 보이고 수와 이름은 말풍선·읽어 주기에 둔다(U11).
           setHidden(badge, !text);
+          const named = item.id === 'results' ? '결과' + (text ? ' · ' + resultCountLabel(Number(text)) : '') : item.label + (text ? ' ' + text : '');
+          if (btn.getAttribute('aria-label') !== named) {
+            btn.setAttribute('aria-label', named);
+            btn.title = named + (item.shortcut ? ' (' + item.shortcut + ')' : '');
+            if (item.prefixSeq) { btn.dataset.titleBase = named; window.hermitPrefix?.refreshHints?.(rail); }
+            window.hermitDockLabelMode?.(); // 숫자 폭이 바뀌면 이름을 어디까지 보일지 다시 잰다
+          }
           // 탭 줄의 배지도 같은 규칙: 0이면 숨긴다(D2). 원래 글자는 다른 코드가 읽으므로 두고 표시만 바꾼다.
           if (count) setAttr(count, 'data-show', String(Boolean(text)));
         }

@@ -152,6 +152,16 @@ export function groupByStatus(items, held = null) {
   return groups.filter(group => group.items.length);
 }
 
+// 닫은 작업의 시각(S10): 오늘은 시각만, 지난 날은 날짜까지, 해가 다르면 연도까지.
+export function recentStamp(at, now = Date.now()) {
+  if (!Number.isFinite(at) || at <= 0) return '';
+  const date = new Date(at), today = new Date(now), two = value => String(value).padStart(2, '0');
+  const clock = two(date.getHours()) + ':' + two(date.getMinutes());
+  if (date.toDateString() === today.toDateString()) return clock;
+  const day = two(date.getMonth() + 1) + '-' + two(date.getDate());
+  return date.getFullYear() === today.getFullYear() ? day + ' ' + clock : date.getFullYear() + '-' + day;
+}
+
 export function recentGroups(entries, now = Date.now()) {
   const day = new Date(now); day.setHours(0, 0, 0, 0);
   const today = day.getTime();
@@ -178,7 +188,9 @@ export function splitIdle(items, isCurrent) {
   return idle.length < 2 ? { shown: items, idle: [] } : { shown: items.filter(item => !idle.includes(item)), idle };
 }
 
-export const rowHeights = { selected: 80, normal: 49, plain: 33, dense: 33, stage: 33, idle: 28, head: 36, headTags: 52, gap: 8 };
+// 고른 줄은 담은 줄 수만큼만 높다(S5): 이름만 32px, 하는 일·작업 띠·정보 줄이 생길 때마다 는다.
+export const selectedShape = lines => 'selected' + Math.min(4, Math.max(1, lines));
+export const rowHeights = { selected1: 33, selected2: 49, selected3: 63, selected4: 80, normal: 49, plain: 33, dense: 33, stage: 33, idle: 28, head: 36, headTags: 52, gap: 8 };
 // 줄 높이를 자동으로 정한다(D5): 다 들어가면 보통, 모자라면 촘촘. 화면을 재지 않고 셈으로 정해 줄 높이가 오락가락하지 않는다.
 export function pickDensity(cards, available) {
   if (!(available > 0)) return 'normal';

@@ -1,0 +1,62 @@
+// 결과의 의미와 검토 대상(재설계 U09·U13·U15·U16).
+module.exports = async ({ evaluate, waitFor, sleep, shot, assert }) => {
+  await evaluate('window.hermitUi.set("next"); localStorage.removeItem("hermit-shell-records-v1"); true');
+  await waitFor(() => evaluate('window.hermitUi?.isNext()'), '새 화면');
+  // 왼쪽 칸은 검토할 터미널, 오른쪽 칸은 입력할 터미널.
+  const ids = await evaluate(`(async () => { const cwd = tasks[0].cwd, one = await newShellTab(cwd); const two = await newSplitTerminal(one.tab.workArea.panel, 'right', cwd, 'shell'); return { '검토할 작업': one.id, '입력할 작업': two.id }; })()`);
+  for (const id of Object.values(ids)) await waitFor(() => evaluate(`panes.get(${JSON.stringify(id)})?.atPrompt === true`), '프롬프트', 30000);
+  const pick = name => `panes.get(${JSON.stringify(ids[name])})`;
+  const seed = (name, rows) => evaluate(`(() => { const p = ${pick(name)}; p.records = ${JSON.stringify(rows)}.map((r, i) => ({ id: p.id + i, text: r[0], label: r[0], command: r[0], output: r[1], ok: r[2], exitCode: r[2] ? 0 : 1, duration: 12, at: Date.now() - i * 1000, sourceCwd: p.cwd, selected: false })); return p.records.length; })()`);
+  await seed('검토할 작업', [['cd one', '', true], ['npm test', 'FAIL a.test.js', false], ['cd two', '', true]]);
+  await seed('입력할 작업', [['cd three', '', true]]);
+  const focus = name => evaluate(`(() => { const p = ${pick(name)}; activateWorkAreaTab(p.tab); selectPane(p, true); return true; })()`);
+  await focus('검토할 작업');
+  await evaluate('openReview("results"); setReview("results"); renderResults(); window.hermitTopBar.refreshCmdChip(); true');
+  const read = () => evaluate(`({ badge: byId("review-results-count").textContent, rows: byId("commands").querySelectorAll(".result-row").length,
+    empty: [...byId("commands").querySelectorAll(".rp-empty")].map(n => n.textContent), head: byId("commands").querySelector(".shell-records-toggle")?.textContent ?? "",
+    chip: byId("status-cmd-chip").hidden, boxes: [...byId("commands").querySelectorAll("input[type=checkbox]")].filter(n => n.getClientRects().length).length,
+    target: document.querySelector(".review-target-pick small")?.textContent ?? "" })`);
+
+  let now = await read();
+  assert.equal(now.badge, '', '셸 기록만 있으면 작업 결과 수는 없다');
+  assert.deepEqual([now.rows, now.head, now.empty], [0, '셸 기록 3건 · 실패 1', ['수집된 작업 결과가 없습니다.']]);
+  assert.equal(now.chip, true, '성공한 cd는 하단에 올리지 않는다');
+  await evaluate('byId("commands").querySelector(".shell-records-toggle").click(); true');
+  now = await read();
+  assert.deepEqual([now.rows, now.boxes], [3, 0], '펼치면 행이 보이고 체크박스는 선택 전에는 없다');
+  assert.equal(await evaluate('byId("commands").innerText.includes("exit 0") || byId("commands").innerText.includes("성공")'), false);
+  await evaluate('byId("commands").querySelector("[data-status=failed] .result-open").click(); true');
+  assert.equal(await evaluate('byId("commands").querySelector("[data-status=failed] .result-card-output").getClientRects().length > 0'), true, '실패 보기가 출력을 편다');
+  await shot('zz-1c-results.png');
+  await evaluate('[...byId("commands").querySelectorAll(".shell-records-head button")].find(b => b.textContent === "선택").click(); true');
+  assert.equal((await read()).boxes, 3, '선택을 누르면 체크박스가 보인다');
+  await evaluate('[...byId("commands").querySelectorAll(".shell-records-head button")].find(b => b.textContent === "선택 끝내기").click(); true');
+
+  // 검토를 고정하고 다른 칸에 입력한다. 정리는 고정한 터미널에만 닿아야 한다.
+  await evaluate('document.querySelector(".review-target-pin").click(); true');
+  await focus('입력할 작업');
+  await waitFor(async () => /^입력 #\d+ · 검토 #\d+$/.test((await read()).target), '입력과 검토 대상 표시');
+  assert.equal(await evaluate('document.querySelector(".review-target-pin").textContent'), '고정 해제');
+  assert.equal((await read()).head, '셸 기록 3건 · 실패 1', '다른 칸에 입력해도 고정한 터미널의 기록이다');
+  await shot('zz-1c-pinned.png');
+  const menu = label => evaluate(`(async () => { byId("commands").querySelector(".shell-records-more").click(); await new Promise(r => setTimeout(r, 80));
+    const item = [...document.querySelectorAll("[role=menuitem], .context-menu button")].find(n => n.textContent.includes(${JSON.stringify(label)})); item?.click(); return Boolean(item); })()`);
+  const counts = () => evaluate(`[${pick('검토할 작업')}, ${pick('입력할 작업')}].map(p => [p.records.length, p.records.filter(r => r.hidden).length])`);
+  assert.equal(await menu('이 목록에서 숨기기'), true);
+  assert.deepEqual(await counts(), [[3, 3], [1, 0]]);
+  await evaluate('[...document.querySelectorAll(".toast-action")].find(n => n.textContent === "실행 취소").click(); true');
+  assert.deepEqual(await counts(), [[3, 0], [1, 0]], '숨김은 되돌릴 수 있다');
+  await evaluate(`(() => { const p = ${pick('검토할 작업')}; toggleResultPin(p, p.records[1]); return true; })()`);
+  assert.equal(await menu('기록 삭제'), true);
+  await waitFor(() => evaluate('[...document.querySelectorAll("dialog[open]")].some(d => d.innerText.includes("보관한 결과 1건은 남습니다"))'), '삭제 확인');
+  assert.deepEqual(await counts(), [[3, 0], [1, 0]], '묻는 동안에는 지우지 않는다');
+  await evaluate('[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === "2건 삭제").click(); true');
+  await sleep(150);
+  assert.deepEqual(await counts(), [[1, 0], [1, 0]], '보관한 것과 다른 터미널의 기록은 남는다');
+
+  // 고정한 터미널이 닫혀도 다른 터미널을 대신 보여 주지 않는다.
+  await evaluate(`closeTab(${pick('검토할 작업')}.tab); true`);
+  await waitFor(() => evaluate('document.querySelector(".review-task-header").innerText.includes("닫힘")'), '닫힌 고정 표시');
+  assert.equal((await read()).rows, 0);
+  await evaluate('window.hermitReviewPin.unpin(); resultPins = []; localStorage.removeItem(resultPinsKey); window.hermitUi.set("classic"); true');
+};

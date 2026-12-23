@@ -10,6 +10,9 @@ export function durationText(ms) {
   return seconds < 60 ? seconds + '초' : Math.floor(seconds / 60) + '분 ' + (seconds % 60) + '초';
 }
 
+// 패널 너비 단계(S16). 창 크기가 그대로여도 분할선을 끌면 바뀐다.
+export const widthStep = width => (width < 340 ? 'xs' : width < 480 ? 's' : width < 680 ? 'm' : 'l');
+
 export function paneHeadModel({ item = null, run = null, canApprove = false, canRestart = false, now = Date.now() } = {}) {
   if (!item) return { kind: 'document', text: '', code: false, actions: [] };
   const shell = item.agent === 'shell';

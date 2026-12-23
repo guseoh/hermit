@@ -1,12 +1,15 @@
 /* 기록 한 화면(설계 G-11, 새 화면): 왼쪽에서 찾고 오른쪽에서 읽는다. 좁은 칸(560px 이하)에서는 한 번에 하나만 보인다. */
 .records { container: records / inline-size; overflow: hidden; background: var(--surface-canvas); color: var(--ink-primary); }
 .rc-body { display: grid; grid-template-columns: clamp(260px, 38%, 420px) minmax(0, 1fr); height: 100%; min-height: 0; }
-.rc-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface-shell); }
+.rc-side { container: rc-side / inline-size; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface-shell); }
 .rc-find { display: flex; flex: none; align-items: center; gap: 4px; padding: 10px 10px 8px 12px; }
 .rc-find .rc-search { flex: 1; min-width: 0; height: 28px; min-height: 28px; padding: 0 9px; border: 1px solid var(--line-subtle); border-radius: 7px; background: var(--surface-canvas); font-size: var(--text-xs); }
 .rc-kinds { flex: none; flex-wrap: wrap; margin: 0 12px; background: var(--surface-canvas); }
 .rc-kinds button { display: inline-flex; flex: 1 0 auto; align-items: center; justify-content: center; gap: 5px; padding: 0 7px; }
 .rc-kinds i { color: var(--ink-muted); font-size: var(--text-3xs); font-style: normal; font-variant-numeric: tabular-nums; }
+.rc-kind-pick { display: none; flex: none; height: 28px; min-height: 28px; margin: 0 12px; padding: 0 8px; border: 1px solid var(--line-subtle); border-radius: 7px; background: var(--surface-canvas); color: var(--ink-primary); font-size: var(--text-xs); }
+/* 여섯 단추가 한 줄에 들어가지 않는 폭이면 선택 상자로 바꾼다(S11). 목록 칸이 좁을 때와 화면 전체가 좁을 때 모두. */
+@container rc-side (max-width: 479.9px) { .rc-kinds { display: none; } .rc-kind-pick { display: block; } }
 .rc-chips { display: flex; flex: none; flex-wrap: wrap; gap: 4px; padding: 8px 12px 0; }
 .rc-chips:empty { display: none; }
 .rc-chip { max-width: 200px; height: 22px; min-height: 22px; padding: 0 8px; overflow: hidden; border: 1px solid var(--line-subtle); border-radius: 6px; background: transparent; color: var(--ink-secondary); font-size: var(--text-2xs); text-overflow: ellipsis; white-space: nowrap; }

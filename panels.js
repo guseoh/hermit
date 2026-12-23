@@ -141,7 +141,7 @@ function syncCornerPanelFlags() {
     if (w > 0) document.documentElement.style.setProperty('--collapsed-left-w', w + 'px');
   }
   const rightCluster = document.querySelector('#window-bar .window-tools');
-  if (rightCluster && document.body.classList.contains('collapsed-results-panel')) {
+  if (rightCluster && (document.body.classList.contains('collapsed-results-panel') || document.body.dataset.overlay === 'right')) {
     const w = Math.ceil(rightCluster.getBoundingClientRect().width);
     if (w > 0) document.documentElement.style.setProperty('--collapsed-right-w', w + 'px');
   }
@@ -1287,6 +1287,8 @@ function showWorkAreaTab(tab, area = tab?.workArea) {
     }
     revealActiveWorkTab(area.strip);
   } else renderWorkArea(area);
+  // 머리의 제목·상태·승인 대상이 탭과 같은 순간에 바뀐다(S17).
+  window.hermitPaneHead?.sync(area);
   tab?.onShow?.();
   window.hermitWorkspaceContext?.sync(area);
   if (focusedPanel === panel && tab && !tab.panes) {

@@ -130,7 +130,10 @@ function showSleepState(state) {
   const btn = byId('sleep-button');
   btn.dataset.active = String(state.active);
   btn.dataset.sleepState = state.mode === 'off' ? 'off' : (state.active ? 'active' : 'standby');
-  btn.setAttribute('aria-label', '컴퓨터 절전 방지: ' + label.textContent);
+  // 누르면 꺼지는 것이 아니라 고르는 메뉴가 열린다(U10).
+  btn.title = '절전 방지 ' + (state.mode === 'off' ? '꺼짐' : state.active ? '켜짐' : '켜짐(터미널을 열면 시작)') + ' · 누르면 조건을 고르거나 끕니다';
+  btn.setAttribute('aria-haspopup', 'menu');
+  btn.setAttribute('aria-label', btn.title);
   setPanelIcon(byId('sleep-icon'), state.mode === 'off' ? 'moon' : 'coffee');
   for (const option of byId('sleep-menu').querySelectorAll('[data-sleep]')) {
     option.setAttribute('aria-pressed', String(option.dataset.sleep === state.mode));

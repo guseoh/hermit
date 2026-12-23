@@ -91,7 +91,7 @@ test('상태 묶음: 기다림이 맨 위, 목록을 보는 동안에는 자리�
 test('줄 높이는 자리에서 셈으로 정한다: 시안의 13개가 712px에 들어간다', async () => {
   const { pickDensity } = await load('renderer/core/side-model.mjs');
   const cards = [
-    { tags: true, rows: ['selected', 'normal', 'normal', 'idle'] },
+    { tags: true, rows: ['selected4', 'normal', 'normal', 'idle'] },
     { tags: true, rows: ['normal', 'normal', 'idle'] },
     { tags: true, rows: ['normal', 'idle'] }
   ];
@@ -181,4 +181,19 @@ test('README의 단축키는 실제 표에 있다', async () => {
     }
   }
   assert.deepEqual(missing, []);
+});
+
+test('고른 줄은 담은 줄 수만큼만 높다: 한 줄이면 32px(선 1px 포함 33)', async () => {
+  const { rowHeights, selectedShape } = await load('renderer/core/side-model.mjs');
+  assert.deepEqual([1, 2, 3, 4].map(lines => rowHeights[selectedShape(lines)]), [33, 49, 63, 80]);
+  assert.equal(rowHeights[selectedShape(1)], rowHeights.plain);
+});
+
+test('닫은 작업의 시각: 오늘은 시각, 자정을 넘긴 것은 날짜와 시각, 해가 다르면 연도까지', async () => {
+  const { recentStamp } = await load('renderer/core/side-model.mjs');
+  const now = new Date(2026, 11, 23, 0, 10).getTime();
+  assert.equal(recentStamp(new Date(2026, 11, 23, 0, 5).getTime(), now), '00:05');
+  assert.equal(recentStamp(new Date(2026, 11, 22, 23, 55).getTime(), now), '12-22 23:55');
+  assert.equal(recentStamp(new Date(2025, 0, 3, 9, 0).getTime(), now), '2025-01-03');
+  assert.equal(recentStamp(0, now), '');
 });
