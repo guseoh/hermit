@@ -92,6 +92,8 @@
 :root[data-ui=next] .pane-head[data-merged=true] { flex: 0 1 auto; height: calc(var(--header-h) - 6px); max-width: 70%; border: 0; border-radius: 6px; -webkit-app-region: no-drag; }
 :root[data-ui=next] .pane-head[data-merged=true]:not([data-kind=approval], [data-kind=input], [data-kind=failed]) { background: transparent; }
 :root[data-ui=next] .pane-head[data-merged=true] > :is(.ph-mark, .ph-name, .ph-branch) { display: none; }
+/* 탭이 이미 같은 이름을 다 보이면 머리는 지금 하는 일과 브랜치만 보인다(U03). */
+.pane-head[data-same=true]:not([data-width=xs]) > :is(.ph-mark, .ph-name) { display: none; }
 .pane-head .ph-mark { display: grid; place-items: center; flex: none; }
 .pane-head .ph-name { flex: 0 1 auto; min-width: 48px; max-width: 46%; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .pane-head .ph-branch { flex: 0 2 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink-muted); }

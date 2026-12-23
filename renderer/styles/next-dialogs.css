@@ -41,3 +41,59 @@ html[data-ui=next] {
   & .td-form > p { margin: 0; }
   & .settings-template[hidden] { display: none; }
 }
+
+/* 새 작업·새 탭 창(재설계 6.9): 제목과 아래 단추는 고정하고 목록만 스크롤한다. */
+.start-dialog { box-sizing: border-box; width: min(560px, calc(100vw - 24px)); max-width: none; height: min(620px, 85vh); max-height: none; padding: 0; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface-shell); color: var(--ink-primary); font-size: var(--text-xs); }
+.start-dialog[open] { display: flex; flex-direction: column; }
+.sd-head { display: flex; flex: none; align-items: center; justify-content: space-between; padding: 14px 14px 8px 18px; }
+.sd-head h2 { margin: 0; font-size: var(--text-base); font-weight: 650; }
+.sd-where { display: flex; flex: none; align-items: center; gap: 10px; min-width: 0; padding: 0 18px 10px; }
+:root[data-ui=next] .sd-folder { flex: 0 1 200px; min-width: 110px; height: 28px; min-height: 28px; padding: 0 8px; font-size: var(--text-xs); }
+.sd-place { flex: 1; min-width: 0; overflow: hidden; color: var(--ink-muted); font-size: var(--text-2xs); text-overflow: ellipsis; white-space: nowrap; }
+.sd-find { position: relative; display: block; flex: none; margin: 0 18px 8px; }
+.sd-find .nx-i { position: absolute; top: 7px; left: 9px; color: var(--ink-muted); pointer-events: none; }
+.sd-find .workbench-icon { width: 14px; height: 14px; }
+:root[data-ui=next] .sd-search { box-sizing: border-box; width: 100%; height: 28px; min-height: 28px; padding: 0 10px 0 30px; font-size: var(--text-xs); }
+.sd-list { flex: 1; min-height: 0; padding: 0 10px 10px; overflow-y: auto; scrollbar-gutter: stable; }
+.sd-list h3 { margin: 10px 8px 4px; color: var(--ink-muted); font-size: var(--text-2xs); font-weight: 600; }
+.sd-list section:first-child h3 { margin-top: 2px; }
+/* 이름 · 보조 글 · 한도 · 단축키 · 선택 표시를 열로 맞춘다. */
+:root[data-ui=next] .sd-row { display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; height: 30px; min-height: 30px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; box-shadow: none; color: var(--ink-primary); font-size: var(--text-xs); font-weight: 450; text-align: left; }
+:root[data-ui=next] .sd-row:hover { background: var(--surface-hover); }
+:root[data-ui=next] .sd-row[aria-checked=true] { background: var(--surface-active); font-weight: 600; }
+:root[data-ui=next] .sd-row:focus-visible { outline: 2px solid var(--accent-line); outline-offset: -2px; box-shadow: none; }
+.sd-mark { display: inline-flex; flex: 0 0 16px; align-items: center; justify-content: center; }
+.sd-mark .workbench-icon { width: 15px; height: 15px; }
+.sd-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sd-detail { flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--ink-muted); font-size: var(--text-2xs); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.sd-quota { margin-left: auto; color: var(--ink-secondary); font-size: var(--text-2xs); font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sd-quota[data-tone=waiting] { color: var(--state-waiting); }
+.sd-quota[data-tone=failed] { color: var(--state-failed); }
+.sd-row kbd { margin-left: auto; }
+.sd-pick { flex: 0 0 14px; margin-left: auto; }
+:is(.sd-quota, .sd-row kbd) + .sd-pick { margin-left: 0; }
+.sd-pick .workbench-icon { width: 14px; height: 14px; }
+.sd-options { display: flex; flex-direction: column; align-items: stretch; gap: 10px; margin: 4px 8px 8px 34px; }
+.sd-options .ct-seg { align-self: flex-start; background: var(--surface-canvas); }
+.sd-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sd-field { display: grid; gap: 4px; min-width: 0; color: var(--ink-secondary); font-size: var(--text-2xs); }
+.sd-field :is(select, textarea) { box-sizing: border-box; width: 100%; font-size: var(--text-xs); }
+:root[data-ui=next] .sd-field select { height: 28px; min-height: 28px; padding: 0 8px; }
+.sd-field textarea { min-height: 48px; line-height: 1.5; resize: vertical; }
+.sd-check { display: flex; align-items: center; gap: 8px; }
+:is(.sd-note, .sd-model-note) { margin: 0; color: var(--ink-muted); font-size: var(--text-2xs); }
+.sd-more { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 0 0 24px; }
+.sd-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; margin: 36px 0; color: var(--ink-secondary); }
+.sd-problem { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px; max-height: 96px; padding: 8px 18px; overflow-y: auto; border-top: 1px solid var(--line-subtle); color: var(--state-failed); }
+.sd-problem[hidden] { display: none; }
+.sd-problem > span:not(.nx-i) { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.sd-problem .workbench-icon { width: 14px; height: 14px; }
+.sd-foot { display: flex; flex: none; justify-content: flex-end; gap: 8px; padding: 10px 18px 14px; border-top: 1px solid var(--line-subtle); }
+.sd-start { min-width: 96px; justify-content: center; }
+@media (max-height: 560px) {
+  .start-dialog { height: calc(100vh - 16px); }
+  .sd-head { padding: 8px 10px 4px 14px; }
+  .sd-where { padding-bottom: 6px; }
+  .sd-foot { padding: 6px 14px 8px; }
+}
+@media (max-width: 460px) { .sd-pair { grid-template-columns: 1fr; } .sd-options { margin-left: 8px; } .sd-row .sd-detail { display: none; } }

@@ -150,6 +150,9 @@ function sync(area) {
   const title = item ? window.hermitSidePanel.title(item) : tabLabel(tab);
   setText(view.name, title);
   view.name.title = title + '\n두 번 누르면 이름을 바꿉니다';
+  // 바로 위 탭이 같은 이름을 다 보여 주면 되풀이하지 않는다. 탭에서 잘렸으면 여기서 전체를 읽는다(U03).
+  const shown = area.strip.querySelector('.work-tab[data-active=true] .work-tab-label');
+  view.head.dataset.same = String(Boolean(shown && shown.textContent === title && shown.clientWidth > 0 && shown.scrollWidth <= shown.clientWidth + 1));
   const place = [item?.branch || (item ? '' : ''), area.environment.textContent].filter(Boolean).join(' · ');
   setText(view.branch, place || (item?.agent === 'shell' ? (item.cwd.split(/[\\/]/).filter(Boolean).at(-1) ?? '') : ''));
   view.branch.title = [item?.branch ? '브랜치 ' + item.branch : '', item?.cwd ?? tab.cwd ?? ''].filter(Boolean).join('\n');
@@ -188,8 +191,9 @@ function sync(area) {
     setText(view.modelName, modelDisplayLabel(agent, unsupported ? null : context.model, context.session, config).replace(/^기본 · (?=.+)/, ''));
     const level = context.session?.effort || context.effort;
     setText(view.effort, level ? effortShortLabel(level) : '');
-    view.model.title = '모델과 추론 수준 바꾸기';
-    view.model.setAttribute('aria-label', '모델 ' + view.modelName.textContent + (level ? ', 추론 ' + view.effort.textContent : '') + ', 바꾸기');
+    const who = window.hermitAgents?.name?.(agent) ?? agent;
+    view.model.title = `모델 변경 · ${who} ${view.modelName.textContent}`;
+    view.model.setAttribute('aria-label', who + ' 모델 변경, 지금 ' + view.modelName.textContent + (level ? ', 추론 ' + view.effort.textContent : ''));
     const used = strip()?.formatStripContext(context.session);
     view.context.hidden = !used;
     if (used) {
@@ -248,13 +252,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   window.hermitPaneHead = { sync, schedule, markTop, openModel, runAction };
   for (const name of ['hermit-session-update', 'hermit-agent-hook', 'hermit-pipeline-change', 'hermit-ricing-change']) document.addEventListener(name, schedule);
   document.addEventListener('hermit-ui-change', () => { closeAll(); for (const panel of leaves()) if (panel.workArea) renderWorkArea(panel.workArea); window.scheduleFit?.(); });
-  // 상단 오른쪽 "찾거나 시키기": 명령 팔레트를 여는 단추를 도구 줄로 옮긴다(이전 화면으로 돌아가면 제자리로).
+  // 상단 오른쪽 "명령 실행"(U02: 왼쪽 찾기는 작업·요청·파일, 오른쪽 돋보기는 파일 내용): 명령 팔레트를 여는 단추를 도구 줄로 옮긴다(이전 화면으로 돌아가면 제자리로).
   const palette = document.getElementById('window-palette-trigger');
   const placePalette = () => {
     if (!palette) return;
     const label = palette.querySelector('.window-palette-label');
     if (isNext()) document.querySelector('.window-tools')?.prepend(palette); else document.querySelector('.window-center')?.append(palette);
-    if (label) label.textContent = isNext() ? '찾거나 시키기' : '명령 · 탭 · 파일 검색';
+    if (label) label.textContent = isNext() ? '명령 실행' : '명령 · 탭 · 파일 검색';
+    palette.dataset.titleBase = isNext() ? '명령 실행' : '명령·탭·파일 검색';
+    palette.setAttribute('aria-label', palette.dataset.titleBase);
+    window.hermitPrefix?.refreshHints?.(palette.parentElement);
     window.syncCornerPanelFlags?.();
   };
   placePalette();

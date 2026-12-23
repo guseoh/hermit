@@ -2644,6 +2644,17 @@ function selectedText() {
   return filteredResults().filter(record => record.selected).map(record => record.text).join('\r\n\r\n');
 }
 byId('results-search').oninput = byId('results-scope').onchange = renderResults;
+// 좁은 검토 패널(새 화면): 찾기 칸이 잘리는 대신 단추로 접어 두고, 누르면 그 줄을 찾기 칸이 쓴다. Esc는 단추로 돌아간다(U14).
+byId('results-search-open').onclick = () => { byId('results-filter').dataset.searching = 'true'; byId('results-search').focus(); };
+byId('results-search').addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || event.isComposing || byId('results-filter').dataset.searching !== 'true') return;
+  event.preventDefault();
+  event.stopPropagation();
+  delete byId('results-filter').dataset.searching;
+  if (byId('results-search').value) { byId('results-search').value = ''; renderResults(); }
+  byId('results-search-open').focus();
+});
+byId('results-search').addEventListener('blur', () => { if (!byId('results-search').value.trim()) delete byId('results-filter').dataset.searching; });
 byId('select-all').onclick = () => {
   const records = filteredResults();
   const select = !records.every(record => record.selected);
@@ -2786,7 +2797,7 @@ for (const id of ['workspaces-panel', 'results-panel']) {
     for (const element of content) element.hidden = collapsed;
     document.body.classList.toggle(key, collapsed);
     toggle.setAttribute('aria-expanded', String(!collapsed));
-    const description = label + (collapsed ? ' 펼치기' : ' 접기') + shortcut;
+    const description = label + (collapsed ? ' 열기' : ' 접기') + shortcut;
     toggle.setAttribute('aria-label', description);
     toggle.title = description;
     if (hadFocusInside) toggle.focus({ preventScroll: true });

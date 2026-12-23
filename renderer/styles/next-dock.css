@@ -98,3 +98,16 @@
 :root[data-ui=next] #commands .result-card[data-status=ok]:not(:hover, :focus-within, [data-open=true]) .result-open { visibility: hidden; }
 :root[data-ui=next] #results-panel .review-target-line .nx-btn.review-target-pin { flex: none; width: auto; }
 .review-target-pick[data-split=true] small { flex-shrink: 0; color: var(--ink-primary); font-weight: 600; }
+
+/* 결과 찾기: 360px보다 좁으면 단추로 접고, 누르면 한 줄을 다 쓴다(U14). */
+#results-search-open { display: none; }
+@container (max-width: 359px) {
+  :root[data-ui=next] #results-panel #results-filter:not([data-searching]) #results-search:placeholder-shown { display: none; }
+  :root[data-ui=next] #results-panel #results-filter:not([data-searching]):has(#results-search:placeholder-shown) #results-search-open { display: inline-flex; flex: none; margin-right: auto; height: 24px; min-height: 24px; padding: 0 6px; font-size: var(--text-xs); }
+  :root[data-ui=next] #results-panel #results-filter[data-searching] #results-scope { display: none; }
+}
+/* 좁은 탭 줄: 여섯 자리의 폭을 같게 두어 탭을 바꿔도 단추가 포인터 밑에서 움직이지 않는다. 고른 탭의 수는 본문 머리에 있다(U12). */
+:root[data-ui=next] #results-panel .review-tabs[data-label-mode=active] .review-tab-btn { flex: 1 1 0; min-width: 0; padding: 0 2px; }
+:root[data-ui=next] #results-panel .review-tabs[data-label-mode=active] .review-tab-btn[aria-pressed=true] .review-tab-count { display: none; }
+/* 320px 변경 줄: 비교 대상·파일 수·조작이 한 줄에 온전히 남게 검토 수를 뺀다(S8). 검토 표시는 파일 줄에 있다. */
+@container (max-width: 359px) { :root[data-ui=next] #changes-view .changes-toolbar > #review-progress { display: none; } }

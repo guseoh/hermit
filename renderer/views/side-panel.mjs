@@ -253,8 +253,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return own ? el('button', { class: 'sn-tag', data: { act: 'pr' }, title: 'PR #' + own.number }, icon('pull-request'), 'PR #' + own.number) : null;
   }
   function diffEl(summary) {
-    if (!summary || !(summary.add || summary.del)) return null;
-    return el('span', { class: 'sn-diff', title: '커밋하지 않은 변경' }, el('b', {}, '+' + (summary.add || 0)), el('i', {}, '−' + (summary.del || 0)));
+    const files = Number(summary?.dirty) || 0;
+    if (!files) return null;
+    // 단위를 붙인 파일 수가 먼저다. 줄 수와 비교 대상은 말풍선에 둔다(U06).
+    const lines = summary.add || summary.del ? `추가 ${summary.add || 0}줄 · 삭제 ${summary.del || 0}줄(추적 중인 파일)\n` : '';
+    return el('span', { class: 'sn-diff', title: `커밋하지 않은 변경 ${files}개\n${lines}비교 대상: 마지막 커밋(HEAD)` }, `변경 ${files}개`);
   }
   // 관제도 같은 변경 수를 쓴다(폴더마다 한 번만 묻는 곳을 함께 쓴다).
   function diffOf(group) {
@@ -431,10 +434,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       ...footButtons(true)
     ]);
   }
-  function footButtons(narrow = false) {
+  function footButtons(narrow = false, waiting = 0) {
     const history = terminalView === 'history';
-    const make = (act, name, text, extra = {}) => el('button', { class: narrow ? 'nx-icon' : 'sn-foot-btn', title: text + (extra.keys ? ` (${extra.keys})` : ''), 'aria-label': text, 'aria-pressed': extra.pressed === undefined ? null : String(extra.pressed), data: { key: 'foot:' + act, act } }, icon(name), narrow || extra.iconOnly ? null : el('span', {}, text));
-    return [make('board', 'activity', '관제'), make('history', 'history', '기록', { pressed: history }), make('note', 'note', '노트'), narrow ? null : el('span', { class: 'sr-gap', data: { key: 'gap' } }), make('settings', 'settings', '설정', { keys: 'Ctrl+,', iconOnly: !narrow && root.clientWidth < 290 })].filter(Boolean);
+    const make = (act, name, text, extra = {}) => el('button', { class: narrow ? 'nx-icon' : 'sn-foot-btn', title: text + (extra.keys ? ` (${extra.keys})` : ''), 'aria-label': text + (extra.count ? `, 기다리는 일 ${extra.count}건` : ''), 'aria-pressed': extra.pressed === undefined ? null : String(extra.pressed), data: { key: 'foot:' + act, act } }, icon(name), narrow || extra.iconOnly ? null : el('span', {}, text), extra.count ? el('b', {}, String(extra.count)) : null);
+    return [make('board', 'activity', '관제', { count: narrow ? 0 : waiting }), make('history', 'history', '기록', { pressed: history }), make('note', 'note', '노트'), narrow ? null : el('span', { class: 'sr-gap', data: { key: 'gap' } }), make('settings', 'settings', '설정', { keys: 'Ctrl+,', iconOnly: !narrow && root.clientWidth < 290 })].filter(Boolean);
   }
 
   // ── 그리기 ────────────────────────────────────────────────────────────
@@ -457,7 +460,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (!renaming) morphChildren(list, listNodes(items, find.value.trim(), Date.now()));
       }
     }
-    morphChildren(foot, footButtons());
+    morphChildren(foot, footButtons(false, entries.length));
     broadcast.render();
     syncAttentionChip(entries);
     stats = { renders: stats.renders + 1, lastMs: performance.now() - startedAt };
@@ -532,7 +535,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     },
     board: () => window.hermitControl.open(),
     history: () => { if (window.hermitRecords) { window.hermitRecords.open(); return; } terminalView = terminalView === 'history' ? 'terminals' : 'history'; if (document.body.dataset.left === 'rail' && document.body.dataset.overlay !== 'left') window.openPanelOverlay?.('workspaces-panel'); tasksSidebar(); },
-    note: () => newNote(workAreaFor()),
+    // 열린 노트가 있으면 그리로 가고, 없을 때만 지금 칸에 새로 연다(U08).
+    note: () => {
+      const open = allWorkAreaTabs().filter(tab => tab.kind === 'note' || tab.icon === 'note');
+      if (!open.length) return newNote(workAreaFor());
+      const at = open.indexOf(workAreaFor()?.current);
+      return activateWorkAreaTab(open[(at + 1) % open.length]);
+    },
     settings: () => openAppSettings()
   };
   function onClick(event) {

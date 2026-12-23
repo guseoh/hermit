@@ -111,9 +111,12 @@ export function rowTitle(item, run = null, label = value => value) {
   if (item.customName) return item.customName;
   // 채팅 탭은 탭 이름이 곧 이름이다(목록의 겹침 풀이 이름은 도구 이름으로 줄어 있다).
   const plain = String((!item.isChat && item.resolvedName) || item.name || '').trim();
-  const generic = !plain || plain === label(item.agent) || /^(?:claude(?: code)?|codex(?: cli)?|antigravity|agy)(?: \d+)?$/i.test(plain);
+  // 셸에서 띄운 에이전트의 탭은 폴더 이름("hermit 2")을 물려받는다. 무슨 일인지 말하지 않으므로 이름으로 치지 않는다(U03).
+  const bare = plain.replace(/ \d+$/, '').toLowerCase();
+  const folder = [item.project, String(item.cwd ?? '').split(/[\\/]/).filter(Boolean).at(-1)].some(name => name && (name.toLowerCase() === bare || name.toLowerCase() === plain.toLowerCase()));
+  const generic = !plain || folder || plain === label(item.agent) || /^(?:claude(?: code)?|codex(?: cli)?|antigravity|agy)(?: \d+)?$/i.test(plain);
   if (generic && item.agent !== 'shell' && run?.prompt?.text) return run.prompt.text;
-  return plain || label(item.agent);
+  return (folder && item.agent !== 'shell' ? label(item.agent) : plain) || label(item.agent);
 }
 
 export function matches(item, run, query, label = value => value) {

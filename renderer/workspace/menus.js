@@ -180,6 +180,7 @@ function arrangeTabMenu() {
 }
 
 function openNewTabMenu(trigger, panel = focusedPanel) {
+  if (window.hermitUi?.isNext() && window.hermitStart) { window.hermitStart.open({ surface: 'tab', area: workAreaFor(panel) }); return; }
   arrangeTabMenu();
   if (tabMenu.matches(':popover-open')) { tabMenu.hidePopover(); return; }
   tabMenuArea = workAreaFor(panel);

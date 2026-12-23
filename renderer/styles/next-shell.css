@@ -153,7 +153,12 @@
   white-space: nowrap;
 }
 :root[data-ui=next] .nx-btn:hover:not(:disabled) { background: var(--surface-active); }
+:root[data-ui=next] .nx-btn:active:not(:disabled) { background: var(--line-strong); }
+:root[data-ui=next] .nx-btn:disabled { color: var(--ink-muted); opacity: 1; }
 :root[data-ui=next] .nx-btn.primary { background: var(--accent-indicator); border-color: var(--accent-indicator); color: var(--surface-canvas); font-weight: 600; }
+:root[data-ui=next] .nx-btn.primary:hover:not(:disabled) { background: color-mix(in oklab, var(--accent-indicator) 88%, var(--surface-canvas)); }
+:root[data-ui=next] .nx-btn.primary:active:not(:disabled) { background: color-mix(in oklab, var(--accent-indicator) 76%, var(--surface-canvas)); }
+:root[data-ui=next] .nx-btn.primary:disabled { background: var(--surface-active); border-color: transparent; color: var(--ink-secondary); }
 :root[data-ui=next] .nx-btn.quiet { background: transparent; border-color: transparent; color: var(--ink-secondary); }
 :root[data-ui=next] .nx-btn.quiet:hover:not(:disabled) { background: var(--surface-hover); color: var(--ink-primary); }
 :root[data-ui=next] .nx-icon {
@@ -172,6 +177,8 @@
   box-shadow: none;
 }
 :root[data-ui=next] .nx-icon:hover { background: var(--surface-hover); color: var(--ink-primary); }
+:root[data-ui=next] .nx-icon:active:not(:disabled) { background: var(--surface-active); }
+:root[data-ui=next] .nx-icon[aria-pressed=true] { background: var(--surface-float); color: var(--ink-primary); }
 :root[data-ui=next] .nx-icon .workbench-icon { width: 14px; height: 14px; }
 :root[data-ui=next] :is(.nx-btn, .nx-icon, .sidebar-footer button, #window-bar button):focus-visible { outline: 2px solid var(--accent-line); outline-offset: 1px; box-shadow: none; }
 

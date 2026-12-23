@@ -58,9 +58,7 @@
 .ct-row + .ct-proj, .ct-idle + .ct-proj { margin-top: 8px; }
 .ct-proj > strong { font-weight: 600; }
 .ct-tag { display: inline-flex; align-items: center; gap: 4px; max-width: 220px; height: 18px; padding: 0 6px; overflow: hidden; border-radius: 5px; background: var(--surface-float); color: var(--ink-secondary); font-size: var(--text-3xs); text-overflow: ellipsis; white-space: nowrap; }
-.ct-proj .sn-diff { display: inline-flex; gap: 5px; font: 500 var(--text-3xs)/1 var(--mono); }
-.ct-proj .sn-diff b { color: color-mix(in oklab, var(--state-done) 82%, var(--ink-primary)); font-weight: 500; }
-.ct-proj .sn-diff i { color: color-mix(in oklab, var(--state-failed) 82%, var(--ink-primary)); font-style: normal; }
+.ct-proj .sn-diff { color: var(--ink-secondary); font-size: var(--text-3xs); font-weight: 400; font-variant-numeric: tabular-nums; }
 .ct-row { min-height: 42px; border-bottom: 1px solid var(--line-subtle); }
 .ct-row:hover { background: var(--surface-hover); }
 .ct-name { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: center; gap: 8px; width: 100%; height: auto; min-height: 34px; padding: 0; border: 0; background: transparent; color: var(--ink-primary); text-align: left; }

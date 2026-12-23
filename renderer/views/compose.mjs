@@ -185,4 +185,4 @@ function close(restore = true) {
   if (restore && back?.isConnected) back.focus();
 }
 document.addEventListener('hermit-ui-change', () => close(false));
-window.hermitCompose = { open, close, isOpen: () => Boolean(root) };
+window.hermitCompose = { open, close, isOpen: () => Boolean(root), hasChecks: folder => Boolean(folder) && composePart.profilesFor(folder).length > 0 };

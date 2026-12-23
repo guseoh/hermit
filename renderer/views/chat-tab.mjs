@@ -91,7 +91,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return { repo, number, url, fetchedAt };
   }
 
-  function openAgentChatTab({ conversationId = null, provider = 'claude', cwd, sessionId = null, name, area = workAreaFor(), initialPrompt = '', lead = null, issue = null, tui = false } = {}) {
+  function openAgentChatTab({ conversationId = null, provider = 'claude', cwd, sessionId = null, name, area = workAreaFor(), initialPrompt = '', lead = null, issue = null, tui = false, model = null, effort = null } = {}) {
     const providerKind = chatProviderKind(provider);
     if (!providerKind) {
       toast('지원하지 않는 채팅 공급자입니다.', { kind: 'info', timeout: 3500 });
@@ -118,8 +118,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     let currentSessionId = sessionId;
     let sessionFolder = sessionId ? workCwd : null;
     let permissionMode = leadState || provider === 'agy' ? 'plan' : 'default';
-    let selectedModel = null;
-    let selectedEffort = null;
+    let selectedModel = model;
+    let selectedEffort = effort;
     let selectedBranch = '';
     let useWorktree = false;
     let worktreeCreated = false;

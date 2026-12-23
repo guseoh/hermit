@@ -385,7 +385,7 @@ async function run() {
     // 뒤 시나리오가 덩달아 실패할 수 있으니, 고친 뒤에는 기본 방식(첫 실패에서 멈춤)으로 다시 확인한다.
     if (!process.env.HERMIT_SMOKE_KEEP_GOING) { await scenario(); continue; }
     try { await scenario(); console.log('SMOKE-OK ' + name); }
-    catch (error) { failedScenarios.push(name); console.log('SMOKE-FAIL ' + name + ' :: ' + String(error?.message ?? error).split('\n')[0].slice(0, 300) + ' @ ' + (String(error?.stack ?? '').split('\n').find(line => /smoke[\\/]/.test(line)) ?? '').trim().replace(/^at /, '')); errors.length = 0; }
+    catch (error) { failedScenarios.push(name); console.log('SMOKE-FAIL ' + name + ' :: ' + String(error?.message ?? error).split('\n').map(line => line.trim()).filter(Boolean).join(' ').slice(0, 900) + ' @ ' + (String(error?.stack ?? '').split('\n').find(line => /smoke[\\/]/.test(line)) ?? '').trim().replace(/^at /, '')); errors.length = 0; }
   }
   if (failedScenarios.length) throw new Error('실패한 시나리오 ' + failedScenarios.length + '개: ' + failedScenarios.join(', '));
   assert.deepEqual(errors, [], JSON.stringify(errors, null, 1));

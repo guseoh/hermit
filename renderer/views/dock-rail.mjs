@@ -131,7 +131,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (w <= 0) return;
       // D2(2026-12-21): 탭을 6개로 줄여 기본 폭에서도 이름이 다 들어갈 수 있다. 폭 문턱 대신 실제로 들어가는지 재서
       // 전체 → 선택 탭만 → 아이콘 순으로 줄인다. 아주 좁으면(260px 미만, CSS 컨테이너 규칙과 같은 값) 바로 아이콘만.
-      if (w < 260) {
+      if (w < (window.hermitUi?.isNext() ? 296 : 260)) {
         tabsNav.dataset.labelMode = 'icons';
         return;
       }

@@ -65,7 +65,7 @@
 
 |채널|종류|preload API|메인 처리|메인 발신|렌더러 호출처|
 |---|---|---|---|---|---|
-|`agent-browse`|invoke|agentBrowse|main.cjs|—|renderer.js, renderer/views/settings/terminal-tab.mjs|
+|`agent-browse`|invoke|agentBrowse|main.cjs|—|renderer.js, renderer/views/settings/terminal-tab.mjs, renderer/views/start-dialog.mjs|
 |`agent-capabilities`|invoke|agentCapabilities|main/ipc/agent-diagnose.cjs|—|renderer/views/composer-helpers.mjs, renderer/views/settings-hub.mjs, renderer/views/settings/agents-tab.mjs|
 |`agent-cli-config`|invoke|agentCliConfig|main/ipc/agent-extra.cjs|—|renderer/views/composer-helpers.mjs|
 |`agent-diagnose`|invoke|agentDiagnose|main/ipc/agent-diagnose.cjs|—|renderer/views/settings/agents-tab.mjs|
@@ -76,7 +76,7 @@
 |`agent-limits-get`|invoke|agentLimitsGet|main/ipc/agent-limits.cjs|—|renderer/views/agent-usage.mjs|
 |`agent-limits-refresh`|invoke|agentLimitsRefresh|main/ipc/agent-limits.cjs|—|renderer/views/agent-usage.mjs|
 |`agent-limits-updated`|event|onAgentLimitsUpdated|—|—|renderer/views/agent-usage.mjs|
-|`agent-probe`|invoke|agentProbe|main.cjs|—|renderer.js|
+|`agent-probe`|invoke|agentProbe|main.cjs|—|renderer.js, renderer/views/start-dialog.mjs|
 |`agent-skill-install`|invoke|agentSkillInstall|main/ipc/agent-hub.cjs|—|renderer/views/settings-hub.mjs|
 |`agent-skill-status`|invoke|agentSkillStatus|main/ipc/agent-hub.cjs|—|renderer/views/settings-hub.mjs|
 |`agent-skill-uninstall`|invoke|agentSkillUninstall|main/ipc/agent-hub.cjs|—|renderer/views/settings-hub.mjs|
@@ -139,13 +139,13 @@
 |`editors-list`|invoke|editorsList|main.cjs|—|renderer/views/files.mjs|
 |`external-action`|event|onExternalAction|—|main.cjs|renderer/workspace/sidebar-status.js|
 |`external-close`|event|onExternalClose|—|main.cjs|renderer/workspace/sidebar-status.js|
-|`files-list`|invoke|filesList|main.cjs|—|renderer/views/files.mjs|
+|`files-list`|invoke|filesList|main.cjs|—|renderer/views/files.mjs, renderer/views/start-dialog.mjs|
 |`files-open-default`|invoke|filesOpenDefault|main.cjs|—|renderer/views/media-view.mjs|
 |`files-read`|invoke|filesRead|main.cjs|—|renderer/views/files.mjs|
 |`files-read-bytes`|invoke|filesReadBytes|main.cjs|—|renderer/views/binary-diff.mjs, renderer/views/files.mjs, renderer/views/media-view.mjs|
 |`files-reveal`|invoke|filesReveal|main.cjs|—|renderer/views/media-view.mjs|
 |`files-search`|invoke|filesSearch|main.cjs|—|renderer/views/files.mjs|
-|`folder`|invoke|folder|main.cjs|—|renderer.js, renderer/views/composer-bar.mjs, renderer/views/issue-list.mjs, renderer/views/settings/terminal-tab.mjs 외 2|
+|`folder`|invoke|folder|main.cjs|—|renderer.js, renderer/views/composer-bar.mjs, renderer/views/issue-list.mjs, renderer/views/settings/terminal-tab.mjs 외 3|
 |`folder-key`|invoke|folderKey|main/ipc/folder-key.cjs|—|renderer/agents/orchestrator.mjs|
 |`git-activity`|invoke|gitActivity|main/ipc/git-overview.cjs|—|renderer/git/git-overview.mjs|
 |`git-apply-patch`|invoke|gitApplyPatch|main/ipc/git-extra.cjs|—|renderer/git/hunk-stage.mjs|
@@ -205,12 +205,12 @@
 |`github-review-publish`|invoke|githubReviewPublish|main.cjs|—|renderer/git/review-notes-panel.mjs|
 |`github-review-target`|invoke|githubReviewTarget|main.cjs|—|renderer/git/review-notes-panel.mjs|
 |`handoff-context`|invoke|handoffContext|main/ipc/handoff.cjs|—|renderer/agents/dag-runner.mjs, renderer/agents/delegate.mjs, renderer/agents/messages.mjs, renderer/agents/orchestrator.mjs 외 1|
-|`home`|invoke|home|main.cjs|—|palette.js, panels.js, renderer.js, renderer/views/shell-profiles.mjs 외 3|
+|`home`|invoke|home|main.cjs|—|palette.js, panels.js, renderer.js, renderer/views/shell-profiles.mjs 외 4|
 |`log-error`|send|logError|main.cjs|—|renderer/core/error-log.js, renderer/core/work-store.mjs|
 |`logs-open`|invoke|logsOpen|main/ipc/diagnostics.cjs|—|renderer/views/settings-hub.mjs|
 |`mcp-register`|invoke|mcpRegister|main.cjs|—|renderer/views/settings-hub.mjs|
 |`mcp-status`|invoke|mcpStatus|main.cjs|—|renderer/views/settings-hub.mjs|
-|`model-catalog`|invoke|modelCatalog|main/ipc/agent-diagnose.cjs|—|renderer/views/composer-bar.mjs|
+|`model-catalog`|invoke|modelCatalog|main/ipc/agent-diagnose.cjs|—|renderer/views/composer-bar.mjs, renderer/views/start-dialog.mjs|
 |`note-allow-external`|invoke|noteAllowExternal|main/ipc/notes.cjs|—|workbench-tools.js|
 |`note-list`|invoke|noteList|main/ipc/notes.cjs|—|workbench-tools.js|
 |`note-migrate-drafts`|invoke|noteMigrateDrafts|main/ipc/notes.cjs|—|workbench-tools.js|
@@ -263,7 +263,7 @@
 |`remote-install`|invoke|remoteInstall|main/ipc/remote.cjs|—|renderer/views/remote-ui.mjs|
 |`remote-prepare`|invoke|remotePrepare|main/ipc/remote.cjs|—|renderer/views/remote-ui.mjs|
 |`remote-start`|invoke|remoteStart|main/ipc/remote.cjs|—|renderer/views/remote-ui.mjs|
-|`remote-state`|invoke|remoteState|main/ipc/remote.cjs|—|renderer/views/remote-ui.mjs|
+|`remote-state`|invoke|remoteState|main/ipc/remote.cjs|—|renderer/views/remote-ui.mjs, renderer/views/start-dialog.mjs|
 |`remote-test-drop`|invoke|remoteTestDrop|main/ipc/remote.cjs|—|—|
 |`remote-unfollow`|invoke|remoteUnfollow|main/ipc/remote.cjs|—|renderer/views/remote-ui.mjs|
 |`renderer-recovered`|event|onRendererRecovered|—|main.cjs|renderer/workspace/menus.js|
@@ -345,7 +345,7 @@
 |`worktree-setup-apply`|invoke|worktreeSetupApply|main/ipc/worktree-setup.cjs|—|renderer/views/chat-tab.mjs, renderer/views/worktree-setup.mjs|
 |`worktree-setup-preview`|invoke|worktreeSetupPreview|main/ipc/worktree-setup.cjs|—|renderer/views/worktree-setup.mjs|
 
-### 저장 키(localStorage) 75개
+### 저장 키(localStorage) 76개
 
 |키|선언·사용 파일|
 |---|---|
@@ -402,6 +402,7 @@
 |`hermit-sidebar-mode-v1`|renderer/core/space-meta.mjs|
 |`hermit-snippets-v1`|renderer/views/settings-hub.mjs, renderer/views/snippet-palette.mjs|
 |`hermit-space-meta-v1`|renderer/core/space-meta.mjs, renderer/views/settings-hub.mjs|
+|`hermit-start-v1`|renderer/views/start-dialog.mjs|
 |`hermit-state-observe-v1`|renderer/core/work-store.mjs|
 |`hermit-status-control-agents-v1`|renderer/workspace/sidebar-status.js|
 |`hermit-status-control-v1`|renderer/workspace/sidebar-status.js|

@@ -242,3 +242,13 @@ test('닫은 작업의 시각: 오늘은 시각, 자정을 넘긴 것은 날짜�
   assert.equal(recentStamp(new Date(2025, 0, 3, 9, 0).getTime(), now), '2025-01-03');
   assert.equal(recentStamp(0, now), '');
 });
+
+test('이름: 셸에서 띄운 에이전트가 물려받은 폴더 이름은 요청 첫 줄로 바뀐다(U03)', async () => {
+  const { rowTitle } = await load('renderer/core/side-model.mjs');
+  const run = { prompt: { text: '환불 재시도 넣기' } }, base = { agent: 'claude', project: 'hermit', cwd: 'C:\\work\\hermit' };
+  assert.equal(rowTitle({ ...base, name: 'hermit 2' }, run), '환불 재시도 넣기');
+  assert.equal(rowTitle({ ...base, name: 'hermit' }, null, () => 'Claude'), 'Claude');
+  assert.equal(rowTitle({ ...base, name: '배포 스크립트' }, run), '배포 스크립트');
+  assert.equal(rowTitle({ ...base, name: 'hermit', customName: '내 이름' }, run), '내 이름');
+  assert.equal(rowTitle({ ...base, agent: 'shell', name: 'hermit 2' }, run), 'hermit 2');
+});

@@ -50,7 +50,7 @@ function setPanelIcon(element, name) {
 }
 window.setPanelIcon = setPanelIcon;
 for (const [id, name] of Object.entries({
-  'window-project-toggle': 'project', 'show-changes': 'panel-right', 'open-terminal': 'plus',
+  'window-project-toggle': 'panel-left-open', 'show-changes': 'panel-right-open', 'open-terminal': 'plus',
   'open-app-settings': 'settings',
   'split-terminal-right': 'split', 'split-terminal-down': 'down', rename: 'rename',
   close: 'close', 'expand-terminal': 'expand', 'minimize-terminal': 'minus',
@@ -283,7 +283,7 @@ function workArea(panel) {
   addGroup.className = 'pane-add-group';
   const add = iconButton('plus', '새 터미널 (Ctrl+T)', () => newShellTab(undefined, area));
   add.classList.add('pane-add');
-  const more = iconButton('chevron-down', '새 탭 종류 고르기 (에이전트·셸·노트·미리보기)', () => openNewTabMenu(more, panel));
+  const more = iconButton('chevron-down', '탭 종류 선택 (에이전트·셸·노트·미리보기)', () => openNewTabMenu(more, panel));
   more.classList.add('pane-add-more');
   more.setAttribute('aria-haspopup', 'menu');
   add.oncontextmenu = event => { event.preventDefault(); openNewTabMenu(add, panel); };
@@ -431,6 +431,11 @@ function tabLabel(tab) {
   if (!tab.activePane || tab.profileId) return tab.name;
   const launcher = tabEffectiveLauncher(tab);
   if (!launcher || launcher === 'custom') return tab.name;
+  // 새 화면: 직접 정한 이름이 없는 에이전트 탭은 왼쪽 목록과 같은 이름(요청 첫 줄)으로 부른다(U03).
+  if (window.hermitUi?.isNext() && isAgentLauncher(launcher) && typeof paneItem === 'function') {
+    const item = paneItem(tab.activePane);
+    if (item && liveRuns.get(tab.activePane.runId)?.prompt?.text) return window.hermitSidePanel?.title(item) ?? tab.name;
+  }
   const provider = paneTitle(launcher);
   const peers = [...panes.values()].filter(p => p.tab?.activePane === p && !p.tab.customName &&
     !p.tab.task?.name && tabEffectiveLauncher(p.tab) === launcher);
@@ -542,6 +547,8 @@ function refreshTabGlyphs() {
     }
     const select = element.querySelector('.work-tab-select');
     if (select && element.workspaceTab) {
+      const name = select.querySelector('.work-tab-label'), nextName = tabLabel(element.workspaceTab);
+      if (name && !element.querySelector('.inline-title') && name.textContent !== nextName) name.textContent = nextName;
       const nextTitle = tabTooltip(element.workspaceTab);
       if (select.title !== nextTitle) select.title = nextTitle;
       const env = tabEnvironmentInfo(element.workspaceTab);

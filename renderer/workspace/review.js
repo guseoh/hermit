@@ -6,7 +6,10 @@ byId('show-changes').onclick = () => {
   else openReview(panel.dataset.review || 'results');
 };
 byId('show-agents').onclick = () => openAgentsBoard();
-byId('nav-new-terminal').onclick = () => openNewTabMenu(byId('nav-new-terminal'));
+byId('nav-new-terminal').onclick = () => {
+  if (window.hermitUi?.isNext() && window.hermitStart) window.hermitStart.open({ surface: 'task' });
+  else openNewTabMenu(byId('nav-new-terminal'));
+};
 // 10.1: 목적별 작업 3종은 구성·미리보기까지만 열고 자동 실행·외부 API 호출을 하지 않는다.
 function openGoalPresetPreview(kind) {
   const cwd = currentPane()?.promptDirectory || currentPane()?.cwd || actionTask()?.cwd || '';
