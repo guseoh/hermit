@@ -107,7 +107,7 @@
   :root[data-ui=next] #results-panel #results-filter[data-searching] #results-scope { display: none; }
 }
 /* 좁은 탭 줄: 여섯 자리의 폭을 같게 두어 탭을 바꿔도 단추가 포인터 밑에서 움직이지 않는다. 고른 탭의 수는 본문 머리에 있다(U12). */
-:root[data-ui=next] #results-panel .review-tabs[data-label-mode=active] .review-tab-btn { flex: 1 1 0; min-width: 0; padding: 0 2px; }
+:root[data-ui=next] #results-panel .review-tabs:is([data-label-mode=active], [data-label-mode=icons]) .review-tab-btn { flex: 1 1 0; min-width: 0; padding: 0 2px; }
 :root[data-ui=next] #results-panel .review-tabs[data-label-mode=active] .review-tab-btn[aria-pressed=true] .review-tab-count { display: none; }
 /* 320px 변경 줄: 비교 대상·파일 수·조작이 한 줄에 온전히 남게 검토 수를 뺀다(S8). 검토 표시는 파일 줄에 있다. */
 @container (max-width: 359px) { :root[data-ui=next] #changes-view .changes-toolbar > #review-progress { display: none; } }

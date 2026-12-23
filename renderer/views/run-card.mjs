@@ -7,6 +7,7 @@
 
 import { verifyResult, checkKind } from '../agents/verify-result.mjs';
 import { STATE_NAMES, STEP_NAMES, stateKey } from '../core/state-names.mjs';
+import { minutesText } from '../core/time-format.mjs';
 
 // ── 상태 판정(B1 아이콘 이름) ──────────────────────────────────
 const PIPELINE_RUN_STATE = {
@@ -54,15 +55,7 @@ export function runBucket(card) {
 }
 
 // ── 표시 도우미 ───────────────────────────────────────────────
-export function formatElapsed(ms) {
-  const value = Math.max(0, Number(ms) || 0);
-  const minutes = Math.floor(value / 60000);
-  if (minutes < 1) return '1분 미만';
-  if (minutes < 60) return minutes + '분';
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return hours + '시간' + (minutes % 60 ? ' ' + (minutes % 60) + '분' : '');
-  return Math.floor(hours / 24) + '일';
-}
+export const formatElapsed = ms => minutesText(Math.max(0, Number(ms) || 0));
 
 export function spaceOf(cwd) {
   const parts = String(cwd ?? '').split(/[\\/]/).filter(Boolean);

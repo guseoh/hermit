@@ -2,6 +2,7 @@
 // 메뉴에 노트·작업 메모·검증·채팅·PR·이어받기·경로 복사를 모은다. 검증 결과가 있을 때만 둘째 줄에 보인다.
 // 전역 스크립트(renderer/workspace·workbench-tools.js)의 함수(actionTask, runtime, chooseTask, openReview, newNote 등)를 쓴다.
 import { formatReasonText } from '../core/sidebar-model.mjs';
+import { agoText, durationText, minutesText } from '../core/time-format.mjs';
 
 // 검증 결과 한 줄. 기록이 없으면 '검증 기록 없음'.
 // stale: 검증한 뒤 작업 트리가 바뀌었으면 true(결과가 지금 코드의 근거가 아니다).
@@ -9,8 +10,7 @@ export function verificationLine(verification, now = Date.now(), stale = false) 
   if (!verification) return '검증 기록 없음';
   const parts = [verification.profile, verification.result].filter(Boolean);
   if (Number.isFinite(verification.at)) {
-    const minutes = Math.max(0, Math.round((now - verification.at) / 60000));
-    parts.push(minutes < 1 ? '방금' : minutes < 60 ? minutes + '분 전' : minutes < 1440 ? Math.floor(minutes / 60) + '시간 전' : Math.floor(minutes / 1440) + '일 전');
+    parts.push(agoText(verification.at, now));
   }
   if (stale) parts.push('이전 코드 — 다시 실행 필요');
   return '검증 · ' + (parts.join(' · ') || '결과 없음');
@@ -27,7 +27,7 @@ export function verificationEvidence(verification) {
     verification.head !== undefined && 'HEAD ' + short(verification.head),
     verification.tree && '작업 트리 ' + short(verification.tree),
     verification.command && '명령 ' + verification.command,
-    verification.result && '결과 ' + verification.result + (Number.isFinite(verification.duration) ? ' (' + Math.round(verification.duration / 1000) + '초)' : ''),
+    verification.result && '결과 ' + verification.result + (Number.isFinite(verification.duration) ? ' (' + durationText(verification.duration) + ')' : ''),
     Number.isFinite(verification.at) && '시각 ' + new Date(verification.at).toLocaleString()
   ].filter(Boolean).join('\n');
 }
@@ -41,10 +41,7 @@ export function verificationFailureMessage(verification, maxOutput = 4000) {
 
 export function formatRunning(ms) {
   if (!Number.isFinite(ms) || ms < 0) return '';
-  const minutes = Math.floor(ms / 60000);
-  if (minutes < 1) return '방금 시작';
-  if (minutes < 60) return minutes + '분째';
-  return Math.floor(minutes / 60) + '시간 ' + (minutes % 60) + '분째';
+  return ms < 60000 ? '방금 시작' : minutesText(ms) + '째';
 }
 
 // 작업에 연결한 노트 목록에 더한다(같은 파일은 한 번, 최근 것이 앞, 최대 20개).

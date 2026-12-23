@@ -67,7 +67,7 @@ async function gitBranches(cwd) {
   if (!root) return { root: null };
 
   const [statusOut, refsOut, inProgress] = await Promise.all([
-    git(root, ['status', '--porcelain=v2', '--branch']).catch(() => ''),
+    git(root, ['status', '--porcelain=v2', '--branch', '--untracked-files=all']).catch(() => ''),
     git(root, ['for-each-ref', '--sort=-committerdate', '--format=%(refname)\t%(refname:short)\t%(HEAD)\t%(committerdate:unix)\t%(worktreepath)', 'refs/heads', 'refs/remotes/origin']).catch(() => ''),
     detectInProgress(root)
   ]);
@@ -269,22 +269,19 @@ async function gitShortstat(cwd) {
 async function gitProjectSummary(cwd) {
   const root = await repoRoot(cwd);
   if (!root) return null;
-  const [statusOut, statOut, wtOut] = await Promise.all([
-    git(root, ['status', '--porcelain=v2', '--branch']).catch(() => ''),
-    git(root, ['diff', 'HEAD', '--shortstat']).catch(() => git(root, ['diff', '--shortstat']).catch(() => '')),
-    git(root, ['worktree', 'list', '--porcelain']).catch(() => '')
-  ]);
-  const st = parsePorcelainV2Status(statusOut);
-  const diff = parseShortstat(statOut);
+  // 읽지 못하면 0이 아니라 오류로 끝난다. 화면은 마지막 값을 그대로 둔다.
+  const [st, wtOut] = await Promise.all([changes.status(root), git(root, ['worktree', 'list', '--porcelain']).catch(() => '')]);
   const wtCount = String(wtOut).split(/\r?\n/).filter(line => line.startsWith('worktree ')).length;
   return {
-    branch: st.current,
-    dirty: st.dirtyCount,
+    branch: st.branch === '(detached)' ? st.head.slice(0, 7) : st.branch,
+    dirty: st.totals.files,
     ahead: st.ahead,
     behind: st.behind,
-    hasUpstream: st.hasUpstream,
-    add: diff.insertions,
-    del: diff.deletions,
+    hasUpstream: Boolean(st.upstream),
+    add: st.totals.added,
+    del: st.totals.removed,
+    binary: st.totals.binary,
+    unknown: st.totals.unknown,
     worktrees: wtCount || 1
   };
 }

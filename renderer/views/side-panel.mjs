@@ -9,6 +9,7 @@ import { createProjectSummaryScheduler } from '../core/sidebar-model.mjs';
 import { sameFolderWorking } from '../core/control-model.mjs';
 import { createBroadcast } from './broadcast.mjs';
 import { ciTag } from '../core/pull-model.mjs';
+import { lineCountText, summaryOf } from '../core/review-rules.mjs';
 
 export const sidePrefsKey = 'hermit-side-v1';
 
@@ -42,6 +43,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const summaries = createProjectSummaryScheduler({
     fetchSummary: folder => window.workbench?.gitProjectSummary?.(folder) ?? Promise.resolve(null),
     minIntervalMs: 30000, maxConcurrent: 2, onUpdate: () => window.scheduleTerminalList?.()
+  });
+  document.addEventListener('hermit-git-status', event => {
+    const { cwd, snapshot } = event.detail ?? {};
+    if (snapshot?.totals) summaries.accept(cwd, summaryOf(snapshot));
   });
   document.addEventListener('hermit-agent-hook', event => {
     if (!['done', 'failed'].includes(event.detail?.state)) return;
@@ -256,8 +261,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const files = Number(summary?.dirty) || 0;
     if (!files) return null;
     // 단위를 붙인 파일 수가 먼저다. 줄 수와 비교 대상은 말풍선에 둔다(U06).
-    const lines = summary.add || summary.del ? `추가 ${summary.add || 0}줄 · 삭제 ${summary.del || 0}줄(추적 중인 파일)\n` : '';
-    return el('span', { class: 'sn-diff', title: `커밋하지 않은 변경 ${files}개\n${lines}비교 대상: 마지막 커밋(HEAD)` }, `변경 ${files}개`);
+    const lines = lineCountText(summary);
+    return el('span', { class: 'sn-diff', title: `커밋하지 않은 변경 ${files}개\n${lines ? lines + '\n' : ''}비교 대상: 마지막 커밋(HEAD)` }, `변경 ${files}개`);
   }
   // 관제도 같은 변경 수를 쓴다(폴더마다 한 번만 묻는 곳을 함께 쓴다).
   function diffOf(group) {

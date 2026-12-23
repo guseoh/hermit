@@ -427,7 +427,9 @@ function orderedAreaTabs(area) {
 
 // 탭 이름·아이콘·상태: 작업 세션은 에이전트 마크와 작업 이름, 터미널은 실행 중인 에이전트가 있으면 그 마크를 우선한다(A6).
 function tabLabel(tab) {
-  if (tab.customName || tab.task?.name) return tab.customName || tab.task.name;
+  if (tab.customName) return tab.customName;
+  if (tab.task?.name) return !tab.task.named && window.hermitUi?.isNext() && tab.activePane && isAgentLauncher(tab.task.provider) && typeof paneItem === 'function'
+    ? window.hermitSidePanel?.title(paneItem(tab.activePane)) || tab.task.name : tab.task.name;
   if (!tab.activePane || tab.profileId) return tab.name;
   const launcher = tabEffectiveLauncher(tab);
   if (!launcher || launcher === 'custom') return tab.name;

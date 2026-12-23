@@ -13,6 +13,7 @@ import {
   createModelPopoverController,
   openPermissionMenu
 } from './composer-bar.mjs';
+import { agoText, durationText } from '../core/time-format.mjs';
 
 export const AGENT_STRIP_KEY = 'hermit-agent-strip-v1';
 export const AGENT_STRIP_COMPACT_KEY = 'hermit-agent-strip-compact-v1';
@@ -116,7 +117,7 @@ export function formatShellStripStatus(readiness) {
   let primaryKind = 'idle';
   if (readiness.phase === 'exited') { primary = '종료됨'; primaryKind = 'exited'; }
   else if (readiness.phase === 'running') { primary = '명령 실행 중'; primaryKind = 'running'; }
-  else if (readiness.phase === 'delayed') { primary = `첫 프롬프트 대기 ${(readiness.elapsedMs / 1000).toFixed(1)}초`; primaryKind = 'waiting'; }
+  else if (readiness.phase === 'delayed') { primary = '첫 프롬프트 대기 ' + durationText(readiness.elapsedMs); primaryKind = 'waiting'; }
   else if (readiness.phase === 'starting') { primary = '시작 중'; primaryKind = 'starting'; }
   else if (readiness.inputReady) { primary = '입력 가능'; primaryKind = 'ready'; }
   else { primary = '준비 확인 중'; primaryKind = 'unknown'; }
@@ -142,14 +143,12 @@ export function formatHudDetail({ provider = '', item = null, session = null, co
   parts.push('근거: ' + (SOURCE_LABELS[src] || src));
   const sigAt = item?.signalAt || item?.lastActivityAt || null;
   if (Number.isFinite(sigAt) && sigAt > 0) {
-    const sec = Math.max(0, Math.floor((now - sigAt) / 1000));
-    parts.push('최근 신호: ' + (sec < 60 ? `${sec}초 전` : `${Math.floor(sec / 60)}분 전`));
+    parts.push('최근 신호: ' + agoText(sigAt, now));
   } else {
     parts.push('최근 신호: 없음');
   }
   if (item?.since && Number.isFinite(item.since) && ['working', 'running', 'waiting'].includes(item.state)) {
-    const elapsedSec = Math.max(0, Math.floor((now - item.since) / 1000));
-    parts.push('경과: ' + (elapsedSec < 60 ? `${elapsedSec}초` : `${Math.floor(elapsedSec / 60)}분 ${elapsedSec % 60}초`));
+    parts.push('경과: ' + durationText(Math.max(0, now - item.since)));
   }
   parts.push('연결: ' + (connected ? '연결됨' : '연결 끊김'));
   if (!session?.effort) parts.push('추론 미확인');
@@ -534,7 +533,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           tgt.textContent = item.targets.join(', ');
           const meta = document.createElement('span');
           meta.className = 'agent-strip-drawer-meta';
-          meta.textContent = Number.isFinite(item.durationMs) ? `${(item.durationMs / 1000).toFixed(1)}초` : (item.isRequest ? '답을 기다림' : '');
+          meta.textContent = Number.isFinite(item.durationMs) ? durationText(item.durationMs, { precise: true }) : (item.isRequest ? '답을 기다림' : '');
           row.append(label, tgt, meta);
           list.append(row);
         }

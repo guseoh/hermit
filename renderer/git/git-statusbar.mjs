@@ -1,5 +1,6 @@
 // 상태바 Git 칩 + 브랜치 메뉴(G1) + 동기화 메뉴(G2).
 // renderer/workspace를 키우지 않고 독립 ES 모듈로 둔다.
+import { agoText } from '../core/time-format.mjs';
 const AUTO_FETCH_MS = 10 * 60 * 1000;
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
@@ -97,13 +98,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return window.reviewCwd?.() ?? null;
   }
 
-  function formatAgo(at) {
-    if (!at) return '';
-    const min = Math.max(0, Math.round((Date.now() - at) / 60000));
-    if (min < 1) return '방금 전';
-    if (min < 60) return `${min}분 전`;
-    return `${Math.floor(min / 60)}시간 전`;
-  }
+  const formatAgo = at => agoText(at);
 
   // 긴 브랜치 이름은 앞(종류)과 끝(주제)을 남기고 가운데를 줄인다. 전체 이름은 title과 브랜치 메뉴에서 읽는다.
   function middle(text, max = 34) {

@@ -7,6 +7,7 @@ import { loadPolicy } from '../core/agent-policy.mjs';
 import { createModelPopoverController } from './composer-bar.mjs';
 import { providerRemainingPercent } from '../agents/quota-watch.mjs';
 import { verifyResult, matchesCheckFilter, CHECK_FILTERS } from '../agents/verify-result.mjs';
+import { durationText } from '../core/time-format.mjs';
 const kindLabels = { agent: '에이전트', verify: '검증(실행 프로필)', parallel: '병렬(두 worktree)' };
 let tab = null;
 let renderFrame = 0;
@@ -507,10 +508,7 @@ function composer() {
 // ── 실행 목록 ───────────────────────────────────────────────
 // 실행 타임라인(Phase 4): 단계 시작·완료·실패·승인 대기·고르기·끊김·중단을 시각·시작부터 지난 시간·걸린 시간과 함께.
 const openTimelines = new Set();
-function clock(ms) {
-  const seconds = Math.round(ms / 1000);
-  return seconds < 60 ? seconds + '초' : seconds < 3600 ? Math.floor(seconds / 60) + '분 ' + (seconds % 60) + '초' : Math.floor(seconds / 3600) + '시간 ' + Math.floor((seconds % 3600) / 60) + '분';
-}
+const clock = ms => durationText(ms);
 function timeline(run) {
   const rows = orchestrator().timeline?.(run) ?? [];
   if (!rows.length) return null;

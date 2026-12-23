@@ -8,6 +8,7 @@ import {
   formatRowAge,
   formatRowAriaLabel
 } from '../core/sidebar-model.mjs';
+import { durationText } from '../core/time-format.mjs';
 
 function formatDurationShort(ms) {
   if (!Number.isFinite(ms) || ms < 0) return '';
@@ -221,7 +222,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (sr.inputReady && sr.lastFailed) {
         reasonText = `입력 가능 · 직전 종료 ${sr.lastExitCode ?? 1}`;
       } else if (sr.starting) {
-        reasonText = sr.delayed ? `첫 프롬프트 대기 ${(sr.elapsedMs / 1000).toFixed(1)}초` : '시작 중';
+        reasonText = sr.delayed ? '첫 프롬프트 대기 ' + durationText(sr.elapsedMs) : '시작 중';
       } else if (sr.inputReady && item.state === 'idle' && !shellSummary) {
         reasonText = '입력 가능';
       }

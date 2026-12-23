@@ -163,6 +163,7 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
       waitDetail: null,
       waits: [],
       prompt: null,
+      firstPrompt: null,
       reply: null,
       files: [],
       pr: null,
@@ -280,6 +281,7 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
     // 이어받은 대화의 옛 요청은 이 실행에서 시킨 것이 아니다.
     const fresh = item => (item && (item.at === null || item.at >= run.startedAt - 5000) ? item : null);
     const next = {
+      firstPrompt: run.firstPrompt ?? (fresh(work.prompt)?.text?.slice(0, 200) || null),
       prompt: fresh(work.prompt), reply: fresh(work.reply), pr: work.pr ?? null,
       files: fresh(work.prompt) ? work.files ?? [] : [], tools: (work.tools ?? []).filter(tool => (tool.startedAt ?? 0) >= run.startedAt - 5000)
     };
@@ -295,8 +297,9 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
     let count = 0;
     for (const run of runs.values()) {
       if (active(run.status)) run.keepText = false;
-      if (!run.prompt && !run.reply) continue;
+      if (!run.prompt && !run.reply && !run.firstPrompt) continue;
       run.prompt = null;
+      run.firstPrompt = null;
       run.reply = null;
       count++;
     }
@@ -352,7 +355,7 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
     prune();
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const temporary = file + '.' + process.pid + '.tmp';
-    const stored = [...runs.values()].map(({ tools: _tools, keepText, ...run }) => (keepText === false ? { ...run, prompt: null, reply: null } : run));
+    const stored = [...runs.values()].map(({ tools: _tools, keepText, ...run }) => (keepText === false ? { ...run, prompt: null, firstPrompt: null, reply: null } : run));
     fs.writeFileSync(temporary, JSON.stringify({ version, runs: stored }));
     fs.renameSync(temporary, file);
   }
@@ -386,6 +389,7 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
       closeWait(run, run.endedAt ?? at);
       run.files = Array.isArray(run.files) ? run.files : [];
       run.prompt ??= null;
+      run.firstPrompt ??= null;
       run.reply ??= null;
       run.pr ??= null;
       run.paneId = null;

@@ -2100,10 +2100,10 @@ function watchShellStart(pane) {
       pane.shellStartElapsedMs = elapsed;
       const nextPhase = phase(elapsed);
       if (elapsed >= limits.slowMs && msgEl) {
-        const sec = (elapsed / 1000).toFixed(1);
+        const waited = window.hermitTime.durationText(elapsed);
         msgEl.textContent = elapsed >= limits.stuckMs
-          ? `첫 프롬프트 대기 ${sec}초 · 프로필 로딩 중일 수 있습니다. 현재 셸은 유지합니다.`
-          : `첫 프롬프트 대기 중 (${sec}초)`;
+          ? `첫 프롬프트 대기 ${waited} · 프로필 로딩 중일 수 있습니다. 현재 셸은 유지합니다.`
+          : `첫 프롬프트 대기 중 (${waited})`;
       }
       if (elapsed >= limits.stuckMs && actionsEl) actionsEl.hidden = false;
       if (nextPhase !== prevPhase) {

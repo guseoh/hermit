@@ -1,6 +1,7 @@
 // 에이전트 사용량 상태바 세그먼트 + 팝오버(renderer/views/agent-usage.mjs).
 // Codex(app-server 한도·planType), Claude(OAuth 5h/7d 한도 + 세부 화면의 로컬 기록), Antigravity(소진 감지).
 // 상태바 세그먼트를 누르면 그 에이전트의 탭이 열린다. '전체' 탭은 모든 에이전트를 한눈에 보여 준다.
+import { agoText } from '../core/time-format.mjs';
 export const prefsStorageKey = 'hermit-usage-prefs-v1';
 export const cacheStorageKey = 'hermit-usage-cache-v1';
 
@@ -156,14 +157,7 @@ export function formatResetClock(resetsAtSec, nowMs = Date.now()) {
   return at.toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric', weekday: 'short' }) + ' ' + time;
 }
 
-export function formatAgo(atMs, nowMs = Date.now()) {
-  if (!Number.isFinite(atMs) || atMs <= 0) return '';
-  const min = Math.floor(Math.max(0, nowMs - atMs) / 60000);
-  if (min < 1) return '방금';
-  if (min < 60) return `${min}분 전`;
-  const hours = Math.floor(min / 60);
-  return hours < 24 ? `${hours}시간 전` : `${Math.floor(hours / 24)}일 전`;
-}
+export const formatAgo = agoText;
 
 export function detectAgyQuotaExhausted(text) {
   if (typeof text !== 'string' || !text) return null;

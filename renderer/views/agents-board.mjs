@@ -4,6 +4,7 @@
 // 미리보기 비용 제한: 화면에 보이는 카드만, 마지막 몇 줄만, 1초에 한 번까지 읽고, 현황판이 가려지면(다른 탭·창 숨김) 읽지 않는다.
 import { summarizeDiffTotals } from '../core/review-rules.mjs';
 import { STATE_NAMES } from '../core/state-names.mjs';
+import { durationText } from '../core/time-format.mjs';
 
 const lanes = [
   ['waiting', STATE_NAMES.input], ['failed', '실패·종료'], ['done', STATE_NAMES.done], ['working', STATE_NAMES.working], ['idle', STATE_NAMES.idle]
@@ -35,13 +36,7 @@ function boardVisible() {
   return boardOpen() && !document.hidden && !boardTab.host.hidden && !owner.host.hidden && owner.workArea.current === owner;
 }
 
-function duration(ms) {
-  const seconds = Math.max(0, Math.floor(ms / 1000));
-  if (seconds < 60) return seconds + '초';
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return minutes + '분 ' + String(seconds % 60).padStart(2, '0') + '초';
-  return Math.floor(minutes / 60) + '시간 ' + (minutes % 60) + '분';
-}
+const duration = ms => durationText(Math.max(0, ms));
 
 // git status는 저장소 하나에 0.1~0.2초 걸리는 별도 프로세스다. 폴더가 많아도 한 번에 둘까지만 돌린다.
 const statusLimit = 2;
@@ -68,7 +63,7 @@ function changeSummary(cwd) {
     changes.set(cwd, entry);
     queueStatus(() => api.gitStatus(cwd).then(snapshot => {
       const files = snapshot.files ?? [];
-      const { fileCount, added, removed } = summarizeDiffTotals(files);
+      const { fileCount, added, removed } = summarizeDiffTotals(files, snapshot.totals);
       Object.assign(entry, { files: fileCount, added, removed });
     }, () => { entry.files = undefined; }).finally(() => {
       entry.pending = false;

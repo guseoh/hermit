@@ -6,6 +6,7 @@
 
 import { STATE_NAMES, stateName } from '../core/state-names.mjs';
 import { toolActivity } from '../core/review-progress.mjs';
+import { durationText } from '../core/time-format.mjs';
 
 export function summarizeRecentActivities(activities = []) {
   if (!Array.isArray(activities) || !activities.length) return '';
@@ -354,7 +355,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         const metaEl = document.createElement('span');
         metaEl.className = 'pane-ribbon-drawer-meta';
         metaEl.textContent = Number.isFinite(act.durationMs)
-          ? `${(act.durationMs / 1000).toFixed(1)}s`
+          ? durationText(act.durationMs, { precise: true })
           : (act.ok === true ? '통과' : act.ok === false ? '실패' : '');
         row.append(toolEl, tgtEl, metaEl);
         list.append(row);

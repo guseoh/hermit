@@ -319,8 +319,8 @@ async function run() {
   await evaluate('(()=>{localStorage.removeItem("workbench.diff-mode"); const tab=[...document.querySelectorAll("#panel-tree .workspace-panel")].flatMap(panel=>[...panel.workArea.tabs]).find(item=>item.host?.classList.contains("diff-tab")); if (tab) closeDocumentTab(tab); return true;})()');
 
   // 작업 이름: 첫 요청에서 이름을 만든다(이어받기·채팅 연결이 쓴다).
-  assert.equal(await evaluate('taskNameFromPrompt("## `로그인` 오류를   고쳐 줘\\n자세한 내용")'), '로그인 오류를 고쳐 줘');
-  assert.equal(await evaluate('taskNameFromPrompt("/plan " + "가나다라마 ".repeat(10))'), Array(6).fill('가나다라마').join(' ') + '…');
+  assert.equal(await evaluate('hermitWorkName.nameFromPrompt("## `로그인` 오류를   고쳐 줘\\n자세한 내용")'), '로그인 오류를 고쳐 줘');
+  assert.equal(await evaluate('hermitWorkName.nameFromPrompt("/plan " + "가나다라마 ".repeat(10))'), Array(6).fill('가나다라마').join(' ') + '…');
 
   // 터미널 열기: 왼쪽 패널의 +가 중앙 새 세션 런처를 열고, 상세 열기에서 도구·위치·폴더·worktree를 고른다.
   assert.equal(await evaluate('!!byId("task-dialog") || !!byId("nav-new-task")'), false);

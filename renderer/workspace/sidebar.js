@@ -261,7 +261,7 @@ function tasksSidebar() {
         const title = document.createElement('strong');
         title.textContent = '첫 프롬프트 대기 중';
         const p = document.createElement('span');
-        p.textContent = `${(sr.elapsedMs / 1000).toFixed(1)}초 경과 · 프로필 로딩 중일 수 있습니다. 현재 셸은 유지합니다.`;
+        p.textContent = `${window.hermitTime.durationText(sr.elapsedMs)} 경과 · 프로필 로딩 중일 수 있습니다. 현재 셸은 유지합니다.`;
         card.append(title, p);
         if (!sr.noProfile) {
           const btn = document.createElement('button');

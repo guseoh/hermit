@@ -16,6 +16,7 @@ import { attemptId } from '../core/ids.mjs';
 import { agentOutcome } from '../core/step-end.mjs';
 import { STEP_NAMES, stepName } from '../core/state-names.mjs';
 import { canDismiss, pruneDismissed, runDismissKey } from '../core/run-attention.mjs';
+import { durationText } from '../core/time-format.mjs';
 
 export const STEP_KINDS = ['agent', 'verify', 'parallel'];
 const RUN_STATUSES = ['pending', 'running', 'awaiting_gate', 'awaiting_choice', 'interrupted', 'completed', 'failed', 'aborted'];
@@ -1040,7 +1041,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       notify(record);
       return;
     }
-    const seconds = Number.isFinite(result.duration) ? ' (' + (result.duration / 1000).toFixed(1) + '초)' : '';
+    const seconds = Number.isFinite(result.duration) ? ' (' + durationText(result.duration, { precise: true }) + ')' : '';
     const name = step.profileName || step.command;
     step.evidence = before ? normalizeVerifyEvidence({
       ...before, command: step.command, verdict: result.result, duration: result.duration,

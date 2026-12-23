@@ -303,12 +303,13 @@ async function refreshGit(force = false) {
     // 검토 범위(review-scope.mjs): 바뀐 것이 없어도 파일 내용이 다시 바뀌었을 수 있어 지문은 늘 다시 받는다.
     if (!force && key === lastSnapshot) { window.hermitReviewScope?.refresh(cwd); return; }
     lastSnapshot = key;
+    document.dispatchEvent(new CustomEvent('hermit-git-status', { detail: { cwd, snapshot } }));
     const fileCount = new Set(snapshot.files.map(file => file.name)).size;
     // 브랜치는 머리줄에 있으므로 여기는 개수만. 탭에도 파일 수를 붙인다.
     byId('git-branch').textContent = snapshot.root ? '파일 ' + fileCount +
       (snapshot.files.length > fileCount ? ' · 변경 ' + snapshot.files.length + '건' : '') : 'Git 저장소가 아님';
     if (snapshot.root && fileCount && window.hermitUi?.isNext()) {
-      const { added, removed } = window.hermitReviewRules.summarizeDiffTotals(snapshot.files);
+      const { added, removed } = window.hermitReviewRules.summarizeDiffTotals(snapshot.files, snapshot.totals);
       const plus = document.createElement('b'), minus = document.createElement('i');
       plus.textContent = '+' + added;
       minus.textContent = '−' + removed;

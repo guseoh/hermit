@@ -2,6 +2,7 @@
 // 전달됨(붙여 넣음) → 확인됨(대상 에이전트가 그 뒤 턴을 시작) → 실행됨(그 턴이 끝남)까지 갔는지 기록한다.
 // 붙여 넣기만 하는 인계는 사용자가 Enter를 쳐야 확인됨이 된다. 화면 글을 읽어 추측하지 않고 실행 기록(run-update)만 쓴다.
 // 저장: hermit-deliveries-v1(최근 200건). 대상은 작업 ID(재시작 뒤에도 같다)와 터미널 ID(그 실행 동안만).
+import { agoText } from '../core/time-format.mjs';
 const storageKey = 'hermit-deliveries-v1';
 const maxEntries = 200;
 
@@ -55,12 +56,8 @@ export function advance(delivery, run, taskId, now = Date.now()) {
 }
 
 export function describe(delivery, now = Date.now()) {
-  const ago = at => {
-    const minutes = Math.max(0, Math.round((now - at) / 60000));
-    return minutes < 1 ? '방금' : minutes < 60 ? minutes + '분 전' : minutes < 1440 ? Math.floor(minutes / 60) + '시간 전' : Math.floor(minutes / 1440) + '일 전';
-  };
   const when = delivery.doneAt || delivery.acceptedAt || delivery.at;
-  return [kindLabels[delivery.kind], delivery.label, stateLabels[delivery.state], ago(when)].filter(Boolean).join(' · ');
+  return [kindLabels[delivery.kind], delivery.label, stateLabels[delivery.state], agoText(when, now)].filter(Boolean).join(' · ');
 }
 
 // 작업과 관련된 전달(받은 것·보낸 것), 최근 것이 앞.

@@ -1,5 +1,7 @@
 // 렌더러 1단계 모듈 묶음: renderer.js·panels.js·renderer/workspace/* 보다 먼저 실행된다.
 import '../core/state-names.mjs';
+import '../core/time-format.mjs';
+import '../core/work-name.mjs';
 import '../core/emblems.mjs';
 import '../core/icon-pack.mjs';
 import '../core/store.mjs';

@@ -12,6 +12,7 @@ try { tasks = JSON.parse(localStorage.getItem(taskKey) ?? '[]'); } catch { tasks
 if (!Array.isArray(tasks)) tasks = [];
 // 예전 채팅 작업의 필드(items·approvals·queue·draft·handoffSchedule 등)는 읽지 않고 그대로 둔다(지우지 않는다).
 tasks = tasks.filter(task => task && typeof task.id === 'string' && typeof task.cwd === 'string');
+window.hermitWorkName.cleanTaskNames(tasks);
 const runtimes = new Map();
 const openTasksKey = 'agent-open-tasks';
 let openTasks;
@@ -287,15 +288,7 @@ function agentMark(provider) {
 }
 
 // Compact age like Orca's sidebar: now, 5m, 3h, 2d, 6w. Empty when unknown (tasks made before this field existed).
-function timeAgo(time) {
-  if (!Number.isFinite(time)) return '';
-  const minutes = Math.max(0, Math.floor((Date.now() - time) / 60000));
-  if (minutes < 1) return '방금';
-  if (minutes < 60) return minutes + 'm';
-  if (minutes < 60 * 24) return Math.floor(minutes / 60) + 'h';
-  if (minutes < 60 * 24 * 14) return Math.floor(minutes / 1440) + 'd';
-  return Math.floor(minutes / 10080) + 'w';
-}
+function timeAgo(time) { return window.hermitTime.compactAge(time); }
 
 function taskStatus(state) {
   const names = window.hermitStateNames;

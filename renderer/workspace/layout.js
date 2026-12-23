@@ -361,7 +361,7 @@ async function requestCloseTask(task) {
   try {
     const count = worktreePanes(task).length;
     const gitState = await api.gitStatus(task.worktree.path).catch(() => null);
-    const dirtyCount = Array.isArray(gitState?.files) ? gitState.files.length : 0;
+    const dirtyCount = gitState?.totals?.files ?? 0;
     const note = 'worktree 폴더를 지우고, 브랜치는 ' + (task.worktree.base || '기준 브랜치') + '에 병합된 경우에만 지웁니다. 푸시만 했거나 병합되지 않은 브랜치는 남겨 둡니다.' +
       (count ? '\n이 폴더에서 열린 터미널 ' + count + '개(작업 세션 포함)도 닫습니다.' : '');
     const dirtyWarning = dirtyCount > 0

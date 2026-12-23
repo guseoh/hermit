@@ -3,6 +3,7 @@
 
 import { STATE_NAMES, stateName, waitName } from './state-names.mjs';
 import { blockedInfo } from './blocked-reasons.mjs';
+import { compactAge, spanText } from './time-format.mjs';
 
 export const stateChipDefs = Object.freeze([
   Object.freeze({ id: 'working', icon: 'working', label: STATE_NAMES.working, states: Object.freeze(['working', 'progress']) }),
@@ -91,8 +92,19 @@ export function createProjectSummaryScheduler({
     return true;
   }
 
+  // 다른 화면이 방금 읽은 값을 받는다. 같은 폴더를 두 번 묻지 않고, 숫자가 30초 동안 어긋나지 않는다(F5).
+  function accept(folder, data) {
+    const key = keyOf(folder), prev = cache.get(key);
+    if (!key || !prev?.data || !data) return false;
+    const next = { ...prev.data, ...data };
+    cache.set(key, { data: next, fetchedAt: now() });
+    if (JSON.stringify(prev.data) !== JSON.stringify(next)) onUpdate(folder, next);
+    return true;
+  }
+
   return {
     get,
+    accept,
     request,
     inflightCount: () => inflight.size,
     queuedCount: () => queue.length
@@ -362,21 +374,13 @@ export function markDuplicateRowNames(items, agentLabelFn = a => String(a || '�
 // B2: 대기·작업 경과 시간 및 2줄 이유 문구.
 export function formatWaitMinutes(since, now = Date.now()) {
   if (!Number.isFinite(since)) return '';
-  const mins = Math.max(0, Math.floor((now - since) / 60000));
-  if (mins < 1) return '방금';
-  if (mins < 60) return `${mins}분째`;
-  const hrs = Math.floor(mins / 60);
-  return `${hrs}시간째`;
+  const ms = Math.max(0, now - since);
+  return ms < 60000 ? '방금' : spanText(ms) + '째';
 }
 
 export function formatRowAge(since, now = Date.now(), { waiting = false } = {}) {
-  if (!Number.isFinite(since)) return '';
-  const mins = Math.max(0, Math.floor((now - since) / 60000));
-  if (mins < 1) return '방금';
-  if (mins < 60) return waiting ? `${mins}분` : `${mins}m`;
-  if (mins < 60 * 24) return Math.floor(mins / 60) + 'h';
-  if (mins < 60 * 24 * 14) return Math.floor(mins / 1440) + 'd';
-  return Math.floor(mins / 10080) + 'w';
+  const age = compactAge(since, now);
+  return waiting ? age.replace(/m$/, '분') : age;
 }
 
 export function formatElapsedBrief(ms) {

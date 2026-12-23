@@ -791,7 +791,7 @@ function buildNoteTab(note) {
       return;
     }
     if (tab.file) {
-      const ago = tab.savedAt ? ' · 저장됨 ' + (Date.now() - tab.savedAt < 5000 ? '방금 전' : Math.round((Date.now() - tab.savedAt) / 1000) + '초 전') : '';
+      const ago = tab.savedAt ? ' · 저장됨 ' + window.hermitTime.agoText(tab.savedAt) : '';
       feedback.textContent = (ago ? '저장됨 · ' : '') + tab.file;
       feedback.title = tab.file;
     } else {

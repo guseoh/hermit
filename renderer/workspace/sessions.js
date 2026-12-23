@@ -297,6 +297,7 @@ window.hermitRestartResumePane = async function restartResumePane(pane, { provid
 
 function renameTask(task, name) {
   task.name = name;
+  task.named = true;
   const tab = sessionTabs.get(task.id);
   if (tab) {
     tab.name = name;
@@ -741,16 +742,6 @@ document.addEventListener('hermit-agent-hook', event => {
 });
 
 // ── 작업 이름 ───────────────────────────────────────────────
-// 요청 첫 줄에서 작업 이름을 만든다. 마크다운 기호·명령 접두사를 걷어 내고 40자 안에서 단어 경계로 자른다.
-function taskNameFromPrompt(text) {
-  const line = String(text ?? '').split('\n').map(item => item.trim()).find(Boolean) ?? '';
-  const clean = line.replace(/^(?:[#>*\-+]+|\d+[.)]|\/\w+)\s*/, '').replace(/[`*_~]/g, '').replace(/\s+/g, ' ').trim();
-  if ([...clean].length <= 40) return clean;
-  const cut = [...clean].slice(0, 40).join('');
-  const space = cut.lastIndexOf(' ');
-  return (space >= 20 ? cut.slice(0, space) : cut).trimEnd() + '…';
-}
-
 function uniqueTaskName(name) {
   const taken = new Set(tasks.map(task => task.name));
   if (!taken.has(name)) return name;
@@ -764,7 +755,7 @@ function uniqueTaskName(name) {
 async function openWorktreeTerminal({ folder, launcher, area = workAreaFor(), position = 'tab' }) {
   const provider = hermitAgents.isAgent(launcher) ? launcher : 'shell';
   const id = crypto.randomUUID();
-  const name = uniqueTaskName(projectNameOf(folder) + ' · ' + (provider === 'shell' ? '셸' : agentShortName(provider)));
+  const name = uniqueTaskName(projectNameOf(folder)); // 에이전트는 이름이 아니라 표식으로 보인다(F9);
   const created = await api.taskWorktreeCreate(folder, name, id);
   const worktree = { root: created.root, path: created.path, branch: created.branch, base: created.base, head: created.head };
   const entry = { id, name, provider, cwd: created.path, worktree };

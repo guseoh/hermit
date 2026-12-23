@@ -4,6 +4,7 @@
 /* global newShellTab, openWorkspace, workAreaFor, activateWorkAreaTab, terminalItems, tasks, panes, openReview, toast, report,
    confirmAction, toolDialog, toolsDialog, showContextMenu, ipcMessage */
 import { registerOverviewSection } from './git-overview.mjs';
+import { agoText } from '../core/time-format.mjs';
 
 const api = window.workbench;
 const state = { cwd: '', data: null, error: '', loading: false, token: 0 };
@@ -30,15 +31,7 @@ function shortPath(full, root) {
   const trimmed = parent && norm(value).startsWith(norm(parent) + '\\') ? '…' + value.slice(parent.length) : value;
   return trimmed.length > 48 ? trimmed.slice(0, 18) + '…' + trimmed.slice(-28) : trimmed;
 }
-function ago(at) {
-  if (!at) return '';
-  const minutes = Math.max(0, Math.round((Date.now() - at) / 60000));
-  if (minutes < 1) return '방금';
-  if (minutes < 60) return minutes + '분 전';
-  const hours = Math.round(minutes / 60);
-  if (hours < 48) return hours + '시간 전';
-  return Math.round(hours / 24) + '일 전';
-}
+const ago = at => agoText(at);
 
 // 작업의 worktree 기준 브랜치(task.worktree.base)를 main에 넘긴다.
 function taskBases() {

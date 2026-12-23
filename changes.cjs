@@ -4,6 +4,7 @@ const { promisify } = require('node:util');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const worktreeSetup = require('./main/worktree-setup.cjs');
+const { changeTotals, countNewFiles, parseNumstat } = require('./main/change-totals.cjs');
 const exec = promisify(execFile);
 const limit = 2 * 1024 * 1024;
 
@@ -290,12 +291,14 @@ async function status(cwd, selected) {
   }
   const records = (await git(root, ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all'])).split('\0');
   let branch = '';
+  let head = '';
   let upstream = null;
   let ahead = 0;
   let behind = 0;
   const files = [];
   for (let index = 0; index < records.length; index++) {
     const record = records[index];
+    if (record.startsWith('# branch.oid ')) head = record.slice(13);
     if (record.startsWith('# branch.head ')) branch = record.slice(14);
     if (record.startsWith('# branch.upstream ')) upstream = record.slice(18);
     if (record.startsWith('# branch.ab ')) [ahead, behind] = record.slice(12).split(' ').map(value => Math.abs(Number(value)));
@@ -314,17 +317,6 @@ async function status(cwd, selected) {
     }
   }
   // Added/removed line counts per file, as shown next to each entry in the changes list.
-  const parseNumstat = output => {
-    const counts = new Map();
-    const tokens = output.split('\0');
-    for (let index = 0; index < tokens.length; index++) {
-      const [added, removed, path] = tokens[index].split('\t');
-      if (removed === undefined) continue;
-      const name = path || tokens[(index += 2)];
-      if (name) counts.set(name, { added: added === '-' ? null : Number(added), removed: removed === '-' ? null : Number(removed) });
-    }
-    return counts;
-  };
   if (files.some(file => file.kind === 'staged' || file.kind === 'unstaged')) {
     const [staged, unstaged] = await Promise.all([
       git(root, ['diff', '--cached', '--numstat', '-z', '--no-ext-diff', '--no-textconv']),
@@ -335,7 +327,9 @@ async function status(cwd, selected) {
       if (stat) Object.assign(file, stat);
     }
   }
-  const snapshot = { root, branch, upstream, ahead, behind, files };
+  await countNewFiles(root, files);
+  const totals = await changeTotals(git, root, files);
+  const snapshot = { root, branch, head, upstream, ahead, behind, files, totals };
   if (selected) {
     const entry = files.find(file => file.name === selected.name && file.kind === selected.kind);
     snapshot.patch = entry ? await diffEntry(root, entry) : '';

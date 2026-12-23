@@ -4,6 +4,8 @@
 //  - 보기 셋(프로젝트·상태·최근), 찾기, 순서, 줄 높이 정하기.
 import { stateName, waitName } from './state-names.mjs';
 import { isDismissed } from './run-attention.mjs';
+import { spanText } from './time-format.mjs';
+import { nameFromPrompt } from './work-name.mjs';
 
 export const LANE_WINDOW_MS = 60 * 60 * 1000;
 const RANK = { idle: 0, work: 1, done: 2, wait: 3, fail: 4 };
@@ -55,15 +57,7 @@ export function laneText(segments) {
   return parts.length ? '최근 한 시간: ' + parts.join(' · ') : '';
 }
 
-// 40초 · 4분 · 2시간 · 3일. ago면 '전'을 붙인다.
-export function spanText(ms, { ago = false } = {}) {
-  if (!Number.isFinite(ms) || ms < 0) return '';
-  const seconds = Math.floor(ms / 1000);
-  if (seconds < 60) return ago ? '방금' : seconds < 10 ? '방금' : Math.floor(seconds / 10) * 10 + '초';
-  const minutes = Math.floor(seconds / 60);
-  const text = minutes < 60 ? minutes + '분' : minutes < 1440 ? Math.floor(minutes / 60) + '시간' : Math.floor(minutes / 1440) + '일';
-  return ago ? text + ' 전' : text;
-}
+export { spanText };
 
 /** @type {[RegExp, string][]} */
 const VERBS = [
@@ -109,13 +103,16 @@ export function nowText(item, run = null) {
 // 작업의 이름: 사람이 붙인 이름 → 보낸 요청의 첫 줄 → 원래 이름.
 export function rowTitle(item, run = null, label = value => value) {
   if (item.customName) return item.customName;
+  if (item.task?.named) return item.task.name;
   // 채팅 탭은 탭 이름이 곧 이름이다(목록의 겹침 풀이 이름은 도구 이름으로 줄어 있다).
   const plain = String((!item.isChat && item.resolvedName) || item.name || '').trim();
   // 셸에서 띄운 에이전트의 탭은 폴더 이름("hermit 2")을 물려받는다. 무슨 일인지 말하지 않으므로 이름으로 치지 않는다(U03).
   const bare = plain.replace(/ \d+$/, '').toLowerCase();
   const folder = [item.project, String(item.cwd ?? '').split(/[\\/]/).filter(Boolean).at(-1)].some(name => name && (name.toLowerCase() === bare || name.toLowerCase() === plain.toLowerCase()));
   const generic = !plain || folder || plain === label(item.agent) || /^(?:claude(?: code)?|codex(?: cli)?|antigravity|agy)(?: \d+)?$/i.test(plain);
-  if (generic && item.agent !== 'shell' && run?.prompt?.text) return run.prompt.text;
+  // 첫 요청이 이름이다. 뒤에 시킨 일로 이름이 바뀌지 않는다. 1판 기록에는 첫 요청이 없어 마지막 요청을 쓴다.
+  const asked = nameFromPrompt(run?.firstPrompt ?? run?.prompt?.text);
+  if (generic && item.agent !== 'shell' && asked) return asked;
   return (folder && item.agent !== 'shell' ? label(item.agent) : plain) || label(item.agent);
 }
 

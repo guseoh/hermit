@@ -1,4 +1,5 @@
 import { summarizeDiffTotals } from '../core/review-rules.mjs';
+import { durationText } from '../core/time-format.mjs';
 // 결과 비교(renderer/workspace에서 옮김, Phase 4 대형 모듈 분리): 같은 요청을 받은 여러 에이전트 작업(compareGroup)의 변경·검증을 나란히 보고,
 // 공통 검증 프로필을 모든 후보에서 돌리고, 파일 단위로 골라 합치고, 하나를 남긴다. 후보마다 기준 커밋을 보이고 다르면 경고한다.
 // 전역 스크립트(renderer/workspace·workbench-tools.js)의 함수와 상태(tasks, runtime, agentName, toolElement 등)를 쓴다.
@@ -124,7 +125,7 @@ async function openCompare(task) {
     const verification = toolElement('details');
     const result = item.verification;
     const verdict = toolElement('summary', result ? result.profile + ' · ' + result.result +
-      (Number.isFinite(result.duration) ? ' · ' + (result.duration / 1000).toFixed(1) + '초' : '') : '검증 전');
+      (Number.isFinite(result.duration) ? ' · ' + durationText(result.duration, { precise: true }) : '') : '검증 전');
     verdict.className = 'verification-result';
     verdict.dataset.label = verdict.textContent;
     verification.append(verdict);

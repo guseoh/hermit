@@ -130,7 +130,7 @@ export function handoffItems(inputs = {}) {
   const baselineSha7 = String(inputs.baseline?.sha ?? '').slice(0, 7);
   const files = hasBaseline
     ? (inputs.baseline?.files?.length ?? 0)
-    : (inputs.gitSnapshot?.files?.length ?? context?.git?.statusFiles?.length ?? 0);
+    : (inputs.gitSnapshot?.totals?.files ?? inputs.gitSnapshot?.files?.length ?? context?.git?.statusFiles?.length ?? 0);
   const commits = context?.git?.commits?.length ?? 0;
   const notes = (inputs.notes ?? []).filter(note => note?.text?.trim());
   const queue = inputs.queuedPrompts?.length ?? 0;

@@ -5,6 +5,7 @@
 /* global showCommitDetails, confirmAction, toolDialog, toolsDialog, showContextMenu, toast, report, ipcMessage, refreshGit */
 import { registerOverviewSection } from './git-overview.mjs';
 import { computeLanes, parseRefs, matchCommit } from './graph-lanes.mjs';
+import { agoText } from '../core/time-format.mjs';
 
 const api = window.workbench;
 const ROW = 40;
@@ -25,17 +26,7 @@ function btn(label, onClick, className = 'ghost') {
   node.onclick = onClick;
   return node;
 }
-function ago(at) {
-  if (!at) return '';
-  const minutes = Math.max(0, Math.round((Date.now() - at) / 60000));
-  if (minutes < 1) return '방금';
-  if (minutes < 60) return minutes + '분 전';
-  const hours = Math.round(minutes / 60);
-  if (hours < 48) return hours + '시간 전';
-  const days = Math.round(hours / 24);
-  if (days < 60) return days + '일 전';
-  return new Date(at).toISOString().slice(0, 10);
-}
+const ago = at => agoText(at);
 const short = hash => String(hash ?? '').slice(0, 8);
 
 async function load(cwd, force = false) {
