@@ -37,10 +37,28 @@ function normalizeCodexLimits(data, installed = true, now = Date.now()) {
   return { provider: 'codex', installed: true, plan, session, weekly, status: 'ok', reason: '', updatedAt: now };
 }
 
+// 조회 결과를 기록한다(v3 7.1): 성공 시각(updatedAt)·실패 시각(failedAt)·다시 시도할 수 있는 시각(retryAt)은 서로 다른 값이다.
+// 잠깐 실패하면 지난 성공 값과 그 시각을 지키고 까닭만 붙인다. 성공한 적이 없으면 조회한 적 없는 것(0)으로 둔다.
+// 로그아웃·미설치처럼 지난 값이 더는 맞지 않는 결과는 그대로 바꾼다.
+const RETRYABLE = new Set(['failed', 'rate-limited']);
+function createLimitsMemory() {
+  const good = {};
+  return (provider, entry, now = Date.now()) => {
+    if (entry.status === 'ok') {
+      const kept = entry.heldReason ? { failedAt: entry.failedAt ?? now, retryAt: entry.retryAt ?? null } : { failedAt: null, retryAt: null };
+      return good[provider] = { ...entry, ...kept };
+    }
+    const facts = { failedAt: entry.failedAt ?? now, retryAt: entry.retryAt ?? null };
+    if (!RETRYABLE.has(entry.status)) { delete good[provider]; return { ...entry, ...(entry.status === 'stale-token' ? facts : {}) }; }
+    return good[provider] ? { ...good[provider], plan: entry.plan ?? good[provider].plan, heldReason: entry.reason, ...facts } : { ...entry, updatedAt: 0, ...facts };
+  };
+}
+
 module.exports = context => {
   const { handle, app, shellExe, probe, send, codexHost, onCodexRateLimits } = context;
   const claudeFetcher = context.claudeFetcher ?? createClaudeLimitsFetcher();
   const agyFetcher = context.agyFetcher ?? createAgyLimitsFetcher();
+  const remember = createLimitsMemory();
   const state = {
     codex: { provider: 'codex', installed: true, plan: null, session: null, weekly: null, status: 'unsupported', reason: '조회 대기 중', updatedAt: 0 },
     claude: { provider: 'claude', installed: true, plan: null, session: null, weekly: null, status: 'unsupported', reason: '조회 대기 중', updatedAt: 0 },
@@ -48,7 +66,7 @@ module.exports = context => {
   };
 
   onCodexRateLimits?.(params => {
-    state.codex = normalizeCodexLimits(params, true);
+    state.codex = remember('codex', normalizeCodexLimits(params, true));
     send('agent-limits-updated', { ...state });
   });
 
@@ -65,9 +83,9 @@ module.exports = context => {
             return;
           }
           const data = await codexHost.request('account/rateLimits/read');
-          state.codex = normalizeCodexLimits(data, true);
+          state.codex = remember('codex', normalizeCodexLimits(data, true));
         } catch {
-          state.codex = { provider: 'codex', installed: true, plan: state.codex.plan, session: null, weekly: null, status: 'failed', reason: '조회 실패', updatedAt: Date.now() };
+          state.codex = remember('codex', { provider: 'codex', installed: true, plan: state.codex.plan, session: null, weekly: null, status: 'failed', reason: '조회 실패', updatedAt: Date.now() });
         }
       })());
     }
@@ -81,9 +99,9 @@ module.exports = context => {
             return;
           }
           const res = await claudeFetcher.fetchLimits();
-          state.claude = { ...res, installed: true };
+          state.claude = remember('claude', { ...res, installed: true });
         } catch {
-          state.claude = { provider: 'claude', installed: true, plan: state.claude.plan, session: null, weekly: null, status: 'failed', reason: '조회 실패', updatedAt: Date.now() };
+          state.claude = remember('claude', { provider: 'claude', installed: true, plan: state.claude.plan, session: null, weekly: null, status: 'failed', reason: '조회 실패', updatedAt: Date.now() });
         }
       })());
     }
@@ -109,9 +127,9 @@ module.exports = context => {
             };
             return;
           }
-          state.agy = await agyFetcher.fetchLimits({ executable: installed.file, cwd: home });
+          state.agy = remember('agy', await agyFetcher.fetchLimits({ executable: installed.file, cwd: home }));
         } catch {
-          state.agy = {
+          state.agy = remember('agy', {
             provider: 'agy',
             installed: true,
             plan: state.agy.plan,
@@ -121,7 +139,7 @@ module.exports = context => {
             status: 'failed',
             reason: '조회 실패',
             updatedAt: Date.now()
-          };
+          });
         }
       })();
     }
@@ -135,5 +153,6 @@ module.exports = context => {
   handle('agent-limits-refresh', options => refresh(options ?? {}));
 };
 
+module.exports.createLimitsMemory = createLimitsMemory;
 module.exports.normalizeCodexLimits = normalizeCodexLimits;
 module.exports.formatCodexPlan = formatCodexPlan;

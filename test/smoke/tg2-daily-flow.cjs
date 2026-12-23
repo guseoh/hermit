@@ -115,16 +115,21 @@ module.exports=async({evaluate,command,waitFor,sleep,assert,profile,fixtures,fs,
     })()`);
     await evaluate('document.querySelectorAll(".toast").forEach(t=>t.remove()); hermitAgentStrip.getController(__g2.p.id)?.closeModelPopover?.(); 0');
     await sleep(300);
-    const modelPoint=await point('__g2.p.section.querySelector(".agent-strip-model")');
-    await click(modelPoint);
-    await waitFor(()=>evaluate('!!__g2.p.section.querySelector(".agent-strip-popover:popover-open .cmp-model-toggle")'),'G2 model popover open',3000).catch(()=>{});
-    await click(await point('__g2.p.section.querySelector(".cmp-model-toggle")'));
-    await waitFor(()=>evaluate('!!__g2.p.section.querySelector(".agent-strip-popover:popover-open [data-model-id=sonnet]")'),'G2 model list open',3000).catch(()=>{});
+    const next=await evaluate('Boolean(window.hermitUi?.isNext())');
+    const [trigger,pop]=next?['.ph-model','.ph-popover']:['.agent-strip-model','.agent-strip-popover'];
+    await evaluate(`__g2.root=()=>${next}?__g2.p.tab.workArea.panel:__g2.p.section;if(${next})hermitPaneHead.sync(__g2.p.tab.workArea);0`);
+    const modelPoint=await point(`__g2.root().querySelector("${trigger}")`);
+    // 새 화면의 좁은 칸(480px 미만)은 모델 단추를 접고 ⋯ 메뉴의 '모델·추론 바꾸기…'로 연다.
+    if(next&&!modelPoint.x)assert.equal(await evaluate('hermitPaneHead.runAction(__g2.p,"model")'),true,'좁은 칸의 모델 메뉴');
+    else await click(modelPoint);
+    await waitFor(()=>evaluate(`!!__g2.root().querySelector("${pop}:popover-open .cmp-model-toggle")`),'G2 model popover open',3000).catch(()=>{});
+    await click(await point(`__g2.root().querySelector("${pop} .cmp-model-toggle")`));
+    await waitFor(()=>evaluate(`!!__g2.root().querySelector("${pop}:popover-open [data-model-id=sonnet]")`),'G2 model list open',3000).catch(()=>{});
     await sleep(300);
-    const sonnetPoint=await evaluate(`(()=>{const el=__g2.p.section.querySelector("[data-model-id=sonnet]");el?.scrollIntoView({block:'center'});const r=el?.getBoundingClientRect()??{left:0,top:0,width:0,height:0};return {x:r.left+r.width/2,y:r.top+r.height/2,open:!!__g2.p.section.querySelector('.agent-strip-popover:popover-open')};})()`);
+    const sonnetPoint=await evaluate(`(()=>{const el=__g2.root().querySelector("${pop} [data-model-id=sonnet]");el?.scrollIntoView({block:'center'});const r=el?.getBoundingClientRect()??{left:0,top:0,width:0,height:0};return {x:r.left+r.width/2,y:r.top+r.height/2,open:!!__g2.root().querySelector('${pop}:popover-open')};})()`);
     await click(sonnetPoint);
-    await waitFor(()=>evaluate('__g2.p.section.querySelector("[data-model-id=sonnet]")?.dataset.active==="true"'),'G2 sonnet active',3000).catch(()=>{});
-    const sonnetDiag=await evaluate(`(()=>{const el=__g2.p.section.querySelector("[data-model-id=sonnet]");const hit=document.elementFromPoint(${sonnetPoint.x},${sonnetPoint.y});const mHit=document.elementFromPoint(${modelPoint.x},${modelPoint.y});return {active:el?.dataset.active,disabled:el?.disabled,openBefore:Boolean(${sonnetPoint.open}),openAfter:!!__g2.p.section.querySelector('.agent-strip-popover:popover-open'),sonnetPoint:{x:${sonnetPoint.x},y:${sonnetPoint.y}},hit:hit?.className||hit?.tagName||null,modelPoint:{x:${modelPoint.x},y:${modelPoint.y}},mHit:mHit?.className||mHit?.tagName||null};})()`);
+    await waitFor(()=>evaluate(`__g2.root().querySelector("${pop} [data-model-id=sonnet]")?.dataset.active==="true"`),'G2 sonnet active',3000).catch(()=>{});
+    const sonnetDiag=await evaluate(`(()=>{const el=__g2.root().querySelector("${pop} [data-model-id=sonnet]");const hit=document.elementFromPoint(${sonnetPoint.x},${sonnetPoint.y});const mHit=document.elementFromPoint(${modelPoint.x},${modelPoint.y});return {active:el?.dataset.active,disabled:el?.disabled,openBefore:Boolean(${sonnetPoint.open}),openAfter:!!__g2.root().querySelector('${pop}:popover-open'),sonnetPoint:{x:${sonnetPoint.x},y:${sonnetPoint.y}},hit:hit?.className||hit?.tagName||null,modelPoint:{x:${modelPoint.x},y:${modelPoint.y}},mHit:mHit?.className||mHit?.tagName||null};})()`);
     assert.equal(sonnetDiag.active,'true',JSON.stringify(sonnetDiag));
     await key('Escape',27);
     await evaluate(`(async()=>{

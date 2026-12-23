@@ -5,6 +5,8 @@
     // Claude 권한 메뉴는 기본 선택이 Yes이고 거절은 (esc)다. Codex·agy는 실측 확인 전까지 승인 키를 두지 않는다.
     {
       id: 'claude', name: 'Claude Code', short: 'Claude',
+      // 사용자 스킬을 읽는 자리(홈 폴더 아래). 같은 자리를 여럿이 함께 쓸 수 있다. legacy: 예전에 쓰던 자리.
+      skills: Object.freeze({ dir: '.claude' }),
       approvalKeys: Object.freeze({ allow: '\r', deny: '\x1b' }),
       actions: Object.freeze({
         model: Object.freeze({ method: 'slash', command: '/model {id}', confirm: 'Set model to', verified: Object.freeze({ date: '2026-12-08', cliVersion: '2' }) }),
@@ -24,6 +26,7 @@
     },
     {
       id: 'codex', name: 'Codex', short: 'Codex',
+      skills: Object.freeze({ dir: '.agents', legacy: '.codex' }),
       actions: Object.freeze({
         model: Object.freeze({ method: 'restart-resume', flag: '-m {id}', verified: Object.freeze({ date: '2026-12-08', cliVersion: '0' }) }),
         effort: Object.freeze({ method: 'restart-resume', flag: '-c model_reasoning_effort={value}', verified: Object.freeze({ date: '2026-12-08', cliVersion: '0' }) }),
@@ -42,6 +45,7 @@
     },
     {
       id: 'agy', name: 'Antigravity', short: 'Antigravity',
+      skills: Object.freeze({ dir: '.agents' }),
       actions: Object.freeze({
         model: Object.freeze({ method: 'next-start', reason: 'agy는 실행 중 모델 변경을 지원하지 않습니다 · 다음 시작 때 적용', verified: null }),
         effort: Object.freeze({ method: 'next-start', reason: 'agy는 실행 중 추론 수준 변경이 실측되지 않았습니다 · 다음 시작 때 적용', verified: null }),

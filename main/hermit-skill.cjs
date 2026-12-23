@@ -3,6 +3,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const agents = require('../agents.js');
 
 const SKILL_NAME = 'hermit-orchestrator';
 const SKILL_VERSION = '1.2.0';
@@ -89,11 +90,11 @@ const hashOf = text => crypto.createHash('sha256').update(plain(text)).digest('h
 
 function skillTargets(home = os.homedir()) {
   const file = dir => path.join(home, dir, 'skills', SKILL_NAME, 'SKILL.md');
-  return [
-    { id: 'claude', label: 'Claude Code', file: file('.claude') },
-    { id: 'codex', label: 'Codex', file: file('.agents'), legacy: file('.codex') },
-    { id: 'agy', label: 'Antigravity (agy)', file: file('.agents') }
-  ];
+  return agents.list.map(agent => {
+    /** @type {{ dir: string, legacy?: string }} */
+    const skills = agent.skills;
+    return { id: agent.id, label: agent.id === 'agy' ? agent.name + ' (agy)' : agent.name, file: file(skills.dir), ...(skills.legacy ? { legacy: file(skills.legacy) } : {}) };
+  });
 }
 
 // { exists, modified, upToDate, owners }. 표식이 없는 공유 파일은 예전 판이 agy용으로 깐 것이다.
