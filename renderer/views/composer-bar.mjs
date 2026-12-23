@@ -44,6 +44,7 @@ const branchCache = new Map(); // cwd -> { at, branch }
 export function createModelPopoverController({
   popoverEl,
   triggerEl,
+  getAnchor = null,   // 단추가 숨는 좁은 칸에서 대신 기댈 자리
   mode = 'terminal',
   getContext,
   onConfigChange,
@@ -103,9 +104,10 @@ export function createModelPopoverController({
     });
   }
   let target;
+  const anchor = () => getAnchor?.() ?? triggerEl;
   function place() {
     if (!open || !triggerEl || !popoverEl) return;
-    const r = triggerEl.getBoundingClientRect();
+    const r = anchor().getBoundingClientRect();
     if (!r.width || !triggerEl.isConnected) return close();
     // T08: 아래 끝은 상태 표시줄 위(공용 사용 가능 영역).
     const floor = window.hermitPopoverPlacement?.bounds().bottom ?? innerHeight - 4;
@@ -120,7 +122,7 @@ export function createModelPopoverController({
       maxHeight:Math.min(540, Math.max(up, down))+'px',
       ...(up >= down ? {bottom:innerHeight-r.top+6+'px'} : {top:r.bottom+6+'px'}) });
   }
-  const selection = e => { if (open && ((target && e.detail.paneId !== target) || !triggerEl?.getClientRects().length)) close(); };
+  const selection = e => { if (open && ((target && e.detail.paneId !== target) || !anchor()?.getClientRects().length)) close(); };
   function close() {
     cancelDrag?.();
     if (popoverEl?.matches(':popover-open')) popoverEl.hidePopover();

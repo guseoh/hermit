@@ -133,6 +133,7 @@ function syncCornerPanelFlags() {
     if (tl) tl.dataset.cornerTopLeft = 'true';
     if (tr) tr.dataset.cornerTopRight = 'true';
   }
+  window.hermitPaneHead?.markTop();
   // Sync exact width of collapsed left/right chrome clusters so pane-tabbar margin matches without overlap
   const leftCluster = document.querySelector('#window-bar .window-project');
   if (leftCluster && document.body.classList.contains('collapsed-workspaces-panel')) {
@@ -295,6 +296,17 @@ function workArea(panel) {
   add.addEventListener('pointerenter', refreshAddHint);
   add.addEventListener('focus', refreshAddHint);
   addGroup.append(add, more);
+  // 탭이 넘치면 보이지 않는 탭 수를 세어 목록으로 연다(F-18). 새 화면에서만 보인다.
+  const hidden = document.createElement('button');
+  hidden.type = 'button';
+  hidden.className = 'pane-tab-hidden';
+  hidden.hidden = true;
+  hidden.setAttribute('aria-haspopup', 'menu');
+  hidden.onclick = () => {
+    const rect = hidden.getBoundingClientRect();
+    showContextMenu(hiddenWorkTabs(area.strip).map(tab => [tabLabel(tab) + ' · ' + window.hermitStateNames.stateName(tabDisplayState(tab, tabState(tab))), () => activateWorkAreaTab(tab)]), rect.left, rect.bottom + 2, '가려진 탭');
+  };
+  area.hidden = hidden;
   const spacer = document.createElement('span');
   spacer.className = 'pane-tabbar-spacer';
   area.actions = document.createElement('div');
@@ -318,7 +330,7 @@ function workArea(panel) {
   tools.append(zoomBadge, menu);
   area.environment = document.createElement('span');
   area.environment.className = 'pane-environment';
-  bar.append(indexBadge, area.environment, area.strip, addGroup, spacer, area.actions, tools);
+  bar.append(indexBadge, area.environment, area.strip, hidden, addGroup, spacer, area.actions, tools);
   area.empty = document.createElement('div');
   area.empty.className = 'pane-empty';
   panel.prepend(bar);
@@ -377,6 +389,20 @@ function syncTabOverflow(strip) {
   const end = max > 1 && strip.scrollLeft < max - 1;
   if ((strip.dataset.overflowStart === 'true') !== start) strip.dataset.overflowStart = String(start);
   if ((strip.dataset.overflowEnd === 'true') !== end) strip.dataset.overflowEnd = String(end);
+  const count = strip.workArea?.hidden;
+  if (!count) return;
+  const more = max > 1 ? hiddenWorkTabs(strip).length : 0;
+  if (count.hidden !== !more) count.hidden = !more;
+  const text = '+' + more;
+  if (more && count.textContent !== text) { count.textContent = text; count.title = `가려진 탭 ${more}개`; count.setAttribute('aria-label', count.title); }
+}
+// 이름을 읽을 수 없을 만큼(절반 넘게) 가려진 탭.
+function hiddenWorkTabs(strip) {
+  const left = strip.scrollLeft, right = left + strip.clientWidth, base = strip.offsetLeft;
+  return [...strip.children].filter(row => row.workspaceTab).filter(row => {
+    const from = row.offsetParent === strip.offsetParent ? row.offsetLeft - base : row.offsetLeft;
+    return Math.min(right, from + row.offsetWidth) - Math.max(left, from) < row.offsetWidth / 2;
+  }).map(row => row.workspaceTab);
 }
 function tabOverflowObserver() {
   if (typeof ResizeObserver !== 'function') return null;
@@ -495,6 +521,7 @@ function tabDisplayState(tab, state = tabState(tab)) {
 // 목록이 다시 그려질 때 탭 기호와 툴팁(모델 버전 포함)을 맞춘다(탭 줄 전체를 다시 그리지 않는다).
 function refreshTabGlyphs() {
   for (const leaf of leaves()) window.hermitWorkspaceContext?.sync(leaf.workArea);
+  window.hermitPaneHead?.schedule();
   for (const element of panelTree.querySelectorAll('.work-tab')) {
     const glyph = element.querySelector('.state-glyph');
     const state = element.workspaceTab && tabState(element.workspaceTab);
@@ -531,6 +558,7 @@ function refreshTabGlyphs() {
 
 function renderWorkArea(area) {
   window.hermitWorkspaceContext?.sync(area);
+  const next = window.hermitUi?.isNext();
   const ordered = orderedAreaTabs(area);
   area.tabOrder = ordered;
   const env = tabEnvironmentInfo(area.current);
@@ -551,6 +579,8 @@ function renderWorkArea(area) {
   if (!area.tabs.size) window.renderWelcome?.(area);
   syncTabHints(allLeaves);
   revealActiveWorkTab(area.strip);
+  if (next) window.hermitPaneHead?.markTop();
+  window.hermitPaneHead?.sync(area);
   window.hermitTopBar?.schedule?.();
 }
 
@@ -593,6 +623,11 @@ function tabElement(item, area) {
   const env = tabEnvironmentInfo(item);
   if (env) select.setAttribute('aria-description', '시작 환경 · ' + env.detail);
   const st = tabState(item);
+  if (window.hermitUi?.isNext()) {
+    // 어느 프로젝트의 탭인지: 왼쪽 카드와 같은 타일.
+    const tile = projectTabTile(item);
+    if (tile) select.append(tile);
+  }
   select.append(tabIcon(item));
   // 터미널 탭은 기본 모드이므로 중복 [>_] 아이콘을 생략하고, 채팅 탭일 때만 모드 표시를 붙인다.
   if (item.isAgentChat) {
@@ -794,10 +829,20 @@ function tabFolder(item) {
   return item.task?.cwd ?? item.activePane?.promptDirectory ?? item.activePane?.cwd ?? item.sourceFile?.root ?? item.diffEntry?.cwd ?? item.cwd;
 }
 
+function projectTabTile(item) {
+  const cwd = tabFolder(item);
+  if (!cwd || !window.hermitSidePanel) return null;
+  const folder = item.task ? taskProjectFolder(item.task) : folderProject(cwd, gitHeadFor(cwd));
+  const tile = window.hermitSidePanel.tile(projectKey(folder || cwd), '', 's');
+  tile.title = projectNameOf(folder || cwd);
+  return tile;
+}
+
 // 모든 탭 공통 우클릭 메뉴.
 function showTabMenu(item, x, y) {
   const area = item.workArea;
   if (!area) return;
+  if (window.hermitUi?.isNext() && window.hermitMenus) { showContextMenu(window.hermitMenus.tabEntries(item), x, y, tabLabel(item)); return; }
   const ordered = orderedAreaTabs(area);
   const folder = tabFolder(item);
   const pane = item.activePane;
@@ -891,9 +936,67 @@ function placePopover(popover, { x, y, anchor = null, gap = 4 } = {}) {
 }
 window.hermitPopoverPlacement = { bounds: popoverBounds, place: placePopover };
 
-function showContextMenu(entries, x, y, label = '메뉴') {
-  if (contextMenu.matches(':popover-open')) contextMenu.hidePopover();
-  contextMenu.setAttribute('aria-label', label);
+// 메뉴 줄 만들기. 두 번째 칸이 배열이면 하위 메뉴다: 마우스를 올리거나 →·Enter로 열고 ←로 돌아온다.
+// 하위 메뉴는 부모 팝오버 안에 두어, 부모를 닫으면 함께 닫히고 Esc는 맨 위 것부터 닫는다.
+let submenuTimer = 0;
+function openSubmenu(trigger, focus = false) {
+  clearTimeout(submenuTimer);
+  const menu = trigger.submenu;
+  if (!menu.matches(':popover-open')) {
+    menu.style.left = menu.style.top = '0px';
+    menu.showPopover();
+    const area = popoverBounds(), row = trigger.getBoundingClientRect(), box = menu.getBoundingClientRect();
+    const left = row.right + box.width + 2 <= area.right ? row.right + 2 : Math.max(area.left, row.left - box.width - 2);
+    menu.style.left = left + 'px';
+    menu.style.top = Math.max(area.top, Math.min(row.top - 5, area.bottom - box.height)) + 'px';
+    trigger.setAttribute('aria-expanded', 'true');
+  }
+  if (focus) menu.querySelector('button:not(:disabled)')?.focus();
+}
+function contextSubmenu(text, entries, disabled) {
+  const trigger = button(text, () => openSubmenu(trigger, true));
+  const menu = document.createElement('div');
+  menu.className = 'status-menu context-menu context-submenu';
+  menu.popover = 'auto';
+  menu.setAttribute('role', 'menu');
+  menu.setAttribute('aria-label', text);
+  menu.append(...contextMenuNodes(entries));
+  menu.addEventListener('toggle', event => { if (event.newState === 'closed') trigger.setAttribute('aria-expanded', 'false'); });
+  trigger.submenu = menu;
+  trigger.className = 'has-submenu';
+  trigger.setAttribute('aria-haspopup', 'menu');
+  trigger.setAttribute('aria-expanded', 'false');
+  trigger.disabled = disabled || !entries.some(Boolean);
+  const caret = document.createElement('span');
+  caret.className = 'menu-caret';
+  caret.setAttribute('aria-hidden', 'true');
+  setPanelIcon(caret, 'chevron');
+  trigger.append(caret);
+  return [trigger, menu];
+}
+contextMenu.addEventListener('pointerover', event => {
+  const row = event.target.closest('button');
+  if (!row || row.closest('[popover]') !== contextMenu) { if (row) clearTimeout(submenuTimer); return; }
+  clearTimeout(submenuTimer);
+  submenuTimer = setTimeout(() => {
+    if (!contextMenu.matches(':popover-open')) return;
+    if (row.submenu && !row.disabled) return openSubmenu(row);
+    contextMenu.querySelector('.context-submenu:popover-open')?.hidePopover();
+  }, 120);
+});
+contextMenu.addEventListener('keydown', event => {
+  const row = event.target;
+  if (event.key === 'ArrowRight' && row.submenu) { event.preventDefault(); openSubmenu(row, true); }
+  if (event.key === 'ArrowLeft') {
+    const menu = row.closest('.context-submenu');
+    if (!menu) return;
+    event.preventDefault();
+    menu.hidePopover();
+    menu.previousElementSibling.focus();
+  }
+});
+
+function contextMenuNodes(entries) {
   const nodes = [];
   for (const entry of entries) {
     if (entry === null) {
@@ -902,14 +1005,23 @@ function showContextMenu(entries, x, y, label = '메뉴') {
     }
     if (!entry) continue;
     const [text, action, disabled] = entry;
+    if (Array.isArray(action)) { nodes.push(...contextSubmenu(text, action, disabled)); continue; }
     const item = button(text, () => { contextMenu.hidePopover(); return action(); });
+    const keys = disabled?.hint ?? (disabled?.key ? window.hermitKeybindings?.keysFor(disabled.key) : '');
+    if (keys) { const hint = document.createElement('kbd'); hint.textContent = keys; item.append(hint); }
     item.setAttribute('role', 'menuitem');
     // 세 번째 칸은 참/거짓 또는 { disabled }(에이전트 동작 표 메뉴). 객체를 그대로 참으로 읽으면 모든 항목이 꺼진다.
     item.disabled = disabled && typeof disabled === 'object' ? !!disabled.disabled : !!disabled;
     nodes.push(item);
   }
   while (nodes.at(-1)?.tagName === 'HR') nodes.pop();
-  contextMenu.replaceChildren(...nodes);
+  return nodes;
+}
+
+function showContextMenu(entries, x, y, label = '메뉴') {
+  if (contextMenu.matches(':popover-open')) contextMenu.hidePopover();
+  contextMenu.setAttribute('aria-label', label);
+  contextMenu.replaceChildren(...contextMenuNodes(entries));
   contextMenu.style.left = '0px';
   contextMenu.style.top = '0px';
   contextMenu.showPopover();
@@ -924,7 +1036,7 @@ document.addEventListener('keydown', event => {
 
 // role=menu 팝오버의 방향키 이동.
 function menuKeys(menu, event) {
-  const items = [...menu.querySelectorAll('button:not(:disabled):not([hidden])')];
+  const items = [...menu.querySelectorAll('button:not(:disabled):not([hidden])')].filter(item => item.closest('[popover]') === menu);
   const index = items.indexOf(document.activeElement);
   const next = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: items.length - 1 }[event.key];
   if (next === undefined || !items.length) return;
@@ -935,6 +1047,11 @@ function menuKeys(menu, event) {
 // 패널 메뉴(⋯): 위에 지금 터미널의 동작, 그 아래 분할·탭 검색·배치 프리셋·최대화·닫기·배치 저장.
 function showWorkspacePanelMenu(panel, trigger) {
   const area = workArea(panel);
+  if (window.hermitUi?.isNext() && window.hermitMenus) {
+    const box = trigger.getBoundingClientRect();
+    showContextMenu(window.hermitMenus.panelEntries(area, trigger), box.right - 220, box.bottom + 3, '패널 메뉴');
+    return;
+  }
   const pane = area.current?.panes ? area.current.activePane : null;
   const cwd = area.current?.activePane?.cwd ?? area.current?.cwd ?? area.current?.task?.cwd;
   const provider = area.current ? tabEffectiveLauncher(area.current) : '';

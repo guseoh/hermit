@@ -166,7 +166,7 @@ export function openPermissionMenu({ anchorEl, mode = 'terminal', getContext, on
   window.showContextMenu?.(
     entries,
     Math.max(8, rect.left - 80),
-    Math.max(12, rect.top - entries.length * 30 - 16),
+    rect.top - entries.length * 30 - 16 >= 12 ? rect.top - entries.length * 30 - 16 : (rect.bottom ?? rect.top) + 6,
     mode === 'terminal' ? '권한 · 다음 시작 때 적용' : '권한 모드'
   );
 }

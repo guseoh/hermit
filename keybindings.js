@@ -26,6 +26,9 @@ const keybindingActions = [
   { id: 'tab.reopen', group: '탭·패널', label: '닫은 탭 다시 열기', keys: 'Ctrl+Shift+T', when: 'always', run: () => window.reopenLastClosedTab?.() },
   { id: 'panel.splitRight', group: '탭·패널', label: '오른쪽으로 분할', keys: 'Ctrl+Shift+D', when: 'always', run: () => splitArea(workAreaFor(), 'right') },
   { id: 'panel.splitDown', group: '탭·패널', label: '아래로 분할', keys: 'Ctrl+Shift+E', when: 'always', run: () => splitArea(workAreaFor(), 'down') },
+  // 칸 이동(D6): 리더 키를 켜지 않아도 된다. 셸·에이전트 CLI가 쓰지 않는 조합이라 터미널 안에서도 받는다.
+  ...[['left', '왼쪽', 'Left'], ['right', '오른쪽', 'Right'], ['up', '위', 'Up'], ['down', '아래', 'Down']].map(([direction, name, arrow]) => ({ id: 'panel.focus' + arrow,
+    group: '탭·패널', label: name + ' 패널로 이동', keys: 'Ctrl+Alt+Arrow' + arrow, when: 'always', run: () => window.hermitPrefix?.focusDirection(direction) })),
   { id: 'settings.open', group: '일반', label: '설정', keys: 'Ctrl+,', when: 'always', run: () => openAppSettings() },
   { id: 'file.quickOpen', group: '검토', label: '파일 빠른 열기', keys: 'Ctrl+P', when: '!terminalFocus', run: () => quickOpenFile() },
   // 터미널 글자 크기(터미널 안에서는 terminal-config.mjs가 같은 키를 받는다)

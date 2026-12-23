@@ -158,7 +158,8 @@ function tasksSidebar() {
   byId('terminal-view').hidden = history;
   byId('history-panel').hidden = !history;
   byId('show-history').setAttribute('aria-pressed', String(history));
-  if (history) { renderHistory(); return; }
+  const next = window.hermitUi?.isNext() && window.hermitSidePanel;
+  if (history) { renderHistory(); if (!next) return; }
   const model = window.hermitTerminalModel;
   if (!model) return;
   const rowsHost = byId('terminal-rows');
@@ -172,6 +173,16 @@ function tasksSidebar() {
       strip.dataset.sessionState = item.state;
       window.hermitAgentStrip.syncPane(item.pane,{onlyIfVisible:true});
     }
+  }
+  // 새 화면(설계 H-2)은 같은 항목으로 views/side-panel.mjs가 그린다. 다른 자리로 보내는 일은 아래와 같다.
+  if (next) {
+    captureSplitSnapshot();
+    renderSpaceRunBar([]);
+    next.render(all);
+    byId('terminal-count').dataset.projectCount = String(countProjects(all));
+    byId('terminal-count').dataset.terminalCount = String(all.filter(item => !item.isChat).length);
+    publishTerminalStates(all, model);
+    return;
   }
   // L00·L03: 전역 일반 셸 숨김 설정으로 제외된 수를 검색 범위 안에서 계산한다(이번 보기에서만 임시 표시 가능).
   const rawPrefs = model.listPrefs.get();
@@ -373,15 +384,22 @@ function tasksSidebar() {
   if (filter.dataset.single === 'true' && !filter.hidden) {
     if (filter.parentElement !== heading) countEl.after(filter);
   } else if (filter.parentElement === heading) rowsHost.before(filter);
-  // §3.4: 대기 상태가 하나라도 있으면 진행 링 대비를 낮춰 대기 우선순위를 지킨다.
-  document.documentElement.dataset.hasWaiting = String(all.some(item => item.state === 'waiting'));
   renderProjects(all);
   renderCompactRail(termAll);
+  publishTerminalStates(all, model);
+}
+
+// 목록을 그린 뒤 같은 상태를 읽는 다른 자리들. 이전 화면과 새 화면이 함께 쓴다.
+function publishTerminalStates(all, model) {
+  // §3.4: 대기 상태가 하나라도 있으면 진행 링 대비를 낮춰 대기 우선순위를 지킨다.
+  document.documentElement.dataset.hasWaiting = String(all.some(item => item.state === 'waiting'));
+  const termAll = all.filter(item => !item.isChat);
   pushStatusSnapshot(model.sortTerminals(model.filterTerminals(termAll, model.listPrefs.get())));
   // 오른쪽 머리줄·글로벌 승인 바·컴포저 큐도 같은 상태를 본다.
   window.hermitReviewHeader?.schedule();
   window.hermitApprovalDock?.sync?.();
   window.hermitComposerDock?.onStateChange?.();
+  window.hermitPaneHead?.schedule?.();
 }
 
 function chatSidebarRow(tab) {

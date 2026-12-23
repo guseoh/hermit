@@ -66,7 +66,14 @@ export function mountHermitTui({ host, emptyState, footer, textarea, provider, p
   sync();
   return {
     setBusy(on) { busy.hidden = !on; },
-    destroy() { document.removeEventListener('hermit-tui-change', changed); }
+    destroy() {
+      document.removeEventListener('hermit-tui-change', changed);
+      banner.remove();
+      bar.remove();
+      host.classList.remove('hermit-tui');
+      host.style.removeProperty('--tui-accent');
+      for (const name of Object.keys(choices)) delete host.dataset[name];
+    }
   };
 }
 

@@ -170,10 +170,19 @@ function editTagsDialog(taskId) {
   input.focus();
 }
 
+// 고정·태그·아카이브(왼쪽 줄 메뉴의 "정리" 하위 목록도 같은 항목을 쓴다).
+function organizeItems(task) {
+  const entry = getTaskMeta(meta, task.id);
+  return [
+    [entry.pinned ? '고정 해제' : '상단에 고정', () => { meta = togglePin(meta, task.id); persistMeta(); }],
+    ['태그 편집…', () => editTagsDialog(task.id)],
+    [entry.archived ? '아카이브에서 복원' : '아카이브', () => { meta = toggleArchive(meta, task.id); persistMeta(); }]
+  ];
+}
+
 // 작업 하나의 메뉴 항목(기록의 닫은 작업 줄, 왼쪽 터미널 줄이 함께 쓴다).
 function taskMenuItems(task) {
   const taskId = task.id;
-  const entry = getTaskMeta(meta, taskId);
   const state = runtime(task);
   const closed = closedTasks.has(taskId);
   return [
@@ -190,9 +199,7 @@ function taskMenuItems(task) {
     ...(window.hermitChat?.chatMenuEntries(task) ?? []),
     ['클립보드의 채팅 주소 연결', () => window.hermitChat?.linkFromClipboard(task)],
     null,
-    [entry.pinned ? '고정 해제' : '상단에 고정', () => { meta = togglePin(meta, taskId); persistMeta(); }],
-    ['태그 편집…', () => editTagsDialog(taskId)],
-    [entry.archived ? '아카이브에서 복원' : '아카이브', () => { meta = toggleArchive(meta, taskId); persistMeta(); }],
+    ...organizeItems(task),
     null,
     ['폴더 경로 복사', async () => { await api.copy(task.cwd); toast('경로를 복사했습니다.', { kind: 'info', timeout: 2000 }); }],
     ['탐색기에서 열기', () => api.openInExplorer(task.cwd)],
@@ -252,6 +259,7 @@ export async function cleanupMergedWorktrees() {
 window.cleanupMergedWorktrees = cleanupMergedWorktrees;
 window.hermitTaskMeta = {
   taskMenuItems,
+  organizeItems,
   get: taskId => getTaskMeta(meta, taskId),
   togglePin: taskId => { meta = togglePin(meta, taskId); persistMeta(); },
   toggleArchive: taskId => { meta = toggleArchive(meta, taskId); persistMeta(); },

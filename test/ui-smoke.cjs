@@ -17,7 +17,9 @@ const fixtures = [
   { id: '22222222-2222-4222-8222-222222222222', name: 'Claude sample', provider: 'claude', cwd: path.join(profile, 'work') }
 ];
 fs.mkdirSync(fixtures[1].cwd);
+// 시나리오 대부분은 이전 화면의 DOM을 본다. 새 화면은 zz-next-*가 켜서 보고, HERMIT_SMOKE_UI=next로 전체를 새 화면에서 돌려 볼 수도 있다.
 fs.writeFileSync(stateFile, JSON.stringify({ version: 1, values: {
+  'hermit-ui-v1': process.env.HERMIT_SMOKE_UI ?? 'classic',
   'agent-workbench-tasks-v1': JSON.stringify(fixtures),
   'agent-open-tasks': JSON.stringify(fixtures.map(task => task.id)),
   // 실제 에이전트 CLI가 뜨지 않게 없는 실행 파일을 지정한다(작업 세션은 PowerShell만 남는다).

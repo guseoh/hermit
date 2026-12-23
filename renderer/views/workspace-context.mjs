@@ -60,6 +60,20 @@ function toggleChatHeader(tab) {
   return !header.hidden;
 }
 
+// 새 화면의 패널 머리에 두는 채팅/터미널 전환 하나(views/pane-head.mjs). 예전 도구 줄과 같은 동작을 부른다.
+function switchTarget(area) {
+  const tab = area?.current;
+  if (!tab || !controls.has(area)) return null;
+  const provider = tabEffectiveLauncher(tab);
+  if (tab.isAgentChat) return ['codex', 'claude'].includes(provider) ? { icon: 'square-terminal', title: '터미널로 보기' } : null;
+  if (!tab.activePane || !['codex', 'claude'].includes(provider)) return null;
+  return { icon: 'message-square', title: controls.get(area).chat.title };
+}
+function switchView(area) {
+  const v = controls.get(area);
+  if (v) (area.current?.isAgentChat ? v.terminal : v.chat).onclick();
+}
+
 function mount(area) {
   const row = document.createElement('div');
   row.className = 'workspace-context';
@@ -160,6 +174,8 @@ const collapsed = () => window.hermitRicing?.get?.().contextBar === 'collapsed';
 
 function placeTools(area, v, show) {
   const bar = area.strip.closest('.pane-tabbar');
+  // 새 화면은 이 도구들을 패널 머리(pane-head.mjs)에 둔다. 탭 줄에는 옮기지 않는다.
+  if (area.actions.parentElement !== bar) { v.row.hidden = true; return; }
   if (collapsed()) {
     v.row.hidden = true;
     if (v.branch.parentElement !== bar) bar.insertBefore(v.branch, area.actions);
@@ -234,7 +250,8 @@ function sync(area) {
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-  window.hermitWorkspaceContext = { sync, openDraftMenu, toggleChatHeader };
+  window.hermitWorkspaceContext = { sync, switchTarget, switchView, openDraftMenu, toggleChatHeader };
   document.addEventListener('hermit-ricing-change', () => { for (const panel of leaves()) sync(panel.workArea); });
   for (const panel of leaves()) sync(panel.workArea);
+  window.hermitPaneHead?.schedule();
 }

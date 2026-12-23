@@ -47,7 +47,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const left = Math.max(8, Math.min(window.innerWidth - width - 8, rect.right - width));
     pop.style.left = left + 'px';
     const popHeight = pop.offsetHeight || 220;
-    const top = Math.max(8, rect.top - popHeight - 8);
+    // 위에 자리가 없으면(패널 머리에서 열면) 아래로 편다.
+    const top = rect.top - popHeight - 8 >= 8 ? rect.top - popHeight - 8 : Math.max(8, Math.min(rect.bottom + 6, window.innerHeight - popHeight - 8));
     pop.style.top = top + 'px';
   }
 

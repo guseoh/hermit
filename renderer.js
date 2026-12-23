@@ -777,6 +777,7 @@ document.addEventListener('keydown', event => {
 });
 
 function renderAgentSummary(pane, list) {
+  if (window.hermitUi?.isNext() && window.hermitRunPanel) return window.hermitRunPanel.renderAgentResult(pane, list);
   const old = list.querySelector('.agent-result-summary');
   const current = pane && byId('results-scope').value === 'session' && !byId('results-search').value.trim();
   const item = current && typeof paneItem === 'function' ? paneItem(pane) : null;
@@ -841,8 +842,9 @@ function renderResults() {
     const searching = byId('results-search').value.trim() || ['pinned', 'failed'].includes(byId('results-scope').value);
     empty.dataset.emptyKind = !pane ? 'disconnected' : searching ? 'no-match' : hasAgent ? 'agent-only' : 'no-records';
     empty.textContent = !pane ? '연결된 터미널이 없습니다. 터미널을 열어 명령을 실행하세요.' : searching ? '조건에 맞는 결과가 없습니다.'
+      : hasAgent && window.hermitUi?.isNext() ? ''
       : hasAgent ? 'PowerShell 명령 기록이 없습니다. 에이전트 요약과 변경 탭을 확인하세요.' : '기록 없음 · PowerShell 프롬프트에서 실행한 명령 결과가 여기에 쌓입니다.';
-    list.append(empty);
+    if (empty.textContent) list.append(empty);
     // 결과가 있는 다른 터미널로 가는 길(가장 최근 것).
     const other = pane && !searching ? [...panes.values()].filter(item => item !== pane && item.records?.length)
       .sort((a, b) => (b.records.at(-1).at ?? 0) - (a.records.at(-1).at ?? 0))[0] : null;
@@ -2661,7 +2663,9 @@ for (const id of ['workspaces-panel', 'results-panel']) {
   const initial = saved === null ? id === 'results-panel' : saved === 'true';
   setCollapsed(initial);
   sidebarAuto[id] = { wanted: !initial, set: setCollapsed };
-  sidebarCollapse[id] = (collapsed = panel.dataset.collapsed !== 'true') => {
+  sidebarCollapse[id] = collapsed => {
+    if (window.hermitUi?.isNext()) { toggleNextPanel(id, collapsed); return; }
+    collapsed ??= panel.dataset.collapsed !== 'true';
     sidebarAuto[id].wanted = !collapsed;
     setCollapsed(collapsed);
     localStorage.setItem(key, String(collapsed));
@@ -2678,12 +2682,14 @@ function toggleSidebar(id, collapsed) { sidebarCollapse[id](collapsed); }
 function sidebarWidth(id) {
   const custom = Number.parseFloat(document.body.style.getPropertyValue(id === 'workspaces-panel' ? '--workspaces-custom' : '--results-custom'));
   if (Number.isFinite(custom)) return custom;
+  if (window.hermitUi?.isNext()) return id === 'workspaces-panel' ? 320 : 360; // next-shell.css와 같다
   const [min, ratio, max] = id === 'workspaces-panel' ? [228, 0.185, 268] : [260, 0.25, 360]; // shell.css의 기본 너비와 같다
   return Math.min(max, Math.max(min, innerWidth * ratio));
 }
 function fitSidebars({ reopen = true } = {}) {
   const fit = window.hermitPanelFit;
   if (!fit) return;
+  if (window.hermitUi?.isNext()) { fitNextSidebars(); return; }
   const terminal = currentPane()?.terminal;
   const screen = terminal?.element?.querySelector('.xterm-screen');
   const minTerminal = fit.minTerminalWidth(screen?.clientWidth ? screen.clientWidth / terminal.cols : 0);
@@ -2702,6 +2708,87 @@ function fitSidebars({ reopen = true } = {}) {
     sidebarAuto[id].set(!show);
   }
 }
+// 새 화면의 옆 패널(H-12): 넓으면 자리를 차지해 펼치고, 좁으면 왼쪽은 48px 좁은 줄, 오른쪽은 접힌다.
+// 좁을 때 연 패널은 터미널 위에 겹쳐 편다. 터미널의 칸 수는 바뀌지 않는다. Esc나 바깥을 누르면 닫힌다.
+let panelOverlay = null;
+let autoMaximized = null; // 창이 좁아 한 칸만 크게 보이게 한 패널(넓어지면 되돌린다)
+function nextPanelSizes(extra = {}) {
+  const fit = window.hermitPanelFit;
+  const terminal = currentPane()?.terminal;
+  const screen = terminal?.element?.querySelector('.xterm-screen');
+  return { width: innerWidth, minTerminal: fit.minTerminalWidth(screen?.clientWidth && !panelOverlay ? screen.clientWidth / terminal.cols : 0),
+    left: sidebarWidth('workspaces-panel'), right: sidebarWidth('results-panel'), dock: 36,
+    wantLeft: sidebarAuto['workspaces-panel'].wanted, wantRight: sidebarAuto['results-panel'].wanted,
+    compact: document.body.classList.contains('compact-workspaces-panel'),
+    forced: forcedSidebar === 'results-panel' ? 'right' : forcedSidebar ? 'left' : null, ...extra };
+}
+function setPanelOverlay(id) {
+  if (panelOverlay === id) return;
+  panelOverlay = id;
+  if (id) document.body.dataset.overlay = id === 'workspaces-panel' ? 'left' : 'right';
+  else delete document.body.dataset.overlay;
+  fitNextSidebars();
+  if (id === 'workspaces-panel') window.scheduleTerminalList?.();
+}
+function fitNextSidebars() {
+  const shown = window.hermitPanelFit.fitNextPanels(nextPanelSizes());
+  // 넓어져 제자리에 펼 수 있으면 겹친 것을 거둔다.
+  if (panelOverlay && (panelOverlay === 'workspaces-panel' ? shown.left === 'open' : shown.right)) { panelOverlay = null; delete document.body.dataset.overlay; }
+  document.body.dataset.left = shown.left;
+  for (const [id, show] of [['results-panel', shown.right || panelOverlay === 'results-panel'], ['workspaces-panel', shown.left !== 'hidden' || panelOverlay === 'workspaces-panel']]) {
+    if ((byId(id).dataset.collapsed === 'true') === show) sidebarAuto[id].set(!show);
+  }
+  const narrow = innerWidth < window.hermitPanelFit.HIDE_RAIL_BELOW;
+  if (typeof leaves === 'function') {
+    if (narrow && leaves().length > 1 && !document.body.classList.contains('panel-maximized')) { autoMaximized = focusedPanel; toggleMaximizedPanel(focusedPanel); }
+    else if (!narrow && autoMaximized) { if (autoMaximized.dataset.maximized) toggleMaximizedPanel(autoMaximized); autoMaximized = null; }
+  }
+  window.syncCornerPanelFlags?.();
+  scheduleFit();
+}
+function toggleNextPanel(id, collapsed) {
+  const left = id === 'workspaces-panel';
+  const now = window.hermitPanelFit.fitNextPanels(nextPanelSizes());
+  const inPlace = left ? now.left === 'open' : now.right;
+  const open = collapsed === undefined ? !(inPlace || panelOverlay === id) : !collapsed;
+  if (!open) {
+    if (panelOverlay === id) { setPanelOverlay(null); if (!inPlace && collapsed === undefined) return; }
+    if (!inPlace && collapsed === undefined) return;
+    sidebarAuto[id].wanted = false;
+    localStorage.setItem('collapsed-' + id, 'true');
+    if (forcedSidebar === id) forcedSidebar = null;
+    fitNextSidebars();
+    return;
+  }
+  sidebarAuto[id].wanted = true;
+  localStorage.setItem('collapsed-' + id, 'false');
+  if (left) document.body.classList.remove('compact-workspaces-panel');
+  forcedSidebar = id;
+  const then = window.hermitPanelFit.fitNextPanels(nextPanelSizes());
+  if (left ? then.left === 'open' : then.right) { setPanelOverlay(null); fitNextSidebars(); }
+  else setPanelOverlay(id);
+}
+document.addEventListener('keydown', event => {
+  // 터미널이 Esc를 먼저 삼키므로 내려가는 길에 잡는다. 글을 고치는 칸에서는 그 칸의 Esc가 먼저다.
+  if (event.key !== 'Escape' || !panelOverlay || document.querySelector('dialog[open], :popover-open') || event.target.closest?.('.inline-title') || (event.target.matches?.('input, textarea:not(.xterm-helper-textarea)') && event.target.value)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  setPanelOverlay(null);
+  currentPane()?.terminal?.focus();
+}, true);
+document.addEventListener('pointerdown', event => {
+  if (!panelOverlay || event.target.closest('#' + panelOverlay + ', #window-bar, #right-dock-rail, dialog, [popover], .toast-host, #toasts')) return;
+  setPanelOverlay(null);
+}, true);
+window.openPanelOverlay = id => toggleNextPanel(id, false);
+window.closePanelOverlay = () => setPanelOverlay(null);
+document.addEventListener('hermit-ui-change', () => {
+  panelOverlay = null;
+  delete document.body.dataset.overlay;
+  delete document.body.dataset.left;
+  fitSidebars();
+  scheduleFit();
+});
 addEventListener('resize', () => fitSidebars());
 fitSidebars();
 

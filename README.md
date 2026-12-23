@@ -61,8 +61,8 @@
 
 ### 🤖 멀티 에이전트 워크스페이스 & 채팅
 
-- **Claude Code & Codex 채팅 통합**: Codex는 로컬 App Server를, Claude 채팅은 설치·로그인된 공식 Windows Claude Code 실행 파일을 사용합니다.
-- **Antigravity (`agy`) 터미널 지원**: 터미널 전용 프로필로 `agy` CLI를 나란히 실행하고 상태를 함께 추적합니다.
+- **Claude Code & Codex 채팅 통합**: Codex 채팅은 `codex exec`를, Claude 채팅은 설치·로그인된 공식 Windows Claude Code 실행 파일을 사용합니다.
+- **Antigravity (`agy`) 지원**: `agy` CLI를 터미널로 나란히 실행해 상태를 함께 추적하고, 읽기 전용 채팅으로도 엽니다.
 - **세션 복원 및 승인 흐름**: 프로젝트·작업 이름·작업 폴더를 로컬에 저장합니다. Codex는 저장된 대화를 다시 연결해 최근 30턴을 불러오고, Claude 채팅은 최근 100개를 로컬에 저장한 뒤 같은 세션을 재개하며 도구 승인·거절을 채팅 안에서 처리할 수 있습니다.
 - **오케스트레이션 & 파이프라인**: 여러 단계의 작업을 선형 DAG 흐름으로 구성·실행하고, 승인·일시정지·재개·취소 상태를 추적할 수 있습니다.
 - **실시간 한도·토큰 상태바**: 하단 상태바에서 Codex 한도 사용률 및 리셋 시각, Claude가 제공하는 한도 정보와 최근 요청의 토큰 수를 한눈에 확인합니다.
@@ -101,6 +101,7 @@
 
 단색·저소음 디자인 원칙([`docs/STYLEGUIDE.md`](docs/STYLEGUIDE.md))을 기본으로 하면서, 원하는 분위기로 폭넓게 꾸밀 수 있습니다.
 
+- **새 화면 / 이전 화면**: 왼쪽 작업 목록, 패널 머리, 오른쪽 실행 기록을 새로 짠 화면이 기본이며, **설정 → 외관 & 테마 → 화면 구성**에서 이전 화면으로 되돌릴 수 있습니다. 작업과 설정은 그대로입니다.
 - **20종 내장 터미널 스킴**: Hermit 어둡게/밝게, Vesper, Tokyo Night, Catppuccin Mocha/Latte, Rosé Pine/Moon, Kanagawa Wave, Everforest Dark, Nord, Ayu Mirage, Poimandres, Dracula, One Dark, Gruvbox Dark, Solarized Dark/Light, Phosphor Green CRT, Amber CRT
 - **9종 룩 프리셋**: 진주 · 그래파이트 · 오션 나이트 · 포레스트 · 선셋 레트로 · 로즈 · 콕핏 TUI · 사이버 CRT · 젠 모노
 - **축 분리 커스터마이징**: 색 세트(7종), 면 세트(5종), 테두리 스타일(line · box · rounded · glow · tui-frame), 캔버스 텍스처, UI 밀도(컴팩트 · 기본 · 여유), 창 재질(Mica · Acrylic), 상태줄 스킨(pipe · powerline · bracket · capsule), PowerShell 프롬프트 테마, 시작 ASCII 배너
@@ -214,7 +215,7 @@ stdio(포트 없음, 줄 단위 JSON-RPC 2.0)로 동작하며 Claude Code·Codex
 | <kbd>Ctrl</kbd>+<kbd>T</kbd> | 새 터미널 탭 | 에이전트 CLI 외 |
 | <kbd>Ctrl</kbd>+<kbd>`</kbd> | 스크래치 셸 탭으로 가기·돌아오기 | 항상 |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> / <kbd>E</kbd> | 오른쪽으로 / 아래로 분할 | 항상 |
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd> / <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd> | 다음 / 이전 실패·입력 대기 터미널 | 항상 |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd> / <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd> | 다음 / 이전 실패·입력 대기 터미널 | 항상 |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Y</kbd> | 입력 대기 중인 작업으로 이동 | 항상 |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> | 지금 터미널·노트·diff를 채팅으로 보내기 | 항상 |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | 레이아웃 모드 전환 | 항상 |
@@ -234,6 +235,7 @@ stdio(포트 없음, 줄 단위 JSON-RPC 2.0)로 동작하며 Claude Code·Codex
 | <kbd>Ctrl</kbd>+<kbd>Tab</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd> | 최근 탭 순환 (MRU) | 항상 |
 | <kbd>Ctrl</kbd>+<kbd>1</kbd>~<kbd>9</kbd> | 1~8번째 탭 / 마지막 탭 | 항상 |
 | <kbd>Ctrl</kbd>+<kbd>PageUp</kbd> / <kbd>PageDown</kbd> | 왼쪽 / 오른쪽 탭 (`Shift`로 순서 이동) | 항상 |
+| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>←</kbd> / <kbd>→</kbd> / <kbd>↑</kbd> / <kbd>↓</kbd> | 그 방향의 패널로 이동 | 항상 |
 | <kbd>Ctrl</kbd>+<kbd>P</kbd> | 파일 빠른 열기 | 터미널 외 |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> | 작업 폴더 내용 검색 (터미널 안에서는 찾기) | 터미널 외 |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> | 스니펫 팔레트 (`@`로 파일 경로) | 항상 |

@@ -1,3 +1,4 @@
+import { summarizeDiffTotals } from '../core/review-rules.mjs';
 // 결과 비교(renderer/workspace에서 옮김, Phase 4 대형 모듈 분리): 같은 요청을 받은 여러 에이전트 작업(compareGroup)의 변경·검증을 나란히 보고,
 // 공통 검증 프로필을 모든 후보에서 돌리고, 파일 단위로 골라 합치고, 하나를 남긴다. 후보마다 기준 커밋을 보이고 다르면 경고한다.
 // 전역 스크립트(renderer/workspace·workbench-tools.js)의 함수와 상태(tasks, runtime, agentName, toolElement 등)를 쓴다.
@@ -133,11 +134,10 @@ async function openCompare(task) {
     (base ? api.treeReport(item.cwd, base, true) : api.gitStatus(item.cwd)).then(snapshot => {
       if (result?.tree && snapshot.tree && result.tree !== snapshot.tree) verdict.append(' · 변경 후 재실행 필요');
       const changed = snapshot.files ?? [];
-      const added = changed.reduce((sum, file) => sum + (file.added ?? 0), 0);
-      const removed = changed.reduce((sum, file) => sum + (file.removed ?? 0), 0);
+      const { fileCount, added, removed } = summarizeDiffTotals(changed);
       const summary = document.createElement('p');
       summary.className = 'compare-summary';
-      summary.textContent = changed.length ? '파일 ' + new Set(changed.map(file => file.name)).size + '개 · +' + added + ' −' + removed : '아직 바뀐 파일이 없습니다.';
+      summary.textContent = changed.length ? '파일 ' + fileCount + '개 · +' + added + ' −' + removed : '아직 바뀐 파일이 없습니다.';
       const list = document.createElement('ul');
       for (const file of changed.slice(0, shownFiles)) {
         const row = document.createElement('li');

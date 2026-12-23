@@ -283,6 +283,7 @@ function terminalRow(item) {
 
 // 줄 메뉴: 이동·이름·이어받기·경로·닫기. 작업이 붙은 터미널은 작업 메뉴(고정·태그·채팅·PR 등)를 함께 보인다.
 function showTerminalMenu(item, x, y, labelElement) {
+  if (window.hermitUi?.isNext() && window.hermitMenus) { showContextMenu(window.hermitMenus.rowEntries(item, labelElement), x, y, item.name || '터미널'); return; }
   const { pane, tab, task } = item;
   const close = () => task ? requestCloseTask(task) : closeTab(tab);
   const own = [
@@ -385,7 +386,7 @@ function renderSpaceRunBar(shown) {
   const activeCwd = currentPane()?.promptDirectory || currentPane()?.cwd || shown[0]?.[1]?.folder || '';
   const key = activeCwd && typeof terminalFolderKey === 'function' ? terminalFolderKey(activeCwd) : '';
   const profiles = (key ? loadToolSettings(runProfilesKey)[key] : null) ?? [];
-  if (!profiles.length || !projectSectionOpen) {
+  if (!profiles.length || (!projectSectionOpen && !window.hermitUi?.isNext())) {
     bar.hidden = true;
     bar.replaceChildren();
     return;

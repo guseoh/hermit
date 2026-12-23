@@ -20,9 +20,14 @@ export const spaceIcons = [
   { id: 'home', svg: 'home', glyph: '\uf015', ascii: '~~', label: '홈' }
 ];
 
-export const spaceColors = [
-  '', '#4ade80', '#60a5fa', '#f97316', '#c084fc', '#f43f5e', '#fbbf24', '#2dd4bf', '#94a3b8'
-];
+// 프로젝트 색 여덟(F-28). 예전 색은 상태색(초록·파랑·빨강·노랑)과 겹쳐 프로젝트가 실패·대기처럼 보였다. 이미 고른 색은 그대로 둔다.
+export const projectColors = ['#46b8ad', '#c98f63', '#a881c9', '#6f7fd6', '#9aa85a', '#c9748f', '#b8a27c', '#8293ad'];
+export const spaceColors = ['', ...projectColors];
+// 색을 고르지 않은 프로젝트에는 가장 덜 쓴 색을 차례로 준다. 한 번 준 번호(auto)는 저장해 다시 켜도 같다.
+export function nextAutoColor(meta) {
+  const used = projectColors.map((hex, index) => Object.values(meta ?? {}).filter(entry => (entry.color ? entry.color === hex : entry.auto === index)).length);
+  return used.indexOf(Math.min(...used));
+}
 
 const colorPattern = /^#[0-9a-f]{6}$/i;
 export function folderKey(folder) {
@@ -37,11 +42,13 @@ export function normalizeSpaceMeta(raw) {
     const icon = typeof val.icon === 'string' && val.icon.length <= 16 ? val.icon : '';
     const color = typeof val.color === 'string' && colorPattern.test(val.color) ? val.color.toLowerCase() : '';
     const pinned = val.pinned === true;
-    if (icon || color || pinned) {
+    const auto = Number.isInteger(val.auto) && val.auto >= 0 && val.auto < projectColors.length ? val.auto : null;
+    if (icon || color || pinned || auto !== null) {
       const entry = {};
       if (icon) entry.icon = icon;
       if (color) entry.color = color;
       if (pinned) entry.pinned = true;
+      if (auto !== null) entry.auto = auto;
       out[key] = entry;
     }
   }
@@ -121,6 +128,13 @@ if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
     sortSpaces,
     resolveSpaceIcon,
     get: key => meta[key] ?? null,
+    // 타일 색: 고른 색이 먼저, 없으면 차례로 받은 색.
+    tileColor(key) {
+      if (!key) return projectColors.at(-1);
+      if (meta[key]?.color) return meta[key].color;
+      if (meta[key]?.auto === undefined) { meta[key] = { ...(meta[key] ?? {}), auto: nextAutoColor(meta) }; localStorage.setItem(storageKey, JSON.stringify(meta)); }
+      return projectColors[meta[key].auto];
+    },
     set(key, patch) {
       if (!key) return;
       const next = { ...(meta[key] ?? {}), ...patch };

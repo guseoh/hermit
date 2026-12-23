@@ -27,3 +27,7 @@
 @import "../styles/overlays.css";
 @import "../styles/dock.css";
 @import "../styles/workspace.css";
+@import "../styles/next-shell.css";
+@import "../styles/next-side.css";
+@import "../styles/next-pane.css";
+@import "../styles/next-dock.css";

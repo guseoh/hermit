@@ -137,6 +137,27 @@ export function detectTrustPrompt(lines, agent) {
   return hit ? { state: 'waiting', waitKind: 'question', summary: TRUST_SUMMARY } : null;
 }
 
+// 승인 창에서 실제로 물어보는 것(명령·파일)을 꺼낸다. "Do you want to proceed?"만 보고는 허용할지 정할 수 없다.
+// 확인된 모양만 읽는다: "Bash command" 같은 제목 아래 줄, "Bash(…)" 한 줄, Codex의 "$ …". 없으면 빈 글자.
+export function approvalTarget(lines) {
+  const clean = lines.map(line => String(line ?? '').replace(/^[\s│|]+|[\s│|]+$/g, ''));
+  let ask = -1;
+  clean.forEach((line, index) => { if (/^(?:Do you want|Would you like)\b/i.test(line)) ask = index; });
+  for (let i = (ask < 0 ? clean.length : ask) - 1; i >= 0; i--) {
+    if (/^(?:(?:Bash|PowerShell|Shell) command|(?:Edit|Write|Create|Read|Overwrite) file|Fetch|Web ?Fetch)$/i.test(clean[i])) {
+      const rest = clean.slice(i + 1, ask < 0 ? undefined : ask);
+      const from = rest.findIndex(Boolean);
+      if (from < 0) return '';
+      const to = rest.findIndex((line, index) => index > from && !line);
+      return rest.slice(from, to < 0 ? undefined : to).slice(0, 4).join('').slice(0, 300);
+    }
+    const call = /^[●•⏺]?\s*(?:Bash|PowerShell|Edit|Write|Read|Update|Fetch)\((.+)\)$/.exec(clean[i]);
+    if (call) return call[1].slice(0, 300);
+  }
+  const shell = clean.slice(ask < 0 ? 0 : ask).find(line => /^\$ \S/.test(line));
+  return shell ? shell.slice(2, 302) : '';
+}
+
 // B9: 프롬프트 위 마지막 12줄만 근거로 삼고, 인용된 승인 문구를 무시하며, 대기를 approval/question/waiting 3종으로 나눈다.
 // Codex·agy는 실측 전까지 'waiting'(확인 필요)으로만 표시한다(T-D5).
 export function detectScreenState(lines, { agent = 'custom', manifests = defaultManifests } = {}) {
@@ -544,6 +565,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     pane.detectedWaitKind = committed.waitKind;
     pane.detectedWaitingSince = committed.waitingSince;
     pane.detectedSummary = committed.summary;
+    pane.detectedCommand = committed.state === 'waiting' ? approvalTarget(readBottomBufferLines(pane, pane.terminal?.rows ?? 40)) : '';
 
     if (needsRecheckInMs > 0 && !scanTimers.has(pane.id)) {
       scanTimers.set(pane.id, setTimeout(() => {
@@ -593,6 +615,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     pane.detectedWaitKind = null;
     pane.detectedWaitingSince = null;
     pane.detectedSummary = '';
+    pane.detectedCommand = '';
     pane.screenModel = null;
     pane.oscProgress = null;
     renderOscBar(pane, null);

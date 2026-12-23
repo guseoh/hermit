@@ -138,7 +138,29 @@ function syncTabMenuQuota() {
     entry.append(quota);
   }
 }
+// 새 화면의 새 세션 메뉴(설계 H-6): 에이전트마다 한 줄에 [터미널]과 채팅, 그 아래 셸·작업·열기.
+// 단추는 그대로 쓰고 자리와 글자만 바꾼다(이전 화면으로 돌아가면 되돌린다).
+const tabMenuText = new Map([['menu-codex', 'Codex'], ['menu-codex-chat', '채팅'], ['menu-claude', 'Claude Code'], ['menu-claude-chat', '채팅'],
+  ['menu-launch-dialog', '새 worktree에서 시작…'], ['menu-note', '노트'], ['menu-scratch-note', '스크래치 노트'], ['menu-scratch-open', '노트 파일 열기…'], ['menu-scratch-shell', '스크래치 셸'], ['menu-planner', '이 작업의 노트']]);
+function arrangeTabMenu() {
+  const next = Boolean(window.hermitUi?.isNext());
+  if (tabMenu.dataset.arranged === String(next)) return;
+  tabMenu.dataset.arranged = String(next);
+  for (const [id, text] of tabMenuText) {
+    const label = byId(id).querySelector('span:last-of-type');
+    label.dataset.plain ??= label.textContent;
+    label.textContent = next ? text : label.dataset.plain;
+  }
+  const work = byId('goal-preset-menu');
+  const open = byId('menu-note').closest('.tab-menu-group');
+  work.setAttribute('aria-label', next ? '작업' : '목적별 작업');
+  open.setAttribute('aria-label', next ? '열기' : '도구');
+  if (next) work.append(byId('menu-launch-dialog'));
+  else byId('menu-note').before(byId('menu-launch-dialog'));
+}
+
 function openNewTabMenu(trigger, panel = focusedPanel) {
+  arrangeTabMenu();
   if (tabMenu.matches(':popover-open')) { tabMenu.hidePopover(); return; }
   tabMenuArea = workAreaFor(panel);
   tabMenuTrigger = trigger;

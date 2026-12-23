@@ -1,0 +1,73 @@
+/* 새 오른쪽 패널(설계 H-4): 탭 36px + 대상 28px, 그 아래 바로 본문. 그리는 곳은 views/run-panel.mjs, review-header.mjs. */
+:root[data-ui=next] #results-panel { background: var(--surface-shell); }
+:root[data-ui=next] #results-panel .review-tabs { padding: 0 6px; box-shadow: none; }
+:root[data-ui=next] #results-panel .review-tabs .review-tab-btn { height: 26px; min-height: 26px; border-radius: 6px; font-size: var(--text-xs); }
+:root[data-ui=next] #results-panel .review-tabs .review-tab-btn[aria-pressed=true] { background: var(--surface-float); box-shadow: none; }
+/* 대상 줄은 누구의 것인지가 중요한 탭에만 둔다. 파일·검색·PR은 폴더의 것이다. */
+:root[data-ui=next] #results-panel .review-task-header { min-height: 0; padding: 0; gap: 0; border-bottom: 1px solid var(--line-subtle); }
+:root[data-ui=next] #results-panel:is([data-review=files], [data-review=search], [data-review=github], [data-review=planner]) .review-task-header:not([data-closed-pin]) { display: none; }
+:root[data-ui=next] .review-target-line { display: flex; align-items: center; gap: 1px; height: var(--review-target-h); padding: 0 6px 0 4px; }
+:root[data-ui=next] #results-panel .review-target-pick { display: flex; align-items: center; justify-content: flex-start; gap: 6px; flex: 1 1 auto; min-width: 0; height: 24px; min-height: 24px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-primary); box-shadow: none; font-size: var(--text-xs); font-weight: 400; }
+:root[data-ui=next] #results-panel .review-target-pick:hover { background: var(--surface-hover); }
+.review-target-pick strong { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.review-target-pick small { flex: 0 2 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-muted); font-size: var(--text-2xs); }
+.review-target-chevron { flex: none; display: inline-grid; color: var(--ink-muted); }
+.review-target-chevron .workbench-icon { width: 11px; height: 11px; }
+:root[data-ui=next] #results-panel .review-target-line .icon-button { flex: none; width: 24px; height: 24px; min-width: 24px; min-height: 24px; color: var(--ink-muted); }
+:root[data-ui=next] #results-panel .review-target-pin[aria-pressed=true] { background: var(--surface-float); color: var(--ink-primary); }
+
+/* 본문 상자 */
+:root[data-ui=next] #progress-view { padding: 0 0 10px; gap: 0; }
+:root[data-ui=next] :is(#progress-view, .rp-result) .rp-box { margin: 8px 10px 0; padding: 9px 11px; border: 0; border-radius: 9px; background: var(--surface-card); }
+:root[data-ui=next] .rp-box[data-tone=failed] { background: var(--fail-bg); }
+:root[data-ui=next] :is(#progress-view, .rp-result) .rp-box h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; padding: 0; border: 0; color: var(--ink-secondary); font-size: var(--text-xs); font-weight: 600; line-height: 16px; }
+:root[data-ui=next] .rp-box h3 > small { margin-left: auto; color: var(--ink-muted); font-size: var(--text-3xs); font-weight: 400; }
+:root[data-ui=next] .rp-box p { margin: 0; color: var(--ink-primary); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
+:root[data-ui=next] .rp-box .rp-request { font-weight: 500; }
+:root[data-ui=next] .rp-box > .nx-btn { margin-top: 8px; }
+.rp-steps { margin: 0; padding: 0; list-style: none; }
+.rp-steps li, .rp-line { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 7px; min-height: 22px; font-size: var(--text-xs); color: var(--ink-secondary); }
+.rp-line { min-height: 28px; }
+.rp-steps li > span:nth-child(2), .rp-line > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-steps li[data-state=working] { color: var(--ink-primary); font-weight: 500; }
+.rp-steps li[data-state=failed] { color: var(--state-failed); }
+.rp-steps small { color: var(--ink-muted); font-size: var(--text-3xs); }
+.rp-mark { display: grid; place-items: center; }
+:root[data-ui=next] .rp-facts { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--row-line); color: var(--ink-muted); font-size: var(--text-2xs); }
+:root[data-ui=next] .rp-empty { margin: 12px 14px 2px; color: var(--ink-secondary); font-size: var(--text-xs); line-height: 1.55; }
+:root[data-ui=next] #progress-view .rp-more { display: block; width: calc(100% - 20px); height: 28px; min-height: 28px; margin: 8px 10px 0; border: 0; border-radius: 6px; background: transparent; color: var(--ink-secondary); font-size: var(--text-xs); text-align: left; padding: 0 11px; }
+:root[data-ui=next] #progress-view .rp-more:hover { background: var(--surface-hover); color: var(--ink-primary); }
+:root[data-ui=next] #progress-view .rp-plan { padding: 8px 10px 0; }
+:root[data-ui=next] #progress-view .progress-changes.rp-box h3 .progress-changes-head-right { margin-left: auto; }
+:root[data-ui=next] #progress-view .progress-changes.rp-box pre { margin: 6px 0 0; border-radius: 6px; }
+
+/* 결과: 기록이 없으면 거르기 줄도 없다. */
+:root[data-ui=next] #results-panel:not(:has(#commands .result-row)):not(:has(#results-search:not(:placeholder-shown))) #results-filter:not(:focus-within):has(option[value=session]:checked) { display: none; }
+/* 변경: 저장소 요약과 겹치는 비율 막대를 뺀다. */
+:root[data-ui=next] #changes-ratio-bar { display: none; }
+/* PR: 고른 것은 다른 단추와 같은 면 색으로. 강조색은 포커스에만 쓴다. */
+:root[data-ui=next] #results-panel .segmented button[aria-pressed=true] { background: var(--surface-float); border-color: transparent; color: var(--ink-primary); box-shadow: none; }
+
+/* 접힌 오른쪽 줄 36px */
+:root[data-ui=next] #right-dock-rail { background: var(--surface-shell); border-left: 1px solid var(--line-subtle); }
+
+/* 변경: 범위·파일 수·검토 수를 한 줄에. */
+:root[data-ui=next] #changes-view > .changes-toolbar { gap: 6px; padding: 0 8px 0 10px; }
+:root[data-ui=next] #changes-view .changes-toolbar .review-scope-select { flex: 0 1 auto; width: auto; max-width: 104px; height: 24px; min-height: 24px; padding: 0 6px; border: 0; border-radius: 6px; background: var(--surface-card); color: var(--ink-primary); font-size: var(--text-xs); }
+:root[data-ui=next] #changes-view .changes-toolbar > #git-branch { flex: 0 1 auto; margin: 0; }
+:root[data-ui=next] #changes-view .changes-toolbar > #review-progress { display: inline; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-muted); font-size: var(--text-2xs); }
+:root[data-ui=next] #changes-view .review-scope-bar[hidden] { display: none; }
+/* PR: 새로 고침을 전환 단추 줄로 올리고 거르기를 왼쪽에 맞춘다. */
+:root[data-ui=next] #github-view { position: relative; }
+:root[data-ui=next] #github-view > .changes-toolbar { position: absolute; top: 6px; right: 8px; min-height: 0; height: 26px; padding: 0; border: 0; background: transparent; }
+:root[data-ui=next] #github-view .github-controls { align-items: flex-start; padding: 6px 10px; }
+:root[data-ui=next] #results-panel .text-toggles { gap: 2px; }
+:root[data-ui=next] #results-panel .text-toggle { padding: 0 7px; border-radius: 6px; color: var(--ink-secondary); font-family: inherit; font-size: var(--text-xs); }
+:root[data-ui=next] #results-panel .text-toggle[aria-pressed=true] { background: var(--surface-float); color: var(--ink-primary); }
+#git-branch > :is(b, i) { margin-left: 6px; font-style: normal; font-weight: 500; }
+#git-branch > b { color: var(--state-done); }
+#git-branch > i { margin-left: 4px; color: var(--state-failed); }
+:root[data-ui=next] #commands:has(> .rp-result) { padding: 0 0 10px; }
+/* 작은 변경 수 글자는 떠 있는 면 위에서도 4.5:1을 지킨다(밝은 테마 4.0, forest 4.3이었다). */
+:root[data-ui=next] #progress-view :is(.progress-changes-totals, .progress-changes-file, button) > b { color: color-mix(in oklab, var(--state-done) 82%, var(--ink-primary)); }
+:root[data-ui=next] #progress-view :is(.progress-changes-totals, .progress-changes-file, button) > i { color: color-mix(in oklab, var(--status-failed) 82%, var(--ink-primary)); }

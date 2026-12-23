@@ -539,7 +539,8 @@ async function notifyTask(task,label,body,eventKey = crypto.randomUUID(),{failur
   const actions = failure ? window.hermitNoticeRules?.buildActions(failure.kind ?? failure, failureHandlers(realTask, targetPane, open)) : null;
   await notifyEvent({
     title: (task.name + ' · ' + label).slice(0,200), body, kind, target, eventKey, enabled: appPreferences.notifications,
-    looking: !!targetPane && paneInView(targetPane),
+    // 새 화면에서는 보이는 패널마다 머리에 상태가 있다. 화면에 있는 세션의 일은 토스트를 띄우지 않는다.
+    looking: !!targetPane && (paneInView(targetPane) || Boolean(window.hermitUi?.isNext() && !document.hidden && document.hasFocus() && targetPane.host?.getClientRects?.().length)),
     action: actions?.[0] ?? { label: '작업 열기', run: open }, actions: actions?.slice(1) ?? undefined, group
   });
 }

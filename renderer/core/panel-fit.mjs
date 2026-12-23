@@ -22,4 +22,17 @@ export function fitPanels({ width = 0, minTerminal = minTerminalWidth(), left = 
   return shown;
 }
 
-if (typeof window !== 'undefined') window.hermitPanelFit = { fitPanels, minTerminalWidth };
+// 새 화면(H-12). 왼쪽은 펼침(open) → 48px 좁은 줄(rail) → 상단 단추만(hidden) 순서로 줄고, 오른쪽은 접힌다.
+// 좁아서 접힌 패널을 사용자가 열면 자리를 빼앗지 않고 위에 겹쳐 편다(renderer.js가 overlay로 처리한다).
+export const RAIL_WIDTH = 48;
+export const HIDE_RAIL_BELOW = 760;
+export function fitNextPanels({ width = 0, minTerminal = minTerminalWidth(), left = 320, right = 360, dock = 36, wantLeft = true, wantRight = false, compact = false, forced = null } = {}) {
+  const shown = { left: !wantLeft ? 'hidden' : compact ? 'rail' : 'open', right: Boolean(wantRight) };
+  const room = () => width - (shown.left === 'open' ? left : shown.left === 'rail' ? RAIL_WIDTH : 0) - (shown.right ? right : dock);
+  const shrink = { right: () => { shown.right = false; }, left: () => { if (shown.left === 'open') shown.left = 'rail'; } };
+  for (const side of forced === 'right' ? ['left', 'right'] : ['right', 'left']) if (room() < minTerminal) shrink[side]();
+  if (width < HIDE_RAIL_BELOW) shown.left = 'hidden';
+  return shown;
+}
+
+if (typeof window !== 'undefined') window.hermitPanelFit = { fitPanels, fitNextPanels, minTerminalWidth, RAIL_WIDTH, HIDE_RAIL_BELOW };

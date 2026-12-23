@@ -56,8 +56,11 @@ export const paneGaps = [0, 4, 6, 8];
 // 맨 위 줄(브랜드·작업 탭 줄·창 단추) 높이: UI 밀도를 따른다(꾸미기 2차 분석). shell.css의 --header-h와 같은 값이다.
 export const headerHeights = Object.freeze({ compact: 28, normal: 32, relaxed: 40 });
 // Windows 창 단추(titleBarOverlay)는 화면 배율을 모르므로 CSS 높이에 배율을 곱해 넘긴다.
-export function headerHeight(config = {}) {
-  const base = headerHeights[config.uiDensity] ?? headerHeights.normal;
+// 새 화면(data-ui=next)의 상단은 36px이다(next-shell.css의 --header-h와 같은 값).
+export const nextHeaderHeights = Object.freeze({ compact: 32, normal: 36, relaxed: 40 });
+export function headerHeight(config = {}, next = typeof document !== 'undefined' && document.documentElement?.dataset?.ui === 'next') {
+  const heights = next ? nextHeaderHeights : headerHeights;
+  const base = heights[config.uiDensity] ?? heights.normal;
   const zoom = Number(config.uiZoom) > 0 ? Number(config.uiZoom) / 100 : 1;
   return Math.round(base * zoom);
 }
@@ -415,6 +418,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   document.addEventListener('hermit-theme-change', () => apply());
+  document.addEventListener('hermit-ui-change', () => apply());
   document.addEventListener('hermit-terminal-config-change', () => apply());
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => apply(), { once: true });
   else apply();

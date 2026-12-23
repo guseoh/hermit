@@ -8,7 +8,8 @@ const colors = {
   tokens: '#cbd5e1', branch: '#fbbf24', limit: '#f9a8d4', weekly: '#d8b4fe', folder: '#94a3b8'
 };
 const gauges = { blocks: '█░', dots: '●○', line: '━─', ascii: '#-', percent: '' };
-const defaultOrder = ['model','state','context','tokens','branch','limit'];
+// 작업 상태는 뺐다: CLI 안에서 이미 보이고, Hermit은 패널 머리와 왼쪽 줄에 보인다(고른 사람의 설정은 그대로다).
+const defaultOrder = ['model','context','tokens','branch','limit'];
 
 function normalize(value = {}) {
   const order = Array.isArray(value?.order) ? [...new Set(value.order.filter(k => typeof k === 'string' && Object.hasOwn(labels,k)))] : [];

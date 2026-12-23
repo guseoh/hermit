@@ -235,12 +235,7 @@ async function renderFleetChangesOverview() {
   entries.forEach((entry, idx) => {
     const snap = snapshots[idx];
     const files = snap?.files ?? [];
-    const fileCount = new Set(files.map(f => f.name)).size;
-    let add = 0, del = 0;
-    for (const f of files) {
-      if (Number.isFinite(f.added)) add += f.added;
-      if (Number.isFinite(f.removed)) del += f.removed;
-    }
+    const { fileCount, added: add, removed: del } = window.hermitReviewRules.summarizeDiffTotals(files);
     const primary = entry.items[0];
     const row = button('', () => window.hermitReviewPin?.selectPaneScope?.(primary.pane));
     row.className = 'fleet-change-row';
@@ -309,6 +304,13 @@ async function refreshGit(force = false) {
     // 브랜치는 머리줄에 있으므로 여기는 개수만. 탭에도 파일 수를 붙인다.
     byId('git-branch').textContent = snapshot.root ? '파일 ' + fileCount +
       (snapshot.files.length > fileCount ? ' · 변경 ' + snapshot.files.length + '건' : '') : 'Git 저장소가 아님';
+    if (snapshot.root && fileCount && window.hermitUi?.isNext()) {
+      const { added, removed } = window.hermitReviewRules.summarizeDiffTotals(snapshot.files);
+      const plus = document.createElement('b'), minus = document.createElement('i');
+      plus.textContent = '+' + added;
+      minus.textContent = '−' + removed;
+      byId('git-branch').append(plus, minus);
+    }
     byId('review-changes-count').textContent = snapshot.root && fileCount ? String(fileCount) : '';
     if (!window.hermitReviewScope) window.hermitChangesSession?.renderSummary?.(snapshot);
     renderCommitBox(cwd, snapshot);

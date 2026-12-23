@@ -2,6 +2,7 @@
 // 칸은 모델 상태 순(입력 대기 → 실패 → 완료 → 작업 중 → 유휴). 카드를 누르면 그 터미널로 간다.
 // 카드 아래에는 터미널의 마지막 몇 줄을 글자로만 보인다(새 xterm을 만들지 않는다).
 // 미리보기 비용 제한: 화면에 보이는 카드만, 마지막 몇 줄만, 1초에 한 번까지 읽고, 현황판이 가려지면(다른 탭·창 숨김) 읽지 않는다.
+import { summarizeDiffTotals } from '../core/review-rules.mjs';
 import { STATE_NAMES } from '../core/state-names.mjs';
 
 const lanes = [
@@ -64,11 +65,8 @@ function changeSummary(cwd) {
     changes.set(cwd, entry);
     queueStatus(() => api.gitStatus(cwd).then(snapshot => {
       const files = snapshot.files ?? [];
-      Object.assign(entry, {
-        files: new Set(files.map(file => file.name)).size,
-        added: files.reduce((sum, file) => sum + (file.added ?? 0), 0),
-        removed: files.reduce((sum, file) => sum + (file.removed ?? 0), 0)
-      });
+      const { fileCount, added, removed } = summarizeDiffTotals(files);
+      Object.assign(entry, { files: fileCount, added, removed });
     }, () => { entry.files = undefined; }).finally(() => {
       entry.pending = false;
       entry.at = Date.now();
