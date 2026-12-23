@@ -6,6 +6,8 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
   const runId = '5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d';
   const size = (width, height) => command('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
   const was = await evaluate('hermitUi.get()');
+  // 예전 에이전트 실행 줄을 켜 둔 사람도 새 화면에서는 줄을 빼앗기지 않는다.
+  const strip = await evaluate('hermitAgentStrip.isEnabled()');
   const mark = text => evaluate(`new Promise(resolve => ${pane}.terminal.write("\\x1b]777;workbench-agent;${text}\\x07", resolve)).then(() => true)`);
   // 작업 중·승인 대기는 실제 훅으로 만든다.
   const hook = path.join(__dirname, '..', '..', 'agent-hook.ps1').replace(/'/g, "''").replace(/\\/g, '\\\\');
@@ -14,7 +16,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
     await size(1440, 900);
     await evaluate(`openTaskSession(tasks.find(t => t.id === ${id})).then(() => true)`);
     await waitFor(() => evaluate('!!' + pane + '?.running && ' + pane + '.atPrompt === true'), 'session at prompt');
-    await evaluate('hermitUi.set("next"); setReview("execution"); activateWorkAreaTab(' + pane + '.tab); 0');
+    await evaluate('hermitAgentStrip.setEnabled(true); hermitUi.set("next"); setReview("execution"); activateWorkAreaTab(' + pane + '.tab); 0');
     await sleep(500);
 
     // 틀: 왼쪽 목록과 패널 머리가 보이고, 예전 목록과 도구 줄은 숨는다.
@@ -31,21 +33,29 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
     // 상태가 바뀌어도 줄 수는 그대로.
     const rows = () => evaluate(pane + '.terminal.rows');
     const kind = () => evaluate(`${pane}.tab.workArea.panel.querySelector('.pane-head').dataset.kind`);
+    // 어긋나면 무엇이 높이를 바꿨는지 함께 남긴다.
+    const layout = () => evaluate(`(() => { const p = ${pane}, panel = p.tab.workArea.panel; const h = el => Math.round(el.getBoundingClientRect().height);
+      return JSON.stringify({ rows: p.terminal.rows, font: p.terminal.options.fontSize, panel: h(panel), section: h(p.section), xterm: h(p.terminal.element), kids: [...p.section.children, ...panel.children].filter(el => el.getClientRects().length).map(el => el.className + ':' + h(el)) }); })()`);
+    const steady = async label => assert.equal(await rows(), before, label + ' ' + first + ' → ' + await layout());
+    // 창 크기와 화면 구성을 막 바꿨으므로, 줄 수가 1초 동안 그대로인 뒤에 기준을 잡는다.
+    let same = 0, last = await rows();
+    await waitFor(async () => { const now = await rows(); same = now === last ? same + 1 : 0; last = now; return same >= 5; }, 'rows settled');
+    const first = await layout();
     const before = await rows();
     await mark('started;claude;' + runId);
     await waitFor(async () => (await kind()) === 'starting' || (await kind()) === 'idle', 'agent in head');
     await runHook('claude-prompt');
     await waitFor(async () => (await kind()) === 'working', 'working head');
-    assert.equal(await rows(), before, '작업 중 줄 수');
+    await steady('작업 중 줄 수');
     await runHook('claude-notification');
     await waitFor(async () => ['approval', 'input'].includes(await kind()), 'waiting head');
-    assert.equal(await rows(), before, '승인 대기 줄 수');
+    await steady('승인 대기 줄 수');
     await waitFor(() => evaluate(`!!document.querySelector('.sn-need')?.getClientRects().length && document.getElementById('status-attention').getClientRects().length > 0`), 'need box and status badge');
     assert.equal(await evaluate(`Boolean(document.querySelector('.approval-dock')?.getClientRects().length)`), false, '위쪽 승인 바는 뜨지 않는다');
     await shot('zz-next-waiting');
     await runHook('claude-prompt');
     await waitFor(() => evaluate(`![...document.querySelectorAll('.sn-need-row')].some(row => row.innerText.includes(${JSON.stringify(fixtures[1].name)}))`), 'need row gone');
-    assert.equal(await rows(), before, '답한 뒤 줄 수');
+    await steady('답한 뒤 줄 수');
 
     // 메뉴: 1차 12개까지, 예전 메뉴의 일은 하위 목록까지 합쳐 모두 있다.
     const menu = await evaluate(`(() => { const area = ${pane}.tab.workArea; showWorkspacePanelMenu(area.panel, area.panel.querySelector('.pane-head'));
@@ -74,12 +84,19 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
     }
     await shot('zz-next-wide');
 
+    // 새 화면에 없는 것의 설정은 숨고, 이전 화면에서는 다시 보인다.
+    const settingRows = () => evaluate(`(() => { const names = ['둘째 줄', '활동 스파크라인', '에이전트 실행 줄 보이기', '진행 표시 강하게', '패널 머리'];
+      return [...document.querySelectorAll('.settings-hub-row')].filter(row => names.includes(row.querySelector('strong')?.textContent)).map(row => getComputedStyle(row).display === 'none'); })()`);
+    const hiddenRows = await settingRows();
+    assert.ok(hiddenRows.length >= 5 && hiddenRows.every(Boolean), JSON.stringify(hiddenRows));
+
     // 이전 화면으로 돌아가면 예전 자리가 그대로 보인다.
     await evaluate('hermitUi.set("classic"); 0');
     await waitFor(() => evaluate(`Boolean(document.querySelector('#terminal-rows .terminal-row')?.getClientRects().length) && !document.getElementById('side-next')?.getClientRects().length && ![...document.querySelectorAll('.pane-head')].some(el => el.getClientRects().length)`), 'classic screen back');
+    assert.ok((await settingRows()).every(hidden => !hidden));
   } finally {
     await mark('returned;0').catch(() => {});
-    await evaluate(`hermitUi.set(${JSON.stringify(was)}); 0`);
+    await evaluate(`hermitAgentStrip.setEnabled(${strip}); hermitUi.set(${JSON.stringify(was)}); 0`);
     await command('Emulation.clearDeviceMetricsOverride').catch(() => {});
   }
 };

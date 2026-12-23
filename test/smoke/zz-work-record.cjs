@@ -81,6 +81,7 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fixtures, path, fs, 
   } finally {
     await evaluate(`(async () => { const overview = focusedPanel.workArea?.current; if (overview && !overview.panes) await closeTab?.(overview, { confirm: false }); return true; })()`).catch(() => {});
     await mark('returned;0').catch(() => {});
+    fs.rmSync(file, { force: true });   // 뒤의 지난 대화 시나리오가 이 기록을 세지 않게
     await evaluate(`(() => { const p = ${pane}; p.agentState = ${JSON.stringify(saved.agentState)} ?? undefined; p.agentName = ${JSON.stringify(saved.agentName)} ?? undefined; return true; })()`).catch(() => {});
   }
 };

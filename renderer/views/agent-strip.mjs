@@ -227,6 +227,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     window.scheduleFit?.();
   }
 
+  document.addEventListener('hermit-ui-change', () => { syncAll(); window.scheduleFit?.(); });
+
   function resolveProvider(pane) {
     if (!pane) return '';
     const running = window.hermitTerminalConfig?.runningAgent?.(pane);
@@ -645,7 +647,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const activePane = typeof currentPane === 'function' ? currentPane() : null;
       const composerMerged = Boolean(window.hermitComposerDock?.isOpen?.() && activePane === pane);
       const isPlainShell = !provider && (pane.launcher === 'shell' || pane.launcher === 'pwsh');
-      const shouldShow = Boolean(isEnabled() && (provider || isPlainShell) && !composerMerged);
+      // 새 화면에서는 패널 머리가 같은 정보를 보인다(D1). 켜 둔 설정은 남기고 그리지만 않는다: 띠가 뜨면 터미널이 한 줄 준다.
+      const shouldShow = Boolean(isEnabled() && !window.hermitUi?.isNext() && (provider || isPlainShell) && !composerMerged);
       const wasHidden = strip.hidden;
 
       if (!shouldShow) {
