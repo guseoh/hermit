@@ -1,6 +1,6 @@
 # 인수인계: Hermit
 
-2026-12-22 기준이다. 버전과 릴리스는 [`guseoh/hermit-releases`](https://github.com/guseoh/hermit-releases/releases)가 정본이다. 12-04 이후의 변경은 아래 "개편과 후속(PR #17~)" 절에 있고, 그 앞 절("UI 개편" 등)은 당시 기준 그대로 둔다. 다음 작업자는 이 문서, `hermit-master-plan.md`(2026-12-21 docs 정리로 삭제)(Stage A~D 결정과 진행 기록), `docs/STYLEGUIDE.md`(디자인 규칙), `docs/release.md`(빌드·배포)를 먼저 읽는다. 0.1.7 이전의 개선 내역은 `docs/history.md`와 이 문서의 git 이력에 있다.
+2026-12-24 기준이다. 버전과 릴리스는 [`guseoh/hermit-releases`](https://github.com/guseoh/hermit-releases/releases)가 정본이다. 12-04 이후의 변경은 아래 "개편과 후속(PR #17~)" 절에 있고, 그 앞 절("UI 개편" 등)은 당시 기준 그대로 둔다. 다음 작업자는 이 문서, `hermit-master-plan.md`(2026-12-21 docs 정리로 삭제)(Stage A~D 결정과 진행 기록), `docs/STYLEGUIDE.md`(디자인 규칙), `docs/release.md`(빌드·배포)를 먼저 읽는다. 0.1.7 이전의 개선 내역은 `docs/history.md`와 이 문서의 git 이력에 있다.
 
 ## 현재 상태
 
@@ -11,6 +11,18 @@
 | 소스 저장소 | `C:\Users\guseo\IdeaProjects\powershell-workbench` → `guseoh/hermit`(공개, 옛 이름 `powershell-workbench` 주소는 GitHub가 넘겨 준다). 릴리스는 공개 `guseoh/hermit-releases` |
 | 앱 데이터 | `%APPDATA%\powershell-workbench` (`workbench-state.json`, `claude-history/`, `attachments/` 등). 경로와 appId(`com.guseoh.agent-workbench`), `asar: false`는 바꾸지 않는다 |
 | 커밋 작성자 | `guseoh <81723538+guseoh@users.noreply.github.com>` (다른 이메일 사용 금지) |
+
+## 재설계 v3 (2026-12-24, 브랜치 `redesign/v3`, 병합·릴리스 전)
+
+| 묶음 | 핵심 | 어디 |
+|---|---|---|
+| 판정 | 모르는 PR·검사 상태를 통과로 보지 않는다. 실행기·검증기가 없으면 시작 전에 막는다 | `core/pull-model.mjs`, `core/goal-verification.mjs`, `main/service/workflow-engine.cjs` |
+| 상태 | 12개 대표 상태를 한 곳에서 정하고, 새 판정과 옛 판정의 차이를 집계한다(글은 남기지 않음) | `core/work-state.mjs`, `core/work-store.mjs`, `core/state-observer.mjs` |
+| 화면 | 너비 정책, 승인 상세 창, 시작 창, 관제 겹침, 분할 지도, 결과와 셸 기록 나누기 | `views/start-dialog.mjs`, `views/approval-detail.mjs`, `views/control.mjs` |
+| 실행 | CLI 인자를 한 곳에서 만든다. 셸 없는 직접 실행은 실험 설정(기본 꺼짐)이고, 안 되면 PowerShell로 연다 | `main/terminal-launch.cjs`, `main/cli-executable.cjs` |
+| 선택 기능 | 작업 묶기·같은 파일 경고·지침 보기·참고 자료는 켜짐, 재우기·한도 회복 알림은 꺼짐 | `core/optional-features.mjs` |
+
+남은 일: 이전 화면(`classic`) 삭제는 상태 판정을 일주일 이상 실제로 쓰며 견준 뒤에 한다. 그때까지 `isNext()` 분기와 `:root[data-ui=next]` 규칙을 둔다. 실행 서비스(`main/service/entry.cjs`)에는 실행기·Git·검증기가 아직 연결되지 않아 창 없이 시작한 워크플로는 까닭을 적고 막힌다.
 
 ## 8단계 정비 (2026-12-22, PR #86~)
 

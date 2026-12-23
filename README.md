@@ -62,9 +62,13 @@
 ### 🤖 멀티 에이전트 워크스페이스 & 채팅
 
 - **Claude Code & Codex 채팅 통합**: Codex 채팅은 `codex exec`를, Claude 채팅은 설치·로그인된 공식 Windows Claude Code 실행 파일을 사용합니다.
-- **Antigravity (`agy`) 지원**: `agy` CLI를 터미널로 나란히 실행해 상태를 함께 추적하고, 읽기 전용 채팅으로도 엽니다.
+- **Antigravity (`agy`) 지원**: `agy` CLI를 터미널로 나란히 실행해 상태를 함께 추적하고, 훅이 알려 준 대화 번호로 같은 대화를 이어 엽니다. 읽기 전용 채팅으로도 엽니다.
 - **세션 복원 및 승인 흐름**: 프로젝트·작업 이름·작업 폴더를 로컬에 저장합니다. Codex는 저장된 대화를 다시 연결해 최근 30턴을 불러오고, Claude 채팅은 최근 100개를 로컬에 저장한 뒤 같은 세션을 재개하며 도구 승인·거절을 채팅 안에서 처리할 수 있습니다.
 - **오케스트레이션 & 파이프라인**: 여러 단계의 작업을 선형 DAG 흐름으로 구성·실행하고, 승인·일시정지·재개·취소 상태를 추적할 수 있습니다.
+- **근거가 있는 완료**: 에이전트의 완료 보고, 검사 결과, 리뷰, 병합 가능 여부를 따로 보입니다. 검사한 뒤 코드가 바뀌면 `재검증 필요`로 돌리고, 확인하지 못한 값은 통과로 치지 않습니다.
+- **작업 묶기 · 같은 파일 경고**: 구현·리뷰·셸 세션을 한 작업으로 묶어 보고, 두 세션이 10분 안에 같은 파일을 고치면 알립니다.
+- **지침과 참고 자료**: 프로젝트 지침이 에이전트에게 전달됐는지 보이고, 받아 둔 위키 폴더에서 요청에 맞는 문서를 골라 경로를 함께 보냅니다(네트워크 접속 없음).
+- **선택 기능**: 쉬는 세션 재우기, 한도 회복 알림은 꺼진 채 시작하며 **설정 → 목록과 기록**에서 켭니다. 셸을 거치지 않는 에이전트 직접 실행은 실험 설정입니다.
 - **실시간 한도·토큰 상태바**: 하단 상태바에서 Codex 한도 사용률 및 리셋 시각, Claude가 제공하는 한도 정보와 최근 요청의 토큰 수를 한눈에 확인합니다.
 - **기존 CLI 인증 존중**: 작업 폴더를 열 때 로컬에 이미 설정된 CLI 인증과 권한 정책을 그대로 따릅니다.
 
@@ -75,6 +79,7 @@
 - **자유로운 분할과 스크래치 셸**: 상단 터미널 아이콘 또는 <kbd>Ctrl</kbd>+<kbd>`</kbd> 로 하단 도크를 열고, 탭이나 제목을 가장자리로 끌어 분할하거나 방향키·분할선으로 크기를 조절합니다.
 - **명령 블록 & 결과 보관**: PowerShell(5.1 / 7) 프롬프트 통합을 통해 명령 경계 이동, 실패 명령 점프, **최근 화면 미리보기·복사**를 지원합니다. 우측 **터미널 결과** 탭은 완료된 명령을 패널마다 최근 50개까지 메모리에 보관하며 복사·TXT 저장을 제공합니다.
 - **프로세스 생명주기 관리**: 앱 종료 시 관리 중인 터미널 프로세스를 함께 정리합니다.
+- **가벼운 복원**: 앱을 다시 켜면 보이는 셸만 띄우고, 가려진 셸은 처음 볼 때 엽니다.
 
 ### 🔍 코드 검토, Git & 내장 뷰어
 
@@ -102,8 +107,9 @@
 단색·저소음 디자인 원칙([`docs/STYLEGUIDE.md`](docs/STYLEGUIDE.md))을 기본으로 하면서, 원하는 분위기로 폭넓게 꾸밀 수 있습니다.
 
 - **새 화면 / 이전 화면**: 왼쪽 작업 목록, 패널 머리, 오른쪽 실행 기록을 새로 짠 화면이 기본이며, **설정 → 외관 & 테마 → 화면 구성**에서 이전 화면으로 되돌릴 수 있습니다. 작업과 설정은 그대로입니다.
+- **관제와 기록**: 관제는 칸 위에 겹쳐 열려 터미널 크기를 바꾸지 않고, 기록에서는 지난 요청·답·검사를 종류별로 찾습니다.
 - **20종 내장 터미널 스킴**: Hermit 어둡게/밝게, Vesper, Tokyo Night, Catppuccin Mocha/Latte, Rosé Pine/Moon, Kanagawa Wave, Everforest Dark, Nord, Ayu Mirage, Poimandres, Dracula, One Dark, Gruvbox Dark, Solarized Dark/Light, Phosphor Green CRT, Amber CRT
-- **9종 룩 프리셋**: 진주 · 그래파이트 · 오션 나이트 · 포레스트 · 선셋 레트로 · 로즈 · 콕핏 TUI · 사이버 CRT · 젠 모노
+- **9종 룩 프리셋**: 진주 · 그래파이트 · 오션 나이트 · 포레스트 · 선셋 레트로 · 로즈 · 콕핏 TUI · 사이버 CRT · 젠 모노 (진주·그래파이트를 앞에 두고 나머지는 접어 둡니다)
 - **축 분리 커스터마이징**: 색 세트(7종), 면 세트(5종), 테두리 스타일(line · box · rounded · glow · tui-frame), 캔버스 텍스처, UI 밀도(컴팩트 · 기본 · 여유), 창 재질(Mica · Acrylic), 상태줄 스킨(pipe · powerline · bracket · capsule), PowerShell 프롬프트 테마, 시작 ASCII 배너
 - **정본 글꼴 내장**: `Geist` + `Pretendard Variable` + `D2Coding` + `Symbols Nerd Font`가 앱에 포함되어 있어 별도 설치가 필요 없습니다.
 - **Custom CSS (`user.css`)**: 주석·`@import`·외부 `url()`을 제거하고 64KB 상한으로 정화해 안전하게 적용합니다.
@@ -294,7 +300,7 @@ flowchart LR
 ├── prompt.ps1, agent-hook.ps1  # PowerShell 프롬프트 통합 및 에이전트 훅
 ├── vendor-src/ → vendor/       # TipTap 리치 에디터 esbuild 번들
 ├── assets/                     # 앱 아이콘 및 내장 글꼴(Geist, Pretendard, D2Coding, Nerd)
-├── test/                       # 단위 시험(190개 파일) 및 Electron UI 스모크
+├── test/                       # 단위 시험(230여 개 파일) 및 Electron UI 스모크
 ├── scripts/                    # 아이콘 빌드, 호출 지도, 릴리스 검증·노트 생성 스크립트
 └── docs/                       # 스타일 가이드, 릴리스 문서, 설계·검증 기록
 ```
@@ -343,5 +349,5 @@ flowchart LR
 <br />
 
 <div align="center">
-  <sub>Private source repository · Public releases via <a href="https://github.com/guseoh/hermit-releases">guseoh/hermit-releases</a></sub>
+  <sub>Source: <a href="https://github.com/guseoh/hermit">guseoh/hermit</a> · Public releases via <a href="https://github.com/guseoh/hermit-releases">guseoh/hermit-releases</a></sub>
 </div>
