@@ -144,6 +144,7 @@ contextBridge.exposeInMainWorld('workbench', {
   writeState: values => ipcRenderer.invoke('state-write', values),
   flushState: values => ipcRenderer.sendSync('state-flush', values),
   scrollbackSave: (entries, keep) => ipcRenderer.sendSync('scrollback-save', entries, keep),
+  scrollbackSaveLater: (entries, keep) => ipcRenderer.invoke('scrollback-save-later', entries, keep),
   // T03: 작업 큐 권위 기록(동기). 성공 응답은 디스크 교체가 끝났다는 뜻이다.
   queueLoad: () => ipcRenderer.sendSync('queue-load'),
   queueSave: (state, expectedRevision) => ipcRenderer.sendSync('queue-save', state, expectedRevision),

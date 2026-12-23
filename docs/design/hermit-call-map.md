@@ -61,7 +61,7 @@
 
 <!-- call-map:begin (scripts/call-map.cjs가 생성 · 손으로 고치지 않는다) -->
 
-### IPC 채널 280개
+### IPC 채널 281개
 
 |채널|종류|preload API|메인 처리|메인 발신|렌더러 호출처|
 |---|---|---|---|---|---|
@@ -281,6 +281,7 @@
 |`scrollback-list`|invoke|scrollbackList|main.cjs|—|renderer/workspace/layout.js|
 |`scrollback-load`|invoke|scrollbackLoad|main.cjs|—|renderer/workspace/layout.js, workbench-tools.js|
 |`scrollback-save`|invoke|scrollbackSave|main.cjs|—|renderer/workspace/layout.js|
+|`scrollback-save-later`|invoke|scrollbackSaveLater|main.cjs|—|renderer/workspace/layout.js|
 |`service-adopt`|event|onServiceAdopt|—|main.cjs|renderer/workspace/menus.js|
 |`service-attach`|invoke|serviceAttach|main.cjs|—|renderer.js|
 |`service-config`|invoke|serviceConfig|main.cjs|—|renderer/workspace/menus.js|

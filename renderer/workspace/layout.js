@@ -171,40 +171,64 @@ function workAreaTabList() {
   return [...panelTree.querySelectorAll('.workspace-panel')].flatMap(leaf => leaf.workArea?.tabOrder ?? []);
 }
 
-function collectScrollback() {
+// dirtyOnly: 지난 저장 뒤 새로 그린 터미널만 글자로 바꾼다. 나머지는 저장된 기록을 그대로 두라고 알린다(keep).
+function collectScrollback({ dirtyOnly = false } = {}) {
   const entries = [];
   const keep = [];
+  const saving = [];
   for (const tab of workAreaTabList()) {
     const pane = tab.panes ? tab.activePane : null;
     if (pane && pane.launcher !== 'claude-login' && typeof window.paneHistoryText === 'function') {
       const provider = paneAgentProvider(pane);
-      entries.push({ id: historyIdFor(tab), text: window.paneHistoryText(pane), meta: {
-        cwd: pane.promptDirectory || pane.cwd, name: tab.customName || tab.task?.name || tab.name, launcher: pane.launcher,
-        provider, sessionId: verifiedSessionId(pane)
-      } });
+      const meta = { cwd: pane.promptDirectory || pane.cwd, name: tab.customName || tab.task?.name || tab.name, launcher: pane.launcher,
+        provider, sessionId: verifiedSessionId(pane) };
+      const metaKey = JSON.stringify(meta);
+      if (dirtyOnly && !pane.historyDirty && pane.historySavedMeta === metaKey) { keep.push(historyIdFor(tab)); continue; }
+      saving.push([pane, metaKey]);
+      entries.push({ id: historyIdFor(tab), text: window.paneHistoryText(pane), meta });
     } else if (tab.historyPlaceholder) keep.push(tab.historyId);
     else if (tab.shellEntry) { if (tab.shellEntry.historyId) keep.push(tab.shellEntry.historyId); }
     else if (tab.placeholder && tab.task) keep.push(tab.task.id);
   }
-  return { entries, keep };
+  return { entries, keep, saving };
 }
 
 function flushScrollback() {
   if (!scrollbackReady || restoringLayout) return 0;
   const { entries, keep } = collectScrollback();
-  for (const tab of workAreaTabList()) for (const pane of tab.panes ?? []) pane.historyDirty = false;
   return api.scrollbackSave(entries, keep);
 }
 
+// 평소 저장은 화면을 멈추지 않는다. 저장이 끝난 것만 '저장함'으로 치고, 실패하면 다음 차례에 다시 쓴다.
+// 쓰는 동안 새로 그린 터미널은 historyDirty가 다시 켜지므로 놓치지 않는다. 앱을 닫을 때만 끝까지 기다린다(flushScrollback).
+let scrollbackSaving = null;
+function saveScrollback() {
+  if (!scrollbackReady || restoringLayout || scrollbackSaving) return scrollbackSaving;
+  const { entries, keep, saving } = collectScrollback({ dirtyOnly: true });
+  for (const [pane] of saving) pane.historyDirty = false;
+  scrollbackSaving = api.scrollbackSaveLater(entries, keep).then(count => {
+    for (const [pane, metaKey] of saving) pane.historySavedMeta = metaKey;
+    return count;
+  }, error => {
+    for (const [pane] of saving) pane.historyDirty = true;
+    scrollbackShape = '';
+    report(error);
+  }).finally(() => { scrollbackSaving = null; });
+  return scrollbackSaving;
+}
+
 let scrollbackShape = '';
-setInterval(() => {
-  if (!scrollbackReady) return;
+function saveChangedScrollback() {
+  if (!scrollbackReady || restoringLayout || scrollbackSaving) return;
   const tabsNow = workAreaTabList();
   const shape = tabsNow.map(tab => tab.task?.id ?? tab.historyId ?? '').join();
   if (shape === scrollbackShape && !tabsNow.some(tab => tab.panes?.some(pane => pane.historyDirty))) return;
   scrollbackShape = shape;
-  try { flushScrollback(); } catch (error) { report(error); }
-}, 120000);
+  saveScrollback();
+}
+setInterval(saveChangedScrollback, 120000);
+// 창을 가릴 때도 한 번 남긴다. 가려진 뒤 강제로 끝나도 마지막 화면을 잃지 않는다.
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveChangedScrollback(); });
 addEventListener('beforeunload', () => { try { flushScrollback(); } catch {} });
 
 async function viewSavedHistory(id, name, area) {

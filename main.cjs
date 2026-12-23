@@ -195,13 +195,14 @@ ipcMain.on('state-flush', (event, values) => {
   catch (error) { appLog().error('state-flush', error); event.returnValue = false; }
 });
 
-// C1 스크롤백 보존: 창을 닫을 때도 끝까지 써야 하므로 저장은 동기 IPC다. 읽기는 비동기.
+// C1 스크롤백 보존: 창을 닫을 때는 끝까지 써야 하므로 동기 IPC다. 평소 저장(2분마다·창을 가릴 때)은 화면을 멈추지 않게 비동기로 받는다.
 const scrollbackStore = require('./main/scrollback-store.cjs');
 const scrollbackDirectory = () => path.join(app.getPath('userData'), 'scrollback');
 ipcMain.on('scrollback-save', (event, entries, keep) => {
   try { event.returnValue = trusted(event) ? scrollbackStore.save(scrollbackDirectory(), entries, { keep }) : 0; }
   catch (error) { appLog().error('scrollback-save', error); event.returnValue = 0; }
 });
+handle('scrollback-save-later', (entries, keep) => scrollbackStore.save(scrollbackDirectory(), entries, { keep }));
 handle('scrollback-load', id => scrollbackStore.load(scrollbackDirectory(), id));
 
 // T03 작업 큐 권위 기록: 커밋마다 동기 IPC로 받아 임시 파일 → fsync → 교체가 끝난 뒤에만 성공을 돌려준다.
