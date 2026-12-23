@@ -51,6 +51,16 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
       assert.deepEqual(await lefts(), first, tab + '으로 바꿔도 탭 자리가 그대로');
     }
     assert.equal(await evaluate(`(() => { const nav = document.querySelector('#results-panel .review-tabs'); return nav.scrollWidth <= nav.clientWidth + 1; })()`), true);
+    // 늦게 온 숫자도 탭을 밀지 않는다: 320px과 기본 폭(360px)에서 결과·변경의 수를 비웠다 채워 본다. 기본 폭에서는 이름이 모두 보인다.
+    const badge = text => evaluate(`(() => { for (const id of ['review-results-count', 'review-changes-count']) byId(id).textContent = ${JSON.stringify(text)}; for (const id of ['review-execution-count', 'review-github-count']) byId(id).textContent = ''; hermitDockLabelMode(); return 0; })()`);
+    for (const width of [360, 320]) {
+      await evaluate(`document.documentElement.style.setProperty('--results-custom', '${width}px'); 0`);
+      await waitFor(() => evaluate(`Math.round(byId('results-panel').getBoundingClientRect().width) === ${width}`), 'panel ' + width);
+      await sleep(150);
+      await badge(''); const empty = await lefts();
+      if (width === 360) assert.equal(await evaluate(`[...document.querySelectorAll('#results-panel .review-tab-label')].filter(node => node.getClientRects().length).length`), 6);
+      await badge('12'); assert.deepEqual(await lefts(), empty, width + 'px');
+    }
     await evaluate(`openReview('changes'); 0`);
     await waitFor(() => evaluate(`!!byId('git-branch').textContent`), 'changes');
     const bar = await evaluate(`(() => { const bar = document.querySelector('#changes-view > .changes-toolbar'), box = bar.getBoundingClientRect(), nodes = [...bar.children].filter(node => node.getClientRects().length);
