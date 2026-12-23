@@ -13,7 +13,7 @@ const { cmdShellSpawn } = require('./cmd-shell.cjs');
 const methods = {
   claude: { auth: 'claude auth status --json', hook: '실행할 때 --settings로 hooks(UserPromptSubmit·Notification·Stop)를 붙임', resume: '작업마다 정한 세션 ID로 --resume' },
   codex: { auth: '~/.codex/auth.json 또는 OPENAI_API_KEY', hook: '실행할 때 -c notify=[…]로 턴 끝 알림을 붙임', resume: '첫 턴이 끝날 때 받은 thread ID로 codex resume' },
-  agy: { auth: 'agy를 실행하면 로그인 안내가 나옴(따로 묻는 명령 없음)', hook: '~/.gemini/config/hooks.json의 hermit-status 묶음(설정에서 설치)', resume: '지원 안 함(새 대화로 시작)' }
+  agy: { auth: 'agy를 실행하면 로그인 안내가 나옴(따로 묻는 명령 없음)', hook: '~/.gemini/config/hooks.json의 hermit-status 묶음(설정에서 설치)', resume: '훅이 알려 준 대화 ID로 --conversation(ID를 모르면 새 대화)' }
 };
 
 function pathEntries(env = process.env) {

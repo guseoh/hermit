@@ -18,6 +18,7 @@ import '../agents/dag-runner.mjs';
 import '../views/run-card.mjs';
 import '../views/dag-view.mjs';
 import '../views/pane-head.mjs';
+import '../views/pane-ended.mjs';
 import '../views/menus.mjs';
 import '../core/palette-groups.mjs';
 import '../core/selection.mjs';

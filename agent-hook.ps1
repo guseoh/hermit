@@ -8,9 +8,9 @@ try {
     $message = @{ token = $env:WORKBENCH_HOOK_TOKEN; pane = $env:WORKBENCH_PANE; event = $Event }
     # prompt.ps1이 에이전트 실행마다 정한 실행 ID. 같은 터미널에서 이어 실행한 CLI를 서로 구별한다.
     if ($env:HERMIT_RUN_ID) { $message.run = $env:HERMIT_RUN_ID }
-    # Claude Code hook은 stdin으로 JSON(session_id, notification_type, message 등)을 준다. 닫히지 않는 stdin에 막히지 않게 500ms까지만 읽는다.
+    # Claude Code·agy hook은 stdin으로 JSON(Claude: session_id, notification_type, message / agy: conversationId)을 준다. 닫히지 않는 stdin에 막히지 않게 500ms까지만 읽는다.
     # (5.1의 Console.In.ReadToEndAsync는 동기로 돌아 막히므로, 스트림의 ReadAsync를 기한을 두고 기다린다.)
-    if ($Event -like 'claude-*' -and [Console]::IsInputRedirected) {
+    if (($Event -like 'claude-*' -or $Event -like 'agy-*') -and [Console]::IsInputRedirected) {
         try {
             $stdin = [Console]::OpenStandardInput()
             $buffer = New-Object byte[] 65536
@@ -24,8 +24,11 @@ try {
                 $total += $read.Result
             }
             if ($total -gt 0) {
-                $payload = [Text.Encoding]::UTF8.GetString($buffer, 0, $total) | ConvertFrom-Json
-                if ($payload.session_id) { $message.session = [string]$payload.session_id }
+                $raw = [Text.Encoding]::UTF8.GetString($buffer, 0, $total)
+                # 대화 ID는 이어 열 때 쓴다. 요청 글이 길어 JSON이 잘려도 읽도록 키로 찾는다(글 안의 따옴표는 \"라서 걸리지 않는다).
+                $idKey = if ($Event -like 'agy-*') { 'conversationId' } else { 'session_id' }
+                if ($raw -match ('"' + $idKey + '"\s*:\s*"([0-9A-Fa-f-]{36})"')) { $message.session = $Matches[1] }
+                $payload = if ($Event -like 'claude-*') { $raw | ConvertFrom-Json } else { $null }
                 if ($Event -eq 'claude-notification') {
                     # 알림 종류 판정: notification_type 우선, 없는 옛 버전은 message 문구로 판정한다.
                     $ntype = if ($null -ne $payload.notification_type) { ([string]$payload.notification_type).Trim() } else { '' }

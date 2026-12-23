@@ -5,7 +5,7 @@ function sessionLauncher(task) {
 }
 
 // 에이전트 대화를 이어 갈 ID. Claude는 작업마다 세션 ID를 정해 두고(채팅 시절 작업은 그때의 세션 ID),
-// Codex는 첫 턴이 끝날 때 hook이 알려 준 thread ID로 codex resume을 연다.
+// Codex와 Antigravity는 hook이 알려 준 대화 ID(task.threadId)로 이어 연다. ID를 모르면 최근 대화를 짐작하지 않고 새로 연다.
 async function sessionSpec(task) {
   const launcher = sessionLauncher(task);
   if (launcher === 'claude') {
@@ -15,7 +15,7 @@ async function sessionSpec(task) {
     }
     return { launcher, session: { id: task.sessionId } };
   }
-  if (launcher === 'codex' && uuidPattern.test(task.threadId ?? '')) return { launcher, session: { id: task.threadId } };
+  if (['codex', 'agy'].includes(launcher) && uuidPattern.test(task.threadId ?? '')) return { launcher, session: { id: task.threadId } };
   return { launcher, session: undefined };
 }
 
@@ -61,6 +61,11 @@ async function openTaskSession(task, { area, activate = true, prompt, submit = t
   tasksSidebar();
   updateTaskStatus(task);
   if (prompt) deliverInitialPrompt(pane, prompt, task, { submit });
+  // 전에 쓰던 agy 작업인데 대화 ID를 모른다(훅 미설치 등): 새 대화로 열렸다고 알리고 인계를 권한다.
+  else if (launcher === 'agy' && !session && (existing || savedHistoryIds.has(task.id))) {
+    toast('이 작업의 Antigravity 대화 ID를 몰라 새 대화로 열었습니다.', { eventKey: 'agy-no-session:' + task.id, target: { taskId: task.id },
+      action: { label: '인계 만들기', run: () => window.openHandoff(task, { pane }) } });
+  }
   return pane.tab;
 }
 
@@ -266,7 +271,7 @@ window.hermitRestartResumePane = async function restartResumePane(pane, { provid
   if (!pane) return null;
   const task = pane.tab?.task ?? null;
   if (task) {
-    if (provider === 'codex' && sessionId && uuidPattern.test(sessionId) && task.threadId !== sessionId) {
+    if (['codex', 'agy'].includes(provider) && sessionId && uuidPattern.test(sessionId) && task.threadId !== sessionId) {
       task.threadId = sessionId;
       persist();
     } else if (provider === 'claude' && sessionId && uuidPattern.test(sessionId) && task.sessionId !== sessionId) {
@@ -353,6 +358,9 @@ window.hermitFlows = { items: flowMenuItems, pick: pickFlowTarget, labels: flowL
 // 훅(Claude hooks·Codex notify·agy)과 터미널 마커는 main의 실행 기록(main/runs.cjs)이 받아 정상화한다.
 // 여기서는 그 결과(run-update)를 패널 배지와 작업 상태(runtime)에 옮겨 적고, 알림을 띄운다.
 function applyAgentExit(pane,details) {
+  // 같은 실행의 끝이 두 길(터미널 표지·프로세스 종료, main의 실행 기록)로 온다. 먼저 온 것만 처리한다.
+  if (pane.runId && pane.exitAppliedRun === pane.runId) return;
+  pane.exitAppliedRun = pane.runId ?? null;
   const failure = window.hermitTerminalModel.agentFailure(details);
   pane.failure = failure;
   pane.hookState = failure ? 'failed' : undefined;
@@ -407,6 +415,7 @@ api.onRunUpdate((run, change) => {
   pane.executionStartedAt = run.startedAt;
   if (pane.modelReservation && (pane.modelReservation.runId!==run.id || run.status==='ended')) delete pane.modelReservation;
   pane.runId = run.id;
+  if (run.session) pane.lastSessionId = run.session;
   pane.revalidateInitialPrompt?.();
   const task = pane.tab.task;
   if (run.status === 'ended') {
@@ -446,8 +455,8 @@ api.onRunUpdate((run, change) => {
   setPaneBadge(pane, launcherName(run.agent, true) + ' · ' + window.hermitWorkState.workStateName({ state: hookState, waitKind: run.waitKind }), hookState === 'waiting' ? 'attention' : hookState === 'failed' ? 'error' : 'info');
   const label = (task?.name ?? pane.tab?.name ?? '터미널') + ' · ' + launcherName(run.agent);
   if (task) {
-    // Codex는 첫 턴이 끝날 때 thread ID를 알려 준다. 다음에 이 작업을 열면 codex resume으로 이어 간다.
-    if (run.session && run.agent === 'codex' && pane.launcher === 'codex' && task.threadId !== run.session) task.threadId = run.session;
+    // Codex는 첫 턴이 끝날 때, agy는 모델을 부를 때마다 대화 ID를 알려 준다. 다음에 이 작업을 열면 그 대화를 이어 간다.
+    if (run.session && ['codex', 'agy'].includes(run.agent) && pane.launcher === run.agent && task.threadId !== run.session) task.threadId = run.session;
     task.activeAt = Date.now();
     persist();
     const state = runtime(task);

@@ -161,7 +161,10 @@ function paneAgentProvider(pane) {
 // 대화 기록(transcript)에서 확인한 세션 ID만 쓴다. 화면에서 읽은 값은 검증되지 않았으므로 버린다.
 function verifiedSessionId(pane) {
   const session = window.hermitSessions?.get?.(pane.id);
-  return session?.sessionId && session.modelSource !== 'screen' && uuidPattern.test(session.sessionId) ? session.sessionId : '';
+  if (session?.sessionId && session.modelSource !== 'screen' && uuidPattern.test(session.sessionId)) return session.sessionId;
+  // agy는 대화 기록 파일을 읽지 못한다. 훅이 이 실행에 알려 준 대화 ID만 쓴다(최근 대화를 짐작하지 않는다).
+  const run = pane.runId ? liveRuns.get(pane.runId) : null;
+  return run?.agent === 'agy' && uuidPattern.test(run.session ?? '') ? run.session : '';
 }
 
 function workAreaTabList() {
@@ -177,7 +180,7 @@ function collectScrollback() {
       const provider = paneAgentProvider(pane);
       entries.push({ id: historyIdFor(tab), text: window.paneHistoryText(pane), meta: {
         cwd: pane.promptDirectory || pane.cwd, name: tab.customName || tab.task?.name || tab.name, launcher: pane.launcher,
-        provider, sessionId: provider === 'agy' ? '' : verifiedSessionId(pane)
+        provider, sessionId: verifiedSessionId(pane)
       } });
     } else if (tab.historyPlaceholder) keep.push(tab.historyId);
     else if (tab.shellEntry) { if (tab.shellEntry.historyId) keep.push(tab.shellEntry.historyId); }

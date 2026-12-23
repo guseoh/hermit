@@ -1579,6 +1579,11 @@ button.run-chip:hover { background: var(--muted); }
 .run-card-reason .run-card-glyph { width: 12px; height: 12px; }
 .run-card-reason[data-tone=info] { color: var(--muted-foreground); }
 .run-card-detail { margin: 0; padding-left: 20px; color: var(--muted-foreground); font: var(--text-2xs)/1.45 var(--mono); overflow-wrap: anywhere; }
+/* 셸 없이 띄운 에이전트가 끝난 칸의 아래 띠 */
+.pane-ended { display: flex; align-items: center; gap: 8px; flex: none; padding: 6px 10px; border-top: 1px solid var(--border); font-size: var(--text-xs); color: var(--muted-foreground); }
+.pane-ended-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pane-ended[data-tone=error] .pane-ended-text { color: var(--foreground); }
+.pane-ended button { flex: none; white-space: nowrap; }
 .tool-check { display: flex; align-items: center; gap: 6px; font-size: var(--text-xs); color: var(--muted-foreground); }
 .tool-form .tool-check input { display: inline-block; width: 14px; height: 14px; margin: 0; flex: none; }
 .run-rules { padding-left: 20px; color: var(--muted-foreground); font-size: var(--text-xs); }

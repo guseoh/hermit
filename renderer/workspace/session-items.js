@@ -49,7 +49,9 @@ function terminalLocation(tab) {
 }
 
 // 지금 이 터미널에서 도는 에이전트. 직접 친 CLI(prompt.ps1의 started)가 앞서고, 끝났으면 셸이다.
+// 셸 없이 띄운 칸은 끝나도 돌아갈 셸이 없으므로 그 에이전트로 남는다.
 function paneAgent(pane) {
+  if (pane.direct && isAgentLauncher(pane.launcher)) return pane.launcher;
   if (pane.agentState === 'started') return pane.agentName ?? (isAgentLauncher(pane.launcher) ? pane.launcher : 'custom');
   if (pane.agentState === 'returned' || pane.agentState === 'missing') return 'shell';
   if (hermitAgents.isAgent(pane.launcher)) return pane.launcher;

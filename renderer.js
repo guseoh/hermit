@@ -1604,6 +1604,56 @@ function reportRunMarker(pane, state, value, runId) {
   if (input) api.runReport({ ...input, paneId: pane.id }).catch(() => {});
 }
 
+// 에이전트 CLI의 시작(started)·복귀(returned)·미발견(missing). PowerShell을 거친 실행은 터미널 표지(OSC 777)로,
+// 셸 없이 바로 띄운 실행은 메인이 돌려준 실행 ID와 프로세스 종료로 같은 함수를 부른다.
+// value: started면 에이전트 이름, returned면 종료 코드.
+function applyAgentMarker(pane, state, value, runId) {
+  pane.agentState = state;
+  if (['missing','returned'].includes(state)) {
+    agentStartDone(pane);
+    pane.cancelInitialPrompt?.(state === 'missing' ? 'cli-missing' : 'cli-exited');
+    window.hermitDeliveries?.detach(pane.id);
+  }
+  // started 뒤의 세 번째 값: PowerShell에서 직접 친 에이전트 이름(prompt.ps1의 PreCommandLookupAction).
+  if (state === 'started') {
+    pane.atPrompt = false;
+    pane.agentName = isAgentLauncher(value) ? value : (isAgentLauncher(pane.launcher) ? pane.launcher : null);
+    // U4-D: 직접 실행한 에이전트(작업 아님)도 숨겨진 refs/workbench/checkpoints 아래에 세션 시작 기준점을 남긴다.
+    if (!pane.tab?.task && !pane.baselineCheckpoint && (pane.promptDirectory || pane.cwd) && api.checkpointCreate) {
+      const baseCwd = pane.promptDirectory || pane.cwd;
+      api.checkpointCreate(baseCwd, pane.id, '세션 시작').then(snap => {
+        if (snap?.ref && panes.has(pane.id) && !pane.baselineCheckpoint) {
+          pane.baselineCheckpoint = { taskId: pane.id, ref: snap.ref, commit: snap.commit ?? '' };
+        }
+      }).catch(() => {});
+    }
+  } else if (state === 'returned' || state === 'missing') {
+    pane.agentName = null;
+  }
+  reportRunMarker(pane, state, value, runId);
+  // T04: 다른 에이전트가 떴으면 기다리던 첫 요청(인계 본문)의 타이머·배너를 곧바로 정리한다.
+  if (state === 'started') pane.revalidateInitialPrompt?.();
+  if (state === 'started') setPaneBadge(pane, launcherName(pane.agentName ?? pane.launcher, true) + ' 실행 중');
+  else if (state === 'missing') setPaneBadge(pane, '실행 실패', 'error');
+  else setPaneBadge(pane, null);
+  if (state === 'missing' || state === 'returned') {
+    applyAgentExit(pane,{missing:state==='missing',exitCode:Number(value),previous:pane.hookState});
+  }
+  if (state === 'returned') {
+    document.dispatchEvent(new CustomEvent('workbench-agent-returned', { detail: pane.id }));
+  }
+  if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
+  window.hermitAgentStrip?.syncPane?.(pane);
+}
+// 셸 없이 띄운 CLI가 끝났다: 프로세스 종료가 곧 복귀다. 실행마다 한 번만 처리한다.
+function directAgentEnded(pane, code, lost = false) {
+  if (!pane.direct || pane.directEnded) return;
+  pane.directEnded = true;
+  // 실행 서비스가 죽어 끝난 것은 CLI의 종료가 아니다(종료 코드를 모른다).
+  if (!lost) applyAgentMarker(pane, 'returned', code ?? '');
+  window.hermitPaneEnded?.show(pane);
+}
+
 function isAgentLauncher(launcher) {
   return hermitAgents.isAgent(launcher);
 }
@@ -1762,42 +1812,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
       return true;
     }
     if (type === 'workbench-agent') {
-      pane.agentState = encodedCommand;
-      if (['missing','returned'].includes(encodedCommand)) {
-        agentStartDone(pane);
-        pane.cancelInitialPrompt?.(encodedCommand === 'missing' ? 'cli-missing' : 'cli-exited');
-        window.hermitDeliveries?.detach(pane.id);
-      }
-      // started 뒤의 세 번째 값: PowerShell에서 직접 친 에이전트 이름(prompt.ps1의 PreCommandLookupAction).
-      if (encodedCommand === 'started') {
-        pane.atPrompt = false;
-        pane.agentName = isAgentLauncher(succeeded) ? succeeded : (isAgentLauncher(pane.launcher) ? pane.launcher : null);
-        // U4-D: 직접 실행한 에이전트(작업 아님)도 숨겨진 refs/workbench/checkpoints 아래에 세션 시작 기준점을 남긴다.
-        if (!pane.tab?.task && !pane.baselineCheckpoint && (pane.promptDirectory || pane.cwd) && api.checkpointCreate) {
-          const baseCwd = pane.promptDirectory || pane.cwd;
-          api.checkpointCreate(baseCwd, pane.id, '세션 시작').then(snap => {
-            if (snap?.ref && panes.has(pane.id) && !pane.baselineCheckpoint) {
-              pane.baselineCheckpoint = { taskId: pane.id, ref: snap.ref, commit: snap.commit ?? '' };
-            }
-          }).catch(() => {});
-        }
-      } else if (encodedCommand === 'returned' || encodedCommand === 'missing') {
-        pane.agentName = null;
-      }
-      reportRunMarker(pane, encodedCommand, succeeded, elapsed);
-      // T04: 다른 에이전트가 떴으면 기다리던 첫 요청(인계 본문)의 타이머·배너를 곧바로 정리한다.
-      if (encodedCommand === 'started') pane.revalidateInitialPrompt?.();
-      if (encodedCommand === 'started') setPaneBadge(pane, launcherName(pane.agentName ?? pane.launcher, true) + ' 실행 중');
-      else if (encodedCommand === 'missing') setPaneBadge(pane, '실행 실패', 'error');
-      else setPaneBadge(pane, null);
-      if (encodedCommand === 'missing' || encodedCommand === 'returned') {
-        applyAgentExit(pane,{missing:encodedCommand==='missing',exitCode:Number(succeeded),previous:pane.hookState});
-      }
-      if (encodedCommand === 'returned') {
-        document.dispatchEvent(new CustomEvent('workbench-agent-returned', { detail: pane.id }));
-      }
-      if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
-      window.hermitAgentStrip?.syncPane?.(pane);
+      applyAgentMarker(pane, encodedCommand, succeeded, elapsed);
       return true;
     }
     // 프롬프트가 그려졌다 = PSReadLine이 입력을 기다린다. Enter를 보내면(아래 onData) 명령이 돌기 시작한 것으로 본다.
@@ -1899,6 +1914,8 @@ async function openPane(tab, cwd, launcher, executable, session) {
     const launchOptions = (taskCfg?.model || taskCfg?.effort || taskCfg?.permission || nextCfg?.model || nextCfg?.effort || pane.noProfile)
       ? { model: nextCfg ? nextCfg.model : taskCfg?.model ?? null, effort: nextCfg ? nextCfg.effort : taskCfg?.effort ?? null, permission: taskCfg?.permission ?? nextCfg?.permission ?? null, ...(pane.noProfile ? { noProfile: true } : {}) }
       : undefined;
+    // 셸 없이 직접 실행(실험, 기본 꺼짐). 실행 ID를 여기서 정해 훅·실행 기록·종료가 같은 실행을 가리키게 한다.
+    const direct = !live && isAgentLauncher(launcher) && window.hermitTerminalConfig?.get().directAgent === true;
     if (localShell && !pane.shellReady) watchShellStart(pane);
     else if (!live && isAgentLauncher(launcher)) watchAgentStart(pane);
     const meta = { historyId: typeof historyIdFor === 'function' ? historyIdFor(tab) ?? null : null, profileId: tab.profileId ?? null, taskId: tab.task?.id ?? null,
@@ -1906,11 +1923,12 @@ async function openPane(tab, cwd, launcher, executable, session) {
     let started;
     if (live) {
       const attached = await api.serviceAttach(id);
-      started = attached.meta?.launch ?? null;
+      started = { ...attached.meta?.launch, direct: attached.meta?.direct };
       pane.attachedLive = true;
       // 서비스 쪽 크기를 이 패인에 맞춘다(재생이 끝난 뒤 다시 그리게).
       api.resize(id, cols, rows).catch(() => {});
-    } else started = await api.spawn(id, cwd, cols, rows, launcher, executable, session ?? undefined, launchOptions, meta);
+    } else started = await api.spawn(id, cwd, cols, rows, launcher, executable, session ?? undefined,
+      direct ? { ...launchOptions, direct: true, runId: crypto.randomUUID() } : launchOptions, meta);
     // U6-B: 실제로 붙은 시작 권한(못 붙였으면 null → 'CLI 기본 권한').
     if (!live && reservation && panes.has(id) && !pane.exited && taskCfg.modelReservation === reservation) {
       delete taskCfg.modelReservation;
@@ -1918,6 +1936,13 @@ async function openPane(tab, cwd, launcher, executable, session) {
     }
     pane.launchConfig = {model:started?.model,effort:started?.effort};
     pane.launchPermission = started?.permission ?? null;
+    if (started?.direct && panes.has(id)) {
+      pane.direct = started.direct;
+      applyAgentMarker(pane, 'started', launcher, started.direct);
+      if (pane.exited) directAgentEnded(pane, pane.exitCode);
+    } else if (direct && started?.directReason) {
+      toast(launcherName(launcher, true) + '을(를) 직접 실행하지 못해 PowerShell로 열었습니다 · ' + started.directReason, { eventKey: 'direct-fallback:' + launcher + ':' + started.directReason });
+    }
     pane.wantedPermission = launchOptions?.permission ?? null;
     if (!panes.has(id)) {
       await api.close(id);
@@ -2383,10 +2408,12 @@ api.onExit((id, code, reason) => {
   announceAgentGone(pane, reason === 'service-lost' ? 'service-lost' : 'shell-exited', code);
   // T23: 실행 서비스가 비정상 종료되어 끝난 터미널. 자동으로 다시 실행하지 않는다.
   const lost = reason === 'service-lost';
+  directAgentEnded(pane, code, lost);
   setPaneBadge(pane, lost ? '서비스 장애로 끝남' : '종료 ' + code, lost || code ? 'error' : 'info');
   window.hermitPortBanner?.clear(pane);
   window.hermitAgentDetector?.clear(pane);
-  terminalMessage(pane, lost ? '실행 서비스가 비정상 종료되어 이 터미널이 끝났습니다. 자동으로 다시 실행하지 않습니다.' : '세션 종료 (' + code + ')');
+  // 셸 없이 띄운 에이전트는 칸 아래 띠가 끝을 알린다.
+  if (lost || !pane.direct) terminalMessage(pane, lost ? '실행 서비스가 비정상 종료되어 이 터미널이 끝났습니다. 자동으로 다시 실행하지 않습니다.' : '세션 종료 (' + code + ')');
   if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
   window.scheduleTerminalList?.();
   document.dispatchEvent(new CustomEvent('workbench-terminal-ended', { detail: id }));

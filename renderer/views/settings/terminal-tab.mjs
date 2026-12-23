@@ -269,6 +269,7 @@ export function buildTerminalPane() {
   const padding = segmented('안쪽 여백', [['compact', '컴팩트'], ['normal', '기본'], ['relaxed', '여유']], 'normal', value => update({ padding: value }));
   const scrollback = numberInput(20000, { min: 5000, max: 100000, step: 1000 }, value => update({ scrollback: value }), '스크롤백 줄 수');
   scrollback.dataset.key = 'scrollback';
+  const directAgent = toggle(false, value => update({ directAgent: value }), '에이전트 직접 실행 (실험)');
   const fastShell = toggle(false, value => update({ skipPowerShellProfile: value }), 'PowerShell 빠른 시작');
   const scrollbar = segmented('스크롤바', [['thin', '얇게'], ['normal', '보통']], 'thin', value => update({ scrollbar: value }));
   const renderer = el('span', 'settings-hub-badge');
@@ -361,6 +362,7 @@ export function buildTerminalPane() {
         row('Unicode 11 글자 폭', '한글·이모지·상자 글자가 겹치거나 밀리지 않게 합니다.', unicode),
         row('인라인 이미지 (Sixel · iTerm2)', '@xterm/addon-image 지연 로드(미설치 시 자동 폴백, 캐시 32MB · 단일 16MP 상한).', inlineImages),
         row('전체 화면 앱에서 휠', '켜면 마우스를 쓰지 않는 전체 화면 앱에 휠을 위·아래 화살표로 보냅니다. 휠을 굴릴 때 입력창 내용이 바뀌면 끄세요.', altScroll),
+        row('에이전트 직접 실행 (실험)', 'PowerShell 없이 CLI를 바로 띄워 메모리를 줄입니다. PowerShell 프로필에서 정한 환경은 적용되지 않고, CLI가 끝나면 셸로 돌아가는 대신 다시 시작할 단추가 남습니다. 새로 여는 터미널부터입니다.', directAgent),
         row('스크롤백 보존 (실험)', '앱이 스크롤백 지우기를 보내도 무시합니다. 위로 올려 읽던 내용이 사라질 때 켜 보세요.', keepScrollback)))),
     onPage('input', card('복사·붙여넣기와 마우스',
       row('선택하면 복사', '', copyOnSelect),
@@ -389,6 +391,7 @@ export function buildTerminalPane() {
     padding.sync(value.padding);
     scrollback.value = value.scrollback;
     fastShell.checked = value.skipPowerShellProfile;
+    directAgent.checked = value.directAgent;
     scrollbar.sync(value.scrollbar);
     webgl.checked = value.webgl;
     unicode.checked = value.unicode11;

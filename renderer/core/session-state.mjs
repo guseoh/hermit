@@ -48,7 +48,7 @@ export const PROVIDER_CAPABILITIES = Object.freeze({
     directApproval: false,
     chatProvider: true,
     liveModelSwitch: false,
-    sessionResume: false,
+    sessionResume: true,
     fallbackNote: 'Hermit TUI 권한 모드 선택 · 대화형 승인은 터미널에서'
   }),
   shell: Object.freeze({

@@ -22,10 +22,10 @@ export function historyBlock(text, stamp, rows) {
   return body + '\x1b[2m' + dividerLine(stamp) + '\x1b[0m' + '\r\n'.repeat(Math.max(1, Math.min(500, Number(rows) || 24)));
 }
 
-// 에이전트 자리 표시의 버튼: [대화 재개]는 검증된 세션 ID가 있는 Claude·Codex에만(agy는 재개를 지원하지 않는다).
+// 에이전트 자리 표시의 버튼: [대화 재개]는 확인된 대화 ID가 있을 때만(agy는 훅이 알려 준 ID).
 export function restoreActions({ provider = undefined, sessionId = undefined } = {}) {
   const actions = [];
-  if (['claude', 'codex'].includes(provider) && uuid.test(String(sessionId ?? ''))) actions.push('resume');
+  if (['claude', 'codex', 'agy'].includes(provider) && uuid.test(String(sessionId ?? ''))) actions.push('resume');
   actions.push('new', 'view');
   return actions;
 }
