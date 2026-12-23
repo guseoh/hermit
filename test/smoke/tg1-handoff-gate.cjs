@@ -42,7 +42,8 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, profile, restart }) 
     await waitFor(() => evaluate(`(() => { const tab = sessionTabs.get(${JSON.stringify(failed.target)}); return !!tab && tab.workArea?.current === tab; })()`), 'notice jump', 15000);
 
     // 3) 인계 중 추가 입력: 준비 중에 원본에 새 요청 → 보류 항목만 옮겨지고 새 요청은 원본에 남는다.
-    fake.config({ mode: 'ok', readyDelayMs: 2500, workMs: 200 }).reset();
+    // CLI가 시작 표지보다 6초 늦게 준비돼도 한 줄 본문이 사라지지 않아야 한다(예전에는 약 3초 뒤에 보내 버렸다).
+    fake.config({ mode: 'ok', readyDelayMs: 6000, workMs: 200 }).reset();
     const ok = await handoff('G1 정상 본문');
     targets.push(ok.target);
     assert.equal(await evaluate(`hermitAgentTurns.enqueuePrompt(${S}, 'G1-c')`), true, '인계 중에도 원본에 추가할 수 있다');

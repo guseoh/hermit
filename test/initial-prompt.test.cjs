@@ -57,3 +57,18 @@ test('인계 기록: 한 handoffId로 준비→붙여넣음→제출→확인→
   // 위임 등 인계가 아닌 기록에는 handoffId가 없다.
   assert.equal(createDelivery({ id: 'D', kind: 'delegate', at }).handoffId, undefined);
 });
+
+test('첫 요청은 CLI가 입력을 받기 시작한 뒤에 보낸다: 한 줄 요청도 붙여넣기 모드를 기다린다', async () => {
+  const { promptReady } = await import('../renderer/agents/initial-prompt.mjs');
+  const now = 100000, when = { startedAt: now - 5000, now };
+  const pane = (launcher, on, extra = {}) => ({ launcher, agentState: 'started', lastOutputAt: now - 2000, terminal: { modes: { bracketedPasteMode: on } }, ...extra });
+  for (const launcher of ['claude', 'codex']) {
+    assert.equal(promptReady(pane(launcher, false), when), false, launcher + ': 표지만 뜨고 CLI는 아직 뜨지 않았다');
+    assert.equal(promptReady(pane(launcher, true), when), true);
+  }
+  assert.equal(promptReady(pane('agy', false), when), true, 'agy는 신호를 확인하지 못해 예전처럼 시간으로 본다');
+  assert.equal(promptReady(pane('claude', true, { lastOutputAt: now - 500 }), when), false, '아직 그리는 중');
+  assert.equal(promptReady(pane('claude', true, { agentState: 'starting' }), when), false);
+  assert.equal(promptReady(pane('claude', true), { startedAt: now - 1000, now }), false);
+  assert.equal(promptReady(pane('shell', false), { ...when, agent: false }), true, '셸에는 바로 보낸다');
+});

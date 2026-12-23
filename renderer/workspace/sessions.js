@@ -217,10 +217,7 @@ function deliverInitialPrompt(pane, text, task, { submit: autoSubmit = true } = 
 
   const check = () => {
     if (unavailable()) return fail(blockReason() ?? 'cancelled');
-    const quiet = pane.lastOutputAt && Date.now() - pane.lastOutputAt > 1200;
-    // 여러 줄 요청은 Claude·Codex가 bracketed paste 모드를 켠 뒤에 보낸다(켜기 전엔 줄바꿈이 Enter로 들어가 앞부분만 보내진다).
-    const pasteReady = !/[\r\n]/.test(text) || !['claude', 'codex'].includes(pane.launcher) || pane.terminal?.modes?.bracketedPasteMode;
-    const ready = !agent || (pane.agentState === 'started' && quiet && pasteReady && Date.now() - started > 2500);
+    const ready = window.hermitInitialPromptGuard.ready(pane, { agent, startedAt: started });
     // 자동 전송이면 띠가 뜬 뒤에라도 준비되는 대로 보낸다(F-26). 붙여 넣기만 할 때는 사용자가 누를 때까지 기다린다.
     if (ready && !handsOff() && (!banner || submit)) { sendNow(false); return; }
     if (Date.now() - started < handoffWait.bannerMs) { timer = setTimeout(check, 300); return; }

@@ -60,7 +60,7 @@ module.exports = async ({ evaluate, waitFor, assert, fs, path, profile }) => {
   assert.equal(await evaluate(`${run}.parentConversationId`), chatId);
   assert.equal(await evaluate(`${run}.nodes.find(n => n.id === 'two').provider`), 'codex', '카드에서 고른 CLI가 계획에 들어간다');
   await waitFor(() => evaluate(`!!${chat}.tab.host.querySelector('[data-turn-id="t-2"] .plan-card[data-state="started"]')`), 'card shows run');
-  assert.equal(await evaluate('hermitDag.getRuns().at(-1).repairLimit'), 1);
+  assert.equal(await evaluate(`${run}.repairLimit`), 1);
 
   // 노드 one: 커밋하고 끝 → 리드에 시스템 턴.
   await waitFor(() => evaluate(`!!${run}.nodes[0].taskId`), 'node one launched', 60000);
