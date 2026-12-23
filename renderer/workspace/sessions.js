@@ -576,9 +576,15 @@ async function checkPullRequestFeedback(task, lookup = api.githubPrFeedback) {
   const state = runtime(task);
   let feedback;
   try { feedback = await lookup(task.cwd); }
-  catch { return; }
+  catch {
+    // 읽지 못했으면 지난 값으로 병합을 권하지 않는다.
+    if (state.pullRequest) { state.pullRequest = { ...state.pullRequest, lookupFailed: true }; window.scheduleTerminalList?.(); }
+    return;
+  }
   if (!tasks.includes(task)) return;
   state.pullRequest = window.hermitPullModel.pullFromFeedback(feedback, state.pullRequest);
+  state.pullChecked = true;
+  settlePullRequest(task);
   window.scheduleTerminalList?.();
   if (!feedback) return;
   prFeedback.updateFollowups(task.feedbackHistory, feedback);
@@ -597,12 +603,40 @@ async function checkPullRequestFeedback(task, lookup = api.githubPrFeedback) {
   });
 }
 
+// GitHub는 물어본 뒤에야 충돌 여부를 셈한다. 답이 올 때까지 몇 초 간격으로 세 번까지만 더 묻는다.
+function settlePullRequest(task) {
+  const state = runtime(task);
+  const pr = state.pullRequest;
+  const key = pr ? pr.number + ':' + pr.head : '';
+  if (state.prSettle?.key !== key) state.prSettle = { key, tries: 0 };
+  if (!pr || !window.hermitPullModel.mergeUnsettled(pr) || state.prSettle.tries >= 3 || state.prSettle.timer) return;
+  state.prSettle.tries += 1;
+  const settle = state.prSettle;
+  settle.timer = setTimeout(() => {
+    settle.timer = 0;
+    if (tasks.includes(task) && !document.hidden) checkPullRequestFeedback(task).then(() => window.hermitReviewHeader?.sync?.()).catch(report);
+  }, 4000);
+}
+// 병합 단추·'다시 확인'·PR 탭 열기: 그 작업의 PR을 지금 새로 읽어 돌려준다. 읽지 못하면 던진다.
+async function refreshPullRequest(task) {
+  await checkPullRequestFeedback(task);
+  const pr = runtime(task).pullRequest;
+  if (pr?.lookupFailed) throw new Error('PR 상태를 GitHub에서 확인하지 못했습니다. 네트워크와 gh 로그인을 확인하세요.');
+  return pr;
+}
+window.refreshPullRequest = refreshPullRequest;
+
+const pullTabOpen = () => { const panel = byId('results-panel'); return panel?.dataset.collapsed !== 'true' && panel?.dataset.review === 'github'; };
+
 // G3: 저장소당 gh pr list 1회로 열린 PR·CI·리뷰 상태를 모으고, headRefOid나 CI가 바뀐 작업만 상세 피드백을 조회한다.
-async function watchPullRequests() {
-  const rp = byId('results-panel');
-  // 새 화면은 왼쪽 카드와 실행 탭에서도 검사 결과를 보여 주므로 PR 탭이 아니어도 본다(저장소마다 한 번씩만 묻는다).
+// 주기 조회는 PR 탭을 보고 있거나 검사가 도는 PR이 있을 때만 한다(F8). force: 푸시·PR 탭 열기처럼 사람이 한 일 뒤의 한 번.
+async function watchPullRequests({ force = false } = {}) {
   const next = window.hermitUi?.isNext();
-  if (document.hidden || prWatchRunning || !appPreferences.watchPullRequests || (!next && (rp?.dataset.collapsed === 'true' || rp?.dataset.review !== 'github'))) return;
+  const { needsPullWatch, ciOf, mergeUnsettled } = window.hermitPullModel;
+  const tabOpen = pullTabOpen();
+  const watched = tasks.filter(item => openTasks.has(item.id) && item.cwd && (force || tabOpen || ciOf(runtime(item).pullRequest) === 'pending'));
+  if (document.hidden || prWatchRunning || !appPreferences.watchPullRequests) return;
+  if (!force && !needsPullWatch({ tabOpen, pulls: watched.map(item => runtime(item).pullRequest) })) return;
   prWatchRunning = true;
   try {
     const repoCache = new Map();
@@ -617,26 +651,29 @@ async function watchPullRequests() {
       if (!feedbackCache.has(key)) feedbackCache.set(key, api.githubPrFeedback(cwd));
       return feedbackCache.get(key);
     };
-    for (const task of tasks.filter(item => openTasks.has(item.id) && item.cwd)) {
+    for (const task of watched) {
       if (document.hidden || !appPreferences.watchPullRequests) break;
       const state = runtime(task);
       const repoData = await getRepoPrs(task.cwd);
       state.github = Boolean(repoData?.repository) && !repoData.error;
+      state.pullChecked = !repoData?.error;
       const branch = task.worktree?.branch || (next ? gitHeadFor(task.cwd)?.branch : null);
       if (next && !state.github) continue;
       const matched = branch ? (repoData?.pulls ?? []).find(pr => pr.headRefName === branch) : null;
       if (matched) {
         const prevSig = state.prSig;
         const nextSig = `${matched.number}:${matched.headRefOid}:${matched.ciState}:${matched.reviewDecision}`;
+        // 새 커밋이 올라왔으면 앞 커밋의 충돌 여부를 이어 쓰지 않는다.
+        const known = state.pullRequest?.number === matched.number ? state.pullRequest : {};
         state.pullRequest = {
-          ...(state.pullRequest?.number === matched.number ? state.pullRequest : {}),
+          ...known, ...(known.head === matched.headRefOid ? {} : { mergeable: '', mergeState: '' }), state: 'OPEN',
           number: matched.number, head: matched.headRefOid, title: matched.title, repository: repoData.repository,
           ciState: matched.ciState, reviewDecision: matched.reviewDecision, isDraft: matched.isDraft, url: matched.url
         };
         state.prSig = nextSig;
         updateTaskStatus(task);
         window.scheduleTerminalList?.();
-        if (prevSig !== nextSig) await checkPullRequestFeedback(task, lookupFeedback);
+        if (force || prevSig !== nextSig || mergeUnsettled(state.pullRequest)) await checkPullRequestFeedback(task, lookupFeedback);
       } else if (!branch) {
         await checkPullRequestFeedback(task, lookupFeedback);
       } else if (state.pullRequest) {
@@ -696,7 +733,7 @@ async function fixPullRequest(task) {
 let prRecheck = 0;
 function recheckPullRequests(delay = 4000) {
   clearTimeout(prRecheck);
-  prRecheck = setTimeout(() => watchPullRequests().catch(report), delay);
+  prRecheck = setTimeout(() => watchPullRequests({ force: true }).catch(report), delay);
 }
 document.addEventListener('hermit-agent-hook', event => {
   const { state, task } = event.detail ?? {};

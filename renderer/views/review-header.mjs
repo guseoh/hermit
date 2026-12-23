@@ -299,6 +299,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   function goPullRequest(task) {
     const pr = runtime(task).pullRequest;
+    if (pr) window.refreshPullRequest?.(task).catch(() => {}); // 지난 상태로 병합을 권하지 않게 새로 읽는다
     if (pr && window.openPullRequestTab && task.cwd) window.openPullRequestTab({ cwd: task.cwd, repository: pr.repository, number: pr.number, title: pr.title ?? '' });
     else if (pr) api.githubOpen(pr.repository, pr.number).catch(report);
     else openReview('github');

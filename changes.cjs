@@ -495,8 +495,22 @@ async function pullRequestMergeMethods(cwd) {
   } catch { return mergeMethods; }
 }
 
+const pullModel = () => import('./renderer/core/pull-model.mjs');
+const mergeFields = 'number,state,headRefOid,baseRefName,isDraft,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup';
+// 병합 직전의 PR을 GitHub에서 새로 읽는다. 충돌 여부는 물어본 뒤에야 셈하기 시작하므로 몇 번 더 묻는다.
+async function freshPull(root, repository, number, { run, wait }) {
+  const { normalizeCheck, pullFromFeedback, mergeUnsettled } = await pullModel();
+  for (let left = 3; ; left--) {
+    const view = JSON.parse(await run(root, repository, ['pr', 'view', String(number), '--json', mergeFields]));
+    const pull = pullFromFeedback({ number: view.number, state: view.state, head: view.headRefOid, base: view.baseRefName, isDraft: view.isDraft, mergeable: view.mergeable, mergeState: view.mergeStateStatus, reviewDecision: view.reviewDecision, checks: (view.statusCheckRollup ?? []).map(normalizeCheck), checksUnknown: !Array.isArray(view.statusCheckRollup) });
+    if (left <= 1 || pull.state !== 'OPEN' || !mergeUnsettled(pull)) return pull;
+    await wait(1500);
+  }
+}
+
 // PR 병합. 보호 규칙과 권한은 GitHub가 막는다(--admin·자동 병합은 쓰지 않는다). 화면에서 확인한 커밋과 다르면 병합하지 않고, 브랜치도 지우지 않는다.
-async function mergePullRequest(cwd, request) {
+// 화면의 판단은 오래됐을 수 있으므로 여기서 새로 읽어 같은 규칙(pull-model)으로 한 번 더 본다.
+async function mergePullRequest(cwd, request, { run = gh, wait = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
   const { number, method, head } = request ?? {};
   if (!Number.isSafeInteger(number) || number < 1) throw new Error('PR 번호를 확인하세요.');
   if (!mergeMethods.includes(method)) throw new Error('병합 방식을 확인하세요.');
@@ -505,9 +519,10 @@ async function mergePullRequest(cwd, request) {
   if (!root) throw new Error('Git 저장소가 아닙니다.');
   const repository = await githubRepository(root);
   if (!repository) throw new Error('GitHub origin을 확인할 수 없습니다.');
+  let blocker = '';
   try {
-    await gh(root, repository, ['pr', 'merge', String(number), '--' + method, '--match-head-commit', head]);
-    return { repository, number };
+    blocker = (await pullModel()).mergeBlocker(await freshPull(root, repository, number, { run, wait }), head);
+    if (!blocker) await run(root, repository, ['pr', 'merge', String(number), '--' + method, '--match-head-commit', head]);
   } catch (error) {
     if (error.code === 'ENOENT') throw new Error('GitHub CLI(gh)를 설치하면 PR을 병합할 수 있습니다.');
     const message = lastLines(error);
@@ -515,6 +530,8 @@ async function mergePullRequest(cwd, request) {
     if (/head (?:branch|commit|sha)|match/i.test(message) && /modified|mismatch|expected/i.test(message)) throw new Error('확인한 뒤에 새 커밋이 올라왔습니다. 검사를 다시 확인하세요.');
     throw new Error('PR을 병합하지 못했습니다.\n' + message);
   }
+  if (blocker) throw new Error('병합하지 않았습니다. ' + blocker);
+  return { repository, number };
 }
 
 // AI 커밋 메시지에 넘길 자료: staged diff(최대 60KB)와 최근 커밋 제목(형식·언어를 맞추기 위해).
@@ -689,15 +706,6 @@ async function ghApi(cwd, route) {
   })).stdout).flat();
 }
 
-const failedConclusions = new Set(['FAILURE', 'TIMED_OUT', 'STARTUP_FAILURE', 'ACTION_REQUIRED', 'CANCELLED', 'ERROR']);
-function normalizeCheck(entry) {
-  if (entry.__typename === 'StatusContext') {
-    return { name: entry.context, workflow: '', state: entry.state, failed: failedConclusions.has(entry.state), url: entry.targetUrl ?? '' };
-  }
-  const state = entry.status === 'COMPLETED' ? entry.conclusion ?? 'COMPLETED' : entry.status;
-  return { name: entry.name, workflow: entry.workflowName ?? '', state, failed: failedConclusions.has(state), url: entry.detailsUrl ?? '' };
-}
-
 // 현재 브랜치의 열린 PR 피드백. PR이 없으면 null.
 async function pullRequestFeedback(cwd) {
   const snapshot = await status(cwd);
@@ -709,18 +717,19 @@ async function pullRequestFeedback(cwd) {
     const found = JSON.parse(await gh(snapshot.root, repository, ['pr', 'list', '--head', snapshot.branch, '--state', 'open', '--limit', '1', '--json', 'number']));
     if (!found.length) return null;
     view = JSON.parse(await gh(snapshot.root, repository, ['pr', 'view', String(found[0].number), '--json',
-      'number,url,title,headRefOid,baseRefName,isDraft,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,reviews,comments']));
+      'number,url,title,state,headRefOid,baseRefName,isDraft,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,reviews,comments']));
   } catch (error) {
     if (error.code === 'ENOENT') throw new Error('GitHub CLI(gh)를 설치하면 PR 피드백을 확인할 수 있습니다.');
     if (/gh auth login|not logged|401|bad credentials/i.test(error.stderr ?? '')) throw new Error('터미널에서 gh auth login으로 로그인하세요.');
     throw new Error('PR 정보를 가져오지 못했습니다.');
   }
+  const { normalizeCheck } = await pullModel();
   const reviewComments = await ghApi(snapshot.root, 'repos/' + repository + '/pulls/' + view.number + '/comments').catch(() => []);
   return {
     repository, branch: snapshot.branch, number: view.number, url: view.url, title: view.title,
-    head: view.headRefOid, reviewDecision: view.reviewDecision ?? '',
+    state: view.state ?? '', head: view.headRefOid, reviewDecision: view.reviewDecision ?? '',
     base: view.baseRefName ?? '', isDraft: view.isDraft === true, mergeable: view.mergeable ?? '', mergeState: view.mergeStateStatus ?? '',
-    checks: (view.statusCheckRollup ?? []).map(normalizeCheck),
+    checks: (view.statusCheckRollup ?? []).map(normalizeCheck), checksUnknown: !Array.isArray(view.statusCheckRollup),
     reviews: (view.reviews ?? []).filter(review => review.body?.trim() || review.state === 'CHANGES_REQUESTED').map(review => ({
       id: review.id, author: review.author?.login ?? '', state: review.state, body: review.body ?? '', at: review.submittedAt
     })),
@@ -837,4 +846,4 @@ async function verifyProfile(shell, cwd, command, expected) {
 
 module.exports = { git, gh, githubRepository, mergedPullRequestFor, reviewTarget, publishReview, sourceFile, treeReport, verifyProfile, repositoryPaths, listFiles, status, diff, pullRequests, pullDetails, fileHistory, lineBlame, commitDetails, worktrees, createWorktree,
   createTaskWorktree, removeWorktree, stage, unstage, stageAll, commit, push,
-  pullRequestDraft, createPullRequest, pullRequestMergeMethods, mergePullRequest, commitContext, pullRequestContext, pullRequestFeedback, failedCheckLog, normalizeCheck };
+  pullRequestDraft, createPullRequest, pullRequestMergeMethods, mergePullRequest, commitContext, pullRequestContext, pullRequestFeedback, failedCheckLog };

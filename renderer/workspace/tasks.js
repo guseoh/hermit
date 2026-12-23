@@ -150,7 +150,7 @@ function setReview(mode, manual = true) {
   if (mode === 'search') requestAnimationFrame(() => byId('search-query').focus());
   if (mode === 'changes') refreshGit();
   else document.body.classList.remove('diff-wide');
-  if (mode === 'github') refreshGitHub();
+  if (mode === 'github') { refreshGitHub(); window.recheckPullRequests?.(300); }
 }
 
 function openReview(mode) {

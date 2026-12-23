@@ -3,7 +3,7 @@
 import { el, icon, morphChildren } from '../ui/morph.mjs';
 import { spanText, toolText } from '../core/side-model.mjs';
 import { verificationLine } from './review-header.mjs';
-import { conflictPrompt, mergeMethodNames, pullStep } from '../core/pull-model.mjs';
+import { conflictPrompt, mergeBlocker, mergeMethodNames, pullStep } from '../core/pull-model.mjs';
 
 const ago = at => (Number.isFinite(at) ? spanText(Date.now() - at, { ago: true }) : '');
 const box = (id, title, extra, ...body) => el('section', { class: 'rp-box', data: { key: id } }, el('h3', {}, title, extra ? el('small', {}, extra) : null), ...body);
@@ -58,6 +58,8 @@ export function mergeBox(item, { stale = false } = {}) {
     if (opinions && step.act !== 'pr-fix') rows.push(line('waiting', `아직 보내지 않은 리뷰 의견 ${opinions}개`, el('button', { class: 'nx-btn', data: { act: 'pr-fix' } }, '붙여넣기')));
   } else if (runtime(task).mergedPull) rows.push(line('done', `PR #${runtime(task).mergedPull} 병합함`));
   // GitHub 저장소가 아니거나 gh가 없으면 PR 이야기를 꺼내지 않는다.
+  // 아직 묻지 않은 것을 'PR 없음'이라고 하지 않는다.
+  else if (runtime(task).github !== false && !runtime(task).pullChecked) rows.push(line('idle', 'PR 아직 확인 안 함', el('button', { class: 'nx-btn', data: { act: 'pr-check' } }, '확인')));
   else rows.push(runtime(task).github === false ? line('idle', '변경을 살펴보고 커밋', el('button', { class: 'nx-btn', data: { act: 'commit' } }, '변경 보기')) : line('idle', 'PR 없음', el('button', { class: 'nx-btn', data: { act: 'commit' } }, '커밋하고 PR')));
   const notes = window.hermitReviewHeader?.facts?.(item) ?? [];
   return box('merge', '병합까지', null, rows, notes.length ? el('div', { class: 'rp-facts' }, notes) : null);
@@ -73,15 +75,21 @@ export function handleRunAct(event, item, redraw) {
   else if (act === 'commit') setReview('changes');
   else if (act === 'pr-fix') { button.disabled = true; fixPullRequest(item.task).catch(window.report).finally(redraw); }
   else if (act === 'pr-conflict') window.ptyBridge.pasteToActiveTerminal(conflictPrompt(runtime(item.task).pullRequest), { pane: item.pane, label: '충돌 풀기' }).catch(window.report);
+  else if (act === 'pr-check') { button.disabled = true; window.refreshPullRequest(item.task).catch(window.report).finally(() => { button.disabled = false; redraw(); }); }
   else if (act === 'pr-merge') mergePull(item.task, button, redraw).catch(window.report);
 }
 
 // 병합은 되돌리기 어려운 바깥 일이라 방식을 고른 뒤 늘 한 번 더 묻는다.
 async function mergePull(task, button, redraw) {
-  const pr = runtime(task).pullRequest;
+  const reviewed = runtime(task).pullRequest?.head;
   button.disabled = true;
-  let methods;
-  try { methods = await window.workbench.githubMergeMethods(task.cwd); } finally { button.disabled = false; }
+  let methods, pr;
+  try {
+    pr = await window.refreshPullRequest(task);
+    const blocker = pr ? mergeBlocker(pr, reviewed) : '이 브랜치에 열린 PR이 없습니다.';
+    if (blocker) { redraw(); window.toast?.('병합하지 않았습니다. ' + blocker, { kind: 'warn', timeout: 8000 }); return; }
+    methods = await window.workbench.githubMergeMethods(task.cwd);
+  } finally { button.disabled = false; }
   const run = async method => {
     if (!await window.confirmAction({ title: '이 PR을 병합할까요?', target: `${pr.repository} #${pr.number}\n${pr.title}`, result: `${pr.base || '기준 브랜치'}에 ${mergeMethodNames[method]}합니다.`, note: '되돌리려면 되돌리는 PR을 새로 만들어야 합니다. 브랜치와 worktree는 지우지 않습니다.', confirmLabel: '병합' })) return;
     await window.workbench.githubPrMerge(task.cwd, { number: pr.number, method, head: pr.head });

@@ -217,18 +217,6 @@ async function gitStashAction(cwd, action, ref) {
   return { ok: true };
 }
 
-function summarizeRollup(rollup) {
-  const items = Array.isArray(rollup) ? rollup : [];
-  if (!items.length) return 'none';
-  let pending = false;
-  for (const item of items) {
-    const state = String(item.conclusion ?? item.state ?? item.status ?? '').toUpperCase();
-    if (['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE'].includes(state)) return 'fail';
-    if (['PENDING', 'IN_PROGRESS', 'QUEUED', 'EXPECTED', 'WAITING'].includes(state)) pending = true;
-  }
-  return pending ? 'pending' : 'pass';
-}
-
 async function gitRepoPrs(cwd) {
   const repository = await githubRepository(cwd);
   if (!repository) return { repository: null, pulls: [] };
@@ -238,6 +226,7 @@ async function gitRepoPrs(cwd) {
       'number,title,headRefName,headRefOid,reviewDecision,statusCheckRollup,isDraft,url'
     ]);
     const list = JSON.parse(raw || '[]');
+    const { normalizeCheck, rollupChecks } = await import('../../renderer/core/pull-model.mjs');
     return {
       repository,
       pulls: list.map(pr => ({
@@ -246,7 +235,7 @@ async function gitRepoPrs(cwd) {
         headRefName: pr.headRefName,
         headRefOid: pr.headRefOid,
         reviewDecision: pr.reviewDecision || '',
-        ciState: summarizeRollup(pr.statusCheckRollup),
+        ciState: rollupChecks(Array.isArray(pr.statusCheckRollup) ? pr.statusCheckRollup.map(normalizeCheck) : null),
         isDraft: !!pr.isDraft,
         url: pr.url
       }))
@@ -547,6 +536,5 @@ module.exports.gitShortstat = gitShortstat;
 module.exports.gitProjectSummary = gitProjectSummary;
 module.exports.parsePorcelainV2Status = parsePorcelainV2Status;
 module.exports.parseShortstat = parseShortstat;
-module.exports.summarizeRollup = summarizeRollup;
 module.exports.gitApplyPatch = gitApplyPatch;
 module.exports.checkPatch = checkPatch;

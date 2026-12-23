@@ -1,6 +1,9 @@
 // P3의 순수 계산: 관제 시간 띠·탭 묶기·여러 작업에 보내기·PR 다음 단계.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const load = name => import('../renderer/core/' + name + '.mjs');
 const NOW = new Date(2026, 11, 23, 15, 7, 0).getTime();
 const min = value => NOW - value * 60000;
@@ -72,7 +75,7 @@ test('PR 다음 한 단계: 앱의 검사 이름과 GitHub의 이름을 모두 �
   assert.deepEqual(ciTag({ ciState: 'fail' }), ['검사 실패', 'failed']);
   assert.equal(rollupChecks([{ state: 'SUCCESS' }, { state: 'IN_PROGRESS' }]), 'pending');
   const step = pr => pullStep({ number: 7, ...pr });
-  assert.deepEqual([step({ ciState: 'fail', failed: ['test'] }).act, step({ ciState: 'pass', mergeable: 'CONFLICTING' }).act, step({ ciState: 'pass', mergeState: 'CLEAN' }).act, step({ ciState: 'pending' }).act], ['pr-fix', 'pr-conflict', 'pr-merge', 'pr']);
+  assert.deepEqual([step({ ciState: 'fail', failed: ['test'] }).act, step({ ciState: 'pass', mergeable: 'CONFLICTING' }).act, step({ ciState: 'pass', mergeable: 'MERGEABLE', mergeState: 'CLEAN' }).act, step({ ciState: 'pending' }).act], ['pr-fix', 'pr-conflict', 'pr-merge', 'pr']);
   // 보호 규칙·초안·모르는 상태에서는 병합을 권하지 않는다.
   for (const pr of [{ ciState: 'pass', mergeState: 'BLOCKED' }, { ciState: 'pass', isDraft: true }, {}]) assert.notEqual(step(pr).act, 'pr-merge');
   assert.equal(pullStep({ number: 7, ciState: 'fail' }, { sent: true }).label, '다시 붙여넣기');
@@ -80,6 +83,67 @@ test('PR 다음 한 단계: 앱의 검사 이름과 GitHub의 이름을 모두 �
   assert.equal(next.ciState, 'fail');
   assert.deepEqual(next.failed, ['test']);
   assert.equal(pullFromFeedback(null), null);
+});
+
+test('F1: 모르는 검사·병합 상태와 끝난 PR에는 병합을 권하지 않는다', async () => {
+  const { mergeBlocker, needsPullWatch, normalizeCheck, pullStep, rollupChecks } = await load('pull-model');
+  // gh는 도는 검사의 conclusion을 빈 글자로 준다. 예전에는 이것을 통과로 셌다.
+  const roll = entries => rollupChecks(entries.map(normalizeCheck));
+  assert.equal(roll([{ __typename: 'CheckRun', status: 'IN_PROGRESS', conclusion: '' }]), 'pending');
+  assert.equal(roll([{ __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'SUCCESS' }, { __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'SKIPPED' }]), 'pass');
+  for (const entry of [{ __typename: 'CheckRun', status: 'COMPLETED', conclusion: '' }, { __typename: 'StatusContext', state: 'UNKNOWN' }, { __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'STALE' }, {}]) assert.equal(roll([entry]), 'unknown', JSON.stringify(entry));
+  assert.equal(rollupChecks(null), 'unknown');
+  assert.equal(rollupChecks([]), 'none');
+
+  const clean = { number: 7, state: 'OPEN', head: 'a', ciState: 'pass', mergeable: 'MERGEABLE', mergeState: 'CLEAN' };
+  assert.equal(pullStep(clean).act, 'pr-merge');
+  assert.equal(pullStep({ ...clean, mergeState: 'HAS_HOOKS' }).act, 'pr-merge');
+  assert.equal(pullStep({ ...clean, ciState: 'none' }).label, '검사 없이 병합');
+  const blocked = [{ mergeable: 'UNKNOWN' }, { mergeable: '' }, { mergeState: 'UNKNOWN' }, { mergeState: '' }, { mergeState: 'NEW_STATE' }, { mergeState: 'UNSTABLE' }, { mergeState: 'BLOCKED' }, { mergeState: 'BEHIND' }, { mergeState: 'DIRTY' },
+    { mergeable: 'CONFLICTING' }, { state: 'MERGED' }, { state: 'CLOSED' }, { isDraft: true }, { ciState: 'unknown' }, { ciState: 'pending' }, { ciState: 'fail' }, { reviewDecision: 'CHANGES_REQUESTED' }, { reviewDecision: 'REVIEW_REQUIRED' }, { lookupFailed: true }];
+  for (const change of blocked) {
+    assert.notEqual(pullStep({ ...clean, ...change }).act, 'pr-merge', JSON.stringify(change));
+    assert.notEqual(mergeBlocker({ ...clean, ...change }, 'a'), '', JSON.stringify(change));
+  }
+  assert.match(pullStep({ ...clean, mergeable: 'UNKNOWN', mergeState: 'UNKNOWN' }).text, /충돌 확인 중/);
+  assert.match(pullStep({ ...clean, state: 'MERGED', ciState: 'fail' }).text, /이미 병합됨/, '끝난 PR은 지난 검사 결과에 가려지지 않는다');
+  assert.equal(mergeBlocker(clean, 'a'), '');
+  assert.match(mergeBlocker({ ...clean, head: 'b' }, 'a'), /새 커밋/);
+  assert.notEqual(mergeBlocker({ ...clean, state: '' }, 'a'), '');
+
+  // F8: PR 탭을 닫았고 도는 검사가 없으면 주기 조회를 하지 않는다.
+  assert.equal(needsPullWatch({ tabOpen: false, pulls: [clean, null, { ciState: 'fail' }] }), false);
+  assert.equal(needsPullWatch({ tabOpen: true }), true);
+  assert.equal(needsPullWatch({ tabOpen: false, pulls: [{ ciState: 'pending' }] }), true);
+});
+
+test('F1: 병합 직전에 PR을 새로 읽고, 달라졌으면 GitHub에 병합을 요청하지 않는다', async t => {
+  const { execFileSync } = require('node:child_process');
+  const { mergePullRequest } = require('../changes.cjs');
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-merge-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  execFileSync('git', ['init', '-q'], { cwd });
+  execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/a/b.git'], { cwd });
+  const head = 'a'.repeat(40);
+  const view = { number: 7, state: 'OPEN', headRefOid: head, baseRefName: 'main', isDraft: false, mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', reviewDecision: '', statusCheckRollup: [{ __typename: 'CheckRun', name: 'ci', status: 'COMPLETED', conclusion: 'SUCCESS' }] };
+  const attempt = async (...views) => {
+    const calls = [];
+    const run = async (_root, _repository, args) => { calls.push(args); return args[1] === 'view' ? JSON.stringify({ ...view, ...views[Math.min(calls.length, views.length) - 1] }) : ''; };
+    let error = '';
+    await mergePullRequest(cwd, { number: 7, method: 'squash', head }, { run, wait: async () => {} }).catch(e => { error = e.message; });
+    return { error, merges: calls.filter(args => args[1] === 'merge'), views: calls.filter(args => args[1] === 'view').length };
+  };
+  const good = await attempt({});
+  assert.equal(good.error, '');
+  assert.deepEqual(good.merges, [['pr', 'merge', '7', '--squash', '--match-head-commit', head]]);
+  // 처음에는 UNKNOWN이다가 다시 물으면 답이 오는 정상 경로
+  const settled = await attempt({ mergeable: 'UNKNOWN', mergeStateStatus: 'UNKNOWN' }, {});
+  assert.deepEqual([settled.error, settled.merges.length, settled.views], ['', 1, 2]);
+  for (const change of [{ headRefOid: 'b'.repeat(40) }, { state: 'MERGED' }, { state: 'CLOSED' }, { mergeable: 'UNKNOWN', mergeStateStatus: 'UNKNOWN' }, { mergeStateStatus: 'UNSTABLE' }, { statusCheckRollup: null }, { statusCheckRollup: [{ __typename: 'CheckRun', status: 'QUEUED', conclusion: '' }] }]) {
+    const result = await attempt(change);
+    assert.equal(result.merges.length, 0, JSON.stringify(change));
+    assert.match(result.error, /병합하지 않았습니다/);
+  }
 });
 
 test('PR 병합 요청은 번호·방식·커밋을 확인한 뒤에만 GitHub로 간다', async () => {
