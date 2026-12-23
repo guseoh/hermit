@@ -15,6 +15,7 @@ import { noteLateResult, normalizeLateResults, verifyResult } from './verify-res
 import { attemptId } from '../core/ids.mjs';
 import { agentOutcome } from '../core/step-end.mjs';
 import { STEP_NAMES, stepName } from '../core/state-names.mjs';
+import { canDismiss, pruneDismissed, runDismissKey } from '../core/run-attention.mjs';
 
 export const STEP_KINDS = ['agent', 'verify', 'parallel'];
 const RUN_STATUSES = ['pending', 'running', 'awaiting_gate', 'awaiting_choice', 'interrupted', 'completed', 'failed', 'aborted'];
@@ -325,6 +326,7 @@ export function normalizeSavedRun(raw) {
     retries: Number.isInteger(raw.retries) ? raw.retries : 0,
     retry: raw.retry && typeof raw.retry === 'object' ? raw.retry : null,
     status: RUN_STATUSES.includes(raw.status) ? raw.status : 'interrupted',
+    ...(typeof raw.dismissed === 'string' ? { dismissed: raw.dismissed.slice(0, 120) } : {}),
     currentIndex,
     createdAt: Number(raw.createdAt) || Date.now(),
     updatedAt: Number(raw.updatedAt) || Date.now(),
@@ -694,6 +696,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   function notify(record, { save: persist = true } = {}) {
     record.run.updatedAt = Date.now();
+    pruneDismissed(record.run);
     // 타임라인: 직전 알림 뒤 바뀐 실행·단계 상태를 사건으로 남긴다.
     noteEvents(record.run, record.lastState, record.run.updatedAt);
     record.lastState = stateOf(record.run);
@@ -1511,8 +1514,18 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     set: value => localStorage.setItem(presetStoreKey, JSON.stringify(normalizePresetStore(value)))
   };
 
+  // 끊긴 실행을 이어 갈 생각이 없을 때: '기다리는 일'에서 내리고 기록에는 끊김으로 남긴다.
+  function dismiss(runId) {
+    const record = recordOf(runId);
+    if (!record || !canDismiss(record.run)) return false;
+    record.run.dismissed = runDismissKey(record.run);
+    notify(record);
+    return true;
+  }
+
   window.hermitOrchestrator = {
     startRun,
+    dismiss,
     abortRun,
     confirmAbort,
     stopStep,

@@ -8,7 +8,9 @@ import {
   createDagRun, nextRunnable, applyNodeEvent, rerunNode, dependencyBranches, integrationBranches, dagProgress,
   normalizeNode, NODE_STATUSES, BLOCKED_REASONS, MAX_PARALLEL, addCliNode, addRepair
 } from '../core/dag.mjs';
-import { createAutoRepairState, normalizeRepairLimit, repairAfterFailure } from '../core/auto-repair.mjs';
+import { createAutoRepairState, normalizeRepairLimit, repairAfterFailure, repairStopText } from '../core/auto-repair.mjs';
+import { blockedInfo } from '../core/blocked-reasons.mjs';
+import { canDismiss, pruneDismissed, runDismissKey } from '../core/run-attention.mjs';
 import { outOfScope } from '../core/scope-glob.mjs';
 import { attemptId } from '../core/ids.mjs';
 import { agentOutcome, nodeEndEvent } from '../core/step-end.mjs';
@@ -82,13 +84,13 @@ export function buildReceipt(run, node, { contract = null, startedAt = null, end
   };
 }
 
-const blockedText = node => ({
-  conflict: `충돌 · 파일 ${node.conflictFiles?.length ?? 0}개 · 직접 해결 필요`,
-  uncommitted: '커밋하지 않은 변경이 있음',
-  scope: `범위 밖 파일 ${node.scopeViolations?.length ?? 0}개`,
-  'provider-unavailable': node.error || '담당 CLI를 쓸 수 없음',
-  gate: '시작 승인 대기'
-})[node.blockedReason] ?? '막힘';
+const blockedText = node => blockedInfo(node).label;
+// 검증 결과는 무엇을 검사했는지(커밋·트리)까지 남겨야 다시 켠 뒤에도 낡은 통과를 가려낸다.
+const shaText = value => (shaPattern.test(value ?? '') ? value : null);
+const savedVerifyResult = raw => (raw && typeof raw === 'object' ? {
+  profile: text(raw.profile, 80), verdict: text(raw.verdict, 20), durationMs: Number(raw.durationMs) || null,
+  headSha: shaText(raw.headSha), treeHash: shaText(raw.treeHash), at: Number(raw.at) || null, stale: raw.stale === true, ...(raw.simulated === true ? { simulated: true } : {})
+} : null);
 
 // 왼쪽 줄·리드 보고의 한 줄.
 export function nodeSummaryLine(node) {
@@ -135,7 +137,7 @@ export function normalizeSavedDagRun(raw) {
       diffstat: item.diffstat && typeof item.diffstat === 'object' ? { add: item.diffstat.add | 0, del: item.diffstat.del | 0, files: item.diffstat.files | 0 } : null,
       conflictFiles: files(item.conflictFiles),
       scopeViolations: files(item.scopeViolations),
-      verifyResult: item.verifyResult && typeof item.verifyResult === 'object' ? { profile: text(item.verifyResult.profile, 80), verdict: text(item.verifyResult.verdict, 20), durationMs: Number(item.verifyResult.durationMs) || null } : null,
+      verifyResult: savedVerifyResult(item.verifyResult),
       assignment: item.assignment && typeof item.assignment === 'object' ? { ...item.assignment } : null,
       failedProviders: Array.isArray(item.failedProviders) ? item.failedProviders.filter(id => ['claude', 'codex', 'agy'].includes(id)).slice(0, 3) : [],
       error: text(item.error, 1000),
@@ -165,6 +167,7 @@ export function normalizeSavedDagRun(raw) {
     levels: Array.isArray(raw.levels) ? raw.levels.map(level => (Array.isArray(level) ? level.filter(id => ids.has(id)) : [])) : [order],
     exclusive: Array.isArray(raw.exclusive) ? raw.exclusive.filter(pair => Array.isArray(pair) && pair.length === 2 && pair.every(id => ids.has(id))) : [],
     status: RUN_STATUSES.includes(raw.status) ? raw.status : 'interrupted',
+    ...(typeof raw.dismissed === 'string' ? { dismissed: raw.dismissed.slice(0, 120) } : {}),
     integration: raw.integration && typeof raw.integration === 'object' ? {
       status: ['ready', 'conflict', 'merged', 'kept', 'pr'].includes(raw.integration.status) ? raw.integration.status : 'ready',
       worktreeId: typeof raw.integration.worktreeId === 'string' ? raw.integration.worktreeId : null,
@@ -250,6 +253,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   function notify(record, { save = true } = {}) {
     record.run.updatedAt = Date.now();
+    pruneDismissed(record.run);
     // 같은 실행의 저장은 차례로 한다(run.json.tmp 이름 바꾸기가 겹치면 ENOENT). 지운 실행은 더 저장하지 않는다.
     if (save && api.pipelineSave && !record.removed) {
       const snapshot = structuredClone(record.run);
@@ -295,14 +299,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   // 검증이 실패한 노드에 고침 단계를 더한다(계획을 승인할 때 고른 횟수까지). 시작은 사용자가 승인한다.
   function autoRepair(record) {
     if (record.removed || record.saveFailed || !record.run.repairLimit) return;
-    const done = repairAfterFailure(record.run);
-    if (!done) return;
+    // 함께 실패한 단계도 한도 안에서 차례로 본다. 한 번 본 실패는 표시해 두므로 되풀이하지 않는다.
+    const results = [];
+    for (let done; (done = repairAfterFailure(record.run));) results.push(done);
+    if (!results.length) return;
     notify(record);
-    if (done.action === 'repair-node-added') {
-      schedule(record);
+    if (results.some(done => done.action === 'repair-node-added')) schedule(record);
+    for (const done of results) {
+      if (done.action !== 'repair-node-added') { window.toast?.(repairStopText(done, record.run.repairLimit), { kind: 'warn', timeout: 8000 }); continue; }
       window.notifyEvent?.({ title: `'${done.title}' 검증 실패, 고침 단계를 더했습니다`, body: '시작하려면 승인하세요.', kind: 'warn', eventKey: `repair:${record.run.id}:${done.repairNodeId}`,
         action: { label: '보기', run: () => window.hermitDagView?.show?.(record.run.id) } });
-    } else window.toast?.(`'${done.title}' 검증이 또 실패해 더 고치지 않고 멈췄습니다. 직접 확인하세요.`, { kind: 'warn', timeout: 8000 });
+    }
   }
 
   function failNode(record, node, attempt, error) {
@@ -804,6 +811,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     reassign,
     assignmentLabel,
     abortRun,
+    dismiss: runId => { const record = recordOf(runId); if (!record || !canDismiss(record.run)) return false; record.run.dismissed = runDismissKey(record.run); notify(record); return true; },
     addCliNode: addCliNodeTo,
     mergeIntoBase,
     createRunPullRequest,

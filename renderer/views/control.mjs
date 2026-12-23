@@ -8,6 +8,7 @@ import { el, icon, morphChildren } from '../ui/morph.mjs';
 import { controlCounts, controlViews, longestWait, normalizeControlView, runBlocks, runTitle, runWhere, shownRuns, stepNote, stepState, stepTime, taskBlocks, timeTicks } from '../core/control-model.mjs';
 import { spanText, statusOf } from '../core/side-model.mjs';
 import { stepsOf } from '../core/task-graph.mjs';
+import { runSummary, stepGlyph } from '../core/run-attention.mjs';
 import { formatEvidence } from '../agents/orchestrator.mjs';
 import { agentsBoardPart } from './agents-board.mjs';
 import { orchestrationPart } from './orchestration.mjs';
@@ -22,6 +23,7 @@ const side = () => window.hermitSidePanel;
 const isOpen = () => Boolean(tab?.workArea && panelTree.contains(tab.host));
 const isVisible = () => isOpen() && !document.hidden && !tab.host.hidden && tab.workArea.current === tab;
 const allRuns = () => [...(window.hermitOrchestrator?.getRuns?.() ?? []).map(run => ({ run, dag: false })), ...(window.hermitDag?.getRuns?.() ?? []).map(run => ({ run, dag: true }))];
+const glyphOf = state => window.hermitGlyphs?.stateIconSvg(state, { size: 12 }) ?? '';
 const stateGlyph = state => window.hermitGlyphs?.stateIconSvg({ done: 'done', fail: 'failed', work: 'working', wait: 'waiting' }[state] ?? 'idle', { size: 12 }) ?? '';
 
 // ── 머리 ────────────────────────────────────────────────────────────────
@@ -59,10 +61,10 @@ function stepCard(run, dag, steps, index, items) {
   const record = item ? side().runOf(item) : null;
   const note = stepNote(step, { previous: steps[index - 1] ?? null, gated: gateOf(run, dag, index), facts: { now: item ? side().nowText(item) : '', files: record?.files?.length ?? 0, verify: step.kind === 'verify' ? verifyText(raw) : '' } });
   const time = stepTime(step);
-  const words = { done: stateName('done'), fail: stateName('failed'), wait: '기다림' }[state] ?? '';
+  const words = { done: stateName('done'), fail: stateName('failed'), wait: step.blocked?.approval ? stateName('approval') : step.blocked?.input ? stateName('input') : stateName('blocked') }[state] ?? '';
   return el('button', { class: 'ct-step', data: { key, act: 'step', state }, disabled: !step.taskId, title: [step.title, note].filter(Boolean).join('\n') },
     el('span', { class: 'ct-step-head' }, step.kind === 'verify' ? icon('list-checks') : side().mark(step.provider, { size: 15 }), el('strong', {}, `${index + 1}. ${step.title}`),
-      state === 'idle' ? null : el('span', { class: 'ct-step-state' }, stateGlyph(state), [words, time].filter(Boolean).join(' '))),
+      state === 'idle' ? null : el('span', { class: 'ct-step-state' }, glyphOf(stepGlyph(step)), [words, time].filter(Boolean).join(' '))),
     el('span', { class: 'ct-step-note' }, note));
 }
 function runActions(run, dag) {
@@ -125,13 +127,12 @@ function itemRow(item) {
 function runRow({ run, dag }) {
   const key = 'flow:' + run.id;
   entries.set(key, { run, dag });
-  const steps = stepsOf(run), active = steps.find(step => ['work', 'wait', 'fail'].includes(stepState(step)));
-  const state = !active ? 'idle' : { work: 'working', wait: 'waiting', fail: 'failed' }[stepState(active)];
+  const { state, text, next } = runSummary(run);
   const started = run.startedAt ?? run.createdAt;
   return el('div', { class: 'ct-row', role: 'listitem', data: { key, state } },
-    el('button', { class: 'ct-name', data: { act: 'run-record' }, title: runTitle(run) }, icon('workflow'), el('span', {}, el('strong', {}, runTitle(run)), el('small', {}, active ? active.title : runWhere(run)))),
+    el('button', { class: 'ct-name', data: { act: 'run-record' }, title: [runTitle(run), text, next].filter(Boolean).join('\n') }, icon('workflow'), el('span', {}, el('strong', {}, runTitle(run)), el('small', {}, text))),
     laneNode(runBlocks(run), `${runTitle(run)}의 최근 한 시간`),
-    el('span', { class: 'ct-end', data: { state } }, active ? stateGlyph(stepState(active)) : null, Number.isFinite(started) ? spanText(Date.now() - started) : ''));
+    el('span', { class: 'ct-end', data: { state } }, state === 'idle' ? null : glyphOf(state), Number.isFinite(started) ? spanText(Date.now() - started) : ''));
 }
 function projectNodes(group, runs) {
   const owned = runs.filter(({ run }) => group.items.some(item => stepsOf(run).some(step => step.taskId === item.task?.id)));

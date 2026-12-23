@@ -3,6 +3,7 @@
 // 누름은 #side-next 하나에서 위임으로 받는다(다시 그려도 단추가 끊기지 않게).
 import { el, icon, morphChildren } from '../ui/morph.mjs';
 import { applyOrder, askText, groupByStatus, lanePercents, laneSegments, laneText, matches, moveKey, normalizeSidePrefs, nowText, pickDensity, recentGroups, rowTitle, runSettled, sideViews, spanText, splitIdle, statusOf, toolText } from '../core/side-model.mjs';
+import { attentionLabel, runNeeds, runSummary, stepGlyph } from '../core/run-attention.mjs';
 import { stepsOf } from '../core/task-graph.mjs';
 import { createProjectSummaryScheduler } from '../core/sidebar-model.mjs';
 import { sameFolderWorking } from '../core/control-model.mjs';
@@ -128,20 +129,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const stageState = step => (step.status === 'done' || step.status === 'skipped' ? 'done' : step.status === 'failed' ? 'fail' : step.status === 'running' || step.status === 'verifying' ? 'work' : step.status === 'blocked' ? 'wait' : 'idle');
   function pipeline(run, items, { dag = false } = {}) {
     const steps = stepsOf(run);
-    const done = steps.filter(step => stageState(step) === 'done').length;
-    const active = steps.find(step => ['work', 'wait', 'fail'].includes(stageState(step)));
-    const finished = ['completed', 'failed', 'aborted'].includes(run.status);
     const name = String(run.goal ?? '').split(/\r?\n/, 1)[0].slice(0, 80) || run.presetName || '파이프라인';
-    const where = active ? `${steps.indexOf(active) + 1}/${steps.length} ${active.title}` : `${done}/${steps.length}`;
-    const text = active ? where + (stageState(active) === 'work' ? ' 중' : stageState(active) === 'fail' ? ' 실패' : ' 승인 대기') : run.status === 'completed' ? '완료' : run.status === 'aborted' ? '중단함' : where;
+    const { state, text, next } = runSummary(run);
     const key = 'run:' + run.id;
     rows.set(key, { run, dag, items });
     const open = !stagesClosed.has(run.id);
-    const state = finished ? (run.status === 'completed' ? 'done' : 'failed') : active && stageState(active) === 'fail' ? 'failed' : active && stageState(active) === 'wait' ? 'waiting' : 'working';
     const started = run.startedAt ?? run.createdAt ?? null;
     const box = el('div', { class: 'sn-run', role: 'listitem', data: { key, state, pipelineGroup: run.id } },
       el('div', { class: 'sn-row', data: { shape: 'normal', state } },
-        el('button', { class: 'sn-row-main', data: { act: 'run' }, 'aria-expanded': String(open), title: name + '\n누르면 단계를 펼치거나 접습니다', 'aria-label': `${name}, ${text}` },
+        el('button', { class: 'sn-row-main', data: { act: 'run' }, 'aria-expanded': String(open), title: [name, text, next, '누르면 단계를 펼치거나 접습니다'].filter(Boolean).join('\n'), 'aria-label': `${name}, ${text}` },
           el('span', { class: 'sn-mark' }, icon('workflow')),
           el('span', { class: 'sn-body' }, el('span', { class: 'sn-name' }, name),
             el('span', { class: 'sn-steps' }, el('span', {}, text), steps.map(step => el('b', { data: { k: stageState(step) }, title: step.title })))),
@@ -155,10 +151,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       rows.set(stepKey, { item, run, dag, step });
       const work = item ? runOf(item) : null;
       box.append(el('div', { class: 'sn-row sn-stage', data: { key: stepKey, shape: 'stage', state: stageState(step), current: item && isCurrent(item) ? true : null, terminalRow: item?.id ?? null } },
-        el('button', { class: 'sn-row-main', data: { act: item ? 'go' : 'run-open' }, 'aria-label': `${step.title}, ${window.hermitStateNames.stateName(stageState(step) === 'work' ? 'working' : stageState(step) === 'fail' ? 'failed' : stageState(step) === 'done' ? 'done' : 'approval')}` },
+        el('button', { class: 'sn-row-main', data: { act: item ? 'go' : 'run-open' }, 'aria-label': `${step.title}, ${step.blocked?.label ?? window.hermitStateNames.stateName(stepGlyph(step))}`, title: [step.title, step.blocked?.label, step.blocked?.next].filter(Boolean).join('\n') },
           el('span', { class: 'sn-mark' }, step.kind === 'verify' ? icon('list-checks') : mark(step.provider || item?.agent || 'custom')),
-          el('span', { class: 'sn-body' }, el('span', { class: 'sn-name' }, step.title, item && stageState(step) === 'work' ? el('small', {}, nowText(item, work)) : null)),
-          item ? whenEl(item) : el('span', { class: 'sn-when', data: { state: stageState(step) === 'fail' ? 'failed' : stageState(step) === 'done' ? 'done' : 'working' } }, window.hermitGlyphs?.stateIconSvg(stageState(step) === 'fail' ? 'failed' : stageState(step) === 'done' ? 'done' : 'working', { size: 12 }))),
+          el('span', { class: 'sn-body' }, el('span', { class: 'sn-name' }, step.title, step.blocked && !step.blocked.approval ? el('small', {}, step.blocked.label) : item && stageState(step) === 'work' ? el('small', {}, nowText(item, work)) : null)),
+          item ? whenEl(item) : el('span', { class: 'sn-when', data: { state: stepGlyph(step) } }, window.hermitGlyphs?.stateIconSvg(stepGlyph(step), { size: 12 }))),
         item ? el('button', { class: 'nx-icon sn-more', data: { act: 'more' }, title: step.title + ' 메뉴', 'aria-label': step.title + ' 메뉴', 'aria-haspopup': 'menu' }, icon('more')) : null));
     }
     return box;
@@ -362,8 +358,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
   function needEntries(all) {
     const found = window.hermitSidebarModel.collectNeedsYouItems(all, window.hermitDag?.runs?.() ?? window.hermitDag?.getRuns?.() ?? []).items;
-    const flows = (window.hermitOrchestrator?.getRuns?.() ?? []).filter(run => ['awaiting_gate', 'awaiting_choice'].includes(run.status))
-      .map(run => ({ key: 'flow:' + run.id + ':' + run.currentIndex + ':' + run.status, kind: 'blocked', at: run.updatedAt ?? 0, title: String(run.goal ?? '').split(/\r?\n/, 1)[0].slice(0, 60) || run.presetName, summary: window.hermitOrchestrator.statusText(run), item: null, flow: run }));
+    const runs = [...(window.hermitOrchestrator?.getRuns?.() ?? []), ...(window.hermitDag?.getRuns?.() ?? [])];
+    // 실행 단위로 기다리는 일: 승인·고르기·끊김·합친 결과. DAG의 막힌 단계는 found에 단계마다 있다.
+    const flows = runNeeds(runs).map(entry => (entry.dag ? { ...entry, dagRun: entry.run } : { ...entry, flow: entry.run }));
     return [...flows, ...found];
   }
   function needRow(entry) {
@@ -375,6 +372,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (entry.flow) {
       actions.push(...window.hermitOrchestrator.runActions(entry.flow.id).filter(node => node.tagName === 'BUTTON').slice(0, 3).map(node => { node.className = 'nx-btn ' + (node.classList.contains('primary') ? 'primary' : ''); return node; }));
       live = key;
+    } else if (entry.dagNode?.status === 'blocked' && entry.dagNode.blockedReason === 'gate') {
+      actions.push(el('button', { class: 'nx-btn primary', data: { act: 'need-approve' } }, '시작 승인'));
     } else if (item && entry.kind === 'waiting') {
       const buttons = window.hermitApprovalDock?.decisionButtons?.(item, { onSent: () => tasksSidebar() }) ?? [];
       for (const button of buttons) button.className = 'nx-btn ' + (button.classList.contains('primary') ? 'primary' : '');
@@ -383,12 +382,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     if (item && entry.kind === 'failed' && canRestart(item)) actions.push(el('button', { class: 'nx-btn', data: { act: 'need-restart' } }, item.task || item.session?.sessionId ? '같은 대화로 다시 시작' : '다시 시작'));
     actions.push(el('button', { class: 'nx-btn quiet', data: { act: 'need-go' } }, entry.kind === 'failed' && item ? '출력 보기' : '이동'));
+    if (entry.dismiss) actions.push(el('button', { class: 'nx-btn quiet', data: { act: 'need-dismiss' }, title: '여기서 내립니다. 기록에는 그대로 남습니다' }, '닫기'));
     const command = item && entry.kind === 'waiting' ? askText(item, runOf(item)) : '';
     const approval = entry.badge === '승인';
     const right = entry.kind === 'failed' ? entry.summary : Number.isFinite(entry.at) && entry.at > 0 ? spanText(Date.now() - entry.at) : '';
     return el('div', { class: 'sn-need-row', data: { key, kind: entry.kind } },
       el('div', { class: 'sn-need-head' }, item ? mark(item.agent, { size: 15 }) : icon('workflow'), el('strong', {}, item ? title(item) : entry.title), el('small', { data: { tone: entry.kind === 'failed' ? 'failed' : null }, title: right }, right)),
-      command ? el(approval ? 'code' : 'p', { class: approval ? 'sn-cmd' : 'sn-ask', title: command }, command) : entry.kind === 'blocked' && !entry.flow ? el('p', { class: 'sn-ask' }, entry.summary) : entry.flow ? el('p', { class: 'sn-ask' }, entry.summary) : null,
+      command ? el(approval ? 'code' : 'p', { class: approval ? 'sn-cmd' : 'sn-ask', title: command }, command) : !item && entry.kind !== 'failed' ? el('p', { class: 'sn-ask', title: [entry.summary, entry.next].filter(Boolean).join('\n') }, entry.summary, entry.next && entry.badge !== '승인' ? el('small', {}, entry.next) : null) : null,
       el('div', { class: 'sn-need-actions', data: { live } }, actions));
   }
   function renderNeed(all) {
@@ -458,17 +458,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   document.querySelector('#agent-usage .system-segments')?.before(chip);
   chip.onclick = () => window.focusNextAttention?.(1);
   function syncAttentionChip(entries) {
-    const waiting = entries.filter(entry => entry.kind !== 'failed');
-    const approvals = waiting.filter(entry => entry.badge !== '질문').length;
     chip.hidden = !entries.length;
     if (!entries.length) return;
-    const names = window.hermitStateNames.STATE_NAMES;
-    const text = waiting.length ? `${approvals ? names.approval : names.input} ${waiting.length}` : `${names.failed} ${entries.length}`;
+    const { text, tone } = attentionLabel(entries);
     const keys = window.hermitKeybindings?.keysFor?.('terminal.nextAttention') || '';
-    chip.dataset.tone = waiting.length ? 'waiting' : 'failed';
+    chip.dataset.tone = tone;
     chip.title = '다음으로 이동' + (keys ? ` (${keys})` : '');
     chip.setAttribute('aria-label', text + ', 다음으로 이동');
-    morphChildren(chip, [icon(waiting.length ? 'shield-alert' : 'alert'), el('span', {}, text), keys ? el('kbd', {}, keys) : null].filter(Boolean));
+    morphChildren(chip, [icon(tone === 'waiting' ? 'shield-alert' : 'alert'), el('span', {}, text), keys ? el('kbd', {}, keys) : null].filter(Boolean));
   }
 
   // ── 누름 ──────────────────────────────────────────────────────────────
@@ -515,6 +512,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     shared: (button, entry) => { const rect = button.getBoundingClientRect(); showContextMenu(entry.group.items.filter(item => sameFolderWorking(entry.group.items, item.cwd, item.id).length && sameFolderWorking([item], item.cwd).length).map(item => [title(item), () => go(item)]), rect.left, rect.bottom + 2, '같은 폴더에서 함께 도는 작업'); },
     'need-more': () => { needAll = !needAll; tasksSidebar(); },
     'need-go': button => { const entry = needRows.get(button.closest('.sn-need-row').dataset.key); if (entry.item) return go(entry.item); if (entry.flow) { window.openOrchestration?.(); return window.hermitOrchestrationView?.reveal?.(entry.flow.id); } return window.hermitDagView?.show?.(entry.dagRun?.id); },
+    'need-approve': button => { const { dagRun, dagNode } = needRows.get(button.closest('.sn-need-row').dataset.key); button.disabled = true; if (!window.hermitDag?.approveGate?.(dagRun.id, dagNode.id, dagNode.attempt)) window.toast?.('이미 처리됐거나 상태가 바뀌었습니다.', { kind: 'warn' }); tasksSidebar(); },
+    'need-dismiss': button => { const { run, dag } = needRows.get(button.closest('.sn-need-row').dataset.key); (dag ? window.hermitDag : window.hermitOrchestrator)?.dismiss?.(run.id); tasksSidebar(); },
     'need-restart': button => { button.disabled = true; return restart(needRows.get(button.closest('.sn-need-row').dataset.key).item); },
     'rail-open': button => {
       if (button.dataset.project) foldedProjects.delete(button.dataset.project);

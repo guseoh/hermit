@@ -2,6 +2,7 @@
 // DOM 없이 node --test로 검증한다.
 
 import { STATE_NAMES, stateName, waitName } from './state-names.mjs';
+import { blockedInfo } from './blocked-reasons.mjs';
 
 export const stateChipDefs = Object.freeze([
   Object.freeze({ id: 'working', icon: 'working', label: STATE_NAMES.working, states: Object.freeze(['working', 'progress']) }),
@@ -462,14 +463,9 @@ export function collectNeedsYouItems(items = [], dagRuns = []) {
       if (seenKeys.has(key)) continue;
       seenKeys.add(key);
       const kind = node.status === 'blocked' ? 'blocked' : 'failed';
-      const badge = kind === 'blocked' ? '단계 대기' : '단계 실패';
-      const reasonMap = {
-        gate: '시작 승인 대기',
-        uncommitted: '커밋 필요',
-        scope: '수정 범위를 벗어남',
-        conflict: '통합 충돌 해결 필요',
-        'provider-unavailable': '다른 CLI 지정 필요'
-      };
+      // 승인은 까닭이 gate일 때뿐이다(F2). 나머지는 까닭과 다음 조치를 함께 보인다.
+      const info = kind === 'blocked' ? blockedInfo(node) : null;
+      const badge = !info ? '단계 실패' : info.approval ? '승인' : '단계 멈춤';
       out.push({
         key,
         kind,
@@ -477,7 +473,8 @@ export function collectNeedsYouItems(items = [], dagRuns = []) {
         priority: kind === 'blocked' ? 0 : 1,
         at: node.updatedAt || run.updatedAt || 0,
         title: node.title || run.goal?.split(/\r?\n/, 1)[0]?.slice(0, 32) || '파이프라인',
-        summary: reasonMap[node.blockedReason] || node.error || (kind === 'blocked' ? '개입이 필요합니다' : '단계 실행 실패'),
+        summary: info ? info.label : node.error || '단계 실행 실패',
+        next: info?.next ?? '',
         item: null,
         dagRun: run,
         dagNode: node

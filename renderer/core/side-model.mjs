@@ -3,6 +3,7 @@
 //  - 지금 하는 일: 실행 기록의 마지막 도구에서 한 줄로 쓴다(없는 것을 지어내지 않는다).
 //  - 보기 셋(프로젝트·상태·최근), 찾기, 순서, 줄 높이 정하기.
 import { stateName, waitName } from './state-names.mjs';
+import { isDismissed } from './run-attention.mjs';
 
 export const LANE_WINDOW_MS = 60 * 60 * 1000;
 const RANK = { idle: 0, work: 1, done: 2, wait: 3, fail: 4 };
@@ -163,8 +164,10 @@ export function recentGroups(entries, now = Date.now()) {
 }
 
 // 끝난 지 오래된 파이프라인(살아 있는 단계가 없다)은 유휴 묶음에 함께 접는다.
-export const RUN_SETTLED = ['completed', 'failed', 'aborted', 'interrupted'];
+// 승인을 기다리거나 막힌 실행, 아직 처리하지 않은 끊김은 아무리 오래돼도 접지 않는다(F3).
+export const RUN_SETTLED = ['completed', 'failed', 'aborted'];
 export function runSettled(run, items, now = Date.now(), keepMs = 30 * 60 * 1000) {
+  if (!RUN_SETTLED.includes(run.status) && !isDismissed(run)) return false;
   if (items.some(item => statusOf(item) !== 'idle' || item.unseen)) return false;
   return now - (run.endedAt || run.updatedAt || run.createdAt || 0) > keepMs;
 }

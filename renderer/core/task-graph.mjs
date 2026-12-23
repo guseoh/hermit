@@ -2,6 +2,7 @@
 // DAG 실행(dag-runner)과 같은 '실행 지도'·진행 표시로 그린다. 기록 형식은 그대로 두고 화면에서만 맞춘다.
 // 병렬 단계는 갈래마다 노드 하나(fork)로, 다음 단계는 모든 갈래에 기대게(join) 한다.
 import { MAX_NODES } from './dag.mjs';
+import { blockedInfo } from './blocked-reasons.mjs';
 
 // 파이프라인 단계·갈래 상태 → DAG 노드 상태(dag-view STATUS_TEXT 어휘).
 // 실행 서비스의 단계는 승인·창을 기다릴 때 blocked를 쓴다.
@@ -59,14 +60,18 @@ export function graphOf(run) {
 
 /**
  * 단계의 자료 모양 하나(설계 H-16). 파이프라인의 단계·DAG의 노드·실행 서비스의 단계를 모두 이 모양으로 읽는다.
- * { id, title, kind: 'agent'|'verify', provider, taskId, status, waiting, error, attempts, startedAt, endedAt, dependsOn }
+ * { id, title, kind: 'agent'|'verify', provider, taskId, status, waiting, blocked, error, attempts, startedAt, endedAt, dependsOn }
  * status는 pending·running·verifying·blocked·done·failed·skipped 가운데 하나다. waiting: blocked인 까닭이 사람의 승인·선택이다.
+ * blocked: 막힌 까닭과 다음 조치(blocked-reasons.mjs). 막히지 않았으면 null.
  */
 export function stepsOf(run) {
-  return (graphOf(run)?.nodes ?? []).map(node => ({
+  // 실행이 끊겼으면 그때 돌던 단계는 더는 돌지 않는다. 저장된 running을 '작업 중'으로 보이지 않는다(F3).
+  const cut = run?.status === 'interrupted';
+  return (graphOf(run)?.nodes ?? []).map(node => (cut && ['running', 'verifying'].includes(node.status) ? { ...node, status: 'blocked', blockedReason: 'interrupted' } : node)).map(node => ({
     id: node.id, title: node.title || node.id, kind: node.kind === 'verify' ? 'verify' : 'agent', provider: node.provider ?? '', taskId: node.taskId ?? null,
     status: node.status === 'ready' ? 'pending' : node.status ?? 'pending',
     waiting: node.status === 'blocked' && ['gate', 'choice', 'gui-required'].includes(node.blockedReason),
+    blocked: node.status === 'blocked' ? blockedInfo(node) : null,
     error: node.error ?? '', attempts: node.attempts || node.attempt || 0,
     startedAt: node.startedAt || node.history?.at(-1)?.startedAt || null, endedAt: node.endedAt || node.history?.at(-1)?.endedAt || null, dependsOn: [...(node.dependsOn ?? [])]
   }));

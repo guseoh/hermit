@@ -1,6 +1,7 @@
 import { linkedRuns, progressModel, signal, activityRows, directEdgeHighlight, levelLayout, diffMeterCounts } from '../core/review-progress.mjs';
 import { stateText } from './run-card.mjs';
 import { STATE_NAMES } from '../core/state-names.mjs';
+import { blockedInfo } from '../core/blocked-reasons.mjs';
 import { showExecutionMap } from './execution-map.mjs';
 import { nodeActions } from './dag-view.mjs';
 import { graphOf } from '../core/task-graph.mjs';
@@ -133,14 +134,6 @@ function changes(cwd) {
   queueMicrotask(load);
   return box;
 }
-
-const BLOCKED_LABELS = {
-  gate: '단계 시작 승인 대기',
-  uncommitted: '커밋되지 않은 변경이 있어 대기 중',
-  scope: '허용된 수정 범위를 벗어남',
-  conflict: '병합 충돌 해결 필요',
-  'provider-unavailable': '담당 CLI를 사용할 수 없어 대기 중'
-};
 
 async function runDockNodeAction(run, node, actionId, anchor) {
   const api = window.hermitDag;
@@ -653,7 +646,7 @@ function draw(force = false) {
         detailHead.append(el('small', pad(stepIndex + 1) + ' / ' + pad(steps.length)));
       }
       body.append(detailHead);
-      const blockedText = n?.blockedReason ? (BLOCKED_LABELS[n.blockedReason] || n.blockedReason) : '';
+      const blockedText = n?.blockedReason ? blockedInfo(n).label : '';
       body.append(el('p', n?.summaryLine || blockedText || chosen.tip || chosen.detail));
       if (n?.verifyResult) body.append(el('p',n.verifyResult.profile + ' · ' + n.verifyResult.verdict));
       // V06.4: 시도 이력(이전 실패 근거와 현재 시도를 구분해 표시)

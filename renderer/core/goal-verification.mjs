@@ -66,6 +66,11 @@ export function isVerificationStale(verification, currentFingerprint = {}) {
   return false;
 }
 
+// 지난 통과를 지금 코드의 근거로 쓸 수 있는가. 무엇을 검사했는지, 지금 무엇이 있는지 가운데 하나라도 모르면 쓰지 않는다(부록 B).
+export function isVerificationBound(verification, currentFingerprint = {}) {
+  return ['headSha', 'treeHash'].some(key => Boolean(verification?.[key]) && verification[key] === currentFingerprint[key]);
+}
+
 // Evaluates required checks + declarative goals against current fingerprint and evidence.
 // Never allows bypassing required checks, never auto-merges or auto-releases.
 export function evaluateRunGoals(run, evidence = {}) {
@@ -91,10 +96,8 @@ export function evaluateRunGoals(run, evidence = {}) {
     const profile = n.verify.profile;
     const vr = n.verifyResult;
     const profileDeleted = registeredProfiles && !registeredProfiles.has(profile);
-    const stale = isVerificationStale(vr, {
-      headSha: n.headSha || currentFp.headSha,
-      treeHash: n.treeHash || currentFp.treeHash
-    });
+    const nodeFp = { headSha: n.headSha || currentFp.headSha, treeHash: n.treeHash || currentFp.treeHash };
+    const stale = isVerificationStale(vr, nodeFp);
     let status = 'missing';
     let reason = '필수 검사 근거 없음';
     if (profileDeleted) {
@@ -109,6 +112,9 @@ export function evaluateRunGoals(run, evidence = {}) {
     } else if (stale) {
       status = 'stale';
       reason = `코드 변경으로 '${profile}' 검증 무효화됨`;
+    } else if ((vr.verdict === '통과' || vr.verdict === 'passed') && !isVerificationBound(vr, nodeFp)) {
+      status = 'unknown';
+      reason = `'${profile}' 통과가 지금 코드의 결과인지 확인할 수 없음`;
     } else if (vr.verdict === '통과' || vr.verdict === 'passed') {
       status = 'passed';
       reason = '필수 검사 통과';
@@ -134,6 +140,7 @@ export function evaluateRunGoals(run, evidence = {}) {
       else if (!res) { status = 'missing'; reason = `프로필 '${g.profile}' 미실행`; }
       else if (res.simulated) { status = 'unknown'; reason = `모의 실행 결과라 '${g.profile}' 근거로 쓸 수 없음`; }
       else if (stale) { status = 'stale'; reason = `통합 SHA/트리 변경으로 '${g.profile}' 결과 만료`; }
+      else if ((res.verdict === '통과' || res.verdict === 'passed') && !isVerificationBound(res, currentFp)) { status = 'unknown'; reason = `'${g.profile}' 통과가 지금 코드의 결과인지 확인할 수 없음`; }
       else if (res.verdict === '통과' || res.verdict === 'passed') { status = 'passed'; reason = '프로필 통과'; }
       else if (res.verdict === '실패' || res.verdict === 'failed') { status = 'failed'; reason = `프로필 '${g.profile}' 실패`; }
       else { status = 'unknown'; reason = `프로필 '${g.profile}' 판정 불가`; }

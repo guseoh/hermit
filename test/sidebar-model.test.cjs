@@ -307,7 +307,7 @@ test('Stage 2 collectNeedsYouItems: waiting·failed·DAG blocked만 모으고 do
   assert.equal(res.summaryText, '확인 필요 3 · 대기 2 · 실패 1');
   assert.deepEqual(res.items.map(i => [i.kind, i.badge]), [
     ['waiting', '승인'],
-    ['blocked', '단계 대기'],
+    ['blocked', '승인'],
     ['failed', '실패']
   ]);
   assert.equal(collectNeedsYouItems([{ id: 'p1', state: 'done' }], []).total, 0);

@@ -42,7 +42,7 @@ test('nodeSummaryLine·buildReceipt: 상태별 한 줄과 결과 기록', async 
   assert.equal(receipt.contract.fields.goal.length, 2500);
   assert.deepEqual(receipt.changedFiles, ['a/x.js']);
   for (const [patch, line] of [
-    [{ status: 'blocked', blockedReason: 'conflict', conflictFiles: ['x', 'y'] }, '충돌 · 파일 2개 · 직접 해결 필요'],
+    [{ status: 'blocked', blockedReason: 'conflict', conflictFiles: ['x', 'y'] }, '충돌한 파일 2개'],
     [{ status: 'blocked', blockedReason: 'uncommitted' }, '커밋하지 않은 변경이 있음'],
     [{ status: 'blocked', blockedReason: 'scope', scopeViolations: ['p'] }, '범위 밖 파일 1개'],
     [{ status: 'failed', error: '한도 소진' }, '실패 · 한도 소진'],

@@ -26,7 +26,7 @@
 .ct-run-head > strong { overflow: hidden; color: var(--ink-primary); font-size: var(--text-sm); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .ct-run-head > span { white-space: nowrap; }
 .ct-gap { flex: 1; }
-.ct-run-acts { display: flex; gap: 4px; }
+.ct-run-acts { display: flex; flex-wrap: wrap; gap: 4px; }
 .ct-countdown { align-self: center; color: var(--ink-secondary); }
 .ct-steps { display: flex; align-items: stretch; margin-top: 8px; }
 .ct-run[data-linear=false] .ct-steps { flex-wrap: wrap; gap: 8px; }
