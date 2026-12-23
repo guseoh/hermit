@@ -203,5 +203,6 @@ export function normalizeSidePrefs(raw) {
   const list = input => (Array.isArray(input) ? input.filter(key => typeof key === 'string' && key.length <= 400).slice(0, 200) : []);
   const orders = {};
   for (const [key, keys] of Object.entries(value.rows && typeof value.rows === 'object' ? value.rows : {}).slice(0, 100)) { const kept = list(keys); if (kept.length) orders[key] = kept; }
-  return { view: sideViews.some(view => view.id === value.view) ? value.view : 'project', projects: list(value.projects), rows: orders };
+  // 분할 지도는 기본으로 보인다. 접은 것만 기억한다.
+  return { view: sideViews.some(view => view.id === value.view) ? value.view : 'project', projects: list(value.projects), rows: orders, ...(value.mapFolded === true ? { mapFolded: true } : {}) };
 }

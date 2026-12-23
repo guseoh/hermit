@@ -72,6 +72,7 @@ test('순서: 저장한 순서가 앞서고 새 항목은 뒤에 붙는다', asy
   assert.deepEqual(moveKey(['a', 'b'], 'a', '없음'), ['a', 'b']);
   assert.deepEqual(normalizeSidePrefs({ view: '?', projects: ['x', 3], rows: { p: ['r'], q: [] } }), { view: 'project', projects: ['x'], rows: { p: ['r'] } });
   assert.deepEqual(normalizeSidePrefs(null), { view: 'project', projects: [], rows: {} });
+  assert.equal(normalizeSidePrefs({ mapFolded: true }).mapFolded, true, '접은 분할 지도를 기억한다');
 });
 
 test('상태 묶음: 기다림이 맨 위, 목록을 보는 동안에는 자리를 지킨다', async () => {

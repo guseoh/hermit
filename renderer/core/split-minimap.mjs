@@ -2,6 +2,9 @@
 // 화면 쪽은 renderer/views/split-minimap.mjs(사이드바 터미널 줄에 마우스를 올리거나 키보드로 포커스하면 옆에 뜬다).
 // 순수 함수만 있다(DOM 없이 node --test로 검사).
 
+/** 왼쪽 패널 아래에 늘 보이는 분할 지도는 세 칸부터다. 두 칸은 화면만 봐도 안다. */
+export const MAP_MIN_PANELS = 3;
+
 export const minimapStates = ['working', 'waiting', 'done', 'failed', 'idle', 'none'];
 
 // rects: 패널별 { left, top, width, height }(화면 좌표). width·height: 그릴 영역(px). gap: 칸 사이 틈(px).

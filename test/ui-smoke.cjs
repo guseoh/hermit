@@ -17,6 +17,7 @@ const fixtures = [
   { id: '22222222-2222-4222-8222-222222222222', name: 'Claude sample', provider: 'claude', cwd: path.join(profile, 'work') }
 ];
 fs.mkdirSync(fixtures[1].cwd);
+const NEXT = process.env.HERMIT_SMOKE_UI === 'next';
 // 시나리오 대부분은 이전 화면의 DOM을 본다. 새 화면은 zz-next-*가 켜서 보고, HERMIT_SMOKE_UI=next로 전체를 새 화면에서 돌려 볼 수도 있다.
 fs.writeFileSync(stateFile, JSON.stringify({ version: 1, values: {
   'hermit-ui-v1': process.env.HERMIT_SMOKE_UI ?? 'classic',
@@ -183,7 +184,7 @@ async function run() {
   const [from, edge] = await evaluate('(() => {const tab = document.querySelector(".work-tab[data-task-id=\\"' + fixtures[1].id + '\\"] .work-tab-select").getBoundingClientRect();const panel = sessionTabs.get(tasks[1].id).workArea.panel.getBoundingClientRect();return [[tab.left+tab.width/2, tab.top+tab.height/2],[panel.right-10,panel.top+panel.height/2]]})()');
   await drag(from, edge);
   await waitFor(() => evaluate('document.querySelectorAll("#panel-tree .workspace-panel").length === 2'), 'dragged task tab into a split');
-  assert.deepEqual(await evaluate('(()=>{const bars=[...document.querySelectorAll("#panel-tree .pane-tabbar")].map(bar=>bar.getBoundingClientRect()); return [bars.length, new Set(bars.map(rect=>Math.round(rect.top))).size, new Set(bars.map(rect=>Math.round(rect.height))).size, Math.round(bars[0].height)];})()'), [2, 1, 1, 32], '탭 줄 높이 = 맨 위 줄(기본 밀도 32px)');
+  assert.deepEqual(await evaluate('(()=>{const bars=[...document.querySelectorAll("#panel-tree .pane-tabbar")].map(bar=>bar.getBoundingClientRect()); return [bars.length, new Set(bars.map(rect=>Math.round(rect.top))).size, new Set(bars.map(rect=>Math.round(rect.height))).size, Math.round(bars[0].height)];})()'), [2, 1, 1, NEXT ? 36 : 32], '탭 줄 높이 = 맨 위 줄(이전 화면 32px, 새 화면 36px)');
   await shot('split-tabbars');
   assert.equal(await evaluate('reviewCwd()'), fixtures[1].cwd);
   // 아래로 분할한 패널도 같은 높이의 탭바를 갖는다.
@@ -193,7 +194,8 @@ async function run() {
   // 탭 우클릭 메뉴(모든 탭 공통)와 가운데 클릭 닫기.
   await evaluate('(()=>{const tab=workAreaFor().current; showTabMenu(tab, 200, 120); return true;})()');
   assert.deepEqual(await evaluate('[...document.querySelector(".context-menu").querySelectorAll("button")].map(node=>node.textContent)'),
-    ['이름 변경', '같은 폴더에서 새 터미널', '오른쪽으로 분할해 옮기기', '아래로 분할해 옮기기', '스크래치로 내리기', '닫기', '다른 탭 닫기', '왼쪽 탭 닫기', '오른쪽 탭 닫기', '모두 닫기', '폴더 경로 복사', '탐색기에서 열기']);
+    NEXT ? ['이름 변경', '같은 폴더에서 새 터미널', '옮기기', '오른쪽으로 분할해 옮기기', '아래로 분할해 옮기기', '스크래치로 내리기', '폴더', '경로 복사', '탐색기에서 열기', '닫기Ctrl+Shift+W', '여러 탭 닫기', '다른 탭', '왼쪽 탭', '오른쪽 탭', '이 패널의 탭 모두', '모든 패널의 탭 모두']
+      : ['이름 변경', '같은 폴더에서 새 터미널', '오른쪽으로 분할해 옮기기', '아래로 분할해 옮기기', '스크래치로 내리기', '닫기', '다른 탭 닫기', '왼쪽 탭 닫기', '오른쪽 탭 닫기', '모두 닫기', '폴더 경로 복사', '탐색기에서 열기']);
   await evaluate('document.querySelector(".context-menu").hidePopover(); 0');
   await evaluate('(()=>{const row=[...document.querySelectorAll(".work-tab")].find(node=>node.workspaceTab===workAreaFor().current); row.querySelector(".work-tab-select").dispatchEvent(new MouseEvent("auxclick",{button:1,bubbles:true})); return true;})()');
   await waitFor(() => evaluate('document.querySelectorAll("#panel-tree .workspace-panel").length === 2'), 'middle click closes the tab and its empty panel');
@@ -220,7 +222,8 @@ async function run() {
 
   // 세션 현황판: 작업 영역의 탭으로 열리고, hook 상태별 칸에 카드가 놓이며 카드에서 터미널로 간다.
   await evaluate('focusWorkspacePanel(shellTab.workArea.panel); byId("show-agents").click(); 0');
-  assert.deepEqual(await evaluate('[workAreaFor().current?.agentsBoard, document.querySelectorAll(".agent-board-lane").length]'), [true, 5]);
+  // 새 화면의 현황판은 탭이 아니라 겹쳐 여는 관제의 '상태별'이다.
+  assert.deepEqual(await evaluate(NEXT ? '[hermitControl.view() === "status", document.querySelectorAll(".agent-board-lane").length]' : '[workAreaFor().current?.agentsBoard, document.querySelectorAll(".agent-board-lane").length]'), [true, 5]);
   await evaluate('(()=>{const state=runtime(tasks[1]); state.tuiState="waiting"; updateTaskStatus(tasks[1]); renderAgentsBoard(); return true;})()');
   const waitingCard = '[data-agent-lane=\\"waiting\\"] [data-task-id=\\"' + fixtures[1].id + '\\"]';
   assert.equal(await evaluate('[...document.querySelectorAll("' + waitingCard + ' .agent-board-actions button")].map(node=>node.textContent).join()'), '터미널에서 답하기');
@@ -236,7 +239,7 @@ async function run() {
   await launch();
   assert.equal(await evaluate('document.querySelectorAll("#panel-tree .workspace-panel").length'), 2);
   assert.equal(await evaluate('sessionTabs.get(tasks[1].id).workArea.panel !== sessionTabs.get(tasks[0].id).workArea.panel'), true);
-  assert.equal(await evaluate('[...document.querySelectorAll("#panel-tree .workspace-panel")].flatMap(panel=>[...panel.workArea.tabs]).filter(tab => tab.agentsBoard).length'), 1, 'agents board restored after restart');
+  assert.equal(await evaluate('[...document.querySelectorAll("#panel-tree .workspace-panel")].flatMap(panel=>[...panel.workArea.tabs]).filter(tab => tab.agentsBoard).length'), NEXT ? 0 : 1, 'agents board restored after restart');
   assert.equal(await evaluate('noteTabs.get("fixture-note").text'), sourceNote);
   await waitFor(() => evaluate('!!sessionTabs.get(tasks[1].id)?.activePane?.running'), 'visible task session started after restart');
 
@@ -324,19 +327,28 @@ async function run() {
 
   // 터미널 열기: 왼쪽 패널의 +가 중앙 새 세션 런처를 열고, 상세 열기에서 도구·위치·폴더·worktree를 고른다.
   assert.equal(await evaluate('!!byId("task-dialog") || !!byId("nav-new-task")'), false);
-  await evaluate('byId("nav-new-terminal").click(); 0');
-  await waitFor(() => evaluate('byId("new-tab-menu").matches(":popover-open")'), 'new session launcher opened from the sidebar +');
-  await evaluate('byId("menu-launch-dialog").click(); 0');
-  await waitFor(() => evaluate('byId("launch-dialog").open'), 'launch dialog opened from the launcher');
-  assert.deepEqual(await evaluate('[[...byId("launch-kind").options].map(o => o.value), byId("launch-worktree").checked, byId("launch-worktree-note").hidden]'),
-    [['shell', 'codex', 'claude', 'agy'], false, true]);
-  await evaluate('byId("launch-worktree").checked = true; byId("launch-worktree").dispatchEvent(new Event("change")); 0');
-  assert.equal(await evaluate('byId("launch-worktree-note").hidden'), false);
-  await shot('launcher');
-  // worktree 없이 열기: 셸을 현재 패널의 새 탭으로 연다(이 탭이 앞에 남아 뒤 시나리오가 쓴다).
-  await evaluate('byId("launch-worktree").checked = false; byId("launch-worktree").dispatchEvent(new Event("change")); byId("launch-kind").value = "shell"; byId("launch-position").value = "tab"; 0');
   const panesBefore = await evaluate('panes.size');
-  await evaluate('byId("launch-dialog").querySelector("form").requestSubmit(); 0');
+  if (NEXT) {
+    // 새 화면의 +는 고르기와 시작을 한 창에 둔다(hermitStart). 셸을 골라 지금 패널의 새 탭으로 연다.
+    await evaluate('byId("nav-new-terminal").click(); 0');
+    await waitFor(() => evaluate('Boolean(byId("start-dialog")?.open)'), 'start dialog opened from the sidebar +');
+    await shot('launcher');
+    await evaluate('document.querySelector("#start-dialog [data-id^=\\"shell:\\"]").click(); document.querySelector("#start-dialog .sd-start").click(); 0');
+    await waitFor(() => evaluate('!byId("start-dialog").open'), 'start dialog closed');
+  } else {
+    await evaluate('byId("nav-new-terminal").click(); 0');
+    await waitFor(() => evaluate('byId("new-tab-menu").matches(":popover-open")'), 'new session launcher opened from the sidebar +');
+    await evaluate('byId("menu-launch-dialog").click(); 0');
+    await waitFor(() => evaluate('byId("launch-dialog").open'), 'launch dialog opened from the launcher');
+    assert.deepEqual(await evaluate('[[...byId("launch-kind").options].map(o => o.value), byId("launch-worktree").checked, byId("launch-worktree-note").hidden]'),
+      [['shell', 'codex', 'claude', 'agy'], false, true]);
+    await evaluate('byId("launch-worktree").checked = true; byId("launch-worktree").dispatchEvent(new Event("change")); 0');
+    assert.equal(await evaluate('byId("launch-worktree-note").hidden'), false);
+    await shot('launcher');
+    // worktree 없이 열기: 셸을 현재 패널의 새 탭으로 연다(이 탭이 앞에 남아 뒤 시나리오가 쓴다).
+    await evaluate('byId("launch-worktree").checked = false; byId("launch-worktree").dispatchEvent(new Event("change")); byId("launch-kind").value = "shell"; byId("launch-position").value = "tab"; 0');
+    await evaluate('byId("launch-dialog").querySelector("form").requestSubmit(); 0');
+  }
   await waitFor(() => evaluate('!byId("launch-dialog").open && panes.size === ' + panesBefore + ' + 1'), 'shell opened from the launch dialog');
   assert.deepEqual(await evaluate('[currentPane()?.launcher, !!currentPane()?.tab?.task]'), ['shell', false]);
 

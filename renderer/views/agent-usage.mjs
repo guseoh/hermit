@@ -199,6 +199,13 @@ export function createRefreshSchedule({ every, refresh, visible, now = Date.now,
   return { start: check, wake: check, stop: () => { if (timer != null) clearTimer(timer); timer = null; } };
 }
 
+// agy는 CLI를 통째로 띄워(약 140MB, 20~35초) 묻는다. 도는 agy가 없으면 값이 줄지 않으므로 드물게만 묻는다.
+// '오래된 값'으로 바뀌는 15분보다 짧게 둔다. 단추를 눌러 직접 고르면 늘 바로 묻는다.
+export const agyIdleEveryMs = 14 * 60 * 1000;
+export function dueProviders(providers, { now = Date.now(), agyAskedAt = 0, agyRunning = false } = {}) {
+  return providers.filter(provider => provider !== 'agy' || agyRunning || now - agyAskedAt >= agyIdleEveryMs);
+}
+
 export function mergeLimitsData(current, incoming) {
   const next = { ...current };
   if (!incoming || typeof incoming !== 'object') return next;
@@ -763,6 +770,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   };
 
   let testLocked = false;
+  let agyAskedAt = 0;
+  const agyRunning = () => typeof panes !== 'undefined' && [...panes.values()].some(pane => pane.running && !pane.exited && (window.hermitTerminalConfig?.runningAgent(pane) ?? pane.launcher) === 'agy');
   async function refresh(options) {
     const requested = Array.isArray(options?.providers) && options.providers.length
       ? options.providers.filter(p => PROVIDERS.includes(p))
@@ -770,6 +779,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const targets = requested.filter(p => !pendingProviders.has(p));
     if (!targets.length) return data;
     for (const p of targets) pendingProviders.add(p);
+    if (targets.includes('agy')) agyAskedAt = Date.now();
     if (targets.includes('agy') && options?.manual) agyExhausted = null;
     rerenderOpen();
     try {
@@ -861,7 +871,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   // 시작 직후 바로 조회해 상태바 사용량이 지체 없이 채워지게 한다(이전 4초 고정 지연 제거).
   // 시작 순간 창이 가려져(hidden) 건너뛴 경우에는 다시 보일 때 바로 조회한다.
-  const autoRefresh = createRefreshSchedule({ every: 5 * 60 * 1000, visible: () => !document.hidden, refresh: () => { if (!testLocked) void refresh(); } });
+  const autoRefresh = createRefreshSchedule({ every: 5 * 60 * 1000, visible: () => !document.hidden, refresh: () => { if (!testLocked) void refresh({ providers: dueProviders(PROVIDERS, { agyAskedAt, agyRunning: agyRunning() }) }); } });
   setTimeout(autoRefresh.start, 150);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return;

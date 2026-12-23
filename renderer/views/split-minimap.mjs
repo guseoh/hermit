@@ -3,7 +3,7 @@
 // 그 줄 옆에 패널 배치를 작은 그림으로 띄운다. 그 터미널이 있는 칸은 강조색 테두리, 칸마다 지금 탭의 상태 색,
 // 작업 중인 칸은 가장자리가 움직인다(꾸미기 '상태 움직임'과 OS 움직임 줄이기를 따른다). 칸을 누르면 그 패널로 간다.
 // 평소 사이드바는 그대로다. 칸 계산은 renderer/core/split-minimap.mjs(순수 함수).
-import { minimapCells, minimapState } from '../core/split-minimap.mjs';
+import { MAP_MIN_PANELS, minimapCells, minimapState } from '../core/split-minimap.mjs';
 
 const showDelayMs = 320;
 const hideDelayMs = 180;
@@ -55,6 +55,15 @@ function goToPanel(panel, items) {
   if (item && typeof goToTerminal === 'function') goToTerminal(item);
   else if (typeof focusWorkspacePanel === 'function') focusWorkspacePanel(panel);
   hide();
+}
+
+// 늘 보이는 지도(새 화면의 왼쪽 패널)가 그릴 칸. 칸이 적거나 너무 작으면 null.
+function mapCells(width, height) {
+  const { panels, rects } = snapshot();
+  if (panels.length < MAP_MIN_PANELS) return null;
+  const items = itemsById();
+  const layout = minimapCells(rects, { width, height, focusIndex: panels.findIndex(panel => panel.dataset.focused === 'true'), states: panels.map(panel => panelState(panel, items)) });
+  return layout && { ...layout, cells: layout.cells.map(cell => ({ ...cell, name: panelName(panels[cell.index]), go: () => goToPanel(panels[cell.index], items) })) };
 }
 
 function render(row) {
@@ -144,4 +153,4 @@ function install() {
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install, { once: true });
 else install();
 
-window.hermitSplitMinimap = { show: row => render(row), hide: () => hide(), isOpen: () => Boolean(card && !card.hidden) };
+window.hermitSplitMinimap = { mapCells, show: row => render(row), hide: () => hide(), isOpen: () => Boolean(card && !card.hidden) };

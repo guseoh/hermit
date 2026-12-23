@@ -67,6 +67,8 @@ function focusWorkspacePanel(panel) {
   const changed = focusedPanel !== panel;
   focusedPanel = panel;
   if (panelTree.contains(panel)) lastFocusedPanel = panel;
+  // 키로 다른 칸을 고르면 겹쳐 연 관제가 비켜난다(잠긴 칸에는 초점이 가지 않는다).
+  if (changed && panelTree.contains(panel)) window.hermitControl?.close({ focus: false });
   for (const leaf of leaves()) leaf.dataset.focused = String(leaf === panel);
   if (changed && panel.workArea?.current && !panel.terminalTab) {
     active = null;
@@ -1352,6 +1354,7 @@ function removeWorkAreaTab(tab) {
 
 function activateWorkAreaTab(tab, focus = true) {
   if (!tab?.workArea) return;
+  if (focus) window.hermitControl?.close({ focus: false });
   if (tab.panes) selectTab(tab, focus);
   else {
     showWorkAreaTab(tab);

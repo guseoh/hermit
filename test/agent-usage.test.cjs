@@ -209,7 +209,13 @@ test('사용량 즉시 표시: 직전 한도 캐시 직렬화·복원 및 초기
 });
 
 test('자동 갱신: 가려진 동안은 쉬고, 다시 보이면 한 번만 조회한다(F6)', async () => {
-  const { createRefreshSchedule, mergeLimitsData } = await load();
+  const { agyIdleEveryMs, dueProviders, createRefreshSchedule, mergeLimitsData, staleAfterMs } = await load();
+  // 도는 agy가 없으면 CLI를 띄우는 조회를 드물게만 한다. 값이 낡았다고 표시되기 전에는 다시 묻는다.
+  const ask = options => dueProviders(['codex', 'claude', 'agy'], { now: 1e9, ...options });
+  assert.deepEqual(ask({ agyAskedAt: 1e9 - 5 * 60000 }), ['codex', 'claude']);
+  assert.deepEqual(ask({ agyAskedAt: 1e9 - 5 * 60000, agyRunning: true }), ['codex', 'claude', 'agy']);
+  assert.deepEqual(ask({ agyAskedAt: 1e9 - agyIdleEveryMs }), ['codex', 'claude', 'agy']);
+  assert.ok(agyIdleEveryMs < staleAfterMs);
   let clock = 0, shown = true, count = 0, timer = null;
   const schedule = createRefreshSchedule({ every: 300, refresh: () => count++, visible: () => shown, now: () => clock,
     setTimer: (fn, ms) => (timer = { fn, at: clock + ms }), clearTimer: () => { timer = null; } });

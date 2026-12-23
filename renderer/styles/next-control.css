@@ -1,4 +1,11 @@
 /* 관제(설계 H-14, 새 화면). 면은 둘(탭 바탕·카드), 색은 상태에만 쓴다. 좁은 칸은 컨테이너 질의로 접는다. */
+/* 중앙 영역 위에 겹친다(v3 6.3). 머리는 탭 줄과 같은 높이라 창을 끄는 자리와 양쪽 단추 자리도 탭 줄을 따른다. */
+main:has(> #control-overlay) { position: relative; z-index: 0; }
+#control-overlay { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; outline: 0; }
+#control-overlay > .ct-head { min-height: var(--header-h); padding-block: 4px; border-bottom: 1px solid var(--line-subtle); -webkit-app-region: drag; }
+#control-overlay > .ct-head > * { -webkit-app-region: no-drag; }
+body[data-left=hidden] > main > #control-overlay > .ct-head { margin-left: var(--collapsed-left-w, 64px); }
+body:is(.collapsed-results-panel, [data-overlay=right]) > main > #control-overlay > .ct-head { margin-right: max(0px, calc(var(--collapsed-right-w, calc(var(--caption-w) + 64px)) - var(--dock-rail-w, 0px))); }
 .control-room { container: control / inline-size; overflow: hidden; background: var(--surface-canvas); color: var(--ink-primary); }
 .ct-head { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-height: 44px; padding: 8px 14px; }
 .ct-seg { display: flex; gap: 2px; padding: 2px; border-radius: 7px; background: var(--surface-shell); }
@@ -18,7 +25,7 @@
 .ct-body > [hidden] { display: none; }
 .ct-body > .orchestration .orch-top { display: none; }
 .ct-body > .orchestration .orch-inner { padding-top: 4px; }
-.ct-flow { display: flex; flex-direction: column; gap: 10px; overflow: auto; padding: 2px 14px 14px; }
+.ct-flow { display: flex; flex-direction: column; gap: 10px; overflow: auto; padding: 10px 14px 14px; }
 
 /* 파이프라인 */
 .ct-run { flex: none; padding: 10px 12px 12px; border-radius: 10px; background: var(--surface-shell); }
@@ -77,6 +84,8 @@
 .ct-idle:hover { background: var(--surface-hover); color: var(--ink-primary); }
 .ct-idle .workbench-icon { width: 11px; height: 11px; }
 .ct-idle[aria-expanded=true] .workbench-icon { transform: rotate(90deg); }
+.ct-row[data-plain] { grid-template-columns: minmax(0, 1fr) minmax(76px, max-content); }
+.ct-calm { margin: 0; padding: 4px 12px 8px; color: var(--ink-muted); font-size: var(--text-2xs); }
 .ct-empty { margin: auto; padding: 32px; color: var(--ink-secondary); font-size: var(--text-xs); text-align: center; }
 .ct-empty strong { color: var(--ink-primary); font-size: var(--text-sm); }
 .control-room :is(.ct-seg button, .ct-longest, .ct-step, .ct-name, .ct-idle):focus-visible { outline: 2px solid var(--accent-line); outline-offset: -2px; }

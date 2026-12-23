@@ -2208,6 +2208,8 @@ textarea.settings-hub-text { font-family: var(--mono); resize: vertical; }
   color: var(--muted-foreground); font: var(--text-2xs)/1.45 var(--terminal-font, var(--mono)); white-space: pre; text-overflow: ellipsis;
 }
 .agent-board-preview[hidden] { display: none; }
+.agent-board-line { display: flex; gap: 8px; min-width: 0; margin: 0; overflow: hidden; color: var(--foreground); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
+.agent-board-line > span { flex: none; color: var(--muted-foreground); }
 .agent-board-card[data-state=waiting] .agent-board-preview { color: var(--foreground); }
 .agent-board-pipeline { margin: 0; color: var(--muted-foreground); font-size: var(--text-xs); }
 .agent-board-pipeline[data-status=awaiting_gate], .agent-board-pipeline[data-status=awaiting_choice] { color: var(--agent-question-text); }

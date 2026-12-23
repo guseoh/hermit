@@ -169,6 +169,18 @@ test('기록: 종류별로 거르고, 요청이 보여 주는 대화는 전체�
   assert.deepEqual(withDays(filterRecords(rows), NOW).filter(row => row.day).map(row => row.day), ['오늘', '어제']);
 });
 
+test('기록: 전체에서는 복사 알림을 빼고, 본문 없는 요청은 폴더와 에이전트로 부른다', async () => {
+  const { buildRecords, filterRecords } = await load('records-model');
+  const rows = buildRecords({
+    runs: [{ id: 'r1', provider: 'claude', cwd: 'C:\\w\\shop', status: 'done', turns: [{}], startedAt: min(3) }],
+    notices: [{ id: 'c', text: '경로를 복사했습니다.', kind: 'info', at: min(1) }, { id: 'e', text: '복사했습니다만 저장은 실패', kind: 'error', at: min(1) }, { id: 'n', text: '푸시했습니다.', kind: 'info', at: min(2) }],
+    agentName: agent => ({ claude: 'Claude' })[agent]
+  });
+  assert.deepEqual(filterRecords(rows).map(row => row.title), ['복사했습니다만 저장은 실패', '푸시했습니다.', 'shop · Claude 요청']);
+  assert.equal(filterRecords(rows, { kind: 'notice' }).length, 3, '알림에는 그대로 있다');
+  assert.equal(filterRecords(rows, { query: '경로' }).length, 1, '찾으면 나온다');
+});
+
 test('설정 화면: 탭마다 첫 화면이 하나이고, 모르는 이름은 첫 화면으로 간다', async () => {
   const { homeOf, pageGroups, pageOf, settingsPages } = await load('settings-pages');
   const tabs = [...new Set(settingsPages.map(page => page.tab))];

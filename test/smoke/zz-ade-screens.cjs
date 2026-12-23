@@ -10,12 +10,12 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
     await evaluate(`openTaskSession(tasks.find(t => t.id === ${id})).then(() => true)`);
     await waitFor(() => seen('#side-next .sn-card'), 'side cards');
 
-    // 관제: 보기 셋이 모두 그려진다. 탭은 하나만 쓴다.
+    // 관제: 보기 셋이 모두 그려진다. 탭을 쓰지 않고 겹쳐 연다(v3 6.3).
     for (const view of ['flow', 'status', 'runs']) {
       await evaluate(`hermitControl.open({ view: '${view}' }); 0`);
       await waitFor(async () => (await evaluate('hermitControl.view()')) === view, 'control ' + view);
     }
-    assert.equal(await evaluate('allWorkAreaTabs().filter(tab => tab.controlView).length'), 1);
+    assert.deepEqual(await evaluate('[allWorkAreaTabs().filter(tab => tab.controlView).length, document.querySelectorAll("#control-overlay").length]'), [0, 1]);
     await evaluate(`hermitControl.open({ view: 'flow' }); 0`);
     await sleep(300);
     await shot('zz-ade-control');
@@ -74,7 +74,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
     await shot('zz-ade-small');
   } finally {
     await evaluate(`(() => { hermitTodos.list().filter(todo => todo.title === '할 일 시험').forEach(todo => hermitTodos.remove(todo)); hermitProfiles.list().filter(profile => profile.name === '시험 템플릿').forEach(profile => hermitProfiles.remove(profile.id));
-      for (const tab of allWorkAreaTabs().filter(tab => tab.controlView)) closeWorkAreaItems([tab]); hermitUi.set(${JSON.stringify(was)}); return true; })()`).catch(() => {});
+      hermitControl.close(); hermitUi.set(${JSON.stringify(was)}); return true; })()`).catch(() => {});
     await command('Emulation.clearDeviceMetricsOverride').catch(() => {});
   }
 };

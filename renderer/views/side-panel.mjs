@@ -25,7 +25,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const runs = el('div', { class: 'sn-runs' });
   const foot = el('footer', { class: 'sn-foot' });
   const top = el('div', { class: 'sn-top' }, el('label', { class: 'sn-find' }, el('span', { class: 'nx-i', 'aria-hidden': 'true', data: { icon: 'search' } }), find), views);
-  root.append(top, need, list, runs, foot);
+  const map = el('section', { class: 'sn-map', hidden: true, 'aria-label': '분할 지도' });
+  root.append(top, need, list, runs, map, foot);
   const rail = el('nav', { id: 'side-rail', 'aria-label': '좁은 작업 목록' });
   panel?.querySelector('.project-search')?.before(rail, root);
 
@@ -428,6 +429,25 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return entries;
   }
 
+  // ── 분할 지도(v3 6.3): 세 칸부터 기본으로 보이고, 접은 것은 기억한다. 48px 레일에서는 패널째 숨는다 ──
+  let mapGo = [];
+  function renderMap() {
+    const layout = window.hermitSplitMinimap?.mapCells(Math.max(120, (root.clientWidth || 320) - 24), 76);
+    map.hidden = !layout;
+    if (!layout) { mapGo = []; map.replaceChildren(); return; }
+    mapGo = layout.cells.map(cell => cell.go);
+    const waiting = layout.cells.filter(cell => cell.state === 'waiting').length;
+    morphChildren(map, [
+      el('button', { class: 'sn-fold sn-map-head', data: { key: 'head', act: 'map-fold' }, 'aria-expanded': String(!prefs.mapFolded) }, icon('chevron'), `분할 ${layout.cells.length}칸`, prefs.mapFolded && waiting ? el('small', { data: { state: 'waiting' } }, `응답 필요 ${waiting}`) : null),
+      prefs.mapFolded ? null : el('div', { class: 'sn-map-cells', data: { key: 'cells' }, style: `height:${layout.height}px` }, layout.cells.map(cell => {
+        const state = ['waiting', 'failed', 'working', 'done'].includes(cell.state) ? cell.state : null;
+        const words = [`패널 ${cell.index + 1}`, cell.name, cell.focused ? '지금 여기' : '', state ? window.hermitGlyphs?.stateDisplayLabel?.(state) ?? '' : ''].filter(Boolean).join(' · ');
+        return el('button', { class: 'sn-map-cell', style: `left:${cell.x}px;top:${cell.y}px;width:${cell.width}px;height:${cell.height}px`, title: words, 'aria-label': words, 'aria-current': cell.focused ? 'true' : null,
+          data: { key: 'cell:' + cell.index, act: 'map-go', cell: cell.index, state } }, state ? window.hermitGlyphs?.stateIconSvg(state, { size: 11 }) : null, cell.width >= 34 ? String(cell.index + 1) : null);
+      }))
+    ].filter(Boolean));
+  }
+
   // ── 좁은 줄(48px) ─────────────────────────────────────────────────────
   function renderRail(all, entries) {
     const groups = projectGroups(all, true);
@@ -446,7 +466,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   function footButtons(narrow = false, waiting = 0) {
     const history = terminalView === 'history';
     const make = (act, name, text, extra = {}) => el('button', { class: narrow ? 'nx-icon' : 'sn-foot-btn', title: text + (extra.keys ? ` (${extra.keys})` : ''), 'aria-label': text + (extra.count ? `, 기다리는 일 ${extra.count}건` : ''), 'aria-pressed': extra.pressed === undefined ? null : String(extra.pressed), data: { key: 'foot:' + act, act } }, icon(name), narrow || extra.iconOnly ? null : el('span', {}, text), extra.count ? el('b', {}, String(extra.count)) : null);
-    return [make('board', 'activity', '관제', { count: narrow ? 0 : waiting }), make('history', 'history', '기록', { pressed: history }), make('note', 'note', '노트'), narrow ? null : el('span', { class: 'sr-gap', data: { key: 'gap' } }), make('settings', 'settings', '설정', { keys: 'Ctrl+,', iconOnly: !narrow && root.clientWidth < 290 })].filter(Boolean);
+    return [make('board', 'activity', '관제', { count: narrow ? 0 : waiting, pressed: window.hermitControl?.isOpen() ?? false }), make('history', 'history', '기록', { pressed: history }), make('note', 'note', '노트'), narrow ? null : el('span', { class: 'sr-gap', data: { key: 'gap' } }), make('settings', 'settings', '설정', { keys: 'Ctrl+,', iconOnly: !narrow && root.clientWidth < 290 })].filter(Boolean);
   }
 
   // ── 그리기 ────────────────────────────────────────────────────────────
@@ -469,6 +489,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (!renaming) morphChildren(list, listNodes(items, find.value.trim(), Date.now()));
       }
     }
+    renderMap();
     morphChildren(foot, footButtons(false, entries.length));
     broadcast.render();
     syncAttentionChip(entries);
@@ -542,7 +563,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       window.openPanelOverlay?.('workspaces-panel');
       if (button.dataset.project) requestAnimationFrame(() => list.querySelector(`[data-space-head="${CSS.escape(button.dataset.project)}"]`)?.scrollIntoView({ block: 'nearest' }));
     },
-    board: () => window.hermitControl.open(),
+    board: () => window.hermitControl.toggle(),
+    'map-go': button => mapGo[Number(button.dataset.cell)]?.(),
+    'map-fold': () => { if (prefs.mapFolded) delete prefs.mapFolded; else prefs.mapFolded = true; savePrefs(); tasksSidebar(); },
     history: () => { if (window.hermitRecords) { window.hermitRecords.open(); return; } terminalView = terminalView === 'history' ? 'terminals' : 'history'; if (document.body.dataset.left === 'rail' && document.body.dataset.overlay !== 'left') window.openPanelOverlay?.('workspaces-panel'); tasksSidebar(); },
     // 열린 노트가 있으면 그리로 가고, 없을 때만 지금 칸에 새로 연다(U08).
     note: () => {
@@ -686,6 +709,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
   mount();
   document.addEventListener('hermit-ui-change', mount);
+  document.addEventListener('hermit-control-change', () => window.scheduleTerminalList?.());
   // 시간과 띠는 1분마다 새로 그린다. 창이 가려졌거나 패널이 접혀 있으면 쉰다.
   setInterval(() => { if (isNext() && !document.hidden && panel.dataset.collapsed !== 'true') window.scheduleTerminalList?.(); }, 60000);
   if (typeof ResizeObserver === 'function') {

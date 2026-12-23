@@ -35,7 +35,7 @@ function select(options, value) {
   return node;
 }
 
-const tabOpen = () => !!(tab?.embedded ?? tab)?.workArea && panelTree.contains(tab.host);
+const tabOpen = () => (tab?.embedded?.overlay ? tab.host.isConnected : !!(tab?.embedded ?? tab)?.workArea && panelTree.contains(tab.host));
 const profilesFor = cwd => {
   try { return (loadToolSettings('workbench-run-profiles-v1')[terminalFolderKey(cwd)] ?? []).filter(p => p?.command); }
   catch { return []; }
@@ -981,7 +981,7 @@ function openOrchestration({ compose = false, cwd, presetId, area = workAreaFor(
   if (window.hermitUi?.isNext()) {
     // 새 화면: 새로 시키는 일은 어디서 열어도 같은 창이다.
     if (compose) return window.hermitCompose.open({ cwd, presetId, area });
-    return window.hermitControl.open({ view: 'runs', area, saved });
+    return window.hermitControl.open({ view: 'runs', saved });
   }
   if (compose) prepareCompose({ cwd, presetId });
   return openTab({ compose, area, saved });

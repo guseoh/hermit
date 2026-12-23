@@ -1116,6 +1116,7 @@ function markPaneSeen(pane) {
 }
 
 function selectPane(pane, focus = false) {
+  if (focus && pane.tab.workArea) window.hermitControl?.close({ focus: false });
   flushHiddenPaneAll(pane);
   const tab = pane.tab;
   const changed = tab.activePane !== pane;
@@ -1135,6 +1136,7 @@ function selectPane(pane, focus = false) {
 }
 
 function selectTab(tab, focus = true) {
+  if (focus && tab?.workArea) window.hermitControl?.close({ focus: false });
   if (tab && !tab.workArea) {
     window.scratchNotes?.hide();
     scratchChoosing = false;

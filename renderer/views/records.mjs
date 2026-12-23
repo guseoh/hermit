@@ -82,7 +82,7 @@ function createView(area) {
   const emptyText = { all: '아직 기록이 없습니다. 에이전트에게 일을 시키면 여기에 쌓입니다.', task: '닫은 작업이 없습니다.', request: '에이전트에게 보낸 요청이 여기에 쌓입니다.', talk: 'Claude Code나 Codex와 나눈 대화가 여기에 나타납니다.', change: '별도 worktree에서 끝낸 요청의 변경과 되돌리기 지점이 여기에 쌓입니다.', notice: '앱을 켠 뒤 온 알림이 없습니다.' };
 
   function rebuild(options) {
-    state.rows = buildRecords({ tasks, closedTasks: tasks.filter(task => closedTasks.has(task.id)), runs: state.runs, conversations: state.conversations, chats: state.chats, checkpoints: id => window.hermitAgentTurns?.getTurnCheckpoints?.(id) ?? [], notices: window.hermitNotices.list(), meta: id => window.hermitTaskMeta?.get(id) });
+    state.rows = buildRecords({ tasks, closedTasks: tasks.filter(task => closedTasks.has(task.id)), runs: state.runs, conversations: state.conversations, chats: state.chats, checkpoints: id => window.hermitAgentTurns?.getTurnCheckpoints?.(id) ?? [], notices: window.hermitNotices.list(), meta: id => window.hermitTaskMeta?.get(id), agentName: agent => window.hermitTerminalModel.agentLabel(agent) });
     apply(options);
   }
   async function load() {
