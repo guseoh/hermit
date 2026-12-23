@@ -191,6 +191,7 @@ function markTaskSeen(task) {
 // 실행의 결과를 봤다: main 기록과 왼쪽 목록의 복사본을 함께 바꾼다.
 function seeRun(runId) {
   const run = liveRuns.get(runId);
+  if (run?.paneId) window.hermitWork?.signal(run.paneId, { kind: 'mark-seen' });
   api.runSeen(runId).catch(() => {});
   if (run?.unseen) { run.unseen = false; scheduleSidebarRuns(); }
 }
@@ -243,22 +244,9 @@ function taskState(state) {
   // 이 이벤트가 오면 프로세스가 끝나지 않아도 실패로 보인다.
   if (state.tuiState === 'failed') return 'failed';
   if (state.pane?.exited && state.pane.exitCode) return 'failed';
-  // 턴 신호가 없는 CLI(훅 없는 agy·사용자 정의 CLI)는 실행 중으로만 보인다.
-  if (state.pane?.runId && liveRuns.get(state.pane.runId)?.status === 'running') return 'running';
+  // 떠 있기만 하고 아직 신호가 없는 CLI는 첫 요청을 기다리는 것이라 유휴다(F-04).
   return 'idle';
 }
-const stateTitles = {
-  working: '작업 중',
-  waiting: '확인 필요',
-  question: '질문 대기',
-  approval: '승인 대기',
-  confirm: '확인 필요',
-  done: '완료',
-  failed: '실패',
-  running: 'CLI 실행 중',
-  exited: '종료됨',
-  idle: ''
-};
 
 // 공용 상태 아이콘(B1·B7 glyphs.mjs)을 12px 상자에 그린다.
 // state는 모델 상태(waiting 등), displayKind는 B1 세부 아이콘(question/approval/confirm/exited).
@@ -275,7 +263,7 @@ function stateGlyph(kind, displayKind = kind) {
       setPanelIcon(glyph, 'question');
     }
   }
-  const title = window.hermitGlyphs?.stateDisplayLabel ? window.hermitGlyphs.stateDisplayLabel(visual) : (stateTitles[visual] ?? stateTitles[kind] ?? '');
+  const title = window.hermitGlyphs?.stateDisplayLabel ? window.hermitGlyphs.stateDisplayLabel(visual) : '';
   glyph.title = title;
   glyph.setAttribute('aria-label', title);
   glyph.hidden = visual === 'idle';
@@ -310,11 +298,10 @@ function timeAgo(time) {
 }
 
 function taskStatus(state) {
-  const hook = { working: '작업 중', waiting: '입력 대기', done: '완료', failed: '실패' }[state.tuiState];
-  if (hook) return hook;
+  const names = window.hermitStateNames;
+  if (['working', 'waiting', 'done', 'failed'].includes(state.tuiState)) return names.itemStateName({ state: state.tuiState, waitKind: state.waitingKind ?? liveRuns.get(state.pane?.runId)?.waitKind });
   if (state.prFeedback) return 'PR 피드백';
-  if (state.pane?.exited) return '종료됨';
-  if (state.pane?.runId && liveRuns.get(state.pane.runId)?.status === 'running') return 'CLI 실행 중';
+  if (state.pane?.exited) return names.STATE_NAMES.exited;
   return '';
 }
 

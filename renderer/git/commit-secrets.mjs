@@ -1,10 +1,7 @@
 // 커밋 전 비밀 값 검사(N4): 스테이지된 추가 줄에서 API 키·토큰·개인 키를 탐지한다(경고만, 차단하지 않음).
-export const SECRET_PATTERNS = [
-  { kind: 'AWS 액세스 키', regex: /\bAKIA[0-9A-Z]{16}\b/ },
-  { kind: 'GitHub 토큰', regex: /\b(?:ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})\b/ },
-  { kind: 'API 키 (sk-)', regex: /\bsk-(?:ant-)?[A-Za-z0-9_-]{20,}\b/ },
-  { kind: '개인 키 헤더', regex: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/ }
-];
+import rules from '../../main/secret-rules.cjs';
+
+export const SECRET_PATTERNS = rules.SECRET_PATTERNS;
 
 export function scanSecretLines(diffText, stagedFiles = []) {
   const findings = [];

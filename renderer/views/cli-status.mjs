@@ -1,4 +1,5 @@
 import format from '../../main/status-format.cjs';
+import { STATE_NAMES, waitName } from '../core/state-names.mjs';
 import { el, card, segmented, row, select, toggle } from './settings/controls.mjs';
 
 const { labels, normalize, segments } = format;
@@ -87,7 +88,7 @@ function attach(pane) {
       const text = row?.translateToString(true) || '';
       if (/esc to interrupt/i.test(text)) busy = true;
       const data = id === 'codex' ? codexValues(text) : null;
-      if (!data && !/대기|작업 중|완료|응답|실행 |(?:5h|7d) (?:–|\d)/.test(text)) continue;
+      if (!data && !/유휴|대기|작업 중|완료|응답|실행 |(?:5h|7d) (?:–|\d)/.test(text)) continue;
       if (!data && id !== 'claude') continue;
       const item = typeof paneItem === 'function' ? paneItem(pane) : null;
       const snapshot = window.hermitAgentUsage?.getQuotaSnapshot(id);
@@ -100,12 +101,12 @@ function attach(pane) {
           limitsAt = Date.now();
         }
       }
-      const activity = { working:'작업 중', running:'실행 중', waiting:'승인 대기', done:'완료', failed:'오류' };
+      const activity = { ...STATE_NAMES, waiting:waitName(item?.waitKind) };
       const state = busy && item?.state !== 'waiting' ? 'working' : item?.state;
-      const parts = id === 'claude' ? claudeParts(row,cfg,state === 'running' ? null : activity[state],quota,quota?.at > limitsAt) : segments(cfg, {
+      const parts = id === 'claude' ? claudeParts(row,cfg,['idle','starting'].includes(state) ? null : activity[state],quota,quota?.at > limitsAt) : segments(cfg, {
         ...data, branch:data.branch || item?.branch,
         folder:(pane.promptDirectory || pane.cwd || '').split(/[\\/]/).pop(),
-        state:activity[state] || '대기',
+        state:activity[state] || STATE_NAMES.idle,
         limit:data.limit ?? (quota?.fiveHourPct == null ? null : 100-quota.fiveHourPct),
         weekly:data.weekly ?? (quota?.weeklyPct == null ? null : 100-quota.weeklyPct)
       },term.cols-2);

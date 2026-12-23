@@ -465,7 +465,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   // 화면에서 읽은 상태가 바뀌면 그 상태를 보이는 곳을 함께 다시 그린다(하나라도 빠지면 옛 상태가 남는다).
+  function reportScreen(pane) {
+    window.hermitWork?.signal(pane.id, { kind: 'screen-state', source: 'screen', screen: {
+      state: pane.detectedState ?? null, waitKind: pane.detectedWaitKind ?? null, waitingSince: pane.detectedWaitingSince ?? null,
+      busy: Boolean(pane.screenBusy), interrupted: Boolean(pane.screenInterrupted), background: pane.screenBackground ?? 0
+    } });
+  }
+
   function screenStateChanged(pane) {
+    reportScreen(pane);
     window.scheduleTerminalList?.();
     window.hermitApprovalDock?.sync?.();
     window.hermitRecapBar?.syncPane?.(pane);
@@ -588,6 +596,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     pane.screenModel = null;
     pane.oscProgress = null;
     renderOscBar(pane, null);
+    reportScreen(pane);
   }
 
   window.hermitAgentDetector = {

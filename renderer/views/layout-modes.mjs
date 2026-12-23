@@ -36,8 +36,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     missionBar.append(
       mk('mission-tag', 'MISSION'),
       mk('mission-stat', '세션 ' + items.length),
-      mk('mission-stat mission-wait', '? 대기 ' + counts.waiting),
-      mk('mission-stat mission-work', '◐ 작업 ' + counts.working),
+      mk('mission-stat mission-wait', '? 승인·입력 대기 ' + counts.waiting),
+      mk('mission-stat mission-work', '◐ 작업 중 ' + counts.working),
       mk('mission-stat mission-fail', '✗ 실패 ' + counts.failed),
       mk('mission-stat', activeRun ? '파이프라인 · ' + (activeRun.goal?.split(/\r?\n/, 1)[0]?.slice(0, 40) || activeRun.presetName) : '파이프라인 대기')
     );

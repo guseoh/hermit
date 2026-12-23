@@ -238,6 +238,7 @@ contextBridge.exposeInMainWorld('workbench', {
   chatReplay: chatId => ipcRenderer.invoke('chat-replay', chatId),
   onChatEvent: callback => ipcRenderer.on('chat-event', (_, payload) => callback(payload)),
   sessionWatch: spec => ipcRenderer.invoke('session-watch', spec),
+  sessionForgetRequests: () => ipcRenderer.invoke('session-forget-requests'),
   sessionUnwatch: key => ipcRenderer.invoke('session-unwatch', key),
   onSessionInfoUpdate: callback => ipcRenderer.on('session-info-update', (_, payload) => callback(payload)),
   conversationSave: conv => ipcRenderer.invoke('conversation-save', conv),

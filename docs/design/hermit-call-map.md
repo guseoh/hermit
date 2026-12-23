@@ -61,7 +61,7 @@
 
 <!-- call-map:begin (scripts/call-map.cjs가 생성 · 손으로 고치지 않는다) -->
 
-### IPC 채널 276개
+### IPC 채널 277개
 
 |채널|종류|preload API|메인 처리|메인 발신|렌더러 호출처|
 |---|---|---|---|---|---|
@@ -203,8 +203,8 @@
 |`github-review-publish`|invoke|githubReviewPublish|main.cjs|—|renderer/git/review-notes-panel.mjs|
 |`github-review-target`|invoke|githubReviewTarget|main.cjs|—|renderer/git/review-notes-panel.mjs|
 |`handoff-context`|invoke|handoffContext|main/ipc/handoff.cjs|—|renderer/agents/dag-runner.mjs, renderer/agents/delegate.mjs, renderer/agents/messages.mjs, renderer/agents/orchestrator.mjs 외 1|
-|`home`|invoke|home|main.cjs|—|palette.js, panels.js, renderer.js, renderer/views/settings-hub.mjs 외 5|
-|`log-error`|send|logError|main.cjs|—|renderer/core/error-log.js|
+|`home`|invoke|home|main.cjs|—|palette.js, panels.js, renderer.js, renderer/views/shell-profiles.mjs 외 3|
+|`log-error`|send|logError|main.cjs|—|renderer/core/error-log.js, renderer/core/work-store.mjs|
 |`logs-open`|invoke|logsOpen|main/ipc/diagnostics.cjs|—|renderer/views/settings-hub.mjs|
 |`mcp-register`|invoke|mcpRegister|main.cjs|—|renderer/views/settings-hub.mjs|
 |`mcp-status`|invoke|mcpStatus|main.cjs|—|renderer/views/settings-hub.mjs|
@@ -286,6 +286,7 @@
 |`service-state`|event, invoke|onServiceState, serviceState|main.cjs|main.cjs|renderer/workspace/menus.js|
 |`service-stop-all`|invoke|serviceStopAll|main.cjs|—|renderer/workspace/menus.js|
 |`service-warning`|event|onServiceWarning|—|main.cjs|renderer/workspace/menus.js|
+|`session-forget-requests`|invoke|sessionForgetRequests|main/ipc/session-info.cjs|—|renderer/workspace/menus.js|
 |`session-info-update`|event|onSessionInfoUpdate|—|—|renderer/views/session-tracker.mjs|
 |`session-unwatch`|invoke|sessionUnwatch|main/ipc/session-info.cjs|—|renderer/views/session-tracker.mjs|
 |`session-watch`|invoke|sessionWatch|main/ipc/session-info.cjs|—|renderer/views/session-tracker.mjs|

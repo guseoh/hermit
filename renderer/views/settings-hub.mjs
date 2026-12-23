@@ -702,9 +702,9 @@ function diagnosticsRow() {
   return row('앱 진단과 로그', '버전·상태·오류 기록을 보고 파일로 저장. 자동으로 보내지 않습니다', btn);
 }
 
-function buildWorkspacePane(serviceFieldset) {
-  const pane = section('workspace', '작업공간 & Worktree', '터미널 목록, 닫은 작업, 노트, 외부 채팅, 저장된 배치, 폴더별 도구.');
-  if (serviceFieldset) pane.append(serviceFieldset);
+function buildWorkspacePane(...fieldsets) {
+  const pane = section('workspace', '작업공간 & Worktree', '터미널 목록, 닫은 작업, 작업 기록, 노트, 외부 채팅, 저장된 배치, 폴더별 도구.');
+  pane.append(...fieldsets.filter(Boolean));
   pane.append(card('문제 진단',...issues.map(([label],i)=>{
     const btn = el('button','','진단');
     btn.type='button';
@@ -714,10 +714,12 @@ function buildWorkspacePane(serviceFieldset) {
   const layouts = el('div', 'settings-hub-list');
   const tools = el('div', 'settings-hub-inline settings-hub-tools');
   const toolButton = (label, action) => { const item = el('button', '', label); item.type = 'button'; item.onclick = () => { dialog.close(); Promise.resolve().then(action).catch(report); }; return item; };
+  // 폴더별 설정은 어느 폴더인지 모르면 열지 않는다(홈 폴더에 저장되던 것, F-06).
+  const inFolder = action => () => { const folder = reviewCwd(); return folder ? action(folder) : toast('어느 폴더인지 알 수 없습니다. 먼저 그 폴더의 터미널을 여세요.', { kind: 'warn' }); };
   tools.append(
-    toolButton('worktree 환경 설정…', async () => showWorktreeSetup(actionTask()?.worktree?.root ?? reviewCwd() ?? await api.home())),
-    toolButton('실행 프로필…', async () => showRunProfiles(projectDirectory(reviewCwd() ?? await api.home()))),
-    toolButton('Git worktree 목록…', async () => showWorktrees(reviewCwd() ?? await api.home())),
+    toolButton('worktree 환경 설정…', inFolder(folder => showWorktreeSetup(actionTask()?.cwd === folder ? actionTask().worktree?.root ?? folder : folder))),
+    toolButton('실행 프로필…', inFolder(folder => showRunProfiles(projectDirectory(folder)))),
+    toolButton('Git worktree 목록…', inFolder(folder => showWorktrees(folder))),
     toolButton('병합된 worktree 정리…', () => window.cleanupMergedWorktrees?.())
   );
   const notesFolderPath = el('small', '', '');
@@ -1018,6 +1020,7 @@ function initSettingsHub() {
   const notificationsFieldset = form.elements['notifications']?.closest('fieldset');
   // 실행 서비스(실험) 묶음은 예전에 탭 묶음 위에 그대로 남아 설정 창 높이의 3분의 1을 차지했다. 작업공간 탭으로 옮긴다.
   const serviceFieldset = form.elements['execution-service']?.closest('fieldset');
+  const recordFieldset = form.elements['keep-requests']?.closest('fieldset');
   const actionsBar = form.querySelector(':scope > .actions');
   const shell = el('div', 'settings-hub-shell');
   const nav = el('nav', 'settings-hub-nav');
@@ -1063,7 +1066,7 @@ function initSettingsHub() {
   add('appearance', buildAppearancePane());
   add('terminal', buildTerminalPane());
   add('profiles', buildProfilesPane());
-  add('workspace', buildWorkspacePane(serviceFieldset));
+  add('workspace', buildWorkspacePane(recordFieldset, serviceFieldset));
   add('instructions', buildInstructionsTab());
   add('notifications', buildNotificationsPane(notificationsFieldset));
   add('shortcuts', buildShortcutsPane(() => activeTab));

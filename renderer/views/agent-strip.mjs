@@ -1,6 +1,8 @@
 // E1: 에이전트 실행 줄(패인 아래 24px 상시 표시, 셸 패인에는 숨김, 설정에서 끄기 가능 T-D10).
 // 타이머 없이 hermit-session-update·훅·포커스 이벤트에만 반응하며, 숨은 패인은 다시 보일 때 한 번 그린다.
 import { formatShortTokens, permissionShortLabel } from '../core/composer-rules.mjs';
+import { STATE_NAMES, waitName } from '../core/state-names.mjs';
+import { toolActivity } from '../core/review-progress.mjs';
 import {
   ensureCapabilities,
   ensureCliConfig,
@@ -74,7 +76,7 @@ export function summarizeRecentActivities(events = [], { maxItems = 3 } = {}) {
     const isRequest = kind === 'request' || kind === 'question' || kind === 'approval';
     if (isRequest) questionCount++;
     else toolCallCount++;
-    const tool = String(ev.tool || ev.name || (isRequest ? '질문 대기' : '도구'));
+    const tool = String(ev.tool || ev.name || (isRequest ? STATE_NAMES.input : '도구'));
     const target = String(ev.file || ev.target || ev.detail || '');
     const status = ev.status || (isRequest ? 'waiting' : 'done');
     const prev = grouped.at(-1);
@@ -479,12 +481,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const run = pane.runId && typeof liveRuns !== 'undefined' ? liveRuns.get(pane.runId) : null;
       const evs = [];
       for (const t of run?.tools ?? []) {
-        evs.push({ id: t.id, kind: 'tool', tool: t.tool || t.name || '도구', file: t.target || t.file || '', status: t.status || 'done', durationMs: t.durationMs, at: t.at });
+        const act = toolActivity(t);
+        evs.push({ ...act, kind: 'tool', file: act.target });
       }
       const ctx = buildContext(pane);
       if (ctx.item?.state === 'waiting') {
         const pNum = window.hermitReviewPin?.paneIndexOf?.(pane) || 0;
-        evs.push({ kind: 'request', tool: ctx.item.waitKind === 'approval' ? '승인 대기' : '질문 대기', detail: ctx.item.detectedSummary || '응답 필요', status: 'waiting', at: ctx.item.waitingSince || Date.now(), paneNum: pNum || null });
+        evs.push({ kind: 'request', tool: waitName(ctx.item.waitKind), detail: ctx.item.detectedSummary || '응답 필요', status: 'waiting', at: ctx.item.waitingSince || Date.now(), paneNum: pNum || null });
       }
       return evs;
     }
@@ -529,7 +532,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           tgt.textContent = item.targets.join(', ');
           const meta = document.createElement('span');
           meta.className = 'agent-strip-drawer-meta';
-          meta.textContent = Number.isFinite(item.durationMs) ? `${(item.durationMs / 1000).toFixed(1)}초` : (item.isRequest ? '응답 대기' : '');
+          meta.textContent = Number.isFinite(item.durationMs) ? `${(item.durationMs / 1000).toFixed(1)}초` : (item.isRequest ? '답을 기다림' : '');
           row.append(label, tgt, meta);
           list.append(row);
         }
@@ -774,8 +777,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const hudDetail = formatHudDetail({ provider, item: ctx.item, session: ctx.session, connected: !pane.exited && pane.agentState !== 'missing' });
       strip.dataset.hudDetail = hudDetail;
       stateHost.title = [glyphs?.stateDisplayLabel?.(displayState), hudDetail].filter(Boolean).join(' · ');
-      const stateText = pane.exited ? '연결 종료' : displayState === 'running' ? '실행 중' : displayState === 'idle' ? '대기' :
-        glyphs?.stateDisplayLabel?.(displayState) || '';
+      const stateText = pane.exited ? STATE_NAMES.exited : glyphs?.stateDisplayLabel?.(displayState) || '';
       const visibleState = stateText && !isNoiseLabel(stateText) ? stateText : '';
       stateHost.dataset.label = visibleState;
       stateHost.hidden = !visibleState;

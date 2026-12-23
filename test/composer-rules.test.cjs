@@ -59,6 +59,8 @@ test('permissionOptionsFor & permissionShortLabel: Claude·Codex 권한 이름�
   );
   assert.equal(permissionShortLabel('claude', 'acceptEdits', claudeWithAuto), '편집 허용');
   assert.equal(permissionOptionsFor('claude', claudeWithAuto, 'terminal')[0].note, '다음 시작 때 적용');
+  // F-08: 터미널에서는 CLI가 물어본다. 채팅은 물어볼 수 없어 실행하지 않는다.
+  assert.equal(permissionOptionsFor('claude', claudeWithAuto, 'terminal')[1].label, '기본 · 필요할 때 물어봄');
 
   const codexFull = { permissionModes: { supported: true, values: ['read-only'], fullAuto: true } };
   assert.deepEqual(

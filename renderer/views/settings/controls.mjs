@@ -8,10 +8,7 @@ export function el(tag, className = '', text = '') {
 }
 
 export function activeWorkspaceCwd() {
-  return (typeof reviewCwd === 'function' && reviewCwd())
-    || (typeof actionTask === 'function' && actionTask()?.cwd)
-    || (typeof currentPane === 'function' && currentPane()?.cwd)
-    || '';
+  return (typeof reviewCwd === 'function' && reviewCwd()) || '';
 }
 
 export function section(id, title, description, ...actions) {

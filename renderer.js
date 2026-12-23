@@ -783,9 +783,7 @@ function renderAgentSummary(pane, list) {
   if (!item || item.agent === 'shell') { old?.remove(); return false; }
   const box = old || document.createElement('section');
   box.className = 'agent-result-summary';
-  const wait = { permission:'승인 필요', approval:'승인 필요', question:'답변 필요' };
-  const status = item.state === 'waiting' ? wait[item.waitKind] || '입력 확인 필요'
-    : item.state === 'running' ? '실행 중 · 작업 신호 미확인' : item.text || '대기';
+  const status = item.text || window.hermitStateNames.itemStateName(item);
   const session = item.session;
   const rows = [
     [item.agent, status],
@@ -975,7 +973,7 @@ function typedCommand(pane) {
 }
 // 터미널을 보면 확인하지 않은 결과를 본 것으로 한다.
 function markPaneSeen(pane) {
-  if (pane?.lastResult && !pane.lastResult.seen) { pane.lastResult.seen = true; window.scheduleTerminalList?.(); }
+  if (pane?.lastResult && !pane.lastResult.seen) { pane.lastResult.seen = true; window.hermitWork?.signal(pane.id, { kind: 'mark-seen' }); window.scheduleTerminalList?.(); }
   // 작업·실행 기록의 '확인하지 않은 완료'도 같이 지운다(목록·탭·현황판이 같은 순간에 바뀐다).
   window.hermitSeePane?.(pane);
 }
@@ -1136,6 +1134,7 @@ function recordCommand(pane, encodedCommand, outcome = {}) {
   pane.syncSticky?.();
   // 터미널 모델의 "결과" 축: 마지막으로 끝난 명령. 지금 보고 있는 터미널이면 바로 본 것으로 둔다.
   pane.lastResult = { ok: record.ok, at: record.at, duration: record.duration, exitCode: record.exitCode, command: record.label.slice(0, 80), seen: paneInView(pane) };
+  window.hermitWork?.signal(pane.id, { kind: 'command-result', result: pane.lastResult });
   if (record.ok === false) {
     document.dispatchEvent(new CustomEvent('hermit-shell-command-failed', {
       detail: { pane, command: record.label, exitCode: record.exitCode, at: record.at }
@@ -1628,6 +1627,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
     if (type === 'workbench-agent') {
       pane.agentState = encodedCommand;
       if (['missing','returned'].includes(encodedCommand)) {
+        agentStartDone(pane);
         pane.cancelInitialPrompt?.(encodedCommand === 'missing' ? 'cli-missing' : 'cli-exited');
         window.hermitDeliveries?.detach(pane.id);
       }
@@ -1672,7 +1672,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
       }
       pane.atPrompt = true;
       shellStartReady(pane);
-      if (pane.commandRunning) { pane.commandRunning = null; window.scheduleTerminalList?.(); }
+      if (pane.commandRunning) { pane.commandRunning = null; window.hermitWork?.signal(pane.id, { kind: 'command-end' }); window.scheduleTerminalList?.(); }
       window.hermitAgentStrip?.syncPane?.(pane, { onlyIfVisible: true });
     }
     const recorded = type === 'workbench-prompt' && recordCommand(pane, encodedCommand, {
@@ -1694,6 +1694,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
       pane.atPrompt = false;
       // 터미널 모델의 "프로세스" 축: 프롬프트에서 Enter를 눌렀다 = 이 명령이 돌기 시작했다(끝나면 workbench-prompt가 지운다).
       pane.commandRunning = { text: typedCommand(pane), at: Date.now() };
+      window.hermitWork?.signal(pane.id, { kind: 'command-start', detail: pane.commandRunning.text });
       window.scheduleTerminalList?.();
       window.hermitAgentStrip?.syncPane?.(pane, { onlyIfVisible: true });
     }
@@ -1762,6 +1763,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
       ? { model: nextCfg ? nextCfg.model : taskCfg?.model ?? null, effort: nextCfg ? nextCfg.effort : taskCfg?.effort ?? null, permission: taskCfg?.permission ?? nextCfg?.permission ?? null, ...(pane.noProfile ? { noProfile: true } : {}) }
       : undefined;
     if (localShell && !pane.shellReady) watchShellStart(pane);
+    else if (!live && isAgentLauncher(launcher)) watchAgentStart(pane);
     const meta = { historyId: typeof historyIdFor === 'function' ? historyIdFor(tab) ?? null : null, profileId: tab.profileId ?? null, taskId: tab.task?.id ?? null,
       ...(pane.noProfile ? { noProfile: true } : {}) };
     let started;
@@ -1798,6 +1800,7 @@ async function openPane(tab, cwd, launcher, executable, session) {
     setPaneBadge(pane, '연결 실패', 'error');
     terminalMessage(pane, error.message);
     pane.exited = true;
+    window.hermitWork?.signal(pane.id, { kind: 'process-exit' });
   }
   if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
   onWorkspaceLayoutChanged?.();
@@ -1864,13 +1867,33 @@ function shellStartReady(pane) {
   if (!pane) return;
   pane.shellReady = true;
   pane.shellStartPending = false;
+  window.hermitWork?.signal(pane.id, { kind: 'shell-ready' });
   pane.cancelShellStart?.();
+  window.scheduleTerminalList?.();
+}
+
+// 에이전트 탭은 셸이 뜬 뒤에야 CLI가 뜬다. 그동안도 목록에 '시작 중'으로 보인다(P1-1).
+// CLI가 뜨면 실행 기록의 상태가 이어받으므로 여기서는 못 떴을 때만 끈다. 표지가 끝내 오지 않으면 20초 뒤 끈다.
+function watchAgentStart(pane) {
+  if (pane.shellReady || pane.exited) return;
+  pane.shellStartPending = true;
+  window.hermitWork?.signal(pane.id, { kind: 'shell-pending' });
+  window.scheduleTerminalList?.();
+  const timer = setTimeout(() => { if (panes.has(pane.id) && !pane.exited) agentStartDone(pane); }, 20000);
+  pane.cancelShellStart = () => clearTimeout(timer);
+}
+function agentStartDone(pane) {
+  if (!pane.shellStartPending) return;
+  pane.cancelShellStart?.();
+  pane.shellStartPending = false;
+  window.hermitWork?.signal(pane.id, { kind: 'shell-ready' });
   window.scheduleTerminalList?.();
 }
 
 function watchShellStart(pane) {
   if (!pane || pane.shellReady || pane.exited) return;
   pane.shellStartPending = true;
+  window.hermitWork?.signal(pane.id, { kind: 'shell-pending' });
   pane.shellStartAt = Date.now();
   pane.shellStartElapsedMs = 0;
   let banner = null;
@@ -1956,7 +1979,7 @@ function watchShellStart(pane) {
 
 window.newShellTabNoProfile = async (cwd, area = workAreaFor(), launcher = 'shell') => {
   const safeLauncher = launcher === 'pwsh' ? 'pwsh' : 'shell';
-  const targetCwd = cwd || currentPane()?.promptDirectory || currentPane()?.cwd || await api.home();
+  const targetCwd = cwd || currentPane()?.promptDirectory || workFolder() || await api.home();
   return openWorkspace(targetCwd, safeLauncher, undefined, undefined, area, true, tab => {
     tab.noProfile = true;
     tab.customName = (safeLauncher === 'pwsh' ? 'PowerShell 7' : 'PowerShell') + ' (프로필 생략)';
@@ -1987,6 +2010,7 @@ function disposePane(pane) {
   pane.historyMarker?.dispose();
   window.hermitDeliveries?.detach(pane.id);
   panes.delete(pane.id);
+  window.hermitWork?.remove(pane.id);
   announceAgentGone(pane, 'closed');
   if (window.hermitReviewPin?.pinnedId?.() === pane.id) window.hermitReviewPin.onClose();
   window.hermitModelSwitch?.clearPane?.(pane.id);
@@ -2217,6 +2241,7 @@ api.onExit((id, code, reason) => {
   window.hermitDeliveries?.detach(pane.id);
   pane.exitCode = code;
   pane.exitReason = reason ?? null;
+  window.hermitWork?.signal(pane.id, { kind: 'process-exit', exitCode: code });
   announceAgentGone(pane, reason === 'service-lost' ? 'service-lost' : 'shell-exited', code);
   // T23: 실행 서비스가 비정상 종료되어 끝난 터미널. 자동으로 다시 실행하지 않는다.
   const lost = reason === 'service-lost';
@@ -2283,7 +2308,7 @@ let launchDirectory;
 // 터미널 열기: 도구(셸·에이전트), 위치, 폴더, 그리고 새 worktree에서 열지 고른다. folder를 주면 그 폴더로 시작한다.
 function openLaunchDialog(area = workAreaFor(), folder, { worktree = false } = {}) {
   launchArea = area;
-  launchDirectory = folder ?? area.current?.activePane?.cwd ?? area.current?.cwd ?? currentPane()?.cwd;
+  launchDirectory = folder ?? area.current?.activePane?.cwd ?? area.current?.cwd ?? workFolder();
   if (!launchDirectory) return api.home().then(home => openLaunchDialog(area, home, { worktree }));
   byId('launch-cwd').textContent = launchDirectory;
   byId('launch-kind').value = 'shell';

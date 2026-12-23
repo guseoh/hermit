@@ -3,7 +3,7 @@
 // 여는 곳: 상태바 Git 메뉴의 'Git 개요'·계정 줄, 팔레트 "Git: 개요", prefix 사용자의 g o.
 // 대상 저장소는 현재 패인의 저장소가 기본이고, 위의 선택 상자로 열린 공간의 저장소를 고른다.
 // 외부 문자열(경로, 이메일, 계정, 커밋 제목)은 textContent로만 넣는다.
-/* global attachWorkAreaTab, activateWorkAreaTab, workAreaFor, panelTree, reviewCwd, actionTask, currentPane, terminalItems, tasks,
+/* global attachWorkAreaTab, activateWorkAreaTab, workAreaFor, panelTree, reviewCwd, terminalItems, tasks,
    newShellTab, toast, report, showCommitDetails */
 import { renderHeatmap, countsFromCommits } from './activity-heatmap.mjs';
 import { loadIdentityPrefs, expectedEmailFor, setExpectedEmail } from './identity-prefs.mjs';
@@ -31,7 +31,7 @@ const baseName = folder => String(folder ?? '').split(/[\\/]/).filter(Boolean).a
 const sameFolder = (first, second) => String(first ?? '').replace(/[\\/]+$/, '').toLowerCase() === String(second ?? '').replace(/[\\/]+$/, '').toLowerCase();
 
 function defaultCwd() {
-  return (typeof reviewCwd === 'function' && reviewCwd()) || actionTask?.()?.cwd || currentPane?.()?.cwd || '';
+  return (typeof reviewCwd === 'function' && reviewCwd()) || '';
 }
 
 // 열린 공간의 폴더(먼저)와 최근 작업 폴더. 잔디 대상과 저장소 선택 상자에 쓴다.

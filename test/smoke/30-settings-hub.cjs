@@ -28,6 +28,10 @@ module.exports = async ({ evaluate, waitFor, assert, shot }) => {
   await evaluate('hermitSettingsHub.selectTab("shortcuts"); 0');
   assert.ok(await evaluate('document.querySelectorAll("#app-settings [data-settings-pane=shortcuts] .settings-hub-row").length >= 10'));
 
+  // 묶음은 모두 어느 탭 안에 있다(배치를 빠뜨리면 창 맨 위에 늘 떠 있게 된다).
+  assert.deepEqual(await evaluate('[...document.querySelectorAll("#app-settings fieldset")].filter(f => !f.closest("[data-settings-pane]") && f.getClientRects().length).map(f => f.querySelector("legend")?.textContent)'), []);
+  assert.equal(await evaluate('appSettingsForm.elements["keep-requests"].closest("[data-settings-pane]").dataset.settingsPane'), 'workspace');
+
   // 7개 탭과 세로 탭 목록의 방향키 이동.
   assert.deepEqual(await evaluate('hermitSettingsHub.tabs'), ['appearance', 'terminal', 'profiles', 'workspace', 'instructions', 'notifications', 'shortcuts']);
   await evaluate('hermitSettingsHub.selectTab("appearance", true); document.querySelector(".settings-hub-nav").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); 0');

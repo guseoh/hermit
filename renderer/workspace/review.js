@@ -81,13 +81,20 @@ function renderPlanner() {
 }
 
 function reviewCwd() {
-  // U4-D: 오른쪽 패널이 특정 패인에 고정돼 있으면 그 패인의 폴더를 따른다.
-  const pinned = window.hermitReviewPin?.getPane?.();
-  if (pinned?.cwd) return pinned.cwd;
-  if (!pinned && !window.hermitReviewPin?.hasClosedPin() && ['document','chat'].includes(window.hermitSelection?.get()?.view?.kind)) return focusedPanel.workArea?.current?.cwd || null;
-  if (window.hermitReviewPin?.hasClosedPin()) return null;
-  // 터미널을 연 폴더(작업 세션이면 그 worktree)를 기준으로 본다. 셸 안에서 cd해도 검토 대상은 바뀌지 않는다.
-  return focusedPanel.terminalTab?.activePane?.cwd || focusedPanel.previewCwd || actionTask()?.cwd || currentPane()?.cwd;
+  // 순서는 renderer/core/selection.mjs의 resolveWorkFolder가 정한다. 고정한 터미널이 있으면 그 폴더를 따른다.
+  const pin = window.hermitReviewPin;
+  return workFolder({ pinned: pin?.getPane?.() ?? null, closedPin: Boolean(pin?.hasClosedPin?.()) });
+}
+
+// 지금 일하는 폴더. 새 터미널처럼 오른쪽 패널의 고정과 상관없는 곳은 이것을 바로 쓴다.
+function workFolder(pin = {}) {
+  const last = window.hermitSelection?.get?.()?.lastTerminal;
+  return window.hermitSelectionModel?.resolveWorkFolder({
+    ...pin,
+    tab: focusedPanel.workArea?.current ?? focusedPanel.terminalTab ?? null,
+    lastPane: (last && panes.get(last)) || focusedPanel.terminalTab?.activePane || currentPane(),
+    task: actionTask()
+  }) ?? null;
 }
 
 function resetGit() {

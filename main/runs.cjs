@@ -8,7 +8,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 
-const version = 1;
+// 2판(2026-12-23): 마지막 요청·답·바뀐 파일·PR(prompt·reply·files·pr)과 기다린 구간(waits)을 더했다. 1판 기록은 읽을 때 빈 값으로 채운다.
+const version = 2;
+const readable = new Set([1, 2]);
 const idPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const agents = new Set(['claude', 'codex', 'agy', 'custom']);
 const sources = new Set(['pty', 'shell', 'hook', 'input']);
@@ -26,6 +28,8 @@ const limits = { perTask: 20, taskless: 7 * 24 * 60 * 60 * 1000, total: 500 };
 const provisionalMs = 30000;
 // 실행마다 남기는 최근 턴 요약 수(현재 턴은 run.turn).
 const turnHistory = 10;
+// 실행마다 남기는 기다린 구간 수.
+const waitHistory = 60;
 const openTurn = status => status === 'working' || status === 'waiting';
 
 function clean(value, max = 260) {
@@ -38,7 +42,7 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
 
   // run-update로 나가는 값. 기존 필드(status·turnId·turnStartedAt 등)는 그대로 두고 executionId·turn·turns를 더한다.
   function snapshot(run) {
-    return { ...run, executionId: run.id, turn: run.turn ? { ...run.turn } : null, turns: (run.turns ?? []).map(turn => ({ ...turn })) };
+    return { ...run, executionId: run.id, turn: run.turn ? { ...run.turn } : null, turns: (run.turns ?? []).map(turn => ({ ...turn })), waits: (run.waits ?? []).map(wait => ({ ...wait })) };
   }
 
   function emit(run, change) {
@@ -68,6 +72,16 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
     return turn;
   }
 
+  // 기다린 구간: 입력·승인을 기다리기 시작한 때와 답을 받은 때(H-16). 작업 띠와 "얼마나 기다렸나"가 읽는다.
+  function openWait(run, at) {
+    closeWait(run, at);
+    run.waits = [...(run.waits ?? []), { from: at, to: null, kind: run.waitKind }].slice(-waitHistory);
+  }
+  function closeWait(run, at) {
+    const last = run.waits?.at(-1);
+    if (last && last.to === null) last.to = at;
+  }
+
   function activeForPane(paneId) {
     let found = null;
     for (const run of runs.values()) {
@@ -81,6 +95,7 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
     const from = run.status;
     // 실행이 끝나면 열린 턴도 끝낸다(CLI 없음은 실패, 나머지는 끝나지 못한 턴).
     closeTurn(run, reason === 'missing' ? 'failed' : 'cancelled', at, 'run-' + reason);
+    closeWait(run, at);
     run.status = 'ended';
     run.endedAt = at;
     run.turnStartedAt = null;
@@ -146,6 +161,11 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
       waitSeq: 0,
       waitKind: null,
       waitDetail: null,
+      waits: [],
+      prompt: null,
+      reply: null,
+      files: [],
+      pr: null,
       exitCode: null,
       endReason: null
     };
@@ -214,6 +234,7 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
       return { run: snapshot(run), change: { kind, from, to, changed: false, event } };
     }
     run.status = to;
+    if (from === 'waiting') closeWait(run, at);
     // 턴 기록: 작업 중·입력 대기는 열린 턴이 없으면 새 턴, 완료·실패는 열린 턴을 닫는다(없으면 끝 신호만 온 턴).
     if (to === 'working' && !(run.turn && openTurn(run.turn.status) && from === 'waiting')) beginTurn(run, at, input.source === 'input' ? 'input' : 'hook');
     else if (to === 'waiting') {
@@ -234,6 +255,7 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
       run.waitSeq = (Number.isInteger(run.waitSeq) ? run.waitSeq : 0) + 1;
       run.waitKind = waitKinds.has(input.waitKind) ? input.waitKind : null;
       run.waitDetail = clean(input.waitDetail, 120) ?? null;
+      openWait(run, at);
     } else if (to === 'running') {
       // turn-idle: 턴 시작 시각과 waiting 정보만 지우고 unseen은 유지한다.
       run.turnStartedAt = null;
@@ -248,6 +270,38 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
     const change = { kind, from, to, changed: true, event };
     emit(run, change);
     return { run: snapshot(run), change };
+  }
+
+  // 대화 기록에서 읽은 것을 그 패널에서 도는 실행에 적는다(main/session-work.cjs). 상태는 바꾸지 않는다.
+  // tools(지금 하는 일)는 메모리에만 두고 파일에 쓰지 않는다. keepText가 false면 요청과 답의 글도 파일에 쓰지 않는다.
+  function note(paneId, work, { keepText = true } = {}) {
+    const run = activeForPane(paneId);
+    if (!run || !work) return false;
+    // 이어받은 대화의 옛 요청은 이 실행에서 시킨 것이 아니다.
+    const fresh = item => (item && (item.at === null || item.at >= run.startedAt - 5000) ? item : null);
+    const next = {
+      prompt: fresh(work.prompt), reply: fresh(work.reply), pr: work.pr ?? null,
+      files: fresh(work.prompt) ? work.files ?? [] : [], tools: (work.tools ?? []).filter(tool => (tool.startedAt ?? 0) >= run.startedAt - 5000)
+    };
+    const before = JSON.stringify([run.prompt ?? null, run.reply ?? null, run.pr ?? null, run.files ?? [], run.tools ?? []]);
+    if (run.keepText === keepText && before === JSON.stringify([next.prompt, next.reply, next.pr, next.files, next.tools])) return false;
+    Object.assign(run, next, { keepText });
+    emit(run, { kind: 'work', from: run.status, to: run.status, changed: false });
+    return true;
+  }
+
+  // 요청 글 저장을 껐을 때: 남아 있는 요청과 답의 글을 모두 지운다.
+  function forgetText() {
+    let count = 0;
+    for (const run of runs.values()) {
+      if (active(run.status)) run.keepText = false;
+      if (!run.prompt && !run.reply) continue;
+      run.prompt = null;
+      run.reply = null;
+      count++;
+    }
+    save();
+    return count;
   }
 
   // 패널(PTY)이 끝났다: 그 패널의 실행을 끝낸다.
@@ -298,7 +352,8 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
     prune();
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const temporary = file + '.' + process.pid + '.tmp';
-    fs.writeFileSync(temporary, JSON.stringify({ version, runs: [...runs.values()] }));
+    const stored = [...runs.values()].map(({ tools: _tools, keepText, ...run }) => (keepText === false ? { ...run, prompt: null, reply: null } : run));
+    fs.writeFileSync(temporary, JSON.stringify({ version, runs: stored }));
     fs.renameSync(temporary, file);
   }
 
@@ -307,7 +362,7 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
     if (!file) return 0;
     let data;
     try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return 0; }
-    if (data?.version !== version || !Array.isArray(data.runs)) return 0;
+    if (!readable.has(data?.version) || !Array.isArray(data.runs)) return 0;
     const at = now();
     for (const run of data.runs) {
       if (!run || !idPattern.test(run.id ?? '') || typeof run.status !== 'string') continue;
@@ -327,6 +382,12 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
           run.endReason = 'app-restart';
         }
       }
+      run.waits = Array.isArray(run.waits) ? run.waits : [];
+      closeWait(run, run.endedAt ?? at);
+      run.files = Array.isArray(run.files) ? run.files : [];
+      run.prompt ??= null;
+      run.reply ??= null;
+      run.pr ??= null;
       run.paneId = null;
       runs.set(run.id, run);
     }
@@ -335,7 +396,7 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
   }
 
   return {
-    report, endPane, seen, load, save, prune,
+    report, endPane, seen, note, forgetText, load, save, prune,
     get: id => (runs.has(id) ? snapshot(runs.get(id)) : null),
     list: () => [...runs.values()].map(snapshot),
     activeForPane: paneId => { const run = activeForPane(paneId); return run ? snapshot(run) : null; },

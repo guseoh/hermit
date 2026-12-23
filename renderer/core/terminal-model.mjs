@@ -6,12 +6,16 @@
 //   결과:     lastResult(셸에서 마지막으로 끝난 명령 { ok, at, duration, seen })
 // 이 파일은 DOM 없이 node --test로 검사한다. 앱에서는 window.hermitTerminalModel로 쓴다.
 
+import { STATE_NAMES, waitName } from './state-names.mjs';
+
 // 정렬 순서: 입력 대기 → 실패 → 완료(안 봄) → 작업 중 → 실행 중 → 시작 중 → 유휴(사용자 결정: 유휴 셸은 맨 아래).
 export const stateOrder = ['waiting', 'failed', 'done', 'working', 'running', 'starting', 'idle'];
 export const SORT_DWELL_MS = 700;
-export const stateLabels = { waiting: '입력 대기', failed: '실패', done: '완료', working: '작업 중', running: '실행 중', starting: '시작 중', idle: '유휴' };
+export const stateLabels = { ...STATE_NAMES, waiting: STATE_NAMES.input };
 // 셸에서 이만큼 넘게 돈 명령이 보지 않는 사이 끝나면 완료(안 봄)로 알린다. 짧은 명령까지 알리면 목록이 늘 흔들린다.
 export const longCommandMs = 10000;
+// CLI를 띄운 직후 프롬프트가 나올 때까지로 보는 시간. 이 동안 신호가 없으면 '시작 중', 지나면 '유휴'다(F-04).
+export const agentStartMs = 4000;
 
 const agentNames = { shell: '셸', codex: 'codex', claude: 'claude', agy: 'agy', custom: 'CLI' };
 export function agentLabel(agent) { return agentNames[agent] ?? String(agent || '셸'); }
@@ -34,6 +38,8 @@ export function classify(entry = {}) {
   let text = '';
   // 프로세스가 끝났으면 늦게 남은 훅 신호(입력 대기·작업 중)보다 종료가 앞선다(끝난 터미널은 기다리지도 일하지도 않는다).
   const live = !entry.exited;
+  // 떠 있지만 아직 아무 신호도 보내지 않은 CLI. 프롬프트에서 첫 요청을 기다리는 것이므로 작업 중이 아니다(F-04).
+  const noSignal = live && !isShell && entry.runStatus === 'running' && !entry.tui;
   if (entry.exited && entry.exitCode) state = 'failed';
   else if (live && entry.tui === 'waiting') state = 'waiting';
   else if (entry.tui === 'failed') state = 'failed';
@@ -41,8 +47,10 @@ export function classify(entry = {}) {
   else if (entry.tui === 'done' && entry.unseen) state = 'done';
   else if (isShell && !entry.commandRunning && resultUnseen && result.ok !== false && (result.duration ?? 0) >= longCommandMs) state = 'done';
   else if (live && entry.tui === 'working') state = 'working';
-  else if (entry.commandRunning || (!isShell && entry.runStatus === 'running' && !entry.tui)) state = 'running';
-  else if (live && isShell && entry.shellStartPending && !entry.shellReady) state = 'starting';
+  else if (entry.commandRunning && isShell) state = 'running';
+  else if (noSignal && entry.agentStartElapsedMs < agentStartMs) state = 'starting';
+  // 셸이 아직 뜨는 중이다. 에이전트 탭도 셸 위에서 뜨므로 실행 기록이 열리기 전까지는 같다.
+  else if (live && !entry.runStatus && entry.shellStartPending && !entry.shellReady) state = 'starting';
 
   // T06: 받은 인계가 실패했으면(그 뒤 새 실행이 없으면) 셸이 살아 있어도 실패다. 문구는 인계 표시 규칙(handoff-status.mjs) 그대로.
   if (entry.handoffFailed) state = 'failed';
@@ -52,16 +60,19 @@ export function classify(entry = {}) {
     else if (entry.exited && entry.exitCode) text = '종료 코드 ' + entry.exitCode;
     else if (isShell && result && result.ok === false) text = '명령 실패' + (result.command ? ' · ' + result.command : '');
     else text = stateLabels.failed;
-  } else if (state === 'running') text = entry.commandRunning?.text || (isShell ? '명령 실행 중' : 'CLI 실행 중');
-  else if (state === 'starting') text = (entry.shellStartElapsedMs ?? 0) >= 3000 ? '첫 프롬프트 대기' : stateLabels.starting;
+  } else if (state === 'running') text = entry.commandRunning?.text || '명령 실행 중';
+  else if (state === 'starting') text = isShell && (entry.shellStartElapsedMs ?? 0) >= 3000 ? '첫 프롬프트 대기' : stateLabels.starting;
   else if (state === 'done' && isShell) text = '완료' + (result?.command ? ' · ' + result.command : '');
-  else if (state === 'idle' && entry.exited) text = '종료됨';
+  else if (state === 'waiting') text = waitName(entry.waitKind);
+  else if (state === 'idle' && entry.exited) text = STATE_NAMES.exited;
+  // 사용자 정의 CLI는 훅이 없어 일하는지 알 수 없다. 유휴라고 단정하지 않고 까닭을 적는다.
+  else if (state === 'idle' && noSignal && agent === 'custom') text = '작업 신호 없음';
   else text = stateLabels[state];
 
   // v2 D1: 정렬 상태는 그대로 두고 두 신호만 글자로 알린다. 백그라운드 작업이 끊김 표시보다 앞선다(아직 일이 돈다).
   //   bgwait: 에이전트가 입력을 받는 중이지만 뒤에서 작업이 돈다. interrupted: 사용자가 턴을 끊었다(실패 아님).
   let signal = null;
-  if (!isShell && live && (state === 'idle' || state === 'running')) {
+  if (!isShell && live && (state === 'idle' || state === 'starting')) {
     if ((entry.backgroundTasks ?? 0) > 0) { signal = 'bgwait'; text = '백그라운드 작업 ' + entry.backgroundTasks; }
     else if (entry.interrupted) { signal = 'interrupted'; text = '중단됨'; }
   }
@@ -73,7 +84,7 @@ export function classify(entry = {}) {
       ? (entry.waitingSince ?? entry.turnStartedAt ?? entry.startedAt ?? entry.lastActivityAt ?? null)
       : (entry.commandRunning?.at ?? entry.turnStartedAt ?? entry.startedAt ?? entry.lastActivityAt ?? null))
     : (entry.lastActivityAt ?? result?.at ?? entry.startedAt ?? null);
-  return { state, text, since, timeKind: elapsed ? 'elapsed' : 'activity', ...(signal ? { signal } : {}) };
+  return { state, text, since, timeKind: elapsed ? 'elapsed' : 'activity', ...(signal ? { signal } : {}), ...(noSignal ? { noSignal } : {}) };
 }
 
 // 02·L03·C01: 셸 준비 신호, 명령 실행 여부, 직전 종료 코드를 독립 축으로 분리한다.
@@ -295,7 +306,7 @@ export function activityCounts(items = [], pipelines = []) {
     const unseenAgentEnd = item?.agent !== 'shell' && (item?.state === 'done' || (item?.state === 'failed' && item?.unseen));
     if (item?.state === 'working') working++;
     else if (item?.state === 'waiting' || unseenAgentEnd) waiting++;
-    else if (item?.state === 'running') busy++;
+    else if (item?.state === 'running' || item?.noSignal) busy++;
   }
   for (const run of pipelines ?? []) if (run && !finishedPipelines.has(run.status)) busy++;
   return { working, waiting, busy };
@@ -398,7 +409,7 @@ if (typeof window !== 'undefined') {
     },
     onChange: listener => motionListeners.add(listener)
   };
-  window.hermitTerminalModel = { agentFailure, stateOrder, stateLabels, SORT_DWELL_MS, classify, shellReadiness, sortTerminals, createFixedOrder, createSortStabilizer, keepOrder, distinguish, secondLine, projectSummary, projectLabels, folderKey, shortAge, agentLabel, filterTerminals, activityCounts, listPrefs,
+  window.hermitTerminalModel = { agentStartMs, agentFailure, stateOrder, stateLabels, SORT_DWELL_MS, classify, shellReadiness, sortTerminals, createFixedOrder, createSortStabilizer, keepOrder, distinguish, secondLine, projectSummary, projectLabels, folderKey, shortAge, agentLabel, filterTerminals, activityCounts, listPrefs,
     motionPrefsKey, motionDefaults, normalizeMotionPrefs, motionPrefs,
     stateFilters, normalizeStateFilter, filterByState, stateFilterCounts, nextAttention };
 }

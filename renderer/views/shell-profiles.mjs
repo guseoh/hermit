@@ -1,7 +1,7 @@
 // 새 탭 메뉴(탭바의 ▾)의 셸 목록: 쓸 수 있는 셸 프로필(내장 + 사용자 정의)을 모두 보이고, 기본 프로필에 Ctrl+T를 붙인다.
 // 목록은 renderer/core/profiles.mjs(window.hermitProfiles)가 정하고, 여기서는 메뉴 항목을 만들고 그 탭 영역에서 연다.
 function profileFolder(area) {
-  return area.current?.activePane?.cwd ?? area.current?.cwd ?? area.current?.task?.cwd ?? actionTask()?.cwd ?? currentPane()?.cwd ?? api.home();
+  return area.current?.activePane?.cwd ?? area.current?.cwd ?? area.current?.task?.cwd ?? workFolder() ?? api.home();
 }
 
 async function openProfile(profile, area) {

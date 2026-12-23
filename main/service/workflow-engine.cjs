@@ -14,6 +14,16 @@ function loadDagCore() {
   return dagModulePromise;
 }
 
+// 에이전트가 맡은 일이 끝났는지는 창의 두 엔진과 같은 함수로 판정한다.
+let stepEndPromise = null;
+function loadStepEnd() {
+  stepEndPromise ??= import(pathToFileURL(path.join(__dirname, '..', '..', 'renderer', 'core', 'step-end.mjs')).href);
+  return stepEndPromise;
+}
+// 실행기가 던진 오류도 실패 결과다(실행이 '진행 중'에 머물지 않는다).
+/** @param {() => any} call @returns {Promise<any>} */
+const launched = call => Promise.resolve().then(call).catch(error => ({ ok: false, error: String(error?.message || error) }));
+
 const ACTIVE_NODE = new Set(['running', 'verifying']);
 const FINISHED_RUN = new Set(['completed', 'failed', 'aborted']);
 
@@ -213,7 +223,8 @@ function createWorkflowEngine({
     run.revision += 1;
     if (!(await persistRun(run))) return { advanced: 0, reason: 'save-failed' };
 
-    const res = launcher?.launchStep ? await launcher.launchStep(run, step) : { ok: true };
+    const res = launcher?.launchStep ? await launched(() => launcher.launchStep(run, step)) : { ok: true };
+    const outcome = (await loadStepEnd()).agentOutcome({ kind: 'result', result: res });
     if (run.status === 'aborted') {
       run.lateResults = [...(run.lateResults || []), { stepIndex: idx, attempt: step.attempt, result: res, at: now() }].slice(-20);
       run.pendingIntent = null;
@@ -221,9 +232,9 @@ function createWorkflowEngine({
       return { advanced: 0, reason: 'aborted' };
     }
     run.pendingIntent = null;
-    if (res?.ok === false) {
+    if (!outcome.ok) {
       step.status = 'failed';
-      step.error = res.error || 'step-failed';
+      step.error = outcome.error;
       run.status = 'failed';
       run.revision += 1;
       await persistRun(run);
@@ -342,20 +353,22 @@ function createWorkflowEngine({
     if (!prepEv.actions.includes('launch:' + nodeId)) return;
 
     // 2. Launch agent / work
-    const launchRes = launcher?.launchNode ? await launcher.launchNode(run, nodeId, attempt, prep) : { ok: true, taskId: `task-${nodeId}-${attempt}` };
+    const launchRes = launcher?.launchNode ? await launched(() => launcher.launchNode(run, nodeId, attempt, prep)) : { ok: true, taskId: `task-${nodeId}-${attempt}` };
     if (run.status === 'aborted') { recordLate('launched', launchRes); return; }
     if (launchRes?.taskId) dag.applyNodeEvent(run, { nodeId, attempt, type: 'launched', taskId: launchRes.taskId, at: now() });
-    if (launchRes?.ok === false) {
-      dag.applyNodeEvent(run, { nodeId, attempt, type: 'agent-failed', error: launchRes.error || 'launch-failed', at: now() });
+    const { agentOutcome, nodeEndEvent } = await loadStepEnd();
+    const outcome = agentOutcome({ kind: 'result', result: launchRes });
+    if (!outcome.ok) {
+      dag.applyNodeEvent(run, { ...nodeEndEvent(outcome, { id: nodeId, attempt }), at: now() });
       run.pendingIntent = null;
       run.revision += 1;
       await persistRun(run);
-      emit(run.id, 'workflow-node-failed', { nodeId, attempt, error: launchRes.error });
+      emit(run.id, 'workflow-node-failed', { nodeId, attempt, error: outcome.error });
       return;
     }
 
     // Wait for completion if launcher returns async result or signals immediate done
-    dag.applyNodeEvent(run, { nodeId, attempt, type: 'agent-done', at: now() });
+    dag.applyNodeEvent(run, { ...nodeEndEvent(outcome, { id: nodeId, attempt }), at: now() });
     run.pendingIntent = { kind: 'dag-node', nodeId, attempt, phase: 'check', at: now() };
     run.revision += 1;
     if (!(await persistRun(run))) return;

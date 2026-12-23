@@ -1,6 +1,7 @@
 // U2-5: 왼쪽 패널 하단 '최근 활동' 섹션(메모리 링 20개 중 최대 5줄, 접기 상태 저장).
 import { activityOpenKey, createActivityFeed } from '../core/sidebar-model.mjs';
 import { stateIconSvg } from '../core/glyphs.mjs';
+import { waitName } from '../core/state-names.mjs';
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const feed = createActivityFeed({ limit: 20, dedupeMs: 5000 });
@@ -99,7 +100,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const { pane, state, task, run } = event.detail ?? {};
       if (!pane || !['done', 'failed', 'waiting'].includes(state)) return;
       const text = state === 'waiting'
-        ? (run?.waitDetail || '입력 대기')
+        ? (run?.waitDetail || waitName(run?.waitKind))
         : state === 'failed' ? '작업 실패' : '작업 완료';
       feed.push({
         paneId: pane.id,

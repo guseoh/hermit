@@ -6,6 +6,7 @@
 // 순수 함수(상태 판정·묶기·이유 줄·카드 모델)는 DOM 없이 node --test로 검증한다(test/run-card.test.cjs).
 
 import { verifyResult, checkKind } from '../agents/verify-result.mjs';
+import { STATE_NAMES, STEP_NAMES, stateKey } from '../core/state-names.mjs';
 
 // ── 상태 판정(B1 아이콘 이름) ──────────────────────────────────
 const PIPELINE_RUN_STATE = {
@@ -14,11 +15,9 @@ const PIPELINE_RUN_STATE = {
 };
 const PIPELINE_STEP_STATE = { pending: 'idle', running: 'working', choosing: 'confirm', completed: 'done', failed: 'failed', skipped: 'exited' };
 const DAG_NODE_STATE = { pending: 'idle', ready: 'idle', running: 'working', verifying: 'working', failed: 'failed', done: 'done', skipped: 'exited' };
-const STATE_TEXT = {
-  idle: '준비', working: '진행 중', approval: '승인 대기', confirm: '확인 필요', question: '질문 대기',
-  blocked: '멈춤', failed: '실패', done: '끝남', exited: '중단됨'
-};
-export const stateText = state => STATE_TEXT[state] ?? '';
+// 단계는 아직 시작 전이거나 중단된 것이라 세션의 '유휴·종료됨' 대신 단계 이름을 쓴다. 나머지는 세션과 같은 이름이다.
+const STEP_ONLY = { idle: STEP_NAMES.pending, exited: STEP_NAMES.aborted };
+export const stateText = state => (state ? STEP_ONLY[state] ?? STATE_NAMES[stateKey(state)] : '');
 
 export function pipelineRunState(run) {
   return PIPELINE_RUN_STATE[run?.status] ?? 'idle';

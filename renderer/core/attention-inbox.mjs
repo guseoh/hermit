@@ -1,6 +1,8 @@
 // Phase 7B: Attention Inbox (확인함) pure model + persistent read-state + inline sidebar view.
 // Separates read vs resolved, badge event count vs filtered session count, and groups per session.
 
+import { waitName } from './state-names.mjs';
+
 export const INBOX_READ_KEY = 'hermit-inbox-read-v1';
 
 export const INBOX_GROUPS = Object.freeze(['approval', 'failure', 'done']);
@@ -207,7 +209,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           projectKey: item.projectFolder || '',
           project: item.project || '',
           title: item.resolvedName || item.name || item.agent || '세션',
-          summary: item.detectedSummary || item.text || '입력/승인 대기',
+          summary: item.detectedSummary || item.text || waitName(item.waitKind),
           category: 'approval',
           kind: item.waitKind === 'approval' || item.waitKind === 'permission' ? 'approval' : 'input',
           requestId: requestIdOf(item),

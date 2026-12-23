@@ -99,7 +99,7 @@ async function openCompare(task) {
     const title = document.createElement('strong');
     title.textContent = agentName(item);
     const state = document.createElement('small');
-    state.textContent = taskStatus(runtime(item)) || '대기';
+    state.textContent = taskStatus(runtime(item)) || window.hermitStateNames.STATE_NAMES.idle;
     const baseLabel = document.createElement('small');
     baseLabel.className = 'compare-base';
     baseLabel.textContent = item.worktree?.head ? '기준 ' + item.worktree.head.slice(0, 8) : '기준 없음';

@@ -1,12 +1,14 @@
 // U2: 왼쪽 패널 순수 로직(상태 칩 4개 개수, 프로젝트 요약 스케줄러, 활동 스파크라인, 최근 활동 링).
 // DOM 없이 node --test로 검증한다.
 
+import { STATE_NAMES, stateName, waitName } from './state-names.mjs';
+
 export const stateChipDefs = Object.freeze([
-  Object.freeze({ id: 'working', icon: 'working', label: '작업 중', states: Object.freeze(['working', 'progress']) }),
-  Object.freeze({ id: 'running', icon: 'running', label: '실행 중', states: Object.freeze(['running']) }),
-  Object.freeze({ id: 'waiting', icon: 'waiting', label: '입력 대기', states: Object.freeze(['waiting']) }),
-  Object.freeze({ id: 'failed', icon: 'failed', label: '실패', states: Object.freeze(['failed']) }),
-  Object.freeze({ id: 'done', icon: 'done', label: '완료', states: Object.freeze(['done']) })
+  Object.freeze({ id: 'working', icon: 'working', label: STATE_NAMES.working, states: Object.freeze(['working', 'progress']) }),
+  Object.freeze({ id: 'running', icon: 'running', label: STATE_NAMES.running, states: Object.freeze(['running']) }),
+  Object.freeze({ id: 'waiting', icon: 'waiting', label: STATE_NAMES.input, states: Object.freeze(['waiting']) }),
+  Object.freeze({ id: 'failed', icon: 'failed', label: STATE_NAMES.failed, states: Object.freeze(['failed']) }),
+  Object.freeze({ id: 'done', icon: 'done', label: STATE_NAMES.done, states: Object.freeze(['done']) })
 ]);
 
 // 상태 칩(작업 중·실행 중·입력 대기·실패·완료) 개수를 센다. CLI 실행만으로는 작업 수에 포함하지 않는다(Phase 7A).
@@ -267,11 +269,11 @@ export function computeLocationGlyph(panelRects, targetIndex, { visible = true, 
 
 // B4: 공간 헤더 상태 집계(0이 아닌 상태만 아이콘+개수, 모두 유휴면 유휴 N).
 const spaceAggDefs = Object.freeze([
-  Object.freeze({ id: 'waiting', icon: 'waiting', symbol: '?', label: '입력 대기' }),
-  Object.freeze({ id: 'failed', icon: 'failed', symbol: '✕', label: '실패' }),
-  Object.freeze({ id: 'done', icon: 'done', symbol: '✓', label: '완료' }),
-  Object.freeze({ id: 'working', icon: 'working', symbol: '⟳', label: '작업 중' }),
-  Object.freeze({ id: 'running', icon: 'running', symbol: '▶', label: '실행 중' })
+  Object.freeze({ id: 'waiting', icon: 'waiting', symbol: '?', label: STATE_NAMES.input }),
+  Object.freeze({ id: 'failed', icon: 'failed', symbol: '✕', label: STATE_NAMES.failed }),
+  Object.freeze({ id: 'done', icon: 'done', symbol: '✓', label: STATE_NAMES.done }),
+  Object.freeze({ id: 'working', icon: 'working', symbol: '⟳', label: STATE_NAMES.working }),
+  Object.freeze({ id: 'running', icon: 'running', symbol: '▶', label: STATE_NAMES.running })
 ]);
 
 export function summarizeSpaceStates(items) {
@@ -389,8 +391,7 @@ export function formatReasonText(item, { displayState = item?.state, now = Date.
   if (!item) return '';
   const cleanSummary = String(item.detectedSummary ?? '').replace(/\s+/g, ' ').trim().slice(0, 64);
   if (item.state === 'waiting') {
-    const fallback = displayState === 'approval' ? '승인 대기'
-      : displayState === 'question' ? '질문 대기' : '확인 필요';
+    const fallback = stateName(displayState);
     const base = cleanSummary || fallback;
     const waitSince = Number.isFinite(item.waitingSince) ? item.waitingSince : item.since;
     const mins = Number.isFinite(waitSince) ? Math.max(0, Math.floor((now - waitSince) / 60000)) : -1;
@@ -436,7 +437,7 @@ export function collectNeedsYouItems(items = [], dagRuns = []) {
       ? (item.waitingSince || item.signalAt || item.since || 0)
       : (item.signalAt || item.since || 0);
     const summary = kind === 'waiting'
-      ? (item.detectedSummary || item.text || '승인 또는 입력 대기')
+      ? (item.detectedSummary || item.text || waitName(item.waitKind))
       : (item.detectedSummary || item.text || (item.exitCode ? `종료 코드 ${item.exitCode}` : '실행 실패'));
     out.push({
       key,
@@ -465,7 +466,7 @@ export function collectNeedsYouItems(items = [], dagRuns = []) {
       const reasonMap = {
         gate: '시작 승인 대기',
         uncommitted: '커밋 필요',
-        scope: '수정 범위 확인 필요',
+        scope: '수정 범위를 벗어남',
         conflict: '통합 충돌 해결 필요',
         'provider-unavailable': '다른 CLI 지정 필요'
       };

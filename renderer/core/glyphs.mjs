@@ -2,27 +2,17 @@
 // 순수 함수(stateIconNodes, glyphState, stateDisplayLabel)는 DOM 없이 node --test로 검증한다.
 // 상태 바 사용량이 쓰는 agentMark(.agent-mark)와는 별개 모듈·클래스다.
 
+import { stateName } from './state-names.mjs';
+
 export const stateNames = Object.freeze([
-  'working', 'progress', 'running', 'waiting', 'question', 'approval', 'confirm', 'failed', 'done', 'blocked', 'idle', 'exited'
+  'starting', 'working', 'progress', 'running', 'waiting', 'question', 'approval', 'confirm', 'failed', 'done', 'blocked', 'idle', 'exited'
 ]);
 
 const CIRCUMFERENCE = 37.7; // 2 * pi * 6
 const STROKE_CAPS = Object.freeze({ 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
 
-export const stateDisplayLabels = Object.freeze({
-  working: '작업 중',
-  progress: '진행 중',
-  running: '실행 중',
-  waiting: '입력 대기',
-  question: '질문 대기',
-  approval: '승인 대기',
-  confirm: '확인 필요',
-  failed: '실패',
-  done: '완료',
-  blocked: '보류',
-  exited: '종료됨',
-  idle: '유휴'
-});
+// 이름은 state-names.mjs 하나에서 읽는다. 여기서는 아이콘 종류마다 붙일 이름만 고른다.
+export const stateDisplayLabels = Object.freeze(Object.fromEntries(stateNames.map(state => [state, stateName(state)])));
 
 export function stateDisplayLabel(displayState) {
   return stateDisplayLabels[displayState] ?? stateDisplayLabels.idle;
@@ -135,6 +125,7 @@ export function stateIconNodes(state, { variant = 'solid', value = 0.5 } = {}) {
         ['circle', { cx: '8', cy: '8', r: '6', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.45', ...STROKE_CAPS }],
         ['rect', { x: '5.8', y: '5.8', width: '4.4', height: '4.4', rx: '0.9', fill: 'currentColor' }]
       ];
+    case 'starting':
     case 'idle':
     default:
       return [

@@ -55,7 +55,7 @@ async function refreshResources() {
     for (const job of snapshot.background ?? []) {
       const row = rows.insertRow();
       row.insertCell().textContent = '백그라운드 · ' + (job.program ?? job.id.slice(0,8));
-      row.insertCell().textContent = ({awaiting_approval:'승인 대기',starting:'시작 중',cancelling:'중단 중',running:'실행 중',done:'완료',failed:'실패',uncertain:'확인 필요',cancelled:'취소됨'})[job.state] ?? job.state;
+      row.insertCell().textContent = ({awaiting_approval:'승인 대기',starting:'시작 중',cancelling:'중단 중',running:'실행 중',done:'완료',failed:'실패',uncertain:'결과 미확인',cancelled:'취소됨'})[job.state] ?? job.state;
       row.title = job.reason ?? job.id;
       if (job.state === 'awaiting_approval' || job.state === 'uncertain') {
         const copy = document.createElement('button');

@@ -8,6 +8,8 @@ module.exports = async ({ command, evaluate, waitFor, sleep, assert, fs, path, f
   for (let n = 0; n < 80; n++) fs.writeFileSync(path.join(dir, 't09-' + String(n).padStart(3, '0') + '.txt'), 'fixture ' + n);
   const metrics = (width, height) => command('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
   try {
+    // 넓은 창에서 연 오른쪽 패널은 좁아지면 터미널 80칸을 위해 접힌다(core/panel-fit.mjs). 좁은 창에서 직접 연 패널의 배치를 본다.
+    await metrics(1024, 620); await sleep(400);
     await evaluate(`(()=>{
       const t=sessionTabs.get(${JSON.stringify(fixtures[1].id)});
       activateWorkAreaTab(t,false);focusWorkspacePanel(t.workArea.panel);

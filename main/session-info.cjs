@@ -6,6 +6,7 @@ const path = require('node:path');
 const agents = require('../agents.js');
 const { DEFAULT_CHUNK_SIZE, readJsonlIncremental } = require('./jsonl-chunk-reader.cjs');
 const { findClaudeTranscript, findCodexTranscript } = require('./handoff-context.cjs');
+const { emptyWork, applyClaudeWork, applyCodexWork, snapshotWork } = require('./session-work.cjs');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TRAILING_UUID_RE = /(?:^|[^0-9a-f])([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
@@ -35,6 +36,8 @@ function emptyAccumulator() {
     startedAt: null,
     lastModelSwitch: null,
     modelSwitches: [],
+    work: emptyWork(),
+    cwd: '',
     seenIds: new Set()
   };
 }
@@ -63,6 +66,7 @@ function applyClaudeLine(acc, text) {
   try { rec = JSON.parse(text); } catch { return; }
   if (!rec || typeof rec !== 'object') return;
   recordTimestamp(acc, rec.timestamp);
+  if (acc.work) applyClaudeWork(acc.work, rec, { cwd: acc.cwd });
 
   if (rec.type === 'user') {
     const content = rec.message?.content;
@@ -124,6 +128,7 @@ function applyCodexLine(acc, text) {
   if (!rec || typeof rec !== 'object') return;
   const payload = rec.payload ?? rec;
   recordTimestamp(acc, rec.timestamp ?? payload?.timestamp);
+  if (acc.work) applyCodexWork(acc.work, rec, { cwd: acc.cwd });
 
   if (rec.type === 'turn_context' && payload) {
     if (typeof payload.model === 'string' && payload.model) {
@@ -210,6 +215,7 @@ function createSessionInfoReader({ claudeDir = undefined, codexHome = undefined,
       const grow = Boolean(entry && stat.size > entry.size);
       const startOffset = grow ? entry.offset : 0;
       const acc = grow ? entry.acc : emptyAccumulator();
+      acc.cwd = cwd || '';
       const applyLine = provider === 'claude' ? applyClaudeLine : applyCodexLine;
       const { offset } = await readJsonlIncremental({
         file,
@@ -252,6 +258,7 @@ function createSessionInfoReader({ claudeDir = undefined, codexHome = undefined,
       startedAt: acc.startedAt ?? Math.round(stat.birthtimeMs || stat.mtimeMs),
       lastModelSwitch: acc.lastModelSwitch,
       modelSwitches: acc.modelSwitches.slice(),
+      work: snapshotWork(acc.work),
       updatedAt: Math.round(stat.mtimeMs),
       source: 'transcript'
     };

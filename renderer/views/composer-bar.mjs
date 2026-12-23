@@ -680,7 +680,7 @@ export function createModelPopoverController({
           const opt = levels[idx];
           const stepLabel = document.createElement('span');
           stepLabel.className = 'cmp-effort-step-label';
-          stepLabel.textContent = opt.label === '매우 높음' ? '최상' : opt.label;
+          stepLabel.textContent = opt.label;
           stepLabel.title = opt.label;
           stepLabel.onclick = () => choose({ effort: opt.value });
           scaleNodes.push(stepLabel);

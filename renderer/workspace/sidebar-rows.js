@@ -86,7 +86,6 @@ function terminalItems() {
 
 // B10: 채팅 UI 탭도 같은 항목(작업 중·승인 대기·완료·실패)으로 넣어 응답 필요·현황판·분할 지도가 함께 읽는다.
 // 패인이 없으므로(pane: null) 키 보내기·중단 같은 터미널 동작은 붙지 않는다. 사이드바 줄은 chatSidebarRow가 그린다.
-const chatStateTexts = { working: '작업 중', waiting: '승인 대기', done: '완료', failed: '실패', idle: '대기' };
 function chatItems() {
   const out = [];
   for (const ctl of window.hermitAgentChat?.activeChats?.values?.() ?? []) {
@@ -102,7 +101,7 @@ function chatItems() {
       agent: info.provider || tab.provider || 'custom',
       project: projectFolder ? projectNameOf(projectFolder) : '', projectFolder,
       branch: info.branch || head?.branch || '', location: terminalLocation(tab), name: tab.name || '',
-      state: status.state, waitKind: status.waitKind ?? null, text: chatStateTexts[status.state] ?? '',
+      state: status.state, waitKind: status.waitKind ?? null, text: window.hermitStateNames.itemStateName(status),
       since: status.since ?? null, timeKind: status.state === 'working' || status.state === 'waiting' ? 'elapsed' : 'activity',
       waitingSince: status.state === 'waiting' ? status.since ?? null : null,
       unseen: Boolean(status.unseen), signalAt: status.since ?? 0
@@ -117,6 +116,14 @@ function chatItemFor(tab) {
 // 터미널 하나를 모델 값으로(왼쪽 목록·탭 기호·세션 현황이 같은 상태를 읽는다).
 const isScreenBusyAgent = agent => agent === 'claude' || agent === 'codex';
 function paneItem(pane) {
+  const item = readPaneItem(pane);
+  // 옛 판정(이 함수)과 작업 저장소의 판정을 견준다. 어긋남이 이어지면 저장소가 앱 로그에 남긴다.
+  if (item) window.hermitWork?.compare(pane.id, item.state,
+    { handoff: item.handoff, handoffFailed: item.handoffFailed || (pane.agentState === 'missing' && !!item.task?.handoffGroup), shellStartElapsedMs: item.shellStartElapsedMs },
+    () => (panes.has(pane.id) ? readPaneItem(pane)?.state ?? null : null));
+  return item;
+}
+function readPaneItem(pane) {
   const model = window.hermitTerminalModel;
   const tab = pane?.tab;
   if (!model || !tab) return null;
@@ -168,6 +175,7 @@ function paneItem(pane) {
     noProfile: Boolean(pane.noProfile),
     turnStartedAt: run?.turnStartedAt ?? state?.workingSince ?? null,
     startedAt: run?.startedAt ?? pane.shellStartAt ?? null,
+    agentStartElapsedMs: run?.startedAt ? Date.now() - run.startedAt : Infinity,
     lastActivityAt: Math.max(run?.lastEventAt ?? 0, pane.lastResult?.at ?? 0, task?.activeAt ?? 0) || null,
     project: projectNameOf(projectFolder), projectFolder,
     branch: task?.worktree?.branch ?? head?.branch ?? '',

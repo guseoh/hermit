@@ -2,8 +2,10 @@
 // 칸은 모델 상태 순(입력 대기 → 실패 → 완료 → 작업 중 → 유휴). 카드를 누르면 그 터미널로 간다.
 // 카드 아래에는 터미널의 마지막 몇 줄을 글자로만 보인다(새 xterm을 만들지 않는다).
 // 미리보기 비용 제한: 화면에 보이는 카드만, 마지막 몇 줄만, 1초에 한 번까지 읽고, 현황판이 가려지면(다른 탭·창 숨김) 읽지 않는다.
+import { STATE_NAMES } from '../core/state-names.mjs';
+
 const lanes = [
-  ['waiting', '입력 대기'], ['failed', '실패·종료'], ['done', '완료'], ['working', '작업 중'], ['idle', '유휴']
+  ['waiting', STATE_NAMES.input], ['failed', '실패·종료'], ['done', STATE_NAMES.done], ['working', STATE_NAMES.working], ['idle', STATE_NAMES.idle]
 ];
 const previewLines = 4;
 const changeTtl = 15000;
@@ -97,7 +99,8 @@ function tailText(pane, count = previewLines) {
   return lines.join('\n');
 }
 
-const laneOf = state => state === 'running' ? 'working' : state;
+// 시작 중인 터미널은 아직 할 일이 없으므로 유휴 칸에 둔다(카드에는 '시작 중'으로 적는다). 빠뜨리면 목록과 개수가 달라진다(F-24).
+const laneOf = state => state === 'running' ? 'working' : state === 'starting' ? 'idle' : state;
 // 파이프라인 단계 터미널이면 그 실행(카드에 단계·상태와 승인 단추를 붙인다, 설계 §3.5).
 const pipelineOf = item => (item.task && window.hermitOrchestrator?.runForTask(item.task.id)) || null;
 

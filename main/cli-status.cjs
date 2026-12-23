@@ -13,7 +13,7 @@ function branchAt(cwd) {
 }
 
 function claudeState(file) {
-  if (!file || !file.endsWith('.jsonl')) return '대기';
+  if (!file || !file.endsWith('.jsonl')) return '유휴';
   let fd;
   try {
     fd = fs.openSync(file, 'r');
@@ -31,14 +31,14 @@ function claudeState(file) {
     }
   } catch { /* 아직 기록이 없는 세션 */ }
   finally { if (fd !== undefined) fs.closeSync(fd); }
-  return '대기';
+  return '유휴';
 }
 
 function dataFor(id, info, cfg) {
   const cwd = info.workspace?.current_dir || info.cwd;
   const ctx = info.context_window || {};
   const model = info.model?.display_name || info.model?.id;
-  const states = { idle:'대기', working:'작업 중', tool_use:'도구 실행', reviewing:'검토 중',
+  const states = { idle:'유휴', working:'작업 중', tool_use:'도구 실행', reviewing:'검토 중',
     authenticating:'인증 중', initializing:'준비 중', error:'오류' };
   function remaining(bucket,period) {
     const used = info.rate_limits?.[bucket]?.used_percentage;

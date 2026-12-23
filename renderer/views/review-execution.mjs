@@ -1,5 +1,6 @@
 import { linkedRuns, progressModel, signal, activityRows, directEdgeHighlight, levelLayout, diffMeterCounts } from '../core/review-progress.mjs';
 import { stateText } from './run-card.mjs';
+import { STATE_NAMES } from '../core/state-names.mjs';
 import { showExecutionMap } from './execution-map.mjs';
 import { nodeActions } from './dag-view.mjs';
 import { graphOf } from '../core/task-graph.mjs';
@@ -137,7 +138,7 @@ function changes(cwd) {
 const BLOCKED_LABELS = {
   gate: '단계 시작 승인 대기',
   uncommitted: '커밋되지 않은 변경이 있어 대기 중',
-  scope: '허용된 수정 범위를 벗어나 확인 필요',
+  scope: '허용된 수정 범위를 벗어남',
   conflict: '병합 충돌 해결 필요',
   'provider-unavailable': '담당 CLI를 사용할 수 없어 대기 중'
 };
@@ -312,7 +313,7 @@ function draw(force = false) {
     };
     addMetric('활성', items.length, items.length ? 'working' : 'idle');
     addMetric('작업/실행', working.length, working.length ? 'working' : 'idle');
-    addMetric('응답 대기', waiting.length, waiting.length ? 'waiting' : 'idle');
+    addMetric('승인·입력 대기', waiting.length, waiting.length ? 'waiting' : 'idle');
     addMetric('실패', failed.length, failed.length ? 'failed' : 'idle');
     summaryBar.append(metrics);
 
@@ -330,7 +331,7 @@ function draw(force = false) {
     if (waiting.length) {
       const waitSec = el('section');
       waitSec.className = 'fleet-section';
-      waitSec.append(el('h3', `응답 대기 (${waiting.length})`));
+      waitSec.append(el('h3', `승인·입력 대기 (${waiting.length})`));
       for (const it of waiting) {
         const card = el('div');
         card.className = 'fleet-card fleet-card-waiting';
@@ -562,7 +563,7 @@ function draw(force = false) {
     metaLeft.textContent = [model.stateLabel, model.progress + ' 완료'].filter(Boolean).join('  ');
     const blockedCount = (run.nodes ?? []).filter(n => n.status === 'blocked').length;
     if (blockedCount > 0) {
-      const badge = el('span', '승인 대기 ' + blockedCount);
+      const badge = el('span', STATE_NAMES.blocked + ' ' + blockedCount);
       badge.className = 'progress-blocked-badge';
       metaLeft.append(' ', badge);
     }

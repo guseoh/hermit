@@ -6,9 +6,10 @@ import { showExecutionMap } from './execution-map.mjs';
 // 상태와 동작은 renderer/agents/dag-runner.mjs(window.hermitDag)가 맡는다.
 /* global showContextMenu, toast, report, activateWorkAreaTab */
 import { defaultRunPrDraft, parsePrUrl } from '../core/issue-rules.mjs';
+import { STEP_NAMES } from '../core/state-names.mjs';
 const GLYPH = { pending: '·', ready: '·', running: '◐', verifying: '◐', blocked: '?', failed: '✗', done: '✓', skipped: '–' };
-const STATUS_TEXT = { pending: '대기', ready: '대기', running: '작업 중', verifying: '검사 중', blocked: '막힘', failed: '실패', done: '완료', skipped: '건너뜀' };
-const RUN_TEXT = { running: '진행 중', blocked: '막힘', integrating: '통합', completed: '끝남', failed: '실패', aborted: '중단됨', interrupted: '끊김' };
+const STATUS_TEXT = STEP_NAMES;
+const RUN_TEXT = { ...STEP_NAMES, running: '진행 중' };
 const PROVIDER = { claude: 'Claude', codex: 'Codex', agy: 'agy' };
 
 export const nodeGlyph = status => GLYPH[status] ?? '·';

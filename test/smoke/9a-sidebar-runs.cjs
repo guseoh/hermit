@@ -17,9 +17,9 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fixtures, path, shot
     // 스크래치 셸도 한 줄이다. 일반 탭이라 위치가 '스크래치'로 붙지 않는다(패널이 하나면 위치는 생략된다).
     await waitFor(same(['idle', 'shell', '입력 가능', true]), 'scratch shell row');
 
-    // 셸에서 직접 친 에이전트: 턴 신호 전에는 실행 중.
+    // 셸에서 직접 친 에이전트: 뜨는 동안 '시작 중', 첫 요청 전에는 유휴다(F-04).
     await write('\x1b]777;workbench-agent;started;claude;' + runId + '\x07');
-    await waitFor(same(['running', 'claude', 'CLI 실행 중', true]), 'agent row running');
+    await waitFor(same(['idle', 'claude', '유휴', true]), 'agent row idle before the first request');
 
     // 입력 대기 → 즉시 기호 ? 표시, 줄 순서는 그대로, 위쪽 상자와 프로젝트 줄에 개수
     const order = () => evaluate('[...byId("terminal-rows").querySelectorAll("[data-terminal-row], [data-space-head]")].map(n => n.dataset.terminalRow ?? n.dataset.spaceHead)');
