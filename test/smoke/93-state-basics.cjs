@@ -1,6 +1,6 @@
 // 상태 표시 기본 버그(Task 00) 스모크 검증:
 // 훅이 알린 실패(tuiState 'failed')가 목록·보드에 실패로 보이고, 보드의 경과 시간이 1초마다 갱신된다.
-module.exports = async ({ evaluate, waitFor, assert, shot, fixtures }) => {
+module.exports = async ({ evaluate, waitFor, sleep, assert, shot, fixtures }) => {
   const id = JSON.stringify(fixtures[0].id);
   const task = 'tasks.find(t => t.id === ' + id + ')';
   const setState = patch => evaluate(`(() => {
@@ -29,7 +29,9 @@ module.exports = async ({ evaluate, waitFor, assert, shot, fixtures }) => {
     assert.ok(await evaluate('document.querySelector(".agent-board-lane[data-agent-lane=failed] h3 svg.status-svg-failed")'), 'B7: 현황판 레인 머리글에 공용 상태 SVG');
     await shot('b7-sessions-board');
 
-    // 왼쪽 터미널 목록: 그 터미널 줄의 기호·글자가 즉시 실패로 바뀌고, B8(700ms 유지) 뒤 맨 위로 올라온다.
+    // 왼쪽 터미널 목록: 그 터미널 줄의 기호·글자가 즉시 실패로 바뀌고, 줄은 제자리에 있다(F-22: 만든 순서로 고정).
+    const order = () => evaluate('[...byId("terminal-rows").querySelectorAll("[data-terminal-row]")].map(n => n.dataset.terminalRow)');
+    const orderBefore = await order();
     await evaluate('(() => { tasksSidebar(); return true; })()');
     const rowId = await evaluate('terminalItems().find(item => item.task?.id === ' + id + ')?.id');
     const row = 'byId("terminal-rows").querySelector("[data-terminal-row=" + JSON.stringify(' + JSON.stringify(rowId) + ') + "]")';
@@ -37,7 +39,8 @@ module.exports = async ({ evaluate, waitFor, assert, shot, fixtures }) => {
     const [rowState, glyph, label] = await evaluate('[' + row + '.dataset.state, ' + row + '.querySelector(".terminal-glyph").textContent, ' + row + '.querySelector(".terminal-status").textContent]');
     assert.deepEqual([rowState, glyph], ['failed', '✗']);
     assert.match(label, /실패$/);
-    await waitFor(() => evaluate('byId("terminal-rows").querySelector("[data-terminal-row]")?.dataset.terminalRow === ' + JSON.stringify(rowId)), '실패가 700ms 유지 후 목록 맨 위', 4000);
+    await sleep(1000);
+    assert.deepEqual(await order(), orderBefore, '실패해도 목록 순서가 그대로다');
   } finally {
     await setState('{ tuiState: undefined, workingSince: undefined }');
     await evaluate(`(() => {

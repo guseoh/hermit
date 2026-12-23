@@ -183,7 +183,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const keys = document.createElement('div');
     keys.className = 'welcome-key-list';
     const launchAgent = async provider => {
-      const cwd = actionTask()?.cwd ?? currentPane()?.cwd ?? await api.home();
+      const cwd = workFolder() ?? await api.home();
       return openWorkspace(cwd, provider, undefined, localStorage.getItem('agent-exe-' + provider) || undefined, area);
     };
     const newTabKey = window.hermitKeybindings?.keysFor?.('tab.newTerminal') || 'Ctrl+T';

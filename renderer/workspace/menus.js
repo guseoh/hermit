@@ -179,11 +179,11 @@ function areaFolder(area) {
   return area.current?.activePane?.promptDirectory || area.current?.activePane?.cwd || area.current?.cwd || area.current?.task?.cwd;
 }
 // C7: 다음 +·Ctrl+T가 실제로 쓸 프로필과 폴더. newShellTab·openProfileTerminal과 같은 순서로 고른다
-// (프로필의 시작 폴더 → 이 탭 영역의 폴더 → 작업 → 현재 패인 → 홈).
+// (프로필의 시작 폴더 → 이 탭 영역의 폴더 → 지금 일하는 폴더(workFolder) → 홈).
 function newTerminalHint(area = workAreaFor()) {
   if (!panelTree.contains(area?.panel)) area = workAreaFor();
   const profile = window.hermitProfiles?.resolve?.(undefined) ?? null;
-  const folder = profile?.cwd || (areaFolder(area) ?? actionTask()?.cwd ?? currentPane()?.cwd ?? '');
+  const folder = profile?.cwd || (areaFolder(area) ?? workFolder() ?? '');
   const name = folder ? String(folder).replace(/[\\/]+$/, '').split(/[\\/]/).at(-1) || folder : '홈 폴더';
   return { text: `새 터미널: ${profile?.name ?? 'Windows PowerShell 5.1'} · ${name}`, folder, profile: profile?.id ?? 'powershell' };
 }
@@ -192,7 +192,7 @@ window.newTerminalHint = newTerminalHint;
 // 기본 셸 프로필로 새 터미널 탭(Ctrl+T, 탭바의 +).
 async function newShellTab(folder, area = workAreaFor()) {
   if (!panelTree.contains(area?.panel)) area = workAreaFor();
-  const cwd = folder ?? areaFolder(area) ?? actionTask()?.cwd ?? currentPane()?.cwd ?? await api.home();
+  const cwd = folder ?? areaFolder(area) ?? workFolder() ?? await api.home();
   return openProfileTerminal(cwd, undefined, area);
 }
 
@@ -213,7 +213,7 @@ async function openProfileTerminal(cwd, profileId, area, activate = true, setup)
 // 새 탭 메뉴의 에이전트: 이 폴더에서 에이전트 CLI를 바로 연다.
 async function launchAgentFromMenu(provider) {
   const area = menuArea();
-  const cwd = areaFolder(area) ?? actionTask()?.cwd ?? currentPane()?.cwd ?? await api.home();
+  const cwd = areaFolder(area) ?? workFolder() ?? await api.home();
   return openWorkspace(cwd, provider, undefined, localStorage.getItem('agent-exe-' + provider) || undefined, area);
 }
 
@@ -302,7 +302,8 @@ const appPreferences = {
   notifications: storedSettings?.notifications !== false,
   watchPullRequests: storedSettings?.watchPullRequests !== false,
   closeToTray: storedSettings?.closeToTray !== false,
-  autoUpdate: storedSettings?.autoUpdate !== false
+  autoUpdate: storedSettings?.autoUpdate !== false,
+  keepRequests: storedSettings?.keepRequests !== false
 };
 
 function applyAppPreferences() {
@@ -312,6 +313,7 @@ function applyAppPreferences() {
   fields['close-to-tray'].checked = appPreferences.closeToTray;
   api.setCloseToTray(appPreferences.closeToTray).catch(() => {});
   fields['auto-update'].checked = appPreferences.autoUpdate;
+  fields['keep-requests'].checked = appPreferences.keepRequests;
   api.setAutoUpdate(appPreferences.autoUpdate).catch(() => {});
 }
 
@@ -396,6 +398,10 @@ appSettingsForm.oninput = event => {
   appPreferences.watchPullRequests = fields['watch-pull-requests'].checked;
   appPreferences.closeToTray = fields['close-to-tray'].checked;
   appPreferences.autoUpdate = fields['auto-update'].checked;
+  const keptRequests = appPreferences.keepRequests;
+  appPreferences.keepRequests = fields['keep-requests'].checked;
+  // 끄면 이미 저장한 요청과 답의 글도 지운다.
+  if (keptRequests && !appPreferences.keepRequests) api.sessionForgetRequests().catch(report);
   localStorage.setItem(appSettingsKey, JSON.stringify({ ...storedSettings, ...appPreferences }));
   applyAppPreferences();
 };

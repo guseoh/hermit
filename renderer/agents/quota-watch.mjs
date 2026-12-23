@@ -322,7 +322,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       btn.type = 'button';
       if (cand.id === recommended && !cand.exhausted) btn.className = 'primary';
       const suffix = cand.exhausted ? ' (한도 소진)' : cand.remaining !== null ? ` (${cand.remaining}%)` : '';
-      btn.textContent = `${cand.label}로 이어하기${suffix}`;
+      btn.textContent = `${cand.label}로 이어받기${suffix}`;
       btn.onclick = () => {
         stopCountdown(state);
         clear(pane);

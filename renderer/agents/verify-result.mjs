@@ -2,12 +2,14 @@
 // 단계형 파이프라인(run.steps)과 리드 계획 DAG(run.nodes) 모두에 쓴다. 완료 카드의 이유 줄, 보드 필터, 인계의 '검증'이 같은 판정을 쓴다.
 // 순수 함수라 node --test로 직접 시험한다(test/verify-result.test.cjs).
 
+import { STATE_NAMES } from '../core/state-names.mjs';
+
 export const CHECK_LABELS = Object.freeze({
   passed: '검사 통과', failed: '검사 실패', skipped: '검사 건너뜀(프로필 없음)', unknown: '검사 판정 불가',
   running: '검사 중', pending: '검사 전', none: '검사 없음'
 });
 export const WORK_LABELS = Object.freeze({
-  done: '작업 완료', failed: '작업 실패', running: '작업 중', waiting: '응답 대기', aborted: '중단됨', interrupted: '끊김', pending: '시작 전'
+  done: '작업 완료', failed: '작업 실패', running: STATE_NAMES.working, waiting: STATE_NAMES.input, aborted: '중단됨', interrupted: '끊김', pending: '시작 전'
 });
 // 보드 필터 칩(orchestration.mjs)
 export const CHECK_FILTERS = Object.freeze([['check-failed', '검사 실패', ['failed', 'unknown']], ['check-skipped', '검사 건너뜀', ['skipped']], ['check-passed', '검사 통과', ['passed']]]);

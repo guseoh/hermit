@@ -476,7 +476,6 @@ function tabState(tab) {
   if (pane.hookState === 'waiting') return 'waiting';
   if (pane.hookState === 'failed') return 'failed';
   if (pane.exited && pane.exitCode) return 'failed';
-  if (pane.runId && liveRuns.get(pane.runId)?.status === 'running') return 'running';
   return 'idle';
 }
 
@@ -1410,7 +1409,7 @@ workArea(primaryPanel);
 
 // anchor 옆에 새 터미널 잎을 연다. profileId를 주면 그 셸·에이전트 프로필로 연다.
 async function newSplitTerminal(anchor, direction, folder, profileId) {
-  const cwd = folder ?? anchor.terminalTab?.activePane?.cwd ?? currentPane()?.cwd ?? await api.home();
+  const cwd = folder ?? anchor.terminalTab?.activePane?.cwd ?? workFolder() ?? await api.home();
   if (!panelTree.contains(anchor)) anchor = workAreaFor().panel;
   const pane = await openProfileTerminal(cwd, profileId, null, false);
   if (!pane || !panes.has(pane.id)) return;

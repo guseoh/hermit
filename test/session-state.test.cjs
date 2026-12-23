@@ -8,7 +8,7 @@ const { pathToFileURL } = require('node:url');
 
 const load = () => import(pathToFileURL(path.join(__dirname, '..', 'renderer', 'core', 'session-state.mjs')).href);
 
-test('7A core scenario: 2 idle CLIs -> running 2, working 0; 1 turn starts -> running 1, working 1; waiting removes from working', async () => {
+test('7A core scenario: 2 idle CLIs -> idle 2, working 0; 1 turn starts -> idle 1, working 1; waiting removes from working', async () => {
   const { createSessionState, reduceSessionEvent, selectSessionCounts, selectFilteredSessions } = await load();
   let t = 10000;
   let claude = createSessionState({ id: 's1', projectKey: 'p1', provider: 'claude', generation: 'g1', attemptId: 'a1' });
@@ -22,21 +22,21 @@ test('7A core scenario: 2 idle CLIs -> running 2, working 0; 1 turn starts -> ru
   codex = reduceSessionEvent(codex, { kind: 'prompt-ready', source: 'screen', at: t + 100 }, t + 100);
 
   let counts = selectSessionCounts([claude, codex], t + 200);
-  assert.equal(counts.running, 2);
+  assert.equal(counts.idle, 2);
   assert.equal(counts.working, 0);
 
   // Plain output & spinner do not start a turn
   claude = reduceSessionEvent(claude, { kind: 'output', source: 'screen', at: t + 300 }, t + 300);
   claude = reduceSessionEvent(claude, { kind: 'spinner', source: 'screen', at: t + 400 }, t + 400);
   counts = selectSessionCounts([claude, codex], t + 450);
-  assert.equal(counts.running, 2);
+  assert.equal(counts.idle, 2);
   assert.equal(counts.working, 0);
   assert.equal(claude.turnCount, 0);
 
-  // Claude starts an explicit turn -> running 1, working 1
+  // Claude starts an explicit turn -> idle 1, working 1
   claude = reduceSessionEvent(claude, { kind: 'turn-start', turnId: 't1', source: 'hook', at: t + 500 }, t + 500);
   counts = selectSessionCounts([claude, codex], t + 550);
-  assert.equal(counts.running, 1);
+  assert.equal(counts.idle, 1);
   assert.equal(counts.working, 1);
   assert.equal(claude.turnCount, 1);
 
@@ -51,7 +51,7 @@ test('7A core scenario: 2 idle CLIs -> running 2, working 0; 1 turn starts -> ru
   }, t + 700);
   counts = selectSessionCounts([claude, codex], t + 750);
   assert.equal(counts.working, 0);
-  assert.equal(counts.running, 1);
+  assert.equal(counts.idle, 1);
   assert.equal(counts.waiting, 1);
   assert.equal(counts.approval, 1);
 
@@ -77,7 +77,7 @@ test('7A screen heuristics: 2-hit confirmation, 10s expiry, never enables direct
 
   // Single screen hit is NOT enough to promote
   s = reduceSessionEvent(s, { kind: 'screen-match', detectedState: 'waiting', waitKind: 'approval', detail: '계속할까요?', source: 'screen', at: t + 100 }, t + 100);
-  assert.equal(selectSessionView(s, t + 100).state, 'running');
+  assert.equal(selectSessionView(s, t + 100).state, 'idle');
 
   // Second consecutive hit promotes to inferred waiting, but canDirectApprove MUST stay false!
   s = reduceSessionEvent(s, { kind: 'screen-match', detectedState: 'waiting', waitKind: 'approval', detail: '계속할까요?', source: 'screen', at: t + 200 }, t + 200);

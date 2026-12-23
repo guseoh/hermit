@@ -4,6 +4,9 @@
 // - DAG / 파이프라인 배너(.pane-pipeline-banner)가 활성화된 패인에서는 자동으로 양보해 상단 배너 중복을 막는다.
 // - 순수 로직(summarizeRecentActivities, recapBarState, progressRibbonState)은 node --test로 직접 검증한다.
 
+import { STATE_NAMES, stateName } from '../core/state-names.mjs';
+import { toolActivity } from '../core/review-progress.mjs';
+
 export function summarizeRecentActivities(activities = []) {
   if (!Array.isArray(activities) || !activities.length) return '';
   const counts = new Map();
@@ -86,6 +89,7 @@ function formatRibbonElapsed(since, now = Date.now()) {
 export function progressRibbonState({
   mode = 'auto',
   state = 'idle',
+  waitKind = '',
   isAgent = false,
   unreadDone = false,
   since = null,
@@ -126,7 +130,7 @@ export function progressRibbonState({
       visible: true,
       kind: 'action',
       level: 'waiting',
-      badge: '확인 필요',
+      badge: stateName(waitKind || state),
       detail: unresolvedApproval?.summary || cleanSummary || '승인 또는 입력 대기 중입니다.',
       metrics: buildMetrics(),
       showDiff: observedFiles > 0,
@@ -153,7 +157,7 @@ export function progressRibbonState({
       visible: true,
       kind: 'working',
       level: 'working',
-      badge: elapsed ? `작업 중 ${elapsed}` : '작업 중',
+      badge: elapsed ? `${STATE_NAMES.working} ${elapsed}` : STATE_NAMES.working,
       detail,
       metrics,
       showDiff: observedFiles > 0 || observedTools > 0,
@@ -294,16 +298,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const run = pane.runId && typeof liveRuns !== 'undefined' ? liveRuns.get(pane.runId) : null;
       const runTools = Array.isArray(run?.tools) ? run.tools : [];
       const combined = [];
-      for (const t of runTools) {
-        combined.push({
-          tool: t.tool || t.name || '도구',
-          target: t.target || t.file || '',
-          command: t.command || '',
-          ok: typeof t.ok === 'boolean' ? t.ok : undefined,
-          status: t.status || 'done',
-          durationMs: t.durationMs
-        });
-      }
+      for (const t of runTools) combined.push(toolActivity(t));
       if (!combined.length && pane.recentActivities.length) {
         for (const a of pane.recentActivities) combined.push(a);
       }
@@ -394,6 +389,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const model = progressRibbonState({
         mode,
         state,
+        waitKind: item?.waitKind,
         isAgent,
         unreadDone,
         since: item?.since ?? null,

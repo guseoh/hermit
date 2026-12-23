@@ -64,7 +64,7 @@ export function permissionOptionsFor(provider, caps, mode = 'chat') {
     if (!known || vals.includes('plan')) {
       opts.push({ value: 'plan', shortLabel: '계획', label: '계획(읽기만)', note });
     }
-    opts.push({ value: 'default', shortLabel: '기본', label: '기본 · 승인이 필요한 도구는 실행하지 않음', note });
+    opts.push({ value: 'default', shortLabel: '기본', label: mode === 'terminal' ? '기본 · 필요할 때 물어봄' : '기본 · 승인이 필요한 도구는 실행하지 않음', note });
     if (!known || vals.includes('acceptEdits')) {
       opts.push({ value: 'acceptEdits', shortLabel: '편집 허용', label: '편집 허용', note });
     }

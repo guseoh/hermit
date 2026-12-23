@@ -94,7 +94,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   function activeCwd() {
-    return window.reviewCwd?.() ?? window.actionTask?.()?.cwd ?? window.currentPane?.()?.cwd ?? null;
+    return window.reviewCwd?.() ?? null;
   }
 
   function formatAgo(at) {

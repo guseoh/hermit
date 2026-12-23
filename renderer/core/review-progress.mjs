@@ -1,6 +1,7 @@
 import { buildExecutionMapModel } from '../views/execution-map.mjs';
 import { dagCardModel, pipelineCardModel } from '../views/run-card.mjs';
 import { selectSessionView } from './session-state.mjs';
+import { stateName, waitName } from './state-names.mjs';
 
 export function linkedRuns(runs, taskId) {
   if (!taskId) return [];
@@ -24,14 +25,13 @@ export function signal(item, now = Date.now()) {
   const screen = item.evidenceSource === 'screen';
   const view = selectSessionView({
     provider:item.agent, connected:!item.exited,
-    lifecycle:item.exited ? 'ended' : item.state === 'failed' ? 'failed' : 'running',
+    lifecycle:item.exited ? 'ended' : item.state === 'failed' ? 'failed' : item.state === 'starting' ? 'starting' : 'running',
     activity:item.state, evidenceSource:item.evidenceSource, confidence:item.confidence,
     inferredState:screen ? { lastAt:item.pane.detectedAt ?? 0, kind:item.waitKind } : null,
     attention:item.state === 'done' ? 'done' : null, unseen:item.unseen
   }, now);
-  if (view.isWaiting) return screen ? '입력 확인 필요 · 화면 추정' : '입력 확인 필요 · 터미널 확인';
-  if (view.isRunning) return '실행 중 · 작업 신호 없음';
-  return ({ working:'작업 중', failed:'실패', exited:'연결 종료', done:'완료', idle:'대기' })[view.state];
+  if (view.isWaiting) return waitName(view.waitKind) + (screen ? ' · 화면 추정' : '');
+  return stateName(view.state) + (view.inferredExpired || item.noSignal ? ' · 작업 신호 없음' : '');
 }
 
 export function directEdgeHighlight(parentId, childId, selectedId) {
@@ -56,6 +56,17 @@ export function diffMeterCounts(added = 0, removed = 0, slots = 5) {
   const clampedAdd = Math.min(slots, add);
   const clampedDel = Math.min(slots - clampedAdd, del);
   return { add: clampedAdd, del: clampedDel, rest: Math.max(0, slots - clampedAdd - clampedDel) };
+}
+
+// 실행 기록의 도구 하나(main/session-work.cjs)를 화면들이 함께 읽는 모양으로 바꾼다. ok는 기록이 알려 줄 때만 있다.
+export function toolActivity(tool) {
+  const done = tool.done !== false && Boolean(tool.done ?? tool.endedAt);
+  return {
+    id: tool.id ?? null, tool: tool.name || '도구', target: tool.target || tool.file || '', command: tool.command || '',
+    status: !done ? 'running' : tool.isError ? 'failed' : 'done', ok: done && typeof tool.isError === 'boolean' ? !tool.isError : undefined,
+    durationMs: done && Number.isFinite(tool.endedAt) && Number.isFinite(tool.startedAt) ? Math.max(0, tool.endedAt - tool.startedAt) : undefined,
+    at: tool.endedAt ?? tool.startedAt ?? null
+  };
 }
 
 export function activityRows(run, records, chatTurns = []) {

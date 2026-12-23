@@ -6,9 +6,9 @@ const { pathToFileURL } = require('node:url');
 
 const load = () => import(pathToFileURL(path.join(__dirname, '..', 'renderer', 'core', 'glyphs.mjs')).href);
 
-test('stateIconNodes: 12개 상태(기본 9 + 질문·승인·확인 필요) 모두 비어 있지 않고 허용 태그와 유효 속성만 사용한다', async () => {
+test('stateIconNodes: 13개 상태(기본 10 + 질문·승인·확인) 모두 비어 있지 않고 허용 태그와 유효 속성만 사용한다', async () => {
   const { stateNames, stateIconNodes } = await load();
-  assert.equal(stateNames.length, 12);
+  assert.equal(stateNames.length, 13);
   for (const req of ['question', 'approval', 'confirm']) {
     assert.ok(stateNames.includes(req), `${req} 상태가 포함되어야 한다`);
   }
@@ -68,8 +68,8 @@ test('glyphState: 종료 idle은 exited, waiting은 waitKind(approval/question/c
   assert.equal(glyphState({ state: 'waiting', waitKind: 'waiting' }), 'confirm');
   assert.equal(glyphState({ state: 'waiting' }), 'confirm');
   assert.equal(stateDisplayLabel('approval'), '승인 대기');
-  assert.equal(stateDisplayLabel('question'), '질문 대기');
-  assert.equal(stateDisplayLabel('confirm'), '확인 필요');
+  assert.equal(stateDisplayLabel('question'), '입력 대기');
+  assert.equal(stateDisplayLabel('confirm'), '입력 대기');
 });
 
 test('U4-E toolIconKey: 도구 10종과 작업 단계 5종이 icons.js에 모두 존재하는 아이콘으로 매핑된다', async () => {

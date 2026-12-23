@@ -28,4 +28,14 @@ export function highlightConsistent(selection, highlightedPaneIds) {
   return ids.length === 1 && ids[0] === selection.currentTerminal;
 }
 
-if (typeof window !== 'undefined') window.hermitSelectionModel = { computeSelection, highlightConsistent };
+// 지금 일하는 폴더(감사 G-04·F-06). 상태줄·변경 탭·도구 대화상자가 모두 이 함수만 쓴다(workspace/review.js의 reviewCwd·workFolder).
+//   고정한 터미널 → 앞에 있는 탭 → 마지막에 쓰던 터미널 → 고른 작업 → 없음(null).
+//   노트·Git 개요처럼 폴더가 없는 탭에서는 마지막 터미널을 따른다. 홈 폴더로 대신하지 않는다: 없으면 부른 쪽이 없다고 알린다.
+//   셸 안에서 cd해도 바뀌지 않게 터미널을 연 폴더(pane.cwd)를 본다.
+export function resolveWorkFolder({ pinned = null, closedPin = false, tab = null, lastPane = null, task = null } = {}) {
+  if (pinned?.cwd) return pinned.cwd;
+  if (closedPin) return null; // 고정한 터미널이 닫혔다. 다른 폴더로 몰래 넘어가지 않는다.
+  return tab?.activePane?.cwd || tab?.cwd || tab?.task?.cwd || lastPane?.cwd || task?.cwd || null;
+}
+
+if (typeof window !== 'undefined') window.hermitSelectionModel = { computeSelection, highlightConsistent, resolveWorkFolder };

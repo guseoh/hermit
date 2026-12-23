@@ -41,7 +41,7 @@ function renderWelcome(area, { refresh = false, checklist = false } = {}) {
   for (const provider of hermitAgents.ids) {
     const tile = window.hermitGlyphs ? window.hermitGlyphs.agentTile(provider, { size: 18 }) : agentMark(provider);
     actions.append(quickAction(tile, agentName({ provider }), '이 패널에서 CLI 바로 열기', async () => {
-      const cwd = actionTask()?.cwd ?? currentPane()?.cwd ?? await api.home();
+      const cwd = workFolder() ?? await api.home();
       return openWorkspace(cwd, provider, undefined, localStorage.getItem('agent-exe-' + provider) || undefined, area);
     }));
   }

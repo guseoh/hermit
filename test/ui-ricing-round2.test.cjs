@@ -144,8 +144,9 @@ test('분할 미니맵: 패널 2개 이상에서만, 칸 비율·강조·상태�
 test('설정 창: 실행 서비스는 작업공간 탭에, 아래 단추는 왼쪽에 모이고, 섞인 영어·디밍이 없다', () => {
   const hub = read('renderer/views/settings-hub.mjs');
   assert.match(hub, /const serviceFieldset = form\.elements\['execution-service'\]\?\.closest\('fieldset'\);/);
-  assert.match(hub, /add\('workspace', buildWorkspacePane\(serviceFieldset\)\);/);
-  assert.match(hub, /if \(serviceFieldset\) pane\.append\(serviceFieldset\);/);
+  assert.match(hub, /const recordFieldset = form\.elements\['keep-requests'\]\?\.closest\('fieldset'\);/);
+  assert.match(hub, /add\('workspace', buildWorkspacePane\(recordFieldset, serviceFieldset\)\);/);
+  assert.match(hub, /pane\.append\(\.\.\.fieldsets\.filter\(Boolean\)\);/);
   assert.doesNotMatch(hub, /Pane Gaps|디밍|\['', ?'Custom'\]/);
   const css = read('renderer/styles/ricing.css');
   assert.match(css, /\.settings-backup-btn \{\n  font-size: var\(--text-xs\);\n\}/, '첫 단추는 margin-right: auto가 없다');

@@ -226,7 +226,9 @@ async function saveWorkspaceLayout() {
   const tree = workspaceLayout(panelTree.firstElementChild, pane);
   const count = layoutSize(tree);
   if (!count || count > maxLayoutPanes) throw new Error(`터미널 패널 1~${maxLayoutPanes}개를 배치한 뒤 저장하세요.`);
-  const cwd = projectDirectory(reviewCwd() ?? pane?.cwd ?? await api.home());
+  const folder = reviewCwd() ?? pane?.cwd;
+  if (!folder) throw new Error('배치를 저장할 폴더가 없습니다. 먼저 그 폴더의 터미널을 여세요.');
+  const cwd = projectDirectory(folder);
   const key = terminalFolderKey(cwd);
   const layouts = loadToolSettings(layoutKey);
   layouts[key] = { cwd, tree, savedAt: Date.now() };
@@ -468,7 +470,7 @@ function terminalMenuEntries(pane) {
     ['최근 화면 미리보기', () => showRecentContext(pane)],
     ['명령 결과 보기', () => { selectTab(pane.tab, false); selectPane(pane); openReview('results'); }],
     pane.tab?.task || hermitAgents.isAgent(runningAgent) ? null : undefined,
-    pane.tab?.task || hermitAgents.isAgent(runningAgent) ? ['다른 에이전트로 이어하기…', () => window.openHandoff?.(pane.tab?.task ?? pane, { pane })] : undefined,
+    pane.tab?.task || hermitAgents.isAgent(runningAgent) ? ['다른 에이전트로 이어받기…', () => window.openHandoff?.(pane.tab?.task ?? pane, { pane })] : undefined,
     ...externalControlEntries(pane)
   ];
 }
@@ -1482,7 +1484,7 @@ function projectFiles(cwd) {
 }
 
 async function quickOpenFile() {
-  const cwd = reviewCwd() ?? actionTask()?.cwd;
+  const cwd = reviewCwd();
   if (!cwd) return status('파일을 찾을 터미널이나 작업 세션을 여세요.');
   const area = workAreaFor();
   const content = toolDialog('파일 빠른 열기');

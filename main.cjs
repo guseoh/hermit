@@ -1387,7 +1387,7 @@ app.whenReady().then(() => {
   });
   // 도메인별 IPC(main/ipc/*.cjs). 새 기능은 main.cjs 대신 여기에 파일을 더한다.
   require('./main/ipc/index.cjs').registerAll({
-    handle, app, shell, dialog, shellExe, changes, files, probe, codexHost, modelCatalog, sessionBus,
+    handle, app, shell, dialog, shellExe, changes, files, probe, codexHost, modelCatalog, sessionBus, getRuns: () => runs,
     claudeAuthStatus, agentHooksReady: () => !!agentHooks,
     capTokens, statusFile: () => statusServer?.file ?? null, service: () => serviceHost,
     updateNotesFile, checkForUpdate, appLog: appLog(), diagnosticState,

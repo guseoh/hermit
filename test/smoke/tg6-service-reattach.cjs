@@ -56,7 +56,8 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fs, path, fixtures, 
     await evaluate(`(()=>{const p=panes.get(${JSON.stringify(id)});p.atPrompt=false;return api.input(p.id,'1..30000 | % { "flood-line-$_" }; echo SVC-FLOOD-DONE\\r').then(()=>true);})()`);
     try {
       await waitFor(async () => {
-        if (/\nSVC-FLOOD-DONE\n/.test(await tailText(id, 40) ?? '')) return true;
+        // 좁은 터미널에서는 입력한 명령의 끝부분도 줄이 바뀌어 'SVC-FLOOD-DONE'만 있는 줄이 된다. 마지막 출력 바로 뒤의 것만 끝으로 본다.
+        if (/flood-line-30000\nSVC-FLOOD-DONE\n/.test(await tailText(id, 40) ?? '')) return true;
         await sleep(300);
         return false;
       }, 'flood finished', 180000);

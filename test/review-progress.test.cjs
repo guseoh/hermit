@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const progress = import('../renderer/core/review-progress.mjs');
 test('process and expired screens do not imply work', async () => {
   const {signal} = await progress;
-  const item = {agent:'codex',state:'running',pane:{detectedAt:1}};
+  const item = {agent:'codex',state:'idle',noSignal:true,pane:{detectedAt:1}};
   assert.match(signal(item),/작업 신호 없음/);
   Object.assign(item,{state:'waiting',evidenceSource:'screen'});
   assert.match(signal(item,2),/화면 추정/);

@@ -13,7 +13,8 @@ import { buildContract, formatContract, contractRequest } from './handoff-contra
 import { loadPolicy, stepFallback } from '../core/agent-policy.mjs';
 import { noteLateResult, normalizeLateResults, verifyResult } from './verify-result.mjs';
 import { attemptId } from '../core/ids.mjs';
-import { agentGoneMessage } from '../core/agent-gone.mjs';
+import { agentOutcome } from '../core/step-end.mjs';
+import { STEP_NAMES, stepName } from '../core/state-names.mjs';
 
 export const STEP_KINDS = ['agent', 'verify', 'parallel'];
 const RUN_STATUSES = ['pending', 'running', 'awaiting_gate', 'awaiting_choice', 'interrupted', 'completed', 'failed', 'aborted'];
@@ -574,8 +575,8 @@ export function timelineRows(run) {
 export function pipelineStatusText(run) {
   const { done, total, current } = pipelineProgress(run);
   const word = {
-    pending: '준비', running: current ? current.title + ' 진행 중' : '진행 중', awaiting_gate: '승인 대기', awaiting_choice: '결과 고르기',
-    interrupted: '끊김(재개·다시 실행)', completed: '완료', failed: '실패', aborted: '중단됨'
+    ...STEP_NAMES, running: current ? current.title + ' 진행 중' : '진행 중', awaiting_choice: '결과 고르기',
+    interrupted: '끊김(재개·다시 실행)'
   }[run?.status] ?? '';
   return `${Math.min(done + (run?.status === 'completed' ? 0 : 1), total)}/${total} · ${word}`;
 }
@@ -879,7 +880,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           top.append(glyph, ttl, chip);
           const sub = document.createElement('span');
           sub.className = 'pane-step-card-sub';
-          sub.textContent = step.error || (step.status === 'completed' ? '완료' : step.status === 'running' ? '진행 중' : step.status === 'failed' ? '실패' : '대기');
+          sub.textContent = step.error || stepName(step.status);
           btnEl.append(top, sub);
           card.append(btnEl);
           cards.append(card);
@@ -1421,18 +1422,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const activeStep=record.run.steps[ref.stepIndex];
     const owner=ref.lane===undefined ? activeStep : activeStep?.lanes?.[ref.lane];
     if (owner?.taskId!==task.id || record.run.status==='aborted') return;
-    const ok = state === 'done';
-    const failed = state === 'failed' || hookEvent === 'agy-quota';
-    if (!ok && !failed) return;
+    const outcome = agentOutcome({ kind: 'hook', state, event: hookEvent });
+    if (!outcome) return;
     // 끊긴 것으로 읽었던 단계가 다시 열려 끝났다면 이어서 처리한다.
     if (record.run.status === 'interrupted') record.run.status = 'running';
     if (ref.lane !== undefined) {
-      settleLane(record, ref, ok, '병렬 단계의 두 에이전트가 모두 실패했습니다.');
+      settleLane(record, ref, outcome.ok, '병렬 단계의 두 에이전트가 모두 실패했습니다.');
       return;
     }
     if (record.run.status !== 'running') return;
-    if (ok) handleStepCompletion(record, { ok: true }).catch(window.report);
-    else handleStepCompletion(record, { ok: false, error: hookEvent === 'agy-quota' ? '한도 소진' : '에이전트 실행 실패' }).catch(window.report);
+    handleStepCompletion(record, outcome).catch(window.report);
   });
 
   // CLI 종료·터미널 닫기: 완료 신호 없이 끝난 단계를 실패로 바꾼다(F-19). 예전에는 '진행 중'에 영원히 머물렀다.
@@ -1444,12 +1443,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (record ? record.launching : [...records.values()].some(item => item.launching)) { earlyGone.push(detail); return; }
     if (!record || record.settling || record.run.status !== 'running' || record.run.currentIndex !== ref.stepIndex) return;
     const step = record.run.steps[ref.stepIndex];
-    const error = agentGoneMessage({ reason, exitCode });
+    const outcome = agentOutcome({ kind: 'gone', reason, exitCode });
     if (ref.lane === undefined) {
-      if (step.taskId === task.id && step.status === 'running') handleStepCompletion(record, { ok: false, error, gone: true }).catch(window.report);
+      if (step.taskId === task.id && step.status === 'running') handleStepCompletion(record, outcome).catch(window.report);
       return;
     }
-    if (step.lanes?.[ref.lane]?.taskId === task.id) settleLane(record, ref, false, `병렬 단계의 두 에이전트가 모두 끝나지 못했습니다. ${error}`);
+    if (step.lanes?.[ref.lane]?.taskId === task.id) settleLane(record, ref, false, `병렬 단계의 두 에이전트가 모두 끝나지 못했습니다. ${outcome.error}`);
   }
   document.addEventListener('hermit-agent-gone', event => onAgentGone(event.detail));
 

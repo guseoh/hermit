@@ -3,6 +3,8 @@
 // - 이동하기 전 자리(탭·패인·포커스)를 스택에 넣고 Alt+←로 돌아온다. 기록 대화상자는 Esc로 닫으면 원래 자리로 돌아간다.
 // Alt+←는 셸에서도 쓰는 키라, 돌아갈 자리가 있을 때만 가로챈다. 외부 문자열은 textContent로만 넣는다.
 
+import { stepName } from '../core/state-names.mjs';
+
 const MAX_STACK = 20;
 
 // target: { kind: 'dag'|'pipeline', runId, nodeId?, stepIndex?, attempt? } → 확인 결과
@@ -73,7 +75,7 @@ export function recordRows(resolved, receipt = null, { verifyLabel = null } = {}
     for (const late of node.lateResults ?? []) add('늦게 온 결과', `${late.attempt}회째 검사 ${late.verdict} · ${clock(late.at)}`);
   } else {
     const step = resolved.step;
-    const status = { pending: '대기', running: '진행 중', choosing: '결과 고르기', completed: '완료', failed: '실패', skipped: '건너뜀' }[step.status] ?? step.status;
+    const status = stepName(step.status);
     add('상태', status + (step.skippedReason === 'no-profile' ? '(프로필 없음)' : ''));
     add('담당', step.kind === 'verify' ? (step.profileName || '실행 프로필') : step.kind === 'parallel' ? (step.providers ?? []).join('·') : step.provider);
     const last = (step.history ?? []).at(-1);

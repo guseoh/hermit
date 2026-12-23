@@ -190,6 +190,9 @@ function deliverInitialPrompt(pane, text, task, { submit: autoSubmit = true } = 
     }).catch(error => { fail('paste-failed'); report(error); });
   };
 
+  // CLI가 폴더 신뢰·승인을 묻고 있거나 사용자가 치던 글이 있으면 끼어들지 않는다(Enter가 그 답이 된다). 그때는 띠의 '지금 보내기'로만 보낸다.
+  const handsOff = () => agent && (pane.hookState === 'waiting' || pane.detectedState === 'waiting' || window.hermitModelSwitch?.isInputDirty?.(pane.id));
+
   const showPendingBanner = () => {
     if (banner || !pane.section || !panes.has(pane.id) || pane.exited) return;
     banner = document.createElement('div');
@@ -197,7 +200,7 @@ function deliverInitialPrompt(pane, text, task, { submit: autoSubmit = true } = 
     banner.setAttribute('role', 'status');
     const msg = document.createElement('span');
     msg.className = 'pending-prompt-text';
-    msg.textContent = submit ? '에이전트 입력 대기 중 · 준비되면 지금 보내기를 누르세요' : '에이전트 입력 대기 중 · 준비되면 붙여 넣기를 누르세요';
+    msg.textContent = submit ? '에이전트가 준비되면 자동으로 보냅니다' : '에이전트 입력 대기 중 · 준비되면 붙여 넣기를 누르세요';
     msg.title = text.length > 300 ? text.slice(0, 300) + '…' : text;
     const sendBtn = button(submit ? '지금 보내기' : '붙여 넣기', () => sendNow(true));
     sendBtn.className = 'primary';
@@ -213,13 +216,11 @@ function deliverInitialPrompt(pane, text, task, { submit: autoSubmit = true } = 
     // 여러 줄 요청은 Claude·Codex가 bracketed paste 모드를 켠 뒤에 보낸다(켜기 전엔 줄바꿈이 Enter로 들어가 앞부분만 보내진다).
     const pasteReady = !/[\r\n]/.test(text) || !['claude', 'codex'].includes(pane.launcher) || pane.terminal?.modes?.bracketedPasteMode;
     const ready = !agent || (pane.agentState === 'started' && quiet && pasteReady && Date.now() - started > 2500);
-    if (ready && !banner) { sendNow(false); return; }
+    // 자동 전송이면 띠가 뜬 뒤에라도 준비되는 대로 보낸다(F-26). 붙여 넣기만 할 때는 사용자가 누를 때까지 기다린다.
+    if (ready && !handsOff() && (!banner || submit)) { sendNow(false); return; }
     if (Date.now() - started < handoffWait.bannerMs) { timer = setTimeout(check, 300); return; }
     showPendingBanner();
-    timer = setTimeout(() => {
-      if (unavailable()) fail(blockReason() ?? 'cancelled');
-      else if (banner) check();
-    }, 500);
+    timer = setTimeout(check, 500);
   };
   timer = setTimeout(check, 500);
 }
@@ -352,6 +353,7 @@ function applyAgentExit(pane,details) {
   const failure = window.hermitTerminalModel.agentFailure(details);
   pane.failure = failure;
   pane.hookState = failure ? 'failed' : undefined;
+  window.hermitWork?.signal(pane.id, { kind: 'agent-exit', provider: paneAgent(pane), failure });
   if (failure) setPaneBadge(pane, failure.label, 'error');
   const task = pane.tab?.task;
   // T05: 시작 실패·비정상 종료도 대상별 알림(복구 동작 포함). 표지와 실행 기록 두 경로가 같은 사건 ID라 한 번만 뜬다.
@@ -387,7 +389,7 @@ function announceDone(pane, hookState, task, announce) {
   });
   if (terminalFolderKey(reviewCwd()) === terminalFolderKey(pane.cwd)) refreshGit(!chosenPatch?.selected.size);
 }
-const hookLabels = { working: '작업 중', waiting: '입력 대기', done: '완료', failed: '실패' };
+const hookStates = ['working', 'waiting', 'done', 'failed'];
 api.onRunUpdate((run, change) => {
   const pane = panes.get(run.paneId);
   if (!pane) { trackRun(run); return; }
@@ -397,6 +399,7 @@ api.onRunUpdate((run, change) => {
     window.hermitDeliveries?.detach(pane.id);
   }
   trackRun(run);
+  window.hermitWork?.run(pane.id, run, change);
   pane.executionSeq = run.seq;
   pane.executionStartedAt = run.startedAt;
   if (pane.modelReservation && (pane.modelReservation.runId!==run.id || run.status==='ended')) delete pane.modelReservation;
@@ -412,6 +415,8 @@ api.onRunUpdate((run, change) => {
     return;
   }
   if (change?.kind === 'run-start') {
+    // '시작 중'은 시간이 지나 '유휴'가 된다. 그때 알릴 신호가 따로 없으므로 한 번 다시 그린다.
+    setTimeout(() => { if (panes.has(pane.id)) { window.scheduleTerminalList?.(); if (pane.tab?.workArea) renderWorkArea(pane.tab.workArea); document.dispatchEvent(new CustomEvent('hermit-agent-hook', { detail: { pane, state: 'running', event: 'ready', task, run } })); } }, window.hermitTerminalModel.agentStartMs + 50);
     pane.failure = null;
     pane.hookState = undefined;
     if (task) runtime(task).tuiState = undefined;
@@ -419,7 +424,7 @@ api.onRunUpdate((run, change) => {
   if (run.status === 'running' && change?.changed) {
     if (change.kind === 'turn-idle') {
       pane.hookState = undefined;
-      setPaneBadge(pane, launcherName(run.agent, true) + ' 실행 중');
+      setPaneBadge(pane, launcherName(run.agent, true) + ' · ' + window.hermitStateNames.STATE_NAMES.idle);
       if (task) {
         runtime(task).tuiState = undefined;
         runtime(task).workingSince = undefined;
@@ -431,11 +436,11 @@ api.onRunUpdate((run, change) => {
       document.dispatchEvent(new CustomEvent('hermit-agent-hook', { detail: { pane, state: 'running', event: change.event, task, run } }));
     }
   }
-  const hookState = hookLabels[run.status] ? run.status : null;
+  const hookState = hookStates.includes(run.status) ? run.status : null;
   // 실행만 시작됐거나(턴 신호 없음) 같은 상태가 다시 온 것이면 바꿀 것이 없다.
   if (!hookState || !change?.changed) return;
   pane.hookState = hookState;
-  setPaneBadge(pane, launcherName(run.agent, true) + ' · ' + hookLabels[hookState], hookState === 'waiting' ? 'attention' : hookState === 'failed' ? 'error' : 'info');
+  setPaneBadge(pane, launcherName(run.agent, true) + ' · ' + window.hermitStateNames.itemStateName({ state: hookState, waitKind: run.waitKind }), hookState === 'waiting' ? 'attention' : hookState === 'failed' ? 'error' : 'info');
   const label = (task?.name ?? pane.tab?.name ?? '터미널') + ' · ' + launcherName(run.agent);
   if (task) {
     // Codex는 첫 턴이 끝날 때 thread ID를 알려 준다. 다음에 이 작업을 열면 codex resume으로 이어 간다.
@@ -467,7 +472,7 @@ api.onRunUpdate((run, change) => {
     // B13: 화면이 아직 돌고 있으면 완료 알림을 화면이 멈출 때로 미룬다(window.hermitScreenBusy).
     pane.deferredDone = () => announceDone(pane, hookState, task, announce);
   } else if (hookState === 'done' || hookState === 'failed') announceDone(pane, hookState, task, announce);
-  if (hookState === 'waiting') announce('입력 대기', '에이전트가 승인이나 입력을 기다립니다.');
+  if (hookState === 'waiting') announce(window.hermitStateNames.waitName(run.waitKind), run.waitDetail || '에이전트가 승인이나 입력을 기다립니다.');
   document.dispatchEvent(new CustomEvent('hermit-agent-hook', { detail: { pane, state: hookState, event: change.event, task, run } }));
 });
 // B12·B13: 화면 바닥의 'esc to interrupt'(작업 중 표지)가 사라질 때 부른다(renderer/core/agent-detector.mjs).

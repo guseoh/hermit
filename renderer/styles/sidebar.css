@@ -806,8 +806,7 @@
 #terminal-rows .terminal-row-2l[data-state=running] :is(.terminal-provider, .terminal-status) {
   color: var(--state-working);
 }
-#terminal-rows .terminal-row-2l[data-state=waiting] :is(.terminal-provider, .terminal-status),
-#terminal-rows .terminal-row-2l[data-state=starting] :is(.terminal-provider, .terminal-status) {
+#terminal-rows .terminal-row-2l[data-state=waiting] :is(.terminal-provider, .terminal-status) {
   color: var(--state-waiting);
 }
 #terminal-rows .terminal-row-2l[data-state=failed] :is(.terminal-provider, .terminal-status) {

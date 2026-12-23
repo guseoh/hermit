@@ -223,7 +223,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       sessionId: run?.session || pane.session?.id || pane.tab?.task?.sessionId || pane.tab?.task?.threadId || null,
       cwd: pane.promptDirectory || pane.cwd || pane.tab?.task?.cwd || '',
       startedAt: run?.startedAt ?? null,
-      active: state === 'working'
+      active: state === 'working',
+      keepText: typeof appPreferences === 'undefined' || appPreferences.keepRequests
     });
   });
 

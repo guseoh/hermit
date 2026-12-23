@@ -3,6 +3,7 @@
 // 그래서 에이전트 TUI(Claude Code·Codex·agy)는 여러 줄을 한 번에 입력창으로 받고, Enter는 보내지 않는다.
 // 붙여 넣을 터미널이 없으면 클립보드에 복사하고 알린다.
 import { quotePath, dropPath } from './text-utils.mjs';
+import { STATE_NAMES, waitName } from './state-names.mjs';
 
 
 // 붙여 넣을 대상: 포커스된 패널의 터미널 탭 > 마지막으로 쓴 터미널 > 열린 터미널 중 하나. 끝난 터미널은 건너뛴다.
@@ -225,7 +226,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     });
     const entries = sorted.map(pane => {
       const kind = typeof launcherName === 'function' ? launcherName(pane.launcher, true) : pane.launcher;
-      const state = pane.hookState === 'working' ? ' · 작업 중' : pane.hookState === 'waiting' ? ' · 입력 대기' : '';
+      const state = pane.hookState === 'working' ? ' · ' + STATE_NAMES.working : pane.hookState === 'waiting' ? ' · ' + waitName(pane.detectedWaitKind) : '';
       const mark = pane.id === lastSentId ? '✓ ' : '';
       return [`${mark}${pane.tab.name} (${kind}${state})`, async () => {
         const text = typeof getText === 'function' ? getText() : getText;

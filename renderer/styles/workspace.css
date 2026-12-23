@@ -124,8 +124,7 @@
 .terminal-pane .agent-strip .shell-strip-status[data-phase="ready"] {
   color: var(--state-done);
 }
-.terminal-pane .agent-strip .shell-strip-status[data-phase="waiting"],
-.terminal-pane .agent-strip .shell-strip-status[data-phase="starting"] {
+.terminal-pane .agent-strip .shell-strip-status[data-phase="waiting"] {
   color: var(--state-waiting);
 }
 .terminal-pane .agent-strip .shell-strip-status[data-phase="running"] {

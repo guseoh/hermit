@@ -11,8 +11,10 @@ test('상태: 에이전트 훅 신호가 프로세스·결과보다 앞서고, �
   assert.equal(classify({ agent: 'claude', tui: 'working' }).state, 'working');
   assert.equal(classify({ agent: 'claude', tui: 'done', unseen: true }).state, 'done');
   assert.equal(classify({ agent: 'claude', tui: 'done', unseen: false }).state, 'idle');
-  assert.equal(classify({ agent: 'agy', runStatus: 'running' }).state, 'running');
-  assert.equal(classify({ agent: 'agy', runStatus: 'running' }).text, 'CLI 실행 중');
+  assert.equal(classify({ agent: 'agy', runStatus: 'running' }).state, 'idle', '떠 있기만 한 CLI는 유휴다(F-04)');
+  assert.equal(classify({ agent: 'agy', runStatus: 'running' }).text, '유휴');
+  assert.equal(classify({ agent: 'agy', runStatus: 'running', agentStartElapsedMs: 100 }).state, 'starting');
+  assert.equal(classify({ agent: 'claude', shellStartPending: true }).state, 'starting', '셸이 뜨는 동안의 에이전트 탭');
   assert.deepEqual(classify({ agent: 'codex', exited: true, exitCode: 2 }), { state: 'failed', text: '종료 코드 2', since: null, timeKind: 'activity' });
   assert.equal(classify({ agent: 'codex', exited: true, exitCode: 0 }).text, '종료됨');
 });
