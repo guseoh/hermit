@@ -43,6 +43,8 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
     await waitFor(() => evaluate(`Math.round(byId('results-panel').getBoundingClientRect().width) === 320`), 'panel 320');
     await sleep(200);
     const lefts = () => evaluate(`[...document.querySelectorAll('#results-panel .review-tab-btn')].map(node => Math.round(node.getBoundingClientRect().left))`);
+    // 변경 수 배지는 변경 탭을 처음 열 때 채워진다. 채워진 뒤부터는 탭을 바꿔도 자리가 같아야 한다.
+    await evaluate(`openReview('changes'); 0`); await waitFor(() => evaluate(`!!byId('git-branch').textContent`), 'changes loaded'); await sleep(400);
     const first = await lefts();
     for (const tab of ['changes', 'files', 'github', 'execution']) {
       await evaluate(`openReview(${JSON.stringify(tab)}); 0`); await sleep(120);

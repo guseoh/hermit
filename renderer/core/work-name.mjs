@@ -4,12 +4,15 @@ const ANY = '(?:' + Object.values(ALIAS).join('|') + ')';
 const HANDOFF = /^\[Hermit 인계\]/;
 
 // 예전 앱은 인계하거나 새 worktree를 만들 때마다 이름 뒤에 에이전트를 덧붙였다("csforge · Antigravity · Codex").
-// 앱이 만든 작업이고 맨 끝이 그 작업 자신의 에이전트일 때만 걷어 낸다. 사용자가 지은 이름(named)은 그대로다.
+// 앱이 만든 이름이 확실하고(인계·worktree, 또는 '폴더 이름 · 에이전트' 꼴) 맨 끝이 그 작업 자신의 에이전트일 때만 걷어 낸다.
+// 사용자가 지은 이름(named)은 그대로다.
 export function stripAgentSuffix(task) {
   const name = String(task?.name ?? '').trim();
-  if (task?.named || !(task?.handoffFrom || task?.worktree) || !ALIAS[task.provider]) return name;
+  if (task?.named || !ALIAS[task?.provider]) return name;
   const own = new RegExp(`^(.+?)(?: · ${ANY})* · ${ALIAS[task.provider]}( \\d+)?$`, 'i').exec(name);
-  return own ? own[1] + (own[2] ?? '') : name;
+  const folder = String(task.cwd ?? '').replace(/[\\/]+$/, '').split(/[\\/]/).at(-1).toLowerCase();
+  const byApp = task.handoffFrom || task.worktree || (own && folder && own[1].toLowerCase() === folder);
+  return own && byApp ? own[1] + (own[2] ?? '') : name;
 }
 
 // 저장본을 읽을 때 한 번 거른다. 두 번 읽어도 같고, 원래 글은 legacyName에 남는다.

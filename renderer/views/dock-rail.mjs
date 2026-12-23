@@ -126,6 +126,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     window.hermitPrefix?.refreshHints?.(tabsNav);
 
     // 이름 모드(icons / active / all): 들어가는 만큼 보인다.
+    // 새 화면: 폭이 그대로면 한 번 좁힌 방식을 다시 넓히지 않는다. 숫자가 생겼다 사라질 때마다 탭 자리가 움직이면 옆 탭을 누르게 된다.
+    const modes = ['all', 'active', 'icons'];
+    let settled = { width: 0, mode: 'all' };
     function updateTabLabelMode() {
       const w = Math.floor(tabsNav.clientWidth || panel?.getBoundingClientRect?.().width || 0);
       if (w <= 0) return;
@@ -135,11 +138,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         tabsNav.dataset.labelMode = 'icons';
         return;
       }
-      tabsNav.dataset.labelMode = 'all';
-      if (tabsNav.scrollWidth > tabsNav.clientWidth + 1) {
-        tabsNav.dataset.labelMode = 'active';
-        if (tabsNav.scrollWidth > tabsNav.clientWidth + 1) tabsNav.dataset.labelMode = 'icons';
+      const from = window.hermitUi?.isNext() && settled.width === w ? modes.indexOf(settled.mode) : 0;
+      for (const mode of modes.slice(from)) {
+        tabsNav.dataset.labelMode = mode;
+        if (tabsNav.scrollWidth <= tabsNav.clientWidth + 1) break;
       }
+      settled = { width: w, mode: tabsNav.dataset.labelMode };
     }
 
     tabsNav.addEventListener('keydown', event => {

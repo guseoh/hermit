@@ -17,6 +17,8 @@ module.exports = async ({ command, evaluate, assert, fixtures, sleep, waitFor, s
     await command('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code: info.code, windowsVirtualKeyCode: info.windowsVirtualKeyCode });
   };
   const at = selector => evaluate(`(()=>{const el=__t10.root().querySelector(${JSON.stringify(selector)}); el.scrollIntoView({block:'nearest'}); const r=__t10.vis(el); return r.ok?{x:r.x,y:r.y}:null;})()`);
+  // 새 화면의 머리는 칸이 480px보다 좁으면 모델 단추를 ⋯ 메뉴로 옮긴다. 단추를 재는 시험이므로 창을 넓힌다.
+  if (next) await command('Emulation.setDeviceMetricsOverride', { width: 1600, height: 900, deviceScaleFactor: 1, mobile: false });
   await evaluate(`(async()=>{
     const strip=hermitAgentStrip,dock=hermitComposerDock,ms=hermitModelSwitch;
     const pane=await newShellTab(${cwd},workAreaFor());
@@ -110,5 +112,6 @@ module.exports = async ({ command, evaluate, assert, fixtures, sleep, waitFor, s
       if(t.caps)hermitComposerBar.capsCache.set('codex',t.caps);else hermitComposerBar.capsCache.delete('codex');
       hermitAgentStrip.setEnabled(t.prior[0]); hermitComposerDock.setOpen(t.prior[1]);
       await closePane(t.pane,{confirm:false}); delete window.__t10; return true;})()`).catch(() => {});
+    if (next) await command('Emulation.clearDeviceMetricsOverride');
   }
 };

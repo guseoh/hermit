@@ -25,6 +25,8 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fs, p
     assert.ok(over.gap >= 0, JSON.stringify(over));
     await evaluate('closePanelOverlay(); 0');
     await size(1440);
+    // 앞 시험이 칸을 나눠 두었으면 왼쪽 목록이 띠로 접힌다(너비 규칙). 한 칸에서 잰다.
+    await evaluate(`(() => { for (const leaf of leaves().slice(1)) for (const tab of [...leaf.workArea.tabs]) moveWorkAreaTab(tab, leaves()[0]); return 0; })()`);
     await evaluate('toggleSidebar("results-panel", false); 0');
     await sleep(300);
 
@@ -88,8 +90,12 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fs, p
     await evaluate('contextMenu.hidePopover(); __note1b.discarded = true; __note1b.dirty = false; closeWorkAreaItems([__note1b]).then(() => 0)');
 
     // ── S11: 좁으면 선택 상자, 고른 종류는 그대로.
-    await evaluate(`setWorkspaceRatio(document.querySelector('#panel-tree .workspace-split'), 50); hermitRecords.open(); 0`);
+    await evaluate(`(async () => { if (leaves().length < 2) await newSplitTerminal(leaves()[0], 'right', tasks[0].cwd, 'shell'); setWorkspaceRatio(document.querySelector('#panel-tree .workspace-split'), 50); hermitRecords.open(); return 0; })()`);
     await waitFor(() => evaluate(`!!document.querySelector('.rc-kind-pick')?.options.length`), 'records');
+    // 창·분할 상태와 상관없이 목록 칸이 480px보다 좁아질 때까지 창을 줄인다.
+    const listWidth = () => evaluate(`Math.round(document.querySelector('.rc-kind-pick').parentElement.getBoundingClientRect().width)`);
+    for (let width = 1360; await listWidth() >= 480 && width >= 800; width -= 80) { await size(width); await sleep(250); }
+    assert.ok(await listWidth() < 480, '목록 칸 ' + await listWidth() + 'px');
     assert.deepEqual(await evaluate(`[getComputedStyle(document.querySelector('.rc-kind-pick')).display, getComputedStyle(document.querySelector('.rc-kinds')).display]`), ['block', 'none']);
     await evaluate(`(() => { const pick = document.querySelector('.rc-kind-pick'); pick.value = 'request'; pick.dispatchEvent(new Event('change')); return 0; })()`);
     assert.equal(await evaluate(`document.querySelector('.rc-kinds [aria-pressed=true]').dataset.kind`), 'request');

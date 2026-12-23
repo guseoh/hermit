@@ -11,11 +11,13 @@ test('F9 옛 저장본: 앱이 붙인 에이전트 접미어만 걷어 내고 �
     { name: '비교 · Codex', provider: 'codex' },                                    // 앱이 만든 이름이라는 근거가 없음
     { name: '내 이름 · Codex', provider: 'codex', handoffFrom: 'c', named: true },  // 직접 지음
     { name: '정리 · Claude', provider: 'codex', handoffFrom: 'd' },                 // 맨 끝이 자기 에이전트가 아님
-    { name: 'Codex', provider: 'codex', handoffFrom: 'e' }
+    { name: 'Codex', provider: 'codex', handoffFrom: 'e' },
+    { name: 'demo-api · Claude Code', provider: 'claude', cwd: 'C:\\p\\demo-api' },    // '폴더 · 에이전트'는 옛 앱이 지은 꼴
+    { name: 'demo-web · Claude Code', provider: 'claude', cwd: 'C:\\p\\demo-api' }     // 폴더 이름이 아니면 사람이 지었을 수 있다
   ];
-  assert.equal(cleanTaskNames(tasks), 3);
+  assert.equal(cleanTaskNames(tasks), 4);
   const names = tasks.map(task => task.name);
-  assert.deepEqual(names, ['csforge', 'hermit 2', '환불 재시도', '비교 · Codex', '내 이름 · Codex', '정리 · Claude', 'Codex']);
+  assert.deepEqual(names, ['csforge', 'hermit 2', '환불 재시도', '비교 · Codex', '내 이름 · Codex', '정리 · Claude', 'Codex', 'demo-api', 'demo-web · Claude Code']);
   assert.equal(tasks[0].legacyName, 'csforge · Antigravity · Codex');
   assert.equal(cleanTaskNames(JSON.parse(JSON.stringify(tasks))), 0);
 });
