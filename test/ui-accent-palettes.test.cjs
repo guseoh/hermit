@@ -105,5 +105,6 @@ test('꾸미기 화면: 색 세트 카드가 라디오 묶음으로 맨 위에 �
   assert.match(hub, /^import '\.\.\/core\/ricing\.mjs';$/m);
   assert.match(hub, /setAttribute\('role', 'radiogroup'\)/);
   assert.match(hub, /setR\(\{ palette: id \}\)/);
-  assert.ok(hub.indexOf('pane.append(paletteCard)') < hub.indexOf('pane.append(ricingCard)'), '색 세트 카드가 세부 항목보다 먼저 와야 한다');
+  const palettes = hub.indexOf('pane.append(lookCard, paletteCard)'), details = hub.indexOf("pane.append(onPage('layout', ricingCard))");
+  assert.ok(palettes > 0 && palettes < details, '색 세트 카드가 세부 항목보다 먼저 와야 한다');
 });

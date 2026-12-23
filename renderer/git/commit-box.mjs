@@ -255,7 +255,7 @@ byId('push-button').onclick = async () => {
     if (!accepted || commitState?.cwd !== cwd || commitState.snapshot.branch !== branch) return;
   }
   setCommitStatus('푸시하는 중…');
-  runGitAction(cwd, () => api.gitPush(cwd), result => setCommitStatus(result.branch + ' → ' + result.upstream + ' 푸시했습니다.'), '푸시');
+  runGitAction(cwd, () => api.gitPush(cwd), result => { setCommitStatus(result.branch + ' → ' + result.upstream + ' 푸시했습니다.'); window.recheckPullRequests?.(); }, '푸시');
 };
 byId('pr-button').onclick = () => {
   const cwd = commitState?.cwd;
@@ -319,6 +319,7 @@ function openPullRequestDialog(cwd, draft) {
       setCommitStatus('PR을 만들었습니다' + (result.number ? ': #' + result.number : '') + (result.url ? '\n' + result.url : ''));
       if (result.number) api.githubOpen(result.repository, result.number).catch(report);
       if (byId('results-panel').dataset.review === 'github') refreshGitHub();
+      window.recheckPullRequests?.(1000);
     } catch (error) {
       byId('pr-error').textContent = ipcMessage(error);
       byId('pr-error').hidden = false;

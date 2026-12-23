@@ -2,7 +2,7 @@
 import { loadPolicy, savePolicy, setRoleRule, POLICY_PERMISSIONS, PERMISSION_LABELS } from '../../core/agent-policy.mjs';
 import { VALID_EFFORT_VALUES } from '../../core/model-switch.mjs';
 import { loadIdentityPrefs, saveIdentityPrefs, normalizeEmails, expectedEmailFor, setExpectedEmail } from '../../git/identity-prefs.mjs';
-import { el, activeWorkspaceCwd, card, row, toggle, select } from './controls.mjs';
+import { el, activeWorkspaceCwd, card, onPage, row, toggle, select } from './controls.mjs';
 
 let instructionsState = { cwd: null, items: [], selectedPath: null, original: '', loading: false };
 let mcpState = { cwd: null, servers: [], sources: [], loading: false };
@@ -606,7 +606,7 @@ export function buildInstructionsTab() {
   const policy = buildAgentPolicyCard();
   const handoff = buildHandoffPrefsCard();
   const agents = buildAgentsExtra();
-  pane.append(instructions.element, mcp.element, models.element, policy.element, handoff.element, agents.element);
+  pane.append(instructions.element, onPage('tools', mcp.element), onPage('models', models.element), onPage('models', policy.element), onPage('models', handoff.element), onPage('tools', agents.element));
   return {
     element: pane,
     refresh: () => { instructions.refresh(); mcp.refresh(); models.refresh(); policy.refresh(); handoff.refresh(); agents.refresh(false); },

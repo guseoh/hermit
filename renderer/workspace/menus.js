@@ -138,6 +138,26 @@ function syncTabMenuQuota() {
     entry.append(quota);
   }
 }
+// 작업 템플릿과 할 일 적기(N-2·N-7): 여는 때마다 다시 만든다. 이전 화면에서는 없다.
+function syncTemplateMenu() {
+  byId('todo-menu')?.remove();
+  const entries = (window.hermitTodos?.newEntries(areaFolder(tabMenuArea) ?? null) ?? []).filter(Boolean);
+  if (!entries.length) return;
+  const group = document.createElement('div');
+  group.id = 'todo-menu';
+  group.className = 'tab-menu-group';
+  group.setAttribute('aria-label', '템플릿과 할 일');
+  for (const [text, run] of entries) {
+    const node = button('', () => { tabMenu.hidePopover(); run(); });
+    const mark = document.createElement('span'), label = document.createElement('span');
+    setPanelIcon(mark, text.startsWith('할 일') ? 'list' : 'layers');
+    mark.setAttribute('aria-hidden', 'true');
+    label.textContent = text;
+    node.append(mark, label);
+    group.append(node);
+  }
+  byId('goal-preset-menu').after(group);
+}
 // 새 화면의 새 세션 메뉴(설계 H-6): 에이전트마다 한 줄에 [터미널]과 채팅, 그 아래 셸·작업·열기.
 // 단추는 그대로 쓰고 자리와 글자만 바꾼다(이전 화면으로 돌아가면 되돌린다).
 const tabMenuText = new Map([['menu-codex', 'Codex'], ['menu-codex-chat', '채팅'], ['menu-claude', 'Claude Code'], ['menu-claude-chat', '채팅'],
@@ -170,6 +190,7 @@ function openNewTabMenu(trigger, panel = focusedPanel) {
   const target = byId('new-tab-target');
   if (target) { target.textContent = hint.text; target.title = hint.folder || ''; }
   syncTabMenuQuota();
+  syncTemplateMenu();
   filterTabMenu();
   tabMenu.style.removeProperty('left');
   tabMenu.style.removeProperty('top');

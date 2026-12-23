@@ -113,6 +113,10 @@
 .pane-head .ph-context[data-level=crit] { color: var(--state-failed); }
 .pane-head .nx-btn[hidden], .pane-head .nx-icon[hidden] { display: none; }
 .pane-head :is(.ph-model, .ph-context, .ph-flow):focus-visible { outline: 2px solid var(--accent-line); outline-offset: -2px; }
+/* 낮은 창에서 탭 줄에 합친 머리: 좁으면 글자·분할·되돌리기(⋯ 메뉴에도 있다)를 빼고 허용·거절·⋯은 늘 남긴다. 줄어드는 것은 탭이다. */
+:root[data-ui=next] .pane-head[data-merged=true]:is([data-width=s], [data-width=xs]) { flex: none; max-width: none; padding: 0 2px; }
+.pane-head[data-merged=true]:is([data-width=s], [data-width=xs]) :is(.ph-text, .ph-flow, [data-act=split], [data-act=zoom]) { display: none; }
+:root[data-ui=next] .workspace-panel .pane-tabbar:has(> .pane-head[data-merged=true]:is([data-width=s], [data-width=xs])) > .pane-tabs { flex: 1 1 0; min-width: 0; }
 /* 좁을수록 글자부터 뺀다. 단추는 남는다(480px 미만에서도 허용·거절·다시 시작·⋯). */
 .pane-head:is([data-width=m], [data-width=s], [data-width=xs]) :is(.ph-branch, .ph-effort, .ph-context i) { display: none; }
 .pane-head:is([data-width=s], [data-width=xs]) :is(.ph-model, .ph-context) { display: none; }

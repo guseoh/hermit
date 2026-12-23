@@ -20,6 +20,11 @@ async function sessionSpec(task) {
 }
 
 // 작업 세션 탭을 연다(이미 있으면 그 탭으로). prompt가 있으면 에이전트가 준비되면 붙여 넣고, submit이면 보낸다.
+// 템플릿으로 시작한 작업은 그 프로필의 실행 파일로 연다. 다른 작업의 기본값(agent-exe-*)은 건드리지 않는다.
+function taskExecutable(task, launcher) {
+  const own = task?.profileId ? window.hermitProfiles?.list().find(profile => profile.id === task.profileId && profile.launcher === launcher)?.executable : null;
+  return own || localStorage.getItem('agent-exe-' + launcher) || undefined;
+}
 async function openTaskSession(task, { area, activate = true, prompt, submit = true } = {}) {
   const existing = sessionTabs.get(task.id);
   if (existing?.workArea && !existing.placeholder) {
@@ -34,7 +39,7 @@ async function openTaskSession(task, { area, activate = true, prompt, submit = t
   if (closedTasks.delete(task.id)) saveOpenTasks();
   openTasks.add(task.id);
   saveOpenTasks();
-  const pane = await openWorkspace(task.cwd, launcher, session, localStorage.getItem('agent-exe-' + launcher) || undefined, target, activate, tab => {
+  const pane = await openWorkspace(task.cwd, launcher, session, taskExecutable(task, launcher), target, activate, tab => {
     tab.task = task;
     tab.name = task.name;
     sessionTabs.set(task.id, tab);
@@ -576,7 +581,8 @@ async function checkPullRequestFeedback(task, lookup = api.githubPrFeedback) {
   try { feedback = await lookup(task.cwd); }
   catch { return; }
   if (!tasks.includes(task)) return;
-  state.pullRequest = feedback ? { number: feedback.number, title: feedback.title, repository: feedback.repository } : null;
+  state.pullRequest = window.hermitPullModel.pullFromFeedback(feedback, state.pullRequest);
+  window.scheduleTerminalList?.();
   if (!feedback) return;
   prFeedback.updateFollowups(task.feedbackHistory, feedback);
   const { items, next, quiet } = prFeedback.diffFeedback(feedback, task.prSeen);
@@ -597,7 +603,9 @@ async function checkPullRequestFeedback(task, lookup = api.githubPrFeedback) {
 // G3: 저장소당 gh pr list 1회로 열린 PR·CI·리뷰 상태를 모으고, headRefOid나 CI가 바뀐 작업만 상세 피드백을 조회한다.
 async function watchPullRequests() {
   const rp = byId('results-panel');
-  if (document.hidden || prWatchRunning || !appPreferences.watchPullRequests || rp?.dataset.collapsed === 'true' || rp?.dataset.review !== 'github') return;
+  // 새 화면은 왼쪽 카드와 실행 탭에서도 검사 결과를 보여 주므로 PR 탭이 아니어도 본다(저장소마다 한 번씩만 묻는다).
+  const next = window.hermitUi?.isNext();
+  if (document.hidden || prWatchRunning || !appPreferences.watchPullRequests || (!next && (rp?.dataset.collapsed === 'true' || rp?.dataset.review !== 'github'))) return;
   prWatchRunning = true;
   try {
     const repoCache = new Map();
@@ -616,17 +624,21 @@ async function watchPullRequests() {
       if (document.hidden || !appPreferences.watchPullRequests) break;
       const state = runtime(task);
       const repoData = await getRepoPrs(task.cwd);
-      const branch = task.worktree?.branch;
+      state.github = Boolean(repoData?.repository) && !repoData.error;
+      const branch = task.worktree?.branch || (next ? gitHeadFor(task.cwd)?.branch : null);
+      if (next && !state.github) continue;
       const matched = branch ? (repoData?.pulls ?? []).find(pr => pr.headRefName === branch) : null;
       if (matched) {
         const prevSig = state.prSig;
         const nextSig = `${matched.number}:${matched.headRefOid}:${matched.ciState}:${matched.reviewDecision}`;
         state.pullRequest = {
-          number: matched.number, title: matched.title, repository: repoData.repository,
+          ...(state.pullRequest?.number === matched.number ? state.pullRequest : {}),
+          number: matched.number, head: matched.headRefOid, title: matched.title, repository: repoData.repository,
           ciState: matched.ciState, reviewDecision: matched.reviewDecision, isDraft: matched.isDraft, url: matched.url
         };
         state.prSig = nextSig;
         updateTaskStatus(task);
+        window.scheduleTerminalList?.();
         if (prevSig !== nextSig) await checkPullRequestFeedback(task, lookupFeedback);
       } else if (!branch) {
         await checkPullRequestFeedback(task, lookupFeedback);
@@ -668,6 +680,31 @@ async function sendPullRequestFeedback(task) {
     updateTaskStatus(task);
   } finally { state.prFeedbackSending = false; }
 }
+
+// 실패한 검사와 수정 요청을 지금 다시 읽어 붙여 넣는다. 감시가 모아 둔 것이 있으면 그것을 보낸다.
+async function fixPullRequest(task) {
+  const state = runtime(task);
+  if (!state.prFeedback) {
+    const feedback = await api.githubPrFeedback(task.cwd);
+    state.pullRequest = window.hermitPullModel.pullFromFeedback(feedback, state.pullRequest);
+    const asked = feedback?.reviewDecision === 'CHANGES_REQUESTED';
+    const items = { failedChecks: feedback?.checks.filter(check => check.failed) ?? [], reviews: asked ? feedback.reviews : [], reviewComments: asked ? feedback.reviewComments : [], comments: [] };
+    if (!prFeedback.count(items)) { toast('지금은 실패한 검사나 수정 요청이 없습니다.', { kind: 'info', timeout: 4000 }); window.scheduleTerminalList?.(); return; }
+    state.prFeedback = { feedback, items };
+  }
+  await sendPullRequestFeedback(task);
+  window.scheduleTerminalList?.();
+}
+// 고친 뒤 턴이 끝나거나 푸시하면 90초를 기다리지 않고 한 번 더 본다.
+let prRecheck = 0;
+function recheckPullRequests(delay = 4000) {
+  clearTimeout(prRecheck);
+  prRecheck = setTimeout(() => watchPullRequests().catch(report), delay);
+}
+document.addEventListener('hermit-agent-hook', event => {
+  const { state, task } = event.detail ?? {};
+  if (state === 'done' && task && ['fail', 'pending'].includes(window.hermitPullModel?.ciOf(runtime(task).pullRequest))) recheckPullRequests();
+});
 
 // ── 작업 이름 ───────────────────────────────────────────────
 // 요청 첫 줄에서 작업 이름을 만든다. 마크다운 기호·명령 접두사를 걷어 내고 40자 안에서 단어 경계로 자른다.

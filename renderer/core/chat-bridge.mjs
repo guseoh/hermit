@@ -101,6 +101,15 @@ export function addChatLink(links, url, at = Date.now()) {
   return [{ url, at }, ...list].slice(0, 10);
 }
 
+// 웹 채팅 왕복(설계 N-3): 보낸 뒤 돌아왔을 때 클립보드가 '답'으로 보이는가. 웹 화면은 건드리지 않고 복사한 글만 본다.
+// 보낸 글 그대로·채팅 주소·짧은 글·30분이 지난 것은 답으로 보지 않는다.
+export const REPLY_WINDOW = 30 * 60 * 1000;
+export function isChatReply(value, trip, { now = Date.now(), custom = '' } = {}) {
+  const text = String(value ?? '').trim();
+  if (!trip || now - trip.at > REPLY_WINDOW || text.length < 20 || text.length > 200000) return false;
+  return text !== trip.sent && text !== trip.offered && !isChatUrl(text, custom);
+}
+
 export const settingsKey = 'hermit-chat-v1';
 export function normalizeSettings(raw) {
   const value = raw && typeof raw === 'object' ? raw : {};
@@ -124,9 +133,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const folderName = folder => String(folder ?? '').split(/[\\/]/).filter(Boolean).at(-1) ?? '';
 
   // 묶음을 만들어 클립보드에 넣는다. 가린 값이 있으면 알린다.
-  async function send(bundle) {
+  // 보낸 곳을 기억해 두었다가 답을 복사해 돌아오면 그 자리에 붙일지 묻는다. trip: { at, sent, offered, pane, name }
+  let trip = null;
+  async function send(bundle, pane = null) {
     const { text, masked } = maskSecrets(chatBundle(bundle));
     await api.copy(text);
+    trip = window.hermitUi?.isNext() ? { at: Date.now(), sent: text.trim(), offered: '', pane, name: pane?.tab?.task?.name ?? '' } : null;
     const message = '채팅에 붙일 내용을 복사했습니다' + (masked ? ' · 비밀값 ' + masked + '개 가림' : '');
     if (settings.openAfterCopy) { openTarget(); toast(message, { kind: 'info', timeout: 3000 }); }
     else toast(message, { kind: 'info', timeout: 6000, action: { label: targetName() + ' 열기', run: openTarget } });
@@ -140,16 +152,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
   function sendRecord(pane, record) {
     return send({ title: record.ok === false ? '명령 실패' : '명령 결과', ...paneContext(pane), command: record.label,
-      ok: record.ok, duration: record.duration, body: record.output });
+      ok: record.ok, duration: record.duration, body: record.output }, pane);
   }
   // 터미널: 선택 영역 → 마지막 명령 결과 → 화면에 보이는 줄.
   function sendPane(pane) {
     const selection = pane.terminal.getSelection();
-    if (selection.trim()) return send({ title: '터미널 출력', ...paneContext(pane), body: selection });
+    if (selection.trim()) return send({ title: '터미널 출력', ...paneContext(pane), body: selection }, pane);
     const record = pane.records?.at(-1);
     if (record && pane.agentState !== 'started') return sendRecord(pane, record);
     const buffer = pane.terminal.buffer.active;
-    return send({ title: '터미널 화면', ...paneContext(pane), body: readTerminalRows(buffer, buffer.viewportY, pane.terminal.rows) });
+    return send({ title: '터미널 화면', ...paneContext(pane), body: readTerminalRows(buffer, buffer.viewportY, pane.terminal.rows) }, pane);
   }
   function sendNote(tab) {
     return send({ title: '노트 · ' + tab.name, cwd: tab.file ?? '', body: tab.text, lang: 'markdown' });
@@ -209,6 +221,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     revealNote(tab);
   }
 
+  // 돌아왔을 때 복사한 답이 있으면 보냈던 터미널에 붙일지 묻는다. 붙이기만 하고 보내지는 않는다.
+  function offerReply(text) {
+    if (!isChatReply(text, trip, { custom: settings.customUrl })) return false;
+    trip.offered = String(text).trim();
+    const pane = trip.pane && panes.has(trip.pane.id) && !trip.pane.exited ? trip.pane : null;
+    const paste = { label: pane ? '터미널에 붙이기' : '노트에 붙이기', run: () => (pane ? window.ptyBridge.pasteToActiveTerminal(trip.offered, { pane, label: '채팅 답' }) : importToNote()) };
+    toast('복사한 채팅 답이 있습니다' + (trip.name ? ': ' + trip.name : ''), { kind: 'info', timeout: 12000, action: paste,
+      ...(codeBlocks(trip.offered).length ? { actions: [{ label: '코드만', run: () => (pane ? importToTerminal() : importToNote()) }] } : {}) });
+    return true;
+  }
+
   // 작업에 대화 연결
   function linkChat(task, url) {
     if (!task || !isChatUrl(url, settings.customUrl)) return false;
@@ -239,6 +262,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   let offered = sessionStorage.getItem('hermit-chat-offered') ?? '';
   window.addEventListener('focus', async () => {
     // 이 모듈은 renderer/workspace보다 먼저 실행되므로, 시작 중에 온 focus에서는 아직 작업 함수가 없을 수 있다.
+    if (trip && typeof panes !== 'undefined') {
+      const copied = await api.readClipboard().catch(() => '');
+      if (offerReply(copied)) return;
+    }
     if (!settings.detectLinks || typeof window.actionTask !== 'function') return;
     const task = window.actionTask();
     if (!task) return;
@@ -254,6 +281,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     get: () => ({ ...settings }),
     update(patch) { settings = normalizeSettings({ ...settings, ...patch }); localStorage.setItem(settingsKey, JSON.stringify(settings)); return settings; },
     send, sendPane, sendRecord, sendNote, sendDiff, sendCurrent, importToTerminal, importToNote,
-    linkChat, linkFromClipboard, openTaskChat, chatMenuEntries, openTarget
+    offerReply, linkChat, linkFromClipboard, openTaskChat, chatMenuEntries, openTarget
   };
 }

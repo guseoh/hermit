@@ -28,6 +28,7 @@
 .rp-steps { margin: 0; padding: 0; list-style: none; }
 .rp-steps li, .rp-line { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 7px; min-height: 22px; font-size: var(--text-xs); color: var(--ink-secondary); }
 .rp-line { min-height: 28px; }
+.rp-acts { display: inline-flex; align-items: center; gap: 2px; }
 .rp-steps li > span:nth-child(2), .rp-line > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rp-steps li[data-state=working] { color: var(--ink-primary); font-weight: 500; }
 .rp-steps li[data-state=failed] { color: var(--state-failed); }

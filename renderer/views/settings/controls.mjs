@@ -23,6 +23,9 @@ export function section(id, title, description, ...actions) {
   return pane;
 }
 
+// 새 화면에서 이 카드가 나올 설정 화면(core/settings-pages.mjs). 이전 화면에는 영향이 없다.
+export function onPage(page, node) { if (node) node.dataset.settingsPage = page; return node; }
+
 export function card(title, ...children) {
   const box = el('div', 'settings-hub-card');
   if (title) {

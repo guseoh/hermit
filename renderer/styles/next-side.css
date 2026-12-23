@@ -127,6 +127,8 @@
 #side-next .sn-row:is(:hover, :focus-within) .sn-resume { display: inline; }
 #side-next .sn-row:is(:hover, :focus-within) .sn-time { display: none; }
 #side-next .sn-fold { display: flex; align-items: center; justify-content: flex-start; gap: 6px; width: 100%; height: 28px; min-height: 28px; padding: 0 10px 0 13px; border: 0; border-top: 1px solid var(--row-line); border-radius: 0; background: transparent; color: var(--ink-muted); font-size: var(--text-xs); font-weight: 400; }
+#side-next .sn-todo { padding-left: 13px; border-top: 0; color: var(--ink-secondary); }
+#side-next .sn-todo > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #side-next .sn-fold:hover { color: var(--ink-primary); }
 #side-next .sn-dormant { border-top: 0; }
 #side-next .sn-empty { margin: 12px 4px; color: var(--ink-secondary); font-size: var(--text-xs); line-height: 1.55; }
@@ -173,3 +175,19 @@
 #side-next .sn-row[data-shape=plain]:has(> .sn-inline) .sn-when { visibility: hidden; }
 #side-next .sn-diff b { color: color-mix(in oklab, var(--state-done) 82%, var(--ink-primary)); }
 #side-next .sn-diff i { color: color-mix(in oklab, var(--state-failed) 82%, var(--ink-primary)); }
+
+/* 여러 작업 고르기(설계 N-5): 고른 줄은 바탕과 왼쪽 안쪽 선으로, 입력 칸은 고른 것이 있을 때만. */
+#side-next .sn-row[data-picked] > .sn-row-main { background: var(--surface-active); box-shadow: inset 2px 0 0 var(--ink-primary); }
+#side-next .sn-tag[data-tone=waiting] { color: var(--state-waiting); }
+#side-next .sb-box { display: flex; flex: none; flex-direction: column; gap: 6px; margin: 0 8px 8px; padding: 8px 10px 10px; border: 1px solid var(--line-subtle); border-radius: 9px; background: var(--surface-float); }
+#side-next .sb-box[hidden] { display: none; }
+#side-next .sb-box header { display: flex; align-items: center; justify-content: space-between; font-size: var(--text-xs); }
+#side-next .sb-box header strong { font-weight: 600; }
+#side-next .sb-box textarea { box-sizing: border-box; width: 100%; min-height: 46px; padding: 6px 8px; border: 1px solid var(--line-subtle); border-radius: 6px; background: var(--surface-canvas); color: var(--ink-primary); font-size: var(--text-xs); line-height: 1.45; resize: vertical; }
+#side-next .sb-box textarea:focus { border-color: var(--accent-line); outline: 0; box-shadow: none; }
+#side-next .sb-foot { display: flex; align-items: flex-end; gap: 8px; }
+#side-next .sb-foot .nx-btn { flex: none; }
+#side-next .sb-plan { display: grid; flex: 1; gap: 2px; min-width: 0; color: var(--ink-secondary); font-size: var(--text-2xs); }
+#side-next .sb-plan p { display: -webkit-box; margin: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+#side-next .sb-plan b { color: var(--ink-primary); font-weight: 600; }
+#side-next .sb-plan [data-kind=skip] b { color: var(--state-waiting); }

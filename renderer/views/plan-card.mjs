@@ -96,6 +96,16 @@ export function renderPlanCard(model, state, handlers) {
     approve.disabled = !model.valid;
     if (!model.valid) approve.title = '계획에 오류가 있어 시작할 수 없습니다. 수정을 요청하세요.';
     foot.append(approve, button('수정 요청', handlers.onRevise));
+    // 자동 고침(N-8): 몇 번까지 고침 단계를 더할지 승인할 때 함께 정한다. 더한 단계도 시작 전에 승인한다.
+    if (handlers.onRepairLimit && window.hermitUi?.isNext()) {
+      const pick = el('select', 'plan-card-provider');
+      pick.setAttribute('aria-label', '검증이 실패하면');
+      for (const [value, label] of [['0', '검증 실패 시 멈춤'], ['1', '실패 시 고침 단계 1번'], ['3', '실패 시 고침 단계 3번까지']]) pick.append(new Option(label, value));
+      pick.value = String(state.repairLimit ?? 0);
+      pick.title = '검증이 실패하면 고침 단계를 더합니다. 시작 전에 다시 승인을 받습니다.';
+      pick.onchange = () => handlers.onRepairLimit(Number(pick.value));
+      foot.append(pick);
+    }
   }
   foot.append(button(state.showRaw ? '원문 숨기기' : '원문 보기', handlers.onToggleRaw, 'plan-card-btn ghost'));
   card.append(foot);

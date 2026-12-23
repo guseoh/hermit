@@ -94,6 +94,8 @@ contextBridge.exposeInMainWorld('workbench', {
   projectScriptsList: cwd => ipcRenderer.invoke('project-scripts-list', cwd),
   githubPrDraft: cwd => ipcRenderer.invoke('github-pr-draft', cwd),
   githubPrCreate: (cwd, request) => ipcRenderer.invoke('github-pr-create', cwd, request),
+  githubMergeMethods: cwd => ipcRenderer.invoke('github-merge-methods', cwd),
+  githubPrMerge: (cwd, request) => ipcRenderer.invoke('github-pr-merge', cwd, request),
   aiCommitMessage: (cwd, provider) => ipcRenderer.invoke('ai-commit-message', cwd, provider),
   aiPullRequestDraft: (cwd, provider, base) => ipcRenderer.invoke('ai-pr-draft', cwd, provider, base),
   setTrayState: state => ipcRenderer.invoke('tray-state', state),

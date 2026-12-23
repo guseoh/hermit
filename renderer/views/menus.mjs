@@ -114,6 +114,13 @@ function renameEntry(item, area) {
   }];
 }
 
+// 파이프라인의 단계 터미널은 탭 하나에 모여 있다. 여기서 골라 바꾼다(왼쪽 목록에서도 갈 수 있다).
+function stepsMenu(item, area) {
+  const members = window.hermitRunTabs?.members(orderedAreaTabs(area), item) ?? [];
+  if (members.length < 2) return false;
+  return ['이 실행의 단계', members.map(tab => [(tab === item ? '✓ ' : '') + (tab.task?.name ?? tab.name), () => activateWorkAreaTab(tab)])];
+}
+
 export function tabEntries(item) {
   const area = item.workArea;
   const pane = item.activePane;
@@ -124,6 +131,7 @@ export function tabEntries(item) {
   return keep([
     ...(item.isAgentChat ? chatView(item) : []),
     ['claude', 'codex'].includes(agent) && ['채팅으로 보기 (같은 세션)', () => window.openAgentChatTab({ provider: agent, cwd: folder, sessionId: item.task?.sessionId ?? item.task?.threadId ?? null, area })],
+    stepsMenu(item, area),
     renameEntry(item, area),
     item.customName && ['자동 제목 복원', () => { item.customName = ''; renderWorkArea(area); window.scheduleTerminalList?.(); onWorkspaceLayoutChanged?.(); }],
     item.task && pane?.exited && ['에이전트 다시 열기', () => reopenTaskSession(item.task)],
@@ -137,7 +145,7 @@ export function tabEntries(item) {
     ])],
     folderMenu(folder),
     null,
-    ['닫기', () => closeWorkAreaItem(item), { key: 'tab.closeInTerminal' }],
+    ['닫기', () => closeStripTab(item), { key: 'tab.closeInTerminal' }],
     closeTabsMenu(item, area)
   ]);
 }
@@ -152,6 +160,7 @@ export function rowEntries(item, labelElement) {
     ['이름 바꾸기', () => editInline(labelElement, name => (task ? renameTask(task, name) : renameTab(tab, name))), { hint: 'F2' }],
     pane && window.hermitReviewScope?.showRun && ['이 실행의 변경 보기', () => window.hermitReviewScope.showRun(pane, task)],
     task && ['에이전트 다시 열기', () => reopenTaskSession(task)],
+    !item.isChat && item.agent !== 'shell' && window.hermitUi?.isNext() && [window.hermitSidePanel.broadcast.picked().includes(item.id) ? '여러 작업에 보내기에서 빼기' : '여러 작업에 보내기에 넣기', () => window.hermitSidePanel.broadcast.toggle(item.id), { hint: 'Ctrl+누르기' }],
     null,
     ...(task || hermitAgents.isAgent(agentOf(pane)) ? [flow.handoff, flow.queue, flow.review, flow.history, null] : []),
     task?.compareGroup && ['결과 비교…', () => openCompare(task)],

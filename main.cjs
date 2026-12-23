@@ -921,6 +921,8 @@ app.whenReady().then(() => {
   handle('git-push', cwd => changes.push(cwd));
   handle('github-pr-draft', cwd => changes.pullRequestDraft(cwd));
   handle('github-pr-create', (cwd, request) => changes.createPullRequest(cwd, request));
+  handle('github-merge-methods', cwd => changes.pullRequestMergeMethods(cwd));
+  handle('github-pr-merge', (cwd, request) => changes.mergePullRequest(cwd, request));
   handle('ai-pr-draft', async (cwd, provider, base) => {
     if (!['codex', 'claude'].includes(provider)) throw new Error('알 수 없는 에이전트입니다.');
     const context = await changes.pullRequestContext(cwd, base);

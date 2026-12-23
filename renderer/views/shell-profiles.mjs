@@ -1,5 +1,6 @@
 // 새 탭 메뉴(탭바의 ▾)의 셸 목록: 쓸 수 있는 셸 프로필(내장 + 사용자 정의)을 모두 보이고, 기본 프로필에 Ctrl+T를 붙인다.
 // 목록은 renderer/core/profiles.mjs(window.hermitProfiles)가 정하고, 여기서는 메뉴 항목을 만들고 그 탭 영역에서 연다.
+import { isTemplate } from '../core/todo-model.mjs';
 function profileFolder(area) {
   return area.current?.activePane?.cwd ?? area.current?.cwd ?? area.current?.task?.cwd ?? workFolder() ?? api.home();
 }
@@ -37,7 +38,9 @@ function renderEntries() {
   const group = byId('shell-launch-menu');
   if (!group || !window.hermitProfiles) return;
   const defaultId = window.hermitProfiles.defaultId;
-  const entries = window.hermitProfiles.list().filter(profile => !profile.agent && profile.available !== false);
+  // 작업 템플릿(N-2)은 셸이 아니라 '템플릿과 할 일' 묶음에 나온다(renderer/workspace/menus.js).
+  const template = profile => window.hermitUi?.isNext() && isTemplate(profile);
+  const entries = window.hermitProfiles.list().filter(profile => !profile.agent && profile.available !== false && !template(profile));
   const wsl = entries.filter(profile => profile.launcher === 'wsl' && profile.builtIn);
   const nodes = entries.filter(profile => !wsl.includes(profile)).map(profile => profileItem(profile, defaultId));
   if (wsl.length === 1) nodes.push(profileItem(wsl[0], defaultId));

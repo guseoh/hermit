@@ -184,6 +184,10 @@ async function restoreContentTab(entry, area) {
     tab = openAgentsBoard(area, entry);
   } else if (entry.type === 'orchestration') {
     tab = window.openOrchestration?.({ area, saved: entry });
+  } else if (entry.type === 'control') {
+    // 관제는 새 화면의 탭이다. 이전 화면이면 같은 내용의 옛 탭으로 되살린다.
+    if (window.hermitUi?.isNext()) tab = window.hermitControl.open({ area, saved: entry });
+    else tab = entry.view === 'runs' ? window.openOrchestration?.({ area, saved: entry }) : openAgentsBoard(area, entry);
   } else if (entry.type === 'source' && typeof entry.root === 'string' && typeof entry.path === 'string') {
     tab = await openSourceTab(entry.root, entry.path, entry.line, area, entry);
   } else if (entry.type === 'file' && typeof entry.root === 'string' && typeof entry.path === 'string') {

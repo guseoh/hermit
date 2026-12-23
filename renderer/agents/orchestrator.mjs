@@ -988,6 +988,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           prompt
         });
       if (!launched?.task) throw new Error('단계 터미널을 열지 못했습니다.');
+      // 다시 실행은 같은 자리를 쓴다(F-27): 이미 끝난 앞 시도의 터미널은 치운다. 대화와 화면 기록은 남아 있어 '최근'에서 다시 열 수 있다.
+      if (!reuse && step.taskId && step.taskId !== launched.task.id && info?.tab && !info.alive && window.hermitUi?.isNext()) Promise.resolve(window.closeWorkTab?.(info.task)).catch(window.report);
       step.taskId = launched.task.id;
       taskToRun.set(launched.task.id, { runId: run.id, stepIndex: run.currentIndex });
       const pane = launched.tab?.activePane;

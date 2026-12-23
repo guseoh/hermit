@@ -61,7 +61,7 @@
 
 <!-- call-map:begin (scripts/call-map.cjs가 생성 · 손으로 고치지 않는다) -->
 
-### IPC 채널 277개
+### IPC 채널 279개
 
 |채널|종류|preload API|메인 처리|메인 발신|렌더러 호출처|
 |---|---|---|---|---|---|
@@ -119,8 +119,8 @@
 |`control-set`|invoke|controlSet|main.cjs|—|renderer/workspace/sidebar-status.js|
 |`control-token-revoke`|invoke|controlTokenRevoke|main.cjs|—|renderer/views/settings-hub.mjs|
 |`control-tokens`|invoke|controlTokens|main.cjs|—|renderer/views/settings-hub.mjs|
-|`conversation-delete`|invoke|conversationDelete|main/ipc/conversations.cjs|—|renderer/views/chat-tab.mjs|
-|`conversation-list`|invoke|conversationList|main/ipc/conversations.cjs|—|renderer/views/chat-tab.mjs, renderer/views/issue-list.mjs|
+|`conversation-delete`|invoke|conversationDelete|main/ipc/conversations.cjs|—|renderer/views/chat-tab.mjs, renderer/views/records.mjs|
+|`conversation-list`|invoke|conversationList|main/ipc/conversations.cjs|—|renderer/views/chat-tab.mjs, renderer/views/issue-list.mjs, renderer/views/records.mjs|
 |`conversation-load`|invoke|conversationLoad|main/ipc/conversations.cjs|—|renderer/views/chat-tab.mjs, renderer/views/dag-view.mjs, renderer/views/issue-list.mjs, renderer/views/pr-links.mjs|
 |`conversation-save`|invoke|conversationSave|main/ipc/conversations.cjs|—|renderer/views/chat-tab.mjs|
 |`copy`|invoke|copy|main.cjs|—|panels.js, renderer.js, renderer/core/chat-bridge.mjs, renderer/core/markdown.mjs 외 24|
@@ -194,11 +194,13 @@
 |`git-worktree-remove`|invoke|gitRemoveWorktree|main/ipc/git-overview.cjs|—|renderer/git/worktree-table.mjs, renderer/views/worktree-setup.mjs|
 |`git-worktrees`|invoke|gitWorktreeDetails, gitWorktrees|main.cjs|—|renderer/git/worktree-table.mjs, renderer/views/worktree-setup.mjs, workbench-tools.js|
 |`github-check-log`|invoke|githubCheckLog|main.cjs|—|renderer/workspace/sessions.js|
+|`github-merge-methods`|invoke|githubMergeMethods|main.cjs|—|renderer/views/run-panel.mjs|
 |`github-open`|invoke|githubOpen|main.cjs|—|renderer/git/commit-box.mjs, renderer/git/review-notes-panel.mjs, renderer/views/dag-view.mjs, renderer/views/issue-list.mjs 외 5|
 |`github-pr-create`|invoke|githubPrCreate|main.cjs|—|renderer/agents/dag-runner.mjs, renderer/git/commit-box.mjs|
 |`github-pr-details`|invoke|githubDetails|main.cjs|—|renderer/views/pr-tab.mjs, workbench-tools.js|
 |`github-pr-draft`|invoke|githubPrDraft|main.cjs|—|renderer/git/commit-box.mjs|
 |`github-pr-feedback`|invoke|githubPrFeedback|main.cjs|—|renderer/workspace/sessions.js, workbench-tools.js|
+|`github-pr-merge`|invoke|githubPrMerge|main.cjs|—|renderer/views/run-panel.mjs|
 |`github-pulls`|invoke|githubPulls|main.cjs|—|renderer/views/pr-links.mjs, renderer/workspace/review.js|
 |`github-review-publish`|invoke|githubReviewPublish|main.cjs|—|renderer/git/review-notes-panel.mjs|
 |`github-review-target`|invoke|githubReviewTarget|main.cjs|—|renderer/git/review-notes-panel.mjs|
@@ -272,7 +274,7 @@
 |`run-report`|invoke|runReport|main.cjs|—|renderer.js, renderer/workspace/sessions.js|
 |`run-seen`|invoke|runSeen|main.cjs|—|renderer/workspace/tasks.js|
 |`run-update`|event|onRunUpdate|—|main.cjs|renderer/agents/deliveries.mjs, renderer/views/agent-usage.mjs, renderer/views/review-header.mjs, renderer/views/settings/agents-tab.mjs 외 1|
-|`runs-list`|invoke|runsList|main.cjs|—|—|
+|`runs-list`|invoke|runsList|main.cjs|—|renderer/views/records.mjs|
 |`save`|invoke|save|main.cjs|—|renderer.js|
 |`save-markdown-note`|invoke|saveMarkdownNote|main.cjs|—|workbench-tools.js|
 |`scrollback-list`|invoke|scrollbackList|main.cjs|—|renderer/workspace/layout.js|
@@ -322,7 +324,7 @@
 |`theme:saveCli`|invoke|saveCliTheme|main/ipc/theme.cjs|—|renderer/views/settings/cli-themes.mjs|
 |`theme:saveStatus`|invoke|saveCliStatus|main/ipc/theme.cjs|—|renderer/views/cli-status.mjs|
 |`theme:writeUserCss`|invoke|writeUserCss|main/ipc/theme.cjs|—|renderer/views/settings-hub.mjs|
-|`transcript-list`|invoke|transcriptList|main/ipc/transcripts.cjs|—|renderer/views/transcripts.mjs|
+|`transcript-list`|invoke|transcriptList|main/ipc/transcripts.cjs|—|renderer/views/records.mjs, renderer/views/transcripts.mjs|
 |`transcript-read`|invoke|transcriptRead|main/ipc/transcripts.cjs|—|renderer/views/transcripts.mjs|
 |`tray-state`|invoke|setTrayState|main.cjs|—|renderer/workspace/tasks.js|
 |`tree-report`|invoke|treeReport|main.cjs|—|renderer/views/compare.mjs|
@@ -334,7 +336,7 @@
 |`update-state`|invoke|updateState|main/ipc/updates.cjs|—|renderer/views/update-notice.mjs|
 |`update-state-changed`|event|onUpdateStateChanged|—|main.cjs|renderer/views/settings/terminal-tab.mjs|
 |`update-test-state`|invoke|setUpdateTestState|main/ipc/updates.cjs|—|—|
-|`verify-profile`|invoke|verifyProfile|main.cjs|—|renderer/agents/dag-runner.mjs, renderer/agents/orchestrator.mjs, renderer/views/compare.mjs, renderer/views/review-header.mjs 외 1|
+|`verify-profile`|invoke|verifyProfile|main.cjs|—|renderer/agents/dag-runner.mjs, renderer/agents/orchestrator.mjs, renderer/views/compare.mjs, renderer/views/records.mjs 외 2|
 |`window-chrome-set`|invoke|windowChromeSet|main/ipc/window-chrome.cjs|—|renderer/core/ricing.mjs|
 |`work-evidence`|invoke|workEvidence|main/ipc/work-evidence.cjs|—|renderer/agents/orchestrator.mjs, renderer/views/artifacts.mjs, renderer/views/compare.mjs, renderer/views/review-header.mjs|
 |`worktree-hooks-preremove`|invoke|worktreeHooksPreRemove|main/ipc/worktree-setup.cjs|—|renderer/git/worktree-table.mjs, renderer/views/worktree-setup.mjs|
@@ -343,7 +345,7 @@
 |`worktree-setup-apply`|invoke|worktreeSetupApply|main/ipc/worktree-setup.cjs|—|renderer/views/chat-tab.mjs, renderer/views/worktree-setup.mjs|
 |`worktree-setup-preview`|invoke|worktreeSetupPreview|main/ipc/worktree-setup.cjs|—|renderer/views/worktree-setup.mjs|
 
-### 저장 키(localStorage) 71개
+### 저장 키(localStorage) 73개
 
 |키|선언·사용 파일|
 |---|---|
@@ -364,6 +366,7 @@
 |`hermit-cli-presets-v1`|renderer/views/settings/cli-presets.mjs|
 |`hermit-composer-open-v1`|renderer/views/composer-dock.mjs|
 |`hermit-composer-presets-v1`|renderer/core/composer-queue.mjs|
+|`hermit-control-view-v1`|renderer/views/control.mjs|
 |`hermit-deliveries-v1`|renderer/agents/deliveries.mjs|
 |`hermit-dock-default-v3`|renderer.js|
 |`hermit-floating-notes-rect-v1`|workbench-tools.js|
@@ -406,6 +409,7 @@
 |`hermit-terminal-list-v1`|renderer/core/terminal-model.mjs, renderer/views/settings-hub.mjs|
 |`hermit-terminal-state-filter-v1`|renderer/workspace/sidebar-rows.js|
 |`hermit-theme-v1`|renderer/core/theme.mjs|
+|`hermit-todos-v1`|renderer/core/todo-model.mjs|
 |`hermit-tui-wheel-hint-v1`|renderer/core/terminal-config.mjs|
 |`hermit-ui-v1`|renderer/core/ui-mode.mjs|
 |`hermit-usage-cache-v1`|renderer/views/agent-usage.mjs|

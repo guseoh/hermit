@@ -1,7 +1,7 @@
 // 설정 허브: 터미널 · 셸 & 에이전트 프로필 · 단축키 & 상태바 · 알림 & 업데이트 탭(renderer/views/settings/terminal-tab.mjs).
 import { schemes } from '../../core/terminal-schemes.mjs';
 import { buildProviderCard } from '../provider-ui.mjs';
-import { el, section, card, advanced, row, segmented, toggle, numberInput, select } from './controls.mjs';
+import { el, section, card, onPage, advanced, row, segmented, toggle, numberInput, select } from './controls.mjs';
 
 const config = () => window.hermitTerminalConfig.get();
 const update = patch => window.hermitTerminalConfig.update(patch);
@@ -345,7 +345,7 @@ export function buildTerminalPane() {
       row('자간', '-1~3px', letterSpacing),
       row('굵기', '보통 글자와 굵은 글자', (() => { const wrap = el('span', 'settings-hub-inline'); wrap.append(weight, boldWeight); return wrap; })())),
     card('한글 정렬 미리보기', sample),
-    card('커서와 화면',
+    onPage('input', card('커서와 화면',
       row('커서 모양', '', cursor),
       row('커서 깜빡임', '', blink),
       row('커서를 강조색으로', '꾸미기 색 세트의 강조색을 커서에 씁니다. 커서 색을 직접 바꿨으면 그 색이 먼저입니다.', accentCursor),
@@ -361,14 +361,14 @@ export function buildTerminalPane() {
         row('Unicode 11 글자 폭', '한글·이모지·상자 글자가 겹치거나 밀리지 않게 합니다.', unicode),
         row('인라인 이미지 (Sixel · iTerm2)', '@xterm/addon-image 지연 로드(미설치 시 자동 폴백, 캐시 32MB · 단일 16MP 상한).', inlineImages),
         row('전체 화면 앱에서 휠', '켜면 마우스를 쓰지 않는 전체 화면 앱에 휠을 위·아래 화살표로 보냅니다. 휠을 굴릴 때 입력창 내용이 바뀌면 끄세요.', altScroll),
-        row('스크롤백 보존 (실험)', '앱이 스크롤백 지우기를 보내도 무시합니다. 위로 올려 읽던 내용이 사라질 때 켜 보세요.', keepScrollback))),
-    card('복사·붙여넣기와 마우스',
+        row('스크롤백 보존 (실험)', '앱이 스크롤백 지우기를 보내도 무시합니다. 위로 올려 읽던 내용이 사라질 때 켜 보세요.', keepScrollback)))),
+    onPage('input', card('복사·붙여넣기와 마우스',
       row('선택하면 복사', '', copyOnSelect),
       row('스마트 Ctrl+C', '선택한 글이 있으면 복사, 없으면 중단 신호', smartCopy),
       row('Ctrl+V로 붙여넣기', '끄면 Ctrl+V가 터미널로 그대로 갑니다(Ctrl+Shift+V는 늘 붙여넣기).', ctrlV),
       row('오른쪽 단추', '마우스를 쓰는 TUI에서는 그 앱으로 넘깁니다(Shift를 누르면 메뉴).', rightClick),
       row('링크 열기', '켜면 Ctrl을 누른 채 클릭해야 URL·파일 링크가 열립니다.', linkModifier),
-      row('벨', '', bell)));
+      row('벨', '', bell))));
   function refresh() {
     const value = config();
     requestAnimationFrame(syncSample);
@@ -502,6 +502,15 @@ export function buildProfilesPane() {
     env.value = Object.entries(profile.env ?? {}).map(([key, value]) => key + '=' + value).join('\n');
     env.placeholder = 'NAME=value (한 줄에 하나)';
     const track = toggle(!!profile.track, () => {}, '실행 기록에 올리기');
+    // 작업 템플릿(N-2): 셋 가운데 하나라도 있으면 새 작업 메뉴에 템플릿으로 나온다.
+    const prompt = el('textarea', 'settings-hub-text');
+    prompt.rows = 4;
+    prompt.maxLength = 4000;
+    prompt.value = profile.prompt ?? '';
+    prompt.placeholder = '예: 아래 버그를 재현하는 테스트부터 쓰고 고쳐 줘.\n\n{할 일}';
+    const tree = toggle(!!profile.worktree, () => {}, '새 worktree에서 시작');
+    const presets = window.hermitOrchestrator?.presetsFor?.('') ?? [];
+    const preset = select([['', '한 에이전트로'], ...presets.map(item => [item.id, item.name])], profile.presetId ?? '', () => {}, '여러 단계 순서');
     const cwd = el('input', 'settings-hub-text');
     cwd.value = profile.cwd ?? '';
     cwd.placeholder = '비우면 지금 패널의 폴더';
@@ -531,8 +540,11 @@ export function buildProfilesPane() {
       env: field('환경 변수', env),
       track: field('실행 기록에 올리기', track, '에이전트 CLI처럼 사이드바에 실행 중·끝남을 보입니다(작업 상태 신호는 없습니다).')
     };
+    const template = el('div', 'settings-template');
+    template.append(field('첫 요청', prompt, '적어 두면 새 작업 메뉴에 템플릿으로 나옵니다. {할 일} 자리는 시작할 때 채웁니다.'), field('새 worktree에서 시작', tree, '여러 단계 순서를 고르면 그 순서를 따릅니다.'), field('여러 단계 순서', preset, '고르면 여러 단계로 시키기 창이 그 순서로 열립니다.'));
     function syncVisibility() {
       const value = launcher.value;
+      template.hidden = !['claude', 'codex', 'agy'].includes(value) || !window.hermitUi?.isNext();
       rows.option.hidden = value !== 'wsl' || !detectedWsl.length;
       rows.executable.hidden = !['custom', 'claude', 'codex', 'agy'].includes(value);
       rows.args.hidden = rows.env.hidden = rows.track.hidden = value !== 'custom';
@@ -543,6 +555,7 @@ export function buildProfilesPane() {
           id: profile.id, name: name.value, launcher: launcher.value, option: option.value, executable: executable.value,
           args: args.value.split(/\r?\n/).map(line => line.trim()).filter(Boolean),
           env: Object.fromEntries(env.value.split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]).filter(([key]) => key)),
+          prompt: prompt.value, worktree: tree.checked, presetId: preset.value,
           track: track.checked, cwd: cwd.value, accent: useAccent.checked ? accent.value : '', scheme: scheme.value
         });
         editor.hidden = true;
@@ -553,7 +566,7 @@ export function buildProfilesPane() {
     const actions = el('div', 'actions');
     actions.append(cancel, save);
     editor.replaceChildren(card(profile.id ? '프로필 편집' : '새 프로필',
-      field('이름', name), field('실행할 도구', launcher), rows.option, rows.executable, rows.args, rows.env, rows.track,
+      field('이름', name), field('실행할 도구', launcher), rows.option, rows.executable, rows.args, rows.env, rows.track, template,
       field('시작 폴더', cwdWrap), field('탭 색', accentWrap), field('컬러 스킴', scheme), feedback, actions));
     syncVisibility();
     name.focus();
@@ -569,18 +582,28 @@ export function buildShortcutsPane(getActiveTab) {
   const pane = section('shortcuts', '단축키 & 상태바', '단축키 칸을 누르고 새 키를 누르면 바뀝니다. Backspace는 끄기, Esc는 취소. 터미널 안의 키는 아래 표를 참고하세요.', resetAll);
   const list = el('div', 'settings-hub-list keymap-list');
   const notes = el('div', 'settings-hub-list');
+  // 새 화면은 묶음 하나씩 보인다(다 펼치면 2,600px이 넘는다). 찾을 때는 모두 본다.
+  const keyGroups = el('div', 'settings-key-groups');
+  let shownGroup = '';
   const widgets = el('div', 'settings-hub-list');
-  pane.append(card('앱 단축키', list), card('터미널 안의 키', notes), card('상태바 위젯', widgets));
+  pane.append(card('앱 단축키', keyGroups, list), onPage('keys-terminal', card('터미널 안의 키', notes)), onPage('statusbar', card('상태바 위젯', widgets)));
   function render() {
     const bindings = window.hermitKeybindings?.list() ?? [];
     const conflicts = window.hermitKeybindings?.conflicts() ?? new Map();
     const groups = [...new Set(bindings.map(binding => binding.group))];
     list.replaceChildren();
+    if (!groups.includes(shownGroup)) shownGroup = groups[0] ?? '';
+    keyGroups.replaceChildren(segmented('단축키 묶음', groups.map(group => [group, group]), shownGroup, value => { shownGroup = value; for (const node of list.children) node.toggleAttribute('data-page-off', node.dataset.keyGroup !== shownGroup); }));
     for (const group of groups) {
-      list.append(el('div', 'settings-hub-group-label', group));
+      const heading = el('div', 'settings-hub-group-label', group);
+      heading.dataset.keyGroup = group;
+      heading.toggleAttribute('data-page-off', group !== shownGroup);
+      list.append(heading);
       for (const binding of bindings.filter(item => item.group === group)) {
         const line = el('div', 'settings-hub-row keymap-row');
         line.dataset.keymapId = binding.id;
+        line.dataset.keyGroup = group;
+        line.toggleAttribute('data-page-off', group !== shownGroup);
         const text = el('span');
         text.append(el('strong', '', binding.label));
         if (binding.keys && conflicts.has(binding.keys)) {

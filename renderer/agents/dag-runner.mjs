@@ -8,6 +8,7 @@ import {
   createDagRun, nextRunnable, applyNodeEvent, rerunNode, dependencyBranches, integrationBranches, dagProgress,
   normalizeNode, NODE_STATUSES, BLOCKED_REASONS, MAX_PARALLEL, addCliNode, addRepair
 } from '../core/dag.mjs';
+import { createAutoRepairState, normalizeRepairLimit, repairAfterFailure } from '../core/auto-repair.mjs';
 import { outOfScope } from '../core/scope-glob.mjs';
 import { attemptId } from '../core/ids.mjs';
 import { agentOutcome, nodeEndEvent } from '../core/step-end.mjs';
@@ -159,6 +160,7 @@ export function normalizeSavedDagRun(raw) {
     maxParallel: Math.max(1, Math.min(MAX_PARALLEL, Number.isInteger(raw.maxParallel) ? raw.maxParallel : 2)),
     autoAdvance: raw.autoAdvance !== false,
     integrate: raw.integrate !== false,
+    ...(normalizeRepairLimit(raw.repairLimit) ? { repairLimit: normalizeRepairLimit(raw.repairLimit), repairState: createAutoRepairState(raw.repairState) } : {}),
     order,
     levels: Array.isArray(raw.levels) ? raw.levels.map(level => (Array.isArray(level) ? level.filter(id => ids.has(id)) : [])) : [order],
     exclusive: Array.isArray(raw.exclusive) ? raw.exclusive.filter(pair => Array.isArray(pair) && pair.length === 2 && pair.every(id => ids.has(id))) : [],
@@ -286,8 +288,21 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         return work?.(record, node, attempt);
       })
         .catch(error => failNode(record, node, attempt, error))
-        .finally(() => record.inflight.delete(key));
+        .finally(() => { record.inflight.delete(key); if (!record.inflight.size) autoRepair(record); });
     }
+  }
+
+  // 검증이 실패한 노드에 고침 단계를 더한다(계획을 승인할 때 고른 횟수까지). 시작은 사용자가 승인한다.
+  function autoRepair(record) {
+    if (record.removed || record.saveFailed || !record.run.repairLimit) return;
+    const done = repairAfterFailure(record.run);
+    if (!done) return;
+    notify(record);
+    if (done.action === 'repair-node-added') {
+      schedule(record);
+      window.notifyEvent?.({ title: `'${done.title}' 검증 실패, 고침 단계를 더했습니다`, body: '시작하려면 승인하세요.', kind: 'warn', eventKey: `repair:${record.run.id}:${done.repairNodeId}`,
+        action: { label: '보기', run: () => window.hermitDagView?.show?.(record.run.id) } });
+    } else window.toast?.(`'${done.title}' 검증이 또 실패해 더 고치지 않고 멈췄습니다. 직접 확인하세요.`, { kind: 'warn', timeout: 8000 });
   }
 
   function failNode(record, node, attempt, error) {
@@ -470,7 +485,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return record;
   }
 
-  async function startDagRun({ plan, hash = '', cwd, parentConversationId = null, area, maxParallel, autoAdvance = true, baseSha = null, baseBranch = '', integrate = true, ctx = {} } = {}) {
+  async function startDagRun({ plan, hash = '', cwd, parentConversationId = null, area, maxParallel, autoAdvance = true, baseSha = null, baseBranch = '', integrate = true, repairLimit = 0, ctx = {} } = {}) {
     if (hash) {
       const same = [...records.values()].find(r => r.run.planHash === hash && !FINISHED_RUN.includes(r.run.status));
       if (same) { window.toast?.('이 계획으로 진행 중인 실행이 있습니다.', { kind: 'info', timeout: 5000 }); return same.run; }
@@ -481,6 +496,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       : await api.dagRunStart(cwd);
     const run = createDagRun({ plan, hash, cwd, baseSha: start.baseSha, baseBranch: start.baseBranch, parentConversationId, maxParallel, autoAdvance, integrate: opts.integrate, ctx });
     if (start.dirty) window.toast?.(`커밋하지 않은 변경 ${start.dirtyCount}개는 노드에 들어가지 않습니다(기준 ${start.baseSha.slice(0, 7)}).`, { kind: 'warn', timeout: 8000 });
+    if (normalizeRepairLimit(repairLimit)) run.repairLimit = normalizeRepairLimit(repairLimit);
     const record = newRecord(run, area);
     notify(record);
     schedule(record);

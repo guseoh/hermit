@@ -35,6 +35,8 @@ import '../views/issue-list.mjs';
 import '../views/pr-links.mjs';
 import '../views/agents-board.mjs';
 import '../views/orchestration.mjs';
+import '../views/control.mjs';
+import '../views/compose.mjs';
 import '../core/file-kinds.mjs';
 import '../views/files.mjs';
 import '../views/media-view.mjs';
