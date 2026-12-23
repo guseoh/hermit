@@ -1,4 +1,5 @@
 // 공식 Hermit 에이전트 오케스트레이션 Skill(hermit-orchestrator/SKILL.md) 생성 및 Claude·Codex·Antigravity 원클릭 설치.
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -74,53 +75,106 @@ Every \`hermit\` command then sees and controls ONLY the threads (DAG node panes
 `;
 }
 
+// Codex와 agy는 ~/.agents/skills를 함께 읽는다. 예전 판은 Codex용을 ~/.codex/skills에 깔았다(legacy).
+// 파일 하나를 여럿이 쓰므로 누가 켰는지 표식에 적고, 쓰는 곳이 남아 있거나 사용자가 고친 파일은 지우지 않는다.
+const OWNERS_FILE = '.hermit-install.json';
+// 지난 판의 본문 지문(줄바꿈을 \n으로 맞춘 sha256). 본문을 바꿀 때 지금 판의 지문을 여기에 더한다.
+const PAST_HASHES = new Set([
+  '92877686c3a20f35a7399878c44c9157334a9901e44c29174f3eb40a53de5669', // 1.0.0
+  '873693086580a4f7557cbe8aceb98ab0c8d40ca4fc16c8668612aff9ec4f2d79', // 1.1.0
+  'a255f87fc56632412e27b5ad25ca1983e910611712266729149cdbaee1873b71' // 1.2.0
+]);
+const plain = text => text.replace(/\r\n/g, '\n');
+const hashOf = text => crypto.createHash('sha256').update(plain(text)).digest('hex');
+
 function skillTargets(home = os.homedir()) {
+  const file = dir => path.join(home, dir, 'skills', SKILL_NAME, 'SKILL.md');
   return [
-    { id: 'claude', label: 'Claude Code', file: path.join(home, '.claude', 'skills', SKILL_NAME, 'SKILL.md') },
-    { id: 'codex', label: 'Codex', file: path.join(home, '.codex', 'skills', SKILL_NAME, 'SKILL.md') },
-    { id: 'agy', label: 'Antigravity (agy)', file: path.join(home, '.agents', 'skills', SKILL_NAME, 'SKILL.md') }
+    { id: 'claude', label: 'Claude Code', file: file('.claude') },
+    { id: 'codex', label: 'Codex', file: file('.agents'), legacy: file('.codex') },
+    { id: 'agy', label: 'Antigravity (agy)', file: file('.agents') }
   ];
 }
 
+// { exists, modified, upToDate, owners }. 표식이 없는 공유 파일은 예전 판이 agy용으로 깐 것이다.
+function readSkill(file, fallbackOwners) {
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); }
+  catch (error) { if (['ENOENT', 'ENOTDIR'].includes(error.code)) return { exists: false, modified: false, upToDate: false, owners: [] }; throw error; }
+  const upToDate = plain(text) === plain(skillMarkdown());
+  let owners = fallbackOwners;
+  try {
+    const saved = JSON.parse(fs.readFileSync(path.join(path.dirname(file), OWNERS_FILE), 'utf8'));
+    if (Array.isArray(saved.owners)) owners = saved.owners.filter(id => typeof id === 'string');
+  } catch { /* 표식이 없거나 깨졌으면 예전 판으로 본다 */ }
+  return { exists: true, modified: !upToDate && !PAST_HASHES.has(hashOf(text)), upToDate, owners };
+}
+const fallbackOwners = target => [target.file.includes(path.sep + '.agents' + path.sep) ? 'agy' : target.id];
+
 function skillStatus(home = os.homedir()) {
-  const expected = skillMarkdown();
   return skillTargets(home).map(target => {
-    let installed = false;
-    let upToDate = false;
     try {
-      if (fs.existsSync(target.file)) {
-        installed = true;
-        upToDate = fs.readFileSync(target.file, 'utf8') === expected;
-      }
-    } catch {}
-    return { ...target, installed, upToDate };
+      const main = readSkill(target.file, fallbackOwners(target));
+      const old = target.legacy ? readSkill(target.legacy, [target.id]) : null;
+      const own = main.exists && main.owners.includes(target.id);
+      const from = own ? main : old?.exists ? old : null;
+      return { id: target.id, label: target.label, file: own || !old?.exists ? target.file : target.legacy, installed: Boolean(from), upToDate: Boolean(from?.upToDate), modified: Boolean(from?.modified) };
+    } catch (error) { return { id: target.id, label: target.label, file: target.file, installed: false, upToDate: false, modified: false, error: error.message }; }
   });
 }
 
-function installSkill(ids, home = os.homedir()) {
-  const wanted = Array.isArray(ids) && ids.length ? new Set(ids) : null;
-  const content = skillMarkdown();
-  const results = [];
-  for (const target of skillTargets(home)) {
-    if (wanted && !wanted.has(target.id)) continue;
-    fs.mkdirSync(path.dirname(target.file), { recursive: true });
-    fs.writeFileSync(target.file, content, 'utf8');
-    results.push({ id: target.id, file: target.file, installed: true });
+function writeOwners(file, owners) {
+  fs.writeFileSync(path.join(path.dirname(file), OWNERS_FILE), JSON.stringify({ owners: [...new Set(owners)].sort(), version: SKILL_VERSION }) + '\n', 'utf8');
+}
+function removeSkill(file) {
+  const dir = path.dirname(file);
+  fs.rmSync(file, { force: true });
+  fs.rmSync(path.join(dir, OWNERS_FILE), { force: true });
+  if (fs.existsSync(dir) && fs.readdirSync(dir).length === 0) fs.rmdirSync(dir);
+}
+const wantedTargets = (ids, home) => skillTargets(home).filter(target => !Array.isArray(ids) || !ids.length || ids.includes(target.id));
+
+// 돌려주는 값: ok(모두 됐는가), kept(사용자가 고쳐서 손대지 않은 파일), errors, status.
+function change(ids, home, work) {
+  const kept = new Map(), errors = [];
+  for (const target of wantedTargets(ids, home)) {
+    try { work(target, file => kept.set(file, { id: target.id, file })); }
+    catch (error) { errors.push({ id: target.id, file: target.file, message: error.message }); }
   }
-  return { ok: true, results, status: skillStatus(home) };
+  return { ok: !errors.length, kept: [...kept.values()], errors, status: skillStatus(home) };
+}
+
+function installSkill(ids, home = os.homedir()) {
+  return change(ids, home, (target, keep) => {
+    const now = readSkill(target.file, fallbackOwners(target));
+    if (now.exists && now.modified) keep(target.file);
+    else {
+      fs.mkdirSync(path.dirname(target.file), { recursive: true });
+      if (!now.upToDate) fs.writeFileSync(target.file, skillMarkdown(), 'utf8');
+    }
+    writeOwners(target.file, [...now.owners, target.id]);
+    if (!target.legacy) return;
+    // 예전 자리에 같은 스킬이 남으면 Codex에 두 번 보인다. 그대로인 것만 치운다.
+    const old = readSkill(target.legacy, [target.id]);
+    if (old.exists && old.modified) keep(target.legacy);
+    else if (old.exists) removeSkill(target.legacy);
+  });
 }
 
 function uninstallSkill(ids, home = os.homedir()) {
-  const wanted = Array.isArray(ids) && ids.length ? new Set(ids) : null;
-  for (const target of skillTargets(home)) {
-    if (wanted && !wanted.has(target.id)) continue;
-    try {
-      if (fs.existsSync(target.file)) fs.rmSync(target.file, { force: true });
-      const dir = path.dirname(target.file);
-      if (fs.existsSync(dir) && fs.readdirSync(dir).length === 0) fs.rmdirSync(dir);
-    } catch {}
-  }
-  return { ok: true, status: skillStatus(home) };
+  return change(ids, home, (target, keep) => {
+    const now = readSkill(target.file, fallbackOwners(target));
+    if (now.exists && now.owners.includes(target.id)) {
+      const left = now.owners.filter(id => id !== target.id);
+      if (left.length) writeOwners(target.file, left);
+      else if (now.modified) { keep(target.file); fs.rmSync(path.join(path.dirname(target.file), OWNERS_FILE), { force: true }); }
+      else removeSkill(target.file);
+    }
+    if (!target.legacy) return;
+    const old = readSkill(target.legacy, [target.id]);
+    if (old.exists && old.modified) keep(target.legacy);
+    else if (old.exists) removeSkill(target.legacy);
+  });
 }
 
 module.exports = { SKILL_NAME, SKILL_VERSION, skillMarkdown, skillTargets, skillStatus, installSkill, uninstallSkill };
