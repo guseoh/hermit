@@ -1088,10 +1088,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           checklist.hidden = true;
         }
       }
-      const sig = JSON.stringify([latest, runInfo, turn.planOverrides ?? null, Boolean(turn.showPlanRaw), model.ok && model.hash, model.ok && model.valid, (turn.assistantText ?? '').length]);
+      const sig = JSON.stringify([latest, runInfo, turn.planOverrides ?? null, turn.repairLimit ?? 0, Boolean(turn.showPlanRaw), model.ok && model.hash, model.ok && model.valid, (turn.assistantText ?? '').length]);
       if (sig === turn.planSig) return;
       turn.planSig = sig;
-      const card = renderPlanCard(model, { latest, run: runInfo, showRaw: Boolean(turn.showPlanRaw) }, {
+      const card = renderPlanCard(model, { latest, run: runInfo, showRaw: Boolean(turn.showPlanRaw), repairLimit: turn.repairLimit ?? 0 }, {
+        onRepairLimit: value => { turn.repairLimit = value; syncPlanCard(turn); },
         onApprove: () => approvePlan(turn, model),
         onRevise: () => { composerBar.setValue('계획을 이렇게 바꿔 주세요: '); composerBar.focus(); },
         onShowRun: () => showRun(runInfo?.id),
@@ -1120,7 +1121,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (!model.ok || !model.valid || turn.plan) return;
       if (!workCwd) { toast('리드의 작업 폴더가 없어 시작할 수 없습니다.', { kind: 'warn' }); return; }
       try {
-        const run = await window.hermitDag.startDagRun({ plan: model.plan, hash: model.hash, cwd: workCwd, parentConversationId: chatId, area: tab.workArea ?? workAreaFor(), ctx: planContext() });
+        const run = await window.hermitDag.startDagRun({ plan: model.plan, hash: model.hash, cwd: workCwd, parentConversationId: chatId, area: tab.workArea ?? workAreaFor(), repairLimit: turn.repairLimit ?? 0, ctx: planContext() });
         turn.plan = { runId: run.id, hash: model.hash };
         leadState.runIds = [...leadState.runIds.filter(id => id !== run.id), run.id].slice(-50);
         saveConversationNow();

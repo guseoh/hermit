@@ -34,7 +34,7 @@ function select(options, value) {
   return node;
 }
 
-const tabOpen = () => !!tab?.workArea && panelTree.contains(tab.host);
+const tabOpen = () => !!(tab?.embedded ?? tab)?.workArea && panelTree.contains(tab.host);
 const profilesFor = cwd => {
   try { return (loadToolSettings('workbench-run-profiles-v1')[terminalFolderKey(cwd)] ?? []).filter(p => p?.command); }
   catch { return []; }
@@ -45,6 +45,9 @@ const profilesFor = cwd => {
 const draft = { cwd: '', cwdCustom: false, goal: '', presetId: '', steps: [], autoAdvance: false, allowFallback: true, maxRetries: 1, open: false };
 const expandedSteps = new WeakSet();
 let modelPop = null;
+// 새 화면에서는 구성을 창(compose.mjs)이 그린다. 단계 편집기를 찾을 자리만 바꿔 준다.
+let composeRoot = null;
+const composeHost = () => composeRoot ?? tab?.host;
 
 function loadPreset(id) {
   const presets = orchestrator().presetsFor(projectKey(draft.cwd || ''));
@@ -67,7 +70,7 @@ function moveStep(from, to, rerender, focusSelector) {
   const [item] = draft.steps.splice(from, 1);
   draft.steps.splice(to, 0, item);
   rerender();
-  if (focusSelector) requestAnimationFrame(() => tab?.host.querySelector(`.orch-step[data-index="${to}"] ${focusSelector}`)?.focus());
+  if (focusSelector) requestAnimationFrame(() => composeHost()?.querySelector(`.orch-step[data-index="${to}"] ${focusSelector}`)?.focus());
 }
 
 // 에이전트 마크 + 모델 칩: 누르면 에이전트 고르기와 모델·추론(E1과 같은 팝오버).
@@ -103,7 +106,7 @@ function agentChip(step, index, rerender, lane = null) {
 function openModelPopover(step, index, rerender) {
   modelPop?.destroy?.();
   modelPop = null;
-  const row = tab?.host.querySelector(`.orch-step[data-index="${index}"]`);
+  const row = composeHost()?.querySelector(`.orch-step[data-index="${index}"]`);
   const trigger = row?.querySelector('.orch-step-agent');
   if (!row || !trigger) return;
   row.querySelector('.orch-model-popover')?.remove();
@@ -400,6 +403,26 @@ function savePresetDialog(rerender) {
   name.focus();
 }
 
+// 초안대로 시작한다. 구성 화면이 무엇이든(이전 화면의 카드·새 화면의 창) 여기 하나만 부른다.
+async function startDraft(area) {
+  const steps = draft.steps.map(step => ({ ...step }));
+  const profiles = profilesFor(draft.cwd);
+  // D2: 프로필이 없는 검증 단계는 막지 않고 '검사 건너뜀(프로필 없음)'으로 기록한다(작업 완료와 검사 결과를 나눈다).
+  const unchecked = [];
+  for (const step of steps.filter(item => item.kind === 'verify')) {
+    const profile = profiles.find(p => p.name === step.profileName) ?? profiles[0];
+    if (!profile) { Object.assign(step, { command: '', profileName: '' }); unchecked.push(step.title); continue; }
+    Object.assign(step, { command: profile.command, profileName: profile.name });
+  }
+  const presets = orchestrator().presetsFor(projectKey(draft.cwd || ''));
+  const run = await orchestrator().startRun({
+    presetId: draft.presetId, presetName: presets.find(p => p.id === draft.presetId)?.name, goal: draft.goal, cwd: draft.cwd, steps,
+    autoAdvance: draft.autoAdvance, allowFallback: draft.allowFallback, maxRetries: draft.maxRetries, ...(area ? { area } : {})
+  }).catch(error => { report(error); return null; });
+  if (run && unchecked.length) window.toast?.(`실행 프로필이 없어 '${unchecked.join(', ')}' 단계는 검사 건너뜀(프로필 없음)으로 기록됩니다.`, { kind: 'warn', timeout: 7000 });
+  return run;
+}
+
 function composer() {
   const box = el('section', 'orch-compose');
   box.setAttribute('aria-label', '새 파이프라인');
@@ -449,23 +472,10 @@ function composer() {
 
   const actions = el('div', 'orch-actions');
   const start = button('파이프라인 시작', async () => {
-    const steps = draft.steps.map(step => ({ ...step }));
-    const profiles = profilesFor(draft.cwd);
-    // D2: 프로필이 없는 검증 단계는 막지 않고 '검사 건너뜀(프로필 없음)'으로 기록한다(작업 완료와 검사 결과를 나눈다).
-    const unchecked = [];
-    for (const step of steps.filter(item => item.kind === 'verify')) {
-      const profile = profiles.find(p => p.name === step.profileName) ?? profiles[0];
-      if (!profile) { Object.assign(step, { command: '', profileName: '' }); unchecked.push(step.title); continue; }
-      Object.assign(step, { command: profile.command, profileName: profile.name });
-    }
     if (!draft.goal.trim() || !draft.cwd) { feedback.textContent = '작업 폴더와 전체 목표를 적으세요.'; return; }
     start.disabled = true;
-    const run = await orchestrator().startRun({
-      presetId: draft.presetId, presetName: presets.find(p => p.id === draft.presetId)?.name, goal: draft.goal, cwd: draft.cwd, steps,
-      autoAdvance: draft.autoAdvance, allowFallback: draft.allowFallback, maxRetries: draft.maxRetries
-    }).catch(error => { report(error); return null; });
+    const run = await startDraft();
     start.disabled = false;
-    if (run && unchecked.length) window.toast?.(`실행 프로필이 없어 '${unchecked.join(', ')}' 단계는 검사 건너뜀(프로필 없음)으로 기록됩니다.`, { kind: 'warn', timeout: 7000 });
     if (run) { draft.goal = ''; draft.open = false; render(); }
   });
   start.className = 'primary';
@@ -970,28 +980,41 @@ function reveal(runId) {
 }
 
 function openOrchestration({ compose = false, cwd, presetId, area = workAreaFor(), saved } = {}) {
-  if (compose) {
-    draft.open = true;
-    // U6: 대체 기본값은 역할 정책을 따른다(이 실행에서만 끌 수 있다).
-    draft.allowFallback = loadPolicy(localStorage).fallback.enabled;
-    if (cwd) draft.cwd = cwd;
-    draft.cwd ||= reviewCwd?.() || actionTask?.()?.cwd || '';
-    draft.steps = [];
-    // O3: 프리셋 카드에서 열면 그 프리셋으로 미리 채운다.
-    draft.presetId = presetId ?? draft.presetId;
-    if (presetId) loadPreset(presetId);
+  if (window.hermitUi?.isNext()) {
+    // 새 화면: 새로 시키는 일은 어디서 열어도 같은 창이다.
+    if (compose) return window.hermitCompose.open({ cwd, presetId, area });
+    return window.hermitControl.open({ view: 'runs', area, saved });
   }
+  if (compose) prepareCompose({ cwd, presetId });
+  return openTab({ compose, area, saved });
+}
+function prepareCompose({ cwd, presetId }) {
+  draft.open = true;
+  // U6: 대체 기본값은 역할 정책을 따른다(이 실행에서만 끌 수 있다).
+  draft.allowFallback = loadPolicy(localStorage).fallback.enabled;
+  if (cwd) draft.cwd = cwd;
+  draft.cwd ||= reviewCwd?.() || actionTask?.()?.cwd || '';
+  draft.steps = [];
+  // O3: 프리셋 카드에서 열면 그 프리셋으로 미리 채운다.
+  draft.presetId = presetId ?? draft.presetId;
+  if (presetId) loadPreset(presetId);
+}
+function createTab(embedded = null) {
+  const host = el('section', 'work-document orchestration');
+  host.setAttribute('aria-label', '오케스트레이션');
+  tab = { name: '오케스트레이션', icon: 'list-checks', host, orchestration: true, embedded };
+  tab.onShow = () => render();
+  tab.onClose = () => { tab = null; };
+  return tab;
+}
+function openTab({ compose, area, saved }) {
   if (tabOpen()) {
     if (!saved) activateWorkAreaTab(tab);
     render();
     if (compose) tab.host.querySelector('.orch-goal')?.focus();
     return tab;
   }
-  const host = el('section', 'work-document orchestration');
-  host.setAttribute('aria-label', '오케스트레이션');
-  tab = { name: '오케스트레이션', icon: 'list-checks', host, orchestration: true };
-  tab.onShow = () => render();
-  tab.onClose = () => { tab = null; };
+  const { host } = createTab();
   attachWorkAreaTab(tab, area, !saved);
   render();
   if (!saved) activateWorkAreaTab(tab);
@@ -1002,5 +1025,11 @@ function openOrchestration({ compose = false, cwd, presetId, area = workAreaFor(
 document.addEventListener('hermit-pipeline-change', schedule);
 document.addEventListener('hermit-dag-change', schedule);
 document.addEventListener('hermit-turns-queue-changed', schedule);
+export const orchestrationPart = { create: createTab, render, newRunMenu };
+// 새 화면의 구성 창이 쓰는 것: 초안과 단계 편집·검사·시작은 이전 화면과 같은 코드다.
+export const composePart = {
+  draft, prepare: prepareCompose, loadPreset, stepEditor, expandedSteps, folderOptions, profilesFor, warnings: composeWarnings, start: startDraft, savePreset: savePresetDialog, gateOn, modelName, agentLabel,
+  setRoot: root => { composeRoot = root; if (!root) { modelPop?.destroy?.(); modelPop = null; } }
+};
 window.hermitOrchestrationView = { reveal };
 Object.assign(window, { openOrchestration });

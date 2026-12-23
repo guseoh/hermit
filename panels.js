@@ -409,6 +409,16 @@ function tabOverflowObserver() {
   return (window.__hermitTabOverflowObserver ??= new ResizeObserver(entries => { for (const entry of entries) revealActiveWorkTab(entry.target); }));
 }
 
+// 탭 줄에 보이는 탭. 새 화면에서는 파이프라인 하나가 탭 하나를 쓴다(설계 F-27). 닫을 때는 그 실행의 단계 탭을 함께 닫는다.
+function stripTabs(area) {
+  const ordered = orderedAreaTabs(area);
+  return window.hermitRunTabs?.visible(ordered, area.current) ?? ordered;
+}
+function closeStripTab(item) {
+  const members = item.workArea ? window.hermitRunTabs?.members(orderedAreaTabs(item.workArea), item) ?? [item] : [item];
+  return members.length > 1 ? closeWorkAreaItems(members) : closeWorkAreaItem(item);
+}
+
 function orderedAreaTabs(area) {
   const order = new Map((area.tabOrder ?? []).map((tab, index) => [tab, index]));
   return [...area.tabs].sort((a, b) => (order.get(a) ?? Infinity) - (order.get(b) ?? Infinity));
@@ -565,7 +575,7 @@ function renderWorkArea(area) {
   area.strip.parentElement.dataset.terminal = String(!!area.current?.activePane);
   area.environment.textContent = env?.label || '';
   area.environment.title = env ? '시작 환경 · ' + env.detail : '';
-  area.strip.replaceChildren(...ordered.map(item => tabElement(item, area)));
+  area.strip.replaceChildren(...stripTabs(area).map(item => tabElement(item, area)));
   const allLeaves = leaves();
   area.panel.dataset.empty = String(!area.tabs.size);
   area.panel.dataset.singleTab = String(allLeaves.length > 1 && ordered.length <= 1);
@@ -643,12 +653,12 @@ function tabElement(item, area) {
     if (typeof runtimes !== 'undefined' && runtimes.has(item.task.id) && runtime(item.task).unreadDone) tab.dataset.unread = 'true';
   }
   select.ondblclick = event => { event.stopPropagation(); renameWorkTab(item, label); };
-  select.addEventListener('auxclick', event => { if (event.button === 1) { event.preventDefault(); closeWorkAreaItem(item); } });
+  select.addEventListener('auxclick', event => { if (event.button === 1) { event.preventDefault(); closeStripTab(item); } });
   select.addEventListener('mousedown', event => { if (event.button === 1) event.preventDefault(); });
   select.oncontextmenu = event => { event.preventDefault(); showTabMenu(item, event.clientX, event.clientY); };
   select.onkeydown = event => {
     if (event.key === 'F2') { event.preventDefault(); renameWorkTab(item, label); }
-    if (event.key === 'Delete') { event.preventDefault(); closeWorkAreaItem(item); }
+    if (event.key === 'Delete') { event.preventDefault(); closeStripTab(item); }
     if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
       event.preventDefault();
       const rect = select.getBoundingClientRect();
@@ -658,7 +668,7 @@ function tabElement(item, area) {
   const close = button('', async () => {
     const keyboard = close.matches(':focus-visible');
     const strip = tab.parentElement;
-    await closeWorkAreaItem(item);
+    await closeStripTab(item);
     if (keyboard && !tab.isConnected && !document.querySelector('dialog[open]')) {
       (strip?.querySelector('[aria-selected=true]') ?? byId('nav-new-terminal')).focus();
     }
@@ -1265,7 +1275,7 @@ function showWorkAreaTab(tab, area = tab?.workArea) {
     else area.actions.replaceChildren(...(tab.actions ?? []));
   }
   const buttons = [...area.strip.children];
-  if (tab && buttons.length === area.tabs.size && buttons.some(el=>el.workspaceTab===tab) &&
+  if (tab && buttons.length === stripTabs(area).length && buttons.some(el=>el.workspaceTab===tab) &&
       buttons.every(el=>area.tabs.has(el.workspaceTab))) {
     for (const el of buttons) {
       const selected = el.workspaceTab === tab;

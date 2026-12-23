@@ -1,8 +1,9 @@
 // 새 오른쪽 패널의 실행·결과 본문(설계 H-4): 요청 · 한 일 · 답 · 바뀐 파일 · 병합까지.
 // 값은 실행 기록(liveRuns)과 작업에 남은 검증·PR에서만 읽는다. 모르는 것은 칸을 만들지 않는다.
-import { el, morphChildren } from '../ui/morph.mjs';
+import { el, icon, morphChildren } from '../ui/morph.mjs';
 import { spanText, toolText } from '../core/side-model.mjs';
 import { verificationLine } from './review-header.mjs';
+import { conflictPrompt, mergeMethodNames, pullStep } from '../core/pull-model.mjs';
 
 const ago = at => (Number.isFinite(at) ? spanText(Date.now() - at, { ago: true }) : '');
 const box = (id, title, extra, ...body) => el('section', { class: 'rp-box', data: { key: id } }, el('h3', {}, title, extra ? el('small', {}, extra) : null), ...body);
@@ -49,10 +50,15 @@ export function mergeBox(item, { stale = false } = {}) {
   const checkState = !check || stale ? 'idle' : check.result === '통과' ? 'done' : check.result === '실패' ? 'failed' : 'idle';
   const rows = [line(checkState, check ? verificationLine(check, Date.now(), stale) : '테스트 아직 안 함', el('button', { class: 'nx-btn', data: { act: 'verify' } }, check ? '다시' : '실행'))];
   if (pr) {
-    const ci = String(pr.ciState ?? '').toUpperCase();
-    const state = ci === 'SUCCESS' ? 'done' : ['FAILURE', 'ERROR'].includes(ci) ? 'failed' : ci === 'PENDING' ? 'working' : 'idle';
-    rows.push(line(state, `PR #${pr.number} · ` + ({ done: '검사 통과', failed: '검사 실패', working: '검사 중' }[state] ?? '검사 정보 없음'), el('button', { class: 'nx-btn', data: { act: 'pr' } }, '열기')));
-  } else rows.push(line('idle', 'PR 없음', el('button', { class: 'nx-btn', data: { act: 'commit' } }, '커밋하고 PR')));
+    const sent = (task.feedbackHistory ?? []).some(entry => entry.number === pr.number && entry.repository === pr.repository && entry.head === pr.head);
+    const step = pullStep(pr, { sent });
+    rows.push(line(step.state, step.text, el('span', { class: 'rp-acts' }, step.act === 'pr' ? null : el('button', { class: 'nx-icon', data: { act: 'pr' }, title: 'PR 열기', 'aria-label': 'PR 열기' }, icon('pull-request')), el('button', { class: 'nx-btn', data: { act: step.act } }, step.label))));
+    const news = runtime(task).prFeedback?.items;
+    const opinions = news ? news.reviews.length + news.reviewComments.length + news.comments.length : 0;
+    if (opinions && step.act !== 'pr-fix') rows.push(line('waiting', `아직 보내지 않은 리뷰 의견 ${opinions}개`, el('button', { class: 'nx-btn', data: { act: 'pr-fix' } }, '붙여넣기')));
+  } else if (runtime(task).mergedPull) rows.push(line('done', `PR #${runtime(task).mergedPull} 병합함`));
+  // GitHub 저장소가 아니거나 gh가 없으면 PR 이야기를 꺼내지 않는다.
+  else rows.push(runtime(task).github === false ? line('idle', '변경을 살펴보고 커밋', el('button', { class: 'nx-btn', data: { act: 'commit' } }, '변경 보기')) : line('idle', 'PR 없음', el('button', { class: 'nx-btn', data: { act: 'commit' } }, '커밋하고 PR')));
   const notes = window.hermitReviewHeader?.facts?.(item) ?? [];
   return box('merge', '병합까지', null, rows, notes.length ? el('div', { class: 'rp-facts' }, notes) : null);
 }
@@ -65,6 +71,28 @@ export function handleRunAct(event, item, redraw) {
   else if (act === 'verify') window.hermitReviewHeader.verify(item.task, button);
   else if (act === 'pr') window.hermitReviewHeader.goPullRequest(item.task);
   else if (act === 'commit') setReview('changes');
+  else if (act === 'pr-fix') { button.disabled = true; fixPullRequest(item.task).catch(window.report).finally(redraw); }
+  else if (act === 'pr-conflict') window.ptyBridge.pasteToActiveTerminal(conflictPrompt(runtime(item.task).pullRequest), { pane: item.pane, label: '충돌 풀기' }).catch(window.report);
+  else if (act === 'pr-merge') mergePull(item.task, button, redraw).catch(window.report);
+}
+
+// 병합은 되돌리기 어려운 바깥 일이라 방식을 고른 뒤 늘 한 번 더 묻는다.
+async function mergePull(task, button, redraw) {
+  const pr = runtime(task).pullRequest;
+  button.disabled = true;
+  let methods;
+  try { methods = await window.workbench.githubMergeMethods(task.cwd); } finally { button.disabled = false; }
+  const run = async method => {
+    if (!await window.confirmAction({ title: '이 PR을 병합할까요?', target: `${pr.repository} #${pr.number}\n${pr.title}`, result: `${pr.base || '기준 브랜치'}에 ${mergeMethodNames[method]}합니다.`, note: '되돌리려면 되돌리는 PR을 새로 만들어야 합니다. 브랜치와 worktree는 지우지 않습니다.', confirmLabel: '병합' })) return;
+    await window.workbench.githubPrMerge(task.cwd, { number: pr.number, method, head: pr.head });
+    Object.assign(runtime(task), { mergedPull: pr.number, pullRequest: null, prFeedback: null, prSig: '' });
+    window.toast?.(`PR #${pr.number} 병합을 마쳤습니다.`, { kind: 'info', timeout: 6000 });
+    window.scheduleTerminalList?.();
+    redraw();
+  };
+  if (methods.length === 1) return run(methods[0]);
+  const rect = button.getBoundingClientRect();
+  showContextMenu(methods.map(method => [mergeMethodNames[method], () => run(method).catch(window.report)]), rect.right - 200, rect.bottom + 2, '병합 방식');
 }
 
 // 결과 탭 맨 위: 에이전트면 마지막 답·검증·실패 원인. 상태·모델·시각을 늘어놓던 카드를 대신한다.

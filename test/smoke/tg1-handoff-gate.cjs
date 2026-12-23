@@ -46,7 +46,12 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, profile, restart }) 
     const ok = await handoff('G1 정상 본문');
     targets.push(ok.target);
     assert.equal(await evaluate(`hermitAgentTurns.enqueuePrompt(${S}, 'G1-c')`), true, '인계 중에도 원본에 추가할 수 있다');
-    await waitFor(async () => (await delivery(ok.target)) === 'done', 'handoff done', 60000);
+    // 시간 초과면 인계가 어디서 멈췄는지 함께 남긴다(CI에서 한 번 멈췄는데 로그에 까닭이 없었다).
+    await waitFor(async () => (await delivery(ok.target)) === 'done', 'handoff done', 60000).catch(async error => {
+      const entry = await evaluate(`(() => { const d = hermitDeliveries.get(${JSON.stringify(ok.target)}), p = panes.get(${JSON.stringify(ok.pane)}), run = p && liveRuns.get(p.runId);
+        return { state: d?.state, reason: d?.reason, stages: d?.stages, sameRun: d?.executionId === p?.runId, agent: p?.agentState, exited: p?.exited, run: run && { status: run.status, turnStartedAt: run.turnStartedAt } }; })()`);
+      throw new Error(error.message + ' ' + JSON.stringify({ entry, agent: fake.log().map(item => [item.event, item.hook, item.at]) }));
+    });
     await waitFor(() => fake.submits().length >= 3, 'held items dispatched', 60000);
     await sleep(2500);
     assert.deepEqual(fake.submits(), ['G1 정상 본문', 'G1-a', 'G1-b'], '본문 1회, 보류 항목 각 1회, 인계 뒤 추가분은 보내지 않음');

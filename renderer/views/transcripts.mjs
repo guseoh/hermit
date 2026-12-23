@@ -23,7 +23,7 @@ const iconButton = (icon, label, action) => {
 const clock = at => (Number.isFinite(at) ? new Date(at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
 
 // 높이가 저마다 다른 줄의 가상 목록. 그린 줄의 실제 높이를 재어 두고, 위쪽 높이가 달라지면 스크롤을 그만큼 옮긴다.
-function virtualRows({ scroller, estimate, render, keyOf, onRender = () => {} }) {
+export function virtualRows({ scroller, estimate, render, keyOf, onRender = () => {} }) {
   const top = element('div'), body = element('div', 'transcript-rows'), bottom = element('div');
   scroller.append(top, body, bottom);
   const heights = new Map(), mounted = new Map();
@@ -83,7 +83,9 @@ function virtualRows({ scroller, estimate, render, keyOf, onRender = () => {} })
 
 let view = null;
 
-function createView(area) {
+// embedded: 기록 한 화면(records.mjs)에 대화를 읽는 자리만 내준다. area()는 이어서 열 칸이다.
+export const createReader = ({ area }) => createView(null, area);
+function createView(area, embedded = null) {
   const host = element('section', 'work-document transcripts');
   host.setAttribute('aria-label', '지난 대화');
   const state = { all: [], shown: [], provider: '', folder: null, query: '', current: null, items: [], open: new Set(), matches: [], match: -1, request: 0, loading: false };
@@ -200,7 +202,7 @@ function createView(area) {
     let result;
     try { result = await api.transcriptRead({ provider: item.provider, id: item.id }); }
     catch (error) { if (request === state.request) note.textContent = String(error?.message ?? error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''); return; }
-    if (request !== state.request || !host.isConnected) return;
+    if (request !== state.request || !main.isConnected) return;
     state.items = foldItems(result.items);
     note.textContent = !state.items.length ? '이 기록에는 보여 줄 대화가 없습니다.' : result.trimmed ? '기록이 커서 오래된 도구 출력 ' + result.trimmed.toLocaleString() + '개를 뺐습니다.' : '';
     if (result.model) meta.textContent = [AGENTS[item.provider], result.model, folderLabel(item.cwd), clock(item.updatedAt)].filter(Boolean).join(' · ');
@@ -300,7 +302,7 @@ function createView(area) {
     const running = [...panes.values()].find(pane => !pane.exited && [pane.session?.id, pane.tab?.task?.sessionId, pane.tab?.task?.threadId, window.hermitSessions?.get?.(pane.id)?.sessionId].includes(item.id));
     if (running) { selectTab(running.tab, false); selectPane(running, true); toast('이미 열려 있는 대화라 그 터미널로 옮겼습니다.', { kind: 'info', timeout: 2500 }); return; }
     resume.disabled = true;
-    try { await openWorkspace(item.cwd, item.provider, { id: item.id }, localStorage.getItem('agent-exe-' + item.provider) || undefined, tab.workArea ?? workAreaFor()); }
+    try { await openWorkspace(item.cwd, item.provider, { id: item.id }, localStorage.getItem('agent-exe-' + item.provider) || undefined, embedded?.() ?? tab.workArea ?? workAreaFor()); }
     finally { resume.disabled = false; }
   }
 
@@ -321,7 +323,7 @@ function createView(area) {
     if (event.key === 'Enter') { event.preventDefault(); clearTimeout(finding); if (state.matches.length) step(event.shiftKey ? 1 : -1); else runFind(); }
     else if (event.key === 'Escape' && findInput.value) { event.preventDefault(); event.stopPropagation(); findInput.value = ''; runFind(); reader.focus(); }
   };
-  host.addEventListener('keydown', event => {
+  (embedded ? main : host).addEventListener('keydown', event => {
     if (event.ctrlKey && !event.shiftKey && !event.altKey && event.code === 'KeyF' && state.current) { event.preventDefault(); event.stopPropagation(); findInput.focus(); findInput.select(); }
   }, true);
 
@@ -330,6 +332,7 @@ function createView(area) {
     onClose: () => { rows.dispose(); messages.dispose(); clearTimeout(typing); clearTimeout(finding); CSS.highlights.delete('transcript-find'); CSS.highlights.delete('transcript-find-current'); view = null; } };
   header.hidden = true;
   note.textContent = '왼쪽에서 대화를 고르세요.';
+  if (embedded) return { main, state, openConversation, onShow: () => messages.draw(), dispose: () => { rows.dispose(); messages.dispose(); clearTimeout(finding); CSS.highlights.delete('transcript-find'); CSS.highlights.delete('transcript-find-current'); } };
   attachWorkAreaTab(tab, area, true);
   return { tab, state, load, applyFilter, openConversation, step, resume: resumeCurrent };
 }

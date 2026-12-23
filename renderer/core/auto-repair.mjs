@@ -182,3 +182,33 @@ export function cancelAutoRecovery(repairState, reason = 'cancelled') {
   repairState.haltReason = reason;
   repairState.pendingTimers = [];
 }
+
+// ── DAG 실행에 잇기(설계 N-8) ─────────────────────────────────────────
+// 계획을 승인할 때 고른 횟수(run.repairLimit, 0이면 끔)만큼만, 검증이 '실패'로 끝난 노드에 고침 단계를 더한다.
+// 더한 단계와 원래 노드는 모두 시작 승인을 기다리므로 사용자가 누르기 전에는 한도를 쓰지 않는다. 상태는 run.repairState에 저장한다.
+export const REPAIR_LIMITS = Object.freeze([0, 1, 3]);
+export const normalizeRepairLimit = value => (REPAIR_LIMITS.includes(Number(value)) ? Number(value) : 0);
+export function failureSignature(node) {
+  return (String(node.verifyResult?.profile ?? '') + '|' + String(node.error ?? '')).replace(/\d+/g, '#').replace(/\s+/g, ' ').slice(-400);
+}
+export function repairAfterFailure(run, now = Date.now()) {
+  const limit = normalizeRepairLimit(run?.repairLimit);
+  if (!limit || run.status !== 'blocked') return null;
+  const state = run.repairState = createAutoRepairState(run.repairState);
+  const spent = Object.values(state.repairCountByNode).reduce((sum, count) => sum + count, 0);
+  if (state.halted || spent >= limit) return null;
+  for (const node of run.nodes) {
+    if (node.status !== 'failed' || node.verifyResult?.verdict !== '실패') continue;
+    const mark = node.id + ':' + node.attempt;
+    if (state.auditTrail.some(entry => entry.mark === mark)) continue;
+    const decision = decideAutoRecovery({
+      run, nodeId: node.id, failureKind: 'reproducible-test-failure', failureSignature: failureSignature(node), repairState: state, now,
+      policy: { autoRepairAuthorized: true, repairInstruction: `'${node.title}'의 검증(${node.verifyResult.profile || '실행 프로필'})이 실패했습니다. 원인을 찾아 고치고 같은 검증을 다시 돌려 확인하세요. 검증을 지우거나 약하게 만들지 마세요.\n\n검증 결과:\n${String(node.error ?? '').slice(-1800)}` }
+    });
+    state.auditTrail.at(-1).mark = mark;
+    state.pendingTimers = [];
+    if (decision.action === 'defer') { state.auditTrail.pop(); continue; }
+    return { ...decision, nodeId: node.id, title: node.title };
+  }
+  return null;
+}

@@ -46,7 +46,7 @@ export function mountHermitTui({ host, emptyState, footer, textarea, provider, p
   edit.type = 'button';
   edit.onclick = () => {
     openAppSettings();
-    window.hermitSettingsHub.selectTab('appearance');
+    if (window.hermitUi?.isNext()) window.hermitSettingsHub.selectPage('cli-tui'); else window.hermitSettingsHub.selectTab('appearance');
     document.dispatchEvent(new CustomEvent('hermit-tui-edit', { detail:provider }));
   };
   bar.append(label, busy, edit);

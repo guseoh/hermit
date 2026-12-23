@@ -1,0 +1,27 @@
+// 새 화면의 설정 나누기(설계 G-12). 탭 일곱의 카드를 작은 화면으로 나눠 보인다. 카드가 있는 자리와 저장값은 그대로다.
+// 카드에는 data-settings-page를 단다. 달지 않은 카드는 그 탭의 첫 화면(home)에 나온다.
+export const settingsPages = [
+  { id: 'look', group: '화면', label: '테마와 색', tab: 'appearance', home: true, hint: '앱 테마, 강조색, 터미널 색상표. 바꾸면 열린 터미널에도 바로 반영됩니다.' },
+  { id: 'layout', group: '화면', label: '화면 구성', tab: 'appearance', hint: '여백·투명도 같은 꾸미기, 테마 주고받기, 직접 쓴 CSS.' },
+  { id: 'statusbar', group: '화면', label: '상태바', tab: 'shortcuts', hint: '아래 줄에 보일 것과 순서를 고릅니다.' },
+  { id: 'font', group: '터미널', label: '글꼴', tab: 'terminal', home: true, hint: '바꾸면 열린 모든 터미널에 바로 반영됩니다.' },
+  { id: 'input', group: '터미널', label: '커서와 마우스', tab: 'terminal', hint: '커서, 화면, 복사·붙여넣기와 마우스.' },
+  { id: 'shells', group: '터미널', label: '셸과 프로필', tab: 'profiles', home: true, hint: '+ 단추와 Ctrl+T는 기본 프로필을 엽니다.' },
+  { id: 'rules', group: '에이전트', label: '지침과 규칙', tab: 'instructions', home: true, hint: 'CLI가 읽는 지침 파일입니다.' },
+  { id: 'models', group: '에이전트', label: '모델과 권한', tab: 'instructions', hint: '새 세션의 모델, 권한, 이어받기.' },
+  { id: 'tools', group: '에이전트', label: 'MCP와 CLI', tab: 'instructions', hint: 'MCP 서버와 설치된 CLI의 상태.' },
+  { id: 'cli-status', group: '에이전트', label: 'CLI 상태줄', tab: 'appearance', hint: 'CLI 입력창 아래에 보일 것을 고릅니다.' },
+  { id: 'cli-theme', group: '에이전트', label: 'CLI 테마', tab: 'appearance', hint: 'CLI 안의 색을 앱에 맞춥니다.' },
+  { id: 'cli-tui', group: '에이전트', label: 'Hermit TUI', tab: 'appearance', hint: 'Hermit이 그리는 채팅 화면의 모양.' },
+  { id: 'work', group: '작업', label: '목록과 기록', tab: 'workspace', home: true, hint: '작업 기록, 터미널 목록, 노트, 배치.' },
+  { id: 'connect', group: '작업', label: '연결', tab: 'workspace', hint: '외부 PowerShell, 웹 채팅, 원격 실행기, Git 계정.' },
+  { id: 'notify', group: '작업', label: '알림과 업데이트', tab: 'notifications', home: true, hint: '' },
+  { id: 'service', group: '작업', label: '진단과 실행 서비스', tab: 'workspace', hint: '문제가 있을 때 먼저 볼 곳입니다.' },
+  { id: 'keys', group: '단축키', label: '앱 단축키', tab: 'shortcuts', home: true, hint: '칸을 누르고 새 키를 누르면 바뀝니다. Backspace는 끄기, Esc는 취소.' },
+  { id: 'keys-terminal', group: '단축키', label: '터미널 안의 키', tab: 'shortcuts', hint: '터미널에 포커스가 있을 때 쓰는 키입니다.' }
+];
+export const pageById = id => settingsPages.find(page => page.id === id) ?? null;
+export const homeOf = tab => settingsPages.find(page => page.tab === tab && page.home) ?? null;
+/** 카드가 나올 화면. 모르는 이름이 달려 있어도 숨지 않게 그 탭의 첫 화면으로 보낸다. */
+export const pageOf = (tab, name) => (pageById(name)?.tab === tab ? pageById(name) : homeOf(tab));
+export const pageGroups = () => [...new Set(settingsPages.map(page => page.group))].map(group => ({ group, pages: settingsPages.filter(page => page.group === group) }));

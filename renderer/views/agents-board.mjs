@@ -25,11 +25,14 @@ function element(tag, className, text) {
   return node;
 }
 
+// 관제 안에 담겨 있으면 관제 탭이 주인이다(새 화면). 아니면 현황판 자신이 탭이다.
+const boardOwner = () => boardTab?.embedded ?? boardTab;
 function boardOpen() {
-  return !!boardTab?.workArea && panelTree.contains(boardTab.host);
+  return !!boardOwner()?.workArea && panelTree.contains(boardTab.host);
 }
 function boardVisible() {
-  return boardOpen() && !document.hidden && !boardTab.host.hidden && boardTab.workArea.current === boardTab;
+  const owner = boardOwner();
+  return boardOpen() && !document.hidden && !boardTab.host.hidden && !owner.host.hidden && owner.workArea.current === owner;
 }
 
 function duration(ms) {
@@ -326,18 +329,29 @@ function tick() {
 }
 
 function scheduleAgentsBoard() {
+  window.hermitControl?.schedule();
   if (frame || !boardOpen()) return;
   frame = requestAnimationFrame(() => { frame = 0; renderAgentsBoard(); });
 }
 
 function openAgentsBoard(area = workAreaFor(), saved) {
+  if (window.hermitUi?.isNext()) return window.hermitControl.open({ view: 'status', area, saved });
   if (boardOpen()) {
     if (!saved) activateWorkAreaTab(boardTab);
     return boardTab;
   }
+  createBoard();
+  attachWorkAreaTab(boardTab, area, !saved);
+  renderAgentsBoard();
+  if (!saved) activateWorkAreaTab(boardTab);
+  return boardTab;
+}
+
+// 탭으로 쓰든 관제에 담든 같은 현황판을 만든다.
+function createBoard(embedded = null) {
   const host = element('section', 'work-document agents-board');
   host.setAttribute('aria-label', '세션 현황');
-  boardTab = { name: '세션 현황', icon: 'agents', host, agentsBoard: true };
+  boardTab = { name: '세션 현황', icon: 'agents', host, agentsBoard: true, embedded };
   observer = new IntersectionObserver(entries => {
     for (const entry of entries) {
       if (entry.isIntersecting) visibleCards.add(entry.target);
@@ -356,10 +370,8 @@ function openAgentsBoard(area = workAreaFor(), saved) {
     cards.clear();
   };
   ticker = setInterval(tick, 1000);
-  attachWorkAreaTab(boardTab, area, !saved);
-  renderAgentsBoard();
-  if (!saved) activateWorkAreaTab(boardTab);
   return boardTab;
 }
 
+export const agentsBoardPart = { create: createBoard, render: renderAgentsBoard };
 Object.assign(window, { openAgentsBoard, scheduleAgentsBoard, renderAgentsBoard });

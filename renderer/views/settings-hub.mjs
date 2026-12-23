@@ -11,7 +11,8 @@ import { buildRemoteCard } from './remote-ui.mjs';
 import { buildCliThemeCard } from './settings/cli-themes.mjs';
 import { buildCliStatusCard } from './cli-status.mjs';
 import { buildTuiCard } from './hermit-tui.mjs';
-import { el, section, card, advanced, row, segmented, toggle, numberInput, select } from './settings/controls.mjs';
+import { homeOf, pageById, pageGroups, pageOf } from '../core/settings-pages.mjs';
+import { el, section, card, onPage, advanced, row, segmented, toggle, numberInput, select } from './settings/controls.mjs';
 import { buildInstructionsTab, buildGitIdentityCard } from './settings/agents-tab.mjs';
 import { buildTerminalPane, buildProfilesPane, buildShortcutsPane, buildNotificationsPane } from './settings/terminal-tab.mjs';
 // 꾸미기 엔진을 먼저 평가한다. index.html에서 이 파일이 ricing.mjs보다 앞에 있어, 이 줄이 없으면 외관 탭을 만들 때
@@ -213,8 +214,8 @@ function buildAppearancePane() {
   colorsHead.append(el('strong', '', '색 직접 고르기 (기본 5색 · ANSI 16색)'), saveAsCustomScheme, resetColors);
   palette.append(schemeTools, grid, colorsHead, colorsBox);
   pane.append(palette);
-  pane.append(buildCliStatusCard(), buildCliThemeCard());
-  pane.append(buildTuiCard());
+  pane.append(onPage('cli-status', buildCliStatusCard()), onPage('cli-theme', buildCliThemeCard()));
+  pane.append(onPage('cli-tui', buildTuiCard()));
 
   // ── Phase 5: 터미널 꾸미기(Ricing Studio) 카드 ─────────────────────────
   if (window.hermitRicing) {
@@ -464,7 +465,7 @@ function buildAppearancePane() {
         row('리더(Prefix) 키', '에이전트 CLI와 충돌 없이 패인·탭을 제어하는 2타 리더 키.', prefixSel))
     );
     ricingCard.querySelector('.settings-hub-card-head')?.append(resetRicing);
-    pane.append(ricingCard);
+    pane.append(onPage('layout', ricingCard));
 
     // 테마 공유(꾸미기 분석 C7): 꾸미기 전부 + 터미널 모양을 파일 또는 클립보드로 주고받는다. 가져오면 바로 바뀌고 알림에서 되돌린다.
     const themeButton = (label, cls, run) => {
@@ -520,7 +521,7 @@ function buildAppearancePane() {
       includeUserCssLabel,
       themeActions);
     themeCard.classList.add('theme-share-card');
-    pane.append(themeCard);
+    pane.append(onPage('layout', themeCard));
 
     // Custom CSS(user.css) 편집기 카드(보안 정화: @import·외부 url() 제거, 64KB 상한, --no-user-css 안전 모드).
     const cssToggle = toggle(Boolean(ricing().customCssEnabled), v => setR({ customCssEnabled: v }), 'Custom CSS 활성화');
@@ -560,7 +561,7 @@ function buildAppearancePane() {
     const userCssCard = card(el('span', '', 'Custom CSS (user.css)'),
       row('Custom CSS 활성화', 'userData/user.css를 <head> 끝에 주입합니다(@import·외부 url() 제거, 64KB 상한, --no-user-css 안전 모드).', cssToggle),
       cssArea, cssActions);
-    pane.append(userCssCard);
+    pane.append(onPage('layout', userCssCard));
     api.readUserCss?.().then(res => {
       if (res?.text && !cssArea.value) cssArea.value = res.text;
       if (res?.safeMode) cssSafeBadge.textContent = '안전 모드(--no-user-css) 적용 중';
@@ -678,6 +679,7 @@ window.hermitIssueDiagnostic = async index => {
       const selector=['[data-key=scrollback]','[data-key=linkModifier]','#settings-agent-models','[name=notifications]'][index];
       const field=document.querySelector('#app-settings '+selector);
       if (!field) return;
+      if (isNext()) revealSetting(field);
       field.scrollIntoView({block:'center'});
       (field.querySelector('button,input') ?? field).focus({preventScroll:true});
       (field.closest('.settings-hub-row') ?? field).animate(
@@ -712,13 +714,13 @@ function diagnosticsRow() {
 
 function buildWorkspacePane(...fieldsets) {
   const pane = section('workspace', '작업공간 & Worktree', '터미널 목록, 닫은 작업, 작업 기록, 노트, 외부 채팅, 저장된 배치, 폴더별 도구.');
-  pane.append(...fieldsets.filter(Boolean));
-  pane.append(card('문제 진단',...issues.map(([label],i)=>{
+  pane.append(...fieldsets.filter(Boolean).map(node => (node.querySelector('[name=execution-service]') ? onPage('service', node) : node)));
+  pane.append(onPage('service', card('문제 진단',...issues.map(([label],i)=>{
     const btn = el('button','','진단');
     btn.type='button';
     btn.onclick=()=>{dialog.close();window.hermitIssueDiagnostic(i);};
     return row(label,'현재 대상과 지원 상태 확인',btn);
-  }), diagnosticsRow()));
+  }), diagnosticsRow())));
   const layouts = el('div', 'settings-hub-list');
   const tools = el('div', 'settings-hub-inline settings-hub-tools');
   const toolButton = (label, action) => { const item = el('button', '', label); item.type = 'button'; item.onclick = () => { dialog.close(); Promise.resolve().then(action).catch(report); }; return item; };
@@ -927,7 +929,7 @@ function buildWorkspacePane(...fieldsets) {
   };
   const skillControls = el('span', 'settings-hub-inline');
   skillControls.append(skillSummary, installSkillBtn, removeSkillBtn);
-  pane.append(card('외부 PowerShell 연결',
+  pane.append(onPage('connect', card('외부 PowerShell 연결',
     profileRow,
     row('외부 제어 허용', 'hermit agent·send·close로 터미널에 입력을 보내거나 닫습니다. 끄면 상태 읽기·wait만 됩니다(기본).', externalControl),
     row('MCP 서버 허용', 'Claude Code·Codex 안의 에이전트가 hermit_runs·hermit_output·hermit_wait·hermit_input 같은 도구로 터미널을 다룹니다. 입력·시작은 위 허용을 따로 따르고, 자기 터미널에는 입력할 수 없습니다(기본 꺼짐).', mcpControl),
@@ -941,7 +943,7 @@ function buildWorkspacePane(...fieldsets) {
       row('최근 외부 제어', 'CLI·MCP·범위 토큰이 터미널·파이프라인을 건드린 기록입니다(hermit audit). 입력한 글은 남기지 않습니다.', auditList),
       row('범위 토큰', '스크립트·에이전트에 프로젝트·권한을 좁혀 넘기는 토큰입니다(hermit token). 같은 계정의 프로그램을 막는 보안 경계는 아닙니다.', tokenList),
       row('Hermit 오케스트레이션 Skill', '에이전트가 HERMIT_ENV=1 가드를 확인하고 hermit agent prompt/wait로 협업하도록 공식 SKILL.md를 설치합니다.', skillControls)),
-    el('p', 'settings-hub-empty', 'Zellij(0.44 이상, Windows 지원)를 쓰면 hermit zellij가 왼쪽에 상태 목록을 둔 배치를 만듭니다(실험).')));
+    el('p', 'settings-hub-empty', 'Zellij(0.44 이상, Windows 지원)를 쓰면 hermit zellij가 왼쪽에 상태 목록을 둔 배치를 만듭니다(실험).'))));
   // 프리셋 공유(Phase 5, F21): 파이프라인 프리셋·역할, 저장된 배치, 터미널 프로필을 JSON 파일로 내보내고 가져온다.
   const shareBox = el('div', 'settings-hub-inline preset-share');
   const shareChecks = [['pipelines', '파이프라인 프리셋·역할'], ['layouts', '터미널 배치'], ['profiles', '터미널 프로필(환경 변수 제외)']].map(([key, label]) => {
@@ -974,15 +976,15 @@ function buildWorkspacePane(...fieldsets) {
   pane.append(card('닫은 작업',
     row('닫은 작업 자동 아카이브', '고정하지 않은 닫은 작업을 지정한 기간 뒤 아카이브로 옮깁니다.', autoArchiveSelect)),
     card('Markdown 노트', notesFolderRow),
-    card('외부 채팅',
+    onPage('connect', card('외부 채팅',
       row('채팅 서비스', '채팅으로 보내기(Ctrl+Shift+M) 뒤에 열 주소입니다.', chatTarget),
       row('사용자 지정 주소', '사용자 지정을 고르면 이 주소를 엽니다.', customUrl),
       row('복사하면 바로 열기', '끄면 알림의 단추로 엽니다.', chatOpen),
-      row('채팅 주소 연결 묻기', '창으로 돌아왔을 때 클립보드에 채팅 대화 주소가 있으면 지금 작업에 연결할지 묻습니다.', chatDetect)),
+      row('채팅 주소 연결 묻기', '창으로 돌아왔을 때 클립보드에 채팅 대화 주소가 있으면 지금 작업에 연결할지 묻습니다.', chatDetect))),
     card('저장된 터미널 배치', layouts), shareCard, card('폴더별 도구', tools));
   const gitIdentityCard = buildGitIdentityCard();
   // T26 원격 실행기(SSH): 등록·연결 확인·실행기 설치·최근 원격 실행은 remote-ui.mjs가 만든다.
-  pane.append(gitIdentityCard.element, buildRemoteCard(card));
+  pane.append(onPage('connect', gitIdentityCard.element), onPage('connect', buildRemoteCard(card)));
   function render() {
     gitIdentityCard.refresh();
     const nf = window.hermitNotes?.getFolder() || '';
@@ -1013,9 +1015,42 @@ function buildWorkspacePane(...fieldsets) {
 const builders = {};
 const dirtyChecks = [];
 
-function selectTab(tabId, focus = false) {
+// 새 화면: 탭의 카드 가운데 고른 화면의 것만 남긴다. 숨김은 data-page-off로만 해 찾기(hidden)와 섞이지 않는다.
+let activePage = homeOf('appearance');
+const pageButtons = new Map();
+const isNext = () => Boolean(window.hermitUi?.isNext());
+function showPage(page) {
+  activePage = page;
+  const next = isNext();
+  for (const [id, btn] of pageButtons) { const on = id === page.id; btn.setAttribute('aria-selected', String(on)); btn.tabIndex = on ? 0 : -1; }
+  for (const [tab, elements] of panes) for (const pane of elements) for (const node of pane.children) {
+    const head = node.classList.contains('settings-hub-section-head') && !node.dataset.settingsPage;
+    node.toggleAttribute('data-page-off', next && (head || pageOf(tab, node.dataset.settingsPage) !== page));
+  }
+  const head = dialog.querySelector('.settings-page-head');
+  if (head) { head.querySelector('h3').textContent = page.label; head.querySelector('p').textContent = page.hint; }
+}
+function selectPage(pageId, focus = false) {
+  const page = pageById(pageId);
+  if (!page) return;
+  selectTab(page.tab, false, page);
+  if (focus) pageButtons.get(page.id)?.focus();
+}
+/** 어느 카드 안의 것이든 보이게 한다(진단·상태줄에서 그 항목으로 바로 갈 때). */
+function revealSetting(node) {
+  const pane = node?.closest('[data-settings-pane]'), top = [...body().children].find(item => item.contains(node));
+  if (!pane || !top) return;
+  const tab = [...panes].find(([, elements]) => elements.includes(top))?.[0];
+  const box = [...top.children].find(item => item.contains(node));
+  selectPage(pageOf(tab, box?.dataset.settingsPage).id);
+  node.scrollIntoView({ block: 'center' });
+}
+const body = () => dialog.querySelector('.settings-hub-body');
+
+function selectTab(tabId, focus = false, page = homeOf(tabId)) {
   if (!TABS.some(tab => tab.id === tabId)) return;
   activeTab = tabId;
+  showPage(page);
   for (const [id, btn] of navButtons) {
     btn.setAttribute('aria-selected', String(id === tabId));
     btn.autofocus = id === tabId;
@@ -1024,7 +1059,7 @@ function selectTab(tabId, focus = false) {
   for (const [id, elements] of panes) for (const node of elements) node.hidden = id !== tabId;
   const scrollBody = dialog.querySelector('.settings-hub-body');
   if (scrollBody) scrollBody.scrollTop = 0;
-  if (focus) navButtons.get(tabId)?.focus();
+  if (focus) (isNext() ? pageButtons.get(page.id) : navButtons.get(tabId))?.focus();
   if (dialog?.open) builders[tabId]?.refresh?.();
 }
 
@@ -1062,17 +1097,40 @@ function initSettingsHub() {
     navButtons.set(tab.id, btn);
     nav.append(btn);
   }
+  // 새 화면의 목록: 묶음 아래 작은 화면들(core/settings-pages.mjs).
+  for (const { group, pages } of pageGroups()) {
+    const box = el('div', 'settings-page-group');
+    box.setAttribute('role', 'presentation');
+    box.append(el('span', '', group));
+    for (const page of pages) {
+      const btn = el('button', 'settings-page-tab', page.label);
+      btn.type = 'button';
+      btn.dataset.settingsPageId = page.id;
+      btn.setAttribute('role', 'tab');
+      btn.onclick = () => {
+        if (searchInput.value) { searchInput.value = ''; applySettingsSearch(''); }
+        selectPage(page.id);
+      };
+      pageButtons.set(page.id, btn);
+      box.append(btn);
+    }
+    nav.append(box);
+  }
   // 세로 탭 목록: 위아래 화살표, Home·End로 옮긴다.
   nav.addEventListener('keydown', event => {
-    const ids = TABS.map(tab => tab.id);
-    const index = ids.indexOf(activeTab);
+    if (event.target === searchInput) return;
+    const next2 = isNext(), ids = next2 ? [...pageButtons.keys()] : TABS.map(tab => tab.id);
+    const index = ids.indexOf(next2 ? activePage.id : activeTab);
     const next = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: ids.length - 1 }[event.key];
     if (next === undefined) return;
     event.preventDefault();
-    selectTab(ids[(next + ids.length) % ids.length], true);
+    (next2 ? selectPage : selectTab)(ids[(next + ids.length) % ids.length], true);
   });
   const body = el('div', 'settings-hub-body');
   body.setAttribute('role', 'tabpanel');
+  const pageHead = el('div', 'settings-page-head');
+  pageHead.append(el('h3'), el('p', 'settings-hub-muted'));
+  body.append(pageHead);
   const add = (id, built) => {
     builders[id] = built;
     panes.set(id, [built.element]);
@@ -1092,6 +1150,7 @@ function initSettingsHub() {
     // C7: 동의어로 넓힌 검색어 묶음(하나라도 맞으면 보인다). 행의 data-search-keywords도 함께 본다.
     const alternatives = settingsQueryAlternatives(raw);
     const tokens = alternatives[0] ?? [];
+    body.toggleAttribute('data-searching', tokens.length > 0);
     for (const [id, elements] of panes) {
       for (const paneEl of elements) {
         const rows = paneEl.querySelectorAll('.settings-hub-row, .app-setting-row');
@@ -1194,7 +1253,8 @@ function initSettingsHub() {
   new MutationObserver(() => {
     if (!dialog.open) return;
     if (searchInput.value) { searchInput.value = ''; applySettingsSearch(''); }
-    navButtons.get(activeTab)?.focus({ preventScroll: true });
+    showPage(activePage.tab === activeTab ? activePage : homeOf(activeTab));
+    (isNext() ? pageButtons.get(activePage.id) : navButtons.get(activeTab))?.focus({ preventScroll: true });
     body.scrollTop = 0;
     refreshActiveTab();
   }).observe(dialog, { attributes: true, attributeFilter: ['open'] });
@@ -1213,5 +1273,9 @@ window.hermitSettingsHub = {
   selectTab,
   refresh: refreshActiveTab,
   currentTab: () => activeTab,
+  selectPage,
+  reveal: revealSetting,
+  currentPage: () => activePage.id,
+  pages: [...pageButtons.keys()],
   tabs: TABS.map(tab => tab.id)
 };

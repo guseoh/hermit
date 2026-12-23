@@ -146,7 +146,7 @@ test('설정 창: 실행 서비스는 작업공간 탭에, 아래 단추는 왼�
   assert.match(hub, /const serviceFieldset = form\.elements\['execution-service'\]\?\.closest\('fieldset'\);/);
   assert.match(hub, /const recordFieldset = form\.elements\['keep-requests'\]\?\.closest\('fieldset'\);/);
   assert.match(hub, /add\('workspace', buildWorkspacePane\(recordFieldset, serviceFieldset\)\);/);
-  assert.match(hub, /pane\.append\(\.\.\.fieldsets\.filter\(Boolean\)\);/);
+  assert.match(hub, /pane\.append\(\.\.\.fieldsets\.filter\(Boolean\)\.map\(/);
   assert.doesNotMatch(hub, /Pane Gaps|디밍|\['', ?'Custom'\]/);
   const css = read('renderer/styles/ricing.css');
   assert.match(css, /\.settings-backup-btn \{\n  font-size: var\(--text-xs\);\n\}/, '첫 단추는 margin-right: auto가 없다');

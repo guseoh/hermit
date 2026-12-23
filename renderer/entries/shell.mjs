@@ -1,4 +1,5 @@
 // 렌더러 3단계 모듈 묶음: palette.js 이후, keybindings.js 이전에 실행된다.
+import '../core/run-tabs.mjs';
 import '../core/tab-nav.mjs';
 import '../core/tab-drag.mjs';
 import '../views/update-notice.mjs';
@@ -17,6 +18,8 @@ import '../core/look-presets.mjs';
 import '../views/task-manager.mjs';
 import '../views/snippet-palette.mjs';
 import '../views/transcripts.mjs';
+import '../views/records.mjs';
+import '../views/todos.mjs';
 import '../core/keymap.mjs';
 import '../views/scratch-window.mjs';
 import '../views/top-bar.mjs';

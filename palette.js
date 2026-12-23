@@ -90,6 +90,9 @@ function paletteCommands() {
     ['터미널', '이전 실패·입력 대기 터미널로', 'Ctrl+Alt+Shift+J', 'previous failed waiting attention 이전 실패 대기', () => window.focusNextAttention?.(-1)],
     ['보기', '왼쪽 패널 표시/숨기기', 'Alt+1', 'sidebar left panel toggle 사이드바 왼쪽', () => toggleSidebar('workspaces-panel')],
     ['보기', '오른쪽 패널 표시/숨기기', 'Alt+2', 'review right panel toggle 검토 오른쪽', () => toggleSidebar('results-panel')],
+    ...(window.hermitUi?.isNext() ? [['보기', '기록 열기: 지난 요청·대화·변경·알림', '', 'records history log 기록 지난 일 찾기 이력 닫은 작업', () => window.hermitRecords.open()],
+      ['작업', '할 일 적기…', '', 'todo backlog task later 할일 나중에 메모', () => window.hermitTodos.edit()],
+      ...window.hermitTodos.templates().map(template => ['작업', '템플릿으로 시작: ' + template.name, '', 'template 템플릿 작업 시작 ' + template.name, () => window.hermitTodos.startTemplate(template)])] : []),
     ['보기', '최근 알림', '', 'toast notifications 알림 이력', () => window.showRecentNotices()],
     ['보기', '사이드바: 트리 보기 ↔ 우선순위 보기', '', 'sidebar tree priority view 사이드바 트리 우선순위 긴급', () => toggleSidebarView()],
     ['보기', '스크래치 셸 탭으로 가기·돌아오기', 'Ctrl+`', 'terminal floating scratch toggle 터미널 플로팅 스크래치', () => toggleTerminalPanel().catch(report)],
@@ -135,6 +138,8 @@ function paletteCommands() {
       if (!ports.length) return toast('지금 터미널에서 감지한 포트가 없습니다.', { kind: 'info', timeout: 2200 });
       window.hermitPortBanner.openPreview(pane, ports.at(-1));
     }],
+    ...(window.hermitUi?.isNext() ? [['에이전트', '여러 작업에 한꺼번에 보내기…', '', 'broadcast send all 여러 작업 한꺼번에 보내기 동시', () => window.hermitSidePanel.broadcast.pickAll()]] : []),
+    ...(window.hermitUi?.isNext() ? [['검토', '관제 열기', '', 'control room timeline flow agents 관제 흐름 시간 누가 기다리나', () => window.hermitControl.open({ view: 'flow' })]] : []),
     ['검토', '세션 현황 보기', '', 'agents sessions status 에이전트 세션 현황', () => openAgentsBoard()],
     ['도구', 'Git worktree…', '', 'git worktree branch 브랜치', async () => showWorktrees(reviewCwd() ?? await api.home())],
     ['도구', '실행 프로필…', '', 'run profile script 실행', async () => showRunProfiles(await reviewFolder())],
@@ -237,6 +242,7 @@ function rememberPaletteCommand(command) {
 function openTabKind(tab) {
   if (tab.task) return '작업';
   if (tab.panes) return tab.activePane && hermitAgents.isAgent(tab.activePane.launcher) ? '에이전트 CLI' : '터미널';
+  if (tab.control) return '관제';
   if (tab.agentsBoard) return '보드';
   return { note: '노트', files: '파일', web: '미리보기' }[tab.icon] ?? '탭';
 }

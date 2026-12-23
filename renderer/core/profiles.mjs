@@ -51,6 +51,13 @@ export function normalizeProfile(raw) {
     // 에이전트 CLI처럼 실행 기록(사이드바 실행 표시)에 올린다. 상태 신호는 없고 실행·종료만 보인다.
     if (raw.track === true) profile.track = true;
   }
+  // 작업 템플릿(N-2): 에이전트 프로필에 첫 요청·새 worktree·여러 단계 순서를 담는다. {할 일} 자리는 시작할 때 채운다.
+  if (agentLaunchers.includes(launcher)) {
+    const prompt = typeof raw.prompt === 'string' ? raw.prompt.trim().slice(0, 4000) : '';
+    if (prompt) profile.prompt = prompt;
+    if (raw.worktree === true) profile.worktree = true;
+    if (typeof raw.presetId === 'string' && /^[\w-]{1,60}$/.test(raw.presetId)) profile.presetId = raw.presetId;
+  }
   const cwd = text(raw.cwd, 400);
   if (cwd && /^[A-Za-z]:[\\/]/.test(cwd)) profile.cwd = cwd;
   if (typeof raw.accent === 'string' && colorPattern.test(raw.accent)) profile.accent = raw.accent.toLowerCase();

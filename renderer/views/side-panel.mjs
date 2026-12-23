@@ -5,6 +5,9 @@ import { el, icon, morphChildren } from '../ui/morph.mjs';
 import { applyOrder, askText, groupByStatus, lanePercents, laneSegments, laneText, matches, moveKey, normalizeSidePrefs, nowText, pickDensity, recentGroups, rowTitle, runSettled, sideViews, spanText, splitIdle, statusOf, toolText } from '../core/side-model.mjs';
 import { stepsOf } from '../core/task-graph.mjs';
 import { createProjectSummaryScheduler } from '../core/sidebar-model.mjs';
+import { sameFolderWorking } from '../core/control-model.mjs';
+import { createBroadcast } from './broadcast.mjs';
+import { ciTag } from '../core/pull-model.mjs';
 
 export const sidePrefsKey = 'hermit-side-v1';
 
@@ -51,6 +54,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const isCurrent = item => Boolean(item.isChat ? workAreaFor()?.current === item.tab : item.pane && currentPane() === item.pane);
   const orderKey = item => (item.task?.id ? 'task:' + item.task.id : item.id);
   const title = item => rowTitle(item, runOf(item), label);
+  const broadcast = createBroadcast({ list, title, refresh: () => tasksSidebar() });
+  foot.before(broadcast.box);
   const metaKeyOf = group => (group.folder ? projectKey(group.folder) : group.key);
   const mark = (agent, options = {}) => window.hermitGlyphs?.agentTile(agent, { size: 16, tile: false, ...options }) ?? '';
   const glyph = (item, size = 12) => window.hermitGlyphs?.stateIconSvg(window.hermitGlyphs.glyphState(item), { size }) ?? '';
@@ -158,6 +163,20 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     return box;
   }
+  // 할 일(N-7): 아직 시작하지 않은 일. 유휴처럼 접어 두고, 누르면 무엇으로 시작할지 고른다.
+  const todoOpen = new Set();
+  function todoNodes(group) {
+    const list = group.folder ? window.hermitTodos?.list(group.folder) ?? [] : [];
+    if (!list.length) return [];
+    const opened = todoOpen.has(group.metaKey);
+    const nodes = [el('button', { class: 'sn-fold', data: { key: 'todos:' + group.metaKey, act: 'todos', group: group.metaKey }, 'aria-expanded': String(opened) }, icon('chevron'), `할 일 ${list.length}`)];
+    if (opened) for (const todo of list) {
+      const key = 'todo:' + todo.id;
+      rows.set(key, { todo });
+      nodes.push(el('button', { class: 'sn-fold sn-todo', data: { key, act: 'todo' }, 'aria-haspopup': 'menu', title: [todo.title, todo.note].filter(Boolean).join('\n') }, icon('list'), el('span', {}, todo.title)));
+    }
+    return nodes;
+  }
   // 묶음 안의 줄: 같은 실행의 터미널은 하나로 모은다.
   function bundle(items, { idleKey, dense, filtering }) {
     const nodes = [], shapes = [], placed = new Set(), loose = [];
@@ -223,11 +242,26 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     for (const item of group.items) {
       const pr = item.task ? runtime(item.task).pullRequest : null;
       if (!pr) continue;
-      const state = { SUCCESS: ['검사 통과', 'done'], FAILURE: ['검사 실패', 'failed'], ERROR: ['검사 실패', 'failed'], PENDING: ['검사 중', 'working'] }[String(pr.ciState ?? '').toUpperCase()] ?? ['PR #' + pr.number, null];
+      const state = ciTag(pr) ?? ['PR #' + pr.number, null];
       return el('button', { class: 'sn-tag', data: { act: 'pr', tone: state[1] }, title: `PR #${pr.number} ${pr.title ?? ''}` }, icon('pull-request'), state[0]);
     }
     const own = group.items.map(runOf).find(run => run?.pr)?.pr;
     return own ? el('button', { class: 'sn-tag', data: { act: 'pr' }, title: 'PR #' + own.number }, icon('pull-request'), 'PR #' + own.number) : null;
+  }
+  function diffEl(summary) {
+    if (!summary || !(summary.add || summary.del)) return null;
+    return el('span', { class: 'sn-diff', title: '커밋하지 않은 변경' }, el('b', {}, '+' + (summary.add || 0)), el('i', {}, '−' + (summary.del || 0)));
+  }
+  // 관제도 같은 변경 수를 쓴다(폴더마다 한 번만 묻는 곳을 함께 쓴다).
+  function diffOf(group) {
+    if (!group.folder) return null;
+    summaries.request(group.folder, { expanded: true });
+    return diffEl(summaries.get(group.folder));
+  }
+  // 같은 폴더에서 둘 이상이 함께 돌면 알린다(설계 N-1). 일부러 그럴 때도 있으므로 막지 않는다.
+  function sharedTag(group) {
+    const busy = group.items.filter(item => sameFolderWorking(group.items, item.cwd, item.id).length && sameFolderWorking([item], item.cwd).length);
+    return busy.length > 1 ? el('button', { class: 'sn-tag', data: { act: 'shared', tone: 'waiting' }, title: '같은 폴더에서 함께 작업 중이라 서로의 변경을 덮어쓸 수 있습니다\n' + busy.map(title).join('\n') }, icon('alert'), `같은 폴더 ${busy.length}`) : null;
   }
   function projectCard(group, { filtering }) {
     const meta = window.hermitSpaceMeta;
@@ -240,10 +274,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const summary = group.folder ? summaries.get(group.folder) : null;
     const branch = head?.branch || summary?.branch || '';
     const counts = ['waiting', 'failed', 'working', 'done'].map(state => [state, group.items.filter(item => statusOf(item) === state).length]).filter(([, count]) => count);
-    const tags = !folded && group.items.length ? [branch ? el('span', { class: 'sn-tag', title: '브랜치 ' + branch + (summary?.hasUpstream && (summary.ahead || summary.behind) ? `\n앞섬 ${summary.ahead} · 뒤처짐 ${summary.behind}` : '') }, icon('branch'), el('span', {}, branch)) : null, prTag(group)].filter(Boolean) : [];
+    const tags = !folded && group.items.length ? [branch ? el('span', { class: 'sn-tag', title: '브랜치 ' + branch + (summary?.hasUpstream && (summary.ahead || summary.behind) ? `\n앞섬 ${summary.ahead} · 뒤처짐 ${summary.behind}` : '') }, icon('branch'), el('span', {}, branch)) : null, sharedTag(group), prTag(group)].filter(Boolean) : [];
     const body = bundle(folded ? [] : group.items, { idleKey: group.metaKey, dense: false, filtering });
+    const todos = folded || filtering ? [] : todoNodes(group);
     return {
-      tags: tags.length > 0, rows: body.shapes,
+      tags: tags.length > 0, rows: [...body.shapes, ...todos.map(() => 'idle')],
       build: dense => {
         const lines = dense ? bundle(folded ? [] : group.items, { idleKey: group.metaKey, dense: true, filtering }).nodes : body.nodes;
         return el('section', { class: 'sn-card', 'aria-label': group.label, data: { key, spaceHead: group.metaKey, folded: folded || null, empty: group.items.length ? null : true } },
@@ -253,13 +288,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
               el('span', { class: 'sn-head-name' }, group.label),
               custom?.pinned ? icon('pin', 'sn-pin') : null,
               folded ? counts.map(([state, count]) => el('span', { class: 'sn-count', data: { state } }, window.hermitGlyphs?.stateIconSvg(state, { size: 12 }), String(count))) : null,
-              !folded && summary && (summary.add || summary.del) ? el('span', { class: 'sn-diff', title: '커밋하지 않은 변경' }, el('b', {}, '+' + (summary.add || 0)), el('i', {}, '−' + (summary.del || 0))) : null,
+              folded ? null : diffEl(summary),
               folded || !group.items.length ? icon('chevron', 'sn-chev') : null),
             el('span', { class: 'sn-head-tools' },
               group.folder ? el('button', { class: 'nx-icon', data: { act: 'spawn' }, title: group.label + '에서 열기', 'aria-label': group.label + '에서 열기', 'aria-haspopup': 'menu' }, icon('plus')) : null,
               group.folder ? el('button', { class: 'nx-icon', data: { act: 'project-menu' }, title: group.label + ' 메뉴', 'aria-label': group.label + ' 메뉴', 'aria-haspopup': 'menu' }, icon('more')) : null),
             tags.length ? el('div', { class: 'sn-tags' }, tags) : null),
-          lines);
+          lines, todos);
       }
     };
   }
@@ -413,6 +448,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
     }
     morphChildren(foot, footButtons());
+    broadcast.render();
     syncAttentionChip(entries);
     stats = { renders: stats.renders + 1, lastMs: performance.now() - startedAt };
   }
@@ -444,7 +480,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const rect = button.getBoundingClientRect();
     const open = provider => openWorkspace(group.folder, provider, undefined, localStorage.getItem('agent-exe-' + provider) || undefined, workAreaFor());
     showContextMenu([['Claude Code', () => open('claude')], ['Codex', () => open('codex')], ['Antigravity', () => open('agy')], ['PowerShell', () => newShellTab(group.folder, workAreaFor())], null,
-      ['새 worktree에서…', () => openLaunchDialog(workAreaFor(), group.folder, { worktree: true })]], rect.right - 200, rect.bottom + 2, group.label + '에서 열기');
+      ['새 worktree에서…', () => openLaunchDialog(workAreaFor(), group.folder, { worktree: true })], ...window.hermitTodos.newEntries(group.folder)], rect.right - 200, rect.bottom + 2, group.label + '에서 열기');
   }
   function setView(view) {
     prefs.view = view;
@@ -463,6 +499,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     'task-menu': (button, entry) => { const rect = button.getBoundingClientRect(); showContextMenu(window.hermitTaskMeta?.taskMenuItems(entry.task) ?? [['다시 열기', () => chooseTask(entry.task)]], rect.right - 200, rect.bottom + 2, entry.task.name); },
     run: (button, entry) => { if (stagesClosed.has(entry.run.id)) stagesClosed.delete(entry.run.id); else stagesClosed.add(entry.run.id); tasksSidebar(); },
     'run-open': (button, entry) => { if (entry.dag) window.hermitDagView?.show?.(entry.run.id); else { window.openOrchestration?.(); window.hermitOrchestrationView?.reveal?.(entry.run.id); } },
+    todos: button => { const key = button.dataset.group; if (todoOpen.has(key)) todoOpen.delete(key); else todoOpen.add(key); tasksSidebar(); },
+    todo: (button, entry) => entry.todo && window.hermitTodos.menu(entry.todo, button),
     idle: button => { const key = button.dataset.group; if (idleOpen.has(key)) idleOpen.delete(key); else idleOpen.add(key); tasksSidebar(); },
     dormant: () => { dormantProjectsOpen = !dormantProjectsOpen; localStorage.setItem('hermit-dormant-projects-open', dormantProjectsOpen ? '1' : '0'); tasksSidebar(); },
     fold: (button, entry) => { const key = entry.group.metaKey; if (foldedProjects.has(key)) foldedProjects.delete(key); else foldedProjects.add(key); saveFoldedProjects(); tasksSidebar(); },
@@ -474,6 +512,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (pr && window.openPullRequestTab) return window.openPullRequestTab({ cwd: item.cwd, repository: pr.repository, number: pr.number, title: pr.title ?? '' });
       return openReview('github');
     },
+    shared: (button, entry) => { const rect = button.getBoundingClientRect(); showContextMenu(entry.group.items.filter(item => sameFolderWorking(entry.group.items, item.cwd, item.id).length && sameFolderWorking([item], item.cwd).length).map(item => [title(item), () => go(item)]), rect.left, rect.bottom + 2, '같은 폴더에서 함께 도는 작업'); },
     'need-more': () => { needAll = !needAll; tasksSidebar(); },
     'need-go': button => { const entry = needRows.get(button.closest('.sn-need-row').dataset.key); if (entry.item) return go(entry.item); if (entry.flow) { window.openOrchestration?.(); return window.hermitOrchestrationView?.reveal?.(entry.flow.id); } return window.hermitDagView?.show?.(entry.dagRun?.id); },
     'need-restart': button => { button.disabled = true; return restart(needRows.get(button.closest('.sn-need-row').dataset.key).item); },
@@ -482,8 +521,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       window.openPanelOverlay?.('workspaces-panel');
       if (button.dataset.project) requestAnimationFrame(() => list.querySelector(`[data-space-head="${CSS.escape(button.dataset.project)}"]`)?.scrollIntoView({ block: 'nearest' }));
     },
-    board: () => openAgentsBoard(),
-    history: () => { terminalView = terminalView === 'history' ? 'terminals' : 'history'; if (document.body.dataset.left === 'rail' && document.body.dataset.overlay !== 'left') window.openPanelOverlay?.('workspaces-panel'); tasksSidebar(); },
+    board: () => window.hermitControl.open(),
+    history: () => { if (window.hermitRecords) { window.hermitRecords.open(); return; } terminalView = terminalView === 'history' ? 'terminals' : 'history'; if (document.body.dataset.left === 'rail' && document.body.dataset.overlay !== 'left') window.openPanelOverlay?.('workspaces-panel'); tasksSidebar(); },
     note: () => newNote(workAreaFor()),
     settings: () => openAppSettings()
   };
@@ -492,7 +531,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (!button || button.closest('[data-live]') && !button.dataset.act) return;
     const act = acts[button.dataset.act];
     if (!act) return;
-    const holder = button.closest('[data-key^="row:"], [data-key^="step:"], [data-key^="run:"], [data-key^="closed:"], [data-key^="proj:"]');
+    const holder = button.closest('[data-key^="row:"], [data-key^="step:"], [data-key^="run:"], [data-key^="closed:"], [data-key^="todo:"], [data-key^="proj:"]');
     const entry = holder ? rows.get(holder.dataset.key) : null;
     if (holder && !entry) return;
     Promise.resolve().then(() => act(button, entry)).catch(window.report);
@@ -649,5 +688,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     moveWorkAreaTab(found.tab, found.drop.target, found.drop.direction, found.drop.kind === 'split' ? undefined : found.drop.before ?? null);
   });
 
-  window.hermitSidePanel = { render, setView, view: () => prefs.view, prefs: () => structuredClone(prefs), stats: () => stats, title, tile, mark, runOf, canRestart, restart, nowText: item => nowText(item, runOf(item)), toolText, needEntries, focusFind: () => { find.focus(); find.select(); } };
+  window.hermitSidePanel = {
+    showTodos: folder => { todoOpen.add(projectKey(folder)); tasksSidebar(); }, render, setView, view: () => prefs.view, prefs: () => structuredClone(prefs), stats: () => stats, title, tile, mark, runOf, canRestart, restart, nowText: item => nowText(item, runOf(item)), toolText, needEntries, groups: items => projectGroups(items, true), diffOf, broadcast, focusFind: () => { find.focus(); find.select(); } };
 }
