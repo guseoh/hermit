@@ -78,7 +78,7 @@ export function runNeeds(runs) {
     const gate = run?.status === 'awaiting_gate';
     if (!gate && run?.status !== 'awaiting_choice' && !canDismiss(run)) continue;
     const summary = runSummary(run);
-    out.push({ key: `flow:${run.id}:${runDismissKey(run)}`, kind: summary.state === 'waiting' ? 'waiting' : 'blocked', badge: gate ? '승인' : summary.state === 'waiting' ? '질문' : '단계 멈춤',
+    out.push({ key: `flow:${run.id}:${runDismissKey(run)}`, kind: summary.state === 'waiting' ? 'waiting' : 'blocked', badge: gate ? '승인' : summary.state === 'waiting' ? '질문' : '단계 막힘',
       at: run.updatedAt ?? 0, title: titleOf(run).slice(0, 60), summary: summary.text, next: summary.next, item: null, run, dag: Array.isArray(run.nodes), dismiss: canDismiss(run) });
   }
   return out;
@@ -89,6 +89,8 @@ export function attentionLabel(entries) {
   const waiting = entries.filter(entry => entry.kind !== 'failed');
   if (!waiting.length) return { tone: 'failed', text: `${STATE_NAMES.failed} ${entries.length}` };
   const every = badge => waiting.every(entry => entry.badge === badge);
-  const name = every('승인') ? STATE_NAMES.approval : every('질문') ? STATE_NAMES.input : every('단계 멈춤') ? STATE_NAMES.blocked : '확인 필요';
+  const name = every('승인') ? STATE_NAMES.approval : every('질문') ? STATE_NAMES.input : every('단계 막힘') ? STATE_NAMES.blocked : '확인 필요';
   return { tone: 'waiting', text: `${name} ${waiting.length}` };
 }
+
+if (typeof window !== 'undefined') window.hermitRunAttention = { runSummary, canDismiss, isDismissed, blockedInfo };

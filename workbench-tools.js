@@ -330,6 +330,12 @@ function showWorkspaceLayouts() {
 
 const runProfilesKey = 'workbench-run-profiles-v1';
 
+// 이 명령이 등록된 프로필이면 그 프로필이 요구하는 증거('tests': 시험 건수).
+function runProfileNeeds(cwd, command) {
+  const profiles = loadToolSettings(runProfilesKey)[terminalFolderKey(cwd)] ?? [];
+  return profiles.find(profile => profile.command === command)?.needs ?? '';
+}
+
 function showRunProfiles(cwd) {
   const content = toolDialog('실행 프로필');
   const key = terminalFolderKey(cwd);
@@ -339,6 +345,11 @@ function showRunProfiles(cwd) {
   const form = toolElement('form', '', 'tool-form');
   const name = toolInput('이름', '개발 서버', 80);
   const command = toolInput('PowerShell 명령', 'npm run dev', 500);
+  const needs = toolElement('input');
+  needs.type = 'checkbox';
+  const needsField = toolElement('label', '', 'tool-check');
+  needsField.append(needs, ' 시험 건수까지 확인');
+  needsField.title = '시험이 0건이거나 건수를 읽지 못하면 종료 코드가 0이어도 통과로 치지 않습니다.';
   const save = toolElement('button', '프로필 추가');
   const feedback = toolElement('p');
   feedback.setAttribute('role', 'status');
@@ -371,6 +382,7 @@ function showRunProfiles(cwd) {
       editing = profile.id;
       name.input.value = profile.name;
       command.input.value = profile.command;
+      needs.checked = profile.needs === 'tests';
       save.textContent = '프로필 저장';
       cancel.hidden = false;
       name.input.focus();
@@ -383,10 +395,10 @@ function showRunProfiles(cwd) {
   });
   const buttons = toolElement('div', '', 'tool-actions');
   buttons.append(save, cancel);
-  form.append(name.field, command.field, buttons, feedback);
+  form.append(name.field, command.field, needsField, buttons, feedback);
   form.onsubmit = event => {
     event.preventDefault();
-    const profile = { id: editing ?? crypto.randomUUID(), name: name.input.value.trim(), command: command.input.value.trim() };
+    const profile = { id: editing ?? crypto.randomUUID(), name: name.input.value.trim(), command: command.input.value.trim(), ...(needs.checked ? { needs: 'tests' } : {}) };
     try {
       if (!profile.name || !profile.command || /[\x00-\x1f\x7f]/.test(profile.command)) throw new Error('이름과 한 줄짜리 PowerShell 명령을 입력하세요.');
       if (!editing && profiles.length >= 20) throw new Error('폴더당 실행 프로필은 최대 20개입니다.');

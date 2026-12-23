@@ -115,6 +115,9 @@
 .status-svg-done { color: var(--state-done); }
 .status-svg-idle { color: var(--idle); }
 .status-svg-blocked,
+.status-svg-disconnected { color: var(--agent-question); }
+.status-svg-unconfirmed,
+.status-svg-aborted,
 .status-svg-exited { color: var(--muted-foreground); }
 
 :root[data-theme="light"] .agent-tile[data-agent="codex"],

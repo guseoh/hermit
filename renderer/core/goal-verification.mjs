@@ -20,33 +20,33 @@ export function normalizeGoals(rawGoals) {
   for (let i = 0; i < rawGoals.length; i++) {
     const g = rawGoals[i];
     if (!g || typeof g !== 'object') {
-      errors.push(`goal[${i}] must be an object`);
+      errors.push(`목표 ${i + 1}번의 모양이 올바르지 않습니다.`);
       continue;
     }
     for (const bad of FORBIDDEN_FIELDS) {
       if (bad in g && g[bad] != null && g[bad] !== '') {
-        errors.push(`goal '${g.id || i}' contains forbidden shell/command field '${bad}'`);
+        errors.push(`목표 '${g.id || i + 1}'에 셸 명령(${bad})을 적을 수 없습니다.`);
       }
     }
     const id = String(g.id ?? '').trim().slice(0, 64);
-    if (!id) { errors.push(`goal[${i}] requires id`); continue; }
-    if (seen.has(id)) { errors.push(`duplicate goal id '${id}'`); continue; }
+    if (!id) { errors.push(`목표 ${i + 1}번에 id가 없습니다.`); continue; }
+    if (seen.has(id)) { errors.push(`목표 id '${id}'가 겹칩니다.`); continue; }
     seen.add(id);
 
     const type = String(g.type ?? '').trim();
     if (!ALLOWED_GOAL_TYPES.includes(type)) {
-      errors.push(`goal '${id}' uses unsupported type '${type}' (arbitrary shell checks are not allowed)`);
+      errors.push(`목표 '${id}'의 종류 '${type}'는 쓸 수 없습니다.`);
       continue;
     }
     const required = g.required !== false;
     const normalized = { id, type, required };
     if (type === 'profilePassed') {
       const profile = String(g.profile ?? '').trim().slice(0, 80);
-      if (!profile) { errors.push(`goal '${id}' requires profile name`); continue; }
+      if (!profile) { errors.push(`목표 '${id}'에 실행 프로필 이름이 없습니다.`); continue; }
       normalized.profile = profile;
     } else if (type === 'artifactExists') {
       const artifactPath = String(g.path ?? g.artifact ?? '').trim().slice(0, 260);
-      if (!artifactPath) { errors.push(`goal '${id}' requires artifact path`); continue; }
+      if (!artifactPath) { errors.push(`목표 '${id}'에 산출물 경로가 없습니다.`); continue; }
       normalized.path = artifactPath;
       if (g.digest) normalized.digest = String(g.digest).trim().slice(0, 128);
     } else if (type === 'manualReview') {
@@ -70,6 +70,39 @@ export function isVerificationStale(verification, currentFingerprint = {}) {
 export function isVerificationBound(verification, currentFingerprint = {}) {
   return ['headSha', 'treeHash'].some(key => Boolean(verification?.[key]) && verification[key] === currentFingerprint[key]);
 }
+
+/** 목표 하나를 사람 말로(계획 카드). */
+export function goalText(goal) {
+  const text = { profilePassed: `'${goal.profile}' 통과`, artifactExists: `${goal.path} 있음`, withinWriteScope: '쓰기 범위 지킴', manualReview: `직접 확인: ${goal.prompt ?? ''}` }[goal.type] ?? goal.type;
+  return goal.required === false ? text + '(선택)' : text;
+}
+
+// 실행에 저장한 목표 근거(run.goalEvidence). 모르는 값은 버리고, 두 번 읽어도 같다.
+const sha = value => (/^[0-9a-f]{40,64}$/i.test(value ?? '') ? value : null);
+const entriesOf = value => (value && typeof value === 'object' && !Array.isArray(value) ? Object.entries(value).slice(0, 40) : []);
+export function normalizeGoalEvidence(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  return {
+    at: Number(raw.at) || 0,
+    profileResults: Object.fromEntries(entriesOf(raw.profileResults).map(([name, item]) => [name, { verdict: String(item?.verdict ?? '').slice(0, 20), reason: String(item?.reason ?? '').slice(0, 40), headSha: sha(item?.headSha), treeHash: sha(item?.treeHash), at: Number(item?.at) || 0 }])),
+    artifacts: Object.fromEntries(entriesOf(raw.artifacts).map(([name, item]) => [name, { exists: item?.exists === true, digest: String(item?.digest ?? '').slice(0, 128) }])),
+    artifactsHead: sha(raw.artifactsHead),
+    manualReviews: Object.fromEntries(entriesOf(raw.manualReviews).map(([id, item]) => [id, { approved: item?.approved === true, headSha: sha(item?.headSha), at: Number(item?.at) || 0 }]))
+  };
+}
+
+// 실행 하나의 목표 판정. 통합 결과의 커밋에 묶인 근거만 쓴다: 다시 합쳤으면 지난 산출물 확인과 사람의 승인도 다시 받는다.
+export function goalsOf(run) {
+  const saved = normalizeGoalEvidence(run?.goalEvidence);
+  const head = run?.integration?.headSha || null;
+  return evaluateRunGoals(run, {
+    profileResults: saved?.profileResults ?? {},
+    artifacts: head && saved?.artifactsHead === head ? saved.artifacts : {},
+    manualReviews: Object.fromEntries(Object.entries(saved?.manualReviews ?? {}).filter(([, item]) => head && item.headSha === head))
+  });
+}
+// 병합해도 되는가. 목표를 적지 않은 실행은 예전 기준을 따른다.
+export const goalsAllowMerge = run => { const { goalsConfigured, verdict } = goalsOf(run); return !goalsConfigured || verdict === 'satisfied'; };
 
 // Evaluates required checks + declarative goals against current fingerprint and evidence.
 // Never allows bypassing required checks, never auto-merges or auto-releases.

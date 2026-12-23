@@ -330,7 +330,7 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, comm
     assert.equal(await evaluate('byId("terminal-state-filter").hidden'), false, '필터 활성화 시 칩 줄 노출');
     assert.equal(await evaluate('document.querySelector("#terminal-state-filter [data-filter=working]").getAttribute("aria-pressed")'), 'true');
     const chipHeight = await evaluate('Math.round(document.querySelector("#terminal-state-filter .state-chip-tile:not([hidden])").getBoundingClientRect().height)');
-    assert.equal(chipHeight, 26);
+    assert.equal(chipHeight, 24, '머리줄 단추와 같은 24px(sidebar.css)');
     await shot('u2-filtered-working');
     await evaluate('document.querySelector("#terminal-state-filter [data-filter=working]").click(); true');
     assert.equal(await evaluate('document.querySelector("#terminal-state-filter [data-filter=working]").getAttribute("aria-pressed")'), 'false');

@@ -426,7 +426,7 @@ function chatSidebarRow(tab) {
   if (state !== 'idle' && typeof stateGlyph === 'function') line.append(stateGlyph(state, state === 'waiting' ? 'approval' : state));
   const sub = document.createElement('span');
   sub.className = 'terminal-row-sub';
-  sub.textContent = [hermitAgents.name(tab.provider), '채팅', state !== 'idle' ? window.hermitStateNames.itemStateName(item) : ''].filter(Boolean).join(' · ');
+  sub.textContent = [hermitAgents.name(tab.provider), '채팅', state !== 'idle' ? window.hermitWorkState.workStateName(item) : ''].filter(Boolean).join(' · ');
   main.append(line,sub);
   row.append(main);
   return row;

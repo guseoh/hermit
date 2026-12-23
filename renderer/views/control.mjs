@@ -24,17 +24,16 @@ const isOpen = () => Boolean(tab?.workArea && panelTree.contains(tab.host));
 const isVisible = () => isOpen() && !document.hidden && !tab.host.hidden && tab.workArea.current === tab;
 const allRuns = () => [...(window.hermitOrchestrator?.getRuns?.() ?? []).map(run => ({ run, dag: false })), ...(window.hermitDag?.getRuns?.() ?? []).map(run => ({ run, dag: true }))];
 const glyphOf = state => window.hermitGlyphs?.stateIconSvg(state, { size: 12 }) ?? '';
-const stateGlyph = state => window.hermitGlyphs?.stateIconSvg({ done: 'done', fail: 'failed', work: 'working', wait: 'waiting' }[state] ?? 'idle', { size: 12 }) ?? '';
 
 // ── 머리 ────────────────────────────────────────────────────────────────
 function headNodes(items) {
   const counts = controlCounts(items), names = window.hermitStateNames.STATE_NAMES;
   const wait = longestWait(items);
   if (wait) entries.set('longest', { item: wait.item });
-  const count = (state, label) => (counts[state] ? el('span', { class: 'ct-count', data: { state } }, stateGlyph({ waiting: 'wait', working: 'work', failed: 'fail' }[state]), `${label} ${counts[state]}`) : null);
+  const count = (state, label) => (counts[state] ? el('span', { class: 'ct-count', data: { state } }, glyphOf(state), `${label} ${counts[state]}`) : null);
   return [
     el('div', { class: 'ct-seg', role: 'group', 'aria-label': '관제 보기', data: { key: 'views' } }, controlViews.map(view => el('button', { data: { act: 'view', view: view.id }, 'aria-pressed': String(view.id === tab.controlView) }, view.title))),
-    el('div', { class: 'ct-counts', data: { key: 'counts' } }, count('waiting', '기다림'), count('working', names.working), count('failed', names.failed),
+    el('div', { class: 'ct-counts', data: { key: 'counts' } }, count('waiting', '기다림'), count('blocked', names.blocked), count('failed', names.failed), count('unconfirmed', names.unconfirmed), count('working', names.working),
       wait ? el('button', { class: 'ct-longest', data: { act: 'go', key: 'longest' }, title: '누르면 그 터미널로 갑니다' }, el('span', {}, '가장 오래 기다림'), el('strong', {}, side().title(wait.item)), spanText(Date.now() - wait.at)) : null),
     el('div', { class: 'ct-tools', data: { key: 'tools' } },
       el('button', { class: 'nx-btn primary', data: { act: 'compose' } }, icon('workflow'), '여러 단계로 시키기'),
@@ -113,8 +112,8 @@ function rowEnd(item) {
   }
   if (item.state === 'failed' && side().canRestart(item)) return el('span', { class: 'ct-end' }, el('button', { class: 'nx-btn', data: { act: 'restart' } }, '다시 시작'));
   const state = statusOf(item), at = item.since;
-  return el('span', { class: 'ct-end', data: { state } }, state === 'idle' ? null : stateGlyph({ working: 'work', done: 'done', failed: 'fail' }[state]),
-    Number.isFinite(at) ? spanText(Date.now() - at, { ago: state !== 'working' }) : '');
+  return el('span', { class: 'ct-end', data: { state } }, state === 'idle' ? null : glyphOf(window.hermitGlyphs.glyphState(item)),
+    Number.isFinite(at) ? spanText(Date.now() - at, { ago: !['working', 'unconfirmed'].includes(state) }) : '');
 }
 function itemRow(item) {
   const key = 'row:' + item.id, name = side().title(item), now = side().nowText(item);

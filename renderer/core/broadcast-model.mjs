@@ -8,7 +8,8 @@ export function planBroadcast(items, { agentOf = item => item.agent } = {}) {
     if (reason) { plan.skip.push({ item, reason }); continue; }
     const state = statusOf(item);
     // 승인이나 답을 기다리는 터미널에 글을 넣으면 그 물음의 답이 되어 버린다. 그 일이 끝난 뒤에 보낸다.
-    if (state === 'working' || state === 'waiting') plan.later.push(item); else plan.now.push(item);
+    // 확인 안 됨은 아직 일하고 있을 수 있으므로 끼어들지 않는다.
+    if (['working', 'waiting', 'unconfirmed'].includes(state)) plan.later.push(item); else plan.now.push(item);
   }
   return plan;
 }
@@ -18,7 +19,7 @@ function skipReason(item, agent) {
   if (item.exited || !item.pane.running) return '터미널이 끝남';
   if (agent === 'shell' || ['missing', 'returned'].includes(item.pane.agentState)) return '에이전트가 돌고 있지 않음';
   if (item.state === 'starting') return '시작하는 중';
-  if (['working', 'waiting'].includes(statusOf(item)) && !item.task) return '작업이 아니라서 끝난 뒤 보내기를 못 함';
+  if (['working', 'waiting', 'unconfirmed'].includes(statusOf(item)) && !item.task) return '작업이 아니라서 끝난 뒤 보내기를 못 함';
   return '';
 }
 

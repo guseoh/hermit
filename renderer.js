@@ -821,7 +821,7 @@ function renderAgentSummary(pane, list) {
   if (!item || item.agent === 'shell') { old?.remove(); return false; }
   const box = old || document.createElement('section');
   box.className = 'agent-result-summary';
-  const status = item.text || window.hermitStateNames.itemStateName(item);
+  const status = item.text || window.hermitWorkState.workStateName(item);
   const session = item.session;
   const rows = [
     [item.agent, status],

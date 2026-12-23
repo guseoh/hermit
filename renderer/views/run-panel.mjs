@@ -42,14 +42,15 @@ export function failureBox(item) {
 }
 
 // 병합까지: 테스트 → PR 검사 → 다음 한 단계. 확인하지 않은 것은 "아직 안 함"이라고 쓴다.
-export function mergeBox(item, { stale = false } = {}) {
+export function mergeBox(item) {
   const task = item?.task;
   if (!task) return null;
   const check = task.verification;
   const pr = runtime(task).pullRequest;
   const line = (state, text, button) => el('div', { class: 'rp-line' }, el('span', { class: 'rp-mark', data: { state } }, window.hermitGlyphs?.stateIconSvg(state, { size: 12 }) ?? ''), el('span', { title: text }, text), button ?? null);
-  const checkState = !check || stale ? 'idle' : check.result === '통과' ? 'done' : check.result === '실패' ? 'failed' : 'idle';
-  const rows = [line(checkState, check ? verificationLine(check, Date.now(), stale) : '테스트 아직 안 함', el('button', { class: 'nx-btn', data: { act: 'verify' } }, check ? '다시' : '실행'))];
+  const verdict = window.hermitReviewHeader?.checkOf(task) ?? { state: 'none', label: '검사 없음' };
+  const checkState = { passed: 'done', failed: 'failed', running: 'working' }[verdict.state] ?? 'idle';
+  const rows = [line(checkState, check ? verificationLine(check, Date.now(), verdict) : verdict.label, el('button', { class: 'nx-btn', data: { act: 'verify' } }, check ? '다시' : '실행'))];
   if (pr) {
     const sent = (task.feedbackHistory ?? []).some(entry => entry.number === pr.number && entry.repository === pr.repository && entry.head === pr.head);
     const step = pullStep(pr, { sent });
@@ -111,7 +112,7 @@ export function renderAgentResult(pane, list) {
   const item = session && typeof paneItem === 'function' ? paneItem(pane) : null;
   if (!item || item.agent === 'shell') { old?.remove(); return false; }
   const run = pane.runId ? liveRuns.get(pane.runId) ?? null : null;
-  const boxes = [failureBox(item), answerBox(run), mergeBox(item, { stale: item.task ? window.hermitReviewHeader?.verificationStale(item.task) : false })].filter(Boolean);
+  const boxes = [failureBox(item), answerBox(run), mergeBox(item)].filter(Boolean);
   if (!boxes.length) boxes.push(el('p', { class: 'rp-empty', data: { key: 'empty' } }, resultModel.emptyResultText({ agent: true, prompted: Boolean(run?.prompt), working: ['working', 'waiting', 'starting'].includes(item.state) })));
   const host = old ?? el('div', { class: 'rp-result' });
   host.onclick = event => handleRunAct(event, item, () => renderAgentResult(pane, list));

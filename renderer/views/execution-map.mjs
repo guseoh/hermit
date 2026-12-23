@@ -2,7 +2,7 @@
 // topological levels preserving plan order, selected path highlight, observed timing & bottlenecks, and goal verdict.
 import { summarizeRunCost } from '../core/workflow-cost.mjs';
 import { executionPath, analyzeExecutionTiming } from '../core/execution-path.mjs';
-import { evaluateRunGoals } from '../core/goal-verification.mjs';
+import { goalsOf } from '../core/goal-verification.mjs';
 import { MAX_NODES } from '../core/dag.mjs';
 import { durationText } from '../core/time-format.mjs';
 
@@ -66,7 +66,7 @@ export function buildExecutionMapModel(run) {
 
   const timing = analyzeExecutionTiming(nodes, { planOrder: order });
   const cost = summarizeRunCost(nodes.flatMap(n => n.history || []));
-  const goalEval = evaluateRunGoals(run);
+  const goalEval = goalsOf(run);
   const doneCount = nodes.filter(n => n.status === 'done' || n.status === 'skipped').length;
   const blockedCount = nodes.filter(n => n.status === 'blocked' || n.status === 'failed').length;
 

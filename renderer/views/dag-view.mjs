@@ -1,3 +1,4 @@
+import { goalsOf } from '../core/goal-verification.mjs';
 import { showExecutionMap } from './execution-map.mjs';
 // U5-F: DAG 실행 화면.
 // - 오케스트레이션 탭의 'DAG 실행' 칸: 단(levels)별 열에 노드 카드. 선은 그리지 않고 카드 안에 '← a, b'.
@@ -175,7 +176,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const api = dag();
     let primary = null;
     const menu = [];
-    if (run.integration?.status === 'ready') {
+    const goals = goalsOf(run);
+    if (run.integration?.status === 'ready' && goals.goalsConfigured && goals.verdict !== 'satisfied') {
+      // 목표가 남아 있으면 병합 대신 다음에 할 일을 앞에 둔다.
+      const review = goals.failedRequired.length || goals.blockedRequired.length ? null : goals.reviewPending[0];
+      primary = review ? { label: '검토 확인', action: 'approve-goal', run: () => api.approveGoal(run.id, review.id) }
+        : { label: api.checkingGoals(run.id) ? '목표 검사 중' : '목표 검사', action: 'check-goals', run: () => api.checkGoals(run.id) };
+      menu.push(['PR 만들기', () => openCreatePrDialog(run)], ['브랜치만 남기기', () => api.keepBranch(run.id)]);
+    } else if (run.integration?.status === 'ready') {
       primary = { label: '기준 브랜치에 병합', action: 'merge-base', run: event => mergeBase(run, event.currentTarget) };
       menu.push(['PR 만들기', () => openCreatePrDialog(run)], ['브랜치만 남기기', () => api.keepBranch(run.id)]);
     }
@@ -206,6 +214,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     model.progress += ` · 동시 ${run.maxParallel}`;
     const { primary, menu } = cardActions(run);
     const extra = [btn('의존 관계 · 실행 이력', () => showExecutionMap(run, STATUS_TEXT, api.summaryLine), 'ghost')];
+    const goals = run.goals?.length ? goalsOf(run) : null;
+    if (goals) extra.push(el('p', 'run-card-detail', [goals.label, ...goals.items.filter(item => item.status !== 'passed').slice(0, 4).map(item => item.reason)].join(' · ')));
     const conflictNode = run.nodes.find(node => node.status === 'blocked' && node.blockedReason === 'conflict' && node.conflictFiles?.length);
     if (conflictNode) extra.push(el('p', 'run-card-detail', '충돌: ' + conflictNode.conflictFiles.slice(0, 4).join(', ')));
     const scopeNode = run.nodes.find(node => node.status === 'blocked' && node.blockedReason === 'scope' && node.scopeViolations?.length);
@@ -235,6 +245,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       'branch-moved': `작업 폴더가 지금 ${run.baseBranch}가 아닙니다. ${run.baseBranch}로 바꾼 뒤 다시 누르세요.`,
       dirty: '작업 폴더에 커밋하지 않은 변경이 있어 병합하지 않았습니다.',
       conflict: '병합하면 충돌합니다. 통합 브랜치를 남기고 직접 병합하세요.',
+      goals: `아직 병합할 수 없습니다: ${result.label ?? '목표 미확인'}`,
+      'goals-stale': '목표를 확인한 뒤 통합 브랜치가 바뀌었습니다. 다시 검사하세요.',
       'not-ready': '통합 브랜치가 아직 준비되지 않았습니다.'
     }[result.reason];
     if (result.reason === 'base-moved') {

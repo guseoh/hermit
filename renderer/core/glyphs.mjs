@@ -3,9 +3,10 @@
 // 상태 바 사용량이 쓰는 agentMark(.agent-mark)와는 별개 모듈·클래스다.
 
 import { stateName } from './state-names.mjs';
+import { workState } from './work-state.mjs';
 
 export const stateNames = Object.freeze([
-  'starting', 'working', 'progress', 'running', 'waiting', 'question', 'approval', 'confirm', 'failed', 'done', 'blocked', 'idle', 'exited'
+  'starting', 'working', 'progress', 'running', 'waiting', 'question', 'approval', 'confirm', 'failed', 'done', 'blocked', 'disconnected', 'unconfirmed', 'aborted', 'idle', 'exited'
 ]);
 
 const CIRCUMFERENCE = 37.7; // 2 * pi * 6
@@ -18,17 +19,8 @@ export function stateDisplayLabel(displayState) {
   return stateDisplayLabels[displayState] ?? stateDisplayLabels.idle;
 }
 
-// 프로세스가 끝났고 상태가 idle이면 exited, waiting이면 waitKind(question/approval/confirm)로 세분화한다.
-export function glyphState(item) {
-  const st = item?.state || 'idle';
-  if (item?.exited && st === 'idle') return 'exited';
-  if (st === 'waiting') {
-    if (item?.waitKind === 'approval' || item?.waitKind === 'permission') return 'approval';
-    if (item?.waitKind === 'question') return 'question';
-    return 'confirm';
-  }
-  return st;
-}
+// 무엇을 그릴지는 대표 상태(work-state.mjs)가 정한다.
+export const glyphState = item => workState(item).glyph;
 
 // 16x16 viewBox 상태 아이콘 요소 목록([[tag, attrs], ...]). 색은 currentColor 기준.
 // 정제된 Line + Soft-Tint Ring/Dot 체계(1.5px~1.75px 통일, 투박한 신호등 원형 배지 제거).
@@ -117,7 +109,20 @@ export function stateIconNodes(state, { variant = 'solid', value = 0.5 } = {}) {
       ];
     case 'blocked':
       return [
-        ['circle', { cx: '8', cy: '8', r: '6', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.45', 'stroke-dasharray': '2.4 2', ...STROKE_CAPS }],
+        ring,
+        ['path', { d: 'M5.2 8h5.6', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.65', class: 'status-badge-ink-stroke', ...STROKE_CAPS }]
+      ];
+    case 'disconnected':
+      // 끊긴 선: 양쪽 고리와 가운데 틈
+      return [
+        ['path', { d: 'M6.2 4.9H4.7a3.1 3.1 0 0 0 0 6.2h1.5M9.8 4.9h1.5a3.1 3.1 0 0 1 0 6.2H9.8', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.55', ...STROKE_CAPS }],
+        ['path', { d: 'M7.1 6.6 6.4 5M8.9 9.4l.7 1.6', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.2', ...STROKE_CAPS }]
+      ];
+    case 'unconfirmed':
+      return [['circle', { cx: '8', cy: '8', r: '5.4', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-dasharray': '1.6 2.4', ...STROKE_CAPS }]];
+    case 'aborted':
+      return [
+        ['circle', { cx: '8', cy: '8', r: '6', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.45', ...STROKE_CAPS }],
         ['path', { d: 'M6.6 5.8v4.4M9.4 5.8v4.4', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.55', ...STROKE_CAPS }]
       ];
     case 'exited':

@@ -469,7 +469,7 @@ export function collectNeedsYouItems(items = [], dagRuns = []) {
       const kind = node.status === 'blocked' ? 'blocked' : 'failed';
       // 승인은 까닭이 gate일 때뿐이다(F2). 나머지는 까닭과 다음 조치를 함께 보인다.
       const info = kind === 'blocked' ? blockedInfo(node) : null;
-      const badge = !info ? '단계 실패' : info.approval ? '승인' : '단계 멈춤';
+      const badge = !info ? '단계 실패' : info.approval ? '승인' : '단계 막힘';
       out.push({
         key,
         kind,

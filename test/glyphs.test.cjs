@@ -6,9 +6,9 @@ const { pathToFileURL } = require('node:url');
 
 const load = () => import(pathToFileURL(path.join(__dirname, '..', 'renderer', 'core', 'glyphs.mjs')).href);
 
-test('stateIconNodes: 13개 상태(기본 10 + 질문·승인·확인) 모두 비어 있지 않고 허용 태그와 유효 속성만 사용한다', async () => {
+test('stateIconNodes: 16개 상태(기본 10 + 질문·승인·확인 + 끊김·확인 안 됨·중단됨) 모두 비어 있지 않고 허용 태그와 유효 속성만 사용한다', async () => {
   const { stateNames, stateIconNodes } = await load();
-  assert.equal(stateNames.length, 13);
+  assert.equal(stateNames.length, 16);
   for (const req of ['question', 'approval', 'confirm']) {
     assert.ok(stateNames.includes(req), `${req} 상태가 포함되어야 한다`);
   }

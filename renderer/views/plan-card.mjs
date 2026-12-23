@@ -81,6 +81,8 @@ export function renderPlanCard(model, state, handlers) {
   });
   card.append(grid);
 
+  // 전체 결과에 걸 조건. 모두 확인되기 전에는 병합되지 않으므로 승인하기 전에 보인다.
+  if (model.goals?.length) card.append(el('p', 'plan-card-scope', '병합 전 확인: ' + model.goals.join(' · ')));
   const notes = [...model.errors.map(text => ['error', text]), ...model.warnings.map(text => ['warn', text])];
   if (notes.length) {
     const list = el('ul', 'plan-card-notes');

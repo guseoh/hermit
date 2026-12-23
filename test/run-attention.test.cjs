@@ -44,10 +44,10 @@ test('F2: 파이프라인의 승인 대기와 결과 고르기를 작업 중으�
 
 test('F2: 아래쪽 알림은 승인·입력·막힘을 섞어 승인 대기라고 부르지 않는다', async () => {
   const { attentionLabel } = await load('core/run-attention.mjs');
-  const approval = { kind: 'waiting', badge: '승인' }, question = { kind: 'waiting', badge: '질문' }, stuck = { kind: 'blocked', badge: '단계 멈춤' }, failed = { kind: 'failed', badge: '실패' };
+  const approval = { kind: 'waiting', badge: '승인' }, question = { kind: 'waiting', badge: '질문' }, stuck = { kind: 'blocked', badge: '단계 막힘' }, failed = { kind: 'failed', badge: '실패' };
   assert.equal(attentionLabel([approval, approval]).text, '승인 대기 2');
   assert.equal(attentionLabel([question]).text, '입력 대기 1');
-  assert.equal(attentionLabel([stuck]).text, '멈춤 1');
+  assert.equal(attentionLabel([stuck]).text, '막힘 1');
   assert.equal(attentionLabel([approval, stuck, failed]).text, '확인 필요 2');
   assert.deepEqual([attentionLabel([failed]).text, attentionLabel([failed]).tone], ['실패 1', 'failed']);
 });
@@ -57,7 +57,7 @@ test('F2: 기다리는 일에서 승인과 다른 막힘의 이름이 다르다'
   const badge = reason => collectNeedsYouItems([], [dagWith({ status: 'blocked', blockedReason: reason })]).items[0];
   assert.equal(badge('gate').badge, '승인');
   for (const reason of ['conflict', 'uncommitted', 'scope', 'provider-unavailable', null]) {
-    assert.equal(badge(reason).badge, '단계 멈춤');
+    assert.equal(badge(reason).badge, '단계 막힘');
     assert.ok(badge(reason).next, reason);
   }
 });

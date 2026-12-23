@@ -810,19 +810,30 @@ async function treeReport(cwd, base, patch = false) {
   return { tree, files, diff };
 }
 
-async function verifyProfile(shell, cwd, command, expected) {
-  if (typeof command !== 'string' || !command.trim() || command.length > 500 || /[\x00-\x1f]/.test(command)) throw new Error('실행 프로필을 확인하세요.');
+// 검사 대상: 지금 커밋과 작업 트리 지문(커밋하지 않은 변경과 새 파일까지). Git 폴더가 아니면 던진다.
+async function checkTarget(cwd) {
   const { tree } = await treeReport(cwd);
+  const head = (await git(cwd, ['rev-parse', '--verify', '--quiet', 'HEAD']).catch(() => '')).trim();
+  return { tree, head: /^[0-9a-f]{40,64}$/i.test(head) ? head : null };
+}
+
+// 실행 프로필을 돌리고 판정한다. 앞뒤로 대상을 대조하며, 판정 규칙은 renderer/core/check-report.mjs 하나다(설계 5.1).
+async function verifyProfile(shell, cwd, command, expected, { needs = '' } = {}) {
+  if (typeof command !== 'string' || !command.trim() || command.length > 500 || /[\x00-\x1f]/.test(command)) throw new Error('실행 프로필을 확인하세요.');
+  const { judgeCheck, profileVersion } = await import('./renderer/core/check-report.mjs');
+  const before = await checkTarget(cwd);
+  const { tree } = before;
   if (expected && tree !== expected) throw new Error('요청 종료 후 코드가 바뀌었습니다.');
   const start = Date.now();
   const script = "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)\n$ErrorActionPreference='Stop'\ntry {\n" + command +
     "\nif (!$?) { exit 1 }\n} catch { [Console]::Error.WriteLine($_); exit 125 }";
   return new Promise((resolve, reject) => {
     const child = spawn(shell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    // 화면에는 끝 8000자만 보내고, 건수는 더 긴 끝부분에서 읽는다(모듈마다 요약이 따로 나오는 도구가 있다).
     let output = '';
     for (const stream of [child.stdout, child.stderr]) {
       stream.setEncoding('utf8');
-      stream.on('data', chunk => { output = (output + chunk).slice(-8000); });
+      stream.on('data', chunk => { output = (output + chunk).slice(-200000); });
     }
     let timedOut = false;
     const timer = setTimeout(() => {
@@ -830,10 +841,15 @@ async function verifyProfile(shell, cwd, command, expected) {
       if (child.pid) execFile('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => child.kill());
     }, 15 * 60 * 1000);
     child.on('error', error => { clearTimeout(timer); reject(error); });
-    child.on('close', code => {
+    child.on('close', async code => {
       clearTimeout(timer);
-      const result = timedOut || code === null || code === 125 ? '판정 불가' : code === 0 ? '통과' : '실패';
-      resolve({ tree, duration: Date.now() - start, output: timedOut ? output + '\n시간 제한 초과' : output, result });
+      const endedAt = Date.now();
+      // 끝난 뒤 대상을 읽지 못하면 null이고, 통과로 적지 않는다.
+      const after = await checkTarget(cwd).catch(() => null);
+      const verdict = judgeCheck({ exitCode: code, timedOut, before, after, output, command, needs });
+      const tail = output.slice(-8000);
+      resolve({ tree, treeAfter: after?.tree ?? null, head: before.head, headAfter: after?.head ?? null, startedAt: start, endedAt, duration: endedAt - start,
+        exitCode: code, profileVersion: profileVersion(command, needs), output: timedOut ? tail + '\n시간 제한 초과' : tail, ...verdict });
     });
   });
 }

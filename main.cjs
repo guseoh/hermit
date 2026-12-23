@@ -875,7 +875,7 @@ app.whenReady().then(() => {
     return { editor: editor.name };
   });
   handle('tree-report', (cwd, base, patch) => changes.treeReport(cwd, base, patch));
-  handle('verify-profile', (cwd, command, expected) => changes.verifyProfile(shellExe, cwd, command, expected));
+  handle('verify-profile', (cwd, command, expected, options) => changes.verifyProfile(shellExe, cwd, command, expected, { needs: options?.needs === 'tests' ? 'tests' : '' }));
   handle('git-status', (cwd, selected) => changes.status(cwd, selected));
   handle('git-watch', cwd => gitWatcher.watch(cwd));
   handle('git-list-files', cwd => changes.listFiles(cwd));

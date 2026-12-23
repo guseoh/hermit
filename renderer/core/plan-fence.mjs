@@ -53,10 +53,12 @@ export function parsePlanFence(text) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return { ok: false, error: '계획은 JSON 객체여야 합니다.', raw };
   if (data.version !== undefined && data.version !== 1) return { ok: false, error: '지원하지 않는 계획 버전입니다: ' + String(data.version).slice(0, 20), raw };
   if (!Array.isArray(data.nodes)) return { ok: false, error: '계획에 nodes 배열이 없습니다.', raw };
+  if (data.goals !== undefined && !Array.isArray(data.goals)) return { ok: false, error: '계획의 goals는 배열이어야 합니다.', raw };
   const plan = {
     version: 1,
     goal: String(data.goal ?? '').trim().slice(0, 2000),
     ...(Number.isInteger(data.maxParallel) ? { maxParallel: data.maxParallel } : {}),
+    ...(data.goals?.length ? { goals: data.goals } : {}),
     nodes: data.nodes
   };
   return { ok: true, plan, raw, hash: planHash(plan) };
@@ -89,6 +91,7 @@ export function leadInstructions({ providers = [], profiles = [], roles = [] } =
     '- 각 노드는 자기 worktree에서 일하고 끝나기 전에 커밋한다. 리뷰·분석만 하는 노드는 scope.write를 빈 배열로 둔다.',
     `쓸 수 있는 CLI: ${list(providers)}`,
     '필수 검사에는 verify.required=true와 사용 가능한 verify.profile을 함께 지정한다. 필수 검사 노드는 건너뛸 수 없다.',
+    '전체 결과에 걸 조건은 goals에 적는다(없으면 생략): {"id":"tests","type":"profilePassed","profile":"단위 테스트"}, {"id":"doc","type":"artifactExists","path":"docs/api.md"}, {"id":"look","type":"manualReview","prompt":"화면 확인"}. 셸 명령은 적을 수 없다. 모두 확인되기 전에는 병합되지 않는다.',
     `실행 프로필(verify.profile에 쓸 수 있는 이름): ${list(profiles)}`,
     `역할(role): ${list(roles.map(role => role.id + (role.title ? `(${role.title})` : '')))}`
   ].join('\n');

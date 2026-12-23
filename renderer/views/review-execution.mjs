@@ -783,7 +783,7 @@ function drawRun({ pane, item, live, model, body, cwd, rows }) {
     if (folderBox.dataset.seen !== undefined && folderBox.dataset.seen !== seen) folderBox.querySelector('h3 button')?.click();
     folderBox.dataset.seen = seen;
   }
-  nodes.push(mergeBox(item, { stale: item.task ? window.hermitReviewHeader?.verificationStale(item.task) : false }));
+  nodes.push(mergeBox(item));
   if (!live?.prompt && !live?.tools?.length && !model) {
     const empty = el('p', item.agent === 'shell' ? '셸입니다. 실행한 명령은 결과 탭에 쌓입니다.' : item.agent === 'agy' ? '이 CLI는 대화 기록을 남기지 않아 요청과 도구를 보여 줄 수 없습니다.' : '터미널에 요청을 보내면 요청과 한 일이 여기에 보입니다.');
     empty.className = 'rp-empty';

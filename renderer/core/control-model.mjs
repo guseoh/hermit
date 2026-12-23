@@ -97,7 +97,7 @@ export function stepTime(step, now = Date.now()) {
 }
 
 export function controlCounts(items) {
-  const counts = { waiting: 0, working: 0, failed: 0 };
+  const counts = { waiting: 0, blocked: 0, unconfirmed: 0, working: 0, failed: 0 };
   for (const item of items) { const state = statusOf(item); if (state in counts) counts[state]++; }
   return counts;
 }

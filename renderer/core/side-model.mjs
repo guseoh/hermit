@@ -6,6 +6,7 @@ import { stateName, waitName } from './state-names.mjs';
 import { isDismissed } from './run-attention.mjs';
 import { spanText } from './time-format.mjs';
 import { nameFromPrompt } from './work-name.mjs';
+import { statusGroups, statusOf, workState } from './work-state.mjs';
 
 export const LANE_WINDOW_MS = 60 * 60 * 1000;
 const RANK = { idle: 0, work: 1, done: 2, wait: 3, fail: 4 };
@@ -89,6 +90,8 @@ export function askText(item, run = null) {
 
 export function nowText(item, run = null) {
   if (!item) return '';
+  const { reason } = workState(item);
+  if (reason) return reason;
   if (item.state === 'waiting') return askText(item, run);
   if (item.state === 'failed') return item.detectedSummary || (Number.isInteger(item.exitCode) && item.exitCode !== 0 ? `종료 코드 ${item.exitCode}` : item.text || stateName('failed'));
   if (item.agent === 'shell') return item.commandRunning?.text || (item.lastResult?.command ?? '');
@@ -139,11 +142,7 @@ export function moveKey(keys, key, target, after = false) {
   return rest;
 }
 
-export const statusGroups = [
-  { id: 'waiting', title: '기다림' }, { id: 'failed', title: '실패' }, { id: 'done', title: '완료' },
-  { id: 'working', title: '작업 중' }, { id: 'idle', title: '유휴' }
-];
-export const statusOf = item => (item.state === 'running' || item.state === 'starting' ? 'working' : statusGroups.some(group => group.id === item.state) ? item.state : 'idle');
+export { statusGroups, statusOf };
 
 // 사람이 필요한 순서. held(직전 묶음)가 있으면 그 자리를 지킨다: 마우스나 포커스가 목록에 있는 동안 줄이 달아나지 않게.
 export function groupByStatus(items, held = null) {

@@ -12,7 +12,11 @@ export const STATE_NAMES = Object.freeze({
   input: '입력 대기',
   done: '완료',
   failed: '실패',
-  blocked: '멈춤',
+  blocked: '막힘',        // 충돌·미커밋·범위 위반처럼 사람이 풀어야 하는 것
+  disconnected: '끊김',   // 실행 도중 앱이 닫히거나 연결이 끊긴 것
+  unconfirmed: '확인 안 됨', // 아직 일하는지 알 근거가 부족한 것
+  aborted: '중단됨',
+  checking: '검사 중',
   exited: '종료됨'
 });
 
@@ -30,19 +34,12 @@ export function isApprovalWait(waitKind) { return waitKind === 'approval' || wai
 
 export function waitName(waitKind) { return isApprovalWait(waitKind) ? STATE_NAMES.approval : STATE_NAMES.input; }
 
-// 터미널·채팅 항목 하나의 이름. 기다리는 까닭과 종료까지 본다.
-export function itemStateName(item) {
-  if (item?.state === 'waiting') return waitName(item.waitKind);
-  if (item?.exited && (!item.state || item.state === 'idle')) return STATE_NAMES.exited;
-  return stateName(item?.state);
-}
-
 // 파이프라인·DAG의 단계와 실행. 세션과 뜻이 같은 상태는 같은 이름을 쓰고, 단계에만 있는 상태만 더한다.
 export const STEP_NAMES = Object.freeze({
   pending: '시작 전',
   ready: '시작 전',
   running: STATE_NAMES.working,
-  verifying: '검사 중',
+  verifying: STATE_NAMES.checking,
   choosing: STATE_NAMES.input,
   awaiting_gate: STATE_NAMES.approval,
   awaiting_choice: STATE_NAMES.input,
@@ -52,10 +49,10 @@ export const STEP_NAMES = Object.freeze({
   done: STATE_NAMES.done,
   failed: STATE_NAMES.failed,
   skipped: '건너뜀',
-  aborted: '중단됨',
-  interrupted: '끊김'
+  aborted: STATE_NAMES.aborted,
+  interrupted: STATE_NAMES.disconnected
 });
 
 export function stepName(status) { return STEP_NAMES[status] ?? String(status ?? ''); }
 
-if (typeof window !== 'undefined') window.hermitStateNames = { STATE_NAMES, STEP_NAMES, stateKey, stateName, waitName, isApprovalWait, itemStateName, stepName };
+if (typeof window !== 'undefined') window.hermitStateNames = { STATE_NAMES, STEP_NAMES, stateKey, stateName, waitName, isApprovalWait, stepName };

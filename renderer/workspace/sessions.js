@@ -443,7 +443,7 @@ api.onRunUpdate((run, change) => {
   // 실행만 시작됐거나(턴 신호 없음) 같은 상태가 다시 온 것이면 바꿀 것이 없다.
   if (!hookState || !change?.changed) return;
   pane.hookState = hookState;
-  setPaneBadge(pane, launcherName(run.agent, true) + ' · ' + window.hermitStateNames.itemStateName({ state: hookState, waitKind: run.waitKind }), hookState === 'waiting' ? 'attention' : hookState === 'failed' ? 'error' : 'info');
+  setPaneBadge(pane, launcherName(run.agent, true) + ' · ' + window.hermitWorkState.workStateName({ state: hookState, waitKind: run.waitKind }), hookState === 'waiting' ? 'attention' : hookState === 'failed' ? 'error' : 'info');
   const label = (task?.name ?? pane.tab?.name ?? '터미널') + ' · ' + launcherName(run.agent);
   if (task) {
     // Codex는 첫 턴이 끝날 때 thread ID를 알려 준다. 다음에 이 작업을 열면 codex resume으로 이어 간다.

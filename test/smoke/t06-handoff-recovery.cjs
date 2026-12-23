@@ -29,7 +29,8 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, profi
       const board = openAgentsBoard();
       renderAgentsBoard();
       const failedLane = board.host.querySelector('[data-agent-lane="failed"]');
-      const card = [...failedLane.querySelectorAll('.agent-board-card')].find(node => node.textContent.includes(target.name));
+      // 인계받은 작업은 원본의 이름을 이어 쓰므로(F9) 이름이 아니라 작업 식별자로 찾는다.
+      const card = [...failedLane.querySelectorAll('.agent-board-card')].find(node => node.dataset.taskId === target.id);
       const notice = recentNotices.find(n => n.key === 'handoff:' + target.id);
       return {
         rows: items.map(item => [item.state, item.text, item.handoff?.state]),

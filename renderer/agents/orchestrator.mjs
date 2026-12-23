@@ -12,6 +12,7 @@ import { PROVIDERS, pickFallbackProvider, providerRemainingPercent } from './quo
 import { buildContract, formatContract, contractRequest } from './handoff-contract.mjs';
 import { loadPolicy, stepFallback } from '../core/agent-policy.mjs';
 import { noteLateResult, normalizeLateResults, verifyResult } from './verify-result.mjs';
+import { CHECK_REASONS, countText } from '../core/check-report.mjs';
 import { attemptId } from '../core/ids.mjs';
 import { agentOutcome } from '../core/step-end.mjs';
 import { STEP_NAMES, stepName } from '../core/state-names.mjs';
@@ -188,6 +189,9 @@ function normalizeVerifyEvidence(raw) {
     verdict: ['통과', '실패', '판정 불가', '건너뜀'].includes(raw.verdict) ? raw.verdict : '판정 불가',
     duration: Number.isFinite(raw.duration) ? raw.duration : 0,
     changedDuringRun: raw.changedDuringRun === true,
+    ...(typeof raw.reason === 'string' && Object.hasOwn(CHECK_REASONS, raw.reason) ? { reason: raw.reason } : {}),
+    ...(raw.counts && ['total', 'failed', 'skipped', 'ran'].every(key => Number.isInteger(raw.counts[key])) ? { counts: { total: raw.counts.total, failed: raw.counts.failed, skipped: raw.counts.skipped, ran: raw.counts.ran } } : {}),
+    ...(Number.isInteger(raw.exitCode) ? { exitCode: raw.exitCode } : {}),
     stale: raw.stale === true
   };
 }
@@ -1027,7 +1031,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const before = await evidenceOf(run.cwd);
     if (run.status!=='running' || run.currentIndex!==index || step.attempts!==attempt) return;
     let result;
-    try { result = await api.verifyProfile(run.cwd, step.command); }
+    try { result = await api.verifyProfile(run.cwd, step.command, undefined, { needs: window.runProfileNeeds?.(run.cwd, step.command) }); }
     catch (error) { result = { result: '판정 불가', output: window.ipcMessage?.(error) ?? String(error?.message ?? error) }; }
     // 그 사이 중단·다시 실행되었으면 지금 상태는 바꾸지 않고 이력에만 붙인다(D2: 늦게 도착한 이전 시도 결과).
     if (run.currentIndex !== index || run.status !== 'running' || step.status !== 'running' || step.attempts !== attempt) {
@@ -1045,15 +1049,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const name = step.profileName || step.command;
     step.evidence = before ? normalizeVerifyEvidence({
       ...before, command: step.command, verdict: result.result, duration: result.duration,
-      changedDuringRun: !!(after && after.tree !== before.tree)
+      changedDuringRun: result.changed === true || !!(after && after.tree !== before.tree), reason: result.reason, counts: result.counts, exitCode: result.exitCode
     }) : null;
-    const proof = step.evidence ? ` · ${formatEvidence(step.evidence)}${step.evidence.changedDuringRun ? ' · 실행 중 파일이 바뀜' : ''}` : ' · 검증 근거를 남기지 못함(Git 폴더가 아님)';
+    const why = [CHECK_REASONS[result.reason], countText(result.counts)].filter(Boolean).map(part => ' · ' + part).join('');
+    const proof = step.evidence ? ` · ${formatEvidence(step.evidence)}` : ' · 검증 근거를 남기지 못함(Git 폴더가 아님)';
     await handleStepCompletion(record, {
       ok: result.result === '통과',
       verdict: result.result,
       output: result.output,
-      summary: `${name}: ${result.result}${seconds}${proof}`,
-      error: result.result === '통과' ? '' : `${name}: ${result.result}`
+      summary: `${name}: ${result.result}${seconds}${why}${proof}`,
+      error: result.result === '통과' ? '' : `${name}: ${result.result}${why}`
     });
   }
 

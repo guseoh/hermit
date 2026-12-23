@@ -110,7 +110,7 @@ function chatItems() {
       agent: info.provider || tab.provider || 'custom',
       project: projectFolder ? projectNameOf(projectFolder) : '', projectFolder,
       branch: info.branch || head?.branch || '', location: terminalLocation(tab), name: tab.name || '',
-      state: status.state, waitKind: status.waitKind ?? null, text: window.hermitStateNames.itemStateName(status),
+      state: status.state, waitKind: status.waitKind ?? null, text: window.hermitWorkState.workStateName(status),
       since: status.since ?? null, timeKind: status.state === 'working' || status.state === 'waiting' ? 'elapsed' : 'activity',
       waitingSince: status.state === 'waiting' ? status.since ?? null : null,
       unseen: Boolean(status.unseen), signalAt: status.since ?? 0
@@ -140,6 +140,19 @@ function stepOfTask(taskId) {
   const flow = window.hermitOrchestrator?.runForTask?.(taskId);
   const step = flow?.run?.steps?.[flow.stepIndex];
   return step ? { key: flow.run.id + ':' + step.id, status: flow.run.status === 'interrupted' ? 'interrupted' : step.status } : null;
+}
+// 이 작업이 맡은 단계의 사실(대표 상태가 읽는다). 닫은 끊김과 끝난 실행의 실패는 더 알리지 않는다.
+function stepFactsOf(taskId) {
+  const attention = window.hermitRunAttention;
+  const dag = window.hermitDag?.nodeForTask?.(taskId);
+  if (dag?.node) {
+    const blocked = dag.node.status === 'blocked' ? attention.blockedInfo(dag.node) : null;
+    return { status: dag.run.status === 'aborted' ? 'aborted' : dag.node.status, approval: Boolean(blocked?.approval), reason: blocked?.label ?? (dag.node.status === 'failed' ? String(dag.node.error ?? '').split('\n', 1)[0].slice(0, 120) : '') };
+  }
+  const flow = window.hermitOrchestrator?.runForTask?.(taskId), step = flow?.run?.steps?.[flow.stepIndex];
+  if (!step) return null;
+  if (flow.run.status === 'interrupted' && flow.stepIndex === flow.run.currentIndex) return attention.canDismiss(flow.run) ? { status: 'interrupted', reason: attention.runSummary(flow.run).text } : null;
+  return { status: step.status, approval: false, reason: step.status === 'failed' ? String(step.error ?? '').split('\n', 1)[0].slice(0, 120) : '' };
 }
 function readPaneItem(pane) {
   const model = window.hermitTerminalModel;
@@ -174,6 +187,11 @@ function readPaneItem(pane) {
     waitingSince,
     detectedSummary: pane.detectedSummary || run?.waitDetail || run?.detail || '',
     runStatus: run?.status,
+    step: task ? stepFactsOf(task.id) : null,
+    checking: Boolean(task && window.hermitReviewHeader?.isChecking?.(task.id)),
+    outputAt: pane.lastOutputAt ?? 0,
+    screenBusy: Boolean(pane.screenBusy),
+    openTool: Boolean(run?.tools?.some(tool => !tool.done)),
     evidenceSource: (task ? state?.tuiState : pane.hookState) ? 'hook' : (pane.detectedState ? 'screen' : (run?.status === 'running' ? 'process' : 'none')),
     confidence: (task ? state?.tuiState : pane.hookState) ? 'authoritative' : (pane.detectedState ? 'inferred' : (run?.status === 'running' ? 'observed' : 'unknown')),
     providerCaps: window.hermitSessionState?.getProviderCapabilities?.(paneAgent(pane)) ?? null,

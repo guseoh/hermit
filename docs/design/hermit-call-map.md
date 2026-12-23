@@ -61,7 +61,7 @@
 
 <!-- call-map:begin (scripts/call-map.cjs가 생성 · 손으로 고치지 않는다) -->
 
-### IPC 채널 279개
+### IPC 채널 280개
 
 |채널|종류|preload API|메인 처리|메인 발신|렌더러 호출처|
 |---|---|---|---|---|---|
@@ -125,6 +125,7 @@
 |`conversation-save`|invoke|conversationSave|main/ipc/conversations.cjs|—|renderer/views/chat-tab.mjs|
 |`copy`|invoke|copy|main.cjs|—|panels.js, renderer.js, renderer/core/chat-bridge.mjs, renderer/core/markdown.mjs 외 24|
 |`dag-fetch-pr-head`|invoke|dagFetchPrHead|main/ipc/dag.cjs|—|renderer/views/pr-links.mjs|
+|`dag-goal-artifacts`|invoke|dagGoalArtifacts|main/ipc/dag.cjs|—|renderer/agents/dag-runner.mjs|
 |`dag-inspect-merge`|invoke|dagInspectMerge|main/ipc/dag.cjs|—|renderer/agents/dag-runner.mjs|
 |`dag-integrate`|invoke|dagIntegrate|main/ipc/dag.cjs|—|renderer/agents/dag-runner.mjs|
 |`dag-merge-base`|invoke|dagMergeBase|main/ipc/dag.cjs|—|renderer/agents/dag-runner.mjs|
@@ -338,7 +339,7 @@
 |`update-test-state`|invoke|setUpdateTestState|main/ipc/updates.cjs|—|—|
 |`verify-profile`|invoke|verifyProfile|main.cjs|—|renderer/agents/dag-runner.mjs, renderer/agents/orchestrator.mjs, renderer/views/compare.mjs, renderer/views/records.mjs 외 2|
 |`window-chrome-set`|invoke|windowChromeSet|main/ipc/window-chrome.cjs|—|renderer/core/ricing.mjs|
-|`work-evidence`|invoke|workEvidence|main/ipc/work-evidence.cjs|—|renderer/agents/orchestrator.mjs, renderer/views/artifacts.mjs, renderer/views/compare.mjs, renderer/views/review-header.mjs|
+|`work-evidence`|invoke|workEvidence|main/ipc/work-evidence.cjs|—|renderer/agents/dag-runner.mjs, renderer/agents/orchestrator.mjs, renderer/views/artifacts.mjs, renderer/views/compare.mjs 외 1|
 |`worktree-hooks-preremove`|invoke|worktreeHooksPreRemove|main/ipc/worktree-setup.cjs|—|renderer/git/worktree-table.mjs, renderer/views/worktree-setup.mjs|
 |`worktree-hooks-read`|invoke|worktreeHooksRead|main/ipc/worktree-setup.cjs|—|renderer/views/worktree-setup.mjs|
 |`worktree-readiness`|invoke|worktreeReadiness|main/ipc/review-scope.cjs|—|renderer/views/review-header.mjs, renderer/views/worktree-setup.mjs|

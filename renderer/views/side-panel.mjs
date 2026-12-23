@@ -10,6 +10,7 @@ import { sameFolderWorking } from '../core/control-model.mjs';
 import { createBroadcast } from './broadcast.mjs';
 import { ciTag } from '../core/pull-model.mjs';
 import { lineCountText, summaryOf } from '../core/review-rules.mjs';
+import { countedGroups, workStateText } from '../core/work-state.mjs';
 
 export const sidePrefsKey = 'hermit-side-v1';
 
@@ -82,8 +83,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   function when(item, { now = Date.now() } = {}) {
     const state = statusOf(item);
     const at = state === 'waiting' ? item.waitingSince ?? item.since : item.since;
-    const time = Number.isFinite(at) ? spanText(now - at, { ago: state === 'done' || state === 'idle' || state === 'failed' }) : '';
-    const name = item.exited && state === 'idle' ? window.hermitStateNames.STATE_NAMES.exited : window.hermitStateNames.itemStateName(item);
+    const time = Number.isFinite(at) ? spanText(now - at, { ago: state !== 'waiting' && state !== 'working' && state !== 'unconfirmed' }) : '';
+    const name = workStateText(item);
     return { state, name, time };
   }
   function whenEl(item) {
@@ -98,7 +99,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const files = run?.files?.length ?? 0;
     if (files) parts.push(el('span', {}, '파일 ' + files));
     const check = item.task?.verification;
-    if (check?.result) parts.push(el('span', { data: { tone: check.result === '통과' ? 'done' : check.result === '실패' ? 'failed' : null } }, `${check.profile || '검증'} ${check.result}`));
+    if (check?.result) {
+      const verdict = window.hermitReviewHeader?.checkOf(item.task) ?? { state: 'unknown', label: '확인 불가' };
+      parts.push(el('span', { data: { tone: { passed: 'done', failed: 'failed' }[verdict.state] ?? null }, title: verdict.detail }, `${check.profile || '검증'} ${verdict.label}`));
+    }
     const context = window.hermitAgentStrip?.formatStripContext?.(item.session);
     if (context?.pct != null) parts.push(el('span', { data: { tone: context.level === 'ok' ? null : context.level === 'crit' ? 'failed' : 'waiting' } }, '컨텍스트 ' + context.shortLabel));
     if (item.agent === 'shell' && item.lastResult) parts.push(el('span', { data: { tone: item.lastResult.ok === false ? 'failed' : null } }, '종료 코드 ' + (item.lastResult.exitCode ?? (item.lastResult.ok === false ? 1 : 0))));
@@ -285,7 +289,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (group.folder && !folded) summaries.request(group.folder, { expanded: true });
     const summary = group.folder ? summaries.get(group.folder) : null;
     const branch = head?.branch || summary?.branch || '';
-    const counts = ['waiting', 'failed', 'working', 'done'].map(state => [state, group.items.filter(item => statusOf(item) === state).length]).filter(([, count]) => count);
+    const counts = countedGroups.map(state => [state, group.items.filter(item => statusOf(item) === state).length]).filter(([, count]) => count);
     const tags = !folded && group.items.length ? [branch ? el('span', { class: 'sn-tag', title: '브랜치 ' + branch + (summary?.hasUpstream && (summary.ahead || summary.behind) ? `\n앞섬 ${summary.ahead} · 뒤처짐 ${summary.behind}` : '') }, icon('branch'), el('span', {}, branch)) : null, sharedTag(group), prTag(group)].filter(Boolean) : [];
     const body = bundle(folded ? [] : group.items, { idleKey: group.metaKey, dense: false, filtering });
     const todos = folded || filtering ? [] : todoNodes(group);
@@ -431,7 +435,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       el('button', { class: 'sr-need', data: { key: 'need', act: 'rail-open', tone: entries.length ? (entries.every(entry => entry.kind === 'failed') ? 'failed' : 'waiting') : null }, title: entries.length ? `기다리는 일 ${entries.length}` : '작업 목록 펼치기', 'aria-label': entries.length ? `기다리는 일 ${entries.length}, 목록 펼치기` : '작업 목록 펼치기' },
         icon(entries.length ? 'shield-alert' : 'list'), entries.length ? el('b', {}, String(entries.length)) : null),
       ...groups.map(group => {
-        const top = ['waiting', 'failed', 'working', 'done'].find(state => group.items.some(item => statusOf(item) === state));
+        const top = countedGroups.find(state => group.items.some(item => statusOf(item) === state));
         return el('button', { class: 'sr-proj', data: { key: 'p:' + group.metaKey, act: 'rail-open', project: group.metaKey, active: group.items.some(isCurrent) || null }, title: `${group.label} · 터미널 ${group.items.length}`, 'aria-label': `${group.label}, 터미널 ${group.items.length}` },
           tile(group.metaKey, group.label), top ? el('i', { data: { state: top } }) : null);
       }),

@@ -28,7 +28,7 @@ module.exports = async ({ evaluate, command, waitFor, shot, assert, fixtures }) 
     assert.ok((await buttons('끊긴 로그인 수정')).includes('닫기'));
     assert.match(await evaluate(`document.getElementById('status-attention').innerText`), /^확인 필요 \d+/);
     await shot('zz-run-attention');
-    await evaluate(`hermitControl.open(); 0`);
+    await evaluate(`hermitControl.open({ view: 'flow' }); 0`);
     await waitFor(() => evaluate(`document.querySelector('.ct-run')?.closest('.workspace-content, body').innerText.includes('끊긴 로그인 수정')`), 'interrupted run in control');
     await shot('zz-run-attention-control');
 

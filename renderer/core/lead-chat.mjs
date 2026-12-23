@@ -2,6 +2,7 @@
 // - 첫 턴 앞에 리드 지시를 붙이고, 아직 모델에 넘기지 않은 스레드 결과를 다음 턴 앞 블록으로 붙인다.
 // - 노드 결과는 대화에 시스템 턴(role: 'system')으로 남긴다. 모델에는 보내지 않는다.
 // - 계획 카드가 그릴 모양(단별 노드 줄, 오류·경고)을 만든다.
+import { goalText } from './goal-verification.mjs';
 import { parsePlanFence } from './plan-fence.mjs';
 import { validatePlan, normalizeNode } from './dag.mjs';
 
@@ -155,6 +156,7 @@ export function planCardModel(text, ctx = {}, overrides = {}) {
     errors: checked.errors.filter(error => !error.nodeId || !byId.has(error.nodeId)).map(error => error.text),
     nodeErrors: checked.errors.filter(error => error.nodeId && byId.has(error.nodeId)).length,
     warnings: checked.warnings.map(warning => (warning.nodeId ? `${warning.nodeId}: ` : '') + warning.text),
+    goals: checked.goals.map(goalText),
     count: checked.nodes.length
   };
 }

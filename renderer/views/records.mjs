@@ -151,7 +151,7 @@ function createView(area) {
       for (const profile of item.last ? loadToolSettings(runProfilesKey)[terminalFolderKey(owner?.worktree?.root ?? '')] ?? [] : []) {
         const run = lineBtn(profile.name + ' 검증', async () => {
           run.disabled = true;
-          try { const result = await api.verifyProfile(owner.cwd, profile.command, ref.tree); ref.verification = profile.name + ' · ' + result.result; persist(); rebuild({ keep: true }); show({ ...item }); }
+          try { const result = await api.verifyProfile(owner.cwd, profile.command, ref.tree, { needs: profile.needs }); ref.verification = [profile.name, result.result, window.hermitCheck.CHECK_REASONS[result.reason]].filter(Boolean).join(' · '); persist(); rebuild({ keep: true }); show({ ...item }); }
           catch (error) { window.report(error); } finally { run.disabled = false; }
         });
         acts.push(run);

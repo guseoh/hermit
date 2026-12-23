@@ -292,7 +292,7 @@ function timeAgo(time) { return window.hermitTime.compactAge(time); }
 
 function taskStatus(state) {
   const names = window.hermitStateNames;
-  if (['working', 'waiting', 'done', 'failed'].includes(state.tuiState)) return names.itemStateName({ state: state.tuiState, waitKind: state.waitingKind ?? liveRuns.get(state.pane?.runId)?.waitKind });
+  if (['working', 'waiting', 'done', 'failed'].includes(state.tuiState)) return window.hermitWorkState.workStateName({ state: state.tuiState, waitKind: state.waitingKind ?? liveRuns.get(state.pane?.runId)?.waitKind });
   if (state.prFeedback) return 'PR 피드백';
   if (state.pane?.exited) return names.STATE_NAMES.exited;
   return '';

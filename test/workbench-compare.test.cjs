@@ -44,6 +44,13 @@ test('공통 기준 커밋, worktree별 파일과 검증 결과를 연결한다'
     ]);
     assert.deepEqual([failed.result, passed.result, unknown.result], ['실패', '통과', '판정 불가']);
     assert.equal(failed.tree, report.tree);
+    // 검사하는 동안 파일이 바뀌면 종료 코드가 0이어도 통과가 아니고, 시험이 0건이어도 통과가 아니다.
+    assert.deepEqual([passed.changed, passed.treeAfter, passed.exitCode], [false, passed.tree, 0]);
+    const touched = await changes.verifyProfile(shell, b.path, "Set-Content touched.txt 'x'");
+    assert.deepEqual([touched.result, touched.reason, touched.changed], ['판정 불가', 'changed', true]);
+    assert.notEqual(touched.tree, touched.treeAfter);
+    const empty = await changes.verifyProfile(shell, b.path, "'# tests 0'", undefined, { needs: 'tests' });
+    assert.deepEqual([empty.result, empty.reason, empty.counts.ran], ['판정 불가', 'no-tests', 0]);
     await fs.writeFile(path.join(a.path, 'file.txt'), 'updated');
     assert.notEqual((await changes.treeReport(a.path)).tree, failed.tree);
     await assert.rejects(changes.verifyProfile(shell, a.path, command, failed.tree), /코드가 바뀌었습니다/);
