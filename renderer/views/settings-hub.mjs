@@ -234,6 +234,7 @@ function buildAppearancePane() {
     const chromeFontSeg = segmented('UI 크롬 글꼴', [['sans', '산세리프'], ['mono', '고정폭']], ricing().chromeFont, v => setR({ chromeFont: v }));
     const uiZoomSeg = segmented('앱 UI 배율', [['85', '85%'], ['90', '90%'], ['100', '100%'], ['110', '110%'], ['125', '125%']], String(ricing().uiZoom), v => setR({ uiZoom: Number(v) }));
     const uiDensitySeg = segmented('UI 밀도', [['compact', '컴팩트'], ['normal', '기본'], ['relaxed', '여유']], ricing().uiDensity, v => setR({ uiDensity: v }));
+    const uiModeSeg = segmented('화면 구성', [['next', '새 화면'], ['classic', '이전 화면']], window.hermitUi?.get() ?? 'next', v => { window.hermitUi?.set(v); syncUiRows(); });
     const gapSeg = segmented('패인 간격', [['0', '0px'], ['4', '4px'], ['6', '6px'], ['8', '8px']], String(ricing().paneGap), v => setR({ paneGap: Number(v) }));
     const borderSeg = segmented('패인 테두리', [['line', '실선'], ['box', '직각'], ['rounded', '둥근'], ['glow', '광채'], ['tui-frame', 'TUI']], ricing().borderStyle, v => setR({ borderStyle: v }));
     const textureSeg = segmented('캔버스 텍스처', [['none', '없음'], ['dot-grid', '도트'], ['scanline', '주사선'], ['ambient-glow', '글로우']], ricing().canvasTexture, v => setR({ canvasTexture: v }));
@@ -427,17 +428,23 @@ function buildAppearancePane() {
     const resetRicing = el('button', 'ghost', '꾸미기 기본값');
     resetRicing.type = 'button';
     resetRicing.onclick = () => { window.hermitRicing.reset(); syncRicingControls(); };
+    // 이전 화면에만 있는 두 줄(패널 머리·Recap 바)은 새 화면에서 뜻이 없어 숨긴다.
+    const contextRow = row('패널 머리', '한 줄(기본)은 탭 줄 오른쪽에 브랜치와 터미널·채팅·분할 같은 도구를 둡니다. 두 줄은 탭 줄 아래에 폴더·브랜치·도구 줄을 따로 둡니다.', contextSeg);
+    const recapRow = row('패인 Recap / Action Required 바', '승인 대기·실패 또는 턴 완료 요약을 agent-strip 바로 위에 표시합니다.', recapSeg);
+    const syncUiRows = () => { contextRow.hidden = recapRow.hidden = Boolean(window.hermitUi?.isNext()); };
+    syncUiRows();
     const ricingCard = card(el('span', '', '터미널 꾸미기 & 아이콘 (Ricing Studio)'),
+      row('화면 구성', '새 화면은 왼쪽 작업 목록, 패널 머리, 오른쪽 실행 기록을 새로 짠 구성입니다. 이전 화면으로 돌려도 작업과 설정은 그대로입니다.', uiModeSeg),
       row('면 세트', '바탕·사이드바·패널 면 색입니다. 스킴 따르기는 터미널 컬러 스킴에서 면을 뽑습니다. 강조색(색 세트)과 따로 고릅니다.', surfaceSeg),
       row('UI 크롬 글꼴', '사이드바·탭·버튼 글꼴을 깔끔한 산세리프 또는 터미널 고정폭으로 전환합니다.', chromeFontSeg),
       row('앱 UI 전체 배율', '사이드바·패널·탭 전체 크기를 조절합니다 (85%~125%).', uiZoomSeg),
       row('UI 밀도', '목록 행 높이와 여백 밀도를 조절합니다.', uiDensitySeg),
       row('패인 간격', '분할된 터미널 패인 사이의 여백.', gapSeg),
       row('패인 테두리 스타일', '활성 패인 강조 및 모서리 조형.', borderSeg),
-      row('패널 머리', '한 줄(기본)은 탭 줄 오른쪽에 브랜치와 터미널·채팅·분할 같은 도구를 둡니다. 두 줄은 탭 줄 아래에 폴더·브랜치·도구 줄을 따로 둡니다.', contextSeg),
+      contextRow,
       row('상태 움직임', '작업 중·승인 대기·안 본 완료 표시와 메뉴 열림에만 움직임을 씁니다. Windows의 애니메이션 끄기 설정을 따릅니다.', motionToggle),
       row('하단 상태줄 스킨', '상태줄 항목 전체의 모양: 세로 선, Powerline 화살표, 괄호, 알약.', statusSeg),
-      row('패인 Recap / Action Required 바', '승인 대기·실패 또는 턴 완료 요약을 agent-strip 바로 위에 표시합니다.', recapSeg),
+      recapRow,
       advanced(
         row('타이틀바 엠블럼', '왼쪽 상단 시그니처 아이콘 스타일.', emblemSel),
         row('UI 아이콘 팩', '깨짐 없는 직선 벡터 SVG(기본), Nerd Font 글리프, 또는 순수 ASCII 기호.', iconPackSeg),

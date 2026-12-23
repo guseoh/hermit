@@ -68,8 +68,8 @@ test('아래로 나눈 패널의 탭 줄은 창 끌기 영역이 아니다', () 
   assert.doesNotMatch(shell, /\.panel-split\.horizontal/, '없는 클래스(.panel-split)로 쓴 선택자는 적용되지 않는다');
 });
 
-test('활성 탭 밑줄·포커스 표시는 shell.css 한 곳에서만 정하고, 탭 줄 전체 밑줄은 없다', () => {
-  const others = allCss.filter(([name, text]) => name !== 'renderer/styles/shell.css' &&
+test('활성 탭 밑줄·포커스 표시는 화면마다 한 곳(shell.css, 새 화면은 next-pane.css)에서만 정하고, 탭 줄 전체 밑줄은 없다', () => {
+  const others = allCss.filter(([name, text]) => !['renderer/styles/shell.css', 'renderer/styles/next-pane.css'].includes(name) &&
     // 탭 자체(또는 ::before·::after)의 바탕·밑줄 규칙만 본다. 끌어 놓기 삽입선(data-drop-side)은 따로다.
     /work-tab\[data-active=?"?true"?\](::before|::after)?\s*\{[^}]*(box-shadow|background)/.test(text))
     .map(([name]) => name);

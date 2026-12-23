@@ -141,6 +141,15 @@ function setup() {
   info.className = 'review-scope-info';
   bar.append(modes, progress, pending);
   toolbar.after(bar, compareBar, info);
+  // 새 화면: 범위·검토 수·줄 수를 한 줄로 합친다(설계 H-4). 이전 화면이면 두 줄로 돌려놓는다.
+  function placeControls() {
+    const next = window.hermitUi?.isNext();
+    if (next) { toolbar.prepend(modes); toolbar.querySelector('#git-branch').after(progress); toolbar.querySelector('#refresh-git').before(pending); }
+    else bar.append(modes, progress, pending);
+    bar.hidden = Boolean(next);
+  }
+  placeControls();
+  document.addEventListener('hermit-ui-change', placeControls);
 
   function syncControls() {
     modes.value = scope;

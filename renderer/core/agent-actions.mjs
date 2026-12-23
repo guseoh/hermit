@@ -227,17 +227,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     if (actionId === 'model') {
       if (callbacks.openModel) callbacks.openModel();
-      else window.hermitAgentStrip?.getController?.(pane.id)?.openModelPopover?.();
+      else if (!window.hermitPaneHead?.runAction(pane, actionId)) window.hermitAgentStrip?.getController?.(pane.id)?.openModelPopover?.();
       return { ok: true, method: resolved.method };
     }
     if (actionId === 'effort') {
       if (callbacks.openModel) callbacks.openModel();
-      else window.hermitAgentStrip?.getController?.(pane.id)?.openModelPopover?.();
+      else if (!window.hermitPaneHead?.runAction(pane, actionId)) window.hermitAgentStrip?.getController?.(pane.id)?.openModelPopover?.();
       return { ok: true, method: resolved.method };
     }
     if (actionId === 'permission') {
       if (callbacks.openPermission) callbacks.openPermission();
-      else {
+      else if (!window.hermitPaneHead?.runAction(pane, actionId)) {
         const stripBtn = pane.section?.querySelector?.('.agent-strip-perm') || pane.section?.querySelector?.('.agent-strip-more');
         stripBtn?.click?.();
       }
@@ -248,7 +248,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         document.getElementById('usage-button')?.click?.();
       } else if (callbacks.openSession) {
         callbacks.openSession();
-      } else {
+      } else if (!window.hermitPaneHead?.runAction(pane, actionId)) {
         const anchor = pane.section?.querySelector?.('.agent-strip-ctx:not([hidden]), .agent-strip-usage:not([hidden]), .agent-strip-more') || pane.section;
         window.hermitSessionPopover?.open?.({
           anchor,

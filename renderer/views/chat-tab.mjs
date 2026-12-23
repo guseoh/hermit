@@ -98,7 +98,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       return null;
     }
     const external = providerKind === 'external';
-    const hermitTui = !external && !lead && (tui || provider === 'agy');
+    let hermitTui = !external && !lead && (tui || provider === 'agy');
     // 이미 같은 대화가 열려 있으면 그 탭으로 이동한다.
     if (conversationId && activeChats.has(conversationId)) {
       const existing = activeChats.get(conversationId);
@@ -562,7 +562,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     composerBar.textarea.addEventListener('input',syncDraftPreview);
     host.append(header, timelineWrap, footer);
-    const tuiView = hermitTui ? mountHermitTui({ host, emptyState, footer, textarea, provider, providerLabel }) : null;
+    let tuiView = null;
+    // D4: Hermit TUI는 채팅의 보기 방식이다. 대화·초안은 그대로 두고 모양만 바꾼다.
+    function syncTui() {
+      const plain = textarea.dataset.plainPlaceholder ??= textarea.placeholder;
+      if (hermitTui && !tuiView) tuiView = mountHermitTui({ host, emptyState, footer, textarea, provider, providerLabel });
+      else if (!hermitTui && tuiView) { tuiView.destroy(); tuiView = null; textarea.placeholder = plain; }
+      tuiView?.setBusy(streaming);
+    }
+    syncTui();
 
     async function restoreTurnCheckpoint(turn, btn) {
       if (!turn.checkpoint?.ref || !workCwd) return;
@@ -1165,7 +1173,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       cwd: workCwd,
       host,
       isAgentChat: true,
-      hermitTui,
+      get hermitTui() { return hermitTui; },
+      ...(external || lead ? {} : { setTui(on) {
+        hermitTui = Boolean(on);
+        syncTui();
+        scheduleConversationSave();
+        if (tab.workArea) renderWorkArea(tab.workArea);
+        onWorkspaceLayoutChanged?.();
+      } }),
       openTerminal: () => switchBtn.click(),
       chatId,
       conversationId: chatId,

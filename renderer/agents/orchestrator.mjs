@@ -777,14 +777,20 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     });
   }
 
+  // 단계 상태 그림: 문자 기호 대신 왼쪽 목록·탭과 같은 아이콘을 쓴다.
+  function stepMark(run, step, index) {
+    const state = step.status === 'completed' ? 'done' : step.status === 'failed' ? 'failed' : index === run.currentIndex && !FINISHED.includes(run.status) ? 'working' : 'idle';
+    return window.hermitGlyphs?.stateIconSvg(state, { size: 12 }) ?? '';
+  }
+
   function stepChip(run, step, index) {
     const chip = document.createElement('span');
     chip.className = 'pane-pipeline-chip';
     chip.dataset.state = step.status;
-    const mark = step.status === 'completed' ? '✓' : step.status === 'failed' ? '✕' : index === run.currentIndex && !FINISHED.includes(run.status) ? '●' : '○';
     const who = step.kind === 'verify' ? (step.profileName || '테스트') : step.kind === 'parallel' ? step.providers.map(label).join('·') : label(step.provider);
     const stale = step.kind === 'verify' && step.evidence?.stale;
-    chip.textContent = `${mark} ${index + 1}.${step.title}(${who})${stale ? ' · 이전 상태' : ''}`;
+    chip.textContent = `${index + 1}.${step.title}(${who})${stale ? ' · 이전 상태' : ''}`;
+    chip.prepend(stepMark(run, step, index));
     if (stale) chip.dataset.stale = 'true';
     const tips = [step.error,
       step.evidence && `검증 근거: ${formatEvidence(step.evidence)}${step.evidence.changedDuringRun ? ' · 실행 중 파일이 바뀜' : ''}${stale ? '\n이 검증 뒤 파일이 바뀌어 지금 상태의 근거가 아닙니다.' : ''}`,
@@ -870,7 +876,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           top.className = 'pane-step-card-top';
           const glyph = document.createElement('span');
           glyph.className = 'pane-step-card-glyph';
-          glyph.textContent = step.status === 'completed' ? '✓' : step.status === 'failed' ? '✗' : index === run.currentIndex && !FINISHED.includes(run.status) ? '◐' : '·';
+          glyph.append(stepMark(run, step, index));
           const ttl = document.createElement('strong');
           ttl.className = 'pane-step-card-title';
           ttl.textContent = `${index + 1}. ${step.title}`;

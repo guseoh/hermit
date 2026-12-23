@@ -4,6 +4,9 @@ import { STATE_NAMES } from '../core/state-names.mjs';
 import { showExecutionMap } from './execution-map.mjs';
 import { nodeActions } from './dag-view.mjs';
 import { graphOf } from '../core/task-graph.mjs';
+import { answerBox, failureBox, handleRunAct, mergeBox, requestBox, workBox } from './run-panel.mjs';
+import { summarizeDiffTotals } from '../core/review-rules.mjs';
+import { morphChildren } from '../ui/morph.mjs';
 
 const panel = document.getElementById('results-panel');
 const host = document.getElementById('progress-view');
@@ -98,11 +101,7 @@ function changes(cwd) {
       list.replaceChildren();
       totals.replaceChildren();
       const files = snapshot.files || [];
-      let totalAdd = 0, totalDel = 0;
-      for (const entry of files) {
-        if (Number.isFinite(entry.added)) totalAdd += entry.added;
-        if (Number.isFinite(entry.removed)) totalDel += entry.removed;
-      }
+      const { added: totalAdd, removed: totalDel } = summarizeDiffTotals(files);
       if (totalAdd > 0) totals.append(el('b', '+' + totalAdd));
       if (totalDel > 0) totals.append(el('i', '−' + totalDel));
       if (!files.length) list.append(el('p',snapshot.root ? '변경된 파일이 없습니다.' : 'Git 저장소가 아닙니다.'));
@@ -467,6 +466,17 @@ function draw(force = false) {
       host.replaceChildren(actHead, chatActivity.length ? timeline : el('p','확인된 실행 기록이 없습니다.'));
       return;
     }
+    if (window.hermitUi?.isNext()) {
+      const last = turns.at(-1);
+      const live = last && { prompt: last.userText ? { text: last.userText, at: last.startedAt } : null, tools: last.tools.map(tool => ({ ...tool, target: typeof tool.input === 'string' ? tool.input.split('\n', 1)[0].slice(0, 160) : '' })),
+        reply: last.assistantText ? { text: last.assistantText.slice(0, 600), at: last.startedAt + (last.durationMs ?? 0) } : null };
+      const empty = el('p', '아직 보낸 메시지가 없습니다. 채팅을 시작하면 요청과 한 일이 여기에 보입니다.');
+      empty.className = 'rp-empty';
+      empty.dataset.key = 'empty';
+      const working = last?.status === 'streaming';
+      morphChildren(host, [last ? null : empty, requestBox(live), working ? null : answerBox(live), workBox(live, { working }), cwd ? folderBox ??= filesBox(cwd) : null].filter(Boolean));
+      return;
+    }
     const label = el('small', launcherName(chat.provider,true));
     label.className = 'progress-provider-label';
     const icon = window.hermitGlyphs?.agentTile?.(chat.provider, { size:14, tile:false });
@@ -509,7 +519,10 @@ function draw(force = false) {
   const model = run && progressModel(run);
   const rows = activityRows(liveRuns.get(pane.runId), pane.records);
   const status = signal(item);
-  const signature = JSON.stringify([key, mode, status, item.signalAt, rows, runs.map(r => r.id), model, selected]);
+  const live = liveRuns.get(pane.runId) ?? null;
+  const next2 = window.hermitUi?.isNext();
+  // 새 화면은 시간 글("3분 전")도 맞아야 하므로 1분마다 한 번은 다시 그린다.
+  const signature = JSON.stringify([key, mode, status, item.signalAt, rows, runs.map(r => r.id), model, selected, ...(next2 ? [item.state, item.text, live?.prompt, live?.reply, live?.tools, live?.files, item.task?.verification, item.task && runtime(item.task).pullRequest, Math.floor(Date.now() / 60000)] : [])]);
   if (!force && previous === signature) return;
   if (!force && mode === 'activity' && host.scrollTop > 12 && lastRows.length) {
     const count = rows.filter(r => r.at > lastRows[0].at).length;
@@ -725,6 +738,7 @@ function draw(force = false) {
     }
     body.append(filterBar);
   }
+  if (next2 && mode === 'execution') { drawRun({ pane, item, live, model, body, cwd, rows }); return; }
   if (mode === 'execution') body.append(buttons);
   if (!model && mode === 'execution' && cwd) body.append(folderBox ??= changes(cwd));
   if (mode === 'execution') {
@@ -757,6 +771,51 @@ function draw(force = false) {
   host.querySelectorAll('button,select')[index]?.focus({ preventScroll:true });
   host.scrollTop = top;
 }
+// 새 실행 탭: 요청 · 한 일 · 답 · 바뀐 파일 · 병합까지. 파이프라인이면 단계 그림이 맨 위에 온다.
+function drawRun({ pane, item, live, model, body, cwd, rows }) {
+  const nodes = [];
+  if (model) {
+    const plan = el('section');
+    plan.className = 'rp-plan';
+    plan.dataset.key = 'plan';
+    plan.dataset.live = previous;
+    plan.append(body);
+    nodes.push(plan);
+  }
+  nodes.push(failureBox(item), requestBox(live), ['done', 'idle'].includes(item.state) ? answerBox(live) : null, workBox(live, { working: item.state === 'working' }));
+  if (cwd) {
+    nodes.push(folderBox ??= filesBox(cwd));
+    // 에이전트가 파일을 고쳤거나 턴이 끝나면 목록도 다시 읽는다.
+    const seen = [live?.files?.length ?? 0, item.state === 'working'].join();
+    if (folderBox.dataset.seen !== undefined && folderBox.dataset.seen !== seen) folderBox.querySelector('h3 button')?.click();
+    folderBox.dataset.seen = seen;
+  }
+  nodes.push(mergeBox(item, { stale: item.task ? window.hermitReviewHeader?.verificationStale(item.task) : false }));
+  if (!live?.prompt && !live?.tools?.length && !model) {
+    const empty = el('p', item.agent === 'shell' ? '셸입니다. 실행한 명령은 결과 탭에 쌓입니다.' : item.agent === 'agy' ? '이 CLI는 대화 기록을 남기지 않아 요청과 도구를 보여 줄 수 없습니다.' : '터미널에 요청을 보내면 요청과 한 일이 여기에 보입니다.');
+    empty.className = 'rp-empty';
+    empty.dataset.key = 'empty';
+    nodes.unshift(empty);
+  }
+  if (rows.length) {
+    const more = action('세션 활동 모두 보기', () => setReview('activity'));
+    more.className = 'rp-more';
+    more.dataset.key = 'more';
+    more.dataset.live = 'more';
+    nodes.push(more);
+  }
+  host.onclick = event => handleRunAct(event, item, () => draw(true));
+  morphChildren(host, nodes.filter(Boolean));
+}
+function filesBox(cwd) {
+  const section = changes(cwd);
+  section.classList.add('rp-box');
+  section.dataset.key = 'files';
+  section.dataset.live = cwd;
+  section.querySelector('h3').firstChild.textContent = '바뀐 파일';
+  return section;
+}
+
 function sync() {
   clearInterval(timer);
   if (document.hidden || panel.dataset.collapsed === 'true' || panel.classList.contains('closed-target') ||
@@ -770,6 +829,17 @@ document.addEventListener('hermit-selection', event => {
   const pane = id && typeof panes !== 'undefined' ? panes.get(id) : null;
   if (pane) lastTerminalPaneId = pane.id;
 });
+window.hermitReviewExecution = { lastPaneId: () => lastTerminalPaneId };
 new MutationObserver(sync).observe(panel, { attributes:true, attributeFilter:['data-review','data-collapsed','class'] });
+// 화면 구성을 바꾸면 결과·변경·대상 줄까지 그 화면의 모양으로 다시 그린다.
+document.addEventListener('hermit-ui-change', () => {
+  folderBox = previous = null;
+  host.replaceChildren();
+  document.querySelector('#commands > .rp-result')?.remove();
+  window.hermitReviewHeader?.schedule();
+  renderResults();
+  refreshGit(true);
+  sync();
+});
 for (const event of ['visibilitychange','hermit-selection','hermit-dag-change','hermit-pipeline-change','hermit-review-scope-change']) document.addEventListener(event, sync);
 sync();

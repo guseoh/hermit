@@ -86,3 +86,4 @@ export function summarizeDiffTotals(files) {
     addRatio
   };
 }
+if (typeof window !== 'undefined') window.hermitReviewRules = { summarizeDiffTotals };

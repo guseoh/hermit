@@ -1,0 +1,653 @@
+// 새 왼쪽 패널(설계 H-2): 찾기 · 보기 셋 · 기다리는 일 · 프로젝트 카드와 작업 줄 · 아래 단추.
+// 상태와 항목은 terminalItems() 하나에서 읽고, 셈은 core/side-model.mjs가 한다. 여기는 그리기와 누름만 맡는다.
+// 누름은 #side-next 하나에서 위임으로 받는다(다시 그려도 단추가 끊기지 않게).
+import { el, icon, morphChildren } from '../ui/morph.mjs';
+import { applyOrder, askText, groupByStatus, lanePercents, laneSegments, laneText, matches, moveKey, normalizeSidePrefs, nowText, pickDensity, recentGroups, rowTitle, runSettled, sideViews, spanText, splitIdle, statusOf, toolText } from '../core/side-model.mjs';
+import { stepsOf } from '../core/task-graph.mjs';
+import { createProjectSummaryScheduler } from '../core/sidebar-model.mjs';
+
+export const sidePrefsKey = 'hermit-side-v1';
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  const byId = id => document.getElementById(id);
+  const panel = byId('workspaces-panel');
+  const root = el('div', { id: 'side-next', data: { sidebarContent: '' } });
+  const find = el('input', { id: 'side-find', type: 'search', placeholder: '작업, 요청, 파일 찾기', 'aria-label': '작업, 요청, 파일 찾기', spellcheck: 'false' });
+  const views = el('div', { class: 'sn-seg', role: 'group', 'aria-label': '보기' }, sideViews.map(view => el('button', { data: { act: 'view', view: view.id } }, view.title)));
+  const need = el('section', { class: 'sn-need', hidden: true, 'aria-label': '기다리는 일' });
+  const list = el('div', { class: 'sn-list', role: 'list', 'aria-label': '작업 목록' });
+  const runs = el('div', { class: 'sn-runs' });
+  const foot = el('footer', { class: 'sn-foot' });
+  const top = el('div', { class: 'sn-top' }, el('label', { class: 'sn-find' }, el('span', { class: 'nx-i', 'aria-hidden': 'true', data: { icon: 'search' } }), find), views);
+  root.append(top, need, list, runs, foot);
+  const rail = el('nav', { id: 'side-rail', 'aria-label': '좁은 작업 목록' });
+  panel?.querySelector('.project-search')?.before(rail, root);
+
+  let prefs;
+  try { prefs = normalizeSidePrefs(JSON.parse(localStorage.getItem(sidePrefsKey) ?? '{}')); } catch { prefs = normalizeSidePrefs({}); }
+  const savePrefs = () => localStorage.setItem(sidePrefsKey, JSON.stringify(prefs));
+  const idleOpen = new Set();
+  const stagesClosed = new Set();
+  let needAll = false;
+  let held = null; // 상태 보기에서 자리를 지키는 동안의 묶음(항목 → 묶음 이름)
+  let rows = new Map(); // data-key → { item, run, task }
+  let needRows = new Map();
+  let groupsNow = [];
+  let stats = { renders: 0, lastMs: 0 };
+
+  const summaries = createProjectSummaryScheduler({
+    fetchSummary: folder => window.workbench?.gitProjectSummary?.(folder) ?? Promise.resolve(null),
+    minIntervalMs: 30000, maxConcurrent: 2, onUpdate: () => window.scheduleTerminalList?.()
+  });
+  document.addEventListener('hermit-agent-hook', event => {
+    if (!['done', 'failed'].includes(event.detail?.state)) return;
+    const item = event.detail.pane && typeof paneItem === 'function' ? paneItem(event.detail.pane) : null;
+    if (item?.projectFolder) summaries.request(item.projectFolder);
+  });
+
+  const isNext = () => window.hermitUi?.isNext() ?? false;
+  const label = agent => window.hermitTerminalModel?.agentLabel(agent) ?? agent;
+  const runOf = item => (item?.pane?.runId ? liveRuns.get(item.pane.runId) ?? null : null);
+  const isCurrent = item => Boolean(item.isChat ? workAreaFor()?.current === item.tab : item.pane && currentPane() === item.pane);
+  const orderKey = item => (item.task?.id ? 'task:' + item.task.id : item.id);
+  const title = item => rowTitle(item, runOf(item), label);
+  const metaKeyOf = group => (group.folder ? projectKey(group.folder) : group.key);
+  const mark = (agent, options = {}) => window.hermitGlyphs?.agentTile(agent, { size: 16, tile: false, ...options }) ?? '';
+  const glyph = (item, size = 12) => window.hermitGlyphs?.stateIconSvg(window.hermitGlyphs.glyphState(item), { size }) ?? '';
+
+  // ── 조각 ──────────────────────────────────────────────────────────────
+  function tile(metaKey, name, size = '') {
+    const meta = window.hermitSpaceMeta;
+    const node = el('span', { class: 'nx-tile', style: '--p:' + (meta?.tileColor(metaKey) ?? '#8293ad'), 'aria-hidden': 'true', data: { size: size || null } });
+    window.setPanelIconSvg?.(node, meta?.resolveSpaceIcon(meta.get(metaKey), 'sharp-svg') ?? 'folder');
+    return node;
+  }
+  function lane(item) {
+    const segments = laneSegments(runOf(item));
+    if (!segments.length) return null;
+    return el('span', { class: 'sn-lane', role: 'img', 'aria-label': laneText(segments) || '최근 한 시간의 작업 띠', title: laneText(segments) || null },
+      lanePercents(segments).map(part => el('i', { style: `flex:${part.pct}`, data: { k: part.kind } })));
+  }
+  function when(item, { now = Date.now() } = {}) {
+    const state = statusOf(item);
+    const at = state === 'waiting' ? item.waitingSince ?? item.since : item.since;
+    const time = Number.isFinite(at) ? spanText(now - at, { ago: state === 'done' || state === 'idle' || state === 'failed' }) : '';
+    const name = item.exited && state === 'idle' ? window.hermitStateNames.STATE_NAMES.exited : window.hermitStateNames.itemStateName(item);
+    return { state, name, time };
+  }
+  function whenEl(item) {
+    const info = when(item);
+    const visual = window.hermitGlyphs?.glyphState(item) ?? item.state;
+    return el('span', { class: 'sn-when', title: info.name, data: { state: visual } }, visual === 'idle' ? null : glyph(item), el('span', {}, info.time));
+  }
+  // 파일 수·검증·컨텍스트: 아는 것만 적는다.
+  function metaEl(item) {
+    const run = runOf(item);
+    const parts = [];
+    const files = run?.files?.length ?? 0;
+    if (files) parts.push(el('span', {}, '파일 ' + files));
+    const check = item.task?.verification;
+    if (check?.result) parts.push(el('span', { data: { tone: check.result === '통과' ? 'done' : check.result === '실패' ? 'failed' : null } }, `${check.profile || '검증'} ${check.result}`));
+    const context = window.hermitAgentStrip?.formatStripContext?.(item.session);
+    if (context?.pct != null) parts.push(el('span', { data: { tone: context.level === 'ok' ? null : context.level === 'crit' ? 'failed' : 'waiting' } }, '컨텍스트 ' + context.shortLabel));
+    if (item.agent === 'shell' && item.lastResult) parts.push(el('span', { data: { tone: item.lastResult.ok === false ? 'failed' : null } }, '종료 코드 ' + (item.lastResult.exitCode ?? (item.lastResult.ok === false ? 1 : 0))));
+    return el('span', { class: 'sn-meta' }, parts);
+  }
+
+  function row(item, { dense = false, project = false, kind = '' } = {}) {
+    const key = 'row:' + item.id;
+    rows.set(key, { item });
+    const current = isCurrent(item);
+    const name = title(item);
+    const info = when(item);
+    const plain = !current && (dense || info.state === 'idle');
+    const now = nowText(item, runOf(item));
+    const shape = kind || (current ? 'selected' : plain ? 'plain' : 'normal');
+    const text = current ? now : project ? [item.project, item.branch].filter(Boolean).join(' · ') : '';
+    const main = el('button', { class: 'sn-row-main', data: { act: 'go' }, 'aria-current': current ? 'true' : null, title: [name, now && now !== name ? now : '', item.cwd].filter(Boolean).join('\n'),
+      'aria-label': [name, info.name, info.time, item.project].filter(Boolean).join(', ') },
+      el('span', { class: 'sn-mark' }, mark(item.agent, { chat: Boolean(item.isChat) })),
+      el('span', { class: 'sn-body' },
+        el('span', { class: 'sn-name' }, name),
+        text ? el('span', { class: 'sn-now' }, text) : null,
+        shape === 'plain' ? null : lane(item) ?? (project || current ? null : el('span', { class: 'sn-now' }, now || info.name)),
+        current ? metaEl(item) : null),
+      whenEl(item));
+    const node = el('div', { class: 'sn-row', role: 'listitem', draggable: prefs.view === 'project' ? 'true' : null, data: { key, state: info.state, shape, current: current || null, unseen: item.unseen || null, terminalRow: item.id } }, main);
+    if (info.state === 'failed' && canRestart(item)) node.append(el('button', { class: 'nx-btn sn-inline', data: { act: 'restart' } }, '다시 시작'));
+    node.append(el('button', { class: 'nx-icon sn-more', data: { act: 'more' }, title: name + ' 메뉴', 'aria-label': name + ' 메뉴', 'aria-haspopup': 'menu' }, icon('more')));
+    return node;
+  }
+
+  // 파이프라인·단계 실행: 이름 · "2/3 리뷰 중" · 단계 막대, 펼치면 단계마다 한 줄.
+  const stageState = step => (step.status === 'done' || step.status === 'skipped' ? 'done' : step.status === 'failed' ? 'fail' : step.status === 'running' || step.status === 'verifying' ? 'work' : step.status === 'blocked' ? 'wait' : 'idle');
+  function pipeline(run, items, { dag = false } = {}) {
+    const steps = stepsOf(run);
+    const done = steps.filter(step => stageState(step) === 'done').length;
+    const active = steps.find(step => ['work', 'wait', 'fail'].includes(stageState(step)));
+    const finished = ['completed', 'failed', 'aborted'].includes(run.status);
+    const name = String(run.goal ?? '').split(/\r?\n/, 1)[0].slice(0, 80) || run.presetName || '파이프라인';
+    const where = active ? `${steps.indexOf(active) + 1}/${steps.length} ${active.title}` : `${done}/${steps.length}`;
+    const text = active ? where + (stageState(active) === 'work' ? ' 중' : stageState(active) === 'fail' ? ' 실패' : ' 승인 대기') : run.status === 'completed' ? '완료' : run.status === 'aborted' ? '중단함' : where;
+    const key = 'run:' + run.id;
+    rows.set(key, { run, dag, items });
+    const open = !stagesClosed.has(run.id);
+    const state = finished ? (run.status === 'completed' ? 'done' : 'failed') : active && stageState(active) === 'fail' ? 'failed' : active && stageState(active) === 'wait' ? 'waiting' : 'working';
+    const started = run.startedAt ?? run.createdAt ?? null;
+    const box = el('div', { class: 'sn-run', role: 'listitem', data: { key, state, pipelineGroup: run.id } },
+      el('div', { class: 'sn-row', data: { shape: 'normal', state } },
+        el('button', { class: 'sn-row-main', data: { act: 'run' }, 'aria-expanded': String(open), title: name + '\n누르면 단계를 펼치거나 접습니다', 'aria-label': `${name}, ${text}` },
+          el('span', { class: 'sn-mark' }, icon('workflow')),
+          el('span', { class: 'sn-body' }, el('span', { class: 'sn-name' }, name),
+            el('span', { class: 'sn-steps' }, el('span', {}, text), steps.map(step => el('b', { data: { k: stageState(step) }, title: step.title })))),
+          el('span', { class: 'sn-when' }, Number.isFinite(started) ? spanText((run.endedAt || Date.now()) - started) : '')),
+        el('button', { class: 'nx-icon sn-more', data: { act: 'run-open' }, title: '관제에서 보기', 'aria-label': name + ' 관제에서 보기' }, icon('activity'))));
+    if (!open) return box;
+    for (const step of steps) {
+      const item = items.find(entry => entry.task?.id === step.taskId);
+      if (!item && stageState(step) === 'idle') continue;
+      const stepKey = 'step:' + run.id + ':' + step.id;
+      rows.set(stepKey, { item, run, dag, step });
+      const work = item ? runOf(item) : null;
+      box.append(el('div', { class: 'sn-row sn-stage', data: { key: stepKey, shape: 'stage', state: stageState(step), current: item && isCurrent(item) ? true : null, terminalRow: item?.id ?? null } },
+        el('button', { class: 'sn-row-main', data: { act: item ? 'go' : 'run-open' }, 'aria-label': `${step.title}, ${window.hermitStateNames.stateName(stageState(step) === 'work' ? 'working' : stageState(step) === 'fail' ? 'failed' : stageState(step) === 'done' ? 'done' : 'approval')}` },
+          el('span', { class: 'sn-mark' }, step.kind === 'verify' ? icon('list-checks') : mark(step.provider || item?.agent || 'custom')),
+          el('span', { class: 'sn-body' }, el('span', { class: 'sn-name' }, step.title, item && stageState(step) === 'work' ? el('small', {}, nowText(item, work)) : null)),
+          item ? whenEl(item) : el('span', { class: 'sn-when', data: { state: stageState(step) === 'fail' ? 'failed' : stageState(step) === 'done' ? 'done' : 'working' } }, window.hermitGlyphs?.stateIconSvg(stageState(step) === 'fail' ? 'failed' : stageState(step) === 'done' ? 'done' : 'working', { size: 12 }))),
+        item ? el('button', { class: 'nx-icon sn-more', data: { act: 'more' }, title: step.title + ' 메뉴', 'aria-label': step.title + ' 메뉴', 'aria-haspopup': 'menu' }, icon('more')) : null));
+    }
+    return box;
+  }
+  // 묶음 안의 줄: 같은 실행의 터미널은 하나로 모은다.
+  function bundle(items, { idleKey, dense, filtering }) {
+    const nodes = [], shapes = [], placed = new Set(), loose = [];
+    const found = new Map();
+    for (const item of items) {
+      const dag = item.task ? window.hermitDag?.nodeForTask?.(item.task.id) : null;
+      const flow = !dag && item.task ? window.hermitOrchestrator?.runForTask?.(item.task.id) : null;
+      const run = dag?.run ?? flow?.run;
+      if (!run) { loose.push(item); continue; }
+      if (!found.has(run.id)) found.set(run.id, { run, dag: Boolean(dag), items: [] });
+      found.get(run.id).items.push(item);
+    }
+    // 오래전에 끝난 파이프라인은 유휴 줄과 함께 접는다. 지금 고른 터미널이 들어 있으면 접지 않는다.
+    const settled = filtering ? [] : [...found.values()].filter(group => !group.items.some(isCurrent) && runSettled(group.run, group.items));
+    for (const group of settled) found.delete(group.run.id);
+    const split = filtering ? { shown: loose, idle: [] } : splitIdle(loose, isCurrent);
+    // 접을 것이 파이프라인뿐이어도 유휴 하나를 함께 넣어 줄 수를 아낀다.
+    const idle = settled.length && !split.idle.length ? loose.filter(item => statusOf(item) === 'idle' && !isCurrent(item) && !item.unseen) : split.idle;
+    const shown = loose.filter(item => !idle.includes(item));
+    const opened = idleOpen.has(idleKey);
+    for (const item of items) {
+      const group = [...found.values()].find(entry => entry.items.includes(item));
+      if (group) {
+        if (placed.has(group.run.id)) continue;
+        placed.add(group.run.id);
+        const node = pipeline(group.run, group.items, { dag: group.dag });
+        nodes.push(node);
+        shapes.push('normal', ...Array(node.childElementCount - 1).fill('stage'));
+      } else if (shown.includes(item)) {
+        nodes.push(row(item, { dense }));
+        shapes.push(isCurrent(item) ? 'selected' : statusOf(item) === 'idle' ? 'plain' : 'normal');
+      }
+    }
+    if (idle.length + settled.length) {
+      nodes.push(el('button', { class: 'sn-fold', data: { key: 'idle:' + idleKey, act: 'idle', group: idleKey }, 'aria-expanded': String(opened) }, icon('chevron'), `유휴 ${idle.length + settled.length}`));
+      shapes.push('idle');
+      if (opened) for (const item of idle) { nodes.push(row(item, { dense: true })); shapes.push('plain'); }
+      if (opened) for (const group of settled) { const node = pipeline(group.run, group.items, { dag: group.dag }); nodes.push(node); shapes.push('normal', ...Array(node.childElementCount - 1).fill('stage')); }
+    }
+    return { nodes, shapes };
+  }
+
+  // ── 프로젝트 보기 ─────────────────────────────────────────────────────
+  function projectGroups(items, filtering) {
+    const meta = window.hermitSpaceMeta;
+    const groups = meta.groupBySpace(items);
+    if (!filtering) {
+      const seen = new Set(groups.map(metaKeyOf));
+      for (const folder of projectFolders) {
+        const key = projectKey(folder);
+        if (removedProjects.has(key) || seen.has(key)) continue;
+        seen.add(key);
+        groups.push({ key: 'folder:' + key, project: projectNameOf(folder), folder, items: [], counts: {} });
+      }
+    }
+    meta.sortSpaces(groups, group => meta.get(metaKeyOf(group))?.pinned);
+    const pinned = groups.filter(group => meta.get(metaKeyOf(group))?.pinned);
+    const ordered = [...applyOrder(pinned, prefs.projects, metaKeyOf), ...applyOrder(groups.filter(group => !pinned.includes(group)), prefs.projects, metaKeyOf)];
+    const labels = window.hermitTerminalModel.projectLabels(ordered);
+    return ordered.map((group, index) => ({ ...group, label: labels[index] || group.project, metaKey: metaKeyOf(group), items: applyOrder(group.items, prefs.rows[metaKeyOf(group)], orderKey) }));
+  }
+  function prTag(group) {
+    for (const item of group.items) {
+      const pr = item.task ? runtime(item.task).pullRequest : null;
+      if (!pr) continue;
+      const state = { SUCCESS: ['검사 통과', 'done'], FAILURE: ['검사 실패', 'failed'], ERROR: ['검사 실패', 'failed'], PENDING: ['검사 중', 'working'] }[String(pr.ciState ?? '').toUpperCase()] ?? ['PR #' + pr.number, null];
+      return el('button', { class: 'sn-tag', data: { act: 'pr', tone: state[1] }, title: `PR #${pr.number} ${pr.title ?? ''}` }, icon('pull-request'), state[0]);
+    }
+    const own = group.items.map(runOf).find(run => run?.pr)?.pr;
+    return own ? el('button', { class: 'sn-tag', data: { act: 'pr' }, title: 'PR #' + own.number }, icon('pull-request'), 'PR #' + own.number) : null;
+  }
+  function projectCard(group, { filtering }) {
+    const meta = window.hermitSpaceMeta;
+    const custom = meta.get(group.metaKey);
+    const folded = !filtering && foldedProjects.has(group.metaKey);
+    const key = 'proj:' + group.metaKey;
+    rows.set(key, { group });
+    const head = group.folder ? gitHeadFor(group.folder) : null;
+    if (group.folder && !folded) summaries.request(group.folder, { expanded: true });
+    const summary = group.folder ? summaries.get(group.folder) : null;
+    const branch = head?.branch || summary?.branch || '';
+    const counts = ['waiting', 'failed', 'working', 'done'].map(state => [state, group.items.filter(item => statusOf(item) === state).length]).filter(([, count]) => count);
+    const tags = !folded && group.items.length ? [branch ? el('span', { class: 'sn-tag', title: '브랜치 ' + branch + (summary?.hasUpstream && (summary.ahead || summary.behind) ? `\n앞섬 ${summary.ahead} · 뒤처짐 ${summary.behind}` : '') }, icon('branch'), el('span', {}, branch)) : null, prTag(group)].filter(Boolean) : [];
+    const body = bundle(folded ? [] : group.items, { idleKey: group.metaKey, dense: false, filtering });
+    return {
+      tags: tags.length > 0, rows: body.shapes,
+      build: dense => {
+        const lines = dense ? bundle(folded ? [] : group.items, { idleKey: group.metaKey, dense: true, filtering }).nodes : body.nodes;
+        return el('section', { class: 'sn-card', 'aria-label': group.label, data: { key, spaceHead: group.metaKey, folded: folded || null, empty: group.items.length ? null : true } },
+          el('header', { class: 'sn-head', data: { key: 'head' }, draggable: 'true' },
+            el('button', { class: 'sn-head-main', data: { act: 'fold' }, 'aria-expanded': String(!folded), title: group.folder || group.label, 'aria-label': [group.label, branch, counts.map(([state, count]) => window.hermitStateNames.stateName(state === 'waiting' ? 'input' : state) + ' ' + count).join(' ')].filter(Boolean).join(', ') },
+              tile(group.metaKey, group.label),
+              el('span', { class: 'sn-head-name' }, group.label),
+              custom?.pinned ? icon('pin', 'sn-pin') : null,
+              folded ? counts.map(([state, count]) => el('span', { class: 'sn-count', data: { state } }, window.hermitGlyphs?.stateIconSvg(state, { size: 12 }), String(count))) : null,
+              !folded && summary && (summary.add || summary.del) ? el('span', { class: 'sn-diff', title: '커밋하지 않은 변경' }, el('b', {}, '+' + (summary.add || 0)), el('i', {}, '−' + (summary.del || 0))) : null,
+              folded || !group.items.length ? icon('chevron', 'sn-chev') : null),
+            el('span', { class: 'sn-head-tools' },
+              group.folder ? el('button', { class: 'nx-icon', data: { act: 'spawn' }, title: group.label + '에서 열기', 'aria-label': group.label + '에서 열기', 'aria-haspopup': 'menu' }, icon('plus')) : null,
+              group.folder ? el('button', { class: 'nx-icon', data: { act: 'project-menu' }, title: group.label + ' 메뉴', 'aria-label': group.label + ' 메뉴', 'aria-haspopup': 'menu' }, icon('more')) : null),
+            tags.length ? el('div', { class: 'sn-tags' }, tags) : null),
+          lines);
+      }
+    };
+  }
+
+  function noMatch(query) {
+    return el('p', { class: 'sn-empty', data: { key: 'empty' } }, query ? `“${query}”와 맞는 작업이 없습니다.` : '열린 작업이 없습니다. 위의 “새 작업”에서 에이전트나 셸을 엽니다.');
+  }
+
+  function listNodes(items, query, now) {
+    const filtering = Boolean(query);
+    const shown = filtering ? items.filter(item => matches(item, runOf(item), query, label)) : items;
+    if (prefs.view === 'status') {
+      if (held && !(list.matches(':hover') || list.contains(document.activeElement))) held = null;
+      const groups = groupByStatus(shown, held);
+      held = new Map(groups.flatMap(group => group.items.map(item => [item.id, group.id])));
+      if (!groups.length) return [noMatch(query)];
+      return groups.map(group => el('section', { class: 'sn-card', data: { key: 'state:' + group.id }, 'aria-label': group.title },
+        el('header', { class: 'sn-title', data: { key: 'head', state: group.id } }, group.id === 'idle' ? null : window.hermitGlyphs?.stateIconSvg(group.id, { size: 12 }), group.title, el('small', {}, String(group.items.length))),
+        group.items.map(item => row(item, { project: true, dense: group.id === 'idle' }))));
+    }
+    if (prefs.view === 'recent') {
+      const open = shown.map(item => ({ item, at: Math.max(item.signalAt || 0, item.lastActivityAt || 0, item.since || 0) || now }));
+      const closed = tasks.filter(task => closedTasks.has(task.id) && !openTasks.has(task.id))
+        .map(task => ({ task, at: task.closedAt ?? task.activeAt ?? task.createdAt ?? 0, item: { id: 'closed:' + task.id, name: task.name, agent: task.provider, cwd: task.cwd, project: projectNameOf(taskProjectFolder(task)), branch: task.worktree?.branch ?? '' } }))
+        .filter(entry => !filtering || matches(entry.item, null, query, label));
+      const groups = recentGroups([...open, ...closed.sort((a, b) => b.at - a.at).slice(0, filtering ? 200 : 60)], now);
+      if (!groups.length) return [noMatch(query)];
+      return groups.map(group => el('section', { class: 'sn-card', data: { key: 'day:' + group.id }, 'aria-label': group.title },
+        el('header', { class: 'sn-title', data: { key: 'head' } }, group.title),
+        group.items.map(entry => {
+          if (!entry.task) return row(entry.item, { project: true });
+          const key = 'closed:' + entry.task.id;
+          rows.set(key, { task: entry.task });
+          const time = new Date(entry.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false });
+          return el('div', { class: 'sn-row', role: 'listitem', data: { key, shape: 'normal', state: 'closed', taskRow: entry.task.id } },
+            el('button', { class: 'sn-row-main', data: { act: 'reopen' }, title: entry.task.name + '\n누르면 같은 대화로 이어서 엽니다' , 'aria-label': `${entry.task.name}, 닫은 작업, 이어서 하기` },
+              el('span', { class: 'sn-mark' }, mark(entry.task.provider)),
+              el('span', { class: 'sn-body' }, el('span', { class: 'sn-name' }, entry.task.name), el('span', { class: 'sn-now' }, [entry.item.project, entry.item.branch].filter(Boolean).join(' · '))),
+              el('span', { class: 'sn-when' }, el('span', { class: 'sn-resume' }, '이어서'), el('span', { class: 'sn-time' }, time))),
+            el('button', { class: 'nx-icon sn-more', data: { act: 'task-menu' }, title: entry.task.name + ' 메뉴', 'aria-label': entry.task.name + ' 메뉴', 'aria-haspopup': 'menu' }, icon('more')));
+        })));
+    }
+    groupsNow = projectGroups(shown, filtering);
+    const active = groupsNow.filter(group => group.items.length);
+    const empty = groupsNow.filter(group => !group.items.length);
+    const cards = active.map(group => projectCard(group, { filtering }));
+    const dense = pickDensity(cards, list.clientHeight - (empty.length ? 32 : 0)) === 'dense';
+    root.dataset.density = dense ? 'dense' : 'normal';
+    const nodes = cards.map(card => card.build(dense));
+    if (empty.length) {
+      const opened = !active.length || dormantProjectsOpen;
+      if (active.length) nodes.push(el('button', { class: 'sn-fold sn-dormant', data: { key: 'dormant', act: 'dormant' }, 'aria-expanded': String(opened) }, icon('chevron'), `열린 작업이 없는 프로젝트 ${empty.length}`));
+      if (opened) nodes.push(...empty.map(group => projectCard(group, { filtering }).build(dense)));
+    }
+    if (!nodes.length) nodes.push(noMatch(query));
+    return nodes;
+  }
+
+  // ── 기다리는 일 ───────────────────────────────────────────────────────
+  function canRestart(item) { return Boolean(item.pane && (item.task || window.hermitAgents?.isAgent(item.pane.launcher)) && (item.exited || item.state === 'failed')); }
+  function restart(item) {
+    if (item.task) return reopenTaskSession(item.task);
+    const provider = item.agent !== 'shell' ? item.agent : item.pane.launcher;
+    return window.hermitRestartResumePane?.(item.pane, { provider, sessionId: item.session?.sessionId ?? item.pane.session?.id ?? null });
+  }
+  function needEntries(all) {
+    const found = window.hermitSidebarModel.collectNeedsYouItems(all, window.hermitDag?.runs?.() ?? window.hermitDag?.getRuns?.() ?? []).items;
+    const flows = (window.hermitOrchestrator?.getRuns?.() ?? []).filter(run => ['awaiting_gate', 'awaiting_choice'].includes(run.status))
+      .map(run => ({ key: 'flow:' + run.id + ':' + run.currentIndex + ':' + run.status, kind: 'blocked', at: run.updatedAt ?? 0, title: String(run.goal ?? '').split(/\r?\n/, 1)[0].slice(0, 60) || run.presetName, summary: window.hermitOrchestrator.statusText(run), item: null, flow: run }));
+    return [...flows, ...found];
+  }
+  function needRow(entry) {
+    const { item } = entry;
+    const key = entry.key;
+    needRows.set(key, entry);
+    const actions = [];
+    let live = null;
+    if (entry.flow) {
+      actions.push(...window.hermitOrchestrator.runActions(entry.flow.id).filter(node => node.tagName === 'BUTTON').slice(0, 3).map(node => { node.className = 'nx-btn ' + (node.classList.contains('primary') ? 'primary' : ''); return node; }));
+      live = key;
+    } else if (item && entry.kind === 'waiting') {
+      const buttons = window.hermitApprovalDock?.decisionButtons?.(item, { onSent: () => tasksSidebar() }) ?? [];
+      for (const button of buttons) button.className = 'nx-btn ' + (button.classList.contains('primary') ? 'primary' : '');
+      actions.push(...buttons);
+      if (buttons.length) live = key;
+    }
+    if (item && entry.kind === 'failed' && canRestart(item)) actions.push(el('button', { class: 'nx-btn', data: { act: 'need-restart' } }, item.task || item.session?.sessionId ? '같은 대화로 다시 시작' : '다시 시작'));
+    actions.push(el('button', { class: 'nx-btn quiet', data: { act: 'need-go' } }, entry.kind === 'failed' && item ? '출력 보기' : '이동'));
+    const command = item && entry.kind === 'waiting' ? askText(item, runOf(item)) : '';
+    const approval = entry.badge === '승인';
+    const right = entry.kind === 'failed' ? entry.summary : Number.isFinite(entry.at) && entry.at > 0 ? spanText(Date.now() - entry.at) : '';
+    return el('div', { class: 'sn-need-row', data: { key, kind: entry.kind } },
+      el('div', { class: 'sn-need-head' }, item ? mark(item.agent, { size: 15 }) : icon('workflow'), el('strong', {}, item ? title(item) : entry.title), el('small', { data: { tone: entry.kind === 'failed' ? 'failed' : null }, title: right }, right)),
+      command ? el(approval ? 'code' : 'p', { class: approval ? 'sn-cmd' : 'sn-ask', title: command }, command) : entry.kind === 'blocked' && !entry.flow ? el('p', { class: 'sn-ask' }, entry.summary) : entry.flow ? el('p', { class: 'sn-ask' }, entry.summary) : null,
+      el('div', { class: 'sn-need-actions', data: { live } }, actions));
+  }
+  function renderNeed(all) {
+    needRows = new Map();
+    const entries = needEntries(all);
+    need.hidden = !entries.length;
+    if (!entries.length) { needAll = false; need.replaceChildren(); return entries; }
+    const shown = needAll || entries.length <= 2 ? entries : entries.slice(0, 2);
+    need.dataset.tone = entries.every(entry => entry.kind === 'failed') ? 'failed' : 'waiting';
+    morphChildren(need, [
+      el('h2', { data: { key: 'title' } }, icon(need.dataset.tone === 'failed' ? 'alert' : 'shield-alert'), `기다리는 일 ${entries.length}`),
+      ...shown.map(needRow),
+      ...(entries.length > 2 ? [el('button', { class: 'sn-need-more', data: { key: 'more', act: 'need-more' }, 'aria-expanded': String(needAll) }, needAll ? '접기' : `${entries.length - 2}건 더 보기`)] : [])
+    ]);
+    return entries;
+  }
+
+  // ── 좁은 줄(48px) ─────────────────────────────────────────────────────
+  function renderRail(all, entries) {
+    const groups = projectGroups(all, true);
+    morphChildren(rail, [
+      el('button', { class: 'sr-need', data: { key: 'need', act: 'rail-open', tone: entries.length ? (entries.every(entry => entry.kind === 'failed') ? 'failed' : 'waiting') : null }, title: entries.length ? `기다리는 일 ${entries.length}` : '작업 목록 펼치기', 'aria-label': entries.length ? `기다리는 일 ${entries.length}, 목록 펼치기` : '작업 목록 펼치기' },
+        icon(entries.length ? 'shield-alert' : 'list'), entries.length ? el('b', {}, String(entries.length)) : null),
+      ...groups.map(group => {
+        const top = ['waiting', 'failed', 'working', 'done'].find(state => group.items.some(item => statusOf(item) === state));
+        return el('button', { class: 'sr-proj', data: { key: 'p:' + group.metaKey, act: 'rail-open', project: group.metaKey, active: group.items.some(isCurrent) || null }, title: `${group.label} · 터미널 ${group.items.length}`, 'aria-label': `${group.label}, 터미널 ${group.items.length}` },
+          tile(group.metaKey, group.label), top ? el('i', { data: { state: top } }) : null);
+      }),
+      el('span', { class: 'sr-gap', data: { key: 'gap' } }),
+      ...footButtons(true)
+    ]);
+  }
+  function footButtons(narrow = false) {
+    const history = terminalView === 'history';
+    const make = (act, name, text, extra = {}) => el('button', { class: narrow ? 'nx-icon' : 'sn-foot-btn', title: text + (extra.keys ? ` (${extra.keys})` : ''), 'aria-label': text, 'aria-pressed': extra.pressed === undefined ? null : String(extra.pressed), data: { key: 'foot:' + act, act } }, icon(name), narrow || extra.iconOnly ? null : el('span', {}, text));
+    return [make('board', 'activity', '관제'), make('history', 'history', '기록', { pressed: history }), make('note', 'note', '노트'), narrow ? null : el('span', { class: 'sr-gap', data: { key: 'gap' } }), make('settings', 'settings', '설정', { keys: 'Ctrl+,', iconOnly: !narrow && root.clientWidth < 290 })].filter(Boolean);
+  }
+
+  // ── 그리기 ────────────────────────────────────────────────────────────
+  function render(all) {
+    if (!isNext()) return;
+    const startedAt = performance.now();
+    const history = terminalView === 'history';
+    root.dataset.view = history ? 'history' : prefs.view;
+    for (const button of views.children) button.setAttribute('aria-pressed', String(!history && button.dataset.view === prefs.view));
+    const prefsNow = window.hermitTerminalModel.listPrefs.get();
+    const items = window.hermitTerminalModel.filterTerminals(all, prefsNow);
+    rows = new Map();
+    const entries = renderNeed(all);
+    if (document.body.dataset.left === 'rail') renderRail(items, entries);
+    if (!history) {
+      if (window.hermitInbox?.isOpen?.()) {
+        window.hermitInbox.renderInboxInto(list, { onClose: () => tasksSidebar(), onJump: event => { const match = all.find(item => item.id === event.sessionId); if (match) go(match); } });
+      } else {
+        const renaming = list.querySelector('.inline-title');
+        if (!renaming) morphChildren(list, listNodes(items, find.value.trim(), Date.now()));
+      }
+    }
+    morphChildren(foot, footButtons());
+    syncAttentionChip(entries);
+    stats = { renders: stats.renders + 1, lastMs: performance.now() - startedAt };
+  }
+
+  // 하단 오른쪽 "승인 대기 N": 왼쪽 패널이 접혀 있어도 기다리는 일을 알린다(D2: 위쪽 승인 바를 대신한다).
+  const chip = el('button', { id: 'status-attention', class: 'status-attention', hidden: true });
+  document.querySelector('#agent-usage .system-segments')?.before(chip);
+  chip.onclick = () => window.focusNextAttention?.(1);
+  function syncAttentionChip(entries) {
+    const waiting = entries.filter(entry => entry.kind !== 'failed');
+    const approvals = waiting.filter(entry => entry.badge !== '질문').length;
+    chip.hidden = !entries.length;
+    if (!entries.length) return;
+    const names = window.hermitStateNames.STATE_NAMES;
+    const text = waiting.length ? `${approvals ? names.approval : names.input} ${waiting.length}` : `${names.failed} ${entries.length}`;
+    const keys = window.hermitKeybindings?.keysFor?.('terminal.nextAttention') || '';
+    chip.dataset.tone = waiting.length ? 'waiting' : 'failed';
+    chip.title = '다음으로 이동' + (keys ? ` (${keys})` : '');
+    chip.setAttribute('aria-label', text + ', 다음으로 이동');
+    morphChildren(chip, [icon(waiting.length ? 'shield-alert' : 'alert'), el('span', {}, text), keys ? el('kbd', {}, keys) : null].filter(Boolean));
+  }
+
+  // ── 누름 ──────────────────────────────────────────────────────────────
+  function go(item) {
+    goToTerminal(item);
+    if (document.body.dataset.overlay === 'left') window.closePanelOverlay?.();
+  }
+  function spawnMenu(group, button) {
+    const rect = button.getBoundingClientRect();
+    const open = provider => openWorkspace(group.folder, provider, undefined, localStorage.getItem('agent-exe-' + provider) || undefined, workAreaFor());
+    showContextMenu([['Claude Code', () => open('claude')], ['Codex', () => open('codex')], ['Antigravity', () => open('agy')], ['PowerShell', () => newShellTab(group.folder, workAreaFor())], null,
+      ['새 worktree에서…', () => openLaunchDialog(workAreaFor(), group.folder, { worktree: true })]], rect.right - 200, rect.bottom + 2, group.label + '에서 열기');
+  }
+  function setView(view) {
+    prefs.view = view;
+    held = null;
+    terminalView = 'terminals';
+    savePrefs();
+    list.scrollTop = 0;
+    tasksSidebar();
+  }
+  const acts = {
+    view: button => setView(button.dataset.view),
+    go: (button, entry) => entry.item && go(entry.item),
+    more: (button, entry) => { const rect = button.getBoundingClientRect(); showTerminalMenu(entry.item, rect.right - 200, rect.bottom + 2, button.closest('.sn-row').querySelector('.sn-name')); },
+    restart: (button, entry) => { button.disabled = true; return Promise.resolve(restart(entry.item)).finally(() => { button.disabled = false; }); },
+    reopen: (button, entry) => chooseTask(entry.task),
+    'task-menu': (button, entry) => { const rect = button.getBoundingClientRect(); showContextMenu(window.hermitTaskMeta?.taskMenuItems(entry.task) ?? [['다시 열기', () => chooseTask(entry.task)]], rect.right - 200, rect.bottom + 2, entry.task.name); },
+    run: (button, entry) => { if (stagesClosed.has(entry.run.id)) stagesClosed.delete(entry.run.id); else stagesClosed.add(entry.run.id); tasksSidebar(); },
+    'run-open': (button, entry) => { if (entry.dag) window.hermitDagView?.show?.(entry.run.id); else { window.openOrchestration?.(); window.hermitOrchestrationView?.reveal?.(entry.run.id); } },
+    idle: button => { const key = button.dataset.group; if (idleOpen.has(key)) idleOpen.delete(key); else idleOpen.add(key); tasksSidebar(); },
+    dormant: () => { dormantProjectsOpen = !dormantProjectsOpen; localStorage.setItem('hermit-dormant-projects-open', dormantProjectsOpen ? '1' : '0'); tasksSidebar(); },
+    fold: (button, entry) => { const key = entry.group.metaKey; if (foldedProjects.has(key)) foldedProjects.delete(key); else foldedProjects.add(key); saveFoldedProjects(); tasksSidebar(); },
+    spawn: (button, entry) => spawnMenu(entry.group, button),
+    'project-menu': (button, entry) => { const rect = button.getBoundingClientRect(); showProjectMenu(entry.group.metaKey, entry.group.folder, entry.group.label, rect.right - 200, rect.bottom + 2); },
+    pr: (button, entry) => {
+      const item = entry.group.items.find(row => (row.task && runtime(row.task).pullRequest) || runOf(row)?.pr);
+      const pr = item.task ? runtime(item.task).pullRequest : null;
+      if (pr && window.openPullRequestTab) return window.openPullRequestTab({ cwd: item.cwd, repository: pr.repository, number: pr.number, title: pr.title ?? '' });
+      return openReview('github');
+    },
+    'need-more': () => { needAll = !needAll; tasksSidebar(); },
+    'need-go': button => { const entry = needRows.get(button.closest('.sn-need-row').dataset.key); if (entry.item) return go(entry.item); if (entry.flow) { window.openOrchestration?.(); return window.hermitOrchestrationView?.reveal?.(entry.flow.id); } return window.hermitDagView?.show?.(entry.dagRun?.id); },
+    'need-restart': button => { button.disabled = true; return restart(needRows.get(button.closest('.sn-need-row').dataset.key).item); },
+    'rail-open': button => {
+      if (button.dataset.project) foldedProjects.delete(button.dataset.project);
+      window.openPanelOverlay?.('workspaces-panel');
+      if (button.dataset.project) requestAnimationFrame(() => list.querySelector(`[data-space-head="${CSS.escape(button.dataset.project)}"]`)?.scrollIntoView({ block: 'nearest' }));
+    },
+    board: () => openAgentsBoard(),
+    history: () => { terminalView = terminalView === 'history' ? 'terminals' : 'history'; if (document.body.dataset.left === 'rail' && document.body.dataset.overlay !== 'left') window.openPanelOverlay?.('workspaces-panel'); tasksSidebar(); },
+    note: () => newNote(workAreaFor()),
+    settings: () => openAppSettings()
+  };
+  function onClick(event) {
+    const button = event.target.closest('[data-act]');
+    if (!button || button.closest('[data-live]') && !button.dataset.act) return;
+    const act = acts[button.dataset.act];
+    if (!act) return;
+    const holder = button.closest('[data-key^="row:"], [data-key^="step:"], [data-key^="run:"], [data-key^="closed:"], [data-key^="proj:"]');
+    const entry = holder ? rows.get(holder.dataset.key) : null;
+    if (holder && !entry) return;
+    Promise.resolve().then(() => act(button, entry)).catch(window.report);
+  }
+  root.addEventListener('click', onClick);
+  rail.addEventListener('click', onClick);
+  root.addEventListener('contextmenu', event => {
+    const line = event.target.closest('.sn-row[data-key], .sn-head');
+    if (!line) return;
+    const entry = rows.get(line.dataset.key === 'head' ? line.parentElement.dataset.key : line.dataset.key);
+    if (!entry) return;
+    event.preventDefault();
+    if (entry.item) showTerminalMenu(entry.item, event.clientX, event.clientY, line.querySelector('.sn-name'));
+    else if (entry.task) showContextMenu(window.hermitTaskMeta?.taskMenuItems(entry.task) ?? [], event.clientX, event.clientY, entry.task.name);
+    else if (entry.group?.folder) showProjectMenu(entry.group.metaKey, entry.group.folder, entry.group.label, event.clientX, event.clientY);
+  });
+  root.addEventListener('auxclick', event => {
+    const entry = event.button === 1 ? rows.get(event.target.closest('.sn-row')?.dataset.key) : null;
+    if (!entry?.item) return;
+    event.preventDefault();
+    if (entry.item.task) requestCloseTask(entry.item.task); else closeTab(entry.item.tab);
+  });
+  let findTimer = 0;
+  find.addEventListener('input', () => {
+    byId('project-search').value = find.value; // 기록 보기가 같은 칸을 읽는다
+    clearTimeout(findTimer);
+    findTimer = setTimeout(() => tasksSidebar(), 80);
+  });
+  find.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && find.value) { event.stopPropagation(); find.value = ''; find.dispatchEvent(new Event('input')); }
+    if (event.key === 'ArrowDown') { event.preventDefault(); list.querySelector('button')?.focus(); }
+  });
+  // 위·아래·Home·End로 줄을 옮기고, Alt+Shift+위·아래로 순서를 바꾼다(끌기와 같은 일).
+  list.addEventListener('keydown', event => {
+    if (event.altKey && event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) { if (reorderByKey(event.target, event.key === 'ArrowDown')) event.preventDefault(); return; }
+    if (event.key === 'F2') { const line = event.target.closest('.sn-row'); const entry = rows.get(line?.dataset.key); if (entry?.item && !entry.item.isChat) { event.preventDefault(); editInline(line.querySelector('.sn-name'), name => entry.item.task ? renameTask(entry.item.task, name) : renameTab(entry.item.tab, name)); } return; }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) || event.altKey || event.ctrlKey || event.target.matches('input')) return;
+    const buttons = [...list.querySelectorAll('.sn-row-main, .sn-head-main, .sn-fold')].filter(node => node.offsetParent);
+    const at = buttons.indexOf(event.target.closest('.sn-row-main, .sn-head-main, .sn-fold'));
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : Math.max(0, Math.min(buttons.length - 1, at + (event.key === 'ArrowDown' ? 1 : -1)));
+    event.preventDefault();
+    buttons[next]?.focus();
+    buttons[next]?.scrollIntoView({ block: 'nearest' });
+  });
+  list.addEventListener('focusout', event => { if (held && !list.contains(event.relatedTarget)) window.scheduleTerminalList?.(); });
+  list.addEventListener('mouseleave', () => { if (held && prefs.view === 'status') window.scheduleTerminalList?.(); });
+
+  // ── 순서 바꾸기 ───────────────────────────────────────────────────────
+  function place(source, target, after) {
+    if (source.type === 'project') prefs.projects = moveKey(groupsNow.map(group => group.metaKey), source.key, target, after);
+    else {
+      const group = groupsNow.find(entry => entry.metaKey === source.project);
+      if (!group) return;
+      prefs.rows[source.project] = moveKey(group.items.map(orderKey), source.key, target, after);
+    }
+    savePrefs();
+    tasksSidebar();
+  }
+  function reorderByKey(node, down) {
+    if (prefs.view !== 'project') return false;
+    const line = node.closest('.sn-row[data-terminal-row]');
+    const card = node.closest('.sn-card');
+    const group = rows.get(card?.dataset.key)?.group;
+    if (!group) return false;
+    const item = line ? rows.get(line.dataset.key)?.item : null;
+    const keys = item ? groupsNow.find(entry => entry.metaKey === group.metaKey).items.map(orderKey) : groupsNow.map(entry => entry.metaKey);
+    const key = item ? orderKey(item) : group.metaKey;
+    const target = keys[keys.indexOf(key) + (down ? 1 : -1)];
+    if (!target) return true;
+    place(item ? { type: 'row', key, project: group.metaKey } : { type: 'project', key }, target, down);
+    return true;
+  }
+  let dragging = null;
+  const clearDrop = () => { for (const node of list.querySelectorAll('[data-drop]')) delete node.dataset.drop; };
+  function dropTarget(event) {
+    if (!dragging) return null;
+    const card = event.target.closest?.('.sn-card');
+    const group = rows.get(card?.dataset.key)?.group;
+    if (!group) return null;
+    if (dragging.type === 'project') {
+      if (group.metaKey === dragging.key) return null;
+      const rect = card.getBoundingClientRect();
+      return { node: card, key: group.metaKey, after: event.clientY > rect.top + rect.height / 2 };
+    }
+    if (group.metaKey !== dragging.project) return null;
+    const line = event.target.closest('.sn-row[data-key^="row:"]');
+    const item = rows.get(line?.dataset.key)?.item;
+    if (!item || orderKey(item) === dragging.key) return null;
+    const rect = line.getBoundingClientRect();
+    return { node: line, key: orderKey(item), after: event.clientY > rect.top + rect.height / 2 };
+  }
+  list.addEventListener('dragstart', event => {
+    const line = event.target.closest?.('.sn-row[data-key^="row:"], .sn-head');
+    const group = rows.get(event.target.closest?.('.sn-card')?.dataset.key)?.group;
+    if (!line || !group) return;
+    const item = line.matches('.sn-head') ? null : rows.get(line.dataset.key)?.item;
+    dragging = item ? { type: 'row', key: orderKey(item), project: group.metaKey, tab: item.tab } : { type: 'project', key: group.metaKey };
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('application/x-hermit-order', dragging.type);
+  });
+  list.addEventListener('dragover', event => {
+    const target = dropTarget(event);
+    clearDrop();
+    if (!target) return;
+    event.preventDefault();
+    target.node.dataset.drop = target.after ? 'after' : 'before';
+  });
+  list.addEventListener('drop', event => {
+    const target = dropTarget(event);
+    if (target) { event.preventDefault(); place(dragging, target.key, target.after); }
+    clearDrop();
+    dragging = null;
+  });
+  list.addEventListener('dragend', () => { clearDrop(); showDropOverlay(null); dragging = null; });
+
+  // 기록(닫은 작업)은 지금 화면을 그대로 이 패널 안에 옮겨 보인다. 실행 프로필 칩도 같은 것을 쓴다.
+  function mount() {
+    const history = byId('history-panel'), bar = byId('space-run-bar');
+    if (isNext()) { if (history) root.insertBefore(history, runs); if (bar) runs.append(bar); }
+    else {
+      if (history) byId('task-list')?.append(history);
+      if (bar) byId('project-rows')?.after(bar);
+    }
+    if (typeof tasksSidebar === 'function') tasksSidebar();
+  }
+  mount();
+  document.addEventListener('hermit-ui-change', mount);
+  // 시간과 띠는 1분마다 새로 그린다. 창이 가려졌거나 패널이 접혀 있으면 쉰다.
+  setInterval(() => { if (isNext() && !document.hidden && panel.dataset.collapsed !== 'true') window.scheduleTerminalList?.(); }, 60000);
+  if (typeof ResizeObserver === 'function') {
+    let height = 0;
+    new ResizeObserver(() => {
+      root.dataset.width = root.clientWidth && root.clientWidth < 300 ? 'narrow' : 'full';
+      if (Math.abs(list.clientHeight - height) < 24) return;
+      height = list.clientHeight;
+      if (isNext()) window.scheduleTerminalList?.();
+    }).observe(root);
+  }
+
+  // 줄을 작업 영역으로 끌면 탭을 끌어 놓은 것과 같다(가장자리는 나누기, 가운데는 합치기).
+  const panelDrop = event => {
+    const tab = dragging?.tab;
+    if (!tab?.workArea || !event.target.closest?.('#panel-tree')) return null;
+    const drop = resolveTabDrop(tab, event);
+    return drop && drop.kind !== 'blocked' ? { tab, drop } : null;
+  };
+  document.addEventListener('dragover', event => { if (!dragging) return; const found = panelDrop(event); showDropOverlay(found?.drop.overlay ?? null); if (found) event.preventDefault(); });
+  document.addEventListener('drop', event => {
+    if (!dragging) return;
+    const found = panelDrop(event);
+    showDropOverlay(null);
+    if (!found) return;
+    event.preventDefault();
+    moveWorkAreaTab(found.tab, found.drop.target, found.drop.direction, found.drop.kind === 'split' ? undefined : found.drop.before ?? null);
+  });
+
+  window.hermitSidePanel = { render, setView, view: () => prefs.view, prefs: () => structuredClone(prefs), stats: () => stats, title, tile, mark, runOf, canRestart, restart, nowText: item => nowText(item, runOf(item)), toolText, needEntries, focusFind: () => { find.focus(); find.select(); } };
+}

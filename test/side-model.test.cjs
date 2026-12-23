@@ -1,0 +1,184 @@
+// 새 왼쪽 패널·패널 머리·옆 패널 맞춤의 셈(P2, 설계 H-2·H-3·H-12).
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const load = rel => import(pathToFileURL(path.join(__dirname, '..', rel)).href);
+const MIN = 60000, HOUR = 60 * MIN;
+
+test('작업 띠: 최근 한 시간을 일함·기다림·끝남·쉼으로 나눈다', async () => {
+  const { laneSegments, lanePercents, laneText } = await load('renderer/core/side-model.mjs');
+  const now = 10 * HOUR;
+  const run = {
+    turns: [{ turnId: 'a', startedAt: now - 50 * MIN, endedAt: now - 30 * MIN, status: 'done' }],
+    turn: { turnId: 'b', startedAt: now - 10 * MIN, endedAt: null, status: 'waiting' },
+    waits: [{ from: now - 4 * MIN, to: null, kind: 'approval' }]
+  };
+  const segments = laneSegments(run, now);
+  assert.deepEqual(segments.map(segment => segment.kind), ['idle', 'work', 'done', 'idle', 'work', 'wait']);
+  assert.equal(segments[0].from, now - HOUR);
+  assert.equal(segments.at(-1).to, now);
+  assert.equal(laneText(segments), '최근 한 시간: 일함 26분 · 기다림 4분');
+  const total = lanePercents(segments).reduce((sum, part) => sum + part.pct, 0);
+  assert.ok(total > 98 && total < 102);
+  // 한 시간보다 오래된 일은 그리지 않는다. 기록이 없으면 띠도 없다.
+  assert.deepEqual(laneSegments({ turns: [{ startedAt: 1, endedAt: 2, status: 'done' }] }, now), []);
+  assert.deepEqual(laneSegments(null, now), []);
+  // 방금 끝난 일도 표가 보인다.
+  assert.equal(laneSegments({ turns: [{ startedAt: now - 5 * MIN, endedAt: now, status: 'failed' }] }, now).at(-1).kind, 'fail');
+});
+
+test('지금 하는 일: 도는 도구가 먼저, 없으면 요청 첫 줄', async () => {
+  const { nowText, rowTitle, askText } = await load('renderer/core/side-model.mjs');
+  const run = { prompt: { text: '정렬 옵션을 추가해 줘' }, reply: { text: '추가했습니다.' }, tools: [{ name: 'Read', file: null, target: 'a.js', done: true }, { name: 'Edit', file: 'src/OrderSort.java', done: false }] };
+  assert.equal(nowText({ state: 'working', agent: 'claude' }, run), 'OrderSort.java 고치는 중');
+  assert.equal(nowText({ state: 'working', agent: 'claude' }, { ...run, tools: [] }), '정렬 옵션을 추가해 줘');
+  assert.equal(nowText({ state: 'done', agent: 'claude' }, run), '추가했습니다.');
+  assert.equal(nowText({ state: 'failed', agent: 'claude', exitCode: 3 }), '종료 코드 3');
+  assert.equal(nowText({ state: 'running', agent: 'shell', commandRunning: { text: 'npm test' } }), 'npm test');
+  assert.equal(rowTitle({ name: 'Claude', agent: 'claude' }, run), '정렬 옵션을 추가해 줘');
+  assert.equal(rowTitle({ name: '주문 정리', agent: 'claude' }, run), '주문 정리');
+  assert.equal(rowTitle({ name: 'Claude', customName: '내 이름', agent: 'claude' }, run), '내 이름');
+  // 승인은 질문이 아니라 실제 명령을 보인다.
+  assert.equal(askText({ state: 'waiting', waitKind: 'approval', detectedSummary: 'Do you want to proceed?', pane: { detectedCommand: 'npm test' } }), 'npm test');
+  assert.equal(askText({ state: 'waiting', waitKind: 'approval', detectedSummary: 'Do you want to proceed?' }, { tools: [{ name: 'Bash', command: 'git push', done: false }] }), 'git push');
+  assert.equal(askText({ state: 'waiting', waitKind: 'question', detectedSummary: '어느 쪽으로 할까요?' }), '어느 쪽으로 할까요?');
+});
+
+test('승인 창에서 실제 명령을 꺼낸다', async () => {
+  const { approvalTarget } = await load('renderer/core/agent-detector.mjs');
+  assert.equal(approvalTarget([' Bash command', '   ./gradlew test --tests OrderTimeoutPoli', 'cyTest', '', ' Do you want to proceed?', ' ❯ 1. Yes']), './gradlew test --tests OrderTimeoutPolicyTest');
+  assert.equal(approvalTarget(['│ Edit file │', '│ src/a.js │', '│ │', '│ Do you want to make this edit? │']), 'src/a.js');
+  assert.equal(approvalTarget(['● Bash(npm test)', 'Do you want to proceed?']), 'npm test');
+  assert.equal(approvalTarget(['Would you like to run the following command?', '', '$ npm run build', '› 1. Yes']), 'npm run build');
+  assert.equal(approvalTarget(['아무 말', 'Do you want to proceed?']), '');
+});
+
+test('찾기는 이름·요청·바뀐 파일을 함께 본다', async () => {
+  const { matches } = await load('renderer/core/side-model.mjs');
+  const item = { name: '주문', project: 'shop-api', branch: 'main', agent: 'claude' };
+  const run = { prompt: { text: '정렬 옵션 추가' }, files: ['src/OrderSort.java'] };
+  for (const query of ['주문', 'shop', '정렬', 'ordersort', '주문 정렬', '']) assert.equal(matches(item, run, query), true, query);
+  assert.equal(matches(item, run, '결제'), false);
+});
+
+test('순서: 저장한 순서가 앞서고 새 항목은 뒤에 붙는다', async () => {
+  const { applyOrder, moveKey, normalizeSidePrefs } = await load('renderer/core/side-model.mjs');
+  const items = ['a', 'b', 'c', 'd'].map(id => ({ id }));
+  assert.deepEqual(applyOrder(items, ['c', 'a']).map(item => item.id), ['c', 'a', 'b', 'd']);
+  assert.deepEqual(moveKey(['a', 'b', 'c'], 'c', 'a', false), ['c', 'a', 'b']);
+  assert.deepEqual(moveKey(['a', 'b', 'c'], 'a', 'c', true), ['b', 'c', 'a']);
+  assert.deepEqual(moveKey(['a', 'b'], 'a', '없음'), ['a', 'b']);
+  assert.deepEqual(normalizeSidePrefs({ view: '?', projects: ['x', 3], rows: { p: ['r'], q: [] } }), { view: 'project', projects: ['x'], rows: { p: ['r'] } });
+  assert.deepEqual(normalizeSidePrefs(null), { view: 'project', projects: [], rows: {} });
+});
+
+test('상태 묶음: 기다림이 맨 위, 목록을 보는 동안에는 자리를 지킨다', async () => {
+  const { groupByStatus, splitIdle, recentGroups, runSettled } = await load('renderer/core/side-model.mjs');
+  const items = [{ id: 1, state: 'idle' }, { id: 2, state: 'working' }, { id: 3, state: 'waiting' }, { id: 4, state: 'running' }];
+  assert.deepEqual(groupByStatus(items).map(group => [group.id, group.items.map(item => item.id)]), [['waiting', [3]], ['working', [2, 4]], ['idle', [1]]]);
+  const held = new Map([[2, 'working'], [1, 'idle'], [3, 'waiting'], [4, 'working']]);
+  assert.deepEqual(groupByStatus([{ id: 2, state: 'done' }], held).map(group => group.id), ['working']);
+  assert.equal(splitIdle([{ id: 1, state: 'idle' }, { id: 2, state: 'idle' }], item => item.id === 1).idle.length, 0, '하나뿐이면 접지 않는다');
+  assert.equal(splitIdle([{ id: 1, state: 'idle' }, { id: 2, state: 'idle' }, { id: 3, state: 'idle' }], item => item.id === 1).idle.length, 2);
+  const now = new Date(2026, 11, 23, 15).getTime();
+  assert.deepEqual(recentGroups([{ at: now }, { at: now - 20 * HOUR }, { at: now - 72 * HOUR }, { at: 1 }], now).map(group => group.id), ['today', 'yesterday', 'week', 'older']);
+  assert.equal(runSettled({ status: 'failed', updatedAt: now - HOUR }, [{ state: 'idle' }], now), true);
+  assert.equal(runSettled({ status: 'running', updatedAt: now - HOUR }, [{ state: 'working' }], now), false);
+});
+
+test('줄 높이는 자리에서 셈으로 정한다: 시안의 13개가 712px에 들어간다', async () => {
+  const { pickDensity } = await load('renderer/core/side-model.mjs');
+  const cards = [
+    { tags: true, rows: ['selected', 'normal', 'normal', 'idle'] },
+    { tags: true, rows: ['normal', 'normal', 'idle'] },
+    { tags: true, rows: ['normal', 'idle'] }
+  ];
+  assert.equal(pickDensity(cards, 714), 'normal');
+  assert.equal(pickDensity(cards, 400), 'dense');
+  assert.equal(pickDensity(cards, 0), 'normal');
+});
+
+test('패널 머리: 상황마다 글과 단추가 다르다', async () => {
+  const { paneHeadModel, durationText, touchesTop } = await load('renderer/core/pane-head-model.mjs');
+  const agent = { agent: 'claude', state: 'idle' };
+  assert.deepEqual(paneHeadModel({ item: agent }), { kind: 'idle', text: '', code: false, actions: [] });
+  assert.deepEqual(paneHeadModel({ item: { ...agent, state: 'working' }, run: { prompt: { text: '정렬' } } }).actions, ['abort']);
+  const approval = paneHeadModel({ item: { ...agent, state: 'waiting', waitKind: 'approval', detectedSummary: 'npm test' }, canApprove: true });
+  assert.deepEqual([approval.kind, approval.text, approval.code, approval.actions], ['approval', 'npm test', true, ['approve']]);
+  // 권한 훅으로 확인되지 않은 승인에는 허용 단추를 두지 않는다.
+  assert.deepEqual(paneHeadModel({ item: { ...agent, state: 'waiting', waitKind: 'approval' } }).actions, ['focus']);
+  assert.equal(paneHeadModel({ item: { ...agent, state: 'waiting', waitKind: 'question' } }).kind, 'input');
+  assert.deepEqual(paneHeadModel({ item: { ...agent, state: 'failed', exitCode: 3 }, canRestart: true }), { kind: 'failed', text: '종료 코드 3', code: false, actions: ['restart'] });
+  assert.equal(paneHeadModel({ item: { ...agent, exited: true }, canRestart: true }).kind, 'exited');
+  assert.equal(paneHeadModel({ item: { agent: 'shell', state: 'idle', lastResult: { ok: true, exitCode: 0, duration: 11000 } } }).text, '종료 코드 0, 11초');
+  assert.deepEqual(paneHeadModel({ item: { agent: 'shell', state: 'running', commandRunning: { text: 'npm test', at: Date.now() } } }).actions, ['interrupt']);
+  assert.equal(paneHeadModel({}).kind, 'document');
+  assert.deepEqual([durationText(53), durationText(1500), durationText(65000)], ['0.1초', '1.5초', '1분 5초']);
+  assert.equal(touchesTop([{ axis: 'vertical', first: false }]), false);
+  assert.equal(touchesTop([{ axis: 'horizontal', first: false }, { axis: 'vertical', first: true }]), true);
+});
+
+test('옆 패널: 넓으면 둘 다, 좁으면 왼쪽은 좁은 줄, 760px 미만이면 숨긴다', async () => {
+  const { fitNextPanels } = await load('renderer/core/panel-fit.mjs');
+  const fit = (width, extra = {}) => fitNextPanels({ width, minTerminal: 640, left: 320, right: 360, dock: 36, wantLeft: true, wantRight: true, compact: false, forced: null, ...extra });
+  assert.deepEqual(fit(1440), { left: 'open', right: true });
+  assert.equal([fit(1280).left === 'open', fit(1280).right].filter(Boolean).length, 1, '한쪽만 편다');
+  assert.deepEqual(fit(960), { left: 'rail', right: false });
+  assert.deepEqual(fit(700), { left: 'hidden', right: false });
+  assert.deepEqual(fit(1440, { wantLeft: false }), { left: 'hidden', right: true });
+});
+
+test('프로젝트 색: 여덟을 차례로 주고 고른 색은 지킨다', async () => {
+  const { nextAutoColor, projectColors, normalizeSpaceMeta } = await load('renderer/core/space-meta.mjs');
+  assert.equal(projectColors.length, 8);
+  assert.equal(nextAutoColor({}), 0);
+  assert.equal(nextAutoColor({ a: { auto: 0 }, b: { auto: 1 } }), 2);
+  assert.equal(nextAutoColor({ a: { color: projectColors[0] } }), 1);
+  assert.deepEqual(normalizeSpaceMeta({ a: { auto: 3 }, b: { auto: 99 }, c: { color: '#4ade80' } }), { a: { auto: 3 }, c: { color: '#4ade80' } });
+});
+
+test('팔레트 묶음은 여덟 개이고 최근이 맨 위다', async () => {
+  const { paletteGroup, paletteGroups, groupPalette } = await import('../renderer/core/palette-groups.mjs');
+  assert.equal(paletteGroups.length, 8);
+  assert.equal(paletteGroup({ group: '검토', label: 'Git: 브랜치 전환·만들기' }), 'Git');
+  assert.equal(paletteGroup({ group: '도구', label: 'Git worktree…' }), 'Git');
+  assert.equal(paletteGroup({ group: '도구', label: '실행 프로필…' }), '작업');
+  assert.equal(paletteGroup({ group: '도구', label: '현재 터미널 배치 저장' }), '보기');
+  assert.equal(paletteGroup({ group: '작업으로 이동', label: '배치 정리' }), '작업');
+  const rows = groupPalette([{ group: '설정', label: 'a' }, { group: '작업', label: 'b' }, { group: '최근', label: 'c' }]);
+  assert.deepEqual(rows.map(row => row.group), ['최근', '작업', '설정']);
+  // 팔레트의 모든 묶음이 여덟 개 안으로 들어온다.
+  const source = fs.readFileSync(path.join(__dirname, '..', 'palette.js'), 'utf8');
+  for (const [, group, label] of source.matchAll(/^ {4}\['([^']+)', '([^']+)', '/gm)) assert.ok(paletteGroups.includes(paletteGroup({ group, label })), group);
+});
+
+test('레이아웃 모드는 모두 이름이 있다', async () => {
+  const { modes, modeLabels } = await import('../renderer/views/layout-modes.mjs');
+  for (const mode of modes) assert.ok(modeLabels[mode], mode);
+});
+
+test('README의 단축키는 실제 표에 있다', async () => {
+  const { canonical } = await import('../renderer/core/keymap.mjs');
+  const root = path.join(__dirname, '..');
+  const source = fs.readFileSync(path.join(root, 'keybindings.js'), 'utf8');
+  const known = new Set([...source.matchAll(/keys: '([^']+)'/g)].map(match => canonical(match[1])).filter(Boolean));
+  for (let number = 1; number <= 9; number++) known.add(canonical('Ctrl+' + number));
+  for (const arrow of ['Left', 'Right', 'Up', 'Down']) known.add(canonical('Ctrl+Alt+Arrow' + arrow));
+  const names = { '←': 'ArrowLeft', '→': 'ArrowRight', '↑': 'ArrowUp', '↓': 'ArrowDown' };
+  const table = fs.readFileSync(path.join(root, 'README.md'), 'utf8').split('## 단축키')[1].split('\n## ')[0];
+  const missing = [];
+  for (const line of table.replace(/~<kbd>9<\/kbd>/g, '').split('\n').filter(row => row.startsWith('| <kbd>'))) {
+    const [, cell, , where] = line.split('|');
+    if (/diff 탭|이동 직후/.test(where)) continue; // 그 화면 안에서만 받는 키는 terminalKeyNotes가 설명한다
+    let prefix = [];
+    for (const part of cell.split(' / ')) {
+      const keys = [...part.matchAll(/<kbd>([^<]+)<\/kbd>/g)].map(match => names[match[1]] ?? match[1]);
+      const full = keys.length > 1 || /^F\d/.test(keys[0]) ? keys : [...prefix, ...keys];
+      prefix = full.slice(0, -1);
+      if (!known.has(canonical(full.join('+')))) missing.push(full.join('+'));
+    }
+  }
+  assert.deepEqual(missing, []);
+});

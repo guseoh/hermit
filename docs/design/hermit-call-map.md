@@ -123,7 +123,7 @@
 |`conversation-list`|invoke|conversationList|main/ipc/conversations.cjs|—|renderer/views/chat-tab.mjs, renderer/views/issue-list.mjs|
 |`conversation-load`|invoke|conversationLoad|main/ipc/conversations.cjs|—|renderer/views/chat-tab.mjs, renderer/views/dag-view.mjs, renderer/views/issue-list.mjs, renderer/views/pr-links.mjs|
 |`conversation-save`|invoke|conversationSave|main/ipc/conversations.cjs|—|renderer/views/chat-tab.mjs|
-|`copy`|invoke|copy|main.cjs|—|panels.js, renderer.js, renderer/core/chat-bridge.mjs, renderer/core/markdown.mjs 외 23|
+|`copy`|invoke|copy|main.cjs|—|panels.js, renderer.js, renderer/core/chat-bridge.mjs, renderer/core/markdown.mjs 외 24|
 |`dag-fetch-pr-head`|invoke|dagFetchPrHead|main/ipc/dag.cjs|—|renderer/views/pr-links.mjs|
 |`dag-inspect-merge`|invoke|dagInspectMerge|main/ipc/dag.cjs|—|renderer/agents/dag-runner.mjs|
 |`dag-integrate`|invoke|dagIntegrate|main/ipc/dag.cjs|—|renderer/agents/dag-runner.mjs|
@@ -171,7 +171,7 @@
 |`git-issues`|invoke|gitIssues|main/ipc/git-issues.cjs|—|renderer/views/issue-list.mjs|
 |`git-line-blame`|invoke|gitLineBlame|main.cjs|—|renderer/workspace/review.js|
 |`git-list-files`|invoke|gitListFiles|main.cjs|—|renderer/views/composer-suggest.mjs, renderer/views/snippet-palette.mjs, workbench-tools.js|
-|`git-project-summary`|invoke|gitProjectSummary|main/ipc/git-extra.cjs|—|renderer/views/sidebar-project-head.mjs|
+|`git-project-summary`|invoke|gitProjectSummary|main/ipc/git-extra.cjs|—|renderer/views/side-panel.mjs, renderer/views/sidebar-project-head.mjs|
 |`git-pull-ff`|invoke|gitPullFf|main/ipc/git-extra.cjs|—|renderer/git/git-statusbar.mjs|
 |`git-push`|invoke|gitPush|main.cjs|—|renderer/agents/dag-runner.mjs, renderer/git/commit-box.mjs, renderer/git/git-statusbar.mjs|
 |`git-repo-prs`|invoke|gitRepoPrs|main/ipc/git-extra.cjs|—|renderer/workspace/sessions.js|
@@ -222,7 +222,7 @@
 |`notification-open`|event|onNotificationOpen|—|main.cjs|renderer/agents/return-flow.mjs, renderer/workspace/sessions.js|
 |`notify`|invoke|notify|main.cjs|—|renderer.js, renderer/core/output-watcher.mjs|
 |`onboarding-status`|invoke|onboardingStatus|main.cjs|—|renderer/views/settings/agents-tab.mjs, renderer/views/welcome-tui.mjs, renderer/workspace/start.js|
-|`open-in-explorer`|invoke|openInExplorer|main/ipc/sessions.cjs|—|panels.js, renderer/core/terminal-config.mjs, renderer/views/files.mjs, renderer/views/settings-hub.mjs 외 3|
+|`open-in-explorer`|invoke|openInExplorer|main/ipc/sessions.cjs|—|panels.js, renderer/core/terminal-config.mjs, renderer/views/files.mjs, renderer/views/menus.mjs 외 4|
 |`open-link`|invoke|openLink|main.cjs|—|renderer/core/chat-bridge.mjs, renderer/core/markdown.mjs, renderer/core/terminal-config.mjs, renderer/views/pdf-view.mjs|
 |`open-local-preview`|invoke|openLocalPreview|main.cjs|—|renderer/views/port-banner.mjs, workbench-tools.js|
 |`open-markdown-note`|invoke|openMarkdownNote|main.cjs|—|workbench-tools.js|
@@ -306,7 +306,7 @@
 |`task-worktree-remove`|invoke|taskWorktreeRemove|main.cjs|—|renderer/views/task-manager.mjs, renderer/workspace/layout.js|
 |`terminal-data`|event|onData|—|—|renderer.js|
 |`terminal-exit`|event|onExit|—|main.cjs|renderer.js|
-|`terminal-input`|send|input|main.cjs|—|renderer.js, renderer/core/agent-actions.mjs, renderer/core/prefix-keys.mjs, renderer/core/pty-bridge.mjs 외 8|
+|`terminal-input`|send|input|main.cjs|—|renderer.js, renderer/core/agent-actions.mjs, renderer/core/prefix-keys.mjs, renderer/core/pty-bridge.mjs 외 9|
 |`theme-changed`|event|—|—|—|—|
 |`theme-export`|invoke|themeExport|main/ipc/presets.cjs|—|renderer/views/settings-hub.mjs, renderer/views/settings/cli-presets.mjs|
 |`theme-get`|invoke|themeGet|main/ipc/theme.cjs|—|—|
@@ -343,7 +343,7 @@
 |`worktree-setup-apply`|invoke|worktreeSetupApply|main/ipc/worktree-setup.cjs|—|renderer/views/chat-tab.mjs, renderer/views/worktree-setup.mjs|
 |`worktree-setup-preview`|invoke|worktreeSetupPreview|main/ipc/worktree-setup.cjs|—|renderer/views/worktree-setup.mjs|
 
-### 저장 키(localStorage) 69개
+### 저장 키(localStorage) 71개
 
 |키|선언·사용 파일|
 |---|---|
@@ -394,6 +394,7 @@
 |`hermit-ricing-v1`|renderer/core/ricing.mjs, renderer/views/settings-hub.mjs|
 |`hermit-scratch-drafts-v1`|workbench-tools.js|
 |`hermit-scratch-window-v1`|renderer/views/scratch-window.mjs|
+|`hermit-side-v1`|renderer/views/side-panel.mjs|
 |`hermit-sidebar-mode-v1`|renderer/core/space-meta.mjs|
 |`hermit-snippets-v1`|renderer/views/settings-hub.mjs, renderer/views/snippet-palette.mjs|
 |`hermit-space-meta-v1`|renderer/core/space-meta.mjs, renderer/views/settings-hub.mjs|
@@ -406,6 +407,7 @@
 |`hermit-terminal-state-filter-v1`|renderer/workspace/sidebar-rows.js|
 |`hermit-theme-v1`|renderer/core/theme.mjs|
 |`hermit-tui-wheel-hint-v1`|renderer/core/terminal-config.mjs|
+|`hermit-ui-v1`|renderer/core/ui-mode.mjs|
 |`hermit-usage-cache-v1`|renderer/views/agent-usage.mjs|
 |`hermit-usage-prefs-v1`|renderer/views/agent-usage.mjs|
 |`hermit-watchers-v1`|renderer/core/output-watcher.mjs, renderer/views/settings-hub.mjs|

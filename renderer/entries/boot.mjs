@@ -3,6 +3,8 @@ import '../core/state-names.mjs';
 import '../core/emblems.mjs';
 import '../core/icon-pack.mjs';
 import '../core/store.mjs';
+// 저장해 둔 화면 선택을 읽으므로 저장값을 되살린 뒤에 온다.
+import '../core/ui-mode.mjs';
 import '../core/space-meta.mjs';
 import '../core/panel-fit.mjs';
 import '../core/terminal-model.mjs';
@@ -19,6 +21,7 @@ import '../views/sidebar-cleanup.mjs';
 import '../views/sidebar-sparkline.mjs';
 import '../views/sidebar-row.mjs';
 import '../views/sidebar-activity.mjs';
+import '../views/side-panel.mjs';
 import '../views/session-tracker.mjs';
 import '../core/agent-actions.mjs';
 import '../views/model-switch.mjs';

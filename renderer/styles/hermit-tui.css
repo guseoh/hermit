@@ -1,4 +1,6 @@
 .hermit-tui {
+  /* 글자로 쓰는 강조색: 고른 색을 그 테마의 글자색 쪽으로 당겨 바탕과 4.5:1을 넘긴다. */
+  --tui-ink: color-mix(in srgb, var(--tui-accent) 62%, var(--foreground));
   --tui-edge: color-mix(in srgb, var(--tui-accent) 54%, var(--border));
   --tui-wash: color-mix(in srgb, var(--tui-accent) 8%, var(--canvas));
   font-family: var(--mono);
@@ -28,14 +30,15 @@
 }
 .hermit-tui .tui-toolbar button { margin-left:auto; font-size:inherit; min-height:24px; }
 .hermit-tui .chat-timeline .chat-turn { gap:14px; }
-.hermit-tui .chat-turn .chat-author { color:var(--tui-accent); margin:0 0 6px; }
+.hermit-tui .chat-turn .chat-author { color:var(--tui-ink); margin:0 0 6px; }
 .hermit-tui .chat-turn .chat-assistant-body { padding: 0; }
 .hermit-tui :is(.chat-user-text,.chat-md-para,.composer-textarea) { font-family:var(--mono); }
 .hermit-tui .chat-user-band {
   width:100%; max-width:100%; align-self:stretch;
   padding:6px 0; border:0; border-radius:0; background:transparent;
 }
-.hermit-tui[data-messages="line"] .chat-user-band::before { content:'❯ '; color:var(--tui-accent); font-weight:bold; }
+.hermit-tui[data-messages="line"] .chat-user-band::before { content:'❯'; flex:none; color:var(--tui-ink); font-weight:bold; }
+.hermit-tui[data-messages="line"] .chat-user-band { display:flex; flex-direction:row; align-items:baseline; justify-content:flex-start; gap:8px; text-align:left; }
 .hermit-tui[data-messages="box"] :is(.chat-user-band,.chat-assistant-body) {
   border:1px solid var(--border-strong);
   border-radius:6px; padding:12px;
@@ -53,7 +56,7 @@
 .hermit-tui[data-input="round"] .chat-composer .composer-bar::before,
 .hermit-tui[data-input="round"] .tui-sample-input { border-radius:18px; }
 .hermit-tui .chat-composer .composer-box .composer-textarea { min-height:38px; }
-.hermit-tui .tui-loader { color:var(--tui-accent); font-size:var(--text-xs); }
+.hermit-tui .tui-loader { color:var(--tui-ink); font-size:var(--text-xs); }
 .hermit-tui .tui-loader::before { content:''; display:inline-block; margin-right:7px; vertical-align:middle; }
 .hermit-tui[data-loading="spin"] .tui-loader::before {
   width:10px; height:10px; border:2px solid currentColor; border-right-color:transparent;
@@ -82,3 +85,4 @@
 .tui-fields textarea { resize:vertical; font-family:var(--mono); }
 #app-settings .tui-fields .settings-hub-field > .settings-hub-text { max-width:60%; }
 #app-settings .settings-hub-card:has(.tui-sample) .settings-hub-card-head { flex-wrap:wrap; }
+:root[data-theme="light"] .hermit-tui { --tui-ink: color-mix(in srgb, var(--tui-accent) 42%, var(--foreground)); }

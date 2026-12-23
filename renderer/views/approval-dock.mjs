@@ -76,7 +76,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       dismissed.add(dismissKey(pane.id, expectedWaitSeq));
       window.hermitInbox?.store?.resolve?.(`${pane.runId}:${expectedWaitSeq}`, 'accepted');
       sync();
-      toast(`${item.name || item.project || '에이전트'}에 ${label} 응답을 보냈습니다.`, { kind: 'info', timeout: 2000 });
+      // 새 화면은 누른 자리에서 단추가 사라지고 작업 중으로 바뀌어 따로 알리지 않는다.
+      if (!window.hermitUi?.isNext()) toast(`${item.name || item.project || '에이전트'}에 ${label} 응답을 보냈습니다.`, { kind: 'info', timeout: 2000 });
       return true;
     }
 
@@ -95,6 +96,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
 
     function isSidebarAttentionVisible() {
+      // 새 화면은 패널 머리·왼쪽 상자·하단 "승인 대기 N"이 대신한다(D2). 위쪽 바를 다시 띄우지 않는다.
+      if (window.hermitUi?.isNext()) return true;
       const panel = document.getElementById('workspaces-panel');
       if (!panel) return false;
       if (panel.dataset.collapsed === 'true') return false;

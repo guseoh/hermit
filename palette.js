@@ -126,9 +126,9 @@ function paletteCommands() {
     ['검토', 'Git: 커밋 그래프', '', 'git log graph history commit cherry-pick revert branch 커밋 기록 그래프', () => window.openGitOverview?.({ section: 'graph' })],
     ['검토', '터미널 명령 결과 보기', '', 'results command output 결과 복사', () => openReview('results')],
     ['검토', '작업 메모 열기', '', 'planner memo 플래너 작업 메모 노트', () => showPlanner()],
-    ['검토', 'GitHub Pull Request 보기', '', 'github pr pull request', () => openReview('github')],
+    ['검토', 'GitHub Pull Request 보기', '', 'github pr pull request', () => { openReview('github'); window.hermitIssues?.setView('pr'); }],
     // v2 D5(Tier 2): 보조 기능은 기본 크롬 대신 팔레트에서 찾는다.
-    ['검토', 'GitHub 이슈 목록', '', 'github issue 이슈 목록 issues', () => openReview('github')],
+    ['검토', 'GitHub 이슈 목록', '', 'github issue 이슈 목록 issues', () => { openReview('github'); window.hermitIssues?.setView('issue'); }],
     ['검토', 'Git 활동 히트맵', '', 'git activity heatmap 히트맵 잔디 활동 기여', () => window.openGitOverview?.()],
     ['새로 만들기', '감지한 포트를 웹 미리보기로 열기 (지금 터미널)', '', 'port localhost preview dev server 포트 미리보기 서버', () => {
       const pane = currentPane(); const ports = window.hermitPortBanner?.listForPane(pane) ?? [];
@@ -163,7 +163,7 @@ function paletteCommands() {
   for (const task of tasks) {
     commands.push({
       group: '작업으로 이동', taskId: task.id, label: task.name, keys: agentName(task),
-      words: task.cwd + ' ' + agentName(task), detail: task.cwd,
+      words: task.cwd + ' ' + agentName(task), detail: task.cwd, keysLabel: '에이전트', previewPane: runtime(task).pane ?? null,
       run: () => chooseTask(task)
     });
   }
@@ -228,7 +228,7 @@ function paletteRecent() {
 }
 function rememberPaletteCommand(command) {
   if (command.taskId || !command.label || command.group === '열린 탭') return;
-  const key = command.group + '\u0000' + command.label;
+  const key = (command.origin ?? command.group) + '\u0000' + command.label;
   localStorage.setItem(paletteRecentKey, JSON.stringify([key, ...paletteRecent().filter(item => item !== key)].slice(0, 8)));
 }
 
@@ -307,6 +307,8 @@ function launchCommands() {
 
 function renderPalettePreview() {
   const cmd = paletteItems[paletteIndex];
+  // 새 화면: 미리보기는 볼 것이 있는 줄(터미널·작업·실행)에만 편다.
+  paletteBody.dataset.preview = String(!window.hermitUi?.isNext() || Boolean(cmd && (cmd.previewPane || cmd.previewKind || cmd.taskId)));
   if (!cmd) {
     palettePreview.replaceChildren();
     return;
@@ -333,7 +335,7 @@ function renderPalettePreview() {
       'Enter: 즉시 실행 · Tab: 분할 위치 · Shift+Tab: worktree'
     ].join('\n');
   } else {
-    tail.textContent = [cmd.group, cmd.keys ? '단축키: ' + cmd.keys : '', cmd.detail || ''].filter(Boolean).join('\n');
+    tail.textContent = [cmd.group, cmd.keys ? (cmd.keysLabel ?? '단축키') + ': ' + cmd.keys : '', cmd.detail || ''].filter(Boolean).join('\n');
   }
   palettePreview.replaceChildren(title, meta, tail);
 }
@@ -357,11 +359,17 @@ function renderPalette() {
     if (previousIndex > 0) paletteItems.unshift(...paletteItems.splice(previousIndex, 1));
   }
   if (paletteMode === 'all' && !terms.length) {
+    // 새 화면: 글자를 치기 전에는 최근 작업 다섯 개만. 나머지는 이름을 치거나 Ctrl+K로 찾는다.
+    if (window.hermitUi?.isNext()) {
+      const shown = new Set(tasks.filter(task => !closedTasks.has(task.id)).sort((a, b) => (b.activeAt ?? 0) - (a.activeAt ?? 0)).slice(0, 5).map(task => task.id));
+      paletteItems = paletteItems.filter(command => !command.taskId || shown.has(command.taskId));
+    }
     const byKey = new Map(paletteItems.filter(command => !command.taskId).map(command => [command.group + '\u0000' + command.label, command]));
     const recent = paletteRecent().map(key => byKey.get(key)).filter(Boolean)
       .map(command => ({ ...command, group: '최근', recentOf: command }));
     paletteItems.unshift(...recent);
   }
+  if (paletteMode === 'all' && window.hermitUi?.isNext() && window.hermitPaletteGroups) paletteItems = window.hermitPaletteGroups.groupPalette(paletteItems);
   paletteIndex = Math.min(paletteIndex, Math.max(0, paletteItems.length - 1));
   paletteList.replaceChildren();
   let group;

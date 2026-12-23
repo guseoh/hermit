@@ -447,8 +447,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return bar;
   }
 
+  // 새 화면은 대상 줄을 비우지 않는다: 채팅이면 그 채팅, 문서면 마지막으로 보던 터미널.
+  function nextItem() {
+    const tab = workAreaFor()?.current;
+    if (tab?.isAgentChat) return chatItemFor(tab);
+    const pane = panes.get(window.hermitReviewExecution?.lastPaneId?.());
+    return pane && !pane.exited ? paneItem(pane) : null;
+  }
+
   function render() {
-    const item = shownItem();
+    const next = window.hermitUi?.isNext();
+    const item = shownItem() ?? (next && !closedPinnedSnapshot ? nextItem() : null);
     if (closedPinnedSnapshot) {
       header.hidden = false;
       header.dataset.closedPin = 'true';
@@ -471,6 +480,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     header.dataset.fleetMode = String(Boolean(fleetMode));
     const switcher = buildFleetSwitcher(item);
+    if (next && (fleetMode || !item)) { renderFleetLine(liveCount); return; }
     if (fleetMode || !item) {
       header.replaceChildren(switcher);
       return;
@@ -536,11 +546,65 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const rect = more.getBoundingClientRect();
       showContextMenu(menuEntries(item), rect.right - 200, rect.bottom + 2, model.agentLabel(item.agent) + ' 메뉴');
     };
+    if (next) { renderTargetLine(item, { isPinned, splitTarget, activeNum, num, stateEl, more }); return; }
     if (stateEl) top.append(stateEl, tile, titleBlock, pinBtn, more);
     else top.append(tile, titleBlock, pinBtn, more);
     const parts = [switcher, top];
+    const facts = taskFacts(item);
+    if (facts.childElementCount && !parts.includes(facts)) parts.push(facts);
+    const stages = stageRow(task);
+    if (stages) parts.push(stages);
+    header.replaceChildren(...parts);
+  }
+
+  // 새 화면의 대상 줄(28px): 누구의 실행인지 한 줄. 누르면 다른 터미널이나 전체를 고른다.
+  function renderTargetLine(item, { isPinned, splitTarget, activeNum, num, stateEl, more }) {
+    const line = el('div', 'review-target-line');
+    const pick = el('button', 'review-target-pick');
+    pick.type = 'button';
+    pick.setAttribute('aria-haspopup', 'menu');
+    const name = window.hermitSidePanel?.title(item) ?? item.name;
+    pick.title = [name, item.cwd, '누르면 다른 터미널을 고릅니다'].filter(Boolean).join('\n');
+    const chevron = el('span', 'review-target-chevron');
+    setPanelIcon(chevron, 'chevron-down');
+    const document = item.pane && !isPinned && !workAreaFor()?.current?.panes;
+    const note = splitTarget && activeNum > 0 && num > 0 ? `입력은 #${activeNum}` : document ? '마지막 터미널' : item.branch;
+    pick.append(window.hermitGlyphs?.agentTile?.(item.agent, { size: 14, tile: false }) ?? '', el('strong', '', name), ...(note ? [el('small', '', note)] : []), ...(stateEl ? [stateEl] : []), chevron);
+    pick.onclick = () => showTargetMenu(pick);
+    const pin = el('button', 'icon-button review-target-pin');
+    pin.type = 'button';
+    pin.setAttribute('aria-pressed', String(isPinned));
+    pin.title = pin.ariaLabel = isPinned ? '고정 풀기(고른 터미널을 다시 따라갑니다)' : '이 터미널에 고정';
+    setPanelIcon(pin, 'pin');
+    pin.disabled = !item.pane;
+    pin.onclick = () => togglePin(item.pane);
+    line.append(pick, pin, more);
+    header.replaceChildren(line);
+  }
+  function renderFleetLine(count) {
+    const line = el('div', 'review-target-line');
+    const pick = el('button', 'review-target-pick');
+    pick.type = 'button';
+    pick.setAttribute('aria-haspopup', 'menu');
+    const chevron = el('span', 'review-target-chevron');
+    setPanelIcon(chevron, 'chevron-down');
+    pick.append(el('strong', '', fleetMode ? '모든 에이전트' : '터미널 고르기'), el('small', '', count + '개'), chevron);
+    pick.onclick = () => showTargetMenu(pick);
+    line.append(pick);
+    header.replaceChildren(line);
+  }
+  function showTargetMenu(anchor) {
+    const rect = anchor.getBoundingClientRect();
+    const items = terminalItems().filter(entry => entry.pane && !entry.pane.exited);
+    showContextMenu([['모든 에이전트 보기', () => setFleetMode(true)], ['고른 터미널 따라가기', () => { if (fleetMode) setFleetMode(false); unpin(); window.hermitDock?.follow(); }], null,
+      ...items.map(entry => [(window.hermitSidePanel?.title(entry) ?? entry.name) + ' · ' + window.hermitStateNames.itemStateName(entry), () => selectPaneScope(entry.pane)])], rect.left, rect.bottom + 2, '볼 터미널');
+  }
+
+  // 검증·같은 worktree·전달 확인: 이전 화면은 머리줄에, 새 화면은 실행 탭의 "병합까지"에 둔다.
+  function taskFacts(item, { verification = true } = {}) {
+    const task = item.task;
     const facts = el('p', 'review-task-facts');
-    if (task?.verification) {
+    if (verification && task?.verification) {
       const stale = verificationStale(task);
       const line = el('span', 'review-task-verification', verificationLine(task.verification, Date.now(), stale));
       line.title = verificationEvidence(task.verification);
@@ -561,7 +625,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       line.title = '준비 → 붙여넣음 → 제출 → 확인됨(그 뒤 턴 시작) → 실행됨(턴 끝)';
       facts.append(line);
     }
-    if (facts.childElementCount && !parts.includes(facts)) parts.push(facts);
+    return facts;
+  }
+  function stageRow(task) {
     const ready = worktreeStages(task);
     if (ready?.isWorktree) {
       const row = el('p', 'review-task-stages');
@@ -573,9 +639,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         chip.title = stage.label + ': ' + stage.detail;
         row.append(chip);
       }
-      parts.push(row);
+      return row;
     }
-    header.replaceChildren(...parts);
+    return null;
   }
 
   let frame = 0;
@@ -588,6 +654,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     render,
     schedule,
     sendVerificationFailure,
+    facts: item => { const stages = stageRow(item.task); return [...taskFacts(item, { verification: false }).children, ...(stages ? [stages] : [])]; },
+    verify: verifyMenu,
+    goPullRequest,
     verificationStale,
     worktreeStages,
     // 노트를 처음 저장하면 만든 작업에 연결한다.

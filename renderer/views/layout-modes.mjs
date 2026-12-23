@@ -2,7 +2,7 @@
 export const storageKey = 'hermit-layout-mode-v1';
 export const modes = ['mux', 'board', 'mission', 'review', 'deck'];
 
-export const modeLabels = Object.freeze({ mux: '터미널', board: '세션 현황판', mission: '미션', review: '검토' });
+export const modeLabels = Object.freeze({ mux: '터미널', board: '세션 현황판', mission: '미션', review: '검토', deck: '덱' });
 
 export function normalizeLayoutMode(value) {
   return modes.includes(value) ? value : 'mux';
