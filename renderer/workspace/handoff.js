@@ -13,6 +13,8 @@ function resolveHandoffSource(source, explicitPane) {
     const running = window.hermitTerminalConfig?.runningAgent?.(pane) ?? pane?.launcher;
     return isAgent(running) ? running : null;
   };
+  // 채팅은 이미 풀어 둔 모양으로 넘어온다(chat-tab.mjs handoffSource).
+  if (source?.chat) return { ...source };
   if (source && typeof source === 'object' && 'terminal' in source) {
     const task = source.tab?.task ?? null;
     const provider = task?.provider ?? paneProvider(source) ?? 'shell';
@@ -49,6 +51,10 @@ function resolveHandoffSource(source, explicitPane) {
 // excerpt: { label, text } — 명령 블록 하나만 옮길 때(C3 '인계에 이 블록만'). 최근 출력 대신 그 블록을 넣고 기본으로 켠다.
 async function collectHandoffInputs(resolved, { reason = 'manual', resetText = '', toProvider = '', excerpt = null } = {}) {
   const { task, pane, provider, cwd, name } = resolved;
+  if (resolved.chat) {
+    return { taskName: name, fromProvider: provider, toProvider, isWorktree: false, cwd, reason, resetText, comparePrompt: '', planner: '', verification: null,
+      queuedPrompts: [], notes: [], notesError: '', ...await resolved.chat.inputs() };
+  }
   const recent = excerpt ? String(excerpt.text ?? '') : pane && panes.has(pane.id) ? recentContext(pane).text : '';
   const queuedPrompts = task ? (window.hermitAgentTurns?.getQueue?.(task.id) ?? []) : [];
   let notesError = '';
@@ -149,7 +155,8 @@ async function buildHandoffPromptForSource(resolved, { reason = 'manual', resetT
 
 // 인계 첫 요청: 에이전트가 준비되지 않은 채 이 시간이 지나면 '지금 보내기' 대기 배너로 바꾼다. 시험에서 줄일 수 있게 밖에 둔다.
 const handoffWait = window.hermitHandoffWait = { bannerMs: 30000 };
-function executeHandoff(resolved, provider, promptText, { migrateQueue = true } = {}) {
+// target: { model, effort, from } — 이어받을 때 고른 값. 새 작업에 남아 다음 시작에도 같은 값으로 연다.
+function executeHandoff(resolved, provider, promptText, { migrateQueue = true, target = null } = {}) {
   const { task, cwd, name, area } = resolved;
   promptText = window.hermitHandoffFormat.protectHandoff(promptText);
   const hadGroup = Boolean(task?.handoffGroup);
@@ -171,12 +178,13 @@ function executeHandoff(resolved, provider, promptText, { migrateQueue = true } 
       version: 2, id: handoffId, source: resolved.pane?.runId ?? null,
       turnId: liveRuns.get(resolved.pane?.runId)?.turnId ?? null,
       from: task?.id ?? null, to: provider,
-      sourceKind: task?.provider ?? (resolved.pane ? paneAgent(resolved.pane) : 'shell'),
+      sourceKind: task?.provider ?? (resolved.chat ? 'chat' : resolved.pane ? paneAgent(resolved.pane) : 'shell'),
       createdAt: Date.now(), characters: promptText.length,
       estimatedTokens: window.hermitHandoffFormat?.estimateTokens(promptText),
       migrateQueue
     },
     handoffRoot: task?.worktree?.root ?? task?.handoffRoot ?? cwd,
+    ...window.hermitHandoffTarget.taskTarget(target),
     ...(provider === 'claude' ? { sessionId: crypto.randomUUID() } : {})
   };
   tasks.push(next);
@@ -210,6 +218,19 @@ function executeHandoff(resolved, provider, promptText, { migrateQueue = true } 
   }, restore);
 }
 
+// 채팅으로 받기: 오른쪽에 새 채팅을 열고 본문을 입력칸에 넣는다. 보내는 것은 사용자다.
+function handoffToChat(resolved, provider, promptText, target) {
+  const leaf = document.createElement('section');
+  const area = workArea(leaf);
+  placeWorkspacePanel(leaf, resolved.area.panel, 'right');
+  const chat = window.openAgentChatTab({ provider, cwd: resolved.cwd, area, name: resolved.name, model: target.model, effort: target.effort,
+    initialPrompt: window.hermitHandoffFormat.protectHandoff(promptText) });
+  if (!chat) { detachWorkspacePanel(leaf); return null; }
+  window.hermitDeliveries?.record({ id: chat.chatId, preparing: true, kind: 'handoff', label: agentShortName(provider), task: { id: chat.chatId, provider } });
+  window.hermitDeliveries?.update(chat.chatId, 'pasted');
+  return chat;
+}
+
 // T06 인계 복구 동작의 단일 경로: 토스트·상단 메뉴·세션 현황 카드가 모두 이 세 함수를 부른다.
 // 원본 대기열은 실패한 인계에서 이미 원본으로 돌아와 있다(T03 finishTransfer(false)). 다시 인계하면 새 보류가 그 항목을 다시 잡는다.
 window.hermitHandoff = {
@@ -227,11 +248,11 @@ window.hermitHandoff = {
     }
     return opened;
   },
-  // 같은 에이전트로 다시 인계(원본 대기열 그대로 다시 보류).
+  // 같은 에이전트와 같은 모델로 다시 인계(원본 대기열 그대로 다시 보류).
   retry(task) {
     const source = this.sourceOf(task);
     if (!source) { status('원본 작업을 찾지 못해 다시 인계할 수 없습니다.'); return null; }
-    return handoffToProvider(source, task.provider, { reason: 'manual', migrateQueue: true });
+    return handoffToProvider(source, task.provider, { reason: 'manual', migrateQueue: true, target: window.hermitHandoffTarget.targetOf(task) });
   },
   // 대상 바꾸기: 원본에서 인계 창을 다시 연다(에이전트를 고른다).
   retarget(task) {
@@ -250,20 +271,32 @@ window.hermitHandoff = {
 };
 document.addEventListener('hermit-deliveries-change', () => scheduleSidebarRuns());
 
-async function handoffToProvider(source, provider, { reason = 'quota', resetText = '', migrateQueue = true, pane } = {}) {
+// 창을 열지 않고 넘길 때의 모델과 추론 수준: 지난번 이 에이전트로 이어받을 때 고른 값. 목록에서 사라졌으면 CLI 기본값으로 돌리고 알린다.
+async function lastHandoffTarget(provider) {
+  const last = window.hermitQuotaWatch?.getPrefs?.().targets?.[provider];
+  if (!last) return null;
+  const catalog = last.model ? await Promise.resolve(api.modelCatalog(provider, false)).catch(() => null) : null;
+  const checked = window.hermitHandoffTarget.checkTarget({ provider, ...last, catalog });
+  if (checked.note) toast(agentShortName(provider) + ' · ' + checked.note, { kind: 'warn', timeout: 8000 });
+  return { model: checked.model, effort: checked.effort, from: 'last' };
+}
+
+// target: 넘길 값을 이미 아는 경우(다시 인계). 없으면 지난번 값을 쓴다.
+async function handoffToProvider(source, provider, { reason = 'quota', resetText = '', migrateQueue = true, pane, target = null } = {}) {
   const resolved = resolveHandoffSource(source, pane);
   if (!resolved) { status('이어받을 에이전트 세션을 찾지 못했습니다.'); return null; }
   try {
     toast(`${agentShortName(provider)}로 이어받기 맥락을 준비하는 중…`, { kind: 'info', timeout: 2500 });
-    const prompt = await buildHandoffPromptForSource(resolved, { reason, resetText, toProvider: provider });
-    return await executeHandoff(resolved, provider, prompt, { migrateQueue });
+    const [prompt, chosen] = await Promise.all([buildHandoffPromptForSource(resolved, { reason, resetText, toProvider: provider }), target ?? lastHandoffTarget(provider)]);
+    return await executeHandoff(resolved, provider, prompt, { migrateQueue, target: chosen });
   } catch (error) {
     report(error);
     return null;
   }
 }
 
-async function openHandoff(source, { reason = 'manual', resetText = '', pane, excerpt = null } = {}) {
+// provider: 처음 고를 에이전트(없으면 한도가 남은 다음 후보).
+async function openHandoff(source, { reason = 'manual', resetText = '', pane, excerpt = null, provider: wanted = null } = {}) {
   const resolved = resolveHandoffSource(source, pane);
   if (!resolved) { status('이어받을 에이전트 세션이나 터미널을 먼저 선택하세요.'); return; }
   const dialog = byId('handoff-dialog');
@@ -280,18 +313,39 @@ async function openHandoff(source, { reason = 'manual', resetText = '', pane, ex
     ? ranked.candidates
     : otherProviders(resolved.provider).map(id => ({ id, label: agentName({ provider: id }), remaining: null, exhausted: false }));
 
-  const select = byId('handoff-provider');
-  select.replaceChildren(...candidates.map(cand => {
-    const suffix = cand.exhausted ? ' (한도 소진)' : cand.remaining !== null ? ` (잔여 ${cand.remaining}%)` : '';
-    return new Option(agentName({ provider: cand.id }) + suffix, cand.id);
-  }));
-  select.value = ranked?.recommended || (resolved.provider === 'claude' ? 'codex' : 'claude');
-
-  const syncContext = () => {
-    byId('handoff-context').textContent = `${agentName({ provider: resolved.provider })} → ${agentName({ provider: select.value })} · ${resolved.cwd}`;
+  const rows = candidates.map(cand => ({ id: cand.id, name: agentName({ provider: cand.id }) }));
+  if (hermitAgents.isAgent(resolved.provider)) rows.push({ id: resolved.provider, name: agentName({ provider: resolved.provider }), detail: '같은 에이전트 · 새 대화로' });
+  const prepare = byId('handoff-prepare');
+  let onProvider = () => {};
+  // 받는 곳은 채팅에서 열었을 때만 고른다. 고르기 전에는 채팅, 채팅이 읽기만 하는 에이전트면 터미널이다.
+  const placeBox = byId('handoff-place');
+  let place = null;
+  const readOnlyChat = () => window.hermitChatPermission?.first(provider) === 'plan';
+  const placeOf = () => (resolved.chat ? place ?? (readOnlyChat() ? 'terminal' : 'chat') : 'terminal');
+  const syncPlace = () => {
+    placeBox.hidden = !resolved.chat;
+    for (const button of placeBox.querySelectorAll('[data-place]')) button.setAttribute('aria-pressed', String(button.dataset.place === placeOf()));
+    byId('handoff-hint').textContent = placeOf() === 'chat'
+      ? '오른쪽에 새 채팅을 열고 입력칸에 이 내용을 넣습니다. 확인한 뒤 직접 보내세요. 지금 채팅은 그대로 둡니다.' + (readOnlyChat() ? ' 이 채팅은 읽기만 하는 권한으로 시작합니다.' : '')
+      : '새 터미널에서 에이전트가 준비되면 이 내용을 첫 요청으로 넣습니다. 권한은 CLI 기본으로 시작하고, 지금 탭은 그대로 둡니다.';
   };
-  select.onchange = syncContext;
-  syncContext();
+  placeBox.onclick = event => {
+    const button = event.target.closest('[data-place]');
+    if (button) { place = button.dataset.place; syncPlace(); }
+  };
+  let provider = null;
+  const picker = window.hermitHandoffPicker.mount(byId('handoff-provider'), {
+    rows, usage, targets: prefs.targets, choice: wanted ?? ranked?.recommended ?? null,
+    onChange: () => { if (picker.value().provider !== provider) syncProvider(); }
+  });
+  const syncProvider = () => {
+    provider = picker.value().provider;
+    byId('handoff-context').textContent = `${resolved.name} · ${agentName({ provider: resolved.provider })}에서 · ${resolved.cwd}`;
+    prepare.textContent = `${agentShortName(provider)}로 이어받기`;
+    syncPlace();
+    onProvider();
+  };
+  syncProvider();
 
   const queueWrap = byId('handoff-queue-wrap');
   const queueCheck = byId('handoff-migrate-queue');
@@ -313,7 +367,6 @@ async function openHandoff(source, { reason = 'manual', resetText = '', pane, ex
   };
   const ticket = crypto.randomUUID();
   dialog.dataset.request = ticket;
-  const prepare = byId('handoff-prepare');
   prepare.disabled = true;
   input.readOnly = true;
   input.value = '세션 기록과 Git 변경 맥락을 수집하는 중…';
@@ -327,15 +380,14 @@ async function openHandoff(source, { reason = 'manual', resetText = '', pane, ex
   const compose = () => {
     if (!inputs) return;
     const quota = window.hermitQuotaWatch;
-    const result = window.hermitHandoffFormat.prepareContext(inputs, selected(), select.value, quota);
+    const result = window.hermitHandoffFormat.prepareContext(inputs, selected(), provider, quota);
     resolved.manifest = result.manifest;
     input.value = result.text;
     edited = false;
     rebuild.hidden = true;
     syncLength();
   };
-  select.onchange = () => {
-    syncContext();
+  onProvider = () => {
     if (!inputs) return;
     if (edited) rebuild.hidden = false;
     else compose();
@@ -349,25 +401,28 @@ async function openHandoff(source, { reason = 'manual', resetText = '', pane, ex
     if (event.submitter?.value !== 'prepare') return;
     event.preventDefault();
     if (prepare.disabled || dialog.dataset.request !== ticket || !input.value.trim()) return;
-    const provider = select.value;
+    const target = picker.value();
     const migrateQueue = Boolean(queueCheck?.checked && queuedCount > 0);
     dialog.close();
     if (inputs) resolved.manifest = {...resolved.manifest,target:provider,edited};
-    executeHandoff(resolved, provider, input.value, { migrateQueue }).catch(report);
+    window.hermitQuotaWatch?.savePrefs?.({ targets: { ...window.hermitQuotaWatch.getPrefs().targets, [provider]: { model: target.model, effort: target.effort } } });
+    if (placeOf() === 'chat') { try { handoffToChat(resolved, provider, input.value, target); } catch (error) { report(error); } }
+    else executeHandoff(resolved, provider, input.value, { migrateQueue, target }).catch(report);
   };
   dialog.showModal();
+  byId('handoff-provider').querySelector('[aria-checked=true]')?.focus();
 
   if (!window.hermitQuotaWatch?.handoffItems) {
-    const prompt = await buildHandoffPromptForSource(resolved, { reason, resetText, toProvider: select.value });
+    const prompt = await buildHandoffPromptForSource(resolved, { reason, resetText, toProvider: provider });
     if (dialog.open && dialog.dataset.request === ticket) { prepare.disabled = input.readOnly = false; input.value = prompt; syncLength(); }
     return;
   }
-  inputs = await collectHandoffInputs(resolved, { reason, resetText, toProvider: select.value, excerpt });
+  inputs = await collectHandoffInputs(resolved, { reason, resetText, toProvider: provider, excerpt });
   if (!dialog.open || dialog.dataset.request !== ticket) return;
   prepare.disabled = input.readOnly = false;
   const legend = document.createElement('legend');
   legend.textContent = '옮길 맥락';
-  itemsBox.replaceChildren(legend, ...window.hermitQuotaWatch.handoffItems(inputs).map(item => {
+  const itemRow = item => {
     const row = document.createElement('label');
     row.className = 'handoff-item';
     row.dataset.item = item.id;
@@ -397,7 +452,19 @@ async function openHandoff(source, { reason = 'manual', resetText = '', pane, ex
     body.append(head, note);
     row.append(box, body);
     return row;
-  }));
+  };
+  const items = window.hermitQuotaWatch.handoffItems(inputs);
+  const absent = items.filter(item => !item.available);
+  itemsBox.replaceChildren(legend, ...items.filter(item => item.available).map(itemRow));
+  // 없는 항목은 접어 둔다. 펼치면 왜 없는지 보인다.
+  if (absent.length) {
+    const fold = document.createElement('details');
+    fold.className = 'handoff-absent';
+    const summary = document.createElement('summary');
+    summary.textContent = `없는 항목 ${absent.length}개`;
+    fold.append(summary, ...absent.map(itemRow));
+    itemsBox.append(fold);
+  }
   itemsBox.hidden = false;
   compose();
 }

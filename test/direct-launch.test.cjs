@@ -21,6 +21,7 @@ test('모델·추론·권한은 허용한 값만 CLI별 인자가 된다', () =>
   assert.deepEqual(args('claude', { model: 'opus', effort: 'high', permission: 'plan' }), ['--model', 'opus', '--effort', 'high', '--permission-mode', 'plan']);
   assert.deepEqual(args('codex', { model: 'gpt-5.4', effort: 'high', permission: 'acceptEdits' }), ['-m', 'gpt-5.4', '-c', 'model_reasoning_effort=high', '--sandbox', 'workspace-write']);
   assert.deepEqual(args('codex', { permission: 'plan' }), ['--sandbox', 'read-only']);
+  assert.deepEqual(args('codex', { effort: 'ultra' }), ['-c', 'model_reasoning_effort=ultra'], '터미널 Codex에는 --effort가 없다');
   assert.deepEqual(args('agy', { model: 'gemini-3-pro', effort: 'none', permission: 'plan' }), ['--model', 'gemini-3-pro', '--effort', 'none']);
   for (const bad of ['bypassPermissions', 'danger-full-access', 'plan; calc', 'PLAN', 'default']) assert.deepEqual(args('claude', { permission: bad }), [], bad);
   assert.deepEqual(args('claude', { model: 'opus; calc', effort: 'ultra' }), []);

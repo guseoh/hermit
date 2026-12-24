@@ -33,6 +33,18 @@ module.exports = async ({ ui, evaluate, waitFor, shot, assert, sleep }) => {
   await evaluate(`api.input(${JSON.stringify(shellPane)}, "Write-Output ${first}\\r").then(() => true)`);
   await waitFor(() => evaluate(`(${card}?.textContent ?? "").includes("${first}")`), 'preview shows last output', 15000);
   assert.ok(await evaluate(`${card}.textContent.split("\\n").length <= 4`), '마지막 네 줄까지');
+  // 빈 상태 칸은 머리만 남고, 남은 폭은 카드가 있는 칸이 나눠 쓴다. 모르는 활동을 줄마다 되풀이해 적지 않는다.
+  const layout = await evaluate(`(() => { const lanes = [...document.querySelectorAll('.agent-board-lane')].map(l => ({ empty: l.dataset.empty === 'true', width: Math.round(l.getBoundingClientRect().width), body: l.querySelector('.agent-board-list').getClientRects().length > 0 }));
+    return { lanes, board: document.querySelector('.agents-board').clientWidth, repeat: document.querySelector('.agent-board').textContent.includes('확인된 활동이 없습니다') }; })()`);
+  assert.equal(layout.repeat, false);
+  if (layout.board > 720) {
+    const full = layout.lanes.filter(lane => !lane.empty), empty = layout.lanes.filter(lane => lane.empty);
+    assert.ok(empty.length > 0 && full.length > 0, JSON.stringify(layout));
+    assert.ok(empty.every(lane => lane.width <= 110 && !lane.body), '빈 칸은 좁은 머리만: ' + JSON.stringify(layout));
+    assert.ok(full.every(lane => lane.width >= 180 && Math.abs(lane.width - full[0].width) <= 1), JSON.stringify(layout));
+    const used = layout.lanes.reduce((sum, lane) => sum + lane.width, 0) + 32 + 12 * 4;
+    assert.ok(Math.abs(used - layout.board) <= 6 || full.every(lane => lane.width <= 181), '남은 폭을 다 쓰고 넘치지 않는다: ' + JSON.stringify(layout));
+  }
   await shot('9m-sessions-board');
 
   // 현황판을 가리면(같은 패널의 다른 탭 앞으로) 읽지 않는다.

@@ -139,7 +139,7 @@ export function tabEntries(item) {
   const flow = item.task || (agent && hermitAgents.isAgent(agent)) ? flows({ task: item.task ?? null, pane }) : null;
   return keep([
     ...(item.isAgentChat ? chatView(item) : []),
-    ['claude', 'codex'].includes(agent) && ['채팅으로 보기 (같은 세션)', () => window.openAgentChatTab({ provider: agent, cwd: folder, sessionId: item.task?.sessionId ?? item.task?.threadId ?? null, area })],
+    window.hermitAreaView?.chatEntry(item) ?? undefined,
     stepsMenu(item, area),
     renameEntry(item, area),
     item.customName && ['자동 제목 복원', () => { item.customName = ''; renderWorkArea(area); window.scheduleTerminalList?.(); onWorkspaceLayoutChanged?.(); }],

@@ -1,6 +1,6 @@
 // 설정 허브: 지침 & MCP · 에이전트 모델·역할·인계·CLI 진단 · Git 신원 카드(renderer/views/settings/agents-tab.mjs).
 import { loadPolicy, savePolicy, setRoleRule, POLICY_PERMISSIONS, PERMISSION_LABELS } from '../../core/agent-policy.mjs';
-import { VALID_EFFORT_VALUES } from '../../core/model-switch.mjs';
+import efforts from '../../core/efforts.cjs';
 import { loadIdentityPrefs, saveIdentityPrefs, normalizeEmails, expectedEmailFor, setExpectedEmail } from '../../git/identity-prefs.mjs';
 import { el, activeWorkspaceCwd, card, onPage, row, toggle, select } from './controls.mjs';
 import { agoText } from '../../core/time-format.mjs';
@@ -373,7 +373,7 @@ function buildAgentPolicyCard() {
         select(providerLabels, rule.provider ?? '', value => update(id, { provider: value || null }), id + ' CLI'),
         model,
         chain,
-        select([['', 'CLI 기본'], ...VALID_EFFORT_VALUES.map(value => [value, value])], rule.effort ?? '', value => update(id, { effort: value || null }), id + ' effort'),
+        select([['', 'CLI 기본'], ...efforts.effortLevels(rule.provider).map(value => [value, efforts.effortLabel(value)])], rule.effort ?? '', value => update(id, { effort: value || null }), id + ' effort'),
         select([['', '기본값 따름'], ...POLICY_PERMISSIONS.map(value => [value, PERMISSION_LABELS[value]])], rule.permission ?? '', value => update(id, { permission: value || null }), id + ' 권한'),
         toggle(Boolean(rule.pinned), value => update(id, { pinned: value }), id + ' 고정')
       ];

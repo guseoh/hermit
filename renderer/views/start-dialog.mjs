@@ -1,10 +1,11 @@
 // 새 작업·새 탭 창(재설계 6.9, 새 화면). 고르는 것과 시작하는 것을 나눈다: 행은 고르기만 하고, 아래 단추가 시작한다.
 // 무엇이 나오고 단추에 무엇이라 적을지는 core/start-model.mjs가 정한다. 여는 일은 이미 있는 함수를 부른다.
-/* global hermitAgents, projectFolders, tasks, taskProjectFolder, removedProjects, projectKey, projectNameOf, workFolder, workAreaFor, panelTree, areaFolder, openWorkspace, openProfileTerminal,
+/* global projectFolders, tasks, taskProjectFolder, removedProjects, projectKey, projectNameOf, workFolder, workAreaFor, panelTree, areaFolder, openWorkspace, openProfileTerminal,
    openWorktreeTerminal, newNote, showMarkdownNotes, showPlanner, newDockTerminal, openPreviewPanel, leaves, gitHeadFor, currentPane */
 import { el, icon } from '../ui/morph.mjs';
 import { AGENTS, FLOWS, flowSummary, moveChoice, normalizeStartPrefs, primaryLabel, remainingInfo, startGroups } from '../core/start-model.mjs';
 import { isTemplate } from '../core/todo-model.mjs';
+import { modelFields } from './model-fields.mjs';
 
 const prefsKey = 'hermit-start-v1';
 const api = window.workbench;
@@ -14,6 +15,7 @@ const savePrefs = patch => { prefs = normalizeStartPrefs({ ...prefs, ...patch })
 const agentName = id => AGENTS.find(agent => agent.id === id)?.name ?? id;
 
 let dialog = null, parts = null, state = null, remote = false;
+const fields = modelFields();
 let session = 0; // 창을 연 횟수. 늦게 온 결과가 다음에 연 창을 건드리지 않게 한다.
 
 function build() {
@@ -89,9 +91,7 @@ function pickFirst() {
 }
 function select(id, focus = false) {
   if (!id) return;
-  const before = current()?.provider;
   state.choice = id;
-  if (current()?.provider !== before) { state.model = state.effort = null; state.catalog = null; }
   clearProblem();
   renderList();
   const row = parts.list.querySelector(`[data-id="${CSS.escape(id)}"]`);
@@ -101,44 +101,9 @@ function select(id, focus = false) {
 
 // ── 고른 에이전트의 설정: 여기 한 곳에서만 고른다 ──
 function field(name, control) { return el('label', { class: 'sd-field' }, el('span', {}, name), control); }
-function modelOptions(item) {
-  const models = hermitAgents.visibleModels(item.provider, state.catalog?.provider === item.provider ? state.catalog.models : undefined) ?? [];
-  const model = el('select', { 'aria-label': '모델' }, new Option('CLI 기본값', ''), models.map(entry => new Option(entry.label ?? entry.id, entry.id)));
-  if (state.model && !models.some(entry => entry.id === state.model)) model.append(new Option(state.model, state.model));
-  model.value = state.model ?? '';
-  const efforts = models.find(entry => entry.id === state.model)?.efforts ?? ['low', 'medium', 'high'];
-  if (state.effort && !efforts.includes(state.effort)) state.effort = null;
-  const effort = el('select', { 'aria-label': '추론 수준' }, new Option('CLI 기본값', ''), efforts.map(value => new Option({ low: '낮음', medium: '보통', high: '높음', xhigh: '매우 높음', max: '최대' }[value] ?? value, value)));
-  effort.value = state.effort ?? '';
-  effort.disabled = !efforts.length;
-  model.onchange = () => { state.model = model.value || null; renderOptions('model'); };
-  effort.onchange = () => { state.effort = effort.value || null; };
-  // 목록 조회는 CLI를 부를 수 있어, 모델을 고르려 할 때 처음 한 번만 한다.
-  model.onfocus = () => loadCatalog(item.provider);
-  return [field('모델', model), field('추론 수준', effort)];
-}
-async function loadCatalog(provider) {
-  if (state.catalog?.provider === provider) return;
-  const mine = session;
-  state.catalog = { provider, models: undefined, note: '모델 목록을 확인하는 중입니다.' };
-  noteModel();
-  const result = await Promise.resolve(api.modelCatalog?.(provider, false)).catch(() => null);
-  if (mine !== session || state.catalog?.provider !== provider) return;
-  state.catalog = { provider, models: result?.models?.length ? result.models : undefined, note: result?.models?.length ? '' : '모델 목록을 읽지 못해 알려진 목록을 보입니다.' };
-  // 펼쳐 둔 선택 상자를 닫지 않게 항목만 바꾼다.
-  const box = parts.list.querySelector('.sd-options select[aria-label=모델]');
-  if (box && state.catalog.models) {
-    const wanted = box.value, known = new Set([...box.options].map(option => option.value));
-    for (const entry of hermitAgents.visibleModels(provider, state.catalog.models)) if (!known.has(entry.id)) box.append(new Option(entry.label ?? entry.id, entry.id));
-    box.value = wanted;
-  }
-  noteModel();
-}
-function noteModel() {
-  const node = parts.list.querySelector('.sd-model-note');
-  if (node) { node.textContent = state.catalog?.note ?? ''; node.hidden = !node.textContent; }
-}
 function optionsFor(item) {
+  if (!item) return null;
+  if ((item.provider ?? null) !== fields.provider) fields.set(item.provider);
   if (item.kind === 'shell') return canWorktree(item) ? el('div', { class: 'sd-options' }, worktreeCheck()) : null;
   if (item.kind !== 'agent') return null;
   const views = el('div', { class: 'ct-seg', role: 'group', 'aria-label': '여는 방식' }, [['terminal', '터미널'], ['chat', '채팅']].map(([id, name]) =>
@@ -154,8 +119,8 @@ function optionsFor(item) {
     if (state.request.trim()) state.refs?.update(state.request);
   }
   request.oninput = () => { state.request = request.value; state.refs?.update(state.request); };
-  return el('div', { class: 'sd-options' }, views, el('div', { class: 'sd-pair' }, modelOptions(item)), el('p', { class: 'sd-model-note', hidden: true }),
-    item.provider === 'agy' && state.view === 'chat' ? el('p', { class: 'sd-note' }, 'Antigravity 채팅은 읽기 전용(계획) 권한으로 시작합니다. 파일을 고치려면 터미널로 여세요.') : null,
+  return el('div', { class: 'sd-options' }, views, fields.node,
+    item.provider === 'agy' && state.view === 'chat' && window.hermitChatPermission?.first('agy') === 'plan' ? el('p', { class: 'sd-note' }, 'Antigravity 채팅은 읽기만 하는 권한으로 시작합니다. 채팅에서 편집 허용으로 바꿀 수 있습니다.') : null,
     state.surface === 'task' ? field('첫 요청', request) : null, state.refs?.node ?? null, canWorktree(item) ? worktreeCheck() : null);
 }
 function worktreeCheck() {
@@ -167,9 +132,8 @@ function worktreeCheck() {
 function renderOptions(focus) {
   const old = parts.list.querySelector('.sd-options'), next = optionsFor(current());
   if (old && next) old.replaceWith(next);
-  noteModel();
   renderStart();
-  if (focus) parts.list.querySelector(focus === 'view' ? `.sd-options [data-view=${state.view}]` : '.sd-options select[aria-label=모델]')?.focus();
+  if (focus) parts.list.querySelector(`.sd-options [data-view=${state.view}]`)?.focus();
 }
 
 // ── 그리기 ──
@@ -190,7 +154,6 @@ function renderList() {
     group.id === 'shells' ? el('div', { class: 'sd-more' }, state.hiddenShells ? el('button', { class: 'nx-btn quiet', data: { act: 'all-shells' } }, `셸 ${state.hiddenShells}개 더 보기`) : null, el('button', { class: 'nx-btn quiet', data: { act: 'rescan' }, title: 'PowerShell 7·WSL 배포판·Git Bash·명령 프롬프트를 다시 찾습니다' }, '셸 다시 찾기')) : null)));
   if (!state.groups.length) parts.list.append(el('p', { class: 'sd-empty' }, `'${state.query.trim()}'에 맞는 것이 없습니다.`, el('button', { class: 'nx-btn', data: { act: 'clear' } }, '검색 지우기')));
   parts.list.scrollTop = scroll;
-  noteModel();
   renderStart();
 }
 function renderWhere() {
@@ -251,7 +214,8 @@ async function run() {
   if (!state || state.busy) return;
   const item = current(), mine = session;
   if (!item) return;
-  const { folder, view, model, effort, onStarted } = state, target = area(), typed = state.surface === 'task' ? state.request.trim() : '';
+  const { model, effort } = fields.value();
+  const { folder, view, onStarted } = state, target = area(), typed = state.surface === 'task' ? state.request.trim() : '';
   const request = typed && item.kind === 'agent' ? typed + (state.refs?.text() ?? '') : typed;
   const worktree = state.worktree && canWorktree(item);
   clearProblem();
@@ -313,7 +277,8 @@ export function open({ surface = 'task', area: target = workAreaFor(), folder = 
   if (!dialog) build();
   if (dialog.open) return;
   session++;
-  state = { surface, onStarted, area: target, folder: folder ?? areaFolder(target) ?? workFolder() ?? null, query: '', choice: 'agent:' + prefs.agent, view: prefs.view, model: null, effort: null, request: '', worktree: false, catalog: null, allShells: false, busy: '', groups: [], hiddenShells: 0, recheck: false };
+  state = { surface, onStarted, area: target, folder: folder ?? areaFolder(target) ?? workFolder() ?? null, query: '', choice: 'agent:' + prefs.agent, view: prefs.view, request: '', worktree: false, allShells: false, busy: '', groups: [], hiddenShells: 0, recheck: false };
+  fields.set(null);
   parts.title.textContent = title ?? (surface === 'tab' ? '새 탭' : '새 작업');
   parts.search.value = '';
   parts.search.placeholder = surface === 'tab' ? '에이전트, 셸, 도구 찾기' : '에이전트, 셸, 워크플로 찾기';

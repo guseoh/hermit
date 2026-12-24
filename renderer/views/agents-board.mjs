@@ -109,9 +109,8 @@ const factLabels = { wait: '기다림', now: '지금', reply: '답', tool: '마�
 function factLines(item) {
   if (item.agent === 'shell') return [];
   const { ask, kind, text } = cardFacts(item, runOf(item));
-  // 제목이 곧 요청이면 같은 글을 두 번 적지 않는다.
-  const lines = [ask && ask !== cardTitle(item) && ['요청', ask], text && [factLabels[kind], text]].filter(Boolean);
-  return lines.length ? lines : [['활동', '확인된 활동이 없습니다']];
+  // 제목이 곧 요청이면 같은 글을 두 번 적지 않는다. 확인된 것이 없으면 아무것도 적지 않는다.
+  return [ask && ask !== cardTitle(item) && ['요청', ask], text && [factLabels[kind], text]].filter(Boolean);
 }
 const cardTitle = item => (window.hermitUi?.isNext() && window.hermitSidePanel?.title(item)) || window.hermitTerminalModel.agentLabel(item.agent) + (item.suffix ? ' · ' + item.suffix : '');
 
@@ -304,10 +303,11 @@ function renderAgentsBoard() {
       return entry.node;
     });
     lane.dataset.empty = laneItems.length ? 'false' : 'true';
-    if (!nodes.length) nodes.push(list.querySelector(':scope > .agent-board-empty') ?? element('p', 'agent-board-empty', '없음'));
     // 순서가 같으면 노드를 옮기지 않는다.
     if (nodes.some((node, index) => list.children[index] !== node) || list.children.length !== nodes.length) list.replaceChildren(...nodes);
   }
+  // 빈 칸은 머리만 두고, 남은 폭은 카드가 있는 칸이 나눠 쓴다.
+  board.style.setProperty('--board-columns', lanes.map(([kind]) => (board.querySelector('[data-agent-lane="' + kind + '"]').dataset.empty === 'true' ? 'max-content' : 'minmax(180px, 1fr)')).join(' '));
   // T06 좁은 패널: 빈 칸은 숨기고 한 줄로 요약한다(CSS 컨테이너 질의가 보이고 숨긴다).
   const emptyLabels = lanes.filter(([kind]) => board.querySelector('[data-agent-lane="' + kind + '"]').dataset.empty === 'true').map(([, label]) => label);
   let summary = board.querySelector(':scope > .agent-board-empty-summary');

@@ -1,5 +1,6 @@
 // 컴포저 바·에이전트 실행 줄 공용 순수 헬퍼·캐시·권한 메뉴.
 import { permissionOptionsFor } from '../core/composer-rules.mjs';
+import efforts from '../core/efforts.cjs';
 
 export const capsCache = new Map(); // provider -> caps object
 const capsPending = new Map(); // provider -> Promise
@@ -18,7 +19,7 @@ export function ensureCapabilities(provider, onLoaded) {
       return res;
     }).catch(() => { capsPending.delete(provider); return null; });
     capsPending.set(provider, p);
-  }
+  } else capsPending.get(provider)?.then(res => { if (res) onLoaded?.(res); }); // 먼저 부른 쪽의 결과를 함께 받는다.
   return null;
 }
 
@@ -34,7 +35,7 @@ export function ensureCliConfig(provider, onLoaded) {
       return res;
     }).catch(() => { cliConfigPending.delete(provider); return null; });
     cliConfigPending.set(provider, p);
-  }
+  } else cliConfigPending.get(provider)?.then(res => { if (res) onLoaded?.(res); });
   return cached?.data ?? null;
 }
 
@@ -130,10 +131,7 @@ export function isModelMismatch(provider, selectedModel, sessionModel) {
   return true;
 }
 
-export function effortShortLabel(effort) {
-  const map = { none: '없음', low: '낮음', medium: '중간', high: '높음', xhigh: '매우 높음', max: '최대' };
-  return effort ? (map[effort] || effort) : '';
-}
+export const effortShortLabel = efforts.effortLabel;
 
 export function renderModelLabel(host, label, effort) {
   const level = effort || '추론 기본';

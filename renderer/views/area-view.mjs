@@ -1,5 +1,9 @@
 // 한 칸을 터미널과 채팅으로 바꿔 보는 동작. 새 화면의 패널 머리와 이전 화면의 도구 줄이 함께 쓴다.
-// 터미널에서 연 채팅은 새 대화다. 되돌아가는 길은 두 탭이 모두 열려 있고 폴더가 같을 때만 있다.
+// 되돌아가는 길은 터미널을 남기고 새 채팅을 연 때, 두 탭이 모두 열려 있고 폴더가 같을 때만 있다.
+import { conversationOf, factsOf } from '../agents/session-sleep.mjs';
+import { closeBlock } from '../core/session-sleep.mjs';
+
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const pairs = new WeakMap();
 
 function paired(tab) {
@@ -9,22 +13,22 @@ function paired(tab) {
   return cwd(tab) === cwd(link) ? link : null;
 }
 
-function resumableSessionId(tab, provider, cwd) {
-  if (!tab || !['codex', 'claude'].includes(provider) || !cwd) return null;
-  const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  const pane = tab.activePane;
-  const session = pane ? window.hermitSessions?.get?.(pane.id) : null;
-  const id = session?.sessionId || pane?.session?.id || tab.task?.sessionId || null;
-  if (!id || !uuidRe.test(String(id))) return null;
-  const sessionCwd = session?.cwd || tab.task?.cwd || pane?.cwd || '';
-  if (sessionCwd && terminalFolderKey(sessionCwd) !== terminalFolderKey(cwd)) return null;
-  return String(id);
+const folderOf = (tab, pane = tab.activePane) => pane?.promptDirectory || pane?.cwd || tab.cwd || '';
+
+// 이 터미널이 지금 쓰는 대화 번호. 기록이나 훅으로 확인한 것만 돌려주고, 폴더가 다르면 이어 열 수 없다.
+function resumableSessionId(tab, provider, cwd, pane = tab?.activePane) {
+  if (!pane || !['codex', 'claude'].includes(provider) || !cwd) return null;
+  const session = window.hermitSessions?.get?.(pane.id);
+  // Codex를 대화 번호로 띄웠으면 그 대화는 이미 있던 것이다. Claude는 앱이 번호를 먼저 정하므로 기록을 봐야 안다.
+  const id = conversationOf(pane) || (provider === 'codex' && pane.launcher === 'codex' ? pane.session?.id : null);
+  if (!UUID.test(id ?? '')) return null;
+  const recorded = session?.cwd || tab.task?.cwd || pane.cwd || '';
+  return recorded && terminalFolderKey(recorded) !== terminalFolderKey(cwd) ? null : id;
 }
 
 export function chatChoice(tab) {
   if (paired(tab)) return { title: '연결된 채팅 보기', mode: 'paired' };
-  const cwd = tab.activePane?.promptDirectory || tab.activePane?.cwd || tab.cwd || '';
-  return resumableSessionId(tab, tabEffectiveLauncher(tab), cwd) ? { title: '이 대화 이어 열기', mode: 'resume' } : { title: '이 폴더에서 새 채팅', mode: 'new' };
+  return resumableSessionId(tab, tabEffectiveLauncher(tab), folderOf(tab)) ? { title: '이 대화 이어 열기', mode: 'resume' } : { title: '이 폴더에서 새 채팅', mode: 'new' };
 }
 
 export function openTerminalView(area) {
@@ -35,36 +39,75 @@ export function openTerminalView(area) {
   else tab.activePane?.terminal.focus();
 }
 
-export async function openChatView(area) {
+export function openChatView(area) {
   const tab = area.current;
-  if (tab.isAgentChat) return tab.focusEditor();
-  const linked = paired(tab);
-  if (linked) return activateWorkAreaTab(linked);
-  const provider = tabEffectiveLauncher(tab);
-  const cwd = tab.activePane?.promptDirectory || tab.activePane?.cwd;
-  if (!['codex','claude'].includes(provider) || !cwd) return;
-  const resumeId = resumableSessionId(tab, provider, cwd);
-  const ok = await confirmAction({
-    title: resumeId ? '이 대화를 채팅으로 이어 열까요?' : '이 폴더에서 새 채팅을 열까요?',
-    target: launcherName(provider,true) + ' · ' + cwd,
-    result: resumeId
-      ? `확인된 세션 ID(${resumeId.slice(0, 8)}…)로 이어 엽니다. 기존 터미널은 유지합니다.`
-      : '현재 터미널의 재개 세션 ID를 확인할 수 없어 새 대화가 시작됩니다. 기존 터미널과 초안은 그대로 유지합니다.',
-    confirmLabel: resumeId ? '이 대화 이어 열기' : '새 채팅 열기'
-  });
-  if (!ok || area.current !== tab || !tab.workArea || tab.activePane?.exited || tabEffectiveLauncher(tab) !== provider ||
-      (tab.activePane?.promptDirectory || tab.activePane?.cwd) !== cwd ||
-      resumableSessionId(tab, provider, cwd) !== resumeId) return;
+  return tab.isAgentChat ? tab.focusEditor() : openTerminalAsChat(tab.activePane);
+}
+
+const opening = new WeakSet();
+/** 터미널의 대화를 채팅으로 연다. 메뉴와 전환 단추가 모두 이 함수를 쓴다.
+ * 한 대화를 두 곳에서 쓰지 않게, 번호를 아는 대화는 터미널이 끝난 것을 확인한 뒤에만 연다. 번호를 모르면 새 채팅이고 터미널은 그대로다. */
+export async function openTerminalAsChat(pane, { close = id => api.closeConfirmed(id) } = {}) {
+  const tab = pane?.tab, area = tab?.workArea;
+  if (!area || opening.has(pane)) return null;
+  const linked = paired(tab), provider = tabEffectiveLauncher(tab), cwd = folderOf(tab, pane);
+  if (linked) { activateWorkAreaTab(linked); return linked; }
+  if (!['codex', 'claude'].includes(provider) || !cwd) return null;
+  opening.add(pane);
   try {
-    const controller = window.openAgentChatTab({ provider, cwd, area, ...(resumeId ? { resumeSessionId: resumeId } : {}) });
-    if (controller?.tab) {
-      pairs.set(tab, controller.tab);
-      pairs.set(controller.tab, tab);
+    const id = resumableSessionId(tab, provider, cwd, pane);
+    const same = id && [...window.hermitAgentChat.activeChats.values()].find(chat => { const state = chat.getState(); return state.provider === provider && state.sessionId === id && chat.tab.workArea; });
+    if (same) { activateWorkAreaTab(same.tab); return same.tab; }
+
+    const running = () => pane.running && !pane.exited && window.hermitTerminalConfig?.runningAgent?.(pane) === provider;
+    const owner = Boolean(id) && running();
+    const unsure = () => factsOf(pane)?.state === 'unconfirmed';
+    // 상태를 모르는 것은 막지 않고 물음에 적는다. 일하는 중인 것이 확인되면 열지 않는다.
+    const block = () => { const facts = factsOf(pane); return facts ? closeBlock({ ...facts, state: ['unconfirmed', 'failed'].includes(facts.state) ? 'idle' : facts.state }) : '터미널을 찾지 못했습니다'; };
+    const refuse = why => { toast('채팅으로 열지 않았습니다 · ' + why, { kind: 'info', timeout: 4000, eventKey: 'chat-switch' }); return null; };
+    const target = launcherName(provider, true) + ' · ' + cwd;
+    if (owner) {
+      if (block()) return refuse(block());
+      const ok = await window.confirmAction({
+        title: '터미널을 닫고 채팅으로 이어 열까요?', target,
+        result: `같은 대화(${id.slice(0, 8)}…)를 채팅에서 이어 갑니다. 한 대화를 두 곳에서 쓰지 않도록 터미널을 먼저 끝냅니다.`,
+        note: (unsure() ? '아직 일하는 중인지 확인하지 못했습니다. 진행 중인 응답이 있으면 끊깁니다. ' : '') + '이 터미널의 화면 기록은 함께 닫힙니다.',
+        confirmLabel: '닫고 이어 열기'
+      });
+      if (ok !== true) return null;
+    } else if (!id) {
+      const ok = await window.confirmAction({
+        title: '이 폴더에서 새 채팅을 열까요?', target,
+        result: '이 터미널의 대화 번호를 확인하지 못해 새 대화로 시작합니다. 터미널은 그대로 둡니다.', confirmLabel: '새 채팅 열기'
+      });
+      if (ok !== true) return null;
+    }
+    // 묻는 사이에 바뀌었으면 처음 답을 쓰지 않는다.
+    if (!panes.has(pane.id) || tab.workArea !== area || folderOf(tab, pane) !== cwd || resumableSessionId(tab, provider, cwd, pane) !== id) return refuse('묻는 사이에 터미널이 바뀌었습니다');
+    if (owner) {
+      if (running() && block()) return refuse(block());
+      // 끝내는 동안 오는 종료 코드를 실패로 알리지 않는다. 끝난 것을 확인하지 못하면 되돌린다.
+      pane.closingOnPurpose = true;
+      if (await close(pane.id).catch(() => false) !== true) { pane.closingOnPurpose = false; return refuse('터미널이 끝난 것을 확인하지 못했습니다. 터미널을 그대로 둡니다'); }
+    }
+    const task = tab.task ?? null, order = area.tabOrder.indexOf(tab);
+    const chat = window.openAgentChatTab({ provider, cwd, area, sessionId: id, ...(task ? { name: task.name, model: task.model ?? null, effort: task.effort ?? null } : {}) });
+    if (!chat?.tab) return null;
+    if (owner) {
+      if (task) await closeWorkTab(task, { confirm: false });
+      else await closeTab(tab, { confirm: false });
+      const others = area.tabOrder.filter(item => item !== chat.tab);
+      area.tabOrder = [...others.slice(0, order), chat.tab, ...others.slice(order)];
+      renderWorkArea(area);
+      onWorkspaceLayoutChanged?.();
+    } else if (!id) {
+      pairs.set(tab, chat.tab);
+      pairs.set(chat.tab, tab);
       document.dispatchEvent(new CustomEvent('hermit-area-view', { detail: { area } }));
     }
-  } catch (error) {
-    report(error);
-  }
+    return chat.tab;
+  } catch (error) { report(error); return null; }
+  finally { opening.delete(pane); }
 }
 
 export function openDraftMenu(anchor) {
@@ -99,4 +142,8 @@ export function switchView(area) {
   if (area?.current) (area.current.isAgentChat ? openTerminalView : openChatView)(area);
 }
 
-if (typeof window !== 'undefined' && typeof document !== 'undefined') window.hermitAreaView = { switchTarget, switchView, openDraftMenu, toggleChatHeader };
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  // 탭 메뉴의 한 줄. 이름은 실제로 할 일을 적는다(이어 열기인지, 새 채팅인지).
+  const chatEntry = item => (item?.activePane && ['claude', 'codex'].includes(tabEffectiveLauncher(item)) ? ['채팅으로 · ' + chatChoice(item).title, () => openTerminalAsChat(item.activePane)] : null);
+  window.hermitAreaView = { switchTarget, switchView, openDraftMenu, toggleChatHeader, openTerminalAsChat, chatEntry };
+}

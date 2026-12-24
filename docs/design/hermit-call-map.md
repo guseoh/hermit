@@ -61,7 +61,7 @@
 
 <!-- call-map:begin (scripts/call-map.cjs가 생성 · 손으로 고치지 않는다) -->
 
-### IPC 채널 283개
+### IPC 채널 284개
 
 |채널|종류|preload API|메인 처리|메인 발신|렌더러 호출처|
 |---|---|---|---|---|---|
@@ -109,6 +109,7 @@
 |`claude-usage-scan`|invoke|claudeUsageScan|main/ipc/claude-usage.cjs|—|renderer/views/agent-usage.mjs|
 |`clipboard-read`|invoke|readClipboard|main.cjs|—|renderer/core/chat-bridge.mjs, renderer/core/terminal-config.mjs|
 |`close-terminal`|invoke|close|main.cjs|—|renderer.js|
+|`close-terminal-confirmed`|invoke|closeConfirmed|main.cjs|—|renderer/views/area-view.mjs|
 |`close-to-tray`|invoke|setCloseToTray|main.cjs|—|renderer/workspace/menus.js|
 |`codex-models`|invoke|codexModels|main.cjs|—|—|
 |`codex-rate-limits`|event|onCodexRateLimits|—|main.cjs|—|
@@ -213,7 +214,7 @@
 |`logs-open`|invoke|logsOpen|main/ipc/diagnostics.cjs|—|renderer/views/settings-hub.mjs|
 |`mcp-register`|invoke|mcpRegister|main.cjs|—|renderer/views/settings-hub.mjs|
 |`mcp-status`|invoke|mcpStatus|main.cjs|—|renderer/views/settings-hub.mjs|
-|`model-catalog`|invoke|modelCatalog|main/ipc/agent-diagnose.cjs|—|renderer/views/composer-bar.mjs, renderer/views/start-dialog.mjs|
+|`model-catalog`|invoke|modelCatalog|main/ipc/agent-diagnose.cjs|—|renderer/views/composer-bar.mjs, renderer/views/model-fields.mjs, renderer/workspace/handoff.js|
 |`note-allow-external`|invoke|noteAllowExternal|main/ipc/notes.cjs|—|workbench-tools.js|
 |`note-list`|invoke|noteList|main/ipc/notes.cjs|—|workbench-tools.js|
 |`note-migrate-drafts`|invoke|noteMigrateDrafts|main/ipc/notes.cjs|—|workbench-tools.js|
@@ -228,7 +229,7 @@
 |`notify`|invoke|notify|main.cjs|—|renderer.js, renderer/core/output-watcher.mjs|
 |`onboarding-status`|invoke|onboardingStatus|main.cjs|—|renderer/views/settings/agents-tab.mjs, renderer/views/welcome-tui.mjs, renderer/workspace/start.js|
 |`open-in-explorer`|invoke|openInExplorer|main/ipc/sessions.cjs|—|panels.js, renderer/core/terminal-config.mjs, renderer/views/files.mjs, renderer/views/menus.mjs 외 4|
-|`open-link`|invoke|openLink|main.cjs|—|renderer/core/chat-bridge.mjs, renderer/core/markdown.mjs, renderer/core/terminal-config.mjs, renderer/views/pdf-view.mjs|
+|`open-link`|invoke|openLink|main.cjs|—|renderer/core/chat-bridge.mjs, renderer/core/markdown.mjs, renderer/core/terminal-config.mjs, renderer/views/chat-turn-view.mjs 외 1|
 |`open-local-preview`|invoke|openLocalPreview|main.cjs|—|renderer/views/port-banner.mjs, workbench-tools.js|
 |`open-markdown-note`|invoke|openMarkdownNote|main.cjs|—|workbench-tools.js|
 |`pipeline-list`|invoke|pipelineList|main.cjs|—|renderer/agents/dag-runner.mjs, renderer/agents/orchestrator.mjs|
@@ -312,7 +313,7 @@
 |`task-worktree-remove`|invoke|taskWorktreeRemove|main.cjs|—|renderer/views/task-manager.mjs, renderer/workspace/layout.js|
 |`terminal-data`|event|onData|—|—|renderer.js|
 |`terminal-exit`|event|onExit|—|main.cjs|renderer.js|
-|`terminal-input`|send|input|main.cjs|—|renderer.js, renderer/core/agent-actions.mjs, renderer/core/prefix-keys.mjs, renderer/core/pty-bridge.mjs 외 9|
+|`terminal-input`|send|input|main.cjs|—|renderer.js, renderer/core/agent-actions.mjs, renderer/core/prefix-keys.mjs, renderer/core/pty-bridge.mjs 외 8|
 |`theme-changed`|event|—|—|—|—|
 |`theme-export`|invoke|themeExport|main/ipc/presets.cjs|—|renderer/views/settings-hub.mjs, renderer/views/settings/cli-presets.mjs|
 |`theme-get`|invoke|themeGet|main/ipc/theme.cjs|—|—|
@@ -349,7 +350,7 @@
 |`worktree-setup-apply`|invoke|worktreeSetupApply|main/ipc/worktree-setup.cjs|—|renderer/views/chat-tab.mjs, renderer/views/worktree-setup.mjs|
 |`worktree-setup-preview`|invoke|worktreeSetupPreview|main/ipc/worktree-setup.cjs|—|renderer/views/worktree-setup.mjs|
 
-### 저장 키(localStorage) 79개
+### 저장 키(localStorage) 80개
 
 |키|선언·사용 파일|
 |---|---|
@@ -364,6 +365,7 @@
 |`hermit-auto-archive-days-v1`|renderer/views/task-manager.mjs|
 |`hermit-changes-status-v1`|renderer/views/changes-tree.mjs|
 |`hermit-changes-tree-v1`|renderer/views/changes-tree.mjs|
+|`hermit-chat-permission-v1`|renderer/views/chat-permission.mjs|
 |`hermit-chat-queue-v1`|renderer/views/chat-tab.mjs|
 |`hermit-chat-v1`|renderer/core/chat-bridge.mjs|
 |`hermit-cli-colors-v1`|renderer/core/cli-colors.mjs|

@@ -24,7 +24,8 @@ export function agentLabel(agent) { return agentNames[agent] ?? String(agent || 
 // 터미널 하나의 표시 상태와 글자, 시간 기준.
 export function agentFailure({missing, exitCode, previous, reason}) {
   if (missing) return {kind:'launch',label:'시작 실패'};
-  if (reason === 'replaced') return null;
+  // 새 실행이 이어받았거나 앱이 일부러 끝낸 것은 실패가 아니다.
+  if (reason === 'replaced' || reason === 'closed') return null;
   if (Number.isInteger(exitCode) && exitCode !== 0)
     return {kind:'process',label:'실행 실패 · 종료 코드 ' + exitCode};
   return previous === 'failed' ? {kind:'turn',label:'요청 실패'} : null;

@@ -1,18 +1,20 @@
 // M3: Orca 스타일 네이티브 채팅 UI 탭(Claude stream-json / Codex exec --json) + [채팅 | 터미널] 무손실 전환
 // + 턴별 자동 Git 체크포인트 1클릭 복구 + 크로스 에이전트 인계 + 공용 @멘션·/프리셋·대기열.
-import { parseMarkdownBlocks, isNearBottom } from '../core/chat-markdown.mjs';
+import { isNearBottom } from '../core/chat-markdown.mjs';
+import { parseBlocks } from '../core/markdown.mjs';
+import { NEW_CHAT, ownTitle, requestTitle } from '../core/chat-title.mjs';
 import { composePayload, createPromptQueue } from '../core/composer-queue.mjs';
 import { UUID_RE } from '../core/agent-actions.mjs';
 import { mergeMessageText } from '../core/chat-turn-text.mjs';
 import { createComposerBar } from './composer-bar.mjs';
 import { mountHermitTui } from './hermit-tui.mjs';
+import { firstPermission, permissionNote, rememberPermission } from './chat-permission.mjs';
 import { chatProviderKind, describeProvider, unsupportedNotes, approvalCard, expire as expireApproval, confirmFirstSend } from './provider-ui.mjs';
 const chatProviderName = name => name === 'codex' ? 'Codex' : name === 'claude' || !name ? 'Claude' : (describeProvider(name)?.label ?? name);
 import { renderPlanCard } from './plan-card.mjs';
-import { renderTurn, createMarkdownBlockNode } from './chat-turn-view.mjs';
+import { renderTurn, createMarkdownBlockNode, bindAnswerLinks } from './chat-turn-view.mjs';
 import { planCardModel, latestPlanTurnId, formatPlanChecklist, makeSystemTurn, pendingReportBlock, composeLeadPrompt, normalizeLead, wantsAutoFollowUp } from '../core/lead-chat.mjs';
 import { leadInstructions } from '../core/plan-fence.mjs';
-import { formatHandoffV2 } from '../agents/handoff-format.mjs';
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const activeChats = new Map(); // chatId -> controller
@@ -113,11 +115,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     // U5-E 리드: 계획만 내는 채팅. 권한 기본값은 plan(읽기 전용), 결과는 시스템 턴으로 돌아온다.
     let leadState = lead ? normalizeLead(lead === true ? {} : lead) : null;
     let issueState = normalizeIssueState(issue);
-    let tabTitle = name || (leadState ? (issueState ? `리드 · #${issueState.number}` : `리드 · ${spaceName || providerLabel}`) : `${providerLabel} ${hermitTui ? 'TUI' : '채팅'}` + (spaceName ? ` · ${spaceName}` : ''));
+    let ownName = ownTitle(name, { label: providerLabel });
+    const leadName = () => (leadState ? (issueState ? `리드 · #${issueState.number}` : `리드 · ${spaceName || providerLabel}`) : '');
+    const conversationTitle = () => ownName || requestTitle(turns) || leadName() || NEW_CHAT;
 
     let currentSessionId = sessionId;
     let sessionFolder = sessionId ? workCwd : null;
-    let permissionMode = leadState || provider === 'agy' ? 'plan' : 'default';
+    let permissionMode = leadState ? 'plan' : external ? 'default' : firstPermission(provider);
     let selectedModel = model;
     let selectedEffort = effort;
     let selectedBranch = '';
@@ -131,11 +135,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     let queueSendFailed = false;
 
     function snapshotConversation() {
-      const firstTitle = turns.find(t => t.role !== 'system')?.userText ? turns[0].userText.split(/\r?\n/, 1)[0].trim().slice(0, 60) : '';
       return {
         version: 1,
         id: chatId,
-        title: name || firstTitle || tabTitle,
+        title: conversationTitle(),
         provider,
         ...(hermitTui ? { tui: true } : {}),
         model: selectedModel,
@@ -259,19 +262,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const handoffBtn = document.createElement('button');
     handoffBtn.type = 'button';
     handoffBtn.className = 'chat-hdr-btn';
-    handoffBtn.textContent = '다른 에이전트로 인계';
-    handoffBtn.title = '현재 대화 요약과 변경사항을 다른 에이전트에게 넘겨 오른쪽 분할로 열기';
-    handoffBtn.onclick = () => {
-      const rect = handoffBtn.getBoundingClientRect();
-      const targets = ['claude', 'codex'].filter(p => p !== provider);
-      showContextMenu([
-        ...targets.map(other => [
-          (other === 'claude' ? 'Claude Code' : 'Codex') + ' 채팅으로 인계 (오른쪽 분할)',
-          () => handoffTo(other)
-        ]),
-        ['agy 터미널로 인계 (오른쪽 분할)', () => handoffTo('agy')]
-      ], rect.left, rect.bottom + 4, '에이전트 인계');
-    };
+    handoffBtn.textContent = '다른 에이전트로 이어받기';
+    handoffBtn.title = '에이전트와 모델을 고르고, 대화 요약과 변경 사항을 넘깁니다';
+    handoffBtn.onclick = () => window.openHandoff(handoffSource(), { reason: 'chat' });
 
     const recentBtn = document.createElement('button');
     recentBtn.type = 'button';
@@ -370,7 +363,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         ['변경된 코드 리뷰', changedHint, 'changes', () => fillPrompt('현재 작업 폴더의 변경을 검토하고 파일과 줄 번호를 근거로 문제를 알려줘.')],
         ['실패한 테스트 분석', '원인과 재현 방법', 'results', () => fillPrompt('최근 실패의 원인과 재현 방법을 분석해 줘.\n')],
         ['프로젝트 구조 파악', '진입점과 주요 모듈', 'files', () => fillPrompt('프로젝트의 진입점과 주요 모듈의 관계를 설명해 줘.')],
-        ['다른 에이전트로 인계', '대화를 이어 맡기기', 'activity', event => handoffBtn.onclick?.(event)]
+        ['다른 에이전트로 이어받기', '대화를 이어 맡기기', 'activity', event => handoffBtn.onclick?.(event)]
       ]) {
         const card = document.createElement('button');
         card.type = 'button';
@@ -499,7 +492,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       onConfigChange: patch => {
         if (patch.model !== undefined) selectedModel = patch.model;
         if (patch.effort !== undefined) selectedEffort = patch.effort;
-        if (patch.permission !== undefined) permissionMode = patch.permission;
+        if (patch.permission !== undefined) {
+          permissionMode = patch.permission;
+          if (!leadState && !external) rememberPermission(provider, permissionMode);
+        }
         if (patch.cwd !== undefined) {
           workCwd = patch.cwd;
           tab.cwd = workCwd;
@@ -538,7 +534,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     checklist.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openFlow(); } });
     const modelMark = window.hermitGlyphs?.agentTile(provider,{size:16,tile:false});
     if (modelMark) composerBar.el.querySelector('.run-model')?.prepend(modelMark);
-    footer.append(checklist, composerBar.el);
+    // 리드는 계획만 내고, 외부 공급자는 권한을 쓰지 않는다.
+    const permNote = leadState || external ? null : permissionNote({ provider, get: () => permissionMode, onPick: value => { permissionMode = value; scheduleConversationSave(); composerBar.sync(); } });
+    footer.append(...[checklist, permNote?.el, composerBar.el].filter(Boolean));
+    permNote?.sync();
     // Preview only the current editable draft. Never construct a conversation turn.
     const draft = document.createElement('section');
     draft.className = 'chat-draft-preview';
@@ -547,7 +546,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     function syncDraftPreview() {
       const text = composerBar.getValue();
       const blocks = !turns.length && !leadState && !external && text.length <= 80000 && text.includes('```diff')
-        ? parseMarkdownBlocks(text) : [];
+        ? parseBlocks(text) : [];
       const index = blocks.findLastIndex(b => b.type === 'code' && b.lang === 'diff');
       draft.hidden = index < 0;
       if (!turns.length && !leadState && !external) emptyState.hidden = !draft.hidden;
@@ -562,6 +561,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     composerBar.textarea.addEventListener('input',syncDraftPreview);
     host.append(header, timelineWrap, footer);
+    bindAnswerLinks(timeline, { root: () => workCwd, area: () => tab.workArea });
     let tuiView = null;
     // D4: Hermit TUI는 채팅의 보기 방식이다. 대화·초안은 그대로 두고 모양만 바꾼다.
     function syncTui() {
@@ -766,6 +766,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (typeof window.refreshTabGlyphs === 'function') requestAnimationFrame(() => window.refreshTabGlyphs());
     }
     function markResult(kind) {
+      window.hermitDeliveries?.chatTurn(chatId, kind);
       resultAt = Date.now();
       const visible = !document.hidden && tab.workArea?.current === tab;
       unseenResult = visible ? null : kind;
@@ -779,7 +780,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       // worktree가 켜져 있고 아직 만들지 않았으면 다음 턴 전에 기존 worktree-setup 흐름으로 생성한다.
       if (useWorktree && !worktreeCreated && workCwd && api.taskWorktreeCreate) {
         try {
-          const created = await api.taskWorktreeCreate(workCwd, rawText.slice(0, 36) || tabTitle, chatId, selectedBranch || undefined);
+          const created = await api.taskWorktreeCreate(workCwd, rawText.slice(0, 36) || tab.name, chatId, selectedBranch || undefined);
           if (created?.directory) {
             if (api.worktreeSetupApply) {
               await api.worktreeSetupApply(workCwd, created.directory, {}).catch(() => {});
@@ -823,10 +824,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       };
       const previousTurn = turns.at(-1);
       turns.push(turn);
+      if (tab.workArea) renderWorkArea(tab.workArea); // 첫 요청이면 탭 이름이 바뀐다.
       // 앞 턴의 "변경 보기 · 인계"는 마지막 답에만 두므로 앞 턴 하단 바를 다시 그린다.
       if (previousTurn) renderTurnDom(previousTurn);
       currentTurn = turn;
       setStreaming(true);
+      window.hermitDeliveries?.chatTurn(chatId, 'accepted');
       flushTurnRender(turn, { forceScroll: true });
       try {
         const request = {
@@ -988,61 +991,34 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
     }
 
-    async function handoffTo(targetProvider) {
+    // 이어받기 창(renderer/workspace/handoff.js)에 넘길 원본. 재료는 창이 열린 뒤에 모은다.
+    function handoffSource() {
+      return {
+        chat: { id: chatId, tab, inputs: handoffInputs }, task: null, pane: null, provider, cwd: workCwd,
+        name: conversationTitle(), area: tab.workArea ?? workAreaFor()
+      };
+    }
+    async function handoffInputs() {
       const userTurns = turns.filter(t => t.role !== 'system');
-      const initialGoal = userTurns[0]?.userText ?? '';
-      const recentUserMessages = userTurns.slice(1).map(t => t.userText).filter(Boolean);
-      const lastAssistantSummary = [...userTurns].reverse().find(t => t.assistantText?.trim())?.assistantText ?? '';
-      const recent = userTurns.slice(-3)
-        .map(t => `User: ${t.userText}\nAssistant: ${(t.assistantText || '').slice(0, 800)}`)
-        .join('\n\n');
-
+      const recent = userTurns.slice(-3).map(t => `User: ${t.userText}\nAssistant: ${(t.assistantText || '').slice(0, 800)}`).join('\n\n');
       let baseline = null;
       const firstCp = userTurns[0]?.checkpoint;
       if (firstCp?.ref && workCwd && api.checkpointPreview) {
-        try {
-          const preview = await api.checkpointPreview(workCwd, chatId, firstCp.ref);
-          if (preview) {
-            baseline = {
-              sha: firstCp.commit || preview.tree || '',
-              ref: firstCp.ref,
-              files: [...new Set([...(preview.remove ?? []), ...(preview.added ?? []), ...(preview.restore ?? [])])].sort()
-            };
-          }
-        } catch {}
+        const preview = await api.checkpointPreview(workCwd, chatId, firstCp.ref).catch(() => null);
+        if (preview) baseline = { sha: firstCp.commit || preview.tree || '', ref: firstCp.ref, files: [...new Set([...(preview.remove ?? []), ...(preview.added ?? []), ...(preview.restore ?? [])])].sort() };
       }
-      const gitSnapshot = !baseline && workCwd && api.gitStatus
-        ? await api.gitStatus(workCwd).catch(() => null)
-        : null;
-      const chatSession = window.hermitSessions?.get?.(chatId) ?? null;
-      const rawModel = chatSession?.model || '';
-      const resolvedAlias = rawModel ? (window.hermitSessions?.resolveAlias?.(provider, rawModel) ?? null) : null;
-      const fromModel = rawModel && window.hermitAgents?.displayModel
-        ? window.hermitAgents.displayModel(provider, rawModel, { resolved: resolvedAlias })
-        : '';
-
-      const summary = formatHandoffV2({
-        taskName: tab.name || providerLabel,
-        fromProvider: provider,
-        fromModel,
-        toProvider: targetProvider,
-        cwd: workCwd,
-        reason: 'chat',
-        context: { initialGoal, recentUserMessages, lastAssistantSummary },
-        baseline,
-        gitSnapshot,
-        chatExcerpt: recent,
-        includeContractRequest: false
-      });
-      if (targetProvider === 'agy') {
-        const splitPane = await newSplitTerminal(tab.workArea?.panel ?? workAreaFor().panel, 'right', workCwd, 'agy');
-        if (splitPane?.running) setTimeout(() => api.input(splitPane.id, '\x1b[200~' + summary + '\x1b[201~').catch(() => {}), 800);
-        return;
-      }
-      const leaf = document.createElement('section');
-      const newArea = workArea(leaf);
-      placeWorkspacePanel(leaf, tab.workArea?.panel ?? workAreaFor().panel, 'right');
-      openAgentChatTab({ provider: targetProvider, cwd: workCwd, area: newArea, initialPrompt: summary });
+      const gitSnapshot = !baseline && workCwd && api.gitStatus ? await api.gitStatus(workCwd).catch(() => null) : null;
+      const rawModel = window.hermitSessions?.get?.(chatId)?.model || '';
+      return {
+        fromChat: true,
+        fromModel: rawModel && window.hermitAgents?.displayModel ? window.hermitAgents.displayModel(provider, rawModel, { resolved: window.hermitSessions?.resolveAlias?.(provider, rawModel) ?? null }) : '',
+        context: {
+          initialGoal: userTurns[0]?.userText ?? '',
+          recentUserMessages: userTurns.slice(1).map(t => t.userText).filter(Boolean),
+          lastAssistantSummary: [...userTurns].reverse().find(t => t.assistantText?.trim())?.assistantText ?? ''
+        },
+        baseline, gitSnapshot, recentTerminal: recent, terminalTitle: '최근 대화'
+      };
     }
 
     const onSessionUpdate = event => {
@@ -1185,7 +1161,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     const tab = {
       id: 'chat-' + chatId,
-      name: tabTitle,
+      // 이름은 지금 대화에서 읽는다. 값을 넣으면 사용자가 붙인 이름이 되어 첫 요청이 와도 바뀌지 않는다.
+      get name() { return ownName || leadName() || requestTitle(turns) || NEW_CHAT; },
+      set name(value) { ownName = String(value ?? '').trim(); scheduleConversationSave(); },
       icon: provider === 'claude' ? 'claude-logo' : provider === 'codex' ? 'openai-logo' : 'sparkles',
       cwd: workCwd,
       host,
@@ -1208,6 +1186,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (renderRafId !== null) { cancelAnimationFrame(renderRafId); renderRafId = null; }
         pendingRenderTurns.clear();
         document.removeEventListener('hermit-session-update', onSessionUpdate);
+        permNote?.stop();
         composerBar.destroy();
         tuiView?.destroy();
         if (streaming) api.chatAbort?.(chatId).catch(() => {});
@@ -1233,14 +1212,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       api.conversationLoad(conversationId).then(saved => {
         if (!saved || !activeChats.has(chatId)) return;
         if (saved.sessionId) { sessionFolder = saved.provider === provider ? saved.cwd : null; currentSessionId = saved.sessionId; syncSessionPill(); }
-        if (saved.permission) { permissionMode = saved.permission; }
+        if (saved.permission) { permissionMode = saved.permission; permNote?.sync(); }
         if (saved.lead) { leadState = normalizeLead(saved.lead); syncLeadUi(); }
         if (saved.issue) { issueState = normalizeIssueState(saved.issue); }
         if (saved.model) selectedModel = saved.model;
         if (saved.effort) selectedEffort = saved.effort;
         if (saved.worktree !== undefined) useWorktree = Boolean(saved.worktree);
         if (saved.cwd) { workCwd = saved.cwd; tab.cwd = workCwd; metaEl.textContent = workCwd.split(/[\\/]/).filter(Boolean).at(-1) || workCwd; metaEl.title = workCwd; }
-        if (saved.title) { tabTitle = saved.title; tab.name = saved.title; if (tab.workArea) renderWorkArea(tab.workArea); }
+        ownName = ownTitle(saved.title, { label: providerLabel, turns: Array.isArray(saved.turns) ? saved.turns : [] }) || ownName;
         composerBar.sync();
         if (Array.isArray(saved.turns) && saved.turns.length && !turns.length) {
           for (const t of saved.turns) {
@@ -1255,6 +1234,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           }
           if (leadState) refreshPlanCards();
         }
+        if (tab.workArea) renderWorkArea(tab.workArea);
+        notifyChatState();
         syncSessionWatch();
         resumeLiveTurn();
       }).catch(() => {});

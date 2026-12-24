@@ -48,6 +48,63 @@ Options:
   assert.equal(caps.permissionModes.approveForMe, true);
 });
 
+// 2026-12-24 설치된 Codex 0.180.0에서 필요한 줄만 옮겼다. 도움말에 model_reasoning_effort가 없고, --effort는 exec에만 있다.
+const codex180 = {
+  tui: `Codex CLI
+Usage: codex [OPTIONS] [PROMPT]
+Options:
+  -c, --config <key=value>
+          Deprecated. Override a legacy configuration key.
+  -m, --model <MODEL>
+          Model the agent should use
+  -s, --sandbox <SANDBOX_MODE>
+          Select the sandbox policy to use when executing model-generated shell commands
+
+          [possible values: read-only, workspace-write, danger-full-access]
+      --approve-for-me
+          Route approval requests through automatic review using the workspace-write sandbox.
+`,
+  exec: `Run Codex non-interactively
+Usage: codex exec [OPTIONS] [PROMPT]
+Options:
+  -c, --config <key=value>
+          Deprecated. Override a legacy configuration key.
+      --effort <LEVEL>
+          Reasoning effort for the conversation (for example, high).
+      --remote <ADDR>
+          Connect to an existing app server. Use --model and --effort to update those defaults.
+  -m, --model <MODEL>
+          Model the agent should use
+`
+};
+test('Codex 0.180.0: 채팅(exec)은 --effort, 터미널은 -c로 추론 수준을 넘긴다', () => {
+  const caps = parseCapabilitiesFromHelp('codex', codex180.tui, codex180.exec);
+  assert.equal(caps.effort.supported, true);
+  assert.deepEqual([caps.effort.flag, caps.effort.key], ['--effort', null]);
+  assert.deepEqual(caps.effort.terminal, { flag: '-c', key: 'model_reasoning_effort' });
+  assert.ok(['low', 'high', 'ultra', 'persistent'].every(value => caps.effort.values.includes(value)));
+  // 다른 옵션의 설명에 --effort가 나온 것만으로는 있다고 보지 않는다.
+  const mention = parseCapabilitiesFromHelp('codex', codex180.tui, codex180.exec.replace(/ {6}--effort <LEVEL>\n.*\n/, ''));
+  assert.deepEqual([mention.effort.flag, mention.effort.key], ['-c', 'model_reasoning_effort']);
+  const none = parseCapabilitiesFromHelp('codex', 'Usage: codex [OPTIONS]\n  -m, --model <MODEL>\n', '');
+  assert.equal(none.effort.supported, false);
+});
+
+test('옛 판의 능력 캐시는 버리고 다시 읽는다', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-caps-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const cacheFile = path.join(dir, 'agent-capabilities.json');
+  const probe = async () => ({ file: 'C:\\bin\\codex.exe', version: '0.180.0' });
+  const execHelp = async (file, args) => (args[0] === 'exec' ? codex180.exec : codex180.tui);
+  await capabilities('codex', { probe, cacheFile, execHelp });
+  const saved = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
+  saved.version = 1;
+  saved.entries.codex.capabilities.effort = { supported: false, flag: null, key: null, values: [] };
+  fs.writeFileSync(cacheFile, JSON.stringify(saved));
+  const again = await capabilities('codex', { probe, cacheFile, execHelp });
+  assert.deepEqual([again.cached, again.effort.supported], [false, true]);
+});
+
 test('parseCapabilitiesFromHelp: --help 형식을 못 읽으면 unknown, 없는 옵션은 false로 판정한다(추측 금지)', () => {
   const unknown = parseCapabilitiesFromHelp('claude', 'unexpected error output');
   assert.equal(unknown.model.supported, 'unknown');

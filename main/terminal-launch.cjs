@@ -6,12 +6,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const agents = require('../agents.js');
 const { PERMISSIONS, cliValue } = require('./launch-permission.cjs');
+const { isEffort } = require('../renderer/core/efforts.cjs');
+const { MODEL_RE } = require('./launch-values.cjs');
 
 const BASIC_LAUNCHERS = Object.freeze(['shell', 'claude', 'codex', 'agy']);
 const defaultShell = () => path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-
-const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
-const MODEL_RE = /^[A-Za-z0-9._:-]{1,64}$/;
 
 // 상태 알림(훅)·Status Studio·휠 인자. 훅 파이프가 있는 터미널에서만 붙인다. 작업 폴더·사용자 설정 파일은 건드리지 않는다.
 // 큰따옴표는 PowerShell 5.1이 외부 명령에 넘길 때 깨지므로 TOML 작은따옴표를 쓴다.
@@ -42,10 +41,11 @@ function hookArgs(agent, { hookPipe = false, hookSettingsFile = null, statusDir 
 function launchArgs(agent, { model = null, effort = null, permission = null } = {}) {
   const args = [];
   const id = typeof model === 'string' && MODEL_RE.test(model) ? model : null;
-  const level = EFFORTS.includes(effort) || (agent === 'agy' && effort === 'none') ? effort : null;
+  const level = isEffort(agent, effort) ? effort : null;
   const mode = PERMISSIONS.includes(permission) ? permission : null;
   if (agent === 'codex') {
     if (id) args.push('-m', id);
+    // Codex 0.180.0 터미널에는 --effort가 없다(exec에만 있다).
     if (level) args.push('-c', 'model_reasoning_effort=' + level);
     if (mode) args.push('--sandbox', cliValue(agent, mode));
   } else if (agent === 'claude' || agent === 'agy') {

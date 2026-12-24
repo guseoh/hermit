@@ -10,12 +10,12 @@ const isVisible = pane => pane.tab.workArea ? pane.tab.workArea.current === pane
 
 // 이어 열 수 있다고 확인한 대화: 대화 기록에서 읽었거나, 훅이 알려 준 번호로 턴을 한 번 이상 끝낸 것.
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-function conversationOf(pane) {
+export function conversationOf(pane) {
   const run = pane.runId ? liveRuns.get(pane.runId) : null;
   return window.verifiedSessionId(pane) || (run?.agent === pane.launcher && run.turns?.length && uuid.test(run.session ?? '') ? run.session : null);
 }
 
-function factsOf(pane) {
+export function factsOf(pane) {
   const item = window.paneItem(pane), task = pane.tab?.task ?? null;
   if (!item) return null;
   return {
@@ -63,17 +63,20 @@ function sync() {
   if (on && !timer) timer = setInterval(() => tick().catch(window.report), TICK_MS);
   else if (!on && timer) { clearInterval(timer); timer = 0; }
 }
-document.addEventListener('hermit-features-change', sync);
-sync();
+// 화면 규칙을 보는 시험은 창 없이 이 파일을 읽는다.
+if (typeof document !== 'undefined') {
+  document.addEventListener('hermit-features-change', sync);
+  sync();
 
-window.hermitSessionSleep = {
-  tick, sleep, isRunning: () => Boolean(timer),
-  /** 줄 메뉴 항목. 꺼져 있거나 앱이 띄운 에이전트가 아니면 없다. */
-  menu(item) {
-    if (!timer || !item.pane) return undefined;
-    const facts = factsOf(item.pane);
-    if (!facts?.launched) return undefined;
-    const block = sleepBlock(facts);
-    return ['지금 재우기', () => sleep(item.pane).then(why => why && toast('재우지 않았습니다: ' + why, { kind: 'info', timeout: 4000 })), { disabled: Boolean(block), hint: block ?? '' }];
-  }
-};
+  window.hermitSessionSleep = {
+    tick, sleep, isRunning: () => Boolean(timer),
+    /** 줄 메뉴 항목. 꺼져 있거나 앱이 띄운 에이전트가 아니면 없다. */
+    menu(item) {
+      if (!timer || !item.pane) return undefined;
+      const facts = factsOf(item.pane);
+      if (!facts?.launched) return undefined;
+      const block = sleepBlock(facts);
+      return ['지금 재우기', () => sleep(item.pane).then(why => why && toast('재우지 않았습니다: ' + why, { kind: 'info', timeout: 4000 })), { disabled: Boolean(block), hint: block ?? '' }];
+    }
+  };
+}

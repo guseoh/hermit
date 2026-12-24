@@ -266,5 +266,7 @@ test('agent exit distinguishes launch, turn and process failures after shell ret
   assert.equal(agentFailure({exitCode:9}).kind,'process');
   assert.equal(agentFailure({previous:'failed',exitCode:0}).kind,'turn');
   assert.equal(agentFailure({previous:'failed',reason:'replaced'}),null);
+  assert.equal(agentFailure({previous:'done',exitCode:-1073741510,reason:'closed'}),null);
+  assert.equal(agentFailure({previous:'done',exitCode:-1073741510,reason:'pane-exited'}).kind,'process');
   assert.equal(agentFailure({previous:'done',exitCode:0}),null);
 });

@@ -2,7 +2,8 @@
 // 노드(또는 파이프라인 단계)를 어느 CLI·모델·권한으로 돌릴지 정한다. 우선순위:
 //   1 계획 카드에서 사용자가 고른 값(pinned) → 2 프로젝트 역할 정책 → 3 전역 역할 정책 → 4 계획의 provider 제안 → 5 defaults
 // 고정한 담당은 바꾸지 않는다(못 쓰면 blocked). 고정하지 않은 담당만 fallback.order로 바꾸고 사유(from·reason)를 남긴다.
-import { VALID_MODEL_RE, VALID_EFFORT_VALUES } from './model-switch.mjs';
+import efforts from './efforts.cjs';
+import { VALID_MODEL_RE } from './model-switch.mjs';
 
 export const POLICY_KEY = 'hermit-agent-policy-v1';
 export const POLICY_PROVIDERS = Object.freeze(['claude', 'codex', 'agy']);
@@ -43,7 +44,7 @@ function normalizeRule(raw) {
     provider: provider(raw.provider),
     model,
     ...(models.length ? { models } : {}),
-    effort: VALID_EFFORT_VALUES.includes(raw.effort) ? raw.effort : null,
+    effort: efforts.isEffort(provider(raw.provider), raw.effort) ? raw.effort : null,
     permission: permission(raw.permission),
     pinned: raw.pinned === true
   };

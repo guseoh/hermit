@@ -1,5 +1,5 @@
 // A4: Claude(~/.claude/settings.json)와 Codex(~/.codex/config.toml) 설정 파일에서
-// 모델·추론 기본값 키만 읽기 전용으로 읽고 30초 캐시한다(T-D9).
+// 모델·추론·권한 기본값 키만 읽기 전용으로 읽고 30초 캐시한다(T-D9).
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -57,7 +57,8 @@ function readClaudeConfig({ homeDir = os.homedir(), claudeConfigDir = process.en
     const raw = fs.readFileSync(filePath, 'utf8');
     const parsed = JSON.parse(raw);
     const model = parsed && typeof parsed === 'object' ? cleanValue(parsed.model) : null;
-    return { provider: 'claude', model, effort: null, source: 'settings.json', found: Boolean(model) };
+    const permission = cleanValue(parsed?.permissions?.defaultMode);
+    return { provider: 'claude', model, effort: null, ...(permission ? { permission } : {}), source: 'settings.json', found: Boolean(model) };
   } catch {
     return { provider: 'claude', model: null, effort: null, source: 'settings.json', found: false };
   }
@@ -68,10 +69,10 @@ function readCodexConfig({ homeDir = os.homedir(), codexHomeDir = process.env.CO
   const filePath = path.join(base, 'config.toml');
   try {
     const raw = fs.readFileSync(filePath, 'utf8');
-    const keys = parseTopLevelTomlKeys(raw, new Set(['model', 'model_reasoning_effort']));
+    const keys = parseTopLevelTomlKeys(raw, new Set(['model', 'model_reasoning_effort', 'sandbox_mode']));
     const model = keys.model ?? null;
     const effort = keys.model_reasoning_effort ?? null;
-    return { provider: 'codex', model, effort, source: 'config.toml', found: Boolean(model || effort) };
+    return { provider: 'codex', model, effort, ...(keys.sandbox_mode ? { permission: keys.sandbox_mode } : {}), source: 'config.toml', found: Boolean(model || effort) };
   } catch {
     return { provider: 'codex', model: null, effort: null, source: 'config.toml', found: false };
   }

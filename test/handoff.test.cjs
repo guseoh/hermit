@@ -66,12 +66,14 @@ test('normalizePrefs: 지연 시간 범위와 우선순위 중복을 정규화�
   assert.deepEqual(normalizePrefs({ autoSwitch: true, delaySec: 1, fallbackOrder: ['codex'] }), {
     autoSwitch: true,
     delaySec: 3,
-    fallbackOrder: ['codex', 'claude', 'agy']
+    fallbackOrder: ['codex', 'claude', 'agy'],
+    targets: {}
   });
   assert.deepEqual(normalizePrefs({ delaySec: 999, fallbackOrder: ['invalid', 'agy', 'agy'] }), {
     autoSwitch: false,
     delaySec: 60,
-    fallbackOrder: ['agy', 'claude', 'codex']
+    fallbackOrder: ['agy', 'claude', 'codex'],
+    targets: {}
   });
 });
 

@@ -131,6 +131,13 @@
 @container chat-input (min-width: 600px) {
   .chat-plan-steps { display: inline; margin-left: 16px; white-space: pre; color: var(--foreground); }
 }
+.chat-permission-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; color: var(--ink-secondary); font-size: var(--text-2xs); }
+.chat-permission-note[hidden] { display: none; }
+.chat-permission-acts { display: inline-flex; gap: 4px; white-space: nowrap; }
+.chat-permission-note button { min-height: 22px; padding: 0 8px; border: 1px solid var(--line-subtle); border-radius: var(--radius-sm); background: transparent; color: var(--ink-primary); font-size: var(--text-2xs); }
+.chat-permission-note .chat-permission-keep { border-color: transparent; color: var(--ink-secondary); }
+.chat-permission-note button:hover { background: var(--surface-hover); }
+.chat-permission-note button:focus-visible { outline: 2px solid var(--accent-line); outline-offset: -2px; }
 .chat-plan-checklist {
   min-width: 0; padding: 4px 10px; color: var(--muted-foreground); font-size: var(--text-xs);
   font-variant-numeric: tabular-nums; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
@@ -324,7 +331,7 @@
 .chat-md-para { margin: 5px 0; white-space: pre-wrap; }
 .chat-md-list { margin: 5px 0; padding-left: 20px; }
 .chat-md-quote { margin: 6px 0; padding: 4px 10px; border-left: 2px solid var(--border-strong); color: var(--muted-foreground); }
-.chat-inline-code {
+.chat-md-host :not(pre) > code {
   padding: 1px 4px;
   border-radius: 3px;
   background: var(--sidebar);

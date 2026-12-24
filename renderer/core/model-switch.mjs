@@ -2,7 +2,6 @@
 // DOM 없이 node --test로 검증한다.
 
 export const VALID_MODEL_RE = /^[A-Za-z0-9._:-]{1,64}$/;
-export const VALID_EFFORT_VALUES = Object.freeze(['low', 'medium', 'high', 'xhigh', 'max']);
 
 // 실행 중인 Claude 터미널에 /model 명령을 지금 바로 보내도 안전한지 판정한다.
 // runStatus가 done 또는 running(진행 중인 턴 없음)이고, waitKind가 없고, 사용자가 치다 만 글(inputDirty)이 없을 때만 true.

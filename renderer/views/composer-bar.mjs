@@ -2,6 +2,7 @@
 // 둥근 입력 상자(+ 첨부 / 입력 / ↑ 전송·■ 중단) + 아래 선택 줄(폴더·브랜치·worktree | 모델·추론·권한·컨텍스트 원형 게이지)
 // + 위로 열리는 모델·추론 팝오버(폭 280px) + @멘션·/프리셋·이미지 붙여넣기.
 import { canRestartResume } from '../core/agent-actions.mjs';
+import effortRules from '../core/efforts.cjs';
 import {
   isValidModelId,
   shouldShowSelectorRow,
@@ -238,6 +239,12 @@ export function createModelPopoverController({
         hint.className = 'cmp-pop-note';
         hint.textContent = '현재 추론 미확인 · 기본은 CLI 설정을 따릅니다.';
         summary.append(hint);
+      }
+      if (current.pane?.launchDropped) {
+        const dropped = document.createElement('div');
+        dropped.className = 'cmp-pop-note';
+        dropped.textContent = current.pane.launchDropped;
+        summary.append(dropped);
       }
       if (!ctx.session?.effort) summary.title='세션 기록에서 현재 추론 수준을 확인하지 못했습니다.';
       if (reservation) {
@@ -510,8 +517,10 @@ export function createModelPopoverController({
     const modelEntry = models.find(m => m.id === (ctx.model || ctx.session?.model));
     const hasExplicitAllowed = Array.isArray(modelEntry?.efforts);
     const allowed = hasExplicitAllowed ? modelEntry.efforts : null;
-    const effectiveCaps = hasExplicitAllowed && caps?.effort?.supported
-      ? {...caps,effort:{...caps.effort,values:(caps.effort.values ?? []).filter(v=>allowed.includes(v))}}
+    // 모델이 알려 준 단계만 보인다. 모르는 모델에는 흔한 단계만 보인다(이미 고른 값은 남긴다).
+    const offered = hasExplicitAllowed ? allowed : [...effortRules.effortChoices(provider), ctx.effort];
+    const effectiveCaps = caps?.effort?.supported
+      ? {...caps,effort:{...caps.effort,values:(caps.effort.values ?? []).filter(v=>offered.includes(v))}}
       : caps;
     const efforts = hasExplicitAllowed && !allowed.length
       ? []
@@ -709,7 +718,8 @@ export function createModelPopoverController({
       model: ctx.model,
       effort: ctx.effort,
       permission: ctx.permission,
-      capabilities: effectiveCaps
+      capabilities: effectiveCaps,
+      mode
     });
     preview.textContent = previewText;
     if (previewText === '추가 인수 없음') preview.dataset.empty = 'true';
@@ -1484,7 +1494,8 @@ export function createComposerBar({
         model: ctx.model,
         effort: ctx.effort,
         permission: ctx.permission,
-        capabilities: caps
+        capabilities: caps,
+        mode
       });
       const tipParts = [];
       if (rawModelId) tipParts.push(rawModelId + (ctx.session?.modelSource === 'screen' ? ' · 화면 기준' : ''));

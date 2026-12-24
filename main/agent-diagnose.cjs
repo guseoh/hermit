@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const agents = require('../agents.js');
+const { effortLevels } = require('../renderer/core/efforts.cjs');
 const { cmdShellSpawn } = require('./cmd-shell.cjs');
 
 // 로그인 확인 방법과 대화 재개 방식(Hermit이 실제로 쓰는 방법).
@@ -161,10 +162,13 @@ function parseCapabilitiesFromHelp(provider, helpText, extraHelpText = '') {
 
   if (provider === 'codex') {
     const modelSupported = /(?:^|\s)(?:-m,\s*)?--model(?:\s|<|=|,|$)/m.test(combined);
-    const hasReasoningCfg = /model_reasoning_effort/.test(combined);
     const hasConfigFlag = /(?:^|\s)(?:-c,\s*)?--config(?:\s|<|=|,|$)/m.test(combined);
-    const effort = hasReasoningCfg && hasConfigFlag
-      ? { supported: true, flag: '-c', key: 'model_reasoning_effort', values: ['low', 'medium', 'high', 'xhigh'] }
+    // 추론 수준: 채팅(exec)은 전용 --effort가 있으면 그것을, 없으면 -c를 쓴다. 터미널은 -c만 받는다(0.180.0에서 /status로 확인).
+    // 도움말에 model_reasoning_effort라는 이름이 없어도 -c는 그 값을 받는다. 다른 옵션의 설명에 나온 --effort는 세지 않는다.
+    const config = { flag: '-c', key: 'model_reasoning_effort' };
+    const ownFlag = /^\s*--effort(?:\s|<|=)/m.test(extraHelpText);
+    const effort = ownFlag || hasConfigFlag
+      ? { supported: true, ...(ownFlag ? { flag: '--effort', key: null } : config), values: [...effortLevels('codex')], ...(hasConfigFlag ? { terminal: config } : {}) }
       : { supported: false, flag: null, key: null, values: [] };
     const sandboxBlock = /--sandbox\s+<[^>]+>([\s\S]{0,280})/.exec(combined);
     let sandboxValues = [];
@@ -193,7 +197,7 @@ function parseCapabilitiesFromHelp(provider, helpText, extraHelpText = '') {
   return {
     model: { supported: modelSupported, flag: modelSupported ? '--model' : null },
     effort: { supported: effortSupported, flag: effortSupported ? '--effort' : null, key: null, values: effortSupported
-      ? (combined.match(/--effort[^\r\n]*/)?.[0].match(/\b(?:none|low|medium|high|xhigh|max)\b/g) ?? [])
+      ? (combined.match(/--effort[^\r\n]*/)?.[0].match(new RegExp('\\b(?:' + effortLevels('agy').join('|') + ')\\b', 'g')) ?? [])
       : [] },
     permissionModes: { supported: false, flag: null, values: [], fullAuto: false }
   };
@@ -238,13 +242,15 @@ function defaultExecHelp(file, args, cwd, shellExe, failure = ()=>{}) {
   });
 }
 
+// 판정 규칙이 바뀌면 올린다. 다시 만들 수 있는 캐시라 옛 판은 버린다. 2: Codex 추론 수준(2026-12-25).
+const CACHE_VERSION = 2;
 function readCapabilitiesCache(cacheFile) {
-  if (!cacheFile) return { version: 1, entries: {} };
+  if (!cacheFile) return { version: CACHE_VERSION, entries: {} };
   try {
     const data = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
-    if (data?.version === 1 && data.entries && typeof data.entries === 'object') return data;
+    if (data?.version === CACHE_VERSION && data.entries && typeof data.entries === 'object') return data;
   } catch {}
-  return { version: 1, entries: {} };
+  return { version: CACHE_VERSION, entries: {} };
 }
 
 function writeCapabilitiesCache(cacheFile, data) {

@@ -1,6 +1,8 @@
 // 채팅 턴 하나를 그린다: 내 요청, 도구 작업 묶음, 답(Markdown), 아래 동작 단추. chat-tab.mjs의 openAgentChatTab에서 떼어 냈다.
 // view: 탭의 상태를 읽는 창구. 값이 도중에 바뀌므로(예: 리드 상태) 복사하지 않고 부를 때마다 읽는다.
-import { parseMarkdownBlocks, renderInlineNodes, computeBlockPatch, isNearBottom } from '../core/chat-markdown.mjs';
+import { answerFileTarget, computeBlockPatch, isNearBottom } from '../core/chat-markdown.mjs';
+import { blockElement, parseBlocks } from '../core/markdown.mjs';
+import { createWebActivator } from '../core/terminal-config.mjs';
 import { classifyToolStep, formatWorkBlockSummary, tailLines, deliveryStatusLabel, resolveToolHierarchy } from '../core/chat-workblock.mjs';
 import { formatShortTokens } from '../core/composer-rules.mjs';
 import { renderSystemTurn } from './plan-card.mjs';
@@ -22,11 +24,11 @@ function editPreview(input) {
 }
 
 function paintCode(code, block) {
-  if (!/^(diff|patch)$/i.test(block.lang) || block.code.length > 80000) {
-    code.textContent = block.code;
+  if (!/^(diff|patch)$/i.test(block.lang) || block.text.length > 80000) {
+    code.textContent = block.text;
     return;
   }
-  const lines = block.code.split('\n');
+  const lines = block.text.split('\n');
   const fragment = document.createDocumentFragment();
   lines.forEach((line,index) => {
     const row = document.createElement('span');
@@ -41,20 +43,23 @@ function paintCode(code, block) {
   code.replaceChildren(fragment);
 }
 
+const CHAT_CLASS = { heading: 'chat-md-heading', list: 'chat-md-list', quote: 'chat-md-quote', paragraph: 'chat-md-para' };
+const codeLang = block => block.lang || 'text';
+
 export function createMarkdownBlockNode(block) {
   if (block.type === 'code') {
     const wrap = document.createElement('div');
     wrap.className = 'chat-code-block';
-    wrap.dataset.lang = block.lang;
+    wrap.dataset.lang = codeLang(block);
     const head = document.createElement('div');
     head.className = 'chat-code-head';
     const lang = document.createElement('span');
-    lang.textContent = block.lang;
+    lang.textContent = codeLang(block);
     const copyBtn = document.createElement('button');
     copyBtn.type = 'button';
     copyBtn.className = 'chat-code-copy';
     copyBtn.textContent = '복사';
-    wrap._codeText = block.code;
+    wrap._codeText = block.text;
     copyBtn.onclick = async () => {
       try {
         await api.copy(wrap._codeText ?? '');
@@ -71,37 +76,32 @@ export function createMarkdownBlockNode(block) {
     wrap._codeEl = code;
     return wrap;
   }
-  if (block.type === 'heading') {
-    const h = document.createElement('h' + Math.min(4, block.level + 1));
-    h.className = 'chat-md-heading';
-    h.append(renderInlineNodes(document, block.text));
-    return h;
-  }
-  if (block.type === 'list') {
-    const ul = document.createElement('ul');
-    ul.className = 'chat-md-list';
-    for (const item of block.items) {
-      const li = document.createElement('li');
-      li.append(renderInlineNodes(document, item));
-      ul.append(li);
-    }
-    return ul;
-  }
-  if (block.type === 'quote') {
-    const bq = document.createElement('blockquote');
-    bq.className = 'chat-md-quote';
-    bq.append(renderInlineNodes(document, block.text));
-    return bq;
-  }
-  const p = document.createElement('p');
-  p.className = 'chat-md-para';
-  p.append(renderInlineNodes(document, block.text));
-  return p;
+  // 제목은 화면의 제목과 겹치지 않게 한 단계 내린다. 그림은 자리 글자만 남기고 불러오지 않는다.
+  const node = blockElement(block.type === 'heading' ? { ...block, level: Math.min(4, block.level + 1) } : block, { local: true });
+  if (CHAT_CLASS[block.type]) node.classList.add(CHAT_CLASS[block.type]);
+  return node;
+}
+
+// 답 안의 링크: 파일은 파일 보기로, 웹 주소는 터미널 링크와 같은 확인을 거쳐 기본 브라우저로 연다.
+const openWeb = createWebActivator({
+  modifier: () => false, toast: (...args) => toast(...args), report: error => report(error), open: url => api.openLink(url.href),
+  copy: text => api.copy(text), confirm: options => window.confirmAction?.(options), preview: () => null
+});
+export function bindAnswerLinks(timeline, { root, area }) {
+  timeline.addEventListener('click', event => {
+    const link = event.target instanceof Element ? event.target.closest('a.md-link') : null;
+    if (!(link instanceof HTMLAnchorElement)) return;
+    event.preventDefault();
+    if (!link.classList.contains('md-local-link')) { openWeb(null, event, link.href, link.textContent.trim()); return; }
+    const target = answerFileTarget(root(), link.dataset.path);
+    if (!target) { toast('작업 폴더 밖의 링크는 열지 않습니다 · ' + link.dataset.path, { kind: 'info', timeout: 3000 }); return; }
+    openFileTab(root(), target.path, { ...(target.line ? { line: target.line } : {}), area: area() }).catch(report);
+  });
 }
 
 // U3-D: 앞선 확정 블록 DOM은 그대로 재사용하고 마지막·변경된 블록만 갱신한다.
 export function renderMarkdownInto(container, text, cache) {
-  const blocks = parseMarkdownBlocks(text);
+  const blocks = parseBlocks(text);
   const state = cache || { keys: [], nodes: [], placeholder: false };
   if (state.placeholder) {
     container.replaceChildren();
@@ -119,9 +119,9 @@ export function renderMarkdownInto(container, text, cache) {
     const block = blocks[i];
     const existing = state.nodes[i];
     // 같은 언어의 코드 블록이 커지는 중이면 <code> 텍스트만 제자리 갱신한다.
-    if (existing && block.type === 'code' && existing.classList?.contains('chat-code-block') && existing.dataset.lang === block.lang && existing._codeEl) {
+    if (existing && block.type === 'code' && existing.classList?.contains('chat-code-block') && existing.dataset.lang === codeLang(block) && existing._codeEl) {
       paintCode(existing._codeEl,block);
-      existing._codeText = block.code;
+      existing._codeText = block.text;
       continue;
     }
     const nextNode = createMarkdownBlockNode(block);
@@ -315,7 +315,7 @@ function syncTurnTools(view, turn) {
     if (step.kind === 'edit' && t.done && !t.isError && !entry.preview) {
       const change = editPreview(t.input);
       if (change) {
-        const preview = createMarkdownBlockNode({type:'code',lang:'diff',code:change.code});
+        const preview = createMarkdownBlockNode({type:'code',lang:'diff',text:change.code});
         const head = preview.querySelector('.chat-code-head');
         const labelEl = head?.querySelector('span');
         if (labelEl) {

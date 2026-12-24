@@ -2,13 +2,15 @@
 // 순수 함수(detectQuotaLimit, pickFallbackProvider, formatHandoffPrompt, normalizePrefs)는 DOM 없이 단위 테스트 가능.
 import { parseContract, hasContract } from './handoff-contract.mjs';
 import { stripAdminScreens } from '../core/admin-screens.mjs';
+import { autoSwitchPlan, lastDetail, normalizeTargets } from '../core/handoff-target.mjs';
 import { formatHandoffV2, isNoiseGoalMessage, estimateTokens } from './handoff-format.mjs';
 export const handoffPrefsKey = 'hermit-handoff-prefs-v1';
 export const PROVIDERS = ['claude', 'codex', 'agy'];
 export const DEFAULT_PREFS = {
   autoSwitch: false,
   delaySec: 8,
-  fallbackOrder: ['claude', 'codex', 'agy']
+  fallbackOrder: ['claude', 'codex', 'agy'],
+  targets: {}
 };
 
 const PROVIDER_LABELS = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity' };
@@ -33,7 +35,8 @@ export function normalizePrefs(raw) {
     ? src.fallbackOrder.filter(p => PROVIDERS.includes(p))
     : [];
   const dedup = [...new Set([...order, ...PROVIDERS])];
-  return { autoSwitch, delaySec, fallbackOrder: dedup };
+  // targets: 에이전트마다 지난번 이어받을 때 고른 모델과 추론 수준. 없던 저장값은 빈 것으로 읽는다.
+  return { autoSwitch, delaySec, fallbackOrder: dedup, targets: normalizeTargets(src.targets) };
 }
 
 export function detectQuotaLimit(provider, text) {
@@ -145,7 +148,7 @@ export function handoffItems(inputs = {}) {
     notes: notes.length ? '' : inputs.notesError || '연결한 노트가 없습니다',
     verification: inputs.verification ? '' : '검증 기록이 없습니다',
     git: files || commits || hasBaseline ? '' : inputs.gitSnapshot?.root || context?.git?.branch ? '변경·커밋이 없습니다' : 'Git 저장소가 아니거나 읽지 못했습니다',
-    terminal: cleanTerminal ? '' : rawTerminal ? '관리 화면 외 출력이 없습니다' : '열린 터미널의 출력이 없습니다',
+    terminal: cleanTerminal ? '' : inputs.fromChat ? '아직 주고받은 대화가 없습니다' : rawTerminal ? '관리 화면 외 출력이 없습니다' : '열린 터미널의 출력이 없습니다',
     queue: queue ? '' : '대기 중인 요청이 없습니다'
   };
   const sources = {
@@ -155,7 +158,7 @@ export function handoffItems(inputs = {}) {
     notes: '연결 노트',
     verification: '검증 기록',
     git: hasBaseline ? `git diff (기준점 ${baselineSha7 || '세션'})` : 'git status (폴더 전체)',
-    terminal: inputs.terminalExcerpt ? `${inputs.terminalTitle ?? '명령 블록'} · ${cleanLineCount}줄` : cleanLineCount ? `터미널 원문 ${cleanLineCount}줄` : '터미널 원문',
+    terminal: inputs.terminalExcerpt ? `${inputs.terminalTitle ?? '명령 블록'} · ${cleanLineCount}줄` : [inputs.terminalTitle || '터미널 원문', cleanLineCount && cleanLineCount + '줄'].filter(Boolean).join(' '),
     queue: '후속 대기열 건수'
   };
   const details = {
@@ -163,12 +166,12 @@ export function handoffItems(inputs = {}) {
     notes: notes.length + '개',
     verification: inputs.verification ? [inputs.verification.profile, inputs.verification.result].filter(Boolean).join(' · ') : '',
     git: [files ? '파일 ' + files + '개' : (hasBaseline ? '변경 0개' : ''), commits ? '커밋 ' + commits + '개' : ''].filter(Boolean).join(' · '),
-    terminal: inputs.terminalExcerpt ? '고른 블록만' : hasSummaryOrContract ? '진행 요약이 있어 기본 끔' : '',
+    terminal: inputs.terminalExcerpt ? '고른 블록만' : inputs.fromChat ? '마지막 요청 셋' : hasSummaryOrContract ? '진행 요약이 있어 기본 끔' : '',
     queue: queue + '건'
   };
   return handoffItemDefs.map(([id, label]) => {
     const available = !reasons[id];
-    const defaultChecked = id === 'terminal' ? (available && (inputs.terminalExcerpt || !hasSummaryOrContract)) : available;
+    const defaultChecked = id === 'terminal' ? (available && (inputs.terminalExcerpt || inputs.fromChat || !hasSummaryOrContract)) : available;
     return {
       id,
       label,
@@ -316,13 +319,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     actions.append(cancelAutoBtn);
 
     const source = pane.tab?.task ?? pane;
+    // 창을 열지 않고 넘기므로, 어떤 모델로 시작하는지 누르기 전에 보인다.
+    const detailOf = id => lastDetail(id, prefs.targets, window.hermitAgents?.displayModel);
 
     for (const cand of candidates) {
       const btn = document.createElement('button');
       btn.type = 'button';
       if (cand.id === recommended && !cand.exhausted) btn.className = 'primary';
       const suffix = cand.exhausted ? ' (한도 소진)' : cand.remaining !== null ? ` (${cand.remaining}%)` : '';
-      btn.textContent = `${cand.label}로 이어받기${suffix}`;
+      const detail = detailOf(cand.id);
+      btn.textContent = `${cand.label}로 이어받기${suffix}${detail ? ' · ' + detail : ''}`;
+      btn.title = detail ? '지난번 이어받을 때 고른 값으로 시작합니다' : 'CLI 기본 모델로 시작합니다';
       btn.onclick = () => {
         stopCountdown(state);
         clear(pane);
@@ -340,7 +347,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     editBtn.type = 'button';
     editBtn.className = 'ghost';
     editBtn.textContent = '편집…';
-    editBtn.title = '전달할 내용을 편집한 뒤 넘기기';
+    editBtn.title = '모델과 전달할 내용을 고른 뒤 넘기기';
     editBtn.onclick = () => {
       stopCountdown(state);
       countdownEl.hidden = true;
@@ -362,9 +369,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     banner.append(info, actions);
 
     // 자동 전환 옵션이 켜져 있고 여유 있는 대체 에이전트가 있으면 카운트다운 후 자동 인계한다.
-    if (!source.model && prefs.autoSwitch && hasAvailable && recommended && !state.autoSwitched) {
+    const plan = autoSwitchPlan({ source, enabled: prefs.autoSwitch, hasAvailable, recommended, done: state.autoSwitched });
+    if (plan.blocked) {
+      countdownEl.hidden = false;
+      countdownEl.textContent = '· 모델을 직접 고른 작업이라 자동으로 넘기지 않습니다';
+    }
+    if (plan.run) {
       let left = prefs.delaySec;
-      const targetLabel = PROVIDER_LABELS[recommended] ?? recommended;
+      const lastPick = detailOf(recommended);
+      const targetLabel = (PROVIDER_LABELS[recommended] ?? recommended) + (lastPick ? `(${lastPick})` : '');
       countdownEl.hidden = false;
       cancelAutoBtn.hidden = false;
       countdownEl.textContent = `· ${left}초 후 ${targetLabel}로 자동 전환`;
