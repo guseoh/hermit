@@ -1,5 +1,6 @@
 // 결과의 의미와 검토 대상(재설계 U09·U13·U15·U16).
 module.exports = async ({ evaluate, waitFor, sleep, shot, assert }) => {
+  const ui = await evaluate('window.hermitUi.get()');
   await evaluate('window.hermitUi.set("next"); localStorage.removeItem("hermit-shell-records-v1"); true');
   await waitFor(() => evaluate('window.hermitUi?.isNext()'), '새 화면');
   // 왼쪽 칸은 검토할 터미널, 오른쪽 칸은 입력할 터미널.
@@ -58,5 +59,5 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert }) => {
   await evaluate(`closeTab(${pick('검토할 작업')}.tab); true`);
   await waitFor(() => evaluate('document.querySelector(".review-task-header").innerText.includes("닫힘")'), '닫힌 고정 표시');
   assert.equal((await read()).rows, 0);
-  await evaluate('window.hermitReviewPin.unpin(); resultPins = []; localStorage.removeItem(resultPinsKey); window.hermitUi.set("classic"); true');
+  await evaluate('window.hermitReviewPin.unpin(); resultPins = []; localStorage.removeItem(resultPinsKey); window.hermitUi.set(' + JSON.stringify(ui) + '); true');
 };

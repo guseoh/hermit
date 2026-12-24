@@ -93,6 +93,19 @@ async function launch(extraArgs = []) {
   await waitFor(() => evaluate('document.readyState === "complete" && typeof restoringLayout === "boolean" && !restoringLayout && sessionTabs.size >= 2'), 'workspace restoration');
 }
 
+// 명령이 답하지 않았을 때 무엇이 멈췄는지 가른다: 화면 스크립트, 그리기(프레임), 메인 프로세스(IPC).
+async function reportStall(name) {
+  const ask = async (label, expression) => {
+    const started = Date.now();
+    const answer = await Promise.race([evaluate(expression).catch(error => '오류 ' + String(error.message).slice(0, 80)), new Promise(resolve => setTimeout(() => resolve('무응답'), 5000))]);
+    console.log(`SMOKE-STALL ${name} ${label} ${Date.now() - started}ms ${JSON.stringify(answer)}`);
+  };
+  await ask('스크립트', '1 + 1');
+  await ask('프레임', 'new Promise(resolve => { requestAnimationFrame(() => resolve("그려짐")); setTimeout(() => resolve("프레임 없음"), 3000); })');
+  await ask('메인', 'Promise.race([api.home().then(() => "응답"), new Promise(resolve => setTimeout(() => resolve("IPC 없음"), 3000))])');
+  await ask('상태', '({ visible: document.visibilityState, focus: document.hasFocus(), panes: panes.size, webgl: [...panes.values()].filter(pane => pane.webgl).length, dialogs: document.querySelectorAll("dialog[open]").length })');
+}
+
 function command(method, params) {
   const client = socket;
   const id = ++serial;
@@ -388,16 +401,26 @@ async function run() {
   await waitFor(() => evaluate('byId("workbench-tools-dialog").open && byId("workbench-tools-title").textContent === "파일 빠른 열기"'), 'Ctrl+P quick open');
   await evaluate('byId("workbench-tools-dialog").close(); 0');
   // 기능별 시나리오(test/smoke/*.cjs): 이름순으로 같은 앱에서 이어서 돈다. 새 기능은 이 파일 대신 시나리오 파일을 더한다.
-  const scenarios = path.join(__dirname, 'smoke');
+  const scenarios = path.join(__dirname, 'smoke'), startUi = process.env.HERMIT_SMOKE_UI ?? 'classic';
+  let left = startUi;
   // HERMIT_SMOKE_ONLY=9d,9a: 이름이 그 접두어로 시작하는 시나리오만(본 흐름은 늘 돈다). core는 핵심 목록(smoke-core.cjs).
   for (const name of require('./smoke-core.cjs').selectScenarios(fs.existsSync(scenarios) ? fs.readdirSync(scenarios) : [], process.env.HERMIT_SMOKE_ONLY)) {
     // restart: 앱을 끄고 같은 프로필로 다시 띄운다(다시 열기 계약을 보는 시나리오용).
-    const scenario = () => require(path.join(scenarios, name))({ evaluate, command, waitFor, sleep, shot, assert, fs, path, fixtures, profile, errors, restart: async (extraArgs) => { await stop(); await launch(extraArgs); } });
+    const play = () => require(path.join(scenarios, name))({ evaluate, command, waitFor, sleep, shot, assert, fs, path, fixtures, profile, errors, restart: async (extraArgs) => { await stop(); await launch(extraArgs); } });
+    // 화면 구성을 바꾼 채 끝나면 뒤 시나리오가 모두 다른 화면에서 돌고도 통과로 적힌다. 되돌리고 실패로 친다.
+    const scenario = async () => {
+      try { await play(); }
+      finally { left = await evaluate(`(() => { const now = hermitUi.get(); hermitUi.set(${JSON.stringify(startUi)}); return now; })()`).catch(() => startUi); }
+      assert.equal(left, startUi, '시나리오가 화면 구성을 바꾼 채 끝났다');
+    };
     // HERMIT_SMOKE_KEEP_GOING=1: 실패한 시나리오를 적어 두고 다음 시나리오로 간다(실패 목록을 한 번에 모을 때). 앞 시나리오가 남긴 상태 때문에
     // 뒤 시나리오가 덩달아 실패할 수 있으니, 고친 뒤에는 기본 방식(첫 실패에서 멈춤)으로 다시 확인한다.
     if (!process.env.HERMIT_SMOKE_KEEP_GOING) { await scenario(); continue; }
     try { await scenario(); console.log('SMOKE-OK ' + name); }
-    catch (error) { failedScenarios.push(name); console.log('SMOKE-FAIL ' + name + ' :: ' + String(error?.message ?? error).split('\n').map(line => line.trim()).filter(Boolean).join(' ').slice(0, 900) + ' @ ' + (String(error?.stack ?? '').split('\n').find(line => /smoke[\\/]/.test(line)) ?? '').trim().replace(/^at /, '')); errors.length = 0; }
+    catch (error) { failedScenarios.push(name); console.log('SMOKE-FAIL ' + name + ' :: ' + String(error?.message ?? error).split('\n').map(line => line.trim()).filter(Boolean).join(' ').slice(0, 900) + ' @ ' + (String(error?.stack ?? '').split('\n').find(line => /smoke[\\/]/.test(line)) ?? '').trim().replace(/^at /, '')); errors.length = 0;
+      if (/timed out/i.test(String(error?.message))) await reportStall(name);
+      // 실패한 시나리오가 열어 둔 창이 남으면 뒤 시나리오가 모두 그 창 뒤에서 돌아 포커스가 막힌다. 닫고 넘어간다.
+      await evaluate('for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close(); 0').catch(() => {}); }
   }
   if (failedScenarios.length) throw new Error('실패한 시나리오 ' + failedScenarios.length + '개: ' + failedScenarios.join(', '));
   assert.deepEqual(errors, [], JSON.stringify(errors, null, 1));
