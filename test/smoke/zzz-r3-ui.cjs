@@ -1,5 +1,5 @@
 // 3차 분석 체감 UI(C1~C5)와 출력 중 DOM 쓰기 줄이기(A1·A2·B4) 스모크.
-module.exports = async ({ evaluate, waitFor, assert, fixtures }) => {
+module.exports = async ({ ui, evaluate, waitFor, assert, fixtures }) => {
   const cwd = JSON.stringify(fixtures[0].cwd);
   try {
     await evaluate(`newShellTab(${cwd}, workAreaFor()).then(p => { window.__r3ui = p; return true; })`);
@@ -12,10 +12,16 @@ module.exports = async ({ evaluate, waitFor, assert, fixtures }) => {
     // C5(2026-12-22부터 머리줄로 합침).
     // 지금 터미널의 상태와 실행 시간은 머리줄 둘째 줄에 있고, 같은 정보를 되풀이하던 카드는 없다.
     await evaluate('openReview("results"); hermitReviewHeader.render(); 0');
+    if (ui.next) {
+      // 새 화면은 대상 줄에 이름만 두고, 상태와 시간은 왼쪽 줄과 패널 머리가 말한다.
+      const target = await evaluate(`(() => { const n = document.querySelector('#review-task-header .review-target-pick'); return { name: n?.querySelector('strong')?.textContent, title: hermitSidePanel.title(terminalItems().find(i => i.pane === __r3ui)), shown: !!n && n.getBoundingClientRect().height > 0, card: !!byId('dock-session-card'), again: !!document.querySelector('#review-task-header .review-task-status') }; })()`);
+      assert.deepEqual([target.name, target.shown, target.card, target.again], [target.title, true, false, false], JSON.stringify(target));
+    } else {
     const line = await evaluate(`(() => { const n = document.querySelector('#review-task-header .review-task-status'); return { text: n?.textContent, shown: !!n && n.getBoundingClientRect().height > 0, card: !!byId('dock-session-card') }; })()`);
     assert.match(line.text, /·? ?(방금 시작|\d+분째)$/);
     assert.equal(line.shown, true);
     assert.equal(line.card, false);
+    }
 
     // C1: 연결된 폴더가 없으면 변경 보기의 범위·필터 도구줄을 숨기고 안내만 보인다.
     await evaluate('setReview("changes"); noteChanges("연결된 폴더가 없습니다.", "no-folder", "안내"); 0');
@@ -37,9 +43,11 @@ module.exports = async ({ evaluate, waitFor, assert, fixtures }) => {
     assert.deepEqual(grouped, { count: 1, text: '2개 터미널 · 시작 실패 · 가, 나', action: '모아 보기' });
 
     // C4: 왼쪽 목록의 에이전트 마크는 타일이고(26px), 상태 배지는 타일 위에 겹친다.
-    const tile = await evaluate(`(() => { const row = document.querySelector('#terminal-rows [data-terminal-row="' + __r3ui.id + '"]'); const t = row.querySelector('.agent-tile').getBoundingClientRect();
+    const rowId = await evaluate('__r3ui.id');
+    const tile = await evaluate(`(() => { const row = ${ui.row(rowId)}; const t = row.querySelector('.agent-tile').getBoundingClientRect();
       return { w: Math.round(t.width), h: Math.round(t.height) }; })()`);
-    assert.deepEqual(tile, { w: 26, h: 26 });
+    // 새 화면은 타일 없이 16px 마크만 두고 상태는 오른쪽 칸에 둔다.
+    assert.deepEqual(tile, ui.next ? { w: 16, h: 16 } : { w: 26, h: 26 });
 
     // A1·A2·B4: 가려진 터미널이 출력하는 동안 '새 출력' 단추·도크 레일·상태 칩·작업 탭 설명을 같은 값으로 다시 쓰지 않는다.
     await evaluate(`newShellTab(${cwd}, workAreaFor()).then(p => { window.__r3bg = p; return true; })`);

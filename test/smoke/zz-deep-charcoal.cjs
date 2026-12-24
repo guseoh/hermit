@@ -1,6 +1,13 @@
 // A hidden tab belongs to its existing leaf. Previewing or maximizing must not redirect input.
-module.exports = async ({ evaluate, waitFor, assert, command, fixtures, shot }) => {
+module.exports = async ({ ui, evaluate, waitFor, assert, command, fixtures, shot }) => {
   const cwd = JSON.stringify(fixtures[0].cwd);
+  // 새 화면은 칸이 480px보다 좁으면 모델 단추를 ⋯ 메뉴로 옮긴다. 세 칸으로 나눠도 단추가 보이게 넓힌다.
+  const wide = () => ui.next ? command('Emulation.setDeviceMetricsOverride', { width: 2200, height: 1000, deviceScaleFactor: 1, mobile: false }) : command('Emulation.clearDeviceMetricsOverride', {});
+  if (ui.next) await wide();
+  const modelButton = pane => `${ui.model.host(pane)}.querySelector('${ui.model.trigger}')`, modelPop = pane => `${ui.model.host(pane)}.querySelector('${ui.model.pop}')`;
+  const zoomButton = ui.next ? '.pane-head [data-act=zoom]' : '.pane-zoom-badge';
+  // 고정 문구: 이전 화면은 둘째 줄, 새 화면은 대상 줄 안의 작은 글자다.
+  const pinText = ui.next ? '#review-task-header .review-target-pick small' : '#review-task-header .review-follow-state';
   await evaluate(`(async () => {
     if (document.body.classList.contains('panel-maximized')) {
       const max = document.querySelector('.workspace-panel[data-maximized="true"]');
@@ -57,12 +64,13 @@ module.exports = async ({ evaluate, waitFor, assert, command, fixtures, shot }) 
     assert.deepEqual(preview, [true,'true','hidden',true,true,true,true,true]);
     await shot('v3-peek-split');
     assert.equal(await evaluate('hermitReviewPin.paneIndexOf(__charcoal.c) === leaves().indexOf(__charcoal.c.tab.workArea.panel)+1'),true);
-    assert.deepEqual(await evaluate(`(() => {
+    assert.deepEqual(await evaluate(`(async () => {
       hermitPeek.close();
       const { a,c } = __charcoal, panel = a.tab.workArea.panel;
       const before = leaves().map(p=>p.getBoundingClientRect().width);
       toggleMaximizedPanel(panel);
-      const restore = panel.querySelector('.pane-zoom-badge');
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); // 새 화면의 패널 머리는 다음 프레임에 그린다
+      const restore = panel.querySelector('${zoomButton}');
       const visible = !!restore.offsetWidth;
       restore.click();
       return [visible, !panel.dataset.maximized, hermitReviewPin.getPane() === c, currentPane() === a,
@@ -74,11 +82,11 @@ module.exports = async ({ evaluate, waitFor, assert, command, fixtures, shot }) 
       hermitComposerDock.setOpen(false);
       Object.assign(a,{agentName:'codex', agentState:'started', nextEffort:'low'});
       hermitComposerBar.capsCache.set('codex',{model:{supported:true},effort:{supported:true,values:['low','high']}});
-      hermitAgentStrip.syncPane(a);
-      a.section.querySelector('.agent-strip-model').click();
+      ${ui.model.sync('a')};
+      ${modelButton('a')}.click();
       return true;
     })()`);
-    const pop = '__charcoal.a.section.querySelector(".agent-strip-popover")';
+    const pop = modelPop('__charcoal.a');
     await waitFor(() => evaluate(`!${pop}.querySelector('.cmp-pop-title').textContent.includes('조회 중')`), 'catalog', 30000);
     const point = await evaluate(`(() => {
       const r = ${pop}.querySelector('[data-effort=high]').getBoundingClientRect();
@@ -95,13 +103,13 @@ module.exports = async ({ evaluate, waitFor, assert, command, fixtures, shot }) 
     // S5 V07: 세션 상세 미조회 vs 0 구분, 6개 폭 경계(399/400/599/600/799/800), 컴포저 병합 + 미조회 컨텍스트 접근점
     await evaluate(`(() => {
       const { a } = __charcoal;
-      const p = a.section.querySelector('.agent-strip-popover');
-      if (p?.matches(':popover-open')) a.section.querySelector('.agent-strip-model').click();
+      const p = ${modelPop('a')};
+      if (p?.matches(':popover-open')) ${modelButton('a')}.click();
       return true;
     })()`);
     const s5Pop = await evaluate(`(() => {
       const { a } = __charcoal;
-      const anchor = a.section.querySelector('.agent-strip-more');
+      const anchor = ${ui.next ? `a.tab.workArea.panel.querySelector('.pane-head [data-act=menu]')` : `a.section.querySelector('.agent-strip-more')`};
       const rowsOf = () => Object.fromEntries([...byId('session-info-popover').querySelectorAll('.sp-row')].map(r => [r.querySelector('.sp-key')?.textContent, r.querySelector('.sp-val')?.textContent]));
       hermitSessionPopover.open({ anchor, mode: 'terminal', provider: 'claude', session: { provider: 'claude', model: 'claude-sonnet-4-6' } });
       const missingRows = rowsOf();
@@ -127,7 +135,7 @@ module.exports = async ({ evaluate, waitFor, assert, command, fixtures, shot }) 
 
     const s5SmallCost = await evaluate(`(() => {
       const { a } = __charcoal;
-      const anchor = a.section.querySelector('.agent-strip-more');
+      const anchor = ${ui.next ? `a.tab.workArea.panel.querySelector('.pane-head [data-act=menu]')` : `a.section.querySelector('.agent-strip-more')`};
       hermitSessionPopover.close();
       hermitSessionPopover.open({ anchor, mode: 'terminal', provider: 'claude', session: { provider: 'claude', model: 'claude-sonnet-4-6', turns: 0, input: 100, output: 0, estimatedCostUsd: 0.005, contextTokens: 42000, contextWindow: 200000 } });
       const rows = Object.fromEntries([...byId('session-info-popover').querySelectorAll('.sp-row')].map(r => [r.querySelector('.sp-key')?.textContent, r.querySelector('.sp-val')?.textContent]));
@@ -150,6 +158,39 @@ module.exports = async ({ evaluate, waitFor, assert, command, fixtures, shot }) 
       hermitAgentStrip.syncAll();
       return true;
     })()`);
+    if (ui.next) {
+      // 새 화면의 패널 머리: 폭 단계마다 넘치지 않고, 480px부터 모델 단추가 있고, 고른 모델이 아직 적용되지 않았다는 말이 남는다.
+      const checks = await evaluate(`(async () => {
+        const { a } = __charcoal, panel = a.tab.workArea.panel, head = panel.querySelector('.pane-head'), prev = panel.style.cssText, out = [];
+        const seen = node => Boolean(node?.getClientRects().length);
+        for (const w of [339, 340, 479, 480, 679, 680]) {
+          panel.style.flex = 'none'; panel.style.width = w + 'px';
+          await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          hermitPaneHead.sync(a.tab.workArea);
+          const pending = head.querySelector('.ph-pending');
+          out.push({ w, client: panel.clientWidth, step: head.dataset.width, height: Math.round(head.getBoundingClientRect().height), overflow: Math.max(0, head.scrollWidth - head.clientWidth), model: seen(head.querySelector('.ph-model')), menu: seen(head.querySelector('[data-act=menu]')), pending: seen(pending) ? pending.textContent : null, tip: head.querySelector('.ph-model').title });
+        }
+        // 좁으면 권한 메뉴가 ⋯ 옆에 열린다.
+        panel.style.width = '399px';
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+        hermitPaneHead.sync(a.tab.workArea);
+        const more = head.querySelector('[data-act=menu]').getBoundingClientRect();
+        const opened = hermitPaneHead.runAction(a, 'permission');
+        await new Promise(r => setTimeout(r, 40));
+        const box = contextMenu.getBoundingClientRect(), shown = contextMenu.matches(':popover-open');
+        if (shown) contextMenu.hidePopover();
+        panel.style.cssText = prev;
+        hermitPaneHead.sync(a.tab.workArea);
+        return { out, opened, shown, near: box.left <= more.right + 1 && box.right >= more.left - 200 && Math.abs(box.top - more.bottom) < 60 };
+      })()`);
+      for (const row of checks.out) {
+        assert.equal(row.step, row.client < 340 ? 'xs' : row.client < 480 ? 's' : row.client < 680 ? 'm' : 'l', JSON.stringify(row));
+        assert.deepEqual([row.height, row.overflow, row.model, row.menu], [32, 0, row.client >= 480, true], JSON.stringify(row));
+        assert.equal(row.pending, row.client >= 480 ? '다음 시작 때 적용' : null, JSON.stringify(row));
+        assert.match(row.tip, /다음 시작 때 적용/);
+      }
+      assert.deepEqual([checks.opened, checks.shown, checks.near], [true, true, true], JSON.stringify(checks));
+    } else {
     const widthChecks = await evaluate(`(async () => {
       const { a } = __charcoal;
       const strip = a.section.querySelector('.agent-strip');
@@ -197,6 +238,7 @@ module.exports = async ({ evaluate, waitFor, assert, command, fixtures, shot }) 
       assert.equal(row.badgeVisible, true, `S5 ${row.w}px 변경 상태 문구 유지`);
     }
     assert.equal(widthChecks.permAnchoredNearMore, true, `S5 399px 권한 메뉴가 moreBtn 근처에 앵커됨 (menu=${widthChecks.permMenuLeft}, more=${widthChecks.moreLeft})`);
+    }
 
     // 컴포저 병합 시 활성 패인 실행줄 숨김 + 비활성 패인 실행줄 유지 + 컨텍스트 미조회 세션 상세 접근
     const mergedCheck = await evaluate(`(async () => {
@@ -214,9 +256,10 @@ module.exports = async ({ evaluate, waitFor, assert, command, fixtures, shot }) 
       const ctxLabel = ctxChip?.textContent?.trim() || '';
       ctxChip?.click();
       const popOpen = !byId('session-info-popover').hidden;
+      if (${ui.next}) return { heads: [a, c].map(p => Boolean(p.tab.workArea.panel.querySelector('.pane-head').getClientRects().length)), strips: [...document.querySelectorAll('.agent-strip')].filter(n => n.getClientRects().length).length, ctxVisible, ctxLabel, popOpen };
       return { aStripHidden, cStripHidden, ctxVisible, ctxLabel, popOpen };
     })()`);
-    assert.deepEqual(mergedCheck, { aStripHidden: true, cStripHidden: false, ctxVisible: true, ctxLabel: '—', popOpen: true });
+    assert.deepEqual(mergedCheck, ui.next ? { heads: [true, true], strips: 0, ctxVisible: true, ctxLabel: '—', popOpen: true } : { aStripHidden: true, cStripHidden: false, ctxVisible: true, ctxLabel: '—', popOpen: true });
     await shot('s5-composer-merged-no-ctx');
     await evaluate('hermitSessionPopover.close(); hermitComposerDock.setOpen(false); true');
 
@@ -404,10 +447,11 @@ module.exports = async ({ evaluate, waitFor, assert, command, fixtures, shot }) 
       const sel = window.getSelection();
       sel.removeAllRanges();
       sel.addRange(range);
-      const beforeAllow = card.querySelector('.peek-actions [data-decision=allow]');
+      // 새 화면은 요청 원문을 모르면 '허용' 대신 '내용 확인'을 둔다(전체를 봐야 허용할 수 있다).
+      const beforeAllow = card.querySelector('.peek-actions [data-decision=${ui.next ? 'review' : 'allow'}]');
       liveRuns.set(b.runId, { id: b.runId, status: 'waiting', waitKind: 'permission', waitSeq: 2 });
       await new Promise(r => setTimeout(r, 320));
-      const afterAllow = card.querySelector('.peek-actions [data-decision=allow]');
+      const afterAllow = card.querySelector('.peek-actions [data-decision=${ui.next ? 'review' : 'allow'}]');
       const selPreserved = sel.toString().includes('승인 요청 원문 라인 1');
       const actionsRefreshed = !!beforeAllow && !!afterAllow && beforeAllow !== afterAllow;
       sel.removeAllRanges();
@@ -442,10 +486,9 @@ module.exports = async ({ evaluate, waitFor, assert, command, fixtures, shot }) 
         ]
       };
       try {
-        hermitAgentStrip.syncPane(a);
-        const strip = a.section.querySelector('.agent-strip');
-        const pop = strip.querySelector('.agent-strip-popover');
-        strip.querySelector('.agent-strip-model').click();
+        ${ui.model.sync('a')};
+        const pop = ${modelPop('a')};
+        ${modelButton('a')}.click();
         await new Promise(r => setTimeout(r, 80));
         const emptyNote = pop.textContent.includes('이 모델에서 지원하는 단계가 없습니다');
         const emptyBtns = pop.querySelectorAll('.cmp-effort-btn').length;
@@ -505,7 +548,7 @@ module.exports = async ({ evaluate, waitFor, assert, command, fixtures, shot }) 
 
     const s8Exit = await evaluate(`(async () => {
       const { a, c } = __charcoal;
-      a.tab.workArea.panel.querySelector('.pane-zoom-badge').click();
+      a.tab.workArea.panel.querySelector('${zoomButton}').click();
       const restored = !document.body.classList.contains('panel-maximized')
         && hermitComposerDock.bar.getValue() === '집중 보기 한글 초안'
         && hermitComposerDock.bar.getAttachments().length === 1
@@ -531,7 +574,7 @@ module.exports = async ({ evaluate, waitFor, assert, command, fixtures, shot }) 
         visibleLeavesAfterClose: leaves().filter(l => l.offsetWidth > 0).length,
         closedPinShown,
         pinClearedOnClose: !hermitReviewPin.isPinned() && !hermitReviewPin.hasClosedPin(),
-        followText: document.querySelector('#review-task-header .review-follow-state')?.textContent || ''
+        followText: ${ui.next ? `document.querySelector('.review-target-pin')?.getAttribute('aria-pressed') + ':' + (document.querySelector('#review-task-header .review-target-pick strong')?.textContent === hermitSidePanel.title(terminalItems().find(i => i.pane === a)))` : `document.querySelector('${pinText}')?.textContent || ''`}
       };
     })()`);
     assert.equal(s8Exit.restored, true, 'S8: 복원 후 초안·첨부·고정 모두 유지');
@@ -539,7 +582,7 @@ module.exports = async ({ evaluate, waitFor, assert, command, fixtures, shot }) 
     assert.ok(s8Exit.visibleLeavesAfterClose >= 2, 'S8: 최대화 대상 종료 후 남은 패널들이 정상 표시됨');
     assert.equal(s8Exit.closedPinShown, true, 'S2 V06·Q11: 고정 대상 종료 시 닫힘 스냅샷·고정 해제 버튼 표시');
     assert.equal(s8Exit.pinClearedOnClose, true, 'S2 V06: 고정 해제 후 고정 상태 정리');
-    assert.equal(s8Exit.followText, '활성 패인을 따라감', 'S2 V06: 고정 해제 후 활성 패인 따라감 복귀');
+    assert.equal(s8Exit.followText, ui.next ? 'false:true' : '활성 패인을 따라감', 'S2 V06: 고정 해제 후 활성 패인 따라감 복귀');
 
     // V10b: 직접 입력 오류 문구, 최근 5개 상한, 새로고침 응답 역전 폐기
     const v10b = await evaluate(`(async () => {
@@ -551,9 +594,9 @@ module.exports = async ({ evaluate, waitFor, assert, command, fixtures, shot }) 
       hermitAgentStrip.setEnabled(true);
       hermitComposerDock.setOpen(false);
       selectTab(a.tab, true);
-      hermitAgentStrip.syncPane(a);
+      ${ui.model.sync('a')};
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-      const trigger = a.section.querySelector('.agent-strip-model');
+      const trigger = ${modelButton('a')};
       const hostPop = document.createElement('div');
       hostPop.className = 'composer-model-popover agent-strip-popover';
       hostPop.hidden = true;
@@ -630,6 +673,8 @@ module.exports = async ({ evaluate, waitFor, assert, command, fixtures, shot }) 
     assert.equal(v10bClear.errClearedOnInput, true, 'V10b: 입력 수정 시 인라인 오류 즉시 해제');
     assert.equal(v10bClear.escExitsCustomKeepsPop, true, 'V10b: 직접 입력 중 Esc 시 입력 모드만 종료하고 팝오버 유지');
 
+    await ui.showLeft();
+    await ui.showAll();
     // V04: 포트 칩 + 동명 작업 + 260px 좁은 사이드바에서 이유 텍스트 보호
     const v04 = await evaluate(`(() => {
       const { a, c } = __charcoal;
@@ -646,6 +691,16 @@ module.exports = async ({ evaluate, waitFor, assert, command, fixtures, shot }) 
         window.hermitPortBanner.listForPane = p => p === a ? [{ url: 'http://localhost:3000', port: 3000 }] : [];
       }
       tasksSidebar();
+      if (${ui.next}) {
+        // 새 화면의 줄: 이름과 하는 일이 남고, 같은 이름은 다른 줄로 보이고, 포트는 그 줄의 메뉴에서 연다.
+        const mine = [a, c].map(p => document.querySelector('#side-next .sn-list [data-terminal-row="' + p.id + '"]'));
+        const row = mine[0], now = row.querySelector('.sn-now'), box = row.getBoundingClientRect();
+        const entry = hermitMenus.rowEntries(terminalItems().find(i => i.pane === a), row.querySelector('.sn-name')).find(item => item?.[0]?.startsWith('포트 '));
+        const opened = [], prevOpen = hermitPortBanner.openPreview; hermitPortBanner.openPreview = (pane, port) => opened.push([pane === a, port.port]); entry?.[1](); hermitPortBanner.openPreview = prevOpen;
+        window.__v04Restore = () => { hermitPortBanner.listForPane = prevPorts; if (prevW) document.body.style.setProperty('--workspaces-custom', prevW); else document.body.style.removeProperty('--workspaces-custom');
+          a.tab.customName = prevA.customName; Object.assign(a, { agentName: prevA.agentName, agentState: prevA.agentState, hookState: prevA.hookState, detectedSummary: prevA.detectedSummary }); c.tab.customName = prevC.customName; tasksSidebar(); };
+        return { names: mine.map(node => node.querySelector('.sn-name').firstChild.textContent), now: now?.textContent ?? '', want: hermitSidePanel.nowText(terminalItems().find(i => i.pane === a)), width: Math.round(now?.getBoundingClientRect().width ?? 0), inside: row.querySelector('.sn-when').getBoundingClientRect().right <= box.right + 1, label: entry?.[0], opened };
+      }
       const dupRows = [...document.querySelectorAll('#terminal-rows .terminal-row')].filter(r => r.querySelector('.terminal-agent')?.textContent === '동일작업');
       const rowA = dupRows.find(r => r.querySelector('.terminal-port-chip'));
       const portEl = rowA?.querySelector('.terminal-port-chip');
@@ -667,12 +722,18 @@ module.exports = async ({ evaluate, waitFor, assert, command, fixtures, shot }) 
       };
       return { dupCount: dupRows.length, portText, portUnclipped, statusText: statusEl?.textContent || '', statusWidth, metas };
     })()`);
+    if (ui.next) {
+      assert.deepEqual([v04.names, v04.inside, v04.label, v04.opened], [['동일작업', '동일작업'], true, '포트 3000 미리보기', [[true, 3000]]], JSON.stringify(v04));
+      // 하는 일은 정리된 기록에서만 온다. 화면에서 읽은 원문 줄(도는 표시가 섞인다)은 넣지 않는다.
+      assert.ok(v04.want && v04.now.startsWith(v04.want) && v04.width >= 52, JSON.stringify(v04));
+    } else {
     assert.equal(v04.dupCount, 2, 'V04: 동명 작업 2개 행 모두 표시');
     assert.equal(v04.portText, ':3000', 'V04: 포트 칩 표시');
     assert.equal(v04.portUnclipped, true, 'V04: 좁은 260px에서도 포트 칩이 잘리지 않음');
     assert.ok(v04.statusText.includes('단위 테스트 실행 중'), 'V04: 이유 텍스트 유지');
     assert.ok(v04.statusWidth >= 52, 'V04: 모델·컨텍스트·포트 칩이 이유 텍스트를 가리지 않음 (width=' + v04.statusWidth + ')');
     assert.ok(v04.metas.every(m => m.includes('패널')), 'V04: 동명 작업 구분을 위해 패널 위치 메타 유지: ' + JSON.stringify(v04.metas));
+    }
     await shot('v04-ports-duplicate');
     await evaluate('window.__v04Restore?.(); delete window.__v04Restore; true');
 
@@ -695,7 +756,7 @@ module.exports = async ({ evaluate, waitFor, assert, command, fixtures, shot }) 
           name,
           dataset: byId('results-panel').dataset.review,
           pressed: byId('review-' + name).getAttribute('aria-pressed'),
-          pinnedText: document.querySelector('#review-task-header .review-follow-state')?.textContent || ''
+          pinnedText: document.querySelector('${pinText}')?.textContent || ''
         });
       }
       // search 탭 포커스 확인
@@ -705,6 +766,7 @@ module.exports = async ({ evaluate, waitFor, assert, command, fixtures, shot }) 
       // results 탭 검색 필터 확인
       byId('review-results').click();
       await new Promise(r => requestAnimationFrame(r));
+      document.querySelector('#commands .shell-records-toggle[aria-expanded=false]')?.click();
       const searchInput = byId('results-search');
       searchInput.value = 'FAIL';
       searchInput.dispatchEvent(new Event('input', { bubbles: true }));
@@ -723,7 +785,7 @@ module.exports = async ({ evaluate, waitFor, assert, command, fixtures, shot }) 
     for (const tab of v06.visited) {
       assert.equal(tab.dataset, tab.name, `V06: ${tab.name} 탭 전환`);
       assert.equal(tab.pressed, 'true', `V06: ${tab.name} aria-pressed`);
-      assert.ok(tab.pinnedText.startsWith('고정됨: #'), `V06: ${tab.name}에서 고정 유지 (${tab.pinnedText})`);
+      assert.ok(tab.pinnedText.startsWith(ui.next ? '고정 · #' : '고정됨: #'), `V06: ${tab.name}에서 고정 유지 (${tab.pinnedText})`);
     }
     assert.equal(v06.searchFocused, true, 'V06: 검색 탭 진입 시 검색 입력창 포커스');
     assert.equal(v06.filteredCount, 1, 'V06: 결과 탭 검색 필터 동작');
@@ -740,10 +802,10 @@ module.exports = async ({ evaluate, waitFor, assert, command, fixtures, shot }) 
         hermitAgentStrip.setEnabled(true);
         hermitComposerDock.setOpen(false);
         selectTab(a.tab, true);
-        hermitAgentStrip.syncPane(a);
+        ${ui.model.sync('a')};
         await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-        a.section.querySelector('.agent-strip-model').click();
-        const pop = a.section.querySelector('.agent-strip-popover');
+        if (${ui.next}) hermitPaneHead.openModel(a.tab.workArea); else ${modelButton('a')}.click();
+        const pop = ${modelPop('a')};
         pop.querySelector('.cmp-model-toggle').click();
         pop.querySelector('.cmp-pop-title button')?.focus();
         return true;
@@ -755,13 +817,13 @@ module.exports = async ({ evaluate, waitFor, assert, command, fixtures, shot }) 
         }
       };
       const expectedCount = await evaluate(`(() => {
-        const pop = __charcoal.a.section.querySelector('.agent-strip-popover');
+        const pop = ${modelPop('__charcoal.a')};
         return [...pop.querySelectorAll('button:enabled, [tabindex="0"]')].filter(el => el.offsetParent !== null && el.tabIndex >= 0).length;
       })()`);
       const forward = [];
       for (let i = 0; i < expectedCount; i++) {
         const info = await evaluate(`(() => {
-          const pop = __charcoal.a.section.querySelector('.agent-strip-popover');
+          const pop = ${modelPop('__charcoal.a')};
           const el = document.activeElement;
           const r = el?.getBoundingClientRect?.() ?? { width: 0, height: 0, left: -1, top: -1, right: 9999, bottom: 9999 };
           return {
@@ -788,9 +850,9 @@ module.exports = async ({ evaluate, waitFor, assert, command, fixtures, shot }) 
       for (let n = 0; n < 2; n++) {
         for (const type of ['keyDown', 'keyUp']) await command('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
       }
-      assert.equal(await evaluate(`document.activeElement === __charcoal.a.section.querySelector('.agent-strip-model')`), true, 'V10a: Esc 2회 후 원래 모델 버튼으로 포커스 복귀');
+      assert.equal(await evaluate(`(() => { const button = ${modelButton('__charcoal.a')}; return document.activeElement === (button.getClientRects().length ? button : __charcoal.a.tab.workArea.panel.querySelector('.pane-head [data-act=menu]')); })()`), true, 'V10a: Esc 2회 후 원래 모델 버튼으로 포커스 복귀');
     } finally {
-      await command('Emulation.clearDeviceMetricsOverride', {});
+      await wide();
     }
 
     // V02 (D04): 이 Windows 호스트에 실제 설치된 셸 프로필(PWSH·CMD·BASH 등) 스폰 및 시작 환경 표기 확인
@@ -834,6 +896,7 @@ module.exports = async ({ evaluate, waitFor, assert, command, fixtures, shot }) 
     await shot('v02-real-shells');
     await evaluate('window.__v02Close ? window.__v02Close().then(() => { delete window.__v02Close; return true; }) : true');
   } finally {
+    if (ui.next) await command('Emulation.clearDeviceMetricsOverride', {});
     await evaluate(`(async () => {
       const {a,b,c,d,strip,dock,caps,pin} = __charcoal;
       hermitPeek.close();

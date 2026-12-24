@@ -4,7 +4,7 @@
 // D4: 설정의 역할별 담당 표에 '다음 모델'(모델 순서) 칸.
 const { execFileSync } = require('node:child_process');
 
-module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, profile }) => {
+module.exports = async ({ ui, evaluate, waitFor, shot, assert, fs, path, profile }) => {
   const repo = path.join(profile, 'd41-repo');
   fs.mkdirSync(repo, { recursive: true });
   const git = (...args) => execFileSync('git', ['-C', repo, ...args], { windowsHide: true, stdio: 'pipe' }).toString().trim();
@@ -45,6 +45,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, profile }) 
   await waitFor(() => evaluate(`!!${card(passId)} && !!${card(failId)}`), 'all filter');
 
   // D1: 셸에 있다가 알림을 누른 것처럼 연다. 검증 단계는 패인이 없으므로 '마지막 실행 확인' 기록을 열고, 닫으면 셸로 돌아온다.
+  if (ui.next) await evaluate('hermitControl.close(); 0'); // 관제는 칸 위에 겹쳐 뜬다. 셸을 보던 때로 돌아간다.
   const id = await evaluate(`newShellTab(${JSON.stringify(repo)}).then(pane => pane.id)`);
   const pane = `panes.get(${JSON.stringify(id)})`;
   await waitFor(() => evaluate(`${pane}?.atPrompt === true`), 'shell prompt', 30000);
@@ -75,10 +76,10 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, profile }) 
 
   // Alt+←: 이동 전 자리를 남기고 다른 탭으로 갔다가 돌아온다. 돌아갈 곳이 없으면 키를 가로채지 않는다.
   await evaluate(`hermitReturnFlow.remember(); openOrchestration(); 0`);
-  await waitFor(() => evaluate(`workAreaFor().current?.name !== ${pane}.tab.name && !${onShell}`), 'moved away');
+  await waitFor(() => evaluate(ui.next ? `hermitControl.isOpen() && !${onShell}` : `workAreaFor().current?.name !== ${pane}.tab.name && !${onShell}`), 'moved away');
   const consumed = await evaluate(`(() => { const e = new KeyboardEvent('keydown', { key: 'ArrowLeft', code: 'ArrowLeft', altKey: true, bubbles: true, cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; })()`);
   assert.equal(consumed, true);
-  await waitFor(() => evaluate(onShell), 'Alt+Left returns');
+  await waitFor(() => evaluate(ui.next ? `${onShell} && !hermitControl.isOpen()` : onShell), 'Alt+Left returns');
   assert.equal(await evaluate('hermitReturnFlow.size'), 0);
   const passthrough = await evaluate(`(() => { const e = new KeyboardEvent('keydown', { key: 'ArrowLeft', code: 'ArrowLeft', altKey: true, bubbles: true, cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; })()`);
   assert.equal(passthrough, false, '돌아갈 곳이 없으면 셸이 키를 받는다');

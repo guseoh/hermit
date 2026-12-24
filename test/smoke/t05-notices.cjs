@@ -1,5 +1,5 @@
 // T05: 대상별 알림·이력·이동·오류 상세·좁은 화면. (Windows 알림 클릭은 같은 경로인 hermitNotices.open으로 본다.)
-module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => {
+module.exports = async ({ ui, evaluate, command, waitFor, sleep, shot, assert }) => {
   // 1) A·B 같은 오류: 대상이 달라 따로 모이고(A만 10회), 각각 제 대상으로 간다.
   const counts = await evaluate(`(() => {
     const [A, B] = tasks;
@@ -15,7 +15,15 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => 
   await waitFor(() => evaluate(`sessionTabs.get(tasks[0].id)?.workArea?.current === sessionTabs.get(tasks[0].id)`), 'jump to task A', 15000);
 
   // 2) 이력 대화상자: 이동·해결 단추, 미확인 표시.
-  const rows = await evaluate(`(() => { showRecentNotices(); const list = [...document.querySelectorAll('.notice-row')].filter(r => r.textContent.includes('같은 오류 T05'));
+  let rows = [];
+  if (ui.next) {
+    // 새 화면은 기록 화면의 '알림'에서 고르면 오른쪽에 같은 단추가 나온다.
+    await evaluate('showRecentNotices(); 0');
+    const listed = `[...hermitRecords.view.tab.host.querySelectorAll('.rc-row[data-key^="notice:"]')].filter(row => row.querySelector('.rc-title').textContent.startsWith('같은 오류 T05'))`;
+    await waitFor(() => evaluate(`${listed}.length === 2`), 'notice records');
+    for (const index of [0, 1]) rows.push(await evaluate(`(() => { ${listed}[${index}].click(); return [...hermitRecords.view.tab.host.querySelectorAll('.rc-acts button')].map(b => b.textContent); })()`));
+    await evaluate('closeWorkAreaItem(hermitRecords.view.tab).then(() => { activateWorkAreaTab(sessionTabs.get(tasks[0].id)); return 0; })');
+  } else rows = await evaluate(`(() => { showRecentNotices(); const list = [...document.querySelectorAll('.notice-row')].filter(r => r.textContent.includes('같은 오류 T05'));
     const out = list.map(r => [...r.querySelectorAll('button')].map(b => b.textContent)); toolsDialog.close(); return out; })()`);
   assert.equal(rows.length, 2);
   for (const buttons of rows) assert.deepEqual(buttons, ['이동', '해결']);

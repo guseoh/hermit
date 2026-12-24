@@ -403,10 +403,11 @@ async function run() {
   // 기능별 시나리오(test/smoke/*.cjs): 이름순으로 같은 앱에서 이어서 돈다. 새 기능은 이 파일 대신 시나리오 파일을 더한다.
   const scenarios = path.join(__dirname, 'smoke'), startUi = process.env.HERMIT_SMOKE_UI ?? 'classic';
   let left = startUi;
+  const ui = require('./smoke-ui.cjs')(startUi === 'next', { evaluate, waitFor });
   // HERMIT_SMOKE_ONLY=9d,9a: 이름이 그 접두어로 시작하는 시나리오만(본 흐름은 늘 돈다). core는 핵심 목록(smoke-core.cjs).
   for (const name of require('./smoke-core.cjs').selectScenarios(fs.existsSync(scenarios) ? fs.readdirSync(scenarios) : [], process.env.HERMIT_SMOKE_ONLY)) {
     // restart: 앱을 끄고 같은 프로필로 다시 띄운다(다시 열기 계약을 보는 시나리오용).
-    const play = () => require(path.join(scenarios, name))({ evaluate, command, waitFor, sleep, shot, assert, fs, path, fixtures, profile, errors, restart: async (extraArgs) => { await stop(); await launch(extraArgs); } });
+    const play = () => require(path.join(scenarios, name))({ ui, evaluate, command, waitFor, sleep, shot, assert, fs, path, fixtures, profile, errors, restart: async (extraArgs) => { await stop(); await launch(extraArgs); } });
     // 화면 구성을 바꾼 채 끝나면 뒤 시나리오가 모두 다른 화면에서 돌고도 통과로 적힌다. 되돌리고 실패로 친다.
     const scenario = async () => {
       try { await play(); }

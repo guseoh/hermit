@@ -1,5 +1,5 @@
 // A3/B1/B3/C1. No real agent, user file, or model request.
-module.exports=async ({evaluate,assert,fixtures})=>{
+module.exports=async ({ui,evaluate,assert,fixtures})=>{
   const result=await evaluate(`(async()=>{
     const strip=window.hermitAgentStrip,dock=window.hermitComposerDock;
     const enabled=strip.isEnabled(),open=dock.isOpen();
@@ -11,11 +11,11 @@ module.exports=async ({evaluate,assert,fixtures})=>{
     caps.set('claude',{model:{supported:true},effort:{supported:true,values:['low','medium','high','xhigh']}});
     try {
       Object.assign(p,{agentState:'started',agentName:'claude',nextModel:'opus',nextEffort:'xhigh'});
-      strip.syncPane(p);
+      ${ui.model.sync('p')};
       await frame();
-      const trigger=p.section.querySelector('.agent-strip-model');
+      const trigger=${ui.model.host('p')}.querySelector('${ui.model.trigger}');
       trigger.click();
-      const pop=p.section.querySelector('.agent-strip-popover');
+      const pop=${ui.model.host('p')}.querySelector('${ui.model.pop}');
       pop.querySelector('.cmp-model-toggle').click();
       const row=pop.querySelector('[data-model-id=sonnet]');
       row.click();
@@ -24,7 +24,7 @@ module.exports=async ({evaluate,assert,fixtures})=>{
       pop.querySelector('.cmp-effort-btn[data-effort=low]').focus();
       let lost=0;
       for(let i=0;i<30;i++){
-        strip.syncPane(p);
+        ${ui.model.sync('p')};
         if(document.activeElement.dataset.effort!=='low')lost++;
       }
       const before=panes.size;

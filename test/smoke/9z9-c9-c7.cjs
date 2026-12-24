@@ -2,7 +2,7 @@
 // - .md 소스 탭은 미리보기가 기본이고 [미리보기 | 원본]으로 바꾼다. 경로:줄로 열면 원본의 그 줄. 저장·복원에 보기 방식이 남는다.
 // - 미리보기의 상대 링크는 앱 안에서 열고, 작업 폴더 밖 링크·이미지는 열지 않는다. 이미지는 blob URL로 띄우고 탭을 닫으면 해제한다.
 // - + 툴팁과 새 탭 메뉴 첫 줄에 다음 Ctrl+T가 열 프로필·폴더. 셸 목록의 [셸 다시 찾기], WSL 배포판 하위 메뉴. 설정 검색 동의어.
-module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fs, path, fixtures }) => {
+module.exports = async ({ ui, evaluate, waitFor, sleep, shot, assert, fs, path, fixtures }) => {
   const root = fixtures[0].cwd;
   const dir = path.join(root, 'md-c9');
   fs.mkdirSync(path.join(dir, 'img'), { recursive: true });
@@ -72,6 +72,29 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fs, path, fixt
   assert.match(hint.text, /^새 터미널: .+ · .+/);
   const addTitle = await evaluate(`(() => { const add = workAreaFor().strip.parentElement.querySelector('.pane-add') ?? document.querySelector('.pane-add'); add.dispatchEvent(new PointerEvent('pointerenter')); return add.title; })()`);
   assert.ok(addTitle.startsWith(hint.text + ' (Ctrl+T)'), addTitle);
+  if (ui.next) {
+    // 새 화면의 '새 탭' 창: 열 폴더가 보이고, 셸을 다시 찾아도 창이 남고, 접힌 셸도 찾기로 나온다.
+    const dialog = `document.getElementById('start-dialog')`;
+    const rowsNow = `[...${dialog}.querySelectorAll('.sd-row[data-id^="shell:"]')].map(node => node.querySelector('.sd-name').textContent)`;
+    await evaluate(`openNewTabMenu(document.querySelector('.pane-add-more'), focusedPanel); 0`);
+    assert.equal(await evaluate(`${dialog}.open && ${dialog}.querySelector('.sd-place').title.toLowerCase() === (areaFolder(workAreaFor()) ?? workFolder() ?? '').toLowerCase()`), true, '열 폴더');
+    await evaluate(`${dialog}.querySelector('[data-act=rescan]').click(); 0`);
+    await waitFor(() => evaluate(`(() => { const again = ${dialog}.querySelector('[data-act=rescan]'); return Boolean(again) && !again.disabled; })()`), 'rescan done', 30000);
+    assert.equal(await evaluate(`${dialog}.open && ${rowsNow}.length > 0`), true, '다시 찾기는 창을 닫지 않는다');
+    await evaluate(`${dialog}.close(); 0`);
+    const found = await evaluate(`(async () => {
+      const original = hermitProfiles.list;
+      hermitProfiles.list = () => [...original(), ...['HermitTestA', 'HermitTestB'].map(name => ({ id: 'wsl:' + name, name: 'WSL · ' + name, launcher: 'wsl', option: name, builtIn: true }))];
+      try {
+        hermitStart.open({ surface: 'tab' });
+        const search = ${dialog}.querySelector('.sd-search');
+        search.value = 'hermittestb'; search.dispatchEvent(new Event('input'));
+        await new Promise(done => setTimeout(done, 200));
+        return ${rowsNow};
+      } finally { hermitProfiles.list = original; ${dialog}.close(); }
+    })()`);
+    assert.deepEqual(found, ['WSL · HermitTestB']);
+  } else {
   await evaluate(`openNewTabMenu(document.querySelector('.pane-add-more'), focusedPanel); 0`);
   assert.equal(await evaluate(`byId('new-tab-target').textContent`), hint.text);
   // [셸 다시 찾기]는 메뉴를 닫지 않고 셸을 다시 찾아 알린다.
@@ -104,6 +127,7 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fs, path, fixt
   assert.equal(wsl.opened, true);
   await shot('9z9-new-tab-menu');
   await evaluate(`byId('new-tab-menu').hidePopover(); 0`);
+  }
 
   // 6) 설정 검색 동의어: '기본 경로' → 셸 프로필 줄, '스크롤 안 됨' → 터미널의 휠·스크롤 줄, '인계' → 이어받기.
   await evaluate('openAppSettings(); true');

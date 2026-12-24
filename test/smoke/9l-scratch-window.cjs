@@ -1,6 +1,6 @@
 // 스크래치(설계 §3.4): 작업 영역 터미널을 스크래치로 내리고 다시 올린다(같은 PTY). 숨긴 스크래치의 실패는 왼쪽 목록에 보인다.
 // 떠 있는 창의 위치·크기를 기억하고, 아래쪽 패널로 붙였다 다시 띄운다.
-module.exports = async ({ evaluate, waitFor, shot, assert, sleep }) => {
+module.exports = async ({ ui, evaluate, waitFor, shot, assert, sleep }) => {
   const saved = await evaluate('localStorage.getItem("hermit-scratch-window-v1")');
   try {
     const setup = await evaluate(`(() => {
@@ -26,7 +26,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert, sleep }) => {
     // 숨긴 스크래치의 실패는 왼쪽 목록에 실패로 보인다.
     await evaluate(`(() => { setDrawer(false); const pane = panes.get(window.__scratchPane); pane.lastResult = { ok: false, at: Date.now(), duration: 5, seen: false, command: "scratch-fail" };
       terminalView = "terminals"; projectFilter = ""; tasksSidebar(); return true; })()`);
-    assert.equal(await evaluate('byId("terminal-rows").querySelector("[data-terminal-row=\\"" + window.__scratchPane + "\\"]")?.dataset.state'), 'failed');
+    assert.equal(await evaluate(ui.row(setup.id) + '?.dataset.state'), 'failed');
     await evaluate('panes.get(window.__scratchPane).lastResult.seen = true; tasksSidebar(); 0');
 
     // 아래쪽 패널로 붙이기: 작업 영역 아래, 가로 폭 전체.

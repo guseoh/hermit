@@ -23,7 +23,7 @@ function makePng(width, height, shade) {
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', header), chunk('IDAT', zlib.deflateSync(Buffer.concat(rows))), chunk('IEND', Buffer.alloc(0))]);
 }
 
-module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, profile }) => {
+module.exports = async ({ ui, evaluate, waitFor, shot, assert, fs, path, profile }) => {
   const { execFileSync } = require('node:child_process');
   const repo = path.join(profile, 'g4d-repo');
   const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=smoke', '-c', 'user.email=smoke@example.com', '-c', 'core.autocrlf=false', ...args], { stdio: 'pipe' }).toString().trim();
@@ -62,7 +62,8 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, profile }) 
   write('app.js', 'const a = 1;\nconst b = 4;\n');
   write('added.txt', 'from the run\n');
   const menuItem = `([...document.querySelectorAll('[popover] [role=menuitem]')].find(item => item.textContent === '이 실행의 변경 보기'))`;
-  // 실행 줄(E1) ⋯ 메뉴에도 같은 항목이 있다.
+  // 실행 줄(E1) ⋯ 메뉴에도 같은 항목이 있다. 새 화면에는 실행 줄이 없고 아래의 왼쪽 줄 메뉴 한 곳에 둔다.
+  if (!ui.next) {
   const strip = `document.querySelector('.agent-strip[data-pane-id="' + ${json(id)} + '"]')`;
   const stripEnabled = await evaluate('window.hermitAgentStrip.isEnabled()');
   await evaluate('window.hermitAgentStrip.setEnabled(true); 0');
@@ -72,9 +73,11 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, profile }) 
   await waitFor(() => evaluate(`!!${menuItem}`), 'run strip menu item');
   await evaluate(`window.hermitAgentStrip.setEnabled(${stripEnabled}); 0`);
   await evaluate(`document.querySelector('[popover]:popover-open')?.hidePopover(); 0`);
-  const terminalRow = `([...document.querySelectorAll('#terminal-rows [data-terminal-row]')].find(row => [${json(id)}, panes.get(${json(id)}).tab?.id].includes(row.dataset.terminalRow)))`;
+  }
+  await ui.showAll();
+  const terminalRow = `([...document.querySelectorAll('${ui.list} [data-terminal-row]')].find(row => [${json(id)}, panes.get(${json(id)}).tab?.id].includes(row.dataset.terminalRow)))`;
   await waitFor(() => evaluate(`!!${terminalRow}`), 'terminal row');
-  await evaluate(`(() => { const row = ${terminalRow}; const rect = row.getBoundingClientRect(); row.querySelector('.terminal-row-main, button')?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: rect.left + 20, clientY: rect.top + 10 })) || row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: rect.left + 20, clientY: rect.top + 10 })); return 0; })()`);
+  await evaluate(`(() => { const row = ${terminalRow}; const rect = row.getBoundingClientRect(); row.querySelector('${ui.main}, button')?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: rect.left + 20, clientY: rect.top + 10 })) || row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: rect.left + 20, clientY: rect.top + 10 })); return 0; })()`);
   await waitFor(() => evaluate(`!!${menuItem}`), 'run changes menu item');
   await shot('fi-g4d-menu');
   await evaluate(`${menuItem}.click(); 0`);
