@@ -361,7 +361,7 @@ function applyAgentExit(pane,details) {
   // 같은 실행의 끝이 두 길(터미널 표지·프로세스 종료, main의 실행 기록)로 온다. 먼저 온 것만 처리한다.
   if (pane.runId && pane.exitAppliedRun === pane.runId) return;
   pane.exitAppliedRun = pane.runId ?? null;
-  const failure = window.hermitTerminalModel.agentFailure(details);
+  const failure = window.hermitTerminalModel.agentFailure(pane.closingOnPurpose ? { ...details, reason: 'closed' } : details);
   pane.failure = failure;
   pane.hookState = failure ? 'failed' : undefined;
   window.hermitWork?.signal(pane.id, { kind: 'agent-exit', provider: paneAgent(pane), failure });

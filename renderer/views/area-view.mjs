@@ -86,7 +86,9 @@ export async function openTerminalAsChat(pane, { close = id => api.closeConfirme
     if (!panes.has(pane.id) || tab.workArea !== area || folderOf(tab, pane) !== cwd || resumableSessionId(tab, provider, cwd, pane) !== id) return refuse('묻는 사이에 터미널이 바뀌었습니다');
     if (owner) {
       if (running() && block()) return refuse(block());
-      if (await close(pane.id) !== true) return refuse('터미널이 끝난 것을 확인하지 못했습니다. 터미널을 그대로 둡니다');
+      // 끝내는 동안 오는 종료 코드를 실패로 알리지 않는다. 끝난 것을 확인하지 못하면 되돌린다.
+      pane.closingOnPurpose = true;
+      if (await close(pane.id).catch(() => false) !== true) { pane.closingOnPurpose = false; return refuse('터미널이 끝난 것을 확인하지 못했습니다. 터미널을 그대로 둡니다'); }
     }
     const task = tab.task ?? null, order = area.tabOrder.indexOf(tab);
     const chat = window.openAgentChatTab({ provider, cwd, area, sessionId: id, ...(task ? { name: task.name, model: task.model ?? null, effort: task.effort ?? null } : {}) });

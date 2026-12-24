@@ -56,6 +56,9 @@ module.exports = async ({ evaluate, waitFor, assert, sleep, shot, profile, fixtu
     assert.equal(alive(pid), false, 'CLI가 끝난 뒤에 연다');
     await waitFor(() => evaluate(`!sessionTabs.has(${q(id)})`), 'terminal tab gone');
     assert.deepEqual(await chats(), [{ session: conversation, name: '주인 하나', shown: true, index: order }]);
+    // 일부러 끝낸 것이므로 실패로 알리지 않는다.
+    await sleep(500);
+    assert.deepEqual(await evaluate(`hermitNotices.list().map(n => n.text).filter(t => t.includes('주인 하나') && t.includes('실패'))`), []);
 
     // 5) 같은 대화의 채팅이 이미 있으면 묻지 않고 그 탭으로 간다.
     fake.config({ workMs: 200 });
