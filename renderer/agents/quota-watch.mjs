@@ -2,6 +2,7 @@
 // 순수 함수(detectQuotaLimit, pickFallbackProvider, formatHandoffPrompt, normalizePrefs)는 DOM 없이 단위 테스트 가능.
 import { parseContract, hasContract } from './handoff-contract.mjs';
 import { stripAdminScreens } from '../core/admin-screens.mjs';
+import { normalizeTargets } from '../core/handoff-target.mjs';
 import { formatHandoffV2, isNoiseGoalMessage, estimateTokens } from './handoff-format.mjs';
 export const handoffPrefsKey = 'hermit-handoff-prefs-v1';
 export const PROVIDERS = ['claude', 'codex', 'agy'];
@@ -33,7 +34,8 @@ export function normalizePrefs(raw) {
     ? src.fallbackOrder.filter(p => PROVIDERS.includes(p))
     : [];
   const dedup = [...new Set([...order, ...PROVIDERS])];
-  return { autoSwitch, delaySec, fallbackOrder: dedup };
+  // targets: 에이전트마다 지난번 이어받을 때 고른 모델과 추론 수준. 없던 저장값은 빈 것으로 읽는다.
+  return { autoSwitch, delaySec, fallbackOrder: dedup, targets: normalizeTargets(src.targets) };
 }
 
 export function detectQuotaLimit(provider, text) {

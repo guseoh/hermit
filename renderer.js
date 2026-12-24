@@ -1943,6 +1943,9 @@ async function openPane(tab, cwd, launcher, executable, session, behind = false)
     }
     pane.launchConfig = {model:started?.model,effort:started?.effort};
     pane.launchPermission = started?.permission ?? null;
+    // 고른 모델·추론·권한 가운데 CLI에 넘기지 못한 것. 고른 대로 시작한 것처럼 보이지 않게 알린다.
+    pane.launchDropped = window.hermitHandoffTarget?.droppedText(started?.dropped) ?? '';
+    if (pane.launchDropped) toast(launcherName(launcher, true) + ' · ' + pane.launchDropped, { kind: 'warn', timeout: 8000, eventKey: 'launch-dropped:' + pane.id });
     if (started?.direct && panes.has(id)) {
       pane.direct = started.direct;
       applyAgentMarker(pane, 'started', launcher, started.direct);

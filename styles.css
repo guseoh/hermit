@@ -829,9 +829,9 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 .handoff-preview-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .handoff-preview-head label { margin: 0; font-size: var(--text-xs); font-weight: 500; color: var(--foreground); }
 .handoff-length { font-size: var(--text-2xs); color: var(--muted-foreground); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.handoff-items { display: grid; grid-template-columns: 1fr; gap: 5px; margin: 0; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.handoff-items { display: grid; grid-template-columns: 1fr; gap: 5px; margin: 0; padding: 0; border: 0; }
 .handoff-items[hidden] { display: none; }
-.handoff-items legend { padding: 0 4px; color: var(--muted-foreground); font-size: var(--text-2xs); }
+.handoff-items legend { padding: 0 0 4px; color: var(--muted-foreground); font-size: var(--text-2xs); }
 .handoff-item { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1px 6px; align-items: start; min-width: 0; font-size: var(--text-xs); }
 .handoff-item input { margin-top: 2px; }
 .handoff-item-body { min-width: 0; display: grid; gap: 1px; }
@@ -839,6 +839,29 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 .handoff-item-source { color: var(--muted-foreground); font-size: var(--text-2xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .handoff-item small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-size: var(--text-2xs); }
 .handoff-item:has(input:disabled) { color: var(--muted-foreground); }
+/* 이어받기 창: 제목과 아래 단추는 고정하고 가운데만 스크롤한다. */
+#handoff-dialog[open] { display: flex; }
+#handoff-dialog > form { display: flex; flex: 1; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; }
+.handoff-scroll { display: grid; flex: 1 1 auto; gap: 4px; min-height: 0; overflow-y: auto; }
+.handoff-label { margin: 0; color: var(--muted-foreground); font-size: var(--text-2xs); font-weight: 600; }
+.handoff-agents { display: grid; gap: 1px; margin-bottom: 10px; }
+#handoff-dialog .handoff-agent { display: flex; align-items: center; justify-content: flex-start; gap: 8px; box-sizing: border-box; width: 100%; height: 28px; min-height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: transparent; box-shadow: none; color: var(--foreground); font-size: var(--text-xs); font-weight: 400; text-align: left; }
+#handoff-dialog .handoff-agent:hover { background: var(--surface-hover); }
+#handoff-dialog .handoff-agent[aria-checked=true] { background: var(--surface-active); font-weight: 600; }
+#handoff-dialog .handoff-agent:focus-visible { outline: 2px solid var(--accent-line); outline-offset: -2px; }
+.handoff-agent-mark { display: inline-flex; flex: 0 0 16px; align-items: center; justify-content: center; }
+.handoff-agent-name { flex: none; }
+.handoff-agent-detail { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--muted-foreground); font-size: var(--text-2xs); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.handoff-agent-quota { margin-left: auto; color: var(--muted-foreground); font-size: var(--text-2xs); font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.handoff-agent-quota[data-tone=waiting] { color: var(--state-waiting); }
+.handoff-agent-quota[data-tone=failed] { color: var(--state-failed); }
+.handoff-agent-pick { display: inline-flex; flex: 0 0 14px; }
+.handoff-agent-pick .workbench-icon { width: 14px; height: 14px; }
+.sd-model { display: grid; gap: 6px; min-width: 0; }
+.handoff-agents > .sd-model { margin: 4px 8px 8px 32px; }
+.handoff-absent { display: grid; gap: 5px; color: var(--muted-foreground); font-size: var(--text-2xs); }
+.handoff-absent > summary { cursor: pointer; }
+.handoff-absent > .handoff-item { margin-top: 5px; }
 .handoff-rebuild { justify-self: start; margin: 0 0 2px; }
 .handoff-rebuild[hidden] { display: none; }
 .handoff-queue-option { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: var(--text-xs); color: var(--muted-foreground); }
@@ -1442,7 +1465,7 @@ mark.diff-word { color: inherit; border-radius: 2px; background: color-mix(in sr
 
 /* Agents overview */
 #handoff-dialog { width: min(860px, calc(100vw - 32px)); }
-#handoff-context { overflow-wrap: anywhere; color: var(--muted-foreground); }
+#handoff-context, #handoff-dialog .dialog-hint { overflow-wrap: anywhere; color: var(--muted-foreground); font-size: var(--text-xs); font-weight: 400; }
 #handoff-text { width: 100%; min-height: 240px; resize: vertical; font-family: var(--mono); font-size: var(--text-xs); line-height: 1.45; }
 /* Agents board: full-width main tab (kanban by state) */
 .agents-board { overflow: auto; container-type: inline-size; }
@@ -2087,9 +2110,6 @@ textarea.settings-hub-text { font-family: var(--mono); resize: vertical; }
 .pr-title-row button { min-height: 26px; padding: 0 8px; font-size: var(--text-xs); }
 
 /* ── Stage C 순차: 3자 비교·이어받기, 오케스트레이션 파이프라인, 라이트 테마 ── */
-.handoff-target-row { display: flex; align-items: center; gap: 10px; margin: 6px 0 8px; font-size: var(--text-xs); color: var(--muted-foreground); }
-.handoff-target-row > span { white-space: nowrap; flex: none; }
-.handoff-target-row select { flex: 1; min-width: 0; background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; font-size: var(--text-xs); }
 
 .compare-file-pick { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 /* ── 라이트 테마 토큰 (:root[data-theme="light"]) ── */

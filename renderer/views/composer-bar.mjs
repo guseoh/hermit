@@ -240,6 +240,12 @@ export function createModelPopoverController({
         hint.textContent = '현재 추론 미확인 · 기본은 CLI 설정을 따릅니다.';
         summary.append(hint);
       }
+      if (current.pane?.launchDropped) {
+        const dropped = document.createElement('div');
+        dropped.className = 'cmp-pop-note';
+        dropped.textContent = current.pane.launchDropped;
+        summary.append(dropped);
+      }
       if (!ctx.session?.effort) summary.title='세션 기록에서 현재 추론 수준을 확인하지 못했습니다.';
       if (reservation) {
         const reset = document.createElement('button');

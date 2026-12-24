@@ -26,6 +26,7 @@ import '../core/palette-groups.mjs';
 import '../core/selection.mjs';
 import '../core/notices.mjs';
 import '../core/handoff-status.mjs';
+import '../views/handoff-picker.mjs';
 import '../agents/initial-prompt.mjs';
 import '../agents/deliveries.mjs';
 import '../agents/delegate.mjs';
