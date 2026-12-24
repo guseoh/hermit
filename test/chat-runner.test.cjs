@@ -169,6 +169,10 @@ test('U3-B buildSpawnSpec: 지원 표가 지원할 때만 모델·effort를 붙�
   assert.ok(cx.args.includes('-m') && cx.args.includes('gpt-5.4'));
   assert.ok(cx.args.includes('-c') && cx.args.includes('model_reasoning_effort=high'));
   assert.ok(cx.args.includes('--approve-for-me') && !cx.args.includes('--full-auto'));
+  // Codex 0.180.0의 exec: 전용 --effort. resume보다 앞에 온다.
+  const cx180 = buildSpawnSpec('codex', 'codex.exe', { prompt: 'hi', sessionId: '11111111-2222-3333-4444-555555555555', effort: 'ultra',
+    capabilities: { ...codexCaps, effort: { supported: true, flag: '--effort', key: null, values: ['high', 'ultra'], terminal: { flag: '-c', key: 'model_reasoning_effort' } } } });
+  assert.deepEqual(cx180.args.slice(0, 4), ['exec', '--effort', 'ultra', 'resume']);
 });
 
 test('U6-C pickChatEnv: 채팅 프로세스에는 능력 토큰과 상태 파일 위치만 더한다', () => {

@@ -37,6 +37,10 @@ test('formatArgsPreview: 지원 표에 맞는 CLI 인수 미리보기 문자열�
     formatArgsPreview({ provider: 'codex', model: 'gpt-5.4', effort: 'high', permission: 'plan', capabilities: codexCaps }),
     '-m gpt-5.4 -c model_reasoning_effort=high --sandbox read-only'
   );
+  // 0.180.0: 채팅(exec)은 --effort, 터미널은 -c. 미리보기도 실제로 넘어가는 인자를 적는다.
+  const codex180 = { ...codexCaps, effort: { supported: true, flag: '--effort', key: null, values: ['low', 'high', 'ultra'], terminal: { flag: '-c', key: 'model_reasoning_effort' } } };
+  assert.equal(formatArgsPreview({ provider: 'codex', effort: 'ultra', capabilities: codex180 }), '--effort ultra');
+  assert.equal(formatArgsPreview({ provider: 'codex', effort: 'high', capabilities: codex180, mode: 'terminal' }), '-c model_reasoning_effort=high');
   // fullAuto: false이면 auto 선택 시 --full-auto를 붙이지 않는다.
   assert.equal(
     formatArgsPreview({ provider: 'codex', model: null, effort: null, permission: 'auto', capabilities: codexCaps }),

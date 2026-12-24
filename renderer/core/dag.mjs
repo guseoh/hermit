@@ -2,7 +2,8 @@
 // 계획 검증(validatePlan) → 실행 만들기(createDagRun) → 시작할 노드 고르기(nextRunnable) → 이벤트로 상태 바꾸기(applyNodeEvent).
 // 실제 실행(worktree·merge·터미널)은 오케스트레이터와 main/dag-git.cjs가 하고, 여기는 결정만 한다.
 // DOM 없이 node --test로 검증한다.
-import { VALID_MODEL_RE, VALID_EFFORT_VALUES } from './model-switch.mjs';
+import efforts from './efforts.cjs';
+import { VALID_MODEL_RE } from './model-switch.mjs';
 import { validGlob, scopesOverlap } from './scope-glob.mjs';
 import { attemptId } from './ids.mjs';
 import { normalizeGoals } from './goal-verification.mjs';
@@ -108,7 +109,7 @@ export function validatePlan(plan, ctx = {}) {
     if (node.effort) {
       const allowed = node.provider && Array.isArray(ctx.capabilities?.[node.provider]?.effort?.values) && ctx.capabilities[node.provider].effort.values.length
         ? ctx.capabilities[node.provider].effort.values
-        : VALID_EFFORT_VALUES;
+        : efforts.effortLevels(node.provider);
       if (!allowed.includes(node.effort)) fail(`추론 수준 '${node.effort.slice(0, 20)}'는 쓸 수 없습니다.`, node.id);
     }
     if (node.scope.write.length > 20) fail('쓰기 범위는 20개까지입니다.', node.id);

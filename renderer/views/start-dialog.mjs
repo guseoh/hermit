@@ -3,6 +3,7 @@
 /* global hermitAgents, projectFolders, tasks, taskProjectFolder, removedProjects, projectKey, projectNameOf, workFolder, workAreaFor, panelTree, areaFolder, openWorkspace, openProfileTerminal,
    openWorktreeTerminal, newNote, showMarkdownNotes, showPlanner, newDockTerminal, openPreviewPanel, leaves, gitHeadFor, currentPane */
 import { el, icon } from '../ui/morph.mjs';
+import efforts from '../core/efforts.cjs';
 import { AGENTS, FLOWS, flowSummary, moveChoice, normalizeStartPrefs, primaryLabel, remainingInfo, startGroups } from '../core/start-model.mjs';
 import { isTemplate } from '../core/todo-model.mjs';
 
@@ -106,11 +107,11 @@ function modelOptions(item) {
   const model = el('select', { 'aria-label': '모델' }, new Option('CLI 기본값', ''), models.map(entry => new Option(entry.label ?? entry.id, entry.id)));
   if (state.model && !models.some(entry => entry.id === state.model)) model.append(new Option(state.model, state.model));
   model.value = state.model ?? '';
-  const efforts = models.find(entry => entry.id === state.model)?.efforts ?? ['low', 'medium', 'high'];
-  if (state.effort && !efforts.includes(state.effort)) state.effort = null;
-  const effort = el('select', { 'aria-label': '추론 수준' }, new Option('CLI 기본값', ''), efforts.map(value => new Option({ low: '낮음', medium: '보통', high: '높음', xhigh: '매우 높음', max: '최대' }[value] ?? value, value)));
+  const levels = efforts.effortChoices(item.provider, models.find(entry => entry.id === state.model)?.efforts);
+  if (state.effort && !levels.includes(state.effort)) state.effort = null;
+  const effort = el('select', { 'aria-label': '추론 수준' }, new Option('CLI 기본값', ''), levels.map(value => new Option(efforts.effortLabel(value), value)));
   effort.value = state.effort ?? '';
-  effort.disabled = !efforts.length;
+  effort.disabled = !levels.length;
   model.onchange = () => { state.model = model.value || null; renderOptions('model'); };
   effort.onchange = () => { state.effort = effort.value || null; };
   // 목록 조회는 CLI를 부를 수 있어, 모델을 고르려 할 때 처음 한 번만 한다.

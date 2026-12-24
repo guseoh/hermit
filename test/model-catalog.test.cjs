@@ -8,6 +8,10 @@ test('모델 별칭과 공백 표시명, 지원 수준과 숨김·최근 목록'
   const [a,b]=normalize('claude',[{id:'opus',label:' Opus 4 ',efforts:['low','low','???']},{id:'other',hidden:true}]);
   assert.deepEqual([a.label,a.alias,a.efforts,b.efforts],['Opus 4',true,['low'],null]);
   assert.deepEqual(agents.visibleModels('claude',[a,b]),[a]);
+  // Codex 목록이 주는 단계는 버리지 않는다. 다른 CLI가 못 받는 단계와 모르는 글자는 버린다.
+  assert.deepEqual(normalize('codex',[{id:'gpt-6.3-astra',efforts:['persistent','low','ultra','x y']}])[0].efforts,['low','ultra','persistent']);
+  assert.equal(normalize('claude',[{id:'opus',efforts:['ultra']}])[0].efforts,null);
+  assert.ok(agents.models('claude').some(m=>m.id==='fable') && agents.isModelAlias('claude','fable'));
   const storage=new Map();
   const prev=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
   Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{

@@ -1,5 +1,6 @@
 // E1: 에이전트 실행 줄(패인 아래 24px 상시 표시, 셸 패인에는 숨김, 설정에서 끄기 가능 T-D10).
 // 타이머 없이 hermit-session-update·훅·포커스 이벤트에만 반응하며, 숨은 패인은 다시 보일 때 한 번 그린다.
+import efforts from '../core/efforts.cjs';
 import { permissionShortLabel } from '../core/composer-rules.mjs';
 import { STATE_NAMES, waitName } from '../core/state-names.mjs';
 import { toolActivity } from '../core/review-progress.mjs';
@@ -36,8 +37,7 @@ export function formatElapsedShort(since, now = Date.now()) {
 }
 
 export function effortTone(effort) {
-  const key = String(effort ?? '').trim().toLowerCase();
-  return ['high', 'xhigh', 'max'].includes(key) ? 'high' : 'active';
+  return efforts.isHighEffort(String(effort ?? '').trim().toLowerCase()) ? 'high' : 'active';
 }
 
 export function stripDensityForWidth(width) {

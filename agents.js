@@ -19,6 +19,7 @@
         resume: Object.freeze({ method: 'flag', template: '--resume {uuid}', verified: Object.freeze({ date: '2026-12-08', cliVersion: '2' }) })
       }),
       models: Object.freeze([
+        Object.freeze({ id: 'fable', label: 'Fable', desc: '최신 별칭 · 계정별 지원 확인 필요', contextWindow: null }),
         Object.freeze({ id: 'opus', label: 'Opus', desc: '깊은 추론·복잡한 설계', contextWindow: 200000 }),
         Object.freeze({ id: 'sonnet', label: 'Sonnet', desc: '일상 개발·속도와 정확도 균형', contextWindow: 200000 }),
         Object.freeze({ id: 'haiku', label: 'Haiku', desc: '빠른 응답·가벼운 작업', contextWindow: 200000 })
@@ -64,7 +65,7 @@
     return token ? token[0].toUpperCase() + token.slice(1).toLowerCase() : '';
   }
 
-  const CLAUDE_ALIASES = new Set(['opus', 'sonnet', 'haiku']);
+  const CLAUDE_ALIASES = new Set(['fable', 'opus', 'sonnet', 'haiku']);
   const CODEX_TAIL_MAP = Object.freeze({
     codex: 'Codex',
     max: 'Max',

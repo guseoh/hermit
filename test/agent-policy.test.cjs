@@ -13,7 +13,7 @@ test('normalizePolicy: 기본값, 틀린 값 버림, 처음엔 기존 대체 순
   assert.deepEqual(fresh.fallback, { enabled: true, order: ['codex', 'claude', 'agy'], reservePercent: 10 });
   assert.deepEqual(Object.keys(fresh.roles), Object.keys(DEFAULT_POLICY.roles));
   const odd = normalizePolicy({ version: 1, defaults: { provider: 'gpt', permission: 'bypassPermissions' },
-    roles: { implement: { provider: 'codex', model: 'bad model!', effort: 'ultra', permission: 'danger-full-access', pinned: 'yes' }, 'Bad Id': { provider: 'claude' } },
+    roles: { implement: { provider: 'codex', model: 'bad model!', effort: 'turbo', permission: 'danger-full-access', pinned: 'yes' }, 'Bad Id': { provider: 'claude' } },
     projects: { 'c:\\repo': { roles: { review: { provider: 'agy' } } } },
     fallback: { enabled: false, order: ['agy', 'nope'], reservePercent: 99 } });
   assert.deepEqual(odd.defaults, { provider: 'claude', permission: 'default' });

@@ -29,7 +29,7 @@ const commitMessage = require('./commit-message.cjs');
 const checkpoints = require('./checkpoints.cjs');
 const { createHookServer } = require('./agent-hooks.cjs');
 const { createRunStore } = require('./main/runs.cjs');
-const { permissionArg } = require('./main/launch-permission.cjs');
+const { launchValues } = require('./main/launch-values.cjs');
 const { capabilities: agentCapabilities } = require('./main/agent-diagnose.cjs');
 const { EventEmitter } = require('node:events');
 const sessionBus = new EventEmitter();
@@ -1102,23 +1102,8 @@ app.whenReady().then(() => {
   });
   // 에이전트를 띄운 터미널: 외부 제어는 따로 허용해야 받는다(main/status-pipe.cjs). 표시는 세션과 함께 사라진다.
   function markAgentTerminal(id) { const started = sessions.get(id); if (started) started.hermitAgent = true; }
-  // 다음 시작의 모델·추론·권한: 이 CLI가 받는 값만 남긴다. 인자로 바꾸는 일은 main/terminal-launch.cjs가 한다.
-  async function agentLaunchValues(launcher, options) {
-    const launch = { permission: null, model: null, effort: null };
-    if (!options || typeof options !== 'object') return launch;
-    const capabilities = () => agentCapabilities(launcher, { probe, shellExe, home: app.getPath('home'), cacheFile: path.join(app.getPath('userData'), 'agent-capabilities.json') });
-    const model = typeof options.model === 'string' && /^[A-Za-z0-9._:-]{1,64}$/.test(options.model.trim()) ? options.model.trim() : null;
-    const effort = typeof options.effort === 'string' && ['low', 'medium', 'high', 'xhigh', 'max', ...(launcher === 'agy' ? ['none'] : [])].includes(options.effort.trim())
-      ? options.effort.trim() : null;
-    const agy = launcher === 'agy' && (model || effort) ? await capabilities() : null;
-    if (model && (!agy || agy.model.supported === true)) launch.model = model;
-    if (effort && (!agy || agy.effort.values.includes(effort))) launch.effort = effort;
-    // U6-B: 시작 권한(정책). 허용 목록·CLI 지원을 확인한다.
-    if (['claude', 'codex'].includes(launcher) && typeof options.permission === 'string' && options.permission !== 'default') {
-      launch.permission = permissionArg(launcher, options.permission, await capabilities().catch(() => null));
-    }
-    return launch;
-  }
+  const agentLaunchValues = (launcher, options) => launchValues(launcher, options,
+    () => agentCapabilities(launcher, { probe, shellExe, home: app.getPath('home'), cacheFile: path.join(app.getPath('userData'), 'agent-capabilities.json') }));
   function startTerminal(id, file, args, { cwd, cols, rows }, extraEnv = {}, meta = null) {
     const term = 'xterm-256color';
     // 터미널 환경(HERMIT_ENV·HERMIT_PANE_ID·HERMIT_SPACE·HERMIT_STATUS_FILE…)은 main/terminal-launch.cjs와 같은 모양.

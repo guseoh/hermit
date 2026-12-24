@@ -1,5 +1,6 @@
 // U4-A: 공용 컴포저 바의 순수 규칙(모델 검증, 인수 미리보기, 권한 이름 매핑, 추론 옵션, 컨텍스트 칩 포맷).
 // DOM 없이 node --test로 검증한다.
+import efforts from './efforts.cjs';
 
 export const MODEL_ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
 
@@ -12,37 +13,14 @@ export function shouldShowSelectorRow({ mode = 'chat', provider = '' } = {}) {
   return provider === 'claude' || provider === 'codex' || provider === 'agy';
 }
 
-const EFFORT_LABELS = Object.freeze({
-  none: '없음',
-  low: '낮음',
-  medium: '중간',
-  high: '높음',
-  xhigh: '매우 높음',
-  max: '최대'
-});
-
-const EFFORT_ORDER = Object.freeze(['none', 'low', 'medium', 'high', 'xhigh', 'max']);
-
 // A3: 지원 표의 추론 수준을 빠뜨리지 않고 그대로 노출하며, 맨 앞에 '기본'(null, 인수 없음) 칸을 둔다.
 export function effortOptionsFor(provider, caps) {
   if (!caps?.effort || caps.effort.supported !== true) return [];
   const raw = Array.isArray(caps.effort.values) ? caps.effort.values : [];
   if (!raw.length) return [];
-  const out = [{ value: null, label: '기본' }];
-  const seen = new Set();
-  for (const v of EFFORT_ORDER) {
-    if (raw.includes(v)) {
-      seen.add(v);
-      out.push({ value: v, label: EFFORT_LABELS[v] || v });
-    }
-  }
-  for (const v of raw) {
-    if (typeof v === 'string' && v.trim() && !seen.has(v)) {
-      seen.add(v);
-      out.push({ value: v, label: EFFORT_LABELS[v] || v });
-    }
-  }
-  return out;
+  const known = efforts.effortChoices(provider, raw);
+  const rest = [...new Set(raw)].filter(v => typeof v === 'string' && v.trim() && !known.includes(v));
+  return [{ value: null, label: '기본' }, ...[...known, ...rest].map(value => ({ value, label: efforts.effortLabel(value) }))];
 }
 
 // 권한 선택지: 지원 표의 값만 보이고, 이름은 실제 동작대로 붙인다.
@@ -95,8 +73,8 @@ export function permissionShortLabel(provider, value, caps, mode = 'chat') {
   return found?.shortLabel ?? '기본';
 }
 
-// 팝오버 맨 아래에 고정폭 11px로 표시할 실제 CLI 인수 미리보기 문자열.
-export function formatArgsPreview({ provider = 'claude', model = null, effort = null, permission = 'default', capabilities = null } = {}) {
+// 팝오버 맨 아래에 고정폭 11px로 표시할 실제 CLI 인수 미리보기 문자열. Codex는 터미널과 채팅(exec)의 추론 인자가 다르다.
+export function formatArgsPreview({ provider = 'claude', model = null, effort = null, permission = 'default', capabilities = null, mode = 'chat' } = {}) {
   const parts = [];
   const caps = capabilities;
   const cleanModel = typeof model === 'string' && isValidModelId(model) ? model.trim() : null;
@@ -112,12 +90,9 @@ export function formatArgsPreview({ provider = 'claude', model = null, effort = 
   if (cleanEffort && caps?.effort?.supported === true) {
     const allowed = Array.isArray(caps.effort.values) ? caps.effort.values : [];
     if (!allowed.length || allowed.includes(cleanEffort)) {
-      if (provider === 'codex') {
-        const key = caps.effort.key || 'model_reasoning_effort';
-        parts.push('-c', `${key}=${cleanEffort}`);
-      } else {
-        parts.push(caps.effort.flag || '--effort', cleanEffort);
-      }
+      const spec = (mode === 'terminal' && caps.effort.terminal) || caps.effort;
+      if (spec.key) parts.push(spec.flag, `${spec.key}=${cleanEffort}`);
+      else parts.push(spec.flag || '--effort', cleanEffort);
     }
   }
 
