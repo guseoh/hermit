@@ -129,6 +129,7 @@ const sessions = new Map();
 const sessionTails = new Map();
 const sessionModes = new Map();
 const terminalReplay = require('./main/terminal-replay.cjs');
+const { createProgramStatus } = require('./main/program-status.cjs');
 function appendSessionTail(id, chunk) {
   if (!chunk) return;
   sessionTails.get(id)?.append(chunk);
@@ -1140,11 +1141,14 @@ app.whenReady().then(() => {
     sessions.set(id, session);
     sessionTails.set(id, terminalReplay.createTail());
     updateSleepBlocker();
+    // 상태 신호(OSC 7501)의 물음에는 묶어 보내기 전에 답한다. 사용자 입력으로 세지 않게 PTY에 바로 쓴다.
+    session.program = createProgramStatus({ write: text => session.write(text) });
     if (ptyPump) {
       ptyPump.attach(id, session);
-      session.onData(data => { if (!lease.current() || lease.stopping) return; appendSessionTail(id, data); ptyPump.data(id, data); });
-    } else session.onData(data => { if (!lease.current() || lease.stopping) return; appendSessionTail(id, data); sendTerminal('terminal-data', id, data); });
+      session.onData(data => { if (!lease.current() || lease.stopping) return; session.program.feed(data); appendSessionTail(id, data); ptyPump.data(id, data); });
+    } else session.onData(data => { if (!lease.current() || lease.stopping) return; session.program.feed(data); appendSessionTail(id, data); sendTerminal('terminal-data', id, data); });
     session.onExit(({ exitCode }) => {
+      session.program.dispose();
       if (sessions.get(id)!==session) return;
       if (lease.stopping) return releaseTerminal(id,session,'cancelled',exitCode);
       releaseTerminal(id,session,exitCode?'failed':'exited',exitCode);

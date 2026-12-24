@@ -177,6 +177,32 @@ test('재연결: GUI가 끊긴 동안 실행은 계속되고, 다시 붙으면 �
   } finally { cleanup(a); }
 });
 
+test('프로그램 상태(OSC 7501): 서비스가 받는 즉시 답하고, 다시 붙은 창에는 마지막 상태만 준다. 옛 물음에는 다시 답하지 않는다', async () => {
+  const a = await boot();
+  const b64 = text => Buffer.from(text).toString('base64');
+  try {
+    const gui = await open(a.root, 'gui');
+    await gui.request('pty-spawn', { id: 'p1', file: 'x.exe', cwd: repo }, { scope });
+    const made = a.pty.made[0];
+    made.emit('\x1b]7501;?\x1b\\');
+    assert.equal(made.writes.length, 1, '창을 거치지 않고 바로 답한다');
+    made.emit('\x1b]7501;state=blocked:kind=permission:app=codex:msg=' + b64('비밀 명령') + '\x1b\\');
+    gui.destroy();
+    await wait(() => a.service.inspect().connections === 0);
+    const events = [], gui2 = await open(a.root, 'gui', events);
+    const live = await gui2.request('live');
+    const { at, ...program } = live.executions[0].program;
+    assert.deepEqual(program, { state: 'blocked', kind: 'permission', app: 'codex' }, '설명 글은 싣지 않는다');
+    assert.ok(Number.isFinite(at));
+    await gui2.request('subscribe', { output: ['p1'], after: { offsets: { p1: 0 } } });
+    await wait(() => events.some(([ev, d]) => ev === 'output' && d.text.includes('7501;?')));
+    assert.equal(made.writes.length, 1, '재생된 물음에는 답하지 않는다');
+    made.emit('\x1b]7501;state=clear\x1b\\');
+    assert.equal((await gui2.request('live')).executions[0].program, null);
+    gui2.close();
+  } finally { cleanup(a); }
+});
+
 test('잘린 출력: 버퍼 상한을 넘은 앞부분부터 재생하면 gap을 먼저 받는다', async () => {
   const a = await boot();
   try {

@@ -26,6 +26,11 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fs, path, fixtures, 
     await waitFor(() => evaluate('__svc.running&&__svc.atPrompt'), 'service shell ready', 60000);
     await evaluate(`api.input(__svc.id,'echo SVC-MARK-1\\r').then(()=>true)`);
     await waitFor(async () => /\nSVC-MARK-1\n/.test(await paneText(id) ?? ''), 'first marker echoed', 20000);
+    // 서비스가 가진 터미널에서도 프로그램이 상태 신호를 물으면 답이 도착한다(OSC 7501).
+    const probe = require('../program-status-probe.cjs').write(fs, path, profile);
+    await evaluate(`api.input(__svc.id, ${JSON.stringify(probe.command + '\r')}).then(()=>true)`);
+    await waitFor(() => probe.result(), 'service answers program status', 20000);
+    assert.equal(probe.result().answered, true, JSON.stringify(probe.result()));
     const historyId = await evaluate('historyIdFor(__svc.tab)');
     await evaluate('saveWorkbenchLayout(); true');
     await sleep(800);
