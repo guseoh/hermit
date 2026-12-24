@@ -532,7 +532,7 @@ function tabDisplayState(tab, state = tabState(tab)) {
   if (state === 'waiting') {
     const liveRun = tab.activePane?.runId && typeof liveRuns !== 'undefined' ? liveRuns.get(tab.activePane.runId) : null;
     const sub = tab.activePane?.detectedWaitKind ?? liveRun?.waitKind ?? (tab.task ? runtime(tab.task)?.waitingKind : null);
-    return (sub === 'question' || sub === 'approval' || sub === 'permission') ? (sub === 'permission' ? 'approval' : sub) : 'confirm';
+    return (sub === 'question' || sub === 'approval' || sub === 'auth' || sub === 'permission') ? (sub === 'permission' ? 'approval' : sub) : 'confirm';
   }
   if (state === 'idle' && tab.activePane?.exited) return 'exited';
   return state;

@@ -121,6 +121,8 @@ export function createSessionState({
     startedAt: null,
     turnState: null,            // null | working | waiting | done | failed — 훅이 알린 턴 상태
     waitKind: null,
+    signal: null,               // 터미널의 프로그램이 알린 마지막 상태(OSC 7501). 'clear'는 지웠다는 뜻
+    told: null,                 // 턴 상태를 알린 쪽: hook | osc | null
     screen: null,               // 화면에서 읽어 확정한 것 { state, waitKind, busy, interrupted, background, waitingSince }
     command: null,              // 셸에서 지금 도는 명령 { text, at }
     lastResult: null,           // 셸에서 마지막으로 끝난 명령 { ok, at, duration, command, seen }
@@ -183,9 +185,13 @@ export function reduceSessionEvent(prev, event, now = Date.now()) {
       next.waitKind = null;
       next.failure = null;
       next.unseen = false;
+      next.signal = null;
+      next.told = null;
       clearScreenTracking(next);
       return next;
     }
+
+    case 'program-signal': next.signal = event.signal ?? null; next.told = event.told ?? null; return next;
 
     // ── 셸과 화면 신호 ──
     case 'shell-pending': next.shellPending = true; return next;
@@ -203,6 +209,8 @@ export function reduceSessionEvent(prev, event, now = Date.now()) {
       next.waitKind = null;
       next.activity = 'idle';
       next.screen = null;
+      next.signal = null;
+      next.told = null;
       next.failure = event.failure ?? null;
       next.turnState = next.failure ? 'failed' : null;
       next.attention = next.failure ? 'failure' : 'none';
@@ -293,7 +301,7 @@ export function reduceSessionEvent(prev, event, now = Date.now()) {
       next.turnState = 'waiting';
       next.waitKind = event.waitKind ?? waitKind;
       next.attention = waitKind === 'approval' ? 'approval' : 'input';
-      next.confidence = 'authoritative';
+      next.confidence = isAuthoritative ? 'authoritative' : 'observed';
       next.evidenceSource = source;
       next.waitingSince = next.waitingSince ?? ts;
       next.lastSignalAt = ts;
@@ -328,7 +336,7 @@ export function reduceSessionEvent(prev, event, now = Date.now()) {
 
     case 'screen-match': {
       // Authoritative hook/service waiting or approval cannot be overwritten by screen pattern heuristics.
-      if (next.activeRequest && (next.activeRequest.source === 'hook' || next.activeRequest.source === 'service')) {
+      if (next.activeRequest && ['hook', 'service', 'osc'].includes(next.activeRequest.source)) {
         return next;
       }
       // Authoritative hook working turn with silence is NOT downgraded by screen idle.
@@ -487,18 +495,30 @@ export function reduceSessionEvent(prev, event, now = Date.now()) {
   }
 }
 
+/**
+ * 지금 턴의 상태: 알려 온 것(told: 훅·신호·입력)과 화면에서 읽은 것(screen)을 합친다. 목록과 작업 저장소가 이 함수만 쓴다.
+ * signal: 프로그램이 직접 알린 마지막 상태(OSC 7501). 알려 오는 동안은 화면 글자로 덮지 않는다.
+ *   다만 폴더 신뢰 질문처럼 신호가 알리지 않는 기다림은 화면이 알려 준다. 신호가 지워졌으면('clear') 화면을 먼저 본다.
+ */
+export function turnOf({ agent, told = null, by = null, screen = null, signal = null }) {
+  const speaks = Boolean(signal) && signal !== 'clear';
+  const guess = speaks && screen?.state !== 'waiting' ? undefined : screen?.state ?? undefined;
+  const read = (signal === 'clear' && !by ? guess ?? told : told ?? guess) ?? undefined;
+  // 훅이 '완료'를 먼저 보냈어도 화면이 아직 돌고 있으면 턴이 끝나지 않은 것이다(Claude·Codex 실측). 신호가 끝났다고 했으면 그 말을 따른다.
+  const busy = screen?.busy && (agent === 'claude' || agent === 'codex') && !(speaks && signal !== 'working');
+  return busy && (read === 'done' || read === undefined) ? 'working' : read;
+}
+
 // 모아 둔 신호를 classify가 읽는 모양으로 바꾼다. 판정 규칙은 terminal-model.mjs의 classify 하나뿐이다.
 // facts: 신호가 아니라 다른 기록에서 온 사실(받은 인계의 실패 등).
 export function terminalEntry(state, now = Date.now(), facts = {}) {
   const agent = state.provider;
   const screen = state.screen ?? {};
-  const read = state.turnState ?? screen.state ?? undefined;
-  // 훅이 '완료'를 먼저 보냈어도 화면이 아직 돌고 있으면 턴이 끝나지 않은 것이다(Claude·Codex 실측).
-  const tui = screen.busy && (agent === 'claude' || agent === 'codex') && (read === 'done' || read === undefined) ? 'working' : read;
+  const tui = turnOf({ agent, told: state.turnState, by: state.told, screen, signal: state.signal });
   const exited = state.lifecycle === 'ended' || state.lifecycle === 'failed';
   return {
     agent, tui, exited, exitCode: state.exitCode,
-    waitKind: tui === 'waiting' ? screen.waitKind ?? state.waitKind ?? 'waiting' : null,
+    waitKind: tui === 'waiting' ? (state.told === 'osc' ? state.waitKind : null) ?? screen.waitKind ?? state.waitKind ?? 'waiting' : null,
     waitingSince: tui === 'waiting' ? screen.waitingSince ?? state.waitingSince : null,
     runStatus: agent === 'shell' || exited ? undefined : 'running',
     startedAt: state.startedAt, agentStartElapsedMs: Number.isFinite(state.startedAt) ? now - state.startedAt : Infinity,
@@ -674,6 +694,7 @@ if (typeof window !== 'undefined') {
     reduceSessionEvent,
     selectSessionView,
     selectTerminalView,
+    turnOf,
     selectSessionCounts,
     selectFilteredSessions
   };

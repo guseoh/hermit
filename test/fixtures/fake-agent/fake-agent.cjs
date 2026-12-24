@@ -6,6 +6,7 @@
 //   mode: 'ok'(기본) | 'fail-start'(곧바로 종료 코드 2) | 'no-ack'(입력은 받지만 턴 이벤트를 보내지 않음)
 //         | 'exit-after-paste'(붙여넣기를 받으면 바로 종료) | 'fail-turn'(턴 시작 뒤 agy-error/종료 코드 3)
 //   readyDelayMs: 프롬프트를 띄우기 전 지연, workMs: 턴 처리 시간
+//   signals: 턴이 시작된 뒤 보낼 상태 신호(OSC 7501) [[지연 ms, 'working' | 'blocked:permission' …]]. 없으면 신호를 보내지 않는다.
 // 실행: node fake-agent.cjs <claude|codex|agy> [CLI 인수...]  (claude.cmd 등 래퍼가 부른다)
 const fs = require('node:fs');
 const net = require('node:net');
@@ -49,6 +50,13 @@ if (config.mode === 'fail-start') {
   process.exit(2);
 }
 
+// 실제 CLI와 같은 모양의 상태 신호. 'blocked:permission' → state=blocked:kind=permission
+function signal(value) {
+  const [state, kind] = value.split(':');
+  process.stdout.write('\x1b]7501;state=' + state + (kind ? ':kind=' + kind : '') + ':app=' + { claude: 'claude-code', codex: 'codex', agy: 'antigravity' }[tool] + '\x1b\\');
+  log({ event: 'signal', value });
+}
+
 let buffer = '';
 let pasting = false;
 let busy = false;
@@ -63,6 +71,7 @@ async function submit(text) {
   if (live.mode === 'no-ack') { process.stdout.write('\r\n(받음 · 응답 없음)'); prompt(); return; }
   busy = true;
   if (startEvent) await hook(startEvent);
+  for (const [delay, value] of live.signals ?? []) setTimeout(() => signal(value), delay);
   process.stdout.write('\r\n처리 중: ' + text.replace(/\r?\n/g, ' ⏎ ').slice(0, 200));
   await new Promise(resolve => setTimeout(resolve, Number(live.workMs ?? 300)));
   if (live.mode === 'fail-turn') {

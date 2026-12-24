@@ -1,7 +1,7 @@
 // 대표 상태(설계 4.3). 목록·탭·패널 머리·관제·세션 현황이 모두 이 판정 하나를 그린다.
 // 사실(프로세스·훅·단계·검사)은 item에 따로 있고, 여기서는 그 가운데 무엇을 먼저 보일지만 정한다. DOM 없이 시험한다.
 // 순서: 지금 답할 요청 → 진행을 막는 문제 → 모르는 것 → 지금 하는 일과 결과.
-import { STATE_NAMES, isApprovalWait } from './state-names.mjs';
+import { STATE_NAMES, isApprovalWait, waitName } from './state-names.mjs';
 import { agoText } from './time-format.mjs';
 
 const MINUTE = 60 * 1000;
@@ -27,7 +27,7 @@ export function workState(item, now = Date.now()) {
   const make = (id, { glyph = id, group = id, label = STATE_NAMES[id], reason = '', at = null } = {}) => ({ id, glyph, group, label, reason, at });
   if (state === 'waiting') {
     if (isApprovalWait(item.waitKind)) return make('approval', { group: 'waiting' });
-    return make('input', { glyph: item.waitKind === 'question' ? 'question' : 'confirm', group: 'waiting' });
+    return make('input', { glyph: ['question', 'auth'].includes(item.waitKind) ? item.waitKind : 'confirm', group: 'waiting', label: waitName(item.waitKind) });
   }
   // 단계가 막혔어도 그 터미널에서 다시 일하고 있으면(충돌을 푸는 중) 하는 일을 보인다.
   const busy = ['working', 'running', 'starting'].includes(state), step = item?.step ?? null;

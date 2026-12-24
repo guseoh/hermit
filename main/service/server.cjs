@@ -288,7 +288,8 @@ function createService({
       session = ptyFactory(file, args, { cwd, cols: size(cols, 80), rows: size(rows, 24), name: 'xterm-256color', env: { ...process.env, ...env, ...hookEnv } });
     } catch (e) { lease.finish('failed'); throw Object.assign(Error(e.message), { code: 'failed' }); }
     const pty = { id, session, lease, pid: session.pid, cwd, cols: size(cols, 80), rows: size(rows, 24), meta: meta && typeof meta === 'object' ? JSON.parse(JSON.stringify(meta)) : null, startedAt: now() };
-    pty.program = createProgramStatus({ write: text => session.write(text), now });
+    pty.program = createProgramStatus({ write: text => session.write(text), now,
+      onState: ({ state, kind, app, at }) => broadcast('program', { id, state, kind, app, at }, sub => sub.executions) });
     ptys.set(id, pty);
     pump.attach(id, session);
     lease.start(session.pid, {

@@ -57,3 +57,15 @@ test('T02: 임시 실행이 실제 실행 ID로 이어지면 전달 확인도 �
   const other = advance(sent, { id: 'other-run', previousId: 'something-else', paneId: 'p2', status: 'working', turnStartedAt: at + 50 }, 'T2', at + 60);
   assert.equal(other, sent, '다른 실행은 따라가지 않는다');
 });
+
+test('상태 신호(OSC 7501)만으로는 전달을 확인하거나 끝내지 않는다', async () => {
+  const { createDelivery, advance } = await load('deliveries.mjs');
+  const at = 1_000_000;
+  const sent = createDelivery({ id: 'd1', kind: 'handoff', toTaskId: 'T2', toPaneId: 'p2', at });
+  const run = { paneId: 'p2', status: 'working', turnStartedAt: at + 100, evidence: 'osc' };
+  assert.equal(advance(sent, run, 'T2'), sent);
+  const accepted = advance(sent, { ...run, evidence: 'hook' }, 'T2');
+  assert.equal(accepted.state, 'accepted');
+  assert.equal(advance(accepted, { ...run, status: 'done' }, 'T2'), accepted);
+  assert.equal(advance(accepted, { ...run, status: 'done', evidence: 'hook' }, 'T2').state, 'done');
+});

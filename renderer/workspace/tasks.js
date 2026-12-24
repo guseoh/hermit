@@ -262,7 +262,7 @@ function stateGlyph(kind, displayKind = kind) {
   if (visual !== 'idle') {
     if (window.hermitGlyphs?.stateIconSvg) {
       glyph.append(window.hermitGlyphs.stateIconSvg(visual, { size: 12 }));
-    } else if (kind === 'waiting' || visual === 'question' || visual === 'approval' || visual === 'confirm') {
+    } else if (kind === 'waiting' || visual === 'question' || visual === 'approval' || visual === 'auth' || visual === 'confirm') {
       setPanelIcon(glyph, 'question');
     }
   }

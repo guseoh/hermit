@@ -37,7 +37,7 @@ export function minimapCells(rects, { width = 168, height = 104, gap = 3, target
 
 // 줄 상태(glyphState)를 미니맵 상태로. 모르는 값은 'idle'.
 export function minimapState(displayState) {
-  const map = { working: 'working', running: 'working', progress: 'working', waiting: 'waiting', question: 'waiting', approval: 'waiting', confirm: 'waiting',
+  const map = { working: 'working', running: 'working', progress: 'working', waiting: 'waiting', question: 'waiting', approval: 'waiting', auth: 'waiting', confirm: 'waiting',
     done: 'done', completed: 'done', unread: 'done', failed: 'failed', error: 'failed', exited: 'idle', idle: 'idle' };
   return map[displayState] ?? 'idle';
 }

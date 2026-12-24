@@ -47,6 +47,15 @@ export function queueOwnerForPane(pane) {
   return pane?.tab?.task?.id ? 'turns-queue' : 'composer';
 }
 
+/**
+ * 대기열이 스스로 다음 요청을 보내도 되는지 볼 때의 상태. 상태 신호(OSC 7501)만으로 안 완료·유휴는 근거로 쓰지 않는다.
+ * 훅이나 입력이 알려 주는 실행이면 그 알림을 기다리고, 아무 알림도 없는 실행이면 신호가 없을 때처럼 화면으로 본다.
+ */
+export function sendingState(state, run, screenState = null) {
+  if (run?.evidence !== 'osc') return state;
+  return run.hook || (run.turn && run.turn.source !== 'osc') ? 'working' : screenState ?? 'idle';
+}
+
 export function createPromptQueue() {
   const queues = new Map();  // paneId -> Array<entry>
   const paused = new Set();  // paneId

@@ -186,7 +186,14 @@ test('프로그램 상태(OSC 7501): 서비스가 받는 즉시 답하고, 다�
     const made = a.pty.made[0];
     made.emit('\x1b]7501;?\x1b\\');
     assert.equal(made.writes.length, 1, '창을 거치지 않고 바로 답한다');
+    const told = [], watcher = await open(a.root, 'gui', told);
+    await watcher.request('subscribe', { executions: true });
     made.emit('\x1b]7501;state=blocked:kind=permission:app=codex:msg=' + b64('비밀 명령') + '\x1b\\');
+    await wait(() => told.some(([ev]) => ev === 'program'));
+    const { at: toldAt, ...signal } = told.find(([ev]) => ev === 'program')[1];
+    assert.deepEqual(signal, { id: 'p1', state: 'blocked', kind: 'permission', app: 'codex' }, '바뀔 때 창에 알린다');
+    assert.ok(Number.isFinite(toldAt));
+    watcher.destroy();
     gui.destroy();
     await wait(() => a.service.inspect().connections === 0);
     const events = [], gui2 = await open(a.root, 'gui', events);

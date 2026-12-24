@@ -30,6 +30,8 @@ export function stamp(delivery, state, at = Date.now(), extra = {}) {
 // run: { status, turnStartedAt, paneId }, taskId: 그 터미널의 작업. 바뀌면 새 객체, 아니면 같은 객체.
 export function advance(delivery, run, taskId, now = Date.now()) {
   if (!delivery || !['pasted','sent', 'accepted'].includes(delivery.state)) return delivery;
+  // 상태 신호(OSC 7501)는 화면 표시용이다. 훅이나 입력이 같은 상태를 알리면 다시 온다(change.confirmed).
+  if (run.evidence === 'osc') return delivery;
   // T02: 임시 실행이 실제 실행 ID로 이어졌으면 같은 실행으로 따라간다.
   if (delivery.executionId && run.previousId && delivery.executionId === run.previousId) delivery = { ...delivery, executionId: run.id };
   if (delivery.executionId && (run.id !== delivery.executionId || run.paneId !== delivery.toPaneId ||

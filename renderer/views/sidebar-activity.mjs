@@ -97,8 +97,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
 
     document.addEventListener('hermit-agent-hook', event => {
-      const { pane, state, task, run } = event.detail ?? {};
-      if (!pane || !['done', 'failed', 'waiting'].includes(state)) return;
+      const { pane, state, task, run, confirmed } = event.detail ?? {};
+      if (!pane || confirmed || !['done', 'failed', 'waiting'].includes(state)) return;
       const text = state === 'waiting'
         ? (run?.waitDetail || waitName(run?.waitKind))
         : state === 'failed' ? '작업 실패' : '작업 완료';

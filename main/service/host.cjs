@@ -15,7 +15,7 @@ function gapLine({ from, to, reason }) {
 function createServiceHost({
   root, appDir, execPath, appVersion = '0.0.0', env = process.env, entry,
   ensureImpl = client.ensure, connectImpl = client.connect, locateImpl = client.locate,
-  onOutput = () => {}, onExit = () => {}, onHook = () => {}, onWarning = () => {}, onState = () => {}, onGuiRequest = () => {}, onChat = () => {}, onSpawn = () => {},
+  onOutput = () => {}, onExit = () => {}, onHook = () => {}, onProgram = () => {}, onWarning = () => {}, onState = () => {}, onGuiRequest = () => {}, onChat = () => {}, onSpawn = () => {},
   log = () => {}, retryMs = [300, 600, 1200, 2500, 5000], heartbeatMs = 5000, heartbeatTimeoutMs = 15000
 }) {
   let conn = null, epoch = null, stopped = false, connecting = null, state = 'offline', mismatch = null;
@@ -58,6 +58,7 @@ function createServiceHost({
       // T24: 창이 아닌 곳(CLI·MCP)이 연 터미널. 창이 연 것은 meta.initiator가 없다(응답보다 사건이 먼저 와도 구분된다).
       if (!attached.has(data.id) && data.meta?.initiator && data.meta.initiator !== 'gui') onSpawn(data);
     } else if (ev === 'hook') onHook(data);
+    else if (ev === 'program') { if (attached.has(data.id)) onProgram(data); }
     else if (ev === 'warning') onWarning(data);
     else if (ev === 'gui-request') onGuiRequest(data);
   }
@@ -100,6 +101,9 @@ function createServiceHost({
         await next.request('subscribe', { output: [id], after: { offsets: { [id]: item.offset } } }).catch(e => log('resubscribe ' + e.message));
         await next.request('claim', { id, takeover: true }, { scope: { project: item.cwd } }).catch(e => log('reclaim ' + (e.code ?? e.message)));
       }
+      // 끊긴 동안 바뀐 상태 신호는 다시 오지 않으므로 마지막 것을 읽는다.
+      const live = attached.size ? await next.request('live').catch(() => null) : null;
+      for (const item of live?.executions ?? []) if (item.program && attached.has(item.id)) onProgram({ id: item.id, ...item.program });
     }
     setState('connected', { epoch, hello: next.hello });
     return next.hello;

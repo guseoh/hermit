@@ -1,6 +1,6 @@
 // M2 + U4-A: 터미널 공용 스마트 컴포저 바(#composer-dock).
 // 입력부와 선택 줄은 공용 부품(composer-bar.mjs)을 쓰고, 상태 바 '컴포저' 버튼과 U0 대기열 규칙을 그대로 유지한다.
-import { composePayload, createPromptQueue, queueOwnerForPane } from '../core/composer-queue.mjs';
+import { composePayload, createPromptQueue, queueOwnerForPane, sendingState } from '../core/composer-queue.mjs';
 import { createComposerBar } from './composer-bar.mjs';
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
@@ -266,7 +266,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (!pane?.running) continue;
         if (queueOwnerForPane(pane) === 'turns-queue') continue;
         if (!queue.list(pane.id).length) continue;
-        const st = paneStateOf(pane);
+        const run = pane.runId && typeof liveRuns !== 'undefined' ? liveRuns.get(pane.runId) : null;
+        const st = sendingState(paneStateOf(pane), run, pane.detectedState ?? null);
         const decision = queue.nextReady(pane.id, st);
         if (decision.action === 'paused') {
           toast(`에이전트가 ${decision.reason === 'waiting' ? '입력 대기' : '실패'} 상태라 대기열을 일시정지했습니다.`, { kind: 'warn', timeout: 2600 });

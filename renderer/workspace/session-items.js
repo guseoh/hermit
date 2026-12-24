@@ -167,11 +167,13 @@ function readPaneItem(pane) {
   const cwd = pane.promptDirectory || pane.cwd || task?.cwd || '';
   const head = gitHeadFor(cwd);
   const projectFolder = task ? taskProjectFolder(task) : folderProject(cwd, head);
-  const hookTui = (task ? state.tuiState : pane.hookState) ?? pane.detectedState;
-  // B13: 훅이 '완료'를 먼저 보냈어도 화면 바닥에 'esc to interrupt'가 보이면 아직 턴이 도는 중이다(Codex 실측).
-  const tui = pane.screenBusy && (hookTui === 'done' || hookTui == null) && isScreenBusyAgent(paneAgent(pane)) ? 'working' : hookTui;
+  const told = (task ? state.tuiState : pane.hookState) ?? null;
+  // 알려 온 상태(훅·신호)와 화면 읽기를 합치는 규칙은 session-state.mjs의 turnOf 하나다(B13 포함).
+  const tui = window.hermitSessionState.turnOf({ agent: paneAgent(pane), told, by: run?.evidence ?? null, signal: run?.signal ?? null,
+    screen: { state: pane.detectedState, busy: pane.screenBusy } });
+  const signalled = run?.evidence === 'osc';
   const waitKind = tui === 'waiting'
-    ? (pane.detectedWaitKind ?? (paneAgent(pane) === 'claude' ? run?.waitKind : null) ?? 'waiting')
+    ? ((signalled ? run.waitKind : null) ?? pane.detectedWaitKind ?? (paneAgent(pane) === 'claude' ? run?.waitKind : null) ?? 'waiting')
     : null;
   const waitingSince = tui === 'waiting'
     ? (pane.detectedWaitingSince ?? run?.waitingSince ?? run?.lastEventAt ?? null)
@@ -195,8 +197,8 @@ function readPaneItem(pane) {
     outputAt: pane.lastOutputAt ?? 0,
     screenBusy: Boolean(pane.screenBusy),
     openTool: Boolean(run?.tools?.some(tool => !tool.done)),
-    evidenceSource: (task ? state?.tuiState : pane.hookState) ? 'hook' : (pane.detectedState ? 'screen' : (run?.status === 'running' ? 'process' : 'none')),
-    confidence: (task ? state?.tuiState : pane.hookState) ? 'authoritative' : (pane.detectedState ? 'inferred' : (run?.status === 'running' ? 'observed' : 'unknown')),
+    evidenceSource: told ? (signalled ? 'osc' : 'hook') : (pane.detectedState ? 'screen' : (run?.status === 'running' ? 'process' : 'none')),
+    confidence: told ? (signalled ? 'observed' : 'authoritative') : (pane.detectedState ? 'inferred' : (run?.status === 'running' ? 'observed' : 'unknown')),
     providerCaps: window.hermitSessionState?.getProviderCapabilities?.(paneAgent(pane)) ?? null,
     failure: pane.failure ?? null,
     handoff,

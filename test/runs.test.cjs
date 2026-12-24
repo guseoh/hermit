@@ -356,3 +356,231 @@ test('T02: run-update 값은 기존 소비자가 읽는 필드를 모두 유지�
   assert.equal(run.executionId, run.id);
   assert.equal(run.turnId, run.turn.turnId);
 });
+
+// ── 상태 신호(OSC 7501). 터미널에 찍히는 글이라 누구나 흉내 낼 수 있다: 화면에만 쓰고, 훅이 말한 것을 바꾸지 않는다. ──
+function signalled(options = {}) {
+  const timers = [];
+  const made = store({ setTimer: (fn, ms) => { const timer = { fn, ms, live: true }; timers.push(timer); return timer; }, clearTimer: timer => { timer.live = false; }, ...options });
+  const app = { claude: 'claude-code', codex: 'codex', agy: 'antigravity' };
+  return { ...made, timers,
+    start: (agent = 'claude', paneId = 'p1') => made.value.report({ kind: 'run-start', paneId, agent }).run,
+    say: (state, kind = null, agent = 'claude', paneId = 'p1') => made.value.signal(paneId, { state, kind, app: app[agent] ?? agent }),
+    hook: (kind, extra = {}) => made.value.report({ kind, paneId: 'p1', source: 'hook', event: 'claude-hook', ...extra }),
+    fire: () => { for (const timer of timers.splice(0)) if (timer.live) timer.fn(); },
+    run: () => made.value.activeForPane('p1') };
+}
+
+test('신호: 상태마다 실행에 반영하고 근거를 남긴다', () => {
+  const s = signalled();
+  s.start();
+  assert.equal(s.run().evidence, null);
+  s.say('working');
+  assert.deepEqual([s.run().status, s.run().evidence, s.run().turnCount], ['working', 'osc', 1]);
+  for (const kind of ['permission', 'question', 'auth']) { s.say('blocked', kind); assert.deepEqual([s.run().status, s.run().waitKind], ['waiting', kind]); }
+  assert.equal(s.run().waitSeq, 3, '까닭이 바뀌면 다른 기다림이다');
+  s.say('working');
+  assert.equal(s.run().turnCount, 1, '답한 뒤에는 같은 턴이 이어진다');
+  s.say('done');
+  assert.deepEqual([s.run().status, s.run().unseen], ['done', true]);
+  s.say('working'); s.say('error');
+  assert.equal(s.run().status, 'failed');
+  s.say('working'); s.say('idle');
+  assert.equal(s.run().status, 'running');
+  assert.equal(s.run().hook, false, '신호를 훅으로 치지 않는다');
+});
+
+test('신호 규칙 1: 실행을 새로 열지 않고, 30초 안에 시작된 실행에만 반영한다', () => {
+  const s = signalled();
+  assert.equal(s.say('working'), null);
+  assert.equal(s.value.list().length, 0);
+  s.tick(20000);
+  s.start();
+  assert.equal(s.run().status, 'working');
+
+  const late = signalled();
+  late.say('working');
+  late.tick(30001);
+  late.start();
+  assert.equal(late.run().status, 'running');
+
+  // 시작하기 전에 온 완료는 이 실행의 결과가 아니다.
+  const before = signalled();
+  before.say('done');
+  before.start();
+  assert.equal(before.run().status, 'running');
+
+  // 앞 실행이 이미 받은 신호를 다음 실행에 옮기지 않는다.
+  const next = signalled();
+  next.start();
+  next.say('working');
+  next.value.report({ kind: 'run-end', paneId: 'p1', exitCode: 0 });
+  next.start();
+  assert.equal(next.run().status, 'running');
+});
+
+test('신호 규칙 2: 다른 프로그램이 보냈거나 이름이 없으면 버린다', () => {
+  const s = signalled();
+  s.start('claude');
+  s.say('working', null, 'codex');
+  s.say('working', null, 'vim');
+  s.value.signal('p1', { state: 'working', kind: null, app: null });
+  assert.deepEqual([s.run().status, s.run().evidence], ['running', null]);
+});
+
+test('신호 규칙 4: 신호와 훅이 같은 완료를 알리면 한 번만 센다', () => {
+  const s = signalled();
+  s.start('codex');
+  s.say('working', null, 'codex');
+  s.say('done', null, 'codex');
+  s.value.seen(s.run().id);
+  s.tick(5000);
+  const confirmed = s.hook('turn-done', { event: 'codex-turn' });
+  assert.deepEqual([confirmed.change.changed, confirmed.change.confirmed], [false, true]);
+  assert.deepEqual([s.run().turnCount, s.run().turns.length, s.run().evidence, s.run().unseen], [1, 1, 'hook', false]);
+  s.tick(5000);
+  assert.equal(s.hook('turn-done', { event: 'codex-turn' }).change.changed, true, '그 뒤의 완료는 다음 턴이다');
+
+  // 훅이 먼저 와도 같다.
+  const reverse = signalled();
+  reverse.start('codex');
+  reverse.say('working', null, 'codex');
+  reverse.hook('turn-done', { event: 'codex-turn' });
+  reverse.tick(5000);
+  reverse.say('done', null, 'codex');
+  assert.deepEqual([reverse.run().turnCount, reverse.run().evidence], [1, 'hook']);
+  assert.equal(reverse.changes.filter(change => change[1] === 'turn-done').length, 1);
+});
+
+test('신호 규칙 4: 신호가 끝낸 턴의 결과를 훅이 바로잡아도 같은 턴이다', () => {
+  const s = signalled();
+  s.start();
+  s.say('working'); s.say('done');
+  s.tick(300);
+  const failed = s.hook('turn-fail');
+  assert.deepEqual([failed.change.changed, s.run().status, s.run().turnCount, s.run().turns.at(-1).status], [true, 'failed', 1, 'failed']);
+
+  const idle = signalled();
+  idle.start();
+  idle.say('working'); idle.say('idle');
+  idle.tick(300);
+  assert.equal(idle.hook('turn-done').change.changed, true);
+  assert.deepEqual([idle.run().status, idle.run().turnCount, idle.run().turns.map(turn => turn.status)], ['done', 1, ['done']]);
+});
+
+test('신호 규칙 5: 훅이 방금 끝냈다고 한 턴을 작업 중으로 되살리지 않는다', () => {
+  const s = signalled();
+  s.start();
+  s.hook('turn-start'); s.tick(5000); s.hook('turn-done');
+  s.tick(500);
+  s.say('working');
+  assert.equal(s.run().status, 'done');
+  s.say('done');
+  s.tick(1600);
+  s.fire();
+  assert.equal(s.run().status, 'done', '그사이 완료로 바뀌었으면 되살리지 않는다');
+
+  // 2초 뒤에도 작업 중이라고 하면 새 턴이다(완료 직후 바로 이어진 요청).
+  const again = signalled();
+  again.start();
+  again.hook('turn-start'); again.tick(5000); again.hook('turn-done');
+  again.tick(500);
+  again.say('working');
+  assert.equal(again.timers[0].ms, 1500);
+  again.tick(1500);
+  again.fire();
+  assert.deepEqual([again.run().status, again.run().turnCount], ['working', 2]);
+});
+
+test('신호는 훅이 알린 결과를 바꾸지 않는다', () => {
+  const s = signalled();
+  s.start('agy');
+  s.hook('turn-start'); s.hook('turn-fail', { event: 'agy-quota' });
+  s.tick(5000);
+  for (const state of ['done', 'idle', 'error']) s.say(state, null, 'agy');
+  assert.deepEqual([s.run().status, s.run().evidence, s.run().turnCount], ['failed', 'hook', 1]);
+  s.say('blocked', null, 'agy');
+  assert.equal(s.run().status, 'failed', '까닭 없는 기다림은 유휴 알림일 수 있다');
+});
+
+test('신호 규칙 6: 신호가 온 실행의 상태는 화면 추정으로 바꾸지 않는다', () => {
+  const s = signalled();
+  s.start();
+  s.say('working');
+  assert.equal(s.value.report({ kind: 'turn-idle', paneId: 'p1', source: 'screen' }).change.changed, false);
+  assert.equal(s.run().status, 'working');
+  const plain = signalled();
+  plain.start();
+  plain.hook('turn-start');
+  assert.equal(plain.value.report({ kind: 'turn-idle', paneId: 'p1', source: 'screen' }).change.changed, true, '신호가 없으면 지금과 같다');
+});
+
+test('신호 규칙 7: 훅이 확인하기 전에는 신호의 승인 요청에 답할 수 없다', async () => {
+  const { canSendApproval } = await import('../renderer/core/approval-rules.mjs');
+  const keys = { allow: '1', deny: '3' };
+  const s = signalled();
+  s.start();
+  s.say('working'); s.say('blocked', 'permission');
+  assert.deepEqual(canSendApproval({ run: s.run(), expectedWaitSeq: 1, keys }), { ok: false, reason: 'signal-only' });
+  // 훅이 까닭 없이 '기다림'만 알리면 신호의 '승인'을 훅의 말로 올리지 않는다.
+  const vague = s.hook('turn-wait');
+  assert.deepEqual([vague.change.confirmed, vague.run.waitKind], [true, null]);
+
+  const ok = signalled();
+  ok.start();
+  ok.say('working'); ok.say('blocked', 'permission');
+  ok.hook('turn-wait', { waitKind: 'permission', waitDetail: 'npm test' });
+  assert.deepEqual([ok.run().waitSeq, ok.run().waitDetail, ok.run().waits.length], [1, 'npm test', 1]);
+  assert.deepEqual(canSendApproval({ run: ok.run(), expectedWaitSeq: 1, keys }), { ok: true });
+});
+
+test('신호 clear: 상태는 두고 근거만 지운다', () => {
+  const s = signalled();
+  s.start();
+  s.say('working');
+  s.value.signal('p1', { state: 'clear', kind: null, app: null }); // 실제 CLI는 clear에 이름을 붙이지 않는다
+  assert.deepEqual([s.run().status, s.run().evidence, s.run().signal], ['working', null, 'clear']);
+  s.hook('turn-start');
+  s.tick(10); s.hook('turn-done');
+  assert.equal(s.run().signal, null);
+});
+
+test('신호로 안 승인 대기는 근거가 지워져도 답할 수 있게 되지 않는다', async () => {
+  const { canSendApproval } = await import('../renderer/core/approval-rules.mjs');
+  const s = signalled();
+  s.start();
+  s.say('working'); s.say('blocked', 'permission'); s.say('clear'); s.say('blocked', 'permission');
+  assert.equal(canSendApproval({ run: s.run(), expectedWaitSeq: s.run().waitSeq, keys: { allow: '1', deny: '3' } }).ok, false);
+  const cleared = signalled();
+  cleared.start();
+  cleared.say('working'); cleared.say('blocked', 'permission'); cleared.say('clear');
+  assert.equal(canSendApproval({ run: cleared.run(), expectedWaitSeq: 1, keys: { allow: '1', deny: '3' } }).ok, false);
+});
+
+test('신호로 안 기다림은 신호나 훅이 푼다(질문 창에서 친 Enter로 작업 중이 되지 않는다)', () => {
+  const s = signalled();
+  s.start('codex');
+  s.say('working', null, 'codex'); s.say('blocked', 'question', 'codex');
+  assert.equal(s.value.report({ kind: 'turn-start', paneId: 'p1' }).change.changed, false);
+  assert.equal(s.value.report({ kind: 'turn-start', paneId: 'p1', source: 'input' }).change.changed, false);
+  assert.equal(s.run().status, 'waiting');
+  s.say('working', null, 'codex');
+  assert.equal(s.run().status, 'working');
+});
+
+test('근거는 저장하고, 옛 기록은 빈 값으로 읽는다', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-signal-')), 'runs.json');
+  const s = signalled({ file });
+  s.start();
+  s.say('working'); s.say('done');
+  s.value.save();
+  const stored = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(stored.version, 2);
+  assert.equal(stored.runs[0].evidence, 'osc');
+  assert.equal('signal' in stored.runs[0], false);
+  delete stored.runs[0].evidence;
+  fs.writeFileSync(file, JSON.stringify(stored));
+  const again = createRunStore({ file });
+  again.load(); again.load();
+  assert.equal(again.list()[0].evidence, null);
+  again.dispose(); s.value.dispose();
+});

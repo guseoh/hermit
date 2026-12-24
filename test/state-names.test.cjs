@@ -10,7 +10,7 @@ test('기다림·유휴·완료·실패가 목록·아이콘·카드에서 같�
   const { workStateName } = await load('core/work-state.mjs');
   const { classify } = await load('core/terminal-model.mjs');
   const { stateDisplayLabel, glyphState } = await load('core/glyphs.mjs');
-  for (const item of [{ tui: 'waiting', waitKind: 'permission' }, { tui: 'waiting', waitKind: 'question' }, { tui: 'waiting' }, { tui: 'working' }, { tui: 'done', unseen: true }, { tui: 'failed' }, { runStatus: 'running' }, { runStatus: 'running', agentStartElapsedMs: 0 }]) {
+  for (const item of [{ tui: 'waiting', waitKind: 'permission' }, { tui: 'waiting', waitKind: 'auth' }, { tui: 'waiting', waitKind: 'question' }, { tui: 'waiting' }, { tui: 'working' }, { tui: 'done', unseen: true }, { tui: 'failed' }, { runStatus: 'running' }, { runStatus: 'running', agentStartElapsedMs: 0 }]) {
     const view = { ...item, ...classify({ agent: 'claude', ...item }) };
     assert.equal(view.text, workStateName(view), JSON.stringify(item));
     assert.equal(stateDisplayLabel(glyphState(view)), view.text, JSON.stringify(item));

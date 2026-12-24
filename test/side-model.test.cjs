@@ -253,3 +253,11 @@ test('이름: 셸에서 띄운 에이전트가 물려받은 폴더 이름은 요
   assert.equal(rowTitle({ ...base, name: 'hermit', customName: '내 이름' }, run), '내 이름');
   assert.equal(rowTitle({ ...base, agent: 'shell', name: 'hermit 2' }, run), 'hermit 2');
 });
+
+test('승인할 명령을 모르면 상태 이름을 명령처럼 꾸미지 않는다', async () => {
+  const { paneHeadModel } = await load('renderer/core/pane-head-model.mjs');
+  const base = { agent: 'claude', state: 'waiting', waitKind: 'permission', text: '승인 대기' };
+  const bare = paneHeadModel({ item: base });
+  assert.deepEqual([bare.kind, bare.text, bare.code], ['approval', '승인 대기', false]);
+  assert.equal(paneHeadModel({ item: { ...base, detectedSummary: 'npm test' } }).code, true);
+});

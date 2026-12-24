@@ -30,6 +30,8 @@ export function canSendApproval({
 } = {}) {
   if (confidence === 'inferred' || source === 'screen') return { ok: false, reason: 'inferred-only' };
   if (!run || run.status !== 'waiting') return { ok: false, reason: 'not-waiting' };
+  // 상태 신호(OSC 7501)는 터미널에 찍히는 글이다. 훅이 확인하기 전에는 답을 보내지 않는다.
+  if (run.evidence === 'osc' || source === 'osc') return { ok: false, reason: 'signal-only' };
   if (run.waitSeq !== expectedWaitSeq) return { ok: false, reason: 'stale-seq' };
   if (expectedProjectKey && run.projectKey && run.projectKey !== expectedProjectKey) return { ok: false, reason: 'project-mismatch' };
   if (expectedGeneration && run.generation && run.generation !== expectedGeneration) return { ok: false, reason: 'stale-generation' };

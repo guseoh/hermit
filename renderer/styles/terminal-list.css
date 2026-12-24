@@ -765,6 +765,7 @@
 .terminal-glyph[data-state=waiting],
 .terminal-glyph[data-state=question],
 .terminal-glyph[data-state=approval],
+.terminal-glyph[data-state=auth],
 .terminal-glyph[data-state=confirm] { color: var(--agent-question); }
 .terminal-glyph[data-state=failed] { color: var(--status-failed); }
 .terminal-glyph[data-state=done] { color: var(--state-done); }
@@ -834,6 +835,7 @@
 .terminal-row[data-state=done] .terminal-status { color: var(--success); }
 .terminal-row[data-display-state=question] .terminal-agent,
 .terminal-row[data-display-state=approval] .terminal-agent,
+.terminal-row[data-display-state=auth] .terminal-agent,
 .terminal-row[data-display-state=confirm] .terminal-agent,
 .terminal-row[data-display-state=waiting] .terminal-agent,
 .terminal-row[data-display-state=failed] .terminal-agent,

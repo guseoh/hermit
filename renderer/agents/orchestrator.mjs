@@ -1430,6 +1430,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   else document.addEventListener('hermit-layout-restored', () => restoreRuns().catch(window.report), { once: true });
 
   document.addEventListener('hermit-agent-hook', event => {
+    if (event.detail?.evidence === 'osc') return; // 상태 신호만으로는 다음으로 넘기지 않는다. 훅이 확인하면 다시 온다.
     const { task, state, event: hookEvent } = event.detail ?? {};
     if (!task?.id) return;
     const ref = taskToRun.get(task.id);

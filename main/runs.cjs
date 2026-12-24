@@ -16,7 +16,7 @@ const agents = new Set(['claude', 'codex', 'agy', 'custom']);
 const sources = new Set(['pty', 'shell', 'hook', 'input']);
 const kinds = new Set(['run-start', 'run-end', 'run-missing', 'turn-start', 'turn-wait', 'turn-idle', 'turn-done', 'turn-fail']);
 const turnStatus = { 'turn-start': 'working', 'turn-wait': 'waiting', 'turn-idle': 'running', 'turn-done': 'done', 'turn-fail': 'failed' };
-const waitKinds = new Set(['permission', 'other', 'unknown']);
+const waitKinds = new Set(['permission', 'question', 'auth', 'other', 'unknown']);
 const active = status => status !== 'ended';
 // 같은 패널에서 이 시간 안에 같은 에이전트로 다시 온 시작 신호는 같은 실행으로 본다.
 const restartGraceMs = 5000;
@@ -31,13 +31,24 @@ const turnHistory = 10;
 // 실행마다 남기는 기다린 구간 수.
 const waitHistory = 60;
 const openTurn = status => status === 'working' || status === 'waiting';
+const finished = status => status === 'done' || status === 'failed';
+// 상태 신호(OSC 7501, main/program-status.cjs). 터미널에 찍히는 글이라 화면에 보이는 상태에만 쓴다.
+// 실행마다 evidence(지금 상태를 누가 알렸나: 'hook' | 'osc' | null)를 남겨, 자동으로 움직이는 곳이 신호뿐인 상태를 거르게 한다.
+const signalAgents = { 'claude-code': 'claude', codex: 'codex', antigravity: 'agy' };
+const signalKinds = { working: 'turn-start', blocked: 'turn-wait', done: 'turn-done', error: 'turn-fail', idle: 'turn-idle' };
+// 실행이 시작되기 전에 온 신호를 이 시간까지 기억한다.
+const signalStartMs = 30000;
+// 훅이 방금 정한 상태와 다른 신호는 이만큼 기다렸다가, 그때도 마지막 신호이면 반영한다.
+const hookHoldMs = 2000;
 
 function clean(value, max = 260) {
   return typeof value === 'string' && value && value.length <= max && !/[\x00-\x1f]/.test(value) ? value : undefined;
 }
 
-function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, onChange = () => {}, saveDelay = 500 } = {}) {
+function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, onChange = () => {}, saveDelay = 500,
+  setTimer = (fn, ms) => { const timer = setTimeout(fn, ms); timer.unref?.(); return timer; }, clearTimer = clearTimeout } = {}) {
   const runs = new Map();
+  const signals = new Map(); // 패널 → 마지막 신호 { record, at, runId, timer }
   let saveTimer = null;
 
   // run-update로 나가는 값. 기존 필드(status·turnId·turnStartedAt 등)는 그대로 두고 executionId·turn·turns를 더한다.
@@ -101,6 +112,8 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
     run.turnStartedAt = null;
     run.waitKind = null;
     run.waitDetail = null;
+    run.evidence = null;
+    run.signal = null;
     run.lastEventAt = at;
     if (Number.isInteger(exitCode)) run.exitCode = exitCode;
     run.endReason = reason;
@@ -155,6 +168,8 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
       turnStartedAt: null,
       lastEventAt: at,
       hook: false,
+      evidence: null,
+      signal: null,
       lastEvent: null,
       session: null,
       unseen: false,
@@ -197,11 +212,13 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
       const change = started.change ? { kind, ...started.change, changed: true, event } : { kind, from: started.run.status, to: started.run.status, changed: false, event };
       if (!started.change?.relinked) delete started.run.previousId;
       if (change.changed) emit(started.run, change);
+      signalAfterStart(started.run);
       return { run: snapshot(started.run), change };
     }
     let run = resolve(input);
     if (run && ((input.paneId && input.paneId !== run.paneId) || at < run.startedAt || (input.turnId && input.turnId !== run.turnId && kind !== 'turn-start'))) return null;
-    if (!run && turnStatus[kind] && clean(input.paneId, 120)) {
+    const osc = input.source === 'osc';
+    if (!run && !osc && turnStatus[kind] && clean(input.paneId, 120)) {
       // 시작 신호보다 훅이 먼저 왔다(또는 감지하지 못한 실행): 그 패널에 실행을 새로 연다.
       // 실행 ID가 없으면 임시 실행으로 표시해, 뒤에 온 실제 시작 신호가 이 실행을 이어받게 한다.
       run = start(input, at)?.run;
@@ -219,33 +236,50 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
     const from = run.status;
     const previousAt = run.lastEventAt;
     const previousEvent = run.lastEvent;
-    if (event) run.lastEvent = event;
+    const told = run.evidence ?? null; // 지금 상태를 알린 쪽
+    const waitKind = waitKinds.has(input.waitKind) ? input.waitKind : null;
+    const same = () => ({ run: snapshot(run), change: { kind, from, to: from, changed: false, event } });
+    if (osc) {
+      // 훅이 알린 결과는 신호가 바꾸지 않는다. 신호의 완료가 턴 없이 되풀이되어도 같은 턴이다.
+      if (finished(from) && finished(to) && (told !== 'osc' || from === to)) return same();
+      // 완료 뒤에 까닭 없이 기다린다는 말은 유휴 알림일 수 있다.
+      if (finished(from) && to === 'waiting' && !waitKind) return same();
+      if (from === to && !(to === 'waiting' && told !== 'hook' && waitKind !== run.waitKind)) return same();
+    } else if (input.source === 'screen' && run.signal && run.signal !== 'clear' && openTurn(from)) return same(); // CLI가 알리는 동안은 화면 추정으로 끝내지 않는다
+    // 질문 창에서 항목을 고르는 Enter도 '턴 시작'으로 온다. 신호로 안 기다림은 신호나 훅이 푼다.
+    else if (told === 'osc' && from === 'waiting' && to === 'working' && input.source !== 'hook') return same();
+    if (event && !osc) run.lastEvent = event;
     const session = clean(input.session, 80);
     if (session && idPattern.test(session)) run.session = session;
-    run.lastEventAt = at;
-    if (input.source === 'hook') run.hook = true;
+    if (told !== 'osc' || to !== 'waiting' || from !== to) run.lastEventAt = at; // 신호가 먼저 알린 기다림은 그때부터 센다
+    if (input.source === 'hook') { run.hook = true; run.evidenceAt = at; }
     // 완료·실패 뒤에 온 입력 대기·유휴 알림은 결과 상태를 덮지 않는다.
-    if (to === 'waiting' && (from === 'done' || from === 'failed')) return { run: snapshot(run), change: { kind, from, to: from, changed: false, event } };
+    if (!osc && to === 'waiting' && finished(from)) return { run: snapshot(run), change: { kind, from, to: from, changed: false, event } };
     // turn-idle은 working이나 waiting일 때만 running(턴 없음)으로 돌린다.
+    const source = osc ? 'osc' : input.source === 'hook' ? 'hook' : null;
+    if (!osc && told === 'osc' && (from === to || (finished(to) && String(run.turn?.reason).startsWith('signal')))) return confirm(run, { kind, from, to, at, event, source, input: input.source === 'input', waitKind, waitDetail: clean(input.waitDetail, 120) });
     if (kind === 'turn-idle' && from !== 'working' && from !== 'waiting') return { run: snapshot(run), change: { kind, from, to: from, changed: false, event } };
     // 같은 상태라도 늦게 온 완료·실패(다음 턴)나 다른 이벤트(agy-error 뒤 agy-quota)는 새 변화로 본다.
-    const nextResult = from === to && (to === 'done' || to === 'failed') && (at - previousAt >= duplicateMs || (!!event && event !== previousEvent));
-    if (from === to && !nextResult) {
+    const nextResult = from === to && finished(to) && (at - previousAt >= duplicateMs || (!!event && event !== previousEvent));
+    if (from === to && !nextResult && !osc) {
+      if (source) run.evidence = source;
       schedule();
       return { run: snapshot(run), change: { kind, from, to, changed: false, event } };
     }
     run.status = to;
+    run.evidence = source;
+    if (!osc && run.signal === 'clear') run.signal = null;
     if (from === 'waiting') closeWait(run, at);
     // 턴 기록: 작업 중·입력 대기는 열린 턴이 없으면 새 턴, 완료·실패는 열린 턴을 닫는다(없으면 끝 신호만 온 턴).
-    if (to === 'working' && !(run.turn && openTurn(run.turn.status) && from === 'waiting')) beginTurn(run, at, input.source === 'input' ? 'input' : 'hook');
+    if (to === 'working' && !(run.turn && openTurn(run.turn.status) && from === 'waiting')) beginTurn(run, at, osc ? 'osc' : input.source === 'input' ? 'input' : 'hook');
     else if (to === 'waiting') {
-      if (!run.turn || !openTurn(run.turn.status)) beginTurn(run, at, 'hook');
+      if (!run.turn || !openTurn(run.turn.status)) beginTurn(run, at, osc ? 'osc' : 'hook');
       run.turn.status = 'waiting';
     } else if (to === 'working') run.turn.status = 'working';
     else if (to === 'done' || to === 'failed') {
       if (!run.turn || !openTurn(run.turn.status)) beginTurn(run, at, 'implicit');
-      closeTurn(run, to, at, event ?? null);
-    } else if (to === 'running' && run.turn && openTurn(run.turn.status)) closeTurn(run, 'cancelled', at, 'idle');
+      closeTurn(run, to, at, osc ? 'signal' : event ?? null);
+    } else if (to === 'running' && run.turn && openTurn(run.turn.status)) closeTurn(run, 'cancelled', at, osc ? 'signal-idle' : 'idle');
     if (to === 'working') {
       run.turnStartedAt = at;
       run.unseen = false;
@@ -254,7 +288,7 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
     } else if (to === 'waiting') {
       run.turnStartedAt ??= at;
       run.waitSeq = (Number.isInteger(run.waitSeq) ? run.waitSeq : 0) + 1;
-      run.waitKind = waitKinds.has(input.waitKind) ? input.waitKind : null;
+      run.waitKind = waitKind;
       run.waitDetail = clean(input.waitDetail, 120) ?? null;
       openWait(run, at);
     } else if (to === 'running') {
@@ -271,6 +305,82 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
     const change = { kind, from, to, changed: true, event };
     emit(run, change);
     return { run: snapshot(run), change };
+  }
+
+  // 신호가 먼저 알린 상태를 훅이나 입력이 뒤따라 알렸다: 같은 턴이다. 근거를 올리고, 결과가 다르면 훅의 것으로 바로잡는다.
+  // change.confirmed: 상태는 그대로여도 이제 자동으로 움직이는 곳이 믿어도 된다.
+  function confirm(run, { kind, from, to, at, event, source, input, waitKind, waitDetail }) {
+    run.evidence = source;
+    if (run.turn?.source === 'osc') run.turn.source = input ? 'input' : 'hook';
+    if (to === 'waiting') {
+      // 신호가 말한 '승인'을 훅의 말로 올리지 않는다(승인 단추가 켜진다).
+      run.waitKind = waitKind ?? (run.waitKind === 'permission' ? null : run.waitKind);
+      run.waitDetail = waitDetail ?? null;
+      const wait = run.waits?.at(-1);
+      if (wait) wait.kind = run.waitKind;
+    } else if (finished(to)) {
+      run.turn.status = to;
+      run.turn.reason = event ?? null;
+      run.turns = [...(run.turns ?? []).slice(0, -1), { ...run.turn }];
+      if (from !== to) { run.status = to; run.unseen = true; }
+    }
+    const change = { kind, from, to, changed: from !== to, confirmed: true, event };
+    emit(run, change);
+    return { run: snapshot(run), change };
+  }
+
+  // ── 상태 신호 ──
+  function forgetSignal(paneId) {
+    const entry = signals.get(paneId);
+    if (entry?.timer) clearTimer(entry.timer);
+    signals.delete(paneId);
+  }
+  // 터미널이 알린 상태 하나 { state, kind, app }. 도는 실행이 없으면 새로 열지 않고 마지막 것만 기억한다.
+  function signal(paneId, record) {
+    const id = clean(paneId, 120);
+    if (!id || !record) return null;
+    forgetSignal(id);
+    const entry = { record, at: now(), runId: null, timer: null };
+    signals.set(id, entry);
+    const run = activeForPane(id);
+    return run ? applySignal(run, entry) : null;
+  }
+  function signalAfterStart(run) {
+    const entry = run.paneId ? signals.get(run.paneId) : null;
+    if (!entry || entry.runId) return;
+    // 시작하기 전에 끝난 것은 이 실행의 결과가 아니다.
+    if (now() - entry.at > signalStartMs || ['done', 'error', 'clear'].includes(entry.record.state)) forgetSignal(run.paneId);
+    else applySignal(run, entry);
+  }
+  function applySignal(run, entry) {
+    entry.runId = run.id;
+    const { state, kind, app } = entry.record;
+    // 실제 CLI는 clear에 이름을 붙이지 않는다.
+    if ((app || state !== 'clear') && !(Object.hasOwn(signalAgents, app ?? '') && signalAgents[app] === run.agent)) return null;
+    const type = signalKinds[state], to = turnStatus[type];
+    const before = run.signal;
+    if (state === 'clear') {
+      if (run.evidence === 'osc') {
+        run.evidence = null;
+        if (run.waitKind === 'permission') run.waitKind = null; // 훅이 말하지 않은 승인에 답하는 단추가 켜지지 않게 한다
+      }
+    } else {
+      if (!type) return null;
+      const wait = run.evidence === 'hook' ? (run.evidenceAt ?? 0) + hookHoldMs - now() : 0;
+      if (wait > 0 && to !== run.status && !(to === 'waiting' && run.status === 'working')) {
+        entry.timer = setTimer(() => {
+          entry.timer = null;
+          const current = activeForPane(run.paneId);
+          if (current === run && signals.get(run.paneId) === entry) applySignal(run, entry);
+        }, wait);
+        return null;
+      }
+    }
+    run.signal = state;
+    const result = type ? report({ kind: type, paneId: run.paneId, source: 'osc', waitKind: kind, event: 'program-status' }) : null;
+    // 상태는 그대로여도 '이 실행은 신호를 보낸다'는 것이 바뀌면 화면에 알린다.
+    if (!result?.change.changed && before !== state) emit(run, { kind: 'signal', from: run.status, to: run.status, changed: false });
+    return result;
   }
 
   // 대화 기록에서 읽은 것을 그 패널에서 도는 실행에 적는다(main/session-work.cjs). 상태는 바꾸지 않는다.
@@ -310,6 +420,7 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
 
   // 패널(PTY)이 끝났다: 그 패널의 실행을 끝낸다.
   function endPane(paneId, exitCode) {
+    forgetSignal(paneId);
     const run = activeForPane(paneId);
     if (!run) return null;
     const ended = end(run, { at: now(), exitCode, reason: 'pane-exited' });
@@ -356,7 +467,7 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
     prune();
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const temporary = file + '.' + process.pid + '.tmp';
-    const stored = [...runs.values()].map(({ tools: _tools, edits: _edits, keepText, ...run }) => (keepText === false ? { ...run, prompt: null, firstPrompt: null, reply: null } : run));
+    const stored = [...runs.values()].map(({ tools: _tools, edits: _edits, signal: _signal, evidenceAt: _evidenceAt, keepText, ...run }) => (keepText === false ? { ...run, prompt: null, firstPrompt: null, reply: null } : run));
     fs.writeFileSync(temporary, JSON.stringify({ version, runs: stored }));
     fs.renameSync(temporary, file);
   }
@@ -393,6 +504,7 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
       run.firstPrompt ??= null;
       run.reply ??= null;
       run.pr ??= null;
+      run.evidence ??= null;
       run.paneId = null;
       runs.set(run.id, run);
     }
@@ -401,11 +513,11 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
   }
 
   return {
-    report, endPane, seen, note, forgetText, load, save, prune,
+    report, signal, endPane, seen, note, forgetText, load, save, prune,
     get: id => (runs.has(id) ? snapshot(runs.get(id)) : null),
     list: () => [...runs.values()].map(snapshot),
     activeForPane: paneId => { const run = activeForPane(paneId); return run ? snapshot(run) : null; },
-    dispose: () => { if (saveTimer) save(); }
+    dispose: () => { for (const id of [...signals.keys()]) forgetSignal(id); if (saveTimer) save(); }
   };
 }
 

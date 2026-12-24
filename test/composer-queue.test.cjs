@@ -84,3 +84,15 @@ test('queueOwnerForPane: 작업 세션 패인은 turns-queue만, 일반 패인�
   assert.equal(queueOwnerForPane({ id: 'p2', tab: { task: null } }), 'composer');
   assert.equal(queueOwnerForPane({ id: 'p3' }), 'composer');
 });
+
+test('대기열은 상태 신호(OSC 7501)만으로 안 완료·유휴에는 다음 요청을 보내지 않는다', async () => {
+  const { sendingState } = await import('../renderer/core/composer-queue.mjs');
+  assert.equal(sendingState('done', null), 'done');
+  assert.equal(sendingState('done', { evidence: 'hook', hook: true }), 'done');
+  // 훅이나 입력이 알려 주는 실행: 그 알림이 올 때까지 기다린다.
+  assert.equal(sendingState('done', { evidence: 'osc', hook: true }), 'working');
+  assert.equal(sendingState('waiting', { evidence: 'osc', hook: false, turn: { source: 'input' } }), 'working');
+  // 아무 알림도 없는 실행: 신호가 없을 때처럼 화면으로 본다.
+  assert.equal(sendingState('done', { evidence: 'osc', hook: false, turn: { source: 'osc' } }, null), 'idle');
+  assert.equal(sendingState('done', { evidence: 'osc', hook: false, turn: { source: 'osc' } }, 'working'), 'working');
+});
