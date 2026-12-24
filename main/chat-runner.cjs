@@ -1,5 +1,6 @@
 // M3: 네이티브 채팅 UI 백엔드 러너 (Claude Code stream-json & Codex exec --json).
 // 순수 NDJSON 파서(parseClaudeStreamEvent, parseCodexJsonEvent)는 node --test로 검증한다.
+const { chatPermissionArgs } = require('./chat-permission.cjs');
 const { spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
 const { killProcessTree } = require('../process-tree.cjs');
@@ -216,8 +217,7 @@ function buildSpawnSpec(provider, executable, { prompt, sessionId, permissionMod
   const safeEffort = capabilities?.effort?.supported === true ? validateEffort(effort, capabilities) : null;
 
   if (provider === 'agy') {
-    const mode = permissionMode === 'acceptEdits' ? 'accept-edits' : permissionMode === 'auto' ? 'auto' : 'plan';
-    const args = ['--no-server', '--mode', mode, '--input-format', 'stream-json', '--output-format', 'stream-json'];
+    const args = ['--no-server', ...chatPermissionArgs('agy', permissionMode), '--input-format', 'stream-json', '--output-format', 'stream-json'];
     if (safeSession) args.push('--conversation', safeSession);
     return { command: executable, args, stdin: JSON.stringify({ event: 'user', message: { content: stdin } }) + '\n' };
   }
@@ -229,14 +229,7 @@ function buildSpawnSpec(provider, executable, { prompt, sessionId, permissionMod
     if (safeModel) args.push(capabilities.model.flag || '--model', safeModel);
     if (safeEffort) args.push(capabilities.effort.flag || '--effort', safeEffort);
 
-    const permMap = { plan: 'plan', auto: 'acceptEdits', acceptEdits: 'acceptEdits', 'claude-auto': 'auto' };
-    const mappedPerm = permMap[permissionMode] || null;
-    if (mappedPerm) {
-      const capValues = capabilities?.permissionModes?.values;
-      if (!capabilities || (capabilities.permissionModes?.supported === true && (!capValues?.length || capValues.includes(mappedPerm)))) {
-        args.push('--permission-mode', mappedPerm);
-      }
-    }
+    args.push(...chatPermissionArgs('claude', permissionMode, capabilities));
     return { command: executable, args, stdin };
   }
   if (provider === 'codex') {
@@ -252,20 +245,7 @@ function buildSpawnSpec(provider, executable, { prompt, sessionId, permissionMod
         extra.push(capabilities.effort.flag, safeEffort);
       }
     }
-    if (permissionMode === 'plan' || permissionMode === 'read-only') {
-      const capValues = capabilities?.permissionModes?.values;
-      if (!capabilities || (capabilities.permissionModes?.supported === true && (!capValues?.length || capValues.includes('read-only')))) {
-        extra.push('--sandbox', 'read-only');
-      }
-    } else if (permissionMode === 'auto' || permissionMode === 'full-auto') {
-      if (!capabilities || capabilities.permissionModes?.fullAuto === true) {
-        extra.push('--full-auto');
-      } else if (capabilities.permissionModes?.approveForMe === true) {
-        extra.push('--approve-for-me');
-      } else if (capabilities.permissionModes?.values?.includes('workspace-write')) {
-        extra.push('--sandbox', 'workspace-write');
-      }
-    }
+    extra.push(...chatPermissionArgs('codex', permissionMode, capabilities));
     if (extra.length) args.splice(insertAt, 0, ...extra);
     return { command: executable, args, stdin };
   }

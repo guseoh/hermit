@@ -19,7 +19,7 @@ export function ensureCapabilities(provider, onLoaded) {
       return res;
     }).catch(() => { capsPending.delete(provider); return null; });
     capsPending.set(provider, p);
-  }
+  } else capsPending.get(provider)?.then(res => { if (res) onLoaded?.(res); }); // 먼저 부른 쪽의 결과를 함께 받는다.
   return null;
 }
 
@@ -35,7 +35,7 @@ export function ensureCliConfig(provider, onLoaded) {
       return res;
     }).catch(() => { cliConfigPending.delete(provider); return null; });
     cliConfigPending.set(provider, p);
-  }
+  } else cliConfigPending.get(provider)?.then(res => { if (res) onLoaded?.(res); });
   return cached?.data ?? null;
 }
 

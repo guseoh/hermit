@@ -6,6 +6,7 @@ import { UUID_RE } from '../core/agent-actions.mjs';
 import { mergeMessageText } from '../core/chat-turn-text.mjs';
 import { createComposerBar } from './composer-bar.mjs';
 import { mountHermitTui } from './hermit-tui.mjs';
+import { firstPermission, permissionNote, rememberPermission } from './chat-permission.mjs';
 import { chatProviderKind, describeProvider, unsupportedNotes, approvalCard, expire as expireApproval, confirmFirstSend } from './provider-ui.mjs';
 const chatProviderName = name => name === 'codex' ? 'Codex' : name === 'claude' || !name ? 'Claude' : (describeProvider(name)?.label ?? name);
 import { renderPlanCard } from './plan-card.mjs';
@@ -116,7 +117,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     let currentSessionId = sessionId;
     let sessionFolder = sessionId ? workCwd : null;
-    let permissionMode = leadState || provider === 'agy' ? 'plan' : 'default';
+    let permissionMode = leadState ? 'plan' : external ? 'default' : firstPermission(provider);
     let selectedModel = model;
     let selectedEffort = effort;
     let selectedBranch = '';
@@ -488,7 +489,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       onConfigChange: patch => {
         if (patch.model !== undefined) selectedModel = patch.model;
         if (patch.effort !== undefined) selectedEffort = patch.effort;
-        if (patch.permission !== undefined) permissionMode = patch.permission;
+        if (patch.permission !== undefined) {
+          permissionMode = patch.permission;
+          if (!leadState && !external) rememberPermission(provider, permissionMode);
+        }
         if (patch.cwd !== undefined) {
           workCwd = patch.cwd;
           tab.cwd = workCwd;
@@ -527,7 +531,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     checklist.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openFlow(); } });
     const modelMark = window.hermitGlyphs?.agentTile(provider,{size:16,tile:false});
     if (modelMark) composerBar.el.querySelector('.run-model')?.prepend(modelMark);
-    footer.append(checklist, composerBar.el);
+    // 리드는 계획만 내고, 외부 공급자는 권한을 쓰지 않는다.
+    const permNote = leadState || external ? null : permissionNote({ provider, get: () => permissionMode, onPick: value => { permissionMode = value; scheduleConversationSave(); composerBar.sync(); } });
+    footer.append(...[checklist, permNote?.el, composerBar.el].filter(Boolean));
+    permNote?.sync();
     // Preview only the current editable draft. Never construct a conversation turn.
     const draft = document.createElement('section');
     draft.className = 'chat-draft-preview';
@@ -1173,6 +1180,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (renderRafId !== null) { cancelAnimationFrame(renderRafId); renderRafId = null; }
         pendingRenderTurns.clear();
         document.removeEventListener('hermit-session-update', onSessionUpdate);
+        permNote?.stop();
         composerBar.destroy();
         tuiView?.destroy();
         if (streaming) api.chatAbort?.(chatId).catch(() => {});
@@ -1198,7 +1206,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       api.conversationLoad(conversationId).then(saved => {
         if (!saved || !activeChats.has(chatId)) return;
         if (saved.sessionId) { sessionFolder = saved.provider === provider ? saved.cwd : null; currentSessionId = saved.sessionId; syncSessionPill(); }
-        if (saved.permission) { permissionMode = saved.permission; }
+        if (saved.permission) { permissionMode = saved.permission; permNote?.sync(); }
         if (saved.lead) { leadState = normalizeLead(saved.lead); syncLeadUi(); }
         if (saved.issue) { issueState = normalizeIssueState(saved.issue); }
         if (saved.model) selectedModel = saved.model;

@@ -1,6 +1,9 @@
 // U4-A: 공용 컴포저 바의 순수 규칙(모델 검증, 인수 미리보기, 권한 이름 매핑, 추론 옵션, 컨텍스트 칩 포맷).
 // DOM 없이 node --test로 검증한다.
 import efforts from './efforts.cjs';
+import chatPermission from '../../main/chat-permission.cjs';
+
+const { chatPermissionArgs } = chatPermission;
 
 export const MODEL_ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
 
@@ -58,8 +61,13 @@ export function permissionOptionsFor(provider, caps, mode = 'chat') {
       opts.push({ value: 'plan', shortLabel: '읽기 전용', label: '읽기 전용 샌드박스', note });
     }
     opts.push({ value: 'default', shortLabel: '기본', label: '기본(CLI 설정)', note });
+    if (known && vals.includes('workspace-write')) {
+      opts.push({ value: 'acceptEdits', shortLabel: '편집 허용', label: '편집 허용 · 작업 폴더 안에서', note });
+    }
     if (caps?.permissionModes?.fullAuto === true) {
       opts.push({ value: 'auto', shortLabel: 'full-auto', label: 'full-auto', note });
+    } else if (mode === 'chat' && caps?.permissionModes?.approveForMe === true) {
+      opts.push({ value: 'auto', shortLabel: '자동', label: '자동 · 승인이 필요한 일은 CLI가 검토', note });
     }
     return opts;
   }
@@ -71,6 +79,23 @@ export function permissionShortLabel(provider, value, caps, mode = 'chat') {
   const opts = permissionOptionsFor(provider, caps, mode);
   const found = opts.find(o => o.value === value) ?? opts.find(o => o.value === 'default') ?? opts[0];
   return found?.shortLabel ?? '기본';
+}
+
+// 이 채팅 권한으로 파일을 고칠 수 있는가: 'yes' · 'no' · 'unsure'(CLI 설정에 달렸고, 따로 정한 값을 찾지 못함).
+// config.permission은 CLI 설정 파일의 기본값이다(main/cli-config-reader.cjs).
+export function chatEditAccess(provider, permission, caps, config = null) {
+  const args = chatPermissionArgs(provider, permission, caps);
+  const mode = args.length ? args.at(-1) : config?.permission ?? null;
+  if (['plan', 'read-only'].includes(mode)) return 'no';
+  if (args.length || ['workspace-write', 'danger-full-access', 'acceptEdits', 'auto', 'bypassPermissions'].includes(mode)) return 'yes';
+  return 'unsure';
+}
+
+// 에이전트마다 기억한 채팅 권한. 모르는 값은 버린다.
+const CHAT_PERMISSIONS = { claude: ['plan', 'default', 'acceptEdits', 'claude-auto'], codex: ['plan', 'default', 'acceptEdits', 'auto'], agy: ['plan', 'acceptEdits', 'auto'] };
+export function normalizeChatPermissions(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  return Object.fromEntries(Object.entries(CHAT_PERMISSIONS).filter(([id, values]) => values.includes(raw[id])).map(([id]) => [id, raw[id]]));
 }
 
 // 팝오버 맨 아래에 고정폭 11px로 표시할 실제 CLI 인수 미리보기 문자열. Codex는 터미널과 채팅(exec)의 추론 인자가 다르다.
@@ -96,21 +121,10 @@ export function formatArgsPreview({ provider = 'claude', model = null, effort = 
     }
   }
 
+  // 채팅은 실행하는 쪽과 같은 함수로 인자를 적는다. 터미널은 샌드박스 값만 다르다(main/terminal-launch.cjs).
   if (permission && permission !== 'default') {
-    if (provider === 'claude') {
-      const vals = Array.isArray(caps?.permissionModes?.values) ? caps.permissionModes.values : [];
-      const mapped = permission === 'plan' ? 'plan'
-        : permission === 'acceptEdits' ? 'acceptEdits'
-          : permission === 'claude-auto' ? 'auto'
-            : permission === 'auto' ? 'acceptEdits'
-              : null;
-      if (mapped && (!vals.length || vals.includes(mapped))) {
-        parts.push(caps?.permissionModes?.flag || '--permission-mode', mapped);
-      }
-    } else if (provider === 'codex') {
-      if (permission === 'plan') parts.push('--sandbox', 'read-only');
-      else if (permission === 'auto' && caps?.permissionModes?.fullAuto === true) parts.push('--full-auto');
-    }
+    const args = chatPermissionArgs(provider, permission, caps);
+    parts.push(...(mode === 'terminal' && provider === 'codex' && /^--(full-auto|approve-for-me)$/.test(args[0]) ? ['--sandbox', 'workspace-write'] : args));
   }
 
   return parts.length ? parts.join(' ') : '추가 인수 없음';

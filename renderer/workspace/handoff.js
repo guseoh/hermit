@@ -317,15 +317,16 @@ async function openHandoff(source, { reason = 'manual', resetText = '', pane, ex
   if (hermitAgents.isAgent(resolved.provider)) rows.push({ id: resolved.provider, name: agentName({ provider: resolved.provider }), detail: '같은 에이전트 · 새 대화로' });
   const prepare = byId('handoff-prepare');
   let onProvider = () => {};
-  // 받는 곳은 채팅에서 열었을 때만 고른다. 고르기 전에는 채팅, Antigravity는 채팅이 읽기 전용이라 터미널이다.
+  // 받는 곳은 채팅에서 열었을 때만 고른다. 고르기 전에는 채팅, 채팅이 읽기만 하는 에이전트면 터미널이다.
   const placeBox = byId('handoff-place');
   let place = null;
-  const placeOf = () => (resolved.chat ? place ?? (provider === 'agy' ? 'terminal' : 'chat') : 'terminal');
+  const readOnlyChat = () => window.hermitChatPermission?.first(provider) === 'plan';
+  const placeOf = () => (resolved.chat ? place ?? (readOnlyChat() ? 'terminal' : 'chat') : 'terminal');
   const syncPlace = () => {
     placeBox.hidden = !resolved.chat;
     for (const button of placeBox.querySelectorAll('[data-place]')) button.setAttribute('aria-pressed', String(button.dataset.place === placeOf()));
     byId('handoff-hint').textContent = placeOf() === 'chat'
-      ? '오른쪽에 새 채팅을 열고 입력칸에 이 내용을 넣습니다. 확인한 뒤 직접 보내세요. 지금 채팅은 그대로 둡니다.' + (provider === 'agy' ? ' Antigravity 채팅은 읽기 전용(계획) 권한으로 시작합니다.' : '')
+      ? '오른쪽에 새 채팅을 열고 입력칸에 이 내용을 넣습니다. 확인한 뒤 직접 보내세요. 지금 채팅은 그대로 둡니다.' + (readOnlyChat() ? ' 이 채팅은 읽기만 하는 권한으로 시작합니다.' : '')
       : '새 터미널에서 에이전트가 준비되면 이 내용을 첫 요청으로 넣습니다. 권한은 CLI 기본으로 시작하고, 지금 탭은 그대로 둡니다.';
   };
   placeBox.onclick = event => {
