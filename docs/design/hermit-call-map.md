@@ -213,7 +213,7 @@
 |`logs-open`|invoke|logsOpen|main/ipc/diagnostics.cjs|—|renderer/views/settings-hub.mjs|
 |`mcp-register`|invoke|mcpRegister|main.cjs|—|renderer/views/settings-hub.mjs|
 |`mcp-status`|invoke|mcpStatus|main.cjs|—|renderer/views/settings-hub.mjs|
-|`model-catalog`|invoke|modelCatalog|main/ipc/agent-diagnose.cjs|—|renderer/views/composer-bar.mjs, renderer/views/start-dialog.mjs|
+|`model-catalog`|invoke|modelCatalog|main/ipc/agent-diagnose.cjs|—|renderer/views/composer-bar.mjs, renderer/views/model-fields.mjs, renderer/workspace/handoff.js|
 |`note-allow-external`|invoke|noteAllowExternal|main/ipc/notes.cjs|—|workbench-tools.js|
 |`note-list`|invoke|noteList|main/ipc/notes.cjs|—|workbench-tools.js|
 |`note-migrate-drafts`|invoke|noteMigrateDrafts|main/ipc/notes.cjs|—|workbench-tools.js|

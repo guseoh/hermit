@@ -9,7 +9,8 @@ export const PROVIDERS = ['claude', 'codex', 'agy'];
 export const DEFAULT_PREFS = {
   autoSwitch: false,
   delaySec: 8,
-  fallbackOrder: ['claude', 'codex', 'agy']
+  fallbackOrder: ['claude', 'codex', 'agy'],
+  targets: {}
 };
 
 const PROVIDER_LABELS = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity' };
