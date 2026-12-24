@@ -5,8 +5,8 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fs, p
   const wasReview = await evaluate('localStorage.getItem("collapsed-results-panel")');
   try {
     await size(1440);
-    await evaluate('hermitUi.set("next"); 0');
-
+    // 화면만 1440px로 흉내 내면 창 단추 자리는 실제 창(CI는 1024px)으로 계산돼 수백 px이 된다. 실제 폭으로 고정한다.
+    await evaluate('document.documentElement.style.setProperty("--caption-w", "138px"); hermitUi.set("next"); 0');
 
     // ── S3: 접거나 겹치면 찾기는 아이콘, 탭 줄은 단추 묶음 앞에서 끝난다.
     const corner = `(() => { const tools = document.querySelector('.window-tools').getBoundingClientRect(), find = document.getElementById('window-palette-trigger').getBoundingClientRect();
@@ -128,7 +128,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fs, p
     assert.deepEqual(after, { count: 1, name: '숨은 셸', order: before.order, current: true, left: false });
     await shot('zz-1b-after');
   } finally {
-    await evaluate(`hermitUi.set(${JSON.stringify(was)}); toggleSidebar('results-panel', ${JSON.stringify(wasReview === 'true')}); 0`).catch(() => {});
+    await evaluate(`document.documentElement.style.removeProperty('--caption-w'); hermitUi.set(${JSON.stringify(was)}); toggleSidebar('results-panel', ${JSON.stringify(wasReview === 'true')}); 0`).catch(() => {});
     await command('Emulation.clearDeviceMetricsOverride').catch(() => {});
   }
 };
