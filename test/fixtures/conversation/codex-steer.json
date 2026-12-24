@@ -1,0 +1,14 @@
+{
+ "from": "codex 0.180.0, codex-acp 2.18.0, 가짜 모델",
+ "messages": [
+  {"at":0,"out":true,"message":{"id":3,"method":"session/prompt","params":{"sessionId":"id1","prompt":[{"type":"text","text":"시험"}]}}},
+  {"at":1544,"out":true,"message":{"id":4,"method":"_session/steering","params":{"sessionId":"id1","prompt":[{"type":"text","text":"이것도 해줘"}]}}},
+  {"at":1545,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"active","activeFlags":[]}}}}}}},
+  {"at":2049,"message":{"id":4,"result":{"outcome":"injected"}}},
+  {"at":3416,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"agent_message_chunk","messageId":"r2_i0","content":{"type":"text","text":"끼워 넣은 말을 보았습니다."}}}}},
+  {"at":3688,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"usage_update","used":1240,"size":258400}}}},
+  {"at":3996,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"idle"}}}}}}},
+  {"at":4057,"message":{"id":3,"result":{"stopReason":"end_turn","usage":{"totalTokens":1240,"inputTokens":1200,"cachedReadTokens":0,"cachedWriteTokens":0,"outputTokens":40,"thoughtTokens":0}}}},
+  {"at":4115,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","title":"시험 대화"}}}}
+ ]
+}

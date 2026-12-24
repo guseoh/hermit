@@ -1,0 +1,22 @@
+{
+ "from": "codex 0.180.0, codex-acp 2.18.0, 가짜 모델",
+ "messages": [
+  {"at":0,"out":true,"message":{"id":3,"method":"session/prompt","params":{"sessionId":"id1","prompt":[{"type":"text","text":"시험"}]}}},
+  {"at":783,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"active","activeFlags":[]}}}}}}},
+  {"at":1750,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"agent_message_chunk","messageId":"call_7","content":{"type":"text","text":"어느 쪽으로 할까요?\n- 가\n- 나"}}}}},
+  {"at":1763,"message":{"id":0,"method":"elicitation/create","params":{"sessionId":"id1","mode":"form","message":"어느 쪽으로 할까요?","requestedSchema":{"type":"object","properties":{"question_0":{"title":"어느 쪽으로 할까요?","_meta":{"codex":{"isOther":true,"isSecret":false}},"type":"string","oneOf":[{"const":"가","title":"가"},{"const":"나","title":"나"},{"const":"None of the above","title":"None of the above","description":"Provide a different answer in the note field."}]},"question_0_note":{"type":"string","title":"Additional answer or note","_meta":{"codex":{"questionId":"question_0","role":"user_note","isSecret":false}}}},"description":"Codex keeps working while you answer. Your answer continues the conversation."},"_meta":{"codex":{"delivery":"async"}}}}},
+  {"at":1791,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","title":"시험 대화"}}}},
+  {"at":1816,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"usage_update","used":1240,"size":258400}}}},
+  {"at":2071,"out":true,"message":{"id":0,"result":{"action":"accept","content":{"question_0":"나","question_1":"민수"}}}},
+  {"at":2566,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"usage_update","used":1240,"size":258400}}}},
+  {"at":2771,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"tool_call","toolCallId":"exec-id2","kind":"execute","title":"Start-Sleep 2","status":"in_progress","content":[{"type":"terminal","terminalId":"exec-id2"}],"rawInput":{"command":"\"pwsh.exe\" -Command 'Start-Sleep 2'","cwd":"C:\\work\\demo"},"_meta":{"terminal_info":{"cwd":"C:\\work\\demo","terminal_id":"exec-id2"}}}}}},
+  {"at":2783,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"active","activeFlags":["waitingOnApproval"]}}}}}}},
+  {"at":2818,"message":{"id":1,"method":"session/request_permission","params":{"sessionId":"id1","toolCall":{"toolCallId":"exec-id2","title":"Start-Sleep 2","rawInput":{"command":"\"pwsh.exe\" -Command 'Start-Sleep 2'","cwd":"C:\\work\\demo"},"kind":"execute","status":"pending"},"options":[{"optionId":"allow_once","name":"Yes, proceed","kind":"allow_once"},{"optionId":"accept_execpolicy_amendment","name":"Yes, and don't ask again for commands that start with `Start-Sleep 2`","kind":"allow_always"},{"optionId":"cancel","name":"No, and tell Codex what to do differently","kind":"reject_once"}]}}},
+  {"at":2918,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"agent_message_chunk","messageId":"r4_i0","content":{"type":"text","text":"답을 받았습니다."}}}}},
+  {"at":2981,"out":true,"message":{"id":1,"result":{"outcome":{"outcome":"selected","optionId":"allow_once"}}}},
+  {"at":2988,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"active","activeFlags":[]}}}}}}},
+  {"at":3038,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"usage_update","used":1240,"size":258400}}}},
+  {"at":3092,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"idle"}}}}}}},
+  {"at":3102,"message":{"id":3,"result":{"stopReason":"end_turn","usage":{"totalTokens":3720,"inputTokens":3600,"cachedReadTokens":0,"cachedWriteTokens":0,"outputTokens":120,"thoughtTokens":0}}}}
+ ]
+}
