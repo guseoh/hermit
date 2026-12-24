@@ -2,12 +2,14 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path');
 const load = Promise.all([import('../renderer/core/conversation-events.mjs'), import('../renderer/core/acp-events.mjs')]).then(([a, b]) => ({ ...a, ...b }));
-const lines = name => JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'conversation', `codex-${name}.json`), 'utf8')).messages;
+const record = name => JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'conversation', `codex-${name}.json`), 'utf8'));
+// 어댑터는 ACP v1과 v2를 다 받는다. 같은 상황을 두 판으로 녹화해, 화면이 보는 결과가 같은지 본다.
+const both = (title, run) => { for (const v of ['', 'v2-']) test(title + (v ? ' (v2)' : ' (v1)'), () => run(v)); };
 // until: 이 줄까지만 접는다(그 순간의 화면을 본다).
 async function play(name, until = () => false) {
-  const core = await load, read = core.createAcpReader(1);
+  const core = await load, { acp, messages } = record(name), read = core.createAcpReader(1, acp);
   let state = core.emptyConversation(1);
-  for (const line of lines(name)) {
+  for (const line of messages) {
     for (const event of read(line.message, { out: line.out, at: line.at })) state = core.fold(state, event);
     if (until(line, state)) break;
   }
@@ -16,8 +18,8 @@ async function play(name, until = () => false) {
 const tools = state => state.items.filter(item => item.type === 'tool');
 const texts = state => state.items.filter(item => item.type === 'agent').map(item => item.text);
 
-test('평범한 작업: 명령·파일·답이 차례로 남고, 요청이 끝나야 완료다', async () => {
-  const { state, now, turnFiles } = await play('work');
+both('평범한 작업: 명령·파일·답이 차례로 남고, 요청이 끝나야 완료다', async v => {
+  const { state, now, turnFiles } = await play(v + 'work');
   assert.equal(now.state, 'done');
   assert.equal(state.title, '시험 대화');
   assert.deepEqual(tools(state).map(t => [t.kind, t.title, t.status, t.exitCode ?? null]), [
@@ -27,19 +29,22 @@ test('평범한 작업: 명령·파일·답이 차례로 남고, 요청이 끝�
   assert.deepEqual(texts(state), ['먼저 봅니다.', '다 했습니다.']);
   assert.deepEqual(state.usage, { used: 1240, size: 258400 });
   assert.deepEqual(state.unknown, {});
-  // 같은 파일을 두 번 고쳤으면 처음과 마지막을 잇는다. 명령이 바꾼 파일은 알 수 없다고 남긴다.
-  assert.deepEqual(turnFiles(state), { files: [{ path: 'C:\\work\\demo\\note.txt', before: null, after: 'HELLO\nworld\n' }], mayMiss: true });
+  // 새로 만든 파일을 또 고쳐도 이 요청에서는 새 파일이다. 명령이 바꾼 파일은 알 수 없다고 남긴다.
+  const { files, mayMiss } = turnFiles(state);
+  assert.deepEqual([files.map(f => [f.path, f.change, f.diffs.length]), mayMiss], [[['C:\\work\\demo\\note.txt', 'add', 2]], true]);
+  if (v) assert.match(files[0].diffs[1].patch, /-hello\n\+HELLO/);
+  else assert.deepEqual([files[0].diffs[0].before, files[0].diffs[1].after], [null, 'HELLO\nworld\n']);
 });
 
-test('승인을 기다리는 동안: 원문과 선택지를 알고, 변경 승인은 앞서 온 도구에서 내용을 찾는다', async () => {
-  const command = await play('work', line => line.message.method === 'session/request_permission');
+both('승인을 기다리는 동안: 원문과 선택지를 알고, 변경 승인은 앞서 온 도구에서 내용을 찾는다', async v => {
+  const command = await play(v + 'work', line => line.message.method === 'session/request_permission');
   assert.equal(command.now.state, 'approval');
   assert.deepEqual(command.now.ask.options.map(o => [o.allow, o.scope]), [[true, 'once'], [true, 'rule'], [false, 'once']]);
   assert.equal(command.now.ask.options[2].ends, true, 'Codex는 거절하면 요청 전체가 끝난다');
   const detail = command.askDetail(command.state, command.now.ask);
   assert.equal(detail.text, `"pwsh.exe" -Command 'Get-ChildItem -Name'`);
   assert.deepEqual([detail.complete, detail.danger], [true, '']);
-  const edit = await play('work', (line, state) => state.asks.length === 2);
+  const edit = await play(v + 'work', (line, state) => state.asks.length === 2);
   const files = edit.askDetail(edit.state, edit.now.ask);
   assert.deepEqual([files.complete, files.files, files.diffs.length], [true, ['C:\\work\\demo\\note.txt'], 1]);
   assert.equal(edit.now.ask.options[1].scope, 'session');
@@ -56,15 +61,16 @@ test('무엇을 허락하는지 모르면 다 안다고 하지 않는다', async
   assert.match(askDetail(push, push.asks[0]).danger, /원격 이력/);
 });
 
-test('거절: 도구는 실패가 아니라 거절이고, 요청은 거절 때문에 멈춘 것이다', async () => {
-  const { state, now } = await play('deny');
+both('거절: 도구는 실패가 아니라 거절이고, 요청은 거절 때문에 멈춘 것이다', async v => {
+  const { state, now } = await play(v + 'deny');
   assert.equal(tools(state)[0].status, 'denied');
   assert.equal(now.state, 'aborted');
   assert.deepEqual(state.turn.end, { reason: 'cancelled', by: 'denied' });
+  assert.equal(state.asks[0].reason, v ? '버전을 확인합니다' : '', '승인의 이유는 v2에서만 온다');
 });
 
-test('취소: 열려 있던 승인은 만료되고, 뒤늦은 답은 허락으로도 거절로도 남지 않는다', async () => {
-  const { state, now } = await play('cancel');
+both('취소: 열려 있던 승인은 만료되고, 뒤늦은 답은 허락으로도 거절로도 남지 않는다', async v => {
+  const { state, now } = await play(v + 'cancel');
   assert.deepEqual([state.asks[0].status, state.asks[0].choice], ['expired', null]);
   assert.equal(tools(state)[0].status, 'stopped');
   assert.deepEqual([now.state, state.turn.end.by], ['aborted', 'user']);
@@ -76,37 +82,43 @@ test('CLI가 죽음: 이미 거둔 승인에 허락을 보내도 허락한 것�
   assert.equal(tools(state)[0].status, 'stopped');
   assert.equal(now.state, 'disconnected');
   assert.equal(answerProblem(state, state.asks[0].id, { optionId: 'allow_once' }), 'expired');
+  const running = await play('v2-crash');
+  assert.deepEqual([running.now.state, tools(running.state)[0].status], ['disconnected', 'failed']);
 });
 
-test('질문: 멈추지 않는 질문은 작업 중으로 두되 답할 것으로 알리고, 글로 되풀이하지 않는다', async () => {
-  const asked = await play('ask', line => line.message.method === 'elicitation/create');
+both('질문: 멈추지 않는 질문은 작업 중으로 두되 답할 것으로 알리고, 글로 되풀이하지 않는다', async v => {
+  const asked = await play(v + 'ask', line => line.message.method === 'elicitation/create');
   assert.equal(asked.now.state, 'working');
   assert.deepEqual([asked.now.ask.kind, asked.now.ask.blocking], ['question', false]);
   assert.deepEqual(asked.now.ask.fields.map(f => [f.id, f.kind, f.label, f.options?.map(o => o.value) ?? null]), [
     ['question_0', 'choice', '어느 쪽으로 할까요?', ['가', '나', 'None of the above']], ['question_0_note', 'text', 'Additional answer or note', null]]);
   assert.equal(asked.now.ask.fields[1].noteFor, 'question_0');
   assert.deepEqual(texts(asked.state), []);
-  const { state } = await play('ask');
+  const { state } = await play(v + 'ask');
   assert.deepEqual([state.asks[0].status, state.asks[0].choice.content.question_0], ['answered', '나']);
   assert.equal(tools(state)[0].status, 'stopped', '끝을 듣지 못한 도구를 완료로 두지 않는다');
 });
 
 test('끝난 뒤의 답: 그때까지 입력 대기이고, 답하면 에이전트가 스스로 연 턴이 된다', async () => {
-  const waiting = await play('ask-late', line => line.message.result?.stopReason);
+  const waiting = await play('ask-late', (line, state) => state.turn?.end);
   assert.equal(waiting.now.state, 'input');
   const { state, now, fold } = await play('ask-late');
   assert.deepEqual([now.state, state.turn.by, state.turn.n], ['working', 'agent', 2]);
   // 스스로 연 턴에는 끝난 까닭이 오지 않는다. 쉬는 것은 알아도 '완료'라고 하지 않는다.
   const rest = fold(state, { type: 'activity', active: false, generation: 1 });
   assert.equal((await load).conversationState(rest).state, 'idle');
+  // v2는 스스로 연 턴에도 끝난 까닭을 보낸다.
+  const told = await play('v2-ask-late');
+  assert.deepEqual([told.now.state, told.state.turn.by, told.state.turn.n], ['done', 'agent', 2]);
+  assert.equal((await play('v2-ask-late', (line, state) => state.turn?.end)).now.state, 'input');
 });
 
-test('계획: 글과 승인이 따로 오고, 승인하면 같은 요청이 이어진다', async () => {
-  const review = await play('plan', line => line.message.method === 'session/request_permission');
+both('계획: 글과 승인이 따로 오고, 승인하면 같은 요청이 이어진다', async v => {
+  const review = await play(v + 'plan', line => line.message.method === 'session/request_permission');
   assert.equal(review.now.state, 'approval', '에이전트가 쉰다고 알려도 우리 요청은 아직 열려 있다');
   assert.match(review.now.ask.plan, /로그인 고치기/);
   assert.match(review.state.plan.text, /토큰 갱신/);
-  const { state, now } = await play('plan');
+  const { state, now } = await play(v + 'plan');
   assert.equal(now.state, 'done');
   assert.equal(tools(state).length, 0, '계획 승인의 결과를 도구로 그리지 않는다');
   const { fold } = await load;
@@ -120,6 +132,7 @@ test('끼어들기: 받아들였을 때만 보냈다고 한다', async () => {
   assert.deepEqual(state.items.filter(i => i.type === 'user').map(i => [i.text, i.steer ?? null]), [['시험', null], ['이것도 해줘', 'sent']]);
   const sending = await play('steer', line => line.message.method === '_session/steering');
   assert.equal(sending.state.items.at(-1).steer, 'sending');
+  assert.deepEqual((await play('v2-steer')).state.items.filter(i => i.type === 'user').map(i => [i.text, i.steer ?? null]), [['시험', null], ['이것도 해줘', 'sent']]);
   for (const message of [{ id: 4, result: { outcome: 'promptRequired' } }, { id: 4, error: { code: -32603, message: 'x' } }]) {
     let next = (await play('steer', line => line.message.method === '_session/steering'));
     let after = next.state;
@@ -128,12 +141,12 @@ test('끼어들기: 받아들였을 때만 보냈다고 한다', async () => {
   }
 });
 
-test('한도와 로그인: 까닭을 가리고, 같은 글을 답처럼 한 번 더 그리지 않는다', async () => {
-  const limit = await play('limit');
+both('한도와 로그인: 까닭을 가리고, 같은 글을 답처럼 한 번 더 그리지 않는다', async v => {
+  const limit = await play(v + 'limit');
   assert.deepEqual([limit.now.state, limit.state.turn.end.reason], ['failed', 'limit']);
   assert.match(limit.now.detail, /usage limit/);
   assert.deepEqual(texts(limit.state), []);
-  assert.equal((await play('auth')).now.state, 'auth');
+  assert.equal((await play(v + 'auth')).now.state, 'auth');
 });
 
 test('한 요청에 답은 한 번만, 있는 선택지로만', async () => {
@@ -218,10 +231,37 @@ test('긴 출력은 뒤쪽만 남기고 잘렸다고 적는다', async () => {
 test('같은 자료를 다시 접어도 결과가 같고, 앞 상태를 바꾸지 않는다', async () => {
   const freeze = value => { if (value && typeof value === 'object' && !Object.isFrozen(value)) { Object.freeze(value); Object.values(value).forEach(freeze); } return value; };
   const { createAcpReader, emptyConversation, fold } = await load;
-  for (const name of ['work', 'ask', 'ask-late', 'deny', 'steer', 'cancel', 'plan', 'limit', 'auth', 'crash']) {
-    const read = createAcpReader(1); let state = freeze(emptyConversation(1));
-    for (const line of lines(name)) for (const event of read(line.message, { out: line.out, at: line.at })) state = freeze(fold(state, event));
+  for (const name of ['work', 'ask', 'ask-late', 'deny', 'steer', 'cancel', 'plan', 'limit', 'auth', 'crash'].flatMap(name => [name, 'v2-' + name])) {
+    const { acp, messages } = record(name), read = createAcpReader(1, acp); let state = freeze(emptyConversation(1));
+    for (const line of messages) for (const event of read(line.message, { out: line.out, at: line.at })) state = freeze(fold(state, event));
     assert.deepEqual(state, (await play(name)).state, name);
+    assert.deepEqual(state.unknown, {}, name + ': 녹화한 메시지를 모두 안다');
     assert.deepEqual(JSON.parse(JSON.stringify(state)), state, name + ': 그대로 옮길 수 있는 값이어야 한다');
   }
+});
+
+test('v2: 보내자마자 온 앞 턴의 쉼은 새 요청을 끝내지 않는다', async () => {
+  const { emptyConversation, foldAll, conversationState } = await load;
+  const sent = foldAll(emptyConversation(1), [{ type: 'prompt', promptId: 1, text: 'ㄱ' }, { type: 'idle', reason: 'end' }]);
+  assert.equal(conversationState(sent).state, 'working');
+  assert.equal(conversationState(foldAll(sent, [{ type: 'activity', active: true }, { type: 'idle', reason: 'end' }])).state, 'done');
+  assert.equal(conversationState(foldAll(sent, [{ type: 'accepted', promptId: 1 }, { type: 'idle', reason: 'unknown' }])).state, 'unconfirmed');
+});
+
+test('v2 출력: 글자가 조각 사이에서 잘려도 깨지지 않고, 터미널 번호로 도구를 찾는다', async () => {
+  const { createAcpReader, emptyConversation, foldAll } = await load, read = createAcpReader(1, 2);
+  const update = update => read({ method: 'session/update', params: { sessionId: 's', update } }), bytes = Buffer.from('한글\r\n끝');
+  const chunk = data => update({ sessionUpdate: 'terminal_output_chunk', terminalId: 'term', data: data.toString('base64') });
+  const state = foldAll(emptyConversation(1), [...update({ sessionUpdate: 'tool_call_update', toolCallId: 't', kind: 'execute', status: 'in_progress', content: [{ type: 'terminal', terminalId: 'term' }] }),
+    ...chunk(bytes.subarray(0, 2)), ...chunk(bytes.subarray(2, 7)), ...chunk(bytes.subarray(7)), ...update({ sessionUpdate: 'terminal_update', terminalId: 'term', exitStatus: { exitCode: 2 } })]);
+  assert.deepEqual([tools(state)[0].output, tools(state)[0].exitCode], ['한글\n끝', 2]);
+});
+
+test('고를 수 있는 값: 두 판의 모양을 하나로 읽는다', async () => {
+  const { createAcpReader, emptyConversation, foldAll } = await load;
+  const update = (version, configOptions) => createAcpReader(1, version)({ method: 'session/update', params: { update: { sessionUpdate: 'config_option_update', configOptions } } });
+  const expected = [{ id: 'model', label: '모델', value: 'a', choices: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B', hint: '빠름' }] }];
+  const one = { name: '모델', type: 'select', currentValue: 'a' };
+  assert.deepEqual(foldAll(emptyConversation(1), update(1, [{ id: 'model', ...one, options: [{ value: 'a', name: 'A' }, { value: 'b', name: 'B', description: '빠름' }] }])).options, expected);
+  assert.deepEqual(foldAll(emptyConversation(1), update(2, [{ configId: 'model', ...one, options: [{ groupId: 'g', name: 'G', options: [{ value: 'a', name: 'A' }, { value: 'b', name: 'B', description: '빠름' }] }] }])).options, expected);
 });

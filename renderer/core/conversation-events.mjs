@@ -11,15 +11,16 @@ const MAX_OUTPUT = 40000, MAX_UNKNOWN = 30;
  * @typedef {{ optionId?: string, action?: string, content?: Record<string, any> }} Choice
  * @typedef {{ id: string, allow: boolean, scope: string, label: string, ends?: boolean }} AskOption
  * @typedef {{ id: string, kind: string, label: string, required?: boolean, secret?: boolean, noteFor?: string, options?: { value: string, label: string, hint?: string, other?: boolean }[] }} AskField
- * @typedef {{ id: string, kind: 'approval'|'question', turn: number, toolId: string, blocking: boolean, status: 'open'|'answered'|'expired', choice: Choice|null, title: string, command: string, cwd: string, files: string[], diffs: Diff[], plan: string, options: AskOption[], fields: AskField[], at: number, closedAt: number }} Ask
- * @typedef {{ path: string, before: string|null, after: string }} Diff
+ * @typedef {{ id: string, kind: 'approval'|'question', turn: number, toolId: string, blocking: boolean, status: 'open'|'answered'|'expired', choice: Choice|null, title: string, reason: string, command: string, cwd: string, files: string[], diffs: Diff[], plan: string, options: AskOption[], fields: AskField[], at: number, closedAt: number }} Ask
+ * @typedef {{ path: string, change: string, before: string|null, after: string, patch: string }} Diff  내용은 앞뒤 글(before·after)이나 패치 글 가운데 하나로 온다
+ * @typedef {{ id: string, label: string, value: any, choices: { value: string, label: string, hint?: string }[] }} Option
  * @typedef {Record<string, any> & { type: string }} Item
- * @typedef {{ n: number, by: 'user'|'agent', promptId: any, startedAt: number, endedAt: number, cancelling: boolean, end: null|{ reason: string, by?: string, message?: string } }} Turn
- * @typedef {{ generation: number, link: 'on'|'off'|'lost', title: string, turn: Turn|null, items: Item[], asks: Ask[], plan: null|{ id: string, text: string, entries: any[] }, usage: any, unknown: Record<string, number> }} Conversation
+ * @typedef {{ n: number, by: 'user'|'agent', promptId: any, startedAt: number, endedAt: number, seen: boolean, cancelling: boolean, end: null|{ reason: string, by?: string, message?: string } }} Turn
+ * @typedef {{ generation: number, link: 'on'|'off'|'lost', title: string, turn: Turn|null, items: Item[], asks: Ask[], plan: null|{ id: string, text: string, entries: any[] }, usage: any, options: Option[], unknown: Record<string, number> }} Conversation
  */
 
 /** generation: 연결 번호. 다시 붙을 때마다 커진다. @returns {Conversation} */
-export const emptyConversation = (generation = 0) => ({ generation, link: 'on', title: '', turn: null, items: [], asks: [], plan: null, usage: null, unknown: {} });
+export const emptyConversation = (generation = 0) => ({ generation, link: 'on', title: '', turn: null, items: [], asks: [], plan: null, usage: null, options: [], unknown: {} });
 
 const running = state => Boolean(state.turn && !state.turn.end);
 const turnNo = state => state.turn?.n ?? 0;
@@ -35,7 +36,7 @@ const allowed = ask => ask.status === 'answered' && ask.options.some(o => o.id =
 function start(state, by, event) {
   // 앞 턴의 끝을 듣지 못했는데 새 턴이 열리면, 앞 턴은 끝을 모르는 채로 닫는다.
   const base = running(state) ? finish(state, { reason: 'replaced' }, event) : state;
-  return { ...base, turn: { n: turnNo(base) + 1, by, promptId: event.promptId ?? null, startedAt: time(event), endedAt: 0, cancelling: false, end: null } };
+  return { ...base, turn: { n: turnNo(base) + 1, by, promptId: event.promptId ?? null, startedAt: time(event), endedAt: 0, seen: by === 'agent', cancelling: false, end: null } };
 }
 /** 턴을 닫는다. 끝을 듣지 못한 도구는 '멈춤'이고, 턴을 붙잡고 있던 요청은 '만료'다. 멈추지 않는 질문은 끝난 뒤에도 답할 수 있어 남긴다. */
 function finish(state, end, event) {
@@ -51,16 +52,19 @@ function cancelledBy(state) {
   const last = state.asks.filter(ask => ask.turn === state.turn.n && ask.status === 'answered').at(-1);
   return last && rejected(last) ? 'denied' : 'agent';
 }
+const ending = (state, event) => event.reason === 'cancelled' ? { reason: 'cancelled', by: cancelledBy(state) } : { reason: event.reason ?? 'unknown', ...(event.message === undefined ? {} : { message: event.message }) };
+const seen = state => state.turn.seen ? state : { ...state, turn: { ...state.turn, seen: true } };
 // 우리 요청의 끝인가. 앞 요청의 늦은 끝은 버린다.
 const mine = (state, event) => running(state) && state.turn.by === 'user' && state.turn.promptId === (event.promptId ?? null);
 
 // 도구의 끝을 정한다. 허락을 받지 못한 도구는 돌지 않은 것이라 실패가 아니다.
-function toolStatus(state, event, before) {
+function toolStatus(state, event, old) {
+  const before = old.status, exit = event.exitCode === undefined ? old.exitCode : event.exitCode; // 끝 번호는 상태보다 먼저 올 수 있다. null은 번호 없이 멈춘 것.
   if (event.status === 'running') return before === 'running' ? 'running' : before;
   if (event.status !== 'failed') return event.status ?? before;
   const ask = state.asks.filter(item => item.toolId === event.toolId).at(-1);
   if (ask && rejected(ask)) return 'denied';
-  if ((ask && !allowed(ask)) || event.exitCode === null) return 'stopped';
+  if ((ask && !allowed(ask)) || exit === null) return 'stopped';
   return 'failed';
 }
 function foldTool(state, event) {
@@ -68,8 +72,8 @@ function foldTool(state, event) {
   if (at < 0 && state.asks.some(ask => ask.plan && ask.toolId === event.toolId)) return state; // 계획 승인의 결과. 승인 자리에 이미 보인다.
   /** @type {Item} */
   const old = at < 0 ? { type: 'tool', id: event.toolId, turn: turnNo(state), kind: 'other', title: '', command: '', cwd: '', files: [], diffs: [], output: '', cut: false, status: 'running', at: time(event), endedAt: 0 } : state.items[at];
-  const status = toolStatus(state, event, old.status);
-  const output = (event.output ?? old.output) + (event.append ?? '');
+  const status = toolStatus(state, event, old);
+  const output = ((event.output ?? old.output) + (event.append ?? '')).replace(/\r\n/g, '\n');
   const next = { ...old, ...defined({ kind: event.kind, title: event.title, command: event.command, cwd: event.cwd, files: event.files, diffs: event.diffs, exitCode: event.exitCode }),
     status, output: output.slice(-MAX_OUTPUT), cut: old.cut || output.length > MAX_OUTPUT, endedAt: status === 'running' ? 0 : old.endedAt || time(event) };
   return at < 0 ? push(state, next) : { ...state, items: swap(state.items, at, next) };
@@ -87,7 +91,7 @@ function foldAsk(state, event) {
   const base = question ? dropEcho(state, questionText(fields)) : state;
   /** @type {Ask} */
   const ask = { id: event.askId, kind: question ? 'question' : 'approval', turn: turnNo(state), toolId: event.toolId ?? '', blocking: !question || event.blocking !== false, status: 'open', choice: null,
-    title: event.title ?? event.message ?? '', command: event.command ?? '', cwd: event.cwd ?? '', files: event.files ?? [], diffs: event.diffs ?? [], plan: event.plan ?? '', options: event.options ?? [], fields, at: time(event), closedAt: 0 };
+    title: event.title ?? event.message ?? '', reason: event.reason ?? '', command: event.command ?? '', cwd: event.cwd ?? '', files: event.files ?? [], diffs: event.diffs ?? [], plan: event.plan ?? '', options: event.options ?? [], fields, at: time(event), closedAt: 0 };
   const shown = base.items.some(item => item.type === 'tool' && item.id === ask.toolId);
   return { ...(shown ? base : push(base, { type: 'ask', id: ask.id, turn: ask.turn, at: ask.at })), asks: [...base.asks, ask] };
 }
@@ -104,9 +108,12 @@ function keepable(ask, choice) {
 /** @type {Record<string, (state: any, event: any) => any>} */
 const FOLD = {
   prompt: (state, event) => push(start(state, 'user', event), { type: 'user', id: String(event.promptId ?? ''), text: event.text ?? '', turn: turnNo(state) + 1, at: time(event) }),
-  // 에이전트가 일하기 시작했거나 쉰다. 우리 요청은 그 요청의 끝(done·error)으로만 닫는다: 계획 승인처럼 쉰다고 알린 뒤에도 이어진다.
-  activity: (state, event) => event.active ? (running(state) ? state : start(state, 'agent', event))
+  // 에이전트가 일하기 시작했거나 쉰다(v1의 확장). 우리 요청은 그 요청의 끝(done·error)으로만 닫는다: 계획 승인처럼 쉰다고 알린 뒤에도 이어진다.
+  activity: (state, event) => event.active ? (running(state) ? seen(state) : start(state, 'agent', event))
     : running(state) && state.turn.by === 'agent' ? finish(state, event.failed ? { reason: 'failed' } : { reason: 'rest' }, event) : state,
+  // v2: 요청의 답은 '받았다'는 뜻이고, 끝은 idle로 온다. 받았다는 말을 듣기 전의 idle은 앞 턴의 것이다.
+  accepted: (state, event) => mine(state, event) ? seen(state) : state,
+  idle: (state, event) => running(state) && state.turn.seen ? finish(event.message ? dropEcho(state, event.message) : state, ending(state, event), event) : state,
   delta(state, event) {
     const type = event.thought ? 'thought' : 'agent', id = event.messageId ?? '', last = state.items.at(-1);
     if (last?.type === type && last.id === id && last.turn === turnNo(state)) return { ...state, items: swap(state.items, state.items.length - 1, { ...last, text: last.text + event.text }) };
@@ -126,11 +133,12 @@ const FOLD = {
     return at < 0 ? state : { ...state, items: swap(state.items, at, { ...state.items[at], steer: event.ok ? 'sent' : 'failed' }) };
   },
   cancel: state => running(state) ? { ...state, turn: { ...state.turn, cancelling: true } } : state,
-  done: (state, event) => mine(state, event) ? finish(state, event.reason === 'cancelled' ? { reason: 'cancelled', by: cancelledBy(state) } : { reason: event.reason ?? 'unknown' }, event) : state,
-  error: (state, event) => mine(state, event) ? finish(dropEcho(state, event.message ?? ''), { reason: event.reason ?? 'failed', message: event.message ?? '' }, event) : state,
+  done: (state, event) => mine(state, event) ? finish(state, ending(state, event), event) : state,
+  error: (state, event) => mine(state, event) ? finish(dropEcho(state, event.message ?? ''), ending(state, { reason: 'failed', message: '', ...event }), event) : state,
   plan: (state, event) => ({ ...state, plan: event.removed ? null : { id: event.planId ?? '', text: event.text ?? '', entries: event.entries ?? [] } }),
   usage: (state, event) => ({ ...state, usage: defined({ used: event.used, size: event.size, cost: event.cost }) }),
   title: (state, event) => ({ ...state, title: event.title }),
+  options: (state, event) => ({ ...state, options: event.options }),
   unknown(state, event) {
     const name = String(event.name ?? '');
     return Object.hasOwn(state.unknown, name) || Object.keys(state.unknown).length < MAX_UNKNOWN ? { ...state, unknown: { ...state.unknown, [name]: (state.unknown[name] ?? 0) + 1 } } : state;
@@ -190,20 +198,23 @@ export function askDetail(state, ask) {
     return { ...base, text, danger, complete, review, problem };
   }
   if (!files.length && !diffs.length) return { ...base, problem: '무엇을 허용하는지 읽지 못했습니다.' };
-  const known = diffs.length > 0 && files.every(file => diffs.some(diff => samePath(diff.path, file)));
+  const known = diffs.length > 0 && diffs.every(diff => diff.patch || diff.after || diff.before) && files.every(file => diffs.some(diff => samePath(diff.path, file)));
   return { ...base, text: (files.length ? files : diffs.map(diff => diff.path)).join('\n'), complete: known, review: !known || files.length > 1, problem: known ? '' : '어떻게 바꾸는지 변경 내용을 읽지 못했습니다.' };
 }
 
-/** 이 요청이 바꾼 파일. 끝난 도구만 친다. mayMiss: 명령도 돌아서 여기 없는 변경이 있을 수 있다. @param {Conversation} state */
+/**
+ * 이 요청이 바꾼 파일. 끝난 도구만 치고, 한 파일을 여러 번 고쳤으면 고친 차례대로 diffs에 담는다. mayMiss: 명령도 돌아서 여기 없는 변경이 있을 수 있다.
+ * @param {Conversation} state
+ */
 export function turnFiles(state, turn = turnNo(state)) {
-  /** @type {Map<string, Diff>} */
+  /** @type {Map<string, { path: string, change: string, diffs: Diff[] }>} */
   const files = new Map();
   const tools = state.items.filter(item => item.type === 'tool' && item.turn === turn);
   for (const diff of tools.filter(tool => tool.status === 'done').flatMap(tool => tool.diffs)) {
-    const key = diff.path.replace(/\\/g, '/').toLowerCase(), first = files.get(key);
-    files.set(key, { path: diff.path, before: first ? first.before : diff.before, after: diff.after });
+    const key = diff.path.replace(/\\/g, '/').toLowerCase(), old = files.get(key);
+    files.set(key, { path: diff.path, change: old?.change === 'add' && diff.change === 'edit' ? 'add' : diff.change, diffs: [...(old?.diffs ?? []), diff] });
   }
-  return { files: [...files.values()], mayMiss: tools.some(tool => !['edit', 'read', 'search', 'think'].includes(tool.kind) && !['denied'].includes(tool.status)) };
+  return { files: [...files.values()], mayMiss: tools.some(tool => !['edit', 'read', 'search', 'think'].includes(tool.kind) && tool.status !== 'denied') };
 }
 
 const ENDS = { end: 'done', rest: 'idle', cancelled: 'aborted', limit: 'failed', failed: 'failed', auth: 'auth', lost: 'disconnected', max: 'blocked', refusal: 'blocked' };

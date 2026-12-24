@@ -1,5 +1,6 @@
 {
  "from": "codex 0.180.0, codex-acp 2.18.0, 가짜 모델",
+ "acp": 1,
  "messages": [
   {"at":0,"out":true,"message":{"id":3,"method":"session/prompt","params":{"sessionId":"id1","prompt":[{"type":"text","text":"시험"}]}}},
   {"at":1544,"out":true,"message":{"id":4,"method":"_session/steering","params":{"sessionId":"id1","prompt":[{"type":"text","text":"이것도 해줘"}]}}},
