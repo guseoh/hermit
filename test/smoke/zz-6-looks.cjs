@@ -44,13 +44,28 @@ module.exports = async ({ evaluate, waitFor, shot, assert, sleep }) => {
       await sleep(150);
       await shot(`zz-6-${look}-${theme}`);
       const main = await lowContrast(surfaces);
+      // 그때그때 화면에 없을 수 있는 상태도 늘 잰다: 색이 깔린 패널 머리 셋, 지금 줄의 둘째 줄, 첫 프롬프트 대기 알림.
+      const states = { seen: 0, low: [] };
+      for (const kind of ['approval', 'input', 'failed']) {
+        await evaluate(`(() => { const probe = document.createElement('div'); probe.id = 'contrast-probe'; probe.style.cssText = 'position:fixed;top:0;left:0;z-index:9;width:700px';
+          probe.innerHTML = '<div class="pane-head" data-width="l" data-kind="${kind}"><span class="ph-branch">가지</span><span class="ph-text">하는 일</span><button class="ph-model"><span class="ph-model-name">모델</span><span class="ph-effort">높음</span><span class="ph-pending">예약</span></button><button class="ph-context">42%</button></div>'
+            + '<div class="terminal-pane"><div class="shell-start-banner"><span>첫 프롬프트 대기</span><button class="shell-start-btn">기다리기</button><button class="shell-start-btn primary">새 셸</button></div></div>';
+          document.body.append(probe);
+          const row = document.createElement('div'); row.id = 'contrast-row'; row.className = 'sn-row'; row.dataset.current = 'true'; row.dataset.state = '${kind === 'failed' ? 'failed' : 'waiting'}';
+          row.innerHTML = '<button class="sn-row-main"><span class="sn-body"><span class="sn-name">이름</span><span class="sn-now">하는 일</span></span><span class="sn-when">2분 전</span></button>';
+          document.querySelector('#side-next .sn-card').append(row); return 0; })()`);
+        const got = await lowContrast('#contrast-probe, #contrast-row');
+        await evaluate(`document.getElementById('contrast-probe').remove(); document.getElementById('contrast-row').remove(); 0`);
+        states.seen += got.seen;
+        states.low.push(...got.low);
+      }
       await evaluate(`hermitControl.open({ view: 'runs' }); 0`);
       await sleep(250);
       const control = await lowContrast('#control-overlay');
       assert.equal(await evaluate('document.querySelectorAll("#control-overlay .orch-preset-card").length'), 0, '실행 기록에는 순서 설명을 두지 않는다');
       await shot(`zz-6-${look}-${theme}-runs`);
       await evaluate(`hermitControl.close(); openAppSettings(); hermitSettingsHub.selectPage('look'); 0`);
-      for (const [name, result] of Object.entries({ settings, compose, main, control })) {
+      for (const [name, result] of Object.entries({ settings, compose, main, states, control })) {
         assert.ok(result.seen > 0, `${name}: 잰 글자가 없다`);
         for (const line of result.low) failures.push(`${look}/${theme}/${name} ${line}`);
       }
