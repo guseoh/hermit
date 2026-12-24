@@ -61,7 +61,7 @@
 
 <!-- call-map:begin (scripts/call-map.cjs가 생성 · 손으로 고치지 않는다) -->
 
-### IPC 채널 283개
+### IPC 채널 284개
 
 |채널|종류|preload API|메인 처리|메인 발신|렌더러 호출처|
 |---|---|---|---|---|---|
@@ -109,6 +109,7 @@
 |`claude-usage-scan`|invoke|claudeUsageScan|main/ipc/claude-usage.cjs|—|renderer/views/agent-usage.mjs|
 |`clipboard-read`|invoke|readClipboard|main.cjs|—|renderer/core/chat-bridge.mjs, renderer/core/terminal-config.mjs|
 |`close-terminal`|invoke|close|main.cjs|—|renderer.js|
+|`close-terminal-confirmed`|invoke|closeConfirmed|main.cjs|—|renderer/views/area-view.mjs|
 |`close-to-tray`|invoke|setCloseToTray|main.cjs|—|renderer/workspace/menus.js|
 |`codex-models`|invoke|codexModels|main.cjs|—|—|
 |`codex-rate-limits`|event|onCodexRateLimits|—|main.cjs|—|

@@ -236,6 +236,13 @@ function releaseTerminal(id,session,state,exitCode) {
 function close(id) {
   sessions.get(id)?.lease.dispose();
 }
+// 닫고, 프로세스가 끝난 것까지 확인한다(터미널의 대화를 채팅이 이어받을 때). 5초 안에 확인하지 못하면 false.
+async function closeConfirmed(id) {
+  const session = sessions.get(id);
+  close(id);
+  for (let left = 100; left > 0 && session && sessions.get(id) === session; left--) await new Promise(resolve => setTimeout(resolve, 50));
+  return !session || sessions.get(id) !== session;
+}
 
 // Windows 알림(토스트)은 앱 사용자 모델 ID가 있어야 개발 실행(electron.exe)에서도 뜬다.
 // 개발 실행은 다른 ID를 쓴다. 같은 ID면 작업 표시줄이 설치본과 개발 실행을 한 앱으로 묶어, 고정한 Hermit이
@@ -1312,6 +1319,7 @@ app.whenReady().then(() => {
   handle('runs-list', () => runs?.list() ?? []);
   handle('resize', (id, cols, rows) => writableTerminal(id)?.resize(cols, rows));
   handle('close-terminal', close);
+  handle('close-terminal-confirmed', closeConfirmed);
   handle('copy', text => clipboard.writeText(text));
   handle('clipboard-read', () => clipboard.readText());
   handle('save', async text => {

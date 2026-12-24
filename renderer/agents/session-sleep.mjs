@@ -10,12 +10,12 @@ const isVisible = pane => pane.tab.workArea ? pane.tab.workArea.current === pane
 
 // 이어 열 수 있다고 확인한 대화: 대화 기록에서 읽었거나, 훅이 알려 준 번호로 턴을 한 번 이상 끝낸 것.
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-function conversationOf(pane) {
+export function conversationOf(pane) {
   const run = pane.runId ? liveRuns.get(pane.runId) : null;
   return window.verifiedSessionId(pane) || (run?.agent === pane.launcher && run.turns?.length && uuid.test(run.session ?? '') ? run.session : null);
 }
 
-function factsOf(pane) {
+export function factsOf(pane) {
   const item = window.paneItem(pane), task = pane.tab?.task ?? null;
   if (!item) return null;
   return {
