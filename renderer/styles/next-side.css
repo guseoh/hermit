@@ -96,7 +96,7 @@
 #side-next .sn-row[data-shape=selected] .sn-when { margin-top: 0; }
 #side-next .sn-row:is([data-current], [data-shape=selected], :hover) .sn-when { color: var(--ink-secondary); }
 /* 고른 줄은 바탕이 짙어 밝은 화면에서 한 단계 진한 글자를 쓴다. */
-#side-next .sn-row[data-current] .sn-when { color: color-mix(in srgb, var(--ink-primary) 80%, transparent); }
+#side-next .sn-row[data-current] :is(.sn-when, .sn-now, .sn-meta) { color: color-mix(in srgb, var(--ink-primary) 80%, transparent); }
 #side-next .sn-meta { display: flex; gap: 9px; overflow: hidden; color: var(--ink-muted); font-size: var(--text-3xs); line-height: 13px; white-space: nowrap; }
 #side-next .sn-meta [data-tone=done] { color: var(--state-done); }
 #side-next .sn-meta [data-tone=failed] { color: var(--state-failed); }

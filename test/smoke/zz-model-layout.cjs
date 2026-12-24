@@ -1,6 +1,9 @@
 // Real Chromium pointer and keyboard events. Fixture panes never run an agent.
-module.exports=async({evaluate,command,assert,fixtures,sleep})=>{
+module.exports=async({ui,evaluate,command,assert,fixtures,sleep})=>{
   const cwd=JSON.stringify(fixtures[0].cwd);
+  // 새 화면은 칸이 480px보다 좁으면 모델 단추를 ⋯ 메뉴로 옮긴다. 단추를 재는 시험이므로 창을 넓힌다.
+  if(ui.next)await command('Emulation.setDeviceMetricsOverride',{width:2200,height:1000,deviceScaleFactor:1,mobile:false});
+  const host=ui.model.host('__layoutPane'),trigger=ui.model.trigger,popover=ui.model.pop;
   const prior=await evaluate(`(async()=>{
     const s=hermitAgentStrip,d=hermitComposerDock;
     const prior=[s.isEnabled(),d.isOpen()];
@@ -28,14 +31,14 @@ module.exports=async({evaluate,command,assert,fixtures,sleep})=>{
           const cache=hermitComposerBar.capsCache;
           window.__layoutBefore=cache.get(provider);
           cache.set(provider,{model:{supported:true},effort:{supported:true,values:['low','medium','high']}});
-          hermitAgentStrip.syncPane(p);
+          ${ui.model.sync('p')};
           await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
-          return __layoutCheck(p.section.querySelector('.agent-strip-model'));
+          return __layoutCheck(${host}.querySelector('${trigger}'));
         })()`);
         assert.ok(target.ok,label+' trigger '+JSON.stringify(target));
         for(const type of ['mousePressed','mouseReleased'])await command('Input.dispatchMouseEvent',{type,x:target.x,y:target.y,button:'left',clickCount:1});
         const checks=await evaluate(`(()=>{
-          const pop=__layoutPane.section.querySelector('.agent-strip-popover');
+          const pop=${host}.querySelector('${popover}');
           pop.querySelector('.cmp-model-toggle').click();
           const controls=[...pop.querySelectorAll('.cmp-pop-row,.cmp-effort-btn:not(.cmp-effort-seg>[data-effort=default]),.cmp-effort-reset')];
           return [pop.matches(':popover-open'),!!pop.querySelector('.cmp-effort-btn'),controls.filter(el=>{
@@ -47,12 +50,12 @@ module.exports=async({evaluate,command,assert,fixtures,sleep})=>{
           for(const type of ['keyDown','keyUp']) await command('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
         };
         await escape();
-        assert.ok(await evaluate('__layoutPane.section.querySelector(".cmp-model-toggle") === document.activeElement'),label+' collapse');
+        assert.ok(await evaluate(`${host}.querySelector(".cmp-model-toggle") === document.activeElement`),label+' collapse');
         await escape();
         assert.ok(await evaluate(`(()=>{
           const p=__layoutPane,cache=hermitComposerBar.capsCache;
           if(__layoutBefore)cache.set(p.agentName,__layoutBefore);else cache.delete(p.agentName);
-          return p.section.querySelector('.agent-strip-popover').hidden&&document.activeElement===p.section.querySelector('.agent-strip-model');
+          return ${host}.querySelector('${popover}').hidden&&document.activeElement===${host}.querySelector('${trigger}');
         })()`),label+' Escape');
       }
       if(['right','down'].includes(layout)) await evaluate('closePane(__layoutPane,{confirm:false})');
@@ -64,5 +67,6 @@ module.exports=async({evaluate,command,assert,fixtures,sleep})=>{
       await closePane(__layoutBase,{confirm:false});
       delete window.__layoutBase;delete window.__layoutCheck;delete window.__layoutPane;delete window.__layoutBefore;
     })()`);
+    if(ui.next)await command('Emulation.clearDeviceMetricsOverride',{});
   }
 };

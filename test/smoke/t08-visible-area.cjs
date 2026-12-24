@@ -1,6 +1,6 @@
 // T08: 메뉴의 사용 가능 영역(창 − 상태 표시줄)과 실제 클릭 대상. 작은 화면·DPI 배율·분할 화면에서
 // 문맥 메뉴(아래 끝·위 끝, 항목이 많아 넘치는 경우)와 작성창 모델 메뉴의 모든 항목이 상태 표시줄과 겹치지 않고 눌린다.
-module.exports = async ({ command, evaluate, assert, fixtures, sleep }) => {
+module.exports = async ({ ui, command, evaluate, assert, fixtures, sleep }) => {
   const cwd = JSON.stringify(fixtures[0].cwd);
   await evaluate(`window.__vis=${require('../visible-control.cjs')}; true`);
   const metrics = (width, height, scale) => command('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false });
@@ -49,12 +49,12 @@ module.exports = async ({ command, evaluate, assert, fixtures, sleep }) => {
       hermitSessions.setForTest(pane.id,{provider:'codex',model:'gpt-5.4'});
       const cache=hermitComposerBar.capsCache, before=cache.get('codex');
       cache.set('codex',{model:{supported:true},effort:{supported:true,values:['low','medium','high']}});
-      hermitAgentStrip.syncPane(pane);
+      ${ui.model.sync('pane')};
       await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
-      const trigger=pane.section.querySelector('.agent-strip-model');
-      trigger.click();
+      // 새 화면의 좁은 칸은 모델 단추를 ⋯ 메뉴로 옮긴다. 그 메뉴가 부르는 길로 연다.
+      if(${ui.next}) hermitPaneHead.openModel(pane.tab.workArea); else pane.section.querySelector('.agent-strip-model').click();
       await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
-      const pop=pane.section.querySelector('.agent-strip-popover');
+      const pop=${ui.model.host('pane')}.querySelector('${ui.model.pop}');
       pop.querySelector('.cmp-model-toggle').click();
       const open=pop.matches(':popover-open');
       const bad=[...pop.querySelectorAll('.cmp-pop-row,.cmp-effort-btn:not(.cmp-effort-seg>[data-effort=default]),.cmp-effort-reset')].filter(el=>{el.scrollIntoView({block:'nearest'});return !__vis(el).ok;}).map(el=>el.textContent);

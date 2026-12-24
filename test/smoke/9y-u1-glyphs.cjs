@@ -1,8 +1,8 @@
 // U1 스모크: 상태 아이콘(9종)·에이전트 타일(.agent-tile)·절전 위젯 3상태 및 메뉴·흑백 구분 확인.
-module.exports = async ({ evaluate, waitFor, sleep, shot, assert }) => {
+module.exports = async ({ ui, evaluate, waitFor, sleep, shot, assert }) => {
   // 1) 에이전트 타일과 상태 SVG 확인 + running은 회전하지 않음 확인
   assert.equal(await evaluate('typeof window.hermitGlyphs?.stateIconSvg === "function" && typeof window.hermitGlyphs?.agentTile === "function"'), true);
-  assert.ok(await evaluate('!!document.querySelector("#terminal-rows .agent-tile")'), '왼쪽 목록에 agentTile 렌더링');
+  assert.ok(await evaluate(`!!${ui.listEl}.querySelector('.agent-tile')`), '왼쪽 목록에 agentTile 렌더링');
   const runningAnim = await evaluate(`(() => {
     const svg = window.hermitGlyphs.stateIconSvg('running');
     document.body.append(svg);

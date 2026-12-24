@@ -1,6 +1,6 @@
 // 상태 표시 기본 버그(Task 00) 스모크 검증:
 // 훅이 알린 실패(tuiState 'failed')가 목록·보드에 실패로 보이고, 보드의 경과 시간이 1초마다 갱신된다.
-module.exports = async ({ evaluate, waitFor, sleep, assert, shot, fixtures }) => {
+module.exports = async ({ ui, evaluate, waitFor, sleep, assert, shot, fixtures }) => {
   const id = JSON.stringify(fixtures[0].id);
   const task = 'tasks.find(t => t.id === ' + id + ')';
   const setState = patch => evaluate(`(() => {
@@ -30,13 +30,15 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, shot, fixtures }) =>
     await shot('b7-sessions-board');
 
     // 왼쪽 터미널 목록: 그 터미널 줄의 기호·글자가 즉시 실패로 바뀌고, 줄은 제자리에 있다(F-22: 만든 순서로 고정).
-    const order = () => evaluate('[...byId("terminal-rows").querySelectorAll("[data-terminal-row]")].map(n => n.dataset.terminalRow)');
+    const order = () => evaluate(`[...${ui.listEl}.querySelectorAll("[data-terminal-row]")].map(n => n.dataset.terminalRow)`);
     const orderBefore = await order();
     await evaluate('(() => { tasksSidebar(); return true; })()');
     const rowId = await evaluate('terminalItems().find(item => item.task?.id === ' + id + ')?.id');
-    const row = 'byId("terminal-rows").querySelector("[data-terminal-row=" + JSON.stringify(' + JSON.stringify(rowId) + ') + "]")';
+    const row = ui.row(rowId);
     // 글자는 실패 종류에 따라 더 구체적일 수 있다(T05·T06: 시험 고정물의 에이전트 CLI가 없으면 '시작 실패'가 앞선다).
-    const [rowState, glyph, label] = await evaluate('[' + row + '.dataset.state, ' + row + '.querySelector(".terminal-glyph").textContent, ' + row + '.querySelector(".terminal-status").textContent]');
+    const [rowState, glyph, label] = await evaluate(ui.next
+      ? `[${row}.dataset.state, ${row}.querySelector('.sn-when svg.status-svg-failed') ? '✗' : '', ${row}.querySelector('.sn-when').title]`
+      : '[' + row + '.dataset.state, ' + row + '.querySelector(".terminal-glyph").textContent, ' + row + '.querySelector(".terminal-status").textContent]');
     assert.deepEqual([rowState, glyph], ['failed', '✗']);
     assert.match(label, /실패$/);
     await sleep(1000);

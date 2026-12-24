@@ -1,18 +1,19 @@
 // 오케스트레이션(5단계): 탭 하나에서 구성·실행 목록, 검증 단계(실행 프로필)·실패 뒤 다시 실행, 같은 폴더 중복 시작 막기,
 // 저장·복원, 왼쪽 목록 묶음 머리줄과 현황판 카드의 승인 단추.
-module.exports = async ({ evaluate, command, waitFor, shot, assert, fixtures, sleep, fs, path }) => {
+module.exports = async ({ ui, evaluate, command, waitFor, shot, assert, fixtures, sleep, fs, path }) => {
   const repo = fixtures[1].cwd;
   const task = fixtures[1];
   const assertOrchAligned = async label => {
     const rects = await evaluate(`(() => {
       const inner = document.querySelector('.orchestration .orch-inner');
-      const title = inner?.querySelector('.orch-top h2');
+      // 새 화면은 제목이 관제 머리에 있어 첫 칸을 기준으로 본다.
+      const title = inner?.querySelector(${ui.next ? `':scope > .orch-runs > *'` : `'.orch-top h2'`});
       const targets = [
         inner?.querySelector('.orch-compose'),
-        ...[...(inner?.querySelectorAll('.orch-runs > .orch-empty, .orch-runs > .orch-run, .orch-runs > .orch-preset-grid, .orch-runs > .orch-past-list') ?? [])]
+        ...[...(inner?.querySelectorAll('.orch-runs > .orch-empty, .orch-runs > .orch-welcome-text, .orch-runs > .orch-welcome-links, .orch-runs > .orch-run, .orch-runs > .orch-preset-grid, .orch-runs > .orch-past-list') ?? [])]
       ].filter(Boolean);
       const sectionLefts = [...(inner?.querySelectorAll(':scope > header, :scope > section') ?? [])]
-        .filter(n => !n.classList.contains('orch-compose'))
+        .filter(n => !n.classList.contains('orch-compose') && n.getClientRects().length)
         .map(n => Math.round(n.getBoundingClientRect().left));
       return {
         hasInner: Boolean(inner),
@@ -52,7 +53,15 @@ module.exports = async ({ evaluate, command, waitFor, shot, assert, fixtures, sl
 
   // O3: 실행이 없으면 두 줄 설명과 프리셋 카드. 카드를 누르면 그 프리셋으로 구성 화면이 미리 채워져 열린다.
   const welcomeCards = await evaluate('[...document.querySelectorAll(".orch-welcome .orch-preset-card")].map(card => card.dataset.preset)');
-  if (welcomeCards.length) {
+  if (ui.next) {
+    // 새 화면의 빈 목록은 카드 대신 '여러 단계로 시키기' 창으로 가는 단추 하나다.
+    assert.deepEqual(welcomeCards, []);
+    if (await evaluate('!!document.querySelector(".orch-welcome")')) {
+      await evaluate('document.querySelector(".orch-welcome .orch-welcome-link").click(); 0');
+      await waitFor(() => evaluate('hermitCompose.isOpen()'), 'compose from empty list');
+      await evaluate('hermitCompose.close(); 0');
+    }
+  } else if (welcomeCards.length) {
     assert.ok(welcomeCards.includes('implement-review-verify') && welcomeCards.includes('lead'), JSON.stringify(welcomeCards));
     assert.equal(await evaluate('document.querySelectorAll(".orch-welcome .orch-welcome-text").length'), 2);
     await evaluate('document.querySelector(".orch-preset-card[data-preset=implement-review-verify]").click(); 0');
@@ -62,6 +71,50 @@ module.exports = async ({ evaluate, command, waitFor, shot, assert, fixtures, sl
     assert.equal(await evaluate('!!document.querySelector(".orch-welcome")'), false, '구성 중에는 빈 상태 안내를 숨긴다');
   }
 
+  if (ui.next) {
+    // 구성(새 화면): 창 하나에서 방식을 고르고, 단계 카드를 눌러 같은 편집기로 고친다.
+    const win = 'document.getElementById("compose-window")';
+    await evaluate(`openOrchestration({ compose: true, cwd: ${JSON.stringify(repo)} }); 0`);
+    await waitFor(() => evaluate(`!!${win}?.querySelector('.cp-goal')`), 'compose window');
+    await waitFor(() => evaluate(`document.activeElement?.classList.contains('cp-goal')`), 'goal focused');
+    assert.equal(await evaluate(`${win}.querySelector('.cp-folder').value`), repo);
+    const titles = () => evaluate(`[...${win}.querySelectorAll('.cp-step strong')].map(n => n.textContent)`);
+    const before = await titles();
+    assert.equal(before.length, 3, '실행 프로필이 있으면 검증까지 세 단계');
+    assert.match(await evaluate(`${win}.querySelectorAll('.cp-step')[2].querySelector('.cp-step-sub').textContent`), /^exit 0$/);
+    assert.deepEqual(await evaluate(`[...${win}.querySelectorAll('.cp-link')].map(n => n.textContent)`), ['승인', '승인'], '승인 지점 2개');
+    assert.equal(await evaluate(`${win}.querySelectorAll('.cp-editor').length`), 0, '단계는 눌러야 편집한다');
+    // 검증 단계는 이 폴더의 실행 프로필을 고른다.
+    await evaluate(`${win}.querySelectorAll('.cp-step')[2].click(); 0`);
+    await waitFor(() => evaluate(`${win}.querySelector(".cp-editor .orch-step[data-kind=verify] select[aria-label$='실행 프로필']")?.value === '통과 시험'`), 'verify profile');
+    await evaluate(`${win}.querySelectorAll('.cp-step')[0].click(); 0`);
+    await waitFor(() => evaluate(`!!${win}.querySelector(".cp-editor .orch-step[data-index='0'] textarea")`), 'step editor with prompt');
+    await evaluate(`${win}.querySelector(".orch-step[data-index='0'] .orch-step-title").dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true })); 0`);
+    await waitFor(async () => JSON.stringify(await titles()) === JSON.stringify([before[1], before[0], before[2]]), 'Alt+Down moves step');
+    await waitFor(() => evaluate(`document.activeElement?.closest('.orch-step')?.dataset.index === '1'`), 'focus follows moved step');
+    await evaluate(`${win}.querySelector(".orch-step[data-index='1'] .orch-step-title").dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true })); 0`);
+    await waitFor(async () => JSON.stringify(await titles()) === JSON.stringify(before), 'Alt+Up restores order');
+    await evaluate(`(() => { ${win}.querySelector(".orch-step[data-index='0'] .orch-step-agent").click();
+      [...contextMenu.querySelectorAll('button')].find(b => b.textContent === '모델·추론…').click(); return 0; })()`);
+    await waitFor(() => evaluate(`!!${win}.querySelector(".orch-step[data-index='0'] .orch-model-popover:not([hidden]) .cmp-pop-row")`), 'step model popover');
+    const picked = await evaluate(`(() => {
+      const model = (hermitAgents.visibleModels?.('claude') ?? hermitAgents.models('claude')).find(m => m.id);
+      [...${win}.querySelectorAll('.orch-model-popover .cmp-pop-row')].find(r => r.querySelector('strong')?.textContent === model.label).click();
+      return hermitAgents.displayModel('claude', model.id) || model.id;
+    })()`);
+    await waitFor(() => evaluate(`${win}.querySelector('.cp-step .cp-step-sub').textContent === ${JSON.stringify('Claude, ' + picked)}`), 'step card shows picked model');
+    const over = await evaluate(`(() => { const card = ${win}.querySelector('.cp-card'); return [card.scrollWidth, card.clientWidth]; })()`);
+    assert.ok(over[0] <= over[1] + 1, '구성 창 가로 넘침: ' + JSON.stringify(over));
+    await shot('9n-orchestration-compose');
+    // 할 일을 적지 않으면 시작하지 않고 까닭을 말한다.
+    const runsBefore = await evaluate('hermitOrchestrator.getRuns().length');
+    await evaluate(`(() => { const goal = ${win}.querySelector('.cp-goal'); goal.value = ''; goal.dispatchEvent(new Event('input')); ${win}.querySelector('.cp-start').click(); return 0; })()`);
+    await waitFor(() => evaluate(`${win}.querySelector('.cp-feedback').textContent === '무엇을 할지 적으세요.'`), 'goal required');
+    assert.equal(await evaluate('hermitOrchestrator.getRuns().length'), runsBefore);
+    await evaluate(`${win}.querySelector('.cp-card').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); 0`);
+    await waitFor(() => evaluate('!hermitCompose.isOpen()'), 'Esc closes compose');
+    await evaluate('openOrchestration(); 0');
+  } else {
   // 구성: 검증 단계가 있는 프리셋은 이 폴더의 실행 프로필을 고른다.
   await evaluate(`openOrchestration({ compose: true, cwd: ${JSON.stringify(repo)} }); 0`);
   await waitFor(() => evaluate('!!document.querySelector(".orchestration .orch-compose")'), 'composer open');
@@ -106,6 +159,7 @@ module.exports = async ({ evaluate, command, waitFor, shot, assert, fixtures, sl
   assert.ok(composeOverflow.scroll <= composeOverflow.client + 1, '구성 화면 가로 넘침: ' + JSON.stringify(composeOverflow));
   await assertOrchAligned('구성 열림');
   await shot('9n-orchestration-compose');
+  }
 
   // 검증만 있는 파이프라인: 통과하면 완료, 저장소에 남는다.
   const run = id => `hermitOrchestrator.getRuns().find(r => r.id === ${JSON.stringify(id)})`;
@@ -157,10 +211,19 @@ module.exports = async ({ evaluate, command, waitFor, shot, assert, fixtures, sl
       { title: "리뷰", kind: "agent", provider: "codex", status: "pending" }] }).then(() => hermitOrchestrator.restore()).then(() => true)`);
   await waitFor(() => evaluate(`!!${run(savedId)}`), 'restored run');
   await evaluate('tasksSidebar(); 0');
+  await ui.showLeft();
   const group = `document.querySelector('[data-pipeline-group="${savedId}"]')`;
   await waitFor(() => evaluate(`!!${group}?.querySelector('[data-terminal-row="' + ${JSON.stringify(task.id)} + '"], [data-terminal-row]')`), 'sidebar pipeline group');
+  if (ui.next) {
+    assert.equal(await evaluate(`${group}.querySelector('.sn-steps > span').textContent`), '2/2 리뷰 승인 대기');
+    // 다음 동작은 맨 위 '기다리는 일' 줄의 주 단추다.
+    const need = `document.querySelector('.sn-need-row[data-key^="flow:${savedId}"]')`;
+    await waitFor(() => evaluate(`!!${need}`), 'need row');
+    assert.equal(await evaluate(`${need}.querySelector('.nx-btn.primary').textContent`), '다음: 리뷰(Codex) 시작');
+  } else {
   assert.match(await evaluate(`${group}.querySelector(".terminal-group-status").textContent`), /^2\/2 · 승인 대기$/);
   assert.match(await evaluate(`${group}.querySelector(".terminal-group-action").textContent`), /^다음: 리뷰\(Codex\) 시작$/);
+  }
   await shot('9n-sidebar-group');
 
   await evaluate('openAgentsBoard(); renderAgentsBoard(); 0');
@@ -198,7 +261,8 @@ module.exports = async ({ evaluate, command, waitFor, shot, assert, fixtures, sl
 
   // O8: 왼쪽 묶음 머리는 카드와 같은 상태 아이콘. 카드 읽기 이름은 "상태, 이름, 다음 동작"이고 J/K로 옮기고
   // Enter는 주 동작, '.'은 ⋯ 메뉴. (Enter는 실제로 승인하지 않게 주 동작 단추에 가기 전에 붙잡아 기록만 한다.)
-  assert.equal(await evaluate(`${group}.querySelector(".terminal-group-head .state-glyph")?.dataset.state`), 'approval', '왼쪽 묶음 머리 아이콘');
+  if (ui.next) assert.equal(await evaluate(`${group}.dataset.state`), 'waiting', '왼쪽 묶음 상태');
+  else assert.equal(await evaluate(`${group}.querySelector(".terminal-group-head .state-glyph")?.dataset.state`), 'approval', '왼쪽 묶음 머리 아이콘');
   const keyCheck = await evaluate(`(async () => {
     const tick = () => new Promise(resolve => requestAnimationFrame(() => resolve()));
     const key = (target, k) => target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
@@ -229,7 +293,7 @@ module.exports = async ({ evaluate, command, waitFor, shot, assert, fixtures, sl
   assert.equal(keyCheck.menuOpen, true, "'.'은 ⋯ 메뉴");
 
   // O6: 흐름 4개는 오케스트레이션 머리줄에 없고, 터미널 메뉴(탭·왼쪽 행·실행 줄)와 팔레트(대상 고르기)에 있다.
-  assert.equal(await evaluate(`[...document.querySelectorAll('.orch-top button')].map(b => b.textContent).join('|')`), '새 실행 ▾');
+  if (!ui.next) assert.equal(await evaluate(`[...document.querySelectorAll('.orch-top button')].map(b => b.textContent).join('|')`), '새 실행 ▾');
   const flowCheck = await evaluate(`(() => {
     const task = findTaskById(${JSON.stringify(task.id)});
     const tab = sessionTabs.get(task.id);
@@ -315,6 +379,8 @@ module.exports = async ({ evaluate, command, waitFor, shot, assert, fixtures, sl
       return true; })()`);
   }
   await evaluate(`hermitOrchestrator.removeRun(${JSON.stringify(parallelId)}); 0`);
+  if (ui.next) await evaluate('hermitControl.close(); 0');
+  await ui.hideLeft();
   await evaluate('tasksSidebar(); 0');
   await waitFor(() => evaluate(`!${group}`), 'group gone');
   await sleep(200);

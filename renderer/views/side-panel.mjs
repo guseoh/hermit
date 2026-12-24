@@ -578,6 +578,20 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     morphChildren(chip, [icon(tone === 'waiting' ? 'shield-alert' : 'alert'), el('span', {}, text), keys ? el('kbd', {}, keys) : null].filter(Boolean));
   }
 
+  // 탭이나 칸을 바꾸면 다음 정기 그리기(0.5초 넘게 걸린다)를 기다리지 않고 그 프레임에 지금 줄을 옮긴다.
+  let shownPane = null, shownTab = null, selectionFrame = 0;
+  document.addEventListener('hermit-selection', () => {
+    const pane = currentPane() ?? null, tab = workAreaFor()?.current ?? null;
+    if (!window.hermitUi?.isNext() || (pane === shownPane && tab === shownTab)) return;
+    shownPane = pane;
+    shownTab = tab;
+    cancelAnimationFrame(selectionFrame);
+    selectionFrame = requestAnimationFrame(() => {
+      render(terminalItemsNow);
+      list.querySelector('.sn-row[data-current=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
+  });
+
   // ── 누름 ──────────────────────────────────────────────────────────────
   function go(item) {
     goToTerminal(item);
@@ -697,6 +711,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   list.addEventListener('keydown', event => {
     if (event.altKey && event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) { if (reorderByKey(event.target, event.key === 'ArrowDown')) event.preventDefault(); return; }
     if (event.key === 'F2') { const line = event.target.closest('.sn-row'); const entry = rows.get(line?.dataset.key); if (entry?.item && !entry.item.isChat) { event.preventDefault(); editInline(nameEl(line), name => entry.item.task ? renameTask(entry.item.task, name) : renameTab(entry.item.tab, name)); } return; }
+    // 줄에서 Space는 지금 화면을 카드로 본다(Enter는 그 터미널로 이동).
+    if (event.key === ' ' && event.target.matches('.sn-row-main')) {
+      const item = rows.get(event.target.closest('.sn-row')?.dataset.key)?.item;
+      if (item?.pane && window.hermitPeek) { event.preventDefault(); if (!event.repeat) window.hermitPeek.open(item, event.target); return; }
+    }
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) || event.altKey || event.ctrlKey || event.target.matches('input')) return;
     const buttons = [...list.querySelectorAll('.sn-row-main, .sn-head-main, .sn-fold')].filter(node => node.offsetParent);
     const at = buttons.indexOf(event.target.closest('.sn-row-main, .sn-head-main, .sn-fold'));

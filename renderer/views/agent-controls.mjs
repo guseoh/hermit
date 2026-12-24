@@ -1,5 +1,5 @@
 // 터미널 하나의 모델·강도·권한을 읽고 바꾸는 조작. 패널 머리와 이전 화면의 실행 줄이 함께 쓴다. 화면은 그리지 않는다.
-import { openPermissionMenu } from './composer-bar.mjs';
+import { effortShortLabel, isModelMismatch, openPermissionMenu } from './composer-bar.mjs';
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const changed = pane => document.dispatchEvent(new CustomEvent('hermit-agent-config', { detail: { pane } }));
@@ -73,7 +73,20 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     });
   }
 
+  // 고른 모델이 아직 도는 프로그램에 적용되지 않았으면 그 말(적용 중·예약·다음 시작 때 적용). 적용됐으면 null.
+  function pendingNote(pane, ctx = buildContext(pane)) {
+    if (ctx.switchStatus) return ctx.switchStatus;
+    const { provider } = ctx, owner = pane.tab?.task ?? pane;
+    const kept = owner.modelReservation?.provider === provider && (owner !== pane || owner.modelReservation.runId === pane.runId) ? owner.modelReservation : null;
+    if (kept && (kept.model || kept.effort)) {
+      const parts = [kept.model && (window.hermitAgents?.displayModel?.(provider, kept.model) || kept.model), kept.effort && effortShortLabel(kept.effort)];
+      return { text: '예약 · ' + parts.filter(Boolean).join(' · '), kind: 'info', openModel: true };
+    }
+    return isModelMismatch(provider, ctx.model, ctx.session?.model) ? { text: '다음 시작 때 적용', kind: 'info', openModel: true } : null;
+  }
+
   window.hermitAgentControls = {
+    pendingNote,
     resolveProvider,
     applyConfigPatch,
     buildContext,

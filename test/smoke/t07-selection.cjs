@@ -1,6 +1,6 @@
 // T07: 화면 선택과 입력 대상 분리. 13개 탭(2,000줄 버퍼 포함)에서 100회 전환 불일치 0·선택 표시 p95 50ms,
 // 13번째 행 가시성, 문서 탭에서 터미널 강조 해제(마지막 터미널은 남음), 분할 패인 포커스, 고정 리뷰 독립.
-module.exports = async ({ command, evaluate, waitFor, sleep, assert, fixtures }) => {
+module.exports = async ({ ui, command, evaluate, waitFor, sleep, assert, fixtures }) => {
   const dir = fixtures[1].cwd;
   await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   try {
@@ -21,7 +21,7 @@ module.exports = async ({ command, evaluate, waitFor, sleep, assert, fixtures })
           const p=__sel[(i+${n}*10+12)%13],start=performance.now();
           selectTab(p.tab,false);
           await new Promise(requestAnimationFrame);
-          const rows=[...byId('terminal-rows').querySelectorAll('[data-current=true]')].map(r=>r.dataset.terminalRow);
+          const rows=[...${ui.listEl}.querySelectorAll('[data-current=true]')].map(r=>r.dataset.terminalRow);
           const s=hermitSelection.get();
           if(rows.length!==1||rows[0]!==p.id||currentPane()!==p||s.currentTerminal!==p.id||s.input.paneId!==p.id) throw Error('selection mismatch '+i+' '+JSON.stringify([rows,s]));
           times.push(performance.now()-start);
@@ -65,7 +65,7 @@ module.exports = async ({ command, evaluate, waitFor, sleep, assert, fixtures })
     }
     // 2) 13번째 행: 목록 밖에 있어도 선택하면 보이는 범위로.
     const visible = await evaluate(`(async()=>{
-      const host=byId('terminal-rows'); host.scrollTop=0;
+      const host=${ui.listEl}; host.scrollTop=0;
       const p=__sel[12]; selectTab(p.tab,false);
       await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame);
       const row=host.querySelector('[data-terminal-row="'+CSS.escape(p.id)+'"]');
@@ -82,8 +82,8 @@ module.exports = async ({ command, evaluate, waitFor, sleep, assert, fixtures })
       newNote(workAreaFor()); await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame);
       syncSelectedTerminal();
       const s=hermitSelection.get();
-      return { rows: byId('terminal-rows').querySelectorAll('[data-current=true]').length, view: s.view?.kind, last: s.lastTerminal===last.id, input: s.input.kind,
-        ok: hermitSelectionModel.highlightConsistent(s,[...byId('terminal-rows').querySelectorAll('[data-current=true]')].map(r=>r.dataset.terminalRow)) };
+      return { rows: ${ui.listEl}.querySelectorAll('[data-current=true]').length, view: s.view?.kind, last: s.lastTerminal===last.id, input: s.input.kind,
+        ok: hermitSelectionModel.highlightConsistent(s,[...${ui.listEl}.querySelectorAll('[data-current=true]')].map(r=>r.dataset.terminalRow)) };
     })()`);
     console.log('T07 doc', JSON.stringify(doc));
     assert.deepEqual(doc, { rows: 0, view: 'document', last: true, input: 'editor', ok: true });
@@ -95,9 +95,9 @@ module.exports = async ({ command, evaluate, waitFor, sleep, assert, fixtures })
       window.__selSplit=b;
       for(let i=0;i<80 && !(b?.running && b?.atPrompt);i++) await new Promise(r=>setTimeout(r,100));
       activateWorkAreaTab(a.tab,true); await new Promise(requestAnimationFrame);
-      const first=[hermitSelection.get().input.paneId===a.id, byId('terminal-rows').querySelector('[data-current=true]')?.dataset.terminalRow===a.id];
+      const first=[hermitSelection.get().input.paneId===a.id, ${ui.listEl}.querySelector('[data-current=true]')?.dataset.terminalRow===a.id];
       activateWorkAreaTab(b.tab,true); await new Promise(requestAnimationFrame);
-      const second=[hermitSelection.get().input.paneId===b.id, byId('terminal-rows').querySelector('[data-current=true]')?.dataset.terminalRow===b.id];
+      const second=[hermitSelection.get().input.paneId===b.id, ${ui.listEl}.querySelector('[data-current=true]')?.dataset.terminalRow===b.id];
       hermitReviewPin.toggle(a);
       selectTab(__sel[7].tab,false); await new Promise(requestAnimationFrame);
       const pinned=[hermitSelection.get().pinned===a.id, hermitSelection.get().currentTerminal===__sel[7].id];
@@ -107,9 +107,12 @@ module.exports = async ({ command, evaluate, waitFor, sleep, assert, fixtures })
     console.log('T07 split', JSON.stringify(split));
     assert.deepEqual(split, { first: [true, true], second: [true, true], pinned: [true, true] });
     // 4-1) 위치 글리프: 목록을 그릴 때 패널 위치를 강제로 재지 않는다(ResizeObserver로 캐시). 분할 비율만 바꿔도 글리프가 따라 바뀌어야 한다.
+    await ui.showLeft();
     const loc = await evaluate(`(async()=>{
       const b=window.__selSplit, split=b.tab.workArea.panel.closest('.workspace-split');
-      const width=()=>byId('terminal-rows').querySelector('[data-terminal-row="'+CSS.escape(b.id)+'"] .terminal-loc-glyph rect.loc-cell-target')?.getAttribute('width')??null;
+      // 새 화면은 줄마다 그리던 위치 대신 왼쪽 아래 분할 지도 하나에 그린다.
+      const width=()=>${ui.next} ? document.querySelectorAll('#side-next .sn-map-cell')[leaves().indexOf(b.tab.workArea.panel)]?.offsetWidth??null
+        : ${ui.listEl}.querySelector('[data-terminal-row="'+CSS.escape(b.id)+'"] .terminal-loc-glyph rect.loc-cell-target')?.getAttribute('width')??null;
       tasksSidebar();
       const before=width();
       split.style.setProperty('--panel-ratio','25%');

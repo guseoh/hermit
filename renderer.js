@@ -1726,7 +1726,7 @@ window.hermitServiceLive = (() => {
 // (예전 3차 분석 B1의 알림 방식은 Charcoal 재설계의 배너로 바뀌었는데, 옛 함수가 같은 이름으로 남아 있었다.)
 window.hermitShellStart = { showMs: 300, slowMs: 3000, stuckMs: 10000 };
 
-async function openPane(tab, cwd, launcher, executable, session) {
+async function openPane(tab, cwd, launcher, executable, session, behind = false) {
   const openedAt=performance.now();
   const openedWallAt=Date.now();
   // 다시 붙을 서비스 터미널: 탭의 첫 패인만(분할로 더한 패인은 새로 띄운다).
@@ -1867,7 +1867,12 @@ async function openPane(tab, cwd, launcher, executable, session) {
     }
   });
 
-  selectPane(pane, true);
+  if (behind) {
+    // 뒤에서 여는 작업(다음 단계의 자동 시작 등): 보던 화면과 입력 중인 터미널을 그대로 두고, 크기는 그 칸에 보이는 터미널과 맞춘다.
+    tab.activePane = pane;
+    const seen = tab.workArea.current;
+    if (seen?.panes?.length === 1 && seen.activePane) terminal.resize(seen.activePane.terminal.cols, seen.activePane.terminal.rows);
+  } else selectPane(pane, true);
   fitPane(pane);
   scheduleFit();
   pane.host.hermitPane = pane;
@@ -1992,7 +1997,8 @@ function openTab(group, cwd = group.path, launcher = 'shell', executable, sessio
     byId('terminals').append(host);
   }
   if (activate) selectTab(tab);
-  return openPane(tab, cwd, launcher, executable, session);
+  const behind = !activate && Boolean(tab.task && area?.current && area.current !== tab);
+  return openPane(tab, cwd, launcher, executable, session, behind);
 }
 
 function terminalFolderKey(path) {
@@ -2967,15 +2973,17 @@ function toggleNextPanel(id, collapsed) {
   else setPanelOverlay(id);
 }
 document.addEventListener('keydown', event => {
-  // 터미널이 Esc를 먼저 삼키므로 내려가는 길에 잡는다. 글을 고치는 칸과 그 위에 뜬 스크래치 창에서는 그쪽의 Esc가 먼저다.
-  if (event.key !== 'Escape' || !panelOverlay || document.querySelector('dialog[open], :popover-open') || event.target.closest?.('.inline-title, #floating-terminal') || (event.target.matches?.('input, textarea:not(.xterm-helper-textarea)') && event.target.value)) return;
+  // 터미널이 Esc를 먼저 삼키므로 내려가는 길에 잡는다. 글을 고치는 칸과 그 위에 뜬 스크래치 창·미리보기 카드에서는 그쪽의 Esc가 먼저다.
+  if (event.key !== 'Escape' || !panelOverlay || document.querySelector('dialog[open], :popover-open') || event.target.closest?.('.inline-title, #floating-terminal, .peek-card') || (event.target.matches?.('input, textarea:not(.xterm-helper-textarea)') && event.target.value)) return;
   event.preventDefault();
   event.stopPropagation();
+  // 겹친 결과 패널에서 고르는 중이면 패널을 닫기 전에 고르기부터 끝낸다. 그대로 닫으면 고른 것이 보이지 않게 남는다.
+  if (panelOverlay === 'results-panel' && resultSelectMode) return setResultSelecting(false);
   setPanelOverlay(null);
   currentPane()?.terminal?.focus();
 }, true);
 document.addEventListener('pointerdown', event => {
-  if (!panelOverlay || event.target.closest('#' + panelOverlay + ', #window-bar, #right-dock-rail, dialog, [popover], .toast-host, #toasts')) return;
+  if (!panelOverlay || event.target.closest('#' + panelOverlay + ', #window-bar, #right-dock-rail, dialog, [popover], .peek-card, .toast-host, #toasts')) return;
   setPanelOverlay(null);
 }, true);
 window.openPanelOverlay = id => toggleNextPanel(id, false);

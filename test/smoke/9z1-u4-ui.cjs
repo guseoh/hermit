@@ -1,6 +1,6 @@
 // U4 UI 스모크 및 캡처 시나리오:
 // 채팅 작업 블록/바닥 줄, 컴포저 바(채팅·터미널·셸 숨김), 모델·세션 팝오버, 오른쪽 패널(결과/변경/고정), 좁은 폭(<400px / <260px).
-module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fs, path, fixtures }) => {
+module.exports = async ({ ui, evaluate, waitFor, sleep, shot, assert, fs, path, fixtures }) => {
   // 1) 채팅 탭: 사용자 입력 띠, 작업 블록(펼침/오류 끝 8줄/접힘), 턴 바닥 줄, 공용 컴포저 바, 모델·세션 팝오버
   await evaluate(`(() => {
     const cwd = ${JSON.stringify(fixtures[1].cwd)};
@@ -123,12 +123,14 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fs, path, fixt
     return true;
   })()`);
   // 셸 재설계(shell.css)에서 오른쪽 탭 줄은 보조 막대 높이(--subbar-h)를 따른다.
-  assert.equal(await evaluate('Math.round(document.querySelector("#results-panel .review-tabs").getBoundingClientRect().height) === Math.round(parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--subbar-h")))'), true, '통합 탭 줄 높이는 --subbar-h');
+  assert.equal(await evaluate('Math.round(document.querySelector("#results-panel .review-tabs").getBoundingClientRect().height) === Math.round(parseFloat(getComputedStyle(document.documentElement).getPropertyValue("' + (ui.next ? '--review-tabs-h' : '--subbar-h') + '")))'), true, '통합 탭 줄 높이는 --subbar-h');
+  await ui.showRecords();
   assert.equal(await evaluate('!!document.querySelector("#commands .result-card[data-status=failed] [data-send-to-agent=true]")'), true, '실패 카드에 에이전트 보내기 버튼 표시');
 
   // 패인 고정 확인
-  await evaluate('document.querySelector("#review-task-header .review-pin-btn").click(); true');
-  assert.ok(await evaluate('document.querySelector("#review-task-header .review-follow-state")?.textContent.startsWith("고정됨: #")'), '고정 문구 표시');
+  await evaluate(`document.querySelector("#review-task-header ${ui.next ? '.review-target-pin' : '.review-pin-btn'}").click(); true`);
+  assert.ok(await evaluate(ui.next ? '/^고정 · #\\d+$/.test(document.querySelector("#review-task-header .review-target-pick small")?.textContent) && document.querySelector(".review-target-pin").textContent === "고정 해제"'
+    : 'document.querySelector("#review-task-header .review-follow-state")?.textContent.startsWith("고정됨: #")'), '고정 문구 표시');
   await shot('u4-right-panel-results');
 
   // 좁은 폭(<320px)에서는 탭 이름을 숨기고 아이콘만 보인다(dock-rail.mjs 이름 모드). 그래서 탭 줄이 넘치지 않는다.

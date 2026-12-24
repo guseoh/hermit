@@ -1,9 +1,19 @@
 // E1 스모크: 에이전트 실행 줄(패인 아래 24px 상시 표시, 셸 숨김, 컴포저 열림 시 중복 없음, 2분할 잘림 없음).
-module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) => {
+module.exports = async ({ ui, command, evaluate, waitFor, sleep, shot, assert, fixtures }) => {
   const createdPaneIds = [];
   const cwd = fixtures[0].cwd;
   const prevEnabled = await evaluate('window.hermitAgentStrip?.isEnabled?.() ?? true');
   const prevComposerOpen = await evaluate('window.hermitComposerDock?.isOpen?.() ?? false');
+
+  // 새 화면은 실행 줄 대신 패널 머리(32px) 하나가 상태·모델·컨텍스트를 보인다. 같은 값과 같은 창을 그 자리에서 본다.
+  const headOf = id => `panes.get(${JSON.stringify(id)}).tab.workArea.panel.querySelector('.pane-head')`;
+  const readHead = id => evaluate(`(() => { hermitPaneHead.sync(panes.get(${JSON.stringify(id)}).tab.workArea); const head = ${headOf(id)}, shown = node => Boolean(node?.getClientRects().length); const model = head.querySelector('.ph-model'), context = head.querySelector('.ph-context');
+    return { height: Math.round(head.getBoundingClientRect().height), kind: head.dataset.kind, model: shown(model) ? model.querySelector('.ph-model-name').textContent : null, effort: model.querySelector('.ph-effort').textContent,
+      context: shown(context) ? context.textContent.trim() : null, level: context.dataset.level ?? '', title: context.title, overflow: Math.max(0, head.scrollWidth - head.clientWidth) }; })()`);
+  const modelButton = id => `${ui.model.host(`panes.get(${JSON.stringify(id)})`)}.querySelector('${ui.model.trigger}')`;
+  const modelPop = id => `${ui.model.host(`panes.get(${JSON.stringify(id)})`)}.querySelector('${ui.model.pop}')`;
+  const contextButton = id => ui.next ? `${headOf(id)}.querySelector('.ph-context')` : `document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(id)} + '"] .agent-strip-ctx')`;
+  if (ui.next) await command('Emulation.setDeviceMetricsOverride', { width: 2600, height: 1000, deviceScaleFactor: 1, mobile: false });
 
   try {
     await evaluate('window.hermitComposerDock?.setOpen?.(false); window.hermitAgentStrip?.setEnabled?.(true); true');
@@ -15,7 +25,11 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
     })()`);
     if (shellPaneId) createdPaneIds.push(shellPaneId);
     await sleep(150);
-    assert.deepEqual(
+    if (ui.next) {
+      const shell = await readHead(shellPaneId);
+      assert.deepEqual([shell.model, shell.context, shell.overflow], [null, null, 0], '셸에는 모델·컨텍스트가 없다');
+      assert.equal(await evaluate('[...document.querySelectorAll(".agent-strip")].some(node => node.getClientRects().length)'), false, '실행 줄은 새 화면에 없다');
+    } else assert.deepEqual(
       await evaluate(`(() => { const s = document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(shellPaneId)} + '"]');
         return { hidden: s?.hidden, mode: s?.dataset.mode, agentPart: s?.querySelector('.agent-strip-left')?.hidden ?? true }; })()`),
       { hidden: false, mode: 'shell', agentPart: true },
@@ -62,6 +76,13 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
         overflow: Math.max(0, s.scrollWidth - s.clientWidth)
       };
     })()`);
+    if (ui.next) {
+      const head = await readHead(shellPaneId);
+      assert.deepEqual([head.kind, head.model, head.effort, head.level, head.overflow], ['working', 'Opus 5.5', '매우 높음', 'ok', 0], JSON.stringify(head));
+      assert.match(head.context, /42%/);
+      assert.match(head.title, /84,000.*200,000/, '자세한 수는 말풍선에: ' + head.title);
+      assert.ok([32, 30].includes(head.height), '머리 높이: ' + head.height);
+    } else {
     assert.equal(claudeInfo.hidden, false, 'E1: 에이전트 패인에 실행 줄 표시');
     // 실행 줄은 24px이다(workspace.css .agent-strip, 2026-12-22).
     assert.equal(claudeInfo.height, 24, 'E1: 높이 24px');
@@ -73,13 +94,13 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
     assert.match(claudeInfo.usageTitle, /구독 요금제와 무관/);
     assert.equal(claudeInfo.hasStateIcon, true, 'E1: 줄 맨 앞 B1 상태 아이콘');
     assert.equal(claudeInfo.overflow, 0, 'E1: 가로 넘침 없음');
+    }
 
     await shot('e1-agent-strip');
     const draftCheck = await evaluate(`(() => {
       const p = panes.get(${JSON.stringify(shellPaneId)});
-      const s = p.section.querySelector('.agent-strip');
-      s.querySelector('.agent-strip-model').click();
-      const pop = s.querySelector('.agent-strip-popover');
+      ${modelButton(shellPaneId)}.click();
+      const pop = ${modelPop(shellPaneId)};
       pop.querySelector('.cmp-model-toggle').click();
       const row = [...pop.querySelectorAll('.cmp-pop-row')].find(b=>b.dataset.modelId==='sonnet');
       row?.click();
@@ -88,10 +109,11 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
     })()`);
     assert.deepEqual(draftCheck,[true,'opus',true,true]);
     await shot('t15-model-draft');
-    await evaluate("document.querySelector('.agent-strip-popover:popover-open .cmp-model-actions button').click(); true");
+    await evaluate(`document.querySelector('${ui.model.pop}:popover-open .cmp-model-actions button').click(); true`);
 
     // 넓은 폭(>= 420px) 확인을 위해 잠시 패널을 최대화해 전체 항목(권한·84k/200k·턴/입출력/어림값) 표시와 넘침 없음 확인
     await evaluate('if (leaves().length > 1) toggleMaximizedPanel(workAreaFor().panel); true');
+    if (!ui.next) {
     // 폭 판정은 ResizeObserver → rAF 뒤에 바뀐다. 정해진 시간 대신 바뀔 때까지 기다린다.
     await waitFor(() => evaluate(`document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(shellPaneId)} + '"]')?.dataset.narrow === 'false'`), 'wide strip');
     const wideCheck = await evaluate(`(() => {
@@ -108,6 +130,7 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
     assert.equal(wideCheck.usageVisible, true);
     assert.equal(wideCheck.permVisible, true);
     assert.equal(wideCheck.overflow, 0, 'E1: 넓은 폭에서도 가로 넘침 없음');
+    }
     await shot('e1-agent-strip-wide');
     await evaluate('(() => { const zoomedPanel = leaves().find(panel => panel.dataset.maximized); if (zoomedPanel) toggleMaximizedPanel(zoomedPanel); true })()');
     await sleep(120);
@@ -122,7 +145,7 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
       return true;
     })()`);
     assert.equal(
-      await evaluate(`document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(shellPaneId)} + '"] .agent-strip-ctx')?.dataset.level`),
+      ui.next ? (await readHead(shellPaneId)).level : await evaluate(`${contextButton(shellPaneId)}?.dataset.level`),
       'crit',
       'E1: 90% 이상 컨텍스트 위험 표시'
     );
@@ -135,32 +158,32 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
       true,
       'E1: 컴포저 열림 시 실행 줄 숨김(줄 하나만 표시)'
     );
+    if (ui.next) assert.equal((await readHead(shellPaneId)).kind, 'working', '작성창을 열어도 패널 머리는 그대로다');
     await evaluate('window.hermitComposerDock?.setOpen?.(false); true');
     await sleep(100);
     assert.equal(
       await evaluate(`document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(shellPaneId)} + '"]')?.hidden`),
-      false,
+      ui.next,
       'E1: 컴포저 닫힘 시 실행 줄 복원'
     );
 
     // 5) 사용량 칩 클릭 시 세션 팝오버 열림, 모델 칩 클릭 시 모델·추론 팝오버 열림
-    await evaluate(`document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(shellPaneId)} + '"] .agent-strip-model').click(); true`);
+    await evaluate(`${modelButton(shellPaneId)}.click(); true`);
     assert.equal(
-      await evaluate(`!document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(shellPaneId)} + '"] .agent-strip-popover').hidden`),
+      await evaluate(`!${modelPop(shellPaneId)}.hidden`),
       true,
       'E1: 모델 칩 클릭으로 공용 모델·추론 팝오버 열림'
     );
     assert.equal(await evaluate(`(() => {
-      const panel = panes.get(${JSON.stringify(shellPaneId)}).section;
-      const pop = panel.querySelector('.agent-strip-popover');
+      const pop = ${modelPop(shellPaneId)};
       pop.querySelector('.cmp-model-toggle').click();
       const first = pop.querySelector('[data-model-id]:enabled');
       first.scrollIntoView({block:'nearest'});
       const r = first.getBoundingClientRect();
       return pop.matches(':popover-open') && first.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
     })()`), true, '모델 메뉴 첫 항목이 실제로 클릭 가능하다');
-    await evaluate(`document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(shellPaneId)} + '"] .agent-strip-model').click(); true`);
-    await evaluate(`document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(shellPaneId)} + '"] .agent-strip-ctx').click(); true`);
+    await evaluate(`${modelButton(shellPaneId)}.click(); true`);
+    await evaluate(`${contextButton(shellPaneId)}.click(); true`);
     assert.equal(await evaluate('!byId("session-info-popover").hidden'), true, 'E1: 컨텍스트 클릭 시 세션 팝오버 열림');
     await evaluate('window.hermitSessionPopover?.close?.(); true');
 
@@ -187,7 +210,8 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
         concurrentOtherSession: true,
         modelSwitches: [{ from: 'claude-sonnet-5-5', model: 'claude-opus-5-5', at: Date.now() - 5 * 60000 }]
       });
-      document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(shellPaneId)} + '"] .agent-strip-ctx').click();
+      if (${ui.next}) hermitPaneHead.sync(p.tab.workArea);
+      ${contextButton(shellPaneId)}.click();
       return true;
     })()`);
     const e4PopText = await evaluate('byId("session-info-popover")?.textContent || ""');
@@ -230,10 +254,15 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
         s2CtxLevel: s2?.querySelector('.agent-strip-ctx')?.dataset.level || ''
       };
     })()`);
+    if (ui.next) {
+      const [left, right] = [await readHead(shellPaneId), await readHead(splitPaneId)];
+      assert.deepEqual([left.overflow, right.overflow, right.model, right.level], [0, 0, 'GPT-5.4', 'warn'], JSON.stringify([left, right]));
+    } else {
     assert.equal(splitCheck.s1Over, 0, 'E1: 분할 왼쪽 패인 잘림 없음');
     assert.equal(splitCheck.s2Over, 0, 'E1: 분할 오른쪽 패인 잘림 없음');
     assert.match(splitCheck.s2Model, /GPT-5\.4.*높음/);
     assert.equal(splitCheck.s2CtxLevel, 'warn');
+    }
 
     await shot('e1-agent-strip-split');
 
@@ -246,12 +275,11 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
         const before = cache.get(provider);
         cache.set(provider,{model:{supported:true},effort:{supported:true,values}});
         try {
-          const strip = [...document.querySelectorAll('.agent-strip')].find(s=>s.dataset.paneId===String(p.id));
-          window.hermitAgentStrip.syncPane(p);
-          strip.querySelector('.agent-strip-model').click();
-          const pop = strip.querySelector('.agent-strip-popover');
+          ${ui.model.sync('p')};
+          ${modelButton(splitPaneId)}.click();
+          const pop = ${modelPop(splitPaneId)};
           const effort = pop.querySelector('[data-effort=medium]');
-          if (!effort) return [provider,strip.dataset.provider,pop.hidden,pop.innerText.slice(0,240)];
+          if (!effort) return [provider,pop.hidden,pop.innerText.slice(0,240)];
           effort.click();
           const options = pop.querySelectorAll('.cmp-effort-btn').length;
           const buttons = [...pop.querySelectorAll('.cmp-model-actions button')];
@@ -277,7 +305,7 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
       window.hermitAgentStrip?.syncPane?.(p);
       return true;
     })()`);
-    const agyUsage = await evaluate(`document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(splitPaneId)} + '"] .agent-strip-usage')?.getClientRects().length`);
+    const agyUsage = ui.next ? Number((await readHead(splitPaneId)).context !== null) : await evaluate(`document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(splitPaneId)} + '"] .agent-strip-usage')?.getClientRects().length`);
     assert.equal(agyUsage, 0, 'E1: agy 사용량 단추는 보이지 않는다');
 
     await checkEffort('agy');
@@ -322,6 +350,7 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
     assert.equal(await evaluate(`document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(shellPaneId)} + '"]')?.hidden`), true);
     await evaluate('window.hermitAgentStrip?.setEnabled?.(true); true');
   } finally {
+    if (ui.next) await command('Emulation.clearDeviceMetricsOverride', {}).catch(() => {});
     await evaluate(`(async () => {
       window.hermitSessionPopover?.close?.();
       window.hermitAgentStrip?.setEnabled?.(${JSON.stringify(prevEnabled)});

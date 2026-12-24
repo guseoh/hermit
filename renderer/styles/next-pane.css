@@ -89,6 +89,8 @@
 :root[data-ui=next] .workspace-split .workspace-panel[data-focused=true] { border-color: transparent; }
 :root[data-ui=next] .pane-head:is([data-kind=approval], [data-kind=input]) { background: var(--wait-bg); box-shadow: inset 0 2px 0 var(--state-waiting); }
 :root[data-ui=next] .pane-head[data-kind=failed] { background: var(--fail-bg); box-shadow: inset 0 2px 0 var(--state-failed); }
+/* 색이 깔린 머리에서는 흐린 글자가 밝은 화면에서 4.5:1에 못 미친다. 한 단계 진하게 쓴다. */
+:root[data-ui=next] .pane-head:is([data-kind=approval], [data-kind=input], [data-kind=failed]) { --ink-secondary: color-mix(in srgb, var(--ink-primary) 80%, transparent); --ink-muted: var(--ink-secondary); }
 :root[data-ui=next] .pane-head[data-merged=true] { flex: 0 1 auto; height: calc(var(--header-h) - 6px); max-width: 70%; border: 0; border-radius: 6px; -webkit-app-region: no-drag; }
 :root[data-ui=next] .pane-head[data-merged=true]:not([data-kind=approval], [data-kind=input], [data-kind=failed]) { background: transparent; }
 :root[data-ui=next] .pane-head[data-merged=true] > :is(.ph-mark, .ph-name, .ph-branch) { display: none; }
@@ -112,6 +114,9 @@
 .pane-head .ph-model-name { min-width: 0; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
 .pane-head .ph-effort:empty { display: none; }
 .pane-head .ph-effort { color: var(--ink-muted); }
+.pane-head .ph-pending { min-width: 0; max-width: 150px; overflow: hidden; text-overflow: ellipsis; color: var(--ink-muted); }
+.pane-head .ph-pending[hidden] { display: none; }
+.pane-head .ph-pending[data-kind=warn] { color: var(--state-waiting); }
 .pane-head .ph-model .workbench-icon { width: 10px; height: 10px; }
 .pane-head .ph-context { display: inline-flex; align-items: center; gap: 5px; flex: none; height: 24px; min-height: 24px; padding: 0 5px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-secondary); box-shadow: none; font-size: var(--text-2xs); font-weight: 400; font-variant-numeric: tabular-nums; }
 .pane-head .ph-context i { width: 28px; height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--ink-secondary) var(--used, 0%), var(--surface-active) 0); }

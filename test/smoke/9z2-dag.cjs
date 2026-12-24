@@ -3,7 +3,7 @@
 // 에이전트 CLI는 뜨지 않으므로(없는 실행 파일) 노드 완료는 작업 세션의 Stop 훅과 같은 hermit-agent-hook 이벤트로 흉내 낸다.
 const { execFileSync } = require('node:child_process');
 
-module.exports = async ({ evaluate, waitFor, assert, fs, path, profile }) => {
+module.exports = async ({ ui, evaluate, waitFor, assert, fs, path, profile }) => {
   const repo = path.join(profile, 'dag-repo');
   fs.mkdirSync(repo, { recursive: true });
   const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
@@ -39,9 +39,10 @@ module.exports = async ({ evaluate, waitFor, assert, fs, path, profile }) => {
   const banner = nodeId => `taskSessionInfo(${node(nodeId)}.taskId).pane.host.previousElementSibling`;
   await waitFor(() => evaluate(`${banner('a')}?.classList.contains('dag-thread-banner') === true`), 'thread banner');
   assert.match(await evaluate(`${banner('a')}.textContent`), /스레드 1\/3 · A/);
-  const group = `document.querySelector('.dag-group[data-pipeline-group="' + ${id} + '"]')`;
-  await waitFor(() => evaluate(`${group}?.querySelectorAll('.terminal-row').length === 2`), 'left dag group with two threads');
-  assert.match(await evaluate(`${group}.querySelector('.terminal-group-status').textContent`), /노드 0\/3 · 실행 2/);
+  const group = `document.querySelector('${ui.next ? '#side-next .sn-run' : '.dag-group'}[data-pipeline-group="' + ${id} + '"]')`;
+  await waitFor(() => evaluate(`${group}?.querySelectorAll('${ui.next ? '.sn-stage[data-terminal-row]' : '.terminal-row'}').length === 2`), 'left dag group with two threads');
+  if (ui.next) assert.match(await evaluate(`${group}.querySelector('.sn-steps').textContent`), /1\/3 A/, '몇 번째 단계인지');
+  else assert.match(await evaluate(`${group}.querySelector('.terminal-group-status').textContent`), /노드 0\/3 · 실행 2/);
   await evaluate(`hermitDagView.show(${id}); true`);
   const dagCard = `document.querySelector('.dag-run[data-run-id="' + ${id} + '"]')`;
   // O4: 같은 실행 카드 형식. 단마다 칩을 묶고 단 사이에 →.
@@ -49,6 +50,9 @@ module.exports = async ({ evaluate, waitFor, assert, fs, path, profile }) => {
   assert.deepEqual(await evaluate(`[...${dagCard}.querySelectorAll('.run-chip')].map(n => n.dataset.nodeId)`), ['a', 'b', 'c']);
   assert.equal(await evaluate(`${dagCard}.querySelectorAll('.run-card-arrow').length`), 1);
   assert.equal(await evaluate(`${dagCard}.querySelector('.run-card-kind').textContent`), '리드 계획');
+
+  // 다음 노드가 저절로 시작돼도 보던 화면(실행 카드)과 포커스는 그대로다.
+  await evaluate('window.__dagSeen = workAreaFor().current; 0');
 
   // a: 커밋하고 끝.
   const aDir = await write('a', 'a/x.txt', 'a\n');
@@ -69,6 +73,10 @@ module.exports = async ({ evaluate, waitFor, assert, fs, path, profile }) => {
 
   // c: a·b 결과가 합쳐진 worktree. 범위 밖(README.md)도 바꿔 막힘 → 받아들이기 → 완료.
   await waitFor(() => evaluate(`!!${node('c')}.taskId`), 'c launched', 60000);
+  assert.equal(await evaluate('workAreaFor().current === window.__dagSeen'), true, '저절로 시작한 노드가 보던 탭을 바꾸지 않는다');
+  if (ui.next) assert.equal(await evaluate('hermitControl.isOpen()'), true, '저절로 시작한 노드가 보던 관제를 닫지 않는다');
+  assert.ok(await evaluate(`(() => { const { tab, pane } = taskSessionInfo(${node('c')}.taskId); const seen = tab.workArea.current?.activePane;
+    return tab.host.hidden && pane.terminal.cols > 20 && (!seen || tab.workArea.current.panes.length > 1 || pane.terminal.cols === seen.terminal.cols); })()`), '뒤에서 연 터미널도 그 칸의 크기로 시작한다');
   const cDir = await evaluate(`${node('c')}.worktreePath`);
   assert.ok(fs.existsSync(path.join(cDir, 'a', 'x.txt')) && fs.existsSync(path.join(cDir, 'b', 'x.txt')), 'c worktree에 a·b 결과가 있다');
   await write('c', 'c/x.txt', 'c\n');

@@ -200,6 +200,7 @@ function goTo() {
   const item = itemFor(open.id);
   close(false);
   if (item && typeof goToTerminal === 'function') goToTerminal(item);
+  if (document.body.dataset.overlay === 'left') window.closePanelOverlay?.();
 }
 
 // 원래 포커스로 돌아간다. 왼쪽 목록은 출력이 바뀌면 행을 새로 그리므로 끊긴 단추면 같은 터미널의 새 행을 찾는다.
@@ -212,7 +213,7 @@ function close(restore = true) {
   document.removeEventListener('pointerdown', outside, true);
   if (!restore) return;
   const target = returnFocus?.isConnected ? returnFocus
-    : document.querySelector('[data-terminal-row="' + CSS.escape(id) + '"] .terminal-row-main');
+    : document.querySelector('[data-terminal-row="' + CSS.escape(id) + '"] :is(.terminal-row-main, .sn-row-main)');
   target?.focus({ preventScroll: true });
 }
 

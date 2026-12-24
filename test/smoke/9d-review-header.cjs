@@ -1,7 +1,7 @@
 // 오른쪽 패널 머리줄(설계 §3.6): 지금 포커스한 터미널 한 줄(기호 · 에이전트 · 프로젝트 · 브랜치)과 ⋯ 메뉴.
 // 검증 결과는 있을 때만 둘째 줄에 보인다. 메뉴의 '새 노트'로 만든 노트는 처음 저장할 때 작업에 연결된다.
 // 글자 탭(결과·변경·파일·검색·PR)이고, 결과의 기본 범위는 현재 터미널, 선택 막대는 고를 때만 보인다.
-module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, fixtures }) => {
+module.exports = async ({ ui, evaluate, waitFor, shot, assert, fs, path, fixtures }) => {
   const os = require('node:os');
   const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-header-notes-'));
   const task = 'tasks.find(t => t.id === ' + JSON.stringify(fixtures[1].id) + ')';
@@ -25,7 +25,12 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, fixtures })
       window.hermitReviewHeader.render(); return true; })()`);
     const expected = await evaluate(`(() => { const item = terminalItems().find(i => i.task === ${task}); return [hermitTerminalModel.agentLabel(item.agent), [item.project, item.branch].filter(Boolean).join(" · ")]; })()`);
     // 이름 칸은 '에이전트 · 탭 이름'(예: claude · Claude sample)이다. 에이전트로 시작하는지와 프로젝트·브랜치를 본다.
-    await waitFor(async () => {
+    if (ui.next) await waitFor(async () => {
+      // 새 화면의 대상 줄은 이름과 브랜치만 적는다(에이전트는 마크로 보인다).
+      const [name, note, title, branch] = await evaluate(`(() => { const item = terminalItems().find(i => i.task === ${task}); return [${header}.querySelector('.review-target-pick strong')?.textContent, ${header}.querySelector('.review-target-pick small')?.textContent ?? '', hermitSidePanel.title(item), item.branch ?? '']; })()`);
+      return name === title && note === branch;
+    }, '대상 줄이 지금 터미널을 따라간다');
+    else await waitFor(async () => {
       const [name, branch] = await evaluate(`[${header}.querySelector(".review-task-name")?.textContent ?? "", ${header}.querySelector(".review-task-branch")?.textContent]`);
       return (name === expected[0] || name.startsWith(expected[0] + ' · ')) && branch === expected[1];
     }, 'header follows terminal');
@@ -42,10 +47,13 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, fixtures })
       all[terminalFolderKey(${task}.cwd)] = [{ id: "smoke", name: "스모크 검사", command: "Write-Output ok" }];
       localStorage.setItem(runProfilesKey, JSON.stringify(all)); return true; })()`);
     await choose('검증 실행');
-    await waitFor(() => evaluate(header + '.querySelector(".review-task-verification")?.textContent.startsWith("검증 · 스모크 검사 · ")'), 'verification shown');
+    // 새 화면은 검증 결과를 머리줄 대신 실행 탭의 '병합까지'에 둔다.
+    const verified = ui.next ? '[...document.querySelectorAll("#results-panel .rp-line")].find(line => line.textContent.includes("스모크 검사"))?.querySelector("[title]")' : header + '.querySelector(".review-task-verification")';
+    if (ui.next) await evaluate('setReview("execution"); true');
+    await waitFor(() => evaluate(verified + '?.textContent.startsWith("검증 · 스모크 검사 · ")'), 'verification shown');
     const recorded = await evaluate(task + '.verification');
     assert.ok(['통과', '실패', '판정 불가'].includes(recorded.result), JSON.stringify(recorded));
-    assert.match(await evaluate(header + '.querySelector(".review-task-verification").textContent'), new RegExp('^검증 · 스모크 검사 · ' + recorded.result + ' · 방금$'));
+    assert.match(await evaluate(verified + '.textContent'), new RegExp('^검증 · 스모크 검사 · ' + recorded.result + ' · 방금$'));
 
     // 새 노트 → 처음 저장하면 작업에 연결되고 메뉴에 '노트 · 이름'이 생긴다.
     await openMenu();

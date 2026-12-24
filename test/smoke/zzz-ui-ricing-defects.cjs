@@ -3,7 +3,7 @@
 //  - 활성 탭 밑줄 하나가 포커스를 말한다(포커스 패널은 강조선, 다른 패널은 흐린 선). 탭 줄 전체 밑줄은 없다.
 //  - 기본(hermit-dark)에서는 동기화 표시가 붙지 않아 v4 토큰 그대로, 다른 스킴으로 동기화하면 본문 면과 크롬 면이 다르다.
 //  - 터미널 불투명도는 바탕 알파(allowTransparency)로만, 상태줄 한글 라벨은 본문 글꼴.
-module.exports = async ({ evaluate, waitFor, shot, assert, sleep }) => {
+module.exports = async ({ ui, evaluate, waitFor, shot, assert, sleep }) => {
   await evaluate('for (const leaf of leaves()) delete leaf.dataset.maximized; document.body.classList.remove("panel-maximized"); true');
   const before = await evaluate('leaves().length');
   await evaluate('splitArea(workAreaFor(leaves()[0]), "down"); true');
@@ -46,7 +46,9 @@ module.exports = async ({ evaluate, waitFor, shot, assert, sleep }) => {
     probe.remove();
     return out;
   })()`);
-  for (const tab of lines.tabs) {
+  // 새 화면은 활성 탭에 밑줄을 그리지 않는다(포커스는 패널 머리 아래 선이 말한다).
+  if (ui.next) for (const tab of lines.tabs) assert.deepEqual([tab.shadow, tab.bar.includes(lines.accent)], ['none', false], JSON.stringify(lines));
+  else for (const tab of lines.tabs) {
     assert.equal(tab.shadow.includes(lines.accent), tab.focused, JSON.stringify(lines));
     assert.notEqual(tab.shadow, 'none', JSON.stringify(lines));
     assert.equal(tab.bar, 'none', JSON.stringify(lines));
@@ -59,7 +61,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert, sleep }) => {
       line: s.getPropertyValue('--line-strong').trim(), dark: document.documentElement.dataset.hermitDark }; })()`);
   if (base.dark === 'true' && base.sync0) {
     assert.equal(base.sync, 'false', JSON.stringify(base));
-    assert.equal(base.line, '#363d4c', JSON.stringify(base)); // tokens.css의 다크 --line-strong
+    assert.equal(base.line, ui.next ? '#334055' : '#363d4c', JSON.stringify(base)); // tokens.css(새 화면은 next-shell.css)의 다크 --line-strong
   }
 
   // 다른 스킴으로 동기화: 본문 면과 크롬 면이 달라야 한다.
@@ -92,8 +94,9 @@ module.exports = async ({ evaluate, waitFor, shot, assert, sleep }) => {
   assert.equal(alpha.off, false, JSON.stringify(alpha));
 
   // 상태줄의 한글 라벨은 본문 글꼴, 사이드바 검색 안내문은 잘리지 않는다.
+  await ui.showLeft();
   const fonts = await evaluate(`(() => {
-    const input = byId('project-search');
+    const input = ${ui.next ? `document.querySelector('#side-next .sn-find input')` : `byId('project-search')`};
     const style = getComputedStyle(input);
     const canvas = document.createElement('canvas').getContext('2d');
     canvas.font = style.fontSize + ' ' + style.fontFamily;

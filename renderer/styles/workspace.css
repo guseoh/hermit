@@ -54,7 +54,7 @@
 }
 .terminal-pane .shell-start-btn.primary {
   background: var(--accent-indicator, #e1e4e6);
-  color: #101112;
+  color: var(--surface-canvas); /* 바탕이 글자색이라 밝은 화면에서는 검정이 된다 */
   border-color: transparent;
   font-weight: 600;
 }

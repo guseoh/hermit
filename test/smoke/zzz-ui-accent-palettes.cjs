@@ -3,7 +3,7 @@
 //  - 꾸미기 화면 색 세트 카드를 누르면 <html data-palette>와 강조색이 바로 바뀌고, 카드마다 자기 세트 색을 미리 보인다.
 //  - '스킴 따르기'는 터미널 스킴에서 뽑은 색을 인라인으로 넣는다.
 //  - 상태줄 스킨 powerline은 사용량 항목까지 칸 모양(clip-path)을 바꾼다.
-module.exports = async ({ evaluate, waitFor, shot, assert, sleep }) => {
+module.exports = async ({ ui, evaluate, waitFor, shot, assert, sleep }) => {
   const prop = name => evaluate(`getComputedStyle(document.documentElement).getPropertyValue(${JSON.stringify(name)}).trim()`);
   const before = await evaluate('JSON.stringify(hermitRicing.get())');
   try {
@@ -11,8 +11,17 @@ module.exports = async ({ evaluate, waitFor, shot, assert, sleep }) => {
     assert.equal(await evaluate('document.documentElement.dataset.palette'), 'nacre');
     assert.equal(await prop('--accent-1'), '#b69cff');
     assert.equal(await prop('--state-working'), '#8cc6ff', '작업 중 파랑은 색 세트와 무관해야 한다(tokens.css 값)');
+    if (ui.next) {
+      // 새 화면은 탭에 강조색을 쓰지 않는다. 나뉜 화면에서 포커스 칸의 패널 머리 아래 선만 강조색이다.
+      const line = await evaluate(`(() => { const probe = document.createElement('span'); probe.style.color = 'var(--accent-line)'; document.body.append(probe); const accent = getComputedStyle(probe).color; probe.remove();
+        const heads = leaves().map(leaf => [leaf.dataset.focused === 'true', getComputedStyle(leaf.querySelector('.pane-head')).borderBottomColor]);
+        return { accent, heads, split: Boolean(panelTree.querySelector('.workspace-split')), merged: leaves().map(leaf => leaf.dataset.top === 'false'), tab: getComputedStyle(document.querySelector('.workspace-panel[data-focused=true] .work-tab[data-active=true]')).boxShadow }; })()`);
+      assert.equal(line.tab, 'none', JSON.stringify(line));
+      line.heads.forEach(([focused, color], index) => { if (!line.merged[index]) assert.equal(color === line.accent, line.split && focused, JSON.stringify(line)); });
+    } else {
     const tabShadow = await evaluate(`getComputedStyle(document.querySelector('.workspace-panel[data-focused=true] .work-tab[data-active=true]') ?? document.querySelector('.work-tab[data-active=true]')).boxShadow`);
     assert.match(tabShadow, /rgb\(182, 156, 255\)/, '활성 탭 밑줄이 진주 강조색이어야 한다: ' + tabShadow);
+    }
 
     // 꾸미기 화면(외관 탭)의 색 세트 카드.
     await evaluate("openAppSettings(); 0");

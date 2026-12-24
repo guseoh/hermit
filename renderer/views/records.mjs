@@ -189,7 +189,7 @@ function createView(area) {
   detail.append(hint());
   reader.main.hidden = true;
   attachWorkAreaTab(tab, area, true);
-  return { tab, state, load, apply, show, search };
+  return { tab, state, load, apply, show, search, reader };
 }
 
 function open({ kind, query, folder, provider, taskId = null, area = workAreaFor() } = {}) {

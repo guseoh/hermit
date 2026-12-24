@@ -76,10 +76,10 @@ export function createModelPopoverController({
     }
     const now = staging ? draft : (getContext?.() ?? {});
     const same = Object.entries(patch).every(([key, value]) => (now?.[key] ?? null) === (value ?? null));
-    if (same && !customModelMode) { if (!staging && 'model' in patch) { close(); triggerEl?.focus?.(); } return; }
+    if (same && !customModelMode) { if (!staging && 'model' in patch) { close(); focusBack(); } return; }
     if (!staging) {
       onConfigChange?.({...patch,source:'user'});
-      if ('model' in patch) { close(); triggerEl?.focus?.(); }   // 키보드로 골라도 마우스로 골라도 초점은 원래 단추로
+      if ('model' in patch) { close(); focusBack(); }   // 키보드로 골라도 마우스로 골라도 초점은 원래 단추로
       else render();
       onSync?.();
       return;
@@ -105,6 +105,7 @@ export function createModelPopoverController({
   }
   let target;
   const anchor = () => getAnchor?.() ?? triggerEl;
+  const focusBack = () => anchor()?.focus?.(); // 단추가 숨어 ⋯에 기대어 열었으면 ⋯로 돌아간다
   function place() {
     if (!open || !triggerEl || !popoverEl) return;
     const r = anchor().getBoundingClientRect();
@@ -755,7 +756,7 @@ export function createModelPopoverController({
         committed = true;
         const now = getContext?.();
         close();
-        triggerEl?.focus?.();
+        focusBack();
         if (now?.pane !== original.pane || now?.provider !== provider || now?.pane?.runId !== original.runId || now?.pane?.exited) return;
         onConfigChange?.({...patch,nextOnly,source:'user'});
         onSync?.();
@@ -780,7 +781,7 @@ export function createModelPopoverController({
         reason.textContent = !known ? '지원 미확인 · CLI 진단 필요' : busy ? '작업·입력 대기 중 · 예약만 가능' : resume.reason;
         details.append(reason);
       }
-      action('취소',()=>{ close(); triggerEl?.focus(); });
+      action('취소',()=>{ close(); focusBack(); });
       if (canApplyNow) {
         action('다음 시작에 적용',()=>commit(true),disabled);
         action(slash ? '지금 적용' : '재시작 적용',()=>commit(false),disabled,'primary');
@@ -885,7 +886,7 @@ export function createModelPopoverController({
         setExpanded(true);
         popoverEl.querySelector('.cmp-pop-custom-trigger')?.focus();
       } else if (expanded) setExpanded(false);
-      else { close(); triggerEl?.focus(); }
+      else { close(); focusBack(); }
     }
   };
   document.addEventListener('click', onDocClick);
