@@ -28,7 +28,8 @@ module.exports = async ({ command, evaluate, waitFor, sleep, assert, fixtures, f
     assert.ok(counts.render >= 8, '출력이 그려진다 ' + JSON.stringify(counts));
     assert.ok(counts.ruler <= 1 && counts.frames <= 1, '바뀐 것이 없으면 다음 프레임을 부르지 않는다 ' + JSON.stringify(counts));
     // 커서: 출력 중에는 켜 둔 채로, 조용해지면 다시 깜빡인다.
-    const blinking = `(() => { const e = __redraw.host.querySelector('.xterm-cursor-blink'); return e ? getComputedStyle(e).animationName : '없음'; })()`;
+    // 앱은 창이 뒤에 있으면 애니메이션을 모두 멈춘다(data-window-active). 여러 앱을 함께 시험하면 뒤로 가므로 앞에 있는 것으로 두고 잰다.
+    const blinking = `(() => { document.documentElement.dataset.windowActive = 'true'; const e = __redraw.host.querySelector('.xterm-cursor-blink'); return e ? getComputedStyle(e).animationName : '없음'; })()`;
     await command('Emulation.setFocusEmulationEnabled', { enabled: true });
     await evaluate('selectPane(__redraw, true); __redraw.terminal.focus(); true');
     await sleep(500);
@@ -52,7 +53,14 @@ module.exports = async ({ command, evaluate, waitFor, sleep, assert, fixtures, f
     await evaluate(`api.input(__redraw.id, '\\x03').then(() => true)`);
     await waitFor(() => evaluate('__redraw.section.dataset.streaming === undefined'), 'output settled');
     await evaluate('__redraw.terminal.focus(); true');
-    await waitFor(() => evaluate(blinking + '.startsWith("blink_")'), 'cursor blinks again');
+    try { await waitFor(() => evaluate(blinking + '.startsWith("blink_")'), 'cursor blinks again'); }
+    catch (error) {
+      // 어느 조건이 어긋났는지 남긴다: 포커스, 렌더러, 출력 중 표시, 커서 요소.
+      error.message += ' ' + await evaluate(`(() => { const p = __redraw, e = p.terminal.element, on = document.activeElement; return JSON.stringify({ animation: ${blinking}, docFocus: document.hasFocus(), active: on?.className || on?.tagName, own: p.host.contains(on),
+        focus: e.classList.contains('focus'), rows: e.querySelector('.xterm-rows')?.className, cursor: e.querySelector('.xterm-cursor')?.className, renderer: p.renderer, why: p.rendererReason, blink: p.terminal.options.cursorBlink,
+        streaming: p.section.dataset.streaming, atPrompt: p.atPrompt, hidden: p.tab.host.hidden, windowActive: document.documentElement.dataset.windowActive }); })()`).catch(String);
+      throw error;
+    }
   } finally {
     await command('Emulation.setFocusEmulationEnabled', { enabled: false });
     await evaluate(`api.input(__redraw.id, '\\x03').then(() => true)`).catch(() => {});

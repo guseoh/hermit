@@ -1,7 +1,7 @@
 // 터미널 WebGL 렌더러(renderer/core/terminal-webgl.mjs).
 // 애드온이 설치돼 있고 WebGL을 쓸 수 있으면 새 터미널은 WebGL, 아니면 DOM 렌더러로 열리고 앱은 그대로 동작해야 한다.
 // WebGL이면 컨텍스트를 일부러 잃게 해 DOM으로 돌아가는지 본다(애드온은 복구를 3초 기다린 뒤 onContextLoss를 낸다).
-module.exports = async ({ evaluate, waitFor, assert }) => {
+module.exports = async ({ command, evaluate, waitFor, assert }) => {
   // 기본은 일반 렌더러다. WebGL 경로(컨텍스트 잃음 → DOM)를 보려고 켜고, 끝나면 되돌린다.
   const wasWebgl = await evaluate('(() => { const was = hermitTerminalConfig.get().webgl; hermitTerminalConfig.update({ webgl: true }); return was; })()');
   await waitFor(() => evaluate('["ready", "unavailable"].includes(hermitTerminalRenderer.state)'), 'WebGL addon load attempt');
@@ -23,10 +23,17 @@ module.exports = async ({ evaluate, waitFor, assert }) => {
     // 닫을 때 문맥을 놓으려면 애드온 내부의 _renderer._gl이 있어야 한다(애드온을 올려 경로가 바뀌면 여기서 걸린다).
     assert.equal(await evaluate(`(()=>{const gl=hermitTerminalRenderer.contextOf(panes.get(${JSON.stringify(id)}).webgl); return !!gl && typeof gl.getExtension === 'function';})()`), true, 'addon-webgl internal _renderer._gl is reachable');
     assert.equal(await evaluate('hermitTerminalRenderer.contextPathMissing'), false);
+    // 포커스가 있는 채로 DOM 렌더러로 돌아가도 커서는 활성 모양(xterm-focus)이어야 깜빡인다.
+    // 앱 창이 앞에 없으면 포커스 사건이 오지 않으므로 포커스를 흉내 낸다.
+    await command('Emulation.setFocusEmulationEnabled', { enabled: true });
+    await evaluate(`panes.get(${JSON.stringify(id)}).terminal.focus(); 0`);
+    await waitFor(() => evaluate(`panes.get(${JSON.stringify(id)}).terminal.element.classList.contains('focus')`), 'terminal focused');
     await evaluate(`(()=>{const p=panes.get(${JSON.stringify(id)}); for (const c of p.host.querySelectorAll('canvas')) { const gl=c.getContext('webgl2'); gl?.getExtension('WEBGL_lose_context')?.loseContext(); } return 0;})()`);
     await waitFor(() => evaluate(`panes.get(${JSON.stringify(id)}).renderer === 'dom'`), 'DOM fallback after context loss');
     assert.equal(await evaluate(`panes.get(${JSON.stringify(id)}).webgl`), null);
     assert.ok(await evaluate(`!!panes.get(${JSON.stringify(id)}).host.querySelector('.xterm-rows')`), 'DOM renderer rows are back');
+    assert.deepEqual(await evaluate(`(()=>{const p=panes.get(${JSON.stringify(id)}); return [p.terminal.element.classList.contains('focus'), !!p.host.querySelector('.xterm-rows.xterm-focus')];})()`), [true, true], 'cursor stays active after the DOM fallback');
+    await command('Emulation.setFocusEmulationEnabled', { enabled: false });
   }
   await evaluate(`(()=>{const p=panes.get(${JSON.stringify(id)}); if (p) closeTab(p.tab); hermitTerminalConfig.update({ webgl: ${wasWebgl} }); return 0;})()`);
 };
