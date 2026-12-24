@@ -53,7 +53,12 @@ try {
     }
     # Codex notify는 마지막 인자로 JSON을 준다. 그 안의 thread-id를 함께 보내 작업이 나중에 codex resume으로 이어 열게 한다.
     if ($Event -eq 'codex-turn' -and $Rest) {
-        try { $thread = ($Rest[-1] | ConvertFrom-Json).'thread-id'; if ($thread) { $message.session = [string]$thread } } catch { }
+        $turn = try { $Rest[-1] | ConvertFrom-Json } catch { $null }
+        if ($turn) {
+            # Codex는 새 대화의 제목을 짓는 보조 대화가 끝날 때도 notify를 부른다. 사용자의 턴이 끝난 것이 아니다.
+            if (([string]$turn.'last-assistant-message') -match '^\s*\{\s*"title"\s*:' -and ([string]@($turn.'input-messages')[0]) -match '\n(User prompt|Recent conversation messages):\n') { exit 0 }
+            if ($turn.'thread-id') { $message.session = [string]$turn.'thread-id' }
+        }
     }
     if ($DryRun) {
         [Console]::OutputEncoding = [Text.Encoding]::UTF8

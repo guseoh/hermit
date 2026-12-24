@@ -440,13 +440,13 @@ test('신호 규칙 4: 신호와 훅이 같은 완료를 알리면 한 번만 �
   s.tick(5000);
   assert.equal(s.hook('turn-done', { event: 'codex-turn' }).change.changed, true, '그 뒤의 완료는 다음 턴이다');
 
-  // 훅이 먼저 와도 같다.
+  // 훅이 먼저 와도 같다. (Codex는 다르다: 도는 중에 온 끝 훅은 제목 짓는 보조 대화의 것이다. 아래 시험)
   const reverse = signalled();
-  reverse.start('codex');
-  reverse.say('working', null, 'codex');
-  reverse.hook('turn-done', { event: 'codex-turn' });
+  reverse.start();
+  reverse.say('working');
+  reverse.hook('turn-done', { event: 'claude-stop' });
   reverse.tick(5000);
-  reverse.say('done', null, 'codex');
+  reverse.say('done');
   assert.deepEqual([reverse.run().turnCount, reverse.run().evidence], [1, 'hook']);
   assert.equal(reverse.changes.filter(change => change[1] === 'turn-done').length, 1);
 });
@@ -583,4 +583,41 @@ test('근거는 저장하고, 옛 기록은 빈 값으로 읽는다', () => {
   again.load(); again.load();
   assert.equal(again.list()[0].evidence, null);
   again.dispose(); s.value.dispose();
+});
+
+test('Codex: 턴이 도는 중에 온 끝 훅(제목 짓는 보조 대화)은 완료로 치지 않는다', () => {
+  const s = signalled(), main = '01a2aa3b-0759-7bc0-aed1-6eeb2589e556', side = '01a2aa3b-3f8e-70e1-8664-25c595409511';
+  const end = session => s.value.report({ kind: 'turn-done', paneId: 'p1', source: 'hook', event: 'codex-turn', session });
+  s.start('codex');
+  s.say('working', null, 'codex');
+  assert.equal(end(side).change.changed, false);
+  assert.deepEqual([s.run().status, s.run().session ?? null], ['working', null], '보조 대화의 번호도 적지 않는다');
+  s.say('blocked', 'permission', 'codex');
+  assert.equal(end(side).change.changed, false);
+  assert.equal(s.run().status, 'waiting');
+  s.say('working', null, 'codex'); s.say('done', null, 'codex');
+  assert.equal(end(main).change.confirmed, true);
+  assert.deepEqual([s.run().status, s.run().evidence, s.run().session, s.run().turnCount], ['done', 'hook', main, 1]);
+});
+
+test('Codex: 신호가 없거나 지워졌으면 끝 훅을 그대로 믿는다', () => {
+  for (const cleared of [false, true]) {
+    const s = signalled();
+    s.start('codex');
+    if (cleared) { s.say('working', null, 'codex'); s.value.signal('p1', { state: 'clear', kind: null, app: null }); }
+    else s.value.report({ kind: 'turn-start', paneId: 'p1', source: 'input' });
+    s.value.report({ kind: 'turn-done', paneId: 'p1', source: 'hook', event: 'codex-turn' });
+    assert.equal(s.run().status, 'done');
+  }
+});
+
+test('시작할 때 잠깐 온 기다림 신호는 턴으로 세지 않는다', () => {
+  const s = signalled();
+  s.start('agy');
+  s.say('blocked', 'auth', 'agy');
+  assert.deepEqual([s.run().status, s.run().waitKind, s.run().turnCount ?? 0], ['waiting', 'auth', 0], '기다림은 보인다');
+  s.say('idle', null, 'agy');
+  assert.deepEqual([s.run().status, s.run().turnCount ?? 0, (s.run().turns ?? []).length], ['running', 0, 0]);
+  s.say('working', null, 'agy'); s.say('done', null, 'agy');
+  assert.deepEqual(s.run().turns.map(turn => [turn.index, turn.status]), [[1, 'done']]);
 });

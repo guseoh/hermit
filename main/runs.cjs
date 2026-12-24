@@ -248,6 +248,8 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
     } else if (input.source === 'screen' && run.signal && run.signal !== 'clear' && openTurn(from)) return same(); // CLI가 알리는 동안은 화면 추정으로 끝내지 않는다
     // 질문 창에서 항목을 고르는 Enter도 '턴 시작'으로 온다. 신호로 안 기다림은 신호나 훅이 푼다.
     else if (told === 'osc' && from === 'waiting' && to === 'working' && input.source !== 'hook') return same();
+    // Codex는 제목을 짓는 보조 대화가 끝날 때도 끝 훅을 부른다. CLI가 아직 돈다고 하면 이 턴의 끝이 아니다(그 대화의 번호도 적지 않는다).
+    if (event === 'codex-turn' && ['working', 'blocked'].includes(run.signal)) return same();
     if (event && !osc) run.lastEvent = event;
     const session = clean(input.session, 80);
     if (session && idPattern.test(session)) run.session = session;
@@ -273,8 +275,9 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
     // 턴 기록: 작업 중·입력 대기는 열린 턴이 없으면 새 턴, 완료·실패는 열린 턴을 닫는다(없으면 끝 신호만 온 턴).
     if (to === 'working' && !(run.turn && openTurn(run.turn.status) && from === 'waiting')) beginTurn(run, at, osc ? 'osc' : input.source === 'input' ? 'input' : 'hook');
     else if (to === 'waiting') {
-      if (!run.turn || !openTurn(run.turn.status)) beginTurn(run, at, osc ? 'osc' : 'hook');
-      run.turn.status = 'waiting';
+      // 시작할 때 로그인이나 폴더 신뢰를 묻는 것은 사용자가 시킨 턴이 아니다.
+      if (!osc && !(run.turn && openTurn(run.turn.status))) beginTurn(run, at, 'hook');
+      if (run.turn && openTurn(run.turn.status)) run.turn.status = 'waiting';
     } else if (to === 'working') run.turn.status = 'working';
     else if (to === 'done' || to === 'failed') {
       if (!run.turn || !openTurn(run.turn.status)) beginTurn(run, at, 'implicit');
