@@ -5,7 +5,7 @@ module.exports = async ({ evaluate, waitFor, assert, sleep, shot, profile, fixtu
   const fake = setupFakeAgent(profile, 'fake-chat-owner'), q = JSON.stringify, cwd = fixtures[1].cwd;
   const prior = await evaluate(`({ exe: localStorage.getItem('agent-exe-claude'), mode: hermitInitialPrompt.get(), chats: [...hermitAgentChat.activeChats.keys()], ids: tasks.map(t => t.id) })`);
   const dialog = `[...document.querySelectorAll('dialog[open]')].find(d => d.textContent.includes('채팅'))`;
-  const chats = () => evaluate(`[...hermitAgentChat.activeChats.values()].filter(c => !${q(prior.chats)}.includes(c.chatId)).map(c => ({ session: c.getState().sessionId, shown: c.tab.workArea?.current === c.tab, index: c.tab.workArea?.tabOrder.indexOf(c.tab) }))`);
+  const chats = () => evaluate(`[...hermitAgentChat.activeChats.values()].filter(c => !${q(prior.chats)}.includes(c.chatId)).map(c => ({ session: c.getState().sessionId, name: c.tab.name, shown: c.tab.workArea?.current === c.tab, index: c.tab.workArea?.tabOrder.indexOf(c.tab) }))`);
   const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
   const answer = async accept => {
     await waitFor(() => evaluate(`!!${dialog}`), 'question');
@@ -55,7 +55,7 @@ module.exports = async ({ evaluate, waitFor, assert, sleep, shot, profile, fixtu
     await waitFor(async () => (await chats()).length === 1, 'chat opened', 15000);
     assert.equal(alive(pid), false, 'CLI가 끝난 뒤에 연다');
     await waitFor(() => evaluate(`!sessionTabs.has(${q(id)})`), 'terminal tab gone');
-    assert.deepEqual(await chats(), [{ session: conversation, shown: true, index: order }]);
+    assert.deepEqual(await chats(), [{ session: conversation, name: '주인 하나', shown: true, index: order }]);
 
     // 5) 같은 대화의 채팅이 이미 있으면 묻지 않고 그 탭으로 간다.
     fake.config({ workMs: 200 });

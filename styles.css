@@ -1471,11 +1471,10 @@ mark.diff-word { color: inherit; border-radius: 2px; background: color-mix(in sr
 #handoff-text { width: 100%; min-height: 240px; resize: vertical; font-family: var(--mono); font-size: var(--text-xs); line-height: 1.45; }
 /* Agents board: full-width main tab (kanban by state) */
 .agents-board { overflow: auto; container-type: inline-size; }
-.agent-board { display: grid; grid-template-columns: repeat(5, minmax(180px, 1fr)); gap: 12px; align-items: start; min-width: min-content; padding: 16px; }
+.agent-board { --board-columns: repeat(5, minmax(180px, 1fr)); display: grid; grid-template-columns: var(--board-columns); gap: 12px; align-items: start; padding: 16px; }
 @container (max-width: 720px) {
   .agent-board { grid-template-columns: 1fr; min-width: 0; }
   /* 한 줄로 쌓일 때 빈 칸은 통째로 숨기고 맨 위 한 줄로 요약한다(T06). */
-  .agent-board-empty { display: none; }
   .agent-board-lane[data-empty=true] { display: none; }
   .agent-board-empty-summary:not([hidden]) { display: block; }
 }
@@ -1493,7 +1492,7 @@ mark.diff-word { color: inherit; border-radius: 2px; background: color-mix(in sr
 .agent-board-state-slot { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 14px; height: 14px; }
 .review-task-state { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 14px; height: 14px; }
 .agent-board-list { display: grid; gap: 8px; }
-.agent-board-empty { margin: 0; padding: 10px; color: var(--muted-foreground); font-size: var(--text-xs); border: 1px dashed var(--border); border-radius: var(--radius-md); text-align: center; }
+.agent-board-lane[data-empty=true] > .agent-board-list { display: none; }
 .agent-board-card { display: grid; gap: 4px; min-width: 0; padding: 10px 12px; background: var(--card, var(--sidebar)); border: 1px solid var(--border); border-radius: var(--radius-lg); }
 .agent-board-card[aria-current=true] { border-color: var(--border-strong); }
 .agent-board-card[data-state=waiting] { border-color: color-mix(in srgb, var(--agent-question) 45%, var(--border)); }

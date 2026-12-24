@@ -2,6 +2,7 @@
 // + 턴별 자동 Git 체크포인트 1클릭 복구 + 크로스 에이전트 인계 + 공용 @멘션·/프리셋·대기열.
 import { isNearBottom } from '../core/chat-markdown.mjs';
 import { parseBlocks } from '../core/markdown.mjs';
+import { NEW_CHAT, ownTitle, requestTitle } from '../core/chat-title.mjs';
 import { composePayload, createPromptQueue } from '../core/composer-queue.mjs';
 import { UUID_RE } from '../core/agent-actions.mjs';
 import { mergeMessageText } from '../core/chat-turn-text.mjs';
@@ -114,7 +115,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     // U5-E 리드: 계획만 내는 채팅. 권한 기본값은 plan(읽기 전용), 결과는 시스템 턴으로 돌아온다.
     let leadState = lead ? normalizeLead(lead === true ? {} : lead) : null;
     let issueState = normalizeIssueState(issue);
-    let tabTitle = name || (leadState ? (issueState ? `리드 · #${issueState.number}` : `리드 · ${spaceName || providerLabel}`) : `${providerLabel} ${hermitTui ? 'TUI' : '채팅'}` + (spaceName ? ` · ${spaceName}` : ''));
+    let ownName = ownTitle(name, { label: providerLabel });
+    const leadName = () => (leadState ? (issueState ? `리드 · #${issueState.number}` : `리드 · ${spaceName || providerLabel}`) : '');
+    const conversationTitle = () => ownName || requestTitle(turns) || leadName() || NEW_CHAT;
 
     let currentSessionId = sessionId;
     let sessionFolder = sessionId ? workCwd : null;
@@ -132,11 +135,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     let queueSendFailed = false;
 
     function snapshotConversation() {
-      const firstTitle = turns.find(t => t.role !== 'system')?.userText ? turns[0].userText.split(/\r?\n/, 1)[0].trim().slice(0, 60) : '';
       return {
         version: 1,
         id: chatId,
-        title: name || firstTitle || tabTitle,
+        title: conversationTitle(),
         provider,
         ...(hermitTui ? { tui: true } : {}),
         model: selectedModel,
@@ -778,7 +780,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       // worktree가 켜져 있고 아직 만들지 않았으면 다음 턴 전에 기존 worktree-setup 흐름으로 생성한다.
       if (useWorktree && !worktreeCreated && workCwd && api.taskWorktreeCreate) {
         try {
-          const created = await api.taskWorktreeCreate(workCwd, rawText.slice(0, 36) || tabTitle, chatId, selectedBranch || undefined);
+          const created = await api.taskWorktreeCreate(workCwd, rawText.slice(0, 36) || tab.name, chatId, selectedBranch || undefined);
           if (created?.directory) {
             if (api.worktreeSetupApply) {
               await api.worktreeSetupApply(workCwd, created.directory, {}).catch(() => {});
@@ -822,6 +824,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       };
       const previousTurn = turns.at(-1);
       turns.push(turn);
+      if (tab.workArea) renderWorkArea(tab.workArea); // 첫 요청이면 탭 이름이 바뀐다.
       // 앞 턴의 "변경 보기 · 인계"는 마지막 답에만 두므로 앞 턴 하단 바를 다시 그린다.
       if (previousTurn) renderTurnDom(previousTurn);
       currentTurn = turn;
@@ -990,10 +993,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     // 이어받기 창(renderer/workspace/handoff.js)에 넘길 원본. 재료는 창이 열린 뒤에 모은다.
     function handoffSource() {
-      const first = turns.find(t => t.role !== 'system')?.userText ?? '';
       return {
         chat: { id: chatId, tab, inputs: handoffInputs }, task: null, pane: null, provider, cwd: workCwd,
-        name: name || first.split(/\r?\n/, 1)[0].trim().slice(0, 60) || tab.name || providerLabel, area: tab.workArea ?? workAreaFor()
+        name: conversationTitle(), area: tab.workArea ?? workAreaFor()
       };
     }
     async function handoffInputs() {
@@ -1159,7 +1161,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     const tab = {
       id: 'chat-' + chatId,
-      name: tabTitle,
+      // 이름은 지금 대화에서 읽는다. 값을 넣으면 사용자가 붙인 이름이 되어 첫 요청이 와도 바뀌지 않는다.
+      get name() { return ownName || leadName() || requestTitle(turns) || NEW_CHAT; },
+      set name(value) { ownName = String(value ?? '').trim(); scheduleConversationSave(); },
       icon: provider === 'claude' ? 'claude-logo' : provider === 'codex' ? 'openai-logo' : 'sparkles',
       cwd: workCwd,
       host,
@@ -1215,7 +1219,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (saved.effort) selectedEffort = saved.effort;
         if (saved.worktree !== undefined) useWorktree = Boolean(saved.worktree);
         if (saved.cwd) { workCwd = saved.cwd; tab.cwd = workCwd; metaEl.textContent = workCwd.split(/[\\/]/).filter(Boolean).at(-1) || workCwd; metaEl.title = workCwd; }
-        if (saved.title) { tabTitle = saved.title; tab.name = saved.title; if (tab.workArea) renderWorkArea(tab.workArea); }
+        ownName = ownTitle(saved.title, { label: providerLabel, turns: Array.isArray(saved.turns) ? saved.turns : [] }) || ownName;
         composerBar.sync();
         if (Array.isArray(saved.turns) && saved.turns.length && !turns.length) {
           for (const t of saved.turns) {
@@ -1230,6 +1234,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           }
           if (leadState) refreshPlanCards();
         }
+        if (tab.workArea) renderWorkArea(tab.workArea);
+        notifyChatState();
         syncSessionWatch();
         resumeLiveTurn();
       }).catch(() => {});

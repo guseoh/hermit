@@ -413,7 +413,7 @@ function chatSidebarRow(tab) {
   line.className = 'terminal-row-line';
   const title = document.createElement('span');
   title.className = 'terminal-agent';
-  title.textContent = tab.name.split(' · ')[0];
+  title.textContent = tab.name;
   main.title = tab.name;
   const icon = window.hermitGlyphs?.agentTile(tab.provider,{size:18,tile:true,chat:true});
   if (icon) line.append(icon);
