@@ -18,7 +18,8 @@ export function runEvents(run, { previousRunId = null, attemptId = null } = {}) 
   if (previousRunId !== run.id) events.push({ ...base, kind: 'process-start', provider: run.agent, at: run.startedAt });
   const turn = { ...base, source: 'hook' };
   if (run.status === 'working') events.push({ ...turn, kind: 'turn-start', turnId: run.turnId ?? undefined, at: run.turnStartedAt ?? base.at });
-  else if (run.status === 'waiting') events.push({ ...turn, kind: 'turn-wait', waitKind: run.waitKind ?? undefined, waitSeq: run.waitSeq, detail: run.waitDetail ?? '' });
+  // 훅이 까닭을 말하지 않으면 '모름'(waiting)으로 둔다. 비워 두면 상태 모델이 '입력'으로 채운다.
+  else if (run.status === 'waiting') events.push({ ...turn, kind: 'turn-wait', waitKind: run.waitKind ?? 'waiting', waitSeq: run.waitSeq, detail: run.waitDetail ?? '' });
   else if (run.status === 'done') events.push({ ...turn, kind: 'turn-done', seen: !run.unseen });
   else if (run.status === 'failed') events.push({ ...turn, kind: 'turn-fail', seen: !run.unseen });
   else if (run.status === 'running' && previousRunId === run.id) events.push({ ...turn, kind: 'turn-idle', settled: true });

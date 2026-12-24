@@ -49,6 +49,13 @@ test('중간 사건을 놓쳐도 다음 실행 기록 하나로 맞춰진다', a
   assert.deepEqual([store.view('p').state, store.view('p').waitingSince], ['waiting', 90_000]);
 });
 
+test('훅이 기다리는 까닭을 말하지 않으면 입력 대기로 지어내지 않는다', async () => {
+  const { createWorkStore } = await load();
+  const store = createWorkStore({ now: () => 100_000 });
+  store.run('p', { id: 'r', agent: 'claude', status: 'waiting', waitKind: null, waitSeq: 1, startedAt: 1, lastEventAt: 90_000, hook: true });
+  assert.deepEqual([store.view('p').state, store.view('p').waitKind], ['waiting', 'waiting']);
+});
+
 test('화면 읽기: 훅이 없으면 화면이, 있으면 훅이 정한다. 완료 뒤에도 화면이 돌면 작업 중', async () => {
   const w = await world('codex');
   w.report('run-start'); w.clock += 5000;
