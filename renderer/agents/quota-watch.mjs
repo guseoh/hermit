@@ -148,7 +148,7 @@ export function handoffItems(inputs = {}) {
     notes: notes.length ? '' : inputs.notesError || '연결한 노트가 없습니다',
     verification: inputs.verification ? '' : '검증 기록이 없습니다',
     git: files || commits || hasBaseline ? '' : inputs.gitSnapshot?.root || context?.git?.branch ? '변경·커밋이 없습니다' : 'Git 저장소가 아니거나 읽지 못했습니다',
-    terminal: cleanTerminal ? '' : rawTerminal ? '관리 화면 외 출력이 없습니다' : '열린 터미널의 출력이 없습니다',
+    terminal: cleanTerminal ? '' : inputs.fromChat ? '아직 주고받은 대화가 없습니다' : rawTerminal ? '관리 화면 외 출력이 없습니다' : '열린 터미널의 출력이 없습니다',
     queue: queue ? '' : '대기 중인 요청이 없습니다'
   };
   const sources = {
@@ -158,7 +158,7 @@ export function handoffItems(inputs = {}) {
     notes: '연결 노트',
     verification: '검증 기록',
     git: hasBaseline ? `git diff (기준점 ${baselineSha7 || '세션'})` : 'git status (폴더 전체)',
-    terminal: inputs.terminalExcerpt ? `${inputs.terminalTitle ?? '명령 블록'} · ${cleanLineCount}줄` : cleanLineCount ? `터미널 원문 ${cleanLineCount}줄` : '터미널 원문',
+    terminal: inputs.terminalExcerpt ? `${inputs.terminalTitle ?? '명령 블록'} · ${cleanLineCount}줄` : [inputs.terminalTitle || '터미널 원문', cleanLineCount && cleanLineCount + '줄'].filter(Boolean).join(' '),
     queue: '후속 대기열 건수'
   };
   const details = {
@@ -166,12 +166,12 @@ export function handoffItems(inputs = {}) {
     notes: notes.length + '개',
     verification: inputs.verification ? [inputs.verification.profile, inputs.verification.result].filter(Boolean).join(' · ') : '',
     git: [files ? '파일 ' + files + '개' : (hasBaseline ? '변경 0개' : ''), commits ? '커밋 ' + commits + '개' : ''].filter(Boolean).join(' · '),
-    terminal: inputs.terminalExcerpt ? '고른 블록만' : hasSummaryOrContract ? '진행 요약이 있어 기본 끔' : '',
+    terminal: inputs.terminalExcerpt ? '고른 블록만' : inputs.fromChat ? '마지막 요청 셋' : hasSummaryOrContract ? '진행 요약이 있어 기본 끔' : '',
     queue: queue + '건'
   };
   return handoffItemDefs.map(([id, label]) => {
     const available = !reasons[id];
-    const defaultChecked = id === 'terminal' ? (available && (inputs.terminalExcerpt || !hasSummaryOrContract)) : available;
+    const defaultChecked = id === 'terminal' ? (available && (inputs.terminalExcerpt || inputs.fromChat || !hasSummaryOrContract)) : available;
     return {
       id,
       label,

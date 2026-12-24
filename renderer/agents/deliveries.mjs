@@ -160,6 +160,15 @@ if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
       changed();
       return true;
     },
+    // 채팅으로 받은 인계(기록 ID = 채팅 ID). 터미널 실행 기록이 없으므로 채팅이 턴의 시작과 끝을 직접 알린다.
+    chatTurn(chatId, state) {
+      const entry = list.find(item => item.id === chatId && item.kind === 'handoff');
+      if (!entry || entry.state !== (state === 'accepted' ? 'pasted' : 'accepted')) return false;
+      const at = Date.now();
+      replace(entry, stamp(entry, state, at, state === 'accepted' ? { acceptedAt: at } : { doneAt: at, ...(state === 'failed' ? { reason: 'turn-failed' } : {}) }));
+      changed();
+      return true;
+    },
     // 인계 탭이 열려 받는 터미널이 정해지면 붙인다(기록은 탭을 열기 전, 준비 단계에서 먼저 만든다).
     attach(id, pane) {
       const entry = list.find(item => item.id === id);

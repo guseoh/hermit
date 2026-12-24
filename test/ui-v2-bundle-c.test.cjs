@@ -8,7 +8,7 @@ const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 test('C1: 채팅 빈 화면은 2×2 시작 카드와 최근 대화 3개를 바로 보인다', () => {
   const src = read('renderer/views/chat-tab.mjs') + read('renderer/views/chat-turn-view.mjs');
   assert.match(src, /chat-starter-card/);
-  assert.match(src, /다른 에이전트로 인계/);
+  assert.match(src, /다른 에이전트로 이어받기/);
   assert.match(src, /it\.id !== chatId\)\.slice\(0, 3\)/);
   assert.doesNotMatch(src, /chat-resume/, '최근 대화는 메뉴 단추가 아니라 목록으로 바로 보인다');
   const css = read('renderer/styles/chat-tab.css');

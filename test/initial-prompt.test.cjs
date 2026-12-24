@@ -66,7 +66,7 @@ test('첫 요청은 CLI가 입력을 받기 시작한 뒤에 보낸다: 한 줄 
     assert.equal(promptReady(pane(launcher, false), when), false, launcher + ': 표지만 뜨고 CLI는 아직 뜨지 않았다');
     assert.equal(promptReady(pane(launcher, true), when), true);
   }
-  assert.equal(promptReady(pane('agy', false), when), true, 'agy는 신호를 확인하지 못해 예전처럼 시간으로 본다');
+  assert.deepEqual([promptReady(pane('agy', false), when), promptReady(pane('agy', true), when)], [false, true], 'agy도 1.6.4에서 같은 신호를 낸다');
   assert.equal(promptReady(pane('claude', true, { lastOutputAt: now - 500 }), when), false, '아직 그리는 중');
   assert.equal(promptReady(pane('claude', true, { agentState: 'starting' }), when), false);
   assert.equal(promptReady(pane('claude', true), { startedAt: now - 1000, now }), false);

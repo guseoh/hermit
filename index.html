@@ -428,6 +428,10 @@
     <div class="handoff-scroll">
     <h3 class="handoff-label">받을 에이전트</h3>
     <div id="handoff-provider" class="handoff-agents" role="radiogroup" aria-label="받을 에이전트"></div>
+    <div id="handoff-place" class="handoff-place" role="group" aria-label="받는 곳" hidden>
+      <span class="handoff-label">받는 곳</span>
+      <div class="segmented"><button type="button" data-place="chat">채팅</button><button type="button" data-place="terminal">터미널</button></div>
+    </div>
     <div class="handoff-layout">
       <div class="handoff-left">
         <fieldset id="handoff-items" class="handoff-items" hidden><legend>옮길 맥락</legend></fieldset>
@@ -443,7 +447,7 @@
     </div>
     </div>
     <label id="handoff-queue-wrap" class="handoff-queue-option" hidden><input type="checkbox" id="handoff-migrate-queue" checked><span id="handoff-queue-label"></span></label>
-    <small class="dialog-hint">새 터미널에서 에이전트가 준비되면 이 내용을 첫 요청으로 넣습니다. 권한은 CLI 기본으로 시작하고, 지금 탭은 그대로 둡니다.</small>
+    <small id="handoff-hint" class="dialog-hint">새 터미널에서 에이전트가 준비되면 이 내용을 첫 요청으로 넣습니다. 권한은 CLI 기본으로 시작하고, 지금 탭은 그대로 둡니다.</small>
     <div class="actions"><button value="cancel" class="ghost" formnovalidate>취소</button><button id="handoff-prepare" value="prepare" class="primary">이어받기</button></div>
   </form>
 </dialog>

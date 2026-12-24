@@ -12,7 +12,6 @@ import { renderPlanCard } from './plan-card.mjs';
 import { renderTurn, createMarkdownBlockNode } from './chat-turn-view.mjs';
 import { planCardModel, latestPlanTurnId, formatPlanChecklist, makeSystemTurn, pendingReportBlock, composeLeadPrompt, normalizeLead, wantsAutoFollowUp } from '../core/lead-chat.mjs';
 import { leadInstructions } from '../core/plan-fence.mjs';
-import { formatHandoffV2 } from '../agents/handoff-format.mjs';
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const activeChats = new Map(); // chatId -> controller
@@ -259,19 +258,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const handoffBtn = document.createElement('button');
     handoffBtn.type = 'button';
     handoffBtn.className = 'chat-hdr-btn';
-    handoffBtn.textContent = '다른 에이전트로 인계';
-    handoffBtn.title = '현재 대화 요약과 변경사항을 다른 에이전트에게 넘겨 오른쪽 분할로 열기';
-    handoffBtn.onclick = () => {
-      const rect = handoffBtn.getBoundingClientRect();
-      const targets = ['claude', 'codex'].filter(p => p !== provider);
-      showContextMenu([
-        ...targets.map(other => [
-          (other === 'claude' ? 'Claude Code' : 'Codex') + ' 채팅으로 인계 (오른쪽 분할)',
-          () => handoffTo(other)
-        ]),
-        ['agy 터미널로 인계 (오른쪽 분할)', () => handoffTo('agy')]
-      ], rect.left, rect.bottom + 4, '에이전트 인계');
-    };
+    handoffBtn.textContent = '다른 에이전트로 이어받기';
+    handoffBtn.title = '에이전트와 모델을 고르고, 대화 요약과 변경 사항을 넘깁니다';
+    handoffBtn.onclick = () => window.openHandoff(handoffSource(), { reason: 'chat' });
 
     const recentBtn = document.createElement('button');
     recentBtn.type = 'button';
@@ -370,7 +359,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         ['변경된 코드 리뷰', changedHint, 'changes', () => fillPrompt('현재 작업 폴더의 변경을 검토하고 파일과 줄 번호를 근거로 문제를 알려줘.')],
         ['실패한 테스트 분석', '원인과 재현 방법', 'results', () => fillPrompt('최근 실패의 원인과 재현 방법을 분석해 줘.\n')],
         ['프로젝트 구조 파악', '진입점과 주요 모듈', 'files', () => fillPrompt('프로젝트의 진입점과 주요 모듈의 관계를 설명해 줘.')],
-        ['다른 에이전트로 인계', '대화를 이어 맡기기', 'activity', event => handoffBtn.onclick?.(event)]
+        ['다른 에이전트로 이어받기', '대화를 이어 맡기기', 'activity', event => handoffBtn.onclick?.(event)]
       ]) {
         const card = document.createElement('button');
         card.type = 'button';
@@ -766,6 +755,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (typeof window.refreshTabGlyphs === 'function') requestAnimationFrame(() => window.refreshTabGlyphs());
     }
     function markResult(kind) {
+      window.hermitDeliveries?.chatTurn(chatId, kind);
       resultAt = Date.now();
       const visible = !document.hidden && tab.workArea?.current === tab;
       unseenResult = visible ? null : kind;
@@ -827,6 +817,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (previousTurn) renderTurnDom(previousTurn);
       currentTurn = turn;
       setStreaming(true);
+      window.hermitDeliveries?.chatTurn(chatId, 'accepted');
       flushTurnRender(turn, { forceScroll: true });
       try {
         const request = {
@@ -988,61 +979,35 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
     }
 
-    async function handoffTo(targetProvider) {
+    // 이어받기 창(renderer/workspace/handoff.js)에 넘길 원본. 재료는 창이 열린 뒤에 모은다.
+    function handoffSource() {
+      const first = turns.find(t => t.role !== 'system')?.userText ?? '';
+      return {
+        chat: { id: chatId, tab, inputs: handoffInputs }, task: null, pane: null, provider, cwd: workCwd,
+        name: name || first.split(/\r?\n/, 1)[0].trim().slice(0, 60) || tab.name || providerLabel, area: tab.workArea ?? workAreaFor()
+      };
+    }
+    async function handoffInputs() {
       const userTurns = turns.filter(t => t.role !== 'system');
-      const initialGoal = userTurns[0]?.userText ?? '';
-      const recentUserMessages = userTurns.slice(1).map(t => t.userText).filter(Boolean);
-      const lastAssistantSummary = [...userTurns].reverse().find(t => t.assistantText?.trim())?.assistantText ?? '';
-      const recent = userTurns.slice(-3)
-        .map(t => `User: ${t.userText}\nAssistant: ${(t.assistantText || '').slice(0, 800)}`)
-        .join('\n\n');
-
+      const recent = userTurns.slice(-3).map(t => `User: ${t.userText}\nAssistant: ${(t.assistantText || '').slice(0, 800)}`).join('\n\n');
       let baseline = null;
       const firstCp = userTurns[0]?.checkpoint;
       if (firstCp?.ref && workCwd && api.checkpointPreview) {
-        try {
-          const preview = await api.checkpointPreview(workCwd, chatId, firstCp.ref);
-          if (preview) {
-            baseline = {
-              sha: firstCp.commit || preview.tree || '',
-              ref: firstCp.ref,
-              files: [...new Set([...(preview.remove ?? []), ...(preview.added ?? []), ...(preview.restore ?? [])])].sort()
-            };
-          }
-        } catch {}
+        const preview = await api.checkpointPreview(workCwd, chatId, firstCp.ref).catch(() => null);
+        if (preview) baseline = { sha: firstCp.commit || preview.tree || '', ref: firstCp.ref, files: [...new Set([...(preview.remove ?? []), ...(preview.added ?? []), ...(preview.restore ?? [])])].sort() };
       }
-      const gitSnapshot = !baseline && workCwd && api.gitStatus
-        ? await api.gitStatus(workCwd).catch(() => null)
-        : null;
-      const chatSession = window.hermitSessions?.get?.(chatId) ?? null;
-      const rawModel = chatSession?.model || '';
-      const resolvedAlias = rawModel ? (window.hermitSessions?.resolveAlias?.(provider, rawModel) ?? null) : null;
-      const fromModel = rawModel && window.hermitAgents?.displayModel
-        ? window.hermitAgents.displayModel(provider, rawModel, { resolved: resolvedAlias })
-        : '';
-
-      const summary = formatHandoffV2({
-        taskName: tab.name || providerLabel,
-        fromProvider: provider,
-        fromModel,
-        toProvider: targetProvider,
-        cwd: workCwd,
-        reason: 'chat',
-        context: { initialGoal, recentUserMessages, lastAssistantSummary },
-        baseline,
-        gitSnapshot,
-        chatExcerpt: recent,
-        includeContractRequest: false
-      });
-      if (targetProvider === 'agy') {
-        const splitPane = await newSplitTerminal(tab.workArea?.panel ?? workAreaFor().panel, 'right', workCwd, 'agy');
-        if (splitPane?.running) setTimeout(() => api.input(splitPane.id, '\x1b[200~' + summary + '\x1b[201~').catch(() => {}), 800);
-        return;
-      }
-      const leaf = document.createElement('section');
-      const newArea = workArea(leaf);
-      placeWorkspacePanel(leaf, tab.workArea?.panel ?? workAreaFor().panel, 'right');
-      openAgentChatTab({ provider: targetProvider, cwd: workCwd, area: newArea, initialPrompt: summary });
+      const gitSnapshot = !baseline && workCwd && api.gitStatus ? await api.gitStatus(workCwd).catch(() => null) : null;
+      const rawModel = window.hermitSessions?.get?.(chatId)?.model || '';
+      return {
+        fromChat: true,
+        fromModel: rawModel && window.hermitAgents?.displayModel ? window.hermitAgents.displayModel(provider, rawModel, { resolved: window.hermitSessions?.resolveAlias?.(provider, rawModel) ?? null }) : '',
+        context: {
+          initialGoal: userTurns[0]?.userText ?? '',
+          recentUserMessages: userTurns.slice(1).map(t => t.userText).filter(Boolean),
+          lastAssistantSummary: [...userTurns].reverse().find(t => t.assistantText?.trim())?.assistantText ?? ''
+        },
+        baseline, gitSnapshot, recentTerminal: recent, terminalTitle: '최근 대화'
+      };
     }
 
     const onSessionUpdate = event => {

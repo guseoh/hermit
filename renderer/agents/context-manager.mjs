@@ -69,7 +69,7 @@ export function prepareContext(inputs, selected, target, tools) {
     const lines=terminal.split(/\r?\n/).length;
     sources.push('terminal:1-'+lines);
     omissions.push('terminal:summarized');
-    prepared.recentTerminal='[터미널 원본 1–'+lines+'행 · 앞뒤 발췌]\n'+terminal.slice(0,400)+'\n…\n'+terminal.slice(-950);
+    prepared.recentTerminal='['+(inputs.fromChat ? '대화' : '터미널')+' 원본 1–'+lines+'행 · 앞뒤 발췌]\n'+terminal.slice(0,400)+'\n…\n'+terminal.slice(-950);
   } else prepared.recentTerminal=terminal;
   // 큐는 개수만 포맷터에 제공한다.
   prepared.queuedPrompts=Array(prepared.queuedPrompts?.length ?? 0).fill('•');

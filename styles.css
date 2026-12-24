@@ -858,6 +858,8 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 .handoff-agent-pick { display: inline-flex; flex: 0 0 14px; }
 .handoff-agent-pick .workbench-icon { width: 14px; height: 14px; }
 .sd-model { display: grid; gap: 6px; min-width: 0; }
+.handoff-place { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.handoff-place[hidden] { display: none; }
 .handoff-agents > .sd-model { margin: 4px 8px 8px 32px; }
 .handoff-absent { display: grid; gap: 5px; color: var(--muted-foreground); font-size: var(--text-2xs); }
 .handoff-absent > summary { cursor: pointer; }
