@@ -16,7 +16,8 @@ export function runEvents(run, { previousRunId = null, attemptId = null } = {}) 
   const base = { generation: run.id, attemptId: attemptId ?? run.id, source: run.hook ? 'hook' : 'process', at: run.lastEventAt ?? run.startedAt };
   const events = [];
   if (previousRunId !== run.id) events.push({ ...base, kind: 'process-start', provider: run.agent, at: run.startedAt });
-  const turn = { ...base, source: 'hook' };
+  const turn = { ...base, source: run.evidence === 'osc' ? 'osc' : 'hook' };
+  if (run.signal !== undefined) events.push({ ...base, kind: 'program-signal', signal: run.signal ?? null, told: run.evidence ?? null });
   if (run.status === 'working') events.push({ ...turn, kind: 'turn-start', turnId: run.turnId ?? undefined, at: run.turnStartedAt ?? base.at });
   // 훅이 까닭을 말하지 않으면 '모름'(waiting)으로 둔다. 비워 두면 상태 모델이 '입력'으로 채운다.
   else if (run.status === 'waiting') events.push({ ...turn, kind: 'turn-wait', waitKind: run.waitKind ?? 'waiting', waitSeq: run.waitSeq, detail: run.waitDetail ?? '' });

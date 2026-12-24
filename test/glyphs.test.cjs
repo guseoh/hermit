@@ -6,10 +6,10 @@ const { pathToFileURL } = require('node:url');
 
 const load = () => import(pathToFileURL(path.join(__dirname, '..', 'renderer', 'core', 'glyphs.mjs')).href);
 
-test('stateIconNodes: 16개 상태(기본 10 + 질문·승인·확인 + 끊김·확인 안 됨·중단됨) 모두 비어 있지 않고 허용 태그와 유효 속성만 사용한다', async () => {
+test('stateIconNodes: 17개 상태(기본 10 + 질문·승인·로그인·확인 + 끊김·확인 안 됨·중단됨) 모두 비어 있지 않고 허용 태그와 유효 속성만 사용한다', async () => {
   const { stateNames, stateIconNodes } = await load();
-  assert.equal(stateNames.length, 16);
-  for (const req of ['question', 'approval', 'confirm']) {
+  assert.equal(stateNames.length, 17);
+  for (const req of ['question', 'approval', 'auth', 'confirm']) {
     assert.ok(stateNames.includes(req), `${req} 상태가 포함되어야 한다`);
   }
   const allowedTags = new Set(['circle', 'path', 'rect']);
@@ -30,8 +30,8 @@ test('stateIconNodes: 16개 상태(기본 10 + 질문·승인·확인 + 끊김·
     }
   }
   // B1·B10: 질문·승인·확인 필요·실패·완료·작업 중 아이콘 모양이 서로 다르다.
-  const shapes = new Set(['working', 'question', 'approval', 'confirm', 'failed', 'done'].map(s => JSON.stringify(stateIconNodes(s))));
-  assert.equal(shapes.size, 6, '주목·작업 상태 아이콘 모양이 서로 구별되어야 한다');
+  const shapes = new Set(['working', 'question', 'approval', 'auth', 'confirm', 'failed', 'done'].map(s => JSON.stringify(stateIconNodes(s))));
+  assert.equal(shapes.size, 7, '주목·작업 상태 아이콘 모양이 서로 구별되어야 한다');
 });
 
 test('stateIconNodes: progress dash 길이가 0·0.5·1에서 0·18.85·37.7이고 범위 밖은 0-1로 자른다', async () => {
@@ -67,6 +67,8 @@ test('glyphState: 종료 idle은 exited, waiting은 waitKind(approval/question/c
   assert.equal(glyphState({ state: 'waiting', waitKind: 'question' }), 'question');
   assert.equal(glyphState({ state: 'waiting', waitKind: 'waiting' }), 'confirm');
   assert.equal(glyphState({ state: 'waiting' }), 'confirm');
+  assert.equal(glyphState({ state: 'waiting', waitKind: 'auth' }), 'auth');
+  assert.equal(stateDisplayLabel('auth'), '로그인 필요');
   assert.equal(stateDisplayLabel('approval'), '승인 대기');
   assert.equal(stateDisplayLabel('question'), '입력 대기');
   assert.equal(stateDisplayLabel('confirm'), '입력 대기');

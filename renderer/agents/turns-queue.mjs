@@ -271,6 +271,7 @@ if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
   }
 
   document.addEventListener('hermit-agent-hook', event => {
+    if (event.detail?.evidence === 'osc') return; // 상태 신호만으로는 다음으로 넘기지 않는다. 훅이 확인하면 다시 온다.
     const { pane, state, task } = event.detail ?? {};
     if (!task) return;
     if (state === 'working') {

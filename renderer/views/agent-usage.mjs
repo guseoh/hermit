@@ -852,7 +852,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   let hookTimer = 0;
   document.addEventListener('hermit-agent-hook', event => {
-    if ((event.detail?.run?.agent ?? event.detail?.pane?.launcher) !== 'claude' || event.detail?.state !== 'done') return;
+    if ((event.detail?.run?.agent ?? event.detail?.pane?.launcher) !== 'claude' || event.detail?.state !== 'done' || event.detail.confirmed) return;
     clearTimeout(hookTimer);
     hookTimer = setTimeout(() => {
       // 시작 시 세 CLI를 함께 조회하는 동안 끝난 턴도 한 번 더 반영한다.

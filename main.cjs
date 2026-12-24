@@ -80,6 +80,7 @@ function startServiceHost() {
     root: app.getPath('userData'), appDir: __dirname, execPath: process.execPath, appVersion: app.getVersion(),
     onOutput: (id, text) => remoteTerminals.get(id)?.data(text),
     onExit: (id, info) => remoteTerminals.get(id)?.exit(info),
+    onProgram: data => runs?.signal(data.id, data),
     onHook: data => onAgentHook(data.pane, data.state, data.event, data.session ?? undefined, data.run ?? undefined, data.meta ?? undefined),
     onChat: payload => {
       window?.webContents.send('chat-event', payload);
@@ -129,6 +130,7 @@ const sessions = new Map();
 const sessionTails = new Map();
 const sessionModes = new Map();
 const terminalReplay = require('./main/terminal-replay.cjs');
+const { createProgramStatus } = require('./main/program-status.cjs');
 function appendSessionTail(id, chunk) {
   if (!chunk) return;
   sessionTails.get(id)?.append(chunk);
@@ -1140,11 +1142,14 @@ app.whenReady().then(() => {
     sessions.set(id, session);
     sessionTails.set(id, terminalReplay.createTail());
     updateSleepBlocker();
+    // 상태 신호(OSC 7501)의 물음에는 묶어 보내기 전에 답한다. 사용자 입력으로 세지 않게 PTY에 바로 쓴다.
+    session.program = createProgramStatus({ write: text => session.write(text), onState: record => runs?.signal(id, record) });
     if (ptyPump) {
       ptyPump.attach(id, session);
-      session.onData(data => { if (!lease.current() || lease.stopping) return; appendSessionTail(id, data); ptyPump.data(id, data); });
-    } else session.onData(data => { if (!lease.current() || lease.stopping) return; appendSessionTail(id, data); sendTerminal('terminal-data', id, data); });
+      session.onData(data => { if (!lease.current() || lease.stopping) return; session.program.feed(data); appendSessionTail(id, data); ptyPump.data(id, data); });
+    } else session.onData(data => { if (!lease.current() || lease.stopping) return; session.program.feed(data); appendSessionTail(id, data); sendTerminal('terminal-data', id, data); });
     session.onExit(({ exitCode }) => {
+      session.program.dispose();
       if (sessions.get(id)!==session) return;
       if (lease.stopping) return releaseTerminal(id,session,'cancelled',exitCode);
       releaseTerminal(id,session,exitCode?'failed':'exited',exitCode);
@@ -1182,6 +1187,7 @@ app.whenReady().then(() => {
       remoteTerminals.set(id, handlers);
       for (const text of early.data) handlers.data(text);
       if (early.exit) handlers.exit(early.exit);
+      else if (described.program) runs?.signal(id, described.program); // 붙기 전에 알린 마지막 상태
       return described;
     }, error => { remoteTerminals.delete(id); lease.finish('failed'); throw error; });
   }

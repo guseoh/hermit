@@ -6,7 +6,7 @@ import { stateName } from './state-names.mjs';
 import { workState } from './work-state.mjs';
 
 export const stateNames = Object.freeze([
-  'starting', 'working', 'progress', 'running', 'waiting', 'question', 'approval', 'confirm', 'failed', 'done', 'blocked', 'disconnected', 'unconfirmed', 'aborted', 'idle', 'exited'
+  'starting', 'working', 'progress', 'running', 'waiting', 'question', 'approval', 'auth', 'confirm', 'failed', 'done', 'blocked', 'disconnected', 'unconfirmed', 'aborted', 'idle', 'exited'
 ]);
 
 const CIRCUMFERENCE = 37.7; // 2 * pi * 6
@@ -86,6 +86,12 @@ export function stateIconNodes(state, { variant = 'solid', value = 0.5 } = {}) {
         }],
         ['path', { d: 'M8 5.2v3.1', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.55', ...STROKE_CAPS }],
         ['circle', { cx: '8', cy: '10.8', r: '0.85', fill: 'currentColor' }]
+      ];
+    case 'auth':
+      // Lucide log-in (16x16)
+      return [
+        ['path', { d: 'M10 2h2.7A1.3 1.3 0 0 1 14 3.3v9.4a1.3 1.3 0 0 1-1.3 1.3H10', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.45', ...STROKE_CAPS }],
+        ['path', { d: 'M6.7 11.3 10 8 6.7 4.7M10 8H2', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.55', ...STROKE_CAPS }]
       ];
     case 'confirm':
       // Lucide eye (16x16)

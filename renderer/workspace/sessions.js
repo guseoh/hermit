@@ -401,6 +401,7 @@ function announceDone(pane, hookState, task, announce) {
   if (terminalFolderKey(reviewCwd()) === terminalFolderKey(pane.cwd)) refreshGit(!chosenPatch?.selected.size);
 }
 const hookStates = ['working', 'waiting', 'done', 'failed'];
+const SIGNAL_NOTICE_MS = 1500;
 api.onRunUpdate((run, change) => {
   const pane = panes.get(run.paneId);
   if (!pane) { trackRun(run); return; }
@@ -433,7 +434,9 @@ api.onRunUpdate((run, change) => {
     pane.hookState = undefined;
     if (task) runtime(task).tuiState = undefined;
   }
-  if (run.status === 'running' && change?.changed) {
+  // confirmed: 신호가 먼저 알린 상태를 훅이나 입력이 뒤따라 알렸다. 상태는 같아도 자동으로 움직이는 곳은 이때 움직인다.
+  const confirmed = Boolean(change?.confirmed && !change.changed), evidence = run.evidence ?? null;
+  if (run.status === 'running' && (change?.changed || confirmed)) {
     if (change.kind === 'turn-idle') {
       pane.hookState = undefined;
       setPaneBadge(pane, launcherName(run.agent, true) + ' · ' + window.hermitStateNames.STATE_NAMES.idle);
@@ -445,12 +448,15 @@ api.onRunUpdate((run, change) => {
     if (task) updateTaskStatus(task);
     else if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
     if (change.kind === 'turn-idle') {
-      document.dispatchEvent(new CustomEvent('hermit-agent-hook', { detail: { pane, state: 'running', event: change.event, task, run } }));
+      document.dispatchEvent(new CustomEvent('hermit-agent-hook', { detail: { pane, state: 'running', event: change.event, task, run, evidence, confirmed } }));
     }
   }
   const hookState = hookStates.includes(run.status) ? run.status : null;
   // 실행만 시작됐거나(턴 신호 없음) 같은 상태가 다시 온 것이면 바꿀 것이 없다.
-  if (!hookState || !change?.changed) return;
+  if (!hookState || !(change?.changed || confirmed)) {
+    if (change?.kind === 'signal') { window.scheduleTerminalList?.(); if (task) updateTaskStatus(task); }
+    return;
+  }
   pane.hookState = hookState;
   setPaneBadge(pane, launcherName(run.agent, true) + ' · ' + window.hermitWorkState.workStateName({ state: hookState, waitKind: run.waitKind }), hookState === 'waiting' ? 'attention' : hookState === 'failed' ? 'error' : 'info');
   const label = (task?.name ?? pane.tab?.name ?? '터미널') + ' · ' + launcherName(run.agent);
@@ -459,6 +465,20 @@ api.onRunUpdate((run, change) => {
     if (run.session && ['codex', 'agy'].includes(run.agent) && pane.launcher === run.agent && task.threadId !== run.session) task.threadId = run.session;
     task.activeAt = Date.now();
     persist();
+  }
+  const noticeTarget = task ?? {name:label, paneId:pane.id};
+  const eventKey = [run.id,run.turnId ?? run.seq,hookState,run.waitSeq].join('/');
+  const announce = (heading,body) => notifyTask(noticeTarget,heading,body,eventKey,{pane, failure: hookState === 'failed' ? (pane.failure ?? { kind: 'turn' }) : null});
+  const announceWait = () => announce(window.hermitStateNames.waitName(run.waitKind), run.waitDetail || '에이전트가 승인이나 입력을 기다립니다.');
+  clearTimeout(pane.signalNotice);
+  if (confirmed) {
+    if (hookState === 'waiting') announceWait(); // 이미 알렸으면 같은 열쇠라 다시 뜨지 않는다
+    if (task) updateTaskStatus(task);
+    else if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
+    document.dispatchEvent(new CustomEvent('hermit-agent-hook', { detail: { pane, state: hookState, event: change.event, task, run, evidence, confirmed } }));
+    return;
+  }
+  if (task) {
     const state = runtime(task);
     // 경과 시간은 같은 턴의 시작 시각(입력 대기 동안에도 유지).
     state.workingSince = run.turnStartedAt ?? undefined;
@@ -476,16 +496,15 @@ api.onRunUpdate((run, change) => {
     // 셸 실행: 지금 보고 있는 터미널에서 끝났으면 바로 확인 처리.
     if ((hookState === 'done' || hookState === 'failed') && !document.hidden && active === pane.tab && pane.tab.activePane === pane) seeRun(run.id);
   }
-  const noticeTarget = task ?? {name:label, paneId:pane.id};
-  const eventKey = [run.id,run.turnId ?? run.seq,hookState,run.waitSeq].join('/');
-  const announce = (heading,body) => notifyTask(noticeTarget,heading,body,eventKey,{pane, failure: hookState === 'failed' ? (pane.failure ?? { kind: 'turn' }) : null});
   pane.deferredDone = null;
-  if (hookState === 'done' && pane.screenBusy && isScreenBusyAgent(run.agent)) {
+  if (hookState === 'done' && evidence !== 'osc' && pane.screenBusy && isScreenBusyAgent(run.agent)) {
     // B13: 화면이 아직 돌고 있으면 완료 알림을 화면이 멈출 때로 미룬다(window.hermitScreenBusy).
     pane.deferredDone = () => announceDone(pane, hookState, task, announce);
   } else if (hookState === 'done' || hookState === 'failed') announceDone(pane, hookState, task, announce);
-  if (hookState === 'waiting') announce(window.hermitStateNames.waitName(run.waitKind), run.waitDetail || '에이전트가 승인이나 입력을 기다립니다.');
-  document.dispatchEvent(new CustomEvent('hermit-agent-hook', { detail: { pane, state: hookState, event: change.event, task, run } }));
+  // 신호가 훅보다 먼저 오면 무엇을 기다리는지(명령)가 아직 없다. 훅이 올 틈을 잠깐 준다.
+  if (hookState === 'waiting' && evidence === 'osc') pane.signalNotice = setTimeout(() => { const live = liveRuns.get(run.id); if (live?.status === 'waiting' && live.waitSeq === run.waitSeq) announceWait(); }, SIGNAL_NOTICE_MS);
+  else if (hookState === 'waiting') announceWait();
+  document.dispatchEvent(new CustomEvent('hermit-agent-hook', { detail: { pane, state: hookState, event: change.event, task, run, evidence } }));
 });
 // B12·B13: 화면 바닥의 'esc to interrupt'(작업 중 표지)가 사라질 때 부른다(renderer/core/agent-detector.mjs).
 const SCREEN_IDLE_MS = 5000;
@@ -495,7 +514,8 @@ function scheduleScreenIdleCheck(pane) {
   pane.screenIdleTimer = setTimeout(() => {
     pane.screenIdleTimer = null;
     const run = pane.runId ? liveRuns.get(pane.runId) : null;
-    if (!run || run.agent !== 'claude' || run.status !== 'working' || pane.screenBusy || pane.exited) return;
+    // 신호가 먼저 유휴라고 했으면(run.evidence 'osc') 화면으로 한 번 더 확인해 준다(대기열이 이어진다).
+    if (!run || run.agent !== 'claude' || !(run.status === 'working' || (run.status === 'running' && run.evidence === 'osc')) || pane.screenBusy || pane.exited) return;
     if (!pane.escAt || Date.now() - pane.escAt > ESC_IDLE_WINDOW_MS) return;
     api.runReport({ kind: 'turn-idle', paneId: pane.id, runId: run.id, source: 'screen' }).catch(() => {});
   }, SCREEN_IDLE_MS);
@@ -547,7 +567,7 @@ async function notifyTask(task,label,body,eventKey = crypto.randomUUID(),{failur
   const targetPane = pane ?? panes.get(task.paneId) ?? (realTask ? runtime(realTask).pane : null);
   const target = { ...(realTask ? { taskId: realTask.id } : {}), ...(targetPane ? { paneId: targetPane.id } : {}) };
   const open = () => window.hermitNotices.openTarget(target);
-  const kind = failure || label.includes('실패') ? 'error' : label.includes('대기') ? 'warn' : 'info';
+  const kind = failure || label.includes('실패') ? 'error' : /대기|필요/.test(label) ? 'warn' : 'info';
   const actions = failure ? window.hermitNoticeRules?.buildActions(failure.kind ?? failure, failureHandlers(realTask, targetPane, open)) : null;
   await notifyEvent({
     title: (task.name + ' · ' + label).slice(0,200), body, kind, target, eventKey, enabled: appPreferences.notifications,
@@ -746,8 +766,8 @@ function recheckPullRequests(delay = 4000) {
   prRecheck = setTimeout(() => watchPullRequests({ force: true }).catch(report), delay);
 }
 document.addEventListener('hermit-agent-hook', event => {
-  const { state, task } = event.detail ?? {};
-  if (state === 'done' && task && ['fail', 'pending'].includes(window.hermitPullModel?.ciOf(runtime(task).pullRequest))) recheckPullRequests();
+  const { state, task, confirmed } = event.detail ?? {};
+  if (state === 'done' && !confirmed && task && ['fail', 'pending'].includes(window.hermitPullModel?.ciOf(runtime(task).pullRequest))) recheckPullRequests();
 });
 
 // ── 작업 이름 ───────────────────────────────────────────────

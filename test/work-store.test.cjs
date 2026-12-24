@@ -198,3 +198,62 @@ test('전환 조건: 일주일 동안 세 종류를 모두 비교하고 누락·
   assert.equal(createStateObserver({ now: () => clock, saved: observer.serialize() }).report().activeDays, 0, '오래된 기록은 근거로 쓰지 않는다');
   assert.equal(createStateObserver({ now: () => clock, saved: '{깨짐' }).report().ready, false);
 });
+
+// ── 상태 신호(OSC 7501) ──
+const program = { claude: 'claude-code', codex: 'codex', agy: 'antigravity' };
+async function speaking(agent) {
+  const w = await world(agent);
+  w.report('run-start'); w.clock += 5000;
+  w.say = (state, kind = null) => { w.clock += 5000; w.runs.signal('p', { state, kind, app: program[agent] }); };
+  w.screen = value => w.store.signal('p', { kind: 'screen-state', screen: value });
+  w.view = () => [w.store.view('p').state, w.store.view('p').text];
+  return w;
+}
+
+test('신호: 세 에이전트 모두 같은 이름으로 보인다', async () => {
+  for (const agent of ['claude', 'codex', 'agy']) {
+    const w = await speaking(agent);
+    w.say('working'); w.same('working');
+    w.say('blocked', 'permission'); w.same('waiting'); assert.equal(w.store.view('p').text, '승인 대기');
+    w.say('blocked', 'question'); assert.deepEqual(w.view(), ['waiting', '입력 대기']);
+    w.say('blocked', 'auth'); assert.deepEqual(w.view(), ['waiting', '로그인 필요']);
+    w.say('working'); w.say('done'); w.same('done');
+    w.say('working'); w.say('error'); w.same('failed');
+    w.say('working'); w.say('idle'); w.same('idle');
+  }
+});
+
+test('신호가 온 실행은 화면 글자로 덮지 않고, 신호가 지워지면 화면을 다시 본다', async () => {
+  const w = await speaking('codex');
+  w.say('working');
+  w.screen({ state: 'waiting', waitKind: 'approval', waitingSince: w.clock });
+  assert.equal(w.view()[0], 'working');
+  w.say('done'); w.screen({ state: null, busy: true });
+  assert.equal(w.view()[0], 'done', "신호가 끝났다고 하면 화면에 남은 'esc to interrupt'를 보지 않는다");
+  w.say('working'); w.say('idle'); w.screen({ state: 'working', busy: true });
+  assert.equal(w.view()[0], 'idle');
+  // 폴더 신뢰 질문처럼 신호가 알리지 않는 기다림은 화면이 알려 준다.
+  w.screen({ state: 'waiting', waitKind: 'question', waitingSince: w.clock });
+  assert.equal(w.view()[0], 'waiting');
+  w.screen(null); w.say('working'); w.say('clear');
+  assert.equal(w.view()[0], 'working', '화면이 말하지 않으면 마지막 상태를 둔다');
+  w.screen({ state: 'waiting', waitKind: 'approval', waitingSince: w.clock });
+  assert.equal(w.view()[0], 'waiting');
+});
+
+test('훅이 먼저 끝냈어도 신호와 화면이 아직 돈다고 하면 작업 중으로 보인다', async () => {
+  const w = await speaking('codex');
+  w.say('working'); w.report('turn-done', { source: 'hook', event: 'codex-turn' }); w.screen({ state: null, busy: true });
+  assert.equal(w.view()[0], 'working');
+  w.say('done');
+  assert.equal(w.view()[0], 'done');
+});
+
+test('신호만으로는 바로 답하는 단추를 켜지 않는다', async () => {
+  const { selectSessionView } = await import('../renderer/core/session-state.mjs');
+  const w = await speaking('claude');
+  w.say('working'); w.say('blocked', 'permission');
+  assert.equal(selectSessionView(w.store.state('p'), w.clock).canDirectApprove, false);
+  w.report('turn-wait', { source: 'hook', waitKind: 'permission' });
+  assert.equal(selectSessionView(w.store.state('p'), w.clock).canDirectApprove, true);
+});

@@ -72,6 +72,21 @@ test('Codex notify의 thread-id는 UUID일 때만 작업 세션 ID로 넘긴다'
   assert.deepEqual(received.map(entry => entry[3]), [thread, undefined]);
 });
 
+test('Codex가 대화 제목을 짓느라 돌린 보조 대화의 끝은 보내지 않는다', { skip: !windows && 'Windows 전용' }, async () => {
+  received.length = 0;
+  const thread = '0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b', turn = (id, ask, answer) => [JSON.stringify({ type: 'agent-turn-complete', 'thread-id': id, 'input-messages': [ask], 'last-assistant-message': answer })];
+  const title = 'Generate a concise, single-line task title of at most 36 characters.\n\nUser prompt:\n정렬을 고쳐 줘';
+  await Promise.all([
+    runHook('codex-turn', server.env('pane-1'), turn('0199a1b2-0000-7e5f-8a9b-0c1d2e3f4a5b', title, '{"title":"정렬 고치기"}')),
+    // 사용자가 시킨 답이 우연히 같은 꼴이거나, 제목 요청을 그대로 인용한 때는 보낸다.
+    runHook('codex-turn', server.env('pane-1'), turn(thread, '{"title"} 꼴로 답해 줘', '{"title":"답"}')),
+    runHook('codex-turn', server.env('pane-1'), turn(thread, title, '제목은 직접 정하세요.'))
+  ]);
+  assert.ok(await until(() => received.length === 2));
+  await new Promise(r => setTimeout(r, 500));
+  assert.deepEqual(received.map(entry => entry[3]), [thread, thread]);
+});
+
 test('앱 밖(환경 변수 없음)에서 불리면 조용히 끝난다', { skip: !windows && 'Windows 전용' }, async () => {
   const env = { ...process.env };
   delete env.WORKBENCH_HOOK_PIPE;

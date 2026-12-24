@@ -772,6 +772,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   // 노드 터미널의 에이전트가 턴을 마치면(Stop 훅) 끝 검사로 간다.
   document.addEventListener('hermit-agent-hook', event => {
+    if (event.detail?.evidence === 'osc') return; // 상태 신호만으로는 다음으로 넘기지 않는다. 훅이 확인하면 다시 온다.
     const { task, state, event: hookEvent } = event.detail ?? {};
     const ref = task?.id ? taskToNode.get(task.id) : null;
     const record = ref && recordOf(ref.runId);

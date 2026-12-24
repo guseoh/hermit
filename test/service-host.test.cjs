@@ -252,3 +252,26 @@ test('하트비트: 답이 없는 연결은 끊고 다시 붙는다', async () =
     assert.equal(conns[0].closed, true);
   } finally { h.stop(); }
 });
+
+test('상태 신호(OSC 7501)는 이 창이 붙은 터미널의 것만 오고, 끊겼다 다시 붙으면 마지막 것을 읽는다', async () => {
+  const w = world();
+  try {
+    const seen = [], conns = [];
+    const connectImpl = async (info, options) => { const conn = await client.connect(info, options); conns.push(conn); return conn; };
+    const { h, states } = w.host({ connectImpl, onProgram: data => seen.push([data.id, data.state]) });
+    await h.start();
+    await h.spawn({ id: 'p1', file: 'pwsh.exe', args: [], cwd: repo, cols: 90, rows: 20 });
+    const other = w.host();
+    await other.h.start();
+    await other.h.spawn({ id: 'p2', file: 'pwsh.exe', args: [], cwd: repo, cols: 90, rows: 20 });
+    w.pty.made[1].emit('\x1b]7501;state=working:app=codex\x07');
+    w.pty.made[0].emit('\x1b]7501;state=working:app=codex\x07');
+    await wait(() => seen.length === 1);
+    assert.deepEqual(seen, [['p1', 'working']]);
+    const connected = () => states.filter(s => s.state === 'connected').length, before = connected();
+    conns[0].destroy();
+    w.pty.made[0].emit('\x1b]7501;state=done:app=codex\x07');
+    await wait(() => connected() > before);
+    assert.deepEqual(seen, [['p1', 'working'], ['p1', 'done']]);
+  } finally { w.cleanup(); }
+});

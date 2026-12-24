@@ -18,6 +18,7 @@ const protocol = require('./protocol.cjs');
 const { createOutputBuffer } = require('./output-buffer.cjs');
 const { createRuntime } = require('../execution-runtime.cjs');
 const { createPtyPump } = require('../pty-pump.cjs');
+const { createProgramStatus } = require('../program-status.cjs');
 const { createControlStore } = require('../control-store.cjs');
 const launch = require('../terminal-launch.cjs');
 const controlAudit = require('../control-audit.cjs');
@@ -182,9 +183,14 @@ function createService({
     scheduleCheckpoint();
   });
 
+  // 프로그램이 알린 마지막 상태(OSC 7501). 설명 글은 명령이 들어 있을 수 있어 싣지 않는다.
+  function programOf(pty) {
+    const last = pty.program.current();
+    return last ? { state: last.state, kind: last.kind, app: last.app, at: last.at } : null;
+  }
   function describe(pty) {
     return { id: pty.id, generation: pty.lease.generation, pid: pty.pid, cwd: pty.cwd, cols: pty.cols, rows: pty.rows, meta: pty.meta,
-      startedAt: pty.startedAt, end: buffer.end(pty.id), start: buffer.start(pty.id), owner: leases.owner(pty.lease.generation), hook: pty.hook ?? null };
+      startedAt: pty.startedAt, end: buffer.end(pty.id), start: buffer.start(pty.id), owner: leases.owner(pty.lease.generation), hook: pty.hook ?? null, program: programOf(pty) };
   }
   // T24: 끝난 실행은 잠시(30분, 최근 50개) 남겨 CLI가 결과·종료 코드를 조회한다.
   const ended = new Map();
@@ -282,6 +288,8 @@ function createService({
       session = ptyFactory(file, args, { cwd, cols: size(cols, 80), rows: size(rows, 24), name: 'xterm-256color', env: { ...process.env, ...env, ...hookEnv } });
     } catch (e) { lease.finish('failed'); throw Object.assign(Error(e.message), { code: 'failed' }); }
     const pty = { id, session, lease, pid: session.pid, cwd, cols: size(cols, 80), rows: size(rows, 24), meta: meta && typeof meta === 'object' ? JSON.parse(JSON.stringify(meta)) : null, startedAt: now() };
+    pty.program = createProgramStatus({ write: text => session.write(text), now,
+      onState: ({ state, kind, app, at }) => broadcast('program', { id, state, kind, app, at }, sub => sub.executions) });
     ptys.set(id, pty);
     pump.attach(id, session);
     lease.start(session.pid, {
@@ -289,11 +297,12 @@ function createService({
       interrupt: () => session.write('\x03'),
       cancel: () => { if (!lease.beginStop()) return; try { session.kill(); } catch {} }
     });
-    session.onData(data => { if (!lease.current() || lease.stopping) return; pump.data(id, data); });
+    session.onData(data => { if (!lease.current() || lease.stopping) return; pty.program.feed(data); pump.data(id, data); });
     // §5.6 증거(HEAD·변경 파일 지문). 비동기로 채워 체크포인트에 남긴다.
     if (evidence) Promise.resolve(evidence(cwd)).then(value => { if (ptys.get(id) === pty && value) { pty.evidence = value; scheduleCheckpoint(); } }, () => {});
     session.onExit(({ exitCode } = {}) => {
       if (ptys.get(id) !== pty) return;
+      pty.program.dispose();
       pump.detach(id);
       ptys.delete(id);
       const state = lease.stopping ? 'cancelled' : exitCode ? 'failed' : 'exited';

@@ -23,7 +23,7 @@
 .progress-segments { display:flex; gap:3px; margin-block:14px; }
 .progress-segments span { flex:1; background:currentColor; color:var(--border-strong); height:3px; }
 #progress-view [data-state=working] { color:var(--agent-working); }
-#progress-view :is([data-state=blocked],[data-state=approval],[data-state=confirm],[data-state=question]) { color:var(--agent-question); }
+#progress-view :is([data-state=blocked],[data-state=approval],[data-state=auth],[data-state=confirm],[data-state=question]) { color:var(--agent-question); }
 #progress-view .progress-graph { padding:10px 16px; margin-inline:-16px; border-block:1px solid var(--border); background-color:var(--card); }
 #progress-view .progress-graph button { min-width:0; background:var(--secondary); }
 #progress-view .progress-graph :is(strong,small) { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

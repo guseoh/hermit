@@ -10,6 +10,7 @@ export const STATE_NAMES = Object.freeze({
   progress: '진행 중',
   approval: '승인 대기',
   input: '입력 대기',
+  auth: '로그인 필요',     // 에이전트 CLI가 로그인을 기다린다
   done: '완료',
   failed: '실패',
   blocked: '막힘',        // 충돌·미커밋·범위 위반처럼 사람이 풀어야 하는 것
@@ -32,7 +33,7 @@ export function stateName(state) { return STATE_NAMES[stateKey(state)]; }
 
 export function isApprovalWait(waitKind) { return waitKind === 'approval' || waitKind === 'permission'; }
 
-export function waitName(waitKind) { return isApprovalWait(waitKind) ? STATE_NAMES.approval : STATE_NAMES.input; }
+export function waitName(waitKind) { return isApprovalWait(waitKind) ? STATE_NAMES.approval : waitKind === 'auth' ? STATE_NAMES.auth : STATE_NAMES.input; }
 
 // 파이프라인·DAG의 단계와 실행. 세션과 뜻이 같은 상태는 같은 이름을 쓰고, 단계에만 있는 상태만 더한다.
 export const STEP_NAMES = Object.freeze({

@@ -26,7 +26,9 @@ export function paneHeadModel({ item = null, run = null, canApprove = false, can
   }
   if (item.state === 'waiting') {
     const approval = canApprove || ['approval', 'permission'].includes(item.waitKind);
-    return { kind: approval ? 'approval' : 'input', text: nowText(item, run), code: approval, actions: canApprove ? ['approve'] : ['focus'] };
+    // 무엇을 승인할지 모르면(상태 신호만 왔을 때) 상태 이름이 온다. 명령처럼 보이지 않게 한다.
+    const text = nowText(item, run);
+    return { kind: approval ? 'approval' : 'input', text, code: approval && text !== label, actions: canApprove ? ['approve'] : ['focus'] };
   }
   if (item.state === 'starting') return { kind: 'starting', text: label, code: false, actions: [] };
   if (shell) {

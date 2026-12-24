@@ -134,6 +134,7 @@ test('분할 미니맵: 패널 2개 이상에서만, 칸 비율·강조·상태�
   assert.equal(minimapCells(Array.from({ length: 40 }, (_, i) => ({ left: i * 10, top: 0, width: 10, height: 600 }))), null, '칸이 너무 좁으면 없음');
   assert.equal(minimapState('approval'), 'waiting');
   assert.equal(minimapState('confirm'), 'waiting');
+  assert.equal(minimapState('auth'), 'waiting');
   assert.equal(minimapState('running'), 'working');
   assert.equal(minimapState('exited'), 'idle');
   assert.match(read('renderer/entries/shell.mjs'), /import '\.\.\/views\/split-minimap\.mjs';/);
