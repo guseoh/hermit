@@ -331,7 +331,7 @@
 .chat-md-para { margin: 5px 0; white-space: pre-wrap; }
 .chat-md-list { margin: 5px 0; padding-left: 20px; }
 .chat-md-quote { margin: 6px 0; padding: 4px 10px; border-left: 2px solid var(--border-strong); color: var(--muted-foreground); }
-.chat-inline-code {
+.chat-md-host :not(pre) > code {
   padding: 1px 4px;
   border-radius: 3px;
   background: var(--sidebar);

@@ -1,6 +1,7 @@
 // M3: Orca 스타일 네이티브 채팅 UI 탭(Claude stream-json / Codex exec --json) + [채팅 | 터미널] 무손실 전환
 // + 턴별 자동 Git 체크포인트 1클릭 복구 + 크로스 에이전트 인계 + 공용 @멘션·/프리셋·대기열.
-import { parseMarkdownBlocks, isNearBottom } from '../core/chat-markdown.mjs';
+import { isNearBottom } from '../core/chat-markdown.mjs';
+import { parseBlocks } from '../core/markdown.mjs';
 import { composePayload, createPromptQueue } from '../core/composer-queue.mjs';
 import { UUID_RE } from '../core/agent-actions.mjs';
 import { mergeMessageText } from '../core/chat-turn-text.mjs';
@@ -10,7 +11,7 @@ import { firstPermission, permissionNote, rememberPermission } from './chat-perm
 import { chatProviderKind, describeProvider, unsupportedNotes, approvalCard, expire as expireApproval, confirmFirstSend } from './provider-ui.mjs';
 const chatProviderName = name => name === 'codex' ? 'Codex' : name === 'claude' || !name ? 'Claude' : (describeProvider(name)?.label ?? name);
 import { renderPlanCard } from './plan-card.mjs';
-import { renderTurn, createMarkdownBlockNode } from './chat-turn-view.mjs';
+import { renderTurn, createMarkdownBlockNode, bindAnswerLinks } from './chat-turn-view.mjs';
 import { planCardModel, latestPlanTurnId, formatPlanChecklist, makeSystemTurn, pendingReportBlock, composeLeadPrompt, normalizeLead, wantsAutoFollowUp } from '../core/lead-chat.mjs';
 import { leadInstructions } from '../core/plan-fence.mjs';
 
@@ -543,7 +544,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     function syncDraftPreview() {
       const text = composerBar.getValue();
       const blocks = !turns.length && !leadState && !external && text.length <= 80000 && text.includes('```diff')
-        ? parseMarkdownBlocks(text) : [];
+        ? parseBlocks(text) : [];
       const index = blocks.findLastIndex(b => b.type === 'code' && b.lang === 'diff');
       draft.hidden = index < 0;
       if (!turns.length && !leadState && !external) emptyState.hidden = !draft.hidden;
@@ -558,6 +559,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     composerBar.textarea.addEventListener('input',syncDraftPreview);
     host.append(header, timelineWrap, footer);
+    bindAnswerLinks(timeline, { root: () => workCwd, area: () => tab.workArea });
     let tuiView = null;
     // D4: Hermit TUI는 채팅의 보기 방식이다. 대화·초안은 그대로 두고 모양만 바꾼다.
     function syncTui() {

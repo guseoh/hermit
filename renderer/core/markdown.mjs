@@ -1,4 +1,4 @@
-// 마크다운: 블록 파서(순수 함수)와 DOM 렌더러. 플래너 미리보기와 diff·소스 탭의 구문 강조(highlightTokens)가 쓴다.
+// 마크다운: 블록 파서(순수 함수)와 DOM 렌더러. 채팅 답, 플래너 미리보기와 diff·소스 탭의 구문 강조(highlightTokens)가 쓴다.
 // 렌더러는 블록마다 원문을 기억해, 스트리밍 중 텍스트가 늘어나면 바뀐 블록부터만 다시 그린다.
 // 지원: 제목, 문단, 인용, 목록(체크박스 포함), 코드 블록(언어 표시·구문 강조·복사), 표, 구분선,
 // 인라인 코드·굵게·기울임·취소선·링크(http/https만).
@@ -75,7 +75,7 @@ export function parseBlocks(text) {
 
 // 인라인: 코드가 가장 먼저 잡히고, 그 안은 서식을 해석하지 않는다.
 const inlinePattern = /(`+)([\s\S]*?[^`])\1(?!`)|\*\*([^*]+?)\*\*|~~([^~]+?)~~|(?<![\w*])\*(?!\s)([^*]+?)(?<!\s)\*(?![\w*])|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"`])/g;
-// 파일 미리보기(C9): 상대 경로 링크 [글](docs/a.md)와 이미지 ![설명](img/a.png)도 읽는다. 채팅 답변에서는 쓰지 않는다.
+// 파일 미리보기(C9): 상대 경로 링크 [글](docs/a.md)와 이미지 ![설명](img/a.png)도 읽는다. 채팅 답도 쓰지만 이미지는 불러오지 않는다.
 const localInlinePattern = /(`+)([\s\S]*?[^`])\1(?!`)|\*\*([^*]+?)\*\*|~~([^~]+?)~~|(?<![\w*])\*(?!\s)([^*]+?)(?<!\s)\*(?![\w*])|\[([^\]]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"`])|!\[([^\]]*)\]\(([^)\s]+)\)/g;
 
 // 미리보기의 상대 경로를 작업 폴더 기준 경로로 바꾼다. 문서 폴더(dir) 기준으로 잇고, 작업 폴더 밖·절대 경로·주소·.git은 null.
@@ -267,7 +267,9 @@ function listElement(block, options = {}) {
   for (const item of block.items) {
     while (stack.length > 1 && item.depth < stack.at(-1).depth) stack.pop();
     if (item.depth > stack.at(-1).depth && stack.at(-1).list.lastElementChild) {
-      const nested = document.createElement(block.ordered ? 'ol' : 'ul');
+      // 하위 목록은 그 줄의 표시를 따른다(번호 목록 안의 글머리표가 번호로 바뀌지 않게).
+      const nested = document.createElement(item.start === undefined ? 'ul' : 'ol');
+      if (nested instanceof HTMLOListElement && item.start > 1) nested.start = item.start;
       stack.at(-1).list.lastElementChild.append(nested);
       stack.push({ depth: item.depth, list: nested });
     }
@@ -286,7 +288,7 @@ function listElement(block, options = {}) {
   return root;
 }
 
-function blockElement(block, options = {}) {
+export function blockElement(block, options = {}) {
   if (block.type === 'code') return codeBlock(block);
   if (block.type === 'rule') return document.createElement('hr');
   if (block.type === 'heading') return inlineElement('h' + block.level, block.text, options);
@@ -334,7 +336,7 @@ if (typeof document !== 'undefined') {
   document.addEventListener('click', event => {
     const target = event.target instanceof Element ? event.target : null;
     const link = target?.closest('a.md-link');
-    if (!(link instanceof HTMLAnchorElement) || link.classList.contains('md-local-link')) return;
+    if (event.defaultPrevented || !(link instanceof HTMLAnchorElement) || link.classList.contains('md-local-link')) return;
     event.preventDefault();
     window.workbench?.openLink(link.href).catch(error => window.report?.(error));
   });

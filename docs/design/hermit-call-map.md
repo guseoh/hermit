@@ -228,7 +228,7 @@
 |`notify`|invoke|notify|main.cjs|—|renderer.js, renderer/core/output-watcher.mjs|
 |`onboarding-status`|invoke|onboardingStatus|main.cjs|—|renderer/views/settings/agents-tab.mjs, renderer/views/welcome-tui.mjs, renderer/workspace/start.js|
 |`open-in-explorer`|invoke|openInExplorer|main/ipc/sessions.cjs|—|panels.js, renderer/core/terminal-config.mjs, renderer/views/files.mjs, renderer/views/menus.mjs 외 4|
-|`open-link`|invoke|openLink|main.cjs|—|renderer/core/chat-bridge.mjs, renderer/core/markdown.mjs, renderer/core/terminal-config.mjs, renderer/views/pdf-view.mjs|
+|`open-link`|invoke|openLink|main.cjs|—|renderer/core/chat-bridge.mjs, renderer/core/markdown.mjs, renderer/core/terminal-config.mjs, renderer/views/chat-turn-view.mjs 외 1|
 |`open-local-preview`|invoke|openLocalPreview|main.cjs|—|renderer/views/port-banner.mjs, workbench-tools.js|
 |`open-markdown-note`|invoke|openMarkdownNote|main.cjs|—|workbench-tools.js|
 |`pipeline-list`|invoke|pipelineList|main.cjs|—|renderer/agents/dag-runner.mjs, renderer/agents/orchestrator.mjs|

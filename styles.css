@@ -1091,18 +1091,18 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 .chat-message pre code { background: none; border: 0; padding: 0; font-size: inherit; }
 .chat-message a { color: var(--chat-foreground-strong); }
 .chat-message blockquote { margin: 8px 0; padding: 2px 12px; border-left: 2px solid var(--border-strong); color: var(--chat-foreground-faint); }
-.chat-message table { display: block; max-width: 100%; overflow: auto; border-collapse: collapse; font-size: var(--text-xs); }
-.chat-message :is(th, td) { border: 1px solid var(--border-strong); padding: 5px 10px; text-align: left; }
-.chat-message th { background: var(--chat-code); font-weight: 600; }
+:is(.chat-message, .chat-md-host) table { display: block; max-width: 100%; overflow: auto; border-collapse: collapse; font-size: var(--text-xs); }
+:is(.chat-message, .chat-md-host) :is(th, td) { border: 1px solid var(--border-strong); padding: 5px 10px; text-align: left; }
+:is(.chat-message, .chat-md-host) th { background: var(--chat-code); font-weight: 600; }
 .chat-message ul, .chat-message ol { padding-left: 22px; }
-/* Folded read/search steps: the run collapses to one toggle line; the steps stay in the DOM. */.chat-message :is(ul, ol) :is(ul, ol) { margin: 2px 0; }
-.chat-message li.md-task { list-style: none; margin-left: -20px; }
-.chat-message li.md-task input { margin: 0 6px 0 0; vertical-align: -2px; accent-color: var(--foreground); }
-.chat-message hr { margin: 14px 0; border: 0; border-top: 1px solid var(--border); }
-.chat-message a.md-link { color: var(--chat-foreground-strong); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; cursor: pointer; }
-.chat-message a.md-link:hover { text-decoration-color: currentColor; }
-.chat-message .md-table { max-width: 100%; overflow: auto; margin: 8px 0; }
-.chat-message .md-table table { display: table; }
+/* Folded read/search steps: the run collapses to one toggle line; the steps stay in the DOM. */:is(.chat-message, .chat-md-host) :is(ul, ol) :is(ul, ol) { margin: 2px 0; }
+:is(.chat-message, .chat-md-host) li.md-task { list-style: none; margin-left: -20px; }
+:is(.chat-message, .chat-md-host) li.md-task input { margin: 0 6px 0 0; vertical-align: -2px; accent-color: var(--foreground); }
+:is(.chat-message, .chat-md-host) hr { margin: 14px 0; border: 0; border-top: 1px solid var(--border); }
+:is(.chat-message, .chat-md-host) a.md-link { color: var(--chat-foreground-strong); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; cursor: pointer; }
+:is(.chat-message, .chat-md-host) a.md-link:hover { text-decoration-color: currentColor; }
+:is(.chat-message, .chat-md-host) .md-table { max-width: 100%; overflow: auto; margin: 8px 0; }
+:is(.chat-message, .chat-md-host) .md-table table { display: table; }
 /* Code block: language label + copy button above the code, subtle monochrome-leaning token colors */
 .chat-message .md-code { margin: 8px 0; border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; background: var(--chat-code); }
 .chat-message .md-code pre { margin: 0; border: 0; border-radius: 0; }
