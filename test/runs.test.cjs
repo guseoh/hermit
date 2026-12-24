@@ -621,3 +621,24 @@ test('시작할 때 잠깐 온 기다림 신호는 턴으로 세지 않는다', 
   s.say('working', null, 'agy'); s.say('done', null, 'agy');
   assert.deepEqual(s.run().turns.map(turn => [turn.index, turn.status]), [[1, 'done']]);
 });
+
+test('Claude의 고르기 질문은 승인이 아니다: 훅이 승인이라고 해도 질문으로 적는다', () => {
+  const at = 1_000_000, tool = (id, name, done = false) => ({ id, name, target: '', command: name === 'Bash' ? 'npm test' : null, startedAt: at + 1000, done });
+  const wait = s => s.hook('turn-wait', { waitKind: 'permission', waitDetail: 'Claude needs your permission', event: 'claude-notification' });
+  const note = (s, ...tools) => s.value.note('p1', { prompt: null, reply: null, tools });
+  const begin = () => { const s = signalled(); s.start(); s.hook('turn-start', { event: 'claude-prompt' }); return s; };
+  // 도구 기록이 훅보다 먼저 온 때와 늦게 온 때
+  for (const early of [true, false]) {
+    const s = begin();
+    if (early) note(s, tool('q1', 'AskUserQuestion'));
+    wait(s);
+    if (!early) note(s, tool('q1', 'AskUserQuestion'));
+    assert.deepEqual([s.run().waitKind, s.run().waitDetail, s.run().waits.at(-1).kind], ['question', null, 'question'], early ? '먼저' : '늦게');
+    // 답한 뒤 명령 승인: 도구 기록이 아직 옛것이어도 승인으로 적는다.
+    s.value.report({ kind: 'turn-start', paneId: 'p1', source: 'input' });
+    wait(s);
+    assert.equal(s.run().waitKind, 'permission');
+    note(s, tool('q1', 'AskUserQuestion', true), tool('b1', 'Bash'));
+    assert.equal(s.run().waitKind, 'permission');
+  }
+});

@@ -93,6 +93,17 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
     if (last && last.to === null) last.to = at;
   }
 
+  // Claude는 고르기 질문(AskUserQuestion)을 띄울 때도 훅으로 '승인 필요'라고 알린다. 승인 단추(Enter)를 켜면 첫 항목이 골라진다.
+  function openQuestion(run) {
+    const tool = run.tools?.findLast(entry => !entry.done);
+    return tool?.name === 'AskUserQuestion' ? tool : null;
+  }
+  // 이미 물은 질문은 빼고 본다. 도구 기록은 훅보다 늦어, 답한 질문이 아직 열린 것으로 남아 있을 수 있다.
+  function newQuestion(run) {
+    const tool = openQuestion(run);
+    return tool && tool.id !== run.asked ? tool : null;
+  }
+
   function activeForPane(paneId) {
     let found = null;
     for (const run of runs.values()) {
@@ -237,7 +248,9 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
     const previousAt = run.lastEventAt;
     const previousEvent = run.lastEvent;
     const told = run.evidence ?? null; // 지금 상태를 알린 쪽
-    const waitKind = waitKinds.has(input.waitKind) ? input.waitKind : null;
+    let waitKind = waitKinds.has(input.waitKind) ? input.waitKind : null, waitDetail = input.waitDetail;
+    const question = !osc && waitKind === 'permission' ? newQuestion(run) : null;
+    if (question) { run.asked = question.id; waitKind = 'question'; waitDetail = null; }
     const same = () => ({ run: snapshot(run), change: { kind, from, to: from, changed: false, event } });
     if (osc) {
       // 훅이 알린 결과는 신호가 바꾸지 않는다. 신호의 완료가 턴 없이 되풀이되어도 같은 턴이다.
@@ -259,7 +272,7 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
     if (!osc && to === 'waiting' && finished(from)) return { run: snapshot(run), change: { kind, from, to: from, changed: false, event } };
     // turn-idle은 working이나 waiting일 때만 running(턴 없음)으로 돌린다.
     const source = osc ? 'osc' : input.source === 'hook' ? 'hook' : null;
-    if (!osc && told === 'osc' && (from === to || (finished(to) && String(run.turn?.reason).startsWith('signal')))) return confirm(run, { kind, from, to, at, event, source, input: input.source === 'input', waitKind, waitDetail: clean(input.waitDetail, 120) });
+    if (!osc && told === 'osc' && (from === to || (finished(to) && String(run.turn?.reason).startsWith('signal')))) return confirm(run, { kind, from, to, at, event, source, input: input.source === 'input', waitKind, waitDetail: clean(waitDetail, 120) });
     if (kind === 'turn-idle' && from !== 'working' && from !== 'waiting') return { run: snapshot(run), change: { kind, from, to: from, changed: false, event } };
     // 같은 상태라도 늦게 온 완료·실패(다음 턴)나 다른 이벤트(agy-error 뒤 agy-quota)는 새 변화로 본다.
     const nextResult = from === to && finished(to) && (at - previousAt >= duplicateMs || (!!event && event !== previousEvent));
@@ -292,7 +305,7 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
       run.turnStartedAt ??= at;
       run.waitSeq = (Number.isInteger(run.waitSeq) ? run.waitSeq : 0) + 1;
       run.waitKind = waitKind;
-      run.waitDetail = clean(input.waitDetail, 120) ?? null;
+      run.waitDetail = clean(waitDetail, 120) ?? null;
       openWait(run, at);
     } else if (to === 'running') {
       // turn-idle: 턴 시작 시각과 waiting 정보만 지우고 unseen은 유지한다.
@@ -402,6 +415,15 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
     const before = JSON.stringify([run.prompt ?? null, run.reply ?? null, run.pr ?? null, run.files ?? [], run.tools ?? [], run.edits ?? []]);
     if (run.keepText === keepText && before === JSON.stringify([next.prompt, next.reply, next.pr, next.files, next.tools, next.edits])) return false;
     Object.assign(run, next, { keepText });
+    // 도구 기록이 훅보다 늦게 왔다: 승인으로 적은 것이 고르기 질문이었다.
+    const question = run.status === 'waiting' && run.waitKind === 'permission' ? newQuestion(run) : null;
+    if (question) {
+      run.asked = question.id;
+      run.waitKind = 'question';
+      run.waitDetail = null;
+      const wait = run.waits?.at(-1);
+      if (wait) wait.kind = 'question';
+    }
     emit(run, { kind: 'work', from: run.status, to: run.status, changed: false });
     return true;
   }
@@ -470,7 +492,7 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
     prune();
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const temporary = file + '.' + process.pid + '.tmp';
-    const stored = [...runs.values()].map(({ tools: _tools, edits: _edits, signal: _signal, evidenceAt: _evidenceAt, keepText, ...run }) => (keepText === false ? { ...run, prompt: null, firstPrompt: null, reply: null } : run));
+    const stored = [...runs.values()].map(({ tools: _tools, edits: _edits, signal: _signal, evidenceAt: _evidenceAt, asked: _asked, keepText, ...run }) => (keepText === false ? { ...run, prompt: null, firstPrompt: null, reply: null } : run));
     fs.writeFileSync(temporary, JSON.stringify({ version, runs: stored }));
     fs.renameSync(temporary, file);
   }
