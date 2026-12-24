@@ -18,8 +18,8 @@ function create(area) {
   const flow = el('button', { class: 'ph-flow', hidden: true });
   const text = el('span', { class: 'ph-text' });
   const acts = el('span', { class: 'ph-acts' });
-  const modelName = el('span', { class: 'ph-model-name' }), effort = el('span', { class: 'ph-effort' });
-  const model = el('button', { class: 'ph-model', hidden: true, 'aria-haspopup': 'dialog' }, modelName, effort, icon('chevron-down'));
+  const modelName = el('span', { class: 'ph-model-name' }), effort = el('span', { class: 'ph-effort' }), pending = el('span', { class: 'ph-pending', hidden: true });
+  const model = el('button', { class: 'ph-model', hidden: true, 'aria-haspopup': 'dialog' }, modelName, effort, pending, icon('chevron-down'));
   const context = el('button', { class: 'ph-context', hidden: true }, el('i'), el('span'));
   const swap = el('button', { class: 'nx-icon', data: { act: 'swap' } });
   const split = el('button', { class: 'nx-icon', data: { act: 'split' }, title: '분할', 'aria-label': '분할', 'aria-haspopup': 'menu' }, icon('split'));
@@ -28,7 +28,7 @@ function create(area) {
   const own = el('span', { class: 'ph-own' });
   const popover = el('div', { class: 'composer-model-popover ph-popover', role: 'dialog', 'aria-label': '모델 및 추론 수준 선택', hidden: true });
   head.append(mark, name, branch, flow, text, own, acts, model, context, zoom, swap, split, menu);
-  const view = { area, head, mark, name, branch, flow, text, acts, model, modelName, effort, context, swap, split, zoom, menu, own, popover, item: null, pane: null, run: null };
+  const view = { area, head, mark, name, branch, flow, text, acts, model, modelName, effort, pending, context, swap, split, zoom, menu, own, popover, item: null, pane: null, run: null };
   view.models = createModelPopoverController({
     popoverEl: popover, triggerEl: model, getAnchor: () => (model.getClientRects().length ? model : menu), mode: 'terminal',
     getContext: () => strip()?.buildContext(view.pane) ?? {},
@@ -193,8 +193,13 @@ function sync(area) {
     const level = context.session?.effort || context.effort;
     setText(view.effort, level ? effortShortLabel(level) : '');
     const who = window.hermitAgents?.name?.(agent) ?? agent;
-    view.model.title = `모델 변경 · ${who} ${view.modelName.textContent}`;
-    view.model.setAttribute('aria-label', who + ' 모델 변경, 지금 ' + view.modelName.textContent + (level ? ', 추론 ' + view.effort.textContent : ''));
+    // 고른 모델이 아직 적용되지 않았으면 적용된 것처럼 보이지 않게 그 말을 붙인다.
+    const waiting = strip()?.pendingNote(pane) ?? null;
+    view.pending.hidden = !waiting;
+    setText(view.pending, waiting?.text ?? '');
+    view.pending.dataset.kind = waiting?.kind ?? '';
+    view.model.title = `모델 변경 · ${who} ${view.modelName.textContent}` + (waiting ? '\n' + waiting.text : '');
+    view.model.setAttribute('aria-label', who + ' 모델 변경, 지금 ' + view.modelName.textContent + (level ? ', 추론 ' + view.effort.textContent : '') + (waiting ? ', ' + waiting.text : ''));
     const used = formatStripContext(context.session);
     view.context.hidden = !used;
     if (used) {
@@ -251,7 +256,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return false;
   };
   window.hermitPaneHead = { sync, schedule, markTop, openModel, runAction };
-  for (const name of ['hermit-session-update', 'hermit-agent-hook', 'hermit-pipeline-change', 'hermit-ricing-change']) document.addEventListener(name, schedule);
+  for (const name of ['hermit-agent-config', 'hermit-model-switch-change', 'hermit-session-update', 'hermit-agent-hook', 'hermit-pipeline-change', 'hermit-ricing-change']) document.addEventListener(name, schedule);
   document.addEventListener('hermit-ui-change', () => { closeAll(); for (const panel of leaves()) if (panel.workArea) renderWorkArea(panel.workArea); window.scheduleFit?.(); });
   // 상단 오른쪽 "명령 실행"(U02: 왼쪽 찾기는 작업·요청·파일, 오른쪽 돋보기는 파일 내용): 명령 팔레트를 여는 단추를 도구 줄로 옮긴다(이전 화면으로 돌아가면 제자리로).
   const palette = document.getElementById('window-palette-trigger');

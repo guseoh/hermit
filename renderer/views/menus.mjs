@@ -167,7 +167,10 @@ export function rowEntries(item, labelElement) {
   return keep([
     ['이 터미널로 이동', () => goToTerminal(item)],
     ['이름 바꾸기', () => editInline(labelElement, name => (task ? renameTask(task, name) : renameTab(tab, name))), { hint: 'F2' }],
+    pane && window.hermitPeek && ['미리보기', () => window.hermitPeek.open(item, labelElement?.closest('.sn-row')?.querySelector('.sn-row-main')), { hint: 'Space' }],
     pane && window.hermitReviewScope?.showRun && ['이 실행의 변경 보기', () => window.hermitReviewScope.showRun(pane, task)],
+    // 이 터미널이 띄운 로컬 서버. 새 화면의 줄에는 포트 표시가 없어 메뉴에서 연다.
+    ...(pane ? window.hermitPortBanner?.listForPane(pane) ?? [] : []).map(entry => ['포트 ' + entry.port + ' 미리보기', () => window.hermitPortBanner.openPreview(pane, entry)]),
     task && ['에이전트 다시 열기', () => reopenTaskSession(task)],
     !item.isChat && item.agent !== 'shell' && window.hermitUi?.isNext() && [window.hermitSidePanel.broadcast.picked().includes(item.id) ? '여러 작업에 보내기에서 빼기' : '여러 작업에 보내기에 넣기', () => window.hermitSidePanel.broadcast.toggle(item.id), { hint: 'Ctrl+누르기' }],
     null,

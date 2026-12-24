@@ -1265,6 +1265,7 @@ function toggleMaximizedPanel(panel) {
   if (on) panel.dataset.maximized = 'true';
   document.body.classList.toggle('panel-maximized', on);
   syncCornerPanelFlags();
+  window.hermitPaneHead?.schedule(); // 패널 머리의 '되돌리기'가 바로 나타나고 사라지게
   scheduleFit();
 }
 

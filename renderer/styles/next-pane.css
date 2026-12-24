@@ -112,6 +112,9 @@
 .pane-head .ph-model-name { min-width: 0; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
 .pane-head .ph-effort:empty { display: none; }
 .pane-head .ph-effort { color: var(--ink-muted); }
+.pane-head .ph-pending { min-width: 0; max-width: 150px; overflow: hidden; text-overflow: ellipsis; color: var(--ink-muted); }
+.pane-head .ph-pending[hidden] { display: none; }
+.pane-head .ph-pending[data-kind=warn] { color: var(--state-waiting); }
 .pane-head .ph-model .workbench-icon { width: 10px; height: 10px; }
 .pane-head .ph-context { display: inline-flex; align-items: center; gap: 5px; flex: none; height: 24px; min-height: 24px; padding: 0 5px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-secondary); box-shadow: none; font-size: var(--text-2xs); font-weight: 400; font-variant-numeric: tabular-nums; }
 .pane-head .ph-context i { width: 28px; height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--ink-secondary) var(--used, 0%), var(--surface-active) 0); }

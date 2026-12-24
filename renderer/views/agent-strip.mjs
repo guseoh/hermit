@@ -8,7 +8,6 @@ import {
   ensureCliConfig,
   makeContextRingSvg,
   modelDisplayLabel,
-  isModelMismatch,
   effortShortLabel,
   createModelPopoverController,
   openPermissionMenu
@@ -660,23 +659,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       stateHost.setAttribute('aria-label', visibleState);
       stateHost.removeAttribute('aria-hidden');
 
-      const owner = pane.tab?.task ?? pane;
-      const resObj = owner?.modelReservation?.provider === provider && (owner !== pane || owner.modelReservation.runId === pane.runId)
-        ? owner.modelReservation
-        : null;
-      const hasReservation = Boolean(resObj && (resObj.model || resObj.effort));
-      const resSummary = hasReservation
-        ? [
-          resObj.model ? (window.hermitAgents?.displayModel?.(provider, resObj.model) || resObj.model) : '',
-          resObj.effort ? effortShortLabel(resObj.effort) : ''
-        ].filter(Boolean).join(' · ')
-        : '';
-      const mismatchNextStart = hasReservation
-        ? { text: resSummary ? `예약 · ${resSummary}` : '다음 시작 때 적용', kind: 'info', openModel: true }
-        : isModelMismatch(provider, ctx.model, ctx.session?.model)
-          ? { text: '다음 시작 때 적용', kind: 'info', openModel: true }
-          : null;
-      const sw = ctx.switchStatus ?? mismatchNextStart;
+      const sw = window.hermitAgentControls.pendingNote(pane, ctx);
       if (sw?.text) {
         statusBadge.textContent = sw.text;
         statusBadge.title = sw.openModel ? `${sw.text} · 클릭해서 예약 확인/새 탭 실행` : sw.text;
