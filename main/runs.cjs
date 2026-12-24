@@ -163,6 +163,7 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
       waitDetail: null,
       waits: [],
       prompt: null,
+      firstPrompt: null,
       reply: null,
       files: [],
       pr: null,
@@ -273,18 +274,20 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
   }
 
   // 대화 기록에서 읽은 것을 그 패널에서 도는 실행에 적는다(main/session-work.cjs). 상태는 바꾸지 않는다.
-  // tools(지금 하는 일)는 메모리에만 두고 파일에 쓰지 않는다. keepText가 false면 요청과 답의 글도 파일에 쓰지 않는다.
+  // tools(지금 하는 일)와 edits(어느 파일을 언제 고쳤는지)는 메모리에만 두고 파일에 쓰지 않는다. keepText가 false면 요청과 답의 글도 파일에 쓰지 않는다.
   function note(paneId, work, { keepText = true } = {}) {
     const run = activeForPane(paneId);
     if (!run || !work) return false;
     // 이어받은 대화의 옛 요청은 이 실행에서 시킨 것이 아니다.
     const fresh = item => (item && (item.at === null || item.at >= run.startedAt - 5000) ? item : null);
     const next = {
+      firstPrompt: run.firstPrompt ?? (fresh(work.prompt)?.text?.slice(0, 200) || null),
       prompt: fresh(work.prompt), reply: fresh(work.reply), pr: work.pr ?? null,
-      files: fresh(work.prompt) ? work.files ?? [] : [], tools: (work.tools ?? []).filter(tool => (tool.startedAt ?? 0) >= run.startedAt - 5000)
+      files: fresh(work.prompt) ? work.files ?? [] : [], tools: (work.tools ?? []).filter(tool => (tool.startedAt ?? 0) >= run.startedAt - 5000),
+      edits: (work.edits ?? []).filter(edit => edit.at >= run.startedAt - 5000)
     };
-    const before = JSON.stringify([run.prompt ?? null, run.reply ?? null, run.pr ?? null, run.files ?? [], run.tools ?? []]);
-    if (run.keepText === keepText && before === JSON.stringify([next.prompt, next.reply, next.pr, next.files, next.tools])) return false;
+    const before = JSON.stringify([run.prompt ?? null, run.reply ?? null, run.pr ?? null, run.files ?? [], run.tools ?? [], run.edits ?? []]);
+    if (run.keepText === keepText && before === JSON.stringify([next.prompt, next.reply, next.pr, next.files, next.tools, next.edits])) return false;
     Object.assign(run, next, { keepText });
     emit(run, { kind: 'work', from: run.status, to: run.status, changed: false });
     return true;
@@ -295,8 +298,9 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
     let count = 0;
     for (const run of runs.values()) {
       if (active(run.status)) run.keepText = false;
-      if (!run.prompt && !run.reply) continue;
+      if (!run.prompt && !run.reply && !run.firstPrompt) continue;
       run.prompt = null;
+      run.firstPrompt = null;
       run.reply = null;
       count++;
     }
@@ -352,7 +356,7 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
     prune();
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const temporary = file + '.' + process.pid + '.tmp';
-    const stored = [...runs.values()].map(({ tools: _tools, keepText, ...run }) => (keepText === false ? { ...run, prompt: null, reply: null } : run));
+    const stored = [...runs.values()].map(({ tools: _tools, edits: _edits, keepText, ...run }) => (keepText === false ? { ...run, prompt: null, firstPrompt: null, reply: null } : run));
     fs.writeFileSync(temporary, JSON.stringify({ version, runs: stored }));
     fs.renameSync(temporary, file);
   }
@@ -386,6 +390,7 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
       closeWait(run, run.endedAt ?? at);
       run.files = Array.isArray(run.files) ? run.files : [];
       run.prompt ??= null;
+      run.firstPrompt ??= null;
       run.reply ??= null;
       run.pr ??= null;
       run.paneId = null;

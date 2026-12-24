@@ -28,6 +28,14 @@
 .rp-steps { margin: 0; padding: 0; list-style: none; }
 .rp-steps li, .rp-line { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 7px; min-height: 22px; font-size: var(--text-xs); color: var(--ink-secondary); }
 .rp-line { min-height: 28px; }
+:root[data-ui=next] #progress-view .rp-fold { display: inline-flex; align-items: center; gap: 5px; height: 20px; min-height: 20px; margin-left: -3px; padding: 0 4px 0 2px; border: 0; border-radius: 5px; background: none; color: inherit; font: inherit; }
+:root[data-ui=next] #progress-view .rp-fold:hover { background: var(--surface-hover); }
+.rp-fold .workbench-icon { width: 11px; height: 11px; }
+.rp-fold[aria-expanded=true] .workbench-icon { transform: rotate(90deg); }
+.rp-instructions li[data-state=changed] > small { color: var(--state-waiting); }
+.rp-instructions li[data-state=unreadable] > small { color: var(--state-failed); }
+.rp-instructions .workbench-icon, .rp-again .workbench-icon { width: 12px; height: 12px; }
+:root[data-ui=next] .rp-box .rp-note { margin-top: 5px; color: var(--ink-muted); font-size: var(--text-2xs); }
 .rp-acts { display: inline-flex; align-items: center; gap: 2px; }
 .rp-steps li > span:nth-child(2), .rp-line > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rp-steps li[data-state=working] { color: var(--ink-primary); font-weight: 500; }
@@ -43,7 +51,7 @@
 :root[data-ui=next] #progress-view .progress-changes.rp-box pre { margin: 6px 0 0; border-radius: 6px; }
 
 /* 결과: 기록이 없으면 거르기 줄도 없다. */
-:root[data-ui=next] #results-panel:not(:has(#commands .result-row)):not(:has(#results-search:not(:placeholder-shown))) #results-filter:not(:focus-within):has(option[value=session]:checked) { display: none; }
+:root[data-ui=next] #results-panel:not(:has(#commands .result-row, #commands .shell-records-head)):not(:has(#results-search:not(:placeholder-shown))) #results-filter:not(:focus-within):has(option[value=session]:checked) { display: none; }
 /* 변경: 저장소 요약과 겹치는 비율 막대를 뺀다. */
 :root[data-ui=next] #changes-ratio-bar { display: none; }
 /* PR: 고른 것은 다른 단추와 같은 면 색으로. 강조색은 포커스에만 쓴다. */
@@ -72,3 +80,46 @@
 /* 작은 변경 수 글자는 떠 있는 면 위에서도 4.5:1을 지킨다(밝은 테마 4.0, forest 4.3이었다). */
 :root[data-ui=next] #progress-view :is(.progress-changes-totals, .progress-changes-file, button) > b { color: color-mix(in oklab, var(--state-done) 82%, var(--ink-primary)); }
 :root[data-ui=next] #progress-view :is(.progress-changes-totals, .progress-changes-file, button) > i { color: color-mix(in oklab, var(--status-failed) 82%, var(--ink-primary)); }
+
+/* 셸 기록: 작업 결과 아래에 접어 둔다. 행은 명령과 시각만, 나머지는 펼친 뒤에. */
+:root[data-ui=next] .shell-records-head { display: flex; align-items: center; gap: 4px; min-height: 32px; margin-top: 8px; padding: 0 8px 0 6px; border-top: 1px solid var(--row-line); }
+:root[data-ui=next] #results-panel .shell-records-toggle { display: flex; align-items: center; gap: 5px; flex: 1 1 auto; min-width: 0; height: 26px; min-height: 26px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-secondary); font-size: var(--text-xs); font-weight: 600; justify-content: flex-start; text-align: left; }
+:root[data-ui=next] #results-panel .shell-records-toggle:hover:not(:disabled) { background: var(--surface-hover); color: var(--ink-primary); }
+:root[data-ui=next] #results-panel .shell-records-toggle:disabled { opacity: 1; cursor: default; }
+.shell-records-toggle .workbench-icon { width: 12px; height: 12px; }
+:root[data-ui=next] .results-reset { margin: 6px 14px; }
+:root[data-ui=next] #commands .result-card { grid-template-columns: minmax(0, 1fr); margin: 0; padding: 4px 10px 4px 14px; border: 0; border-top: 1px solid var(--row-line); }
+:root[data-ui=next] #commands .shell-records-head + .result-card { border-top: 0; }
+:root[data-ui=next] #commands .result-card .result-row-head { width: 100%; min-height: 26px; }
+:root[data-ui=next] #commands .result-card .command { flex: 1 1 0; padding: 0; }
+:root[data-ui=next] #commands .result-card .result-open { flex: none; width: 66px; }
+:root[data-ui=next] #commands .result-card .result-quick-actions { flex-wrap: nowrap; }
+:root[data-ui=next] #commands .result-card .result-card-time { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-ui=next] #commands .result-card .command-body { grid-template-columns: auto auto minmax(0, 1fr) auto; }
+:root[data-ui=next] #commands .result-card .command-line { grid-column: 3; grid-row: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+:root[data-ui=next] #commands .result-card .result-card-head-meta { grid-column: 4; grid-row: 1; }
+:root[data-ui=next] #commands .result-card[data-open=true] .command-line { white-space: pre-wrap; }
+:root[data-ui=next] #commands:not([data-selecting=true]) .result-card .command input[type=checkbox] { display: none; }
+:root[data-ui=next] #commands[data-selecting=true] .result-card .command input[type=checkbox] { opacity: 1; }
+:root[data-ui=next] #commands[data-selecting=true] .result-open { display: none; }
+:root[data-ui=next] #commands .result-card[data-open=false] > :not(.result-row-head) { display: none; }
+:root[data-ui=next] #commands .result-card[data-status=ok]:not(:hover, :focus-within, [data-open=true]) .result-open { visibility: hidden; }
+:root[data-ui=next] #results-panel .review-target-line .nx-btn.review-target-pin { flex: none; width: auto; }
+.review-target-pick[data-split=true] small { flex-shrink: 0; color: var(--ink-primary); font-weight: 600; }
+
+/* 결과 찾기: 360px보다 좁으면 단추로 접고, 누르면 한 줄을 다 쓴다(U14). */
+#results-search-open { display: none; }
+@container (max-width: 359px) {
+  :root[data-ui=next] #results-panel #results-filter:not([data-searching]) #results-search:placeholder-shown { display: none; }
+  :root[data-ui=next] #results-panel #results-filter:not([data-searching]):has(#results-search:placeholder-shown) #results-search-open { display: inline-flex; flex: none; margin-right: auto; height: 24px; min-height: 24px; padding: 0 6px; font-size: var(--text-xs); }
+  :root[data-ui=next] #results-panel #results-filter[data-searching] #results-scope { display: none; }
+}
+/* 좁은 탭 줄: 여섯 자리의 폭을 같게 두어 탭을 바꿔도 단추가 포인터 밑에서 움직이지 않는다. 고른 탭의 수는 본문 머리에 있다(U12). */
+:root[data-ui=next] #results-panel .review-tabs:is([data-label-mode=active], [data-label-mode=icons]) .review-tab-btn { flex: 1 1 0; min-width: 0; padding: 0 2px; }
+:root[data-ui=next] #results-panel .review-tabs[data-label-mode=active] .review-tab-btn[aria-pressed=true] .review-tab-count { display: none; }
+/* 이름이 모두 들어갈 때도 고른 탭만 넓어지지 않게 여백을 같게 둔다. */
+:root[data-ui=next] #results-panel .review-tabs[data-label-mode=all] .review-tab-btn { padding-inline: 4px; }
+/* 숫자가 자주 붙는 두 탭은 자리를 미리 잡는다. 늦게 온 숫자가 옆 탭을 밀지 않는다. */
+:root[data-ui=next] #results-panel .review-tabs[data-label-mode=all] :is(#review-results, #review-changes) { flex: 1 0 76px; min-width: auto; }
+/* 320px 변경 줄: 비교 대상·파일 수·조작이 한 줄에 온전히 남게 검토 수를 뺀다(S8). 검토 표시는 파일 줄에 있다. */
+@container (max-width: 359px) { :root[data-ui=next] #changes-view .changes-toolbar > #review-progress { display: none; } }

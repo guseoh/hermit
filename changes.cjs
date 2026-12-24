@@ -4,6 +4,7 @@ const { promisify } = require('node:util');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const worktreeSetup = require('./main/worktree-setup.cjs');
+const { changeTotals, countNewFiles, parseNumstat } = require('./main/change-totals.cjs');
 const exec = promisify(execFile);
 const limit = 2 * 1024 * 1024;
 
@@ -290,12 +291,14 @@ async function status(cwd, selected) {
   }
   const records = (await git(root, ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all'])).split('\0');
   let branch = '';
+  let head = '';
   let upstream = null;
   let ahead = 0;
   let behind = 0;
   const files = [];
   for (let index = 0; index < records.length; index++) {
     const record = records[index];
+    if (record.startsWith('# branch.oid ')) head = record.slice(13);
     if (record.startsWith('# branch.head ')) branch = record.slice(14);
     if (record.startsWith('# branch.upstream ')) upstream = record.slice(18);
     if (record.startsWith('# branch.ab ')) [ahead, behind] = record.slice(12).split(' ').map(value => Math.abs(Number(value)));
@@ -314,17 +317,6 @@ async function status(cwd, selected) {
     }
   }
   // Added/removed line counts per file, as shown next to each entry in the changes list.
-  const parseNumstat = output => {
-    const counts = new Map();
-    const tokens = output.split('\0');
-    for (let index = 0; index < tokens.length; index++) {
-      const [added, removed, path] = tokens[index].split('\t');
-      if (removed === undefined) continue;
-      const name = path || tokens[(index += 2)];
-      if (name) counts.set(name, { added: added === '-' ? null : Number(added), removed: removed === '-' ? null : Number(removed) });
-    }
-    return counts;
-  };
   if (files.some(file => file.kind === 'staged' || file.kind === 'unstaged')) {
     const [staged, unstaged] = await Promise.all([
       git(root, ['diff', '--cached', '--numstat', '-z', '--no-ext-diff', '--no-textconv']),
@@ -335,7 +327,9 @@ async function status(cwd, selected) {
       if (stat) Object.assign(file, stat);
     }
   }
-  const snapshot = { root, branch, upstream, ahead, behind, files };
+  await countNewFiles(root, files);
+  const totals = await changeTotals(git, root, files);
+  const snapshot = { root, branch, head, upstream, ahead, behind, files, totals };
   if (selected) {
     const entry = files.find(file => file.name === selected.name && file.kind === selected.kind);
     snapshot.patch = entry ? await diffEntry(root, entry) : '';
@@ -495,8 +489,22 @@ async function pullRequestMergeMethods(cwd) {
   } catch { return mergeMethods; }
 }
 
+const pullModel = () => import('./renderer/core/pull-model.mjs');
+const mergeFields = 'number,state,headRefOid,baseRefName,isDraft,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup';
+// 병합 직전의 PR을 GitHub에서 새로 읽는다. 충돌 여부는 물어본 뒤에야 셈하기 시작하므로 몇 번 더 묻는다.
+async function freshPull(root, repository, number, { run, wait }) {
+  const { normalizeCheck, pullFromFeedback, mergeUnsettled } = await pullModel();
+  for (let left = 3; ; left--) {
+    const view = JSON.parse(await run(root, repository, ['pr', 'view', String(number), '--json', mergeFields]));
+    const pull = pullFromFeedback({ number: view.number, state: view.state, head: view.headRefOid, base: view.baseRefName, isDraft: view.isDraft, mergeable: view.mergeable, mergeState: view.mergeStateStatus, reviewDecision: view.reviewDecision, checks: (view.statusCheckRollup ?? []).map(normalizeCheck), checksUnknown: !Array.isArray(view.statusCheckRollup) });
+    if (left <= 1 || pull.state !== 'OPEN' || !mergeUnsettled(pull)) return pull;
+    await wait(1500);
+  }
+}
+
 // PR 병합. 보호 규칙과 권한은 GitHub가 막는다(--admin·자동 병합은 쓰지 않는다). 화면에서 확인한 커밋과 다르면 병합하지 않고, 브랜치도 지우지 않는다.
-async function mergePullRequest(cwd, request) {
+// 화면의 판단은 오래됐을 수 있으므로 여기서 새로 읽어 같은 규칙(pull-model)으로 한 번 더 본다.
+async function mergePullRequest(cwd, request, { run = gh, wait = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
   const { number, method, head } = request ?? {};
   if (!Number.isSafeInteger(number) || number < 1) throw new Error('PR 번호를 확인하세요.');
   if (!mergeMethods.includes(method)) throw new Error('병합 방식을 확인하세요.');
@@ -505,9 +513,10 @@ async function mergePullRequest(cwd, request) {
   if (!root) throw new Error('Git 저장소가 아닙니다.');
   const repository = await githubRepository(root);
   if (!repository) throw new Error('GitHub origin을 확인할 수 없습니다.');
+  let blocker = '';
   try {
-    await gh(root, repository, ['pr', 'merge', String(number), '--' + method, '--match-head-commit', head]);
-    return { repository, number };
+    blocker = (await pullModel()).mergeBlocker(await freshPull(root, repository, number, { run, wait }), head);
+    if (!blocker) await run(root, repository, ['pr', 'merge', String(number), '--' + method, '--match-head-commit', head]);
   } catch (error) {
     if (error.code === 'ENOENT') throw new Error('GitHub CLI(gh)를 설치하면 PR을 병합할 수 있습니다.');
     const message = lastLines(error);
@@ -515,6 +524,8 @@ async function mergePullRequest(cwd, request) {
     if (/head (?:branch|commit|sha)|match/i.test(message) && /modified|mismatch|expected/i.test(message)) throw new Error('확인한 뒤에 새 커밋이 올라왔습니다. 검사를 다시 확인하세요.');
     throw new Error('PR을 병합하지 못했습니다.\n' + message);
   }
+  if (blocker) throw new Error('병합하지 않았습니다. ' + blocker);
+  return { repository, number };
 }
 
 // AI 커밋 메시지에 넘길 자료: staged diff(최대 60KB)와 최근 커밋 제목(형식·언어를 맞추기 위해).
@@ -689,15 +700,6 @@ async function ghApi(cwd, route) {
   })).stdout).flat();
 }
 
-const failedConclusions = new Set(['FAILURE', 'TIMED_OUT', 'STARTUP_FAILURE', 'ACTION_REQUIRED', 'CANCELLED', 'ERROR']);
-function normalizeCheck(entry) {
-  if (entry.__typename === 'StatusContext') {
-    return { name: entry.context, workflow: '', state: entry.state, failed: failedConclusions.has(entry.state), url: entry.targetUrl ?? '' };
-  }
-  const state = entry.status === 'COMPLETED' ? entry.conclusion ?? 'COMPLETED' : entry.status;
-  return { name: entry.name, workflow: entry.workflowName ?? '', state, failed: failedConclusions.has(state), url: entry.detailsUrl ?? '' };
-}
-
 // 현재 브랜치의 열린 PR 피드백. PR이 없으면 null.
 async function pullRequestFeedback(cwd) {
   const snapshot = await status(cwd);
@@ -709,18 +711,19 @@ async function pullRequestFeedback(cwd) {
     const found = JSON.parse(await gh(snapshot.root, repository, ['pr', 'list', '--head', snapshot.branch, '--state', 'open', '--limit', '1', '--json', 'number']));
     if (!found.length) return null;
     view = JSON.parse(await gh(snapshot.root, repository, ['pr', 'view', String(found[0].number), '--json',
-      'number,url,title,headRefOid,baseRefName,isDraft,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,reviews,comments']));
+      'number,url,title,state,headRefOid,baseRefName,isDraft,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,reviews,comments']));
   } catch (error) {
     if (error.code === 'ENOENT') throw new Error('GitHub CLI(gh)를 설치하면 PR 피드백을 확인할 수 있습니다.');
     if (/gh auth login|not logged|401|bad credentials/i.test(error.stderr ?? '')) throw new Error('터미널에서 gh auth login으로 로그인하세요.');
     throw new Error('PR 정보를 가져오지 못했습니다.');
   }
+  const { normalizeCheck } = await pullModel();
   const reviewComments = await ghApi(snapshot.root, 'repos/' + repository + '/pulls/' + view.number + '/comments').catch(() => []);
   return {
     repository, branch: snapshot.branch, number: view.number, url: view.url, title: view.title,
-    head: view.headRefOid, reviewDecision: view.reviewDecision ?? '',
+    state: view.state ?? '', head: view.headRefOid, reviewDecision: view.reviewDecision ?? '',
     base: view.baseRefName ?? '', isDraft: view.isDraft === true, mergeable: view.mergeable ?? '', mergeState: view.mergeStateStatus ?? '',
-    checks: (view.statusCheckRollup ?? []).map(normalizeCheck),
+    checks: (view.statusCheckRollup ?? []).map(normalizeCheck), checksUnknown: !Array.isArray(view.statusCheckRollup),
     reviews: (view.reviews ?? []).filter(review => review.body?.trim() || review.state === 'CHANGES_REQUESTED').map(review => ({
       id: review.id, author: review.author?.login ?? '', state: review.state, body: review.body ?? '', at: review.submittedAt
     })),
@@ -807,19 +810,30 @@ async function treeReport(cwd, base, patch = false) {
   return { tree, files, diff };
 }
 
-async function verifyProfile(shell, cwd, command, expected) {
-  if (typeof command !== 'string' || !command.trim() || command.length > 500 || /[\x00-\x1f]/.test(command)) throw new Error('실행 프로필을 확인하세요.');
+// 검사 대상: 지금 커밋과 작업 트리 지문(커밋하지 않은 변경과 새 파일까지). Git 폴더가 아니면 던진다.
+async function checkTarget(cwd) {
   const { tree } = await treeReport(cwd);
+  const head = (await git(cwd, ['rev-parse', '--verify', '--quiet', 'HEAD']).catch(() => '')).trim();
+  return { tree, head: /^[0-9a-f]{40,64}$/i.test(head) ? head : null };
+}
+
+// 실행 프로필을 돌리고 판정한다. 앞뒤로 대상을 대조하며, 판정 규칙은 renderer/core/check-report.mjs 하나다(설계 5.1).
+async function verifyProfile(shell, cwd, command, expected, { needs = '' } = {}) {
+  if (typeof command !== 'string' || !command.trim() || command.length > 500 || /[\x00-\x1f]/.test(command)) throw new Error('실행 프로필을 확인하세요.');
+  const { judgeCheck, profileVersion } = await import('./renderer/core/check-report.mjs');
+  const before = await checkTarget(cwd);
+  const { tree } = before;
   if (expected && tree !== expected) throw new Error('요청 종료 후 코드가 바뀌었습니다.');
   const start = Date.now();
   const script = "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)\n$ErrorActionPreference='Stop'\ntry {\n" + command +
     "\nif (!$?) { exit 1 }\n} catch { [Console]::Error.WriteLine($_); exit 125 }";
   return new Promise((resolve, reject) => {
     const child = spawn(shell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    // 화면에는 끝 8000자만 보내고, 건수는 더 긴 끝부분에서 읽는다(모듈마다 요약이 따로 나오는 도구가 있다).
     let output = '';
     for (const stream of [child.stdout, child.stderr]) {
       stream.setEncoding('utf8');
-      stream.on('data', chunk => { output = (output + chunk).slice(-8000); });
+      stream.on('data', chunk => { output = (output + chunk).slice(-200000); });
     }
     let timedOut = false;
     const timer = setTimeout(() => {
@@ -827,14 +841,19 @@ async function verifyProfile(shell, cwd, command, expected) {
       if (child.pid) execFile('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => child.kill());
     }, 15 * 60 * 1000);
     child.on('error', error => { clearTimeout(timer); reject(error); });
-    child.on('close', code => {
+    child.on('close', async code => {
       clearTimeout(timer);
-      const result = timedOut || code === null || code === 125 ? '판정 불가' : code === 0 ? '통과' : '실패';
-      resolve({ tree, duration: Date.now() - start, output: timedOut ? output + '\n시간 제한 초과' : output, result });
+      const endedAt = Date.now();
+      // 끝난 뒤 대상을 읽지 못하면 null이고, 통과로 적지 않는다.
+      const after = await checkTarget(cwd).catch(() => null);
+      const verdict = judgeCheck({ exitCode: code, timedOut, before, after, output, command, needs });
+      const tail = output.slice(-8000);
+      resolve({ tree, treeAfter: after?.tree ?? null, head: before.head, headAfter: after?.head ?? null, startedAt: start, endedAt, duration: endedAt - start,
+        exitCode: code, profileVersion: profileVersion(command, needs), output: timedOut ? tail + '\n시간 제한 초과' : tail, ...verdict });
     });
   });
 }
 
 module.exports = { git, gh, githubRepository, mergedPullRequestFor, reviewTarget, publishReview, sourceFile, treeReport, verifyProfile, repositoryPaths, listFiles, status, diff, pullRequests, pullDetails, fileHistory, lineBlame, commitDetails, worktrees, createWorktree,
   createTaskWorktree, removeWorktree, stage, unstage, stageAll, commit, push,
-  pullRequestDraft, createPullRequest, pullRequestMergeMethods, mergePullRequest, commitContext, pullRequestContext, pullRequestFeedback, failedCheckLog, normalizeCheck };
+  pullRequestDraft, createPullRequest, pullRequestMergeMethods, mergePullRequest, commitContext, pullRequestContext, pullRequestFeedback, failedCheckLog };

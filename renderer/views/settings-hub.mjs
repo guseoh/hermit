@@ -2,10 +2,11 @@
 //   외관 & 테마 · 터미널 · 셸 & 에이전트 프로필 · 작업공간 & Worktree · 지침 & MCP · 알림 & 업데이트 · 단축키 & 상태바
 // 터미널 설정은 renderer/core/terminal-config.mjs, 프로필은 renderer/core/profiles.mjs, 단축키는 keybindings.js가 저장한다.
 // 바꾸면 바로 반영되고(열린 터미널 포함), 따로 저장 단추가 없다.
+import { observeSummary } from '../core/state-observer.mjs';
 import { describeSupport, settingsQueryAlternatives, matchesSettingsQuery } from '../core/settings-search.mjs';
 import { schemes, baseKeys, ansiKeys, schemeTheme, isCustomSchemeId, customSchemeId, normalizeCustomScheme, parseWindowsTerminalSchemes, mergeCustomSchemes } from '../core/terminal-schemes.mjs';
 import { buildTheme, parseTheme } from '../core/theme-bundle.mjs';
-import { lookPresets, applyLookPreset, matchLookPreset } from '../core/look-presets.mjs';
+import { lookPresets, mainLookIds, applyLookPreset, matchLookPreset } from '../core/look-presets.mjs';
 import { previewText, previewRows } from '../core/terminal-preview.mjs';
 import { buildRemoteCard } from './remote-ui.mjs';
 import { buildCliThemeCard } from './settings/cli-themes.mjs';
@@ -344,9 +345,18 @@ function buildAppearancePane() {
     const lookCards = el('div', 'look-presets');
     lookCards.setAttribute('role', 'radiogroup');
     lookCards.setAttribute('aria-label', '룩 프리셋');
+    const moreLooks = el('details', 'look-more');
+    const moreCards = el('div', 'look-presets');
+    moreCards.setAttribute('role', 'radiogroup');
+    moreCards.setAttribute('aria-label', '다른 룩');
+    moreLooks.append(el('summary', '', `다른 룩 ${lookPresets.length - mainLookIds.length}개`), moreCards);
+    let lookSeen = null;
     const syncLookCards = () => {
       const current = matchLookPreset({ ricing: ricing(), terminal: config() });
-      for (const item of lookCards.children) item.setAttribute('aria-checked', String(item.dataset.look === current));
+      for (const item of [...lookCards.children, ...moreCards.children]) item.setAttribute('aria-checked', String(item.dataset.look === current));
+      // 쓰는 룩이 접힌 쪽에 있으면 펼쳐 보인다. 사용자가 접은 뒤에는 룩을 바꿀 때까지 그대로 둔다.
+      if (current !== lookSeen && current && !mainLookIds.includes(current)) moreLooks.open = true;
+      lookSeen = current;
     };
     const rerenderWelcome = () => { for (const leaf of leaves()) if (!leaf.workArea.tabs.size) window.renderWelcome?.(leaf.workArea); };
     for (const preset of lookPresets) {
@@ -388,11 +398,11 @@ function buildAppearancePane() {
           } }
         });
       };
-      lookCards.append(item);
+      (mainLookIds.includes(preset.id) ? lookCards : moreCards).append(item);
     }
     const lookCard = card(el('span', '', '룩 프리셋'),
       el('p', 'settings-hub-muted ricing-palettes-hint', '색 세트·면 세트·터미널 스킴·프롬프트·배너·상태줄을 한 번에 바꿉니다. 글꼴·크기·밀도는 그대로 둡니다.'),
-      lookCards);
+      lookCards, moreLooks);
     lookCard.classList.add('look-preset-card-wrap');
     pane.append(lookCard, paletteCard);
 
@@ -692,7 +702,7 @@ window.hermitIssueDiagnostic = async index => {
 
 // 앱 진단: 버전·상태·로그를 모은 글을 보고, 파일로 저장한다(main/diagnostics.cjs). 자동으로 보내지 않는다.
 window.hermitDiagnostics = async () => {
-  const text = await api.diagnosticsText();
+  const text = [await api.diagnosticsText(), observeSummary(window.hermitWork?.report())].filter(Boolean).join('\n\n');
   const view = toolDialog('앱 진단');
   const pre = el('pre', 'error-detail', text);
   const action = (label, run) => { const btn = el('button', '', label); btn.type = 'button'; btn.onclick = () => Promise.resolve().then(run).catch(report); return btn; };
@@ -715,6 +725,13 @@ function diagnosticsRow() {
 function buildWorkspacePane(...fieldsets) {
   const pane = section('workspace', '작업공간 & Worktree', '터미널 목록, 닫은 작업, 작업 기록, 노트, 외부 채팅, 저장된 배치, 폴더별 도구.');
   pane.append(...fieldsets.filter(Boolean).map(node => (node.querySelector('[name=execution-service]') ? onPage('service', node) : node)));
+  // 선택 기능(v3 7단계): 하나씩 켜고 끈다. 꺼진 기능은 화면과 주기 작업에 아무것도 남기지 않는다.
+  const featureBox = window.hermitFeatures;
+  if (featureBox) pane.append(onPage('work', card('선택 기능', ...featureBox.list.map(feature => {
+    const input = toggle(featureBox.isOn(feature.id), on => featureBox.set(feature.id, on), feature.name);
+    input.dataset.feature = feature.id;
+    return row(feature.name, feature.hint, input);
+  }))));
   pane.append(onPage('service', card('문제 진단',...issues.map(([label],i)=>{
     const btn = el('button','','진단');
     btn.type='button';
@@ -909,26 +926,33 @@ function buildWorkspacePane(...fieldsets) {
   const renderSkillStatus = list => {
     if (!Array.isArray(list)) { skillSummary.textContent = '지원되지 않음'; return; }
     const done = list.filter(item => item.installed).map(item => item.label);
-    skillSummary.textContent = done.length ? '설치됨: ' + done.join(', ') : '미설치';
+    const edited = list.filter(item => item.modified).map(item => item.label);
+    skillSummary.textContent = (done.length ? '설치됨: ' + done.join(', ') : '미설치') + (edited.length ? ' · 직접 고친 파일은 그대로 둡니다: ' + edited.join(', ') : '');
     removeSkillBtn.hidden = !done.length;
   };
   api.agentSkillStatus?.().then(renderSkillStatus).catch(() => { skillSummary.textContent = '조회 실패'; });
+  // 못 한 것과 일부러 남긴 것을 성공과 나눠 알린다.
+  const skillToast = (res, done) => {
+    if (res?.errors?.length) return toast('Skill 처리에 실패한 곳이 있습니다: ' + res.errors.map(item => item.id + ' ' + item.message).join(' / '), { kind: 'error' });
+    return toast(res?.kept?.length ? '직접 고친 파일은 그대로 두었습니다: ' + res.kept.map(item => item.file).join(', ') : done, { kind: 'info', timeout: res?.kept?.length ? 6000 : 2600 });
+  };
   installSkillBtn.onclick = async () => {
     try {
       const res = await api.agentSkillInstall?.();
       renderSkillStatus(res?.status);
-      toast('hermit-orchestrator Skill을 Claude·Codex·agy 경로에 설치했습니다.', { kind: 'info', timeout: 2600 });
+      skillToast(res, 'hermit-orchestrator Skill을 설치했습니다.');
     } catch (error) { report(error); }
   };
   removeSkillBtn.onclick = async () => {
     try {
       const res = await api.agentSkillUninstall?.();
       renderSkillStatus(res?.status);
-      toast('hermit-orchestrator Skill을 제거했습니다.', { kind: 'info', timeout: 2200 });
+      skillToast(res, 'hermit-orchestrator Skill을 제거했습니다.');
     } catch (error) { report(error); }
   };
   const skillControls = el('span', 'settings-hub-inline');
   skillControls.append(skillSummary, installSkillBtn, removeSkillBtn);
+  if (window.hermitKnowledge) pane.append(onPage('connect', card('참고 자료', window.hermitKnowledge.settingsRows())));
   pane.append(onPage('connect', card('외부 PowerShell 연결',
     profileRow,
     row('외부 제어 허용', 'hermit agent·send·close로 터미널에 입력을 보내거나 닫습니다. 끄면 상태 읽기·wait만 됩니다(기본).', externalControl),

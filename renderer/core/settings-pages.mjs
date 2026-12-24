@@ -8,7 +8,7 @@ export const settingsPages = [
   { id: 'input', group: '터미널', label: '커서와 마우스', tab: 'terminal', hint: '커서, 화면, 복사·붙여넣기와 마우스.' },
   { id: 'shells', group: '터미널', label: '셸과 프로필', tab: 'profiles', home: true, hint: '+ 단추와 Ctrl+T는 기본 프로필을 엽니다.' },
   { id: 'rules', group: '에이전트', label: '지침과 규칙', tab: 'instructions', home: true, hint: 'CLI가 읽는 지침 파일입니다.' },
-  { id: 'models', group: '에이전트', label: '모델과 권한', tab: 'instructions', hint: '새 세션의 모델, 권한, 이어받기.' },
+  { id: 'models', group: '에이전트', label: '모델과 권한', tab: 'instructions', hint: '새 작업의 모델, 권한, 이어받기.' },
   { id: 'tools', group: '에이전트', label: 'MCP와 CLI', tab: 'instructions', hint: 'MCP 서버와 설치된 CLI의 상태.' },
   { id: 'cli-status', group: '에이전트', label: 'CLI 상태줄', tab: 'appearance', hint: 'CLI 입력창 아래에 보일 것을 고릅니다.' },
   { id: 'cli-theme', group: '에이전트', label: 'CLI 테마', tab: 'appearance', hint: 'CLI 안의 색을 앱에 맞춥니다.' },

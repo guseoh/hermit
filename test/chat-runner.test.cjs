@@ -190,7 +190,8 @@ test('취소 후 실제 CLI 자식 프로세스와 실행 소유권이 모두 �
   const chatId='cancel-tree';
   t.after(()=>{runner.shutdown();fs.rmSync(dir,{recursive:true,force:true});});
   await runner.send({chatId,provider:'claude',cwd:dir,prompt:'fixture'});
-  for(let n=0;n<100&&!fs.existsSync(pidFile);n++)await new Promise(r=>setTimeout(r,50));
+  // 파일은 글보다 먼저 생긴다. 번호가 적힐 때까지 기다린다.
+  for(let n=0;n<200&&!(fs.existsSync(pidFile)&&fs.readFileSync(pidFile,'utf8'));n++)await new Promise(r=>setTimeout(r,50));
   const pid=Number(fs.readFileSync(pidFile,'utf8'));
   assert.ok(pid>0);
   assert.equal(await runner.abort(chatId),true);

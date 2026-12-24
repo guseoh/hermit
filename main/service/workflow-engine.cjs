@@ -31,6 +31,31 @@ function normProject(p) {
   return String(p ?? '').trim().replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
 }
 
+// 실제 실행에 꼭 있어야 하는 부품. 하나라도 없으면 시작하지 않는다: 없는 부품을 성공으로 채우면 검사하지 않은 일이 '통과'가 된다(F12).
+const PART_NAMES = Object.freeze({ launcher: '실행기', git: 'Git 검사기', verifier: '검증기', integrate: '합치기' });
+
+// 모의 실행(simulate: true)에서만 쓰는 대역. 결과에는 simulated를 달아 실제 검사 근거로 쓰이지 않게 한다.
+const SIMULATED = Object.freeze({
+  prepare: (run, nodeId) => ({ ok: true, branch: `agent/${nodeId}`, worktreePath: run.cwd, startSha: run.baseSha }),
+  launchNode: (_run, nodeId, attempt) => ({ ok: true, taskId: `task-${nodeId}-${attempt}` }),
+  launchStep: () => ({ ok: true }),
+  check: (_run, nodeId, attempt) => ({ headSha: `simulated-${nodeId}-${attempt}`, changed: [], dirty: false, violations: [] }),
+  verify: (_run, _node, _attempt, headSha) => ({ verdict: '통과', headSha, simulated: true }),
+  integrate: () => ({ ok: true, simulated: true })
+});
+
+// 검증기가 돌려준 값 → 판정. 같은 커밋을 검사했다는 근거가 있는 통과만 통과다.
+/** @param {any} result @param {string} headSha @param {boolean} simulate */
+function verdictOf(result, headSha, simulate) {
+  const value = result && typeof result === 'object' ? result : {};
+  if (value.verdict === '실패') return { ...value, headSha };
+  const unknown = error => ({ verdict: '판정 불가', headSha, error });
+  if (value.verdict !== '통과') return unknown(value.error || '검증 결과를 받지 못했습니다.');
+  if (value.simulated && !simulate) return unknown('모의 검증 결과는 근거로 쓸 수 없습니다.');
+  if (!headSha || value.headSha !== headSha) return unknown('검증한 커밋이 지금 커밋과 같은지 확인하지 못했습니다.');
+  return value;
+}
+
 function createWorkflowEngine({
   epoch = randomUUID(),
   store = null,
@@ -41,7 +66,8 @@ function createWorkflowEngine({
   notifier = null,
   now = Date.now,
   idGen = randomUUID,
-  maxEventBuffer = 1024
+  maxEventBuffer = 1024,
+  simulate = false
 } = {}) {
   const runs = new Map();           // runId -> run state (service-owned single writer)
   const commandCache = new Map();   // commandId -> cached response
@@ -173,6 +199,41 @@ function createWorkflowEngine({
     return { run, commands };
   }
 
+  const call = (host, name) => (typeof host?.[name] === 'function' ? host[name].bind(host) : simulate ? SIMULATED[name] : null);
+
+  // 이 실행에 필요한데 연결되지 않은 부품.
+  function missingParts(run) {
+    if (simulate) return [];
+    const missing = [];
+    const need = (part, host, names, extra = {}) => { if (names.some(name => !call(host, name))) missing.push({ part, name: PART_NAMES[part], ...extra }); };
+    if (run.kind !== 'dag') { need('launcher', launcher, ['launchStep']); return missing; }
+    need('launcher', launcher, ['launchNode']);
+    need('git', git, ['prepare', 'check']);
+    const profiles = [...new Set(run.nodes.filter(node => node.verify?.required && node.status !== 'done').map(node => node.verify.profile))];
+    if (profiles.length) need('verifier', verifier, ['verify'], { profiles });
+    if (run.integrate !== false) need('integrate', git, ['integrate']);
+    return missing;
+  }
+  const missingText = run => `${(run.missing ?? []).map(item => item.name).join('·')}가 연결되지 않아 시작하지 않았습니다.`;
+
+  // 부품이 모자라면 부수 효과 없이 막고 true. 전에 막혔다가 부품이 갖춰졌으면 막힘을 푼다.
+  async function blockedByMissingParts(run) {
+    const missing = missingParts(run);
+    if (!missing.length) {
+      if (run.blockedReason === 'adapter-missing') { delete run.blockedReason; delete run.missing; run.status = 'running'; }
+      return false;
+    }
+    run.status = 'blocked';
+    run.blockedReason = 'adapter-missing';
+    run.missing = missing;
+    for (const node of run.nodes ?? []) if (node.verify?.required && !node.verifyResult && missing.some(item => item.part === 'verifier')) node.verifyResult = { profile: node.verify.profile, verdict: '판정 불가', headSha: null, treeHash: null, at: now(), stale: false };
+    run.revision += 1;
+    await persistRun(run);
+    emit(run.id, 'workflow-blocked', { reason: 'adapter-missing', missing });
+    notifyTrayOnce(`adapter:${run.id}`, { kind: 'error', runId: run.id, title: '실행을 시작하지 못했습니다', body: missingText(run) });
+    return true;
+  }
+
   // Step-pipeline adapter (preserves run.steps[] schema)
   async function advanceStepPipeline(run) {
     if (!run || !Array.isArray(run.steps) || FINISHED_RUN.has(run.status) || run.paused || run.haltedOnSaveError) {
@@ -188,6 +249,7 @@ function createWorkflowEngine({
     }
     const idx = Number.isInteger(run.currentIndex) ? run.currentIndex : 0;
     const step = run.steps[idx];
+    if (step && await blockedByMissingParts(run)) return { advanced: 0, reason: 'adapter-missing' };
     if (!step) {
       run.status = 'completed';
       run.revision += 1;
@@ -223,7 +285,7 @@ function createWorkflowEngine({
     run.revision += 1;
     if (!(await persistRun(run))) return { advanced: 0, reason: 'save-failed' };
 
-    const res = launcher?.launchStep ? await launched(() => launcher.launchStep(run, step)) : { ok: true };
+    const res = await launched(() => call(launcher, 'launchStep')(run, step));
     const outcome = (await loadStepEnd()).agentOutcome({ kind: 'result', result: res });
     if (run.status === 'aborted') {
       run.lateResults = [...(run.lateResults || []), { stepIndex: idx, attempt: step.attempt, result: res, at: now() }].slice(-20);
@@ -272,6 +334,8 @@ function createWorkflowEngine({
       return { started: [], reason: 'quota-stale-or-exceeded' };
     }
 
+    if (await blockedByMissingParts(run)) return { started: [], reason: 'adapter-missing' };
+
     const dag = await loadDagCore();
     const runnable = dag.nextRunnable(run);
 
@@ -316,15 +380,15 @@ function createWorkflowEngine({
       if (run.haltedOnSaveError || run.status === 'aborted' || run.paused) break;
     }
 
-    if (run.status === 'integrating' && git?.integrate && !run.haltedOnSaveError && !run.paused) {
+    if (run.status === 'integrating' && !run.pendingIntent && !run.haltedOnSaveError && !run.paused) {
       run.pendingIntent = { kind: 'dag-integrate', at: now() };
       run.revision += 1;
       if (await persistRun(run)) {
-        const intRes = await git.integrate(run);
+        const intRes = await launched(() => call(git, 'integrate')(run));
         if (run.status !== 'aborted') {
           run.pendingIntent = null;
-          run.integration = intRes;
-          run.status = intRes?.ok === false ? 'failed' : 'completed';
+          run.integration = intRes ?? { ok: false, error: '합친 결과를 받지 못했습니다.' };
+          run.status = intRes?.ok === true ? 'completed' : 'failed';
           run.revision += 1;
           await persistRun(run);
           emit(run.id, run.status === 'completed' ? 'workflow-completed' : 'workflow-failed', { integration: intRes });
@@ -343,8 +407,16 @@ function createWorkflowEngine({
     };
 
     // 1. Prepare worktree
-    const prep = git?.prepare ? await git.prepare(run, nodeId, attempt) : { ok: true, branch: `agent/${nodeId}`, worktreePath: run.cwd, startSha: run.baseSha };
+    const fail = async error => {
+      dag.applyNodeEvent(run, { nodeId, attempt, type: 'agent-failed', error, at: now() });
+      run.pendingIntent = null;
+      run.revision += 1;
+      await persistRun(run);
+      emit(run.id, 'workflow-node-failed', { nodeId, attempt, error });
+    };
+    const prep = await launched(() => call(git, 'prepare')(run, nodeId, attempt));
     if (run.status === 'aborted') { recordLate('prepared', prep); return; }
+    if (!prep || prep.ok === false) { await fail(prep?.error || '작업 폴더를 준비하지 못했습니다.'); return; }
     const prepEv = dag.applyNodeEvent(run, { nodeId, attempt, type: 'prepared', at: now(), ...prep });
     if (!prepEv.ok) { recordLate('prepared', prep); return; }
     run.pendingIntent = { kind: 'dag-node', nodeId, attempt, phase: 'launch', at: now() };
@@ -353,7 +425,7 @@ function createWorkflowEngine({
     if (!prepEv.actions.includes('launch:' + nodeId)) return;
 
     // 2. Launch agent / work
-    const launchRes = launcher?.launchNode ? await launched(() => launcher.launchNode(run, nodeId, attempt, prep)) : { ok: true, taskId: `task-${nodeId}-${attempt}` };
+    const launchRes = await launched(() => call(launcher, 'launchNode')(run, nodeId, attempt, prep));
     if (run.status === 'aborted') { recordLate('launched', launchRes); return; }
     if (launchRes?.taskId) dag.applyNodeEvent(run, { nodeId, attempt, type: 'launched', taskId: launchRes.taskId, at: now() });
     const { agentOutcome, nodeEndEvent } = await loadStepEnd();
@@ -374,8 +446,9 @@ function createWorkflowEngine({
     if (!(await persistRun(run))) return;
 
     // 3. Check git changes & write scope
-    const chk = git?.check ? await git.check(run, nodeId, attempt) : { headSha: launchRes?.headSha || `sha-${nodeId}-${attempt}`, changed: [], dirty: false, violations: [] };
+    const chk = await launched(() => call(git, 'check')(run, nodeId, attempt));
     if (run.status === 'aborted') { recordLate('checked', chk); return; }
+    if (!chk?.headSha) { await fail(chk?.error || '작업 결과의 커밋을 확인하지 못했습니다.'); return; }
     const chkEv = dag.applyNodeEvent(run, { nodeId, attempt, type: 'checked', at: now(), ...chk });
     run.revision += 1;
     if (!(await persistRun(run))) return;
@@ -386,9 +459,12 @@ function createWorkflowEngine({
       run.pendingIntent = { kind: 'dag-node', nodeId, attempt, phase: 'verify', at: now() };
       run.revision += 1;
       if (!(await persistRun(run))) return;
-      const ver = verifier?.verify ? await verifier.verify(run, node, attempt) : { verdict: '통과', headSha: chk.headSha };
-      if (run.status === 'aborted') { recordLate('verify', ver); return; }
-      dag.applyNodeEvent(run, { nodeId, attempt, type: 'verify-result', at: now(), profile: node.verify?.profile, headSha: chk.headSha, ...ver });
+      const verify = call(verifier, 'verify');
+      // 필수 검사의 검증기는 시작 전에 확인했다. 여기서 없으면 선택 검사다: 진행하되 통과로 적지 않는다.
+      const raw = verify ? await launched(() => verify(run, node, attempt, chk.headSha)) : { verdict: '건너뜀' };
+      if (run.status === 'aborted') { recordLate('verify', raw); return; }
+      const ver = verify ? verdictOf(raw, chk.headSha, simulate) : { ...raw, headSha: chk.headSha };
+      dag.applyNodeEvent(run, { ...ver, nodeId, attempt, type: 'verify-result', at: now(), profile: node.verify?.profile });
     }
 
     run.pendingIntent = null;
@@ -437,6 +513,8 @@ function createWorkflowEngine({
       run.projectKey = normProject(cmd.projectKey || run.cwd);
       run.paused = false;
     }
+    if (simulate) run.simulated = true;
+    else delete run.simulated;
     runs.set(run.id, run);
     if (!(await persistRun(run))) {
       return cacheResult(cmd.commandId, { ok: false, code: 'save-failed', runId: run.id, error: run.saveError });
@@ -446,8 +524,10 @@ function createWorkflowEngine({
     if (run.kind === 'dag') await scheduleDag(run);
     else await advanceStepPipeline(run);
 
-    return cacheResult(cmd.commandId, { ok: true, runId: run.id, generation: run.generation, revision: run.revision, status: run.status });
+    return cacheResult(cmd.commandId, { ok: true, runId: run.id, generation: run.generation, revision: run.revision, status: run.status, ...blockDetail(run) });
   }
+
+  const blockDetail = run => (run.blockedReason === 'adapter-missing' ? { blockedReason: run.blockedReason, missing: run.missing, message: missingText(run) } : {});
 
   async function pauseWorkflow(cmd = {}) {
     const run = runs.get(cmd.runId);
@@ -473,7 +553,7 @@ function createWorkflowEngine({
     emit(run.id, 'workflow-resumed', {});
     if (run.kind === 'dag') await scheduleDag(run);
     else await advanceStepPipeline(run);
-    return cacheResult(cmd.commandId, { ok: true, runId: run.id, revision: run.revision, status: run.status });
+    return cacheResult(cmd.commandId, { ok: true, runId: run.id, revision: run.revision, status: run.status, ...blockDetail(run) });
   }
 
   async function approveWorkflow(cmd = {}) {
@@ -488,7 +568,7 @@ function createWorkflowEngine({
       run.revision += 1;
       await persistRun(run);
       await scheduleDag(run);
-      return cacheResult(cmd.commandId, { ok: true, runId: run.id, revision: run.revision, status: run.status });
+      return cacheResult(cmd.commandId, { ok: true, runId: run.id, revision: run.revision, status: run.status, ...blockDetail(run) });
     }
     const step = run.steps?.[cmd.stepIndex ?? run.currentIndex];
     if (!step) return { ok: false, code: 'unknown-target' };
@@ -498,7 +578,7 @@ function createWorkflowEngine({
     run.revision += 1;
     await persistRun(run);
     await advanceStepPipeline(run);
-    return cacheResult(cmd.commandId, { ok: true, runId: run.id, revision: run.revision, status: run.status });
+    return cacheResult(cmd.commandId, { ok: true, runId: run.id, revision: run.revision, status: run.status, ...blockDetail(run) });
   }
 
   async function retryWorkflow(cmd = {}) {
@@ -513,7 +593,7 @@ function createWorkflowEngine({
     run.revision += 1;
     await persistRun(run);
     await scheduleDag(run);
-    return cacheResult(cmd.commandId, { ok: true, runId: run.id, revision: run.revision, status: run.status });
+    return cacheResult(cmd.commandId, { ok: true, runId: run.id, revision: run.revision, status: run.status, ...blockDetail(run) });
   }
 
   async function cancelWorkflow(cmd = {}) {

@@ -25,11 +25,14 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, profi
       const items = terminalItems().filter(item => item.task?.id === target.id);
       activateWorkAreaTab(window.__t06.tabs[0]);
       hermitReviewHeader.render();
+      // 새 화면은 전달 상태를 실행 탭에 두고, 탭이 보일 때만 그린다. 열고 잰다.
+      if (hermitUi.isNext()) { window.__t06.review = byId('results-panel').dataset.review; toggleSidebar('results-panel', false); setReview('execution'); await new Promise(done => setTimeout(done, 1200)); }
       const header = document.querySelector('.review-task-delivery');
       const board = openAgentsBoard();
       renderAgentsBoard();
       const failedLane = board.host.querySelector('[data-agent-lane="failed"]');
-      const card = [...failedLane.querySelectorAll('.agent-board-card')].find(node => node.textContent.includes(target.name));
+      // 인계받은 작업은 원본의 이름을 이어 쓰므로(F9) 이름이 아니라 작업 식별자로 찾는다.
+      const card = [...failedLane.querySelectorAll('.agent-board-card')].find(node => node.dataset.taskId === target.id);
       const notice = recentNotices.find(n => n.key === 'handoff:' + target.id);
       return {
         rows: items.map(item => [item.state, item.text, item.handoff?.state]),
@@ -96,6 +99,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, profi
     await evaluate(`(async () => {
       const state = window.__t06;
       if (state) {
+        if (state.review) setReview(state.review);
         hermitAgentTurns.clearQueue(state.source.id);
         for (const tab of state.tabs) await closeTab(tab, { confirm: false });
         for (const target of state.targets) { hermitAgentTurns.clearQueue(target.id); if (tasks.includes(target)) tasks.splice(tasks.indexOf(target), 1); }

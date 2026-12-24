@@ -1,6 +1,6 @@
+import { chatChoice, openChatView, openDraftMenu, openTerminalView, toggleChatHeader } from './area-view.mjs';
 // One toolbar per visible pane. A chat opened from a PTY is a new conversation,
 // and the reverse link is valid only while both original tabs still exist.
-const pairs = new WeakMap();
 const controls = new WeakMap();
 
 // Stage 1 크롬 다이어트: 한 줄 패널 머리(collapsed)의 오른쪽 도구는 최대 3개 아이콘
@@ -11,25 +11,6 @@ export function visibleCollapsedToolIds({ isAgentChat = false, provider = '' } =
   return [primary, 'split'];
 }
 
-function paired(tab) {
-  const link = pairs.get(tab);
-  if (!link?.workArea || tabEffectiveLauncher(link) !== tabEffectiveLauncher(tab)) return null;
-  const cwd = t => terminalFolderKey(t.activePane?.promptDirectory || t.activePane?.cwd || t.cwd);
-  return cwd(tab) === cwd(link) ? link : null;
-}
-
-function resumableSessionId(tab, provider, cwd) {
-  if (!tab || !['codex', 'claude'].includes(provider) || !cwd) return null;
-  const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  const pane = tab.activePane;
-  const session = pane ? window.hermitSessions?.get?.(pane.id) : null;
-  const id = session?.sessionId || pane?.session?.id || tab.task?.sessionId || null;
-  if (!id || !uuidRe.test(String(id))) return null;
-  const sessionCwd = session?.cwd || tab.task?.cwd || pane?.cwd || '';
-  if (sessionCwd && terminalFolderKey(sessionCwd) !== terminalFolderKey(cwd)) return null;
-  return String(id);
-}
-
 function caption(parent, name, text) {
   const icon = document.createElement('span');
   window.setPanelIconSvg(icon, name);
@@ -37,41 +18,6 @@ function caption(parent, name, text) {
   label.textContent = text;
   parent.append(icon, label);
   return label;
-}
-
-function openDraftMenu(anchor) {
-  const rect = anchor?.getBoundingClientRect?.() ?? { left: innerWidth - 260, bottom: 40 };
-  const choices = [
-    ['코드 리뷰', '현재 변경 사항을 검토하고 파일과 줄 번호를 근거로 문제를 알려줘.'],
-    ['실패 분석', '최근 실패의 원인과 재현 방법을 분석해 줘.'],
-    ['프로젝트 구조 파악', '프로젝트의 진입점과 주요 모듈의 관계를 설명해 줘.']
-  ];
-  showContextMenu(choices.map(([label, text]) => [label + ' 초안 복사', async () => {
-    try { await copyTerminalDraft(text); }
-    catch (error) { report(error); }
-  }]), rect.left, rect.bottom, '클립보드에만 복사');
-}
-
-function toggleChatHeader(tab) {
-  if (!tab?.isAgentChat) return false;
-  const header = tab.host?.querySelector('.chat-tab-header');
-  if (!header) return false;
-  header.hidden = !header.hidden;
-  return !header.hidden;
-}
-
-// 새 화면의 패널 머리에 두는 채팅/터미널 전환 하나(views/pane-head.mjs). 예전 도구 줄과 같은 동작을 부른다.
-function switchTarget(area) {
-  const tab = area?.current;
-  if (!tab || !controls.has(area)) return null;
-  const provider = tabEffectiveLauncher(tab);
-  if (tab.isAgentChat) return ['codex', 'claude'].includes(provider) ? { icon: 'square-terminal', title: '터미널로 보기' } : null;
-  if (!tab.activePane || !['codex', 'claude'].includes(provider)) return null;
-  return { icon: 'message-square', title: controls.get(area).chat.title };
-}
-function switchView(area) {
-  const v = controls.get(area);
-  if (v) (area.current?.isAgentChat ? v.terminal : v.chat).onclick();
 }
 
 function mount(area) {
@@ -98,45 +44,8 @@ function mount(area) {
     return b;
   };
 
-  const terminal = control('square-terminal','터미널','터미널로', () => {
-    const tab = area.current;
-    const linked = paired(tab);
-    if (linked) activateWorkAreaTab(linked);
-    else if (tab.isAgentChat) tab.openTerminal?.();
-    else tab.activePane?.terminal.focus();
-  }, 'terminal');
-
-  const chat = control('message-square','채팅','채팅으로',async () => {
-    const tab = area.current;
-    if (tab.isAgentChat) return tab.focusEditor();
-    const linked = paired(tab);
-    if (linked) return activateWorkAreaTab(linked);
-    const provider = tabEffectiveLauncher(tab);
-    const cwd = tab.activePane?.promptDirectory || tab.activePane?.cwd;
-    if (!['codex','claude'].includes(provider) || !cwd) return;
-    const resumeId = resumableSessionId(tab, provider, cwd);
-    const ok = await confirmAction({
-      title: resumeId ? '이 대화를 채팅으로 이어 열까요?' : '이 폴더에서 새 채팅을 열까요?',
-      target: launcherName(provider,true) + ' · ' + cwd,
-      result: resumeId
-        ? `확인된 세션 ID(${resumeId.slice(0, 8)}…)로 이어 엽니다. 기존 터미널은 유지합니다.`
-        : '현재 터미널의 재개 세션 ID를 확인할 수 없어 새 대화가 시작됩니다. 기존 터미널과 초안은 그대로 유지합니다.',
-      confirmLabel: resumeId ? '이 대화 이어 열기' : '새 채팅 열기'
-    });
-    if (!ok || area.current !== tab || !tab.workArea || tab.activePane?.exited || tabEffectiveLauncher(tab) !== provider ||
-        (tab.activePane?.promptDirectory || tab.activePane?.cwd) !== cwd ||
-        resumableSessionId(tab, provider, cwd) !== resumeId) return;
-    try {
-      const controller = window.openAgentChatTab({ provider, cwd, area, ...(resumeId ? { resumeSessionId: resumeId } : {}) });
-      if (controller?.tab) {
-        pairs.set(tab, controller.tab);
-        pairs.set(controller.tab, tab);
-        sync(area);
-      }
-    } catch (error) {
-      report(error);
-    }
-  }, 'chat');
+  const terminal = control('square-terminal','터미널','터미널로', () => openTerminalView(area), 'terminal');
+  const chat = control('message-square','채팅','채팅으로', () => openChatView(area), 'chat');
 
   const preview = control('eye','최근 화면','최근 화면 미리보기', () => {
     const pane = area.current?.activePane;
@@ -235,11 +144,9 @@ function sync(area) {
   v.chat.setAttribute('aria-pressed', String(Boolean(tab.isAgentChat)));
   v.terminal.setAttribute('aria-pressed', String(!tab.isAgentChat));
   if (!tab.isAgentChat && !v.chat.hidden) {
-    const linked = paired(tab);
-    const hasResume = !linked && Boolean(resumableSessionId(tab, provider, cwd));
-    const chatTitle = linked ? '연결된 채팅 보기' : (hasResume ? '이 대화 이어 열기' : '이 폴더에서 새 채팅');
-    v.chat.title = v.chat.ariaLabel = chatTitle;
-    v.chat.dataset.switchMode = linked ? 'paired' : (hasResume ? 'resume' : 'new');
+    const { title, mode } = chatChoice(tab);
+    v.chat.title = v.chat.ariaLabel = title;
+    v.chat.dataset.switchMode = mode;
   } else {
     v.chat.title = v.chat.ariaLabel = '채팅';
     v.chat.dataset.switchMode = 'current';
@@ -250,7 +157,8 @@ function sync(area) {
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-  window.hermitWorkspaceContext = { sync, switchTarget, switchView, openDraftMenu, toggleChatHeader };
+  window.hermitWorkspaceContext = { sync };
+  document.addEventListener('hermit-area-view', event => sync(event.detail?.area));
   document.addEventListener('hermit-ricing-change', () => { for (const panel of leaves()) sync(panel.workArea); });
   for (const panel of leaves()) sync(panel.workArea);
   window.hermitPaneHead?.schedule();

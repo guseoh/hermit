@@ -17,11 +17,14 @@ function createView(area) {
   const state = { rows: [], shown: [], kind: 'all', query: '', agent: '', folder: null, taskId: null, archived: false, tag: '', current: null, open: false, loading: false, runs: [], conversations: [], chats: [] };
   const search = el('input', { type: 'search', class: 'rc-search', placeholder: '요청, 대화, 파일, 폴더 찾기', 'aria-label': '기록 찾기', spellcheck: 'false' });
   const kinds = el('div', { class: 'ct-seg rc-kinds', role: 'group', 'aria-label': '기록 종류' });
+  // 좁으면 여섯 단추 대신 선택 상자(S11). 고른 종류는 state.kind 하나라 어느 쪽에서 바꿔도 같다.
+  const kindPick = el('select', { class: 'rc-kind-pick', 'aria-label': '기록 종류' });
+  kindPick.onchange = () => { state.kind = kindPick.value; apply(); };
   const chips = el('div', { class: 'rc-chips' });
   const refresh = iconBtn('refresh', '다시 읽기', () => load());
   const count = el('p', { class: 'rc-count', role: 'status' });
   const list = el('div', { class: 'rc-list', role: 'listbox', tabindex: '0', 'aria-label': '기록 목록' });
-  const side = el('div', { class: 'rc-side' }, el('div', { class: 'rc-find' }, search, refresh), kinds, chips, count, list);
+  const side = el('div', { class: 'rc-side' }, el('div', { class: 'rc-find' }, search, refresh), kinds, kindPick, chips, count, list);
   const detail = el('div', { class: 'rc-detail' });
   const reader = createReader({ area: () => tab.workArea ?? workAreaFor() });
   const back = lineBtn('목록으로', () => { state.open = false; host.dataset.open = 'false'; list.focus(); });
@@ -54,6 +57,8 @@ function createView(area) {
   function apply({ keep = false } = {}) {
     const filter = { query: state.query, folder: state.folder, agent: state.agent, taskId: state.taskId, archived: state.archived, tag: state.tag };
     const counts = countKinds(state.rows, filter), here = reviewCwd() || null;
+    kindPick.replaceChildren(...recordKinds.map(kind => new Option(kind.label + ' ' + counts[kind.id].toLocaleString(), kind.id)));
+    kindPick.value = state.kind;
     kinds.replaceChildren(...recordKinds.map(kind => {
       const node = button('', () => { state.kind = kind.id; apply(); });
       node.dataset.kind = kind.id;
@@ -77,7 +82,7 @@ function createView(area) {
   const emptyText = { all: '아직 기록이 없습니다. 에이전트에게 일을 시키면 여기에 쌓입니다.', task: '닫은 작업이 없습니다.', request: '에이전트에게 보낸 요청이 여기에 쌓입니다.', talk: 'Claude Code나 Codex와 나눈 대화가 여기에 나타납니다.', change: '별도 worktree에서 끝낸 요청의 변경과 되돌리기 지점이 여기에 쌓입니다.', notice: '앱을 켠 뒤 온 알림이 없습니다.' };
 
   function rebuild(options) {
-    state.rows = buildRecords({ tasks, closedTasks: tasks.filter(task => closedTasks.has(task.id)), runs: state.runs, conversations: state.conversations, chats: state.chats, checkpoints: id => window.hermitAgentTurns?.getTurnCheckpoints?.(id) ?? [], notices: window.hermitNotices.list(), meta: id => window.hermitTaskMeta?.get(id) });
+    state.rows = buildRecords({ tasks, closedTasks: tasks.filter(task => closedTasks.has(task.id)), runs: state.runs, conversations: state.conversations, chats: state.chats, checkpoints: id => window.hermitAgentTurns?.getTurnCheckpoints?.(id) ?? [], notices: window.hermitNotices.list(), meta: id => window.hermitTaskMeta?.get(id), agentName: agent => window.hermitTerminalModel.agentLabel(agent) });
     apply(options);
   }
   async function load() {
@@ -146,7 +151,7 @@ function createView(area) {
       for (const profile of item.last ? loadToolSettings(runProfilesKey)[terminalFolderKey(owner?.worktree?.root ?? '')] ?? [] : []) {
         const run = lineBtn(profile.name + ' 검증', async () => {
           run.disabled = true;
-          try { const result = await api.verifyProfile(owner.cwd, profile.command, ref.tree); ref.verification = profile.name + ' · ' + result.result; persist(); rebuild({ keep: true }); show({ ...item }); }
+          try { const result = await api.verifyProfile(owner.cwd, profile.command, ref.tree, { needs: profile.needs }); ref.verification = [profile.name, result.result, window.hermitCheck.CHECK_REASONS[result.reason]].filter(Boolean).join(' · '); persist(); rebuild({ keep: true }); show({ ...item }); }
           catch (error) { window.report(error); } finally { run.disabled = false; }
         });
         acts.push(run);

@@ -37,6 +37,7 @@
 #side-next .sn-need-head small[data-tone=failed] { color: var(--state-failed); }
 #side-next .sn-cmd { display: block; margin: 5px 0 6px; padding: 4px 7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 5px; background: var(--surface-canvas); color: var(--ink-primary); font: 400 var(--text-2xs)/1.45 var(--mono); }
 #side-next .sn-ask { display: -webkit-box; margin: 3px 0 6px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--ink-secondary); font-size: var(--text-xs); line-height: 1.45; }
+#side-next .sn-ask > small { display: block; font-size: var(--text-2xs); }
 #side-next .sn-need-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
 #side-next .sn-need-more { width: 100%; height: 26px; min-height: 26px; padding: 0 10px; border: 0; border-top: 1px solid color-mix(in srgb, var(--state-waiting) 18%, var(--surface-shell)); border-radius: 0; background: transparent; color: var(--ink-secondary); font-size: var(--text-xs); text-align: left; }
 #side-next .sn-need-more:hover { color: var(--ink-primary); }
@@ -51,15 +52,17 @@
 #side-next .sn-head { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; min-height: 36px; }
 #side-next .sn-head-main { display: flex; align-items: center; justify-content: flex-start; width: 100%; gap: 8px; min-width: 0; height: 36px; min-height: 36px; padding: 0 10px; border: 0; border-radius: 0; background: transparent; color: var(--ink-primary); text-align: left; }
 #side-next .sn-head-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: 600; }
+/* 열린 작업이 없는 프로젝트의 색은 물러난다(U05). */
+#side-next .sn-card[data-empty] .nx-tile { opacity: .5; }
 #side-next .sn-card[data-empty] .sn-head-name { color: var(--ink-secondary); font-weight: 500; }
 #side-next .sn-pin { color: var(--ink-muted); }
 #side-next .sn-pin .workbench-icon { width: 11px; height: 11px; }
-#side-next .sn-diff { display: inline-flex; gap: 5px; margin-left: auto; font: 400 var(--text-3xs)/1 var(--mono); }
-#side-next .sn-diff b { color: var(--state-done); font-weight: 500; }
-#side-next .sn-diff i { color: var(--state-failed); font-style: normal; font-weight: 500; }
+#side-next .sn-diff { flex: none; margin-left: auto; color: var(--ink-secondary); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; }
 #side-next .sn-count { display: inline-flex; align-items: center; gap: 3px; color: var(--ink-secondary); font-size: var(--text-2xs); }
-#side-next .sn-chev { margin-left: auto; color: var(--ink-muted); }
-#side-next [aria-expanded=true] > .sn-chev, #side-next .sn-fold[aria-expanded=true] .nx-i { transform: rotate(90deg); }
+#side-next .sn-chev-slot { display: grid; flex: 0 0 12px; place-items: center; width: 12px; height: 12px; margin-left: auto; }
+#side-next .sn-diff + .sn-chev-slot { margin-left: 0; }
+#side-next .sn-chev { color: var(--ink-muted); }
+#side-next [aria-expanded=true] > .sn-chev-slot > .sn-chev, #side-next .sn-fold[aria-expanded=true] .nx-i { transform: rotate(90deg); }
 #side-next .sn-head-tools { position: absolute; top: 6px; right: 6px; display: flex; opacity: 0; background: var(--surface-card); }
 #side-next .sn-head:hover .sn-head-tools, #side-next .sn-head:focus-within .sn-head-tools { opacity: 1; }
 #side-next .sn-tags { display: flex; grid-column: 1 / -1; gap: 5px; min-width: 0; padding: 0 10px 7px 38px; margin-top: -4px; }
@@ -91,6 +94,9 @@
 #side-next .sn-when { display: inline-flex; align-items: center; justify-content: flex-end; gap: 5px; align-self: start; height: 18px; margin-top: 7px; color: var(--ink-muted); font-size: var(--text-3xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
 #side-next .sn-row[data-shape=plain] .sn-when, #side-next .sn-row[data-shape=stage] .sn-when { align-self: center; margin-top: 0; }
 #side-next .sn-row[data-shape=selected] .sn-when { margin-top: 0; }
+#side-next .sn-row:is([data-current], [data-shape=selected], :hover) .sn-when { color: var(--ink-secondary); }
+/* 고른 줄은 바탕이 짙어 밝은 화면에서 한 단계 진한 글자를 쓴다. */
+#side-next .sn-row[data-current] .sn-when { color: color-mix(in srgb, var(--ink-primary) 80%, transparent); }
 #side-next .sn-meta { display: flex; gap: 9px; overflow: hidden; color: var(--ink-muted); font-size: var(--text-3xs); line-height: 13px; white-space: nowrap; }
 #side-next .sn-meta [data-tone=done] { color: var(--state-done); }
 #side-next .sn-meta [data-tone=failed] { color: var(--state-failed); }
@@ -110,12 +116,17 @@
 #side-next .sn-steps b[data-k=work] { background: var(--lane-work); }
 #side-next .sn-steps b[data-k=wait] { background: var(--lane-wait); }
 #side-next .sn-steps b[data-k=fail] { background: var(--lane-fail); }
+#side-next .sn-overlap { display: inline-flex; flex: none; margin-left: 5px; color: var(--state-waiting); vertical-align: -1px; }
+#side-next .sn-overlap .workbench-icon { width: 11px; height: 11px; }
+#side-next .sn-role { margin: 0 6px 0 0; color: var(--ink-muted); }
 #side-next .sn-stage > .sn-row-main { padding-left: 28px; }
 #side-next .sn-stage { border-top: 0; }
 #side-next .sn-stage::before { content: ''; position: absolute; left: 19px; top: 0; width: 8px; height: 17px; border-left: 1px solid var(--line-strong); border-bottom: 1px solid var(--line-strong); border-bottom-left-radius: 4px; }
-/* 아직 적을 것이 없으면(파일·검증·컨텍스트) 그 줄만큼 낮춘다. */
-#side-next .sn-row[data-shape=selected]:has(.sn-meta:empty) > .sn-row-main { height: 62px; }
-#side-next .sn-row[data-shape=selected]:not(:has(.sn-lane)):has(.sn-meta:empty) > .sn-row-main { height: 48px; }
+/* 담은 줄 수만큼만 높다(S5). 이름뿐이면 다른 한 줄짜리와 같은 32px. */
+#side-next .sn-row[data-shape=selected][data-lines="3"] > .sn-row-main { height: 62px; }
+#side-next .sn-row[data-shape=selected][data-lines="2"] > .sn-row-main { height: 48px; }
+#side-next .sn-row[data-shape=selected][data-lines="1"] > .sn-row-main { height: 32px; align-items: center; padding-top: 0; }
+#side-next .sn-row[data-shape=selected][data-lines="1"] .sn-when { align-self: center; }
 /* 줄 끝 단추: 마우스나 포커스가 있을 때만 시간 자리에 겹쳐 보인다(줄 폭이 흔들리지 않게). */
 #side-next .sn-more { position: absolute; right: 5px; bottom: 4px; opacity: 0; background: var(--surface-hover); }
 #side-next .sn-inline { position: absolute; right: 32px; bottom: 4px; opacity: 0; }
@@ -139,14 +150,26 @@
 /* 실행 프로필과 아래 단추 */
 #side-next .sn-runs { flex: none; }
 #side-next .sn-runs .space-run-bar { padding: 6px 8px; border-top: 1px solid var(--line-subtle); }
+/* 분할 지도(v3 6.3): 지금 칸은 강조 테두리, 응답이 필요한 칸과 실패만 상태색 테두리로 구별한다. */
+#side-next .sn-map { flex: none; padding: 2px 12px 8px; border-top: 1px solid var(--line-subtle); }
+#side-next .sn-map[hidden] { display: none; }
+#side-next .sn-map-head { padding-inline: 0; }
+#side-next .sn-map-head small { margin-left: auto; color: var(--state-waiting); font-size: var(--text-3xs); }
+#side-next .sn-map-cells { position: relative; }
+#side-next .sn-map-cell { position: absolute; display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; min-height: 0; padding: 0; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 3px; background: var(--surface-card); color: var(--ink-muted); font-size: var(--text-3xs); font-variant-numeric: tabular-nums; }
+#side-next .sn-map-cell:hover { background: var(--surface-hover); color: var(--ink-primary); }
+#side-next .sn-map-cell[data-state=waiting] { border-color: var(--state-waiting); color: var(--state-waiting); }
+#side-next .sn-map-cell[data-state=failed] { border-color: var(--state-failed); }
+#side-next .sn-map-cell[aria-current=true] { box-shadow: 0 0 0 1px var(--accent-line); color: var(--ink-primary); }
+#side-next .sn-map-cell:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 1px; }
 #side-next .sn-foot { display: flex; align-items: center; gap: 1px; flex: none; height: 36px; padding: 0 6px; border-top: 1px solid var(--line-subtle); }
 #side-next .sn-foot-btn { display: inline-flex; align-items: center; gap: 5px; height: 26px; min-height: 26px; padding: 0 7px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-secondary); font-size: var(--text-xs); font-weight: 400; }
+#side-next .sn-foot-btn b { min-width: 14px; padding: 0 4px; border-radius: 7px; background: var(--wait-bg); color: var(--state-waiting); font-size: var(--text-3xs); font-weight: 600; line-height: 14px; text-align: center; }
 #side-next .sn-foot-btn:hover { background: var(--surface-hover); color: var(--ink-primary); }
 #side-next .sn-foot-btn[aria-pressed=true] { background: var(--surface-float); color: var(--ink-primary); }
 .sr-gap { flex: 1; }
 /* 240~299px: "지금 하는 일"을 뺀다. */
 #side-next[data-width=narrow] .sn-row[data-shape=selected] .sn-body > .sn-now, #side-next[data-width=narrow] .sn-name small { display: none; }
-#side-next[data-width=narrow] .sn-row[data-shape=selected] > .sn-row-main { height: 62px; }
 #side-next[data-width=narrow] .sn-foot-btn { padding: 0 5px; }
 
 /* 48px 좁은 줄 */
@@ -173,8 +196,6 @@
 /* 실패한 줄의 "다시 시작"은 둘째 줄 높이에 낮게 두어 위의 상태·시각과 겹치지 않는다. 한 줄짜리에서는 시각 자리를 대신한다. */
 #side-next .sn-row > .sn-inline { height: 20px; min-height: 20px; padding: 0 8px; bottom: 5px; top: auto; }
 #side-next .sn-row[data-shape=plain]:has(> .sn-inline) .sn-when { visibility: hidden; }
-#side-next .sn-diff b { color: color-mix(in oklab, var(--state-done) 82%, var(--ink-primary)); }
-#side-next .sn-diff i { color: color-mix(in oklab, var(--state-failed) 82%, var(--ink-primary)); }
 
 /* 여러 작업 고르기(설계 N-5): 고른 줄은 바탕과 왼쪽 안쪽 선으로, 입력 칸은 고른 것이 있을 때만. */
 #side-next .sn-row[data-picked] > .sn-row-main { background: var(--surface-active); box-shadow: inset 2px 0 0 var(--ink-primary); }

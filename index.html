@@ -17,6 +17,7 @@
 <script defer src="pr-feedback.js"></script>
 <script defer src="review-notes.js"></script>
 <script defer src="renderer/workspace/tasks.js"></script>
+<script defer src="renderer/workspace/session-items.js"></script>
 <script defer src="renderer/workspace/sidebar-rows.js"></script>
 <script defer src="renderer/workspace/sidebar.js"></script>
 <script defer src="renderer/workspace/sidebar-status.js"></script>
@@ -47,9 +48,9 @@
     <button id="show-changes" class="icon-button" type="button" aria-controls="results-panel"></button>
   </div>
 </header>
-<div id="new-tab-menu" popover="auto" role="dialog" aria-label="새 세션">
+<div id="new-tab-menu" popover="auto" role="dialog" aria-label="새 작업">
   <header class="tab-menu-head">
-    <strong>새 세션</strong>
+    <strong>새 작업</strong>
     <button type="button" id="new-tab-close" class="h-icon-btn" title="닫기 (Esc)" aria-label="닫기" data-icon="close"></button>
   </header>
   <p id="new-tab-target" class="tab-menu-target"></p>
@@ -250,9 +251,10 @@
     <div id="github-pulls" aria-live="polite"></div>
   </section>
   <div id="results-filter" data-sidebar-content>
+    <button id="results-search-open" type="button" class="ghost" aria-controls="results-search">결과 검색</button>
     <input id="results-search" type="search" placeholder="명령 및 출력 검색" aria-label="명령 및 출력 검색">
-    <select id="results-scope" aria-label="명령 결과 범위"><option value="session">현재 터미널</option><option value="all">전체</option><option value="failed">실패</option><option value="pinned">고정</option></select>
-    <button id="clear-results" type="button" class="ghost" hidden title="현재 터미널의 명령 결과 모두 지우기">비우기</button>
+    <select id="results-scope" aria-label="결과 범위"><option value="session">현재 터미널</option><option value="all">전체</option><option value="failed">실패</option><option value="pinned">보관</option></select>
+    <button id="clear-results" type="button" class="ghost" hidden title="이 터미널의 셸 기록을 숨기거나 지웁니다" aria-haspopup="menu">정리</button>
   </div>
   <div id="commands" data-sidebar-content></div>
   <footer id="results-actions" data-sidebar-content hidden>

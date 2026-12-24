@@ -33,7 +33,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       bar.replaceChildren();
       return;
     }
-    const totals = summarizeDiffTotals(snapshot.files);
+    const totals = summarizeDiffTotals(snapshot.files, snapshot.totals);
     const nums = document.createElement('div');
     nums.className = 'changes-ratio-nums';
     const addSpan = document.createElement('span');

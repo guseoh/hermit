@@ -67,7 +67,7 @@ async function gitBranches(cwd) {
   if (!root) return { root: null };
 
   const [statusOut, refsOut, inProgress] = await Promise.all([
-    git(root, ['status', '--porcelain=v2', '--branch']).catch(() => ''),
+    git(root, ['status', '--porcelain=v2', '--branch', '--untracked-files=all']).catch(() => ''),
     git(root, ['for-each-ref', '--sort=-committerdate', '--format=%(refname)\t%(refname:short)\t%(HEAD)\t%(committerdate:unix)\t%(worktreepath)', 'refs/heads', 'refs/remotes/origin']).catch(() => ''),
     detectInProgress(root)
   ]);
@@ -217,18 +217,6 @@ async function gitStashAction(cwd, action, ref) {
   return { ok: true };
 }
 
-function summarizeRollup(rollup) {
-  const items = Array.isArray(rollup) ? rollup : [];
-  if (!items.length) return 'none';
-  let pending = false;
-  for (const item of items) {
-    const state = String(item.conclusion ?? item.state ?? item.status ?? '').toUpperCase();
-    if (['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE'].includes(state)) return 'fail';
-    if (['PENDING', 'IN_PROGRESS', 'QUEUED', 'EXPECTED', 'WAITING'].includes(state)) pending = true;
-  }
-  return pending ? 'pending' : 'pass';
-}
-
 async function gitRepoPrs(cwd) {
   const repository = await githubRepository(cwd);
   if (!repository) return { repository: null, pulls: [] };
@@ -238,6 +226,7 @@ async function gitRepoPrs(cwd) {
       'number,title,headRefName,headRefOid,reviewDecision,statusCheckRollup,isDraft,url'
     ]);
     const list = JSON.parse(raw || '[]');
+    const { normalizeCheck, rollupChecks } = await import('../../renderer/core/pull-model.mjs');
     return {
       repository,
       pulls: list.map(pr => ({
@@ -246,7 +235,7 @@ async function gitRepoPrs(cwd) {
         headRefName: pr.headRefName,
         headRefOid: pr.headRefOid,
         reviewDecision: pr.reviewDecision || '',
-        ciState: summarizeRollup(pr.statusCheckRollup),
+        ciState: rollupChecks(Array.isArray(pr.statusCheckRollup) ? pr.statusCheckRollup.map(normalizeCheck) : null),
         isDraft: !!pr.isDraft,
         url: pr.url
       }))
@@ -280,22 +269,19 @@ async function gitShortstat(cwd) {
 async function gitProjectSummary(cwd) {
   const root = await repoRoot(cwd);
   if (!root) return null;
-  const [statusOut, statOut, wtOut] = await Promise.all([
-    git(root, ['status', '--porcelain=v2', '--branch']).catch(() => ''),
-    git(root, ['diff', 'HEAD', '--shortstat']).catch(() => git(root, ['diff', '--shortstat']).catch(() => '')),
-    git(root, ['worktree', 'list', '--porcelain']).catch(() => '')
-  ]);
-  const st = parsePorcelainV2Status(statusOut);
-  const diff = parseShortstat(statOut);
+  // 읽지 못하면 0이 아니라 오류로 끝난다. 화면은 마지막 값을 그대로 둔다.
+  const [st, wtOut] = await Promise.all([changes.status(root), git(root, ['worktree', 'list', '--porcelain']).catch(() => '')]);
   const wtCount = String(wtOut).split(/\r?\n/).filter(line => line.startsWith('worktree ')).length;
   return {
-    branch: st.current,
-    dirty: st.dirtyCount,
+    branch: st.branch === '(detached)' ? st.head.slice(0, 7) : st.branch,
+    dirty: st.totals.files,
     ahead: st.ahead,
     behind: st.behind,
-    hasUpstream: st.hasUpstream,
-    add: diff.insertions,
-    del: diff.deletions,
+    hasUpstream: Boolean(st.upstream),
+    add: st.totals.added,
+    del: st.totals.removed,
+    binary: st.totals.binary,
+    unknown: st.totals.unknown,
     worktrees: wtCount || 1
   };
 }
@@ -547,6 +533,5 @@ module.exports.gitShortstat = gitShortstat;
 module.exports.gitProjectSummary = gitProjectSummary;
 module.exports.parsePorcelainV2Status = parsePorcelainV2Status;
 module.exports.parseShortstat = parseShortstat;
-module.exports.summarizeRollup = summarizeRollup;
 module.exports.gitApplyPatch = gitApplyPatch;
 module.exports.checkPatch = checkPatch;

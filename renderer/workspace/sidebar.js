@@ -94,7 +94,7 @@ function updateAttentionBanner(all) {
       card.append(btn);
       if (entry.item && entry.kind === 'waiting') {
         const item = entry.item;
-        const decisions = window.hermitApprovalDock?.decisionButtons?.(item, { onSent: () => tasksSidebar() }) ?? [];
+        const decisions = window.hermitApprovals?.decisionButtons?.(item, { onSent: () => tasksSidebar() }) ?? [];
         if (decisions.length) {
           const actRow = document.createElement('div');
           actRow.className = 'sidebar-attention-actions';
@@ -261,7 +261,7 @@ function tasksSidebar() {
         const title = document.createElement('strong');
         title.textContent = '첫 프롬프트 대기 중';
         const p = document.createElement('span');
-        p.textContent = `${(sr.elapsedMs / 1000).toFixed(1)}초 경과 · 프로필 로딩 중일 수 있습니다. 현재 셸은 유지합니다.`;
+        p.textContent = `${window.hermitTime.durationText(sr.elapsedMs)} 경과 · 프로필 로딩 중일 수 있습니다. 현재 셸은 유지합니다.`;
         card.append(title, p);
         if (!sr.noProfile) {
           const btn = document.createElement('button');
@@ -426,13 +426,41 @@ function chatSidebarRow(tab) {
   if (state !== 'idle' && typeof stateGlyph === 'function') line.append(stateGlyph(state, state === 'waiting' ? 'approval' : state));
   const sub = document.createElement('span');
   sub.className = 'terminal-row-sub';
-  sub.textContent = [hermitAgents.name(tab.provider), '채팅', state !== 'idle' ? window.hermitStateNames.itemStateName(item) : ''].filter(Boolean).join(' · ');
+  sub.textContent = [hermitAgents.name(tab.provider), '채팅', state !== 'idle' ? window.hermitWorkState.workStateName(item) : ''].filter(Boolean).join(' · ');
   main.append(line,sub);
   row.append(main);
   return row;
 }
 
 const pinnedSpace = group => window.hermitSpaceMeta.get(group.folder ? projectKey(group.folder) : group.key)?.pinned;
+
+// 프로젝트 머리의 동작. 머리 요소는 여러 번의 그리기에 걸쳐 살아 있으므로, 여기서는 글자 값만 붙든다.
+// 그리기 함수 안에서 만들면 그때의 줄 배열과 터미널 목록까지 붙들어, 닫은 터미널이 메모리에 남는다.
+function spaceHeadActions({ metaKey, folder, project, isEmpty }) {
+  return {
+    onToggle: () => {
+      if (isEmpty) {
+        openEmptyProjectKey = openEmptyProjectKey === metaKey ? null : metaKey;
+        tasksSidebar();
+        return;
+      }
+      if (foldedProjects.has(metaKey)) foldedProjects.delete(metaKey);
+      else foldedProjects.add(metaKey);
+      saveFoldedProjects();
+      tasksSidebar();
+    },
+    onSpawn: () => newShellTab(folder, workAreaFor()),
+    onWorktree: () => openLaunchDialog(workAreaFor(), folder, { worktree: true }),
+    onMore: moreEl => {
+      const rect = moreEl.getBoundingClientRect();
+      showProjectMenu(metaKey, folder, project, rect.right - 200, rect.bottom + 2);
+    },
+    onContextMenu: event => {
+      event.preventDefault();
+      if (folder) showProjectMenu(metaKey, folder, project, event.clientX, event.clientY);
+    }
+  };
+}
 
 function buildSpaceTreeNodes(ordered, { filtering = false, chats = [] } = {}) {
   const spaceApi = window.hermitSpaceMeta;
@@ -481,27 +509,7 @@ function buildSpaceTreeNodes(ordered, { filtering = false, chats = [] } = {}) {
     const head = window.hermitSidebarProjectHead
       ? window.hermitSidebarProjectHead.renderSpaceHead({
         group, metaKey, custom, headInfo, topState, folded,
-        onToggle: () => {
-          if (isEmpty) {
-            openEmptyProjectKey = openEmptyProjectKey === metaKey ? null : metaKey;
-            tasksSidebar();
-            return;
-          }
-          if (foldedProjects.has(metaKey)) foldedProjects.delete(metaKey);
-          else foldedProjects.add(metaKey);
-          saveFoldedProjects();
-          tasksSidebar();
-        },
-        onSpawn: () => newShellTab(group.folder, workAreaFor()),
-        onWorktree: () => openLaunchDialog(workAreaFor(), group.folder, { worktree: true }),
-        onMore: moreEl => {
-          const rect = moreEl.getBoundingClientRect();
-          showProjectMenu(metaKey, group.folder, group.project, rect.right - 200, rect.bottom + 2);
-        },
-        onContextMenu: event => {
-          event.preventDefault();
-          if (group.folder) showProjectMenu(metaKey, group.folder, group.project, event.clientX, event.clientY);
-        }
+        ...spaceHeadActions({ metaKey, folder: group.folder, project: group.project, isEmpty })
       })
       : (() => {
         const el = document.createElement('div');

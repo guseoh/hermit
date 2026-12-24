@@ -87,7 +87,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const tight = Math.max(snap.fiveHourPct ?? -1, snap.weeklyPct ?? -1);
       if (tight >= 0) {
         const rem = Math.max(0, Math.round(100 - tight));
-        const gauge = window.hermitAgentStrip?.formatMiniGauge?.(rem, 5) || '';
+        const gauge = window.hermitSessionFormat?.formatMiniGauge?.(rem, 5) || '';
         usageParts.push(`${p} ${gauge} ${rem}%`.trim());
       }
     }

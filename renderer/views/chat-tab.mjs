@@ -91,7 +91,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return { repo, number, url, fetchedAt };
   }
 
-  function openAgentChatTab({ conversationId = null, provider = 'claude', cwd, sessionId = null, name, area = workAreaFor(), initialPrompt = '', lead = null, issue = null, tui = false } = {}) {
+  function openAgentChatTab({ conversationId = null, provider = 'claude', cwd, sessionId = null, name, area = workAreaFor(), initialPrompt = '', lead = null, issue = null, tui = false, model = null, effort = null } = {}) {
     const providerKind = chatProviderKind(provider);
     if (!providerKind) {
       toast('지원하지 않는 채팅 공급자입니다.', { kind: 'info', timeout: 3500 });
@@ -118,8 +118,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     let currentSessionId = sessionId;
     let sessionFolder = sessionId ? workCwd : null;
     let permissionMode = leadState || provider === 'agy' ? 'plan' : 'default';
-    let selectedModel = null;
-    let selectedEffort = null;
+    let selectedModel = model;
+    let selectedEffort = effort;
     let selectedBranch = '';
     let useWorktree = false;
     let worktreeCreated = false;
@@ -731,8 +731,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       renderQueueBar();
     }
 
+    // 작업 저장소에도 같은 사건을 보낸다(1C 관찰). 채팅에는 셸 시작 구간이 없어 시작 시각을 과거로 둔다.
+    const workId = 'chat:' + chatId;
+    const workSignal = event => window.hermitWork?.signal(workId, { source: 'hook', ...event });
+    workSignal({ kind: 'process-start', provider, at: 1 });
+    workSignal({ kind: 'turn-idle', settled: true });
+
     function setStreaming(on) {
       streaming = on;
+      if (on) workSignal({ kind: 'turn-start', at: turns.filter(t => t.role !== 'system').at(-1)?.startedAt });
+      else if (!unseenResult) workSignal({ kind: 'turn-idle', settled: true });
       tuiView?.setBusy(on);
       composerBar.sync();
       notifyChatState();
@@ -745,7 +753,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     function chatStatus() {
       const last = turns.filter(t => t.role !== 'system').at(-1);
       if (streaming) {
-        if (timeline.querySelector('.provider-approval[data-state="waiting"]')) return { state: 'waiting', waitKind: 'approval', since: last?.startedAt ?? null };
+        // 기다린 시간은 요청을 보낸 때가 아니라 승인을 물은 때부터 센다.
+        const asked = timeline.querySelector('.provider-approval[data-state="waiting"]');
+        if (asked) return { state: 'waiting', waitKind: 'approval', since: Number(asked.dataset.askedAt) || last?.startedAt || null };
         return { state: 'working', since: last?.startedAt ?? null };
       }
       if (unseenResult) return { state: unseenResult, since: resultAt || null, unseen: true };
@@ -759,6 +769,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       resultAt = Date.now();
       const visible = !document.hidden && tab.workArea?.current === tab;
       unseenResult = visible ? null : kind;
+      if (unseenResult) workSignal({ kind: kind === 'failed' ? 'turn-fail' : 'turn-done' });
       notifyChatState();
     }
 
@@ -883,13 +894,18 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           return Boolean(sel && !sel.isCollapsed && timeline.contains(sel.anchorNode));
         })();
         const follow = !hasSelection && isNearBottom(timeline, 40);
-        timeline.append(approvalCard(ev, allowed => { const sent = api.chatApprove(chatId, ev.requestId, allowed); queueMicrotask(notifyChatState); return sent; }));
+        const askedAt = Date.now();
+        const card = approvalCard(ev, allowed => { const sent = api.chatApprove(chatId, ev.requestId, allowed); workSignal({ kind: 'request-resolved', requestId: ev.requestId, resumeWorking: true }); queueMicrotask(notifyChatState); return sent; });
+        card.dataset.askedAt = askedAt;
+        timeline.append(card);
+        workSignal({ kind: 'turn-wait', waitKind: 'approval', requestId: ev.requestId, at: askedAt });
         notifyChatState();
         if (follow) timeline.scrollTop = timeline.scrollHeight;
         return;
       }
       if (ev.type === 'approval-expired') {
         expireApproval(timeline.querySelector(`.provider-approval[data-request-id="${CSS.escape(ev.requestId)}"]`));
+        workSignal({ kind: 'request-resolved', requestId: ev.requestId, resumeWorking: true });
         notifyChatState();
         return;
       }
@@ -1187,7 +1203,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       conversationId: chatId,
       provider,
       focusEditor: () => composerBar.focus(),
-      onShow: () => { if (unseenResult) { unseenResult = null; notifyChatState(); } },
+      onShow: () => { if (unseenResult) { unseenResult = null; workSignal({ kind: 'turn-idle', settled: true }); notifyChatState(); } },
       onClose: () => {
         if (renderRafId !== null) { cancelAnimationFrame(renderRafId); renderRafId = null; }
         pendingRenderTurns.clear();
@@ -1199,6 +1215,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         window.hermitSessions?.unwatch?.(chatId);
         if (leadState) api.capForget?.(chatId).catch(() => {});
         activeChats.delete(chatId);
+        window.hermitWork?.remove(workId);
         notifyChatState();
       }
     };

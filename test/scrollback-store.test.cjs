@@ -71,10 +71,11 @@ test('restore-history: 시각·구분선·흐린 블록', async () => {
   assert.equal(block, '\x1b[2ma\r\nb[31m\x1b[0m\r\n\x1b[2m— 이전 세션 기록 · 12-08 12:40 · 실행 중 아님 —\x1b[0m\r\n\r\n\r\n');
 });
 
-test('restore-history: [대화 재개]는 검증된 ID가 있는 Claude·Codex에만', async () => {
+test('restore-history: [대화 재개]는 확인된 대화 ID가 있을 때만(F7: agy도 훅이 알려 준 ID로 이어 연다)', async () => {
   const { restoreActions } = await loadRestore();
   assert.deepEqual(restoreActions({ provider: 'claude', sessionId: id(3) }), ['resume', 'new', 'view']);
   assert.deepEqual(restoreActions({ provider: 'codex', sessionId: id(3) }), ['resume', 'new', 'view']);
   assert.deepEqual(restoreActions({ provider: 'claude', sessionId: '' }), ['new', 'view']);
-  assert.deepEqual(restoreActions({ provider: 'agy', sessionId: id(3) }), ['new', 'view']);
+  assert.deepEqual(restoreActions({ provider: 'agy', sessionId: id(3) }), ['resume', 'new', 'view']);
+  assert.deepEqual(restoreActions({ provider: 'agy', sessionId: '' }), ['new', 'view']);
 });

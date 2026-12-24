@@ -3,6 +3,7 @@ import { loadPolicy, savePolicy, setRoleRule, POLICY_PERMISSIONS, PERMISSION_LAB
 import { VALID_EFFORT_VALUES } from '../../core/model-switch.mjs';
 import { loadIdentityPrefs, saveIdentityPrefs, normalizeEmails, expectedEmailFor, setExpectedEmail } from '../../git/identity-prefs.mjs';
 import { el, activeWorkspaceCwd, card, onPage, row, toggle, select } from './controls.mjs';
+import { agoText } from '../../core/time-format.mjs';
 
 let instructionsState = { cwd: null, items: [], selectedPath: null, original: '', loading: false };
 let mcpState = { cwd: null, servers: [], sources: [], loading: false };
@@ -533,7 +534,7 @@ function buildAgentsExtra() {
   head.append(refreshBtn);
   const body = el('div', 'settings-hub-list');
   box.append(head, body);
-  const ago = at => { const minutes = Math.round((Date.now() - at) / 60000); return minutes < 1 ? '방금' : minutes < 60 ? minutes + '분 전' : Math.floor(minutes / 60) + '시간 전'; };
+  const ago = at => agoText(at);
   function agentRow(item) {
     const line = el('details', 'settings-hub-row agent-diagnose-row');
     line.dataset.agent = item.id;

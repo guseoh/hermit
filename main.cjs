@@ -4,6 +4,10 @@ const path = require('node:path');
 const fs = require('node:fs/promises');
 const pty = require('node-pty');
 
+const agents = require('./agents.js');
+const { randomUUID } = require('node:crypto');
+const terminalLaunch = require('./main/terminal-launch.cjs');
+const { directTarget } = require('./main/cli-executable.cjs');
 const { probe, useProbeCache, serverCommand, codexCommand, claudeAuthStatus } = require('./agent.cjs');
 const attachments = require('./main/attachments.cjs');
 // 앱 로그(userData/logs/hermit.log). 폴더는 처음 쓸 때 정해진다(시험 프로필은 아래에서 userData를 바꾼다).
@@ -191,13 +195,14 @@ ipcMain.on('state-flush', (event, values) => {
   catch (error) { appLog().error('state-flush', error); event.returnValue = false; }
 });
 
-// C1 스크롤백 보존: 창을 닫을 때도 끝까지 써야 하므로 저장은 동기 IPC다. 읽기는 비동기.
+// C1 스크롤백 보존: 창을 닫을 때는 끝까지 써야 하므로 동기 IPC다. 평소 저장(2분마다·창을 가릴 때)은 화면을 멈추지 않게 비동기로 받는다.
 const scrollbackStore = require('./main/scrollback-store.cjs');
 const scrollbackDirectory = () => path.join(app.getPath('userData'), 'scrollback');
 ipcMain.on('scrollback-save', (event, entries, keep) => {
   try { event.returnValue = trusted(event) ? scrollbackStore.save(scrollbackDirectory(), entries, { keep }) : 0; }
   catch (error) { appLog().error('scrollback-save', error); event.returnValue = 0; }
 });
+handle('scrollback-save-later', (entries, keep) => scrollbackStore.save(scrollbackDirectory(), entries, { keep }));
 handle('scrollback-load', id => scrollbackStore.load(scrollbackDirectory(), id));
 
 // T03 작업 큐 권위 기록: 커밋마다 동기 IPC로 받아 임시 파일 → fsync → 교체가 끝난 뒤에만 성공을 돌려준다.
@@ -222,6 +227,8 @@ function releaseTerminal(id,session,state,exitCode) {
   sessionModes.delete(id);
   detachedTerminals.delete(id);
   updateSleepBlocker();
+  // 셸 없이 띄운 에이전트는 이 프로세스가 곧 실행이다. 창을 닫은 것이 아니면 CLI가 끝난 것으로 적는다.
+  if (session.info?.meta?.direct && state!=='cancelled' && Number.isInteger(exitCode)) runs?.report({kind:'run-end',paneId:id,runId:session.info.meta.direct,exitCode});
   runs?.endPane(id,exitCode);
   session.lease.finish(state);
 }
@@ -875,7 +882,7 @@ app.whenReady().then(() => {
     return { editor: editor.name };
   });
   handle('tree-report', (cwd, base, patch) => changes.treeReport(cwd, base, patch));
-  handle('verify-profile', (cwd, command, expected) => changes.verifyProfile(shellExe, cwd, command, expected));
+  handle('verify-profile', (cwd, command, expected, options) => changes.verifyProfile(shellExe, cwd, command, expected, { needs: options?.needs === 'tests' ? 'tests' : '' }));
   handle('git-status', (cwd, selected) => changes.status(cwd, selected));
   handle('git-watch', cwd => gitWatcher.watch(cwd));
   handle('git-list-files', cwd => changes.listFiles(cwd));
@@ -1026,7 +1033,7 @@ app.whenReady().then(() => {
     if (!['shell', 'codex', 'claude', 'agy', 'claude-login', 'pwsh', 'wsl', 'gitbash', 'cmd', 'custom'].includes(launcher)) throw new Error('Unknown terminal launcher.');
     if (session != null) {
       const valid = typeof session === 'object' && typeof session.id === 'string' && agentSessionPattern.test(session.id) &&
-        ['claude', 'codex'].includes(launcher);
+        agents.canResume(launcher);
       if (!valid) throw new Error('유효한 에이전트 대화 ID가 필요합니다.');
     }
     // 추가 프로필(PowerShell 7·WSL·Git Bash·cmd): main/shells.cjs가 찾은 실행 파일만 쓴다.
@@ -1046,49 +1053,72 @@ app.whenReady().then(() => {
     }
     const login = launcher === 'claude-login';
     // 기본 인수는 main/terminal-launch.cjs(실행 서비스가 CLI 요청으로 띄울 때도 같은 모양). 그룹 정책으로 정한 실행 정책은 Bypass보다 우선한다.
-    const args = require('./main/terminal-launch.cjs').promptArgs({ launcher, promptScript: script('prompt.ps1'),
+    const size = { cwd, cols, rows };
+    const hookEnv = !login && agentHooks ? agentHooks.env(id) : {};
+    const psArgs = agentArgs => skipProfile(terminalLaunch.promptArgs({ launcher, promptScript: script('prompt.ps1'),
       hookSettingsFile: agentHooks?.settingsFile ?? null, executable: login ? null : executable,
-      noProfile: launcher === 'shell' && launchOptions?.noProfile === true });
-    if (!args.includes('-NoProfile')) skipProfile(args);
+      noProfile: launcher === 'shell' && launchOptions?.noProfile === true, agentArgs }));
     if (login) {
+      const args = psArgs();
       const installed = await probe(shellExe, 'claude', cwd);
       if (!installed) throw new Error('Claude Code CLI를 찾지 못했습니다.');
       args.splice(args.indexOf('-WorkbenchStartup') + 2, 0, '-WorkbenchExecutable', installed.file, '-WorkbenchLogin');
+      await startTerminal(id, shellExe, args, size, {}, meta);
+      markAgentTerminal(id);
+      return { permission: null, model: null, effort: null };
     }
-    if (session != null) {
-      args.push('-WorkbenchResumeId', session.id);
+    if (launcher === 'shell') {
+      await startTerminal(id, shellExe, psArgs(), size, hookEnv, { ...meta, launch: { permission: null, model: null, effort: null } });
+      return { permission: null, model: null, effort: null };
+    }
+    const launch = await agentLaunchValues(launcher, launchOptions);
+    const agentArgs = terminalLaunch.agentArgs(launcher, { ...launch, hookPipe: !!agentHooks, hookSettingsFile: agentHooks?.settingsFile ?? null,
+      statusDir: path.join(app.getPath('userData'), 'cli-status'), wheel: windowChrome.getAgentWheel?.() || 'hermit', scriptDir: path.dirname(script('prompt.ps1')),
       // Claude Code는 대화 기록이 있으면 --resume, 없으면 그 ID로 새 대화를 연다(--session-id).
-      if (launcher === 'claude' && !await sessionHelpers.claudeTranscriptExists(cwd, session.id)) args.push('-WorkbenchNewSession');
-    }
-    // U4-B: 다음 시작 모델·추론 수준(main과 prompt.ps1 두 곳에서 검증한다).
-    if (!login && (launcher === 'claude' || launcher === 'codex' || launcher === 'agy') && launchOptions && typeof launchOptions === 'object') {
-      const safeModel = typeof launchOptions.model === 'string' && /^[A-Za-z0-9._:-]{1,64}$/.test(launchOptions.model.trim())
-        ? launchOptions.model.trim() : null;
-      const safeEffort = typeof launchOptions.effort === 'string' && ['low', 'medium', 'high', 'xhigh', 'max'].includes(launchOptions.effort.trim())
-        ? launchOptions.effort.trim() : null;
-      const agy = launcher === 'agy' && (safeModel || safeEffort || launchOptions.effort === 'none')
-        ? await agentCapabilities(launcher, { probe, shellExe, home: app.getPath('home'), cacheFile: path.join(app.getPath('userData'), 'agent-capabilities.json') })
-        : null;
-      if (safeModel && (!agy || agy.model.supported === true)) args.push('-WorkbenchModel', safeModel);
-      if (agy && launchOptions.effort === 'none' && agy.effort.values.includes('none')) args.push('-WorkbenchEffort', 'none');
-      if (safeEffort && (!agy || agy.effort.values.includes(safeEffort))) args.push('-WorkbenchEffort', safeEffort);
-    }
-    // U6-B: 시작 권한(정책). 허용 목록·CLI 지원을 확인하고, prompt.ps1이 한 번 더 검증한다.
-    let permission = null;
-    if (!login && (launcher === 'claude' || launcher === 'codex') && typeof launchOptions?.permission === 'string' && launchOptions.permission !== 'default') {
-      const caps = await agentCapabilities(launcher, { probe, shellExe, home: app.getPath('home'), cacheFile: path.join(app.getPath('userData'), 'agent-capabilities.json') }).catch(() => null);
-      permission = permissionArg(launcher, launchOptions.permission, caps);
-      if (permission) args.push('-WorkbenchPermission', permission);
-    }
+      sessionId: session?.id ?? null, newSession: session != null && launcher === 'claude' && !await sessionHelpers.claudeTranscriptExists(cwd, session.id) });
     // U4-B·U6-B 값은 서비스에도 남겨 다시 붙은 창이 시작 설정을 보인다.
-    const argumentOf = flag => args.includes(flag) ? args[args.indexOf(flag)+1] : null;
-    await startTerminal(id, shellExe, args, { cwd, cols, rows }, !login && agentHooks ? agentHooks.env(id) : {},
-      { ...meta, launch: { permission, model: argumentOf('-WorkbenchModel'), effort: argumentOf('-WorkbenchEffort') } });
-    // 에이전트를 띄운 터미널: 외부 제어는 따로 허용해야 받는다(main/status-pipe.cjs). 표시는 세션과 함께 사라진다.
-    if (launcher !== 'shell') { const started = sessions.get(id); if (started) started.hermitAgent = true; }
-    const argument = flag => args.includes(flag) ? args[args.indexOf(flag)+1] : null;
-    return {permission,model:argument('-WorkbenchModel'),effort:argument('-WorkbenchEffort')};
+    const agentMeta = { ...meta, launch };
+    let directReason = null;
+    if (launchOptions?.direct === true) {
+      const found = await probe(shellExe, launcher, cwd, executable || undefined).catch(() => null);
+      const target = directTarget(launcher, found?.file);
+      if (target.file) {
+        const runId = agentSessionPattern.test(launchOptions.runId ?? '') ? launchOptions.runId : randomUUID();
+        try {
+          await startTerminal(id, target.file, [...target.prefix, ...agentArgs], size, { ...hookEnv, ...target.env, HERMIT_RUN_ID: runId }, { ...agentMeta, direct: runId });
+          markAgentTerminal(id);
+          return { ...launch, direct: runId };
+        } catch (error) {
+          // 프로세스를 만들지 못한 것이 확실할 때만 PowerShell로 다시 연다. 시작 여부를 모르면(서비스 연결 끊김 등) 두 번 띄우지 않는다.
+          if (!terminalLaunch.notStarted(error)) throw error;
+          directReason = error.message;
+          appLog().warn('direct-launch', error);
+        }
+      } else directReason = target.reason;
+    }
+    await startTerminal(id, shellExe, psArgs(agentArgs), size, hookEnv, agentMeta);
+    markAgentTerminal(id);
+    return { ...launch, ...(directReason ? { directReason } : {}) };
   });
+  // 에이전트를 띄운 터미널: 외부 제어는 따로 허용해야 받는다(main/status-pipe.cjs). 표시는 세션과 함께 사라진다.
+  function markAgentTerminal(id) { const started = sessions.get(id); if (started) started.hermitAgent = true; }
+  // 다음 시작의 모델·추론·권한: 이 CLI가 받는 값만 남긴다. 인자로 바꾸는 일은 main/terminal-launch.cjs가 한다.
+  async function agentLaunchValues(launcher, options) {
+    const launch = { permission: null, model: null, effort: null };
+    if (!options || typeof options !== 'object') return launch;
+    const capabilities = () => agentCapabilities(launcher, { probe, shellExe, home: app.getPath('home'), cacheFile: path.join(app.getPath('userData'), 'agent-capabilities.json') });
+    const model = typeof options.model === 'string' && /^[A-Za-z0-9._:-]{1,64}$/.test(options.model.trim()) ? options.model.trim() : null;
+    const effort = typeof options.effort === 'string' && ['low', 'medium', 'high', 'xhigh', 'max', ...(launcher === 'agy' ? ['none'] : [])].includes(options.effort.trim())
+      ? options.effort.trim() : null;
+    const agy = launcher === 'agy' && (model || effort) ? await capabilities() : null;
+    if (model && (!agy || agy.model.supported === true)) launch.model = model;
+    if (effort && (!agy || agy.effort.values.includes(effort))) launch.effort = effort;
+    // U6-B: 시작 권한(정책). 허용 목록·CLI 지원을 확인한다.
+    if (['claude', 'codex'].includes(launcher) && typeof options.permission === 'string' && options.permission !== 'default') {
+      launch.permission = permissionArg(launcher, options.permission, await capabilities().catch(() => null));
+    }
+    return launch;
+  }
   function startTerminal(id, file, args, { cwd, cols, rows }, extraEnv = {}, meta = null) {
     const term = 'xterm-256color';
     // 터미널 환경(HERMIT_ENV·HERMIT_PANE_ID·HERMIT_SPACE·HERMIT_STATUS_FILE…)은 main/terminal-launch.cjs와 같은 모양.
@@ -1097,7 +1127,7 @@ app.whenReady().then(() => {
     const appTheme = windowChrome.getAppTheme?.() || 'dark';
     const scheme = windowChrome.getScheme?.() || 'auto';
     const agentWheel = windowChrome.getAgentWheel?.() || 'hermit';
-    const env = require('./main/terminal-launch.cjs').terminalEnv({ id, cwd, promptTheme, promptAccent, appTheme, scheme, agentWheel, statusFile: statusServer?.file ?? null, extra: extraEnv });
+    const env = terminalLaunch.terminalEnv({ id, cwd, promptTheme, promptAccent, appTheme, scheme, agentWheel, statusFile: statusServer?.file ?? null, extra: extraEnv });
     env.HERMIT_STATUS_DIR = path.join(app.getPath('userData'), 'cli-status');
     if (serviceHost?.usable()) return startServiceTerminal(id, { file, args, cwd, cols, rows, env, meta });
     const lease = executionRuntime.reserve('pty', id, cwd);
@@ -1114,7 +1144,7 @@ app.whenReady().then(() => {
           session.kill();
         }
       });
-    } catch (error) { lease.finish('failed'); throw error; }
+    } catch (error) { lease.finish('failed'); throw Object.assign(error, { notStarted: !session }); }
     sessions.set(id, session);
     sessionTails.set(id, terminalReplay.createTail());
     updateSleepBlocker();

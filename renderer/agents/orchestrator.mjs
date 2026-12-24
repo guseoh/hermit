@@ -12,9 +12,12 @@ import { PROVIDERS, pickFallbackProvider, providerRemainingPercent } from './quo
 import { buildContract, formatContract, contractRequest } from './handoff-contract.mjs';
 import { loadPolicy, stepFallback } from '../core/agent-policy.mjs';
 import { noteLateResult, normalizeLateResults, verifyResult } from './verify-result.mjs';
+import { CHECK_REASONS, countText } from '../core/check-report.mjs';
 import { attemptId } from '../core/ids.mjs';
 import { agentOutcome } from '../core/step-end.mjs';
 import { STEP_NAMES, stepName } from '../core/state-names.mjs';
+import { canDismiss, pruneDismissed, runDismissKey } from '../core/run-attention.mjs';
+import { durationText } from '../core/time-format.mjs';
 
 export const STEP_KINDS = ['agent', 'verify', 'parallel'];
 const RUN_STATUSES = ['pending', 'running', 'awaiting_gate', 'awaiting_choice', 'interrupted', 'completed', 'failed', 'aborted'];
@@ -186,6 +189,9 @@ function normalizeVerifyEvidence(raw) {
     verdict: ['통과', '실패', '판정 불가', '건너뜀'].includes(raw.verdict) ? raw.verdict : '판정 불가',
     duration: Number.isFinite(raw.duration) ? raw.duration : 0,
     changedDuringRun: raw.changedDuringRun === true,
+    ...(typeof raw.reason === 'string' && Object.hasOwn(CHECK_REASONS, raw.reason) ? { reason: raw.reason } : {}),
+    ...(raw.counts && ['total', 'failed', 'skipped', 'ran'].every(key => Number.isInteger(raw.counts[key])) ? { counts: { total: raw.counts.total, failed: raw.counts.failed, skipped: raw.counts.skipped, ran: raw.counts.ran } } : {}),
+    ...(Number.isInteger(raw.exitCode) ? { exitCode: raw.exitCode } : {}),
     stale: raw.stale === true
   };
 }
@@ -325,6 +331,7 @@ export function normalizeSavedRun(raw) {
     retries: Number.isInteger(raw.retries) ? raw.retries : 0,
     retry: raw.retry && typeof raw.retry === 'object' ? raw.retry : null,
     status: RUN_STATUSES.includes(raw.status) ? raw.status : 'interrupted',
+    ...(typeof raw.dismissed === 'string' ? { dismissed: raw.dismissed.slice(0, 120) } : {}),
     currentIndex,
     createdAt: Number(raw.createdAt) || Date.now(),
     updatedAt: Number(raw.updatedAt) || Date.now(),
@@ -694,6 +701,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   function notify(record, { save: persist = true } = {}) {
     record.run.updatedAt = Date.now();
+    pruneDismissed(record.run);
     // 타임라인: 직전 알림 뒤 바뀐 실행·단계 상태를 사건으로 남긴다.
     noteEvents(record.run, record.lastState, record.run.updatedAt);
     record.lastState = stateOf(record.run);
@@ -1023,7 +1031,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const before = await evidenceOf(run.cwd);
     if (run.status!=='running' || run.currentIndex!==index || step.attempts!==attempt) return;
     let result;
-    try { result = await api.verifyProfile(run.cwd, step.command); }
+    try { result = await api.verifyProfile(run.cwd, step.command, undefined, { needs: window.runProfileNeeds?.(run.cwd, step.command) }); }
     catch (error) { result = { result: '판정 불가', output: window.ipcMessage?.(error) ?? String(error?.message ?? error) }; }
     // 그 사이 중단·다시 실행되었으면 지금 상태는 바꾸지 않고 이력에만 붙인다(D2: 늦게 도착한 이전 시도 결과).
     if (run.currentIndex !== index || run.status !== 'running' || step.status !== 'running' || step.attempts !== attempt) {
@@ -1037,19 +1045,20 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       notify(record);
       return;
     }
-    const seconds = Number.isFinite(result.duration) ? ' (' + (result.duration / 1000).toFixed(1) + '초)' : '';
+    const seconds = Number.isFinite(result.duration) ? ' (' + durationText(result.duration, { precise: true }) + ')' : '';
     const name = step.profileName || step.command;
     step.evidence = before ? normalizeVerifyEvidence({
       ...before, command: step.command, verdict: result.result, duration: result.duration,
-      changedDuringRun: !!(after && after.tree !== before.tree)
+      changedDuringRun: result.changed === true || !!(after && after.tree !== before.tree), reason: result.reason, counts: result.counts, exitCode: result.exitCode
     }) : null;
-    const proof = step.evidence ? ` · ${formatEvidence(step.evidence)}${step.evidence.changedDuringRun ? ' · 실행 중 파일이 바뀜' : ''}` : ' · 검증 근거를 남기지 못함(Git 폴더가 아님)';
+    const why = [CHECK_REASONS[result.reason], countText(result.counts)].filter(Boolean).map(part => ' · ' + part).join('');
+    const proof = step.evidence ? ` · ${formatEvidence(step.evidence)}` : ' · 검증 근거를 남기지 못함(Git 폴더가 아님)';
     await handleStepCompletion(record, {
       ok: result.result === '통과',
       verdict: result.result,
       output: result.output,
-      summary: `${name}: ${result.result}${seconds}${proof}`,
-      error: result.result === '통과' ? '' : `${name}: ${result.result}`
+      summary: `${name}: ${result.result}${seconds}${why}${proof}`,
+      error: result.result === '통과' ? '' : `${name}: ${result.result}${why}`
     });
   }
 
@@ -1511,8 +1520,18 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     set: value => localStorage.setItem(presetStoreKey, JSON.stringify(normalizePresetStore(value)))
   };
 
+  // 끊긴 실행을 이어 갈 생각이 없을 때: '기다리는 일'에서 내리고 기록에는 끊김으로 남긴다.
+  function dismiss(runId) {
+    const record = recordOf(runId);
+    if (!record || !canDismiss(record.run)) return false;
+    record.run.dismissed = runDismissKey(record.run);
+    notify(record);
+    return true;
+  }
+
   window.hermitOrchestrator = {
     startRun,
+    dismiss,
     abortRun,
     confirmAbort,
     stopStep,

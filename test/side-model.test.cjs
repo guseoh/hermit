@@ -72,6 +72,7 @@ test('순서: 저장한 순서가 앞서고 새 항목은 뒤에 붙는다', asy
   assert.deepEqual(moveKey(['a', 'b'], 'a', '없음'), ['a', 'b']);
   assert.deepEqual(normalizeSidePrefs({ view: '?', projects: ['x', 3], rows: { p: ['r'], q: [] } }), { view: 'project', projects: ['x'], rows: { p: ['r'] } });
   assert.deepEqual(normalizeSidePrefs(null), { view: 'project', projects: [], rows: {} });
+  assert.equal(normalizeSidePrefs({ mapFolded: true }).mapFolded, true, '접은 분할 지도를 기억한다');
 });
 
 test('상태 묶음: 기다림이 맨 위, 목록을 보는 동안에는 자리를 지킨다', async () => {
@@ -91,7 +92,7 @@ test('상태 묶음: 기다림이 맨 위, 목록을 보는 동안에는 자리�
 test('줄 높이는 자리에서 셈으로 정한다: 시안의 13개가 712px에 들어간다', async () => {
   const { pickDensity } = await load('renderer/core/side-model.mjs');
   const cards = [
-    { tags: true, rows: ['selected', 'normal', 'normal', 'idle'] },
+    { tags: true, rows: ['selected4', 'normal', 'normal', 'idle'] },
     { tags: true, rows: ['normal', 'normal', 'idle'] },
     { tags: true, rows: ['normal', 'idle'] }
   ];
@@ -120,14 +121,59 @@ test('패널 머리: 상황마다 글과 단추가 다르다', async () => {
   assert.equal(touchesTop([{ axis: 'horizontal', first: false }, { axis: 'vertical', first: true }]), true);
 });
 
-test('옆 패널: 넓으면 둘 다, 좁으면 왼쪽은 좁은 줄, 760px 미만이면 숨긴다', async () => {
-  const { fitNextPanels } = await load('renderer/core/panel-fit.mjs');
-  const fit = (width, extra = {}) => fitNextPanels({ width, minTerminal: 640, left: 320, right: 360, dock: 36, wantLeft: true, wantRight: true, compact: false, forced: null, ...extra });
-  assert.deepEqual(fit(1440), { left: 'open', right: true });
-  assert.equal([fit(1280).left === 'open', fit(1280).right].filter(Boolean).length, 1, '한쪽만 편다');
-  assert.deepEqual(fit(960), { left: 'rail', right: false });
-  assert.deepEqual(fit(700), { left: 'hidden', right: false });
-  assert.deepEqual(fit(1440, { wantLeft: false }), { left: 'hidden', right: true });
+const panelFit = () => load('renderer/core/panel-fit.mjs');
+const both = { left: 320, right: 360, dock: 36, wantLeft: true, wantRight: true };
+
+test('옆 패널 1열: 오른쪽 → 왼쪽 좁은 줄 → 오른쪽 레일 → 왼쪽 순서로 비워 80셀을 지킨다', async () => {
+  const { fitNextPanels, columnCells } = await panelFit();
+  const fit = (width, extra = {}) => fitNextPanels({ ...both, width, cell: 8.4, ...extra });
+  assert.deepEqual(fit(1536), { left: 'open', right: true, dock: true });
+  assert.deepEqual(fit(1280), { left: 'open', right: false, dock: true });
+  assert.deepEqual(fit(960), { left: 'rail', right: false, dock: true });
+  assert.deepEqual(fit(768), { left: 'rail', right: false, dock: false }, '레일을 남기면 78셀이라 80셀에 못 미친다');
+  assert.equal(columnCells(768 - 48 - 36, 1, 8.4), 78);
+  assert.equal(columnCells(768 - 48, 1, 8.4), 82);
+  assert.deepEqual(fit(700), { left: 'hidden', right: false, dock: false });
+  assert.deepEqual(fit(1536, { wantLeft: false }), { left: 'hidden', right: true, dock: true });
+  assert.deepEqual(fit(1200, { forced: 'right' }), { left: 'rail', right: true, dock: true }, '직접 연 오른쪽은 남기고 왼쪽을 줄인다');
+});
+
+test('옆 패널 여러 열: 1536px 배치 예상표(v3 6.1)와 같다', async () => {
+  const { fitNextPanels } = await panelFit();
+  const fit = (columns, cell) => { const { left, right } = fitNextPanels({ ...both, width: 1536, columns, cell }); return left + (right ? '+right' : ''); };
+  assert.deepEqual([1, 2, 3, 4].map(columns => fit(columns, 8.4)), ['open+right', 'open', 'rail', 'rail']);
+  assert.deepEqual([1, 2, 3, 4].map(columns => fit(columns, 6.5)), ['open+right', 'open+right', 'open', 'rail']);
+});
+
+test('옆 패널: 접힌 쪽은 더 넓어져야 펴서 경계에서 되풀이하지 않는다', async () => {
+  const { fitNextPanels, columnCells } = await panelFit();
+  let previous = null, changes = 0;
+  const at = width => { const next = fitNextPanels({ ...both, width, columns: 2, cell: 8.4, previous }); if (previous && (previous.left !== next.left || previous.right !== next.right)) changes++; previous = next; return next; };
+  const width = cells => Math.ceil((cells * 8.4 + 28) * 2 + 6 + 320 + 360);
+  assert.equal(columnCells(width(60) - 680, 2, 8.4), 60);
+  assert.equal(at(width(60)).right, true);
+  assert.equal(at(width(60) - 20).right, false);
+  for (let turn = 0; turn < 6; turn++) { at(width(60) + 10); at(width(60) - 10); }
+  assert.equal(changes, 1, '60셀 언저리를 오가도 한 번만 바뀐다');
+  assert.equal(at(width(64)).right, true);
+});
+
+test('나란한 칸 수: 위아래로 나눈 것은 넓은 쪽만 센다', async () => {
+  const { columnsOf } = await panelFit();
+  const split = (axis, ...children) => ({ axis, children });
+  assert.equal(columnsOf(null), 1);
+  assert.equal(columnsOf(split('vertical', null, null)), 1);
+  assert.equal(columnsOf(split('horizontal', null, split('vertical', null, split('horizontal', null, null)))), 3);
+});
+
+test('새 화면 너비: 이전 화면에서 좁힌 값은 물려받지 않고, 오른쪽은 320px 밑으로 줄지 않는다', async () => {
+  const { savedPanelWidth, clampPanelWidth } = await panelFit();
+  assert.equal(savedPanelWidth('left', null, '240'), null);
+  assert.equal(savedPanelWidth('right', null, '290'), null);
+  assert.equal(savedPanelWidth('right', null, '420'), 420);
+  assert.equal(savedPanelWidth('left', '260', '400'), 260, '새 화면에서 정한 값이 먼저다');
+  assert.equal(clampPanelWidth('right', 200, 1536), 320);
+  assert.equal(clampPanelWidth('right', 900, 1000), 450);
 });
 
 test('프로젝트 색: 여덟을 차례로 주고 고른 색은 지킨다', async () => {
@@ -181,4 +227,29 @@ test('README의 단축키는 실제 표에 있다', async () => {
     }
   }
   assert.deepEqual(missing, []);
+});
+
+test('고른 줄은 담은 줄 수만큼만 높다: 한 줄이면 32px(선 1px 포함 33)', async () => {
+  const { rowHeights, selectedShape } = await load('renderer/core/side-model.mjs');
+  assert.deepEqual([1, 2, 3, 4].map(lines => rowHeights[selectedShape(lines)]), [33, 49, 63, 80]);
+  assert.equal(rowHeights[selectedShape(1)], rowHeights.plain);
+});
+
+test('닫은 작업의 시각: 오늘은 시각, 자정을 넘긴 것은 날짜와 시각, 해가 다르면 연도까지', async () => {
+  const { recentStamp } = await load('renderer/core/side-model.mjs');
+  const now = new Date(2026, 11, 23, 0, 10).getTime();
+  assert.equal(recentStamp(new Date(2026, 11, 23, 0, 5).getTime(), now), '00:05');
+  assert.equal(recentStamp(new Date(2026, 11, 22, 23, 55).getTime(), now), '12-22 23:55');
+  assert.equal(recentStamp(new Date(2025, 0, 3, 9, 0).getTime(), now), '2025-01-03');
+  assert.equal(recentStamp(0, now), '');
+});
+
+test('이름: 셸에서 띄운 에이전트가 물려받은 폴더 이름은 요청 첫 줄로 바뀐다(U03)', async () => {
+  const { rowTitle } = await load('renderer/core/side-model.mjs');
+  const run = { prompt: { text: '환불 재시도 넣기' } }, base = { agent: 'claude', project: 'hermit', cwd: 'C:\\work\\hermit' };
+  assert.equal(rowTitle({ ...base, name: 'hermit 2' }, run), '환불 재시도 넣기');
+  assert.equal(rowTitle({ ...base, name: 'hermit' }, null, () => 'Claude'), 'Claude');
+  assert.equal(rowTitle({ ...base, name: '배포 스크립트' }, run), '배포 스크립트');
+  assert.equal(rowTitle({ ...base, name: 'hermit', customName: '내 이름' }, run), '내 이름');
+  assert.equal(rowTitle({ ...base, agent: 'shell', name: 'hermit 2' }, run), 'hermit 2');
 });

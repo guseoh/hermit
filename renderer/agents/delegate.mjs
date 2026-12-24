@@ -3,6 +3,7 @@
 // 원래 작업의 에이전트 터미널에 붙여 넣기). 복잡한 DAG 대신 명시적 송수신 상태(deliveries.mjs)와 반환 경로만 더한다.
 // 첫 요청과 반환은 '첫 요청' 설정(붙여 넣기만/준비되면 보내기)을 따른다.
 import { contractRequest, buildContract, formatContract } from './handoff-contract.mjs';
+import { nameFromPrompt } from '../core/work-name.mjs';
 
 const delegateFields = [['goal', '목표'], ['files', '대상 파일'], ['constraints', '제약'], ['verify', '검증']];
 
@@ -76,7 +77,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const label = providers.find(([id]) => id === provider)?.[1] ?? provider;
     const prompt = delegatePrompt(fields, { name: task.name, provider: agentName(task), cwd: task.cwd });
     const created = await window.createPipelineTaskSession({
-      name: task.name + ' · 위임 ' + label, provider, cwd: task.cwd, handoffGroup: task.handoffGroup ?? task.id,
+      name: nameFromPrompt(fields.goal) || task.name, provider, cwd: task.cwd, handoffGroup: task.handoffGroup ?? task.id,
       prompt, submit: window.hermitInitialPrompt?.get() === 'submit'
     });
     if (!created?.task) return null;

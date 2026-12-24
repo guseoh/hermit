@@ -73,6 +73,44 @@ test('200 응답에서 5시간·7일 사용률과 초기화 시각, 플랜을 �
   }
 });
 
+test('429나 조회 실패 뒤에도 지난 성공 값과 그 시각을 그대로 둔다(F6)', async () => {
+  const dir = tempDir();
+  writeCreds(dir, { claudeAiOauth: { accessToken: 'tok-abc', subscriptionType: 'pro' } });
+  let mode = 200, hits = 0;
+  const server = await startMockServer((req, res) => {
+    hits++;
+    res.writeHead(mode, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ five_hour: { utilization: 40, resets_at: null }, seven_day: { utilization: 10, resets_at: null } }));
+  });
+  try {
+    const fetcher = createClaudeLimitsFetcher({ configDir: dir, endpoint: server.url });
+    await fetcher.fetchLimits({ now: 1000 });
+    const check = (result, label) => assert.deepEqual([result.status, result.updatedAt, result.session?.usedPercent, result.weekly?.usedPercent], ['ok', 1000, 40, 10], label);
+    mode = 500;
+    const failed = await fetcher.fetchLimits({ now: 2000 });
+    check(failed, '서버 오류'); assert.match(failed.heldReason, /500/);
+    mode = 429;
+    const limited = await fetcher.fetchLimits({ now: 3000 });
+    check(limited, '429'); assert.match(limited.heldReason, /요청 제한/);
+    const before = hits;
+    check(await fetcher.fetchLimits({ now: 63_000 }), '물러선 동안');
+    assert.equal(hits, before);
+    mode = 200;
+    const fresh = await fetcher.fetchLimits({ now: 400_000 });
+    assert.deepEqual([fresh.updatedAt, fresh.heldReason], [400_000, undefined]);
+    // 로그아웃하면 지난 값도 지운다.
+    writeCreds(dir, {});
+    assert.equal((await fetcher.fetchLimits({ now: 500_000 })).status, 'signed-out');
+    writeCreds(dir, { claudeAiOauth: { accessToken: 'tok-new', subscriptionType: 'pro' } });
+    mode = 429;
+    const other = await fetcher.fetchLimits({ now: 900_000 });
+    assert.deepEqual([other.status, other.updatedAt, other.session], ['rate-limited', 0, null]);
+  } finally {
+    await server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('401은 토큰 만료, 429는 요청 제한 + 5분 물러서기, 필드 없음은 unsupported', async () => {
   const dir = tempDir();
   writeCreds(dir, { claudeAiOauth: { accessToken: 'tok-abc', subscriptionType: 'pro' } });

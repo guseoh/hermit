@@ -7,6 +7,7 @@ const path = require('node:path');
 const fs = require('node:fs/promises');
 const exec = promisify(execFile);
 const { script } = require('./paths.cjs');
+const { nativeCodex } = require('./main/cli-executable.cjs');
 
 async function runProbe(shell, tool, cwd, executable, withProfile) {
   const args = ['-NoLogo', '-NonInteractive', ...(withProfile ? [] : ['-NoProfile']), '-ExecutionPolicy', 'Bypass',
@@ -73,26 +74,12 @@ async function probe(shell, tool, cwd, executable, { refresh = false } = {}) {
   try { return await running; } finally { probesRunning.delete(key); }
 }
 
-const isFile = file => fs.stat(file).then(stat => stat.isFile(), () => false);
-
-// For an npm install, start the bundled native codex.exe directly (hidden) instead of going
-// through codex.js, which spawns it without windowsHide and keeps an extra Node process alive.
-async function nativeCodex(file) {
-  const packageRoot = path.join(path.dirname(file), 'node_modules', '@openai', 'codex');
-  const [platformPackage, triple] = process.arch === 'arm64'
-    ? ['codex-win32-arm64', 'aarch64-pc-windows-msvc'] : ['codex-win32-x64', 'x86_64-pc-windows-msvc'];
-  for (const vendor of [path.join(packageRoot, 'node_modules', '@openai', platformPackage, 'vendor'), path.join(packageRoot, 'vendor')]) {
-    const binary = path.join(vendor, triple, 'bin', 'codex.exe');
-    if (await isFile(binary)) return { binary, packageRoot };
-  }
-  return null;
-}
-
+// npm 설치본은 codex.js 대신 안에 든 codex.exe를 바로(숨겨서) 띄운다. codex.js는 windowsHide 없이 다시 띄우고 Node를 하나 더 남긴다.
 async function serverCommand(shell, file) {
   if (/\.exe$/i.test(file)) return [file, ['app-server', '--stdio']];
-  const native = await nativeCodex(file);
+  const native = nativeCodex(file);
   if (native) {
-    return [native.binary, ['app-server', '--stdio'], { CODEX_MANAGED_PACKAGE_ROOT: native.packageRoot, CODEX_MANAGED_BY_NPM: '1' }];
+    return [native.binary, ['app-server', '--stdio'], native.env];
   }
   const npmEntry = path.join(path.dirname(file), 'node_modules', '@openai', 'codex', 'bin', 'codex.js');
   if (await fs.stat(npmEntry).then(stat => stat.isFile(), () => false)) {

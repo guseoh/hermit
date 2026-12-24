@@ -21,7 +21,7 @@ export const defaults = Object.freeze({
   cursorStyle: 'block', cursorBlink: true, cursorInactiveStyle: 'outline',
   // webgl: 기본은 끔(일반 렌더러). 3차 분석 실측에서 보통 TUI는 두 렌더러가 같고, 색이 많은 전체 화면 다시 그리기는
   // WebGL이 약 50% 느렸다(글리프 아틀라스). rendererPolicy 2: 이 기본값을 정한 뒤의 설정이라는 표시(아래 normalizeConfig).
-  padding: 'normal', scrollback: 10000, webgl: false, rendererPolicy: 2, unicode11: true, skipPowerShellProfile: false,
+  padding: 'normal', scrollback: 10000, webgl: false, rendererPolicy: 2, unicode11: true, skipPowerShellProfile: false, directAgent: false,
   copyOnSelect: false, rightClick: 'menu', smartCopy: true, ctrlVPaste: true, bell: 'visual', linkModifier: true,
   // altScrollArrows: 대체 화면(전체 화면 TUI)에서 마우스를 쓰지 않는 앱이면 휠을 위·아래 화살표로 보낸다(xterm 기본).
   // agentWheel: 새 터미널의 Claude·Codex 휠. hermit은 칸마다 약 3줄로 맞추고, cli는 각 CLI 설정을 그대로 둔다(prompt.ps1 WorkbenchHookArgs).
@@ -78,7 +78,7 @@ export function normalizeConfig(raw) {
   config.letterSpacing = clamp(input.letterSpacing, limits.letterSpacing, defaults.letterSpacing, 0.5);
   config.scrollback = clamp(input.scrollback, limits.scrollback, defaults.scrollback, 1000);
   for (const [key, list] of Object.entries(choices)) config[key] = list.includes(String(input[key])) ? String(input[key]) : defaults[key];
-  for (const key of ['cursorBlink', 'unicode11', 'skipPowerShellProfile', 'copyOnSelect', 'smartCopy', 'ctrlVPaste', 'linkModifier', 'altScrollArrows', 'keepScrollback', 'autoCompactSplit', 'contrastBoost', 'accentCursor', 'inlineImages']) {
+  for (const key of ['cursorBlink', 'unicode11', 'skipPowerShellProfile', 'directAgent', 'copyOnSelect', 'smartCopy', 'ctrlVPaste', 'linkModifier', 'altScrollArrows', 'keepScrollback', 'autoCompactSplit', 'contrastBoost', 'accentCursor', 'inlineImages']) {
     config[key] = typeof input[key] === 'boolean' ? input[key] : defaults[key];
   }
   // 예전 설정의 webgl: true는 그때 기본값이 저장된 것이라 새 기본값(끔)으로 한 번 옮긴다. 그 뒤 사용자가 고른 값은 그대로 둔다.

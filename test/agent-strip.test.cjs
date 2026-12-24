@@ -68,7 +68,7 @@ test('6B·U10·A11 stripDensityForWidth & formatHudDetail: 640/440 폭 단계와
     now
   });
   assert.match(detail, /근거: 훅 신호/);
-  assert.match(detail, /최근 신호: 15초 전/);
+  assert.match(detail, /최근 신호: 방금/);
   assert.match(detail, /경과: 45초/);
   assert.match(detail, /연결: 연결됨/);
   assert.match(detail, /세션 기록 미지원/);

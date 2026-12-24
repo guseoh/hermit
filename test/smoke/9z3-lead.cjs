@@ -72,7 +72,7 @@ module.exports = async ({ evaluate, waitFor, assert, fs, path, profile }) => {
   await evaluate(`(() => { const n = ${run}.nodes[0]; document.dispatchEvent(new CustomEvent('hermit-agent-hook', { detail: { task: findTaskById(n.taskId), state: 'done' } })); return true; })()`);
   await waitFor(() => evaluate(`${chat}.turns.some(t => t.role === 'system' && t.receiptRef?.nodeId === 'one')`), 'system turn in lead', 30000);
   const line = await evaluate(`${chat}.turns.find(t => t.role === 'system').assistantText`);
-  assert.match(line, /^스레드 1\/2 '하나' 완료 · \+1 −0 · 파일 1/);
+  assert.match(line, /^스레드 1\/2 '하나' 완료 · \+1 −0 · 파일 1/, line + ' | 원문: ' + await evaluate(`${run}.nodes[0].error || ''`));
   assert.equal(await evaluate(`!!${chat}.tab.host.querySelector('.chat-system-turn')`), true);
 
   // 저장: lead 칸, 승인한 계획, 시스템 턴(아직 모델에 넘기지 않음).

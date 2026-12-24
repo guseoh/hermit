@@ -115,6 +115,9 @@
 .status-svg-done { color: var(--state-done); }
 .status-svg-idle { color: var(--idle); }
 .status-svg-blocked,
+.status-svg-disconnected { color: var(--agent-question); }
+.status-svg-unconfirmed,
+.status-svg-aborted,
 .status-svg-exited { color: var(--muted-foreground); }
 
 :root[data-theme="light"] .agent-tile[data-agent="codex"],
@@ -161,7 +164,7 @@
 
 @keyframes hermit-glyph-spin { to { transform: rotate(360deg); } }
 @keyframes hermit-ring-spin { to { transform: rotate(360deg); } }
-.status-svg-working { animation: hermit-glyph-spin 1.1s linear infinite; }
+.status-svg-working { animation: hermit-glyph-spin 1.1s steps(12) infinite; }
 
 /* §3.4 진행 링(T-D16): 에이전트 마크 둘레 1.5px 단색 회전 링(conic-gradient + mask + transform: rotate 컴포지터 전용). */
 :root[data-progress-ring="true"] .terminal-row[data-state="working"] .agent-tile::after,
@@ -184,7 +187,7 @@
   mask-composite: exclude;
   pointer-events: none;
   will-change: transform;
-  animation: hermit-ring-spin 1.6s linear infinite;
+  animation: hermit-ring-spin 1.6s steps(16) infinite;
 }
 
 /* 대기 행이 하나라도 있으면 진행 링 대비를 낮춰 대기 우선순위를 지킨다. */

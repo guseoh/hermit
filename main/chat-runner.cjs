@@ -1,10 +1,10 @@
 // M3: 네이티브 채팅 UI 백엔드 러너 (Claude Code stream-json & Codex exec --json).
 // 순수 NDJSON 파서(parseClaudeStreamEvent, parseCodexJsonEvent)는 node --test로 검증한다.
-const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
 const { killProcessTree } = require('../process-tree.cjs');
 const agents = require('../agents.js');
+const { spawnable } = require('./cli-executable.cjs');
 const { cmdShellSpawn } = require('./cmd-shell.cjs');
 const { createAdapter, BUILTIN } = require('./provider-adapter.cjs');
 const { channel } = require('./provider-transports.cjs');
@@ -204,15 +204,9 @@ const streamParsers = { claude: parseClaudeStreamEvent, codex: parseCodexJsonEve
 
 // .ps1 래퍼는 PowerShell 5.1에서 UTF-8 stdin 전달이 멈추거나 깨진다. 같은 폴더의 .exe·.cmd·.bat을 먼저 고른다.
 function resolveChatExecutable(file) {
-  if (!file || !/\.ps1$/i.test(file)) return file;
-  const stem = file.slice(0, -4);
-  for (const ext of ['.exe', '.cmd', '.bat']) {
-    const candidate = stem + ext;
-    try {
-      if (fs.existsSync(candidate)) return candidate;
-    } catch {}
-  }
-  throw new Error('채팅 모드 미지원: .ps1 래퍼는 stdin 전달을 지원하지 않습니다(.exe 또는 .cmd 설치를 사용하세요).');
+  const found = spawnable(file);
+  if (file && !found) throw new Error('채팅 모드 미지원: .ps1 래퍼는 stdin 전달을 지원하지 않습니다(.exe 또는 .cmd 설치를 사용하세요).');
+  return found;
 }
 
 function buildSpawnSpec(provider, executable, { prompt, sessionId, permissionMode, model = null, effort = null, capabilities = null }) {

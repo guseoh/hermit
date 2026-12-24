@@ -6,6 +6,7 @@ let restoringLayout = false;
 
 function describeWorkTab(tab) {
   if (tab.task) return { type: 'session', id: tab.task.id };
+  if (tab.shellEntry) { const { customName: _old, ...entry } = tab.shellEntry; return { ...entry, ...(tab.customName ? { customName: tab.customName } : {}) }; }
   if (tab.historyPlaceholder) {
     return { type: 'shell', cwd: tab.cwd, launcher: tab.historyMeta.launcher, profileId: tab.profileId, historyId: tab.historyId, ...(tab.customName ? { customName: tab.customName } : {}) };
   }
@@ -82,7 +83,7 @@ async function restoreWorkbenchLayout() {
       panelParking.append(panel);
       const area = workArea(panel);
       const restored = [];
-      for (const entry of entries) {
+      for (const [index, entry] of entries.entries()) {
         if (++restoredTabs > 120) break;
         let tab = null;
         try {
@@ -98,7 +99,7 @@ async function restoreWorkbenchLayout() {
               name: entry.name,
               area
             })?.tab ?? null;
-          } else if (entry) tab = await restoreContentTab(entry, area);
+          } else if (entry) tab = await restoreContentTab(entry, area, { hidden: index !== node.active });
         } catch (error) { report(error); }
         restored.push(tab);
       }
@@ -160,46 +161,74 @@ function paneAgentProvider(pane) {
 // 대화 기록(transcript)에서 확인한 세션 ID만 쓴다. 화면에서 읽은 값은 검증되지 않았으므로 버린다.
 function verifiedSessionId(pane) {
   const session = window.hermitSessions?.get?.(pane.id);
-  return session?.sessionId && session.modelSource !== 'screen' && uuidPattern.test(session.sessionId) ? session.sessionId : '';
+  if (session?.sessionId && session.modelSource !== 'screen' && uuidPattern.test(session.sessionId)) return session.sessionId;
+  // agy는 대화 기록 파일을 읽지 못한다. 훅이 이 실행에 알려 준 대화 ID만 쓴다(최근 대화를 짐작하지 않는다).
+  const run = pane.runId ? liveRuns.get(pane.runId) : null;
+  return run?.agent === 'agy' && uuidPattern.test(run.session ?? '') ? run.session : '';
 }
 
 function workAreaTabList() {
   return [...panelTree.querySelectorAll('.workspace-panel')].flatMap(leaf => leaf.workArea?.tabOrder ?? []);
 }
 
-function collectScrollback() {
+// dirtyOnly: 지난 저장 뒤 새로 그린 터미널만 글자로 바꾼다. 나머지는 저장된 기록을 그대로 두라고 알린다(keep).
+function collectScrollback({ dirtyOnly = false } = {}) {
   const entries = [];
   const keep = [];
+  const saving = [];
   for (const tab of workAreaTabList()) {
     const pane = tab.panes ? tab.activePane : null;
     if (pane && pane.launcher !== 'claude-login' && typeof window.paneHistoryText === 'function') {
       const provider = paneAgentProvider(pane);
-      entries.push({ id: historyIdFor(tab), text: window.paneHistoryText(pane), meta: {
-        cwd: pane.promptDirectory || pane.cwd, name: tab.customName || tab.task?.name || tab.name, launcher: pane.launcher,
-        provider, sessionId: provider === 'agy' ? '' : verifiedSessionId(pane)
-      } });
+      const meta = { cwd: pane.promptDirectory || pane.cwd, name: tab.customName || tab.task?.name || tab.name, launcher: pane.launcher,
+        provider, sessionId: verifiedSessionId(pane) };
+      const metaKey = JSON.stringify(meta);
+      if (dirtyOnly && !pane.historyDirty && pane.historySavedMeta === metaKey) { keep.push(historyIdFor(tab)); continue; }
+      saving.push([pane, metaKey]);
+      entries.push({ id: historyIdFor(tab), text: window.paneHistoryText(pane), meta });
     } else if (tab.historyPlaceholder) keep.push(tab.historyId);
+    else if (tab.shellEntry) { if (tab.shellEntry.historyId) keep.push(tab.shellEntry.historyId); }
     else if (tab.placeholder && tab.task) keep.push(tab.task.id);
   }
-  return { entries, keep };
+  return { entries, keep, saving };
 }
 
 function flushScrollback() {
   if (!scrollbackReady || restoringLayout) return 0;
   const { entries, keep } = collectScrollback();
-  for (const tab of workAreaTabList()) for (const pane of tab.panes ?? []) pane.historyDirty = false;
   return api.scrollbackSave(entries, keep);
 }
 
+// 평소 저장은 화면을 멈추지 않는다. 저장이 끝난 것만 '저장함'으로 치고, 실패하면 다음 차례에 다시 쓴다.
+// 쓰는 동안 새로 그린 터미널은 historyDirty가 다시 켜지므로 놓치지 않는다. 앱을 닫을 때만 끝까지 기다린다(flushScrollback).
+let scrollbackSaving = null;
+function saveScrollback() {
+  if (!scrollbackReady || restoringLayout || scrollbackSaving) return scrollbackSaving;
+  const { entries, keep, saving } = collectScrollback({ dirtyOnly: true });
+  for (const [pane] of saving) pane.historyDirty = false;
+  scrollbackSaving = api.scrollbackSaveLater(entries, keep).then(count => {
+    for (const [pane, metaKey] of saving) pane.historySavedMeta = metaKey;
+    return count;
+  }, error => {
+    for (const [pane] of saving) pane.historyDirty = true;
+    scrollbackShape = '';
+    report(error);
+  }).finally(() => { scrollbackSaving = null; });
+  return scrollbackSaving;
+}
+
 let scrollbackShape = '';
-setInterval(() => {
-  if (!scrollbackReady) return;
+function saveChangedScrollback() {
+  if (!scrollbackReady || restoringLayout || scrollbackSaving) return;
   const tabsNow = workAreaTabList();
   const shape = tabsNow.map(tab => tab.task?.id ?? tab.historyId ?? '').join();
   if (shape === scrollbackShape && !tabsNow.some(tab => tab.panes?.some(pane => pane.historyDirty))) return;
   scrollbackShape = shape;
-  try { flushScrollback(); } catch (error) { report(error); }
-}, 120000);
+  saveScrollback();
+}
+setInterval(saveChangedScrollback, 120000);
+// 창을 가릴 때도 한 번 남긴다. 가려진 뒤 강제로 끝나도 마지막 화면을 잃지 않는다.
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveChangedScrollback(); });
 addEventListener('beforeunload', () => { try { flushScrollback(); } catch {} });
 
 async function viewSavedHistory(id, name, area) {
@@ -209,7 +238,7 @@ async function viewSavedHistory(id, name, area) {
   window.hermitTextViewer.open({ title: name, source: '이전 세션 기록 · ' + restore.historyStamp(saved.savedAt), text: saved.text, area: area ?? workAreaFor() });
 }
 
-function createHistoryPlaceholder(entry, saved, area) {
+function createHistoryPlaceholder(entry, saved, area, { wake = false } = {}) {
   const restore = window.hermitRestoreHistory;
   const provider = saved.provider;
   const cwd = saved.cwd || entry.cwd;
@@ -245,6 +274,11 @@ function createHistoryPlaceholder(entry, saved, area) {
     removeWorkAreaTab(tab);
     renderWorkArea(target);
   };
+  if (wake) tab.onShow = () => {
+    if (!tab.workArea || tab.opening) return;
+    tab.opening = true;
+    replace({ id: saved.sessionId }).catch(report).finally(() => { tab.opening = false; });
+  };
   for (const action of restore.restoreActions(saved)) {
     if (action === 'resume') {
       const resume = button('대화 재개', () => replace({ id: saved.sessionId }).catch(report));
@@ -258,7 +292,71 @@ function createHistoryPlaceholder(entry, saved, area) {
   return tab;
 }
 
-window.hermitHistory = { placeholder: createHistoryPlaceholder, flush: flushScrollback, view: viewSavedHistory, validId: id => uuidPattern.test(id ?? '') };
+// 재우기(renderer/agents/session-sleep.mjs): 에이전트를 끝내고 같은 자리에 자리 표시를 둔다. 볼 때 같은 대화로 이어 연다.
+// 기록 저장과 재워도 되는지는 부르는 쪽이 먼저 확인한다. 초점과 앞에 둔 탭은 바꾸지 않는다.
+async function putToSleep(pane, conversationId) {
+  const { tab } = pane, area = tab.workArea, task = tab.task ?? null;
+  if (!area || area.current === tab) return false;
+  const order = area.tabOrder.indexOf(tab), historyId = historyIdFor(tab), cwd = pane.promptDirectory || pane.cwd;
+  const saved = { provider: pane.launcher, sessionId: conversationId, cwd, name: tab.customName || tab.name, savedAt: Date.now(), text: window.paneHistoryText(pane) };
+  const entry = { type: 'shell', cwd, launcher: pane.launcher, profileId: tab.profileId, historyId, ...(tab.customName ? { customName: tab.customName } : {}) };
+  if (task) { if (task.provider === 'claude') task.sessionId = conversationId; else task.threadId = conversationId; persist(); }
+  if (!await closeTab(tab, { confirm: false })) return false;
+  savedHistoryIds.add(historyId);
+  if (task) Object.assign(runtime(task), { pane: null, tuiState: undefined });
+  const next = task ? createSessionPlaceholder(task, area) : createHistoryPlaceholder(entry, saved, area, { wake: true });
+  next.slept = Date.now();
+  const others = area.tabOrder.filter(item => item !== next);
+  area.tabOrder = [...others.slice(0, order), next, ...others.slice(order)];
+  renderWorkArea(area);
+  onWorkspaceLayoutChanged?.();
+  window.scheduleTerminalList?.();
+  return true;
+}
+
+// F10: 가려진 일반 셸은 자리만 잡아 두고(프로세스 0개), 처음 볼 때 한 번만 띄운다. 탭 순서·이름·기록 ID는 그대로 잇는다.
+function createShellPlaceholder(entry, area) {
+  const host = document.createElement('section');
+  host.className = 'work-document session-placeholder shell-placeholder';
+  const title = document.createElement('strong');
+  const detail = document.createElement('p');
+  detail.textContent = entry.cwd;
+  const tab = { name: '', host, icon: 'terminal', cwd: entry.cwd, profileId: entry.profileId, placeholder: true, shellEntry: entry, ...(entry.customName ? { customName: entry.customName } : {}), onShow: () => open() };
+  tab.baseName = computeTabBaseName(tab, entry.cwd, entry.launcher || 'shell');
+  tab.name = window.hermitTextUtils.uniqueTabTitle(tab.baseName, [...area.tabs].map(other => other.task?.name ?? other.name));
+  title.textContent = tab.name;
+  // 새 탭이 붙은 뒤에 자리 표시를 지운다(먼저 지우면 그 패널이 사라질 수 있다).
+  const swap = next => {
+    const target = next.workArea;
+    if (!target || tab.workArea !== target) return;
+    const order = target.tabOrder.indexOf(tab);
+    const others = target.tabOrder.filter(item => item !== next && item !== tab);
+    if (order >= 0) target.tabOrder = [...others.slice(0, order), next, ...others.slice(order)];
+    if (target.current === tab) showWorkAreaTab(next, target);
+    removeWorkAreaTab(tab);
+    if (next.workArea) renderWorkArea(next.workArea);
+  };
+  function open() {
+    if (!tab.workArea || tab.opening || restoringLayout) return;
+    tab.opening = true;
+    scheduleRestore(async () => {
+      try {
+        const target = tab.workArea;
+        if (target?.current !== tab) return; // 기다리는 사이 다른 탭으로 갔으면 다음에 볼 때 연다
+        const saved = window.hermitHistory.validId(entry.historyId) ? await api.scrollbackLoad(entry.historyId).catch(() => null) : null;
+        if (tab.workArea?.current !== tab) return;
+        await openShellEntry({ ...entry, customName: tab.customName }, tab.workArea, { saved, activate: focusedPanel === tab.workArea.panel, onTab: next => queueMicrotask(() => swap(next)) });
+      } finally { tab.opening = false; }
+    });
+  }
+  const start = button('셸 열기', open);
+  start.className = 'primary';
+  host.append(title, detail, start);
+  attachWorkAreaTab(tab, area, false);
+  return tab;
+}
+
+window.hermitHistory = { placeholder: createHistoryPlaceholder, shellPlaceholder: createShellPlaceholder, flush: flushScrollback, view: viewSavedHistory, validId: id => uuidPattern.test(id ?? '') };
 
 onWorkspaceLayoutChanged = saveWorkbenchLayout;
 
@@ -317,7 +415,7 @@ async function requestCloseTask(task) {
   try {
     const count = worktreePanes(task).length;
     const gitState = await api.gitStatus(task.worktree.path).catch(() => null);
-    const dirtyCount = Array.isArray(gitState?.files) ? gitState.files.length : 0;
+    const dirtyCount = gitState?.totals?.files ?? 0;
     const note = 'worktree 폴더를 지우고, 브랜치는 ' + (task.worktree.base || '기준 브랜치') + '에 병합된 경우에만 지웁니다. 푸시만 했거나 병합되지 않은 브랜치는 남겨 둡니다.' +
       (count ? '\n이 폴더에서 열린 터미널 ' + count + '개(작업 세션 포함)도 닫습니다.' : '');
     const dirtyWarning = dirtyCount > 0

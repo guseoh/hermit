@@ -1,7 +1,7 @@
 // M2/U0: 글로벌 원클릭 승인 바 (Zero-Switch Approval Dock).
 // 백그라운드/분할 에이전트가 권한 요청(waiting) 상태가 되면 현재 탭을 떠나지 않고 1클릭으로 허용·거절·이동한다.
 // 알림 종류(waitKind)와 세대(waitSeq)를 클릭 순간에 다시 확인해 끝난 요청에 키가 새는 일을 막는다.
-import { approvalActions, canSendApproval, createApprovalGuard } from '../core/approval-rules.mjs';
+import { approvalActions } from '../core/approval-rules.mjs';
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const mainEl = document.querySelector('main');
@@ -24,76 +24,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       observer.observe(mainEl);
     }
 
-    // 같은 waiting 세대에서 사용자가 ×로 숨긴 기록(paneId:waitSeq). 다음 세대가 오면 다시 보인다.
-    const dismissed = new Set();
-    const approvalGuard = createApprovalGuard();
-
-    function currentRunFor(pane) {
-      if (!pane?.runId || typeof liveRuns === 'undefined') return null;
-      return liveRuns.get(pane.runId) ?? null;
-    }
-
-    function dismissKey(paneId, waitSeq) {
-      return `${paneId}:${waitSeq ?? 0}`;
-    }
-
-    async function sendDecision(item, seq, label, expectedWaitSeq, keys, btnEl = null) {
-      const pane = item?.pane;
-      if (!pane?.running) return false;
-      const latestRun = currentRunFor(pane);
-      const originalText = btnEl?.textContent;
-      if (btnEl) {
-        btnEl.disabled = true;
-        btnEl.textContent = '처리 결과 확인 중…';
-      }
-      const outcome = await approvalGuard.dispatch({
-        paneId: pane.id,
-        runId: pane.runId,
-        waitSeq: expectedWaitSeq,
-        run: latestRun,
-        expectedWaitSeq,
-        expectedProjectKey: item.projectFolder || null,
-        expectedGeneration: latestRun?.generation || null,
-        expectedRequestId: latestRun?.requestId || null,
-        confidence: item.confidence || null,
-        source: item.evidenceSource || null,
-        keys
-      }, () => api.input(pane.id, seq));
-      if (!outcome.ok) {
-        if (btnEl && outcome.reason === 'response-lost') {
-          btnEl.textContent = '처리 결과 확인 중';
-        } else if (btnEl && originalText) {
-          btnEl.textContent = originalText;
-        }
-        if (outcome.reason === 'response-lost' || outcome.reason === 'send-error') {
-          toast('응답 확인이 유실되었습니다. 중복 전송하지 않으니 터미널을 직접 확인하세요.', { kind: 'warn', timeout: 4500 });
-        } else if (!outcome.duplicate) {
-          toast('이미 바뀐 요청이라 보내지 않았습니다.', { kind: 'warn', timeout: 2400 });
-        }
-        sync();
-        return false;
-      }
-      dismissed.add(dismissKey(pane.id, expectedWaitSeq));
-      window.hermitInbox?.store?.resolve?.(`${pane.runId}:${expectedWaitSeq}`, 'accepted');
-      sync();
-      // 새 화면은 누른 자리에서 단추가 사라지고 작업 중으로 바뀌어 따로 알리지 않는다.
-      if (!window.hermitUi?.isNext()) toast(`${item.name || item.project || '에이전트'}에 ${label} 응답을 보냈습니다.`, { kind: 'info', timeout: 2000 });
-      return true;
-    }
-
-    function directApprovalAllowed(item, run, keys) {
-      if (!item?.pane?.running || !run) return false;
-      return canSendApproval({
-        run,
-        expectedWaitSeq: run.waitSeq ?? 0,
-        expectedProjectKey: item.projectFolder || null,
-        expectedGeneration: run.generation || null,
-        expectedRequestId: run.requestId || null,
-        confidence: item.confidence || null,
-        source: item.evidenceSource || null,
-        keys
-      }).ok;
-    }
+    const { dismissed, currentRunFor, dismissKey, sendDecision, directApprovalAllowed } = window.hermitApprovals;
+    document.addEventListener('hermit-approval-sent', () => sync());
 
     function isSidebarAttentionVisible() {
       // 새 화면은 패널 머리·왼쪽 상자·하단 "승인 대기 N"이 대신한다(D2). 위쪽 바를 다시 띄우지 않는다.
@@ -195,35 +127,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       dock.replaceChildren(...rows);
     }
 
-    // C2 Peek이 카드 안에 같은 허용·거절 단추를 둔다(유효한 hook/service 권한 요청일 때만). 화면 추정 전용이면 비운다.
-    // onSent: 보냈을 때. onSettled: 보냈거나, 이미 바뀐 요청이라 거른 때(엿보기 카드는 둘 다 닫는다).
-    function decisionButtons(item, { onSent, onSettled } = {}) {
-      if (!item?.pane?.running) return [];
-      const run = currentRunFor(item.pane);
-      const keys = window.hermitAgents?.approvalKeys?.(item.agent) ?? null;
-      if (!directApprovalAllowed(item, run, keys)) return [];
-      const waitSeq = run?.waitSeq ?? 0;
-      return approvalActions({ agent: item.agent, waitKind: run?.waitKind ?? null, keys })
-        .filter(spec => spec.id === 'allow' || spec.id === 'deny')
-        .map(spec => {
-          const btn = button(spec.label, async () => {
-            const ok = await sendDecision(item, spec.seq, spec.label, waitSeq, keys, btn);
-            if (ok) onSent?.(spec.id);
-            if (ok || btn.textContent !== '처리 결과 확인 중') onSettled?.(spec.id, ok);
-          });
-          btn.className = spec.primary ? 'approval-btn primary' : 'approval-btn';
-          btn.title = spec.title;
-          btn.dataset.decision = spec.id;
-          return btn;
-        });
-    }
-
     document.addEventListener('hermit-agent-hook', () => sync());
     const wsPanel = document.getElementById('workspaces-panel');
     if (wsPanel && typeof MutationObserver === 'function') {
       new MutationObserver(() => sync()).observe(wsPanel, { attributes: true, attributeFilter: ['data-collapsed'] });
       new MutationObserver(() => sync()).observe(document.body, { attributes: true, attributeFilter: ['class'] });
     }
-    window.hermitApprovalDock = { sync, decisionButtons };
+    window.hermitApprovalDock = { sync };
   }
 }

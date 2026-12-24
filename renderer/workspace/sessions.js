@@ -5,7 +5,7 @@ function sessionLauncher(task) {
 }
 
 // 에이전트 대화를 이어 갈 ID. Claude는 작업마다 세션 ID를 정해 두고(채팅 시절 작업은 그때의 세션 ID),
-// Codex는 첫 턴이 끝날 때 hook이 알려 준 thread ID로 codex resume을 연다.
+// Codex와 Antigravity는 hook이 알려 준 대화 ID(task.threadId)로 이어 연다. ID를 모르면 최근 대화를 짐작하지 않고 새로 연다.
 async function sessionSpec(task) {
   const launcher = sessionLauncher(task);
   if (launcher === 'claude') {
@@ -15,7 +15,7 @@ async function sessionSpec(task) {
     }
     return { launcher, session: { id: task.sessionId } };
   }
-  if (launcher === 'codex' && uuidPattern.test(task.threadId ?? '')) return { launcher, session: { id: task.threadId } };
+  if (['codex', 'agy'].includes(launcher) && uuidPattern.test(task.threadId ?? '')) return { launcher, session: { id: task.threadId } };
   return { launcher, session: undefined };
 }
 
@@ -61,6 +61,11 @@ async function openTaskSession(task, { area, activate = true, prompt, submit = t
   tasksSidebar();
   updateTaskStatus(task);
   if (prompt) deliverInitialPrompt(pane, prompt, task, { submit });
+  // 전에 쓰던 agy 작업인데 대화 ID를 모른다(훅 미설치 등): 새 대화로 열렸다고 알리고 인계를 권한다.
+  else if (launcher === 'agy' && !session && (existing || savedHistoryIds.has(task.id))) {
+    toast('이 작업의 Antigravity 대화 ID를 몰라 새 대화로 열었습니다.', { eventKey: 'agy-no-session:' + task.id, target: { taskId: task.id },
+      action: { label: '인계 만들기', run: () => window.openHandoff(task, { pane }) } });
+  }
   return pane.tab;
 }
 
@@ -266,7 +271,7 @@ window.hermitRestartResumePane = async function restartResumePane(pane, { provid
   if (!pane) return null;
   const task = pane.tab?.task ?? null;
   if (task) {
-    if (provider === 'codex' && sessionId && uuidPattern.test(sessionId) && task.threadId !== sessionId) {
+    if (['codex', 'agy'].includes(provider) && sessionId && uuidPattern.test(sessionId) && task.threadId !== sessionId) {
       task.threadId = sessionId;
       persist();
     } else if (provider === 'claude' && sessionId && uuidPattern.test(sessionId) && task.sessionId !== sessionId) {
@@ -297,6 +302,7 @@ window.hermitRestartResumePane = async function restartResumePane(pane, { provid
 
 function renameTask(task, name) {
   task.name = name;
+  task.named = true;
   const tab = sessionTabs.get(task.id);
   if (tab) {
     tab.name = name;
@@ -352,6 +358,9 @@ window.hermitFlows = { items: flowMenuItems, pick: pickFlowTarget, labels: flowL
 // 훅(Claude hooks·Codex notify·agy)과 터미널 마커는 main의 실행 기록(main/runs.cjs)이 받아 정상화한다.
 // 여기서는 그 결과(run-update)를 패널 배지와 작업 상태(runtime)에 옮겨 적고, 알림을 띄운다.
 function applyAgentExit(pane,details) {
+  // 같은 실행의 끝이 두 길(터미널 표지·프로세스 종료, main의 실행 기록)로 온다. 먼저 온 것만 처리한다.
+  if (pane.runId && pane.exitAppliedRun === pane.runId) return;
+  pane.exitAppliedRun = pane.runId ?? null;
   const failure = window.hermitTerminalModel.agentFailure(details);
   pane.failure = failure;
   pane.hookState = failure ? 'failed' : undefined;
@@ -401,11 +410,12 @@ api.onRunUpdate((run, change) => {
     window.hermitDeliveries?.detach(pane.id);
   }
   trackRun(run);
-  window.hermitWork?.run(pane.id, run, change);
+  window.hermitWork?.run(pane.id, run, change, { attemptId: pane.workflowAttemptId ?? null });
   pane.executionSeq = run.seq;
   pane.executionStartedAt = run.startedAt;
   if (pane.modelReservation && (pane.modelReservation.runId!==run.id || run.status==='ended')) delete pane.modelReservation;
   pane.runId = run.id;
+  if (run.session) pane.lastSessionId = run.session;
   pane.revalidateInitialPrompt?.();
   const task = pane.tab.task;
   if (run.status === 'ended') {
@@ -442,11 +452,11 @@ api.onRunUpdate((run, change) => {
   // 실행만 시작됐거나(턴 신호 없음) 같은 상태가 다시 온 것이면 바꿀 것이 없다.
   if (!hookState || !change?.changed) return;
   pane.hookState = hookState;
-  setPaneBadge(pane, launcherName(run.agent, true) + ' · ' + window.hermitStateNames.itemStateName({ state: hookState, waitKind: run.waitKind }), hookState === 'waiting' ? 'attention' : hookState === 'failed' ? 'error' : 'info');
+  setPaneBadge(pane, launcherName(run.agent, true) + ' · ' + window.hermitWorkState.workStateName({ state: hookState, waitKind: run.waitKind }), hookState === 'waiting' ? 'attention' : hookState === 'failed' ? 'error' : 'info');
   const label = (task?.name ?? pane.tab?.name ?? '터미널') + ' · ' + launcherName(run.agent);
   if (task) {
-    // Codex는 첫 턴이 끝날 때 thread ID를 알려 준다. 다음에 이 작업을 열면 codex resume으로 이어 간다.
-    if (run.session && run.agent === 'codex' && pane.launcher === 'codex' && task.threadId !== run.session) task.threadId = run.session;
+    // Codex는 첫 턴이 끝날 때, agy는 모델을 부를 때마다 대화 ID를 알려 준다. 다음에 이 작업을 열면 그 대화를 이어 간다.
+    if (run.session && ['codex', 'agy'].includes(run.agent) && pane.launcher === run.agent && task.threadId !== run.session) task.threadId = run.session;
     task.activeAt = Date.now();
     persist();
     const state = runtime(task);
@@ -576,9 +586,15 @@ async function checkPullRequestFeedback(task, lookup = api.githubPrFeedback) {
   const state = runtime(task);
   let feedback;
   try { feedback = await lookup(task.cwd); }
-  catch { return; }
+  catch {
+    // 읽지 못했으면 지난 값으로 병합을 권하지 않는다.
+    if (state.pullRequest) { state.pullRequest = { ...state.pullRequest, lookupFailed: true }; window.scheduleTerminalList?.(); }
+    return;
+  }
   if (!tasks.includes(task)) return;
   state.pullRequest = window.hermitPullModel.pullFromFeedback(feedback, state.pullRequest);
+  state.pullChecked = true;
+  settlePullRequest(task);
   window.scheduleTerminalList?.();
   if (!feedback) return;
   prFeedback.updateFollowups(task.feedbackHistory, feedback);
@@ -597,12 +613,40 @@ async function checkPullRequestFeedback(task, lookup = api.githubPrFeedback) {
   });
 }
 
+// GitHub는 물어본 뒤에야 충돌 여부를 셈한다. 답이 올 때까지 몇 초 간격으로 세 번까지만 더 묻는다.
+function settlePullRequest(task) {
+  const state = runtime(task);
+  const pr = state.pullRequest;
+  const key = pr ? pr.number + ':' + pr.head : '';
+  if (state.prSettle?.key !== key) state.prSettle = { key, tries: 0 };
+  if (!pr || !window.hermitPullModel.mergeUnsettled(pr) || state.prSettle.tries >= 3 || state.prSettle.timer) return;
+  state.prSettle.tries += 1;
+  const settle = state.prSettle;
+  settle.timer = setTimeout(() => {
+    settle.timer = 0;
+    if (tasks.includes(task) && !document.hidden) checkPullRequestFeedback(task).then(() => window.hermitReviewHeader?.sync?.()).catch(report);
+  }, 4000);
+}
+// 병합 단추·'다시 확인'·PR 탭 열기: 그 작업의 PR을 지금 새로 읽어 돌려준다. 읽지 못하면 던진다.
+async function refreshPullRequest(task) {
+  await checkPullRequestFeedback(task);
+  const pr = runtime(task).pullRequest;
+  if (pr?.lookupFailed) throw new Error('PR 상태를 GitHub에서 확인하지 못했습니다. 네트워크와 gh 로그인을 확인하세요.');
+  return pr;
+}
+window.refreshPullRequest = refreshPullRequest;
+
+const pullTabOpen = () => { const panel = byId('results-panel'); return panel?.dataset.collapsed !== 'true' && panel?.dataset.review === 'github'; };
+
 // G3: 저장소당 gh pr list 1회로 열린 PR·CI·리뷰 상태를 모으고, headRefOid나 CI가 바뀐 작업만 상세 피드백을 조회한다.
-async function watchPullRequests() {
-  const rp = byId('results-panel');
-  // 새 화면은 왼쪽 카드와 실행 탭에서도 검사 결과를 보여 주므로 PR 탭이 아니어도 본다(저장소마다 한 번씩만 묻는다).
+// 주기 조회는 PR 탭을 보고 있거나 검사가 도는 PR이 있을 때만 한다(F8). force: 푸시·PR 탭 열기처럼 사람이 한 일 뒤의 한 번.
+async function watchPullRequests({ force = false } = {}) {
   const next = window.hermitUi?.isNext();
-  if (document.hidden || prWatchRunning || !appPreferences.watchPullRequests || (!next && (rp?.dataset.collapsed === 'true' || rp?.dataset.review !== 'github'))) return;
+  const { needsPullWatch, ciOf, mergeUnsettled } = window.hermitPullModel;
+  const tabOpen = pullTabOpen();
+  const watched = tasks.filter(item => openTasks.has(item.id) && item.cwd && (force || tabOpen || ciOf(runtime(item).pullRequest) === 'pending'));
+  if (document.hidden || prWatchRunning || !appPreferences.watchPullRequests) return;
+  if (!force && !needsPullWatch({ tabOpen, pulls: watched.map(item => runtime(item).pullRequest) })) return;
   prWatchRunning = true;
   try {
     const repoCache = new Map();
@@ -617,26 +661,29 @@ async function watchPullRequests() {
       if (!feedbackCache.has(key)) feedbackCache.set(key, api.githubPrFeedback(cwd));
       return feedbackCache.get(key);
     };
-    for (const task of tasks.filter(item => openTasks.has(item.id) && item.cwd)) {
+    for (const task of watched) {
       if (document.hidden || !appPreferences.watchPullRequests) break;
       const state = runtime(task);
       const repoData = await getRepoPrs(task.cwd);
       state.github = Boolean(repoData?.repository) && !repoData.error;
+      state.pullChecked = !repoData?.error;
       const branch = task.worktree?.branch || (next ? gitHeadFor(task.cwd)?.branch : null);
       if (next && !state.github) continue;
       const matched = branch ? (repoData?.pulls ?? []).find(pr => pr.headRefName === branch) : null;
       if (matched) {
         const prevSig = state.prSig;
         const nextSig = `${matched.number}:${matched.headRefOid}:${matched.ciState}:${matched.reviewDecision}`;
+        // 새 커밋이 올라왔으면 앞 커밋의 충돌 여부를 이어 쓰지 않는다.
+        const known = state.pullRequest?.number === matched.number ? state.pullRequest : {};
         state.pullRequest = {
-          ...(state.pullRequest?.number === matched.number ? state.pullRequest : {}),
+          ...known, ...(known.head === matched.headRefOid ? {} : { mergeable: '', mergeState: '' }), state: 'OPEN',
           number: matched.number, head: matched.headRefOid, title: matched.title, repository: repoData.repository,
           ciState: matched.ciState, reviewDecision: matched.reviewDecision, isDraft: matched.isDraft, url: matched.url
         };
         state.prSig = nextSig;
         updateTaskStatus(task);
         window.scheduleTerminalList?.();
-        if (prevSig !== nextSig) await checkPullRequestFeedback(task, lookupFeedback);
+        if (force || prevSig !== nextSig || mergeUnsettled(state.pullRequest)) await checkPullRequestFeedback(task, lookupFeedback);
       } else if (!branch) {
         await checkPullRequestFeedback(task, lookupFeedback);
       } else if (state.pullRequest) {
@@ -696,7 +743,7 @@ async function fixPullRequest(task) {
 let prRecheck = 0;
 function recheckPullRequests(delay = 4000) {
   clearTimeout(prRecheck);
-  prRecheck = setTimeout(() => watchPullRequests().catch(report), delay);
+  prRecheck = setTimeout(() => watchPullRequests({ force: true }).catch(report), delay);
 }
 document.addEventListener('hermit-agent-hook', event => {
   const { state, task } = event.detail ?? {};
@@ -704,16 +751,6 @@ document.addEventListener('hermit-agent-hook', event => {
 });
 
 // ── 작업 이름 ───────────────────────────────────────────────
-// 요청 첫 줄에서 작업 이름을 만든다. 마크다운 기호·명령 접두사를 걷어 내고 40자 안에서 단어 경계로 자른다.
-function taskNameFromPrompt(text) {
-  const line = String(text ?? '').split('\n').map(item => item.trim()).find(Boolean) ?? '';
-  const clean = line.replace(/^(?:[#>*\-+]+|\d+[.)]|\/\w+)\s*/, '').replace(/[`*_~]/g, '').replace(/\s+/g, ' ').trim();
-  if ([...clean].length <= 40) return clean;
-  const cut = [...clean].slice(0, 40).join('');
-  const space = cut.lastIndexOf(' ');
-  return (space >= 20 ? cut.slice(0, space) : cut).trimEnd() + '…';
-}
-
 function uniqueTaskName(name) {
   const taken = new Set(tasks.map(task => task.name));
   if (!taken.has(name)) return name;
@@ -727,13 +764,13 @@ function uniqueTaskName(name) {
 async function openWorktreeTerminal({ folder, launcher, area = workAreaFor(), position = 'tab' }) {
   const provider = hermitAgents.isAgent(launcher) ? launcher : 'shell';
   const id = crypto.randomUUID();
-  const name = uniqueTaskName(projectNameOf(folder) + ' · ' + (provider === 'shell' ? '셸' : agentShortName(provider)));
+  const name = uniqueTaskName(projectNameOf(folder)); // 에이전트는 이름이 아니라 표식으로 보인다(F9);
   const created = await api.taskWorktreeCreate(folder, name, id);
   const worktree = { root: created.root, path: created.path, branch: created.branch, base: created.base, head: created.head };
   const entry = { id, name, provider, cwd: created.path, worktree };
   // .worktreeinclude 복사·정션 공유(renderer/views/worktree-setup.mjs)
   if (window.worktreeSetup) entry.setup = await window.worktreeSetup.prepare(created);
-  const task = { id, name, cwd: created.path, provider, createdAt: Date.now(), worktree,
+  const task = { id, workId: id, name, cwd: created.path, provider, createdAt: Date.now(), worktree,
     ...(provider === 'claude' ? { sessionId: crypto.randomUUID() } : {}) };
   setProjectRemoved(projectKey(worktree.root), false);
   tasks.push(task);

@@ -66,7 +66,8 @@ export function splitChangesBySession(files, sessionChangedPaths) {
 }
 
 // 변경 탭 맨 위 요약(+n −n · 파일 N) 및 4px 추가/삭제 비율 막대 계산.
-export function summarizeDiffTotals(files) {
+// totals(main/change-totals.cjs)가 있으면 그 셈을 쓴다. 항목을 그냥 더하면 staged와 unstaged가 겹친 파일의 줄을 두 번 센다(F5).
+export function summarizeDiffTotals(files, totals = null) {
   const list = Array.isArray(files) ? files : [];
   const uniqueNames = new Set();
   let added = 0;
@@ -76,6 +77,7 @@ export function summarizeDiffTotals(files) {
     if (Number.isFinite(f?.added)) added += f.added;
     if (Number.isFinite(f?.removed)) removed += f.removed;
   }
+  if (totals) ({ added, removed } = totals);
   const totalLines = added + removed;
   const addRatio = totalLines > 0 ? Math.round((added / totalLines) * 100) : 0;
   return {
@@ -86,4 +88,14 @@ export function summarizeDiffTotals(files) {
     addRatio
   };
 }
-if (typeof window !== 'undefined') window.hermitReviewRules = { summarizeDiffTotals };
+// gitStatus 결과 → 프로젝트 요약과 같은 모양(main/ipc/git-extra.cjs의 gitProjectSummary와 같은 셈이다).
+export function summaryOf({ totals, ahead, behind }) {
+  return { dirty: totals.files, add: totals.added, del: totals.removed, binary: totals.binary, unknown: totals.unknown, ahead, behind };
+}
+
+// 줄 수 설명. 세지 못한 파일은 0줄로 치지 않고 몇 개인지 적는다.
+export function lineCountText({ add = 0, del = 0, binary = 0, unknown = 0 } = {}) {
+  return [`추가 ${add}줄 · 삭제 ${del}줄`, binary ? `바이너리 ${binary}개는 줄 수 없음` : '', unknown ? `${unknown}개는 줄 수를 세지 못함` : ''].filter(Boolean).join('\n');
+}
+
+if (typeof window !== 'undefined') window.hermitReviewRules = { summarizeDiffTotals, summaryOf, lineCountText };

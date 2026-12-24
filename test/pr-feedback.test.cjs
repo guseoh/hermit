@@ -2,7 +2,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const prFeedback = require('../pr-feedback.js');
-const { normalizeCheck } = require('../changes.cjs');
 
 const feedback = (overrides = {}) => ({
   repository: 'owner/repo', number: 7, url: 'https://github.com/owner/repo/pull/7', title: '로그인 수정', head: 'aaa',
@@ -16,7 +15,8 @@ const feedback = (overrides = {}) => ({
   ...overrides
 });
 
-test('체크 결과를 실패 여부와 함께 정규화한다', () => {
+test('체크 결과를 실패 여부와 함께 정규화한다', async () => {
+  const { normalizeCheck } = await import('../renderer/core/pull-model.mjs');
   assert.deepEqual(normalizeCheck({ __typename: 'CheckRun', name: 'test', workflowName: 'CI', status: 'COMPLETED', conclusion: 'FAILURE', detailsUrl: 'u' }),
     { name: 'test', workflow: 'CI', state: 'FAILURE', failed: true, url: 'u' });
   assert.equal(normalizeCheck({ __typename: 'CheckRun', name: 't', status: 'IN_PROGRESS', conclusion: null }).failed, false);

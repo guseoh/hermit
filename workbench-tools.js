@@ -167,7 +167,25 @@ function layoutSize(node) {
 }
 
 // 작업 영역 배치(renderer/workspace)를 복원할 때 쓰는 탭 하나 되살리기.
-async function restoreContentTab(entry, area) {
+// 저장해 둔 셸 탭 하나를 띄운다: 옛 기록 아래에 새 셸을 연다. 숨은 탭의 자리 표시(layout.js)도 처음 볼 때 이 길로 연다.
+async function openShellEntry(entry, area, { saved = null, activate = false, onTab } = {}) {
+  const setup = next => {
+    if (window.hermitHistory?.validId(entry.historyId)) {
+      next.historyId = entry.historyId;
+      if (saved) next.pendingHistory = saved;
+    }
+    onTab?.(next);
+  };
+  const profile = entry.profileId && window.hermitProfiles?.list().find(item => item.id === entry.profileId);
+  const pane = profile && !profile.agent
+    ? await openProfileTerminal(entry.cwd, profile.id, area, activate, setup)
+    : await openWorkspace(entry.cwd, ['shell', 'pwsh'].includes(entry.launcher) ? entry.launcher : 'shell', undefined, undefined, area, activate, setup);
+  if (pane?.tab && entry.customName) renameTab(pane.tab, entry.customName);
+  return pane;
+}
+
+// hidden: 가려진 탭으로 되살린다. 일반 셸은 프로세스를 띄우지 않고 자리만 잡는다(F10).
+async function restoreContentTab(entry, area, { hidden = false } = {}) {
   let tab;
   if (entry.type === 'note' && entry.file && !noteTabs.has(entry.id)) {
     try {
@@ -185,8 +203,8 @@ async function restoreContentTab(entry, area) {
   } else if (entry.type === 'orchestration') {
     tab = window.openOrchestration?.({ area, saved: entry });
   } else if (entry.type === 'control') {
-    // 관제는 새 화면의 탭이다. 이전 화면이면 같은 내용의 옛 탭으로 되살린다.
-    if (window.hermitUi?.isNext()) tab = window.hermitControl.open({ area, saved: entry });
+    // 새 화면의 관제는 겹쳐 여는 화면이라 탭으로 되살리지 않는다. 이전 화면이면 같은 내용의 옛 탭으로 되살린다.
+    if (window.hermitUi?.isNext()) tab = window.hermitControl.open({ saved: entry });
     else tab = entry.view === 'runs' ? window.openOrchestration?.({ area, saved: entry }) : openAgentsBoard(area, entry);
   } else if (entry.type === 'source' && typeof entry.root === 'string' && typeof entry.path === 'string') {
     tab = await openSourceTab(entry.root, entry.path, entry.line, area, entry);
@@ -203,22 +221,13 @@ async function restoreContentTab(entry, area) {
     // T22: 실행 서비스에 아직 살아 있는 터미널이면 자리 표시 없이 그 터미널에 다시 붙는다(openPane이 기록 ID로 가져간다).
     const live = history?.validId(entry.historyId) ? window.hermitServiceLive?.peek(entry.historyId) : null;
     if (saved?.provider && !live) tab = history.placeholder(entry, saved, area);
+    else if (!live && hidden && history?.shellPlaceholder) tab = history.shellPlaceholder(entry, area);
     else if (live && live.meta?.launcher && !['shell', 'pwsh'].includes(live.meta.launcher) && !entry.profileId) {
       const pane = await openWorkspace(entry.cwd, live.meta.launcher, undefined, undefined, area, false, next => { next.historyId = entry.historyId; });
       if (pane?.tab && entry.customName) renameTab(pane.tab, entry.customName);
       tab = pane?.tab;
     } else {
-      const setup = next => {
-        if (!history?.validId(entry.historyId)) return;
-        next.historyId = entry.historyId;
-        if (saved) next.pendingHistory = saved;
-      };
-      const profile = entry.profileId && window.hermitProfiles?.list().find(item => item.id === entry.profileId);
-      const pane = profile && !profile.agent
-        ? await openProfileTerminal(entry.cwd, profile.id, area, false, setup)
-        : await openWorkspace(entry.cwd, ['shell', 'pwsh'].includes(entry.launcher) ? entry.launcher : 'shell', undefined, undefined, area, false, setup);
-      if (pane?.tab && entry.customName) renameTab(pane.tab, entry.customName);
-      tab = pane?.tab;
+      tab = (await openShellEntry(entry, area, { saved }))?.tab;
     }
   }
   if (tab && !tab.workArea) attachWorkAreaTab(tab, area, false);
@@ -321,6 +330,12 @@ function showWorkspaceLayouts() {
 
 const runProfilesKey = 'workbench-run-profiles-v1';
 
+// 이 명령이 등록된 프로필이면 그 프로필이 요구하는 증거('tests': 시험 건수).
+function runProfileNeeds(cwd, command) {
+  const profiles = loadToolSettings(runProfilesKey)[terminalFolderKey(cwd)] ?? [];
+  return profiles.find(profile => profile.command === command)?.needs ?? '';
+}
+
 function showRunProfiles(cwd) {
   const content = toolDialog('실행 프로필');
   const key = terminalFolderKey(cwd);
@@ -330,6 +345,11 @@ function showRunProfiles(cwd) {
   const form = toolElement('form', '', 'tool-form');
   const name = toolInput('이름', '개발 서버', 80);
   const command = toolInput('PowerShell 명령', 'npm run dev', 500);
+  const needs = toolElement('input');
+  needs.type = 'checkbox';
+  const needsField = toolElement('label', '', 'tool-check');
+  needsField.append(needs, ' 시험 건수까지 확인');
+  needsField.title = '시험이 0건이거나 건수를 읽지 못하면 종료 코드가 0이어도 통과로 치지 않습니다.';
   const save = toolElement('button', '프로필 추가');
   const feedback = toolElement('p');
   feedback.setAttribute('role', 'status');
@@ -362,6 +382,7 @@ function showRunProfiles(cwd) {
       editing = profile.id;
       name.input.value = profile.name;
       command.input.value = profile.command;
+      needs.checked = profile.needs === 'tests';
       save.textContent = '프로필 저장';
       cancel.hidden = false;
       name.input.focus();
@@ -374,10 +395,10 @@ function showRunProfiles(cwd) {
   });
   const buttons = toolElement('div', '', 'tool-actions');
   buttons.append(save, cancel);
-  form.append(name.field, command.field, buttons, feedback);
+  form.append(name.field, command.field, needsField, buttons, feedback);
   form.onsubmit = event => {
     event.preventDefault();
-    const profile = { id: editing ?? crypto.randomUUID(), name: name.input.value.trim(), command: command.input.value.trim() };
+    const profile = { id: editing ?? crypto.randomUUID(), name: name.input.value.trim(), command: command.input.value.trim(), ...(needs.checked ? { needs: 'tests' } : {}) };
     try {
       if (!profile.name || !profile.command || /[\x00-\x1f\x7f]/.test(profile.command)) throw new Error('이름과 한 줄짜리 PowerShell 명령을 입력하세요.');
       if (!editing && profiles.length >= 20) throw new Error('폴더당 실행 프로필은 최대 20개입니다.');
@@ -721,8 +742,9 @@ function buildNoteTab(note) {
     collapse.textContent = next.compact ? '도구 펼치기' : '도구 접기';
   };
   if (compactPreference === null) requestAnimationFrame(syncAutoCompact);
-  const noteResizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => syncAutoCompact()) : null;
+  const noteResizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { syncAutoCompact(); fitTools(); }) : null;
   noteResizeObserver?.observe(host);
+  noteResizeObserver?.observe(richTools);
   const tab = { ...note, text: note.text ?? '', dirty: false, mtimeMs: note.mtimeMs ?? null, savedAt: null, host, icon: 'note' };
   let richEditor = null;
   let saveTimer = 0;
@@ -781,7 +803,7 @@ function buildNoteTab(note) {
       return;
     }
     if (tab.file) {
-      const ago = tab.savedAt ? ' · 저장됨 ' + (Date.now() - tab.savedAt < 5000 ? '방금 전' : Math.round((Date.now() - tab.savedAt) / 1000) + '초 전') : '';
+      const ago = tab.savedAt ? ' · 저장됨 ' + window.hermitTime.agoText(tab.savedAt) : '';
       feedback.textContent = (ago ? '저장됨 · ' : '') + tab.file;
       feedback.title = tab.file;
     } else {
@@ -927,6 +949,31 @@ function buildNoteTab(note) {
     else item.textContent = glyph;
     toolButtons.push(item);
     richTools.append(item);
+  }
+  // 좁으면 넘친 도구를 '더 보기' 메뉴로 옮긴다(S4). 모두 보인 상태에서 한 번만 재고, 들어가지 않는 것만 숨긴다.
+  const overflow = button('', () => {
+    const rect = overflow.getBoundingClientRect();
+    showContextMenu(toolButtons.filter(item => item.hidden).map(item => [(item.ariaPressed === 'true' ? '✓ ' : '') + item.title, () => item.click(), item.disabled]), rect.left, rect.bottom + 4, '서식 도구 더 보기');
+  });
+  overflow.className = 'note-tool note-tool-more';
+  overflow.title = overflow.ariaLabel = '서식 도구 더 보기';
+  overflow.setAttribute('aria-haspopup', 'menu');
+  overflow.hidden = true;
+  setPanelIcon(overflow, 'chevron-down');
+  richTools.append(overflow);
+  function fitTools() {
+    const parts = [...richTools.children].filter(node => node !== overflow);
+    for (const node of [...parts, overflow]) node.hidden = false;
+    const room = richTools.clientWidth, left = richTools.getBoundingClientRect().left;
+    if (!room) { overflow.hidden = true; return; }
+    const ends = parts.map(node => node.getBoundingClientRect().right - left);
+    const fits = ends.at(-1) <= room;
+    overflow.hidden = fits;
+    if (fits) return;
+    const limit = room - 28;
+    let last = -1;
+    for (const [index, node] of parts.entries()) { node.hidden = index > 0 && ends[index] > limit; if (!node.hidden) last = index; }
+    if (parts[last]?.classList.contains('note-toolbar-sep')) parts[last].hidden = true; // 줄 끝에 구분선만 남기지 않는다
   }
 
   // 서식 | 원본 + ⋯ 메뉴를 같은 도구 줄 오른쪽에 배치

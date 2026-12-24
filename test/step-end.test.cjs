@@ -39,7 +39,7 @@ test('같은 시나리오는 파이프라인·DAG·실행 서비스에서 같은
     if (status === 'done') applyNodeEvent(dag, { nodeId: 'a', attempt, type: 'checked', headSha: 'b'.repeat(40), changed: ['src/a.js'], dirty: false, violations: [], at: 5 });
 
     const service = async body => {
-      const engine = createWorkflowEngine({ launcher: { launchStep: async () => result, launchNode: async () => result } });
+      const engine = createWorkflowEngine({ simulate: true, launcher: { launchStep: async () => result, launchNode: async () => result } });
       const started = await engine.startWorkflow({ cwd: 'C:\\r', integrate: false, ...body });
       return engine.getRun(started.runId);
     };

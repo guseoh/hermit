@@ -12,6 +12,8 @@ try { tasks = JSON.parse(localStorage.getItem(taskKey) ?? '[]'); } catch { tasks
 if (!Array.isArray(tasks)) tasks = [];
 // 예전 채팅 작업의 필드(items·approvals·queue·draft·handoffSchedule 등)는 읽지 않고 그대로 둔다(지우지 않는다).
 tasks = tasks.filter(task => task && typeof task.id === 'string' && typeof task.cwd === 'string');
+window.hermitWorkName.cleanTaskNames(tasks);
+window.hermitWorkIds.ensureWorkIds(tasks);
 const runtimes = new Map();
 const openTasksKey = 'agent-open-tasks';
 let openTasks;
@@ -69,6 +71,7 @@ let gitBusyFor;
 let lastSnapshot;
 
 function persist() {
+  window.hermitWorkIds.ensureWorkIds(tasks); // 어디서 만든 작업이든 저장할 때는 작업 번호가 있다
   localStorage.setItem(taskKey, JSON.stringify(tasks));
   if (selectedTask) localStorage.setItem('agent-last-task', selectedTask.id);
 }
@@ -150,7 +153,7 @@ function setReview(mode, manual = true) {
   if (mode === 'search') requestAnimationFrame(() => byId('search-query').focus());
   if (mode === 'changes') refreshGit();
   else document.body.classList.remove('diff-wide');
-  if (mode === 'github') refreshGitHub();
+  if (mode === 'github') { refreshGitHub(); window.recheckPullRequests?.(300); }
 }
 
 function openReview(mode) {
@@ -287,19 +290,11 @@ function agentMark(provider) {
 }
 
 // Compact age like Orca's sidebar: now, 5m, 3h, 2d, 6w. Empty when unknown (tasks made before this field existed).
-function timeAgo(time) {
-  if (!Number.isFinite(time)) return '';
-  const minutes = Math.max(0, Math.floor((Date.now() - time) / 60000));
-  if (minutes < 1) return '방금';
-  if (minutes < 60) return minutes + 'm';
-  if (minutes < 60 * 24) return Math.floor(minutes / 60) + 'h';
-  if (minutes < 60 * 24 * 14) return Math.floor(minutes / 1440) + 'd';
-  return Math.floor(minutes / 10080) + 'w';
-}
+function timeAgo(time) { return window.hermitTime.compactAge(time); }
 
 function taskStatus(state) {
   const names = window.hermitStateNames;
-  if (['working', 'waiting', 'done', 'failed'].includes(state.tuiState)) return names.itemStateName({ state: state.tuiState, waitKind: state.waitingKind ?? liveRuns.get(state.pane?.runId)?.waitKind });
+  if (['working', 'waiting', 'done', 'failed'].includes(state.tuiState)) return window.hermitWorkState.workStateName({ state: state.tuiState, waitKind: state.waitingKind ?? liveRuns.get(state.pane?.runId)?.waitKind });
   if (state.prFeedback) return 'PR 피드백';
   if (state.pane?.exited) return names.STATE_NAMES.exited;
   return '';

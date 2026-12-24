@@ -41,7 +41,7 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fixtures, path, fs, 
 
     await runHook('claude-notification');
     await waitFor(() => both('waiting'), 'waiting in both');
-    await sleep(1000);
+    await sleep(3000); // 두 판정의 차이는 2초 넘게 이어져야 기록된다(MISMATCH_DWELL_MS). 그보다 오래 둔다.
     await runHook('claude-prompt');
     await waitFor(() => both('working'), 'working again');
     const wait = (await run()).waits.at(-1);

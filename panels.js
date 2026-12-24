@@ -50,7 +50,7 @@ function setPanelIcon(element, name) {
 }
 window.setPanelIcon = setPanelIcon;
 for (const [id, name] of Object.entries({
-  'window-project-toggle': 'project', 'show-changes': 'panel-right', 'open-terminal': 'plus',
+  'window-project-toggle': 'panel-left-open', 'show-changes': 'panel-right-open', 'open-terminal': 'plus',
   'open-app-settings': 'settings',
   'split-terminal-right': 'split', 'split-terminal-down': 'down', rename: 'rename',
   close: 'close', 'expand-terminal': 'expand', 'minimize-terminal': 'minus',
@@ -67,6 +67,8 @@ function focusWorkspacePanel(panel) {
   const changed = focusedPanel !== panel;
   focusedPanel = panel;
   if (panelTree.contains(panel)) lastFocusedPanel = panel;
+  // 키로 다른 칸을 고르면 겹쳐 연 관제가 비켜난다(잠긴 칸에는 초점이 가지 않는다).
+  if (changed && panelTree.contains(panel)) window.hermitControl?.close({ focus: false });
   for (const leaf of leaves()) leaf.dataset.focused = String(leaf === panel);
   if (changed && panel.workArea?.current && !panel.terminalTab) {
     active = null;
@@ -141,10 +143,11 @@ function syncCornerPanelFlags() {
     if (w > 0) document.documentElement.style.setProperty('--collapsed-left-w', w + 'px');
   }
   const rightCluster = document.querySelector('#window-bar .window-tools');
-  if (rightCluster && document.body.classList.contains('collapsed-results-panel')) {
+  if (rightCluster && (document.body.classList.contains('collapsed-results-panel') || document.body.dataset.overlay === 'right')) {
     const w = Math.ceil(rightCluster.getBoundingClientRect().width);
     if (w > 0) document.documentElement.style.setProperty('--collapsed-right-w', w + 'px');
   }
+  window.panelColumnsChanged?.();
 }
 window.syncCornerPanelFlags = syncCornerPanelFlags;
 
@@ -282,7 +285,7 @@ function workArea(panel) {
   addGroup.className = 'pane-add-group';
   const add = iconButton('plus', '새 터미널 (Ctrl+T)', () => newShellTab(undefined, area));
   add.classList.add('pane-add');
-  const more = iconButton('chevron-down', '새 탭 종류 고르기 (에이전트·셸·노트·미리보기)', () => openNewTabMenu(more, panel));
+  const more = iconButton('chevron-down', '탭 종류 선택 (에이전트·셸·노트·미리보기)', () => openNewTabMenu(more, panel));
   more.classList.add('pane-add-more');
   more.setAttribute('aria-haspopup', 'menu');
   add.oncontextmenu = event => { event.preventDefault(); openNewTabMenu(add, panel); };
@@ -426,10 +429,17 @@ function orderedAreaTabs(area) {
 
 // 탭 이름·아이콘·상태: 작업 세션은 에이전트 마크와 작업 이름, 터미널은 실행 중인 에이전트가 있으면 그 마크를 우선한다(A6).
 function tabLabel(tab) {
-  if (tab.customName || tab.task?.name) return tab.customName || tab.task.name;
+  if (tab.customName) return tab.customName;
+  if (tab.task?.name) return !tab.task.named && window.hermitUi?.isNext() && tab.activePane && isAgentLauncher(tab.task.provider) && typeof paneItem === 'function'
+    ? window.hermitSidePanel?.title(paneItem(tab.activePane)) || tab.task.name : tab.task.name;
   if (!tab.activePane || tab.profileId) return tab.name;
   const launcher = tabEffectiveLauncher(tab);
   if (!launcher || launcher === 'custom') return tab.name;
+  // 새 화면: 직접 정한 이름이 없는 에이전트 탭은 왼쪽 목록과 같은 이름(요청 첫 줄)으로 부른다(U03).
+  if (window.hermitUi?.isNext() && isAgentLauncher(launcher) && typeof paneItem === 'function') {
+    const item = paneItem(tab.activePane);
+    if (item && liveRuns.get(tab.activePane.runId)?.prompt?.text) return window.hermitSidePanel?.title(item) ?? tab.name;
+  }
   const provider = paneTitle(launcher);
   const peers = [...panes.values()].filter(p => p.tab?.activePane === p && !p.tab.customName &&
     !p.tab.task?.name && tabEffectiveLauncher(p.tab) === launcher);
@@ -541,6 +551,8 @@ function refreshTabGlyphs() {
     }
     const select = element.querySelector('.work-tab-select');
     if (select && element.workspaceTab) {
+      const name = select.querySelector('.work-tab-label'), nextName = tabLabel(element.workspaceTab);
+      if (name && !element.querySelector('.inline-title') && name.textContent !== nextName) name.textContent = nextName;
       const nextTitle = tabTooltip(element.workspaceTab);
       if (select.title !== nextTitle) select.title = nextTitle;
       const env = tabEnvironmentInfo(element.workspaceTab);
@@ -1069,9 +1081,9 @@ function showWorkspacePanelMenu(panel, trigger) {
   const entries = pane ? [...terminalMenuEntries(pane), null] : [];
   if (area.current?.isAgentChat) {
     const headerHidden = area.current.host?.querySelector('.chat-tab-header')?.hidden;
-    entries.push([headerHidden ? '대화 정보 헤더 보기' : '대화 정보 헤더 숨기기', () => window.hermitWorkspaceContext?.toggleChatHeader?.(area.current)], null);
+    entries.push([headerHidden ? '대화 정보 헤더 보기' : '대화 정보 헤더 숨기기', () => window.hermitAreaView?.toggleChatHeader?.(area.current)], null);
   } else if (pane && hermitAgents.isAgent(provider)) {
-    entries.push(['요청 초안 복사…', () => window.hermitWorkspaceContext?.openDraftMenu?.(trigger)], null);
+    entries.push(['요청 초안 복사…', () => window.hermitAreaView?.openDraftMenu?.(trigger)], null);
   }
   entries.push(
     ['작업 폴더 검색', () => { focusWorkspacePanel(panel); openReview('search'); }],
@@ -1287,6 +1299,8 @@ function showWorkAreaTab(tab, area = tab?.workArea) {
     }
     revealActiveWorkTab(area.strip);
   } else renderWorkArea(area);
+  // 머리의 제목·상태·승인 대상이 탭과 같은 순간에 바뀐다(S17).
+  window.hermitPaneHead?.sync(area);
   tab?.onShow?.();
   window.hermitWorkspaceContext?.sync(area);
   if (focusedPanel === panel && tab && !tab.panes) {
@@ -1340,6 +1354,7 @@ function removeWorkAreaTab(tab) {
 
 function activateWorkAreaTab(tab, focus = true) {
   if (!tab?.workArea) return;
+  if (focus) window.hermitControl?.close({ focus: false });
   if (tab.panes) selectTab(tab, focus);
   else {
     showWorkAreaTab(tab);

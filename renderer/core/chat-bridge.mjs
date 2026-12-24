@@ -5,6 +5,7 @@
 //  - 작업에 대화 연결: 작업마다 채팅 주소를 저장하고 다시 연다. 클립보드에 채팅 주소가 있으면 지금 작업에 연결할지 묻는다.
 // 위쪽 export 함수는 DOM 없이 node --test로 검사한다.
 import { SECRET_PATTERNS } from '../git/commit-secrets.mjs';
+import { durationText } from './time-format.mjs';
 
 export const chatTargets = {
   chatgpt: { name: 'ChatGPT', url: 'https://chatgpt.com/' },
@@ -53,7 +54,7 @@ function fence(text) {
   return '`'.repeat(Math.max(3, longest + 1));
 }
 
-const seconds = ms => (ms < 1000 ? ms + 'ms' : (ms / 1000).toFixed(ms < 10000 ? 1 : 0) + '초');
+const seconds = ms => durationText(ms, { precise: true });
 
 // Markdown 묶음. body는 코드 블록(lang)으로, note는 그 앞의 설명으로 들어간다.
 export function chatBundle({ title, project, cwd, branch, command, ok, exitCode, duration, body, lang = 'text', note } = {}) {

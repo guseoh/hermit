@@ -1,42 +1,50 @@
-// 관제(설계 H-14): 현황판·오케스트레이션·실행 목록을 한 탭의 보기 셋으로 모은다(새 화면에서만).
+// 관제(설계 H-14): 현황판·오케스트레이션·실행 목록을 보기 셋으로 모은다(새 화면에서만).
+// 탭이 아니라 #panel-tree 위에 겹쳐 연다(v3 6.3). 뒤의 칸은 크기가 그대로라 PTY를 다시 맞추지 않고, inert라 입력을 받지 않는다.
+// 닫으면 보던 탭과 초점이 그대로 돌아온다. 닫힌 동안에는 타이머도 화면도 남기지 않는다.
 //  - 흐름(기본): 도는 파이프라인을 위에, 모든 작업의 최근 한 시간을 아래에. 줄 끝에서 바로 허용하거나 다시 시작한다.
 //  - 상태별: 세션 현황판을 그대로 담는다(agents-board.mjs).  - 실행 기록: 실행 목록을 그대로 담는다(orchestration.mjs).
 // 보이지 않으면 그리지 않는다. 시간 띠는 상태가 바뀔 때와 30초마다만 다시 그린다.
-/* global terminalItems, workAreaFor, attachWorkAreaTab, activateWorkAreaTab, panelTree, goToTerminal, leaves, orderedAreaTabs */
+/* global terminalItems, activateWorkAreaTab, panelTree, goToTerminal, currentPane, leaves, orderedAreaTabs */
 import { stateName } from '../core/state-names.mjs';
 import { el, icon, morphChildren } from '../ui/morph.mjs';
-import { controlCounts, controlViews, longestWait, normalizeControlView, runBlocks, runTitle, runWhere, shownRuns, stepNote, stepState, stepTime, taskBlocks, timeTicks } from '../core/control-model.mjs';
+import { controlCounts, controlViews, flowIsQuiet, longestWait, normalizeControlView, runBlocks, runTitle, runWhere, shownRuns, stepNote, stepState, stepTime, taskBlocks, timeTicks } from '../core/control-model.mjs';
 import { spanText, statusOf } from '../core/side-model.mjs';
 import { stepsOf } from '../core/task-graph.mjs';
+import { runSummary, stepGlyph } from '../core/run-attention.mjs';
 import { formatEvidence } from '../agents/orchestrator.mjs';
 import { agentsBoardPart } from './agents-board.mjs';
 import { orchestrationPart } from './orchestration.mjs';
 
 const viewKey = 'hermit-control-view-v1';
 let tab = null, parts = null, body = null, head = null, frame = 0, ticker = 0;
+// 칸에서 마지막으로 초점을 가졌던 곳. 관제 단추를 눌러 열면 초점은 이미 단추에 있으므로 따로 기억한다.
+// 약한 참조로만 둔다. 직접 들고 있으면 닫은 터미널이 다음 포커스까지 메모리에 남는다.
+let workFocus = null;
+panelTree.addEventListener('focusin', event => { workFocus = new WeakRef(event.target); });
 let entries = new Map();
 const idleOpen = new Set();
 let stats = { renders: 0, lastMs: 0 };
 
 const side = () => window.hermitSidePanel;
-const isOpen = () => Boolean(tab?.workArea && panelTree.contains(tab.host));
-const isVisible = () => isOpen() && !document.hidden && !tab.host.hidden && tab.workArea.current === tab;
+const isOpen = () => Boolean(tab?.host.isConnected);
+const isVisible = () => isOpen() && !document.hidden;
 const allRuns = () => [...(window.hermitOrchestrator?.getRuns?.() ?? []).map(run => ({ run, dag: false })), ...(window.hermitDag?.getRuns?.() ?? []).map(run => ({ run, dag: true }))];
-const stateGlyph = state => window.hermitGlyphs?.stateIconSvg({ done: 'done', fail: 'failed', work: 'working', wait: 'waiting' }[state] ?? 'idle', { size: 12 }) ?? '';
+const glyphOf = state => window.hermitGlyphs?.stateIconSvg(state, { size: 12 }) ?? '';
 
 // ── 머리 ────────────────────────────────────────────────────────────────
 function headNodes(items) {
   const counts = controlCounts(items), names = window.hermitStateNames.STATE_NAMES;
   const wait = longestWait(items);
   if (wait) entries.set('longest', { item: wait.item });
-  const count = (state, label) => (counts[state] ? el('span', { class: 'ct-count', data: { state } }, stateGlyph({ waiting: 'wait', working: 'work', failed: 'fail' }[state]), `${label} ${counts[state]}`) : null);
+  const count = (state, label) => (counts[state] ? el('span', { class: 'ct-count', data: { state } }, glyphOf(state), `${label} ${counts[state]}`) : null);
   return [
     el('div', { class: 'ct-seg', role: 'group', 'aria-label': '관제 보기', data: { key: 'views' } }, controlViews.map(view => el('button', { data: { act: 'view', view: view.id }, 'aria-pressed': String(view.id === tab.controlView) }, view.title))),
-    el('div', { class: 'ct-counts', data: { key: 'counts' } }, count('waiting', '기다림'), count('working', names.working), count('failed', names.failed),
+    el('div', { class: 'ct-counts', data: { key: 'counts' } }, count('waiting', '기다림'), count('blocked', names.blocked), count('failed', names.failed), count('unconfirmed', names.unconfirmed), count('working', names.working),
       wait ? el('button', { class: 'ct-longest', data: { act: 'go', key: 'longest' }, title: '누르면 그 터미널로 갑니다' }, el('span', {}, '가장 오래 기다림'), el('strong', {}, side().title(wait.item)), spanText(Date.now() - wait.at)) : null),
     el('div', { class: 'ct-tools', data: { key: 'tools' } },
       el('button', { class: 'nx-btn primary', data: { act: 'compose' } }, icon('workflow'), '여러 단계로 시키기'),
-      el('button', { class: 'nx-icon', data: { act: 'compose-menu' }, title: '프리셋과 리드 계획', 'aria-label': '프리셋과 리드 계획', 'aria-haspopup': 'menu' }, icon('chevron-down')))
+      el('button', { class: 'nx-icon', data: { act: 'compose-menu' }, title: '프리셋과 리드 계획', 'aria-label': '프리셋과 리드 계획', 'aria-haspopup': 'menu' }, icon('chevron-down')),
+      el('button', { class: 'nx-icon', data: { act: 'close' }, title: '관제 닫기 (Esc)', 'aria-label': '관제 닫기' }, icon('close')))
   ];
 }
 
@@ -59,10 +67,10 @@ function stepCard(run, dag, steps, index, items) {
   const record = item ? side().runOf(item) : null;
   const note = stepNote(step, { previous: steps[index - 1] ?? null, gated: gateOf(run, dag, index), facts: { now: item ? side().nowText(item) : '', files: record?.files?.length ?? 0, verify: step.kind === 'verify' ? verifyText(raw) : '' } });
   const time = stepTime(step);
-  const words = { done: stateName('done'), fail: stateName('failed'), wait: '기다림' }[state] ?? '';
+  const words = { done: stateName('done'), fail: stateName('failed'), wait: step.blocked?.approval ? stateName('approval') : step.blocked?.input ? stateName('input') : stateName('blocked') }[state] ?? '';
   return el('button', { class: 'ct-step', data: { key, act: 'step', state }, disabled: !step.taskId, title: [step.title, note].filter(Boolean).join('\n') },
     el('span', { class: 'ct-step-head' }, step.kind === 'verify' ? icon('list-checks') : side().mark(step.provider, { size: 15 }), el('strong', {}, `${index + 1}. ${step.title}`),
-      state === 'idle' ? null : el('span', { class: 'ct-step-state' }, stateGlyph(state), [words, time].filter(Boolean).join(' '))),
+      state === 'idle' ? null : el('span', { class: 'ct-step-state' }, glyphOf(stepGlyph(step)), [words, time].filter(Boolean).join(' '))),
     el('span', { class: 'ct-step-note' }, note));
 }
 function runActions(run, dag) {
@@ -104,47 +112,46 @@ function laneNode(blocks, label) {
 }
 function rowEnd(item) {
   if (item.state === 'waiting') {
-    const buttons = window.hermitApprovalDock?.decisionButtons?.(item, { onSent: () => schedule() }) ?? [];
+    const buttons = window.hermitApprovals?.decisionButtons?.(item, { onSent: () => schedule() }) ?? [];
     for (const button of buttons) button.className = 'nx-btn ' + (button.classList.contains('primary') ? 'primary' : '');
-    if (buttons.length) return el('span', { class: 'ct-end', data: { live: `${item.id}:${side().runOf(item)?.waitSeq ?? ''}` } }, buttons);
+    if (buttons.length) return el('span', { class: 'ct-end', data: { live: `${item.id}:${side().runOf(item)?.waitSeq ?? ''}:${buttons.map(button => button.dataset.decision).join()}` } }, buttons);
     return el('span', { class: 'ct-end' }, el('button', { class: 'nx-btn', data: { act: 'go' } }, '답하기'));
   }
   if (item.state === 'failed' && side().canRestart(item)) return el('span', { class: 'ct-end' }, el('button', { class: 'nx-btn', data: { act: 'restart' } }, '다시 시작'));
   const state = statusOf(item), at = item.since;
-  return el('span', { class: 'ct-end', data: { state } }, state === 'idle' ? null : stateGlyph({ working: 'work', done: 'done', failed: 'fail' }[state]),
-    Number.isFinite(at) ? spanText(Date.now() - at, { ago: state !== 'working' }) : '');
+  return el('span', { class: 'ct-end', data: { state } }, state === 'idle' ? null : glyphOf(window.hermitGlyphs.glyphState(item)),
+    Number.isFinite(at) ? spanText(Date.now() - at, { ago: !['working', 'unconfirmed'].includes(state) }) : '');
 }
-function itemRow(item) {
+function itemRow(item, plain = false) {
   const key = 'row:' + item.id, name = side().title(item), now = side().nowText(item);
   entries.set(key, { item });
   const blocks = taskBlocks(side().runOf(item));
-  return el('div', { class: 'ct-row', role: 'listitem', data: { key, state: statusOf(item) } },
+  return el('div', { class: 'ct-row', role: 'listitem', data: { key, state: statusOf(item), plain: plain || null } },
     el('button', { class: 'ct-name', data: { act: 'go' }, title: [name, now !== name ? now : '', item.cwd].filter(Boolean).join('\n') }, side().mark(item.agent, { chat: Boolean(item.isChat) }), el('span', {}, el('strong', {}, name), now && now !== name ? el('small', {}, now) : null)),
-    laneNode(blocks, blocks.length ? `${name}의 최근 한 시간` : '최근 한 시간에 한 일이 없음'), rowEnd(item));
+    plain ? null : laneNode(blocks, blocks.length ? `${name}의 최근 한 시간` : '최근 한 시간에 한 일이 없음'), rowEnd(item));
 }
 function runRow({ run, dag }) {
   const key = 'flow:' + run.id;
   entries.set(key, { run, dag });
-  const steps = stepsOf(run), active = steps.find(step => ['work', 'wait', 'fail'].includes(stepState(step)));
-  const state = !active ? 'idle' : { work: 'working', wait: 'waiting', fail: 'failed' }[stepState(active)];
+  const { state, text, next } = runSummary(run);
   const started = run.startedAt ?? run.createdAt;
   return el('div', { class: 'ct-row', role: 'listitem', data: { key, state } },
-    el('button', { class: 'ct-name', data: { act: 'run-record' }, title: runTitle(run) }, icon('workflow'), el('span', {}, el('strong', {}, runTitle(run)), el('small', {}, active ? active.title : runWhere(run)))),
+    el('button', { class: 'ct-name', data: { act: 'run-record' }, title: [runTitle(run), text, next].filter(Boolean).join('\n') }, icon('workflow'), el('span', {}, el('strong', {}, runTitle(run)), el('small', {}, text))),
     laneNode(runBlocks(run), `${runTitle(run)}의 최근 한 시간`),
-    el('span', { class: 'ct-end', data: { state } }, active ? stateGlyph(stepState(active)) : null, Number.isFinite(started) ? spanText(Date.now() - started) : ''));
+    el('span', { class: 'ct-end', data: { state } }, state === 'idle' ? null : glyphOf(state), Number.isFinite(started) ? spanText(Date.now() - started) : ''));
 }
-function projectNodes(group, runs) {
+function projectNodes(group, runs, calm) {
   const owned = runs.filter(({ run }) => group.items.some(item => stepsOf(run).some(step => step.taskId === item.task?.id)));
   const inRun = new Set(owned.flatMap(({ run }) => stepsOf(run).map(step => step.taskId).filter(Boolean)));
   const items = group.items.filter(item => !inRun.has(item.task?.id));
-  const quiet = items.filter(item => statusOf(item) === 'idle' && !item.unseen && !taskBlocks(side().runOf(item)).length);
+  const quiet = calm ? [] : items.filter(item => statusOf(item) === 'idle' && !item.unseen && !taskBlocks(side().runOf(item)).length);
   const folded = quiet.length > 1 && !idleOpen.has(group.metaKey);
   const shown = folded ? items.filter(item => !quiet.includes(item)) : items;
   const branch = group.items.find(item => item.branch)?.branch ?? '';
   entries.set('proj:' + group.metaKey, { group });
   return [
     el('div', { class: 'ct-proj', data: { key: 'proj:' + group.metaKey } }, side().tile(group.metaKey, group.label), el('strong', {}, group.label), branch ? el('span', { class: 'ct-tag' }, icon('branch'), branch) : null, side().diffOf?.(group) ?? null),
-    ...owned.map(runRow), ...shown.map(itemRow),
+    ...owned.map(runRow), ...shown.map(item => itemRow(item, calm)),
     ...(quiet.length > 1 ? [el('button', { class: 'ct-idle', data: { key: 'idle:' + group.metaKey, act: 'idle', group: group.metaKey }, 'aria-expanded': String(!folded) }, icon('chevron'), `유휴 ${quiet.length}`)] : [])
   ];
 }
@@ -154,11 +161,13 @@ function flowNodes(items) {
   if (!groups.length && !runs.length) {
     return [el('div', { class: 'ct-empty', data: { key: 'empty' } }, el('strong', {}, '열린 작업이 없습니다'), el('p', {}, '작업을 열면 누가 일하고 누가 기다리는지 한 시간의 흐름으로 보입니다.'))];
   }
+  // S14: 한 시간 동안 아무 일도 없었으면 빈 시간축을 그리지 않고 쉬는 작업을 그대로 펼친다.
+  const calm = flowIsQuiet(items, runs, side().runOf);
   return [
     ...runs.map(entry => runCard(entry, items)),
-    el('section', { class: 'ct-board', data: { key: 'board' }, 'aria-label': '최근 한 시간' },
-      el('div', { class: 'ct-axis', 'aria-hidden': 'true', data: { key: 'axis' } }, el('span', {}, '최근 1시간'), el('span', { class: 'ct-ticks' }, timeTicks().map(tick => el('i', { style: `left:${tick.left}%` }, tick.label)), el('i', { class: 'ct-now' }, '지금'))),
-      el('div', { class: 'ct-rows', role: 'list', data: { key: 'rows' } }, groups.flatMap(group => projectNodes(group, runs))))
+    el('section', { class: 'ct-board', data: { key: 'board' }, 'aria-label': calm ? '쉬는 작업' : '최근 한 시간' },
+      calm ? el('p', { class: 'ct-calm', data: { key: 'axis' } }, '최근 한 시간 동안 한 일이 없습니다') : el('div', { class: 'ct-axis', 'aria-hidden': 'true', data: { key: 'axis' } }, el('span', {}, '최근 1시간'), el('span', { class: 'ct-ticks' }, timeTicks().map(tick => el('i', { style: `left:${tick.left}%` }, tick.label)), el('i', { class: 'ct-now' }, '지금'))),
+      el('div', { class: 'ct-rows', role: 'list', data: { key: 'rows' } }, groups.flatMap(group => projectNodes(group, runs, calm))))
   ];
 }
 
@@ -186,7 +195,6 @@ function setView(view) {
   render();
   if (tab.controlView === 'status') agentsBoardPart.render();
   if (tab.controlView === 'runs') orchestrationPart.render();
-  window.onWorkspaceLayoutChanged?.();
 }
 
 const acts = {
@@ -197,6 +205,7 @@ const acts = {
   dag: (button, entry) => window.hermitDagView?.show?.(entry.run.id),
   'run-record': (button, entry) => (entry.dag ? window.hermitDagView?.show?.(entry.run.id) : reveal(entry.run.id)),
   idle: button => { const { group } = button.dataset; if (idleOpen.has(group)) idleOpen.delete(group); else idleOpen.add(group); render(); },
+  close: () => close(),
   compose: () => window.openOrchestration({ compose: true }),
   'compose-menu': button => orchestrationPart.newRunMenu(button)
 };
@@ -208,41 +217,78 @@ function onClick(event) {
 }
 function reveal(runId) { setView('runs'); return window.hermitOrchestrationView?.reveal?.(runId); }
 
-function open({ view, area = workAreaFor(), saved } = {}) {
-  const wanted = normalizeControlView(view ?? saved?.view ?? localStorage.getItem(viewKey));
-  if (isOpen()) {
-    if (!saved) { activateWorkAreaTab(tab); setView(wanted); }
-    return tab;
+// saved: 예전 배치에 탭으로 저장된 관제. 다시 열지 않고 보던 보기만 이어받는다.
+function open({ view, saved } = {}) {
+  if (saved) {
+    if (!localStorage.getItem(viewKey)) localStorage.setItem(viewKey, normalizeControlView(saved.view));
+    return null;
   }
-  const host = el('section', { class: 'work-document control-room', 'aria-label': '관제' });
-  tab = { name: '관제', icon: 'activity', host, agentsBoard: true, control: true, controlView: wanted };
+  const wanted = normalizeControlView(view ?? localStorage.getItem(viewKey));
+  if (isOpen()) { setView(wanted); return tab; }
+  const host = el('section', { id: 'control-overlay', class: 'work-document control-room', role: 'dialog', 'aria-label': '관제', tabindex: '-1' });
+  tab = { name: '관제', host, overlay: true, controlView: wanted, shown: isVisible };
   head = el('header', { class: 'ct-head' });
   body = el('div', { class: 'ct-body' });
   parts = { flow: el('div', { class: 'ct-flow' }), board: agentsBoardPart.create(tab), runs: orchestrationPart.create(tab) };
   body.append(parts.flow, parts.board.host, parts.runs.host);
   host.append(head, body);
   host.addEventListener('click', onClick);
-  tab.onShow = () => setView(tab.controlView);
-  tab.onClose = () => { clearInterval(ticker); ticker = 0; parts.board.onClose?.(); parts.runs.onClose?.(); tab = parts = null; };
   ticker = setInterval(schedule, 30000);
-  attachWorkAreaTab(tab, area, !saved);
-  if (!saved) activateWorkAreaTab(tab);
+  // 뒤의 칸을 먼저 잠근 뒤 겹친다. 화면을 다시 배치하지 않으므로 터미널 크기는 그대로다.
+  panelTree.inert = true;
+  panelTree.after(host);
+  document.body.dataset.control = 'open';
   setView(wanted);
+  host.focus({ preventScroll: true });
+  document.dispatchEvent(new CustomEvent('hermit-control-change'));
   return tab;
 }
+// focus: 닫은 뒤 보던 곳으로 초점을 돌릴지. 다른 터미널로 옮겨 가며 닫을 때는 그쪽이 초점을 정한다.
+function close({ focus = true } = {}) {
+  if (!isOpen()) return false;
+  clearInterval(ticker);
+  ticker = 0;
+  parts.board.onClose?.();
+  parts.runs.onClose?.();
+  tab.host.remove();
+  tab = parts = head = body = null;
+  entries = new Map();
+  panelTree.inert = false;
+  delete document.body.dataset.control;
+  if (focus) {
+    const place = workFocus?.deref();
+    if (place?.isConnected && place.getClientRects().length) place.focus({ preventScroll: true });
+    else currentPane()?.terminal?.focus();
+  }
+  document.dispatchEvent(new CustomEvent('hermit-control-change'));
+  return true;
+}
+const toggle = () => (isOpen() ? close() : open());
 
-// 화면 구성을 바꾸면 열려 있던 것을 그 화면의 모양으로 다시 연다(옛 두 탭 ↔ 관제 하나).
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || !isOpen() || event.defaultPrevented || event.isComposing || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+  // 위에 뜬 창·메뉴와 글을 쓰던 칸의 Esc가 먼저다.
+  if (document.body.dataset.overlay || document.querySelector('dialog[open], :popover-open') || (event.target.matches?.('input, textarea') && event.target.value)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  close();
+}, true);
+
+// 화면 구성을 바꾸면 열려 있던 것을 그 화면의 모양으로 다시 연다(옛 두 탭 ↔ 겹친 관제 하나).
 document.addEventListener('hermit-ui-change', () => {
+  if (isOpen()) {
+    const runs = tab.controlView === 'runs';
+    close({ focus: false });
+    if (runs) window.openOrchestration(); else window.openAgentsBoard();
+    return;
+  }
+  if (!window.hermitUi?.isNext()) return;
   const found = leaves().flatMap(panel => orderedAreaTabs(panel.workArea)).filter(item => item.agentsBoard || item.orchestration);
   if (!found.length) return;
-  const { workArea: area } = found[0];
   const current = found.find(item => item.workArea?.current === item);
-  const runs = (current ?? found[0]).orchestration || (current ?? found[0]).controlView === 'runs';
-  const front = area.current;
   for (const item of found) { item.onClose?.(); window.removeWorkAreaTab(item); }
-  if (runs) window.openOrchestration({ area }); else window.openAgentsBoard(area);
-  if (!current && front?.workArea) activateWorkAreaTab(front);
+  if (current) open({ view: current.orchestration ? 'runs' : 'status' });
 });
 for (const name of ['hermit-pipeline-change', 'hermit-dag-change', 'hermit-session-update', 'hermit-agent-hook']) document.addEventListener(name, schedule);
 document.addEventListener('visibilitychange', schedule);
-window.hermitControl = { open, schedule, reveal, view: () => tab?.controlView ?? null, stats: () => stats };
+window.hermitControl = { open, close, toggle, isOpen, schedule, reveal, view: () => tab?.controlView ?? null, stats: () => stats };

@@ -1,6 +1,6 @@
 // E1: 에이전트 실행 줄(패인 아래 24px 상시 표시, 셸 패인에는 숨김, 설정에서 끄기 가능 T-D10).
 // 타이머 없이 hermit-session-update·훅·포커스 이벤트에만 반응하며, 숨은 패인은 다시 보일 때 한 번 그린다.
-import { formatShortTokens, permissionShortLabel } from '../core/composer-rules.mjs';
+import { permissionShortLabel } from '../core/composer-rules.mjs';
 import { STATE_NAMES, waitName } from '../core/state-names.mjs';
 import { toolActivity } from '../core/review-progress.mjs';
 import {
@@ -13,6 +13,9 @@ import {
   createModelPopoverController,
   openPermissionMenu
 } from './composer-bar.mjs';
+import { agoText, durationText } from '../core/time-format.mjs';
+import { formatStripContext, formatStripUsage } from '../core/session-format.mjs';
+export { formatMiniGauge, formatStripContext, formatStripUsage, formatStripUsd } from '../core/session-format.mjs';
 
 export const AGENT_STRIP_KEY = 'hermit-agent-strip-v1';
 export const AGENT_STRIP_COMPACT_KEY = 'hermit-agent-strip-compact-v1';
@@ -22,22 +25,6 @@ export const COMPACT_STRIP_PX = 640;
 export const NOISE_LABELS = new Set(['추론 미확인', '세션 기록 미지원', '활동 미확인']);
 export function isNoiseLabel(text) {
   return NOISE_LABELS.has(String(text ?? '').trim());
-}
-
-export function formatMiniGauge(pct, width = 5) {
-  if (!Number.isFinite(pct)) return '';
-  const w = Math.max(1, Math.round(width));
-  const clamped = Math.max(0, Math.min(100, pct));
-  const exact = (clamped / 100) * w;
-  let full = Math.floor(exact);
-  const rem = exact - full;
-  let partial = '';
-  if (full < w) {
-    if (rem >= 0.75) full += 1;
-    else if (rem >= 0.3) partial = '▓';
-  }
-  const empty = Math.max(0, w - full - (partial ? 1 : 0));
-  return '█'.repeat(full) + partial + '░'.repeat(empty);
 }
 
 export function formatElapsedShort(since, now = Date.now()) {
@@ -116,7 +103,7 @@ export function formatShellStripStatus(readiness) {
   let primaryKind = 'idle';
   if (readiness.phase === 'exited') { primary = '종료됨'; primaryKind = 'exited'; }
   else if (readiness.phase === 'running') { primary = '명령 실행 중'; primaryKind = 'running'; }
-  else if (readiness.phase === 'delayed') { primary = `첫 프롬프트 대기 ${(readiness.elapsedMs / 1000).toFixed(1)}초`; primaryKind = 'waiting'; }
+  else if (readiness.phase === 'delayed') { primary = '첫 프롬프트 대기 ' + durationText(readiness.elapsedMs); primaryKind = 'waiting'; }
   else if (readiness.phase === 'starting') { primary = '시작 중'; primaryKind = 'starting'; }
   else if (readiness.inputReady) { primary = '입력 가능'; primaryKind = 'ready'; }
   else { primary = '준비 확인 중'; primaryKind = 'unknown'; }
@@ -142,65 +129,17 @@ export function formatHudDetail({ provider = '', item = null, session = null, co
   parts.push('근거: ' + (SOURCE_LABELS[src] || src));
   const sigAt = item?.signalAt || item?.lastActivityAt || null;
   if (Number.isFinite(sigAt) && sigAt > 0) {
-    const sec = Math.max(0, Math.floor((now - sigAt) / 1000));
-    parts.push('최근 신호: ' + (sec < 60 ? `${sec}초 전` : `${Math.floor(sec / 60)}분 전`));
+    parts.push('최근 신호: ' + agoText(sigAt, now));
   } else {
     parts.push('최근 신호: 없음');
   }
   if (item?.since && Number.isFinite(item.since) && ['working', 'running', 'waiting'].includes(item.state)) {
-    const elapsedSec = Math.max(0, Math.floor((now - item.since) / 1000));
-    parts.push('경과: ' + (elapsedSec < 60 ? `${elapsedSec}초` : `${Math.floor(elapsedSec / 60)}분 ${elapsedSec % 60}초`));
+    parts.push('경과: ' + durationText(Math.max(0, now - item.since)));
   }
   parts.push('연결: ' + (connected ? '연결됨' : '연결 끊김'));
   if (!session?.effort) parts.push('추론 미확인');
   if (provider === 'agy') parts.push('세션 기록 미지원(터미널 CLI 전용)');
   return parts.join(' · ');
-}
-
-export function formatStripUsd(usd) {
-  if (!Number.isFinite(usd) || usd < 0) return '';
-  if (usd === 0) return '$0.00';
-  if (usd < 0.01) return '<$0.01';
-  return '$' + usd.toFixed(2);
-}
-
-export function formatStripContext(session) {
-  if (!session || !Number.isFinite(session.contextTokens)) return null;
-  const tokens = Math.max(0, Math.round(session.contextTokens));
-  const win = Number.isFinite(session.contextWindow) && session.contextWindow > 0 ? Math.round(session.contextWindow) : null;
-  const pct = win ? Math.min(100, Math.round((tokens / win) * 100)) : null;
-  const level = pct != null ? (pct >= 90 ? 'crit' : pct >= 80 ? 'warn' : 'ok') : 'ok';
-  const shortLabel = pct != null ? `${pct}%` : formatShortTokens(tokens);
-  const detailLabel = win ? `${formatShortTokens(tokens)}/${formatShortTokens(win)}` : '';
-  const title = win
-    ? `컨텍스트 ${pct}% (${tokens.toLocaleString()} / ${win.toLocaleString()}) · 클릭해 세션 정보 보기`
-    : `컨텍스트 ${tokens.toLocaleString()} 토큰 · 클릭해 세션 정보 보기`;
-  return { pct, gauge: formatMiniGauge(pct, 5), shortLabel, detailLabel, level, title };
-}
-
-export function formatStripUsage(provider, session) {
-  if (provider === 'agy') {
-    return {
-      text: '세션 기록 미지원',
-      muted: true,
-      hidden: true,
-      tooltip: 'agy는 로컬 세션 기록을 제공하지 않습니다'
-    };
-  }
-  if (!session || session.modelSource === 'screen') {
-    return { text: '', muted: true, tooltip: '' };
-  }
-  const parts = [];
-  if (Number.isFinite(session.turns) && session.turns >= 0) parts.push(`${Math.round(session.turns)}턴`);
-  if (Number.isFinite(session.input) && session.input >= 0) parts.push(`입력 ${formatShortTokens(session.input)}`);
-  if (Number.isFinite(session.output) && session.output >= 0) parts.push(`출력 ${formatShortTokens(session.output)}`);
-  const usd = formatStripUsd(session.estimatedCostUsd);
-  if (usd) parts.push(`≈${usd} 어림값`);
-  return {
-    text: parts.join(' · '),
-    muted: false,
-    tooltip: '구독 요금제와 무관 · 클릭해 세션 정보 보기'
-  };
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
@@ -229,74 +168,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   document.addEventListener('hermit-ui-change', () => { syncAll(); window.scheduleFit?.(); });
 
-  function resolveProvider(pane) {
-    if (!pane) return '';
-    const running = window.hermitTerminalConfig?.runningAgent?.(pane);
-    if (running) return running;
-    if (pane.agentState === 'returned' || pane.agentState === 'missing') return '';
-    if (pane.tab?.task?.provider && window.hermitAgents?.isAgent?.(pane.tab.task.provider)) return pane.tab.task.provider;
-    if (window.hermitAgents?.isAgent?.(pane.launcher)) return pane.launcher;
-    return '';
-  }
-
-  function applyConfigPatch(pane, patch) {
-    if (!pane || !patch) return;
-    const dock = window.hermitComposerDock;
-    if (window.hermitModelSwitch?.applyTerminalConfig && dock) {
-      window.hermitModelSwitch.applyTerminalConfig(pane, patch, {
-        sendToPane: dock.sendToPane,
-        queue: dock.queue,
-        sync: () => { syncPane(pane); dock.sync?.(); }
-      });
-      return;
-    }
-    const task = pane.tab?.task ?? null;
-    if (patch.model !== undefined) {
-      if (task) { task.model = patch.model; typeof persist === 'function' && persist(); }
-      else pane.nextModel = patch.model;
-    }
-    if (patch.effort !== undefined) {
-      if (task) { task.effort = patch.effort; typeof persist === 'function' && persist(); }
-      else pane.nextEffort = patch.effort;
-    }
-    if (patch.permission !== undefined) {
-      if (task) { task.permission = patch.permission; typeof persist === 'function' && persist(); }
-      else pane.nextPermission = patch.permission;
-    }
-    syncPane(pane);
-    dock?.sync?.();
-  }
-
-  function buildContext(pane) {
-    const provider = resolveProvider(pane);
-    const task = pane?.tab?.task ?? null;
-    const item = typeof paneItem === 'function' ? paneItem(pane) : null;
-    const session = pane ? (window.hermitSessions?.get?.(pane.id) ?? item?.session ?? null) : null;
-    return {
-      provider,
-      cwd: pane?.promptDirectory || pane?.cwd || '',
-      branch: item?.branch || '',
-      worktree: Boolean(task?.worktree),
-      model: task?.model ?? pane?.nextModel ?? null,
-      effort: task?.effort ?? pane?.nextEffort ?? null,
-      permission: task?.permission ?? pane?.nextPermission ?? pane?.launchPermission ?? 'default',
-      session,
-      pane,
-      item,
-      switchStatus: pane ? window.hermitModelSwitch?.statusOf?.(pane.id) ?? null : null
-    };
-  }
-
-  function openSessionPopoverFor(pane, anchor) {
-    const ctx = buildContext(pane);
-    window.hermitSessionPopover?.open?.({
-      anchor,
-      mode: 'terminal',
-      provider: ctx.provider || 'claude',
-      session: ctx.session,
-      sessionId: ctx.session?.sessionId || pane.session?.id || pane.tab?.task?.sessionId || null
-    });
-  }
+  const { resolveProvider, applyConfigPatch, buildContext, openSession: openSessionPopoverFor } = window.hermitAgentControls;
+  document.addEventListener('hermit-agent-config', event => syncPane(event.detail?.pane));
 
   function attach(pane) {
     if (!pane?.section || controllers.has(pane.id)) return controllers.get(pane?.id) ?? null;
@@ -534,7 +407,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           tgt.textContent = item.targets.join(', ');
           const meta = document.createElement('span');
           meta.className = 'agent-strip-drawer-meta';
-          meta.textContent = Number.isFinite(item.durationMs) ? `${(item.durationMs / 1000).toFixed(1)}초` : (item.isRequest ? '답을 기다림' : '');
+          meta.textContent = Number.isFinite(item.durationMs) ? durationText(item.durationMs, { precise: true }) : (item.isRequest ? '답을 기다림' : '');
           row.append(label, tgt, meta);
           list.append(row);
         }
@@ -958,13 +831,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     setEnabled,
     isCompactMode,
     setCompactMode,
-    formatStripContext,
-    buildContext,
-    applyConfigPatch,
-    openSession: openSessionPopoverFor,
-    openPermission: (pane, anchor, onSync) => openPermissionMenu({ anchorEl: anchor, mode: 'terminal', getContext: () => buildContext(pane), onConfigChange: patch => applyConfigPatch(pane, patch), onSync }),
-    formatStripUsage,
-    formatMiniGauge,
     formatElapsedShort,
     isNoiseLabel,
     effortTone,

@@ -3,6 +3,7 @@
 // 5시간·주간 한도는 상태 바에 이미 있으므로 넣지 않는다.
 import { formatShortTokens, formatSessionPopoverStats } from '../core/composer-rules.mjs';
 import { computeQuotaDelta } from './session-tracker.mjs';
+import { agoText, minutesText } from '../core/time-format.mjs';
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const pop = document.createElement('div');
@@ -15,25 +16,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   let openAnchor = null;
 
-  function formatAge(updatedAt) {
-    if (!Number.isFinite(updatedAt) || updatedAt <= 0) return '방금';
-    const sec = Math.max(0, Math.round((Date.now() - updatedAt) / 1000));
-    if (sec < 5) return '방금';
-    if (sec < 60) return `${sec}초 전`;
-    const min = Math.floor(sec / 60);
-    if (min < 60) return `${min}분 전`;
-    return `${Math.floor(min / 60)}시간 전`;
-  }
+  const formatAge = updatedAt => agoText(updatedAt) || '방금';
 
-  function formatElapsed(startedAt) {
-    if (!Number.isFinite(startedAt) || startedAt <= 0) return '';
-    const mins = Math.max(0, Math.floor((Date.now() - startedAt) / 60000));
-    if (mins < 1) return '1분 미만';
-    if (mins < 60) return `${mins}분`;
-    const h = Math.floor(mins / 60);
-    const m = mins % 60;
-    return m ? `${h}시간 ${m}분` : `${h}시간`;
-  }
+  const formatElapsed = startedAt => (startedAt > 0 ? minutesText(Math.max(0, Date.now() - startedAt)) : '');
 
   function close() {
     pop.hidden = true;

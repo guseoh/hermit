@@ -130,6 +130,7 @@ contextBridge.exposeInMainWorld('workbench', {
   dagNodeResume: spec => ipcRenderer.invoke('dag-node-resume', spec),
   dagNodeCheck: spec => ipcRenderer.invoke('dag-node-check', spec),
   dagNodeCommit: spec => ipcRenderer.invoke('dag-node-commit', spec),
+  dagGoalArtifacts: spec => ipcRenderer.invoke('dag-goal-artifacts', spec),
   dagIntegrate: spec => ipcRenderer.invoke('dag-integrate', spec),
   dagInspectMerge: spec => ipcRenderer.invoke('dag-inspect-merge', spec),
   dagMergeBase: spec => ipcRenderer.invoke('dag-merge-base', spec),
@@ -143,6 +144,7 @@ contextBridge.exposeInMainWorld('workbench', {
   writeState: values => ipcRenderer.invoke('state-write', values),
   flushState: values => ipcRenderer.sendSync('state-flush', values),
   scrollbackSave: (entries, keep) => ipcRenderer.sendSync('scrollback-save', entries, keep),
+  scrollbackSaveLater: (entries, keep) => ipcRenderer.invoke('scrollback-save-later', entries, keep),
   // T03: 작업 큐 권위 기록(동기). 성공 응답은 디스크 교체가 끝났다는 뜻이다.
   queueLoad: () => ipcRenderer.sendSync('queue-load'),
   queueSave: (state, expectedRevision) => ipcRenderer.sendSync('queue-save', state, expectedRevision),
@@ -249,6 +251,8 @@ contextBridge.exposeInMainWorld('workbench', {
   conversationDelete: id => ipcRenderer.invoke('conversation-delete', id),
   transcriptList: () => ipcRenderer.invoke('transcript-list'),
   transcriptRead: spec => ipcRenderer.invoke('transcript-read', spec),
+  knowledgeSearch: spec => ipcRenderer.invoke('knowledge-search', spec),
+  instructionTrace: spec => ipcRenderer.invoke('instruction-trace', spec),
   // ── Stage C 트랙 1 끝 ──
   // ── Stage C 트랙 2(worktree) ──
   worktreeSetupPreview: cwd => ipcRenderer.invoke('worktree-setup-preview', cwd),

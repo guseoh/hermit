@@ -2,8 +2,9 @@
 // topological levels preserving plan order, selected path highlight, observed timing & bottlenecks, and goal verdict.
 import { summarizeRunCost } from '../core/workflow-cost.mjs';
 import { executionPath, analyzeExecutionTiming } from '../core/execution-path.mjs';
-import { evaluateRunGoals } from '../core/goal-verification.mjs';
+import { goalsOf } from '../core/goal-verification.mjs';
 import { MAX_NODES } from '../core/dag.mjs';
+import { durationText } from '../core/time-format.mjs';
 
 // Pure layout & validation model for unit testing (1/4/12 nodes, >12 rejection, cycle safety, broken history).
 export function buildExecutionMapModel(run) {
@@ -65,7 +66,7 @@ export function buildExecutionMapModel(run) {
 
   const timing = analyzeExecutionTiming(nodes, { planOrder: order });
   const cost = summarizeRunCost(nodes.flatMap(n => n.history || []));
-  const goalEval = evaluateRunGoals(run);
+  const goalEval = goalsOf(run);
   const doneCount = nodes.filter(n => n.status === 'done' || n.status === 'skipped').length;
   const blockedCount = nodes.filter(n => n.status === 'blocked' || n.status === 'failed').length;
 
@@ -127,9 +128,9 @@ export function showExecutionMap(run, labels = {}, summary = n => n.status) {
   if (blockedCount) add(metrics, 'span', `차단·실패 ${blockedCount}`);
   add(metrics, 'span', `목표 · ${goalEval.label}`);
   add(metrics, 'span', path.ms
-    ? `최장 경로(${timing.label}) · ${path.ids.join(' → ')} · ${(path.ms / 1000).toFixed(1)}초`
+    ? `최장 경로(${timing.label}) · ${path.ids.join(' → ')} · ${durationText(path.ms, { precise: true })}`
     : '최장 경로(완료 시도 기준) · 기록 대기');
-  if (timing.wallClockMs > 0) add(metrics, 'span', `벽시계 경과 ${(timing.wallClockMs / 1000).toFixed(1)}초 · 작업량 합 ${(timing.totalWorkMs / 1000).toFixed(1)}초`);
+  if (timing.wallClockMs > 0) add(metrics, 'span', `벽시계 경과 ${durationText(timing.wallClockMs, { precise: true })} · 작업량 합 ${durationText(timing.totalWorkMs, { precise: true })}`);
   if (timing.unknownCount > 0) add(metrics, 'span', `시각 미확인 ${timing.unknownCount}건`);
   const costParts = [];
   if (cost.billedUsd > 0) costParts.push(`실청구 $${cost.billedUsd.toFixed(4)}`);
@@ -139,7 +140,7 @@ export function showExecutionMap(run, labels = {}, summary = n => n.status) {
   if (costParts.length) add(metrics, 'span', `비용 · ${costParts.join(' · ')}`);
   if (timing.bottlenecks.length) {
     const top = timing.bottlenecks[0];
-    add(metrics, 'span', `병목 · ${top.title} (${top.cause} ${(top.waitMs / 1000).toFixed(1)}초 · ${top.action})`);
+    add(metrics, 'span', `병목 · ${top.title} (${top.cause} ${durationText(top.waitMs, { precise: true })} · ${top.action})`);
   }
 
   const controls = add(dialog, 'div', '', 'exec-map-controls');
@@ -201,7 +202,7 @@ export function showExecutionMap(run, labels = {}, summary = n => n.status) {
     if (n.verify) add(detail, 'div', (n.verify.required ? '필수' : '선택') + ' 검사 · ' + n.verify.profile + ' · ' + (n.verifyResult?.verdict || '기록 없음'));
     const nm = timing.nodeMetrics[n.id];
     if (nm) {
-      add(detail, 'div', `작업 ${(nm.workMs / 1000).toFixed(1)}초 · 슬롯 대기 ${(nm.slotWaitMs / 1000).toFixed(1)}초 · 검증 ${(nm.verifyMs / 1000).toFixed(1)}초`);
+      add(detail, 'div', `작업 ${durationText(nm.workMs, { precise: true })} · 슬롯 대기 ${durationText(nm.slotWaitMs, { precise: true })} · 검증 ${durationText(nm.verifyMs, { precise: true })}`);
     }
     const nCost = summarizeRunCost(n.history || []);
     if (n.history?.length) {

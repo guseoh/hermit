@@ -28,6 +28,7 @@ const classes = {
   'main/local-api.cjs': { kind: 'external', reason: 'hermit focus -Open이 Hermit 창을 detached로 띄운다(CLI 쪽 코드, 창 안에서는 부르지 않음)' },
   'main/agent-diagnose.cjs': { kind: 'bounded', reason: 'CLI 도움말·버전 조회(timeout)' },
   'main/agy-limits.cjs': { kind: 'bounded', reason: '한도 조회' },
+  'main/knowledge.cjs': { kind: 'bounded', reason: '참고 자료 폴더의 마지막 커밋 조회(timeout)' },
   'main/files.cjs': { kind: 'bounded', reason: 'git check-ignore·rg 검색(중단 가능, 결과 수 제한)' },
   'main/git-activity.cjs': { kind: 'bounded', reason: 'git 조회(timeout)' },
   'main/git-identity.cjs': { kind: 'bounded', reason: 'git 조회(timeout)' },

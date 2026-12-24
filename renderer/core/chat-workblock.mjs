@@ -1,5 +1,6 @@
 // U4-C: 채팅 작업 블록(도구 호출 단계 분류·요약·오류 끝 8줄·전달 상태) 순수 함수.
 // DOM 없이 node --test로 검증한다.
+import { durationText } from './time-format.mjs';
 
 export function classifyToolStep(tool) {
   const rawName = String(tool?.name ?? 'tool').trim();
@@ -50,7 +51,7 @@ function estimateEditDiff(input) {
 export function formatWorkBlockSummary(tools, { running = false, durationMs = 0 } = {}) {
   const list = Array.isArray(tools) ? tools : [];
   const count = list.length;
-  const secs = durationMs >= 1000 ? `${Math.max(1, Math.round(durationMs / 1000))}초` : (durationMs > 0 ? `${Math.round(durationMs)}ms` : '');
+  const secs = durationMs > 0 ? durationText(durationMs, { precise: true }) : '';
   if (running) {
     return ['작업 중', `${count}단계`, secs].filter(Boolean).join(' · ');
   }

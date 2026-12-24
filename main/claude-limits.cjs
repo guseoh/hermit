@@ -61,10 +61,16 @@ function parseWindow(entry) {
 function createClaudeLimitsFetcher({ configDir = undefined, endpoint = DEFAULT_ENDPOINT, fetchImpl = globalThis.fetch, timeoutMs = TIMEOUT_MS } = {}) {
   let backoffUntil = 0;
   let lastResult = null;
+  let failedAt = null;
+  let lastGood = null; // 마지막으로 성공한 조회. 잠깐 막히거나 실패해도 그 값과 그 시각을 그대로 보인다(F6).
+  // 새 값을 못 받았을 때: 지난 성공 값이 있으면 그 시각째로 두고 까닭만 붙인다. 없으면 조회한 적 없는 것(0)으로 둔다.
+  const held = (plan, status, reason) => (lastGood ? { ...lastGood, plan: plan ?? lastGood.plan, heldReason: reason, failedAt, retryAt: backoffUntil || null }
+    : { provider: 'claude', plan, session: null, weekly: null, status, reason, updatedAt: 0, failedAt, retryAt: backoffUntil || null });
 
   async function fetchLimits({ now = Date.now() } = {}) {
     const creds = readCredentials(configDir);
     if (!creds?.accessToken) {
+      lastGood = null;
       lastResult = {
         provider: 'claude',
         plan: creds?.plan ?? null,
@@ -77,9 +83,7 @@ function createClaudeLimitsFetcher({ configDir = undefined, endpoint = DEFAULT_E
       return lastResult;
     }
 
-    if (now < backoffUntil && lastResult) {
-      return { ...lastResult, status: 'rate-limited', reason: '요청 제한(잠시 후 다시)', updatedAt: now };
-    }
+    if (now < backoffUntil) return held(creds.plan, 'rate-limited', '요청 제한(잠시 후 다시)');
 
     try {
       const response = await fetchImpl(endpoint, {
@@ -105,31 +109,14 @@ function createClaudeLimitsFetcher({ configDir = undefined, endpoint = DEFAULT_E
         return lastResult;
       }
 
+      if (!response.ok) failedAt = now;
       if (response.status === 429) {
         backoffUntil = now + RATE_LIMIT_BACKOFF_MS;
-        lastResult = {
-          provider: 'claude',
-          plan: creds.plan,
-          session: lastResult?.session ?? null,
-          weekly: lastResult?.weekly ?? null,
-          status: 'rate-limited',
-          reason: '요청 제한(잠시 후 다시)',
-          updatedAt: now
-        };
-        return lastResult;
+        return lastResult = held(creds.plan, 'rate-limited', '요청 제한(잠시 후 다시)');
       }
 
       if (!response.ok) {
-        lastResult = {
-          provider: 'claude',
-          plan: creds.plan,
-          session: null,
-          weekly: null,
-          status: 'failed',
-          reason: '조회 실패 (HTTP ' + response.status + ')',
-          updatedAt: now
-        };
-        return lastResult;
+        return lastResult = held(creds.plan, 'failed', '조회 실패 (HTTP ' + response.status + ')');
       }
 
       const body = await response.json();
@@ -158,18 +145,11 @@ function createClaudeLimitsFetcher({ configDir = undefined, endpoint = DEFAULT_E
         reason: '',
         updatedAt: now
       };
+      lastGood = lastResult;
       return lastResult;
     } catch {
-      lastResult = {
-        provider: 'claude',
-        plan: creds.plan,
-        session: null,
-        weekly: null,
-        status: 'failed',
-        reason: '조회 실패',
-        updatedAt: now
-      };
-      return lastResult;
+      failedAt = now;
+      return lastResult = held(creds.plan, 'failed', '조회 실패');
     }
   }
 

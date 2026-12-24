@@ -25,7 +25,8 @@ export function agentOutcome(signal) {
     if (reason) return failure(error || agentGoneMessage({ reason, exitCode }), 'gone', { gone: true });
     if (ok === false) return failure(error || (Number.isInteger(exitCode) && exitCode !== 0 ? agentGoneMessage({ exitCode }) : ''), 'failed');
     if (Number.isInteger(exitCode) && exitCode !== 0) return failure(agentGoneMessage({ exitCode }), 'gone', { gone: true });
-    return { ok: true, error: '', reason: 'done', gone: false };
+    // 결과를 주지 않은 실행기를 성공으로 치지 않는다(F12).
+    return ok === true ? { ok: true, error: '', reason: 'done', gone: false } : failure('실행 결과를 받지 못했습니다.', 'unknown');
   }
   return null;
 }

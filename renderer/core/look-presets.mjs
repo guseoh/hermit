@@ -34,6 +34,9 @@ export const lookPresets = Object.freeze([
     terminal: { scheme: 'vesper' } }
 ]);
 
+// 앞에 두는 룩. 나머지는 '다른 룩'으로 접어 둔다(v3 확정). 저장값은 그대로라 쓰던 룩이 바뀌지 않는다.
+export const mainLookIds = Object.freeze(['nacre', 'graphite']);
+
 export function findLookPreset(id) {
   return lookPresets.find(preset => preset.id === id) ?? null;
 }

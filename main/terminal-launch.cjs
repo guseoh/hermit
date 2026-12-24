@@ -1,12 +1,69 @@
 // 기본 Hermit 터미널(Windows PowerShell 5.1 + prompt.ps1)의 실행 인수와 환경. main(창)과 실행 서비스(CLI가 연 터미널, T24)가
-// 같은 모양으로 띄우도록 한 곳에 둔다. 모델·추론·권한·재개 같은 추가 인수는 부른 쪽이 덧붙인다.
+// 같은 모양으로 띄우도록 한 곳에 둔다. 에이전트 CLI에 붙는 인자(훅·상태줄·휠·모델·추론·권한·재개)도 agentArgs 한 곳에서 만들어,
+// PowerShell을 거치는 실행(prompt.ps1 -WorkbenchAgentArgs)과 직접 실행이 똑같은 인자를 쓴다.
+// prompt.ps1의 WorkbenchHookArgs는 사용자가 셸에서 직접 친 CLI에만 쓴다(같은 규칙인지 test/direct-launch.test.cjs가 비교한다).
+const fs = require('node:fs');
 const path = require('node:path');
+const agents = require('../agents.js');
+const { PERMISSIONS, cliValue } = require('./launch-permission.cjs');
 
 const BASIC_LAUNCHERS = Object.freeze(['shell', 'claude', 'codex', 'agy']);
 const defaultShell = () => path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const MODEL_RE = /^[A-Za-z0-9._:-]{1,64}$/;
+
+// 상태 알림(훅)·Status Studio·휠 인자. 훅 파이프가 있는 터미널에서만 붙인다. 작업 폴더·사용자 설정 파일은 건드리지 않는다.
+// 큰따옴표는 PowerShell 5.1이 외부 명령에 넘길 때 깨지므로 TOML 작은따옴표를 쓴다.
+function hookArgs(agent, { hookPipe = false, hookSettingsFile = null, statusDir = null, wheel = 'hermit', scriptDir = path.join(__dirname, '..') } = {}) {
+  if (!hookPipe) return [];
+  let studio = false;
+  if (statusDir) { try { studio = JSON.parse(fs.readFileSync(path.join(statusDir, agent + '.json'), 'utf8')).enabled === true; } catch {} }
+  if (agent === 'agy') return studio ? ['--settings', path.join(statusDir, 'agy-settings.json')] : [];
+  if (agent === 'claude') {
+    if (!hookSettingsFile) return [];
+    let settings = studio ? path.join(statusDir, 'claude-settings.json') : hookSettingsFile;
+    // 휠을 맞추는 터미널: 휠 가속을 끈 짝 파일(agent-hooks.cjs wheelSettingsFile)이 있으면 그것을 쓴다.
+    const paired = settings.replace(/\.json$/, '-wheel.json');
+    if (wheel === 'hermit' && fs.existsSync(paired)) settings = paired;
+    return ['--settings', settings];
+  }
+  if (agent !== 'codex') return [];
+  // Codex 휠은 기본이 칸마다 1줄이라 3줄로 맞춘다.
+  const args = wheel === 'hermit' ? ['-c', 'tui.mouse_scroll_speed=3'] : [];
+  if (studio) args.push('-c', "tui.status_line=['model-with-reasoning','context-used','total-input-tokens','total-output-tokens','git-branch','five-hour-limit','weekly-limit']");
+  const hook = path.join(scriptDir, 'agent-hook.ps1').replace(/\\/g, '/');
+  // TOML 작은따옴표 문자열은 작은따옴표를 담을 수 없다. 경로에 있으면 상태 알림 없이 실행한다.
+  if (!hook.includes("'")) args.push('-c', `notify=['powershell.exe','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File','${hook}','codex-turn']`);
+  return args;
+}
+
+// 다음 시작의 모델·추론·권한. 허용한 값만 붙이고 나머지는 버린다(명령 주입 차단).
+function launchArgs(agent, { model = null, effort = null, permission = null } = {}) {
+  const args = [];
+  const id = typeof model === 'string' && MODEL_RE.test(model) ? model : null;
+  const level = EFFORTS.includes(effort) || (agent === 'agy' && effort === 'none') ? effort : null;
+  const mode = PERMISSIONS.includes(permission) ? permission : null;
+  if (agent === 'codex') {
+    if (id) args.push('-m', id);
+    if (level) args.push('-c', 'model_reasoning_effort=' + level);
+    if (mode) args.push('--sandbox', cliValue(agent, mode));
+  } else if (agent === 'claude' || agent === 'agy') {
+    if (id) args.push('--model', id);
+    if (level) args.push('--effort', level);
+    if (mode && agent === 'claude') args.push('--permission-mode', mode);
+  }
+  return args;
+}
+
+// sessionId: 이어 열 대화. newSession이면 Claude가 그 ID로 새 대화를 연다(--session-id).
+function agentArgs(agent, { sessionId = null, newSession = false, ...options }) {
+  const resume = agents.resumeArgs(agent, sessionId);
+  return [...hookArgs(agent, options), ...launchArgs(agent, options), ...(newSession && agent === 'claude' && resume.length ? ['--session-id', sessionId] : resume)];
+}
+
 // launcher: shell | claude | codex | agy | claude-login. executable은 에이전트 CLI 경로(찾은 경우).
-function promptArgs({ launcher = 'shell', promptScript, hookSettingsFile = null, executable = null, noProfile = false }) {
+function promptArgs({ launcher = 'shell', promptScript, hookSettingsFile = null, executable = null, noProfile = false, agentArgs: cliArgs = [] }) {
   const login = launcher === 'claude-login';
   // 실행 정책이 Restricted/AllSigned여도 앱 스크립트(prompt.ps1)가 막히지 않게 이 프로세스에만 Bypass를 준다.
   const args = ['-NoLogo', '-ExecutionPolicy', 'Bypass'];
@@ -15,6 +72,8 @@ function promptArgs({ launcher = 'shell', promptScript, hookSettingsFile = null,
   args.push('-File', promptScript);
   if (launcher !== 'shell') args.push('-WorkbenchStartup', login ? 'claude' : launcher);
   if (launcher !== 'shell' && !login && executable) args.push('-WorkbenchExecutable', executable);
+  // 배열은 -File 인자로 그대로 넘기지 못한다. JSON을 base64로 싸서 넘긴다(공백·한글·따옴표 보존).
+  if (launcher !== 'shell' && !login && cliArgs.length) args.push('-WorkbenchAgentArgs', Buffer.from(JSON.stringify(cliArgs), 'utf8').toString('base64'));
   // 셸 터미널도 훅 정보를 받는다: prompt.ps1이 직접 친 claude·codex에 상태 알림을 붙인다.
   if (!login && hookSettingsFile) args.push('-WorkbenchHookSettings', hookSettingsFile);
   return args;
@@ -47,4 +106,7 @@ function terminalEnv({ id, cwd, promptTheme = 'sora', promptAccent = '', appThem
   };
 }
 
-module.exports = { promptArgs, terminalEnv, defaultShell, BASIC_LAUNCHERS };
+// 프로세스를 만들지 못한 것이 확실한 오류인가: node-pty가 띄우기 전에 던졌거나(notStarted), 실행 서비스가 PTY 생성 실패(failed)로 답했다.
+const notStarted = error => error?.notStarted === true || error?.code === 'failed';
+
+module.exports = { notStarted, promptArgs, agentArgs, terminalEnv, defaultShell, BASIC_LAUNCHERS };

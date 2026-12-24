@@ -11,7 +11,7 @@
 |현재 탭|selectTab / 패널 포커스 → syncSelectedTerminal → sidebar-row|비터미널 선택 시 입력 대상 해제|선택 100회|
 |링크|OSC 8 / WebLinks → activateWeb → open-link → 기본 앱|클릭 이벤트별 한 번, 취소 시 호출 없음|링크·외부 앱|
 |모델 목록|agent-capabilities / model-catalog → composer-bar|메뉴 닫기와 공급자 변경 시 늦은 응답 폐기|agent-capabilities, 9z1|
-|모델 적용|agent-strip / composer-dock → model-switch → spawn → WorkbenchLaunchArgs|실행 교체·취소·탭 종료 시 예약 폐기|9z8, model-switch|
+|모델 적용|agent-strip / composer-dock → model-switch → spawn → terminal-launch agentArgs|실행 교체·취소·탭 종료 시 예약 폐기|9z8, model-switch|
 |Git|changes-view → workspace 높이 배분 → patch-review|사라진 경로 선택 해제|대량 파일·작은 화면|
 |스크래치|메뉴 / 팔레트 → scratchNotes / dockTabs → 편집기 또는 셸|접기 시 유지, 저장 후 닫기, 셸 종료 시 PTY 정리|86, 97, 9l, zz|
 

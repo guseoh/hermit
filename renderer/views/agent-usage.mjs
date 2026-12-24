@@ -1,6 +1,7 @@
 // 에이전트 사용량 상태바 세그먼트 + 팝오버(renderer/views/agent-usage.mjs).
 // Codex(app-server 한도·planType), Claude(OAuth 5h/7d 한도 + 세부 화면의 로컬 기록), Antigravity(소진 감지).
 // 상태바 세그먼트를 누르면 그 에이전트의 탭이 열린다. '전체' 탭은 모든 에이전트를 한눈에 보여 준다.
+import { agoText } from '../core/time-format.mjs';
 export const prefsStorageKey = 'hermit-usage-prefs-v1';
 export const cacheStorageKey = 'hermit-usage-cache-v1';
 
@@ -156,14 +157,7 @@ export function formatResetClock(resetsAtSec, nowMs = Date.now()) {
   return at.toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric', weekday: 'short' }) + ' ' + time;
 }
 
-export function formatAgo(atMs, nowMs = Date.now()) {
-  if (!Number.isFinite(atMs) || atMs <= 0) return '';
-  const min = Math.floor(Math.max(0, nowMs - atMs) / 60000);
-  if (min < 1) return '방금';
-  if (min < 60) return `${min}분 전`;
-  const hours = Math.floor(min / 60);
-  return hours < 24 ? `${hours}시간 전` : `${Math.floor(hours / 24)}일 전`;
-}
+export const formatAgo = agoText;
 
 export function detectAgyQuotaExhausted(text) {
   if (typeof text !== 'string' || !text) return null;
@@ -189,6 +183,29 @@ export function createInitialLimitsState() {
   };
 }
 
+// 자동 갱신 예약(F6): 보일 때만 every마다 한 번. 가려진 동안 때가 지났으면 다시 보일 때 한 번만 조회한다.
+export function createRefreshSchedule({ every, refresh, visible, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
+  let last = null, timer = null;
+  function arm() {
+    if (timer != null) clearTimer(timer);
+    timer = setTimer(check, Math.max(0, last == null ? 0 : last + every - now()));
+  }
+  function check() {
+    timer = null;
+    if (!visible()) return; // 다시 보일 때 wake가 잇는다
+    if (last == null || now() - last >= every) { last = now(); refresh(); }
+    arm();
+  }
+  return { start: check, wake: check, stop: () => { if (timer != null) clearTimer(timer); timer = null; } };
+}
+
+// agy는 CLI를 통째로 띄워(약 140MB, 20~35초) 묻는다. 도는 agy가 없으면 값이 줄지 않으므로 드물게만 묻는다.
+// '오래된 값'으로 바뀌는 15분보다 짧게 둔다. 단추를 눌러 직접 고르면 늘 바로 묻는다.
+export const agyIdleEveryMs = 14 * 60 * 1000;
+export function dueProviders(providers, { now = Date.now(), agyAskedAt = 0, agyRunning = false } = {}) {
+  return providers.filter(provider => provider !== 'agy' || agyRunning || now - agyAskedAt >= agyIdleEveryMs);
+}
+
 export function mergeLimitsData(current, incoming) {
   const next = { ...current };
   if (!incoming || typeof incoming !== 'object') return next;
@@ -199,7 +216,11 @@ export function mergeLimitsData(current, incoming) {
     const incomingAt = Number(entry.updatedAt) || 0;
     const prevAt = Number(prev?.updatedAt) || 0;
     // 시작 직후 메인 프로세스의 초기 빈 상태(updatedAt=0)가 직전 캐시 값을 덮어쓰지 않게 지킨다.
-    if (incomingAt === 0 && prevAt > 0) continue;
+    // 요청 제한·조회 실패로 새 값이 없을 때도 지난 값과 그 시각을 두고 까닭만 붙인다.
+    if (incomingAt === 0 && prevAt > 0) {
+      if (prev.status === 'ok' && ['rate-limited', 'failed'].includes(entry.status)) next[provider] = { ...prev, heldReason: entry.reason };
+      continue;
+    }
     next[provider] = entry;
   }
   return next;
@@ -257,7 +278,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const pendingProviders = new Set();
   let claudeRefreshQueued = false;
   const isLoading = (target = 'all') => (target === 'all' ? pendingProviders.size > 0 : pendingProviders.has(target));
-  let hasAutoRefreshed = false;
   let view = 'all'; // 'all' | 'claude' | 'codex' | 'agy'
   let anchorSegment = null;
   let closedAt = 0;
@@ -680,7 +700,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     if (entry.updatedAt) {
       const fresh = freshness(entry.updatedAt);
-      addRow('마지막 조회', new Date(entry.updatedAt).toLocaleTimeString('ko-KR') + (fresh?.stale ? ' · 오래된 값' : ''));
+      addRow('마지막 조회', new Date(entry.updatedAt).toLocaleTimeString('ko-KR') + (fresh?.stale ? ' · 오래된 값' : '') + (entry.heldReason ? ' · ' + entry.heldReason : ''));
     }
     addRow('표시 방향', prefs.mode === 'remaining' ? '남은 비율(모든 에이전트 같음)' : '사용한 비율(모든 에이전트 같음)');
     addRow('출처', limitSources[provider]);
@@ -750,6 +770,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   };
 
   let testLocked = false;
+  let agyAskedAt = 0;
+  const agyRunning = () => typeof panes !== 'undefined' && [...panes.values()].some(pane => pane.running && !pane.exited && (window.hermitTerminalConfig?.runningAgent(pane) ?? pane.launcher) === 'agy');
   async function refresh(options) {
     const requested = Array.isArray(options?.providers) && options.providers.length
       ? options.providers.filter(p => PROVIDERS.includes(p))
@@ -757,6 +779,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const targets = requested.filter(p => !pendingProviders.has(p));
     if (!targets.length) return data;
     for (const p of targets) pendingProviders.add(p);
+    if (targets.includes('agy')) agyAskedAt = Date.now();
     if (targets.includes('agy') && options?.manual) agyExhausted = null;
     rerenderOpen();
     try {
@@ -848,16 +871,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   // 시작 직후 바로 조회해 상태바 사용량이 지체 없이 채워지게 한다(이전 4초 고정 지연 제거).
   // 시작 순간 창이 가려져(hidden) 건너뛴 경우에는 다시 보일 때 바로 조회한다.
-  function triggerInitialRefresh() {
-    if (hasAutoRefreshed || document.hidden || testLocked) return;
-    hasAutoRefreshed = true;
-    refresh();
-  }
-  setTimeout(triggerInitialRefresh, 150);
+  const autoRefresh = createRefreshSchedule({ every: 5 * 60 * 1000, visible: () => !document.hidden, refresh: () => { if (!testLocked) void refresh({ providers: dueProviders(PROVIDERS, { agyAskedAt, agyRunning: agyRunning() }) }); } });
+  setTimeout(autoRefresh.start, 150);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && !hasAutoRefreshed) triggerInitialRefresh();
+    if (document.hidden) return;
+    autoRefresh.wake();
+    renderStatusBar();
   });
-  setInterval(() => { if (!document.hidden && !testLocked) refresh(); }, 5 * 60 * 1000);
   // 남은 시간 표기("2h", "3분 전")가 낡지 않게 1분마다 다시 그린다.
   setInterval(() => { if (!document.hidden) { renderStatusBar(); rerenderOpen(); } }, 60 * 1000);
 

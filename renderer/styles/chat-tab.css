@@ -777,7 +777,7 @@
 .chat-code-block .line-add { background:color-mix(in srgb,var(--state-done) 15%,var(--canvas)); }
 .chat-code-block .line-del { background:color-mix(in srgb,var(--status-failed) 19%,var(--canvas)); }
 .chat-turn .chat-progress-label { display:flex; align-items:center; gap:8px; color:var(--agent-working); font-size:var(--text-xs); }
-.chat-progress-label::before { content:''; width:10px; height:10px; border:2px solid currentColor; border-right-color:transparent; border-radius:50%; animation:hermit-spin .85s linear infinite; }
+.chat-progress-label::before { content:''; width:10px; height:10px; border:2px solid currentColor; border-right-color:transparent; border-radius:50%; animation:hermit-spin .85s steps(10) infinite; }
 @media (prefers-reduced-motion:reduce) { .chat-progress-label::before { animation:none; } }
 .chat-draft-preview { margin:auto 0; }
 .chat-draft-preview strong { color:var(--muted-foreground); font-size:var(--text-sm); font-weight:500; }

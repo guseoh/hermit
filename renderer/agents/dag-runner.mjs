@@ -8,15 +8,20 @@ import {
   createDagRun, nextRunnable, applyNodeEvent, rerunNode, dependencyBranches, integrationBranches, dagProgress,
   normalizeNode, NODE_STATUSES, BLOCKED_REASONS, MAX_PARALLEL, addCliNode, addRepair
 } from '../core/dag.mjs';
-import { createAutoRepairState, normalizeRepairLimit, repairAfterFailure } from '../core/auto-repair.mjs';
+import { createAutoRepairState, normalizeRepairLimit, repairAfterFailure, repairStopText } from '../core/auto-repair.mjs';
+import { blockedInfo } from '../core/blocked-reasons.mjs';
+import { canDismiss, pruneDismissed, runDismissKey } from '../core/run-attention.mjs';
 import { outOfScope } from '../core/scope-glob.mjs';
+import { goalsAllowMerge, goalsOf, normalizeGoalEvidence, normalizeGoals } from '../core/goal-verification.mjs';
 import { attemptId } from '../core/ids.mjs';
 import { agentOutcome, nodeEndEvent } from '../core/step-end.mjs';
 import { buildContract, formatContract, contractRequest } from './handoff-contract.mjs';
+import { commands, ownerOf } from '../core/run-contract.mjs';
 import { resolveAssignment, assignmentLabel, blockedLabel, loadPolicy, noteExhaustedModel } from '../core/agent-policy.mjs';
 import { providerRemainingPercent } from './quota-watch.mjs';
 import { isValidPrUrl, defaultRunPrDraft } from '../core/issue-rules.mjs';
 import { noteLateResult, normalizeLateResults } from './verify-result.mjs';
+import { CHECK_REASONS, countText } from '../core/check-report.mjs';
 
 const FINISHED_RUN = ['completed', 'failed', 'aborted'];
 const RUN_STATUSES = ['running', 'blocked', 'integrating', 'completed', 'failed', 'aborted', 'interrupted'];
@@ -82,13 +87,13 @@ export function buildReceipt(run, node, { contract = null, startedAt = null, end
   };
 }
 
-const blockedText = node => ({
-  conflict: `충돌 · 파일 ${node.conflictFiles?.length ?? 0}개 · 직접 해결 필요`,
-  uncommitted: '커밋하지 않은 변경이 있음',
-  scope: `범위 밖 파일 ${node.scopeViolations?.length ?? 0}개`,
-  'provider-unavailable': node.error || '담당 CLI를 쓸 수 없음',
-  gate: '시작 승인 대기'
-})[node.blockedReason] ?? '막힘';
+const blockedText = node => blockedInfo(node).label;
+// 검증 결과는 무엇을 검사했는지(커밋·트리)까지 남겨야 다시 켠 뒤에도 낡은 통과를 가려낸다.
+const shaText = value => (shaPattern.test(value ?? '') ? value : null);
+const savedVerifyResult = raw => (raw && typeof raw === 'object' ? {
+  profile: text(raw.profile, 80), verdict: text(raw.verdict, 20), ...(Object.hasOwn(CHECK_REASONS, raw.reason ?? '') ? { reason: raw.reason } : {}), durationMs: Number(raw.durationMs) || null,
+  headSha: shaText(raw.headSha), treeHash: shaText(raw.treeHash), at: Number(raw.at) || null, stale: raw.stale === true, ...(raw.simulated === true ? { simulated: true } : {})
+} : null);
 
 // 왼쪽 줄·리드 보고의 한 줄.
 export function nodeSummaryLine(node) {
@@ -135,7 +140,7 @@ export function normalizeSavedDagRun(raw) {
       diffstat: item.diffstat && typeof item.diffstat === 'object' ? { add: item.diffstat.add | 0, del: item.diffstat.del | 0, files: item.diffstat.files | 0 } : null,
       conflictFiles: files(item.conflictFiles),
       scopeViolations: files(item.scopeViolations),
-      verifyResult: item.verifyResult && typeof item.verifyResult === 'object' ? { profile: text(item.verifyResult.profile, 80), verdict: text(item.verifyResult.verdict, 20), durationMs: Number(item.verifyResult.durationMs) || null } : null,
+      verifyResult: savedVerifyResult(item.verifyResult),
       assignment: item.assignment && typeof item.assignment === 'object' ? { ...item.assignment } : null,
       failedProviders: Array.isArray(item.failedProviders) ? item.failedProviders.filter(id => ['claude', 'codex', 'agy'].includes(id)).slice(0, 3) : [],
       error: text(item.error, 1000),
@@ -149,6 +154,7 @@ export function normalizeSavedDagRun(raw) {
     version: 3,
     kind: 'dag',
     id: raw.id,
+    owner: ownerOf(raw),
     commandVersion:Number.isSafeInteger(raw.commandVersion)?raw.commandVersion:0,
     commands: restoreCommands(raw.commands),
     goal: text(raw.goal, 2000),
@@ -161,10 +167,14 @@ export function normalizeSavedDagRun(raw) {
     autoAdvance: raw.autoAdvance !== false,
     integrate: raw.integrate !== false,
     ...(normalizeRepairLimit(raw.repairLimit) ? { repairLimit: normalizeRepairLimit(raw.repairLimit), repairState: createAutoRepairState(raw.repairState) } : {}),
+    // 목표를 잃으면 '목표 미설정'이 되어 병합이 열린다. 저장본의 목표와 그 근거를 그대로 이어 읽는다.
+    ...(normalizeGoals(raw.goals).goals.length ? { goals: normalizeGoals(raw.goals).goals } : {}),
+    ...(normalizeGoalEvidence(raw.goalEvidence) ? { goalEvidence: normalizeGoalEvidence(raw.goalEvidence) } : {}),
     order,
     levels: Array.isArray(raw.levels) ? raw.levels.map(level => (Array.isArray(level) ? level.filter(id => ids.has(id)) : [])) : [order],
     exclusive: Array.isArray(raw.exclusive) ? raw.exclusive.filter(pair => Array.isArray(pair) && pair.length === 2 && pair.every(id => ids.has(id))) : [],
     status: RUN_STATUSES.includes(raw.status) ? raw.status : 'interrupted',
+    ...(typeof raw.dismissed === 'string' ? { dismissed: raw.dismissed.slice(0, 120) } : {}),
     integration: raw.integration && typeof raw.integration === 'object' ? {
       status: ['ready', 'conflict', 'merged', 'kept', 'pr'].includes(raw.integration.status) ? raw.integration.status : 'ready',
       worktreeId: typeof raw.integration.worktreeId === 'string' ? raw.integration.worktreeId : null,
@@ -250,6 +260,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   function notify(record, { save = true } = {}) {
     record.run.updatedAt = Date.now();
+    pruneDismissed(record.run);
     // 같은 실행의 저장은 차례로 한다(run.json.tmp 이름 바꾸기가 겹치면 ENOENT). 지운 실행은 더 저장하지 않는다.
     if (save && api.pipelineSave && !record.removed) {
       const snapshot = structuredClone(record.run);
@@ -294,15 +305,18 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   // 검증이 실패한 노드에 고침 단계를 더한다(계획을 승인할 때 고른 횟수까지). 시작은 사용자가 승인한다.
   function autoRepair(record) {
-    if (record.removed || record.saveFailed || !record.run.repairLimit) return;
-    const done = repairAfterFailure(record.run);
-    if (!done) return;
+    if (record.removed || record.saveFailed || !record.run.repairLimit || !commands(record.run)) return;
+    // 함께 실패한 단계도 한도 안에서 차례로 본다. 한 번 본 실패는 표시해 두므로 되풀이하지 않는다.
+    const results = [];
+    for (let done; (done = repairAfterFailure(record.run));) results.push(done);
+    if (!results.length) return;
     notify(record);
-    if (done.action === 'repair-node-added') {
-      schedule(record);
+    if (results.some(done => done.action === 'repair-node-added')) schedule(record);
+    for (const done of results) {
+      if (done.action !== 'repair-node-added') { window.toast?.(repairStopText(done, record.run.repairLimit), { kind: 'warn', timeout: 8000 }); continue; }
       window.notifyEvent?.({ title: `'${done.title}' 검증 실패, 고침 단계를 더했습니다`, body: '시작하려면 승인하세요.', kind: 'warn', eventKey: `repair:${record.run.id}:${done.repairNodeId}`,
         action: { label: '보기', run: () => window.hermitDagView?.show?.(record.run.id) } });
-    } else window.toast?.(`'${done.title}' 검증이 또 실패해 더 고치지 않고 멈췄습니다. 직접 확인하세요.`, { kind: 'warn', timeout: 8000 });
+    }
   }
 
   function failNode(record, node, attempt, error) {
@@ -316,7 +330,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   function schedule(record) {
-    if (record.removed || record.saveFailed) return;
+    if (record.removed || record.saveFailed || !commands(record.run)) return; // 남이 지휘하는 실행의 단계는 시작하지 않는다
     const { run } = record;
     if (FINISHED_RUN.includes(run.status)) return;
     for (const id of nextRunnable(run)) {
@@ -425,17 +439,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         dispatch(record, { type:'verify-result', nodeId:node.id, attempt, verdict:'판정 불가', error:'필수 검증 프로필 누락 · ' + node.verify.profile });
         return;
       }
-      node.verifyResult = { profile: node.verify.profile, verdict: '건너뜀', durationMs: null };
-      dispatch(record, { type: 'verify-result', nodeId: node.id, attempt, verdict: '통과' });
+      dispatch(record, { type: 'verify-result', nodeId: node.id, attempt, verdict: '건너뜀' });
       return;
     }
     let result;
-    try { result = await api.verifyProfile(node.worktreePath, command); }
+    try { result = await api.verifyProfile(node.worktreePath, command, undefined, { needs: window.runProfileNeeds?.(record.run.cwd, command) }); }
     catch (error) { result = { result: '판정 불가', output: window.ipcMessage?.(error) ?? String(error?.message ?? error) }; }
     // D2: 그 사이 다시 실행한 노드면 지금 시도의 결과를 바꾸지 않고 이력에만 붙인다.
     if (node.attempt !== attempt || node.status!=='verifying' || record.run.status==='aborted') { noteLateResult(node, { attempt, attemptId: attemptId(record.run.id, node.id, attempt), verdict: result.result, at: Date.now() }); notify(record); return; }
-    node.verifyResult = { profile: node.verify.profile, verdict: result.result, durationMs: Number.isFinite(result.duration) ? result.duration : null };
-    dispatch(record, { type: 'verify-result', nodeId: node.id, attempt, verdict: result.result, error: result.result === '통과' ? '' : `${node.verify.profile}: ${result.result}\n${tail(result.output, 600)}` });
+    dispatch(record, { type: 'verify-result', nodeId: node.id, attempt, verdict: result.result, reason: result.reason, headSha: result.headAfter ?? undefined, treeHash: result.treeAfter ?? undefined, durationMs: result.duration, counts: result.counts,
+      error: result.result === '통과' ? '' : `${node.verify.profile}: ${[result.result, CHECK_REASONS[result.reason], countText(result.counts)].filter(Boolean).join(' · ')}\n${tail(result.output, 600)}` });
   }
 
   async function reportNode(record, node, attempt) {
@@ -476,6 +489,47 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         ? `'${shortGoal(run)}' 통합 중 '${result.conflictNode}' 결과에서 충돌했습니다. 통합 worktree에서 직접 해결하세요.`
         : `'${shortGoal(run)}' 노드를 모두 합쳤습니다(${result.branch}). 기준 브랜치에 병합하거나 PR을 만드세요.`, { kind: result.conflict ? 'warn' : 'info', timeout: 9000 });
     } finally { record.integrating = false; }
+    if (run.integration?.status === 'ready') await checkGoals(run.id);
+  }
+
+  // 계획에 적은 목표를 통합 결과에서 확인한다(설계 5.1). 등록한 프로필만 돌리고, 근거는 그때의 커밋에 묶는다.
+  async function checkGoals(runId) {
+    const record = recordOf(runId);
+    const { run } = record ?? {};
+    if (!run?.goals?.length || run.integration?.status !== 'ready' || record.checkingGoals) return null;
+    record.checkingGoals = true;
+    notify(record, { save: false });
+    try {
+      const { path: cwd, headSha } = run.integration;
+      const evidence = normalizeGoalEvidence(run.goalEvidence) ?? { at: 0, profileResults: {}, artifacts: {}, artifactsHead: null, manualReviews: {} };
+      for (const name of new Set(run.goals.filter(goal => goal.type === 'profilePassed').map(goal => goal.profile))) {
+        const command = profileCommand(run.cwd, name);
+        if (!command) { delete evidence.profileResults[name]; continue; }
+        let result;
+        try { result = await api.verifyProfile(cwd, command, undefined, { needs: window.runProfileNeeds?.(run.cwd, command) }); }
+        catch (error) { window.report?.(error); result = { result: '판정 불가', reason: 'not-run' }; }
+        evidence.profileResults[name] = { verdict: result.result, reason: result.reason ?? '', headSha: result.headAfter ?? null, treeHash: result.treeAfter ?? null, at: Date.now() };
+      }
+      const paths = run.goals.filter(goal => goal.type === 'artifactExists').map(goal => goal.path);
+      evidence.artifacts = paths.length ? await api.dagGoalArtifacts({ cwd, paths }) : {};
+      // 그 사이 다시 합쳤으면 이 근거는 지난 결과의 것이다.
+      if (record.removed || run.integration?.headSha !== headSha) return null;
+      run.goalEvidence = { ...evidence, artifactsHead: headSha, at: Date.now() };
+    } finally { record.checkingGoals = false; notify(record); }
+    const goals = goalsOf(run);
+    window.toast?.(`'${shortGoal(run)}' ${goals.label}`, { kind: goals.verdict === 'satisfied' ? 'info' : 'warn', timeout: 7000 });
+    return goals;
+  }
+  // 사람이 볼 목표: 지금 통합 결과를 보고 승인했다는 것까지 남긴다.
+  function approveGoal(runId, goalId) {
+    const record = recordOf(runId);
+    const { run } = record ?? {};
+    if (!run?.integration?.headSha || !run.goals?.some(goal => goal.id === goalId && goal.type === 'manualReview')) return false;
+    const evidence = normalizeGoalEvidence(run.goalEvidence) ?? normalizeGoalEvidence({});
+    evidence.manualReviews[goalId] = { approved: true, headSha: run.integration.headSha, at: Date.now() };
+    run.goalEvidence = evidence;
+    notify(record);
+    return true;
   }
 
   function newRecord(run, area) {
@@ -607,6 +661,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const record = recordOf(runId);
     const { run } = record ?? {};
     if (!run?.integration || run.integration.status !== 'ready') return { ok: false, reason: 'not-ready' };
+    // 목표가 남았거나, 확인한 뒤 통합 결과가 바뀌었으면 병합하지 않는다.
+    if (!goalsAllowMerge(run)) return { ok: false, reason: 'goals', label: goalsOf(run).label };
+    if (run.goals?.length) {
+      const now = await api.workEvidence(run.integration.path).catch(() => null);
+      if (now?.head !== run.integration.headSha) return { ok: false, reason: 'goals-stale' };
+    }
     const recover=()=>reconcileMerge(record,notify,spec=>api.dagInspectMerge(spec));
     if (run.commands?.some(c=>c.op==='merge' && c.state==='unknown'))
       return await recover() ?? {ok:false,reason:'unknown'};
@@ -805,8 +865,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     reassign,
     assignmentLabel,
     abortRun,
+    dismiss: runId => { const record = recordOf(runId); if (!record || !canDismiss(record.run)) return false; record.run.dismissed = runDismissKey(record.run); notify(record); return true; },
     addCliNode: addCliNodeTo,
     mergeIntoBase,
+    checkGoals,
+    approveGoal,
+    checkingGoals: runId => Boolean(recordOf(runId)?.checkingGoals),
     createRunPullRequest,
     keepBranch,
     removeRun,

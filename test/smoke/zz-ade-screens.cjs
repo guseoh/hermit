@@ -10,12 +10,12 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
     await evaluate(`openTaskSession(tasks.find(t => t.id === ${id})).then(() => true)`);
     await waitFor(() => seen('#side-next .sn-card'), 'side cards');
 
-    // 관제: 보기 셋이 모두 그려진다. 탭은 하나만 쓴다.
+    // 관제: 보기 셋이 모두 그려진다. 탭을 쓰지 않고 겹쳐 연다(v3 6.3).
     for (const view of ['flow', 'status', 'runs']) {
       await evaluate(`hermitControl.open({ view: '${view}' }); 0`);
       await waitFor(async () => (await evaluate('hermitControl.view()')) === view, 'control ' + view);
     }
-    assert.equal(await evaluate('allWorkAreaTabs().filter(tab => tab.controlView).length'), 1);
+    assert.deepEqual(await evaluate('[allWorkAreaTabs().filter(tab => tab.controlView).length, document.querySelectorAll("#control-overlay").length]'), [0, 1]);
     await evaluate(`hermitControl.open({ view: 'flow' }); 0`);
     await sleep(300);
     await shot('zz-ade-control');
@@ -47,10 +47,11 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
     await evaluate(`(() => { hermitTodos.edit(null, tasks.find(t => t.id === ${id}).cwd); const form = document.querySelector('.td-form'); form.querySelector('input').value = '할 일 시험'; form.querySelector('.primary').click(); return true; })()`);
     await waitFor(() => evaluate(`[...document.querySelectorAll('.sn-todo')].some(node => node.innerText.includes('할 일 시험'))`), 'todo row');
     await evaluate(`hermitProfiles.save({ name: '시험 템플릿', launcher: 'claude', prompt: '먼저 테스트.\\n\\n{할 일}' }); byId('nav-new-terminal').click(); 0`);
-    await waitFor(() => seen('#todo-menu'), 'template menu');
-    assert.match(await evaluate(`byId('todo-menu').innerText`), /시험 템플릿…[\s\S]*할 일 적기…/);
-    assert.equal(await evaluate(`byId('shell-launch-menu').innerText.includes('시험 템플릿')`), false);
-    await evaluate(`byId('new-tab-menu').hidePopover(); document.querySelector('.sn-todo').click(); 0`);
+    // 새 작업 창에서는 템플릿과 할 일이 워크플로 묶음에 나오고 셸에는 섞이지 않는다.
+    await waitFor(() => seen('#start-dialog'), 'start dialog');
+    assert.match(await evaluate(`document.querySelector('#start-dialog [data-group=flows]').innerText`), /시험 템플릿[\s\S]*할 일 적어 두기/);
+    assert.equal(await evaluate(`document.querySelector('#start-dialog [data-group=shells]').innerText.includes('시험 템플릿')`), false);
+    await evaluate(`document.getElementById('start-dialog').close(); document.querySelector('.sn-todo').click(); 0`);
     await waitFor(() => seen('.context-menu'), 'todo menu');
     const first = await evaluate(`[...document.querySelector('.context-menu').children].filter(node => node.tagName === 'BUTTON').map(node => node.innerText)`);
     assert.ok(first.length <= 12, JSON.stringify(first));
@@ -73,7 +74,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
     await shot('zz-ade-small');
   } finally {
     await evaluate(`(() => { hermitTodos.list().filter(todo => todo.title === '할 일 시험').forEach(todo => hermitTodos.remove(todo)); hermitProfiles.list().filter(profile => profile.name === '시험 템플릿').forEach(profile => hermitProfiles.remove(profile.id));
-      for (const tab of allWorkAreaTabs().filter(tab => tab.controlView)) closeWorkAreaItems([tab]); hermitUi.set(${JSON.stringify(was)}); return true; })()`).catch(() => {});
+      hermitControl.close(); hermitUi.set(${JSON.stringify(was)}); return true; })()`).catch(() => {});
     await command('Emulation.clearDeviceMetricsOverride').catch(() => {});
   }
 };

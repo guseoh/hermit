@@ -62,7 +62,7 @@ test('앱이 스크립트를 실행하는 PowerShell에는 -ExecutionPolicy Bypa
   const read = file => fs.readFileSync(path.join(root, file), 'utf8');
   // 터미널: 인자 배열을 만든 뒤 -File prompt.ps1을 붙인다(main과 실행 서비스가 같이 쓰는 main/terminal-launch.cjs).
   assert.match(read('main/terminal-launch.cjs'), /const args = \['-NoLogo', '-ExecutionPolicy', 'Bypass'\];/);
-  assert.match(read('main.cjs'), /require\('\.\/main\/terminal-launch\.cjs'\)\.promptArgs\(/);
+  assert.match(read('main.cjs'), /terminalLaunch\.promptArgs\(/);
   const { promptArgs } = require('../main/terminal-launch.cjs');
   for (const launcher of ['shell', 'claude', 'claude-login']) {
     const args = promptArgs({ launcher, promptScript: 'C:\\app\\prompt.ps1' });
@@ -171,26 +171,13 @@ test('agent-hook.ps1이 PowerShell 5.1에서 claude-notification stdin JSON을 �
   assert.equal(truncated.detail.length, 120);
 });
 
-test('U4-B prompt.ps1: -WorkbenchModel·-WorkbenchEffort를 검증해 Claude·Codex 시작 인자에만 붙인다', { skip: !windows && 'Windows PowerShell 5.1이 없습니다' }, () => {
-  const claudeOk = withFakeAgents(". .\\prompt.ps1 -WorkbenchStartup claude -WorkbenchModel 'opus' -WorkbenchEffort 'high'");
-  assert.match(claudeOk, /claude ARGS:--model opus --effort high/);
-
-  const codexOk = withFakeAgents(". .\\prompt.ps1 -WorkbenchStartup codex -WorkbenchModel 'gpt-5.4' -WorkbenchEffort 'high'");
-  assert.match(codexOk, /codex ARGS:-m gpt-5\.4 -c model_reasoning_effort=high/);
-
-  // 잘못된 모델·effort 값은 붙지 않는다(명령 주입 차단).
-  const bad = withFakeAgents(". .\\prompt.ps1 -WorkbenchStartup claude -WorkbenchModel 'opus; calc' -WorkbenchEffort 'ultra'");
-  const argLine = bad.replace(/\x1b\][^\x07]*\x07/g, '').split(/\r?\n/).find(l => l.includes('claude ARGS:'));
-  assert.equal(argLine.trim(), 'claude ARGS:', '잘못된 모델과 effort는 인자에 붙지 않는다');
-});
-
-test('U6-B prompt.ps1: -WorkbenchPermission은 허용 목록만 CLI별 인수로 바꾼다', { skip: !windows && 'Windows PowerShell 5.1이 없습니다' }, () => {
-  const argsOf = (output, agent) => output.replace(/\x1b\][^\x07]*\x07/g, '').split(/\r?\n/).find(l => l.includes(agent + ' ARGS:')).trim();
-  const start = (agent, permission) => withFakeAgents(". .\\prompt.ps1 -WorkbenchStartup " + agent + " -WorkbenchPermission '" + permission + "'");
-  assert.equal(argsOf(start('claude', 'plan'), 'claude'), 'claude ARGS:--permission-mode plan');
-  assert.equal(argsOf(start('codex', 'plan'), 'codex'), 'codex ARGS:--sandbox read-only');
-  assert.equal(argsOf(start('codex', 'acceptEdits'), 'codex'), 'codex ARGS:--sandbox workspace-write');
-  for (const bad of ['bypassPermissions', 'danger-full-access', 'plan; calc', 'PLAN', 'default']) {
-    assert.equal(argsOf(start('claude', bad), 'claude'), 'claude ARGS:', bad);
-  }
+// 인자는 main/terminal-launch.cjs가 만들고 prompt.ps1은 받은 그대로 넘긴다(규칙은 test/direct-launch.test.cjs).
+test('prompt.ps1 -WorkbenchAgentArgs: 앱이 만든 인자를 공백·한글·TOML 따옴표까지 그대로 CLI에 넘긴다', { skip: !windows && 'Windows PowerShell 5.1이 없습니다' }, () => {
+  const encode = args => Buffer.from(JSON.stringify(args), 'utf8').toString('base64');
+  const start = (agent, args) => withFakeAgents('. .\\prompt.ps1 -WorkbenchStartup ' + agent + (args ? " -WorkbenchAgentArgs '" + encode(args) + "'" : ''))
+    .replace(/\x1b\][^\x07]*\x07/g, '').split(/\r?\n/).find(l => l.includes(agent + ' ARGS:')).trim();
+  assert.equal(start('claude', ['--settings', 'C:\\내 폴더\\h.json', '--model', 'opus']), 'claude ARGS:--settings "C:\\내 폴더\\h.json" --model opus');
+  assert.equal(start('codex', ['-c', "notify=['a','b c']", 'resume', 't1']), 'codex ARGS:-c "notify=[\'a\',\'b c\']" resume t1');
+  assert.equal(start('claude', ['--help']), 'claude ARGS:--help', '하나짜리 배열도 배열로 읽는다');
+  assert.equal(start('claude'), 'claude ARGS:');
 });

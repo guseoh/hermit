@@ -29,7 +29,7 @@ export function canRestartResume({
   actions = null
 } = {}) {
   const p = String(provider ?? '').trim().toLowerCase();
-  if (!p || p === 'agy') return { ok: false, reason: p === 'agy' ? 'agy는 대화 재개를 지원하지 않습니다 · 새로 시작 + 인계 사용' : '에이전트 없음' };
+  if (!p) return { ok: false, reason: '에이전트 없음' };
   const resumeSpec = actions?.resume ?? null;
   if (resumeSpec && resumeSpec.method === 'none') {
     return { ok: false, reason: resumeSpec.reason || '대화 재개를 지원하지 않습니다' };
@@ -159,6 +159,12 @@ export function buildResumeCommandPreview({ provider, sessionId, model = null, e
     if (model) args.push('--model', model);
     if (effort) args.push('--effort', effort);
     if (permission && permission !== 'default') args.push('--permission-mode', permission);
+    return args.join(' ');
+  }
+  if (p === 'agy') {
+    const args = ['agy', '--conversation', shortId];
+    if (model) args.push('--model', model);
+    if (effort) args.push('--effort', effort);
     return args.join(' ');
   }
   return '';

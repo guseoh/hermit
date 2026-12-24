@@ -17,6 +17,7 @@ const fixtures = [
   { id: '22222222-2222-4222-8222-222222222222', name: 'Claude sample', provider: 'claude', cwd: path.join(profile, 'work') }
 ];
 fs.mkdirSync(fixtures[1].cwd);
+const NEXT = process.env.HERMIT_SMOKE_UI === 'next';
 // 시나리오 대부분은 이전 화면의 DOM을 본다. 새 화면은 zz-next-*가 켜서 보고, HERMIT_SMOKE_UI=next로 전체를 새 화면에서 돌려 볼 수도 있다.
 fs.writeFileSync(stateFile, JSON.stringify({ version: 1, values: {
   'hermit-ui-v1': process.env.HERMIT_SMOKE_UI ?? 'classic',
@@ -90,6 +91,19 @@ async function launch(extraArgs = []) {
   const viewport = /^(\d+)x(\d+)$/.exec(process.env.HERMIT_SMOKE_VIEWPORT ?? '');
   if (viewport) await command('Emulation.setDeviceMetricsOverride', { width: Number(viewport[1]), height: Number(viewport[2]), deviceScaleFactor: 0, mobile: false });
   await waitFor(() => evaluate('document.readyState === "complete" && typeof restoringLayout === "boolean" && !restoringLayout && sessionTabs.size >= 2'), 'workspace restoration');
+}
+
+// 명령이 답하지 않았을 때 무엇이 멈췄는지 가른다: 화면 스크립트, 그리기(프레임), 메인 프로세스(IPC).
+async function reportStall(name) {
+  const ask = async (label, expression) => {
+    const started = Date.now();
+    const answer = await Promise.race([evaluate(expression).catch(error => '오류 ' + String(error.message).slice(0, 80)), new Promise(resolve => setTimeout(() => resolve('무응답'), 5000))]);
+    console.log(`SMOKE-STALL ${name} ${label} ${Date.now() - started}ms ${JSON.stringify(answer)}`);
+  };
+  await ask('스크립트', '1 + 1');
+  await ask('프레임', 'new Promise(resolve => { requestAnimationFrame(() => resolve("그려짐")); setTimeout(() => resolve("프레임 없음"), 3000); })');
+  await ask('메인', 'Promise.race([api.home().then(() => "응답"), new Promise(resolve => setTimeout(() => resolve("IPC 없음"), 3000))])');
+  await ask('상태', '({ visible: document.visibilityState, focus: document.hasFocus(), panes: panes.size, webgl: [...panes.values()].filter(pane => pane.webgl).length, dialogs: document.querySelectorAll("dialog[open]").length })');
 }
 
 function command(method, params) {
@@ -183,7 +197,7 @@ async function run() {
   const [from, edge] = await evaluate('(() => {const tab = document.querySelector(".work-tab[data-task-id=\\"' + fixtures[1].id + '\\"] .work-tab-select").getBoundingClientRect();const panel = sessionTabs.get(tasks[1].id).workArea.panel.getBoundingClientRect();return [[tab.left+tab.width/2, tab.top+tab.height/2],[panel.right-10,panel.top+panel.height/2]]})()');
   await drag(from, edge);
   await waitFor(() => evaluate('document.querySelectorAll("#panel-tree .workspace-panel").length === 2'), 'dragged task tab into a split');
-  assert.deepEqual(await evaluate('(()=>{const bars=[...document.querySelectorAll("#panel-tree .pane-tabbar")].map(bar=>bar.getBoundingClientRect()); return [bars.length, new Set(bars.map(rect=>Math.round(rect.top))).size, new Set(bars.map(rect=>Math.round(rect.height))).size, Math.round(bars[0].height)];})()'), [2, 1, 1, 32], '탭 줄 높이 = 맨 위 줄(기본 밀도 32px)');
+  assert.deepEqual(await evaluate('(()=>{const bars=[...document.querySelectorAll("#panel-tree .pane-tabbar")].map(bar=>bar.getBoundingClientRect()); return [bars.length, new Set(bars.map(rect=>Math.round(rect.top))).size, new Set(bars.map(rect=>Math.round(rect.height))).size, Math.round(bars[0].height)];})()'), [2, 1, 1, NEXT ? 36 : 32], '탭 줄 높이 = 맨 위 줄(이전 화면 32px, 새 화면 36px)');
   await shot('split-tabbars');
   assert.equal(await evaluate('reviewCwd()'), fixtures[1].cwd);
   // 아래로 분할한 패널도 같은 높이의 탭바를 갖는다.
@@ -193,7 +207,8 @@ async function run() {
   // 탭 우클릭 메뉴(모든 탭 공통)와 가운데 클릭 닫기.
   await evaluate('(()=>{const tab=workAreaFor().current; showTabMenu(tab, 200, 120); return true;})()');
   assert.deepEqual(await evaluate('[...document.querySelector(".context-menu").querySelectorAll("button")].map(node=>node.textContent)'),
-    ['이름 변경', '같은 폴더에서 새 터미널', '오른쪽으로 분할해 옮기기', '아래로 분할해 옮기기', '스크래치로 내리기', '닫기', '다른 탭 닫기', '왼쪽 탭 닫기', '오른쪽 탭 닫기', '모두 닫기', '폴더 경로 복사', '탐색기에서 열기']);
+    NEXT ? ['이름 변경', '같은 폴더에서 새 터미널', '옮기기', '오른쪽으로 분할해 옮기기', '아래로 분할해 옮기기', '스크래치로 내리기', '폴더', '경로 복사', '탐색기에서 열기', '닫기Ctrl+Shift+W', '여러 탭 닫기', '다른 탭', '왼쪽 탭', '오른쪽 탭', '이 패널의 탭 모두', '모든 패널의 탭 모두']
+      : ['이름 변경', '같은 폴더에서 새 터미널', '오른쪽으로 분할해 옮기기', '아래로 분할해 옮기기', '스크래치로 내리기', '닫기', '다른 탭 닫기', '왼쪽 탭 닫기', '오른쪽 탭 닫기', '모두 닫기', '폴더 경로 복사', '탐색기에서 열기']);
   await evaluate('document.querySelector(".context-menu").hidePopover(); 0');
   await evaluate('(()=>{const row=[...document.querySelectorAll(".work-tab")].find(node=>node.workspaceTab===workAreaFor().current); row.querySelector(".work-tab-select").dispatchEvent(new MouseEvent("auxclick",{button:1,bubbles:true})); return true;})()');
   await waitFor(() => evaluate('document.querySelectorAll("#panel-tree .workspace-panel").length === 2'), 'middle click closes the tab and its empty panel');
@@ -220,7 +235,8 @@ async function run() {
 
   // 세션 현황판: 작업 영역의 탭으로 열리고, hook 상태별 칸에 카드가 놓이며 카드에서 터미널로 간다.
   await evaluate('focusWorkspacePanel(shellTab.workArea.panel); byId("show-agents").click(); 0');
-  assert.deepEqual(await evaluate('[workAreaFor().current?.agentsBoard, document.querySelectorAll(".agent-board-lane").length]'), [true, 5]);
+  // 새 화면의 현황판은 탭이 아니라 겹쳐 여는 관제의 '상태별'이다.
+  assert.deepEqual(await evaluate(NEXT ? '[hermitControl.view() === "status", document.querySelectorAll(".agent-board-lane").length]' : '[workAreaFor().current?.agentsBoard, document.querySelectorAll(".agent-board-lane").length]'), [true, 5]);
   await evaluate('(()=>{const state=runtime(tasks[1]); state.tuiState="waiting"; updateTaskStatus(tasks[1]); renderAgentsBoard(); return true;})()');
   const waitingCard = '[data-agent-lane=\\"waiting\\"] [data-task-id=\\"' + fixtures[1].id + '\\"]';
   assert.equal(await evaluate('[...document.querySelectorAll("' + waitingCard + ' .agent-board-actions button")].map(node=>node.textContent).join()'), '터미널에서 답하기');
@@ -236,7 +252,7 @@ async function run() {
   await launch();
   assert.equal(await evaluate('document.querySelectorAll("#panel-tree .workspace-panel").length'), 2);
   assert.equal(await evaluate('sessionTabs.get(tasks[1].id).workArea.panel !== sessionTabs.get(tasks[0].id).workArea.panel'), true);
-  assert.equal(await evaluate('[...document.querySelectorAll("#panel-tree .workspace-panel")].flatMap(panel=>[...panel.workArea.tabs]).filter(tab => tab.agentsBoard).length'), 1, 'agents board restored after restart');
+  assert.equal(await evaluate('[...document.querySelectorAll("#panel-tree .workspace-panel")].flatMap(panel=>[...panel.workArea.tabs]).filter(tab => tab.agentsBoard).length'), NEXT ? 0 : 1, 'agents board restored after restart');
   assert.equal(await evaluate('noteTabs.get("fixture-note").text'), sourceNote);
   await waitFor(() => evaluate('!!sessionTabs.get(tasks[1].id)?.activePane?.running'), 'visible task session started after restart');
 
@@ -319,24 +335,33 @@ async function run() {
   await evaluate('(()=>{localStorage.removeItem("workbench.diff-mode"); const tab=[...document.querySelectorAll("#panel-tree .workspace-panel")].flatMap(panel=>[...panel.workArea.tabs]).find(item=>item.host?.classList.contains("diff-tab")); if (tab) closeDocumentTab(tab); return true;})()');
 
   // 작업 이름: 첫 요청에서 이름을 만든다(이어받기·채팅 연결이 쓴다).
-  assert.equal(await evaluate('taskNameFromPrompt("## `로그인` 오류를   고쳐 줘\\n자세한 내용")'), '로그인 오류를 고쳐 줘');
-  assert.equal(await evaluate('taskNameFromPrompt("/plan " + "가나다라마 ".repeat(10))'), Array(6).fill('가나다라마').join(' ') + '…');
+  assert.equal(await evaluate('hermitWorkName.nameFromPrompt("## `로그인` 오류를   고쳐 줘\\n자세한 내용")'), '로그인 오류를 고쳐 줘');
+  assert.equal(await evaluate('hermitWorkName.nameFromPrompt("/plan " + "가나다라마 ".repeat(10))'), Array(6).fill('가나다라마').join(' ') + '…');
 
   // 터미널 열기: 왼쪽 패널의 +가 중앙 새 세션 런처를 열고, 상세 열기에서 도구·위치·폴더·worktree를 고른다.
   assert.equal(await evaluate('!!byId("task-dialog") || !!byId("nav-new-task")'), false);
-  await evaluate('byId("nav-new-terminal").click(); 0');
-  await waitFor(() => evaluate('byId("new-tab-menu").matches(":popover-open")'), 'new session launcher opened from the sidebar +');
-  await evaluate('byId("menu-launch-dialog").click(); 0');
-  await waitFor(() => evaluate('byId("launch-dialog").open'), 'launch dialog opened from the launcher');
-  assert.deepEqual(await evaluate('[[...byId("launch-kind").options].map(o => o.value), byId("launch-worktree").checked, byId("launch-worktree-note").hidden]'),
-    [['shell', 'codex', 'claude', 'agy'], false, true]);
-  await evaluate('byId("launch-worktree").checked = true; byId("launch-worktree").dispatchEvent(new Event("change")); 0');
-  assert.equal(await evaluate('byId("launch-worktree-note").hidden'), false);
-  await shot('launcher');
-  // worktree 없이 열기: 셸을 현재 패널의 새 탭으로 연다(이 탭이 앞에 남아 뒤 시나리오가 쓴다).
-  await evaluate('byId("launch-worktree").checked = false; byId("launch-worktree").dispatchEvent(new Event("change")); byId("launch-kind").value = "shell"; byId("launch-position").value = "tab"; 0');
   const panesBefore = await evaluate('panes.size');
-  await evaluate('byId("launch-dialog").querySelector("form").requestSubmit(); 0');
+  if (NEXT) {
+    // 새 화면의 +는 고르기와 시작을 한 창에 둔다(hermitStart). 셸을 골라 지금 패널의 새 탭으로 연다.
+    await evaluate('byId("nav-new-terminal").click(); 0');
+    await waitFor(() => evaluate('Boolean(byId("start-dialog")?.open)'), 'start dialog opened from the sidebar +');
+    await shot('launcher');
+    await evaluate('document.querySelector("#start-dialog [data-id^=\\"shell:\\"]").click(); document.querySelector("#start-dialog .sd-start").click(); 0');
+    await waitFor(() => evaluate('!byId("start-dialog").open'), 'start dialog closed');
+  } else {
+    await evaluate('byId("nav-new-terminal").click(); 0');
+    await waitFor(() => evaluate('byId("new-tab-menu").matches(":popover-open")'), 'new session launcher opened from the sidebar +');
+    await evaluate('byId("menu-launch-dialog").click(); 0');
+    await waitFor(() => evaluate('byId("launch-dialog").open'), 'launch dialog opened from the launcher');
+    assert.deepEqual(await evaluate('[[...byId("launch-kind").options].map(o => o.value), byId("launch-worktree").checked, byId("launch-worktree-note").hidden]'),
+      [['shell', 'codex', 'claude', 'agy'], false, true]);
+    await evaluate('byId("launch-worktree").checked = true; byId("launch-worktree").dispatchEvent(new Event("change")); 0');
+    assert.equal(await evaluate('byId("launch-worktree-note").hidden'), false);
+    await shot('launcher');
+    // worktree 없이 열기: 셸을 현재 패널의 새 탭으로 연다(이 탭이 앞에 남아 뒤 시나리오가 쓴다).
+    await evaluate('byId("launch-worktree").checked = false; byId("launch-worktree").dispatchEvent(new Event("change")); byId("launch-kind").value = "shell"; byId("launch-position").value = "tab"; 0');
+    await evaluate('byId("launch-dialog").querySelector("form").requestSubmit(); 0');
+  }
   await waitFor(() => evaluate('!byId("launch-dialog").open && panes.size === ' + panesBefore + ' + 1'), 'shell opened from the launch dialog');
   assert.deepEqual(await evaluate('[currentPane()?.launcher, !!currentPane()?.tab?.task]'), ['shell', false]);
 
@@ -376,16 +401,26 @@ async function run() {
   await waitFor(() => evaluate('byId("workbench-tools-dialog").open && byId("workbench-tools-title").textContent === "파일 빠른 열기"'), 'Ctrl+P quick open');
   await evaluate('byId("workbench-tools-dialog").close(); 0');
   // 기능별 시나리오(test/smoke/*.cjs): 이름순으로 같은 앱에서 이어서 돈다. 새 기능은 이 파일 대신 시나리오 파일을 더한다.
-  const scenarios = path.join(__dirname, 'smoke');
+  const scenarios = path.join(__dirname, 'smoke'), startUi = process.env.HERMIT_SMOKE_UI ?? 'classic';
+  let left = startUi;
   // HERMIT_SMOKE_ONLY=9d,9a: 이름이 그 접두어로 시작하는 시나리오만(본 흐름은 늘 돈다). core는 핵심 목록(smoke-core.cjs).
   for (const name of require('./smoke-core.cjs').selectScenarios(fs.existsSync(scenarios) ? fs.readdirSync(scenarios) : [], process.env.HERMIT_SMOKE_ONLY)) {
     // restart: 앱을 끄고 같은 프로필로 다시 띄운다(다시 열기 계약을 보는 시나리오용).
-    const scenario = () => require(path.join(scenarios, name))({ evaluate, command, waitFor, sleep, shot, assert, fs, path, fixtures, profile, errors, restart: async (extraArgs) => { await stop(); await launch(extraArgs); } });
+    const play = () => require(path.join(scenarios, name))({ evaluate, command, waitFor, sleep, shot, assert, fs, path, fixtures, profile, errors, restart: async (extraArgs) => { await stop(); await launch(extraArgs); } });
+    // 화면 구성을 바꾼 채 끝나면 뒤 시나리오가 모두 다른 화면에서 돌고도 통과로 적힌다. 되돌리고 실패로 친다.
+    const scenario = async () => {
+      try { await play(); }
+      finally { left = await evaluate(`(() => { const now = hermitUi.get(); hermitUi.set(${JSON.stringify(startUi)}); return now; })()`).catch(() => startUi); }
+      assert.equal(left, startUi, '시나리오가 화면 구성을 바꾼 채 끝났다');
+    };
     // HERMIT_SMOKE_KEEP_GOING=1: 실패한 시나리오를 적어 두고 다음 시나리오로 간다(실패 목록을 한 번에 모을 때). 앞 시나리오가 남긴 상태 때문에
     // 뒤 시나리오가 덩달아 실패할 수 있으니, 고친 뒤에는 기본 방식(첫 실패에서 멈춤)으로 다시 확인한다.
     if (!process.env.HERMIT_SMOKE_KEEP_GOING) { await scenario(); continue; }
     try { await scenario(); console.log('SMOKE-OK ' + name); }
-    catch (error) { failedScenarios.push(name); console.log('SMOKE-FAIL ' + name + ' :: ' + String(error?.message ?? error).split('\n')[0].slice(0, 300) + ' @ ' + (String(error?.stack ?? '').split('\n').find(line => /smoke[\\/]/.test(line)) ?? '').trim().replace(/^at /, '')); errors.length = 0; }
+    catch (error) { failedScenarios.push(name); console.log('SMOKE-FAIL ' + name + ' :: ' + String(error?.message ?? error).split('\n').map(line => line.trim()).filter(Boolean).join(' ').slice(0, 900) + ' @ ' + (String(error?.stack ?? '').split('\n').find(line => /smoke[\\/]/.test(line)) ?? '').trim().replace(/^at /, '')); errors.length = 0;
+      if (/timed out/i.test(String(error?.message))) await reportStall(name);
+      // 실패한 시나리오가 열어 둔 창이 남으면 뒤 시나리오가 모두 그 창 뒤에서 돌아 포커스가 막힌다. 닫고 넘어간다.
+      await evaluate('for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close(); 0').catch(() => {}); }
   }
   if (failedScenarios.length) throw new Error('실패한 시나리오 ' + failedScenarios.length + '개: ' + failedScenarios.join(', '));
   assert.deepEqual(errors, [], JSON.stringify(errors, null, 1));

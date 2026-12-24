@@ -7,6 +7,7 @@ import { loadPolicy } from '../core/agent-policy.mjs';
 import { createModelPopoverController } from './composer-bar.mjs';
 import { providerRemainingPercent } from '../agents/quota-watch.mjs';
 import { verifyResult, matchesCheckFilter, CHECK_FILTERS } from '../agents/verify-result.mjs';
+import { durationText } from '../core/time-format.mjs';
 const kindLabels = { agent: '에이전트', verify: '검증(실행 프로필)', parallel: '병렬(두 worktree)' };
 let tab = null;
 let renderFrame = 0;
@@ -34,7 +35,7 @@ function select(options, value) {
   return node;
 }
 
-const tabOpen = () => !!(tab?.embedded ?? tab)?.workArea && panelTree.contains(tab.host);
+const tabOpen = () => (tab?.embedded?.overlay ? tab.host.isConnected : !!(tab?.embedded ?? tab)?.workArea && panelTree.contains(tab.host));
 const profilesFor = cwd => {
   try { return (loadToolSettings('workbench-run-profiles-v1')[terminalFolderKey(cwd)] ?? []).filter(p => p?.command); }
   catch { return []; }
@@ -507,10 +508,7 @@ function composer() {
 // ── 실행 목록 ───────────────────────────────────────────────
 // 실행 타임라인(Phase 4): 단계 시작·완료·실패·승인 대기·고르기·끊김·중단을 시각·시작부터 지난 시간·걸린 시간과 함께.
 const openTimelines = new Set();
-function clock(ms) {
-  const seconds = Math.round(ms / 1000);
-  return seconds < 60 ? seconds + '초' : seconds < 3600 ? Math.floor(seconds / 60) + '분 ' + (seconds % 60) + '초' : Math.floor(seconds / 3600) + '시간 ' + Math.floor((seconds % 3600) / 60) + '분';
-}
+const clock = ms => durationText(ms);
 function timeline(run) {
   const rows = orchestrator().timeline?.(run) ?? [];
   if (!rows.length) return null;
@@ -866,6 +864,16 @@ function presetCard(titleText, description, content, onOpen, id) {
 }
 
 function welcome() {
+  // 새 화면: 여기에는 끝난 실행만 둔다. 순서(프리셋) 고르기와 설명은 여러 단계로 시키는 창에 있다(v3 6.3).
+  if (window.hermitUi?.isNext()) {
+    const empty = el('section', 'orch-runs orch-welcome');
+    const start = button('여러 단계로 시키기…', () => window.hermitCompose.open());
+    start.className = 'ghost orch-welcome-link';
+    const links = el('div', 'orch-welcome-links');
+    links.append(start);
+    empty.append(el('p', 'orch-welcome-text', '끝난 실행이 여기에 남습니다.'), links);
+    return empty;
+  }
   const box = el('section', 'orch-runs orch-welcome');
   box.append(el('p', 'orch-welcome-text', '여러 에이전트에게 단계를 나눠 맡기고, 단계 사이에서 승인하거나 검사합니다.'),
     el('p', 'orch-welcome-text', '리드 계획은 리드 에이전트가 작업 그래프를 짭니다.'));
@@ -983,7 +991,7 @@ function openOrchestration({ compose = false, cwd, presetId, area = workAreaFor(
   if (window.hermitUi?.isNext()) {
     // 새 화면: 새로 시키는 일은 어디서 열어도 같은 창이다.
     if (compose) return window.hermitCompose.open({ cwd, presetId, area });
-    return window.hermitControl.open({ view: 'runs', area, saved });
+    return window.hermitControl.open({ view: 'runs', saved });
   }
   if (compose) prepareCompose({ cwd, presetId });
   return openTab({ compose, area, saved });

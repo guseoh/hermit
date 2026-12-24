@@ -41,7 +41,8 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, profile }) 
   await evaluate('byId("launch-worktree").checked = false; byId("launch-worktree").dispatchEvent(new Event("change")); 0');
   await waitFor(() => evaluate('byId("task-worktree-setup").hidden'), 'summary hidden without worktree');
   await evaluate('byId("launch-worktree").checked = true; byId("launch-worktree").dispatchEvent(new Event("change")); byId("launch-kind").value = "shell"; byId("launch-dialog").querySelector("form").requestSubmit(); 0');
-  const found = await waitFor(() => evaluate('JSON.stringify(tasks.find(task => task.worktree && task.name.startsWith("wt-smoke · ")) ?? "")').then(value => value && value !== '""' && JSON.parse(value)), 'worktree task');
+  // 이름은 폴더 이름뿐이다. 에이전트는 이름이 아니라 표식으로 보인다(F9).
+  const found = await waitFor(() => evaluate('JSON.stringify(tasks.find(task => task.worktree?.root && task.name === "wt-smoke") ?? "")').then(value => value && value !== '""' && JSON.parse(value)), 'worktree task');
   await waitFor(() => evaluate('!byId("launch-dialog").open'), 'launch dialog closes after the worktree is created');
   const created = found.worktree;
   const N = JSON.stringify(found.name);

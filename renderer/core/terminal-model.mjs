@@ -7,6 +7,7 @@
 // 이 파일은 DOM 없이 node --test로 검사한다. 앱에서는 window.hermitTerminalModel로 쓴다.
 
 import { STATE_NAMES, waitName } from './state-names.mjs';
+import { compactAge } from './time-format.mjs';
 
 // 정렬 순서: 입력 대기 → 실패 → 완료(안 봄) → 작업 중 → 실행 중 → 시작 중 → 유휴(사용자 결정: 유휴 셸은 맨 아래).
 export const stateOrder = ['waiting', 'failed', 'done', 'working', 'running', 'starting', 'idle'];
@@ -353,15 +354,7 @@ export function nextAttention(items, currentId, direction = 1) {
 }
 
 // 짧은 시간: 방금, 5m, 3h, 2d, 6w.
-export function shortAge(time, now = Date.now()) {
-  if (!Number.isFinite(time)) return '';
-  const minutes = Math.max(0, Math.floor((now - time) / 60000));
-  if (minutes < 1) return '방금';
-  if (minutes < 60) return minutes + 'm';
-  if (minutes < 60 * 24) return Math.floor(minutes / 60) + 'h';
-  if (minutes < 60 * 24 * 14) return Math.floor(minutes / 1440) + 'd';
-  return Math.floor(minutes / 10080) + 'w';
-}
+export const shortAge = compactAge;
 
 
 if (typeof window !== 'undefined') {

@@ -16,7 +16,11 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, sleep }) =>
   // 좁은 창(CI 러너 1024px)에서는 출력이 접힌다. 접힌 줄(isWrapped)은 앞줄에 이어 붙여 논리 줄 단위로 찾는다.
   const has = text => `(() => { const b = panes.get(${JSON.stringify(shellPane)}).terminal.buffer.active; let all = ""; for (let i = Math.max(0, b.length - 80); i < b.length; i++) { const line = b.getLine(i); if (line) all += (line.isWrapped ? "" : "\\n") + line.translateToString(true); } return all.includes(${JSON.stringify(text)}); })()`;
   await evaluate(`api.input(${JSON.stringify(shellPane)}, "hermit status\\r").then(() => true)`);
-  await waitFor(() => evaluate(has('Hermit · 터미널')), 'hermit status inside Hermit terminal', 30000);
+  await waitFor(() => evaluate(has('Hermit · 터미널')), 'hermit status inside Hermit terminal', 30000).catch(async error => {
+    // 셸이 무엇을 하고 있었는지 남긴다.
+    error.message += ' ' + await evaluate(`(() => { const p = panes.get(${JSON.stringify(shellPane)}), b = p.terminal.buffer.active, out = []; for (let i = Math.max(0, b.length - 40); i < b.length; i++) out.push(b.getLine(i).translateToString(true)); return JSON.stringify({ atPrompt: p.atPrompt, running: p.running, cols: p.terminal.cols, out: out.filter(Boolean).slice(-12) }); })()`).catch(String);
+    throw error;
+  });
   // 목록에 이 터미널 ID가 보인다(출력이 다 올 때까지 기다린다). 실패하면 화면 끝을 보여 준다.
   await waitFor(() => evaluate(has('[' + shellPane.slice(0, 8) + ']')), 'own terminal id listed', 15000).catch(async error => {
     console.log(await evaluate(`(() => { const b = panes.get(${JSON.stringify(shellPane)}).terminal.buffer.active; const out = []; for (let i = Math.max(0, b.length - 25); i < b.length; i++) out.push(b.getLine(i)?.translateToString(true)); return out.join("\\n"); })()`));

@@ -1,10 +1,17 @@
 // 렌더러 1단계 모듈 묶음: renderer.js·panels.js·renderer/workspace/* 보다 먼저 실행된다.
 import '../core/state-names.mjs';
+import '../core/time-format.mjs';
+import '../core/check-report.mjs';
+import '../core/work-state.mjs';
+import '../core/run-attention.mjs';
+import '../core/work-ids.mjs';
+import '../core/work-name.mjs';
 import '../core/emblems.mjs';
 import '../core/icon-pack.mjs';
 import '../core/store.mjs';
 // 저장해 둔 화면 선택을 읽으므로 저장값을 되살린 뒤에 온다.
 import '../core/ui-mode.mjs';
+import '../core/optional-features.mjs';
 import '../core/space-meta.mjs';
 import '../core/panel-fit.mjs';
 import '../core/terminal-model.mjs';
@@ -21,6 +28,7 @@ import '../views/sidebar-cleanup.mjs';
 import '../views/sidebar-sparkline.mjs';
 import '../views/sidebar-row.mjs';
 import '../views/sidebar-activity.mjs';
+import '../views/work-groups.mjs';
 import '../views/side-panel.mjs';
 import '../views/session-tracker.mjs';
 import '../core/agent-actions.mjs';

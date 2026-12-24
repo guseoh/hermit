@@ -23,7 +23,7 @@ function copyMenu(pane, trigger) {
     copy('마지막 명령 출력', pane.records.at(-1)?.output),
     null,
     ['전체 선택', () => { pane.terminal.selectAll(); pane.terminal.focus(); }],
-    hermitAgents.isAgent(agentOf(pane)) && ['요청 초안…', () => window.hermitWorkspaceContext?.openDraftMenu?.(trigger)]
+    hermitAgents.isAgent(agentOf(pane)) && ['요청 초안…', () => window.hermitAreaView?.openDraftMenu?.(trigger)]
   ])];
 }
 
@@ -34,10 +34,19 @@ function openRightMenu(area, cwd) {
     ['웹 미리보기 탭', () => openPreviewPanel(area)]]];
 }
 
-function layoutMenu(area) {
+// + 옆 화살표와 같은 일을 ⋯에서도 한다. 좁은 칸에서도 종류를 고를 길이 남는다(S2).
+function newTabMenu(area, cwd, trigger) {
+  const profiles = window.hermitProfiles?.list().filter(profile => profile.available !== false) ?? [];
+  const entry = profile => [profile.name, () => openProfileTerminal(cwd || areaFolder(area), profile.id, area)];
+  return ['이 칸에 새 탭', [...profiles.filter(profile => !profile.agent).map(entry), null, ...profiles.filter(profile => profile.agent).map(entry), null,
+    ['다른 종류 고르기…', () => openNewTabMenu(trigger, area.panel)]]];
+}
+
+function layoutMenu(area, cwd) {
   const many = leaves().length > 1;
   const zoomed = document.body.classList.contains('panel-maximized') && area.panel.dataset.maximized;
   return ['분할과 배치', [
+    openRightMenu(area, cwd),
     ['오른쪽으로 분할', () => splitArea(area, 'right'), { key: 'panel.splitRight' }],
     ['아래로 분할', () => splitArea(area, 'down'), { key: 'panel.splitDown' }],
     [zoomed ? '최대화 풀기' : '이 패널 최대화', () => toggleMaximizedPanel(area.panel), !many],
@@ -83,7 +92,7 @@ function closeTabsMenu(item, area) {
 function chatView(tab) {
   if (!tab.setTui) return [];
   return [[tab.hermitTui ? '채팅 모양으로 보기' : '터미널 모양으로 보기', () => tab.setTui(!tab.hermitTui)],
-    [tab.host.querySelector('.chat-tab-header')?.hidden ? '대화 정보 헤더 보기' : '대화 정보 헤더 숨기기', () => window.hermitWorkspaceContext?.toggleChatHeader?.(tab)], null];
+    [tab.host.querySelector('.chat-tab-header')?.hidden ? '대화 정보 헤더 보기' : '대화 정보 헤더 숨기기', () => window.hermitAreaView?.toggleChatHeader?.(tab)], null];
 }
 
 export function panelEntries(area, trigger) {
@@ -96,8 +105,8 @@ export function panelEntries(area, trigger) {
     ...(tab?.isAgentChat ? chatView(tab) : []),
     ...(pane ? [flow.handoff, flow.queue, flow.history, ['결과 보기', () => { selectTab(tab, false); selectPane(pane); openReview('results'); }],
       agentTools(pane), null, copyMenu(pane, trigger)] : []),
-    openRightMenu(area, cwd),
-    layoutMenu(area),
+    newTabMenu(area, cwd, trigger),
+    layoutMenu(area, cwd),
     orchestrationMenu(area, cwd, flow.review),
     findMenu(area, pane),
     control.length ? ['외부 제어', control] : false,
@@ -167,6 +176,8 @@ export function rowEntries(item, labelElement) {
     pr.pullRequest && ['PR #' + pr.pullRequest.number + ' 열기', () => window.hermitReviewHeader.goPullRequest(task)],
     pr.prFeedback && ['PR 피드백을 터미널에 붙여넣기', () => sendPullRequestFeedback(task)],
     task && ['웹 채팅', [...(window.hermitChat?.chatMenuEntries(task) ?? []), ['클립보드의 채팅 주소 연결', () => window.hermitChat?.linkFromClipboard(task)]]],
+    window.hermitWorkGroups?.menu(item) ?? undefined,
+    window.hermitSessionSleep?.menu(item),
     task && ['정리', window.hermitTaskMeta?.organizeItems(task) ?? []],
     folderMenu(item.cwd),
     null,

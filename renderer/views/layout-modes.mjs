@@ -56,6 +56,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     if (current === 'mux') {
       document.body.classList.remove('diff-wide');
+      window.hermitControl?.close();
       const area = workAreaFor?.();
       if (area?.current?.agentsBoard) {
         const termTab = orderedAreaTabs(area).find(t => t.panes);
@@ -75,6 +76,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (typeof openReview === 'function') openReview('changes');
     } else if (current === 'deck') {
       document.body.classList.remove('diff-wide');
+      window.hermitControl?.close();
       const area = workAreaFor?.();
       if (area?.current?.agentsBoard) {
         const termTab = orderedAreaTabs(area).find(t => t.panes);

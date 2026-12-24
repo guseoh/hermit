@@ -13,6 +13,9 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => 
   assert.equal(await evaluate('byId("usage-button").querySelectorAll(".usage-agent").length'), 3, '기본은 세 에이전트 모두');
 
   // 요약 설정: 가장 부족한 에이전트 1개 + '+2' 배지(숨긴 에이전트 경고 전달), 클릭 시 전체 팝오버.
+  // 위험한 정도가 같으면 지금 보는 에이전트가 먼저다. 앞 시나리오가 에이전트 탭을 남겨도 같은 결과가 나오게 셸 탭을 보고 잰다.
+  await evaluate(`(async () => { const shell = [...panes.values()].find(p => p.launcher === 'shell' && p.running && p.tab?.workArea) ?? await newShellTab(undefined, workAreaFor());
+    activateWorkAreaTab(shell.tab); focusWorkspacePanel(shell.tab.workArea.panel); selectPane(shell, true); return true; })()`);
   await evaluate('window.hermitStatusbar.update({ compactUsage: true }); true');
   assert.equal(await evaluate('byId("usage-button").dataset.compact'), 'true', '요약 1개 설정');
   assert.equal(await evaluate('byId("usage-button").querySelector(".usage-agent").dataset.provider'), 'codex', '가장 부족한 에이전트');

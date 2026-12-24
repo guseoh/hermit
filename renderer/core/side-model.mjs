@@ -3,6 +3,10 @@
 //  - 지금 하는 일: 실행 기록의 마지막 도구에서 한 줄로 쓴다(없는 것을 지어내지 않는다).
 //  - 보기 셋(프로젝트·상태·최근), 찾기, 순서, 줄 높이 정하기.
 import { stateName, waitName } from './state-names.mjs';
+import { isDismissed } from './run-attention.mjs';
+import { spanText } from './time-format.mjs';
+import { nameFromPrompt } from './work-name.mjs';
+import { statusGroups, statusOf, workState } from './work-state.mjs';
 
 export const LANE_WINDOW_MS = 60 * 60 * 1000;
 const RANK = { idle: 0, work: 1, done: 2, wait: 3, fail: 4 };
@@ -54,15 +58,7 @@ export function laneText(segments) {
   return parts.length ? '최근 한 시간: ' + parts.join(' · ') : '';
 }
 
-// 40초 · 4분 · 2시간 · 3일. ago면 '전'을 붙인다.
-export function spanText(ms, { ago = false } = {}) {
-  if (!Number.isFinite(ms) || ms < 0) return '';
-  const seconds = Math.floor(ms / 1000);
-  if (seconds < 60) return ago ? '방금' : seconds < 10 ? '방금' : Math.floor(seconds / 10) * 10 + '초';
-  const minutes = Math.floor(seconds / 60);
-  const text = minutes < 60 ? minutes + '분' : minutes < 1440 ? Math.floor(minutes / 60) + '시간' : Math.floor(minutes / 1440) + '일';
-  return ago ? text + ' 전' : text;
-}
+export { spanText };
 
 /** @type {[RegExp, string][]} */
 const VERBS = [
@@ -94,6 +90,8 @@ export function askText(item, run = null) {
 
 export function nowText(item, run = null) {
   if (!item) return '';
+  const { reason } = workState(item);
+  if (reason) return reason;
   if (item.state === 'waiting') return askText(item, run);
   if (item.state === 'failed') return item.detectedSummary || (Number.isInteger(item.exitCode) && item.exitCode !== 0 ? `종료 코드 ${item.exitCode}` : item.text || stateName('failed'));
   if (item.agent === 'shell') return item.commandRunning?.text || (item.lastResult?.command ?? '');
@@ -108,11 +106,17 @@ export function nowText(item, run = null) {
 // 작업의 이름: 사람이 붙인 이름 → 보낸 요청의 첫 줄 → 원래 이름.
 export function rowTitle(item, run = null, label = value => value) {
   if (item.customName) return item.customName;
+  if (item.task?.named) return item.task.name;
   // 채팅 탭은 탭 이름이 곧 이름이다(목록의 겹침 풀이 이름은 도구 이름으로 줄어 있다).
   const plain = String((!item.isChat && item.resolvedName) || item.name || '').trim();
-  const generic = !plain || plain === label(item.agent) || /^(?:claude(?: code)?|codex(?: cli)?|antigravity|agy)(?: \d+)?$/i.test(plain);
-  if (generic && item.agent !== 'shell' && run?.prompt?.text) return run.prompt.text;
-  return plain || label(item.agent);
+  // 셸에서 띄운 에이전트의 탭은 폴더 이름("hermit 2")을 물려받는다. 무슨 일인지 말하지 않으므로 이름으로 치지 않는다(U03).
+  const bare = plain.replace(/ \d+$/, '').toLowerCase();
+  const folder = [item.project, String(item.cwd ?? '').split(/[\\/]/).filter(Boolean).at(-1)].some(name => name && (name.toLowerCase() === bare || name.toLowerCase() === plain.toLowerCase()));
+  const generic = !plain || folder || plain === label(item.agent) || /^(?:claude(?: code)?|codex(?: cli)?|antigravity|agy)(?: \d+)?$/i.test(plain);
+  // 첫 요청이 이름이다. 뒤에 시킨 일로 이름이 바뀌지 않는다. 1판 기록에는 첫 요청이 없어 마지막 요청을 쓴다.
+  const asked = nameFromPrompt(run?.firstPrompt ?? run?.prompt?.text);
+  if (generic && item.agent !== 'shell' && asked) return asked;
+  return (folder && item.agent !== 'shell' ? label(item.agent) : plain) || label(item.agent);
 }
 
 export function matches(item, run, query, label = value => value) {
@@ -138,17 +142,23 @@ export function moveKey(keys, key, target, after = false) {
   return rest;
 }
 
-export const statusGroups = [
-  { id: 'waiting', title: '기다림' }, { id: 'failed', title: '실패' }, { id: 'done', title: '완료' },
-  { id: 'working', title: '작업 중' }, { id: 'idle', title: '유휴' }
-];
-export const statusOf = item => (item.state === 'running' || item.state === 'starting' ? 'working' : statusGroups.some(group => group.id === item.state) ? item.state : 'idle');
+export { statusGroups, statusOf };
 
 // 사람이 필요한 순서. held(직전 묶음)가 있으면 그 자리를 지킨다: 마우스나 포커스가 목록에 있는 동안 줄이 달아나지 않게.
 export function groupByStatus(items, held = null) {
   const groups = statusGroups.map(group => ({ ...group, items: [] }));
   for (const item of items) groups.find(group => group.id === (held?.get(item.id) ?? statusOf(item))).items.push(item);
   return groups.filter(group => group.items.length);
+}
+
+// 닫은 작업의 시각(S10): 오늘은 시각만, 지난 날은 날짜까지, 해가 다르면 연도까지.
+export function recentStamp(at, now = Date.now()) {
+  if (!Number.isFinite(at) || at <= 0) return '';
+  const date = new Date(at), today = new Date(now), two = value => String(value).padStart(2, '0');
+  const clock = two(date.getHours()) + ':' + two(date.getMinutes());
+  if (date.toDateString() === today.toDateString()) return clock;
+  const day = two(date.getMonth() + 1) + '-' + two(date.getDate());
+  return date.getFullYear() === today.getFullYear() ? day + ' ' + clock : date.getFullYear() + '-' + day;
 }
 
 export function recentGroups(entries, now = Date.now()) {
@@ -163,8 +173,10 @@ export function recentGroups(entries, now = Date.now()) {
 }
 
 // 끝난 지 오래된 파이프라인(살아 있는 단계가 없다)은 유휴 묶음에 함께 접는다.
-export const RUN_SETTLED = ['completed', 'failed', 'aborted', 'interrupted'];
+// 승인을 기다리거나 막힌 실행, 아직 처리하지 않은 끊김은 아무리 오래돼도 접지 않는다(F3).
+export const RUN_SETTLED = ['completed', 'failed', 'aborted'];
 export function runSettled(run, items, now = Date.now(), keepMs = 30 * 60 * 1000) {
+  if (!RUN_SETTLED.includes(run.status) && !isDismissed(run)) return false;
   if (items.some(item => statusOf(item) !== 'idle' || item.unseen)) return false;
   return now - (run.endedAt || run.updatedAt || run.createdAt || 0) > keepMs;
 }
@@ -175,7 +187,9 @@ export function splitIdle(items, isCurrent) {
   return idle.length < 2 ? { shown: items, idle: [] } : { shown: items.filter(item => !idle.includes(item)), idle };
 }
 
-export const rowHeights = { selected: 80, normal: 49, plain: 33, dense: 33, stage: 33, idle: 28, head: 36, headTags: 52, gap: 8 };
+// 고른 줄은 담은 줄 수만큼만 높다(S5): 이름만 32px, 하는 일·작업 띠·정보 줄이 생길 때마다 는다.
+export const selectedShape = lines => 'selected' + Math.min(4, Math.max(1, lines));
+export const rowHeights = { selected1: 33, selected2: 49, selected3: 63, selected4: 80, normal: 49, plain: 33, dense: 33, stage: 33, idle: 28, head: 36, headTags: 52, gap: 8 };
 // 줄 높이를 자동으로 정한다(D5): 다 들어가면 보통, 모자라면 촘촘. 화면을 재지 않고 셈으로 정해 줄 높이가 오락가락하지 않는다.
 export function pickDensity(cards, available) {
   if (!(available > 0)) return 'normal';
@@ -189,5 +203,6 @@ export function normalizeSidePrefs(raw) {
   const list = input => (Array.isArray(input) ? input.filter(key => typeof key === 'string' && key.length <= 400).slice(0, 200) : []);
   const orders = {};
   for (const [key, keys] of Object.entries(value.rows && typeof value.rows === 'object' ? value.rows : {}).slice(0, 100)) { const kept = list(keys); if (kept.length) orders[key] = kept; }
-  return { view: sideViews.some(view => view.id === value.view) ? value.view : 'project', projects: list(value.projects), rows: orders };
+  // 분할 지도는 기본으로 보인다. 접은 것만 기억한다.
+  return { view: sideViews.some(view => view.id === value.view) ? value.view : 'project', projects: list(value.projects), rows: orders, ...(value.mapFolded === true ? { mapFolded: true } : {}) };
 }

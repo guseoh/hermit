@@ -28,6 +28,12 @@ function disposeAddon(addon) {
   try { gl?.getExtension('WEBGL_lose_context')?.loseContext(); } catch {}
 }
 
+// xterm은 렌더러를 바꿀 때 포커스 표시를 이어 주지 않는다. 포커스가 있는 터미널이면 커서가 비활성 모양으로 멈추므로 여기서 잇는다.
+function keepFocus(pane) {
+  const element = pane.terminal?.element;
+  if (element?.classList.contains('focus')) element.querySelector('.xterm-rows')?.classList.add('xterm-focus');
+}
+
 function useDom(pane, why) {
   pane.webglParked = false;
   pane.renderer = 'dom';
@@ -72,6 +78,7 @@ function attach(pane) {
     pane.webgl = null;
     disposeAddon(addon);
     useDom(pane, 'WebGL 컨텍스트를 잃음');
+    keepFocus(pane);
     try { pane.terminal.refresh(0, pane.terminal.rows - 1); } catch {}
     refit(pane);
   });
@@ -110,6 +117,7 @@ function detach(pane, why = '설정에서 끔') {
   pane.webgl = null;
   disposeAddon(addon);
   useDom(pane, why);
+  keepFocus(pane);
   try { pane.terminal.refresh(0, pane.terminal.rows - 1); } catch {}
   refit(pane);
 }

@@ -60,14 +60,14 @@
 .hermit-tui .tui-loader::before { content:''; display:inline-block; margin-right:7px; vertical-align:middle; }
 .hermit-tui[data-loading="spin"] .tui-loader::before {
   width:10px; height:10px; border:2px solid currentColor; border-right-color:transparent;
-  border-radius:50%; animation:tui-spin .85s linear infinite;
+  border-radius:50%; animation:tui-spin .85s steps(10) infinite;
 }
 .hermit-tui[data-loading="pulse"] .tui-loader::before {
-  width:8px; height:8px; background:currentColor; border-radius:50%; animation:tui-pulse .9s ease-in-out infinite alternate;
+  width:8px; height:8px; background:currentColor; border-radius:50%; animation:tui-pulse .9s steps(10) infinite alternate;
 }
 .hermit-tui[data-loading="bar"] .tui-loader::before {
   width:42px; height:4px; background:linear-gradient(90deg,transparent,currentColor,transparent) 0/200% 100%;
-  animation:tui-bar 1s linear infinite;
+  animation:tui-bar 1s steps(12) infinite;
 }
 @keyframes tui-spin { to { transform:rotate(1turn); } }
 @keyframes tui-pulse { to { opacity:.2; } }

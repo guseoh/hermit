@@ -34,7 +34,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, fixtures })
     // (앞 시나리오가 같은 저장소에 파일을 남길 수 있어 개수는 2 이상, 탭과 도구 줄이 같은지 본다.)
     const [tabCount, toolbar] = await evaluate('[byId("review-changes-count").textContent, byId("git-branch").textContent]');
     assert.ok(Number(tabCount) >= 2, tabCount);
-    assert.match(toolbar, new RegExp('^파일 ' + tabCount + '( |$)'));
+    assert.match(toolbar, new RegExp('^파일 ' + tabCount + '( |$|\\+)'));
     // 좁은 패널에서도 탭 글자를 줄이지 않는다(넘치면 가로로 넘긴다).
     const fits = await evaluate('[...document.querySelectorAll(".review-tabs button")].map(b => b.scrollWidth <= b.clientWidth + 1)');
     assert.ok(fits.length >= 6 && fits.every(Boolean), '탭 글자가 잘리지 않는다(활동은 실행 안에 있어 6칸): ' + JSON.stringify(fits));

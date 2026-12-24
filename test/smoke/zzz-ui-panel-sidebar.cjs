@@ -37,14 +37,15 @@ module.exports = async ({ evaluate, waitFor, shot, assert, sleep }) => {
       await waitFor(() => evaluate('leaves().length >= 2'), 'split right');
       await sleep(300);
     }
-    const edges = await evaluate(`leaves().map(l => { const b = getComputedStyle(l, '::before'); return { focused: l.dataset.focused === 'true', h: b.height, bg: b.backgroundColor, content: b.content }; })`);
+    const edges = await evaluate(`leaves().map(l => { const b = getComputedStyle(l, '::before'); return { attention: l.dataset.attention ?? '', focused: l.dataset.focused === 'true', h: b.height, bg: b.backgroundColor, content: b.content }; })`);
     const accent = await evaluate(`getComputedStyle(document.documentElement).getPropertyValue('--accent-1').trim()`);
     const toRgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(', ') + ')';
     const focused = edges.filter(e => e.focused);
     assert.equal(focused.length, 1, JSON.stringify(edges));
     assert.equal(focused[0].h, '2px', JSON.stringify(edges));
     assert.equal(focused[0].bg, toRgb(accent), JSON.stringify(edges));
-    for (const e of edges.filter(e => !e.focused)) assert.equal(e.content, 'none', JSON.stringify(edges));
+    // 포커스가 없는 패널의 선은 승인 대기·실패일 때만 있다(STYLEGUIDE '패인 상태').
+    for (const e of edges.filter(e => !e.focused)) assert.equal(e.content !== 'none', ['waiting', 'failed'].includes(e.attention), JSON.stringify(edges));
     await shot('zzz-ui-panel-focus-edge');
 
     // 사이드바 현재 줄 한 겹, 줄 글자 크기, Space 색 아이콘.
@@ -60,10 +61,10 @@ module.exports = async ({ evaluate, waitFor, shot, assert, sleep }) => {
     assert.ok(key, '현재 줄의 폴더를 찾아야 한다');
     {
       const prior = await evaluate(`JSON.stringify(hermitSpaceMeta.get(${JSON.stringify(key)}))`);
-      await evaluate(`hermitSpaceMeta.set(${JSON.stringify(key)}, { color: '#4ade80' }); renderSidebar(); true`);
+      await evaluate(`hermitSpaceMeta.set(${JSON.stringify(key)}, { color: '#4ade80' }); tasksSidebar(); true`);
       await waitFor(() => evaluate(`!!document.querySelector('#terminal-rows .agent-tile[data-tinted=true]')`), 'tinted row icon');
       await shot('zzz-ui-sidebar-tint');
-      await evaluate(`hermitSpaceMeta.set(${JSON.stringify(key)}, { color: ${prior === 'null' ? "''" : JSON.stringify(JSON.parse(prior).color ?? '')} }); renderSidebar(); true`);
+      await evaluate(`hermitSpaceMeta.set(${JSON.stringify(key)}, { color: ${prior === 'null' ? "''" : JSON.stringify(JSON.parse(prior).color ?? '')} }); tasksSidebar(); true`);
     }
 
     // 메뉴 열림 움직임: 켜면 hermit-pop-in, 끄면 없음. OS가 '애니메이션 효과 끄기'면 켜도 없어야 한다(이 PC가 그렇다).

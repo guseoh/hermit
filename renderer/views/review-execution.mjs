@@ -1,10 +1,12 @@
 import { linkedRuns, progressModel, signal, activityRows, directEdgeHighlight, levelLayout, diffMeterCounts } from '../core/review-progress.mjs';
 import { stateText } from './run-card.mjs';
 import { STATE_NAMES } from '../core/state-names.mjs';
+import { blockedInfo } from '../core/blocked-reasons.mjs';
 import { showExecutionMap } from './execution-map.mjs';
 import { nodeActions } from './dag-view.mjs';
 import { graphOf } from '../core/task-graph.mjs';
 import { answerBox, failureBox, handleRunAct, mergeBox, requestBox, workBox } from './run-panel.mjs';
+import { instructionBox } from './instruction-box.mjs';
 import { summarizeDiffTotals } from '../core/review-rules.mjs';
 import { morphChildren } from '../ui/morph.mjs';
 
@@ -133,14 +135,6 @@ function changes(cwd) {
   queueMicrotask(load);
   return box;
 }
-
-const BLOCKED_LABELS = {
-  gate: '단계 시작 승인 대기',
-  uncommitted: '커밋되지 않은 변경이 있어 대기 중',
-  scope: '허용된 수정 범위를 벗어남',
-  conflict: '병합 충돌 해결 필요',
-  'provider-unavailable': '담당 CLI를 사용할 수 없어 대기 중'
-};
 
 async function runDockNodeAction(run, node, actionId, anchor) {
   const api = window.hermitDag;
@@ -345,7 +339,7 @@ function draw(force = false) {
         card.append(top);
         const acts = el('div');
         acts.className = 'fleet-card-actions';
-        const decisions = window.hermitApprovalDock?.decisionButtons?.(it, { onSent: () => draw(true) }) ?? [];
+        const decisions = window.hermitApprovals?.decisionButtons?.(it, { onSent: () => draw(true) }) ?? [];
         acts.append(...decisions, action('이동', () => goToTerminal(it)));
         card.append(acts);
         waitSec.append(card);
@@ -510,7 +504,7 @@ function draw(force = false) {
   }
   if (!pane) {
     previous = null;
-    host.replaceChildren(el('p','열린 터미널이 없습니다. 새 세션을 열거나 목록에서 고르면 그 실행이 여기에 보입니다.'), action('세션 선택', () => openReview('agents')));
+    host.replaceChildren(el('p','열린 터미널이 없습니다. 새 작업을 열거나 목록에서 고르면 그 실행이 여기에 보입니다.'), action('세션 선택', () => openReview('agents')));
     return;
   }
   const item = paneItem(pane);
@@ -653,7 +647,7 @@ function draw(force = false) {
         detailHead.append(el('small', pad(stepIndex + 1) + ' / ' + pad(steps.length)));
       }
       body.append(detailHead);
-      const blockedText = n?.blockedReason ? (BLOCKED_LABELS[n.blockedReason] || n.blockedReason) : '';
+      const blockedText = n?.blockedReason ? blockedInfo(n).label : '';
       body.append(el('p', n?.summaryLine || blockedText || chosen.tip || chosen.detail));
       if (n?.verifyResult) body.append(el('p',n.verifyResult.profile + ' · ' + n.verifyResult.verdict));
       // V06.4: 시도 이력(이전 실패 근거와 현재 시도를 구분해 표시)
@@ -711,7 +705,7 @@ function draw(force = false) {
     );
     body.append(stateBox);
     if (item.state === 'waiting') {
-      const decisionBtns = window.hermitApprovalDock?.decisionButtons?.(item, { onSent: () => draw(true) }) ?? [];
+      const decisionBtns = window.hermitApprovals?.decisionButtons?.(item, { onSent: () => draw(true) }) ?? [];
       if (decisionBtns.length) {
         const approvalBox = el('section');
         approvalBox.className = 'progress-approval-box';
@@ -790,7 +784,7 @@ function drawRun({ pane, item, live, model, body, cwd, rows }) {
     if (folderBox.dataset.seen !== undefined && folderBox.dataset.seen !== seen) folderBox.querySelector('h3 button')?.click();
     folderBox.dataset.seen = seen;
   }
-  nodes.push(mergeBox(item, { stale: item.task ? window.hermitReviewHeader?.verificationStale(item.task) : false }));
+  nodes.push(mergeBox(item), instructionBox(item, () => draw(true)));
   if (!live?.prompt && !live?.tools?.length && !model) {
     const empty = el('p', item.agent === 'shell' ? '셸입니다. 실행한 명령은 결과 탭에 쌓입니다.' : item.agent === 'agy' ? '이 CLI는 대화 기록을 남기지 않아 요청과 도구를 보여 줄 수 없습니다.' : '터미널에 요청을 보내면 요청과 한 일이 여기에 보입니다.');
     empty.className = 'rp-empty';
@@ -823,6 +817,7 @@ function sync() {
   draw();
   timer = setInterval(draw, 1000);
 }
+document.addEventListener('hermit-features-change', () => draw(true));
 // B2: 패널이 접혀 있거나 다른 탭일 때도 마지막으로 고른 터미널을 기억해 둔다.
 document.addEventListener('hermit-selection', event => {
   const id = event.detail?.paneId;

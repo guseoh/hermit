@@ -131,6 +131,8 @@ test('리더는 요청을 함께 주고, 실행 기록은 상태를 바꾸지 �
     store.save();
     let saved = JSON.parse(fs.readFileSync(file, 'utf8'));
     assert.deepEqual([saved.version, saved.runs[0].prompt.text, 'tools' in saved.runs[0]], [2, '새 요청', false]);
+    assert.ok(run.edits.length, '고친 파일의 경로와 시각은 메모리에만 있다');
+    assert.equal('edits' in saved.runs[0], false);
     store.note('p', work, { keepText: false });
     store.save();
     assert.ok(!fs.readFileSync(file, 'utf8').includes('새 요청'), '저장을 끄면 파일에 없다');

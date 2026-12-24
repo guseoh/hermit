@@ -19,7 +19,7 @@ test('밝게의 상태색은 크롬 동기화와 상관없이 적용된다', () 
   const css = read('renderer/styles/tokens.css');
   const block = css.match(/:root\[data-theme=light\] \{\s*--state-working: #1d6fe2;[\s\S]*?\}/);
   assert.ok(block, ':root[data-theme=light] 블록에 밝은 상태색이 있다');
-  for (const v of ['--state-done: #15803d', '--state-waiting: #b45309', '--state-failed: #dc2626']) assert.ok(block[0].includes(v), v);
+  for (const v of ['--state-done: #15803d', '--state-waiting: #9f4a07', '--state-failed: #b91c1c']) assert.ok(block[0].includes(v), v);
   const notSync = css.match(/:root\[data-theme=light\]:not\(\[data-sync-chrome=true\]\) \{[\s\S]*?\n\}/);
   assert.ok(notSync && !/--state-(working|done|waiting|failed):/.test(notSync[0]), '동기화 제외 블록에는 상태색을 두지 않는다');
 });

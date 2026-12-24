@@ -1,4 +1,4 @@
-﻿param([ValidateSet('codex', 'claude', 'agy')][string]$WorkbenchStartup, [string]$WorkbenchExecutable, [string]$WorkbenchResumeId, [switch]$WorkbenchLogin, [switch]$WorkbenchNewSession, [string]$WorkbenchHookSettings, [string]$WorkbenchModel, [string]$WorkbenchEffort, [string]$WorkbenchPermission)
+﻿param([ValidateSet('codex', 'claude', 'agy')][string]$WorkbenchStartup, [string]$WorkbenchExecutable, [switch]$WorkbenchLogin, [string]$WorkbenchHookSettings, [string]$WorkbenchAgentArgs)
 
 # Windows PowerShell 5.1의 기본 콘솔 코드 페이지(949 등)를 UTF-8로 바꾼다.
 # git·codex 같은 외부 명령의 한글 출력과, 파이프로 외부 명령에 넘기는 한글이 깨지지 않게 한다.
@@ -22,31 +22,6 @@ $global:WorkbenchClaudeCommands = @('config', 'mcp', 'migrate-installer', 'setup
 # 에이전트 CLI에 붙일 상태 알림 인자. 앱이 훅 파이프를 준 터미널에서만, 사용자가 같은 설정을 직접 넘기지 않았을 때만 붙인다.
 # Claude Code: --settings로 hooks, Codex: -c notify=[...]. 작업 폴더·사용자 설정 파일은 건드리지 않는다.
 # 큰따옴표는 5.1이 외부 명령에 넘길 때 깨지므로 TOML 작은따옴표를 쓴다.
-# U4-B: 다음 시작 모델·추론 수준 인자. main과 PowerShell 두 곳에서 모두 검증한다.
-# U6-B: 시작 권한(plan|acceptEdits|auto). Claude --permission-mode, Codex --sandbox read-only|workspace-write. 그 밖의 값은 버린다.
-function global:WorkbenchLaunchArgs([string]$Agent, [string]$Model, [string]$Effort, [string]$Permission) {
-    $out = @()
-    $cleanPermission = if ($Permission) { $Permission.Trim() } else { '' }
-    $validPermission = $cleanPermission -cmatch '^(plan|acceptEdits|auto)$'
-    $cleanModel = if ($Model) { $Model.Trim() } else { '' }
-    $cleanEffort = if ($Effort) { $Effort.Trim() } else { '' }
-    $validModel = $cleanModel -cmatch '^[A-Za-z0-9._:-]{1,64}$'
-    $validEffort = $cleanEffort -cmatch '^(low|medium|high|xhigh|max)$'
-    if ($Agent -eq 'claude') {
-        if ($validModel) { $out += @('--model', $cleanModel) }
-        if ($validEffort) { $out += @('--effort', $cleanEffort) }
-        if ($validPermission) { $out += @('--permission-mode', $cleanPermission) }
-    } elseif ($Agent -eq 'agy') {
-        if ($validModel) { $out += @('--model', $cleanModel) }
-        if ($validEffort -or $cleanEffort -ceq 'none') { $out += @('--effort', $cleanEffort) }
-    } elseif ($Agent -eq 'codex') {
-        if ($validModel) { $out += @('-m', $cleanModel) }
-        if ($validEffort) { $out += @('-c', "model_reasoning_effort=$cleanEffort") }
-        if ($validPermission) { $out += @('--sandbox', $(if ($cleanPermission -ceq 'plan') { 'read-only' } else { 'workspace-write' })) }
-    }
-    return $out
-}
-
 function global:WorkbenchHookArgs([string]$Agent, [object[]]$Arguments = @()) {
     if (-not $env:WORKBENCH_HOOK_PIPE) { return }
     $text = @($Arguments | ForEach-Object { [string]$_ })
@@ -257,8 +232,12 @@ if ($WorkbenchStartup) {
         if (Test-Path -LiteralPath $candidate -PathType Leaf) { $launcher = Get-Command $candidate }
     }
     if ($launcher) {
-        # 앱이 띄운 에이전트 터미널이면 상태 알림과 검증된 모델·추론 인자를 붙인다.
-        $agentArgs = if ($WorkbenchLogin) { @() } else { @(WorkbenchHookArgs $WorkbenchStartup) + @(WorkbenchLaunchArgs $WorkbenchStartup $WorkbenchModel $WorkbenchEffort $WorkbenchPermission) }
+        # 붙일 인자(훅·휠·모델·추론·권한·재개)는 앱이 만들어 넘긴다(main/terminal-launch.cjs agentArgs, base64로 싼 JSON 배열).
+        $agentArgs = @()
+        if ($WorkbenchAgentArgs) {
+            $decoded = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($WorkbenchAgentArgs)) | ConvertFrom-Json
+            $agentArgs = @($decoded | ForEach-Object { [string]$_ })
+        }
         if ($WorkbenchLogin) {
             Write-Host "$([char]27)]777;workbench-agent;started$([char]7)" -NoNewline
             & $launcher auth login
@@ -266,12 +245,8 @@ if ($WorkbenchStartup) {
         }
         $env:HERMIT_RUN_ID = [guid]::NewGuid().ToString()
         Write-Host "$([char]27)]777;workbench-agent;started;$WorkbenchStartup;$env:HERMIT_RUN_ID$([char]7)" -NoNewline
-        # 작업 세션: Codex는 codex resume <id>, Claude Code는 --resume <id>(이어 열기) 또는 --session-id <id>(새 대화에 ID 지정).
         # 에이전트가 끝나도 PowerShell은 남겨 같은 worktree에서 계속 쓸 수 있게 하고, 돌아왔다고 앱에 알린다.
-        if ($WorkbenchResumeId) {
-            if ($WorkbenchStartup -eq 'claude' -and $WorkbenchNewSession) { & $launcher @agentArgs --session-id $WorkbenchResumeId }
-            elseif ($WorkbenchStartup -eq 'claude') { & $launcher @agentArgs --resume $WorkbenchResumeId } else { & $launcher @agentArgs resume $WorkbenchResumeId }
-        } else { & $launcher @agentArgs }
+        & $launcher @agentArgs
         $agentExit = $LASTEXITCODE
         Remove-Item Env:HERMIT_RUN_ID -ErrorAction Ignore
         Write-Host "$([char]27)]777;workbench-agent;returned;$agentExit$([char]7)" -NoNewline

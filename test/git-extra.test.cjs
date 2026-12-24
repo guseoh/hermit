@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {
   gitBranches, gitCheckout, gitDiscard, gitStashList, gitStashPush, gitStashAction,
-  gitShortstat, gitProjectSummary, parseShortstat, summarizeRollup
+  gitShortstat, gitProjectSummary, parseShortstat
 } = require('../main/ipc/git-extra.cjs');
 const checkpoints = require('../checkpoints.cjs');
 
@@ -80,9 +80,6 @@ test('잠시 보관(stash push·list·pop)과 CI rollup·shortstat 파싱', asyn
     assert.equal(fs.readFileSync(path.join(dir, 'a.txt'), 'utf8').trim(), 'stashed');
     assert.equal((await gitStashList(dir)).length, 0);
 
-    assert.equal(summarizeRollup([{ conclusion: 'SUCCESS' }]), 'pass');
-    assert.equal(summarizeRollup([{ conclusion: 'SUCCESS' }, { conclusion: 'FAILURE' }]), 'fail');
-    assert.equal(summarizeRollup([{ status: 'IN_PROGRESS' }]), 'pending');
     assert.equal(parseShortstat(' 4 files changed, 120 insertions(+), 34 deletions(-)').summary, '파일 4개 +120 −34');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

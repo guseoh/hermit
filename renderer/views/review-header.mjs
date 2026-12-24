@@ -2,15 +2,22 @@
 // 메뉴에 노트·작업 메모·검증·채팅·PR·이어받기·경로 복사를 모은다. 검증 결과가 있을 때만 둘째 줄에 보인다.
 // 전역 스크립트(renderer/workspace·workbench-tools.js)의 함수(actionTask, runtime, chooseTask, openReview, newNote 등)를 쓴다.
 import { formatReasonText } from '../core/sidebar-model.mjs';
+import { agoText, durationText, minutesText } from '../core/time-format.mjs';
+import { CHECK_REASONS, checkState, countText, verificationRecord } from '../core/check-report.mjs';
 
 // 검증 결과 한 줄. 기록이 없으면 '검증 기록 없음'.
-// stale: 검증한 뒤 작업 트리가 바뀌었으면 true(결과가 지금 코드의 근거가 아니다).
-export function verificationLine(verification, now = Date.now(), stale = false) {
+// check: 검증한 뒤 작업 트리가 바뀌었으면 true(결과가 지금 코드의 근거가 아니다)이거나, checkState()가 돌려준 상태.
+export function verificationLine(verification, now = Date.now(), check = false) {
+  const stale = check === true;
+  if (check && check !== true) {
+    if (!verification) return '검증 · ' + check.label;
+    const past = check.state === 'changed' ? '지난 결과 ' + verification.result : check.detail;
+    return ['검증', verification.profile, check.label, Number.isFinite(verification.at) && check.state !== 'running' ? agoText(verification.at, now) : '', past, check.state === 'changed' ? '' : countText(verification.counts)].filter(Boolean).join(' · ');
+  }
   if (!verification) return '검증 기록 없음';
   const parts = [verification.profile, verification.result].filter(Boolean);
   if (Number.isFinite(verification.at)) {
-    const minutes = Math.max(0, Math.round((now - verification.at) / 60000));
-    parts.push(minutes < 1 ? '방금' : minutes < 60 ? minutes + '분 전' : minutes < 1440 ? Math.floor(minutes / 60) + '시간 전' : Math.floor(minutes / 1440) + '일 전');
+    parts.push(agoText(verification.at, now));
   }
   if (stale) parts.push('이전 코드 — 다시 실행 필요');
   return '검증 · ' + (parts.join(' · ') || '결과 없음');
@@ -27,7 +34,10 @@ export function verificationEvidence(verification) {
     verification.head !== undefined && 'HEAD ' + short(verification.head),
     verification.tree && '작업 트리 ' + short(verification.tree),
     verification.command && '명령 ' + verification.command,
-    verification.result && '결과 ' + verification.result + (Number.isFinite(verification.duration) ? ' (' + Math.round(verification.duration / 1000) + '초)' : ''),
+    verification.result && '결과 ' + verification.result + (Number.isFinite(verification.duration) ? ' (' + durationText(verification.duration) + ')' : ''),
+    CHECK_REASONS[verification.reason] && '까닭 ' + CHECK_REASONS[verification.reason],
+    countText(verification.counts),
+    Number.isFinite(verification.exitCode) && '종료 코드 ' + verification.exitCode,
     Number.isFinite(verification.at) && '시각 ' + new Date(verification.at).toLocaleString()
   ].filter(Boolean).join('\n');
 }
@@ -41,10 +51,7 @@ export function verificationFailureMessage(verification, maxOutput = 4000) {
 
 export function formatRunning(ms) {
   if (!Number.isFinite(ms) || ms < 0) return '';
-  const minutes = Math.floor(ms / 60000);
-  if (minutes < 1) return '방금 시작';
-  if (minutes < 60) return minutes + '분째';
-  return Math.floor(minutes / 60) + '시간 ' + (minutes % 60) + '분째';
+  return ms < 60000 ? '방금 시작' : minutesText(ms) + '째';
 }
 
 // 작업에 연결한 노트 목록에 더한다(같은 파일은 한 번, 최근 것이 앞, 최대 20개).
@@ -184,17 +191,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     try {
       const evidence = await api.workEvidence(task.cwd).catch(() => null);
       let result;
-      try { result = await api.verifyProfile(task.cwd, profile.command); }
+      try { result = await api.verifyProfile(task.cwd, profile.command, undefined, { needs: profile.needs }); }
       catch (error) { result = { result: '판정 불가', output: ipcMessage(error) }; }
-      task.verification = { ...result, profile: profile.name, command: profile.command, at: Date.now(),
-        runId: crypto.randomUUID().slice(0, 8), worktree: task.cwd, head: evidence?.head ?? null, branch: evidence?.branch ?? '',
-        tree: result.tree ?? evidence?.tree };
-      freshness.set(task.id, { tree: task.verification.tree, at: Date.now() });
+      task.verification = verificationRecord(result, { profile, cwd: task.cwd, evidence, id: crypto.randomUUID() });
+      freshness.set(task.id, { tree: task.verification.treeAfter ?? task.verification.tree, at: Date.now() });
       persist();
       // 리뷰 산출물(Phase 5): 검증 로그를 그때의 코드 상태와 함께 남긴다.
       window.hermitArtifacts?.saveVerification(task, task.verification);
       const failed = result.result === '실패';
-      toast(profile.name + ' · ' + result.result, { kind: result.result === '통과' ? 'info' : 'warn', timeout: failed ? 8000 : 4000,
+      toast([profile.name, result.result, CHECK_REASONS[result.reason], countText(result.counts)].filter(Boolean).join(' · '), { kind: result.result === '통과' ? 'info' : 'warn', timeout: failed ? 8000 : 4000,
         ...(failed ? { action: { label: '에이전트에 보내기', run: () => sendVerificationFailure(task) } } : {}) });
     } finally {
       verifying = null;
@@ -204,11 +209,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   // 검증 유효성: 기록한 작업 트리 지문과 지금 지문을 비교한다(10초마다 한 번만 묻는다).
   const freshness = new Map(); // task.id → { tree, at, req }
   let asyncReqSeq = 0;
-  function verificationStale(task) {
-    const verification = task.verification;
-    if (!verification?.tree) return false;
+  // 지금 트리의 지문. 아직 대조하지 않았으면 undefined이고, 화면은 그동안 통과라고 하지 않는다.
+  function currentTree(task, ask = true) {
+    if (!task.verification?.tree) return undefined;
     const known = freshness.get(task.id);
-    if (!known || Date.now() - known.at > 10000) {
+    if (ask && (!known || Date.now() - known.at > 10000)) {
       const req = ++asyncReqSeq;
       freshness.set(task.id, { tree: known?.tree, at: Date.now(), req });
       const targetId = task.id;
@@ -220,9 +225,26 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (changed) schedule();
       }, () => {});
     }
-    const now = freshness.get(task.id)?.tree;
-    return !!now && now !== verification.tree;
+    return freshness.get(task.id)?.tree;
   }
+  // 검사 상태는 이 함수 하나에서 정한다. ask: false면 새로 묻지 않는다(목록의 모든 줄이 git을 부르지 않게).
+  function checkOf(task, { ask = true } = {}) {
+    const profiles = loadToolSettings(runProfilesKey)[terminalFolderKey(task.worktree?.root ?? task.cwd)] ?? [];
+    return checkState(task.verification, { running: verifying === task.id, registered: profiles.length > 0, current: currentTree(task, ask),
+      profile: profiles.find(profile => profile.name === task.verification?.profile) });
+  }
+  const verificationStale = task => checkOf(task).state === 'changed';
+  // 변경 수를 새로 읽었는데 그 폴더의 변경이 달라졌으면, 다시 대조할 때까지 지난 통과를 미뤄 둔다.
+  const folderMarks = new Map();
+  document.addEventListener('hermit-git-status', event => {
+    const { cwd, snapshot } = event.detail ?? {};
+    if (!cwd || !snapshot) return;
+    const mark = JSON.stringify([snapshot.head, snapshot.totals, snapshot.files?.length]), was = folderMarks.get(cwd);
+    folderMarks.set(cwd, mark);
+    if (was === undefined || was === mark) return;
+    for (const task of tasks) if (task.verification && task.id !== verifying && sameFolder(task.cwd, cwd)) freshness.delete(task.id);
+    schedule();
+  });
 
   async function sendVerificationFailure(task) {
     if (!task.verification) return;
@@ -299,6 +321,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   function goPullRequest(task) {
     const pr = runtime(task).pullRequest;
+    if (pr) window.refreshPullRequest?.(task).catch(() => {}); // 지난 상태로 병합을 권하지 않게 새로 읽는다
     if (pr && window.openPullRequestTab && task.cwd) window.openPullRequestTab({ cwd: task.cwd, repository: pr.repository, number: pr.number, title: pr.title ?? '' });
     else if (pr) api.githubOpen(pr.repository, pr.number).catch(report);
     else openReview('github');
@@ -568,14 +591,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const chevron = el('span', 'review-target-chevron');
     setPanelIcon(chevron, 'chevron-down');
     const document = item.pane && !isPinned && !workAreaFor()?.current?.panes;
-    const note = splitTarget && activeNum > 0 && num > 0 ? `입력은 #${activeNum}` : document ? '마지막 터미널' : item.branch;
+    // 검토를 고정해 두고 다른 칸에 입력하면 두 대상을 함께 적는다(U13).
+    const note = splitTarget && activeNum > 0 && num > 0 ? `입력 #${activeNum} · 검토 #${num}` : isPinned ? (num ? `고정 · #${num}` : '고정') : document ? '마지막 터미널' : item.branch;
     pick.append(window.hermitGlyphs?.agentTile?.(item.agent, { size: 14, tile: false }) ?? '', el('strong', '', name), ...(note ? [el('small', '', note)] : []), ...(stateEl ? [stateEl] : []), chevron);
     pick.onclick = () => showTargetMenu(pick);
-    const pin = el('button', 'icon-button review-target-pin');
+    if (splitTarget) pick.dataset.split = 'true';
+    const pin = el('button', isPinned ? 'nx-btn review-target-pin' : 'icon-button review-target-pin', isPinned ? '고정 해제' : '');
     pin.type = 'button';
     pin.setAttribute('aria-pressed', String(isPinned));
-    pin.title = pin.ariaLabel = isPinned ? '고정 풀기(고른 터미널을 다시 따라갑니다)' : '이 터미널에 고정';
-    setPanelIcon(pin, 'pin');
+    pin.title = pin.ariaLabel = isPinned ? '고정 해제(현재 칸을 다시 따라갑니다)' : '검토 대상을 이 터미널에 고정';
+    if (!isPinned) setPanelIcon(pin, 'pin');
     pin.disabled = !item.pane;
     pin.onclick = () => togglePin(item.pane);
     line.append(pick, pin, more);
@@ -597,7 +622,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const rect = anchor.getBoundingClientRect();
     const items = terminalItems().filter(entry => entry.pane && !entry.pane.exited);
     showContextMenu([['모든 에이전트 보기', () => setFleetMode(true)], ['고른 터미널 따라가기', () => { if (fleetMode) setFleetMode(false); unpin(); window.hermitDock?.follow(); }], null,
-      ...items.map(entry => [(window.hermitSidePanel?.title(entry) ?? entry.name) + ' · ' + window.hermitStateNames.itemStateName(entry), () => selectPaneScope(entry.pane)])], rect.left, rect.bottom + 2, '볼 터미널');
+      ...items.map(entry => [(window.hermitSidePanel?.title(entry) ?? entry.name) + ' · ' + window.hermitWorkState.workStateName(entry), () => selectPaneScope(entry.pane)])], rect.left, rect.bottom + 2, '볼 터미널');
   }
 
   // 검증·같은 worktree·전달 확인: 이전 화면은 머리줄에, 새 화면은 실행 탭의 "병합까지"에 둔다.
@@ -605,11 +630,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const task = item.task;
     const facts = el('p', 'review-task-facts');
     if (verification && task?.verification) {
-      const stale = verificationStale(task);
-      const line = el('span', 'review-task-verification', verificationLine(task.verification, Date.now(), stale));
+      const check = checkOf(task);
+      const line = el('span', 'review-task-verification', verificationLine(task.verification, Date.now(), check));
       line.title = verificationEvidence(task.verification);
-      line.dataset.result = task.verification.result ?? '';
-      if (stale) line.dataset.stale = 'true';
+      line.dataset.result = check.state === 'passed' || check.state === 'failed' ? task.verification.result : '';
+      if (check.state === 'changed') line.dataset.stale = 'true';
       facts.append(line);
     }
     // 같은 worktree에서 여러 작업이 돌면 변경을 특정 에이전트 것으로 돌리지 않는다.
@@ -648,7 +673,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const schedule = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => { if (!header.contains(document.activeElement)) render(); }); };
   document.addEventListener('focusin', schedule);
   api.onRunUpdate?.(schedule);
-  setInterval(() => { if (!document.hidden && !header.contains(document.activeElement)) render(); }, 60 * 1000);
+  setInterval(() => { if (!document.hidden && document.getElementById('results-panel')?.dataset.collapsed !== 'true' && !header.contains(document.activeElement)) render(); }, 60 * 1000);
 
   window.hermitReviewHeader = {
     render,
@@ -658,6 +683,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     verify: verifyMenu,
     goPullRequest,
     verificationStale,
+    checkOf,
+    isChecking: taskId => verifying === taskId,
     worktreeStages,
     // 노트를 처음 저장하면 만든 작업에 연결한다.
     linkNote(taskId, file, name) {

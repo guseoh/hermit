@@ -4,6 +4,7 @@ import { parseMarkdownBlocks, renderInlineNodes, computeBlockPatch, isNearBottom
 import { classifyToolStep, formatWorkBlockSummary, tailLines, deliveryStatusLabel, resolveToolHierarchy } from '../core/chat-workblock.mjs';
 import { formatShortTokens } from '../core/composer-rules.mjs';
 import { renderSystemTurn } from './plan-card.mjs';
+import { durationText } from '../core/time-format.mjs';
 
 function editPreview(input) {
   if (typeof input !== 'string' || input.length > 64000) return null;
@@ -306,7 +307,7 @@ function syncTurnTools(view, turn) {
         const ms = Math.max(0, t.endedAt - t.startedAt);
         const dur = document.createElement('span');
         dur.className = 'chat-step-dur';
-        dur.textContent = ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
+        dur.textContent = durationText(ms, { precise: true });
         entry.meta.append(dur);
       }
     }
