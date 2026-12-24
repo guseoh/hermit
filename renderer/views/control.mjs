@@ -18,8 +18,9 @@ import { orchestrationPart } from './orchestration.mjs';
 const viewKey = 'hermit-control-view-v1';
 let tab = null, parts = null, body = null, head = null, frame = 0, ticker = 0;
 // 칸에서 마지막으로 초점을 가졌던 곳. 관제 단추를 눌러 열면 초점은 이미 단추에 있으므로 따로 기억한다.
+// 약한 참조로만 둔다. 직접 들고 있으면 닫은 터미널이 다음 포커스까지 메모리에 남는다.
 let workFocus = null;
-panelTree.addEventListener('focusin', event => { workFocus = event.target; });
+panelTree.addEventListener('focusin', event => { workFocus = new WeakRef(event.target); });
 let entries = new Map();
 const idleOpen = new Set();
 let stats = { renders: 0, lastMs: 0 };
@@ -255,7 +256,8 @@ function close({ focus = true } = {}) {
   panelTree.inert = false;
   delete document.body.dataset.control;
   if (focus) {
-    if (workFocus?.isConnected && workFocus.getClientRects().length) workFocus.focus({ preventScroll: true });
+    const place = workFocus?.deref();
+    if (place?.isConnected && place.getClientRects().length) place.focus({ preventScroll: true });
     else currentPane()?.terminal?.focus();
   }
   document.dispatchEvent(new CustomEvent('hermit-control-change'));

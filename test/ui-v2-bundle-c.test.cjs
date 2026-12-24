@@ -106,7 +106,9 @@ test('C4: 프로젝트 머리줄에 worktree 단추, 메뉴에 유휴 셸 닫기
   assert.match(head, /space-group-worktree/);
   assert.match(head, /head\.append\(wt, spawn, more\)/);
   const ws = require('./workspace-source.cjs').source();
-  assert.match(ws, /onWorktree: \(\) => openLaunchDialog\(workAreaFor\(\), group\.folder, \{ worktree: true \}\)/);
+  // 머리의 동작은 바깥 함수가 만들고(닫은 터미널을 붙들지 않게), 그룹의 폴더를 값으로 넘겨받는다.
+  assert.match(ws, /onWorktree: \(\) => openLaunchDialog\(workAreaFor\(\), folder, \{ worktree: true \}\)/);
+  assert.match(ws, /\.\.\.spaceHeadActions\(\{ metaKey, folder: group\.folder, project: group\.project, isEmpty \}\)/);
   assert.match(ws, /유휴 셸 닫기 \(/);
   assert.match(read('renderer/entries/boot.mjs'), /\.\.\/views\/sidebar-cleanup\.mjs/);
   assert.match(read('renderer/styles/terminal-list.css'), /\.space-group-worktree \{ right: 48px; \}/);

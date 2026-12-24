@@ -434,6 +434,34 @@ function chatSidebarRow(tab) {
 
 const pinnedSpace = group => window.hermitSpaceMeta.get(group.folder ? projectKey(group.folder) : group.key)?.pinned;
 
+// 프로젝트 머리의 동작. 머리 요소는 여러 번의 그리기에 걸쳐 살아 있으므로, 여기서는 글자 값만 붙든다.
+// 그리기 함수 안에서 만들면 그때의 줄 배열과 터미널 목록까지 붙들어, 닫은 터미널이 메모리에 남는다.
+function spaceHeadActions({ metaKey, folder, project, isEmpty }) {
+  return {
+    onToggle: () => {
+      if (isEmpty) {
+        openEmptyProjectKey = openEmptyProjectKey === metaKey ? null : metaKey;
+        tasksSidebar();
+        return;
+      }
+      if (foldedProjects.has(metaKey)) foldedProjects.delete(metaKey);
+      else foldedProjects.add(metaKey);
+      saveFoldedProjects();
+      tasksSidebar();
+    },
+    onSpawn: () => newShellTab(folder, workAreaFor()),
+    onWorktree: () => openLaunchDialog(workAreaFor(), folder, { worktree: true }),
+    onMore: moreEl => {
+      const rect = moreEl.getBoundingClientRect();
+      showProjectMenu(metaKey, folder, project, rect.right - 200, rect.bottom + 2);
+    },
+    onContextMenu: event => {
+      event.preventDefault();
+      if (folder) showProjectMenu(metaKey, folder, project, event.clientX, event.clientY);
+    }
+  };
+}
+
 function buildSpaceTreeNodes(ordered, { filtering = false, chats = [] } = {}) {
   const spaceApi = window.hermitSpaceMeta;
   const model = window.hermitTerminalModel;
@@ -481,27 +509,7 @@ function buildSpaceTreeNodes(ordered, { filtering = false, chats = [] } = {}) {
     const head = window.hermitSidebarProjectHead
       ? window.hermitSidebarProjectHead.renderSpaceHead({
         group, metaKey, custom, headInfo, topState, folded,
-        onToggle: () => {
-          if (isEmpty) {
-            openEmptyProjectKey = openEmptyProjectKey === metaKey ? null : metaKey;
-            tasksSidebar();
-            return;
-          }
-          if (foldedProjects.has(metaKey)) foldedProjects.delete(metaKey);
-          else foldedProjects.add(metaKey);
-          saveFoldedProjects();
-          tasksSidebar();
-        },
-        onSpawn: () => newShellTab(group.folder, workAreaFor()),
-        onWorktree: () => openLaunchDialog(workAreaFor(), group.folder, { worktree: true }),
-        onMore: moreEl => {
-          const rect = moreEl.getBoundingClientRect();
-          showProjectMenu(metaKey, group.folder, group.project, rect.right - 200, rect.bottom + 2);
-        },
-        onContextMenu: event => {
-          event.preventDefault();
-          if (group.folder) showProjectMenu(metaKey, group.folder, group.project, event.clientX, event.clientY);
-        }
+        ...spaceHeadActions({ metaKey, folder: group.folder, project: group.project, isEmpty })
       })
       : (() => {
         const el = document.createElement('div');

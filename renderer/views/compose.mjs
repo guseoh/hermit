@@ -185,7 +185,9 @@ function close(restore = true) {
   composePart.setRoot(null);
   root.remove();
   root = card = null;
-  if (restore && back?.isConnected) back.focus();
+  const place = back;
+  back = area = onStart = null; // 닫은 창이 닫힌 터미널이나 작업 영역을 붙잡지 않게 한다.
+  if (restore && place?.isConnected) place.focus();
 }
 document.addEventListener('hermit-ui-change', () => close(false));
 window.hermitCompose = { open, close, isOpen: () => Boolean(root), hasChecks: folder => Boolean(folder) && composePart.profilesFor(folder).length > 0 };
