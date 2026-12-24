@@ -1,6 +1,6 @@
 // Disposable profile: missing CLI, real wait and grouped notification actions.
 // 대기 배너 기준(30초)을 3초로 줄여, 기준을 넘긴 뒤에도 배너 없이 실패로 남는지 짧게 본다.
-module.exports = async ({evaluate,assert,sleep})=>{
+module.exports = async ({evaluate,assert,sleep,waitFor})=>{
   const start=await evaluate(`(async()=>{
     hermitHandoffWait.bannerMs = 3000;
     const source = tasks.find(t=>t.provider==='claude');
@@ -17,6 +17,8 @@ module.exports = async ({evaluate,assert,sleep})=>{
   })()`);
   assert.deepEqual(start,[['B',1],['A',10]]);
   try {
+    // 셸이 켜지는 시간은 PC마다 다르다(느리면 5초 넘음). 없는 CLI라고 판정될 때까지 기다린 뒤, 배너 기준을 한 번 더 넘겨 본다.
+    await waitFor(()=>evaluate(`hermitDeliveries.forTask(window.__deliveryFixture.target.id)[0]?.state==='failed'`),'missing CLI is recorded as failed');
     await sleep(3500);
     const result = await evaluate(`(()=>{
       const {source,target,tab}=window.__deliveryFixture;

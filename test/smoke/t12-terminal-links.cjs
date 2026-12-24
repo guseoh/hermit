@@ -20,6 +20,8 @@ module.exports = async ({ command, evaluate, waitFor, sleep, assert, fs, path, f
   await evaluate(`(async()=>{
     const p=await newShellTab(${JSON.stringify(dir)},workAreaFor()); window.__t12={p};
     p.promptDirectory=${JSON.stringify(dir)};
+    // 셸이 늦게 뜨면 직접 써 넣은 줄을 첫 프롬프트가 지운다. 프롬프트가 나온 뒤에 쓴다.
+    for(const end=Date.now()+40000;p.atPrompt!==true;){if(Date.now()>end)throw new Error('프롬프트가 나오지 않음');await new Promise(r=>setTimeout(r,100));}
     await new Promise(r=>setTimeout(r,1200));
     await new Promise(r=>p.terminal.write('\\x1b[2J\\x1b[H'+${JSON.stringify(Object.values(lines).join('\r\n'))}+'\\r\\n',r));
     selectTab(p.tab); await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));

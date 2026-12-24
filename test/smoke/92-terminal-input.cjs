@@ -21,7 +21,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => 
     return { opacity: el && getComputedStyle(el).opacity, cls: el?.className, slider: slider && getComputedStyle(slider).backgroundColor };
   })()`);
   assert.equal(bar.opacity, '1', 'scrollbar stays visible: ' + JSON.stringify(bar));
-  assert.match(bar.slider, /rgba\(\d+, \d+, \d+, 0\.3\)/);
+  assert.match(bar.slider, /rgba\(\d+, \d+, \d+, 0\.42\)/); // terminal-config.mjs의 손잡이 농도
   // 얇은 스크롤바: 6px, 마우스를 올리면 10px(styles.css). 터미널 오른쪽 끝에 붙어 있다.
   const geometry = () => evaluate(`(() => {
     const el = window.__inputProbe.pane.terminal.element.querySelector('.xterm-scrollable-element > .scrollbar.vertical');
@@ -90,5 +90,10 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert }) => 
   await evaluate('new Promise(resolve => window.__inputProbe.pane.terminal.write("\\x1b]777;workbench-agent;returned\\x07", resolve)).then(() => true)');
   assert.equal(await evaluate('window.hermitTerminalConfig.isAgentTerminal(window.__inputProbe.pane)'), false);
 
+  // 실제 셸에 보낸 Ctrl+T와 줄바꿈이 입력 줄에 남으면 다음 시나리오의 명령 앞에 붙는다. Ctrl+C로 버리고 새 프롬프트까지 기다린다.
+  // (Esc를 보내면 바로 뒤에 오는 글자와 묶여 다음 명령의 첫 글자가 사라진다.)
+  const promptLine = '(() => { const b = window.__inputProbe.pane.terminal.buffer.active; return b.getLine(b.baseY + b.cursorY)?.translateToString(true).trim() ?? ""; })()';
+  await evaluate('window.__inputProbe.pane.terminal.input("\\x03", true); true');
+  await waitFor(async () => /^\S?$/.test(await evaluate(promptLine)), 'empty prompt line', 15000);
   await evaluate(`(() => { const { pane, saved, listener } = window.__inputProbe; listener.dispose(); Object.assign(pane, saved); delete window.__inputProbe; return true; })()`);
 };

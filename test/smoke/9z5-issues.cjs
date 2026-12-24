@@ -15,8 +15,8 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, profile }) 
     git('commit', '-qm', 'init');
   }
 
-  // 오른쪽 패널 탭 줄 7칸 유지 확인.
-  assert.equal(await evaluate(`document.querySelectorAll('#results-panel .review-tabs button').length`), 7, '오른쪽 탭 줄 7칸(실행·활동 포함)을 유지한다');
+  // 오른쪽 패널 탭 줄은 6칸이다(활동은 '실행' 안의 하위 화면, 2026-12-21 결정).
+  assert.equal(await evaluate(`document.querySelectorAll('#results-panel .review-tabs button').length`), 6, '오른쪽 탭 줄 6칸을 유지한다');
 
   const now = Date.now();
   const testPayload = {

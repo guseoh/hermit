@@ -156,12 +156,17 @@ module.exports = async ({ evaluate, waitFor, shot, assert }) => {
   await evaluate('hermitComposerDock.queue.clear(currentPane().id); hermitComposerDock.queue.setPaused(currentPane().id, false); hermitComposerDock.setOpen(false); true');
 
   // Detection Manifest 기반 대기 알림: 사이드바가 열려 있으면 통합 Needs-you 배너에만 표시(중복 숨김), 접으면 글로벌 승인 바 자동 노출
+  // 앞에서 남은 실패가 있으면 띠는 그것을 계속 보인다. 대기가 풀리면 띠가 대기 전 내용으로 정확히 돌아가야 한다.
+  const attentionNow = () => evaluate('JSON.stringify([byId("sidebar-attention-box").hidden, byId("sidebar-attention-box").textContent])');
+  await evaluate('tasksSidebar(); true');
+  const attentionBefore = await attentionNow();
   await evaluate('currentPane().detectedState = "waiting"; currentPane().detectedSummary = "Allow running npm test? (y/n)"; tasksSidebar(); hermitApprovalDock.sync(); true');
   assert.equal(await evaluate('!byId("sidebar-attention-box").hidden && byId("approval-dock").hidden'), true, '사이드바 열림 시 통합 Needs-you만 노출');
   await evaluate('toggleSidebar("workspaces-panel", true); hermitApprovalDock.sync(); true');
   assert.ok(await evaluate('!byId("approval-dock").hidden && byId("approval-dock").textContent.includes("Allow running npm test?")'), '사이드바 접힘 시 글로벌 원클릭 승인 바 표시');
   await evaluate('currentPane().detectedState = undefined; currentPane().detectedSummary = ""; tasksSidebar(); hermitApprovalDock.sync(); toggleSidebar("workspaces-panel", false); true');
-  assert.equal(await evaluate('byId("approval-dock").hidden && byId("sidebar-attention-box").hidden'), true, 'waiting 해제 시 승인 바 및 Needs-you 자동 숨김');
+  assert.equal(await evaluate('byId("approval-dock").hidden'), true, 'waiting 해제 시 승인 바 숨김');
+  assert.equal(await attentionNow(), attentionBefore, 'waiting 해제 시 Needs-you에서 대기가 빠짐');
 
   // 7c) M3: Orca 스타일 네이티브 채팅 UI 탭 생성 + 마크다운·도구 호출 렌더링 + [터미널로 전환] 버튼 확인
   await evaluate(`(() => {

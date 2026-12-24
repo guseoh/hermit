@@ -58,7 +58,7 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fs, path, fixt
   );
   assert.equal(await evaluate('document.querySelector(".agent-chat-tab .cmp-pop-preview")?.textContent'), '추가 인수 없음', 'A3/A4: 기본 선택 시 추가 인수 없음');
   assert.equal(await evaluate('document.querySelector(".agent-chat-tab .cmp-pop-preview")?.dataset.empty'), 'true', 'A4: 추가 인수 없음은 일반 글꼴');
-  assert.ok(await evaluate('document.querySelector(".agent-chat-tab .composer-model-popover")?.textContent.includes("CLI 기본값: 지금 Opus 5.5")'), 'A4: CLI 기본값 실제 모델 표시');
+  assert.ok(await evaluate('document.querySelector(".agent-chat-tab .composer-model-popover")?.textContent.includes("CLI 기본값 · Opus 5.5")'), 'A4: CLI 기본값 실제 모델 표시');
   assert.ok(await evaluate('!!document.querySelector(".agent-chat-tab .cmp-pop-edit-list")'), 'A4: 목록 편집 항목 존재');
   assert.ok(await evaluate('!!document.querySelector(".agent-chat-tab .composer-sel-chip.run-perm .composer-chip-ico svg")'), 'A4: 권한 칩 방패 아이콘');
   assert.equal(await evaluate('(() => { const pop = document.querySelector(".agent-chat-tab .composer-model-popover"); const tab = document.querySelector(".agent-chat-tab"); const pr = pop.getBoundingClientRect(), tr = tab.getBoundingClientRect(); const seg = pop.querySelector(".cmp-effort-seg"); const btns = [...seg.querySelectorAll(".cmp-effort-btn")]; return pr.left >= tr.left - 1 && pr.right <= tr.right + 1 && seg.scrollWidth <= seg.clientWidth + 1 && btns.every(b => b.scrollWidth <= b.clientWidth + 1) || {popover:[pr.left,pr.right],tab:[tr.left,tr.right],segment:[seg.clientWidth,seg.scrollWidth],buttons:btns.map(b=>[b.clientWidth,b.scrollWidth])}; })()'), true, 'A3: 1024px 분할 패널에서도 모델 팝오버와 추론 6칸이 잘리지 않는다');

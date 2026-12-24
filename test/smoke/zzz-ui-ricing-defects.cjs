@@ -59,7 +59,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert, sleep }) => {
       line: s.getPropertyValue('--line-strong').trim(), dark: document.documentElement.dataset.hermitDark }; })()`);
   if (base.dark === 'true' && base.sync0) {
     assert.equal(base.sync, 'false', JSON.stringify(base));
-    assert.equal(base.line, '#434548', JSON.stringify(base)); // tokens.css의 다크 --line-strong
+    assert.equal(base.line, '#363d4c', JSON.stringify(base)); // tokens.css의 다크 --line-strong
   }
 
   // 다른 스킴으로 동기화: 본문 면과 크롬 면이 달라야 한다.

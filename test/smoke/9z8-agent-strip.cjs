@@ -63,8 +63,8 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
       };
     })()`);
     assert.equal(claudeInfo.hidden, false, 'E1: 에이전트 패인에 실행 줄 표시');
-    // Charcoal 재설계에서 실행 줄은 36px이다(zz-deep-charcoal S5와 같은 값).
-    assert.equal(claudeInfo.height, 36, 'E1: 높이 36px');
+    // 실행 줄은 24px이다(workspace.css .agent-strip, 2026-12-22).
+    assert.equal(claudeInfo.height, 24, 'E1: 높이 24px');
     assert.match(claudeInfo.modelText, /Opus 5\.5.*매우 높음/, 'E1: A5 모델 버전 + 추론 수준 표시: ' + claudeInfo.modelText);
     assert.equal(claudeInfo.ctxPct, '42%');
     assert.equal(claudeInfo.ctxDetail, '84k/200k');
@@ -269,7 +269,7 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
     };
     await checkEffort('codex');
 
-    // agy: 세션 기록 미지원 표시
+    // agy는 세션 기록이 없다: 앞 에이전트의 사용량을 남기지 않고 단추를 숨긴다(formatStripUsage hidden).
     await evaluate(`(() => {
       const p = panes.get(${JSON.stringify(splitPaneId)});
       p.agentName = 'agy';
@@ -277,8 +277,8 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures }) =>
       window.hermitAgentStrip?.syncPane?.(p);
       return true;
     })()`);
-    const agyUsage = await evaluate(`document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(splitPaneId)} + '"] .agent-strip-usage')?.textContent || ''`);
-    assert.equal(agyUsage, '세션 기록 미지원', 'E1: agy 세션 기록 미지원 표시');
+    const agyUsage = await evaluate(`document.querySelector('.agent-strip[data-pane-id="' + ${JSON.stringify(splitPaneId)} + '"] .agent-strip-usage')?.getClientRects().length`);
+    assert.equal(agyUsage, 0, 'E1: agy 사용량 단추는 보이지 않는다');
 
     await checkEffort('agy');
 
