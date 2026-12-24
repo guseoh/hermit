@@ -19,6 +19,12 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fs, p
     await size(1000);
     await evaluate('openPanelOverlay("results-panel"); 0');
     await waitFor(() => evaluate('document.body.dataset.overlay === "right"'), 'overlay');
+    // 스크래치 창 안의 Esc는 그 창의 것이다. 겹친 패널이 먼저 가로채면 '새 탭' 선택 화면이 닫히지 않는다.
+    await evaluate(`(async () => { setDrawer(true); if (!dockTabs().length) { window.__escShell = await openProfileTerminal(await api.home(), undefined, null); } openScratchChooser(); return true; })()`);
+    await waitFor(() => evaluate('scratchChoosing && !byId("empty-terminal").hidden'), 'scratch chooser over an overlay');
+    await evaluate('byId("empty-terminal").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); 0');
+    assert.deepEqual(await evaluate('[scratchChoosing, document.body.dataset.overlay]'), [false, 'right'], '스크래치 창의 Esc는 선택 화면만 닫는다');
+    await evaluate('if (window.__escShell) closeTab(window.__escShell.tab, { confirm: false }); delete window.__escShell; setDrawer(false); 0');
     await sleep(300);
     const over = await evaluate(corner);
     assert.equal(over.find, 26, JSON.stringify(over));

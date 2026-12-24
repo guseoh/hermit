@@ -2967,8 +2967,8 @@ function toggleNextPanel(id, collapsed) {
   else setPanelOverlay(id);
 }
 document.addEventListener('keydown', event => {
-  // 터미널이 Esc를 먼저 삼키므로 내려가는 길에 잡는다. 글을 고치는 칸에서는 그 칸의 Esc가 먼저다.
-  if (event.key !== 'Escape' || !panelOverlay || document.querySelector('dialog[open], :popover-open') || event.target.closest?.('.inline-title') || (event.target.matches?.('input, textarea:not(.xterm-helper-textarea)') && event.target.value)) return;
+  // 터미널이 Esc를 먼저 삼키므로 내려가는 길에 잡는다. 글을 고치는 칸과 그 위에 뜬 스크래치 창에서는 그쪽의 Esc가 먼저다.
+  if (event.key !== 'Escape' || !panelOverlay || document.querySelector('dialog[open], :popover-open') || event.target.closest?.('.inline-title, #floating-terminal') || (event.target.matches?.('input, textarea:not(.xterm-helper-textarea)') && event.target.value)) return;
   event.preventDefault();
   event.stopPropagation();
   setPanelOverlay(null);
