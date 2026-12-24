@@ -63,17 +63,20 @@ function sync() {
   if (on && !timer) timer = setInterval(() => tick().catch(window.report), TICK_MS);
   else if (!on && timer) { clearInterval(timer); timer = 0; }
 }
-document.addEventListener('hermit-features-change', sync);
-sync();
+// 화면 규칙을 보는 시험은 창 없이 이 파일을 읽는다.
+if (typeof document !== 'undefined') {
+  document.addEventListener('hermit-features-change', sync);
+  sync();
 
-window.hermitSessionSleep = {
-  tick, sleep, isRunning: () => Boolean(timer),
-  /** 줄 메뉴 항목. 꺼져 있거나 앱이 띄운 에이전트가 아니면 없다. */
-  menu(item) {
-    if (!timer || !item.pane) return undefined;
-    const facts = factsOf(item.pane);
-    if (!facts?.launched) return undefined;
-    const block = sleepBlock(facts);
-    return ['지금 재우기', () => sleep(item.pane).then(why => why && toast('재우지 않았습니다: ' + why, { kind: 'info', timeout: 4000 })), { disabled: Boolean(block), hint: block ?? '' }];
-  }
-};
+  window.hermitSessionSleep = {
+    tick, sleep, isRunning: () => Boolean(timer),
+    /** 줄 메뉴 항목. 꺼져 있거나 앱이 띄운 에이전트가 아니면 없다. */
+    menu(item) {
+      if (!timer || !item.pane) return undefined;
+      const facts = factsOf(item.pane);
+      if (!facts?.launched) return undefined;
+      const block = sleepBlock(facts);
+      return ['지금 재우기', () => sleep(item.pane).then(why => why && toast('재우지 않았습니다: ' + why, { kind: 'info', timeout: 4000 })), { disabled: Boolean(block), hint: block ?? '' }];
+    }
+  };
+}
