@@ -2,7 +2,7 @@
 // 순수 함수(detectQuotaLimit, pickFallbackProvider, formatHandoffPrompt, normalizePrefs)는 DOM 없이 단위 테스트 가능.
 import { parseContract, hasContract } from './handoff-contract.mjs';
 import { stripAdminScreens } from '../core/admin-screens.mjs';
-import { normalizeTargets } from '../core/handoff-target.mjs';
+import { autoSwitchPlan, lastDetail, normalizeTargets } from '../core/handoff-target.mjs';
 import { formatHandoffV2, isNoiseGoalMessage, estimateTokens } from './handoff-format.mjs';
 export const handoffPrefsKey = 'hermit-handoff-prefs-v1';
 export const PROVIDERS = ['claude', 'codex', 'agy'];
@@ -318,13 +318,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     actions.append(cancelAutoBtn);
 
     const source = pane.tab?.task ?? pane;
+    // 창을 열지 않고 넘기므로, 어떤 모델로 시작하는지 누르기 전에 보인다.
+    const detailOf = id => lastDetail(id, prefs.targets, window.hermitAgents?.displayModel);
 
     for (const cand of candidates) {
       const btn = document.createElement('button');
       btn.type = 'button';
       if (cand.id === recommended && !cand.exhausted) btn.className = 'primary';
       const suffix = cand.exhausted ? ' (한도 소진)' : cand.remaining !== null ? ` (${cand.remaining}%)` : '';
-      btn.textContent = `${cand.label}로 이어받기${suffix}`;
+      const detail = detailOf(cand.id);
+      btn.textContent = `${cand.label}로 이어받기${suffix}${detail ? ' · ' + detail : ''}`;
+      btn.title = detail ? '지난번 이어받을 때 고른 값으로 시작합니다' : 'CLI 기본 모델로 시작합니다';
       btn.onclick = () => {
         stopCountdown(state);
         clear(pane);
@@ -342,7 +346,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     editBtn.type = 'button';
     editBtn.className = 'ghost';
     editBtn.textContent = '편집…';
-    editBtn.title = '전달할 내용을 편집한 뒤 넘기기';
+    editBtn.title = '모델과 전달할 내용을 고른 뒤 넘기기';
     editBtn.onclick = () => {
       stopCountdown(state);
       countdownEl.hidden = true;
@@ -364,9 +368,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     banner.append(info, actions);
 
     // 자동 전환 옵션이 켜져 있고 여유 있는 대체 에이전트가 있으면 카운트다운 후 자동 인계한다.
-    if (!source.model && prefs.autoSwitch && hasAvailable && recommended && !state.autoSwitched) {
+    const plan = autoSwitchPlan({ source, enabled: prefs.autoSwitch, hasAvailable, recommended, done: state.autoSwitched });
+    if (plan.blocked) {
+      countdownEl.hidden = false;
+      countdownEl.textContent = '· 모델을 직접 고른 작업이라 자동으로 넘기지 않습니다';
+    }
+    if (plan.run) {
       let left = prefs.delaySec;
-      const targetLabel = PROVIDER_LABELS[recommended] ?? recommended;
+      const lastPick = detailOf(recommended);
+      const targetLabel = (PROVIDER_LABELS[recommended] ?? recommended) + (lastPick ? `(${lastPick})` : '');
       countdownEl.hidden = false;
       cancelAutoBtn.hidden = false;
       countdownEl.textContent = `· ${left}초 후 ${targetLabel}로 자동 전환`;

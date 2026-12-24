@@ -81,3 +81,21 @@ test('이어받기 설정: targets가 없던 저장값도 읽고, 다른 설정�
   assert.deepEqual(normalizePrefs({ ...saved, autoSwitch: true }).targets, saved.targets);
   assert.deepEqual(normalizePrefs(saved), saved);
 });
+
+test('한도 자동 전환: 직접 고른 모델만 막고, 막았으면 그렇다고 말한다', async () => {
+  const { autoSwitchPlan } = await rules();
+  const plan = (source, over = {}) => autoSwitchPlan({ source, enabled: true, hasAvailable: true, recommended: 'codex', ...over });
+  assert.deepEqual(plan({}), { run: true, blocked: false }, '모델을 안 정한 작업');
+  assert.deepEqual(plan({ model: 'opus', lastModel: 'opus' }), { run: true, blocked: false }, '지난번 값으로 이어받은 작업');
+  assert.deepEqual(plan({ model: 'opus' }), { run: false, blocked: true }, '직접 고른 작업과 옛 작업');
+  // 어차피 넘기지 않을 때는 까닭을 붙이지 않는다.
+  for (const over of [{ enabled: false }, { hasAvailable: false }, { recommended: null }, { done: true }]) assert.deepEqual(plan({ model: 'opus' }, over), { run: false, blocked: false });
+});
+
+test('배너에 적을 지난번 값: 고른 적이 없으면 비운다', async () => {
+  const { lastDetail } = await rules();
+  const displayModel = require('../agents.js').displayModel;
+  const targets = { claude: { model: 'opus', effort: 'high' }, agy: { model: null, effort: null } };
+  assert.equal(lastDetail('claude', targets, displayModel), 'Opus · 추론 높음');
+  assert.deepEqual([lastDetail('agy', targets, displayModel), lastDetail('codex', targets, displayModel), lastDetail('codex', undefined, displayModel)], ['', '', '']);
+});

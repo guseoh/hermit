@@ -229,11 +229,11 @@ window.hermitHandoff = {
     }
     return opened;
   },
-  // 같은 에이전트로 다시 인계(원본 대기열 그대로 다시 보류).
+  // 같은 에이전트와 같은 모델로 다시 인계(원본 대기열 그대로 다시 보류).
   retry(task) {
     const source = this.sourceOf(task);
     if (!source) { status('원본 작업을 찾지 못해 다시 인계할 수 없습니다.'); return null; }
-    return handoffToProvider(source, task.provider, { reason: 'manual', migrateQueue: true });
+    return handoffToProvider(source, task.provider, { reason: 'manual', migrateQueue: true, target: window.hermitHandoffTarget.targetOf(task) });
   },
   // 대상 바꾸기: 원본에서 인계 창을 다시 연다(에이전트를 고른다).
   retarget(task) {
@@ -252,13 +252,24 @@ window.hermitHandoff = {
 };
 document.addEventListener('hermit-deliveries-change', () => scheduleSidebarRuns());
 
-async function handoffToProvider(source, provider, { reason = 'quota', resetText = '', migrateQueue = true, pane } = {}) {
+// 창을 열지 않고 넘길 때의 모델과 추론 수준: 지난번 이 에이전트로 이어받을 때 고른 값. 목록에서 사라졌으면 CLI 기본값으로 돌리고 알린다.
+async function lastHandoffTarget(provider) {
+  const last = window.hermitQuotaWatch?.getPrefs?.().targets?.[provider];
+  if (!last) return null;
+  const catalog = last.model ? await Promise.resolve(api.modelCatalog(provider, false)).catch(() => null) : null;
+  const checked = window.hermitHandoffTarget.checkTarget({ provider, ...last, catalog });
+  if (checked.note) toast(agentShortName(provider) + ' · ' + checked.note, { kind: 'warn', timeout: 8000 });
+  return { model: checked.model, effort: checked.effort, from: 'last' };
+}
+
+// target: 넘길 값을 이미 아는 경우(다시 인계). 없으면 지난번 값을 쓴다.
+async function handoffToProvider(source, provider, { reason = 'quota', resetText = '', migrateQueue = true, pane, target = null } = {}) {
   const resolved = resolveHandoffSource(source, pane);
   if (!resolved) { status('이어받을 에이전트 세션을 찾지 못했습니다.'); return null; }
   try {
     toast(`${agentShortName(provider)}로 이어받기 맥락을 준비하는 중…`, { kind: 'info', timeout: 2500 });
-    const prompt = await buildHandoffPromptForSource(resolved, { reason, resetText, toProvider: provider });
-    return await executeHandoff(resolved, provider, prompt, { migrateQueue });
+    const [prompt, chosen] = await Promise.all([buildHandoffPromptForSource(resolved, { reason, resetText, toProvider: provider }), target ?? lastHandoffTarget(provider)]);
+    return await executeHandoff(resolved, provider, prompt, { migrateQueue, target: chosen });
   } catch (error) {
     report(error);
     return null;

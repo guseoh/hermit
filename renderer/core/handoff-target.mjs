@@ -41,6 +41,18 @@ export function targetDetail({ provider, model, effort }, displayModel) {
   return [modelName(provider, model, displayModel) || 'CLI 기본 모델', effort && '추론 ' + efforts.effortLabel(effort)].filter(Boolean).join(' · ');
 }
 
+// 배너 단추와 자동 전환 예고에 붙일 지난번 값. 고른 적이 없으면 빈 글이다.
+export const lastDetail = (provider, targets, displayModel) => {
+  const last = targets?.[provider];
+  return last?.model || last?.effort ? targetDetail({ provider, ...last }, displayModel) : '';
+};
+
+// 한도에 걸렸을 때 자동으로 넘길지. blocked: 넘길 수 있지만 사용자가 고른 모델을 지키려고 멈춘 경우(배너에 적는다).
+export function autoSwitchPlan({ source, enabled, hasAvailable, recommended, done = false }) {
+  if (!enabled || !hasAvailable || !recommended || done) return { run: false, blocked: false };
+  return keepsModel(source) ? { run: false, blocked: true } : { run: true, blocked: false };
+}
+
 // 새 작업에 넣을 칸. lastModel은 지난번 값을 그대로 썼을 때만 적는다. 없거나 지금 모델과 다르면 사용자가 고른 모델이다(옛 작업도 그렇게 읽는다).
 export function taskTarget(target) {
   if (!target) return {};

@@ -53,6 +53,32 @@ module.exports = async ({ evaluate, command, waitFor, assert, shot, profile }) =
     assert.equal(second.task.last, 'opus');
     assert.deepEqual([after(second.args, '--model'), after(second.args, '--effort')], ['opus', 'high']);
 
+    // 한도 배너: 누르면 무엇으로 시작하는지 보이고, 창을 열지 않아도 지난번 값으로 넘긴다.
+    const banner = await evaluate(`(() => {
+      const task = tasks.find(t => t.id === ${JSON.stringify(sourceId)}), pane = sessionTabs.get(task.id).activePane;
+      hermitQuotaWatch.savePrefs({ autoSwitch: true, delaySec: 60 });
+      task.model = 'gpt-5.4';
+      hermitQuotaWatch.triggerForTest(pane, { provider: 'codex', matched: 'smoke', resetText: '' });
+      const node = pane.host.previousElementSibling, button = [...node.querySelectorAll('.pane-quota-actions button')].find(item => item.textContent.startsWith('Claude로'));
+      const seen = { text: button.textContent, notice: node.querySelector('.pane-quota-countdown').textContent };
+      delete task.model;
+      button.click();
+      return seen;
+    })()`);
+    assert.match(banner.text, /^Claude로 이어받기.* · Opus · 추론 높음$/);
+    assert.match(banner.notice, /직접 고른 작업이라 자동으로 넘기지 않습니다/);
+    fake.reset();
+    await waitFor(() => fake.events('start').length === 1, 'banner handoff start', 40000);
+    const fast = fake.events('start')[0].args;
+    assert.deepEqual([after(fast, '--model'), after(fast, '--effort')], ['opus', 'high'], fast.join(' '));
+
+    // 다시 인계: 지난번 값이 그사이 바뀌어도 실패한 작업이 쓰던 값으로 연다.
+    const redo = `tasks.filter(t => t.handoffFrom === ${JSON.stringify(sourceId)}).at(-1)`;
+    fake.reset();
+    await evaluate(`(() => { const t = ${redo}; hermitQuotaWatch.savePrefs({ targets: { claude: { model: 'haiku', effort: 'low' } } }); hermitHandoff.retry(t); return 0; })()`);
+    await waitFor(() => fake.events('start').length === 1, 'retry start', 40000);
+    assert.equal(after(fake.events('start')[0].args, '--model'), 'opus');
+
     // 같은 에이전트로 새 대화. 원래 작업과 다른 세션 번호로 연다.
     await open(claudeId);
     await pick('claude');
