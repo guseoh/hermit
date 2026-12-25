@@ -203,3 +203,50 @@ test('D08: 도구 호출에 명시적 parentId가 있을 때만 보존하고 없
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('B-6 저장 칸: 실행 탭의 기록·검사 결과·원래 폴더·복사한 대화를 남기고, 모르는 모양은 버리고, 두 번 저장해도 같다', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-conv-'));
+  try {
+    const store = createConversationStore({ folder: dir }), id = '11111111-2222-4333-8444-55555555556a', source = '01a2acbb-b8bc-7501-9962-4cca8291c260', big = 'x'.repeat(30000);
+    const { emptyConversation, foldAll } = await import('../renderer/core/conversation-events.mjs'), { savedRun } = await import('../renderer/core/talk-run.mjs');
+    const run = savedRun(foldAll(emptyConversation(1), [{ type: 'prompt', promptId: 1, text: 'ㄱ', at: 1000 }, { type: 'accepted', promptId: 1 },
+      { type: 'plan', planId: 'p', entries: [{ text: '찾기', status: 'completed' }, { text: '고치기', status: 'in_progress' }] },
+      { type: 'tool', toolId: 't', kind: 'execute', status: 'done', command: 'npm test', exitCode: 0, at: 1000 },
+      { type: 'tool', toolId: 'e', kind: 'edit', status: 'done', at: 1001, diffs: [{ path: 'C:\\w\\a.ts', change: 'edit', before: '1\n', after: '2\n', patch: '' }, { path: 'C:\\w\\b.ts', change: 'edit', before: null, after: '', patch: '' }] },
+      { type: 'usage', used: 76000, size: 200000 }, { type: 'idle', reason: 'end' }]), 1);
+    const verification = { result: '통과', reason: '', output: '끝', exitCode: 0, duration: 12, counts: { total: 3, failed: 0, skipped: 1, ran: 2 }, changed: false, profile: 'unit', command: 'npm test', at: 5, runId: 'r', worktree: 'C:\\w',
+      head: 'a'.repeat(40), headAfter: 'a'.repeat(40), branch: 'main', tree: 'b'.repeat(40), treeAfter: 'b'.repeat(40), profileVersion: 'v1' };
+    const conversation = { id, provider: 'codex', cwd: 'C:\\w\\.worktrees\\x', worktree: true, worktreeRoot: 'C:\\w', forkedFrom: source, verification, turns: [{ id: 't-1', userText: 'ㄱ', status: 'done', run }] };
+    await store.save(conversation);
+    const back = await store.load(id);
+    assert.equal(back.version, 1, '이전 판도 읽는다');
+    assert.deepEqual([back.worktreeRoot, back.forkedFrom, back.verification, back.turns[0].run], ['C:\\w', source, verification, run]);
+    await store.save(back);
+    assert.deepEqual(await store.load(id), back, '두 번 읽고 써도 같다');
+
+    await store.save({ ...conversation, worktreeRoot: 3, forkedFrom: '../x', verification: { result: '아마 통과' }, turns: [{ id: 't-1', run: { files: 'x' } }, { id: 't-2', run: 'done' }, { id: 't-3', run: { ...run, context: 'x', tests: { state: '<b>', text: 'y' }, todo: { items: 'x' } } }] });
+    const odd = await store.load(id);
+    assert.deepEqual([odd.worktreeRoot, odd.forkedFrom, odd.verification, odd.turns[0].run, odd.turns[1].run], [undefined, undefined, undefined, undefined, undefined]);
+    assert.deepEqual([odd.turns[2].run.context, odd.turns[2].run.tests, odd.turns[2].run.todo, odd.turns[2].run.report], [null, null, null, run.report], '읽을 수 있는 칸은 살린다');
+    await store.save({ ...conversation, verification: { ...verification, output: big }, turns: [{ id: 't-1', run: { ...run, files: { mayMiss: false, items: Array.from({ length: 900 }, () => run.files.items[0]) } } }] });
+    const long = await store.load(id);
+    assert.deepEqual([long.verification.output.length, long.turns[0].run.files.items.length], [20000, 500]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('B-6 옛 저장본: 새 칸이 없으면 없는 대로 읽고, 다시 저장해도 칸을 지어내지 않는다', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-conv-'));
+  try {
+    const store = createConversationStore({ folder: dir }), id = '11111111-2222-4333-8444-55555555556b';
+    const old = { version: 1, id, title: '옛 대화', provider: 'codex', model: null, effort: null, permission: 'default', cwd: 'C:\\w', worktree: false, sessionId: null, createdAt: 1, updatedAt: 2,
+      turns: [{ id: 't-1', userText: 'ㄱ', attachments: [], at: 1, delivery: null, checkpoint: null, assistantText: 'ㄴ', tools: [], usage: null, durationMs: 0, status: 'done' }] };
+    fs.writeFileSync(path.join(dir, id + '.json'), JSON.stringify(old));
+    assert.deepEqual(await store.load(id), old);
+    await store.save(await store.load(id));
+    assert.deepEqual(await store.load(id), old);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

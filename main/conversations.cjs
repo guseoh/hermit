@@ -7,9 +7,48 @@ const path = require('node:path');
 const VERSION = 1;
 const MAX_BYTES = 2 * 1024 * 1024;
 const ID_RE = /^[a-zA-Z0-9_-]{8,64}$/;
+const UUID_RE = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+// 창을 다시 켜도 실행 탭이 같은 말을 하도록 남기는 칸(명세 6절 B-6). 있을 때만 적고, 모르는 모양은 버린다. 이전 판은 이 칸들을 읽지 않는다.
+const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+const text = (value, max) => typeof value === 'string' ? value.slice(0, max) : '';
+const amount = value => (Number.isFinite(value) && value >= 0 ? value : null);
+const listOf = (value, max, make) => (Array.isArray(value) ? value : []).slice(0, max).map(make).filter(Boolean);
+const MARK_RE = /^[a-z]{1,16}$/;
+function factOf(raw) {
+  if (!isObject(raw) || !MARK_RE.test(raw.state) || !raw.text) return null;
+  return { key: text(raw.key, 16), name: text(raw.name, 40), about: text(raw.about, 500), state: raw.state, text: text(raw.text, 200), detail: text(raw.detail, 1000) };
+}
+// 요청 하나의 기록. 모양은 renderer/core/talk-run.mjs의 runRecord가 정한다.
+function runOf(raw) {
+  if (!isObject(raw) || !isObject(raw.files)) return null;
+  const report = factOf(raw.report), { files, todo, context } = raw;
+  if (!report) return null;
+  const items = listOf(todo?.items, 200, (item, i) => isObject(item) && MARK_RE.test(item.state) ? { key: 't' + i, text: text(item.text, 500), state: item.state, note: text(item.note, 40) } : null);
+  return {
+    over: raw.over === true,
+    todo: items.length ? { done: items.filter(item => item.state === 'done').length, total: items.length, items } : null,
+    files: { mayMiss: files.mayMiss === true, items: listOf(files.items, 500, file => isObject(file) && file.path ? { key: text(file.key, 500), path: text(file.path, 500), name: text(file.name, 260), verb: text(file.verb, 16),
+      times: amount(file.times) ?? 1, added: amount(file.added), removed: amount(file.removed) } : null) },
+    report, tests: factOf(raw.tests),
+    context: isObject(context) && MARK_RE.test(context.level) ? { percent: amount(context.percent), level: context.level, text: text(context.text, 80) } : null
+  };
+}
+// Hermit이 돌린 검사의 기록(renderer/core/check-report.mjs의 verificationRecord). 그때의 코드를 가리키는 값까지 남겨야 지금도 맞는지 다시 볼 수 있다.
+const RESULTS = ['통과', '실패', '판정 불가'];
+const CHECK_TEXT = { reason: 40, profile: 80, command: 500, runId: 64, worktree: 500, head: 64, headAfter: 64, branch: 260, tree: 64, treeAfter: 64, profileVersion: 64 };
+function verificationOf(raw) {
+  if (!isObject(raw) || !RESULTS.includes(raw.result)) return null;
+  const out = { result: raw.result, output: text(raw.output, Infinity).slice(-20000), changed: raw.changed === true };
+  for (const [name, max] of Object.entries(CHECK_TEXT)) if (typeof raw[name] === 'string' || raw[name] === null) out[name] = raw[name] === null ? null : raw[name].slice(0, max);
+  for (const name of ['exitCode', 'duration', 'at', 'startedAt', 'endedAt']) if (Number.isFinite(raw[name]) || raw[name] === null) out[name] = raw[name];
+  if (raw.counts !== undefined) out.counts = isObject(raw.counts) ? Object.fromEntries(['total', 'failed', 'skipped', 'ran'].map(name => [name, amount(raw.counts[name]) ?? 0])) : null;
+  return out;
+}
 
 function sanitizeTurn(turn) {
   if (!turn || typeof turn !== 'object') return null;
+  const run = runOf(turn.run);
   const tools = Array.isArray(turn.tools)
     ? turn.tools.filter(t => t && typeof t === 'object').map(t => {
       const parentId = typeof t.parentId === 'string' && t.parentId.trim() ? t.parentId.trim().slice(0, 128) : null;
@@ -49,7 +88,8 @@ function sanitizeTurn(turn) {
       receiptRef: refOf(turn.receiptRef)
     } : {}),
     ...(turn.plan && typeof turn.plan === 'object' && RUN_ID_RE.test(String(turn.plan.runId ?? ''))
-      ? { plan: { runId: String(turn.plan.runId), hash: String(turn.plan.hash ?? '').slice(0, 32) } } : {})
+      ? { plan: { runId: String(turn.plan.runId), hash: String(turn.plan.hash ?? '').slice(0, 32) } } : {}),
+    ...(run ? { run } : {})
   };
 }
 
@@ -89,7 +129,7 @@ function normalizeConversation(raw) {
   const id = String(raw.id ?? '').trim();
   if (!ID_RE.test(id)) throw new Error('잘못된 대화 ID입니다.');
   const now = Date.now();
-  const issue = issueOf(raw.issue);
+  const issue = issueOf(raw.issue), verification = verificationOf(raw.verification);
   return {
     version: VERSION,
     id,
@@ -101,11 +141,14 @@ function normalizeConversation(raw) {
     permission: typeof raw.permission === 'string' ? raw.permission.slice(0, 32) : 'default',
     cwd: typeof raw.cwd === 'string' ? raw.cwd.slice(0, 500) : '',
     worktree: Boolean(raw.worktree),
+    ...(typeof raw.worktreeRoot === 'string' && raw.worktreeRoot ? { worktreeRoot: raw.worktreeRoot.slice(0, 500) } : {}), // 이 worktree를 만든 원래 폴더
     sessionId: typeof raw.sessionId === 'string' && raw.sessionId ? raw.sessionId.slice(0, 80) : null,
     createdAt: Number.isFinite(raw.createdAt) ? raw.createdAt : now,
     updatedAt: Number.isFinite(raw.updatedAt) ? raw.updatedAt : now,
     ...(raw.lead ? { lead: leadOf(raw.lead) } : {}),
     ...(issue ? { issue } : {}),
+    ...(UUID_RE.test(raw.forkedFrom) ? { forkedFrom: raw.forkedFrom } : {}), // 복사해 온 원래 대화의 번호. sessionId가 없으면 아직 복사하지 못한 것이다
+    ...(verification ? { verification } : {}),
     turns: (Array.isArray(raw.turns) ? raw.turns : []).map(sanitizeTurn).filter(Boolean)
   };
 }

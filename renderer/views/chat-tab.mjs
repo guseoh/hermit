@@ -55,7 +55,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     activeChats.get(event.chatId)?.onEvent(event);
   });
 
-  function openAgentChatTab({ conversationId = null, provider = 'claude', cwd, sessionId = null, name, area = workAreaFor(), initialPrompt = '', lead = null, issue = null, tui = false, model = null, effort = null } = {}) {
+  function openAgentChatTab({ conversationId = null, provider = 'claude', cwd, sessionId = null, name, area = workAreaFor(), initialPrompt = '', lead = null, issue = null, tui = false, model = null, effort = null, forkOf = null } = {}) {
     const providerKind = chatProviderKind(provider);
     if (!providerKind) {
       toast('지원하지 않는 채팅 공급자입니다.', { kind: 'info', timeout: 3500 });
@@ -84,7 +84,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       openAgentChatTab, showRecentChatsDialog,
       isOpen: () => activeChats.has(chatId),
       forget: () => activeChats.delete(chatId),
-      conversationTitle: () => chat.ownName || requestTitle(chat.turns) || leadName() || NEW_CHAT,
+      conversationTitle: () => chat.ownName || requestTitle(chat.turns, Boolean(chat.forkedFrom)) || leadName() || NEW_CHAT,
 
       workCwd, leadState,
       issueState: normalizeIssueState(issue),
@@ -92,6 +92,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       hermitTui: !external && !lead && (tui || provider === 'agy'),
       currentSessionId: sessionId,
       sessionFolder: sessionId ? workCwd : null,
+      forkedFrom: forkOf, // 복사해 온 원래 대화의 번호. currentSessionId가 없으면 아직 복사하지 못한 것이다
       permissionMode: leadState ? 'plan' : external ? 'default' : firstPermission(provider),
       selectedModel: model,
       selectedEffort: effort,
@@ -99,6 +100,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       useWorktree: false,
       worktreeCreated: false,
       worktreeRoot: null,
+      verification: null,
       streaming: false,
       currentTurn: null,
       tab: null, link: null, view: null, input: null,
@@ -113,7 +115,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const input = chat.input = createChatInput(chat);
     const { composerBar } = input;
     view.host.append(view.header, view.timelineWrap, input.footer);
-    if (chat.talkFits && talkEnabled()) chat.useTalk();
+    if (chat.talkFits && (talkEnabled() || forkOf)) chat.useTalk();
     view.syncTui();
     link.start();
     if (initialPrompt) { composerBar.setValue(initialPrompt); view.syncDraftPreview(); }
@@ -121,7 +123,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const tab = chat.tab = {
       id: 'chat-' + chatId,
       // 이름은 지금 대화에서 읽는다. 값을 넣으면 사용자가 붙인 이름이 되어 첫 요청이 와도 바뀌지 않는다.
-      get name() { return chat.ownName || leadName() || requestTitle(chat.turns) || NEW_CHAT; },
+      get name() { return chat.ownName || leadName() || requestTitle(chat.turns, Boolean(chat.forkedFrom)) || NEW_CHAT; },
       set name(value) { chat.ownName = String(value ?? '').trim(); link.scheduleConversationSave(); },
       icon: provider === 'claude' ? 'claude-logo' : provider === 'codex' ? 'openai-logo' : 'sparkles',
       cwd: workCwd,
@@ -146,7 +148,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     input.restoreQueue();
     if (conversationId) link.restore(conversationId);
-    else if (sessionId) chat.talk?.start();
+    else if (sessionId || forkOf) { chat.talk?.start(); if (forkOf) link.saveConversationNow(); }
 
     const controller = {
       chatId, conversationId: chatId, tab, onEvent: link.onEvent, turns: chat.turns, dispatchTurn: link.dispatchTurn, renderTurnDom: view.renderTurnDom, composerBar,
@@ -156,9 +158,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       lead: () => chat.leadState,
       issue: () => chat.issueState,
       get talk() { return chat.talk; },
-      // 검사할 대상. 작업(tasks)과 같은 모양이라 검사 규칙(review-header.mjs)을 그대로 쓴다. 결과는 창이 떠 있는 동안만 남는다(저장은 B-6).
+      // 검사할 대상. 작업(tasks)과 같은 모양이라 검사 규칙(review-header.mjs)을 그대로 쓴다. 결과는 대화와 함께 저장한다.
       check: {
-        id: 'chat:' + chatId, verification: null,
+        id: 'chat:' + chatId,
+        get verification() { return chat.verification; }, set verification(record) { chat.verification = record; link.scheduleConversationSave(); },
         get name() { return tab.name; }, get cwd() { return chat.workCwd; }, get worktree() { return chat.worktreeRoot ? { root: chat.worktreeRoot } : null; },
         take(text) { // 실패한 검사를 입력칸에 넣는다. 보내는 것은 사용자다
           activateWorkAreaTab(tab);
@@ -235,5 +238,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   document.addEventListener('hermit-dag-change', () => {
     for (const chat of activeChats.values()) if (chat.isLead?.()) chat.refreshPlanCards();
   });
-  window.hermitAgentChat = { open: openAgentChatTab, openLead, chooseLead, activeChats };
+  // 대화를 복사해서 채팅으로 여는 것은 대화 연결만 할 줄 안다.
+  const canCopy = provider => provider === 'codex' && talkEnabled();
+  window.hermitAgentChat = { canCopy, open: openAgentChatTab, openLead, chooseLead, activeChats };
 }

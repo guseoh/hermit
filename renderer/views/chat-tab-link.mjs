@@ -7,7 +7,9 @@ import { pendingReportBlock, composeLeadPrompt, normalizeLead, wantsAutoFollowUp
 import { leadInstructions } from '../core/plan-fence.mjs';
 import { confirmFirstSend } from './provider-ui.mjs';
 import { hasLiveTalk } from './talk-link.mjs';
+import { terminalOf } from './area-view.mjs';
 import { waitName } from '../core/state-names.mjs';
+import { savedRun } from '../core/talk-run.mjs';
 
 export function normalizeIssueState(raw) {
   if (!raw || typeof raw !== 'object') return null;
@@ -27,6 +29,7 @@ export function createChatLink(chat) {
   let saveTimer = null;
 
   function snapshotConversation() {
+    const latest = turns.findLast(turn => turn.role !== 'system'); // 실행 탭은 마지막 요청만 보인다
     return {
       version: 1,
       id: chatId,
@@ -38,7 +41,10 @@ export function createChatLink(chat) {
       permission: chat.permissionMode,
       cwd: chat.workCwd,
       worktree: chat.useWorktree,
+      ...(chat.worktreeRoot ? { worktreeRoot: chat.worktreeRoot } : {}),
       sessionId: chat.currentSessionId,
+      ...(chat.forkedFrom ? { forkedFrom: chat.forkedFrom } : {}),
+      ...(chat.verification ? { verification: chat.verification } : {}),
       createdAt,
       updatedAt: Date.now(),
       ...(chat.leadState ? { lead: chat.leadState } : {}),
@@ -57,7 +63,8 @@ export function createChatLink(chat) {
         status: t.status,
         ...(t.errorMessage ? { errorMessage: t.errorMessage } : {}),
         ...(t.role === 'system' ? { role: 'system', report: t.report ?? '', forwarded: Boolean(t.forwarded), receiptRef: t.receiptRef ?? null } : {}),
-        ...(t.plan ? { plan: t.plan } : {})
+        ...(t.plan ? { plan: t.plan } : {}),
+        ...(t === latest ? { run: t.talk ? savedRun(t.talk.state, t.talk.n) : t.run } : {})
       }))
     };
   }
@@ -65,7 +72,7 @@ export function createChatLink(chat) {
   function saveConversationNow() {
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
     if (!api.conversationSave) return;
-    if (!turns.length && !chat.currentSessionId && !chat.issueState) return;
+    if (!turns.length && !chat.currentSessionId && !chat.issueState && !chat.forkedFrom) return;
     api.conversationSave(snapshotConversation()).catch(() => {});
   }
 
@@ -131,9 +138,18 @@ export function createChatLink(chat) {
     notifyChatState();
   }
 
+  /** 이 대화를 터미널이 쓰는 중이면 알리고 true. CLI의 대화 하나에 주인은 하나다. */
+  function heldByTerminal() {
+    const pane = terminalOf(provider, chat.currentSessionId);
+    if (!pane) return false;
+    toast('이 대화는 지금 터미널에서 쓰고 있어 보내지 않았습니다. 터미널을 닫으면 여기서 이어 갈 수 있습니다.', { kind: 'warn', timeout: 6000, eventKey: 'chat-held:' + chatId,
+      action: { label: '터미널 보기', run: () => { selectTab(pane.tab, false); selectPane(pane, true); } } });
+    return true;
+  }
+
   async function dispatchTurn(rawText, turnAttachments) {
     const payload = composePayload(rawText, turnAttachments);
-    if (!payload) return;
+    if (!payload || heldByTerminal()) return;
     // worktree가 켜져 있고 아직 만들지 않았으면 다음 턴 전에 기존 worktree-setup 흐름으로 생성한다.
     if (chat.useWorktree && !chat.worktreeCreated && chat.workCwd && api.taskWorktreeCreate) {
       try {
@@ -361,7 +377,7 @@ export function createChatLink(chat) {
     },
     // 입력칸과 목록에 보이는 것이 바뀐 때만 다시 그린다(답은 초당 수십 번 온다).
     changed() {
-      const { talk } = chat, sig = [talk?.canSteer(), talk?.canQueue(), talk?.stopping(), talk?.waiting()?.state, chat.streaming].join();
+      const { talk } = chat, sig = [talk?.canSteer(), talk?.canQueue(), talk?.stopping(), talk?.waiting()?.state, chat.streaming, chat.conversationTitle()].join();
       if (sig === talkSig) return;
       talkSig = sig;
       chat.input.composerBar.sync();
@@ -419,9 +435,13 @@ export function createChatLink(chat) {
     if (!api.conversationLoad) return;
     api.conversationLoad(conversationId).then(async saved => {
       // 서비스가 이미 이 대화를 들고 있으면 설정과 상관없이 거기 붙는다. 같은 대화를 두 길로 잇지 않는다.
-      if (!chat.talk && chat.talkFits && await hasLiveTalk(chatId) && chat.isOpen()) chat.useTalk();
+      // 아직 복사하지 못한 복사본도 그렇다. 앞의 방식은 복사할 줄 몰라 빈 대화를 시작한다.
+      const copying = Boolean(saved?.forkedFrom && !saved.sessionId);
+      if (!chat.talk && chat.talkFits && (copying || await hasLiveTalk(chatId)) && chat.isOpen()) chat.useTalk();
       if (!chat.isOpen()) return;
       if (!saved) { chat.talk?.start(); return; }
+      chat.forkedFrom = saved.forkedFrom ?? null;
+      if (copying) chat.view.syncSessionPill();
       if (saved.sessionId) { chat.sessionFolder = saved.provider === provider ? saved.cwd : null; chat.currentSessionId = saved.sessionId; chat.view.syncSessionPill(); }
       if (saved.permission) { chat.permissionMode = saved.permission; chat.input.permNote?.sync(); }
       if (saved.lead) { chat.leadState = normalizeLead(saved.lead); chat.view.syncLeadUi(); }
@@ -429,8 +449,10 @@ export function createChatLink(chat) {
       if (saved.model) chat.selectedModel = saved.model;
       if (saved.effort) chat.selectedEffort = saved.effort;
       if (saved.worktree !== undefined) chat.useWorktree = Boolean(saved.worktree);
+      if (saved.worktreeRoot) { chat.worktreeRoot = saved.worktreeRoot; chat.worktreeCreated = true; } // 이미 만든 worktree다. 다시 만들지 않는다
+      if (saved.verification) chat.verification = saved.verification; // 지금 코드와 같은지는 볼 때 다시 대조한다
       if (saved.cwd) { chat.workCwd = saved.cwd; chat.tab.cwd = chat.workCwd; chat.view.syncFolder(); }
-      chat.ownName = ownTitle(saved.title, { label: providerLabel, turns: Array.isArray(saved.turns) ? saved.turns : [] }) || chat.ownName;
+      chat.ownName = ownTitle(saved.title, { label: providerLabel, turns: Array.isArray(saved.turns) ? saved.turns : [], copied: Boolean(saved.forkedFrom) }) || chat.ownName;
       chat.input.composerBar.sync();
       if (Array.isArray(saved.turns) && saved.turns.length && !turns.length) {
         for (const t of saved.turns) {
@@ -477,5 +499,5 @@ export function createChatLink(chat) {
     notifyChatState();
   }
 
-  return { start, restore, seen, close, dispatchTurn, onEvent, talkHooks, addSystemTurn, chatStatus, handoffSource, saveConversationNow, scheduleConversationSave };
+  return { start, restore, seen, close, dispatchTurn, heldByTerminal, onEvent, talkHooks, addSystemTurn, chatStatus, handoffSource, saveConversationNow, scheduleConversationSave };
 }

@@ -183,6 +183,23 @@ test('대화를 맡을 줄 모르는 옛 서비스면 창에서 돌리고, 한 �
   assert.equal(replies().length, 1);
 });
 
+test('복사는 그 일을 아는 서비스에만 맡긴다. 옛 서비스는 모르는 부탁을 버리고 빈 대화를 연다', async t => {
+  const { openWindow, lines } = await setup(t), { route, view, host } = openWindow();
+  await route.open(spec('a'));
+  await route.send('a', '묻기');
+  const source = (await route.snapshot('a')).session;
+  assert.deepEqual([await host.takesLinks(), await host.takesLinks(true)], [true, true]);
+  await route.open(spec('b', { fork: source }));
+  const { session } = await route.load('b');
+  assert.ok(session && session !== source);
+  assert.deepEqual(view('b').state.items.map(item => item.text), ['지난 요청', '지난 답', '묻기']);
+  assert.equal(lines().filter(line => line.start).length, 1, '같은 서비스의 같은 CLI에서 돈다');
+  const asked = [], opened = [], local = createLinkRoute({ service: () => ({ takesLinks: async fork => { asked.push(fork); return !fork; }, link: async name => { opened.push('서비스 ' + name); } }), createLocal: async () => ({ open: () => opened.push('창 open') }) });
+  await local.open(spec('c', { fork: source }));
+  await local.open(spec('d'));
+  assert.deepEqual([asked, opened], [[true, false], ['창 open', '서비스 open']]);
+});
+
 test('도는 대화가 있으면 서비스를 끄지 않고, 모두 끝내기는 답을 기다리는 대화도 끝낸다', async t => {
   const { openWindow, starts, root } = await setup(t);
   const { route, reach, host } = openWindow();

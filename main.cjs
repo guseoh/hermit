@@ -1038,7 +1038,7 @@ app.whenReady().then(() => {
     return choice.filePaths[0] ?? null;
   });
   // 터미널 실행. launcher: shell(Windows PowerShell 5.1)·pwsh·wsl·codex·claude·agy·claude-login.
-  // session: 작업 세션의 에이전트 대화 — { id } (Codex: codex resume <id>, Claude Code: 기록이 있으면 --resume <id>,
+  // session: 작업 세션의 에이전트 대화 — { id, fork } (fork면 그 대화를 복사해서 연다. Codex: codex resume <id>, Claude Code: 기록이 있으면 --resume <id>,
   // 없으면 --session-id <id>로 새 대화). 에이전트가 끝나도 PowerShell은 남는다(로그인 터미널만 끝낸다).
   handle('spawn', async (id, cwd, cols, rows, launcher = 'shell', executable, session, launchOptions, paneMeta) => {
     // 서비스 모드: 다시 켠 창이 이 터미널을 찾을 수 있게 탭 기록 ID·실행기를 함께 맡긴다.
@@ -1056,6 +1056,7 @@ app.whenReady().then(() => {
       const valid = typeof session === 'object' && typeof session.id === 'string' && agentSessionPattern.test(session.id) &&
         agents.canResume(launcher);
       if (!valid) throw new Error('유효한 에이전트 대화 ID가 필요합니다.');
+      if (session.fork === true && !agents.canFork(launcher)) throw new Error('이 CLI의 대화는 터미널로 복사할 수 없습니다.');
     }
     // 추가 프로필(PowerShell 7·WSL·Git Bash·cmd): main/shells.cjs가 찾은 실행 파일만 쓴다.
     // executable 자리는 WSL 배포판 이름이다. 기본 셸('shell')은 그대로 Windows PowerShell 5.1이다.
@@ -1096,7 +1097,7 @@ app.whenReady().then(() => {
     const agentArgs = terminalLaunch.agentArgs(launcher, { ...launch, hookPipe: !!agentHooks, hookSettingsFile: agentHooks?.settingsFile ?? null,
       statusDir: path.join(app.getPath('userData'), 'cli-status'), wheel: windowChrome.getAgentWheel?.() || 'hermit', scriptDir: path.dirname(script('prompt.ps1')),
       // Claude Code는 대화 기록이 있으면 --resume, 없으면 그 ID로 새 대화를 연다(--session-id).
-      sessionId: session?.id ?? null, newSession: session != null && launcher === 'claude' && !await sessionHelpers.claudeTranscriptExists(cwd, session.id) });
+      sessionId: session?.id ?? null, fork: session?.fork === true, newSession: session != null && launcher === 'claude' && !await sessionHelpers.claudeTranscriptExists(cwd, session.id) });
     // U4-B·U6-B 값은 서비스에도 남겨 다시 붙은 창이 시작 설정을 보인다.
     const agentMeta = { ...meta, launch };
     let directReason = null;
