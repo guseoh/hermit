@@ -2,7 +2,7 @@
 //  - 상태는 연결이 접은 것을 그대로 쓴다. 여기서 끝났다고 정하지 않는다.
 //  - 보냈는지 모르는 글과 답은 다시 보내지 않는다.
 // 요소를 만들지 않는다. 그리기는 talk-view.mjs다.
-import { conversationState, emptyConversation } from '../core/conversation-events.mjs';
+import { conversationState, emptyConversation, fold } from '../core/conversation-events.mjs';
 import { createTalkSync, pairTurns } from '../core/talk-sync.mjs';
 import { askSummary, talkMode, turnRecord } from '../core/talk-model.mjs';
 
@@ -29,6 +29,7 @@ function touched(before, after) {
     if (before[name][i] !== after[name][i]) for (const one of [before[name][i], after[name][i]]) if (one) numbers.add(one.turn ?? one.n);
   }
   if (before.turn !== after.turn) for (const turn of [before.turn, after.turn]) if (turn) numbers.add(turn.n);
+  if ((before.plan !== after.plan || before.usage !== after.usage) && after.turn) numbers.add(after.turn.n); // 글은 그대로여도 실행 탭이 달라진다
   return numbers;
 }
 
@@ -166,6 +167,8 @@ export function createTalk(chat, hooks) {
     await shut();
     endStop();
     const turn = chat.currentTurn;
+    // CLI가 끝났다는 말 없이 닫혔으면 이 요청은 끊긴 것이다. 적어 두지 않으면 도는 중으로 남는다.
+    if (turn?.talk) turn.talk = { ...turn.talk, state: fold(turn.talk.state, { type: 'link', status: 'lost', at: Date.now() }) };
     if (turn) hooks.settle(turn, 'error', '연결을 끊었습니다. 하던 일이 어디까지 됐는지 모릅니다.');
     if (waitingId) { waitingId = null; hooks.waiting(null, ''); }
     shown = emptyConversation(0);

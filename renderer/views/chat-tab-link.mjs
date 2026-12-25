@@ -142,6 +142,7 @@ export function createChatLink(chat) {
           if (api.worktreeSetupApply) {
             await api.worktreeSetupApply(chat.workCwd, created.directory, {}).catch(() => {});
           }
+          chat.worktreeRoot = chat.workCwd; // 실행 프로필은 원래 폴더에 등록돼 있다
           chat.workCwd = created.directory;
           chat.selectedBranch = created.branch || chat.selectedBranch;
           chat.worktreeCreated = true;

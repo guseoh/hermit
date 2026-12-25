@@ -42,6 +42,29 @@
 .rp-steps li[data-state=failed] { color: var(--state-failed); }
 .rp-steps small { color: var(--ink-muted); font-size: var(--text-3xs); }
 .rp-mark { display: grid; place-items: center; }
+/* 대화 연결로 도는 채팅의 실행 탭: 할 일 · 이 요청이 바꾼 파일 · 확인된 사실 · 컨텍스트 */
+#progress-view .rp-file { display: flex; align-items: center; gap: 7px; width: calc(100% + 12px); height: 24px; min-height: 24px; margin: 0 -6px; padding: 0 6px; border: 0; border-radius: 5px; background: none; color: var(--ink-primary); font-size: var(--text-xs); text-align: left; }
+#progress-view .rp-file:hover { background: var(--surface-hover); }
+.rp-file > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-file > small { flex: none; margin-right: auto; color: var(--ink-muted); font-size: var(--text-2xs); }
+.rp-file > small + small { margin-right: 0; }
+.rp-file > :is(b, i) { flex: none; font-style: normal; font-weight: 500; font-variant-numeric: tabular-nums; }
+#progress-view .rp-link { display: block; height: 22px; min-height: 22px; margin: 3px -4px 0; padding: 0 4px; border: 0; border-radius: 5px; background: none; color: var(--ink-secondary); font-size: var(--text-xs); }
+#progress-view .rp-link:hover { background: var(--surface-hover); color: var(--ink-primary); }
+.rp-fact small { display: inline-block; max-width: 14ch; margin-left: 6px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; color: var(--ink-muted); font-size: var(--text-2xs); }
+.rp-steps li[data-tone=working] { color: var(--ink-primary); font-weight: 500; }
+/* 자리가 모자라면 결과를 아랫줄로 내린다. 무슨 줄인지는 자르지 않는다. */
+.rp-line.rp-fact { display: flex; flex-wrap: wrap; }
+.rp-fact > .rp-mark { flex: none; width: 14px; }
+.rp-fact .rp-acts { flex: none; gap: 6px; margin-left: auto; }
+.rp-fact[data-tone=done] .rp-acts > span { color: var(--state-done); }
+.rp-fact[data-tone=failed] .rp-acts > span { color: var(--state-failed); }
+.rp-fact[data-tone=waiting] .rp-acts > span { color: var(--state-waiting); }
+#progress-view .rp-fact .nx-btn { height: 24px; min-height: 24px; margin: 0; white-space: nowrap; }
+.rp-meter { height: 4px; margin: 2px 0 6px; overflow: hidden; border-radius: 2px; background: var(--row-line); }
+.rp-meter > span { display: block; height: 100%; border-radius: 2px; background: var(--ink-secondary); }
+.rp-meter[data-level=warn] > span { background: var(--state-waiting); }
+.rp-meter[data-level=crit] > span { background: var(--state-failed); }
 .rp-facts { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--row-line); color: var(--ink-muted); font-size: var(--text-2xs); }
 .rp-empty { margin: 12px 14px 2px; color: var(--ink-secondary); font-size: var(--text-xs); line-height: 1.55; }
 #progress-view .rp-more { display: block; width: calc(100% - 20px); height: 28px; min-height: 28px; margin: 8px 10px 0; border: 0; border-radius: 6px; background: transparent; color: var(--ink-secondary); font-size: var(--text-xs); text-align: left; padding: 0 11px; }

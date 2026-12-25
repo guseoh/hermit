@@ -98,6 +98,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       selectedBranch: '',
       useWorktree: false,
       worktreeCreated: false,
+      worktreeRoot: null,
       streaming: false,
       currentTurn: null,
       tab: null, link: null, view: null, input: null,
@@ -154,6 +155,18 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       isLead: () => Boolean(chat.leadState),
       lead: () => chat.leadState,
       issue: () => chat.issueState,
+      get talk() { return chat.talk; },
+      // 검사할 대상. 작업(tasks)과 같은 모양이라 검사 규칙(review-header.mjs)을 그대로 쓴다. 결과는 창이 떠 있는 동안만 남는다(저장은 B-6).
+      check: {
+        id: 'chat:' + chatId, verification: null,
+        get name() { return tab.name; }, get cwd() { return chat.workCwd; }, get worktree() { return chat.worktreeRoot ? { root: chat.worktreeRoot } : null; },
+        take(text) { // 실패한 검사를 입력칸에 넣는다. 보내는 것은 사용자다
+          activateWorkAreaTab(tab);
+          composerBar.setValue([composerBar.getValue().trimEnd(), text].filter(Boolean).join('\n\n'));
+          view.syncDraftPreview();
+          composerBar.focus();
+        }
+      },
       addSystemTurn: link.addSystemTurn,
       refreshPlanCards: view.refreshPlanCards,
       status: link.chatStatus,
