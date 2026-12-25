@@ -235,7 +235,6 @@ function buildAppearancePane() {
     const chromeFontSeg = segmented('UI 크롬 글꼴', [['sans', '산세리프'], ['mono', '고정폭']], ricing().chromeFont, v => setR({ chromeFont: v }));
     const uiZoomSeg = segmented('앱 UI 배율', [['85', '85%'], ['90', '90%'], ['100', '100%'], ['110', '110%'], ['125', '125%']], String(ricing().uiZoom), v => setR({ uiZoom: Number(v) }));
     const uiDensitySeg = segmented('UI 밀도', [['compact', '컴팩트'], ['normal', '기본'], ['relaxed', '여유']], ricing().uiDensity, v => setR({ uiDensity: v }));
-    const uiModeSeg = segmented('화면 구성', [['next', '새 화면'], ['classic', '이전 화면']], window.hermitUi?.get() ?? 'next', v => window.hermitUi?.set(v));
     const gapSeg = segmented('패인 간격', [['0', '0px'], ['4', '4px'], ['6', '6px'], ['8', '8px']], String(ricing().paneGap), v => setR({ paneGap: Number(v) }));
     const borderSeg = segmented('패인 테두리', [['line', '실선'], ['box', '직각'], ['rounded', '둥근'], ['glow', '광채'], ['tui-frame', 'TUI']], ricing().borderStyle, v => setR({ borderStyle: v }));
     const textureSeg = segmented('캔버스 텍스처', [['none', '없음'], ['dot-grid', '도트'], ['scanline', '주사선'], ['ambient-glow', '글로우']], ricing().canvasTexture, v => setR({ canvasTexture: v }));
@@ -437,7 +436,6 @@ function buildAppearancePane() {
     resetRicing.type = 'button';
     resetRicing.onclick = () => { window.hermitRicing.reset(); syncRicingControls(); };
     const ricingCard = card(el('span', '', '터미널 꾸미기 & 아이콘 (Ricing Studio)'),
-      row('화면 구성', '새 화면은 왼쪽 작업 목록, 패널 머리, 오른쪽 실행 기록을 새로 짠 구성입니다. 이전 화면으로 돌려도 작업과 설정은 그대로입니다.', uiModeSeg),
       row('면 세트', '바탕·사이드바·패널 면 색입니다. 스킴 따르기는 터미널 컬러 스킴에서 면을 뽑습니다. 강조색(색 세트)과 따로 고릅니다.', surfaceSeg),
       row('UI 크롬 글꼴', '사이드바·탭·버튼 글꼴을 깔끔한 산세리프 또는 터미널 고정폭으로 전환합니다.', chromeFontSeg),
       row('앱 UI 전체 배율', '사이드바·패널·탭 전체 크기를 조절합니다 (85%~125%).', uiZoomSeg),

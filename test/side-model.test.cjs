@@ -166,12 +166,12 @@ test('나란한 칸 수: 위아래로 나눈 것은 넓은 쪽만 센다', async
   assert.equal(columnsOf(split('horizontal', null, split('vertical', null, split('horizontal', null, null)))), 3);
 });
 
-test('새 화면 너비: 이전 화면에서 좁힌 값은 물려받지 않고, 오른쪽은 320px 밑으로 줄지 않는다', async () => {
+test('양쪽 패널 너비: 예전 저장 키의 좁은 값은 물려받지 않고, 오른쪽은 320px 밑으로 줄지 않는다', async () => {
   const { savedPanelWidth, clampPanelWidth } = await panelFit();
   assert.equal(savedPanelWidth('left', null, '240'), null);
   assert.equal(savedPanelWidth('right', null, '290'), null);
   assert.equal(savedPanelWidth('right', null, '420'), 420);
-  assert.equal(savedPanelWidth('left', '260', '400'), 260, '새 화면에서 정한 값이 먼저다');
+  assert.equal(savedPanelWidth('left', '260', '400'), 260, '지금 키에 정한 값이 먼저다');
   assert.equal(clampPanelWidth('right', 200, 1536), 320);
   assert.equal(clampPanelWidth('right', 900, 1000), 450);
 });

@@ -1,4 +1,4 @@
-/* 기록 한 화면(설계 G-11, 새 화면): 왼쪽에서 찾고 오른쪽에서 읽는다. 좁은 칸(560px 이하)에서는 한 번에 하나만 보인다. */
+/* 기록 한 화면(설계 G-11): 왼쪽에서 찾고 오른쪽에서 읽는다. 좁은 칸(560px 이하)에서는 한 번에 하나만 보인다. */
 .records { container: records / inline-size; overflow: hidden; background: var(--surface-canvas); color: var(--ink-primary); }
 .rc-body { display: grid; grid-template-columns: clamp(260px, 38%, 420px) minmax(0, 1fr); height: 100%; min-height: 0; }
 .rc-side { container: rc-side / inline-size; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface-shell); }

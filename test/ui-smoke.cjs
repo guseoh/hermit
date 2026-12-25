@@ -20,6 +20,8 @@ fs.mkdirSync(fixtures[1].cwd);
 fs.writeFileSync(stateFile, JSON.stringify({ version: 1, values: {
   'agent-workbench-tasks-v1': JSON.stringify(fixtures),
   'agent-open-tasks': JSON.stringify(fixtures.map(task => task.id)),
+  // 예전에 '이전 화면'을 고른 사용자의 저장값. 이제 읽지 않으므로 모든 화면 시험이 이 값을 가진 채로 지금 화면을 본다.
+  'hermit-ui-v1': 'classic',
   // 실제 에이전트 CLI가 뜨지 않게 없는 실행 파일을 지정한다(작업 세션은 PowerShell만 남는다).
   'agent-exe-codex': path.join(profile, 'missing-codex.exe'),
   'agent-exe-claude': path.join(profile, 'missing-claude.exe'),

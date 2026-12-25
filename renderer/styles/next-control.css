@@ -1,4 +1,4 @@
-/* 관제(설계 H-14, 새 화면). 면은 둘(탭 바탕·카드), 색은 상태에만 쓴다. 좁은 칸은 컨테이너 질의로 접는다. */
+/* 관제(설계 H-14). 면은 둘(탭 바탕·카드), 색은 상태에만 쓴다. 좁은 칸은 컨테이너 질의로 접는다. */
 /* 중앙 영역 위에 겹친다(v3 6.3). 머리는 탭 줄과 같은 높이라 창을 끄는 자리와 양쪽 단추 자리도 탭 줄을 따른다. */
 main:has(> #control-overlay) { position: relative; z-index: 0; }
 #control-overlay { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; outline: 0; }

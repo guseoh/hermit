@@ -18,6 +18,9 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
     await evaluate('setReview("execution"); activateWorkAreaTab(' + pane + '.tab); 0');
     await sleep(500);
 
+    // 예전에 '이전 화면'을 골라 둔 저장값이 있어도 지금 화면이 뜨고, 화면을 바꾸는 설정은 없다.
+    assert.deepEqual(await evaluate(`[localStorage.getItem('hermit-ui-v1'), document.documentElement.dataset.ui ?? null, typeof window.hermitUi]`), ['classic', null, 'undefined']);
+
     // 틀: 왼쪽 목록과 패널 머리가 보인다.
     const frame = await evaluate(`(() => { const seen = el => Boolean(el?.getClientRects().length); const top = document.getElementById('results-panel').getBoundingClientRect().top;
       return { side: seen(document.getElementById('side-next')), left: document.body.dataset.left,

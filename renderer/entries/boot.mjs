@@ -9,8 +9,6 @@ import '../core/work-name.mjs';
 import '../core/emblems.mjs';
 import '../core/icon-pack.mjs';
 import '../core/store.mjs';
-// 저장해 둔 화면 선택을 읽으므로 저장값을 되살린 뒤에 온다.
-import '../core/ui-mode.mjs';
 import '../core/optional-features.mjs';
 import '../core/space-meta.mjs';
 import '../core/panel-fit.mjs';
