@@ -572,3 +572,24 @@ test('T24 출력 읽기·조회·끝난 실행·훅 상태·spawn 사건', async
     gui.close(); cli.close();
   } finally { cleanup(a); }
 });
+
+// Windows에서는 다른 프로세스가 연결 파일을 읽는 동안 그 위로 이름을 바꾸지 못한다(EPERM). 앱은 다시 붙으려고 이 파일을 자주 읽는다.
+test('연결 파일을 누가 읽는 중이어도 시작한다. 끝내 못 쓰면 소유권만 쥐고 남지 않고 실패로 끝난다', { skip: process.platform !== 'win32' && 'Windows 전용' }, async t => {
+  const make = () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-svc-')), file = path.join(root, 'service', 'connection.json');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '{"old":true}');
+    const service = createService({ root, ptyFactory: fakePty().factory });
+    t.after(() => { service.stop('test'); });
+    return { file, service };
+  };
+  const brief = make();
+  const reader = require('node:child_process').spawn(process.execPath, ['-e', `const fd = require('fs').openSync(${JSON.stringify(brief.file)}, 'r'); console.log('읽는 중'); setTimeout(() => process.exit(fd < 0 ? 1 : 0), 300)`], { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
+  await require('node:events').once(reader.stdout, 'data');
+  assert.equal(await brief.service.start(), true);
+  assert.equal(JSON.parse(fs.readFileSync(brief.file, 'utf8')).pid, process.pid, '새 연결 정보를 적었다');
+
+  const held = make(), fd = fs.openSync(held.file, 'r');
+  try { await assert.rejects(held.service.start(), { code: 'EPERM' }); }
+  finally { fs.closeSync(fd); }
+});

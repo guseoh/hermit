@@ -69,6 +69,8 @@ const recentNotices = [];
 function openNoticeTarget(target) {
   const task = target?.taskId && typeof tasks !== 'undefined' ? tasks.find(item => item.id === target.taskId) : null;
   if (task) return chooseTask(task);
+  const chat = target?.chatId ? window.hermitAgentChat?.activeChats?.get(target.chatId) : null;
+  if (chat?.tab.workArea) { activateWorkAreaTab(chat.tab); return; }
   const pane = target?.paneId ? panes.get(target.paneId) : null;
   if (pane && !pane.exited) { selectTab(pane.tab, true); return; }
   if (pane) { selectTab(pane.tab, true); status('그 터미널은 이미 끝났습니다.'); return; }
@@ -2782,8 +2784,8 @@ function toggleSidebar(id, collapsed) {
   else setPanelOverlay(id);
 }
 document.addEventListener('keydown', event => {
-  // 터미널이 Esc를 먼저 삼키므로 내려가는 길에 잡는다. 글을 고치는 칸과 그 위에 뜬 스크래치 창·미리보기 카드에서는 그쪽의 Esc가 먼저다.
-  if (event.key !== 'Escape' || !panelOverlay || document.querySelector('dialog[open], :popover-open') || event.target.closest?.('.inline-title, #floating-terminal, .peek-card') || (event.target.matches?.('input, textarea:not(.xterm-helper-textarea)') && event.target.value)) return;
+  // 터미널이 Esc를 먼저 삼키므로 내려가는 길에 잡는다. 글을 고치는 칸과 그 위에 뜬 스크래치 창·미리보기 카드, 채팅의 답할 카드에서는 그쪽의 Esc가 먼저다.
+  if (event.key !== 'Escape' || !panelOverlay || document.querySelector('dialog[open], :popover-open') || event.target.closest?.('.inline-title, #floating-terminal, .peek-card, .talk-ask') || (event.target.matches?.('input, textarea:not(.xterm-helper-textarea)') && event.target.value)) return;
   event.preventDefault();
   event.stopPropagation();
   // 겹친 결과 패널에서 고르는 중이면 패널을 닫기 전에 고르기부터 끝낸다. 그대로 닫으면 고른 것이 보이지 않게 남는다.

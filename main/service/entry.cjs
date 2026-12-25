@@ -2,7 +2,6 @@
 // 인수: <userData> <앱 폴더> <앱 버전>. node-pty는 Electron ABI로 빌드된 것을 그대로 쓴다.
 // GUI가 없을 때 사람이 봐야 하는 사건(승인·입력 대기, 실패)이 오면 트레이 전용 창(--tray-only)을 띄운다(설계 §4.8).
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { createService } = require('./server.cjs');
@@ -56,8 +55,7 @@ const chatFactory = process.env.HERMIT_SERVICE_CHAT === '0' ? null : ({ sendEven
 const linksFactory = process.env.HERMIT_SERVICE_CHAT === '0' ? null : ({ emit }) => {
   const { probe, useProbeCache } = require(path.join(appDir, 'agent.cjs'));
   useProbeCache(path.join(root, 'agents.json'));
-  const { createLinks } = require('../links/links.cjs'), { codexProvider } = require('../links/codex.cjs');
-  return createLinks({ emit, providers: { codex: codexProvider({ find: async () => (await probe(shellExe, 'codex', os.homedir()))?.file ?? null }) } });
+  return require('../links/build.cjs').buildLinks({ emit, probe, shellExe });
 };
 
 const triggerAttention = () => {

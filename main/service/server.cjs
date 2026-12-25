@@ -45,13 +45,17 @@ function alive(pid) {
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
 }
 // 원자적 쓰기: tmp → fsync → rename. 앞 버전은 .previous로 남긴다. 실패(디스크 부족 등)는 던진다.
+// Windows에서는 다른 프로세스(앱의 재연결, hermit.ps1)가 그 파일을 읽는 동안 이름 바꾸기가 막힌다 → 1초까지 짧게 다시 시도.
 function writeAtomic(file, value, { keepPrevious = false } = {}) {
   const text = JSON.stringify(value);
   const tmp = file + '.tmp';
   const fd = fs.openSync(tmp, 'w', 0o600);
   try { fs.writeSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
   if (keepPrevious && fs.existsSync(file)) { try { fs.copyFileSync(file, file + '.previous'); } catch {} }
-  fs.renameSync(tmp, file);
+  for (let i = 0; ; i++) {
+    try { fs.renameSync(tmp, file); return; }
+    catch (error) { if (i >= 40 || !['EPERM', 'EBUSY', 'EACCES'].includes(error.code)) throw error; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25); }
+  }
 }
 // 손상된 파일은 덮어쓰지 않고 .corrupt-시각으로 보관한 뒤 .previous를 읽는다.
 function readCheckpoint(file, now) {
@@ -132,7 +136,13 @@ function createService({
   let links = null, linking = null;
   const linkEvent = (conn, sub, data) => send(conn, protocol.event('link', data, { sub: sub.id, epoch: info.epoch }));
   function needLinks() {
-    linking ??= Promise.resolve(linksFactory({ emit: data => { for (const conn of connections) for (const sub of conn.subs) if (sub.links) linkEvent(conn, sub, data); } }))
+    linking ??= Promise.resolve(linksFactory({ emit(data) {
+      for (const conn of connections) for (const sub of conn.subs) if (sub.links) linkEvent(conn, sub, data);
+      if (guiConnections().some(conn => conn.subs.some(sub => sub.links))) return;
+      // 보는 창이 없다. 사람이 답할 것이 왔거나 실패로 끝났으면 알린다.
+      const { state } = links?.snapshot(data.id)?.now ?? {};
+      if (data.events.some(event => ['approval', 'question'].includes(event.type) || (['idle', 'error'].includes(event.type) && ['failed', 'auth'].includes(state)))) onAttention({ id: data.id, state });
+    } }))
       .then(made => { links = made; return made; }, e => { linking = null; throw e; });
     return linking;
   }
@@ -384,7 +394,7 @@ function createService({
       }
       idleSince = now();
       return protocol.reply(id, { version, epoch: info.epoch, pid: info.pid, serviceVersion: appVersion, leaseMs: 30000,
-        features: ['pty', 'subscribe', 'hooks', 'leases', 'checkpoint', ...(chat ? ['chat'] : []), ...(linksFactory ? ['links'] : []), ...(jobsHost ? ['jobs'] : []), ...(workflowEngine ? ['workflows'] : [])], recovered: recovered.length, hooksQueued: hookQueue.length,
+        features: ['pty', 'subscribe', 'hooks', 'leases', 'checkpoint', ...(chat ? ['chat'] : []), ...(linksFactory ? [protocol.LINKS] : []), ...(jobsHost ? ['jobs'] : []), ...(workflowEngine ? ['workflows'] : [])], recovered: recovered.length, hooksQueued: hookQueue.length,
         sameVersion: conn.clientVersion === appVersion });
     }
     const invalid = protocol.validate(message);
@@ -571,6 +581,7 @@ function createService({
         case 'link-open':
         case 'link-load':
         case 'link-send':
+        case 'link-steer':
         case 'link-answer':
         case 'link-cancel':
         case 'link-set':
@@ -699,7 +710,9 @@ function createService({
       server = net.createServer(onConnection);
       server.on('error', reject);
       server.listen(pipe, () => {
-        writeAtomic(files.connection, { ...info, pipe: pipePrefix + info.epoch, startedAt: now() });
+        // 연결 정보를 못 적으면 아무도 붙지 못한다. 소유권만 쥐고 남지 않게 시작 실패로 끝낸다.
+        try { writeAtomic(files.connection, { ...info, pipe: pipePrefix + info.epoch, startedAt: now() }); }
+        catch (error) { reject(error); return; }
         checkpoint();
         idleTimer = setInterval(() => {
           sweepChats();

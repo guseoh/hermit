@@ -713,7 +713,7 @@ export function createModelPopoverController({
 
     const preview = document.createElement('div');
     preview.className = 'cmp-pop-preview';
-    const previewText = formatArgsPreview({
+    const previewText = ctx.permissionOptions ? '추가 인수 없음' : formatArgsPreview({ // 대화 연결은 CLI 인수로 넘기지 않는다
       provider,
       model: ctx.model,
       effort: ctx.effort,
@@ -1404,11 +1404,22 @@ export function createComposerBar({
     box.dataset.streaming = String(activeWave);
     box.dataset.offline = String(offline);
     stopBtn.hidden = !streaming;
-    sendBtn.hidden = mode === 'chat' && streaming;
+    // ctx.steer: 일하는 중에도 글을 끼워 넣을 수 있는 채팅. 보내기가 '지금 끼워 넣기'가 되고, 끝난 뒤에 보낼 글은 따로 담는다.
+    const steer = mode === 'chat' && streaming && Boolean(ctx.steer);
+    sendBtn.hidden = mode === 'chat' && streaming && !steer;
+    sendBtn.classList.toggle('steer', steer);
+    if (sendBtn.textContent !== (steer ? '지금 끼워 넣기' : '↑')) sendBtn.textContent = steer ? '지금 끼워 넣기' : '↑';
+    if (mode === 'chat') queueBtn.hidden = !streaming || !ctx.queueLabel;
+    if (ctx.placeholder && textarea.placeholder !== ctx.placeholder) textarea.placeholder = ctx.placeholder;
+    sendBtn.setAttribute('aria-label', steer ? '지금 끼워 넣기' : '전송');
+    if (ctx.queueLabel) { queueBtn.textContent = ctx.queueLabel; queueBtn.title = '지금 하는 일이 끝나면 보냅니다'; }
     sendBtn.disabled = disabled;
     queueBtn.disabled = disabled;
     if (offline) {
       sendBtn.title = '연결 대기 중 · 초안은 보존됩니다';
+      delete sendBtn.dataset.queued;
+    } else if (steer) {
+      sendBtn.title = '하는 일에 지금 끼워 넣습니다 (Enter)';
       delete sendBtn.dataset.queued;
     } else if (ctx.busy) {
       sendBtn.title = '대기열에 추가 (Enter)';
@@ -1489,7 +1500,7 @@ export function createComposerBar({
       const mLabel = modelDisplayLabel(provider, ctx.model, ctx.session, cliConfig).replace(/^기본 · (?=.+)/, '');
       renderModelLabel(modelText, mLabel, effPart);
       const rawModelId = ctx.session?.model || ctx.model || cliConfig?.model || '';
-      const previewStr = formatArgsPreview({
+      const previewStr = ctx.permissionOptions ? '' : formatArgsPreview({
         provider,
         model: ctx.model,
         effort: ctx.effort,
@@ -1503,7 +1514,7 @@ export function createComposerBar({
       modelChip.title = tipParts.join('\n');
     }
 
-    permText.textContent = permissionShortLabel(provider, ctx.permission || 'default', caps, mode);
+    permText.textContent = ctx.permissionOptions?.find(option => option.value === ctx.permission)?.shortLabel ?? permissionShortLabel(provider, ctx.permission || 'default', caps, mode);
     permChip.title = mode === 'terminal' ? '권한 모드 (다음 시작 때 적용)' : '권한 모드';
 
     // A4·S5: 채팅에서 세션 시작 전에는 컨텍스트 칩을 숨기되, 터미널 컴포저 병합 또는 세션 기록이 있을 때는

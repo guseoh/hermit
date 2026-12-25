@@ -152,7 +152,7 @@ export function openPermissionMenu({ anchorEl, mode = 'terminal', getContext, on
   const ctx = getContext?.() ?? {};
   const provider = ctx.provider || 'claude';
   const caps = ensureCapabilities(provider, () => onSync?.());
-  const opts = permissionOptionsFor(provider, caps, mode);
+  const opts = ctx.permissionOptions ?? permissionOptionsFor(provider, caps, mode);
   const rect = anchorEl?.getBoundingClientRect?.() ?? { left: 120, top: 200 };
   const entries = opts.map(o => [
     (ctx.permission === o.value ? '✓ ' : '   ') + o.label + (o.note ? ` (${o.note})` : ''),

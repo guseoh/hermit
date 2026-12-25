@@ -214,6 +214,7 @@ export function textPatch(before, after, { context = 3, maxCells = 4_000_000 } =
   let endB = b.length;
   while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) { endA--; endB--; }
   // ops: [' ' | '-' | '+', 줄, 옛 줄 번호(0부터), 새 줄 번호(0부터)]
+  /** @type {[string, string, any, any][]} */
   const ops = [];
   for (let i = 0; i < start; i++) ops.push([' ', a[i], i, i]);
   const midA = a.slice(start, endA);

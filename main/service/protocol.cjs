@@ -6,6 +6,8 @@
 const { randomUUID } = require('node:crypto');
 
 const PROTOCOLS = Object.freeze([2, 1]);
+// 대화 연결을 맡을 수 있다는 표시. v0.1.134~136의 서비스는 'links'라고 하지만 보내기 전에 권한을 맞추지 않으므로 맡기지 않는다.
+const LINKS = 'links-2';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // 명령 분류. 새 명령은 여기에 넣어야 받는다(분류 없는 명령은 unknown-op).
@@ -17,7 +19,7 @@ const classes = Object.freeze({
   exec: new Set(['input', 'prompt', 'send-keys', 'agent-start', 'close', 'runtime-command', 'pty-spawn', 'pty-input', 'pty-resize',
     'pty-close', 'claim', 'release', 'shutdown', 'chat-send', 'chat-abort', 'pty-launch',
     'workflow-start', 'workflow-pause', 'workflow-resume', 'workflow-retry', 'workflow-cancel', 'workflow-approve',
-    'link-open', 'link-load', 'link-send', 'link-answer', 'link-cancel', 'link-set', 'link-close']),
+    'link-open', 'link-load', 'link-send', 'link-steer', 'link-answer', 'link-cancel', 'link-set', 'link-close']),
   gui: new Set(['focus', 'focus-direction', 'browser', 'layout', 'rename', 'spawn', 'pipeline-control'])
 });
 function classify(op) {
@@ -186,6 +188,6 @@ function lineReader(onLine, { maxLine = 1024 * 1024, onOverflow = () => {} } = {
 }
 
 module.exports = {
-  PROTOCOLS, classes, classify, errors, error, exitCode, canonical, reply, fail, event, negotiate, projectKey, sameProject, validate,
+  PROTOCOLS, LINKS, classes, classify, errors, error, exitCode, canonical, reply, fail, event, negotiate, projectKey, sameProject, validate,
   createReplayCache, createLeases, lineReader, newId: randomUUID, uuid
 };

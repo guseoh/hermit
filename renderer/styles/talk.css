@@ -1,0 +1,108 @@
+/* 대화 연결로 도는 채팅(renderer/views/talk-view.mjs): 접는 작업 줄, 고친 파일, 승인·질문 카드. 색은 상태에만 쓴다. */
+.talk-body { display:flex; flex-direction:column; min-width:0; }
+.talk-piece[data-piece="text"] { margin-block:10px; }
+.talk-piece[data-piece="text"]:first-child { margin-top:0; }
+
+/* 작업 줄은 왼쪽 세로선으로 이어진다 */
+.talk-line { border-left:1px solid var(--border-strong); padding-left:12px; min-width:0; }
+.talk-line > summary { display:flex; align-items:center; gap:8px; min-height:26px; min-width:0; list-style:none; cursor:pointer; color:var(--muted-foreground); font-size:var(--text-sm); }
+.talk-line > summary::-webkit-details-marker, .talk-step > summary::-webkit-details-marker { display:none; }
+.talk-line > summary:hover { color:var(--foreground); }
+.talk-line > summary:focus-visible, .talk-step > summary:focus-visible { outline:var(--focus-ring); outline-offset:1px; border-radius:var(--r-xs); }
+.talk-chevron { flex:none; display:inline-flex; width:12px; height:12px; }
+.talk-chevron svg { width:12px; height:12px; transition:transform var(--t-hover); }
+.talk-line[open] > summary .talk-chevron svg { transform:rotate(90deg); }
+.talk-line-head { display:flex; align-items:center; gap:8px; min-width:0; }
+.talk-line-text { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.talk-line-text b { font-weight:600; color:var(--foreground); }
+.talk-line[data-state="working"] .talk-line-text { color:var(--state-working); }
+.talk-line[data-state="waiting"] .talk-line-text { color:var(--state-waiting); }
+.talk-line[data-state="stopped"] .talk-line-text b, .talk-line[data-state="failed"] .talk-line-text b { font-weight:500; }
+.talk-badge { flex:none; color:var(--muted-foreground); font-size:var(--text-xs); }
+.talk-badge[data-bad="true"] { color:var(--state-failed); }
+.talk-ms, .talk-stat { flex:none; color:var(--faint-foreground); font:var(--text-xs) var(--mono); font-variant-numeric:tabular-nums; }
+.talk-stat { display:inline-flex; gap:6px; }
+.talk-stat b { font-weight:500; color:var(--state-done); }
+.talk-stat i { font-style:normal; color:var(--state-failed); }
+.talk-line-body:not(:empty) { padding:2px 0 8px 20px; }
+
+.talk-step { min-width:0; color:var(--muted-foreground); font-size:var(--text-xs); }
+.talk-step > summary { list-style:none; cursor:pointer; }
+.talk-step > summary, div.talk-step { display:flex; align-items:center; gap:7px; min-height:24px; min-width:0; }
+.talk-step > summary:hover .talk-step-target { color:var(--foreground); }
+.talk-step .nx-i { flex:none; display:inline-flex; width:13px; height:13px; }
+.talk-step .nx-i svg { width:13px; height:13px; }
+.talk-step-verb { flex:none; }
+.talk-step-target { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:var(--mono); }
+.talk-out { margin:4px 0 6px; padding:8px 10px; max-height:260px; overflow:auto; border-radius:var(--r-xs); background:var(--card); color:var(--foreground); font:var(--text-xs)/1.6 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; }
+
+.talk-diff { margin:2px 0; overflow-x:auto; font:var(--text-sm)/1.7 var(--mono); }
+.talk-diff span { display:block; width:max-content; min-width:100%; white-space:pre; }
+.talk-diff [data-row="add"] { color:var(--state-done); }
+.talk-diff [data-row="remove"] { color:var(--state-failed); }
+.talk-diff [data-row="context"], .talk-diff [data-row="hunk"] { color:var(--muted-foreground); }
+.talk-diff:focus-visible, .talk-out:focus-visible, .talk-ask-cmd:focus-visible { outline:var(--focus-ring); outline-offset:1px; }
+.talk-more, .talk-link { padding:2px 4px; border:0; background:transparent; color:var(--muted-foreground); font-size:var(--text-xs); }
+.talk-more { margin-left:-4px; }
+.talk-more:hover, .talk-link:hover { color:var(--foreground); text-decoration:underline; }
+
+.talk-quiet, .talk-end, .talk-asked { margin:4px 0; color:var(--muted-foreground); font-size:var(--text-xs); overflow-wrap:anywhere; }
+.talk-end { margin-top:10px; font-size:var(--text-sm); }
+.talk-end[data-tone="error"] { color:var(--state-failed); }
+.talk-asked { display:flex; gap:10px; padding-left:12px; border-left:1px solid var(--border-strong); font-size:var(--text-sm); }
+.talk-asked-name { min-width:0; max-width:60%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.talk-asked b { min-width:0; font-weight:600; color:var(--foreground); overflow-wrap:anywhere; }
+.talk-piece[data-piece="steer"] { display:flex; justify-content:flex-end; margin-block:12px; }
+.talk-steer[data-state="failed"] .chat-user-meta, .talk-steer[data-state="unknown"] .chat-user-meta { color:var(--state-failed); opacity:1; }
+
+/* 답할 카드: 대화 맨 끝 한 자리 */
+.talk-tail { display:flex; flex-direction:column; gap:12px; width:min(100%,760px); margin-inline:auto; } /* .chat-turn과 같은 폭 */
+.talk-tail:empty { display:none; }
+.talk-ask { display:flex; flex-direction:column; gap:10px; padding:14px; border:1px solid var(--border-strong); border-radius:var(--r-md); background:var(--card); font-size:var(--text-sm); }
+.talk-ask:focus { outline:var(--focus-ring); outline-offset:1px; }
+.talk-ask header { display:flex; align-items:center; gap:9px; min-width:0; }
+.talk-ask header .nx-i { flex:none; display:inline-flex; width:15px; height:15px; color:var(--state-waiting); }
+.talk-ask header .nx-i svg { width:15px; height:15px; }
+.talk-ask header strong { flex:none; font-weight:600; }
+.talk-ask-where { margin-left:auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted-foreground); font-size:var(--text-xs); }
+.talk-ask p { margin:0; overflow-wrap:anywhere; }
+.talk-ask-cmd { margin:0; padding:9px 11px; max-height:220px; overflow:auto; border-radius:var(--r-xs); background:var(--canvas); color:var(--foreground); font:var(--text-sm)/1.6 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; }
+.talk-ask .talk-diff-wrap { padding:6px 11px; max-height:300px; overflow:auto; border-radius:var(--r-xs); background:var(--canvas); }
+.talk-ask-file > p { display:flex; align-items:center; gap:6px; margin-bottom:5px; }
+.talk-ask-why { color:var(--muted-foreground); }
+.talk-ask-warn { display:flex; align-items:center; gap:7px; color:var(--state-waiting); }
+.talk-ask-warn .nx-i { flex:none; display:inline-flex; width:14px; height:14px; }
+.talk-ask-warn .nx-i svg { width:14px; height:14px; }
+.talk-ask-warn[hidden] { display:none; }
+.talk-plan { max-height:320px; overflow:auto; padding:4px 12px; border-radius:var(--r-xs); background:var(--canvas); }
+.talk-ask-acts { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.talk-act { display:inline-flex; align-items:center; gap:7px; min-height:28px; max-width:100%; padding:3px 12px; border:1px solid var(--border-strong); border-radius:var(--r-xs); background:var(--canvas); color:var(--foreground); font-size:var(--text-sm); font-weight:550; text-align:left; overflow-wrap:anywhere; }
+.talk-act:hover:not(:disabled) { background:var(--accent); }
+.talk-act.primary { border-color:transparent; background:var(--primary); color:var(--primary-foreground); }
+.talk-act.primary:hover:not(:disabled) { background:color-mix(in srgb,var(--primary) 88%,var(--canvas)); }
+.talk-act:focus-visible, .talk-link:focus-visible, .talk-more:focus-visible { outline:var(--focus-ring); outline-offset:2px; }
+.talk-act kbd { padding:0; border:0; background:transparent; color:inherit; opacity:.65; font:var(--text-2xs) var(--mono); }
+.talk-ask-acts .talk-link { font-size:var(--text-sm); padding-inline:8px; }
+.talk-field { display:flex; flex-direction:column; gap:6px; margin:0; padding:0; border:0; min-width:0; }
+.talk-field legend, .talk-field > label { padding:0; margin-bottom:4px; font-weight:600; overflow-wrap:anywhere; }
+.talk-option { display:flex; align-items:flex-start; gap:8px; padding:3px 0; cursor:pointer; }
+.talk-option input { flex:none; margin:3px 0 0; }
+.talk-option b { font-weight:500; }
+.talk-option small { display:block; color:var(--muted-foreground); font-size:var(--text-xs); }
+.agent-chat-tab .talk-ask .talk-field .talk-input { width:100%; padding:7px 9px; border:1px solid var(--border-strong); border-radius:var(--r-xs); background:var(--canvas); color:var(--foreground); font:inherit; resize:vertical; }
+.talk-input:focus-visible { outline:var(--focus-ring); outline-offset:0; }
+.talk-stuck { display:flex; flex-wrap:wrap; align-items:center; gap:12px; color:var(--state-waiting); font-size:var(--text-sm); }
+.talk-stuck[hidden] { display:none; }
+
+/* 답을 기다리는 동안은 도는 표시를 멈춘다 */
+.chat-turn .chat-progress-label[data-wait] { color:var(--state-waiting); }
+.chat-progress-label[data-wait]::before { border-right-color:currentColor; animation:none; }
+
+/* 일하는 중의 보내기: '지금 끼워 넣기' */
+.agent-chat-tab .chat-composer .composer-send-btn.steer { width:auto; min-width:0; height:28px; min-height:28px; padding:0 12px; border:1px solid var(--border-strong); border-radius:var(--r-xs); background:var(--canvas); color:var(--foreground); font-size:var(--text-xs); font-weight:550; }
+.agent-chat-tab .chat-composer .composer-send-btn.steer:hover { background:var(--accent); }
+.chat-composer .composer-bar[data-mode="chat"] .composer-queue-add-btn { height:28px; min-height:28px; border-color:transparent; font-size:var(--text-xs); }
+@container chat-input (max-width:490px) {
+  .chat-composer .composer-box-actions:has(.steer) { grid-column:2/-1; justify-self:end; }
+}
+@media (prefers-reduced-motion:reduce) { .talk-chevron svg { transition:none; } }

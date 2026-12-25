@@ -69,6 +69,8 @@
   width:42px; height:4px; background:linear-gradient(90deg,transparent,currentColor,transparent) 0/200% 100%;
   animation:tui-bar 1s steps(12) infinite;
 }
+.hermit-tui .tui-loader[data-wait] { color:var(--state-waiting); }
+.hermit-tui[data-loading] .tui-loader[data-wait]::before { animation:none; }
 @keyframes tui-spin { to { transform:rotate(1turn); } }
 @keyframes tui-pulse { to { opacity:.2; } }
 @keyframes tui-bar { to { background-position:200% 0; } }

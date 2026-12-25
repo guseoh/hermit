@@ -3,6 +3,7 @@ const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { createLinks } = require('../main/links/links.cjs');
 const { createLinkRoute } = require('../main/links/route.cjs');
+const { codexProvider } = require('../main/links/codex.cjs');
 const { createRuntime } = require('../main/execution-runtime.cjs');
 const { createServiceHost } = require('../main/service/host.cjs');
 const client = require('../main/service/client.cjs');
@@ -20,7 +21,7 @@ const refused = code => error => error.code === code;
 async function setup(t, { serviceOptions = {}, linked = true, mode = '' } = {}) {
   const { emptyConversation, foldAll, conversationState } = await import('../renderer/core/conversation-events.mjs');
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-route-')), root = path.join(folder, 'root'), log = path.join(folder, 'log');
-  const provider = { version: 2, command: async () => ({ file: process.execPath, args: [fake], env: { ...process.env, FAKE_ACP_LOG: log, FAKE_ACP_MODE: mode } }) };
+  const provider = { version: 2, capabilities: codexProvider({ find: null }).capabilities, command: async () => ({ file: process.execPath, args: [fake], env: { ...process.env, FAKE_ACP_LOG: log, FAKE_ACP_MODE: mode } }) };
   const make = ({ emit }) => createLinks({ providers: { codex: provider }, registry: createRuntime(), emit, graceMs: 300 });
   const services = [], windows = [];
   const ensureImpl = async () => {
@@ -92,6 +93,30 @@ test('창을 닫아도 서비스가 요청을 들고 기다리고, 다시 켠 �
   await second.route.answer('a', now.ask.id, ALLOW);
   await second.reach('a', 'done');
   assert.deepEqual([services.length, starts().length], [1, 1]);
+});
+
+for (const service of [false, true]) test(`${service ? '서비스' : '창'}에서 도는 요청에 글을 끼워 넣는다`, async t => {
+  const { openWindow } = await setup(t);
+  const { route, reach } = openWindow({ service });
+  await route.open(spec('a'));
+  await route.send('a', '멈춤'); await reach('a', 'working');
+  await route.steer('a', '이것도');
+  assert.deepEqual((await reach('a', 'done')).state.items.map(i => i.text), ['멈춤', '이것도', '받음: 이것도']);
+  await assert.rejects(route.steer('a', '늦음'), refused('IDLE'));
+});
+
+test('창이 없을 때만 답할 것과 실패를 알린다', async t => {
+  const called = [];
+  const { openWindow } = await setup(t, { serviceOptions: { onAttention: data => called.push(data) } });
+  const { route, reach, host } = openWindow();
+  await route.open(spec('a'));
+  await route.send('a', '묻기'); await reach('a', 'approval');
+  assert.deepEqual(called, [], '창이 보고 있다');
+  await route.answer('a', (await reach('a', 'approval')).now.ask.id, ALLOW); await reach('a', 'done');
+  await route.send('a', '나중에묻기'); await reach('a', 'working');
+  host.stop();
+  await until(() => called.length, '알림');
+  assert.deepEqual(called.map(data => [data.id, data.state]), [['a', 'approval']], '한 요청에 한 번');
 });
 
 test('연결만 끊겼다 다시 붙으면 그 사이 온 요청을 받는다. 다른 프로그램이나 CLI는 대신 답할 수 없다', async t => {

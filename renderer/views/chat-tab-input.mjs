@@ -1,6 +1,8 @@
 // 채팅 탭의 입력: 공용 컴포저 바, 권한 안내 줄, 대기열(저장과 복원). chat은 chat-tab.mjs가 만든 탭 하나의 상태다.
 import { createComposerBar } from './composer-bar.mjs';
 import { permissionNote, rememberPermission } from './chat-permission.mjs';
+import { composePayload } from '../core/composer-queue.mjs';
+import { TALK_PERMISSIONS, talkPermission } from '../core/talk-model.mjs';
 
 const CHAT_QUEUE_KEY = 'hermit-chat-queue-v1';
 
@@ -25,6 +27,7 @@ function savePersistedChatQueue(convId, items) {
 
 export function createChatInput(chat) {
   const { chatId, provider, providerLabel, external, queue } = chat;
+  const askText = providerLabel + '에게 메시지 보내기 · / 프리셋 · @ 첨부';
   let queueSendFailed = false;
 
   // ── 하단 입력(U4-A 공용 컴포저 바) ──────────────────────────────────
@@ -46,18 +49,22 @@ export function createChatInput(chat) {
       streaming: chat.streaming,
       busy: chat.streaming,
       disabled: false,
-      pane: null
+      pane: null,
+      // 대화 연결: 일하는 중에 끼워 넣을 수 있고, 권한의 이름이 다르다.
+      ...(chat.talk ? { permission: talkPermission(chat.permissionMode).value, permissionOptions: TALK_PERMISSIONS, steer: chat.talk.canSteer(), queueLabel: '다음 차례로', waiting: Boolean(chat.talk.waiting()),
+        ...(chat.hermitTui ? {} : { placeholder: chat.talk.canSteer() ? '일하는 중에도 방향을 바꿀 수 있습니다 · / 프리셋 · @ 첨부' : askText }) } : {})
     }),
     onSubmit: ({ text, attachments: atts }) => {
-      if (chat.streaming) {
-        queue.enqueue(chatId, { text, attachments: [...atts] });
-        renderQueueBar();
-        return true;
-      }
+      if (chat.talk?.canSteer()) { steer(text, [...atts]); return true; }
+      if (chat.streaming) { addToQueue(text, atts); return true; }
       chat.link.dispatchTurn(text, atts);
       return true;
     },
-    onAbort: () => api.chatAbort?.(chatId).catch(report),
+    onQueue: ({ text, attachments: atts }) => {
+      if (chat.streaming) addToQueue(text, atts); else chat.link.dispatchTurn(text, atts); // 누르는 사이 끝났으면 바로 보낸다
+      return true;
+    },
+    onAbort: stop,
     onConfigChange: patch => {
       if (patch.model !== undefined) chat.selectedModel = patch.model;
       if (patch.effort !== undefined) chat.selectedEffort = patch.effort;
@@ -88,7 +95,7 @@ export function createChatInput(chat) {
     }
   });
   const textarea = composerBar.textarea;
-  textarea.placeholder = providerLabel + '에게 메시지 보내기 · / 프리셋 · @ 첨부';
+  textarea.placeholder = askText;
   const queueBar = composerBar.queueBar;
   const modelMark = window.hermitGlyphs?.agentTile(provider,{size:16,tile:false});
   if (modelMark) composerBar.el.querySelector('.run-model')?.prepend(modelMark);
@@ -101,6 +108,30 @@ export function createChatInput(chat) {
     if (event.detail?.key === chatId) composerBar.sync();
   };
   document.addEventListener('hermit-session-update', onSessionUpdate);
+
+  function stop() { (chat.talk ? chat.talk.abort() : api.chatAbort?.(chatId))?.catch(report); }
+  function addToQueue(text, attachments = []) {
+    queue.enqueue(chatId, { text, attachments: [...attachments] });
+    renderQueueBar();
+  }
+  // 하던 일에 끼워 넣는다. 들어갔는지는 대화에 보인다. 보내지 못했으면 글을 돌려놓고, 그 사이 새 글을 쓰고 있으면 다음 차례에 둔다.
+  async function steer(text, attachments) {
+    try { await chat.talk.steer(composePayload(text, attachments)); }
+    catch (error) {
+      const free = !composerBar.getValue() && !attachments.length;
+      if (free) composerBar.setValue(text); else addToQueue(text, attachments);
+      toast(`끼워 넣지 못했습니다. ${free ? '글을 입력칸에 돌려놓았습니다.' : '다음 차례에 두었습니다.'} ${error.message}`, { kind: 'warn', timeout: 5000 });
+    }
+  }
+  /** 대화 연결로 도는 채팅의 입력칸으로 바꾼다. */
+  function useTalk() {
+    permNote?.stop();
+    permNote?.el.remove();
+    textarea.addEventListener('keydown', event => {
+      if (event.altKey && event.key === 'ArrowUp' && chat.view.talk.focusAsk()) event.preventDefault();
+    });
+    composerBar.sync();
+  }
 
   function renderQueueBar() {
     const items = queue.list(chatId);
@@ -117,9 +148,10 @@ export function createChatInput(chat) {
     const paused = queue.isPaused(chatId);
     const head = document.createElement('span');
     head.className = 'composer-queue-head';
+    const name = chat.talk ? '다음 차례' : '대기열';
     head.textContent = queueSendFailed
-      ? `대기열 ${items.length} · 보내지 못함`
-      : paused ? `대기열 ${items.length} (일시정지)` : `대기열 ${items.length}`;
+      ? `${name} ${items.length} · 보내지 못함`
+      : paused ? `${name} ${items.length} (일시정지)` : `${name} ${items.length}`;
     const chips = document.createElement('div');
     chips.className = 'composer-queue-chips';
     for (const item of items) {
@@ -182,5 +214,5 @@ export function createChatInput(chat) {
     composerBar.destroy();
   }
 
-  return { footer, textarea, composerBar, permNote, renderQueueBar, drainChatQueue, restoreQueue, close };
+  return { footer, textarea, composerBar, permNote, renderQueueBar, drainChatQueue, addToQueue, useTalk, stop, restoreQueue, close };
 }

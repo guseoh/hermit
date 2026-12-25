@@ -5,7 +5,7 @@
 //  - 답하다 'disconnected'로 끝나면 갔는지 모르는 것이다. 다시 보내지 않고, 다시 붙을 때 오는 지금 상태로 안다.
 const { coded } = require('./rpc.cjs');
 
-const METHODS = ['load', 'send', 'answer', 'cancel', 'set', 'close', 'snapshot'];
+const METHODS = ['load', 'send', 'steer', 'answer', 'cancel', 'set', 'close', 'snapshot'];
 
 /**
  * createLocal: 창에서 돌릴 연결을 만든다(links.cjs의 createLinks). 처음 쓸 때 한 번 부른다. service: 쓸 수 있는 서비스(host.cjs) 또는 null.

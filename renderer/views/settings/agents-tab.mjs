@@ -4,6 +4,7 @@ import efforts from '../../core/efforts.cjs';
 import { loadIdentityPrefs, saveIdentityPrefs, normalizeEmails, expectedEmailFor, setExpectedEmail } from '../../git/identity-prefs.mjs';
 import { el, activeWorkspaceCwd, card, onPage, row, toggle, select } from './controls.mjs';
 import { agoText } from '../../core/time-format.mjs';
+import { setTalkEnabled, talkEnabled } from '../talk-link.mjs';
 
 let instructionsState = { cwd: null, items: [], selectedPath: null, original: '', loading: false };
 let mcpState = { cwd: null, servers: [], sources: [], loading: false };
@@ -401,6 +402,13 @@ function buildAgentPolicyCard() {
   return { element: box, refresh };
 }
 
+// 대화 연결(명세 6절 B-4). 새로 여는 Codex 채팅부터 바뀐다.
+function buildTalkCard() {
+  const box = card('Codex 채팅', row('일하는 중에 묻고 끼워 넣기 (실험)', '승인할 일을 대화 안에서 묻고, 일하는 중에도 글을 끼워 넣을 수 있습니다. 새로 여는 Codex 채팅부터 바뀌고, 끄면 지금 방식으로 돌아갑니다. 리드 채팅에는 쓰지 않습니다.', toggle(talkEnabled(), setTalkEnabled, 'Codex 채팅에서 일하는 중에 묻고 끼워 넣기')));
+  box.id = 'settings-codex-talk';
+  return box;
+}
+
 function buildHandoffPrefsCard() {
   const box = el('div', 'settings-hub-card');
   const head = el('div', 'settings-hub-card-head');
@@ -606,11 +614,12 @@ export function buildInstructionsTab() {
   const models = buildAgentModelsCard();
   const policy = buildAgentPolicyCard();
   const handoff = buildHandoffPrefsCard();
+  const talk = buildTalkCard();
   const agents = buildAgentsExtra();
-  pane.append(instructions.element, onPage('tools', mcp.element), onPage('models', models.element), onPage('models', policy.element), onPage('models', handoff.element), onPage('tools', agents.element));
+  pane.append(instructions.element, onPage('tools', mcp.element), onPage('models', models.element), onPage('models', policy.element), onPage('models', talk), onPage('models', handoff.element), onPage('tools', agents.element));
   return {
     element: pane,
-    refresh: () => { instructions.refresh(); mcp.refresh(); models.refresh(); policy.refresh(); handoff.refresh(); agents.refresh(false); },
+    refresh: () => { instructions.refresh(); mcp.refresh(); models.refresh(); policy.refresh(); talk.querySelector('input').checked = talkEnabled(); handoff.refresh(); agents.refresh(false); },
     dirty: instructions.dirty
   };
 }

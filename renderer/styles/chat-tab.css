@@ -747,7 +747,8 @@
 .chat-composer .composer-bar:before { content:""; position:absolute; inset:0; pointer-events:none; border-radius:9px; border:1px solid var(--border-strong); background:color-mix(in srgb,var(--foreground) 5%,var(--canvas)); }
 .chat-composer .composer-bar:has(.composer-selectors[hidden]):before { bottom:0; }
 .chat-composer .composer-bar:focus-within:before { border-color:var(--muted-foreground); }
-.chat-composer :is(.composer-textarea,.composer-box-actions,.composer-attach-btn,.composer-run-group,.composer-loc-group) { position:relative; }
+.chat-composer :is(.composer-textarea,.composer-box-actions,.composer-attach-btn,.composer-run-group,.composer-loc-group,.composer-queue-bar,.composer-attach-bar) { position:relative; } /* 빠지면 위의 바탕(:before)에 덮여 보이지 않는다 */
+.chat-composer :is(.composer-queue-bar,.composer-attach-bar) { padding:8px 12px 0; }
 .chat-composer .composer-run-group .run-perm,.chat-composer .composer-loc-group .loc-worktree { margin-left:auto; }
 .chat-composer .composer-sel-chip { border:0; background:transparent; font-size:var(--text-xs); max-width:100%; }
 .chat-composer .composer-sel-chip:hover { background:var(--accent); }

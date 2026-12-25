@@ -2,11 +2,12 @@
 // 토스트(renderer.js toast)·Windows 알림(main notify)·최근 알림 이력이 같은 사건 ID로 한 건을 가리킨다.
 // 같은 문구라도 대상(작업·터미널)이 다르면 다른 사건이다. 같은 대상의 같은 사건은 한 줄에 횟수로 모인다.
 
-// 대상: { taskId?, paneId? }. 작업이 있으면 작업이 우선한다(터미널 ID는 그 실행 동안만 뜻이 있다).
+// 대상: { taskId?, paneId?, chatId? }. 작업이 있으면 작업이 우선한다(터미널 ID는 그 실행 동안만 뜻이 있다).
 export function targetKey(target) {
   if (!target || typeof target !== 'object') return '';
   if (typeof target.taskId === 'string' && target.taskId) return 'task:' + target.taskId;
   if (typeof target.paneId === 'string' && target.paneId) return 'pane:' + target.paneId;
+  if (typeof target.chatId === 'string' && target.chatId) return 'chat:' + target.chatId;
   return '';
 }
 

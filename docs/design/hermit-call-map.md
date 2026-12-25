@@ -61,7 +61,7 @@
 
 <!-- call-map:begin (scripts/call-map.cjs가 생성 · 손으로 고치지 않는다) -->
 
-### IPC 채널 284개
+### IPC 채널 293개
 
 |채널|종류|preload API|메인 처리|메인 발신|렌더러 호출처|
 |---|---|---|---|---|---|
@@ -124,7 +124,7 @@
 |`conversation-list`|invoke|conversationList|main/ipc/conversations.cjs|—|renderer/views/chat-tab-view.mjs, renderer/views/chat-tab.mjs, renderer/views/issue-list.mjs, renderer/views/records.mjs|
 |`conversation-load`|invoke|conversationLoad|main/ipc/conversations.cjs|—|renderer/views/chat-tab-link.mjs, renderer/views/chat-tab.mjs, renderer/views/dag-view.mjs, renderer/views/issue-list.mjs 외 1|
 |`conversation-save`|invoke|conversationSave|main/ipc/conversations.cjs|—|renderer/views/chat-tab-link.mjs, renderer/views/chat-tab.mjs|
-|`copy`|invoke|copy|main.cjs|—|renderer.js, renderer/core/chat-bridge.mjs, renderer/core/markdown.mjs, renderer/core/pty-bridge.mjs 외 21|
+|`copy`|invoke|copy|main.cjs|—|renderer.js, renderer/core/chat-bridge.mjs, renderer/core/markdown.mjs, renderer/core/pty-bridge.mjs 외 22|
 |`dag-fetch-pr-head`|invoke|dagFetchPrHead|main/ipc/dag.cjs|—|renderer/views/pr-links.mjs|
 |`dag-goal-artifacts`|invoke|dagGoalArtifacts|main/ipc/dag.cjs|—|renderer/agents/dag-runner.mjs|
 |`dag-inspect-merge`|invoke|dagInspectMerge|main/ipc/dag.cjs|—|renderer/agents/dag-runner.mjs|
@@ -308,6 +308,15 @@
 |`status-control`|invoke|statusControl|main.cjs|—|renderer/workspace/sidebar-status.js|
 |`status-info`|invoke|statusInfo|main.cjs|—|renderer/views/settings-hub.mjs|
 |`status-snapshot`|send|statusSnapshot|main.cjs|—|renderer/workspace/sidebar-status.js|
+|`talk-answer`|invoke|talkAnswer|main/ipc/talk.cjs|—|—|
+|`talk-cancel`|invoke|talkCancel|main/ipc/talk.cjs|—|—|
+|`talk-close`|invoke|talkClose|main/ipc/talk.cjs|—|—|
+|`talk-event`|event|onTalkEvent|—|main.cjs|renderer/views/talk-link.mjs|
+|`talk-load`|invoke|talkLoad|main/ipc/talk.cjs|—|—|
+|`talk-open`|invoke|talkOpen|main/ipc/talk.cjs|—|—|
+|`talk-send`|invoke|talkSend|main/ipc/talk.cjs|—|—|
+|`talk-snapshot`|invoke|talkSnapshot|main/ipc/talk.cjs|—|renderer/views/talk-link.mjs|
+|`talk-steer`|invoke|talkSteer|main/ipc/talk.cjs|—|—|
 |`task-legacy-session`|invoke|taskLegacySession|main/ipc/sessions.cjs|—|renderer/workspace/sessions.js|
 |`task-worktree-create`|invoke|taskWorktreeCreate|main.cjs|—|renderer/views/chat-tab-link.mjs, renderer/workspace/handoff.js, renderer/workspace/sessions.js|
 |`task-worktree-remove`|invoke|taskWorktreeRemove|main.cjs|—|renderer/views/task-manager.mjs, renderer/workspace/layout.js|
@@ -350,7 +359,7 @@
 |`worktree-setup-apply`|invoke|worktreeSetupApply|main/ipc/worktree-setup.cjs|—|renderer/views/chat-tab-link.mjs, renderer/views/worktree-setup.mjs|
 |`worktree-setup-preview`|invoke|worktreeSetupPreview|main/ipc/worktree-setup.cjs|—|renderer/views/worktree-setup.mjs|
 
-### 저장 키(localStorage) 76개
+### 저장 키(localStorage) 77개
 
 |키|선언·사용 파일|
 |---|---|
@@ -413,6 +422,7 @@
 |`hermit-status-control-agents-v1`|renderer/workspace/sidebar-status.js|
 |`hermit-status-control-v1`|renderer/workspace/sidebar-status.js|
 |`hermit-statusbar-v1`|renderer/core/statusbar-config.mjs|
+|`hermit-talk-v1`|renderer/views/talk-link.mjs|
 |`hermit-task-meta-v1`|renderer/core/task-meta.mjs|
 |`hermit-terminal-config-v1`|renderer/core/terminal-config.mjs, renderer/views/settings-hub.mjs|
 |`hermit-terminal-list-v1`|renderer/core/terminal-model.mjs, renderer/views/settings-hub.mjs|

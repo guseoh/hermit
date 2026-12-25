@@ -78,13 +78,16 @@ const widthObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(
 
 function act(view, button) {
   if (!button) return;
-  const { item, pane } = view;
+  const { item, pane } = view, chat = item?.isChat ? window.hermitAgentChat.activeChats.get(item.id.slice(5)) : null; // 'chat:' + chatId
   if (button.dataset.act === 'restart') { button.disabled = true; Promise.resolve(window.hermitSidePanel?.restart(item)).catch(window.report).finally(() => { button.disabled = false; }); }
+  else if (chat && button.dataset.act === 'abort') chat.stop();
   else if (button.dataset.act === 'abort' || button.dataset.act === 'interrupt') {
     // 에이전트는 Esc로 턴만 멈추고, 셸 명령은 Ctrl+C로 멈춘다. 프로그램은 살아 있다.
     window.workbench.input(pane.id, button.dataset.act === 'abort' ? '\x1b' : '\x03').catch(window.report);
     pane.terminal?.focus();
-  } else if (button.dataset.act === 'focus') pane?.terminal?.focus();
+  } else if (button.dataset.act === 'focus') {
+    if (chat) chat.answer(); else pane?.terminal?.focus();
+  }
   else if (button.dataset.act === 'changes') openReview('changes');
 }
 

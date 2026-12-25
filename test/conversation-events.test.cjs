@@ -149,6 +149,16 @@ both('한도와 로그인: 까닭을 가리고, 같은 글을 답처럼 한 번 
   assert.equal((await play(v + 'auth')).now.state, 'auth');
 });
 
+test('끼워 넣는 중에 끊기면 들어갔는지 모르는 것이다. 앞 턴이 어떻게 끝났는지는 새 턴이 열려도 남는다', async () => {
+  const { emptyConversation, foldAll } = await load;
+  const state = foldAll(emptyConversation(1), [{ type: 'prompt', promptId: 1, text: 'ㄱ', at: 10 }, { type: 'accepted', promptId: 1 }, { type: 'idle', reason: 'end', at: 20 },
+    { type: 'activity', active: true, at: 30 }, { type: 'activity', active: false, at: 40 }, { type: 'prompt', promptId: 2, text: 'ㄴ', at: 50 }, { type: 'steer', steerId: 3, text: 'ㄷ', at: 60 }]);
+  assert.deepEqual(state.before.map(turn => [turn.n, turn.by, turn.startedAt, turn.endedAt, turn.end.reason]), [[1, 'user', 10, 20, 'end'], [2, 'agent', 30, 40, 'rest']]);
+  assert.deepEqual([state.turn.n, state.items.at(-1).steer], [3, 'sending']);
+  const lost = foldAll(state, [{ type: 'link', status: 'lost', at: 70 }]);
+  assert.deepEqual([lost.items.at(-1).steer, lost.turn.end.reason], ['unknown', 'lost']);
+});
+
 test('한 요청에 답은 한 번만, 있는 선택지로만', async () => {
   const { state, fold, answerProblem } = await play('work', line => line.message.method === 'session/request_permission');
   const id = state.asks[0].id;

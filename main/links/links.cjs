@@ -14,6 +14,7 @@ const REFUSED = {
   missing: ['없는 요청입니다.', 'MISSING'], answered: ['이미 답한 요청입니다.', 'ANSWERED'], expired: ['만료된 요청입니다. 답을 보내지 않았습니다.', 'EXPIRED'],
   choice: ['고를 수 없는 답입니다.', 'CHOICE'], required: ['꼭 답해야 하는 칸이 비어 있습니다.', 'REQUIRED']
 };
+const OPTION_NAMES = { mode: '권한', model: '모델', reasoning_effort: '추론 수준' };
 const LEASE_END = { end: 'exited', rest: 'exited', cancelled: 'cancelled' };
 
 function explain(error) {
@@ -24,7 +25,7 @@ function explain(error) {
   return coded(String(rpc.message ?? '').split('\n', 1)[0].slice(0, 300) || 'CLI가 요청을 거절했습니다.', 'FAILED');
 }
 
-/** providers: { 이름: { version, command() → {file, args, env}, capabilities(인사의 답) } }. emit: 바뀐 것마다 { id, seq, events }. */
+/** providers: { 이름: { version, command(정해 둔 실행 파일) → {file, args, env}, capabilities(인사의 답) } }. emit: 바뀐 것마다 { id, seq, events }. */
 async function createLinks({ providers, registry = runtime, emit = _event => {}, idleMs = 600000, graceMs = undefined }) {
   const { emptyConversation, foldAll, conversationState, answerProblem } = await import('../../renderer/core/conversation-events.mjs');
   const { createAcpReader, answerResult } = await import('../../renderer/core/acp-events.mjs');
@@ -68,16 +69,16 @@ async function createLinks({ providers, registry = runtime, emit = _event => {},
   }
 
   // ── 서버
-  function serverOf(name) {
+  function serverOf(name, executable) {
     if (servers.has(name)) return servers.get(name);
     const server = { name, rpc: null, ready: null, capabilities: null, gone: false, busy: 0, timer: null, sessions: new Map(), asks: new Map(), strays: [] };
     servers.set(name, server);
-    server.ready = start(server);
+    server.ready = start(server, executable);
     server.ready.catch(() => { if (!server.gone) stop(server); });
     return server;
   }
-  async function start(server) {
-    const provider = providers[server.name], spec = await provider.command();
+  async function start(server, executable) {
+    const provider = providers[server.name], spec = await provider.command(executable);
     if (server.gone) throw coded('대화 연결이 끝났습니다.', 'ENDED');
     // 작업 폴더에서 띄우면 그 폴더(worktree)를 지울 수 없게 된다.
     server.rpc = connect({ ...spec, cwd: os.homedir(), graceMs, onMessage: message => receive(server, message), onClose: () => leave(server, 'lost') });
@@ -156,7 +157,7 @@ async function createLinks({ providers, registry = runtime, emit = _event => {},
   }
   async function attachNow(conv) {
     if (conv.server) return;
-    const server = serverOf(conv.provider), before = conv.session;
+    const server = serverOf(conv.provider, conv.executable), before = conv.session;
     server.busy++;
     clearTimeout(server.timer);
     try {
@@ -167,7 +168,7 @@ async function createLinks({ providers, registry = runtime, emit = _event => {},
       conv.held = [{ type: 'link', status: 'on', generation, at: Date.now() }];
       if (before) {
         join(conv, server, before);
-        await call(conv, 'session/resume', { ...place, ...(conv.state.items.length ? {} : { replayFrom: { type: 'start' } }) }, { timeoutMs: RESUME_MS });
+        await call(conv, 'session/resume', { ...place, ...(conv.known || conv.state.items.length ? {} : { replayFrom: { type: 'start' } }) }, { timeoutMs: RESUME_MS });
       } else {
         await server.rpc.call('session/new', place, { timeoutMs: RESUME_MS, onReply(message) {
           if (!message.result?.sessionId) return;
@@ -177,6 +178,7 @@ async function createLinks({ providers, registry = runtime, emit = _event => {},
         } });
         if (!conv.server) throw coded('CLI가 대화 번호를 주지 않았습니다.', 'FAILED');
       }
+      conv.defaults = new Map(optionsNow(conv).map(option => [option.id, option.value]));
       await restore(conv);
       const held = conv.held;
       conv.held = null;
@@ -196,38 +198,45 @@ async function createLinks({ providers, registry = runtime, emit = _event => {},
   const optionsNow = conv => (conv.held ?? []).findLast(event => event.type === 'options')?.options ?? conv.state.options;
   async function choose(conv, id, value) {
     await call(conv, 'session/set_config_option', { configId: id, value, type: typeof value === 'boolean' ? 'boolean' : 'id' });
-    if (optionsNow(conv).find(option => option.id === id)?.value !== value) throw coded(`${id} 값을 ${value}(으)로 바꾸지 못했습니다.`, 'OPTION');
+    if (optionsNow(conv).find(option => option.id === id)?.value !== value) throw coded(`${OPTION_NAMES[id] ? `${OPTION_NAMES[id]}(${id})` : id} 값을 ${value}(으)로 바꾸지 못했습니다.`, 'OPTION');
   }
-  // 다시 붙으면 CLI가 권한 모드와 모델을 기본값으로 돌려놓는다. 전에 고른 값으로 되돌린다.
+  // 다시 붙으면 CLI가 권한 모드와 모델을 기본값으로 돌려놓는다. 전에 고른 값으로 되돌린다. null은 '붙었을 때의 기본값'이다.
   async function restore(conv) {
-    for (const [id, value] of [...conv.wanted]) if (optionsNow(conv).find(option => option.id === id)?.value !== value) await choose(conv, id, value);
+    for (const [id, wanted] of [...conv.wanted]) {
+      const value = wanted ?? conv.defaults.get(id);
+      if (value !== undefined && optionsNow(conv).find(option => option.id === id)?.value !== value) await choose(conv, id, value);
+    }
   }
 
   // ── 바깥에서 부르는 것
   const snapshot = id => { const conv = conversations.get(id); return conv ? { id, provider: conv.provider, cwd: conv.cwd, project: conv.project, seq: conv.seq, session: conv.session, capabilities: conv.capabilities, state: conv.state, now: conversationState(conv.state) } : null; };
-  /** 대화를 등록한다. 프로세스는 띄우지 않는다. session: 이어 열 CLI의 대화 번호. options: 처음 고를 값({mode, model…}). */
-  function open({ id, provider, cwd, project = cwd, session = null, options = {} }) {
+  /** 대화를 등록한다. 프로세스는 띄우지 않는다. session: 이어 열 CLI의 대화 번호. known: 지난 글을 이미 가지고 있어 다시 읽지 않는다. executable: 사용자가 정한 CLI의 자리(서버를 띄우는 첫 대화의 것을 쓴다). options: 처음 고를 값({mode, model…}). */
+  function open({ id, provider, cwd, project = cwd, session = null, known = false, executable = undefined, options = {} }) {
     if (ended) throw coded('대화 연결이 끝났습니다.', 'ENDED');
     if (!Object.hasOwn(providers, provider)) throw coded('대화로 쓸 수 없는 CLI입니다: ' + provider, 'MISSING');
     if (conversations.has(id) || (session && [...conversations.values()].some(conv => conv.provider === provider && conv.session === session))) throw coded('이미 열린 대화입니다.', 'BUSY');
-    conversations.set(id, { id, provider, cwd, project, session, wanted: new Map(Object.entries(options)), state: emptyConversation(0), generation: 0, seq: 0,
+    conversations.set(id, { id, provider, cwd, project, session, known, executable, wanted: new Map(Object.entries(options)), defaults: new Map(), state: emptyConversation(0), generation: 0, seq: 0,
       server: null, read: null, held: null, capabilities: null, attaching: null, sending: false, attempt: 0, lease: null });
     return snapshot(id);
   }
+  const about = conv => ({ session: conv.session, capabilities: conv.capabilities });
   /** 지난 대화의 글을 읽는다. 이미 있으면 다시 읽지 않는다. */
   async function load(id) {
     const conv = need(id);
     if (conv.session && !conv.state.items.length) await attach(conv);
+    return about(conv);
   }
-  /** 보낸 뒤에 돌아온다. 오류를 던졌으면 보내지 않은 것이다. 보낸 뒤의 일은 모두 상태로 온다. */
-  async function send(id, text) {
+  /** 보낸 뒤에 돌아온다. 오류를 던졌으면 보내지 않은 것이다. 보낸 뒤의 일은 모두 상태로 온다. options: 보내기 전에 맞출 값({mode, model…}). 맞추지 못하면 보내지 않는다. 돌려주는 값: 대화 번호와 이 CLI가 할 수 있는 일. */
+  async function send(id, text, options = {}) {
     const conv = need(id);
     if (conv.sending || isRunning(conv)) throw coded('이미 답하는 중입니다.', 'BUSY');
-    const lease = registry.reserve('chat', id, conv.project), attempt = ++conv.attempt;
+    const lease = registry.reserve('chat', id, conv.project), attempt = ++conv.attempt, before = conv.wanted, wanted = new Map([...before, ...Object.entries(options)]);
+    conv.wanted = wanted;
     conv.lease = lease;
     conv.sending = true;
     try {
       await attach(conv);
+      if (conv.server) await restore(conv).catch(error => { throw explain(error); }); // 이미 붙어 있었으면 여기서 맞춘다
       if (conv.attempt !== attempt) throw coded('보내기 전에 취소했습니다.', 'CANCELLED');
       if (!conv.server) throw coded('연결이 끊겼습니다.', 'LOST');
       if (isRunning(conv)) throw coded('이미 답하는 중입니다.', 'BUSY');
@@ -237,12 +246,21 @@ async function createLinks({ providers, registry = runtime, emit = _event => {},
       if (!isRunning(conv)) throw coded('연결이 끊겨 보내지 못했습니다.', 'LOST');
       conv.sending = false;
       follow(conv);
+      return about(conv);
     } catch (error) {
       conv.sending = false;
+      if (conv.wanted === wanted) conv.wanted = before; // 바뀌지 않은 값을 다음 요청까지 끌고 가지 않는다
       if (!isRunning(conv)) release(conv, error.code === 'CANCELLED' ? 'cancelled' : 'failed');
       if (conv.server) rest(conv.server);
       throw error;
     }
+  }
+  /** 하던 요청에 글을 끼워 넣는다. 들어갔는지는 상태로 온다. 그 사이 요청이 끝났으면 새 요청을 열지 않고 '못 넣음'이 된다. */
+  function steer(id, text) {
+    const conv = need(id);
+    if (conv.capabilities && !conv.capabilities.steer) throw coded('이 CLI는 하던 일에 글을 끼워 넣을 수 없습니다.', 'UNSUPPORTED');
+    if (conv.sending || !conv.server || !isRunning(conv) || conv.state.turn.cancelling) throw coded('글을 끼워 넣을 요청이 없습니다.', 'IDLE');
+    call(conv, '_session/steering', { prompt: [{ type: 'text', text }], _meta: { steering: { idleBehavior: 'promptRequired' } } }, { timeoutMs: 0 }).catch(() => {});
   }
   /**
    * 승인이나 질문에 답한다. 오류를 던졌으면 보내지 않은 것이다.
@@ -324,7 +342,7 @@ async function createLinks({ providers, registry = runtime, emit = _event => {},
     ended = true;
     await stopAll();
   }
-  return { open, load, send, answer, cancel, set, close, snapshot, all, activeCount, stopAll, shutdown };
+  return { open, load, send, steer, answer, cancel, set, close, snapshot, all, activeCount, stopAll, shutdown };
 }
 
 module.exports = { createLinks };
