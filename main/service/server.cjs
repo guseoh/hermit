@@ -84,7 +84,7 @@ function claimOwner(files, info) {
 }
 
 function createService({
-  root, appVersion = '0.0.0', ptyFactory, hookFactory = null, chatFactory = null, jobsHost = null, workflowEngine = null, evidence = null, now = Date.now, idleMs = 10 * 60 * 1000,
+  root, appVersion = '0.0.0', ptyFactory, hookFactory = null, chatFactory = null, linksFactory = null, jobsHost = null, workflowEngine = null, evidence = null, now = Date.now, idleMs = 10 * 60 * 1000,
   appDir = null, shellExe = null, controlStore = null, tokenStore = null,
   checkpointDelay = 200, onExit = () => {}, onAttention = () => {}, pipePrefix = 'hermit-svc-', bootTime = () => Date.now() - os.uptime() * 1000,
   log = () => {}
@@ -128,7 +128,20 @@ function createService({
     for (const [id, entry] of chats) if (!entry.active && now() - entry.endedAt > chatKeepMs) chats.delete(id);
   }
   const chat = chatFactory ? chatFactory({ sendEvent: onChatEvent }) : null;
-  const chatActive = () => chat ? chat.activeCount() : 0;
+  // ── 대화 연결(main/links) ── 처음 쓸 때 만든다. 상태는 연결이 들고 있다. 붙는 창에 지금 상태를 통째로 보내고, 그 뒤로는 바뀐 것만 보낸다.
+  let links = null, linking = null;
+  const linkEvent = (conn, sub, data) => send(conn, protocol.event('link', data, { sub: sub.id, epoch: info.epoch }));
+  function needLinks() {
+    linking ??= Promise.resolve(linksFactory({ emit: data => { for (const conn of connections) for (const sub of conn.subs) if (sub.links) linkEvent(conn, sub, data); } }))
+      .then(made => { links = made; return made; }, e => { linking = null; throw e; });
+    return linking;
+  }
+  async function linkCall(name, args) {
+    const made = await needLinks();
+    if (stopped) throw Object.assign(Error('서비스가 끝나는 중입니다.'), { code: 'ENDED' });
+    return made[name](...args);
+  }
+  const chatActive = () => (chat ? chat.activeCount() : 0) + (links ? links.activeCount() : 0);
 
   // 출력 펌프: 묶은 출력을 버퍼에 넣고 구독자에게 보낸다. 주 GUI가 없으면 바로 ack(흐름 제어로 실행이 멈추지 않게).
   const pump = createPtyPump({
@@ -371,7 +384,7 @@ function createService({
       }
       idleSince = now();
       return protocol.reply(id, { version, epoch: info.epoch, pid: info.pid, serviceVersion: appVersion, leaseMs: 30000,
-        features: ['pty', 'subscribe', 'hooks', 'leases', 'checkpoint', ...(chat ? ['chat'] : []), ...(jobsHost ? ['jobs'] : []), ...(workflowEngine ? ['workflows'] : [])], recovered: recovered.length, hooksQueued: hookQueue.length,
+        features: ['pty', 'subscribe', 'hooks', 'leases', 'checkpoint', ...(chat ? ['chat'] : []), ...(linksFactory ? ['links'] : []), ...(jobsHost ? ['jobs'] : []), ...(workflowEngine ? ['workflows'] : [])], recovered: recovered.length, hooksQueued: hookQueue.length,
         sameVersion: conn.clientVersion === appVersion });
     }
     const invalid = protocol.validate(message);
@@ -409,7 +422,7 @@ function createService({
           return protocol.reply(id, { recovered: list });
         }
         case 'subscribe': {
-          const sub = { id: protocol.newId(), executions: data.executions === true, chat: data.chat === true,
+          const sub = { id: protocol.newId(), executions: data.executions === true, chat: data.chat === true, links: data.links === true && conn.kind === 'gui',
             output: data.output === '*' ? '*' : Array.isArray(data.output) ? data.output.filter(x => typeof x === 'string').slice(0, 500) : [] };
           conn.subs.push(sub);
           const after = data.after ?? {};
@@ -555,6 +568,22 @@ function createService({
           if (conn.kind !== 'gui') return protocol.fail(id, 'cap-denied');
           return Promise.resolve(chat.abort(data.chatId)).then(result => protocol.reply(id, { aborted: result === true }));
         }
+        case 'link-open':
+        case 'link-load':
+        case 'link-send':
+        case 'link-answer':
+        case 'link-cancel':
+        case 'link-set':
+        case 'link-close':
+        case 'link-snapshot': {
+          if (!linksFactory) return protocol.fail(id, 'unknown-op');
+          // 승인은 사람이 창에서만 한다. 에이전트가 CLI로 자기 요청을 허락하면 안 된다.
+          if (conn.kind !== 'gui') return protocol.fail(id, 'cap-denied', { message: '대화는 창에서만 다룹니다.' });
+          const args = Array.isArray(data.args) ? data.args : [], name = op.slice(5);
+          const cwd = name === 'open' ? args[0]?.cwd ?? 'none' : links?.snapshot(args[0])?.cwd;
+          if (cwd && !protocol.sameProject(cwd, scope?.project)) return protocol.fail(id, 'out-of-scope');
+          return linkCall(name, args).then(result => protocol.reply(id, result), e => protocol.fail(id, e.code ?? 'failed', { message: String(e.message).slice(0, 300) }));
+        }
         case 'jobs-state': return protocol.reply(id, jobsHost ? jobsHost.state() : { hosted: false });
         case 'workflow-snapshot': {
           if (!workflowEngine) return protocol.fail(id, 'unsupported');
@@ -584,6 +613,7 @@ function createService({
             const count = ptys.size;
             for (const pty of [...ptys.values()]) { try { runtime.command({ kind: 'pty', id: pty.id, generation: pty.lease.generation, op: 'cancel', args: [] }); } catch {} }
             for (const [chatId, entry] of chats) if (entry.active) { try { chat?.abort(chatId); } catch {} }
+            links?.stopAll().catch(e => log('links ' + e.message));
             return protocol.reply(id, { stopping: count, chats: chatActive() });
           }
           if (data.mode === 'if-idle') {
@@ -614,6 +644,7 @@ function createService({
       for (const data of hookQueue.splice(0)) send(conn, protocol.event('hook', data, { sub: sub.id, epoch: info.epoch }));
       try { fs.rmSync(files.hooks, { force: true }); } catch {}
     }
+    if (sub.links) for (const snapshot of links?.all() ?? []) linkEvent(conn, sub, { id: snapshot.id, seq: snapshot.seq, snapshot });
     const ids = sub.output === '*' ? [...ptys.keys()] : sub.output;
     for (const id of ids) {
       const offset = Number.isSafeInteger(after.offsets?.[id]) ? after.offsets[id] : 0;
@@ -707,7 +738,10 @@ function createService({
       if (readJson(files.owner)?.epoch === info.epoch) { try { fs.unlinkSync(files.owner); } catch {} }
       onExit(reason);
     };
-    if (server) server.close(finish); else finish();
+    // 대화의 CLI가 다 끝난 뒤에 끝났다고 알린다. 먼저 나가면 돌던 명령이 주인 없이 남는다.
+    const ending = linking ? linking.then(made => made.shutdown()).catch(e => log('links: ' + e.message)) : null;
+    const closed = () => { if (ending) ending.then(finish); else finish(); };
+    if (server) server.close(closed); else closed();
   }
 
   return { start, stop, info, pipe, files, inspect: () => ({ ptys: [...ptys.values()].map(describe), connections: connections.size, recovered: recovered.slice(), hookQueue: hookQueue.length }) };

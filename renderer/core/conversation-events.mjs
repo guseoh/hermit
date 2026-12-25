@@ -130,9 +130,15 @@ const FOLD = {
   tool: foldTool,
   approval: foldAsk,
   question: foldAsk,
+  // 이미 보낸 답이다. 보내도 되는지는 보내기 전에 answerProblem으로 정한다. 여기서 값을 다시 따지면 가린 비밀 값이 틀린 답이 된다.
   answer(state, event) {
-    if (answerProblem(state, event.askId, event.choice)) return state;
+    if (!state.asks.some(ask => ask.id === event.askId && ask.status === 'open')) return state;
     return closeAsk(state, event.askId, { status: 'answered', choice: keepable(state.asks.find(ask => ask.id === event.askId), event.choice), closedAt: time(event) });
+  },
+  // 보냈지만 이미 죽은 연결이라 전해지지 않은 답.
+  unsent(state, event) {
+    const at = state.asks.findIndex(ask => ask.id === event.askId && ask.status === 'answered');
+    return at < 0 ? state : { ...state, asks: swap(state.asks, at, { ...state.asks[at], status: 'expired', choice: null }) };
   },
   withdrawn: (state, event) => closeAsk(state, event.askId, { status: 'expired', closedAt: time(event) }),
   steer: (state, event) => push(state, { type: 'user', id: String(event.steerId), text: event.text ?? '', steer: 'sending', turn: turnNo(state), at: time(event) }),
@@ -174,7 +180,7 @@ export function fold(state, event) {
 /** @param {Conversation} state @returns {Conversation} */
 export const foldAll = (state, events) => events.reduce(fold, state);
 
-const blank = value => value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length);
+export const blank = value => value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length);
 function fieldProblem(field, value) {
   if (blank(value)) return field.required ? 'required' : '';
   const known = one => (field.options ?? []).some(option => option.value === one);

@@ -25,9 +25,9 @@ function connect({ file, args, env, cwd, onMessage, onClose, graceMs = 4000 }) {
     onClose(error);
   }
   const ending = code => coded(stderr.trim().split('\n').at(-1)?.trim().slice(0, 300) || `연결이 끊겼습니다(끝 번호 ${code}).`, 'LOST');
-  function write(message) {
+  function write(message, onLost) {
     if (closed) throw closed;
-    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n', error => { if (error) onLost?.(); });
   }
   function receive(line) {
     let message;
@@ -73,7 +73,8 @@ function connect({ file, args, env, cwd, onMessage, onClose, graceMs = 4000 }) {
       });
     },
     notify: (method, params) => write({ method, params }),
-    respond: (id, result) => write({ id, result }),
+    /** onLost: 프로세스가 이미 죽어 전하지 못했을 때. 끝났다는 소식(onClose)보다 먼저 온다. */
+    respond: (id, result, onLost = undefined) => write({ id, result }, onLost),
     refuse: (id, code, message) => write({ id, error: { code, message } }),
     /** 입력을 닫아 스스로 끝나게 하고, 끝나지 않으면 자식까지 끝낸다. */
     async stop() {

@@ -70,6 +70,85 @@ test('승인을 스스로 답하지 않는다. 취소하면 기다리던 요청�
   assert.deepEqual(registry.inspect().executions, []);
 });
 
+// ── 답하기(B-3)
+const replies = lines => lines().filter(line => line.method === undefined && line.id !== undefined);
+const refused = code => error => error.code === code;
+const ALLOW = { optionId: 'allow_once' };
+
+test('승인에 답하면 그 요청에 한 번만 간다. 두 곳에서 눌러도 둘째는 이미 답한 것이다', async t => {
+  const { links, lines, reach, view } = await setup(t);
+  open(links, 'a'); open(links, 'b');
+  await links.send('a', '묻기'); const first = (await reach('a', 'approval')).now.ask.id;
+  await links.send('b', '묻기'); const other = (await reach('b', 'approval')).now.ask.id;
+  assert.throws(() => links.answer('a', first, { optionId: 'nope' }), refused('CHOICE'));
+  assert.throws(() => links.answer('a', other, ALLOW), refused('MISSING'), '다른 대화의 요청에는 답할 수 없다');
+  assert.equal(replies(lines).length, 0, '보낼 수 없는 답은 보내지 않는다');
+  links.answer('a', first, ALLOW);
+  assert.throws(() => links.answer('a', first, { optionId: 'cancel' }), refused('ANSWERED'));
+  const { state } = await reach('a', 'done');
+  assert.deepEqual([state.asks[0].status, state.asks[0].choice], ['answered', ALLOW]);
+  assert.throws(() => links.answer('a', first, ALLOW), refused('ANSWERED'));
+  assert.deepEqual(replies(lines).map(line => [line.id, line.result]), [[0, { outcome: { outcome: 'selected', optionId: 'allow_once' } }]]);
+  assert.equal(view('b').now.state, 'approval', '다른 대화의 요청은 그대로 기다린다');
+  links.cancel('b'); await reach('b', 'aborted');
+});
+
+test('거절하면 거절로 끝난다. 사용자가 취소한 것과 다르다', async t => {
+  const { links, reach } = await setup(t);
+  open(links, 'a');
+  await links.send('a', '묻기');
+  links.answer('a', (await reach('a', 'approval')).now.ask.id, { optionId: 'cancel' });
+  assert.deepEqual((await reach('a', 'aborted')).state.turn.end, { reason: 'cancelled', by: 'denied' });
+});
+
+test('질문에는 요청이 끝난 뒤에도 답한다. 비밀 값은 CLI로만 가고 상태와 사건에는 남지 않는다', async t => {
+  const { links, lines, reach, events, view, registry } = await setup(t);
+  open(links, 'a');
+  await links.send('a', '질문');
+  const { now, state } = await reach('a', 'input');
+  assert.equal(state.turn.end.reason, 'end');
+  const accept = content => ({ action: 'accept', content });
+  assert.throws(() => links.answer('a', now.ask.id, accept({ key: 'pw' })), refused('REQUIRED'));
+  assert.throws(() => links.answer('a', now.ask.id, accept({ pick: '다' })), refused('CHOICE'));
+  links.answer('a', now.ask.id, accept({ pick: '나', key: 'pw-1234', note: '', 모르는칸: 1 }));
+  await until(() => view('a').state.turn.n === 2 && view('a').now.state === 'done', '답이 연 새 턴');
+  assert.deepEqual(replies(lines).map(line => line.result), [{ action: 'accept', content: { pick: '나', key: 'pw-1234' } }], '빈 칸과 묻지 않은 칸은 보내지 않는다');
+  assert.equal(view('a').state.turn.by, 'agent');
+  assert.equal(JSON.stringify([events, view('a')]).includes('pw-1234'), false);
+  const { emptyConversation, foldAll } = await import('../renderer/core/conversation-events.mjs');
+  assert.deepEqual(foldAll(emptyConversation(0), events.flatMap(event => event.events)), view('a').state, '사건만 받아 접은 쪽도 같은 상태가 된다');
+  assert.deepEqual(registry.inspect().executions, []);
+});
+
+test('거두거나 취소하거나 끊긴 요청은 만료다. 늦은 답은 보내지 않는다', async t => {
+  const { links, lines, reach, view } = await setup(t);
+  open(links, 'a');
+  const late = async (text, end) => {
+    await links.send('a', text);
+    const { id } = await until(() => view('a').state.asks.findLast(ask => ask.turn === view('a').state.turn.n), '요청');
+    await end(id);
+    assert.throws(() => links.answer('a', id, ALLOW), refused('EXPIRED'), text);
+    const ask = view('a').state.asks.find(item => item.id === id);
+    assert.deepEqual([ask.status, ask.choice], ['expired', null], '허락으로도 거절로도 적지 않는다');
+  };
+  await late('거두기', () => reach('a', 'done'));
+  await late('묻기', async () => { links.cancel('a'); await reach('a', 'aborted'); });
+  await late('묻기', async () => { process.kill(lines().find(line => line.start).start); await reach('a', 'disconnected'); });
+  assert.equal(replies(lines).some(line => line.result?.outcome?.outcome === 'selected'), false);
+});
+
+test('이미 죽은 서버에 답한 것은 전해지지 않았다. 허락한 것으로 남기지 않는다', async t => {
+  const { links, starts, reach } = await setup(t);
+  open(links, 'a');
+  await links.send('a', '묻기');
+  const { now } = await reach('a', 'approval');
+  process.kill(starts()[0].start);
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400); // 죽었지만 아직 그 소식을 듣지 못한 때
+  links.answer('a', now.ask.id, ALLOW);
+  const { state } = await reach('a', 'disconnected');
+  assert.deepEqual([state.asks[0].status, state.asks[0].choice], ['expired', null]);
+});
+
 test('서버가 죽으면 결과를 모르는 것으로 두고, 다음 요청 때 같은 대화에 다시 붙는다', async t => {
   const { links, starts, sent, reach, view } = await setup(t);
   open(links, 'a'); open(links, 'b');
@@ -220,6 +299,8 @@ test('같은 대화가 다른 길로 이미 돌고 있으면 보내지 않는다
   lease.start(null); lease.finish('exited');
   assert.equal(starts().length, 0);
   assert.throws(() => open(links, 'a'), /이미/);
+  open(links, 'b', { session: 's' });
+  assert.throws(() => open(links, 'c', { session: 's' }), /이미/, 'CLI의 대화 하나에 주인은 하나다');
 });
 
 test('Codex: 설치본의 codex.exe를 어댑터에 알리고, Node로 띄운 표시와 Hermit의 열쇠는 물려주지 않는다', async t => {

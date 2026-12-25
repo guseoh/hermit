@@ -1,6 +1,8 @@
 // ACP(에이전트 공통 연결 규격) 메시지를 대화 사건으로 옮긴다. 접는 규칙은 conversation-events.mjs에 있다.
 // v1과 v2를 다 읽는다. v2는 승인의 이유와 스스로 연 턴의 끝을 알려 주지만 아직 굳지 않은 규격이라, 못 쓰는 CLI(Antigravity)는 v1로 붙는다.
 // 규격에 없는 어댑터의 확장은 여기서만 안다. 모르는 메시지는 버리지 않고 unknown으로 센다.
+import { blank } from './conversation-events.mjs';
+
 const AUTH = -32000, LIMIT = -32003, LOST = 1001; // LOST는 codex-acp의 번호: CLI가 죽었다
 // 뜻은 알지만 아직 쓰지 않는 것. cursor_update는 분기할 자리라 '복사해서 열기'(B-6)에서 쓴다.
 const QUIET = new Set(['available_commands_update', 'current_mode_update', 'cursor_update', 'token_usage', 'replay_complete']);
@@ -50,6 +52,13 @@ function fieldOf([id, schema], all, required) {
 function questionEvent(askId, params) {
   const { properties = {}, required = [] } = params.requestedSchema ?? {};
   return compact({ type: 'question', askId, toolId: params.toolCallId, message: params.message, blocking: params._meta?.codex?.delivery !== 'async', fields: Object.entries(properties).map(entry => fieldOf(entry, properties, required)) });
+}
+
+/** 요청에 보낼 답. 빈 칸과 묻지 않은 칸은 보내지 않는다. @param {import('./conversation-events.mjs').Ask} ask @param {import('./conversation-events.mjs').Choice} choice */
+export function answerResult(ask, choice) {
+  if (ask.kind === 'approval') return { outcome: { outcome: 'selected', optionId: choice.optionId } };
+  if (choice.action !== 'accept') return { action: choice.action };
+  return { action: 'accept', content: Object.fromEntries(ask.fields.map(field => [field.id, choice.content?.[field.id]]).filter(([, value]) => !blank(value))) };
 }
 
 function planEvent(update) {

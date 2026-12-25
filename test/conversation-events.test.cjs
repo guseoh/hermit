@@ -291,3 +291,23 @@ test('뒤에서 도는 일의 수를 알고, CLI만 죽어 상태를 모른다�
   assert.deepEqual([conversationState(unsure).state, unsure.background, unsure.unknown], ['working', 0, {}]);
   assert.equal(foldAll(work, [{ type: 'link', status: 'lost', generation: 1 }]).background, 0);
 });
+
+test('가린 비밀 값으로 접어도 답한 것이고, 전해지지 않은 답은 만료다', async () => {
+  const { emptyConversation, foldAll, fold } = await load;
+  const fields = [{ id: 'k', kind: 'choice', label: 'ㄱ', secret: true, options: [{ value: '1', label: '1' }] }];
+  const state = foldAll(emptyConversation(1), [{ type: 'prompt', promptId: 1, text: '' }, { type: 'question', askId: '1:0', fields }]);
+  const answered = fold(state, { type: 'answer', askId: '1:0', choice: { action: 'accept', content: { k: '1' } } });
+  assert.deepEqual(fold(state, { type: 'answer', askId: '1:0', choice: answered.asks[0].choice }), answered, '사건만 받는 쪽은 가린 값을 받는다');
+  const unsent = fold(answered, { type: 'unsent', askId: '1:0' });
+  assert.deepEqual([unsent.asks[0].status, unsent.asks[0].choice], ['expired', null]);
+  assert.equal(fold(state, { type: 'unsent', askId: '1:0' }), state, '답하지 않은 요청은 그대로다');
+});
+
+test('보낼 답: 읽는 규칙이 그대로 되읽고, 거절에는 적던 글을 싣지 않는다', async () => {
+  const { createAcpReader, answerResult } = await import('../renderer/core/acp-events.mjs');
+  const back = result => createAcpReader(1, 2)({ id: 0, result }, { out: true }).map(({ type, askId, choice }) => [type, askId, choice]);
+  const question = { kind: 'question', fields: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] };
+  assert.deepEqual(back(answerResult({ kind: 'approval' }, { optionId: 'allow_once' })), [['answer', '1:0', { optionId: 'allow_once' }]]);
+  assert.deepEqual(back(answerResult(question, { action: 'accept', content: { a: false, b: '', c: 0, d: 'x' } })), [['answer', '1:0', { action: 'accept', content: { a: false, c: 0 } }]]);
+  assert.deepEqual(answerResult(question, { action: 'decline', content: { a: '적던 글' } }), { action: 'decline' });
+});
