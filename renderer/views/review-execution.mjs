@@ -5,6 +5,7 @@ import { blockedInfo } from '../core/blocked-reasons.mjs';
 import { showExecutionMap } from './execution-map.mjs';
 import { nodeActions } from './dag-view.mjs';
 import { graphOf } from '../core/task-graph.mjs';
+import { handleTalkRunAct, talkRun, talkRunBoxes } from './talk-run-view.mjs';
 import { answerBox, failureBox, handleRunAct, mergeBox, requestBox, workBox } from './run-panel.mjs';
 import { instructionBox } from './instruction-box.mjs';
 import { summarizeDiffTotals } from '../core/review-rules.mjs';
@@ -229,7 +230,7 @@ function filterActivityRows(rows, filter) {
 }
 
 let folderBox;
-let timer, key, picked, selected, previous, lastRows = [];
+let timer, key, picked, selected, previous, drawn, lastRows = [];
 let lastTerminalPaneId = null;
 function draw(force = false) {
   const mode = panel.dataset.review;
@@ -440,7 +441,17 @@ function draw(force = false) {
     host.scrollTop = 0;
   }
   if (chat) {
-    const turns = window.hermitAgentChat?.activeChats.get(chat.chatId)?.turns || [];
+    const control = window.hermitAgentChat?.activeChats.get(chat.chatId), run = mode === 'execution' ? talkRun(control) : null;
+    if (run) {
+      const check = JSON.stringify([key, run.n, run.check, run.verification?.runId]);
+      if (!force && previous === check && drawn === run.state) return;
+      previous = check;
+      drawn = run.state;
+      host.onclick = event => handleTalkRunAct(event, control);
+      morphChildren(host, talkRunBoxes(run));
+      return;
+    }
+    const turns = control?.turns || [];
     const chatActivity = activityRows(null, null, turns);
     const signature = JSON.stringify([key,mode,turns.length,turns.at(-1)?.status,chatActivity.length,chatActivity[0]?.at]);
     if (!force && previous === signature) return;

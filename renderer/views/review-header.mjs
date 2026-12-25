@@ -183,16 +183,18 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   // 검증: 이 폴더의 실행 프로필로 돌리고 결과를 작업에 남긴다(프로필이 여럿이면 고른다).
-  let verifying = null;
+  const verifying = new Set(); // 도는 검사의 대상 id. 작업과 채팅이 함께 돌 수 있다
   async function runVerification(task, profile) {
-    verifying = task.id;
+    if (verifying.has(task.id)) return;
+    verifying.add(task.id);
+    const { cwd } = task; // 검사하는 사이 채팅의 폴더가 바뀔 수 있다
     render();
     try {
-      const evidence = await api.workEvidence(task.cwd).catch(() => null);
+      const evidence = await api.workEvidence(cwd).catch(() => null);
       let result;
-      try { result = await api.verifyProfile(task.cwd, profile.command, undefined, { needs: profile.needs }); }
+      try { result = await api.verifyProfile(cwd, profile.command, undefined, { needs: profile.needs }); }
       catch (error) { result = { result: '판정 불가', output: ipcMessage(error) }; }
-      task.verification = verificationRecord(result, { profile, cwd: task.cwd, evidence, id: crypto.randomUUID() });
+      task.verification = verificationRecord(result, { profile, cwd, evidence, id: crypto.randomUUID() });
       freshness.set(task.id, { tree: task.verification.treeAfter ?? task.verification.tree, at: Date.now() });
       persist();
       // 리뷰 산출물(Phase 5): 검증 로그를 그때의 코드 상태와 함께 남긴다.
@@ -201,7 +203,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       toast([profile.name, result.result, CHECK_REASONS[result.reason], countText(result.counts)].filter(Boolean).join(' · '), { kind: result.result === '통과' ? 'info' : 'warn', timeout: failed ? 8000 : 4000,
         ...(failed ? { action: { label: '에이전트에 보내기', run: () => sendVerificationFailure(task) } } : {}) });
     } finally {
-      verifying = null;
+      verifying.delete(task.id);
       render();
     }
   }
@@ -229,7 +231,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   // 검사 상태는 이 함수 하나에서 정한다. ask: false면 새로 묻지 않는다(목록의 모든 줄이 git을 부르지 않게).
   function checkOf(task, { ask = true } = {}) {
     const profiles = loadToolSettings(runProfilesKey)[terminalFolderKey(task.worktree?.root ?? task.cwd)] ?? [];
-    return checkState(task.verification, { running: verifying === task.id, registered: profiles.length > 0, current: currentTree(task, ask),
+    return checkState(task.verification, { running: verifying.has(task.id), registered: profiles.length > 0, current: currentTree(task, ask),
       profile: profiles.find(profile => profile.name === task.verification?.profile) });
   }
   const verificationStale = task => checkOf(task).state === 'changed';
@@ -241,12 +243,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const mark = JSON.stringify([snapshot.head, snapshot.totals, snapshot.files?.length]), was = folderMarks.get(cwd);
     folderMarks.set(cwd, mark);
     if (was === undefined || was === mark) return;
-    for (const task of tasks) if (task.verification && task.id !== verifying && sameFolder(task.cwd, cwd)) freshness.delete(task.id);
+    const chats = [...window.hermitAgentChat?.activeChats.values() ?? []].map(chat => chat.check);
+    for (const task of [...tasks, ...chats]) if (task?.verification && !verifying.has(task.id) && sameFolder(task.cwd, cwd)) freshness.delete(task.id);
     schedule();
   });
 
   async function sendVerificationFailure(task) {
     if (!task.verification) return;
+    if (task.take) { task.take(verificationFailureMessage(task.verification)); return; } // 채팅
     const tab = await openTaskSession(task);
     const pane = tab?.activePane;
     if (!pane) { toast('작업 에이전트 터미널을 열지 못했습니다.', { kind: 'warn' }); return; }
@@ -353,7 +357,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         ['새 노트', () => newTaskNote(task)],
         ['작업 메모', () => openTaskMemo(task).catch(report)],
         null,
-        [verifying === task.id ? '검증 중…' : '검증 실행', () => verifyMenu(task, header.querySelector('.review-header-more')), verifying === task.id],
+        [verifying.has(task.id) ? '검증 중…' : '검증 실행', () => verifyMenu(task, header.querySelector('.review-header-more')), verifying.has(task.id)],
         ['같은 worktree에서 PowerShell 열기', () => openVerifyShell(task)],
         ...(task.worktree ? [['worktree 준비 상태 다시 확인', () => worktreeStages(task, true)]] : []),
         ...(task.verification?.result === '실패' ? [['검증 실패를 에이전트에 보내기', () => sendVerificationFailure(task).catch(report)]] : []),
@@ -552,7 +556,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     goPullRequest,
     verificationStale,
     checkOf,
-    isChecking: taskId => verifying === taskId,
+    isChecking: taskId => verifying.has(taskId),
     worktreeStages,
     // 노트를 처음 저장하면 만든 작업에 연결한다.
     linkNote(taskId, file, name) {

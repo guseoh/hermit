@@ -8,7 +8,7 @@ const update = (sessionId, body) => send({ method: 'session/update', params: { s
 const state = (sessionId, value, extra = {}) => { working[value === 'running' ? 'add' : 'delete'](sessionId); return update(sessionId, { sessionUpdate: 'state_update', state: value, background: [], ...extra }); };
 const say = (sessionId, text) => update(sessionId, { sessionUpdate: 'agent_message_chunk', messageId: 'm' + ++serial, content: { type: 'text', text } });
 const options = values => ['mode', 'model'].map(id => ({ configId: id, name: id, type: 'select', currentValue: values[id], options: ['read-only', 'agent', 'a', 'b'].map(value => ({ value, name: value })) }));
-const sessions = new Map(), waiting = new Map(), working = new Set(), after = new Map(); // after: 허락하면 이어서 할 일
+const stubborn = new Set(), folders = new Map(), sessions = new Map(), waiting = new Map(), working = new Set(), after = new Map(); // after: 허락하면 이어서 할 일
 let serial = 0, asks = 0, buffer = '';
 
 log({ start: process.pid, runAsNode: process.env.ELECTRON_RUN_AS_NODE ?? null, codex: process.env.CODEX_PATH ?? null, cwd: process.cwd(), cap: process.env.HERMIT_CAP ?? null });
@@ -45,6 +45,17 @@ const TURNS = {
       state(id, 'idle', { stopReason: 'end_turn' });
     });
   },
+  고치기(id) { // 할 일을 적고, 시험을 돌리고, 작업 폴더의 note.txt를 정말로 고친다. 끼워 넣은 글을 받으면 할 일을 남긴 채 끝난다
+    const file = require('node:path').join(folders.get(id), 'note.txt'), run = 'run' + ++serial, call = (toolCallId, more) => update(id, { sessionUpdate: 'tool_call_update', toolCallId, status: 'completed', ...more });
+    const todo = ['completed', 'in_progress', 'pending'].map((status, i) => ({ content: ['원인 찾기', '글자 고치기', '시험 더하기'][i], priority: 'medium', status }));
+    update(id, { sessionUpdate: 'plan_update', plan: { type: 'items', planId: 'codex-structured-plan', entries: todo } });
+    call(run, { kind: 'execute', title: 'npm test', status: 'in_progress', rawInput: { command: 'npm test' }, content: [{ type: 'terminal', terminalId: run }] });
+    update(id, { sessionUpdate: 'terminal_update', terminalId: run, command: 'npm test', exitStatus: { exitCode: 0, signal: null } });
+    call(run, {});
+    fs.writeFileSync(file, '고친 글\n');
+    call('edit' + serial, { kind: 'edit', title: 'Editing files', locations: [{ path: file }], content: [{ type: 'diff', path: file, oldText: '처음 글\n', newText: '고친 글\n' }] });
+    update(id, { sessionUpdate: 'usage_update', used: 98192, size: 258400 });
+  },
   나중에묻기(id) { setTimeout(() => TURNS.묻기(id), 400); },
   거두기(id) { TURNS.묻기(id); const ask = asks - 1; setTimeout(() => { waiting.delete(ask); send({ method: '$/cancel_request', params: { requestId: ask } }); TURNS.답(id); }, 20); },
   질문(id) { // 멈추지 않는 질문. 요청은 끝나고, 답하면 스스로 새 턴을 연다
@@ -55,13 +66,14 @@ const TURNS = {
   },
   큰답(id) { say(id, 'x'.repeat(3 * 1024 * 1024)); state(id, 'idle', { stopReason: 'end_turn' }); },
   죽기(id) { say(id, '하다가'); setTimeout(() => process.exit(9), 20); },
+  안멈춤(id) { stubborn.add(id); TURNS.고치기(id); }, // 취소에 답하지 않는다. 닫아 달라면 말없이 닫힌다
   멈춤() {}, // 끼워 넣은 글을 받으면 그것에 답하고 끝난다
   뒤에서(id) { say(id, '돌려 뒀습니다'); state(id, 'idle', { stopReason: 'end_turn', background: [{ type: 'terminal', terminalId: 'x' }] }); },
   모르는요청(id) { send({ id: 'x1', method: 'fs/read_text_file', params: { sessionId: id, path: 'a' } }); TURNS.답(id); }
 };
 const REPLY = {
   initialize: () => ({ protocolVersion: mode === 'old' ? 1 : 2, info: { name: 'fake', version: '1' }, capabilities: { session: { prompt: { image: {} }, fork: {} } }, _meta: { steering: { supported: mode !== 'no-steer' } } }),
-  'session/new'() { const id = 's' + process.pid + '-' + ++serial; sessions.set(id, { mode: 'read-only', model: 'a' }); update(id, { sessionUpdate: 'session_info_update', title: '먼저 온 제목' }); return { sessionId: id, configOptions: options(sessions.get(id)) }; },
+  'session/new'({ cwd } = {}) { const id = 's' + process.pid + '-' + ++serial; folders.set(id, cwd); sessions.set(id, { mode: 'read-only', model: 'a' }); update(id, { sessionUpdate: 'session_info_update', title: '먼저 온 제목' }); return { sessionId: id, configOptions: options(sessions.get(id)) }; },
   'session/resume'({ sessionId, replayFrom }) {
     if (sessionId === 'gone') throw Object.assign(Error('Session not found: gone'), { code: -32002 });
     sessions.set(sessionId, { mode: 'read-only', model: 'a' });
@@ -82,7 +94,7 @@ const REPLY = {
 function receive(message) {
   log(message);
   const { id, method, params } = message;
-  if (method === 'session/cancel') return mode === 'hung' ? undefined : state(params.sessionId, 'idle', { stopReason: 'cancelled' });
+  if (method === 'session/cancel') return mode === 'hung' || stubborn.has(params.sessionId) ? undefined : state(params.sessionId, 'idle', { stopReason: 'cancelled' });
   if (method === undefined) {
     const session = waiting.get(id), { action, outcome } = message.result ?? {}; waiting.delete(id);
     if (!session) return;

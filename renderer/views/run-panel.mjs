@@ -8,7 +8,7 @@ import { handleInstructionAct } from './instruction-box.mjs';
 import { conflictPrompt, mergeBlocker, mergeMethodNames, pullStep } from '../core/pull-model.mjs';
 
 const ago = at => (Number.isFinite(at) ? spanText(Date.now() - at, { ago: true }) : '');
-const box = (id, title, extra, ...body) => el('section', { class: 'rp-box', data: { key: id } }, el('h3', {}, title, extra ? el('small', {}, extra) : null), ...body);
+export const box = (id, title, extra, ...body) => el('section', { class: 'rp-box', data: { key: id } }, el('h3', {}, title, extra ? el('small', {}, extra) : null), ...body);
 
 export function requestBox(run) {
   const prompt = run?.prompt;

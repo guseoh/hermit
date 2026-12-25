@@ -40,7 +40,7 @@ function askedPiece(ask, key) {
 // ── 변경 줄
 const readDiffs = new WeakMap(); // 답이 흘러오는 동안 같은 변경을 다시 읽지 않는다
 /** 변경 하나의 줄들. unknown: 내용이 오지 않아 무엇을 고쳤는지 모른다. */
-function diffRows(diff) {
+export function diffRows(diff) {
   if (readDiffs.has(diff)) return readDiffs.get(diff);
   const { rows, truncated } = parsePatch(diff.patch || (diff.after || diff.before ? textPatch(diff.before ?? '', diff.after) : ''));
   const count = type => rows.filter(row => row.type === type).length;
@@ -49,7 +49,7 @@ function diffRows(diff) {
   readDiffs.set(diff, result);
   return result;
 }
-const CHANGED = { add: '만듦', edit: '고침', delete: '지움', move: '옮김' };
+export const CHANGED = { add: '만듦', edit: '고침', delete: '지움', move: '옮김' };
 function filePiece(tool, diff, key, { ask, lost }) {
   const verb = tool.status === 'done' ? CHANGED[diff.change] ?? '바꿈'
     : ask?.status === 'open' ? '승인 기다림'
@@ -129,7 +129,7 @@ export function turnPieces(state, n) {
 
 // ── 승인·질문 카드
 // PowerShell로 감싼 명령은 속만 보인다. 껍질이 이 모양일 때만 벗긴다.
-function unwrap(command) {
+export function unwrap(command) {
   const match = /^(?:"[^"]*?(?:pwsh|powershell)(?:\.exe)?"|(?:pwsh|powershell)(?:\.exe)?)\s+-Command\s+'((?:[^']|'')*)'$/i.exec(command.trim());
   return match ? { shell: 'PowerShell', command: match[1].replaceAll("''", "'") } : { shell: '', command };
 }

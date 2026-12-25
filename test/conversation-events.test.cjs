@@ -123,7 +123,7 @@ both('계획: 글과 승인이 따로 오고, 승인하면 같은 요청이 이�
   assert.equal(tools(state).length, 0, '계획 승인의 결과를 도구로 그리지 않는다');
   const { fold } = await load;
   const items = fold(state, { type: 'plan', planId: 'p', entries: [{ text: '가', status: 'completed' }], generation: 1 });
-  assert.deepEqual(items.plan, { id: 'p', text: '', entries: [{ text: '가', status: 'completed' }] });
+  assert.deepEqual(items.plan, { id: 'p', turn: state.turn.n, text: '', entries: [{ text: '가', status: 'completed' }] }, '어느 요청에서 적은 할 일인지 남긴다');
   assert.equal(fold(items, { type: 'plan', planId: 'p', removed: true, generation: 1 }).plan, null);
 });
 

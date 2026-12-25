@@ -16,7 +16,7 @@ const MAX_OUTPUT = 40000, MAX_UNKNOWN = 30;
  * @typedef {{ id: string, label: string, value: any, choices: { value: string, label: string, hint?: string }[] }} Option
  * @typedef {Record<string, any> & { type: string }} Item
  * @typedef {{ n: number, by: 'user'|'agent', promptId: any, startedAt: number, endedAt: number, seen: boolean, cancelling: boolean, end: null|{ reason: string, by?: string, message?: string } }} Turn
- * @typedef {{ generation: number, link: 'on'|'off'|'lost', title: string, turn: Turn|null, before: Turn[], items: Item[], asks: Ask[], plan: null|{ id: string, text: string, entries: any[] }, usage: any, options: Option[], background: number, unknown: Record<string, number> }} Conversation
+ * @typedef {{ generation: number, link: 'on'|'off'|'lost', title: string, turn: Turn|null, before: Turn[], items: Item[], asks: Ask[], plan: null|{ id: string, turn: number, text: string, entries: { text: string, status: string }[] }, usage: any, options: Option[], background: number, unknown: Record<string, number> }} Conversation
  */
 
 /** generation: 연결 번호. 다시 붙을 때마다 커진다. before: 지난 턴(어떻게 끝났는지). background: 뒤에서 도는 일의 수. @returns {Conversation} */
@@ -149,7 +149,7 @@ const FOLD = {
   cancel: state => running(state) ? { ...state, turn: { ...state.turn, cancelling: true } } : state,
   done: (state, event) => mine(state, event) ? finish(state, ending(state, event), event) : state,
   error: (state, event) => mine(state, event) ? finish(dropEcho(state, event.message ?? ''), ending(state, { reason: 'failed', message: '', ...event }), event) : state,
-  plan: (state, event) => ({ ...state, plan: event.removed ? null : { id: event.planId ?? '', text: event.text ?? '', entries: event.entries ?? [] } }),
+  plan: (state, event) => ({ ...state, plan: event.removed ? null : { id: event.planId ?? '', turn: turnNo(state), text: event.text ?? '', entries: event.entries ?? [] } }),
   usage: (state, event) => ({ ...state, usage: defined({ used: event.used, size: event.size, cost: event.cost }) }),
   title: (state, event) => ({ ...state, title: event.title }),
   options: (state, event) => ({ ...state, options: event.options }),
