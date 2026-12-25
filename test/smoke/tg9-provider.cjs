@@ -1,6 +1,6 @@
-// T25(창): 설정에서 외부 공급자를 등록하고(키는 safeStorage), 새 탭 메뉴에서 채팅을 열어 처음 전송 확인 → 응답 → 도구 승인 카드 →
+// T25(창): 설정에서 외부 공급자를 등록하고(키는 safeStorage), 시작 창에서 채팅을 열어 처음 전송 확인 → 응답 → 도구 승인 카드 →
 // 사용량·바깥 전송 기록까지. 모의 API 서버와 모의 CLI만 쓴다(127.0.0.1, 네트워크·비용 없음).
-module.exports = async ({ evaluate, waitFor, assert, profile, shot, fs, path, fixtures }) => {
+module.exports = async ({ ui, evaluate, waitFor, assert, profile, shot, fs, path, fixtures }) => {
   const { startMockApi } = require('../fixtures/fake-provider/openai-server.cjs');
   const mockCli = path.join(__dirname, '..', 'fixtures', 'fake-provider', 'ndjson-cli.cjs');
   const server = await startMockApi();
@@ -48,11 +48,11 @@ module.exports = async ({ evaluate, waitFor, assert, profile, shot, fs, path, fi
     await shot('tg9-settings-providers');
     await evaluate('byId("app-settings").close(); 0');
 
-    // 2) 새 탭 메뉴에 외부 공급자 항목, 눌러서 채팅 탭 열기.
+    // 2) 시작 창의 에이전트 묶음에 외부 공급자 항목, 골라서 채팅 탭 열기.
     await evaluate('hermitProviderUi.refreshProviderCatalog(); 0');
-    await waitFor(() => evaluate('!!document.querySelector("#provider-chat-menu button[data-provider=\\"mock-api\\"]")'), 'menu entry');
+    await waitFor(() => evaluate('hermitProviderUi.providerCatalog().some(provider => provider.name === "mock-api")'), 'provider catalog');
     const before = await evaluate('hermitAgentChat.activeChats.size');
-    await evaluate('document.querySelector("#provider-chat-menu button[data-provider=\\"mock-api\\"]").click(); 0');
+    await ui.start('external:mock-api');
     await waitFor(async () => (await evaluate('hermitAgentChat.activeChats.size')) === before + 1, 'chat opened from menu');
     const chatId = await evaluate('[...hermitAgentChat.activeChats.values()].at(-1).chatId');
     const chat = `hermitAgentChat.activeChats.get(${JSON.stringify(chatId)})`;

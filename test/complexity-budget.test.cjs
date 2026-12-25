@@ -11,9 +11,9 @@ const walk = (dir, ext) => fs.readdirSync(path.join(root, dir), { withFileTypes:
   entry.isDirectory() ? walk(dir + '/' + entry.name, ext) : ext.test(entry.name) ? [dir + '/' + entry.name] : []);
 
 test('색은 tokens.css에 적는다: 다른 스타일 파일의 hex 색은 늘지 않는다', () => {
-  // next-shell.css는 새 화면의 색 토큰을 정하는 곳이다.
-  const limit = { 'next-shell.css': 21, 'glyphs.css': 10, 'chat-tab.css': 8, 'file-view.css': 8, 'shell.css': 4, 'dock.css': 3, 'composer-bar.css': 2,
-    'dock-rail.css': 2, 'ricing.css': 2, 'workspace.css': 2, 'composer-dock.css': 1, 'review-workspace.css': 1, 'terminal-list.css': 1 };
+  // next-shell.css는 화면 틀의 색 토큰을 정하는 곳이다.
+  const limit = { 'next-shell.css': 20, 'glyphs.css': 10, 'chat-tab.css': 8, 'file-view.css': 8, 'shell.css': 4, 'dock.css': 3, 'composer-bar.css': 2,
+    'dock-rail.css': 2, 'workspace.css': 1, 'composer-dock.css': 1, 'review-workspace.css': 1 };
   for (const file of walk('renderer/styles', /\.css$/)) {
     const name = path.basename(file);
     if (name === 'tokens.css') continue;

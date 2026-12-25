@@ -10,8 +10,7 @@
 #progress-view h3 button { color:var(--muted-foreground); font-size:var(--text-xs); }
 #progress-view .progress-changes div button { display:flex; align-items:center; width:100%; gap:7px; font-size:var(--text-xs); }
 #progress-view .progress-changes button span { min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-#progress-view .progress-changes button b,#progress-view .progress-changes button i { font:var(--text-xs) var(--mono); color:var(--state-done); }
-#progress-view .progress-changes button i { color:var(--status-failed); }
+#progress-view .progress-changes button b,#progress-view .progress-changes button i { font:var(--text-xs) var(--mono); }
 #progress-view .progress-changes button:hover,#progress-view h3 button:hover,#progress-view button.progress-event:hover { background:var(--accent); }
 #progress-view pre { padding:0; border-radius:4px; }
 #progress-view pre span { display:block; padding:2px 8px; width:max-content; min-width:100%; }
@@ -36,24 +35,16 @@
 #progress-view .progress-node-actions button { padding:4px 10px; border-radius:4px; font-size:var(--text-xs); background:var(--secondary); border:1px solid var(--border-strong); color:var(--foreground); margin:0; }
 #progress-view .progress-node-actions button:hover { background:var(--accent); }
 #progress-view .progress-node-actions button.primary { background:var(--foreground); color:var(--canvas); border-color:var(--foreground); font-weight:600; }
-#progress-view .progress-approval-box { margin:10px 0; padding:10px; border:1px solid var(--agent-question); border-radius:6px; background:var(--card); }
-#progress-view .progress-approval-box pre { margin:0 0 8px; padding:6px 8px; white-space:pre-wrap; overflow-wrap:anywhere; }
 #progress-view h3 > span { display:inline-flex; align-items:center; gap:6px; min-width:0; }
-#progress-view .progress-provider-label { display:inline-flex; align-items:center; gap:6px; font-size:var(--text-xs); color:var(--muted-foreground); }
 #progress-view .progress-plan-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 #progress-view .progress-map-btn { padding:4px; margin:0; min-height:26px; min-width:26px; background:transparent; border:0; color:var(--muted-foreground); }
 #progress-view .progress-map-btn:hover { background:var(--accent); color:var(--foreground); }
 #progress-view .progress-plan-meta { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:6px; font-size:var(--text-xs); color:var(--muted-foreground); }
 #progress-view .progress-blocked-badge { color:var(--agent-question); font-weight:600; }
-#progress-view .progress-state-box { margin:12px 0 8px; }
-#progress-view .progress-state-box h3 { margin-top:8px; }
-#progress-view .progress-state-box p { margin:4px 0 2px; color:var(--foreground); font-weight:500; }
-#progress-view .progress-state-box button { display:block; padding:4px 0; margin:6px 0 0; border:0; background:transparent; color:var(--muted-foreground); font-size:var(--text-xs); }
-#progress-view .progress-state-box button:hover { color:var(--foreground); }
 #progress-view .progress-changes-head-right { display:inline-flex; align-items:center; gap:8px; }
 #progress-view .progress-changes-totals { display:inline-flex; gap:5px; font:var(--text-xs) var(--mono); }
-#progress-view .progress-changes-totals b { color:var(--state-done); font-weight:600; }
-#progress-view .progress-changes-totals i { color:var(--status-failed); font-style:normal; }
+#progress-view .progress-changes-totals b { font-weight:600; }
+#progress-view .progress-changes-totals i { font-style:normal; }
 #progress-view .progress-activity-head { display:flex; align-items:center; justify-content:space-between; gap:8px; padding-bottom:12px; margin-bottom:10px; border-bottom:1px solid var(--border); }
 #progress-view .progress-activity-head > span { display:inline-flex; align-items:center; gap:6px; font-size:var(--text-xs); color:var(--muted-foreground); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #progress-view .progress-timeline { position:relative; padding-left:18px; }
@@ -105,8 +96,7 @@
   font: var(--text-xs) var(--mono);
   font-variant-numeric: tabular-nums;
 }
-#changes-view #changes-ratio-bar .changes-ratio-track,
-#changes-view #changes-ratio-bar .ratio-track {
+#changes-view #changes-ratio-bar .changes-ratio-track {
   display: none;
 }
 /* Compress main toolbar + scope + tree bars into a clean 2-row header */
@@ -121,24 +111,8 @@
   font-size: var(--text-xs);
   color: var(--ink-muted);
 }
-#changes-view .review-scope-bar {
-  padding: 4px 12px;
-  gap: 6px;
-  border-bottom: 1px solid var(--line-subtle);
-  background: var(--surface-shell);
-}
 #changes-view .review-scope-info:not(:has(.review-scope-warn)) {
   display: none;
-}
-#changes-view .review-scope-bar .review-scope-select {
-  height: 24px;
-  min-height: 24px;
-  padding: 0 8px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-sm);
-  background: var(--surface-card);
-  color: var(--ink-primary);
-  font-size: var(--text-xs);
 }
 #changes-view .review-scope-info {
   padding: 3px 12px 5px;
@@ -592,35 +566,11 @@
   padding: 4px 6px;
   border-radius: var(--r-sm);
 }
-#progress-view .progress-quick-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 6px 0 2px;
-}
-#progress-view .progress-quick-links button {
-  height: 26px;
-  min-height: 26px;
-  padding: 0 8px;
-  margin: 0;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: var(--surface-card);
-  color: var(--ink-secondary);
-  font-size: var(--text-xs);
-  box-shadow: none;
-}
-#progress-view .progress-quick-links button:hover {
-  background: var(--surface-hover);
-  color: var(--ink-primary);
-}
 
 /* ── C1: 변경 보기 빈 상태 ─────────────────────────────────────────────
  * 폴더가 없거나 Git 저장소가 아니면 범위·필터 도구줄을 숨기고 안내만 보인다. 변경이 없으면 필터 줄만 숨긴다
  * (범위는 '브랜치 전체'로 바꿔 커밋한 변경을 볼 수 있어야 하므로 남긴다). */
 #changes-view[data-empty="no-folder"] > .changes-toolbar,
-#changes-view[data-empty="no-folder"] .review-scope-bar,
-#changes-view[data-empty="not-repo"] .review-scope-bar,
 #changes-view:is([data-empty="no-folder"], [data-empty="not-repo"], [data-empty="clean"]) .changes-filter-bar,
 #changes-view[data-empty] #changes-ratio-bar { display: none; }
 #changes-view[data-empty] #changes-list > .empty {
@@ -636,28 +586,6 @@
 #changes-view[data-empty] #changes-list > .empty .empty-hint { color: var(--muted-foreground); font-size: var(--text-xs); line-height: 1.5; }
 
 /* ── Multi-Agent Fleet Hub & Compact Status Card (Right Sidebar) ─────── */
-#progress-view .progress-status-card {
-  margin: 4px 0 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--line-subtle);
-  border-radius: var(--r-md);
-  background: var(--surface-card);
-  box-shadow: var(--sheen-top);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-#progress-view .progress-state-row {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: var(--text-sm);
-  color: var(--ink-primary);
-}
-#progress-view .progress-status-card small {
-  font-size: var(--text-2xs);
-  color: var(--ink-muted);
-}
 
 #progress-view .fleet-overview-head {
   display: flex;

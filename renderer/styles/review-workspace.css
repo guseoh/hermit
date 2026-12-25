@@ -1,23 +1,19 @@
 /* Surface and state tokens now live globally in renderer/styles/tokens.css */
 .work-tab .work-tab-select { font-size:var(--text-xs); }
 .work-tab button.work-tab-close { display:inline-flex; flex-basis:20px; height:20px; border-radius:4px; }
-:where(.workspace-panel, #terminal-rows, #results-panel) .icon-button { min-width: 28px; min-height: 28px; border-radius: 6px; }
-:where(.workspace-panel, #terminal-rows, #results-panel) .icon-button svg { width: 14px; height: 14px; }
-:is(.context-menu,.settings-hub-nav,#launch-dialog,.welcome-actions) button { min-height:32px; border-radius:4px; }
+:where(.workspace-panel, #results-panel) .icon-button { min-width: 28px; min-height: 28px; border-radius: 6px; }
+:where(.workspace-panel, #results-panel) .icon-button svg { width: 14px; height: 14px; }
+:is(.settings-hub-nav,#launch-dialog,.welcome-actions) button { min-height:32px; border-radius:4px; }
 :is(#app-settings,#launch-dialog) button.primary { min-height:32px; font-weight:600; }
 :is(#app-settings,#launch-dialog) [aria-pressed=true] { box-shadow:inset 0 -2px var(--foreground); }
-.context-menu button.danger { color:var(--status-failed); border-top:1px solid var(--border); }
-/* 두 줄 줄은 sidebar.css가 강조색 막대를 그린다. 여기서 또 그리면 막대가 겹친다. */
-#terminal-rows[data-one-line=true] .terminal-row[data-current=true],
-#terminal-rows .terminal-row:not(.terminal-row-2l)[data-current=true] { box-shadow:inset 2px 0 var(--accent-line); }
-:is(.work-tab,.context-menu,#terminal-rows,#results-panel,#launch-dialog,#app-settings,#right-dock-rail) button:focus-visible {
+:is(.work-tab,.context-menu,#results-panel,#launch-dialog,#app-settings,#right-dock-rail) button:focus-visible {
   outline:2px solid var(--foreground); outline-offset:-2px;
 }
 @media (forced-colors:active) {
-  :is(.work-tab,.terminal-row,.review-tab-btn):is([data-current=true],[data-active=true],[aria-pressed=true]) { border-bottom:2px solid Highlight; }
+  :is(.work-tab,.review-tab-btn):is([data-current=true],[data-active=true],[aria-pressed=true]) { border-bottom:2px solid Highlight; }
 }
 @media (prefers-reduced-motion:reduce) {
-  :is(.work-tab,#terminal-rows,#results-panel) * { animation:none !important; transition:none !important; }
+  :is(.work-tab,#results-panel) * { animation:none !important; transition:none !important; }
 }
 #results-panel .review-tabs { overflow-x:auto; scrollbar-width:thin; }
 #results-panel .review-tabs .review-tab-label { display:block; }
@@ -53,11 +49,6 @@
 .cmp-effort-track[role=slider] .cmp-effort-btn { flex:1 1 0; padding:0 2px; border:0; }
 .cmp-effort-track[role=slider]:focus-visible { outline:2px solid var(--ring); }
 .result-card .result-location { color:var(--agent-working); }
-#session-views { display:flex; padding:0 8px; border-bottom:1px solid var(--border); }
-#session-views button { flex:1; min-width:0; font-size:var(--text-xs); height:34px; background:transparent; color:var(--muted-foreground); border:none; border-radius:0; }
-#session-views button[aria-pressed=true] { color:var(--foreground); box-shadow:inset 0 -2px currentColor; }
-#session-views button:hover, #new-tab-menu button:hover { background:var(--accent); }
-#new-tab-menu .tab-menu-group button { min-height:34px; border-radius:4px; }
 #progress-view pre { font:var(--text-xs)/1.6 var(--mono); overflow:auto; padding:8px; background:var(--terminal); }
 #progress-view select { max-width:100%; }
 #results-panel .changes-toolbar #progress-back { flex:none; }

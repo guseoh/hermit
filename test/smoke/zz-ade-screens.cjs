@@ -63,7 +63,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
     for (const [width, height] of [[1920, 1080], [1366, 768], [1000, 700], [640, 640], [360, 320]]) {
       await size(width, height);
       await sleep(500);
-      const out = await evaluate(`(() => { const lost = [...document.querySelectorAll('.pane-head button, #terminal-status button, #side-next button, .control button')].filter(node => node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden')
+      const out = await evaluate(`(() => { const lost = [...document.querySelectorAll('.pane-head button, #side-next button, .control button')].filter(node => node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden')
         .filter(node => { const box = node.getBoundingClientRect(); if (box.right <= innerWidth + 1 && box.left >= -1) return false; for (let up = node.parentElement; up; up = up.parentElement) if (/auto|scroll/.test(getComputedStyle(up).overflowX) && up !== document.body && up !== document.documentElement) return false; return true; });
         return { wide: document.documentElement.scrollWidth - innerWidth, lost: lost.map(node => node.className + ':' + node.innerText.slice(0, 20)) }; })()`);
       assert.ok(out.wide <= 0, width + '×' + height + ' 가로 넘침 ' + out.wide);

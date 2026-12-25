@@ -50,6 +50,12 @@ module.exports = async ({ ui, evaluate, waitFor, shot, assert, sleep }) => {
   for (const tab of lines.tabs) assert.deepEqual([tab.shadow, tab.bar.includes(lines.accent)], ['none', false], JSON.stringify(lines));
   await shot('zzz-ui-ricing-split');
 
+  // 탭을 끌 때 놓을 자리 표시선은 고른 탭 옆에서도 보인다.
+  const marks = await evaluate(`(() => { const tab = document.querySelector('.workspace-panel[data-focused=true] .work-tab[data-active=true]');
+    const seen = [['before', '::before'], ['after', '::after']].map(([side, part]) => { tab.dataset.dropSide = side; const style = getComputedStyle(tab, part); return [style.display, style.width, style.content]; });
+    delete tab.dataset.dropSide; return seen; })()`);
+  assert.deepEqual(marks, [['block', '2px', '""'], ['block', '2px', '""']]);
+
   // 기본 스킴: 동기화 표시 없음, v4 --line-strong 그대로.
   const base = await evaluate(`(() => { const s = getComputedStyle(document.documentElement);
     return { scheme: hermitTerminalConfig.get().scheme, sync: document.documentElement.dataset.syncChrome, sync0: hermitRicing.get().surface === 'scheme',

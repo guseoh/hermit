@@ -42,10 +42,10 @@ module.exports = async ({ evaluate, waitFor, assert, fs, path, profile }) => {
   assert.equal(await evaluate(`hermitDag.reassign(${JSON.stringify(runId)}, 'impl', 'codex').ok`), true);
   await waitFor(() => evaluate(`!!${node('impl')}.taskId`), 'reassigned node launched', 60000);
   assert.deepEqual(await evaluate(`[${node('impl')}.assignment.provider, ${node('impl')}.assignment.reason, ${node('impl')}.pinned]`), ['codex', 'pinned', true]);
-  // U6-B: 정책 권한(implement → acceptEdits)이 작업에 실리고, 배너에 붙은 권한(또는 'CLI 기본 권한')이 보인다.
+  // U6-B: 정책 권한(implement → acceptEdits)이 작업과 시작하는 터미널에 실린다(CLI가 못 받으면 원한 권한으로 남는다).
   assert.equal(await evaluate(`findTaskById(${node('impl')}.taskId).permission`), 'acceptEdits');
-  const implBanner = `taskSessionInfo(${node('impl')}.taskId).pane.host.previousElementSibling`;
-  await waitFor(() => evaluate(`/^(편집 허용|CLI 기본 권한)$/.test(${implBanner}?.querySelector('.dag-permission')?.textContent ?? '')`), 'permission chip on banner', 30000);
+  const implPane = `taskSessionInfo(${node('impl')}.taskId)?.pane`;
+  await waitFor(() => evaluate(`(${implPane}?.launchPermission ?? ${implPane}?.wantedPermission) === 'acceptEdits'`), 'permission reaches the pane', 30000);
 
   await evaluate(`hermitDag.abortRun(${JSON.stringify(runId)}); localStorage.removeItem('hermit-agent-policy-v1'); hermitAgentUsage.setDataForTest({ claude: null, codex: null, agy: null }); true`);
   // 이 시험이 띄운 worktree 작업 탭을 탭만 닫는다. 남겨 두면 뒤 시나리오가 닫을 때 정리 확인 대화상자가 열려 멈춘다.

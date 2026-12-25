@@ -718,7 +718,7 @@
 .chat-recent-meta { flex:none; font-size:var(--text-2xs); color:var(--muted-foreground); }
 
 /* ── 채팅 화면의 모양 ── 위쪽 규칙을 덮는다. */
-.agent-strip .cmp-model-level,.composer-bar .cmp-model-level { color:var(--agent-working); font-size:var(--text-xs); }
+.composer-bar .cmp-model-level { color:var(--agent-working); font-size:var(--text-xs); }
 .agent-chat-tab .chat-tab-header { background:var(--canvas); border-bottom:0; padding:6px 16px; }
 .chat-tab-header button { border-color:transparent; background:transparent; color:var(--muted-foreground); }
 .chat-tab-header button:hover { background:var(--accent); color:var(--foreground); }
@@ -758,7 +758,7 @@
 }
 .chat-composer .composer-box .composer-textarea:focus-visible { outline:none !important; box-shadow:none !important; }
 .chat-composer .composer-bar:has(.composer-textarea:focus-visible):before { border-color:var(--accent-line); }
-#terminal-view #terminal-state-filter[hidden],.agent-chat-tab .chat-tab-header[hidden] { display:none; }
+.agent-chat-tab .chat-tab-header[hidden] { display:none; }
 .agent-chat-tab .chat-timeline .chat-turn { gap:26px; }
 .agent-chat-tab .chat-user-band { flex-direction:column; align-items:flex-end; max-width:min(78%,540px); }
 .chat-turn .chat-user-content { flex:auto; max-width:100%; }

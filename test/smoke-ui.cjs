@@ -20,6 +20,13 @@ module.exports = ({ evaluate, waitFor }) => {
     showRecords: () => evaluate('renderResults(); document.querySelector("#commands .shell-records-toggle[aria-expanded=false]")?.click(); 0'),
     // 결과의 체크박스는 '선택'을 누른 동안에만 있다.
     selecting: on => evaluate(`setResultSelecting(${on}); 0`),
+    // 시작 창에서 하나를 골라 시작한다(새 탭 창이면 'tab').
+    async start(id, surface = 'task') {
+      await evaluate(`hermitStart.open({ surface: ${JSON.stringify(surface)} }); 0`);
+      const row = `document.querySelector('#start-dialog [data-id=${JSON.stringify(id)}]')`;
+      await waitFor(() => evaluate(`!!${row}`), '시작 창의 ' + id);
+      await evaluate(`${row}.click(); document.querySelector('#start-dialog .sd-start').click(); 0`);
+    },
     // 줄 메뉴에서 이름으로 고른다.
     rowMenu: async (id, label) => { await self.showAll(); return evaluate(`(async () => { document.querySelector('${list} [data-terminal-row="' + ${JSON.stringify(id)} + '"] .sn-more').click(); await new Promise(done => setTimeout(done, 80));
       const item = [...document.querySelectorAll('.context-menu button')].find(node => node.textContent.startsWith(${JSON.stringify(label)})); item?.click(); return Boolean(item); })()`); },

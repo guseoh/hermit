@@ -20,7 +20,7 @@ module.exports = async ({ ui, evaluate, waitFor, shot, assert, sleep }) => {
     }
     {
       const heads = await evaluate(`(() => { const probe = document.createElement('span'); probe.style.color = 'var(--accent-line)'; document.body.append(probe); const accent = getComputedStyle(probe).color; probe.remove();
-        return leaves().filter(l => l.dataset.top !== 'false').map(l => ({ focused: l.dataset.focused === 'true', accent: getComputedStyle(l.querySelector('.pane-head')).borderBottomColor === accent, edge: getComputedStyle(l, '::before').display })); })()`);
+        return leaves().filter(l => l.dataset.top !== 'false').map(l => ({ focused: l.dataset.focused === 'true', accent: getComputedStyle(l.querySelector('.pane-head')).borderBottomColor === accent, edge: getComputedStyle(l, '::before').content })); })()`);
       assert.ok(heads.length, JSON.stringify(heads));
       for (const head of heads) assert.deepEqual([head.accent, head.edge], [head.focused, 'none'], JSON.stringify(heads));
     }

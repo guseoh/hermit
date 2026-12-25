@@ -23,7 +23,6 @@ body:is(.collapsed-results-panel, [data-overlay=right]) > main > #control-overla
 .ct-body { display: flex; flex: 1; min-height: 0; }
 .ct-body > * { flex: 1; min-width: 0; min-height: 0; }
 .ct-body > [hidden] { display: none; }
-.ct-body > .orchestration .orch-top { display: none; }
 .ct-body > .orchestration .orch-inner { padding-top: 4px; }
 .ct-flow { display: flex; flex-direction: column; gap: 10px; overflow: auto; padding: 10px 14px 14px; }
 

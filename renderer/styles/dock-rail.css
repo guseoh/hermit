@@ -2,18 +2,12 @@
 
 /* ── 전체 레이아웃 그리드: 패널이 열려 있으면 레일은 0px(탭 줄로 합침), 닫히면 36px 레일 노출 ── */
 body {
-  --workspaces-width: var(--workspaces-custom, clamp(210px, 21.1vw, 304px));
-  --results-width: var(--results-custom, clamp(260px, 27vw, 484px));
   --dock-rail-w: 0px;
   grid-template-areas:
     "chrome chrome chrome chrome chrome"
     "activity workspaces terminal results dock"
     "usage usage usage usage usage";
   grid-template-columns: var(--activity-width) var(--workspaces-width) minmax(0, 1fr) var(--results-width) var(--dock-rail-w);
-}
-body.collapsed-results-panel {
-  --results-width: 0px;
-  --dock-rail-w: 36px;
 }
 
 /* ── 접힘 시 36px 우측 도크 레일 (#right-dock-rail) ──────────────────── */
@@ -112,25 +106,6 @@ body.collapsed-results-panel #right-dock-rail {
   gap: 7px;
   min-width: 0;
 }
-.review-task-title-block {
-  flex: 1 1 0;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.review-task-line1 {
-  display: flex;
-  align-items: baseline;
-  gap: 5px;
-  min-width: 0;
-}
-.review-pane-num {
-  flex: 0 0 auto;
-  font-family: var(--mono);
-  font-size: var(--text-2xs);
-  color: var(--faint-foreground);
-}
 .review-task-status {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -140,17 +115,6 @@ body.collapsed-results-panel #right-dock-rail {
 }
 .review-task-status[data-state="waiting"] { color: var(--agent-question-text, var(--agent-question)); }
 .review-task-status[data-state="failed"] { color: var(--status-failed); }
-.review-follow-state {
-  font-size: var(--text-2xs);
-  color: var(--faint-foreground);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.review-follow-state[data-pinned="true"] {
-  color: var(--foreground);
-  font-weight: 500;
-}
 .review-pin-btn {
   flex: 0 0 auto;
   display: inline-flex;
@@ -264,23 +228,13 @@ body.collapsed-results-panel #right-dock-rail {
   gap: 6px;
   padding: 8px 9px 7px;
   background: var(--canvas);
-  border: 1px solid var(--border);
   border-radius: 8px;
   overflow: hidden;
-  transition: border-color var(--t-fast) var(--ease);
 }
 #commands .result-row + .result-row {
   margin-top: 0;
 }
-#commands .result-row:hover {
-  border-color: var(--border-strong);
-}
-/* 실패 카드는 테두리만 --status-failed 35%로 칠한다(왼쪽 색 막대 없음). */
-#commands .result-row[data-status="failed"] {
-  border-color: color-mix(in srgb, var(--status-failed) 35%, var(--border));
-}
 #commands .result-row[data-selected="true"] {
-  border-color: var(--foreground);
   background: color-mix(in srgb, var(--accent) 45%, var(--canvas));
 }
 .result-row-head {
@@ -341,9 +295,6 @@ body.collapsed-results-panel #right-dock-rail {
   font-family: var(--mono);
   font-size: var(--text-2xs);
   color: var(--faint-foreground);
-}
-.result-row[data-status="failed"] .command-exit {
-  color: var(--status-failed);
 }
 .result-card-output {
   margin: 0;
@@ -438,15 +389,6 @@ body.collapsed-results-panel #right-dock-rail {
   padding: 0 5px;
   color: var(--faint-foreground);
 }
-#clear-results {
-  min-height: 22px;
-  height: 22px;
-  padding: 0 6px;
-  font-size: var(--text-2xs);
-  color: var(--faint-foreground);
-  flex: 0 0 auto;
-}
-#clear-results:hover { color: var(--foreground); }
 
 /* ── U4-D 변경 탭 상단 +n −n · 파일 N 및 4px 추가/삭제 비율 막대 ───── */
 .changes-ratio-bar {

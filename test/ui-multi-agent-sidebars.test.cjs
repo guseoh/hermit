@@ -16,8 +16,8 @@ test('아이콘 깨짐 방지: .agent-tile 내부 SVG 크기 격리 및 명시�
   assert.match(glyphsCss, /\.agent-tile \.agent-tile-icon \.workbench-icon,\n\.agent-tile \.agent-tile-icon svg \{\n  width: 100% !important;\n  height: 100% !important;/);
 
   const reviewWs = read('renderer/styles/review-workspace.css');
-  assert.match(reviewWs, /:where\(\.workspace-panel, #terminal-rows, #results-panel\) \.icon-button svg \{/);
-  assert.doesNotMatch(reviewWs, /:is\(\.workspace-panel,#terminal-rows,#results-panel\) \.icon-button svg \{/);
+  assert.match(reviewWs, /:where\(\.workspace-panel, #results-panel\) \.icon-button svg \{/);
+  assert.doesNotMatch(reviewWs, /:is\([^)]*\.workspace-panel[^)]*\) \.icon-button svg \{/);
 });
 
 test('아이콘 일관성: agy-mark 단일화, 탭 중복 [>_] 제거, 유니코드 기호 SVG 교체', () => {
@@ -46,9 +46,11 @@ test('오른쪽 사이드바 멀티 에이전트 스코프 스위처: 전체 플
 });
 
 test('상단 탭바·하단 상태바 슬림화', () => {
-  const shell = read('renderer/styles/shell.css');
-  assert.match(shell, /\.workspace-panel \.pane-tabs \.work-tab \{[^}]*border-radius: var\(--r-md\);/);
-  assert.match(shell, /\.workspace-panel \.pane-tabs \.work-tab\[data-active=true\] \{[^}]*var\(--sheen-top\)/);
+  // 고른 탭은 패널 머리와 한 면으로 이어진다: 아래 모서리와 밑줄이 없고 머리와 같은 면 색을 쓴다.
+  const pane = read('renderer/styles/next-pane.css');
+  assert.match(pane, /\.workspace-panel \.pane-tabs \.work-tab \{[^}]*border-radius: 8px 8px 0 0;/);
+  assert.match(pane, /\.workspace-panel \.pane-tabs \.work-tab\[data-active=true\] \{[^}]*background: var\(--surface-card\);[^}]*box-shadow: none;/);
+  assert.match(pane, /\.pane-head \{[^}]*background: var\(--surface-card\);/);
 
   const usageCss = read('renderer/styles/usage-button.css');
   // F-21: 지금 쓰지 않는 에이전트라고 흐리게 하거나 정보를 빼지 않는다.

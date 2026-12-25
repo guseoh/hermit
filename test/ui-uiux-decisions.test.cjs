@@ -27,12 +27,11 @@ test('D2: 배지는 비었거나 0이면 숨기고 99를 넘으면 99+', async (
   assert.doesNotMatch(shell, /\.review-tab-count \{\r?\n  position: static;\r?\n  inset: auto;\r?\n  transform: none;\r?\n  display: none;/, '배지를 통째로 숨기던 규칙은 없어야 한다');
 });
 
-test('V4: 대기·실패 줄에만 옅은 상태색 배경', () => {
-  const css = read('renderer/styles/sidebar.css');
-  assert.match(css, /\.terminal-row-2l\[data-state=waiting\] \{ --row-state-tint: var\(--state-waiting\); \}/);
-  assert.match(css, /\.terminal-row-2l\[data-state=failed\] \{ --row-state-tint: var\(--state-failed\); \}/);
-  assert.match(css, /background: color-mix\(in srgb, var\(--row-state-tint\) 9%, transparent\);/);
-  assert.doesNotMatch(css, /data-state=(working|done)\][^{]*\{[^}]*--row-state-tint/, '다른 상태에는 배경이 없다');
+test('V4: 왼쪽 목록에서 상태색 면은 기다리는 일(대기·실패)에만 깐다', () => {
+  const css = read('renderer/styles/next-side.css');
+  assert.match(css, /\.sn-need \{[^}]*background: var\(--wait-bg\);/);
+  assert.match(css, /\.sn-need\[data-tone=failed\] \{[^}]*background: color-mix\(in srgb, var\(--state-failed\) 8%, var\(--surface-shell\)\);/);
+  assert.doesNotMatch(css, /\.sn-row\[data-state=\w+\][^{,]*\{[^}]*background/, '목록의 줄에는 상태색 면이 없다');
 });
 
 test('V2: 어두운 테마 글꼴도 Geist + Pretendard', () => {

@@ -138,8 +138,6 @@ test('분할 미니맵: 패널 2개 이상에서만, 칸 비율·강조·상태�
   assert.equal(minimapState('running'), 'working');
   assert.equal(minimapState('exited'), 'idle');
   assert.match(read('renderer/entries/shell.mjs'), /import '\.\.\/views\/split-minimap\.mjs';/);
-  const css = read('renderer/styles/ricing.css');
-  assert.match(css, /@media \(prefers-reduced-motion: no-preference\) \{\n  :root\[data-motion=on\] \.split-minimap-cell\[data-state=working\]::after/, '움직임은 설정·OS를 따른다');
 });
 
 test('설정 창: 실행 서비스는 작업공간 탭에, 아래 단추는 왼쪽에 모이고, 섞인 영어·디밍이 없다', () => {

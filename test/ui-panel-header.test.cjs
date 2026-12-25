@@ -23,12 +23,12 @@ test('분할 진입점: 맨 위 바의 분할 단추는 없고, 패널 머리의
 test('맨 위 줄 높이는 UI 밀도를 따른다: 컴팩트 32 · 기본 36 · 여유 40px, 창 단추도 같은 높이', async () => {
   const shell = read('renderer/styles/next-shell.css');
   for (const [at, header] of [['', 36], ['[data-ui-density=compact]', 32], ['[data-ui-density=relaxed]', 40]]) {
-    const start = shell.indexOf(':root[data-ui=next]' + at + ' {'), block = shell.slice(start, shell.indexOf('}', start));
+    const start = shell.indexOf(':root' + at + ' {'), block = shell.slice(start, shell.indexOf('}', start));
     assert.ok(start >= 0, at);
     assert.match(block, new RegExp('--header-h: ' + header + 'px;[^}]*--tabbar-h: ' + header + 'px;'), at);
   }
   // 다른 파일이 높이를 다시 정하지 않는다(예전에는 styles.css·ricing.css 34/32px가 남아 있었다).
-  for (const file of ['styles.css', 'renderer/styles/ricing.css', 'renderer/styles/tokens.css']) {
+  for (const file of ['styles.css', 'renderer/styles/ricing.css', 'renderer/styles/tokens.css', 'renderer/styles/shell.css', 'renderer/styles/top-bar.css']) {
     assert.doesNotMatch(read(file), /--(header|tabbar)-h\s*:/, file);
     assert.doesNotMatch(read(file), /\.pane-tabbar \{[^}]*height:\s*\d+px/, file);
   }
@@ -49,9 +49,8 @@ test('패널 ⋯ 메뉴에 작업 폴더 검색과 요청 초안이 있다', () 
 });
 
 test('탭 2개 이상일 때 이전 탭이 밀려 사라지지 않도록 유연 축소·최소 폭·스크롤 복원을 유지한다', () => {
-  const shell = read('renderer/styles/shell.css');
-  assert.match(shell, /\.workspace-panel \.pane-tabs \.work-tab \{[^}]*flex: 0 1 auto;[^}]*min-width: 72px;[^}]*max-width: 196px;/);
-  assert.match(shell, /\.workspace-panel \.pane-tabs \.work-tab \.work-tab-select \{[^}]*flex: 1 1 auto;/);
+  assert.match(read('renderer/styles/next-pane.css'), /\.workspace-panel \.pane-tabs \.work-tab \{[^}]*flex: 0 1 auto;[^}]*min-width: 112px;[^}]*max-width: 200px;/);
+  assert.match(read('renderer/styles/shell.css'), /\.workspace-panel \.pane-tabs \.work-tab \.work-tab-select \{[^}]*flex: 1 1 auto;/);
   assert.match(read('renderer/styles/next-pane.css'), /\.pane-tabs:has\(\.work-tab:nth-child\(2\)\) \{\s*min-width: min\(55%, 280px\);/);
   const panels = read('panels.js');
   assert.match(panels, /if \(max <= 1 && strip\.scrollLeft > 0\) strip\.scrollLeft = 0;/);

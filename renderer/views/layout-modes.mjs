@@ -55,7 +55,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (!apply) return current;
 
     if (current === 'mux') {
-      document.body.classList.remove('diff-wide');
       window.hermitControl?.close();
       const area = workAreaFor?.();
       if (area?.current?.agentsBoard) {
@@ -63,19 +62,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (termTab) activateWorkAreaTab(termTab);
       }
     } else if (current === 'board') {
-      document.body.classList.remove('diff-wide');
       if (typeof openAgentsBoard === 'function') openAgentsBoard();
     } else if (current === 'mission') {
-      document.body.classList.remove('diff-wide');
       if (typeof allWorkAreaTabs === 'function' && allWorkAreaTabs().length >= 2 && leaves().length < 2) {
         applyLayoutPreset?.('grid');
       }
       renderMissionBar();
     } else if (current === 'review') {
-      document.body.classList.add('diff-wide');
       if (typeof openReview === 'function') openReview('changes');
     } else if (current === 'deck') {
-      document.body.classList.remove('diff-wide');
       window.hermitControl?.close();
       const area = workAreaFor?.();
       if (area?.current?.agentsBoard) {

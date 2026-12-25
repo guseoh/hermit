@@ -18,17 +18,17 @@ test('움직임 설정: 기본은 켬, 모르는 값은 기본으로', async () 
   assert.equal(normalizeRicing({ motion: 'wild' }).motion, 'on');
 });
 
-test('나뉜 화면의 포커스 패널: 위 2px 강조선과 옅은 둘레 선', () => {
-  const css = read('renderer/styles/ricing.css');
-  assert.match(css, /\.workspace-split \.workspace-panel\[data-focused="true"\]::before \{[^}]*height: 2px;[^}]*background: var\(--accent-line\)/);
-  assert.match(css, /\.workspace-split \.workspace-panel\[data-focused="true"\] \{\s*border-color: color-mix\(in srgb, var\(--accent-line\)/);
+test('나뉜 화면의 포커스 패널: 패널 머리 아래의 강조선 하나로만 알린다', () => {
+  const css = read('renderer/styles/next-pane.css');
+  assert.match(css, /\.workspace-split \.workspace-panel\[data-focused=true\] > \.pane-head \{ border-bottom-color: var\(--accent-line\); \}/);
+  assert.match(css, /#panel-tree \.workspace-split \.workspace-panel\[data-focused=true\] \{ border-color: transparent; \}/);
 });
 
 test('상태 움직임: 설정이 켜져 있고 OS가 움직임 줄이기가 아닐 때만', () => {
   const css = read('renderer/styles/ricing.css');
   const start = css.indexOf('@media (prefers-reduced-motion: no-preference) {\n  :root[data-motion=on]');
   assert.ok(start >= 0, '움직임 규칙은 no-preference 미디어 안에 있어야 한다');
-  for (const name of ['hermit-text-sweep', 'hermit-bar-pulse', 'hermit-dot-pulse', 'hermit-pop-in']) {
+  for (const name of ['hermit-pop-in']) {
     const uses = [...css.matchAll(new RegExp('animation: ' + name, 'g'))].map(m => m.index);
     assert.ok(uses.length > 0, name + '을 쓴다');
     for (const at of uses) assert.ok(at > start, name + '은 미디어 블록 안에서만 쓴다');

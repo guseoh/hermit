@@ -2,45 +2,6 @@
  * Standardized control primitives, 5-block diff meter, and accessibility guarantees.
  */
 
-/* ── Primitive 1: Borderless Icon Button (28x28, 16px SVG) ───────────── */
-.h-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  min-width: 28px;
-  min-height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--ink-secondary);
-  box-shadow: none;
-  cursor: pointer;
-}
-.h-icon-btn:hover {
-  background: var(--surface-hover);
-  color: var(--ink-primary);
-}
-.h-icon-btn[aria-pressed=true],
-.h-icon-btn[aria-expanded=true] {
-  background: var(--surface-active);
-  color: var(--ink-primary);
-}
-.h-icon-btn svg {
-  width: 16px;
-  height: 16px;
-}
-
-/* ── Floating Popover / Modal Surface ────────────────────────────────── */
-.h-popover {
-  background: var(--surface-float);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-lg);
-  box-shadow: var(--elev-popover);
-}
-
 /* ── Micro-Graphic: 5-Block Diff Meter (■■■■□) ───────────────────────── */
 .diff-meter {
   display: inline-flex;
@@ -76,9 +37,6 @@
 }
 
 @media (forced-colors: active) {
-  .h-popover {
-    border: 1px solid CanvasText;
-  }
   .diff-meter i.add,
   .diff-meter i.del {
     background: Highlight;
