@@ -3,7 +3,7 @@
 // 누름은 #side-next 하나에서 위임으로 받는다(다시 그려도 단추가 끊기지 않게).
 import { el, icon, morphChildren } from '../ui/morph.mjs';
 import { applyOrder, askText, groupByStatus, lanePercents, laneSegments, laneText, matches, moveKey, normalizeSidePrefs, nowText, pickDensity, recentGroups, recentStamp, rowTitle, runSettled, selectedShape, sideViews, spanText, splitIdle, statusOf, toolText } from '../core/side-model.mjs';
-import { attentionLabel, runNeeds, runSummary, stepGlyph } from '../core/run-attention.mjs';
+import { attentionLabel, orderNeeds, runNeeds, runSummary, stepGlyph } from '../core/run-attention.mjs';
 import { stepsOf } from '../core/task-graph.mjs';
 import { createProjectSummaryScheduler } from '../core/sidebar-model.mjs';
 import { sameFolderWorking } from '../core/control-model.mjs';
@@ -451,30 +451,43 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const runs = [...(window.hermitOrchestrator?.getRuns?.() ?? []), ...(window.hermitDag?.getRuns?.() ?? [])];
     // 실행 단위로 기다리는 일: 승인·고르기·끊김·합친 결과. DAG의 막힌 단계는 found에 단계마다 있다.
     const flows = runNeeds(runs).map(entry => (entry.dag ? { ...entry, dagRun: entry.run } : { ...entry, flow: entry.run }));
-    return [...flows, ...found];
+    return orderNeeds([...flows, ...found]);
   }
-  function needRow(entry) {
-    const { item } = entry;
-    const key = entry.key;
-    needRows.set(key, entry);
+  // 답할 단추와 물은 것. 이 목록과 관제가 같은 단추를 쓴다. shown: 화면에 보인 명령을 찾는 법, recovery: 실패한 인계의 복구 단추까지.
+  function needParts(entry, { shown, onSent = () => tasksSidebar(), recovery = false } = {}) {
+    const { item, key } = entry;
     const actions = [];
     let live = null;
+    const use = nodes => { for (const node of nodes) node.className = 'nx-btn ' + (node.classList.contains('primary') ? 'primary' : ''); actions.push(...nodes); };
     if (entry.flow) {
-      actions.push(...window.hermitOrchestrator.runActions(entry.flow.id).filter(node => node.tagName === 'BUTTON').slice(0, 3).map(node => { node.className = 'nx-btn ' + (node.classList.contains('primary') ? 'primary' : ''); return node; }));
+      use(window.hermitOrchestrator.runActions(entry.flow.id).filter(node => node.tagName === 'BUTTON').slice(0, 3));
       live = key;
     } else if (entry.dagNode?.status === 'blocked' && entry.dagNode.blockedReason === 'gate') {
       actions.push(el('button', { class: 'nx-btn primary', data: { act: 'need-approve' } }, '시작 승인'));
     } else if (item && entry.kind === 'waiting') {
-      const buttons = window.hermitApprovals?.decisionButtons?.(item, { shown: button => button.closest('.sn-need-row')?.querySelector('.sn-cmd'), onSent: () => tasksSidebar() }) ?? [];
-      for (const button of buttons) button.className = 'nx-btn ' + (button.classList.contains('primary') ? 'primary' : '');
-      actions.push(...buttons);
+      const buttons = window.hermitApprovals?.decisionButtons?.(item, { shown, onSent }) ?? [];
+      use(buttons);
       if (buttons.length) live = key + ':' + buttons.map(button => button.dataset.decision).join();
     }
-    if (item && entry.kind === 'failed' && canRestart(item)) actions.push(el('button', { class: 'nx-btn', data: { act: 'need-restart' } }, item.task || item.session?.sessionId ? '같은 대화로 다시 시작' : '다시 시작'));
+    if (recovery && item?.handoffFailed && item.task) {
+      actions.push(...(window.hermitHandoff?.actions(item.task) ?? []).slice(0, 2).map(([label, run]) => el('button', { class: 'nx-btn', onclick: run }, label)));
+      live = key + ':handoff';
+    } else if (item && entry.kind === 'failed' && canRestart(item)) actions.push(el('button', { class: 'nx-btn', data: { act: 'need-restart' } }, item.task || item.session?.sessionId ? '같은 대화로 다시 시작' : '다시 시작'));
     actions.push(el('button', { class: 'nx-btn quiet', data: { act: 'need-go' } }, entry.kind === 'failed' && item ? '출력 보기' : '이동'));
     if (entry.dismiss) actions.push(el('button', { class: 'nx-btn quiet', data: { act: 'need-dismiss' }, title: '여기서 내립니다. 기록에는 그대로 남습니다' }, '닫기'));
     const command = item && entry.kind === 'waiting' ? askText(item, runOf(item)) : '';
-    const code = entry.badge === '승인' && command !== window.hermitStateNames.waitName(item?.waitKind);
+    return { actions, live, command, code: Boolean(command) && entry.badge === '승인' && command !== window.hermitStateNames.waitName(item?.waitKind) };
+  }
+  const needActs = {
+    'need-go': entry => { if (entry.item) return go(entry.item); if (entry.flow) { window.openOrchestration?.(); return window.hermitOrchestrationView?.reveal?.(entry.flow.id); } return window.hermitDagView?.show?.(entry.dagRun?.id); },
+    'need-approve': ({ dagRun, dagNode }, button) => { button.disabled = true; if (!window.hermitDag?.approveGate?.(dagRun.id, dagNode.id, dagNode.attempt)) window.toast?.('이미 처리됐거나 상태가 바뀌었습니다.', { kind: 'warn' }); tasksSidebar(); },
+    'need-dismiss': ({ run, dag }) => { (dag ? window.hermitDag : window.hermitOrchestrator)?.dismiss?.(run.id); tasksSidebar(); },
+    'need-restart': (entry, button) => { button.disabled = true; return restart(entry.item); }
+  };
+  function needRow(entry) {
+    const { item, key } = entry;
+    needRows.set(key, entry);
+    const { actions, live, command, code } = needParts(entry, { shown: button => button.closest('.sn-need-row')?.querySelector('.sn-cmd') });
     const right = entry.kind === 'failed' ? entry.summary : Number.isFinite(entry.at) && entry.at > 0 ? spanText(Date.now() - entry.at) : '';
     return el('div', { class: 'sn-need-row', data: { key, kind: entry.kind } },
       el('div', { class: 'sn-need-head' }, item ? mark(item.agent, { size: 15 }) : icon('workflow'), el('strong', {}, item ? title(item) : entry.title), el('small', { data: { tone: entry.kind === 'failed' ? 'failed' : null }, title: right }, right)),
@@ -643,10 +656,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       showContextMenu([['이름 바꾸기', () => editInline(label, name => window.hermitWorkGroups.rename(entry.workId, name))], null, ...add], rect.right - 200, rect.bottom + 2, '작업');
     },
     'need-more': () => { needAll = !needAll; tasksSidebar(); },
-    'need-go': button => { const entry = needRows.get(button.closest('.sn-need-row').dataset.key); if (entry.item) return go(entry.item); if (entry.flow) { window.openOrchestration?.(); return window.hermitOrchestrationView?.reveal?.(entry.flow.id); } return window.hermitDagView?.show?.(entry.dagRun?.id); },
-    'need-approve': button => { const { dagRun, dagNode } = needRows.get(button.closest('.sn-need-row').dataset.key); button.disabled = true; if (!window.hermitDag?.approveGate?.(dagRun.id, dagNode.id, dagNode.attempt)) window.toast?.('이미 처리됐거나 상태가 바뀌었습니다.', { kind: 'warn' }); tasksSidebar(); },
-    'need-dismiss': button => { const { run, dag } = needRows.get(button.closest('.sn-need-row').dataset.key); (dag ? window.hermitDag : window.hermitOrchestrator)?.dismiss?.(run.id); tasksSidebar(); },
-    'need-restart': button => { button.disabled = true; return restart(needRows.get(button.closest('.sn-need-row').dataset.key).item); },
+    ...Object.fromEntries(Object.entries(needActs).map(([name, act]) => [name, button => act(needRows.get(button.closest('.sn-need-row').dataset.key), button)])),
     'rail-open': button => {
       if (button.dataset.project) foldedProjects.delete(button.dataset.project);
       window.openPanelOverlay?.('workspaces-panel');
@@ -822,5 +832,5 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   });
 
   window.hermitSidePanel = {
-    showTodos: folder => { todoOpen.add(projectKey(folder)); tasksSidebar(); }, render, setView, view: () => prefs.view, prefs: () => structuredClone(prefs), stats: () => stats, title, tile, mark, runOf, canRestart, restart, nowText: item => nowText(item, runOf(item)), toolText, needEntries, groups: items => projectGroups(items, true), diffOf, broadcast, focusFind: () => { find.focus(); find.select(); } };
+    showTodos: folder => { todoOpen.add(projectKey(folder)); tasksSidebar(); }, render, setView, view: () => prefs.view, prefs: () => structuredClone(prefs), stats: () => stats, title, tile, mark, runOf, canRestart, restart, nowText: item => nowText(item, runOf(item)), toolText, needEntries, needParts, needAct: (name, entry, button) => needActs[name](entry, button), groups: items => projectGroups(items, true), diffOf, broadcast, focusFind: () => { find.focus(); find.select(); } };
 }

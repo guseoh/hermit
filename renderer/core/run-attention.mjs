@@ -84,6 +84,12 @@ export function runNeeds(runs) {
   return out;
 }
 
+/** 답할 것의 순서(왼쪽 '기다리는 일'과 관제가 같다): 오래 기다린 것부터, 기다린 때를 모르는 것은 그 뒤에, 실패는 맨 뒤에 최근 것부터. */
+export function orderNeeds(entries) {
+  const failed = entry => entry.kind === 'failed';
+  return [...entries].sort((a, b) => Number(failed(a)) - Number(failed(b)) || (failed(a) ? (b.at || 0) - (a.at || 0) : (a.at || Infinity) - (b.at || Infinity) || 0));
+}
+
 /** 아래쪽 알림 한 줄. 까닭이 섞였으면 하나로 몰아 부르지 않는다. */
 export function attentionLabel(entries) {
   const waiting = entries.filter(entry => entry.kind !== 'failed');

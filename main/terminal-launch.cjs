@@ -21,7 +21,9 @@ function hookArgs(agent, { hookPipe = false, hookSettingsFile = null, statusDir 
   if (agent === 'agy') return studio ? ['--settings', path.join(statusDir, 'agy-settings.json')] : [];
   if (agent === 'claude') {
     if (!hookSettingsFile) return [];
-    let settings = studio ? path.join(statusDir, 'claude-settings.json') : hookSettingsFile;
+    let settings = hookSettingsFile;
+    // 상태줄을 쓰면 HTTP 훅이 든 짝 파일(agent-hooks.cjs statusSettingsFile)을, 없으면 상태줄 폴더의 명령 훅 파일을 쓴다.
+    if (studio) { const http = settings.replace(/\.json$/, '-status.json'); settings = fs.existsSync(http) ? http : path.join(statusDir, 'claude-settings.json'); }
     // 휠을 맞추는 터미널: 휠 가속을 끈 짝 파일(agent-hooks.cjs wheelSettingsFile)이 있으면 그것을 쓴다.
     const paired = settings.replace(/\.json$/, '-wheel.json');
     if (wheel === 'hermit' && fs.existsSync(paired)) settings = paired;

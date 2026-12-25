@@ -36,10 +36,9 @@ test('파이프라인 띠: 단계 사이는 기다림, 도는 단계는 지금�
   assert.equal(stepNote({ status: 'pending', kind: 'verify' }, { previous: { title: '리뷰' }, gated: true }), '리뷰 단계가 끝나면 묻고 시작');
 });
 
-test('가장 오래 기다린 것과 같은 폴더에서 도는 작업', async () => {
-  const { longestWait, sameFolderWorking } = await load('control-model');
+test('같은 폴더에서 도는 작업', async () => {
+  const { sameFolderWorking } = await load('control-model');
   const items = [{ id: 1, state: 'waiting', waitingSince: min(3), agent: 'claude', cwd: 'C:\\a' }, { id: 2, state: 'waiting', waitingSince: min(9), agent: 'codex', cwd: 'c:/A/' }, { id: 3, state: 'running', agent: 'shell', cwd: 'C:\\a' }, { id: 4, state: 'idle', agent: 'agy', cwd: 'C:\\a' }];
-  assert.equal(longestWait(items).item.id, 2);
   assert.deepEqual(sameFolderWorking(items, 'C:\\a', 1).map(item => item.id), [2]);
   assert.deepEqual(sameFolderWorking(items, ''), []);
 });

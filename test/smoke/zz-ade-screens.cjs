@@ -8,8 +8,8 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
     await evaluate(`openTaskSession(tasks.find(t => t.id === ${id})).then(() => true)`);
     await waitFor(() => seen('#side-next .sn-card'), 'side cards');
 
-    // 관제: 보기 셋이 모두 그려진다. 탭을 쓰지 않고 겹쳐 연다(v3 6.3).
-    for (const view of ['flow', 'status', 'runs']) {
+    // 관제: 보기 둘이 모두 그려진다. 탭을 쓰지 않고 겹쳐 연다(v3 6.3).
+    for (const view of ['flow', 'runs']) {
       await evaluate(`hermitControl.open({ view: '${view}' }); 0`);
       await waitFor(async () => (await evaluate('hermitControl.view()')) === view, 'control ' + view);
     }

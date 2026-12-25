@@ -712,6 +712,7 @@ app.whenReady().then(() => {
     agentHooks = createHookServer({
       directory: path.join(app.getPath('userData'), 'agent-hooks'),
       script: script('agent-hook.ps1'),
+      statusDir: path.join(app.getPath('userData'), 'cli-status'),
       isPane: id => sessions.has(id),
       onEvent: onAgentHook
     });

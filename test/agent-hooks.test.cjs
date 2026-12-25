@@ -30,10 +30,11 @@ function runHook(event, env, extra = []) {
 }
 const until = async (check, limit = 4000) => { const start = Date.now(); while (!check() && Date.now() - start < limit) await new Promise(r => setTimeout(r, 50)); return check(); };
 
-test('Claude 설정 파일에 세 가지 hook이 들어가고, 작업 폴더가 아니라 앱 데이터 폴더에 만든다', () => {
+// 여기서는 명령 훅(HTTP를 열지 못했을 때, Codex, agy)을 본다. Claude의 HTTP 훅은 agent-hooks-http.test.cjs.
+test('Claude 설정 파일에 세 가지 hook이 들어가고, 작업 폴더가 아니라 앱 데이터 폴더에 만든다', async () => {
+  await server.ready;
   const settings = JSON.parse(fs.readFileSync(server.settingsFile, 'utf8'));
   assert.deepEqual(Object.keys(settings.hooks).sort(), ['Notification', 'Stop', 'UserPromptSubmit']);
-  assert.match(settings.hooks.Stop[0].hooks[0].command, /agent-hook\.ps1" claude-stop$/);
   assert.equal(path.dirname(server.settingsFile), directory);
   // 휠을 맞추는 터미널용 짝 파일: 같은 훅 + 휠 가속 끔. 기본 파일은 휠을 건드리지 않는다.
   assert.deepEqual(JSON.parse(fs.readFileSync(wheelSettingsFile(server.settingsFile), 'utf8')), { ...settings, wheelScrollAccelerationEnabled: false });

@@ -708,7 +708,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (persist) save(record);
     document.dispatchEvent(new CustomEvent('hermit-pipeline-change', { detail: { runId: record.run.id } }));
     window.scheduleSidebarRuns?.();
-    window.scheduleAgentsBoard?.();
+    window.hermitControl?.schedule();
   }
 
   function indexTasks(record) {

@@ -2,7 +2,7 @@
 export const storageKey = 'hermit-layout-mode-v1';
 export const modes = ['mux', 'board', 'mission', 'review', 'deck'];
 
-export const modeLabels = Object.freeze({ mux: '터미널', board: '세션 현황판', mission: '미션', review: '검토', deck: '덱' });
+export const modeLabels = Object.freeze({ mux: '터미널', board: '관제', mission: '미션', review: '검토', deck: '덱' });
 
 export function normalizeLayoutMode(value) {
   return modes.includes(value) ? value : 'mux';
@@ -56,13 +56,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     if (current === 'mux') {
       window.hermitControl?.close();
-      const area = workAreaFor?.();
-      if (area?.current?.agentsBoard) {
-        const termTab = orderedAreaTabs(area).find(t => t.panes);
-        if (termTab) activateWorkAreaTab(termTab);
-      }
     } else if (current === 'board') {
-      if (typeof openAgentsBoard === 'function') openAgentsBoard();
+      window.hermitControl?.open({ view: 'flow' });
     } else if (current === 'mission') {
       if (typeof allWorkAreaTabs === 'function' && allWorkAreaTabs().length >= 2 && leaves().length < 2) {
         applyLayoutPreset?.('grid');
@@ -72,11 +67,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (typeof openReview === 'function') openReview('changes');
     } else if (current === 'deck') {
       window.hermitControl?.close();
-      const area = workAreaFor?.();
-      if (area?.current?.agentsBoard) {
-        const termTab = orderedAreaTabs(area).find(t => t.panes);
-        if (termTab) activateWorkAreaTab(termTab);
-      }
     }
     scheduleFit?.();
     return current;

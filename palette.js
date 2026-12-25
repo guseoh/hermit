@@ -139,7 +139,7 @@ function paletteCommands() {
     }],
     ['에이전트', '여러 작업에 한꺼번에 보내기…', '', 'broadcast send all 여러 작업 한꺼번에 보내기 동시', () => window.hermitSidePanel.broadcast.pickAll()],
     ['검토', '관제 열기', '', 'control room timeline flow agents 관제 흐름 시간 누가 기다리나', () => window.hermitControl.open({ view: 'flow' })],
-    ['검토', '세션 현황 보기', '', 'agents sessions status 에이전트 세션 현황', () => openAgentsBoard()],
+    ['검토', '관제 보기', '', 'agents sessions status control 에이전트 세션 현황 관제', () => window.hermitControl.open({ view: 'flow' })],
     ['도구', 'Git worktree…', '', 'git worktree branch 브랜치', async () => showWorktrees(reviewCwd() ?? await api.home())],
     ['도구', '실행 프로필…', '', 'run profile script 실행', async () => showRunProfiles(await reviewFolder())],
     ['도구', 'worktree 환경 설정…', '', 'worktree include junction node_modules postCreate 환경 정션 복사', async () => showWorktreeSetup(actionTask()?.worktree?.root ?? reviewCwd() ?? await api.home())],
@@ -242,7 +242,6 @@ function openTabKind(tab) {
   if (tab.task) return '작업';
   if (tab.panes) return tab.activePane && hermitAgents.isAgent(tab.activePane.launcher) ? '에이전트 CLI' : '터미널';
   if (tab.control) return '관제';
-  if (tab.agentsBoard) return '보드';
   return { note: '노트', files: '파일', web: '미리보기' }[tab.icon] ?? '탭';
 }
 function openTabCommands() {

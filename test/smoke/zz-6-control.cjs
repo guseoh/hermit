@@ -1,5 +1,5 @@
 // 6단계(v3 6.3): 관제는 칸 위에 겹쳐 연다. 여닫아도 터미널 크기를 다시 보내지 않고, 뒤쪽으로 입력이 가지 않으며, 보던 탭과 초점이 돌아온다.
-// 상태별 카드는 화면 끝줄 대신 요청과 답의 첫 줄을 보인다(S13).
+// 흐름은 답할 것 → 최근 한 시간 → 오늘 → 쉬는 작업 순서다(E-1).
 module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtures }) => {
   const cwd = JSON.stringify(fixtures[1].cwd);
   const key = async (name, code, keyCode, text) => {
@@ -44,22 +44,25 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
     assert.equal(await line(), before.line, '관제를 연 동안 친 글자가 뒤의 터미널로 가지 않는다');
     assert.equal(await evaluate('document.querySelector("#control-overlay")'), null, '닫으면 화면을 남기지 않는다');
 
-    // S13: 답이 있으면 답의 첫 줄, 없으면 확인한 동작. 터미널 끝줄은 에이전트 카드에 쓰지 않는다.
-    await evaluate(`(() => { const now = Date.now(); __ct.launcher = 'claude'; __ct.runId = 'zz6-run';
-      liveRuns.set('zz6-run', { id: 'zz6-run', agent: 'claude', state: 'idle', startedAt: now - 60000, lastEventAt: now, firstPrompt: '환불 고치기', prompt: { text: '환불 재시도 넣기\\n자세히', at: now - 50000 }, reply: { text: '## 재시도를 넣었습니다\\n끝', at: now }, tools: [], files: [], segments: [] }); return true; })()`);
-    await evaluate("hermitControl.open({ view: 'status' }); 0");
-    await waitFor(() => evaluate(`Boolean(document.querySelector('[data-agent-card="' + __ct.id + '"] .agent-board-line'))`), 'card facts');
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-agent-card="' + __ct.id + '"] .agent-board-line')].map(node => node.textContent)`), ['요청환불 재시도 넣기', '답재시도를 넣었습니다']);
-    assert.equal(await evaluate(`Boolean(document.querySelector('[data-agent-card="' + __ct.id + '"] .agent-board-preview'))`), false);
-    await shot('zz-6-status');
-    await evaluate("hermitControl.open({ view: 'flow' }); 0");
-    await sleep(200);
+    // E-1: 답할 것 → 최근 한 시간 → 오늘 → 쉬는 작업. 한 시간 안에 일한 작업은 띠가 있는 줄이고, 오늘의 숫자는 기록에서 센다.
+    await evaluate(`(() => { const now = Date.now(), turn = { turnId: 'zz6-run:t1', startedAt: now - 900000, endedAt: now - 300000, status: 'done' };
+      __ct.launcher = 'claude'; __ct.runId = 'zz6-run';
+      liveRuns.set('zz6-run', { id: 'zz6-run', agent: 'claude', status: 'done', startedAt: now - 960000, lastEventAt: now - 300000, firstPrompt: '환불 고치기', prompt: { text: '환불 고치기', at: now - 900000 }, turnCount: 1, turn, turns: [turn],
+        waits: [{ from: now - 600000, to: now - 420000, kind: 'permission' }], tools: [], files: [] }); return true; })()`);
+    await evaluate("localStorage.setItem('hermit-control-view-v1', 'status'); hermitControl.open(); 0");
+    assert.equal(await evaluate('hermitControl.view()'), 'flow', '저장된 상태별은 흐름으로 연다');
+    const row = `document.querySelector('.ct-row[data-key="row:' + __ct.id + '"]')`;
+    await waitFor(() => evaluate(`${row}?.querySelectorAll('.ct-lane i[data-k=wait]').length === 1 && Boolean(document.querySelector('.ct-today'))`), 'lane and today');
+    const order = await evaluate(`[...document.querySelectorAll('.ct-flow > *')].map(node => node.dataset.key).filter(key => !key.startsWith('run:'))`);
+    assert.deepEqual(order, ['needs', 'board', 'today', 'quiet'].filter(key => order.includes(key)));
+    const facts = await evaluate(`Object.fromEntries([...document.querySelectorAll('.ct-today dl > div')].map(node => [node.dataset.key, node.querySelector('dd').textContent]))`);
+    assert.match(facts['끝난 요청'], /^[1-9]\d*개/);
+    assert.match(facts['기다리게 한 시간'], /분/);
     await shot('zz-6-flow');
-    await evaluate("hermitControl.open({ view: 'status' }); 0");
 
-    // 카드로 가면 관제가 비켜나고 그 터미널에 초점이 간다.
-    await click('[data-agent-card="' + await evaluate('__ct.id') + '"] .agent-board-open');
-    await waitFor(() => evaluate('!hermitControl.isOpen() && document.activeElement.closest(".terminal-pane") === __ct.host.closest(".terminal-pane")'), 'card goes to terminal');
+    // 줄로 가면 관제가 비켜나고 그 터미널에 초점이 간다.
+    await click('.ct-row[data-key="row:' + await evaluate('__ct.id') + '"] .ct-name');
+    await waitFor(() => evaluate('!hermitControl.isOpen() && document.activeElement.closest(".terminal-pane") === __ct.host.closest(".terminal-pane")'), 'row goes to terminal');
 
     // 분할 지도: 세 칸부터 보이고, 누르면 그 칸으로 간다. 접은 것은 기억한다.
     const panels = () => evaluate('leaves().length');

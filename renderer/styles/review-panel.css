@@ -16,7 +16,6 @@
 /* 머리줄: ◐ agy  csforge · dev   ⋯ */
 #results-panel .review-task-header { gap: 2px; padding: 6px 8px 6px 12px; }
 #results-panel .review-task-top { gap: 6px; min-height: 24px; }
-#results-panel .review-task-top .terminal-glyph { flex: 0 0 12px; }
 #results-panel .review-task-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: 600; }
 .review-header-more { width: 24px; min-width: 24px; height: 24px; min-height: 24px; padding: 0; margin-left: auto; }
 .review-header-more .workbench-icon { width: 14px; height: 14px; }
