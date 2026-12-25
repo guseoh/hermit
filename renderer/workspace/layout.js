@@ -17,7 +17,6 @@ function describeWorkTab(tab) {
   if (tab.icon === 'note') return { type: 'note', id: tab.id, file: tab.file, ...(tab.file ? {} : { name: tab.name, text: tab.text }), view: tab.host.dataset.view };
   if (tab.icon === 'web') return { type: 'preview', cwd: tab.cwd, address: tab.previewAddress };
   if (tab.control) return { type: 'control', view: tab.controlView };
-  if (tab.agentsBoard) return { type: 'agents' };
   if (tab.orchestration) return { type: 'orchestration' };
   if (tab.fileView) return window.hermitMediaView.describe(tab);
   if (tab.sourceFile) return { type: 'source', root: tab.sourceFile.root, path: tab.sourceFile.path, line: tab.sourceLine, ...(tab.sourceMode ? { mode: tab.sourceMode } : {}) };

@@ -157,8 +157,8 @@ function setReview(mode, manual = true) {
 }
 
 function openReview(mode) {
-  // 세션 현황은 검토 패널이 아니라 작업 영역의 탭으로 연다.
-  if (mode === 'agents') return openAgentsBoard();
+  // 옛 이름 'agents'(세션 현황)는 관제로 간다.
+  if (mode === 'agents') return window.hermitControl.open({ view: 'flow' });
   if (byId('results-panel').dataset.collapsed === 'true') toggleSidebar('results-panel', false);
   setReview(mode);
 }
@@ -230,7 +230,7 @@ function updateTaskStatus(task) {
   if (tab?.workArea) renderWorkArea(tab.workArea);
   // 왼쪽 터미널 목록은 터미널 모델로 다시 그린다(같은 순간에 여러 번 와도 한 번).
   scheduleSidebarRuns();
-  window.scheduleAgentsBoard?.();
+  window.hermitControl?.schedule();
 }
 
 // One glyph vocabulary everywhere (Orca's state indicators): working, waiting on you, done, failed.

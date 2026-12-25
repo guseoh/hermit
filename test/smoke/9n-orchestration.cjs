@@ -1,5 +1,5 @@
 // 오케스트레이션(5단계): 구성 창과 실행 목록, 검증 단계(실행 프로필)·실패 뒤 다시 실행, 같은 폴더 중복 시작 막기,
-// 저장·복원, 왼쪽 목록 묶음 머리줄과 현황판 카드의 승인 단추.
+// 저장·복원, 왼쪽 목록 묶음 머리줄과 관제의 승인 단추.
 module.exports = async ({ ui, evaluate, command, waitFor, shot, assert, fixtures, sleep, fs, path }) => {
   const repo = fixtures[1].cwd;
   const task = fixtures[1];
@@ -158,9 +158,13 @@ module.exports = async ({ ui, evaluate, command, waitFor, shot, assert, fixtures
   assert.equal(await evaluate(`${need}.querySelector('.nx-btn.primary').textContent`), '다음: 리뷰(Codex) 시작');
   await shot('9n-sidebar-group');
 
-  await evaluate('openAgentsBoard(); renderAgentsBoard(); 0');
-  await waitFor(() => evaluate(`[...document.querySelectorAll(".agent-board-pipeline")].some(p => p.textContent.includes("승인 대기"))`), 'board pipeline line');
-  assert.ok(await evaluate(`[...document.querySelectorAll(".agent-board-card")].some(c => c.querySelector(".agent-board-pipeline") && [...c.querySelectorAll(".agent-board-actions button")].some(b => b.textContent.startsWith("다음: 리뷰")))`), '현황판 카드에 승인 단추');
+  // 관제의 '답할 것'에도 같은 승인 단추가 있고, 파이프라인 카드에는 되풀이하지 않는다.
+  await evaluate("hermitControl.open({ view: 'flow' }); 0");
+  const asked = `document.querySelector('.ct-need[data-key^="need:flow:${savedId}"]')`;
+  await waitFor(() => evaluate(`!!${asked}`), 'control need card');
+  assert.equal(await evaluate(`${asked}.querySelector('.nx-btn.primary').textContent`), '다음: 리뷰(Codex) 시작');
+  assert.equal(await evaluate(`document.querySelector('.ct-run[data-key="run:${savedId}"]').querySelectorAll('.ct-run-acts button').length`), 0);
+  await shot('9n-control-need');
 
   // 실행 목록의 카드에서 중단 → 끝난 실행으로 옮기고 목록·묶음에서 사라진다.
   await evaluate('openOrchestration(); 0');

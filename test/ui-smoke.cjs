@@ -281,18 +281,15 @@ async function run() {
   await waitFor(() => evaluate('byId("resource-rows").rows.length >= 3'), 'terminal memory snapshot');
   await evaluate('byId("resource-menu").hidePopover()');
 
-  // 세션 현황판: 작업 영역의 탭으로 열리고, hook 상태별 칸에 카드가 놓이며 카드에서 터미널로 간다.
-  await evaluate('focusWorkspacePanel(shellTab.workArea.panel); openAgentsBoard(); 0');
-  // 현황판은 탭이 아니라 겹쳐 여는 관제의 '상태별'이다.
-  assert.deepEqual(await evaluate('[hermitControl.view() === "status", document.querySelectorAll(".agent-board-lane").length]'), [true, 5]);
-  await evaluate('(()=>{const state=runtime(tasks[1]); state.tuiState="waiting"; updateTaskStatus(tasks[1]); renderAgentsBoard(); return true;})()');
-  const waitingCard = '[data-agent-lane=\\"waiting\\"] [data-task-id=\\"' + fixtures[1].id + '\\"]';
-  assert.equal(await evaluate('[...document.querySelectorAll("' + waitingCard + ' .agent-board-actions button")].map(node=>node.textContent).join()'), '터미널에서 답하기');
+  // 관제: 칸 위에 겹쳐 열리고, 기다리는 작업이 맨 위 '답할 것'에 카드로 놓인다.
+  await evaluate("focusWorkspacePanel(shellTab.workArea.panel); hermitControl.open({ view: 'flow' }); 0");
+  await evaluate('(()=>{const state=runtime(tasks[1]); state.tuiState="waiting"; updateTaskStatus(tasks[1]); return true;})()');
+  await waitFor(() => evaluate('Boolean(document.querySelector(".ct-need[data-kind=waiting]"))'), 'control need card');
   assert.equal(await evaluate('document.querySelector(".work-tab[data-task-id=\\"' + fixtures[1].id + '\\"] .state-glyph").dataset.state'), 'waiting');
-  await shot('agents-board');
+  await shot('control-needs');
   await evaluate('(()=>{const state=runtime(tasks[1]); state.tuiState=undefined; updateTaskStatus(tasks[1]); activateWorkAreaTab(shellTab,false); return true;})()');
 
-  // 재시작 후 복원: 분할 트리, 작업 세션 탭(보이는 것만 실행), 셸·노트·미리보기·현황판.
+  // 재시작 후 복원: 분할 트리, 작업 세션 탭(보이는 것만 실행), 셸·노트·미리보기.
   await evaluate('saveWorkbenchLayout()');
   const saved = await evaluate('localStorage.getItem(workspaceLayoutKey)');
   await waitFor(() => JSON.parse(fs.readFileSync(stateFile, 'utf8')).values['agent-workspace-layout-v3'] === saved, 'layout saved on disk');
@@ -300,7 +297,7 @@ async function run() {
   await launch();
   assert.equal(await evaluate('document.querySelectorAll("#panel-tree .workspace-panel").length'), 2);
   assert.equal(await evaluate('sessionTabs.get(tasks[1].id).workArea.panel !== sessionTabs.get(tasks[0].id).workArea.panel'), true);
-  assert.equal(await evaluate('[...document.querySelectorAll("#panel-tree .workspace-panel")].flatMap(panel=>[...panel.workArea.tabs]).filter(tab => tab.agentsBoard).length'), 0, '현황판은 탭이 아니라 관제 화면에 있다');
+  assert.equal(await evaluate('[...document.querySelectorAll("#panel-tree .workspace-panel")].flatMap(panel=>[...panel.workArea.tabs]).filter(tab => tab.overlay).length'), 0, '관제는 탭으로 되살리지 않는다');
   assert.equal(await evaluate('noteTabs.get("fixture-note").text'), sourceNote);
   await waitFor(() => evaluate('!!sessionTabs.get(tasks[1].id)?.activePane?.running'), 'visible task session started after restart');
 

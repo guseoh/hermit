@@ -198,12 +198,10 @@ async function restoreContentTab(entry, area, { hidden = false } = {}) {
     tab = buildNoteTab({ ...notes[entry.id], view: entry.view });
   } else if (entry.type === 'preview') {
     tab = openPreviewPanel(area, entry);
-  } else if (entry.type === 'agents') {
-    tab = openAgentsBoard(area, entry);
   } else if (entry.type === 'orchestration') {
     tab = window.openOrchestration?.({ area, saved: entry });
-  } else if (entry.type === 'control') {
-    // 관제는 겹쳐 여는 화면이라 탭으로 되살리지 않는다.
+  } else if (entry.type === 'control' || entry.type === 'agents') {
+    // 관제(예전의 세션 현황 포함)는 겹쳐 여는 화면이라 탭으로 되살리지 않는다.
     tab = window.hermitControl.open({ saved: entry });
   } else if (entry.type === 'source' && typeof entry.root === 'string' && typeof entry.path === 'string') {
     tab = await openSourceTab(entry.root, entry.path, entry.line, area, entry);

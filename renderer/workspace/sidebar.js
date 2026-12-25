@@ -10,7 +10,7 @@ function countProjects(items = terminalItems()) {
 function tasksSidebar() {
   scheduleTrayState();
   refreshTabGlyphs();
-  window.scheduleAgentsBoard?.();
+  window.hermitControl?.schedule();
   const model = window.hermitTerminalModel;
   if (!model || !window.hermitSidePanel) return;
   window.__hermitFixedOrder ??= model.createFixedOrder();

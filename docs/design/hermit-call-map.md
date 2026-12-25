@@ -86,7 +86,7 @@
 |`agy-models`|invoke|agyModels|main/ipc/agent-diagnose.cjs|—|—|
 |`ai-commit-message`|invoke|aiCommitMessage|main.cjs|—|renderer/git/commit-box.mjs|
 |`ai-pr-draft`|invoke|aiPullRequestDraft|main.cjs|—|renderer/git/commit-box.mjs|
-|`artifact-list`|invoke|artifactList|main/ipc/artifacts.cjs|—|renderer/views/artifacts.mjs|
+|`artifact-list`|invoke|artifactList|main/ipc/artifacts.cjs|—|renderer/views/artifacts.mjs, renderer/views/control.mjs|
 |`artifact-open`|invoke|artifactOpen|main/ipc/artifacts.cjs|—|renderer/views/artifacts.mjs|
 |`artifact-read`|invoke|artifactRead|main/ipc/artifacts.cjs|—|renderer/views/artifacts.mjs|
 |`artifact-remove`|invoke|artifactRemove|main/ipc/artifacts.cjs|—|renderer/views/artifacts.mjs|
@@ -187,7 +187,7 @@
 |`git-stash-list`|invoke|gitStashList|main/ipc/git-extra.cjs|—|renderer/git/changes-extra.mjs|
 |`git-stash-pop`|invoke|gitStashPop|main/ipc/git-extra.cjs|—|renderer/git/changes-extra.mjs|
 |`git-stash-push`|invoke|gitStashPush|main/ipc/git-extra.cjs|—|renderer/git/changes-extra.mjs, renderer/git/git-statusbar.mjs|
-|`git-status`|invoke|gitStatus|main.cjs|—|renderer/views/agents-board.mjs, renderer/views/chat-tab-link.mjs, renderer/views/chat-tab-view.mjs, renderer/views/compare.mjs 외 5|
+|`git-status`|invoke|gitStatus|main.cjs|—|renderer/views/chat-tab-link.mjs, renderer/views/chat-tab-view.mjs, renderer/views/compare.mjs, renderer/views/composer-bar.mjs 외 4|
 |`git-undo-last-commit`|invoke|gitUndoLastCommit|main/ipc/git-extra.cjs|—|—|
 |`git-unstage`|invoke|gitUnstage|main.cjs|—|renderer/workspace/review.js|
 |`git-watch`|invoke|gitWatch|main.cjs|—|renderer/workspace/review.js|
@@ -278,7 +278,7 @@
 |`run-report`|invoke|runReport|main.cjs|—|renderer.js, renderer/workspace/sessions.js|
 |`run-seen`|invoke|runSeen|main.cjs|—|renderer/workspace/tasks.js|
 |`run-update`|event|onRunUpdate|—|main.cjs|renderer/agents/deliveries.mjs, renderer/views/agent-usage.mjs, renderer/views/review-header.mjs, renderer/views/settings/agents-tab.mjs 외 1|
-|`runs-list`|invoke|runsList|main.cjs|—|renderer/views/records.mjs|
+|`runs-list`|invoke|runsList|main.cjs|—|renderer/views/control.mjs, renderer/views/records.mjs|
 |`save`|invoke|save|main.cjs|—|renderer.js|
 |`save-markdown-note`|invoke|saveMarkdownNote|main.cjs|—|workbench-tools.js|
 |`scrollback-list`|invoke|scrollbackList|main.cjs|—|renderer/workspace/layout.js|
@@ -322,7 +322,7 @@
 |`task-worktree-remove`|invoke|taskWorktreeRemove|main.cjs|—|renderer/views/task-manager.mjs, renderer/workspace/layout.js|
 |`terminal-data`|event|onData|—|—|renderer.js|
 |`terminal-exit`|event|onExit|—|main.cjs|renderer.js|
-|`terminal-input`|send|input|main.cjs|—|renderer.js, renderer/core/agent-actions.mjs, renderer/core/prefix-keys.mjs, renderer/core/pty-bridge.mjs 외 8|
+|`terminal-input`|send|input|main.cjs|—|renderer.js, renderer/core/agent-actions.mjs, renderer/core/prefix-keys.mjs, renderer/core/pty-bridge.mjs 외 7|
 |`theme-changed`|event|—|—|—|—|
 |`theme-export`|invoke|themeExport|main/ipc/presets.cjs|—|renderer/views/settings-hub.mjs, renderer/views/settings/cli-presets.mjs|
 |`theme-get`|invoke|themeGet|main/ipc/theme.cjs|—|—|

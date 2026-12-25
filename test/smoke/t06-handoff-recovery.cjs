@@ -1,4 +1,4 @@
-// T06: 실패한 인계를 상단·좌측·세션 현황·알림이 같은 상태로 보이고, 원본 복귀·다시 인계가 같은 경로이며 원본 대기열을 지킨다.
+// T06: 실패한 인계를 상단·좌측·관제·알림이 같은 상태로 보이고, 원본 복귀·다시 인계가 같은 경로이며 원본 대기열을 지킨다.
 const { setupFakeAgent } = require('../fake-agent.cjs');
 
 module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, profile }) => {
@@ -19,7 +19,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, profi
     await waitFor(() => evaluate(`hermitDeliveries.get(window.__t06.targets[0].id)?.state === 'failed'`), 'handoff failed', 30000);
     await sleep(800);
 
-    // 1) 같은 상태: 좌측(목록 항목)·세션 현황 칸·상단 헤더·알림.
+    // 1) 같은 상태: 좌측(목록 항목)·관제 카드·상단 헤더·알림.
     const views = await evaluate(`(async () => {
       const target = window.__t06.targets[0];
       const items = terminalItems().filter(item => item.task?.id === target.id);
@@ -28,16 +28,13 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, profi
       // 전달 상태는 실행 탭에 있고, 탭이 보일 때만 그린다. 열고 잰다.
       window.__t06.review = byId('results-panel').dataset.review; toggleSidebar('results-panel', false); setReview('execution'); await new Promise(done => setTimeout(done, 1200));
       const header = document.querySelector('.review-task-delivery');
-      const board = openAgentsBoard();
-      renderAgentsBoard();
-      const failedLane = board.host.querySelector('[data-agent-lane="failed"]');
-      // 인계받은 작업은 원본의 이름을 이어 쓰므로(F9) 이름이 아니라 작업 식별자로 찾는다.
-      const card = [...failedLane.querySelectorAll('.agent-board-card')].find(node => node.dataset.taskId === target.id);
+      hermitControl.open({ view: 'flow' });
+      const card = document.querySelector('.ct-need[data-kind=failed][data-key^="need:item:' + items[0].id + ':"]');
       const notice = recentNotices.find(n => n.key === 'handoff:' + target.id);
       return {
         rows: items.map(item => [item.state, item.text, item.handoff?.state]),
         header: header && [header.textContent, header.dataset.state],
-        card: card ? [...card.querySelectorAll('.agent-board-actions button')].map(b => b.textContent) : null,
+        card: card ? [...card.querySelectorAll('.ct-need-acts button')].map(b => b.textContent) : null,
         notice: notice && [notice.action?.label, ...(notice.actions ?? []).map(a => a.label)],
         menu: hermitHandoff.actions(target).map(entry => entry[0]),
         failedCount: terminalItems().filter(item => item.task?.id === target.id && item.state === 'failed').length
@@ -45,7 +42,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, profi
     })()`);
     assert.deepEqual(views.rows, [['failed', '인계 실패 · CLI가 종료됨', 'failed']], '좌측: 셸이 살아 있어도 실패, 같은 문구');
     assert.deepEqual(views.header, ['받음 · 인계 실패 · CLI가 종료됨', 'failed'], '상단: 같은 문구, 전달 성공 표시 없음');
-    assert.deepEqual(views.card, ['원본으로 돌아가기', '같은 에이전트로 다시 인계'], '세션 현황: 실패 칸 + 같은 복구 동작');
+    assert.deepEqual(views.card, ['원본으로 돌아가기', '같은 에이전트로 다시 인계', '출력 보기'], '관제: 실패 카드 + 같은 복구 동작');
     assert.deepEqual(views.notice, ['원본 열기', '다시 인계', '상세 보기'], '알림: 같은 복구 경로');
     assert.deepEqual(views.menu, ['원본으로 돌아가기', '같은 에이전트로 다시 인계', '다른 에이전트로 다시 인계…']);
     assert.equal(views.failedCount, 1, '실패 집계 = 실제 실패 터미널 수');
@@ -77,21 +74,18 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, profi
     })()`);
     assert.deepEqual(after, { old: 'failed', fresh: 'done', source: 0 });
 
-    // 4) 좁은 패널: 세션 현황의 빈 칸은 숨기고 한 줄로 요약.
+    // 4) 좁은 창: 관제의 카드와 단추가 가로로 넘치지 않는다.
     await command('Emulation.setDeviceMetricsOverride', { width: 600, height: 760, deviceScaleFactor: 1, mobile: false });
     try {
+      await evaluate("hermitControl.close(); toggleSidebar('results-panel', false); 0");
       await sleep(400);
-      const narrow = await evaluate(`(() => {
-        const board = openAgentsBoard(); renderAgentsBoard();
-        const lanes = [...board.host.querySelectorAll('.agent-board-lane')];
-        const summary = board.host.querySelector('.agent-board-empty-summary');
-        return { hiddenEmpty: lanes.filter(l => l.dataset.empty === 'true').every(l => getComputedStyle(l).display === 'none'),
-          shown: lanes.filter(l => getComputedStyle(l).display !== 'none').every(l => l.dataset.empty === 'false'),
-          summary: summary && getComputedStyle(summary).display !== 'none' ? summary.textContent : '' };
-      })()`);
-      await shot('t06-board-narrow');
-      assert.ok(narrow.hiddenEmpty && narrow.shown, '빈 칸만 숨김');
-      assert.match(narrow.summary, /^빈 칸 · /);
+      await evaluate("hermitControl.open({ view: 'flow' }); 0");
+      await sleep(400);
+      assert.equal(await evaluate('document.body.dataset.overlay ?? ""'), '', '겹쳐 뜬 옆 패널이 관제를 가리지 않는다');
+      const narrow = await evaluate(`(() => { const flow = document.querySelector('.ct-flow'), edge = flow.getBoundingClientRect().right;
+        return { over: flow.scrollWidth - flow.clientWidth, out: [...flow.querySelectorAll('button')].filter(node => node.getBoundingClientRect().right > edge + 1).map(node => node.textContent) }; })()`);
+      await shot('t06-control-narrow');
+      assert.deepEqual(narrow, { over: 0, out: [] });
     } finally {
       await command('Emulation.clearDeviceMetricsOverride', {});
     }
@@ -106,7 +100,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, profi
         delete window.__t06;
         persist();
       }
-      const board = [...document.querySelectorAll('.agents-board')][0];
+      hermitControl.close();
       return true;
     })()`).catch(() => {});
     await evaluate(`localStorage.setItem('agent-exe-claude', ${JSON.stringify(prior.exe)}); hermitInitialPrompt.set(${JSON.stringify(prior.mode)}); 0`);
