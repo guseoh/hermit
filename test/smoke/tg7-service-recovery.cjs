@@ -2,7 +2,7 @@
 // S4 서비스를 강제로 죽이면(출력 중·승인 대기 중) 창이 새 서비스에 다시 붙고, 붙어 있던 터미널은 '서비스 장애로 끝남',
 //    끝난 실행을 알리며 자동 재실행 0, 승인 대기는 결과 미확인으로 남고 승인이 거절된다. 상태 파일이 손상되면 .corrupt로 보관.
 // S5 서비스를 끄고 다시 켜면 새 터미널은 앱(main)이 직접 띄우고, 서비스 때 쓰던 탭의 기록은 그대로 보인다.
-module.exports = async ({ evaluate, waitFor, sleep, assert, fs, path, fixtures, profile, restart }) => {
+module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fs, path, fixtures, profile, restart }) => {
   const client = require('../../main/service/client.cjs');
   const { paths } = require('../../main/service/server.cjs');
   const files = paths(profile);
@@ -70,7 +70,7 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fs, path, fixtures, 
     await waitFor(() => evaluate(`panes.get(${JSON.stringify(id)})?.exitReason === 'service-lost'`), 'pane ended by service loss', 20000);
     assert.equal(await evaluate(`panes.get(${JSON.stringify(id)}).running`), false);
     await waitFor(() => evaluate('recentNotices.some(n => /비정상 종료되어 터미널 \\d+개가 끝났습니다/.test(n.text))'), 'recovered notice', 20000);
-    await waitFor(() => evaluate('recentNotices.some(n => n.text.startsWith("결과 미확인 · 변경 대조 필요: tg7-repo"))'), 'changed-after-crash notice', 20000);
+    await waitFor(() => evaluate('recentNotices.some(n => n.text.startsWith("결과 미확인 · 변경 대조 필요: tg7-repo") && n.text.includes("Git 변경이 있었습니다"))'), 'changed-after-crash notice', 20000);
     {
       const c = await cli();
       try {
@@ -83,11 +83,15 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fs, path, fixtures, 
     assert.equal(fs.existsSync(marker), false, '죽은 서비스의 승인 대기는 실행되지 않는다');
 
     // 상태 파일 손상: 고장 낸 뒤 다시 죽이면 새 서비스가 .corrupt로 보관하고 알린다.
+    // 시작 때 Git 증거를 읽지 못한 실행도 함께 남긴다: 변경이 없는 것처럼 조용히 넘기지 않고 확인하지 못했다고 알린다.
+    fs.writeFileSync(files.recovered, JSON.stringify([{ kind: 'pty', id: 'tg7-unknown', cwd: repoDir, meta: null, evidence: { unknown: true }, reason: 'service-stopped' }]));
     fs.writeFileSync(files.state, '{broken');
     process.kill(second.pid);
     await newEpoch(second.epoch);
     assert.ok(fs.readdirSync(files.folder).some(name => name.startsWith('state.json.corrupt-')), '.corrupt 보관');
     await waitFor(() => evaluate('recentNotices.some(n => n.text.includes("상태 파일이 손상"))'), 'corrupt notice', 20000);
+    await waitFor(() => evaluate('recentNotices.some(n => n.text.startsWith("결과 미확인 · 변경 대조 필요: tg7-repo") && n.text.includes("확인하지 못했습니다"))'), 'unknown-evidence notice', 20000);
+    await shot('service-evidence-unknown');
 
     // S5: 끄고 복귀. 기록을 저장하고, 서비스(실행 없음)를 끈 뒤 꺼진 설정으로 다시 켠다.
     await evaluate('window.hermitHistory.flush(); saveWorkbenchLayout(); true');

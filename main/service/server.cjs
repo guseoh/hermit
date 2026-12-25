@@ -322,7 +322,11 @@ function createService({
     });
     session.onData(data => { if (!lease.current() || lease.stopping) return; pty.program.feed(data); pump.data(id, data); });
     // §5.6 증거(HEAD·변경 파일 지문). 비동기로 채워 체크포인트에 남긴다.
-    if (evidence) Promise.resolve(evidence(cwd)).then(value => { if (ptys.get(id) === pty && value) { pty.evidence = value; scheduleCheckpoint(); } }, () => {});
+    // 다 모으기 전에 서비스가 죽으면 모름으로 남는다.
+    if (evidence) {
+      pty.evidence = { unknown: true };
+      Promise.resolve(evidence(cwd)).then(value => { if (ptys.get(id) === pty) { pty.evidence = value; scheduleCheckpoint(); } }, e => log('evidence ' + e.message));
+    }
     session.onExit(({ exitCode } = {}) => {
       if (ptys.get(id) !== pty) return;
       pty.program.dispose();

@@ -104,10 +104,10 @@ function startServiceHost() {
       window?.webContents.send('service-state', { state: data.state, mismatch: data.mismatch ?? null });
       // T23: 이전 서비스가 정리하지 못하고 끝났으면(장애·재부팅) 끝난 실행을 알리고 목록을 비운다. 자동 재실행은 없다.
       if (data.state === 'connected' && data.hello?.recovered > 0) {
-        // §5.6: 시작 때 남긴 Git 증거와 지금이 다르면 changed=true(결과 미확인 · 변경 대조 필요).
+        // §5.6: 시작 때 남긴 Git 증거와 지금이 다르면 changed=true(결과 미확인 · 변경 대조 필요), 읽지 못했으면 'unknown'.
         const evidence = require('./main/service/evidence.cjs');
         serviceHost.recovered(true).then(async list => {
-          for (const item of list) if (item.kind === 'pty' && item.evidence) item.changed = evidence.changed(item.evidence, await evidence.capture(item.cwd));
+          await Promise.all(list.filter(item => item.kind === 'pty' && item.evidence).map(async item => { item.changed = evidence.changed(item.evidence, await evidence.capture(item.cwd)); }));
           if (list.length) window?.webContents.send('service-recovered', list);
         }).catch(() => {});
       }
