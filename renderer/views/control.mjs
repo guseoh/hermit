@@ -1,18 +1,21 @@
-// 관제(설계 H-14): 현황판·오케스트레이션·실행 목록을 보기 셋으로 모은다.
+// 관제(설계 H-14, E-1): 답할 것부터 쉬는 작업까지 한 줄기로 본다.
 // 탭이 아니라 #panel-tree 위에 겹쳐 연다(v3 6.3). 뒤의 칸은 크기가 그대로라 PTY를 다시 맞추지 않고, inert라 입력을 받지 않는다.
 // 닫으면 보던 탭과 초점이 그대로 돌아온다. 닫힌 동안에는 타이머도 화면도 남기지 않는다.
-//  - 흐름(기본): 도는 파이프라인을 위에, 모든 작업의 최근 한 시간을 아래에. 줄 끝에서 바로 허용하거나 다시 시작한다.
-//  - 상태별: 세션 현황판을 그대로 담는다(agents-board.mjs).  - 실행 기록: 실행 목록을 그대로 담는다(orchestration.mjs).
+//  - 흐름(기본): 답할 것 → 도는 파이프라인 → 최근 한 시간 → 오늘 → 쉬는 작업.
+//    답할 것은 왼쪽 '기다리는 일'과 같은 목록·순서·단추를 쓴다(side-panel.mjs의 needEntries·needParts).
+//  - 실행 기록: 실행 목록을 그대로 담는다(orchestration.mjs).
 // 보이지 않으면 그리지 않는다. 시간 띠는 상태가 바뀔 때와 30초마다만 다시 그린다.
-/* global terminalItems, activateWorkAreaTab, panelTree, goToTerminal, currentPane */
+/* global terminalItems, activateWorkAreaTab, panelTree, goToTerminal, currentPane, liveRuns, api */
 import { stateName } from '../core/state-names.mjs';
 import { el, icon, morphChildren } from '../ui/morph.mjs';
-import { controlCounts, controlViews, flowIsQuiet, longestWait, normalizeControlView, runBlocks, runTitle, runWhere, shownRuns, stepNote, stepState, stepTime, taskBlocks, timeTicks } from '../core/control-model.mjs';
+import { controlCounts, controlViews, normalizeControlView, runBlocks, runTitle, runWhere, shownRuns, splitFlow, stepNote, stepState, stepTime, taskBlocks, timeTicks, todayStats } from '../core/control-model.mjs';
 import { spanText, statusOf } from '../core/side-model.mjs';
+import { minutesText } from '../core/time-format.mjs';
 import { stepsOf } from '../core/task-graph.mjs';
 import { runSummary, stepGlyph } from '../core/run-attention.mjs';
+import { workStateName, workStateText } from '../core/work-state.mjs';
 import { formatEvidence } from '../agents/orchestrator.mjs';
-import { agentsBoardPart } from './agents-board.mjs';
+import { checkKind, nodeCheck, stepCheck } from '../agents/verify-result.mjs';
 import { orchestrationPart } from './orchestration.mjs';
 
 const viewKey = 'hermit-control-view-v1';
@@ -22,7 +25,8 @@ let tab = null, parts = null, body = null, head = null, frame = 0, ticker = 0;
 let workFocus = null;
 panelTree.addEventListener('focusin', event => { workFocus = new WeakRef(event.target); });
 let entries = new Map();
-const idleOpen = new Set();
+let idleOpen = null; // 쉬는 작업을 사람이 펴거나 접었는가. null이면 다른 일이 없을 때만 편다.
+let today = { at: 0, busy: false, runs: null, checks: null };
 let stats = { renders: 0, lastMs: 0 };
 
 const side = () => window.hermitSidePanel;
@@ -34,13 +38,10 @@ const glyphOf = state => window.hermitGlyphs?.stateIconSvg(state, { size: 12 }) 
 // ── 머리 ────────────────────────────────────────────────────────────────
 function headNodes(items) {
   const counts = controlCounts(items), names = window.hermitStateNames.STATE_NAMES;
-  const wait = longestWait(items);
-  if (wait) entries.set('longest', { item: wait.item });
   const count = (state, label) => (counts[state] ? el('span', { class: 'ct-count', data: { state } }, glyphOf(state), `${label} ${counts[state]}`) : null);
   return [
     el('div', { class: 'ct-seg', role: 'group', 'aria-label': '관제 보기', data: { key: 'views' } }, controlViews.map(view => el('button', { data: { act: 'view', view: view.id }, 'aria-pressed': String(view.id === tab.controlView) }, view.title))),
-    el('div', { class: 'ct-counts', data: { key: 'counts' } }, count('waiting', '기다림'), count('blocked', names.blocked), count('failed', names.failed), count('unconfirmed', names.unconfirmed), count('working', names.working),
-      wait ? el('button', { class: 'ct-longest', data: { act: 'go', key: 'longest' }, title: '누르면 그 터미널로 갑니다' }, el('span', {}, '가장 오래 기다림'), el('strong', {}, side().title(wait.item)), spanText(Date.now() - wait.at)) : null),
+    el('div', { class: 'ct-counts', data: { key: 'counts' } }, count('waiting', '기다림'), count('blocked', names.blocked), count('failed', names.failed), count('unconfirmed', names.unconfirmed), count('working', names.working)),
     el('div', { class: 'ct-tools', data: { key: 'tools' } },
       el('button', { class: 'nx-btn primary', data: { act: 'compose' } }, icon('workflow'), '여러 단계로 시키기'),
       el('button', { class: 'nx-icon', data: { act: 'compose-menu' }, title: '프리셋과 리드 계획', 'aria-label': '프리셋과 리드 계획', 'aria-haspopup': 'menu' }, icon('chevron-down')),
@@ -82,7 +83,7 @@ function runActions(run, dag) {
     return node;
   });
 }
-function runCard({ run, dag }, items) {
+function runCard({ run, dag }, items, asked) {
   const key = 'run:' + run.id;
   entries.set(key, { run, dag });
   const steps = stepsOf(run);
@@ -101,8 +102,24 @@ function runCard({ run, dag }, items) {
   return el('section', { class: 'ct-run', data: { key, linear }, 'aria-label': runTitle(run) },
     el('header', { class: 'ct-run-head' }, el('strong', {}, runTitle(run)), el('span', {}, runWhere(run)),
       el('span', { class: 'ct-gap' }), Number.isFinite(started) ? el('span', { class: 'ct-run-time' }, spanText(Date.now() - started)) : null,
-      el('span', { class: 'ct-run-acts', data: { live } }, runActions(run, dag))),
+      asked.has(run.id) ? null : el('span', { class: 'ct-run-acts', data: { live } }, runActions(run, dag))),
     el('div', { class: 'ct-steps' }, flow));
+}
+
+// ── 답할 것 ──────────────────────────────────────────────────────────────
+function needCard(need) {
+  const { item } = need, key = 'need:' + need.key;
+  entries.set(key, { need });
+  const { actions, live, command, code } = side().needParts(need, { shown: button => button.closest('.ct-need')?.querySelector('.ct-cmd'), recovery: true });
+  const failed = need.kind === 'failed', state = item ? workStateName(item) : need.badge;
+  // 상태 이름이 이미 말한 것은 되풀이하지 않는다.
+  const text = [command || need.summary, need.badge === '승인' ? '' : need.next].filter(line => line && line !== state).join('\n');
+  const time = need.at > 0 ? spanText(Date.now() - need.at, { ago: failed }) : '';
+  return el('article', { class: 'ct-need', role: 'listitem', data: { key, kind: failed ? 'failed' : 'waiting' } },
+    el('header', { class: 'ct-need-head' }, item ? side().mark(item.agent, { chat: Boolean(item.isChat) }) : icon('workflow'), el('strong', {}, item ? side().title(item) : need.title),
+      el('span', { class: 'ct-need-state' }, state), el('small', {}, [item?.project, time].filter(Boolean).join(' · '))),
+    text ? el(code ? 'code' : 'p', { class: code ? 'ct-cmd' : 'ct-ask', title: text }, text) : null,
+    el('div', { class: 'ct-need-acts', data: { live } }, actions));
 }
 
 // ── 시간 띠 ─────────────────────────────────────────────────────────────
@@ -111,23 +128,17 @@ function laneNode(blocks, label) {
     block.width >= 7 ? block.label || (block.kind === 'wait' ? '기다림' : '') : '')));
 }
 function rowEnd(item) {
-  if (item.state === 'waiting') {
-    const buttons = window.hermitApprovals?.decisionButtons?.(item, { onSent: () => schedule() }) ?? [];
-    for (const button of buttons) button.className = 'nx-btn ' + (button.classList.contains('primary') ? 'primary' : '');
-    if (buttons.length) return el('span', { class: 'ct-end', data: { live: `${item.id}:${side().runOf(item)?.waitSeq ?? ''}:${buttons.map(button => button.dataset.decision).join()}` } }, buttons);
-    return el('span', { class: 'ct-end' }, el('button', { class: 'nx-btn', data: { act: 'go' } }, '답하기'));
-  }
-  if (item.state === 'failed' && side().canRestart(item)) return el('span', { class: 'ct-end' }, el('button', { class: 'nx-btn', data: { act: 'restart' } }, '다시 시작'));
-  const state = statusOf(item), at = item.since;
-  return el('span', { class: 'ct-end', data: { state } }, state === 'idle' ? null : glyphOf(window.hermitGlyphs.glyphState(item)),
-    Number.isFinite(at) ? spanText(Date.now() - at, { ago: !['working', 'unconfirmed'].includes(state) }) : '');
+  const state = statusOf(item);
+  const text = ['waiting', 'blocked', 'unconfirmed'].includes(state) ? workStateText(item) : ['working', 'failed'].includes(state) ? side().nowText(item) || workStateName(item)
+    : [state === 'done' ? workStateName(item) : '', Number.isFinite(item.since) ? spanText(Date.now() - item.since, { ago: true }) : ''].filter(Boolean).join(' ');
+  return el('span', { class: 'ct-end', data: { state }, title: text }, state === 'idle' ? null : glyphOf(window.hermitGlyphs.glyphState(item)), el('span', {}, text));
 }
-function itemRow(item, plain = false) {
-  const key = 'row:' + item.id, name = side().title(item), now = side().nowText(item);
+function itemRow(item, project, plain = false) {
+  const key = 'row:' + item.id, name = side().title(item);
   entries.set(key, { item });
-  const blocks = taskBlocks(side().runOf(item));
+  const blocks = plain ? [] : taskBlocks(side().runOf(item));
   return el('div', { class: 'ct-row', role: 'listitem', data: { key, state: statusOf(item), plain: plain || null } },
-    el('button', { class: 'ct-name', data: { act: 'go' }, title: [name, now !== name ? now : '', item.cwd].filter(Boolean).join('\n') }, side().mark(item.agent, { chat: Boolean(item.isChat) }), el('span', {}, el('strong', {}, name), now && now !== name ? el('small', {}, now) : null)),
+    el('button', { class: 'ct-name', data: { act: 'go' }, title: [name, item.cwd].filter(Boolean).join('\n') }, side().mark(item.agent, { chat: Boolean(item.isChat) }), el('span', {}, el('strong', {}, name), project && project !== name ? el('small', {}, project) : null)),
     plain ? null : laneNode(blocks, blocks.length ? `${name}의 최근 한 시간` : '최근 한 시간에 한 일이 없음'), rowEnd(item));
 }
 function runRow({ run, dag }) {
@@ -138,37 +149,60 @@ function runRow({ run, dag }) {
   return el('div', { class: 'ct-row', role: 'listitem', data: { key, state } },
     el('button', { class: 'ct-name', data: { act: 'run-record' }, title: [runTitle(run), text, next].filter(Boolean).join('\n') }, icon('workflow'), el('span', {}, el('strong', {}, runTitle(run)), el('small', {}, text))),
     laneNode(runBlocks(run), `${runTitle(run)}의 최근 한 시간`),
-    el('span', { class: 'ct-end', data: { state } }, state === 'idle' ? null : glyphOf(state), Number.isFinite(started) ? spanText(Date.now() - started) : ''));
+    el('span', { class: 'ct-end', data: { state } }, state === 'idle' ? null : glyphOf(state), el('span', {}, Number.isFinite(started) ? spanText(Date.now() - started) : '')));
 }
-function projectNodes(group, runs, calm) {
-  const owned = runs.filter(({ run }) => group.items.some(item => stepsOf(run).some(step => step.taskId === item.task?.id)));
-  const inRun = new Set(owned.flatMap(({ run }) => stepsOf(run).map(step => step.taskId).filter(Boolean)));
-  const items = group.items.filter(item => !inRun.has(item.task?.id));
-  const quiet = calm ? [] : items.filter(item => statusOf(item) === 'idle' && !item.unseen && !taskBlocks(side().runOf(item)).length);
-  const folded = quiet.length > 1 && !idleOpen.has(group.metaKey);
-  const shown = folded ? items.filter(item => !quiet.includes(item)) : items;
-  const branch = group.items.find(item => item.branch)?.branch ?? '';
-  entries.set('proj:' + group.metaKey, { group });
-  return [
-    el('div', { class: 'ct-proj', data: { key: 'proj:' + group.metaKey } }, side().tile(group.metaKey, group.label), el('strong', {}, group.label), branch ? el('span', { class: 'ct-tag' }, icon('branch'), branch) : null, side().diffOf?.(group) ?? null),
-    ...owned.map(runRow), ...shown.map(item => itemRow(item, calm)),
-    ...(quiet.length > 1 ? [el('button', { class: 'ct-idle', data: { key: 'idle:' + group.metaKey, act: 'idle', group: group.metaKey }, 'aria-expanded': String(!folded) }, icon('chevron'), `유휴 ${quiet.length}`)] : [])
-  ];
+// ── 오늘 ────────────────────────────────────────────────────────────────
+// 끝난 실행까지 세려면 main의 기록을 읽어야 한다. 흐름을 보는 동안 30초에 한 번만 읽는다.
+function loadToday() {
+  if (today.busy || Date.now() - today.at < 30000) return;
+  today.busy = true;
+  Promise.allSettled([api.runsList(), api.artifactList(null)]).then(([runs, saved]) => {
+    today = { at: Date.now(), busy: false, runs: runs.value ?? null, checks: saved.value?.entries.filter(entry => entry.kind === 'verify').map(entry => ({ at: entry.at, kind: checkKind(entry.result) })) ?? null };
+    schedule();
+  });
 }
+function todayNodes() {
+  loadToday();
+  if (!today.at) return [];
+  const runs = today.runs && [...new Map([...today.runs, ...liveRuns.values()].map(run => [run.id, run])).values()];
+  const steps = allRuns().flatMap(({ run, dag }) => {
+    const ended = new Map(stepsOf(run).map(step => [step.id, step.endedAt]));
+    return (dag ? run.nodes : run.steps).map(step => ({ at: ended.get(step.id) ?? 0, kind: (dag ? nodeCheck : stepCheck)(step)?.kind ?? null }));
+  });
+  const { done, waits, checks } = todayStats({ runs, checks: today.checks && [...today.checks, ...steps] });
+  if (done?.count === 0 && waits?.count === 0 && checks && !checks.passed && !checks.failed) return [];
+  const more = value => (value.more ? ' 이상' : '');
+  const cells = [['끝난 요청', done && `${done.count}개${more(done)}`], ['기다린 횟수', waits && `${waits.count}번${more(waits)}`],
+    ['기다리게 한 시간', waits && (waits.count ? minutesText(waits.ms) + more(waits) : '없음')], ['검사 통과 / 실패', checks && `${checks.passed} / ${checks.failed}`]];
+  return [el('section', { class: 'ct-today', data: { key: 'today' }, 'aria-label': '오늘' },
+    el('h2', { class: 'ct-title' }, '오늘', el('small', {}, '채팅은 세지 않습니다')),
+    el('dl', {}, cells.map(([name, value]) => el('div', { data: { key: name } }, el('dt', {}, name), el('dd', { data: { unknown: value ? null : true } }, value || '확인 못 함')))))];
+}
+
 function flowNodes(items) {
   const runs = shownRuns(allRuns().map(entry => entry.run)).map(run => ({ run, dag: Array.isArray(run.nodes) }));
   const groups = side().groups(items).filter(group => group.items.length);
-  if (!groups.length && !runs.length) {
+  const needs = side().needEntries(terminalItems());
+  if (!groups.length && !runs.length && !needs.length) {
     return [el('div', { class: 'ct-empty', data: { key: 'empty' } }, el('strong', {}, '열린 작업이 없습니다'), el('p', {}, '작업을 열면 누가 일하고 누가 기다리는지 한 시간의 흐름으로 보입니다.'))];
   }
-  // S14: 한 시간 동안 아무 일도 없었으면 빈 시간축을 그리지 않고 쉬는 작업을 그대로 펼친다.
-  const calm = flowIsQuiet(items, runs, side().runOf);
+  const project = new Map(groups.flatMap(group => group.items.map(item => [item.id, group.label])));
+  const stepTasks = new Set(runs.flatMap(({ run }) => stepsOf(run).map(step => step.taskId).filter(Boolean)));
+  const { rows, quiet } = splitFlow(groups.flatMap(group => group.items), { runOf: side().runOf,
+    inRun: new Set(items.filter(item => stepTasks.has(item.task?.id)).map(item => item.id)), asked: new Set(needs.map(need => need.item?.id).filter(Boolean)) });
+  const calm = !rows.length && !runs.length;
+  const open = idleOpen ?? (calm && !needs.length);
   return [
-    ...runs.map(entry => runCard(entry, items)),
-    el('section', { class: 'ct-board', data: { key: 'board' }, 'aria-label': calm ? '쉬는 작업' : '최근 한 시간' },
-      calm ? el('p', { class: 'ct-calm', data: { key: 'axis' } }, '최근 한 시간 동안 한 일이 없습니다') : el('div', { class: 'ct-axis', 'aria-hidden': 'true', data: { key: 'axis' } }, el('span', {}, '최근 1시간'), el('span', { class: 'ct-ticks' }, timeTicks().map(tick => el('i', { style: `left:${tick.left}%` }, tick.label)), el('i', { class: 'ct-now' }, '지금'))),
-      el('div', { class: 'ct-rows', role: 'list', data: { key: 'rows' } }, groups.flatMap(group => projectNodes(group, runs, calm))))
-  ];
+    needs.length ? el('section', { class: 'ct-needs', data: { key: 'needs' }, 'aria-label': '답할 것' }, el('h2', { class: 'ct-title' }, `답할 것 ${needs.length}`), el('div', { class: 'ct-need-list', role: 'list' }, needs.map(needCard))) : null,
+    ...runs.map(entry => runCard(entry, items, new Set(needs.map(need => need.flow?.id).filter(Boolean)))),
+    calm ? null : el('section', { class: 'ct-board', data: { key: 'board' }, 'aria-label': '최근 한 시간' },
+      el('div', { class: 'ct-axis', 'aria-hidden': 'true', data: { key: 'axis' } }, el('span', { class: 'ct-title' }, '최근 한 시간'), el('span', { class: 'ct-ticks' }, timeTicks().map(tick => el('i', { style: `left:${tick.left}%` }, tick.label)), el('i', { class: 'ct-now' }, '지금')), el('span')),
+      el('div', { class: 'ct-rows', role: 'list', data: { key: 'rows' } }, runs.map(runRow), rows.map(item => itemRow(item, project.get(item.id))))),
+    ...todayNodes(),
+    quiet.length ? el('section', { class: 'ct-quiet', data: { key: 'quiet' }, 'aria-label': '쉬는 작업' },
+      el('button', { class: 'ct-idle', data: { key: 'idle', act: 'idle' }, 'aria-expanded': String(open) }, icon('chevron'), `쉬는 작업 ${quiet.length}`),
+      open ? el('div', { class: 'ct-rows', role: 'list', data: { key: 'quiet-rows' } }, quiet.map(item => itemRow(item, project.get(item.id), true))) : null) : null
+  ].filter(Boolean);
 }
 
 // ── 그리기 ──────────────────────────────────────────────────────────────
@@ -190,21 +224,18 @@ function setView(view) {
   localStorage.setItem(viewKey, tab.controlView);
   tab.host.dataset.view = tab.controlView;
   parts.flow.hidden = tab.controlView !== 'flow';
-  parts.board.host.hidden = tab.controlView !== 'status';
   parts.runs.host.hidden = tab.controlView !== 'runs';
   render();
-  if (tab.controlView === 'status') agentsBoardPart.render();
   if (tab.controlView === 'runs') orchestrationPart.render();
 }
 
 const acts = {
   view: button => setView(button.dataset.view),
   go: (button, entry) => entry?.item && goToTerminal(entry.item),
-  restart: (button, entry) => { button.disabled = true; return Promise.resolve(side().restart(entry.item)).finally(() => { button.disabled = false; }); },
   step: (button, entry) => { const info = window.taskSessionInfo?.(entry.step.taskId); if (info?.tab) activateWorkAreaTab(info.tab); else window.toast?.('이 단계의 터미널이 닫혀 있습니다. 실행 기록에서 결과를 볼 수 있습니다.', { kind: 'info', timeout: 3500 }); },
   dag: (button, entry) => window.hermitDagView?.show?.(entry.run.id),
   'run-record': (button, entry) => (entry.dag ? window.hermitDagView?.show?.(entry.run.id) : reveal(entry.run.id)),
-  idle: button => { const { group } = button.dataset; if (idleOpen.has(group)) idleOpen.delete(group); else idleOpen.add(group); render(); },
+  idle: button => { idleOpen = button.getAttribute('aria-expanded') !== 'true'; render(); },
   close: () => close(),
   compose: () => window.openOrchestration({ compose: true }),
   'compose-menu': button => orchestrationPart.newRunMenu(button)
@@ -212,8 +243,9 @@ const acts = {
 function onClick(event) {
   const button = event.target.closest('[data-act]');
   if (!button) return;
-  const entry = entries.get(button.dataset.key) ?? entries.get(button.closest('[data-key^="row:"], [data-key^="flow:"], [data-key^="run:"]')?.dataset.key);
-  Promise.resolve().then(() => acts[button.dataset.act]?.(button, entry)).catch(window.report);
+  const entry = entries.get(button.dataset.key) ?? entries.get(button.closest('[data-key^="row:"], [data-key^="flow:"], [data-key^="run:"], [data-key^="need:"]')?.dataset.key);
+  const { act } = button.dataset;
+  Promise.resolve().then(() => (act.startsWith('need-') ? side().needAct(act, entry.need, button) : acts[act]?.(button, entry))).catch(window.report);
 }
 function reveal(runId) { setView('runs'); return window.hermitOrchestrationView?.reveal?.(runId); }
 
@@ -229,12 +261,14 @@ function open({ view, saved } = {}) {
   tab = { name: '관제', host, overlay: true, controlView: wanted, shown: isVisible };
   head = el('header', { class: 'ct-head' });
   body = el('div', { class: 'ct-body' });
-  parts = { flow: el('div', { class: 'ct-flow' }), board: agentsBoardPart.create(tab), runs: orchestrationPart.create(tab) };
-  body.append(parts.flow, parts.board.host, parts.runs.host);
+  parts = { flow: el('div', { class: 'ct-flow' }), runs: orchestrationPart.create(tab) };
+  body.append(parts.flow, parts.runs.host);
   host.append(head, body);
   host.addEventListener('click', onClick);
   ticker = setInterval(schedule, 30000);
   // 뒤의 칸을 먼저 잠근 뒤 겹친다. 화면을 다시 배치하지 않으므로 터미널 크기는 그대로다.
+  // 좁은 창에서 겹쳐 뜬 옆 패널은 관제를 가리므로 접는다.
+  window.closePanelOverlay?.();
   panelTree.inert = true;
   panelTree.after(host);
   document.body.dataset.control = 'open';
@@ -248,7 +282,6 @@ function close({ focus = true } = {}) {
   if (!isOpen()) return false;
   clearInterval(ticker);
   ticker = 0;
-  parts.board.onClose?.();
   parts.runs.onClose?.();
   tab.host.remove();
   tab = parts = head = body = null;

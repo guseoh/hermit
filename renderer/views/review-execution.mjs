@@ -314,7 +314,7 @@ function draw(force = false) {
     const quickRow = el('div');
     quickRow.className = 'fleet-quick-actions';
     quickRow.append(
-      action('현황판 열기', () => window.openAgentsBoard?.()),
+      action('관제 열기', () => window.hermitControl?.open({ view: 'flow' })),
       action('파이프라인 실행', () => window.openOrchestration?.({ compose: true })),
       action('전체 변경 보기', () => window.hermitDock?.visit('changes'))
     );
