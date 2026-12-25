@@ -2,7 +2,6 @@
 // 상태별 카드는 화면 끝줄 대신 요청과 답의 첫 줄을 보인다(S13).
 module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtures }) => {
   const cwd = JSON.stringify(fixtures[1].cwd);
-  const was = await evaluate('hermitUi.get()');
   const key = async (name, code, keyCode, text) => {
     await command('Input.dispatchKeyEvent', { type: 'keyDown', key: name, code, windowsVirtualKeyCode: keyCode, ...(text ? { text } : {}) });
     await command('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code, windowsVirtualKeyCode: keyCode });
@@ -16,7 +15,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
   const line = () => evaluate('(() => { const b = __ct.terminal.buffer.active; return b.getLine(b.baseY + b.cursorY)?.translateToString(true) ?? ""; })()');
   try {
     await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-    await evaluate('hermitUi.set("next"); hermitControl.close(); 0');
+    await evaluate('hermitControl.close(); 0');
     await evaluate(`newShellTab(${cwd}, workAreaFor()).then(pane => { window.__ct = pane; return true; })`);
     await waitFor(() => evaluate('__ct.running && __ct.atPrompt === true'), 'control shell');
     await evaluate('selectTab(__ct.tab, true); 0');
@@ -80,7 +79,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
     assert.equal(await evaluate("restoreContentTab({ type: 'control', view: 'runs' }, workAreaFor()).then(tab => tab ?? null)"), null);
     assert.equal(await evaluate('hermitControl.isOpen()'), false);
   } finally {
-    await evaluate(`(async () => { hermitControl.close(); liveRuns.delete('zz6-run'); if (window.__ct) { __ct.runId = null; __ct.launcher = 'shell'; await closeWorkAreaItems([__ct.tab]).catch(() => {}); } hermitUi.set(${JSON.stringify(was)}); return true; })()`).catch(() => {});
+    await evaluate(`(async () => { hermitControl.close(); liveRuns.delete('zz6-run'); if (window.__ct) { __ct.runId = null; __ct.launcher = 'shell'; await closeWorkAreaItems([__ct.tab]).catch(() => {}); } return true; })()`).catch(() => {});
     await command('Emulation.clearDeviceMetricsOverride');
   }
 };

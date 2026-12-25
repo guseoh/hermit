@@ -28,64 +28,6 @@
 }
 
 /* ── 글로벌 원클릭 승인 바 (Zero-Switch Approval Dock) ──────────────── */
-.approval-dock {
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 5px 10px;
-  background: color-mix(in srgb, var(--agent-question) 10%, var(--sidebar));
-  border-top: 1px solid color-mix(in srgb, var(--agent-question) 38%, var(--border));
-}
-.approval-dock[hidden] { display: none; }
-.approval-dock-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.approval-dock-dot {
-  flex: 0 0 8px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--agent-question);
-}
-.approval-dock-title {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  flex: 1 1 80px;
-  min-width: 0;
-  font-size: var(--text-xs);
-}
-.approval-dock-title strong {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--foreground);
-  font-weight: 600;
-}
-.approval-dock-desc {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--muted-foreground);
-  font-family: var(--mono);
-  font-size: var(--text-2xs);
-}
-.approval-dock-actions {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  flex: 0 1 auto;
-}
 .approval-btn {
   min-height: 22px;
   height: 22px;
@@ -117,11 +59,6 @@
   color: var(--muted-foreground);
 }
 .approval-btn:hover { filter: brightness(1.1); }
-.approval-dock-more {
-  font-size: var(--text-2xs);
-  color: var(--muted-foreground);
-  padding-left: 16px;
-}
 
 /* ── 스마트 컴포저 바 (#composer-dock) ──────────────────────────────── */
 .composer-dock {

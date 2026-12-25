@@ -31,8 +31,8 @@ test('기록 삭제는 보관한 결과를 남긴다', async () => {
   assert.deepEqual(deletionPlan([cd('1')], ['1']), { remove: [], keep: 1 });
 });
 
-test('하단 칩은 새 화면에서 실패한 명령만 보인다', async () => {
+test('하단 칩은 실패한 명령만 보인다', async () => {
   const { showsCommandChip } = await load();
-  assert.deepEqual([showsCommandChip(cd('1')), showsCommandChip(cd('1', { ok: false })), showsCommandChip(cd('1'), { next: false }), showsCommandChip(undefined)], [false, true, true, false]);
+  assert.deepEqual([showsCommandChip(cd('1')), showsCommandChip(cd('1', { ok: false })), showsCommandChip(undefined)], [false, true, false]);
   assert.equal(showsCommandChip(cd('1', { ok: false, hidden: true })), false);
 });

@@ -17,12 +17,12 @@ module.exports = async ({ ui, evaluate, waitFor, assert, sleep, fixtures, fs, pa
   write(2, '짧은 대화 스모크', [user(1, '<b>안녕</b>'), agent(1, [{ type: 'text', text: '<img src=x onerror="window.__xss=1"> 반갑습니다' }])]);
   const click = selector => evaluate(`document.querySelector(${JSON.stringify(selector)}).click(); true`);
   const type = (selector, text) => evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.value = ${JSON.stringify(text)}; e.dispatchEvent(new Event('input')); return true; })()`);
-  // 새 화면에서는 지난 대화가 '기록' 화면의 한 종류다. 읽는 자리(오른쪽)는 같은 것을 쓴다.
-  const row = n => (ui.next ? `.rc-row[data-key="talk:claude${id(n)}"]` : `.transcripts-row[data-id="${id(n)}"]`);
-  const [rowsAll, searchBox, view] = ui.next ? ['.rc-row[data-key^="talk:"]', '.rc-search', 'hermitRecords.view.reader'] : ['.transcripts-row', '.transcripts-search', 'hermitTranscripts.view'];
+  // 지난 대화는 '기록' 화면의 한 종류다.
+  const row = n => (`.rc-row[data-key="talk:claude${id(n)}"]`);
+  const [rowsAll, searchBox, view] = ['.rc-row[data-key^="talk:"]', '.rc-search', 'hermitRecords.view.reader'];
   const inView = expression => `(() => { const e = ${expression}; if (!e) return false; const r = e.getBoundingClientRect(), f = document.querySelector('.transcripts-reader').getBoundingClientRect(); return r.bottom > f.top && r.top < f.bottom; })()`;
   try {
-    await evaluate(`hermitTranscripts.open({ provider: 'claude' }); true`);
+    await evaluate(`hermitRecords.open({ kind: 'talk', provider: 'claude' }); true`);
     await waitFor(() => evaluate(`!!document.querySelector('${row(1)}') && !!document.querySelector('${row(2)}')`), 'conversation list');
     assert.equal(await evaluate(`document.querySelectorAll('${rowsAll}').length`), 2);
 
@@ -33,8 +33,8 @@ module.exports = async ({ ui, evaluate, waitFor, assert, sleep, fixtures, fs, pa
     await waitFor(() => evaluate(`document.querySelectorAll('.transcript-item').length === 2`), 'short conversation');
     assert.equal(await evaluate(`document.querySelector('.transcript-item[data-role=user] .transcript-body').textContent`), '<b>안녕</b>', '기록의 HTML은 글로 보인다');
     assert.equal(await evaluate(`window.__xss === undefined && !document.querySelector('.transcript-body img')`), true);
-    // 새 화면은 좁으면 대화가 목록 자리를 덮는다. '목록으로'로 돌아간다.
-    if (ui.next) await evaluate(`(() => { const back = hermitRecords.view.tab.host.querySelector('.rc-back'); if (back.getClientRects().length) back.click(); return true; })()`);
+    // 좁으면 대화가 목록 자리를 덮는다. '목록으로'로 돌아간다.
+    await evaluate(`(() => { const back = hermitRecords.view.tab.host.querySelector('.rc-back'); if (back.getClientRects().length) back.click(); return true; })()`);
     await type(searchBox, '');
     await waitFor(() => evaluate(`!!document.querySelector('${row(1)}')`), 'search cleared');
 
@@ -81,12 +81,12 @@ module.exports = async ({ ui, evaluate, waitFor, assert, sleep, fixtures, fs, pa
     const resumed = await evaluate(`(async () => {
       const real = window.openWorkspace; let call = null;
       window.openWorkspace = async (...args) => { call = [args[0], args[1], args[2].id]; };
-      try { ${ui.next ? `[...hermitRecords.view.tab.host.querySelectorAll('button')].find(b => b.textContent === '이어서 열기').click(); await new Promise(done => setTimeout(done, 300));` : 'await hermitTranscripts.view.resume();'} } finally { window.openWorkspace = real; }
+      try { [...hermitRecords.view.tab.host.querySelectorAll('button')].find(b => b.textContent === '이어서 열기').click(); await new Promise(done => setTimeout(done, 300)); } finally { window.openWorkspace = real; }
       return call;
     })()`);
     assert.deepEqual(resumed, [cwd, 'claude', id(1)]);
   } finally {
-    await evaluate(`(async () => { const holder = ${ui.next ? 'hermitRecords' : 'hermitTranscripts'}, v = holder.view; if (v) await closeWorkAreaItem(v.tab); return !holder.view; })()`).then(closed => assert.equal(closed, true, '닫으면 정리한다'));
+    await evaluate(`(async () => { const v = hermitRecords.view; if (v) await closeWorkAreaItem(v.tab); return !hermitRecords.view; })()`).then(closed => assert.equal(closed, true, '닫으면 정리한다'));
     fs.rmSync(folder, { recursive: true, force: true });
     await sleep(100);
   }

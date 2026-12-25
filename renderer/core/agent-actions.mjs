@@ -1,4 +1,4 @@
-// E2·E3: 에이전트 공통 동작 표 순수 판정 + 실행 줄/팔레트 공용 디스패처(window.hermitAgentActions).
+// E2·E3: 에이전트 공통 동작 표 순수 판정 + 패널 머리/팔레트 공용 디스패처(window.hermitAgentActions).
 // verified가 없는 slash·key 방법은 실행하지 않고 next-start 또는 비활성(none)으로 안전 대체한다.
 import { canSendModelSwitch } from './model-switch.mjs';
 import { queueOwnerForPane } from './composer-queue.mjs';
@@ -233,20 +233,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     if (actionId === 'model') {
       if (callbacks.openModel) callbacks.openModel();
-      else if (!window.hermitPaneHead?.runAction(pane, actionId)) window.hermitAgentStrip?.getController?.(pane.id)?.openModelPopover?.();
+      else window.hermitPaneHead?.runAction(pane, actionId);
       return { ok: true, method: resolved.method };
     }
     if (actionId === 'effort') {
       if (callbacks.openModel) callbacks.openModel();
-      else if (!window.hermitPaneHead?.runAction(pane, actionId)) window.hermitAgentStrip?.getController?.(pane.id)?.openModelPopover?.();
+      else window.hermitPaneHead?.runAction(pane, actionId);
       return { ok: true, method: resolved.method };
     }
     if (actionId === 'permission') {
       if (callbacks.openPermission) callbacks.openPermission();
-      else if (!window.hermitPaneHead?.runAction(pane, actionId)) {
-        const stripBtn = pane.section?.querySelector?.('.agent-strip-perm') || pane.section?.querySelector?.('.agent-strip-more');
-        stripBtn?.click?.();
-      }
+      else window.hermitPaneHead?.runAction(pane, actionId);
       return { ok: true, method: resolved.method };
     }
     if (actionId === 'usage') {
@@ -255,7 +252,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       } else if (callbacks.openSession) {
         callbacks.openSession();
       } else if (!window.hermitPaneHead?.runAction(pane, actionId)) {
-        const anchor = pane.section?.querySelector?.('.agent-strip-ctx:not([hidden]), .agent-strip-usage:not([hidden]), .agent-strip-more') || pane.section;
+        const anchor = pane.section;
         window.hermitSessionPopover?.open?.({
           anchor,
           mode: 'terminal',
@@ -311,37 +308,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return { ok: true, method: resolved.method };
   }
 
-  function menuItemsForPane(pane, callbacks = {}) {
-    const info = resolvePaneInfo(pane);
-    if (!info.provider) return [];
-    const items = [];
-    for (const def of ACTION_DEFS) {
-      const resolved = resolveAgentAction(info.provider, def.id, info);
-      const disabled = !resolved.executable || resolved.method === 'none';
-      const label = disabled && resolved.reason
-        ? `${def.label} — ${resolved.reason}`
-        : (resolved.method === 'next-start' && def.kind === 'config'
-          ? `${def.label} (다음 시작 때 적용)`
-          : def.label);
-      items.push([
-        label,
-        () => { if (!disabled) runAction(pane, def.id, callbacks); },
-        { disabled }
-      ]);
-    }
-    if (info.provider === 'agy') {
-      items.push(null, ['새로 시작 + 인계…', () => window.openHandoff?.(pane)]);
-    }
-    // O6: 이 터미널에 대한 흐름 4개(이어받기·대기열·교차 검토·턴 기록).
-    const flows = window.hermitFlows?.items?.({ task: pane?.tab?.task ?? null, pane }) ?? [];
-    if (flows.length) items.push(null, ...flows);
-    items.push(null, [
-      window.hermitComposerDock?.isOpen?.() ? '스마트 컴포저 닫기' : '스마트 컴포저 열기',
-      () => window.hermitComposerDock?.toggle?.()
-    ]);
-    return items;
-  }
-
   window.hermitAgentActions = {
     ACTION_DEFS,
     UUID_RE,
@@ -351,7 +317,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     buildResumeCommandPreview,
     formatRestartConfirm,
     evaluateActionTableStatus,
-    runAction,
-    menuItemsForPane
+    runAction
   };
 }

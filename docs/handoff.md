@@ -22,7 +22,9 @@
 | 실행 | CLI 인자를 한 곳에서 만든다. 셸 없는 직접 실행은 실험 설정(기본 꺼짐)이고, 안 되면 PowerShell로 연다 | `main/terminal-launch.cjs`, `main/cli-executable.cjs` |
 | 선택 기능 | 작업 묶기·같은 파일 경고·지침 보기·참고 자료는 켜짐, 재우기·한도 회복 알림은 꺼짐 | `core/optional-features.mjs` |
 
-남은 일: 이전 화면(`classic`) 삭제는 상태 판정을 일주일 이상 실제로 쓰며 견준 뒤에 한다. 그때까지 `isNext()` 분기와 `:root[data-ui=next]` 규칙을 둔다. 실행 서비스(`main/service/entry.cjs`)에는 실행기·Git·검증기가 아직 연결되지 않아 창 없이 시작한 워크플로는 까닭을 적고 막힌다.
+이전 화면(`classic`)은 2026-12-25에 지웠다(일주일 관찰은 건너뛰기로 함). `isNext()` 분기, `:root[data-ui=next]` 규칙, 설정에서 화면을 바꾸는 줄이 없고, 저장된 `hermit-ui-v1`은 읽지 않는다.
+
+남은 일: 실행 서비스(`main/service/entry.cjs`)에는 실행기·Git·검증기가 아직 연결되지 않아 창 없이 시작한 워크플로는 까닭을 적고 막힌다.
 
 ## 8단계 정비 (2026-12-22, PR #86~)
 

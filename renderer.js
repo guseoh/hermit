@@ -12,7 +12,6 @@ let cachedHomeDir = '';
 api.home().then(home => { cachedHomeDir = home; }).catch(() => {});
 let fitFrame = 0;
 const currentPane = () => active?.activePane;
-let selectionFrame;
 // T07: 현재 화면·입력 대상·마지막 터미널·고정 리뷰를 따로 계산한다(renderer/core/selection.mjs).
 let selectionState = null;
 function focusTarget() {
@@ -26,21 +25,12 @@ function focusTarget() {
   return null;
 }
 function syncSelectedTerminal() {
-  cancelAnimationFrame(selectionFrame);
   const pane = currentPane();
-  const rows = byId('terminal-rows');
-  if (rows) markSelectedTerminal(rows, pane);
   const model = window.hermitSelectionModel;
   const viewTab = active ?? (typeof focusedPanel !== 'undefined' ? focusedPanel?.workArea?.current : null) ?? null;
   if (model) selectionState = model.computeSelection({ viewTab: viewTab && !viewTab.panes && viewTab.host?.classList.contains('agent-chat-tab') ? { ...viewTab, chat: true } : viewTab,
     pane, focus: focusTarget(), pinnedPaneId: window.hermitReviewPin?.pinnedId?.() ?? null, previous: selectionState });
   document.dispatchEvent(new CustomEvent('hermit-selection', {detail:{paneId:pane?.id, selection: selectionState}}));
-  selectionFrame = requestAnimationFrame(() => {
-    const pane = currentPane();
-    const host = byId('terminal-rows');
-    if (!host) return;
-    markSelectedTerminal(host,pane)?.scrollIntoView({block:'nearest',inline:'nearest'});
-  });
 }
 
 window.hermitSelection = { get: () => selectionState, sync: () => syncSelectedTerminal() };
@@ -54,18 +44,6 @@ document.addEventListener('focusin', () => {
     document.dispatchEvent(new CustomEvent('hermit-selection', { detail: { paneId: currentPane()?.id, selection: selectionState } }));
   }
 });
-function markSelectedTerminal(host, pane) {
-  const row = pane && host.querySelector('[data-terminal-row="' + CSS.escape(pane.id) + '"]');
-  for (const old of host.querySelectorAll('[data-current=true], [aria-current=true]')) {
-    if (old !== row) { delete old.dataset.current; old.removeAttribute('aria-current'); }
-  }
-  if (row && (row.dataset.current !== 'true' || row.getAttribute('aria-current') !== 'true')) {
-    row.dataset.current = 'true';
-    row.setAttribute('aria-current', 'true');
-  }
-  return row;
-}
-
 // 터미널 설정 모듈(renderer/core/terminal-config.mjs)이 없을 때 쓰는 기본 색: CSS 토큰(--terminal, --text, --terminal-selection).
 function terminalThemeFromCss() {
   const palette = getComputedStyle(document.documentElement);
@@ -96,32 +74,6 @@ function openNoticeTarget(target) {
   if (pane) { selectTab(pane.tab, true); status('그 터미널은 이미 끝났습니다.'); return; }
   status('알림의 대상이 닫혔습니다.');
 }
-function noticeRow(item) {
-  const row = document.createElement('p');
-  row.className = 'notice-row';
-  row.dataset.noticeId = item.id;
-  row.dataset.state = item.resolved ? 'resolved' : item.read ? 'read' : 'unread';
-  const text = document.createElement('span');
-  text.className = 'notice-row-text';
-  text.textContent = (item.resolved ? '해결됨 · ' : item.read ? '' : '새 알림 · ') + item.text + (item.count > 1 ? ' ×' + item.count : '');
-  row.append(text);
-  const run = fn => () => { toolsDialog.close(); item.read = true; return Promise.resolve().then(fn).catch(report); };
-  // 대상이 있으면 '이동'은 늘 있다(주 동작이 이미 이동·작업 열기면 따로 두지 않는다).
-  const opens = action => action && (action.id === 'open' || ['이동', '작업 열기'].includes(action.label));
-  if (item.target && !opens(item.action) && !(item.actions ?? []).some(opens)) row.append(button('이동', run(() => openNoticeTarget(item.target))));
-  if (item.action) row.append(button(item.action.label, run(item.action.run)));
-  for (const extra of item.actions ?? []) if (extra.run !== item.action?.run) row.append(button(extra.label, run(extra.run)));
-  if (!item.resolved) row.append(button('해결', () => { item.resolved = true; row.remove(); }));
-  return row;
-}
-window.showRecentNotices = () => {
-  const body = toolDialog('최근 알림');
-  if (!recentNotices.length) body.textContent = '최근 알림이 없습니다.';
-  for (const item of recentNotices) {
-    body.append(noticeRow(item));
-    item.read = true;
-  }
-};
 // 사건 ID(또는 그 대상)로 알림을 찾아 대상에게 간다: Windows 알림을 눌렀을 때와 이력에서 '이동'을 눌렀을 때 같은 길이다.
 window.hermitNotices = {
   list: () => recentNotices.slice(),
@@ -548,8 +500,6 @@ function updateExportButtons() {
   const compareBtn = byId('compare-results');
   if (compareBtn) compareBtn.hidden = count !== 2;
   const activeReviewPane = window.hermitReviewPin?.getPane?.() ?? currentPane();
-  const clearAllBtn = byId('clear-results');
-  if (clearAllBtn) clearAllBtn.hidden = window.hermitUi?.isNext() || !(activeReviewPane?.records?.length);
   // 선택 막대는 고른 것이 있을 때만 나타난다(설계 §3.6). 전체 선택은 막대 안과 Ctrl+A.
   byId('results-actions').hidden = !count || byId('results-panel').dataset.collapsed === 'true';
   all.hidden = records.every(record => record.selected);
@@ -633,12 +583,11 @@ let resultAnchorIndex = -1;
 let suppressResultClick = false;
 const commandsList = byId('commands');
 
-// 새 화면은 '선택'을 누른 뒤에만 고른다(U16). 이전 화면은 늘 고를 수 있다.
+// '선택'을 누른 뒤에만 고른다(U16).
 let resultSelectMode = false;
-const resultsSelecting = () => resultSelectMode || !window.hermitUi?.isNext();
 function setResultSelecting(on) {
   resultSelectMode = on;
-  commandsList.dataset.selecting = String(resultsSelecting());
+  commandsList.dataset.selecting = String(on);
   if (!on) clearSelectedResults();
   renderResults();
 }
@@ -648,7 +597,7 @@ function toggleResultRow(row, open = row.dataset.open !== 'true') {
   row.querySelector('.result-open')?.setAttribute('aria-expanded', String(open));
 }
 commandsList.addEventListener('click', event => {
-  if (resultsSelecting()) return;
+  if (resultSelectMode) return;
   const row = event.target.closest('.result-row');
   if (!row || event.target.closest('.command-preview, .result-quick-actions, .result-location, .result-card-output')) return;
   event.preventDefault(); // 이름표를 눌러도 숨은 체크박스가 바뀌지 않게
@@ -669,7 +618,7 @@ commandsList.addEventListener('pointerdown', event => {
   if (event.target.closest('.command-preview, .icon-button, .result-quick-actions, .result-location, .result-open')) return;
   const startRow = event.target.closest('.result-row');
   if (!startRow) return;
-  if (!resultsSelecting()) return; // 고르기 전에는 누르면 상세를 펼친다(아래 click)
+  if (!resultSelectMode) return; // 고르기 전에는 누르면 상세를 펼친다(아래 click)
   const rows = [...commandsList.querySelectorAll('.result-row')];
   const startIndex = rows.indexOf(startRow);
   if (startIndex < 0) return;
@@ -742,13 +691,13 @@ commandsList.addEventListener('keydown', event => {
   if (!rows.length) return;
   if (event.ctrlKey && (event.key === 'a' || event.key === 'A')) {
     event.preventDefault();
-    if (!resultsSelecting()) { for (const row of rows) row.resultRecord.selected = true; setResultSelecting(true); return; }
+    if (!resultSelectMode) { for (const row of rows) row.resultRecord.selected = true; setResultSelecting(true); return; }
     rows.forEach(row => setRowSelected(row, true));
     updateExportButtons();
     return;
   }
   if (event.key === 'Escape') {
-    if (!resultsSelecting()) return;
+    if (!resultSelectMode) return;
     event.preventDefault();
     if (resultSelectMode) return setResultSelecting(false);
     rows.forEach(row => setRowSelected(row, false));
@@ -757,7 +706,7 @@ commandsList.addEventListener('keydown', event => {
   }
   const current = document.activeElement?.closest?.('.result-row');
   const index = rows.indexOf(current);
-  if (!resultsSelecting() && (event.key === ' ' || event.key === 'Enter') && document.activeElement === current && index >= 0) {
+  if (!resultSelectMode && (event.key === ' ' || event.key === 'Enter') && document.activeElement === current && index >= 0) {
     event.preventDefault();
     toggleResultRow(current);
     return;
@@ -773,7 +722,7 @@ commandsList.addEventListener('keydown', event => {
     const nextIndex = Math.max(0, Math.min(rows.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)));
     if (nextIndex === index) return;
     event.preventDefault();
-    if (event.shiftKey && resultsSelecting()) {
+    if (event.shiftKey && resultSelectMode) {
       const target = !rows[nextIndex].resultRecord.selected;
       setRowSelected(rows[nextIndex], target);
       updateExportButtons();
@@ -813,53 +762,13 @@ document.addEventListener('keydown', event => {
   clearSelectedResults();
 });
 
-function renderAgentSummary(pane, list) {
-  if (window.hermitUi?.isNext() && window.hermitRunPanel) return window.hermitRunPanel.renderAgentResult(pane, list);
-  const old = list.querySelector('.agent-result-summary');
-  const current = pane && byId('results-scope').value === 'session' && !byId('results-search').value.trim();
-  const item = current && typeof paneItem === 'function' ? paneItem(pane) : null;
-  if (!item || item.agent === 'shell') { old?.remove(); return false; }
-  const box = old || document.createElement('section');
-  box.className = 'agent-result-summary';
-  const status = item.text || window.hermitWorkState.workStateName(item);
-  const session = item.session;
-  const rows = [
-    [item.agent, status],
-    [session?.modelSource === 'screen' ? '화면 기준' : '세션', [session?.model, session?.effort].filter(Boolean).join(' · ')],
-    ['인계', item.handoff?.label],
-    ['시작', item.startedAt && new Date(item.startedAt).toLocaleTimeString('ko-KR')],
-    ['최근 신호', item.signalAt && new Date(item.signalAt).toLocaleTimeString('ko-KR')]
-  ];
-  const fragment = document.createDocumentFragment();
-  for (const [key,value] of rows) if (value) {
-    const row = document.createElement('div');
-    const label = document.createElement('strong');
-    label.textContent = key;
-    row.append(label,document.createTextNode(String(value)));
-    fragment.append(row);
-  }
-  if (window.hermitPeek?.open) {
-    const peek = document.createElement('button');
-    peek.type = 'button';
-    peek.textContent = '터미널 미리보기';
-    peek.onclick = () => {
-      if (panes.get(item.id) === pane) window.hermitPeek.open(item, peek);
-    };
-    fragment.append(peek);
-  }
-  if (old && old.contains(document.activeElement)) return true;
-  box.replaceChildren(fragment);
-  if (!old) list.prepend(box);
-  return true;
-}
-
 function renderResults() {
+  if (!window.hermitRunPanel) return; // 묶음 파일(shell.js)이 뜨기 전이다. 뜨면 run-panel.mjs가 그린다.
   const list = byId('commands');
-  const stickToBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
   // 새 기록이 와도 보던 행과 키보드 초점을 지킨다.
   const scrollTop = list.scrollTop;
   const focusedId = document.activeElement?.closest?.('#commands .result-row')?.resultRecord?.id;
-  list.dataset.selecting = String(resultsSelecting());
+  list.dataset.selecting = String(resultSelectMode);
   list.replaceChildren();
   byId('results-feedback').textContent = '';
   if (window.hermitReviewPin?.hasClosedPin?.()) {
@@ -876,46 +785,14 @@ function renderResults() {
   }
   const pane = window.hermitReviewPin?.getPane?.() ?? currentPane();
   const records = filteredResults();
-  const hasAgent = renderAgentSummary(pane, list);
-  if (window.hermitUi?.isNext()) {
-    renderShellRecords(pane, list, records, hasAgent);
-    list.scrollTop = scrollTop;
-    if (focusedId) [...list.querySelectorAll('.result-row')].find(row => row.resultRecord.id === focusedId)?.focus({ preventScroll: true });
-    updateExportButtons();
-    return;
-  }
-  if (!records.length) {
-    const empty = document.createElement('p');
-    empty.className = 'empty results-empty';
-    const searching = byId('results-search').value.trim() || ['pinned', 'failed'].includes(byId('results-scope').value);
-    empty.dataset.emptyKind = !pane ? 'disconnected' : searching ? 'no-match' : hasAgent ? 'agent-only' : 'no-records';
-    empty.textContent = !pane ? '연결된 터미널이 없습니다. 터미널을 열어 명령을 실행하세요.' : searching ? '조건에 맞는 결과가 없습니다.'
-      : hasAgent && window.hermitUi?.isNext() ? ''
-      : hasAgent ? 'PowerShell 명령 기록이 없습니다. 에이전트 요약과 변경 탭을 확인하세요.' : '기록 없음 · PowerShell 프롬프트에서 실행한 명령 결과가 여기에 쌓입니다.';
-    if (empty.textContent) list.append(empty);
-    // 결과가 있는 다른 터미널로 가는 길(가장 최근 것).
-    const other = pane && !searching ? [...panes.values()].filter(item => item !== pane && item.records?.length)
-      .sort((a, b) => (b.records.at(-1).at ?? 0) - (a.records.at(-1).at ?? 0))[0] : null;
-    if (other) {
-      const name = other.tab?.task?.name ?? other.tab?.name ?? '다른 터미널';
-      const link = button(name + '의 결과 ' + other.records.length + '개 보기', () => {
-        if (other.tab.workArea) activateWorkAreaTab(other.tab);
-        else { setDrawer(true); selectTab(other.tab, true); }
-        selectPane(other, true);
-      });
-      link.className = 'link-button results-other';
-      list.append(link);
-    }
-  } else {
-    // Oldest first, matching the order selected results are copied in.
-    for (const record of records) list.append(resultRow([...panes.values()].find(p => p.records?.includes(record)) ?? pane, record));
-    if (stickToBottom) list.scrollTop = list.scrollHeight;
-  }
+  renderShellRecords(pane, list, records, window.hermitRunPanel?.renderAgentResult(pane, list));
+  list.scrollTop = scrollTop;
+  if (focusedId) [...list.querySelectorAll('.result-row')].find(row => row.resultRecord.id === focusedId)?.focus({ preventScroll: true });
   updateExportButtons();
 }
 
 
-// 새 화면의 셸 기록: 작업 결과 아래에 접어 두고, 찾거나 범위를 바꾸면 바로 보인다.
+// 셸 기록: 작업 결과 아래에 접어 두고, 찾거나 범위를 바꾸면 바로 보인다.
 const shellRecordsKey = 'hermit-shell-records-v1';
 let shellRecordsOpen = localStorage.getItem(shellRecordsKey) === 'open';
 function openShellRecords(open = true) {
@@ -1127,7 +1004,6 @@ function selectPane(pane, focus = false) {
   if (active !== tab) return;
   markPaneSeen(pane);
   refreshPaneControls(tab);
-  window.hermitAgentStrip?.syncAll?.();
   if (changed) {
     status(pane.message ?? '');
     scheduleResults();
@@ -1274,11 +1150,6 @@ function recordCommand(pane, encodedCommand, outcome = {}) {
   // 터미널 모델의 "결과" 축: 마지막으로 끝난 명령. 지금 보고 있는 터미널이면 바로 본 것으로 둔다.
   pane.lastResult = { ok: record.ok, at: record.at, duration: record.duration, exitCode: record.exitCode, command: record.label.slice(0, 80), seen: paneInView(pane) };
   window.hermitWork?.signal(pane.id, { kind: 'command-result', result: pane.lastResult });
-  if (record.ok === false) {
-    document.dispatchEvent(new CustomEvent('hermit-shell-command-failed', {
-      detail: { pane, command: record.label, exitCode: record.exitCode, at: record.at }
-    }));
-  }
   window.scheduleTerminalList?.();
   if (pane.records.length > 50) disposeRecord(pane.records.shift());
   // N1: 셸 명령이 기준 시간(기본 30초) 이상 걸리고 창/탭을 보고 있지 않으면 알림을 보낸다(에이전트 TUI 제외).
@@ -1645,7 +1516,6 @@ function applyAgentMarker(pane, state, value, runId) {
     document.dispatchEvent(new CustomEvent('workbench-agent-returned', { detail: pane.id }));
   }
   if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
-  window.hermitAgentStrip?.syncPane?.(pane);
 }
 // 셸 없이 띄운 CLI가 끝났다: 프로세스 종료가 곧 복귀다. 실행마다 한 번만 처리한다.
 function directAgentEnded(pane, code, lost = false) {
@@ -1794,7 +1664,6 @@ async function openPane(tab, cwd, launcher, executable, session, behind = false)
   // WebGL 렌더러(renderer/core/terminal-webgl.mjs). 없거나 실패하면 DOM 렌더러 그대로.
   window.hermitTerminalRenderer?.attach(pane);
   window.hermitTerminalFeatures?.attach(pane);
-  window.hermitAgentStrip?.attach?.(pane);
   window.hermitCliStatus?.attach(pane);
 
   section.addEventListener('focusin', () => selectPane(pane));
@@ -1827,7 +1696,6 @@ async function openPane(tab, cwd, launcher, executable, session, behind = false)
       pane.atPrompt = true;
       shellStartReady(pane);
       if (pane.commandRunning) { pane.commandRunning = null; window.hermitWork?.signal(pane.id, { kind: 'command-end' }); window.scheduleTerminalList?.(); }
-      window.hermitAgentStrip?.syncPane?.(pane, { onlyIfVisible: true });
     }
     const recorded = type === 'workbench-prompt' && recordCommand(pane, encodedCommand, {
       ok: succeeded === undefined ? undefined : succeeded === '1',
@@ -1835,7 +1703,6 @@ async function openPane(tab, cwd, launcher, executable, session, behind = false)
       // 네이티브 명령의 종료 코드(prompt.ps1이 바뀌었을 때만 보낸다). 없으면 성공 0으로 본다.
       exitCode: /^-?\d+$/.test(exitCode ?? '') ? Number(exitCode) : undefined
     });
-    if (recorded) window.hermitAgentStrip?.syncPane?.(pane, { onlyIfVisible: true });
     return recorded;
   });
   terminal.onData(data => {
@@ -1850,7 +1717,6 @@ async function openPane(tab, cwd, launcher, executable, session, behind = false)
       pane.commandRunning = { text: typedCommand(pane), at: Date.now() };
       window.hermitWork?.signal(pane.id, { kind: 'command-start', detail: pane.commandRunning.text });
       window.scheduleTerminalList?.();
-      window.hermitAgentStrip?.syncPane?.(pane, { onlyIfVisible: true });
     }
     if (pane.running) {
       api.input(pane.id, data).catch(report);
@@ -2105,9 +1971,7 @@ function watchShellStart(pane) {
       actionsEl.append(noProfBtn);
     }
     banner.append(msgEl, actionsEl);
-    const strip = pane.section.querySelector('.agent-strip');
-    if (strip) strip.before(banner);
-    else pane.section.append(banner);
+    pane.section.append(banner);
   };
 
   const cleanup = () => {
@@ -2144,7 +2008,6 @@ function watchShellStart(pane) {
       if (elapsed >= limits.stuckMs && actionsEl) actionsEl.hidden = false;
       if (nextPhase !== prevPhase) {
         window.scheduleTerminalList?.();
-        window.hermitAgentStrip?.syncPane?.(pane, { onlyIfVisible: true });
       }
     }, Math.min(500, Math.max(50, limits.slowMs)));
   }, limits.showMs);
@@ -2192,8 +2055,6 @@ function disposePane(pane) {
   window.hermitPortBanner?.clear(pane);
   window.hermitAgentDetector?.clear(pane);
   window.hermitQuotaWatch?.clear(pane);
-  window.hermitAgentStrip?.detach?.(pane);
-  window.hermitRecapBar?.detach?.(pane);
   window.hermitTerminalRenderer?.release?.(pane);
   pane.disposeCliStatus?.();
   pane.terminal.dispose();
@@ -2389,7 +2250,6 @@ api.onData((id, data) => {
     pane.terminal.write(window.hermitMapTerminalOutput?.(pane, data) ?? data, () => api.ptyAck?.(id, data.length));
     pane.lastOutputAt = Date.now();
     pane.outputCount = (pane.outputCount ?? 0) + 1;   // 붙여 넣은 뒤 출력이 왔는지(pty-bridge 자동 제출 확인)
-    window.hermitSidebarSparkline?.record(id, data.length);
     queueOutputFeed(pane, data);
     if (pane.shellStartPending && data.trim().length > 0) pane.collapseShellStartBanner?.();
     if (pane === currentPane() && activeInputGraceUntil > 0) {
@@ -2399,7 +2259,6 @@ api.onData((id, data) => {
   } else {
     (pane._bgChunks ??= []).push(data);
     hiddenOutputPanes.add(pane);
-    window.hermitSidebarSparkline?.record(id, data.length);
     scheduleBgFlush(0);
   }
 });
@@ -2682,7 +2541,7 @@ function selectedText() {
   return filteredResults().filter(record => record.selected).map(record => record.text).join('\r\n\r\n');
 }
 byId('results-search').oninput = byId('results-scope').onchange = renderResults;
-// 좁은 검토 패널(새 화면): 찾기 칸이 잘리는 대신 단추로 접어 두고, 누르면 그 줄을 찾기 칸이 쓴다. Esc는 단추로 돌아간다(U14).
+// 좁은 검토 패널: 찾기 칸이 잘리는 대신 단추로 접어 두고, 누르면 그 줄을 찾기 칸이 쓴다. Esc는 단추로 돌아간다(U14).
 byId('results-search-open').onclick = () => { byId('results-filter').dataset.searching = 'true'; byId('results-search').focus(); };
 byId('results-search').addEventListener('keydown', event => {
   if (event.key !== 'Escape' || event.isComposing || byId('results-filter').dataset.searching !== 'true') return;
@@ -2714,11 +2573,6 @@ byId('save').onclick = async () => {
     if (await api.save(selectedText())) byId('results-feedback').textContent = '결과를 저장했습니다.';
   } catch (error) { report(error); }
 };
-byId('clear-results')?.addEventListener('click', event => {
-  if (window.hermitReviewPin?.hasClosedPin()) return;
-  const pane = window.hermitReviewPin?.getPane() ?? currentPane();
-  if (pane?.records?.length) showRecordsMenu(pane, event.currentTarget);
-});
 byId('compare-results')?.addEventListener('click', () => {
   const picked = filteredResults().filter(r => r.selected);
   if (picked.length !== 2 || !window.hermitResultUtils?.simpleLineDiff) return;
@@ -2761,7 +2615,6 @@ byId('compare-results')?.addEventListener('click', () => {
 // Drag the inner edge of either sidebar to resize it; double-click restores the default width.
 for (const [id, variable] of [['workspaces-panel', '--workspaces-custom'], ['results-panel', '--results-custom']]) {
   const panel = byId(id);
-  const key = 'workbench-width-' + id;
   const left = id === 'workspaces-panel';
   const apply = width => {
     if (width === null) document.body.style.removeProperty(variable);
@@ -2769,17 +2622,11 @@ for (const [id, variable] of [['workspaces-panel', '--workspaces-custom'], ['res
     scheduleFit();
   };
   const side = left ? 'left' : 'right';
-  const nextUi = () => Boolean(window.hermitUi?.isNext() && window.hermitPanelFit);
-  const widthKey = () => (nextUi() ? 'hermit-next-width-' + side : key); // 새 화면의 너비는 따로 둔다
-  const clamp = width => nextUi() ? window.hermitPanelFit.clampPanelWidth(side, width, innerWidth) : Math.round(left
-    ? Math.min(Math.max(width, 220), 420)
-    : Math.min(Math.max(width, 280), Math.min(480, Math.max(280, Math.floor(innerWidth * 0.45)))));
-  const restore = () => {
-    const saved = nextUi() ? window.hermitPanelFit.savedPanelWidth(side, localStorage.getItem(widthKey()), localStorage.getItem(key)) : Number(localStorage.getItem(key));
-    apply(saved ? clamp(saved) : null);
-  };
-  restore();
-  document.addEventListener('hermit-ui-change', restore);
+  const key = 'hermit-next-width-' + side;
+  const clamp = width => window.hermitPanelFit.clampPanelWidth(side, width, innerWidth);
+  // 옛 키(workbench-width-*)는 새 키가 없을 때만 읽는다.
+  const saved = window.hermitPanelFit.savedPanelWidth(side, localStorage.getItem(key), localStorage.getItem('workbench-width-' + id));
+  apply(saved ? clamp(saved) : null);
   const handle = document.createElement('div');
   handle.className = 'sidebar-resizer';
   handle.tabIndex = 0;
@@ -2789,9 +2636,7 @@ for (const [id, variable] of [['workspaces-panel', '--workspaces-custom'], ['res
   handle.title = '끌어서 너비 조절 · 두 번 클릭하면 기본 너비';
   const store = width => {
     apply(width);
-    if (width !== null) localStorage.setItem(widthKey(), String(width));
-    else if (nextUi()) localStorage.setItem(widthKey(), String(window.hermitPanelFit.nextWidthLimits[side].base)); // 옛 너비가 되살아나지 않게 기본값을 적는다
-    else localStorage.removeItem(key);
+    localStorage.setItem(key, String(width ?? window.hermitPanelFit.nextWidthLimits[side].base)); // 옛 너비가 되살아나지 않게 기본값을 적는다
   };
   handle.addEventListener('pointerdown', event => {
     if (event.button !== 0 || !event.isPrimary) return;
@@ -2804,10 +2649,10 @@ for (const [id, variable] of [['workspaces-panel', '--workspaces-custom'], ['res
     }, () => {
       delete handle.dataset.resizing;
       document.body.classList.remove('resizing-sidebar');
-      if (nextUi()) fitSidebars(); // 끄는 동안에는 배치를 바꾸지 않고 놓은 뒤 한 번 정한다
+      fitSidebars(); // 끄는 동안에는 배치를 바꾸지 않고 놓은 뒤 한 번 정한다
     });
   });
-  handle.ondblclick = () => { store(null); if (nextUi()) fitSidebars(); };
+  handle.ondblclick = () => { store(null); fitSidebars(); };
   handle.onkeydown = event => {
     const step = { ArrowLeft: left ? -16 : 16, ArrowRight: left ? 16 : -16 }[event.key];
     if (!step) return;
@@ -2819,7 +2664,6 @@ for (const [id, variable] of [['workspaces-panel', '--workspaces-custom'], ['res
 
 // 좌우 사이드바 접기: 제목줄의 토글 한 쌍(Alt+1·Alt+2, 터미널 안에서도 앱이 받는다)이 맡는다. window.toggleSidebar(id)로도 부른다.
 const sidebarToggles = { 'workspaces-panel': 'window-project-toggle', 'results-panel': 'show-changes' };
-const sidebarCollapse = {};
 const sidebarAuto = {}; // id → { wanted: 사용자가 펼쳐 두기로 했나, set: 저장하지 않고 접기·펼치기 }
 let forcedSidebar = null; // 좁은 창에서 사용자가 직접 펼친 패널
 for (const id of ['workspaces-panel', 'results-panel']) {
@@ -2853,57 +2697,20 @@ for (const id of ['workspaces-panel', 'results-panel']) {
   const initial = saved === null ? id === 'results-panel' : saved === 'true';
   setCollapsed(initial);
   sidebarAuto[id] = { wanted: !initial, set: setCollapsed };
-  sidebarCollapse[id] = collapsed => {
-    if (window.hermitUi?.isNext()) { toggleNextPanel(id, collapsed); return; }
-    collapsed ??= panel.dataset.collapsed !== 'true';
-    sidebarAuto[id].wanted = !collapsed;
-    setCollapsed(collapsed);
-    localStorage.setItem(key, String(collapsed));
-    // 좁은 창에서 직접 펼친 쪽을 남기고 다른 쪽을 접는다. 접을 때는 자동으로 접어 둔 반대쪽을 펼치지 않는다.
-    if (!collapsed) forcedSidebar = id;
-    else if (forcedSidebar === id) forcedSidebar = null;
-    fitSidebars({ reopen: false });
-  };
 }
-function toggleSidebar(id, collapsed) { sidebarCollapse[id](collapsed); }
 
-// 화면 분할·작은 창(F-20): 터미널이 80칸을 지키도록 옆 패널을 접고, 창이 넓어지면 되돌린다.
-// 자동으로 접은 것은 저장하지 않는다(사용자가 정한 펼침·접힘은 그대로 남는다).
+
 function sidebarWidth(id) {
   const custom = Number.parseFloat(document.body.style.getPropertyValue(id === 'workspaces-panel' ? '--workspaces-custom' : '--results-custom'));
   if (Number.isFinite(custom)) return custom;
-  if (window.hermitUi?.isNext()) return id === 'workspaces-panel' ? 320 : 360; // next-shell.css와 같다
-  const [min, ratio, max] = id === 'workspaces-panel' ? [228, 0.185, 268] : [260, 0.25, 360]; // shell.css의 기본 너비와 같다
-  return Math.min(max, Math.max(min, innerWidth * ratio));
+  return id === 'workspaces-panel' ? 320 : 360; // next-shell.css와 같다
 }
-function fitSidebars({ reopen = true } = {}) {
-  const fit = window.hermitPanelFit;
-  if (!fit) return;
-  if (window.hermitUi?.isNext()) { fitNextSidebars(); return; }
-  const terminal = currentPane()?.terminal;
-  const screen = terminal?.element?.querySelector('.xterm-screen');
-  const minTerminal = fit.minTerminalWidth(screen?.clientWidth ? screen.clientWidth / terminal.cols : 0);
-  // 38px 좁은 줄(compact)은 자리를 거의 쓰지 않으므로 사용자가 고른 대로 둔다.
-  const compact = document.body.classList.contains('compact-workspaces-panel');
-  const sizes = { width: innerWidth, minTerminal, left: compact ? 0 : sidebarWidth('workspaces-panel'), right: sidebarWidth('results-panel'), rail: 36,
-    wantLeft: sidebarAuto['workspaces-panel'].wanted, wantRight: sidebarAuto['results-panel'].wanted };
-  const free = fit.fitPanels(sizes);
-  // 다시 다 들어가면 '직접 펼친 쪽'을 잊는다(다음에 좁아질 때는 처음 순서대로).
-  if (free.left === sizes.wantLeft && free.right === sizes.wantRight) forcedSidebar = null;
-  const shown = forcedSidebar ? fit.fitPanels({ ...sizes, forced: forcedSidebar === 'workspaces-panel' ? 'left' : 'right' }) : free;
-  if (compact) shown.left = sizes.wantLeft;
-  for (const [id, show] of [['results-panel', shown.right], ['workspaces-panel', shown.left]]) {
-    const collapsed = byId(id).dataset.collapsed === 'true';
-    if (collapsed !== show || (show && !reopen)) continue;
-    sidebarAuto[id].set(!show);
-  }
-}
-// 새 화면의 옆 패널(H-12): 넓으면 자리를 차지해 펼치고, 좁으면 왼쪽은 48px 좁은 줄, 오른쪽은 접힌다.
+// 옆 패널(H-12): 넓으면 자리를 차지해 펼치고, 좁으면 왼쪽은 48px 좁은 줄, 오른쪽은 접힌다.
 // 좁을 때 연 패널은 터미널 위에 겹쳐 편다. 터미널의 칸 수는 바뀌지 않는다. Esc나 바깥을 누르면 닫힌다.
 let panelOverlay = null;
 let autoMaximized = null; // 창이 좁아 한 칸만 크게 보이게 한 패널(넓어지면 되돌린다)
 let lastCellWidth = 0;
-let lastNextFit = null; // 직전 배치와 그때의 열 수
+let lastFit = null; // 직전 배치와 그때의 열 수
 function panelColumns() {
   if (document.body.classList.contains('panel-maximized')) return 1;
   const tree = node => (node?.classList.contains('workspace-split')
@@ -2912,15 +2719,14 @@ function panelColumns() {
 }
 // 칸을 나누거나 합치면 옆 패널을 다시 정한다(panels.js syncCornerPanelFlags가 부른다).
 window.panelColumnsChanged = () => {
-  if (!window.hermitUi?.isNext() || !lastNextFit || panelColumns() === lastNextFit.columns) return;
-  fitNextSidebars();
+  if (lastFit && panelColumns() !== lastFit.columns) fitSidebars();
 };
-function nextPanelSizes(extra = {}) {
+function panelSizes(extra = {}) {
   const terminal = currentPane()?.terminal;
   const screen = terminal?.element?.querySelector('.xterm-screen');
   if (screen?.clientWidth && terminal.cols) lastCellWidth = screen.clientWidth / terminal.cols;
   const columns = panelColumns();
-  return { width: innerWidth, cell: lastCellWidth || undefined, columns, previous: lastNextFit?.columns === columns ? lastNextFit : null,
+  return { width: innerWidth, cell: lastCellWidth || undefined, columns, previous: lastFit?.columns === columns ? lastFit : null,
     left: sidebarWidth('workspaces-panel'), right: sidebarWidth('results-panel'), dock: 36,
     wantLeft: sidebarAuto['workspaces-panel'].wanted, wantRight: sidebarAuto['results-panel'].wanted,
     compact: document.body.classList.contains('compact-workspaces-panel'),
@@ -2931,13 +2737,13 @@ function setPanelOverlay(id) {
   panelOverlay = id;
   if (id) document.body.dataset.overlay = id === 'workspaces-panel' ? 'left' : 'right';
   else delete document.body.dataset.overlay;
-  fitNextSidebars();
+  fitSidebars();
   if (id === 'workspaces-panel') window.scheduleTerminalList?.();
 }
-function fitNextSidebars() {
-  const sizes = nextPanelSizes();
+function fitSidebars() {
+  const sizes = panelSizes();
   const shown = window.hermitPanelFit.fitNextPanels(sizes);
-  lastNextFit = { ...shown, columns: sizes.columns };
+  lastFit = { ...shown, columns: sizes.columns };
   // 넓어져 제자리에 펼 수 있으면 겹친 것을 거둔다.
   if (panelOverlay && (panelOverlay === 'workspaces-panel' ? shown.left === 'open' : shown.right)) { panelOverlay = null; delete document.body.dataset.overlay; }
   document.body.dataset.left = shown.left;
@@ -2953,9 +2759,9 @@ function fitNextSidebars() {
   window.syncCornerPanelFlags?.();
   scheduleFit();
 }
-function toggleNextPanel(id, collapsed) {
+function toggleSidebar(id, collapsed) {
   const left = id === 'workspaces-panel';
-  const now = window.hermitPanelFit.fitNextPanels(nextPanelSizes());
+  const now = window.hermitPanelFit.fitNextPanels(panelSizes());
   const inPlace = left ? now.left === 'open' : now.right;
   const open = collapsed === undefined ? !(inPlace || panelOverlay === id) : !collapsed;
   if (!open) {
@@ -2964,15 +2770,15 @@ function toggleNextPanel(id, collapsed) {
     sidebarAuto[id].wanted = false;
     localStorage.setItem('collapsed-' + id, 'true');
     if (forcedSidebar === id) forcedSidebar = null;
-    fitNextSidebars();
+    fitSidebars();
     return;
   }
   sidebarAuto[id].wanted = true;
   localStorage.setItem('collapsed-' + id, 'false');
   if (left) document.body.classList.remove('compact-workspaces-panel');
   forcedSidebar = id;
-  const then = window.hermitPanelFit.fitNextPanels(nextPanelSizes());
-  if (left ? then.left === 'open' : then.right) { setPanelOverlay(null); fitNextSidebars(); }
+  const then = window.hermitPanelFit.fitNextPanels(panelSizes());
+  if (left ? then.left === 'open' : then.right) { setPanelOverlay(null); fitSidebars(); }
   else setPanelOverlay(id);
 }
 document.addEventListener('keydown', event => {
@@ -2989,17 +2795,8 @@ document.addEventListener('pointerdown', event => {
   if (!panelOverlay || event.target.closest('#' + panelOverlay + ', #window-bar, #right-dock-rail, dialog, [popover], .peek-card, .toast-host, #toasts')) return;
   setPanelOverlay(null);
 }, true);
-window.openPanelOverlay = id => toggleNextPanel(id, false);
+window.openPanelOverlay = id => toggleSidebar(id, false);
 window.closePanelOverlay = () => setPanelOverlay(null);
-document.addEventListener('hermit-ui-change', () => {
-  panelOverlay = null;
-  delete document.body.dataset.overlay;
-  delete document.body.dataset.left;
-  delete document.body.dataset.dock;
-  lastNextFit = null;
-  fitSidebars();
-  scheduleFit();
-});
 addEventListener('resize', () => fitSidebars());
 fitSidebars();
 

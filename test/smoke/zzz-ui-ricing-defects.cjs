@@ -46,14 +46,15 @@ module.exports = async ({ ui, evaluate, waitFor, shot, assert, sleep }) => {
     probe.remove();
     return out;
   })()`);
-  // 새 화면은 활성 탭에 밑줄을 그리지 않는다(포커스는 패널 머리 아래 선이 말한다).
-  if (ui.next) for (const tab of lines.tabs) assert.deepEqual([tab.shadow, tab.bar.includes(lines.accent)], ['none', false], JSON.stringify(lines));
-  else for (const tab of lines.tabs) {
-    assert.equal(tab.shadow.includes(lines.accent), tab.focused, JSON.stringify(lines));
-    assert.notEqual(tab.shadow, 'none', JSON.stringify(lines));
-    assert.equal(tab.bar, 'none', JSON.stringify(lines));
-  }
+  // 활성 탭에 밑줄을 그리지 않는다(포커스는 패널 머리 아래 선이 말한다).
+  for (const tab of lines.tabs) assert.deepEqual([tab.shadow, tab.bar.includes(lines.accent)], ['none', false], JSON.stringify(lines));
   await shot('zzz-ui-ricing-split');
+
+  // 탭을 끌 때 놓을 자리 표시선은 고른 탭 옆에서도 보인다.
+  const marks = await evaluate(`(() => { const tab = document.querySelector('.workspace-panel[data-focused=true] .work-tab[data-active=true]');
+    const seen = [['before', '::before'], ['after', '::after']].map(([side, part]) => { tab.dataset.dropSide = side; const style = getComputedStyle(tab, part); return [style.display, style.width, style.content]; });
+    delete tab.dataset.dropSide; return seen; })()`);
+  assert.deepEqual(marks, [['block', '2px', '""'], ['block', '2px', '""']]);
 
   // 기본 스킴: 동기화 표시 없음, v4 --line-strong 그대로.
   const base = await evaluate(`(() => { const s = getComputedStyle(document.documentElement);
@@ -61,7 +62,7 @@ module.exports = async ({ ui, evaluate, waitFor, shot, assert, sleep }) => {
       line: s.getPropertyValue('--line-strong').trim(), dark: document.documentElement.dataset.hermitDark }; })()`);
   if (base.dark === 'true' && base.sync0) {
     assert.equal(base.sync, 'false', JSON.stringify(base));
-    assert.equal(base.line, ui.next ? '#334055' : '#363d4c', JSON.stringify(base)); // tokens.css(새 화면은 next-shell.css)의 다크 --line-strong
+    assert.equal(base.line, '#334055', JSON.stringify(base)); // next-shell.css의 다크 --line-strong
   }
 
   // 다른 스킴으로 동기화: 본문 면과 크롬 면이 달라야 한다.
@@ -96,7 +97,7 @@ module.exports = async ({ ui, evaluate, waitFor, shot, assert, sleep }) => {
   // 상태줄의 한글 라벨은 본문 글꼴, 사이드바 검색 안내문은 잘리지 않는다.
   await ui.showLeft();
   const fonts = await evaluate(`(() => {
-    const input = ${ui.next ? `document.querySelector('#side-next .sn-find input')` : `byId('project-search')`};
+    const input = ${`document.querySelector('#side-next .sn-find input')`};
     const style = getComputedStyle(input);
     const canvas = document.createElement('canvas').getContext('2d');
     canvas.font = style.fontSize + ' ' + style.fontFamily;

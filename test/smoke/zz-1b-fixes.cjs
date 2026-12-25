@@ -1,12 +1,11 @@
 // 1B 즉시 개선(재설계 v3): 찾기 칸·노트 도구·왼쪽 줄·탭 숫자·기록 필터·머리 너비와 탭 전환, 숨은 셸(F10).
 module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fs, path, profile, restart }) => {
   const size = (width, height = 900) => command('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-  const was = await evaluate('hermitUi.get()');
   const wasReview = await evaluate('localStorage.getItem("collapsed-results-panel")');
   try {
     await size(1440);
     // 화면만 1440px로 흉내 내면 창 단추 자리는 실제 창(CI는 1024px)으로 계산돼 수백 px이 된다. 실제 폭으로 고정한다.
-    await evaluate('document.documentElement.style.setProperty("--caption-w", "138px"); hermitUi.set("next"); 0');
+    await evaluate('document.documentElement.style.setProperty("--caption-w", "138px"); 0');
 
     // ── S3: 접거나 겹치면 찾기는 아이콘, 탭 줄은 단추 묶음 앞에서 끝난다.
     const corner = `(() => { const tools = document.querySelector('.window-tools').getBoundingClientRect(), find = document.getElementById('window-palette-trigger').getBoundingClientRect();
@@ -49,6 +48,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fs, p
     assert.equal(new Set(heads.map(head => head.slot)).size, 1, JSON.stringify(heads));
 
     // ── S9: 한 자리와 세 자리 숫자 모두 아이콘 오른쪽.
+    await evaluate('setReview("results"); 0'); // 고른 탭의 수는 숨으므로 다른 탭을 고르고 잰다
     for (const value of ['7', '128']) {
       const at = await evaluate(`(() => { const count = document.getElementById('review-changes-count') ?? document.querySelector('.review-tab-count'); const old = count.textContent; count.textContent = ${JSON.stringify(value)}; count.dataset.show = 'true';
         const icon = count.closest('button').querySelector('.review-tab-icon').getBoundingClientRect(), box = count.getBoundingClientRect(), button = count.closest('button').getBoundingClientRect(); count.textContent = old;
@@ -96,7 +96,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fs, p
     await evaluate('contextMenu.hidePopover(); __note1b.discarded = true; __note1b.dirty = false; closeWorkAreaItems([__note1b]).then(() => 0)');
 
     // ── S11: 좁으면 선택 상자, 고른 종류는 그대로.
-    await evaluate(`(async () => { if (leaves().length < 2) await newSplitTerminal(leaves()[0], 'right', tasks[0].cwd, 'shell'); setWorkspaceRatio(document.querySelector('#panel-tree .workspace-split'), 50); hermitRecords.open(); return 0; })()`);
+    await evaluate(`(async () => { if (leaves().length < 2) await newSplitTerminal(leaves()[0], 'right', tasks[0].cwd, 'shell'); setWorkspaceRatio(document.querySelector('#panel-tree .workspace-split'), 50); hermitRecords.open({ kind: 'all' }); return 0; })()`); // 앞 시험이 기록을 펼쳐 두었어도 목록에서 시작한다.
     await waitFor(() => evaluate(`!!document.querySelector('.rc-kind-pick')?.options.length`), 'records');
     // 창·분할 상태와 상관없이 목록 칸이 480px보다 좁아질 때까지 창을 줄인다.
     const listWidth = () => evaluate(`Math.round(document.querySelector('.rc-kind-pick').parentElement.getBoundingClientRect().width)`);
@@ -128,7 +128,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fs, p
     assert.deepEqual(after, { count: 1, name: '숨은 셸', order: before.order, current: true, left: false });
     await shot('zz-1b-after');
   } finally {
-    await evaluate(`document.documentElement.style.removeProperty('--caption-w'); hermitUi.set(${JSON.stringify(was)}); toggleSidebar('results-panel', ${JSON.stringify(wasReview === 'true')}); 0`).catch(() => {});
+    await evaluate(`document.documentElement.style.removeProperty('--caption-w'); toggleSidebar('results-panel', ${JSON.stringify(wasReview === 'true')}); 0`).catch(() => {});
     await command('Emulation.clearDeviceMetricsOverride').catch(() => {});
   }
 };

@@ -65,34 +65,3 @@ export function setTaskTags(meta, taskId, rawTags) {
   return updateEntry(meta, taskId, { tags: parseTags(rawTags) });
 }
 
-export function collectAllTags(meta) {
-  const seen = new Map();
-  for (const entry of Object.values(meta ?? {})) {
-    for (const tag of Array.isArray(entry?.tags) ? entry.tags : []) {
-      const key = tag.toLowerCase();
-      if (!seen.has(key)) seen.set(key, tag);
-    }
-  }
-  return [...seen.values()].sort((a, b) => a.localeCompare(b));
-}
-
-export function matchesFilter(entry, { view = 'active', tag = '' } = {}) {
-  if (view === 'active' && entry.archived) return false;
-  if (view === 'pinned' && (!entry.pinned || entry.archived)) return false;
-  if (view === 'archived' && !entry.archived) return false;
-  if (tag) {
-    const needle = tag.toLowerCase();
-    if (!entry.tags.some(t => t.toLowerCase() === needle)) return false;
-  }
-  return true;
-}
-
-export function filterAndSortTasks(list, meta, filter = {}) {
-  return [...(list ?? [])]
-    .filter(task => matchesFilter(getTaskMeta(meta, task.id), filter))
-    .sort((a, b) => {
-      const pa = getTaskMeta(meta, a.id).pinned ? 1 : 0;
-      const pb = getTaskMeta(meta, b.id).pinned ? 1 : 0;
-      return pb - pa;
-    });
-}

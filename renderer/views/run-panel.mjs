@@ -123,4 +123,7 @@ export function renderAgentResult(pane, list) {
   return true;
 }
 if (typeof window !== 'undefined') window.hermitResultModel = resultModel;
-if (typeof window !== 'undefined') window.hermitRunPanel = { renderAgentResult };
+if (typeof window !== 'undefined') {
+  window.hermitRunPanel = { renderAgentResult };
+  window.scheduleResults?.(); // 이 파일보다 먼저 온 그리기 요청을 여기서 처리한다
+}

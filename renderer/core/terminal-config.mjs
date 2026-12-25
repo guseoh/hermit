@@ -539,16 +539,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       area ? ['오른쪽으로 분할', () => newSplitTerminal(area.panel, 'right', pane.promptDirectory || pane.cwd)] : null,
       area ? ['아래로 분할', () => newSplitTerminal(area.panel, 'down', pane.promptDirectory || pane.cwd)] : null,
       null,
-      ...(window.hermitUi?.isNext() ? [['글자 크기', [
+      ['글자 크기', [
         ['크게', () => window.hermitTerminalConfig.zoomIn(), { key: 'terminal.zoomIn' }],
         ['작게', () => window.hermitTerminalConfig.zoomOut(), { key: 'terminal.zoomOut' }],
         ['이 패인만 작게', () => window.hermitTerminalConfig.zoomPane(pane, -1), { hint: 'Ctrl+Alt+-' }],
         ['이 패인 크기 되돌리기', () => window.hermitTerminalConfig.zoomPane(pane, 0), !pane.fontSizeOverride]
-      ]]] : [
-      ['글자 크게 (Ctrl+=)', () => window.hermitTerminalConfig.zoomIn()],
-      ['글자 작게 (Ctrl+-)', () => window.hermitTerminalConfig.zoomOut()],
-      ['이 패인만 글자 작게 (Ctrl+Alt+-)', () => window.hermitTerminalConfig.zoomPane(pane, -1)],
-      pane.fontSizeOverride ? ['이 패인 글자 크기 복원', () => window.hermitTerminalConfig.zoomPane(pane, 0)] : null]),
+      ]],
       null,
       ['최근 출력 미리보기', () => showRecentContext(pane)],
       [selected ? '선택 영역 줄바꿈 없이 보기' : '최근 출력 줄바꿈 없이 보기', () => window.openUnwrappedView?.(pane)],
@@ -668,7 +664,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     applyToPane(pane);
     tune(pane.terminal);
     window.ptyBridge?.attach(pane);
-    window.hermitRecapBar?.attach?.(pane);
     pane.terminal.attachCustomKeyEventHandler(event => keyHandler(pane, event));
     // xterm 6 스크롤바는 스크롤하는 순간·마우스를 올렸을 때만 보였다가 사라진다.
     // 올려 볼 줄이 있으면(일반 화면 + 스크롤백) data-scrollable로 알려 CSS가 늘 보이게 한다.

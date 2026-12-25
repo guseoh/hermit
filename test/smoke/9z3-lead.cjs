@@ -44,16 +44,14 @@ module.exports = async ({ evaluate, waitFor, assert, fs, path, profile }) => {
 
   // 카드에서 담당 고르기(고정)와 승인.
   await evaluate(`(() => { const s = ${card2}.querySelector('[data-node-id="two"] select'); s.value = 'codex'; s.dispatchEvent(new Event('change')); return true; })()`);
-  // 새 화면: 검증이 실패하면 고침 단계를 몇 번까지 더할지 승인할 때 고른다. 이전 화면에는 없다.
+  // 검증이 실패하면 고침 단계를 몇 번까지 더할지 승인할 때 고른다.
   const pick = `${card2}.querySelector('select[aria-label="검증이 실패하면"]')`;
-  const ui = await evaluate('hermitUi.get()');
-  await evaluate(`hermitUi.set('next'); ${chat}.tab.host.querySelector('[data-turn-id="t-2"]') && 0`);
+  await evaluate(`${chat}.tab.host.querySelector('[data-turn-id="t-2"]') && 0`);
   await evaluate(`(() => { const agent = ${card2}.querySelector('.plan-card-node select'); agent?.dispatchEvent(new Event('change')); return true; })()`);
   await waitFor(() => evaluate(`Boolean(${pick})`), 'repair choice');
   await evaluate(`(() => { const node = ${pick}; node.value = '1'; node.dispatchEvent(new Event('change')); return true; })()`);
   await waitFor(() => evaluate(`${pick}?.value === '1'`), 'repair choice kept');
   await evaluate(`${card2}.querySelector('.plan-card-btn.primary').click()`);
-  await evaluate(`hermitUi.set(${JSON.stringify(ui)}); 0`);
   await waitFor(() => evaluate(`!!${chat}.turns.find(t => t.id === 't-2').plan?.runId`), 'plan approved', 30000);
   const runId = await evaluate(`${chat}.turns.find(t => t.id === 't-2').plan.runId`);
   const run = `hermitDag.getRun(${JSON.stringify(runId)})`;

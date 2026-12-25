@@ -43,24 +43,25 @@ test('토큰 블록 밖에 다크 전용 흰색 반투명 색을 직접 쓰지 �
   assert.deepEqual(outside.match(/rgb\(255 255 255 \/[^)]*\)/g) ?? [], []);
 });
 
-test('styles.css의 클래스·ID 선택자는 모두 앱 코드 어딘가에서 쓰인다(죽은 CSS가 다시 쌓이지 않게)', () => {
+test('스타일 파일의 클래스·ID 선택자는 모두 앱 코드 어딘가에서 쓰인다(죽은 CSS가 다시 쌓이지 않게)', () => {
   const root = path.join(__dirname, '..');
-  const skip = new Set(['node_modules', '.git', 'dist', 'test', 'docs', 'tauri-bench', 'output', 'vendor-src', 'profile', 'assets']);
+  // .claude에는 옛 작업 폴더(worktree)가 있을 수 있다. 거기 남은 이름을 쓰는 것으로 세지 않는다.
+  const skip = new Set(['node_modules', '.git', '.claude', 'dist', 'test', 'docs', 'tauri-bench', 'output', 'vendor', 'profile', 'assets']);
   const sources = [];
   (function walk(dir) {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       if (skip.has(entry.name)) continue;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) walk(full);
-      else if (/\.(js|mjs|cjs|html)$/.test(entry.name)) sources.push(fs.readFileSync(full, 'utf8'));
+      else if (/\.(js|mjs|cjs|html)$/.test(entry.name)) sources.push(fs.readFileSync(full, 'utf8').replace(/^\s*\/\/.*$/gm, ''));
     }
   })(root);
   const code = sources.join('\n');
-  // 코드가 이름을 이어 붙여 만드는 클래스(collapsed-<패널>, tok-<종류>)와 xterm이 만드는 클래스(스크롤바 포함).
-  const generated = /^(collapsed-|tok-|xterm-|invisible$|slider$)/;
+  // 코드가 이름을 이어 붙여 만드는 클래스와, 편집기·터미널·PDF 라이브러리가 만드는 클래스.
+  const generated = /^(collapsed-|tok-|cg-lane-|status-svg-|xterm|ProseMirror|tiptap|endOfContent$|textLayer$|invisible$|slider$|is-editor-empty$)/;
   const names = new Set();
-  for (const block of css.replace(/\/\*[\s\S]*?\*\//g, '').split('}')) {
-    for (const match of block.split('{')[0].matchAll(/[.#](-?[_a-zA-Z][\w-]*)/g)) names.add(match[1]);
+  for (const block of allCss.replace(/\/\*[\s\S]*?\*\//g, '').split('}')) {
+    for (const head of block.split('{').slice(0, -1)) for (const match of head.matchAll(/[.#](-?[_a-zA-Z][\w-]*)/g)) names.add(match[1]);
   }
   const unused = [...names].filter(name => !generated.test(name) && !code.includes(name));
   assert.deepEqual(unused, []);
@@ -106,7 +107,8 @@ test('5A: 자기참조 CSS 토큰(--x: var(--x))이 없고, 다크·라이트 �
 
 test('5B SHD-0002: 보호된 푸터 토큰과 execution-map 인라인 스타일 제거를 유지한다', () => {
   const dark = block(':root');
-  assert.match(dark, /--status-h:\s*24px;/);
+  assert.match(allCss, /--status-h: 30px;/);
+  assert.equal(allCss.match(/--status-h\s*:/g).length, 1, '하단 줄 높이는 next-shell.css 한 곳에서만 정한다');
   // 옛 면 값(--card #151516, --border-strong #5a5a60)은 tokens.css의 매핑에 늘 덮여 쓰이지 않았다. 이제 styles.css에 두지 않는다.
   assert.doesNotMatch(dark, /^\s+--(card|border-strong|background|sidebar|popover)\s*:/m);
   const execMap = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'views', 'execution-map.mjs'), 'utf8');

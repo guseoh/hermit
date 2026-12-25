@@ -23,17 +23,11 @@ module.exports = async ({ ui, evaluate, waitFor, shot, assert, fs, path, fixture
     await evaluate(`(() => { const t = ${task}; delete t.verification; delete t.noteRefs; persist();
       const tab = sessionTabs.get(t.id); activateWorkAreaTab(tab, false); focusWorkspacePanel(tab.workArea.panel); selectPane(tab.activePane, true); openReview("results");
       window.hermitReviewHeader.render(); return true; })()`);
-    const expected = await evaluate(`(() => { const item = terminalItems().find(i => i.task === ${task}); return [hermitTerminalModel.agentLabel(item.agent), [item.project, item.branch].filter(Boolean).join(" · ")]; })()`);
-    // 이름 칸은 '에이전트 · 탭 이름'(예: claude · Claude sample)이다. 에이전트로 시작하는지와 프로젝트·브랜치를 본다.
-    if (ui.next) await waitFor(async () => {
-      // 새 화면의 대상 줄은 이름과 브랜치만 적는다(에이전트는 마크로 보인다).
+    await waitFor(async () => {
+      // 대상 줄은 이름과 브랜치만 적는다(에이전트는 마크로 보인다).
       const [name, note, title, branch] = await evaluate(`(() => { const item = terminalItems().find(i => i.task === ${task}); return [${header}.querySelector('.review-target-pick strong')?.textContent, ${header}.querySelector('.review-target-pick small')?.textContent ?? '', hermitSidePanel.title(item), item.branch ?? '']; })()`);
       return name === title && note === branch;
     }, '대상 줄이 지금 터미널을 따라간다');
-    else await waitFor(async () => {
-      const [name, branch] = await evaluate(`[${header}.querySelector(".review-task-name")?.textContent ?? "", ${header}.querySelector(".review-task-branch")?.textContent]`);
-      return (name === expected[0] || name.startsWith(expected[0] + ' · ')) && branch === expected[1];
-    }, 'header follows terminal');
     assert.equal(await evaluate(header + '.querySelector(".review-task-verification")'), null, '검증 기록이 없으면 둘째 줄이 없다');
     // 선택 막대는 고른 것이 없으면 숨는다.
     assert.equal(await evaluate('byId("results-actions").hidden'), true);
@@ -47,9 +41,9 @@ module.exports = async ({ ui, evaluate, waitFor, shot, assert, fs, path, fixture
       all[terminalFolderKey(${task}.cwd)] = [{ id: "smoke", name: "스모크 검사", command: "Write-Output ok" }];
       localStorage.setItem(runProfilesKey, JSON.stringify(all)); return true; })()`);
     await choose('검증 실행');
-    // 새 화면은 검증 결과를 머리줄 대신 실행 탭의 '병합까지'에 둔다.
-    const verified = ui.next ? '[...document.querySelectorAll("#results-panel .rp-line")].find(line => line.textContent.includes("스모크 검사"))?.querySelector("[title]")' : header + '.querySelector(".review-task-verification")';
-    if (ui.next) await evaluate('setReview("execution"); true');
+    // 검증 결과는 실행 탭의 '병합까지'에 둔다.
+    const verified = '[...document.querySelectorAll("#results-panel .rp-line")].find(line => line.textContent.includes("스모크 검사"))?.querySelector("[title]")';
+    await evaluate('setReview("execution"); true');
     await waitFor(() => evaluate(verified + '?.textContent.startsWith("검증 · 스모크 검사 · ")'), 'verification shown');
     const recorded = await evaluate(task + '.verification');
     assert.ok(['통과', '실패', '판정 불가'].includes(recorded.result), JSON.stringify(recorded));

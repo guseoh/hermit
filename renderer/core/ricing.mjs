@@ -49,23 +49,17 @@ export const uiZooms = [85, 90, 95, 100, 105, 110, 125];
 export const uiDensities = ['compact', 'normal', 'relaxed'];
 export const windowMaterials = ['none', 'mica', 'acrylic'];
 export const statusbarStyles = ['pipe', 'powerline', 'bracket', 'capsule'];
-export const recapBars = ['auto', 'always', 'off'];
 export const promptThemes = ['sora', 'hermit', 'powerline', 'compact', 'starship-rich', 'profile'];
 export const bannerPresets = ['crab', 'hermit-block', 'minimal', 'custom'];
 export const paneGaps = [0, 4, 6, 8];
-// 맨 위 줄(브랜드·작업 탭 줄·창 단추) 높이: UI 밀도를 따른다(꾸미기 2차 분석). shell.css의 --header-h와 같은 값이다.
-export const headerHeights = Object.freeze({ compact: 28, normal: 32, relaxed: 40 });
+// 맨 위 줄(브랜드·작업 탭 줄·창 단추) 높이: UI 밀도를 따른다. next-shell.css의 --header-h와 같은 값이다.
+export const headerHeights = Object.freeze({ compact: 32, normal: 36, relaxed: 40 });
 // Windows 창 단추(titleBarOverlay)는 화면 배율을 모르므로 CSS 높이에 배율을 곱해 넘긴다.
-// 새 화면(data-ui=next)의 상단은 36px이다(next-shell.css의 --header-h와 같은 값).
-export const nextHeaderHeights = Object.freeze({ compact: 32, normal: 36, relaxed: 40 });
-export function headerHeight(config = {}, next = typeof document !== 'undefined' && document.documentElement?.dataset?.ui === 'next') {
-  const heights = next ? nextHeaderHeights : headerHeights;
-  const base = heights[config.uiDensity] ?? heights.normal;
+export function headerHeight(config = {}) {
+  const base = headerHeights[config.uiDensity] ?? headerHeights.normal;
   const zoom = Number(config.uiZoom) > 0 ? Number(config.uiZoom) / 100 : 1;
   return Math.round(base * zoom);
 }
-// 경로 줄: 'full'은 탭 줄 아래 한 줄, 'collapsed'는 경로 줄을 숨기고 도구를 탭 줄로 옮긴다.
-export const contextBars = ['full', 'collapsed'];
 // 상태 움직임(작업 중·승인 대기·안 본 완료·메뉴 열림): 'on'이어도 OS의 '애니메이션 효과 끄기'(prefers-reduced-motion)를 따른다.
 export const motions = ['on', 'off'];
 // 색 세트(강조색). 값은 renderer/styles/tokens.css에 있고, 'scheme'만 터미널 스킴에서 뽑아 인라인으로 넣는다.
@@ -81,10 +75,6 @@ export const surfaceLabels = Object.freeze({ scheme: '스킴 따르기', charcoa
 
 export const defaults = Object.freeze({
   palette: 'nacre',
-  // 패널 머리(꾸미기 분석 C3): 기본은 한 줄(collapsed). 두 줄(full)은 사용자가 직접 고른 경우(contextBarSet)에만 남긴다.
-  // PR 3(0.1.82~)은 기본이 full이라 모두의 저장값에 full이 들어 있어, 고른 것과 기본값을 이 표시로 가른다.
-  contextBar: 'collapsed',
-  contextBarSet: false,
   motion: 'on',
   surface: 'scheme',
   iconPack: 'sharp-svg',
@@ -105,7 +95,6 @@ export const defaults = Object.freeze({
   windowMaterial: 'none',
   terminalOpacity: 100,
   statusbarStyle: 'pipe',
-  recapBar: 'auto',
   promptTheme: 'sora',
   bannerPreset: 'crab',
   customBanner: ''
@@ -142,8 +131,6 @@ export function normalizeRicing(raw) {
   const zoom = Number(input.uiZoom);
   return {
     palette: palettes.includes(input.palette) ? input.palette : defaults.palette,
-    contextBar: input.contextBarSet === true && contextBars.includes(input.contextBar) ? input.contextBar : defaults.contextBar,
-    contextBarSet: input.contextBarSet === true,
     motion: motions.includes(input.motion) ? input.motion : defaults.motion,
     // 예전 저장값·테마 묶음의 syncChrome(false)은 차콜로 옮긴다.
     surface: surfaces.includes(input.surface) ? input.surface : (input.syncChrome === false ? 'charcoal' : defaults.surface),
@@ -165,7 +152,6 @@ export function normalizeRicing(raw) {
     windowMaterial: windowMaterials.includes(input.windowMaterial) ? input.windowMaterial : defaults.windowMaterial,
     terminalOpacity: Number.isFinite(opacity) ? Math.max(80, Math.min(100, Math.round(opacity))) : defaults.terminalOpacity,
     statusbarStyle: statusbarStyles.includes(input.statusbarStyle) ? input.statusbarStyle : defaults.statusbarStyle,
-    recapBar: recapBars.includes(input.recapBar) ? input.recapBar : defaults.recapBar,
     promptTheme: promptThemes.includes(input.promptTheme) ? input.promptTheme : defaults.promptTheme,
     bannerPreset: bannerPresets.includes(input.bannerPreset) ? input.bannerPreset : defaults.bannerPreset,
     customBanner: typeof input.customBanner === 'string' ? input.customBanner.slice(0, 1200) : ''
@@ -284,7 +270,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     root.dataset.chromeFont = config.chromeFont;
     root.dataset.uiDensity = config.uiDensity;
     root.dataset.statusbarStyle = config.statusbarStyle;
-    root.dataset.contextBar = config.contextBar;
     root.dataset.motion = config.motion;
     root.dataset.windowMaterial = config.windowMaterial;
     root.style.setProperty('--pane-gap', config.paneGap + 'px');
@@ -401,8 +386,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   function update(patch) {
-    // 패널 머리를 직접 바꾸면 고른 것으로 친다(기본값이 바뀌어도 그대로 둔다).
-    if (patch && Object.hasOwn(patch, 'contextBar') && !Object.hasOwn(patch, 'contextBarSet')) patch = { ...patch, contextBarSet: true };
     // 예전 이름(syncChrome)으로 부르면 면 세트로 옮긴다.
     if (patch && Object.hasOwn(patch, 'syncChrome') && !Object.hasOwn(patch, 'surface')) patch = { ...patch, surface: patch.syncChrome ? 'scheme' : 'charcoal' };
     config = normalizeRicing({ ...config, ...patch });
@@ -418,7 +401,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   document.addEventListener('hermit-theme-change', () => apply());
-  document.addEventListener('hermit-ui-change', () => apply());
   document.addEventListener('hermit-terminal-config-change', () => apply());
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => apply(), { once: true });
   else apply();
@@ -438,12 +420,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     uiDensities,
     windowMaterials,
     statusbarStyles,
-    recapBars,
     palettes,
     paletteLabels,
     surfaces,
     surfaceLabels,
-    contextBars,
     motions,
     promptThemes,
     bannerPresets,

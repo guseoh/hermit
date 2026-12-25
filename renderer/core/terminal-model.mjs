@@ -11,7 +11,6 @@ import { compactAge } from './time-format.mjs';
 
 // 정렬 순서: 입력 대기 → 실패 → 완료(안 봄) → 작업 중 → 실행 중 → 시작 중 → 유휴(사용자 결정: 유휴 셸은 맨 아래).
 export const stateOrder = ['waiting', 'failed', 'done', 'working', 'running', 'starting', 'idle'];
-export const SORT_DWELL_MS = 700;
 export const stateLabels = { ...STATE_NAMES, waiting: STATE_NAMES.input };
 // 셸에서 이만큼 넘게 돈 명령이 보지 않는 사이 끝나면 완료(안 봄)로 알린다. 짧은 명령까지 알리면 목록이 늘 흔들린다.
 export const longCommandMs = 10000;
@@ -89,27 +88,6 @@ export function classify(entry = {}) {
   return { state, text, since, timeKind: elapsed ? 'elapsed' : 'activity', ...(signal ? { signal } : {}), ...(noSignal ? { noSignal } : {}) };
 }
 
-// 02·L03·C01: 셸 준비 신호, 명령 실행 여부, 직전 종료 코드를 독립 축으로 분리한다.
-// 직전 종료 1과 현재 입력 가능이 동시에 참일 수 있으며, 종료 코드로 입력 가능 여부를 추론하지 않는다.
-export function shellReadiness(entry = {}) {
-  const exited = Boolean(entry.exited);
-  const running = Boolean(entry.commandRunning);
-  const hasPrompt = Boolean(entry.shellReady || entry.atPrompt);
-  const starting = !exited && !running && Boolean(entry.shellStartPending && !entry.shellReady);
-  const elapsedMs = Number.isFinite(entry.shellStartElapsedMs) ? Math.max(0, entry.shellStartElapsedMs) : 0;
-  const inputReady = !exited && !running && Boolean(entry.atPrompt);
-  const result = entry.lastResult ?? null;
-  const lastExitCode = Number.isInteger(result?.exitCode) ? result.exitCode : (result?.ok === false ? 1 : (result?.ok === true ? 0 : null));
-  const lastFailed = Boolean(result && (result.ok === false || (Number.isInteger(result.exitCode) && result.exitCode !== 0)));
-  let phase = 'unknown';
-  if (exited) phase = 'exited';
-  else if (running) phase = 'running';
-  else if (starting) phase = elapsedMs >= 3000 ? 'delayed' : 'starting';
-  else if (inputReady) phase = 'ready';
-  else if (hasPrompt) phase = 'ready';
-  return { phase, inputReady, hasPrompt, starting, delayed: starting && elapsedMs >= 3000, recoverReady: starting && elapsedMs >= 10000, elapsedMs, lastExitCode, lastFailed, noProfile: Boolean(entry.noProfile) };
-}
-
 // 상태 순, 같은 상태는 최근 신호 순. 같으면 원래 순서(패널 순)를 지킨다.
 export function sortTerminals(items) {
   const rank = state => { const index = stateOrder.indexOf(state); return index < 0 ? stateOrder.length : index; };
@@ -138,77 +116,6 @@ export function createFixedOrder() {
       .sort((a, b) => a.first.at - b.first.at || a.first.index - b.first.index || a.index - b.index)
       .map(({ item }) => item);
   };
-}
-
-// '긴급 상태 우선순위 보기'(사용자가 고른 보기)에서만 쓴다. B8 정렬 흔들림 방지: 상태순과 '유휴는 맨 아래'를 유지하되, 상태가 dwellMs(기본 700ms) 이상 유지되어야
-// 행의 정렬 순위를 바꾼다. 각 행의 아이콘·이유 표시는 즉시 반영되고, 순서만 700ms 유예한다.
-export function createSortStabilizer({ dwellMs = SORT_DWELL_MS } = {}) {
-  const waitMs = Math.max(0, Number(dwellMs) || 0);
-  const tracked = new Map(); // id -> { stableState, stableSignalAt, pendingState, pendingSince }
-
-  function stabilize(items, now = Date.now()) {
-    const list = Array.isArray(items) ? items : [];
-    const activeIds = new Set(list.map(item => item.id));
-    for (const id of tracked.keys()) {
-      if (!activeIds.has(id)) tracked.delete(id);
-    }
-
-    let nextDueMs = null;
-    const rank = state => { const idx = stateOrder.indexOf(state); return idx < 0 ? stateOrder.length : idx; };
-
-    const decorated = list.map((item, index) => {
-      let entry = tracked.get(item.id);
-      if (!entry) {
-        entry = {
-          stableState: item.state,
-          stableSignalAt: item.signalAt ?? 0,
-          pendingState: null,
-          pendingSince: 0
-        };
-        tracked.set(item.id, entry);
-      } else if (item.state === entry.stableState) {
-        entry.pendingState = null;
-        entry.pendingSince = 0;
-      } else {
-        if (entry.pendingState !== item.state) {
-          entry.pendingState = item.state;
-          entry.pendingSince = now;
-        }
-        const elapsed = now - entry.pendingSince;
-        if (elapsed >= waitMs) {
-          entry.stableState = item.state;
-          entry.stableSignalAt = item.signalAt ?? now;
-          entry.pendingState = null;
-          entry.pendingSince = 0;
-        } else {
-          const remaining = Math.max(1, waitMs - elapsed);
-          nextDueMs = nextDueMs === null ? remaining : Math.min(nextDueMs, remaining);
-        }
-      }
-      return { item, index, sortState: entry.stableState, sortSignalAt: entry.stableSignalAt };
-    });
-
-    decorated.sort((a, b) => rank(a.sortState) - rank(b.sortState)
-      || (b.sortSignalAt ?? 0) - (a.sortSignalAt ?? 0)
-      || a.index - b.index);
-
-    return { ordered: decorated.map(d => d.item), nextDueMs };
-  }
-
-  return {
-    stabilize,
-    reset() { tracked.clear(); },
-    peek(id) { return tracked.get(id) ?? null; }
-  };
-}
-
-// 목록에 포커스가 있는 동안은 눈앞에서 줄이 뛰지 않게 이전 순서를 지킨다. 새로 생긴 줄은 끝에, 사라진 줄은 뺀다.
-export function keepOrder(items, previousIds) {
-  if (!previousIds?.length) return items;
-  const byId = new Map(items.map(item => [item.id, item]));
-  const kept = previousIds.filter(id => byId.has(id)).map(id => byId.get(id));
-  const seen = new Set(kept.map(item => item.id));
-  return [...kept, ...items.filter(item => !seen.has(item.id))];
 }
 
 // 같은 프로젝트에 같은 에이전트가 둘 이상이면 구별할 이름(작업 이름, 없으면 탭 이름)을 붙인다.
@@ -314,32 +221,6 @@ export function activityCounts(items = [], pipelines = []) {
   return { working, waiting, busy };
 }
 
-// 상태 거르기(재분석 V2 UI-L03): 많은 터미널에서 손이 필요한 것만 본다.
-//  attention: 입력 대기·실패·확인하지 않은 완료(사람이 봐야 하는 것), failed: 실패만, working: 작업 중·실행 중.
-export const stateFilters = [
-  { id: 'all', label: '전체', states: null },
-  { id: 'attention', label: '주의', states: ['waiting', 'failed', 'done'] },
-  { id: 'failed', label: '실패', states: ['failed'] },
-  { id: 'working', label: '작업 중', states: ['working', 'progress'] },
-  { id: 'running', label: '실행 중', states: ['running'] }
-];
-const extraStateFilters = {
-  waiting: ['waiting'],
-  done: ['done']
-};
-export function normalizeStateFilter(id) {
-  return stateFilters.some(filter => filter.id === id) || Object.prototype.hasOwnProperty.call(extraStateFilters, id) ? id : 'all';
-}
-export function filterByState(items, id) {
-  const filter = stateFilters.find(item => item.id === id);
-  if (filter) return filter.states ? (items ?? []).filter(item => filter.states.includes(item?.state)) : [...(items ?? [])];
-  const extra = extraStateFilters[id];
-  return extra ? (items ?? []).filter(item => extra.includes(item?.state)) : [...(items ?? [])];
-}
-export function stateFilterCounts(items) {
-  return Object.fromEntries(stateFilters.map(filter => [filter.id, filterByState(items, filter.id).length]));
-}
-
 // 다음 주의 터미널(재분석 V2 "다음 실패"): 실패 → 입력 대기 → 확인하지 않은 완료 순, 같은 상태는 목록 순서.
 // 지금 터미널(currentId) 다음 것을 돌려주고 끝이면 처음으로 돈다. direction이 -1이면 거꾸로. 없으면 null.
 const attentionRank = { failed: 0, waiting: 1, done: 2 };
@@ -356,7 +237,6 @@ export function nextAttention(items, currentId, direction = 1) {
 
 // 짧은 시간: 방금, 5m, 3h, 2d, 6w.
 export const shortAge = compactAge;
-
 
 if (typeof window !== 'undefined') {
   let prefs;
@@ -403,7 +283,7 @@ if (typeof window !== 'undefined') {
     },
     onChange: listener => motionListeners.add(listener)
   };
-  window.hermitTerminalModel = { agentStartMs, agentFailure, stateOrder, stateLabels, SORT_DWELL_MS, classify, shellReadiness, sortTerminals, createFixedOrder, createSortStabilizer, keepOrder, distinguish, secondLine, projectSummary, projectLabels, folderKey, shortAge, agentLabel, filterTerminals, activityCounts, listPrefs,
+  window.hermitTerminalModel = { agentStartMs, agentFailure, stateOrder, stateLabels, classify, sortTerminals, createFixedOrder, distinguish, secondLine, projectSummary, projectLabels, folderKey, shortAge, agentLabel, filterTerminals, activityCounts, listPrefs,
     motionPrefsKey, motionDefaults, normalizeMotionPrefs, motionPrefs,
-    stateFilters, normalizeStateFilter, filterByState, stateFilterCounts, nextAttention };
+    nextAttention };
 }

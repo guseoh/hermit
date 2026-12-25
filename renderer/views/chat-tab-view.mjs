@@ -145,7 +145,7 @@ export function createChatView(chat) {
   // 외부 공급자: 터미널(TUI)이 없고 인계는 내장 에이전트로만 간다. 세션 칩 대신 '외부' 표시.
   if (external) { switchBtn.hidden = true; sessionPill.textContent = '외부 ' + (describeProvider(provider)?.kind === 'cli' ? 'CLI' : 'API'); }
   header.append(titleGroup, headerActions);
-  header.hidden = Boolean(window.hermitWorkspaceContext && !chat.leadState && !external);
+  header.hidden = !chat.leadState && !external;
 
   // ── 타임라인 ────────────────────────────────────────────────────────
   const timelineWrap = document.createElement('div');

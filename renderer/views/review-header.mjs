@@ -170,7 +170,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   const sameFolder = (a, b) => String(a ?? '').replace(/[\\/]+$/, '').toLowerCase() === String(b ?? '').replace(/[\\/]+$/, '').toLowerCase();
   const el = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text != null) node.textContent = text; return node; };
-  const middle = (text, max) => text.length <= max ? text : text.slice(0, Math.ceil((max - 1) / 2)) + '…' + text.slice(text.length - Math.floor((max - 1) / 2));
 
   // 노트: 작업에 연결한 노트를 열거나, 이 작업에 연결되는 새 노트를 만든다.
   function noteEntries(task) { return (task.noteRefs ?? []).filter(ref => ref?.file); }
@@ -387,11 +386,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const label = window.hermitGlyphs?.stateDisplayLabel?.(displayState) ?? item.state ?? '';
     return [formatReasonText(item, { displayState, now: Date.now() }) || label, item.pane && formatRunning(Date.now() - (item.pane.openedAt ?? Date.now()))].filter(Boolean).join(' · ');
   }
-  function statusLine(item, displayState) {
-    const line = el('span', 'review-task-status', statusText(item, displayState));
-    line.dataset.state = item.state ?? 'idle';
-    return line;
-  }
   // 5초마다 글자만 바꾼다(메뉴·고정 단추의 포커스를 건드리지 않는다). 상태가 바뀌었으면 머리줄을 다시 그린다.
   setInterval(() => {
     if (document.hidden || header.hidden || document.getElementById('results-panel')?.dataset.collapsed === 'true') return;
@@ -402,75 +396,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (line.textContent !== text) line.textContent = text;
   }, 5000);
 
-  // 상단 멀티 에이전트 스코프 필 스위처: [전체 (N)] [#1 ✦ ...] [#2 ✳ ...]
-  function buildFleetSwitcher(currentItem) {
-    const items = typeof terminalItems === 'function' ? terminalItems().filter(it => it.pane && !it.pane.exited) : [];
-    const bar = el('div', 'review-fleet-bar');
-    bar.setAttribute('role', 'tablist');
-    bar.setAttribute('aria-label', '검토 대상 에이전트 전환');
-
-    const pills = el('div', 'review-fleet-pills');
-    const allBtn = el('button', 'review-fleet-pill review-fleet-all');
-    allBtn.type = 'button';
-    allBtn.setAttribute('role', 'tab');
-    allBtn.setAttribute('aria-selected', String(fleetMode));
-    allBtn.setAttribute('aria-pressed', String(fleetMode));
-    allBtn.title = '모든 활성 에이전트의 관제·변경·결과를 통합 보기';
-    const allIco = el('span', 'review-fleet-ico');
-    window.setPanelIconSvg?.(allIco, 'layers');
-    const allLabel = el('span', 'review-fleet-label', '전체');
-    const allCount = el('span', 'review-fleet-count', String(items.length));
-    allBtn.append(allIco, allLabel, allCount);
-    const hasWaiting = items.some(it => it.state === 'waiting');
-    const hasFailed = items.some(it => it.state === 'failed');
-    if (hasWaiting || hasFailed) {
-      const alertDot = el('span', 'review-fleet-dot');
-      alertDot.dataset.state = hasWaiting ? 'waiting' : 'failed';
-      allBtn.append(alertDot);
-    }
-    allBtn.onclick = () => setFleetMode(true);
-    pills.append(allBtn);
-
-    const activePane = typeof currentPane === 'function' ? currentPane() : null;
-    const pinnedPane = getPinnedPane();
-    for (const it of items.slice(0, 8)) {
-      const num = paneIndexOf(it.pane);
-      const selected = !fleetMode && currentItem && currentItem.pane === it.pane;
-      const isPinnedThis = Boolean(pinnedPane && pinnedPane === it.pane);
-      const pill = el('button', 'review-fleet-pill');
-      pill.type = 'button';
-      pill.setAttribute('role', 'tab');
-      pill.setAttribute('aria-selected', String(selected));
-      pill.setAttribute('aria-pressed', String(selected));
-      pill.dataset.state = it.state || 'idle';
-      if (isPinnedThis) pill.dataset.pinned = 'true';
-      const labelName = it.customName || it.task?.name || it.project || window.hermitTerminalModel?.agentLabel(it.agent) || it.name;
-      pill.title = `${num ? '#' + num + ' ' : ''}${labelName}${it.branch ? ' · ' + it.branch : ''}\n클릭: 이 세션 검토 · 더블클릭: 터미널로 이동`;
-      const mark = window.hermitGlyphs?.agentTile?.(it.agent, { size: 13, tile: false });
-      if (mark) pill.append(mark);
-      if (num > 0) pill.append(el('span', 'review-fleet-num', '#' + num));
-      pill.append(el('span', 'review-fleet-label', middle(labelName, 16)));
-      if (it.state && it.state !== 'idle') {
-        const dot = el('span', 'review-fleet-dot');
-        dot.dataset.state = it.state;
-        pill.append(dot);
-      }
-      pill.onclick = () => {
-        if (it.pane === activePane && !fleetMode && !pinnedPane) {
-          // 이미 추적 중인 활성 패인을 다시 누르면 고정 토글
-          togglePin(it.pane);
-        } else {
-          selectPaneScope(it.pane);
-        }
-      };
-      pill.ondblclick = () => { if (typeof goToTerminal === 'function') goToTerminal(it); };
-      pills.append(pill);
-    }
-    bar.append(pills);
-    return bar;
-  }
-
-  // 새 화면은 대상 줄을 비우지 않는다: 채팅이면 그 채팅, 문서면 마지막으로 보던 터미널.
+  // 대상 줄을 비우지 않는다: 채팅이면 그 채팅, 문서면 마지막으로 보던 터미널.
   function nextItem() {
     const tab = workAreaFor()?.current;
     if (tab?.isAgentChat) return chatItemFor(tab);
@@ -479,8 +405,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 
   function render() {
-    const next = window.hermitUi?.isNext();
-    const item = shownItem() ?? (next && !closedPinnedSnapshot ? nextItem() : null);
+    const item = shownItem() ?? (closedPinnedSnapshot ? null : nextItem());
     if (closedPinnedSnapshot) {
       header.hidden = false;
       header.dataset.closedPin = 'true';
@@ -492,7 +417,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       release.type = 'button';
       release.onclick = unpin;
       top.append(label, release);
-      header.replaceChildren(top, buildFleetSwitcher(null));
+      header.replaceChildren(top);
       return;
     }
     delete header.dataset.closedPin;
@@ -502,18 +427,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (header.hidden) { header.replaceChildren(); return; }
 
     header.dataset.fleetMode = String(Boolean(fleetMode));
-    const switcher = buildFleetSwitcher(item);
-    if (next && (fleetMode || !item)) { renderFleetLine(liveCount); return; }
-    if (fleetMode || !item) {
-      header.replaceChildren(switcher);
-      return;
-    }
-    const task = item.task;
+    if (fleetMode || !item) { renderFleetLine(liveCount); return; }
     const pinnedPane = getPinnedPane();
     const isPinned = Boolean(pinnedPane && item.pane === pinnedPane);
     const num = paneIndexOf(item.pane);
 
-    const top = el('div', 'review-task-top');
     const glyphs = window.hermitGlyphs;
     const displayState = glyphs?.glyphState ? glyphs.glyphState(item) : item.state;
     const stateEl = displayState !== 'idle' && glyphs?.stateIconSvg ? el('span', 'review-task-state') : null;
@@ -522,43 +440,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       stateEl.title = glyphs.stateDisplayLabel ? glyphs.stateDisplayLabel(displayState) : '';
       stateEl.append(glyphs.stateIconSvg(displayState, { size: 14 }));
     }
-    const tile = glyphs?.agentTile
-      ? glyphs.agentTile(item.agent, { size: 18, tile: true })
-      : el('span', 'terminal-glyph', '·');
-
     const activePane = typeof currentPane === 'function' ? currentPane() : null;
     const activeNum = activePane ? paneIndexOf(activePane) : 0;
     const splitTarget = isPinned && activePane && item.pane && activePane.id !== item.pane.id;
-
-    const titleBlock = el('div', 'review-task-title-block');
-    const line1 = el('div', 'review-task-line1');
-    if (splitTarget && activeNum > 0 && num > 0) {
-      const splitBadge = el('span', 'review-pane-num review-target-split', `입력 #${activeNum} · 검토 #${num}`);
-      splitBadge.title = `현재 입력은 #${activeNum}, 오른쪽 검토는 #${num}에 고정되어 있습니다.`;
-      line1.append(splitBadge);
-    } else if (num > 0) {
-      line1.append(el('span', 'review-pane-num', '#' + num));
-    }
-    const provider = model.agentLabel(item.agent);
-    const sessionName = task?.name || item.resolvedName || item.name;
-    const name = el('strong', 'review-task-name', [provider, sessionName !== provider && sessionName].filter(Boolean).join(' · '));
-    name.title = [task?.name ?? item.name, item.cwd].filter(Boolean).join('\n');
-    const where = el('span', 'review-task-branch', middle([item.project !== sessionName && item.project, item.branch].filter(Boolean).join(' · '), 40));
-    where.title = [item.project, item.branch, item.cwd].filter(Boolean).join('\n');
-    line1.append(name, where);
-
-    const follow = el('span', 'review-follow-state', isPinned ? (num ? `고정됨: #${num}` : '고정됨') : '활성 패인을 따라감');
-    if (isPinned) follow.dataset.pinned = 'true';
-    titleBlock.append(line1, follow, statusLine(item, displayState));
-
-    const pinBtn = el('button', 'review-pin-btn');
-    pinBtn.type = 'button';
-    pinBtn.setAttribute('aria-pressed', String(isPinned));
-    pinBtn.title = isPinned ? '패인 고정 풀기' : '이 패인의 결과·변경으로 오른쪽 패널 고정';
-    if (window.hermitGlyphs?.toolIcon) pinBtn.append(window.hermitGlyphs.toolIcon('pin', { size: 13 }));
-    pinBtn.append(el('span', '', isPinned ? '고정됨' : '고정'));
-    pinBtn.disabled = !item.pane;
-    pinBtn.onclick = () => togglePin(item.pane);
 
     const more = el('button', 'icon-button review-header-more');
     more.type = 'button';
@@ -569,18 +453,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const rect = more.getBoundingClientRect();
       showContextMenu(menuEntries(item), rect.right - 200, rect.bottom + 2, model.agentLabel(item.agent) + ' 메뉴');
     };
-    if (next) { renderTargetLine(item, { isPinned, splitTarget, activeNum, num, stateEl, more }); return; }
-    if (stateEl) top.append(stateEl, tile, titleBlock, pinBtn, more);
-    else top.append(tile, titleBlock, pinBtn, more);
-    const parts = [switcher, top];
-    const facts = taskFacts(item);
-    if (facts.childElementCount && !parts.includes(facts)) parts.push(facts);
-    const stages = stageRow(task);
-    if (stages) parts.push(stages);
-    header.replaceChildren(...parts);
+    renderTargetLine(item, { isPinned, splitTarget, activeNum, num, stateEl, more });
   }
 
-  // 새 화면의 대상 줄(28px): 누구의 실행인지 한 줄. 누르면 다른 터미널이나 전체를 고른다.
+  // 대상 줄(28px): 누구의 실행인지 한 줄. 누르면 다른 터미널이나 전체를 고른다.
   function renderTargetLine(item, { isPinned, splitTarget, activeNum, num, stateEl, more }) {
     const line = el('div', 'review-target-line');
     const pick = el('button', 'review-target-pick');
@@ -625,18 +501,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       ...items.map(entry => [(window.hermitSidePanel?.title(entry) ?? entry.name) + ' · ' + window.hermitWorkState.workStateName(entry), () => selectPaneScope(entry.pane)])], rect.left, rect.bottom + 2, '볼 터미널');
   }
 
-  // 검증·같은 worktree·전달 확인: 이전 화면은 머리줄에, 새 화면은 실행 탭의 "병합까지"에 둔다.
-  function taskFacts(item, { verification = true } = {}) {
+  // 같은 worktree·전달 확인: 실행 탭의 "병합까지"에 둔다(검증은 그쪽이 따로 그린다).
+  function taskFacts(item) {
     const task = item.task;
     const facts = el('p', 'review-task-facts');
-    if (verification && task?.verification) {
-      const check = checkOf(task);
-      const line = el('span', 'review-task-verification', verificationLine(task.verification, Date.now(), check));
-      line.title = verificationEvidence(task.verification);
-      line.dataset.result = check.state === 'passed' || check.state === 'failed' ? task.verification.result : '';
-      if (check.state === 'changed') line.dataset.stale = 'true';
-      facts.append(line);
-    }
     // 같은 worktree에서 여러 작업이 돌면 변경을 특정 에이전트 것으로 돌리지 않는다.
     const sharing = task ? tasks.filter(other => other !== task && !closedTasks.has(other.id) && sameFolder(other.cwd, task.cwd)).length : 0;
     if (sharing) facts.append(el('span', 'review-task-shared', '이 worktree의 변경 · 작업 ' + (sharing + 1) + '개'));
@@ -679,7 +547,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     render,
     schedule,
     sendVerificationFailure,
-    facts: item => { const stages = stageRow(item.task); return [...taskFacts(item, { verification: false }).children, ...(stages ? [stages] : [])]; },
+    facts: item => { const stages = stageRow(item.task); return [...taskFacts(item).children, ...(stages ? [stages] : [])]; },
     verify: verifyMenu,
     goPullRequest,
     verificationStale,

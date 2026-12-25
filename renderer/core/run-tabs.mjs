@@ -1,4 +1,4 @@
-// 파이프라인 하나는 탭 하나를 쓴다(설계 F-27, 새 화면). 단계 터미널은 그대로 살아 있고, 탭 줄에는 지금 볼 단계 하나만 보인다.
+// 파이프라인 하나는 탭 하나를 쓴다(설계 F-27). 단계 터미널은 그대로 살아 있고, 탭 줄에는 지금 볼 단계 하나만 보인다.
 // 순수 계산이라 DOM 없이 검사한다. 리드 계획(작업 그래프)의 노드는 동시에 돌므로 묶지 않는다.
 export function groupRunTabs(tabs, current = null, runIdOf = () => null, activeOf = () => false) {
   const groups = [], byRun = new Map();
@@ -24,7 +24,7 @@ if (typeof window !== 'undefined') {
     const found = window.hermitOrchestrator?.runForTask?.(tab.task?.id);
     return Boolean(found && found.stepIndex === found.run.currentIndex);
   };
-  const groups = (ordered, current) => (window.hermitUi?.isNext() ? groupRunTabs(ordered, current, runIdOf, activeOf) : ordered.map(tab => ({ runId: null, tab, members: [tab] })));
+  const groups = (ordered, current) => groupRunTabs(ordered, current, runIdOf, activeOf);
   window.hermitRunTabs = {
     groups,
     visible: (ordered, current) => groups(ordered, current).map(group => group.tab),

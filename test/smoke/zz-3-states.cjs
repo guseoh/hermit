@@ -1,10 +1,10 @@
 // 대표 상태(재설계 4.3): 같은 사실을 목록·탭·패널 머리·관제가 같은 이름과 기호로 보인다. 적용 규칙과 실행 프로필의 증거 요구도 본다.
 module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtures }) => {
-  const was = await evaluate('hermitUi.get()'), before = await evaluate('[...tabs.keys()]');
+  const before = await evaluate('[...tabs.keys()]');
   const cwd = JSON.stringify(fixtures[1].cwd), at = Date.now(), dag = `pipe-${at}-rules`;
   try {
     await command('Emulation.setDeviceMetricsOverride', { width: 1600, height: 900, deviceScaleFactor: 1, mobile: false });
-    await evaluate(`hermitUi.set('next'); toggleSidebar('workspaces-panel', false); 0`);
+    await evaluate(`toggleSidebar('workspaces-panel', false); 0`);
     const id = JSON.stringify(await evaluate(`newShellTab(${cwd}).then(pane => pane.id)`));
     await waitFor(() => evaluate(`!!panes.get(${id}).shellReady`), 'shell');
     await evaluate(`(() => { const p = panes.get(${id}); p.launcher = 'claude'; p.agentState = 'started'; p.agentName = 'claude'; p.runId = 'state-run'; delete p.tab.profileId; activateWorkAreaTab(p.tab); return 0; })()`);
@@ -51,7 +51,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
     await shot('zz-3-profile');
     await evaluate('toolsDialog.close(); 0');
   } finally {
-    await evaluate(`(async () => { document.querySelector('dialog[open]')?.close(); liveRuns.delete('state-run'); await hermitDag.removeRun(${JSON.stringify(dag)}); for (const [key, tab] of [...tabs]) if (!${JSON.stringify(before)}.includes(key)) await closeTab(tab, { confirm: false }); hermitUi.set(${JSON.stringify(was)}); return true; })().catch(() => false)`);
+    await evaluate(`(async () => { document.querySelector('dialog[open]')?.close(); liveRuns.delete('state-run'); await hermitDag.removeRun(${JSON.stringify(dag)}); for (const [key, tab] of [...tabs]) if (!${JSON.stringify(before)}.includes(key)) await closeTab(tab, { confirm: false }); return true; })().catch(() => false)`);
     await command('Emulation.clearDeviceMetricsOverride');
   }
 };

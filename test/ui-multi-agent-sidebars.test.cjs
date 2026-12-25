@@ -16,31 +16,15 @@ test('아이콘 깨짐 방지: .agent-tile 내부 SVG 크기 격리 및 명시�
   assert.match(glyphsCss, /\.agent-tile \.agent-tile-icon \.workbench-icon,\n\.agent-tile \.agent-tile-icon svg \{\n  width: 100% !important;\n  height: 100% !important;/);
 
   const reviewWs = read('renderer/styles/review-workspace.css');
-  assert.match(reviewWs, /:where\(\.workspace-panel, #terminal-rows, #results-panel\) \.icon-button svg \{/);
-  assert.doesNotMatch(reviewWs, /:is\(\.workspace-panel,#terminal-rows,#results-panel\) \.icon-button svg \{/);
+  assert.match(reviewWs, /:where\(\.workspace-panel, #results-panel\) \.icon-button svg \{/);
+  assert.doesNotMatch(reviewWs, /:is\([^)]*\.workspace-panel[^)]*\) \.icon-button svg \{/);
 });
 
 test('아이콘 일관성: agy-mark 단일화, 탭 중복 [>_] 제거, 유니코드 기호 SVG 교체', () => {
-  assert.match(read('index.html'), /id="menu-agy"[^>]*>.*data-icon="agy-mark"/);
-  assert.match(read('index.html'), /id="show-history"[^>]*>.*data-icon="history"/);
   assert.match(read('renderer/views/agent-usage.mjs'), /agy: \{ name: 'Antigravity', icon: 'agy-mark' \}/);
   assert.match(read('styles.css'), /\.workbench-icon\[data-icon-name="agy-mark"\]/);
   assert.match(read('panels.js'), /if \(item\.isAgentChat\) \{\n\s*const mode = document\.createElement\('span'\);/);
   assert.match(read('renderer/git/git-statusbar.mjs'), /setPanelIcon\(syncBtn, 'arrow-up-down'\)/);
-  assert.match(read('renderer/views/agent-strip.mjs'), /setPanelIconSvg\(modelCaret, 'chevron-down'\)/);
-  assert.match(read('renderer/views/agent-strip.mjs'), /setPanelIconSvg\(permCaret, 'chevron-down'\)/);
-  assert.match(read('renderer/views/agent-strip.mjs'), /activityBtn\.hidden = altScreenActive \|\| actSummary\.totalActivities === 0;/);
-});
-
-test('왼쪽 사이드바 멀티 에이전트 플릿 우선: 활성 최상단, 대기 워크스페이스 접이식, 빈 프로젝트 화살표 방향, 현황판 복원', () => {
-  const sidebar = read('renderer/workspace/sidebar.js');
-  assert.match(sidebar, /const folded = isEmpty \? openEmptyProjectKey !== metaKey : \(!filtering && foldedProjects\.has\(metaKey\)\);/);
-  assert.match(sidebar, /className = 'sidebar-dormant-toggle'/);
-  assert.match(sidebar, /makeLaunchBtn\('Antigravity', 'agy'/);
-  assert.match(sidebar, /window\.hermitApprovals\?\.decisionButtons\?\.\(item/);
-  const sidebarCss = read('renderer/styles/sidebar.css');
-  assert.doesNotMatch(sidebarCss, /#workspaces-panel \.sidebar-footer :is\([^)]*#show-agents[^)]*\)\s*\{\s*display:\s*none/);
-  assert.doesNotMatch(sidebarCss, /#workspaces-panel \.sidebar-footer #show-agents::after \{/);
 });
 
 test('오른쪽 사이드바 멀티 에이전트 스코프 스위처: 전체 플릿 모드 ↔ 개별 패인 전환 및 통합 변경·결과·관제', () => {
@@ -48,13 +32,11 @@ test('오른쪽 사이드바 멀티 에이전트 스코프 스위처: 전체 플
   assert.match(header, /isFleetMode: \(\) => Boolean\(fleetMode\)/);
   assert.match(header, /setFleetMode,/);
   assert.match(header, /selectPaneScope,/);
-  assert.match(header, /function buildFleetSwitcher\(currentItem\)/);
-  assert.match(header, /className = 'review-fleet-bar'|el\('div', 'review-fleet-bar'\)/);
+  assert.match(header, /'모든 에이전트 보기', \(\) => setFleetMode\(true\)/);
 
   const exec = read('renderer/views/review-execution.mjs');
   assert.match(exec, /if \(window\.hermitReviewPin\?\.isFleetMode\?\.\(\)\)/);
   assert.match(exec, /fleet-overview-head/);
-  assert.match(exec, /progress-status-card/);
 
   const review = read('renderer/workspace/review.js');
   assert.match(review, /async function renderFleetChangesOverview\(\)/);
@@ -63,31 +45,17 @@ test('오른쪽 사이드바 멀티 에이전트 스코프 스위처: 전체 플
   assert.match(renderer, /const fleet = Boolean\(window\.hermitReviewPin\?\.isFleetMode\?\.\(\)\);/);
 });
 
-test('상단 탭바·브랜치 단일화·agent-strip TUI 캔버스 동화(A안)·하단 상태바 슬림화', () => {
-  const shell = read('renderer/styles/shell.css');
-  assert.match(shell, /\.workspace-panel \.pane-tabs \.work-tab \{[^}]*border-radius: var\(--r-md\);/);
-  assert.match(shell, /\.workspace-panel \.pane-tabs \.work-tab\[data-active=true\] \{[^}]*var\(--sheen-top\)/);
-
-  const wsCtx = read('renderer/views/workspace-context.mjs');
-  assert.match(wsCtx, /v\.branch\.hidden = !branch \|\| \(collapsed\(\) && leaves\(\)\.length <= 1\);/);
-
-  const stripJs = read('renderer/views/agent-strip.mjs');
-  assert.match(stripJs, /strip\.dataset\.tuiFused = 'true';/);
-  assert.match(stripJs, /branchChip\.hidden = true;/);
-  assert.match(stripJs, /const isReadOnlyModel = modelUnsupported;/);
-  assert.match(stripJs, /permBtn\.hidden = permUnsupported;/);
-
-  const wsCss = read('renderer/styles/workspace.css');
-  assert.match(wsCss, /\.terminal-pane \.agent-strip \{[^}]*height: 24px;[^}]*background: transparent;/);
-  assert.match(wsCss, /\.agent-strip \.agent-strip-caret\[hidden\] \{\s*display: none;\s*\}/);
+test('상단 탭바·하단 상태바 슬림화', () => {
+  // 고른 탭은 패널 머리와 한 면으로 이어진다: 아래 모서리와 밑줄이 없고 머리와 같은 면 색을 쓴다.
+  const pane = read('renderer/styles/next-pane.css');
+  assert.match(pane, /\.workspace-panel \.pane-tabs \.work-tab \{[^}]*border-radius: 8px 8px 0 0;/);
+  assert.match(pane, /\.workspace-panel \.pane-tabs \.work-tab\[data-active=true\] \{[^}]*background: var\(--surface-card\);[^}]*box-shadow: none;/);
+  assert.match(pane, /\.pane-head \{[^}]*background: var\(--surface-card\);/);
 
   const usageCss = read('renderer/styles/usage-button.css');
   // F-21: 지금 쓰지 않는 에이전트라고 흐리게 하거나 정보를 빼지 않는다.
   assert.doesNotMatch(usageCss, /\.usage-agent:not\(\[data-active=true\]\)/);
   assert.match(usageCss, /#agent-usage #sleep-button:not\(\[data-active=true\]\) #sleep-label \{ display: none; \}/);
-
-  const sidebarCss = read('renderer/styles/sidebar.css');
-  assert.match(sidebarCss, /#terminal-view #terminal-state-filter \.state-chip-tile:not\(\[hidden\]\) \{[^}]*flex-direction:row;/);
 });
 
 test('모델·추론 수준 팝오버 UI/UX 개편: UI 폰트 복원, 모델→목록→추론 순서, 라벨 눈금, agy 배지 분리', () => {

@@ -108,19 +108,18 @@ module.exports=async({evaluate,command,waitFor,sleep,assert,profile,fixtures,fs,
       await closeDocumentTab(t);setDrawer(false);
       const {p,tab}=__g2;
       activateWorkAreaTab(tab);
-      hermitAgentStrip.setEnabled(true);hermitComposerDock.setOpen(false);
+      hermitComposerDock.setOpen(false);
       Object.assign(p,{agentName:'claude',agentState:'started'});
       hermitSessions.setForTest(p.id,{provider:'claude',model:'opus',effort:'low'});
-      hermitAgentStrip.syncPane(p);return true;
+      return true;
     })()`);
-    await evaluate('document.querySelectorAll(".toast").forEach(t=>t.remove()); hermitAgentStrip.getController(__g2.p.id)?.closeModelPopover?.(); 0');
+    await evaluate('document.querySelectorAll(".toast").forEach(t=>t.remove()); 0');
     await sleep(300);
-    const next=await evaluate('Boolean(window.hermitUi?.isNext())');
-    const [trigger,pop]=next?['.ph-model','.ph-popover']:['.agent-strip-model','.agent-strip-popover'];
-    await evaluate(`__g2.root=()=>${next}?__g2.p.tab.workArea.panel:__g2.p.section;if(${next})hermitPaneHead.sync(__g2.p.tab.workArea);0`);
+    const [trigger,pop]=['.ph-model','.ph-popover'];
+    await evaluate(`__g2.root=()=>__g2.p.tab.workArea.panel;hermitPaneHead.sync(__g2.p.tab.workArea);0`);
     const modelPoint=await point(`__g2.root().querySelector("${trigger}")`);
-    // 새 화면의 좁은 칸(480px 미만)은 모델 단추를 접고 ⋯ 메뉴의 '모델·추론 바꾸기…'로 연다.
-    if(next&&!modelPoint.x)assert.equal(await evaluate('hermitPaneHead.runAction(__g2.p,"model")'),true,'좁은 칸의 모델 메뉴');
+    // 좁은 칸(480px 미만)은 모델 단추를 접고 ⋯ 메뉴의 '모델·추론 바꾸기…'로 연다.
+    if(!modelPoint.x)assert.equal(await evaluate('hermitPaneHead.runAction(__g2.p,"model")'),true,'좁은 칸의 모델 메뉴');
     else await click(modelPoint);
     await waitFor(()=>evaluate(`!!__g2.root().querySelector("${pop}:popover-open .cmp-model-toggle")`),'G2 model popover open',3000).catch(()=>{});
     await click(await point(`__g2.root().querySelector("${pop} .cmp-model-toggle")`));

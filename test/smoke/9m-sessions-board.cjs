@@ -4,7 +4,7 @@ module.exports = async ({ ui, evaluate, waitFor, shot, assert, sleep }) => {
   const shellPane = await evaluate(`(() => { const pane = [...panes.values()].find(p => p.tab.workArea && !p.tab.task && !isAgentLauncher(p.launcher) && !p.exited); return pane?.id ?? null; })()`);
   assert.ok(shellPane, '작업 영역에 셸이 있어야 한다');
   // 셸과 다른 패널에 현황판을 연다(둘 다 보이게).
-  await evaluate(`(() => { terminalView = "terminals"; projectFilter = ""; byId("project-search").value = "";
+  await evaluate(`(() => { 
     const shellArea = panes.get(${JSON.stringify(shellPane)}).tab.workArea;
     const other = leaves().map(l => l.workArea).find(a => a !== shellArea) ?? shellArea;
     openAgentsBoard(other); return true; })()`);
@@ -16,9 +16,9 @@ module.exports = async ({ ui, evaluate, waitFor, shot, assert, sleep }) => {
   const read = () => evaluate(`(() => {
     tasksSidebar(); renderAgentsBoard();
     const rows = [...${ui.listEl}.querySelectorAll("[data-terminal-row]")].map(r => r.dataset.terminalRow + "=" + r.dataset.state).sort();
-    // 새 화면의 줄은 묶음 상태(시작 중·실행 중 → 작업 중)를 쓴다. 카드의 상태를 같은 규칙으로 바꿔 견준다.
+    // 왼쪽 줄은 묶음 상태(시작 중·실행 중 → 작업 중)를 쓴다. 카드의 상태를 같은 규칙으로 바꿔 견준다.
     const items = new Map(terminalItems().map(item => [item.id, item]));
-    const group = c => ${ui.next} ? hermitWorkState.statusOf({ ...items.get(c.dataset.agentCard), state: c.dataset.state }) : c.dataset.state;
+    const group = c => hermitWorkState.statusOf({ ...items.get(c.dataset.agentCard), state: c.dataset.state });
     const cards = [...document.querySelectorAll(".agent-board-card")].map(c => c.dataset.agentCard + "=" + group(c)).sort();
     return { rows, cards }; })()`);
   // 셸이 막 뜨는 중이면 읽는 사이에 상태가 바뀐다. 잠깐 뒤에는 둘이 같아야 한다.
@@ -47,11 +47,8 @@ module.exports = async ({ ui, evaluate, waitFor, shot, assert, sleep }) => {
   }
   await shot('9m-sessions-board');
 
-  // 현황판을 가리면(같은 패널의 다른 탭 앞으로) 읽지 않는다.
-  await evaluate(`(() => { const area = document.querySelector(".agents-board").closest(".workspace-panel")?.workArea;
-    const other = area && orderedAreaTabs(area).find(t => !t.agentsBoard);
-    if (${ui.next}) hermitControl.close(); else if (other) activateWorkAreaTab(other, false); else { const host = document.querySelector(".agents-board"); host.hidden = true; }
-    return true; })()`);
+  // 관제를 닫아 현황판을 가리면 읽지 않는다.
+  await evaluate('hermitControl.close(); 0');
   const second = 'board-hidden-' + Date.now();
   await evaluate(`api.input(${JSON.stringify(shellPane)}, "Write-Output ${second}\\r").then(() => true)`);
   await waitFor(() => evaluate(`(() => { const b = panes.get(${JSON.stringify(shellPane)}).terminal.buffer.active; for (let i = b.length - 1; i >= 0 && i > b.length - 40; i--) if (b.getLine(i)?.translateToString(true).includes("${second}")) return true; return false; })()`), 'shell printed', 15000);
@@ -59,7 +56,7 @@ module.exports = async ({ ui, evaluate, waitFor, shot, assert, sleep }) => {
   assert.equal(await evaluate(`(${card}?.textContent ?? "").includes("${second}")`), false, '가려진 현황판은 미리보기를 읽지 않는다');
 
   // 다시 보이면 바로 새로 읽는다.
-  await evaluate(ui.next ? 'openAgentsBoard(); 0' : '(() => { const host = document.querySelector(".agents-board"); host.hidden = false; const tab = [...leaves()].flatMap(l => [...l.workArea.tabs]).find(t => t.agentsBoard); activateWorkAreaTab(tab, false); return true; })()');
+  await evaluate('openAgentsBoard(); 0');
   await waitFor(() => evaluate(`(${card}?.textContent ?? "").includes("${second}")`), 'preview refreshed when shown', 5000);
 
   // 카드를 누르면 그 터미널로 간다.

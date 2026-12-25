@@ -123,14 +123,13 @@ module.exports = async ({ ui, evaluate, waitFor, sleep, shot, assert, fs, path, 
     return true;
   })()`);
   // 셸 재설계(shell.css)에서 오른쪽 탭 줄은 보조 막대 높이(--subbar-h)를 따른다.
-  assert.equal(await evaluate('Math.round(document.querySelector("#results-panel .review-tabs").getBoundingClientRect().height) === Math.round(parseFloat(getComputedStyle(document.documentElement).getPropertyValue("' + (ui.next ? '--review-tabs-h' : '--subbar-h') + '")))'), true, '통합 탭 줄 높이는 --subbar-h');
+  assert.equal(await evaluate('Math.round(document.querySelector("#results-panel .review-tabs").getBoundingClientRect().height) === Math.round(parseFloat(getComputedStyle(document.documentElement).getPropertyValue("' + ('--review-tabs-h') + '")))'), true, '통합 탭 줄 높이는 --subbar-h');
   await ui.showRecords();
   assert.equal(await evaluate('!!document.querySelector("#commands .result-card[data-status=failed] [data-send-to-agent=true]")'), true, '실패 카드에 에이전트 보내기 버튼 표시');
 
   // 패인 고정 확인
-  await evaluate(`document.querySelector("#review-task-header ${ui.next ? '.review-target-pin' : '.review-pin-btn'}").click(); true`);
-  assert.ok(await evaluate(ui.next ? '/^고정 · #\\d+$/.test(document.querySelector("#review-task-header .review-target-pick small")?.textContent) && document.querySelector(".review-target-pin").textContent === "고정 해제"'
-    : 'document.querySelector("#review-task-header .review-follow-state")?.textContent.startsWith("고정됨: #")'), '고정 문구 표시');
+  await evaluate(`document.querySelector("#review-task-header .review-target-pin").click(); true`);
+  assert.ok(await evaluate('/^고정 · #\\d+$/.test(document.querySelector("#review-task-header .review-target-pick small")?.textContent) && document.querySelector(".review-target-pin").textContent === "고정 해제"'), '고정 문구 표시');
   await shot('u4-right-panel-results');
 
   // 좁은 폭(<320px)에서는 탭 이름을 숨기고 아이콘만 보인다(dock-rail.mjs 이름 모드). 그래서 탭 줄이 넘치지 않는다.

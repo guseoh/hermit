@@ -1,4 +1,4 @@
-// 터미널 하나의 모델·강도·권한을 읽고 바꾸는 조작. 패널 머리와 이전 화면의 실행 줄이 함께 쓴다. 화면은 그리지 않는다.
+// 터미널 하나의 모델·강도·권한을 읽고 바꾸는 조작. 패널 머리가 쓴다. 화면은 그리지 않는다.
 import { effortShortLabel, isModelMismatch, openPermissionMenu } from './composer-bar.mjs';
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {

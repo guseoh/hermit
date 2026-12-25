@@ -324,25 +324,4 @@ export function openRemoteRunTab({ alias, id, workspace = '', prompt = '', local
   return controller;
 }
 
-// 새 탭 메뉴(에이전트 묶음 뒤): 원격 실행기가 등록돼 있으면 '원격 실행…' 항목.
-function mountMenu() {
-  const menu = document.getElementById('new-tab-menu');
-  const anchor = document.getElementById('provider-chat-menu') ?? document.getElementById('agent-launch-menu');
-  if (!menu || !anchor || document.getElementById('remote-run-menu')) return;
-  const group = node('div', 'tab-menu-group');
-  group.id = 'remote-run-menu';
-  group.setAttribute('aria-label', '원격 실행');
-  const open = button('', '');
-  open.dataset.search = 'remote ssh 원격 실행 서버 wsl';
-  const mark = node('span'); mark.dataset.icon = 'terminal'; mark.setAttribute('aria-hidden', 'true');
-  open.append(mark, node('span', '', '원격 실행… (SSH)'));
-  open.onclick = () => { try { menu.hidePopover(); } catch {} openRemoteStartDialog().catch(error => window.report?.(error)); };
-  group.append(open);
-  anchor.after(group);
-  const sync = () => api.remoteState?.().then(s => { group.hidden = !s.hosts.length; }).catch(() => {});
-  document.addEventListener('hermit-remote-changed', sync);
-  menu.addEventListener('toggle', event => { if (event.newState === 'open') sync(); });
-  sync();
-}
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mountMenu, { once: true }); else setTimeout(mountMenu, 0);
 window.hermitRemoteUi = { openRemoteStartDialog, openRemoteRunTab };

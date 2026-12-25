@@ -143,7 +143,6 @@ export function createChatLink(chat) {
           chat.selectedBranch = created.branch || chat.selectedBranch;
           chat.worktreeCreated = true;
           chat.tab.cwd = chat.workCwd;
-          window.hermitWorkspaceContext?.sync(chat.tab.workArea);
           chat.view.syncFolder();
           chat.input.composerBar.sync();
         }

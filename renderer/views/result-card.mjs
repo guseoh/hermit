@@ -52,8 +52,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const isOk = record.ok === true;
     row.dataset.status = isFailed ? 'failed' : isOk ? 'ok' : 'unknown';
     row.dataset.selected = String(!!record.selected);
-    const next = window.hermitUi?.isNext();
-    row.dataset.open = String(!next || !!record.open);
+    row.dataset.open = String(!!record.open);
 
     // ── 머리: ☐ [stateIconSvg 14] 명령(고정폭, 말줄임) …… 종료 코드 · 시간 ──
     const head = document.createElement('div');
@@ -91,35 +90,25 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const code = Number.isFinite(record.exitCode) ? record.exitCode : (isOk ? 0 : null);
     const metaRight = document.createElement('span');
     metaRight.className = 'result-card-head-meta';
-    const exit = document.createElement('span');
-    exit.className = 'command-exit';
-    // 성공을 '성공 exit 0'으로 거듭 쓰지 않는다. 새 화면은 실패만 말로 적고 나머지는 상세에 둔다(U15).
+    // 성공을 '성공 exit 0'으로 거듭 쓰지 않는다. 실패만 말로 적고 나머지는 상세에 둔다(U15).
     const detail = [];
-    if (next && code !== null) detail.push(`종료 코드 ${code}`);
-    exit.textContent = next ? '' : code !== null ? `exit ${code}` : (isFailed ? '실패' : '');
+    if (code !== null) detail.push(`종료 코드 ${code}`);
     const durMs = Number.isFinite(record.duration) ? record.duration : (Number.isFinite(record.durationMs) ? record.durationMs : 0);
-    const took = document.createElement('span');
-    took.className = 'command-duration';
-    took.textContent = durMs >= 1000 ? formatDuration(durMs) : (durMs > 0 ? `${Math.round(durMs)}ms` : '');
-    const clock = record.at ? new Date(record.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false }) : '';
-    if (next && took.textContent) detail.push(took.textContent);
-    if (next) metaRight.textContent = clock;
-    else metaRight.append(exit, took);
+    if (durMs > 0) detail.push(durMs >= 1000 ? formatDuration(durMs) : `${Math.round(durMs)}ms`);
+    metaRight.textContent = record.at ? new Date(record.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false }) : '';
 
     const stateLabel = document.createElement('span');
     stateLabel.className = 'result-verdict';
-    stateLabel.textContent = isFailed ? '실패' : isOk ? (next ? '' : '성공') : next ? '결과 모름' : '결과';
+    stateLabel.textContent = isFailed ? '실패' : isOk ? '' : '결과 모름';
     body.append(glyphHost, stateLabel, metaRight, line);
     label.append(checkbox, body);
     head.append(label);
-    if (next) {
-      const open = document.createElement('button');
-      open.type = 'button';
-      open.className = 'nx-btn result-open';
-      open.textContent = isFailed ? '실패 보기' : '자세히';
-      open.setAttribute('aria-expanded', String(!!record.open));
-      head.append(open);
-    }
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'nx-btn result-open';
+    open.textContent = isFailed ? '실패 보기' : '자세히';
+    open.setAttribute('aria-expanded', String(!!record.open));
+    head.append(open);
     row.append(head);
 
     // ── 본문: 출력 3–6줄(#111111 고정폭 11px, 실패면 끝부분) + 전체 펼치기 ──
@@ -226,7 +215,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (owner && canRerun(owner)) {
       const prepare = document.createElement('button');
       prepare.type = 'button';
-      if (next) prepare.className = 'result-quick-btn';
+      prepare.className = 'result-quick-btn';
       prepare.textContent = '다시 실행…';
       prepare.onclick = () => prepareCommand(owner,record).catch(report);
       quick.append(prepare);
@@ -282,7 +271,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     const when = document.createElement('span');
     when.className = 'command-time result-card-time';
-    when.textContent = next ? detail.join(' · ') : clock;
+    when.textContent = detail.join(' · ');
 
     const del = document.createElement('button');
     del.type = 'button';

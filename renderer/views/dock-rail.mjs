@@ -126,19 +126,19 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     window.hermitPrefix?.refreshHints?.(tabsNav);
 
     // 이름 모드(icons / active / all): 들어가는 만큼 보인다.
-    // 새 화면: 폭이 그대로면 한 번 좁힌 방식을 다시 넓히지 않는다. 숫자가 생겼다 사라질 때마다 탭 자리가 움직이면 옆 탭을 누르게 된다.
+    // 폭이 그대로면 한 번 좁힌 방식을 다시 넓히지 않는다. 숫자가 생겼다 사라질 때마다 탭 자리가 움직이면 옆 탭을 누르게 된다.
     const modes = ['all', 'active', 'icons'];
     let settled = { width: 0, mode: 'all' };
     function updateTabLabelMode() {
       const w = Math.floor(tabsNav.clientWidth || panel?.getBoundingClientRect?.().width || 0);
       if (w <= 0) return;
       // D2(2026-12-21): 탭을 6개로 줄여 기본 폭에서도 이름이 다 들어갈 수 있다. 폭 문턱 대신 실제로 들어가는지 재서
-      // 전체 → 선택 탭만 → 아이콘 순으로 줄인다. 아주 좁으면(260px 미만, CSS 컨테이너 규칙과 같은 값) 바로 아이콘만.
-      if (w < (window.hermitUi?.isNext() ? 296 : 260)) {
+      // 전체 → 선택 탭만 → 아이콘 순으로 줄인다. 아주 좁으면(296px 미만) 바로 아이콘만.
+      if (w < 296) {
         tabsNav.dataset.labelMode = 'icons';
         return;
       }
-      const from = window.hermitUi?.isNext() && settled.width === w ? modes.indexOf(settled.mode) : 0;
+      const from = settled.width === w ? modes.indexOf(settled.mode) : 0;
       for (const mode of modes.slice(from)) {
         tabsNav.dataset.labelMode = mode;
         if (tabsNav.scrollWidth <= tabsNav.clientWidth + 1) break;

@@ -1,13 +1,13 @@
 // Real Chromium pointer and keyboard events. Fixture panes never run an agent.
 module.exports=async({ui,evaluate,command,assert,fixtures,sleep})=>{
   const cwd=JSON.stringify(fixtures[0].cwd);
-  // 새 화면은 칸이 480px보다 좁으면 모델 단추를 ⋯ 메뉴로 옮긴다. 단추를 재는 시험이므로 창을 넓힌다.
-  if(ui.next)await command('Emulation.setDeviceMetricsOverride',{width:2200,height:1000,deviceScaleFactor:1,mobile:false});
+  // 칸이 480px보다 좁으면 모델 단추를 ⋯ 메뉴로 옮긴다. 단추를 재는 시험이므로 창을 넓힌다.
+  await command('Emulation.setDeviceMetricsOverride',{width:2200,height:1000,deviceScaleFactor:1,mobile:false});
   const host=ui.model.host('__layoutPane'),trigger=ui.model.trigger,popover=ui.model.pop;
   const prior=await evaluate(`(async()=>{
-    const s=hermitAgentStrip,d=hermitComposerDock;
-    const prior=[s.isEnabled(),d.isOpen()];
-    s.setEnabled(true); d.setOpen(false);
+    const d=hermitComposerDock;
+    const prior=d.isOpen();
+    d.setOpen(false);
     window.__layoutBase=await newShellTab(${cwd},workAreaFor());
     window.__layoutCheck=${require('../visible-control.cjs')};
     return prior;
@@ -63,10 +63,10 @@ module.exports=async({ui,evaluate,command,assert,fixtures,sleep})=>{
   }finally{
     await evaluate(`(async()=>{
       const zoom=leaves().find(p=>p.dataset.maximized);if(zoom)toggleMaximizedPanel(zoom);
-      hermitAgentStrip.setEnabled(${prior[0]});hermitComposerDock.setOpen(${prior[1]});
+      hermitComposerDock.setOpen(${prior});
       await closePane(__layoutBase,{confirm:false});
       delete window.__layoutBase;delete window.__layoutCheck;delete window.__layoutPane;delete window.__layoutBefore;
     })()`);
-    if(ui.next)await command('Emulation.clearDeviceMetricsOverride',{});
+    await command('Emulation.clearDeviceMetricsOverride',{});
   }
 };

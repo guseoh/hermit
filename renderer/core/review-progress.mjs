@@ -58,17 +58,6 @@ export function diffMeterCounts(added = 0, removed = 0, slots = 5) {
   return { add: clampedAdd, del: clampedDel, rest: Math.max(0, slots - clampedAdd - clampedDel) };
 }
 
-// 실행 기록의 도구 하나(main/session-work.cjs)를 화면들이 함께 읽는 모양으로 바꾼다. ok는 기록이 알려 줄 때만 있다.
-export function toolActivity(tool) {
-  const done = tool.done !== false && Boolean(tool.done ?? tool.endedAt);
-  return {
-    id: tool.id ?? null, tool: tool.name || '도구', target: tool.target || tool.file || '', command: tool.command || '',
-    status: !done ? 'running' : tool.isError ? 'failed' : 'done', ok: done && typeof tool.isError === 'boolean' ? !tool.isError : undefined,
-    durationMs: done && Number.isFinite(tool.endedAt) && Number.isFinite(tool.startedAt) ? Math.max(0, tool.endedAt - tool.startedAt) : undefined,
-    at: tool.endedAt ?? tool.startedAt ?? null
-  };
-}
-
 export function activityRows(run, records, chatTurns = []) {
   const events = new Map();
   const upsert = (key, entry) => {

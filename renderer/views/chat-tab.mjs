@@ -214,5 +214,5 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   document.addEventListener('hermit-dag-change', () => {
     for (const chat of activeChats.values()) if (chat.isLead?.()) chat.refreshPlanCards();
   });
-  window.hermitAgentChat = { open: openAgentChatTab, openLead, chooseLead, activeChats, showRecentDialog: showRecentChatsDialog };
+  window.hermitAgentChat = { open: openAgentChatTab, openLead, chooseLead, activeChats };
 }

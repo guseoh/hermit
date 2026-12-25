@@ -2,16 +2,16 @@
 // 1) 일반 셸 열기 시 좌측 터미널 목록·카운트 즉시 동기화 & 기본 sharp-svg 아이콘(깨짐 방지)
 // 2) 드래그 우선 34px 타이틀바(중복 상단 탭 없음) & 32px 단일 탭바(+ 버튼 상시 유지, 탭 순서 키 이동)
 // 3) 우측 36px 상시 도크 레일(서랍 접힘 시에도 노출, 1클릭 열기·닫기) & Warp 원클릭 결과 복사 카드
-// 4) 라이싱 엔진, Compact Rail 3단계, Which-Key HUD, 2단 빠른 실행 피커, 레이아웃 모드 전환
-module.exports = async ({ ui, evaluate, waitFor, shot, assert }) => {
+// 4) 라이싱 엔진, 왼쪽 목록 띠 3단계, Which-Key HUD, 2단 빠른 실행 피커, 레이아웃 모드 전환
+module.exports = async ({ ui, evaluate, command, waitFor, shot, assert }) => {
   // 1) 기본 아이콘 팩(sharp-svg) + 중복 상단 탭 제거 확인 + 일반 셸 열기 즉시 동기화
   assert.equal(await evaluate('hermitRicing.get().iconPack'), 'sharp-svg');
   assert.equal(await evaluate('byId("window-tabs")'), null, '중복 상단 탭 스트립이 타이틀바에 없어야 한다');
   const beforeCount = await evaluate('panes.size');
   await evaluate('newShellTab().then(() => true)');
   await waitFor(() => evaluate('panes.size > ' + beforeCount), 'new shell pane opened');
-  // 머리줄 글자는 보기에 따라 '프로젝트 N'·'터미널 N'이라, 터미널 개수는 data-terminal-count로 본다.
-  await waitFor(() => evaluate('byId("terminal-count").dataset.terminalCount === String(terminalItems().length)'), 'sidebar count synced immediately');
+  await ui.showAll();
+  await waitFor(() => evaluate(`${ui.listEl}.querySelectorAll('[data-terminal-row]').length === terminalItems().length`), 'sidebar rows synced immediately');
 
   // 2) 탭 순서 키보드 이동(reorderWorkTab) 및 단일 탭에서도 + 버튼 표시 확인 + 실제 포인터 드래그 분할/병합
   await evaluate('newShellTab().then(() => true)');
@@ -92,11 +92,12 @@ module.exports = async ({ ui, evaluate, waitFor, shot, assert }) => {
     ['glow', 'powerline', 'ascii', 'mono']);
   await evaluate('hermitRicing.reset(); true');
 
-  // 5) Compact Rail 3단계 순환 후 복원
-  await evaluate('cycleSidebarRail(); true');
-  assert.equal(await evaluate('document.body.classList.contains("compact-workspaces-panel")'), true);
-  await evaluate('cycleSidebarRail(); cycleSidebarRail(); true');
-  assert.equal(await evaluate('!document.body.classList.contains("compact-workspaces-panel") && byId("workspaces-panel").dataset.collapsed === "false"'), true);
+  // 5) 접두 키 b: 펼침 → 48px 띠 → 접힘으로 돌고, 창 크기를 바꾸지 않아도 바로 바뀐다. 칸이 하나인 넓은 창에서 본다.
+  await command('Emulation.setDeviceMetricsOverride', { width: 1920, height: 900, deviceScaleFactor: 1, mobile: false });
+  const left = () => evaluate('document.body.dataset.left');
+  await waitFor(async () => await left() === 'open', '넓은 창에서 펴진 목록');
+  for (const want of ['rail', 'hidden', 'open', 'rail', 'hidden', 'open']) { await evaluate('cycleSidebarRail(); true'); assert.equal(await left(), want); }
+  await command('Emulation.clearDeviceMetricsOverride');
 
   // 6) Which-Key HUD & 2단 빠른 실행 피커
   await evaluate('hermitPrefix.toggleHelp(); true');
@@ -110,15 +111,15 @@ module.exports = async ({ ui, evaluate, waitFor, shot, assert }) => {
 
   // 7) 왼쪽 패널 Spaces 트리 + SVG 상태·도구 아이콘 + 상태바 Aa 퀵 줌(열림/닫힘·잘림 없음) + 전역 Esc 결과 선택 해제 + Broadcast + 설정 검색
   await ui.showLeft();
-  const [spaceHead, spaceButton] = ui.next ? ['#side-next .sn-card', '#side-next .sn-card .sn-head-main'] : ['#terminal-rows .space-group-head', '#terminal-rows .space-group-btn'];
+  const [spaceHead, spaceButton] = ['#side-next .sn-card', '#side-next .sn-card .sn-head-main'];
   const foldedNow = () => evaluate(`document.querySelector('${spaceHead}')?.dataset.folded ?? 'false'`);
-  assert.ok(await evaluate(`!!document.querySelector('${spaceHead}') && !!document.querySelector('${ui.next ? '#side-next .sn-card .sn-row' : '#terminal-rows .terminal-row[data-in-space=true]'}')`), 'Spaces 프로젝트 → 하위 터미널 트리 렌더링');
+  assert.ok(await evaluate(`!!document.querySelector('${spaceHead}') && !!document.querySelector('#side-next .sn-card .sn-row')`), 'Spaces 프로젝트 → 하위 터미널 트리 렌더링');
   await evaluate(`document.querySelector('${spaceButton}').click(); true`);
   await waitFor(async () => await foldedNow() === 'true', 'Space 클릭으로 접힘');
   await evaluate(`document.querySelector('${spaceButton}').click(); true`);
   await waitFor(async () => await foldedNow() === 'false', 'Space 재클릭으로 펼침');
 
-  assert.ok(await evaluate(`!!document.querySelector('${ui.list} .agent-tile svg') && !!document.querySelector('${ui.list} ${ui.next ? '.sn-when' : '.terminal-glyph'}')`), '왼쪽 패널 도구 SVG와 상태 슬롯 렌더링');
+  assert.ok(await evaluate(`!!document.querySelector('${ui.list} .agent-tile svg') && !!document.querySelector('${ui.list} .sn-when')`), '왼쪽 패널 도구 SVG와 상태 슬롯 렌더링');
   assert.ok(await evaluate('byId("zoom-control-button")?.textContent.startsWith("Aa ")'), '상태바 Aa 퀵 줌 칩 텍스트 유지');
   assert.equal(await evaluate('getComputedStyle(byId("zoom-control-popover")).display'), 'none', 'Aa 팝오버 닫힘 시 display:none');
   // Stage 1: 시스템 도구 팝오버(#status-system-button) 또는 직접 showPopover로 글자 크기 팝오버 열기
@@ -153,7 +154,7 @@ module.exports = async ({ ui, evaluate, waitFor, shot, assert }) => {
   assert.ok(await evaluate('!document.querySelector("[data-settings-pane=terminal]").hidden'), '설정 복합어 검색(글자 크기)이 터미널 탭 항목을 노출');
   await evaluate('byId("app-settings").close(); true');
 
-  // 7b) M2: 스마트 컴포저 열기·/프리셋 자동완성·대기열 적재 + 글로벌 승인 바 표시
+  // 7b) M2: 스마트 컴포저 열기·/프리셋 자동완성·대기열 적재 + 기다리는 일
   await evaluate('hermitComposerDock.setOpen(true); true');
   assert.equal(await evaluate('hermitComposerDock.isOpen() && !byId("composer-dock").hidden'), true, '스마트 컴포저 열림');
   await evaluate('byId("composer-input").value = "/rev"; byId("composer-input").selectionStart = byId("composer-input").selectionEnd = 4; byId("composer-input").dispatchEvent(new Event("input")); true');
@@ -162,33 +163,19 @@ module.exports = async ({ ui, evaluate, waitFor, shot, assert }) => {
   assert.ok(await evaluate('!document.querySelector(".composer-queue-bar").hidden && document.querySelector(".composer-queue-bar").textContent.includes("대기열 1")'), '컴포저 프롬프트 대기열 표시');
   await evaluate('hermitComposerDock.queue.clear(currentPane().id); hermitComposerDock.queue.setPaused(currentPane().id, false); hermitComposerDock.setOpen(false); true');
 
-  // Detection Manifest 기반 대기 알림: 사이드바가 열려 있으면 통합 Needs-you 배너에만 표시(중복 숨김), 접으면 글로벌 승인 바 자동 노출
-  // 앞에서 남은 실패가 있으면 띠는 그것을 계속 보인다. 대기가 풀리면 띠가 대기 전 내용으로 정확히 돌아가야 한다.
-  if (ui.next) {
-    // 새 화면: 왼쪽 '기다리는 일'에 오르고, 목록을 접어도 아래 상태줄 칩이 알린다. 위쪽 승인 바는 없다.
-    const id = await evaluate('currentPane().id');
-    const mine = () => evaluate(`(() => { document.querySelector('#side-next .sn-need-more[aria-expanded=false]')?.click(); return [document.querySelectorAll('#side-next .sn-need-row[data-kind=waiting][data-key*="${id}"]').length, byId('status-attention').hidden, byId('status-attention').textContent, byId('approval-dock').hidden]; })()`);
-    const before = await mine();
-    assert.equal(before[0], 0);
-    await evaluate('currentPane().detectedState = "waiting"; currentPane().detectedSummary = "Allow running npm test? (y/n)"; tasksSidebar(); hermitApprovalDock.sync(); true');
-    const during = await mine();
-    assert.deepEqual([during[0], during[1], during[3]], [1, false, true], JSON.stringify(during));
-    await evaluate('toggleSidebar("workspaces-panel", true); hermitApprovalDock.sync(); true');
-    assert.deepEqual((await mine()).slice(1), during.slice(1), '목록을 접어도 상태줄 칩은 그대로다');
-    await evaluate('toggleSidebar("workspaces-panel", false); currentPane().detectedState = undefined; currentPane().detectedSummary = ""; tasksSidebar(); true');
-    assert.deepEqual(await mine(), before, '대기가 풀리면 빠진다');
-  } else {
-  const attentionNow = () => evaluate('JSON.stringify([byId("sidebar-attention-box").hidden, byId("sidebar-attention-box").textContent])');
-  await evaluate('tasksSidebar(); true');
-  const attentionBefore = await attentionNow();
-  await evaluate('currentPane().detectedState = "waiting"; currentPane().detectedSummary = "Allow running npm test? (y/n)"; tasksSidebar(); hermitApprovalDock.sync(); true');
-  assert.equal(await evaluate('!byId("sidebar-attention-box").hidden && byId("approval-dock").hidden'), true, '사이드바 열림 시 통합 Needs-you만 노출');
-  await evaluate('toggleSidebar("workspaces-panel", true); hermitApprovalDock.sync(); true');
-  assert.ok(await evaluate('!byId("approval-dock").hidden && byId("approval-dock").textContent.includes("Allow running npm test?")'), '사이드바 접힘 시 글로벌 원클릭 승인 바 표시');
-  await evaluate('currentPane().detectedState = undefined; currentPane().detectedSummary = ""; tasksSidebar(); hermitApprovalDock.sync(); toggleSidebar("workspaces-panel", false); true');
-  assert.equal(await evaluate('byId("approval-dock").hidden'), true, 'waiting 해제 시 승인 바 숨김');
-  assert.equal(await attentionNow(), attentionBefore, 'waiting 해제 시 Needs-you에서 대기가 빠짐');
-  }
+  // Detection Manifest 기반 대기 알림: 왼쪽 '기다리는 일'에 오르고, 목록을 접어도 아래 상태줄 칩이 알린다.
+  // 앞에서 남은 실패가 있으면 칩은 그것을 계속 보인다. 대기가 풀리면 대기 전 내용으로 정확히 돌아가야 한다.
+  const id = await evaluate('currentPane().id');
+  const mine = () => evaluate(`(() => { document.querySelector('#side-next .sn-need-more[aria-expanded=false]')?.click(); return [document.querySelectorAll('#side-next .sn-need-row[data-kind=waiting][data-key*="${id}"]').length, byId('status-attention').hidden, byId('status-attention').textContent]; })()`);
+  const before = await mine();
+  assert.equal(before[0], 0);
+  await evaluate('currentPane().detectedState = "waiting"; currentPane().detectedSummary = "Allow running npm test? (y/n)"; tasksSidebar(); true');
+  const during = await mine();
+  assert.deepEqual(during.slice(0, 2), [1, false], JSON.stringify(during));
+  await evaluate('toggleSidebar("workspaces-panel", true); true');
+  assert.deepEqual((await mine()).slice(1), during.slice(1), '목록을 접어도 상태줄 칩은 그대로다');
+  await evaluate('toggleSidebar("workspaces-panel", false); currentPane().detectedState = undefined; currentPane().detectedSummary = ""; tasksSidebar(); true');
+  assert.deepEqual(await mine(), before, '대기가 풀리면 빠진다');
 
   // 7c) M3: Orca 스타일 네이티브 채팅 UI 탭 생성 + 마크다운·도구 호출 렌더링 + [터미널로 전환] 버튼 확인
   await evaluate(`(() => {

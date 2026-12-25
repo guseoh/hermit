@@ -50,14 +50,12 @@ test('B2 키힌트: 상태줄 사용량 파일은 건드리지 않고 시스템 
   assert.match(css, /#agent-usage\[data-squeeze~="tight"\] \.status-keyhints \{ display: none; \}/);
 });
 
-test('B1 패인 선: 승인 대기·실패만, 정적(애니메이션 없음), 포커스 선보다 앞선다', () => {
-  const css = read('renderer/styles/ricing.css');
-  const block = css.slice(css.indexOf('.workspace-panel[data-attention]::before'), css.indexOf('/* 터미널 불투명도'));
-  assert.match(block, /height: 2px;/);
-  assert.match(block, /\[data-attention="waiting"\]::before[^{]*\{\s*background: var\(--state-waiting\);/);
-  assert.match(block, /\[data-attention="failed"\]::before[^{]*\{\s*background: var\(--state-failed\);/);
-  assert.doesNotMatch(block, /animation/);
-  assert.match(block, /\.workspace-split \.workspace-panel\[data-focused="true"\]\[data-attention="waiting"\]::before/);
+test('B1 패인 선: 답할 일(승인·입력 대기)과 실패만, 정적(애니메이션 없음)이고 패널 머리 위 2px이다', () => {
+  const lines = read('renderer/styles/next-pane.css').split('\n').filter(line => /^\.pane-head(:is\()?\[data-kind=/.test(line) && line.includes('box-shadow'));
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /^\.pane-head:is\(\[data-kind=approval\], \[data-kind=input\]\) \{[^}]*box-shadow: inset 0 2px 0 var\(--state-waiting\);/);
+  assert.match(lines[1], /^\.pane-head\[data-kind=failed\] \{[^}]*box-shadow: inset 0 2px 0 var\(--state-failed\);/);
+  assert.doesNotMatch(lines.join('\n'), /animation/);
   const panels = read('panels.js');
   assert.match(panels, /state === 'waiting' \|\| state === 'failed' \? state : ''/);
 });

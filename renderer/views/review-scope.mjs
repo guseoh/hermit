@@ -88,8 +88,6 @@ function setup() {
   let epoch = 0;
 
   const toolbar = document.querySelector('#changes-view .changes-toolbar');
-  const bar = document.createElement('div');
-  bar.className = 'review-scope-bar';
   const modes = document.createElement('select');
   modes.className = 'review-scope-select';
   modes.id = 'review-scope';
@@ -139,17 +137,11 @@ function setup() {
   const info = document.createElement('div');
   info.id = 'review-scope-info';
   info.className = 'review-scope-info';
-  bar.append(modes, progress, pending);
-  toolbar.after(bar, compareBar, info);
-  // 새 화면: 범위·검토 수·줄 수를 한 줄로 합친다(설계 H-4). 이전 화면이면 두 줄로 돌려놓는다.
-  function placeControls() {
-    const next = window.hermitUi?.isNext();
-    if (next) { toolbar.prepend(modes); toolbar.querySelector('#git-branch').after(progress); toolbar.querySelector('#refresh-git').before(pending); }
-    else bar.append(modes, progress, pending);
-    bar.hidden = Boolean(next);
-  }
-  placeControls();
-  document.addEventListener('hermit-ui-change', placeControls);
+  toolbar.after(compareBar, info);
+  // 범위·검토 수·줄 수를 한 줄에 둔다(설계 H-4).
+  toolbar.prepend(modes);
+  toolbar.querySelector('#git-branch').after(progress);
+  toolbar.querySelector('#refresh-git').before(pending);
 
   function syncControls() {
     modes.value = scope;

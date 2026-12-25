@@ -61,7 +61,7 @@ test('강조색과 상태색은 다른 축: 강조선 토큰이 작업 중 파�
   assert.match(read('renderer/styles/chat-tab.css'), /data-state="working"\] \.chat-work-state-ico \{ color: var\(--state-working\)/);
   // 선택·포커스는 강조색을 쓴다.
   assert.match(read('renderer/styles/primitives.css'), /:focus-visible \{\s*outline: 2px solid var\(--accent-line\)/);
-  assert.match(read('renderer/styles/shell.css'), /\.workspace-panel \.pane-tabs \.work-tab\[data-active=true\] \{[^}]*inset 0 -2px 0 var\(--accent-line\)/);
+  assert.match(read('renderer/styles/next-pane.css'), /\.workspace-split \.workspace-panel\[data-focused=true\] > \.pane-head \{ border-bottom-color: var\(--accent-line\); \}/);
   // v2 결정: 강조색은 포커스 표시에만. 채팅 전송 단추는 확정 색(--primary)을 쓴다.
   assert.match(read('renderer/styles/workspace.css'), /\.composer-send-btn \{[^}]*background: var\(--primary\)/);
 });

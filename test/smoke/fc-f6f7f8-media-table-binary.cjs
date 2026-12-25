@@ -92,7 +92,7 @@ module.exports = async ({ evaluate, command, waitFor, shot, assert, fs, path, fi
   assert.equal(await evaluate(`${current}.host.querySelectorAll('.csv-table tbody tr').length`), 5000);
   assert.equal(await evaluate(`getComputedStyle(${current}.host.querySelector('.csv-table thead th')).position`), 'sticky');
   // 열 폭 끌기(실제 마우스): 둘째 열을 60px 넓힌다.
-  // 새 화면에서 앞 시나리오가 연 오른쪽 패널이 칸 위에 겹쳐 있으면 마우스가 표에 닿지 않는다. 닫고 잰다.
+  // 앞 시나리오가 연 오른쪽 패널이 칸 위에 겹쳐 있으면 마우스가 표에 닿지 않는다. 닫고 잰다.
   await evaluate('window.closePanelOverlay?.(); 0');
   const [from, width] = await evaluate(`(() => { const th = ${current}.host.querySelectorAll('.csv-table thead th')[2]; const scroll = th.closest('.table-scroll'); scroll.scrollTop = 0; scroll.scrollLeft = Math.max(0, th.offsetLeft + th.offsetWidth - scroll.clientWidth + 100); const r = th.querySelector('.csv-col-resize').getBoundingClientRect(); const box = scroll.getBoundingClientRect(); if (r.right > box.right || r.left < box.left) throw new Error('handle not visible'); return [[r.left + r.width / 2, r.top + r.height / 2], th.getBoundingClientRect().width]; })()`);
   assert.equal(await evaluate(`document.elementFromPoint(${from[0]}, ${from[1]})?.className`), 'csv-col-resize', '손잡이가 다른 것에 가려지지 않는다');

@@ -1,10 +1,8 @@
-// 6단계 지난 대화: Claude Code·Codex가 남긴 대화 기록을 찾아 읽는 탭 하나. 왼쪽은 대화 목록, 오른쪽은 고른 대화다.
+// 지난 대화를 읽는 자리: Claude Code·Codex가 남긴 대화 기록 하나를 보인다. 목록은 기록 한 화면(records.mjs)이 맡는다.
 // 기록은 읽기만 한다(main/transcripts.cjs). 이어서 열기는 원래 폴더에서 그 CLI의 대화 재개로 새 터미널을 띄운다.
 // 긴 대화는 수천 항목이라 보이는 줄만 만든다(core/virtual-list.mjs).
-// 배치 저장에 남기지 않는 임시 탭이다(describeWorkTab이 null).
 import { computeVirtualWindow } from '../core/virtual-list.mjs';
-import { filterConversations, foldItems, findMatches, folderLabel } from '../core/transcript-rules.mjs';
-import { relativeAge } from '../core/issue-rules.mjs';
+import { foldItems, findMatches, folderLabel } from '../core/transcript-rules.mjs';
 
 const AGENTS = { claude: 'Claude Code', codex: 'Codex' };
 const element = (tag, className, text) => {
@@ -81,39 +79,10 @@ export function virtualRows({ scroller, estimate, render, keyOf, onRender = () =
   };
 }
 
-let view = null;
+// area()는 이어서 열 칸이다.
+export function createReader({ area }) {
+  const state = { current: null, items: [], open: new Set(), matches: [], match: -1, request: 0 };
 
-// embedded: 기록 한 화면(records.mjs)에 대화를 읽는 자리만 내준다. area()는 이어서 열 칸이다.
-export const createReader = ({ area }) => createView(null, area);
-function createView(area, embedded = null) {
-  const host = element('section', 'work-document transcripts');
-  host.setAttribute('aria-label', '지난 대화');
-  const state = { all: [], shown: [], provider: '', folder: null, query: '', current: null, items: [], open: new Set(), matches: [], match: -1, request: 0, loading: false };
-
-  // ── 왼쪽: 목록 ──
-  const side = element('div', 'transcripts-side');
-  const search = element('input', 'transcripts-search');
-  search.type = 'search'; search.placeholder = '제목·첫 질문·폴더 검색'; search.spellcheck = false;
-  search.setAttribute('aria-label', '지난 대화 검색');
-  const filters = element('div', 'transcripts-filters');
-  const kinds = element('div', 'segmented');
-  kinds.setAttribute('role', 'group'); kinds.setAttribute('aria-label', '에이전트');
-  for (const [value, label] of [['', '전체'], ['claude', 'Claude'], ['codex', 'Codex']]) {
-    const choice = button(label, () => { state.provider = value; applyFilter(); });
-    choice.dataset.provider = value;
-    kinds.append(choice);
-  }
-  const folderToggle = button('', () => { state.folder = state.folder ? null : state.offer; applyFilter(); });
-  folderToggle.className = 'ghost transcripts-folder';
-  const refresh = iconButton('refresh', '목록 새로 읽기', () => load());
-  filters.append(kinds, folderToggle, refresh);
-  const listScroll = element('div', 'transcripts-list');
-  listScroll.tabIndex = 0; listScroll.setAttribute('role', 'listbox'); listScroll.setAttribute('aria-label', '대화 목록');
-  const count = element('p', 'transcripts-count');
-  count.setAttribute('role', 'status');
-  side.append(search, filters, count, listScroll);
-
-  // ── 오른쪽: 대화 ──
   const main = element('div', 'transcripts-main');
   const header = element('header', 'transcripts-header');
   const heading = element('div', 'transcripts-heading');
@@ -134,62 +103,12 @@ function createView(area, embedded = null) {
   const note = element('div', 'transcripts-note');
   note.setAttribute('role', 'status');
   main.append(header, note, reader);
-  host.append(side, main);
 
-  const rows = virtualRows({ scroller: listScroll, estimate: () => 48, keyOf: item => item.provider + item.id, render: listRow });
   const messages = virtualRows({ scroller: reader, estimate: estimateItem, keyOf: (_, index) => index, render: messageRow, onRender: highlight });
-
-  function listRow(item) {
-    const row = element('div', 'transcripts-row');
-    row.setAttribute('role', 'option');
-    row.dataset.id = item.id;
-    row.setAttribute('aria-selected', String(isCurrent(item)));
-    const text = element('div', 'transcripts-row-text');
-    const name = element('span', 'transcripts-row-title', item.title);
-    name.title = item.prompt && item.prompt !== item.title ? item.title + '\n' + item.prompt : item.title;
-    const detail = element('small', '', [relativeAge(item.updatedAt), folderLabel(item.cwd)].filter(Boolean).join(' · '));
-    detail.title = item.cwd;
-    text.append(name, detail);
-    row.append(agentMark(item.provider), text);
-    row.onclick = () => openConversation(item);
-    return row;
-  }
-  const isCurrent = item => state.current?.id === item.id && state.current.provider === item.provider;
-
-  function applyFilter() {
-    const here = selectedFolder();
-    state.offer = here;
-    state.shown = filterConversations(state.all, { provider: state.provider, folder: state.folder, query: state.query });
-    for (const choice of kinds.children) choice.setAttribute('aria-pressed', String(choice.dataset.provider === state.provider));
-    folderToggle.hidden = !here && !state.folder;
-    folderToggle.textContent = state.folder ? folderLabel(state.folder) + '만' : '이 프로젝트만';
-    folderToggle.title = state.folder || here || '';
-    folderToggle.setAttribute('aria-pressed', String(!!state.folder));
-    count.textContent = state.loading && !state.all.length ? '대화 기록을 읽는 중…'
-      : !state.all.length ? '대화 기록이 없습니다. 터미널에서 Claude Code나 Codex를 쓰면 여기에 나타납니다.'
-      : !state.shown.length ? '조건에 맞는 대화가 없습니다.' : state.shown.length.toLocaleString() + '개';
-    listScroll.scrollTop = 0;
-    rows.set(state.shown);
-  }
-
-  async function load() {
-    if (state.loading) return;
-    state.loading = true; refresh.disabled = true;
-    applyFilter();
-    try { state.all = await api.transcriptList(); }
-    catch (error) { report(error); }
-    finally { state.loading = false; refresh.disabled = false; }
-    if (host.isConnected) applyFilter();
-  }
-
-  function markCurrent() {
-    for (const row of rows.nodes().values()) row.setAttribute('aria-selected', String(isCurrent({ id: row.dataset.id, provider: state.shown[row.dataset.index]?.provider })));
-  }
 
   async function openConversation(item) {
     const request = ++state.request;
     state.current = item;
-    markCurrent();
     header.hidden = false;
     title.textContent = item.title; title.title = item.title;
     meta.textContent = [AGENTS[item.provider], folderLabel(item.cwd), clock(item.updatedAt)].filter(Boolean).join(' · ');
@@ -302,20 +221,10 @@ function createView(area, embedded = null) {
     const running = [...panes.values()].find(pane => !pane.exited && [pane.session?.id, pane.tab?.task?.sessionId, pane.tab?.task?.threadId, window.hermitSessions?.get?.(pane.id)?.sessionId].includes(item.id));
     if (running) { selectTab(running.tab, false); selectPane(running, true); toast('이미 열려 있는 대화라 그 터미널로 옮겼습니다.', { kind: 'info', timeout: 2500 }); return; }
     resume.disabled = true;
-    try { await openWorkspace(item.cwd, item.provider, { id: item.id }, localStorage.getItem('agent-exe-' + item.provider) || undefined, embedded?.() ?? tab.workArea ?? workAreaFor()); }
+    try { await openWorkspace(item.cwd, item.provider, { id: item.id }, localStorage.getItem('agent-exe-' + item.provider) || undefined, area()); }
     finally { resume.disabled = false; }
   }
 
-  let typing = 0;
-  search.oninput = () => { clearTimeout(typing); typing = setTimeout(() => { state.query = search.value; applyFilter(); }, 120); };
-  listScroll.onkeydown = search.onkeydown = event => {
-    if (event.isComposing || !['ArrowDown', 'ArrowUp'].includes(event.key) || !state.shown.length) return;
-    event.preventDefault();
-    const at = state.shown.findIndex(isCurrent), next = Math.max(0, Math.min(state.shown.length - 1, at + (event.key === 'ArrowDown' ? 1 : -1)));
-    if (next === at) return;
-    rows.reveal(next);
-    openConversation(state.shown[next]);
-  };
   let finding = 0;
   findInput.oninput = () => { clearTimeout(finding); finding = setTimeout(runFind, 150); };
   findInput.onkeydown = event => {
@@ -323,30 +232,10 @@ function createView(area, embedded = null) {
     if (event.key === 'Enter') { event.preventDefault(); clearTimeout(finding); if (state.matches.length) step(event.shiftKey ? 1 : -1); else runFind(); }
     else if (event.key === 'Escape' && findInput.value) { event.preventDefault(); event.stopPropagation(); findInput.value = ''; runFind(); reader.focus(); }
   };
-  (embedded ? main : host).addEventListener('keydown', event => {
+  main.addEventListener('keydown', event => {
     if (event.ctrlKey && !event.shiftKey && !event.altKey && event.code === 'KeyF' && state.current) { event.preventDefault(); event.stopPropagation(); findInput.focus(); findInput.select(); }
   }, true);
 
-  const tab = { name: '지난 대화', icon: 'message-square', host, transcripts: true, focusEditor: () => search.focus(),
-    onShow: () => { rows.draw(); messages.draw(); },
-    onClose: () => { rows.dispose(); messages.dispose(); clearTimeout(typing); clearTimeout(finding); CSS.highlights.delete('transcript-find'); CSS.highlights.delete('transcript-find-current'); view = null; } };
   header.hidden = true;
-  note.textContent = '왼쪽에서 대화를 고르세요.';
-  if (embedded) return { main, state, openConversation, onShow: () => messages.draw(), dispose: () => { rows.dispose(); messages.dispose(); clearTimeout(finding); CSS.highlights.delete('transcript-find'); CSS.highlights.delete('transcript-find-current'); } };
-  attachWorkAreaTab(tab, area, true);
-  return { tab, state, load, applyFilter, openConversation, step, resume: resumeCurrent };
+  return { main, state, openConversation, onShow: () => messages.draw(), dispose: () => { messages.dispose(); clearTimeout(finding); CSS.highlights.delete('transcript-find'); CSS.highlights.delete('transcript-find-current'); } };
 }
-
-// 지금 고른 터미널의 폴더(검토 패널과 같은 기준).
-const selectedFolder = () => reviewCwd() || null;
-
-function openTranscripts({ folder = null, provider = '' } = {}) {
-  view ??= createView(workAreaFor());
-  if (folder) view.state.folder = folder;
-  if (provider) view.state.provider = provider;
-  activateWorkAreaTab(view.tab);
-  view.load();
-  return view;
-}
-
-window.hermitTranscripts = { open: openTranscripts, get view() { return view; } };

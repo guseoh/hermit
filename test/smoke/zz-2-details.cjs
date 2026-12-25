@@ -1,12 +1,12 @@
 // 2단계 화면 항목(재설계 6.7·6.8): 이름이 다음 동작을 말하고, 탭은 요청으로 부르고, 320px 검토 패널에서도 찾기와 탭이 제자리에 있다.
 module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtures }) => {
-  const was = await evaluate('hermitUi.get()'), before = await evaluate('[...tabs.keys()]');
+  const before = await evaluate('[...tabs.keys()]');
   const cwd = JSON.stringify(fixtures[1].cwd);
   const size = (width, height) => command('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
   const saved = await evaluate(`localStorage.getItem('hermit-next-width-right')`);
   try {
     await size(1600, 900);
-    await evaluate(`document.documentElement.style.setProperty('--caption-w', '138px'); hermitUi.set('next'); 0`);
+    await evaluate(`document.documentElement.style.setProperty('--caption-w', '138px'); 0`);
     const id = JSON.stringify(await evaluate(`newShellTab(${cwd}).then(pane => pane.id)`));
     await waitFor(() => evaluate(`!!panes.get(${id}).shellReady`), 'shell');
 
@@ -97,7 +97,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
       for (const tab of allWorkAreaTabs().filter(tab => tab.icon === 'note')) removeWorkAreaTab(tab);
       for (const tab of [...tabs.values()].filter(tab => !${JSON.stringify(before)}.includes(tab.id))) await closeTab(tab, { confirm: false });
       const width = ${JSON.stringify(saved)}; if (width === null) localStorage.removeItem('hermit-next-width-right'); else localStorage.setItem('hermit-next-width-right', width);
-      document.documentElement.style.removeProperty('--results-custom'); document.documentElement.style.removeProperty('--caption-w'); hermitUi.set(${JSON.stringify(was)}); return 0; })()`);
+      document.documentElement.style.removeProperty('--results-custom'); document.documentElement.style.removeProperty('--caption-w'); return 0; })()`);
     await command('Emulation.clearDeviceMetricsOverride');
   }
 };

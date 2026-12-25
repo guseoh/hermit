@@ -1,4 +1,4 @@
-// 새 화면의 메뉴 정의 한 곳(설계 H-6). 패널 ⋯, 탭 우클릭, 왼쪽 줄 우클릭이 같은 조각으로 만들어진다.
+// 메뉴 정의 한 곳(설계 H-6). 패널 ⋯, 탭 우클릭, 왼쪽 줄 우클릭이 같은 조각으로 만들어진다.
 // 항목은 [이름, 동작 또는 하위 목록, 선택]. 선택은 참(끔) 또는 { disabled, key(단축키 동작 ID), danger }. null은 구분선.
 const keep = entries => entries.filter(entry => entry !== undefined && entry !== false);
 const copied = text => toast(text, { kind: 'info', timeout: 2000 });
@@ -39,7 +39,7 @@ function newTabMenu(area, cwd, trigger) {
   const profiles = window.hermitProfiles?.list().filter(profile => profile.available !== false) ?? [];
   const entry = profile => [profile.name, () => openProfileTerminal(cwd || areaFolder(area), profile.id, area)];
   return ['이 칸에 새 탭', [...profiles.filter(profile => !profile.agent).map(entry), null, ...profiles.filter(profile => profile.agent).map(entry), null,
-    ['다른 종류 고르기…', () => openNewTabMenu(trigger, area.panel)]]];
+    ['다른 종류 고르기…', () => openNewTabMenu(area.panel)]]];
 }
 
 function layoutMenu(area, cwd) {
@@ -169,10 +169,10 @@ export function rowEntries(item, labelElement) {
     ['이름 바꾸기', () => editInline(labelElement, name => (task ? renameTask(task, name) : renameTab(tab, name))), { hint: 'F2' }],
     pane && window.hermitPeek && ['미리보기', () => window.hermitPeek.open(item, labelElement?.closest('.sn-row')?.querySelector('.sn-row-main')), { hint: 'Space' }],
     pane && window.hermitReviewScope?.showRun && ['이 실행의 변경 보기', () => window.hermitReviewScope.showRun(pane, task)],
-    // 이 터미널이 띄운 로컬 서버. 새 화면의 줄에는 포트 표시가 없어 메뉴에서 연다.
+    // 이 터미널이 띄운 로컬 서버. 줄에는 포트 표시가 없어 메뉴에서 연다.
     ...(pane ? window.hermitPortBanner?.listForPane(pane) ?? [] : []).map(entry => ['포트 ' + entry.port + ' 미리보기', () => window.hermitPortBanner.openPreview(pane, entry)]),
     task && ['에이전트 다시 열기', () => reopenTaskSession(task)],
-    !item.isChat && item.agent !== 'shell' && window.hermitUi?.isNext() && [window.hermitSidePanel.broadcast.picked().includes(item.id) ? '여러 작업에 보내기에서 빼기' : '여러 작업에 보내기에 넣기', () => window.hermitSidePanel.broadcast.toggle(item.id), { hint: 'Ctrl+누르기' }],
+    !item.isChat && item.agent !== 'shell' && [window.hermitSidePanel.broadcast.picked().includes(item.id) ? '여러 작업에 보내기에서 빼기' : '여러 작업에 보내기에 넣기', () => window.hermitSidePanel.broadcast.toggle(item.id), { hint: 'Ctrl+누르기' }],
     null,
     ...(task || hermitAgents.isAgent(agentOf(pane)) ? [flow.handoff, flow.queue, flow.review, flow.history, null] : []),
     task?.compareGroup && ['결과 비교…', () => openCompare(task)],

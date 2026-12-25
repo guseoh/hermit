@@ -4,7 +4,6 @@ const { setupFakeAgent } = require('../fake-agent.cjs');
 
 module.exports = async ({ evaluate, waitFor, sleep, assert, shot, profile, fixtures }) => {
   const q = JSON.stringify, cwd = q(fixtures[0].cwd), open = [];
-  const was = await evaluate('hermitUi.get()');
   const start = async (tool, config) => {
     const fake = setupFakeAgent(profile, 'fake-signal-' + tool);
     fake.config(config).reset();
@@ -73,15 +72,13 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, shot, profile, fixtu
       assert.ok(['done', 'idle'].includes(end.state), q(end));
     }
 
-    // 3) 관제가 같은 이름으로 센다(새 화면).
-    if (was === 'next') {
-      const more = await start('claude', { workMs: 6000, signals: [[200, 'working'], [600, 'blocked:auth']] });
-      await ask(more.id, '로그인 확인');
-      await until(more.id, '로그인 필요', 'auth wait');
-      await evaluate(`hermitControl.open({ view: 'status' }); 0`);
-      await waitFor(() => evaluate(`document.querySelector('.ct-count[data-state=waiting]') !== null`), 'control counts waiting', 10000);
-      await shot('9f-signal-control');
-    }
+    // 3) 관제가 같은 이름으로 센다.
+    const more = await start('claude', { workMs: 6000, signals: [[200, 'working'], [600, 'blocked:auth']] });
+    await ask(more.id, '로그인 확인');
+    await until(more.id, '로그인 필요', 'auth wait');
+    await evaluate(`hermitControl.open({ view: 'status' }); 0`);
+    await waitFor(() => evaluate(`document.querySelector('.ct-count[data-state=waiting]') !== null`), 'control counts waiting', 10000);
+    await shot('9f-signal-control');
   } finally {
     for (const id of open) await evaluate(`(() => { const p = panes.get(${q(id)}); return p ? closeTab(p.tab, { confirm: false }).then(() => 0) : 0; })()`).catch(() => {});
   }

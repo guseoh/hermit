@@ -1,5 +1,5 @@
-// 기록 한 화면(설계 G-11, 새 화면): 닫은 작업·요청·대화·변경·알림을 한 목록에서 찾고 오른쪽에서 읽는다.
-// 대화를 읽는 자리는 지난 대화(transcripts.mjs)의 것을 그대로 쓴다. 옛 입구 여덟은 알맞은 거르기로 여기를 연다.
+// 기록 한 화면(설계 G-11): 닫은 작업·요청·대화·변경·알림을 한 목록에서 찾고 오른쪽에서 읽는다.
+// 대화를 읽는 자리는 지난 대화(transcripts.mjs)의 것을 쓴다. 최근 알림·지난 대화·변경 이력 명령은 알맞은 거르기로 여기를 연다.
 /* global workAreaFor, attachWorkAreaTab, activateWorkAreaTab, panelTree, setPanelIcon, tasks, closedTasks, chooseTask, button, panes, selectTab, showContextMenu, agentMark, reviewCwd, liveRuns, openHandoff, loadToolSettings, runProfilesKey, terminalFolderKey, persist */
 import { el } from '../ui/morph.mjs';
 import { buildRecords, countKinds, filterRecords, normalizeRecordKind, recordKinds, recordWhere, withDays } from '../core/records-model.mjs';
@@ -27,7 +27,8 @@ function createView(area) {
   const side = el('div', { class: 'rc-side' }, el('div', { class: 'rc-find' }, search, refresh), kinds, kindPick, chips, count, list);
   const detail = el('div', { class: 'rc-detail' });
   const reader = createReader({ area: () => tab.workArea ?? workAreaFor() });
-  const back = lineBtn('목록으로', () => { state.open = false; host.dataset.open = 'false'; list.focus(); });
+  const toList = () => { state.open = false; host.dataset.open = 'false'; };
+  const back = lineBtn('목록으로', () => { toList(); list.focus(); });
   back.classList.add('rc-back');
   const main = el('div', { class: 'rc-main' }, back, detail, reader.main);
   const host = el('section', { class: 'work-document records', 'aria-label': '기록', data: { open: 'false' } }, el('div', { class: 'rc-body' }, side, main));
@@ -189,7 +190,7 @@ function createView(area) {
   detail.append(hint());
   reader.main.hidden = true;
   attachWorkAreaTab(tab, area, true);
-  return { tab, state, load, apply, show, search, reader };
+  return { tab, state, load, apply, show, toList, search, reader };
 }
 
 function open({ kind, query, folder, provider, taskId = null, area = workAreaFor() } = {}) {
@@ -197,23 +198,10 @@ function open({ kind, query, folder, provider, taskId = null, area = workAreaFor
   const { state } = view;
   Object.assign(state, { kind: kind ? normalizeRecordKind(kind) : state.kind, taskId, folder: folder ?? (taskId ? null : state.folder), agent: provider ?? state.agent });
   if (query != null) { state.query = query; view.search.value = query; }
+  // 무엇을 볼지 정해서 열었으면 목록부터 보인다(좁은 칸에서는 펼쳐 둔 기록이 목록을 가린다).
+  if (kind || query != null || folder || taskId) view.toList();
   activateWorkAreaTab(view.tab);
   view.load();
   return view;
 }
 window.hermitRecords = { open, get view() { return view && panelTree.contains(view.tab.host) ? view : null; } };
-
-// 옛 입구를 새 화면에서만 알맞은 거르기로 돌린다(이전 화면은 지금대로).
-const route = (holder, name, options) => {
-  const before = holder?.[name];
-  if (!before) return;
-  holder[name] = (...args) => (window.hermitUi?.isNext() ? open(options(...args)) : before.apply(holder, args));
-};
-window.addEventListener('load', () => {
-  route(window, 'showRecentNotices', () => ({ kind: 'notice' }));
-  route(window, 'showRequestHistory', target => ({ kind: 'change', taskId: target?.id ?? null }));
-  route(window.hermitTranscripts, 'open', ({ folder, provider } = {}) => ({ kind: 'talk', folder, provider }));
-  route(window.hermitAgentChat, 'showRecentDialog', () => ({ kind: 'talk' }));
-  route(window.hermitAgentTurns, 'showTurnHistory', target => ({ kind: 'change', taskId: (target ?? window.actionTask?.())?.id ?? null }));
-});
-document.addEventListener('hermit-ui-change', () => { if (view && !window.hermitUi.isNext()) { const { tab } = view; tab.onClose(); window.removeWorkAreaTab(tab); } });

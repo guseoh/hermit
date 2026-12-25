@@ -22,7 +22,8 @@ module.exports = async ({ evaluate, waitFor, shot, assert, sleep }) => {
   const rgb = opts.accent.match(/[0-9a-f]{2}/gi).map(h => parseInt(h, 16)).join(';');
   const prompt = await evaluate(`(() => { const t = panes.get(${JSON.stringify(id)}).terminal; const b = t.buffer.active;
     for (let y = 0; y < b.length; y++) { const line = b.getLine(y); if (!line) continue; const text = line.translateToString(true);
-      if (text.includes('❯')) { const c = b.getLine(y - 1)?.getCell(0); return { text: b.getLine(y - 1)?.translateToString(true), rgb: c ? c.getFgColor() : -1, mode: c?.isFgRGB() }; } }
+      if (text.includes('❯')) { let top = y - 1; while (b.getLine(top)?.isWrapped) top--; // 좁으면 경로 줄이 넘어간다. 첫 줄의 첫 칸이 경로다
+        const c = b.getLine(top)?.getCell(0); return { text: b.getLine(top)?.translateToString(true), rgb: c ? c.getFgColor() : -1, mode: c?.isFgRGB() }; } }
     return null; })()`);
   assert.ok(prompt, '프롬프트 화살표 줄이 있어야 한다');
   const expected = rgb.split(';').map(Number).reduce((n, v) => n * 256 + v, 0);

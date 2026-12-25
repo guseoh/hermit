@@ -1,24 +1,6 @@
 /* 지난 대화 탭(transcripts.mjs): 왼쪽 목록, 오른쪽 대화. */
 .transcripts { display: grid; grid-template-columns: clamp(160px, 32%, 300px) minmax(0, 1fr); min-height: 0; overflow: hidden; }
-.transcripts-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--border); background: var(--card); }
-.transcripts-search { flex: none; margin: 8px 8px 0; width: auto; min-height: 28px; height: 28px; padding: 0 8px; font-size: var(--text-xs); }
-.transcripts-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 8px 0; }
-.transcripts-filters .segmented { margin: 0; }
-.transcripts-filters .segmented button { padding: 0 8px; }
-.transcripts-filters > .icon-button { min-width: 24px; height: 24px; min-height: 24px; padding: 0; margin-left: auto; }
-.transcripts-folder { min-height: 24px; max-width: 100%; padding: 0 8px; font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); }
-.transcripts-folder[aria-pressed=true] { background: var(--accent); color: var(--foreground); }
-.transcripts-count { flex: none; margin: 0; padding: 6px 12px 4px; color: var(--muted-foreground); font-size: var(--text-2xs); }
-.transcripts-list { flex: 1; min-height: 0; overflow: auto; overflow-anchor: none; padding: 0 4px 8px; }
-.transcripts-row { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 8px; border-radius: var(--radius-sm); cursor: pointer; }
-.transcripts-row:hover { background: color-mix(in srgb, var(--accent) 50%, transparent); }
-.transcripts-row[aria-selected=true] { background: var(--accent); }
-.transcripts-row .agent-mark { flex: none; width: 16px; height: 16px; }
-.transcripts-row-text { display: grid; gap: 2px; min-width: 0; }
-.transcripts-row-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.transcripts-row-title { font-size: var(--text-xs); }
-.transcripts-row-text small { color: var(--muted-foreground); font-size: var(--text-2xs); }
-.transcripts-list:focus-visible, .transcripts-reader:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.transcripts-reader:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 
 .transcripts-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--canvas); }
 .transcripts-header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 10px 6px 16px; border-bottom: 1px solid var(--border); }

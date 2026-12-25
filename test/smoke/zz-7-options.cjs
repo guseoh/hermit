@@ -3,11 +3,11 @@ const { setupFakeAgent } = require('../fake-agent.cjs');
 
 module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fs, path, profile, fixtures }) => {
   const fake = setupFakeAgent(profile, 'zz7-agent'), q = JSON.stringify, cwd = fixtures[1].cwd;
-  const before = await evaluate(`({ exe: localStorage.getItem('agent-exe-claude'), ui: hermitUi.get(), mode: hermitInitialPrompt.get() })`);
+  const before = await evaluate(`({ exe: localStorage.getItem('agent-exe-claude'), mode: hermitInitialPrompt.get() })`);
   const rules = path.join(cwd, 'AGENTS.md'), had = fs.existsSync(rules);
   try {
     await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-    await evaluate(`hermitUi.set('next'); window.hermitControl?.close(); hermitInitialPrompt.set('submit'); localStorage.setItem('agent-exe-claude', ${q(fake.executable('claude'))}); 0`);
+    await evaluate(`window.hermitControl?.close(); hermitInitialPrompt.set('submit'); localStorage.setItem('agent-exe-claude', ${q(fake.executable('claude'))}); 0`);
     if (!had) fs.writeFileSync(rules, '# 시험 규칙\n');
     assert.deepEqual(await evaluate('[hermitSessionSleep.isRunning(), hermitLimitResume.isRunning()]'), [false, false], '꺼져 있으면 타이머가 없다');
 
@@ -83,7 +83,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fs, p
       document.querySelectorAll('.pane-limit-back').forEach(node => node.remove());
       for (const task of tasks.filter(task => task.name === '재울 작업')) await closeWorkTab(task, { confirm: false });
       if (window.__z7 && panes.has(__z7.id)) await closeTab(__z7.tab, { confirm: false });
-      ${before.exe === null ? "localStorage.removeItem('agent-exe-claude')" : `localStorage.setItem('agent-exe-claude', ${q(before.exe)})`}; hermitInitialPrompt.set(${q(before.mode)}); hermitUi.set(${q(before.ui)}); return 0; })()`).catch(() => {});
+      ${before.exe === null ? "localStorage.removeItem('agent-exe-claude')" : `localStorage.setItem('agent-exe-claude', ${q(before.exe)})`}; hermitInitialPrompt.set(${q(before.mode)}); return 0; })()`).catch(() => {});
     await command('Emulation.clearDeviceMetricsOverride');
   }
 };

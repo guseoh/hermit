@@ -68,7 +68,6 @@ export function createChatInput(chat) {
       if (patch.cwd !== undefined) {
         chat.workCwd = patch.cwd;
         chat.tab.cwd = chat.workCwd;
-        window.hermitWorkspaceContext?.sync(chat.tab.workArea);
         chat.view.syncFolder();
         chat.selectedBranch = '';
       }

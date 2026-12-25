@@ -347,32 +347,6 @@ if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
     return true;
   }
 
-  function showTurnHistory(task = window.actionTask?.()) {
-    if (!task) { window.status?.('작업 세션을 먼저 선택하세요.'); return; }
-    const content = window.toolDialog?.('턴 기록 · ' + task.name);
-    if (!content) return;
-    const list = [...(turnsByTask.get(task.id) ?? [])].reverse();
-    if (!list.length) {
-      const p = document.createElement('p');
-      p.className = 'tool-muted';
-      p.textContent = '기록된 턴 체크포인트가 아직 없습니다. 에이전트가 턴을 시작할 때 자동으로 스냅숏을 남깁니다.';
-      content.append(p);
-      return;
-    }
-    for (const entry of list) {
-      const row = document.createElement('div');
-      row.className = 'tool-row tool-list-row';
-      const info = document.createElement('span');
-      info.textContent = `${entry.label} · ${new Date(entry.at).toLocaleTimeString('ko-KR')}`;
-      const revert = document.createElement('button');
-      revert.type = 'button';
-      revert.textContent = '이 턴 전으로';
-      revert.onclick = () => revertTurn(task, entry).catch(error => window.report?.(error));
-      row.append(info, revert);
-      content.append(row);
-    }
-  }
-
   function showQueueDialog(task = window.actionTask?.()) {
     if (!task) { window.status?.('작업 세션을 먼저 선택하세요.'); return; }
     const content = window.toolDialog?.('끝나면 보내기 (대기열) · ' + task.name);
@@ -459,7 +433,6 @@ if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
 
   window.hermitAgentTurns = {
     reserveTransfer, finishTransfer,
-    showTurnHistory,
     revertTurn,
     showQueueDialog,
     showCrossReviewDialog,

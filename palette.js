@@ -69,8 +69,8 @@ function paletteCommands() {
     ['채팅', '채팅 답을 터미널에 붙이기', '', 'chat chatgpt gemini paste import 채팅 답 붙이기 코드', () => window.hermitChat?.importToTerminal()],
     ['채팅', '채팅 답을 노트에 붙이기', '', 'chat chatgpt gemini note import 채팅 답 노트', () => window.hermitChat?.importToNote()],
     ['채팅', '작업의 채팅 열기', '', 'chat chatgpt gemini open 채팅 열기 대화', () => window.hermitChat?.openTaskChat()],
-    ['채팅', '지난 대화 보기 (Claude Code·Codex 기록)', '', 'transcript history session resume past conversation 지난 대화 기록 이전 세션 재개 이어서', () => window.hermitTranscripts?.open()],
-    ['채팅', '최근 채팅 열기', '', 'chat recent history 최근 채팅 열기 대화 목록', () => window.hermitAgentChat?.showRecentDialog?.()],
+    ['채팅', '지난 대화 보기 (Claude Code·Codex 기록)', '', 'transcript history session resume past conversation 지난 대화 기록 이전 세션 재개 이어서', () => window.hermitRecords.open({ kind: 'talk' })],
+    ['채팅', '최근 채팅 열기', '', 'chat recent history 최근 채팅 열기 대화 목록', () => window.hermitRecords.open({ kind: 'talk' })],
     ['채팅', '리드 시작 (계획 → 스레드)', '', 'lead plan dag thread 리드 계획 스레드 나눠서', () => window.hermitAgentChat?.openLead?.()],
     ['채팅', '클립보드의 채팅 주소를 작업에 연결', '', 'chat link url 채팅 주소 연결', () => window.hermitChat?.linkFromClipboard()],
     ['열기', 'Markdown 노트 열기…', '', 'markdown note open 노트', () => showMarkdownNotes()],
@@ -90,11 +90,10 @@ function paletteCommands() {
     ['터미널', '이전 실패·입력 대기 터미널로', 'Ctrl+Alt+Shift+J', 'previous failed waiting attention 이전 실패 대기', () => window.focusNextAttention?.(-1)],
     ['보기', '왼쪽 패널 표시/숨기기', 'Alt+1', 'sidebar left panel toggle 사이드바 왼쪽', () => toggleSidebar('workspaces-panel')],
     ['보기', '오른쪽 패널 표시/숨기기', 'Alt+2', 'review right panel toggle 검토 오른쪽', () => toggleSidebar('results-panel')],
-    ...(window.hermitUi?.isNext() ? [['보기', '기록 열기: 지난 요청·대화·변경·알림', '', 'records history log 기록 지난 일 찾기 이력 닫은 작업', () => window.hermitRecords.open()],
-      ['작업', '할 일 적기…', '', 'todo backlog task later 할일 나중에 메모', () => window.hermitTodos.edit()],
-      ...window.hermitTodos.templates().map(template => ['작업', '템플릿으로 시작: ' + template.name, '', 'template 템플릿 작업 시작 ' + template.name, () => window.hermitTodos.startTemplate(template)])] : []),
-    ['보기', '최근 알림', '', 'toast notifications 알림 이력', () => window.showRecentNotices()],
-    ['보기', '사이드바: 트리 보기 ↔ 우선순위 보기', '', 'sidebar tree priority view 사이드바 트리 우선순위 긴급', () => toggleSidebarView()],
+    ['보기', '기록 열기: 지난 요청·대화·변경·알림', '', 'records history log 기록 지난 일 찾기 이력 닫은 작업', () => window.hermitRecords.open()],
+    ['작업', '할 일 적기…', '', 'todo backlog task later 할일 나중에 메모', () => window.hermitTodos.edit()],
+    ...window.hermitTodos.templates().map(template => ['작업', '템플릿으로 시작: ' + template.name, '', 'template 템플릿 작업 시작 ' + template.name, () => window.hermitTodos.startTemplate(template)]),
+    ['보기', '최근 알림', '', 'toast notifications 알림 이력', () => window.hermitRecords.open({ kind: 'notice' })],
     ['보기', '스크래치 셸 탭으로 가기·돌아오기', 'Ctrl+`', 'terminal floating scratch toggle 터미널 플로팅 스크래치', () => toggleTerminalPanel().catch(report)],
     ['보기', '스크래치 터미널을 탭으로 옮기기', '', 'terminal maximize tab dock 탭 도킹', click('expand-terminal')],
     ['에이전트', '다음 입력 대기 작업으로', 'Ctrl+Shift+Y', 'waiting input 입력 대기', focusWaitingTask],
@@ -117,7 +116,7 @@ function paletteCommands() {
       `agent ${def.id} ${def.label} 에이전트 공통 동작`,
       () => window.hermitAgentActions.runAction(currentPane(), def.id)
     ]),
-    ['검토', '요청별 변경·검증 이력', '', 'history diff 검증 이력', () => showRequestHistory(actionTask())],
+    ['검토', '요청별 변경·검증 이력', '', 'history diff 검증 이력', () => window.hermitRecords.open({ kind: 'change', taskId: actionTask()?.id ?? null })],
     ['검토', 'PR 피드백 수정 전후 확인', '', 'PR CI 리뷰 결과', () => showFeedbackHistory(actionTask())],
     ['검토', '파일 탐색', '', 'files explorer tree 파일 탐색 트리', () => openReview('files')],
     ['검토', '내용 검색', 'Ctrl+Shift+F', 'search grep find 검색 찾기', () => openReview('search')],
@@ -138,8 +137,8 @@ function paletteCommands() {
       if (!ports.length) return toast('지금 터미널에서 감지한 포트가 없습니다.', { kind: 'info', timeout: 2200 });
       window.hermitPortBanner.openPreview(pane, ports.at(-1));
     }],
-    ...(window.hermitUi?.isNext() ? [['에이전트', '여러 작업에 한꺼번에 보내기…', '', 'broadcast send all 여러 작업 한꺼번에 보내기 동시', () => window.hermitSidePanel.broadcast.pickAll()]] : []),
-    ...(window.hermitUi?.isNext() ? [['검토', '관제 열기', '', 'control room timeline flow agents 관제 흐름 시간 누가 기다리나', () => window.hermitControl.open({ view: 'flow' })]] : []),
+    ['에이전트', '여러 작업에 한꺼번에 보내기…', '', 'broadcast send all 여러 작업 한꺼번에 보내기 동시', () => window.hermitSidePanel.broadcast.pickAll()],
+    ['검토', '관제 열기', '', 'control room timeline flow agents 관제 흐름 시간 누가 기다리나', () => window.hermitControl.open({ view: 'flow' })],
     ['검토', '세션 현황 보기', '', 'agents sessions status 에이전트 세션 현황', () => openAgentsBoard()],
     ['도구', 'Git worktree…', '', 'git worktree branch 브랜치', async () => showWorktrees(reviewCwd() ?? await api.home())],
     ['도구', '실행 프로필…', '', 'run profile script 실행', async () => showRunProfiles(await reviewFolder())],
@@ -313,8 +312,8 @@ function launchCommands() {
 
 function renderPalettePreview() {
   const cmd = paletteItems[paletteIndex];
-  // 새 화면: 미리보기는 볼 것이 있는 줄(터미널·작업·실행)에만 편다.
-  paletteBody.dataset.preview = String(!window.hermitUi?.isNext() || Boolean(cmd && (cmd.previewPane || cmd.previewKind || cmd.taskId)));
+  // 미리보기는 볼 것이 있는 줄(터미널·작업·실행)에만 편다.
+  paletteBody.dataset.preview = String(Boolean(cmd && (cmd.previewPane || cmd.previewKind || cmd.taskId)));
   if (!cmd) {
     palettePreview.replaceChildren();
     return;
@@ -365,17 +364,15 @@ function renderPalette() {
     if (previousIndex > 0) paletteItems.unshift(...paletteItems.splice(previousIndex, 1));
   }
   if (paletteMode === 'all' && !terms.length) {
-    // 새 화면: 글자를 치기 전에는 최근 작업 다섯 개만. 나머지는 이름을 치거나 Ctrl+K로 찾는다.
-    if (window.hermitUi?.isNext()) {
-      const shown = new Set(tasks.filter(task => !closedTasks.has(task.id)).sort((a, b) => (b.activeAt ?? 0) - (a.activeAt ?? 0)).slice(0, 5).map(task => task.id));
-      paletteItems = paletteItems.filter(command => !command.taskId || shown.has(command.taskId));
-    }
+    // 글자를 치기 전에는 최근 작업 다섯 개만. 나머지는 이름을 치거나 Ctrl+K로 찾는다.
+    const shown = new Set(tasks.filter(task => !closedTasks.has(task.id)).sort((a, b) => (b.activeAt ?? 0) - (a.activeAt ?? 0)).slice(0, 5).map(task => task.id));
+    paletteItems = paletteItems.filter(command => !command.taskId || shown.has(command.taskId));
     const byKey = new Map(paletteItems.filter(command => !command.taskId).map(command => [command.group + '\u0000' + command.label, command]));
     const recent = paletteRecent().map(key => byKey.get(key)).filter(Boolean)
       .map(command => ({ ...command, group: '최근', recentOf: command }));
     paletteItems.unshift(...recent);
   }
-  if (paletteMode === 'all' && window.hermitUi?.isNext() && window.hermitPaletteGroups) paletteItems = window.hermitPaletteGroups.groupPalette(paletteItems);
+  if (paletteMode === 'all') paletteItems = window.hermitPaletteGroups.groupPalette(paletteItems);
   paletteIndex = Math.min(paletteIndex, Math.max(0, paletteItems.length - 1));
   paletteList.replaceChildren();
   let group;
@@ -486,8 +483,5 @@ palette.addEventListener('toggle', event => {
   if (event.newState === 'closed') cancelPalettePresetPreview();
 });
 
-const paletteButton = byId('open-command-palette');
-setPanelIcon(paletteButton, 'palette');
-paletteButton.onclick = () => openPalette();
 byId('window-palette-trigger').onclick = () => openPalette();
 window.openQuickLauncher = () => openPalette('launch');

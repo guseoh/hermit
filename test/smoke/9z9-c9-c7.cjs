@@ -1,7 +1,7 @@
 // C9 Markdown 미리보기와 C7 새 셸·설정 찾기(고도화 #22).
 // - .md 소스 탭은 미리보기가 기본이고 [미리보기 | 원본]으로 바꾼다. 경로:줄로 열면 원본의 그 줄. 저장·복원에 보기 방식이 남는다.
 // - 미리보기의 상대 링크는 앱 안에서 열고, 작업 폴더 밖 링크·이미지는 열지 않는다. 이미지는 blob URL로 띄우고 탭을 닫으면 해제한다.
-// - + 툴팁과 새 탭 메뉴 첫 줄에 다음 Ctrl+T가 열 프로필·폴더. 셸 목록의 [셸 다시 찾기], WSL 배포판 하위 메뉴. 설정 검색 동의어.
+// - + 툴팁에 다음 Ctrl+T가 열 프로필·폴더. '새 탭' 창의 [셸 다시 찾기]와 WSL 배포판 찾기. 설정 검색 동의어.
 module.exports = async ({ ui, evaluate, waitFor, sleep, shot, assert, fs, path, fixtures }) => {
   const root = fixtures[0].cwd;
   const dir = path.join(root, 'md-c9');
@@ -67,67 +67,32 @@ module.exports = async ({ ui, evaluate, waitFor, sleep, shot, assert, fs, path, 
   assert.equal(await evaluate(`${current}.host.dataset.sourceMode`), 'raw');
   await evaluate(`closeWorkAreaItems(orderedAreaTabs(workAreaFor()).filter(tab => tab.sourceFile?.path?.startsWith('md-c9/'))).then(() => 0)`);
 
-  // 5) C7: + 툴팁과 새 탭 메뉴 첫 줄 = 다음 Ctrl+T가 열 프로필·폴더.
+  // 5) C7: + 툴팁 = 다음 Ctrl+T가 열 프로필·폴더.
   const hint = await evaluate('newTerminalHint(workAreaFor())');
   assert.match(hint.text, /^새 터미널: .+ · .+/);
   const addTitle = await evaluate(`(() => { const add = workAreaFor().strip.parentElement.querySelector('.pane-add') ?? document.querySelector('.pane-add'); add.dispatchEvent(new PointerEvent('pointerenter')); return add.title; })()`);
   assert.ok(addTitle.startsWith(hint.text + ' (Ctrl+T)'), addTitle);
-  if (ui.next) {
-    // 새 화면의 '새 탭' 창: 열 폴더가 보이고, 셸을 다시 찾아도 창이 남고, 접힌 셸도 찾기로 나온다.
-    const dialog = `document.getElementById('start-dialog')`;
-    const rowsNow = `[...${dialog}.querySelectorAll('.sd-row[data-id^="shell:"]')].map(node => node.querySelector('.sd-name').textContent)`;
-    await evaluate(`openNewTabMenu(document.querySelector('.pane-add-more'), focusedPanel); 0`);
-    assert.equal(await evaluate(`${dialog}.open && ${dialog}.querySelector('.sd-place').title.toLowerCase() === (areaFolder(workAreaFor()) ?? workFolder() ?? '').toLowerCase()`), true, '열 폴더');
-    await evaluate(`${dialog}.querySelector('[data-act=rescan]').click(); 0`);
-    await waitFor(() => evaluate(`(() => { const again = ${dialog}.querySelector('[data-act=rescan]'); return Boolean(again) && !again.disabled; })()`), 'rescan done', 30000);
-    assert.equal(await evaluate(`${dialog}.open && ${rowsNow}.length > 0`), true, '다시 찾기는 창을 닫지 않는다');
-    await evaluate(`${dialog}.close(); 0`);
-    const found = await evaluate(`(async () => {
-      const original = hermitProfiles.list;
-      hermitProfiles.list = () => [...original(), ...['HermitTestA', 'HermitTestB'].map(name => ({ id: 'wsl:' + name, name: 'WSL · ' + name, launcher: 'wsl', option: name, builtIn: true }))];
-      try {
-        hermitStart.open({ surface: 'tab' });
-        const search = ${dialog}.querySelector('.sd-search');
-        search.value = 'hermittestb'; search.dispatchEvent(new Event('input'));
-        await new Promise(done => setTimeout(done, 200));
-        return ${rowsNow};
-      } finally { hermitProfiles.list = original; ${dialog}.close(); }
-    })()`);
-    assert.deepEqual(found, ['WSL · HermitTestB']);
-  } else {
-  await evaluate(`openNewTabMenu(document.querySelector('.pane-add-more'), focusedPanel); 0`);
-  assert.equal(await evaluate(`byId('new-tab-target').textContent`), hint.text);
-  // [셸 다시 찾기]는 메뉴를 닫지 않고 셸을 다시 찾아 알린다.
-  await evaluate(`document.querySelector('#shell-launch-menu .tab-menu-rescan').click(); 0`);
-  await waitFor(() => evaluate(`[...document.querySelectorAll('.toast')].some(n => /셸 \\d+개/.test(n.dataset.text))`), 'rescan toast', 30000);
-  assert.equal(await evaluate(`byId('new-tab-menu').matches(':popover-open')`), true, '다시 찾기는 메뉴를 닫지 않는다');
-  // WSL 배포판이 둘 이상이면 하위 메뉴로 묶는다(이 기계에 WSL이 없어도 보이게 목록을 잠시 바꾼다).
-  const wsl = await evaluate(`(() => {
+  // '새 탭' 창: 열 폴더가 보이고, 셸을 다시 찾아도 창이 남고, 접힌 셸도 찾기로 나온다.
+  const dialog = `document.getElementById('start-dialog')`;
+  const rowsNow = `[...${dialog}.querySelectorAll('.sd-row[data-id^="shell:"]')].map(node => node.querySelector('.sd-name').textContent)`;
+  await evaluate(`openNewTabMenu(focusedPanel); 0`);
+  assert.equal(await evaluate(`${dialog}.open && ${dialog}.querySelector('.sd-place').title.toLowerCase() === (areaFolder(workAreaFor()) ?? workFolder() ?? '').toLowerCase()`), true, '열 폴더');
+  await evaluate(`${dialog}.querySelector('[data-act=rescan]').click(); 0`);
+  await waitFor(() => evaluate(`(() => { const again = ${dialog}.querySelector('[data-act=rescan]'); return Boolean(again) && !again.disabled; })()`), 'rescan done', 30000);
+  assert.equal(await evaluate(`${dialog}.open && ${rowsNow}.length > 0`), true, '다시 찾기는 창을 닫지 않는다');
+  await evaluate(`${dialog}.close(); 0`);
+  const found = await evaluate(`(async () => {
     const original = hermitProfiles.list;
-    const real = original().filter(p => p.launcher === 'wsl' && p.builtIn && p.available !== false).length;
     hermitProfiles.list = () => [...original(), ...['HermitTestA', 'HermitTestB'].map(name => ({ id: 'wsl:' + name, name: 'WSL · ' + name, launcher: 'wsl', option: name, builtIn: true }))];
     try {
-      hermitShellProfiles.render();
-      const toggle = document.querySelector('#shell-launch-menu .tab-menu-sub-toggle');
-      const sub = document.querySelector('#shell-launch-menu .tab-menu-sub');
-      const closed = { label: toggle.textContent, hidden: sub.hidden, items: sub.querySelectorAll('[data-shell-profile]').length, expected: real + 2 };
-      const search = byId('new-tab-search');
+      hermitStart.open({ surface: 'tab' });
+      const search = ${dialog}.querySelector('.sd-search');
       search.value = 'hermittestb'; search.dispatchEvent(new Event('input'));
-      const searched = !sub.hidden && [...sub.querySelectorAll('button:not([hidden])')].map(b => b.textContent);
-      search.value = ''; search.dispatchEvent(new Event('input'));
-      const collapsedAgain = sub.hidden;
-      toggle.click();
-      const opened = !sub.hidden && toggle.getAttribute('aria-expanded') === 'true' && document.activeElement === sub.querySelector('[data-shell-profile]');
-      return { closed, searched, collapsedAgain, opened };
-    } finally { hermitProfiles.list = original; hermitShellProfiles.render(); }
+      await new Promise(done => setTimeout(done, 200));
+      return ${rowsNow};
+    } finally { hermitProfiles.list = original; ${dialog}.close(); }
   })()`);
-  assert.deepEqual(wsl.closed, { label: `WSL 배포판 (${wsl.closed.expected})▸`, hidden: true, items: wsl.closed.expected, expected: wsl.closed.expected });
-  assert.deepEqual(wsl.searched, ['WSL · HermitTestB']);
-  assert.equal(wsl.collapsedAgain, true);
-  assert.equal(wsl.opened, true);
-  await shot('9z9-new-tab-menu');
-  await evaluate(`byId('new-tab-menu').hidePopover(); 0`);
-  }
+  assert.deepEqual(found, ['WSL · HermitTestB']);
 
   // 6) 설정 검색 동의어: '기본 경로' → 셸 프로필 줄, '스크롤 안 됨' → 터미널의 휠·스크롤 줄, '인계' → 이어받기.
   await evaluate('openAppSettings(); true');

@@ -85,12 +85,8 @@ test('잘못된 요청과 없는 기록은 읽지 않는다', async t => {
   await assert.rejects(service.read({ provider: 'claude', id: uuid(9) }), /찾지 못했습니다/);
 });
 
-test('목록 거르기·도구 묶기·대화 안 찾기', async () => {
-  const { filterConversations, foldItems, findMatches, folderLabel } = await rules;
-  const list = [{ provider: 'claude', cwd: 'C:\\repo', title: '로그인 고치기', prompt: '버그' }, { provider: 'codex', cwd: 'c:/Repo/wt/a', title: 'README', prompt: '' }, { provider: 'claude', cwd: 'C:\\repo2', title: '로그인', prompt: '' }];
-  assert.equal(filterConversations(list, { folder: 'C:\\repo\\' }).length, 2, '하위 폴더 포함, 이름이 비슷한 폴더 제외');
-  assert.equal(filterConversations(list, { query: '버그 로그인' }).length, 1);
-  assert.equal(filterConversations(list, { provider: 'codex' }).length, 1);
+test('도구 묶기·대화 안 찾기', async () => {
+  const { foldItems, findMatches, folderLabel } = await rules;
   assert.equal(folderLabel('C:\\repo\\wt\\'), 'wt');
   const tool = (name, output = '') => ({ role: 'tool', name, input: '', output });
   const items = foldItems([{ role: 'user', text: 'Hello' }, tool('Read'), tool('Bash', 'needle'), tool('Bash'), { role: 'agent', text: '끝' }, tool('Read')]);

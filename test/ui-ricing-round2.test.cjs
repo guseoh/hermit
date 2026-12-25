@@ -138,8 +138,6 @@ test('분할 미니맵: 패널 2개 이상에서만, 칸 비율·강조·상태�
   assert.equal(minimapState('running'), 'working');
   assert.equal(minimapState('exited'), 'idle');
   assert.match(read('renderer/entries/shell.mjs'), /import '\.\.\/views\/split-minimap\.mjs';/);
-  const css = read('renderer/styles/ricing.css');
-  assert.match(css, /@media \(prefers-reduced-motion: no-preference\) \{\n  :root\[data-motion=on\] \.split-minimap-cell\[data-state=working\]::after/, '움직임은 설정·OS를 따른다');
 });
 
 test('설정 창: 실행 서비스는 작업공간 탭에, 아래 단추는 왼쪽에 모이고, 섞인 영어·디밍이 없다', () => {
@@ -160,18 +158,11 @@ test('좁은 패널: 상태 칩은 줄고 ⋯ 메뉴는 늘 보인다', () => {
   assert.match(css, /\.pane-tabbar > \.pane-bar-actions \{ flex: none; \}/);
 });
 
-test('사이드바: git 아닌 폴더에 뜻 없는 \'—\' 줄이 없고, 숨긴 트리 단추·중복 폴더 추가 단추가 없다', () => {
-  const head = read('renderer/views/sidebar-project-head.mjs');
-  assert.doesNotMatch(head, /textContent = '—'/);
-  assert.match(head, /if \(row2\.childElementCount \|\| row2\.textContent\.trim\(\) \|\| row2\.dataset\.pending\) btn\.append\(row2\);/);
-  const html = read('index.html');
-  assert.doesNotMatch(html, /toggle-space-view|id="add-workspace"/);
-  assert.match(html, /id="nav-add-space"/);
-  const ws = require('./workspace-source.cjs').source();
-  assert.match(ws, /^async function addProjectFolder\(\) \{/m);
-  assert.match(ws, /^function toggleSidebarView\(\) \{/m);
-  assert.doesNotMatch(ws + read('palette.js') + read('renderer/views/welcome-tui.mjs'), /byId\('add-workspace'\)|click\('add-workspace'\)/);
-  assert.match(read('palette.js'), /사이드바: 트리 보기 ↔ 우선순위 보기/, '우선순위 보기는 명령 팔레트로 닿는다');
+test('폴더 추가는 명령 팔레트와 시작 화면이 같은 함수로 연다', () => {
+  assert.doesNotMatch(read('index.html'), /toggle-space-view|id="add-workspace"/);
+  assert.match(require('./workspace-source.cjs').source(), /^async function addProjectFolder\(\) \{/m);
+  assert.match(read('palette.js'), /'프로젝트 폴더 추가…'[^\n]*addProjectFolder\(\)/);
+  assert.match(read('renderer/views/welcome-tui.mjs'), /window\.addProjectFolder\?\.\(\)/);
 });
 
 test('터미널 둘레: 여백 칸(.pane-screen)도 xterm 바탕색이라 테가 보이지 않는다', () => {

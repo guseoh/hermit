@@ -51,7 +51,6 @@ function setPanelIcon(element, name) {
 window.setPanelIcon = setPanelIcon;
 for (const [id, name] of Object.entries({
   'window-project-toggle': 'panel-left-open', 'show-changes': 'panel-right-open', 'open-terminal': 'plus',
-  'open-app-settings': 'settings',
   'split-terminal-right': 'split', 'split-terminal-down': 'down', rename: 'rename',
   close: 'close', 'expand-terminal': 'expand', 'minimize-terminal': 'minus',
   'refresh-git': 'refresh', 'refresh-github': 'refresh', 'expand-diff': 'expand', save: 'download'
@@ -252,7 +251,6 @@ terminalDock.addEventListener('pointerdown', () => focusWorkspacePanel(terminalD
 
 function showTerminalDock(show) {
   floatingTerminal.hidden = !show;
-  byId('nav-floating-terminal')?.setAttribute('aria-expanded', String(show));
   if (show) scheduleFit();
 }
 
@@ -285,10 +283,10 @@ function workArea(panel) {
   addGroup.className = 'pane-add-group';
   const add = iconButton('plus', '새 터미널 (Ctrl+T)', () => newShellTab(undefined, area));
   add.classList.add('pane-add');
-  const more = iconButton('chevron-down', '탭 종류 선택 (에이전트·셸·노트·미리보기)', () => openNewTabMenu(more, panel));
+  const more = iconButton('chevron-down', '탭 종류 선택 (에이전트·셸·노트·미리보기)', () => openNewTabMenu(panel));
   more.classList.add('pane-add-more');
   more.setAttribute('aria-haspopup', 'menu');
-  add.oncontextmenu = event => { event.preventDefault(); openNewTabMenu(add, panel); };
+  add.oncontextmenu = event => { event.preventDefault(); openNewTabMenu(panel); };
   // C7: 툴팁에 이 +(와 이 패널의 Ctrl+T)가 실제로 열 프로필과 폴더를 보인다. 열 때마다 바뀌므로 올릴 때 다시 읽는다.
   const refreshAddHint = () => {
     const hint = window.newTerminalHint?.(area);
@@ -299,7 +297,7 @@ function workArea(panel) {
   add.addEventListener('pointerenter', refreshAddHint);
   add.addEventListener('focus', refreshAddHint);
   addGroup.append(add, more);
-  // 탭이 넘치면 보이지 않는 탭 수를 세어 목록으로 연다(F-18). 새 화면에서만 보인다.
+  // 탭이 넘치면 보이지 않는 탭 수를 세어 목록으로 연다(F-18).
   const hidden = document.createElement('button');
   hidden.type = 'button';
   hidden.className = 'pane-tab-hidden';
@@ -412,7 +410,7 @@ function tabOverflowObserver() {
   return (window.__hermitTabOverflowObserver ??= new ResizeObserver(entries => { for (const entry of entries) revealActiveWorkTab(entry.target); }));
 }
 
-// 탭 줄에 보이는 탭. 새 화면에서는 파이프라인 하나가 탭 하나를 쓴다(설계 F-27). 닫을 때는 그 실행의 단계 탭을 함께 닫는다.
+// 탭 줄에 보이는 탭. 파이프라인 하나가 탭 하나를 쓴다(설계 F-27). 닫을 때는 그 실행의 단계 탭을 함께 닫는다.
 function stripTabs(area) {
   const ordered = orderedAreaTabs(area);
   return window.hermitRunTabs?.visible(ordered, area.current) ?? ordered;
@@ -430,13 +428,13 @@ function orderedAreaTabs(area) {
 // 탭 이름·아이콘·상태: 작업 세션은 에이전트 마크와 작업 이름, 터미널은 실행 중인 에이전트가 있으면 그 마크를 우선한다(A6).
 function tabLabel(tab) {
   if (tab.customName) return tab.customName;
-  if (tab.task?.name) return !tab.task.named && window.hermitUi?.isNext() && tab.activePane && isAgentLauncher(tab.task.provider) && typeof paneItem === 'function'
+  if (tab.task?.name) return !tab.task.named && tab.activePane && isAgentLauncher(tab.task.provider) && typeof paneItem === 'function'
     ? window.hermitSidePanel?.title(paneItem(tab.activePane)) || tab.task.name : tab.task.name;
   if (!tab.activePane || tab.profileId) return tab.name;
   const launcher = tabEffectiveLauncher(tab);
   if (!launcher || launcher === 'custom') return tab.name;
-  // 새 화면: 직접 정한 이름이 없는 에이전트 탭은 왼쪽 목록과 같은 이름(요청 첫 줄)으로 부른다(U03).
-  if (window.hermitUi?.isNext() && isAgentLauncher(launcher) && typeof paneItem === 'function') {
+  // 직접 정한 이름이 없는 에이전트 탭은 왼쪽 목록과 같은 이름(요청 첫 줄)으로 부른다(U03).
+  if (isAgentLauncher(launcher) && typeof paneItem === 'function') {
     const item = paneItem(tab.activePane);
     if (item && liveRuns.get(tab.activePane.runId)?.prompt?.text) return window.hermitSidePanel?.title(item) ?? tab.name;
   }
@@ -540,7 +538,6 @@ function tabDisplayState(tab, state = tabState(tab)) {
 
 // 목록이 다시 그려질 때 탭 기호와 툴팁(모델 버전 포함)을 맞춘다(탭 줄 전체를 다시 그리지 않는다).
 function refreshTabGlyphs() {
-  for (const leaf of leaves()) window.hermitWorkspaceContext?.sync(leaf.workArea);
   window.hermitPaneHead?.schedule();
   for (const element of panelTree.querySelectorAll('.work-tab')) {
     const glyph = element.querySelector('.state-glyph');
@@ -579,8 +576,6 @@ function refreshTabGlyphs() {
 }
 
 function renderWorkArea(area) {
-  window.hermitWorkspaceContext?.sync(area);
-  const next = window.hermitUi?.isNext();
   const ordered = orderedAreaTabs(area);
   area.tabOrder = ordered;
   const env = tabEnvironmentInfo(area.current);
@@ -601,7 +596,7 @@ function renderWorkArea(area) {
   if (!area.tabs.size) window.renderWelcome?.(area);
   syncTabHints(allLeaves);
   revealActiveWorkTab(area.strip);
-  if (next) window.hermitPaneHead?.markTop();
+  window.hermitPaneHead?.markTop();
   window.hermitPaneHead?.sync(area);
   window.hermitTopBar?.schedule?.();
 }
@@ -645,11 +640,9 @@ function tabElement(item, area) {
   const env = tabEnvironmentInfo(item);
   if (env) select.setAttribute('aria-description', '시작 환경 · ' + env.detail);
   const st = tabState(item);
-  if (window.hermitUi?.isNext()) {
-    // 어느 프로젝트의 탭인지: 왼쪽 카드와 같은 타일.
-    const tile = projectTabTile(item);
-    if (tile) select.append(tile);
-  }
+  // 어느 프로젝트의 탭인지: 왼쪽 카드와 같은 타일.
+  const tile = projectTabTile(item);
+  if (tile) select.append(tile);
   select.append(tabIcon(item));
   // 터미널 탭은 기본 모드이므로 중복 [>_] 아이콘을 생략하고, 채팅 탭일 때만 모드 표시를 붙인다.
   if (item.isAgentChat) {
@@ -862,47 +855,7 @@ function projectTabTile(item) {
 
 // 모든 탭 공통 우클릭 메뉴.
 function showTabMenu(item, x, y) {
-  const area = item.workArea;
-  if (!area) return;
-  if (window.hermitUi?.isNext() && window.hermitMenus) { showContextMenu(window.hermitMenus.tabEntries(item), x, y, tabLabel(item)); return; }
-  const ordered = orderedAreaTabs(area);
-  const folder = tabFolder(item);
-  const pane = item.activePane;
-  const runningAgent = pane ? (window.hermitTerminalConfig?.runningAgent?.(pane) ?? pane.launcher) : null;
-  const canHandoff = Boolean(item.task || (runningAgent && hermitAgents.isAgent(runningAgent)));
-  const chatEntry = window.hermitAreaView?.chatEntry(item) ?? null;
-  const entries = [
-    ...(chatEntry ? [chatEntry, null] : []),
-    ['이름 변경', () => {
-      const label = area.strip.querySelector('.work-tab[data-active] .work-tab-label');
-      const row = [...area.strip.children].find(node => node.workspaceTab === item);
-      renameWorkTab(item, row?.querySelector('.work-tab-label') ?? label);
-    }],
-    item.customName ? ['자동 제목 복원', () => {
-      item.customName = '';
-      renderWorkArea(area);
-      window.scheduleTerminalList?.();
-      onWorkspaceLayoutChanged?.();
-    }] : null,
-    item.task && pane?.exited ? ['에이전트 다시 열기', () => reopenTaskSession(item.task)] : null,
-    // O6: 흐름 4개(이어받기·대기열·교차 검토·턴 기록)는 그 터미널의 메뉴에 둔다.
-    ...(canHandoff ? [null, ...(window.hermitFlows?.items({ task: item.task ?? null, pane }) ?? []), null] : []),
-    folder ? ['같은 폴더에서 새 터미널', () => newShellTab(folder, area)] : null,
-    null,
-    ['오른쪽으로 분할해 옮기기', () => moveWorkAreaTab(item, area.panel, 'right'), ordered.length < 2],
-    ['아래로 분할해 옮기기', () => moveWorkAreaTab(item, area.panel, 'down'), ordered.length < 2],
-    item.panes ? ['스크래치로 내리기', () => sendTabToScratch(item)] : null,
-    null,
-    ['닫기', () => closeWorkAreaItem(item)],
-    ['다른 탭 닫기', () => closeWorkAreaItems(ordered.filter(other => other !== item)), ordered.length < 2],
-    ['왼쪽 탭 닫기', () => closeWorkAreaItems(ordered.slice(0, ordered.indexOf(item))), ordered.indexOf(item) <= 0],
-    ['오른쪽 탭 닫기', () => closeWorkAreaItems(ordered.slice(ordered.indexOf(item) + 1)), ordered.at(-1) === item],
-    ['모두 닫기', () => closeWorkAreaItems(ordered), !ordered.length],
-    null,
-    folder ? ['폴더 경로 복사', async () => { await api.copy(folder); toast('경로를 복사했습니다.', { kind: 'info', timeout: 2000 }); }] : null,
-    folder ? ['탐색기에서 열기', () => api.openInExplorer(folder)] : null
-  ];
-  showContextMenu(entries, x, y, tabLabel(item));
+  if (item.workArea) showContextMenu(window.hermitMenus.tabEntries(item), x, y, tabLabel(item));
 }
 
 // 작업 영역의 터미널 탭을 스크래치로 내린다(설계 §3.4). 같은 PTY·스크롤백을 그대로 옮긴다(스크래치 머리줄의 '작업 영역으로'의 반대).
@@ -1064,47 +1017,8 @@ function menuKeys(menu, event) {
 // 패널 메뉴(⋯): 위에 지금 터미널의 동작, 그 아래 분할·탭 검색·배치 프리셋·최대화·닫기·배치 저장.
 function showWorkspacePanelMenu(panel, trigger) {
   const area = workArea(panel);
-  if (window.hermitUi?.isNext() && window.hermitMenus) {
-    const box = trigger.getBoundingClientRect();
-    showContextMenu(window.hermitMenus.panelEntries(area, trigger), box.right - 220, box.bottom + 3, '패널 메뉴');
-    return;
-  }
-  const pane = area.current?.panes ? area.current.activePane : null;
-  const cwd = area.current?.activePane?.cwd ?? area.current?.cwd ?? area.current?.task?.cwd;
-  const provider = area.current ? tabEffectiveLauncher(area.current) : '';
-  const profiles = window.hermitProfiles?.list() ?? [];
-  const entries = pane ? [...terminalMenuEntries(pane), null] : [];
-  if (area.current?.isAgentChat) {
-    const headerHidden = area.current.host?.querySelector('.chat-tab-header')?.hidden;
-    entries.push([headerHidden ? '대화 정보 헤더 보기' : '대화 정보 헤더 숨기기', () => window.hermitAreaView?.toggleChatHeader?.(area.current)], null);
-  } else if (pane && hermitAgents.isAgent(provider)) {
-    entries.push(['요청 초안 복사…', () => window.hermitAreaView?.openDraftMenu?.(trigger)], null);
-  }
-  entries.push(
-    ['작업 폴더 검색', () => { focusWorkspacePanel(panel); openReview('search'); }],
-    ['오른쪽으로 분할 (Ctrl+Shift+D)', () => splitArea(area, 'right')],
-    ['아래로 분할 (Ctrl+Shift+E)', () => splitArea(area, 'down')],
-    ['열린 탭 검색 (Ctrl+Shift+A)', () => { focusWorkspacePanel(panel); openPalette('tabs'); }]);
-  if (profiles.length > 1) {
-    entries.push(null);
-    for (const profile of profiles.slice(0, 8)) entries.push([profile.name + ' · 오른쪽에 열기', () => newSplitTerminal(panel, 'right', cwd, profile.id)]);
-  }
-  const tabCount = allWorkAreaTabs().length;
-  entries.push(null,
-    ...Object.entries(layoutPresets).map(([id, preset]) => ['배치: ' + preset.label, () => applyLayoutPreset(id), tabCount < 2]),
-    [document.body.classList.contains('panel-maximized') && panel.dataset.maximized ? '패널 최대화 해제' : '이 패널 최대화', () => toggleMaximizedPanel(panel), leaves().length < 2],
-    null,
-    ['다단계 파이프라인 시작…', () => window.openOrchestration?.({ compose: true, cwd, area })],
-    ['오케스트레이션 열기', () => window.openOrchestration?.({ area })],
-    ['새 웹 미리보기 탭', () => openPreviewPanel(area)],
-    null,
-    ['이 패널의 탭 모두 닫기', () => closeWorkAreaItems(orderedAreaTabs(area)), !area.tabs.size],
-    leaves().length > 1 ? ['모든 패널의 탭 모두 닫기', () => closeWorkAreaItems(leaves().flatMap(leaf => orderedAreaTabs(workArea(leaf))))] : null,
-    null,
-    ['현재 배치 저장', () => saveWorkspaceLayout()],
-    ['저장된 배치 열기…', () => showWorkspaceLayouts()]);
-  const rect = trigger.getBoundingClientRect();
-  showContextMenu(entries, rect.right - 240, rect.bottom + 3, '패널 메뉴');
+  const box = trigger.getBoundingClientRect();
+  showContextMenu(window.hermitMenus.panelEntries(area, trigger), box.right - 220, box.bottom + 3, '패널 메뉴');
 }
 
 // 배치 프리셋(설계 §3.3): 열린 탭을 패널 순서대로 고르게 나눠 그 모양으로 다시 놓는다.
@@ -1298,7 +1212,6 @@ function showWorkAreaTab(tab, area = tab?.workArea) {
   // 머리의 제목·상태·승인 대상이 탭과 같은 순간에 바뀐다(S17).
   window.hermitPaneHead?.sync(area);
   tab?.onShow?.();
-  window.hermitWorkspaceContext?.sync(area);
   if (focusedPanel === panel && tab && !tab.panes) {
     active = null;
     syncSelectedTerminal();
@@ -1453,8 +1366,8 @@ function resolveTabDrop(tab, next, { allowTabBar = true } = {}) {
   return { kind: 'split', target, direction: zone.direction, overlay };
 }
 
-// 탭(또는 왼쪽 Spaces 트리 터미널 행)을 끌어 같은 탭바 안에서 순서를 바꾸거나, 다른 패널에 병합하거나, 본문 4방향 가장자리에 놓아 분할한다.
-function registerTabDragSource(element, getTab, { isSidebar = false } = {}) {
+// 탭을 끌어 같은 탭바 안에서 순서를 바꾸거나, 다른 패널에 병합하거나, 본문 4방향 가장자리에 놓아 분할한다.
+function registerTabDragSource(element, getTab) {
   let dragged = false;
   let dropRow = null;
   let dropBar = null;
@@ -1466,10 +1379,10 @@ function registerTabDragSource(element, getTab, { isSidebar = false } = {}) {
   element.addEventListener('pointerdown', event => {
     dragged = false;
     if (event.button !== 0 || !event.isPrimary) return;
-    if (event.target?.closest?.('.work-tab-close, .terminal-row-close, .terminal-row-more, .terminal-port-chip')) return;
+    if (event.target?.closest?.('.work-tab-close')) return;
     const tab = getTab();
     if (!tab?.workArea) return;
-    const sourceRow = isSidebar ? element.closest('.terminal-row') : element.closest('.work-tab');
+    const sourceRow = element.closest('.work-tab');
     let cancelled = false;
     const onEsc = keyEvent => {
       if (keyEvent.key !== 'Escape') return;
@@ -1536,13 +1449,8 @@ function registerTabDragSource(element, getTab, { isSidebar = false } = {}) {
 }
 
 function registerWorkAreaDrag(element, tab) {
-  registerTabDragSource(element, () => tab, { isSidebar: false });
+  registerTabDragSource(element, () => tab);
 }
-window.registerSidebarTerminalDrag = (element, tab) => {
-  if (!element || !tab) return;
-  registerTabDragSource(element, () => tab, { isSidebar: true });
-};
-
 workArea(primaryPanel);
 
 // anchor 옆에 새 터미널 잎을 연다. profileId를 주면 그 셸·에이전트 프로필로 연다.

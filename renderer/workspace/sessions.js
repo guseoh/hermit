@@ -318,7 +318,7 @@ function actionTask() {
 }
 
 // ── O6: 터미널 하나에 대한 흐름 4개(이어받기·대기열·교차 검토·턴 기록) ─────────────────
-// 실행 줄 ⋯, 탭 메뉴, 왼쪽 행 메뉴, 팔레트가 같은 목록을 쓴다. 대기열·교차 검토·턴 기록은 작업 세션이 있어야 한다.
+// 패널 ⋯, 탭 메뉴, 왼쪽 행 메뉴, 팔레트가 같은 목록을 쓴다. 대기열·교차 검토·턴 기록은 작업 세션이 있어야 한다.
 const flowLabels = ['다른 에이전트로 이어받기…', '끝나면 보내기(대기열)…', '다른 에이전트에게 검토…', '턴 기록·되돌리기…'];
 function flowMenuItems({ task = null, pane = null } = {}) {
   const agent = pane ? (window.hermitTerminalConfig?.runningAgent?.(pane) ?? pane.launcher) : task?.provider;
@@ -329,7 +329,7 @@ function flowMenuItems({ task = null, pane = null } = {}) {
     [flowLabels[0], () => openHandoff(task ?? pane, { pane }), !canHandoff],
     [flowLabels[1] + needTask, () => turns?.showQueueDialog(task), !task],
     [flowLabels[2] + needTask, () => turns?.showCrossReviewDialog(task), !task],
-    [flowLabels[3] + needTask, () => turns?.showTurnHistory(task), !task]
+    [flowLabels[3] + needTask, () => window.hermitRecords.open({ kind: 'change', taskId: task.id }), !task]
   ];
 }
 
@@ -571,8 +571,8 @@ async function notifyTask(task,label,body,eventKey = crypto.randomUUID(),{failur
   const actions = failure ? window.hermitNoticeRules?.buildActions(failure.kind ?? failure, failureHandlers(realTask, targetPane, open)) : null;
   await notifyEvent({
     title: (task.name + ' · ' + label).slice(0,200), body, kind, target, eventKey, enabled: appPreferences.notifications,
-    // 새 화면에서는 보이는 패널마다 머리에 상태가 있다. 화면에 있는 세션의 일은 토스트를 띄우지 않는다.
-    looking: !!targetPane && (paneInView(targetPane) || Boolean(window.hermitUi?.isNext() && !document.hidden && document.hasFocus() && targetPane.host?.getClientRects?.().length)),
+    // 보이는 패널마다 머리에 상태가 있다. 화면에 있는 세션의 일은 토스트를 띄우지 않는다.
+    looking: !!targetPane && (paneInView(targetPane) || Boolean(!document.hidden && document.hasFocus() && targetPane.host?.getClientRects?.().length)),
     action: actions?.[0] ?? { label: '작업 열기', run: open }, actions: actions?.slice(1) ?? undefined, group
   });
 }
@@ -661,7 +661,6 @@ const pullTabOpen = () => { const panel = byId('results-panel'); return panel?.d
 // G3: 저장소당 gh pr list 1회로 열린 PR·CI·리뷰 상태를 모으고, headRefOid나 CI가 바뀐 작업만 상세 피드백을 조회한다.
 // 주기 조회는 PR 탭을 보고 있거나 검사가 도는 PR이 있을 때만 한다(F8). force: 푸시·PR 탭 열기처럼 사람이 한 일 뒤의 한 번.
 async function watchPullRequests({ force = false } = {}) {
-  const next = window.hermitUi?.isNext();
   const { needsPullWatch, ciOf, mergeUnsettled } = window.hermitPullModel;
   const tabOpen = pullTabOpen();
   const watched = tasks.filter(item => openTasks.has(item.id) && item.cwd && (force || tabOpen || ciOf(runtime(item).pullRequest) === 'pending'));
@@ -687,8 +686,8 @@ async function watchPullRequests({ force = false } = {}) {
       const repoData = await getRepoPrs(task.cwd);
       state.github = Boolean(repoData?.repository) && !repoData.error;
       state.pullChecked = !repoData?.error;
-      const branch = task.worktree?.branch || (next ? gitHeadFor(task.cwd)?.branch : null);
-      if (next && !state.github) continue;
+      const branch = task.worktree?.branch || gitHeadFor(task.cwd)?.branch;
+      if (!state.github) continue;
       const matched = branch ? (repoData?.pulls ?? []).find(pr => pr.headRefName === branch) : null;
       if (matched) {
         const prevSig = state.prSig;
@@ -807,9 +806,7 @@ async function openWorktreeTerminal({ folder, launcher, area = workAreaFor(), po
   return task;
 }
 
-// 프로젝트 폴더 추가: 사이드바 머리의 단추 하나(#nav-add-space)와 명령 팔레트·빈 화면이 이 함수를 부른다.
-// 예전에는 프로젝트 영역 머리에도 같은 단추(#add-workspace)가 있어 에이전트·셸 보기에서 두 개가 보였다.
-byId('nav-add-space')?.addEventListener('click', () => addProjectFolder());
+// 프로젝트 폴더 추가: 왼쪽 패널·명령 팔레트·빈 화면이 이 함수를 부른다.
 async function addProjectFolder() {
   try {
     const folder = await api.folder();
@@ -818,7 +815,6 @@ async function addProjectFolder() {
     if (![...projectFolders].some(saved => projectKey(saved) === key)) projectFolders.add(folder);
     localStorage.setItem(projectFoldersKey, JSON.stringify([...projectFolders]));
     setProjectRemoved(key, false);
-    byId('project-search').value = '';
     tasksSidebar();
     renderSidebar();
   } catch (error) { report(error); }
@@ -827,14 +823,3 @@ async function copyTerminalDraft(text) {
   await api.copy(text);
   toast('초안을 복사했습니다. 터미널에 직접 붙여 넣을 수 있습니다.',{kind:'info',timeout:2400});
 }
-
-function syncTaskShortcut() {
-  const shortcut = window.hermitKeybindings?.keysFor('task.switch');
-  byId('search-tasks').textContent = shortcut || '';
-  byId('search-tasks').hidden = !shortcut;
-}
-byId('search-tasks').onclick = () => openPalette('tasks');
-document.addEventListener('hermit-keybindings-change',syncTaskShortcut);
-document.addEventListener('DOMContentLoaded',syncTaskShortcut,{once:true});
-syncTaskShortcut();
-byId('project-search').oninput = () => { tasksSidebar(); renderSidebar(); };

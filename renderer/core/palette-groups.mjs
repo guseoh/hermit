@@ -1,4 +1,4 @@
-// 새 화면의 명령 팔레트 묶음 여덟 개(설계 H-6). 명령 자체는 palette.js가 정하고, 여기서는 어디에 보일지만 정한다.
+// 명령 팔레트 묶음 여덟 개(설계 H-6). 명령 자체는 palette.js가 정하고, 여기서는 어디에 보일지만 정한다.
 export const paletteGroups = Object.freeze(['작업', '에이전트', '터미널', '검토', 'Git', '열기', '보기', '설정']);
 
 const byGroup = {

@@ -1,12 +1,10 @@
-// F2·F3: 막힌 까닭과 승인이 다르게 보이고, 끊긴 실행이 '기다리는 일'에 남았다가 닫으면 내려간다(새 화면).
+// F2·F3: 막힌 까닭과 승인이 다르게 보이고, 끊긴 실행이 '기다리는 일'에 남았다가 닫으면 내려간다.
 module.exports = async ({ evaluate, command, waitFor, shot, assert, fixtures }) => {
   const at = Date.now(), cwd = JSON.stringify(fixtures[0].cwd), task = JSON.stringify(fixtures[0].id);
   const cut = `pipe-${at}-cut`, stuck = `pipe-${at}-stuck`;
-  const was = await evaluate('hermitUi.get()');
   const row = text => `[...document.querySelectorAll('.sn-need-row')].find(row => row.innerText.includes(${JSON.stringify(text)}))`;
   try {
     await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-    await evaluate('hermitUi.set("next"); 0');
     // 두 시간 전에 끊긴 파이프라인(단계는 running으로 저장돼 있다)과, 충돌과 승인으로 막힌 DAG.
     await evaluate(`Promise.all([
       api.pipelineSave({ id: ${JSON.stringify(cut)}, goal: '끊긴 로그인 수정', cwd: ${cwd}, status: 'interrupted', currentIndex: 0, updatedAt: ${at - 7200000},
@@ -36,7 +34,7 @@ module.exports = async ({ evaluate, command, waitFor, shot, assert, fixtures }) 
     await waitFor(() => evaluate(`!${row('끊긴 로그인 수정')}`), 'dismissed row gone');
     await waitFor(() => evaluate(`api.pipelineList().then(list => { const run = list.find(item => item.id === ${JSON.stringify(cut)}); return run?.status === 'interrupted' && Boolean(run.dismissed); })`), 'dismissal saved, status kept');
   } finally {
-    await evaluate(`Promise.resolve().then(() => hermitOrchestrator.removeRun(${JSON.stringify(cut)})).then(() => hermitDag.removeRun(${JSON.stringify(stuck)})).catch(() => {}).then(() => { hermitUi.set(${JSON.stringify(was)}); tasksSidebar(); return true; })`);
+    await evaluate(`Promise.resolve().then(() => hermitOrchestrator.removeRun(${JSON.stringify(cut)})).then(() => hermitDag.removeRun(${JSON.stringify(stuck)})).catch(() => {}).then(() => { tasksSidebar(); return true; })`);
     await command('Emulation.clearDeviceMetricsOverride');
   }
 };

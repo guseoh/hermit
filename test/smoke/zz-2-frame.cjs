@@ -1,7 +1,6 @@
 // 2단계 화면 뼈대: 768px 80셀, 1~4열에서 단추가 가리지 않음, 탭을 더하거나 창이 낮아져도 터미널 높이가 그대로(S1),
 // 좁은 칸의 새 탭 길(S2), 승인 상세 창(원문 전체를 모르면 허용이 없다).
 module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtures }) => {
-  const was = await evaluate('hermitUi.get()');
   const size = (width, height) => command('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
   const before = await evaluate('[...tabs.keys()]');
   const settle = async () => { await sleep(350); };
@@ -16,7 +15,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
   try {
     await size(1440, 900);
     // 화면 크기만 흉내 내면 창 단추 폭(100vw - titlebar-area-width)이 진짜 창과 어긋난다. Windows의 실제 값(138px)으로 고정한다.
-    await evaluate('document.documentElement.style.setProperty("--caption-w", "138px"); hermitUi.set("next"); 0');
+    await evaluate('document.documentElement.style.setProperty("--caption-w", "138px"); 0');
     const first = await evaluate(`newShellTab(${JSON.stringify(fixtures[0].cwd)}).then(pane => pane.id)`);
     const pane = `panes.get(${JSON.stringify(first)})`;
     await waitFor(() => evaluate(`${pane}.terminal.cols > 20 && !!${pane}.shellReady`), 'shell');
@@ -118,7 +117,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
     await shot('zz-2-approval-head');
   } finally {
     await evaluate(`(() => { document.getElementById('approval-detail')?.close(); liveRuns.delete('frame-run'); for (const p of panes.values()) if (p.runId === 'frame-run') { p.runId = undefined; p.agentState = undefined; p.agentName = null; p.hookState = undefined; } return 0; })()`);
-    await evaluate(`Promise.all([...tabs.values()].filter(tab => !${JSON.stringify(before)}.includes(tab.id)).map(tab => closeTab(tab, { confirm: false }))).then(() => { hermitUi.set(${JSON.stringify(was)}); tasksSidebar(); return true; })`);
+    await evaluate(`Promise.all([...tabs.values()].filter(tab => !${JSON.stringify(before)}.includes(tab.id)).map(tab => closeTab(tab, { confirm: false }))).then(() => { tasksSidebar(); return true; })`);
     await evaluate('document.documentElement.style.removeProperty("--caption-w"); 0');
     await command('Emulation.clearDeviceMetricsOverride');
   }

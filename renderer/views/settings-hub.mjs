@@ -34,7 +34,6 @@ const dialog = byId('app-settings');
 const form = dialog?.querySelector('form');
 
 let activeTab = 'appearance';
-const navButtons = new Map();
 const panes = new Map();
 
 const config = () => window.hermitTerminalConfig.get();
@@ -236,7 +235,6 @@ function buildAppearancePane() {
     const chromeFontSeg = segmented('UI 크롬 글꼴', [['sans', '산세리프'], ['mono', '고정폭']], ricing().chromeFont, v => setR({ chromeFont: v }));
     const uiZoomSeg = segmented('앱 UI 배율', [['85', '85%'], ['90', '90%'], ['100', '100%'], ['110', '110%'], ['125', '125%']], String(ricing().uiZoom), v => setR({ uiZoom: Number(v) }));
     const uiDensitySeg = segmented('UI 밀도', [['compact', '컴팩트'], ['normal', '기본'], ['relaxed', '여유']], ricing().uiDensity, v => setR({ uiDensity: v }));
-    const uiModeSeg = segmented('화면 구성', [['next', '새 화면'], ['classic', '이전 화면']], window.hermitUi?.get() ?? 'next', v => { window.hermitUi?.set(v); syncUiRows(); });
     const gapSeg = segmented('패인 간격', [['0', '0px'], ['4', '4px'], ['6', '6px'], ['8', '8px']], String(ricing().paneGap), v => setR({ paneGap: Number(v) }));
     const borderSeg = segmented('패인 테두리', [['line', '실선'], ['box', '직각'], ['rounded', '둥근'], ['glow', '광채'], ['tui-frame', 'TUI']], ricing().borderStyle, v => setR({ borderStyle: v }));
     const textureSeg = segmented('캔버스 텍스처', [['none', '없음'], ['dot-grid', '도트'], ['scanline', '주사선'], ['ambient-glow', '글로우']], ricing().canvasTexture, v => setR({ canvasTexture: v }));
@@ -265,10 +263,8 @@ function buildAppearancePane() {
       syncRicingControls();
     };
     bgPickWrap.append(bgPickBtn, bgClearBtn);
-    const contextSeg = segmented('패널 머리', [['collapsed', '한 줄'], ['full', '두 줄']], ricing().contextBar, v => setR({ contextBar: v }));
     const motionToggle = toggle(ricing().motion === 'on', v => setR({ motion: v ? 'on' : 'off' }), '상태 움직임');
     const statusSeg = segmented('상태줄 스킨', [['pipe', '파이프'], ['powerline', 'Powerline'], ['bracket', '브래킷'], ['capsule', '캡슐']], ricing().statusbarStyle, v => setR({ statusbarStyle: v }));
-    const recapSeg = segmented('패인 Recap 바', [['auto', '자동'], ['always', '항상'], ['off', '끔']], ricing().recapBar ?? 'auto', v => setR({ recapBar: v }));
     const promptSel = select([
       ['sora', '소라 (강조색 2줄)'],
       ['hermit', 'Hermit 2줄 클린'],
@@ -439,24 +435,15 @@ function buildAppearancePane() {
     const resetRicing = el('button', 'ghost', '꾸미기 기본값');
     resetRicing.type = 'button';
     resetRicing.onclick = () => { window.hermitRicing.reset(); syncRicingControls(); };
-    // 이전 화면에만 있는 두 줄(패널 머리·Recap 바)은 새 화면에서 뜻이 없어 숨긴다.
-    const contextRow = row('패널 머리', '한 줄(기본)은 탭 줄 오른쪽에 브랜치와 터미널·채팅·분할 같은 도구를 둡니다. 두 줄은 탭 줄 아래에 폴더·브랜치·도구 줄을 따로 둡니다.', contextSeg);
-    const recapRow = row('패인 Recap / Action Required 바', '승인 대기·실패 또는 턴 완료 요약을 agent-strip 바로 위에 표시합니다.', recapSeg);
-    const syncUiRows = () => { contextRow.hidden = recapRow.hidden = Boolean(window.hermitUi?.isNext()); };
-    syncUiRows();
-    document.addEventListener('hermit-ui-change', syncUiRows);
     const ricingCard = card(el('span', '', '터미널 꾸미기 & 아이콘 (Ricing Studio)'),
-      row('화면 구성', '새 화면은 왼쪽 작업 목록, 패널 머리, 오른쪽 실행 기록을 새로 짠 구성입니다. 이전 화면으로 돌려도 작업과 설정은 그대로입니다.', uiModeSeg),
       row('면 세트', '바탕·사이드바·패널 면 색입니다. 스킴 따르기는 터미널 컬러 스킴에서 면을 뽑습니다. 강조색(색 세트)과 따로 고릅니다.', surfaceSeg),
       row('UI 크롬 글꼴', '사이드바·탭·버튼 글꼴을 깔끔한 산세리프 또는 터미널 고정폭으로 전환합니다.', chromeFontSeg),
       row('앱 UI 전체 배율', '사이드바·패널·탭 전체 크기를 조절합니다 (85%~125%).', uiZoomSeg),
       row('UI 밀도', '목록 행 높이와 여백 밀도를 조절합니다.', uiDensitySeg),
       row('패인 간격', '분할된 터미널 패인 사이의 여백.', gapSeg),
       row('패인 테두리 스타일', '활성 패인 강조 및 모서리 조형.', borderSeg),
-      contextRow,
       row('상태 움직임', '작업 중·승인 대기·안 본 완료 표시와 메뉴 열림에만 움직임을 씁니다. Windows의 애니메이션 끄기 설정을 따릅니다.', motionToggle),
       row('하단 상태줄 스킨', '상태줄 항목 전체의 모양: 세로 선, Powerline 화살표, 괄호, 알약.', statusSeg),
-      recapRow,
       advanced(
         row('타이틀바 엠블럼', '왼쪽 상단 시그니처 아이콘 스타일.', emblemSel),
         row('UI 아이콘 팩', '깨짐 없는 직선 벡터 SVG(기본), Nerd Font 글리프, 또는 순수 ASCII 기호.', iconPackSeg),
@@ -622,8 +609,6 @@ function buildAppearancePane() {
       bgBlurInput.value = r.bgImageBlur ?? 2;
       cssToggle.checked = Boolean(r.customCssEnabled);
       statusSeg.sync(r.statusbarStyle);
-      recapSeg.sync(r.recapBar ?? 'auto');
-      contextSeg.sync(r.contextBar);
       motionToggle.checked = r.motion === 'on';
       promptSel.value = r.promptTheme;
       bannerSel.value = r.bannerPreset;
@@ -689,7 +674,7 @@ window.hermitIssueDiagnostic = async index => {
       const selector=['[data-key=scrollback]','[data-key=linkModifier]','#settings-agent-models','[name=notifications]'][index];
       const field=document.querySelector('#app-settings '+selector);
       if (!field) return;
-      if (isNext()) revealSetting(field);
+      revealSetting(field);
       field.scrollIntoView({block:'center'});
       (field.querySelector('button,input') ?? field).focus({preventScroll:true});
       (field.closest('.settings-hub-row') ?? field).animate(
@@ -787,49 +772,14 @@ function buildWorkspacePane(...fieldsets) {
   const showShells = toggle(listNow().showShells, value => { listPrefs?.update({ showShells: value }); hideIdle.disabled = !value; }, '일반 셸 보이기');
   const hideIdle = toggle(listNow().hideIdleShells, value => listPrefs?.update({ hideIdleShells: value }), '유휴 셸 숨기기');
   hideIdle.disabled = !listNow().showShells;
-  const fieldBoxes = el('span', 'settings-hub-inline');
-  fieldBoxes.setAttribute('role', 'group');
-  fieldBoxes.setAttribute('aria-label', '둘째 줄 칸');
-  for (const [field, label] of [['project', '프로젝트'], ['branch', '브랜치'], ['location', '위치']]) {
-    const box = el('label', 'settings-hub-check');
-    const input = el('input');
-    input.type = 'checkbox';
-    input.dataset.field = field;
-    input.checked = listNow().fields.includes(field);
-    input.onchange = () => listPrefs?.update({ fields: [...fieldBoxes.querySelectorAll('input:checked')].map(node => node.dataset.field) });
-    box.append(input, el('span', '', label));
-    fieldBoxes.append(box);
-  }
-  // 체크 상자가 여럿이라 <label> 줄(row)로 감싸지 않는다(글자를 누르면 첫 상자가 바뀐다).
-  const fieldsRow = el('div', 'settings-hub-row settings-hub-field');
-  const fieldsText = el('span');
-  fieldsText.append(el('strong', '', '둘째 줄'), el('small', '', '터미널 줄 아래에 보일 칸'));
-  fieldsRow.append(fieldsText, fieldBoxes);
-  const wideOneLine = toggle(listNow().wideOneLine, value => listPrefs?.update({ wideOneLine: value }), '넓을 때 한 줄');
-  const sparkToggle = toggle(window.hermitSidebarSparkline?.isEnabled?.() ?? true, value => window.hermitSidebarSparkline?.setEnabled?.(value), '활동 스파크라인');
-  const stripToggle = toggle(window.hermitAgentStrip?.isEnabled?.() ?? false, value => window.hermitAgentStrip?.setEnabled?.(value), '에이전트 실행 줄 보이기');
   const motionPrefs = window.hermitTerminalModel?.motionPrefs;
   const motionNow = () => motionPrefs?.get?.() ?? { progressRing: true, strongProgress: false, disableAnimations: false };
   const ringToggle = toggle(motionNow().progressRing, value => motionPrefs?.update?.({ progressRing: value }), '진행 링');
-  const strongProgressToggle = toggle(motionNow().strongProgress, value => motionPrefs?.update?.({ strongProgress: value }), '진행 표시 강하게');
   const disableAnimToggle = toggle(motionNow().disableAnimations, value => motionPrefs?.update?.({ disableAnimations: value }), '애니메이션 끄기');
-  // 예전 왼쪽 목록과 실행 줄에만 있는 것은 새 화면에서 뜻이 없어 숨긴다. 저장한 값은 그대로다.
-  const wideRow = row('넓을 때 한 줄', '왼쪽 패널이 420px 이상이면 둘째 줄을 첫 줄 뒤에 붙입니다.', wideOneLine);
-  const sparkRow = row('활동 스파크라인', '각 터미널의 최근 10분 출력량을 작은 막대로 보입니다.', sparkToggle);
-  const stripRow = row('에이전트 실행 줄 보이기', '에이전트 터미널 아래에 현재 모델·추론·권한·컨텍스트·세션 사용량을 상시 표시합니다.', stripToggle);
-  const strongRow = row('진행 표시 강하게', '작업 중인 세션 행 전체에 단색 테두리를 추가로 표시합니다.', strongProgressToggle);
-  const syncListRows = () => { strongRow.hidden = fieldsRow.hidden = wideRow.hidden = sparkRow.hidden = stripRow.hidden = Boolean(window.hermitUi?.isNext()); };
-  syncListRows();
-  document.addEventListener('hermit-ui-change', syncListRows);
   pane.append(card('터미널 목록',
     row('일반 셸 보이기', '끄면 에이전트 터미널만 보입니다. 실패·실행 중인 셸은 그래도 보입니다.', showShells),
     row('유휴 셸 숨기기', '할 일이 없는 셸 줄을 숨깁니다.', hideIdle),
-    fieldsRow,
-    wideRow,
-    sparkRow,
-    stripRow,
     row('진행 링', '작업 중인 세션의 에이전트 마크 둘레에 단색 회전 링을 표시합니다.', ringToggle),
-    strongRow,
     row('애니메이션 끄기', '진행 링과 작업 중 회전 아이콘의 움직임을 멈춥니다.', disableAnimToggle)));
   // 외부 PowerShell 연결(설계 §3.7, 6단계): hermit status는 늘 읽을 수 있고, 입력·닫기 같은 제어는 여기서 켤 때만.
   const profileLine = el('code', 'settings-hub-code', '확인하는 중…');
@@ -1039,17 +989,15 @@ function buildWorkspacePane(...fieldsets) {
 const builders = {};
 const dirtyChecks = [];
 
-// 새 화면: 탭의 카드 가운데 고른 화면의 것만 남긴다. 숨김은 data-page-off로만 해 찾기(hidden)와 섞이지 않는다.
+// 탭의 카드 가운데 고른 화면의 것만 남긴다. 숨김은 data-page-off로만 해 찾기(hidden)와 섞이지 않는다.
 let activePage = homeOf('appearance');
 const pageButtons = new Map();
-const isNext = () => Boolean(window.hermitUi?.isNext());
 function showPage(page) {
   activePage = page;
-  const next = isNext();
   for (const [id, btn] of pageButtons) { const on = id === page.id; btn.setAttribute('aria-selected', String(on)); btn.tabIndex = on ? 0 : -1; }
   for (const [tab, elements] of panes) for (const pane of elements) for (const node of pane.children) {
     const head = node.classList.contains('settings-hub-section-head') && !node.dataset.settingsPage;
-    node.toggleAttribute('data-page-off', next && (head || pageOf(tab, node.dataset.settingsPage) !== page));
+    node.toggleAttribute('data-page-off', head || pageOf(tab, node.dataset.settingsPage) !== page);
   }
   const head = dialog.querySelector('.settings-page-head');
   if (head) { head.querySelector('h3').textContent = page.label; head.querySelector('p').textContent = page.hint; }
@@ -1075,15 +1023,10 @@ function selectTab(tabId, focus = false, page = homeOf(tabId)) {
   if (!TABS.some(tab => tab.id === tabId)) return;
   activeTab = tabId;
   showPage(page);
-  for (const [id, btn] of navButtons) {
-    btn.setAttribute('aria-selected', String(id === tabId));
-    btn.autofocus = id === tabId;
-    btn.tabIndex = id === tabId ? 0 : -1;
-  }
   for (const [id, elements] of panes) for (const node of elements) node.hidden = id !== tabId;
   const scrollBody = dialog.querySelector('.settings-hub-body');
   if (scrollBody) scrollBody.scrollTop = 0;
-  if (focus) (isNext() ? pageButtons.get(page.id) : navButtons.get(tabId))?.focus();
+  if (focus) pageButtons.get(page.id)?.focus();
   if (dialog?.open) builders[tabId]?.refresh?.();
 }
 
@@ -1109,19 +1052,7 @@ function initSettingsHub() {
   searchInput.setAttribute('aria-label', '설정 검색');
   nav.append(searchInput);
 
-  for (const tab of TABS) {
-    const btn = el('button', 'settings-hub-tab', tab.label);
-    btn.type = 'button';
-    btn.dataset.settingsTab = tab.id;
-    btn.setAttribute('role', 'tab');
-    btn.onclick = () => {
-      if (searchInput.value) { searchInput.value = ''; applySettingsSearch(''); }
-      selectTab(tab.id);
-    };
-    navButtons.set(tab.id, btn);
-    nav.append(btn);
-  }
-  // 새 화면의 목록: 묶음 아래 작은 화면들(core/settings-pages.mjs).
+  // 목록: 묶음 아래 작은 화면들(core/settings-pages.mjs).
   for (const { group, pages } of pageGroups()) {
     const box = el('div', 'settings-page-group');
     box.setAttribute('role', 'presentation');
@@ -1143,12 +1074,11 @@ function initSettingsHub() {
   // 세로 탭 목록: 위아래 화살표, Home·End로 옮긴다.
   nav.addEventListener('keydown', event => {
     if (event.target === searchInput) return;
-    const next2 = isNext(), ids = next2 ? [...pageButtons.keys()] : TABS.map(tab => tab.id);
-    const index = ids.indexOf(next2 ? activePage.id : activeTab);
+    const ids = [...pageButtons.keys()], index = ids.indexOf(activePage.id);
     const next = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: ids.length - 1 }[event.key];
     if (next === undefined) return;
     event.preventDefault();
-    (next2 ? selectPage : selectTab)(ids[(next + ids.length) % ids.length], true);
+    selectPage(ids[(next + ids.length) % ids.length], true);
   });
   const body = el('div', 'settings-hub-body');
   body.setAttribute('role', 'tabpanel');
@@ -1278,7 +1208,7 @@ function initSettingsHub() {
     if (!dialog.open) return;
     if (searchInput.value) { searchInput.value = ''; applySettingsSearch(''); }
     showPage(activePage.tab === activeTab ? activePage : homeOf(activeTab));
-    (isNext() ? pageButtons.get(activePage.id) : navButtons.get(activeTab))?.focus({ preventScroll: true });
+    pageButtons.get(activePage.id)?.focus({ preventScroll: true });
     body.scrollTop = 0;
     refreshActiveTab();
   }).observe(dialog, { attributes: true, attributeFilter: ['open'] });

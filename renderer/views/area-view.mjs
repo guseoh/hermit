@@ -1,4 +1,4 @@
-// 한 칸을 터미널과 채팅으로 바꿔 보는 동작. 새 화면의 패널 머리와 이전 화면의 도구 줄이 함께 쓴다.
+// 한 칸을 터미널과 채팅으로 바꿔 보는 동작. 패널 머리와 메뉴가 함께 쓴다.
 // 되돌아가는 길은 터미널을 남기고 새 채팅을 연 때, 두 탭이 모두 열려 있고 폴더가 같을 때만 있다.
 import { conversationOf, factsOf } from '../agents/session-sleep.mjs';
 import { closeBlock } from '../core/session-sleep.mjs';

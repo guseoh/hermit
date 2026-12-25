@@ -1,11 +1,9 @@
-/* 새 왼쪽 패널(설계 H-2). 그리는 곳은 views/side-panel.mjs. 줄 높이는 core/side-model.mjs rowHeights와 같다. */
-:root:not([data-ui=next]) :is(#side-next, #side-rail) { display: none; }
-:root[data-ui=next] #workspaces-panel { background: var(--surface-shell); border-right: 1px solid var(--line-subtle); }
-:root[data-ui=next] #workspaces-panel > :is(.project-search, #task-list, .sidebar-footer, #compact-rail) { display: none !important; }
+/* 왼쪽 패널(설계 H-2). 그리는 곳은 views/side-panel.mjs. 줄 높이는 core/side-model.mjs rowHeights와 같다. */
+#workspaces-panel { background: var(--surface-shell); border-right: 1px solid var(--line-subtle); }
 #side-next { display: flex; flex-direction: column; flex: 1 1 auto; width: 100%; min-width: 0; min-height: 0; color: var(--ink-primary); font-size: var(--text-sm); }
 #side-rail { display: none; }
-:root[data-ui=next] body[data-left=rail]:not([data-overlay=left]) #side-next { display: none; }
-:root[data-ui=next] body[data-left=rail]:not([data-overlay=left]) #side-rail { display: flex; }
+body[data-left=rail]:not([data-overlay=left]) #side-next { display: none; }
+body[data-left=rail]:not([data-overlay=left]) #side-rail { display: flex; }
 #side-next button { box-shadow: none; }
 #side-next .nx-i, #side-rail .nx-i, .status-attention .nx-i { display: inline-grid; place-items: center; line-height: 0; }
 #side-next .nx-i .workbench-icon { width: 13px; height: 13px; }
@@ -46,7 +44,6 @@
 #side-next .sn-list { flex: 1 1 0; min-height: 0; padding: 0 8px; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
 #side-next .sn-list::-webkit-scrollbar { width: 6px; }
 #side-next[data-view=history] :is(.sn-list, .sn-runs) { display: none; }
-#side-next #history-panel { flex: 1 1 0; min-height: 0; overflow-y: auto; }
 #side-next .sn-card { position: relative; margin: 0 0 8px; overflow: hidden; border-radius: 9px; background: var(--surface-card); }
 #side-next .sn-card[data-empty] { background: transparent; margin-bottom: 0; }
 #side-next .sn-head { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; min-height: 36px; }

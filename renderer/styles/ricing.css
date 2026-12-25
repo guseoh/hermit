@@ -9,7 +9,6 @@
   --radius-md: 6px;
   --radius-lg: 8px;
   --radius-xl: 10px;
-  --status-h: 24px;
   --pane-gap: 4px;
   --inactive-dim: 0.08;
   --terminal-opacity: 1;
@@ -21,9 +20,7 @@
   --row-h: 24px;
 }
 :root[data-ui-density="compact"] .terminal-row-main { min-height: 32px; padding: 3px 8px; }
-:root[data-ui-density="compact"] .project-row-main { min-height: 30px; padding: 3px 8px; }
 :root[data-ui-density="relaxed"] .terminal-row-main { min-height: 44px; padding: 7px 10px; }
-:root[data-ui-density="relaxed"] .project-row-main { min-height: 42px; padding: 7px 10px; }
 .workbench-icon {
   stroke-width: 1.75;
 }
@@ -81,38 +78,6 @@
 .workspace-panel[data-focused="true"] {
   border-color: transparent;
 }
-/* 나뉜 화면의 포커스 패널(꾸미기 분석 PR 3): 위 가장자리 2px 강조선과 둘레의 옅은 강조 1px. 본문은 덮지 않는다.
- * 패널이 하나일 때는 표시하지 않는다(입력이 갈 곳이 하나뿐). */
-.workspace-split .workspace-panel[data-focused="true"] {
-  border-color: color-mix(in srgb, var(--accent-line) 38%, var(--line-subtle));
-}
-.workspace-split .workspace-panel[data-focused="true"]::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto;
-  height: 2px;
-  background: var(--accent-line);
-  z-index: 3;
-  pointer-events: none;
-}
-/* 사람이 응답해야 하는 패인(승인·질문 대기, 실패): 위 가장자리 2px 상태색 선. 포커스 강조선보다 앞서고, 패널이 하나여도 보인다.
- * 움직이지 않는다(외곽선 색·애니메이션으로 상태를 보이지 않는다, STYLEGUIDE '패인 상태'). data-attention은 panels.js refreshTabGlyphs가 단다. */
-.workspace-panel[data-attention]::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto;
-  height: 2px;
-  z-index: 3;
-  pointer-events: none;
-}
-.workspace-panel[data-attention="waiting"]::before,
-.workspace-split .workspace-panel[data-focused="true"][data-attention="waiting"]::before {
-  background: var(--state-waiting);
-}
-.workspace-panel[data-attention="failed"]::before,
-.workspace-split .workspace-panel[data-focused="true"][data-attention="failed"]::before {
-  background: var(--state-failed);
-}
 .workspace-panel[data-focused=true][data-attention]:not(:only-child) {
   box-shadow: none;
 }
@@ -150,9 +115,7 @@
 :root[data-window-material="mica"] aside,
 :root[data-window-material="acrylic"] aside,
 :root[data-window-material="mica"] #window-bar,
-:root[data-window-material="acrylic"] #window-bar,
-:root[data-window-material="mica"] #agent-usage,
-:root[data-window-material="acrylic"] #agent-usage {
+:root[data-window-material="acrylic"] #window-bar {
   background: color-mix(in srgb, var(--sidebar) 78%, transparent);
 }
 
@@ -347,11 +310,6 @@ body.broadcast-input .workspace-panel {
 #agent-usage[data-squeeze~="tight"] .status-keyhints { display: none; }
 
 /* ── 평면 터미널 칩 & 버튼 밀도 조정 ──────────────────────────────── */
-#terminal-state-filter .state-chip {
-  border-radius: var(--radius-sm);
-  font-family: var(--mono);
-  font-size: var(--text-2xs);
-}
 button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea {
   box-shadow: none;
 }
@@ -673,38 +631,7 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
   font-size: var(--text-2xs);
 }
 .split-minimap[hidden] { display: none; }
-.split-minimap-head { font-weight: 600; color: var(--ink-primary); }
-.split-minimap-map { position: relative; }
-.split-minimap .split-minimap-cell {
-  position: absolute;
-  display: grid;
-  place-items: center;
-  min-width: 0;
-  min-height: 0;
-  padding: 0;
-  border: 1px solid var(--line-strong);
-  border-radius: 3px;
-  background: var(--surface-card);
-  color: var(--ink-muted);
-  font: 600 var(--text-2xs)/1 var(--mono);
-  cursor: pointer;
-  overflow: hidden;
-}
-.split-minimap-cell:hover { background: var(--surface-hover); color: var(--ink-primary); }
-.split-minimap-cell[data-state=working] { box-shadow: inset 0 -2px 0 var(--state-working); }
-.split-minimap-cell[data-state=waiting] { box-shadow: inset 0 -2px 0 var(--state-waiting); }
-.split-minimap-cell[data-state=done] { box-shadow: inset 0 -2px 0 var(--state-done); }
-.split-minimap-cell[data-state=failed] { box-shadow: inset 0 -2px 0 var(--state-failed); }
-.split-minimap-cell[data-focused=true] { color: var(--ink-primary); }
-.split-minimap-cell[data-target=true] {
-  border-color: var(--accent-line);
-  background: color-mix(in srgb, var(--accent-1) 16%, var(--surface-card));
-  color: var(--ink-primary);
-}
 /* 작업 중인 칸은 가장자리 빛이 돈다(아래 '상태 움직임' 블록, 설정·OS 움직임 줄이기를 따른다). */
-@property --minimap-spin { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
-@keyframes minimap-spin { to { --minimap-spin: 360deg; } }
-
 /* ── Ricing v2 Phase 2: 텍스처 · tui-frame ───────── */
 /* 캔버스 텍스처(pointer-events: none; z-index: 1로 입력·선택 무간섭) */
 :root[data-canvas-texture="dot-grid"] .terminal-pane .pane-screen::after,
@@ -755,7 +682,6 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
 :root[data-border-style="tui-frame"] .workspace-panel > .pane-tabbar .work-tab {
   min-height: 22px;
   padding-block: 0;
-  border-radius: 0;
   font-family: var(--mono);
   font-size: var(--text-2xs);
 }
@@ -1002,18 +928,6 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
  * 움직임은 상태 신호에만 쓴다: 작업 중(줄 상태 글자를 훑는 빛), 승인 대기(왼쪽 막대 맥박),
  * 안 본 완료(점 두 번 맥박), 메뉴 열림(짧게 떠오름). 장식용 움직임은 넣지 않는다.
  * data-motion=off이거나 OS의 '애니메이션 효과 끄기'(prefers-reduced-motion)면 모두 멈춘다. */
-@keyframes hermit-text-sweep {
-  from { background-position: 100% 0; }
-  to { background-position: -100% 0; }
-}
-@keyframes hermit-bar-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.35; }
-}
-@keyframes hermit-dot-pulse {
-  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--unread) 55%, transparent); }
-  100% { box-shadow: 0 0 0 6px transparent; }
-}
 @keyframes hermit-pop-in {
   from { opacity: 0; transform: translateY(-3px) scale(0.98); }
   to { opacity: 1; transform: none; }
@@ -1039,36 +953,7 @@ button, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, 
 .command-gutter-tool:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 1px; }
 
 @media (prefers-reduced-motion: no-preference) {
-  :root[data-motion=on] .split-minimap-cell[data-state=working]::after {
-    content: "";
-    position: absolute;
-    inset: -1px;
-    border-radius: inherit;
-    padding: 1px;
-    background: conic-gradient(from var(--minimap-spin, 0deg), transparent 0 70%, var(--state-working) 85%, transparent);
-    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-    -webkit-mask-composite: xor;
-    mask-composite: exclude;
-    animation: minimap-spin 1.6s steps(16) infinite;
-    pointer-events: none;
-  }
-  :root[data-motion=on] #terminal-rows .terminal-row-2l:is([data-state=working], [data-state=running]) .terminal-status {
-    background: linear-gradient(90deg, var(--state-working) 0%, var(--state-working) 40%,
-      color-mix(in srgb, var(--state-working) 35%, var(--ink-primary)) 50%, var(--state-working) 60%, var(--state-working) 100%);
-    background-size: 200% 100%;
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    animation: hermit-text-sweep 2.4s steps(24) infinite;
-  }
-  :root[data-motion=on] #terminal-rows:not([data-one-line=true]) .terminal-row-2l[data-current=true][data-state=waiting]::after {
-    animation: hermit-bar-pulse 1.6s steps(8) infinite;
-  }
-  :root[data-motion=on] #terminal-rows .terminal-row-2l[data-unread=true] .terminal-unread-dot {
-    animation: hermit-dot-pulse 1.2s ease-out 2;
-  }
-  :root[data-motion=on] :is(.context-menu, .status-menu, #new-tab-menu):popover-open,
-  :root[data-motion=on] #new-tab-menu[open] {
+  :root[data-motion=on] :is(.context-menu, .status-menu):popover-open {
     animation: hermit-pop-in 120ms var(--ease, ease-out);
   }
 }

@@ -6,23 +6,7 @@ const DEFAULT_CELL_WIDTH = 8.4;
 // 터미널 안쪽 여백과 스크롤 막대 자리.
 const TERMINAL_CHROME = 28;
 
-export function minTerminalWidth(cellWidth) {
-  const cell = Number.isFinite(cellWidth) && cellWidth > 0 ? cellWidth : DEFAULT_CELL_WIDTH;
-  return Math.ceil(MIN_TERMINAL_COLUMNS * cell + TERMINAL_CHROME);
-}
-
-// wantLeft·wantRight: 사용자가 펼쳐 두기로 한 패널. rail: 오른쪽을 접었을 때 남는 도구 줄 너비.
-export function fitPanels({ width = 0, minTerminal = minTerminalWidth(), left = 0, right = 0, rail = 0, wantLeft = true, wantRight = false, forced = null } = {}) {
-  const shown = { left: Boolean(wantLeft), right: Boolean(wantRight) };
-  const room = () => width - (shown.left ? left : 0) - (shown.right ? right : rail);
-  for (const side of ['right', 'left']) {
-    if (room() >= minTerminal) break;
-    if (side !== forced) shown[side] = false;
-  }
-  return shown;
-}
-
-// 새 화면(재설계 6.1). 옆 패널을 줄이는 기준은 창 너비가 아니라 터미널 한 칸에 남는 셀 수다.
+// 재설계 6.1: 옆 패널을 줄이는 기준은 창 너비가 아니라 터미널 한 칸에 남는 셀 수다.
 //  - 1열: 80셀을 지킨다. 오른쪽 겹침 → 왼쪽 48px → 오른쪽 레일 숨김 → 왼쪽도 겹침 순서로 비운다.
 //  - 2열 이상: 고르게 나눈 폭이 60셀 미만이면 오른쪽을, 그래도 50셀 미만이면 왼쪽을 줄인다.
 //    되돌릴 때는 64·54셀이 되어야 한다(경계에서 접혔다 펴졌다 하지 않게).
@@ -65,7 +49,7 @@ export function columnsOf(node) {
   return node.axis === 'horizontal' ? counts.reduce((sum, count) => sum + count, 0) : Math.max(...counts);
 }
 
-// 새 화면의 너비는 따로 저장한다. 이전 화면에서 좁게 줄여 둔 값(왼쪽 300 미만, 오른쪽 320 미만)은 물려받지 않는다.
+// 너비는 새 키에 저장한다. 예전 화면에서 좁게 줄여 둔 값(왼쪽 300 미만, 오른쪽 320 미만)은 물려받지 않는다.
 export const nextWidthLimits = Object.freeze({ left: { base: 320, min: 240, max: 480, inherit: 300 }, right: { base: 360, min: 320, max: 560, inherit: 320 } });
 export function clampPanelWidth(side, width, viewport = Infinity) {
   const { min, max } = nextWidthLimits[side];
@@ -76,4 +60,4 @@ export function savedPanelWidth(side, own, old) {
   return Number(old) >= nextWidthLimits[side].inherit ? clampPanelWidth(side, Number(old)) : null;
 }
 
-if (typeof window !== 'undefined') window.hermitPanelFit = { fitPanels, fitNextPanels, minTerminalWidth, columnsOf, clampPanelWidth, savedPanelWidth, nextWidthLimits, RAIL_WIDTH, HIDE_RAIL_BELOW };
+if (typeof window !== 'undefined') window.hermitPanelFit = { fitNextPanels, columnsOf, clampPanelWidth, savedPanelWidth, nextWidthLimits, RAIL_WIDTH, HIDE_RAIL_BELOW };

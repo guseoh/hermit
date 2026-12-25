@@ -32,7 +32,7 @@ module.exports=async({command,evaluate,assert,fs,path,fixtures,sleep,waitFor,sho
     return;
   }
   await metrics(1440,900);
-  await evaluate('terminalView="terminals";projectFilter="";tasksSidebar();window.__matrix=[];true');
+  await evaluate('tasksSidebar();window.__matrix=[];true');
   for(let i=0;i<13;i++) await evaluate(`newShellTab(${JSON.stringify(dir)},workAreaFor()).then(p=>{__matrix.push(p);return p.id;})`);
   await waitFor(()=>evaluate('__matrix.every(p=>p.running && p.atPrompt)'), 'all shells ready');
   await sleep(500);
@@ -45,7 +45,7 @@ module.exports=async({command,evaluate,assert,fs,path,fixtures,sleep,waitFor,sho
         const p=__matrix[(i+${n}*10+12)%13],start=performance.now();
         selectTab(p.tab,false);
         await new Promise(requestAnimationFrame);
-        const rows=[...byId('terminal-rows').querySelectorAll('[data-current=true]')];
+        const rows=[...document.querySelectorAll('#side-next [data-terminal-row][data-current=true]')];
         if(rows.length!==1||rows[0].dataset.terminalRow!==p.id||currentPane()!==p)throw Error('selection '+rows.length+' '+i);
         times.push(performance.now()-start);
       }

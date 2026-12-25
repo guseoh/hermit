@@ -1,6 +1,5 @@
 // 새 작업·새 탭 창(재설계 6.9, U17~U21): 고르기와 시작하기가 나뉘고, 낮은 창에서도 제목과 시작 단추가 남고, 실패해도 고른 것이 남는다.
 module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtures }) => {
-  const was = await evaluate('hermitUi.get()');
   const before = await evaluate('[...tabs.keys()]');
   const cwd = JSON.stringify(fixtures[0].cwd);
   const size = (width, height) => command('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
@@ -15,7 +14,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
   const tabCount = () => evaluate('tabs.size');
   try {
     await size(1440, 900);
-    await evaluate(`hermitUi.set('next'); localStorage.removeItem('hermit-start-v1'); 0`);
+    await evaluate(`localStorage.removeItem('hermit-start-v1'); 0`);
     await evaluate(`newShellTab(${cwd}).then(() => 0)`);
 
     // 왼쪽 위 새 작업: 워크플로가 있고, 행을 눌러도 시작하지 않는다.
@@ -87,7 +86,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
     assert.deepEqual([(await view()).open, await tabCount()], [true, count + 2]);
   } finally {
     await evaluate(`document.getElementById('start-dialog')?.close(); 0`);
-    await evaluate(`Promise.all([...tabs.values()].filter(tab => !${JSON.stringify(before)}.includes(tab.id)).map(tab => closeTab(tab, { confirm: false }))).then(() => { localStorage.removeItem('hermit-start-v1'); hermitUi.set(${JSON.stringify(was)}); return 0; })`);
+    await evaluate(`Promise.all([...tabs.values()].filter(tab => !${JSON.stringify(before)}.includes(tab.id)).map(tab => closeTab(tab, { confirm: false }))).then(() => { localStorage.removeItem('hermit-start-v1'); return 0; })`);
     await command('Emulation.clearDeviceMetricsOverride');
   }
 };

@@ -21,7 +21,7 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fixtures }) => {
       // 명령이 시작되며 목록 줄이 '실행 중'으로 바뀌는 것은 정당한 갱신이라, 시작한 뒤부터 잰다.
       for (const p of hidden) api.input(p.id, '1..' + (${SECONDS} * 10 + 10) + ' | % { "perf $_"; Start-Sleep -Milliseconds 100 }\\r');
       await new Promise(r => setTimeout(r, 900));
-      const stats = window.hermitSidebarStats, renders0 = stats.renders;
+      const renders = () => hermitSidePanel.stats().renders, renders0 = renders();
       let hiddenRenders = 0;
       const subs = hidden.map(p => p.terminal.onRender(() => { hiddenRenders++; }));
       const counts = {};
@@ -46,7 +46,7 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fixtures }) => {
       echo.sort((a, b) => a - b);
       const newOutputWrites = Object.entries(counts).filter(([k]) => k.startsWith('terminal-new-output')).reduce((s, [, v]) => s + v, 0);
       const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 6);
-      return { sidebarRenders: stats.renders - renders0, hiddenRenders, domMutOutsideXterm: Object.values(counts).reduce((a, b) => a + b, 0), newOutputWrites, longFrames,
+      return { sidebarRenders: renders() - renders0, hiddenRenders, domMutOutsideXterm: Object.values(counts).reduce((a, b) => a + b, 0), newOutputWrites, longFrames,
         echoP50: Math.round(echo[6]), echoMax: Math.round(echo.at(-1)), renderer: shown.renderer, top };
     })()`);
     console.log('PERF r3 ' + JSON.stringify(result));

@@ -6,7 +6,7 @@ module.exports = async ({ ui, command, evaluate, waitFor, sleep, assert, fixture
   try {
     // 숨은 탭에서 WebGL을 떼는 경로를 보므로 GPU 가속을 켜고 시작한다(기본은 일반 렌더러). 끝나면 되돌린다.
     await evaluate('window.__t07Webgl=hermitTerminalConfig.get().webgl;hermitTerminalConfig.update({webgl:true});true');
-    await evaluate('terminalView="terminals";projectFilter="";tasksSidebar();window.__sel=[];true');
+    await evaluate('tasksSidebar();window.__sel=[];true');
     for (let i = 0; i < 13; i++) await evaluate(`newShellTab(${JSON.stringify(dir)},workAreaFor()).then(p=>{__sel.push(p);return p.id;})`);
     await waitFor(() => evaluate('__sel.every(p=>p.running && p.atPrompt)'), 'all shells ready', 60000);
     await sleep(500);
@@ -69,7 +69,7 @@ module.exports = async ({ ui, command, evaluate, waitFor, sleep, assert, fixture
       const p=__sel[12]; selectTab(p.tab,false);
       await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame);
       const row=host.querySelector('[data-terminal-row="'+CSS.escape(p.id)+'"]');
-      const scroller=row.closest('.sidebar-scroll, #terminal-rows')??host;
+      const scroller=row.closest('.sidebar-scroll')??host;
       let box=scroller; while(box && box.scrollHeight<=box.clientHeight) box=box.parentElement;
       const view=(box??document.documentElement).getBoundingClientRect(), r=row.getBoundingClientRect();
       return r.top>=view.top-1 && r.bottom<=view.bottom+1;
@@ -106,13 +106,12 @@ module.exports = async ({ ui, command, evaluate, waitFor, sleep, assert, fixture
     })()`);
     console.log('T07 split', JSON.stringify(split));
     assert.deepEqual(split, { first: [true, true], second: [true, true], pinned: [true, true] });
-    // 4-1) 위치 글리프: 목록을 그릴 때 패널 위치를 강제로 재지 않는다(ResizeObserver로 캐시). 분할 비율만 바꿔도 글리프가 따라 바뀌어야 한다.
+    // 4-1) 분할 지도: 목록을 그릴 때 패널 위치를 강제로 재지 않는다(ResizeObserver로 캐시). 분할 비율만 바꿔도 지도가 따라 바뀌어야 한다.
     await ui.showLeft();
     const loc = await evaluate(`(async()=>{
       const b=window.__selSplit, split=b.tab.workArea.panel.closest('.workspace-split');
-      // 새 화면은 줄마다 그리던 위치 대신 왼쪽 아래 분할 지도 하나에 그린다.
-      const width=()=>${ui.next} ? document.querySelectorAll('#side-next .sn-map-cell')[leaves().indexOf(b.tab.workArea.panel)]?.offsetWidth??null
-        : ${ui.listEl}.querySelector('[data-terminal-row="'+CSS.escape(b.id)+'"] .terminal-loc-glyph rect.loc-cell-target')?.getAttribute('width')??null;
+      // 위치는 왼쪽 아래 분할 지도에 그린다.
+      const width=()=>document.querySelectorAll('#side-next .sn-map-cell')[leaves().indexOf(b.tab.workArea.panel)]?.offsetWidth??null;
       tasksSidebar();
       const before=width();
       split.style.setProperty('--panel-ratio','25%');
@@ -121,8 +120,8 @@ module.exports = async ({ ui, command, evaluate, waitFor, sleep, assert, fixture
       split.style.removeProperty('--panel-ratio');
       return {before,after};
     })()`);
-    console.log('T07 loc glyph', JSON.stringify(loc));
-    assert.ok(loc.before !== null && loc.after !== null && Number(loc.after) > Number(loc.before), '분할 비율을 바꾸면 위치 글리프가 따라 바뀐다: ' + JSON.stringify(loc));
+    console.log('T07 split map', JSON.stringify(loc));
+    assert.ok(loc.before !== null && loc.after !== null && Number(loc.after) > Number(loc.before), '분할 비율을 바꾸면 분할 지도가 따라 바뀐다: ' + JSON.stringify(loc));
     // 선택 표시 p95 목표 50ms: 로컬 측정이 47~54ms로 경계라 기본 실행(릴리스 스모크)에서는 기록만, 엄격 모드에서 단언한다.
     if (process.env.HERMIT_PERF_STRICT === '1') assert.ok(p95 <= 50, 'selection p95 ' + p95.toFixed(1) + 'ms');
   } finally {

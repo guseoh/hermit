@@ -106,7 +106,7 @@
 
 단색·저소음 디자인 원칙([`docs/STYLEGUIDE.md`](docs/STYLEGUIDE.md))을 기본으로 하면서, 원하는 분위기로 폭넓게 꾸밀 수 있습니다.
 
-- **새 화면 / 이전 화면**: 왼쪽 작업 목록, 패널 머리, 오른쪽 실행 기록을 새로 짠 화면이 기본이며, **설정 → 외관 & 테마 → 화면 구성**에서 이전 화면으로 되돌릴 수 있습니다. 작업과 설정은 그대로입니다.
+- **화면 구성**: 왼쪽 작업 목록, 패널 머리, 오른쪽 실행 기록으로 이루어진 한 화면입니다. 예전 구성으로 되돌리는 설정은 없앴고, 저장된 작업과 설정은 그대로 이어집니다.
 - **관제와 기록**: 관제는 칸 위에 겹쳐 열려 터미널 크기를 바꾸지 않고, 기록에서는 지난 요청·답·검사를 종류별로 찾습니다.
 - **20종 내장 터미널 스킴**: Hermit 어둡게/밝게, Vesper, Tokyo Night, Catppuccin Mocha/Latte, Rosé Pine/Moon, Kanagawa Wave, Everforest Dark, Nord, Ayu Mirage, Poimandres, Dracula, One Dark, Gruvbox Dark, Solarized Dark/Light, Phosphor Green CRT, Amber CRT
 - **9종 룩 프리셋**: 진주 · 그래파이트 · 오션 나이트 · 포레스트 · 선셋 레트로 · 로즈 · 콕핏 TUI · 사이버 CRT · 젠 모노 (진주·그래파이트를 앞에 두고 나머지는 접어 둡니다)

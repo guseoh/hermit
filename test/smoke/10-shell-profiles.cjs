@@ -1,13 +1,21 @@
-// 셸·에이전트 프로필(renderer/core/profiles.mjs, renderer/views/shell-profiles.mjs):
-// 설치된 셸이 새 탭 메뉴에 나오고, 기본 프로필을 바꾸면 + 단추(Ctrl+T)가 그 셸을 열며, 사용자 정의 프로필을 만들고 지운다.
+// 셸·에이전트 프로필(renderer/core/profiles.mjs):
+// 설치된 셸이 시작 창에 나오고, 기본 프로필을 바꾸면 + 단추(Ctrl+T)가 그 셸을 열며, 사용자 정의 프로필을 만들고 지운다.
 module.exports = async ({ evaluate, waitFor, assert }) => {
   assert.equal(await evaluate('typeof window.hermitProfiles?.resolve'), 'function');
   const profiles = await evaluate('hermitProfiles.refresh().then(list => list.map(p => ({ id: p.id, launcher: p.launcher, agent: !!p.agent, name: p.name })))');
   assert.ok(profiles.some(profile => profile.id === 'powershell'), 'Windows PowerShell 5.1은 늘 있다');
   assert.deepEqual(profiles.filter(profile => profile.agent).map(profile => profile.id), ['claude', 'codex', 'agy']);
   const shells = profiles.filter(profile => !profile.agent);
-  await waitFor(() => evaluate('document.querySelectorAll("#new-tab-menu [data-shell-profile]").length === ' + shells.length), 'menu lists shell profiles');
-  assert.equal(await evaluate('document.querySelector("#new-tab-menu [data-shell-profile=powershell] kbd")?.textContent'), 'Ctrl+T', '기본 프로필에 Ctrl+T');
+  const choices = async () => {
+    await evaluate('hermitStart.open(); 0');
+    await waitFor(() => evaluate('byId("start-dialog")?.open && !!document.querySelector("#start-dialog [data-id^=\\"shell:\\"]")'), 'start dialog lists shell profiles');
+    await evaluate('document.querySelector("#start-dialog [data-act=all-shells]")?.click(); 0'); // 처음에는 두 개만 보이고 '셸 N개 더'로 편다
+    const ids = await evaluate('[...document.querySelectorAll("#start-dialog [data-id^=\\"shell:\\"]")].map(node => node.dataset.id.slice(6))');
+    await evaluate('byId("start-dialog").close(); 0');
+    return ids;
+  };
+  const listed = await choices();
+  for (const shell of shells) assert.ok(listed.includes(shell.id), shell.id + ' in ' + JSON.stringify(listed));
 
   // 명령 프롬프트가 있으면 기본 프로필로 바꿔 +가 그 셸을 여는지 본다.
   if (shells.some(profile => profile.id === 'cmd')) {
@@ -21,7 +29,7 @@ module.exports = async ({ evaluate, waitFor, assert }) => {
   // 사용자 정의 프로필: 5.1을 바탕으로 이름·탭 색·스킴을 바꾼다. 에이전트 프로필은 기본 셸이 될 수 없다.
   const custom = await evaluate('hermitProfiles.save({ name: "작업용 셸", launcher: "shell", accent: "#22AA88", scheme: "dracula" }).id');
   assert.match(custom, /^custom-/);
-  await waitFor(() => evaluate('!!document.querySelector("#new-tab-menu [data-shell-profile=' + custom + ']")'), 'custom profile in menu');
+  assert.ok((await choices()).includes(custom), '새 프로필이 시작 창에 나온다');
   const opened = await evaluate('openProfileTerminal(tasks[0].cwd, ' + JSON.stringify(custom) + ', workAreaFor()).then(pane => pane.id)');
   await waitFor(() => evaluate('panes.get(' + JSON.stringify(opened) + ')?.running === true'), 'custom profile pane');
   assert.deepEqual(await evaluate('(()=>{const pane=panes.get(' + JSON.stringify(opened) + '); return [pane.tab.name, pane.terminal.options.theme.background, !!document.querySelector(".work-tab .has-accent")];})()'),

@@ -103,7 +103,7 @@ async function measure(label, run) {
     await evaluate(`api.input(__pane.id, "node spin.cjs\\r").then(() => true)`);
     await sleep(2000);
     await measure('한 줄 초당 10번', () => sleep(seconds * 1000));
-    await evaluate(`(() => { Object.assign(__pane, { agentName: 'claude', agentState: 'started', hookState: 'working' }); renderWorkArea(__pane.tab.workArea); scheduleTerminalList(); hermitAgentStrip?.syncPane?.(__pane); return true; })()`);
+    await evaluate(`(() => { Object.assign(__pane, { agentName: 'claude', agentState: 'started', hookState: 'working' }); renderWorkArea(__pane.tab.workArea); scheduleTerminalList(); return true; })()`);
     await sleep(1500);
     await measure('한 줄 + 작업 중 표시', () => sleep(seconds * 1000));
     await evaluate(`(() => { Object.assign(__pane, { agentName: '', agentState: '', hookState: '' }); renderWorkArea(__pane.tab.workArea); scheduleTerminalList(); return api.input(__pane.id, '\\x03').then(() => true); })()`);

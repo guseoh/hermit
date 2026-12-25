@@ -28,7 +28,7 @@ function element(tag, className, text) {
   return node;
 }
 
-// 관제 안에 담겨 있으면 관제 탭이 주인이다(새 화면). 아니면 현황판 자신이 탭이다.
+// 관제 안에 담겨 있으면 관제 탭이 주인이다. 아니면 현황판 자신이 탭이다.
 const boardOwner = () => boardTab?.embedded ?? boardTab;
 function boardOpen() {
   const owner = boardOwner();
@@ -112,7 +112,7 @@ function factLines(item) {
   // 제목이 곧 요청이면 같은 글을 두 번 적지 않는다. 확인된 것이 없으면 아무것도 적지 않는다.
   return [ask && ask !== cardTitle(item) && ['요청', ask], text && [factLabels[kind], text]].filter(Boolean);
 }
-const cardTitle = item => (window.hermitUi?.isNext() && window.hermitSidePanel?.title(item)) || window.hermitTerminalModel.agentLabel(item.agent) + (item.suffix ? ' · ' + item.suffix : '');
+const cardTitle = item => window.hermitSidePanel?.title(item) || window.hermitTerminalModel.agentLabel(item.agent) + (item.suffix ? ' · ' + item.suffix : '');
 
 function cardKey(item) {
   const displayState = window.hermitGlyphs?.glyphState ? window.hermitGlyphs.glyphState(item) : item.state;
@@ -350,17 +350,9 @@ function scheduleAgentsBoard() {
   frame = requestAnimationFrame(() => { frame = 0; renderAgentsBoard(); });
 }
 
+// 현황판은 관제의 보기 하나다. 옛 저장본의 '세션 현황' 탭도 여기로 온다(탭으로는 되살리지 않는다).
 function openAgentsBoard(area = workAreaFor(), saved) {
-  if (window.hermitUi?.isNext()) return window.hermitControl.open({ view: 'status', saved });
-  if (boardOpen()) {
-    if (!saved) activateWorkAreaTab(boardTab);
-    return boardTab;
-  }
-  createBoard();
-  attachWorkAreaTab(boardTab, area, !saved);
-  renderAgentsBoard();
-  if (!saved) activateWorkAreaTab(boardTab);
-  return boardTab;
+  return window.hermitControl.open({ view: 'status', saved });
 }
 
 // 탭으로 쓰든 관제에 담든 같은 현황판을 만든다.
