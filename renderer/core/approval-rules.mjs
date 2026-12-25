@@ -26,6 +26,7 @@ export function canSendApproval({
   expectedContentVersion = null,
   confidence = null,
   source = null,
+  waitKind = 'permission', // 무엇에 답하려는가: 승인(permission)이나 고르기 질문(question)
   keys
 } = {}) {
   if (confidence === 'inferred' || source === 'screen') return { ok: false, reason: 'inferred-only' };
@@ -37,11 +38,17 @@ export function canSendApproval({
   if (expectedGeneration && run.generation && run.generation !== expectedGeneration) return { ok: false, reason: 'stale-generation' };
   if (expectedRequestId && run.requestId && run.requestId !== expectedRequestId) return { ok: false, reason: 'request-mismatch' };
   if (expectedContentVersion != null && run.contentVersion != null && run.contentVersion !== expectedContentVersion) return { ok: false, reason: 'content-changed' };
-  if (run.waitKind !== 'permission') return { ok: false, reason: 'not-permission' };
+  if (run.waitKind !== waitKind) return { ok: false, reason: 'not-' + waitKind };
   if (keys !== undefined && (!keys || typeof keys.allow !== 'string' || typeof keys.deny !== 'string')) {
     return { ok: false, reason: 'no-keys' };
   }
   return { ok: true };
+}
+
+/** 터미널 화면에 이 질문과 항목이 지금 보이는가. 다른 창(명령 승인)이나 입력칸에 숫자를 보내지 않으려고 누르는 순간에 본다. */
+export function choiceOnScreen(screen, ask) {
+  const bare = text => String(text ?? '').replace(/\s+/g, ''), shown = bare(screen);
+  return Boolean(ask?.text && ask.options?.length) && shown.includes(bare(ask.text.replace(/…$/, ''))) && ask.options.every((option, i) => shown.includes(`${i + 1}.${bare(option.label)}`));
 }
 
 // Phase 7C: 승인 전송 가드 — 확인 응답 전 버튼 잠금, 이중 클릭/중복 전송 0회, 응답 유실 시 자동 재전송 금지(uncertain).

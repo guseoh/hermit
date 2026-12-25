@@ -40,7 +40,8 @@ function renderSpaceRunBar() {
 function focusNextAttention(direction = 1) {
   const model = window.hermitTerminalModel;
   if (!model) return null;
-  const items = model.sortTerminals(model.filterTerminals(terminalItems(), model.listPrefs.get()));
+  const later = new Set((window.hermitSidePanel?.putOff?.() ?? []).map(entry => entry.item?.id)); // 관제에서 미룬 일은 건너뛴다
+  const items = model.sortTerminals(model.filterTerminals(terminalItems(), model.listPrefs.get())).filter(item => !later.has(item.id));
   const current = currentPane();
   const target = model.nextAttention(items, current?.id ?? null, direction);
   if (!target) { toast('실패하거나 입력을 기다리는 터미널이 없습니다.', { kind: 'info', timeout: 2500 }); return null; }

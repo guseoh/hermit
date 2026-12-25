@@ -119,7 +119,14 @@ function needCard(need) {
     el('header', { class: 'ct-need-head' }, item ? side().mark(item.agent, { chat: Boolean(item.isChat) }) : icon('workflow'), el('strong', {}, item ? side().title(item) : need.title),
       el('span', { class: 'ct-need-state' }, state), el('small', {}, [item?.project, time].filter(Boolean).join(' · '))),
     text ? el(code ? 'code' : 'p', { class: code ? 'ct-cmd' : 'ct-ask', title: text }, text) : null,
-    el('div', { class: 'ct-need-acts', data: { live } }, actions));
+    el('div', { class: 'ct-need-acts', data: { live } }, actions, el('button', { class: 'nx-btn quiet', data: { act: 'need-later' }, title: '답할 것과 왼쪽 목록에서 10분 동안 뺍니다. 작업은 그대로 기다립니다' }, '10분 뒤에')));
+}
+function needSection(needs, later) {
+  if (!needs.length && !later.length) return null;
+  return el('section', { class: 'ct-needs', data: { key: 'needs' }, 'aria-label': '답할 것' },
+    el('h2', { class: 'ct-title' }, needs.length ? `답할 것 ${needs.length}` : '답할 것 없음',
+      later.length ? el('button', { class: 'ct-later', data: { act: 'bring-back' }, title: '미룬 일을 지금 다시 봅니다\n' + later.map(need => (need.item ? side().title(need.item) : need.title)).join('\n') }, `미룬 것 ${later.length} · 지금 보기`) : null),
+    needs.length ? el('div', { class: 'ct-need-list', role: 'list' }, needs.map(needCard)) : null);
 }
 
 // ── 시간 띠 ─────────────────────────────────────────────────────────────
@@ -182,8 +189,8 @@ function todayNodes() {
 function flowNodes(items) {
   const runs = shownRuns(allRuns().map(entry => entry.run)).map(run => ({ run, dag: Array.isArray(run.nodes) }));
   const groups = side().groups(items).filter(group => group.items.length);
-  const needs = side().needEntries(terminalItems());
-  if (!groups.length && !runs.length && !needs.length) {
+  const needs = side().needEntries(terminalItems()), later = side().putOff();
+  if (!groups.length && !runs.length && !needs.length && !later.length) {
     return [el('div', { class: 'ct-empty', data: { key: 'empty' } }, el('strong', {}, '열린 작업이 없습니다'), el('p', {}, '작업을 열면 누가 일하고 누가 기다리는지 한 시간의 흐름으로 보입니다.'))];
   }
   const project = new Map(groups.flatMap(group => group.items.map(item => [item.id, group.label])));
@@ -193,7 +200,7 @@ function flowNodes(items) {
   const calm = !rows.length && !runs.length;
   const open = idleOpen ?? (calm && !needs.length);
   return [
-    needs.length ? el('section', { class: 'ct-needs', data: { key: 'needs' }, 'aria-label': '답할 것' }, el('h2', { class: 'ct-title' }, `답할 것 ${needs.length}`), el('div', { class: 'ct-need-list', role: 'list' }, needs.map(needCard))) : null,
+    needSection(needs, later),
     ...runs.map(entry => runCard(entry, items, new Set(needs.map(need => need.flow?.id).filter(Boolean)))),
     calm ? null : el('section', { class: 'ct-board', data: { key: 'board' }, 'aria-label': '최근 한 시간' },
       el('div', { class: 'ct-axis', 'aria-hidden': 'true', data: { key: 'axis' } }, el('span', { class: 'ct-title' }, '최근 한 시간'), el('span', { class: 'ct-ticks' }, timeTicks().map(tick => el('i', { style: `left:${tick.left}%` }, tick.label)), el('i', { class: 'ct-now' }, '지금')), el('span')),
@@ -236,6 +243,7 @@ const acts = {
   dag: (button, entry) => window.hermitDagView?.show?.(entry.run.id),
   'run-record': (button, entry) => (entry.dag ? window.hermitDagView?.show?.(entry.run.id) : reveal(entry.run.id)),
   idle: button => { idleOpen = button.getAttribute('aria-expanded') !== 'true'; render(); },
+  'bring-back': () => side().bringBack(),
   close: () => close(),
   compose: () => window.openOrchestration({ compose: true }),
   'compose-menu': button => orchestrationPart.newRunMenu(button)

@@ -93,11 +93,22 @@ function requestText(value) {
   return text.length > REQUEST_MAX ? { text: text.slice(0, REQUEST_MAX), cut: true } : { text };
 }
 
+// 고르기 질문(AskUserQuestion)의 글과 항목(E-2). 도구가 도는 동안만 메모리에 둔다.
+// 항목은 질문 하나에서 하나만 고를 때만 남긴다. 그때만 숫자 키 하나로 답이 끝난다(Claude Code 2.1.358에서 확인).
+const ASK_LABEL_MAX = 120;
+function questionAsk(questions) {
+  const list = Array.isArray(questions) ? questions.filter(one => typeof one?.question === 'string' && one.question.trim()) : [];
+  if (!list.length || hasSecret(JSON.stringify(list))) return null;
+  const options = (Array.isArray(list[0].options) ? list[0].options : []).map(one => ({ label: String(one?.label ?? '').trim(), hint: firstLine(one?.description, TEXT_MAX) }));
+  const simple = questions.length === 1 && !list[0].multiSelect && options.length <= 9 && options.every(one => one.label && one.label.length <= ASK_LABEL_MAX);
+  return { text: list.map(one => firstLine(one.question, TEXT_MAX)).join('\n'), options: simple ? options : [] };
+}
+
 const EDIT_TOOL = /^(?:Edit|Write|MultiEdit|NotebookEdit)$/;
 
-function startTool(work, { id, name, target = '', command = null, files = [], request = null, at }) {
+function startTool(work, { id, name, target = '', command = null, files = [], request = null, ask = null, at }) {
   if (!id || work.tools.some(tool => tool.id === id)) return;
-  work.tools.push({ id: String(id).slice(0, 80), name: String(name || '도구').slice(0, 60), target, command, file: files.at(-1) ?? null, startedAt: at, endedAt: null, done: false, isError: null, request: requestText(request) });
+  work.tools.push({ id: String(id).slice(0, 80), name: String(name || '도구').slice(0, 60), target, command, file: files.at(-1) ?? null, startedAt: at, endedAt: null, done: false, isError: null, request: requestText(request), ...(ask ? { ask } : {}) });
   if (work.tools.length > TOOL_MAX) work.tools.splice(0, work.tools.length - TOOL_MAX);
   if (EDIT_TOOL.test(name)) for (const file of files) addFile(work, file);
 }
@@ -108,6 +119,7 @@ function endTool(work, id, { at, isError = null }) {
   if (!tool || tool.done) return;
   tool.done = true;
   delete tool.request;
+  delete tool.ask;
   tool.isError = isError;
   if (isError === true) work.edits = work.edits.filter(edit => edit.tool !== id); // 실패한 수정은 파일을 바꾸지 않았다
   tool.endedAt = at;
@@ -115,7 +127,7 @@ function endTool(work, id, { at, isError = null }) {
 
 // 턴이 끝나면 닫히지 않은 도구는 돌고 있지 않다(중단하면 결과 줄이 오지 않는다).
 function endOpenTools(work, at) {
-  for (const tool of work.tools) if (!tool.done) { tool.done = true; delete tool.request; tool.endedAt = at; }
+  for (const tool of work.tools) if (!tool.done) { tool.done = true; delete tool.request; delete tool.ask; tool.endedAt = at; }
 }
 
 const toolName = name => {
@@ -149,7 +161,7 @@ function applyClaudeWork(work, rec, { cwd = '' } = {}) {
       const target = file || (typeof input.command === 'string' ? commandTarget(input.description || input.command)
         : commandTarget(input.pattern ?? input.query ?? input.url ?? input.description ?? ''));
       startTool(work, { id: block.id, name: toolName(block.name), target, command: typeof input.command === 'string' ? commandTarget(input.command) : null, files: file ? [file] : [],
-        request: input.command ?? input.file_path ?? input.notebook_path ?? input.url ?? input.pattern ?? input.query ?? null, at });
+        request: input.command ?? input.file_path ?? input.notebook_path ?? input.url ?? input.pattern ?? input.query ?? null, ask: block.name === 'AskUserQuestion' ? questionAsk(input.questions) : null, at });
       if (EDIT_TOOL.test(toolName(block.name))) addEdit(work, input.file_path ?? input.notebook_path, cwd, at, block.id);
     }
   }

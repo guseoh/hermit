@@ -90,6 +90,12 @@ export function orderNeeds(entries) {
   return [...entries].sort((a, b) => Number(failed(a)) - Number(failed(b)) || (failed(a) ? (b.at || 0) - (a.at || 0) : (a.at || Infinity) - (b.at || Infinity) || 0));
 }
 
+/** 미룬 일을 뺀다(관제의 '10분 뒤에'). later: key → { at, until }. 같은 작업이라도 그 뒤에 새로 묻거나 실패한 것은 새 일이라 바로 보인다. */
+export function splitLater(entries, later, now = Date.now()) {
+  const put = entry => { const mark = later.get(entry.key); return Boolean(mark) && mark.at === entry.at && now < mark.until; };
+  return { open: entries.filter(entry => !put(entry)), later: entries.filter(put) };
+}
+
 /** 아래쪽 알림 한 줄. 까닭이 섞였으면 하나로 몰아 부르지 않는다. */
 export function attentionLabel(entries) {
   const waiting = entries.filter(entry => entry.kind !== 'failed');

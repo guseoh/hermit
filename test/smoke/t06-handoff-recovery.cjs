@@ -42,7 +42,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, profi
     })()`);
     assert.deepEqual(views.rows, [['failed', '인계 실패 · CLI가 종료됨', 'failed']], '좌측: 셸이 살아 있어도 실패, 같은 문구');
     assert.deepEqual(views.header, ['받음 · 인계 실패 · CLI가 종료됨', 'failed'], '상단: 같은 문구, 전달 성공 표시 없음');
-    assert.deepEqual(views.card, ['원본으로 돌아가기', '같은 에이전트로 다시 인계', '출력 보기'], '관제: 실패 카드 + 같은 복구 동작');
+    assert.deepEqual(views.card, ['원본으로 돌아가기', '같은 에이전트로 다시 인계', '출력 보기', '10분 뒤에'], '관제: 실패 카드 + 같은 복구 동작');
     assert.deepEqual(views.notice, ['원본 열기', '다시 인계', '상세 보기'], '알림: 같은 복구 경로');
     assert.deepEqual(views.menu, ['원본으로 돌아가기', '같은 에이전트로 다시 인계', '다른 에이전트로 다시 인계…']);
     assert.equal(views.failedCount, 1, '실패 집계 = 실제 실패 터미널 수');
