@@ -479,6 +479,35 @@ test('§5.6 증거: 시작 때 Git HEAD·변경 지문을 남기고, 복구 목�
   finally { cleanup(b); fs.rmSync(repoDir, { recursive: true, force: true }); }
 });
 
+test('§5.6 증거를 읽지 못하면 변경 없음으로 넘기지 않고 모름으로 남긴다', async () => {
+  const evidence = require('../main/service/evidence.cjs');
+  const fail = extra => (file, args, options, done) => done(Object.assign(Error('git'), extra), '');
+  const slow = fail({ killed: true, signal: 'SIGTERM', code: null });
+  assert.deepEqual(await evidence.capture('C:\\repo', { run: slow }), { unknown: true }, '시간 초과');
+  const statusSlow = (file, args, options, done) => args.includes('status') ? slow(file, args, options, done) : done(null, 'h1\n');
+  assert.deepEqual(await evidence.capture('C:\\repo', { run: statusSlow }), { unknown: true }, '변경 목록만 시간 초과');
+  assert.equal(await evidence.capture('C:\\repo', { run: fail({ code: 128 }) }), null, '저장소가 아님');
+  assert.equal(await evidence.capture('C:\\repo', { run: fail({ code: 'ENOENT' }) }), null, 'Git이 없음');
+  const known = { head: 'h1', status: 's1' }, unknown = { unknown: true };
+  assert.equal(evidence.changed(unknown, known), 'unknown');
+  assert.equal(evidence.changed(known, unknown), 'unknown');
+  assert.equal(evidence.changed(known, null), 'unknown', '있던 저장소를 지금 읽지 못함');
+  assert.equal(evidence.changed(unknown, null), null, '저장소가 아니면 알릴 것이 없다');
+
+  // 증거를 다 모으기 전에 서비스가 죽어도 모름으로 남는다. 저장소가 아니라고 밝혀지면 비운다.
+  let finish;
+  const a = await boot({ options: { evidence: () => new Promise(resolve => { finish = resolve; }) } });
+  try {
+    const gui = await open(a.root, 'gui');
+    await gui.request('pty-spawn', { id: 'p1', file: 'x.exe', cwd: repo }, { scope });
+    const saved = () => JSON.parse(fs.readFileSync(paths(a.root).state, 'utf8')).executions[0];
+    await wait(() => saved()?.evidence?.unknown === true);
+    finish(null);
+    await wait(() => saved()?.evidence === null);
+    gui.close();
+  } finally { cleanup(a); }
+});
+
 test('체크포인트 저장 실패: 실행은 계속되고 창에 경고, 다시 저장되면 경고 상태가 풀린다', async () => {
   const a = await boot();
   try {
