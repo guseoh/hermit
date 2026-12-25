@@ -8,6 +8,7 @@ import { createModelPopoverController } from './composer-bar.mjs';
 import { providerRemainingPercent } from '../agents/quota-watch.mjs';
 import { verifyResult, matchesCheckFilter, CHECK_FILTERS } from '../agents/verify-result.mjs';
 import { durationText } from '../core/time-format.mjs';
+import { keepOpen } from '../ui/keep-open.mjs';
 const kindLabels = { agent: '에이전트', verify: '검증(실행 프로필)', parallel: '병렬(두 worktree)' };
 let tab = null;
 let renderFrame = 0;
@@ -347,9 +348,7 @@ const clock = ms => durationText(ms);
 function timeline(run) {
   const rows = orchestrator().timeline?.(run) ?? [];
   if (!rows.length) return null;
-  const details = el('details', 'orch-timeline');
-  details.open = openTimelines.has(run.id);
-  details.ontoggle = () => { if (details.open) openTimelines.add(run.id); else openTimelines.delete(run.id); };
+  const details = keepOpen(el('details', 'orch-timeline'), openTimelines, run.id);
   details.append(el('summary', '', '타임라인 ' + rows.length));
   const list = el('ol', 'orch-timeline-list');
   for (const row of rows) {

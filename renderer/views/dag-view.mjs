@@ -7,6 +7,7 @@ import { assignmentSource, enforcedText, runRules } from '../core/run-contract.m
 /* global showContextMenu, toast, report, activateWorkAreaTab */
 import { defaultRunPrDraft, parsePrUrl } from '../core/issue-rules.mjs';
 import { STEP_NAMES } from '../core/state-names.mjs';
+import { keepOpen } from '../ui/keep-open.mjs';
 const PROVIDER = { claude: 'Claude', codex: 'Codex', agy: 'agy' };
 
 // 노드 하나에서 할 수 있는 동작: [이름, id]. 화면마다 같은 목록을 쓴다.
@@ -155,10 +156,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   // 적용 규칙(설계 3.6): 이 실행이 지켜야 하는 것과 Hermit이 실제로 강제하는 것. 카드를 다시 그려도 펼친 채로 둔다.
   const openRules = new Set();
   function rulesBox(run) {
-    const box = el('details', 'run-rules');
-    box.open = openRules.has(run.id);
-    // toggle 사건은 다음 프레임보다 늦을 수 있어, 그 사이 카드를 다시 그리면 방금 누른 것이 사라진다. 속성 변화는 누른 직후에 온다.
-    new MutationObserver(() => { if (box.open) openRules.add(run.id); else openRules.delete(run.id); }).observe(box, { attributes: true, attributeFilter: ['open'] });
+    const box = keepOpen(el('details', 'run-rules'), openRules, run.id);
     const list = el('dl', 'run-rules-list');
     const row = (label, value, note = '') => list.append(el('dt', '', label), el('dd', '', value), el('dd', 'run-rules-note', note));
     for (const rule of runRules(run)) row(rule.label, rule.value, enforcedText(rule.enforced));
