@@ -3,7 +3,7 @@
 // 규격에 없는 어댑터의 확장은 여기서만 안다. 모르는 메시지는 버리지 않고 unknown으로 센다.
 const AUTH = -32000, LIMIT = -32003, LOST = 1001; // LOST는 codex-acp의 번호: CLI가 죽었다
 // 뜻은 알지만 아직 쓰지 않는 것. cursor_update는 분기할 자리라 '복사해서 열기'(B-6)에서 쓴다.
-const QUIET = new Set(['available_commands_update', 'current_mode_update', 'cursor_update', 'token_usage']);
+const QUIET = new Set(['available_commands_update', 'current_mode_update', 'cursor_update', 'token_usage', 'replay_complete']);
 const STATUS = { pending: 'running', in_progress: 'running', completed: 'done', failed: 'failed' };
 const STOPS = { end_turn: 'end', cancelled: 'cancelled', max_tokens: 'max', max_turn_requests: 'max', refusal: 'refusal' };
 
@@ -64,10 +64,12 @@ const reasonOf = error => error.code === AUTH ? 'auth' : error.code === LIMIT ? 
 // 둘째 줄부터는 CLI의 기록(경로가 섞인다)이라 첫 줄만 보인다.
 const failure = error => ({ reason: reasonOf(error), message: String(error.message ?? '').split('\n', 1)[0].slice(0, 400) });
 function stateEvents(update) {
-  if (update.state === 'running') return [{ type: 'activity', active: true }];
-  if (update.state === 'requires_action') return []; // 무엇을 기다리는지는 요청이 따로 온다
+  const events = Array.isArray(update.background) ? [{ type: 'background', count: update.background.length }] : [];
+  if (update.state === 'running') return [...events, { type: 'activity', active: true }];
+  if (update.state === 'requires_action') return events; // 무엇을 기다리는지는 요청이 따로 온다
+  if (update.state === 'unknown') return events; // CLI가 죽어 모른다. 도는 요청이 있었으면 그 끝이 오류로 따로 온다.
   if (update.state !== 'idle') return [{ type: 'unknown', name: 'state_update:' + update.state }];
-  return [{ type: 'idle', ...(update.stopReason === 'error' ? failure(update.error ?? {}) : { reason: STOPS[update.stopReason] ?? 'unknown' }) }];
+  return [...events, { type: 'idle', ...(update.stopReason === 'error' ? failure(update.error ?? {}) : { reason: STOPS[update.stopReason] ?? 'unknown' }) }];
 }
 function infoEvents(update, version) {
   const status = update._meta?.codex?.threadStatus?.type, events = [];
@@ -77,16 +79,21 @@ function infoEvents(update, version) {
   return events.length ? events : [{ type: 'unknown', name: 'session_info_update' }];
 }
 // v2의 출력은 터미널 번호로, base64 바이트로 온다. 글자가 조각 사이에서 잘릴 수 있어 터미널마다 이어 읽는다.
+const bytes = data => Uint8Array.from(atob(data ?? ''), c => c.charCodeAt(0));
 function terminalEvents(update, terminals) {
   const terminal = terminals.get(update.terminalId);
   if (!terminal) return []; // 도구보다 먼저 온 터미널. 명령은 도구에 다시 온다.
-  if (update.sessionUpdate === 'terminal_output_chunk') return [{ type: 'tool', toolId: terminal.toolId, append: terminal.decoder.decode(Uint8Array.from(atob(update.data ?? ''), c => c.charCodeAt(0)), { stream: true }) }];
-  return update.exitStatus ? [{ type: 'tool', toolId: terminal.toolId, exitCode: update.exitStatus.exitCode ?? null }] : [];
+  if (update.sessionUpdate === 'terminal_output_chunk') return [{ type: 'tool', toolId: terminal.toolId, append: terminal.decoder.decode(bytes(update.data), { stream: true }) }];
+  const { output, exitStatus } = update; // 지난 대화의 출력은 조각이 아니라 여기 한 번에 온다
+  if (!output && !exitStatus) return [];
+  return [{ type: 'tool', toolId: terminal.toolId, ...(output ? { output: new TextDecoder().decode(bytes(output.data)) } : {}), ...(exitStatus ? { exitCode: exitStatus.exitCode ?? null } : {}) }];
 }
-function updateEvents(update, version, terminals) {
+function updateEvents(update, version, terminals, replaying) {
   const name = update?.sessionUpdate;
   if (QUIET.has(name)) return [];
-  if (version >= 2 && name === 'user_message_chunk') return []; // 우리가 보낸 글의 되풀이. 지난 대화는 다시 읽지 않는다.
+  if (name === 'user_message_chunk' && replaying && update.content?.type === 'text') return [{ type: 'past', text: update.content.text, messageId: update.messageId ?? '' }];
+  if (version >= 2 && name === 'user_message_chunk') return []; // 방금 보낸 글의 되풀이
+  if ((name === 'user_message' || name === 'agent_message') && !update.content?.length) return []; // 빈 머리. 글은 조각으로 온다.
   if (name === 'state_update') return stateEvents(update);
   if (name === 'config_option_update') return [{ type: 'options', options: optionsOf(update.configOptions) }];
   if (name === 'terminal_update' || name === 'terminal_output_chunk') return terminalEvents(update, terminals);
@@ -109,6 +116,7 @@ function updateEvents(update, version, terminals) {
  * @returns {(message: any, from?: { out?: boolean, at?: number }) => any[]}
  */
 export function createAcpReader(generation = 0, version = 1) {
+  let replaying = null; // 지난 대화를 다시 읽는 중인 요청의 번호
   const sent = new Map(), terminals = new Map(), askId = id => `${generation}:${id}`;
   const outgoing = message => {
     const { id, method, params } = message;
@@ -116,6 +124,7 @@ export function createAcpReader(generation = 0, version = 1) {
     if (method === undefined) return message.result?.outcome?.outcome === 'selected' ? [{ type: 'answer', askId: askId(id), choice: { optionId: message.result.outcome.optionId } }]
       : message.result?.action ? [{ type: 'answer', askId: askId(id), choice: compact({ action: message.result.action, content: message.result.content }) }] : [{ type: 'withdrawn', askId: askId(id) }];
     if (method === 'session/prompt') { sent.set(id, method); return [{ type: 'prompt', promptId: id, text: textOf(params?.prompt) }]; }
+    if (method === 'session/load' || (method === 'session/resume' && params?.replayFrom)) replaying = id;
     if (method === '_session/steering') { sent.set(id, method); return [{ type: 'steer', steerId: id, text: textOf(params?.prompt) }]; }
     return [];
   };
@@ -123,12 +132,13 @@ export function createAcpReader(generation = 0, version = 1) {
     const { id, method, params } = message;
     if (method === undefined) {
       const asked = sent.get(id); sent.delete(id);
+      if (id === replaying) replaying = null;
       if (asked === '_session/steering') return [{ type: 'steered', steerId: id, ok: ['injected', 'startedNewTurn'].includes(message.result?.outcome) }];
-      if (asked !== 'session/prompt') return [];
+      if (asked !== 'session/prompt') return message.result?.configOptions ? [{ type: 'options', options: optionsOf(message.result.configOptions) }] : [];
       if (message.error) return [{ type: 'error', promptId: id, ...failure(message.error) }];
       return [version >= 2 ? { type: 'accepted', promptId: id } : { type: 'done', promptId: id, reason: STOPS[message.result?.stopReason] ?? 'unknown' }];
     }
-    if (method === 'session/update') return updateEvents(params?.update, version, terminals);
+    if (method === 'session/update') return updateEvents(params?.update, version, terminals, replaying !== null);
     if (method === 'session/request_permission') return [approvalEvent(askId(id), params)];
     if (method === 'elicitation/create' && params?.mode === 'form') return [questionEvent(askId(id), params)];
     if (method === '$/cancel_request') return [{ type: 'withdrawn', askId: askId(params?.requestId) }];

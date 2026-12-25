@@ -16,11 +16,11 @@ const MAX_OUTPUT = 40000, MAX_UNKNOWN = 30;
  * @typedef {{ id: string, label: string, value: any, choices: { value: string, label: string, hint?: string }[] }} Option
  * @typedef {Record<string, any> & { type: string }} Item
  * @typedef {{ n: number, by: 'user'|'agent', promptId: any, startedAt: number, endedAt: number, seen: boolean, cancelling: boolean, end: null|{ reason: string, by?: string, message?: string } }} Turn
- * @typedef {{ generation: number, link: 'on'|'off'|'lost', title: string, turn: Turn|null, items: Item[], asks: Ask[], plan: null|{ id: string, text: string, entries: any[] }, usage: any, options: Option[], unknown: Record<string, number> }} Conversation
+ * @typedef {{ generation: number, link: 'on'|'off'|'lost', title: string, turn: Turn|null, items: Item[], asks: Ask[], plan: null|{ id: string, text: string, entries: any[] }, usage: any, options: Option[], background: number, unknown: Record<string, number> }} Conversation
  */
 
-/** generation: 연결 번호. 다시 붙을 때마다 커진다. @returns {Conversation} */
-export const emptyConversation = (generation = 0) => ({ generation, link: 'on', title: '', turn: null, items: [], asks: [], plan: null, usage: null, options: [], unknown: {} });
+/** generation: 연결 번호. 다시 붙을 때마다 커진다. background: 뒤에서 도는 일의 수. @returns {Conversation} */
+export const emptyConversation = (generation = 0) => ({ generation, link: 'on', title: '', turn: null, items: [], asks: [], plan: null, usage: null, options: [], background: 0, unknown: {} });
 
 const running = state => Boolean(state.turn && !state.turn.end);
 const turnNo = state => state.turn?.n ?? 0;
@@ -108,6 +108,14 @@ function keepable(ask, choice) {
 /** @type {Record<string, (state: any, event: any) => any>} */
 const FOLD = {
   prompt: (state, event) => push(start(state, 'user', event), { type: 'user', id: String(event.promptId ?? ''), text: event.text ?? '', turn: turnNo(state) + 1, at: time(event) }),
+  // 지난 대화의 내 글. 그때 어떻게 끝났는지는 알 수 없으므로 끝난 턴으로만 둔다. 뒤따르는 답과 도구는 이 턴에 붙는다.
+  past(state, event) {
+    const last = state.items.at(-1);
+    if (last?.type === 'user' && last.id === event.messageId && state.turn?.end?.reason === 'past') return { ...state, items: swap(state.items, state.items.length - 1, { ...last, text: last.text + '\n' + event.text }) };
+    const next = finish(start(state, 'user', { at: 0 }), { reason: 'past' }, { at: 0 });
+    return push(next, { type: 'user', id: event.messageId, text: event.text, turn: next.turn.n, at: 0 });
+  },
+  background: (state, event) => event.count === state.background ? state : { ...state, background: event.count },
   // 에이전트가 일하기 시작했거나 쉰다(v1의 확장). 우리 요청은 그 요청의 끝(done·error)으로만 닫는다: 계획 승인처럼 쉰다고 알린 뒤에도 이어진다.
   activity: (state, event) => event.active ? (running(state) ? seen(state) : start(state, 'agent', event))
     : running(state) && state.turn.by === 'agent' ? finish(state, event.failed ? { reason: 'failed' } : { reason: 'rest' }, event) : state,
@@ -150,7 +158,7 @@ function foldLink(state, event) {
   if ((event.generation ?? state.generation) !== state.generation || state.link !== 'on') return state;
   // off: 쉬어서 우리가 내렸다. lost: 끊겼다. 어느 쪽이든 그 연결에 물린 요청에는 더 답할 수 없다.
   const closed = running(state) ? finish(state, { reason: 'lost' }, event) : { ...state, asks: state.asks.map(ask => ask.status === 'open' ? { ...ask, status: 'expired', closedAt: time(event) } : ask) };
-  return { ...closed, link: event.status === 'off' ? 'off' : 'lost' };
+  return { ...closed, background: 0, link: event.status === 'off' ? 'off' : 'lost' };
 }
 
 /**
@@ -203,7 +211,8 @@ export function askDetail(state, ask) {
 }
 
 /**
- * 이 요청이 바꾼 파일. 끝난 도구만 치고, 한 파일을 여러 번 고쳤으면 고친 차례대로 diffs에 담는다. mayMiss: 명령도 돌아서 여기 없는 변경이 있을 수 있다.
+ * 이 요청이 바꾼 파일. 끝난 도구만 치고, 한 파일을 여러 번 고쳤으면 고친 차례대로 diffs에 담는다.
+ * mayMiss: 명령도 돌아서 여기 없는 변경이 있을 수 있다.
  * @param {Conversation} state
  */
 export function turnFiles(state, turn = turnNo(state)) {
@@ -217,7 +226,7 @@ export function turnFiles(state, turn = turnNo(state)) {
   return { files: [...files.values()], mayMiss: tools.some(tool => !['edit', 'read', 'search', 'think'].includes(tool.kind) && tool.status !== 'denied') };
 }
 
-const ENDS = { end: 'done', rest: 'idle', cancelled: 'aborted', limit: 'failed', failed: 'failed', auth: 'auth', lost: 'disconnected', max: 'blocked', refusal: 'blocked' };
+const ENDS = { end: 'done', rest: 'idle', past: 'idle', cancelled: 'aborted', limit: 'failed', failed: 'failed', auth: 'auth', lost: 'disconnected', max: 'blocked', refusal: 'blocked' };
 const WHY = { max: '정해진 길이나 횟수에 닿아 멈췄습니다.', refusal: '에이전트가 요청을 거절했습니다.', limit: '사용 한도에 닿았습니다.', lost: '연결이 끊겼습니다.' };
 /**
  * 지금 상태. 이름은 state-names.mjs의 열쇠다. ask: 먼저 답할 요청(작업 중에도 있을 수 있다).

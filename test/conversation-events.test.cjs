@@ -265,3 +265,29 @@ test('고를 수 있는 값: 두 판의 모양을 하나로 읽는다', async ()
   assert.deepEqual(foldAll(emptyConversation(1), update(1, [{ id: 'model', ...one, options: [{ value: 'a', name: 'A' }, { value: 'b', name: 'B', description: '빠름' }] }])).options, expected);
   assert.deepEqual(foldAll(emptyConversation(1), update(2, [{ configId: 'model', ...one, options: [{ groupId: 'g', name: 'G', options: [{ value: 'a', name: 'A' }, { value: 'b', name: 'B', description: '빠름' }] }] }])).options, expected);
 });
+
+test('지난 대화 읽기: 글과 바뀐 파일을 되살리되, 끝난 까닭은 지어내지 않는다', async () => {
+  const { state, now, turnFiles } = await play('v2-replay');
+  assert.deepEqual(state.items.map(i => [i.type, i.turn, i.text ?? i.title]), [
+    ['user', 1, '첫 요청'], ['agent', 1, '고칩니다.'], ['tool', 1, 'node -p 1+1'], ['tool', 1, 'Editing files'], ['agent', 1, '첫 답'], ['user', 2, '둘째 요청\n두 줄'], ['agent', 2, '둘째 답']]);
+  assert.deepEqual([now.state, state.turn.n, state.turn.end, state.unknown], ['idle', 2, { reason: 'past' }, {}]);
+  assert.deepEqual([tools(state)[0].output, tools(state)[0].exitCode, tools(state)[0].status], ['2\n', 0, 'done'], '지난 출력은 조각이 아니라 한 번에 온다');
+  assert.deepEqual([turnFiles(state, 1).files.map(f => f.change), turnFiles(state, 1).mayMiss, turnFiles(state, 2).mayMiss], [['add'], true, false]);
+});
+
+test('지난 대화 뒤에 보낸 요청은 새 턴이고, 되풀이된 내 글을 두 번 그리지 않는다', async () => {
+  const { state, read, foldAll, conversationState, turnFiles } = await play('v2-replay');
+  const update = update => read({ method: 'session/update', params: { sessionId: 'id1', update } });
+  const next = foldAll(state, [...read({ id: 9, method: 'session/prompt', params: { prompt: [{ type: 'text', text: '셋째' }] } }, { out: true }), ...update({ sessionUpdate: 'user_message_chunk', messageId: 'id9', content: { type: 'text', text: '셋째' } })]);
+  assert.deepEqual([next.items.filter(i => i.type === 'user').map(i => i.text), next.turn.n, conversationState(next).state, turnFiles(next).mayMiss], [['첫 요청', '둘째 요청\n두 줄', '셋째'], 3, 'working', false]);
+});
+
+test('뒤에서 도는 일의 수를 알고, CLI만 죽어 상태를 모른다는 말은 완료로 읽지 않는다', async () => {
+  const { createAcpReader, emptyConversation, foldAll, conversationState } = await load, read = createAcpReader(1, 2);
+  const update = update => read({ method: 'session/update', params: { sessionId: 's', update } });
+  const work = foldAll(emptyConversation(1), [{ type: 'prompt', promptId: 1, text: 'ㄱ' }, ...update({ sessionUpdate: 'state_update', state: 'running', background: [{ type: 'terminal', terminalId: 't' }] })]);
+  assert.equal(work.background, 1);
+  const unsure = foldAll(work, update({ sessionUpdate: 'state_update', state: 'unknown', background: [] }));
+  assert.deepEqual([conversationState(unsure).state, unsure.background, unsure.unknown], ['working', 0, {}]);
+  assert.equal(foldAll(work, [{ type: 'link', status: 'lost', generation: 1 }]).background, 0);
+});

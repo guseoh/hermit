@@ -1,0 +1,31 @@
+{
+ "from": "codex 0.180.0, codex-acp 2.18.0, 가짜 모델",
+ "acp": 2,
+ "messages": [
+  {"at":0,"out":true,"message":{"id":2,"method":"session/resume","params":{"sessionId":"id1","cwd":"C:\\work\\demo","mcpServers":[],"replayFrom":{"type":"start"}}}},
+  {"at":360,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"user_message","messageId":"id2","content":[],"_meta":null}}}},
+  {"at":361,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"user_message_chunk","messageId":"id2","content":{"type":"text","text":"첫 요청"}}}}},
+  {"at":364,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"agent_message","messageId":"r1_i0","content":[],"_meta":null}}}},
+  {"at":364,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"agent_message_chunk","messageId":"r1_i0","content":{"type":"text","text":"고칩니다."}}}}},
+  {"at":369,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"terminal_update","terminalId":"exec-id3","command":"\"pwsh.exe\" -Command 'node -p 1+1'","cwd":"C:\\work\\demo","_meta":null}}}},
+  {"at":374,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"tool_call_update","toolCallId":"exec-id3","name":"exec_command","kind":"execute","title":"node -p 1+1","status":"completed","rawInput":{"command":"\"pwsh.exe\" -Command 'node -p 1+1'","cwd":"C:\\work\\demo"},"content":[{"type":"terminal","terminalId":"exec-id3"}],"locations":null,"rawOutput":null,"capabilities":null,"_meta":null}}}},
+  {"at":376,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"terminal_update","terminalId":"exec-id3","output":{"data":"Mg0K"},"exitStatus":{"exitCode":0,"signal":null}}}}},
+  {"at":382,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"tool_call_update","toolCallId":"exec-id4","kind":"edit","title":"Editing files","status":"completed","locations":[{"path":"C:\\work\\demo\\note.txt"}],"content":[{"type":"diff","changes":[{"operation":"add","path":"C:\\work\\demo\\note.txt"}],"patch":{"format":"git_patch","text":"diff --git \"C:\\\\work\\\\demo\\\\note.txt\" \"C:\\\\work\\\\demo\\\\note.txt\"\nnew file mode 100644\n--- /dev/null\n+++ \"C:\\\\work\\\\demo\\\\note.txt\"\n@@ -0,0 +1 @@\n+hello\n"},"_meta":{"kind":"add"}}],"name":null,"rawInput":null,"rawOutput":null,"capabilities":null,"_meta":null}}}},
+  {"at":382,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"agent_message","messageId":"r6_i0","content":[],"_meta":null}}}},
+  {"at":383,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"agent_message_chunk","messageId":"r6_i0","content":{"type":"text","text":"첫 답"}}}}},
+  {"at":383,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"user_message","messageId":"id5","content":[],"_meta":null}}}},
+  {"at":384,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"user_message_chunk","messageId":"id5","content":{"type":"text","text":"둘째 요청\n두 줄"}}}}},
+  {"at":384,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"cursor_update","cursorId":"before:id6","capabilities":{"fork":{}},"anchor":{"type":"user_message","messageId":"id5","position":"before"}}}}},
+  {"at":385,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"agent_message","messageId":"r7_i0","content":[],"_meta":null}}}},
+  {"at":385,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"agent_message_chunk","messageId":"r7_i0","content":{"type":"text","text":"둘째 답"}}}}},
+  {"at":386,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"cursor_update","cursorId":"after:id6","capabilities":{"fork":{}},"anchor":{"type":"agent_message","messageId":"r7_i0","position":"after"}}}}},
+  {"at":389,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"replay_complete"}}}},
+  {"at":391,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","title":"첫 요청"}}}},
+  {"at":392,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"idle"}}}}}}},
+  {"at":393,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"usage_update","used":1240,"size":258400}}}},
+  {"at":396,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","title":"첫 요청","_meta":null}}}},
+  {"at":396,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"idle"}}}}}}},
+  {"at":397,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"state_update","state":"idle","background":[]}}}},
+  {"at":400,"message":{"id":2,"result":{"configOptions":[]}}}
+ ]
+}
