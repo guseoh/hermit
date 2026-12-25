@@ -1,0 +1,15 @@
+{
+ "from": "codex 0.180.0, codex-acp 2.18.0, 가짜 모델",
+ "acp": 2,
+ "messages": [
+  {"at":0,"out":true,"message":{"id":3,"method":"session/prompt","params":{"sessionId":"id1","prompt":[{"type":"text","text":"시험"}]}}},
+  {"at":370,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"state_update","state":"running","background":[]}}}},
+  {"at":1413,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"active","activeFlags":[]}}}}}}},
+  {"at":2129,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"user_message_chunk","messageId":"id2","content":{"text":"시험","type":"text"}}}}},
+  {"at":2130,"message":{"id":3,"result":{"messageId":"id2"}}},
+  {"at":2176,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"systemError"}}}}}}},
+  {"at":2742,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Authentication required"},"messageId":"id3"}}}},
+  {"at":2744,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"state_update","state":"idle","stopReason":"error","error":{"code":-32000,"message":"Authentication required"},"background":[]}}}},
+  {"at":2983,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","title":"시험 대화"}}}}
+ ]
+}

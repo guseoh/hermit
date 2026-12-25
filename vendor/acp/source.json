@@ -1,0 +1,14 @@
+{
+  "files": [
+    {
+      "file": "codex-acp.mjs",
+      "package": "@agentclientprotocol/codex-acp",
+      "version": "2.18.0",
+      "license": "Apache-2.0",
+      "from": "dist/index.js",
+      "url": "https://registry.npmjs.org/@agentclientprotocol/codex-acp/-/codex-acp-2.18.0.tgz",
+      "integrity": "sha512-OXeyd7mG8ZOIGGiW+ZwoW6G6Exm1VC/+UH9gVGKa/PwH50fY4e3zTCccPgpFhYVDs1CbfC7cJIQTdE+M0FyPNg==",
+      "sha256": "7ea64affa5f661e208d8a13edc14283d557331ccc0ca0f67daa721d1e787301f"
+    }
+  ]
+}

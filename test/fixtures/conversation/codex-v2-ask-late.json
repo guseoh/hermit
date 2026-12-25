@@ -1,0 +1,31 @@
+{
+ "from": "codex 0.180.0, codex-acp 2.18.0, 가짜 모델",
+ "acp": 2,
+ "messages": [
+  {"at":0,"out":true,"message":{"id":3,"method":"session/prompt","params":{"sessionId":"id1","prompt":[{"type":"text","text":"시험"}]}}},
+  {"at":358,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"state_update","state":"running","background":[]}}}},
+  {"at":814,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"active","activeFlags":[]}}}}}}},
+  {"at":1161,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"user_message_chunk","messageId":"id2","content":{"text":"시험","type":"text"}}}}},
+  {"at":1162,"message":{"id":3,"result":{"messageId":"id2"}}},
+  {"at":1671,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"agent_message_chunk","messageId":"call_9","content":{"type":"text","text":"어느 쪽으로 할까요?\n- 가\n- 나\n\n이름은?"}}}}},
+  {"at":1691,"message":{"id":0,"method":"elicitation/create","params":{"sessionId":"id1","mode":"form","message":"어느 쪽으로 할까요? (+1 more)","requestedSchema":{"type":"object","properties":{"question_0":{"title":"어느 쪽으로 할까요?","_meta":{"codex":{"isOther":true,"isSecret":false}},"type":"string","oneOf":[{"const":"가","title":"가"},{"const":"나","title":"나"},{"const":"None of the above","title":"None of the above","description":"Provide a different answer in the note field."}]},"question_0_note":{"type":"string","title":"Additional answer or note","_meta":{"codex":{"questionId":"question_0","role":"user_note","isSecret":false}}},"question_1":{"title":"이름은?","_meta":{"codex":{"isOther":false,"isSecret":false}},"type":"string"}},"description":"Codex keeps working while you answer. Your answer continues the conversation."},"_meta":{"codex":{"delivery":"async"}}}}},
+  {"at":1695,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","title":"시험 대화"}}}},
+  {"at":1771,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"token_usage","usage":{"totalTokens":1240,"inputTokens":1200,"cachedReadTokens":0,"cachedWriteTokens":0,"outputTokens":40,"thoughtTokens":0}}}}},
+  {"at":1772,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"usage_update","used":1240,"size":258400}}}},
+  {"at":1800,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"agent_message_chunk","messageId":"r3_i0","content":{"type":"text","text":"답이 없어도 끝냅니다."}}}}},
+  {"at":1960,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"token_usage","usage":{"totalTokens":1240,"inputTokens":1200,"cachedReadTokens":0,"cachedWriteTokens":0,"outputTokens":40,"thoughtTokens":0}}}}},
+  {"at":1960,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"usage_update","used":1240,"size":258400}}}},
+  {"at":2016,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"idle"}}}}}}},
+  {"at":2027,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"cursor_update","cursorId":"after:id3","capabilities":{"fork":{}},"anchor":{"type":"agent_message","messageId":"r3_i0","position":"after"}}}}},
+  {"at":2028,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn","background":[]}}}},
+  {"at":6707,"out":true,"message":{"id":0,"result":{"action":"accept","content":{"question_0":"나","question_1":"민수"}}}},
+  {"at":6850,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"state_update","state":"running","background":[]}}}},
+  {"at":6850,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"active","activeFlags":[]}}}}}}},
+  {"at":7001,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"agent_message_chunk","messageId":"r4_i0","content":{"type":"text","text":"늦은 답을 받았습니다."}}}}},
+  {"at":7121,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"token_usage","usage":{"totalTokens":1240,"inputTokens":1200,"cachedReadTokens":0,"cachedWriteTokens":0,"outputTokens":40,"thoughtTokens":0}}}}},
+  {"at":7121,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"usage_update","used":1240,"size":258400}}}},
+  {"at":7162,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"idle"}}}}}}},
+  {"at":7165,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"cursor_update","cursorId":"after:id4","capabilities":{"fork":{}},"anchor":{"type":"agent_message","messageId":"r4_i0","position":"after"}}}}},
+  {"at":7165,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn","background":[]}}}}
+ ]
+}

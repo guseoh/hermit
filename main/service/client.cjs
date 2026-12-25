@@ -6,6 +6,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const protocol = require('./protocol.cjs');
 const { paths } = require('./server.cjs');
+const MAX_LINE = 64 * 1024 * 1024; // 긴 대화는 지금 상태 하나가 수 MB다
 
 function readJson(file) { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } }
 function alive(pid) {
@@ -73,8 +74,8 @@ function connect(info, { kind = 'cli', version = '0.0.0', origin = null, scoped 
       pending.delete(message.re);
       clearTimeout(waiter.timer);
       if (message.ok) waiter.done(message.result);
-      else waiter.fail(Object.assign(new Error(message.error?.message ?? '요청 실패'), { code: message.error?.code ?? 'failed', retryable: !!message.error?.retryable, versions: message.versions }));
-    }, { onOverflow: () => socket.destroy() });
+      else waiter.fail(Object.assign(new Error(message.error?.message ?? '요청 실패'), { code: message.error?.code ?? 'failed', original: message.error?.original, retryable: !!message.error?.retryable, versions: message.versions }));
+    }, { maxLine: MAX_LINE, onOverflow: () => socket.destroy() });
     socket.on('data', read);
     const close = () => {
       if (closed) return;

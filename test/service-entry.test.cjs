@@ -51,6 +51,30 @@ test('실제 서비스: Electron Node 모드에서 node-pty로 cmd.exe 실행, �
   }
 });
 
+test('실제 서비스의 대화 연결: 여는 것만으로는 아무것도 띄우지 않고, 보낼 때 앱과 같은 방법으로 설치된 Codex를 찾는다', { skip: process.platform !== 'win32' || !fs.existsSync(electron) }, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-svc-links-')), wrapper = path.join(root, 'codex.ps1');
+  fs.writeFileSync(wrapper, 'exit 1');
+  const stat = fs.statSync(wrapper);
+  // 이미 찾아 둔 결과. 셸이 있어야 도는 설치본이라 '못 찾음'과 다른 까닭으로 막힌다.
+  fs.writeFileSync(path.join(root, 'agents.json'), JSON.stringify({ 'codex|': { file: wrapper, version: '0.0.0', stamp: stat.size + ':' + Math.round(stat.mtimeMs) } }));
+  let info;
+  try {
+    ({ info } = await client.ensure({ root, appDir: path.join(__dirname, '..'), execPath: electron, appVersion: '9.9.9',
+      env: { ...process.env, HERMIT_SERVICE_IDLE_MS: '400', HERMIT_SERVICE_ATTENTION: '0' } }));
+    const gui = await client.connect(info, { kind: 'gui', version: '9.9.9' }), options = { scope: { project: root }, timeout: 30000 };
+    assert.ok(gui.hello.features.includes('links'));
+    const opened = await gui.request('link-open', { args: [{ id: 'a', provider: 'codex', cwd: root }] }, options);
+    assert.deepEqual([opened.now.state, opened.capabilities], ['idle', null]);
+    await assert.rejects(gui.request('link-send', { args: ['a', '안녕'] }, options), error => error.original === 'START' && /이 방식으로 설치한 Codex/.test(error.message));
+    assert.equal((await gui.request('live')).chats, 0, '보내지 못한 대화는 도는 것이 아니다');
+    gui.close();
+    await wait(() => client.locate(root) === null, 15000);
+  } finally {
+    if (info?.pid) { try { process.kill(info.pid); } catch {} }
+    setTimeout(() => fs.rmSync(root, { recursive: true, force: true }), 500);
+  }
+});
+
 test('실제 서비스 안의 작업 조정자: 제출은 서비스가 받고, 승인하면 작업자가 Node 모드로 떠 작업이 끝난다', { skip: process.platform !== 'win32' || !fs.existsSync(electron) }, async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-svc-jobs-'));
   let info;

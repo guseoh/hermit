@@ -86,3 +86,11 @@ SIL Open Font License 1.1. Full text: assets/fonts/LICENSE-Geist.txt
 Pretendard font (https://github.com/orioncactus/pretendard) - assets/fonts/PretendardVariable.woff2
 SIL Open Font License 1.1. Full text: assets/fonts/LICENSE-Pretendard.txt
 ================================================================================
+
+================================================================================
+codex-acp (https://github.com/agentclientprotocol/codex-acp), @agentclientprotocol/codex-acp@2.18.0
+Used for: vendor/acp/codex-acp.mjs (connects Hermit to the installed Codex CLI). Unmodified.
+================================================================================
+
+Apache License 2.0. The full text, and the licenses of the packages bundled in that
+file, are in vendor/acp/LICENSES.txt.
