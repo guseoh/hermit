@@ -175,3 +175,22 @@ test('IPC: 감시 중에 저장을 끄면 그 뒤에 읽은 것도 저장하지 
     assert.equal(notes.length, count, '누구의 요청인지 모르면 적지 않는다');
   } finally { app.emit('before-quit'); fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+test('IPC: 기록을 읽은 뒤 감시를 걸기 전에 적힌 줄도 읽는다', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-work-gap-'));
+  const { EventEmitter } = require('node:events');
+  const app = new EventEmitter(), watch = fs.watch;
+  try {
+    const sid = '11111111-2222-4333-8444-888888888888', dir = path.join(root, 'projects', encodeClaudeProjectDir(cwd)), file = path.join(dir, sid + '.jsonl');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(user(5, '첫 요청')) + '\n');
+    fs.watch = (...args) => { fs.appendFileSync(file, JSON.stringify(said(6, use('b', 'Bash', { command: 'npm test' }))) + '\n'); return watch(...args); };
+    const handlers = {}, tools = [];
+    require('../main/ipc/session-info.cjs')({ handle: (name, fn) => { handlers[name] = fn; }, send: () => {}, app, sessionBus: new EventEmitter(), readerOptions: { claudeDir: root },
+      getRuns: () => ({ note: (key, work) => tools.push(work.tools.map(tool => tool.name).join()) }) });
+    await handlers['session-watch']({ paneId: 'a', provider: 'claude', sessionId: sid, cwd, active: true });
+    assert.deepEqual(tools, ['']);
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    assert.equal(tools.at(-1), 'Bash');
+  } finally { fs.watch = watch; app.emit('before-quit'); fs.rmSync(root, { recursive: true, force: true }); }
+});
