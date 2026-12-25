@@ -38,8 +38,7 @@ module.exports = async ({ ui, evaluate, waitFor, shot, assert, sleep }) => {
     // 지금 줄은 왼쪽 2px 강조선 하나다(현재 위치).
     assert.match(row.shadow, /2px 0px 0px 0px inset$/, JSON.stringify(row));
     assert.equal(row.name, '12px'); // 컴팩트 재설계(2026-12-20) 뒤 줄 이름 글자 크기
-    // 줄 단추 title의 둘째 줄이 그 줄의 폴더다.
-    const key = await evaluate(`(() => { const r = ${ui.row(row.id)}?.querySelector('${ui.main}'); const cwd = (r?.title ?? '').split('\\n')[1] ?? ''; return cwd.replace(/\\//g, '\\\\').replace(/\\\\+$/, '').toLowerCase(); })()`);
+    const key = await evaluate(`([...terminalItems()].find(item => String(item.id) === ${JSON.stringify(row.id)})?.cwd ?? '').replace(/\\//g, '\\\\').replace(/\\\\+$/, '').toLowerCase()`);
     assert.ok(key, '현재 줄의 폴더를 찾아야 한다');
     {
       const prior = await evaluate(`JSON.stringify(hermitSpaceMeta.get(${JSON.stringify(key)}))`);

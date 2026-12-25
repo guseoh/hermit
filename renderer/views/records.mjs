@@ -27,7 +27,8 @@ function createView(area) {
   const side = el('div', { class: 'rc-side' }, el('div', { class: 'rc-find' }, search, refresh), kinds, kindPick, chips, count, list);
   const detail = el('div', { class: 'rc-detail' });
   const reader = createReader({ area: () => tab.workArea ?? workAreaFor() });
-  const back = lineBtn('목록으로', () => { state.open = false; host.dataset.open = 'false'; list.focus(); });
+  const toList = () => { state.open = false; host.dataset.open = 'false'; };
+  const back = lineBtn('목록으로', () => { toList(); list.focus(); });
   back.classList.add('rc-back');
   const main = el('div', { class: 'rc-main' }, back, detail, reader.main);
   const host = el('section', { class: 'work-document records', 'aria-label': '기록', data: { open: 'false' } }, el('div', { class: 'rc-body' }, side, main));
@@ -189,7 +190,7 @@ function createView(area) {
   detail.append(hint());
   reader.main.hidden = true;
   attachWorkAreaTab(tab, area, true);
-  return { tab, state, load, apply, show, search, reader };
+  return { tab, state, load, apply, show, toList, search, reader };
 }
 
 function open({ kind, query, folder, provider, taskId = null, area = workAreaFor() } = {}) {
@@ -197,6 +198,8 @@ function open({ kind, query, folder, provider, taskId = null, area = workAreaFor
   const { state } = view;
   Object.assign(state, { kind: kind ? normalizeRecordKind(kind) : state.kind, taskId, folder: folder ?? (taskId ? null : state.folder), agent: provider ?? state.agent });
   if (query != null) { state.query = query; view.search.value = query; }
+  // 무엇을 볼지 정해서 열었으면 목록부터 보인다(좁은 칸에서는 펼쳐 둔 기록이 목록을 가린다).
+  if (kind || query != null || folder || taskId) view.toList();
   activateWorkAreaTab(view.tab);
   view.load();
   return view;

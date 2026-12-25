@@ -21,6 +21,10 @@ module.exports = async ({ ui, evaluate, command, waitFor, sleep, shot, assert })
   const listed = `[...hermitRecords.view.tab.host.querySelectorAll('.rc-row[data-key^="notice:"]')].filter(row => row.querySelector('.rc-title').textContent.startsWith('같은 오류 T05'))`;
   await waitFor(() => evaluate(`${listed}.length === 2`), 'notice records');
   for (const index of [0, 1]) rows.push(await evaluate(`(() => { ${listed}[${index}].click(); return [...hermitRecords.view.tab.host.querySelectorAll('.rc-acts button')].map(b => b.textContent); })()`));
+  // 좁은 칸에서는 목록과 자세히가 번갈아 보인다. 기록을 펼쳐 둔 채 알림 이력을 다시 열면 목록이 나온다.
+  const shown = await evaluate(`(() => { const host = hermitRecords.view.tab.host; host.style.width = '480px'; const see = () => [host.querySelector('.rc-side'), host.querySelector('.rc-main')].map(node => getComputedStyle(node).display !== 'none');
+    const reading = see(); hermitRecords.open({ kind: 'notice' }); const reopened = see(); host.style.width = ''; return { reading, reopened }; })()`);
+  assert.deepEqual(shown, { reading: [false, true], reopened: [true, false] });
   await evaluate('closeWorkAreaItem(hermitRecords.view.tab).then(() => { activateWorkAreaTab(sessionTabs.get(tasks[0].id)); return 0; })');
   assert.equal(rows.length, 2);
   for (const buttons of rows) assert.deepEqual(buttons, ['이동', '해결']);
