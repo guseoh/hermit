@@ -78,7 +78,7 @@ const workflowEngine = createWorkflowEngine({
 const service = createService({
   root, appVersion, idleMs, log, jobsHost, chatFactory, linksFactory, workflowEngine, evidence: require('./evidence.cjs').capture, appDir,
   ptyFactory: (file, args, options) => pty.spawn(file, args, options),
-  hookFactory: ({ directory, isPane, onEvent }) => createHookServer({ directory, script: path.join(appDir, 'agent-hook.ps1'), isPane, onEvent }),
+  hookFactory: ({ directory, isPane, onEvent }) => createHookServer({ directory, script: path.join(appDir, 'agent-hook.ps1'), statusDir: path.join(root, 'cli-status'), isPane, onEvent }),
   onAttention: triggerAttention,
   onExit: reason => { log('exit ' + reason); setTimeout(() => process.exit(0), 50); }
 });
