@@ -98,6 +98,7 @@ module.exports = async ({ ui, evaluate, waitFor, sleep, shot, assert, fixtures, 
         p.detectedWaitKind = undefined;
         p.detectedSummary = '';
         p.failure = null;
+        p.agentState = undefined; // 앞의 인계 시험이 남긴 'CLI 없음'도 실패로 센다
         if (p.lastResult) p.lastResult.seen = true;
         if (p.tab?.task) {
           const rt = runtime(p.tab.task);
