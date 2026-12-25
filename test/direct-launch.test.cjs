@@ -49,20 +49,26 @@ test('훅·상태줄·휠 인자가 prompt.ps1과 같다', { skip: !windows && '
   const dir = temp(t);
   const settings = put(path.join(dir, 'claude-hooks.json'), '{}');
   put(path.join(dir, 'claude-hooks-wheel.json'), '{}');
+  // HTTP 훅이 열린 앱에는 상태줄용 짝 파일이 더 있다.
+  const http = put(path.join(dir, 'http', 'claude-hooks.json'), '{}');
+  for (const name of ['-wheel', '-status', '-status-wheel']) put(http.replace('.json', name + '.json'), '{}');
   const studio = path.join(dir, '상태줄');
   for (const agent of ['claude', 'codex', 'agy']) put(path.join(studio, agent + '.json'), '{"enabled":true}');
   put(path.join(studio, 'claude-settings-wheel.json'), '{}');
   const cases = [];
-  for (const wheel of ['hermit', 'cli']) for (const statusDir of ['', studio]) for (const agent of ['claude', 'codex', 'agy']) cases.push({ wheel, statusDir, agent });
+  for (const file of [settings, http]) for (const wheel of ['hermit', 'cli']) for (const statusDir of ['', studio]) for (const agent of ['claude', 'codex', 'agy']) cases.push({ file, wheel, statusDir, agent });
   const command = '[Console]::OutputEncoding = [Text.Encoding]::UTF8; . .\\prompt.ps1 -WorkbenchHookSettings $env:TEST_SETTINGS; ' +
-    'foreach ($c in ($env:TEST_CASES | ConvertFrom-Json)) { $env:HERMIT_AGENT_WHEEL = $c.wheel; $env:HERMIT_STATUS_DIR = $c.statusDir; ' +
+    'foreach ($c in ($env:TEST_CASES | ConvertFrom-Json)) { $global:WorkbenchHookSettings = $c.file; $env:HERMIT_AGENT_WHEEL = $c.wheel; $env:HERMIT_STATUS_DIR = $c.statusDir; ' +
     "Write-Output ('CASE:' + (ConvertTo-Json -Compress -InputObject @(WorkbenchHookArgs $c.agent))) }";
   const out = execFileSync(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', command],
     { cwd: root, encoding: 'utf8', windowsHide: true, env: { ...process.env, WORKBENCH_HOOK_PIPE: 'test', TEST_SETTINGS: settings, TEST_CASES: JSON.stringify(cases) } });
   const lines = out.split(/\r?\n/).filter(line => line.startsWith('CASE:')).map(line => JSON.parse(line.slice(5)).filter(value => value !== null));
   assert.equal(lines.length, cases.length);
   cases.forEach((item, index) => assert.deepEqual(
-    launch.agentArgs(item.agent, { hookPipe: true, hookSettingsFile: settings, statusDir: item.statusDir || null, wheel: item.wheel, scriptDir: root }), lines[index], JSON.stringify(item)));
+    launch.agentArgs(item.agent, { hookPipe: true, hookSettingsFile: item.file, statusDir: item.statusDir || null, wheel: item.wheel, scriptDir: root }), lines[index], JSON.stringify(item)));
+  assert.deepEqual(cases.map((item, index) => item.agent === 'claude' && lines[index][1]).filter(Boolean).map(file => path.relative(dir, file).replace(/\\/g, '/')),
+    ['claude-hooks-wheel.json', '상태줄/claude-settings-wheel.json', 'claude-hooks.json', '상태줄/claude-settings.json',
+      'http/claude-hooks-wheel.json', 'http/claude-hooks-status-wheel.json', 'http/claude-hooks.json', 'http/claude-hooks-status.json']);
 });
 
 test('직접 실행 대상: exe, npm Codex의 codex.exe, npm 진입점(js는 진짜 node.exe로)', t => {
