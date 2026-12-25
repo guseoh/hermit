@@ -763,6 +763,7 @@ document.addEventListener('keydown', event => {
 });
 
 function renderResults() {
+  if (!window.hermitRunPanel) return; // 묶음 파일(shell.js)이 뜨기 전이다. 뜨면 run-panel.mjs가 그린다.
   const list = byId('commands');
   // 새 기록이 와도 보던 행과 키보드 초점을 지킨다.
   const scrollTop = list.scrollTop;

@@ -1,6 +1,6 @@
 // 결과의 의미와 검토 대상(재설계 U09·U13·U15·U16).
 module.exports = async ({ evaluate, waitFor, sleep, shot, assert }) => {
-  await evaluate('localStorage.removeItem("hermit-shell-records-v1"); true');
+  await evaluate('openShellRecords(false); localStorage.removeItem("hermit-shell-records-v1"); true'); // 앞 시험이 펴 둔 기록을 접는다
   // 왼쪽 칸은 검토할 터미널, 오른쪽 칸은 입력할 터미널.
   const ids = await evaluate(`(async () => { const cwd = tasks[0].cwd, one = await newShellTab(cwd); const two = await newSplitTerminal(one.tab.workArea.panel, 'right', cwd, 'shell'); return { '검토할 작업': one.id, '입력할 작업': two.id }; })()`);
   for (const id of Object.values(ids)) await waitFor(() => evaluate(`panes.get(${JSON.stringify(id)})?.atPrompt === true`), '프롬프트', 30000);
@@ -58,6 +58,11 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert }) => {
   await waitFor(() => evaluate('document.querySelector(".review-task-header").innerText.includes("닫힘")'), '닫힌 고정 표시');
   assert.equal((await read()).rows, 0);
   await evaluate('window.hermitReviewPin.unpin(); resultPins = []; localStorage.removeItem(resultPinsKey); true');
+
+  // 시작할 때 묶음 파일보다 먼저 그리라고 해도 오류를 내지 않고, 이미 그린 것을 지우지 않는다.
+  const early = await evaluate(`(() => { const { hermitRunPanel, hermitResultModel } = window; const list = byId('commands'), before = list.childElementCount; delete window.hermitRunPanel; delete window.hermitResultModel;
+    try { renderResults(); return list.childElementCount === before ? 'ok' : '지워짐'; } catch (error) { return error.message; } finally { Object.assign(window, { hermitRunPanel, hermitResultModel }); } })()`);
+  assert.equal(early, 'ok');
 
   // 결과 탭을 열어 둔 채 답이 오면 맨 위 요약이 바로 바뀐다(탭을 다시 열지 않아도).
   await focus('입력할 작업');
