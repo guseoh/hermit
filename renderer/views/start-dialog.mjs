@@ -1,4 +1,4 @@
-// 새 작업·새 탭 창(재설계 6.9, 새 화면). 고르는 것과 시작하는 것을 나눈다: 행은 고르기만 하고, 아래 단추가 시작한다.
+// 새 작업·새 탭 창(재설계 6.9). 고르는 것과 시작하는 것을 나눈다: 행은 고르기만 하고, 아래 단추가 시작한다.
 // 무엇이 나오고 단추에 무엇이라 적을지는 core/start-model.mjs가 정한다. 여는 일은 이미 있는 함수를 부른다.
 /* global projectFolders, tasks, taskProjectFolder, removedProjects, projectKey, projectNameOf, workFolder, workAreaFor, panelTree, areaFolder, openWorkspace, openProfileTerminal,
    openWorktreeTerminal, newNote, showMarkdownNotes, showPlanner, newDockTerminal, openPreviewPanel, leaves, gitHeadFor, currentPane */

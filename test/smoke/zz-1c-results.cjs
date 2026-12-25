@@ -1,8 +1,6 @@
 // 결과의 의미와 검토 대상(재설계 U09·U13·U15·U16).
 module.exports = async ({ evaluate, waitFor, sleep, shot, assert }) => {
-  const ui = await evaluate('window.hermitUi.get()');
-  await evaluate('window.hermitUi.set("next"); localStorage.removeItem("hermit-shell-records-v1"); true');
-  await waitFor(() => evaluate('window.hermitUi?.isNext()'), '새 화면');
+  await evaluate('localStorage.removeItem("hermit-shell-records-v1"); true');
   // 왼쪽 칸은 검토할 터미널, 오른쪽 칸은 입력할 터미널.
   const ids = await evaluate(`(async () => { const cwd = tasks[0].cwd, one = await newShellTab(cwd); const two = await newSplitTerminal(one.tab.workArea.panel, 'right', cwd, 'shell'); return { '검토할 작업': one.id, '입력할 작업': two.id }; })()`);
   for (const id of Object.values(ids)) await waitFor(() => evaluate(`panes.get(${JSON.stringify(id)})?.atPrompt === true`), '프롬프트', 30000);
@@ -59,5 +57,16 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert }) => {
   await evaluate(`closeTab(${pick('검토할 작업')}.tab); true`);
   await waitFor(() => evaluate('document.querySelector(".review-task-header").innerText.includes("닫힘")'), '닫힌 고정 표시');
   assert.equal((await read()).rows, 0);
-  await evaluate('window.hermitReviewPin.unpin(); resultPins = []; localStorage.removeItem(resultPinsKey); window.hermitUi.set(' + JSON.stringify(ui) + '); true');
+  await evaluate('window.hermitReviewPin.unpin(); resultPins = []; localStorage.removeItem(resultPinsKey); true');
+
+  // 결과 탭을 열어 둔 채 답이 오면 맨 위 요약이 바로 바뀐다(탭을 다시 열지 않아도).
+  await focus('입력할 작업');
+  await evaluate(`(() => { const p = ${pick('입력할 작업')}; Object.assign(p, { agentState: 'started', agentName: 'claude', runId: 'smoke-reply' });
+    window.__reply = (text, at) => trackRun({ id: 'smoke-reply', paneId: p.id, agent: 'claude', status: 'done', prompt: '요청', tools: [], startedAt: at, lastEventAt: at, reply: { text, at } });
+    __reply('첫 번째 답', Date.now()); renderResults(); return true; })()`);
+  const answer = () => evaluate('byId("commands").querySelector(".rp-result .rp-answer")?.textContent ?? null');
+  await waitFor(async () => await answer() === '첫 번째 답', '요약에 답');
+  await evaluate(`__reply('두 번째 답', Date.now()); true`);
+  await waitFor(async () => await answer() === '두 번째 답', '열어 둔 요약이 새 답으로 바뀐다', 3000);
+  await evaluate(`(() => { const p = ${pick('입력할 작업')}; liveRuns.delete('smoke-reply'); Object.assign(p, { agentState: undefined, agentName: null, runId: undefined }); delete window.__reply; tasksSidebar(); return true; })()`);
 };

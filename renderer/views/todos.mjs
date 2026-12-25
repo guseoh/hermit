@@ -114,7 +114,6 @@ function menu(todo, anchor) {
 }
 /** 새 작업 메뉴·프로젝트의 + 메뉴에 더할 항목. */
 function newEntries(folder = null) {
-  if (!window.hermitUi?.isNext()) return [];
   return [null, ...templates().slice(0, 6).map(template => [template.name + '…', () => startTemplate(template, folder ? { folder } : {})]), ['할 일 적기…', () => edit(null, folder)]];
 }
 window.hermitTodos = { list: folder => (folder ? todosIn(todos, folder) : todos.slice()), edit, remove, menu, startDialog, startTemplate, templates, newEntries, mergeRequest };

@@ -1,4 +1,4 @@
-// 컴포저 바·에이전트 실행 줄 공용 순수 헬퍼·캐시·권한 메뉴.
+// 컴포저 바·패널 머리 공용 순수 헬퍼·캐시·권한 메뉴.
 import { permissionOptionsFor } from '../core/composer-rules.mjs';
 import efforts from '../core/efforts.cjs';
 
@@ -147,7 +147,7 @@ export function renderModelLabel(host, label, effort) {
   host.replaceChildren(name, badge);
 }
 
-// E1: 컴포저 바·에이전트 실행 줄 공용 권한 모드 메뉴.
+// E1: 컴포저 바·패널 머리 공용 권한 모드 메뉴.
 export function openPermissionMenu({ anchorEl, mode = 'terminal', getContext, onConfigChange, onSync } = {}) {
   const ctx = getContext?.() ?? {};
   const provider = ctx.provider || 'claude';

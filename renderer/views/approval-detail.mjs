@@ -1,5 +1,5 @@
 // 승인 상세 창(재설계 6.2): 전체 명령·폴더·범위를 보고 답한다. 원문을 다 읽지 못했으면 여기서 허용하지 않고 터미널로 보낸다.
-// 무엇을 보일지는 core/approval-request.mjs가 정하고, 보내기는 approval-dock.mjs가 맡는다(세대 확인·중복 방지).
+// 무엇을 보일지는 core/approval-request.mjs가 정하고, 보내기는 approval-buttons.mjs가 맡는다(세대 확인·중복 방지).
 import { el, icon } from '../ui/morph.mjs';
 import { approvalRequest } from '../core/approval-request.mjs';
 import { spanText } from '../core/side-model.mjs';

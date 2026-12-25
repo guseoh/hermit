@@ -140,8 +140,4 @@ test('unpriced turns do not turn into zero cost or a provider default',async()=>
   assert.equal(result.today.unpriced,1);
   assert.equal(result.today.costUsd,null);
   assert.ok(result.today.knownCostUsd>0);
-  const {workflowCost}=await import('../renderer/core/workflow-cost.mjs');
-  const steps=[{kind:'agent',provider:'claude',model:'opus'},{kind:'parallel',providers:['claude','codex']}];
-  const est=workflowCost(steps,[{provider:'claude',model:'opus',estimatedCostUsd:2,turns:4}]);
-  assert.deepEqual(est,{lanes:3,unknown:1,totalUsd:null,knownUsd:1});
 });

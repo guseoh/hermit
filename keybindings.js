@@ -9,7 +9,7 @@
 //   'shellTerminal'     - 에이전트가 없는 셸 터미널에 포커스가 있을 때만
 // 재지정은 renderer/core/keymap.mjs가 hermit-keybindings-v1에서 읽어 덮어쓴다(빈 값이면 끔).
 const keybindingActions = [
-  { id: 'tab.newTerminal', group: '탭·패널', label: '새 터미널 탭', keys: 'Ctrl+T', when: '!agentTerminal', run: () => newTabFromShortcut() },
+  { id: 'tab.newTerminal', group: '탭·패널', label: '새 터미널 탭', keys: 'Ctrl+T', when: '!agentTerminal', run: () => newShellTab() },
   { id: 'palette.open', group: '일반', label: '명령 팔레트', keys: 'Ctrl+Shift+P', when: 'always', run: () => openPalette() },
   { id: 'palette.openF1', group: '일반', label: '명령 팔레트 (F1)', keys: 'F1', when: 'always', run: () => openPalette() },
   { id: 'task.switch', group: '작업', label: '작업으로 이동', keys: 'Ctrl+K', when: '!terminalFocus', run: () => openPalette('tasks') },

@@ -25,7 +25,7 @@ module.exports = async ({ ui, evaluate, waitFor, shot, assert, sleep }) => {
 
     // 숨긴 스크래치의 실패는 왼쪽 목록에 실패로 보인다.
     await evaluate(`(() => { setDrawer(false); const pane = panes.get(window.__scratchPane); pane.lastResult = { ok: false, at: Date.now(), duration: 5, seen: false, command: "scratch-fail" };
-      terminalView = "terminals"; projectFilter = ""; tasksSidebar(); return true; })()`);
+      tasksSidebar(); return true; })()`);
     assert.equal(await evaluate(ui.row(setup.id) + '?.dataset.state'), 'failed');
     await evaluate('panes.get(window.__scratchPane).lastResult.seen = true; tasksSidebar(); 0');
 

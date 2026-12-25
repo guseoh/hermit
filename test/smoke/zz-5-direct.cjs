@@ -16,9 +16,9 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, profile }) 
   const conversation = 'ec33ebf9-0cba-4100-8142-c61503f6c587';
   const type = (id, text) => evaluate(`window.ptyBridge.pasteToActiveTerminal(${q(text)}, { pane: ${pane(id)}, submit: true, label: '시험' })`);
   const run = async id => (await evaluate('api.runsList()')).find(item => item.id === id);
-  const before = await evaluate(`({ tabs: [...tabs.keys()], exe: localStorage.getItem('agent-exe-claude'), ui: hermitUi.get() })`);
+  const before = await evaluate(`({ tabs: [...tabs.keys()], exe: localStorage.getItem('agent-exe-claude') })`);
   try {
-    await evaluate(`hermitUi.set('next'); hermitTerminalConfig.update({ directAgent: true }); localStorage.setItem('agent-exe-claude', ${q(fake.executable('claude'))});
+    await evaluate(`hermitTerminalConfig.update({ directAgent: true }); localStorage.setItem('agent-exe-claude', ${q(fake.executable('claude'))});
       window.__ends = []; api.onRunUpdate((run, change) => { if (run.status === 'ended') __ends.push([run.paneId, run.endReason, run.exitCode]); });
       window.__returned = []; document.addEventListener('workbench-agent-returned', window.__onReturned = event => __returned.push(event.detail)); 0`);
 
@@ -85,6 +85,6 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, profile }) 
   } finally {
     await evaluate(`(async () => { document.removeEventListener('workbench-agent-returned', window.__onReturned); hermitTerminalConfig.update({ directAgent: false });
       ${before.exe === null ? `localStorage.removeItem('agent-exe-claude')` : `localStorage.setItem('agent-exe-claude', ${q(before.exe)})`};
-      for (const [key, tab] of [...tabs]) if (!${q(before.tabs)}.includes(key)) await closeTab(tab, { confirm: false }); hermitUi.set(${q(before.ui)}); return true; })().catch(() => false)`);
+      for (const [key, tab] of [...tabs]) if (!${q(before.tabs)}.includes(key)) await closeTab(tab, { confirm: false }); return true; })().catch(() => false)`);
   }
 };

@@ -1,12 +1,10 @@
-// P3 새 화면: 관제·기록·설정 나누기·할 일·템플릿이 열리고, 창 크기 다섯 가지에서 넘치거나 가리지 않는다(설계 H-13).
+// P3 화면: 관제·기록·설정 나누기·할 일·템플릿이 열리고, 창 크기 다섯 가지에서 넘치거나 가리지 않는다(설계 H-13).
 module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtures }) => {
   const id = JSON.stringify(fixtures[1].id);
   const size = (width, height) => command('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-  const was = await evaluate('hermitUi.get()');
   const seen = selector => evaluate(`Boolean(document.querySelector(${JSON.stringify(selector)})?.getClientRects().length)`);
   try {
     await size(1440, 900);
-    await evaluate('hermitUi.set("next"); 0');
     await evaluate(`openTaskSession(tasks.find(t => t.id === ${id})).then(() => true)`);
     await waitFor(() => seen('#side-next .sn-card'), 'side cards');
 
@@ -20,8 +18,8 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
     await sleep(300);
     await shot('zz-ade-control');
 
-    // 기록: 옛 입구가 대화상자가 아니라 이 화면의 알맞은 종류로 간다.
-    await evaluate('showRecentNotices(); 0');
+    // 기록: 알림은 대화상자가 아니라 이 화면의 한 종류다.
+    await evaluate('hermitRecords.open({ kind: "notice" }); 0');
     await waitFor(() => evaluate('Boolean(hermitRecords.view)'), 'records view');
     assert.equal(await evaluate('Boolean(document.querySelector("dialog[open]"))'), false);
     await shot('zz-ade-records');
@@ -74,7 +72,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
     await shot('zz-ade-small');
   } finally {
     await evaluate(`(() => { hermitTodos.list().filter(todo => todo.title === '할 일 시험').forEach(todo => hermitTodos.remove(todo)); hermitProfiles.list().filter(profile => profile.name === '시험 템플릿').forEach(profile => hermitProfiles.remove(profile.id));
-      hermitControl.close(); hermitUi.set(${JSON.stringify(was)}); return true; })()`).catch(() => {});
+      hermitControl.close(); return true; })()`).catch(() => {});
     await command('Emulation.clearDeviceMetricsOverride').catch(() => {});
   }
 };

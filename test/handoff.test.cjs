@@ -379,18 +379,3 @@ test('C3: "인계에 이 블록만"은 고른 명령 블록을 기본으로 켜�
   const plain = { ...inputs, terminalExcerpt: undefined, terminalTitle: undefined };
   assert.equal(handoffItems(plain).find(item => item.id === 'terminal').defaultChecked, false);
 });
-
-test('quotaAdvice: 최근 값끼리 비교해 10%p 넘게 여유로울 때만 추천한다', async () => {
-  const { quotaAdvice } = await loadQuotaWatch();
-  const now = Date.now();
-  const entry = (session, weekly, at = now) => ({ installed: true, updatedAt: at, session: { usedPercent: session }, weekly: { usedPercent: weekly } });
-  const advice = data => quotaAdvice(data, null, now);
-  assert.deepEqual(advice({ claude: entry(10, 80), codex: entry(40, 30) }), {
-    rows: [{ id: 'claude', remaining: 20, fresh: true }, { id: 'codex', remaining: 60, fresh: true }], recommended: 'codex'
-  }, '빠듯한 창을 기준으로 본다');
-  assert.equal(advice({ claude: entry(40, 0), codex: entry(50, 0) }).recommended, null, '차이가 작으면 추천하지 않는다');
-  assert.equal(advice({ claude: entry(90, 0), codex: entry(0, 0, now - 20 * 60000) }).recommended, null, '오래된 값으로는 추천하지 않는다');
-  assert.equal(advice({ codex: entry(0, 0) }).recommended, null, '비교할 상대가 없다');
-  assert.deepEqual(quotaAdvice(null, null, now), { rows: [], recommended: null });
-  assert.equal(quotaAdvice({ agy: entry(0, 0), codex: entry(50, 0) }, { at: now }, now).recommended, 'codex', '소진된 agy는 0%');
-});

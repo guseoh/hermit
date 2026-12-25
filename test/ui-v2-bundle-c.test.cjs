@@ -101,15 +101,8 @@ test('C4: 유휴 셸 정리는 보이는 탭·에이전트·실행 중·미확�
   assert.equal(isUnder('C:\\work\\apple', 'C:\\work\\app'), false);
 });
 
-test('C4: 프로젝트 머리줄에 worktree 단추, 메뉴에 유휴 셸 닫기를 둔다', () => {
-  const head = read('renderer/views/sidebar-project-head.mjs');
-  assert.match(head, /space-group-worktree/);
-  assert.match(head, /head\.append\(wt, spawn, more\)/);
-  const ws = require('./workspace-source.cjs').source();
-  // 머리의 동작은 바깥 함수가 만들고(닫은 터미널을 붙들지 않게), 그룹의 폴더를 값으로 넘겨받는다.
-  assert.match(ws, /onWorktree: \(\) => openLaunchDialog\(workAreaFor\(\), folder, \{ worktree: true \}\)/);
-  assert.match(ws, /\.\.\.spaceHeadActions\(\{ metaKey, folder: group\.folder, project: group\.project, isEmpty \}\)/);
-  assert.match(ws, /유휴 셸 닫기 \(/);
+test('C4: 프로젝트 메뉴에 새 worktree와 유휴 셸 닫기를 둔다', () => {
+  assert.match(read('renderer/views/side-panel.mjs'), /\['새 worktree에서…', \(\) => openLaunchDialog\(workAreaFor\(\), group\.folder, \{ worktree: true \}\)\]/);
+  assert.match(require('./workspace-source.cjs').source(), /유휴 셸 닫기 \(/);
   assert.match(read('renderer/entries/boot.mjs'), /\.\.\/views\/sidebar-cleanup\.mjs/);
-  assert.match(read('renderer/styles/terminal-list.css'), /\.space-group-worktree \{ right: 48px; \}/);
 });

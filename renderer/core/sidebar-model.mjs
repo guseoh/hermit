@@ -1,40 +1,9 @@
-// U2: 왼쪽 패널 순수 로직(상태 칩 4개 개수, 프로젝트 요약 스케줄러, 활동 스파크라인, 최근 활동 링).
+// 왼쪽 패널 순수 로직(프로젝트 요약 스케줄러, 줄 이름·이유·위치, 확인이 필요한 것).
 // DOM 없이 node --test로 검증한다.
 
-import { STATE_NAMES, stateName, waitName } from './state-names.mjs';
+import { stateName, waitName } from './state-names.mjs';
+import { spanText } from './time-format.mjs';
 import { blockedInfo } from './blocked-reasons.mjs';
-import { compactAge, spanText } from './time-format.mjs';
-
-export const stateChipDefs = Object.freeze([
-  Object.freeze({ id: 'working', icon: 'working', label: STATE_NAMES.working, states: Object.freeze(['working', 'progress']) }),
-  Object.freeze({ id: 'running', icon: 'running', label: STATE_NAMES.running, states: Object.freeze(['running']) }),
-  Object.freeze({ id: 'waiting', icon: 'waiting', label: STATE_NAMES.input, states: Object.freeze(['waiting']) }),
-  Object.freeze({ id: 'failed', icon: 'failed', label: STATE_NAMES.failed, states: Object.freeze(['failed']) }),
-  Object.freeze({ id: 'done', icon: 'done', label: STATE_NAMES.done, states: Object.freeze(['done']) })
-]);
-
-// 상태 칩(작업 중·실행 중·입력 대기·실패·완료) 개수를 센다. CLI 실행만으로는 작업 수에 포함하지 않는다(Phase 7A).
-export function stateChipCounts(items) {
-  const counts = { working: 0, running: 0, waiting: 0, failed: 0, done: 0 };
-  for (const item of items ?? []) {
-    const st = item?.state;
-    if (st === 'working' || st === 'progress') counts.working++;
-    else if (st === 'running') counts.running++;
-    else if (st === 'waiting') counts.waiting++;
-    else if (st === 'failed') counts.failed++;
-    else if (st === 'done') counts.done++;
-  }
-  return counts;
-}
-
-export function formatProjectSyncText(summary) {
-  if (!summary) return '—';
-  if (!summary.hasUpstream) return '원격 없음';
-  const parts = [];
-  if (summary.ahead > 0) parts.push(`↑${summary.ahead}`);
-  if (summary.behind > 0) parts.push(`↓${summary.behind}`);
-  return parts.length ? parts.join(' ') : '동기화됨';
-}
 
 // 프로젝트 요약 스케줄러: 접힌 프로젝트는 읽지 않고, 프로젝트마다 30초에 1회까지, 동시 2개까지만 실행한다.
 export function createProjectSummaryScheduler({
@@ -109,97 +78,6 @@ export function createProjectSummaryScheduler({
     inflightCount: () => inflight.size,
     queuedCount: () => queue.length
   };
-}
-
-// U2-4: 활동 스파크라인(패인당 1분 단위 10칸 출력 글자 수 계수기, 타이머 없이 읽을 때 칸 넘김).
-export const sparklineSettingKey = 'hermit-sidebar-sparkline';
-
-export function createActivityCounter(now = Date.now()) {
-  return {
-    buckets: new Uint32Array(10),
-    startMin: Math.floor(now / 60000) - 9
-  };
-}
-
-export function recordActivity(state, charCount, now = Date.now()) {
-  if (!state || !(state.buckets instanceof Uint32Array) || state.buckets.length !== 10) return state;
-  const nowMin = Math.floor(now / 60000);
-  const lastMin = state.startMin + 9;
-  const shift = nowMin - lastMin;
-  if (shift > 0) {
-    if (shift >= 10) {
-      state.buckets.fill(0);
-    } else {
-      state.buckets.copyWithin(0, shift);
-      state.buckets.fill(0, 10 - shift);
-    }
-    state.startMin = nowMin - 9;
-  }
-  const add = Number.isFinite(charCount) && charCount > 0 ? Math.floor(charCount) : 0;
-  if (add > 0) state.buckets[9] = Math.min(0xffffffff, state.buckets[9] + add);
-  return state;
-}
-
-export function activityBuckets(state, now = Date.now()) {
-  const out = new Array(10).fill(0);
-  if (!state || !(state.buckets instanceof Uint32Array) || state.buckets.length !== 10) return out;
-  const nowMin = Math.floor(now / 60000);
-  const lastMin = state.startMin + 9;
-  const shift = nowMin - lastMin;
-  if (shift >= 10) return out;
-  if (shift <= 0) {
-    for (let i = 0; i < 10; i++) out[i] = state.buckets[i];
-    return out;
-  }
-  for (let i = 0; i < 10 - shift; i++) out[i] = state.buckets[i + shift];
-  return out;
-}
-
-// 로그 척도 높이(2-12px), 해당 패인의 최댓값 기준.
-export function sparkHeights(buckets) {
-  const list = Array.isArray(buckets) ? buckets.slice(0, 10) : [];
-  while (list.length < 10) list.push(0);
-  let max = 0;
-  for (const v of list) if (Number.isFinite(v) && v > max) max = v;
-  if (max <= 0) return list.map(() => 2);
-  const denom = Math.log1p(max);
-  return list.map(v => {
-    const n = Number.isFinite(v) && v > 0 ? v : 0;
-    if (n <= 0) return 2;
-    return Math.max(2, Math.min(12, 2 + Math.round((Math.log1p(n) / denom) * 10)));
-  });
-}
-
-// U2-5: 최근 활동 메모리 링(최대 20개, 같은 패인+같은 상태 5초 합치기).
-export const activityOpenKey = 'hermit-sidebar-activity-open';
-
-export function createActivityFeed({ limit = 20, dedupeMs = 5000 } = {}) {
-  const entries = []; // 최신이 앞(index 0)
-
-  function push({ paneId = undefined, state = undefined, project = '', text = '', at = Date.now() } = {}) {
-    if (!paneId || !state) return null;
-    const existingIdx = entries.findIndex(e => e.paneId === paneId && e.state === state && Math.abs(at - e.at) <= dedupeMs);
-    if (existingIdx >= 0) {
-      const updated = { ...entries[existingIdx], project: project || entries[existingIdx].project, text: text || entries[existingIdx].text, at };
-      entries.splice(existingIdx, 1);
-      entries.unshift(updated);
-      return updated;
-    }
-    const entry = { paneId, state, project, text, at };
-    entries.unshift(entry);
-    if (entries.length > limit) entries.length = limit;
-    return entry;
-  }
-
-  function list(max = limit) {
-    return entries.slice(0, Math.max(0, max));
-  }
-
-  function clear() {
-    entries.length = 0;
-  }
-
-  return { push, list, clear, size: () => entries.length };
 }
 
 // B3: 분할 트리 사각형 목록에서 12x12 위치 글리프와 위치 설명을 계산한다.
@@ -280,37 +158,6 @@ export function computeLocationGlyph(panelRects, targetIndex, { visible = true, 
   return { size, cells, position, label, tooltip };
 }
 
-// B4: 공간 헤더 상태 집계(0이 아닌 상태만 아이콘+개수, 모두 유휴면 유휴 N).
-const spaceAggDefs = Object.freeze([
-  Object.freeze({ id: 'waiting', icon: 'waiting', symbol: '?', label: STATE_NAMES.input }),
-  Object.freeze({ id: 'failed', icon: 'failed', symbol: '✕', label: STATE_NAMES.failed }),
-  Object.freeze({ id: 'done', icon: 'done', symbol: '✓', label: STATE_NAMES.done }),
-  Object.freeze({ id: 'working', icon: 'working', symbol: '⟳', label: STATE_NAMES.working }),
-  Object.freeze({ id: 'running', icon: 'running', symbol: '▶', label: STATE_NAMES.running })
-]);
-
-export function summarizeSpaceStates(items) {
-  const list = Array.isArray(items) ? items : [];
-  const counts = stateChipCounts(list);
-  const entries = [];
-  for (const def of spaceAggDefs) {
-    const count = counts[def.id] ?? 0;
-    if (count > 0) entries.push({ ...def, count });
-  }
-  const hasActive = entries.length > 0;
-  const hasAttention = (counts.waiting > 0) || (counts.failed > 0) || (counts.done > 0);
-  return { total: list.length, hasActive, hasAttention, entries };
-}
-
-export function middleTruncate(text, maxLen = 24) {
-  const s = String(text ?? '');
-  if (!s || s.length <= maxLen || maxLen < 6) return s;
-  const keep = maxLen - 1;
-  const head = Math.ceil(keep * 0.58);
-  const tail = keep - head;
-  return s.slice(0, head) + '…' + s.slice(s.length - tail);
-}
-
 const UNSAFE_TITLE_PATTERNS = [
   /^(?:claude\s*code|codex|antigravity|agy|openai|anthropic|powershell|pwsh|cmd\.exe|windows powershell)\b/i,
   /^(?:update available|new version|npm warn|warning:|error:|handoff|인계|자동 인계|목표:|바꾼 파일:)/i,
@@ -376,11 +223,6 @@ export function formatWaitMinutes(since, now = Date.now()) {
   if (!Number.isFinite(since)) return '';
   const ms = Math.max(0, now - since);
   return ms < 60000 ? '방금' : spanText(ms) + '째';
-}
-
-export function formatRowAge(since, now = Date.now(), { waiting = false } = {}) {
-  const age = compactAge(since, now);
-  return waiting ? age.replace(/m$/, '분') : age;
 }
 
 export function formatElapsedBrief(ms) {
@@ -501,43 +343,16 @@ export function collectNeedsYouItems(items = [], dagRuns = []) {
   return { total, waitingCount, blockedCount, failedCount, summaryText, items: out };
 }
 
-// B10: 행 접근성 라벨("상태, 이유, 에이전트, 위치" 순서).
-export function formatRowAriaLabel({ stateLabel = '', reasonText = '', agentLabel = '', locationLabel = '' } = {}) {
-  const cleanState = String(stateLabel ?? '').trim();
-  const cleanReason = String(reasonText ?? '').trim();
-  const cleanAgent = String(agentLabel ?? '').trim();
-  const cleanLocation = String(locationLabel ?? '').trim();
-  const parts = [];
-  if (cleanState) parts.push(cleanState);
-  if (cleanReason && cleanReason !== cleanState) parts.push(cleanReason);
-  if (cleanAgent) parts.push(cleanAgent);
-  if (cleanLocation) parts.push(cleanLocation);
-  return parts.join(', ');
-}
-
 if (typeof window !== 'undefined') {
   window.hermitSidebarModel = {
-    stateChipDefs,
-    stateChipCounts,
-    formatProjectSyncText,
     createProjectSummaryScheduler,
-    sparklineSettingKey,
-    createActivityCounter,
-    recordActivity,
-    activityBuckets,
-    sparkHeights,
-    activityOpenKey,
-    createActivityFeed,
     describeSplitPosition,
     computeLocationGlyph,
-    summarizeSpaceStates,
     resolveRowName,
     markDuplicateRowNames,
     formatWaitMinutes,
-    formatRowAge,
     formatElapsedBrief,
     formatReasonText,
-    formatRowAriaLabel,
     collectNeedsYouItems
   };
 }

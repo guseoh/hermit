@@ -29,6 +29,7 @@
 :root[data-ui=next] .workspace-split .workspace-panel .pane-tabs .work-tab[data-active=true] { border-color: var(--line-strong); box-shadow: none; }
 :root[data-ui=next] .workspace-panel .pane-tabs .work-tab[data-active=true]::before,
 :root[data-ui=next] .workspace-panel .pane-tabs .work-tab[data-active=true]::after { display: none; }
+:root[data-ui=next] .pane-tabs:has(.work-tab:nth-child(2)) { min-width: min(55%, 280px); }
 :root[data-ui=next] .pane-tabbar[data-tight=true] .pane-tabs { flex: 0 1 auto; min-width: 0; }
 :root[data-ui=next] .workspace-panel .pane-tabbar[data-tight=true] .pane-tabs .work-tab { min-width: 64px; }
 :root[data-ui=next] .workspace-panel .pane-tabbar[data-tight=true] .pane-tabs .work-tab[data-active=true] { flex-shrink: 1; min-width: 80px; }

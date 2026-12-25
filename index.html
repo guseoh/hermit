@@ -41,94 +41,14 @@
     <button id="window-project-toggle" class="icon-button" type="button" aria-controls="workspaces-panel"></button>
     <button id="nav-new-terminal" class="icon-button" type="button" title="새 작업 (에이전트·셸·worktree)" aria-label="새 작업" data-icon="plus"></button>
   </div>
-  <div class="window-center">
-    <button id="window-palette-trigger" type="button" class="window-palette" aria-haspopup="dialog" title="명령·탭·파일 검색 (Ctrl+Shift+P)" data-title-base="명령·탭·파일 검색" data-shortcut="Ctrl+Shift+P" data-prefix-seq="g"><span data-icon="search" aria-hidden="true"></span><span class="window-palette-label">명령 · 탭 · 파일 검색</span><kbd>Ctrl+Shift+P</kbd></button>
-  </div>
+  <div class="window-center"></div>
   <div class="icon-actions window-tools">
+    <button id="window-palette-trigger" type="button" class="window-palette" aria-haspopup="dialog" title="명령 실행 (Ctrl+Shift+P)" data-title-base="명령 실행" data-shortcut="Ctrl+Shift+P" data-prefix-seq="g"><span data-icon="search" aria-hidden="true"></span><span class="window-palette-label">명령 실행</span><kbd>Ctrl+Shift+P</kbd></button>
     <button id="show-changes" class="icon-button" type="button" aria-controls="results-panel"></button>
   </div>
 </header>
-<div id="new-tab-menu" popover="auto" role="dialog" aria-label="새 작업">
-  <header class="tab-menu-head">
-    <strong>새 작업</strong>
-    <button type="button" id="new-tab-close" class="h-icon-btn" title="닫기 (Esc)" aria-label="닫기" data-icon="close"></button>
-  </header>
-  <p id="new-tab-target" class="tab-menu-target"></p>
-  <div class="tab-menu-search-wrap">
-    <span aria-hidden="true" data-icon="search"></span>
-    <input id="new-tab-search" type="search" aria-label="에이전트, 셸, 도구 검색" placeholder="에이전트, 셸, 도구 검색…">
-  </div>
-  <div class="tab-menu-scroll">
-  <div class="tab-menu-group" id="agent-launch-menu" aria-label="에이전트">
-    <button type="button" id="menu-codex"><span class="agent-mark" data-provider="codex" data-icon="openai-logo" aria-hidden="true"></span><span>Codex (터미널)</span></button>
-    <button type="button" id="menu-codex-chat"><span class="agent-mark" data-provider="codex" data-icon="openai-logo" aria-hidden="true"></span><span>Codex (채팅 UI)</span></button>
-    <button type="button" id="menu-claude"><span class="agent-mark" data-provider="claude" data-icon="claude-logo" aria-hidden="true"></span><span>Claude Code (터미널)</span></button>
-    <button type="button" id="menu-claude-chat"><span class="agent-mark" data-provider="claude" data-icon="claude-logo" aria-hidden="true"></span><span>Claude Code (채팅 UI)</span></button>
-    <button type="button" id="menu-agy"><span class="agent-mark" data-provider="agy" data-icon="agy-mark" aria-hidden="true"></span><span>Antigravity</span></button>
-    <button type="button" id="menu-hermit-tui"><span data-icon="terminal" aria-hidden="true"></span><span>Hermit TUI…</span></button>
-  </div>
-  <div class="tab-menu-group" id="shell-launch-menu" aria-label="셸">
-    <button type="button" id="menu-shell"><span aria-hidden="true" data-icon="terminal"></span><span>Windows PowerShell 5.1</span> <kbd>Ctrl+T</kbd></button>
-  </div>
-  <div class="tab-menu-group" id="goal-preset-menu" aria-label="목적별 작업">
-    <button type="button" id="menu-goal-review"><span aria-hidden="true" data-icon="workflow"></span><span>구현 후 다른 에이전트 검토…</span></button>
-    <button type="button" id="menu-goal-plan"><span aria-hidden="true" data-icon="list"></span><span>리드와 계획 세우기…</span></button>
-    <button type="button" id="menu-goal-test"><span aria-hidden="true" data-icon="list-checks"></span><span>실패한 테스트 분석…</span></button>
-  </div>
-  <div class="tab-menu-group" aria-label="도구">
-    <button type="button" id="menu-launch-dialog"><span aria-hidden="true" data-icon="worktree-shell"></span><span>새 Worktree · 상세 열기…</span></button>
-    <button type="button" id="menu-note"><span class="note-icon" aria-hidden="true"></span><span>새 Markdown 노트</span></button>
-    <button type="button" id="menu-scratch-note"><span data-icon="note"></span><span>새 스크래치 메모</span></button>
-    <button type="button" id="menu-scratch-open"><span data-icon="folder-open"></span><span>스크래치에서 Markdown 열기</span></button>
-    <button type="button" id="menu-scratch-shell"><span data-icon="terminal"></span><span>새 스크래치 셸</span></button>
-    <button type="button" id="menu-preview"><span class="preview-icon" aria-hidden="true"></span><span>웹 미리보기</span></button>
-    <button type="button" id="menu-planner"><span aria-hidden="true" data-icon="list"></span><span>작업 메모</span></button>
-  </div>
-  </div>
-  <p id="new-tab-no-results" hidden>일치하는 동작이 없습니다.</p>
-</div>
 <aside id="workspaces-panel" aria-label="작업공간">
-  <div id="compact-rail" aria-label="작업공간 축약 레일"></div>
-  <div class="project-search" data-sidebar-content>
-    <span aria-hidden="true" data-icon="search"></span><input id="project-search" type="search" placeholder="프로젝트 · 세션 검색" aria-label="터미널과 프로젝트 검색"><button id="search-tasks" type="button" title="작업으로 이동" aria-label="작업으로 이동"></button><button id="sidebar-scope-toggle" class="sidebar-scope-toggle" type="button" aria-pressed="false" title="에이전트 세션만 보기 전환">에이전트</button><button id="nav-add-space" class="icon-button tree-add-space" type="button" title="프로젝트 폴더 추가" aria-label="프로젝트 폴더 추가" data-icon="folder-plus"></button>
-  </div>
-  <div id="task-list" data-sidebar-content>
-    <div id="terminal-view">
-      <section id="project-section" aria-label="프로젝트">
-        <div class="project-section-heading">
-          <button type="button" id="project-section-toggle" class="project-section-toggle" aria-expanded="true"><span data-icon="chevron" aria-hidden="true"></span><span>프로젝트</span></button>
-        </div>
-        <div id="project-rows"></div>
-        <div id="space-run-bar" class="space-run-bar" hidden aria-label="빠른 실행 프로필"></div>
-      </section>
-      <header class="sidebar-heading terminal-list-heading" hidden>
-        <strong id="terminal-count">프로젝트</strong>
-      </header>
-      <nav id="session-views" aria-label="세션 보기" hidden>
-        <button type="button" data-view="projects" aria-pressed="true">프로젝트</button>
-        <button type="button" data-view="agents" aria-pressed="false">에이전트</button>
-        <button type="button" data-view="shells" aria-pressed="false">셸</button>
-      </nav>
-      <div id="terminal-state-filter" role="toolbar" aria-label="터미널 상태 거르기"></div>
-      <div id="terminal-rows" role="list" aria-label="열린 터미널"></div>
-    </div>
-    <div id="history-panel" hidden>
-      <div id="history-filter-host"></div>
-      <div id="history-list"></div>
-    </div>
-  </div>
-  <footer class="sidebar-footer" data-sidebar-content>
-    <div class="sidebar-footer-group">
-      <button type="button" id="show-agents" class="icon-button" title="세션 현황판" aria-label="세션 현황" data-icon="agents"></button>
-      <button type="button" id="nav-floating-terminal" class="icon-button" title="스크래치 셸 탭 (Ctrl+`)" aria-label="스크래치 셸 탭" aria-controls="floating-terminal" aria-expanded="false" data-icon="terminal"></button>
-      <button type="button" id="quick-scratch-note" class="icon-button" title="스크래치 메모 작성" aria-label="스크래치 메모 작성" data-icon="note"></button>
-      <button type="button" id="show-history" class="text-toggle" aria-pressed="false" title="닫은 작업·고정·아카이브"><span class="sidebar-footer-svg" data-icon="history" aria-hidden="true"></span><span>기록</span></button>
-    </div>
-    <div class="sidebar-footer-group">
-      <button id="open-app-settings" class="icon-button" type="button" title="설정 (Ctrl+,)" aria-label="설정" aria-haspopup="dialog"></button>
-      <button id="open-command-palette" class="icon-button" type="button" title="명령 팔레트 (Ctrl+Shift+P)" aria-label="명령 팔레트" aria-haspopup="dialog"></button>
-    </div>
-  </footer>
+  <div id="space-run-bar" class="space-run-bar" hidden aria-label="빠른 실행 프로필"></div>
 </aside>
 <main aria-label="작업 영역">
   <div id="panel-tree">
@@ -254,7 +174,6 @@
     <button id="results-search-open" type="button" class="ghost" aria-controls="results-search">결과 검색</button>
     <input id="results-search" type="search" placeholder="명령 및 출력 검색" aria-label="명령 및 출력 검색">
     <select id="results-scope" aria-label="결과 범위"><option value="session">현재 터미널</option><option value="all">전체</option><option value="failed">실패</option><option value="pinned">보관</option></select>
-    <button id="clear-results" type="button" class="ghost" hidden title="이 터미널의 셸 기록을 숨기거나 지웁니다" aria-haspopup="menu">정리</button>
   </div>
   <div id="commands" data-sidebar-content></div>
   <footer id="results-actions" data-sidebar-content hidden>

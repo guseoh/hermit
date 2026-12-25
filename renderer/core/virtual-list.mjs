@@ -196,14 +196,5 @@ export function createSharedTicker({ intervalMs = 1000, setIntervalFn = setInter
 }
 
 if (typeof window !== 'undefined') {
-  window.hermitVirtualList = {
-    VIRTUAL_THRESHOLD,
-    DEFAULT_ROW_HEIGHT,
-    DEFAULT_OVERSCAN,
-    computeVirtualWindow,
-    adjustScrollForAnchor,
-    createHiddenTerminalBuffer,
-    createSharedTicker
-  };
   window.hermitSharedTicker = createSharedTicker({ intervalMs: 1000 });
 }

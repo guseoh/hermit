@@ -1,9 +1,9 @@
 // A3/B1/B3/C1. No real agent, user file, or model request.
 module.exports=async ({ui,evaluate,assert,fixtures})=>{
   const result=await evaluate(`(async()=>{
-    const strip=window.hermitAgentStrip,dock=window.hermitComposerDock;
-    const enabled=strip.isEnabled(),open=dock.isOpen();
-    dock.setOpen(false);strip.setEnabled(true);
+    const dock=window.hermitComposerDock;
+    const open=dock.isOpen();
+    dock.setOpen(false);
     const p=await newShellTab(${JSON.stringify(fixtures[0].cwd)},workAreaFor());
     const frame=()=>new Promise(r=>requestAnimationFrame(r));
     // 추론 단추가 있는지는 이 PC의 Claude CLI 진단 결과(기능 캐시)에 달려 있다. 시험이 환경을 타지 않게 정해 두고 끝에 되돌린다.
@@ -45,7 +45,7 @@ module.exports=async ({ui,evaluate,assert,fixtures})=>{
       result.prevented=!await saveNoteBeforeClose(failed,()=>{});
       return result;
     } finally {
-      strip.setEnabled(enabled);dock.setOpen(open);
+      dock.setOpen(open);
       if(capsBefore)caps.set('claude',capsBefore);else caps.delete('claude');
       await closePane(p,{confirm:false});
     }

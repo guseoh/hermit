@@ -1,4 +1,4 @@
-// 스크래치 터미널, 새 탭 메뉴, 작업 메모, 앱 설정. (8/10)
+// 스크래치 터미널, 새 탭, 작업 메모, 앱 설정. (8/10)
 // ── 스크래치(플로팅) 터미널 ─────────────────────────────────────────────
 // Orca's chord: open the floating terminal, focus it if it is open elsewhere, close it if focused.
 // 스크래치 열기·숨기기(Ctrl+`, 계획 03.2). 숨겨도 PTY와 출력은 그대로다.
@@ -76,135 +76,10 @@ byId('expand-terminal').onclick = () => {
 };
 byId('minimize-terminal').onclick = () => setDrawer(false);
 
-// ── 새 탭 메뉴(탭바의 ▾) ─────────────────────────────────────────────────
-const tabMenu = byId('new-tab-menu');
-const tabSearch = byId('new-tab-search');
-
-function filterTabMenu() {
-  const query = tabSearch.value.trim().toLowerCase();
-  let matches = 0;
-  for (const group of tabMenu.querySelectorAll('.tab-menu-group')) {
-    const entries = [...group.querySelectorAll('button')];
-    for (const entry of entries) {
-      entry.hidden = !(entry.textContent + ' ' + (entry.dataset.search ?? '')).toLowerCase().includes(query);
-      if (!entry.hidden) matches++;
-    }
-    // 하위 메뉴(WSL 배포판): 검색 중에는 맞는 항목이 있으면 펼치고, 검색을 지우면 접은 상태로 돌린다.
-    for (const sub of group.querySelectorAll('.tab-menu-sub')) {
-      const toggle = sub.previousElementSibling;
-      sub.hidden = query ? !sub.querySelector('button:not([hidden])') : toggle?.getAttribute('aria-expanded') !== 'true';
-      if (query && toggle && !sub.hidden) toggle.hidden = false;
-    }
-    group.hidden = entries.every(entry => entry.hidden);
-  }
-  byId('new-tab-no-results').hidden = matches > 0;
+// 새 탭 고르기(탭바의 ▾, + 우클릭): 시작 창(renderer/views/start-dialog.mjs)을 새 탭용으로 연다.
+function openNewTabMenu(panel = focusedPanel) {
+  window.hermitStart.open({ surface: 'tab', area: workAreaFor(panel) });
 }
-// 메뉴에서 실제로 보이는 항목(접힌 하위 메뉴 안은 뺀다): 화살표 이동과 Enter가 쓴다.
-const visibleTabMenuItems = () => [...tabMenu.querySelectorAll('.tab-menu-group:not([hidden]) button:not([hidden])')].filter(item => !item.closest('.tab-menu-sub[hidden]'));
-tabSearch.oninput = filterTabMenu;
-tabSearch.onkeydown = event => {
-  if (event.isComposing || event.keyCode === 229) return;
-  if (event.key !== 'Enter' && event.key !== 'ArrowDown') return;
-  event.preventDefault();
-  const first = visibleTabMenuItems()[0];
-  if (event.key === 'Enter') first?.click();
-  else first?.focus();
-};
-tabMenu.addEventListener('keydown', event => {
-  if (event.target === tabSearch) return;
-  const items = visibleTabMenuItems();
-  const index = items.indexOf(document.activeElement);
-  if (event.key === 'ArrowUp' && index === 0) { event.preventDefault(); tabSearch.focus(); return; }
-  const next = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: items.length - 1 }[event.key];
-  if (next === undefined || !items.length) return;
-  event.preventDefault();
-  items[Math.max(0, Math.min(items.length - 1, next))].focus();
-});
-let tabMenuArea;
-let tabMenuTrigger;
-// 에이전트 줄 오른쪽에 남은 한도(가장 빠듯한 창 기준)를 보이고, 눈에 띄게 여유로운 에이전트를 추천한다.
-function syncTabMenuQuota() {
-  const usage = window.hermitAgentUsage?.state ?? {};
-  const { rows = [], recommended = null } = window.hermitQuotaWatch?.quotaAdvice?.(usage.data, usage.agyExhausted) ?? {};
-  for (const id of ['codex', 'claude', 'agy']) {
-    const entry = byId('menu-' + id), row = rows.find(item => item.id === id);
-    entry.querySelector('.tab-menu-quota')?.remove();
-    if (!row) continue;
-    const quota = document.createElement('small');
-    quota.className = 'tab-menu-quota';
-    if (recommended === id) quota.dataset.recommended = 'true';
-    quota.textContent = (recommended === id ? '추천 · ' : '') + '남음 ' + row.remaining + '%' + (row.fresh ? '' : ' (오래된 값)');
-    quota.title = '5시간·주간 한도 가운데 적게 남은 쪽입니다.' + (recommended === id ? ' 지금 가장 여유로운 에이전트입니다.' : '');
-    entry.append(quota);
-  }
-}
-// 작업 템플릿과 할 일 적기(N-2·N-7): 여는 때마다 다시 만든다. 이전 화면에서는 없다.
-function syncTemplateMenu() {
-  byId('todo-menu')?.remove();
-  const entries = (window.hermitTodos?.newEntries(areaFolder(tabMenuArea) ?? null) ?? []).filter(Boolean);
-  if (!entries.length) return;
-  const group = document.createElement('div');
-  group.id = 'todo-menu';
-  group.className = 'tab-menu-group';
-  group.setAttribute('aria-label', '템플릿과 할 일');
-  for (const [text, run] of entries) {
-    const node = button('', () => { tabMenu.hidePopover(); run(); });
-    const mark = document.createElement('span'), label = document.createElement('span');
-    setPanelIcon(mark, text.startsWith('할 일') ? 'list' : 'layers');
-    mark.setAttribute('aria-hidden', 'true');
-    label.textContent = text;
-    node.append(mark, label);
-    group.append(node);
-  }
-  byId('goal-preset-menu').after(group);
-}
-// 새 화면의 새 작업 메뉴(설계 H-6): 에이전트마다 한 줄에 [터미널]과 채팅, 그 아래 셸·작업·열기.
-// 단추는 그대로 쓰고 자리와 글자만 바꾼다(이전 화면으로 돌아가면 되돌린다).
-const tabMenuText = new Map([['menu-codex', 'Codex'], ['menu-codex-chat', '채팅'], ['menu-claude', 'Claude Code'], ['menu-claude-chat', '채팅'],
-  ['menu-launch-dialog', '새 worktree에서 시작…'], ['menu-note', '노트'], ['menu-scratch-note', '스크래치 노트'], ['menu-scratch-open', '노트 파일 열기…'], ['menu-scratch-shell', '스크래치 셸'], ['menu-planner', '이 작업의 노트']]);
-function arrangeTabMenu() {
-  const next = Boolean(window.hermitUi?.isNext());
-  if (tabMenu.dataset.arranged === String(next)) return;
-  tabMenu.dataset.arranged = String(next);
-  for (const [id, text] of tabMenuText) {
-    const label = byId(id).querySelector('span:last-of-type');
-    label.dataset.plain ??= label.textContent;
-    label.textContent = next ? text : label.dataset.plain;
-  }
-  const work = byId('goal-preset-menu');
-  const open = byId('menu-note').closest('.tab-menu-group');
-  work.setAttribute('aria-label', next ? '작업' : '목적별 작업');
-  open.setAttribute('aria-label', next ? '열기' : '도구');
-  if (next) work.append(byId('menu-launch-dialog'));
-  else byId('menu-note').before(byId('menu-launch-dialog'));
-}
-
-function openNewTabMenu(trigger, panel = focusedPanel) {
-  if (window.hermitUi?.isNext() && window.hermitStart) { window.hermitStart.open({ surface: 'tab', area: workAreaFor(panel) }); return; }
-  arrangeTabMenu();
-  if (tabMenu.matches(':popover-open')) { tabMenu.hidePopover(); return; }
-  tabMenuArea = workAreaFor(panel);
-  tabMenuTrigger = trigger;
-  tabSearch.value = '';
-  // 메뉴 첫 줄: 이 메뉴에서 Ctrl+T(기본 셸)를 누르면 열릴 프로필과 폴더.
-  const hint = newTerminalHint(tabMenuArea);
-  const target = byId('new-tab-target');
-  if (target) { target.textContent = hint.text; target.title = hint.folder || ''; }
-  syncTabMenuQuota();
-  syncTemplateMenu();
-  filterTabMenu();
-  tabMenu.style.removeProperty('left');
-  tabMenu.style.removeProperty('top');
-  tabMenu.showPopover();
-  tabSearch.focus();
-}
-const tabMenuClose = byId('new-tab-close');
-if (tabMenuClose) tabMenuClose.onclick = () => tabMenu.hidePopover();
-tabMenu.addEventListener('toggle', () => {
-  const open = tabMenu.matches(':popover-open');
-  tabMenuTrigger?.setAttribute('aria-expanded', String(open));
-  if (!open && document.activeElement === document.body) tabMenuTrigger?.focus();
-});
 // 스크래치 셸: 작업과 무관한 셸을 지금 작업 영역의 일반 탭으로 연다(2026-12-20, 예전에는 아래 서랍).
 // 폴더를 주지 않으면 홈 폴더에서 시작한다(Orca 기본값). tab.scratch로 Ctrl+`가 다시 찾는다.
 async function newDockTerminal(folder) {
@@ -216,9 +91,6 @@ function scratchShellTabs() {
   return [...tabs.values()].filter(tab => tab.scratch && tab.workArea && tabs.has(tab.id));
 }
 
-function menuArea() {
-  return tabMenuArea && panelTree.contains(tabMenuArea.panel) ? tabMenuArea : workAreaFor();
-}
 function areaFolder(area) {
   return area.current?.activePane?.promptDirectory || area.current?.activePane?.cwd || area.current?.cwd || area.current?.task?.cwd;
 }
@@ -252,13 +124,6 @@ async function openProfileTerminal(cwd, profileId, area, activate = true, setup)
     if (!profile) return;
     tab.profileId = profile.id;
   });
-}
-
-// 새 탭 메뉴의 에이전트: 이 폴더에서 에이전트 CLI를 바로 연다.
-async function launchAgentFromMenu(provider) {
-  const area = menuArea();
-  const cwd = areaFolder(area) ?? workFolder() ?? await api.home();
-  return openWorkspace(cwd, provider, undefined, localStorage.getItem('agent-exe-' + provider) || undefined, area);
 }
 
 // 작업 메모는 노트다(설계 §3.6). 작업마다 메모 노트 하나(task.memoNote)를 두고 연결한 노트(noteRefs)에도 넣는다.
@@ -300,41 +165,10 @@ function showPlanner() { return openTaskMemo(); }
 document.addEventListener('hermit-notes-folder-change', () => { exportPlanners().catch(report); });
 setTimeout(() => { exportPlanners().catch(report); }, 3000);
 // Orca's floating-terminal empty state: the quick actions that used to live in the corner popover.
-byId('quick-scratch-note').onclick = () => newNote('scratch');
 byId('floating-new-note').onclick = () => { Promise.resolve().then(() => newNote('scratch')).catch(report); };
 byId('floating-open-note').onclick = () => { Promise.resolve().then(() => showMarkdownNotes('scratch')).catch(report); };
 byId('floating-preview').onclick = () => { closeScratchChooser(false); Promise.resolve().then(() => openPreviewPanel()).catch(report); };
 renderScratchChooser();
-for (const [id, action, keywords] of [
-  ['menu-shell', () => newShellTab(undefined, menuArea()), 'powershell terminal shell 셸 터미널'],
-  ['menu-planner', showPlanner, 'markdown note planner 플래너'],
-  ['menu-codex', () => launchAgentFromMenu('codex'), 'codex agent cli terminal 에이전트 터미널'],
-  ['menu-codex-chat', () => window.openAgentChatTab?.({ provider: 'codex', cwd: currentPane()?.promptDirectory || currentPane()?.cwd, area: workAreaFor() }), 'codex chat ui 채팅 에이전트'],
-  ['menu-claude', () => launchAgentFromMenu('claude'), 'claude agent cli terminal 에이전트 터미널'],
-  ['menu-claude-chat', () => window.openAgentChatTab?.({ provider: 'claude', cwd: currentPane()?.promptDirectory || currentPane()?.cwd, area: workAreaFor() }), 'claude chat ui 채팅 에이전트'],
-  ['menu-agy', () => launchAgentFromMenu('agy'), 'antigravity agy gemini google agent cli terminal 에이전트 터미널'],
-  ['menu-hermit-tui', () => {
-    const area = workAreaFor();
-    const cwd = currentPane()?.promptDirectory || currentPane()?.cwd;
-    const entries = [['claude', 'Claude Code'], ['codex', 'Codex'], ['agy', 'Antigravity']];
-    showContextMenu(entries.map(([provider, label]) => [label, () =>
-      window.openAgentChatTab({ provider, cwd, area, tui: true })]), 180, 64, 'Hermit TUI');
-  }, 'hermit tui claude codex antigravity agy 자체 채팅'],
-  ['menu-goal-review', () => openGoalPresetPreview('review'), '구현 후 다른 에이전트 검토 review preset 목적별'],
-  ['menu-goal-plan', () => openGoalPresetPreview('plan'), '리드와 계획 세우기 lead plan preset 목적별'],
-  ['menu-goal-test', () => openGoalPresetPreview('test'), '실패한 테스트 분석 failed test preset 목적별']
-]) {
-  const entry = byId(id);
-  entry.dataset.search = keywords;
-  entry.onclick = () => { tabMenu.hidePopover(); Promise.resolve().then(action).catch(report); };
-}
-// New-tab request for the keybinding registry: from the "+" menu it lands in that menu's area.
-function newTabFromShortcut() {
-  const fromMenu = tabMenu.matches(':popover-open');
-  if (fromMenu) tabMenu.hidePopover();
-  return newShellTab(undefined, fromMenu ? menuArea() : undefined);
-}
-
 // ── 앱 설정(#app-settings) ───────────────────────────────────────────────
 const appSettings = byId('app-settings');
 const appSettingsForm = appSettings.querySelector('form');
@@ -362,7 +196,6 @@ function applyAppPreferences() {
 }
 
 function openAppSettings() { if (!appSettings.open) appSettings.showModal(); refreshServiceSettings(); window.hermitSettingsControlRefresh?.(); }
-byId('open-app-settings').onclick = openAppSettings;
 // T22 실행 서비스(실험): 켜고 끄기(다음 시작부터), 지금 상태, 모든 실행 끝내기. 이전 버전 서비스·저장 실패는 알림으로.
 const serviceStateLabel = state => !state.enabled ? (state.running ? '꺼짐 · 다음 시작부터 (지금은 켜져 있음)' : '꺼짐')
   : !state.running ? '켜짐 · 다음 시작부터'

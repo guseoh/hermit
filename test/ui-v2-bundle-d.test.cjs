@@ -38,7 +38,6 @@ test('D1: paneItem이 화면 신호를 넘기고 감지기는 변경 때 목록�
   const det = read('renderer/core/agent-detector.mjs');
   assert.match(det, /if \(paneChanged \|\| signalChanged\)/);
   assert.match(det, /committed\.state !== 'working' && committed\.state !== 'waiting'/);
-  assert.match(read('renderer/views/sidebar-row.mjs'), /if \(item\.signal\) status\.dataset\.signal = item\.signal;/);
 });
 
 test('D2: 파이프라인 단계는 선형 DAG로, 병렬 단계는 갈래(fork)와 합류(join)로 바뀐다', async () => {

@@ -62,18 +62,7 @@ module.exports = async ({ ui, evaluate, waitFor, shot, assert, fs, path, profile
   write('app.js', 'const a = 1;\nconst b = 4;\n');
   write('added.txt', 'from the run\n');
   const menuItem = `([...document.querySelectorAll('[popover] [role=menuitem]')].find(item => item.textContent === '이 실행의 변경 보기'))`;
-  // 실행 줄(E1) ⋯ 메뉴에도 같은 항목이 있다. 새 화면에는 실행 줄이 없고 아래의 왼쪽 줄 메뉴 한 곳에 둔다.
-  if (!ui.next) {
-  const strip = `document.querySelector('.agent-strip[data-pane-id="' + ${json(id)} + '"]')`;
-  const stripEnabled = await evaluate('window.hermitAgentStrip.isEnabled()');
-  await evaluate('window.hermitAgentStrip.setEnabled(true); 0');
-  await evaluate(`(() => { const p = panes.get(${json(id)}); p.agentState = 'started'; window.hermitAgentStrip.syncPane(p); return 0; })()`);
-  await waitFor(() => evaluate(`!!${strip} && !${strip}.hidden`), 'agent strip shown', 15000);
-  await evaluate(`${strip}.querySelector('.agent-strip-more').click(); 0`);
-  await waitFor(() => evaluate(`!!${menuItem}`), 'run strip menu item');
-  await evaluate(`window.hermitAgentStrip.setEnabled(${stripEnabled}); 0`);
-  await evaluate(`document.querySelector('[popover]:popover-open')?.hidePopover(); 0`);
-  }
+  // 이 항목은 왼쪽 줄 메뉴 한 곳에 둔다.
   await ui.showAll();
   const terminalRow = `([...document.querySelectorAll('${ui.list} [data-terminal-row]')].find(row => [${json(id)}, panes.get(${json(id)}).tab?.id].includes(row.dataset.terminalRow)))`;
   await waitFor(() => evaluate(`!!${terminalRow}`), 'terminal row');

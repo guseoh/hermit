@@ -46,9 +46,11 @@ module.exports = async ({ evaluate, waitFor, assert, profile, shot, fs, path, re
   await shot('tg10-settings-remote');
   await evaluate('byId("app-settings").close(); 0');
 
-  // 2) 새 탭 메뉴 '원격 실행…' → 대화상자. 로컬에만 있는 커밋 때문에 기준 커밋이 달라 시작하지 않는다.
+  // 2) '새 탭' 창의 '원격 실행' → 대화상자. 로컬에만 있는 커밋 때문에 기준 커밋이 달라 시작하지 않는다.
   fs.writeFileSync(path.join(local, 'only-local.txt'), 'x\n'); git(local, 'add', '-A'); git(local, 'commit', '-q', '-m', 'local');
-  await waitFor(() => evaluate('!!document.querySelector("#remote-run-menu") && !document.querySelector("#remote-run-menu").hidden'), 'menu entry');
+  await evaluate('hermitStart.open({ surface: "tab" }); 0');
+  await waitFor(() => evaluate('!!document.querySelector("#start-dialog [data-id=remote]")'), 'remote entry');
+  await evaluate('byId("start-dialog").close(); 0');
   const openDialog = async promptText => {
     await evaluate(`hermitRemoteUi.openRemoteStartDialog({ cwd: ${JSON.stringify(local)} }); 0`);
     await waitFor(() => evaluate('!!document.querySelector("dialog.remote-dialog[open] [name=remote-agent]")'), 'dialog');

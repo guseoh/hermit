@@ -203,9 +203,8 @@ async function restoreContentTab(entry, area, { hidden = false } = {}) {
   } else if (entry.type === 'orchestration') {
     tab = window.openOrchestration?.({ area, saved: entry });
   } else if (entry.type === 'control') {
-    // 새 화면의 관제는 겹쳐 여는 화면이라 탭으로 되살리지 않는다. 이전 화면이면 같은 내용의 옛 탭으로 되살린다.
-    if (window.hermitUi?.isNext()) tab = window.hermitControl.open({ saved: entry });
-    else tab = entry.view === 'runs' ? window.openOrchestration?.({ area, saved: entry }) : openAgentsBoard(area, entry);
+    // 관제는 겹쳐 여는 화면이라 탭으로 되살리지 않는다.
+    tab = window.hermitControl.open({ saved: entry });
   } else if (entry.type === 'source' && typeof entry.root === 'string' && typeof entry.path === 'string') {
     tab = await openSourceTab(entry.root, entry.path, entry.line, area, entry);
   } else if (entry.type === 'file' && typeof entry.root === 'string' && typeof entry.path === 'string') {
@@ -1507,22 +1506,6 @@ async function showMarkdownNotes(area = workAreaFor()) {
   search.focus();
 }
 
-for (const [id, icon, keywords, action] of [
-  ['menu-preview', 'web', 'web browser localhost 웹', openPreviewPanel],
-  ['menu-scratch-note','note','스크래치 메모',()=>newNote('scratch')],
-  ['menu-scratch-open','folder-open','스크래치 Markdown',()=>showMarkdownNotes('scratch')],
-  ['menu-scratch-shell','terminal','스크래치 셸',()=>newDockTerminal()],
-  ['menu-note', 'note', 'markdown note 메모', newNote]
-]) {
-  const entry = byId(id);
-  setPanelIcon(entry.querySelector('span'), icon);
-  entry.dataset.search = keywords;
-  entry.onclick = () => {
-    tabMenu.hidePopover();
-    action(tabMenuArea);
-  };
-}
-
 // Ctrl+P: 활성 터미널(없으면 현재 작업)의 저장소에서 파일을 찾아 소스 탭으로 연다.
 const fileLists = new Map();
 function projectFiles(cwd) {
@@ -1611,32 +1594,6 @@ function focusWaitingTask() {
   const task = pool[(pool.findIndex(item => item.id === lastWaitingTask) + 1) % pool.length];
   lastWaitingTask = task.id;
   return chooseTask(task);
-}
-
-function showRequestHistory(task) {
-  const content = toolDialog('요청별 변경·검증 이력');
-  for (const entry of [...(task?.history ?? [])].reverse()) {
-    const detail = toolElement('details');
-    detail.append(toolElement('summary', new Date(entry.at).toLocaleString() + ' · ' + entry.label),
-      toolElement('p', entry.verification || '연결된 검증 없음'), toolElement('p', (entry.files ?? []).join(', ')), toolElement('pre', entry.diff));
-    if (entry === task.history.at(-1)) {
-      const profiles = loadToolSettings(runProfilesKey)[terminalFolderKey(task.worktree.root)] ?? [];
-      for (const profile of profiles) {
-        const run = button(profile.name + ' 검증', async () => {
-          run.disabled = true;
-          try {
-            const result = await api.verifyProfile(task.cwd, profile.command, entry.tree);
-            entry.verification = profile.name + ' · ' + result.result;
-            persist();
-            showRequestHistory(task);
-          } finally { run.disabled = false; }
-        });
-        detail.append(run);
-      }
-    }
-    content.append(detail);
-  }
-  if (!content.childElementCount) content.textContent = '별도 worktree에서 완료한 요청의 변경 이력이 여기에 표시됩니다.';
 }
 
 async function showFeedbackHistory(task) {

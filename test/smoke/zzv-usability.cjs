@@ -39,33 +39,19 @@ module.exports = async ({ ui, evaluate, waitFor, shot, assert, fs, path }) => {
     assert.ok(board.all > 1);
     assert.equal(board.back, board.all);
 
-    if (ui.next) {
-      // 새 화면의 '새 탭' 창: 에이전트 줄마다 남은 한도, 빠듯하면 색. 설치하지 않은 것은 비워 둔다.
-      const quota = await evaluate(`(() => {
-        const usage = used => ({ installed: true, status: 'ok', updatedAt: Date.now(), session: { usedPercent: used }, weekly: { usedPercent: 0 } });
-        hermitControl.close();
-        hermitAgentUsage.setDataForTest({ claude: usage(80), codex: usage(30), agy: { installed: false } });
-        openNewTabMenu(document.querySelector('.pane-add-more'));
-        const read = id => { const node = document.querySelector('#start-dialog [data-id="agent:' + id + '"] .sd-quota'); return node ? [node.textContent.match(/\\d+%/)?.[0] ?? '', node.dataset.tone ?? ''] : null; };
-        const out = { claude: read('claude'), codex: read('codex'), agy: read('agy') };
-        document.getElementById('start-dialog').close();
-        return out;
-      })()`);
-      assert.deepEqual([quota.claude, quota.codex], [['20%', 'waiting'], ['70%', '']], JSON.stringify(quota));
-      assert.ok(!quota.agy?.[0], JSON.stringify(quota));
-    } else {
-    // 새 세션 메뉴: 남은 한도와 추천. 검색으로도 찾는다.
+    // '새 탭' 창: 에이전트 줄마다 남은 한도, 빠듯하면 색. 설치하지 않은 것은 비워 둔다.
     const quota = await evaluate(`(() => {
-      const usage = (used, at = Date.now()) => ({ installed: true, status: 'ok', updatedAt: at, session: { usedPercent: used }, weekly: { usedPercent: 0 } });
+      const usage = used => ({ installed: true, status: 'ok', updatedAt: Date.now(), session: { usedPercent: used }, weekly: { usedPercent: 0 } });
+      hermitControl.close();
       hermitAgentUsage.setDataForTest({ claude: usage(80), codex: usage(30), agy: { installed: false } });
-      openNewTabMenu(document.querySelector('.pane-add-more'));
-      const text = id => byId(id).querySelector('.tab-menu-quota')?.textContent ?? '';
-      return { claude: text('menu-claude'), codex: text('menu-codex'), agy: text('menu-agy') };
+      openNewTabMenu();
+      const read = id => { const node = document.querySelector('#start-dialog [data-id="agent:' + id + '"] .sd-quota'); return node ? [node.textContent.match(/\\d+%/)?.[0] ?? '', node.dataset.tone ?? ''] : null; };
+      const out = { claude: read('claude'), codex: read('codex'), agy: read('agy') };
+      document.getElementById('start-dialog').close();
+      return out;
     })()`);
-    assert.deepEqual(quota, { claude: '남음 20%', codex: '추천 · 남음 70%', agy: '' });
-    await shot('zzv-menu-quota');
-    await evaluate('byId("new-tab-menu").hidePopover(); 0');
-    }
+    assert.deepEqual([quota.claude, quota.codex], [['20%', 'waiting'], ['70%', '']], JSON.stringify(quota));
+    assert.ok(!quota.agy?.[0], JSON.stringify(quota));
 
     // 설정: 가끔 바꾸는 항목은 접혀 있고, 검색하면 펼쳐 보이고, 검색을 지우면 다시 접힌다.
     await evaluate('openAppSettings(); hermitSettingsHub.selectTab("terminal", true); 0');
@@ -83,7 +69,6 @@ module.exports = async ({ ui, evaluate, waitFor, shot, assert, fs, path }) => {
     await evaluate(`(async () => {
       if (byId('app-settings').open) byId('app-settings').close();
       hermitControl.close(); document.getElementById('start-dialog')?.close();
-      if (byId('new-tab-menu').matches(':popover-open')) byId('new-tab-menu').hidePopover();
       const board = leaves().flatMap(l => [...l.workArea.tabs]).find(t => t.agentsBoard); if (board) removeWorkAreaTab(board);
       for (const p of window.__same ?? []) await closePane(p, { confirm: false }).catch(() => {});
       delete window.__same; return true;

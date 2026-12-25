@@ -34,15 +34,13 @@ module.exports = async ({ ui, evaluate, waitFor, assert, fs, path, profile }) =>
   assert.equal(await evaluate(`${node('c')}.status`), 'pending', 'c는 a·b를 기다린다');
   assert.match(await evaluate(`findTaskById(${node('a')}.taskId).worktree.branch`), /^agent\//, '노드 작업 세션은 노드 worktree를 쓴다');
 
-  // U5-F: 스레드 배너, 왼쪽 리드 묶음(노드 터미널 두 줄), 오케스트레이션 DAG 칸.
+  // U5-F: 패널 머리의 단계, 왼쪽 리드 묶음(노드 터미널 두 줄), 오케스트레이션 DAG 칸.
   const id = JSON.stringify(runId);
-  const banner = nodeId => `taskSessionInfo(${node(nodeId)}.taskId).pane.host.previousElementSibling`;
-  await waitFor(() => evaluate(`${banner('a')}?.classList.contains('dag-thread-banner') === true`), 'thread banner');
-  assert.match(await evaluate(`${banner('a')}.textContent`), /스레드 1\/3 · A/);
-  const group = `document.querySelector('${ui.next ? '#side-next .sn-run' : '.dag-group'}[data-pipeline-group="' + ${id} + '"]')`;
-  await waitFor(() => evaluate(`${group}?.querySelectorAll('${ui.next ? '.sn-stage[data-terminal-row]' : '.terminal-row'}').length === 2`), 'left dag group with two threads');
-  if (ui.next) assert.match(await evaluate(`${group}.querySelector('.sn-steps').textContent`), /1\/3 A/, '몇 번째 단계인지');
-  else assert.match(await evaluate(`${group}.querySelector('.terminal-group-status').textContent`), /노드 0\/3 · 실행 2/);
+  const flowOf = nodeId => evaluate(`(() => { const { tab } = taskSessionInfo(${node(nodeId)}.taskId), area = tab.workArea; if (area.current !== tab) activateWorkAreaTab(tab); hermitPaneHead.sync(area); const flow = area.panel.querySelector('.ph-flow'); return flow && !flow.hidden ? flow.textContent : null; })()`);
+  await waitFor(async () => /^1\/3 A$/.test(await flowOf('a') ?? ''), '패널 머리의 단계(1/3 A)');
+  const group = `document.querySelector('#side-next .sn-run[data-pipeline-group="' + ${id} + '"]')`;
+  await waitFor(() => evaluate(`${group}?.querySelectorAll('.sn-stage[data-terminal-row]').length === 2`), 'left dag group with two threads');
+  assert.match(await evaluate(`${group}.querySelector('.sn-steps').textContent`), /1\/3 A/, '몇 번째 단계인지');
   await evaluate(`hermitDagView.show(${id}); true`);
   const dagCard = `document.querySelector('.dag-run[data-run-id="' + ${id} + '"]')`;
   // O4: 같은 실행 카드 형식. 단마다 칩을 묶고 단 사이에 →.
@@ -66,15 +64,15 @@ module.exports = async ({ ui, evaluate, waitFor, assert, fs, path, profile }) =>
   await done('b');
   await waitFor(() => evaluate(`${node('b')}.blockedReason === 'uncommitted'`), 'b blocked: uncommitted', 30000);
   assert.equal(await evaluate(`${run}.status`), 'blocked');
-  // 배너의 [Hermit이 커밋] 단추로 푼다.
-  await waitFor(() => evaluate(`!!${banner('b')}.querySelector('[data-action="commit"]')`), 'commit button on banner');
-  await evaluate(`${banner('b')}.querySelector('[data-action="commit"]').click(); true`);
+  // 실행 카드의 [Hermit이 커밋] 단추로 푼다.
+  await waitFor(() => evaluate(`!!${dagCard}?.querySelector('[data-action="commit"]')`), 'commit button on card');
+  await evaluate(`${dagCard}.querySelector('[data-action="commit"]').click(); true`);
   await waitFor(() => evaluate(`${node('b')}.status === 'done'`), 'b done after commit', 30000);
 
   // c: a·b 결과가 합쳐진 worktree. 범위 밖(README.md)도 바꿔 막힘 → 받아들이기 → 완료.
   await waitFor(() => evaluate(`!!${node('c')}.taskId`), 'c launched', 60000);
   assert.equal(await evaluate('workAreaFor().current === window.__dagSeen'), true, '저절로 시작한 노드가 보던 탭을 바꾸지 않는다');
-  if (ui.next) assert.equal(await evaluate('hermitControl.isOpen()'), true, '저절로 시작한 노드가 보던 관제를 닫지 않는다');
+  assert.equal(await evaluate('hermitControl.isOpen()'), true, '저절로 시작한 노드가 보던 관제를 닫지 않는다');
   assert.ok(await evaluate(`(() => { const { tab, pane } = taskSessionInfo(${node('c')}.taskId); const seen = tab.workArea.current?.activePane;
     return tab.host.hidden && pane.terminal.cols > 20 && (!seen || tab.workArea.current.panes.length > 1 || pane.terminal.cols === seen.terminal.cols); })()`), '뒤에서 연 터미널도 그 칸의 크기로 시작한다');
   const cDir = await evaluate(`${node('c')}.worktreePath`);

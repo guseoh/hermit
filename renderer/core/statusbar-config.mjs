@@ -156,7 +156,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       item('settings', '상태바 설정…', '', () => {
         sysMenu.hidePopover?.();
         window.openAppSettings?.();
-        window.hermitSettingsHub?.[window.hermitUi?.isNext() ? 'selectPage' : 'selectTab'](window.hermitUi?.isNext() ? 'statusbar' : 'shortcuts', true);
+        window.hermitSettingsHub?.selectPage('statusbar', true);
       })
     );
   }
@@ -239,7 +239,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       [(config.gaugeStyle === 'block' ? '✓ ' : '　 ') + '블록 게이지', () => update({ gaugeStyle: config.gaugeStyle === 'block' ? 'text' : 'block' })],
       [(config.showReset ? '✓ ' : '　 ') + '초기화 시간 표시', () => update({ showReset: !config.showReset })],
       null,
-      ['상태바 설정…', () => { openAppSettings(); window.hermitSettingsHub?.[window.hermitUi?.isNext() ? 'selectPage' : 'selectTab'](window.hermitUi?.isNext() ? 'statusbar' : 'shortcuts', true); }]
+      ['상태바 설정…', () => { openAppSettings(); window.hermitSettingsHub?.selectPage('statusbar', true); }]
     ], event.clientX, event.clientY, '상태바 위젯');
   });
 

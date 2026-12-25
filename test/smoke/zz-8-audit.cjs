@@ -1,12 +1,12 @@
 // 재설계 6.7~6.11의 화면 요구 가운데 다른 시험이 직접 재지 않는 것(U05·U07·U10·U11·U19·U20·U23·U24·U26).
 module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtures }) => {
-  const was = await evaluate('hermitUi.get()'), before = await evaluate('[...tabs.keys()]');
+  const before = await evaluate('[...tabs.keys()]');
   const cwd = JSON.stringify(fixtures[0].cwd);
   const key = async (name, code, extra = {}) => { for (const type of ['keyDown', 'keyUp']) await command('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: code, ...extra }); await sleep(80); };
   const hover = async (x, y) => { await command('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); await sleep(180); };
   try {
     await command('Emulation.setDeviceMetricsOverride', { width: 1600, height: 900, deviceScaleFactor: 1, mobile: false });
-    await evaluate(`hermitUi.set('next'); toggleSidebar('workspaces-panel', false); toggleSidebar('results-panel', true); 0`);
+    await evaluate(`toggleSidebar('workspaces-panel', false); toggleSidebar('results-panel', true); 0`);
     const id = JSON.stringify(await evaluate(`newShellTab(${cwd}).then(pane => pane.id)`));
     await waitFor(() => evaluate(`!!panes.get(${id}).shellReady`), 'shell');
     await evaluate(`(() => { const p = panes.get(${id}); p.launcher = 'agy'; p.agentState = 'started'; p.agentName = 'agy'; p.hookState = 'working'; p.runId = 'audit-run'; delete p.tab.profileId;
@@ -92,7 +92,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
     assert.equal(await evaluate('hermitControl.isOpen()'), false);
   } finally {
     await evaluate(`(async () => { document.getElementById('start-dialog')?.close(); byId('app-settings').close?.(); hermitControl?.close(); liveRuns.delete('audit-run'); const p = [...panes.values()].find(pane => pane.runId === 'audit-run'); if (p) { p.launcher = 'shell'; p.runId = undefined; p.hookState = undefined; p.agentState = undefined; p.agentName = undefined; }
-      for (const tab of [...tabs.values()].filter(tab => !${JSON.stringify(before)}.includes(tab.id))) await closeTab(tab, { confirm: false }); hermitUi.set(${JSON.stringify(was)}); return 0; })()`);
+      for (const tab of [...tabs.values()].filter(tab => !${JSON.stringify(before)}.includes(tab.id))) await closeTab(tab, { confirm: false }); return 0; })()`);
     await command('Emulation.clearDeviceMetricsOverride');
   }
 };

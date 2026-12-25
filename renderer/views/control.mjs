@@ -1,10 +1,10 @@
-// 관제(설계 H-14): 현황판·오케스트레이션·실행 목록을 보기 셋으로 모은다(새 화면에서만).
+// 관제(설계 H-14): 현황판·오케스트레이션·실행 목록을 보기 셋으로 모은다.
 // 탭이 아니라 #panel-tree 위에 겹쳐 연다(v3 6.3). 뒤의 칸은 크기가 그대로라 PTY를 다시 맞추지 않고, inert라 입력을 받지 않는다.
 // 닫으면 보던 탭과 초점이 그대로 돌아온다. 닫힌 동안에는 타이머도 화면도 남기지 않는다.
 //  - 흐름(기본): 도는 파이프라인을 위에, 모든 작업의 최근 한 시간을 아래에. 줄 끝에서 바로 허용하거나 다시 시작한다.
 //  - 상태별: 세션 현황판을 그대로 담는다(agents-board.mjs).  - 실행 기록: 실행 목록을 그대로 담는다(orchestration.mjs).
 // 보이지 않으면 그리지 않는다. 시간 띠는 상태가 바뀔 때와 30초마다만 다시 그린다.
-/* global terminalItems, activateWorkAreaTab, panelTree, goToTerminal, currentPane, leaves, orderedAreaTabs */
+/* global terminalItems, activateWorkAreaTab, panelTree, goToTerminal, currentPane */
 import { stateName } from '../core/state-names.mjs';
 import { el, icon, morphChildren } from '../ui/morph.mjs';
 import { controlCounts, controlViews, flowIsQuiet, longestWait, normalizeControlView, runBlocks, runTitle, runWhere, shownRuns, stepNote, stepState, stepTime, taskBlocks, timeTicks } from '../core/control-model.mjs';
@@ -274,21 +274,6 @@ document.addEventListener('keydown', event => {
   close();
 }, true);
 
-// 화면 구성을 바꾸면 열려 있던 것을 그 화면의 모양으로 다시 연다(옛 두 탭 ↔ 겹친 관제 하나).
-document.addEventListener('hermit-ui-change', () => {
-  if (isOpen()) {
-    const runs = tab.controlView === 'runs';
-    close({ focus: false });
-    if (runs) window.openOrchestration(); else window.openAgentsBoard();
-    return;
-  }
-  if (!window.hermitUi?.isNext()) return;
-  const found = leaves().flatMap(panel => orderedAreaTabs(panel.workArea)).filter(item => item.agentsBoard || item.orchestration);
-  if (!found.length) return;
-  const current = found.find(item => item.workArea?.current === item);
-  for (const item of found) { item.onClose?.(); window.removeWorkAreaTab(item); }
-  if (current) open({ view: current.orchestration ? 'runs' : 'status' });
-});
 for (const name of ['hermit-pipeline-change', 'hermit-dag-change', 'hermit-session-update', 'hermit-agent-hook']) document.addEventListener(name, schedule);
 document.addEventListener('visibilitychange', schedule);
 window.hermitControl = { open, close, toggle, isOpen, schedule, reveal, view: () => tab?.controlView ?? null, stats: () => stats };

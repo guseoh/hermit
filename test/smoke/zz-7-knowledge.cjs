@@ -3,7 +3,7 @@ const { setupFakeAgent } = require('../fake-agent.cjs');
 
 module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fs, path, profile, fixtures }) => {
   const fake = setupFakeAgent(profile, 'zz7-knowledge'), q = JSON.stringify, cwd = fixtures[1].cwd, wiki = path.join(profile, 'zz7-wiki');
-  const before = await evaluate(`({ exe: localStorage.getItem('agent-exe-claude'), ui: hermitUi.get(), mode: hermitInitialPrompt.get(), start: localStorage.getItem('hermit-start-v1') })`);
+  const before = await evaluate(`({ exe: localStorage.getItem('agent-exe-claude'), mode: hermitInitialPrompt.get(), start: localStorage.getItem('hermit-start-v1') })`);
   fs.mkdirSync(wiki, { recursive: true });
   fs.writeFileSync(path.join(wiki, 'refund.md'), '# 환불 재시도 결정\n멱등 키를 쓴다\n');
   fs.writeFileSync(path.join(wiki, 'refund-test.md'), '# 환불 시험 규칙\n');
@@ -11,7 +11,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fs, p
   const type = text => evaluate(`(() => { const box = document.querySelector('#start-dialog textarea'); box.value = ${q(text)}; box.dispatchEvent(new Event('input')); return 0; })()`);
   try {
     await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-    await evaluate(`hermitUi.set('next'); window.hermitControl?.close(); hermitInitialPrompt.set('submit'); localStorage.setItem('agent-exe-claude', ${q(fake.executable('claude'))}); hermitStart.open({ folder: ${q(cwd)} }); 0`);
+    await evaluate(`window.hermitControl?.close(); hermitInitialPrompt.set('submit'); localStorage.setItem('agent-exe-claude', ${q(fake.executable('claude'))}); hermitStart.open({ folder: ${q(cwd)} }); 0`);
     await waitFor(() => evaluate('Boolean(document.querySelector("#start-dialog textarea"))'), 'start dialog');
     assert.ok(await evaluate('(() => { const box = document.querySelector("#start-dialog .sd-search"), glass = document.querySelector("#start-dialog .sd-find svg"); return box.getBoundingClientRect().left + parseFloat(getComputedStyle(box).paddingLeft) >= glass.getBoundingClientRect().right; })()'), '돋보기가 글자를 가리지 않는다');
     assert.equal(await evaluate('document.querySelector("#start-dialog .sd-refs")'), null, '연결하지 않은 프로젝트에는 칸이 없다');
@@ -40,7 +40,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fs, p
   } finally {
     await evaluate(`(async () => { document.getElementById('start-dialog')?.close(); hermitKnowledge.set(${q(cwd)}, null);
       for (const task of tasks.filter(task => task.name.startsWith('환불 재시도를 고쳐줘'))) await closeWorkTab(task, { confirm: false });
-      ${before.exe === null ? "localStorage.removeItem('agent-exe-claude')" : `localStorage.setItem('agent-exe-claude', ${q(before.exe)})`}; hermitInitialPrompt.set(${q(before.mode)}); hermitUi.set(${q(before.ui)}); return 0; })()`).catch(() => {});
+      ${before.exe === null ? "localStorage.removeItem('agent-exe-claude')" : `localStorage.setItem('agent-exe-claude', ${q(before.exe)})`}; hermitInitialPrompt.set(${q(before.mode)}); return 0; })()`).catch(() => {});
     await command('Emulation.clearDeviceMetricsOverride');
   }
 };

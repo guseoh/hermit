@@ -15,7 +15,7 @@ import { noteLateResult, normalizeLateResults, verifyResult } from './verify-res
 import { CHECK_REASONS, countText } from '../core/check-report.mjs';
 import { attemptId } from '../core/ids.mjs';
 import { agentOutcome } from '../core/step-end.mjs';
-import { STEP_NAMES, stepName } from '../core/state-names.mjs';
+import { STEP_NAMES } from '../core/state-names.mjs';
 import { canDismiss, pruneDismissed, runDismissKey } from '../core/run-attention.mjs';
 import { durationText } from '../core/time-format.mjs';
 
@@ -669,7 +669,7 @@ export { buildContract };
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const api = window.workbench;
-  const records = new Map(); // runId -> { run, banners: Map<pane, HTMLElement>, timer, countdownLabel, launching }
+  const records = new Map(); // runId -> { run, timer, countdownLabel, launching }
   const earlyGone = []; // 단계를 시작하는 사이에 온 hermit-agent-gone
   const taskToRun = new Map(); // taskId -> { runId, stepIndex, lane? }
   const shortGoal = run => run.goal.split(/\r?\n/, 1)[0].slice(0, 28) || run.presetName;
@@ -706,7 +706,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     noteEvents(record.run, record.lastState, record.run.updatedAt);
     record.lastState = stateOf(record.run);
     if (persist) save(record);
-    renderRunBanners(record);
     document.dispatchEvent(new CustomEvent('hermit-pipeline-change', { detail: { runId: record.run.id } }));
     window.scheduleSidebarRuns?.();
     window.scheduleAgentsBoard?.();
@@ -735,7 +734,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return node;
   }
 
-  // 실행 상태에 맞는 동작 목록(배너·오케스트레이션 카드·현황판이 같이 쓴다).
+  // 실행 상태에 맞는 동작 목록(패널 머리·왼쪽 상자·실행 카드·현황판이 같이 쓴다).
   // { label, primary, action, run } 또는 { countdown }. 주 동작(primary)은 많아야 하나다.
   function runActionSpecs(record) {
     const { run } = record;
@@ -783,140 +782,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       node.dataset.action = item.action;
       return node;
     });
-  }
-
-  // 단계 상태 그림: 문자 기호 대신 왼쪽 목록·탭과 같은 아이콘을 쓴다.
-  function stepMark(run, step, index) {
-    const state = step.status === 'completed' ? 'done' : step.status === 'failed' ? 'failed' : index === run.currentIndex && !FINISHED.includes(run.status) ? 'working' : 'idle';
-    return window.hermitGlyphs?.stateIconSvg(state, { size: 12 }) ?? '';
-  }
-
-  function stepChip(run, step, index) {
-    const chip = document.createElement('span');
-    chip.className = 'pane-pipeline-chip';
-    chip.dataset.state = step.status;
-    const who = step.kind === 'verify' ? (step.profileName || '테스트') : step.kind === 'parallel' ? step.providers.map(label).join('·') : label(step.provider);
-    const stale = step.kind === 'verify' && step.evidence?.stale;
-    chip.textContent = `${index + 1}.${step.title}(${who})${stale ? ' · 이전 상태' : ''}`;
-    chip.prepend(stepMark(run, step, index));
-    if (stale) chip.dataset.stale = 'true';
-    const tips = [step.error,
-      step.evidence && `검증 근거: ${formatEvidence(step.evidence)}${step.evidence.changedDuringRun ? ' · 실행 중 파일이 바뀜' : ''}${stale ? '\n이 검증 뒤 파일이 바뀌어 지금 상태의 근거가 아닙니다.' : ''}`,
-      step.history?.length > 1 && `시도 ${step.history.length}회: ` + step.history.map(item => `${item.attempt}회(${label(item.provider)}, ${item.result || '진행 중'}${attemptChanged(item) === false ? ', 파일 변화 없음' : ''})`).join(' → ')
-    ].filter(Boolean);
-    if (tips.length) chip.title = tips.join('\n');
-    return chip;
-  }
-
-  function renderRunBanners(record) {
-    const { run, banners } = record;
-    const doneSteps = run.steps.filter(s => s.status === 'completed' || s.status === 'skipped').length;
-    for (const [pane, banner] of [...banners.entries()]) {
-      if (!pane.host?.isConnected) {
-        banner.remove();
-        banners.delete(pane);
-        continue;
-      }
-      const expanded = banner.dataset.expanded === 'true';
-      banner.classList.add('pane-workflow-ribbon');
-      banner.replaceChildren();
-
-      const headRow = document.createElement('div');
-      headRow.className = 'pane-workflow-head';
-
-      const toggle = document.createElement('button');
-      toggle.type = 'button';
-      toggle.className = 'pane-workflow-toggle';
-      toggle.setAttribute('aria-expanded', String(expanded));
-      toggle.title = expanded ? '단계 카드 접기' : '전체 단계 카드 펼치기';
-      const chev = document.createElement('span');
-      chev.className = 'pane-workflow-chev';
-      chev.setAttribute('aria-hidden', 'true');
-      window.setPanelIconSvg?.(chev, 'chevron');
-      const prog = document.createElement('span');
-      prog.className = 'pane-workflow-progress';
-      prog.textContent = `${doneSteps}/${run.steps.length}`;
-      toggle.append(chev, prog);
-      toggle.onclick = () => {
-        banner.dataset.expanded = String(!expanded);
-        renderRunBanners(record);
-        window.scheduleFit?.();
-      };
-
-      const stepsWrap = document.createElement('div');
-      stepsWrap.className = 'pane-pipeline-steps';
-      stepsWrap.append(toggle);
-      run.steps.forEach((step, index) => stepsWrap.append(stepChip(run, step, index)));
-      const actions = document.createElement('div');
-      actions.className = 'pane-pipeline-actions';
-      const state = document.createElement('span');
-      state.className = 'pane-pipeline-status';
-      state.textContent = pipelineStatusText(run);
-      actions.append(state, ...runActions(record));
-      if (FINISHED.includes(run.status)) {
-        const closeBtn = makeButton('', 'icon-button', () => { banner.remove(); banners.delete(pane); window.scheduleFit?.(); window.hermitRecapBar?.syncPane?.(pane); });
-        closeBtn.title = '배너 닫기';
-        closeBtn.setAttribute('aria-label', '배너 닫기');
-        if (typeof window.setPanelIcon === 'function') window.setPanelIcon(closeBtn, 'close'); else closeBtn.textContent = '×';
-        actions.append(closeBtn);
-      }
-      headRow.append(stepsWrap, actions);
-      banner.append(headRow);
-
-      if (expanded) {
-        const cards = document.createElement('div');
-        cards.className = 'pane-workflow-cards';
-        run.steps.forEach((step, index) => {
-          const card = document.createElement('div');
-          card.className = 'pane-step-card';
-          card.dataset.status = step.status === 'completed' ? 'done' : step.status;
-          if (index === run.currentIndex && !FINISHED.includes(run.status)) card.dataset.current = 'true';
-          const btnEl = document.createElement('button');
-          btnEl.type = 'button';
-          btnEl.className = 'pane-step-card-main';
-          btnEl.onclick = () => {
-            if (step.taskId) {
-              const info = window.taskSessionInfo?.(step.taskId);
-              if (info?.tab) window.activateWorkAreaTab?.(info.tab);
-            }
-          };
-          const top = document.createElement('div');
-          top.className = 'pane-step-card-top';
-          const glyph = document.createElement('span');
-          glyph.className = 'pane-step-card-glyph';
-          glyph.append(stepMark(run, step, index));
-          const ttl = document.createElement('strong');
-          ttl.className = 'pane-step-card-title';
-          ttl.textContent = `${index + 1}. ${step.title}`;
-          const chip = document.createElement('span');
-          chip.className = 'pane-step-card-chip';
-          chip.textContent = step.kind === 'verify' ? (step.profileName || '검증') : step.kind === 'parallel' ? step.providers.map(label).join('·') : label(step.provider);
-          top.append(glyph, ttl, chip);
-          const sub = document.createElement('span');
-          sub.className = 'pane-step-card-sub';
-          sub.textContent = step.error || stepName(step.status);
-          btnEl.append(top, sub);
-          card.append(btnEl);
-          cards.append(card);
-        });
-        banner.append(cards);
-      }
-      window.hermitRecapBar?.syncPane?.(pane);
-    }
-  }
-
-  function attachBanner(record, pane) {
-    if (!pane?.host) return;
-    if (!record.banners.has(pane)) {
-      const banner = document.createElement('div');
-      banner.className = 'pane-pipeline-banner';
-      banner.setAttribute('role', 'region');
-      banner.setAttribute('aria-label', '오케스트레이션 파이프라인');
-      pane.host.before(banner);
-      record.banners.set(pane, banner);
-      window.scheduleFit?.();
-    }
-    renderRunBanners(record);
   }
 
   async function contextFor(run, step) {
@@ -997,12 +862,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         });
       if (!launched?.task) throw new Error('단계 터미널을 열지 못했습니다.');
       // 다시 실행은 같은 자리를 쓴다(F-27): 이미 끝난 앞 시도의 터미널은 치운다. 대화와 화면 기록은 남아 있어 '최근'에서 다시 열 수 있다.
-      if (!reuse && step.taskId && step.taskId !== launched.task.id && info?.tab && !info.alive && window.hermitUi?.isNext()) Promise.resolve(window.closeWorkTab?.(info.task)).catch(window.report);
+      if (!reuse && step.taskId && step.taskId !== launched.task.id && info?.tab && !info.alive) Promise.resolve(window.closeWorkTab?.(info.task)).catch(window.report);
       step.taskId = launched.task.id;
       taskToRun.set(launched.task.id, { runId: run.id, stepIndex: run.currentIndex });
       const pane = launched.tab?.activePane;
       bindAttempt(step.history?.at(-1),pane,prompt,prior);
-      if (pane) attachBanner(record, pane);
       notify(record);
       return launched;
     } catch (error) {
@@ -1097,7 +961,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (shaPattern.test(launched.task.worktree?.head ?? '')) lane.base = launched.task.worktree.head;
       lane.status = 'running';
       taskToRun.set(lane.taskId, { runId: run.id, stepIndex, lane: laneIndex });
-      if (launched.tab?.activePane) attachBanner(record, launched.tab.activePane);
       first ??= launched;
       notify(record);
     }
@@ -1177,12 +1040,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       let left = 5;
       const labelText = () => `${left}초 후 ${next.title} 자동 시작`;
       record.countdownLabel = labelText();
-      renderRunBanners(record);
       record.timer = setInterval(() => {
         left -= 1;
         if (left > 0) {
           record.countdownLabel = labelText();
-          renderRunBanners(record);
           return;
         }
         stopAutoTimer(record);
@@ -1314,7 +1175,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (!opened?.tab) { window.toast?.('단계 터미널을 다시 열지 못했습니다. 다시 실행하세요.', { kind: 'warn' }); return; }
     record.run.status = 'running';
     step.status = 'running';
-    if (opened.tab.activePane) attachBanner(record, opened.tab.activePane);
     notify(record);
   }
 
@@ -1369,7 +1229,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   });
 
   function newRecord(run, area) {
-    const record = { run, area: area ?? window.workAreaFor?.(), banners: new Map(), timer: 0, countdownLabel: '', launching: false, lastState: stateOf(run) };
+    const record = { run, area: area ?? window.workAreaFor?.(), timer: 0, countdownLabel: '', launching: false, lastState: stateOf(run) };
     records.set(run.id, record);
     indexTasks(record);
     return record;
@@ -1416,8 +1276,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (step?.status === 'pending') { run.status = 'awaiting_gate'; changed = true; } // 자동 시작을 세던 중
         else if (step?.kind === 'agent') {
           const info = step.taskId ? window.taskSessionInfo?.(step.taskId) : null;
-          if (info?.open && info.pane) attachBanner(record, info.pane);
-          else { run.status = 'interrupted'; changed = true; }
+          if (!info?.open || !info.pane) { run.status = 'interrupted'; changed = true; }
         } else if (step?.kind === 'parallel') {
           const open = step.lanes.filter(lane => lane.status === 'running').every(lane => window.taskSessionInfo?.(lane.taskId)?.open);
           if (!open) { run.status = 'interrupted'; changed = true; }
@@ -1499,7 +1358,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   function removeRun(runId) {
     const record = recordOf(runId);
     if (!record || !FINISHED.includes(record.run.status)) return;
-    for (const banner of record.banners.values()) banner.remove();
     records.delete(runId);
     for (const [taskId, ref] of taskToRun) if (ref.runId === runId) taskToRun.delete(taskId);
     // 진행 중인 저장이 끝난 뒤 지운다(먼저 지우면 늦은 저장이 폴더를 되살린다).
@@ -1546,7 +1404,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     runForTask,
     runActions: runId => { const record = recordOf(runId); return record ? runActions(record) : []; },
     runActionSpecs: runId => { const record = recordOf(runId); return record ? runActionSpecs(record) : []; },
-    stepChip,
     statusText: pipelineStatusText,
     timeline: timelineRows,
     environmentWarnings,

@@ -77,19 +77,6 @@ export function providerRemainingPercent(provider, usageData, agyExhausted) {
   return Math.max(0, Math.round(100 - maxUsed));
 }
 
-// 새 작업 메뉴에 보일 남은 한도와 추천. 15분 안에 조회한 값이 있는 에이전트가 둘 이상이고, 가장 많이 남은 쪽이
-// 다음보다 10%p 넘게 여유로울 때만 추천한다(비슷하면 사람이 고르던 대로 두는 편이 낫다).
-export function quotaAdvice(usageData, agyExhausted, now = Date.now()) {
-  const rows = PROVIDERS.filter(id => usageData?.[id] && usageData[id].installed !== false).map(id => {
-    const exhausted = id === 'agy' && agyExhausted?.at;
-    const at = exhausted ? agyExhausted.at : usageData[id].updatedAt;
-    return { id, remaining: providerRemainingPercent(id, usageData, agyExhausted), fresh: Number.isFinite(at) && at > 0 && now - at <= 15 * 60 * 1000 };
-  }).filter(row => row.remaining !== null);
-  const ranked = rows.filter(row => row.fresh).sort((a, b) => b.remaining - a.remaining);
-  const recommended = ranked.length > 1 && ranked[0].remaining - ranked[1].remaining > 10 ? ranked[0].id : null;
-  return { rows, recommended };
-}
-
 export function pickFallbackProvider(currentProvider, {
   fallbackOrder = DEFAULT_PREFS.fallbackOrder,
   usageData = null,
@@ -449,7 +436,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     savePrefs,
     detectQuotaLimit,
     pickFallbackProvider,
-    quotaAdvice,
     formatHandoffPrompt,
     estimateTokens,
     handoffItems,

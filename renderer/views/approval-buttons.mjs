@@ -1,22 +1,14 @@
-// 권한 요청에 답하는 단추 하나. 패널 머리·왼쪽 상자·관제·엿보기·실행 탭·이전 화면의 승인 바가 함께 쓴다.
+// 권한 요청에 답하는 단추 하나. 패널 머리·왼쪽 상자·관제·엿보기·실행 탭이 함께 쓴다.
 // 알림 종류(waitKind)와 세대(waitSeq)를 누르는 순간에 다시 확인해, 끝난 요청에 키가 새지 않게 한다.
 import { openApprovalDetail, requestOf } from './approval-detail.mjs';
 import { approvalActions, canSendApproval, createApprovalGuard } from '../core/approval-rules.mjs';
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-  const settled = () => document.dispatchEvent(new CustomEvent('hermit-approval-sent'));
-
-  // 같은 waiting 세대에서 사용자가 ×로 숨긴 기록(paneId:waitSeq). 다음 세대가 오면 다시 보인다.
-  const dismissed = new Set();
   const approvalGuard = createApprovalGuard();
 
   function currentRunFor(pane) {
     if (!pane?.runId || typeof liveRuns === 'undefined') return null;
     return liveRuns.get(pane.runId) ?? null;
-  }
-
-  function dismissKey(paneId, waitSeq) {
-    return `${paneId}:${waitSeq ?? 0}`;
   }
 
   async function sendDecision(item, seq, label, expectedWaitSeq, keys, btnEl = null) {
@@ -52,14 +44,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       } else if (!outcome.duplicate) {
         toast('이미 바뀐 요청이라 보내지 않았습니다.', { kind: 'warn', timeout: 2400 });
       }
-      settled();
       return false;
     }
-    dismissed.add(dismissKey(pane.id, expectedWaitSeq));
     window.hermitInbox?.store?.resolve?.(`${pane.runId}:${expectedWaitSeq}`, 'accepted');
-    settled();
-    // 새 화면은 누른 자리에서 단추가 사라지고 작업 중으로 바뀌어 따로 알리지 않는다.
-    if (!window.hermitUi?.isNext()) toast(`${item.name || item.project || '에이전트'}에 ${label} 응답을 보냈습니다.`, { kind: 'info', timeout: 2000 });
+    // 누른 자리에서 단추가 사라지고 작업 중으로 바뀌어 따로 알리지 않는다.
     return true;
   }
 
@@ -131,8 +119,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         btn.dataset.decision = spec.id;
         return btn;
       });
-    return window.hermitUi?.isNext() ? nextButtons(buttons, item, shown) : buttons;
+    return nextButtons(buttons, item, shown);
   }
 
-  window.hermitApprovals = { dismissed, currentRunFor, dismissKey, sendDecision, directApprovalAllowed, decisionButtons, detailFor };
+  window.hermitApprovals = { currentRunFor, sendDecision, directApprovalAllowed, decisionButtons, detailFor };
 }

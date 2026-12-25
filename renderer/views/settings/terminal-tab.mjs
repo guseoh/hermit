@@ -547,7 +547,7 @@ export function buildProfilesPane() {
     template.append(field('첫 요청', prompt, '적어 두면 새 작업 메뉴에 템플릿으로 나옵니다. {할 일} 자리는 시작할 때 채웁니다.'), field('새 worktree에서 시작', tree, '여러 단계 순서를 고르면 그 순서를 따릅니다.'), field('여러 단계 순서', preset, '고르면 여러 단계로 시키기 창이 그 순서로 열립니다.'));
     function syncVisibility() {
       const value = launcher.value;
-      template.hidden = !['claude', 'codex', 'agy'].includes(value) || !window.hermitUi?.isNext();
+      template.hidden = !['claude', 'codex', 'agy'].includes(value);
       rows.option.hidden = value !== 'wsl' || !detectedWsl.length;
       rows.executable.hidden = !['custom', 'claude', 'codex', 'agy'].includes(value);
       rows.args.hidden = rows.env.hidden = rows.track.hidden = value !== 'custom';
@@ -585,7 +585,7 @@ export function buildShortcutsPane(getActiveTab) {
   const pane = section('shortcuts', '단축키 & 상태바', '단축키 칸을 누르고 새 키를 누르면 바뀝니다. Backspace는 끄기, Esc는 취소. 터미널 안의 키는 아래 표를 참고하세요.', resetAll);
   const list = el('div', 'settings-hub-list keymap-list');
   const notes = el('div', 'settings-hub-list');
-  // 새 화면은 묶음 하나씩 보인다(다 펼치면 2,600px이 넘는다). 찾을 때는 모두 본다.
+  // 묶음은 하나씩 보인다(다 펼치면 2,600px이 넘는다). 찾을 때는 모두 본다.
   const keyGroups = el('div', 'settings-key-groups');
   let shownGroup = '';
   const widgets = el('div', 'settings-hub-list');

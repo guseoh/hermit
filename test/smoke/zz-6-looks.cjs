@@ -1,7 +1,7 @@
 // v3 6단계: 룩은 진주·그래파이트를 앞에 두고 나머지 일곱은 접어 둔다. 두 룩의 어두운·밝은 화면에서 글자 대비가 4.5:1을 지킨다.
 // 관제의 실행 기록에는 순서(프리셋) 설명을 두지 않고, 여러 단계로 시키는 창에 둔다.
 module.exports = async ({ evaluate, waitFor, shot, assert, sleep }) => {
-  const before = await evaluate('({ ui: hermitUi.get(), theme: hermitTheme.get().source, ricing: JSON.parse(JSON.stringify(hermitRicing.get())), terminal: JSON.parse(JSON.stringify(hermitTerminalConfig.get())) })');
+  const before = await evaluate('({ theme: hermitTheme.get().source, ricing: JSON.parse(JSON.stringify(hermitRicing.get())), terminal: JSON.parse(JSON.stringify(hermitTerminalConfig.get())) })');
   // 하단 사용량 바는 색을 바꾸지 않기로 한 자리라 재지 않는다(사용자 결정). 2026-12-24에 잰 값: 밝은 화면의 주황 숫자 4.34:1, 이름 4.16:1.
   // 글자색을 실제로 겹친 바탕 위에서 계산한다. 반투명 바탕은 아래 면과 섞는다. 그림 바탕(gradient)은 잴 수 없어 뺀다.
   const lowContrast = selectors => evaluate(`(() => {
@@ -26,7 +26,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert, sleep }) => {
   const surfaces = '#side-next, .pane-tabbar, .pane-head, #results-panel';
   const failures = [];
   try {
-    await evaluate(`hermitUi.set('next'); openAppSettings(); hermitSettingsHub.selectPage('look'); 0`);
+    await evaluate(`openAppSettings(); hermitSettingsHub.selectPage('look'); 0`);
     await waitFor(() => evaluate('document.querySelectorAll(".look-presets .look-preset-card").length === 9'), 'look cards');
     const looks = await evaluate(`({ first: [...document.querySelectorAll('.look-preset-card-wrap > .look-presets > button')].map(n => n.dataset.look), more: document.querySelectorAll('.look-more .look-preset-card').length, open: document.querySelector('.look-more').open })`);
     assert.deepEqual(looks.first, ['nacre', 'graphite']);
@@ -72,6 +72,6 @@ module.exports = async ({ evaluate, waitFor, shot, assert, sleep }) => {
     }
     assert.deepEqual(failures, [], failures.length + '건\n' + failures.join('\n'));
   } finally {
-    await evaluate(`document.getElementById('app-settings').close?.(); hermitCompose.close(); hermitControl?.close(); hermitTheme.set(${JSON.stringify(before.theme)}); hermitRicing.update(${JSON.stringify(before.ricing)}); hermitTerminalConfig.replace(${JSON.stringify(before.terminal)}); hermitUi.set(${JSON.stringify(before.ui)}); 0`);
+    await evaluate(`document.getElementById('app-settings').close?.(); hermitCompose.close(); hermitControl?.close(); hermitTheme.set(${JSON.stringify(before.theme)}); hermitRicing.update(${JSON.stringify(before.ricing)}); hermitTerminalConfig.replace(${JSON.stringify(before.terminal)}); 0`);
   }
 };

@@ -25,8 +25,8 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, profi
       const items = terminalItems().filter(item => item.task?.id === target.id);
       activateWorkAreaTab(window.__t06.tabs[0]);
       hermitReviewHeader.render();
-      // 새 화면은 전달 상태를 실행 탭에 두고, 탭이 보일 때만 그린다. 열고 잰다.
-      if (hermitUi.isNext()) { window.__t06.review = byId('results-panel').dataset.review; toggleSidebar('results-panel', false); setReview('execution'); await new Promise(done => setTimeout(done, 1200)); }
+      // 전달 상태는 실행 탭에 있고, 탭이 보일 때만 그린다. 열고 잰다.
+      window.__t06.review = byId('results-panel').dataset.review; toggleSidebar('results-panel', false); setReview('execution'); await new Promise(done => setTimeout(done, 1200));
       const header = document.querySelector('.review-task-delivery');
       const board = openAgentsBoard();
       renderAgentsBoard();

@@ -30,21 +30,17 @@ module.exports = async ({ evaluate, waitFor, sleep, assert, fixtures }) => {
     assert.equal(await evaluate(`(() => { const b = ${pane}.terminal.buffer.active; return [...Array(b.length).keys()].some(i => b.getLine(i)?.translateToString(true).trim() === "chat-second"); })()`), false, 'Enter를 보내지 않아 실행되지 않는다');
     await evaluate(`api.input(${pane}.id, "\\x03").then(() => true)`);
 
-    // 새 화면: 보낸 뒤 답을 복사해 돌아오면 보냈던 터미널에 붙일지 한 번만 묻는다. 누르면 붙이기만 한다.
-    const ui = await evaluate('hermitUi.get()');
-    try {
-      await evaluate('hermitUi.set("next"); 0');
-      const sent = await evaluate('window.hermitChat.sendPane(' + pane + ')');
-      const offer = value => evaluate('window.hermitChat.offerReply(' + JSON.stringify(value) + ')');
-      assert.equal(await offer(sent), false, '보낸 글은 답이 아니다');
-      assert.equal(await offer('Write-Output chat-reply-pasted'), true);
-      assert.equal(await offer('Write-Output chat-reply-pasted'), false, '같은 답은 한 번만 묻는다');
-      await evaluate(`[...document.querySelectorAll('button')].find(node => node.innerText === '터미널에 붙이기' && node.getClientRects().length).click(); 0`);
-      await waitFor(() => evaluate(`(() => { const b = ${pane}.terminal.buffer.active; return b.getLine(b.cursorY + b.baseY)?.translateToString(true).includes("chat-reply-pasted"); })()`), 'reply pasted');
-      await sleep(300);
-      assert.equal(await evaluate(`(() => { const b = ${pane}.terminal.buffer.active; return [...Array(b.length).keys()].some(i => b.getLine(i)?.translateToString(true).trim() === "chat-reply-pasted"); })()`), false, '실행하지 않는다');
-      await evaluate(`api.input(${pane}.id, "\\x03").then(() => true)`);
-    } finally { await evaluate(`hermitUi.set(${JSON.stringify(ui)}); 0`); }
+    // 보낸 뒤 답을 복사해 돌아오면 보냈던 터미널에 붙일지 한 번만 묻는다. 누르면 붙이기만 한다.
+    const sent = await evaluate('window.hermitChat.sendPane(' + pane + ')');
+    const offer = value => evaluate('window.hermitChat.offerReply(' + JSON.stringify(value) + ')');
+    assert.equal(await offer(sent), false, '보낸 글은 답이 아니다');
+    assert.equal(await offer('Write-Output chat-reply-pasted'), true);
+    assert.equal(await offer('Write-Output chat-reply-pasted'), false, '같은 답은 한 번만 묻는다');
+    await evaluate(`[...document.querySelectorAll('button')].find(node => node.innerText === '터미널에 붙이기' && node.getClientRects().length).click(); 0`);
+    await waitFor(() => evaluate(`(() => { const b = ${pane}.terminal.buffer.active; return b.getLine(b.cursorY + b.baseY)?.translateToString(true).includes("chat-reply-pasted"); })()`), 'reply pasted');
+    await sleep(300);
+    assert.equal(await evaluate(`(() => { const b = ${pane}.terminal.buffer.active; return [...Array(b.length).keys()].some(i => b.getLine(i)?.translateToString(true).trim() === "chat-reply-pasted"); })()`), false, '실행하지 않는다');
+    await evaluate(`api.input(${pane}.id, "\\x03").then(() => true)`);
 
     // 클립보드의 채팅 주소를 작업에 연결하고, 작업 메뉴에 '채팅 열기'가 생긴다.
     await evaluate('api.copy("https://chatgpt.com/c/hermit-smoke-1")');

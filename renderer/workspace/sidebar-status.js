@@ -1,4 +1,4 @@
-// 앱 밖 hermit 명령에 넘기는 목록, 파이프라인 묶음, 프로젝트 메뉴. (4/10)
+// 앱 밖 hermit 명령에 넘기는 목록과 프로젝트 메뉴. (4/10)
 // 바뀔 때마다 보내되 0.5초에 한 번까지.
 let statusSnapshotTimer = 0;
 let statusSnapshotItems = [];
@@ -141,123 +141,8 @@ window.hermitInitialPrompt = {
   get: () => localStorage.getItem(initialPromptKey) === 'submit' ? 'submit' : 'paste',
   set: mode => localStorage.setItem(initialPromptKey, mode === 'submit' ? 'submit' : 'paste')
 };
-// 파이프라인 단계 터미널은 묶음 머리줄(파이프라인 · 2/3 · 승인 대기) 아래 단계 순으로 모은다(설계 §7.2 '표시').
-// 묶음은 그 파이프라인의 첫 터미널이 정렬된 자리에 둔다. 승인·고르기가 필요하면 머리줄에 단추를 둔다.
-function groupPipelineRows(ordered) {
-  const orchestrator = window.hermitOrchestrator;
-  if (!orchestrator) return ordered.map(terminalRow);
-  // U5-F: DAG 노드 터미널(스레드)은 실행별로 묶고, 머리줄은 리드 줄이다(renderer/views/dag-view.mjs).
-  const dagOf = item => (item.task && window.hermitDag?.nodeForTask(item.task.id)) || null;
-  const dagGroups = new Map();
-  for (const item of ordered) {
-    const found = dagOf(item);
-    if (!found) continue;
-    if (!dagGroups.has(found.run.id)) dagGroups.set(found.run.id, { run: found.run, items: [] });
-    dagGroups.get(found.run.id).items.push({ item, order: found.run.order.indexOf(found.node.id) });
-  }
-  const groups = new Map();
-  for (const item of ordered) {
-    if (dagOf(item)) continue;
-    const found = item.task && orchestrator.runForTask(item.task.id);
-    if (!found) continue;
-    if (!groups.has(found.run.id)) groups.set(found.run.id, { run: found.run, items: [] });
-    groups.get(found.run.id).items.push({ item, order: found.stepIndex * 10 + (found.lane ?? 0) });
-  }
-  const placed = new Set();
-  const nodes = [];
-  for (const item of ordered) {
-    const dagFound = dagOf(item);
-    if (dagFound && window.hermitDagView?.leftGroupHead) {
-      if (placed.has(dagFound.run.id)) continue;
-      placed.add(dagFound.run.id);
-      const group = dagGroups.get(dagFound.run.id);
-      const box = document.createElement('div');
-      box.className = 'terminal-group dag-group';
-      box.dataset.pipelineGroup = group.run.id;
-      box.dataset.status = group.run.status;
-      box.append(...window.hermitDagView.leftGroupHead(group.run), ...group.items.sort((a, b) => a.order - b.order).map(entry => terminalRow(entry.item)));
-      nodes.push(box);
-      continue;
-    }
-    const found = item.task && orchestrator.runForTask(item.task.id);
-    if (!found) { nodes.push(terminalRow(item)); continue; }
-    if (placed.has(found.run.id)) continue;
-    placed.add(found.run.id);
-    const group = groups.get(found.run.id);
-    const box = document.createElement('div');
-    box.className = 'terminal-group';
-    box.dataset.pipelineGroup = group.run.id;
-    box.dataset.status = group.run.status;
-    const head = document.createElement('div');
-    head.className = 'terminal-group-head';
-    const open = button('', () => { window.openOrchestration?.(); window.hermitOrchestrationView?.reveal?.(group.run.id); });
-    open.className = 'terminal-group-title';
-    open.title = '오케스트레이션에서 보기';
-    // O8: 실행 카드와 같은 상태 아이콘.
-    const displayState = window.hermitRunCard?.pipelineRunState?.(group.run) ?? 'idle';
-    const glyph = window.hermitRunCard?.stateIcon?.(displayState, 12);
-    if (glyph) { glyph.classList.add('terminal-group-glyph'); open.append(glyph); }
-    head.dataset.displayState = displayState;
-    const name = document.createElement('span');
-    name.textContent = '파이프라인 · ' + (group.run.goal.split(/\r?\n/, 1)[0].slice(0, 30) || group.run.presetName);
-    const state = document.createElement('span');
-    state.className = 'terminal-group-status';
-    state.textContent = orchestrator.statusText(group.run);
-    open.append(name);
-    head.append(open);
-    // 둘째 줄: 진행 상태와 승인·고르기 단추(좁은 왼쪽 패널에서도 이름을 가리지 않게).
-    const sub = document.createElement('div');
-    sub.className = 'terminal-group-sub';
-    sub.append(state);
-    // 응답이 필요한 실행은 카드의 주 동작을 같은 이름으로 둔다(O8: 승인·고르기·재개·다시 실행).
-    if (['awaiting_gate', 'awaiting_choice', 'interrupted', 'failed'].includes(group.run.status)) {
-      const primary = orchestrator.runActions(group.run.id).find(node => node.classList?.contains('primary'));
-      if (primary) { primary.className = 'terminal-group-action'; sub.append(primary); }
-    }
-    box.append(head, sub, ...group.items.sort((a, b) => a.order - b.order).map(entry => terminalRow(entry.item)));
-    nodes.push(box);
-  }
-  return nodes;
-}
 document.addEventListener('hermit-pipeline-change', () => scheduleSidebarRuns());
-window.hermitTerminalModel?.listPrefs.onChange(() => { applyTerminalListWidth(); tasksSidebar(); });
-// 넓을 때 한 줄: 왼쪽 패널이 넉넉하면(420px 이상) 둘째 줄을 첫 줄 뒤에 붙인다(설정에서 켤 때만).
-function applyTerminalListWidth() {
-  const rows = byId('terminal-rows');
-  const wide = byId('workspaces-panel').getBoundingClientRect().width >= 420;
-  rows.dataset.oneLine = String(!!window.hermitTerminalModel?.listPrefs.get().wideOneLine && wide);
-}
-if (typeof ResizeObserver === 'function') new ResizeObserver(applyTerminalListWidth).observe(byId('workspaces-panel'));
-
-byId('show-history').onclick = () => { terminalView = terminalView === 'history' ? 'terminals' : 'history'; tasksSidebar(); };
-byId('project-section-toggle').onclick = () => {
-  projectSectionOpen = !projectSectionOpen;
-  localStorage.setItem('hermit-project-section', projectSectionOpen ? 'open' : 'closed');
-  tasksSidebar();
-};
-// 포커스가 목록을 떠나면 미뤄 둔 정렬을 적용한다.
-byId('terminal-rows').addEventListener('focusout', event => {
-  if (!byId('terminal-rows').contains(event.relatedTarget)) { lastTerminalOrder = null; scheduleSidebarRuns(); }
-});
-// 시간 글자(5m, 2h)를 새로 쓴다. 창이 가려져 있으면 쉰다.
-// 07·08.5·L00.4: 시간 문구만 바뀔 때는 보이는 행의 .terminal-age 텍스트만 제자리 갱신하고 전체 목록을 재생성하지 않는다.
-function refreshVisibleSidebarAges() {
-  if (document.hidden || byId('workspaces-panel')?.dataset.collapsed === 'true') return;
-  const rowsHost = byId('terminal-rows');
-  const fmtAge = window.hermitSidebarModel?.formatRowAge;
-  if (!rowsHost || !fmtAge) return;
-  const now = Date.now();
-  for (const row of rowsHost.querySelectorAll('.terminal-row[data-terminal-row]')) {
-    const since = Number(row.dataset.since);
-    if (!Number.isFinite(since) || since <= 0) continue;
-    const ageEl = row.querySelector('.terminal-age');
-    if (!ageEl) continue;
-    const next = fmtAge(since, now, { waiting: row.dataset.state === 'waiting' });
-    if (ageEl.textContent !== next) ageEl.textContent = next;
-  }
-}
-window.hermitRefreshSidebarAges = refreshVisibleSidebarAges;
-setInterval(refreshVisibleSidebarAges, 15000);
+window.hermitTerminalModel?.listPrefs.onChange(() => tasksSidebar());
 // 창으로 돌아오면 지금 보이는 터미널의 결과를 본 것으로 한다.
 window.addEventListener('focus', () => { const pane = currentPane(); if (pane) markPaneSeen(pane); });
 
@@ -270,7 +155,7 @@ function showProjectMenu(key, folder, name, x, y) {
     ['터미널 열기 (PowerShell)', () => newShellTab(folder)],
     ['Claude Code 열기', () => openAgent('claude')],
     ['Codex CLI 열기', () => openAgent('codex')],
-    ['지난 대화 보기', () => window.hermitTranscripts?.open({ folder })],
+    ['지난 대화 보기', () => window.hermitRecords.open({ kind: 'talk', folder })],
     ['새 worktree에서 터미널 열기…', () => openLaunchDialog(workAreaFor(), folder, { worktree: true })],
     ['경쟁 실행 (Claude vs Codex)…', () => window.openOrchestration?.({ compose: true, cwd: folder, presetId: 'parallel-compare-verify' })],
     ['리드로 시작 (계획 → 스레드)…', () => window.hermitAgentChat?.chooseLead?.({ cwd: folder, x, y })],

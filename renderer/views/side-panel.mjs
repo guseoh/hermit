@@ -1,4 +1,4 @@
-// 새 왼쪽 패널(설계 H-2): 찾기 · 보기 셋 · 기다리는 일 · 프로젝트 카드와 작업 줄 · 아래 단추.
+// 왼쪽 패널(설계 H-2): 찾기 · 보기 셋 · 기다리는 일 · 프로젝트 카드와 작업 줄 · 아래 단추.
 // 상태와 항목은 terminalItems() 하나에서 읽고, 셈은 core/side-model.mjs가 한다. 여기는 그리기와 누름만 맡는다.
 // 누름은 #side-next 하나에서 위임으로 받는다(다시 그려도 단추가 끊기지 않게).
 import { el, icon, morphChildren } from '../ui/morph.mjs';
@@ -30,7 +30,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const map = el('section', { class: 'sn-map', hidden: true, 'aria-label': '분할 지도' });
   root.append(top, need, list, runs, map, foot);
   const rail = el('nav', { id: 'side-rail', 'aria-label': '좁은 작업 목록' });
-  panel?.querySelector('.project-search')?.before(rail, root);
+  // 실행 프로필 칩(#space-run-bar)은 목록 아래에 둔다. 내용은 workspace/sidebar-rows.js가 채운다.
+  const runBar = byId('space-run-bar');
+  runBar.before(rail, root);
+  runs.append(runBar);
 
   let prefs;
   try { prefs = normalizeSidePrefs(JSON.parse(localStorage.getItem(sidePrefsKey) ?? '{}')); } catch { prefs = normalizeSidePrefs({}); }
@@ -59,7 +62,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (item?.projectFolder) summaries.request(item.projectFolder);
   });
 
-  const isNext = () => window.hermitUi?.isNext() ?? false;
   const label = agent => window.hermitTerminalModel?.agentLabel(agent) ?? agent;
   const runOf = item => (item?.pane?.runId ? liveRuns.get(item.pane.runId) ?? null : null);
   const isCurrent = item => Boolean(item.isChat ? workAreaFor()?.current === item.tab : item.pane && currentPane() === item.pane);
@@ -529,18 +531,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     ]);
   }
   function footButtons(narrow = false, waiting = 0) {
-    const history = terminalView === 'history';
     const make = (act, name, text, extra = {}) => el('button', { class: narrow ? 'nx-icon' : 'sn-foot-btn', title: text + (extra.keys ? ` (${extra.keys})` : ''), 'aria-label': text + (extra.count ? `, 기다리는 일 ${extra.count}건` : ''), 'aria-pressed': extra.pressed === undefined ? null : String(extra.pressed), data: { key: 'foot:' + act, act } }, icon(name), narrow || extra.iconOnly ? null : el('span', {}, text), extra.count ? el('b', {}, String(extra.count)) : null);
-    return [make('board', 'activity', '관제', { count: narrow ? 0 : waiting, pressed: window.hermitControl?.isOpen() ?? false }), make('history', 'history', '기록', { pressed: history }), make('note', 'note', '노트'), narrow ? null : el('span', { class: 'sr-gap', data: { key: 'gap' } }), make('settings', 'settings', '설정', { keys: 'Ctrl+,', iconOnly: !narrow && root.clientWidth < 290 })].filter(Boolean);
+    return [make('board', 'activity', '관제', { count: narrow ? 0 : waiting, pressed: window.hermitControl?.isOpen() ?? false }), make('history', 'history', '기록', { pressed: false }), make('note', 'note', '노트'), narrow ? null : el('span', { class: 'sr-gap', data: { key: 'gap' } }), make('settings', 'settings', '설정', { keys: 'Ctrl+,', iconOnly: !narrow && root.clientWidth < 290 })].filter(Boolean);
   }
 
   // ── 그리기 ────────────────────────────────────────────────────────────
   function render(all) {
-    if (!isNext()) return;
     const startedAt = performance.now();
-    const history = terminalView === 'history';
-    root.dataset.view = history ? 'history' : prefs.view;
-    for (const button of views.children) button.setAttribute('aria-pressed', String(!history && button.dataset.view === prefs.view));
+    root.dataset.view = prefs.view;
+    for (const button of views.children) button.setAttribute('aria-pressed', String(button.dataset.view === prefs.view));
     const prefsNow = window.hermitTerminalModel.listPrefs.get();
     const items = window.hermitTerminalModel.filterTerminals(all, prefsNow);
     rows = new Map();
@@ -548,13 +547,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     overlaps = window.hermitFeatures?.isOn('editOverlap') ? editOverlaps(all.map(item => ({ id: item.id, cwd: item.cwd, run: runOf(item) }))) : new Map();
     const entries = renderNeed(all);
     if (document.body.dataset.left === 'rail') renderRail(items, entries);
-    if (!history) {
-      if (window.hermitInbox?.isOpen?.()) {
-        window.hermitInbox.renderInboxInto(list, { onClose: () => tasksSidebar(), onJump: event => { const match = all.find(item => item.id === event.sessionId); if (match) go(match); } });
-      } else {
-        const renaming = list.querySelector('.inline-title');
-        if (!renaming) morphChildren(list, listNodes(items, find.value.trim(), Date.now()));
-      }
+    if (window.hermitInbox?.isOpen?.()) {
+      window.hermitInbox.renderInboxInto(list, { onClose: () => tasksSidebar(), onJump: event => { const match = all.find(item => item.id === event.sessionId); if (match) go(match); } });
+    } else {
+      const renaming = list.querySelector('.inline-title');
+      if (!renaming) morphChildren(list, listNodes(items, find.value.trim(), Date.now()));
     }
     renderMap();
     morphChildren(foot, footButtons(false, entries.length));
@@ -582,7 +579,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   let shownPane = null, shownTab = null, selectionFrame = 0;
   document.addEventListener('hermit-selection', () => {
     const pane = currentPane() ?? null, tab = workAreaFor()?.current ?? null;
-    if (!window.hermitUi?.isNext() || (pane === shownPane && tab === shownTab)) return;
+    if (pane === shownPane && tab === shownTab) return;
     shownPane = pane;
     shownTab = tab;
     cancelAnimationFrame(selectionFrame);
@@ -606,7 +603,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   function setView(view) {
     prefs.view = view;
     held = null;
-    terminalView = 'terminals';
     savePrefs();
     list.scrollTop = 0;
     tasksSidebar();
@@ -659,7 +655,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     board: () => window.hermitControl.toggle(),
     'map-go': button => mapGo[Number(button.dataset.cell)]?.(),
     'map-fold': () => { if (prefs.mapFolded) delete prefs.mapFolded; else prefs.mapFolded = true; savePrefs(); tasksSidebar(); },
-    history: () => { if (window.hermitRecords) { window.hermitRecords.open(); return; } terminalView = terminalView === 'history' ? 'terminals' : 'history'; if (document.body.dataset.left === 'rail' && document.body.dataset.overlay !== 'left') window.openPanelOverlay?.('workspaces-panel'); tasksSidebar(); },
+    history: () => window.hermitRecords.open(),
     // 열린 노트가 있으면 그리로 가고, 없을 때만 지금 칸에 새로 연다(U08).
     note: () => {
       const open = allWorkAreaTabs().filter(tab => tab.kind === 'note' || tab.icon === 'note');
@@ -699,7 +695,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   });
   let findTimer = 0;
   find.addEventListener('input', () => {
-    byId('project-search').value = find.value; // 기록 보기가 같은 칸을 읽는다
     clearTimeout(findTimer);
     findTimer = setTimeout(() => tasksSidebar(), 80);
   });
@@ -795,28 +790,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   });
   list.addEventListener('dragend', () => { clearDrop(); showDropOverlay(null); dragging = null; });
 
-  // 기록(닫은 작업)은 지금 화면을 그대로 이 패널 안에 옮겨 보인다. 실행 프로필 칩도 같은 것을 쓴다.
-  function mount() {
-    const history = byId('history-panel'), bar = byId('space-run-bar');
-    if (isNext()) { if (history) root.insertBefore(history, runs); if (bar) runs.append(bar); }
-    else {
-      if (history) byId('task-list')?.append(history);
-      if (bar) byId('project-rows')?.after(bar);
-    }
-    if (typeof tasksSidebar === 'function') tasksSidebar();
-  }
-  mount();
-  document.addEventListener('hermit-ui-change', mount);
+  if (typeof tasksSidebar === 'function') tasksSidebar();
   document.addEventListener('hermit-control-change', () => window.scheduleTerminalList?.());
   // 시간과 띠는 1분마다 새로 그린다. 창이 가려졌거나 패널이 접혀 있으면 쉰다.
-  setInterval(() => { if (isNext() && !document.hidden && panel.dataset.collapsed !== 'true') window.scheduleTerminalList?.(); }, 60000);
+  setInterval(() => { if (!document.hidden && panel.dataset.collapsed !== 'true') window.scheduleTerminalList?.(); }, 60000);
   if (typeof ResizeObserver === 'function') {
     let height = 0;
     new ResizeObserver(() => {
       root.dataset.width = root.clientWidth && root.clientWidth < 300 ? 'narrow' : 'full';
       if (Math.abs(list.clientHeight - height) < 24) return;
       height = list.clientHeight;
-      if (isNext()) window.scheduleTerminalList?.();
+      window.scheduleTerminalList?.();
     }).observe(root);
   }
 

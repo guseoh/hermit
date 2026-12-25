@@ -12,19 +12,19 @@ module.exports = async ({ ui, evaluate, waitFor, shot, assert, sleep }) => {
 
   // 탭 줄 오른쪽: 보이는 아이콘 단추는 ⋯ 하나.
   const visibleButtons = await evaluate(`leaves().map(leaf => [...leaf.querySelectorAll(":scope > .pane-tabbar .pane-tab-actions button, :scope > .pane-tabbar .pane-bar-actions button")].filter(b => b.getClientRects().length).map(b => b.getAttribute("aria-label")))`);
-  for (const labels of visibleButtons) assert.deepEqual(labels.filter(label => label), ui.next ? [] : ['메뉴 (분할·배치·터미널 동작)'], JSON.stringify(visibleButtons));
-  // 새 화면의 ⋯는 탭 줄이 아니라 패널 머리에 하나씩 있다.
-  if (ui.next) assert.deepEqual(await evaluate('leaves().map(leaf => [...leaf.querySelectorAll(".pane-head [data-act=menu]")].filter(b => b.getClientRects().length).length)'), visibleButtons.map(() => 1));
+  for (const labels of visibleButtons) assert.deepEqual(labels.filter(label => label), [], JSON.stringify(visibleButtons));
+  // ⋯는 탭 줄이 아니라 패널 머리에 하나씩 있다.
+  assert.deepEqual(await evaluate('leaves().map(leaf => [...leaf.querySelectorAll(".pane-head [data-act=menu]")].filter(b => b.getClientRects().length).length)'), visibleButtons.map(() => 1));
 
   // ⋯ 메뉴: 지금 터미널의 동작이 위, 분할·프리셋이 아래.
   await evaluate(`(() => { const pane = [...panes.values()].find(p => p.tab.workArea); selectTab(pane.tab, false); selectPane(pane, true); return true; })()`);
-  await evaluate('workAreaFor().panel.querySelector("' + (ui.next ? '.pane-head [data-act=menu]' : '.pane-bar-actions .icon-button') + '").click(); true');
+  await evaluate('workAreaFor().panel.querySelector(".pane-head [data-act=menu]").click(); true');
   await waitFor(() => evaluate('!!(' + menuLabels + ')'), 'panel menu open');
   const labels = await evaluate(menuLabels);
-  // 새 화면은 같은 일을 하위 목록으로 묶고 단축키를 오른쪽 칸에 따로 쓴다.
-  const has = label => (ui.next ? labels.some(text => text.startsWith(label)) : labels.includes(label));
-  const [copyScreen, splitRight] = ui.next ? ['현재 화면', '오른쪽으로 분할'] : ['현재 화면 복사', '오른쪽으로 분할 (Ctrl+Shift+D)'];
-  for (const label of [copyScreen, splitRight, ...(ui.next ? ['열린 탭 검색', '2열', '2×2', '왼쪽 큰 1 + 오른쪽 2'] : ['열린 탭 검색 (Ctrl+Shift+A)', '배치: 2열', '배치: 2×2', '배치: 왼쪽 큰 1 + 오른쪽 2']), '현재 배치 저장']) {
+  // 같은 일을 하위 목록으로 묶고 단축키를 오른쪽 칸에 따로 쓴다.
+  const has = label => labels.some(text => text.startsWith(label));
+  const [copyScreen, splitRight] = ['현재 화면', '오른쪽으로 분할'];
+  for (const label of [copyScreen, splitRight, ...['열린 탭 검색', '2열', '2×2', '왼쪽 큰 1 + 오른쪽 2'], '현재 배치 저장']) {
     assert.ok(has(label), label + ' in ' + JSON.stringify(labels));
   }
   assert.ok(labels.findIndex(text => text.startsWith(copyScreen)) < labels.findIndex(text => text.startsWith(splitRight)), '터미널 동작이 위');

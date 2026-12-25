@@ -26,5 +26,5 @@ export function deletionPlan(records = [], pinnedIds = []) {
   return { remove, keep: records.length - remove.length };
 }
 
-// 하단 최근 명령 칩: 새 화면은 실패만 올린다. 평범한 성공은 기록에 있다(U09).
-export const showsCommandChip = (record, { next = true } = {}) => Boolean(record) && !record.hidden && (!next || record.ok === false);
+// 하단 최근 명령 칩: 실패만 올린다. 평범한 성공은 기록에 있다(U09).
+export const showsCommandChip = record => Boolean(record) && !record.hidden && record.ok === false;

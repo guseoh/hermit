@@ -1,10 +1,10 @@
 // 다른 에이전트로 이어받기. (6/10)
 // ── 결과 비교: renderer/views/compare.mjs로 옮겼다(Phase 4 대형 모듈 분리). openCompare는 window에 있다. ──
 // ── 이어받기: 지금 작업(또는 일반 에이전트 터미널 탭)의 맥락(세션 JSONL·Git 변경·터미널 최근 출력·플래너 메모·대기열)을 다른 에이전트의 새 작업 세션에 넘긴다 ─────
-// 이어받는 작업의 이름: 왼쪽 목록과 탭에 보이던 그대로다. 새 화면은 요청 첫 줄로 부르므로 그 글을 물려준다.
+// 이어받는 작업의 이름: 왼쪽 목록과 탭에 보이던 그대로다. 요청 첫 줄로 부르므로 그 글을 물려준다.
 function handoffName(task, pane) {
   if (task?.named) return task.name;
-  const shown = pane && window.hermitUi?.isNext() ? window.hermitSidePanel?.title(paneItem(pane)) : '';
+  const shown = pane ? window.hermitSidePanel?.title(paneItem(pane)) : '';
   return shown && shown !== agentShortName(task?.provider ?? pane?.launcher) ? shown : task?.name;
 }
 function resolveHandoffSource(source, explicitPane) {

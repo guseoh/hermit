@@ -2,9 +2,7 @@
 // 설정 적용은 한 번만 나간다. 메뉴는 열릴 때 고른 항목에 초점을 두고, 적용·Esc 뒤 초점은 원래 단추로 돌아온다.
 module.exports = async ({ command, evaluate, assert, fixtures, sleep, waitFor, shot }) => {
   const cwd = JSON.stringify(fixtures[0].cwd);
-  // 같은 메뉴가 이전 화면에서는 에이전트 띠에, 새 화면에서는 패널 머리에 붙는다. 두 자리에서 같은 결과를 내야 한다.
-  const next = await evaluate('Boolean(window.hermitUi?.isNext())');
-  const [trigger, pop, triggerClass] = next ? ['.ph-model', '.ph-popover', 'ph-model'] : ['.agent-strip-model', '.agent-strip-popover', 'agent-strip-chip agent-strip-model'];
+  const [trigger, pop, triggerClass] = ['.ph-model', '.ph-popover', 'ph-model'];
   const click = async (point, count = 1) => {
     for (let n = 1; n <= count; n++) for (const type of ['mousePressed', 'mouseReleased'])
       await command('Input.dispatchMouseEvent', { type, x: point.x, y: point.y, button: 'left', clickCount: n });
@@ -17,19 +15,19 @@ module.exports = async ({ command, evaluate, assert, fixtures, sleep, waitFor, s
     await command('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code: info.code, windowsVirtualKeyCode: info.windowsVirtualKeyCode });
   };
   const at = selector => evaluate(`(()=>{const el=__t10.root().querySelector(${JSON.stringify(selector)}); el.scrollIntoView({block:'nearest'}); const r=__t10.vis(el); return r.ok?{x:r.x,y:r.y}:null;})()`);
-  // 새 화면의 머리는 칸이 480px보다 좁으면 모델 단추를 ⋯ 메뉴로 옮긴다. 단추를 재는 시험이므로 창을 넓힌다.
-  if (next) await command('Emulation.setDeviceMetricsOverride', { width: 1600, height: 900, deviceScaleFactor: 1, mobile: false });
+  // 패널 머리는 칸이 480px보다 좁으면 모델 단추를 ⋯ 메뉴로 옮긴다. 단추를 재는 시험이므로 창을 넓힌다.
+  await command('Emulation.setDeviceMetricsOverride', { width: 1600, height: 900, deviceScaleFactor: 1, mobile: false });
   await evaluate(`(async()=>{
-    const strip=hermitAgentStrip,dock=hermitComposerDock,ms=hermitModelSwitch;
+    const dock=hermitComposerDock,ms=hermitModelSwitch;
     const pane=await newShellTab(${cwd},workAreaFor());
-    window.__t10={pane,root:()=>${next}?pane.tab.workArea.panel:pane.section,prior:[strip.isEnabled(),dock.isOpen()],apply:ms.applyTerminalConfig,calls:[],vis:${require('../visible-control.cjs')},
+    window.__t10={pane,root:()=>pane.tab.workArea.panel,prior:dock.isOpen(),apply:ms.applyTerminalConfig,calls:[],vis:${require('../visible-control.cjs')},
       caps:hermitComposerBar.capsCache.get('codex')};
-    strip.setEnabled(true); dock.setOpen(false);
+    dock.setOpen(false);
     ms.applyTerminalConfig=(p,patch)=>{__t10.calls.push(patch);};
     Object.assign(pane,{agentName:'codex',agentState:'started',nextModel:null,nextEffort:null});
     hermitSessions.setForTest(pane.id,{provider:'codex',model:'gpt-5.4'});
     hermitComposerBar.capsCache.set('codex',{model:{supported:true},effort:{supported:true,values:['low','medium','high']}});
-    strip.syncPane(pane);if(${next})hermitPaneHead.sync(pane.tab.workArea);
+    hermitPaneHead.sync(pane.tab.workArea);
     await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
     return true;
   })()`);
@@ -72,7 +70,7 @@ module.exports = async ({ command, evaluate, assert, fixtures, sleep, waitFor, s
     assert.equal((await state()).calls, 1, 'mouse apply once');
 
     // ── 키보드 ── 같은 결과(다른 모델 + medium)를 키만으로 만든다.
-    await evaluate(`Object.assign(__t10.pane,{nextModel:null,nextEffort:null}); hermitAgentStrip.syncPane(__t10.pane); __t10.root().querySelector('${trigger}').focus(); 0`);
+    await evaluate(`Object.assign(__t10.pane,{nextModel:null,nextEffort:null}); __t10.root().querySelector('${trigger}').focus(); 0`);
     await key('Enter', { repeat: 3 });                                               // 누르고 있어도 한 번만 열림
     await loaded();
     s = await state();
@@ -110,8 +108,8 @@ module.exports = async ({ command, evaluate, assert, fixtures, sleep, waitFor, s
   } finally {
     await evaluate(`(async()=>{const t=__t10; hermitModelSwitch.applyTerminalConfig=t.apply;
       if(t.caps)hermitComposerBar.capsCache.set('codex',t.caps);else hermitComposerBar.capsCache.delete('codex');
-      hermitAgentStrip.setEnabled(t.prior[0]); hermitComposerDock.setOpen(t.prior[1]);
+      hermitComposerDock.setOpen(t.prior);
       await closePane(t.pane,{confirm:false}); delete window.__t10; return true;})()`).catch(() => {});
-    if (next) await command('Emulation.clearDeviceMetricsOverride');
+    await command('Emulation.clearDeviceMetricsOverride');
   }
 };

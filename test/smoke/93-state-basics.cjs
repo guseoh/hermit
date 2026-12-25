@@ -36,19 +36,13 @@ module.exports = async ({ ui, evaluate, waitFor, sleep, assert, shot, fixtures }
     const rowId = await evaluate('terminalItems().find(item => item.task?.id === ' + id + ')?.id');
     const row = ui.row(rowId);
     // 글자는 실패 종류에 따라 더 구체적일 수 있다(T05·T06: 시험 고정물의 에이전트 CLI가 없으면 '시작 실패'가 앞선다).
-    const [rowState, glyph, label] = await evaluate(ui.next
-      ? `[${row}.dataset.state, ${row}.querySelector('.sn-when svg.status-svg-failed') ? '✗' : '', ${row}.querySelector('.sn-when').title]`
-      : '[' + row + '.dataset.state, ' + row + '.querySelector(".terminal-glyph").textContent, ' + row + '.querySelector(".terminal-status").textContent]');
+    const [rowState, glyph, label] = await evaluate(`[${row}.dataset.state, ${row}.querySelector('.sn-when svg.status-svg-failed') ? '✗' : '', ${row}.querySelector('.sn-when').title]`);
     assert.deepEqual([rowState, glyph], ['failed', '✗']);
     assert.match(label, /실패$/);
     await sleep(1000);
     assert.deepEqual(await order(), orderBefore, '실패해도 목록 순서가 그대로다');
   } finally {
     await setState('{ tuiState: undefined, workingSince: undefined }');
-    await evaluate(`(() => {
-      const area = workAreaFor();
-      if (area.current?.agentsBoard) closeDocumentTab(area.current);
-      return true;
-    })()`);
+    await evaluate('hermitControl.close(); 0');
   }
 };

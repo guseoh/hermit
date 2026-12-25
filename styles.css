@@ -1007,8 +1007,6 @@ body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { fl
 .scratch-tab[data-active=true] {box-shadow:inset 0 -2px var(--primary)}
 .note-statusbar .note-status-text {flex:1;overflow-x:auto;scrollbar-width:thin}
 .note-statusbar button {flex:none;min-height:22px;font-size:var(--text-2xs)}
-.tab-menu-quota { margin-left: auto; padding-left: 8px; color: var(--muted-foreground); font-size: var(--text-2xs); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.tab-menu-quota[data-recommended] { color: var(--foreground); font-weight: 600; }
 .settings-hub-advanced { border-top: 1px solid var(--border); }
 .settings-hub-advanced > summary { padding: 10px 16px; color: var(--muted-foreground); font-size: var(--text-xs); cursor: pointer; }
 .settings-hub-advanced > summary:hover { color: var(--foreground); }

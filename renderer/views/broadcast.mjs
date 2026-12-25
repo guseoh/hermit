@@ -1,4 +1,4 @@
-// 왼쪽 목록에서 여러 작업을 골라 한꺼번에 보내기(설계 N-5, 새 화면).
+// 왼쪽 목록에서 여러 작업을 골라 한꺼번에 보내기(설계 N-5).
 // Ctrl+누르기로 하나씩, Shift+누르기로 이어서 고른다. 고른 것이 있을 때만 아래에 입력 칸이 뜬다.
 /* global terminalItems */
 import { el, icon, morphChildren } from '../ui/morph.mjs';

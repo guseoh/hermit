@@ -35,11 +35,9 @@ module.exports = async ({ evaluate, waitFor, assert, shot }) => {
   // 7개 탭과 세로 탭 목록의 방향키 이동.
   assert.deepEqual(await evaluate('hermitSettingsHub.tabs'), ['appearance', 'terminal', 'profiles', 'workspace', 'instructions', 'notifications', 'shortcuts']);
   await evaluate('hermitSettingsHub.selectTab("appearance", true); document.querySelector(".settings-hub-nav").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); 0');
-  // 새 화면은 한 묶음 안에 쪽이 여럿이라 화살표가 쪽 단위로 움직인다. 누른 뒤에는 목록의 두 번째가 골라져 있어야 한다.
-  if (await evaluate('Boolean(window.hermitUi?.isNext())')) {
-    assert.equal(await evaluate(`(()=>{const list=[...document.querySelectorAll('.settings-hub-nav [role=tab]')].filter(b=>b.getClientRects().length);return list.findIndex(b=>b.getAttribute('aria-selected')==='true');})()`), 1);
-    await evaluate('hermitSettingsHub.selectTab("terminal"); 0');
-  }
+  // 한 묶음 안에 쪽이 여럿이라 화살표가 쪽 단위로 움직인다. 누른 뒤에는 목록의 두 번째가 골라져 있어야 한다.
+  assert.equal(await evaluate(`(()=>{const list=[...document.querySelectorAll('.settings-hub-nav [role=tab]')].filter(b=>b.getClientRects().length);return list.findIndex(b=>b.getAttribute('aria-selected')==='true');})()`), 1);
+  await evaluate('hermitSettingsHub.selectTab("terminal"); 0');
   assert.equal(await evaluate('hermitSettingsHub.currentTab()'), 'terminal');
   await shot('v3-terminal-settings');
   await evaluate("document.querySelector('.terminal-font-sample').scrollIntoView({block:'center'});true");

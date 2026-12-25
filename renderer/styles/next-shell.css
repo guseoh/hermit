@@ -254,7 +254,6 @@
 :root[data-ui=next] #agent-launch-menu > :is(#menu-codex-chat, #menu-claude-chat) { grid-column: 2; width: auto; padding: 0 10px; color: var(--ink-secondary); }
 :root[data-ui=next] #agent-launch-menu > :is(#menu-codex-chat, #menu-claude-chat) > span:first-child { display: none; }
 :root[data-ui=next] #agent-launch-menu > #menu-hermit-tui { display: none; }
-:root[data-ui=next] #agent-launch-menu .tab-menu-quota { margin-left: auto; color: var(--ink-muted); }
 
 :root[data-ui=next] :is(#command-palette, #snippet-palette) :is(input, .palette-item) { font-family: var(--font); }
 :root[data-ui=next] .palette-body[data-preview=false] { grid-template-columns: minmax(0, 1fr); }

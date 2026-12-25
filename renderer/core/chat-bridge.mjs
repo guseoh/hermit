@@ -139,7 +139,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   async function send(bundle, pane = null) {
     const { text, masked } = maskSecrets(chatBundle(bundle));
     await api.copy(text);
-    trip = window.hermitUi?.isNext() ? { at: Date.now(), sent: text.trim(), offered: '', pane, name: pane?.tab?.task?.name ?? '' } : null;
+    trip = { at: Date.now(), sent: text.trim(), offered: '', pane, name: pane?.tab?.task?.name ?? '' };
     const message = '채팅에 붙일 내용을 복사했습니다' + (masked ? ' · 비밀값 ' + masked + '개 가림' : '');
     if (settings.openAfterCopy) { openTarget(); toast(message, { kind: 'info', timeout: 3000 }); }
     else toast(message, { kind: 'info', timeout: 6000, action: { label: targetName() + ' 열기', run: openTarget } });

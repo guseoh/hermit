@@ -41,7 +41,7 @@ export {
 
 const branchCache = new Map(); // cwd -> { at, branch }
 
-// E1: 컴포저 바·에이전트 실행 줄 공용 모델·추론 팝오버 컨트롤러.
+// E1: 컴포저 바·패널 머리 공용 모델·추론 팝오버 컨트롤러.
 export function createModelPopoverController({
   popoverEl,
   triggerEl,

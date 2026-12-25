@@ -7,7 +7,6 @@ import { formatStripContext } from '../core/session-format.mjs';
 import { stepsOf } from '../core/task-graph.mjs';
 
 const heads = new WeakMap();
-const isNext = () => window.hermitUi?.isNext() ?? false;
 const strip = () => window.hermitAgentControls;
 
 function create(area) {
@@ -116,11 +115,6 @@ const setText = (node, value) => { if (node.textContent !== value) node.textCont
 function sync(area) {
   const bar = area?.strip?.closest('.pane-tabbar');
   if (!bar) return;
-  if (!isNext()) {
-    const old = heads.get(area);
-    if (old?.head.isConnected) { old.head.remove(); old.popover.remove(); if (area.actions.parentElement !== bar) bar.insertBefore(area.actions, bar.querySelector('.pane-bar-actions')); }
-    return;
-  }
   const view = heads.get(area) ?? create(area);
   const tab = area.current;
   // 아래 칸은 탭과 상태를 한 줄(36px)에 합친다. 창이 낮으면(560px 미만) 위 칸도 합쳐 터미널 한 줄을 돌려준다.
@@ -229,7 +223,7 @@ function sync(area) {
 
 let queued = 0;
 function schedule() {
-  if (queued || !isNext()) return;
+  if (queued) return;
   queued = requestAnimationFrame(() => { queued = 0; for (const panel of leaves()) if (panel.workArea) sync(panel.workArea); });
 }
 function markTop() {
@@ -242,14 +236,13 @@ function markTop() {
     if (leaf.workArea) schedule();
   }
 }
-function closeAll() { for (const panel of leaves()) if (panel.workArea) sync(panel.workArea); }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const openModel = area => { const view = heads.get(area); if (view && !view.model.hidden) { view.models.open(); return true; } return false; };
-  // 팔레트·단축키의 에이전트 명령(모델·추론·권한·사용량). 예전 띠는 새 화면에서 숨어 있어 창이 기댈 수 없으므로 패널 머리에 붙인다.
+  // 팔레트·단축키의 에이전트 명령(모델·추론·권한·사용량). 창은 패널 머리에 붙인다.
   const runAction = (pane, id) => {
     const view = heads.get(pane?.tab?.workArea);
-    if (!isNext() || !view || view.pane !== pane || !view.head.getClientRects().length) return false;
+    if (!view || view.pane !== pane || !view.head.getClientRects().length) return false;
     if (id === 'model' || id === 'effort') return openModel(view.area);
     if (id === 'permission') { strip()?.openPermission(pane, view.menu, () => sync(view.area)); return true; }
     if (id === 'usage') { strip()?.openSession(pane, view.context.getClientRects().length ? view.context : view.menu); return true; }
@@ -257,21 +250,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   };
   window.hermitPaneHead = { sync, schedule, markTop, openModel, runAction };
   for (const name of ['hermit-agent-config', 'hermit-model-switch-change', 'hermit-session-update', 'hermit-agent-hook', 'hermit-pipeline-change', 'hermit-ricing-change']) document.addEventListener(name, schedule);
-  document.addEventListener('hermit-ui-change', () => { closeAll(); for (const panel of leaves()) if (panel.workArea) renderWorkArea(panel.workArea); window.scheduleFit?.(); });
-  // 상단 오른쪽 "명령 실행"(U02: 왼쪽 찾기는 작업·요청·파일, 오른쪽 돋보기는 파일 내용): 명령 팔레트를 여는 단추를 도구 줄로 옮긴다(이전 화면으로 돌아가면 제자리로).
+  // 상단 오른쪽 "명령 실행"(U02: 왼쪽 찾기는 작업·요청·파일, 오른쪽 돋보기는 파일 내용)의 단축키 글을 맞춘다.
   const palette = document.getElementById('window-palette-trigger');
-  const placePalette = () => {
-    if (!palette) return;
-    const label = palette.querySelector('.window-palette-label');
-    if (isNext()) document.querySelector('.window-tools')?.prepend(palette); else document.querySelector('.window-center')?.append(palette);
-    if (label) label.textContent = isNext() ? '명령 실행' : '명령 · 탭 · 파일 검색';
-    palette.dataset.titleBase = isNext() ? '명령 실행' : '명령·탭·파일 검색';
-    palette.setAttribute('aria-label', palette.dataset.titleBase);
-    window.hermitPrefix?.refreshHints?.(palette.parentElement);
-    window.syncCornerPanelFlags?.();
-  };
-  placePalette();
-  document.addEventListener('hermit-ui-change', placePalette);
+  palette?.setAttribute('aria-label', palette.dataset.titleBase);
+  window.hermitPrefix?.refreshHints?.(palette?.parentElement);
+  window.syncCornerPanelFlags?.();
   let wide = '';
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => { const next = innerWidth + 'x' + innerHeight; if (next !== wide) { wide = next; schedule(); } }).observe(document.getElementById('panel-tree'));
   // 오른쪽 위 단추 묶음의 폭이 바뀔 때마다 탭 줄이 비켜야 할 폭을 다시 잰다(S3).

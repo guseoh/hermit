@@ -10,7 +10,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (!cmdChip || typeof currentPane !== 'function') return;
     const pane = currentPane();
     const last = pane?.records?.at(-1);
-    if (!showsCommandChip(last, { next: window.hermitUi?.isNext() })) {
+    if (!showsCommandChip(last)) {
       cmdChip.hidden = true;
       return;
     }

@@ -321,7 +321,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     // 외부 공급자: 터미널(TUI)이 없고 인계는 내장 에이전트로만 간다. 세션 칩 대신 '외부' 표시.
     if (external) { switchBtn.hidden = true; sessionPill.textContent = '외부 ' + (describeProvider(provider)?.kind === 'cli' ? 'CLI' : 'API'); }
     header.append(titleGroup, headerActions);
-    header.hidden = Boolean(window.hermitWorkspaceContext && !leadState && !external);
+    header.hidden = !leadState && !external;
 
     // ── 타임라인 ────────────────────────────────────────────────────────
     const timelineWrap = document.createElement('div');
@@ -499,7 +499,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (patch.cwd !== undefined) {
           workCwd = patch.cwd;
           tab.cwd = workCwd;
-          window.hermitWorkspaceContext?.sync(tab.workArea);
           metaEl.textContent = workCwd.split(/[\\/]/).filter(Boolean).at(-1) || workCwd;
           metaEl.title = workCwd;
           selectedBranch = '';
@@ -789,7 +788,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             selectedBranch = created.branch || selectedBranch;
             worktreeCreated = true;
             tab.cwd = workCwd;
-          window.hermitWorkspaceContext?.sync(tab.workArea);
             metaEl.textContent = workCwd.split(/[\\/]/).filter(Boolean).at(-1) || workCwd;
             metaEl.title = workCwd;
             composerBar.sync();
@@ -1323,5 +1321,5 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   document.addEventListener('hermit-dag-change', () => {
     for (const chat of activeChats.values()) if (chat.isLead?.()) chat.refreshPlanCards();
   });
-  window.hermitAgentChat = { open: openAgentChatTab, openLead, chooseLead, activeChats, showRecentDialog: showRecentChatsDialog };
+  window.hermitAgentChat = { open: openAgentChatTab, openLead, chooseLead, activeChats };
 }

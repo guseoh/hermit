@@ -1,58 +1,14 @@
-// Stage D1: 작업 고정(Pin)·아카이브·태그 필터, 병합된 worktree 일괄 정리, 작업 메뉴.
-// 2단계부터 필터와 닫은 작업 목록은 왼쪽 패널의 `기록` 보기(#history-panel)에 있다. 터미널 줄 메뉴는 taskMenuItems를 쓴다.
+// 작업 고정(Pin)·아카이브·태그 저장, 병합된 worktree 일괄 정리, 작업 메뉴(왼쪽 줄과 기록 화면이 함께 쓴다).
 import {
   loadTaskMeta, saveTaskMeta, getTaskMeta, togglePin, toggleArchive,
-  setTaskTags, collectAllTags, matchesFilter
+  setTaskTags
 } from '../core/task-meta.mjs';
 
 let meta = loadTaskMeta(localStorage);
-let activeView = 'active'; // active | pinned | archived
-let activeTag = '';
 
 function persistMeta() {
   saveTaskMeta(localStorage, meta);
-  syncTagOptions();
-  decorateTaskList();
-}
-
-// ── 사이드바 필터 바 ──────────────────────────────────────────
-const filterBar = document.createElement('div');
-filterBar.id = 'task-filter-bar';
-filterBar.className = 'task-filter-bar';
-const viewButtons = {};
-for (const [id, label] of [['active', '전체'], ['pinned', '고정'], ['archived', '아카이브']]) {
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'task-filter-chip';
-  btn.dataset.filterView = id;
-  btn.setAttribute('aria-pressed', String(id === activeView));
-  btn.textContent = label;
-  btn.onclick = () => {
-    activeView = id;
-    for (const [k, el] of Object.entries(viewButtons)) el.setAttribute('aria-pressed', String(k === id));
-    decorateTaskList();
-  };
-  viewButtons[id] = btn;
-  filterBar.append(btn);
-}
-const tagSelect = document.createElement('select');
-tagSelect.id = 'task-tag-filter';
-tagSelect.className = 'task-tag-filter';
-tagSelect.setAttribute('aria-label', '태그 필터');
-tagSelect.hidden = true;
-tagSelect.onchange = () => { activeTag = tagSelect.value; decorateTaskList(); };
-filterBar.append(tagSelect);
-
-const taskList = byId('history-list');
-byId('history-filter-host')?.append(filterBar);
-
-function syncTagOptions() {
-  const tags = collectAllTags(meta);
-  tagSelect.hidden = !tags.length;
-  const current = activeTag;
-  tagSelect.replaceChildren(new Option('모든 태그', ''), ...tags.map(t => new Option('#' + t, t)));
-  if (tags.includes(current)) tagSelect.value = current;
-  else activeTag = '';
+  window.scheduleTerminalList?.();
 }
 
 const autoArchiveDaysKey = 'hermit-auto-archive-days-v1';
@@ -87,62 +43,7 @@ function autoArchiveOldClosedTasks(now = Date.now()) {
   return changed;
 }
 
-// P1: MutationObserver를 없애고 tasksSidebar() 끝에서 window.decorateTaskList()로 1회 호출한다.
-function decorateTaskList() {
-  if (!taskList) return;
-  const rows = [...taskList.querySelectorAll('[data-task-row]')];
-  for (const row of rows) {
-    const id = row.dataset.taskRow;
-    const entry = getTaskMeta(meta, id);
-    row.dataset.pinned = String(entry.pinned);
-    row.dataset.archived = String(entry.archived);
-    row.hidden = !matchesFilter(entry, { view: activeView, tag: activeTag });
-    let badgeHost = row.querySelector('.task-meta-badges');
-    if (entry.pinned || entry.tags.length) {
-      if (!badgeHost) {
-        badgeHost = document.createElement('span');
-        badgeHost.className = 'task-meta-badges';
-        row.append(badgeHost);
-      }
-      badgeHost.replaceChildren();
-      if (entry.pinned) {
-        const pin = document.createElement('span');
-        pin.className = 'task-pin-mark';
-        setPanelIcon(pin, 'pin');
-        pin.title = '고정된 작업';
-        badgeHost.append(pin);
-      }
-      for (const tag of entry.tags.slice(0, 3)) {
-        const chip = document.createElement('span');
-        chip.className = 'task-tag-chip';
-        chip.textContent = '#' + tag;
-        badgeHost.append(chip);
-      }
-    } else if (badgeHost) {
-      badgeHost.remove();
-    }
-  }
-  // 고정한 작업을 같은 묶음 안에서 맨 위로 올린다(열린 작업 / 휴면 작업 순서는 유지).
-  for (const parent of new Set(rows.map(row => row.parentElement))) {
-    const own = [...parent.children].filter(el => el.dataset.taskRow);
-    const openRows = own.filter(r => r.dataset.dormant !== 'true');
-    const dormantRows = own.filter(r => r.dataset.dormant === 'true');
-    const sorted = [
-      ...openRows.filter(r => r.dataset.pinned === 'true'),
-      ...openRows.filter(r => r.dataset.pinned !== 'true'),
-      ...dormantRows.filter(r => r.dataset.pinned === 'true'),
-      ...dormantRows.filter(r => r.dataset.pinned !== 'true')
-    ];
-    if (sorted.every((row, i) => row === own[i])) continue;
-    const anchor = own.at(-1).nextSibling;
-    for (const row of sorted) parent.insertBefore(row, anchor);
-  }
-}
-
-window.decorateTaskList = decorateTaskList;
-syncTagOptions();
 autoArchiveOldClosedTasks();
-decorateTaskList();
 setInterval(() => autoArchiveOldClosedTasks(), 24 * 60 * 60 * 1000);
 
 // ── 작업 카드 우클릭 메뉴(공용 메뉴 showContextMenu는 panels.js) ─────────────────
@@ -208,14 +109,6 @@ function taskMenuItems(task) {
   ];
 }
 
-taskList?.addEventListener('contextmenu', event => {
-  const row = event.target.closest?.('[data-task-row]');
-  const task = row && tasks.find(item => item.id === row.dataset.taskRow);
-  if (!task) return;
-  event.preventDefault();
-  showContextMenu(taskMenuItems(task), event.clientX, event.clientY, task.name);
-});
-
 // ── 병합된 worktree 일괄 정리 ──────────────────────────────────
 export async function cleanupMergedWorktrees() {
   const candidates = tasks.filter(task => task.worktree && closedTasks.has(task.id));
@@ -264,12 +157,6 @@ window.hermitTaskMeta = {
   togglePin: taskId => { meta = togglePin(meta, taskId); persistMeta(); },
   toggleArchive: taskId => { meta = toggleArchive(meta, taskId); persistMeta(); },
   setTags: (taskId, raw) => { meta = setTaskTags(meta, taskId, raw); persistMeta(); },
-  setFilter: (view, tag = '') => {
-    activeView = view;
-    activeTag = tag;
-    for (const [k, el] of Object.entries(viewButtons)) el.setAttribute('aria-pressed', String(k === view));
-    decorateTaskList();
-  },
   getAutoArchiveDays,
   setAutoArchiveDays,
   autoArchiveOldClosedTasks,

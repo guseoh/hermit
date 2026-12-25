@@ -1,6 +1,6 @@
-// 여러 단계로 시키기(설계 H-15, 새 화면): 어디서 열어도 같은 창 하나.
+// 여러 단계로 시키기(설계 H-15): 어디서 열어도 같은 창 하나.
 // 무엇을 할지 먼저 적고, 방식 셋 가운데 고르고, 시작한다. 단계는 카드로 보이고 눌러야 편집기가 열린다.
-// 초안·프리셋·단계 편집·검사·시작은 이전 화면과 같은 코드(orchestration.mjs의 composePart)를 쓴다.
+// 초안·프리셋·단계 편집·검사·시작은 orchestration.mjs의 composePart를 쓴다.
 /* global projectKey, showContextMenu, terminalItems */
 import { el, icon } from '../ui/morph.mjs';
 import { providerRemainingPercent } from '../agents/quota-watch.mjs';
@@ -174,7 +174,6 @@ function open({ cwd, presetId, area: target = null, goal = null, onStart: starte
   selected = null;
   details = Boolean(presetId) && !MODES.some(mode => mode.preset === presetId);
   composePart.prepare({ cwd, presetId });
-  draft.open = false;
   draft.cwd ||= composePart.folderOptions()[0]?.[0] ?? '';
   if (!presetId) composePart.loadPreset(reviewPreset());
   render('.cp-goal');
@@ -189,5 +188,4 @@ function close(restore = true) {
   back = area = onStart = null; // 닫은 창이 닫힌 터미널이나 작업 영역을 붙잡지 않게 한다.
   if (restore && place?.isConnected) place.focus();
 }
-document.addEventListener('hermit-ui-change', () => close(false));
 window.hermitCompose = { open, close, isOpen: () => Boolean(root), hasChecks: folder => Boolean(folder) && composePart.profilesFor(folder).length > 0 };

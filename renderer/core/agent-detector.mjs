@@ -496,8 +496,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   function screenStateChanged(pane) {
     reportScreen(pane);
     window.scheduleTerminalList?.();
-    window.hermitApprovalDock?.sync?.();
-    window.hermitRecapBar?.syncPane?.(pane);
     window.hermitComposerDock?.onStateChange?.(pane);
   }
 

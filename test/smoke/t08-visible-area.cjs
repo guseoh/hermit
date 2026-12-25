@@ -40,8 +40,7 @@ module.exports = async ({ ui, command, evaluate, assert, fixtures, sleep }) => {
     // 분할 화면(아래)에서 작성창 모델 메뉴: 작은 화면·150%.
     await metrics(1000, 480, 1.5);
     await sleep(250);
-    const strip = await evaluate(`(async()=>{
-      const prior=hermitAgentStrip.isEnabled(); hermitAgentStrip.setEnabled(true);
+    const model = await evaluate(`(async()=>{
       const base=await newShellTab(${cwd},workAreaFor());
       const pane=await newSplitTerminal(base.tab.workArea.panel,'down',${cwd},'shell');
       window.__visPanes=[base,pane];
@@ -51,8 +50,8 @@ module.exports = async ({ ui, command, evaluate, assert, fixtures, sleep }) => {
       cache.set('codex',{model:{supported:true},effort:{supported:true,values:['low','medium','high']}});
       ${ui.model.sync('pane')};
       await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
-      // 새 화면의 좁은 칸은 모델 단추를 ⋯ 메뉴로 옮긴다. 그 메뉴가 부르는 길로 연다.
-      if(${ui.next}) hermitPaneHead.openModel(pane.tab.workArea); else pane.section.querySelector('.agent-strip-model').click();
+      // 좁은 칸은 모델 단추를 ⋯ 메뉴로 옮긴다. 그 메뉴가 부르는 길로 연다.
+      hermitPaneHead.openModel(pane.tab.workArea);
       await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
       const pop=${ui.model.host('pane')}.querySelector('${ui.model.pop}');
       pop.querySelector('.cmp-model-toggle').click();
@@ -60,10 +59,10 @@ module.exports = async ({ ui, command, evaluate, assert, fixtures, sleep }) => {
       const bad=[...pop.querySelectorAll('.cmp-pop-row,.cmp-effort-btn:not(.cmp-effort-seg>[data-effort=default]),.cmp-effort-reset')].filter(el=>{el.scrollIntoView({block:'nearest'});return !__vis(el).ok;}).map(el=>el.textContent);
       if(open) pop.hidePopover();
       if(before)cache.set('codex',before);else cache.delete('codex');
-      hermitAgentStrip.setEnabled(prior);
+
       return {open,bad};
     })()`);
-    if (!strip.open || strip.bad.length) failures.push(['1000x480@1.5', 'strip-down', strip]);
+    if (!model.open || model.bad.length) failures.push(['1000x480@1.5', 'model-down', model]);
     assert.deepEqual(failures, [], JSON.stringify(failures));
   } finally {
     await command('Emulation.clearDeviceMetricsOverride', {});

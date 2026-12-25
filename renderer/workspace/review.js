@@ -5,65 +5,8 @@ byId('show-changes').onclick = () => {
   if (panel.dataset.collapsed === 'false') toggleSidebar('results-panel', true);
   else openReview(panel.dataset.review || 'results');
 };
-byId('show-agents').onclick = () => openAgentsBoard();
-byId('nav-new-terminal').onclick = () => {
-  if (window.hermitUi?.isNext() && window.hermitStart) window.hermitStart.open({ surface: 'task' });
-  else openNewTabMenu(byId('nav-new-terminal'));
-};
-// 10.1: 목적별 작업 3종은 구성·미리보기까지만 열고 자동 실행·외부 API 호출을 하지 않는다.
-function openGoalPresetPreview(kind) {
-  const cwd = currentPane()?.promptDirectory || currentPane()?.cwd || actionTask()?.cwd || '';
-  const presets = {
-    review: {
-      title: '구현 후 다른 에이전트 검토',
-      desc: '현재 작업 폴더의 변경 사항을 다른 에이전트로 검토할 초안을 준비합니다. 확인 전까지 실행하지 않습니다.',
-      draft: '현재 변경 사항의 경계값, 오류 처리, 회귀 가능성을 파일과 줄 번호 근거로 검토해 줘.'
-    },
-    plan: {
-      title: '리드와 계획 세우기',
-      desc: '리드 채팅으로 단계별 계획을 세울 초안을 준비합니다. 확인 전까지 메시지를 보내지 않습니다.',
-      draft: '현재 폴더의 구조를 파악하고 구현·검증 단계 계획을 세워 줘.'
-    },
-    test: {
-      title: '실패한 테스트 분석',
-      desc: '최근 실패한 테스트 명령과 오류 위치를 기준으로 원인 분석 초안을 준비합니다.',
-      draft: '최근 실패한 테스트의 원인과 최소 수정 방안을 분석해 줘.'
-    }
-  };
-  const cfg = presets[kind];
-  if (!cfg) return;
-  const content = toolDialog(cfg.title + ' (미리보기)');
-  if (!content) return;
-  const info = document.createElement('p');
-  info.className = 'tool-muted';
-  info.textContent = cfg.desc + (cwd ? ' · 대상: ' + cwd : '');
-  const ta = document.createElement('textarea');
-  ta.rows = 5;
-  ta.value = cfg.draft;
-  ta.setAttribute('aria-label', cfg.title + ' 초안 미리보기');
-  const row = document.createElement('div');
-  row.className = 'actions';
-  const copyBtn = button('초안 복사', async () => {
-    await api.copy(ta.value);
-    toast('초안을 클립보드에 복사했습니다(자동 실행 없음).', { kind: 'info', timeout: 2200 });
-  });
-  const openChatBtn = button('새 채팅에 초안 담기', () => {
-    window.toolsDialog?.close();
-    const ctl = window.openAgentChatTab?.({ provider: kind === 'review' ? 'claude' : 'codex', cwd, area: workAreaFor() });
-    if (ctl?.composerBar) ctl.composerBar.setValue?.(ta.value);
-  });
-  openChatBtn.className = 'primary';
-  row.append(copyBtn, openChatBtn);
-  content.append(info, ta, row);
-}
-window.openGoalPresetPreview = openGoalPresetPreview;
+byId('nav-new-terminal').onclick = () => window.hermitStart.open({ surface: 'task' });
 
-const menuLaunchDialog = byId('menu-launch-dialog');
-if (menuLaunchDialog) {
-  menuLaunchDialog.dataset.search = 'worktree branch 새 브랜치 상세 열기 터미널';
-  menuLaunchDialog.onclick = () => { tabMenu.hidePopover(); openLaunchDialog(); };
-}
-byId('nav-floating-terminal').onclick = () => toggleTerminalPanel().catch(report);
 byId('refresh-github').onclick = refreshGitHub;
 byId('github-state').onchange = byId('github-scope').onchange = refreshGitHub;
 byId('planner-input').oninput = () => {
@@ -308,7 +251,7 @@ async function refreshGit(force = false) {
     // 브랜치는 머리줄에 있으므로 여기는 개수만. 탭에도 파일 수를 붙인다.
     byId('git-branch').textContent = snapshot.root ? '파일 ' + fileCount +
       (snapshot.files.length > fileCount ? ' · 변경 ' + snapshot.files.length + '건' : '') : 'Git 저장소가 아님';
-    if (snapshot.root && fileCount && window.hermitUi?.isNext()) {
+    if (snapshot.root && fileCount) {
       const { added, removed } = window.hermitReviewRules.summarizeDiffTotals(snapshot.files, snapshot.totals);
       const plus = document.createElement('b'), minus = document.createElement('i');
       plus.textContent = '+' + added;

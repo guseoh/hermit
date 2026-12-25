@@ -1,4 +1,4 @@
-// 재분석 V2 Phase 2(터미널 UI/UX): 6개 분할에서 실패 터미널 찾아가기(다음 실패·읽음 동기화), 상태 거르기, 목록 부분 갱신,
+// 재분석 V2 Phase 2(터미널 UI/UX): 6개 분할에서 실패 터미널 찾아가기(다음 실패·읽음 동기화), 상태로 묶어 보기, 목록 부분 갱신,
 // 목록 키보드 이동, 배치 되돌리기(PTY 그대로), 결과 복사(명령·출력·전체)·실패 범위, 붙여넣기 대상 표시, 125%·150% 배율.
 module.exports = async ({ ui, evaluate, command, waitFor, sleep, shot, assert }) => {
   const created = await evaluate(`(async () => {
@@ -22,19 +22,16 @@ module.exports = async ({ ui, evaluate, command, waitFor, sleep, shot, assert })
     assert.notEqual(await evaluate(leafOf(failA)), await evaluate(leafOf(failB)), '실패 둘은 다른 분할에 있다');
     await evaluate('tasksSidebar(); 0');
 
-    // 2) 상태 거르기: 실패만 보면 줄이 모두 실패이고 둘이 들어 있다. 칩 개수도 맞다.
-    // 새 화면은 거르기 칩 대신 '상태' 보기의 묶음으로 나눠 본다.
+    // 2) '상태' 보기: 실패 묶음의 줄은 모두 실패이고 둘이 들어 있다. 묶음 이름의 개수도 맞다.
     const failedGroup = '#side-next .sn-card[data-key="state:failed"]';
-    if (ui.next) { await evaluate('document.querySelector("#side-next .sn-seg [data-view=status]").click(); 0'); await waitFor(() => evaluate(`!!document.querySelector('${failedGroup}')`), '실패 묶음'); }
-    else await evaluate('setTerminalStateFilter("failed"); 0');
-    const failedRows = await evaluate(`[...document.querySelectorAll('${ui.next ? failedGroup : '#terminal-rows'} [data-terminal-row]')].map(row => [row.dataset.terminalRow, row.dataset.state])`);
+    await evaluate('document.querySelector("#side-next .sn-seg [data-view=status]").click(); 0'); await waitFor(() => evaluate(`!!document.querySelector('${failedGroup}')`), '실패 묶음');
+    const failedRows = await evaluate(`[...document.querySelectorAll('${failedGroup} [data-terminal-row]')].map(row => [row.dataset.terminalRow, row.dataset.state])`);
     assert.ok(failedRows.every(([, state]) => state === 'failed'), JSON.stringify(failedRows));
     for (const id of [failA, failB]) assert.ok(failedRows.some(([row]) => row === id), id + ' in failed filter');
-    assert.equal(await evaluate(ui.next ? `Number(document.querySelector('${failedGroup} .sn-title').textContent.match(/\\d+/)?.[0])` : 'Number(document.querySelector("#terminal-state-filter [data-filter=failed] .state-chip-count").textContent)'), failedRows.length);
-    assert.equal(await evaluate(`document.querySelector('${ui.next ? '#side-next .sn-seg [data-view=status]' : '#terminal-state-filter [data-filter=failed]'}').getAttribute("aria-pressed")`), 'true');
+    assert.equal(await evaluate(`Number(document.querySelector('${failedGroup} .sn-title').textContent.match(/\\d+/)?.[0])`), failedRows.length);
+    assert.equal(await evaluate(`document.querySelector('#side-next .sn-seg [data-view=status]').getAttribute("aria-pressed")`), 'true');
     await shot('9t-filter-failed');
-    if (ui.next) { await evaluate('document.querySelector("#side-next .sn-seg [data-view=project]").click(); 0'); await waitFor(() => evaluate('!document.querySelector("#side-next .sn-card[data-key^=state]")'), '프로젝트 보기'); }
-    else await evaluate('setTerminalStateFilter("all"); 0');
+    await evaluate('document.querySelector("#side-next .sn-seg [data-view=project]").click(); 0'); await waitFor(() => evaluate('!document.querySelector("#side-next .sn-card[data-key^=state]")'), '프로젝트 보기');
 
     // 3) 다음 실패(Ctrl+Shift+J): 분할 어디에 있든 찾아가고, 보면 '봄'이 되어 목록·탭 기호가 같이 바뀐다.
     const visited = [];
@@ -54,29 +51,20 @@ module.exports = async ({ ui, evaluate, command, waitFor, sleep, shot, assert })
       assert.match(await evaluate(`${ui.row(id)}?.dataset.state ?? '줄 없음'`), /^(idle|done|working)$/);
     }
 
-    // 4) 목록 부분 갱신: 바뀌지 않은 줄은 같은 DOM을 쓰고, 바뀐 줄만 다시 만든다.
+    // 4) 목록 부분 갱신: 줄은 같은 DOM을 쓰고 바뀐 곳만 고친다.
     await evaluate(`(() => { window.__rowOk = ${ui.row(ok)}; window.__rowBase = ${ui.row(base)}; return true; })()`);
-    if (ui.next) {
-      const touched = await evaluate(`(() => { tasksSidebar(); const watch = new MutationObserver(() => {}); watch.observe(${ui.listEl}, { childList: true, subtree: true }); tasksSidebar(); tasksSidebar(); const n = watch.takeRecords().length; watch.disconnect(); return n; })()`);
-      assert.equal(touched, 0, '변화가 없으면 줄을 새로 만들지 않는다');
-    } else {
-      const stats0 = await evaluate('({ ...hermitSidebarStats })');
-      await evaluate('tasksSidebar(); tasksSidebar(); 0');
-      const stats1 = await evaluate('({ ...hermitSidebarStats })');
-      assert.equal(stats1.built, stats0.built, '변화가 없으면 새 줄을 만들지 않는다');
-      assert.ok(stats1.reused > stats0.reused);
-    }
+    const touched = await evaluate(`(() => { tasksSidebar(); const watch = new MutationObserver(() => {}); watch.observe(${ui.listEl}, { childList: true, subtree: true }); tasksSidebar(); tasksSidebar(); const n = watch.takeRecords().length; watch.disconnect(); return n; })()`);
+    assert.equal(touched, 0, '변화가 없으면 줄을 새로 만들지 않는다');
     assert.equal(await evaluate('window.__rowOk.isConnected && window.__rowBase.isConnected'), true);
     await evaluate(`(() => { ${pane(ok)}.lastResult = { ok: false, at: Date.now(), duration: 5, seen: false, command: "x" }; tasksSidebar(); return true; })()`);
-    if (ui.next) assert.deepEqual(await evaluate(`[window.__rowOk.isConnected, ${ui.row(ok)}.dataset.state]`), [true, 'failed'], '새 화면은 줄을 그대로 두고 바뀐 곳만 고친다');
-    else assert.equal(await evaluate('window.__rowOk.isConnected'), false, '바뀐 줄은 새로');
+    assert.deepEqual(await evaluate(`[window.__rowOk.isConnected, ${ui.row(ok)}.dataset.state]`), [true, 'failed'], '줄은 그대로 두고 바뀐 곳만 고친다');
     assert.equal(await evaluate('window.__rowBase.isConnected'), true, '나머지는 그대로');
     await evaluate(`(() => { ${pane(ok)}.lastResult.seen = true; tasksSidebar(); return true; })()`);
 
     // 5) 목록 키보드: 아래·End로 줄 사이를 옮긴다.
     await ui.showLeft();
     const keyMoves = await evaluate(`(() => {
-      const rows = () => [...document.querySelectorAll('${ui.next ? '#side-next .sn-list :is(.sn-row-main, .sn-head-main, .sn-fold)' : '#terminal-rows .terminal-row-main'}')].filter(node => node.offsetParent);
+      const rows = () => [...document.querySelectorAll('#side-next .sn-list :is(.sn-row-main, .sn-head-main, .sn-fold)')].filter(node => node.offsetParent);
       const press = key => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
       rows()[0].focus(); press('ArrowDown'); const second = document.activeElement === rows()[1];
       press('End'); const last = document.activeElement === rows().at(-1);
@@ -130,7 +118,7 @@ module.exports = async ({ ui, evaluate, command, waitFor, sleep, shot, assert })
     assert.ok(target.name.length > 0);
 
     // 9) 125%·150% 배율: 1280×850 화면을 125%·150%로 쓰면 창의 CSS 크기가 1024×680·853×567이 된다. 그 크기를 흉내 내
-    //    가로로 넘치지 않고 상태 칩·상태바가 보이는지 본다. 제목 표시줄 너비(env(titlebar-area-width))는 흉내에 따라오지 않으므로
+    //    가로로 넘치지 않고, 왼쪽 목록·상태바가 넘치지 않는지 본다. 제목 표시줄 너비(env(titlebar-area-width))는 흉내에 따라오지 않으므로
     //    실제처럼 "창 너비 − 창 단추 영역"으로 맞춰 둔다.
     const controls = await evaluate('Math.round(innerWidth - byId("window-bar").getBoundingClientRect().width)');
     scaled = true;
@@ -140,18 +128,12 @@ module.exports = async ({ ui, evaluate, command, waitFor, sleep, shot, assert })
       await sleep(500);
       const fit = await evaluate(`(() => {
         const over = el => el ? Math.max(0, el.scrollWidth - el.clientWidth) : 0;
-        const panel = byId("workspaces-panel"), filterHost = byId("terminal-state-filter");
-        const chips = !filterHost || filterHost.hidden ? [] : [...filterHost.querySelectorAll(".state-chip")].filter(c => !c.hidden);
-        const panelRect = panel.getBoundingClientRect();
         return { page: Math.max(0, document.documentElement.scrollWidth - innerWidth), statusbar: over(byId("agent-usage")),
-          chipsInside: panel.hidden || panelRect.width < 40 || chips.every(chip => { const r = chip.getBoundingClientRect(); return r.width > 0 && r.right <= panelRect.right + 1; }),
-          rowsOver: over(${ui.listEl}), oneLine: (() => { const tops = chips.map(el => Math.round(el.getBoundingClientRect().top)); return new Set(tops).size <= 1; })(), leaves: leaves().filter(leaf => leaf.getBoundingClientRect().width > 0).length };
+          rowsOver: over(${ui.listEl}), leaves: leaves().filter(leaf => leaf.getBoundingClientRect().width > 0).length };
       })()`);
       assert.equal(fit.page, 0, scale + ' 배율에서 페이지가 가로로 넘친다');
       assert.equal(fit.statusbar, 0, scale + ' 상태바 넘침');
       assert.equal(fit.rowsOver, 0, scale + ' 목록 넘침');
-      assert.ok(fit.chipsInside, scale + ' 상태 칩이 패널 밖');
-      assert.ok(fit.oneLine, scale + ' 상태 칩 줄이 두 줄로 넘어간다');
       await shot('9t-scale-' + Math.round(scale * 100));
     }
   } finally {
@@ -159,7 +141,7 @@ module.exports = async ({ ui, evaluate, command, waitFor, sleep, shot, assert })
       await command('Emulation.clearDeviceMetricsOverride').catch(() => {});
       await evaluate('(() => { byId("window-bar").style.width = ""; return true; })()').catch(() => {});
     }
-    await evaluate(`(async () => { setTerminalStateFilter("all"); localStorage.removeItem("hermit-terminal-state-filter-v1");
+    await evaluate(`(async () => { 
       for (const id of ${JSON.stringify(created)}) { const p = panes.get(id); if (p) await closePane(p, { confirm: false }).catch(() => {}); }
       return true; })()`).catch(() => {});
     await sleep(300);

@@ -1,11 +1,10 @@
 // 7단계: 작업 하나에 세션 여럿(구현·리뷰·셸)을 붙여 왼쪽 목록에서 한데 보고, 같은 파일을 고친 두 세션에 양쪽 다 알린다. 끄면 흔적이 없다.
 module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtures }) => {
   const cwd = JSON.stringify(fixtures[1].cwd);
-  const was = await evaluate('hermitUi.get()');
   const works = () => evaluate('[...document.querySelectorAll("#side-next .sn-work")].map(node => [node.querySelector(".sn-text").textContent, node.querySelectorAll(".sn-stage").length, [...node.querySelectorAll(".sn-role")].map(role => role.textContent)])');
   try {
     await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-    await evaluate('hermitUi.set("next"); window.hermitControl?.close(); 0');
+    await evaluate('window.hermitControl?.close(); 0');
     await evaluate(`(async () => { window.__w7 = []; for (let i = 0; i < 3; i++) __w7.push(await newShellTab(${cwd}, workAreaFor())); return true; })()`);
     await waitFor(() => evaluate('__w7.every(pane => pane.running && pane.atPrompt === true)'), 'three shells');
     await evaluate(`(() => { const now = Date.now();
@@ -66,7 +65,6 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
     await evaluate(`(async () => { document.getElementById('app-settings').close?.(); hermitFeatures.set('editOverlap', true); hermitFeatures.set('workGroups', true);
       for (const pane of [...panes.values()].filter(pane => window.__w7?.includes(pane) || hermitWorkGroups.workIdOf({ tab: pane.tab, task: pane.tab.task }) === window.__w7id)) await closeTab(pane.tab, { confirm: false });
       liveRuns.delete('zz7-0'); liveRuns.delete('zz7-1'); localStorage.removeItem('hermit-work-groups-v1'); return true; })()`).catch(() => {});
-    await evaluate(`hermitUi.set(${JSON.stringify(was)}); 0`);
     await command('Emulation.clearDeviceMetricsOverride');
   }
 };

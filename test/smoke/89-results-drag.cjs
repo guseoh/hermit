@@ -21,38 +21,19 @@ module.exports = async ({ ui, evaluate, waitFor, assert, shot }) => {
   })()`);
   await ui.showRecords();
   await waitFor(() => evaluate('byId("commands").querySelectorAll(".result-row").length === 7'), '7 result rows');
-  if (ui.next) {
-    // 새 화면은 '선택'을 누르기 전에는 체크박스가 없고, 끌어도 골라지지 않는다.
-    assert.equal(await evaluate('[...byId("commands").querySelectorAll(".result-row input[type=checkbox]")].filter(node => node.getClientRects().length).length'), 0, '고르기 전에는 체크박스가 없다');
-  }
+  // '선택'을 누르기 전에는 체크박스가 없고, 끌어도 골라지지 않는다.
+  assert.equal(await evaluate('[...byId("commands").querySelectorAll(".result-row input[type=checkbox]")].filter(node => node.getClientRects().length).length'), 0, '고르기 전에는 체크박스가 없다');
 
-  // U4-D 결과 카드 머리 한 줄: 상태 SVG · 명령 · 종료 코드/시간, 바닥: 시각.
-  const headInfo = i => evaluate(`(() => {
-    const r = byId("commands").querySelectorAll(".result-row")[${i}];
-    return [
-      r.querySelector(".result-card-glyph svg.status-svg")?.getAttribute("viewBox"),
-      r.querySelector(".command-line")?.textContent,
-      r.querySelector(".command-exit")?.textContent,
-      r.querySelector(".command-duration")?.textContent,
-      r.querySelector(".command-time")?.textContent.replace(/[0-9]{2}:[0-9]{2}/, "HH:MM")
-    ];
-  })()`);
-  if (ui.next) {
-    // 새 화면의 줄은 판정(실패만 글자로)·명령·시각이다. 종료 코드와 걸린 시간은 펼친 상세에 있다.
-    const row = i => evaluate(`(() => { const r = byId("commands").querySelectorAll(".result-row")[${i}]; return [r.querySelector(".result-card-glyph svg.status-svg")?.getAttribute("viewBox"), r.querySelector(".command-line").textContent, r.querySelector(".result-verdict").textContent, /^[0-9]{2}:[0-9]{2}$/.test(r.querySelector(".result-card-head-meta").textContent)]; })()`);
-    assert.deepEqual([await row(0), await row(6)], [['0 0 16 16', 'cmd-0', '', true], ['0 0 16 16', 'cmd-6', '실패', true]]);
-    const detail = i => evaluate(`(() => { const r = byId("commands").querySelectorAll(".result-row")[${i}]; r.querySelector(".result-open").click(); const text = r.innerText; r.querySelector(".result-open").click(); return text; })()`);
-    assert.match(await detail(5), /종료 코드 0[\s\S]*3\.2s/);
-    assert.match(await detail(6), /종료 코드 2[\s\S]*120ms/);
-  } else {
-  assert.deepEqual(await headInfo(0), ['0 0 16 16', 'cmd-0', 'exit 0', '120ms', 'HH:MM']);
-  assert.deepEqual(await headInfo(5), ['0 0 16 16', 'cmd-5', 'exit 0', '3.2s', 'HH:MM']);
-  assert.deepEqual(await headInfo(6), ['0 0 16 16', 'cmd-6', 'exit 2', '120ms', 'HH:MM']);
-  }
+  // 결과 줄은 판정(실패만 글자로)·명령·시각이다. 종료 코드와 걸린 시간은 펼친 상세에 있다.
+  const row = i => evaluate(`(() => { const r = byId("commands").querySelectorAll(".result-row")[${i}]; return [r.querySelector(".result-card-glyph svg.status-svg")?.getAttribute("viewBox"), r.querySelector(".command-line").textContent, r.querySelector(".result-verdict").textContent, /^[0-9]{2}:[0-9]{2}$/.test(r.querySelector(".result-card-head-meta").textContent)]; })()`);
+  assert.deepEqual([await row(0), await row(6)], [['0 0 16 16', 'cmd-0', '', true], ['0 0 16 16', 'cmd-6', '실패', true]]);
+  const detail = i => evaluate(`(() => { const r = byId("commands").querySelectorAll(".result-row")[${i}]; r.querySelector(".result-open").click(); const text = r.innerText; r.querySelector(".result-open").click(); return text; })()`);
+  assert.match(await detail(5), /종료 코드 0[\s\S]*3\.2s/);
+  assert.match(await detail(6), /종료 코드 2[\s\S]*120ms/);
   await ui.selecting(true);
   // 결과 카드(v4): 머리줄(상태 기호·판정·exit·시간)이 한 줄, 그 아래 명령 한 줄이다. 머리줄이 감겨 세 줄 이상이 되면 안 된다.
   const cards = await evaluate(`[...byId("commands").querySelectorAll(".command-body")].map(n => {
-    const tops = [".result-card-glyph", ".result-verdict", ".result-card-head-meta"].map(s => n.querySelector(s)).filter(e => e?.childNodes.length).map(e => e.getBoundingClientRect().top); // 새 화면은 성공이면 판정 글자가 비어 있다
+    const tops = [".result-card-glyph", ".result-verdict", ".result-card-head-meta"].map(s => n.querySelector(s)).filter(e => e?.childNodes.length).map(e => e.getBoundingClientRect().top); // 성공이면 판정 글자가 비어 있다
     return { h: Math.round(n.getBoundingClientRect().height), headSpread: Math.round(Math.max(...tops) - Math.min(...tops)) };
   })`);
   assert.ok(cards.every(c => c.h <= 48 && c.headSpread <= 6), '카드는 머리줄 한 줄 + 명령 한 줄: ' + JSON.stringify(cards));

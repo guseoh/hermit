@@ -147,24 +147,6 @@ export function confirmFirstSend(info) {
   });
 }
 
-// 새 탭 메뉴: 등록한 외부 공급자마다 '이름 (채팅 UI · 외부)' 항목.
-export function fillProviderMenu(group, open) {
-  const external = catalog.filter(p => p.kind === 'api' || p.kind === 'cli');
-  group.replaceChildren(...external.map(p => {
-    const button = node('button');
-    button.type = 'button';
-    button.dataset.provider = p.name;
-    button.dataset.search = `${p.name} ${p.label} chat 채팅 외부 공급자 ${p.kind}`;
-    const mark = node('span', 'agent-mark');
-    mark.dataset.icon = 'sparkles';
-    mark.setAttribute('aria-hidden', 'true');
-    button.append(mark, node('span', '', `${p.label} (채팅 UI · 외부 ${p.kind === 'api' ? 'API' : 'CLI'})`));
-    button.onclick = () => open(p.name);
-    return button;
-  }));
-  group.hidden = !external.length;
-}
-
 // 설정의 '외부 공급자' 카드. card(title, ...children)는 설정 화면의 카드 도우미다.
 export function buildProviderCard(card) {
   injectStyles();
@@ -312,27 +294,5 @@ function buildForm(onSaved) {
   return details;
 }
 
-// 새 탭 메뉴(index.html #new-tab-menu)의 에이전트 묶음 바로 뒤에 외부 공급자 묶음을 붙인다(renderer/workspace의 검색 필터가 그대로 다룬다).
-function mountMenu() {
-  const menu = document.getElementById('new-tab-menu');
-  const agents = document.getElementById('agent-launch-menu');
-  if (!menu || !agents || document.getElementById('provider-chat-menu')) return;
-  const group = node('div', 'tab-menu-group');
-  group.id = 'provider-chat-menu';
-  group.setAttribute('aria-label', '외부 공급자 채팅');
-  group.hidden = true;
-  agents.after(group);
-  const open = name => {
-    try { menu.hidePopover(); } catch {}
-    const pane = typeof currentPane === 'function' ? currentPane() : null;
-    window.openAgentChatTab?.({ provider: name, cwd: pane?.promptDirectory || pane?.cwd, ...(typeof workAreaFor === 'function' ? { area: workAreaFor() } : {}) });
-  };
-  const fill = () => fillProviderMenu(group, open);
-  document.addEventListener('hermit-providers-changed', fill);
-  menu.addEventListener('toggle', event => { if (event.newState === 'open') refreshProviderCatalog(); });
-  fill();
-}
-
 refreshProviderCatalog();
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mountMenu, { once: true }); else mountMenu();
 window.hermitProviderUi = { refreshProviderCatalog, describeProvider, providerCatalog };

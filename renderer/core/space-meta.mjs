@@ -143,7 +143,6 @@ if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
       else delete meta[key];
       saveMeta();
     },
-    getMode: () => ({ ...mode }),
     setMode(patch) {
       mode = normalizeSidebarMode({ ...mode, ...patch });
       saveMode();
