@@ -84,6 +84,7 @@ export function toolText(tool, { done = false } = {}) {
 export function askText(item, run = null) {
   if (!item) return '';
   const tool = [...(run?.tools ?? [])].reverse().find(entry => !entry.done);
+  if (item.waitKind === 'question' && tool?.ask) return tool.ask.text;
   const approval = ['approval', 'permission'].includes(item.waitKind) || Boolean(item.pane?.detectedCommand);
   return (approval ? item.pane?.detectedCommand || tool?.command || tool?.target : '') || run?.waitDetail || item.detectedSummary || item.text || waitName(item.waitKind);
 }

@@ -3,7 +3,7 @@
 // 누름은 #side-next 하나에서 위임으로 받는다(다시 그려도 단추가 끊기지 않게).
 import { el, icon, morphChildren } from '../ui/morph.mjs';
 import { applyOrder, askText, groupByStatus, lanePercents, laneSegments, laneText, matches, moveKey, normalizeSidePrefs, nowText, pickDensity, recentGroups, recentStamp, rowTitle, runSettled, selectedShape, sideViews, spanText, splitIdle, statusOf, toolText } from '../core/side-model.mjs';
-import { attentionLabel, orderNeeds, runNeeds, runSummary, stepGlyph } from '../core/run-attention.mjs';
+import { attentionLabel, orderNeeds, runNeeds, runSummary, splitLater, stepGlyph } from '../core/run-attention.mjs';
 import { stepsOf } from '../core/task-graph.mjs';
 import { createProjectSummaryScheduler } from '../core/sidebar-model.mjs';
 import { sameFolderWorking } from '../core/control-model.mjs';
@@ -451,7 +451,25 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const runs = [...(window.hermitOrchestrator?.getRuns?.() ?? []), ...(window.hermitDag?.getRuns?.() ?? [])];
     // 실행 단위로 기다리는 일: 승인·고르기·끊김·합친 결과. DAG의 막힌 단계는 found에 단계마다 있다.
     const flows = runNeeds(runs).map(entry => (entry.dag ? { ...entry, dagRun: entry.run } : { ...entry, flow: entry.run }));
-    return orderNeeds([...flows, ...found]);
+    const { open, later } = splitLater(orderNeeds([...flows, ...found]), laterMarks);
+    putOff = later;
+    return open;
+  }
+  // 미룬 일(E-2): 답할 것에서만 빠진다. 작업의 상태는 그대로 보이고, 앱을 다시 켜면 모두 돌아온다.
+  const LATER_MS = 600000, laterMarks = new Map();
+  let putOff = [];
+  const redrawNeeds = () => { tasksSidebar(); window.hermitControl?.schedule(); };
+  function putOffNeed(entry) {
+    const mark = { at: entry.at, until: Date.now() + LATER_MS };
+    laterMarks.set(entry.key, mark);
+    setTimeout(() => {
+      if (laterMarks.get(entry.key) !== mark) return; // 그사이 되돌렸다
+      laterMarks.delete(entry.key);
+      const back = needEntries(terminalItems()).find(one => one.key === entry.key && one.at === entry.at);
+      if (back) window.notifyEvent?.({ title: '미룬 일이 아직 기다립니다', body: back.item ? title(back.item) : back.title, kind: back.kind === 'failed' ? 'error' : 'warn', target: back.item?.pane ? { paneId: back.item.pane.id } : null, eventKey: `later:${entry.key}:${mark.until}` });
+      redrawNeeds();
+    }, LATER_MS);
+    redrawNeeds();
   }
   // 답할 단추와 물은 것. 이 목록과 관제가 같은 단추를 쓴다. shown: 화면에 보인 명령을 찾는 법, recovery: 실패한 인계의 복구 단추까지.
   function needParts(entry, { shown, onSent = () => tasksSidebar(), recovery = false } = {}) {
@@ -467,6 +485,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     } else if (item && entry.kind === 'waiting') {
       const buttons = window.hermitApprovals?.decisionButtons?.(item, { shown, onSent }) ?? [];
       use(buttons);
+      if (!buttons.length) { buttons.push(...(window.hermitApprovals?.choiceButtons?.(item, { onSent }) ?? [])); use(buttons); }
       if (buttons.length) live = key + ':' + buttons.map(button => button.dataset.decision).join();
     }
     if (recovery && item?.handoffFailed && item.task) {
@@ -479,6 +498,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return { actions, live, command, code: Boolean(command) && entry.badge === '승인' && command !== window.hermitStateNames.waitName(item?.waitKind) };
   }
   const needActs = {
+    'need-later': entry => putOffNeed(entry),
     'need-go': entry => { if (entry.item) return go(entry.item); if (entry.flow) { window.openOrchestration?.(); return window.hermitOrchestrationView?.reveal?.(entry.flow.id); } return window.hermitDagView?.show?.(entry.dagRun?.id); },
     'need-approve': ({ dagRun, dagNode }, button) => { button.disabled = true; if (!window.hermitDag?.approveGate?.(dagRun.id, dagNode.id, dagNode.attempt)) window.toast?.('이미 처리됐거나 상태가 바뀌었습니다.', { kind: 'warn' }); tasksSidebar(); },
     'need-dismiss': ({ run, dag }) => { (dag ? window.hermitDag : window.hermitOrchestrator)?.dismiss?.(run.id); tasksSidebar(); },
@@ -832,5 +852,5 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   });
 
   window.hermitSidePanel = {
-    showTodos: folder => { todoOpen.add(projectKey(folder)); tasksSidebar(); }, render, setView, view: () => prefs.view, prefs: () => structuredClone(prefs), stats: () => stats, title, tile, mark, runOf, canRestart, restart, nowText: item => nowText(item, runOf(item)), toolText, needEntries, needParts, needAct: (name, entry, button) => needActs[name](entry, button), groups: items => projectGroups(items, true), diffOf, broadcast, focusFind: () => { find.focus(); find.select(); } };
+    showTodos: folder => { todoOpen.add(projectKey(folder)); tasksSidebar(); }, render, setView, view: () => prefs.view, prefs: () => structuredClone(prefs), stats: () => stats, title, tile, mark, runOf, canRestart, restart, nowText: item => nowText(item, runOf(item)), toolText, needEntries, putOff: () => putOff, bringBack: () => { laterMarks.clear(); redrawNeeds(); }, needParts, needAct: (name, entry, button) => needActs[name](entry, button), groups: items => projectGroups(items, true), diffOf, broadcast, focusFind: () => { find.focus(); find.select(); } };
 }

@@ -1,5 +1,6 @@
 // Claude가 고르기 질문(AskUserQuestion)을 띄우면 훅은 '승인 필요'라고 알린다. 승인 단추(Enter)를 켜면 첫 항목이 골라지므로 질문으로 보여야 한다.
 // 실제 훅 스크립트 + 지어낸 Claude 대화 기록으로 본다. 이어서 온 명령 승인에는 단추가 다시 나온다.
+// 관제에서는 항목 단추로 바로 답하고(터미널에 그 질문이 보일 때만), 10분 미룰 수 있다(E-2).
 module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, path, fs, profile }) => {
   const q = JSON.stringify, id = q(fixtures[1].id), cwd = fixtures[1].cwd, runId = '7c6b5a4d-3e2f-4a1b-9c8d-0e1f2a3b4c5e';
   const hook = path.join(__dirname, '..', '..', 'agent-hook.ps1');
@@ -39,6 +40,23 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, path
     assert.deepEqual([asked.waitKind, asked.detail, asked.name, asked.buttons], ['question', null, '입력 대기', []], q(asked));
     await shot('9f-question-wait');
 
+    // 관제: 질문과 항목이 보인다. 터미널에 그 질문이 없으면 보내지 않고, 보이면 그 번호 하나만 보낸다.
+    await evaluate("hermitControl.open({ view: 'flow' }); 0");
+    const card = `[...document.querySelectorAll('.ct-need')].find(node => node.textContent.includes('어느 색으로'))`, press = decision => evaluate(`${card}.querySelector('[data-decision="${decision}"]').click(); 0`);
+    const typed = () => evaluate(`(() => { const b = ${pane}.terminal.buffer.active; return b.getLine(b.baseY + b.cursorY).translateToString(true).replace(/^❯/, '').trim(); })()`); // 프롬프트에 친 글자. 셸이 뒤에 지난 명령을 흐리게 제안할 수 있다
+    await waitFor(() => evaluate(`${card}?.querySelectorAll('[data-decision^=choice-]').length === 2`), 'choices in control');
+    assert.deepEqual(await evaluate(`[...${card}.querySelectorAll('.ct-need-acts button')].map(b => b.textContent)`), ['파랑', '초록', '이동', '10분 뒤에']);
+    assert.equal(await evaluate(`Boolean([...document.querySelectorAll('.sn-need-row')].find(node => node.textContent.includes('어느 색으로'))?.querySelector('[data-decision=choice-2]'))`), true, '왼쪽 목록에도 같은 단추가 있다');
+    await shot('9f-question-control');
+    await press('choice-2');
+    await sleep(400);
+    assert.equal(await typed(), '', '터미널에 질문이 없으면 보내지 않는다');
+    await evaluate(`new Promise(ok => ${pane}.terminal.write(${q('\x1b7\r\n  어느 색으로 할까요?\r\n  ❯ 1. 파랑\r\n    2. 초록\r\n    3. Type something else\x1b8')}, ok)).then(() => true)`);
+    await press('choice-2');
+    await waitFor(async () => (await typed()).startsWith('2'), 'choice sent');
+    await evaluate(`api.input(${pane}.id, String.fromCharCode(27)).then(() => true)`);
+    await evaluate('hermitControl.close(); 0');
+
     // 사용자가 Enter나 숫자 키로 답하면 '작업 중'이 되고, 그때부터 기록을 다시 읽는다.
     await evaluate(`api.runReport({ kind: 'turn-start', paneId: ${pane}.id, runId: '${runId}', source: 'input' }).then(() => true)`);
     await waitFor(async () => (await view()).status === 'working', 'answered');
@@ -51,7 +69,25 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fixtures, path
     assert.equal(allow.name, '승인 대기');
     assert.equal(allow.buttons.length, 2, '명령 승인에는 단추가 있다: ' + q(allow));
     await shot('9f-question-then-approval');
+
+    // 미루기: 답할 것과 왼쪽 목록에서 빠지고 개수가 남는다. 작업의 상태는 그대로다. 때가 되면 돌아온다.
+    await evaluate("hermitControl.open({ view: 'flow' }); 0");
+    const mine = () => evaluate(`(() => { const item = paneItem(${pane}), has = list => list.some(entry => entry.item?.id === item.id); return [has(hermitSidePanel.needEntries(terminalItems())), has(hermitSidePanel.putOff()), item.state, Boolean(document.querySelector('.ct-later'))]; })()`);
+    const later = `[...document.querySelectorAll('.ct-need')].find(node => node.dataset.key.includes('${runId}'))?.querySelector('[data-act=need-later]')`;
+    await waitFor(() => evaluate(`Boolean(${later})`), 'later button');
+    await evaluate(`(() => { const real = window.setTimeout; window.__later = null; window.setTimeout = (run, ms, ...rest) => (ms === 600000 ? (window.__later = run, 0) : real(run, ms, ...rest)); window.__realTimeout = real; ${later}.click(); return true; })()`);
+    await waitFor(async () => q(await mine()) === q([false, true, 'waiting', true]), 'put off');
+    await shot('9f-question-later');
+    await evaluate("document.querySelector('.ct-later').click(); 0");
+    await waitFor(async () => q(await mine()) === q([true, false, 'waiting', false]), 'brought back');
+    await waitFor(() => evaluate(`Boolean(${later})`), 'later button again');
+    await evaluate(`${later}.click(); 0`);
+    await waitFor(async () => (await mine())[1], 'put off again');
+    await evaluate('__later(); 0');
+    await waitFor(async () => q(await mine()) === q([true, false, 'waiting', false]), 'back in time');
+    assert.equal(await evaluate("hermitNotices.list().some(notice => notice.text.startsWith('미룬 일이 아직 기다립니다'))"), true);
   } finally {
+    await evaluate('window.__realTimeout && (window.setTimeout = window.__realTimeout); hermitSidePanel.bringBack(); hermitControl.close(); 0').catch(() => {});
     await mark('returned;claude;0;' + runId).catch(() => {});
     await evaluate(`(() => { const p = ${pane}, s = ${q(saved)}; p.agentState = s.agentState; p.agentName = s.agentName; return true; })()`).catch(() => {});
     fs.rmSync(file, { force: true });

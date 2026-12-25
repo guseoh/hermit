@@ -25,7 +25,7 @@ module.exports = ({ handle, send, app, sessionBus, getRuns = () => null, readerO
     closeFileWatch(entry);
     try {
       entry.watchedFile = file;
-      entry.watcher = fs.watch(file, () => {
+      const readSoon = () => {
         // 쉬지 않고 쓰는 동안에도 1초마다 읽는다(마지막 변경 뒤 1초로 미루면 긴 작업 내내 화면이 멈춰 있다).
         if (entry.timer) return;
         entry.timer = setTimeout(() => {
@@ -33,8 +33,10 @@ module.exports = ({ handle, send, app, sessionBus, getRuns = () => null, readerO
           refresh(key).catch(() => {});
         }, 1000);
         entry.timer.unref?.();
-      });
+      };
+      entry.watcher = fs.watch(file, readSoon);
       entry.watcher.on('error', () => closeFileWatch(entry));
+      readSoon(); // 방금 읽은 뒤 감시를 걸기 전에 적힌 줄은 알림이 오지 않는다
     } catch {
       closeFileWatch(entry);
     }

@@ -1,7 +1,7 @@
-// 권한 요청에 답하는 단추 하나. 패널 머리·왼쪽 상자·관제·엿보기·실행 탭이 함께 쓴다.
+// 권한 요청과 고르기 질문에 답하는 단추. 패널 머리·왼쪽 상자·관제·엿보기·실행 탭이 함께 쓴다.
 // 알림 종류(waitKind)와 세대(waitSeq)를 누르는 순간에 다시 확인해, 끝난 요청에 키가 새지 않게 한다.
 import { openApprovalDetail, requestOf } from './approval-detail.mjs';
-import { approvalActions, canSendApproval, createApprovalGuard } from '../core/approval-rules.mjs';
+import { approvalActions, canSendApproval, choiceOnScreen, createApprovalGuard } from '../core/approval-rules.mjs';
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const approvalGuard = createApprovalGuard();
@@ -11,7 +11,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return liveRuns.get(pane.runId) ?? null;
   }
 
-  async function sendDecision(item, seq, label, expectedWaitSeq, keys, btnEl = null) {
+  async function sendDecision(item, seq, label, expectedWaitSeq, keys, btnEl = null, waitKind = 'permission') {
     const pane = item?.pane;
     if (!pane?.running) return false;
     const latestRun = currentRunFor(pane);
@@ -31,6 +31,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       expectedRequestId: latestRun?.requestId || null,
       confidence: item.confidence || null,
       source: item.evidenceSource || null,
+      waitKind,
       keys
     }, () => api.input(pane.id, seq));
     if (!outcome.ok) {
@@ -122,5 +123,23 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return nextButtons(buttons, item, shown);
   }
 
-  window.hermitApprovals = { currentRunFor, sendDecision, directApprovalAllowed, decisionButtons, detailFor };
+  // Claude의 고르기 질문: 항목마다 단추 하나, 누르면 그 번호를 보낸다(E-2). 여러 질문이나 여러 개를 고르는 질문은 항목이 비어 있어 단추가 없다.
+  function choiceButtons(item, { onSent } = {}) {
+    const pane = item?.pane, run = currentRunFor(pane), waitSeq = run?.waitSeq ?? 0;
+    const ask = run?.tools?.findLast(tool => !tool.done)?.ask;
+    if (!pane?.running || !ask?.options.length) return [];
+    if (!canSendApproval({ run, expectedWaitSeq: waitSeq, waitKind: 'question', confidence: item.confidence || null, source: item.evidenceSource || null }).ok) return [];
+    return ask.options.map(({ label, hint }, i) => {
+      const btn = button(label, async () => {
+        const buffer = pane.terminal?.buffer.active;
+        if (!buffer || !choiceOnScreen(readTerminalRows(buffer, buffer.baseY, pane.terminal.rows), ask)) return toast('터미널에 이 질문이 보이지 않아 보내지 않았습니다. 이동해서 답하세요.', { kind: 'warn', timeout: 4000 });
+        if (await sendDecision(item, String(i + 1), label, waitSeq, undefined, btn, 'question')) onSent?.(label);
+      });
+      btn.title = [label, hint].filter(Boolean).join('\n');
+      btn.dataset.decision = 'choice-' + (i + 1);
+      return btn;
+    });
+  }
+
+  window.hermitApprovals = { currentRunFor, sendDecision, directApprovalAllowed, decisionButtons, choiceButtons, detailFor };
 }
