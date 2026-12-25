@@ -18,6 +18,7 @@ const protocol = require('./protocol.cjs');
 const { createOutputBuffer } = require('./output-buffer.cjs');
 const { createRuntime } = require('../execution-runtime.cjs');
 const { createPtyPump } = require('../pty-pump.cjs');
+const { openPty } = require('../pty-start.cjs');
 const { createProgramStatus } = require('../program-status.cjs');
 const { createControlStore } = require('../control-store.cjs');
 const launch = require('../terminal-launch.cjs');
@@ -102,6 +103,7 @@ function createService({
   const leases = protocol.createLeases({ now });
   const replay = protocol.createReplayCache({ now });
   const ptys = new Map();
+  const starting = new Map(); // 시작을 기다리는 터미널: id → { cancelled }
   const connections = new Set();
   const hookQueue = [];
   let recovered = [];
@@ -299,17 +301,27 @@ function createService({
   }
 
   // ── PTY ──
-  function spawnPty({ id, file, args = [], cwd, cols = 80, rows = 24, env = {}, meta = null }) {
+  async function spawnPty({ id, file, args = [], cwd, cols = 80, rows = 24, env = {}, meta = null }) {
     if (typeof id !== 'string' || !idPattern.test(id)) throw Object.assign(Error('잘못된 실행 ID'), { code: 'invalid' });
-    if (ptys.has(id)) throw Object.assign(Error('이미 실행 중'), { code: 'duplicate' });
+    if (ptys.has(id) || starting.has(id)) throw Object.assign(Error('이미 실행 중'), { code: 'duplicate' });
     if (typeof file !== 'string' || !file || !Array.isArray(args) || args.some(a => typeof a !== 'string')) throw Object.assign(Error('잘못된 실행 명령'), { code: 'invalid' });
     const size = (v, d) => Number.isInteger(v) && v > 0 && v < 1000 ? v : d;
     const lease = runtime.reserve('pty', id, cwd);
-    let session;
+    const start = { cancelled: false };
+    starting.set(id, start);
+    let opened;
     try {
       const hookEnv = hooks ? hooks.env(id) : {};
-      session = ptyFactory(file, args, { cwd, cols: size(cols, 80), rows: size(rows, 24), name: 'xterm-256color', env: { ...process.env, ...env, ...hookEnv } });
+      opened = await openPty(() => ptyFactory(file, args, { cwd, cols: size(cols, 80), rows: size(rows, 24), name: 'xterm-256color', env: { ...process.env, ...env, ...hookEnv } }));
     } catch (e) { lease.finish('failed'); throw Object.assign(Error(e.message), { code: 'failed' }); }
+    finally { starting.delete(id); idleSince = now(); }
+    const { session } = opened;
+    // 시작하는 사이에 모두 끝내라고 했거나 서비스가 끝난다. 이미 뜬 프로세스이므로 'failed'(다시 띄워도 됨)로 답하지 않는다.
+    if (start.cancelled || stopped) {
+      try { session.kill(); } catch {}
+      lease.finish('cancelled');
+      throw Object.assign(Error('시작하는 사이에 끝냈습니다.'), { code: 'not-ready' });
+    }
     const pty = { id, session, lease, pid: session.pid, cwd, cols: size(cols, 80), rows: size(rows, 24), meta: meta && typeof meta === 'object' ? JSON.parse(JSON.stringify(meta)) : null, startedAt: now() };
     pty.program = createProgramStatus({ write: text => session.write(text), now,
       onState: ({ state, kind, app, at }) => broadcast('program', { id, state, kind, app, at }, sub => sub.executions) });
@@ -320,14 +332,13 @@ function createService({
       interrupt: () => session.write('\x03'),
       cancel: () => { if (!lease.beginStop()) return; try { session.kill(); } catch {} }
     });
-    session.onData(data => { if (!lease.current() || lease.stopping) return; pty.program.feed(data); pump.data(id, data); });
     // §5.6 증거(HEAD·변경 파일 지문). 비동기로 채워 체크포인트에 남긴다.
     // 다 모으기 전에 서비스가 죽으면 모름으로 남는다.
     if (evidence) {
       pty.evidence = { unknown: true };
       Promise.resolve(evidence(cwd)).then(value => { if (ptys.get(id) === pty) { pty.evidence = value; scheduleCheckpoint(); } }, e => log('evidence ' + e.message));
     }
-    session.onExit(({ exitCode } = {}) => {
+    opened.listen({ data: data => { if (!lease.current() || lease.stopping) return; pty.program.feed(data); pump.data(id, data); }, exit: ({ exitCode }) => {
       if (ptys.get(id) !== pty) return;
       pty.program.dispose();
       pump.detach(id);
@@ -341,7 +352,7 @@ function createService({
       setTimeout(() => { if (!ptys.has(id)) buffer.drop(id); }, 60000).unref?.();
       idleSince = now();
       scheduleCheckpoint();
-    });
+    } });
     scheduleCheckpoint();
     // 창이 만들지 않은 터미널(CLI가 연 것)도 붙은 창이 탭으로 받아들이고, CLI 사건 구독이 볼 수 있게 알린다.
     broadcast('spawn', describe(pty), sub => sub.executions);
@@ -398,7 +409,7 @@ function createService({
       }
       idleSince = now();
       return protocol.reply(id, { version, epoch: info.epoch, pid: info.pid, serviceVersion: appVersion, leaseMs: 30000,
-        features: ['pty', 'subscribe', 'hooks', 'leases', 'checkpoint', ...(chat ? ['chat'] : []), ...(linksFactory ? [protocol.LINKS] : []), ...(jobsHost ? ['jobs'] : []), ...(workflowEngine ? ['workflows'] : [])], recovered: recovered.length, hooksQueued: hookQueue.length,
+        features: ['pty', 'subscribe', 'hooks', 'leases', 'checkpoint', ...(chat ? ['chat'] : []), ...(linksFactory ? [protocol.LINKS, protocol.LINK_FORK] : []), ...(jobsHost ? ['jobs'] : []), ...(workflowEngine ? ['workflows'] : [])], recovered: recovered.length, hooksQueued: hookQueue.length,
         sameVersion: conn.clientVersion === appVersion });
     }
     const invalid = protocol.validate(message);
@@ -490,18 +501,16 @@ function createService({
           const args = launch.promptArgs({ launcher, promptScript: path.join(appDir, 'prompt.ps1'), hookSettingsFile: hooks?.settingsFile ?? null, agentArgs });
           const env = launch.terminalEnv({ id: ptyId, cwd: data.cwd, statusFile: path.join(root, 'status', 'connection.json'), base: {} });
           env.HERMIT_STATUS_DIR = statusDir;
-          try {
-            const described = spawnPty({ id: ptyId, file: shellExe ?? launch.defaultShell(), args, cwd: data.cwd, cols: data.cols, rows: data.rows, env,
-              meta: { launcher, initiator: conn.origin ?? conn.kind, historyId: null } });
-            return protocol.reply(id, described);
-          } catch (e) { return protocol.fail(id, e.code ?? 'failed', { message: e.message }); }
+          return spawnPty({ id: ptyId, file: shellExe ?? launch.defaultShell(), args, cwd: data.cwd, cols: data.cols, rows: data.rows, env,
+            meta: { launcher, initiator: conn.origin ?? conn.kind, historyId: null } }).then(described => protocol.reply(id, described), e => failed(id, e));
         }
         case 'pty-spawn': {
           if (conn.kind !== 'gui') return protocol.fail(id, 'cap-denied', { message: 'PTY는 창에서만 시작합니다.' });
           if (!protocol.sameProject(data.cwd, scope.project)) return protocol.fail(id, 'out-of-scope');
-          const described = spawnPty(data);
-          leases.claim(described.generation, conn.owner);
-          return protocol.reply(id, described);
+          return spawnPty(data).then(described => {
+            if (!conn.closed) leases.claim(described.generation, conn.owner); // 기다리는 사이 끊긴 연결이 입력을 붙들지 않게
+            return protocol.reply(id, described);
+          }, e => failed(id, e));
         }
         case 'pty-input':
         case 'pty-resize':
@@ -625,14 +634,15 @@ function createService({
         case 'shutdown': {
           if (conn.kind !== 'gui') return protocol.fail(id, 'cap-denied');
           if (data.mode === 'stop-all') {
-            const count = ptys.size;
+            const count = ptys.size + starting.size;
+            for (const start of starting.values()) start.cancelled = true;
             for (const pty of [...ptys.values()]) { try { runtime.command({ kind: 'pty', id: pty.id, generation: pty.lease.generation, op: 'cancel', args: [] }); } catch {} }
             for (const [chatId, entry] of chats) if (entry.active) { try { chat?.abort(chatId); } catch {} }
             links?.stopAll().catch(e => log('links ' + e.message));
             return protocol.reply(id, { stopping: count, chats: chatActive() });
           }
           if (data.mode === 'if-idle') {
-            if (ptys.size || chatActive() || (jobsHost && jobsHost.active()) || (workflowEngine && workflowEngine.hasActive())) return protocol.fail(id, 'busy', { message: '실행 중인 터미널·채팅·작업·워크플로가 있습니다.' });
+            if (ptys.size || starting.size || chatActive() || (jobsHost && jobsHost.active()) || (workflowEngine && workflowEngine.hasActive())) return protocol.fail(id, 'busy', { message: '실행 중인 터미널·채팅·작업·워크플로가 있습니다.' });
             setImmediate(() => stop('requested'));
             return protocol.reply(id, { stopping: 0 });
           }
@@ -649,10 +659,9 @@ function createService({
           return protocol.fail(id, 'unknown-op');
         }
       }
-    } catch (e) {
-      return protocol.fail(id, e.code && protocol.errors[e.code] ? e.code : 'failed', { message: String(e.message).slice(0, 200) });
-    }
+    } catch (e) { return failed(id, e); }
   }
+  const failed = (id, e) => protocol.fail(id, e.code && protocol.errors[e.code] ? e.code : 'failed', { message: String(e.message).slice(0, 200) });
 
   function replayTo(conn, sub, after) {
     if (sub.executions && hookQueue.length && conn.kind === 'gui') {
@@ -721,7 +730,7 @@ function createService({
         idleTimer = setInterval(() => {
           sweepChats();
           sweepTokens();
-          if (ptys.size || guiConnections().length || chatActive() || (jobsHost && jobsHost.active())) { idleSince = now(); return; }
+          if (ptys.size || starting.size || guiConnections().length || chatActive() || (jobsHost && jobsHost.active())) { idleSince = now(); return; }
           if (now() - idleSince >= idleMs) stop('idle');
         }, Math.min(1000, Math.max(50, idleMs / 4)));
         resolve(true);

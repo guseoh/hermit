@@ -24,6 +24,12 @@ test('읽은 것과 돌린 것은 한 줄로 접고, 고친 파일은 펼친다.
   assert.equal(new Set(pieces.map(p => p.key)).size, pieces.length);
 });
 
+test('지난 대화에서 답이 없는 요청은 빈 답으로 두지 않고 없다고 말한다', async () => {
+  const core = await load, state = core.foldAll(core.emptyConversation(1), [{ type: 'past', messageId: 'a', text: '첫 요청' }, { type: 'delta', messageId: 'b', text: '첫 답' }, { type: 'past', messageId: 'c', text: '하던 요청' }]);
+  assert.deepEqual([1, 2].map(n => core.turnPieces(state, n).map(p => [p.type, p.text, p.tone ?? null])), [[['text', '첫 답', null]], [['end', '이 요청의 답은 기록에 없습니다.', 'quiet']]]);
+  assert.deepEqual([core.turnRecord(state, 2).status, core.turnRecord(state, 2).assistantText], ['idle', '']);
+});
+
 test('접은 줄: 무엇을 몇 번 했는지와 걸린 시간. 답을 기다린 시간은 빼고, 도는 중이면 지금 하는 일을 말한다', async () => {
   const reads = [tool('a', 'read', { files: ['C:\\w\\a.ts'], endedAt: 0 }), tool('b', 'read', { files: ['C:\\w\\b.ts'] }), tool('c', 'read', { files: ['C:/w/A.ts'], at: 2000 }), tool('d', 'search', { title: "Search 'x'", at: 3000 })];
   const done = await build(reads);

@@ -1,6 +1,7 @@
 // 가짜 ACP v2 서버. 요청 글에 따라 다르게 움직인다. 받은 메시지는 FAKE_ACP_LOG에 한 줄씩 남긴다.
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');
+const { randomUUID } = require('node:crypto');
 const mode = process.env.FAKE_ACP_MODE ?? '';
 const log = line => { if (process.env.FAKE_ACP_LOG) fs.appendFileSync(process.env.FAKE_ACP_LOG, JSON.stringify(line) + '\n'); };
 const send = message => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
@@ -8,10 +9,11 @@ const update = (sessionId, body) => send({ method: 'session/update', params: { s
 const state = (sessionId, value, extra = {}) => { working[value === 'running' ? 'add' : 'delete'](sessionId); return update(sessionId, { sessionUpdate: 'state_update', state: value, background: [], ...extra }); };
 const say = (sessionId, text) => update(sessionId, { sessionUpdate: 'agent_message_chunk', messageId: 'm' + ++serial, content: { type: 'text', text } });
 const options = values => ['mode', 'model'].map(id => ({ configId: id, name: id, type: 'select', currentValue: values[id], options: ['read-only', 'agent', 'a', 'b'].map(value => ({ value, name: value })) }));
-const stubborn = new Set(), folders = new Map(), sessions = new Map(), waiting = new Map(), working = new Set(), after = new Map(); // after: 허락하면 이어서 할 일
+const stubborn = new Set(), asked = new Map(), forked = new Map(), folders = new Map(), // asked: 대화 → 마지막 요청의 글, forked: 복사본 → 복사할 때 답하지 못한 요청
+  sessions = new Map(), waiting = new Map(), working = new Set(), after = new Map(); // after: 허락하면 이어서 할 일
 let serial = 0, asks = 0, buffer = '';
 
-log({ start: process.pid, runAsNode: process.env.ELECTRON_RUN_AS_NODE ?? null, codex: process.env.CODEX_PATH ?? null, cwd: process.cwd(), cap: process.env.HERMIT_CAP ?? null });
+log({ start: process.pid, runAsNode: process.env.ELECTRON_RUN_AS_NODE ?? null, codex: process.env.CODEX_PATH ?? null, cwd: process.cwd(), cap: process.env.HERMIT_CAP ?? null, config: process.env.CODEX_CONFIG ?? null });
 if (mode === 'die-at-start') { process.stderr.write('설정 파일을 읽지 못했습니다\n'); process.exit(3); }
 if (mode === 'stubborn') { // 닫아도 끝나지 않고, 자식까지 둔 서버
   const child = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { stdio: 'ignore', windowsHide: true });
@@ -72,12 +74,23 @@ const TURNS = {
   모르는요청(id) { send({ id: 'x1', method: 'fs/read_text_file', params: { sessionId: id, path: 'a' } }); TURNS.답(id); }
 };
 const REPLY = {
-  initialize: () => ({ protocolVersion: mode === 'old' ? 1 : 2, info: { name: 'fake', version: '1' }, capabilities: { session: { prompt: { image: {} }, fork: {} } }, _meta: { steering: { supported: mode !== 'no-steer' } } }),
-  'session/new'({ cwd } = {}) { const id = 's' + process.pid + '-' + ++serial; folders.set(id, cwd); sessions.set(id, { mode: 'read-only', model: 'a' }); update(id, { sessionUpdate: 'session_info_update', title: '먼저 온 제목' }); return { sessionId: id, configOptions: options(sessions.get(id)) }; },
-  'session/resume'({ sessionId, replayFrom }) {
+  initialize: () => ({ protocolVersion: mode === 'old' ? 1 : 2, info: { name: 'fake', version: '1' }, capabilities: { session: { prompt: { image: {} }, ...(mode === 'no-fork' ? {} : { fork: {} }) } }, _meta: { steering: { supported: mode !== 'no-steer' } } }),
+  'session/new'({ cwd } = {}) { const id = randomUUID(); folders.set(id, cwd); sessions.set(id, { mode: 'read-only', model: 'a' }); update(id, { sessionUpdate: 'session_info_update', title: '먼저 온 제목' }); return { sessionId: id, configOptions: options(sessions.get(id)) }; },
+  'session/fork'({ sessionId, cwd }) { // 원래 대화는 건드리지 않는다. 하던 요청은 글만 담긴다
     if (sessionId === 'gone') throw Object.assign(Error('Session not found: gone'), { code: -32002 });
+    const id = randomUUID();
+    folders.set(id, cwd); sessions.set(id, { mode: 'read-only', model: 'a' });
+    if (working.has(sessionId) || [...waiting.values()].includes(sessionId)) forked.set(id, asked.get(sessionId));
+    return { sessionId: id, configOptions: options(sessions.get(id)) };
+  },
+  'session/resume'({ sessionId, cwd, replayFrom }) {
+    // 실패하면 서버가 내려가고 다음에는 새로 뜨므로 몇 번째인지는 기록에서 센다.
+    if (mode === 'read-fails-once' && fs.readFileSync(process.env.FAKE_ACP_LOG, 'utf8').split('"session/resume"').length === 2) throw Object.assign(Error('읽지 못함'), { code: -32603 });
+    folders.set(sessionId, cwd);
+    if (sessionId === 'gone') throw Object.assign(Error('Session not found: gone'), { code: -32002 });
+    if (sessionId === 'held') throw Object.assign(Error('Invalid request: This Codex session is in use by another Codex client'), { code: -32600, data: { reason: 'thread_active_writer' } });
     sessions.set(sessionId, { mode: 'read-only', model: 'a' });
-    if (replayFrom) { update(sessionId, { sessionUpdate: 'user_message_chunk', messageId: 'u1', content: { type: 'text', text: '지난 요청' } }); say(sessionId, '지난 답'); }
+    if (replayFrom) { update(sessionId, { sessionUpdate: 'user_message_chunk', messageId: 'u1', content: { type: 'text', text: '지난 요청' } }); say(sessionId, '지난 답'); if (forked.has(sessionId)) update(sessionId, { sessionUpdate: 'user_message_chunk', messageId: 'u2', content: { type: 'text', text: forked.get(sessionId) } }); }
     state(sessionId, 'idle');
     return { configOptions: options(sessions.get(sessionId)) };
   },
@@ -107,10 +120,11 @@ function receive(message) {
   if (method === 'session/prompt') {
     const text = params.prompt[0].text;
     if (text === '거부') return send({ id, error: { code: -32000, message: 'Authentication required' } });
+    asked.set(params.sessionId, text);
     state(params.sessionId, 'running'); send({ id, result: { messageId: 'u' + id } });
     return (TURNS[text] ?? TURNS.답)(params.sessionId);
   }
-  try { send({ id, result: REPLY[method](params) }); } catch (error) { send({ id, error: { code: error.code ?? -32603, message: error.message } }); }
+  try { send({ id, result: REPLY[method](params) }); } catch (error) { send({ id, error: { code: error.code ?? -32603, message: error.message, data: error.data } }); }
 }
 process.stdin.setEncoding('utf8').on('data', chunk => {
   buffer += chunk;

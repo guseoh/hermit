@@ -25,7 +25,7 @@ if (!['claude', 'codex', 'agy'].includes(tool)) { console.error('unknown tool');
 if (args.includes('--version') || args.includes('-v')) { console.log('9.9.9 (fake-' + tool + ')'); process.exit(0); }
 
 const sessionArg = name => { const index = args.indexOf(name); return index >= 0 ? args[index + 1] : undefined; };
-const session = tool === 'claude' ? (sessionArg('--session-id') ?? sessionArg('--resume')) : (args[0] === 'resume' ? args[1] : undefined);
+const session = tool === 'claude' ? (sessionArg('--session-id') ?? sessionArg('--resume')) : (args[0] === 'resume' ? args[1] : args.includes('fork') ? require('node:crypto').randomUUID() : undefined); // 복사하면 번호가 새로 정해진다
 
 function hook(event) {
   const name = process.env.WORKBENCH_HOOK_PIPE;

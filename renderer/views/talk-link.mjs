@@ -115,7 +115,7 @@ export function createTalk(chat, hooks) {
     if (place) await shut(); // 작업 폴더가 바뀌었다. 같은 대화를 새 폴더에서 다시 연다
     const known = turns.some(turn => turn.role !== 'system' && turn !== chat.currentTurn);
     try {
-      adopt(await call('talkOpen', { id: chatId, provider, cwd: chat.workCwd, session: chat.currentSessionId, known, executable: localStorage.getItem('agent-exe-' + provider) || undefined }));
+      adopt(await call('talkOpen', { id: chatId, provider, cwd: chat.workCwd, session: chat.currentSessionId, fork: chat.currentSessionId ? null : chat.forkedFrom, known, executable: localStorage.getItem('agent-exe-' + provider) || undefined }));
     } catch (error) {
       const live = error.code === 'BUSY' ? await call('talkSnapshot', chatId).catch(() => null) : null; // 창을 다시 켠 사이 서비스가 이미 가진 대화
       if (!live) throw error;
@@ -186,7 +186,7 @@ export function createTalk(chat, hooks) {
       if (live) { adopt(live); hooks.session(live.session); return; }
       const last = turns.findLast(turn => turn.role !== 'system');
       if (last?.status === 'streaming') { last.status = 'error'; last.errorMessage = '앱이 닫히는 사이 연결이 끊겨 결과를 모릅니다.'; chat.view.renderTurnDom(last); }
-      if (!turns.length && chat.currentSessionId) { await open(); about(await call('talkLoad', chatId)); }
+      if (!turns.length && (chat.currentSessionId || chat.forkedFrom)) { await open(); about(await call('talkLoad', chatId)); }
     })().catch(error => report(error));
     return ready;
   }
@@ -207,6 +207,8 @@ export function createTalk(chat, hooks) {
     /** 붙는 중이라 아직 CLI가 요청을 받지 않았다. */
     starting: () => sending,
     stopping: () => stopping,
+    /** 요청이 끝난 뒤에도 뒤에서 도는 일이 있는가. */
+    background: () => sync.state.background > 0,
     /** 답을 기다리는 중이면 그 상태. 아니면 null(채팅의 상태를 쓴다). */
     waiting() {
       const { state, ask } = now();

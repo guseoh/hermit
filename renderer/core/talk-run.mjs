@@ -2,7 +2,7 @@
 // 에이전트의 말, 에이전트가 돌린 시험, Hermit이 돌린 검사, 리뷰는 서로 다른 사실이라 줄을 나눈다. 모르는 것은 모른다고 적는다. DOM도 IPC도 없다.
 import { countText, isTestCommand, parseTestCounts } from './check-report.mjs';
 import { formatShortTokens } from './composer-rules.mjs';
-import { conversationState, endText, turnFiles } from './conversation-events.mjs';
+import { conversationState, endText, fold, turnFiles } from './conversation-events.mjs';
 import { formatStripContext } from './session-format.mjs';
 import { STATE_NAMES } from './state-names.mjs';
 import { CHANGED, diffRows, turnOf, unwrap } from './talk-model.mjs';
@@ -68,21 +68,34 @@ function testFact(state, n) {
 }
 
 const CHECK_MARK = { passed: 'done', failed: 'failed', running: 'working' };
-/**
- * 서로 다른 사실을 한 줄씩. check: checkState()의 결과, verification: 그 검사의 기록(없으면 null).
- * @param {Conversation} state @param {number} n @param {{ check: { state: string, label: string, detail?: string }, verification?: any }} seen @returns {Fact[]}
- */
-export function runFacts(state, n, seen) {
+/** @typedef {{ check: { state: string, label: string, detail?: string }, verification?: any }} Seen  check: checkState()의 결과, verification: 그 검사의 기록(없으면 null) */
+/** 서로 다른 사실을 한 줄씩. 앞의 둘은 연결이 알려 준 것이고 검사는 볼 때 다시 정한다. @param {{ report: Fact, tests: Fact | null }} record @param {Seen} seen @returns {Fact[]} */
+export function recordFacts({ report, tests }, seen) {
   const { check, verification = null } = seen;
   const about = verification?.profile ?? '';
-  return [reportFact(state, n), testFact(state, n),
+  return [report, tests,
     fact('check', '검사', CHECK_MARK[check.state] ?? 'idle', check.label, { about, detail: [verification?.command, check.detail, countText(verification?.counts)].filter(Boolean).join('\n') }),
     fact('review', '리뷰', 'idle', '기록 없음')].filter(one => one !== null);
 }
+/** @param {Conversation} state @param {number} n @param {Seen} seen */
+export const runFacts = (state, n, seen) => recordFacts({ report: reportFact(state, n), tests: testFact(state, n) }, seen);
 
 /** 대화가 차지한 컨텍스트. CLI가 알려 준 적이 없으면 null, 창의 크기를 모르면 비율 없이 토큰만. @param {Conversation} state */
 export function runContext(state) {
   const { used, size } = state.usage ?? {}, read = formatStripContext({ contextTokens: used, contextWindow: size });
   if (!read) return null;
   return { percent: read.pct, level: read.level, text: read.pct === null ? `토큰 ${formatShortTokens(used)} · 창의 크기는 모름` : `토큰 ${formatShortTokens(used)} / ${formatShortTokens(size)}` };
+}
+
+/** 요청 하나에서 연결이 알려 준 것 모두. 실행 탭은 이 모양을 그린다. @param {Conversation} state @param {number} n */
+export function runRecord(state, n) {
+  return { over: Boolean(turnOf(state, n)?.end), todo: runTodo(state, n), files: runFiles(state, n), report: reportFact(state, n), tests: testFact(state, n), context: runContext(state) };
+}
+/**
+ * 대화 저장본에 남길 기록(main/conversations.cjs가 같은 칸을 읽는다). CLI가 받지 않은 요청이면 null.
+ * 도는 중에 저장한 것을 다시 읽는 때는 연결이 없을 때뿐이라, 끊긴 것으로 적는다. @param {Conversation} state @param {number} n
+ */
+export function savedRun(state, n) {
+  const turn = turnOf(state, n);
+  return turn && runRecord(turn.end ? state : fold(state, { type: 'link', status: 'lost', at: turn.startedAt }), n);
 }

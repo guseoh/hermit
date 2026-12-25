@@ -21,7 +21,9 @@ function hookArgs(agent, { hookPipe = false, hookSettingsFile = null, statusDir 
   if (agent === 'agy') return studio ? ['--settings', path.join(statusDir, 'agy-settings.json')] : [];
   if (agent === 'claude') {
     if (!hookSettingsFile) return [];
-    let settings = studio ? path.join(statusDir, 'claude-settings.json') : hookSettingsFile;
+    let settings = hookSettingsFile;
+    // 상태줄을 쓰면 HTTP 훅이 든 짝 파일(agent-hooks.cjs statusSettingsFile)을, 없으면 상태줄 폴더의 명령 훅 파일을 쓴다.
+    if (studio) { const http = settings.replace(/\.json$/, '-status.json'); settings = fs.existsSync(http) ? http : path.join(statusDir, 'claude-settings.json'); }
     // 휠을 맞추는 터미널: 휠 가속을 끈 짝 파일(agent-hooks.cjs wheelSettingsFile)이 있으면 그것을 쓴다.
     const paired = settings.replace(/\.json$/, '-wheel.json');
     if (wheel === 'hermit' && fs.existsSync(paired)) settings = paired;
@@ -56,9 +58,10 @@ function launchArgs(agent, { model = null, effort = null, permission = null } = 
   return args;
 }
 
-// sessionId: 이어 열 대화. newSession이면 Claude가 그 ID로 새 대화를 연다(--session-id).
-function agentArgs(agent, { sessionId = null, newSession = false, ...options }) {
-  const resume = agents.resumeArgs(agent, sessionId);
+// sessionId: 이어 열 대화. newSession이면 Claude가 그 ID로 새 대화를 연다(--session-id). fork면 이어 열지 않고 복사해서 연다.
+function agentArgs(agent, { sessionId = null, newSession = false, fork = false, ...options }) {
+  const resume = fork ? agents.forkArgs(agent, sessionId) : agents.resumeArgs(agent, sessionId);
+  if (fork && !resume.length) throw new Error('이 대화는 터미널로 복사할 수 없습니다.'); // 빈 대화로 시작하지 않는다
   return [...hookArgs(agent, options), ...launchArgs(agent, options), ...(newSession && agent === 'claude' && resume.length ? ['--session-id', sessionId] : resume)];
 }
 

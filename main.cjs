@@ -3,6 +3,7 @@ const { script } = require('./paths.cjs');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const pty = require('node-pty');
+const { openPty } = require('./main/pty-start.cjs');
 
 const agents = require('./agents.js');
 const { randomUUID } = require('node:crypto');
@@ -711,6 +712,7 @@ app.whenReady().then(() => {
     agentHooks = createHookServer({
       directory: path.join(app.getPath('userData'), 'agent-hooks'),
       script: script('agent-hook.ps1'),
+      statusDir: path.join(app.getPath('userData'), 'cli-status'),
       isPane: id => sessions.has(id),
       onEvent: onAgentHook
     });
@@ -1037,7 +1039,7 @@ app.whenReady().then(() => {
     return choice.filePaths[0] ?? null;
   });
   // 터미널 실행. launcher: shell(Windows PowerShell 5.1)·pwsh·wsl·codex·claude·agy·claude-login.
-  // session: 작업 세션의 에이전트 대화 — { id } (Codex: codex resume <id>, Claude Code: 기록이 있으면 --resume <id>,
+  // session: 작업 세션의 에이전트 대화 — { id, fork } (fork면 그 대화를 복사해서 연다. Codex: codex resume <id>, Claude Code: 기록이 있으면 --resume <id>,
   // 없으면 --session-id <id>로 새 대화). 에이전트가 끝나도 PowerShell은 남는다(로그인 터미널만 끝낸다).
   handle('spawn', async (id, cwd, cols, rows, launcher = 'shell', executable, session, launchOptions, paneMeta) => {
     // 서비스 모드: 다시 켠 창이 이 터미널을 찾을 수 있게 탭 기록 ID·실행기를 함께 맡긴다.
@@ -1055,6 +1057,7 @@ app.whenReady().then(() => {
       const valid = typeof session === 'object' && typeof session.id === 'string' && agentSessionPattern.test(session.id) &&
         agents.canResume(launcher);
       if (!valid) throw new Error('유효한 에이전트 대화 ID가 필요합니다.');
+      if (session.fork === true && !agents.canFork(launcher)) throw new Error('이 CLI의 대화는 터미널로 복사할 수 없습니다.');
     }
     // 추가 프로필(PowerShell 7·WSL·Git Bash·cmd): main/shells.cjs가 찾은 실행 파일만 쓴다.
     // executable 자리는 WSL 배포판 이름이다. 기본 셸('shell')은 그대로 Windows PowerShell 5.1이다.
@@ -1095,7 +1098,7 @@ app.whenReady().then(() => {
     const agentArgs = terminalLaunch.agentArgs(launcher, { ...launch, hookPipe: !!agentHooks, hookSettingsFile: agentHooks?.settingsFile ?? null,
       statusDir: path.join(app.getPath('userData'), 'cli-status'), wheel: windowChrome.getAgentWheel?.() || 'hermit', scriptDir: path.dirname(script('prompt.ps1')),
       // Claude Code는 대화 기록이 있으면 --resume, 없으면 그 ID로 새 대화를 연다(--session-id).
-      sessionId: session?.id ?? null, newSession: session != null && launcher === 'claude' && !await sessionHelpers.claudeTranscriptExists(cwd, session.id) });
+      sessionId: session?.id ?? null, fork: session?.fork === true, newSession: session != null && launcher === 'claude' && !await sessionHelpers.claudeTranscriptExists(cwd, session.id) });
     // U4-B·U6-B 값은 서비스에도 남겨 다시 붙은 창이 시작 설정을 보인다.
     const agentMeta = { ...meta, launch };
     let directReason = null;
@@ -1124,7 +1127,7 @@ app.whenReady().then(() => {
   function markAgentTerminal(id) { const started = sessions.get(id); if (started) started.hermitAgent = true; }
   const agentLaunchValues = (launcher, options) => launchValues(launcher, options,
     () => agentCapabilities(launcher, { probe, shellExe, home: app.getPath('home'), cacheFile: path.join(app.getPath('userData'), 'agent-capabilities.json') }));
-  function startTerminal(id, file, args, { cwd, cols, rows }, extraEnv = {}, meta = null) {
+  async function startTerminal(id, file, args, { cwd, cols, rows }, extraEnv = {}, meta = null) {
     const term = 'xterm-256color';
     // 터미널 환경(HERMIT_ENV·HERMIT_PANE_ID·HERMIT_SPACE·HERMIT_STATUS_FILE…)은 main/terminal-launch.cjs와 같은 모양.
     const promptTheme = windowChrome.getPromptTheme?.() || 'sora';
@@ -1136,9 +1139,12 @@ app.whenReady().then(() => {
     env.HERMIT_STATUS_DIR = path.join(app.getPath('userData'), 'cli-status');
     if (serviceHost?.usable()) return startServiceTerminal(id, { file, args, cwd, cols, rows, env, meta });
     const lease = executionRuntime.reserve('pty', id, cwd);
-    let session;
+    let opened;
     try {
-      session = pty.spawn(file, args, { cwd, cols, rows, name: term, env });
+      opened = await openPty(() => pty.spawn(file, args, { cwd, cols, rows, name: term, env }));
+      const { session } = opened;
+      // 시작하는 사이에 창이 닫혔으면 받을 곳이 없다. 주인 없는 셸로 남기지 않는다.
+      if (!window) { session.kill(); throw new Error('창이 닫혀 터미널을 시작하지 않았습니다.'); }
       session.lease = lease;
       session.info = { cwd, meta };
       session.size = { cols, rows };
@@ -1149,22 +1155,28 @@ app.whenReady().then(() => {
           session.kill();
         }
       });
-    } catch (error) { lease.finish('failed'); throw Object.assign(error, { notStarted: !session }); }
+    } catch (error) { lease.finish('failed'); throw error; }
+    const { session } = opened;
     sessions.set(id, session);
     sessionTails.set(id, terminalReplay.createTail());
     updateSleepBlocker();
     // 상태 신호(OSC 7501)의 물음에는 묶어 보내기 전에 답한다. 사용자 입력으로 세지 않게 PTY에 바로 쓴다.
     session.program = createProgramStatus({ write: text => session.write(text), onState: record => runs?.signal(id, record) });
-    if (ptyPump) {
-      ptyPump.attach(id, session);
-      session.onData(data => { if (!lease.current() || lease.stopping) return; session.program.feed(data); appendSessionTail(id, data); ptyPump.data(id, data); });
-    } else session.onData(data => { if (!lease.current() || lease.stopping) return; session.program.feed(data); appendSessionTail(id, data); sendTerminal('terminal-data', id, data); });
-    session.onExit(({ exitCode }) => {
-      session.program.dispose();
-      if (sessions.get(id)!==session) return;
-      if (lease.stopping) return releaseTerminal(id,session,'cancelled',exitCode);
-      releaseTerminal(id,session,exitCode?'failed':'exited',exitCode);
-      window?.webContents.send('terminal-exit', id, exitCode);
+    ptyPump?.attach(id, session);
+    opened.listen({
+      data: data => {
+        if (!lease.current() || lease.stopping) return;
+        session.program.feed(data);
+        appendSessionTail(id, data);
+        if (ptyPump) ptyPump.data(id, data); else sendTerminal('terminal-data', id, data);
+      },
+      exit: ({ exitCode }) => {
+        session.program.dispose();
+        if (sessions.get(id)!==session) return;
+        if (lease.stopping) return releaseTerminal(id,session,'cancelled',exitCode);
+        releaseTerminal(id,session,exitCode?'failed':'exited',exitCode);
+        window?.webContents.send('terminal-exit', id, exitCode);
+      }
     });
   }
   // 서비스가 가진 PTY를 이 창의 세션처럼 다룬다(node-pty 세션과 같은 모양). 임대(lease)·상태 파이프·훅 경로는 그대로 쓴다.

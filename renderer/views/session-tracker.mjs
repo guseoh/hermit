@@ -221,6 +221,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       paneId: pane.id,
       provider,
       sessionId: run?.session || pane.session?.id || pane.tab?.task?.sessionId || pane.tab?.task?.threadId || null,
+      not: pane.forkedFrom ?? null, // 번호를 아직 모를 때 원래 대화의 기록을 제 것으로 읽지 않는다
       cwd: pane.promptDirectory || pane.cwd || pane.tab?.task?.cwd || '',
       startedAt: run?.startedAt ?? null,
       active: state === 'working',

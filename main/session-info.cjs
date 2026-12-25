@@ -176,13 +176,13 @@ function applyCodexLine(acc, text) {
 function createSessionInfoReader({ claudeDir = undefined, codexHome = undefined, chunkSize = DEFAULT_CHUNK_SIZE } = {}) {
   const cache = new Map(); // file -> { size, mtimeMs, offset, acc }
 
-  async function resolveFile({ provider, sessionId, cwd, startedAt }) {
+  async function resolveFile({ provider, sessionId, not, cwd, startedAt }) {
     const hasExactId = typeof sessionId === 'string' && UUID_RE.test(sessionId);
     let file = null;
     if (provider === 'claude') {
       file = await findClaudeTranscript(cwd, hasExactId ? sessionId : null, claudeDir);
     } else if (provider === 'codex') {
-      file = await findCodexTranscript(cwd, hasExactId ? sessionId : null, codexHome);
+      file = await findCodexTranscript(cwd, hasExactId ? sessionId : null, codexHome, undefined, not);
     } else {
       return null;
     }
@@ -203,9 +203,10 @@ function createSessionInfoReader({ claudeDir = undefined, codexHome = undefined,
     return { file, stat, sessionId: inferredId, sessionGuess };
   }
 
-  async function read({ provider = undefined, sessionId = null, cwd = '', startedAt = null } = {}) {
+  /** not: 이 번호의 기록은 고르지 않는다(복사해 온 원래 대화). */
+  async function read({ provider = undefined, sessionId = null, not = null, cwd = '', startedAt = null } = {}) {
     if (provider !== 'claude' && provider !== 'codex') return null;
-    const found = await resolveFile({ provider, sessionId, cwd, startedAt });
+    const found = await resolveFile({ provider, sessionId, not, cwd, startedAt });
     if (!found) return null;
     const { file, stat, sessionId: resolvedId, sessionGuess } = found;
 

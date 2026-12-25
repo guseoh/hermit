@@ -444,9 +444,9 @@ function draw(force = false) {
     const control = window.hermitAgentChat?.activeChats.get(chat.chatId), run = mode === 'execution' ? talkRun(control) : null;
     if (run) {
       const check = JSON.stringify([key, run.n, run.check, run.verification?.runId]);
-      if (!force && previous === check && drawn === run.state) return;
+      if (!force && previous === check && drawn === run.source) return;
       previous = check;
-      drawn = run.state;
+      drawn = run.source;
       host.onclick = event => handleTalkRunAct(event, control);
       morphChildren(host, talkRunBoxes(run));
       return;

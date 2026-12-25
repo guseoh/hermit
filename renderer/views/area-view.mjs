@@ -2,6 +2,7 @@
 // 되돌아가는 길은 터미널을 남기고 새 채팅을 연 때, 두 탭이 모두 열려 있고 폴더가 같을 때만 있다.
 import { conversationOf, factsOf } from '../agents/session-sleep.mjs';
 import { closeBlock } from '../core/session-sleep.mjs';
+import { copyQuestion, moveWay } from '../core/move-rules.mjs';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const pairs = new WeakMap();
@@ -26,9 +27,25 @@ function resumableSessionId(tab, provider, cwd, pane = tab?.activePane) {
   return recorded && terminalFolderKey(recorded) !== terminalFolderKey(cwd) ? null : id;
 }
 
+const running = (pane, provider) => Boolean(pane.running && !pane.exited && window.hermitTerminalConfig?.runningAgent?.(pane) === provider);
+/** 이 대화를 지금 쓰고 있는 터미널. 에이전트가 끝나 셸만 남은 터미널은 주인이 아니다. */
+export function terminalOf(provider, id) {
+  return id ? [...panes.values()].find(pane => pane.tab && (running(pane, provider) || (!pane.exited && pane.shellStartPending && pane.launcher === provider)) && (conversationOf(pane) ?? pane.session?.id) === id) ?? null : null;
+}
+
+// 지금 끝내면 끊기거나 사라질 것. 상태를 모르는 것은 막지 않고 물음에 적는다.
+function paneBlock(pane) {
+  const facts = factsOf(pane);
+  return facts ? closeBlock({ ...facts, state: ['unconfirmed', 'failed'].includes(facts.state) ? 'idle' : facts.state }) : '터미널을 찾지 못했습니다';
+}
+// 터미널의 대화를 채팅으로 여는 길. 번호를 모르면 새 채팅이라 터미널이 무엇을 하든 상관없다.
+const wayToChat = (pane, provider, id) => moveWay({ id, block: id && running(pane, provider) ? paneBlock(pane) : null, canCopy: window.hermitAgentChat?.canCopy(provider) === true });
+
 export function chatChoice(tab) {
   if (paired(tab)) return { title: '연결된 채팅 보기', mode: 'paired' };
-  return resumableSessionId(tab, tabEffectiveLauncher(tab), folderOf(tab)) ? { title: '이 대화 이어 열기', mode: 'resume' } : { title: '이 폴더에서 새 채팅', mode: 'new' };
+  const provider = tabEffectiveLauncher(tab), id = resumableSessionId(tab, provider, folderOf(tab));
+  if (!id) return { title: '이 폴더에서 새 채팅', mode: 'new' };
+  return wayToChat(tab.activePane, provider, id).how === 'copy' ? { title: '이 대화 복사해서 열기', mode: 'copy' } : { title: '이 대화 이어 열기', mode: 'resume' };
 }
 
 export function openTerminalView(area) {
@@ -46,7 +63,8 @@ export function openChatView(area) {
 
 const opening = new WeakSet();
 /** 터미널의 대화를 채팅으로 연다. 메뉴와 전환 단추가 모두 이 함수를 쓴다.
- * 한 대화를 두 곳에서 쓰지 않게, 번호를 아는 대화는 터미널이 끝난 것을 확인한 뒤에만 연다. 번호를 모르면 새 채팅이고 터미널은 그대로다. */
+ * 한 대화를 두 곳에서 쓰지 않게, 번호를 아는 대화는 터미널이 끝난 것을 확인한 뒤에만 연다. 일하는 중이면 끝내지 않고 복사해서 연다.
+ * 번호를 모르면 새 채팅이고 터미널은 그대로다. */
 export async function openTerminalAsChat(pane, { close = id => api.closeConfirmed(id) } = {}) {
   const tab = pane?.tab, area = tab?.workArea;
   if (!area || opening.has(pane)) return null;
@@ -59,15 +77,14 @@ export async function openTerminalAsChat(pane, { close = id => api.closeConfirme
     const same = id && [...window.hermitAgentChat.activeChats.values()].find(chat => { const state = chat.getState(); return state.provider === provider && state.sessionId === id && chat.tab.workArea; });
     if (same) { activateWorkAreaTab(same.tab); return same.tab; }
 
-    const running = () => pane.running && !pane.exited && window.hermitTerminalConfig?.runningAgent?.(pane) === provider;
-    const owner = Boolean(id) && running();
+    const owner = Boolean(id) && running(pane, provider), way = wayToChat(pane, provider, id), copying = way.how === 'copy';
     const unsure = () => factsOf(pane)?.state === 'unconfirmed';
-    // 상태를 모르는 것은 막지 않고 물음에 적는다. 일하는 중인 것이 확인되면 열지 않는다.
-    const block = () => { const facts = factsOf(pane); return facts ? closeBlock({ ...facts, state: ['unconfirmed', 'failed'].includes(facts.state) ? 'idle' : facts.state }) : '터미널을 찾지 못했습니다'; };
     const refuse = why => { toast('채팅으로 열지 않았습니다 · ' + why, { kind: 'info', timeout: 4000, eventKey: 'chat-switch' }); return null; };
     const target = launcherName(provider, true) + ' · ' + cwd;
-    if (owner) {
-      if (block()) return refuse(block());
+    if (way.how === 'stop') return refuse(way.why);
+    if (copying) {
+      if (await window.confirmAction({ ...copyQuestion('채팅으로', '터미널은', way.why), target }) !== true) return null;
+    } else if (owner) {
       const ok = await window.confirmAction({
         title: '터미널을 닫고 채팅으로 이어 열까요?', target,
         result: `같은 대화(${id.slice(0, 8)}…)를 채팅에서 이어 갑니다. 한 대화를 두 곳에서 쓰지 않도록 터미널을 먼저 끝냅니다.`,
@@ -84,14 +101,18 @@ export async function openTerminalAsChat(pane, { close = id => api.closeConfirme
     }
     // 묻는 사이에 바뀌었으면 처음 답을 쓰지 않는다.
     if (!panes.has(pane.id) || tab.workArea !== area || folderOf(tab, pane) !== cwd || resumableSessionId(tab, provider, cwd, pane) !== id) return refuse('묻는 사이에 터미널이 바뀌었습니다');
+    const task = tab.task ?? null, order = area.tabOrder.indexOf(tab), setup = task ? { model: task.model ?? null, effort: task.effort ?? null } : {};
+    if (copying) { // 터미널은 그대로 둔다. 묻는 사이에 끝났어도 사용자가 고른 것은 복사다
+      const name = task?.name || tab.customName;
+      return window.openAgentChatTab({ provider, cwd, area, forkOf: id, ...(name ? { name: name + ' 복사본' } : {}), ...setup })?.tab ?? null;
+    }
     if (owner) {
-      if (running() && block()) return refuse(block());
+      if (running(pane, provider) && paneBlock(pane)) return refuse(paneBlock(pane));
       // 끝내는 동안 오는 종료 코드를 실패로 알리지 않는다. 끝난 것을 확인하지 못하면 되돌린다.
       pane.closingOnPurpose = true;
       if (await close(pane.id).catch(() => false) !== true) { pane.closingOnPurpose = false; return refuse('터미널이 끝난 것을 확인하지 못했습니다. 터미널을 그대로 둡니다'); }
     }
-    const task = tab.task ?? null, order = area.tabOrder.indexOf(tab);
-    const chat = window.openAgentChatTab({ provider, cwd, area, sessionId: id, ...(task ? { name: task.name, model: task.model ?? null, effort: task.effort ?? null } : {}) });
+    const chat = window.openAgentChatTab({ provider, cwd, area, sessionId: id, ...(task ? { name: task.name } : {}), ...setup });
     if (!chat?.tab) return null;
     if (owner) {
       if (task) await closeWorkTab(task, { confirm: false });

@@ -89,6 +89,8 @@ function stepsPiece(group, askOf, thinking) {
 }
 
 // ── 턴
+/** 지난 대화를 읽었는데 답이 없는 요청. 하던 중에 복사했거나 끝나기 전에 끊긴 것이다. */
+export const NO_ANSWER = '이 요청의 답은 기록에 없습니다.';
 const WHO = { user: '멈췄습니다.', denied: '거절해서 이 요청이 끝났습니다.', agent: '에이전트가 요청을 멈췄습니다.' };
 /** 요청이 어떻게 끝났는지. 잘 끝났거나 아직 도는 중이면 null. */
 function endPiece(turn) {
@@ -123,7 +125,7 @@ export function turnPieces(state, n) {
     else group.push({ item, index });
   });
   flush();
-  const end = endPiece(turn);
+  const end = endPiece(turn) ?? (!pieces.length && turn?.end?.reason === 'past' ? { type: 'end', key: 'end', refs: [turn.end], tone: 'quiet', text: NO_ANSWER } : null);
   return end ? [...pieces, end] : pieces;
 }
 

@@ -43,7 +43,11 @@ function global:WorkbenchHookArgs([string]$Agent, [object[]]$Arguments = @()) {
         if ($text.Count -and $global:WorkbenchClaudeCommands -contains $text[0]) { return }
         # 휠을 맞추는 터미널: 휠 가속을 끈 짝 파일(agent-hooks.cjs wheelSettingsFile)이 있으면 그것을 쓴다.
         $settings = $global:WorkbenchHookSettings
-        if ($studio) { $settings = Join-Path $env:HERMIT_STATUS_DIR 'claude-settings.json' }
+        # 상태줄을 쓰면 HTTP 훅이 든 짝 파일(agent-hooks.cjs statusSettingsFile)을, 없으면 상태줄 폴더의 명령 훅 파일을 쓴다.
+        if ($studio) {
+            $http = $settings -replace '\.json$', '-status.json'
+            $settings = if (Test-Path -LiteralPath $http) { $http } else { Join-Path $env:HERMIT_STATUS_DIR 'claude-settings.json' }
+        }
         if ($env:HERMIT_AGENT_WHEEL -ceq 'hermit') {
             $wheel = $settings -replace '\.json$', '-wheel.json'
             if (Test-Path -LiteralPath $wheel) { $settings = $wheel }

@@ -98,6 +98,7 @@ module.exports = ({ handle, send, app, sessionBus, getRuns = () => null, readerO
     const normalized = {
       provider: spec.provider,
       sessionId: typeof spec.sessionId === 'string' ? spec.sessionId : null,
+      not: typeof spec.not === 'string' ? spec.not : null,
       cwd: typeof spec.cwd === 'string' ? spec.cwd : '',
       startedAt: Number.isFinite(spec.startedAt) ? spec.startedAt : null,
       active: Boolean(spec.active),
