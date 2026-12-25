@@ -1,0 +1,444 @@
+// 채팅 탭의 연결: 턴을 보내고 사건을 받아 상태를 바꾸고, 대화를 저장하고 되살리고, 바깥(작업 상태·전달 기록·세션 추적)에 알린다.
+// 요소를 직접 만들거나 찾지 않는다. 화면은 chat.view(chat-tab-view.mjs)와 chat.input(chat-tab-input.mjs)에 시킨다.
+import { ownTitle } from '../core/chat-title.mjs';
+import { composePayload } from '../core/composer-queue.mjs';
+import { mergeMessageText } from '../core/chat-turn-text.mjs';
+import { pendingReportBlock, composeLeadPrompt, normalizeLead, wantsAutoFollowUp } from '../core/lead-chat.mjs';
+import { leadInstructions } from '../core/plan-fence.mjs';
+import { confirmFirstSend } from './provider-ui.mjs';
+
+export function normalizeIssueState(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const repoRaw = typeof raw.repo === 'string' ? raw.repo.trim() : (typeof raw.repository === 'string' ? raw.repository.trim() : '');
+  const number = Number(raw.number);
+  const url = typeof raw.url === 'string' ? raw.url.trim() : '';
+  const fetchedAt = Number(raw.fetchedAt);
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repoRaw) || repoRaw.split('/').some(part => part === '.' || part === '..') ||
+      !Number.isSafeInteger(number) || number < 1 || !Number.isFinite(fetchedAt)) return null;
+  const repo = repoRaw.toLowerCase();
+  if (url.toLowerCase() !== `https://github.com/${repo}/issues/${number}`) return null;
+  return { repo, number, url, fetchedAt };
+}
+
+export function createChatLink(chat) {
+  const { chatId, provider, providerLabel, external, createdAt, turns, queue } = chat;
+  let saveTimer = null;
+
+  function snapshotConversation() {
+    return {
+      version: 1,
+      id: chatId,
+      title: chat.conversationTitle(),
+      provider,
+      ...(chat.hermitTui ? { tui: true } : {}),
+      model: chat.selectedModel,
+      effort: chat.selectedEffort,
+      permission: chat.permissionMode,
+      cwd: chat.workCwd,
+      worktree: chat.useWorktree,
+      sessionId: chat.currentSessionId,
+      createdAt,
+      updatedAt: Date.now(),
+      ...(chat.leadState ? { lead: chat.leadState } : {}),
+      ...(chat.issueState ? { issue: chat.issueState } : {}),
+      turns: turns.map(t => ({
+        id: t.id,
+        userText: t.userText,
+        attachments: t.attachments,
+        at: t.startedAt ?? Date.now(),
+        delivery: t.delivery ?? null,
+        checkpoint: t.checkpoint,
+        assistantText: t.assistantText,
+        tools: t.tools,
+        usage: t.usage ?? null,
+        durationMs: t.durationMs ?? 0,
+        status: t.status,
+        ...(t.errorMessage ? { errorMessage: t.errorMessage } : {}),
+        ...(t.role === 'system' ? { role: 'system', report: t.report ?? '', forwarded: Boolean(t.forwarded), receiptRef: t.receiptRef ?? null } : {}),
+        ...(t.plan ? { plan: t.plan } : {})
+      }))
+    };
+  }
+
+  function saveConversationNow() {
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+    if (!api.conversationSave) return;
+    if (!turns.length && !chat.currentSessionId && !chat.issueState) return;
+    api.conversationSave(snapshotConversation()).catch(() => {});
+  }
+
+  function scheduleConversationSave() {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => { saveTimer = null; saveConversationNow(); }, 500);
+  }
+
+  function syncSessionWatch() {
+    window.hermitSessions?.watch?.({
+      chatId,
+      provider,
+      sessionId: chat.currentSessionId,
+      cwd: chat.workCwd,
+      startedAt: createdAt,
+      active: chat.streaming
+    });
+  }
+
+  // 작업 저장소에도 같은 사건을 보낸다(1C 관찰). 채팅에는 셸 시작 구간이 없어 시작 시각을 과거로 둔다.
+  const workId = 'chat:' + chatId;
+  const workSignal = event => window.hermitWork?.signal(workId, { source: 'hook', ...event });
+  function start() {
+    workSignal({ kind: 'process-start', provider, at: 1 });
+    workSignal({ kind: 'turn-idle', settled: true });
+  }
+
+  function setStreaming(on) {
+    chat.streaming = on;
+    if (on) workSignal({ kind: 'turn-start', at: turns.filter(t => t.role !== 'system').at(-1)?.startedAt });
+    else if (!unseenResult) workSignal({ kind: 'turn-idle', settled: true });
+    chat.view.setBusy(on);
+    chat.input.composerBar.sync();
+    notifyChatState();
+  }
+
+  // B10: 채팅도 터미널과 같은 상태(작업 중·승인 대기·완료·실패)로 사이드바·탭 기호·현황판·응답 필요에 보인다.
+  // 완료·실패는 그 탭을 보고 있지 않을 때만 '확인 안 함'으로 남기고, 탭을 열면(onShow) 지운다.
+  let unseenResult = null;
+  let resultAt = 0;
+  function chatStatus() {
+    const last = turns.filter(t => t.role !== 'system').at(-1);
+    if (chat.streaming) {
+      // 기다린 시간은 요청을 보낸 때가 아니라 승인을 물은 때부터 센다.
+      const asked = chat.view.waitingApproval();
+      if (asked) return { state: 'waiting', waitKind: 'approval', since: Number(asked.dataset.askedAt) || last?.startedAt || null };
+      return { state: 'working', since: last?.startedAt ?? null };
+    }
+    if (unseenResult) return { state: unseenResult, since: resultAt || null, unseen: true };
+    return { state: 'idle', since: resultAt || last?.startedAt || null };
+  }
+  function notifyChatState() {
+    window.scheduleTerminalList?.();
+    if (typeof window.refreshTabGlyphs === 'function') requestAnimationFrame(() => window.refreshTabGlyphs());
+  }
+  function markResult(kind) {
+    window.hermitDeliveries?.chatTurn(chatId, kind);
+    resultAt = Date.now();
+    const visible = !document.hidden && chat.tab.workArea?.current === chat.tab;
+    unseenResult = visible ? null : kind;
+    if (unseenResult) workSignal({ kind: kind === 'failed' ? 'turn-fail' : 'turn-done' });
+    notifyChatState();
+  }
+
+  async function dispatchTurn(rawText, turnAttachments) {
+    const payload = composePayload(rawText, turnAttachments);
+    if (!payload) return;
+    // worktree가 켜져 있고 아직 만들지 않았으면 다음 턴 전에 기존 worktree-setup 흐름으로 생성한다.
+    if (chat.useWorktree && !chat.worktreeCreated && chat.workCwd && api.taskWorktreeCreate) {
+      try {
+        const created = await api.taskWorktreeCreate(chat.workCwd, rawText.slice(0, 36) || chat.tab.name, chatId, chat.selectedBranch || undefined);
+        if (created?.directory) {
+          if (api.worktreeSetupApply) {
+            await api.worktreeSetupApply(chat.workCwd, created.directory, {}).catch(() => {});
+          }
+          chat.workCwd = created.directory;
+          chat.selectedBranch = created.branch || chat.selectedBranch;
+          chat.worktreeCreated = true;
+          chat.tab.cwd = chat.workCwd;
+          window.hermitWorkspaceContext?.sync(chat.tab.workArea);
+          chat.view.syncFolder();
+          chat.input.composerBar.sync();
+        }
+      } catch (err) {
+        toast('worktree를 만들지 못해 현재 폴더에서 이어갑니다: ' + (err?.message || err), { kind: 'warn', timeout: 3000 });
+      }
+    }
+    // U5-E 리드: 첫 턴이면 리드 지시를, 모델에 아직 넘기지 않은 스레드 결과가 있으면 그 블록을 앞에 붙인다.
+    let prompt = payload;
+    let forwardedTurns = [];
+    if (chat.leadState) {
+      const firstTurn = !chat.currentSessionId && !turns.some(t => t.role !== 'system');
+      const pending = pendingReportBlock(turns);
+      prompt = composeLeadPrompt({ payload, firstTurn, instructions: firstTurn ? leadInstructions(chat.view.planContext()) : '', reportBlock: pending.block });
+      forwardedTurns = pending.turns;
+    }
+    let checkpoint = null;
+    if (chat.workCwd && api.checkpointCreate) {
+      try { checkpoint = await api.checkpointCreate(chat.workCwd, chatId, rawText.slice(0, 60)); } catch {}
+    }
+    const turn = {
+      id: 't-' + (turns.length + 1),
+      userText: rawText,
+      attachments: [...turnAttachments],
+      checkpoint,
+      assistantText: '',
+      tools: [],
+      status: 'streaming',
+      startedAt: Date.now(),
+      durationMs: 0
+    };
+    const previousTurn = turns.at(-1);
+    turns.push(turn);
+    if (chat.tab.workArea) renderWorkArea(chat.tab.workArea); // 첫 요청이면 탭 이름이 바뀐다.
+    // 앞 턴의 "변경 보기 · 인계"는 마지막 답에만 두므로 앞 턴 하단 바를 다시 그린다.
+    if (previousTurn) chat.view.renderTurnDom(previousTurn);
+    chat.currentTurn = turn;
+    setStreaming(true);
+    window.hermitDeliveries?.chatTurn(chatId, 'accepted');
+    chat.view.flushTurnRender(turn, { forceScroll: true });
+    try {
+      const request = {
+        chatId,
+        provider,
+        cwd: chat.workCwd,
+        prompt,
+        sessionId: chat.currentSessionId,
+        permissionMode: chat.permissionMode,
+        model: chat.selectedModel,
+        effort: chat.selectedEffort,
+        executable: localStorage.getItem('agent-exe-' + provider) || undefined,
+        ...(chat.leadState ? { lead: { cliControl: chat.leadState.cliControl === true } } : {})
+      };
+      // T25 외부 공급자: 권한 모드·세션·모델은 쓰지 않고, 이 탭의 지난 대화를 기록으로 넘긴다(API는 Hermit이 기록을 보낸다).
+      if (external) Object.assign(request, { permissionMode: 'default', sessionId: null, model: null, effort: null, executable: undefined,
+        history: turns.filter(t => t !== turn && t.role !== 'system' && t.status === 'done').slice(-20)
+          .flatMap(t => [{ role: 'user', content: t.userText }, { role: 'assistant', content: t.assistantText || '' }]) });
+      let sent = await api.chatSend(request);
+      if (sent?.needsConfirm) {
+        const answer = await confirmFirstSend(sent.needsConfirm);
+        if (!answer.ok) throw new Error('보내지 않았습니다(처음 전송 확인에서 취소).');
+        await api.providerConfirm(provider, answer.skip);
+        sent = await api.chatSend(request);
+        if (sent?.needsConfirm) throw new Error('처음 전송 확인을 저장하지 못했습니다.');
+      }
+      for (const sent of forwardedTurns) { sent.forwarded = true; chat.view.renderTurnDom(sent); }
+      syncSessionWatch();
+      scheduleConversationSave();
+      return true;
+    } catch (error) {
+      turn.status = 'error';
+      turn.errorMessage = String(error?.message ?? error);
+      setStreaming(false);
+      chat.currentTurn = null;
+      chat.view.flushTurnRender(turn);
+      saveConversationNow();
+      return false;
+    }
+  }
+
+  function onEvent(ev) {
+    if (ev.type === 'resume') {
+      const last = turns.at(-1);
+      if (!last || last.status !== 'streaming' || chat.currentTurn) return;
+      last.assistantText = ev.trimmed ? '— 앞부분 출력 누락 —\n\n' : '';
+      last.tools = [];
+      last.sawDelta = false;
+      chat.currentTurn = last;
+      setStreaming(true);
+      chat.view.scheduleTurnRender(last);
+      return;
+    }
+    if (ev.type === 'session' && ev.sessionId) {
+      chat.currentSessionId = ev.sessionId; chat.sessionFolder = chat.workCwd;
+      chat.view.syncSessionPill();
+      syncSessionWatch();
+      scheduleConversationSave();
+      return;
+    }
+    if (ev.type === 'approval') {
+      const askedAt = Date.now();
+      const follow = chat.view.addApproval(ev, askedAt, allowed => { const sent = api.chatApprove(chatId, ev.requestId, allowed); workSignal({ kind: 'request-resolved', requestId: ev.requestId, resumeWorking: true }); queueMicrotask(notifyChatState); return sent; });
+      workSignal({ kind: 'turn-wait', waitKind: 'approval', requestId: ev.requestId, at: askedAt });
+      notifyChatState();
+      if (follow) chat.view.scrollToEnd();
+      return;
+    }
+    if (ev.type === 'approval-expired') {
+      chat.view.expireApproval(ev.requestId);
+      workSignal({ kind: 'request-resolved', requestId: ev.requestId, resumeWorking: true });
+      notifyChatState();
+      return;
+    }
+    const turn = chat.currentTurn;
+    if (!turn) return;
+    if (ev.type === 'delta') {
+      turn.assistantText += ev.text;
+      turn.sawDelta = true;
+      chat.view.scheduleTurnRender(turn);
+    } else if (ev.type === 'message-text') {
+      turn.assistantText = mergeMessageText(turn.assistantText, ev.text, turn.sawDelta);
+      chat.view.scheduleTurnRender(turn);
+    } else if (ev.type === 'tool-start') {
+      const existing = turn.tools.find(t => t.id === ev.id);
+      const parentId = typeof ev.parentId === 'string' && ev.parentId.trim()
+        ? ev.parentId.trim()
+        : (typeof ev.parentToolUseId === 'string' && ev.parentToolUseId.trim() ? ev.parentToolUseId.trim() : null);
+      if (existing) {
+        if (ev.input) existing.input = ev.input;
+        if (parentId) {
+          if (!existing.parentId && !existing.parentIds) existing.parentId = parentId;
+          else if (existing.parentId && existing.parentId !== parentId) {
+            existing.parentIds = [...new Set([existing.parentId, ...(existing.parentIds ?? []), parentId])];
+          }
+        }
+      } else {
+        turn.tools.push({
+          id: ev.id,
+          name: ev.name,
+          input: ev.input || '',
+          output: '',
+          done: false,
+          isError: false,
+          startedAt: Date.now(),
+          endedAt: null,
+          ...(parentId ? { parentId } : {})
+        });
+      }
+      chat.view.scheduleTurnRender(turn);
+    } else if (ev.type === 'tool-result') {
+      const existing = turn.tools.find(t => t.id === ev.id) ?? turn.tools.at(-1);
+      if (existing) {
+        existing.output = ev.output || '';
+        existing.isError = Boolean(ev.isError);
+        existing.done = true;
+        existing.endedAt = Date.now();
+      }
+      chat.view.scheduleTurnRender(turn);
+    } else if (ev.type === 'done') {
+      if (ev.sessionId) { chat.currentSessionId = ev.sessionId; chat.sessionFolder = chat.workCwd; chat.view.syncSessionPill(); }
+      if (!turn.assistantText && ev.resultText) turn.assistantText = ev.resultText;
+      turn.status = 'done';
+      turn.durationMs = ev.durationMs ?? (Date.now() - turn.startedAt);
+      markResult('done');
+      setStreaming(false);
+      chat.currentTurn = null;
+      chat.view.flushTurnRender(turn);
+      if (chat.leadState) chat.view.refreshPlanCards();
+      syncSessionWatch();
+      saveConversationNow();
+      chat.input.drainChatQueue();
+    } else if (ev.type === 'error') {
+      turn.status = 'error';
+      turn.errorMessage = ev.message || '실행 오류';
+      markResult('failed');
+      setStreaming(false);
+      chat.currentTurn = null;
+      queue.nextReady(chatId, 'failed');
+      chat.input.renderQueueBar();
+      chat.view.flushTurnRender(turn);
+      syncSessionWatch();
+      saveConversationNow();
+    } else if (ev.type === 'aborted') {
+      turn.status = 'aborted';
+      setStreaming(false);
+      chat.currentTurn = null;
+      chat.view.flushTurnRender(turn);
+      syncSessionWatch();
+      saveConversationNow();
+    }
+  }
+
+  // 이어받기 창(renderer/workspace/handoff.js)에 넘길 원본. 재료는 창이 열린 뒤에 모은다.
+  function handoffSource() {
+    return {
+      chat: { id: chatId, tab: chat.tab, inputs: handoffInputs }, task: null, pane: null, provider, cwd: chat.workCwd,
+      name: chat.conversationTitle(), area: chat.tab.workArea ?? workAreaFor()
+    };
+  }
+  async function handoffInputs() {
+    const userTurns = turns.filter(t => t.role !== 'system');
+    const recent = userTurns.slice(-3).map(t => `User: ${t.userText}\nAssistant: ${(t.assistantText || '').slice(0, 800)}`).join('\n\n');
+    let baseline = null;
+    const firstCp = userTurns[0]?.checkpoint;
+    if (firstCp?.ref && chat.workCwd && api.checkpointPreview) {
+      const preview = await api.checkpointPreview(chat.workCwd, chatId, firstCp.ref).catch(() => null);
+      if (preview) baseline = { sha: firstCp.commit || preview.tree || '', ref: firstCp.ref, files: [...new Set([...(preview.remove ?? []), ...(preview.added ?? []), ...(preview.restore ?? [])])].sort() };
+    }
+    const gitSnapshot = !baseline && chat.workCwd && api.gitStatus ? await api.gitStatus(chat.workCwd).catch(() => null) : null;
+    const rawModel = window.hermitSessions?.get?.(chatId)?.model || '';
+    return {
+      fromChat: true,
+      fromModel: rawModel && window.hermitAgents?.displayModel ? window.hermitAgents.displayModel(provider, rawModel, { resolved: window.hermitSessions?.resolveAlias?.(provider, rawModel) ?? null }) : '',
+      context: {
+        initialGoal: userTurns[0]?.userText ?? '',
+        recentUserMessages: userTurns.slice(1).map(t => t.userText).filter(Boolean),
+        lastAssistantSummary: [...userTurns].reverse().find(t => t.assistantText?.trim())?.assistantText ?? ''
+      },
+      baseline, gitSnapshot, recentTerminal: recent, terminalTitle: '최근 대화'
+    };
+  }
+
+  function addSystemTurn(turn, run) {
+    if (turns.some(t => t.id === turn.id)) return;
+    const previousTurn = turns.at(-1);
+    turns.push(turn);
+    if (previousTurn) chat.view.renderTurnDom(previousTurn);
+    chat.view.renderTurnDom(turn);
+    chat.view.refreshPlanCards();
+    scheduleConversationSave();
+    if (!wantsAutoFollowUp(chat.leadState, run)) return;
+    chat.leadState.autoSent = [...chat.leadState.autoSent, run.id].slice(-50);
+    const text = '스레드 결과를 보고 다음에 할 일을 판단해 주세요. 계획을 바꿔야 하면 hermit-plan 펜스 전체를 다시 내 주세요.';
+    if (chat.streaming) { queue.enqueue(chatId, { text, attachments: [] }); chat.input.renderQueueBar(); }
+    else dispatchTurn(text, []).catch(report);
+  }
+
+  // 저장된 대화를 다시 열었을 때 그 내용을 되살린다.
+  function restore(conversationId) {
+    if (!api.conversationLoad) return;
+    api.conversationLoad(conversationId).then(saved => {
+      if (!saved || !chat.isOpen()) return;
+      if (saved.sessionId) { chat.sessionFolder = saved.provider === provider ? saved.cwd : null; chat.currentSessionId = saved.sessionId; chat.view.syncSessionPill(); }
+      if (saved.permission) { chat.permissionMode = saved.permission; chat.input.permNote?.sync(); }
+      if (saved.lead) { chat.leadState = normalizeLead(saved.lead); chat.view.syncLeadUi(); }
+      if (saved.issue) { chat.issueState = normalizeIssueState(saved.issue); }
+      if (saved.model) chat.selectedModel = saved.model;
+      if (saved.effort) chat.selectedEffort = saved.effort;
+      if (saved.worktree !== undefined) chat.useWorktree = Boolean(saved.worktree);
+      if (saved.cwd) { chat.workCwd = saved.cwd; chat.tab.cwd = chat.workCwd; chat.view.syncFolder(); }
+      chat.ownName = ownTitle(saved.title, { label: providerLabel, turns: Array.isArray(saved.turns) ? saved.turns : [] }) || chat.ownName;
+      chat.input.composerBar.sync();
+      if (Array.isArray(saved.turns) && saved.turns.length && !turns.length) {
+        for (const t of saved.turns) {
+          const restoredTurn = {
+            ...t,
+            attachments: Array.isArray(t.attachments) ? t.attachments : [],
+            tools: Array.isArray(t.tools) ? t.tools : [],
+            startedAt: t.at ?? Date.now()
+          };
+          turns.push(restoredTurn);
+          chat.view.renderTurnDom(restoredTurn);
+        }
+        if (chat.leadState) chat.view.refreshPlanCards();
+      }
+      if (chat.tab.workArea) renderWorkArea(chat.tab.workArea);
+      notifyChatState();
+      syncSessionWatch();
+      resumeLiveTurn();
+    }).catch(() => {});
+  }
+
+  // T22: 실행 서비스에서 이 대화의 턴이 아직 돌거나 창이 꺼진 사이 끝났으면 그 턴을 처음부터 다시 받는다.
+  // 서비스가 꺼져 있거나 기록이 없으면 아무것도 하지 않는다(지금처럼 저장된 내용만 보인다).
+  // 재생은 맨 앞의 resume 사건(onEvent)에서 턴을 비우고 시작한다. 기록이 없으면 사건이 오지 않는다.
+  function resumeLiveTurn() {
+    const last = turns.at(-1);
+    if (!last || last.status !== 'streaming' || !api.chatReplay) return;
+    api.chatReplay(chatId).catch(() => {});
+  }
+
+  // 탭을 열어 결과를 봤다.
+  function seen() {
+    if (unseenResult) { unseenResult = null; workSignal({ kind: 'turn-idle', settled: true }); notifyChatState(); }
+  }
+
+  function close() {
+    if (chat.streaming) api.chatAbort?.(chatId).catch(() => {});
+    saveConversationNow();
+    window.hermitSessions?.unwatch?.(chatId);
+    if (chat.leadState) api.capForget?.(chatId).catch(() => {});
+    chat.forget();
+    window.hermitWork?.remove(workId);
+    notifyChatState();
+  }
+
+  return { start, restore, seen, close, dispatchTurn, onEvent, addSystemTurn, chatStatus, handoffSource, saveConversationNow, scheduleConversationSave };
+}

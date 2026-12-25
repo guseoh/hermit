@@ -93,18 +93,18 @@
 |`artifact-save`|invoke|artifactSave|main/ipc/artifacts.cjs|—|renderer/views/artifacts.mjs|
 |`attachment-save`|invoke|saveAttachment|main.cjs|—|renderer/core/pty-bridge.mjs, renderer/views/composer-bar.mjs, renderer/views/media-view.mjs|
 |`auto-update`|invoke|setAutoUpdate|main.cjs|—|renderer/workspace/menus.js|
-|`cap-forget`|invoke|capForget|main/ipc/cap.cjs|—|renderer/views/chat-tab.mjs|
+|`cap-forget`|invoke|capForget|main/ipc/cap.cjs|—|renderer/views/chat-tab-link.mjs|
 |`cap-pane-add`|invoke|capPaneAdd|main/ipc/cap.cjs|—|renderer/agents/dag-runner.mjs|
-|`chat-abort`|invoke|chatAbort|main/ipc/chat.cjs|—|renderer/views/chat-tab.mjs|
-|`chat-approve`|invoke|chatApprove|main/ipc/chat.cjs|—|renderer/views/chat-tab.mjs|
+|`chat-abort`|invoke|chatAbort|main/ipc/chat.cjs|—|renderer/views/chat-tab-input.mjs, renderer/views/chat-tab-link.mjs|
+|`chat-approve`|invoke|chatApprove|main/ipc/chat.cjs|—|renderer/views/chat-tab-link.mjs|
 |`chat-event`|event|onChatEvent|—|main.cjs|renderer/views/chat-tab.mjs|
 |`chat-live`|invoke|chatLive|main/ipc/chat.cjs|—|—|
-|`chat-replay`|invoke|chatReplay|main/ipc/chat.cjs|—|renderer/views/chat-tab.mjs|
-|`chat-send`|invoke|chatSend|main/ipc/chat.cjs|—|renderer/views/chat-tab.mjs|
+|`chat-replay`|invoke|chatReplay|main/ipc/chat.cjs|—|renderer/views/chat-tab-link.mjs|
+|`chat-send`|invoke|chatSend|main/ipc/chat.cjs|—|renderer/views/chat-tab-link.mjs|
 |`checkpoint-clear`|invoke|checkpointClear|main.cjs|—|renderer/workspace/layout.js|
-|`checkpoint-create`|invoke|checkpointCreate|main.cjs|—|renderer.js, renderer/agents/turns-queue.mjs, renderer/views/chat-tab.mjs, renderer/views/compare.mjs|
-|`checkpoint-preview`|invoke|checkpointPreview|main.cjs|—|renderer/agents/turns-queue.mjs, renderer/views/changes-session.mjs, renderer/views/chat-tab.mjs, renderer/workspace/handoff.js|
-|`checkpoint-restore`|invoke|checkpointRestore|main.cjs|—|renderer/agents/turns-queue.mjs, renderer/git/changes-extra.mjs, renderer/git/hunk-stage.mjs, renderer/views/chat-tab.mjs|
+|`checkpoint-create`|invoke|checkpointCreate|main.cjs|—|renderer.js, renderer/agents/turns-queue.mjs, renderer/views/chat-tab-link.mjs, renderer/views/compare.mjs|
+|`checkpoint-preview`|invoke|checkpointPreview|main.cjs|—|renderer/agents/turns-queue.mjs, renderer/views/changes-session.mjs, renderer/views/chat-tab-link.mjs, renderer/views/chat-tab-view.mjs 외 1|
+|`checkpoint-restore`|invoke|checkpointRestore|main.cjs|—|renderer/agents/turns-queue.mjs, renderer/git/changes-extra.mjs, renderer/git/hunk-stage.mjs, renderer/views/chat-tab-view.mjs|
 |`claude-help`|invoke|claudeHelp|main.cjs|—|renderer.js|
 |`claude-usage-scan`|invoke|claudeUsageScan|main/ipc/claude-usage.cjs|—|renderer/views/agent-usage.mjs|
 |`clipboard-read`|invoke|readClipboard|main.cjs|—|renderer/core/chat-bridge.mjs, renderer/core/terminal-config.mjs|
@@ -121,9 +121,9 @@
 |`control-token-revoke`|invoke|controlTokenRevoke|main.cjs|—|renderer/views/settings-hub.mjs|
 |`control-tokens`|invoke|controlTokens|main.cjs|—|renderer/views/settings-hub.mjs|
 |`conversation-delete`|invoke|conversationDelete|main/ipc/conversations.cjs|—|renderer/views/chat-tab.mjs, renderer/views/records.mjs|
-|`conversation-list`|invoke|conversationList|main/ipc/conversations.cjs|—|renderer/views/chat-tab.mjs, renderer/views/issue-list.mjs, renderer/views/records.mjs|
-|`conversation-load`|invoke|conversationLoad|main/ipc/conversations.cjs|—|renderer/views/chat-tab.mjs, renderer/views/dag-view.mjs, renderer/views/issue-list.mjs, renderer/views/pr-links.mjs|
-|`conversation-save`|invoke|conversationSave|main/ipc/conversations.cjs|—|renderer/views/chat-tab.mjs|
+|`conversation-list`|invoke|conversationList|main/ipc/conversations.cjs|—|renderer/views/chat-tab-view.mjs, renderer/views/chat-tab.mjs, renderer/views/issue-list.mjs, renderer/views/records.mjs|
+|`conversation-load`|invoke|conversationLoad|main/ipc/conversations.cjs|—|renderer/views/chat-tab-link.mjs, renderer/views/chat-tab.mjs, renderer/views/dag-view.mjs, renderer/views/issue-list.mjs 외 1|
+|`conversation-save`|invoke|conversationSave|main/ipc/conversations.cjs|—|renderer/views/chat-tab-link.mjs, renderer/views/chat-tab.mjs|
 |`copy`|invoke|copy|main.cjs|—|panels.js, renderer.js, renderer/core/chat-bridge.mjs, renderer/core/markdown.mjs 외 24|
 |`dag-fetch-pr-head`|invoke|dagFetchPrHead|main/ipc/dag.cjs|—|renderer/views/pr-links.mjs|
 |`dag-goal-artifacts`|invoke|dagGoalArtifacts|main/ipc/dag.cjs|—|renderer/agents/dag-runner.mjs|
@@ -187,7 +187,7 @@
 |`git-stash-list`|invoke|gitStashList|main/ipc/git-extra.cjs|—|renderer/git/changes-extra.mjs|
 |`git-stash-pop`|invoke|gitStashPop|main/ipc/git-extra.cjs|—|renderer/git/changes-extra.mjs|
 |`git-stash-push`|invoke|gitStashPush|main/ipc/git-extra.cjs|—|renderer/git/changes-extra.mjs, renderer/git/git-statusbar.mjs|
-|`git-status`|invoke|gitStatus|main.cjs|—|renderer/views/agents-board.mjs, renderer/views/chat-tab.mjs, renderer/views/compare.mjs, renderer/views/composer-bar.mjs 외 4|
+|`git-status`|invoke|gitStatus|main.cjs|—|renderer/views/agents-board.mjs, renderer/views/chat-tab-link.mjs, renderer/views/chat-tab-view.mjs, renderer/views/compare.mjs 외 5|
 |`git-undo-last-commit`|invoke|gitUndoLastCommit|main/ipc/git-extra.cjs|—|—|
 |`git-unstage`|invoke|gitUnstage|main.cjs|—|renderer/workspace/review.js|
 |`git-watch`|invoke|gitWatch|main.cjs|—|renderer/workspace/review.js|
@@ -245,7 +245,7 @@
 |`prompt-theme-set`|invoke|setPromptTheme|main/ipc/window-chrome.cjs|—|renderer/core/ricing.mjs|
 |`provider-catalog`|invoke|providerCatalog|main/ipc/providers.cjs|—|renderer/views/provider-ui.mjs|
 |`provider-check`|invoke|providerCheck|main/ipc/providers.cjs|—|renderer/views/provider-ui.mjs|
-|`provider-confirm`|invoke|providerConfirm|main/ipc/providers.cjs|—|renderer/views/chat-tab.mjs|
+|`provider-confirm`|invoke|providerConfirm|main/ipc/providers.cjs|—|renderer/views/chat-tab-link.mjs|
 |`provider-list`|invoke|providerList|main/ipc/providers.cjs|—|renderer/views/provider-ui.mjs|
 |`provider-pick-command`|invoke|providerPickCommand|main/ipc/providers.cjs|—|renderer/views/provider-ui.mjs|
 |`provider-remove`|invoke|providerRemove|main/ipc/providers.cjs|—|renderer/views/provider-ui.mjs|
@@ -309,7 +309,7 @@
 |`status-info`|invoke|statusInfo|main.cjs|—|renderer/views/settings-hub.mjs|
 |`status-snapshot`|send|statusSnapshot|main.cjs|—|renderer/workspace/sidebar-status.js|
 |`task-legacy-session`|invoke|taskLegacySession|main/ipc/sessions.cjs|—|renderer/workspace/sessions.js|
-|`task-worktree-create`|invoke|taskWorktreeCreate|main.cjs|—|renderer/views/chat-tab.mjs, renderer/workspace/handoff.js, renderer/workspace/sessions.js|
+|`task-worktree-create`|invoke|taskWorktreeCreate|main.cjs|—|renderer/views/chat-tab-link.mjs, renderer/workspace/handoff.js, renderer/workspace/sessions.js|
 |`task-worktree-remove`|invoke|taskWorktreeRemove|main.cjs|—|renderer/views/task-manager.mjs, renderer/workspace/layout.js|
 |`terminal-data`|event|onData|—|—|renderer.js|
 |`terminal-exit`|event|onExit|—|main.cjs|renderer.js|
@@ -347,7 +347,7 @@
 |`worktree-hooks-preremove`|invoke|worktreeHooksPreRemove|main/ipc/worktree-setup.cjs|—|renderer/git/worktree-table.mjs, renderer/views/worktree-setup.mjs|
 |`worktree-hooks-read`|invoke|worktreeHooksRead|main/ipc/worktree-setup.cjs|—|renderer/views/worktree-setup.mjs|
 |`worktree-readiness`|invoke|worktreeReadiness|main/ipc/review-scope.cjs|—|renderer/views/review-header.mjs, renderer/views/worktree-setup.mjs|
-|`worktree-setup-apply`|invoke|worktreeSetupApply|main/ipc/worktree-setup.cjs|—|renderer/views/chat-tab.mjs, renderer/views/worktree-setup.mjs|
+|`worktree-setup-apply`|invoke|worktreeSetupApply|main/ipc/worktree-setup.cjs|—|renderer/views/chat-tab-link.mjs, renderer/views/worktree-setup.mjs|
 |`worktree-setup-preview`|invoke|worktreeSetupPreview|main/ipc/worktree-setup.cjs|—|renderer/views/worktree-setup.mjs|
 
 ### 저장 키(localStorage) 80개
@@ -366,7 +366,7 @@
 |`hermit-changes-status-v1`|renderer/views/changes-tree.mjs|
 |`hermit-changes-tree-v1`|renderer/views/changes-tree.mjs|
 |`hermit-chat-permission-v1`|renderer/views/chat-permission.mjs|
-|`hermit-chat-queue-v1`|renderer/views/chat-tab.mjs|
+|`hermit-chat-queue-v1`|renderer/views/chat-tab-input.mjs|
 |`hermit-chat-v1`|renderer/core/chat-bridge.mjs|
 |`hermit-cli-colors-v1`|renderer/core/cli-colors.mjs|
 |`hermit-cli-presets-v1`|renderer/views/settings/cli-presets.mjs|
@@ -431,7 +431,7 @@
 |`workbench-last-terminal-layout-v1`|workbench-tools.js|
 |`workbench-markdown-notes-v1`|workbench-tools.js|
 |`workbench-review-notes-v1`|renderer/git/review-notes-panel.mjs|
-|`workbench-run-profiles-v1`|renderer/agents/dag-runner.mjs, renderer/agents/orchestrator.mjs, renderer/views/chat-tab.mjs, renderer/views/orchestration.mjs, workbench-tools.js|
+|`workbench-run-profiles-v1`|renderer/agents/dag-runner.mjs, renderer/agents/orchestrator.mjs, renderer/views/chat-tab-view.mjs, renderer/views/orchestration.mjs, workbench-tools.js|
 |`workbench-terminal-layouts-v1`|workbench-tools.js|
 |`workbench.notes-recent-v1`|workbench-tools.js|
 
