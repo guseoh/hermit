@@ -82,6 +82,26 @@ module.exports = async ({ evaluate, waitFor, assert, shot, fs, path, profile }) 
     await shot('talk-run-cut');
     assert.deepEqual(await evaluate(`[...${chat(id)}.tab.host.querySelectorAll('.talk-end')].map(node => node.innerText.trim()).at(-1)`), '연결이 끊겼습니다. 하던 일이 어디까지 됐는지 모릅니다.');
 
+    // 대화를 닫았다 다시 열어도 같은 말을 한다. 검사는 지금 코드와 다시 대조한다.
+    await register('unit', 'node -e "process.exit(0)"');
+    const kept = await open();
+    await say(kept, '고치기');
+    await waitFor(async () => /글자 고치기/.test(await box('todo') ?? ''), 'running to keep');
+    await evaluate(`${chat(kept)}.talk.steer('그만').then(() => 0)`);
+    await becomes('report', '끝났다고 함');
+    await press('run-check');
+    await becomes('check', '통과');
+    const seen = [await box('todo'), await box('run-files'), await box('facts'), await box('context')];
+    await evaluate(`closeTab(${chat(kept)}.tab, { confirm: false }).then(() => 0)`);
+    await waitFor(() => evaluate(`!${chat(kept)}`), 'chat closed');
+    await evaluate(`openAgentChatTab({ conversationId: ${q(kept)}, provider: 'codex', cwd: ${q(repo)} }); 0`);
+    await becomes('check', '통과');
+    assert.equal(await evaluate(`${chat(kept)}.turns.at(-1).talk ?? null`), null, '연결 없이 저장한 것을 보인다');
+    assert.deepEqual([await box('todo'), await box('run-files'), await box('facts'), await box('context')], seen);
+    fs.writeFileSync(note, '다시 연 뒤에 고친 글\n');
+    await becomes('check', '코드 변경됨');
+    await shot('talk-run-kept');
+
     // 등록한 검사가 없으면 돌릴 수 있는 것처럼 보이지 않고, 등록할 자리로 잇는다.
     await evaluate(`localStorage.removeItem(runProfilesKey); 0`);
     await say(await open(), '답');

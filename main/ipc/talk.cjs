@@ -16,7 +16,7 @@ module.exports = ({ handle, app, talk }) => {
     catch (error) { return { error: { code: String(error.code ?? 'failed'), message: String(error.message).slice(0, 300) } }; }
   };
   handle('talk-open', told(spec => talk.open({ id: String(spec.id), provider: String(spec.provider), cwd: text(spec.cwd, 500) ?? app.getPath('home'),
-    session: text(spec.session, 80) ?? null, known: spec.known === true, executable: text(spec.executable, 500), options: optionsOf(spec.options) })));
+    session: text(spec.session, 80) ?? null, fork: text(spec.fork, 80) ?? null, known: spec.known === true, executable: text(spec.executable, 500), options: optionsOf(spec.options) })));
   handle('talk-load', told(id => talk.load(id)));
   // 권한을 말하지 않은 요청은 보내지 않는다. CLI의 기본 모드가 사용자가 고른 것보다 넓을 수 있다.
   handle('talk-send', told((id, message, options) => {

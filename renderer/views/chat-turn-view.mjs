@@ -7,6 +7,7 @@ import { classifyToolStep, formatWorkBlockSummary, tailLines, deliveryStatusLabe
 import { formatShortTokens } from '../core/composer-rules.mjs';
 import { renderSystemTurn } from './plan-card.mjs';
 import { durationText } from '../core/time-format.mjs';
+import { NO_ANSWER } from '../core/talk-model.mjs';
 
 function editPreview(input) {
   if (typeof input !== 'string' || input.length > 64000) return null;
@@ -505,6 +506,7 @@ function drawAnswer(view, turn) {
     let placeholderText = '';
     if (turn.status === 'error') placeholderText = turn.errorMessage || '오류가 발생했습니다.';
     else if (turn.status === 'aborted') placeholderText = '(사용자가 응답 생성을 중단했습니다.)';
+    else if (turn.status === 'idle' && !turn.tools?.length) placeholderText = NO_ANSWER;
     if (placeholderText) {
       turn.mdHost.textContent = placeholderText;
       turn.mdCache = { keys: [], nodes: [], placeholder: true };

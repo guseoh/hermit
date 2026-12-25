@@ -8,6 +8,9 @@ const ADAPTER = path.join(__dirname, '..', '..', 'vendor', 'acp', 'codex-acp.mjs
 const HIDDEN = ['HERMIT_CAP', 'HERMIT_STATUS_FILE', 'HERMIT_PANE_ID', 'CODEX_WINDOWS_REGISTERED_CORE',
   'APP_SERVER_LOGS', 'CODEX_CONFIG', 'DEFAULT_AUTH_REQUEST', 'INITIAL_AGENT_MODE', 'MODEL_PROVIDER'];
 
+// 닫은 대화를 바로 내려놓게 한다. 그냥 두면 서버가 사는 동안 Codex의 쓰기 잠금이 남아, 같은 대화를 터미널에서 열 수 없다(0.180.0에서 확인).
+const CONFIG = JSON.stringify({ thread_unload_delay_secs: 0 });
+
 /** find: 설치된 codex의 자리를 찾는다(없으면 null). 사용자가 정한 자리가 있으면 그것을 받는다. */
 function codexProvider({ find, adapter = ADAPTER, env = process.env }) {
   return {
@@ -24,6 +27,7 @@ function codexProvider({ find, adapter = ADAPTER, env = process.env }) {
       /** @type {NodeJS.ProcessEnv} */
       const next = { ...env, ...(direct ? target.env : {}), CODEX_PATH: executable, HERMIT_ENV: '1', NO_COLOR: '1', NO_BROWSER: '1' };
       for (const key of [...HIDDEN, 'ELECTRON_RUN_AS_NODE']) delete next[key];
+      next.CODEX_CONFIG = CONFIG;
       if (process.versions.electron) next.ELECTRON_RUN_AS_NODE = '1';
       return { file: process.execPath, args: [path.join(__dirname, 'adapter-entry.cjs'), adapter], env: next };
     }

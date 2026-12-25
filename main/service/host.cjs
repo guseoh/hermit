@@ -237,7 +237,7 @@ function createServiceHost({
       } finally { replaying.delete(chatId); }
     },
     // 대화 연결(main/links/route.cjs가 쓴다). 붙거나 켜는 데 오래 걸릴 수 있어 시간 제한은 연결 쪽에 맡긴다. 서비스가 멈추면 하트비트가 끊는다.
-    async takesLinks() { const c = await ready(); return c.hello.features?.includes(protocol.LINKS) === true; },
+    async takesLinks(fork = false) { const { features = [] } = (await ready()).hello; return features.includes(protocol.LINKS) && (!fork || features.includes(protocol.LINK_FORK)); },
     async link(name, args, project) {
       const c = await ready();
       return c.request('link-' + name, { args }, { scope: { project }, timeout: 0 }).catch(e => { throw Object.assign(e, { code: e.original ?? e.code }); });

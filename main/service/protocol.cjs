@@ -8,6 +8,8 @@ const { randomUUID } = require('node:crypto');
 const PROTOCOLS = Object.freeze([2, 1]);
 // 대화 연결을 맡을 수 있다는 표시. v0.1.134~136의 서비스는 'links'라고 하지만 보내기 전에 권한을 맞추지 않으므로 맡기지 않는다.
 const LINKS = 'links-2';
+// 대화를 복사해서 열 줄 안다는 표시. 모르는 서비스(v0.1.137~138)는 fork를 버리고 빈 대화를 열므로 복사본을 맡기지 않는다.
+const LINK_FORK = 'links-fork';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // 명령 분류. 새 명령은 여기에 넣어야 받는다(분류 없는 명령은 unknown-op).
@@ -188,6 +190,6 @@ function lineReader(onLine, { maxLine = 1024 * 1024, onOverflow = () => {} } = {
 }
 
 module.exports = {
-  PROTOCOLS, LINKS, classes, classify, errors, error, exitCode, canonical, reply, fail, event, negotiate, projectKey, sameProject, validate,
+  PROTOCOLS, LINKS, LINK_FORK, classes, classify, errors, error, exitCode, canonical, reply, fail, event, negotiate, projectKey, sameProject, validate,
   createReplayCache, createLeases, lineReader, newId: randomUUID, uuid
 };

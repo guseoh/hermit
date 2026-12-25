@@ -42,7 +42,7 @@ test('열기만 해서는 아무 프로세스도 뜨지 않고, 보내면 떠서
   assert.deepEqual(state.items.map(i => [i.type, i.text]), [['user', '답'], ['agent', '네']]);
   assert.equal(state.title, '먼저 온 제목', '대화 번호를 알기 전에 온 메시지도 잃지 않는다');
   assert.deepEqual(registry.inspect().executions, []);
-  assert.match(view('a').session, /^s\d+-/);
+  assert.match(view('a').session, /^[0-9a-f-]{36}$/);
   assert.deepEqual(events.map(e => e.seq), events.map((e, i) => i + 1));
 });
 
@@ -338,7 +338,46 @@ test('지난 대화를 열면 글을 되살린다. 없는 대화면 새로 만�
   await links.send('a', '답'); await reach('a', 'done');
   open(links, 'b', { session: 'gone' });
   await assert.rejects(links.send('b', '답'), error => error.code === 'NO_SESSION');
+  // 밖에서 연 CLI가 붙잡고 있는 대화다. 무엇을 닫아야 하는지 말한다.
+  open(links, 'c', { session: 'held' });
+  await assert.rejects(links.send('c', '답'), error => error.code === 'IN_USE' && /다른 곳에서 열려 있/.test(error.message));
   assert.equal(sent('session/new').length, 0);
+});
+
+test('대화를 복사해서 연다. 원래 대화는 그대로 기다리고, 복사본은 지난 글을 읽고 제 번호로 이어 간다', async t => {
+  const { links, sent, reach, view } = await setup(t);
+  open(links, 'a');
+  await links.send('a', '묻기');
+  await reach('a', 'approval');
+  const source = view('a').session;
+  open(links, 'b', { fork: source });
+  const { session } = await links.load('b');
+  assert.ok(session && session !== source);
+  assert.deepEqual(view('b').state.items.map(item => [item.type, item.text]), [['user', '지난 요청'], ['agent', '지난 답'], ['user', '묻기']], '하던 요청의 글까지 담기고 답은 없다');
+  assert.equal(view('b').now.state, 'idle');
+  await links.send('b', '답', { mode: 'agent' });
+  await reach('b', 'done');
+  assert.deepEqual([view('a').now.state, view('a').session], ['approval', source]);
+  assert.deepEqual([sent('session/fork').map(line => line.params.sessionId), sent('session/prompt').map(line => line.params.sessionId)], [[source], [source, session]]);
+  await links.load('b');
+  assert.equal(sent('session/fork').length, 1, '이미 복사했다');
+});
+
+test('복사하지 못하면 빈 대화로 시작하지 않는다. 복사한 뒤에 읽지 못했으면 다시 복사하지 않는다', async t => {
+  const { links, sent, view } = await setup(t);
+  open(links, 'b', { fork: 'gone' });
+  await assert.rejects(links.send('b', '답'), error => error.code === 'NO_SESSION');
+  assert.deepEqual([sent('session/new').length, sent('session/prompt').length, view('b').session], [0, 0, null]);
+  const old = await setup(t, { mode: 'no-fork' });
+  open(old.links, 'b', { fork: 's1' });
+  await assert.rejects(old.links.load('b'), error => error.code === 'UNSUPPORTED');
+  assert.equal(old.sent('session/fork').length, 0);
+  const once = await setup(t, { mode: 'read-fails-once' });
+  open(once.links, 'b', { fork: 's1' });
+  await assert.rejects(once.links.load('b'));
+  const { session } = await once.links.load('b');
+  assert.deepEqual([once.sent('session/fork').length, once.sent('session/resume').map(line => line.params.sessionId)], [1, [session, session]]);
+  assert.equal(once.view('b').state.items.length, 2);
 });
 
 test('로그인이 필요하면 그렇게 알리고, 모르는 요청은 거절하되 턴을 막지 않는다', async t => {
@@ -368,7 +407,7 @@ test('Codex: 설치본의 codex.exe를 어댑터에 알리고, Node로 띄운 �
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-codex-')), exe = path.join(folder, 'codex.exe'), log = path.join(folder, 'log');
   fs.writeFileSync(exe, '');
   t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
-  const provider = codexProvider({ find: async () => exe, adapter: fake, env: { ...process.env, FAKE_ACP_LOG: log, HERMIT_CAP: 'secret', ELECTRON_RUN_AS_NODE: '1' } });
+  const provider = codexProvider({ find: async () => exe, adapter: fake, env: { ...process.env, FAKE_ACP_LOG: log, HERMIT_CAP: 'secret', CODEX_CONFIG: '{"model":"밖에서 정한 것"}', ELECTRON_RUN_AS_NODE: '1' } });
   const links = await createLinks({ providers: { codex: provider }, registry: createRuntime(), graceMs: 300 });
   open(links, 'a', { cwd: folder });
   await links.send('a', '답');
@@ -376,6 +415,7 @@ test('Codex: 설치본의 codex.exe를 어댑터에 알리고, Node로 띄운 �
   const { capabilities } = links.snapshot('a');
   assert.deepEqual([capabilities.approval, capabilities.question, capabilities.steer, capabilities.fork, capabilities.images, capabilities.tools], [true, true, true, true, true, false]);
   assert.deepEqual([started.codex, started.runAsNode, started.cap], [exe, null, null]);
+  assert.deepEqual(JSON.parse(started.config), { thread_unload_delay_secs: 0 }, '닫으면 바로 대화를 놓게 하고, 밖에서 정한 설정은 받지 않는다');
   assert.notEqual(path.resolve(started.cwd).toLowerCase(), path.resolve(folder).toLowerCase(), '작업 폴더를 붙잡지 않는다');
   await links.shutdown();
   await assert.rejects(codexProvider({ find: async () => null }).command(), /Codex/);

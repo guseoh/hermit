@@ -1567,7 +1567,7 @@ function setPaneBadge(pane, text, kind = 'info') {
 }
 
 // 터미널 탭 하나에는 터미널 하나만 둔다. 나란히 보려면 작업 영역을 분할한다(분할은 panels.js 트리 하나).
-// session: 작업 세션의 에이전트 대화({ id }) — Codex는 codex resume, Claude Code는 이어 열기 또는 그 ID로 새 대화.
+// session: 작업 세션의 에이전트 대화({ id }) — Codex는 codex resume, Claude Code는 이어 열기 또는 그 ID로 새 대화. fork: true면 그 대화를 복사해서 연다.
 // T22 실행 서비스: 앱을 다시 켜면 서비스에 살아 있는 터미널을 탭 기록 ID(historyIdFor)로 찾아 새로 띄우지 않고 다시 붙는다.
 // restoreWorkbenchLayout이 시작할 때 목록을 받아 두고, 탭의 첫 패인을 열 때 하나씩 가져간다(같은 터미널에 두 번 붙지 않게).
 window.hermitServiceLive = (() => {
@@ -1640,7 +1640,9 @@ async function openPane(tab, cwd, launcher, executable, session, behind = false)
   });
   const fit = new FitAddon.FitAddon();
   terminal.loadAddon(fit);
-  const pane = { id, tab, cwd, launcher, section, host, terminal, fit, badge, actions, records: [], running: false, session, openedAt: openedWallAt };
+  const pane = { id, tab, cwd, launcher, section, host, terminal, fit, badge, actions, records: [], running: false, openedAt: openedWallAt,
+    // 복사해 연 터미널의 번호는 CLI가 새로 정한다. 원래 대화의 번호를 제 것으로 알면 한 대화에 주인이 둘이 된다.
+    session: session?.fork ? undefined : session, forkedFrom: session?.fork ? session.id : null };
   // U3: 맞춤을 미룬 패인(fitPane 참고)은 렌더러와 열·행 수가 어긋나 있어 특정 줄로 옮기면 1줄 밀린다.
   // 기록·검색 이동처럼 위치를 정해 옮길 때는 미뤘던 맞춤을 먼저 한다. 휠처럼 상대 이동은 그대로 둔다.
   const scrollToLine = terminal.scrollToLine.bind(terminal);

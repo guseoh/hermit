@@ -220,6 +220,8 @@ export function createReader({ area }) {
     if (!item?.cwd) return;
     const running = [...panes.values()].find(pane => !pane.exited && [pane.session?.id, pane.tab?.task?.sessionId, pane.tab?.task?.threadId, window.hermitSessions?.get?.(pane.id)?.sessionId].includes(item.id));
     if (running) { selectTab(running.tab, false); selectPane(running, true); toast('이미 열려 있는 대화라 그 터미널로 옮겼습니다.', { kind: 'info', timeout: 2500 }); return; }
+    const chat = [...window.hermitAgentChat?.activeChats.values() ?? []].find(one => one.tab.workArea && one.getState().provider === item.provider && one.getState().sessionId === item.id);
+    if (chat) { activateWorkAreaTab(chat.tab); toast('이미 열려 있는 대화라 그 채팅으로 옮겼습니다.', { kind: 'info', timeout: 2500 }); return; }
     resume.disabled = true;
     try { await openWorkspace(item.cwd, item.provider, { id: item.id }, localStorage.getItem('agent-exe-' + item.provider) || undefined, area()); }
     finally { resume.disabled = false; }

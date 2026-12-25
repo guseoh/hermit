@@ -36,7 +36,8 @@
         compact: Object.freeze({ method: 'none', reason: 'Codex는 실행 중 대화 압축 명령이 확인되지 않았습니다', verified: null }),
         newSession: Object.freeze({ method: 'slash', command: '/new', reason: 'Codex /new는 실측 확인 전이라 실행하지 않습니다 · 다음 시작 때 새 대화를 여세요', verified: null }),
         usage: Object.freeze({ method: 'ui', target: 'session-popover', note: 'CLI /status는 보내지 않음', verified: Object.freeze({ date: '2026-12-08', cliVersion: '0' }) }),
-        resume: Object.freeze({ method: 'subcommand', template: 'resume {uuid}', verified: Object.freeze({ date: '2026-12-08', cliVersion: '0' }) })
+        resume: Object.freeze({ method: 'subcommand', template: 'resume {uuid}', verified: Object.freeze({ date: '2026-12-08', cliVersion: '0' }) }),
+        fork: Object.freeze({ method: 'subcommand', template: 'fork {uuid}', note: '일하는 중인 대화도 복사된다 · 원래 대화는 그대로', verified: Object.freeze({ date: '2026-12-25', cliVersion: '0' }) })
       }),
       models: Object.freeze([
         Object.freeze({ id: 'gpt-5.4', label: 'GPT-5.4', desc: '기존 모델 · 계정별 지원 확인 필요', contextWindow: null }),
@@ -353,6 +354,12 @@
     }
     return null;
   }
+  const templateOf = (id, action) => byId[id]?.actions?.[action]?.template ?? '';
+  function sessionArgs(id, action, sessionId) {
+    const template = templateOf(id, action);
+    if (!template || !SESSION_ID_RE.test(String(sessionId ?? ''))) return [];
+    return template.split(' ').map(part => part.replace('{uuid}', sessionId));
+  }
   const registry = Object.freeze({
     list: Object.freeze(list.map(agent => Object.freeze(agent))),
     ids: Object.freeze(list.map(agent => agent.id)),
@@ -364,12 +371,11 @@
     actions: id => byId[id]?.actions ?? null,
     models: id => byId[id]?.models ?? [],
     // 대화를 이어 여는 CLI 인자. 정의의 template에서 만든다(ID가 UUID가 아니거나 재개를 모르는 에이전트면 빈 배열).
-    resumeArgs(id, sessionId) {
-      const spec = byId[id]?.actions?.resume;
-      if (!spec?.template || !SESSION_ID_RE.test(String(sessionId ?? ''))) return [];
-      return spec.template.split(' ').map(part => part.replace('{uuid}', sessionId));
-    },
-    canResume: id => Boolean(byId[id]?.actions?.resume?.template),
+    resumeArgs: (id, sessionId) => sessionArgs(id, 'resume', sessionId),
+    canResume: id => Boolean(templateOf(id, 'resume')),
+    // 대화를 복사해서 여는 인자. 원래 대화는 그대로 남는다.
+    forkArgs: (id, sessionId) => sessionArgs(id, 'fork', sessionId),
+    canFork: id => Boolean(templateOf(id, 'fork')),
     visibleModels,
     getModelListPrefs,
     saveModelListPrefs,
