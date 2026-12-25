@@ -1,12 +1,13 @@
 // 관제(설계 H-14)의 순수 계산. DOM 없이 node --test로 검사한다.
 //  - 시간 자: 최근 한 시간을 10분마다 벽시계에 맞춰 긋는다.
 //  - 시간 띠: 작업은 실행 기록의 구간으로, 파이프라인은 단계의 시작·끝으로 그린다. 모르는 구간을 지어내지 않는다.
-//  - 가장 오래 기다린 것: 머리에 이름과 시간을 바로 적어, 목록을 훑지 않아도 안다.
-import { LANE_WINDOW_MS, askText, laneSegments, spanText, statusOf, toolText } from './side-model.mjs';
+//  - 줄 나누기: 최근 한 시간에 보일 작업과, 한 줄로 접을 쉬는 작업.
+//  - 오늘: 실행 기록에서 센 숫자. 기록이 잘렸으면 '이상'으로, 읽지 못했으면 모르는 값으로 둔다.
+import { LANE_WINDOW_MS, laneSegments, spanText, statusOf } from './side-model.mjs';
 import { stepsOf } from './task-graph.mjs';
 import { canDismiss } from './run-attention.mjs';
 
-export const controlViews = [{ id: 'flow', title: '흐름' }, { id: 'status', title: '상태별' }, { id: 'runs', title: '실행 기록' }];
+export const controlViews = [{ id: 'flow', title: '흐름' }, { id: 'runs', title: '실행 기록' }];
 export const normalizeControlView = value => (controlViews.some(view => view.id === value) ? value : 'flow');
 
 const TICK_MS = 10 * 60 * 1000;
@@ -101,35 +102,40 @@ export function controlCounts(items) {
   for (const item of items) { const state = statusOf(item); if (state in counts) counts[state]++; }
   return counts;
 }
-export function longestWait(items) {
-  let found = null;
+/** 흐름의 줄: 작업마다 한 자리에만 둔다. inRun은 파이프라인 줄이, asked는 '답할 것'이 이미 보이는 작업이다.
+ * @param {any[]} items @param {{ runOf: (item: any) => any, inRun?: Set<any>, asked?: Set<any>, now?: number }} options */
+export function splitFlow(items, { runOf, inRun = new Set(), asked = new Set(), now = Date.now() }) {
+  const rows = [], quiet = [];
   for (const item of items) {
-    if (statusOf(item) !== 'waiting') continue;
-    const at = item.waitingSince ?? item.since;
-    if (Number.isFinite(at) && (!found || at < found.at)) found = { item, at };
+    if (inRun.has(item.id)) continue;
+    const state = statusOf(item), still = !taskBlocks(runOf(item), now).length;
+    if (still && state === 'failed' && asked.has(item.id)) continue;
+    (still && state === 'idle' && !item.unseen ? quiet : rows).push(item);
   }
-  return found;
+  return { rows, quiet };
 }
 
-const firstLine = value => String(value ?? '').split(/\r?\n/).map(line => line.replace(/^[#>*\-\s`]+/, '').trim()).find(Boolean)?.slice(0, 160) ?? '';
-/** 상태별 카드의 두 줄(S13): 마지막 요청과, 답의 첫 줄. 답이 없으면 마지막으로 확인한 동작을 쓴다.
- *  터미널 화면의 끝 몇 줄은 입력 상자의 테두리일 때가 많아 답으로 쓰지 않는다.
- * @returns {{ ask: string, kind: 'wait' | 'now' | 'reply' | 'tool' | '', text: string }} */
-export function cardFacts(item, run = null) {
-  const ask = firstLine(run?.prompt?.text ?? run?.firstPrompt);
-  const tools = run?.tools ?? [];
-  if (item?.state === 'waiting') return { ask, kind: 'wait', text: firstLine(askText(item, run)) };
-  const live = tools.findLast(tool => !tool.done);
-  if (item?.state === 'working' && live) return { ask, kind: 'now', text: toolText(live) };
-  const reply = item?.state === 'working' ? '' : firstLine(run?.reply?.text);
-  if (reply) return { ask, kind: 'reply', text: reply };
-  const last = tools.findLast(tool => tool.done);
-  return last ? { ask, kind: 'tool', text: toolText(last, { done: true }) } : { ask, kind: '', text: '' };
-}
-
-/** 최근 한 시간에 보일 것이 없는가(S14). 없으면 빈 시간축 대신 쉬는 작업을 펼친다. */
-export function flowIsQuiet(items, runs, runOf, now = Date.now()) {
-  return !runs.length && !items.some(item => !['idle', 'failed', 'done'].includes(statusOf(item)) || taskBlocks(runOf(item), now).length);
+// main/runs.cjs가 실행마다 남기는 기다린 구간의 수. 이만큼 찼으면 앞의 것이 지워졌을 수 있다.
+const WAITS_KEPT = 60;
+/** 오늘(자정부터)의 숫자. runs나 checks가 null이면 그 값을 모른다. more는 남은 기록보다 많다는 뜻이다.
+ * @param {{ runs: any[] | null, checks: { at: number, kind: string | null }[] | null, now?: number }} input */
+export function todayStats({ runs, checks, now = Date.now() }) {
+  const start = new Date(now).setHours(0, 0, 0, 0);
+  const count = kind => (checks ?? []).filter(check => check.at >= start && check.kind === kind).length;
+  const done = { count: 0, more: false }, waits = { count: 0, more: false, ms: 0 };
+  for (const run of runs ?? []) {
+    const turns = new Map([...(run.turns ?? []), run.turn].filter(Boolean).map(turn => [turn.turnId ?? turn.startedAt, turn]));
+    const kept = [...turns.values()];
+    done.count += kept.filter(turn => turn.status === 'done' && turn.endedAt >= start).length;
+    if (kept.length && run.turnCount > kept.length && kept.every(turn => turn.startedAt >= start)) done.more = true;
+    const list = (run.waits ?? []).filter(wait => Number.isFinite(wait?.from));
+    for (const wait of list) {
+      const ms = Math.min(wait.to ?? now, now) - Math.max(wait.from, start);
+      if (ms > 0) { waits.count++; waits.ms += ms; }
+    }
+    if (list.length >= WAITS_KEPT && list[0].from >= start) waits.more = true;
+  }
+  return { done: runs && done, waits: runs && waits, checks: checks && { passed: count('passed'), failed: count('failed') } };
 }
 
 // 같은 폴더에서 지금 도는 다른 작업(설계 N-1). 막지 않고 알리기만 한다.

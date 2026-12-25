@@ -1,4 +1,4 @@
-// 8단계 사용성: 같은 이름 탭 구별, 현황판의 프로젝트 요약과 거르기, 새 세션 메뉴의 남은 한도·추천, 설정의 '고급' 묶음과 검색.
+// 8단계 사용성: 같은 이름 탭 구별, 새 세션 메뉴의 남은 한도·추천, 설정의 '고급' 묶음과 검색.
 module.exports = async ({ ui, evaluate, waitFor, shot, assert, fs, path }) => {
   const os = require('node:os');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-same-'));
@@ -21,23 +21,6 @@ module.exports = async ({ ui, evaluate, waitFor, shot, assert, fs, path }) => {
     })()`);
     assert.deepEqual(hints, { same: ['shop', 'blog'], different: ['', ''] });
     await shot('zzv-tab-hints');
-
-    // 현황판: 프로젝트가 둘 이상이면 요약이 나오고, 누르면 그 프로젝트의 카드만 남는다.
-    await evaluate('openAgentsBoard(workAreaFor()); renderAgentsBoard(); 0');
-    await waitFor(() => evaluate('document.querySelectorAll(".agent-board-project").length >= 2'), 'project strip');
-    await shot('zzv-board-projects');
-    const board = await evaluate(`(async () => {
-      const cards = () => [...document.querySelectorAll('.agent-board-card')].map(c => c.dataset.agentCard);
-      const all = cards(), key = projectKey(terminalItems().find(i => i.pane === __same[0]).projectFolder);
-      const press = () => [...document.querySelectorAll('.agent-board-project')].find(row => row.dataset.boardProject === key).click();
-      const settle = () => new Promise(done => setTimeout(done, 50));   // button()은 동작을 다음 차례에 실행한다
-      press(); await settle(); const one = cards(), pressed = document.querySelectorAll('.agent-board-project[aria-pressed=true]').length;
-      press(); await settle(); return { all: all.length, one, pressed, back: cards().length, id: __same[0].id };
-    })()`);
-    assert.deepEqual(board.one, [board.id]);
-    assert.equal(board.pressed, 1);
-    assert.ok(board.all > 1);
-    assert.equal(board.back, board.all);
 
     // '새 탭' 창: 에이전트 줄마다 남은 한도, 빠듯하면 색. 설치하지 않은 것은 비워 둔다.
     const quota = await evaluate(`(() => {
@@ -69,7 +52,6 @@ module.exports = async ({ ui, evaluate, waitFor, shot, assert, fs, path }) => {
     await evaluate(`(async () => {
       if (byId('app-settings').open) byId('app-settings').close();
       hermitControl.close(); document.getElementById('start-dialog')?.close();
-      const board = leaves().flatMap(l => [...l.workArea.tabs]).find(t => t.agentsBoard); if (board) removeWorkAreaTab(board);
       for (const p of window.__same ?? []) await closePane(p, { confirm: false }).catch(() => {});
       delete window.__same; return true;
     })()`).catch(() => {});

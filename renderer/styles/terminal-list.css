@@ -120,30 +120,8 @@
 .sidebar-inbox-row[aria-current="true"] { border-color: var(--pane-border-active); background: var(--accent); }
 
 /* U2-5: 최근 활동 섹션 */
-.terminal-glyph {
-  position: relative;
-  display: inline-grid;
-  place-items: center;
-  flex: 0 0 16px;
-  width: 16px;
-  height: 16px;
-  color: var(--faint-foreground);
-}
 .status-svg { width: 13px; height: 13px; display: block; }
 @keyframes hermit-spin { to { transform: rotate(360deg); } }
-.terminal-glyph[data-state=waiting],
-.terminal-glyph[data-state=question],
-.terminal-glyph[data-state=approval],
-.terminal-glyph[data-state=auth],
-.terminal-glyph[data-state=confirm] { color: var(--agent-question); }
-.terminal-glyph[data-state=failed] { color: var(--status-failed); }
-.terminal-glyph[data-state=done] { color: var(--state-done); }
-.terminal-glyph[data-state=working],
-.terminal-glyph[data-state=progress],
-.terminal-glyph[data-state=running] { color: var(--agent-working); }
-.terminal-glyph[data-state=blocked],
-.terminal-glyph[data-state=idle],
-.terminal-glyph[data-state=exited] { color: var(--muted-foreground); }
 /* B3: 12×12 분할 위치 글리프 */
 .terminal-row-peek {
   position: absolute;

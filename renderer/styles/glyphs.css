@@ -167,7 +167,7 @@
 .status-svg-working { animation: hermit-glyph-spin 1.1s steps(12) infinite; }
 
 /* §3.4 진행 링(T-D16): 에이전트 마크 둘레 1.5px 단색 회전 링(conic-gradient + mask + transform: rotate 컴포지터 전용). */
-:root[data-progress-ring="true"] .agent-board-card[data-state="working"] .agent-tile::after {
+:root[data-progress-ring="true"] .ct-row[data-state="working"] .ct-name .agent-tile::after {
   content: "";
   position: absolute;
   inset: -2.5px;
@@ -190,12 +190,12 @@
 }
 
 /* 대기 행이 하나라도 있으면 진행 링 대비를 낮춰 대기 우선순위를 지킨다. */
-:root[data-has-waiting="true"] .agent-board-card[data-state="working"] .agent-tile::after {
+:root[data-has-waiting="true"] .ct-row[data-state="working"] .ct-name .agent-tile::after {
   opacity: 0.35;
 }
 
 /* 창 비활성·최소화 또는 왼쪽 패널 접힘 시 애니메이션 정지. */
-:root[data-window-active="false"] .agent-board-card[data-state="working"] .agent-tile::after,
+:root[data-window-active="false"] .ct-row[data-state="working"] .ct-name .agent-tile::after,
 :root[data-window-active="false"] .status-svg-working,
 body.collapsed-workspaces-panel #workspaces-panel .status-svg-working,
 #workspaces-panel[data-collapsed="true"] .status-svg-working {
@@ -203,13 +203,13 @@ body.collapsed-workspaces-panel #workspaces-panel .status-svg-working,
 }
 
 /* 설정 '애니메이션 끄기' 또는 시스템 축소 동작 설정 시 애니메이션 제거. */
-:root[data-disable-animations="true"] .agent-board-card[data-state="working"] .agent-tile::after,
+:root[data-disable-animations="true"] .ct-row[data-state="working"] .ct-name .agent-tile::after,
 :root[data-disable-animations="true"] .status-svg-working {
   animation: none;
 }
 @media (prefers-reduced-motion: reduce) {
   .status-svg-working,
-  .agent-board-card[data-state="working"] .agent-tile::after {
+  .ct-row[data-state="working"] .ct-name .agent-tile::after {
     animation: none;
   }
 }
