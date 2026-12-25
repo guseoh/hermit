@@ -96,7 +96,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fs, p
     await evaluate('contextMenu.hidePopover(); __note1b.discarded = true; __note1b.dirty = false; closeWorkAreaItems([__note1b]).then(() => 0)');
 
     // ── S11: 좁으면 선택 상자, 고른 종류는 그대로.
-    await evaluate(`(async () => { if (leaves().length < 2) await newSplitTerminal(leaves()[0], 'right', tasks[0].cwd, 'shell'); setWorkspaceRatio(document.querySelector('#panel-tree .workspace-split'), 50); hermitRecords.open(); return 0; })()`);
+    await evaluate(`(async () => { if (leaves().length < 2) await newSplitTerminal(leaves()[0], 'right', tasks[0].cwd, 'shell'); setWorkspaceRatio(document.querySelector('#panel-tree .workspace-split'), 50); hermitRecords.open({ kind: 'all' }); return 0; })()`); // 앞 시험이 기록을 펼쳐 두었어도 목록에서 시작한다.
     await waitFor(() => evaluate(`!!document.querySelector('.rc-kind-pick')?.options.length`), 'records');
     // 창·분할 상태와 상관없이 목록 칸이 480px보다 좁아질 때까지 창을 줄인다.
     const listWidth = () => evaluate(`Math.round(document.querySelector('.rc-kind-pick').parentElement.getBoundingClientRect().width)`);
