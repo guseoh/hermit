@@ -57,11 +57,14 @@ export function createChatInput(chat) {
     onSubmit: ({ text, attachments: atts }) => {
       if (chat.talk?.canSteer()) { steer(text, [...atts]); return true; }
       if (chat.streaming) { addToQueue(text, atts); return true; }
+      if (chat.link.heldByTerminal()) return false; // 글을 입력칸에 남긴다
       chat.link.dispatchTurn(text, atts);
       return true;
     },
     onQueue: ({ text, attachments: atts }) => {
-      if (chat.streaming) addToQueue(text, atts); else chat.link.dispatchTurn(text, atts); // 누르는 사이 끝났으면 바로 보낸다
+      if (chat.streaming) { addToQueue(text, atts); return true; }
+      if (chat.link.heldByTerminal()) return false;
+      chat.link.dispatchTurn(text, atts); // 누르는 사이 끝났으면 바로 보낸다
       return true;
     },
     onAbort: stop,

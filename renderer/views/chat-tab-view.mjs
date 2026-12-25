@@ -3,6 +3,7 @@
 import { isNearBottom } from '../core/chat-markdown.mjs';
 import { parseBlocks } from '../core/markdown.mjs';
 import { UUID_RE } from '../core/agent-actions.mjs';
+import { chatBlock, copyQuestion, moveWay } from '../core/move-rules.mjs';
 import { planCardModel, latestPlanTurnId, formatPlanChecklist } from '../core/lead-chat.mjs';
 import { waitName } from '../core/state-names.mjs';
 import { mountHermitTui } from './hermit-tui.mjs';
@@ -38,8 +39,9 @@ export function createChatView(chat) {
   const sessionPill = document.createElement('span');
   sessionPill.className = 'chat-session-pill';
   const syncSessionPill = () => {
-    sessionPill.textContent = chat.currentSessionId ? '세션 ' + chat.currentSessionId.slice(0, 8) : '새 대화';
-    sessionPill.title = chat.currentSessionId || '첫 메시지를 보내면 세션 ID가 연결됩니다';
+    const id = chat.currentSessionId, source = chat.forkedFrom;
+    sessionPill.textContent = id ? (source ? '복사본 ' : '세션 ') + id.slice(0, 8) : source ? '복사 전' : '새 대화';
+    sessionPill.title = [id, source ? '복사한 대화 ' + source : id ? '' : '첫 메시지를 보내면 세션 ID가 연결됩니다'].filter(Boolean).join('\n');
   };
   syncSessionPill();
   titleGroup.append(brand, titleEl, metaEl, sessionPill);
@@ -55,32 +57,35 @@ export function createChatView(chat) {
   switchBtn.type = 'button';
   switchBtn.className = 'chat-hdr-btn';
   switchBtn.textContent = '터미널로 전환';
-  switchBtn.title = '같은 세션 ID를 유지한 채 터미널(TUI) 모드로 전환';
+  switchBtn.title = '쉬는 중이면 같은 대화를 터미널에서 이어 열고, 일하는 중이면 복사해서 엽니다';
+  // 무엇을 할지는 core/move-rules.mjs가 정한다.
+  function moveFacts() {
+    const id = chat.currentSessionId, known = chat.workCwd && chat.sessionFolder === chat.workCwd && UUID_RE.test(id ?? '') && ['claude', 'codex'].includes(provider);
+    return { id: known ? id : null, canCopy: window.hermitAgents.canFork(provider),
+      block: chatBlock({ waiting: Boolean(chat.talk?.waiting()), streaming: chat.streaming, background: Boolean(chat.talk?.background()), queued: queue.list(chatId).length }) };
+  }
+  const drafted = () => Boolean(chat.input.composerBar.getValue() || chat.input.composerBar.getAttachments().length);
+  const refuseMove = why => toast('터미널로 열지 않았습니다 · ' + why, { kind: 'info', timeout: 4000, eventKey: 'chat-switch' });
   switchBtn.onclick = async () => {
-    if (chat.streaming || queue.list(chatId).length) {
-      toast('진행 중인 요청과 대기열을 먼저 확인하세요.', {kind:'info'});
-      return;
-    }
+    const facts = moveFacts(), way = moveWay(facts), moving = way.how === 'move', copying = way.how === 'copy';
+    if (way.how === 'stop') { refuseMove(way.why); return; }
     const targetArea = chat.tab.workArea ?? workAreaFor();
     const folder = chat.workCwd;
-    const id = chat.currentSessionId;
-    const resume = folder && chat.sessionFolder === folder && UUID_RE.test(id ?? '') && ['claude','codex'].includes(provider);
-    const keep = !resume || chat.input.composerBar.getValue() || chat.input.composerBar.getAttachments().length;
+    const { id } = facts, keep = !moving || drafted(), target = providerLabel + ' · ' + (folder || '기본 폴더');
     switchBtn.disabled = true;
     try {
-      const accepted = await confirmAction({
-        title:resume ? '세션을 터미널로 이어서 열까요?' : '새 터미널을 열까요?',
-        target:providerLabel + ' · ' + (folder || '기본 폴더'),
-        result:keep ? '채팅과 미전송 초안을 유지합니다. 입력은 전달하지 않습니다.' : '현재 채팅 탭을 터미널로 전환합니다.',
-        confirmLabel:resume ? '이어서 열기' : '새로 열기'
+      const accepted = await confirmAction(copying ? { ...copyQuestion('터미널로', '채팅은', way.why), target } : {
+        title:moving ? '세션을 터미널로 이어서 열까요?' : '새 터미널을 열까요?', target,
+        result:keep ? '채팅과 미전송 초안을 유지합니다. 입력은 전달하지 않습니다.' + (moving ? ' 터미널을 닫기 전에는 이 채팅에서 보낼 수 없습니다.' : '') : '현재 채팅 탭을 터미널로 전환합니다.',
+        confirmLabel:moving ? '이어서 열기' : '새로 열기'
       });
-      if (!accepted || chat.streaming || chat.currentSessionId !== id || chat.workCwd !== folder || queue.list(chatId).length || !chat.isOpen()) return;
-      await chat.talk?.release(); // CLI의 대화 하나에 주인은 하나다
-      const resumeSpec = resume ? { id } : undefined;
-      await openWorkspace(chat.workCwd || undefined, provider, resumeSpec, undefined, targetArea);
-      if (keep || chat.input.composerBar.getValue() || chat.input.composerBar.getAttachments().length) return;
-      removeWorkAreaTab(chat.tab);
-      chat.forget();
+      if (!accepted || !chat.isOpen()) return;
+      const now = moveFacts(); // 묻는 사이에 바뀌었으면 처음 답을 쓰지 않는다. 복사는 그 사이 끝났어도 그대로 한다
+      if (now.id !== id || chat.workCwd !== folder || (!copying && now.block)) { refuseMove(now.block || '묻는 사이에 대화가 바뀌었습니다'); return; }
+      if (moving) await chat.talk?.release(); // CLI의 대화 하나에 주인은 하나다
+      const pane = await openWorkspace(folder || undefined, provider, id ? { id, ...(copying ? { fork: true } : {}) } : undefined, localStorage.getItem('agent-exe-' + provider) || undefined, targetArea);
+      if (!pane || pane.exited || keep || drafted()) return; // 터미널이 뜨지 못했으면 까닭은 그 탭에 있고, 채팅은 그대로 둔다
+      await closeTab(chat.tab, { confirm: false }); // 저장하고, 듣던 것과 목록의 줄까지 거둔다
       toast(`${providerLabel} 터미널(TUI) 모드로 전환했습니다.`, { kind: 'info', timeout: 2200 });
     } catch (error) { report(error); }
     finally { switchBtn.disabled = false; }

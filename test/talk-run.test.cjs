@@ -71,6 +71,17 @@ test('검사는 Hermit이 돌린 결과만 보이고, 리뷰는 기록이 없다
   assert.deepEqual(runFacts(state, 1, none).map(one => [one.name, one.text]), [['에이전트 보고', '끝났다고 함'], ['검사', '검사 없음'], ['리뷰', '기록 없음']]);
 });
 
+test('저장하는 기록: 끝난 요청은 화면과 같은 말을 하고, 도는 중에 저장한 것은 도는 중이라고 하지 않는다', async () => {
+  const list = plan(['찾기', 'completed'], ['고치기', 'in_progress']), running = tool('t', 'execute', { command: 'npm test', status: 'running' });
+  const over = await build(list, end);
+  assert.deepEqual(over.savedRun(over.state, 1), over.runRecord(over.state, 1));
+  assert.deepEqual(over.recordFacts(over.runRecord(over.state, 1), none), over.runFacts(over.state, 1, none));
+  const live = await build(list, running), now = live.runRecord(live.state, 1), kept = live.savedRun(live.state, 1);
+  assert.deepEqual([now.over, now.report.text, now.tests?.text, now.todo?.items[1].state], [false, '아직', '실행 중', 'working']);
+  assert.deepEqual([kept?.over, kept?.report.text, kept?.tests?.text, kept?.todo?.items[1].state], [true, '끊김', '끝나기 전에 멈춤', 'idle'], '다시 읽는 때는 연결이 없을 때다');
+  assert.equal(over.savedRun(over.emptyConversation(), 0), null, 'CLI가 받지 않은 요청은 남길 것이 없다');
+});
+
 test('컨텍스트: 창의 크기를 모르면 비율을 짓지 않고, 알려 준 적이 없으면 칸이 없다', async () => {
   const of = async usage => { const { state, runContext } = await build(...(usage ? [{ type: 'usage', ...usage }] : [])); return runContext(state); };
   assert.equal(await of(null), null);

@@ -207,14 +207,14 @@ async function walkRecentJsonl(rootDir, maxDepth = 4) {
   return found;
 }
 
-async function findCodexTranscript(cwd, threadId, codexHome, omissions=[]) {
+async function findCodexTranscript(cwd, threadId, codexHome, omissions=[], not = null) {
   const base = codexHome || process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
   const sessionsDir = path.join(base, 'sessions');
   const files = await walkRecentJsonl(sessionsDir, 4);
   if (!files.length) return null;
 
   if (threadId && !UUID_RE.test(threadId)) return null;
-  const candidates = threadId ? files.filter(f => f.name.includes(threadId)) : files.slice(0, 15);
+  const candidates = threadId ? files.filter(f => f.name.includes(threadId)) : files.filter(f => !not || !f.name.includes(not)).slice(0, 15);
   const targetCwd = normalizePathKey(cwd);
   if (!targetCwd) return null;
   for (const file of candidates) {

@@ -22,6 +22,8 @@ function explain(error) {
   if (!rpc) return error;
   if (rpc.code === -32002) return coded('CLI에서 이 대화를 찾지 못했습니다.', 'NO_SESSION');
   if (rpc.code === -32000) return coded('로그인이 필요합니다. 터미널에서 로그인한 뒤 다시 보내세요.', 'AUTH');
+  // Codex는 대화 하나를 한 프로세스만 쓰게 한다. 밖에서 연 CLI일 수 있다.
+  if (rpc.data?.reason === 'thread_active_writer') return coded('이 대화가 다른 곳에서 열려 있습니다. 그쪽을 닫은 뒤 다시 하세요.', 'IN_USE');
   return coded(String(rpc.message ?? '').split('\n', 1)[0].slice(0, 300) || 'CLI가 요청을 거절했습니다.', 'FAILED');
 }
 
@@ -157,7 +159,8 @@ async function createLinks({ providers, registry = runtime, emit = _event => {},
   }
   async function attachNow(conv) {
     if (conv.server) return;
-    const server = serverOf(conv.provider, conv.executable), before = conv.session;
+    const server = serverOf(conv.provider, conv.executable);
+    let own = conv.session; // 붙지 못해도 남는 번호
     server.busy++;
     clearTimeout(server.timer);
     try {
@@ -166,9 +169,16 @@ async function createLinks({ providers, registry = runtime, emit = _event => {},
       const generation = ++conv.generation, place = { cwd: conv.cwd, mcpServers: [] };
       conv.read = createAcpReader(generation, providers[conv.provider].version);
       conv.held = [{ type: 'link', status: 'on', generation, at: Date.now() }];
-      if (before) {
-        join(conv, server, before);
-        await call(conv, 'session/resume', { ...place, ...(conv.known || conv.state.items.length ? {} : { replayFrom: { type: 'start' } }) }, { timeoutMs: RESUME_MS });
+      const copied = Boolean(!own && conv.fork);
+      if (copied) {
+        if (!server.capabilities.fork) throw coded('이 CLI는 대화를 복사할 수 없습니다.', 'UNSUPPORTED');
+        const made = await server.rpc.call('session/fork', { sessionId: conv.fork, ...place }, { timeoutMs: RESUME_MS });
+        if (!made?.sessionId) throw coded('CLI가 대화 번호를 주지 않았습니다.', 'FAILED');
+        own = made.sessionId; // 여기서부터는 제 번호가 있는 대화다. 아래에서 읽지 못해도 다시 복사하지 않는다
+      }
+      if (own) {
+        join(conv, server, own);
+        await call(conv, 'session/resume', { ...place, ...(!copied && (conv.known || conv.state.items.length) ? {} : { replayFrom: { type: 'start' } }) }, { timeoutMs: RESUME_MS });
       } else {
         await server.rpc.call('session/new', place, { timeoutMs: RESUME_MS, onReply(message) {
           if (!message.result?.sessionId) return;
@@ -187,7 +197,7 @@ async function createLinks({ providers, registry = runtime, emit = _event => {},
     } catch (error) {
       // 붙지 못했다. 아무것도 접지 않았으므로 대화는 붙기 전 그대로다.
       if (conv.server) { server.sessions.delete(conv.session); if (!server.gone) server.rpc.call('session/close', { sessionId: conv.session }).catch(() => {}); }
-      Object.assign(conv, { server: null, read: null, held: null, session: before });
+      Object.assign(conv, { server: null, read: null, held: null, session: own });
       throw explain(error);
     } finally {
       server.busy--;
@@ -210,12 +220,12 @@ async function createLinks({ providers, registry = runtime, emit = _event => {},
 
   // ── 바깥에서 부르는 것
   const snapshot = id => { const conv = conversations.get(id); return conv ? { id, provider: conv.provider, cwd: conv.cwd, project: conv.project, seq: conv.seq, session: conv.session, capabilities: conv.capabilities, state: conv.state, now: conversationState(conv.state) } : null; };
-  /** 대화를 등록한다. 프로세스는 띄우지 않는다. session: 이어 열 CLI의 대화 번호. known: 지난 글을 이미 가지고 있어 다시 읽지 않는다. executable: 사용자가 정한 CLI의 자리(서버를 띄우는 첫 대화의 것을 쓴다). options: 처음 고를 값({mode, model…}). */
-  function open({ id, provider, cwd, project = cwd, session = null, known = false, executable = undefined, options = {} }) {
+  /** 대화를 등록한다. 프로세스는 띄우지 않는다. session: 이어 열 CLI의 대화 번호. fork: 복사해서 열 대화의 번호(session이 없을 때만). known: 지난 글을 이미 가지고 있어 다시 읽지 않는다. executable: 사용자가 정한 CLI의 자리(서버를 띄우는 첫 대화의 것을 쓴다). options: 처음 고를 값({mode, model…}). */
+  function open({ id, provider, cwd, project = cwd, session = null, fork = null, known = false, executable = undefined, options = {} }) {
     if (ended) throw coded('대화 연결이 끝났습니다.', 'ENDED');
     if (!Object.hasOwn(providers, provider)) throw coded('대화로 쓸 수 없는 CLI입니다: ' + provider, 'MISSING');
     if (conversations.has(id) || (session && [...conversations.values()].some(conv => conv.provider === provider && conv.session === session))) throw coded('이미 열린 대화입니다.', 'BUSY');
-    conversations.set(id, { id, provider, cwd, project, session, known, executable, wanted: new Map(Object.entries(options)), defaults: new Map(), state: emptyConversation(0), generation: 0, seq: 0,
+    conversations.set(id, { id, provider, cwd, project, session, fork, known, executable, wanted: new Map(Object.entries(options)), defaults: new Map(), state: emptyConversation(0), generation: 0, seq: 0,
       server: null, read: null, held: null, capabilities: null, attaching: null, sending: false, attempt: 0, lease: null });
     return snapshot(id);
   }
@@ -223,7 +233,7 @@ async function createLinks({ providers, registry = runtime, emit = _event => {},
   /** 지난 대화의 글을 읽는다. 이미 있으면 다시 읽지 않는다. */
   async function load(id) {
     const conv = need(id);
-    if (conv.session && !conv.state.items.length) await attach(conv);
+    if ((conv.session || conv.fork) && !conv.state.items.length) await attach(conv);
     return about(conv);
   }
   /** 보낸 뒤에 돌아온다. 오류를 던졌으면 보내지 않은 것이다. 보낸 뒤의 일은 모두 상태로 온다. options: 보내기 전에 맞출 값({mode, model…}). 맞추지 못하면 보내지 않는다. 돌려주는 값: 대화 번호와 이 CLI가 할 수 있는 일. */

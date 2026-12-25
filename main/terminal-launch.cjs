@@ -56,9 +56,10 @@ function launchArgs(agent, { model = null, effort = null, permission = null } = 
   return args;
 }
 
-// sessionId: 이어 열 대화. newSession이면 Claude가 그 ID로 새 대화를 연다(--session-id).
-function agentArgs(agent, { sessionId = null, newSession = false, ...options }) {
-  const resume = agents.resumeArgs(agent, sessionId);
+// sessionId: 이어 열 대화. newSession이면 Claude가 그 ID로 새 대화를 연다(--session-id). fork면 이어 열지 않고 복사해서 연다.
+function agentArgs(agent, { sessionId = null, newSession = false, fork = false, ...options }) {
+  const resume = fork ? agents.forkArgs(agent, sessionId) : agents.resumeArgs(agent, sessionId);
+  if (fork && !resume.length) throw new Error('이 대화는 터미널로 복사할 수 없습니다.'); // 빈 대화로 시작하지 않는다
   return [...hookArgs(agent, options), ...launchArgs(agent, options), ...(newSession && agent === 'claude' && resume.length ? ['--session-id', sessionId] : resume)];
 }
 
