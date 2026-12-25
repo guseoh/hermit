@@ -83,7 +83,7 @@ test('D2·D3: 실행 지도는 파이프라인에도 열리고, 진행 배지는
   assert.match(progress, /hermit-dag-change/);
   assert.match(progress, /hermit-pipeline-change/);
   assert.match(read('renderer/entries/shell.mjs'), /\.\.\/views\/run-progress\.mjs/);
-  assert.match(read('renderer/views/chat-tab.mjs'), /openReview\('execution'\)/);
+  assert.match(read('renderer/views/chat-tab-view.mjs'), /openReview\('execution'\)/);
 });
 
 test('D4: 경쟁 실행 진입점, 합치기 전 체크포인트, 안 고른 worktree 정리', () => {

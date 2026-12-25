@@ -6,7 +6,7 @@ const path = require('node:path');
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 
 test('C1: 채팅 빈 화면은 2×2 시작 카드와 최근 대화 3개를 바로 보인다', () => {
-  const src = read('renderer/views/chat-tab.mjs') + read('renderer/views/chat-turn-view.mjs');
+  const src = read('renderer/views/chat-tab-view.mjs') + read('renderer/views/chat-turn-view.mjs');
   assert.match(src, /chat-starter-card/);
   assert.match(src, /다른 에이전트로 이어받기/);
   assert.match(src, /it\.id !== chatId\)\.slice\(0, 3\)/);
@@ -17,7 +17,7 @@ test('C1: 채팅 빈 화면은 2×2 시작 카드와 최근 대화 3개를 바�
 });
 
 test('C1: 마지막 답에만 변경 보기·인계를 둔다', () => {
-  const src = read('renderer/views/chat-tab.mjs') + read('renderer/views/chat-turn-view.mjs');
+  const src = read('renderer/views/chat-tab-view.mjs') + read('renderer/views/chat-turn-view.mjs');
   assert.match(src, /turn === view\.turns\.at\(-1\) && turn\.status === 'done' && !view\.leadState/);
   assert.match(src, /openReview\('changes'\)/);
   assert.match(src, /\|\$\{turn === view\.turns\.at\(-1\)\}`/, '하단 바 서명에 마지막 턴 여부가 들어가 앞 턴이 다시 그려진다');
