@@ -28,6 +28,15 @@ test('설치본 설정: asar 끔, node-pty 재빌드 안 함, 테스트·문서�
   assert.match(pkg.dependencies['electron-updater'], /^\d/, '버전 고정');
 });
 
+test('node-pty는 정확한 버전으로 고정하고, 설치본에 넣을 Windows용 파일이 있다', () => {
+  // 1.1.0은 출력 워커가 붙지 못하면 메인 프로세스를 영원히 세운다. 고친 판은 아직 베타라 범위(^)로 두지 않는다.
+  assert.match(pkg.dependencies['node-pty'], /^1\.2\.0-beta\.\d+$/);
+  const folder = path.join(__dirname, '..', 'node_modules', 'node-pty');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(folder, 'package.json'), 'utf8')).version, pkg.dependencies['node-pty'], 'npm ci로 맞춘다');
+  for (const needed of ['prebuilds/win32-x64/conpty.node', 'prebuilds/win32-x64/conpty_console_list.node', 'lib/worker/conoutSocketWorker.js', 'lib/conpty_console_list_agent.js'])
+    assert.ok(fs.existsSync(path.join(folder, needed)), needed);
+});
+
 test('앱 데이터 폴더를 예전 이름으로 고정한다', () => {
   const main = fs.readFileSync(path.join(__dirname, '..', 'main.cjs'), 'utf8');
   assert.match(main, /app\.setPath\('userData', [^\n]*path\.join\(app\.getPath\('appData'\), 'powershell-workbench'\)\)/);
