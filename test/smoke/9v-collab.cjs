@@ -79,6 +79,9 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fs, path, prof
     await waitFor(() => evaluate(`!!document.querySelector('.orch-run[data-run-id="${pipelineId}"] .orch-timeline summary')`), 'timeline in orchestration view');
     await evaluate(`(() => { const d = document.querySelector('.orch-run[data-run-id="${pipelineId}"] .orch-timeline'); d.open = true; d.dispatchEvent(new Event('toggle')); return true; })()`);
     await shot('9v-timeline');
+    // 접은 직후, toggle 사건이 오기 전에 카드를 다시 그려도 도로 펼쳐지지 않는다(접은 타임라인은 카드에서 빠진다).
+    assert.deepEqual(await evaluate(`(async () => { const find = () => document.querySelector('.orch-run[data-run-id="${pipelineId}"] .orch-timeline'), box = find(); let toggled = false; box.addEventListener('toggle', () => { toggled = true; });
+      box.querySelector('summary').click(); await null; hermitOrchestrationView.reveal(${JSON.stringify(pipelineId)}); return { pressed: box.open, toggled, shown: !!find() }; })()`), { pressed: false, toggled: false, shown: false }, '접은 직후 다시 그려도 접힌 채로');
     await sleep(700); // 상태 스냅숏은 0.5초에 한 번 간다.
     const detail = await hermit(`pipeline ${pipelineId}`);
     assert.match(detail, /smoke 타임라인/);

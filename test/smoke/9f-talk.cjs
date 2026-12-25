@@ -64,6 +64,12 @@ module.exports = async ({ evaluate, command, waitFor, sleep, assert, shot, fixtu
     assert.equal(await evaluate(`${host(id)}.querySelectorAll('.talk-diff [data-row="add"]').length`), 21);
     await evaluate(`${host(id)}.querySelector('[data-piece="steps"] details:not([open]) > summary').click(); 0`);
     await waitFor(has(id, '.talk-step-target', 'login.ts'), 'steps opened');
+    // 단계를 펼치거나 접은 직후, toggle 사건이 오기 전에 줄을 다시 그려도 방금 누른 대로 남는다(바깥 줄의 toggle이 줄을 다시 그린다).
+    const pressStep = () => evaluate(`(async () => { const find = () => [...${host(id)}.querySelectorAll('[data-piece="steps"] details.talk-step')].find(n => n.checkVisibility()), step = find(); let toggled = false; step.addEventListener('toggle', () => { toggled = true; });
+      step.querySelector('summary').click(); await null; step.closest('.talk-line').dispatchEvent(new Event('toggle'));
+      const next = find(); return { pressed: step.open, redrawn: next !== step, toggled, open: next.open, filled: next.childElementCount > 1 }; })()`);
+    assert.deepEqual(await pressStep(), { pressed: true, redrawn: true, toggled: false, open: true, filled: true }, '펼친 직후 다시 그려도 펼친 채로');
+    assert.deepEqual(await pressStep(), { pressed: false, redrawn: true, toggled: false, open: false, filled: false }, '접은 직후 다시 그려도 접힌 채로');
     assert.match((await all(id, '.chat-turn'))[0], /만료된 토큰을 막았습니다/);
     await shot('talk-done');
 
