@@ -16,11 +16,11 @@ const MAX_OUTPUT = 40000, MAX_UNKNOWN = 30;
  * @typedef {{ id: string, label: string, value: any, choices: { value: string, label: string, hint?: string }[] }} Option
  * @typedef {Record<string, any> & { type: string }} Item
  * @typedef {{ n: number, by: 'user'|'agent', promptId: any, startedAt: number, endedAt: number, seen: boolean, cancelling: boolean, end: null|{ reason: string, by?: string, message?: string } }} Turn
- * @typedef {{ generation: number, link: 'on'|'off'|'lost', title: string, turn: Turn|null, items: Item[], asks: Ask[], plan: null|{ id: string, text: string, entries: any[] }, usage: any, options: Option[], background: number, unknown: Record<string, number> }} Conversation
+ * @typedef {{ generation: number, link: 'on'|'off'|'lost', title: string, turn: Turn|null, before: Turn[], items: Item[], asks: Ask[], plan: null|{ id: string, text: string, entries: any[] }, usage: any, options: Option[], background: number, unknown: Record<string, number> }} Conversation
  */
 
-/** generation: 연결 번호. 다시 붙을 때마다 커진다. background: 뒤에서 도는 일의 수. @returns {Conversation} */
-export const emptyConversation = (generation = 0) => ({ generation, link: 'on', title: '', turn: null, items: [], asks: [], plan: null, usage: null, options: [], background: 0, unknown: {} });
+/** generation: 연결 번호. 다시 붙을 때마다 커진다. before: 지난 턴(어떻게 끝났는지). background: 뒤에서 도는 일의 수. @returns {Conversation} */
+export const emptyConversation = (generation = 0) => ({ generation, link: 'on', title: '', turn: null, before: [], items: [], asks: [], plan: null, usage: null, options: [], background: 0, unknown: {} });
 
 const running = state => Boolean(state.turn && !state.turn.end);
 const turnNo = state => state.turn?.n ?? 0;
@@ -36,7 +36,7 @@ const allowed = ask => ask.status === 'answered' && ask.options.some(o => o.id =
 function start(state, by, event) {
   // 앞 턴의 끝을 듣지 못했는데 새 턴이 열리면, 앞 턴은 끝을 모르는 채로 닫는다.
   const base = running(state) ? finish(state, { reason: 'replaced' }, event) : state;
-  return { ...base, turn: { n: turnNo(base) + 1, by, promptId: event.promptId ?? null, startedAt: time(event), endedAt: 0, seen: by === 'agent', cancelling: false, end: null } };
+  return { ...base, before: base.turn ? [...base.before, base.turn] : base.before, turn: { n: turnNo(base) + 1, by, promptId: event.promptId ?? null, startedAt: time(event), endedAt: 0, seen: by === 'agent', cancelling: false, end: null } };
 }
 /** 턴을 닫는다. 끝을 듣지 못한 도구는 '멈춤'이고, 턴을 붙잡고 있던 요청은 '만료'다. 멈추지 않는 질문은 끝난 뒤에도 답할 수 있어 남긴다. */
 function finish(state, end, event) {
@@ -164,7 +164,8 @@ function foldLink(state, event) {
   if ((event.generation ?? state.generation) !== state.generation || state.link !== 'on') return state;
   // off: 쉬어서 우리가 내렸다. lost: 끊겼다. 어느 쪽이든 그 연결에 물린 요청에는 더 답할 수 없다.
   const closed = running(state) ? finish(state, { reason: 'lost' }, event) : { ...state, asks: state.asks.map(ask => ask.status === 'open' ? { ...ask, status: 'expired', closedAt: time(event) } : ask) };
-  return { ...closed, background: 0, link: event.status === 'off' ? 'off' : 'lost' };
+  const items = closed.items.some(item => item.steer === 'sending') ? closed.items.map(item => item.steer === 'sending' ? { ...item, steer: 'unknown' } : item) : closed.items;
+  return { ...closed, items, background: 0, link: event.status === 'off' ? 'off' : 'lost' };
 }
 
 /**
@@ -233,7 +234,10 @@ export function turnFiles(state, turn = turnNo(state)) {
 }
 
 const ENDS = { end: 'done', rest: 'idle', past: 'idle', cancelled: 'aborted', limit: 'failed', failed: 'failed', auth: 'auth', lost: 'disconnected', max: 'blocked', refusal: 'blocked' };
+/** @type {Record<string, string>} */
 const WHY = { max: '정해진 길이나 횟수에 닿아 멈췄습니다.', refusal: '에이전트가 요청을 거절했습니다.', limit: '사용 한도에 닿았습니다.', lost: '연결이 끊겼습니다.' };
+/** 끝난 까닭의 글. CLI가 말한 것이 먼저다. 모르면 빈 글. */
+export const endText = end => end?.message || WHY[end?.reason] || '';
 /**
  * 지금 상태. 이름은 state-names.mjs의 열쇠다. ask: 먼저 답할 요청(작업 중에도 있을 수 있다).
  * @param {Conversation} state @returns {{ state: string, ask: Ask|null, detail: string }}
@@ -244,5 +248,5 @@ export function conversationState(state) {
   if (ask) return { state: 'input', ask, detail: ask.title };
   const end = state.turn?.end;
   if (!end) return { state: 'idle', ask: null, detail: '' };
-  return { state: Object.hasOwn(ENDS, end.reason) ? ENDS[end.reason] : 'unconfirmed', ask: null, detail: end.message || WHY[end.reason] || '' };
+  return { state: Object.hasOwn(ENDS, end.reason) ? ENDS[end.reason] : 'unconfirmed', ask: null, detail: endText(end) };
 }
