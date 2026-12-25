@@ -62,7 +62,7 @@ test('실제 서비스의 대화 연결: 여는 것만으로는 아무것도 띄
     ({ info } = await client.ensure({ root, appDir: path.join(__dirname, '..'), execPath: electron, appVersion: '9.9.9',
       env: { ...process.env, HERMIT_SERVICE_IDLE_MS: '400', HERMIT_SERVICE_ATTENTION: '0' } }));
     const gui = await client.connect(info, { kind: 'gui', version: '9.9.9' }), options = { scope: { project: root }, timeout: 30000 };
-    assert.ok(gui.hello.features.includes('links'));
+    assert.ok(gui.hello.features.includes('links-2'));
     const opened = await gui.request('link-open', { args: [{ id: 'a', provider: 'codex', cwd: root }] }, options);
     assert.deepEqual([opened.now.state, opened.capabilities], ['idle', null]);
     await assert.rejects(gui.request('link-send', { args: ['a', '안녕'] }, options), error => error.original === 'START' && /이 방식으로 설치한 Codex/.test(error.message));

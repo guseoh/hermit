@@ -136,7 +136,13 @@ function createService({
   let links = null, linking = null;
   const linkEvent = (conn, sub, data) => send(conn, protocol.event('link', data, { sub: sub.id, epoch: info.epoch }));
   function needLinks() {
-    linking ??= Promise.resolve(linksFactory({ emit: data => { for (const conn of connections) for (const sub of conn.subs) if (sub.links) linkEvent(conn, sub, data); } }))
+    linking ??= Promise.resolve(linksFactory({ emit(data) {
+      for (const conn of connections) for (const sub of conn.subs) if (sub.links) linkEvent(conn, sub, data);
+      if (guiConnections().some(conn => conn.subs.some(sub => sub.links))) return;
+      // 보는 창이 없다. 사람이 답할 것이 왔거나 실패로 끝났으면 알린다.
+      const { state } = links?.snapshot(data.id)?.now ?? {};
+      if (data.events.some(event => ['approval', 'question'].includes(event.type) || (['idle', 'error'].includes(event.type) && ['failed', 'auth'].includes(state)))) onAttention({ id: data.id, state });
+    } }))
       .then(made => { links = made; return made; }, e => { linking = null; throw e; });
     return linking;
   }
@@ -388,7 +394,7 @@ function createService({
       }
       idleSince = now();
       return protocol.reply(id, { version, epoch: info.epoch, pid: info.pid, serviceVersion: appVersion, leaseMs: 30000,
-        features: ['pty', 'subscribe', 'hooks', 'leases', 'checkpoint', ...(chat ? ['chat'] : []), ...(linksFactory ? ['links'] : []), ...(jobsHost ? ['jobs'] : []), ...(workflowEngine ? ['workflows'] : [])], recovered: recovered.length, hooksQueued: hookQueue.length,
+        features: ['pty', 'subscribe', 'hooks', 'leases', 'checkpoint', ...(chat ? ['chat'] : []), ...(linksFactory ? [protocol.LINKS] : []), ...(jobsHost ? ['jobs'] : []), ...(workflowEngine ? ['workflows'] : [])], recovered: recovered.length, hooksQueued: hookQueue.length,
         sameVersion: conn.clientVersion === appVersion });
     }
     const invalid = protocol.validate(message);
@@ -575,6 +581,7 @@ function createService({
         case 'link-open':
         case 'link-load':
         case 'link-send':
+        case 'link-steer':
         case 'link-answer':
         case 'link-cancel':
         case 'link-set':

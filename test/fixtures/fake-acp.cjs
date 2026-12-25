@@ -5,10 +5,10 @@ const mode = process.env.FAKE_ACP_MODE ?? '';
 const log = line => { if (process.env.FAKE_ACP_LOG) fs.appendFileSync(process.env.FAKE_ACP_LOG, JSON.stringify(line) + '\n'); };
 const send = message => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
 const update = (sessionId, body) => send({ method: 'session/update', params: { sessionId, update: body } });
-const state = (sessionId, value, extra = {}) => update(sessionId, { sessionUpdate: 'state_update', state: value, background: [], ...extra });
+const state = (sessionId, value, extra = {}) => { working[value === 'running' ? 'add' : 'delete'](sessionId); return update(sessionId, { sessionUpdate: 'state_update', state: value, background: [], ...extra }); };
 const say = (sessionId, text) => update(sessionId, { sessionUpdate: 'agent_message_chunk', messageId: 'm' + ++serial, content: { type: 'text', text } });
 const options = values => ['mode', 'model'].map(id => ({ configId: id, name: id, type: 'select', currentValue: values[id], options: ['read-only', 'agent', 'a', 'b'].map(value => ({ value, name: value })) }));
-const sessions = new Map(), waiting = new Map();
+const sessions = new Map(), waiting = new Map(), working = new Set(), after = new Map(); // after: 허락하면 이어서 할 일
 let serial = 0, asks = 0, buffer = '';
 
 log({ start: process.pid, runAsNode: process.env.ELECTRON_RUN_AS_NODE ?? null, codex: process.env.CODEX_PATH ?? null, cwd: process.cwd(), cap: process.env.HERMIT_CAP ?? null });
@@ -23,6 +23,29 @@ const TURNS = {
   답(id) { say(id, '네'); state(id, 'idle', { stopReason: 'end_turn' }); },
   줄(id) { say(id, '앞\u2028뒤'); state(id, 'idle', { stopReason: 'end_turn' }); },
   묻기(id) { state(id, 'requires_action'); const ask = asks++; waiting.set(ask, id); send({ id: ask, method: 'session/request_permission', params: { sessionId: id, title: 'Run command?', description: '확인', subject: { type: 'tool_call', toolCall: { toolCallId: 't' + ask, kind: 'execute', title: 'git status', rawInput: { command: 'git status', cwd: 'C:\\work' } } }, options: [{ optionId: 'allow_once', name: 'Yes', kind: 'allow_once' }, { optionId: 'cancel', name: 'No', kind: 'reject_once' }] } }); },
+  일하기(id) { // 읽고, 물어보고 돌리고(실패), 고치고, 답한다. 진짜 Codex를 녹화한 것(fixtures/conversation)과 같은 모양이다
+    const cwd = 'C:\\work\\demo', call = (toolCallId, more) => update(id, { sessionUpdate: 'tool_call_update', toolCallId, ...more });
+    const command = '"pwsh.exe" -Command \'npm test\'', rawInput = { command, cwd }, run = 'run' + ++serial, edit = 'edit' + serial;
+    say(id, '먼저 살펴봅니다.');
+    for (const [name, kind, title] of [['a', 'read', 'Read login.ts'], ['b', 'read', 'Read session.ts'], ['c', 'search', "Search 'token'"]]) call(name + serial, { kind, title, status: 'completed', ...(kind === 'read' ? { locations: [{ path: cwd + '\\src\\' + title.slice(5) }] } : {}) });
+    update(id, { sessionUpdate: 'terminal_update', terminalId: run, command, cwd });
+    call(run, { kind: 'execute', title: 'npm test', status: 'in_progress', rawInput, content: [{ type: 'terminal', terminalId: run }] });
+    state(id, 'requires_action');
+    const ask = asks++; waiting.set(ask, id);
+    send({ id: ask, method: 'session/request_permission', params: { sessionId: id, title: 'Run command?', description: '고치기 전에 시험을 돌려 봅니다', subject: { type: 'tool_call', toolCall: { toolCallId: run, title: 'npm test', rawInput, kind: 'execute' } },
+      options: [{ optionId: 'allow_once', name: 'Yes, proceed', kind: 'allow_once' }, { optionId: 'accept_execpolicy_amendment', name: "Yes, and don't ask again for commands that start with `npm test`", kind: 'allow_always' }, { optionId: 'cancel', name: 'No, and tell Codex what to do differently', kind: 'reject_once' }] } });
+    after.set(ask, () => {
+      state(id, 'running');
+      update(id, { sessionUpdate: 'terminal_output_chunk', terminalId: run, data: Buffer.from('1 failing\n  만료된 토큰을 받아들임\n').toString('base64') });
+      update(id, { sessionUpdate: 'terminal_update', terminalId: run, exitStatus: { exitCode: 1, signal: null } });
+      call(run, { status: 'failed' });
+      const path = cwd + '\\src\\login.ts', rows = Array.from({ length: 20 }, (_, i) => '+  const line' + i + ' = ' + i + ';').join('\n');
+      call(edit, { kind: 'edit', title: 'Editing files', status: 'completed', locations: [{ path }], content: [{ type: 'diff', changes: [{ operation: 'modify', path }], patch: { format: 'git_patch', text: 'diff --git a/login.ts b/login.ts\n--- a/login.ts\n+++ b/login.ts\n@@ -1,2 +1,22 @@\n-if (token) {\n+if (token && !expired(token)) {\n' + rows + '\n }\n' } }] });
+      say(id, '만료된 토큰을 막았습니다.\n\n- `login.ts`를 고쳤습니다.\n- 시험은 아직 다시 돌리지 않았습니다.');
+      state(id, 'idle', { stopReason: 'end_turn' });
+    });
+  },
+  나중에묻기(id) { setTimeout(() => TURNS.묻기(id), 400); },
   거두기(id) { TURNS.묻기(id); const ask = asks - 1; setTimeout(() => { waiting.delete(ask); send({ method: '$/cancel_request', params: { requestId: ask } }); TURNS.답(id); }, 20); },
   질문(id) { // 멈추지 않는 질문. 요청은 끝나고, 답하면 스스로 새 턴을 연다
     const ask = asks++, codex = extra => ({ codex: { isSecret: false, ...extra } }); waiting.set(ask, id);
@@ -32,12 +55,12 @@ const TURNS = {
   },
   큰답(id) { say(id, 'x'.repeat(3 * 1024 * 1024)); state(id, 'idle', { stopReason: 'end_turn' }); },
   죽기(id) { say(id, '하다가'); setTimeout(() => process.exit(9), 20); },
-  멈춤() {},
+  멈춤() {}, // 끼워 넣은 글을 받으면 그것에 답하고 끝난다
   뒤에서(id) { say(id, '돌려 뒀습니다'); state(id, 'idle', { stopReason: 'end_turn', background: [{ type: 'terminal', terminalId: 'x' }] }); },
   모르는요청(id) { send({ id: 'x1', method: 'fs/read_text_file', params: { sessionId: id, path: 'a' } }); TURNS.답(id); }
 };
 const REPLY = {
-  initialize: () => ({ protocolVersion: mode === 'old' ? 1 : 2, info: { name: 'fake', version: '1' }, capabilities: { session: { prompt: { image: {} }, fork: {} } }, _meta: { steering: { supported: true } } }),
+  initialize: () => ({ protocolVersion: mode === 'old' ? 1 : 2, info: { name: 'fake', version: '1' }, capabilities: { session: { prompt: { image: {} }, fork: {} } }, _meta: { steering: { supported: mode !== 'no-steer' } } }),
   'session/new'() { const id = 's' + process.pid + '-' + ++serial; sessions.set(id, { mode: 'read-only', model: 'a' }); update(id, { sessionUpdate: 'session_info_update', title: '먼저 온 제목' }); return { sessionId: id, configOptions: options(sessions.get(id)) }; },
   'session/resume'({ sessionId, replayFrom }) {
     if (sessionId === 'gone') throw Object.assign(Error('Session not found: gone'), { code: -32002 });
@@ -47,6 +70,13 @@ const REPLY = {
     return { configOptions: options(sessions.get(sessionId)) };
   },
   'session/set_config_option'({ sessionId, configId, value }) { const values = sessions.get(sessionId); if (mode !== 'deaf') values[configId] = value; return { configOptions: options(values) }; },
+  '_session/steering'({ sessionId, prompt, _meta }) {
+    const text = prompt[0].text;
+    if (text === '못넣기') return { outcome: 'failed' };
+    if (!working.has(sessionId)) return _meta?.steering?.idleBehavior === 'promptRequired' ? { outcome: 'promptRequired', reason: 'noRunningTurn' } : { outcome: 'startedNewTurn' };
+    setTimeout(() => { say(sessionId, '받음: ' + text); state(sessionId, 'idle', { stopReason: 'end_turn' }); }, 20);
+    return { outcome: 'injected' };
+  },
   'session/close'({ sessionId }) { if (mode === 'close-fails' || mode === 'hung') throw Object.assign(Error('닫지 못함'), { code: -32603 }); sessions.delete(sessionId); return {}; }
 };
 function receive(message) {
@@ -57,6 +87,8 @@ function receive(message) {
     const session = waiting.get(id), { action, outcome } = message.result ?? {}; waiting.delete(id);
     if (!session) return;
     if (action === 'accept') { state(session, 'running'); return TURNS.답(session); }
+    const next = after.get(id); after.delete(id);
+    if (next && outcome?.outcome === 'selected' && outcome.optionId !== 'cancel') return next();
     if (outcome?.outcome === 'selected') return outcome.optionId === 'cancel' ? state(session, 'idle', { stopReason: 'cancelled' }) : TURNS.답(session); // Codex: 거절하면 요청 전체가 끝난다
     return;
   }

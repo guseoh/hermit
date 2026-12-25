@@ -4,6 +4,7 @@
 //  - 버퍼에서 잘린 구간(gap)은 터미널에 '출력 누락' 줄로 보인다(G4 출력 누락 구간 표시).
 //  - 서비스 버전이 창과 다르면: 실행이 없으면 옛 서비스를 끝내고 새로 띄우고, 있으면 그대로 붙어 알린다.
 const client = require('./client.cjs');
+const protocol = require('./protocol.cjs');
 
 function gapLine({ from, to, reason }) {
   const size = Math.max(0, to - from);
@@ -236,7 +237,7 @@ function createServiceHost({
       } finally { replaying.delete(chatId); }
     },
     // 대화 연결(main/links/route.cjs가 쓴다). 붙거나 켜는 데 오래 걸릴 수 있어 시간 제한은 연결 쪽에 맡긴다. 서비스가 멈추면 하트비트가 끊는다.
-    async takesLinks() { const c = await ready(); return c.hello.features?.includes('links') === true; },
+    async takesLinks() { const c = await ready(); return c.hello.features?.includes(protocol.LINKS) === true; },
     async link(name, args, project) {
       const c = await ready();
       return c.request('link-' + name, { args }, { scope: { project }, timeout: 0 }).catch(e => { throw Object.assign(e, { code: e.original ?? e.code }); });

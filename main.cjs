@@ -64,6 +64,15 @@ function onAgentHook(paneId, state, event, session, run, meta) {
   });
   sessionBus.emit('refresh', paneId);
 }
+// 대화 연결(main/links): 서비스가 있으면 서비스에서, 없으면 이 창에서 돈다. 처음 쓸 때까지 아무것도 띄우지 않는다.
+const talk = require('./main/links/route.cjs').createLinkRoute({
+  createLocal: ({ emit }) => require('./main/links/build.cjs').buildLinks({ emit, probe, shellExe }),
+  service: () => serviceHost?.usable() ? serviceHost : null,
+  emit: data => {
+    window?.webContents.send('talk-event', data);
+    if (data.events?.some(event => ['usage', 'idle', 'done'].includes(event.type))) sessionBus.emit('refresh', data.id);
+  }
+});
 const serviceSettingsFile = () => path.join(app.getPath('userData'), 'service-settings.json');
 function serviceEnabled() {
   if (process.env.HERMIT_SERVICE === '1') return true;
@@ -86,6 +95,8 @@ function startServiceHost() {
       window?.webContents.send('chat-event', payload);
       if (payload?.type === 'done' && payload.chatId) sessionBus.emit('refresh', payload.chatId);
     },
+    onLink: data => talk.receive(data),
+    onLinkLost: () => talk.lost(),
     onWarning: data => window?.webContents.send('service-warning', data),
     // T24: CLI·MCP가 서비스에 연 터미널을 이 창의 탭으로 받아들인다.
     onSpawn: data => window?.webContents.send('service-adopt', { id: data.id, cwd: data.cwd, meta: data.meta, pid: data.pid }),
@@ -1414,13 +1425,14 @@ app.whenReady().then(() => {
     // 서비스가 가진 터미널은 끝내지 않고 연결만 끊는다(다시 켠 창이 붙는다). 이 창이 가진 PTY만 닫는다.
     for (const [id, session] of sessions) if (!session.remote) close(id);
     serviceHost?.stop();
+    talk.shutdown().catch(error => appLog().warn('talk-stop', error));
     codexHost.shutdown();
   });
   // 도메인별 IPC(main/ipc/*.cjs). 새 기능은 main.cjs 대신 여기에 파일을 더한다.
   require('./main/ipc/index.cjs').registerAll({
     handle, app, shell, dialog, shellExe, changes, files, probe, codexHost, modelCatalog, sessionBus, getRuns: () => runs,
     claudeAuthStatus, agentHooksReady: () => !!agentHooks,
-    capTokens, statusFile: () => statusServer?.file ?? null, service: () => serviceHost,
+    capTokens, statusFile: () => statusServer?.file ?? null, service: () => serviceHost, talk,
     updateNotesFile, checkForUpdate, appLog: appLog(), diagnosticState,
     onCodexRateLimits: listener => codexRateLimitListeners.add(listener),
     getWindow: () => window,

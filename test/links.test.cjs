@@ -13,7 +13,7 @@ async function until(check, what, ms = 8000) {
 }
 async function setup(t, { mode = '', ...options } = {}) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-links-')), log = path.join(folder, 'log'), events = [], registry = createRuntime();
-  const provider = { version: 2, command: async () => ({ file: process.execPath, args: [fake], env: { ...process.env, FAKE_ACP_LOG: log, FAKE_ACP_MODE: mode } }) };
+  const provider = { version: 2, capabilities: codexProvider({ find: null }).capabilities, command: async () => ({ file: process.execPath, args: [fake], env: { ...process.env, FAKE_ACP_LOG: log, FAKE_ACP_MODE: mode } }) };
   const links = await createLinks({ providers: { codex: provider }, registry, emit: event => events.push(event), graceMs: 300, ...options });
   const lines = () => fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [];
   const view = id => links.snapshot(id);
@@ -118,6 +118,67 @@ test('질문에는 요청이 끝난 뒤에도 답한다. 비밀 값은 CLI로만
   const { emptyConversation, foldAll } = await import('../renderer/core/conversation-events.mjs');
   assert.deepEqual(foldAll(emptyConversation(0), events.flatMap(event => event.events)), view('a').state, '사건만 받아 접은 쪽도 같은 상태가 된다');
   assert.deepEqual(registry.inspect().executions, []);
+});
+
+// ── 끼워 넣기(B-4)
+test('하던 요청에 글을 끼워 넣는다. 새 요청을 열지 않고, 들어갔는지는 상태로 안다', async t => {
+  const { links, sent, reach, view } = await setup(t);
+  open(links, 'a');
+  assert.throws(() => links.steer('a', '이것도'), refused('IDLE'), '붙기 전');
+  await links.send('a', '멈춤'); await reach('a', 'working');
+  links.steer('a', '못넣기');
+  await until(() => view('a').state.items.at(-1).steer === 'failed', '못 넣은 글');
+  links.steer('a', '이것도');
+  const { state } = await reach('a', 'done');
+  assert.deepEqual(state.items.map(i => [i.text, i.steer ?? null]), [['멈춤', null], ['못넣기', 'failed'], ['이것도', 'sent'], ['받음: 이것도', null]]);
+  assert.deepEqual([state.turn.n, sent('session/prompt').length], [1, 1]);
+  assert.throws(() => links.steer('a', '늦음'), refused('IDLE'), '끝난 요청');
+  assert.deepEqual(sent('_session/steering').map(line => line.params._meta), Array(2).fill({ steering: { idleBehavior: 'promptRequired' } }), '그 사이 끝났으면 몰래 새 요청을 열지 말라고 한다');
+});
+
+test('끼워 넣을 줄 모르는 CLI와 멈추는 중인 요청에는 보내지 않는다', async t => {
+  const plain = await setup(t, { mode: 'no-steer' });
+  open(plain.links, 'a');
+  await plain.links.send('a', '멈춤'); await plain.reach('a', 'working');
+  assert.throws(() => plain.links.steer('a', '이것도'), refused('UNSUPPORTED'));
+  const hung = await setup(t, { mode: 'hung' });
+  open(hung.links, 'b');
+  await hung.links.send('b', '멈춤'); await hung.reach('b', 'working');
+  hung.links.cancel('b');
+  assert.throws(() => hung.links.steer('b', '이것도'), refused('IDLE'));
+  assert.equal(plain.sent('_session/steering').length + hung.sent('_session/steering').length, 0);
+});
+
+test('보낼 때 준 권한과 모델을 맞춘 뒤에 보낸다. 맞추지 못하면 보내지 않고, 다음 요청을 막지 않는다', async t => {
+  const { links, lines, sent, reach, view } = await setup(t);
+  open(links, 'a');
+  await links.send('a', '답', { mode: 'agent' }); await reach('a', 'done');
+  await links.send('a', '답', { mode: 'agent', model: 'b' }); await reach('a', 'done');
+  const methods = lines().map(line => [line.method, line.params?.configId, line.params?.value].filter(Boolean).join(' ')).filter(m => /^session/.test(m));
+  assert.deepEqual(methods, ['session/new', 'session/set_config_option mode agent', 'session/prompt', 'session/set_config_option model b', 'session/prompt'], '같은 값은 다시 보내지 않는다');
+  await assert.rejects(links.send('a', '답', { 없는것: 'x' }), refused('OPTION'));
+  assert.equal(sent('session/prompt').length, 2);
+  await links.send('a', '답'); await reach('a', 'done');
+  assert.deepEqual(view('a').state.options.map(o => o.value), ['agent', 'b']);
+});
+
+test("고른 모델을 '기본'으로 되돌리면 CLI가 처음에 쓰던 값으로 돌아간다. 보내면 대화 번호를 알려 준다", async t => {
+  const { links, view, reach } = await setup(t);
+  open(links, 'a');
+  const { session, capabilities } = await links.send('a', '답', { mode: 'agent', model: 'b' }); await reach('a', 'done');
+  assert.deepEqual([session, capabilities.steer], [links.snapshot('a').session, true]);
+  const values = () => Object.fromEntries(view('a').state.options.map(option => [option.id, option.value]));
+  assert.deepEqual(values(), { mode: 'agent', model: 'b' });
+  await links.send('a', '답', { mode: 'agent', model: null, reasoning_effort: null }); await reach('a', 'done');
+  assert.deepEqual(values(), { mode: 'agent', model: 'a' }, '이 CLI에 없는 항목의 기본값은 맞출 것이 없다');
+});
+
+test('지난 글을 이미 가진 대화는 이어 열 때 다시 읽지 않는다', async t => {
+  const { links, sent, reach } = await setup(t);
+  open(links, 'a', { session: 's-old', known: true });
+  await links.send('a', '답');
+  const { state } = await reach('a', 'done');
+  assert.deepEqual([sent('session/resume')[0].params.replayFrom, state.items.map(i => i.text)], [undefined, ['답', '네']]);
 });
 
 test('거두거나 취소하거나 끊긴 요청은 만료다. 늦은 답은 보내지 않는다', async t => {
