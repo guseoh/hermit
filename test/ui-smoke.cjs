@@ -217,10 +217,14 @@ async function run() {
   assert.equal(await evaluate('noteFixture.host.querySelector(".note-source").value'), '- 항목\n- ');
   await evaluate('noteFixture.text="- 항목"; noteFixture.setView("rich")');
   await waitFor(() => evaluate('!!noteFixture.host.querySelector(".tiptap li")'), 'rich note list');
+  // 편집기는 다음 프레임에 스스로 포커스를 잡는다. 커서를 놓은 직후에 그 포커스가 오면 커서가 맨 앞으로 되돌아가므로 먼저 기다린다.
+  await waitFor(() => evaluate('document.activeElement === noteFixture.host.querySelector(".tiptap")'), 'rich note focus');
   await evaluate('(()=>{const editor=noteFixture.host.querySelector(".tiptap"); const p=editor.querySelector("li p"); editor.focus(); const r=document.createRange(); r.selectNodeContents(p); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r);})()');
   const enter = () => command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
   await enter();
+  // 개수만 보면 커서가 맨 앞에 있어 빈 항목이 앞에 생긴 때도 지나간다. 둘째가 빈 항목인지 본다.
   await waitFor(() => evaluate('noteFixture.host.querySelectorAll(".tiptap li").length === 2'), 'continued rich bullet');
+  assert.deepEqual(await evaluate('[...noteFixture.host.querySelectorAll(".tiptap li")].map(li => li.textContent)'), ['항목', '']);
   // 두 번째 Enter 전에 커서를 빈 둘째 항목에 다시 둔다(그 사이 포커스가 다른 곳으로 가면 Enter가 엉뚱한 곳에 간다).
   await evaluate('(()=>{const editor=noteFixture.host.querySelector(".tiptap"); const p=[...editor.querySelectorAll("li p")].at(-1); editor.focus(); const r=document.createRange(); r.selectNodeContents(p); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r);})()');
   await enter();
