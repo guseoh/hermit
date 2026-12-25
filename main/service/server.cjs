@@ -45,13 +45,17 @@ function alive(pid) {
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
 }
 // 원자적 쓰기: tmp → fsync → rename. 앞 버전은 .previous로 남긴다. 실패(디스크 부족 등)는 던진다.
+// Windows에서는 다른 프로세스(앱의 재연결, hermit.ps1)가 그 파일을 읽는 동안 이름 바꾸기가 막힌다 → 1초까지 짧게 다시 시도.
 function writeAtomic(file, value, { keepPrevious = false } = {}) {
   const text = JSON.stringify(value);
   const tmp = file + '.tmp';
   const fd = fs.openSync(tmp, 'w', 0o600);
   try { fs.writeSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
   if (keepPrevious && fs.existsSync(file)) { try { fs.copyFileSync(file, file + '.previous'); } catch {} }
-  fs.renameSync(tmp, file);
+  for (let i = 0; ; i++) {
+    try { fs.renameSync(tmp, file); return; }
+    catch (error) { if (i >= 40 || !['EPERM', 'EBUSY', 'EACCES'].includes(error.code)) throw error; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25); }
+  }
 }
 // 손상된 파일은 덮어쓰지 않고 .corrupt-시각으로 보관한 뒤 .previous를 읽는다.
 function readCheckpoint(file, now) {
@@ -699,7 +703,9 @@ function createService({
       server = net.createServer(onConnection);
       server.on('error', reject);
       server.listen(pipe, () => {
-        writeAtomic(files.connection, { ...info, pipe: pipePrefix + info.epoch, startedAt: now() });
+        // 연결 정보를 못 적으면 아무도 붙지 못한다. 소유권만 쥐고 남지 않게 시작 실패로 끝낸다.
+        try { writeAtomic(files.connection, { ...info, pipe: pipePrefix + info.epoch, startedAt: now() }); }
+        catch (error) { reject(error); return; }
         checkpoint();
         idleTimer = setInterval(() => {
           sweepChats();
