@@ -1,0 +1,15 @@
+{
+ "from": "codex 0.180.0, codex-acp 2.18.0, 가짜 모델",
+ "acp": 2,
+ "messages": [
+  {"at":0,"out":true,"message":{"id":3,"method":"session/prompt","params":{"sessionId":"id1","prompt":[{"type":"text","text":"시험"}]}}},
+  {"at":277,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"state_update","state":"running","background":[]}}}},
+  {"at":814,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"active","activeFlags":[]}}}}}}},
+  {"at":1164,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"user_message_chunk","messageId":"id2","content":{"text":"시험","type":"text"}}}}},
+  {"at":1164,"message":{"id":3,"result":{"messageId":"id2"}}},
+  {"at":1483,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"systemError"}}}}}}},
+  {"at":1489,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at Dec 23rd, 2026 1:26 PM.\n\n"},"messageId":"id3"}}}},
+  {"at":1602,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"state_update","state":"idle","stopReason":"error","error":{"code":-32003,"message":"You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at Dec 23rd, 2026 1:26 PM."},"background":[]}}}},
+  {"at":1735,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","title":"시험 대화"}}}}
+ ]
+}

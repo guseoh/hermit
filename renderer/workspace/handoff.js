@@ -13,7 +13,7 @@ function resolveHandoffSource(source, explicitPane) {
     const running = window.hermitTerminalConfig?.runningAgent?.(pane) ?? pane?.launcher;
     return isAgent(running) ? running : null;
   };
-  // 채팅은 이미 풀어 둔 모양으로 넘어온다(chat-tab.mjs handoffSource).
+  // 채팅은 이미 풀어 둔 모양으로 넘어온다(chat-tab-link.mjs handoffSource).
   if (source?.chat) return { ...source };
   if (source && typeof source === 'object' && 'terminal' in source) {
     const task = source.tab?.task ?? null;

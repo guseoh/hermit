@@ -1,0 +1,20 @@
+{
+ "from": "codex 0.180.0, codex-acp 2.18.0, 가짜 모델",
+ "acp": 1,
+ "messages": [
+  {"at":0,"out":true,"message":{"id":3,"method":"session/prompt","params":{"sessionId":"id1","prompt":[{"type":"text","text":"시험"}]}}},
+  {"at":1362,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"active","activeFlags":[]}}}}}}},
+  {"at":3372,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","title":"시험 대화"}}}},
+  {"at":6018,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"tool_call","toolCallId":"exec-id2","kind":"execute","title":"node -p 1+1","status":"in_progress","content":[{"type":"terminal","terminalId":"exec-id2"}],"rawInput":{"command":"\"pwsh.exe\" -Command 'node -p 1+1'","cwd":"C:\\work\\demo"},"_meta":{"terminal_info":{"cwd":"C:\\work\\demo","terminal_id":"exec-id2"}}}}}},
+  {"at":6033,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"active","activeFlags":["waitingOnApproval"]}}}}}}},
+  {"at":6106,"message":{"id":0,"method":"session/request_permission","params":{"sessionId":"id1","toolCall":{"toolCallId":"exec-id2","title":"node -p 1+1","rawInput":{"command":"\"pwsh.exe\" -Command 'node -p 1+1'","cwd":"C:\\work\\demo"},"kind":"execute","status":"pending"},"options":[{"optionId":"allow_once","name":"Yes, proceed","kind":"allow_once"},{"optionId":"accept_execpolicy_amendment","name":"Yes, and don't ask again for commands that start with `node -p 1+1`","kind":"allow_always"},{"optionId":"cancel","name":"No, and tell Codex what to do differently","kind":"reject_once"}]}}},
+  {"at":6322,"out":true,"message":{"method":"session/cancel","params":{"sessionId":"id1"}}},
+  {"at":6336,"message":{"method":"$/cancel_request","params":{"requestId":0}}},
+  {"at":6748,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"active","activeFlags":[]}}}}}}},
+  {"at":6751,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"tool_call_update","toolCallId":"exec-id2","status":"failed","_meta":{"terminal_exit":{"exit_code":null,"signal":null,"terminal_id":"exec-id2"}}}}}},
+  {"at":6790,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"usage_update","used":1240,"size":258400}}}},
+  {"at":7060,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"idle"}}}}}}},
+  {"at":7084,"message":{"id":3,"result":{"stopReason":"cancelled","usage":{"totalTokens":1240,"inputTokens":1200,"cachedReadTokens":0,"cachedWriteTokens":0,"outputTokens":40,"thoughtTokens":0}}}},
+  {"at":7317,"out":true,"message":{"id":0,"result":{"outcome":{"outcome":"cancelled"}}}}
+ ]
+}

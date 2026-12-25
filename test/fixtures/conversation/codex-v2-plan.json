@@ -1,0 +1,29 @@
+{
+ "from": "codex 0.180.0, codex-acp 2.18.0, 가짜 모델",
+ "acp": 2,
+ "messages": [
+  {"at":0,"out":true,"message":{"id":4,"method":"session/prompt","params":{"sessionId":"id1","prompt":[{"type":"text","text":"시험"}]}}},
+  {"at":157,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"state_update","state":"running","background":[]}}}},
+  {"at":1135,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"active","activeFlags":[]}}}}}}},
+  {"at":1492,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"user_message_chunk","messageId":"id2","content":{"text":"시험","type":"text"}}}}},
+  {"at":1492,"message":{"id":4,"result":{"messageId":"id2"}}},
+  {"at":2274,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"agent_message_chunk","messageId":"r1_i0","content":{"type":"text","text":"계획입니다.\n"}}}}},
+  {"at":2281,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"plan_update","plan":{"type":"markdown","planId":"id3","content":"# 로그인 고치기\n\n1. 시험을 먼저 쓴다\n2. 토큰 갱신을 고친다\n"}}}}},
+  {"at":2632,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"token_usage","usage":{"totalTokens":1240,"inputTokens":1200,"cachedReadTokens":0,"cachedWriteTokens":0,"outputTokens":40,"thoughtTokens":0}}}}},
+  {"at":2632,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"usage_update","used":1240,"size":258400}}}},
+  {"at":2808,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"idle"}}}}}}},
+  {"at":2825,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"state_update","state":"requires_action","background":[]}}}},
+  {"at":2828,"message":{"id":0,"method":"session/request_permission","params":{"sessionId":"id1","title":"Implement this plan?","subject":{"type":"tool_call","toolCall":{"toolCallId":"plan-review:id3","kind":"switch_mode","status":"pending","rawInput":{"plan":"# 로그인 고치기\n\n1. 시험을 먼저 쓴다\n2. 토큰 갱신을 고친다\n"}}},"options":[{"optionId":"implement_plan","name":"Yes, implement this plan","kind":"allow_once"},{"optionId":"revise_plan","name":"No, and tell Codex what to do differently","kind":"reject_once"}]}}},
+  {"at":2843,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","title":"시험 대화"}}}},
+  {"at":2994,"out":true,"message":{"id":0,"result":{"outcome":{"outcome":"selected","optionId":"implement_plan"}}}},
+  {"at":3001,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"tool_call_update","toolCallId":"plan-review:id3","status":"completed","rawOutput":"User approved the plan."}}}},
+  {"at":3142,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"state_update","state":"running","background":[]}}}},
+  {"at":3143,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"active","activeFlags":[]}}}}}}},
+  {"at":3344,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"agent_message_chunk","messageId":"r3_i0","content":{"type":"text","text":"구현했습니다."}}}}},
+  {"at":3581,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"token_usage","usage":{"totalTokens":1240,"inputTokens":1200,"cachedReadTokens":0,"cachedWriteTokens":0,"outputTokens":40,"thoughtTokens":0}}}}},
+  {"at":3581,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"usage_update","used":1240,"size":258400}}}},
+  {"at":3634,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"idle"}}}}}}},
+  {"at":3642,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"cursor_update","cursorId":"after:id4","capabilities":{"fork":{}},"anchor":{"type":"agent_message","messageId":"r3_i0","position":"after"}}}}},
+  {"at":3643,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn","background":[]}}}}
+ ]
+}

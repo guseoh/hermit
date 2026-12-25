@@ -1,0 +1,27 @@
+{
+ "from": "codex 0.180.0, codex-acp 2.18.0, 가짜 모델",
+ "acp": 2,
+ "messages": [
+  {"at":0,"out":true,"message":{"id":3,"method":"session/prompt","params":{"sessionId":"id1","prompt":[{"type":"text","text":"시험"}]}}},
+  {"at":329,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"state_update","state":"running","background":[]}}}},
+  {"at":764,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"active","activeFlags":[]}}}}}}},
+  {"at":1068,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"user_message_chunk","messageId":"id2","content":{"text":"시험","type":"text"}}}}},
+  {"at":1068,"message":{"id":3,"result":{"messageId":"id2"}}},
+  {"at":1526,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","title":"시험 대화"}}}},
+  {"at":1863,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"terminal_update","terminalId":"exec-id3","command":"\"pwsh.exe\" -Command 'node -p 1+1'","cwd":"C:\\work\\demo"}}}},
+  {"at":1863,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"tool_call_update","toolCallId":"exec-id3","kind":"execute","title":"node -p 1+1","status":"in_progress","rawInput":{"command":"\"pwsh.exe\" -Command 'node -p 1+1'","cwd":"C:\\work\\demo"},"content":[{"type":"terminal","terminalId":"exec-id3"}]}}}},
+  {"at":1865,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"active","activeFlags":["waitingOnApproval"]}}}}}}},
+  {"at":1889,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"state_update","state":"requires_action","background":[]}}}},
+  {"at":1892,"message":{"id":0,"method":"session/request_permission","params":{"sessionId":"id1","title":"Run command?","description":"버전을 확인합니다","subject":{"type":"tool_call","toolCall":{"toolCallId":"exec-id3","title":"node -p 1+1","rawInput":{"command":"\"pwsh.exe\" -Command 'node -p 1+1'","cwd":"C:\\work\\demo"},"kind":"execute"}},"options":[{"optionId":"allow_once","name":"Yes, proceed","kind":"allow_once"},{"optionId":"accept_execpolicy_amendment","name":"Yes, and don't ask again for commands that start with `node -p 1+1`","kind":"allow_always"},{"optionId":"cancel","name":"No, and tell Codex what to do differently","kind":"reject_once"}]}}},
+  {"at":2055,"out":true,"message":{"id":0,"result":{"outcome":{"outcome":"selected","optionId":"cancel"}}}},
+  {"at":2084,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"state_update","state":"running","background":[]}}}},
+  {"at":2088,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"active","activeFlags":[]}}}}}}},
+  {"at":2198,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"terminal_update","terminalId":"exec-id3","exitStatus":{"exitCode":null,"signal":null}}}}},
+  {"at":2198,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"tool_call_update","toolCallId":"exec-id3","status":"failed"}}}},
+  {"at":2271,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"token_usage","usage":{"totalTokens":1240,"inputTokens":1200,"cachedReadTokens":0,"cachedWriteTokens":0,"outputTokens":40,"thoughtTokens":0}}}}},
+  {"at":2329,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"usage_update","used":1240,"size":258400}}}},
+  {"at":2519,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"idle"}}}}}}},
+  {"at":2562,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"cursor_update","cursorId":"after:id4","capabilities":{"fork":{}},"anchor":{"type":"tool_call","toolCallId":"exec-id3","position":"after"}}}}},
+  {"at":2564,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"state_update","state":"idle","stopReason":"cancelled","background":[]}}}}
+ ]
+}

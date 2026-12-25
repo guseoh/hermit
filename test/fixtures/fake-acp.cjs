@@ -1,0 +1,75 @@
+// 가짜 ACP v2 서버. 요청 글에 따라 다르게 움직인다. 받은 메시지는 FAKE_ACP_LOG에 한 줄씩 남긴다.
+const fs = require('node:fs');
+const { spawn } = require('node:child_process');
+const mode = process.env.FAKE_ACP_MODE ?? '';
+const log = line => { if (process.env.FAKE_ACP_LOG) fs.appendFileSync(process.env.FAKE_ACP_LOG, JSON.stringify(line) + '\n'); };
+const send = message => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
+const update = (sessionId, body) => send({ method: 'session/update', params: { sessionId, update: body } });
+const state = (sessionId, value, extra = {}) => update(sessionId, { sessionUpdate: 'state_update', state: value, background: [], ...extra });
+const say = (sessionId, text) => update(sessionId, { sessionUpdate: 'agent_message_chunk', messageId: 'm' + ++serial, content: { type: 'text', text } });
+const options = values => ['mode', 'model'].map(id => ({ configId: id, name: id, type: 'select', currentValue: values[id], options: ['read-only', 'agent', 'a', 'b'].map(value => ({ value, name: value })) }));
+const sessions = new Map(), waiting = new Map();
+let serial = 0, asks = 0, buffer = '';
+
+log({ start: process.pid, runAsNode: process.env.ELECTRON_RUN_AS_NODE ?? null, codex: process.env.CODEX_PATH ?? null, cwd: process.cwd(), cap: process.env.HERMIT_CAP ?? null });
+if (mode === 'die-at-start') { process.stderr.write('설정 파일을 읽지 못했습니다\n'); process.exit(3); }
+if (mode === 'stubborn') { // 닫아도 끝나지 않고, 자식까지 둔 서버
+  const child = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { stdio: 'ignore', windowsHide: true });
+  log({ child: child.pid });
+  setInterval(() => {}, 1000);
+}
+
+const TURNS = {
+  답(id) { say(id, '네'); state(id, 'idle', { stopReason: 'end_turn' }); },
+  줄(id) { say(id, '앞\u2028뒤'); state(id, 'idle', { stopReason: 'end_turn' }); },
+  묻기(id) { state(id, 'requires_action'); const ask = asks++; waiting.set(ask, id); send({ id: ask, method: 'session/request_permission', params: { sessionId: id, title: 'Run command?', description: '확인', subject: { type: 'tool_call', toolCall: { toolCallId: 't' + ask, kind: 'execute', title: 'git status', rawInput: { command: 'git status', cwd: 'C:\\work' } } }, options: [{ optionId: 'allow_once', name: 'Yes', kind: 'allow_once' }, { optionId: 'cancel', name: 'No', kind: 'reject_once' }] } }); },
+  거두기(id) { TURNS.묻기(id); const ask = asks - 1; setTimeout(() => { waiting.delete(ask); send({ method: '$/cancel_request', params: { requestId: ask } }); TURNS.답(id); }, 20); },
+  질문(id) { // 멈추지 않는 질문. 요청은 끝나고, 답하면 스스로 새 턴을 연다
+    const ask = asks++, codex = extra => ({ codex: { isSecret: false, ...extra } }); waiting.set(ask, id);
+    send({ id: ask, method: 'elicitation/create', params: { sessionId: id, mode: 'form', message: '어느 쪽?', _meta: { codex: { delivery: 'async' } }, requestedSchema: { type: 'object', required: ['pick'], properties: {
+      pick: { type: 'string', title: '어느 쪽?', oneOf: [{ const: '가', title: '가' }, { const: '나', title: '나' }], _meta: codex() }, key: { type: 'string', title: '열쇠', _meta: codex({ isSecret: true }) }, note: { type: 'string', title: '덧붙임', _meta: codex() } } } } });
+    TURNS.답(id);
+  },
+  큰답(id) { say(id, 'x'.repeat(3 * 1024 * 1024)); state(id, 'idle', { stopReason: 'end_turn' }); },
+  죽기(id) { say(id, '하다가'); setTimeout(() => process.exit(9), 20); },
+  멈춤() {},
+  뒤에서(id) { say(id, '돌려 뒀습니다'); state(id, 'idle', { stopReason: 'end_turn', background: [{ type: 'terminal', terminalId: 'x' }] }); },
+  모르는요청(id) { send({ id: 'x1', method: 'fs/read_text_file', params: { sessionId: id, path: 'a' } }); TURNS.답(id); }
+};
+const REPLY = {
+  initialize: () => ({ protocolVersion: mode === 'old' ? 1 : 2, info: { name: 'fake', version: '1' }, capabilities: { session: { prompt: { image: {} }, fork: {} } }, _meta: { steering: { supported: true } } }),
+  'session/new'() { const id = 's' + process.pid + '-' + ++serial; sessions.set(id, { mode: 'read-only', model: 'a' }); update(id, { sessionUpdate: 'session_info_update', title: '먼저 온 제목' }); return { sessionId: id, configOptions: options(sessions.get(id)) }; },
+  'session/resume'({ sessionId, replayFrom }) {
+    if (sessionId === 'gone') throw Object.assign(Error('Session not found: gone'), { code: -32002 });
+    sessions.set(sessionId, { mode: 'read-only', model: 'a' });
+    if (replayFrom) { update(sessionId, { sessionUpdate: 'user_message_chunk', messageId: 'u1', content: { type: 'text', text: '지난 요청' } }); say(sessionId, '지난 답'); }
+    state(sessionId, 'idle');
+    return { configOptions: options(sessions.get(sessionId)) };
+  },
+  'session/set_config_option'({ sessionId, configId, value }) { const values = sessions.get(sessionId); if (mode !== 'deaf') values[configId] = value; return { configOptions: options(values) }; },
+  'session/close'({ sessionId }) { if (mode === 'close-fails' || mode === 'hung') throw Object.assign(Error('닫지 못함'), { code: -32603 }); sessions.delete(sessionId); return {}; }
+};
+function receive(message) {
+  log(message);
+  const { id, method, params } = message;
+  if (method === 'session/cancel') return mode === 'hung' ? undefined : state(params.sessionId, 'idle', { stopReason: 'cancelled' });
+  if (method === undefined) {
+    const session = waiting.get(id), { action, outcome } = message.result ?? {}; waiting.delete(id);
+    if (!session) return;
+    if (action === 'accept') { state(session, 'running'); return TURNS.답(session); }
+    if (outcome?.outcome === 'selected') return outcome.optionId === 'cancel' ? state(session, 'idle', { stopReason: 'cancelled' }) : TURNS.답(session); // Codex: 거절하면 요청 전체가 끝난다
+    return;
+  }
+  if (method === 'session/prompt') {
+    const text = params.prompt[0].text;
+    if (text === '거부') return send({ id, error: { code: -32000, message: 'Authentication required' } });
+    state(params.sessionId, 'running'); send({ id, result: { messageId: 'u' + id } });
+    return (TURNS[text] ?? TURNS.답)(params.sessionId);
+  }
+  try { send({ id, result: REPLY[method](params) }); } catch (error) { send({ id, error: { code: error.code ?? -32603, message: error.message } }); }
+}
+process.stdin.setEncoding('utf8').on('data', chunk => {
+  buffer += chunk;
+  for (let at; (at = buffer.indexOf('\n')) >= 0;) { const line = buffer.slice(0, at); buffer = buffer.slice(at + 1); if (line.trim()) receive(JSON.parse(line)); }
+});
+process.stdin.on('end', () => { if (mode !== 'stubborn') process.exit(0); });

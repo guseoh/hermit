@@ -15,7 +15,7 @@ function gapLine({ from, to, reason }) {
 function createServiceHost({
   root, appDir, execPath, appVersion = '0.0.0', env = process.env, entry,
   ensureImpl = client.ensure, connectImpl = client.connect, locateImpl = client.locate,
-  onOutput = () => {}, onExit = () => {}, onHook = () => {}, onProgram = () => {}, onWarning = () => {}, onState = () => {}, onGuiRequest = () => {}, onChat = () => {}, onSpawn = () => {},
+  onOutput = () => {}, onExit = () => {}, onHook = () => {}, onProgram = () => {}, onWarning = () => {}, onState = () => {}, onGuiRequest = () => {}, onChat = () => {}, onSpawn = () => {}, onLink = () => {}, onLinkLost = () => {},
   log = () => {}, retryMs = [300, 600, 1200, 2500, 5000], heartbeatMs = 5000, heartbeatTimeoutMs = 15000
 }) {
   let conn = null, epoch = null, stopped = false, connecting = null, state = 'offline', mismatch = null;
@@ -54,7 +54,8 @@ function createServiceHost({
       const held = replaying.get(data?.chatId);
       if (held) held.push({ seq, payload: data });
       else onChat(data);
-    } else if (ev === 'spawn') {
+    } else if (ev === 'link') onLink(data);
+    else if (ev === 'spawn') {
       // T24: 창이 아닌 곳(CLI·MCP)이 연 터미널. 창이 연 것은 meta.initiator가 없다(응답보다 사건이 먼저 와도 구분된다).
       if (!attached.has(data.id) && data.meta?.initiator && data.meta.initiator !== 'gui') onSpawn(data);
     } else if (ev === 'hook') onHook(data);
@@ -91,7 +92,8 @@ function createServiceHost({
     conn = next;
     // 같은 서비스에 다시 붙으면 끊긴 동안의 채팅 사건을 받는다. 처음 붙거나 서비스가 바뀌었으면 지금부터(재생은 chatReplay로).
     const sameService = previous && previous === epoch;
-    const subscribed = await next.request('subscribe', { executions: true, chat: true, ...(sameService && chatSeq != null ? { after: { chatSeq } } : {}) });
+    if (previous && !sameService) onLinkLost(); // 새 서비스의 대화를 받기 전에 옛 것을 닫는다
+    const subscribed = await next.request('subscribe', { executions: true, chat: true, links: true, ...(sameService && chatSeq != null ? { after: { chatSeq } } : {}) });
     if (!sameService) chatSeq = subscribed.chatSeq ?? 0;
     if (previous && previous !== epoch) {
       // 서비스가 바뀌었다: 붙어 있던 터미널은 이전 서비스와 함께 끝났다.
@@ -232,6 +234,12 @@ function createServiceHost({
         for (const item of replaying.get(chatId) ?? []) if (!(item.seq <= last)) onChat(item.payload);
         return { active: result.active, events: result.events.length, trimmed: !!result.trimmed };
       } finally { replaying.delete(chatId); }
+    },
+    // 대화 연결(main/links/route.cjs가 쓴다). 붙거나 켜는 데 오래 걸릴 수 있어 시간 제한은 연결 쪽에 맡긴다. 서비스가 멈추면 하트비트가 끊는다.
+    async takesLinks() { const c = await ready(); return c.hello.features?.includes('links') === true; },
+    async link(name, args, project) {
+      const c = await ready();
+      return c.request('link-' + name, { args }, { scope: { project }, timeout: 0 }).catch(e => { throw Object.assign(e, { code: e.original ?? e.code }); });
     },
     liveCount: () => attached.size,
     stop() { stopped = true; clearInterval(heartbeat); conn?.close(); conn = null; setState('offline'); }

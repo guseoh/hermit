@@ -1,0 +1,16 @@
+{
+ "from": "codex 0.180.0, codex-acp 2.18.0, 가짜 모델",
+ "acp": 1,
+ "messages": [
+  {"at":0,"out":true,"message":{"id":3,"method":"session/prompt","params":{"sessionId":"id1","prompt":[{"type":"text","text":"시험"}]}}},
+  {"at":822,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"active","activeFlags":[]}}}}}}},
+  {"at":2045,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","title":"시험 대화"}}}},
+  {"at":9746,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"tool_call","toolCallId":"exec-id2","kind":"execute","title":"Start-Sleep 8","status":"in_progress","content":[{"type":"terminal","terminalId":"exec-id2"}],"rawInput":{"command":"\"pwsh.exe\" -Command 'Start-Sleep 8'","cwd":"C:\\work\\demo"},"_meta":{"terminal_info":{"cwd":"C:\\work\\demo","terminal_id":"exec-id2"}}}}}},
+  {"at":9746,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"active","activeFlags":["waitingOnApproval"]}}}}}}},
+  {"at":9746,"message":{"id":0,"method":"session/request_permission","params":{"sessionId":"id1","toolCall":{"toolCallId":"exec-id2","title":"Start-Sleep 8","rawInput":{"command":"\"pwsh.exe\" -Command 'Start-Sleep 8'","cwd":"C:\\work\\demo"},"kind":"execute","status":"pending"},"options":[{"optionId":"allow_once","name":"Yes, proceed","kind":"allow_once"},{"optionId":"accept_execpolicy_amendment","name":"Yes, and don't ask again for commands that start with `Start-Sleep 8`","kind":"allow_always"},{"optionId":"cancel","name":"No, and tell Codex what to do differently","kind":"reject_once"}]}}},
+  {"at":9890,"message":{"method":"$/cancel_request","params":{"requestId":0}}},
+  {"at":9897,"message":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"tool_call_update","toolCallId":"exec-id2","status":"failed"}}}},
+  {"at":9898,"out":true,"message":{"id":0,"result":{"outcome":{"outcome":"selected","optionId":"allow_once"}}}},
+  {"at":9901,"message":{"id":3,"error":{"code":1001,"message":"The Codex app-server exited with code 1. The agent starts it again on the next request.","data":{"exitCode":1,"signal":null,"restartable":true}}}}
+ ]
+}

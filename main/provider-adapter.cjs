@@ -21,7 +21,8 @@ async function* ordered(stream,after=0) {
 }
 
 // T25 기능 선언(설계 6단계 §4.2). 선언하지 않은 기능은 false다.
-const CAPABILITY_KEYS = Object.freeze(['stream','cancel','approval','usage','resume','reconnect','tools','models','effort','images']);
+const CAPABILITY_KEYS = Object.freeze(['stream','cancel','approval','usage','resume','reconnect','tools','models','effort','images',
+  'question','steer','fork','plan','diff']); // 둘째 줄은 대화 연결(main/links)이 쓴다
 const capabilitiesOf = declared => Object.freeze(Object.fromEntries(CAPABILITY_KEYS.map(k => [k, declared?.[k] === true])));
 // 내장 공급자: 실행은 지금 채팅 경로(CLI + stream-json 파서, chat-runner.launch)가 그대로 맡고, 여기서는 기능만 선언한다.
 // approval은 권한 모드로 대신하고 tools는 CLI 안에서 돈다.
