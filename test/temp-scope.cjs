@@ -13,13 +13,13 @@ function isolateTemp() {
       if (!current) return;
       if (!current.isDirectory() || current.dev !== original.dev || current.ino !== original.ino ||
           fs.realpathSync.native(root) !== root) {
-        console.warn('Test temp directory changed, keeping:', root);
+        console.warn('Test temp directory changed, keeping:', path.basename(root));
         return;
       }
       // Windows에서 Electron과 Git의 파일 핸들이 늦게 닫힐 수 있다.
       fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     } catch (error) {
-      console.warn('Test temp cleanup skipped:', root, error.message);
+      console.warn('Test temp cleanup skipped:', path.basename(root), error.code ?? error.name); // 개인 경로는 찍지 않는다
     }
   });
   for (const key of ['TEMP', 'TMP', 'TMPDIR']) process.env[key] = root;

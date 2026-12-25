@@ -181,7 +181,8 @@ CI·릴리스는 핵심 시나리오 몇 개만 돌리고, 130개 전체는 수�
   - 비교 범위(`review-scope.mjs`): 거부된 참조·저장소 아님도 정보 줄에 `data-error`를 단다(fi).
   - 엿보기 카드(`peek-card.mjs`·`approval-dock.mjs`): 이미 바뀐 요청이라 거른 결정 뒤에도 카드를 닫는다(`onSettled`). Phase 7에서 보냈을 때만 닫게 바뀌어 옛 요청이 화면에 남았다(9zb).
 - **의도한 화면 변경에 맞춘 시험**: 오른쪽 탭 7칸(실행·활동, Phase 2~3), v4 상태 칩 26px·상태 배지 13px·실행 줄 40px, 탭 줄 높이 `--subbar-h`, 좁아도 탭 이름 보임, 줄 이름 = 탭 이름(Phase 7), 채팅 탭 말풍선 배지 없음, 머리줄 개수는 `data-terminal-count`, 결과 카드 두 줄, 줄 아이콘으로 에이전트 판별, 모델 팝오버의 '적용' 단추, 숨긴 '기본' 추론 단추 제외, 몇 곳의 포커스·배치 기다림.
-- `HERMIT_SMOKE_KEEP_GOING=1`: 실패해도 다음 시나리오로 가며 `SMOKE-OK`/`SMOKE-FAIL`을 찍고, 끝에 실패가 있으면 실패로 끝난다.
+- `HERMIT_SMOKE_KEEP_GOING=1`: 실패해도 다음 시나리오로 가고, 끝에 실패가 있으면 실패로 끝난다.
+- 화면 시험이 실패하거나 멈추면(모든 실행 방식): `SMOKE-RUN`/`SMOKE-OK`로 어디까지 갔는지, `SMOKE-FAIL 이름 ::`으로 먼저 난 오류를, `정리 중 오류`로 `finally`에서 난 오류를 적는다. DevTools 명령이 25초를 넘기면 `SMOKE-STALL`에 메인 프로세스가 살아 있는지·DevTools에 답하는지·CPU·메인 스레드의 대기와 앱의 마지막 stderr·`hermit.log`를 남긴다. 경로와 비밀 값은 가린다(`test/smoke-trace.cjs`). 실제로 멈춘 앱으로 보는 확인은 `node test/smoke-stall-check.cjs`(1분 반, `npm test`에는 없음).
 - 앞 시나리오에 따라 갈리던 것: zz-model-note는 이 PC Claude CLI의 기능 진단(추론 지원 '미확인')을 타지 않게 기능 캐시를 정해 두고, 9z1은 픽스처 터미널이 오래 돌면 'missing'이 되므로 그 단계에서만 실행 중으로 둔다.
 - tg7-service-recovery는 전체 실행에서 한 번 실패했지만 따로 돌리면 통과했다.
 
