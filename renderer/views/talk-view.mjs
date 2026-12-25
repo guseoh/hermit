@@ -5,6 +5,7 @@
 import { conversationState } from '../core/conversation-events.mjs';
 import { askCard, questionContent, turnPieces } from '../core/talk-model.mjs';
 import { durationText } from '../core/time-format.mjs';
+import { keepOpen } from '../ui/keep-open.mjs';
 import { el, icon } from '../ui/morph.mjs';
 import { renderMarkdownInto } from './chat-turn-view.mjs';
 
@@ -91,15 +92,14 @@ export function createTalkView({ chat, timeline, jumpBtn, nearEnd }) {
         step.status === 'failed' ? el('span', { class: 'talk-badge', data: { bad: true } }, Number.isInteger(step.exitCode) ? `실패 · 종료 코드 ${step.exitCode}` : '실패') : step.status === 'denied' ? el('span', { class: 'talk-badge' }, '거절함') : step.status === 'stopped' ? el('span', { class: 'talk-badge' }, '멈춤') : '',
         step.note && step.status !== 'denied' ? el('span', { class: 'talk-badge' }, step.note) : ''];
       if (!step.output.trim() && step.full === step.target) return el('div', { class: 'talk-step' }, head);
-      const details = el('details', { class: 'talk-step', open: open.has(step.key) }, el('summary', {}, head));
+      const details = el('details', { class: 'talk-step' }, el('summary', {}, head));
       const fill = () => {
         if (details.childElementCount > 1) return;
         details.append(...[step.full && step.full !== step.target ? el('pre', { class: 'talk-out', tabindex: '0' }, step.full) : null,
           step.output.trim() ? el('pre', { class: 'talk-out', tabindex: '0' }, (step.cut ? '— 앞부분은 길어서 줄임 —\n' : '') + step.output) : null, button('복사', 'talk-link', () => copy(step.output || step.full))].filter(Boolean));
       };
       if (open.has(step.key)) fill();
-      details.addEventListener('toggle', () => { if (details.open) { open.add(step.key); fill(); } else open.delete(step.key); });
-      return details;
+      return keepOpen(details, open, step.key, fill);
     }));
   }
 
