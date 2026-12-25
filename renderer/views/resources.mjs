@@ -1,4 +1,6 @@
 // 리소스 메뉴: 앱과 터미널별 메모리. 터미널 줄을 누르면(또는 Enter) 그 터미널로 간다.
+import { resourceSummary } from '../core/resource-view.mjs';
+
 function focusResourcePane(pane) {
   if (!panes.has(pane.id)) return;
   byId('resource-menu').hidePopover();
@@ -16,7 +18,6 @@ async function refreshResources() {
   summary.textContent = measuredAt ? measuredAt + ' 기준 · 갱신 중…' : '메모리 확인 중…';
   try {
     const snapshot = await api.resources();
-    if (snapshot.unavailable) throw Error('resource snapshot unavailable');
     const rows = byId('resource-rows');
     rows.replaceChildren();
     const memory = bytes => Number.isFinite(bytes) ? (bytes / 1048576).toFixed(1) + ' MiB' : '—';
@@ -37,19 +38,17 @@ async function refreshResources() {
       row.onkeydown = event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); focusResourcePane(pane); } };
     };
     add('Hermit · 프로세스 ' + snapshot.appProcesses + '개', snapshot.appBytes);
-    let total = snapshot.appBytes ?? 0;
-    let partial = snapshot.appBytes === null;
     for (const terminal of snapshot.terminals) {
       const pane = panes.get(terminal.id);
       if (!pane) continue;
-      if (terminal.bytes === null) partial = true;
-      pane.resourceObservation={...terminal,at:Date.now(),attemptId:pane.workflowAttemptId,
+      if (!snapshot.unavailable) pane.resourceObservation={...terminal,at:Date.now(),attemptId:pane.workflowAttemptId,
         promptMs:pane.promptLatencyMs,handoffChars:pane.tab.task?.handoffContext?.characters};
       add(pane.tab.name + (pane.tab.panes.length > 1 ? ' · 패널 ' + (pane.tab.panes.indexOf(pane) + 1) : '')
         + (terminal.cpuMs!=null ? ' · CPU '+terminal.cpuMs+'ms' : '')
         + (terminal.count ? ' · 프로세스 ' + terminal.count + '개' : ''), terminal.bytes, pane);
-      total += terminal.bytes ?? 0;
     }
+    measuredAt = new Date().toLocaleTimeString();
+    const { total, partial, note } = resourceSummary(snapshot, measuredAt);
     add(partial ? '확인된 합계' : '합계', total);
     rows.lastElementChild.className = 'resource-total';
     for (const job of snapshot.background ?? []) {
@@ -67,8 +66,7 @@ async function refreshResources() {
       if (job.state === 'awaiting_approval') row.cells[1].append(' · 순번 '+job.seq);
       if (job.outputError) row.cells[1].append(' · 출력 저장 오류');
     }
-    measuredAt = new Date().toLocaleTimeString();
-    summary.textContent = measuredAt + ' · 터미널 ' + snapshot.terminals.length + '개 · 전용 커밋 메모리 기준' + (snapshot.backgroundUnavailable ? ' · 독립 작업 조회 실패' : '');
+    summary.textContent = note;
   } catch {
     summary.textContent = (measuredAt ? measuredAt + ' 기준 · ' : '') + '메모리 조회 실패 · 다시 시도하세요.';
   } finally { refresh.disabled = false; }

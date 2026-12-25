@@ -249,10 +249,10 @@ appSettings.addEventListener('toggle', () => { if (appSettings.open) refreshServ
       toast((reboot ? '컴퓨터를 다시 시작해' : '실행 서비스가 비정상 종료되어') + ' 터미널 ' + ptys.length + '개가 끝났습니다. 자동으로 다시 실행하지 않습니다.', { kind: reboot ? 'info' : 'error', timeout: 10000 });
     }
     if (corrupt) toast('실행 서비스 상태 파일이 손상되어 따로 보관했습니다(state.json.corrupt-*).', { kind: 'error', timeout: 10000 });
-    // §5.6: 끝난 실행의 폴더에 시작 뒤 Git 변경이 있으면 결과를 확인하라고 알린다(그 탭으로 가서 변경 패널을 연다).
-    for (const item of ptys.filter(entry => entry.changed === true).slice(0, 5)) {
+    // §5.6: 끝난 실행의 폴더에 시작 뒤 Git 변경이 있거나 있는지 읽지 못했으면 결과를 확인하라고 알린다(그 탭으로 가서 변경 패널을 연다).
+    for (const item of ptys.filter(entry => entry.changed === true || entry.changed === 'unknown').slice(0, 5)) {
       const folder = String(item.cwd || '').split(/[\\/]/).filter(Boolean).at(-1) || item.cwd;
-      toast('결과 미확인 · 변경 대조 필요: ' + folder + ' (서비스가 끝나기 전 이 폴더에 Git 변경이 있었습니다)', { kind: 'error', eventKey: 'service-changed:' + item.id, action: { label: '변경 보기', run: () => {
+      toast('결과 미확인 · 변경 대조 필요: ' + folder + (item.changed === true ? ' (서비스가 끝나기 전 이 폴더에 Git 변경이 있었습니다)' : ' (이 폴더의 Git 변경 여부를 확인하지 못했습니다)'), { kind: 'error', eventKey: 'service-changed:' + item.id, action: { label: '변경 보기', run: () => {
         const tab = workAreaTabList().find(candidate => candidate.panes && historyIdFor(candidate) === item.meta?.historyId);
         if (tab?.workArea) showWorkAreaTab(tab, tab.workArea);
         openReview('changes');
