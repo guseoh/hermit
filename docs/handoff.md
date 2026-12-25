@@ -305,6 +305,7 @@ CI·릴리스는 핵심 시나리오 몇 개만 돌리고, 130개 전체는 수�
 - main에 푸시하면 테스트 → Electron 스모크 → 빌드 → `guseoh/hermit-releases` 릴리스가 자동으로 진행된다. 버전은 `0.1.<실행 번호 + 2>`다. `docs/`와 `*.md`만 바꾼 푸시는 배포하지 않는다.
 - 커밋은 기능 단위로 작게 나누고, 한국어 제목과 `Co-Authored-By` 꼬리말을 쓴다.
 - 같은 PC에서 Electron 스모크를 여러 개 동시에 돌리지 않는다(포커스·입력이 섞인다). 병렬 작업은 git worktree를 나누되 스모크는 순서대로 돌린다.
+- `node-pty`는 `1.2.0-beta.19`로 고정한다(2026-12-25). 1.1.0은 터미널을 열 때 출력 워커를 제한 시간 없이 기다려, 워커가 붙지 못하면 메인 프로세스가 영원히 섰다. 베타는 `spawn()`이 프로세스보다 먼저 돌아오고(`pid` 0) 시작 실패를 던지지 않으니, PTY는 `main/pty-start.cjs`의 `openPty`로만 연다. 정식 1.2.0이 나오면 옮긴다.
 - 이 PC의 Git Bash에서는 heredoc·`node -e` 안 문자열의 역슬래시 이스케이프가 풀리는 일이 잦다. 소스 수정은 편집 도구나 파일로 쓴 스크립트로 한다.
 - 이 PC 설치본 교체: `gh release download v<버전> --repo guseoh/hermit-releases`로 `Hermit-Setup-<버전>.exe`와 `latest.yml`을 받아 sha512(base64)가 같은지 확인한 뒤 `/S /currentuser`로 조용히 설치한다. 실행 중인 Hermit은 닫혀 열린 터미널이 끝나므로 사용자에게 먼저 알린다.
 - 원격 주소는 아직 옛 이름(`guseoh/powershell-workbench`)이고 GitHub가 `guseoh/hermit`으로 넘겨 준다. `main`은 브랜치이자 폴더 이름이라 git 명령에서는 `refs/heads/main`처럼 적는다.
