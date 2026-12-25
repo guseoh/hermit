@@ -38,6 +38,12 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
       nodes: [{ id: 'a', title: '환불 고치기', instruction: 'x', provider: 'claude', scope: { write: ['a/**'] }, verify: { profile: 'unit', required: true }, gate: true, status: 'blocked', blockedReason: 'gate' },
         { id: 'b', title: '문서 고치기', instruction: 'x', provider: 'codex', dependsOn: ['a'], status: 'pending' }] }).then(() => hermitDag.restore()).then(() => { window.openOrchestration(); return true; })`);
     await waitFor(() => evaluate(`!!document.querySelector('.run-rules')`), 'rules box');
+    // 펼치거나 접은 직후, toggle 사건이 오기 전에 카드를 다시 그려도 방금 누른 대로 남는다.
+    const pressThenRedraw = () => evaluate(`(async () => { const box = document.querySelector('.run-rules'); let toggled = false; box.addEventListener('toggle', () => { toggled = true; });
+      box.querySelector('summary').click(); await null; hermitOrchestrationView.reveal(${JSON.stringify(dag)});
+      const next = document.querySelector('.run-rules'); return { pressed: box.open, redrawn: next !== box, toggled, open: next.open }; })()`);
+    assert.deepEqual(await pressThenRedraw(), { pressed: true, redrawn: true, toggled: false, open: true }, '펼친 직후 다시 그려도 펼친 채로');
+    assert.deepEqual(await pressThenRedraw(), { pressed: false, redrawn: true, toggled: false, open: false }, '접은 직후 다시 그려도 접힌 채로');
     await evaluate(`(() => { const box = document.querySelector('.run-rules'); box.open = true; box.scrollIntoView({ block: 'center' }); return 0; })()`);
     const rules = await evaluate(`document.querySelector('.run-rules').innerText`);
     for (const text of [/지휘\s+Hermit/, /쓰기 범위\s+1단계 지정/, /끝난 뒤 확인/, /필수 검사\s+unit/, /자동 고침\s+0\/3번 씀/]) assert.match(rules, text);

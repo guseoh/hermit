@@ -157,7 +157,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   function rulesBox(run) {
     const box = el('details', 'run-rules');
     box.open = openRules.has(run.id);
-    box.addEventListener('toggle', () => { if (box.open) openRules.add(run.id); else openRules.delete(run.id); });
+    // toggle 사건은 다음 프레임보다 늦을 수 있어, 그 사이 카드를 다시 그리면 방금 누른 것이 사라진다. 속성 변화는 누른 직후에 온다.
+    new MutationObserver(() => { if (box.open) openRules.add(run.id); else openRules.delete(run.id); }).observe(box, { attributes: true, attributeFilter: ['open'] });
     const list = el('dl', 'run-rules-list');
     const row = (label, value, note = '') => list.append(el('dt', '', label), el('dd', '', value), el('dd', 'run-rules-note', note));
     for (const rule of runRules(run)) row(rule.label, rule.value, enforcedText(rule.enforced));
