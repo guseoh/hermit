@@ -9,6 +9,7 @@ import { makeSystemTurn, normalizeLead } from '../core/lead-chat.mjs';
 import { chatProviderName, createChatView } from './chat-tab-view.mjs';
 import { createChatLink, normalizeIssueState } from './chat-tab-link.mjs';
 import { createChatInput } from './chat-tab-input.mjs';
+import { createTalk, talkEnabled, talkFits } from './talk-link.mjs';
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const activeChats = new Map(); // chatId -> controller
@@ -99,7 +100,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       worktreeCreated: false,
       streaming: false,
       currentTurn: null,
-      tab: null, link: null, view: null, input: null
+      tab: null, link: null, view: null, input: null,
+      talk: null, // 대화 연결로 도는 채팅이면 그 연결(talk-link.mjs)
+      get talkFits() { return talkFits(chat); },
+      useTalk() { view.openTalk(); chat.talk = createTalk(chat, link.talkHooks); input.useTalk(); }
     };
     const leadName = () => (chat.leadState ? (chat.issueState ? `리드 · #${chat.issueState.number}` : `리드 · ${spaceName || providerLabel}`) : '');
 
@@ -108,6 +112,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const input = chat.input = createChatInput(chat);
     const { composerBar } = input;
     view.host.append(view.header, view.timelineWrap, input.footer);
+    if (chat.talkFits && talkEnabled()) chat.useTalk();
     view.syncTui();
     link.start();
     if (initialPrompt) { composerBar.setValue(initialPrompt); view.syncDraftPreview(); }
@@ -140,9 +145,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     input.restoreQueue();
     if (conversationId) link.restore(conversationId);
+    else if (sessionId) chat.talk?.start();
 
     const controller = {
       chatId, conversationId: chatId, tab, onEvent: link.onEvent, turns: chat.turns, dispatchTurn: link.dispatchTurn, renderTurnDom: view.renderTurnDom, composerBar,
+      stop: () => input.stop(),
+      answer: () => { if (!view.talk?.focusAsk()) composerBar.focus(); }, // 머리줄의 '답하기'
       isLead: () => Boolean(chat.leadState),
       lead: () => chat.leadState,
       issue: () => chat.issueState,

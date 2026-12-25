@@ -193,7 +193,8 @@ function syncTurnTools(view, turn) {
     turn._autoExpandedError = true;
   }
 
-  const workState = isRunning ? 'working' : (hasError ? 'failed' : 'done');
+  // 중단·오류로 끝난 턴의 작업은 끝까지 됐는지 모른다. 초록 체크를 붙이지 않는다.
+  const workState = isRunning ? 'working' : hasError ? 'failed' : ['aborted', 'error'].includes(turn.status) ? 'idle' : 'done';
   if (turn._lastWorkState !== workState) {
     turn._lastWorkState = workState;
     turn.toolsDetails.dataset.state = workState;
@@ -393,7 +394,7 @@ export function renderTurn(view, turn, { forceScroll = false, fromStream = false
     view.emptyState.hidden = true;
     const row = renderSystemTurn(turn, { onShow: () => view.showReceiptNode(turn), onContract: () => view.showReceiptReport(turn) });
     if (turn.el) turn.el.replaceWith(row);
-    else view.timeline.append(row);
+    else view.timeline.insertBefore(row, view.tail);
     turn.el = row;
     if (stickToBottom) view.timeline.scrollTop = view.timeline.scrollHeight;
     return;
@@ -401,13 +402,15 @@ export function renderTurn(view, turn, { forceScroll = false, fromStream = false
   if (!turn.el) {
     view.emptyState.hidden = true;
     view.draft.hidden = true;
+    // 대화 연결이 읽어 준 지난 글은 언제 것인지 모른다(0). 지금 시각을 지어내지 않는다.
+    const undated = turn.startedAt === 0;
     const date = new Date(turn.startedAt || turn.at || Date.now());
     const day = date.toLocaleDateString('ko-KR',{month:'long',day:'numeric',year:'numeric'});
-    if (view.timeline.dataset.day !== day) {
+    if (!undated && view.timeline.dataset.day !== day) {
       const separator = document.createElement('div');
       separator.className = 'chat-day';
       separator.textContent = day;
-      view.timeline.append(separator);
+      view.timeline.insertBefore(separator, view.tail);
       view.timeline.dataset.day = day;
     }
     const wrap = document.createElement('article');
@@ -437,6 +440,7 @@ export function renderTurn(view, turn, { forceScroll = false, fromStream = false
     const userMeta = document.createElement('span');
     userMeta.className = 'chat-user-meta';
     userBand.append(userContent, userMeta);
+    userBand.hidden = !turn.userText && !turn.attachments.length; // 에이전트가 스스로 연 턴
 
     const asstMsg = document.createElement('div');
     asstMsg.className = 'chat-assistant-body';
@@ -446,7 +450,7 @@ export function renderTurn(view, turn, { forceScroll = false, fromStream = false
     if (logo) author.append(logo);
     const stamp = document.createElement('time');
     stamp.textContent = date.toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'});
-    author.append(view.providerLabel,stamp);
+    author.append(view.providerLabel, ...(undated ? [] : [stamp]));
     const toolsHost = document.createElement('div');
     toolsHost.className = 'chat-tools-host';
     const mdHost = document.createElement('div');
@@ -458,7 +462,7 @@ export function renderTurn(view, turn, { forceScroll = false, fromStream = false
     asstMsg.append(author, toolsHost, mdHost, planHost, foot);
 
     wrap.append(userBand, asstMsg);
-    view.timeline.append(wrap);
+    view.timeline.insertBefore(wrap, view.tail);
     turn.el = wrap;
     turn.userMeta = userMeta;
     turn.toolsHost = toolsHost;
@@ -473,10 +477,25 @@ export function renderTurn(view, turn, { forceScroll = false, fromStream = false
     const at = turn.startedAt ?? turn.at ?? Date.now();
     const timeStr = new Date(at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
     const deliv = turn.delivery || deliveryStatusLabel(turn);
-    const metaText = `${timeStr} · ${deliv}`;
+    const metaText = at ? `${timeStr} · ${deliv}` : '';
     if (turn.userMeta.textContent !== metaText) turn.userMeta.textContent = metaText;
   }
 
+  const talk = turn.talk ? view.drawTalk(turn) : null; // 대화 연결로 도는 턴은 talk-view.mjs가 그린다
+  if (!talk) drawAnswer(view, turn);
+
+  if (view.leadState) view.syncPlanCard(turn);
+  drawFoot(view, turn, talk);
+
+  if (stickToBottom) {
+    view.timeline.scrollTop = view.timeline.scrollHeight;
+    view.jumpBtn.hidden = true;
+  } else if (fromStream || turn.status === 'streaming') {
+    view.jumpBtn.hidden = false;
+  }
+}
+
+function drawAnswer(view, turn) {
   // 도구 호출 작업 블록 (펼침 상태 보존)
   syncTurnTools(view, turn);
 
@@ -495,12 +514,14 @@ export function renderTurn(view, turn, { forceScroll = false, fromStream = false
     }
   }
 
-  if (view.leadState) view.syncPlanCard(turn);
+}
 
-  // U4-C 턴 바닥 줄(고정폭 11px): 입력 18.2k · 출력 1.1k · 이 턴 전으로 · 답 복사
+// U4-C 턴 바닥 줄(고정폭 11px): 입력 18.2k · 출력 1.1k · 이 턴 전으로 · 답 복사
+function drawFoot(view, turn, talk) {
+  const answered = talk ? talk.answered : Boolean(turn.assistantText);
   const inTok = turn.usage?.input ?? turn.usage?.input_tokens ?? null;
   const outTok = turn.usage?.output ?? turn.usage?.output_tokens ?? null;
-  const footSig = `${turn.tools.findLast(tool => !tool.done)?.id || ''}|${turn.tools.length}|${turn.status}|${inTok ?? ''}|${outTok ?? ''}|${Boolean(turn.assistantText)}|${Boolean(turn.checkpoint?.ref)}|${turn === view.turns.at(-1)}`;
+  const footSig = `${talk ? talk.progress : (turn.tools.findLast(tool => !tool.done)?.id || '') + '|' + turn.tools.length}|${turn.status}|${inTok ?? ''}|${outTok ?? ''}|${answered}|${Boolean(turn.checkpoint?.ref)}|${turn === view.turns.at(-1)}`;
   if (turn.footSig !== footSig) {
     turn.footSig = footSig;
     turn.foot.replaceChildren();
@@ -520,15 +541,17 @@ export function renderTurn(view, turn, { forceScroll = false, fromStream = false
     if (turn.status === 'streaming') {
       const s = document.createElement('span');
       s.className = 'chat-foot-meta';
-      const current = turn.tools.findLast(tool => !tool.done);
+      const current = talk ? null : turn.tools.findLast(tool => !tool.done);
       const step = current && classifyToolStep(current);
       s.classList.add('chat-progress-label');
-      s.textContent = step ? [step.target,step.verb,'진행 중'].filter(Boolean).join(' ') : '응답 생성 중…';
+      if (talk?.waiting) s.dataset.wait = 'true';
+      s.textContent = talk?.progress || (step ? [step.target,step.verb,'진행 중'].filter(Boolean).join(' ') : '응답 생성 중…');
       items.unshift(s);
     } else if (turn.status === 'error') {
       const s = document.createElement('span');
       s.className = 'chat-foot-meta error';
       s.textContent = '오류';
+      if (turn.errorMessage) s.title = turn.errorMessage;
       items.push(s);
     } else if (turn.status === 'aborted') {
       const s = document.createElement('span');
@@ -545,7 +568,7 @@ export function renderTurn(view, turn, { forceScroll = false, fromStream = false
       undoBtn.onclick = () => view.restoreTurnCheckpoint(turn, undoBtn);
       items.push(undoBtn);
     }
-    if (turn.assistantText) {
+    if (answered) {
       const copyResp = document.createElement('button');
       copyResp.type = 'button';
       copyResp.className = 'chat-foot-link';
@@ -587,12 +610,5 @@ export function renderTurn(view, turn, { forceScroll = false, fromStream = false
       }
       turn.foot.append(items[i]);
     }
-  }
-
-  if (stickToBottom) {
-    view.timeline.scrollTop = view.timeline.scrollHeight;
-    view.jumpBtn.hidden = true;
-  } else if (fromStream || turn.status === 'streaming') {
-    view.jumpBtn.hidden = false;
   }
 }

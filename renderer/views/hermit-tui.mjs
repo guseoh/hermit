@@ -65,7 +65,12 @@ export function mountHermitTui({ host, emptyState, footer, textarea, provider, p
   document.addEventListener('hermit-tui-change', changed);
   sync();
   return {
-    setBusy(on) { busy.hidden = !on; },
+    // wait: 답을 기다리는 상태의 이름. 그동안은 '실행 중'이라고 하지 않는다.
+    setBusy(on, wait = '') {
+      busy.hidden = !on && !wait;
+      busy.textContent = wait || '실행 중';
+      busy.toggleAttribute('data-wait', !!wait);
+    },
     destroy() {
       document.removeEventListener('hermit-tui-change', changed);
       banner.remove();

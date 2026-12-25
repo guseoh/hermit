@@ -4,10 +4,12 @@ import { isNearBottom } from '../core/chat-markdown.mjs';
 import { parseBlocks } from '../core/markdown.mjs';
 import { UUID_RE } from '../core/agent-actions.mjs';
 import { planCardModel, latestPlanTurnId, formatPlanChecklist } from '../core/lead-chat.mjs';
+import { waitName } from '../core/state-names.mjs';
 import { mountHermitTui } from './hermit-tui.mjs';
 import { describeProvider, unsupportedNotes, approvalCard, expire } from './provider-ui.mjs';
 import { renderPlanCard } from './plan-card.mjs';
 import { renderTurn, createMarkdownBlockNode, bindAnswerLinks } from './chat-turn-view.mjs';
+import { createTalkView } from './talk-view.mjs';
 
 export const chatProviderName = name => name === 'codex' ? 'Codex' : name === 'claude' || !name ? 'Claude' : (describeProvider(name)?.label ?? name);
 
@@ -73,6 +75,7 @@ export function createChatView(chat) {
         confirmLabel:resume ? '이어서 열기' : '새로 열기'
       });
       if (!accepted || chat.streaming || chat.currentSessionId !== id || chat.workCwd !== folder || queue.list(chatId).length || !chat.isOpen()) return;
+      await chat.talk?.release(); // CLI의 대화 하나에 주인은 하나다
       const resumeSpec = resume ? { id } : undefined;
       await openWorkspace(chat.workCwd || undefined, provider, resumeSpec, undefined, targetArea);
       if (keep || chat.input.composerBar.getValue() || chat.input.composerBar.getAttachments().length) return;
@@ -318,16 +321,18 @@ export function createChatView(chat) {
   bindAnswerLinks(timeline, { root: () => chat.workCwd, area: () => chat.tab.workArea });
 
   let tuiView = null;
+  const setBusy = on => {
+    const waits = chat.talk?.waiting();
+    tuiView?.setBusy(on, waits ? waitName(waits.waitKind) : '');
+  };
   // D4: Hermit TUI는 채팅의 보기 방식이다. 대화·초안은 그대로 두고 모양만 바꾼다.
   function syncTui() {
     const { textarea, footer } = chat.input;
     const plain = textarea.dataset.plainPlaceholder ??= textarea.placeholder;
     if (chat.hermitTui && !tuiView) tuiView = mountHermitTui({ host, emptyState, footer, textarea, provider, providerLabel });
     else if (!chat.hermitTui && tuiView) { tuiView.destroy(); tuiView = null; textarea.placeholder = plain; }
-    tuiView?.setBusy(chat.streaming);
+    setBusy(chat.streaming);
   }
-
-  const setBusy = on => tuiView?.setBusy(on);
 
   async function restoreTurnCheckpoint(turn, btn) {
     if (!turn.checkpoint?.ref || !chat.workCwd) return;
@@ -405,10 +410,16 @@ export function createChatView(chat) {
     toast('결과 패널에 고정했습니다.', { kind: 'info', timeout: 1800 });
   }
 
+  // 대화 연결로 도는 채팅의 그리기(talk-view.mjs). 쓰는 탭에서만 만든다.
+  let talk = null;
+  function openTalk() { talk ??= createTalkView({ chat, timeline, jumpBtn, nearEnd: () => isNearBottom(timeline, 40) }); }
+
   // 턴 하나의 그리기는 chat-turn-view.mjs. 리드 상태는 도중에 바뀌므로 부를 때 읽는다.
   const turnView = {
     pinToolOutputToResults, timeline, emptyState, showReceiptNode, showReceiptReport, draft, provider, providerLabel,
     get leadState() { return chat.leadState; },
+    get tail() { return talk?.tail ?? null; },
+    drawTalk: turn => talk.draw(turn),
     syncPlanCard, turns, restoreTurnCheckpoint, handoffBtn, jumpBtn
   };
   function renderTurnDom(turn, options) { renderTurn(turnView, turn, options); }
@@ -555,7 +566,8 @@ export function createChatView(chat) {
   }
 
   return {
-    host, header, timelineWrap, checklist, switchBtn,
+    host, header, timelineWrap, checklist, switchBtn, openTalk,
+    get talk() { return talk; },
     syncSessionPill, syncFolder, syncLeadUi, syncDraftPreview, syncTui, setBusy,
     renderTurnDom, scheduleTurnRender, flushTurnRender,
     addApproval, expireApproval, waitingApproval, scrollToEnd,

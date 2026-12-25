@@ -6,6 +6,8 @@ import { mergeMessageText } from '../core/chat-turn-text.mjs';
 import { pendingReportBlock, composeLeadPrompt, normalizeLead, wantsAutoFollowUp } from '../core/lead-chat.mjs';
 import { leadInstructions } from '../core/plan-fence.mjs';
 import { confirmFirstSend } from './provider-ui.mjs';
+import { hasLiveTalk } from './talk-link.mjs';
+import { waitName } from '../core/state-names.mjs';
 
 export function normalizeIssueState(raw) {
   if (!raw || typeof raw !== 'object') return null;
@@ -105,7 +107,8 @@ export function createChatLink(chat) {
   let unseenResult = null;
   let resultAt = 0;
   function chatStatus() {
-    const last = turns.filter(t => t.role !== 'system').at(-1);
+    const last = turns.filter(t => t.role !== 'system').at(-1), waits = chat.talk?.waiting();
+    if (waits) return waits;
     if (chat.streaming) {
       // 기다린 시간은 요청을 보낸 때가 아니라 승인을 물은 때부터 센다.
       const asked = chat.view.waitingApproval();
@@ -184,6 +187,7 @@ export function createChatLink(chat) {
     window.hermitDeliveries?.chatTurn(chatId, 'accepted');
     chat.view.flushTurnRender(turn, { forceScroll: true });
     try {
+      if (chat.talk) { await chat.talk.send(prompt); scheduleConversationSave(); return true; }
       const request = {
         chatId,
         provider,
@@ -213,7 +217,7 @@ export function createChatLink(chat) {
       scheduleConversationSave();
       return true;
     } catch (error) {
-      turn.status = 'error';
+      turn.status = error?.code === 'CANCELLED' ? 'aborted' : 'error';
       turn.errorMessage = String(error?.message ?? error);
       setStreaming(false);
       chat.currentTurn = null;
@@ -304,36 +308,65 @@ export function createChatLink(chat) {
     } else if (ev.type === 'done') {
       if (ev.sessionId) { chat.currentSessionId = ev.sessionId; chat.sessionFolder = chat.workCwd; chat.view.syncSessionPill(); }
       if (!turn.assistantText && ev.resultText) turn.assistantText = ev.resultText;
-      turn.status = 'done';
       turn.durationMs = ev.durationMs ?? (Date.now() - turn.startedAt);
-      markResult('done');
-      setStreaming(false);
-      chat.currentTurn = null;
-      chat.view.flushTurnRender(turn);
-      if (chat.leadState) chat.view.refreshPlanCards();
-      syncSessionWatch();
-      saveConversationNow();
-      chat.input.drainChatQueue();
+      settle(turn, 'done');
     } else if (ev.type === 'error') {
-      turn.status = 'error';
-      turn.errorMessage = ev.message || '실행 오류';
-      markResult('failed');
-      setStreaming(false);
-      chat.currentTurn = null;
-      queue.nextReady(chatId, 'failed');
-      chat.input.renderQueueBar();
-      chat.view.flushTurnRender(turn);
-      syncSessionWatch();
-      saveConversationNow();
+      settle(turn, 'error', ev.message || '실행 오류');
     } else if (ev.type === 'aborted') {
-      turn.status = 'aborted';
-      setStreaming(false);
-      chat.currentTurn = null;
-      chat.view.flushTurnRender(turn);
-      syncSessionWatch();
-      saveConversationNow();
+      settle(turn, 'aborted');
     }
   }
+
+  /** 요청이 끝났다. status: done · error · aborted. */
+  function settle(turn, status, message = '') {
+    turn.status = status;
+    if (message) turn.errorMessage = message;
+    if (status !== 'aborted') markResult(status === 'done' ? 'done' : 'failed');
+    setStreaming(false);
+    chat.currentTurn = null;
+    if (status === 'error') { queue.nextReady(chatId, 'failed'); chat.input.renderQueueBar(); }
+    chat.view.flushTurnRender(turn);
+    if (status === 'done' && chat.leadState) chat.view.refreshPlanCards();
+    syncSessionWatch();
+    saveConversationNow();
+    if (status === 'done' && !chat.talk?.canQueue()) chat.input.drainChatQueue(); // 에이전트가 스스로 이어 일하는 중이면 그 뒤에 보낸다
+  }
+
+  // 대화 연결(talk-link.mjs)이 부르는 것.
+  let asked = null, talkSig = '';
+  const talkHooks = {
+    settle,
+    begin(turn) { chat.currentTurn = turn; setStreaming(true); chat.view.flushTurnRender(turn); },
+    session(id) {
+      if (!id || (id === chat.currentSessionId && chat.sessionFolder === chat.workCwd)) return;
+      chat.currentSessionId = id;
+      chat.sessionFolder = chat.workCwd;
+      chat.view.syncSessionPill();
+      syncSessionWatch();
+      scheduleConversationSave();
+    },
+    waiting(ask, text) {
+      if (asked) workSignal({ kind: 'request-resolved', requestId: asked, resumeWorking: chat.streaming });
+      asked = ask?.id ?? null;
+      chat.view.setBusy(chat.streaming);
+      if (!ask) { if (!chat.streaming) seen(); notifyChatState(); return; }
+      const waitKind = ask.kind === 'approval' ? 'approval' : 'question';
+      workSignal({ kind: 'turn-wait', waitKind, requestId: ask.id, at: ask.at || Date.now() });
+      notifyChatState();
+      window.notifyEvent?.({
+        title: (chat.conversationTitle() + ' · ' + waitName(waitKind)).slice(0, 200), body: text, kind: 'warn', target: { chatId }, eventKey: `talk:${chatId}:${ask.id}`,
+        enabled: typeof appPreferences === 'undefined' || appPreferences.notifications, looking: !document.hidden && document.hasFocus() && chat.tab?.workArea?.current === chat.tab
+      })?.catch(() => {});
+    },
+    // 입력칸과 목록에 보이는 것이 바뀐 때만 다시 그린다(답은 초당 수십 번 온다).
+    changed() {
+      const { talk } = chat, sig = [talk?.canSteer(), talk?.canQueue(), talk?.stopping(), talk?.waiting()?.state, chat.streaming].join();
+      if (sig === talkSig) return;
+      talkSig = sig;
+      chat.input.composerBar.sync();
+      notifyChatState();
+    }
+  };
 
   // 이어받기 창(renderer/workspace/handoff.js)에 넘길 원본. 재료는 창이 열린 뒤에 모은다.
   function handoffSource() {
@@ -383,8 +416,11 @@ export function createChatLink(chat) {
   // 저장된 대화를 다시 열었을 때 그 내용을 되살린다.
   function restore(conversationId) {
     if (!api.conversationLoad) return;
-    api.conversationLoad(conversationId).then(saved => {
-      if (!saved || !chat.isOpen()) return;
+    api.conversationLoad(conversationId).then(async saved => {
+      // 서비스가 이미 이 대화를 들고 있으면 설정과 상관없이 거기 붙는다. 같은 대화를 두 길로 잇지 않는다.
+      if (!chat.talk && chat.talkFits && await hasLiveTalk(chatId) && chat.isOpen()) chat.useTalk();
+      if (!chat.isOpen()) return;
+      if (!saved) { chat.talk?.start(); return; }
       if (saved.sessionId) { chat.sessionFolder = saved.provider === provider ? saved.cwd : null; chat.currentSessionId = saved.sessionId; chat.view.syncSessionPill(); }
       if (saved.permission) { chat.permissionMode = saved.permission; chat.input.permNote?.sync(); }
       if (saved.lead) { chat.leadState = normalizeLead(saved.lead); chat.view.syncLeadUi(); }
@@ -411,8 +447,8 @@ export function createChatLink(chat) {
       if (chat.tab.workArea) renderWorkArea(chat.tab.workArea);
       notifyChatState();
       syncSessionWatch();
-      resumeLiveTurn();
-    }).catch(() => {});
+      if (chat.talk) chat.talk.start(); else resumeLiveTurn();
+    }).catch(error => { console.warn('[chat] restore', error); chat.talk?.start(); });
   }
 
   // T22: 실행 서비스에서 이 대화의 턴이 아직 돌거나 창이 꺼진 사이 끝났으면 그 턴을 처음부터 다시 받는다.
@@ -430,7 +466,8 @@ export function createChatLink(chat) {
   }
 
   function close() {
-    if (chat.streaming) api.chatAbort?.(chatId).catch(() => {});
+    if (chat.talk) chat.talk.close();
+    else if (chat.streaming) api.chatAbort?.(chatId).catch(() => {});
     saveConversationNow();
     window.hermitSessions?.unwatch?.(chatId);
     if (chat.leadState) api.capForget?.(chatId).catch(() => {});
@@ -439,5 +476,5 @@ export function createChatLink(chat) {
     notifyChatState();
   }
 
-  return { start, restore, seen, close, dispatchTurn, onEvent, addSystemTurn, chatStatus, handoffSource, saveConversationNow, scheduleConversationSave };
+  return { start, restore, seen, close, dispatchTurn, onEvent, talkHooks, addSystemTurn, chatStatus, handoffSource, saveConversationNow, scheduleConversationSave };
 }
