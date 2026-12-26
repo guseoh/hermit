@@ -115,11 +115,22 @@ function serve(root,{idleExit=true}={}) {
       finally{requests--;idleSince=Date.now();}
     },()=>socket.destroy());
   });
+  let busy=false,closed=false;
   server.listen(pipeFor(folder,info.epoch),()=>{
     fs.writeFileSync(file+'.tmp',JSON.stringify(info),{mode:0o600});
-    fs.renameSync(file+'.tmp',file);
+    publish();
   });
-  let busy=false,closed=false;
+  // 죽은 조정자의 연결 파일이 남아 있으면 클라이언트가 그것을 읽는 동안 Windows가 교체를 막는다. 잠깐씩 기다려 다시 바꾼다.
+  // 끝내 못 바꾸면 소유권을 놓고 오류를 알린다. 쥔 채로 남으면 다음 조정자도 뜨지 못한다.
+  function publish(attempt=0){
+    if(closed)return;
+    try{fs.renameSync(file+'.tmp',file);}
+    catch(e){
+      if(['EBUSY','EACCES','EPERM'].includes(e.code)&&attempt<60){setTimeout(publish,50,attempt+1);return;}
+      close();
+      throw e;
+    }
+  }
   const interval=setInterval(()=>{
     busy=!!scheduler.sweep()||requests>0;
     if(busy){idleSince=Date.now();return;}
