@@ -403,12 +403,12 @@ function buildAgentPolicyCard() {
 }
 
 // 대화 연결(명세 6절 B-4, 7절 F-1). 새로 여는 채팅부터 바뀐다.
-function buildTalkCards() {
-  const codex = card('Codex 채팅', row('일하는 중에 묻고 끼워 넣기 (실험)', '승인할 일을 대화 안에서 묻고, 일하는 중에도 글을 끼워 넣을 수 있습니다. 새로 여는 Codex 채팅부터 바뀌고, 끄면 지금 방식으로 돌아갑니다. 리드 채팅에는 쓰지 않습니다.', toggle(talkEnabled('codex'), on => setTalkEnabled('codex', on), 'Codex 채팅에서 일하는 중에 묻고 끼워 넣기')));
+function buildTalkCard() {
+  const codex = row('Codex', '승인할 일을 대화 안에서 묻고, 일하는 중에도 글을 끼워 넣을 수 있습니다. 리드 채팅에는 쓰지 않습니다.', toggle(talkEnabled('codex'), on => setTalkEnabled('codex', on), 'Codex 채팅에서 일하는 중에 묻고 끼워 넣기'));
   codex.id = 'settings-codex-talk';
-  const agy = card('Antigravity 채팅', row('일하는 중에 묻기 (실험)', 'agy가 승인을 물으면 대화 안에서 답하고, 지난 대화를 이어 엽니다. 무엇을 물을지는 agy의 권한 설정을 따릅니다. 일하는 중에 쓴 글은 다음 차례로 보냅니다. 새로 여는 Antigravity 채팅부터 바뀌고, 끄면 지금 방식으로 돌아갑니다.', toggle(talkEnabled('agy'), on => setTalkEnabled('agy', on), 'Antigravity 채팅에서 일하는 중에 묻기')));
+  const agy = row('Antigravity', 'agy가 승인을 물으면 대화 안에서 답하고, 지난 대화를 이어 엽니다. 무엇을 물을지는 agy의 권한 설정을 따릅니다.', toggle(talkEnabled('agy'), on => setTalkEnabled('agy', on), 'Antigravity 채팅에서 일하는 중에 묻기'));
   agy.id = 'settings-agy-talk';
-  return { codex, agy };
+  return { element: card('일하는 중에 묻는 채팅 (실험)', codex, agy, el('p', 'settings-hub-muted', '새로 여는 채팅부터 바뀌고, 끄면 지금 방식으로 돌아갑니다.')), rows: { codex, agy } };
 }
 
 function buildHandoffPrefsCard() {
@@ -616,12 +616,12 @@ export function buildInstructionsTab() {
   const models = buildAgentModelsCard();
   const policy = buildAgentPolicyCard();
   const handoff = buildHandoffPrefsCard();
-  const talk = buildTalkCards();
+  const talk = buildTalkCard();
   const agents = buildAgentsExtra();
-  pane.append(instructions.element, onPage('tools', mcp.element), onPage('models', models.element), onPage('models', policy.element), onPage('models', talk.codex), onPage('models', talk.agy), onPage('models', handoff.element), onPage('tools', agents.element));
+  pane.append(instructions.element, onPage('tools', mcp.element), onPage('models', models.element), onPage('models', policy.element), onPage('models', talk.element), onPage('models', handoff.element), onPage('tools', agents.element));
   return {
     element: pane,
-    refresh: () => { instructions.refresh(); mcp.refresh(); models.refresh(); policy.refresh(); for (const [provider, box] of Object.entries(talk)) box.querySelector('input').checked = talkEnabled(provider); handoff.refresh(); agents.refresh(false); },
+    refresh: () => { instructions.refresh(); mcp.refresh(); models.refresh(); policy.refresh(); for (const [provider, box] of Object.entries(talk.rows)) box.querySelector('input').checked = talkEnabled(provider); handoff.refresh(); agents.refresh(false); },
     dirty: instructions.dirty
   };
 }
