@@ -272,6 +272,13 @@ test('T02: 턴마다 turnId가 새로 나고, 실행 상태와 별개로 턴 기
   assert.equal(value.get(ids[0]).status, 'working', '실행 상태는 그대로 읽힌다');
 });
 
+test('턴 기록: 실행마다 최근 60개를 남긴다', () => {
+  const { value, tick } = store();
+  value.report({ kind: 'run-start', paneId: 'p1', agent: 'claude', runId: ids[0] });
+  for (let i = 0; i < 62; i++) { tick(3000); value.report({ kind: 'turn-start', runId: ids[0], source: 'hook' }); tick(3000); value.report({ kind: 'turn-done', runId: ids[0], source: 'hook' }); }
+  assert.deepEqual([value.get(ids[0]).turns.length, value.get(ids[0]).turnCount], [60, 62]);
+});
+
 test('T02: 끝 신호만 오는 턴(Codex)도 턴 ID를 받고, 늦게 다시 온 완료는 다음 턴이다', () => {
   const { value, tick } = store();
   value.report({ kind: 'run-start', paneId: 'p1', agent: 'codex', runId: ids[0] });

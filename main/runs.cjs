@@ -26,8 +26,8 @@ const duplicateMs = 2000;
 const limits = { perTask: 20, taskless: 7 * 24 * 60 * 60 * 1000, total: 500 };
 // 훅이 먼저 와 실행 ID 없이 연 임시 실행을, 이 시간 안에 온 실제 시작 신호(실행 ID 있음)에 붙인다.
 const provisionalMs = 30000;
-// 실행마다 남기는 최근 턴 요약 수(현재 턴은 run.turn).
-const turnHistory = 10;
+// 실행마다 남기는 최근 턴 요약 수(현재 턴은 run.turn). 성과 기록(E-3)이 7일을 세므로 기다린 구간만큼 남긴다.
+const turnHistory = 60;
 // 실행마다 남기는 기다린 구간 수.
 const waitHistory = 60;
 const openTurn = status => status === 'working' || status === 'waiting';
