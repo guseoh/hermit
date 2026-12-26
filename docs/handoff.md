@@ -19,7 +19,7 @@
 | 판정 | 모르는 PR·검사 상태를 통과로 보지 않는다. 실행기·검증기가 없으면 시작 전에 막는다 | `core/pull-model.mjs`, `core/goal-verification.mjs`, `main/service/workflow-engine.cjs` |
 | 상태 | 12개 대표 상태를 한 곳에서 정하고, 새 판정과 옛 판정의 차이를 집계한다(글은 남기지 않음) | `core/work-state.mjs`, `core/work-store.mjs`, `core/state-observer.mjs` |
 | 화면 | 너비 정책, 승인 상세 창, 시작 창, 관제 겹침, 분할 지도, 결과와 셸 기록 나누기 | `views/start-dialog.mjs`, `views/approval-detail.mjs`, `views/control.mjs` |
-| 실행 | CLI 인자를 한 곳에서 만든다. 셸 없는 직접 실행은 실험 설정(기본 꺼짐)이고, 안 되면 PowerShell로 연다 | `main/terminal-launch.cjs`, `main/cli-executable.cjs` |
+| 실행 | CLI 인자를 한 곳에서 만든다. 에이전트는 PowerShell 없이 바로 띄우고(기본 켜짐, 콘솔은 `chcp 65001`로 UTF-8), 안 되면 PowerShell로 연다 | `main/terminal-launch.cjs`, `main/cli-executable.cjs` |
 | 선택 기능 | 작업 묶기·같은 파일 경고·지침 보기·참고 자료는 켜짐, 재우기·한도 회복 알림은 꺼짐 | `core/optional-features.mjs` |
 
 이전 화면(`classic`)은 2026-12-25에 지웠다(일주일 관찰은 건너뛰기로 함). `isNext()` 분기, `:root[data-ui=next]` 규칙, 설정에서 화면을 바꾸는 줄이 없고, 저장된 `hermit-ui-v1`은 읽지 않는다.

@@ -109,7 +109,19 @@ function terminalEnv({ id, cwd, promptTheme = 'sora', promptAccent = '', appThem
   };
 }
 
+// 직접 실행하는 CLI의 콘솔을 UTF-8로 맞춘다. 콘솔은 시스템 코드 페이지(한글 Windows는 949)로 시작하고, PowerShell을 거치면 prompt.ps1이
+// 바꿔 준다. 맞추지 않으면 에이전트가 돌린 명령의 한글 출력이 깨진다. 콘솔에 붙은 프로세스만 바꿀 수 있어 cmd 한 줄로 잇는다(약 8MB, PowerShell은 약 70MB).
+// chcp는 전체 경로로 부른다. 이름만 쓰면 cmd가 작업 폴더에 있는 같은 이름의 파일을 먼저 찾는다.
+// cmd가 다르게 읽을 글자가 있으면 고치려 들지 않고 { reason }을 돌려준다(PowerShell로 연다). 띄어쓰기가 있는 값은 node-pty가 따옴표로 묶는다.
+function utf8Console(file, args) {
+  const loose = /[&|<>^]/, spaced = value => /[ \t]/.test(value);
+  const unsafe = value => /["%\r\n]/.test(value) || (loose.test(value) && !spaced(value));
+  if ([file, ...args].some(unsafe) || (!spaced(file) && /[;,=()]/.test(file))) return { reason: '경로나 설정에 PowerShell로만 넘길 수 있는 글자가 있습니다' };
+  const system = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32');
+  return { file: path.join(system, 'cmd.exe'), args: ['/d', '/v:off', '/c', path.join(system, 'chcp.com'), '65001>nul', '&', file, ...args] };
+}
+
 // 프로세스를 만들지 못한 것이 확실한 오류인가: node-pty가 띄우기 전에 던졌거나(notStarted), 실행 서비스가 PTY 생성 실패(failed)로 답했다.
 const notStarted = error => error?.notStarted === true || error?.code === 'failed';
 
-module.exports = { notStarted, promptArgs, agentArgs, terminalEnv, defaultShell, BASIC_LAUNCHERS };
+module.exports = { notStarted, promptArgs, agentArgs, utf8Console, terminalEnv, defaultShell, BASIC_LAUNCHERS };

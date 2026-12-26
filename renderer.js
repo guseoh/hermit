@@ -1519,6 +1519,7 @@ function applyAgentMarker(pane, state, value, runId) {
   }
   if (pane.tab.workArea) renderWorkArea(pane.tab.workArea);
 }
+const toldIndirect = new Set();
 // 셸 없이 띄운 CLI가 끝났다: 프로세스 종료가 곧 복귀다. 실행마다 한 번만 처리한다.
 function directAgentEnded(pane, code, lost = false) {
   if (!pane.direct || pane.directEnded) return;
@@ -1792,7 +1793,7 @@ async function openPane(tab, cwd, launcher, executable, session, behind = false)
     const launchOptions = (taskCfg?.model || taskCfg?.effort || taskCfg?.permission || nextCfg?.model || nextCfg?.effort || pane.noProfile)
       ? { model: nextCfg ? nextCfg.model : taskCfg?.model ?? null, effort: nextCfg ? nextCfg.effort : taskCfg?.effort ?? null, permission: taskCfg?.permission ?? nextCfg?.permission ?? null, ...(pane.noProfile ? { noProfile: true } : {}) }
       : undefined;
-    // 셸 없이 직접 실행(실험, 기본 꺼짐). 실행 ID를 여기서 정해 훅·실행 기록·종료가 같은 실행을 가리키게 한다.
+    // 셸 없이 직접 실행(기본 켜짐). 실행 ID를 여기서 정해 훅·실행 기록·종료가 같은 실행을 가리키게 한다.
     const direct = !live && isAgentLauncher(launcher) && window.hermitTerminalConfig?.get().directAgent === true;
     if (localShell && !pane.shellReady) watchShellStart(pane);
     else if (!live && isAgentLauncher(launcher)) watchAgentStart(pane);
@@ -1821,7 +1822,8 @@ async function openPane(tab, cwd, launcher, executable, session, behind = false)
       pane.direct = started.direct;
       applyAgentMarker(pane, 'started', launcher, started.direct);
       if (pane.exited) directAgentEnded(pane, pane.exitCode);
-    } else if (direct && started?.directReason) {
+    } else if (direct && started?.directReason && !toldIndirect.has(launcher + started.directReason)) {
+      toldIndirect.add(launcher + started.directReason); // 사용자가 고를 일이 아니라 앱을 켠 동안 한 번만 알린다
       toast(launcherName(launcher, true) + '을(를) 직접 실행하지 못해 PowerShell로 열었습니다 · ' + started.directReason, { eventKey: 'direct-fallback:' + launcher + ':' + started.directReason });
     }
     pane.wantedPermission = launchOptions?.permission ?? null;
@@ -2275,12 +2277,13 @@ api.onExit((id, code, reason) => {
   pane.shellStartPending = false;
   pane.running = false;
   pane.exited = true;
-  pane.cancelInitialPrompt?.();
+  // 사용자가 취소한 것이 아니다. 셸 없이 띄운 것이면 CLI가 스스로 끝난 것이다.
+  pane.cancelInitialPrompt?.(pane.direct && reason !== 'service-lost' ? 'cli-exited' : 'pane-closed');
   window.hermitDeliveries?.detach(pane.id);
   pane.exitCode = code;
   pane.exitReason = reason ?? null;
   window.hermitWork?.signal(pane.id, { kind: 'process-exit', exitCode: code });
-  announceAgentGone(pane, reason === 'service-lost' ? 'service-lost' : 'shell-exited', code);
+  announceAgentGone(pane, reason === 'service-lost' ? 'service-lost' : pane.direct ? 'exited' : 'shell-exited', code);
   // T23: 실행 서비스가 비정상 종료되어 끝난 터미널. 자동으로 다시 실행하지 않는다.
   const lost = reason === 'service-lost';
   directAgentEnded(pane, code, lost);

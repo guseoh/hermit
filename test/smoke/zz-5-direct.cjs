@@ -4,12 +4,7 @@ const { setupFakeAgent } = require('../fake-agent.cjs');
 
 module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, profile }) => {
   const fake = setupFakeAgent(profile, '직접 실행');
-  const wrapper = setupFakeAgent(profile, 'fake-wrapper');
-  // npm 설치본과 같은 모양: claude.cmd 옆 node_modules의 package.json이 진입점을 가리킨다.
-  const pack = path.join(fake.dir, 'node_modules', '@anthropic-ai', 'claude-code');
-  fs.mkdirSync(pack, { recursive: true });
-  fs.writeFileSync(path.join(pack, 'package.json'), JSON.stringify({ bin: { claude: 'cli.js' } }));
-  fs.writeFileSync(path.join(pack, 'cli.js'), "process.argv.splice(2, 0, 'claude'); require('../../../fake-agent.cjs');\n");
+  const wrapper = setupFakeAgent(profile, 'fake-wrapper', { wrapper: true });
   const q = JSON.stringify;
   const pane = id => `panes.get(${q(id)})`;
   const open = (exe, session) => evaluate(`openWorkspace(${q(profile)}, 'claude', ${session ? q({ id: session }) : 'undefined'}, ${q(exe)}, workAreaFor()).then(pane => pane.id)`);
@@ -18,9 +13,11 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, profile }) 
   const run = async id => (await evaluate('api.runsList()')).find(item => item.id === id);
   const before = await evaluate(`({ tabs: [...tabs.keys()], exe: localStorage.getItem('agent-exe-claude') })`);
   try {
-    await evaluate(`hermitTerminalConfig.update({ directAgent: true }); localStorage.setItem('agent-exe-claude', ${q(fake.executable('claude'))});
+    await evaluate(`localStorage.setItem('agent-exe-claude', ${q(fake.executable('claude'))});
       window.__ends = []; api.onRunUpdate((run, change) => { if (run.status === 'ended') __ends.push([run.paneId, run.endReason, run.exitCode]); });
       window.__returned = []; document.addEventListener('workbench-agent-returned', window.__onReturned = event => __returned.push(event.detail)); 0`);
+
+    assert.equal(await evaluate('hermitTerminalConfig.get().directAgent'), true, '기본으로 켜져 있다');
 
     // 1) 시작: 실행 ID·훅·패인 상태가 PowerShell을 거친 실행과 같다.
     const first = await open(fake.executable('claude'), conversation);
@@ -83,7 +80,7 @@ module.exports = async ({ evaluate, waitFor, shot, assert, fs, path, profile }) 
     await waitFor(() => evaluate(`${pane(viaShell)}.agentState === 'returned' && !${pane(viaShell)}.exited`), 'shell remains', 15000);
     assert.equal(wrapper.events('start').length, 1);
   } finally {
-    await evaluate(`(async () => { document.removeEventListener('workbench-agent-returned', window.__onReturned); hermitTerminalConfig.update({ directAgent: false });
+    await evaluate(`(async () => { document.removeEventListener('workbench-agent-returned', window.__onReturned);
       ${before.exe === null ? `localStorage.removeItem('agent-exe-claude')` : `localStorage.setItem('agent-exe-claude', ${q(before.exe)})`};
       for (const [key, tab] of [...tabs]) if (!${q(before.tabs)}.includes(key)) await closeTab(tab, { confirm: false }); return true; })().catch(() => false)`);
   }

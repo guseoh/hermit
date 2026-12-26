@@ -1105,10 +1105,11 @@ app.whenReady().then(() => {
     if (launchOptions?.direct === true) {
       const found = await probe(shellExe, launcher, cwd, executable || undefined).catch(() => null);
       const target = directTarget(launcher, found?.file);
-      if (target.file) {
+      const direct = target.file ? terminalLaunch.utf8Console(target.file, [...target.prefix, ...agentArgs]) : target;
+      if (direct.file) {
         const runId = agentSessionPattern.test(launchOptions.runId ?? '') ? launchOptions.runId : randomUUID();
         try {
-          await startTerminal(id, target.file, [...target.prefix, ...agentArgs], size, { ...hookEnv, ...target.env, HERMIT_RUN_ID: runId }, { ...agentMeta, direct: runId });
+          await startTerminal(id, direct.file, direct.args, size, { ...hookEnv, ...target.env, HERMIT_RUN_ID: runId }, { ...agentMeta, direct: runId });
           markAgentTerminal(id);
           return { ...launch, direct: runId };
         } catch (error) {
@@ -1117,7 +1118,7 @@ app.whenReady().then(() => {
           directReason = error.message;
           appLog().warn('direct-launch', error);
         }
-      } else directReason = target.reason;
+      } else if (!direct.missing) directReason = direct.reason;
     }
     await startTerminal(id, shellExe, psArgs(agentArgs), size, hookEnv, agentMeta);
     markAgentTerminal(id);
