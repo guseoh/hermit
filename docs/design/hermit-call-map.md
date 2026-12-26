@@ -359,7 +359,7 @@
 |`worktree-setup-apply`|invoke|worktreeSetupApply|main/ipc/worktree-setup.cjs|—|renderer/views/chat-tab-link.mjs, renderer/views/worktree-setup.mjs|
 |`worktree-setup-preview`|invoke|worktreeSetupPreview|main/ipc/worktree-setup.cjs|—|renderer/views/worktree-setup.mjs|
 
-### 저장 키(localStorage) 78개
+### 저장 키(localStorage) 79개
 
 |키|선언·사용 파일|
 |---|---|
@@ -423,6 +423,7 @@
 |`hermit-status-control-agents-v1`|renderer/workspace/sidebar-status.js|
 |`hermit-status-control-v1`|renderer/workspace/sidebar-status.js|
 |`hermit-statusbar-v1`|renderer/core/statusbar-config.mjs|
+|`hermit-talk-agy-v1`|renderer/views/talk-link.mjs|
 |`hermit-talk-v1`|renderer/views/talk-link.mjs|
 |`hermit-task-meta-v1`|renderer/core/task-meta.mjs|
 |`hermit-terminal-config-v1`|renderer/core/terminal-config.mjs, renderer/views/settings-hub.mjs|
