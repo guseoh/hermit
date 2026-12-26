@@ -34,6 +34,6 @@ export function permissionNote({ provider, get, onPick }) {
   document.addEventListener(CHANGED, sync);
   return { el: node, sync, stop() { closed = true; document.removeEventListener(CHANGED, sync); } };
 }
-/** 새 채팅이 읽기만 하는 권한으로 시작하는가. 대화 연결은 '물어보고 고치기'를 할 줄 안다. */
+/** 새 채팅이 읽기만 하는 권한으로 시작하는가. 대화 연결은 계획이 아닌 권한을 그대로 보낸다. */
 const startsReadOnly = provider => talkEnabled(provider) ? firstPermission(provider) === 'plan' : chatEditAccess(provider, firstPermission(provider), null) === 'no';
 window.hermitChatPermission = { first: firstPermission, startsReadOnly };

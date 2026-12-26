@@ -37,7 +37,7 @@ module.exports = async ({ evaluate, command, waitFor, sleep, assert, shot, fixtu
     await say(id, '일하기');
     await waitFor(has(id, '.talk-ask'), 'approval card');
     assert.equal(await mode(id), 'default');
-    assert.ok(await has(id, '.run-perm', '물어보고 고치기')());
+    assert.ok(await has(id, '.run-perm', 'agy 설정대로')());
     const covered = () => evaluate(`(() => { const h = ${host(id)}; return Math.round(h.querySelector('.talk-ask').getBoundingClientRect().bottom - h.querySelector('.chat-timeline').getBoundingClientRect().bottom); })()`);
     await waitFor(async () => (await covered()) <= 0, 'card fully visible above the composer');
     assert.match((await all(id, '.talk-ask'))[0], /login\.ts/);

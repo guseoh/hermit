@@ -196,7 +196,8 @@ export function turnRecord(state, n) {
 }
 
 // ── 권한. 값은 지금 채팅과 같고(저장 형식 그대로), 이름과 CLI의 모드만 다르다. 묻지 않고 아무 데나 쓰는 모드는 내놓지 않는다.
-// CLI마다 첫 줄이 가장 좁은 권한이고, 모르는 값은 그것으로 읽는다. agy의 '계획'은 채팅의 첫 권한이라 따로 둔다. 없으면 '물어보고 고치기'로 저절로 넓어진다.
+// CLI마다 첫 줄이 가장 좁은 권한이고, 모르는 값은 그것으로 읽는다. agy의 '계획'은 채팅의 첫 권한이라 따로 둔다. 없으면 다음 권한으로 저절로 넓어진다.
+// agy의 default는 '늘 묻기'가 아니라 agy 자신의 권한 설정을 따르는 것이다. 자동 승인으로 설정해 두었으면 묻지 않고 고친다(1.6.4에서 확인). 묻는다고 적지 않는다.
 const CODEX = Object.freeze([
   { value: 'default', mode: 'read-only', shortLabel: '물어보고 고치기', label: '물어보고 고치기 · 파일을 고치거나 밖에 닿는 명령은 먼저 묻습니다' },
   { value: 'acceptEdits', mode: 'workspace-write', shortLabel: '편집 허용', label: '편집 허용 · 작업 폴더 안의 편집은 묻지 않습니다' },
@@ -204,7 +205,7 @@ const CODEX = Object.freeze([
 ]);
 const AGY = Object.freeze([
   { value: 'plan', mode: 'plan', shortLabel: '계획', label: '계획 · 분석과 계획 수립' },
-  { value: 'default', mode: 'default', shortLabel: '물어보고 고치기', label: '물어보고 고치기 · 파일을 고치거나 명령을 돌리기 전에 먼저 묻습니다' },
+  { value: 'default', mode: 'default', shortLabel: 'agy 설정대로', label: 'agy 설정대로 · agy의 권한 설정을 따릅니다. 자동 승인으로 설정했으면 묻지 않고 고칩니다' },
   { value: 'acceptEdits', mode: 'accept-edits', shortLabel: '편집 허용', label: '편집 허용 · 작업 폴더 안의 편집은 묻지 않습니다' },
   { value: 'auto', mode: 'auto', shortLabel: '자동', label: '자동 · 편집과 안전한 명령은 묻지 않고, 되돌릴 수 없는 일만 묻습니다' }
 ]);

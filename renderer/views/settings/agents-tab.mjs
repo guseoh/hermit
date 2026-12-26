@@ -406,7 +406,7 @@ function buildAgentPolicyCard() {
 function buildTalkCards() {
   const codex = card('Codex 채팅', row('일하는 중에 묻고 끼워 넣기 (실험)', '승인할 일을 대화 안에서 묻고, 일하는 중에도 글을 끼워 넣을 수 있습니다. 새로 여는 Codex 채팅부터 바뀌고, 끄면 지금 방식으로 돌아갑니다. 리드 채팅에는 쓰지 않습니다.', toggle(talkEnabled('codex'), on => setTalkEnabled('codex', on), 'Codex 채팅에서 일하는 중에 묻고 끼워 넣기')));
   codex.id = 'settings-codex-talk';
-  const agy = card('Antigravity 채팅', row('일하는 중에 묻기 (실험)', '승인할 일을 대화 안에서 묻고, 지난 대화를 이어 엽니다. 일하는 중에 쓴 글은 다음 차례로 보냅니다. 새로 여는 Antigravity 채팅부터 바뀌고, 끄면 지금 방식으로 돌아갑니다.', toggle(talkEnabled('agy'), on => setTalkEnabled('agy', on), 'Antigravity 채팅에서 일하는 중에 묻기')));
+  const agy = card('Antigravity 채팅', row('일하는 중에 묻기 (실험)', 'agy가 승인을 물으면 대화 안에서 답하고, 지난 대화를 이어 엽니다. 무엇을 물을지는 agy의 권한 설정을 따릅니다. 일하는 중에 쓴 글은 다음 차례로 보냅니다. 새로 여는 Antigravity 채팅부터 바뀌고, 끄면 지금 방식으로 돌아갑니다.', toggle(talkEnabled('agy'), on => setTalkEnabled('agy', on), 'Antigravity 채팅에서 일하는 중에 묻기')));
   agy.id = 'settings-agy-talk';
   return { codex, agy };
 }

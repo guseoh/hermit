@@ -134,7 +134,8 @@ test('권한: 앱의 이름과 CLI의 모드를 잇고, 아무 데나 쓰는 모
   assert.deepEqual(['plan', 'default', 'acceptEdits', 'auto', 'bypassPermissions', undefined].map(value => talkMode('codex', value)), ['read-only', 'read-only', 'workspace-write', 'agent', 'read-only', 'read-only'], '모르는 값은 가장 좁게');
   assert.deepEqual([talkPermission('codex', 'plan').shortLabel, talkPermission('codex', 'acceptEdits').shortLabel], ['물어보고 고치기', '편집 허용']);
   assert.deepEqual(talkPermissions('codex').map(option => option.value), ['default', 'acceptEdits', 'auto']);
-  assert.deepEqual(['plan', 'default', 'acceptEdits', 'auto', 'bypassPermissions', undefined].map(value => talkMode('agy', value)), ['plan', 'default', 'accept-edits', 'auto', 'plan', 'plan'], 'agy의 계획은 물어보고 고치기로 넓어지지 않는다');
+  assert.deepEqual(['plan', 'default', 'acceptEdits', 'auto', 'bypassPermissions', undefined].map(value => talkMode('agy', value)), ['plan', 'default', 'accept-edits', 'auto', 'plan', 'plan'], 'agy의 계획은 저절로 넓어지지 않는다');
+  assert.doesNotMatch(talkPermission('agy', 'default').label, /먼저 묻습니다/, 'agy 설정에 따라 묻지 않고 고칠 수 있다');
   // 화면이 내놓는 권한은 IPC가 모두 받고, 그 밖의 모드는 받지 않는다.
   const handlers = new Map(), sent = [];
   require('../main/ipc/talk.cjs')({ handle: (name, run) => handlers.set(name, run), app: null, talk: { send: async (_id, _text, options) => { sent.push(options.mode); } } });
