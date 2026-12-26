@@ -6,11 +6,12 @@ import { durationText } from '../core/time-format.mjs';
 // 전역 스크립트(renderer/workspace·workbench-tools.js)의 함수와 상태(tasks, runtime, agentName, toolElement 등)를 쓴다.
 // renderer/workspace·task-manager.mjs·오케스트레이터가 부르는 openCompare는 window에 둔다.
 const comparing = new Set();
+// 갈라진 채팅(chat-branch.mjs)도 같은 화면을 쓴다. 채팅이면 members가 후보를 주고, 여는 법(open)과 이름(label)·상태(state)를 스스로 안다.
 async function openCompare(task) {
-  const group = tasks.filter(item => item.compareGroup && item.compareGroup === task.compareGroup);
+  const group = task.members?.() ?? tasks.filter(item => item.compareGroup && item.compareGroup === task.compareGroup);
   if (group.length < 2) { status('비교할 작업이 하나만 남았습니다.'); return; }
   const dialog = byId('compare-dialog');
-  byId('compare-prompt').textContent = task.comparePrompt ? '요청: ' + task.comparePrompt : '요청을 보낸 뒤 결과를 비교할 수 있습니다.';
+  byId('compare-prompt').textContent = task.note ? task.note : task.comparePrompt ? '요청: ' + task.comparePrompt : '요청을 보낸 뒤 결과를 비교할 수 있습니다.';
   const columns = byId('compare-columns');
   const controls = byId('compare-tests');
   const profiles = loadToolSettings(runProfilesKey)[terminalFolderKey(task.worktree.root)] ?? [];
@@ -42,8 +43,10 @@ async function openCompare(task) {
   dialog.dataset.group = task.compareGroup;
   const mergeTarget = toolElement('select');
   mergeTarget.setAttribute('aria-label', '선별 병합 대상 폴더');
-  mergeTarget.append(new Option('원본 저장소 (' + (task.worktree?.root?.split(/[\\/]/).at(-1) || 'root') + ')', task.worktree.root));
-  for (const item of group) mergeTarget.append(new Option(agentName(item) + ' worktree', item.cwd));
+  const nameOf = item => item.label ?? agentName(item);
+  // 갈라진 채팅은 한쪽이 원본 저장소에서 일하기도 한다. 같은 폴더를 두 번 보이지 않는다.
+  if (!group.some(item => item.cwd === task.worktree.root)) mergeTarget.append(new Option('원본 저장소 (' + (task.worktree?.root?.split(/[\\/]/).at(-1) || 'root') + ')', task.worktree.root));
+  for (const item of group) mergeTarget.append(new Option(item.label ? item.label + ' · ' + item.cwd.split(/[\\/]/).at(-1) : agentName(item) + ' worktree', item.cwd));
   const mergeSelected = button('선택한 파일 합치기', async () => {
     const picked = [...columns.querySelectorAll('input[data-compare-pick]:checked')]
       .map(input => ({ sourceCwd: input.dataset.sourceCwd, file: input.dataset.file }));
@@ -71,7 +74,7 @@ async function openCompare(task) {
       const merged = await api.compareMergeFiles(targetCwd, picked);
       // v2 D4: 고르지 않은 후보(원본으로 쓰이지 않았고 대상도 아닌 worktree)를 바로 정리할 수 있게 한다.
       const used = new Set(picked.map(entry => entry.sourceCwd));
-      const unchosen = group.filter(item => item.worktree && !used.has(item.cwd) && item.cwd !== targetCwd);
+      const unchosen = group.filter(item => !item.open && item.worktree && !used.has(item.cwd) && item.cwd !== targetCwd);
       toast(`선별 병합 완료: 복사 ${merged.copied.length}개` + (merged.deleted.length ? ` · 삭제 ${merged.deleted.length}개` : '') + (checkpoint ? ' · 체크포인트 남김' : ''), {
         kind: 'info', timeout: unchosen.length ? 12000 : undefined,
         ...(unchosen.length ? { action: { label: `안 고른 worktree ${unchosen.length}개 정리`, run: async () => { for (const item of unchosen) await requestCloseTask(item); } } } : {})
@@ -98,9 +101,9 @@ async function openCompare(task) {
     column.className = 'compare-column';
     const head = document.createElement('header');
     const title = document.createElement('strong');
-    title.textContent = agentName(item);
+    title.textContent = nameOf(item);
     const state = document.createElement('small');
-    state.textContent = taskStatus(runtime(item)) || window.hermitStateNames.STATE_NAMES.idle;
+    state.textContent = item.state ?? (taskStatus(runtime(item)) || window.hermitStateNames.STATE_NAMES.idle);
     const baseLabel = document.createElement('small');
     baseLabel.className = 'compare-base';
     baseLabel.textContent = item.worktree?.head ? '기준 ' + item.worktree.head.slice(0, 8) : '기준 없음';
@@ -112,14 +115,14 @@ async function openCompare(task) {
     files.textContent = '변경을 확인하는 중…';
     const actions = document.createElement('div');
     actions.className = 'compare-actions';
-    const open = button('이 작업 열기', () => { dialog.close(); chooseTask(item); });
+    const open = button(item.open ? '이 채팅 열기' : '이 작업 열기', () => { dialog.close(); (item.open ?? (() => chooseTask(item)))(); });
     const keep = button('이 결과 남기기', async () => {
       dialog.close();
       for (const other of group.filter(entry => entry !== item)) await requestCloseTask(other);
       chooseTask(item);
     });
     keep.className = 'primary';
-    actions.append(open, keep);
+    actions.append(open, ...(item.open ? [] : [keep])); // 채팅은 하나를 남긴다고 다른 대화를 닫지 않는다
     column.append(head, files, actions);
     const verification = toolElement('details');
     const result = item.verification;

@@ -46,6 +46,13 @@ function verificationOf(raw) {
   return out;
 }
 
+// 갈라서 견주는 대화의 묶음과 기준 커밋. 하나라도 틀리면 견줄 수 없으므로 통째로 버린다.
+function compareOf(raw) {
+  if (!isObject(raw) || !UUID_RE.test(raw.group) || !/^[a-f0-9]{40,64}$/.test(raw.base)) return null;
+  if (![raw.path, raw.root].every(folder => typeof folder === 'string' && folder.length <= 500 && path.isAbsolute(folder))) return null;
+  return { group: raw.group, base: raw.base, path: raw.path, root: raw.root, ...(typeof raw.branch === 'string' && raw.branch ? { branch: raw.branch.slice(0, 200) } : {}) };
+}
+
 function sanitizeTurn(turn) {
   if (!turn || typeof turn !== 'object') return null;
   const run = runOf(turn.run);
@@ -111,6 +118,7 @@ function leadOf(raw) {
 }
 
 const PROVIDER_RE = /^[a-z][a-z0-9-]{0,47}$/; // main/provider-store.cjs의 이름 규칙과 같다
+const SESSION_RE = /^[\w.:-]{1,200}$/; // 대화 번호. 모양은 에이전트마다 다르다
 const REPO_RE = /^[\w.-]+\/[\w.-]+$/;
 function issueOf(raw) {
   if (!raw || typeof raw !== 'object') return null;
@@ -148,8 +156,9 @@ function normalizeConversation(raw) {
     updatedAt: Number.isFinite(raw.updatedAt) ? raw.updatedAt : now,
     ...(raw.lead ? { lead: leadOf(raw.lead) } : {}),
     ...(issue ? { issue } : {}),
-    ...(UUID_RE.test(raw.forkedFrom) ? { forkedFrom: raw.forkedFrom } : {}), // 복사해 온 원래 대화의 번호. sessionId가 없으면 아직 복사하지 못한 것이다
+    ...(typeof raw.forkedFrom === 'string' && SESSION_RE.test(raw.forkedFrom) ? { forkedFrom: raw.forkedFrom } : {}), // 복사해 온 원래 대화의 번호. sessionId가 없으면 아직 복사하지 못한 것이다
     ...(verification ? { verification } : {}),
+    ...(compareOf(raw.compare) ? { compare: compareOf(raw.compare) } : {}),
     turns: (Array.isArray(raw.turns) ? raw.turns : []).map(sanitizeTurn).filter(Boolean)
   };
 }

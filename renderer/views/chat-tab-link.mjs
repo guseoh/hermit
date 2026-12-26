@@ -46,6 +46,7 @@ export function createChatLink(chat) {
       sessionId: chat.currentSessionId,
       ...(chat.forkedFrom ? { forkedFrom: chat.forkedFrom } : {}),
       ...(chat.verification ? { verification: chat.verification } : {}),
+      ...(chat.compare ? { compare: chat.compare } : {}),
       createdAt,
       updatedAt: Date.now(),
       ...(chat.leadState ? { lead: chat.leadState } : {}),
@@ -454,6 +455,7 @@ export function createChatLink(chat) {
       if (saved.effort) chat.selectedEffort = saved.effort;
       if (saved.worktree !== undefined) chat.useWorktree = Boolean(saved.worktree);
       if (saved.worktreeRoot) { chat.worktreeRoot = saved.worktreeRoot; chat.worktreeCreated = true; } // 이미 만든 worktree다. 다시 만들지 않는다
+      if (saved.compare) chat.compare = saved.compare;
       if (saved.verification) chat.verification = saved.verification; // 지금 코드와 같은지는 볼 때 다시 대조한다
       if (saved.cwd) { chat.workCwd = saved.cwd; chat.tab.cwd = chat.workCwd; chat.view.syncFolder(); }
       chat.ownName = ownTitle(saved.title, { label: providerLabel, turns: Array.isArray(saved.turns) ? saved.turns : [], copied: Boolean(saved.forkedFrom) }) || chat.ownName;

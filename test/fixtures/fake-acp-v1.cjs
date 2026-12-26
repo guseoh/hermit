@@ -3,7 +3,7 @@
 // 요청에 답하는 모양은 규격 v1을 따른 것으로, 실제 agy의 턴과 견주지 않았다. 받은 메시지는 FAKE_ACP_LOG에 한 줄씩 남긴다.
 const fs = require('node:fs');
 const { randomUUID } = require('node:crypto');
-const mode = process.env.FAKE_ACP_MODE ?? '';
+const mode = process.argv.find(arg => arg.startsWith('--mode='))?.slice(7) ?? process.env.FAKE_ACP_MODE ?? '';
 const log = line => { if (process.env.FAKE_ACP_LOG) fs.appendFileSync(process.env.FAKE_ACP_LOG, JSON.stringify(line) + '\n'); };
 const send = message => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
 const update = (sessionId, body) => send({ method: 'session/update', params: { sessionId, update: body } });

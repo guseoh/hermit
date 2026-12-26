@@ -90,8 +90,9 @@ function closeTabsMenu(item, area) {
 }
 
 function chatView(tab) {
-  if (!tab.setTui) return [];
-  return [[tab.hermitTui ? '채팅 모양으로 보기' : '터미널 모양으로 보기', () => tab.setTui(!tab.hermitTui)],
+  const branch = tab.branchEntries?.() ?? [];
+  if (!tab.setTui) return branch.length ? [...branch, null] : [];
+  return [...branch, [tab.hermitTui ? '채팅 모양으로 보기' : '터미널 모양으로 보기', () => tab.setTui(!tab.hermitTui)],
     [tab.host.querySelector('.chat-tab-header')?.hidden ? '대화 정보 헤더 보기' : '대화 정보 헤더 숨기기', () => window.hermitAreaView?.toggleChatHeader?.(tab)], null];
 }
 
