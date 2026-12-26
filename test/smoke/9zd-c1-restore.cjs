@@ -73,7 +73,7 @@ module.exports = async ({ evaluate, waitFor, sleep, shot, assert, fs, path, prof
   await evaluate(`${placeholder}.host.querySelectorAll('.history-placeholder-actions button')[1].click(); 0`);
   const fresh = await waitFor(() => evaluate(`[...panes.values()].find(p => p.tab.historyId === ${JSON.stringify(agentId)})?.id ?? null`), 'new agent terminal', 30000);
   assert.equal(await evaluate(`${paneRef(fresh)}.launcher`), 'claude');
-  assert.equal(await evaluate(`!!${placeholder}`), false, '자리 표시는 사라진다');
+  await waitFor(() => evaluate(`!${placeholder}`), '자리 표시는 새 터미널이 열리면 사라진다', 30000);
   await waitFor(() => evaluate(`(() => { const b = ${paneRef(fresh)}.terminal.buffer.normal; for (let i = 0; i < b.length; i++) if (b.getLine(i).translateToString(true).includes('AGENT-OLD-2')) return true; return false; })()`), 'agent history written');
   await evaluate(`closeTab(${paneRef(fresh)}.tab, { confirm: false }).then(() => closeTab(${paneRef(restored)}.tab, { confirm: false })).then(() => 0)`);
 };
