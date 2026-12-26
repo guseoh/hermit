@@ -9,15 +9,12 @@ async function branchWorktree(cwd, name, id, chatId) {
   if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) throw new Error('작업 폴더가 올바르지 않습니다.');
   const top = (await git(cwd, ['rev-parse', '--show-toplevel']).catch(() => '')).trim();
   if (!top) throw new Error('Git 저장소가 아닌 폴더에서는 worktree를 만들 수 없습니다.');
-  const source = path.resolve(top), inner = (await git(cwd, ['rev-parse', '--show-prefix'])).trim();
+  const source = path.resolve(top);
   const [head, clean] = (await git(source, ['rev-parse', 'HEAD', 'HEAD^{tree}']).catch(() => '')).trim().split(/\r?\n/);
   if (!head || !clean) throw new Error('커밋이 하나 이상 있어야 worktree를 만들 수 있습니다.');
   const dirty = (await snapshotTree(source)).tree !== clean;
   const start = dirty ? (await createCheckpoint(source, chatId, '대화를 나누기 전')).commit : head;
-  const made = await createTaskWorktree(source, name, id, start), folder = path.join(made.path, inner);
-  // 커밋된 파일이 없는 하위 폴더는 새 worktree에 없다.
-  const there = await require('node:fs/promises').access(folder).then(() => true, () => false);
-  return { ...made, source, dirty, folder: there ? path.resolve(folder) : made.path };
+  return { ...await createTaskWorktree(cwd, name, id, start), source, dirty };
 }
 
 module.exports = { branchWorktree };

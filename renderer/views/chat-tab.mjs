@@ -5,6 +5,7 @@ import { NEW_CHAT, ownTitle, requestTitle } from '../core/chat-title.mjs';
 import { createPromptQueue } from '../core/composer-queue.mjs';
 import { firstPermission } from './chat-permission.mjs';
 import { branchEntries } from './chat-branch.mjs';
+import { setPlace } from './chat-worktree.mjs';
 import { chatProviderKind, describeProvider } from './provider-ui.mjs';
 import { makeSystemTurn, normalizeLead } from '../core/lead-chat.mjs';
 import { chatProviderName, createChatView } from './chat-tab-view.mjs';
@@ -184,8 +185,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (patch.effort !== undefined) chat.selectedEffort = patch.effort;
         if (patch.permissionMode !== undefined) chat.permissionMode = patch.permissionMode;
         if (patch.permission !== undefined) chat.permissionMode = patch.permission;
-        if (patch.cwd !== undefined) { chat.workCwd = patch.cwd; tab.cwd = chat.workCwd; }
-        if (patch.worktree !== undefined) chat.useWorktree = Boolean(patch.worktree);
+        setPlace(chat, patch);
         link.scheduleConversationSave();
         composerBar.sync();
       }

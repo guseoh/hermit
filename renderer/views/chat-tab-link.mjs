@@ -8,6 +8,7 @@ import { leadInstructions } from '../core/plan-fence.mjs';
 import { confirmFirstSend, providersReady } from './provider-ui.mjs';
 import { hasLiveTalk } from './talk-link.mjs';
 import { terminalOf } from './area-view.mjs';
+import { enterWorktree, needsWorktree } from './chat-worktree.mjs';
 import { waitName } from '../core/state-names.mjs';
 import { savedRun } from '../core/talk-run.mjs';
 import { detectQuotaLimit } from '../agents/quota-watch.mjs';
@@ -150,42 +151,16 @@ export function createChatLink(chat) {
     return true;
   }
 
+  let preparing = null; // 보내기 전에 worktree를 만드는 중
+  /** 아직 보내지 않은 요청이면 멈추고 true. 만들던 것은 끝까지 만든다. */
+  function stopPreparing() { if (preparing) preparing.stopped = true; return Boolean(preparing); }
+
   async function dispatchTurn(rawText, turnAttachments) {
     const payload = composePayload(rawText, turnAttachments);
     if (!payload || heldByTerminal()) return;
-    // worktree가 켜져 있고 아직 만들지 않았으면 다음 턴 전에 기존 worktree-setup 흐름으로 생성한다.
-    if (chat.useWorktree && !chat.worktreeCreated && chat.workCwd && api.taskWorktreeCreate) {
-      try {
-        const created = await api.taskWorktreeCreate(chat.workCwd, rawText.slice(0, 36) || chat.tab.name, chatId, chat.selectedBranch || undefined);
-        if (created?.directory) {
-          if (api.worktreeSetupApply) {
-            await api.worktreeSetupApply(chat.workCwd, created.directory, {}).catch(() => {});
-          }
-          chat.worktreeRoot = chat.workCwd; // 실행 프로필은 원래 폴더에 등록돼 있다
-          chat.workCwd = created.directory;
-          chat.selectedBranch = created.branch || chat.selectedBranch;
-          chat.worktreeCreated = true;
-          chat.tab.cwd = chat.workCwd;
-          chat.view.syncFolder();
-          chat.input.composerBar.sync();
-        }
-      } catch (err) {
-        toast('worktree를 만들지 못해 현재 폴더에서 이어갑니다: ' + (err?.message || err), { kind: 'warn', timeout: 3000 });
-      }
-    }
-    // U5-E 리드: 첫 턴이면 리드 지시를, 모델에 아직 넘기지 않은 스레드 결과가 있으면 그 블록을 앞에 붙인다.
-    let prompt = payload;
-    let forwardedTurns = [];
-    if (chat.leadState) {
-      const firstTurn = !chat.currentSessionId && !turns.some(t => t.role !== 'system');
-      const pending = pendingReportBlock(turns);
-      prompt = composeLeadPrompt({ payload, firstTurn, instructions: firstTurn ? leadInstructions(chat.view.planContext()) : '', reportBlock: pending.block });
-      forwardedTurns = pending.turns;
-    }
-    let checkpoint = null;
-    if (chat.workCwd && api.checkpointCreate) {
-      try { checkpoint = await api.checkpointCreate(chat.workCwd, chatId, rawText.slice(0, 60)); } catch {}
-    }
+    const fresh = needsWorktree(chat), firstTurn = !chat.currentSessionId && !turns.some(t => t.role !== 'system');
+    const mark = () => chat.workCwd && api.checkpointCreate ? api.checkpointCreate(chat.workCwd, chatId, rawText.slice(0, 60)).catch(() => null) : null;
+    const checkpoint = fresh ? null : await mark();
     const turn = {
       id: 't-' + (turns.length + 1),
       userText: rawText,
@@ -206,7 +181,24 @@ export function createChatLink(chat) {
     setStreaming(true);
     window.hermitDeliveries?.chatTurn(chatId, 'accepted');
     chat.view.flushTurnRender(turn, { forceScroll: true });
+    let forwardedTurns = [];
     try {
+      // 요청 줄을 먼저 세워 두 번 보내지지 않게 하고, 만드는 사이에 멈추면 보내지 않는다.
+      if (fresh) {
+        preparing = { stopped: false };
+        await enterWorktree(chat, rawText);
+        turn.checkpoint = await mark();
+        if (preparing.stopped || !chat.isOpen()) throw Object.assign(new Error('보내기 전에 취소했습니다.'), { code: 'CANCELLED' });
+        chat.view.scheduleTurnRender(turn);
+        preparing = null;
+      }
+      // U5-E 리드: 첫 턴이면 리드 지시를, 모델에 아직 넘기지 않은 스레드 결과가 있으면 그 블록을 앞에 붙인다.
+      let prompt = payload;
+      if (chat.leadState) {
+        const pending = pendingReportBlock(turns);
+        prompt = composeLeadPrompt({ payload, firstTurn, instructions: firstTurn ? leadInstructions(chat.view.planContext()) : '', reportBlock: pending.block });
+        forwardedTurns = pending.turns;
+      }
       if (chat.talk) { await chat.talk.send(prompt); scheduleConversationSave(); return true; }
       const request = {
         chatId,
@@ -237,6 +229,7 @@ export function createChatLink(chat) {
       scheduleConversationSave();
       return true;
     } catch (error) {
+      preparing = null;
       turn.status = error?.code === 'CANCELLED' ? 'aborted' : 'error';
       turn.errorMessage = String(error?.message ?? error);
       setStreaming(false);
@@ -453,7 +446,9 @@ export function createChatLink(chat) {
       if (saved.issue) { chat.issueState = normalizeIssueState(saved.issue); }
       if (saved.model) chat.selectedModel = saved.model;
       if (saved.effort) chat.selectedEffort = saved.effort;
-      if (saved.worktree !== undefined) chat.useWorktree = Boolean(saved.worktree);
+      // v0.1.153까지는 worktree를 골라도 원래 폴더에서 일했다. 그렇게 답까지 받은 대화는 사실대로 로컬이다.
+      const ranLocal = !saved.worktreeRoot && saved.turns?.some(t => t.role !== 'system' && t.status === 'done');
+      if (saved.worktree !== undefined) chat.useWorktree = Boolean(saved.worktree) && !ranLocal;
       if (saved.worktreeRoot) { chat.worktreeRoot = saved.worktreeRoot; chat.worktreeCreated = true; } // 이미 만든 worktree다. 다시 만들지 않는다
       if (saved.compare) chat.compare = saved.compare;
       if (saved.verification) chat.verification = saved.verification; // 지금 코드와 같은지는 볼 때 다시 대조한다
@@ -505,5 +500,5 @@ export function createChatLink(chat) {
     notifyChatState();
   }
 
-  return { start, restore, seen, close, dispatchTurn, heldByTerminal, onEvent, talkHooks, addSystemTurn, chatStatus, handoffSource, saveConversationNow, scheduleConversationSave };
+  return { start, restore, seen, close, dispatchTurn, stopPreparing, heldByTerminal, onEvent, talkHooks, addSystemTurn, chatStatus, handoffSource, saveConversationNow, scheduleConversationSave };
 }
