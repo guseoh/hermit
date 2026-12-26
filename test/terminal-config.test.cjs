@@ -58,6 +58,16 @@ test('설정 정규화: 모르는 키는 버리고, 숫자는 범위 안으로, 
   assert.deepEqual([normalizeConfig({ altScrollArrows: false, keepScrollback: true }).altScrollArrows, normalizeConfig({ keepScrollback: true }).keepScrollback], [false, true]);
 });
 
+test('직접 실행 기본값: 실험이던 때 저장된 꺼짐은 한 번 켜고, 그 뒤 끈 것은 지킨다', async () => {
+  const { normalizeConfig, defaults } = await import('../renderer/core/terminal-config.mjs');
+  assert.equal(defaults.directAgent, true);
+  assert.equal(normalizeConfig({ directAgent: false }).directAgent, true);
+  assert.equal(normalizeConfig({ rendererPolicy: 2, directAgent: 'x' }).directAgent, true);
+  const off = normalizeConfig({ ...normalizeConfig({ directAgent: false }), directAgent: false });
+  assert.equal(off.directAgent, false);
+  assert.deepEqual(normalizeConfig(JSON.parse(JSON.stringify(off))), off, '두 번 읽어도 같다');
+});
+
 test('렌더러 기본값: 예전 설정의 webgl: true는 일반 렌더러로 한 번 옮기고, 그 뒤 고른 값은 지킨다', async () => {
   const { normalizeConfig } = await load('terminal-config.mjs');
   // 3차 분석 전 설정에는 rendererPolicy가 없다. 그때의 webgl: true는 기본값이 저장된 것이다.

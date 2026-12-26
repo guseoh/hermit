@@ -43,9 +43,9 @@ function findNode(env = process.env) {
   return dirs.map(dir => path.join(dir.trim().replace(/^"|"$/g, ''), 'node.exe')).find(file => path.isAbsolute(file) && isFile(file)) ?? null;
 }
 
-// 돌려주는 값: { file, prefix, env } 또는 { reason }(PowerShell로 실행해야 하는 까닭).
+// 돌려주는 값: { file, prefix, env } 또는 { reason }(PowerShell로 실행해야 하는 까닭). missing이면 CLI가 없는 것이라 PowerShell에서도 없다고 나온다.
 function directTarget(agent, file, { arch = process.arch, node = findNode() } = {}) {
-  if (!file || !isFile(file)) return { reason: '실행 파일을 찾지 못했습니다' };
+  if (!file || !isFile(file)) return { reason: '실행 파일을 찾지 못했습니다', missing: true };
   if (/\.exe$/i.test(file)) return { file, prefix: [], env: {} };
   if (agent === 'codex') {
     const native = nativeCodex(file, arch);

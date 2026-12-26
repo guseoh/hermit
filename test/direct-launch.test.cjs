@@ -100,6 +100,33 @@ test('배치·스크립트 래퍼와 없는 파일은 까닭을 알리고 PowerS
   assert.equal(spawnable(put(path.join(dir, 'x.ps1'))), null);
 });
 
+// 한글 Windows의 콘솔은 949로 시작한다. PowerShell을 거치면 prompt.ps1이 UTF-8로 바꾸므로, 직접 실행도 같아야 에이전트가 돌린 명령의 한글이 깨지지 않는다.
+test('직접 실행한 CLI의 콘솔도 UTF-8이고, 인자와 종료 코드는 그대로다', { skip: !windows && 'Windows 전용' }, async t => {
+  const dir = temp(t), pty = require('node-pty');
+  put(path.join(dir, '한글 파일.txt'));
+  const cli = put(path.join(dir, 'cli.js'), "const { spawnSync } = require('node:child_process');\n" +
+    "const out = spawnSync('cmd.exe', ['/d', '/c', 'dir /b *.txt']).stdout.toString('utf8').trim();\n" +
+    "require('node:fs').writeFileSync('out.json', JSON.stringify({ out, args: process.argv.slice(2) })); process.exit(7);\n");
+  const args = ['-c', "notify=['powershell.exe','-File','C:/a b/x.ps1','codex-turn']", 'claude-x[1m]', '한글 & 인자 (괄호) ^ |', '--a=b;c,d', ''];
+  const wrapped = launch.utf8Console(process.execPath, [cli, ...args]);
+  const session = pty.spawn(wrapped.file, wrapped.args, { cwd: dir, cols: 80, rows: 24, env: process.env });
+  session.onData(() => {});
+  const code = await new Promise(resolve => session.onExit(event => resolve(event.exitCode)));
+  try { session.kill(); } catch {} // 끝난 뒤에도 놓아주어야 시험이 끝난다
+  assert.equal(code, 7);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'out.json'), 'utf8')), { out: '한글 파일.txt', args });
+});
+
+test('cmd가 다르게 읽을 글자가 있으면 직접 실행하지 않는다', () => {
+  for (const bad of ['C:\\100%\\x.json', 'a"b', 'a&b', 'a\nb', 'x^y', 'a|b', 'a>b']) assert.match(launch.utf8Console('C:\\claude.exe', ['--settings', bad]).reason, /PowerShell/, bad);
+  assert.match(launch.utf8Console('C:\\R&D\\claude.exe', []).reason, /PowerShell/);
+  assert.match(launch.utf8Console('C:\\a;b\\claude.exe', []).reason, /PowerShell/, '띄어쓰기 없는 실행 파일 경로의 ;는 cmd가 자른다');
+  assert.equal(launch.utf8Console('C:\\R & D\\claude.exe', ['a & b']).reason, undefined, '띄어쓰기가 있으면 따옴표로 묶인다');
+  // 작업 폴더에 있는 같은 이름의 파일을 부르지 않게 전체 경로로 부른다
+  const { file, args } = launch.utf8Console('C:\\claude.exe', []);
+  assert.ok(path.win32.isAbsolute(file) && args.some(arg => /^[a-z]:.*\\System32\\chcp\.com$/i.test(arg)));
+});
+
 test('시작 전 실패가 확실할 때만 대체 실행한다', () => {
   assert.equal(launch.notStarted(Object.assign(Error('File not found'), { notStarted: true })), true);
   assert.equal(launch.notStarted(Object.assign(Error('x'), { code: 'failed' })), true);
