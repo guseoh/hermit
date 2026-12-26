@@ -687,10 +687,10 @@ body.painting-results { user-select: none; }
 .workspace-panel[data-drop-edge=right]::after { left: 55%; }
 .workspace-panel[data-drop-edge=up]::after { bottom: 55%; }
 .workspace-panel[data-drop-edge=down]::after { top: 55%; }
-/* 한 패널 최대화: 그 패널이 든 가지만 남기고 나머지 잎과 구분선을 숨긴다. */
-body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) { display: flex; }
-body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > :not(:has([data-maximized])):not([data-maximized]) { display: none; }
-body.panel-maximized #panel-tree .workspace-split:has([data-maximized]) > * { flex: 1; }
+/* 한 패널 최대화: 그 패널이 든 가지(data-max-path, panels.js)만 남기고 나머지 잎과 구분선을 숨긴다. */
+body.panel-maximized #panel-tree .workspace-split[data-max-path] { display: flex; }
+body.panel-maximized #panel-tree .workspace-split[data-max-path] > :not([data-max-path]):not([data-maximized]) { display: none; }
+body.panel-maximized #panel-tree .workspace-split[data-max-path] > * { flex: 1; }
 .segmented { margin-right: 4px; }
 
 /* Terminal panel */

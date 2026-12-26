@@ -90,7 +90,7 @@ export function createTalk(chat, hooks) {
       const row = turn ?? newRow(n, conv);
       join(row, n, conv);
       changed.add(n);
-      if (!turn) { const last = turns.at(-1); turns.push(row); if (last) chat.view.renderTurnDom(last); }
+      if (!turn) { const last = turns.at(-1); turns.push(row); if (last) chat.view.scheduleTurnRender(last); }
     }
     const ended = [];
     for (const n of changed) {

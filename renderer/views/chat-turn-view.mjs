@@ -385,19 +385,33 @@ function syncTurnTools(view, turn) {
   }
 }
 
-export function renderTurn(view, turn, { forceScroll = false, fromStream = false } = {}) {
+/**
+ * 턴 여럿을 그린다. 끝을 보고 있었는지는 한 번만 읽고 스크롤도 한 번만 맞춘다.
+ * 줄마다 읽으면 그때마다 대화 전체를 다시 배치해, 500턴을 여는 데 몇 분이 걸린다.
+ */
+export function renderTurns(view, list, { forceScroll = false, fromStream = false } = {}) {
+  if (!list.length) return;
   const hasSelection = (() => {
     const sel = window.getSelection?.();
     return Boolean(sel && !sel.isCollapsed && view.timeline.contains(sel.anchorNode));
   })();
   const stickToBottom = forceScroll || (!hasSelection && isNearBottom(view.timeline, 40));
+  for (const turn of list) drawTurn(view, turn);
+  if (stickToBottom) {
+    view.timeline.scrollTop = view.timeline.scrollHeight;
+    view.jumpBtn.hidden = true;
+  } else if (fromStream || list.some(turn => turn.role !== 'system' && turn.status === 'streaming')) {
+    view.jumpBtn.hidden = false;
+  }
+}
+
+function drawTurn(view, turn) {
   if (turn.role === 'system') {
     view.emptyState.hidden = true;
     const row = renderSystemTurn(turn, { onShow: () => view.showReceiptNode(turn), onContract: () => view.showReceiptReport(turn) });
     if (turn.el) turn.el.replaceWith(row);
     else view.timeline.insertBefore(row, view.tail);
     turn.el = row;
-    if (stickToBottom) view.timeline.scrollTop = view.timeline.scrollHeight;
     return;
   }
   if (!turn.el) {
@@ -487,13 +501,6 @@ export function renderTurn(view, turn, { forceScroll = false, fromStream = false
 
   if (view.leadState) view.syncPlanCard(turn);
   drawFoot(view, turn, talk);
-
-  if (stickToBottom) {
-    view.timeline.scrollTop = view.timeline.scrollHeight;
-    view.jumpBtn.hidden = true;
-  } else if (fromStream || turn.status === 'streaming') {
-    view.jumpBtn.hidden = false;
-  }
 }
 
 function drawAnswer(view, turn) {
