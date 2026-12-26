@@ -120,7 +120,7 @@ function optionsFor(item) {
   }
   request.oninput = () => { state.request = request.value; state.refs?.update(state.request); };
   return el('div', { class: 'sd-options' }, views, fields.node,
-    item.provider === 'agy' && state.view === 'chat' && window.hermitChatPermission?.first('agy') === 'plan' ? el('p', { class: 'sd-note' }, 'Antigravity 채팅은 읽기만 하는 권한으로 시작합니다. 채팅에서 편집 허용으로 바꿀 수 있습니다.') : null,
+    item.provider === 'agy' && state.view === 'chat' && window.hermitChatPermission?.startsReadOnly('agy') ? el('p', { class: 'sd-note' }, 'Antigravity 채팅은 읽기만 하는 권한으로 시작합니다. 채팅에서 편집 허용으로 바꿀 수 있습니다.') : null,
     state.surface === 'task' ? field('첫 요청', request) : null, state.refs?.node ?? null, canWorktree(item) ? worktreeCheck() : null);
 }
 function worktreeCheck() {

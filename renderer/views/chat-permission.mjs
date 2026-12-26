@@ -3,6 +3,7 @@
 import { el } from '../ui/morph.mjs';
 import { chatEditAccess, normalizeChatPermissions, permissionOptionsFor } from '../core/composer-rules.mjs';
 import { ensureCapabilities, ensureCliConfig } from './composer-helpers.mjs';
+import { talkEnabled } from './talk-link.mjs';
 
 const KEY = 'hermit-chat-permission-v1', CHANGED = 'hermit-chat-permission-change';
 const saved = () => { try { return normalizeChatPermissions(JSON.parse(localStorage.getItem(KEY) ?? 'null')); } catch { return {}; } };
@@ -33,4 +34,6 @@ export function permissionNote({ provider, get, onPick }) {
   document.addEventListener(CHANGED, sync);
   return { el: node, sync, stop() { closed = true; document.removeEventListener(CHANGED, sync); } };
 }
-window.hermitChatPermission = { first: firstPermission };
+/** 새 채팅이 읽기만 하는 권한으로 시작하는가. 대화 연결은 '물어보고 고치기'를 할 줄 안다. */
+const startsReadOnly = provider => talkEnabled(provider) ? firstPermission(provider) === 'plan' : chatEditAccess(provider, firstPermission(provider), null) === 'no';
+window.hermitChatPermission = { first: firstPermission, startsReadOnly };

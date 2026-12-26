@@ -92,7 +92,7 @@ export function chatEditAccess(provider, permission, caps, config = null) {
 }
 
 // 에이전트마다 기억한 채팅 권한. 모르는 값은 버린다.
-const CHAT_PERMISSIONS = { claude: ['plan', 'default', 'acceptEdits', 'claude-auto'], codex: ['plan', 'default', 'acceptEdits', 'auto'], agy: ['plan', 'acceptEdits', 'auto'] };
+const CHAT_PERMISSIONS = { claude: ['plan', 'default', 'acceptEdits', 'claude-auto'], codex: ['plan', 'default', 'acceptEdits', 'auto'], agy: ['plan', 'default', 'acceptEdits', 'auto'] }; // agy의 default는 대화 연결에서만 고를 수 있다. 그 밖에서는 계획으로 돈다(main/chat-permission.cjs)
 export function normalizeChatPermissions(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   return Object.fromEntries(Object.entries(CHAT_PERMISSIONS).filter(([id, values]) => values.includes(raw[id])).map(([id]) => [id, raw[id]]));

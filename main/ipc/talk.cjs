@@ -1,6 +1,7 @@
 // 대화 연결 IPC(명세 6절 B-4). 화면의 부탁을 main/links/route.cjs에 넘긴다. 바뀐 것은 'talk-event'로 간다(main.cjs).
 // 오류의 이름(code)은 IPC를 건너면 사라지므로 { value } 또는 { error: { code, message } }로 돌려준다.
-const MODES = ['read-only', 'workspace-write', 'agent']; // 묻지 않고 아무 데나 쓰는 모드(agent-full-access)는 앱에서 받지 않는다
+// CLI마다 이름이 다르다(renderer/core/talk-model.mjs의 mode). 묻지 않고 아무 데나 쓰는 모드(agent-full-access)는 앱에서 받지 않는다. 그 CLI에 없는 모드면 연결이 보내지 않는다.
+const MODES = ['read-only', 'workspace-write', 'agent', /* agy */ 'plan', 'default', 'accept-edits', 'auto'];
 // null은 'CLI의 기본값'이라는 뜻이라 그대로 넘긴다.
 const text = (value, max) => value === null ? null : typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : undefined;
 

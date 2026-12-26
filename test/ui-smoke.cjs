@@ -78,6 +78,7 @@ async function launch(extraArgs = []) {
     cwd: repo, env: { ...process.env, AGENT_WORKBENCH_PROFILE: profile, HERMIT_MCP_REGISTER_DRY: '1',
       HERMIT_REMOTE_TRANSPORT: 'local:' + path.join(profile, 'remote-home'), HERMIT_REMOTE_FAKE_AGENT: path.join(__dirname, 'fixtures', 'fake-remote', 'agent.cjs'),
       HERMIT_TALK_FAKE_AGENT: path.join(__dirname, 'fixtures', 'fake-acp.cjs'), // 대화 연결로 도는 Codex 채팅이 진짜 Codex를 부르지 않는다
+      HERMIT_TALK_FAKE_AGY: path.join(__dirname, 'fixtures', 'fake-acp-v1.cjs'),
       ...(process.env.HERMIT_REAL_AGENT === '1' ? {} : { CLAUDE_CONFIG_DIR: path.join(profile, 'claude-config') }),
       ...(process.env.HERMIT_NATIVE_ACCEPTANCE === '1' ? {} : { HERMIT_LINK_LOG: path.join(profile, 'links.log') }) }, windowsHide: true
   });

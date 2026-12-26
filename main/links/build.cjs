@@ -2,12 +2,16 @@
 const os = require('node:os');
 const { createLinks } = require('./links.cjs');
 const { codexProvider } = require('./codex.cjs');
+const { agyProvider } = require('./agy.cjs');
 
-/** fake: 시험용 ACP 서버(개발 실행에서만). 설치된 CLI를 찾지 않고 이 파일을 Node로 띄운다. */
-function buildLinks({ emit, probe, shellExe, fake = process.env.HERMIT_TALK_FAKE_AGENT }) {
-  const codex = codexProvider({ find: async executable => (await probe(shellExe, 'codex', os.homedir(), executable))?.file ?? null });
-  if (fake && process.env.AGENT_WORKBENCH_PROFILE) codex.command = async () => ({ file: process.execPath, args: [fake], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
-  return createLinks({ emit, providers: { codex } });
+/** fakes: 시험용 ACP 서버(개발 실행에서만). 설치된 CLI를 찾지 않고 이 파일을 Node로 띄운다. */
+function buildLinks({ emit, probe, shellExe, fakes = { codex: process.env.HERMIT_TALK_FAKE_AGENT, agy: process.env.HERMIT_TALK_FAKE_AGY } }) {
+  const find = name => async executable => (await probe(shellExe, name, os.homedir(), executable))?.file ?? null;
+  const providers = { codex: codexProvider({ find: find('codex') }), agy: agyProvider({ find: find('agy') }) };
+  if (process.env.AGENT_WORKBENCH_PROFILE) for (const [name, fake] of Object.entries(fakes)) {
+    if (fake) providers[name].command = async () => ({ file: process.execPath, args: [fake], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
+  }
+  return createLinks({ emit, providers });
 }
 
 module.exports = { buildLinks };
