@@ -171,7 +171,7 @@ async function openCompare(task) {
   clearTimeout(dialog.verifyTimer);
   const refreshVerdicts = async () => {
     if (!dialog.open || dialog.dataset.group !== task.compareGroup) return;
-    await Promise.all(group.map(async (item, index) => {
+    if (!document.hidden) await Promise.all(group.map(async (item, index) => { // 창이 숨은 동안에는 Git을 띄우지 않는다
       const saved = item.verification;
       const summary = columns.children[index]?.querySelector('.verification-result');
       if (!saved?.tree || !summary) return;

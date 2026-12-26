@@ -42,5 +42,5 @@ test('명령 팔레트: 묶음 여덟 개를 넘지 않고 같은 이름의 명�
 
 test('화면 묶음 파일은 정한 크기를 넘지 않는다', () => {
   const bytes = walk('vendor/renderer', /\.(js|css)$/).reduce((sum, file) => sum + fs.statSync(path.join(root, file)).size, 0);
-  assert.ok(bytes < 2.6 * 1024 * 1024, `묶음 ${(bytes / 1048576).toFixed(2)}MB. 큰 라이브러리를 넣었는지 확인하세요.`);
+  assert.ok(bytes < 2.1 * 1024 * 1024, `묶음 ${(bytes / 1048576).toFixed(2)}MB. 큰 라이브러리를 넣었는지 확인하세요.`);
 });
