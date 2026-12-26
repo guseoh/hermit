@@ -14,13 +14,16 @@ const wait = (cond, ms = 15000) => new Promise((resolve, reject) => {
   tick();
 });
 
+// 서비스가 뜬 것을 보고 창이 붙을 때까지는 유휴다. 바쁜 PC에서는 그 사이가 0.4초를 넘어 붙기 전에 끝났다.
+const IDLE_MS = '3000';
+
 test('실제 서비스: Electron Node 모드에서 node-pty로 cmd.exe 실행, 연결이 끊겨도 유지·재생, 끝나면 유휴 종료', { skip: process.platform !== 'win32' || !fs.existsSync(electron) }, async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-svc-entry-'));
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-svc-cwd-'));
   let info;
   try {
     ({ info } = await client.ensure({ root, appDir: path.join(__dirname, '..'), execPath: electron, appVersion: '9.9.9',
-      env: { ...process.env, HERMIT_SERVICE_IDLE_MS: '400', HERMIT_SERVICE_ATTENTION: '0' } }));
+      env: { ...process.env, HERMIT_SERVICE_IDLE_MS: IDLE_MS, HERMIT_SERVICE_ATTENTION: '0' } }));
     assert.notEqual(info.pid, process.pid);
     assert.equal((await client.ensure({ root, execPath: electron })).started, false, '이미 있으면 다시 띄우지 않는다');
     const events = [];
@@ -60,7 +63,7 @@ test('실제 서비스의 대화 연결: 여는 것만으로는 아무것도 띄
   let info;
   try {
     ({ info } = await client.ensure({ root, appDir: path.join(__dirname, '..'), execPath: electron, appVersion: '9.9.9',
-      env: { ...process.env, HERMIT_SERVICE_IDLE_MS: '400', HERMIT_SERVICE_ATTENTION: '0' } }));
+      env: { ...process.env, HERMIT_SERVICE_IDLE_MS: IDLE_MS, HERMIT_SERVICE_ATTENTION: '0' } }));
     const gui = await client.connect(info, { kind: 'gui', version: '9.9.9' }), options = { scope: { project: root }, timeout: 30000 };
     assert.ok(gui.hello.features.includes('links-2'));
     const opened = await gui.request('link-open', { args: [{ id: 'a', provider: 'codex', cwd: root }] }, options);
@@ -80,8 +83,9 @@ test('실제 서비스 안의 작업 조정자: 제출은 서비스가 받고, �
   let info;
   try {
     ({ info } = await client.ensure({ root, appDir: path.join(__dirname, '..'), execPath: electron, appVersion: '9.9.9',
-      env: { ...process.env, HERMIT_SERVICE_IDLE_MS: '400', HERMIT_SERVICE_ATTENTION: '0' } }));
+      env: { ...process.env, HERMIT_SERVICE_IDLE_MS: IDLE_MS, HERMIT_SERVICE_ATTENTION: '0' } }));
     const cli = await client.connect(info, { kind: 'cli' });
+    const gui = await client.connect(info, { kind: 'gui', version: '9.9.9' }); // CLI 연결만으로는 서비스가 남지 않는다
     const state = await wait(async () => { const s = await cli.request('jobs-state'); return s.hosted ? s : null; });
     const jobs = require('../main/local-client.cjs').createClient(root).jobs;
     const marker = path.join(root, 'job-ok.txt');
@@ -94,6 +98,7 @@ test('실제 서비스 안의 작업 조정자: 제출은 서비스가 받고, �
     assert.equal((await jobs.wait(record.id, 20000)).state, 'done');
     assert.equal(fs.readFileSync(marker, 'utf8'), '1');
     cli.close();
+    gui.close();
     await wait(() => client.locate(root) === null, 20000);
   } finally {
     if (info?.pid) { try { process.kill(info.pid); } catch {} }

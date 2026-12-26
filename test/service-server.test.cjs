@@ -319,6 +319,18 @@ test('유휴 종료: 실행·GUI가 없으면 끝나고 연결 정보를 지운�
   fs.rmSync(a.root, { recursive: true, force: true });
 });
 
+test('유휴 시간은 붙을 수 있게 된 때부터 센다: 시작이 오래 걸려도 창이 붙기 전에 끝나지 않는다', async () => {
+  let clock = Date.now();
+  const a = await boot({ options: { idleMs: 1000, now: () => clock, hookFactory: () => { clock += 60000; return { env: () => ({}), close() {} }; } } });
+  try {
+    await new Promise(r => setTimeout(r, 600)); // 유휴 검사(0.25초마다)가 돈다
+    assert.deepEqual(a.exits, []);
+    clock += 1000;
+    await wait(() => a.exits.length);
+    assert.deepEqual(a.exits, ['idle']);
+  } finally { cleanup(a); }
+});
+
 test('GUI 전용 명령: 창이 없으면 no-gui, 있으면 창에 넘긴다. stop-all은 모든 실행을 끝낸다', async () => {
   const a = await boot();
   try {

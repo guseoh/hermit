@@ -727,6 +727,7 @@ function createService({
         try { writeAtomic(files.connection, { ...info, pipe: pipePrefix + info.epoch, startedAt: now() }); }
         catch (error) { reject(error); return; }
         checkpoint();
+        idleSince = now(); // 시작에 걸린 시간은 유휴가 아니다. 이제부터 붙을 수 있다.
         idleTimer = setInterval(() => {
           sweepChats();
           sweepTokens();
