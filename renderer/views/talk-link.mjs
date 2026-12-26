@@ -5,20 +5,22 @@
 import { conversationState, emptyConversation, fold } from '../core/conversation-events.mjs';
 import { createTalkSync, pairTurns } from '../core/talk-sync.mjs';
 import { askSummary, talkMode, turnRecord } from '../core/talk-model.mjs';
+import { confirmFirstSend, isAgent } from './provider-ui.mjs';
 
 const STUCK_MS = 10000;
 /** 대화 연결을 쓸 수 있는 CLI와 켜는 설정의 저장 키. 따로 켠다: 실제로 확인한 정도가 다르다. @type {Record<string, string>} */
 const KEYS = { codex: 'hermit-talk-v1', agy: 'hermit-talk-agy-v1' };
-export const talkEnabled = provider => Object.hasOwn(KEYS, provider) && localStorage.getItem(KEYS[provider]) === '1';
+/** 등록한 ACP 에이전트는 이 길밖에 없어 늘 켜져 있다. */
+export const talkEnabled = provider => Object.hasOwn(KEYS, provider) ? localStorage.getItem(KEYS[provider]) === '1' : isAgent(provider);
 export const setTalkEnabled = (provider, on) => { if (on) localStorage.setItem(KEYS[provider], '1'); else localStorage.removeItem(KEYS[provider]); };
 /** 대화 연결로 열 수 있는 채팅. 리드는 계획 전용 흐름이 따로 있어 지금 방식을 쓴다. */
-export const talkFits = chat => Object.hasOwn(KEYS, chat.provider) && !chat.leadState && !chat.external;
+export const talkFits = chat => (Object.hasOwn(KEYS, chat.provider) || isAgent(chat.provider)) && !chat.leadState;
 
 const tabs = new Map(); // chatId → 받는 함수
 window.workbench?.onTalkEvent?.(data => tabs.get(data.id)?.(data));
 async function call(name, ...args) {
   const { value, error } = await api[name](...args);
-  if (error) throw Object.assign(new Error(error.message), { code: error.code });
+  if (error) throw Object.assign(new Error(error.message), { code: error.code, ask: error.ask });
   return value;
 }
 /** 창이나 서비스가 이 대화를 이미 들고 있는가. 묻기만 하고 아무것도 띄우지 않는다. */
@@ -138,14 +140,21 @@ export function createTalk(chat, hooks) {
     stopping = false;
     try {
       await ready;
-      for (let left = 1; ; left--) {
+      for (let left = 1; ;) {
         await open();
         if (stopping) throw Object.assign(new Error('보내기 전에 취소했습니다.'), { code: 'CANCELLED' });
         try {
-          about(await call('talkSend', chatId, text, { mode: talkMode(provider, chat.permissionMode), model: chat.selectedModel || null, reasoning_effort: chat.selectedEffort || null }));
+          // 등록한 에이전트의 권한과 모델은 그 에이전트의 설정을 따른다. 고른 척하지 않는다.
+          about(await call('talkSend', chatId, text, chat.external ? {} : { mode: talkMode(provider, chat.permissionMode), model: chat.selectedModel || null, reasoning_effort: chat.selectedEffort || null }));
           return;
         } catch (error) {
-          if (error.code !== 'MISSING' || !left) throw error;
+          if (error.code === 'CONFIRM') {
+            const said = await confirmFirstSend(error.ask);
+            if (!said.ok) throw Object.assign(new Error('보내지 않았습니다(처음 전송 확인에서 취소).'), { code: 'CANCELLED' });
+            await api.providerConfirm(provider, said.skip);
+            continue;
+          }
+          if (error.code !== 'MISSING' || !left--) throw error;
           place = null; // 서비스가 다시 떠서 이 대화를 모른다. 다시 연다
         }
       }

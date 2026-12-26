@@ -7,7 +7,7 @@ import { chatBlock, copyQuestion, moveWay } from '../core/move-rules.mjs';
 import { planCardModel, latestPlanTurnId, formatPlanChecklist } from '../core/lead-chat.mjs';
 import { waitName } from '../core/state-names.mjs';
 import { mountHermitTui } from './hermit-tui.mjs';
-import { describeProvider, unsupportedNotes, approvalCard, expire } from './provider-ui.mjs';
+import { describeProvider, isAgent, unsupportedNotes, approvalCard, expire } from './provider-ui.mjs';
 import { renderPlanCard } from './plan-card.mjs';
 import { renderTurn, createMarkdownBlockNode, bindAnswerLinks } from './chat-turn-view.mjs';
 import { createTalkView } from './talk-view.mjs';
@@ -151,7 +151,7 @@ export function createChatView(chat) {
   }
   headerActions.append(followBtn, capBtn, recentBtn, switchBtn, handoffBtn);
   // 외부 공급자: 터미널(TUI)이 없고 인계는 내장 에이전트로만 간다. 세션 칩 대신 '외부' 표시.
-  if (external) { switchBtn.hidden = true; sessionPill.textContent = '외부 ' + (describeProvider(provider)?.kind === 'cli' ? 'CLI' : 'API'); }
+  if (external) { switchBtn.hidden = true; sessionPill.textContent = isAgent(provider) ? 'ACP 에이전트' : '외부 ' + (describeProvider(provider)?.kind === 'cli' ? 'CLI' : 'API'); }
   header.append(titleGroup, headerActions);
   header.hidden = !chat.leadState && !external;
 
@@ -171,7 +171,7 @@ export function createChatView(chat) {
     emptyTitle.textContent = `${providerLabel} 리드`;
     emptySub.textContent = '할 일을 적으면 리드가 저장소를 읽고 계획을 냅니다. 계획 카드에서 승인해야 노드별 터미널(스레드)이 시작되고, 결과는 이 대화에 돌아옵니다.';
   }
-  if (external) emptySub.textContent = '외부 공급자 채팅입니다. 처음 보낼 때 대상과 보낼 범위를 확인합니다. 도구 요청은 승인 카드로 묻고, 답이 없으면 거절합니다.';
+  if (external) emptySub.textContent = isAgent(provider) ? '설정에서 등록한 에이전트입니다. 에이전트가 승인을 물으면 이 대화에서 답합니다.' : '외부 공급자 채팅입니다. 처음 보낼 때 대상과 보낼 범위를 확인합니다. 도구 요청은 승인 카드로 묻고, 답이 없으면 거절합니다.';
   emptyState.append(emptyTitle, emptySub);
   if (external) {
     const notes = document.createElement('ul');

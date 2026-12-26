@@ -5,6 +5,7 @@
 // 다른 화면 파일(styles.css 등)을 늘리지 않도록 이 모듈의 모양은 여기서 한 번 넣는다.
 const api = window.workbench;
 const NAME = /^[a-z][a-z0-9-]{0,47}$/;
+const KIND_LABELS = { api: '외부 API (openai-compatible)', cli: '외부 CLI (hermit-ndjson-v1)', acp: 'ACP 에이전트' };
 const CAP_LABELS = { stream: '스트림', cancel: '취소', approval: '도구 승인', usage: '사용량', resume: '세션 재개', reconnect: '재연결', tools: '도구', models: '모델 선택', effort: '추론 수준', images: '이미지' };
 
 let catalog = [];
@@ -14,6 +15,8 @@ export async function refreshProviderCatalog() {
   return catalog;
 }
 export const providerCatalog = () => catalog;
+/** 설정에서 등록한 ACP 에이전트인가. 이 채팅은 대화 연결(talk-link.mjs)로 돈다. */
+export const isAgent = name => describeProvider(name)?.kind === 'acp';
 export function describeProvider(name) {
   return catalog.find(p => p.name === name) ?? null;
 }
@@ -25,6 +28,7 @@ export function chatProviderKind(name) {
 }
 // 지원하지 않는 기능과 이유(화면에서 끄는 대상).
 export function unsupportedNotes(name) {
+  if (isAgent(name)) return ['권한과 모델은 이 에이전트의 설정을 따릅니다. 묻지 않도록 설정했으면 묻지 않고 파일을 고칩니다.', '일하는 중에 쓴 글은 다음 차례로 보냅니다.'];
   const caps = describeProvider(name)?.capabilities;
   if (!caps) return ['등록 정보를 아직 읽지 못했습니다.'];
   const out = [];
@@ -122,7 +126,7 @@ export function confirmFirstSend(info) {
     dialog.append(node('strong', '', `${info.label ?? info.provider}에 처음 보냅니다`));
     const list = node('dl');
     const add = (k, v) => { if (v) list.append(node('dt', '', k), node('dd', '', v)); };
-    add('종류', info.kind === 'api' ? '외부 API (openai-compatible)' : '외부 CLI');
+    add('종류', KIND_LABELS[info.kind]);
     add('대상', info.endpoint ?? info.target);
     add('보내는 것', info.sends);
     add('기록', '보낸 요청마다 시각·대상·바이트 수만 runs/outbound.jsonl에 남깁니다(내용 없음).');
@@ -201,15 +205,17 @@ function providerRow(p, refresh) {
   const check = node('button', 'ghost', '호환성 점검');
   const remove = node('button', 'ghost', '삭제');
   check.type = remove.type = 'button';
-  head.append(node('strong', '', `${p.label} · ${p.name}`), node('span', 'provider-chip', p.kind === 'api' ? `API · ${p.model}` : 'CLI'), check, remove);
+  head.append(node('strong', '', `${p.label} · ${p.name}`), node('span', 'provider-chip', p.kind === 'api' ? `API · ${p.model}` : p.kind === 'acp' ? 'ACP' : 'CLI'), check, remove);
   const caps = Object.entries(p.capabilities).filter(([, on]) => on).map(([k]) => CAP_LABELS[k] ?? k).join(' · ');
-  row.append(head, node('span', 'provider-chip', `대상: ${p.endpoint ?? p.target}${p.hasSecret ? ' · 키 저장됨(암호화)' : ''}${p.skipConfirm ? ' · 확인 안 물음' : ''}`), node('span', 'provider-chip', '기능: ' + (caps || '없음')));
+  const agent = p.kind === 'acp';
+  row.append(head, node('span', 'provider-chip', `대상: ${p.endpoint ?? p.target}${p.hasSecret ? ' · 키 저장됨(암호화)' : ''}${p.skipConfirm ? ' · 확인 안 물음' : ''}`), node('span', 'provider-chip', agent ? '기능: 연결할 때 에이전트가 알려 줍니다' : '기능: ' + (caps || '없음')));
   for (const s of p.suggestions ?? []) row.append(node('span', 'provider-chip', '제안: ' + s));
   const result = node('div', 'provider-chip', p.last ? `마지막 점검: ${p.last.ok ? '통과' : '문제'} · ${p.last.message}` : '');
   row.append(result);
   check.onclick = async () => {
     // 실제 요청 한 건이 나간다: 버튼 문구로 알리고 두 번 누르게 한다.
-    if (check.dataset.armed !== '1') { check.dataset.armed = '1'; check.textContent = '실제 요청 1건 보내기(비용 가능)'; setTimeout(() => { check.dataset.armed = ''; check.textContent = '호환성 점검'; }, 5000); return; }
+    // ACP 에이전트의 점검은 인사만 하므로 바로 한다.
+    if (!agent && check.dataset.armed !== '1') { check.dataset.armed = '1'; check.textContent = '실제 요청 1건 보내기(비용 가능)'; setTimeout(() => { check.dataset.armed = ''; check.textContent = '호환성 점검'; }, 5000); return; }
     check.dataset.armed = ''; check.disabled = true; check.textContent = '점검 중…';
     try {
       const res = await api.providerCheck(p.name);
@@ -233,7 +239,7 @@ function buildForm(onSaved) {
   const field = (label, input) => { const l = node('label'); l.append(node('span', '', label), input); form.append(l); return input; };
   const kind = field('종류', node('select'));
   kind.name = 'provider-kind';
-  for (const [v, t] of [['api', '외부 API (openai-compatible)'], ['cli', '외부 CLI (hermit-ndjson-v1)']]) { const o = node('option', '', t); o.value = v; kind.append(o); }
+  for (const [v, t] of Object.entries(KIND_LABELS)) { const o = node('option', '', t); o.value = v; kind.append(o); }
   const text = (label, name, placeholder = '') => { const i = node('input'); i.type = 'text'; i.name = name; i.placeholder = placeholder; field(label, i); return i; };
   const name = text('이름', 'provider-name', '예: local-llm (영문 소문자·숫자·-)');
   const label = text('표시 이름', 'provider-label', '예: 로컬 LLM');
@@ -248,7 +254,7 @@ function buildForm(onSaved) {
   pick.onclick = async () => { const file = await api.providerPickCommand?.(); if (file) command.value = file; };
   command.parentElement.append(pick);
   const args = node('textarea');
-  args.name = 'provider-args'; args.rows = 2; args.placeholder = '한 줄에 인수 하나. 자리 표시자: {prompt-file} {session}';
+  args.name = 'provider-args'; args.rows = 2;
   field('인수', args);
   const caps = node('div', 'provider-caps');
   const capBoxes = {};
@@ -272,6 +278,9 @@ function buildForm(onSaved) {
     const api_ = kind.value === 'api';
     for (const i of [endpoint, model, key]) i.closest('label').hidden = !api_;
     for (const i of [command, args]) i.closest('label').hidden = api_;
+    const agent = kind.value === 'acp';
+    args.placeholder = agent ? '한 줄에 인수 하나. 예: --acp (npm으로 설치했으면 node.exe를 고르고 첫 줄에 스크립트 경로)' : '한 줄에 인수 하나. 자리 표시자: {prompt-file} {session}';
+    caps.closest('label').hidden = agent; // 할 수 있는 일은 연결할 때 에이전트가 알려 준다
     // API는 resume 없음·cancel·usage 항상(설계 표). CLI는 선언대로.
     for (const k of ['resume', 'cancel', 'usage']) capBoxes[k].closest('label').hidden = api_;
   };
@@ -294,5 +303,6 @@ function buildForm(onSaved) {
   return details;
 }
 
-refreshProviderCatalog();
+/** 처음 읽기가 끝났다. 앱을 켤 때 되살리는 채팅이 기다린다. */
+export const providersReady = refreshProviderCatalog();
 window.hermitProviderUi = { refreshProviderCatalog, describeProvider, providerCatalog };

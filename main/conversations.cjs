@@ -110,6 +110,7 @@ function leadOf(raw) {
   return { autoFollowUp: raw.autoFollowUp === 'run-end' ? 'run-end' : 'off', cliControl: raw.cliControl === true, runIds: ids(raw.runIds), autoSent: ids(raw.autoSent) };
 }
 
+const PROVIDER_RE = /^[a-z][a-z0-9-]{0,47}$/; // main/provider-store.cjs의 이름 규칙과 같다
 const REPO_RE = /^[\w.-]+\/[\w.-]+$/;
 function issueOf(raw) {
   if (!raw || typeof raw !== 'object') return null;
@@ -134,7 +135,7 @@ function normalizeConversation(raw) {
     version: VERSION,
     id,
     title: String(raw.title ?? '').trim().slice(0, 160) || '새 대화',
-    provider: ['claude', 'codex', 'agy'].includes(raw.provider) ? raw.provider : 'claude',
+    provider: PROVIDER_RE.test(raw.provider) ? raw.provider : 'claude', // 등록한 외부 공급자의 이름도 그대로 남긴다. 바꾸면 다시 열 때 다른 에이전트로 이어진다
     ...(raw.tui === true ? { tui: true } : {}),
     model: typeof raw.model === 'string' && raw.model.trim() ? raw.model.trim().slice(0, 64) : null,
     effort: typeof raw.effort === 'string' && raw.effort.trim() ? raw.effort.trim().slice(0, 32) : null,
@@ -142,7 +143,7 @@ function normalizeConversation(raw) {
     cwd: typeof raw.cwd === 'string' ? raw.cwd.slice(0, 500) : '',
     worktree: Boolean(raw.worktree),
     ...(typeof raw.worktreeRoot === 'string' && raw.worktreeRoot ? { worktreeRoot: raw.worktreeRoot.slice(0, 500) } : {}), // 이 worktree를 만든 원래 폴더
-    sessionId: typeof raw.sessionId === 'string' && raw.sessionId ? raw.sessionId.slice(0, 80) : null,
+    sessionId: typeof raw.sessionId === 'string' && raw.sessionId && raw.sessionId.length <= 200 ? raw.sessionId : null,
     createdAt: Number.isFinite(raw.createdAt) ? raw.createdAt : now,
     updatedAt: Number.isFinite(raw.updatedAt) ? raw.updatedAt : now,
     ...(raw.lead ? { lead: leadOf(raw.lead) } : {}),

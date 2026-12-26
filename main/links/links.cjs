@@ -7,6 +7,7 @@ const os = require('node:os');
 const { runtime } = require('../execution-runtime.cjs');
 const { capabilitiesOf } = require('../provider-adapter.cjs');
 const { connect, coded } = require('./rpc.cjs');
+const { HELLO } = require('./hello.cjs');
 
 const RESUME_MS = 60000; // CLI가 MCP 서버를 띄우느라 오래 걸릴 수 있다
 const isRunning = conv => Boolean(conv.state.turn && !conv.state.turn.end);
@@ -14,11 +15,8 @@ const REFUSED = {
   missing: ['없는 요청입니다.', 'MISSING'], answered: ['이미 답한 요청입니다.', 'ANSWERED'], expired: ['만료된 요청입니다. 답을 보내지 않았습니다.', 'EXPIRED'],
   choice: ['고를 수 없는 답입니다.', 'CHOICE'], required: ['꼭 답해야 하는 칸이 비어 있습니다.', 'REQUIRED']
 };
+const ABOUT = new Set(['link', 'options', 'usage', 'title', 'background', 'unknown']); // 대화의 글이 아닌 것
 const OPTION_NAMES = { mode: '권한', model: '모델', reasoning_effort: '추론 수준', thought_level: '추론 수준' };
-const HELLO = {
-  1: { clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, elicitation: { form: {} } }, clientInfo: { name: 'hermit', version: '1' } },
-  2: { capabilities: { elicitation: { form: {} } }, info: { name: 'hermit', version: '1' } }
-};
 const LEASE_END = { end: 'exited', rest: 'exited', cancelled: 'cancelled' };
 
 function explain(error) {
@@ -31,11 +29,12 @@ function explain(error) {
   return coded(String(rpc.message ?? '').split('\n', 1)[0].slice(0, 300) || 'CLI가 요청을 거절했습니다.', 'FAILED');
 }
 
-/** providers: { 이름: { version(규격의 판 1 또는 2), command(정해 둔 실행 파일) → {file, args, env}, capabilities(인사의 답), options?(앱의 값 → 이 CLI의 값) } }. emit: 바뀐 것마다 { id, seq, events }. */
-async function createLinks({ providers, registry = runtime, emit = _event => {}, idleMs = 600000, graceMs = undefined }) {
+/** providers: { 이름: { version(규격의 판 1 또는 2), command(정해 둔 실행 파일) → {file, args, env}, capabilities(인사의 답), options?(앱의 값 → 이 CLI의 값), own?(대화마다 프로세스를 따로), reopen?(인사의 답 → 지난 대화를 여는 방법 { load, resume }. 없으면 둘 다) } }. agents: 그 밖의 이름 → 같은 모양 또는 null. emit: 바뀐 것마다 { id, seq, events }. */
+async function createLinks({ providers, agents = _name => null, registry = runtime, emit = _event => {}, idleMs = 600000, graceMs = undefined }) {
   const { emptyConversation, foldAll, conversationState, answerProblem } = await import('../../renderer/core/conversation-events.mjs');
   const { createAcpReader, answerResult } = await import('../../renderer/core/acp-events.mjs');
   const conversations = new Map(), servers = new Map(), closing = new Set();
+  const providerOf = name => Object.hasOwn(providers, name) ? providers[name] : agents(name);
   let ended = false;
 
   function need(id) {
@@ -75,29 +74,33 @@ async function createLinks({ providers, registry = runtime, emit = _event => {},
   }
 
   // ── 서버
-  function serverOf(name, executable) {
-    if (servers.has(name)) return servers.get(name);
-    const server = { name, rpc: null, ready: null, capabilities: null, gone: false, busy: 0, timer: null, sessions: new Map(), asks: new Map(), strays: [] };
-    servers.set(name, server);
+  function serverOf({ id, provider: name, executable }) {
+    const provider = providerOf(name);
+    if (!provider) throw coded('등록되지 않은 에이전트입니다.', 'AGENT');
+    const key = provider.own ? `${name}\n${id}` : name;
+    if (servers.has(key)) return servers.get(key);
+    const server = { key, provider, reopen: { load: true, resume: true }, rpc: null, ready: null, capabilities: null, gone: false, busy: 0, timer: null, sessions: new Map(), asks: new Map(), strays: [] };
+    servers.set(key, server);
     server.ready = start(server, executable);
     server.ready.catch(() => { if (!server.gone) stop(server); });
     return server;
   }
   async function start(server, executable) {
-    const provider = providers[server.name], spec = await provider.command(executable);
+    const { provider } = server, spec = await provider.command(executable);
     if (server.gone) throw coded('대화 연결이 끝났습니다.', 'ENDED');
     // 작업 폴더에서 띄우면 그 폴더(worktree)를 지울 수 없게 된다.
     server.rpc = connect({ ...spec, cwd: os.homedir(), graceMs, onMessage: message => receive(server, message), onClose: () => leave(server, 'lost') });
     const hello = await server.rpc.call('initialize', { protocolVersion: provider.version, ...HELLO[provider.version] });
     if (hello?.protocolVersion !== provider.version) throw coded(`연결 규격의 판이 다릅니다(${hello?.protocolVersion}).`, 'START');
     server.capabilities = capabilitiesOf(provider.capabilities?.(hello));
+    if (provider.reopen) server.reopen = provider.reopen(hello);
   }
   // 서버를 목록에서 빼고, 거기 붙은 대화를 뗀다.
   function leave(server, status) {
     if (server.gone) return;
     server.gone = true;
     clearTimeout(server.timer);
-    if (servers.get(server.name) === server) servers.delete(server.name);
+    if (servers.get(server.key) === server) servers.delete(server.key);
     const joined = [...server.sessions.values()];
     server.sessions.clear();
     server.asks.clear();
@@ -121,6 +124,7 @@ async function createLinks({ providers, registry = runtime, emit = _event => {},
     clearTimeout(server.timer);
     if (server.gone || server.busy || [...server.sessions.values()].some(working)) return;
     if (!server.sessions.size) { stop(server); return; }
+    if (!server.reopen.load && !server.reopen.resume) return; // 내리면 열린 대화를 다시 잇지 못한다
     server.timer = setTimeout(() => stop(server), idleMs);
     server.timer.unref();
   }
@@ -163,14 +167,14 @@ async function createLinks({ providers, registry = runtime, emit = _event => {},
   }
   async function attachNow(conv) {
     if (conv.server) return;
-    const server = serverOf(conv.provider, conv.executable);
+    const server = serverOf(conv);
     let own = conv.session; // 붙지 못해도 남는 번호
     server.busy++;
     clearTimeout(server.timer);
     try {
       await server.ready;
       if (server.gone) throw coded('연결이 끊겼습니다.', 'LOST');
-      const generation = ++conv.generation, place = { cwd: conv.cwd, mcpServers: [] }, { version } = providers[conv.provider];
+      const generation = ++conv.generation, place = { cwd: conv.cwd, mcpServers: [] }, { version } = server.provider;
       conv.read = createAcpReader(generation, version);
       conv.held = [{ type: 'link', status: 'on', generation, at: Date.now() }];
       const copied = Boolean(!own && conv.fork);
@@ -181,9 +185,12 @@ async function createLinks({ providers, registry = runtime, emit = _event => {},
         own = made.sessionId; // 여기서부터는 제 번호가 있는 대화다. 아래에서 읽지 못해도 다시 복사하지 않는다
       }
       if (own) {
+        const { reopen } = server, past = copied || !(conv.known || conv.state.items.length); // 지난 글도 받을까. v1은 부르는 이름이 다르다
+        if (!reopen.load && !reopen.resume) throw coded('이 에이전트는 지난 대화를 이어 열 수 없습니다. 새 채팅에서 시작하세요.', 'UNSUPPORTED');
+        const loads = version < 2 && reopen.load && (past || !reopen.resume);
         join(conv, server, own);
-        const past = copied || !(conv.known || conv.state.items.length); // 지난 글도 받을까. v1은 부르는 이름이 다르다
-        await call(conv, past && version < 2 ? 'session/load' : 'session/resume', { ...place, ...(past && version >= 2 ? { replayFrom: { type: 'start' } } : {}) }, { timeoutMs: RESUME_MS });
+        await call(conv, loads ? 'session/load' : 'session/resume', { ...place, ...(past && version >= 2 ? { replayFrom: { type: 'start' } } : {}) }, { timeoutMs: RESUME_MS });
+        if (loads && !past) conv.held = conv.held.filter(event => ABOUT.has(event.type)); // 이어 붙이기가 없어 다시 받은 글. 이미 가지고 있다
       } else {
         await server.rpc.call('session/new', place, { timeoutMs: RESUME_MS, onReply(message) {
           if (!message.result?.sessionId) return;
@@ -226,12 +233,12 @@ async function createLinks({ providers, registry = runtime, emit = _event => {},
   }
 
   // ── 바깥에서 부르는 것
-  const optionsFor = (provider, options) => providers[provider].options?.(options) ?? options;
+  const optionsFor = (provider, options) => providerOf(provider)?.options?.(options) ?? options;
   const snapshot = id => { const conv = conversations.get(id); return conv ? { id, provider: conv.provider, cwd: conv.cwd, project: conv.project, seq: conv.seq, session: conv.session, capabilities: conv.capabilities, state: conv.state, now: conversationState(conv.state) } : null; };
   /** 대화를 등록한다. 프로세스는 띄우지 않는다. session: 이어 열 CLI의 대화 번호. fork: 복사해서 열 대화의 번호(session이 없을 때만). known: 지난 글을 이미 가지고 있어 다시 읽지 않는다. executable: 사용자가 정한 CLI의 자리(서버를 띄우는 첫 대화의 것을 쓴다). options: 처음 고를 값({mode, model…}). */
   function open({ id, provider, cwd, project = cwd, session = null, fork = null, known = false, executable = undefined, options = {} }) {
     if (ended) throw coded('대화 연결이 끝났습니다.', 'ENDED');
-    if (!Object.hasOwn(providers, provider)) throw coded('대화로 쓸 수 없는 CLI입니다: ' + provider, 'MISSING');
+    if (!providerOf(provider)) throw coded('대화로 쓸 수 없는 CLI입니다: ' + provider, 'MISSING');
     if (conversations.has(id) || (session && [...conversations.values()].some(conv => conv.provider === provider && conv.session === session))) throw coded('이미 열린 대화입니다.', 'BUSY');
     conversations.set(id, { id, provider, cwd, project, session, fork, known, executable, wanted: new Map(Object.entries(optionsFor(provider, options))), defaults: new Map(), state: emptyConversation(0), generation: 0, seq: 0,
       server: null, read: null, held: null, capabilities: null, attaching: null, sending: false, attempt: 0, lease: null });

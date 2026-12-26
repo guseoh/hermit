@@ -250,3 +250,14 @@ test('B-6 옛 저장본: 새 칸이 없으면 없는 대로 읽고, 다시 저�
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('F-2 등록한 외부 공급자의 이름과 긴 대화 번호를 그대로 남긴다', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-conv-provider-'));
+  try {
+    const store = createConversationStore({ folder: dir }), id = '11111111-2222-4333-8444-555555555561', sessionId = 'sess_' + 'a'.repeat(120);
+    await store.save({ id, title: 'x', provider: 'my-agent', sessionId, turns: [] });
+    assert.deepEqual([(await store.load(id)).provider, (await store.load(id)).sessionId, (await store.list())[0].provider], ['my-agent', sessionId, 'my-agent']);
+    await store.save({ id, title: 'x', provider: '../나쁜 이름', sessionId: 'a'.repeat(201), turns: [] });
+    assert.deepEqual([(await store.load(id)).provider, (await store.load(id)).sessionId], ['claude', null], '자른 번호는 다른 대화가 된다');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

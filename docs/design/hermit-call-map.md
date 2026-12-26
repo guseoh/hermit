@@ -245,7 +245,7 @@
 |`prompt-theme-set`|invoke|setPromptTheme|main/ipc/window-chrome.cjs|—|renderer/core/ricing.mjs|
 |`provider-catalog`|invoke|providerCatalog|main/ipc/providers.cjs|—|renderer/views/provider-ui.mjs|
 |`provider-check`|invoke|providerCheck|main/ipc/providers.cjs|—|renderer/views/provider-ui.mjs|
-|`provider-confirm`|invoke|providerConfirm|main/ipc/providers.cjs|—|renderer/views/chat-tab-link.mjs|
+|`provider-confirm`|invoke|providerConfirm|main/ipc/providers.cjs|—|renderer/views/chat-tab-link.mjs, renderer/views/talk-link.mjs|
 |`provider-list`|invoke|providerList|main/ipc/providers.cjs|—|renderer/views/provider-ui.mjs|
 |`provider-pick-command`|invoke|providerPickCommand|main/ipc/providers.cjs|—|renderer/views/provider-ui.mjs|
 |`provider-remove`|invoke|providerRemove|main/ipc/providers.cjs|—|renderer/views/provider-ui.mjs|
