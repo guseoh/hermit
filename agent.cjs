@@ -9,18 +9,43 @@ const exec = promisify(execFile);
 const { script } = require('./paths.cjs');
 const { nativeCodex } = require('./main/cli-executable.cjs');
 
-async function runProbe(shell, tool, cwd, executable, withProfile) {
+// 제한 시간을 넘기면 셸이 띄운 자식까지 끝낸다. 셸만 끝내면 남은 자식이 작업 폴더를 잡고 있다.
+function runShell(shell, args, { cwd, timeout }) {
+  return new Promise((resolve, reject) => {
+    let late = false;
+    const child = execFile(shell, args, { cwd, windowsHide: true }, (error, stdout) => {
+      clearTimeout(timer);
+      if (late) return; // 자식까지 끝난 것을 보고 아래에서 알린다
+      if (error) reject(error); else resolve(stdout);
+    });
+    const timer = setTimeout(async () => {
+      late = true;
+      await killProcessTree(child);
+      reject(Object.assign(new Error('에이전트 확인이 제한 시간을 넘겼습니다.'), { killed: true }));
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+    }, timeout);
+  });
+}
+
+// 전체 경로로 지정한 실행 파일이 없는 것이 확실한가. 읽지 못한 것은 없는 것으로 보지 않는다.
+async function isGone(executable) {
+  if (!executable || !path.isAbsolute(executable) || !/\.(exe|com|cmd|bat|ps1)$/i.test(executable)) return false;
+  try { await fs.stat(executable); return false; } catch (error) { return error.code === 'ENOENT' || error.code === 'ENOTDIR'; }
+}
+
+async function runProbe(shell, tool, cwd, executable, withProfile, timeout) {
   const args = ['-NoLogo', '-NonInteractive', ...(withProfile ? [] : ['-NoProfile']), '-ExecutionPolicy', 'Bypass',
     '-File', script('agent-probe.ps1'), '-Tool', tool];
   if (executable) args.push('-Executable', executable);
-  const { stdout } = await exec(shell, args, { cwd, windowsHide: true, timeout: withProfile ? 20000 : 15000 });
+  const stdout = await runShell(shell, args, { cwd, timeout });
   const line = stdout.split(/\r?\n/).findLast(value => value.startsWith('WORKBENCH_AGENT:'));
   return line ? JSON.parse(line.slice('WORKBENCH_AGENT:'.length)) : null;
 }
 
 // 에이전트 CLI 확인 결과를 디스크에 저장해 두고, 실행 파일(크기·수정 시각)이 그대로면 다시 확인하지 않는다.
 // 확인은 프로필 없이(-NoProfile) 먼저 하고, 찾지 못했을 때만 프로필을 읽어 다시 한다
-// (프로필이 PATH를 바꾸는 경우를 위해). 같은 확인이 겹치면 하나만 실행한다.
+// (프로필이 PATH를 바꾸는 경우를 위해). 전체 경로로 지정한 파일이 없으면 셸 없이 바로 없다고 한다. 같은 확인이 겹치면 하나만 실행한다.
 let probeCacheFile = null;
 let probeCache = null;
 const probesRunning = new Map();
@@ -44,7 +69,7 @@ async function fileStamp(file) {
   } catch { return null; }
 }
 
-async function probe(shell, tool, cwd, executable, { refresh = false } = {}) {
+async function probe(shell, tool, cwd, executable, { refresh = false, timeouts = [15000, 20000] } = {}) {
   if (!agents.isAgent(tool)) throw new Error('Unknown agent.');
   const key = tool + '|' + (executable ? path.resolve(executable).toLowerCase() : '');
   if (probeCacheFile && !refresh) {
@@ -55,8 +80,11 @@ async function probe(shell, tool, cwd, executable, { refresh = false } = {}) {
   }
   if (probesRunning.has(key)) return probesRunning.get(key);
   const running = (async () => {
-    let result = await runProbe(shell, tool, cwd, executable, false).catch(() => null);
-    if (!result) result = await runProbe(shell, tool, cwd, executable, true);
+    let result = null;
+    if (!await isGone(executable)) {
+      result = await runProbe(shell, tool, cwd, executable, false, timeouts[0]).catch(() => null);
+      if (!result) result = await runProbe(shell, tool, cwd, executable, true, timeouts[1]);
+    }
     if (result && probeCacheFile) {
       const entries = await loadProbeCache();
       entries[key] = { file: result.file, version: result.version, stamp: await fileStamp(result.file), at: new Date().toISOString() };
