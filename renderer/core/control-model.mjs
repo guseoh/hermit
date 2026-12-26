@@ -117,15 +117,16 @@ export function splitFlow(items, { runOf, inRun = new Set(), asked = new Set(), 
 
 // main/runs.cjs가 실행마다 남기는 기다린 구간의 수. 이만큼 찼으면 앞의 것이 지워졌을 수 있다.
 const WAITS_KEPT = 60;
-/** 오늘(자정부터)의 숫자. runs나 checks가 null이면 그 값을 모른다. more는 남은 기록보다 많다는 뜻이다.
- * @param {{ runs: any[] | null, checks: { at: number, kind: string | null }[] | null, now?: number }} input */
-export function todayStats({ runs, checks, now = Date.now() }) {
-  const start = new Date(now).setHours(0, 0, 0, 0);
+/** 실행에 남은 턴. 지금 턴은 turns에도 있을 수 있어 하나로 센다. */
+export const turnsOf = run => [...new Map([...(run.turns ?? []), run.turn].filter(Boolean).map(turn => [turn.turnId ?? turn.startedAt, turn])).values()];
+/** 오늘(자정부터)의 숫자. since를 주면 그때부터 센다. runs나 checks가 null이면 그 값을 모른다. more는 남은 기록보다 많다는 뜻이다.
+ * @param {{ runs: any[] | null, checks: { at: number, kind: string | null }[] | null, now?: number, since?: number }} input */
+export function todayStats({ runs, checks, now = Date.now(), since }) {
+  const start = since ?? new Date(now).setHours(0, 0, 0, 0);
   const count = kind => (checks ?? []).filter(check => check.at >= start && check.kind === kind).length;
   const done = { count: 0, more: false }, waits = { count: 0, more: false, ms: 0 };
   for (const run of runs ?? []) {
-    const turns = new Map([...(run.turns ?? []), run.turn].filter(Boolean).map(turn => [turn.turnId ?? turn.startedAt, turn]));
-    const kept = [...turns.values()];
+    const kept = turnsOf(run);
     done.count += kept.filter(turn => turn.status === 'done' && turn.endedAt >= start).length;
     if (kept.length && run.turnCount > kept.length && kept.every(turn => turn.startedAt >= start)) done.more = true;
     const list = (run.waits ?? []).filter(wait => Number.isFinite(wait?.from));

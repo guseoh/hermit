@@ -1,7 +1,7 @@
 // 관제(설계 H-14, E-1): 답할 것부터 쉬는 작업까지 한 줄기로 본다.
 // 탭이 아니라 #panel-tree 위에 겹쳐 연다(v3 6.3). 뒤의 칸은 크기가 그대로라 PTY를 다시 맞추지 않고, inert라 입력을 받지 않는다.
 // 닫으면 보던 탭과 초점이 그대로 돌아온다. 닫힌 동안에는 타이머도 화면도 남기지 않는다.
-//  - 흐름(기본): 답할 것 → 도는 파이프라인 → 최근 한 시간 → 오늘 → 쉬는 작업.
+//  - 흐름(기본): 답할 것 → 도는 파이프라인 → 최근 한 시간 → 오늘 → 에이전트별 최근 7일 → 쉬는 작업.
 //    답할 것은 왼쪽 '기다리는 일'과 같은 목록·순서·단추를 쓴다(side-panel.mjs의 needEntries·needParts).
 //  - 실행 기록: 실행 목록을 그대로 담는다(orchestration.mjs).
 // 보이지 않으면 그리지 않는다. 시간 띠는 상태가 바뀔 때와 30초마다만 다시 그린다.
@@ -9,6 +9,7 @@
 import { stateName } from '../core/state-names.mjs';
 import { el, icon, morphChildren } from '../ui/morph.mjs';
 import { controlCounts, controlViews, normalizeControlView, runBlocks, runTitle, runWhere, shownRuns, splitFlow, stepNote, stepState, stepTime, taskBlocks, timeTicks, todayStats } from '../core/control-model.mjs';
+import { agentResults, flowWork, RESULT_DAYS } from '../core/agent-results.mjs';
 import { spanText, statusOf } from '../core/side-model.mjs';
 import { minutesText } from '../core/time-format.mjs';
 import { stepsOf } from '../core/task-graph.mjs';
@@ -164,7 +165,7 @@ function loadToday() {
   if (today.busy || Date.now() - today.at < 30000) return;
   today.busy = true;
   Promise.allSettled([api.runsList(), api.artifactList(null)]).then(([runs, saved]) => {
-    today = { at: Date.now(), busy: false, runs: runs.value ?? null, checks: saved.value?.entries.filter(entry => entry.kind === 'verify').map(entry => ({ at: entry.at, kind: checkKind(entry.result) })) ?? null };
+    today = { at: Date.now(), busy: false, runs: runs.value ?? null, checks: saved.value?.entries.filter(entry => entry.kind === 'verify').map(entry => ({ at: entry.at, kind: checkKind(entry.result), taskId: entry.taskId })) ?? null };
     schedule();
   });
 }
@@ -172,18 +173,40 @@ function todayNodes() {
   loadToday();
   if (!today.at) return [];
   const runs = today.runs && [...new Map([...today.runs, ...liveRuns.values()].map(run => [run.id, run])).values()];
-  const steps = allRuns().flatMap(({ run, dag }) => {
+  const flows = allRuns(), work = flowWork(flows.map(({ run }) => run));
+  const steps = flows.flatMap(({ run, dag }) => {
     const ended = new Map(stepsOf(run).map(step => [step.id, step.endedAt]));
-    return (dag ? run.nodes : run.steps).map(step => ({ at: ended.get(step.id) ?? 0, kind: (dag ? nodeCheck : stepCheck)(step)?.kind ?? null }));
+    return (dag ? run.nodes : run.steps).map(step => ({ at: ended.get(step.id) ?? 0, kind: (dag ? nodeCheck : stepCheck)(step)?.kind ?? null, owner: work.owner(run.id, step.id) }));
   });
-  const { done, waits, checks } = todayStats({ runs, checks: today.checks && [...today.checks, ...steps] });
+  const all = today.checks && [...today.checks, ...steps];
+  return [...dayNodes(todayStats({ runs, checks: all })), ...resultNodes(agentResults({ runs, checks: all, kinds: work.kinds }))];
+}
+const more = value => (value.more ? ' 이상' : '');
+function dayNodes({ done, waits, checks }) {
   if (done?.count === 0 && waits?.count === 0 && checks && !checks.passed && !checks.failed) return [];
-  const more = value => (value.more ? ' 이상' : '');
   const cells = [['끝난 요청', done && `${done.count}개${more(done)}`], ['기다린 횟수', waits && `${waits.count}번${more(waits)}`],
     ['기다리게 한 시간', waits && (waits.count ? minutesText(waits.ms) + more(waits) : '없음')], ['검사 통과 / 실패', checks && `${checks.passed} / ${checks.failed}`]];
   return [el('section', { class: 'ct-today', data: { key: 'today' }, 'aria-label': '오늘' },
     el('h2', { class: 'ct-title' }, '오늘', el('small', {}, '채팅은 세지 않습니다')),
     el('dl', {}, cells.map(([name, value]) => el('div', { data: { key: name } }, el('dt', {}, name), el('dd', { data: { unknown: value ? null : true } }, value || '확인 못 함')))))];
+}
+
+// 에이전트별 최근 7일(E-3). 모르는 값은 빈칸으로 둔다. 점수나 순위는 매기지 않는다.
+function resultNodes(results) {
+  if (!results?.rows.length) return [];
+  const { rows, unowned } = results;
+  const cell = (name, text, title = '') => el('td', { data: { key: name }, title: title || (text ? null : '기록이 없어 모릅니다') }, text);
+  return [el('section', { class: 'ct-results', data: { key: 'results' }, 'aria-label': `에이전트별 최근 ${RESULT_DAYS}일` },
+    el('h2', { class: 'ct-title' }, `에이전트별 최근 ${RESULT_DAYS}일`, el('small', {}, ['빈칸은 기록이 없는 값', unowned ? `누가 한 일인지 모르는 검사 ${unowned}개는 뺌` : ''].filter(Boolean).join(' · '))),
+    el('table', {},
+      el('thead', {}, el('tr', {}, ['에이전트', '실행', '끝난 요청', '실패', '기다림', '검사 통과 / 실패'].map(name => el('th', { scope: 'col', data: { key: name } }, name)))),
+      el('tbody', {}, rows.map(row => el('tr', { data: { key: row.key } },
+        el('th', { scope: 'row' }, el('span', {}, side().mark(row.agent), el('strong', {}, row.label || window.hermitAgents.name(row.agent) || 'CLI'), row.kind ? el('small', {}, row.kind) : null)),
+        cell('실행', row.runs ? `${row.runs}번` : '', row.runs > row.tracked ? `요청이 기록된 실행은 ${row.tracked}번입니다` : ''),
+        cell('끝난 요청', row.done ? `${row.done.count}개${more(row.done)}` : ''),
+        cell('실패', row.failed ? `${row.failed.count}개${more(row.failed)}` : ''),
+        cell('기다림', row.waits ? (row.waits.count ? `${row.waits.count}번 · ${minutesText(row.waits.ms)}` : '0번') + more(row.waits) : ''),
+        cell('검사', row.checks && (row.checks.passed || row.checks.failed) ? `${row.checks.passed} / ${row.checks.failed}` : '', row.checks ? '이 에이전트가 한 일로 확인된 검사가 없습니다' : ''))))))];
 }
 
 function flowNodes(items) {

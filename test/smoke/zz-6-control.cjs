@@ -1,5 +1,5 @@
 // 6단계(v3 6.3): 관제는 칸 위에 겹쳐 연다. 여닫아도 터미널 크기를 다시 보내지 않고, 뒤쪽으로 입력이 가지 않으며, 보던 탭과 초점이 돌아온다.
-// 흐름은 답할 것 → 최근 한 시간 → 오늘 → 쉬는 작업 순서다(E-1).
+// 흐름은 답할 것 → 최근 한 시간 → 오늘 → 에이전트별 최근 7일 → 쉬는 작업 순서다(E-1, E-3).
 module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtures }) => {
   const cwd = JSON.stringify(fixtures[1].cwd);
   const key = async (name, code, keyCode, text) => {
@@ -54,11 +54,28 @@ module.exports = async ({ evaluate, command, waitFor, sleep, shot, assert, fixtu
     const row = `document.querySelector('.ct-row[data-key="row:' + __ct.id + '"]')`;
     await waitFor(() => evaluate(`${row}?.querySelectorAll('.ct-lane i[data-k=wait]').length === 1 && Boolean(document.querySelector('.ct-today'))`), 'lane and today');
     const order = await evaluate(`[...document.querySelectorAll('.ct-flow > *')].map(node => node.dataset.key).filter(key => !key.startsWith('run:'))`);
-    assert.deepEqual(order, ['needs', 'board', 'today', 'quiet'].filter(key => order.includes(key)));
+    assert.deepEqual(order, ['needs', 'board', 'today', 'results', 'quiet'].filter(key => order.includes(key)));
     const facts = await evaluate(`Object.fromEntries([...document.querySelectorAll('.ct-today dl > div')].map(node => [node.dataset.key, node.querySelector('dd').textContent]))`);
     assert.match(facts['끝난 요청'], /^[1-9]\d*개/);
     assert.match(facts['기다리게 한 시간'], /분/);
+    // E-3: 아는 것만 센다. 끝만 알린 실행의 실패와 기다림, 확인된 것이 없는 검사는 빈칸이다.
+    await evaluate(`(() => { const now = Date.now(), turn = { turnId: 'zz6-codex:t1', startedAt: now - 60000, endedAt: now - 60000, status: 'done', source: 'implicit' };
+      liveRuns.set('zz6-codex', { id: 'zz6-codex', agent: 'codex', status: 'ended', startedAt: now - 90000, endedAt: now - 30000, lastEventAt: now - 60000, turnCount: 1, turn, turns: [turn], waits: [], tools: [], files: [] });
+      hermitControl.schedule(); return true; })()`);
+    const results = agent => evaluate(`(() => { const row = [...document.querySelectorAll('.ct-results tbody tr')].find(row => row.dataset.key === ${JSON.stringify(agent)} + String.fromCharCode(10)); return row && Object.fromEntries([...row.querySelectorAll('td')].map(cell => [cell.dataset.key, cell.textContent])); })()`);
+    await waitFor(async () => Boolean(await results('codex')), 'agent results');
+    const claude = await results('claude'), codex = await results('codex');
+    assert.match(claude['끝난 요청'], /^[1-9]\d*개/);
+    assert.match(claude['기다림'], /^[1-9]\d*번 · \d+분/);
+    assert.match(codex['끝난 요청'], /^[1-9]\d*개/);
+    assert.ok(codex['실패'] === '' || codex['실패'].endsWith('이상'), '모르는 실패를 0으로 적지 않는다');
     await shot('zz-6-flow');
+    await command('Emulation.setDeviceMetricsOverride', { width: 600, height: 760, deviceScaleFactor: 1, mobile: false });
+    await sleep(400);
+    await evaluate("document.querySelector('.ct-results').scrollIntoView({ block: 'center' }); 0");
+    await shot('zz-6-results-narrow');
+    await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await sleep(400);
 
     // 줄로 가면 관제가 비켜나고 그 터미널에 초점이 간다.
     await click('.ct-row[data-key="row:' + await evaluate('__ct.id') + '"] .ct-name');

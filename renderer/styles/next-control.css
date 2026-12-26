@@ -26,7 +26,7 @@ body:is(.collapsed-results-panel, [data-overlay=right]) > main > #control-overla
 /* 구역 이름과 답할 것(E-1). 카드의 테두리 색은 상태다. */
 .ct-title { margin: 0; color: var(--ink-secondary); font-size: var(--text-xs); font-weight: 600; letter-spacing: 0; text-transform: none; }
 .ct-title small { margin-left: 8px; color: var(--ink-muted); font-size: var(--text-2xs); font-weight: 400; }
-.ct-needs, .ct-today, .ct-quiet { flex: none; }
+.ct-needs, .ct-today, .ct-results, .ct-quiet { flex: none; }
 .ct-need-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 8px; margin-top: 6px; }
 .ct-need { display: flex; flex-direction: column; gap: 7px; min-width: 0; padding: 9px 12px 10px; border: 1px solid color-mix(in srgb, var(--state-waiting) 38%, var(--surface-shell)); border-radius: 10px; background: var(--surface-shell); }
 .ct-need[data-kind=failed] { border-color: color-mix(in srgb, var(--state-failed) 38%, var(--surface-shell)); }
@@ -46,6 +46,14 @@ body:is(.collapsed-results-panel, [data-overlay=right]) > main > #control-overla
 .ct-today dt { color: var(--ink-muted); font-size: var(--text-2xs); }
 .ct-today dd { margin: 2px 0 0; color: var(--ink-primary); font-size: var(--text-sm); font-weight: 600; font-variant-numeric: tabular-nums; }
 .ct-today dd[data-unknown] { color: var(--ink-muted); font-weight: 400; }
+.ct-results { overflow-x: auto; }
+.ct-results table { width: 100%; margin: 6px 0 0; border-collapse: collapse; background: var(--surface-shell); border-radius: 10px; font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.ct-results :is(th, td) { padding: 6px 12px; text-align: right; white-space: nowrap; color: var(--ink-primary); font-weight: 400; }
+.ct-results thead th { color: var(--ink-muted); font-size: var(--text-2xs); }
+.ct-results th:first-child { text-align: left; }
+.ct-results tbody th > span { display: flex; align-items: center; gap: 6px; }
+.ct-results strong { font-weight: 600; }
+.ct-results small { color: var(--ink-muted); font-size: var(--text-2xs); }
 
 /* 파이프라인 */
 .ct-run { flex: none; padding: 10px 12px 12px; border-radius: 10px; background: var(--surface-shell); }
