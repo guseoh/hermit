@@ -1669,6 +1669,7 @@ async function openPane(tab, cwd, launcher, executable, session, behind = false)
   window.hermitTerminalRenderer?.attach(pane);
   window.hermitTerminalFeatures?.attach(pane);
   window.hermitCliStatus?.attach(pane);
+  window.hermitLimitResume?.attach(pane);
 
   section.addEventListener('focusin', () => selectPane(pane));
   terminal.onTitleChange(title => {

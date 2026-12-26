@@ -34,6 +34,28 @@ test('한도: 풀릴 시각은 다 쓴 창이 먼저이고, 없으면 CLI가 말
   for (const text of ['', '25:00', '13:00 pm', '곧']) assert.equal(recoveryAt(null, text, now), null, text);
 });
 
+test('한도: Codex가 날짜까지 말하면 그 날짜로, 지난 날짜면 모름으로 둔다', async () => {
+  const { recoveryAt } = await import('../renderer/core/limit-resume.mjs');
+  const now = new Date(2026, 11, 20, 14, 0).getTime();
+  assert.equal(recoveryAt(null, 'Dec 23rd, 2026 1:26 PM', now), new Date(2026, 11, 23, 13, 26).getTime());
+  assert.equal(recoveryAt(null, 'Jan 1st, 2027 12:05 AM', now), new Date(2027, 0, 1, 0, 5).getTime());
+  assert.equal(recoveryAt(null, 'Dec 3rd, 2026 1:26 PM', now), null);
+  assert.equal(recoveryAt(null, 'Foo 3rd, 2026 1:26 PM', now), null);
+});
+
+test('한도: 저장해 둔 기다림은 알아볼 수 있고 오래되지 않은 것만 읽는다', async () => {
+  const { readLimitWaits } = await import('../renderer/core/limit-resume.mjs');
+  const day = 86400000, now = 100 * day;
+  const good = { key: 'task:a', provider: 'claude', hitAt: now - day, at: now + 1000, next: now + 61000, ready: '' };
+  const asked = { key: 'chat:b', provider: 'codex', hitAt: now - 2 * day, at: null, next: now, ready: 'passed' };
+  const read = readLimitWaits(JSON.stringify([good, asked]), now);
+  assert.deepEqual(read, [good, asked]);
+  assert.deepEqual(readLimitWaits(JSON.stringify(read), now), read, '두 번 읽어도 같다');
+  assert.deepEqual(readLimitWaits(JSON.stringify([{ ...good, hitAt: now - 9 * day }, { ...good, hitAt: now + day }, { ...good, key: 'x' }, { ...good, provider: 3 }, null]), now), []);
+  assert.deepEqual(readLimitWaits(JSON.stringify([{ ...good, at: 'x', next: null, ready: 'sure' }]), now), [{ ...good, at: null, next: now, ready: '' }], '모르는 값은 풀렸다고 읽지 않는다');
+  for (const raw of [null, '', '{', '{}', '3']) assert.deepEqual(readLimitWaits(raw, now), []);
+});
+
 test('한도: 걸린 뒤에 조회한 값으로만 풀렸다고 말한다', async () => {
   const { limitDecision } = await import('../renderer/core/limit-resume.mjs');
   const base = { hitAt: 1000, at: 5000 };

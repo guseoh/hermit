@@ -10,6 +10,7 @@ import { hasLiveTalk } from './talk-link.mjs';
 import { terminalOf } from './area-view.mjs';
 import { waitName } from '../core/state-names.mjs';
 import { savedRun } from '../core/talk-run.mjs';
+import { detectQuotaLimit } from '../agents/quota-watch.mjs';
 
 export function normalizeIssueState(raw) {
   if (!raw || typeof raw !== 'object') return null;
@@ -102,6 +103,7 @@ export function createChatLink(chat) {
 
   function setStreaming(on) {
     chat.streaming = on;
+    if (on) window.hermitLimitResume?.forget('chat:' + chatId);
     if (on) workSignal({ kind: 'turn-start', at: turns.filter(t => t.role !== 'system').at(-1)?.startedAt });
     else if (!unseenResult) workSignal({ kind: 'turn-idle', settled: true });
     chat.view.setBusy(on);
@@ -353,6 +355,7 @@ export function createChatLink(chat) {
   let asked = null, talkSig = '';
   const talkHooks = {
     settle,
+    limited(text) { document.dispatchEvent(new CustomEvent('hermit-quota-hit', { detail: { chatId, hit: detectQuotaLimit(provider, text) ?? { provider, matched: 'limit', resetText: '' } } })); },
     begin(turn) { chat.currentTurn = turn; setStreaming(true); chat.view.flushTurnRender(turn); },
     session(id) {
       if (!id || (id === chat.currentSessionId && chat.sessionFolder === chat.workCwd)) return;

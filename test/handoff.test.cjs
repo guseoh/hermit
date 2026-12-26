@@ -29,6 +29,11 @@ test('detectQuotaLimit: Claude·Codex·Antigravity 한도 문구 및 초기화 �
   assert.ok(codex);
   assert.equal(codex.provider, 'codex');
 
+  // 실제 Codex의 글(fixtures/conversation/codex-limit.json): 둥근 따옴표와 날짜
+  const real = require('./fixtures/conversation/codex-limit.json').messages.find(line => line.message.error).message.error.message;
+  assert.equal(detectQuotaLimit('codex', real)?.resetText, 'Dec 23rd, 2026 1:26 PM');
+  assert.equal(detectQuotaLimit('codex', 'You\'ve hit your usage limit. Try again at 3:05 PM.')?.resetText, '3:05 PM');
+
   const agy = detectQuotaLimit('agy', 'RESOURCE_EXHAUSTED: Individual quota reached on model gemini-pro');
   assert.ok(agy);
   assert.equal(agy.provider, 'agy');

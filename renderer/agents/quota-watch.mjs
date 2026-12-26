@@ -18,7 +18,8 @@ const ANSI_RE = /\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z
 
 const CLAUDE_QUOTA_RE = /(?:Usage limit reached|5-hour limit reached|weekly limit reached|out of extra usage|You've hit your limit)/i;
 const CLAUDE_RESET_RE = /(?:limit resets|resets at|continue automatically at)\s+([0-9]{1,2}:[0-9]{2}\s*(?:am|pm)?(?:\s*\([^)]+\))?)/i;
-const CODEX_QUOTA_RE = /(?:You've hit your usage limit|usage limit reached|rate limit reached|quota exceeded|too many requests)/i;
+const CODEX_RESET_RE = /try again at\s+((?:[A-Z][a-z]{2} \d{1,2}(?:st|nd|rd|th), \d{4} )?\d{1,2}:\d{2}\s*(?:am|pm)?)/i;
+const CODEX_QUOTA_RE = /(?:You['’]ve hit your usage limit|usage limit reached|rate limit reached|quota exceeded|too many requests)/i;
 const AGY_QUOTA_RE = /(?:Individual quota reached|exhausted your quota|RESOURCE_EXHAUSTED|quota exceeded|quota_exceeded)/i;
 const CODE_NOISE_RE = /(?:^\s*(?:const|let|var|export|return|\/\/|\*|\+|-)\b.*\/.*\/|detect(?:AgyQuotaExhausted|QuotaLimit)\s*\(|assert\.)/;
 
@@ -54,7 +55,7 @@ export function detectQuotaLimit(provider, text) {
   if (provider === 'codex') {
     const m = filtered.match(CODEX_QUOTA_RE);
     if (!m) return null;
-    const reset = filtered.match(CLAUDE_RESET_RE)?.[1]?.trim() ?? '';
+    const reset = filtered.match(CODEX_RESET_RE)?.[1]?.trim() ?? '';
     return { provider, matched: m[0], resetText: reset };
   }
   if (provider === 'agy') {

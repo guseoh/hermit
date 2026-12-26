@@ -359,7 +359,7 @@
 |`worktree-setup-apply`|invoke|worktreeSetupApply|main/ipc/worktree-setup.cjs|—|renderer/views/chat-tab-link.mjs, renderer/views/worktree-setup.mjs|
 |`worktree-setup-preview`|invoke|worktreeSetupPreview|main/ipc/worktree-setup.cjs|—|renderer/views/worktree-setup.mjs|
 
-### 저장 키(localStorage) 77개
+### 저장 키(localStorage) 78개
 
 |키|선언·사용 파일|
 |---|---|
@@ -392,6 +392,7 @@
 |`hermit-keybindings-v1`|renderer/core/keymap.mjs, renderer/views/settings-hub.mjs|
 |`hermit-knowledge-v1`|renderer/core/knowledge.mjs|
 |`hermit-layout-mode-v1`|renderer/views/layout-modes.mjs|
+|`hermit-limit-waits-v1`|renderer/core/limit-resume.mjs|
 |`hermit-long-cmd-v1`|renderer.js|
 |`hermit-messages-v1`|renderer/agents/messages.mjs|
 |`hermit-model-alias-cache-v1`|renderer/views/session-tracker.mjs|
