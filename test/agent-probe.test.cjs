@@ -57,6 +57,23 @@ test('찾지 못하면 null을 돌려주고 캐시에서 지운다', { skip: !wi
   assert.equal(JSON.parse(fs.readFileSync(cacheFile, 'utf8'))['codex|' + path.resolve(missing).toLowerCase()], undefined);
 });
 
+test('전체 경로로 지정한 파일이 없으면 셸을 띄우지 않고 바로 없다고 한다', async () => {
+  // 띄우면 실패하는 셸을 준다. 프로필을 읽어도 없는 파일이 생기지는 않는다.
+  const noShell = path.join(base, 'no-shell.exe');
+  assert.equal(await agent.probe(noShell, 'codex', base, path.join(base, 'gone.cmd')), null);
+  // 파일이 있거나 이름만 준 것은 지금처럼 셸로 확인한다.
+  await assert.rejects(agent.probe(noShell, 'codex', base, fake, { refresh: true }), { code: 'ENOENT' });
+  await assert.rejects(agent.probe(noShell, 'codex', base, 'gone.cmd'), { code: 'ENOENT' });
+});
+
+test('제한 시간을 넘기면 셸이 띄운 자식까지 끝내 작업 폴더를 잡고 있지 않는다', { skip: !windows && 'Windows 전용' }, async () => {
+  const cwd = fs.mkdtempSync(path.join(base, 'slow-'));
+  const slow = path.join(cwd, 'slow-codex.cmd');
+  fs.writeFileSync(slow, '@ping -n 40 127.0.0.1 >nul\r\n');
+  await assert.rejects(agent.probe(shell, 'codex', cwd, slow, { timeouts: [4000, 4000] }), error => error.killed === true);
+  fs.rmSync(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+});
+
 test('알 수 없는 도구는 거부한다', async () => {
   await assert.rejects(agent.probe(shell, 'other', base), /Unknown agent/);
 });
