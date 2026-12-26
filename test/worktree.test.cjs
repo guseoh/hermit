@@ -41,6 +41,25 @@ test('잘못된 입력을 거부한다', async () => {
   await assert.rejects(changes.createTaskWorktree(repo, '', id('a')), /작업 이름/);
 });
 
+test('브랜치를 고르면 그 끝에서 시작하고, 하위 폴더에서 부르면 같은 하위 폴더를 알려 준다', async () => {
+  const main = git(repo, 'rev-parse', 'HEAD').trim();
+  git(repo, 'switch', '-qc', 'feature/login');
+  fs.mkdirSync(path.join(repo, 'app')); fs.writeFileSync(path.join(repo, 'app', 'b.txt'), 'b\n');
+  git(repo, 'add', '.'); git(repo, 'commit', '-qm', 'feature');
+  const tip = git(repo, 'rev-parse', 'HEAD').trim();
+  const here = await changes.createTaskWorktree(path.join(repo, 'app'), 'here', id('1'), main);
+  assert.deepEqual([here.head, here.folder], [main, here.path], '시작 커밋에 없는 하위 폴더면 맨 위다');
+  git(repo, 'switch', '-q', 'main');
+  const made = await changes.createTaskWorktree(repo, 'start', id('2'), 'feature/login');
+  assert.deepEqual([made.head, made.base, made.folder], [tip, 'feature/login', made.path], '기준도 고른 브랜치다');
+  const inner = await changes.createTaskWorktree(path.join(made.path, 'app'), 'inner', id('3'));
+  assert.equal(inner.folder, path.join(inner.path, 'app'));
+  for (const name of ['없는-브랜치', '--force', 'main^', 'a..b', 'HEAD']) await assert.rejects(changes.createTaskWorktree(repo, 'x', id('4'), name), /시작할 브랜치/, name);
+  assert.equal(fs.existsSync(path.join(base, 'repo.worktrees', 'x-44444444')), false);
+  for (const one of [here, inner, made]) await changes.removeWorktree(one.path, one.branch, false, one.base);
+  git(repo, 'branch', '-D', 'feature/login');
+});
+
 test('작업마다 agent/ 브랜치와 <저장소>.worktrees 폴더를 만든다', async () => {
   const created = await changes.createTaskWorktree(repo, '로그인 오류 수정', id('a'));
   assert.equal(created.branch, 'agent/task-aaaaaaaa', '한글 이름은 task로 바뀐다');

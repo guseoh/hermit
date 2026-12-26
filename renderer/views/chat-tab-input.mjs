@@ -1,6 +1,7 @@
 // 채팅 탭의 입력: 공용 컴포저 바, 권한 안내 줄, 대기열(저장과 복원). chat은 chat-tab.mjs가 만든 탭 하나의 상태다.
 import { createComposerBar } from './composer-bar.mjs';
 import { permissionNote, rememberPermission } from './chat-permission.mjs';
+import { setPlace } from './chat-worktree.mjs';
 import { composePayload } from '../core/composer-queue.mjs';
 import { talkPermission, talkPermissions } from '../core/talk-model.mjs';
 
@@ -42,6 +43,7 @@ export function createChatInput(chat) {
       cwd: chat.workCwd,
       branch: chat.selectedBranch,
       worktree: chat.useWorktree,
+      worktreeMade: chat.worktreeCreated,
       model: chat.selectedModel,
       effort: chat.selectedEffort,
       permission: chat.permissionMode,
@@ -75,14 +77,7 @@ export function createChatInput(chat) {
         chat.permissionMode = patch.permission;
         if (!chat.leadState && !external) rememberPermission(provider, chat.permissionMode);
       }
-      if (patch.cwd !== undefined) {
-        chat.workCwd = patch.cwd;
-        chat.tab.cwd = chat.workCwd;
-        chat.view.syncFolder();
-        chat.selectedBranch = '';
-      }
-      if (patch.branch !== undefined) chat.selectedBranch = patch.branch;
-      if (patch.worktree !== undefined) chat.useWorktree = Boolean(patch.worktree);
+      setPlace(chat, patch);
       chat.link.scheduleConversationSave();
       composerBar.sync();
     },
@@ -112,7 +107,7 @@ export function createChatInput(chat) {
   };
   document.addEventListener('hermit-session-update', onSessionUpdate);
 
-  function stop() { (chat.talk ? chat.talk.abort() : api.chatAbort?.(chatId))?.catch(report); }
+  function stop() { if (chat.link.stopPreparing()) return; (chat.talk ? chat.talk.abort() : api.chatAbort?.(chatId))?.catch(report); }
   function addToQueue(text, attachments = []) {
     queue.enqueue(chatId, { text, attachments: [...attachments] });
     renderQueueBar();

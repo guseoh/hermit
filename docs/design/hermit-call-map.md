@@ -188,7 +188,7 @@
 |`git-stash-list`|invoke|gitStashList|main/ipc/git-extra.cjs|—|renderer/git/changes-extra.mjs|
 |`git-stash-pop`|invoke|gitStashPop|main/ipc/git-extra.cjs|—|renderer/git/changes-extra.mjs|
 |`git-stash-push`|invoke|gitStashPush|main/ipc/git-extra.cjs|—|renderer/git/changes-extra.mjs, renderer/git/git-statusbar.mjs|
-|`git-status`|invoke|gitStatus|main.cjs|—|renderer/views/chat-tab-link.mjs, renderer/views/chat-tab-view.mjs, renderer/views/compare.mjs, renderer/views/composer-bar.mjs 외 4|
+|`git-status`|invoke|gitStatus|main.cjs|—|renderer/views/chat-tab-link.mjs, renderer/views/chat-tab-view.mjs, renderer/views/chat-worktree.mjs, renderer/views/compare.mjs 외 5|
 |`git-undo-last-commit`|invoke|gitUndoLastCommit|main/ipc/git-extra.cjs|—|—|
 |`git-unstage`|invoke|gitUnstage|main.cjs|—|renderer/workspace/review.js|
 |`git-watch`|invoke|gitWatch|main.cjs|—|renderer/workspace/review.js|
@@ -319,7 +319,7 @@
 |`talk-snapshot`|invoke|talkSnapshot|main/ipc/talk.cjs|—|renderer/views/talk-link.mjs|
 |`talk-steer`|invoke|talkSteer|main/ipc/talk.cjs|—|—|
 |`task-legacy-session`|invoke|taskLegacySession|main/ipc/sessions.cjs|—|renderer/workspace/sessions.js|
-|`task-worktree-create`|invoke|taskWorktreeCreate|main.cjs|—|renderer/views/chat-tab-link.mjs, renderer/workspace/handoff.js, renderer/workspace/sessions.js|
+|`task-worktree-create`|invoke|taskWorktreeCreate|main.cjs|—|renderer/views/chat-worktree.mjs, renderer/workspace/handoff.js, renderer/workspace/sessions.js|
 |`task-worktree-remove`|invoke|taskWorktreeRemove|main.cjs|—|renderer/views/task-manager.mjs, renderer/workspace/layout.js|
 |`terminal-data`|event|onData|—|—|renderer.js|
 |`terminal-exit`|event|onExit|—|main.cjs|renderer.js|
@@ -357,7 +357,7 @@
 |`worktree-hooks-preremove`|invoke|worktreeHooksPreRemove|main/ipc/worktree-setup.cjs|—|renderer/git/worktree-table.mjs, renderer/views/worktree-setup.mjs|
 |`worktree-hooks-read`|invoke|worktreeHooksRead|main/ipc/worktree-setup.cjs|—|renderer/views/worktree-setup.mjs|
 |`worktree-readiness`|invoke|worktreeReadiness|main/ipc/review-scope.cjs|—|renderer/views/review-header.mjs, renderer/views/worktree-setup.mjs|
-|`worktree-setup-apply`|invoke|worktreeSetupApply|main/ipc/worktree-setup.cjs|—|renderer/views/chat-tab-link.mjs, renderer/views/worktree-setup.mjs|
+|`worktree-setup-apply`|invoke|worktreeSetupApply|main/ipc/worktree-setup.cjs|—|renderer/views/worktree-setup.mjs|
 |`worktree-setup-preview`|invoke|worktreeSetupPreview|main/ipc/worktree-setup.cjs|—|renderer/views/worktree-setup.mjs|
 
 ### 저장 키(localStorage) 79개

@@ -1272,27 +1272,25 @@ export function createComposerBar({
   };
 
   branchChip.onclick = async () => {
-    if (mode !== 'chat') return;
     const ctx = getContext?.() ?? {};
+    if (mode !== 'chat' || ctx.worktreeMade) return;
     if (!ctx.cwd || !window.workbench?.gitBranches) {
       window.toast?.('Git 브랜치를 조회할 폴더가 없습니다.', { kind: 'info', timeout: 1800 });
       return;
     }
     const rect = branchChip.getBoundingClientRect();
     const res = await window.workbench.gitBranches(ctx.cwd).catch(() => null);
-    const list = Array.isArray(res) ? res : (Array.isArray(res?.branches) ? res.branches : []);
+    const list = res?.local ?? [];
     if (!list.length) {
       window.toast?.('이 폴더에 Git 브랜치가 없습니다.', { kind: 'info', timeout: 1800 });
       return;
     }
-    const entries = list.slice(0, 16).map(b => {
-      const name = typeof b === 'string' ? b : (b.name || b.branch || '');
-      return [
-        (name === ctx.branch ? '✓ ' : '   ') + name,
-        () => { onConfigChange?.({ branch: name, source: 'user' }); sync(); }
-      ];
-    });
-    window.showContextMenu?.(entries, rect.left, Math.max(12, rect.top - Math.min(entries.length, 12) * 28 - 20), '브랜치');
+    // 지금 브랜치는 '지금 커밋에서'와 같다. 다른 브랜치는 새 worktree의 시작점이 된다(지금 폴더의 브랜치는 바꾸지 않는다).
+    const entries = list.slice(0, 16).map(({ name, current }) => [
+      ((ctx.branch ? name === ctx.branch : current) ? '✓ ' : '   ') + name,
+      () => { onConfigChange?.({ branch: current ? '' : name, source: 'user' }); sync(); }
+    ]);
+    window.showContextMenu?.(entries, rect.left, Math.max(12, rect.top - Math.min(entries.length, 12) * 28 - 20), '새 worktree를 시작할 브랜치');
   };
 
   for (const option of [wtLocal, wtIsolated]) {
@@ -1447,9 +1445,10 @@ export function createComposerBar({
 
     const branch = ctx.branch || fetchBranchIfNeeded(cwd);
     branchText.textContent = branch || '—';
-    branchChip.title = branch ? `브랜치: ${branch}` : 'Git 브랜치 없음';
-    branchChip.dataset.readonly = String(readOnlyLoc);
-    branchCaret.hidden = readOnlyLoc;
+    const madeWorktree = Boolean(ctx.worktreeMade), fixedBranch = readOnlyLoc || madeWorktree;
+    branchChip.title = !branch ? 'Git 브랜치 없음' : ctx.branch ? `새 worktree를 시작할 브랜치: ${branch}` : `브랜치: ${branch}`;
+    branchChip.dataset.readonly = String(fixedBranch);
+    branchCaret.hidden = fixedBranch;
 
     const isolated = Boolean(ctx.worktree);
     wtChip.dataset.active = String(isolated);
@@ -1457,11 +1456,11 @@ export function createComposerBar({
     for (const option of [wtLocal, wtIsolated]) {
       const on = (option.dataset.value === 'worktree') === isolated;
       option.setAttribute('aria-pressed', String(on));
-      option.disabled = mode !== 'chat' && !on;
+      option.disabled = (mode !== 'chat' || madeWorktree) && !on;
     }
-    wtLocal.title = mode === 'chat' ? '지금 작업 폴더에서 이어갑니다' : '기본 작업 폴더';
+    wtLocal.title = mode !== 'chat' ? '기본 작업 폴더' : madeWorktree ? '이미 worktree에서 일하고 있습니다. 나오려면 폴더를 고르세요' : '지금 작업 폴더에서 이어갑니다';
     wtIsolated.title = mode === 'chat'
-      ? (isolated ? '다음 턴 전에 새 worktree(격리 브랜치)에서 이어갑니다' : '고르면 다음 턴 전에 새 worktree(격리 브랜치)를 만듭니다')
+      ? madeWorktree ? 'worktree에서 일하고 있습니다' : (isolated ? '다음 턴 전에 새 worktree(격리 브랜치)에서 이어갑니다' : '고르면 다음 턴 전에 새 worktree(격리 브랜치)를 만듭니다')
       : 'worktree 작업 폴더';
 
     // 오른쪽 실행 설정 칩

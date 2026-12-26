@@ -127,6 +127,7 @@ function taskSlug(name) {
 
 // 작업 하나에 브랜치 하나와 worktree 하나를 만든다. 경로와 브랜치 이름은 렌더러가 아니라 여기서 정한다.
 // 위치: <저장소 부모>/<저장소 이름>.worktrees/<slug>-<id 앞 8자>, 브랜치: agent/<slug>-<id 앞 8자>
+// start: 시작할 커밋이나 로컬 브랜치의 이름(없으면 지금 커밋). folder: cwd가 저장소의 하위 폴더였으면 새 worktree의 같은 하위 폴더.
 async function createTaskWorktree(cwd, name, id, start) {
   if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) throw new Error('작업 폴더가 올바르지 않습니다.');
   if (typeof name !== 'string' || !name.trim() || name.length > 80) throw new Error('작업 이름을 확인하세요.');
@@ -141,10 +142,12 @@ async function createTaskWorktree(cwd, name, id, start) {
   const main = list[0];
   if (!main?.path || main.bare) throw new Error('기본 worktree를 확인할 수 없습니다.');
   const root = path.resolve(main.path);
-  if (start && !/^[a-f0-9]{40,64}$/.test(start)) throw new Error('잘못된 시작 커밋입니다.');
-  const head = (await git(cwd, ['rev-parse', '--verify', '--quiet', (start || 'HEAD') + '^{commit}']).catch(() => '')).trim();
+  const from = start && !/^[a-f0-9]{40,64}$/.test(start) ? String(start) : '';
+  if (from) await git(cwd, ['check-ref-format', 'refs/heads/' + from]).catch(() => { throw new Error('시작할 브랜치 이름이 올바르지 않습니다.'); });
+  const head = (await git(cwd, ['rev-parse', '--verify', '--quiet', (from ? 'refs/heads/' + from : start || 'HEAD') + '^{commit}']).catch(() => '')).trim();
+  if (!head && from) throw new Error('시작할 브랜치를 찾지 못했습니다: ' + from);
   if (!head) throw new Error('커밋이 하나 이상 있어야 worktree를 만들 수 있습니다.');
-  const base = (await git(cwd, ['branch', '--show-current'])).trim() || head.slice(0, 8);
+  const base = from || (await git(cwd, ['branch', '--show-current'])).trim() || head.slice(0, 8);
   const suffix = taskSlug(name) + '-' + id.slice(0, 8).toLowerCase();
   const branch = 'agent/' + suffix;
   const directory = path.join(path.dirname(root), path.basename(root) + '.worktrees', suffix);
@@ -157,7 +160,10 @@ async function createTaskWorktree(cwd, name, id, start) {
   await fs.mkdir(path.dirname(directory), { recursive: true });
   try { await git(cwd, ['worktree', 'add', '-b', branch, '--', directory, head], 120000); }
   catch (error) { throw new Error('worktree를 만들지 못했습니다: ' + gitMessage(error)); }
-  return { root, path: directory, branch, base, head };
+  // 커밋된 파일이 없는 하위 폴더는 새 worktree에 없다.
+  const inner = path.join(directory, (await git(cwd, ['rev-parse', '--show-prefix'])).trim());
+  const folder = await fs.access(inner).then(() => path.resolve(inner), () => directory);
+  return { root, path: directory, folder, branch, base, head };
 }
 
 // createTaskWorktree가 만든 worktree만 지운다. 변경이 남아 있으면 force 없이는 지우지 않는다.
