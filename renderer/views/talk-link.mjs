@@ -97,10 +97,10 @@ export function createTalk(chat, hooks) {
       const { status, errorMessage, durationMs } = turnRecord(state, n);
       turn.durationMs = durationMs;
       if (conv.end.reason === 'past') { turn.status = status; chat.view.scheduleTurnRender(turn); } // 지난 글. 끝났다고 알리지 않는다
-      else ended.push([turn, status, errorMessage]);
+      else ended.push([turn, status, errorMessage, conv.end.reason]);
     }
     if (!isRunning(state)) endStop();
-    for (const [turn, status, message] of ended) hooks.settle(turn, status, message);
+    for (const [turn, status, message, reason] of ended) { hooks.settle(turn, status, message); if (reason === 'limit') hooks.limited(message); }
     const running = isRunning(state) ? rows.get(state.turn.n) : null;
     if (running && chat.currentTurn !== running) hooks.begin(running);
     const current = now(), waits = ['approval', 'input'].includes(current.state) ? current.ask : null;
