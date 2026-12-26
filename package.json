@@ -9,6 +9,7 @@
     "test": "node --require ./test/temp-scope.cjs --test --test-timeout=180000 \"test/*.test.cjs\"",
     "perf": "node test/perf-probe.cjs",
     "perf:regression": "node test/perf-regression.cjs",
+    "perf:chat": "node test/perf-chat.cjs --limit 50",
     "agent:live": "node test/agent-live-check.cjs",
     "scroll:check": "node test/cli-scroll-check.cjs",
     "build:icon": "electron scripts/build-icon.cjs",

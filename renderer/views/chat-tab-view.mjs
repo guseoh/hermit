@@ -10,7 +10,7 @@ import { mountHermitTui } from './hermit-tui.mjs';
 import { branchChat, canBranch } from './chat-branch.mjs';
 import { describeProvider, isAgent, unsupportedNotes, approvalCard, expire } from './provider-ui.mjs';
 import { renderPlanCard } from './plan-card.mjs';
-import { renderTurn, createMarkdownBlockNode, bindAnswerLinks } from './chat-turn-view.mjs';
+import { renderTurns, createMarkdownBlockNode, bindAnswerLinks } from './chat-turn-view.mjs';
 import { createTalkView } from './talk-view.mjs';
 
 export const chatProviderName = name => name === 'codex' ? 'Codex' : name === 'claude' || !name ? 'Claude' : (describeProvider(name)?.label ?? name);
@@ -386,7 +386,7 @@ export function createChatView(chat) {
       renderRafId = null;
       const batch = [...pendingRenderTurns];
       pendingRenderTurns.clear();
-      for (const t of batch) renderTurnDom(t, { fromStream: true });
+      renderAll(batch, { fromStream: true });
     });
   }
 
@@ -396,7 +396,7 @@ export function createChatView(chat) {
       renderRafId = null;
     }
     pendingRenderTurns.delete(turn);
-    for (const other of pendingRenderTurns) renderTurnDom(other, { fromStream: true });
+    renderAll([...pendingRenderTurns], { fromStream: true });
     pendingRenderTurns.clear();
     renderTurnDom(turn, opts);
   }
@@ -439,7 +439,8 @@ export function createChatView(chat) {
     drawTalk: turn => talk.draw(turn),
     syncPlanCard, turns, restoreTurnCheckpoint, handoffBtn, jumpBtn
   };
-  function renderTurnDom(turn, options) { renderTurn(turnView, turn, options); }
+  const renderAll = (list, options) => renderTurns(turnView, list, options);
+  function renderTurnDom(turn, options) { renderAll([turn], options); }
 
   // T25 도구 승인 카드(외부 공급자): 기본 거절, 시간이 지나면 거절. 바닥을 보고 있었으면 true를 돌려준다.
   function addApproval(ev, askedAt, answer) {
@@ -587,7 +588,7 @@ export function createChatView(chat) {
     host, header, timelineWrap, checklist, switchBtn, openTalk,
     get talk() { return talk; },
     syncSessionPill, syncFolder, syncLeadUi, syncDraftPreview, syncTui, setBusy,
-    renderTurnDom, scheduleTurnRender, flushTurnRender,
+    renderTurnDom, renderAll, scheduleTurnRender, flushTurnRender,
     addApproval, expireApproval, waitingApproval, scrollToEnd,
     planContext, refreshPlanCards, close
   };

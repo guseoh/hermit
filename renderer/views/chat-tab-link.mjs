@@ -469,8 +469,8 @@ export function createChatLink(chat) {
             startedAt: t.at ?? Date.now()
           };
           turns.push(restoredTurn);
-          chat.view.renderTurnDom(restoredTurn);
         }
+        chat.view.renderAll(turns);
         if (chat.leadState) chat.view.refreshPlanCards();
       }
       if (chat.tab.workArea) renderWorkArea(chat.tab.workArea);

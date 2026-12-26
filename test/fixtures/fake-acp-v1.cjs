@@ -4,6 +4,7 @@
 const fs = require('node:fs');
 const { randomUUID } = require('node:crypto');
 const mode = process.argv.find(arg => arg.startsWith('--mode='))?.slice(7) ?? process.env.FAKE_ACP_MODE ?? '';
+const PAST = Number(process.argv.find(arg => arg.startsWith('--past='))?.slice(7) ?? 1); // 다른 때 만든 대화에 쌓인 요청의 수
 const log = line => { if (process.env.FAKE_ACP_LOG) fs.appendFileSync(process.env.FAKE_ACP_LOG, JSON.stringify(line) + '\n'); };
 const send = message => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
 const update = (sessionId, body) => send({ method: 'session/update', params: { sessionId, update: body } });
@@ -23,7 +24,7 @@ log({ start: process.pid, args: process.argv.slice(2), cwd: process.cwd(), runAs
 const say = (id, text) => update(id, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } });
 function end(id, stopReason = 'end_turn') { const request = prompts.get(id); if (request === undefined) return; prompts.delete(id); send({ id: request, result: { stopReason } }); }
 const made = () => '0' + randomUUID().slice(1); // 진짜 에이전트처럼, 프로세스가 바뀌어도 제가 만든 대화를 안다(known)
-const known = id => { if (id.startsWith('0') && !sessions.has(id)) { sessions.set(id, fresh()); past.set(id, ['지난 요청']); } }; // 다른 때 만든 대화
+const known = id => { if (id.startsWith('0') && !sessions.has(id)) { sessions.set(id, fresh()); past.set(id, Array(PAST).fill('지난 요청')); } }; // 다른 때 만든 대화
 const opened = id => { known(id); const value = sessions.get(id) ?? fail(-32002, 'Session not found: ' + id); return plain ? { sessionId: id } : { sessionId: id, modes: { currentModeId: value.mode, availableModes: [] }, configOptions: options(value) }; };
 
 const TURNS = {
@@ -36,6 +37,7 @@ const TURNS = {
     waiting.set(ask, { id, next(allowed) { update(id, { sessionUpdate: 'tool_call_update', toolCallId: 'edit-1', status: allowed ? 'completed' : 'failed' }); say(id, allowed ? '만료된 토큰을 막았습니다.' : '고치지 않았습니다.'); end(id); } });
     send({ id: ask, method: 'session/request_permission', params: { sessionId: id, toolCall: edit, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'allow-always', name: 'Always allow', kind: 'allow_always' }, { optionId: 'reject', name: 'Reject', kind: 'reject_once' }] } });
   },
+  흐르기(id) { let left = 200; const timer = setInterval(() => { say(id, '흘러오는 답의 한 도막입니다. '); if (!--left) { clearInterval(timer); end(id); } }, 50); }, // 10초 동안 초당 20번
   멈춤() {} // 취소할 때까지 끝나지 않는다
 };
 const REPLY = {

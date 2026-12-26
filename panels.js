@@ -116,6 +116,8 @@ function syncCornerPanelFlags() {
     delete leaf.dataset.cornerTopRight;
   }
   const maximized = all.find(leaf => leaf.dataset.maximized === 'true');
+  // 크게 보는 패널까지 가는 분할. CSS가 :has로 찾으면 채팅에 글이 한 도막 올 때마다 화면 전체의 스타일을 다시 계산한다.
+  for (const split of panelTree.querySelectorAll('.workspace-split')) split.toggleAttribute('data-max-path', Boolean(maximized && split.contains(maximized)));
   if (maximized) {
     maximized.dataset.cornerTopLeft = 'true';
     maximized.dataset.cornerTopRight = 'true';
