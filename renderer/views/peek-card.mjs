@@ -113,7 +113,7 @@ function renderActions(item) {
 }
 
 function tick() {
-  if (!open) return;
+  if (!open || document.hidden) return; // 창이 숨은 동안에는 읽지 않는다. 보이면 다음 차례에 그린다
   const item = itemFor(open.id);
   if (!item?.pane || !panes.has(item.pane.id)) { close(false); return; }
   if (open.size !== innerWidth + '/' + innerHeight) {

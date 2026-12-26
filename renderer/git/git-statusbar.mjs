@@ -407,6 +407,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   };
 
   let askedAt = 0;
+  const QUIET_MS = 8000;
+  const changesShown = () => {
+    const panel = document.getElementById('results-panel');
+    return panel?.dataset.review === 'changes' && panel.dataset.collapsed !== 'true';
+  };
   async function refresh(force = false) {
     const cwd = activeCwd();
     if (!cwd) { info = null; currentCwd = null; renderChip(); return; }
@@ -415,6 +420,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (cwd !== currentCwd) { info = null; renderChip(); }
     currentCwd = cwd;
     askedAt = Date.now();
+    if (!changesShown()) ensureGitWatch(cwd); // 변경 패널이 보이면 그쪽이 감시를 정한다
     try {
       const next = await api.gitBranches(cwd);
       if (cwd !== activeCwd()) return;
@@ -426,16 +432,23 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
   }
 
-  api.onGitChanged?.(() => refresh(true));
+  // 창이 숨은 동안에는 읽지 않는다(보이면 아래에서 한 번 읽는다). 변경 패널이 접혀 있으면 파일이 계속 바뀌어도 QUIET_MS에 한 번만 읽는다.
+  let changeTimer = 0;
+  api.onGitChanged?.(() => {
+    if (document.hidden || changeTimer) return;
+    const wait = changesShown() ? 0 : askedAt + QUIET_MS - Date.now();
+    if (wait <= 0) refresh(true);
+    else changeTimer = setTimeout(() => { changeTimer = 0; if (!document.hidden) refresh(true); }, wait);
+  });
   // 기대 이메일을 바꾸면 경고를 다시 계산한다.
   document.addEventListener('hermit-git-identity-prefs', () => { identity = null; });
   // 포커스한 터미널이 다른 폴더면 그 폴더의 Git 정보로 바꾼다(같은 폴더면 조회하지 않는다).
   let focusTimer = 0;
   document.addEventListener('focusin', () => { clearTimeout(focusTimer); focusTimer = setTimeout(() => refresh(), 150); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(true); });
-  // 검토 패널이 같은 폴더를 감시 중이면 바뀔 때 알림이 온다. 놓친 변경만 30초마다 확인한다(그때마다 Git을 띄운다).
-  const watched = () => typeof gitWatching !== 'undefined' && gitWatching && typeof gitReviewCwd !== 'undefined' && gitReviewCwd === currentCwd;
-  setInterval(() => { if (!document.hidden && Date.now() - askedAt >= (watched() ? 30000 : 8000) - 500) refresh(true); }, 8000);
+  // 같은 폴더를 감시 중이면 바뀔 때 알림이 온다. 놓친 변경만 30초마다 확인한다(그때마다 Git을 띄운다).
+  const watched = () => gitWatching && gitWatchedCwd === currentCwd;
+  setInterval(() => { if (!document.hidden && Date.now() - askedAt >= (watched() ? 30000 : QUIET_MS) - 500) refresh(true); }, QUIET_MS);
   // 10분마다 자동 원격 확인(창이 보일 때, 현재 저장소 하나만)
   setInterval(() => {
     if (!document.hidden && currentCwd && info?.root && Date.now() - lastFetchAt >= AUTO_FETCH_MS) {

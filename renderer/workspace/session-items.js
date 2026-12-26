@@ -27,6 +27,14 @@ function gitHeadFor(cwd) {
 api.onGitChanged?.(root => {
   const key = projectKey(String(root ?? ''));
   for (const [cwd, entry] of gitHeads) if (cwd === key || cwd.startsWith(key + '\\')) entry.at = 0;
+  if (document.hidden) gitHeadsStale = true;
+  else scheduleSidebarRuns();
+});
+// 창이 숨은 동안 바뀐 것은 다시 보일 때 한 번에 그린다.
+let gitHeadsStale = false;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !gitHeadsStale) return;
+  gitHeadsStale = false;
   scheduleSidebarRuns();
 });
 

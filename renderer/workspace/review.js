@@ -128,6 +128,7 @@ function noteChanges(message, kind = 'error', hint = '') {
 }
 
 // 변경 패널은 파일 감시(git-watch)로 갱신한다. 감시할 수 없을 때(저장소가 아님, 감시 실패)만 짧은 주기로 확인한다.
+// 패널이 접혀 있으면 하단 Git 표시(git-statusbar.mjs)가 같은 감시를 이어 쓴다.
 let gitWatchedCwd;
 let gitWatching = false;
 let gitRefreshAgain = false;
@@ -137,7 +138,9 @@ function ensureGitWatch(cwd) {
   gitWatching = false;
   api.gitWatch(cwd ?? null).then(result => { if (gitWatchedCwd === cwd) gitWatching = !!result?.watching; }, () => {});
 }
+// 창이 숨은 동안에는 읽지 않는다. 에이전트가 파일을 고칠 때마다 보이지 않는 화면이 Git을 띄우게 된다. 보이면 아래 visibilitychange가 한 번 읽는다.
 api.onGitChanged(() => {
+  if (document.hidden) return;
   if (gitBusyFor) gitRefreshAgain = true;
   else refreshGit();
 });
