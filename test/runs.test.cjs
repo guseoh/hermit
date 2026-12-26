@@ -574,6 +574,28 @@ test('신호로 안 기다림은 신호나 훅이 푼다(질문 창에서 친 En
   assert.equal(s.run().status, 'working');
 });
 
+test('다시 켠 창이 살아 있는 터미널에 붙으면 끊긴 실행을 이어 간다. 정말 끝난 실행은 되살리지 않는다', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-runs-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'runs.json');
+  const before = store({ file }).value;
+  before.report({ kind: 'run-start', paneId: 'p1', agent: 'claude', runId: ids[0] });
+  before.report({ kind: 'turn-start', runId: ids[0], source: 'hook' });
+  before.report({ kind: 'run-start', paneId: 'p2', agent: 'codex', runId: ids[1] });
+  before.report({ kind: 'run-end', runId: ids[1], exitCode: 0 });
+  before.save();
+  const { value, changes } = store({ file });
+  value.load();
+  assert.equal(value.get(ids[0]).endReason, 'app-restart');
+  const back = value.report({ kind: 'run-start', paneId: 'p1', agent: 'claude', runId: ids[0] });
+  assert.deepEqual([back.run.status, back.run.endedAt, back.run.endReason, back.run.paneId], ['running', null, null, 'p1']);
+  assert.deepEqual(changes, [[ids[0], 'run-start', 'ended', 'running']]);
+  assert.equal(value.report({ kind: 'turn-done', runId: ids[0], paneId: 'p1', source: 'hook' }).run.status, 'done', '훅이 다시 들어온다');
+  assert.equal(value.report({ kind: 'run-start', paneId: 'p2', agent: 'codex', runId: ids[1] }), null, '스스로 끝난 실행');
+  value.report({ kind: 'run-end', runId: ids[0], exitCode: 0 });
+  assert.equal(value.report({ kind: 'run-start', paneId: 'p1', agent: 'claude', runId: ids[0] }), null, '이어 간 뒤 끝난 실행');
+});
+
 test('근거는 저장하고, 옛 기록은 빈 값으로 읽는다', () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-signal-')), 'runs.json');
   const s = signalled({ file });

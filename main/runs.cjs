@@ -141,6 +141,12 @@ function createRunStore({ file = undefined, now = Date.now, newId = randomUUID, 
       // 같은 실행 ID로 다시 온 시작 신호: 빠진 정보만 채운다.
       known.taskId ??= clean(input.taskId, 120);
       known.cwd ??= clean(input.cwd);
+      // 앱이 다시 켜질 때 끝난 것으로 적었지만(load) 실행 서비스가 살려 둔 터미널에 다시 붙었다. 같은 실행을 이어 간다.
+      // 꺼져 있던 동안 턴이 어떻게 됐는지는 모르므로 닫은 턴은 그대로 두고, 다음 신호부터 센다.
+      if (known.status === 'ended' && known.endReason === 'app-restart' && paneId) {
+        Object.assign(known, { status: 'running', paneId, endedAt: null, endReason: null, lastEventAt: at });
+        return { run: known, change: { from: 'ended', to: 'running' } };
+      }
       return active(known.status) ? { run: known, change: null } : null;
     }
     const current = paneId ? activeForPane(paneId) : null;
