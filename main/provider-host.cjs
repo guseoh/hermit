@@ -4,6 +4,7 @@ const { createProviderStore } = require('./provider-store.cjs');
 const { createProviderLedger } = require('./provider-ledger.cjs');
 const { cliTransport, apiTransport } = require('./provider-transports.cjs');
 const adapterModule = require('./provider-adapter.cjs');
+const { greet } = require('./links/greet.cjs');
 
 // control: control.json(외부 공급자 항목 providers, 기본 꺼짐·HERMIT_PROVIDER_ADAPTER=0이면 꺼짐). 없으면(단위 시험) 허용.
 function createProviderHost({ root, secrets = null, providers = adapterModule.providers, fetchImpl, spawnImpl, control = null } = {}) {
@@ -27,13 +28,17 @@ function createProviderHost({ root, secrets = null, providers = adapterModule.pr
       const json = JSON.stringify(plain) + ':' + hasSecret;
       if (registered.get(spec.name)?.json === json) continue;
       registered.get(spec.name)?.off();
+      if (spec.kind === 'acp') { registered.delete(spec.name); continue; } // 한 번 묻고 답하는 어댑터가 아니라 대화 연결(main/links)로 돈다
       try { registered.set(spec.name, { json, off: providers.register(spec.name, spec.kind, transportFor(spec), { label: spec.label }) }); }
       catch { registered.delete(spec.name); }
     }
     for (const [name, entry] of registered) if (!seen.has(name)) { entry.off(); registered.delete(name); }
     return specs.length;
   }
-  const scopeOf = spec => spec.kind === 'api'
+  const agentSpec = name => { const spec = store.get(String(name)); return spec?.kind === 'acp' ? spec : null; };
+  const OFF = '외부 공급자가 꺼져 있습니다. 설정 › 셸 & 에이전트 프로필 › 외부 공급자에서 켜세요(HERMIT_PROVIDER_ADAPTER=0이면 늘 꺼짐).';
+  const scopeOf = spec => spec.kind === 'acp' ? { target: [spec.command, ...spec.args].join(' '), sends: '이 채팅에 쓴 글과 작업 폴더의 경로. 실행 파일은 그 폴더의 파일을 읽고 고칠 수 있고, 밖으로 무엇을 보내는지는 Hermit이 알 수 없습니다.' }
+    : spec.kind === 'api'
     ? { target: new URL(spec.endpoint).host, endpoint: spec.endpoint, sends: '이 채팅 탭의 프롬프트와 대화 기록(최근 40개). 파일 내용은 직접 붙인 것만.' }
     : { target: spec.command, sends: '프롬프트(임시 파일로 전달). 실행 파일이 그 뒤에 무엇을 보내는지는 Hermit이 알 수 없습니다.' };
 
@@ -43,7 +48,15 @@ function createProviderHost({ root, secrets = null, providers = adapterModule.pr
     isExternal: name => registered.has(String(name)),
     allowed: () => !control || control.allowed('providers'),
     list: () => store.list().map(spec => ({ ...spec, ...scopeOf(spec), last: lastResult.get(spec.name) ?? null, suggestions: suggestionsFor(spec) })),
-    catalog: () => providers.catalog(),
+    catalog: () => [...providers.catalog(), ...store.list().filter(spec => spec.kind === 'acp').map(({ name, kind, label, capabilities }) => ({ name, kind, label, capabilities }))],
+    /** 등록한 ACP 에이전트. 없으면 null, 외부 공급자를 껐으면 오류. */
+    agent(name) {
+      const spec = agentSpec(name);
+      if (spec && control && !control.allowed('providers')) throw Object.assign(new Error(OFF), { code: 'AGENT' });
+      return spec;
+    },
+    /** 에이전트에게 보낸 요청을 기록한다(내용 없이 크기만). */
+    sent: (name, { id, bytes }) => ledger.outbound({ provider: name, kind: 'acp', target: require('node:path').basename(agentSpec(name)?.command ?? ''), bytes, id }),
     // 처음 보낼 때 확인(설계 §4.3). 확인이 필요하면 화면에 보일 정보를, 아니면 null.
     needsConfirm(name) {
       const spec = store.get(name);
@@ -66,7 +79,14 @@ function createProviderHost({ root, secrets = null, providers = adapterModule.pr
     save(input, options) { const got = store.save(input, options); if (got.spec) { confirmed.delete(got.spec.name); sync(); } return got; },
     remove(name) { const had = store.remove(name); confirmed.delete(name); lastResult.delete(name); sync(); return had; },
     // H5 호환성 점검: 정한 프롬프트 한 건을 실제로 보내 선언과 실제 동작을 맞춰 본다(사용자가 버튼을 누를 때만).
-    async check(name, { prompt = 'Hermit 호환성 점검입니다. ok 한 단어로만 답하세요.', timeoutMs = 60000 } = {}) {
+    async check(name, options = {}) {
+      if (!agentSpec(name)) return this.checkByPrompt(name, options);
+      if (control && !control.allowed('providers')) return { ok: false, items: [{ ok: false, text: OFF }] };
+      const got = await greet(agentSpec(name));
+      lastResult.set(name, { at: new Date().toISOString(), ok: got.ok, message: got.items[0].text });
+      return got;
+    },
+    async checkByPrompt(name, { prompt = 'Hermit 호환성 점검입니다. ok 한 단어로만 답하세요.', timeoutMs = 60000 } = {}) {
       const provider = providers.get(name), spec = store.get(name);
       if (!provider || !spec) return { ok: false, items: [{ ok: false, text: '등록되지 않은 공급자입니다.' }] };
       if (control && !control.allowed('providers')) return { ok: false, items: [{ ok: false, text: '외부 공급자가 꺼져 있습니다(설정에서 켜기, HERMIT_PROVIDER_ADAPTER=0이면 늘 꺼짐).' }] };

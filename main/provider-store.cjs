@@ -27,13 +27,18 @@ function validate(input = {}) {
   const declared = {};
   for (const key of CAPABILITY_KEYS) if (input.capabilities?.[key] === true) declared[key] = true;
   const base = { version: 1, name, label, skipConfirm: input.skipConfirm === true };
-  if (input.kind === 'cli') {
+  if (input.kind === 'cli' || input.kind === 'acp') {
     const command = String(input.command ?? '');
     if (!path.isAbsolute(command) || !fs.existsSync(command) || !fs.statSync(command).isFile()) return fail('실행 파일은 있는 파일의 절대 경로여야 합니다.');
     // 셸을 거치지 않고 실행한다: .cmd·.bat·.ps1처럼 셸이 필요한 파일은 받지 않는다.
     if (/\.(cmd|bat|ps1|sh)$/i.test(command)) return fail('셸이 필요한 스크립트(.cmd·.bat·.ps1)는 쓸 수 없습니다. 실행 파일(.exe)을 고르세요.');
     const args = Array.isArray(input.args) ? input.args.map(String) : [];
     if (args.length > 20 || args.some(a => a.length > 200 || /[\0\r\n]/.test(a))) return fail('인수는 20개·각 200자 이하입니다.');
+    if (input.kind === 'acp') {
+      // 할 수 있는 일은 연결할 때 에이전트가 알려 준다. 여기서 선언하지 않는다.
+      if (args.some(a => /\{(prompt-file|session)\}/.test(a))) return fail('ACP 에이전트의 인수에는 자리 표시자를 쓰지 않습니다. 요청은 연결로 보냅니다.');
+      return { spec: { ...base, kind: 'acp', command, args, protocol: 'acp-v1', capabilities: capabilitiesOf({}) } };
+    }
     const bad = args.flatMap(a => a.match(PLACEHOLDER) ?? []).find(p => !ALLOWED_PLACEHOLDERS.has(p));
     if (bad) return fail('쓸 수 있는 자리 표시자는 {prompt-file}·{session}뿐입니다: ' + bad);
     return { spec: { ...base, kind: 'cli', command, args, protocol: 'hermit-ndjson-v1', capabilities: capabilitiesOf({ ...declared, stream: true }) } };
@@ -47,7 +52,7 @@ function validate(input = {}) {
     // API는 Hermit이 대화 기록을 보내므로 세션 재개는 없다. 스트림·취소·사용량은 늘 있다.
     return { spec: { ...base, kind: 'api', format: 'openai-compatible', endpoint, model, capabilities: capabilitiesOf({ ...declared, stream: true, cancel: true, usage: true, resume: false }) } };
   }
-  return fail('종류는 cli 또는 api입니다.');
+  return fail('종류는 cli, api, acp 가운데 하나입니다.');
 }
 
 function createProviderStore(root, { secrets = null } = {}) {

@@ -1,4 +1,5 @@
 // 가짜 ACP v1 서버(Antigravity의 `agy acp`). 인사·값 바꾸기·이어 열기·복사의 모양은 agy 1.6.4에서 잰 것이다(모델 요청 없이).
+// FAKE_ACP_MODE=load-only·no-reopen은 할 줄 아는 것이 적은 다른 에이전트의 모양이다(이어 붙이기·닫기·고를 값이 없다).
 // 요청에 답하는 모양은 규격 v1을 따른 것으로, 실제 agy의 턴과 견주지 않았다. 받은 메시지는 FAKE_ACP_LOG에 한 줄씩 남긴다.
 const fs = require('node:fs');
 const { randomUUID } = require('node:crypto');
@@ -10,6 +11,7 @@ const fail = (code, message) => { throw Object.assign(Error(message), { code });
 
 // 모델마다 고를 수 있는 추론 수준이 다르고, 없는 모델도 있다.
 const MODELS = { 'gemini-4-neon': ['low', 'medium', 'high', 'xhigh'], 'gemini-4-carbon': ['low', 'medium', 'high'], 'gemini-pro-orchestrator': null };
+const plain = mode === 'load-only' || mode === 'no-reopen';
 const MODES = ['default', 'accept-edits', 'auto', 'plan'];
 const fresh = () => ({ model: 'gemini-4-neon', thought_level: 'high', mode: 'default' });
 const select = (id, currentValue, values) => ({ id, name: id, category: id, type: 'select', currentValue, options: values.map(value => ({ value, name: value })) });
@@ -20,8 +22,9 @@ let asks = 0, buffer = '';
 log({ start: process.pid, args: process.argv.slice(2), cwd: process.cwd(), runAsNode: process.env.ELECTRON_RUN_AS_NODE ?? null, cap: process.env.HERMIT_CAP ?? null, pane: process.env.HERMIT_PANE_ID ?? null });
 const say = (id, text) => update(id, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } });
 function end(id, stopReason = 'end_turn') { const request = prompts.get(id); if (request === undefined) return; prompts.delete(id); send({ id: request, result: { stopReason } }); }
+const made = () => '0' + randomUUID().slice(1); // 진짜 에이전트처럼, 프로세스가 바뀌어도 제가 만든 대화를 안다(known)
 const known = id => { if (id.startsWith('0') && !sessions.has(id)) { sessions.set(id, fresh()); past.set(id, ['지난 요청']); } }; // 다른 때 만든 대화
-const opened = id => { known(id); const value = sessions.get(id) ?? fail(-32002, 'Session not found: ' + id); return { sessionId: id, modes: { currentModeId: value.mode, availableModes: [] }, configOptions: options(value) }; };
+const opened = id => { known(id); const value = sessions.get(id) ?? fail(-32002, 'Session not found: ' + id); return plain ? { sessionId: id } : { sessionId: id, modes: { currentModeId: value.mode, availableModes: [] }, configOptions: options(value) }; };
 
 const TURNS = {
   답(id) { say(id, '네'); end(id); },
@@ -38,10 +41,11 @@ const TURNS = {
 const REPLY = {
   initialize({ clientCapabilities, clientInfo }) {
     if (!clientCapabilities || !clientInfo) fail(-32602, 'Invalid params');
+    if (plain) return { protocolVersion: 1, agentCapabilities: { loadSession: mode === 'load-only' }, agentInfo: { name: 'fake-plain', version: '2.0' } };
     return { protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: true }, sessionCapabilities: { resume: {}, close: {}, load: {}, ...(mode === 'no-fork' ? {} : { fork: {} }) } }, agentInfo: { name: 'fake-v1', version: '1' } };
   },
-  'session/new'() { const id = randomUUID(); sessions.set(id, fresh()); return opened(id); },
-  'session/fork'({ sessionId }) { const id = randomUUID(); opened(sessionId); sessions.set(id, { ...sessions.get(sessionId) }); past.set(id, [...(past.get(sessionId) ?? [])]); return opened(id); },
+  'session/new'() { const id = made(); sessions.set(id, fresh()); return opened(id); },
+  'session/fork'({ sessionId }) { const id = made(); opened(sessionId); sessions.set(id, { ...sessions.get(sessionId) }); past.set(id, [...(past.get(sessionId) ?? [])]); return opened(id); },
   'session/resume': ({ sessionId }) => opened(sessionId), // 이어 붙기만 한다. 지난 글은 보내지 않는다
   'session/load'({ sessionId }) {
     const answer = opened(sessionId);
@@ -84,6 +88,7 @@ function receive(message) {
     (TURNS[text] ?? TURNS.답)(sessionId);
     return;
   }
+  if (plain && ['session/resume', 'session/close', 'session/fork', 'session/set_config_option', ...(mode === 'no-reopen' ? ['session/load'] : [])].includes(method)) { send({ id, error: { code: -32601, message: 'Method not found: ' + method } }); return; }
   try { send({ id, result: (REPLY[method] ?? (() => fail(-32601, 'Method not found: ' + method)))(params) }); }
   catch (error) { send({ id, error: { code: error.code ?? -32603, message: error.message } }); }
 }

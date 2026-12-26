@@ -5,7 +5,7 @@ import { composePayload } from '../core/composer-queue.mjs';
 import { mergeMessageText } from '../core/chat-turn-text.mjs';
 import { pendingReportBlock, composeLeadPrompt, normalizeLead, wantsAutoFollowUp } from '../core/lead-chat.mjs';
 import { leadInstructions } from '../core/plan-fence.mjs';
-import { confirmFirstSend } from './provider-ui.mjs';
+import { confirmFirstSend, providersReady } from './provider-ui.mjs';
 import { hasLiveTalk } from './talk-link.mjs';
 import { terminalOf } from './area-view.mjs';
 import { waitName } from '../core/state-names.mjs';
@@ -355,7 +355,7 @@ export function createChatLink(chat) {
   let asked = null, talkSig = '';
   const talkHooks = {
     settle,
-    limited(text) { document.dispatchEvent(new CustomEvent('hermit-quota-hit', { detail: { chatId, hit: detectQuotaLimit(provider, text) ?? { provider, matched: 'limit', resetText: '' } } })); },
+    limited(text) { if (external) return; document.dispatchEvent(new CustomEvent('hermit-quota-hit', { detail: { chatId, hit: detectQuotaLimit(provider, text) ?? { provider, matched: 'limit', resetText: '' } } })); },
     begin(turn) { chat.currentTurn = turn; setStreaming(true); chat.view.flushTurnRender(turn); },
     session(id) {
       if (!id || (id === chat.currentSessionId && chat.sessionFolder === chat.workCwd)) return;
@@ -437,10 +437,11 @@ export function createChatLink(chat) {
   function restore(conversationId) {
     if (!api.conversationLoad) return;
     api.conversationLoad(conversationId).then(async saved => {
+      if (external) await providersReady; // 어떤 공급자인지 알아야 대화 연결로 돌지 정한다
       // 서비스가 이미 이 대화를 들고 있으면 설정과 상관없이 거기 붙는다. 같은 대화를 두 길로 잇지 않는다.
       // 아직 복사하지 못한 복사본도 그렇다. 앞의 방식은 복사할 줄 몰라 빈 대화를 시작한다.
       const copying = Boolean(saved?.forkedFrom && !saved.sessionId);
-      if (!chat.talk && chat.talkFits && (copying || await hasLiveTalk(chatId)) && chat.isOpen()) chat.useTalk();
+      if (!chat.talk && chat.talkFits && (external || copying || await hasLiveTalk(chatId)) && chat.isOpen()) chat.useTalk();
       if (!chat.isOpen()) return;
       if (!saved) { chat.talk?.start(); return; }
       chat.forkedFrom = saved.forkedFrom ?? null;

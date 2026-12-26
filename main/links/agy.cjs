@@ -7,6 +7,14 @@ const { coded } = require('./rpc.cjs');
 const HIDDEN = ['HERMIT_CAP', 'HERMIT_STATUS_FILE', 'HERMIT_PANE_ID', 'ELECTRON_RUN_AS_NODE'];
 const JOINED = new RegExp(`^(.+)-(${effortLevels('agy').join('|')})$`);
 
+/** 에이전트에게 물려줄 환경. 앱의 열쇠를 뺀다. @returns {NodeJS.ProcessEnv} */
+function cleanEnv(env) {
+  /** @type {NodeJS.ProcessEnv} */
+  const next = { ...env, HERMIT_ENV: '1', NO_COLOR: '1' };
+  for (const key of HIDDEN) delete next[key];
+  return next;
+}
+
 /**
  * 앱의 값을 agy의 값으로. agy는 추론 수준을 thought_level이라 부른다.
  * `agy models`는 'gemini-4-carbon-low'처럼 합친 이름을 주지만 연결은 나눠서 답한다. 나눠 보내야 바뀐 것을 확인할 수 있다.
@@ -30,12 +38,9 @@ function agyProvider({ find, env = process.env }) {
       if (!file) throw coded('Antigravity CLI를 찾지 못했습니다.', 'START');
       const target = directTarget('agy', file);
       if (!target.file) throw coded('이 방식으로 설치한 Antigravity는 대화 화면에서 쓸 수 없습니다. 터미널에서 실행하세요.', 'START');
-      /** @type {NodeJS.ProcessEnv} */
-      const next = { ...env, HERMIT_ENV: '1', NO_COLOR: '1' };
-      for (const key of HIDDEN) delete next[key];
-      return { file: target.file, args: [...target.prefix, 'acp'], env: next };
+      return { file: target.file, args: [...target.prefix, 'acp'], env: cleanEnv(env) };
     }
   };
 }
 
-module.exports = { agyProvider, agyOptions };
+module.exports = { agyProvider, agyOptions, cleanEnv };
