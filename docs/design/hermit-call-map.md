@@ -61,7 +61,7 @@
 
 <!-- call-map:begin (scripts/call-map.cjs가 생성 · 손으로 고치지 않는다) -->
 
-### IPC 채널 293개
+### IPC 채널 294개
 
 |채널|종류|preload API|메인 처리|메인 발신|렌더러 호출처|
 |---|---|---|---|---|---|
@@ -93,6 +93,7 @@
 |`artifact-save`|invoke|artifactSave|main/ipc/artifacts.cjs|—|renderer/views/artifacts.mjs|
 |`attachment-save`|invoke|saveAttachment|main.cjs|—|renderer/core/pty-bridge.mjs, renderer/views/composer-bar.mjs, renderer/views/media-view.mjs|
 |`auto-update`|invoke|setAutoUpdate|main.cjs|—|renderer/workspace/menus.js|
+|`branch-worktree`|invoke|branchWorktree|main/ipc/branch-worktree.cjs|—|renderer/views/chat-branch.mjs|
 |`cap-forget`|invoke|capForget|main/ipc/cap.cjs|—|renderer/views/chat-tab-link.mjs|
 |`cap-pane-add`|invoke|capPaneAdd|main/ipc/cap.cjs|—|renderer/agents/dag-runner.mjs|
 |`chat-abort`|invoke|chatAbort|main/ipc/chat.cjs|—|renderer/views/chat-tab-input.mjs, renderer/views/chat-tab-link.mjs|

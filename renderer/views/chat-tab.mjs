@@ -4,6 +4,7 @@
 import { NEW_CHAT, ownTitle, requestTitle } from '../core/chat-title.mjs';
 import { createPromptQueue } from '../core/composer-queue.mjs';
 import { firstPermission } from './chat-permission.mjs';
+import { branchEntries } from './chat-branch.mjs';
 import { chatProviderKind, describeProvider } from './provider-ui.mjs';
 import { makeSystemTurn, normalizeLead } from '../core/lead-chat.mjs';
 import { chatProviderName, createChatView } from './chat-tab-view.mjs';
@@ -55,7 +56,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     activeChats.get(event.chatId)?.onEvent(event);
   });
 
-  function openAgentChatTab({ conversationId = null, provider = 'claude', cwd, sessionId = null, name, area = workAreaFor(), initialPrompt = '', lead = null, issue = null, tui = false, model = null, effort = null, forkOf = null } = {}) {
+  function openAgentChatTab({ conversationId = null, provider = 'claude', cwd, sessionId = null, name, area = workAreaFor(), initialPrompt = '', lead = null, issue = null, tui = false, model = null, effort = null, forkOf = null, permission = null, worktreeRoot = null, compare = null } = {}) {
     const providerKind = chatProviderKind(provider);
     if (!providerKind) {
       toast('지원하지 않는 채팅 공급자입니다.', { kind: 'info', timeout: 3500 });
@@ -93,13 +94,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       currentSessionId: sessionId,
       sessionFolder: sessionId ? workCwd : null,
       forkedFrom: forkOf, // 복사해 온 원래 대화의 번호. currentSessionId가 없으면 아직 복사하지 못한 것이다
-      permissionMode: leadState ? 'plan' : external ? 'default' : firstPermission(provider),
+      permissionMode: leadState ? 'plan' : external ? 'default' : permission ?? firstPermission(provider),
       selectedModel: model,
       selectedEffort: effort,
       selectedBranch: '',
-      useWorktree: false,
-      worktreeCreated: false,
-      worktreeRoot: null,
+      useWorktree: Boolean(worktreeRoot),
+      worktreeCreated: Boolean(worktreeRoot),
+      worktreeRoot,
+      compare, // 갈라서 견주는 묶음 { group, base, path, root, branch? }
+      setCompare(value) { chat.compare = value; link.saveConversationNow(); },
       verification: null,
       streaming: false,
       currentTurn: null,
@@ -137,6 +140,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (tab.workArea) renderWorkArea(tab.workArea);
         onWorkspaceLayoutChanged?.();
       } }),
+      branchEntries: () => branchEntries(chat),
       openTerminal: () => view.switchBtn.click(),
       chatId,
       conversationId: chatId,
@@ -158,6 +162,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       lead: () => chat.leadState,
       issue: () => chat.issueState,
       get talk() { return chat.talk; },
+      branch: chat, // 갈라서 견주기(chat-branch.mjs)가 읽는다
       // 검사할 대상. 작업(tasks)과 같은 모양이라 검사 규칙(review-header.mjs)을 그대로 쓴다. 결과는 대화와 함께 저장한다.
       check: {
         id: 'chat:' + chatId,

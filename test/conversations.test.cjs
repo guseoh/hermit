@@ -261,3 +261,17 @@ test('F-2 등록한 외부 공급자의 이름과 긴 대화 번호를 그대로
     assert.deepEqual([(await store.load(id)).provider, (await store.load(id)).sessionId], ['claude', null], '자른 번호는 다른 대화가 된다');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('F-3 갈라진 대화의 묶음과 기준을 남기고, 모양이 틀리면 버린다', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-conv-branch-'));
+  try {
+    const store = createConversationStore({ folder: dir }), id = '11111111-2222-4333-8444-555555555562';
+    const compare = { group: '11111111-2222-4333-8444-555555555563', base: 'a'.repeat(40), path: 'C:\\work\\demo', root: 'C:\\work\\demo', branch: 'agent/x-11111111' };
+    await store.save({ id, title: 'x', provider: 'agy', forkedFrom: 'sess_abc', compare, turns: [] });
+    assert.deepEqual([(await store.load(id)).compare, (await store.load(id)).forkedFrom], [compare, 'sess_abc'], '대화 번호의 모양은 에이전트마다 다르다');
+    for (const bad of [{ ...compare, base: '--output=x' }, { ...compare, group: 'x' }, { ...compare, path: 'demo' }, 'x']) {
+      await store.save({ id, title: 'x', provider: 'agy', compare: bad, turns: [] });
+      assert.equal((await store.load(id)).compare, undefined);
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

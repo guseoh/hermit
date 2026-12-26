@@ -63,6 +63,7 @@ export function createTalk(chat, hooks) {
   function adopt(snapshot) {
     place = { cwd: snapshot.cwd };
     capabilities = snapshot.capabilities;
+    chat.view.syncBranch();
     epoch++;
     rows = new Map();
     shown = emptyConversation(0);
@@ -131,7 +132,7 @@ export function createTalk(chat, hooks) {
     place = null;
   }
   function about(info) {
-    if (info?.capabilities) capabilities = info.capabilities;
+    if (info?.capabilities) { capabilities = info.capabilities; chat.view.syncBranch(); }
     if (info?.session) hooks.session(info.session);
   }
   /** 보낸 뒤에 돌아온다. 오류를 던졌으면 보내지 않은 것이다. */
@@ -214,6 +215,8 @@ export function createTalk(chat, hooks) {
 
   return {
     get state() { return sync.state; }, now, start, send, steer, canSteer, answer, abort, disconnect, release, close,
+    /** 이 대화를 복사해 갈라 나눌 수 있는가. 아직 붙지 않아 모르면 아니다. */
+    canFork: () => capabilities?.fork === true,
     canQueue: () => sending || isRunning(sync.state),
     /** 붙는 중이라 아직 CLI가 요청을 받지 않았다. */
     starting: () => sending,

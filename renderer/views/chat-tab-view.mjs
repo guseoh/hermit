@@ -7,6 +7,7 @@ import { chatBlock, copyQuestion, moveWay } from '../core/move-rules.mjs';
 import { planCardModel, latestPlanTurnId, formatPlanChecklist } from '../core/lead-chat.mjs';
 import { waitName } from '../core/state-names.mjs';
 import { mountHermitTui } from './hermit-tui.mjs';
+import { branchChat, canBranch } from './chat-branch.mjs';
 import { describeProvider, isAgent, unsupportedNotes, approvalCard, expire } from './provider-ui.mjs';
 import { renderPlanCard } from './plan-card.mjs';
 import { renderTurn, createMarkdownBlockNode, bindAnswerLinks } from './chat-turn-view.mjs';
@@ -42,6 +43,7 @@ export function createChatView(chat) {
     const id = chat.currentSessionId, source = chat.forkedFrom;
     sessionPill.textContent = id ? (source ? '복사본 ' : '세션 ') + id.slice(0, 8) : source ? '복사 전' : '새 대화';
     sessionPill.title = [id, source ? '복사한 대화 ' + source : id ? '' : '첫 메시지를 보내면 세션 ID가 연결됩니다'].filter(Boolean).join('\n');
+    if (chat.view) chat.view.syncBranch();
   };
   syncSessionPill();
   titleGroup.append(brand, titleEl, metaEl, sessionPill);
@@ -98,6 +100,16 @@ export function createChatView(chat) {
   handoffBtn.title = '에이전트와 모델을 고르고, 대화 요약과 변경 사항을 넘깁니다';
   handoffBtn.onclick = () => window.openHandoff(chat.link.handoffSource(), { reason: 'chat' });
 
+  // 대화를 복사할 줄 아는 에이전트에만 보인다.
+  const branchBtn = document.createElement('button');
+  branchBtn.type = 'button';
+  branchBtn.className = 'chat-hdr-btn chat-branch';
+  branchBtn.textContent = '나눠서 견주기';
+  branchBtn.title = '지금까지의 대화를 복사해 새 worktree에서 이어 가고, 두 쪽의 변경을 나란히 봅니다';
+  branchBtn.hidden = true;
+  branchBtn.onclick = () => branchChat(chat);
+  const syncBranch = () => { branchBtn.hidden = !canBranch(chat); };
+
   const recentBtn = document.createElement('button');
   recentBtn.type = 'button';
   recentBtn.className = 'chat-hdr-btn';
@@ -149,7 +161,7 @@ export function createChatView(chat) {
     capBtn.textContent = chat.leadState.cliControl ? 'CLI 스레드 제어: 켬' : 'CLI 스레드 제어: 끔';
     capBtn.title = '켜면 리드 CLI에 이 리드의 스레드만 다룰 수 있는 토큰(HERMIT_CAP)을 줍니다. 다른 터미널·다른 리드의 스레드는 다루지 못합니다.';
   }
-  headerActions.append(followBtn, capBtn, recentBtn, switchBtn, handoffBtn);
+  headerActions.append(followBtn, capBtn, recentBtn, switchBtn, handoffBtn, branchBtn);
   // 외부 공급자: 터미널(TUI)이 없고 인계는 내장 에이전트로만 간다. 세션 칩 대신 '외부' 표시.
   if (external) { switchBtn.hidden = true; sessionPill.textContent = isAgent(provider) ? 'ACP 에이전트' : '외부 ' + (describeProvider(provider)?.kind === 'cli' ? 'CLI' : 'API'); }
   header.append(titleGroup, headerActions);
@@ -571,6 +583,7 @@ export function createChatView(chat) {
   }
 
   return {
+    syncBranch,
     host, header, timelineWrap, checklist, switchBtn, openTalk,
     get talk() { return talk; },
     syncSessionPill, syncFolder, syncLeadUi, syncDraftPreview, syncTui, setBusy,

@@ -283,6 +283,7 @@ contextBridge.exposeInMainWorld('workbench', {
   gitGraphCompare: (cwd, hash) => ipcRenderer.invoke('git-graph-compare', cwd, hash),
   gitStagedDiff: cwd => ipcRenderer.invoke('git-staged-diff', cwd),
   // ── Stage C 트랙 2 끝 ──
+  branchWorktree: (cwd, name, id, chatId) => ipcRenderer.invoke('branch-worktree', cwd, name, id, chatId),
   compareMergeFiles: (targetCwd, selections) => ipcRenderer.invoke('compare-merge-files', targetCwd, selections),
   folderKey: folder => ipcRenderer.invoke('folder-key', folder),
   workEvidence: cwd => ipcRenderer.invoke('work-evidence', cwd),
