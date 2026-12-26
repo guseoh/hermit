@@ -2,7 +2,7 @@
 import { createComposerBar } from './composer-bar.mjs';
 import { permissionNote, rememberPermission } from './chat-permission.mjs';
 import { composePayload } from '../core/composer-queue.mjs';
-import { TALK_PERMISSIONS, talkPermission } from '../core/talk-model.mjs';
+import { talkPermission, talkPermissions } from '../core/talk-model.mjs';
 
 const CHAT_QUEUE_KEY = 'hermit-chat-queue-v1';
 
@@ -51,7 +51,7 @@ export function createChatInput(chat) {
       disabled: false,
       pane: null,
       // 대화 연결: 일하는 중에 끼워 넣을 수 있고, 권한의 이름이 다르다.
-      ...(chat.talk ? { permission: talkPermission(chat.permissionMode).value, permissionOptions: TALK_PERMISSIONS, steer: chat.talk.canSteer(), queueLabel: '다음 차례로', waiting: Boolean(chat.talk.waiting()),
+      ...(chat.talk ? { permission: talkPermission(provider, chat.permissionMode).value, permissionOptions: talkPermissions(provider), steer: chat.talk.canSteer(), queueLabel: '다음 차례로', waiting: Boolean(chat.talk.waiting()),
         ...(chat.hermitTui ? {} : { placeholder: chat.talk.canSteer() ? '일하는 중에도 방향을 바꿀 수 있습니다 · / 프리셋 · @ 첨부' : askText }) } : {})
     }),
     onSubmit: ({ text, attachments: atts }) => {

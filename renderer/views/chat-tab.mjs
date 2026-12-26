@@ -115,7 +115,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const input = chat.input = createChatInput(chat);
     const { composerBar } = input;
     view.host.append(view.header, view.timelineWrap, input.footer);
-    if (chat.talkFits && (talkEnabled() || forkOf)) chat.useTalk();
+    if (chat.talkFits && (talkEnabled(provider) || forkOf)) chat.useTalk();
     view.syncTui();
     link.start();
     if (initialPrompt) { composerBar.setValue(initialPrompt); view.syncDraftPreview(); }
@@ -238,7 +238,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   document.addEventListener('hermit-dag-change', () => {
     for (const chat of activeChats.values()) if (chat.isLead?.()) chat.refreshPlanCards();
   });
-  // 대화를 복사해서 채팅으로 여는 것은 대화 연결만 할 줄 안다.
-  const canCopy = provider => provider === 'codex' && talkEnabled();
+  // 대화를 복사해서 채팅으로 여는 것은 대화 연결만 할 줄 안다. 터미널에서 옮겨 오는 길은 아직 Codex만 있다.
+  const canCopy = provider => provider === 'codex' && talkEnabled(provider);
   window.hermitAgentChat = { canCopy, open: openAgentChatTab, openLead, chooseLead, activeChats };
 }

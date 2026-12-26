@@ -1,0 +1,41 @@
+// Antigravity 연결: 사용자가 설치한 agy가 스스로 ACP 서버가 된다(`agy acp`). 규격은 v1이고 어댑터가 없다. 1.6.4에서 확인했다.
+const { directTarget } = require('../cli-executable.cjs');
+const { effortLevels } = require('../../renderer/core/efforts.cjs');
+const { coded } = require('./rpc.cjs');
+
+// 앱 안에서만 쓰는 열쇠와 표시는 물려주지 않는다.
+const HIDDEN = ['HERMIT_CAP', 'HERMIT_STATUS_FILE', 'HERMIT_PANE_ID', 'ELECTRON_RUN_AS_NODE'];
+const JOINED = new RegExp(`^(.+)-(${effortLevels('agy').join('|')})$`);
+
+/**
+ * 앱의 값을 agy의 값으로. agy는 추론 수준을 thought_level이라 부른다.
+ * `agy models`는 'gemini-4-carbon-low'처럼 합친 이름을 주지만 연결은 나눠서 답한다. 나눠 보내야 바뀐 것을 확인할 수 있다.
+ */
+function agyOptions({ reasoning_effort: effort, ...rest }) {
+  const joined = typeof rest.model === 'string' ? JOINED.exec(rest.model) : null, level = joined ? joined[2] : effort;
+  return { ...rest, ...(joined ? { model: joined[1] } : {}), ...(level === undefined ? {} : { thought_level: level }) };
+}
+
+/** find: 설치된 agy의 자리를 찾는다(없으면 null). 사용자가 정한 자리가 있으면 그것을 받는다. */
+function agyProvider({ find, env = process.env }) {
+  return {
+    version: 1,
+    options: agyOptions,
+    // 끼워 넣기(_session/steering)는 없다. 질문(question)은 할 수 있다고 밝히지 않아 못 하는 것으로 둔다. 오면 보이고 답할 수 있다.
+    capabilities: (/** @type {{ agentCapabilities?: Record<string, any> }} */ { agentCapabilities: can = {} }) => ({ stream: true, cancel: true, approval: true, plan: true, diff: true, usage: true, models: true, effort: true,
+      resume: Boolean(can.loadSession && can.sessionCapabilities?.resume), reconnect: Boolean(can.sessionCapabilities?.resume),
+      images: Boolean(can.promptCapabilities?.image), fork: Boolean(can.sessionCapabilities?.fork) }),
+    async command(chosen) {
+      const file = await find(chosen);
+      if (!file) throw coded('Antigravity CLI를 찾지 못했습니다.', 'START');
+      const target = directTarget('agy', file);
+      if (!target.file) throw coded('이 방식으로 설치한 Antigravity는 대화 화면에서 쓸 수 없습니다. 터미널에서 실행하세요.', 'START');
+      /** @type {NodeJS.ProcessEnv} */
+      const next = { ...env, HERMIT_ENV: '1', NO_COLOR: '1' };
+      for (const key of HIDDEN) delete next[key];
+      return { file: target.file, args: [...target.prefix, 'acp'], env: next };
+    }
+  };
+}
+
+module.exports = { agyProvider, agyOptions };

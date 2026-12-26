@@ -1,6 +1,6 @@
 // 대화를 어디서 돌릴지 정하고, 부르는 쪽에는 한 모양으로 보인다(명세 6절 B-3).
 //  - 실행 서비스를 쓸 수 있으면 서비스에서 돈다. 창을 닫아도 요청이 이어지고, 기다리던 승인에는 다시 켠 창에서 답한다.
-//  - 서비스가 꺼져 있거나 대화를 맡을 줄 모르는 옛 판이면 창에서 돈다. 복사할 줄 모르는 판이면 복사본만 창에서 돈다.
+//  - 서비스가 꺼져 있거나 대화를 맡을 줄 모르는 옛 판이면 창에서 돈다. 복사나 그 CLI를 모르는 판이면 그런 대화만 창에서 돈다.
 //  - 한 번 정한 자리는 바꾸지 않는다. 답은 그 요청을 들고 있는 쪽으로만 간다.
 //  - 답하다 'disconnected'로 끝나면 갔는지 모르는 것이다. 다시 보내지 않고, 다시 붙을 때 오는 지금 상태로 안다.
 const { coded } = require('./rpc.cjs');
@@ -22,7 +22,7 @@ function createLinkRoute({ createLocal, service = () => null, emit = _event => {
     places.set(spec.id, place);
     try {
       const host = service();
-      if (host && await host.takesLinks(Boolean(spec.fork))) place.host = host;
+      if (host && await host.takesLinks(spec)) place.host = host;
       return place.host ? await place.host.link('open', [spec], place.cwd) : (await here()).open(spec);
     } catch (error) {
       if (places.get(spec.id) === place) places.delete(spec.id); // 그 사이 서비스가 이미 가진 대화라고 알려 왔으면 둔다

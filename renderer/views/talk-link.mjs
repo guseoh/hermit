@@ -6,11 +6,13 @@ import { conversationState, emptyConversation, fold } from '../core/conversation
 import { createTalkSync, pairTurns } from '../core/talk-sync.mjs';
 import { askSummary, talkMode, turnRecord } from '../core/talk-model.mjs';
 
-const KEY = 'hermit-talk-v1', STUCK_MS = 10000;
-export const talkEnabled = () => localStorage.getItem(KEY) === '1';
-export const setTalkEnabled = on => { if (on) localStorage.setItem(KEY, '1'); else localStorage.removeItem(KEY); };
+const STUCK_MS = 10000;
+/** 대화 연결을 쓸 수 있는 CLI와 켜는 설정의 저장 키. 따로 켠다: 실제로 확인한 정도가 다르다. @type {Record<string, string>} */
+const KEYS = { codex: 'hermit-talk-v1', agy: 'hermit-talk-agy-v1' };
+export const talkEnabled = provider => Object.hasOwn(KEYS, provider) && localStorage.getItem(KEYS[provider]) === '1';
+export const setTalkEnabled = (provider, on) => { if (on) localStorage.setItem(KEYS[provider], '1'); else localStorage.removeItem(KEYS[provider]); };
 /** 대화 연결로 열 수 있는 채팅. 리드는 계획 전용 흐름이 따로 있어 지금 방식을 쓴다. */
-export const talkFits = chat => chat.provider === 'codex' && !chat.leadState && !chat.external;
+export const talkFits = chat => Object.hasOwn(KEYS, chat.provider) && !chat.leadState && !chat.external;
 
 const tabs = new Map(); // chatId → 받는 함수
 window.workbench?.onTalkEvent?.(data => tabs.get(data.id)?.(data));
@@ -140,7 +142,7 @@ export function createTalk(chat, hooks) {
         await open();
         if (stopping) throw Object.assign(new Error('보내기 전에 취소했습니다.'), { code: 'CANCELLED' });
         try {
-          about(await call('talkSend', chatId, text, { mode: talkMode(chat.permissionMode), model: chat.selectedModel || null, reasoning_effort: chat.selectedEffort || null }));
+          about(await call('talkSend', chatId, text, { mode: talkMode(provider, chat.permissionMode), model: chat.selectedModel || null, reasoning_effort: chat.selectedEffort || null }));
           return;
         } catch (error) {
           if (error.code !== 'MISSING' || !left) throw error;

@@ -130,10 +130,19 @@ test('저장: 지금 대화 파일의 모양으로 바꾸고, 돌지 않은 일�
 });
 
 test('권한: 앱의 이름과 CLI의 모드를 잇고, 아무 데나 쓰는 모드는 내놓지 않는다', async () => {
-  const { talkMode, talkPermission, TALK_PERMISSIONS } = await load;
-  assert.deepEqual(['plan', 'default', 'acceptEdits', 'auto', 'bypassPermissions', undefined].map(talkMode), ['read-only', 'read-only', 'workspace-write', 'agent', 'read-only', 'read-only'], '모르는 값은 가장 좁게');
-  assert.deepEqual([talkPermission('plan').shortLabel, talkPermission('acceptEdits').shortLabel], ['물어보고 고치기', '편집 허용']);
-  assert.deepEqual(TALK_PERMISSIONS.map(option => option.value), ['default', 'acceptEdits', 'auto']);
+  const { talkMode, talkPermission, talkPermissions } = await load;
+  assert.deepEqual(['plan', 'default', 'acceptEdits', 'auto', 'bypassPermissions', undefined].map(value => talkMode('codex', value)), ['read-only', 'read-only', 'workspace-write', 'agent', 'read-only', 'read-only'], '모르는 값은 가장 좁게');
+  assert.deepEqual([talkPermission('codex', 'plan').shortLabel, talkPermission('codex', 'acceptEdits').shortLabel], ['물어보고 고치기', '편집 허용']);
+  assert.deepEqual(talkPermissions('codex').map(option => option.value), ['default', 'acceptEdits', 'auto']);
+  assert.deepEqual(['plan', 'default', 'acceptEdits', 'auto', 'bypassPermissions', undefined].map(value => talkMode('agy', value)), ['plan', 'default', 'accept-edits', 'auto', 'plan', 'plan'], 'agy의 계획은 저절로 넓어지지 않는다');
+  assert.doesNotMatch(talkPermission('agy', 'default').label, /먼저 묻습니다/, 'agy 설정에 따라 묻지 않고 고칠 수 있다');
+  // 화면이 내놓는 권한은 IPC가 모두 받고, 그 밖의 모드는 받지 않는다.
+  const handlers = new Map(), sent = [];
+  require('../main/ipc/talk.cjs')({ handle: (name, run) => handlers.set(name, run), app: null, talk: { send: async (_id, _text, options) => { sent.push(options.mode); } } });
+  const modes = ['codex', 'agy'].flatMap(provider => talkPermissions(provider).map(option => option.mode));
+  for (const mode of modes) assert.equal((await handlers.get('talk-send')('a', '글', { mode })).error, undefined, mode);
+  assert.deepEqual(sent, modes);
+  for (const mode of ['agent-full-access', 'yolo', undefined]) assert.equal((await handlers.get('talk-send')('a', '글', { mode })).error.code, 'OPTION');
 });
 
 test('이어 받기: 이미 받은 것은 버리고, 빠진 것이 있으면 다시 받아 그 뒤를 잇는다', async () => {

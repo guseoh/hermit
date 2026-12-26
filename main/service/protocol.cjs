@@ -10,6 +10,10 @@ const PROTOCOLS = Object.freeze([2, 1]);
 const LINKS = 'links-2';
 // 대화를 복사해서 열 줄 안다는 표시. 모르는 서비스(v0.1.137~138)는 fork를 버리고 빈 대화를 열므로 복사본을 맡기지 않는다.
 const LINK_FORK = 'links-fork';
+// Antigravity 대화를 맡을 수 있다는 표시. 모르는 서비스는 '대화로 쓸 수 없는 CLI'라고 거절한다.
+const LINK_AGY = 'links-agy';
+/** 이 대화를 맡으려면 서비스가 알려야 할 표시들. */
+const linkFeatures = ({ provider = 'codex', fork = null } = {}) => [LINKS, ...(fork ? [LINK_FORK] : []), ...(provider === 'agy' ? [LINK_AGY] : [])];
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // 명령 분류. 새 명령은 여기에 넣어야 받는다(분류 없는 명령은 unknown-op).
@@ -190,6 +194,6 @@ function lineReader(onLine, { maxLine = 1024 * 1024, onOverflow = () => {} } = {
 }
 
 module.exports = {
-  PROTOCOLS, LINKS, LINK_FORK, classes, classify, errors, error, exitCode, canonical, reply, fail, event, negotiate, projectKey, sameProject, validate,
+  PROTOCOLS, LINKS, LINK_FORK, LINK_AGY, linkFeatures, classes, classify, errors, error, exitCode, canonical, reply, fail, event, negotiate, projectKey, sameProject, validate,
   createReplayCache, createLeases, lineReader, newId: randomUUID, uuid
 };
